@@ -103,6 +103,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Sequence")
 	UE_API bool ContainsDaySequence(const UDaySequence* InDaySequence);
 
+#if WITH_EDITOR
+	/** Finds the Day Sequence Actors in InWorld that use InDaySequence, or any Day Sequence Actor if none do. */
+	static UE_API void FindDaySequenceActors(const UWorld* InWorld, const UDaySequence* InDaySequence, TArray<ADaySequenceActor*>& OutActors);
+#endif
+
 	/** Set whether or not to replicate playback for this actor */
 	UFUNCTION(BlueprintSetter)
 	UE_API void SetReplicatePlayback(bool ReplicatePlayback);

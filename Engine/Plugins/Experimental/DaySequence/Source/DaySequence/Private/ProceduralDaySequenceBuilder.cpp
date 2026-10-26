@@ -645,9 +645,24 @@ FGuid UProceduralDaySequenceBuilder::GetOrCreateProceduralBinding(UObject* Objec
 	}
 
 	// If we're trying to animate the actor, just return the root binding
-	if (Actor)
+	if (Actor == TargetActor)
 	{
 		return RootGuid;
+	}
+
+	// Any other actor gets its own binding
+	if (Actor)
+	{
+		FGuid ActorGuid = ProceduralDaySequence->FindBindingFromObject(Actor, SharedPlaybackState);
+		if (!ActorGuid.IsValid())
+		{
+			MovieScene->MarkAsChanged();
+
+			ActorGuid = MovieScene->AddPossessable(Actor->GetName(), Actor->GetClass());
+			ProceduralDaySequence->BindPossessableObject(ActorGuid, *Actor, TargetActor);
+		}
+
+		return ActorGuid;
 	}
 
 	// If we're trying to animate a component within the actor, retrieve or create a child binding for that

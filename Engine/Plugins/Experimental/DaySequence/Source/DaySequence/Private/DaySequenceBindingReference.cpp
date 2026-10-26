@@ -72,7 +72,10 @@ UObject* FDaySequenceBindingReference::Resolve(UObject* InContext) const
 	}
 
 	// Context must always be an AActor - either the ADaySequenceActor playing back, or a parent actor (for component bindings)
-	check(InContext->IsA<AActor>());
+	if (!ensureMsgf(InContext->IsA<AActor>(), TEXT("FDaySequenceBindingReference::Resolve called with a non-actor context '%s' (%s)."), *InContext->GetPathName(), *InContext->GetClass()->GetName()))
+	{
+		return nullptr;
+	}
 
 	// This branch is where specialized bindings are resolved (or where resolution is deferred).
 	if (ExternalObjectPath.IsNull() && ObjectPath.Len() == 0)
