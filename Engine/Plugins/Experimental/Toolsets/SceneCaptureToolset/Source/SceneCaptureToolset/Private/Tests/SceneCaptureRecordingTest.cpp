@@ -19,7 +19,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
-#include "Recording/RecordableViewportIds.h"
+#include "Recording/EditorViewportIds.h"
 #include "Recording/RecordingFrameSource.h"
 #include "Recording/RecordingRetention.h"
 #include "Recording/SceneCaptureRecorder.h"
@@ -324,7 +324,7 @@ BEGIN_DEFINE_SPEC(FSceneCaptureRecordingSpec, "AIAssistant.Toolsets.SceneCapture
 	}
 
 	/** Starts a recording that must succeed, returning its id. */
-	FString StartRecording(const FSceneCaptureRecordingOptions& Options)
+	FGuid StartRecording(const FSceneCaptureRecordingOptions& Options)
 	{
 		FSceneCaptureRecordingStatus Status;
 		FString Error;
@@ -407,7 +407,7 @@ BEGIN_DEFINE_SPEC(FSceneCaptureRecordingSpec, "AIAssistant.Toolsets.SceneCapture
 	}
 
 	/** Stops RecordingId and waits for the result. */
-	FRecordingResultPtr StopAndWait(const FString& RecordingId)
+	FRecordingResultPtr StopAndWait(const FGuid& RecordingId)
 	{
 		FRecordingResultPtr Result = MakeRecordingResult();
 		Recorder().Stop(RecordingId, Result.Get());
@@ -422,7 +422,7 @@ BEGIN_DEFINE_SPEC(FSceneCaptureRecordingSpec, "AIAssistant.Toolsets.SceneCapture
 		return Files;
 	}
 
-	TOptional<FSceneCaptureRecordingStatus> FindListed(const FString& RecordingId)
+	TOptional<FSceneCaptureRecordingStatus> FindListed(const FGuid& RecordingId)
 	{
 		for (const FSceneCaptureRecordingStatus& Status : Recorder().List())
 		{
@@ -431,7 +431,7 @@ BEGIN_DEFINE_SPEC(FSceneCaptureRecordingSpec, "AIAssistant.Toolsets.SceneCapture
 				return Status;
 			}
 		}
-		AddError(FString::Printf(TEXT("Recording %s is not listed"), *RecordingId));
+		AddError(FString::Printf(TEXT("Recording %s is not listed"), *RecordingId.ToString()));
 		return {};
 	}
 END_DEFINE_SPEC(FSceneCaptureRecordingSpec)
@@ -513,7 +513,7 @@ void FSceneCaptureRecordingSpec::Define()
 		FString Error;
 		TestTrue(TEXT("Start succeeds"), Recorder().Start(MakeOptions(), {}, Status, Error));
 		TestTrue(TEXT("bActive"), Status.bActive);
-		TestFalse(TEXT("RecordingId is set"), Status.RecordingId.IsEmpty());
+		TestTrue(TEXT("RecordingId is set"), Status.RecordingId.IsValid());
 		TestEqual(TEXT("Width"), Status.Width, 64);
 		TestEqual(TEXT("Height"), Status.Height, 36);
 		TestEqual(TEXT("ViewportName comes from the source"), Status.ViewportName, FString(TEXT("Fake viewport")));
@@ -522,9 +522,10 @@ void FSceneCaptureRecordingSpec::Define()
 
 	It("SecondStartNamesActiveId", [this]()
 	{
-		const FString FirstId = StartRecording(MakeOptions());
+		const FGuid FirstId = StartRecording(MakeOptions());
 		const FString Error = StartError(MakeOptions());
-		TestTrue(FString::Printf(TEXT("Error '%s' names %s"), *Error, *FirstId), Error.Contains(FirstId));
+		const FString FirstIdText = FirstId.ToString(EGuidFormats::DigitsWithHyphens);
+		TestTrue(FString::Printf(TEXT("Error '%s' names %s"), *Error, *FirstIdText), Error.Contains(FirstIdText));
 	});
 
 	It("RateLimitsToFrameRate", [this]()
@@ -549,7 +550,7 @@ void FSceneCaptureRecordingSpec::Define()
 	{
 		FSceneCaptureRecordingOptions Options = MakeOptions();
 		Options.FrameRate = 0.0001f;
-		const FString Id = StartRecording(Options);
+		const FGuid Id = StartRecording(Options);
 		Advance(0.5, 30);
 		const FRecordingResultPtr Result = StopAndWait(Id);
 		const FSceneCaptureRecordingResult& Value = Result->Value;
@@ -586,7 +587,7 @@ void FSceneCaptureRecordingSpec::Define()
 			FakeWorldInfo = Info;
 			FSceneCaptureRecordingOptions Options = MakeOptions();
 			Options.World = AnyWorld;
-			const FString Id = StartRecording(Options);
+			const FGuid Id = StartRecording(Options);
 			Advance(0.2, 6);
 			const FRecordingResultPtr Stopped = StopAndWait(Id);
 			TOptional<FSceneCaptureWorldInfo> Listed;
@@ -618,7 +619,7 @@ void FSceneCaptureRecordingSpec::Define()
 	{
 		FSceneCaptureRecordingOptions Options = MakeOptions();
 		Options.MaxDurationSeconds = 0.5f;
-		const FString Id = StartRecording(Options);
+		const FGuid Id = StartRecording(Options);
 		Advance(1.0, 60);
 		const FRecordingResultPtr First = StopAndWait(Id);
 		const FSceneCaptureRecordingResult& Value = First->Value;
@@ -653,7 +654,7 @@ void FSceneCaptureRecordingSpec::Define()
 
 	It("ViewportClosedFinalizes", [this]()
 	{
-		const FString Id = StartRecording(MakeOptions());
+		const FGuid Id = StartRecording(MakeOptions());
 		Advance(0.2, 12);
 		Source->bAlive = false;
 		Advance(1.0 / 60.0, 1);
@@ -665,7 +666,7 @@ void FSceneCaptureRecordingSpec::Define()
 
 	It("ClosedAndStopSameTickSettleOnce", [this]()
 	{
-		const FString Id = StartRecording(MakeOptions());
+		const FGuid Id = StartRecording(MakeOptions());
 		Advance(0.2, 12);
 		const FRecordingResultPtr ResultA = MakeRecordingResult();
 		const FRecordingResultPtr ResultB = MakeRecordingResult();
@@ -709,7 +710,7 @@ void FSceneCaptureRecordingSpec::Define()
 
 	It("EnginePreExitStopsCaptureAndKeepsFile", [this]()
 	{
-		const FString Id = StartRecording(MakeOptions());
+		const FGuid Id = StartRecording(MakeOptions());
 		Advance(0.2, 12);
 		const int32 RequestsBeforeExit = Source->Requests;
 		Recorder().HandleEnginePreExitForTesting();
@@ -735,7 +736,7 @@ void FSceneCaptureRecordingSpec::Define()
 			return;
 		}
 		TestFalse(TEXT("No opt-out before a recording"), Recorder().IsCPUThrottlingOptOutRegisteredForTesting());
-		const FString Id = StartRecording(MakeOptions());
+		const FGuid Id = StartRecording(MakeOptions());
 		TestTrue(TEXT("The opt-out is registered while capturing"), Recorder().IsCPUThrottlingOptOutRegisteredForTesting());
 		Advance(0.2, 12);
 		const FRecordingResultPtr Result = MakeRecordingResult();
@@ -753,7 +754,7 @@ void FSceneCaptureRecordingSpec::Define()
 
 	It("UserCancelDiscardsAndErrors", [this]()
 	{
-		const FString Id = StartRecording(MakeOptions());
+		const FGuid Id = StartRecording(MakeOptions());
 		Advance(0.2, 12);
 		Recorder().CancelFromUser();
 		const FRecordingResultPtr Result = StopAndWait(Id);
@@ -771,7 +772,7 @@ void FSceneCaptureRecordingSpec::Define()
 	It("UserStopThenCancelWhileFinalizing", [this]()
 	{
 		WriterState->WriteGate = FPlatformProcess::GetSynchEventFromPool(true);
-		const FString Id = StartRecording(MakeOptions());
+		const FGuid Id = StartRecording(MakeOptions());
 		Advance(0.2, 12);
 		Recorder().StopFromUser();
 		Advance(1.0 / 60.0, 1);
@@ -801,7 +802,7 @@ void FSceneCaptureRecordingSpec::Define()
 	It("CancelAfterFinalizeBeforeSettleDiscards", [this]()
 	{
 		WriterState->WriteGate = FPlatformProcess::GetSynchEventFromPool(true);
-		const FString Id = StartRecording(MakeOptions());
+		const FGuid Id = StartRecording(MakeOptions());
 		Advance(0.2, 12);
 		const FRecordingResultPtr Result = MakeRecordingResult();
 		const TStrongObjectPtr<USceneCaptureRecordingTestListener> Listener = ListenTo(Result.Get());
@@ -837,7 +838,7 @@ void FSceneCaptureRecordingSpec::Define()
 			return false;
 		});
 		WriterState->FinalizeGate = FPlatformProcess::GetSynchEventFromPool(true);
-		const FString Id = StartRecording(MakeOptions());
+		const FGuid Id = StartRecording(MakeOptions());
 		Advance(0.2, 12);
 		Recorder().StopFromUser();
 		Recorder().TickForTesting();
@@ -867,7 +868,7 @@ void FSceneCaptureRecordingSpec::Define()
 
 	It("ListenerShutdownDuringSettleDoesNotCrash", [this]()
 	{
-		const FString Id = StartRecording(MakeOptions());
+		const FGuid Id = StartRecording(MakeOptions());
 		Advance(0.2, 12);
 		const FRecordingResultPtr Result = MakeRecordingResult();
 		const TStrongObjectPtr<USceneCaptureRecordingTestListener> Listener = ListenTo(Result.Get());
@@ -885,26 +886,24 @@ void FSceneCaptureRecordingSpec::Define()
 		TestTrue(FString::Printf(TEXT("No error ('%s')"), *Result->Error), Result->Error.IsEmpty());
 		TestEqual(TEXT("Completed once"), Listener->CompletedCount, 1);
 		Recorder().Initialize();
-		TestFalse(TEXT("Start works again after Initialize"), StartRecording(MakeOptions()).IsEmpty());
+		TestTrue(TEXT("Start works again after Initialize"), StartRecording(MakeOptions()).IsValid());
 	});
 
-	It("FileNamesAreUniqueForTheSameTimeAndId", [this]()
+	It("FileNamesAreUniqueForTheSameTime", [this]()
 	{
 		const FDateTime Time(2026, 10, 19, 12, 34, 56);
-		const FString First = SceneCaptureRecording::MakeRecordingFileName(Time, TEXT("1"));
-		const FString Second = SceneCaptureRecording::MakeRecordingFileName(Time, TEXT("1"));
-		TestNotEqual(TEXT("Two names for one time and id differ"), First, Second);
-		for (const FString& Name : { First, Second })
-		{
-			TestTrue(FString::Printf(TEXT("'%s' keeps the Viewport_<time>_ prefix and the _<id>.mp4 suffix"), *Name),
-				Name.StartsWith(TEXT("Viewport_20261019-123456_")) && Name.EndsWith(TEXT("_1.mp4")));
-		}
+		const FGuid FirstId = FGuid::NewGuid();
+		const FString First = SceneCaptureRecording::MakeRecordingFileName(Time, FirstId);
+		const FString Second = SceneCaptureRecording::MakeRecordingFileName(Time, FGuid::NewGuid());
+		TestNotEqual(TEXT("Two recordings at one time get different names"), First, Second);
+		TestTrue(FString::Printf(TEXT("'%s' keeps the Viewport_<time>_ prefix and ends in the recording's id"), *First),
+			First.StartsWith(TEXT("Viewport_20261019-123456_")) && First.EndsWith(FirstId.ToString(EGuidFormats::Base36Encoded) + TEXT(".mp4")));
 	});
 
 	It("OwnerSidecarLivesWithThePartial", [this]()
 	{
 		WriterState->WriteGate = FPlatformProcess::GetSynchEventFromPool(true);
-		const FString Id = StartRecording(MakeOptions());
+		const FGuid Id = StartRecording(MakeOptions());
 		Advance(0.2, 12);
 		const TArray<FString> WhileRecording = ListDirectory();
 		const int32 Owners = WhileRecording.FilterByPredicate([](const FString& Name)
@@ -921,7 +920,7 @@ void FSceneCaptureRecordingSpec::Define()
 
 	It("ZeroFramesIsError", [this]()
 	{
-		const FString Id = StartRecording(MakeOptions());
+		const FGuid Id = StartRecording(MakeOptions());
 		const FRecordingResultPtr Result = StopAndWait(Id);
 		TestTrue(FString::Printf(TEXT("Error '%s' says no frames were presented"), *Result->Error), Result->Error.Contains(TEXT("presented no frames")));
 		const TArray<FString> Files = ListDirectory();
@@ -958,7 +957,7 @@ void FSceneCaptureRecordingSpec::Define()
 	It("FirstWriteFailureIsReportedNotZeroFrames", [this]()
 	{
 		WriterState->bFailWrites = true;
-		const FString Id = StartRecording(MakeOptions());
+		const FGuid Id = StartRecording(MakeOptions());
 		Advance(0.2, 12);
 		const FRecordingResultPtr Result = StopAndWait(Id);
 		TestTrue(FString::Printf(TEXT("Stop error '%s' carries the write failure"), *Result->Error), Result->Error.Contains(TEXT("fake write failure")));
@@ -1013,7 +1012,7 @@ void FSceneCaptureRecordingSpec::Define()
 
 	It("DiskFloorStopsAndKeeps", [this]()
 	{
-		const FString Id = StartRecording(MakeOptions());
+		const FGuid Id = StartRecording(MakeOptions());
 		Advance(0.5, 30);
 		FakeFreeBytes = static_cast<uint64>(512) * 1024 * 1024;
 		Advance(1.1, 66);
@@ -1121,7 +1120,7 @@ void FSceneCaptureRecordingSpec::Define()
 	{
 		FSceneCaptureRecordingOptions Options = MakeOptions();
 		Options.MaxDurationSeconds = 100000.f;
-		const FString Id = StartRecording(Options);
+		const FGuid Id = StartRecording(Options);
 		Advance(0.2, 12);
 		const FRecordingResultPtr Result = StopAndWait(Id);
 		const FString Warnings = JoinWarnings(Result->Value.Warnings);
@@ -1153,7 +1152,7 @@ void FSceneCaptureRecordingSpec::Define()
 
 	It("SourceWarningsReachResult", [this]()
 	{
-		const FString Id = StartRecording(MakeOptions());
+		const FGuid Id = StartRecording(MakeOptions());
 		Advance(0.1, 6);
 		Source->PendingWarnings.Add(TEXT("fake source warning"));
 		Advance(0.1, 6);
@@ -1176,7 +1175,7 @@ void FSceneCaptureRecordingSpec::Define()
 		WriterState->WriteGate = FPlatformProcess::GetSynchEventFromPool(true);
 		FSceneCaptureRecordingOptions Options = MakeOptions();
 		Options.FrameRate = 0.f;
-		const FString Id = StartRecording(Options);
+		const FGuid Id = StartRecording(Options);
 		Advance(1.0, 60);
 		BudgetCVar->Set(PreviousBudget, ECVF_SetByCode);
 		OpenWriteGate();
@@ -1194,29 +1193,31 @@ void FSceneCaptureRecordingSpec::Define()
 	It("UnknownIdErrors", [this]()
 	{
 		const FRecordingResultPtr Result = MakeRecordingResult();
-		Recorder().Stop(TEXT("nope"), Result.Get());
+		// What an id from an earlier editor session looks like now: one no recording in this session has.
+		const FGuid StaleId = FGuid::NewGuid();
+		Recorder().Stop(StaleId, Result.Get());
 		TestTrue(TEXT("Completes at once"), Result->bIsComplete);
 		TestTrue(FString::Printf(TEXT("Error '%s' names the id and ListViewportRecordings"), *Result->Error),
-			Result->Error.Contains(TEXT("nope")) && Result->Error.Contains(TEXT("ListViewportRecordings")));
+			Result->Error.Contains(StaleId.ToString(EGuidFormats::DigitsWithHyphens)) && Result->Error.Contains(TEXT("ListViewportRecordings")));
 	});
 }
 
-BEGIN_DEFINE_SPEC(FSceneCaptureRecordableViewportIdsSpec, "AIAssistant.Toolsets.SceneCaptureToolset.RecordableViewportIds",
+BEGIN_DEFINE_SPEC(FSceneCaptureEditorViewportIdsSpec, "AIAssistant.Toolsets.SceneCaptureToolset.EditorViewportIds",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
-END_DEFINE_SPEC(FSceneCaptureRecordableViewportIdsSpec)
+END_DEFINE_SPEC(FSceneCaptureEditorViewportIdsSpec)
 
-void FSceneCaptureRecordableViewportIdsSpec::Define()
+void FSceneCaptureEditorViewportIdsSpec::Define()
 {
 	// Shared ints stand in for viewport widgets: the map only holds and compares weak pointers.
 	It("ReusesIdForSameWidget", [this]()
 	{
-		SceneCaptureRecording::TRecordableViewportIds<int32> Ids;
+		SceneCaptureRecording::TEditorViewportIds<int32> Ids;
 		const TSharedRef<int32> First = MakeShared<int32>(1);
 		const TSharedRef<int32> Second = MakeShared<int32>(2);
-		const FString FirstId = Ids.FindOrAdd(First);
-		const FString SecondId = Ids.FindOrAdd(Second);
-		TestEqual(TEXT("The first id"), FirstId, FString(TEXT("vp-1")));
-		TestEqual(TEXT("The second id"), SecondId, FString(TEXT("vp-2")));
+		const FGuid FirstId = Ids.FindOrAdd(First);
+		const FGuid SecondId = Ids.FindOrAdd(Second);
+		TestTrue(TEXT("Ids are set"), FirstId.IsValid() && SecondId.IsValid());
+		TestNotEqual(TEXT("Two widgets get different ids"), FirstId, SecondId);
 		TestEqual(TEXT("The same widget keeps its id"), Ids.FindOrAdd(First), FirstId);
 		TestEqual(TEXT("No duplicate entry"), Ids.Num(), 2);
 		TestTrue(TEXT("Find returns the widget"), Ids.Find(SecondId).Get() == &Second.Get());
@@ -1224,24 +1225,24 @@ void FSceneCaptureRecordableViewportIdsSpec::Define()
 
 	It("PrunesDeadEntry", [this]()
 	{
-		SceneCaptureRecording::TRecordableViewportIds<int32> Ids;
+		SceneCaptureRecording::TEditorViewportIds<int32> Ids;
 		TSharedPtr<int32> Closed = MakeShared<int32>(1);
-		const FString ClosedId = Ids.FindOrAdd(Closed.ToSharedRef());
+		const FGuid ClosedId = Ids.FindOrAdd(Closed.ToSharedRef());
 		Closed.Reset();
 		TestFalse(TEXT("A closed widget's id finds nothing"), Ids.Find(ClosedId).IsValid());
 		TestEqual(TEXT("The dead entry is pruned"), Ids.Num(), 0);
 		const TSharedRef<int32> Opened = MakeShared<int32>(2);
-		const FString OpenedId = Ids.FindOrAdd(Opened);
+		const FGuid OpenedId = Ids.FindOrAdd(Opened);
 		TestNotEqual(TEXT("A new widget never takes a closed widget's id"), OpenedId, ClosedId);
 	});
 
 	It("ReportsUnknownIdAsMissing", [this]()
 	{
-		SceneCaptureRecording::TRecordableViewportIds<int32> Ids;
+		SceneCaptureRecording::TEditorViewportIds<int32> Ids;
 		const TSharedRef<int32> Widget = MakeShared<int32>(1);
 		Ids.FindOrAdd(Widget);
-		TestFalse(TEXT("An id never assigned finds nothing"), Ids.Find(TEXT("vp-999999")).IsValid());
-		TestFalse(TEXT("An empty id finds nothing"), Ids.Find(FString()).IsValid());
+		TestFalse(TEXT("An id never assigned finds nothing"), Ids.Find(FGuid::NewGuid()).IsValid());
+		TestFalse(TEXT("An unset id finds nothing"), Ids.Find(FGuid()).IsValid());
 	});
 }
 

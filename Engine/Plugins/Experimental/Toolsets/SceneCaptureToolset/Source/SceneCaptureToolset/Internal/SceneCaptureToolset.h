@@ -532,7 +532,7 @@ public:
 	 * @param RecordingId  An id from StartViewportRecording or ListViewportRecordings.
 	 */
 	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Execute"), Category = "SceneCaptureToolset")
-	static SCENECAPTURETOOLSET_API UToolCallAsyncResultSceneCaptureRecording* StopViewportRecording(const FString& RecordingId);
+	static SCENECAPTURETOOLSET_API UToolCallAsyncResultSceneCaptureRecording* StopViewportRecording(const FGuid& RecordingId);
 
 	/**
 	 * Records a viewport for DurationSeconds, then completes with the finalized file. Canceling the call stops the
@@ -550,14 +550,16 @@ public:
 
 #if WITH_EDITOR
 	/**
-	 * Lists the open level and asset editor viewports, with ids to pass as Options.ViewportId. Only a viewport with
-	 * bIsVisible set presents frames, so ask the user to bring any other to the front before recording it.
+	 * Lists the open level and asset editor viewports, with ids to pass as Options.ViewportId or to
+	 * CaptureEditorViewport. Only a viewport with bIsVisible set presents frames, so ask the user to bring any other
+	 * to the front first.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SceneCaptureToolset")
 	static SCENECAPTURETOOLSET_API TArray<FSceneCaptureEditorViewport> ListEditorViewports();
 
 	/**
-	 * Redraws and captures the active level editor viewport with its view and post-process state.
+	 * Redraws and captures an editor viewport with its view and post-process state: a level viewport or an asset
+	 * editor viewport such as the Static Mesh or Skeletal Mesh Editor's.
 	 * Restores camera and show flags on return; temporal history may advance or be affected by camera overrides.
 	 * Asymmetric projections return the image with a warning and no camera snapshot or image FOV.
 	 * Raises a script error for an unavailable/unreadable viewport or unsupported HDR encoding.
@@ -565,6 +567,7 @@ public:
 	 * @param CaptureTransform  Optional temporary view pose. Axis-aligned orthographic views retain their fixed orientation.
 	 * @param Annotations       Optional world grid and actor labels, with matching metadata.
 	 * @param bShowUI           False suppresses transform widgets and selection overlays; true preserves current flags.
+	 * @param ViewportId        Optional id from ListEditorViewports. Unset captures the active level viewport.
 	 * @return Image, dimensions, observed camera, annotation metadata and warnings. Empty Image.Data on failure.
 	 *         Opaque PNG; PQ/scRGB HDR is converted to sRGB8 with out-of-range channels clipped.
 	 */
@@ -572,17 +575,19 @@ public:
 	static SCENECAPTURETOOLSET_API FSceneCaptureResult CaptureEditorViewport(
 		TOptional<FTransform> CaptureTransform,
 		TOptional<FViewportAnnotationConfig> Annotations,
-		bool bShowUI = false);
+		bool bShowUI = false,
+		const FGuid& ViewportId = FGuid());
 
 	/**
-	 * Snapshots the active editor level viewport's world, camera and clipping planes.
+	 * Snapshots a level editor viewport's world, camera and clipping planes: ViewportId's, or the active one.
+	 * Asset editor viewports are refused, since Capture cannot render their preview worlds.
 	 * Pass World and Camera to Capture. Match SourceDimensions' aspect ratio to retain framing;
 	 * letterboxing is excluded. The snapshot does not follow viewport movement.
 	 * Requires an interactive editor session and an active level viewport.
 	 * Raises a script error if the viewport is unavailable, has zero size or uses an unsupported projection.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SceneCaptureToolset")
-	static SCENECAPTURETOOLSET_API FSceneCaptureCameraInfo GetActiveEditorView();
+	static SCENECAPTURETOOLSET_API FSceneCaptureCameraInfo GetActiveEditorView(const FGuid& ViewportId = FGuid());
 
 	/**
 	 * Captures the active editor camera offscreen using the requested mode, without changing the viewport.

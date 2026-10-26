@@ -7,6 +7,7 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
+#include "Misc/Guid.h"
 #include "Templates/SharedPointer.h"
 
 class FSceneViewport;
@@ -15,13 +16,15 @@ struct FSceneCaptureEditorViewport;
 
 namespace UE::SceneCaptureToolset::Recording
 {
-	/** An editor viewport chosen for recording. */
+	/** An editor viewport chosen for recording or capture. */
 	struct FResolvedEditorViewport
 	{
 		TSharedPtr<SEditorViewport> Widget;
 		/** What the widget presents: for a level viewport playing PIE in place, the game's viewport. */
 		TSharedPtr<FSceneViewport> SceneViewport;
 		FString DisplayName;
+		/** False for a viewport in a background tab or a hidden or minimized window, which presents no frames. */
+		bool bIsShown = false;
 	};
 
 	/**
@@ -35,15 +38,15 @@ namespace UE::SceneCaptureToolset::Recording
 	TArray<FSceneCaptureEditorViewport> ListEditorViewports();
 
 	/**
-	 * ViewportId's viewport when it is set, otherwise the one the user last interacted with if still shown, otherwise the active
-	 * level viewport. False with OutError, a complete sentence, when ViewportId is unknown or closed or no viewport
+	 * ViewportId's viewport when it is valid, otherwise the active level viewport, either of which may be hidden;
+	 * bIsShown says. False with OutError, a complete sentence, when ViewportId is unknown or closed or no viewport
 	 * exists. Game thread.
 	 */
-	bool ResolveEditorViewport(const FString& ViewportId, FResolvedEditorViewport& OutViewport, FString& OutError);
+	bool ResolveEditorViewport(const FGuid& ViewportId, FResolvedEditorViewport& OutViewport, FString& OutError);
 
 #if WITH_DEV_AUTOMATION_TESTS
 	/** The live widget with ViewportId from ListEditorViewports, or null. */
-	TSharedPtr<SEditorViewport> FindEditorViewportForTesting(const FString& ViewportId);
+	TSharedPtr<SEditorViewport> FindEditorViewportForTesting(const FGuid& ViewportId);
 #endif
 }
 

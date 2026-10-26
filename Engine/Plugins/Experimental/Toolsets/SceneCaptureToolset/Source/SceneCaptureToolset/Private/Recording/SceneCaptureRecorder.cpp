@@ -135,7 +135,7 @@ namespace UE::SceneCaptureToolset::Recording
 	public:
 		struct FParams
 		{
-			FString RecordingId;
+			FGuid RecordingId;
 			FSceneCaptureRecordingOptions Options;
 			TOptional<FSceneCaptureWorldInfo> WorldInfo;
 			FRecorderHooks Hooks;
@@ -172,7 +172,7 @@ namespace UE::SceneCaptureToolset::Recording
 			}
 		}
 
-		const FString& GetRecordingId() const
+		const FGuid& GetRecordingId() const
 		{
 			return RecordingId;
 		}
@@ -536,7 +536,7 @@ namespace UE::SceneCaptureToolset::Recording
 		}
 
 		FSceneCaptureRecorder& Owner;
-		const FString RecordingId;
+		const FGuid RecordingId;
 		/** World is cleared; see World. */
 		FSceneCaptureRecordingOptions Options;
 		const TWeakObjectPtr<UWorld> World;
@@ -570,10 +570,9 @@ namespace UE::SceneCaptureToolset::Recording
 		bool bDrained = false;
 	};
 
-	FString MakeRecordingFileName(const FDateTime& Time, const FString& RecordingId)
+	FString MakeRecordingFileName(const FDateTime& Time, const FGuid& RecordingId)
 	{
-		return FString::Printf(TEXT("Viewport_%s_%s_%s.mp4"), *Time.ToString(TEXT("%Y%m%d-%H%M%S")),
-			*FGuid::NewGuid().ToString(EGuidFormats::Base36Encoded), *RecordingId);
+		return FString::Printf(TEXT("Viewport_%s_%s.mp4"), *Time.ToString(TEXT("%Y%m%d-%H%M%S")), *RecordingId.ToString(EGuidFormats::Base36Encoded));
 	}
 
 	FSceneCaptureRecorder::FSceneCaptureRecorder()
@@ -686,7 +685,8 @@ namespace UE::SceneCaptureToolset::Recording
 
 		if (ActiveRequest)
 		{
-			OutError = FString::Printf(TEXT("Recording %s is already active; stop it with StopViewportRecording before starting another."), *ActiveRequest->GetRecordingId());
+			OutError = FString::Printf(TEXT("Recording %s is already active; stop it with StopViewportRecording before starting another."),
+				*ActiveRequest->GetRecordingId().ToString(EGuidFormats::DigitsWithHyphens));
 			return false;
 		}
 		if (!Tracker.IsAcceptingRequests())
@@ -707,9 +707,10 @@ namespace UE::SceneCaptureToolset::Recording
 			return false;
 		}
 #if !WITH_EDITOR
-		if (!Options.ViewportId.IsEmpty())
+		if (Options.ViewportId.IsValid())
 		{
-			OutError = FString::Printf(TEXT("ViewportId '%s' names an editor viewport, and this is not an editor build. Leave ViewportId empty."), *Options.ViewportId);
+			OutError = FString::Printf(TEXT("ViewportId '%s' names an editor viewport, and this is not an editor build. Leave ViewportId unset."),
+				*Options.ViewportId.ToString(EGuidFormats::DigitsWithHyphens));
 			return false;
 		}
 #endif
@@ -763,7 +764,7 @@ namespace UE::SceneCaptureToolset::Recording
 		}
 
 		FViewportRecordingRequest::FParams Params;
-		Params.RecordingId = FString::FromInt(NextRecordingId++);
+		Params.RecordingId = FGuid::NewGuid();
 		Params.FilesystemPath = FPaths::Combine(Hooks.RecordingsDirectory, MakeRecordingFileName(FDateTime::Now(), Params.RecordingId));
 		Params.Options = Options;
 		if (Options.Source == ESceneCaptureRecordingSource::GameViewport)
@@ -804,7 +805,7 @@ namespace UE::SceneCaptureToolset::Recording
 		return true;
 	}
 
-	void FSceneCaptureRecorder::Stop(const FString& RecordingId, UToolCallAsyncResultSceneCaptureRecording* Result)
+	void FSceneCaptureRecorder::Stop(const FGuid& RecordingId, UToolCallAsyncResultSceneCaptureRecording* Result)
 	{
 		check(IsInGameThread());
 		if (!Result)
@@ -825,7 +826,8 @@ namespace UE::SceneCaptureToolset::Recording
 				return;
 			}
 		}
-		Result->SetError(FString::Printf(TEXT("No viewport recording has the id '%s'. ListViewportRecordings lists this session's recordings and their ids."), *RecordingId));
+		Result->SetError(FString::Printf(TEXT("No viewport recording has the id '%s'. ListViewportRecordings lists this session's recordings and their ids."),
+			*RecordingId.ToString(EGuidFormats::DigitsWithHyphens)));
 	}
 
 	void FSceneCaptureRecorder::Record(const FSceneCaptureRecordingOptions& Options, float DurationSeconds, UToolCallAsyncResultSceneCaptureRecording* Result)

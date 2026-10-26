@@ -20,7 +20,7 @@ FSceneCaptureRecordingStatus USceneCaptureToolset::StartViewportRecording(const 
 	return Status;
 }
 
-UToolCallAsyncResultSceneCaptureRecording* USceneCaptureToolset::StopViewportRecording(const FString& RecordingId)
+UToolCallAsyncResultSceneCaptureRecording* USceneCaptureToolset::StopViewportRecording(const FGuid& RecordingId)
 {
 	UToolCallAsyncResultSceneCaptureRecording* Result = NewObject<UToolCallAsyncResultSceneCaptureRecording>();
 	UE::SceneCaptureToolset::Recording::FSceneCaptureRecorder::Get().Stop(RecordingId, Result);

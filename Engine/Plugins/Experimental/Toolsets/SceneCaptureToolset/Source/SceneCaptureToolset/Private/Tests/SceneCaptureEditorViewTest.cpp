@@ -50,6 +50,13 @@ bool FSceneCaptureEditorToolCatalogTest::RunTest(const FString& Parameters)
 		&& EditorCapture->GetReturnProperty()->IsA<FStructProperty>()
 		&& CastFieldChecked<FStructProperty>(EditorCapture->GetReturnProperty())->Struct == FSceneCaptureResult::StaticStruct());
 	TestFalse(TEXT("SeparateEditorToolset_NotAdvertised"), Schema.Contains(TEXT("SceneCaptureEditorToolset")));
+	// A default is what lets a tool call leave ViewportId out.
+	for (const TCHAR* ViewportIdTool : { TEXT("CaptureEditorViewport"), TEXT("GetActiveEditorView") })
+	{
+		const UFunction* Function = USceneCaptureToolset::StaticClass()->FindFunctionByName(ViewportIdTool);
+		TestTrue(FString::Printf(TEXT("ViewportIdIsOptional: %s"), ViewportIdTool), Function && Function->FindPropertyByName(TEXT("ViewportId"))
+			&& Function->HasMetaData(TEXT("CPP_Default_ViewportId")));
+	}
 	TestTrue(TEXT("StartRecording_Advertised"), Schema.Contains(TEXT("SceneCaptureToolset.SceneCaptureToolset.StartViewportRecording")));
 	TestTrue(TEXT("StopRecording_Advertised"), Schema.Contains(TEXT("SceneCaptureToolset.SceneCaptureToolset.StopViewportRecording")));
 	TestTrue(TEXT("RecordViewport_Advertised"), Schema.Contains(TEXT("SceneCaptureToolset.SceneCaptureToolset.RecordViewport")));
@@ -740,14 +747,13 @@ void FSceneCaptureEditorFramebufferSpec::Define()
 	});
 
 
-	It(TEXT("ErrorsWithoutActiveViewport"), [this]()
+	It(TEXT("ErrorsForUnknownViewport"), [this]()
 	{
-		TGuardValue<FLevelEditorViewportClient*> NoViewport(GCurrentLevelEditingViewportClient, nullptr);
 		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
 		FSceneCaptureResult Result;
 		Handler.CaptureErrorsIn([&Result]()
 		{
-			Result = USceneCaptureToolset::CaptureEditorViewport({}, {});
+			Result = USceneCaptureToolset::CaptureEditorViewport({}, {}, false, FGuid::NewGuid());
 		});
 		TestFalse(TEXT("NoViewport_Error"), Handler.GetException().IsEmpty());
 		TestTrue(TEXT("NoViewport_NoImage"), Result.Image.Data.IsEmpty());

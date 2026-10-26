@@ -7,6 +7,7 @@
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "Math/IntPoint.h"
+#include "Misc/Guid.h"
 #include "Misc/Optional.h"
 #include "SceneCaptureWorldInfo.h"
 #include "UObject/ObjectMacros.h"
@@ -42,9 +43,12 @@ struct FSceneCaptureEditorViewport
 {
 	GENERATED_BODY()
 
-	/** Pass as Options.ViewportId to record this viewport. Valid while the viewport stays open. */
+	/**
+	 * Pass as Options.ViewportId to record this viewport, or as CaptureEditorViewport's ViewportId to capture it.
+	 * Valid while the viewport stays open, and never reused, even by a later editor session.
+	 */
 	UPROPERTY()
-	FString ViewportId;
+	FGuid ViewportId;
 
 	/** Whether a level editor or an asset editor hosts the viewport. */
 	UPROPERTY()
@@ -62,7 +66,10 @@ struct FSceneCaptureEditorViewport
 	UPROPERTY()
 	FIntPoint Size = FIntPoint::ZeroValue;
 
-	/** The viewport recorded when Options.ViewportId is empty. */
+	/**
+	 * The viewport the user last interacted with while it is shown. Pass its ViewportId to record or capture what the
+	 * user is looking at.
+	 */
 	UPROPERTY()
 	bool bIsLastInteracted = false;
 
@@ -104,11 +111,11 @@ struct FSceneCaptureRecordingOptions
 	TObjectPtr<UWorld> World;
 
 	/**
-	 * Optional. A ViewportId from ListEditorViewports. Empty records the editor viewport the user last interacted
-	 * with. Ignored for GameViewport.
+	 * Optional. A ViewportId from ListEditorViewports. Unset records the active level viewport. Ignored for
+	 * GameViewport.
 	 */
 	UPROPERTY(EditAnywhere, Category = "SceneCaptureToolset")
-	FString ViewportId;
+	FGuid ViewportId;
 
 	/** Longest output edge in pixels. Frames keep their aspect and are never upscaled. */
 	UPROPERTY(EditAnywhere, Category = "SceneCaptureToolset")
@@ -130,7 +137,7 @@ struct FSceneCaptureRecordingResult
 	GENERATED_BODY()
 
 	UPROPERTY()
-	FString RecordingId;
+	FGuid RecordingId;
 
 	/**
 	 * Virtual path of the recorded MP4 under /Saved/Recordings. Older recordings are deleted to stay under a disk
@@ -189,9 +196,9 @@ struct FSceneCaptureRecordingStatus
 {
 	GENERATED_BODY()
 
-	/** Pass to StopViewportRecording. */
+	/** Pass to StopViewportRecording. Never reused, even by a later editor session. */
 	UPROPERTY()
-	FString RecordingId;
+	FGuid RecordingId;
 
 	UPROPERTY()
 	ESceneCaptureRecordingSource Source = ESceneCaptureRecordingSource::GameViewport;

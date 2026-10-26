@@ -25,6 +25,7 @@
 #include "Math/RotationMatrix.h"
 #include "Recording/EditorViewportRegistry.h"
 #include "SceneCaptureRecordingTypes.h"
+#include "SEditorViewport.h"
 #include "SceneView.h"
 #include "SceneViewExtension.h"
 #include "Settings/LevelEditorViewportSettings.h"
@@ -39,11 +40,36 @@ TArray<FSceneCaptureEditorViewport> USceneCaptureToolset::ListEditorViewports()
 	return UE::SceneCaptureToolset::Recording::ListEditorViewports();
 }
 
-FSceneCaptureCameraInfo USceneCaptureToolset::GetActiveEditorView()
+FSceneCaptureCameraInfo USceneCaptureToolset::GetActiveEditorView(const FGuid& ViewportId)
 {
 	FSceneCaptureCameraInfo Result;
+	if (!GIsEditor || IsRunningCommandlet())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("GetActiveEditorView: no active editor level viewport is available."));
+		return Result;
+	}
 	FLevelEditorViewportClient* Client = GCurrentLevelEditingViewportClient;
-	if (!GIsEditor || IsRunningCommandlet() || !Client || !Client->Viewport
+	FString ViewName = TEXT("Active editor level viewport");
+	if (ViewportId.IsValid())
+	{
+		UE::SceneCaptureToolset::Recording::FResolvedEditorViewport Resolved;
+		FString ResolveError;
+		if (!UE::SceneCaptureToolset::Recording::ResolveEditorViewport(ViewportId, Resolved, ResolveError))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("GetActiveEditorView: %s"), *ResolveError));
+			return Result;
+		}
+		const TSharedPtr<FEditorViewportClient> ResolvedClient = Resolved.Widget->GetViewportClient();
+		if (!ResolvedClient || !ResolvedClient->IsLevelEditorClient())
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("GetActiveEditorView: %s is not a level viewport, and Capture renders only Editor, PIE and Game worlds. Use CaptureEditorViewport to capture it."),
+				*Resolved.DisplayName));
+			return Result;
+		}
+		Client = static_cast<FLevelEditorViewportClient*>(ResolvedClient.Get());
+		ViewName = MoveTemp(Resolved.DisplayName);
+	}
+	if (!Client || !Client->Viewport
 		|| !Client->GetWorld() || !Client->GetWorld()->Scene)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("GetActiveEditorView: no active editor level viewport is available."));
@@ -77,7 +103,7 @@ FSceneCaptureCameraInfo USceneCaptureToolset::GetActiveEditorView()
 	}
 
 	Result.World = Client->GetWorld();
-	Result.Name = TEXT("Active editor level viewport");
+	Result.Name = ViewName;
 	Result.Source = ESceneCaptureViewSource::EditorViewport;
 	Result.SourceDimensions = View->UnscaledViewRect.Size();
 	Result.Camera.Location = View->ViewMatrices.GetViewOrigin();
@@ -226,7 +252,8 @@ namespace
 FSceneCaptureResult USceneCaptureToolset::CaptureEditorViewport(
 	TOptional<FTransform> CaptureTransform,
 	TOptional<FViewportAnnotationConfig> Annotations,
-	bool bShowUI)
+	bool bShowUI,
+	const FGuid& ViewportId)
 {
 	using namespace UE::ToolsetRegistry::BitmapAnnotation;
 
@@ -238,12 +265,31 @@ FSceneCaptureResult USceneCaptureToolset::CaptureEditorViewport(
 		return {};
 	}
 
-	// --- 1. Find the active level viewport and capture its framebuffer ----------------------
-	// Capture the focused level viewport, including its camera locks and post-processing.
-	FEditorViewportClient* ViewportClient = GCurrentLevelEditingViewportClient;
-	if (!GIsEditor || IsRunningCommandlet() || !ViewportClient || !ViewportClient->Viewport || !ViewportClient->GetScene())
+	// --- 1. Find the viewport and capture its framebuffer -----------------------------------
+	// Capture it as presented, including its camera locks and post-processing.
+	if (!GIsEditor || IsRunningCommandlet())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("CaptureEditorViewport: no active editor level viewport is available."));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("CaptureEditorViewport: no editor viewport is available."));
+		return Out;
+	}
+	UE::SceneCaptureToolset::Recording::FResolvedEditorViewport Resolved;
+	FString ResolveError;
+	if (!UE::SceneCaptureToolset::Recording::ResolveEditorViewport(ViewportId, Resolved, ResolveError))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("CaptureEditorViewport: %s"), *ResolveError));
+		return Out;
+	}
+	if (!Resolved.bIsShown)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("CaptureEditorViewport: the viewport %s is in a background tab or a hidden or minimized window. Ask the user to bring it to the front; ListEditorViewports reports bIsVisible."),
+			*Resolved.DisplayName));
+		return Out;
+	}
+	const TSharedPtr<FEditorViewportClient> ViewportClientPtr = Resolved.Widget->GetViewportClient();
+	FEditorViewportClient* ViewportClient = ViewportClientPtr.Get();
+	if (!ViewportClient || !ViewportClient->Viewport || !ViewportClient->GetScene())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("CaptureEditorViewport: the viewport %s has no scene to capture."), *Resolved.DisplayName));
 		return Out;
 	}
 
@@ -275,7 +321,7 @@ FSceneCaptureResult USceneCaptureToolset::CaptureEditorViewport(
 		float OrthoZoom;
 	};
 	TArray<FLinkedCameraState> LinkedCameras;
-	if (GetDefault<ULevelEditorViewportSettings>()->bUseLODViewLocking)
+	if (ViewportClient->IsLevelEditorClient() && GetDefault<ULevelEditorViewportSettings>()->bUseLODViewLocking)
 	{
 		for (FLevelEditorViewportClient* LinkedClient : GEditor->GetLevelViewportClients())
 		{
@@ -426,17 +472,25 @@ FSceneCaptureResult USceneCaptureToolset::CaptureEditorViewport(
 	{
 		Out.Warnings.Add(TEXT("Camera metadata and image FOV omitted: asymmetric viewport projection cannot be represented by FSceneCaptureCamera."));
 	}
-	Out.Metadata.ViewSource = TEXT("Active editor level viewport");
+	Out.Metadata.ViewSource = Resolved.DisplayName;
 	Out.Metadata.SourceDimensions = Size;
 	Out.Metadata.ViewRectMin = CaptureView.ViewRect.Min;
 	Out.Metadata.ViewRectMax = CaptureView.ViewRect.Max;
 	Out.Metadata.RequestFrameNumber = GFrameCounter;
 	if (UWorld* World = ViewportClient->GetWorld())
 	{
+		// An asset editor's preview world is not one Capture accepts, so bCanCapture follows ListWorlds.
 		Out.Metadata.World.World = World;
 		Out.Metadata.World.WorldType = World->WorldType;
 		Out.Metadata.World.MapPath = World->GetPackage()->GetName();
-		Out.Metadata.World.bCanCapture = true;
+		for (const FSceneCaptureWorldInfo& Info : ListWorlds())
+		{
+			if (Info.World == World)
+			{
+				Out.Metadata.World = Info;
+				break;
+			}
+		}
 		Out.Metadata.WorldTimeSeconds = World->GetTimeSeconds();
 	}
 	Out.Image.CameraPosition = RenderedCamera.Location;
@@ -445,7 +499,7 @@ FSceneCaptureResult USceneCaptureToolset::CaptureEditorViewport(
 	{
 		Out.Image.FOVDegrees = RenderedCamera.FOV;
 	}
-	Out.Image.Label = FString(TEXT("Active editor level viewport"));
+	Out.Image.Label = Resolved.DisplayName;
 
 	// Plain capture: skip annotation overlay, encode the framebuffer as-is, and return.
 	if (!Annotations.IsSet())

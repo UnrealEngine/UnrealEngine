@@ -9,6 +9,7 @@
 #include "Editor/EditorEngine.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "LevelEditorViewport.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "GameFramework/GameModeBase.h"
@@ -32,6 +33,7 @@
 #include "SEditorViewport.h"
 #include "Slate/SceneViewport.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "UnrealClient.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
@@ -212,7 +214,7 @@ namespace
 
 	FString DescribeViewport(const FSceneCaptureEditorViewport& Viewport)
 	{
-		return FString::Printf(TEXT("%s '%s' %s Asset='%s' %dx%d LastInteracted=%d Visible=%d"), *Viewport.ViewportId, *Viewport.DisplayName,
+		return FString::Printf(TEXT("%s '%s' %s Asset='%s' %dx%d LastInteracted=%d Visible=%d"), *Viewport.ViewportId.ToString(), *Viewport.DisplayName,
 			Viewport.Kind == ESceneCaptureViewportKind::LevelEditor ? TEXT("LevelEditor") : TEXT("AssetEditor"), *Viewport.AssetPath,
 			Viewport.Size.X, Viewport.Size.Y, Viewport.bIsLastInteracted ? 1 : 0, Viewport.bIsVisible ? 1 : 0);
 	}
@@ -285,7 +287,7 @@ BEGIN_DEFINE_SPEC(FSceneCaptureRecordingLiveSpec, "AIAssistant.Toolsets.SceneCap
 	FTSTicker::FDelegateHandle PollHandle;
 	TStrongObjectPtr<UToolCallAsyncResultSceneCaptureRecording> Result;
 	TStrongObjectPtr<ULevelEditorPlaySettings> PlaySettings;
-	FString RecordingId;
+	FGuid RecordingId;
 	bool bLive = false;
 	/** Set once a test opens the cube's Static Mesh Editor, so teardown closes it. */
 	bool bOpenedCubeEditor = false;
@@ -415,7 +417,7 @@ BEGIN_DEFINE_SPEC(FSceneCaptureRecordingLiveSpec, "AIAssistant.Toolsets.SceneCap
 	}
 
 	/** Stops RecordingId into Result and runs Then once it completes. */
-	void StopRecording(const FString& InRecordingId, TFunction<void()> Then, const FDoneDelegate& Done)
+	void StopRecording(const FGuid& InRecordingId, TFunction<void()> Then, const FDoneDelegate& Done)
 	{
 		Result.Reset(NewObject<UToolCallAsyncResultSceneCaptureRecording>());
 		Recorder().Stop(InRecordingId, Result.Get());
@@ -524,7 +526,7 @@ BEGIN_DEFINE_SPEC(FSceneCaptureRecordingLiveSpec, "AIAssistant.Toolsets.SceneCap
 		return TestTrue(FString::Printf(TEXT("The frame at %.1f s decodes (error: '%s')"), TimeSeconds, *Error), bRead);
 	}
 
-	FSceneCaptureRecordingOptions MakeViewportIdOptions(const FString& ViewportId) const
+	FSceneCaptureRecordingOptions MakeViewportIdOptions(const FGuid& ViewportId) const
 	{
 		FSceneCaptureRecordingOptions Options = MakeEditorViewportOptions();
 		Options.ViewportId = ViewportId;
@@ -602,10 +604,10 @@ BEGIN_DEFINE_SPEC(FSceneCaptureRecordingLiveSpec, "AIAssistant.Toolsets.SceneCap
 		return true;
 	}
 
-	int32 CountFilesForRecording(const FString& InRecordingId) const
+	int32 CountFilesForRecording(const FGuid& InRecordingId) const
 	{
 		TArray<FString> Files;
-		IFileManager::Get().FindFiles(Files, *FPaths::Combine(Directory, FString::Printf(TEXT("*_%s.mp4*"), *InRecordingId)), true, false);
+		IFileManager::Get().FindFiles(Files, *FPaths::Combine(Directory, FString::Printf(TEXT("*_%s.mp4*"), *InRecordingId.ToString(EGuidFormats::Base36Encoded))), true, false);
 		return Files.Num();
 	}
 END_DEFINE_SPEC(FSceneCaptureRecordingLiveSpec)
@@ -859,7 +861,7 @@ void FSceneCaptureRecordingLiveSpec::Define()
 				TestEqual(TEXT("The border is detached"), Log->DetachCount, 1);
 				const TSharedPtr<SWidget> Border = Log->Attached.Num() > 0 ? Log->Attached[0].Pin() : nullptr;
 				TestFalse(TEXT("The border has left the viewport's widget tree"), Border.IsValid() && Border->GetParentWidget().IsValid());
-				const FString StoppedId = RecordingId;
+				const FGuid StoppedId = RecordingId;
 				StopRecording(StoppedId, [this, Done, StoppedId]()
 				{
 					if (OpenResultVideo())
@@ -883,7 +885,7 @@ void FSceneCaptureRecordingLiveSpec::Define()
 							return !Recorder().GetActiveStatus().IsSet();
 						}, [this, Done]()
 						{
-							const FString CanceledId = RecordingId;
+							const FGuid CanceledId = RecordingId;
 							StopRecording(CanceledId, [this, Done, CanceledId]()
 							{
 								TestTrue(FString::Printf(TEXT("Cancel reports the cancel error (got '%s')"), *Result->Error),
@@ -917,7 +919,7 @@ void FSceneCaptureRecordingLiveSpec::Define()
 				Cube.AssetPath == CubePath || Cube.DisplayName.Contains(TEXT("Cube")));
 			TestEqual(TEXT("AssetPath is the cube's object path"), Cube.AssetPath, FString(CubePath));
 			TestTrue(TEXT("The size is non-zero"), Cube.Size.X > 0 && Cube.Size.Y > 0);
-			TestTrue(TEXT("The id has the vp- form"), Cube.ViewportId.StartsWith(TEXT("vp-")));
+			TestTrue(TEXT("The id is set"), Cube.ViewportId.IsValid());
 			const TOptional<FSceneCaptureEditorViewport> Again = FindCubeEditorViewport();
 			TestTrue(TEXT("A second listing keeps the id"), Again.IsSet() && Again->ViewportId == Cube.ViewportId);
 			int32 LastInteractedCount = 0;
@@ -1275,7 +1277,7 @@ void FSceneCaptureRecordingLiveSpec::Define()
 					MovedContent.ToSharedRef()
 				];
 			FSlateApplication::Get().AddWindow(MoveWindow.ToSharedRef());
-			const FString ViewportId = Cube.ViewportId;
+			const FGuid ViewportId = Cube.ViewportId;
 			WaitUntil(TEXT("the cube editor's viewport to show, sized, in the test window"), [this, WeakCubeWidget]()
 			{
 				const TSharedPtr<SEditorViewport> CubeWidget = WeakCubeWidget.Pin();
@@ -1367,7 +1369,7 @@ void FSceneCaptureRecordingLiveSpec::Define()
 		}
 	});
 
-	LatentIt(TEXT("LastInteractedPicksAssetEditor"), FTimespan::FromSeconds(180.0), [this](const FDoneDelegate& Done)
+	LatentIt(TEXT("LastInteractedIsMarkedButNotRecordedByDefault"), FTimespan::FromSeconds(180.0), [this](const FDoneDelegate& Done)
 	{
 		if (!bLive)
 		{
@@ -1405,7 +1407,8 @@ void FSceneCaptureRecordingLiveSpec::Define()
 				if (OpenResultVideo())
 				{
 					AddInfo(FString::Printf(TEXT("Recorded with no ViewportId: '%s'"), *Result->Value.ViewportName));
-					TestEqual(TEXT("With no ViewportId, the focused cube editor is recorded"), Result->Value.ViewportName, Cube.DisplayName);
+					TestTrue(TEXT("With no ViewportId, the level viewport is recorded rather than the focused cube editor"),
+						Result->Value.ViewportName != Cube.DisplayName && Result->Value.ViewportName.StartsWith(TEXT("Level Viewport")));
 				}
 				Done.Execute();
 			}, Done);
@@ -1467,6 +1470,114 @@ void FSceneCaptureRecordingLiveSpec::Define()
 		}, Done);
 	});
 
+	LatentIt(TEXT("ScreenshotsAssetEditorViewport"), FTimespan::FromSeconds(180.0), [this](const FDoneDelegate& Done)
+	{
+		if (!bLive)
+		{
+			Done.Execute();
+			return;
+		}
+		OpenCubeEditor([this, Done](const FSceneCaptureEditorViewport& Cube)
+		{
+			const FSceneCaptureResult ById = USceneCaptureToolset::CaptureEditorViewport({}, {}, false, Cube.ViewportId);
+			TestFalse(TEXT("Capturing the cube editor by id returns an image"), ById.Image.Data.IsEmpty());
+			TestEqual(TEXT("The capture names the cube editor"), ById.Metadata.ViewSource, Cube.DisplayName);
+			TestEqual(TEXT("The capture is the cube editor's size"), FIntPoint(ById.Width, ById.Height), Cube.Size);
+			TestTrue(TEXT("The capture is marked as an editor viewport readback"), ById.Metadata.Path == ESceneCapturePath::EditorViewport);
+			TestFalse(TEXT("The cube editor's preview world is not reported as capturable"), ById.Metadata.World.bCanCapture);
+
+			const TSharedPtr<SEditorViewport> CubeWidget = SceneCaptureRecording::FindEditorViewportForTesting(Cube.ViewportId);
+			const TSharedPtr<FSceneViewport> CubeSceneViewport = CubeWidget ? CubeWidget->GetSceneViewport() : nullptr;
+			const TSharedPtr<SViewport> CubeViewportWidget = CubeSceneViewport ? CubeSceneViewport->GetViewportWidget().Pin() : nullptr;
+			if (TestTrue(TEXT("The cube editor's SViewport is found"), CubeViewportWidget.IsValid()))
+			{
+				FSlateApplication::Get().SetUserFocus(0, CubeViewportWidget, EFocusCause::Mouse);
+				const FSceneCaptureResult Default = USceneCaptureToolset::CaptureEditorViewport({}, {});
+				TestTrue(FString::Printf(TEXT("With no ViewportId, the level viewport is captured rather than the focused cube editor: '%s'"), *Default.Metadata.ViewSource),
+					Default.Metadata.ViewSource != Cube.DisplayName && Default.Metadata.ViewSource.StartsWith(TEXT("Level Viewport")));
+				TestTrue(TEXT("The level viewport's world is reported as capturable"), Default.Metadata.World.bCanCapture);
+				FString SnapshotViewportName;
+				for (const FSceneCaptureEditorViewport& Viewport : USceneCaptureToolset::ListEditorViewports())
+				{
+					const TSharedPtr<SEditorViewport> Widget = SceneCaptureRecording::FindEditorViewportForTesting(Viewport.ViewportId);
+					if (Widget && Widget->GetViewportClient().Get() == GCurrentLevelEditingViewportClient)
+					{
+						SnapshotViewportName = Viewport.DisplayName;
+					}
+				}
+				TestEqual(TEXT("With no ViewportId, the capture is of the viewport GetActiveEditorView snapshots"), Default.Metadata.ViewSource, SnapshotViewportName);
+			}
+
+			{
+				UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+				FSceneCaptureCameraInfo CubeView;
+				Handler.CaptureErrorsIn([&CubeView, &Cube]()
+				{
+					CubeView = USceneCaptureToolset::GetActiveEditorView(Cube.ViewportId);
+				});
+				TestTrue(FString::Printf(TEXT("GetActiveEditorView refuses an asset editor viewport: '%s'"), *Handler.GetException()),
+					Handler.GetException().Contains(TEXT("is not a level viewport")));
+				TestNull(TEXT("The refused snapshot has no world"), CubeView.World.Get());
+			}
+
+			if (const TOptional<FSceneCaptureEditorViewport> Level = FindVisibleLevelViewport())
+			{
+				const FSceneCaptureCameraInfo LevelView = USceneCaptureToolset::GetActiveEditorView(Level->ViewportId);
+				TestNotNull(TEXT("GetActiveEditorView snapshots a level viewport by id"), LevelView.World.Get());
+				TestEqual(TEXT("The snapshot names that level viewport"), LevelView.Name, Level->DisplayName);
+			}
+			else
+			{
+				AddError(TEXT("No visible level viewport is listed."));
+			}
+
+			{
+				UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+				FSceneCaptureResult Unknown;
+				const FGuid UnknownId = FGuid::NewGuid();
+				Handler.CaptureErrorsIn([&Unknown, &UnknownId]()
+				{
+					Unknown = USceneCaptureToolset::CaptureEditorViewport({}, {}, false, UnknownId);
+				});
+				TestTrue(FString::Printf(TEXT("An unknown ViewportId is an error naming it: '%s'"), *Handler.GetException()),
+					Handler.GetException().Contains(UnknownId.ToString(EGuidFormats::DigitsWithHyphens)));
+				TestTrue(TEXT("An unknown ViewportId captures nothing"), Unknown.Image.Data.IsEmpty());
+			}
+			Done.Execute();
+		}, Done);
+	});
+
+	LatentIt(TEXT("ScreenshotRefusesHiddenViewport"), FTimespan::FromSeconds(180.0), [this](const FDoneDelegate& Done)
+	{
+		if (!bLive)
+		{
+			Done.Execute();
+			return;
+		}
+		OpenCubeEditor([this, Done](const FSceneCaptureEditorViewport& Cube)
+		{
+			const TSharedPtr<SEditorViewport> CubeWidget = SceneCaptureRecording::FindEditorViewportForTesting(Cube.ViewportId);
+			const TSharedPtr<SWindow> CubeWindow = CubeWidget ? FSlateApplication::Get().FindWidgetWindow(CubeWidget.ToSharedRef()) : nullptr;
+			if (!TestTrue(TEXT("The cube editor's window is found"), CubeWindow.IsValid()))
+			{
+				Done.Execute();
+				return;
+			}
+			HiddenWindow = CubeWindow;
+			CubeWindow->HideWindow();
+			UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+			FSceneCaptureResult Hidden;
+			Handler.CaptureErrorsIn([&Hidden, &Cube]()
+			{
+				Hidden = USceneCaptureToolset::CaptureEditorViewport({}, {}, false, Cube.ViewportId);
+			});
+			TestTrue(FString::Printf(TEXT("A hidden viewport is an error: '%s'"), *Handler.GetException()),
+				Handler.GetException().Contains(TEXT("is in a background tab or a hidden or minimized window")));
+			TestTrue(TEXT("A hidden viewport captures nothing"), Hidden.Image.Data.IsEmpty());
+			Done.Execute();
+		}, Done);
+	});
+
 	LatentIt(TEXT("LongFrameKeepsShownViewportsVisible"), FTimespan::FromSeconds(180.0), [this](const FDoneDelegate& Done)
 	{
 		if (!bLive)
@@ -1509,9 +1620,11 @@ void FSceneCaptureRecordingLiveSpec::Define()
 		}
 		FSceneCaptureRecordingStatus Status;
 		FString Error;
-		TestFalse(TEXT("Start fails"), Recorder().Start(MakeViewportIdOptions(TEXT("vp-999999")), {}, Status, Error));
+		// What an id from an earlier editor session looks like now: one no viewport in this session has.
+		const FGuid StaleId = FGuid::NewGuid();
+		TestFalse(TEXT("Start fails"), Recorder().Start(MakeViewportIdOptions(StaleId), {}, Status, Error));
 		TestTrue(FString::Printf(TEXT("Error '%s' names the id and ListEditorViewports"), *Error),
-			Error.Contains(TEXT("vp-999999")) && Error.Contains(TEXT("ListEditorViewports")));
+			Error.Contains(StaleId.ToString(EGuidFormats::DigitsWithHyphens)) && Error.Contains(TEXT("ListEditorViewports")));
 		TestFalse(TEXT("Nothing is active"), Recorder().GetActiveStatus().IsSet());
 	});
 }

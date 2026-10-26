@@ -28,11 +28,8 @@ namespace UE::SceneCaptureToolset::Recording
 {
 	class FViewportRecordingRequest;
 
-	/**
-	 * Viewport_<yyyyMMdd-HHmmss>_<token>_<RecordingId>.mp4, where token is a fresh GUID: the time and the
-	 * per-process id can coincide across editor instances recording into the same project.
-	 */
-	FString MakeRecordingFileName(const FDateTime& Time, const FString& RecordingId);
+	/** Viewport_<yyyyMMdd-HHmmss>_<RecordingId>.mp4; the GUID keeps editors recording into one project apart. */
+	FString MakeRecordingFileName(const FDateTime& Time, const FGuid& RecordingId);
 
 	/** What the recorder reaches outside itself for, so tests can stand in for each. */
 	struct FRecorderHooks
@@ -65,7 +62,7 @@ namespace UE::SceneCaptureToolset::Recording
 		/** Validates and starts. Returns false with OutError (a complete, agent-facing sentence) on failure. */
 		bool Start(const FSceneCaptureRecordingOptions& Options, TOptional<double> RequestedDurationSeconds, FSceneCaptureRecordingStatus& OutStatus, FString& OutError);
 		/** Completes Result now (stored outcome or error) or when the recording settles. */
-		void Stop(const FString& RecordingId, UToolCallAsyncResultSceneCaptureRecording* Result);
+		void Stop(const FGuid& RecordingId, UToolCallAsyncResultSceneCaptureRecording* Result);
 		/** Start with RequestedDurationSeconds, then wait on Result. */
 		void Record(const FSceneCaptureRecordingOptions& Options, float DurationSeconds, UToolCallAsyncResultSceneCaptureRecording* Result);
 		TArray<FSceneCaptureRecordingStatus> List() const;
@@ -130,7 +127,6 @@ namespace UE::SceneCaptureToolset::Recording
 		TOptional<FRecorderHooks> HooksOverride;
 		TSharedPtr<FViewportRecordingRequest> ActiveRequest;
 		TArray<FFinishedRecording> FinishedRecordings;
-		int32 NextRecordingId = 1;
 		FDelegateHandle EnginePreExitHandle;
 		/** Identifies the recorder's entry in GEditor's ShouldDisableCPUThrottlingDelegates while it is registered. */
 		FDelegateHandle CPUThrottlingOptOutHandle;

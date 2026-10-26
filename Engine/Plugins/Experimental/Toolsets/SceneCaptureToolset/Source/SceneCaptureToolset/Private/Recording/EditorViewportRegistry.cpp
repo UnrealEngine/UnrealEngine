@@ -13,10 +13,11 @@
 #include "Layout/Children.h"
 #include "Layout/WidgetPath.h"
 #include "LevelEditor.h"
+#include "LevelEditorViewport.h"
 #include "LevelViewportType.h"
 #include "Math/Vector2D.h"
 #include "Modules/ModuleManager.h"
-#include "Recording/RecordableViewportIds.h"
+#include "Recording/EditorViewportIds.h"
 #include "SceneCaptureRecordingTypes.h"
 #include "SEditorViewport.h"
 #include "SLevelViewport.h"
@@ -24,6 +25,7 @@
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
+#include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/SWindow.h"
 
@@ -31,7 +33,7 @@ namespace UE::SceneCaptureToolset::Recording
 {
 	namespace
 	{
-		TRecordableViewportIds<SEditorViewport> ViewportIds;
+		TEditorViewportIds<SEditorViewport> ViewportIds;
 		TWeakPtr<SEditorViewport> LastInteractedViewport;
 		FDelegateHandle FocusChangingHandle;
 
@@ -114,50 +116,43 @@ namespace UE::SceneCaptureToolset::Recording
 		}
 
 		/**
-		 * The viewport EditorViewport records with no ViewportId: the last one interacted with while it is still shown,
-		 * else the active level viewport. A hidden or minimized viewport presents no frames, so it is never the default.
+		 * The viewport used with no ViewportId: the level viewport GetActiveEditorView snapshots, so the two agree. It
+		 * may be hidden; callers refuse it then rather than switching to another viewport.
 		 */
-		TSharedPtr<SEditorViewport> GetDefaultViewport(const TArray<TSharedPtr<SLevelViewport>>& LevelViewports)
+		TSharedPtr<SEditorViewport> GetDefaultViewport()
+		{
+			if (GCurrentLevelEditingViewportClient)
+			{
+				if (const TSharedPtr<SEditorViewport> Widget = GCurrentLevelEditingViewportClient->GetEditorViewportWidget())
+				{
+					return Widget;
+				}
+			}
+			FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor");
+			return LevelEditorModule ? LevelEditorModule->GetFirstActiveLevelViewport() : nullptr;
+		}
+
+		/**
+		 * What bIsLastInteracted marks: the last viewport interacted with while it is still shown, else the default,
+		 * which may itself be hidden.
+		 */
+		TSharedPtr<SEditorViewport> GetLastInteractedViewport(const TArray<TSharedPtr<SLevelViewport>>& LevelViewports)
 		{
 			const TSharedPtr<SEditorViewport> LastInteracted = LastInteractedViewport.Pin();
 			if (LastInteracted && IsViewportShown(LastInteracted.ToSharedRef(), LevelViewports))
 			{
 				return LastInteracted;
 			}
-			FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor");
-			return LevelEditorModule ? LevelEditorModule->GetFirstActiveLevelViewport() : nullptr;
+			return GetDefaultViewport();
 		}
 
 		/** Hidden layout panes, such as the unused three of a maximized quad layout, have no size or no window. */
-		bool IsLevelViewportRecordable(SLevelViewport& LevelViewport)
+		bool IsLevelViewportListable(SLevelViewport& LevelViewport)
 		{
 			const TSharedPtr<FSceneViewport> SceneViewport = LevelViewport.GetSharedActiveViewport();
 			const FIntPoint Size = SceneViewport ? SceneViewport->GetSizeXY() : FIntPoint::ZeroValue;
 			return Size.X > 0 && Size.Y > 0 && FSlateApplication::IsInitialized()
 				&& FSlateApplication::Get().FindWidgetWindow(LevelViewport.AsShared()).IsValid();
-		}
-
-		const TCHAR* GetViewportTypeLabel(ELevelViewportType Type)
-		{
-			switch (Type)
-			{
-			case LVT_Perspective:
-				return TEXT("Perspective");
-			case LVT_OrthoTop:
-				return TEXT("Top");
-			case LVT_OrthoBottom:
-				return TEXT("Bottom");
-			case LVT_OrthoLeft:
-				return TEXT("Left");
-			case LVT_OrthoRight:
-				return TEXT("Right");
-			case LVT_OrthoFront:
-				return TEXT("Front");
-			case LVT_OrthoBack:
-				return TEXT("Back");
-			default:
-				return TEXT("Orthographic");
-			}
 		}
 
 		/**
@@ -173,7 +168,7 @@ namespace UE::SceneCaptureToolset::Recording
 			for (const TSharedPtr<SLevelViewport>& LevelViewport : LevelViewports)
 			{
 				const TSharedPtr<FEditorViewportClient> Client = LevelViewport ? LevelViewport->GetViewportClient() : nullptr;
-				if (!Client || Client->GetViewportType() != TargetType || (LevelViewport.Get() != &Target && !IsLevelViewportRecordable(*LevelViewport)))
+				if (!Client || Client->GetViewportType() != TargetType || (LevelViewport.Get() != &Target && !IsLevelViewportListable(*LevelViewport)))
 				{
 					continue;
 				}
@@ -183,8 +178,9 @@ namespace UE::SceneCaptureToolset::Recording
 					Ordinal = SameTypeCount;
 				}
 			}
-			const TCHAR* Label = GetViewportTypeLabel(TargetType);
-			return SameTypeCount > 1 ? FString::Printf(TEXT("Level Viewport (%s %d)"), Label, Ordinal) : FString::Printf(TEXT("Level Viewport (%s)"), Label);
+			// The label the viewport's own toolbar shows.
+			const FString Label = UE::UnrealEd::GetCameraSubmenuLabelFromViewportType(TargetType).ToString();
+			return SameTypeCount > 1 ? FString::Printf(TEXT("Level Viewport (%s %d)"), *Label, Ordinal) : FString::Printf(TEXT("Level Viewport (%s)"), *Label);
 		}
 
 		/**
@@ -306,7 +302,7 @@ namespace UE::SceneCaptureToolset::Recording
 			return Viewports;
 		}
 		const TArray<TSharedPtr<SLevelViewport>> LevelViewports = GetLevelViewports();
-		const TSharedPtr<SEditorViewport> DefaultViewport = GetDefaultViewport(LevelViewports);
+		const TSharedPtr<SEditorViewport> LastInteracted = GetLastInteractedViewport(LevelViewports);
 		for (const FEditorViewportClient* Client : GEditor->GetAllViewportClients())
 		{
 			const TSharedPtr<SEditorViewport> Widget = Client ? Client->GetEditorViewportWidget() : nullptr;
@@ -316,7 +312,7 @@ namespace UE::SceneCaptureToolset::Recording
 				continue;
 			}
 			// Background-tab asset editors stay listed with bIsVisible false, so the agent can ask the user to show them.
-			if (Description.Kind == ESceneCaptureViewportKind::LevelEditor && !IsLevelViewportRecordable(*StaticCastSharedPtr<SLevelViewport>(Widget)))
+			if (Description.Kind == ESceneCaptureViewportKind::LevelEditor && !IsLevelViewportListable(*StaticCastSharedPtr<SLevelViewport>(Widget)))
 			{
 				continue;
 			}
@@ -326,50 +322,52 @@ namespace UE::SceneCaptureToolset::Recording
 			Viewport.DisplayName = MoveTemp(Description.DisplayName);
 			Viewport.AssetPath = MoveTemp(Description.AssetPath);
 			Viewport.Size = Description.SceneViewport->GetSizeXY();
-			Viewport.bIsLastInteracted = Widget == DefaultViewport;
+			Viewport.bIsLastInteracted = Widget == LastInteracted;
 			Viewport.bIsVisible = IsViewportShown(Widget.ToSharedRef(), LevelViewports);
 		}
 		return Viewports;
 	}
 
-	bool ResolveEditorViewport(const FString& ViewportId, FResolvedEditorViewport& OutViewport, FString& OutError)
+	bool ResolveEditorViewport(const FGuid& ViewportId, FResolvedEditorViewport& OutViewport, FString& OutError)
 	{
 		check(IsInGameThread());
 		OutViewport = FResolvedEditorViewport();
 		const TArray<TSharedPtr<SLevelViewport>> LevelViewports = GetLevelViewports();
 		TSharedPtr<SEditorViewport> Widget;
-		if (!ViewportId.IsEmpty())
+		if (ViewportId.IsValid())
 		{
 			Widget = ViewportIds.Find(ViewportId);
 			if (!Widget)
 			{
-				OutError = FString::Printf(TEXT("No open editor viewport has the ViewportId '%s'; it may have been closed. Call ListEditorViewports for the current ids."), *ViewportId);
+				OutError = FString::Printf(TEXT("No open editor viewport has the ViewportId '%s'; it may have been closed, or be from an earlier editor session. Call ListEditorViewports for the current ids."),
+					*ViewportId.ToString(EGuidFormats::DigitsWithHyphens));
 				return false;
 			}
 		}
 		else
 		{
-			Widget = GetDefaultViewport(LevelViewports);
+			Widget = GetDefaultViewport();
 			if (!Widget)
 			{
-				OutError = TEXT("EditorViewport recording found no editor viewport: the user has not interacted with one and no level editor viewport is active.");
+				OutError = TEXT("Found no editor viewport: no level editor viewport is active. Pass a ViewportId from ListEditorViewports.");
 				return false;
 			}
 		}
 		FViewportDescription Description;
 		if (!DescribeViewport(Widget.ToSharedRef(), LevelViewports, Description))
 		{
-			OutError = FString::Printf(TEXT("The editor viewport %s has no scene to record."), *Description.DisplayName);
+			OutError = FString::Printf(TEXT("The editor viewport %s has no scene to capture."), *Description.DisplayName);
 			return false;
 		}
 		OutViewport.Widget = MoveTemp(Widget);
 		OutViewport.SceneViewport = MoveTemp(Description.SceneViewport);
 		OutViewport.DisplayName = MoveTemp(Description.DisplayName);
+		OutViewport.bIsShown = IsViewportShown(OutViewport.Widget.ToSharedRef(), LevelViewports);
 		return true;
 	}
 
 #if WITH_DEV_AUTOMATION_TESTS
-	TSharedPtr<SEditorViewport> FindEditorViewportForTesting(const FString& ViewportId)
+	TSharedPtr<SEditorViewport> FindEditorViewportForTesting(const FGuid& ViewportId)
 	{
 		return ViewportIds.Find(ViewportId);
 	}
