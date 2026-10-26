@@ -49,6 +49,14 @@ static FAutoConsoleVariableRef CVarElasticIoCacheMaxSizeMB(
 	FConsoleVariableDelegate::CreateStatic(&OnElasticIoCacheConfigChanged),
 	ECVF_Default);
 
+static int32 GElasticIoCacheMinSizeMB = 0;
+static FAutoConsoleVariableRef CVarElasticIoCacheMinSizeMB(
+	TEXT("ElasticIoCache.MinSizeMB"),
+	GElasticIoCacheMinSizeMB,
+	TEXT("Size in MB the block cache will not shrink below, except to avoid running out of memory."),
+	FConsoleVariableDelegate::CreateStatic(&OnElasticIoCacheConfigChanged),
+	ECVF_Default);
+
 static int32 GElasticIoCacheFreeMemGrowthThresholdMB = 64;
 static FAutoConsoleVariableRef CVarElasticIoCacheFreeMemGrowthThresholdMB(
 	TEXT("ElasticIoCache.FreeMemGrowthThresholdMB"),
@@ -223,10 +231,10 @@ FIoStatus FIoElasticBlockCache::ApplyConfiguration()
 	// held, and nothing outside this function changes their shape.
 	UE_LOGF(LogMemory, Display,
 		"Elastic IO block cache enabled: %lluMB budget (%d pages of %lluKB), %d slots of %lluKB, %lluMB committed. "
-		"Grows above %dMB free, shrinks below %dMB free.",
+		"Grows above %dMB free, shrinks below %dMB free, but never below %dMB short of an OOM.",
 		(uint64(Pages.Num()) * Granularity) >> 20, Pages.Num(), Granularity >> 10,
 		Slots.Num(), ConfiguredBlockSize >> 10, GetCommittedBytes() >> 20,
-		GElasticIoCacheFreeMemGrowthThresholdMB, GElasticIoCacheFreeMemShrinkThresholdMB);
+		GElasticIoCacheFreeMemGrowthThresholdMB, GElasticIoCacheFreeMemShrinkThresholdMB, GElasticIoCacheMinSizeMB);
 
 	return FIoStatus::Ok;
 }
@@ -377,6 +385,7 @@ void FIoElasticBlockCache::OnCsvEndFrame()
 		Delta.PageDecommits = Counters.PageDecommits - CsvBaseline.PageDecommits;
 		Delta.Shrinks = Counters.Shrinks - CsvBaseline.Shrinks;
 		Delta.ShrinkCycles = Counters.ShrinkCycles - CsvBaseline.ShrinkCycles;
+		Delta.ForcedShrinks = Counters.ForcedShrinks - CsvBaseline.ForcedShrinks;
 		Delta.ThresholdShrinks = Counters.ThresholdShrinks - CsvBaseline.ThresholdShrinks;
 		Delta.ThresholdShrinkPages = Counters.ThresholdShrinkPages - CsvBaseline.ThresholdShrinkPages;
 		CsvBaseline = Counters;
@@ -398,6 +407,7 @@ void FIoElasticBlockCache::OnCsvEndFrame()
 		CSV_CUSTOM_STAT(ElasticIoCacheDetail, CommitFailures, int32(Delta.CommitFailures), ECsvCustomStatOp::Set);
 		CSV_CUSTOM_STAT(ElasticIoCacheDetail, CommitBackoffSkips, int32(Delta.CommitBackoffSkips), ECsvCustomStatOp::Set);
 		CSV_CUSTOM_STAT(ElasticIoCacheDetail, PagesDecommitted, int32(Delta.PageDecommits), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT(ElasticIoCacheDetail, ForcedShrinks, int32(Delta.ForcedShrinks), ECsvCustomStatOp::Set);
 		CSV_CUSTOM_STAT(ElasticIoCacheDetail, ThresholdShrinks, int32(Delta.ThresholdShrinks), ECsvCustomStatOp::Set);
 		CSV_CUSTOM_STAT(ElasticIoCacheDetail, ThresholdShrinkMB, BytesToMB(Delta.ThresholdShrinkPages * PLATFORM_ELASTIC_IO_CACHE_PAGE_GRANULARITY), ECsvCustomStatOp::Set);
 		CSV_CUSTOM_STAT(ElasticIoCacheDetail, HeadroomMB, BytesToMB(FPlatformMemory::GetPhysicalHeadroomFast()), ECsvCustomStatOp::Set);
@@ -472,11 +482,11 @@ bool FIoElasticBlockCache::Write(uint64 BlockKey, const uint8* Source)
 	return true;
 }
 
-uint64 FIoElasticBlockCache::Shrink(uint64 BytesNeeded)
+uint64 FIoElasticBlockCache::Shrink(uint64 BytesNeeded, bool bForce)
 {
-	// Keyed off what is actually committed rather than the enabled state, so a cache torn down mid flight can
-	// still be reclaimed from.
-	if (GetCommittedBytes() == 0)
+	// Keyed off what is actually committed rather than the enabled state, so a cache torn down mid flight can still
+	// be reclaimed from.
+	if (GetCommittedBytes() <= (bForce ? 0 : GetMinCommittedBytes()))
 	{
 		return 0;
 	}
@@ -486,11 +496,16 @@ uint64 FIoElasticBlockCache::Shrink(uint64 BytesNeeded)
 
 	UE::TUniqueLock Lock(CacheMutex);
 
-	const uint64 ReleasedBytes = ReclaimPages(BytesNeeded);
+	const uint64 ReleasedBytes = ReclaimPages(BytesNeeded, bForce);
 	if (ReleasedBytes > 0)
 	{
 		++Counters.Shrinks;
 		Counters.ShrinkCycles += FPlatformTime::Cycles64() - StartCycles;
+
+		if (GetCommittedBytes() < GetMinCommittedBytes())
+		{
+			++Counters.ForcedShrinks;
+		}
 	}
 
 	return ReleasedBytes;
@@ -505,10 +520,16 @@ uint64 FIoElasticBlockCache::GetRequiredHeadroomBytes() const
 	return uint64(FMath::Max(ThresholdMB, 0)) * 1024 * 1024;
 }
 
+uint64 FIoElasticBlockCache::GetMinCommittedBytes() const
+{
+	// Not clamped to the budget: a min above the max simply means reclaim never finds anything to take.
+	return uint64(FMath::Max(GElasticIoCacheMinSizeMB, 0)) * 1024 * 1024;
+}
+
 void FIoElasticBlockCache::ShrinkToFreeMemThreshold()
 {
 	const uint64 ThresholdBytes = uint64(FMath::Max(GElasticIoCacheFreeMemShrinkThresholdMB, 0)) * 1024 * 1024;
-	if (ThresholdBytes == 0 || GetCommittedBytes() == 0)
+	if (ThresholdBytes == 0 || GetCommittedBytes() <= GetMinCommittedBytes())
 	{
 		return;
 	}
@@ -526,7 +547,7 @@ void FIoElasticBlockCache::ShrinkToFreeMemThreshold()
 
 	UE::TUniqueLock Lock(CacheMutex);
 
-	const uint64 ReleasedBytes = ReclaimPages(ThresholdBytes - HeadroomBytes);
+	const uint64 ReleasedBytes = ReclaimPages(ThresholdBytes - HeadroomBytes, /*bForce*/ false);
 	if (ReleasedBytes > 0)
 	{
 		++Counters.ThresholdShrinks;
@@ -534,10 +555,19 @@ void FIoElasticBlockCache::ShrinkToFreeMemThreshold()
 	}
 }
 
-uint64 FIoElasticBlockCache::ReclaimPages(uint64 BytesNeeded)
+uint64 FIoElasticBlockCache::ReclaimPages(uint64 BytesNeeded, bool bForce)
 {
+	// Also covers PageSize being zero, which a teardown between the caller's unlocked check and this lock leaves behind.
+	if (NumCommittedPages == 0)
+	{
+		return 0;
+	}
+
+	// Rounded up, so a minimum that is not a whole number of pages keeps the page it straddles rather than losing it.
+	const uint32 MinimumPageCount = bForce ? 0 : uint32(FMath::DivideAndRoundUp(GetMinCommittedBytes(), PageSize));
+
 	uint64 ReleasedBytes = 0;
-	while (ReleasedBytes < BytesNeeded && NumCommittedPages > 0)
+	while (ReleasedBytes < BytesNeeded && NumCommittedPages > MinimumPageCount)
 	{
 		DecommitPage(FindEvictionCandidatePage());
 		ReleasedBytes += PageSize;
@@ -589,8 +619,8 @@ void FIoElasticBlockCache::DumpStats()
 		LocalCounters.PageCommits, FPlatformTime::ToMilliseconds64(LocalCounters.CommitCycles), LocalCounters.PageDecommits);
 	UE_LOGF(LogMemory, Display, "  %llu commits refused for want of a contiguous page, backing off %llu further attempts.",
 		LocalCounters.CommitFailures, LocalCounters.CommitBackoffSkips);
-	UE_LOGF(LogMemory, Display, "  %llu reclaims under memory pressure, costing %.2fms in total.",
-		LocalCounters.Shrinks, FPlatformTime::ToMilliseconds64(LocalCounters.ShrinkCycles));
+	UE_LOGF(LogMemory, Display, "  %llu reclaims under memory pressure, costing %.2fms in total, %llu of them digging into the %dMB minimum.",
+		LocalCounters.Shrinks, FPlatformTime::ToMilliseconds64(LocalCounters.ShrinkCycles), LocalCounters.ForcedShrinks, GElasticIoCacheMinSizeMB);
 	UE_LOGF(LogMemory, Display, "  %llu shrinks to the %dMB free memory threshold, releasing %llu pages.",
 		LocalCounters.ThresholdShrinks, GElasticIoCacheFreeMemShrinkThresholdMB, LocalCounters.ThresholdShrinkPages);
 }

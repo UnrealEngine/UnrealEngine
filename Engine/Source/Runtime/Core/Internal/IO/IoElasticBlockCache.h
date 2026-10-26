@@ -27,10 +27,10 @@
  * physical used/free stats, and a commit anywhere in the process that cannot find physical memory reclaims
  * pages from here before it trims allocator caches or stalls. It grows again as blocks are stored, for as
  * long as enough spare memory would remain afterwards (ElasticIoCache.FreeMemGrowthThresholdMB), and gives
- * pages back before anything fails once spare memory drops below ElasticIoCache.FreeMemShrinkThresholdMB.
+ * pages back before anything fails once spare memory drops below ElasticIoCache.FreeMemShrinkThresholdMB
  *
  * Platform implementation notes:
- * A platform enables this by setting PLATFORM_SUPPORTS_ELASTIC_IO_CACHE and 
+ * A platform enables this by setting PLATFORM_SUPPORTS_ELASTIC_IO_CACHE and
  * PLATFORM_ELASTIC_IO_CACHE_PAGE_GRANULARITY, and implementing on FPlatformMemory:
  *
  *   static bool   ElasticIoCacheTryCommit(void* Ptr, uint64 Size);
@@ -38,7 +38,9 @@
  *   static uint64 GetPhysicalHeadroomFast();
  *
  * Its allocator must also call Shrink() when a commit runs out of physical memory, and exclude
- * GetCommittedBytes() from the used physical it reports.
+ * GetCommittedBytes() from the used physical it reports. 
+ * To support ElasticIoCache.MinSizeMB, platforms should call Shrink with bForce=false initially and then call 
+ * it with bForce=true after all other attempts to free memory fail. Default is true (bForce=true)
  */
 class FIoElasticBlockCache
 {
@@ -83,9 +85,12 @@ public:
 	/**
 	 * Decommits whole pages until at least BytesNeeded has been handed back. Safe to call from a commit that is
 	 * failing for want of physical memory, since it never allocates.
-	 * @return bytes released, which is zero once the cache is empty
+	 *
+	 * @param bForce Releases pages ElasticIoCache.MinSizeMB would otherwise hold back. Defaulted on, so a platform
+	 *               honours the minimum by passing false everywhere it can still force a shrink before it OOMs.
+	 * @return bytes released, which is zero once the cache is down to the size it is allowed to keep
 	 */
-	CORE_API uint64 Shrink(uint64 BytesNeeded);
+	CORE_API uint64 Shrink(uint64 BytesNeeded, bool bForce = true);
 
 	/**
 	 * Bytes currently borrowed. Platform memory stats must exclude this from used physical, and it is readable
@@ -141,12 +146,15 @@ private:
 	/** Headroom a commit must leave behind it, which is the higher of the two free memory thresholds. */
 	uint64 GetRequiredHeadroomBytes() const;
 
+	/** Bytes ElasticIoCache.MinSizeMB holds back from reclaim. Readable without the lock. */
+	uint64 GetMinCommittedBytes() const;
+
 	/**
-	 * Decommits the least important pages until at least BytesNeeded has been released.
-	 * CacheMutex must be held, and reentry must already be guarded.
-	 * @return bytes released, which falls short of BytesNeeded once the cache is empty
+	 * Decommits the least important pages until at least BytesNeeded has been released, stopping at
+	 * GetMinCommittedBytes() unless bForce. CacheMutex must be held, and reentry must already be guarded.
+	 * @return bytes released, which falls short of BytesNeeded once there is nothing left to give
 	 */
-	uint64 ReclaimPages(uint64 BytesNeeded);
+	uint64 ReclaimPages(uint64 BytesNeeded, bool bForce);
 
 	int32 FindSlot(uint64 BlockKey) const;
 	int32 FindUnusedSlot() const;
@@ -224,6 +232,9 @@ private:
 		/** Reclaim driven by an allocation that could not find physical memory, as opposed to a lowered budget. */
 		uint64 Shrinks = 0;
 		uint64 ShrinkCycles = 0;
+
+		/** Of those, the ones that took the cache below ElasticIoCache.MinSizeMB to avoid an out of memory. */
+		uint64 ForcedShrinks = 0;
 
 		/** Reclaim driven by the free memory shrink threshold, ahead of any allocation failing. */
 		uint64 ThresholdShrinks = 0;
