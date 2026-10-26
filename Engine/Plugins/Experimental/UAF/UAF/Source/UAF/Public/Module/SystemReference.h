@@ -59,6 +59,7 @@ class FSystem_WorldNotRetainedAfterTeardown;
 struct FUAFComponentVariableAccessTests;
 struct FUAFComponentOutputAccessTests;
 struct FUAFChooserOutputParameterTests;
+struct FUAFTransformNodeTests;
 }
 
 struct FUAFNotifyHandlerPipelineTests;
@@ -94,6 +95,7 @@ private:
 	friend UE::UAF::Tests::FUAFComponentVariableAccessTests;
 	friend UE::UAF::Tests::FUAFComponentOutputAccessTests;
 	friend UE::UAF::Tests::FUAFChooserOutputParameterTests;
+	friend UE::UAF::Tests::FUAFTransformNodeTests;
 	friend struct ::FUAFNotifyHandlerPipelineTests;
 	friend struct ::FUAFImmediateNotifyTests;
 	friend struct ::FUAFEventParametersTests;
@@ -297,6 +299,20 @@ private:
 				InFunction(TConstStructView<ComponentType>(InStructView.Get<ComponentType>()));
 			});
 	}
+
+	// Mesh and host transforms feed Get Mesh Transform, Get Host Transform and world-space conversions.
+	// - Values are in world space. A system reads identity until a value is set.
+	// - Callable from any thread. Each event applies only the latest value, before its graph runs.
+	//   An event run from inside another event, such as a named notify, keeps that event's values.
+	// - Inside an AutoRTFM transaction, the value is stored on commit and dropped on abort.
+	// - Values survive a recompile. Calls on an invalid reference do nothing.
+	// - Callers must not race a game-thread Reset of this reference.
+
+	// Set the world transform of the mesh the system animates
+	UE_API void SetMeshTransform(const FTransform& InMeshTransform) const;
+
+	// Set the world transform of the system's host, such as the root component of a UUAFComponent's owner
+	UE_API void SetHostTransform(const FTransform& InHostTransform) const;
 
 #if WITH_EDITOR
 	// Runs a linearized version of the initial tick of the system to support generating an output pose for editor worlds that dont tick

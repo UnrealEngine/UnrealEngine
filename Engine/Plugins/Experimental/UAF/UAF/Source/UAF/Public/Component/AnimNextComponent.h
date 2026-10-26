@@ -32,6 +32,7 @@ namespace UE::UAF::Debug
 
 struct FAnimNextComponentInstanceData;
 class UUAFSystem;
+class USceneComponent;
 class UAbstractSkeletonSetBinding;
 class UAbstractSkeletonLabelBinding;
 struct AnimNextVariableReference;
@@ -56,6 +57,7 @@ namespace UE::UAF::Tests
 	struct FUAFSystemTests;
 	struct FUAFComponentOutputAccessTests;
 	struct FUAFComponentVariableAccessTests;
+	struct FUAFTransformNodeTests;
 }
 
 // Description of a UAF component input
@@ -427,6 +429,12 @@ private:
 	// Removes the tick dependency between the system this component runs and the character movement component, if it was previously set
 	void ReleaseCharacterMovementDependency();
 
+	// Mirrors the output mesh's and the owner's world transforms into the system
+	void BindTransforms();
+	// Removes only the handles this component added
+	void UnbindTransforms();
+	void PushTransforms() const;
+
 private:
 	friend struct UE::UAF::UncookedOnly::FUtils;
 	friend struct FAssetBlueprintTests;
@@ -438,6 +446,7 @@ private:
 	friend UE::UAF::Tests::FUAFSystemTests;
 	friend UE::UAF::Tests::FUAFComponentOutputAccessTests;
 	friend UE::UAF::Tests::FUAFComponentVariableAccessTests;
+	friend UE::UAF::Tests::FUAFTransformNodeTests;
 
 	// The asset that this component will run
 #if WITH_EDITORONLY_DATA
@@ -474,6 +483,16 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<USkeletalMeshComponent> CachedSkeletalMeshComponent;
+
+	// A component to read a transform from, and the TransformUpdated handle bound on it
+	struct FTransformBinding
+	{
+		TWeakObjectPtr<USceneComponent> Source;
+		FDelegateHandle Handle;
+	};
+	FTransformBinding MeshTransformSource;
+	// Has no handle when the host is the mesh, because the mesh binding pushes both transforms
+	FTransformBinding HostTransformSource;
 
 	// Owning reference to the registered system
 	UE::UAF::FSystemReference SystemReference;

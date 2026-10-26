@@ -6,6 +6,7 @@
 #include "EntityTestSuite.test_skeletal_mesh_component.gen.h"
 #include "EntityTestSuite.test_skeletal_animation.gen.h"
 #include "EntityTestSuite.test_skeletal_animation_looping.gen.h"
+#include "EntityTestSuite.test_uaf_system_animation.gen.h"
 #include "EntityTestSuite.skeletal_animation_test_event_sink.gen.h"
 #include "MeshEntityComponent.h"
 
@@ -31,6 +32,14 @@ public:
 class test_skeletal_animation_looping : public test_skeletal_animation
 {
 	TEST_SKELETAL_ANIMATION_LOOPING_DEF();
+};
+
+class test_uaf_system_animation : public skeletal_animation
+{
+	TEST_UAF_SYSTEM_ANIMATION_DEF();
+
+public:
+	TInterfaceInstance<verse::cancelable> Cancelable{EDefaultConstructNonNullPtr::Uninitialized};
 };
 
 // Test-only sink (see SkeletalAnimationTests.native.verse). OnSignal is bound to a listenable via the

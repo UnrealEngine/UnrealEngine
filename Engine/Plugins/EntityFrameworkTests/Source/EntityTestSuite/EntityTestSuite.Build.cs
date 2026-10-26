@@ -76,7 +76,12 @@ namespace UnrealBuildTool.Rules
 						"EntityEditor",
 						"TypedElementFramework",
 						"UnrealEd",
-						"BlueprintGraph"
+						"BlueprintGraph",
+						"RigVM",
+						"RigVMDeveloper",
+						"UAF",
+						"UAFEditor",
+						"UAFUncookedOnly",
 					]);
 			}
 

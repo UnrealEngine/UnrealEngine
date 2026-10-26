@@ -24,6 +24,8 @@
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "Module/ModuleTickFunction.h"
 #include "Module/SystemReference.h"
+#include "Module/UAFActorTransformComponent.h"
+#include "Module/UAFMeshTransformComponent.h"
 #include "Module/UAFWeakSystemReference.h"
 #include "UObject/UObjectIterator.h"
 #include "RewindDebugger/UAFTrace.h"
@@ -270,6 +272,11 @@ void FAnimNextModuleInstance::Initialize(const FUAFSystemFactoryParams& InFactor
 
 		// Ensure components are bound now we can execute user code
 		BindDefaultComponents();
+
+		// Worker threads apply host and mesh transforms and must not add components. Add both here.
+		(void)GetOrAddComponent<FUAFMeshTransformComponent>();
+		(void)GetOrAddComponent<FUAFActorTransformComponent>();
+		RepeatLastTransforms();
 
 		TransitionToInitState(EInitState::PendingInitializeEvent);
 		TransitionToRunState(ERunState::Running);
@@ -706,6 +713,40 @@ bool FAnimNextModuleInstance::ReadComponentFromExternal(UScriptStruct* InCompone
 		return true;
 	}
 	return false;
+}
+
+void FAnimNextModuleInstance::SetPendingMeshTransform(const FTransform& InMeshTransform)
+{
+	PendingMeshTransform.Set(InMeshTransform);
+}
+
+void FAnimNextModuleInstance::SetPendingHostTransform(const FTransform& InHostTransform)
+{
+	PendingHostTransform.Set(InHostTransform);
+}
+
+void FAnimNextModuleInstance::RepeatLastTransforms()
+{
+	PendingMeshTransform.Repeat();
+	PendingHostTransform.Repeat();
+}
+
+void FAnimNextModuleInstance::ApplyPendingTransforms()
+{
+	if (const TOptional<FTransform> Mesh = PendingMeshTransform.Consume())
+	{
+		if (FUAFMeshTransformComponent* MeshTransformComponent = TryGetComponent<FUAFMeshTransformComponent>())
+		{
+			MeshTransformComponent->SetMeshTransform(*Mesh);
+		}
+	}
+	if (const TOptional<FTransform> Host = PendingHostTransform.Consume())
+	{
+		if (FUAFActorTransformComponent* ActorTransformComponent = TryGetComponent<FUAFActorTransformComponent>())
+		{
+			ActorTransformComponent->SetActorTransform(*Host);
+		}
+	}
 }
 
 void FAnimNextModuleInstance::RunScriptEvent(const UE::UAF::FScriptEvent& InEvent, float InDeltaTime)

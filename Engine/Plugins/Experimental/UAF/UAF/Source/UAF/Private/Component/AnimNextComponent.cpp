@@ -5,12 +5,14 @@
 #include "Animation/Skeleton.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "Component/SkinnedMeshComponentExtensions.h"
+#include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Debug/UAFVariableOverrides.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonUtils.h"
 #include "UAF/AbstractSkeleton/LabelBinding.h"
+#include "GameFramework/Actor.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Graph/RigUnit_AnimNextWriteSkeletalMeshComponentPose.h"
@@ -78,6 +80,8 @@ void UUAFComponent::OnUnregister()
 	Super::OnUnregister();
 
 	ReleaseCharacterMovementDependency();
+
+	UnbindTransforms();
 
 	SystemReference.Reset();
 }
@@ -1162,11 +1166,13 @@ void UUAFComponent::RegisterSystem()
 		}
 
 		SystemReference = FSystemReference(AssetData, this, InitMethod, InputVariableContext);
+		BindTransforms();
 	}
 }
 
 void UUAFComponent::UnregisterSystem()
 {
+	UnbindTransforms();
 	SystemReference.Reset();
 }
 
@@ -1236,6 +1242,8 @@ void UUAFComponent::SetupInputOutput()
 		AddComponentSubsequent(CachedSkeletalMeshComponent, SystemReference.GetLastUserEventName());
 	}
 
+	BindTransforms();
+
 	TArray<FComponentInputBinding> ComponentInputBindings;
 	ComponentInputBindings.Reserve(Inputs.Num());
 	
@@ -1302,6 +1310,72 @@ void UUAFComponent::SetupInputOutput()
 			}
 		}
 	});
+}
+
+void UUAFComponent::BindTransforms()
+{
+	check(IsInGameThread());
+
+	UnbindTransforms();
+
+	if (!SystemReference.IsValid())
+	{
+		return;
+	}
+
+	const auto BindSource = [this](USceneComponent* InSource, FTransformBinding& OutBinding)
+	{
+		OutBinding.Source = InSource;
+		if (InSource != nullptr)
+		{
+			OutBinding.Handle = InSource->TransformUpdated.AddWeakLambda(this, [this](USceneComponent*, EUpdateTransformFlags, ETeleportType)
+			{
+				PushTransforms();
+			});
+		}
+	};
+
+	USceneComponent* MeshComponent = CachedSkeletalMeshComponent.Get();
+	USceneComponent* HostComponent = GetOwner() != nullptr ? GetOwner()->GetRootComponent() : nullptr;
+	BindSource(MeshComponent, MeshTransformSource);
+	if (HostComponent == MeshComponent)
+	{
+		HostTransformSource.Source = HostComponent;
+	}
+	else
+	{
+		BindSource(HostComponent, HostTransformSource);
+	}
+
+	PushTransforms();
+}
+
+void UUAFComponent::UnbindTransforms()
+{
+	check(IsInGameThread());
+
+	for (FTransformBinding* Binding : { &MeshTransformSource, &HostTransformSource })
+	{
+		// Garbage components still broadcast until destroyed, so remove from them too
+		USceneComponent* Source = Binding->Source.Get(/*bEvenIfGarbage*/ true);
+		if (Source != nullptr && Binding->Handle.IsValid())
+		{
+			Source->TransformUpdated.Remove(Binding->Handle);
+		}
+		*Binding = FTransformBinding();
+	}
+}
+
+void UUAFComponent::PushTransforms() const
+{
+	if (const USceneComponent* MeshComponent = MeshTransformSource.Source.Get())
+	{
+		SystemReference.SetMeshTransform(MeshComponent->GetComponentToWorld());
+	}
+	if (const USceneComponent* HostComponent = HostTransformSource.Source.Get())
+	{
+		SystemReference.SetHostTransform(HostComponent->GetComponentToWorld());
+	}
 }
 
 USkeletalMeshComponent* UUAFComponent::DetermineSkeletalMeshComponent() const

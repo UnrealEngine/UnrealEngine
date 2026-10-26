@@ -40,6 +40,13 @@ test_skeletal_animation<native><epic_internal> := class<concrete><epic_internal>
 test_skeletal_animation_looping<native><epic_internal> := class<final><concrete><epic_internal>(test_skeletal_animation):
     IsLooping<override>:logic = true
 
+# Plays a uaf_system. Tests author it in memory at this path first.
+@experimental
+@hide_in_editor
+@available{MinUploadedAtFNVersion := 4200}
+test_uaf_system_animation<native><epic_internal> := class<final><concrete><epic_internal>(skeletal_animation):
+    InternalAsset<override>:animation_asset = MakeAsset(uaf_system, "/Temp/UAFMeshTransformTestSystem.UAFMeshTransformTestSystem")
+
 # A test-only sink used to verify that a listenable event fires. Its native OnSignal increments a C++-side
 # counter; SubscribeTo binds OnSignal to the supplied event so native test code can subscribe to any
 # listenable (Play/Pause/Stop/PreFinish/easing events) and assert the signal count.

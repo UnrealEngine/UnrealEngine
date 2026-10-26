@@ -24,6 +24,7 @@
 #include "SimulationEntity.h"
 #include "VerseEvent.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
+#include "Mass/EntitySkeletonModifierSystemFragment.h"
 #include "Mass/EntityTimerFragment.h"
 #include "Mass/MassUtils.h"
 #include "Net/Core/PushModel/PushModel.h"
@@ -128,6 +129,12 @@ TValueOrError<UObject*, skeletal_animation::EAssetError> skeletal_animation::Get
 TNonNullPtr<asset> skeletal_animation::GetAsset() const
 {
 	return static_cast<asset*>(InternalAsset->GetObject().Get());
+}
+
+FUAFWeakSystemReference skeletal_animation::GetUAFSystem() const
+{
+	const FEntitySkeletonModifierSystemFragment* Fragment = GetMassFragment<FEntitySkeletonModifierSystemFragment>();
+	return Fragment != nullptr ? FUAFWeakSystemReference(Fragment->System) : FUAFWeakSystemReference();
 }
 
 float skeletal_animation::GetPlayRate() const

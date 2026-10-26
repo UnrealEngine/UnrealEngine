@@ -40,6 +40,7 @@ public class UAFCQTestSuite : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AutoRTFM",
 				"CoreUObject",
 				"SourceControl",
 				"AssetRegistry",

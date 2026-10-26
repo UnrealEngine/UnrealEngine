@@ -6,7 +6,6 @@
 #include "CQTest.h"
 
 #include "Component/AnimNextComponent.h"
-#include "Components/SceneComponent.h"
 #include "Module/AnimNextModule.h"
 #include "Module/AnimNextModuleInitMethod.h"
 #include "Module/AnimNextModuleInstance.h"
@@ -99,19 +98,6 @@ TEST_CLASS(FUAFMeshTransformComponentTests, "Animation.UAF.Functional")
 		Component.SetMeshTransform(TestTransformB);
 		ASSERT_THAT(IsTrue(TransformsNearlyEqual(DataSource->GetWorldTransform(), TestTransformB)));
 		ASSERT_THAT(IsTrue(TransformsNearlyEqual(Component.GetMeshTransform(), TestTransformB)));
-	}
-
-	TEST_METHOD(BindToMeshComponent_SeedsAndFollows)
-	{
-		FUAFMeshTransformComponent& Component = ModuleInstance->GetOrAddComponent<FUAFMeshTransformComponent>();
-
-		USceneComponent* MeshComponent = NewObject<USceneComponent>(GetTransientPackage());
-		ASSERT_THAT(IsNotNull(MeshComponent));
-		MeshComponent->SetWorldTransform(TestTransformA);
-
-		Component.BindToMeshComponent(MeshComponent);
-
-		ASSERT_THAT(IsTrue(TransformsNearlyEqual(Component.GetMeshTransform(), TestTransformA)));
 	}
 };
 

@@ -15,6 +15,7 @@
 #include "Module/AnimNextModuleInitMethod.h"
 #include "Module/TaskRunLocation.h"
 #include "Misc/TransactionallySafeRWLock.h"
+#include "Module/UAFPendingValue.h"
 #include "Module/ModuleTaskContext.h"
 #include "AnimNextModuleInstance.generated.h"
 
@@ -276,6 +277,18 @@ private:
 	bool ReadComponentFromExternal(UScriptStruct* InComponentType, TFunctionRef<void(FConstStructView InComponentStruct)> InFunction);
 
 private:
+	friend FUAFModuleInstanceComponent;
+
+	// Stores a transform from any thread until an event applies it
+	void SetPendingMeshTransform(const FTransform& InMeshTransform);
+	void SetPendingHostTransform(const FTransform& InHostTransform);
+
+	// Copies pending transforms into their components. Events call this before running graphs.
+	void ApplyPendingTransforms();
+
+	// Makes the last transforms pending again after Initialize rebuilds the components
+	void RepeatLastTransforms();
+
 	friend UE::UAF::FSystemReference;
 	friend FUAFWeakSystemReference;
 	friend UE::UAF::FModuleEventTickFunction;
@@ -319,6 +332,10 @@ private:
 
 	// Lock guarding against gross concurrent access via system references (safety only: should rarely contend if dependencies are set correctly)
 	FTransactionallySafeRWLock SystemReferenceLock;
+
+	// Latest mesh and host transforms waiting for the next event
+	UE::UAF::TPendingValue<FTransform> PendingMeshTransform;
+	UE::UAF::TPendingValue<FTransform> PendingHostTransform;
 
 	// Root Input variable context, supplied by the host at construction. Input values
 	// live here so they survive system swaps.

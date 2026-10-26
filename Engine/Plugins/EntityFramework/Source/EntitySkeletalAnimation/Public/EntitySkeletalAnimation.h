@@ -13,6 +13,7 @@
 #include "EntityModifierBase.h"
 #include "VersePredictsUtils.h"
 #include "Module/SystemReference.h"
+#include "Module/UAFWeakSystemReference.h"
 #include "Listenable.h"
 #include "EntitySkeletalAnimation.generated.h"
 
@@ -119,6 +120,8 @@ public:
 	// Native functions
 	TValueOrError<UObject*, EAssetError> GetUEAsset() const;
 	UE_API TNonNullPtr<asset> GetAsset() const;
+	// Returns the UAF system this animation runs. Invalid until the modifier creates it.
+	UE_API FUAFWeakSystemReference GetUAFSystem() const;
 	UE_API float GetPlayRate() const;
 	UE_API float GetStartOffset() const;
 	UE_API bool RequestAssetLoad();

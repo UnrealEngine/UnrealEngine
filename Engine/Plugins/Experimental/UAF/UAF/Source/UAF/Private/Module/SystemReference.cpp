@@ -6,6 +6,7 @@
 #include "AnimNextPool.h"
 #include "AnimNextPoolHandle.h"
 #include "AnimNextRigVMAsset.h"
+#include "AutoRTFM.h"
 #include "Engine/World.h"
 #include "Factory/SystemFactory.h"
 #include "Factory/UAFSystemFactoryParams.h"
@@ -690,6 +691,7 @@ bool FSystemReference::RunEventByName_Internal(FName InEventName, float InDeltaT
 		return false;
 	}
 
+	Ptr->ApplyPendingTransforms();
 	Ptr->RunScriptEventByName(InEventName, InDeltaTime, InArguments);
 	return true;
 }
@@ -727,6 +729,32 @@ bool FSystemReference::ReadComponent(UScriptStruct* InComponentType, TFunctionRe
 		return Ptr->ReadComponentFromExternal(InComponentType, InFunction);
 	}
 	return false;
+}
+
+void FSystemReference::SetMeshTransform(const FTransform& InMeshTransform) const
+{
+	if (IsValid())
+	{
+		// Store on commit so a transaction never holds the pending value's lock
+		const TSharedPtr<FAnimNextModuleInstance> Instance = Ptr;
+		UE_AUTORTFM_ONCOMMIT(Instance, InMeshTransform)
+		{
+			Instance->SetPendingMeshTransform(InMeshTransform);
+		};
+	}
+}
+
+void FSystemReference::SetHostTransform(const FTransform& InHostTransform) const
+{
+	if (IsValid())
+	{
+		// Store on commit so a transaction never holds the pending value's lock
+		const TSharedPtr<FAnimNextModuleInstance> Instance = Ptr;
+		UE_AUTORTFM_ONCOMMIT(Instance, InHostTransform)
+		{
+			Instance->SetPendingHostTransform(InHostTransform);
+		};
+	}
 }
 
 } //end namespace UE::UAF
