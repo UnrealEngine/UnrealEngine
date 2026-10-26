@@ -76,7 +76,9 @@ void Main(
 		Output.Position = INVARIANT(ClipSpacePosition);
 	}
 
-#if USE_GLOBAL_CLIP_PLANE
+#if USE_GLOBAL_CLIP_PLANE && MESHSHADER
+	Output.GlobalClipPlaneDistance = dot(ResolvedView.GlobalClippingPlane, float4(WorldPosition.xyz, 1));
+#elif USE_GLOBAL_CLIP_PLANE
 	OutGlobalClipPlaneDistance = dot(ResolvedView.GlobalClippingPlane, float4(WorldPosition.xyz, 1));
 #endif
 	#if USE_WORLD_POSITION_EXCLUDING_SHADER_OFFSETS && !IS_NANITE_PASS
