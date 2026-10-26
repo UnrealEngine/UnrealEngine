@@ -1274,6 +1274,12 @@ void RunCrashReportClient(const TCHAR* CommandLine)
 		ErrorReport.FindFirstReportFileWithExtension(CrashSettingsIni, FGenericCrashContext::CrashConfigExtension);
 		FCrashReportCoreConfig::Get().ApplyProjectOverrides(FPaths::Combine(ErrorReport.GetReportDirectory(), CrashSettingsIni));
 
+		// The ids were set as the report loaded, before an override could change bAllowToBeContacted.
+		if (FPrimaryCrashProperties::IsValid())
+		{
+			FPrimaryCrashProperties::Get()->UpdateIDs();
+		}
+
 		// At this point all overrides has been applied
 		FCrashReportCoreConfig::Get().PrintSettingsToLog();
 		
@@ -1312,6 +1318,9 @@ void RunCrashReportClient(const TCHAR* CommandLine)
 		// Open the process with a restricted set of permissions (for security reasons).
 		FProcHandle MonitoredProcess = OpenProcessForMonitoring(MonitorPid);
 
+		// A context is hundreds of KB of fixed buffers, so it lives off the stack; the pipe fills it whole when a report arrives.
+		TUniquePtr<FSharedCrashContext> CrashContext = MakeUnique<FSharedCrashContext>();
+
 		// Loop until the monitored process dies.
 		while (MonitoredProcess.IsValid() && FPlatformProcess::IsProcRunning(MonitoredProcess))
 		{
@@ -1321,27 +1330,29 @@ void RunCrashReportClient(const TCHAR* CommandLine)
 			{
 				// Check if the monitored process signaled a crash or an ensure, read the pipe data to avoid blocking the writer, but process the data only if CRC wasn't requested to exit.
 				// This purposedly ignores any ensure that could be piped out just after a crash. (The way concurrent crash/ensures are handled/reported make this unlikely, but possible).
-				FSharedCrashContext CrashContext;
-				if (IsCrashReportAvailable(MonitorPid, CrashContext, MonitorReadPipe) && !IsEngineExitRequested())
+				if (IsCrashReportAvailable(MonitorPid, *CrashContext, MonitorReadPipe) && !IsEngineExitRequested())
 				{
-					FCrashReportAnalyticsSessionSummary::Get().OnCrashReportStarted(CrashContext.CrashType, CrashContext.ErrorMessage);
+					FCrashReportAnalyticsSessionSummary::Get().OnCrashReportStarted(CrashContext->CrashType, CrashContext->ErrorMessage);
 
-					const bool bReportCrashAnalyticInfo = CrashContext.UserSettings.bSendUsageData;
+					const bool bReportCrashAnalyticInfo = CrashContext->UserSettings.bSendUsageData;
 					if (bReportCrashAnalyticInfo)
 					{
-						FCrashReportAnalytics::Initialize(CrashContext.SessionContext.EpicAccountId);
+						FCrashReportAnalytics::Initialize(CrashContext->SessionContext.EpicAccountId);
 					}
 
 					FCrashReportAnalyticsSessionSummary::Get().OnCrashReportCollecting();
 
 					// Build error report in memory.
 					bool bCrashedThreadCallstackAvailable = false;
-					FPlatformErrorReport ErrorReport = CollectErrorReport(RecoveryServicePtr.Get(), MonitorPid, CrashContext, MonitorWritePipe, bCrashedThreadCallstackAvailable);
+					FPlatformErrorReport ErrorReport = CollectErrorReport(RecoveryServicePtr.Get(), MonitorPid, *CrashContext, MonitorWritePipe, bCrashedThreadCallstackAvailable);
 					
 					// Apply project and crash overrides
 					FString CrashSettingsIni;
 					ErrorReport.FindFirstReportFileWithExtension(CrashSettingsIni, FGenericCrashContext::CrashConfigExtension);
 					FCrashReportCoreConfig::Get().ApplyProjectOverrides(FPaths::Combine(ErrorReport.GetReportDirectory(), CrashSettingsIni));
+
+					// The ids were set as the report loaded, before an override could change bAllowToBeContacted.
+					FPrimaryCrashProperties::Get()->UpdateIDs();
 
 					// At this point all overrides has been applied
 					FCrashReportCoreConfig::Get().PrintSettingsToLog();
@@ -1361,9 +1372,9 @@ void RunCrashReportClient(const TCHAR* CommandLine)
 						RecoveryServicePtr.Reset();
 					}
 #endif
-					const bool bNoDialog = (CrashContext.UserSettings.bNoDialog || CrashContext.UserSettings.bImplicitSend) && CrashContext.UserSettings.bSendUnattendedBugReports;
+					const bool bNoDialog = (CrashContext->UserSettings.bNoDialog || CrashContext->UserSettings.bImplicitSend) && CrashContext->UserSettings.bSendUnattendedBugReports;
 					FCrashReportAnalyticsSessionSummary::Get().OnCrashReportProcessing(/*bIsUserInteractive*/!bNoDialog);
-					const SubmitCrashReportResult Result = SendErrorReport(ErrorReport, bNoDialog, CrashContext.UserSettings.bImplicitSend);
+					const SubmitCrashReportResult Result = SendErrorReport(ErrorReport, bNoDialog, CrashContext->UserSettings.bImplicitSend);
 
 					if (bReportCrashAnalyticInfo)
 					{
@@ -1406,11 +1417,11 @@ void RunCrashReportClient(const TCHAR* CommandLine)
 #if CRASH_REPORT_WITH_MTBF
 		{
 			// Load the temporary crash context file.
-			FSharedCrashContext TempCrashContext;
-			FMemory::Memzero(TempCrashContext);
-			if (LoadTempCrashContextFromFile(TempCrashContext, MonitorPid) && TempCrashContext.UserSettings.bSendUsageData)
+			TUniquePtr<FSharedCrashContext> TempCrashContext = MakeUnique<FSharedCrashContext>();
+			FMemory::Memzero(*TempCrashContext);
+			if (LoadTempCrashContextFromFile(*TempCrashContext, MonitorPid) && TempCrashContext->UserSettings.bSendUsageData)
 			{
-				FCrashReportAnalytics::Initialize(TempCrashContext.SessionContext.EpicAccountId);
+				FCrashReportAnalytics::Initialize(TempCrashContext->SessionContext.EpicAccountId);
 				if (FCrashReportAnalytics::IsAvailable())
 				{
 					TOptional<int32> ExitCodeOpt;
@@ -1422,10 +1433,10 @@ void RunCrashReportClient(const TCHAR* CommandLine)
 
 					auto HandleAbnormalShutdownFunc = [&TempCrashContext, &RecoveryServicePtr, &ExitCodeOpt]()
 					{
-						if (TempCrashContext.UserSettings.bSendUnattendedBugReports)
+						if (TempCrashContext->UserSettings.bSendUnattendedBugReports)
 						{
 							// Send a spoofed crash report in the case that we detect an abnormal shutdown has occurred
-							HandleAbnormalShutdown(TempCrashContext, MonitorPid, MonitorWritePipe, RecoveryServicePtr, ExitCodeOpt);
+							HandleAbnormalShutdown(*TempCrashContext, MonitorPid, MonitorWritePipe, RecoveryServicePtr, ExitCodeOpt);
 						}
 					};
 
