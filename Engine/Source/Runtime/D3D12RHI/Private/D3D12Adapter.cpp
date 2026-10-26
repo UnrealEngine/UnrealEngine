@@ -393,6 +393,14 @@ DWORD GD3D12CallBackCookie = 0;
 
 #if PLATFORM_WINDOWS
 /** Handle d3d messages and write them to the log file **/
+// ASan instrumentation here can recursively fault before ASan handles the original shadow-memory fault.
+#if USING_ADDRESS_SANITISER
+#if PLATFORM_COMPILER_CLANG
+__attribute__((no_sanitize("address")))
+#else
+__declspec(no_sanitize_address)
+#endif
+#endif
 static LONG __stdcall D3DVectoredExceptionHandler(EXCEPTION_POINTERS* InInfo)
 {
 	// Only handle D3D error codes here
