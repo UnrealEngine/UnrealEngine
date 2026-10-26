@@ -39,6 +39,7 @@ public class BlueprintToolsets : ModuleRules
 				"AssetTools",
 				"BlueprintEditorLibrary",
 				"BlueprintGraph",
+				"GraphEditor",
 				/** Conformance tests register a native tag to exercise gameplay-tag switches.
 				 *  The product code touches tag switches only through reflection. */
 				"GameplayTags",

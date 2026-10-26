@@ -11,7 +11,9 @@
 #include "Dom/JsonObject.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
+#include "EdGraph/EdGraphPin.h"
 #include "EdGraphNode_Comment.h"
+#include "GraphDiffControl.h"
 #include "K2Node_CallParentFunction.h"
 #include "K2Node_ComponentBoundEvent.h"
 #include "K2Node_CreateDelegate.h"
@@ -712,6 +714,111 @@ UEdGraph* UBlueprintToolset::GetGraph(UBlueprint* Blueprint, const FString& Grap
 		return nullptr;
 	}
 	return Editor->GetGraph();
+}
+
+namespace
+{
+	TOptional<EBlueprintGraphDifferenceKind> ToDifferenceKind(EDiffType::Type DiffType)
+	{
+		switch (DiffType)
+		{
+		case EDiffType::NO_DIFFERENCE:
+		case EDiffType::INFO_MESSAGE:
+			return {};
+		case EDiffType::NODE_ADDED:
+			return EBlueprintGraphDifferenceKind::NodeAdded;
+		case EDiffType::NODE_REMOVED:
+			return EBlueprintGraphDifferenceKind::NodeRemoved;
+		case EDiffType::NODE_MOVED:
+			return EBlueprintGraphDifferenceKind::NodeMoved;
+		case EDiffType::NODE_COMMENT:
+			return EBlueprintGraphDifferenceKind::NodeCommentChanged;
+		case EDiffType::PIN_LINKEDTO_NUM_DEC:
+		case EDiffType::PIN_LINKEDTO_NUM_INC:
+		case EDiffType::PIN_LINKEDTO_NODE:
+		case EDiffType::PIN_LINKEDTO_PIN:
+			return EBlueprintGraphDifferenceKind::PinLinksChanged;
+		case EDiffType::PIN_DEFAULT_VALUE:
+			return EBlueprintGraphDifferenceKind::PinDefaultChanged;
+		case EDiffType::PIN_TYPE_CATEGORY:
+		case EDiffType::PIN_TYPE_SUBCATEGORY:
+		case EDiffType::PIN_TYPE_SUBCATEGORY_OBJECT:
+		case EDiffType::PIN_TYPE_IS_ARRAY:
+		case EDiffType::PIN_TYPE_IS_REF:
+			return EBlueprintGraphDifferenceKind::PinTypeChanged;
+		default:
+			return EBlueprintGraphDifferenceKind::NodeChanged;
+		}
+	}
+}
+
+FBlueprintGraphDiff UBlueprintToolset::DiffGraphs(UEdGraph* OldGraph, UEdGraph* NewGraph)
+{
+	if (!OldGraph || !NewGraph)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("OldGraph and NewGraph must not be null."));
+		return {};
+	}
+
+	FBlueprintGraphDiff Diff;
+
+	TArray<FGraphDiffControl::FNodeMatch> NodeMatches;
+	for (UEdGraphNode* NewNode : NewGraph->Nodes)
+	{
+		if (!NewNode)
+		{
+			continue;
+		}
+		FGraphDiffControl::FNodeMatch NodeMatch = FGraphDiffControl::FindNodeMatch(OldGraph, NewNode, NodeMatches);
+		if (NodeMatch.IsValid())
+		{
+			NodeMatches.Add(NodeMatch);
+			FBlueprintGraphNodeMatch& Match = Diff.NodeMatches.AddDefaulted_GetRef();
+			Match.OldNode = NodeMatch.OldNode;
+			Match.NewNode = NodeMatch.NewNode;
+		}
+	}
+
+	TArray<FDiffSingleResult> Results;
+	FGraphDiffControl::DiffGraphs(OldGraph, NewGraph, Results);
+	for (const FDiffSingleResult& Result : Results)
+	{
+		const TOptional<EBlueprintGraphDifferenceKind> Kind = ToDifferenceKind(Result.Diff);
+		if (!Kind.IsSet())
+		{
+			continue;
+		}
+
+		FBlueprintGraphDifference& Difference = Diff.Differences.AddDefaulted_GetRef();
+		Difference.Kind = *Kind;
+		Difference.Description = Result.DisplayString.ToString();
+
+		// The diff reports a lone added or removed node in Node1, not by old/new position.
+		if (*Kind == EBlueprintGraphDifferenceKind::NodeAdded)
+		{
+			Difference.NewNode = Result.Node1;
+		}
+		else if (*Kind == EBlueprintGraphDifferenceKind::NodeRemoved)
+		{
+			Difference.OldNode = Result.Node1;
+		}
+		else
+		{
+			// For a moved link the diff's Node1 and Node2 are the nodes the pin linked to, not the pin's owner,
+			// so a pin difference always names the node that owns the pin.
+			Difference.OldNode = Result.Pin1 ? Result.Pin1->GetOwningNodeUnchecked() : Result.Node1;
+			Difference.NewNode = Result.Pin2 ? Result.Pin2->GetOwningNodeUnchecked() : Result.Node2;
+		}
+		if (Result.Pin1)
+		{
+			Difference.OldPinName = Result.Pin1->PinName.ToString();
+		}
+		if (Result.Pin2)
+		{
+			Difference.NewPinName = Result.Pin2->PinName.ToString();
+		}
+	}
+	return Diff;
 }
 
 TArray<FBlueprintFunctionInfo> UBlueprintToolset::ListFunctions(UBlueprint* Blueprint)

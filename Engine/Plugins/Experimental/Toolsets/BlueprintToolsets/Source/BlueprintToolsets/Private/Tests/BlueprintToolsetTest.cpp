@@ -284,6 +284,62 @@ void FBlueprintToolsetSpec::Define()
 		});
 	});
 
+	Describe(TEXT("DiffGraphs"), [this]()
+	{
+		It(TEXT("reports no differences when a graph is compared with itself"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			UEdGraph* Graph = EventGraph(Blueprint);
+			UBlueprintToolset::CreateNode(Graph, TEXT("Development|PrintString"), FIntPoint(200, 200));
+			const FBlueprintGraphDiff Diff = UBlueprintToolset::DiffGraphs(Graph, Graph);
+			TestEqual(TEXT("No differences"), Diff.Differences.Num(), 0);
+			TestEqual(TEXT("Every node is matched"), Diff.NodeMatches.Num(), Graph->Nodes.Num());
+		});
+
+		It(TEXT("reports a node that exists only in the new graph as added"), [this]()
+		{
+			UEdGraph* OldGraph = UBlueprintToolset::AddFunctionGraph(CreateActorBlueprint(TEXT("Old")), TEXT("MyFunction"), {});
+			UEdGraph* NewGraph = UBlueprintToolset::AddFunctionGraph(CreateActorBlueprint(TEXT("New")), TEXT("MyFunction"), {});
+			UEdGraphNode* PrintNode = UBlueprintToolset::CreateNode(NewGraph, TEXT("Development|PrintString"), FIntPoint(200, 0));
+
+			const FBlueprintGraphDiff Diff = UBlueprintToolset::DiffGraphs(OldGraph, NewGraph);
+			const FBlueprintGraphDifference* Added = Diff.Differences.FindByPredicate([](const FBlueprintGraphDifference& Difference)
+			{
+				return Difference.Kind == EBlueprintGraphDifferenceKind::NodeAdded;
+			});
+			if (TestNotNull(TEXT("Added difference"), Added))
+			{
+				TestEqual(TEXT("New node"), Added->NewNode.Get(), PrintNode);
+				TestNull(TEXT("No old node"), Added->OldNode.Get());
+			}
+		});
+
+		It(TEXT("reports a node that exists only in the old graph as removed"), [this]()
+		{
+			UEdGraph* OldGraph = UBlueprintToolset::AddFunctionGraph(CreateActorBlueprint(TEXT("Old")), TEXT("MyFunction"), {});
+			UEdGraph* NewGraph = UBlueprintToolset::AddFunctionGraph(CreateActorBlueprint(TEXT("New")), TEXT("MyFunction"), {});
+			UEdGraphNode* PrintNode = UBlueprintToolset::CreateNode(OldGraph, TEXT("Development|PrintString"), FIntPoint(200, 0));
+
+			const FBlueprintGraphDiff Diff = UBlueprintToolset::DiffGraphs(OldGraph, NewGraph);
+			const FBlueprintGraphDifference* Removed = Diff.Differences.FindByPredicate([](const FBlueprintGraphDifference& Difference)
+			{
+				return Difference.Kind == EBlueprintGraphDifferenceKind::NodeRemoved;
+			});
+			if (TestNotNull(TEXT("Removed difference"), Removed))
+			{
+				TestEqual(TEXT("Old node"), Removed->OldNode.Get(), PrintNode);
+				TestNull(TEXT("No new node"), Removed->NewNode.Get());
+			}
+		});
+
+		It(TEXT("raises when either graph is null"), [this]()
+		{
+			UEdGraph* Graph = EventGraph(CreateActorBlueprint());
+			TestFalse(TEXT("Null old graph raises"), CaptureError([&]() { UBlueprintToolset::DiffGraphs(nullptr, Graph); }).IsEmpty());
+			TestFalse(TEXT("Null new graph raises"), CaptureError([&]() { UBlueprintToolset::DiffGraphs(Graph, nullptr); }).IsEmpty());
+		});
+	});
+
 	// -------------------------------------------------------------------------
 	// Function graphs / events
 	// -------------------------------------------------------------------------

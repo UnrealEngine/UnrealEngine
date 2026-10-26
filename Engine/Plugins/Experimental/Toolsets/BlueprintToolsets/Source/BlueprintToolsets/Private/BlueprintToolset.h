@@ -110,6 +110,78 @@ struct FBlueprintNodeInfo
 	TArray<FBlueprintPinInfo> OutputPins;
 };
 
+/** The kind of change a graph difference describes. */
+UENUM(BlueprintType)
+enum class EBlueprintGraphDifferenceKind : uint8
+{
+	NodeAdded,
+	NodeRemoved,
+	NodeMoved,
+	NodeCommentChanged,
+	PinLinksChanged,
+	PinDefaultChanged,
+	PinTypeChanged,
+	/** Any other change to a matched node, such as its pin count or node-specific properties. */
+	NodeChanged,
+};
+
+/** Two nodes, one from each graph version, that the diff treats as the same node. */
+USTRUCT(BlueprintType)
+struct FBlueprintGraphNodeMatch
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, Category = "BlueprintToolset")
+	TObjectPtr<UEdGraphNode> OldNode = nullptr;
+
+	UPROPERTY(BlueprintReadWrite, Category = "BlueprintToolset")
+	TObjectPtr<UEdGraphNode> NewNode = nullptr;
+};
+
+/** One entry of the list the editor's Diff window shows for a graph. */
+USTRUCT(BlueprintType)
+struct FBlueprintGraphDifference
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, Category = "BlueprintToolset")
+	EBlueprintGraphDifferenceKind Kind = EBlueprintGraphDifferenceKind::NodeChanged;
+
+	/** The text the editor's Diff window shows for this entry. */
+	UPROPERTY(BlueprintReadWrite, Category = "BlueprintToolset")
+	FString Description;
+
+	/** The node in the old graph. Null for NodeAdded. */
+	UPROPERTY(BlueprintReadWrite, Category = "BlueprintToolset")
+	TObjectPtr<UEdGraphNode> OldNode = nullptr;
+
+	/** The node in the new graph. Null for NodeRemoved. */
+	UPROPERTY(BlueprintReadWrite, Category = "BlueprintToolset")
+	TObjectPtr<UEdGraphNode> NewNode = nullptr;
+
+	/** The affected pin on OldNode. Empty when the difference is not about one pin. */
+	UPROPERTY(BlueprintReadWrite, Category = "BlueprintToolset")
+	FString OldPinName;
+
+	/** The affected pin on NewNode. Empty when the difference is not about one pin. */
+	UPROPERTY(BlueprintReadWrite, Category = "BlueprintToolset")
+	FString NewPinName;
+};
+
+/** The result of comparing two versions of one graph. */
+USTRUCT(BlueprintType)
+struct FBlueprintGraphDiff
+{
+	GENERATED_BODY()
+
+	/** Every node present in both versions, including unchanged ones. */
+	UPROPERTY(BlueprintReadWrite, Category = "BlueprintToolset")
+	TArray<FBlueprintGraphNodeMatch> NodeMatches;
+
+	UPROPERTY(BlueprintReadWrite, Category = "BlueprintToolset")
+	TArray<FBlueprintGraphDifference> Differences;
+};
+
 /**
  * Names one Blueprint variable and says whether a graph may write it.
  *
@@ -282,6 +354,15 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", PythonCallable), Category = "BlueprintToolset")
 	static UEdGraph* GetGraph(UBlueprint* Blueprint, const FString& GraphName);
+
+	/**
+	 * Compares two versions of a graph with the same matching the editor's Diff window uses.
+	 * @param OldGraph The baseline graph.
+	 * @param NewGraph The graph to look for changes in.
+	 * @return The matched nodes and the differences, empty when the graphs are identical.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", PythonCallable), Category = "BlueprintToolset")
+	static FBlueprintGraphDiff DiffGraphs(UEdGraph* OldGraph, UEdGraph* NewGraph);
 
 	/**
 	 * Lists all functions visible on the Blueprint - locally defined plus inheritable ones from

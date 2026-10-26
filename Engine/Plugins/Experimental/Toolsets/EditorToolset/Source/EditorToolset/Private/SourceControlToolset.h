@@ -192,6 +192,18 @@ public:
 		const FString& AssetPath, const FString& Revision);
 
 	/**
+	 * Loads an asset file from disk as a temporary copy and returns its content path.
+	 * Use it for a version that is not in the asset's own history, such as a file
+	 * written by "p4 print" from another branch. Treat the loaded asset as read-only.
+	 *
+	 * @param FilePath Absolute path of a .uasset or .umap file.
+	 * @param OriginalAssetPath Content path the file is a version of. Empty when unknown.
+	 * @return The content path of the loaded temporary asset.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", PythonCallable), Category = "SourceControlToolset")
+	static FString LoadAssetFromFile(const FString& FilePath, const FString& OriginalAssetPath);
+
+	/**
 	 * Returns the source-control revision history for an asset, newest first.
 	 * @param AssetPath Content path of the asset (e.g. "/Game/Foo/MyAsset").
 	 * @return The revision history in newest-first order.
