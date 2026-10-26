@@ -6,7 +6,9 @@
 #include "CoreGlobals.h"
 #include "DynamicWindForceComponent.h"
 #include "DynamicWindMassDebugEditMode.h"
+#include "DynamicWindProjectSettings.h"
 #include "DynamicWindSkeletalData.h"
+#include "DynamicWindUSDImport.h"
 #include "Editor.h"
 #include "EditorModeRegistry.h"
 #include "Engine/SkeletalMesh.h"
@@ -125,6 +127,15 @@ const FName FDynamicWindMassViewerTabSummoner::TabName = SDynamicWindMassViewerP
 
 void FDynamicWindEditorModule::StartupModule()
 {
+	// Imports also run in commandlets (e.g. automated or scripted imports), so this comes before the commandlet early out
+	const UDynamicWindProjectSettings* ProjectSettings = GetDefault<UDynamicWindProjectSettings>();
+	check(ProjectSettings != nullptr);
+
+	if (ProjectSettings->bEnableUSDImport)
+	{
+		DynamicWind::USD::InitializeUSDImport();
+	}
+
 	if (IsRunningCommandlet())
 	{
 		return;
@@ -170,6 +181,8 @@ void FDynamicWindEditorModule::RegisterAssetOpenedDelegate()
 
 void FDynamicWindEditorModule::ShutdownModule()
 {
+	DynamicWind::USD::ShutdownUSDImport();
+
 	if (IsRunningCommandlet())
 	{
 		return;
