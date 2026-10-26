@@ -632,10 +632,9 @@ namespace AutomationTool.Tasks
 				}
 			}
 
-			// A Unix domain socket host name identifies an external zenserver (for example a cook worker's
-			// secure sidecar proxy); a locally launched instance cannot serve such sources, so only launch
-			// when a TCP source needs one.
-			if (!_parameters.SkipZenLaunch && exportSources.Any(exportSource => !IsUnixSocketHost(exportSource)))
+			// A source whose zenserver was not local to the cook (a central cook store, or a cook worker's secure sidecar
+			// socket) is exported from where it is; a local zenserver is launched only for a source that was cooked locally.
+			if (!_parameters.SkipZenLaunch && exportSources.Any(exportSource => exportSource.IsLocalHost))
 			{
 				ZenLaunch(projectFile);
 			}

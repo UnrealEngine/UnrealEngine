@@ -78,6 +78,14 @@ namespace AutomationTool.Tasks
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public string DestinationProjectId { get; set; }
+
+		/// <summary>
+		/// Optional. The ue.projectstore the cook wrote; {Platform} is substituted as in OverridePlatformCookedDir. When it names a
+		/// zenserver that was not local to the cooking machine, the cooked data is read from there: the file is installed as the
+		/// platform's ue.projectstore and the snapshot is not imported. A projectstore naming a local zenserver is ignored.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public string ProjectStoreFile { get; set; }
 	}
 
 	/// <summary>
@@ -323,18 +331,105 @@ namespace AutomationTool.Tasks
 			return descriptors;
 		}
 
-		private FileReference WriteProjectStoreFile(string projectId, string platform, string host, int port)
+		private DirectoryReference GetPlatformCookedDirectory(string platform)
 		{
-			DirectoryReference platformCookedDirectory;
-
 			if (String.IsNullOrEmpty(_parameters.OverridePlatformCookedDir))
 			{
-				platformCookedDirectory = DirectoryReference.Combine(_parameters.Project.Directory, "Saved", "Cooked", platform);
+				return DirectoryReference.Combine(_parameters.Project.Directory, "Saved", "Cooked", platform);
 			}
-			else
+			return new DirectoryReference(_parameters.OverridePlatformCookedDir.Replace("{Platform}", platform, StringComparison.InvariantCultureIgnoreCase));
+		}
+
+		/// <summary>
+		/// Installs ProjectStoreFile as the platform's ue.projectstore when it names a zenserver that was not local to the cooking
+		/// machine, so that later steps read the cooked data from that zenserver. False when the snapshot has to be imported instead.
+		/// Without a platform (no snapshot descriptor to take it from) the platform is the oplog name recorded in the file, less
+		/// its shard id, which is how the cook names the platform's oplog.
+		/// </summary>
+		private bool TryInstallRemoteProjectStore(string platform)
+		{
+			if (String.IsNullOrEmpty(_parameters.ProjectStoreFile))
 			{
-				platformCookedDirectory = new DirectoryReference(_parameters.OverridePlatformCookedDir.Replace("{Platform}", platform, StringComparison.InvariantCultureIgnoreCase));
+				return false;
 			}
+			if (platform == null && _parameters.ProjectStoreFile.Contains("{Platform}", StringComparison.InvariantCultureIgnoreCase))
+			{
+				return false;
+			}
+
+			FileReference sourceFile = new FileReference(platform == null ? _parameters.ProjectStoreFile : _parameters.ProjectStoreFile.Replace("{Platform}", platform, StringComparison.InvariantCultureIgnoreCase));
+			if (!FileReference.Exists(sourceFile))
+			{
+				CommandUtils.LogInformation("No cook projectstore at {0}; importing the {1} snapshot", sourceFile.FullName, platform ?? "requested");
+				return false;
+			}
+
+			ProjectStoreData projectStore;
+			try
+			{
+				projectStore = JsonSerializer.Deserialize<ProjectStoreData>(FileReference.ReadAllBytes(sourceFile), GetDefaultJsonSerializerOptions());
+			}
+			catch (Exception ex)
+			{
+				throw new AutomationException("Failed to read cook projectstore {0}: {1}", sourceFile.FullName, ex.Message);
+			}
+
+			ZenServerStoreData zenServer = projectStore?.ZenServer;
+			if (zenServer == null || zenServer.IsLocalHost || String.IsNullOrEmpty(zenServer.HostName) || IsMachineLocalHostName(zenServer.HostName))
+			{
+				CommandUtils.LogInformation("Cook projectstore {0} names a local zenserver; importing the {1} snapshot", sourceFile.FullName, platform ?? "requested");
+				return false;
+			}
+
+			// The oplog is named after the platform it was cooked for, with the shard id in parentheses. That name selects the
+			// Saved/Cooked folder when no descriptor supplied the platform, and otherwise confirms the file is this platform's (one
+			// ProjectStoreFile without {Platform} handed to several platforms would otherwise install the same file for each).
+			if (String.IsNullOrEmpty(zenServer.OplogId))
+			{
+				throw new AutomationException("Cook projectstore {0} names no oplog, so the platform it belongs to is unknown", sourceFile.FullName);
+			}
+			int shardStart = zenServer.OplogId.IndexOf('(', StringComparison.Ordinal);
+			string oplogPlatform = shardStart < 0 ? zenServer.OplogId : zenServer.OplogId.Substring(0, shardStart);
+			// It names a directory under Saved/Cooked; a zen oplog name is letters, digits, '_' and '.' and never a path.
+			if (oplogPlatform.Length == 0 || oplogPlatform.All(c => c == '.') || !oplogPlatform.All(c => Char.IsAsciiLetterOrDigit(c) || c == '_' || c == '.'))
+			{
+				throw new AutomationException("Cook projectstore {0} names oplog '{1}', which is not a platform folder name", sourceFile.FullName, zenServer.OplogId);
+			}
+			if (platform == null)
+			{
+				platform = oplogPlatform;
+			}
+			else if (!String.Equals(platform, oplogPlatform, StringComparison.OrdinalIgnoreCase))
+			{
+				CommandUtils.LogInformation("Cook projectstore {0} belongs to oplog {1}, not to {2}; importing the {2} snapshot", sourceFile.FullName, zenServer.OplogId, platform);
+				return false;
+			}
+
+			DirectoryReference platformCookedDirectory = GetPlatformCookedDirectory(platform);
+			FileReference targetFile = FileReference.Combine(platformCookedDirectory, "ue.projectstore");
+			if (targetFile != sourceFile)
+			{
+				DirectoryReference.CreateDirectory(platformCookedDirectory);
+				FileReference.Copy(sourceFile, targetFile, true);
+			}
+			CommandUtils.LogInformation("Cooked data for {0} is on zenserver {1}:{2} ({3}/{4}); installed {5} and skipped the snapshot import",
+				platform, zenServer.HostName, zenServer.HostPort, zenServer.ProjectId, zenServer.OplogId, targetFile.FullName);
+			return true;
+		}
+
+		/// <summary>A loopback name, or a Unix domain socket path (a cook worker's sidecar), reaches a zenserver only from the machine that wrote the file.</summary>
+		private static bool IsMachineLocalHostName(string hostName)
+		{
+			if (String.Equals(hostName, "localhost", StringComparison.OrdinalIgnoreCase) || hostName.EndsWith(".sock", StringComparison.OrdinalIgnoreCase))
+			{
+				return true;
+			}
+			return IPAddress.TryParse(hostName.TrimStart('[').TrimEnd(']'), out IPAddress address) && IPAddress.IsLoopback(address);
+		}
+
+		private FileReference WriteProjectStoreFile(string projectId, string platform, string host, int port)
+		{
+			DirectoryReference platformCookedDirectory = GetPlatformCookedDirectory(platform);
 
 			if (!DirectoryReference.Exists(platformCookedDirectory))
 			{
@@ -419,7 +514,30 @@ namespace AutomationTool.Tasks
 		{
 			// Correct the casing of the case-insensitive path passed in to match the actual casing of the project file on disk.
 			_parameters.Project = FileReference.FindCorrectCase(_parameters.Project);
+
+			// A cook on a remote zenserver is consumed through its projectstore alone. Its snapshot descriptor is the export for
+			// consumers outside the farm and may be missing when that export failed, so it is not required here.
+			if ((_parameters.SnapshotDescriptorFile == null || !FileReference.Exists(_parameters.SnapshotDescriptorFile))
+				&& String.IsNullOrEmpty(_parameters.SnapshotDescriptorJSON) && TryInstallRemoteProjectStore(platform: null))
+			{
+				return Task.CompletedTask;
+			}
+
 			SnapshotDescriptorCollection descriptors = GetDescriptors(_parameters);
+
+			// Decided before any local zenserver is launched: a platform whose cook is on a remote zenserver needs none.
+			List<SnapshotDescriptor> descriptorsToImport = new List<SnapshotDescriptor>();
+			foreach (SnapshotDescriptor descriptor in descriptors.Snapshots)
+			{
+				if (!TryInstallRemoteProjectStore(descriptor.TargetPlatform))
+				{
+					descriptorsToImport.Add(descriptor);
+				}
+			}
+			if (descriptorsToImport.Count == 0)
+			{
+				return Task.CompletedTask;
+			}
 
 			string host;
 			if (String.IsNullOrEmpty(_parameters.RemoteZenHost))
@@ -445,7 +563,7 @@ namespace AutomationTool.Tasks
 			FileReference zenExe = ZenExeFileReference();
 			RunAndLogWithoutSpew(zenExe.FullName, projectCreateCommandLine.ToString());
 
-			foreach (SnapshotDescriptor descriptor in descriptors.Snapshots)
+			foreach (SnapshotDescriptor descriptor in descriptorsToImport)
 			{
 				FileReference projectStoreFile = WriteProjectStoreFile(projectId, descriptor.TargetPlatform, _parameters.RemoteZenHost, _parameters.RemoteZenPort);
 
