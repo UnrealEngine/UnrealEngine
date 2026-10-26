@@ -1215,23 +1215,8 @@ namespace verse {
 
 	void mesh_component::OnEnableChanged()
 	{
-		if (Impl)
-		{
-			if (Enabled.Get() && IsInScene())
-			{
-				if (!Impl->IsAddedToWorld())
-				{
-					Impl->AddToWorld();
-				}
-			}
-			else
-			{
-				if (Impl->IsAddedToWorld())
-				{
-					Impl->RemoveFromWorld();
-				}
-			}
-		}
+		// An enable goes through the same world presence path as a detail mode change, so the detail mode gate applies to it.
+		RefreshWorldPresence();
 
 		if (IsValid(RigidBodyImpl))
 		{
@@ -1749,7 +1734,7 @@ namespace verse {
 
 			// Detail mode change is all-or-nothing add/remove, not a render-state-dirty visual tweak,
 			// so we don't call OnVisualPropertyChanged here
-			RefreshDetailModeVisibility();
+			RefreshWorldPresence();
 		}
 	}
 
@@ -1769,7 +1754,7 @@ namespace verse {
 		return static_cast<int32>(DetailMode.Get()) <= WorldDetailMode;
 	}
 
-	void mesh_component::RefreshDetailModeVisibility()
+	void mesh_component::RefreshWorldPresence()
 	{
 		const bool bComponentInScene = IsInScene().IsSet();
 		if (!Impl || !bComponentInScene)
@@ -1806,7 +1791,7 @@ namespace verse {
 			mesh_component* Component = *It;
 			if (IsValid(Component) && Component->IsInitialized())
 			{
-				Component->RefreshDetailModeVisibility();
+				Component->RefreshWorldPresence();
 			}
 		}
 	}

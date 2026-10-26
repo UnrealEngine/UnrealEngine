@@ -27,7 +27,7 @@ struct FMeshEntityComponentImpl_Landscape : public FMeshEntityComponentBaseImpl
 	virtual UBodySetup* GetBodySetup() const override;
 	virtual void SetParameterFromProperty(const FProperty * InProperty) override;
 	virtual void OnVisualPropertyChanged() override;
-	virtual bool IsAddedToWorld() override;
+	virtual bool IsAddedToWorld() const override;
 	virtual const FBoxSphereBounds& GetBounds() const override;
 	virtual FBoxSphereBounds GetLocalBounds() const override;
 	virtual void PrecachePSOs() override;

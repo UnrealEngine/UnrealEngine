@@ -77,7 +77,7 @@ void FMeshEntityComponentImpl_Landscape::OnVisualPropertyChanged()
 {
 }
 
-bool FMeshEntityComponentImpl_Landscape::IsAddedToWorld()
+bool FMeshEntityComponentImpl_Landscape::IsAddedToWorld() const
 {
 	return bIsAddedToWorld;
 }

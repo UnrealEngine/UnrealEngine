@@ -31,7 +31,7 @@ FAutoConsoleVariableRef CVarEnableVerseParameterizedMeshReflection(
 // FMeshEntityComponentImpl
 //----------------------------------------------------------------------//
 
-bool FMeshEntityComponentImpl::IsAddedToWorld()
+bool FMeshEntityComponentImpl::IsAddedToWorld() const
 {
 	return ProxyState != ProxyCreationState::None;
 }

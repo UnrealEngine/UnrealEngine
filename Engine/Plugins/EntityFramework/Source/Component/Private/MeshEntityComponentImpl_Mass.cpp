@@ -59,17 +59,21 @@ namespace UE::SceneGraphMass
 	}
 } // UE::SceneGraphMass
 
-void FMeshEntityComponentImpl_Mass::InitializeMass(TNotNull<verse::entity*> Entity)
+void FMeshEntityComponentImpl_Mass::AddToWorld()
 {
 	verse::mesh_component* Component = GetMeshComponentChecked();
+	verse::entity* Entity = Component->GetEntity();
+	if (!Entity)
+	{
+		return;
+	}
 
-	// Static mesh information
+	// Publishes everything RemoveFromWorld strips, so a mesh re-entering the world after a Disable renders again.
 	if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(Component->GetUEAsset()))
 	{
 		FMassStaticMeshFragment StaticMeshFragment(StaticMesh);
 		UE::SceneGraphAPI::Mass::AddConstFragmentToShare(Entity, FInstancedStruct::Make(StaticMeshFragment));
 
-		// Mesh information
 		if (UE::SceneGraphMass::ShouldPublishVisualization(*Component))
 		{
 			SetupVisualizationMeshFragment(Entity, Component);
@@ -81,18 +85,15 @@ void FMeshEntityComponentImpl_Mass::InitializeMass(TNotNull<verse::entity*> Enti
 				UE::SceneGraphMass::EditorPresentation::PublishTypedElement(Entity);
 			}
 #endif // WITH_EDITOR
-
 		}
 	}
-}
 
-void FMeshEntityComponentImpl_Mass::AddToWorld()
-{
-	verse::mesh_component* Component = GetMeshComponentChecked();
-	verse::entity* Entity = Component->GetEntity();
-	if (!Entity)
+	// The store is delivered on world entry, mirroring FMeshEntityComponentImpl, which reads it at every proxy creation.
+	if (UE::SceneGraphConfig::bMassCustomPrimitiveDataEnabled && !Component->GetCustomPrimitiveData().Data.IsEmpty())
 	{
-		return;
+		FMassCustomPrimitiveDataFragment Fragment;
+		Fragment.Data = Component->GetCustomPrimitiveData();
+		UE::SceneGraphAPI::Mass::AddFragmentInstance(Entity, FConstStructView::Make(Fragment));
 	}
 
 	// The custom primitive data usage signal is a non-empty component store;
@@ -108,11 +109,14 @@ void FMeshEntityComponentImpl_Mass::AddToWorld()
 	{
 		PublishRenderTransformOverride(Entity);
 	}
+
+	bAddedToWorld = true;
 }
 
 void FMeshEntityComponentImpl_Mass::RemoveFromWorld()
 {
 	verse::mesh_component* Component = GetMeshComponentChecked();
+	bAddedToWorld = false;
 
 	UE::SceneGraphAPI::Mass::RemoveElements(Component->GetEntity(),
 		{ FMassStaticMeshFragment::StaticStruct()
@@ -174,6 +178,12 @@ void FMeshEntityComponentImpl_Mass::OnVisualPropertyChanged()
 	verse::mesh_component* Component = GetMeshComponentChecked();
 	verse::entity* Entity = Component->GetEntity();
 
+	// Outside the world nothing is published, and AddToWorld reads every flag when it publishes.
+	if (!IsAddedToWorld())
+	{
+		return;
+	}
+
 	bool bChanged = false;
 	if (UE::SceneGraphMass::ShouldPublishVisualization(*Component))
 	{
@@ -192,29 +202,27 @@ void FMeshEntityComponentImpl_Mass::OnVisualPropertyChanged()
 	}
 	else
 	{
-		// A mesh that is invisible and neither casts a hidden shadow nor affects indirect lighting carries no visualization fragments, matching the composition InitializeMass builds for one.
+		// A mesh that is invisible and neither casts a hidden shadow nor affects indirect lighting carries no visualization fragments,
+		// matching the composition AddToWorld builds for one.
 		// Their removal dispatches the render-state destroy observers, so nothing is left to signal.
 		UE::SceneGraphAPI::Mass::RemoveElements<FMassVisualizationMeshFragment, FMassOverrideMaterialsFragment>(Entity);
 	}
 
-	// Until AddToWorld the candidacy decision is its own (CPD-driving siblings are still reserving their slots);
-	// afterwards a visibility flip reconciles it: a mesh turning invisible leaves ISM batching (the ISM destroy observer
-	// tombstones its live instance on the tag removal) and one turning visible re-enters under the AddToWorld eligibility.
-	if (IsAddedToWorld())
+	// A visibility flip reconciles the candidacy AddToWorld decided.
+	// A mesh turning invisible leaves ISM batching, and the ISM destroy observer tombstones its live instance on the tag removal.
+	// A mesh turning visible re-enters under the AddToWorld eligibility.
+	const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Entity);
+	const bool bWasCandidate = View.IsValid() && View.HasTag<FMassRenderISMCandidateTag>();
+	const bool bShouldBeCandidate = UE::SceneGraphMass::IsEligibleForISMBatching(*Component, HasMeshDrawCommandStatsCategory());
+	if (bShouldBeCandidate)
 	{
-		const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Entity);
-		const bool bWasCandidate = View.IsValid() && View.HasTag<FMassRenderISMCandidateTag>();
-		const bool bShouldBeCandidate = UE::SceneGraphMass::IsEligibleForISMBatching(*Component, HasMeshDrawCommandStatsCategory());
-		if (bShouldBeCandidate)
-		{
-			UE::SceneGraphAPI::Mass::AddTag<FMassRenderISMCandidateTag>(Entity);
-		}
-		else
-		{
-			UE::SceneGraphAPI::Mass::RemoveTag<FMassRenderISMCandidateTag>(Entity);
-		}
-		bChanged |= !View.IsValid() || bWasCandidate != bShouldBeCandidate;
+		UE::SceneGraphAPI::Mass::AddTag<FMassRenderISMCandidateTag>(Entity);
 	}
+	else
+	{
+		UE::SceneGraphAPI::Mass::RemoveTag<FMassRenderISMCandidateTag>(Entity);
+	}
+	bChanged |= !View.IsValid() || bWasCandidate != bShouldBeCandidate;
 
 	// The signal sends a batched instance down the dirty processor's slow path (proxy teardown and re-key),
 	// so a same-value write must not raise it.
@@ -234,11 +242,8 @@ void FMeshEntityComponentImpl_Mass::SetMeshDrawCommandStatsCategory(const FName 
 
 	MeshDrawCommandStatsCategory = InCategory;
 
-	// Before the entity exists, InitializeMass stages the category with the first fragment.
-	if (GetMeshComponentChecked()->GetEntity())
-	{
-		OnVisualPropertyChanged();
-	}
+	// Outside the world, AddToWorld stages the category with the first fragment.
+	OnVisualPropertyChanged();
 }
 #endif // MESH_DRAW_COMMAND_STATS
 
@@ -251,11 +256,9 @@ bool FMeshEntityComponentImpl_Mass::HasMeshDrawCommandStatsCategory() const
 #endif // MESH_DRAW_COMMAND_STATS
 }
 
-bool FMeshEntityComponentImpl_Mass::IsAddedToWorld()
+bool FMeshEntityComponentImpl_Mass::IsAddedToWorld() const
 {
-	verse::mesh_component* MeshComponent = GetMeshComponent();
-	checkf(MeshComponent, TEXT("We should always have an MeshComponent as our outer"));
-	return MeshComponent->IsInScene() == TOptional<EVerseTrue>{EVerseTrue::Value};
+	return bAddedToWorld;
 }
 
 const FBoxSphereBounds& FMeshEntityComponentImpl_Mass::GetBounds() const
@@ -398,12 +401,13 @@ void FMeshEntityComponentImpl_Mass::SetupEditorVisualizationMeshFragment(const T
 
 void FMeshEntityComponentImpl_Mass::UpdateEditorVisualizationMeshFragment(const FName SignalName) const
 {
-	verse::mesh_component* Component = GetMeshComponentChecked();
-	verse::entity* Entity = Component->GetEntity();
+	// Outside the world RemoveFromWorld stripped the fragment, and AddToWorld publishes it from the current flags.
+	if (!IsAddedToWorld())
+	{
+		return;
+	}
 
-	// The helper signals only once the entity is in the scene.
-	// A signal raised earlier queues with the initialization signals and is redundant,
-	// since the entity's creation consumes the fragment as just published.
+	verse::entity* Entity = GetMeshComponentChecked()->GetEntity();
 	UE::SceneGraphMass::EditorPresentation::RepublishVisualizationState(Entity, FInstancedStruct::Make(BuildEditorVisualizationFragment()), SignalName);
 }
 

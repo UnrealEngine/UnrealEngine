@@ -44,8 +44,9 @@ using SceneGraphTestFixtures::WorldTestFlags;
 
 //-----------------------------------------------------------------------------
 // The custom primitive data store lives on mesh_component and reaches the entity as FMassCustomPrimitiveDataFragment
-// on the flush, not on the scene add: staging alone leaves the entity without the fragment.
-// A re-flush overwrites the delivered value, which is what the per-player flow does on every invalidation.
+// when the mesh enters the world, like the proxy impl that reads the store at every proxy creation.
+// A flush then pushes the store to the live entity, and a re-flush overwrites the delivered value,
+// which is what the per-player flow does on every invalidation.
 //-----------------------------------------------------------------------------
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassCustomPrimitiveDataFlushTest, TEST_NAME_ROOT ".CustomPrimitiveData.FlushDeliversFragment", WorldTestFlags)
 bool FSceneGraphMassCustomPrimitiveDataFlushTest::RunTest(const FString& Parameters)
@@ -76,11 +77,10 @@ bool FSceneGraphMassCustomPrimitiveDataFlushTest::RunTest(const FString& Paramet
 
 	const FMassEntityView StagedView = UE::SceneGraphAPI::Mass::GetEntityView(Child);
 	UTEST_TRUE(TEXT("The mesh child's Mass entity is built"), StagedView.IsValid());
-	UTEST_NULL(TEXT("Staging delivers nothing on its own: the fragment lands on the flush"), StagedView.GetFragmentDataPtr<FMassCustomPrimitiveDataFragment>());
+	UTEST_NOT_NULL(TEXT("Entering the world delivers the staged data"), StagedView.GetFragmentDataPtr<FMassCustomPrimitiveDataFragment>());
 
 	MeshComponent->FlushCustomPrimitiveDataToScene();
 
-	// The delivery adds a fragment, which moves the entity to another archetype, so the pre-flush view no longer describes it.
 	const FMassEntityView FlushedView = UE::SceneGraphAPI::Mass::GetEntityView(Child);
 	UTEST_TRUE(TEXT("The flushed entity is still valid"), FlushedView.IsValid());
 	const FMassCustomPrimitiveDataFragment* Fragment = FlushedView.GetFragmentDataPtr<FMassCustomPrimitiveDataFragment>();

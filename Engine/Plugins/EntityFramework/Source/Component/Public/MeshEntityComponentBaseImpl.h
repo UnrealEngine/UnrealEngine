@@ -61,7 +61,7 @@ struct FMeshEntityComponentBaseImpl
 	virtual UBodySetup* GetBodySetup() const PURE_VIRTUAL(FMeshEntityComponentBaseImpl::GetBodySetup, return nullptr; );
 	virtual void SetParameterFromProperty(const FProperty* InProperty) PURE_VIRTUAL(FMeshEntityComponentBaseImpl::SetParameterFromProperty, );
 	virtual void OnVisualPropertyChanged() PURE_VIRTUAL(FMeshEntityComponentBaseImpl::OnVisualPropertyChanged, );
-	virtual bool IsAddedToWorld()  PURE_VIRTUAL(FMeshEntityComponentBaseImpl::IsAddedToWorld, return false; );
+	virtual bool IsAddedToWorld() const PURE_VIRTUAL(FMeshEntityComponentBaseImpl::IsAddedToWorld, return false; );
 	virtual const FBoxSphereBounds& GetBounds() const PURE_VIRTUAL(FMeshEntityComponentBaseImpl::GetBounds, static FBoxSphereBounds DefaultBounds; return DefaultBounds; );
 	virtual FBoxSphereBounds GetLocalBounds() const PURE_VIRTUAL(FMeshEntityComponentBaseImpl::GetLocalBounds, return FBoxSphereBounds(); );
 	virtual void PrecachePSOs() PURE_VIRTUAL(FMeshEntityComponentBaseImpl::PrecachePSOs, );

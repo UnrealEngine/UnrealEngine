@@ -503,7 +503,7 @@ namespace verse {
 
 		// Adds or removes the impl from the world to match `Enabled() && IsAllowedByDetailMode() && IsInScene()`
 		// If the impl stays in the world, calls its OnDetailModeChanged() instead
-		void RefreshDetailModeVisibility();
+		void RefreshWorldPresence();
 
 		// Bound to Scalability::OnScalabilitySettingsChanged so quality slider changes propagate in real time
 		static void OnScalabilitySettingsChanged(const Scalability::FQualityLevels& NewLevels);

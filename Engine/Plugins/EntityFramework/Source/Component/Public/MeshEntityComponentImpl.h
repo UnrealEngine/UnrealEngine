@@ -61,7 +61,7 @@ struct FMeshEntityComponentImpl : public FMeshEntityComponentBaseImpl, public IP
 	UE_API void SignalRenderProxyUpdate();
 	UE_API virtual void RecreateRenderState();
 	UE_API void BuildSceneDesc();
-	UE_API virtual bool IsAddedToWorld() override;
+	UE_API virtual bool IsAddedToWorld() const override;
 	UE_API virtual FBoxSphereBounds GetLocalBounds() const override;
 
 #if WITH_EDITOR

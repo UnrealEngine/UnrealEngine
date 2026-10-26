@@ -16,7 +16,6 @@ struct FMeshEntityComponentImpl_Mass : public FMeshEntityComponentBaseImpl
 {
 	using FMeshEntityComponentBaseImpl::FMeshEntityComponentBaseImpl;
 
-	virtual void InitializeMass(TNotNull<verse::entity*> Entity) override;
 	virtual void AddToWorld() override;
 	virtual void RemoveFromWorld() override;
 	virtual void BeginSimulation() override;
@@ -24,7 +23,7 @@ struct FMeshEntityComponentImpl_Mass : public FMeshEntityComponentBaseImpl
 	virtual UBodySetup* GetBodySetup() const override;
 	virtual void SetParameterFromProperty(const FProperty* InProperty) override;
 	virtual void OnVisualPropertyChanged() override;
-	virtual bool IsAddedToWorld()  override;
+	virtual bool IsAddedToWorld() const override;
 	virtual const FBoxSphereBounds& GetBounds() const override;
 	virtual FBoxSphereBounds GetLocalBounds() const override;
 	virtual void PrecachePSOs() override;
@@ -101,6 +100,9 @@ private:
 
 	// One warning per component for custom primitive data written to an ISM-batched entity (see FlushCustomPrimitiveDataToScene).
 	bool bWarnedCustomPrimitiveDataOnISM = false;
+
+	// A disabled mesh stays in the scene but leaves the world, so scene membership cannot stand in for this flag.
+	bool bAddedToWorld = false;
 
 #if MESH_DRAW_COMMAND_STATS
 	/** The category set through SetMeshDrawCommandStatsCategory, staged in every visualization fragment this impl publishes. */
