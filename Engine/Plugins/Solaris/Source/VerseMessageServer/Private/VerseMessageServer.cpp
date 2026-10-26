@@ -239,8 +239,8 @@ uint32 FVerseMessageServer::Run()
 			}
 		}
 
-		// Sleep for 0.25s before running server loop again
-		FPlatformProcess::Sleep(0.25f);
+		// Wait 0.25s before running server loop again, or less if a stop is requested
+		StopEvent->Wait(FTimespan::FromSeconds(0.25));
 	}
 
 	return true;
@@ -251,6 +251,7 @@ void FVerseMessageServer::Exit()
 	PurgeConnections();
 	Running.Reset();
 	StopRequested.Reset();
+	StopEvent->Reset();
 }
 //~ End FRunnable interface
 

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "HAL/Event.h"
 #include "HAL/Runnable.h"
 #include "HAL/ThreadSafeCounter.h"
 #include "IPAddress.h"
@@ -57,6 +58,7 @@ public:
 	void Stop() override
 	{
 		StopRequested.Set(true);
+		StopEvent->Trigger();
 	}
 	//~ End FRunnable interface
 
@@ -126,6 +128,9 @@ protected:
 
 	// Holds a flag indicating whether the thread should stop executing
 	FThreadSafeCounter StopRequested;
+
+	// Wakes the listener thread from its idle wait as soon as a stop is requested
+	FEventRef StopEvent{EEventMode::ManualReset};
 
 	// Is the listener thread up and running
 	FThreadSafeCounter Running;
