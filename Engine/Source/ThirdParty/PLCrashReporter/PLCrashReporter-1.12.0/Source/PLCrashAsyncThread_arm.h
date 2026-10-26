@@ -29,6 +29,10 @@
 #ifndef PLCRASH_ASYNC_THREAD_ARM_H
 #define PLCRASH_ASYNC_THREAD_ARM_H
 
+/* EG BEGIN */
+#include <TargetConditionals.h>
+/* EG END */
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -36,7 +40,14 @@ extern "C" {
 /**
  * Bitmask to strip pointer authentication (PAC).
  */
+/* EG BEGIN */
+#if TARGET_OS_OSX
+// macOS arm64 user space is 47-bit; the 36-bit iOS mask truncates PCs of images mapped above 64 GB.
+#define ARM64_PTR_MASK 0x00007FFFFFFFFFFF
+#else
 #define ARM64_PTR_MASK 0x0000000FFFFFFFFF
+#endif
+/* EG END */
 
 #if defined(__arm__) || defined(__arm64__)
 
