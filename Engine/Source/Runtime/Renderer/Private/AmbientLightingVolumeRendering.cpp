@@ -1114,6 +1114,7 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 	// Temporary unsorted GPU instance data and per-instance translated world-space center positions, used while we build the sort keys.
 	FAmbientLightingVolumeGPUInstanceData* UnsortedInstanceData = (FAmbientLightingVolumeGPUInstanceData*)GraphBuilder.Alloc(sizeof(FAmbientLightingVolumeGPUInstanceData) * InstanceCount, 16);
 	FVector3f* UnsortedCenterTranslatedWorldPos = (FVector3f*)GraphBuilder.Alloc(sizeof(FVector3f) * InstanceCount, 16);
+	FBox3d*    UnsortedWorldAABB = (FBox3d*)GraphBuilder.Alloc(sizeof(FBox3d) * InstanceCount, 16);
 	TArray<FAmbientLightingVolumeSortKey> SortKeys;
 	SortKeys.SetNumUninitialized(InstanceCount);
 
@@ -1125,6 +1126,9 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 		UnsortedSceneIndices.SetNumUninitialized(int32(InstanceCount));
 	}
 #endif // UE_ENABLE_DEBUG_DRAWING
+
+	const FConvexVolume& ViewFrustum = View.GetCullingFrustum();
+	const bool bLumenIsUsed = PlatformSupportsAmbientLightingVolumesOnLumen(View.GetShaderPlatform()) && (ShouldRenderLumenDiffuseGI(Scene, View) || ShouldRenderLumenReflections(View));
 
 	uint32 FinalCount = 0;
 	for (int32 VolumeIndex = 0; VolumeIndex < Scene->AmbientLightingVolumes.Num(); ++VolumeIndex)
@@ -1140,9 +1144,30 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 			continue;
 		}
 
-		FAmbientLightingVolumeGPUInstanceData* It = &UnsortedInstanceData[FinalCount];
-
 		const FVector3f VolumeTranslatedWorldPosition(View.ViewMatrices.GetPreViewTranslation() + Proxy->VolumeTransform.GetTranslation());
+
+		// We compute a tight min/max box extent of the volume for world space voxel culling and view frustum culling.
+		FVector BoxCenter = Proxy->VolumeTransform.GetTranslation();
+		FMatrix VolumeTransformMatrix = Proxy->VolumeTransform.ToMatrixWithScale();
+		const FVector BoxVertex000 = VolumeTransformMatrix.TransformVector(FVector(-1.0, -1.0, -1.0));
+		const FVector BoxVertex001 = VolumeTransformMatrix.TransformVector(FVector(-1.0, -1.0,  1.0));
+		const FVector BoxVertex011 = VolumeTransformMatrix.TransformVector(FVector(-1.0,  1.0,  1.0));
+		const FVector BoxVertex010 = VolumeTransformMatrix.TransformVector(FVector(-1.0,  1.0, -1.0));
+
+		FVector Points[8] = { -BoxVertex000, BoxVertex000, -BoxVertex001, BoxVertex001, -BoxVertex011, BoxVertex011, -BoxVertex010, BoxVertex010 };
+		FBox3d WorldAABB(Points, 8);
+		WorldAABB = WorldAABB.MoveTo(BoxCenter);
+
+		// When lumen is not used, we can ignore volumes that are out of the view frustum.
+		if (!bLumenIsUsed)
+		{
+			if (!ViewFrustum.IntersectBox(WorldAABB.GetCenter(), WorldAABB.GetExtent()))
+			{
+				continue;
+			}
+		}
+
+		FAmbientLightingVolumeGPUInstanceData* It = &UnsortedInstanceData[FinalCount];
 
 		// Keeps the inverse scales finite for degenerate volumes.
 		const FVector3f Scales = FVector3f(Proxy->VolumeTransform.GetScale3D().GetAbs()).ComponentMax(FVector3f(0.0001f));
@@ -1173,6 +1198,7 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 
 		// Cache the translated world space center so we can compute the per-view distance for sorting below.
 		UnsortedCenterTranslatedWorldPos[FinalCount] = VolumeTranslatedWorldPosition;
+		UnsortedWorldAABB[FinalCount]				 = WorldAABB;
 
 #if UE_ENABLE_DEBUG_DRAWING
 		if (OutDebugSubmittedMask)
@@ -1228,7 +1254,10 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 		const float SphereRadius = InstanceData[i].GetMaximumScale();
 		TranslatedWorldCullingData[i] = FVector4f(TranslatedWorldCenter, SphereRadius);
 
-		TranslatedWorldAABB += FBox3d(TranslatedWorldCenter - FVector3f(SphereRadius), TranslatedWorldCenter + FVector3f(SphereRadius));
+		// Only extend the world voxel culling AABB if that volume needs to be accounted for.
+		const FBox3d WorldAABB = UnsortedWorldAABB[CompactedIndex];
+		FBox3d VolumeTranslatedWorldAABB = WorldAABB.MoveTo(WorldAABB.GetCenter() + View.ViewMatrices.GetPreViewTranslation());
+		TranslatedWorldAABB += VolumeTranslatedWorldAABB;
 
 #if UE_ENABLE_DEBUG_DRAWING
 		if (OutDebugSubmittedMask)
