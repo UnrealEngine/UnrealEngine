@@ -5,7 +5,6 @@
 /**
  * DEPRECATED GenericPlatform/IForceFeedbackSystem.h. Use GenericPlatform/IInputInterface.h instead
  */
-#pragma once
 
 // HEADER_UNIT_SKIP - Deprecated
 

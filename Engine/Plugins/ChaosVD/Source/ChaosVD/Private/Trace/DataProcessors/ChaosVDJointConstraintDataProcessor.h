@@ -2,7 +2,6 @@
 
 #pragma once
 
-#pragma once
 #include "Trace/DataProcessors/ChaosVDDataProcessorBase.h"
 
 struct FChaosVDSolverFrameData;

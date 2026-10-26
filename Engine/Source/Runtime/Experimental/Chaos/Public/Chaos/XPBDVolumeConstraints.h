@@ -201,6 +201,3 @@ namespace Chaos::Softs
 	};
 
 }  // End namespace Chaos::Softs
-
-#pragma once
-#pragma once

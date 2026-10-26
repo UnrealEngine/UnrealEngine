@@ -2,7 +2,6 @@
 
 #pragma once
 
-#pragma once
 #include "ExtensionsSystem/ChaosVDExtension.h"
 #include "Templates/SubclassOf.h"
 #include "Templates/SharedPointer.h"
