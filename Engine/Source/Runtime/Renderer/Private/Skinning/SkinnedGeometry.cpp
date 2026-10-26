@@ -173,7 +173,9 @@ namespace UE::SkinnedGeometry
 	FRDGBufferRef AddReadPass(FRDGBuilder& GraphBuilder, const FSkinnedGeometry& Geometry, uint32 NumVertices)
 	{
 		const uint32 NumOutputFloats = NumVertices * NumReadFloatsPerVertex;
-		FRDGBufferRef Output = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(float), NumOutputFloats), TEXT("SkinnedGeometry.Read"));
+		FRDGBufferDesc OutputDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(float), NumOutputFloats);
+		OutputDesc.Usage |= EBufferUsageFlags::SourceCopy;
+		FRDGBufferRef Output = GraphBuilder.CreateBuffer(OutputDesc, TEXT("SkinnedGeometry.Read"));
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Output), 0u);
 
 		FReadSkinnedGeometryCS::FParameters* Parameters = GraphBuilder.AllocParameters<FReadSkinnedGeometryCS::FParameters>();

@@ -163,7 +163,9 @@ bool FSkinningDeformationInputsDeferredUploadTest::RunTest(const FString& Parame
 			}
 		});
 
-		FRDGBufferRef Upload = UE::SkinningCache::CreateDeferredUploadBuffer(GraphBuilder, TEXT("SkinningDeformationInputsTests.DeferredUpload"), Values);
+		FRDGBufferDesc UploadDesc = FRDGBufferDesc::CreateUploadDesc(sizeof(uint32), 1);
+		UploadDesc.Usage |= EBufferUsageFlags::SourceCopy;
+		FRDGBufferRef Upload = UE::SkinningCache::CreateDeferredUploadBuffer(GraphBuilder, UploadDesc, TEXT("SkinningDeformationInputsTests.DeferredUpload"), Values);
 
 		FRHIGPUBufferReadback Readback(TEXT("SkinningDeformationInputsTests.DeferredUploadReadback"));
 		AddEnqueueCopyPass(GraphBuilder, &Readback, Upload, NumValues * sizeof(uint32));

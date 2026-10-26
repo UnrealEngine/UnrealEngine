@@ -306,7 +306,8 @@ FRDGBufferRef UE::SkinningCache::RecomputeTangents::AddBuildAdjacencyPasses(
 	check(NumVertices > 0 && NumTriangles > 0);
 	RDG_EVENT_SCOPE(GraphBuilder, "BuildAdjacency (%u vertices, %u triangles)", NumVertices, NumTriangles);
 
-	const FRDGBufferDesc AdjacencyDesc = FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), GetNumAdjacencyWords(NumVertices, NumTriangles));
+	FRDGBufferDesc AdjacencyDesc = FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), GetNumAdjacencyWords(NumVertices, NumTriangles));
+	AdjacencyDesc.Usage |= EBufferUsageFlags::SourceCopy;
 	FRDGBufferRef Adjacency = GraphBuilder.CreateBuffer(AdjacencyDesc, TEXT("SkinningCache.RecomputeTangents.Adjacency"));
 	FRDGBufferRef Cursors = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), NumVertices), TEXT("SkinningCache.RecomputeTangents.AdjacencyCursors"));
 	FRDGBufferUAVRef AdjacencyUAV = GraphBuilder.CreateUAV(Adjacency, PF_R32_UINT);
