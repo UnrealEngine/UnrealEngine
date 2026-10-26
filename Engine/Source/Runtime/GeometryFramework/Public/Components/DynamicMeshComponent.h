@@ -728,6 +728,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Dynamic Mesh Component")
 	GEOMETRYFRAMEWORK_API void SetDeferredCollisionUpdatesEnabled(bool bEnabled, bool bImmediateUpdate = true);
 
+	//~ Begin UActorComponent Interface
+	GEOMETRYFRAMEWORK_API virtual bool ShouldCreatePhysicsState() const override;
+	//~ End UActorComponent Interface
+
 
 	GEOMETRYFRAMEWORK_API virtual bool GetPhysicsTriMeshData(struct FTriMeshCollisionData* CollisionData, bool InUseAllTriData) override;
 	GEOMETRYFRAMEWORK_API virtual bool GetTriMeshSizeEstimates(struct FTriMeshCollisionDataEstimates& OutTriMeshEstimates, bool bInUseAllTriData) const override;
@@ -790,6 +794,10 @@ public:
 	/** If true, UV hit results will not be enabled for this mesh's complex collision even if they are enabled for the project settings generally. This can make the complex build faster and take less memory. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dynamic Mesh Component|Collision");
 	bool bDisableMeshUVHitResults = false;
+
+	/** Don't create any physics state or collision data when this bool is set, regardless of the collision settings. Set before registering the component. */
+	UPROPERTY()
+	bool bDisableCollision = false;
 
 	/**
 	 * The bDeferCollisionUpdates property is a serialized Component setting that controls when collision is regenerated.

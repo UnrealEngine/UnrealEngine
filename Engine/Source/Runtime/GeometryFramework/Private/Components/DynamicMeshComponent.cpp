@@ -1596,6 +1596,11 @@ void UDynamicMeshComponent::InvalidatePhysicsData()
 
 void UDynamicMeshComponent::RebuildPhysicsData()
 {
+	if (bDisableCollision)
+	{
+		return;
+	}
+
 	UWorld* World = GetWorld();
 	const bool bUseAsyncCook = bUseAsyncCooking
 		// It's uncertain whether these checks are actually needed. UProceduralMeshComponent checked for a game,
@@ -1777,6 +1782,11 @@ void UDynamicMeshComponent::SetDeferredCollisionUpdatesEnabled(bool bEnabled, bo
 			UpdateCollision(true);
 		}
 	}
+}
+
+bool UDynamicMeshComponent::ShouldCreatePhysicsState() const
+{
+	return !bDisableCollision && Super::ShouldCreatePhysicsState();
 }
 
 void UDynamicMeshComponent::SetTransientDeferCollisionUpdates(bool bEnabled)
