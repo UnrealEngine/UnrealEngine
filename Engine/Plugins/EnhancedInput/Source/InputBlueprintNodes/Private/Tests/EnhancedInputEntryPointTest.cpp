@@ -2,19 +2,20 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "BlueprintEditorLibrary.h"
 #include "BlueprintEditorLibrary/BlueprintReferences.h"
 #include "EdGraph/EdGraph.h"
 #include "Engine/Blueprint.h"
-#include "Engine/BlueprintGeneratedClass.h"
+#include "Factories/BlueprintFactory.h"
 #include "GameFramework/Actor.h"
+#include "IAssetTools.h"
 #include "InputAction.h"
+#include "InputEditorModule.h"
 #include "K2Node_EnhancedInputAction.h"
 #include "K2Node_EventNodeInterface.h"
-#include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/Guid.h"
-#include "Misc/PackageName.h"
+#include "Tests/TestAssetSandbox.h"
 #include "UObject/Package.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEnhancedInputEntryPointTest, "Editor.EnhancedInput.BlueprintReferences.EntryPoint",
@@ -22,18 +23,22 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEnhancedInputEntryPointTest, "Editor.EnhancedI
 
 bool FEnhancedInputEntryPointTest::RunTest(const FString& Parameters)
 {
-	const FName BlueprintName = MakeUniqueObjectName(GetTransientPackage(), UBlueprint::StaticClass(), TEXT("BP_EnhancedInputEntry"));
-	UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), GetTransientPackage(), BlueprintName,
-		BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+	// Every fixture asset below is deleted when the sandbox goes out of scope.
+	FTestAssetSandbox Sandbox(TEXT("EnhancedInputEntryPointTest"));
+	IAssetTools& AssetTools = IAssetTools::Get();
+	UBlueprintFactory* BlueprintFactory = NewObject<UBlueprintFactory>();
+	BlueprintFactory->ParentClass = AActor::StaticClass();
+	UBlueprint* Blueprint = Cast<UBlueprint>(AssetTools.CreateAsset(FTestAssetSandbox::UniqueName(TEXT("BP_EnhancedInputEntry")), Sandbox.Folder(), UBlueprint::StaticClass(), BlueprintFactory));
 	if (!TestNotNull(TEXT("Blueprint"), Blueprint))
 	{
 		return false;
 	}
 	UEdGraph* Graph = UBlueprintEditorLibrary::FindEventGraph(Blueprint);
 	UEdGraph* Function = UBlueprintEditorLibrary::AddFunctionGraph(Blueprint, TEXT("NotAnEventGraph"));
-	// The palette lists assets only, so each action the test creates from lives in a package of its own.
-	UPackage* ActionPackage = CreatePackage(*FString::Printf(TEXT("/Temp/EnhancedInputEntry/Pkg_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+	// The palette lists assets only, so each action the test creates from is an asset. CreateAsset names an asset after its package, so this one is registered by hand.
+	UPackage* ActionPackage = CreatePackage(*(Sandbox.Folder() / FTestAssetSandbox::UniqueName(TEXT("Pkg"))));
 	UInputAction* Action = NewObject<UInputAction>(ActionPackage, TEXT("IA_EntryTest"), RF_Public | RF_Standalone);
+	FAssetRegistryModule::AssetCreated(Action);
 	if (!TestNotNull(TEXT("event graph"), Graph) || !TestNotNull(TEXT("function graph"), Function))
 	{
 		return false;
@@ -67,14 +72,18 @@ bool FEnhancedInputEntryPointTest::RunTest(const FString& Parameters)
 	TestNull(TEXT("the bare path is not an entry point"), UE::BlueprintReferences::CreateEntryPoint(*Graph, Action->GetPathName(), FVector2D::ZeroVector, Error));
 	TestNull(TEXT("a missing asset is refused"), UE::BlueprintReferences::CreateEntryPoint(*Graph, Family + TEXT("/Game/NoSuchInputAction.NoSuchInputAction"), FVector2D::ZeroVector, Error));
 	TestTrue(TEXT("naming the input"), Error.Contains(TEXT("NoSuchInputAction")));
+	// Outside the sandbox on purpose: the refusal needs an action the asset registry has never heard of.
 	UInputAction* Transient = NewObject<UInputAction>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UInputAction::StaticClass(), TEXT("IA_EntryTransient")));
 	TestNull(TEXT("an action the palette does not list is refused"), UE::BlueprintReferences::CreateEntryPoint(*Graph, Family + Transient->GetPathName(), FVector2D::ZeroVector, Error));
 	TestTrue(TEXT("saying the palette does not list it"), Error.Contains(Transient->GetName()) && Error.Contains(TEXT("palette")));
 
 	// An asset named after its package spells the package, so its object path is the same entry point.
-	const FString PackagePath = FString::Printf(TEXT("/Temp/EnhancedInputEntry/IA_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
-	UPackage* Package = CreatePackage(*PackagePath);
-	UInputAction* Named = NewObject<UInputAction>(Package, FName(*FPackageName::GetShortName(PackagePath)), RF_Public | RF_Standalone);
+	UInputAction* Named = Cast<UInputAction>(AssetTools.CreateAsset(FTestAssetSandbox::UniqueName(TEXT("IA")), Sandbox.Folder(), UInputAction::StaticClass(), NewObject<UInputAction_Factory>()));
+	if (!TestNotNull(TEXT("the input action asset"), Named))
+	{
+		return false;
+	}
+	const FString PackagePath = Named->GetOutermost()->GetName();
 	const FString NamedIdentity = Family + PackagePath;
 	UEdGraphNode* NamedNode = UE::BlueprintReferences::CreateEntryPoint(*Graph, TEXT("entry ") + NamedIdentity, FVector2D::ZeroVector, Error);
 	if (TestNotNull(FString::Printf(TEXT("creates %s (%s)"), *NamedIdentity, *Error), NamedNode))
@@ -104,13 +113,6 @@ bool FEnhancedInputEntryPointTest::RunTest(const FString& Parameters)
 	UEdGraphNode* ObjectPathNode = UE::BlueprintReferences::CreateEntryPoint(*Graph, Family + Named->GetPathName(), FVector2D::ZeroVector, Error);
 	TestNull(TEXT("the object path of the asset is refused"), ObjectPathNode);
 	TestTrue(TEXT("as a duplicate"), Error.Contains(TEXT("already implemented in graph")));
-	Named->ClearFlags(RF_Standalone);
-	Package->MarkAsGarbage();
-	Action->ClearFlags(RF_Standalone);
-	ActionPackage->MarkAsGarbage();
-
-	Blueprint->ClearFlags(RF_Standalone);
-	Blueprint->MarkAsGarbage();
 	return true;
 }
 

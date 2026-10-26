@@ -139,10 +139,17 @@ namespace UE::BlueprintReferences::Private
 			return RequireCompatibleNode(Context, Reference, Cast<UEdGraphNode>(NodeClass.GetDefaultObject()));
 		}
 
+		enum class ESpawnerOwner : uint8
+		{
+			// Made for this one creation.
+			Library,
+			ActionDatabase,
+		};
+
 		// Every spawner-based creator except the event ones (InvokeEventSpawner) passes through here, so a node kind the graph refuses is refused
 		// before anything is spawned. The spawner's template node is judged, since it is configured as the real one will be; a spawner with
 		// none falls back to the node class defaults.
-		UEdGraphNode* InvokeGated(const FCreateContext& Context, const UBlueprintNodeSpawner& Spawner)
+		UEdGraphNode* InvokeGated(const FCreateContext& Context, const UBlueprintNodeSpawner& Spawner, ESpawnerOwner Owner)
 		{
 			const IBlueprintNodeBinder::FBindingSet NoBindings;
 			UEdGraphNode* Judged = Spawner.GetTemplateNode(&Context.Graph, NoBindings);
@@ -150,7 +157,14 @@ namespace UE::BlueprintReferences::Private
 			{
 				Judged = Cast<UEdGraphNode>(Spawner.NodeClass->GetDefaultObject());
 			}
-			if (!RequireCompatibleNode(Context, Context.Input, Judged))
+			const bool bAllowed = RequireCompatibleNode(Context, Context.Input, Judged);
+			// The shared cache keeps a template until its spawner is destroyed, and the template references what it names, so a delete of
+			// that asset would refuse until the next garbage collection.
+			if (Owner == ESpawnerOwner::Library)
+			{
+				Spawner.ClearCachedTemplateNode();
+			}
+			if (!bAllowed)
 			{
 				return nullptr;
 			}
@@ -177,14 +191,14 @@ namespace UE::BlueprintReferences::Private
 				{
 					Configure(NewNode);
 				});
-			return InvokeGated(Context, *Spawner);
+			return InvokeGated(Context, *Spawner, ESpawnerOwner::Library);
 		}
 
 		// Left to choose, the function spawner keeps the specialized node classes metadata-driven native functions need.
 		UEdGraphNode* AddMemberFunctionCallNode(const FCreateContext& Context, UFunction* Function, TSubclassOf<UK2Node_CallFunction> NodeClass = nullptr)
 		{
 			UBlueprintNodeSpawner* Spawner = NodeClass ? UBlueprintFunctionNodeSpawner::Create(NodeClass, Function) : SpawnerForFunction(*Function);
-			return InvokeGated(Context, *Spawner);
+			return InvokeGated(Context, *Spawner, Spawner == FindFactorySpawner(Function, nullptr) ? ESpawnerOwner::ActionDatabase : ESpawnerOwner::Library);
 		}
 
 		UEdGraphNode* AddMemberDelegateNode(const FCreateContext& Context, TSubclassOf<UK2Node_BaseMCDelegate> NodeClass,
@@ -200,7 +214,7 @@ namespace UE::BlueprintReferences::Private
 				{
 					CastChecked<UK2Node_BaseMCDelegate>(NewNode)->SetFromProperty(Property, bSelfContext, Owner);
 				});
-			return InvokeGated(Context, *Spawner);
+			return InvokeGated(Context, *Spawner, ESpawnerOwner::Library);
 		}
 
 		// A sparse class data member has no owner class, so the class that reads it stands in.
@@ -208,7 +222,7 @@ namespace UE::BlueprintReferences::Private
 		{
 			UBlueprintVariableNodeSpawner* Spawner = UBlueprintVariableNodeSpawner::CreateFromMemberOrParam(
 				bSet ? UK2Node_VariableSet::StaticClass() : UK2Node_VariableGet::StaticClass(), Property, nullptr, SparseOwner);
-			return InvokeGated(Context, *Spawner);
+			return InvokeGated(Context, *Spawner, ESpawnerOwner::Library);
 		}
 
 		// A collapsed graph inside a function sees the function's locals, so scope lookups start from the top-level graph.
@@ -271,7 +285,7 @@ namespace UE::BlueprintReferences::Private
 			{
 				return nullptr;
 			}
-			return InvokeGated(Context, *Spawner);
+			return InvokeGated(Context, *Spawner, ESpawnerOwner::Library);
 		}
 
 		// Macros live on the Blueprint asset rather than a class, and a macro library generates no class at all.

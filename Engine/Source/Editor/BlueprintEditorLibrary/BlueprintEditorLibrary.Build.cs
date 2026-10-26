@@ -20,6 +20,7 @@ public class BlueprintEditorLibrary : ModuleRules
 			new string[]
 			{
 				"AnimGraph",
+				"AssetTools",
 				"CoreUObject",
 				"EditorSubsystem",
 				"Engine",

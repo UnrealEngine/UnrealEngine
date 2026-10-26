@@ -469,7 +469,10 @@ namespace UE::BlueprintReferences::Private
 				});
 			UEdGraphNode* Template = Spawner->GetTemplateNode(&Graph);
 			FString Reasons;
-			return Template && IsNodeAllowedInGraph(*Template, Graph, Blueprint, Reasons);
+			const bool bAllowed = Template && IsNodeAllowedInGraph(*Template, Graph, Blueprint, Reasons);
+			// Left cached, the template would hold the macro library until the spawner is collected.
+			Spawner->ClearCachedTemplateNode();
+			return bAllowed;
 		}
 
 		const TArray<FPaletteEntry>& PaletteEntriesFor(UEdGraph& Graph, UBlueprint& Blueprint)

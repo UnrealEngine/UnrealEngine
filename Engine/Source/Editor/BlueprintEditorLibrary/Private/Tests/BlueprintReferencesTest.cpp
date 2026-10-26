@@ -4,8 +4,8 @@
 
 #include "Algo/Find.h"
 #include "Animation/AnimBlueprint.h"
-#include "Animation/AnimBlueprintGeneratedClass.h"
 #include "Animation/AnimInstance.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "BlueprintActionDatabase.h"
 #include "BlueprintActionFilter.h"
 #include "BlueprintEditorLibrary.h"
@@ -19,6 +19,7 @@
 #include "BlueprintReferences/BlueprintReferenceNaming.h"
 #include "Components/StaticMeshComponent.h"
 #include "Curves/CurveFloat.h"
+#include "Editor.h"
 #include "EditorSubsystem.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphSchema_K2.h"
@@ -27,11 +28,15 @@
 #include "Engine/TimelineTemplate.h"
 #include "Engine/SCS_Node.h"
 #include "Engine/SimpleConstructionScript.h"
+#include "Factories/AnimBlueprintFactory.h"
+#include "Factories/BlueprintFactory.h"
+#include "Factories/CurveFactory.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/InputSettings.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerInput.h"
+#include "IAssetTools.h"
 #include "Internationalization/Culture.h"
 #include "Internationalization/Internationalization.h"
 #include "K2Node_ActorBoundEvent.h"
@@ -93,12 +98,16 @@
 #include "ProjectDescriptor.h"
 #include "Misc/ScopeExit.h"
 #include "Subsystems/AudioEngineSubsystem.h"
+#include "Subsystems/EditorAssetSubsystem.h"
 #include "Subsystems/EngineSubsystem.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Subsystems/LocalPlayerSubsystem.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "Templates/UniquePtr.h"
+#include "Tests/TestAssetSandbox.h"
 #include "UObject/Interface.h"
 #include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
 
 namespace UE::BlueprintReferences::Tests
@@ -230,36 +239,24 @@ namespace UE::BlueprintReferences::Tests
 		return !Project || !Project->Modules.ContainsByPredicate([ModuleName](const FModuleDescriptor& Module) { return Module.Name == ModuleName; });
 	}
 
-	// A unique name keeps a second run in the same editor from hitting CreateBlueprint's name check.
-	UBlueprint* MakeActorBlueprint(const TCHAR* Prefix)
-	{
-		const FName Name = MakeUniqueObjectName(GetTransientPackage(), UBlueprint::StaticClass(), FName(Prefix));
-		return FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), GetTransientPackage(), Name,
-			BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
-	}
-
-	// The action database tracks assets only, so a Blueprint whose own members must be listed lives in a real in-memory package.
-	UBlueprint* MakeAssetBlueprint(const TCHAR* Prefix, UClass* ParentClass = AActor::StaticClass())
-	{
-		const FString Name = FString::Printf(TEXT("%s_%s"), Prefix, *FGuid::NewGuid().ToString(EGuidFormats::Digits));
-		UPackage* Package = CreatePackage(*FString::Printf(TEXT("/Temp/BlueprintReferences/%s"), *Name));
-		return FKismetEditorUtilities::CreateBlueprint(ParentClass, Package, FName(*Name),
-			BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
-	}
-
 BEGIN_DEFINE_SPEC(FBlueprintReferencesSpec, "Editor.BlueprintEditorLibrary.References", SpecFlags)
-	TArray<UBlueprint*> Created;
-	UBlueprint* NewBlueprint(const TCHAR* Prefix)
+	// Mounted for the whole run; each fixture's unique name keeps tests apart, and the mount is deleted as a whole in AfterAll.
+	TUniquePtr<FTestAssetSandbox> Sandbox;
+	UObject* NewSandboxAsset(const FString& Name, UClass* AssetClass, UFactory* Factory)
 	{
-		UBlueprint* Blueprint = MakeActorBlueprint(Prefix);
-		Created.Add(Blueprint);
-		return Blueprint;
+		return IAssetTools::Get().CreateAsset(Name, Sandbox->Folder(), AssetClass, Factory);
 	}
-	UBlueprint* NewAssetBlueprint(const TCHAR* Prefix, UClass* ParentClass = AActor::StaticClass())
+	// For a fixture whose asset name must differ from its package name, which CreateAsset cannot make. Register the asset once it exists so it is deleted with the others.
+	UPackage* NewSandboxPackage(const TCHAR* Prefix)
 	{
-		UBlueprint* Blueprint = MakeAssetBlueprint(Prefix, ParentClass);
-		Created.Add(Blueprint);
-		return Blueprint;
+		return CreatePackage(*(Sandbox->Folder() / FTestAssetSandbox::UniqueName(Prefix)));
+	}
+	UBlueprint* NewBlueprint(const TCHAR* Prefix, UClass* ParentClass = AActor::StaticClass(), EBlueprintType BlueprintType = BPTYPE_Normal)
+	{
+		UBlueprintFactory* Factory = NewObject<UBlueprintFactory>();
+		Factory->ParentClass = ParentClass;
+		Factory->BlueprintType = BlueprintType;
+		return Cast<UBlueprint>(NewSandboxAsset(FTestAssetSandbox::UniqueName(Prefix), UBlueprint::StaticClass(), Factory));
 	}
 
 	// Input settings a test changed; AfterEach puts them back. Mapping names are unique, so the project's own mappings are never touched.
@@ -334,22 +331,18 @@ END_DEFINE_SPEC(FBlueprintReferencesSpec)
 
 void FBlueprintReferencesSpec::Define()
 {
+	BeforeAll([this]()
+	{
+		Sandbox = MakeUnique<FTestAssetSandbox>(TEXT("BlueprintReferencesTest"));
+	});
+
+	AfterAll([this]()
+	{
+		Sandbox.Reset();
+	});
+
 	AfterEach([this]()
 	{
-		for (UBlueprint* Blueprint : Created)
-		{
-			if (Blueprint)
-			{
-				UPackage* Package = Blueprint->GetOutermost();
-				Blueprint->ClearFlags(RF_Standalone);
-				Blueprint->MarkAsGarbage();
-				if (Package != GetTransientPackage())
-				{
-					Package->MarkAsGarbage();
-				}
-			}
-		}
-		Created.Reset();
 		RestoreInputSettings();
 	});
 
@@ -495,12 +488,14 @@ void FBlueprintReferencesSpec::Define()
 		{
 			using namespace UE::BlueprintReferences;
 			const FString Name = FString::Printf(TEXT("Thing_%s_C"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
-			UPackage* Package = CreatePackage(*FString::Printf(TEXT("/Temp/BlueprintReferences/%s"), *Name));
-			UCurveFloat* Asset = NewObject<UCurveFloat>(Package, FName(*Name), RF_Transient);
-			TestEqual(TEXT("a non-class asset keeps its name"), TypeSpelling(*Asset), Package->GetName());
-			UBlueprint* Blueprint = NewAssetBlueprint(TEXT("BP_RefSuffix"));
+			UCurveFloat* Asset = Cast<UCurveFloat>(NewSandboxAsset(Name, UCurveFloat::StaticClass(), NewObject<UCurveFloatFactory>()));
+			if (!TestNotNull(TEXT("the curve"), Asset))
+			{
+				return;
+			}
+			TestEqual(TEXT("a non-class asset keeps its name"), TypeSpelling(*Asset), Asset->GetOutermost()->GetName());
+			UBlueprint* Blueprint = NewBlueprint(TEXT("BP_RefSuffix"));
 			TestEqual(TEXT("a Blueprint class spells its package"), TypeSpelling(*Blueprint->GeneratedClass.Get()), Blueprint->GetOutermost()->GetName());
-			Package->MarkAsGarbage();
 		});
 
 		It(TEXT("splits an asset-path owner without loading noise or throwing"), [this]()
@@ -717,6 +712,12 @@ void FBlueprintReferencesSpec::Define()
 				{
 					bAllowed |= Spelled.StartsWith(Prefix);
 				}
+				// A member of an earlier test's fixture can carry a separator in its name; one that creates a node reading back as itself is a reference.
+				if (!bAllowed)
+				{
+					UEdGraphNode* Created = UBlueprintEditorLibrary::CreateNodeFromReference(Graph, Match.Reference, FVector2D::ZeroVector);
+					bAllowed = Created && UBlueprintEditorLibrary::GetNodeReference(Created) == Match.Reference;
+				}
 				TestTrue(FString::Printf(TEXT("'%s' is a reference"), *Match.Reference), bAllowed);
 			}
 		});
@@ -726,7 +727,7 @@ void FBlueprintReferencesSpec::Define()
 	{
 		It(TEXT("walks the registry to the end while a visit changes it"), [this]()
 		{
-			UBlueprint* Blueprint = NewAssetBlueprint(TEXT("BP_RefRegistryChange"));
+			UBlueprint* Blueprint = NewBlueprint(TEXT("BP_RefRegistryChange"));
 			UEdGraph* Graph = UBlueprintEditorLibrary::FindEventGraph(Blueprint);
 			int32 OwnVisits = 0;
 			int32 Visits = 0;
@@ -833,10 +834,7 @@ void FBlueprintReferencesSpec::Define()
 				AddInfo(TEXT("no native actor class implements an interface with an overridable event in this build; skipped"));
 				return;
 			}
-			const FName Name = MakeUniqueObjectName(GetTransientPackage(), UBlueprint::StaticClass(), TEXT("BP_RefInterfaceEvent"));
-			UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(ParentClass, GetTransientPackage(), Name,
-				BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
-			Created.Add(Blueprint);
+			UBlueprint* Blueprint = NewBlueprint(TEXT("BP_RefInterfaceEvent"), ParentClass);
 			UEdGraph* Graph = UBlueprintEditorLibrary::FindEventGraph(Blueprint);
 			if (!TestNotNull(TEXT("event graph"), Graph))
 			{
@@ -861,7 +859,7 @@ void FBlueprintReferencesSpec::Define()
 
 		It(TEXT("reflects a new member variable without a manual refresh"), [this]()
 		{
-			UBlueprint* Blueprint = NewAssetBlueprint(TEXT("BP_RefPaletteCache"));
+			UBlueprint* Blueprint = NewBlueprint(TEXT("BP_RefPaletteCache"));
 			UEdGraph* Graph = UBlueprintEditorLibrary::FindEventGraph(Blueprint);
 			UBlueprintEditorLibrary::FindNodeReferences(Graph, TEXT("Get"));
 			FEdGraphPinType IntType;
@@ -1102,10 +1100,7 @@ void FBlueprintReferencesSpec::Define()
 				AddInfo(TEXT("no engine actor class has a callable function that can be placed as an event; skipped"));
 				return;
 			}
-			const FName Name = MakeUniqueObjectName(GetTransientPackage(), UBlueprint::StaticClass(), TEXT("BP_RefCallableEvent"));
-			UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(ParentClass, GetTransientPackage(), Name,
-				BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
-			Created.Add(Blueprint);
+			UBlueprint* Blueprint = NewBlueprint(TEXT("BP_RefCallableEvent"), ParentClass);
 			UEdGraph* EventGraph = UBlueprintEditorLibrary::FindEventGraph(Blueprint);
 			if (!TestNotNull(TEXT("event graph"), EventGraph))
 			{
@@ -1190,23 +1185,27 @@ void FBlueprintReferencesSpec::Define()
 
 		It(TEXT("creates a function of another Blueprint that has not been compiled"), [this]()
 		{
-			UBlueprint* Other = NewAssetBlueprint(TEXT("BP_RefOtherUncompiled"));
-			UBlueprint* Host = NewAssetBlueprint(TEXT("BP_RefHostOfOther"));
+			UBlueprint* Other = NewBlueprint(TEXT("BP_RefOtherUncompiled"));
+			UBlueprint* Host = NewBlueprint(TEXT("BP_RefHostOfOther"));
 			UEdGraph* HostGraph = UBlueprintEditorLibrary::FindEventGraph(Host);
 			if (!TestNotNull(TEXT("host graph"), HostGraph))
 			{
 				return;
 			}
+			// Fixtures of earlier tests stay loaded, and one of them may hold a function of this name already.
+			const FString FunctionName = FTestAssetSandbox::UniqueName(TEXT("UncompiledFoo"));
+			const FString MemberSuffix = TEXT(".") + FunctionName;
+			const auto IsTheFunction = [&MemberSuffix](const FBlueprintNodeReferenceMatch& Match) { return Match.Reference.EndsWith(MemberSuffix); };
 			// Query first so the host graph's palette is cached; the new function in another Blueprint must still show up.
-			TestEqual(TEXT("nothing is listed before the function exists"), UBlueprintEditorLibrary::FindNodeReferences(HostGraph, TEXT("UncompiledFoo")).Num(), 0);
-			if (!TestNotNull(TEXT("function graph"), UBlueprintEditorLibrary::AddFunctionGraph(Other, TEXT("UncompiledFoo"))))
+			TestFalse(TEXT("nothing is listed before the function exists"), UBlueprintEditorLibrary::FindNodeReferences(HostGraph, TEXT("UncompiledFoo")).ContainsByPredicate(IsTheFunction));
+			if (!TestNotNull(TEXT("function graph"), UBlueprintEditorLibrary::AddFunctionGraph(Other, FunctionName)))
 			{
 				return;
 			}
 			// The action database refreshes a Blueprint on its own schedule, which the new function has not met yet.
 			FBlueprintActionDatabase::Get().RefreshAssetActions(Other);
 			const TArray<FBlueprintNodeReferenceMatch> Matches = UBlueprintEditorLibrary::FindNodeReferences(HostGraph, TEXT("UncompiledFoo"));
-			const FBlueprintNodeReferenceMatch* Listed = Matches.FindByPredicate([](const FBlueprintNodeReferenceMatch& Match) { return Match.Reference.EndsWith(TEXT(".UncompiledFoo")); });
+			const FBlueprintNodeReferenceMatch* Listed = Matches.FindByPredicate(IsTheFunction);
 			if (TestNotNull(TEXT("the function is listed in the other Blueprint"), Listed))
 			{
 				check(Listed);
@@ -1413,7 +1412,7 @@ void FBlueprintReferencesSpec::Define()
 			const UK2Node_Event* Template = Cast<UK2Node_Event>(Registered->GetTemplateNode());
 			check(Template);
 			AddInfo(FString::Printf(TEXT("using %s registered for '%s'"), *Registered->NodeClass->GetName(), *Template->CustomFunctionName.ToString()));
-			UBlueprint* Blueprint = NewAssetBlueprint(TEXT("BP_RefRegisteredHandler"));
+			UBlueprint* Blueprint = NewBlueprint(TEXT("BP_RefRegisteredHandler"));
 			UEdGraph* Graph = UBlueprintEditorLibrary::FindEventGraph(Blueprint);
 			check(Graph);
 			const auto MakeHandler = [Graph, Registered, Template](FName Name)
@@ -1537,7 +1536,7 @@ void FBlueprintReferencesSpec::Define()
 			TestTrue(TEXT("with the same wording"), Error.Contains(TEXT("not allowed there")));
 
 			// Another Blueprint's macro and private function.
-			UBlueprint* Other = NewAssetBlueprint(TEXT("BP_RefPlacementOther"));
+			UBlueprint* Other = NewBlueprint(TEXT("BP_RefPlacementOther"));
 			UEdGraph* OtherMacro = FBlueprintEditorUtils::CreateNewGraph(Other, TEXT("OtherMacro"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
 			FBlueprintEditorUtils::AddMacroGraph(Other, OtherMacro, /*bIsUserCreated*/ true, nullptr);
 			UEdGraph* PrivateGraph = UBlueprintEditorLibrary::AddFunctionGraph(Other, TEXT("PrivateFunction"));
@@ -1565,14 +1564,13 @@ void FBlueprintReferencesSpec::Define()
 		It(TEXT("refuses a classic input event in a Blueprint that does not support input events"), [this]()
 		{
 			using namespace UE::BlueprintReferences;
-			const FName Name = MakeUniqueObjectName(GetTransientPackage(), UAnimBlueprint::StaticClass(), TEXT("ABP_RefNoInput"));
-			UBlueprint* AnimBlueprint = FKismetEditorUtilities::CreateBlueprint(UAnimInstance::StaticClass(), GetTransientPackage(), Name,
-				BPTYPE_Normal, UAnimBlueprint::StaticClass(), UAnimBlueprintGeneratedClass::StaticClass());
+			UAnimBlueprintFactory* Factory = NewObject<UAnimBlueprintFactory>();
+			Factory->ParentClass = UAnimInstance::StaticClass();
+			UBlueprint* AnimBlueprint = Cast<UBlueprint>(NewSandboxAsset(FTestAssetSandbox::UniqueName(TEXT("ABP_RefNoInput")), UAnimBlueprint::StaticClass(), Factory));
 			if (!TestNotNull(TEXT("animation Blueprint"), AnimBlueprint))
 			{
 				return;
 			}
-			Created.Add(AnimBlueprint);
 			UEdGraph* Graph = UBlueprintEditorLibrary::FindEventGraph(AnimBlueprint);
 			if (!Graph)
 			{
@@ -1648,13 +1646,13 @@ void FBlueprintReferencesSpec::Define()
 				return Entries;
 			};
 
-			UBlueprint* Parent = NewAssetBlueprint(TEXT("BP_RefListParent"));
+			UBlueprint* Parent = NewBlueprint(TEXT("BP_RefListParent"));
 			if (!TestNotNull(TEXT("the parent implements an event as a function graph"), UBlueprintEditorLibrary::AddFunctionOverride(Parent, TEXT("ReceiveDestroyed"))))
 			{
 				return;
 			}
 			UBlueprintEditorLibrary::CompileBlueprint(Parent);
-			UBlueprint* Child = NewAssetBlueprint(TEXT("BP_RefListChild"), Parent->GeneratedClass);
+			UBlueprint* Child = NewBlueprint(TEXT("BP_RefListChild"), Parent->GeneratedClass);
 			UEdGraph* Graph = UBlueprintEditorLibrary::FindEventGraph(Child);
 			if (!TestNotNull(TEXT("event graph"), Graph) || !TestNotNull(TEXT("local function"), UBlueprintEditorLibrary::AddFunctionGraph(Child, TEXT("LocalFn"))))
 			{
@@ -1713,10 +1711,7 @@ void FBlueprintReferencesSpec::Define()
 			AddInfo(FString::Printf(TEXT("%d references round tripped"), References.Num()));
 
 			// Interface members: a Blueprint interface with an event-shaped member and one with an output, implemented by a child Blueprint.
-			UBlueprint* Interface = FKismetEditorUtilities::CreateBlueprint(UInterface::StaticClass(), GetTransientPackage(),
-				MakeUniqueObjectName(GetTransientPackage(), UBlueprint::StaticClass(), TEXT("BPI_RefList")),
-				BPTYPE_Interface, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
-			Created.Add(Interface);
+			UBlueprint* Interface = NewBlueprint(TEXT("BPI_RefList"), UInterface::StaticClass(), BPTYPE_Interface);
 			UEdGraph* EventMember = UBlueprintEditorLibrary::AddFunctionGraph(Interface, TEXT("InterfaceEvent"));
 			UEdGraph* ValueMember = UBlueprintEditorLibrary::AddFunctionGraph(Interface, TEXT("InterfaceValue"));
 			if (!TestNotNull(TEXT("the interface's members"), EventMember) || !TestNotNull(TEXT("and its second member"), ValueMember))
@@ -1791,13 +1786,13 @@ void FBlueprintReferencesSpec::Define()
 		It(TEXT("implements a function a parent Blueprint implemented as a function graph the same way"), [this]()
 		{
 			using namespace UE::BlueprintReferences;
-			UBlueprint* Parent = NewAssetBlueprint(TEXT("BP_RefParentImpl"));
+			UBlueprint* Parent = NewBlueprint(TEXT("BP_RefParentImpl"));
 			if (!TestNotNull(TEXT("the parent implements the event as a function graph"), UBlueprintEditorLibrary::AddFunctionOverride(Parent, TEXT("ReceiveDestroyed"))))
 			{
 				return;
 			}
 			UBlueprintEditorLibrary::CompileBlueprint(Parent);
-			UBlueprint* Child = NewAssetBlueprint(TEXT("BP_RefChildImpl"), Parent->GeneratedClass);
+			UBlueprint* Child = NewBlueprint(TEXT("BP_RefChildImpl"), Parent->GeneratedClass);
 			UEdGraph* ChildGraph = UBlueprintEditorLibrary::FindEventGraph(Child);
 			if (!TestNotNull(TEXT("child event graph"), ChildGraph))
 			{
@@ -2021,10 +2016,7 @@ void FBlueprintReferencesSpec::Define()
 			CheckBlueprint(*Blueprint);
 
 			// Override graphs, and a parent call inside one.
-			UBlueprint* Character = FKismetEditorUtilities::CreateBlueprint(ACharacter::StaticClass(), GetTransientPackage(),
-				MakeUniqueObjectName(GetTransientPackage(), UBlueprint::StaticClass(), TEXT("BP_RefSweepCharacter")),
-				BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
-			Created.Add(Character);
+			UBlueprint* Character = NewBlueprint(TEXT("BP_RefSweepCharacter"), ACharacter::StaticClass());
 			UEdGraph* CharacterGraph = UBlueprintEditorLibrary::FindEventGraph(Character);
 			check(CharacterGraph);
 			UEdGraphNode* Override = CreateEntryPoint(*CharacterGraph, TEXT("entry self.CanJumpInternal"), FVector2D::ZeroVector, Error);
@@ -2040,7 +2032,7 @@ void FBlueprintReferencesSpec::Define()
 		It(TEXT("round-trips a class owner whose name does not end in _C"), [this]()
 		{
 			using namespace UE::BlueprintReferences;
-			UBlueprint* Owner = NewAssetBlueprint(TEXT("BP_RefNoSuffix"));
+			UBlueprint* Owner = NewBlueprint(TEXT("BP_RefNoSuffix"));
 			UBlueprintEditorLibrary::AddFunctionGraph(Owner, TEXT("SuffixFn"));
 			UBlueprintEditorLibrary::CompileBlueprint(Owner);
 			UClass* OwnerClass = Owner->GeneratedClass;
@@ -2197,7 +2189,7 @@ void FBlueprintReferencesSpec::Define()
 					}
 				}
 			}
-			UBlueprint* Blueprint = NewAssetBlueprint(TEXT("BP_RefGraphEntry"), ParentClass ? ParentClass : AActor::StaticClass());
+			UBlueprint* Blueprint = NewBlueprint(TEXT("BP_RefGraphEntry"), ParentClass ? ParentClass : AActor::StaticClass());
 			UBlueprintEditorLibrary::AddFunctionGraph(Blueprint, TEXT("OwnFunction"));
 			if (InterfaceFunction)
 			{
@@ -2226,8 +2218,8 @@ void FBlueprintReferencesSpec::Define()
 
 		It(TEXT("serves graphs of different Blueprints from their caches once each Blueprint has been refreshed"), [this]()
 		{
-			UEdGraph* First = UBlueprintEditorLibrary::FindEventGraph(NewAssetBlueprint(TEXT("BP_RefCacheFirst")));
-			UEdGraph* Second = UBlueprintEditorLibrary::FindEventGraph(NewAssetBlueprint(TEXT("BP_RefCacheSecond")));
+			UEdGraph* First = UBlueprintEditorLibrary::FindEventGraph(NewBlueprint(TEXT("BP_RefCacheFirst")));
+			UEdGraph* Second = UBlueprintEditorLibrary::FindEventGraph(NewBlueprint(TEXT("BP_RefCacheSecond")));
 			check(First && Second);
 			// Each Blueprint's first query refreshes it, which clears every palette, so the cache settles after one more round.
 			for (UEdGraph* Graph : { First, Second, First })
@@ -2244,8 +2236,8 @@ void FBlueprintReferencesSpec::Define()
 
 		It(TEXT("rebuilds a cached palette when another Blueprint's first refresh registers its actions"), [this]()
 		{
-			UEdGraph* First = UBlueprintEditorLibrary::FindEventGraph(NewAssetBlueprint(TEXT("BP_RefFirstRefreshA")));
-			UEdGraph* Second = UBlueprintEditorLibrary::FindEventGraph(NewAssetBlueprint(TEXT("BP_RefFirstRefreshB")));
+			UEdGraph* First = UBlueprintEditorLibrary::FindEventGraph(NewBlueprint(TEXT("BP_RefFirstRefreshA")));
+			UEdGraph* Second = UBlueprintEditorLibrary::FindEventGraph(NewBlueprint(TEXT("BP_RefFirstRefreshB")));
 			check(First && Second);
 			UBlueprintEditorLibrary::FindNodeReferences(First, TEXT("print"));
 			UBlueprintEditorLibrary::FindNodeReferences(First, TEXT("print"));
@@ -2260,8 +2252,8 @@ void FBlueprintReferencesSpec::Define()
 
 		It(TEXT("lists a member another Blueprint gained after a graph's palette was cached"), [this]()
 		{
-			UBlueprint* Other = NewAssetBlueprint(TEXT("BP_RefStaleOther"));
-			UEdGraph* Graph = UBlueprintEditorLibrary::FindEventGraph(NewAssetBlueprint(TEXT("BP_RefStaleHost")));
+			UBlueprint* Other = NewBlueprint(TEXT("BP_RefStaleOther"));
+			UEdGraph* Graph = UBlueprintEditorLibrary::FindEventGraph(NewBlueprint(TEXT("BP_RefStaleHost")));
 			UEdGraph* OtherGraph = UBlueprintEditorLibrary::FindEventGraph(Other);
 			check(Graph && OtherGraph);
 			UBlueprintEditorLibrary::FindNodeReferences(OtherGraph, TEXT("print"));
@@ -2276,7 +2268,7 @@ void FBlueprintReferencesSpec::Define()
 		It(TEXT("reads cast and class-default nodes that target a skeleton class with no generated class"), [this]()
 		{
 			using namespace UE::BlueprintReferences;
-			UBlueprint* Target = NewAssetBlueprint(TEXT("BP_RefNoGenerated"));
+			UBlueprint* Target = NewBlueprint(TEXT("BP_RefNoGenerated"));
 			UBlueprintEditorLibrary::CompileBlueprint(Target);
 			UClass* Skeleton = Target->SkeletonGeneratedClass;
 			if (!TestNotNull(TEXT("the skeleton class"), Skeleton))
@@ -2468,15 +2460,15 @@ void FBlueprintReferencesSpec::Define()
 		It(TEXT("creates a macro of a library whose asset name differs from its package"), [this]()
 		{
 			using namespace UE::BlueprintReferences;
-			const FString PackageName = FString::Printf(TEXT("/Temp/BlueprintReferences/MacroPkg_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
-			UPackage* Package = CreatePackage(*PackageName);
+			UPackage* Package = NewSandboxPackage(TEXT("MacroPkg"));
+			const FString PackageName = Package->GetName();
 			UBlueprint* Library = FKismetEditorUtilities::CreateBlueprint(UObject::StaticClass(), Package, TEXT("LibraryAsset"),
 				BPTYPE_MacroLibrary, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
 			if (!TestNotNull(TEXT("the macro library"), Library))
 			{
 				return;
 			}
-			Created.Add(Library);
+			FAssetRegistryModule::AssetCreated(Library);
 			UEdGraph* Macro = FBlueprintEditorUtils::CreateNewGraph(Library, TEXT("Spin"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
 			FBlueprintEditorUtils::AddMacroGraph(Library, Macro, /*bIsUserCreated*/ true, nullptr);
 			UEdGraph* Graph = UBlueprintEditorLibrary::FindEventGraph(NewBlueprint(TEXT("BP_RefLibraryHost")));
@@ -2494,6 +2486,30 @@ void FBlueprintReferencesSpec::Define()
 				check(Node);
 				TestEqual(TEXT("and reads back the same spelling"), GetNodeReference(*Node), PackageName + TEXT(".LibraryAsset.Spin"));
 			}
+		});
+
+		It(TEXT("leaves nothing holding a macro library once its macro node is gone, so the library can be deleted"), [this]()
+		{
+			using namespace UE::BlueprintReferences;
+			UBlueprint* Library = NewBlueprint(TEXT("BPML_RefDeletable"), AActor::StaticClass(), BPTYPE_MacroLibrary);
+			UBlueprint* Host = NewBlueprint(TEXT("BP_RefDeletableHost"));
+			if (!TestNotNull(TEXT("the macro library"), Library) || !TestNotNull(TEXT("the host"), Host))
+			{
+				return;
+			}
+			UEdGraph* Macro = FBlueprintEditorUtils::CreateNewGraph(Library, TEXT("Spin"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+			FBlueprintEditorUtils::AddMacroGraph(Library, Macro, /*bIsUserCreated*/ true, nullptr);
+			UEdGraph* Graph = UBlueprintEditorLibrary::FindEventGraph(Host);
+			check(Graph);
+			FString Error;
+			UEdGraphNode* Node = CreateNodeFromReference(*Graph, Library->GetOutermost()->GetName() + TEXT(".Spin"), FVector2D::ZeroVector, Error);
+			if (!TestNotNull(FString::Printf(TEXT("creates the macro instance (%s)"), *Error), Node))
+			{
+				return;
+			}
+			FBlueprintEditorUtils::RemoveNode(Host, Node, /*bDontRecompile*/ true);
+			// No garbage collection first: a delete refuses an asset that anything reachable still references.
+			TestTrue(TEXT("the library is deleted"), GEditor->GetEditorSubsystem<UEditorAssetSubsystem>()->DeleteLoadedAsset(Library));
 		});
 
 		It(TEXT("refuses a name too long to be an FName instead of asserting"), [this]()
@@ -2580,7 +2596,7 @@ void FBlueprintReferencesSpec::Define()
 				AddInfo(TEXT("no UK2Node_Event subclass outside the library's known set is loaded in this build; skipped"));
 				return;
 			}
-			UBlueprint* Blueprint = NewAssetBlueprint(TEXT("BP_RefUnknownEvent"));
+			UBlueprint* Blueprint = NewBlueprint(TEXT("BP_RefUnknownEvent"));
 			UEdGraph* Graph = UBlueprintEditorLibrary::FindEventGraph(Blueprint);
 			UFunction* Function = AActor::StaticClass()->FindFunctionByName(TEXT("ReceiveBeginPlay"));
 			check(Graph && Function);
@@ -2636,10 +2652,7 @@ void FBlueprintReferencesSpec::Define()
 				return;
 			}
 			AddInfo(FString::Printf(TEXT("overriding %s::%s"), *ParentClass->GetName(), *ValueFunction->GetName()));
-			const FName Name = MakeUniqueObjectName(GetTransientPackage(), UBlueprint::StaticClass(), TEXT("BP_RefOverrideGraph"));
-			UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(ParentClass, GetTransientPackage(), Name,
-				BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
-			Created.Add(Blueprint);
+			UBlueprint* Blueprint = NewBlueprint(TEXT("BP_RefOverrideGraph"), ParentClass);
 			UEdGraph* EventGraph = UBlueprintEditorLibrary::FindEventGraph(Blueprint);
 			if (!TestNotNull(TEXT("event graph"), EventGraph))
 			{
@@ -2650,10 +2663,7 @@ void FBlueprintReferencesSpec::Define()
 
 			// Another graph already holding the name must be refused, not renamed out from under its owner.
 			{
-				UBlueprint* Colliding = FKismetEditorUtilities::CreateBlueprint(ParentClass, GetTransientPackage(),
-					MakeUniqueObjectName(GetTransientPackage(), UBlueprint::StaticClass(), TEXT("BP_RefOverrideCollision")),
-					BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
-				Created.Add(Colliding);
+				UBlueprint* Colliding = NewBlueprint(TEXT("BP_RefOverrideCollision"), ParentClass);
 				UEdGraph* Macro = FBlueprintEditorUtils::CreateNewGraph(Colliding, ValueFunction->GetFName(), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
 				FBlueprintEditorUtils::AddMacroGraph(Colliding, Macro, /*bIsUserCreated*/ true, nullptr);
 				TestNull(TEXT("a macro with the function's name blocks the override"),
@@ -3994,6 +4004,8 @@ void FBlueprintReferencesSpec::Define()
 			TestTrue(TEXT("function graph message names the event graph"), Error.Contains(TEXT("event graph")));
 			UE::BlueprintReferences::AddTimeline(*UBlueprintEditorLibrary::FindEventGraph(Blueprint), TEXT("Fade"), FVector2D::ZeroVector, Error);
 			TestTrue(TEXT("taken name message lists the timelines"), Error.Contains(TEXT("Fade")));
+			// The fixture outlives this test, and until it is compiled its skeleton offers the timeline's stub functions as callable.
+			UBlueprintEditorLibrary::CompileBlueprint(Blueprint);
 		});
 
 		It(TEXT("AddComponentNode creates a template whose name is the anchor"), [this]()
