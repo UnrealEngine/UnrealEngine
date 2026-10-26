@@ -1983,13 +1983,31 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 
 	uint64 TotalContentSize	= 0;
 	uint64 TotalInstallSize	= 0;
+	const bool bCountIdenticalChunksOnce = EnumHasAnyFlags(InstallRequest.Args.Options, EOnDemandInstallOptions::CountIdenticalChunksOnce);
+	TSet<FOnDemandChunkHash> CountedChunks;
+	if (bCountIdenticalChunksOnce)
+	{
+		CountedChunks.Reserve(InstallRequest.ResolvedChunks.ChunkCount());
+	}
 
 	// Pin any already cached chunks while waiting for execution
 	PinCachedChunks(
 		InstallRequest, 
-		[&InstallRequest, &TotalContentSize, &TotalInstallSize](const int32 ContainerIndex, const int32 EntryIndex, const bool bCached)
+		[&InstallRequest, &TotalContentSize, &TotalInstallSize, &CountedChunks, bCountIdenticalChunksOnce](const int32 ContainerIndex, const int32 EntryIndex, const bool bCached)
 		{
-			const uint32 DiskSize = InstallRequest.ResolvedChunks[ContainerIndex].DiskSize(EntryIndex);
+			// Chunks with identical content are only downloaded once, so optionally only count the first entry for each chunk hash
+			const FOnDemandChunkInfoList& ContainerChunks = InstallRequest.ResolvedChunks[ContainerIndex];
+			bool bAlreadyCounted = false;
+			if (bCountIdenticalChunksOnce)
+			{
+				CountedChunks.Add(ContainerChunks.Hash(EntryIndex), &bAlreadyCounted);
+			}
+			if (bAlreadyCounted)
+			{
+				return;
+			}
+
+			const uint32 DiskSize = ContainerChunks.DiskSize(EntryIndex);
 			TotalContentSize += DiskSize;
 
 			if (bCached)
@@ -2063,12 +2081,28 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 
 	uint64 TotalContentSize = 0;
 	uint64 TotalInstallSize	= 0;
+	const bool bCountIdenticalChunksOnce = EnumHasAnyFlags(InstallRequest.Args.Options, EOnDemandInstallOptions::CountIdenticalChunksOnce);
+	TSet<FOnDemandChunkHash> CountedChunks;
+	if (bCountIdenticalChunksOnce)
+	{
+		CountedChunks.Reserve(InstallRequest.ResolvedChunks.ChunkCount());
+	}
 
 	PinCachedChunks(
-		InstallRequest, [&Request, &TotalContentSize, &TotalInstallSize](const int32 ContainerIndex, const int32 EntryIndex, const bool bCached)
+		InstallRequest, [&Request, &TotalContentSize, &TotalInstallSize, &CountedChunks, bCountIdenticalChunksOnce](const int32 ContainerIndex, const int32 EntryIndex, const bool bCached)
 		{
 			FRequest::FInstall& InstallRequest = Request.AsInstall();
-			const uint32 DiskSize = InstallRequest.ResolvedChunks[ContainerIndex].DiskSize(EntryIndex);
+			const FOnDemandChunkInfoList& ContainerChunks = InstallRequest.ResolvedChunks[ContainerIndex];
+
+			// Every entry needs its own handle; however, chunks with the same content are resolved more than once but only downloaded once.
+			// So with CountIdenticalChunksOnce only count the first entry with any chunk hash. ProcessDownloadedChunk credits the progress once per request to match.
+			bool bAlreadyCounted = false;
+			if (bCountIdenticalChunksOnce)
+			{
+				CountedChunks.Add(ContainerChunks.Hash(EntryIndex), &bAlreadyCounted);
+			}
+			const uint32 DiskSize = bAlreadyCounted ? 0 : ContainerChunks.DiskSize(EntryIndex);
+
 			TotalContentSize += DiskSize;
 
 			if (bCached)
@@ -2481,9 +2515,22 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 		UE_LOGF(LogIoStoreOnDemand, VeryVerbose, LogFmt, *LexToString(ChunkHash), ChunkRequest.RequestId, TEXT("OK"));
 	}
 
+	// A request can wait on the same download through several entries. With CountIdenticalChunksOnce its progress counts the chunk once.
+	TArray<const FRequest*, TInlineAllocator<4>> CreditedRequests;
 	while (FChunkHttpRequestHandle* ChunkHttpRequestHandle = ChunkRequest.ChunkRequestHttpHandles.PopHead())
 	{
-		OnProcessDownloadedChunkNotifyRequest(*ChunkHttpRequestHandle, CasType, Result, ChunkRequest.bChunkCanceled);
+		EDownloadedChunkFlags Flags = ChunkRequest.bChunkCanceled ? EDownloadedChunkFlags::Cancelled : EDownloadedChunkFlags::None;
+		const FRequest* OwnerRequest = ChunkHttpRequestHandle->OwnerRequest;
+		if (EnumHasAnyFlags(OwnerRequest->AsInstall().Args.Options, EOnDemandInstallOptions::CountIdenticalChunksOnce) == false)
+		{
+			Flags |= EDownloadedChunkFlags::CountProgress;
+		}
+		else if (CreditedRequests.Contains(OwnerRequest) == false)
+		{
+			CreditedRequests.Add(OwnerRequest);
+			Flags |= EDownloadedChunkFlags::CountProgress;
+		}
+		OnProcessDownloadedChunkNotifyRequest(*ChunkHttpRequestHandle, CasType, Result, Flags);
 	}
 
 	// Delete from pending downloads
@@ -2494,8 +2541,10 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 }
 
 void FOnDemandContentInstaller::OnProcessDownloadedChunkNotifyRequest(
-	const FChunkHttpRequestHandle& HttpRequest, EOnDemandInstallCasType CasType, const FResult& ChunkDownloadResult, bool bChunkCancelled)
+	const FChunkHttpRequestHandle& HttpRequest, EOnDemandInstallCasType CasType, const FResult& ChunkDownloadResult, EDownloadedChunkFlags Flags)
 {
+	const bool bChunkCancelled = EnumHasAnyFlags(Flags, EDownloadedChunkFlags::Cancelled);
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::OnProcessDownloadedChunkNotifyRequest);
 
 	FRequest& Request = *HttpRequest.OwnerRequest;
@@ -2559,7 +2608,10 @@ void FOnDemandContentInstaller::OnProcessDownloadedChunkNotifyRequest(
 	}
 	else
 	{
-		InstallRequest.Progress.CurrentInstallSize += ChunkEntry.GetDiskSize();
+		if (EnumHasAnyFlags(Flags, EDownloadedChunkFlags::CountProgress))
+		{
+			InstallRequest.Progress.CurrentInstallSize += ChunkEntry.GetDiskSize();
+		}
 
 		UE_LOGF(LogIoStoreOnDemand, Verbose, LogFmt,
 			double(InstallRequest.Progress.CurrentInstallSize) / 1024.0 / 1024.0, double(InstallRequest.Progress.TotalInstallSize) / 1024.0 / 1024.0,

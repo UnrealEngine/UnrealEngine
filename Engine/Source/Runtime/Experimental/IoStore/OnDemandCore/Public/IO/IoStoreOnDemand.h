@@ -228,7 +228,12 @@ enum class EOnDemandInstallOptions : uint16
 	/** Do not install any data, only succeed if all data is already cached. */
 	DoNotDownload				= 1 << 3,
 	/** Do not return an error if missing iochunk dependencies are missing. */
-	AllowMissingDependencies	= 1 << 4
+	AllowMissingDependencies	= 1 << 4,
+	/**
+	 * Count chunks with identical content once in the progress sizes, since they are downloaded and stored once. Costs a
+	 * set lookup per resolved chunk, so only use it when the sizes need to be accurate.
+	 */
+	CountIdenticalChunksOnce	= 1 << 5
 };
 ENUM_CLASS_FLAGS(EOnDemandInstallOptions);
 
@@ -497,6 +502,11 @@ enum class EOnDemandGetInstallSizeOptions : uint8
 	 * (e.g. a resident pak) also does. For measuring content that is resident here but installed on demand elsewhere.
 	 */
 	PreferOnDemandPackageStore	= 1 << 1,
+	/**
+	 * Count chunks with identical content once, since they are downloaded and stored once. Costs a set lookup per
+	 * resolved chunk, so only use it when the size needs to be accurate.
+	 */
+	CountIdenticalChunksOnce	= 1 << 2,
 };
 ENUM_CLASS_FLAGS(EOnDemandGetInstallSizeOptions);
 
@@ -851,7 +861,9 @@ public:
 	 */
 	virtual TIoStatusOr<FOnDemandInstallSizeResult> GetInstallSize(const FOnDemandGetInstallSizeArgs& Args) const = 0;
 	/**
-	 * Get the total space in bytes needed to install the specified content.
+	 * Get the total space in bytes needed to install the specified content, by the mount ID of the containers it is in.
+	 * With EOnDemandGetInstallSizeOptions::CountIdenticalChunksOnce, chunks with identical content in several containers count
+	 * against the first one mounted, so the sizes add up to GetInstallSize.
 	 * @param Args	Arguments for computing required install size.
 	 * @return		The total size by mount ID.
 	 */

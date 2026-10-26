@@ -61,6 +61,10 @@
 #include "String/LexFromString.h"
 #endif
 
+#if WITH_IOSTORE_ONDEMAND_TESTS
+#include "TestHarness.h"
+#endif // WITH_IOSTORE_ONDEMAND_TESTS
+
 #ifndef UE_IOSTORE_ONDEMAND_DEVMODE_ENABLED
 #define UE_IOSTORE_ONDEMAND_DEVMODE_ENABLED 0
 #endif
@@ -920,6 +924,27 @@ FIoStatus FOnDemandIoStore::Unmount(FStringView MountId)
 	return EIoErrorCode::Ok;
 }
 
+/**
+ * Disk size of the chunks in ContainerChunks that aren't in CountedChunks yet, which adds them. Chunks with identical
+ * content, e.g. assets duplicated between packages, are downloaded once, so visiting the resolved containers in order
+ * counts each against the first container holding it. Resolve order is mount order, the same fallback
+ * ResolveOneShaderMapCopy uses to pick between copies of a shader map cooked into several modules.
+ */
+static uint64 GetUncountedDiskSize(const FOnDemandChunkInfoList& ContainerChunks, TSet<FOnDemandChunkHash>& CountedChunks)
+{
+	uint64 DiskSize = 0;
+	for (const FOnDemandChunkInfoIndex& Idx : ContainerChunks)
+	{
+		bool bAlreadyCounted = false;
+		CountedChunks.Add(ContainerChunks.Hash(Idx.ChunkIndex()), &bAlreadyCounted);
+		if (bAlreadyCounted == false)
+		{
+			DiskSize += ContainerChunks.DiskSize(Idx.ChunkIndex());
+		}
+	}
+	return DiskSize;
+}
+
 TIoStatusOr<FOnDemandInstallSizeResult> FOnDemandIoStore::GetInstallSize(const FOnDemandGetInstallSizeArgs& Args) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandIoStore::GetInstallSize);
@@ -962,10 +987,22 @@ TIoStatusOr<FOnDemandInstallSizeResult> FOnDemandIoStore::GetInstallSize(const F
 
 	FOnDemandInstallSizeResult Result;
 
-	Result.InstallSize = Algo::TransformAccumulate(
-		ResolvedChunks.Entries,
-		[](const FOnDemandChunkInfoList& R) { return R.TotalDiskSize(); },
-		uint64(0));
+	if (EnumHasAnyFlags(Args.Options, EOnDemandGetInstallSizeOptions::CountIdenticalChunksOnce))
+	{
+		TSet<FOnDemandChunkHash> CountedChunks;
+		CountedChunks.Reserve(ResolvedChunks.ChunkCount());
+		for (const FOnDemandChunkInfoList& R : ResolvedChunks)
+		{
+			Result.InstallSize += GetUncountedDiskSize(R, CountedChunks);
+		}
+	}
+	else
+	{
+		Result.InstallSize = Algo::TransformAccumulate(
+			ResolvedChunks.Entries,
+			[](const FOnDemandChunkInfoList& R) { return R.TotalDiskSize(); },
+			uint64(0));
+	}
 
 	return Result;
 }
@@ -1010,9 +1047,17 @@ FIoStatus FOnDemandIoStore::GetInstallSizesByMountId(const FOnDemandGetInstallSi
 		ResolvedChunks,
 		Missing);
 
+	// Every resolved container gets an entry, even when all of its chunks were counted against another mount
+	const bool bCountIdenticalChunksOnce = EnumHasAnyFlags(Args.Options, EOnDemandGetInstallSizeOptions::CountIdenticalChunksOnce);
+	TSet<FOnDemandChunkHash> CountedChunks;
+	if (bCountIdenticalChunksOnce)
+	{
+		CountedChunks.Reserve(ResolvedChunks.ChunkCount());
+	}
+
 	for (const FOnDemandChunkInfoList& R : ResolvedChunks)
 	{
-		OutSizesByMountId.FindOrAdd(R.SharedContainer->MountId, 0) += R.TotalDiskSize();
+		OutSizesByMountId.FindOrAdd(R.SharedContainer->MountId, 0) += bCountIdenticalChunksOnce ? GetUncountedDiskSize(R, CountedChunks) : R.TotalDiskSize();
 	}
 
 	return EIoErrorCode::Ok;
@@ -2687,6 +2732,51 @@ void FOnDemandIoStore::OnAsyncPackageImport(FName PackageName, FName ImportingPa
 	}
 }
 #endif // UE_WITH_ASYNC_PACKAGE_IMPORT_OBSERVER
+
+#if WITH_IOSTORE_ONDEMAND_TESTS
+
+TEST_CASE("IoStore::OnDemand::IoStore::InstallSizeCountsEachChunkOnce", "[IoStoreOnDemand]")
+{
+	auto MakeHash = [](uint64 Value)
+	{
+		return FOnDemandChunkHash::From(reinterpret_cast<const uint8*>(&Value), sizeof(Value));
+	};
+
+	auto MakeEntry = [&MakeHash](uint64 HashValue, uint32 Size)
+	{
+		FOnDemandChunkEntry Entry;
+		Entry.Hash			= MakeHash(HashValue);
+		Entry.EncodedSize	= Size;
+		return Entry;
+	};
+
+	// Chunk 2 appears twice in the first container and once in the second, chunk 4 only in the second
+	const TArray<FOnDemandChunkEntry> FirstEntries	= { MakeEntry(1, 1024), MakeEntry(2, 2048), MakeEntry(2, 2048) };
+	const TArray<FOnDemandChunkEntry> SecondEntries	= { MakeEntry(2, 2048), MakeEntry(4, 4096) };
+
+	FSharedOnDemandContainer FirstContainer = MakeShared<FOnDemandContainer>();
+	FirstContainer->ChunkEntries = FirstEntries;
+	FSharedOnDemandContainer SecondContainer = MakeShared<FOnDemandContainer>();
+	SecondContainer->ChunkEntries = SecondEntries;
+
+	FOnDemandChunkInfoList FirstChunks(FirstContainer);
+	FOnDemandChunkInfoList SecondChunks(SecondContainer);
+	for (int32 Idx = 0; Idx < FirstEntries.Num(); ++Idx)
+	{
+		FirstChunks.Add(Idx);
+	}
+	for (int32 Idx = 0; Idx < SecondEntries.Num(); ++Idx)
+	{
+		SecondChunks.Add(Idx);
+	}
+
+	TSet<FOnDemandChunkHash> CountedChunks;
+	CHECK(GetUncountedDiskSize(FirstChunks, CountedChunks) == 1024 + 2048);
+	CHECK(GetUncountedDiskSize(SecondChunks, CountedChunks) == 4096);
+	CHECK(GetUncountedDiskSize(FirstChunks, CountedChunks) == 0);
+}
+
+#endif // WITH_IOSTORE_ONDEMAND_TESTS
 
 } // namespace UE::IoStore
 

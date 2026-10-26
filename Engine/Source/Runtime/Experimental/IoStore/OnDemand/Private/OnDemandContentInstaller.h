@@ -92,6 +92,18 @@ void ResolveChunksToInstall(
 } // namespace Private
 
 ////////////////////////////////////////////////////////////////////////////////
+/** How a finished chunk download is reported to a request waiting on it. */
+enum class EDownloadedChunkFlags : uint8
+{
+	None			= 0,
+	/** The download was cancelled. */
+	Cancelled		= 1 << 0,
+	/** Add the chunk to the request's install progress. */
+	CountProgress	= 1 << 1,
+};
+ENUM_CLASS_FLAGS(EDownloadedChunkFlags);
+
+////////////////////////////////////////////////////////////////////////////////
 class FInstallerThread;
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -305,7 +317,7 @@ private:
 										EIoErrorCode InErrorCode, 
 										uint32 HttpStatusCode, 
 										FIoBuffer&& Chunk);
-	void							OnProcessDownloadedChunkNotifyRequest(const FChunkHttpRequestHandle& HttpRequest, EOnDemandInstallCasType CasType, const FResult& ChunkDownloadResult, bool bChunkCancelled);
+	void							OnProcessDownloadedChunkNotifyRequest(const FChunkHttpRequestHandle& HttpRequest, EOnDemandInstallCasType CasType, const FResult& ChunkDownloadResult, EDownloadedChunkFlags Flags);
 	EOnDemandInstallCasType			GetCasType(EIoChunkType ChunkType, const FOnDemandContainer& Container) const;
 	void							TryCancelHttpRequestsForInstallRequest(FRequest::FInstall& InstallRequest, int32& OutNumCancelled);
 	void							NotifyInstallProgress(FRequest& Request);

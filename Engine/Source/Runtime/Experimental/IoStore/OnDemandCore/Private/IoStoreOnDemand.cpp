@@ -471,6 +471,20 @@ static void InstallPackage(const TArray<FString>& Args)
 		return;
 	}
 
+	EOnDemandInstallOptions Options = EOnDemandInstallOptions::InstallSoftReferences;
+	for (int32 Idx = 1; Idx < Args.Num(); ++Idx)
+	{
+		if (Args[Idx] == TEXT("-CountIdenticalChunksOnce"))
+		{
+			Options |= EOnDemandInstallOptions::CountIdenticalChunksOnce;
+		}
+		else
+		{
+			UE_LOGF(LogIoStoreOnDemand, Error, "Unrecognized argument '%ls'. Usage: iostore.InstallPackage <PackageName> [-CountIdenticalChunksOnce]", *Args[Idx]);
+			return;
+		}
+	}
+
 	FString PackageName = Args[0];
 	PackageName.TrimQuotesInline();
 	FPackageId PackageId;
@@ -490,7 +504,7 @@ static void InstallPackage(const TArray<FString>& Args)
 	FOnDemandInstallArgs InstallArgs;
 	InstallArgs.PackageIds.Add(PackageId);
 	InstallArgs.ContentHandle = DefaultContentHandle;
-	InstallArgs.Options = EOnDemandInstallOptions::InstallSoftReferences;
+	InstallArgs.Options = Options;
 
 	IoStore->Install(
 		MoveTemp(InstallArgs),
@@ -498,7 +512,8 @@ static void InstallPackage(const TArray<FString>& Args)
 		{
 			if (InstallResult.IsOk())
 			{
-				UE_LOGF(LogIoStoreOnDemand, Log, "Successfully installed package '%ls'", *PackageName);
+				UE_LOGF(LogIoStoreOnDemand, Log, "Successfully installed package '%ls', ContentSize=%.2lf MiB, InstallSize=%.2lf MiB", *PackageName,
+					double(InstallResult.Progress.TotalContentSize) / 1024.0 / 1024.0, double(InstallResult.Progress.TotalInstallSize) / 1024.0 / 1024.0);
 			}
 			else
 			{
@@ -519,11 +534,16 @@ static void InstallTags(const TArray<FString>& Args)
 	}
 
 	FOnDemandInstallArgs InstallArgs;
+	InstallArgs.Options = EOnDemandInstallOptions::InstallSoftReferences;
 	for (const FString& Arg : Args)
 	{
 		if (FString MountId; FParse::Value(*Arg, TEXT("MountId="), MountId))
 		{
 			InstallArgs.MountId = MoveTemp(MountId);
+		}
+		else if (Arg == TEXT("-CountIdenticalChunksOnce"))
+		{
+			InstallArgs.Options |= EOnDemandInstallOptions::CountIdenticalChunksOnce;
 		}
 		else
 		{
@@ -533,7 +553,7 @@ static void InstallTags(const TArray<FString>& Args)
 
 	if (InstallArgs.TagSets.IsEmpty())
 	{
-		UE_LOGF(LogIoStoreOnDemand, Error, "Usage: iostore.InstallTags [MountId=<MountId>] <Tag> [Tag...]");
+		UE_LOGF(LogIoStoreOnDemand, Error, "Usage: iostore.InstallTags [MountId=<MountId>] [-CountIdenticalChunksOnce] <Tag> [Tag...]");
 		return;
 	}
 
@@ -541,7 +561,6 @@ static void InstallTags(const TArray<FString>& Args)
 
 	FString Tags = FString::Join(InstallArgs.TagSets, TEXT(" "));
 	InstallArgs.ContentHandle = DefaultContentHandle;
-	InstallArgs.Options = EOnDemandInstallOptions::InstallSoftReferences;
 
 	IoStore->Install(
 		MoveTemp(InstallArgs),
@@ -549,7 +568,8 @@ static void InstallTags(const TArray<FString>& Args)
 		{
 			if (InstallResult.IsOk())
 			{
-				UE_LOGF(LogIoStoreOnDemand, Log, "Successfully installed tags '%ls'", *Tags);
+				UE_LOGF(LogIoStoreOnDemand, Log, "Successfully installed tags '%ls', ContentSize=%.2lf MiB, InstallSize=%.2lf MiB", *Tags,
+					double(InstallResult.Progress.TotalContentSize) / 1024.0 / 1024.0, double(InstallResult.Progress.TotalInstallSize) / 1024.0 / 1024.0);
 			}
 			else
 			{
@@ -626,12 +646,12 @@ static FAutoConsoleCommand MountFileCommand(
 
 static FAutoConsoleCommand InstallPackageCommand(
 	TEXT("iostore.InstallPackage"),
-	TEXT("<PackageName>"),
+	TEXT("<PackageName> [-CountIdenticalChunksOnce]"),
 	FConsoleCommandWithArgsDelegate::CreateStatic(InstallPackage));
 
 static FAutoConsoleCommand InstallTagsCommand(
 	TEXT("iostore.InstallTags"),
-	TEXT("[MountId=<MountId>] <Tag> [Tag...] - Install the packages in these tag sets of the mounted containers, or of the containers mounted with MountId"),
+	TEXT("[MountId=<MountId>] [-CountIdenticalChunksOnce] <Tag> [Tag...] - Install the packages in these tag sets of the mounted containers, or of the containers mounted with MountId"),
 	FConsoleCommandWithArgsDelegate::CreateStatic(InstallTags));
 
 static FAutoConsoleCommand VerifyCacheCommand(
