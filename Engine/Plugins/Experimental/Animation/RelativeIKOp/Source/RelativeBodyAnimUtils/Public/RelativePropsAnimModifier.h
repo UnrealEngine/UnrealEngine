@@ -24,6 +24,10 @@ struct FPropsInfo
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))
 	TObjectPtr<USkeletalMesh> PropSkeletalMeshAsset;
 	
+	// Prop that require contact position to be stable or pinned
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))
+	bool GlueToPropWhenContact = false;
+	
 	// Prop that decide character position, which will be used to change pelvis transform
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))
     bool PropIsPelvisOffsetAnchors = false;

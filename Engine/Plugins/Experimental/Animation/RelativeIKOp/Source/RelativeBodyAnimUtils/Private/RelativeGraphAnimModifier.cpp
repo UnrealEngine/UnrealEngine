@@ -65,7 +65,8 @@ void URelativeGraphAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 	}
 
 	FBakeData BakeData;
-	FRelativeBodyBakeUtils::BuildBakeData(BakeData, 
+	TArray<bool> NodeGlueToPropWhenContact;
+	FRelativeBodyBakeUtils::BuildBakeData(BakeData,
 		SkeletalMeshAsset,
 		PhysicsAsset,
 		InAnimation,
@@ -76,7 +77,8 @@ void URelativeGraphAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 		BodyFloorPelvisAnchors,
 		bPropsFloorInfoBaking,
 		bBodyFloorBaking,
-		bEffectorFloorBaking);
+		bEffectorFloorBaking,
+		&NodeGlueToPropWhenContact);
 
 	// Unlike the legacy props modifier, invalid props don't bail the whole bake -- they just mean
 	// no prop-body edges got added; the body-body bake is unaffected and still worth writing.
@@ -88,7 +90,11 @@ void URelativeGraphAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 	const float LargeDistThresh = 500.0f;
 	FBakeSampleData SampleData;
 	FRelativeBodyBakeUtils::SampleFramePairVerts(SampleData, BakeData, SampleRate, LargeDistThresh);
-	
+
+	// Freeze contact points for props that opt in (GlueToPropWhenContact), before smoothing runs,
+	// so smoothing refines an already-stable value instead of blending across contact-point jitter.
+	FRelativeBodyBakeUtils::ApplyGlueToPropWhenContact(SampleData, BakeData.AttributeGraph, NodeGlueToPropWhenContact, ContactThreshold);
+
 	FBakeSampleData SmoothedSampleData;
 	FRelativeBodyBakeUtils::TemporalSmoothFrameSamples(SmoothedSampleData, SampleData, TemporalSmoothingRadius);
 	if (SmoothedSampleData.PairSamples.IsEmpty())

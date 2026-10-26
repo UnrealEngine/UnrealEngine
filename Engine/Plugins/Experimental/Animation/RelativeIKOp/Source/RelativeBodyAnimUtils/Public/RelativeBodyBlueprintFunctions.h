@@ -73,7 +73,7 @@ struct FRelativeGraphAnimModifierOptions
 
 	/** Threshold for determining if a bone pair can be considered to be having contact */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
-	float DistanceThreshold = 150.0f;
+	float ContactThreshold = 5.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	TObjectPtr<USkeletalMesh> SkeletalMeshAsset;

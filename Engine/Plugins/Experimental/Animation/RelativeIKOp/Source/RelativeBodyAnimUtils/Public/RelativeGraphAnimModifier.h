@@ -49,10 +49,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (Units = "Hz", UIMin = 1))
 	int SampleRate = 30;
 	
-	// TODO: Remove this setting when we're able to properly deprecate it
 	// DEPRECATED: Threshold for determining if a bone pair can be considered to be having contact
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
-	float DistanceThreshold = 500.0f;
+	float ContactThreshold = 5.0f;
 
 	// Body skeletal mesh to bake distances for
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")

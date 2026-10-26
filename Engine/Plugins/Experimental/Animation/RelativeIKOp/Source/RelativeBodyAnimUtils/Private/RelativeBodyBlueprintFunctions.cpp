@@ -283,7 +283,7 @@ void URelativeBodyAnimBlueprintFunctions::SetRelativeGraphAnimModifier(UPARAM(re
 		UpdateModifierInst->bPropsFloorInfoBaking = Options.bPropsFloorInfoBaking;
 
 		UpdateModifierInst->SampleRate = Options.SampleRate;
-		UpdateModifierInst->DistanceThreshold = Options.DistanceThreshold;
+		UpdateModifierInst->ContactThreshold = Options.ContactThreshold;
 		UpdateModifierInst->SkeletalMeshAsset = Options.SkeletalMeshAsset;
 		UpdateModifierInst->PhysicsAssetOverride = Options.PhysicsAssetOverride;
 		UpdateModifierInst->TrackingBodyNames = Options.TrackingBodyNames;

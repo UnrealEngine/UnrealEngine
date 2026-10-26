@@ -644,6 +644,8 @@ FContactResult SampleTriPlane(
 
 static void ProcessSampleEdges(
 	FRelativeBodyFrameData& OutFrameData,
+	TArray<float>& OutEdgeContactDist,
+	TArray<FTransform>& OutEdgeNodeBoneTfms,
 	const FBakeData& BakeData,
 	TArray<FMeshTreeHelper>& NodeTrees,
 	const TArray<FTransform>& NodeTfms,
@@ -651,9 +653,11 @@ static void ProcessSampleEdges(
 	double ContactThreshold)
 {
 	const FRelativeBodyGraphData& GraphData = BakeData.AttributeGraph;
-	
+
 	const int32 TotalEdges = GraphData.Edges.Num();
 	OutFrameData.LocalPairPts.SetNumZeroed(2*TotalEdges);
+	OutEdgeContactDist.Init(TNumericLimits<float>::Max(), TotalEdges);
+	OutEdgeNodeBoneTfms.SetNumZeroed(2*TotalEdges);
 
 	for (int32 EdgeIdx = 0; EdgeIdx < TotalEdges; ++EdgeIdx)
 	{
@@ -668,16 +672,19 @@ static void ProcessSampleEdges(
 		{
 			Contact = SampleTriTri(BakeData, NodeTrees, NodeTfms, EdgeIdx, ContactThreshold);
 		}
-		
+
 		if (!Contact.bFound)
 		{
 			continue;
 		}
-		
+
 		const int32 NodeIdxA = GraphData.EdgeNodes[2*EdgeIdx+0].NodeIndex;
 		const int32 NodeIdxB = GraphData.EdgeNodes[2*EdgeIdx+1].NodeIndex;
 		OutFrameData.LocalPairPts[2*EdgeIdx+0] = FVector3f(FRelativeBodyBakeUtils::ToUnitBodySpace(Contact.Point1, NodeIdxA, BakeData, NodeBoneTfms[NodeIdxA]));
 		OutFrameData.LocalPairPts[2*EdgeIdx+1] = FVector3f(FRelativeBodyBakeUtils::ToUnitBodySpace(Contact.Point2, NodeIdxB, BakeData, NodeBoneTfms[NodeIdxB]));
+		OutEdgeContactDist[EdgeIdx] = static_cast<float>(FVector::Distance(Contact.Point1, Contact.Point2));
+		OutEdgeNodeBoneTfms[2*EdgeIdx+0] = NodeBoneTfms[NodeIdxA];
+		OutEdgeNodeBoneTfms[2*EdgeIdx+1] = NodeBoneTfms[NodeIdxB];
 	}
 }
 
@@ -792,7 +799,8 @@ void FRelativeBodyBakeUtils::BuildBakeData(
 	const TArray<FName>& BodyFloorPelvisAnchors,
 	bool bBakePropFloor,
 	bool bBakeTrackingFloor,
-	bool bBakeEffectorFloor)
+	bool bBakeEffectorFloor,
+	TArray<bool>* OutNodeGlueToPropWhenContact)
 {
 	if (!SkelMesh || !PhysAsset || !InAnimation)
 	{
@@ -842,6 +850,19 @@ void FRelativeBodyBakeUtils::BuildBakeData(
 			BodyNodeIsDomain,
 			NumBodyNodes,
 			bBakePropFloor));
+	}
+
+	if (OutNodeGlueToPropWhenContact)
+	{
+		OutNodeGlueToPropWhenContact->Init(false, OutBakeData.AttributeGraph.Nodes.Num());
+		for (int32 PropIdx = 0; PropIdx < Props.Num(); ++PropIdx)
+		{
+			const int32 PropNodeIdx = PropGraphNodeIdx[PropIdx];
+			if (PropNodeIdx != INDEX_NONE && Props[PropIdx].GlueToPropWhenContact)
+			{
+				(*OutNodeGlueToPropWhenContact)[PropNodeIdx] = true;
+			}
+		}
 	}
 
 	// Add prop-prop edges for explicitly requested pairs (e.g. closest-prop baking between two props).
@@ -1081,6 +1102,8 @@ void FRelativeBodyBakeUtils::SampleFramePairVerts(
 
 	OutSampleData.PairSamples.SetNum(SampleNum);
 	OutSampleData.SampleTimes.SetNum(SampleNum);
+	OutSampleData.EdgeContactDist.SetNum(SampleNum);
+	OutSampleData.EdgeNodeBoneTfms.SetNum(SampleNum);
 
 	const FAnimPoseEvaluationOptions EvalOptions{
 		EAnimDataEvalType::Raw,
@@ -1239,11 +1262,108 @@ void FRelativeBodyBakeUtils::SampleFramePairVerts(
 		FRelativeBodyFrameData& FrameData = OutSampleData.PairSamples[SampleIdx];
 		ProcessSampleEdges(
 			FrameData,
+			OutSampleData.EdgeContactDist[SampleIdx],
+			OutSampleData.EdgeNodeBoneTfms[SampleIdx],
 			BakeData,
 			NodeTrees,
 			NodeLocalToWorld,
 			NodeBoneTfms,
 			ContactThreshold);
+	}
+}
+
+void FRelativeBodyBakeUtils::ApplyGlueToPropWhenContact(
+	FBakeSampleData& InOutSampleData,
+	const FRelativeBodyGraphData& GraphData,
+	const TArray<bool>& NodeGlueToPropWhenContact,
+	float ContactThreshold)
+{
+	const int32 NumSamples = InOutSampleData.PairSamples.Num();
+	const int32 NumEdges = GraphData.Edges.Num();
+	if (NumSamples == 0 || NumEdges == 0
+		|| InOutSampleData.EdgeContactDist.Num() != NumSamples
+		|| InOutSampleData.EdgeNodeBoneTfms.Num() != NumSamples)
+	{
+		return;
+	}
+
+	for (int32 EdgeIdx = 0; EdgeIdx < NumEdges; ++EdgeIdx)
+	{
+		bool bApplyGlueToPropWhenContact = false;
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			const int32 NodeIdx = GraphData.EdgeNodes[2*EdgeIdx+Side].NodeIndex;
+			if (NodeGlueToPropWhenContact.IsValidIndex(NodeIdx) && NodeGlueToPropWhenContact[NodeIdx])
+			{
+				bApplyGlueToPropWhenContact = true;
+				break;
+			}
+		}
+
+		if (bApplyGlueToPropWhenContact)
+		{
+
+			const int32 PropEdgeNodeIdx = 2*EdgeIdx+0;
+			const int32 BodyEdgeNodeIdx = 2*EdgeIdx+1;
+			const int32 PropNodeIdx = GraphData.EdgeNodes[PropEdgeNodeIdx].NodeIndex;
+			const int32 BodyNodeIdx = GraphData.EdgeNodes[BodyEdgeNodeIdx].NodeIndex;
+
+			// Freeze each contiguous below-threshold run to its own raw average. RunStart ==
+			// INDEX_NONE means "not currently in a run"; the extra FrameIdx == NumSamples pass
+			// flushes a run that extends to the last frame.
+			int32 RunStart = INDEX_NONE;
+			for (int32 FrameIdx = 0; FrameIdx <= NumSamples; ++FrameIdx)
+			{
+				const bool bInContact = (FrameIdx < NumSamples) && (InOutSampleData.EdgeContactDist[FrameIdx][EdgeIdx] <= ContactThreshold);
+				if (bInContact)
+				{
+					if (RunStart == INDEX_NONE)
+					{
+						RunStart = FrameIdx;
+					}
+					continue;
+				}
+
+				if (RunStart == INDEX_NONE)
+				{
+					continue;
+				}
+
+				const int32 RunEnd = FrameIdx - 1; // Inclusive
+				FVector3f PropAverageInBodyLocal = FVector3f::ZeroVector;
+				FVector3f BodyAverage = FVector3f::ZeroVector;
+				for (int32 RunFrameIdx = RunStart; RunFrameIdx <= RunEnd; ++RunFrameIdx)
+				{
+					BodyAverage += InOutSampleData.PairSamples[RunFrameIdx].LocalPairPts[BodyEdgeNodeIdx];
+					
+					FRelativeBodyTransform FramePropTfm;
+					ComputeBodyTransform(FramePropTfm, GraphData.Nodes[PropNodeIdx].LocalOffsetTfm, InOutSampleData.EdgeNodeBoneTfms[RunFrameIdx][PropEdgeNodeIdx]);
+					FRelativeBodyTransform FrameBodyTfm;
+					ComputeBodyTransform(FrameBodyTfm, GraphData.Nodes[BodyNodeIdx].LocalOffsetTfm, InOutSampleData.EdgeNodeBoneTfms[RunFrameIdx][BodyEdgeNodeIdx]);
+					
+					const FVector WorldPt = ApplyBodyTransform(FramePropTfm, FVector(InOutSampleData.PairSamples[RunFrameIdx].LocalPairPts[PropEdgeNodeIdx]));
+					PropAverageInBodyLocal +=  FVector3f(InverseBodyTransform(FrameBodyTfm, WorldPt));
+					
+				}
+				BodyAverage /= static_cast<float>(RunEnd - RunStart + 1);
+				PropAverageInBodyLocal /= static_cast<float>(RunEnd - RunStart + 1);
+
+				for (int32 RunFrameIdx = RunStart; RunFrameIdx <= RunEnd; ++RunFrameIdx)
+				{
+					InOutSampleData.PairSamples[RunFrameIdx].LocalPairPts[BodyEdgeNodeIdx] = BodyAverage;
+					
+					FRelativeBodyTransform FrameBodyTfm;
+					ComputeBodyTransform(FrameBodyTfm, GraphData.Nodes[BodyNodeIdx].LocalOffsetTfm, InOutSampleData.EdgeNodeBoneTfms[RunFrameIdx][BodyEdgeNodeIdx]);
+					const FVector WorldPt = ApplyBodyTransform(FrameBodyTfm, FVector(PropAverageInBodyLocal));
+
+					FRelativeBodyTransform FramePropTfm;
+					ComputeBodyTransform(FramePropTfm, GraphData.Nodes[PropNodeIdx].LocalOffsetTfm, InOutSampleData.EdgeNodeBoneTfms[RunFrameIdx][PropEdgeNodeIdx]);
+					InOutSampleData.PairSamples[RunFrameIdx].LocalPairPts[PropEdgeNodeIdx] = FVector3f(InverseBodyTransform(FramePropTfm, WorldPt));
+				}
+
+				RunStart = INDEX_NONE;
+			}
+		}
 	}
 }
 

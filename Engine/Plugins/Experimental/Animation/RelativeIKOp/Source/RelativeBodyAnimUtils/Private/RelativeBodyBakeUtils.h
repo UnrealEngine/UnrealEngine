@@ -115,11 +115,22 @@ struct FBakeSampleData
 {
 	TArray<FRelativeBodyFrameData> PairSamples;
 	TArray<float> SampleTimes;
+	// World-space contact distance per [frame][edge], parallel to PairSamples/Edges. TNumericLimits<float>::Max()
+	// where no contact was found this frame. Bake-only (not written to the runtime notify/annotation);
+	// used by ApplyGlueToPropWhenContact to find contiguous below-threshold runs before smoothing.
+	TArray<TArray<float>> EdgeContactDist;
+	// Bone world transform per [frame][edge-node-slot] (the BoneWorldTfm ToUnitBodySpace used that
+	// frame for this slot's node), parallel to PairSamples[frame].LocalPairPts. Bake-only; lets
+	// ApplyGlueToPropWhenContact re-derive a per-frame prop-local point from a frozen body-local
+	// average instead of averaging the prop's own (possibly independently-animated) local point.
+	TArray<TArray<FTransform>> EdgeNodeBoneTfms;
 };
 
 struct FRelativeBodyBakeUtils
 {
-	// Emit body nodes/edge plus per-prop nodes and prop-body edges
+	// Emit body nodes/edge plus per-prop nodes and prop-body edges. OutNodeGlueToPropWhenContact,
+	// if non-null, is sized/filled parallel to OutBakeData.AttributeGraph.Nodes: true for prop nodes
+	// whose FPropsInfo::GlueToPropWhenContact is set (see ApplyGlueToPropWhenContact).
 	static void BuildBakeData(
 		FBakeData& OutBakeData,
 		USkeletalMesh* SkelMesh,
@@ -132,7 +143,8 @@ struct FRelativeBodyBakeUtils
 		const TArray<FName>& BodyFloorPelvisAnchors,
 		bool bBakePropFloor,
 		bool bBakeTrackingFloor,
-		bool bBakeEffectorFloor);
+		bool bBakeEffectorFloor,
+		TArray<bool>* OutNodeGlueToPropWhenContact = nullptr);
 
 	// Transform a world-space contact point to unit-body space for the given nodes
 	static FVector ToUnitBodySpace(
@@ -171,7 +183,18 @@ struct FRelativeBodyBakeUtils
 		const FBakeData& BakeData,
 		int32 SampleRate,
 		float ContactThreshold);
-	
+
+	// For prop nodes flagged via NodeGlueToPropWhenContact (see BuildBakeData), freeze each
+	// contiguous run of frames whose edge contact distance stays under ContactThreshold to that
+	// run's raw average, in place. Must run on raw (un-smoothed) samples, before
+	// TemporalSmoothFrameSamples, so smoothing refines an already-stable value instead of
+	// blending across contact-point jitter.
+	static void ApplyGlueToPropWhenContact(
+		FBakeSampleData& InOutSampleData,
+		const FRelativeBodyGraphData& GraphData,
+		const TArray<bool>& NodeGlueToPropWhenContact,
+		float ContactThreshold);
+
 	// TODO: Replace with better adaptive smoothing
 	// Apply (fixed window/sigma) frame smoothing
 	static void TemporalSmoothFrameSamples(
