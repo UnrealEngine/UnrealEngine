@@ -10,6 +10,7 @@
 #include "Engine/GameInstance.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "Templates/Function.h"
 #include "Templates/SubclassOf.h"
 #include "Tests/EnsureScope.h"
 
@@ -376,6 +377,12 @@ struct FTestWorlds
 	ENGINE_API void TickClientsAndDelay(uint32 NumFramesToDelay = 1);
 
 	/**
+	 * Ticks the global systems once around Ticks, as one engine frame: the Tick* calls made in Ticks skip their own global ticks, so a frame
+	 * that ticks the server and the clients separately doesn't tick global systems twice.
+	 */
+	ENGINE_API void TickAsOneFrame(TFunctionRef<void()> Ticks);
+
+	/**
 	 * Ticks all server & client worlds until Predicate returns true, or MaxTicks is reached.
 	 * Returns true if Predicate did, false if it didn't within MaxTicks.
 	 */
@@ -463,6 +470,9 @@ private:
 private:
 
 	float TickDeltaSeconds = 0.0166f;
+
+	/** Inside TickAsOneFrame: the global ticks run once around it instead of in each Tick* call. */
+	bool bInOneFrame = false;
 
 	// Optional engine params used when creating the server and clients.
 	FTestWorldEngineParams EngineParams;

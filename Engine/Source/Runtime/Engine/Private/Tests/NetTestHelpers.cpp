@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tests/NetTestHelpers.h"
+#include "WorldTickDriver.h"
 
 #include "CoreGlobals.h"
 #include "Engine/NetworkObjectList.h"
@@ -371,7 +372,8 @@ void FTestWorldInstance::Tick(float DeltaSeconds)
 	GEngine->TickWorldTravel(*GetWorldContext(), DeltaSeconds);
 	if (UWorld* World = GetWorld())
 	{
-		World->Tick(LEVELTICK_All, DeltaSeconds);
+		// As the engine loops tick a world, so an installed world tick driver runs it; without one this is World->Tick
+		UE::WorldTickDriver::TickWorldForContext(*GetWorldContext(), LEVELTICK_All, DeltaSeconds);
 		World->UpdateLevelStreaming();
 	}
 }
@@ -548,13 +550,37 @@ void FTestWorlds::TickClients()
 	InternalPostGlobalTick(TickDeltaSeconds);
 }
 
+void FTestWorlds::TickAsOneFrame(TFunctionRef<void()> Ticks)
+{
+	if (bInOneFrame)
+	{
+		Ticks();
+		return;
+	}
+
+	InternalPreGlobalTick(TickDeltaSeconds);
+	bInOneFrame = true;
+	Ticks();
+	bInOneFrame = false;
+	InternalPostGlobalTick(TickDeltaSeconds);
+}
+
 void FTestWorlds::InternalPreGlobalTick(float DeltaTime)
 {
+	if (bInOneFrame)
+	{
+		return;
+	}
 	PreGlobalTickDelegate.Broadcast(DeltaTime);
 }
 
 void FTestWorlds::InternalPostGlobalTick(float DeltaTime)
 {
+	if (bInOneFrame)
+	{
+		return;
+	}
+
 	// Tick global systems not attached to any world
 	FTickableGameObject::TickObjects(nullptr /*World*/, LEVELTICK_All, false /*IsPaused*/, DeltaTime);
 
