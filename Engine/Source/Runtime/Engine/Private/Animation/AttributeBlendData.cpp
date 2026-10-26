@@ -4,230 +4,176 @@
 #include "Animation/AttributeBlendData.h"
 #include "Animation/AnimationAsset.h"
 #include "Animation/AttributesRuntime.h"
+#include "Animation/AttributeTypes.h"
 
 namespace UE { namespace Anim {
 
 	FAttributeBlendData::FAttributeBlendData() : UniformWeight(0.f), AdditiveType(AAT_None) {}
 
-	FAttributeBlendData::FAttributeBlendData(const TArrayView<const FStackAttributeContainer> SourceAttributes, const TArrayView<const float> SourceWeights, const UScriptStruct* AttributeScriptStruct) : UniformWeight(0.f), AdditiveType(AAT_None)
+	FAttributeBlendData::FAttributeBlendData(const TConstArrayView<const FStackAttributeContainer*> SourceAttributes, TConstArrayView<float> SourceWeights) : UniformWeight(0.f), AdditiveType(AAT_None)
 	{
 		Weights = SourceWeights;
-		for (int32 SourceAttributesIndex = 0; SourceAttributesIndex < SourceAttributes.Num(); ++SourceAttributesIndex)
-		{
-			const FStackAttributeContainer& CustomAttributes = SourceAttributes[SourceAttributesIndex];
-			ProcessAttributes(CustomAttributes, SourceAttributesIndex, AttributeScriptStruct);
-		}
-	}
-
-	FAttributeBlendData::FAttributeBlendData(const TArrayView<const FStackAttributeContainer* const> SourceAttributes, const TArrayView<const float> SourceWeights, const UScriptStruct* AttributeScriptStruct) : UniformWeight(0.f), AdditiveType(AAT_None)
-	{
-		Weights = SourceWeights;
+		PreAllocateTypeData(SourceAttributes);
 		for (int32 SourceAttributesIndex = 0; SourceAttributesIndex < SourceAttributes.Num(); ++SourceAttributesIndex)
 		{
 			const FStackAttributeContainer& CustomAttributes = *SourceAttributes[SourceAttributesIndex];
-			ProcessAttributes(CustomAttributes, SourceAttributesIndex, AttributeScriptStruct);
+			ProcessAttributes(CustomAttributes, SourceAttributesIndex);
 		}
 	}
 
-	FAttributeBlendData::FAttributeBlendData(const TArrayView<const FStackAttributeContainer* const> SourceAttributes, const float InUniformWeight, const UScriptStruct* AttributeScriptStruct) : UniformWeight(InUniformWeight), AdditiveType(AAT_None)
+	FAttributeBlendData::FAttributeBlendData(const TArrayView<const FStackAttributeContainer* const> SourceAttributes, const float InUniformWeight) : UniformWeight(InUniformWeight), AdditiveType(AAT_None)
 	{
+		PreAllocateTypeData(SourceAttributes);
 		for (int32 SourceAttributesIndex = 0; SourceAttributesIndex < SourceAttributes.Num(); ++SourceAttributesIndex)
 		{
 			const FStackAttributeContainer& CustomAttributes = *SourceAttributes[SourceAttributesIndex];
-			ProcessAttributes(CustomAttributes, SourceAttributesIndex, AttributeScriptStruct);
+			ProcessAttributes(CustomAttributes, SourceAttributesIndex);
 		}
 	}
 
-	FAttributeBlendData::FAttributeBlendData(const TArrayView<const FStackAttributeContainer* const> SourceAttributes, const float InUniformWeight, EAdditiveAnimationType InAdditiveType, const UScriptStruct* AttributeScriptStruct) : UniformWeight(InUniformWeight), AdditiveType(InAdditiveType)
+	FAttributeBlendData::FAttributeBlendData(const TArrayView<const FStackAttributeContainer* const> SourceAttributes, const float InUniformWeight, EAdditiveAnimationType InAdditiveType) : UniformWeight(InUniformWeight), AdditiveType(InAdditiveType)
 	{
+		PreAllocateTypeData(SourceAttributes);
 		for (int32 SourceAttributesIndex = 0; SourceAttributesIndex < SourceAttributes.Num(); ++SourceAttributesIndex)
 		{
 			const FStackAttributeContainer& CustomAttributes = *SourceAttributes[SourceAttributesIndex];
-			ProcessAttributes(CustomAttributes, SourceAttributesIndex, AttributeScriptStruct);
+			ProcessAttributes(CustomAttributes, SourceAttributesIndex);
 		}
 	}
 	
-	FAttributeBlendData::FAttributeBlendData(const TArrayView<const FStackAttributeContainer* const> SourceAttributes, const TMap<UE::Anim::FAttributeId, float>& InAttributeWeightOverrides,  const float InUniformWeight, EAdditiveAnimationType InAdditiveType, const UScriptStruct* AttributeScriptStruct) : UniformWeight(InUniformWeight), AdditiveType(InAdditiveType)
+	FAttributeBlendData::FAttributeBlendData(const TArrayView<const FStackAttributeContainer* const> SourceAttributes, const TMap<UE::Anim::FAttributeId, float>& InAttributeWeightOverrides, const float InUniformWeight, EAdditiveAnimationType InAdditiveType) : UniformWeight(InUniformWeight), AdditiveType(InAdditiveType)
 	{
-		AttributeWeightOverrides = InAttributeWeightOverrides;
-	
+		AttributeWeightOverrides = &InAttributeWeightOverrides;
+
+		PreAllocateTypeData(SourceAttributes);
 		for (int32 SourceAttributesIndex = 0; SourceAttributesIndex < SourceAttributes.Num(); ++SourceAttributesIndex)
 		{
 			const FStackAttributeContainer& CustomAttributes = *SourceAttributes[SourceAttributesIndex];
-			ProcessAttributes(CustomAttributes, SourceAttributesIndex, AttributeScriptStruct);
+			ProcessAttributes(CustomAttributes, SourceAttributesIndex);
 		}
 	}
 
-	FAttributeBlendData::FAttributeBlendData(const TArrayView<const FStackAttributeContainer> SourceAttributes, const TArrayView<const FPerBoneBlendWeight> InPerBoneBlendWeights, const UScriptStruct* AttributeScriptStruct) : UniformWeight(0.f), AdditiveType(AAT_None)
-	{
-		PerBoneWeights = InPerBoneBlendWeights;
-
-		for (int32 SourceAttributesIndex = 0; SourceAttributesIndex < SourceAttributes.Num(); ++SourceAttributesIndex)
-		{
-			const FStackAttributeContainer& CustomAttributes = SourceAttributes[SourceAttributesIndex];
-			ProcessAttributes(CustomAttributes, SourceAttributesIndex, AttributeScriptStruct);
-		}
-
-		HighestBoneWeightedIndices.SetNum(InPerBoneBlendWeights.Num());
-		for (int32 BoneIndex = 0; BoneIndex < HighestBoneWeightedIndices.Num(); ++BoneIndex)
-		{
-			const FPerBoneBlendWeight& Weight = InPerBoneBlendWeights[BoneIndex];
-			if (Weight.BlendWeight > .5f)
-			{
-				HighestBoneWeightedIndices[BoneIndex] = Weight.SourceIndex;
-			}
-			else
-			{
-				HighestBoneWeightedIndices[BoneIndex] = 0;
-			}
-		}
-	}
-
-	FAttributeBlendData::FAttributeBlendData(const TArrayView<const FStackAttributeContainer> SourceAttributes, TArrayView<const int32> InPerBoneInterpolationIndices, const TArrayView<const FBlendSampleData> InBlendSampleDataCache, const UScriptStruct* AttributeScriptStruct) : UniformWeight(0.f), AdditiveType(AAT_None)
+	FAttributeBlendData::FAttributeBlendData(const TConstArrayView<const FStackAttributeContainer*> SourceAttributes, TConstArrayView<int32> InPerBoneInterpolationIndices, const TConstArrayView<FBlendSampleData> InBlendSampleDataCache) : UniformWeight(0.f), AdditiveType(AAT_None)
 	{
 		PerBoneInterpolationIndices = InPerBoneInterpolationIndices;
 		BlendSampleDataCache = InBlendSampleDataCache;
+		bBoneWeighted = true;
+		NumSourceContainers = SourceAttributes.Num();
 
+		PreAllocateTypeData(SourceAttributes);
 		for (int32 SourceAttributesIndex = 0; SourceAttributesIndex < SourceAttributes.Num(); ++SourceAttributesIndex)
 		{
-			const FStackAttributeContainer& CustomAttributes = SourceAttributes[SourceAttributesIndex];
-			ProcessAttributes(CustomAttributes, SourceAttributesIndex, AttributeScriptStruct);
-		}
-	
-		HighestBoneWeightedIndices.Reserve(InPerBoneInterpolationIndices.Num());
-		for (int32 Index = 0; Index < InPerBoneInterpolationIndices.Num(); ++Index)
-		{
-			float Weight = -1.f;
-			int32 HighestIndex = INDEX_NONE;
-			for (int32 EntryIndex = 0; EntryIndex < SourceAttributes.Num(); ++EntryIndex)
-			{
-				const int32 BoneIndex = HighestBoneWeightedIndices.Num();
-				const float BoneWeight = GetBoneWeight(EntryIndex, BoneIndex);
-				if (BoneWeight > Weight)
-				{
-					Weight = BoneWeight;
-					HighestIndex = EntryIndex;
-				}
-			}
-
-			HighestBoneWeightedIndices.Add(HighestIndex);
+			const FStackAttributeContainer& CustomAttributes = *SourceAttributes[SourceAttributesIndex];
+			ProcessAttributes(CustomAttributes, SourceAttributesIndex);
 		}
 	}
 
-	FAttributeBlendData::FAttributeBlendData(const TArrayView<const FStackAttributeContainer> SourceAttributes, TArrayView<const int32> InPerBoneInterpolationIndices, const TArrayView<const FBlendSampleData> InBlendSampleDataCache, TArrayView<const int32> InBlendSampleDataCacheIndices, const UScriptStruct* AttributeScriptStruct) : UniformWeight(0.f), AdditiveType(AAT_None)
+	FAttributeBlendData::FAttributeBlendData(const TConstArrayView<const FStackAttributeContainer*> SourceAttributes, TConstArrayView<int32> InPerBoneInterpolationIndices, const TConstArrayView<FBlendSampleData> InBlendSampleDataCache, TConstArrayView<int32> InBlendSampleDataCacheIndices) : UniformWeight(0.f), AdditiveType(AAT_None)
 	{
 		PerBoneInterpolationIndices = InPerBoneInterpolationIndices;
 		BlendSampleDataCache = InBlendSampleDataCache;
 		WeightIndices = InBlendSampleDataCacheIndices;
+		bBoneWeighted = true;
+		NumSourceContainers = SourceAttributes.Num();
 
+		PreAllocateTypeData(SourceAttributes);
 		for (int32 SourceAttributesIndex = 0; SourceAttributesIndex < SourceAttributes.Num(); ++SourceAttributesIndex)
 		{
-			const FStackAttributeContainer& CustomAttributes = SourceAttributes[SourceAttributesIndex];
-			ProcessAttributes(CustomAttributes, SourceAttributesIndex, AttributeScriptStruct);
-		}
-
-		HighestBoneWeightedIndices.Reserve(InPerBoneInterpolationIndices.Num());
-		for (int32 Index = 0; Index < InPerBoneInterpolationIndices.Num(); ++Index)
-		{
-			float Weight = -1.f;
-			int32 HighestIndex = INDEX_NONE;
-			for (int32 EntryIndex = 0; EntryIndex < SourceAttributes.Num(); ++EntryIndex)
-			{
-				const int32 BoneIndex = HighestBoneWeightedIndices.Num();
-				const float BoneWeight = GetBoneWeight(EntryIndex, BoneIndex);
-				if (BoneWeight > Weight)
-				{
-					Weight = BoneWeight;
-					HighestIndex = EntryIndex;
-				}
-			}
-
-			HighestBoneWeightedIndices.Add(HighestIndex);
+			const FStackAttributeContainer& CustomAttributes = *SourceAttributes[SourceAttributesIndex];
+			ProcessAttributes(CustomAttributes, SourceAttributesIndex);
 		}
 	}
 
-	FAttributeBlendData::FAttributeBlendData(const FStackAttributeContainer& BaseAttributes, const TArrayView<const FStackAttributeContainer> SourceAttributes, const TArrayView<const FPerBoneBlendWeight> InPerBoneBlendWeights, const UScriptStruct* AttributeScriptStruct) : UniformWeight(0.f), AdditiveType(AAT_None), bPerBoneFilter(true)
+	FAttributeBlendData::FAttributeBlendData(const FStackAttributeContainer& BaseAttributes, const TConstArrayView<const FStackAttributeContainer*> SourceAttributes, const TConstArrayView<FPerBoneBlendWeight> InPerBoneBlendWeights) : UniformWeight(0.f), AdditiveType(AAT_None), bPerBoneFilter(true)
 	{
 		PerBoneWeights = InPerBoneBlendWeights;
-		ProcessAttributes(BaseAttributes, 0, AttributeScriptStruct);
+		bBoneWeighted = true;
+		NumSourceContainers = SourceAttributes.Num() + 1;
+
+		TArray<const FStackAttributeContainer*, TInlineAllocator<9>> AllContainers;
+		AllContainers.Add(&BaseAttributes);
+		AllContainers.Append(SourceAttributes.GetData(), SourceAttributes.Num());
+		PreAllocateTypeData(AllContainers);
+
+		ProcessAttributes(BaseAttributes, 0);
 
 		for (int32 SourceAttributesIndex = 0; SourceAttributesIndex < SourceAttributes.Num(); ++SourceAttributesIndex)
 		{
-			const FStackAttributeContainer& CustomAttributes = SourceAttributes[SourceAttributesIndex];
-			ProcessAttributes(CustomAttributes, SourceAttributesIndex + 1, AttributeScriptStruct);
-		}
-
-		HighestBoneWeightedIndices.Reserve(InPerBoneBlendWeights.Num());
-		for (const FPerBoneBlendWeight& BoneWeight : InPerBoneBlendWeights)
-		{
-			// First input takes precedence with equal weighting
-			if (BoneWeight.BlendWeight > 0.5f)
-			{
-				HighestBoneWeightedIndices.Add(BoneWeight.SourceIndex + 1);
-			}
-			else
-			{
-				HighestBoneWeightedIndices.Add(0);
-			}
+			const FStackAttributeContainer& CustomAttributes = *SourceAttributes[SourceAttributesIndex];
+			ProcessAttributes(CustomAttributes, SourceAttributesIndex + 1);
 		}
 	}
 
-	FAttributeBlendData::FAttributeBlendData(const FStackAttributeContainer& SourceAttributes1, const FStackAttributeContainer& SourceAttributes2, const TArrayView<const float> WeightsOfSource2, const UScriptStruct* AttributeScriptStruct) : UniformWeight(0.f), AdditiveType(AAT_None)
+	FAttributeBlendData::FAttributeBlendData(const FStackAttributeContainer& SourceAttributes1, const FStackAttributeContainer& SourceAttributes2, const TConstArrayView<float> WeightsOfSource2) : UniformWeight(0.f), AdditiveType(AAT_None)
 	{
 		Weights = WeightsOfSource2;
+		bBoneWeighted = true;
+		NumSourceContainers = 2;
 
-		HighestBoneWeightedIndices.Reserve(WeightsOfSource2.Num());
-		for (const float& BoneWeight : WeightsOfSource2)
-		{
-			// First input takes precedence with equal weighting
-			if (BoneWeight > 0.5f)
-			{
-				HighestBoneWeightedIndices.Add(1);
-			}
-			else
-			{
-				HighestBoneWeightedIndices.Add(0);
-			}
-		}
+		const FStackAttributeContainer* BothContainers[] = { &SourceAttributes1, &SourceAttributes2 };
+		PreAllocateTypeData(BothContainers);
 
-		ProcessAttributes(SourceAttributes1, 0, AttributeScriptStruct);
-		ProcessAttributes(SourceAttributes2, 1, AttributeScriptStruct);
+		ProcessAttributes(SourceAttributes1, 0);
+		ProcessAttributes(SourceAttributes2, 1);
 	}
 
-	FAttributeBlendData::FAttributeBlendData(const TArrayView<const FStackAttributeContainer> SourceAttributes, const TArrayView<const float> SourceWeights, const TArrayView<const int32> SourceWeightsIndices, const UScriptStruct* AttributeScriptStruct) : UniformWeight(0.f), AdditiveType(AAT_None)
+	FAttributeBlendData::FAttributeBlendData(const TConstArrayView<const FStackAttributeContainer*> SourceAttributes, const TConstArrayView<float> SourceWeights, const TConstArrayView<int32> SourceWeightsIndices) : UniformWeight(0.f), AdditiveType(AAT_None)
 	{
 		Weights = SourceWeights;
 		WeightIndices = SourceWeightsIndices;
 
+		PreAllocateTypeData(SourceAttributes);
 		for (int32 SourceAttributesIndex = 0; SourceAttributesIndex < SourceAttributes.Num(); ++SourceAttributesIndex)
 		{
-			const FStackAttributeContainer& CustomAttributes = SourceAttributes[SourceAttributesIndex];
-			ProcessAttributes(CustomAttributes, SourceAttributesIndex, AttributeScriptStruct);
+			const FStackAttributeContainer& CustomAttributes = *SourceAttributes[SourceAttributesIndex];
+			ProcessAttributes(CustomAttributes, SourceAttributesIndex);
 		}
 	}
 
-	void FAttributeBlendData::ProcessAttributes(const FStackAttributeContainer& AttributeContainers, int32 SourceAttributesIndex, const UScriptStruct* AttributeScriptStruct)
+	void FAttributeBlendData::PreAllocateTypeData(TArrayView<const FStackAttributeContainer* const> SourceAttributes)
 	{
-		auto FindExistingUniqueAttribute = [this](const FAttributeId& Identifier)
+		// Pre-allocate arrays according to maximum potential entries needed
+		TArray<int32, TInlineAllocator<8>> TotalCounts;
+		for (const FStackAttributeContainer* Container : SourceAttributes)
 		{
-			return UniqueAttributes.IndexOfByPredicate([Identifier](const FUniqueAttribute& Attribute)
+			const TConstArrayView<TWeakObjectPtr<UScriptStruct>> ContainerTypes = Container->GetUniqueTypesView();
+			for (int32 TypeIndex = 0; TypeIndex < ContainerTypes.Num(); ++TypeIndex)
 			{
-				return *Attribute.Identifier == Identifier;
-			});
-		};
+				// TotalCounts grows in lockstep with PerTypeData, indexed alike
+				const int32 TypeDataIndex = FindOrAddTypeDataIndex(ContainerTypes[TypeIndex].Get());
+				if (TypeDataIndex == TotalCounts.Num())
+				{
+					TotalCounts.Add(0);
+				}
+				TotalCounts[TypeDataIndex] += Container->GetIdentifiers(TypeIndex).Num();
+			}
+		}
 
-		auto FindExistingAttributeSet = [this](const FAttributeId& Identifier)
+		for (int32 TypeDataIndex = 0; TypeDataIndex < PerTypeData.Num(); ++TypeDataIndex)
 		{
-			return AttributeSets.IndexOfByPredicate([Identifier](const FAttributeSet& AttributeSet)
-			{
-				return *AttributeSet.Identifier == Identifier;
-			});
-		};
+			// Upper bound: every attribute lands as a unique; overlapping entries migrate into sets, which are left to grow on demand
+			PerTypeData[TypeDataIndex].UniqueAttributes.Reserve(TotalCounts[TypeDataIndex]);
+		}
+	}
+
+	const IAttributeBlendOperator& FAttributeBlendData::GetActiveTypeOperator() const
+	{
+		const IAttributeBlendOperator* TypeOperator = AttributeTypes::GetTypeOperator(GetActiveTypeData().Type);
+		checkf(TypeOperator, TEXT("Missing blend operator for attribute type %s"), *GetActiveTypeData().Type->GetName());
+		return *TypeOperator;
+	}
+
+	void FAttributeBlendData::ProcessAttributes(const FStackAttributeContainer& AttributeContainer, int32 SourceAttributesIndex)
+	{
+		// Typeless containers are the common case
+		if (!AttributeContainer.ContainsTypes())
+		{
+			return;
+		}
 
 		auto AddAttributeToSet = [this](FAttributeSet& AttributeSet, const uint8* DataPtr, int32 WeightIndex)
 		{
-			AttributeSet.DataPtrs.Add(DataPtr);
-			AttributeSet.WeightIndices.Add(WeightIndex);
+			AttributeSet.Entries.Add({ DataPtr, WeightIndex });
 
 			// Only track highest-weighted container when using container-level weights (not per-bone)
 			if (HasContainerWeights())
@@ -236,59 +182,73 @@ namespace UE { namespace Anim {
 				if (Weight > AttributeSet.HighestWeight)
 				{
 					AttributeSet.HighestWeight = Weight;
-					AttributeSet.HighestWeightedIndex = AttributeSet.DataPtrs.Num() - 1;
+					AttributeSet.HighestWeightedIndex = AttributeSet.Entries.Num() - 1;
 				}
 			}
 		};
 
 		const int32 WeightIndex = SourceAttributesIndex;
-		const int32 TypeIndex = AttributeContainers.FindTypeIndex(AttributeScriptStruct);
-		if (TypeIndex != INDEX_NONE)
+		const TConstArrayView<TWeakObjectPtr<UScriptStruct>> ContainerTypes = AttributeContainer.GetUniqueTypesView();
+		for (int32 TypeIndex = 0; TypeIndex < ContainerTypes.Num(); ++TypeIndex)
 		{
-			const TConstArrayView<TWrappedAttribute<FAnimStackAllocator>> ValuesArray = AttributeContainers.GetValues(TypeIndex);
-			const TConstArrayView<FAttributeId> AttributeIdentifiers = AttributeContainers.GetKeys(TypeIndex);
-			
+			FPerTypeData& TypeData = FindOrAddTypeData(ContainerTypes[TypeIndex].Get());
+
+			TConstArrayView<FAttributeReference> ValuesArray = AttributeContainer.GetValuesView(TypeIndex);
+			TConstArrayView<FAttributeId> AttributeIdentifiers = AttributeContainer.GetIdentifiers(TypeIndex);
+			TConstArrayView<uint32> AttributeIdentifierHashes = AttributeContainer.GetIdentifierHashes(TypeIndex);
+
+			// First container to contribute this type: nothing to overlap with, and one container cannot repeat identifiers - append all as uniques scan-free
+			if (TypeData.AttributeSets.IsEmpty() && TypeData.UniqueAttributes.IsEmpty())
+			{
+				TypeData.UniqueAttributes.Reserve(AttributeIdentifiers.Num());
+				for (int32 AttributeIndex = 0; AttributeIndex < AttributeIdentifiers.Num(); ++AttributeIndex)
+				{
+					FUniqueAttribute& NewUniqueAttribute = TypeData.UniqueAttributes.AddDefaulted_GetRef();
+					NewUniqueAttribute.Identifier = &AttributeIdentifiers[AttributeIndex];
+					NewUniqueAttribute.IdentifierHash = &AttributeIdentifierHashes[AttributeIndex];
+					NewUniqueAttribute.WeightIndex = WeightIndex;
+					NewUniqueAttribute.DataPtr = ValuesArray[AttributeIndex].GetPtr<uint8>();
+				}
+
+				continue;
+			}
+
 			for (int32 AttributeIndex = 0; AttributeIndex < AttributeIdentifiers.Num(); ++AttributeIndex)
 			{
 				const FAttributeId& AttributeIdentifier = AttributeIdentifiers[AttributeIndex];
-				const int32 ExistingAttributeSetIndex = FindExistingAttributeSet(AttributeIdentifier);
+				const uint32& AttributeIdentifierHash = AttributeIdentifierHashes[AttributeIndex];
 
-				if (ExistingAttributeSetIndex != INDEX_NONE)
+				// Hash first, identifier on the hit: two identifiers that collide must not be grouped into one set
+				const auto MatchesIdentifier = [&AttributeIdentifier, AttributeIdentifierHash](const auto& Element) { return *Element.IdentifierHash == AttributeIdentifierHash && *Element.Identifier == AttributeIdentifier; };
+				if (FAttributeSet* ExistingSet = TypeData.AttributeSets.FindByPredicate(MatchesIdentifier))
 				{
-					// Add entry to the set
-					FAttributeSet& ExistingSet = AttributeSets[ExistingAttributeSetIndex];
-					AddAttributeToSet(ExistingSet, ValuesArray[AttributeIndex].GetPtr<uint8>(), WeightIndex);
+					// Add entry to the existing set
+					AddAttributeToSet(*ExistingSet, ValuesArray[AttributeIndex].GetPtr<uint8>(), WeightIndex);
+				}
+				else if (FUniqueAttribute* ExistingUnique = TypeData.UniqueAttributes.FindByPredicate(MatchesIdentifier))
+				{
+					// Promote unique to a set: copy by value, the remove below reorders the array
+					const FUniqueAttribute ExistingUniqueAttribute = *ExistingUnique;
+					TypeData.UniqueAttributes.RemoveAtSwap(UE_PTRDIFF_TO_INT32(ExistingUnique - TypeData.UniqueAttributes.GetData()), EAllowShrinking::No);
+
+					FAttributeSet& AttributeSet = TypeData.AttributeSets.AddDefaulted_GetRef();
+					AttributeSet.Identifier = &AttributeIdentifier;
+					AttributeSet.IdentifierHash = &AttributeIdentifierHash;
+					AttributeSet.HighestWeight = -1.f;
+					AttributeSet.HighestWeightedIndex = -1;
+
+					// Add existing data then new data
+					AddAttributeToSet(AttributeSet, ExistingUniqueAttribute.DataPtr, ExistingUniqueAttribute.WeightIndex);
+					AddAttributeToSet(AttributeSet, ValuesArray[AttributeIndex].GetPtr<uint8>(), WeightIndex);
 				}
 				else
 				{
-					const int32 ExistingUniqueAttributeIndex = FindExistingUniqueAttribute(AttributeIdentifier);
-					if (ExistingUniqueAttributeIndex != INDEX_NONE)
-					{
-						// Need to create a set
-						const FUniqueAttribute& ExistingUniqueAttribute = UniqueAttributes[ExistingUniqueAttributeIndex];
-
-						FAttributeSet& AttributeSet = AttributeSets.AddZeroed_GetRef();
-						AttributeSet.Identifier = &AttributeIdentifier;
-						AttributeSet.HighestWeight = -1.f;
-						AttributeSet.HighestWeightedIndex = -1;
-
-						// Add existing data
-						AddAttributeToSet(AttributeSet, ExistingUniqueAttribute.DataPtr, ExistingUniqueAttribute.WeightIndex);
-
-						// Add new data
-						AddAttributeToSet(AttributeSet, ValuesArray[AttributeIndex].GetPtr<uint8>(), WeightIndex);
-
-						// Remove as a unique attribute
-						UniqueAttributes.RemoveAtSwap(ExistingUniqueAttributeIndex);
-					}
-					else
-					{
-						// Create a unique attribute
-						FUniqueAttribute& NewUniqueAttribute = UniqueAttributes.AddZeroed_GetRef();
-						NewUniqueAttribute.Identifier = &AttributeIdentifier;
-						NewUniqueAttribute.WeightIndex = WeightIndex;
-						NewUniqueAttribute.DataPtr = ValuesArray[AttributeIndex].GetPtr<uint8>();
-					}
+					// Create a unique attribute
+					FUniqueAttribute& NewUniqueAttribute = TypeData.UniqueAttributes.AddDefaulted_GetRef();
+					NewUniqueAttribute.Identifier = &AttributeIdentifier;
+					NewUniqueAttribute.IdentifierHash = &AttributeIdentifierHash;
+					NewUniqueAttribute.WeightIndex = WeightIndex;
+					NewUniqueAttribute.DataPtr = ValuesArray[AttributeIndex].GetPtr<uint8>();
 				}
 			}
 		}
@@ -369,10 +329,10 @@ namespace UE { namespace Anim {
 
 	bool FAttributeBlendData::HasBoneWeights() const
 	{
-		return HighestBoneWeightedIndices.Num() > 0;
+		return bBoneWeighted;
 	}
 	bool FAttributeBlendData::HasContainerWeights() const
 	{
-		return HighestBoneWeightedIndices.Num() == 0;
+		return !bBoneWeighted;
 	}
 }}
