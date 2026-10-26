@@ -28,6 +28,9 @@ public:
 
 	void RunBuilderTests();
 	void RunAccessibilityTests();
+	void RunDerivedDataParityTests();
+	void RunScopedAncestorParityTests();
+	void RunSharedPathAcrossBuildersTests();
 	void RunEpicInternalScopeTests();
 	void RunArchiveSerializationTests();
 	void RunBatchAppendDependencyOrderTests();
@@ -1042,6 +1045,529 @@ void FVersePathRegistryTestsBase::RunAccessibilityTests()
 				}
 			}
 		}
+	}
+}
+
+
+void FVersePathRegistryTestsBase::RunDerivedDataParityTests()
+{
+	using namespace UE::VersePathRegistry;
+	using namespace UE::Core;
+
+	FVersePathRegistry Registry;
+
+	auto Add = [](FRegistryBuilder& Builder, const TCHAR* Path, const TCHAR* Parent, EPathKind Kind, FStrongVersePath Super = {})
+	{
+		FRegistryBuilder::FPathDesc Desc;
+		Desc.Path = FStrongVersePath(Path);
+		if (Parent) { Desc.Parent = FStrongVersePath(Parent); }
+		Desc.Kind = Kind;
+		Desc.ReadAccess = EAccess::Internal;
+		if (Super.IsValidHandle()) { Desc.ClassSuper = Super; }
+		TestTrue(TEXT("parity path registers"), Builder.RegisterPath(Desc));
+	};
+
+	// A varied hierarchy: nested modules, a class with data/function members, an interface with a member
+	// (exercises "scope walk stops at Interface"), a subclass with a super, and data directly under a module
+	// (exercises "no enclosing class/interface -> Null").
+	auto PopulateVariedPaths = [&Add](FRegistryBuilder& Builder)
+	{
+		Add(Builder, TEXT("/verse.org"), nullptr, EPathKind::Module);
+		Add(Builder, TEXT("/verse.org/M"), TEXT("/verse.org"), EPathKind::Module);
+		Add(Builder, TEXT("/verse.org/M/N"), TEXT("/verse.org/M"), EPathKind::Module);
+		Add(Builder, TEXT("/verse.org/M/N/Base"), TEXT("/verse.org/M/N"), EPathKind::Class);
+		Add(Builder, TEXT("/verse.org/M/N/Base/field"), TEXT("/verse.org/M/N/Base"), EPathKind::Data);
+		Add(Builder, TEXT("/verse.org/M/N/Base/fn"), TEXT("/verse.org/M/N/Base"), EPathKind::Function);
+		Add(Builder, TEXT("/verse.org/M/N/Iface"), TEXT("/verse.org/M/N"), EPathKind::Interface);
+		Add(Builder, TEXT("/verse.org/M/N/Iface/imethod"), TEXT("/verse.org/M/N/Iface"), EPathKind::Function);
+		Add(Builder, TEXT("/verse.org/M/N/Sub"), TEXT("/verse.org/M/N"), EPathKind::Class, FStrongVersePath(TEXT("/verse.org/M/N/Base")));
+		Add(Builder, TEXT("/verse.org/M/topData"), TEXT("/verse.org/M"), EPathKind::Data);
+	};
+
+	auto CheckParity = [](FVersePathRegistry& Reg)
+	{
+		// Guard against a silently-empty registry making the parity loop vacuous.
+		TestTrue(TEXT("registry is non-empty"), Reg.Num() > 0);
+
+		// For every live index, the baked lookups must equal the raw parent-chain walks.
+		for (const TPair<UE::Core::FStrongVersePath, uint32>& Pair : Reg.PathToPathDataIndex)
+		{
+			const uint32 Index = Pair.Value;
+			TestEqual(TEXT("baked module index matches raw walk"),
+				Reg.GetModuleNoLock(Index), Reg.GetModuleRawNoLock(Index));
+			TestEqual(TEXT("baked scope class/interface index matches raw walk"),
+				Reg.GetScopeClassOrInterfaceNoLock(Index), Reg.GetScopeClassOrInterfaceRawNoLock(Index));
+		}
+	};
+
+	// Initial registration.
+	FRegistryBuilder Builder(TEXT("ParityPackage"));
+	PopulateVariedPaths(Builder);
+	Registry.RegisterPackagePaths(Builder);
+	CheckParity(Registry);
+
+	// Unregister frees every slot, then a second package re-registers the same hierarchy so its paths
+	// reuse the recycled FreeList indices. The bake must still produce indices identical to the raw walk.
+	Registry.UnregisterPackagePaths(TEXT("ParityPackage"));
+	FRegistryBuilder Builder2(TEXT("ParityPackage2"));
+	PopulateVariedPaths(Builder2);
+	Registry.RegisterPackagePaths(Builder2);
+	CheckParity(Registry);
+
+	// -----------------------------------------------------------------------------------------------------------------
+	// Incremental-bake affected-set coverage.
+	//
+	// Each of the following re-registers (of the same package, so they reconcile rather than rebuild) exercises a
+	// distinct affected-set path through the incremental bake, and after each one the baked arrays must still equal the
+	// raw walks for every live index. These cases are the correctness gate for making BakeDerivedData incremental:
+	//   (b) add a child under an existing class  -> AddedHandles non-empty (bake the added node's subtree).
+	//   (c) change a path's kind                 -> UpdatedHandles (re-bake the subtree: an unchanged descendant's baked
+	//                                               module/scope changes because its ancestor's kind changed).
+	//   (d) change a path's parent (move subtree)-> UpdatedHandles (moved node) + AddedHandles (new parent): descendants'
+	//                                               baked module changes even though they are themselves unchanged.
+	//   (e) cull a subtree                       -> RemovedHandlesToPath non-empty (culled indices baked to Null).
+	//
+	// A fresh registry per case keeps each affected-set in isolation so a parity failure points at exactly one path.
+
+	// Base hierarchy shared by (b)-(e): nested modules, a class C with data+function members (the subtree we mutate),
+	// an interface with a member, and data directly under a module.
+	auto PopulateBase = [&Add](FRegistryBuilder& Builder)
+	{
+		Add(Builder, TEXT("/e"), nullptr, EPathKind::Module);
+		Add(Builder, TEXT("/e/A"), TEXT("/e"), EPathKind::Module);
+		Add(Builder, TEXT("/e/A/B"), TEXT("/e/A"), EPathKind::Module);
+		Add(Builder, TEXT("/e/A/B/C"), TEXT("/e/A/B"), EPathKind::Class);
+		Add(Builder, TEXT("/e/A/B/C/d"), TEXT("/e/A/B/C"), EPathKind::Data);
+		Add(Builder, TEXT("/e/A/B/C/f"), TEXT("/e/A/B/C"), EPathKind::Function);
+		Add(Builder, TEXT("/e/A/B/I"), TEXT("/e/A/B"), EPathKind::Interface);
+		Add(Builder, TEXT("/e/A/B/I/m"), TEXT("/e/A/B/I"), EPathKind::Function);
+		Add(Builder, TEXT("/e/A/other"), TEXT("/e/A"), EPathKind::Data);
+	};
+
+	// (b) Re-register the base plus one new data child under the existing class C.
+	{
+		FVersePathRegistry Reg;
+		FRegistryBuilder B0(TEXT("Evolve"));
+		PopulateBase(B0);
+		Reg.RegisterPackagePaths(B0);
+		CheckParity(Reg);
+
+		FRegistryBuilder B1(TEXT("Evolve"));
+		PopulateBase(B1);
+		Add(B1, TEXT("/e/A/B/C/d2"), TEXT("/e/A/B/C"), EPathKind::Data);
+		Reg.RegisterPackagePaths(B1);
+		CheckParity(Reg);
+	}
+
+	// (c) Re-register with class C flipped to a Module, keeping its children. The children (d, f) are themselves
+	// unchanged, but their baked module (and scope class/interface) change because C's kind changed -- so the whole
+	// subtree of the updated node must be re-baked, not just the node itself.
+	{
+		FVersePathRegistry Reg;
+		FRegistryBuilder B0(TEXT("Evolve"));
+		PopulateBase(B0);
+		Reg.RegisterPackagePaths(B0);
+		CheckParity(Reg);
+
+		FRegistryBuilder B1(TEXT("Evolve"));
+		Add(B1, TEXT("/e"), nullptr, EPathKind::Module);
+		Add(B1, TEXT("/e/A"), TEXT("/e"), EPathKind::Module);
+		Add(B1, TEXT("/e/A/B"), TEXT("/e/A"), EPathKind::Module);
+		Add(B1, TEXT("/e/A/B/C"), TEXT("/e/A/B"), EPathKind::Module); // Class -> Module
+		Add(B1, TEXT("/e/A/B/C/d"), TEXT("/e/A/B/C"), EPathKind::Data);
+		Add(B1, TEXT("/e/A/B/C/f"), TEXT("/e/A/B/C"), EPathKind::Function);
+		Add(B1, TEXT("/e/A/B/I"), TEXT("/e/A/B"), EPathKind::Interface);
+		Add(B1, TEXT("/e/A/B/I/m"), TEXT("/e/A/B/I"), EPathKind::Function);
+		Add(B1, TEXT("/e/A/other"), TEXT("/e/A"), EPathKind::Data);
+		Reg.RegisterPackagePaths(B1);
+		CheckParity(Reg);
+	}
+
+	// (d) Re-register moving class C (with its children) from under /e/A/B to a brand-new module /e/A/D. C is updated
+	// (parent changed) and D is added: C's descendants (d, f) are unchanged yet their baked module moves from B to D.
+	{
+		FVersePathRegistry Reg;
+		FRegistryBuilder B0(TEXT("Evolve"));
+		PopulateBase(B0);
+		Reg.RegisterPackagePaths(B0);
+		CheckParity(Reg);
+
+		FRegistryBuilder B1(TEXT("Evolve"));
+		Add(B1, TEXT("/e"), nullptr, EPathKind::Module);
+		Add(B1, TEXT("/e/A"), TEXT("/e"), EPathKind::Module);
+		Add(B1, TEXT("/e/A/B"), TEXT("/e/A"), EPathKind::Module);
+		Add(B1, TEXT("/e/A/D"), TEXT("/e/A"), EPathKind::Module);      // new parent
+		Add(B1, TEXT("/e/A/B/C"), TEXT("/e/A/D"), EPathKind::Class);   // C moved under D
+		Add(B1, TEXT("/e/A/B/C/d"), TEXT("/e/A/B/C"), EPathKind::Data);
+		Add(B1, TEXT("/e/A/B/C/f"), TEXT("/e/A/B/C"), EPathKind::Function);
+		Add(B1, TEXT("/e/A/B/I"), TEXT("/e/A/B"), EPathKind::Interface);
+		Add(B1, TEXT("/e/A/B/I/m"), TEXT("/e/A/B/I"), EPathKind::Function);
+		Add(B1, TEXT("/e/A/other"), TEXT("/e/A"), EPathKind::Data);
+		Reg.RegisterPackagePaths(B1);
+		CheckParity(Reg);
+	}
+
+	// (e) Re-register omitting the whole class-C subtree (C, d, f are culled). The culled indices must be baked to Null
+	// and every surviving live index must still match its raw walk.
+	{
+		FVersePathRegistry Reg;
+		FRegistryBuilder B0(TEXT("Evolve"));
+		PopulateBase(B0);
+		Reg.RegisterPackagePaths(B0);
+		CheckParity(Reg);
+
+		FRegistryBuilder B1(TEXT("Evolve"));
+		Add(B1, TEXT("/e"), nullptr, EPathKind::Module);
+		Add(B1, TEXT("/e/A"), TEXT("/e"), EPathKind::Module);
+		Add(B1, TEXT("/e/A/B"), TEXT("/e/A"), EPathKind::Module);
+		Add(B1, TEXT("/e/A/B/I"), TEXT("/e/A/B"), EPathKind::Interface);
+		Add(B1, TEXT("/e/A/B/I/m"), TEXT("/e/A/B/I"), EPathKind::Function);
+		Add(B1, TEXT("/e/A/other"), TEXT("/e/A"), EPathKind::Data);
+		Reg.RegisterPackagePaths(B1);
+		CheckParity(Reg);
+	}
+
+	// (f) Reference-counted-module orphan survivor. This is the one path through a cull that mutates a survivor that is
+	// neither added nor updated: a shared module can outlive a freed ancestor. It is why a cull must take the full bake.
+	//   - P1 registers modules /A and /A/B.
+	//   - P2 registers /A/B (as a module, parent /A) plus a class /A/B/C under it. Now /A is referenced only by {P1} while
+	//     /A/B is referenced by {P1, P2}.
+	//   - Re-registering P1 as an empty builder culls P1's contributions: /A loses its last referencer and is removed, but
+	//     /A/B survives (P2 still references it) with its parent handle now pointing at the freed /A slot.
+	// The crux: parity (baked == raw) must still hold for every live index -- in particular the orphaned survivor /A/B,
+	// whose scope-class/interface raw walk steps onto the freed /A -- and access checks on the survivor must still work.
+	// In practice this can't happen due to how compilation works, however we should ensure the registry is resilient 
+	// to this case out of caution.
+	{
+		FVersePathRegistry Reg;
+
+		FRegistryBuilder P1(TEXT("OrphanP1"));
+		Add(P1, TEXT("/A"), nullptr, EPathKind::Module);
+		Add(P1, TEXT("/A/B"), TEXT("/A"), EPathKind::Module);
+		Reg.RegisterPackagePaths(P1);
+		CheckParity(Reg);
+
+		FRegistryBuilder P2(TEXT("OrphanP2"));
+		Add(P2, TEXT("/A/B"), TEXT("/A"), EPathKind::Module);
+		{
+			// A constructable public class under /A/B so CanRead/CanConstruct have something meaningful to resolve.
+			FRegistryBuilder::FPathDesc Desc;
+			Desc.Path = FStrongVersePath(TEXT("/A/B/C"));
+			Desc.Parent = FStrongVersePath(TEXT("/A/B"));
+			Desc.Kind = EPathKind::Class;
+			Desc.ReadAccess = EAccess::Public;
+			Desc.ConstructorAccess = EAccess::Public;
+			TestTrue(TEXT("orphan class registers"), P2.RegisterPath(Desc));
+		}
+		Reg.RegisterPackagePaths(P2);
+		CheckParity(Reg);
+
+		const FPathHandle H_AB = Reg.FindPath(FStrongVersePath(TEXT("/A/B")));
+		const FPathHandle H_C = Reg.FindPath(FStrongVersePath(TEXT("/A/B/C")));
+		TestFalse(TEXT("/A/B registered"), H_AB.IsNull());
+		TestFalse(TEXT("/A/B/C registered"), H_C.IsNull());
+
+		// Re-register P1 empty -> culls /A (last referencer) and recurses; /A/B survives via P2's reference.
+		FRegistryBuilder P1Empty(TEXT("OrphanP1"));
+		Reg.RegisterPackagePaths(P1Empty);
+
+		// /A is gone; /A/B and /A/B/C survive as an orphaned subtree whose top module's parent handle is now freed.
+		TestTrue(TEXT("/A culled (last referencer removed)"), Reg.FindPath(FStrongVersePath(TEXT("/A"))).IsNull());
+		TestFalse(TEXT("/A/B survives the cull"), Reg.FindPath(FStrongVersePath(TEXT("/A/B"))).IsNull());
+		TestFalse(TEXT("/A/B/C survives the cull"), Reg.FindPath(FStrongVersePath(TEXT("/A/B/C"))).IsNull());
+
+		// The crux assertion: baked == raw for every live index after the orphan-producing cull.
+		CheckParity(Reg);
+
+		// Access checks on the orphaned survivor still resolve correctly.
+		TestTrue(TEXT("orphan module can read its own public class"),
+			Reg.CanRead(FStrongVersePath(TEXT("/A/B")), FStrongVersePath(TEXT("/A/B/C"))));
+		TestTrue(TEXT("orphan module can construct its own public class"),
+			Reg.CanConstruct(FStrongVersePath(TEXT("/A/B")), FStrongVersePath(TEXT("/A/B/C"))));
+	}
+}
+
+
+void FVersePathRegistryTestsBase::RunScopedAncestorParityTests()
+{
+	using namespace UE::VersePathRegistry;
+	using namespace UE::Core;
+
+	// Flexible adder: lets a path declare Scoped in Read and/or Constructor access, with the matching scope lists, so the
+	// test can exercise the "any scoped access type" coarseness of the baked flag (Read-scoped and Ctor-scoped ancestors).
+	auto Add = [](FRegistryBuilder& Builder, const TCHAR* Path, const TCHAR* Parent, EPathKind Kind,
+		EAccess Read = EAccess::Internal, EAccess Ctor = EAccess::Internal,
+		TArray<FStrongVersePath> ReadScopes = {}, TArray<FStrongVersePath> CtorScopes = {},
+		EAccess Write = EAccess::Private)
+	{
+		FRegistryBuilder::FPathDesc Desc;
+		Desc.Path = FStrongVersePath(Path);
+		if (Parent) { Desc.Parent = FStrongVersePath(Parent); }
+		Desc.Kind = Kind;
+		Desc.ReadAccess = Read;
+		Desc.WriteAccess = Write;
+		Desc.ConstructorAccess = Ctor;
+		Desc.ReadScopeAccessPaths = MoveTemp(ReadScopes);
+		Desc.ConstructorScopeAccessPaths = MoveTemp(CtorScopes);
+		TestTrue(TEXT("scoped-ancestor parity path registers"), Builder.RegisterPath(Desc));
+	};
+
+	// Verifies, for every live index, that the baked BakedHasScopedAncestor flag equals the raw strict-ancestor walk, and
+	// that the raw walk itself equals an independant ancestor-set oracle (collect strict ancestors first, then test the
+	// predicate -- structurally distinct from the raw early-return walk). Also asserts the flag is non-vacuous both ways.
+	auto CheckScopedAncestorParity = [this](FVersePathRegistry& Reg)
+	{
+		TestTrue(TEXT("scoped-ancestor registry is non-empty"), Reg.Num() > 0);
+
+		auto OracleHasScopedAncestor = [&Reg](uint32 Index)
+		{
+			// Collect the full strict-ancestor set (bounded by handle validity, matching the production walk), then test.
+			TArray<uint32> Ancestors;
+			TSet<uint32> Seen;
+			FPathHandle H = Reg.PathDatas[Index].Parent;
+			while (Reg.IsValidHandleNoLock(H) && !Seen.Contains(H.Index))
+			{
+				Seen.Add(H.Index);
+				Ancestors.Add(H.Index);
+				H = Reg.PathDatas[H.Index].Parent;
+			}
+			for (const uint32 A : Ancestors)
+			{
+				const FPathData& D = Reg.PathDatas[A];
+				if (D.ReadAccess == EAccess::Scoped || D.WriteAccess == EAccess::Scoped || D.ConstructorAccess == EAccess::Scoped)
+				{
+					return true;
+				}
+			}
+			return false;
+		};
+
+		bool bAnyTrue = false;
+		bool bAnyFalse = false;
+		for (const TPair<UE::Core::FStrongVersePath, uint32>& Pair : Reg.PathToPathDataIndex)
+		{
+			const uint32 Index = Pair.Value;
+			const bool bRaw = Reg.HasScopedAncestorRawNoLock(Index);
+			TestTrue(TEXT("raw scoped-ancestor flag matches independent oracle"), bRaw == OracleHasScopedAncestor(Index));
+			TestTrue(TEXT("baked scoped-ancestor flag matches raw walk"), Reg.BakedHasScopedAncestor[Index] == bRaw);
+			bAnyTrue |= bRaw;
+			bAnyFalse |= !bRaw;
+		}
+		// Guard against a degenerate forest making either side of the flag vacuous.
+		TestTrue(TEXT("some live node has a scoped ancestor"), bAnyTrue);
+		TestTrue(TEXT("some live node has no scoped ancestor"), bAnyFalse);
+	};
+
+	// Base forest. Depths and access types are varied: a Read-scoped class with internal descendants, a Ctor-scoped class
+	// with internal descendants (exercises the "any access type" coarseness), branches with NO scoped node at all, and a
+	// dedicated reference-site module /g/Ref that the scoped grants name.
+	auto PopulateBase = [&Add](FRegistryBuilder& Builder)
+	{
+		Add(Builder, TEXT("/g"), nullptr, EPathKind::Module);
+		Add(Builder, TEXT("/g/Ref"), TEXT("/g"), EPathKind::Module);
+		Add(Builder, TEXT("/g/Ref/fn"), TEXT("/g/Ref"), EPathKind::Function);
+		// A branch with no scoped node anywhere (every node's flag must be false).
+		Add(Builder, TEXT("/g/NoScope"), TEXT("/g"), EPathKind::Module);
+		Add(Builder, TEXT("/g/NoScope/A"), TEXT("/g/NoScope"), EPathKind::Class);
+		Add(Builder, TEXT("/g/NoScope/A/m"), TEXT("/g/NoScope/A"), EPathKind::Data);
+		// Read-scoped class deep under internal modules; its descendants have a scoped ancestor, it itself does not.
+		Add(Builder, TEXT("/g/Deep"), TEXT("/g"), EPathKind::Module);
+		Add(Builder, TEXT("/g/Deep/S"), TEXT("/g/Deep"), EPathKind::Class, EAccess::Scoped, EAccess::Internal,
+			{ FStrongVersePath(TEXT("/g/Ref")) });
+		Add(Builder, TEXT("/g/Deep/S/d"), TEXT("/g/Deep/S"), EPathKind::Data);
+		Add(Builder, TEXT("/g/Deep/S/g2"), TEXT("/g/Deep/S"), EPathKind::Function);
+		// Constructor-scoped class; its descendants have a scoped ancestor via a NON-Read access type.
+		Add(Builder, TEXT("/g/Ctor"), TEXT("/g"), EPathKind::Module);
+		Add(Builder, TEXT("/g/Ctor/K"), TEXT("/g/Ctor"), EPathKind::Class, EAccess::Public, EAccess::Scoped,
+			{}, { FStrongVersePath(TEXT("/g/Ref")) });
+		Add(Builder, TEXT("/g/Ctor/K/inner"), TEXT("/g/Ctor/K"), EPathKind::Class, EAccess::Public);
+		Add(Builder, TEXT("/g/Ctor/K/inner/x"), TEXT("/g/Ctor/K/inner"), EPathKind::Data);
+		// Write-scoped class; its descendant has a scoped ancestor via the WRITE access type (exercises the Write branch of
+		// the scoped-ancestor flag/oracle). ReadAccess=Public keeps write no more visible than read.
+		Add(Builder, TEXT("/g/Write"), TEXT("/g"), EPathKind::Module);
+		Add(Builder, TEXT("/g/Write/W"), TEXT("/g/Write"), EPathKind::Class, EAccess::Public, EAccess::Internal,
+			{}, {}, EAccess::Scoped);
+		Add(Builder, TEXT("/g/Write/W/w"), TEXT("/g/Write/W"), EPathKind::Data);
+		// Another no-scope branch (kept across mutations so bAnyFalse stays satisfied).
+		Add(Builder, TEXT("/g/Plain"), TEXT("/g"), EPathKind::Module);
+		Add(Builder, TEXT("/g/Plain/P"), TEXT("/g/Plain"), EPathKind::Class);
+		Add(Builder, TEXT("/g/Plain/P/q"), TEXT("/g/Plain/P"), EPathKind::Data);
+	};
+
+	// Initial registration.
+	FVersePathRegistry Registry;
+	FRegistryBuilder Builder(TEXT("ScopedAncestorPkg"));
+	PopulateBase(Builder);
+	Registry.RegisterPackagePaths(Builder);
+	CheckScopedAncestorParity(Registry);
+
+	// Confirm the write access type drives the scoped-ancestor flag: w's only scoped strict ancestor (W) is scoped via
+	// WriteAccess alone, so this would be false if the flag/oracle ignored the Write access type.
+	TestTrue(TEXT("w has a scoped ancestor via the Write access type"),
+		Registry.HasScopedAncestorRawNoLock(Registry.FindPath(FStrongVersePath(TEXT("/g/Write/W/w"))).Index));
+
+	// Functional controls proving the gate does not change results. These hold identically with and without the gate.
+	// (1) Far-internal deny: target has no scoped ancestor - the gate skips the ancestor loop -> still denied.
+	TestFalse(TEXT("far-internal read with no scoped ancestor is denied"),
+		Registry.CanRead(FStrongVersePath(TEXT("/g/Ref")), FStrongVersePath(TEXT("/g/NoScope/A/m"))));
+	// (2) Scoped-miss deny: target S is Scoped but the context is not in its scope and not same-module - no scoped ancestor
+	//     above S -> gate skips loop -> still denied.
+	TestFalse(TEXT("scoped-miss read is denied"),
+		Registry.CanRead(FStrongVersePath(TEXT("/g/NoScope")), FStrongVersePath(TEXT("/g/Deep/S"))));
+	// (3) Inherited-scope grant (Read): internal data d under Read-scoped ancestor S that grants /g/Ref -> granted.
+	TestTrue(TEXT("inherited read scope grants far-internal data"),
+		Registry.CanRead(FStrongVersePath(TEXT("/g/Ref")), FStrongVersePath(TEXT("/g/Deep/S/d"))));
+	// (4) Inherited-scope grant (Constructor): internal class inner under Ctor-scoped ancestor K that grants /g/Ref.
+	TestTrue(TEXT("inherited constructor scope grants far-internal class"),
+		Registry.CanConstruct(FStrongVersePath(TEXT("/g/Ref")), FStrongVersePath(TEXT("/g/Ctor/K/inner"))));
+
+	// Mutation (add): add a new internal data child under the Read-scoped class S -> it must gain a scoped ancestor.
+	{
+		FRegistryBuilder B(TEXT("ScopedAncestorPkg"));
+		PopulateBase(B);
+		Add(B, TEXT("/g/Deep/S/d2"), TEXT("/g/Deep/S"), EPathKind::Data);
+		Registry.RegisterPackagePaths(B);
+		CheckScopedAncestorParity(Registry);
+	}
+
+	// Mutation (update, scope-level change on): flip /g/Plain/P from Internal to Read-scoped. Its unchanged descendant q
+	// must gain a scoped ancestor even though q itself was not edited -> the updated node's whole subtree must be re-baked.
+	{
+		FRegistryBuilder B(TEXT("ScopedAncestorPkg"));
+		PopulateBase(B);
+		// Overwrite /g/Plain/P in place with a scoped read access + scope list.
+		Add(B, TEXT("/g/Plain/P"), TEXT("/g/Plain"), EPathKind::Class, EAccess::Scoped, EAccess::Internal,
+			{ FStrongVersePath(TEXT("/g/Ref")) });
+		Registry.RegisterPackagePaths(B);
+		CheckScopedAncestorParity(Registry);
+		TestTrue(TEXT("q gained a scoped ancestor after P became scoped"),
+			Registry.HasScopedAncestorRawNoLock(Registry.FindPath(FStrongVersePath(TEXT("/g/Plain/P/q"))).Index));
+	}
+
+	// Mutation (update, scope-level change off): flip /g/Deep/S back from Scoped to Internal. Its descendants d, g2, d2
+	// must lose their scoped ancestor. (We must re-add P as scoped here too so it is unchanged vs the prior state.)
+	{
+		FRegistryBuilder B(TEXT("ScopedAncestorPkg"));
+		PopulateBase(B);
+		Add(B, TEXT("/g/Deep/S"), TEXT("/g/Deep"), EPathKind::Class, EAccess::Internal); // Scoped -> Internal
+		Add(B, TEXT("/g/Deep/S/d2"), TEXT("/g/Deep/S"), EPathKind::Data);
+		Add(B, TEXT("/g/Plain/P"), TEXT("/g/Plain"), EPathKind::Class, EAccess::Scoped, EAccess::Internal,
+			{ FStrongVersePath(TEXT("/g/Ref")) });
+		Registry.RegisterPackagePaths(B);
+		CheckScopedAncestorParity(Registry);
+		TestFalse(TEXT("d lost its scoped ancestor after S became internal"),
+			Registry.HasScopedAncestorRawNoLock(Registry.FindPath(FStrongVersePath(TEXT("/g/Deep/S/d"))).Index));
+	}
+
+	// Mutation (reparent): move the NoScope class A (and its data m) to live under the Ctor-scoped class K. A and m must
+	// gain a scoped ancestor (K) even though A/m themselves are structurally the same nodes, just re-parented.
+	{
+		FRegistryBuilder B(TEXT("ScopedAncestorPkg"));
+		Add(B, TEXT("/g"), nullptr, EPathKind::Module);
+		Add(B, TEXT("/g/Ref"), TEXT("/g"), EPathKind::Module);
+		Add(B, TEXT("/g/Ref/fn"), TEXT("/g/Ref"), EPathKind::Function);
+		Add(B, TEXT("/g/NoScope"), TEXT("/g"), EPathKind::Module);
+		Add(B, TEXT("/g/Deep"), TEXT("/g"), EPathKind::Module);
+		Add(B, TEXT("/g/Deep/S"), TEXT("/g/Deep"), EPathKind::Class, EAccess::Scoped, EAccess::Internal,
+			{ FStrongVersePath(TEXT("/g/Ref")) });
+		Add(B, TEXT("/g/Deep/S/d"), TEXT("/g/Deep/S"), EPathKind::Data);
+		Add(B, TEXT("/g/Deep/S/g2"), TEXT("/g/Deep/S"), EPathKind::Function);
+		Add(B, TEXT("/g/Ctor"), TEXT("/g"), EPathKind::Module);
+		Add(B, TEXT("/g/Ctor/K"), TEXT("/g/Ctor"), EPathKind::Class, EAccess::Public, EAccess::Scoped,
+			{}, { FStrongVersePath(TEXT("/g/Ref")) });
+		Add(B, TEXT("/g/Ctor/K/inner"), TEXT("/g/Ctor/K"), EPathKind::Class, EAccess::Public);
+		Add(B, TEXT("/g/Ctor/K/inner/x"), TEXT("/g/Ctor/K/inner"), EPathKind::Data);
+		// A (+ m) moved under the Ctor-scoped K.
+		Add(B, TEXT("/g/Ctor/K/A"), TEXT("/g/Ctor/K"), EPathKind::Class);
+		Add(B, TEXT("/g/Ctor/K/A/m"), TEXT("/g/Ctor/K/A"), EPathKind::Data);
+		Add(B, TEXT("/g/Plain"), TEXT("/g"), EPathKind::Module);
+		Add(B, TEXT("/g/Plain/P"), TEXT("/g/Plain"), EPathKind::Class);
+		Add(B, TEXT("/g/Plain/P/q"), TEXT("/g/Plain/P"), EPathKind::Data);
+		Registry.RegisterPackagePaths(B);
+		CheckScopedAncestorParity(Registry);
+		TestTrue(TEXT("reparented A/m gained a scoped ancestor under K"), Registry.HasScopedAncestorRawNoLock(Registry.FindPath(FStrongVersePath(TEXT("/g/Ctor/K/A/m"))).Index));
+	}
+
+	// Mutation (cull): re-register omitting the whole /g/Ctor subtree (K, inner, x, and the reparented A/m) -> those
+	// indices are freed and their baked flags cleared; surviving live indices must still match the raw walk.
+	{
+		FRegistryBuilder B(TEXT("ScopedAncestorPkg"));
+		Add(B, TEXT("/g"), nullptr, EPathKind::Module);
+		Add(B, TEXT("/g/Ref"), TEXT("/g"), EPathKind::Module);
+		Add(B, TEXT("/g/Ref/fn"), TEXT("/g/Ref"), EPathKind::Function);
+		Add(B, TEXT("/g/Deep"), TEXT("/g"), EPathKind::Module);
+		Add(B, TEXT("/g/Deep/S"), TEXT("/g/Deep"), EPathKind::Class, EAccess::Scoped, EAccess::Internal,
+			{ FStrongVersePath(TEXT("/g/Ref")) });
+		Add(B, TEXT("/g/Deep/S/d"), TEXT("/g/Deep/S"), EPathKind::Data);
+		// Keep a no-scope branch so the "some node has no scoped ancestor" guard stays satisfied.
+		Add(B, TEXT("/g/Plain"), TEXT("/g"), EPathKind::Module);
+		Add(B, TEXT("/g/Plain/P"), TEXT("/g/Plain"), EPathKind::Class);
+		Add(B, TEXT("/g/Plain/P/q"), TEXT("/g/Plain/P"), EPathKind::Data);
+		Registry.RegisterPackagePaths(B);
+		CheckScopedAncestorParity(Registry);
+		TestTrue(TEXT("/g/Ctor culled"), Registry.FindPath(FStrongVersePath(TEXT("/g/Ctor"))).IsNull());
+	}
+
+	// Mutation (unregister + re-register): free every slot then rebuild so the recycled FreeList indices are re-baked.
+	{
+		Registry.UnregisterPackagePaths(TEXT("ScopedAncestorPkg"));
+		FRegistryBuilder B(TEXT("ScopedAncestorPkg2"));
+		PopulateBase(B);
+		Registry.RegisterPackagePaths(B);
+		CheckScopedAncestorParity(Registry);
+	}
+}
+
+
+void FVersePathRegistryTestsBase::RunSharedPathAcrossBuildersTests()
+{
+	using namespace UE::VersePathRegistry;
+	using namespace UE::Core;
+	using EAccess = EVerseAccessLevel;
+
+	// Regression: a non-module path shared by several packages (a class under a shared module -- mirrors a builtin
+	// like /verse.org/Verse/attribute that many packages reference) registered in ONE batch. The shared module is kept
+	// by reference counting, but the class is a separate non-module subtree root that is removed and re-added. The
+	// first builder re-adds it (recording its new handle for fixup); the "already exists" branch for the later builders
+	// used to drop that pending fixup, leaving the transient {0,1} parent sentinel unresolved so the derived-data bake
+	// asserted in GetModuleRawNoLock. This re-registers three such packages at once and verifies the shared class still
+	// resolves to its enclosing module.
+	auto Populate = [](FRegistryBuilder& Builder)
+	{
+		Builder.RegisterPath({ .Path { FStrongVersePath(TEXT("/verse.org")) }, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal });
+		Builder.RegisterPath({ .Path { FStrongVersePath(TEXT("/verse.org/Verse")) }, .Parent { FStrongVersePath(TEXT("/verse.org")) }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal });
+		Builder.RegisterPath({ .Path { FStrongVersePath(TEXT("/verse.org/Verse/Shared")) }, .Parent { FStrongVersePath(TEXT("/verse.org/Verse")) }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal });
+		Builder.RegisterPath({ .Path { FStrongVersePath(TEXT("/verse.org/Verse/Shared/member")) }, .Parent { FStrongVersePath(TEXT("/verse.org/Verse/Shared")) }, .Kind = EPathKind::Data, .ReadAccess = EAccess::Internal });
+	};
+
+	FVersePathRegistry Registry;
+
+	FRegistryBuilder A(TEXT("PkgA"));
+	FRegistryBuilder B(TEXT("PkgB"));
+	FRegistryBuilder C(TEXT("PkgC"));
+	Populate(A);
+	Populate(B);
+	Populate(C);
+
+	// Seed so the shared paths already exist before the batch re-register (so the batch exercises remove + re-add).
+	Registry.RegisterPackagePaths(A);
+	Registry.RegisterPackagePaths(B);
+	Registry.RegisterPackagePaths(C);
+
+	// Re-register all three in one batch -- must not assert in the bake.
+	TSet<FRegistryBuilder> Batch;
+	Batch.Add(A);
+	Batch.Add(B);
+	Batch.Add(C);
+	Registry.RegisterPackagePaths(Batch);
+
+	const FPathHandle SharedHandle = Registry.FindPath(FStrongVersePath(TEXT("/verse.org/Verse/Shared")));
+	const FPathHandle ModuleHandle = Registry.FindPath(FStrongVersePath(TEXT("/verse.org/Verse")));
+	if (TestTrue(TEXT("shared class is registered after batch re-register"), !SharedHandle.IsNull())
+		&& TestTrue(TEXT("shared module is registered after batch re-register"), !ModuleHandle.IsNull()))
+	{
+		TestEqual(TEXT("shared class resolves to its enclosing module (no dangling {0,1} parent)"),
+			Registry.GetModuleNoLock(SharedHandle.Index), ModuleHandle.Index);
 	}
 }
 
@@ -2083,6 +2609,25 @@ TEST_CASE("VersePathRegistry::Accessibility", "[VersePathRegistry]")
 {
 	FVersePathRegistryTestsBase Tests;
 	Tests.RunAccessibilityTests();
+}
+
+TEST_CASE("VersePathRegistry::DerivedDataParity", "[VersePathRegistry]")
+{
+	FVersePathRegistryTestsBase Tests;
+	Tests.RunDerivedDataParityTests();
+}
+
+TEST_CASE("VersePathRegistry::ScopedAncestorParity", "[VersePathRegistry]")
+{
+	FVersePathRegistryTestsBase Tests;
+	Tests.RunScopedAncestorParityTests();
+}
+
+
+TEST_CASE("VersePathRegistry::SharedPathAcrossBuilders", "[VersePathRegistry]")
+{
+	FVersePathRegistryTestsBase Tests;
+	Tests.RunSharedPathAcrossBuildersTests();
 }
 
 TEST_CASE("VersePathRegistry::EpicInternalScope", "[VersePathRegistry]")

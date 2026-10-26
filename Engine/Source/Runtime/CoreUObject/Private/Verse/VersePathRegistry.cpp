@@ -209,8 +209,12 @@ FVersePathRegistry& FVersePathRegistry::Get()
 
 FVersePathRegistry::FVersePathRegistry()
 {
-	// Reserve 0 as invalid 
+	// Reserve 0 as invalid
 	AllocateHandleNoLock();
+
+	// Keep the baked arrays co-sized with PathDatas from construction (mirrors Empty()), so the
+	// "BakedModuleIndex is valid for every PathDatas index" invariant holds before the first mutation.
+	BakeDerivedDataNoLock();
 }
 
 const bool FVersePathRegistry::TryGetContextAndTargetIndicesNoLock(const UE::Core::FWeakVersePath ContextVersePath, const UE::Core::FWeakVersePath TargetVersePath,
@@ -407,19 +411,27 @@ bool FVersePathRegistry::CanAccessNoLock(const uint32 ContextIndex, const uint32
 			}
 
 			// If the definition site is internal, but the reference site is scoped to the definition, then that's also ok
-			// Walk up the parent scopes for the Definition and look for any scope access levels. We want to know if any of those 
-			// parents of the definition gave access to the reference site
-			FPathHandle ParentHandle = TargetData.Parent;
-			while (IsValidHandleNoLock(ParentHandle))
+			// Walk up the parent scopes for the Definition and look for any scope access levels. We want to know if any of those
+			// parents of the definition gave access to the reference site.
+			// Gate: only an ancestor that declares a Scoped access level could ever grant here. BakedHasScopedAncestor
+			// is that precomputed predicate (coarse over all three access types). When it is false no ancestor is scoped in
+			// any type -- so in particular none is scoped in this AccessType -- hence HasScopedAccess would return false for
+			// every iteration and the loop could only fall through to `return false`. Skipping it is therefore behaviour
+			// identical and removes a O(depth) walk from common no-grant / far-internal paths.
+			if (BakedHasScopedAncestor[TargetIndex])
 			{
-				const FPathData& ParentData = PathDatas[ParentHandle.Index];
-				const TArray<FPathHandle>* ParentScopeAccessPaths = nullptr;
-				const EVerseAccessLevel ParentAccessLevel = GetAccessLevel(AccessType, ParentData, ParentScopeAccessPaths);
-				if (HasScopedAccess(ParentAccessLevel, ParentScopeAccessPaths))
+				FPathHandle ParentHandle = TargetData.Parent;
+				while (IsValidHandleNoLock(ParentHandle))
 				{
-					return true;
+					const FPathData& ParentData = PathDatas[ParentHandle.Index];
+					const TArray<FPathHandle>* ParentScopeAccessPaths = nullptr;
+					const EVerseAccessLevel ParentAccessLevel = GetAccessLevel(AccessType, ParentData, ParentScopeAccessPaths);
+					if (HasScopedAccess(ParentAccessLevel, ParentScopeAccessPaths))
+					{
+						return true;
+					}
+					ParentHandle = ParentData.Parent;
 				}
-				ParentHandle = ParentData.Parent;
 			}
 			return false;
 		}
@@ -485,7 +497,7 @@ bool FVersePathRegistry::CanAccessNoLock(const uint32 ContextIndex, const uint32
 	return false;
 }
 
-uint32 FVersePathRegistry::GetModuleNoLock(const uint32 Index) const
+uint32 FVersePathRegistry::GetModuleRawNoLock(const uint32 Index) const
 {
 	const FPathData* PathData = &PathDatas[Index];
 	uint32 ModuleIndex = Index;
@@ -502,7 +514,13 @@ uint32 FVersePathRegistry::GetModuleNoLock(const uint32 Index) const
 	return ModuleIndex;
 }
 
-uint32 FVersePathRegistry::GetScopeClassOrInterfaceNoLock(const uint32 Index) const
+uint32 FVersePathRegistry::GetModuleNoLock(const uint32 Index) const
+{
+	checkSlow(BakedModuleIndex.IsValidIndex(Index));
+	return BakedModuleIndex[Index];
+}
+
+uint32 FVersePathRegistry::GetScopeClassOrInterfaceRawNoLock(const uint32 Index) const
 {
 	const FPathData* PathData = &PathDatas[Index];
 	uint32 ModuleIndex = Index;
@@ -517,6 +535,54 @@ uint32 FVersePathRegistry::GetScopeClassOrInterfaceNoLock(const uint32 Index) co
 	}
 	check(ModuleIndex == FPathHandle::Null.Index || PathData->Kind == EPathKind::Class || PathData->Kind == EPathKind::Interface);
 	return ModuleIndex;
+}
+
+uint32 FVersePathRegistry::GetScopeClassOrInterfaceNoLock(const uint32 Index) const
+{
+	checkSlow(BakedScopeClassOrInterface.IsValidIndex(Index));
+	return BakedScopeClassOrInterface[Index];
+}
+
+bool FVersePathRegistry::HasScopedAncestorRawNoLock(const uint32 Index) const
+{
+	// Walk ancestors only (start at the parent). A node's own scope level never grants via this path -- the
+	// own-scope check in CanAccessNoLock handles that -- so the flag is purely about ancestors. The walk is bounded by
+	// IsValidHandleNoLock exactly like the ancestor loop in CanAccessNoLock, so a freed ancestor (orphaned survivor)
+	// terminates it identically.
+	FPathHandle ParentHandle = PathDatas[Index].Parent;
+	while (IsValidHandleNoLock(ParentHandle))
+	{
+		const FPathData& ParentData = PathDatas[ParentHandle.Index];
+		if (ParentData.ReadAccess == EVerseAccessLevel::Scoped
+			|| ParentData.WriteAccess == EVerseAccessLevel::Scoped
+			|| ParentData.ConstructorAccess == EVerseAccessLevel::Scoped)
+		{
+			return true;
+		}
+		ParentHandle = ParentData.Parent;
+	}
+	return false;
+}
+
+void FVersePathRegistry::BakeDerivedDataNoLock()
+{
+	const int32 Num = PathDatas.Num();
+
+	// Default free/invalid slots to the invalid index so stray reads are detectable, not UB.
+	BakedModuleIndex.Init(FPathHandle::Null.Index, Num);
+	BakedScopeClassOrInterface.Init(FPathHandle::Null.Index, Num);
+
+	// Free/invalid slots default to false (no scoped ancestor) to ensure unset slot terminate walks in raw calls.
+	BakedHasScopedAncestor.Init(false, Num);
+
+	// Only live indices (values of PathToPathDataIndex) have valid Kind/Parent to walk.
+	for (const TPair<UE::Core::FStrongVersePath, uint32>& Pair : PathToPathDataIndex)
+	{
+		const uint32 Index = Pair.Value;
+		BakedModuleIndex[Index] = GetModuleRawNoLock(Index);
+		BakedScopeClassOrInterface[Index] = GetScopeClassOrInterfaceRawNoLock(Index);
+		BakedHasScopedAncestor[Index] = HasScopedAncestorRawNoLock(Index);
+	}
 }
 
 uint32 FVersePathRegistry::GetLogicalScopeNoLock(const uint32 Index) const
@@ -932,8 +998,17 @@ uint32 FVersePathRegistry::AddSubtreeNoLock(const FRegistryBuilder& Builder, con
 	{
 		bAddPath = false;
 		DestParentHandle = { *ExistingIndex, PathDatas[*ExistingIndex].Generation };
-		// The handle is unchanged, so it is not an update
-		PathToUpdatedHandles.Remove(SrcParentData.Path);
+
+		// This path already lives in the registry, so from this builder's view its handle is unchanged.
+		// Normally that means it is not an update and we drop its pending entry but a path shared across builders 
+		// in this same batch may have also been removed and then re-added by an earlier builder. Dropping that entry here would 
+		// exclude the path from UpdatedHandles, skip its reference fixup, and leave the transient {0,1} parent sentinel unresolved.
+		// So only drop the entry when it has not already been re-handled this batch (its Value is still unset).
+		FSetElementId SrcParentDataId = PathToUpdatedHandles.FindId(SrcParentData.Path);
+		if (SrcParentDataId.IsValidId() && PathToUpdatedHandles.Get(SrcParentDataId).Value.Value.IsNull())
+		{
+			PathToUpdatedHandles.Remove(SrcParentDataId);
+		}
 	}
 	else if (TPair<FPathHandle, FPathHandle>* UpdatePair = PathToUpdatedHandles.Find(SrcParentData.Path))
 	{
@@ -1184,6 +1259,7 @@ void FVersePathRegistry::UnregisterPackagePaths(const FName PackageName, FRegist
 		}
 
 		ShrinkNoLock();
+		BakeDerivedDataNoLock();
 	}
 
 	Events->RemovedPaths = MoveTemp(RemovedHandlesToPath);
@@ -1309,6 +1385,7 @@ void FVersePathRegistry::AppendBuilders(TConstArrayView<FRegistryBuilder*> Build
 			}, PFFlags);
 
 		ShrinkNoLock();
+		BakeDerivedDataNoLock();
 	}
 
 	Events->RemovedPaths = MoveTemp(RemovedHandlesToPath);
@@ -1672,8 +1749,10 @@ void FVersePathRegistry::Empty()
 	PackageToRoots.Empty();
 	EpicInternalCapableRoots.Empty();
 
-	// Reserve 0 as invalid 
+	// Reserve 0 as invalid
 	AllocateHandleNoLock();
+
+	BakeDerivedDataNoLock();
 }
 
 ///////////////////////////////////////////////////////

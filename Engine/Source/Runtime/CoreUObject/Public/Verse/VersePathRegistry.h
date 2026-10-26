@@ -517,11 +517,22 @@ private:
 	/** Is the target module the same or a child of the context module (e.g. is target /A/B/C a child of context /A/B). */
 	[[nodiscard]] bool IsModuleSameOrChildOfNoLock(const uint32 ContextIndex, const uint32 TargetIndex) const;
 
-	/** Walk up the parent chain looking for the nearest module. */
+	/** Returns the nearest enclosing module for Index. */
 	[[nodiscard]] uint32 GetModuleNoLock(const uint32 Index) const;
+	/** Walk up the parent chain looking for the nearest module. Drives the bake of BakedModuleIndex. */
+	[[nodiscard]] uint32 GetModuleRawNoLock(const uint32 Index) const;
 
-	/** Walk up the parent chain looking for the nearest class or interface */
+	/** Returns the nearest enclosing class/interface for Index. */
 	[[nodiscard]] uint32 GetScopeClassOrInterfaceNoLock(const uint32 Index) const;
+	/** Walk up the parent chain looking for the nearest class or interface. Drives the bake of BakedScopeClassOrInterface. */
+	[[nodiscard]] uint32 GetScopeClassOrInterfaceRawNoLock(const uint32 Index) const;
+
+	/** Walk up Index's ancestors (parent, grandparent, ...) returning true iff any one of them declares a Scoped
+	 *  access level in any of its three access types (ReadAccess/WriteAccess/ConstructorAccess). This is a cheap, access-type-
+	 *  coarse superset filter: it is the oracle that drives (and the parity test for) the baked BakedHasScopedAncestor flag,
+	 *  which gates the O(depth) ancestor scope walk in CanAccessNoLock. Stops walking at the first non-live parent handle,
+	 *  matching the IsValidHandleNoLock-bounded walk in CanAccessNoLock (so an orphaned survivor's freed ancestor ends it). */
+	[[nodiscard]] bool HasScopedAncestorRawNoLock(const uint32 Index) const;
 
 	/** 
 	* Return the index for the path that represents the logical scope for Index.
@@ -546,6 +557,9 @@ private:
 
 	/** Shrinks the registry's internal storage to the smallest storage required for the elements being stored. */
 	void ShrinkNoLock();
+
+	/** Recomputes all derived navigation arrays from PathDatas. Used by Empty()/the constructor and as a full-rebuild fallback. */
+	void BakeDerivedDataNoLock();
 
 	/** Allocates a FPathHandle. Thread-safety must be handled by the caller. */
 	FPathHandle AllocateHandleNoLock();
@@ -614,6 +628,17 @@ private:
 
 	TMap<UE::Core::FStrongVersePath, uint32> PathToPathDataIndex;
 	TArray<FPathData> PathDatas;
+	// Derived navigation data, rebuilt by BakeDerivedDataNoLock() at the end of every registry mutation.
+	// Indexed in lockstep with PathDatas. Free/invalid slots hold FPathHandle::Null.Index.
+	// Consumed by the CanAccess path (via GetModuleNoLock / GetScopeClassOrInterfaceNoLock) to make those O(1).
+	TArray<uint32> BakedModuleIndex;
+	TArray<uint32> BakedScopeClassOrInterface;
+	// Per-path "has a scoped strict ancestor" flag, indexed in lockstep with PathDatas (free/invalid slots hold false).
+	// BakedHasScopedAncestor[i] == true iff some ancestor of i declares EVerseAccessLevel::Scoped in any of its three
+	// access types (see HasScopedAncestorRawNoLock). A coarse "any type" superset filter. CanAccessNoLock gates its O(depth)
+	// ancestor scope walk on this flag, skipping the walk entirely when false (no scoped ancestor can ever grant). Pure
+	// hierarchy data -- rebuilt with BakedModuleIndex in both bake paths, independent of the lazy interval labels.
+	TArray<bool> BakedHasScopedAncestor;
 	TArray<uint32> FreeList;
 
 	// Hierarchy maintenance
@@ -816,6 +841,10 @@ inline void FVersePathRegistry::FreeHandleNoLock(const uint32 Index)
 	check((PathDatas[Index].Generation & FPathHandle::GenerationMask) + 1 < FPathHandle::GenerationMask);
 	PathDatas[Index].Generation++;
 	FreeList.Push(Index);
+	// Note: the slot's FPathData (Kind/Parent/...) is intentionally left stale. Only the generation is bumped.
+	// Consequently the baked derived arrays and the raw walks are only guaranteed to agree for live indices
+	// (BakeDerivedDataNoLock defaults freed slots to FPathHandle::Null.Index, whereas GetModuleRawNoLock would
+	// walk the stale data). The access path never passes a non-live index to the baked getters, so this is safe.
 }
 
 inline bool FVersePathRegistry::IsValidHandleNoLock(FPathHandle Handle) const
