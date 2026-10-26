@@ -11,12 +11,11 @@
 #include "EngineLogs.h"
 #include "Misc/CString.h"
 #include "Misc/MemStack.h"
-#include "Misc/OutputDevice.h"
-#include "Misc/OutputDeviceRedirector.h"
 #include "ReferenceSkeleton.h"
 #include "StructUtils/InstancedStruct.h"
 #include "TestMacros/Assertions.h"
 #include "Tests/EnsureScope.h"
+#include "Tests/WarnFilterScope.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonLabelBinding.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
@@ -30,7 +29,6 @@
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
-#include <atomic>
 #include <catch2/catch_test_macros.hpp>
 
 namespace UE::UAF::Tests::LayerInputCache
@@ -165,43 +163,20 @@ namespace UE::UAF::Tests::LayerInputCache
 		FTestKeepFirstOp KeepFirstOp;
 	};
 
-	// Counts warnings about a cached pose written twice in one evaluation, which keys shared between layer stacks would cause
-	class FScopedDuplicateCachedPoseWarningCounter : public FOutputDevice
+	// Keeps the LogAnimation messages containing the given text out of the log while in scope, expected ones would fail the Horde job
+	// Every other message still reaches the log
+	struct FScopedExpectedAnimationLog
 	{
-	public:
-		FScopedDuplicateCachedPoseWarningCounter()
-		{
-			// Warnings of earlier tests may still be buffered, they must not reach this counter
-			GLog->Flush();
-			GLog->AddOutputDevice(this);
-		}
-
-		virtual ~FScopedDuplicateCachedPoseWarningCounter() override
-		{
-			GLog->RemoveOutputDevice(this);
-		}
-
-		virtual void Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category) override
-		{
-			if (Category == LogAnimation.GetCategoryName() && Verbosity == ELogVerbosity::Warning && FCString::Strstr(Message, TEXT("has already been written")) != nullptr)
+		explicit FScopedExpectedAnimationLog(const TCHAR* ExpectedText)
+			: WarnFilterScope([ExpectedText](const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category)
 			{
-				++NumWarnings;
-			}
-		}
-
-		virtual bool CanBeUsedOnAnyThread() const override
+				return Category == LogAnimation.GetCategoryName() && FCString::Strstr(Message, ExpectedText) != nullptr;
+			})
 		{
-			return true;
-		}
-
-		int32 GetNumWarnings() const
-		{
-			GLog->Flush();
-			return NumWarnings;
 		}
 
 	private:
-		std::atomic<int32> NumWarnings = 0;
+		FWarnFilterScope WarnFilterScope;
 	};
 
 	static FUAFAnimNodeDescEx MakeMarker(int32 MarkerId)
@@ -409,9 +384,8 @@ TEST_CASE("FUAFReadCachedLayerInputNode.ReadersInOneLayerShareTheCachedPose", "[
 
 TEST_CASE("FUAFReadCachedLayerInputNode.EachLayerStackInstanceKeepsItsOwnCache", "[UAF][UAFLayering][unit][MustPass]")
 {
-	// Two instances of the same layer stack asset in one evaluation: each reader gets the base output of its own instance,
-	// and no cached pose is written twice
-	FScopedDuplicateCachedPoseWarningCounter WarningCounter;
+	// Two instances of the same layer stack asset in one evaluation: each reader gets the base output of its own instance
+	// A shared key would drop the second write, so the second reader would get the first instance's base output
 	FLayerStackHarness Harness;
 	const FUAFAnimNodeDescEx LayerStack = Harness.MakeLayerStack(/*BaseMarkerId*/ 1,
 		{ MakeLayerContent(MakeMarker(2), MakeRecordedRead(1, /*RecordId*/ 1), /*LayerIndex*/ 1) });
@@ -424,7 +398,6 @@ TEST_CASE("FUAFReadCachedLayerInputNode.EachLayerStackInstanceKeepsItsOwnCache",
 	CHECK(GRecordedPoses.Markers[1][0] != GRecordedPoses.Markers[1][1]);
 	CHECK(GRecordedPoses.Reads[1][0].Pose == GRecordedPoses.Markers[1][0]);
 	CHECK(GRecordedPoses.Reads[1][1].Pose == GRecordedPoses.Markers[1][1]);
-	CHECK(WarningCounter.GetNumWarnings() == 0);
 }
 
 TEST_CASE("FUAFReadCachedLayerInputNode.NestedLayerStackReadsItsOwnPreviousLayerOutput", "[UAF][UAFLayering][unit][MustPass]")
@@ -490,6 +463,8 @@ TEST_CASE("FUAFReadCachedLayerInputNode.BaseLayerReadsPoseHandedToLayerStackWhen
 TEST_CASE("FUAFReadCachedLayerInputNode.ReadOutsideLayerStackPushesReferencePose", "[UAF][UAFLayering][unit][MustPass]")
 {
 	// Without a layer stack there is nothing to read, the reader falls back to the reference pose
+	FScopedExpectedAnimationLog ExpectedLog(TEXT("is read outside a layer stack"));
+
 	FLayerStackHarness Harness;
 	Harness.Build(MakeRecordedRead(1, /*RecordId*/ 1));
 
@@ -511,6 +486,8 @@ TEST_CASE("FUAFLayerStackScope.MakeLayerInputCachedPoseKey.InvalidLayerIndexRead
 	int32 NumOutputPoses = 0;
 	{
 		FEnsureScope EnsureScope;
+		// The invalid key also logs an error when the input is cached
+		FScopedExpectedAnimationLog ExpectedLog(TEXT("Tried to cache a pose with an invalid key"));
 		NumOutputPoses = Harness.TickAndEvaluate();
 	}
 
