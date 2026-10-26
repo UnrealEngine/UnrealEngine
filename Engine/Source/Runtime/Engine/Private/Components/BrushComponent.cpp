@@ -438,10 +438,10 @@ FPrimitiveSceneProxy* UBrushComponent::CreateSceneProxy()
 	{
 #if WITH_EDITORONLY_DATA
 		// Cooked packages carry no polygon list, and the model can live in a different package than the component.
-		// Without the list the proxy draws the body setup; the report names the asset to rebuild.
-		if (!GetOutermost()->HasAnyPackageFlags(PKG_FilterEditorOnly) && !Brush->GetOutermost()->HasAnyPackageFlags(PKG_FilterEditorOnly))
+		// Without the list the proxy draws the body setup; the warning names the asset to rebuild.
+		if (Brush->Polys == nullptr && !GetOutermost()->HasAnyPackageFlags(PKG_FilterEditorOnly) && !Brush->GetOutermost()->HasAnyPackageFlags(PKG_FilterEditorOnly))
 		{
-			ensureMsgf(Brush->Polys != nullptr, TEXT("%s draws brush model %s, which has no polygon list (nodes %d)"),
+			UE_LOGF(LogBrushComponent, Warning, "%ls draws brush model %ls, which has no polygon list (nodes %d)",
 				*GetPathName(), *Brush->GetPathName(), Brush->Nodes.Num());
 		}
 #endif
