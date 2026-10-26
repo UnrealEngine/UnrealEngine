@@ -65,6 +65,7 @@ private:
 	UE_API void InitializeAsyncAux(UBuoyancyComponent* Component);
 	UE_API virtual void BeginPlay() override;
 	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	UE_API virtual void BeginDestroy() override;
 
 	TSet<const UPrimitiveComponent*> PhysicsInitializedSimulatingComponents;
 

@@ -306,6 +306,17 @@ void ABuoyancyManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	}
 }
 
+void ABuoyancyManager::BeginDestroy()
+{
+	// EndPlay does not always run. If it was skipped, the output handles are still alive. The world deletes
+	// the physics solver, and with it our callback, in its FinishDestroy. That happens before our destructor
+	// runs, and the destructor's handles would then call into the deleted callback.
+	PendingOutputs.Empty();
+	LatestOutput = Chaos::TSimCallbackOutputHandle<FBuoyancyManagerAsyncOutput>();
+
+	Super::BeginDestroy();
+}
+
 FName FBuoyancyManagerAsyncCallback::GetFNameForStatId() const
 {
 	const static FLazyName StaticName("FBuoyancyManagerAsyncCallback");
