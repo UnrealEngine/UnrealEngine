@@ -14,7 +14,11 @@ public:
 	/** Virtual destructor. */
 	virtual ~FTlsAutoCleanup() = default;
 
-	/** Register this instance to be auto-cleanup. */
+	/**
+	 * Register this instance to be auto-cleanup.
+	 * On Linux this never registers a thread_local destructor, so it cannot deadlock against a concurrent dlopen() while the caller holds a lock.
+	 * Registering after the calling thread's auto-cleanup list has been destroyed during thread exit may leak the instance.
+	 */
 	CORE_API void Register();
 };
 
