@@ -7,12 +7,17 @@
 #include "Diff/NiagaraDiffWindowUtilities.h"
 #include "Diff/NiagaraSystemDiffer.h"
 #include "Diff/SNiagaraDiffTree.h"
+#include "Diff/SNiagaraScriptDiff.h"
 #include "Diff/SNiagaraSystemDiffStackPane.h"
 #include "EditorViewportClient.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/PackageName.h"
 #include "Misc/PackagePath.h"
+#include "NiagaraEmitter.h"
+#include "NiagaraEmitterHandle.h"
+#include "NiagaraScratchPadContainer.h"
+#include "NiagaraScript.h"
 #include "NiagaraSystem.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Images/SImage.h"
@@ -23,7 +28,9 @@
 #include "UObject/SoftObjectPath.h"
 #include "UObject/UObjectGlobals.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSplitter.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
@@ -62,6 +69,32 @@ namespace SNiagaraSystemDiffPrivate
 		}
 	}
 
+	/** OwnerEntry is the system or emitter entry above the scratch pads; emitters are found by id, then by name since placeholder systems give each side its own ids. */
+	UNiagaraScript* FindScratchPad(UNiagaraSystem& System, const FNiagaraDiffEntry& OwnerEntry, const FString& Name)
+	{
+		TConstArrayView<TObjectPtr<UNiagaraScript>> Scripts;
+		if (OwnerEntry.Category == ENiagaraDiffCategory::System)
+		{
+			Scripts = System.ScratchPadScripts;
+		}
+		else if (OwnerEntry.Category == ENiagaraDiffCategory::Emitter)
+		{
+			const TArray<FNiagaraEmitterHandle>& Handles = System.GetEmitterHandles();
+			const FNiagaraEmitterHandle* Handle = Handles.FindByPredicate([&OwnerEntry](const FNiagaraEmitterHandle& Candidate) { return Candidate.GetId() == OwnerEntry.Locator.EmitterHandleId; });
+			if (Handle == nullptr)
+			{
+				const FName EmitterName(*OwnerEntry.Label.ToString());
+				Handle = Handles.FindByPredicate([EmitterName](const FNiagaraEmitterHandle& Candidate) { return Candidate.GetName() == EmitterName; });
+			}
+			const FVersionedNiagaraEmitterData* EmitterData = Handle ? Handle->GetEmitterData() : nullptr;
+			if (EmitterData != nullptr && EmitterData->ScratchPads != nullptr)
+			{
+				Scripts = EmitterData->ScratchPads->Scripts;
+			}
+		}
+		const TObjectPtr<UNiagaraScript>* Script = Scripts.FindByPredicate([&Name](const TObjectPtr<UNiagaraScript>& Candidate) { return Candidate != nullptr && Candidate->GetName() == Name; });
+		return Script ? Script->Get() : nullptr;
+	}
 }
 
 void SNiagaraSystemDiff::Construct(const FArguments& InArgs)
@@ -85,8 +118,9 @@ void SNiagaraSystemDiff::Construct(const FArguments& InArgs)
 	GConfig->GetBool(ConfigSection, TEXT("bLinkPreviewCameras"), bLinkPreviewCameras, GEditorPerProjectIni);
 	GConfig->GetBool(ConfigSection, TEXT("bIsolatePreviewSelection"), bIsolatePreviewSelection, GEditorPerProjectIni);
 
-	// The toolbar holds the tree's buttons, so the tree is made first.
+	// The toolbar holds the tree's and graphs' toggles, so both are made first.
 	SAssignNew(DiffTree, SNiagaraDiffTree).OnSelectionChanged(this, &SNiagaraSystemDiff::OnDiffSelectionChanged);
+	SAssignNew(ScratchPadGraphs, SNiagaraScriptDiffGraphs).AllowVersionChange(false);
 
 	ChildSlot
 	[
@@ -109,19 +143,31 @@ void SNiagaraSystemDiff::Construct(const FArguments& InArgs)
 					DiffTree.ToSharedRef()
 				]
 			]
-			+ SSplitter::Slot().Value(0.3f)
+			+ SSplitter::Slot().Value(0.6f)
 			[
-				SAssignNew(OldPane, SNiagaraSystemDiffStackPane)
-				.System(OldViewSystem)
-				.Title(FText::Format(LOCTEXT("OldPaneTitle", "Old: {0}"), FText::FromString(OldDescription)))
-				.TitleToolTip(InArgs._OldLabel.IsEmpty() ? FText::FromString(OldSystem->GetPathName()) : InArgs._OldLabel)
-			]
-			+ SSplitter::Slot().Value(0.3f)
-			[
-				SAssignNew(NewPane, SNiagaraSystemDiffStackPane)
-				.System(NewViewSystem)
-				.Title(FText::Format(LOCTEXT("NewPaneTitle", "New: {0}"), FText::FromString(NewDescription)))
-				.TitleToolTip(InArgs._NewLabel.IsEmpty() ? FText::FromString(NewSystem->GetPathName()) : InArgs._NewLabel)
+				SAssignNew(PaneSwitcher, SWidgetSwitcher)
+				+ SWidgetSwitcher::Slot()
+				[
+					SNew(SSplitter).Orientation(Orient_Horizontal)
+					+ SSplitter::Slot().Value(0.5f)
+					[
+						SAssignNew(OldPane, SNiagaraSystemDiffStackPane)
+						.System(OldViewSystem)
+						.Title(FText::Format(LOCTEXT("OldPaneTitle", "Old: {0}"), FText::FromString(OldDescription)))
+						.TitleToolTip(InArgs._OldLabel.IsEmpty() ? FText::FromString(OldSystem->GetPathName()) : InArgs._OldLabel)
+					]
+					+ SSplitter::Slot().Value(0.5f)
+					[
+						SAssignNew(NewPane, SNiagaraSystemDiffStackPane)
+						.System(NewViewSystem)
+						.Title(FText::Format(LOCTEXT("NewPaneTitle", "New: {0}"), FText::FromString(NewDescription)))
+						.TitleToolTip(InArgs._NewLabel.IsEmpty() ? FText::FromString(NewSystem->GetPathName()) : InArgs._NewLabel)
+					]
+				]
+				+ SWidgetSwitcher::Slot()
+				[
+					ScratchPadGraphs.ToSharedRef()
+				]
 			]
 		]
 	];
@@ -175,9 +221,56 @@ void SNiagaraSystemDiff::AddReferencedObjects(FReferenceCollector& Collector)
 
 void SNiagaraSystemDiff::OnDiffSelectionChanged(TConstArrayView<const FNiagaraDiffEntry*> Chain)
 {
+	// Chain is the owner, the scratch pads container, then a scratch pad; only matched scratch pads have two graphs to show.
+	const int32 ScratchPadsIndex = Chain.IndexOfByPredicate([](const FNiagaraDiffEntry* Link) { return Link->Category == ENiagaraDiffCategory::ScratchPad; });
+	const FNiagaraDiffEntry* ScratchPadEntry = ScratchPadsIndex > 0 && Chain.IsValidIndex(ScratchPadsIndex + 1) ? Chain[ScratchPadsIndex + 1] : nullptr;
+	if (ScratchPadEntry != nullptr && ScratchPadEntry->Kind == ENiagaraDiffKind::Container && ShowScratchPad(*Chain[ScratchPadsIndex - 1], *ScratchPadEntry))
+	{
+		ScratchPadGraphs->Focus(Chain);
+		return;
+	}
+
+	PaneSwitcher->SetActiveWidgetIndex(0);
 	const FNiagaraDiffStackFocus Focus = UE::Niagara::Diff::MakeStackFocus(Chain);
 	OldPane->Focus(Focus);
 	NewPane->Focus(Focus);
+}
+
+bool SNiagaraSystemDiff::ShowScratchPad(const FNiagaraDiffEntry& OwnerEntry, const FNiagaraDiffEntry& ScratchPadEntry)
+{
+	using namespace SNiagaraSystemDiffPrivate;
+
+	if (&ScratchPadEntry != ScratchPadGraphsEntry)
+	{
+		const FString Name = ScratchPadEntry.Label.ToString();
+		UNiagaraScript* OldScript = FindScratchPad(*OldViewSystem, OwnerEntry, Name);
+		UNiagaraScript* NewScript = FindScratchPad(*NewViewSystem, OwnerEntry, Name);
+		if (OldScript == nullptr || NewScript == nullptr)
+		{
+			return false;
+		}
+		const FText TitleFormat = LOCTEXT("ScratchPadTitleFormat", "{0} in {1}");
+		ScratchPadGraphs->SetScripts(*OldScript, *NewScript, FText::Format(TitleFormat, ScratchPadEntry.Label, FText::FromString(OldDescription)), FText::Format(TitleFormat, ScratchPadEntry.Label, FText::FromString(NewDescription)), FGuid(), FGuid());
+		ScratchPadGraphs->SetDiff(ScratchPadEntry);
+		ScratchPadGraphsEntry = &ScratchPadEntry;
+	}
+	PaneSwitcher->SetActiveWidgetIndex(1);
+	return true;
+}
+
+bool SNiagaraSystemDiff::IsShowingScratchPad() const
+{
+	return PaneSwitcher->GetActiveWidgetIndex() == 1;
+}
+
+TSharedPtr<SNiagaraScriptDiffGraphs> SNiagaraSystemDiff::GetShownScratchPadGraphs() const
+{
+	return IsShowingScratchPad() ? ScratchPadGraphs : nullptr;
+}
+
+EVisibility SNiagaraSystemDiff::GetScratchPadControlsVisibility() const
+{
+	return IsShowingScratchPad() ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 FString SNiagaraSystemDiff::GetReferencerName() const
@@ -202,6 +295,13 @@ TSharedRef<SWidget> SNiagaraSystemDiff::MakeToolbar()
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12.0f, 0.0f, 0.0f, 0.0f)
 		[
 			DiffTree->MakeShowCosmeticToggle()
+		]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12.0f, 0.0f, 0.0f, 0.0f)
+		[
+			SNew(SBox).Visibility(this, &SNiagaraSystemDiff::GetScratchPadControlsVisibility)
+			[
+				ScratchPadGraphs->MakeLinkViewsToggle()
+			]
 		]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12.0f, 0.0f, 0.0f, 0.0f)
 		[

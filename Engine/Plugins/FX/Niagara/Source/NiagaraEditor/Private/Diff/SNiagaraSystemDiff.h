@@ -11,10 +11,12 @@
 
 class FEditorViewportClient;
 class SNiagaraDiffTree;
+class SNiagaraScriptDiffGraphs;
 class SNiagaraSystemDiffStackPane;
+class SWidgetSwitcher;
 class UNiagaraSystem;
 
-/** Tree of the stack-level differences between two revisions of a Niagara system, beside the two stacks. */
+/** Tree of the differences between two revisions of a Niagara system, beside the two stacks, or a scratch pad's two graphs when one is selected. */
 class SNiagaraSystemDiff : public SCompoundWidget, public FGCObject
 {
 public:
@@ -41,6 +43,12 @@ public:
 	/** The differences shown; for tests. */
 	const TSharedPtr<FNiagaraDiffEntry>& GetRoot() const { return Root; }
 
+	/** Shows what selecting the root-first chain of entries shows; for tests. */
+	void SelectChain(TConstArrayView<const FNiagaraDiffEntry*> Chain) { OnDiffSelectionChanged(Chain); }
+
+	/** Null unless a scratch pad's graphs are showing in place of the stacks; for tests. */
+	TSharedPtr<SNiagaraScriptDiffGraphs> GetShownScratchPadGraphs() const;
+
 	/** True when the system's package has been saved to disk, so its unsaved changes can be diffed. */
 	static bool CanDiffAgainstSaved(const UNiagaraSystem& System);
 
@@ -56,6 +64,10 @@ private:
 	TSharedRef<SWidget> MakeToolbar();
 	FReply CopyAsText() const;
 	void OnDiffSelectionChanged(TConstArrayView<const FNiagaraDiffEntry*> Chain);
+	/** Returns false, leaving the stacks showing, when either side's scratch pad can't be found. */
+	bool ShowScratchPad(const FNiagaraDiffEntry& OwnerEntry, const FNiagaraDiffEntry& ScratchPadEntry);
+	bool IsShowingScratchPad() const;
+	EVisibility GetScratchPadControlsVisibility() const;
 
 	TSharedRef<SWidget> MakePreviewBanner();
 	ECheckBoxState GetPreviewState() const;
@@ -85,6 +97,10 @@ private:
 
 	TSharedPtr<SNiagaraSystemDiffStackPane> OldPane;
 	TSharedPtr<SNiagaraSystemDiffStackPane> NewPane;
+	TSharedPtr<SWidgetSwitcher> PaneSwitcher;
+	TSharedPtr<SNiagaraScriptDiffGraphs> ScratchPadGraphs;
+	/** The scratch pad entry ScratchPadGraphs was last set up for. */
+	const FNiagaraDiffEntry* ScratchPadGraphsEntry = nullptr;
 	FString OldDescription;
 	FString NewDescription;
 	FString AssetKind;

@@ -35,10 +35,13 @@ namespace SNiagaraScriptDiffPrivate
 	class SGraphPane : public SCompoundWidget
 	{
 	public:
-		SLATE_BEGIN_ARGS(SGraphPane) {}
+		SLATE_BEGIN_ARGS(SGraphPane)
+			: _AllowVersionChange(true)
+		{}
 			SLATE_ARGUMENT(UNiagaraScript*, Script)
 			SLATE_ARGUMENT(FText, Title)
 			SLATE_ARGUMENT(FGuid, Version)
+			SLATE_ARGUMENT(bool, AllowVersionChange)
 			SLATE_ARGUMENT(TSharedPtr<TArray<FDiffSingleResult>>, DiffResults)
 			SLATE_ATTRIBUTE(int32, FocusedDiffResult)
 			SLATE_EVENT(FSimpleDelegate, OnVersionChanged)
@@ -64,6 +67,7 @@ namespace SNiagaraScriptDiffPrivate
 					+ SHorizontalBox::Slot().AutoWidth()
 					[
 						SAssignNew(VersionPicker, SNiagaraDiffVersionPicker)
+						.IsEnabled(InArgs._AllowVersionChange)
 						.Versions(Script->GetAllAvailableVersions())
 						.ExposedVersion(Script->GetExposedVersion().VersionGuid)
 						.InitialVersion(InArgs._Version)
@@ -183,9 +187,88 @@ namespace SNiagaraScriptDiffPrivate
 	}
 }
 
-void SNiagaraScriptDiff::Construct(const FArguments& InArgs)
+void SNiagaraScriptDiffGraphs::Construct(const FArguments& InArgs)
+{
+	OnVersionChanged = InArgs._OnVersionChanged;
+	bAllowVersionChange = InArgs._AllowVersionChange;
+	DiffResults = MakeShared<TArray<FDiffSingleResult>>();
+	GConfig->GetBool(SNiagaraScriptDiffPrivate::ConfigSection, TEXT("bLinkGraphViews"), bLinkGraphViews, GEditorPerProjectIni);
+}
+
+void SNiagaraScriptDiffGraphs::SetScripts(UNiagaraScript& OldScript, UNiagaraScript& NewScript, const FText& OldTitle, const FText& NewTitle, const FGuid& OldVersion, const FGuid& NewVersion)
 {
 	using namespace SNiagaraScriptDiffPrivate;
+
+	DiffResults->Reset();
+	DiffResultByEntry.Reset();
+	FocusedDiffResult = INDEX_NONE;
+
+	const TAttribute<int32> FocusedDiffResultAttribute = TAttribute<int32>::CreateSP(this, &SNiagaraScriptDiffGraphs::GetFocusedDiffResult);
+	ChildSlot
+	[
+		SNew(SSplitter).Orientation(Orient_Horizontal)
+		+ SSplitter::Slot().Value(0.5f)
+		[
+			SAssignNew(OldPane, SGraphPane)
+			.Script(&OldScript)
+			.Title(FText::Format(LOCTEXT("OldPaneTitle", "Old: {0}"), OldTitle))
+			.Version(OldVersion)
+			.AllowVersionChange(bAllowVersionChange)
+			.DiffResults(DiffResults)
+			.FocusedDiffResult(FocusedDiffResultAttribute)
+			.OnVersionChanged(OnVersionChanged)
+		]
+		+ SSplitter::Slot().Value(0.5f)
+		[
+			SAssignNew(NewPane, SGraphPane)
+			.Script(&NewScript)
+			.Title(FText::Format(LOCTEXT("NewPaneTitle", "New: {0}"), NewTitle))
+			.Version(NewVersion)
+			.AllowVersionChange(bAllowVersionChange)
+			.DiffResults(DiffResults)
+			.FocusedDiffResult(FocusedDiffResultAttribute)
+			.OnVersionChanged(OnVersionChanged)
+		]
+	];
+	UpdateGraphViewLock();
+}
+
+FGuid SNiagaraScriptDiffGraphs::GetOldVersion() const
+{
+	return OldPane.IsValid() ? OldPane->GetVersion() : FGuid();
+}
+
+FGuid SNiagaraScriptDiffGraphs::GetNewVersion() const
+{
+	return NewPane.IsValid() ? NewPane->GetVersion() : FGuid();
+}
+
+void SNiagaraScriptDiffGraphs::SetDiff(const FNiagaraDiffEntry& Root)
+{
+	DiffResults->Reset();
+	DiffResultByEntry.Reset();
+	FocusedDiffResult = INDEX_NONE;
+	if (OldPane.IsValid() && NewPane.IsValid())
+	{
+		BuildDiffResults(Root, nullptr);
+	}
+	// A version change replaces that side's graph editor, which needs locking again.
+	UpdateGraphViewLock();
+}
+
+TSharedRef<SWidget> SNiagaraScriptDiffGraphs::MakeLinkViewsToggle()
+{
+	return SNew(SCheckBox)
+		.IsChecked(this, &SNiagaraScriptDiffGraphs::GetLinkGraphViewsState)
+		.OnCheckStateChanged(this, &SNiagaraScriptDiffGraphs::OnLinkGraphViewsChanged)
+		.ToolTipText(LOCTEXT("LinkGraphViewsTooltip", "Pan and zoom both graphs together."))
+		[
+			SNew(STextBlock).Text(LOCTEXT("LinkGraphViews", "Link views"))
+		];
+}
+
+void SNiagaraScriptDiff::Construct(const FArguments& InArgs)
+{
 	using namespace UE::Niagara::Diff;
 
 	OldScript = InArgs._OldScript;
@@ -196,13 +279,12 @@ void SNiagaraScriptDiff::Construct(const FArguments& InArgs)
 
 	OldViewScript = MakeIsolatedCopy(*OldScript);
 	NewViewScript = OldScript == NewScript ? OldViewScript.Get() : MakeIsolatedCopy(*NewScript);
-	DiffResults = MakeShared<TArray<FDiffSingleResult>>();
-	GConfig->GetBool(ConfigSection, TEXT("bLinkGraphViews"), bLinkGraphViews, GEditorPerProjectIni);
 
-	// The toolbar holds the tree's buttons, so the tree is made first.
+	// The toolbar holds the tree's and graphs' toggles, so both are made first.
 	SAssignNew(DiffTree, SNiagaraDiffTree).OnSelectionChanged(this, &SNiagaraScriptDiff::OnDiffSelectionChanged);
+	SAssignNew(Graphs, SNiagaraScriptDiffGraphs).OnVersionChanged(this, &SNiagaraScriptDiff::RunDiff);
+	Graphs->SetScripts(*OldViewScript, *NewViewScript, OldLabel, NewLabel, InArgs._OldVersion, InArgs._NewVersion);
 
-	const TAttribute<int32> FocusedDiffResultAttribute = TAttribute<int32>::CreateSP(this, &SNiagaraScriptDiff::GetFocusedDiffResult);
 	ChildSlot
 	[
 		SNew(SVerticalBox)
@@ -220,25 +302,9 @@ void SNiagaraScriptDiff::Construct(const FArguments& InArgs)
 					DiffTree.ToSharedRef()
 				]
 			]
-			+ SSplitter::Slot().Value(0.35f)
+			+ SSplitter::Slot().Value(0.7f)
 			[
-				SAssignNew(OldPane, SGraphPane)
-				.Script(OldViewScript)
-				.Title(FText::Format(LOCTEXT("OldPaneTitle", "Old: {0}"), OldLabel))
-				.Version(InArgs._OldVersion)
-				.DiffResults(DiffResults)
-				.FocusedDiffResult(FocusedDiffResultAttribute)
-				.OnVersionChanged(this, &SNiagaraScriptDiff::RunDiff)
-			]
-			+ SSplitter::Slot().Value(0.35f)
-			[
-				SAssignNew(NewPane, SGraphPane)
-				.Script(NewViewScript)
-				.Title(FText::Format(LOCTEXT("NewPaneTitle", "New: {0}"), NewLabel))
-				.Version(InArgs._NewVersion)
-				.DiffResults(DiffResults)
-				.FocusedDiffResult(FocusedDiffResultAttribute)
-				.OnVersionChanged(this, &SNiagaraScriptDiff::RunDiff)
+				Graphs.ToSharedRef()
 			]
 		]
 	];
@@ -316,13 +382,7 @@ TSharedRef<SWidget> SNiagaraScriptDiff::MakeToolbar()
 		]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12.0f, 0.0f, 0.0f, 0.0f)
 		[
-			SNew(SCheckBox)
-			.IsChecked(this, &SNiagaraScriptDiff::GetLinkGraphViewsState)
-			.OnCheckStateChanged(this, &SNiagaraScriptDiff::OnLinkGraphViewsChanged)
-			.ToolTipText(LOCTEXT("LinkGraphViewsTooltip", "Pan and zoom both graphs together."))
-			[
-				SNew(STextBlock).Text(LOCTEXT("LinkGraphViews", "Link views"))
-			]
+			Graphs->MakeLinkViewsToggle()
 		]
 		+ SHorizontalBox::Slot().FillWidth(1.0f).HAlign(HAlign_Right).VAlign(VAlign_Center).Padding(0.0f, 0.0f, 4.0f, 0.0f)
 		[
@@ -332,9 +392,8 @@ TSharedRef<SWidget> SNiagaraScriptDiff::MakeToolbar()
 
 FString SNiagaraScriptDiff::GetSideDescription(bool bIsOldSide) const
 {
-	const TSharedPtr<SNiagaraScriptDiffPrivate::SGraphPane>& Pane = bIsOldSide ? OldPane : NewPane;
 	const UNiagaraScript* Script = bIsOldSide ? OldViewScript : NewViewScript;
-	const FNiagaraAssetVersion* Version = Script->FindVersionData(Pane->GetVersion());
+	const FNiagaraAssetVersion* Version = Script->FindVersionData(bIsOldSide ? Graphs->GetOldVersion() : Graphs->GetNewVersion());
 	const FString Label = (bIsOldSide ? OldLabel : NewLabel).ToString();
 	return Version ? FString::Printf(TEXT("%s, version %s"), *Label, *UE::Niagara::Diff::GetAssetVersionText(*Version)) : Label;
 }
@@ -347,30 +406,34 @@ FReply SNiagaraScriptDiff::CopyAsText() const
 
 void SNiagaraScriptDiff::RunDiff()
 {
-	Root = UE::Niagara::Diff::DiffScriptVersions(*OldViewScript, OldPane->GetVersion(), *NewViewScript, NewPane->GetVersion());
-	DiffResults->Reset();
-	DiffResultByEntry.Reset();
-	FocusedDiffResult = INDEX_NONE;
-	BuildDiffResults(*Root, nullptr);
+	Root = UE::Niagara::Diff::DiffScriptVersions(*OldViewScript, Graphs->GetOldVersion(), *NewViewScript, Graphs->GetNewVersion());
+	Graphs->SetDiff(*Root);
 	DiffTree->SetRoot(Root.ToSharedRef());
-	// A version change replaces that side's graph editor, which needs locking again.
-	UpdateGraphViewLock();
 }
 
-ECheckBoxState SNiagaraScriptDiff::GetLinkGraphViewsState() const
+void SNiagaraScriptDiff::OnDiffSelectionChanged(TConstArrayView<const FNiagaraDiffEntry*> Chain)
+{
+	Graphs->Focus(Chain);
+}
+
+ECheckBoxState SNiagaraScriptDiffGraphs::GetLinkGraphViewsState() const
 {
 	return bLinkGraphViews ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
-void SNiagaraScriptDiff::OnLinkGraphViewsChanged(ECheckBoxState NewState)
+void SNiagaraScriptDiffGraphs::OnLinkGraphViewsChanged(ECheckBoxState NewState)
 {
 	bLinkGraphViews = NewState == ECheckBoxState::Checked;
 	GConfig->SetBool(SNiagaraScriptDiffPrivate::ConfigSection, TEXT("bLinkGraphViews"), bLinkGraphViews, GEditorPerProjectIni);
 	UpdateGraphViewLock();
 }
 
-void SNiagaraScriptDiff::UpdateGraphViewLock()
+void SNiagaraScriptDiffGraphs::UpdateGraphViewLock()
 {
+	if (!OldPane.IsValid() || !NewPane.IsValid())
+	{
+		return;
+	}
 	const TSharedPtr<SGraphEditor> OldGraphEditor = OldPane->GetGraphEditor();
 	const TSharedPtr<SGraphEditor> NewGraphEditor = NewPane->GetGraphEditor();
 	if (!OldGraphEditor.IsValid() || !NewGraphEditor.IsValid())
@@ -389,7 +452,7 @@ void SNiagaraScriptDiff::UpdateGraphViewLock()
 	}
 }
 
-void SNiagaraScriptDiff::BuildDiffResults(const FNiagaraDiffEntry& Entry, const FNiagaraDiffEntry* NodeEntry)
+void SNiagaraScriptDiffGraphs::BuildDiffResults(const FNiagaraDiffEntry& Entry, const FNiagaraDiffEntry* NodeEntry)
 {
 	using namespace SNiagaraScriptDiffPrivate;
 
@@ -437,7 +500,7 @@ void SNiagaraScriptDiff::BuildDiffResults(const FNiagaraDiffEntry& Entry, const 
 	}
 }
 
-void SNiagaraScriptDiff::OnDiffSelectionChanged(TConstArrayView<const FNiagaraDiffEntry*> Chain)
+void SNiagaraScriptDiffGraphs::Focus(TConstArrayView<const FNiagaraDiffEntry*> Chain)
 {
 	FocusedDiffResult = INDEX_NONE;
 	for (int32 ChainIndex = Chain.Num() - 1; ChainIndex >= 0 && FocusedDiffResult == INDEX_NONE; --ChainIndex)

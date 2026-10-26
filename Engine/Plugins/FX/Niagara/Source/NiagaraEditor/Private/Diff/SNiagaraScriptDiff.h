@@ -18,6 +18,54 @@ namespace SNiagaraScriptDiffPrivate
 	class SGraphPane;
 }
 
+/** One version of each of two scripts side by side as read-only graphs, highlighting the graph changes of a diff. */
+class SNiagaraScriptDiffGraphs : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SNiagaraScriptDiffGraphs)
+		: _AllowVersionChange(true)
+	{}
+		/** Off when the owner's diff is fixed to the versions first shown. */
+		SLATE_ARGUMENT(bool, AllowVersionChange)
+		/** Either side's version picker changed; the owner should diff the new versions and call SetDiff. */
+		SLATE_EVENT(FSimpleDelegate, OnVersionChanged)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+
+	/** The scripts must be kept alive by the owner; a version the script doesn't have, or an invalid guid, means the exposed version. */
+	void SetScripts(UNiagaraScript& OldScript, UNiagaraScript& NewScript, const FText& OldTitle, const FText& NewTitle, const FGuid& OldVersion, const FGuid& NewVersion);
+
+	FGuid GetOldVersion() const;
+	FGuid GetNewVersion() const;
+
+	/** Highlights the graph changes below Root, which must outlive this widget's use of it. */
+	void SetDiff(const FNiagaraDiffEntry& Root);
+
+	/** Jumps both graphs to the deepest highlighted entry in the root-first chain. */
+	void Focus(TConstArrayView<const FNiagaraDiffEntry*> Chain);
+
+	const TArray<FDiffSingleResult>& GetDiffResults() const { return *DiffResults; }
+
+	TSharedRef<SWidget> MakeLinkViewsToggle();
+
+private:
+	void BuildDiffResults(const FNiagaraDiffEntry& Entry, const FNiagaraDiffEntry* NodeEntry);
+	int32 GetFocusedDiffResult() const { return FocusedDiffResult; }
+	ECheckBoxState GetLinkGraphViewsState() const;
+	void OnLinkGraphViewsChanged(ECheckBoxState NewState);
+	void UpdateGraphViewLock();
+
+	FSimpleDelegate OnVersionChanged;
+	TSharedPtr<SNiagaraScriptDiffPrivate::SGraphPane> OldPane;
+	TSharedPtr<SNiagaraScriptDiffPrivate::SGraphPane> NewPane;
+	TSharedPtr<TArray<FDiffSingleResult>> DiffResults;
+	TMap<const FNiagaraDiffEntry*, int32> DiffResultByEntry;
+	int32 FocusedDiffResult = INDEX_NONE;
+	bool bAllowVersionChange = true;
+	bool bLinkGraphViews = true;
+};
+
 /** One version of each of two scripts side by side as read-only graphs, with the differences listed and highlighted; both sides may be the same script. */
 class SNiagaraScriptDiff : public SCompoundWidget, public FGCObject
 {
@@ -46,7 +94,7 @@ public:
 	static void OpenVersionDiff(UNiagaraScript& Script, const FGuid& OldVersion, const FGuid& NewVersion);
 
 	/** The highlights both graphs draw, one per changed node or pin; for tests. */
-	const TArray<FDiffSingleResult>& GetDiffResults() const { return *DiffResults; }
+	const TArray<FDiffSingleResult>& GetDiffResults() const { return Graphs->GetDiffResults(); }
 
 	//~ Begin FGCObject Interface
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
@@ -59,13 +107,8 @@ private:
 	TSharedRef<SWidget> MakeToolbar();
 	FReply CopyAsText() const;
 	void RunDiff();
-	void BuildDiffResults(const FNiagaraDiffEntry& Entry, const FNiagaraDiffEntry* NodeEntry);
 	void OnDiffSelectionChanged(TConstArrayView<const FNiagaraDiffEntry*> Chain);
-	int32 GetFocusedDiffResult() const { return FocusedDiffResult; }
 	FString GetSideDescription(bool bIsOldSide) const;
-	ECheckBoxState GetLinkGraphViewsState() const;
-	void OnLinkGraphViewsChanged(ECheckBoxState NewState);
-	void UpdateGraphViewLock();
 
 	TObjectPtr<UNiagaraScript> OldScript;
 	TObjectPtr<UNiagaraScript> NewScript;
@@ -77,11 +120,6 @@ private:
 	FText OldLabel;
 	FText NewLabel;
 	TSharedPtr<SNiagaraDiffTree> DiffTree;
-	TSharedPtr<SNiagaraScriptDiffPrivate::SGraphPane> OldPane;
-	TSharedPtr<SNiagaraScriptDiffPrivate::SGraphPane> NewPane;
+	TSharedPtr<SNiagaraScriptDiffGraphs> Graphs;
 	TSharedPtr<FNiagaraDiffEntry> Root;
-	TSharedPtr<TArray<FDiffSingleResult>> DiffResults;
-	TMap<const FNiagaraDiffEntry*, int32> DiffResultByEntry;
-	int32 FocusedDiffResult = INDEX_NONE;
-	bool bLinkGraphViews = true;
 };

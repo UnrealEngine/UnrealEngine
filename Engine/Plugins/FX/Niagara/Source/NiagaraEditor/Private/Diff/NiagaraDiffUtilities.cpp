@@ -7,9 +7,6 @@
 #include "Curves/CurveVector.h"
 #include "Curves/RichCurve.h"
 #include "DiffUtils.h"
-#include "EdGraph/EdGraph.h"
-#include "EdGraph/EdGraphNode.h"
-#include "EdGraph/EdGraphPin.h"
 #include "INiagaraEditorTypeUtilities.h"
 #include "NiagaraCommon.h"
 #include "NiagaraEditorModule.h"
@@ -639,55 +636,6 @@ namespace UE::Niagara::Diff
 		}
 
 		DiffProperties(OldObject->GetClass(), OldObject, OldObject, NewObject, NewObject, IgnoredProperties, OutParent);
-	}
-
-	FString BuildGraphFingerprint(const UEdGraph& Graph)
-	{
-		TArray<const UEdGraphNode*> Nodes;
-		for (const UEdGraphNode* Node : Graph.Nodes)
-		{
-			if (Node != nullptr)
-			{
-				Nodes.Add(Node);
-			}
-		}
-		Nodes.Sort([](const UEdGraphNode& A, const UEdGraphNode& B) { return A.NodeGuid < B.NodeGuid; });
-
-		FString Fingerprint;
-		for (const UEdGraphNode* Node : Nodes)
-		{
-			// The UEdGraphNode members skipped below are layout, except the enabled state, which changes compilation.
-			Fingerprint += FString::Printf(TEXT("%s %s enabled %d\n"), *Node->GetClass()->GetName(), *Node->NodeGuid.ToString(), int32(Node->GetDesiredEnabledState()));
-
-			for (TFieldIterator<FProperty> PropertyIt(Node->GetClass()); PropertyIt; ++PropertyIt)
-			{
-				const FProperty* Property = *PropertyIt;
-				if (Property->GetOwnerClass() == UEdGraphNode::StaticClass() || Property->HasAnyPropertyFlags(CPF_Transient | CPF_DuplicateTransient) || Property->GetName().Contains(TEXT("ChangeId")))
-				{
-					continue;
-				}
-				FString Value;
-				Property->ExportTextItem_InContainer(Value, Node, nullptr, nullptr, PPF_None);
-				Fingerprint += FString::Printf(TEXT("  %s=%s\n"), *Property->GetName(), *Value);
-			}
-
-			for (const UEdGraphPin* Pin : Node->Pins)
-			{
-				TArray<FString> Links;
-				for (const UEdGraphPin* LinkedPin : Pin->LinkedTo)
-				{
-					Links.Add(FString::Printf(TEXT("%s.%s"), *LinkedPin->GetOwningNode()->NodeGuid.ToString(), *LinkedPin->PinName.ToString()));
-				}
-				Links.Sort();
-				// Niagara pins share categories, so the type itself is in the subcategory object.
-				const FEdGraphPinType& PinType = Pin->PinType;
-				const FString TypeText = FString::Printf(TEXT("%s/%s/%s/%d"), *PinType.PinCategory.ToString(), *PinType.PinSubCategory.ToString(), PinType.PinSubCategoryObject.IsValid() ? *PinType.PinSubCategoryObject->GetPathName() : TEXT(""), int32(PinType.ContainerType));
-				Fingerprint += FString::Printf(TEXT("  Pin %s %d %s %s %s [%s]\n"), *Pin->PinName.ToString(), int32(Pin->Direction), *TypeText, *Pin->DefaultValue, Pin->DefaultObject ? *Pin->DefaultObject->GetName() : TEXT(""), *FString::Join(Links, TEXT(",")));
-			}
-		}
-
-		// Object references into the owning asset embed its package name, which differs between revisions.
-		return ReplacePackageName(Fingerprint, Graph.GetPackage()->GetName());
 	}
 
 	FString ReplacePackageName(const FString& Text, const FString& PackageName)

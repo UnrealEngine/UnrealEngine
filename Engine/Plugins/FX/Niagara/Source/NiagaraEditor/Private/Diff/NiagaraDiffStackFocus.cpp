@@ -118,6 +118,13 @@ namespace UE::Niagara::Diff
 			return Focus;
 		}
 
+		// Scratch pad internals have no stack rows, and their labels could match unrelated ones, so focus the owner instead.
+		const int32 ScratchPadIndex = RootFirstChain.IndexOfByPredicate([](const FNiagaraDiffEntry* Link) { return Link->Category == ENiagaraDiffCategory::ScratchPad; });
+		if (ScratchPadIndex != INDEX_NONE)
+		{
+			return MakeStackFocus(RootFirstChain.Left(ScratchPadIndex));
+		}
+
 		const FNiagaraDiffEntry& Leaf = *RootFirstChain.Last();
 		Focus.EmitterHandleId = Leaf.Locator.EmitterHandleId;
 		Focus.ModuleNodeGuid = Leaf.Locator.ModuleNodeGuid;

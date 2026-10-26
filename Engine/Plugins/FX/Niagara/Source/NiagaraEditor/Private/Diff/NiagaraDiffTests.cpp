@@ -161,6 +161,19 @@ namespace NiagaraDiffTestsPrivate
 		return Source ? Source->NodeGraph : nullptr;
 	}
 
+	UNiagaraGraph& GetExposedGraph(UNiagaraScript& Script)
+	{
+		return *CastChecked<UNiagaraScriptSource>(Script.GetSource(Script.GetExposedVersion().VersionGuid))->NodeGraph;
+	}
+
+	UNiagaraNodeReroute* AddRerouteNode(UNiagaraGraph& Graph)
+	{
+		FGraphNodeCreator<UNiagaraNodeReroute> NodeCreator(Graph);
+		UNiagaraNodeReroute* Node = NodeCreator.CreateNode();
+		NodeCreator.Finalize();
+		return Node;
+	}
+
 	/** Changes the first simple editable property of an object and returns its display name. */
 	FString MutateFirstSimpleProperty(UObject& Object, const UClass* StopAtClass)
 	{
@@ -393,6 +406,16 @@ namespace NiagaraDiffTestsPrivate
 		if (Store.GetDataInterface(Parameter) == nullptr)
 		{
 			Store.SetDataInterface(NewObject<UNiagaraDataInterfaceCurve>(&System), Parameter);
+		}
+	}
+
+	void PrepareScratchPad(UNiagaraSystem& System)
+	{
+		if (UNiagaraScript* Source = LoadObject<UNiagaraScript>(nullptr, TEXT("/Niagara/Modules/Update/Color/ScaleColor.ScaleColor")))
+		{
+			UNiagaraScript* ScratchPad = CastChecked<UNiagaraScript>(StaticDuplicateObject(Source, &System, FName("DiffTestScratchPad")));
+			ScratchPad->ClearFlags(RF_Standalone);
+			System.ScratchPadScripts.Add(ScratchPad);
 		}
 	}
 
@@ -1124,6 +1147,18 @@ namespace NiagaraDiffTestsPrivate
 		Context.ExpectedPatterns.Add(FString::Printf(TEXT("Changed | * > System Properties > %s"), *WarmupProperty->GetDisplayNameText().ToString()));
 	}
 
+	void MutateScratchPadGraph(FMutationContext& Context)
+	{
+		TObjectPtr<UNiagaraScript>* ScratchPad = Context.System.ScratchPadScripts.FindByPredicate([](const TObjectPtr<UNiagaraScript>& Script) { return Script != nullptr && Script->GetFName() == FName("DiffTestScratchPad"); });
+		if (ScratchPad == nullptr)
+		{
+			Context.SkipReason = TEXT("the scratch pad could not be prepared");
+			return;
+		}
+		AddRerouteNode(GetExposedGraph(**ScratchPad));
+		Context.ExpectedPatterns.Add(TEXT("Added | * > System > Scratch Pad Scripts > DiffTestScratchPad > Graph > "));
+	}
+
 	const FMutationCase MutationCases[] =
 	{
 		{ TEXT("NoChange"), &MutateNothing },
@@ -1160,6 +1195,7 @@ namespace NiagaraDiffTestsPrivate
 		{ TEXT("UserParameterAdded"), &MutateUserParameterAdded },
 		{ TEXT("DataInterfaceUserParameterChanged"), &MutateDataInterfaceUserParameter, &PrepareDataInterfaceUserParameter },
 		{ TEXT("SystemProperty"), &MutateSystemProperty },
+		{ TEXT("ScratchPadGraphChanged"), &MutateScratchPadGraph, &PrepareScratchPad },
 	};
 
 	struct FTestContentPair
@@ -1534,11 +1570,6 @@ namespace NiagaraDiffTestsPrivate
 		return *Script.GetScriptData(Script.GetExposedVersion().VersionGuid);
 	}
 
-	UNiagaraGraph& GetExposedGraph(UNiagaraScript& Script)
-	{
-		return *CastChecked<UNiagaraScriptSource>(Script.GetSource(Script.GetExposedVersion().VersionGuid))->NodeGraph;
-	}
-
 	/** A single version's entries sit directly under the root; with several they sit under the version's entry. */
 	FString GetVersionPrefix(const FNiagaraVersionedObject& Script)
 	{
@@ -1597,14 +1628,6 @@ namespace NiagaraDiffTestsPrivate
 			}
 		}
 		return nullptr;
-	}
-
-	UNiagaraNodeReroute* AddRerouteNode(UNiagaraGraph& Graph)
-	{
-		FGraphNodeCreator<UNiagaraNodeReroute> NodeCreator(Graph);
-		UNiagaraNodeReroute* Node = NodeCreator.CreateNode();
-		NodeCreator.Finalize();
-		return Node;
 	}
 
 	void PrepareRerouteNode(UNiagaraScript& Script)
@@ -2121,6 +2144,54 @@ namespace NiagaraDiffTestsPrivate
 		const int32 NumWorkingDifferences = SavedEmitter && WorkingEmitter ? DiffEmitters(*SavedEmitter, *WorkingEmitter)->CountDifferences(false) : INDEX_NONE;
 		Check(TEXT("EmitterWorkingCopyMatchesSaved"), NumWorkingDifferences == 0, FString::Printf(TEXT("%d difference(s) between the saved emitter and an unedited working copy"), NumWorkingDifferences));
 	}
+
+	/** Builds the system diff window headless and checks selecting a scratch pad change shows its graphs, highlighting the change. */
+	void CheckScratchPadDiffWindow(const FUnitTestReporter& Check)
+	{
+		EnsureHeadlessSlate();
+
+		const FSoftObjectPath SystemPath(TEXT("/Niagara/DefaultAssets/Templates/Systems/SimpleExplosion.SimpleExplosion"));
+		UNiagaraSystem* OldSystem = LoadSystemCopy(SystemPath);
+		UNiagaraSystem* NewSystem = LoadSystemCopy(SystemPath);
+		if (OldSystem == nullptr || NewSystem == nullptr)
+		{
+			Check(TEXT("ScratchPadDiffWindowSetup"), false, TEXT("could not load the system"));
+			return;
+		}
+		PrepareScratchPad(*OldSystem);
+		PrepareScratchPad(*NewSystem);
+		FMutationContext Context{ *NewSystem };
+		MutateScratchPadGraph(Context);
+		if (!Context.SkipReason.IsEmpty())
+		{
+			Check(TEXT("ScratchPadDiffWindowSetup"), false, Context.SkipReason);
+			return;
+		}
+
+		const TSharedRef<SNiagaraSystemDiff> Window = SNew(SNiagaraSystemDiff).OldSystem(OldSystem).NewSystem(NewSystem);
+		TArray<TArray<const FNiagaraDiffEntry*>> Chains;
+		TArray<const FNiagaraDiffEntry*> Chain;
+		for (const TSharedRef<FNiagaraDiffEntry>& Child : Window->GetRoot()->Children)
+		{
+			GatherLeafChains(*Child, Chain, Chains);
+		}
+		const TArray<const FNiagaraDiffEntry*>* AddedNodeChain = Chains.FindByPredicate([](const TArray<const FNiagaraDiffEntry*>& Candidate) { return Candidate.Last()->Kind == ENiagaraDiffKind::Added && Candidate.Last()->Category == ENiagaraDiffCategory::GraphNode; });
+		if (AddedNodeChain == nullptr)
+		{
+			Check(TEXT("ScratchPadDiffWindowSetup"), false, TEXT("no added graph node in the diff"));
+			return;
+		}
+
+		Window->SelectChain(*AddedNodeChain);
+		const TSharedPtr<SNiagaraScriptDiffGraphs> Graphs = Window->GetShownScratchPadGraphs();
+		const FGuid AddedNodeGuid = AddedNodeChain->Last()->Locator.NewGraphNodeGuid;
+		const bool bHighlightsAddedNode = Graphs.IsValid() && Graphs->GetDiffResults().ContainsByPredicate([&AddedNodeGuid](const FDiffSingleResult& Result) { return Result.Category == EDiffType::ADDITION && Result.Node1 == nullptr && Result.Node2 != nullptr && Result.Node2->NodeGuid == AddedNodeGuid; });
+		Check(TEXT("ScratchPadDiffWindowShowsGraphs"), Graphs.IsValid(), TEXT("selecting a scratch pad change didn't show its graphs"));
+		Check(TEXT("ScratchPadDiffWindowHighlightsChange"), bHighlightsAddedNode, FString::Printf(TEXT("%d result(s)"), Graphs.IsValid() ? Graphs->GetDiffResults().Num() : 0));
+
+		Window->SelectChain(MakeArrayView(AddedNodeChain->GetData(), 1));
+		Check(TEXT("ScratchPadDiffWindowReturnsToStacks"), !Window->GetShownScratchPadGraphs().IsValid(), TEXT("selecting the system kept the scratch pad graphs showing"));
+	}
 }
 
 namespace UE::Niagara::Diff::Tests
@@ -2553,49 +2624,11 @@ namespace UE::Niagara::Diff::Tests
 
 		const FSoftObjectPath TemplatePath(TEXT("/Niagara/DefaultAssets/Templates/Systems/SimpleExplosion.SimpleExplosion"));
 		UNiagaraSystem* Original = Cast<UNiagaraSystem>(TemplatePath.TryLoad());
-		UNiagaraSystem* Copy = LoadSystemCopy(TemplatePath);
-		FNiagaraEmitterHandle* CopyHandle = Copy ? FindStandardEmitterHandle(*Copy) : nullptr;
-		UNiagaraGraph* Graph = CopyHandle ? GetEmitterGraph(*CopyHandle) : nullptr;
-		if (Original == nullptr || Graph == nullptr)
+		if (Original == nullptr)
 		{
-			Check(TEXT("UnitTestSetup"), false, TEXT("could not load the template or its emitter graph"));
+			Check(TEXT("UnitTestSetup"), false, TEXT("could not load the template"));
 			return NumFailed;
 		}
-
-		// Scratch pad changes are detected through this fingerprint, so it must react to compile-affecting edits.
-		UEdGraphNode* FunctionNode = nullptr;
-		for (UEdGraphNode* Node : Graph->Nodes)
-		{
-			if (Node != nullptr && Node->IsA<UNiagaraNodeFunctionCall>())
-			{
-				FunctionNode = Node;
-				break;
-			}
-		}
-		const FString FingerprintBefore = BuildGraphFingerprint(*Graph);
-		if (FunctionNode != nullptr)
-		{
-			FunctionNode->SetEnabledState(ENodeEnabledState::Disabled, false);
-		}
-		Check(TEXT("FingerprintTracksNodeEnabledState"), FunctionNode != nullptr && BuildGraphFingerprint(*Graph) != FingerprintBefore, TEXT("disabling a node did not change the fingerprint"));
-
-		UEdGraphPin* TypedPin = nullptr;
-		for (UEdGraphNode* Node : Graph->Nodes)
-		{
-			UEdGraphPin* const* Found = Node ? Node->Pins.FindByPredicate([](const UEdGraphPin* Pin) { return Pin->PinType.PinSubCategoryObject.IsValid(); }) : nullptr;
-			if (Found != nullptr)
-			{
-				TypedPin = *Found;
-				break;
-			}
-		}
-		const FString FingerprintBeforeType = BuildGraphFingerprint(*Graph);
-		if (TypedPin != nullptr)
-		{
-			UScriptStruct* FloatStruct = FNiagaraTypeDefinition::GetFloatDef().GetScriptStruct();
-			TypedPin->PinType.PinSubCategoryObject = TypedPin->PinType.PinSubCategoryObject == FloatStruct ? FNiagaraTypeDefinition::GetVec3Def().GetScriptStruct() : FloatStruct;
-		}
-		Check(TEXT("FingerprintTracksPinType"), TypedPin != nullptr && BuildGraphFingerprint(*Graph) != FingerprintBeforeType, TEXT("changing a pin type did not change the fingerprint"));
 
 		// The Python and Blueprint entry points, called the way a script would.
 		const FString NoDifferences = TEXT("0 difference(s)");
@@ -2623,6 +2656,7 @@ namespace UE::Niagara::Diff::Tests
 		CheckScriptDiffHighlights(Check);
 		CheckReadOnlyContextMenus(Check);
 		CheckEmitterDiffWindow(Check);
+		CheckScratchPadDiffWindow(Check);
 
 		UE_LOGF(LogNiagaraEditor, Display, "Unit tests: %d failed", NumFailed);
 		return NumFailed;

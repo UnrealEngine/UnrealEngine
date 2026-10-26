@@ -3,15 +3,14 @@
 #include "Diff/NiagaraSystemDiffer.h"
 
 #include "Diff/NiagaraDiffUtilities.h"
+#include "Diff/NiagaraScriptDiffer.h"
 #include "Diff/NiagaraStackDiffer.h"
 #include "NiagaraDataInterface.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraEmitterHandle.h"
-#include "NiagaraGraph.h"
 #include "NiagaraRendererProperties.h"
 #include "NiagaraScratchPadContainer.h"
 #include "NiagaraScript.h"
-#include "NiagaraScriptSource.h"
 #include "NiagaraSimulationStageBase.h"
 #include "NiagaraSystem.h"
 #include "Stateless/NiagaraStatelessEmitter.h"
@@ -142,12 +141,6 @@ namespace NiagaraSystemDifferPrivate
 		}
 	}
 
-	FString GetScratchPadFingerprint(UNiagaraScript& Script)
-	{
-		const UNiagaraScriptSource* Source = Cast<UNiagaraScriptSource>(Script.GetLatestSource());
-		return Source && Source->NodeGraph ? BuildGraphFingerprint(*Source->NodeGraph) : FString();
-	}
-
 	void DiffScratchPads(TConstArrayView<TObjectPtr<UNiagaraScript>> OldScripts, TConstArrayView<TObjectPtr<UNiagaraScript>> NewScripts, FNiagaraDiffEntry& Parent)
 	{
 		TArray<FGuid> OldIds;
@@ -169,10 +162,13 @@ namespace NiagaraSystemDifferPrivate
 		FNiagaraDiffEntry& ScratchPadsEntry = Parent.AddChild(ENiagaraDiffKind::Container, ENiagaraDiffCategory::ScratchPad, LOCTEXT("ScratchPads", "Scratch Pad Scripts"));
 		for (const TPair<int32, int32>& Pair : Match.Matched)
 		{
-			if (GetScratchPadFingerprint(*OldScripts[Pair.Key]) != GetScratchPadFingerprint(*NewScripts[Pair.Value]))
+			UNiagaraScript& OldScript = *OldScripts[Pair.Key];
+			UNiagaraScript& NewScript = *NewScripts[Pair.Value];
+			FNiagaraDiffEntry& Entry = ScratchPadsEntry.AddChild(ENiagaraDiffKind::Container, ENiagaraDiffCategory::ScratchPad, FText::FromString(NewScript.GetName()));
+			const TSharedRef<FNiagaraDiffEntry> ScriptRoot = DiffScriptVersions(OldScript, OldScript.GetExposedVersion().VersionGuid, NewScript, NewScript.GetExposedVersion().VersionGuid);
+			for (const TSharedRef<FNiagaraDiffEntry>& ScriptChild : ScriptRoot->Children)
 			{
-				FNiagaraDiffEntry& Entry = ScratchPadsEntry.AddChild(ENiagaraDiffKind::Changed, ENiagaraDiffCategory::ScratchPad, FText::FromString(NewScripts[Pair.Value]->GetName()));
-				Entry.NewValue = LOCTEXT("ScratchPadGraphChanged", "Graph changed");
+				Entry.AddChild(ScriptChild);
 			}
 		}
 		for (const int32 NewIndex : Match.Added)

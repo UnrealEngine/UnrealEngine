@@ -29,7 +29,7 @@ namespace UE::Niagara::Diff::Tests
 	/** Throws every stack edit at a read-only view model and checks the system is untouched; returns the number of failures. */
 	int32 RunReadOnlyTests(const FSoftObjectPath& SystemPath);
 
-	/** Checks the graph fingerprint and the UNiagaraDiffLibrary entry points directly; returns the number of failures. */
+	/** Checks the UNiagaraDiffLibrary entry points and the diff windows directly; returns the number of failures. */
 	int32 RunUnitTests();
 
 	/** Shuts down the Slate application the tests start when run from a commandlet; without it the process can hang on exit. */
