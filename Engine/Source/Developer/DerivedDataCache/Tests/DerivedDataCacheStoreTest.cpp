@@ -1459,7 +1459,7 @@ TEST_CASE("DerivedData::CacheStore", "[DerivedData]")
 		TStringBuilder<256> Config;
 		Config.Append(TEXT("(Local=(Type=FileSystem,Path=\""));
 		Config.Append(CachePath);
-		Config.Append(TEXT("\",Flush=true,DeleteUnused=false))"));
+		Config.Append(TEXT("\",Flush=true,DeleteUnused=false,DeprecationWarning=false))"));
 
 		TUniquePtr<ICache> Cache(CreateCache(Config));
 		CHECKED_IF(Cache)
