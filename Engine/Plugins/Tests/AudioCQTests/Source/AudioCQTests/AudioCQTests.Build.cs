@@ -29,6 +29,16 @@ public class AudioCQTests : ModuleRules
 				 }
 			);
 
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.AddRange(
+				new string[] {
+						"AudioEditor",
+						"UnrealEd",
+					 }
+				);
+		}
+
 		PrivateIncludePathModuleNames.Add("TargetPlatform");
 	}
 }
