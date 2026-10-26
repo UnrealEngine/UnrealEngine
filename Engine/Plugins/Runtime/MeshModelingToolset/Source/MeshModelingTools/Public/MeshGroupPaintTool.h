@@ -38,6 +38,7 @@ namespace UE::Geometry
 {
 	class FTriangleLabelAdapter;
 }
+class UDynamicMeshComponent;
 
 DECLARE_STATS_GROUP(TEXT("GroupPaintTool"), STATGROUP_GroupPaintTool, STATCAT_Advanced);
 DECLARE_CYCLE_STAT(TEXT("GroupPaintTool_UpdateROI"), GroupPaintTool_UpdateROI, STATGROUP_GroupPaintTool);
@@ -428,7 +429,7 @@ public:
 
 protected:
 	// UMeshSculptToolBase API
-	virtual UBaseDynamicMeshComponent* GetSculptMeshComponent() { return DynamicMeshComponent; }
+	UE_API virtual UBaseDynamicMeshComponent* GetSculptMeshComponent();
 	virtual FDynamicMesh3* GetBaseMesh() { check(false); return nullptr; }
 	virtual const FDynamicMesh3* GetBaseMesh() const { check(false); return nullptr; }
 

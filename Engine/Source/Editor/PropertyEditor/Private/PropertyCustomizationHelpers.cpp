@@ -1286,6 +1286,51 @@ bool SProperty::IsValidProperty() const
 	return PropertyHandle.IsValid() && PropertyHandle->IsValidHandle();
 }
 
+void FDetailArrayBuilder::GenerateHeaderRowContent( FDetailWidgetRow& NodeRow )
+{
+	if (bGenerateHeader)
+	{
+		TSharedPtr<SHorizontalBox> ContentHorizontalBox;
+		SAssignNew(ContentHorizontalBox, SHorizontalBox);
+		if (bDisplayElementNum)
+		{
+			ContentHorizontalBox->AddSlot()
+			[
+				BaseProperty->CreatePropertyValueWidget()
+			];
+		}
+
+		FUIAction CopyAction;
+		FUIAction PasteAction;
+		BaseProperty->CreateDefaultPropertyCopyPasteActions(CopyAction, PasteAction);
+
+		NodeRow
+		.FilterString(!DisplayName.IsEmpty() ? DisplayName : BaseProperty->GetPropertyDisplayName())
+		.NameContent()
+		[
+			BaseProperty->CreatePropertyNameWidget(DisplayName, FText::GetEmpty())
+		]
+		.ValueContent()
+		[
+			ContentHorizontalBox.ToSharedRef()
+		]
+		.CopyAction(CopyAction)
+		.PasteAction(PasteAction);
+
+		if (bDisplayResetToDefault)
+		{
+			TSharedPtr<SResetToDefaultMenu> ResetToDefaultMenu;
+			ContentHorizontalBox->AddSlot()
+			.AutoWidth()
+			.Padding(FMargin(2.0f, 0.0f, 0.0f, 0.0f))
+			[
+				SAssignNew(ResetToDefaultMenu, SResetToDefaultMenu)
+			];
+			ResetToDefaultMenu->AddProperty(BaseProperty);
+		}
+	}
+}
+
 TSharedRef<SWidget> PropertyCustomizationHelpers::MakePropertyComboBox(const FPropertyComboBoxArgs& InArgs)
 {
 	return SNew(SPropertyEditorCombo).ComboArgs(InArgs);

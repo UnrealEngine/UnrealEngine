@@ -1508,6 +1508,20 @@ TScriptInterface<IAssetTools> UAssetToolsHelpers::GetAssetTools()
 	return &UAssetToolsImpl::Get();
 }
 
+namespace UE::AssetTools
+{
+FCanAssetBePublicParams::FCanAssetBePublicParams(const FAssetData& AssetData)
+	: AssetPath(FTopLevelAssetPath(AssetData.PackageName, AssetData.AssetName))
+	, ClassPath(AssetData.AssetClassPath)
+{}
+
+FAssetAccessParams::FAssetAccessParams(const FAssetData& AssetData)
+	: AssetPath(FTopLevelAssetPath(AssetData.PackageName, AssetData.AssetName))
+	, ClassPath(AssetData.AssetClassPath)
+	, CurrentSpecifier(AssetData.GetAssetAccessSpecifier())
+{}
+}
+
 /** UInterface constructor */
 UAssetTools::UAssetTools(const class FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

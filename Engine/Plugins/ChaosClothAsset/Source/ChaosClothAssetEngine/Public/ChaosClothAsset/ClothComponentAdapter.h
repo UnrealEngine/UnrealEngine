@@ -8,6 +8,7 @@
 #include "ChaosClothAsset/ClothAssetBase.h"
 #include "ChaosDeformableBase/DeformableComponentAdapterBase.h"
 
+class UChaosClothAssetBase;
 struct FChaosClothSimulationModel;
 enum class EClothingTeleportMode : uint8;
 
@@ -42,10 +43,7 @@ namespace UE::Chaos::ClothAsset
 		}
 
 		/** Return the cloth simulation model at ModelIndex for Asset. */
-		virtual TSharedPtr<const FChaosClothSimulationModel> GetActiveClothSimulationModel(const UChaosClothAssetBase* Asset, int32 ModelIndex) const
-		{
-			return Asset ? Asset->GetClothSimulationModel(ModelIndex) : nullptr;
-		}
+		CHAOSCLOTHASSETENGINE_API virtual TSharedPtr<const FChaosClothSimulationModel> GetActiveClothSimulationModel(const UChaosClothAssetBase* Asset, int32 ModelIndex) const;
 
 		/** One simulation group's composition: its render group id and the asset models recomposing it, in bind order. */
 		struct FSimulationGroupDescriptor

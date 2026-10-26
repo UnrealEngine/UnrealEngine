@@ -543,4 +543,8 @@ FSequencerSelection::FScopedSelectionMirror::~FScopedSelectionMirror()
 	Selection.bMirroringExternalSelection = bPreviousValue;
 }
 
+TSelectionSetIteratorState<TWeakViewModelPtr<IOutlinerExtension>> FIndirectOutlinerSelectionIterator::begin() const { return TSelectionSetIteratorState<TWeakViewModelPtr<IOutlinerExtension>>(SelectionSet->begin(), SelectionSet->end()); }
+
+TSelectionSetIteratorState<TWeakViewModelPtr<IOutlinerExtension>> FIndirectOutlinerSelectionIterator::end() const   { return TSelectionSetIteratorState<TWeakViewModelPtr<IOutlinerExtension>>(SelectionSet->end(), SelectionSet->end()); }
+
 } // namespace UE::Sequencer

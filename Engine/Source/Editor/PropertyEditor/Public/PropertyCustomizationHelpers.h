@@ -42,6 +42,7 @@ class UFactory;
 class FPropertyNode;
 struct FAssetData;
 
+class FDetailWidgetRow;
 struct FPropertyPossibleValue;
 
 DECLARE_DELEGATE_OneParam(FOnAssetSelected, const FAssetData& /*AssetData*/);
@@ -629,50 +630,7 @@ public:
 	
 	virtual bool InitiallyCollapsed() const override { return false; }
 
-	virtual void GenerateHeaderRowContent( FDetailWidgetRow& NodeRow ) override
-	{
-		if (bGenerateHeader)
-		{
-			TSharedPtr<SHorizontalBox> ContentHorizontalBox;
-			SAssignNew(ContentHorizontalBox, SHorizontalBox);
-			if (bDisplayElementNum)
-			{
-				ContentHorizontalBox->AddSlot()
-				[
-					BaseProperty->CreatePropertyValueWidget()
-				];
-			}
-
-			FUIAction CopyAction;
-			FUIAction PasteAction;
-			BaseProperty->CreateDefaultPropertyCopyPasteActions(CopyAction, PasteAction);
-
-			NodeRow
-			.FilterString(!DisplayName.IsEmpty() ? DisplayName : BaseProperty->GetPropertyDisplayName())
-			.NameContent()
-			[
-				BaseProperty->CreatePropertyNameWidget(DisplayName, FText::GetEmpty())
-			]
-			.ValueContent()
-			[
-				ContentHorizontalBox.ToSharedRef()
-			]
-			.CopyAction(CopyAction)
-			.PasteAction(PasteAction);
-
-			if (bDisplayResetToDefault)
-			{
-				TSharedPtr<SResetToDefaultMenu> ResetToDefaultMenu;
-				ContentHorizontalBox->AddSlot()
-				.AutoWidth()
-				.Padding(FMargin(2.0f, 0.0f, 0.0f, 0.0f))
-				[
-					SAssignNew(ResetToDefaultMenu, SResetToDefaultMenu)
-				];
-				ResetToDefaultMenu->AddProperty(BaseProperty);
-			}
-		}
-	}
+	PROPERTYEDITOR_API virtual void GenerateHeaderRowContent( FDetailWidgetRow& NodeRow ) override;
 
 	virtual void GenerateChildContent( IDetailChildrenBuilder& ChildrenBuilder ) override
 	{

@@ -30,11 +30,7 @@ struct FConcertSessionSettings
 {
 	GENERATED_BODY()
 
-	void Initialize()
-	{
-		ProjectName = FApp::GetProjectName();
-		// TODO: BaseRevision should have a robust way to know which content version a project is on, as we currently check this using the current build version (see EngineVersion in FConcertSessionVersionInfo), which works for UGS but isn't reliable for public binary builds
-	}
+	CONCERT_API void Initialize();
 
 	bool ValidateRequirements(const FConcertSessionSettings& Other, FText* OutFailureReason = nullptr) const
 	{

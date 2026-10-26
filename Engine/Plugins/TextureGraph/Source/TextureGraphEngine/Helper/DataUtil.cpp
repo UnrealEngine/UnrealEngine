@@ -4,6 +4,7 @@
 #include "CoreTypes.h"
 #include "Data/Blobber.h"
 #include "Helper/Promise.h"
+#include "Math/Vector.h"
 #include "TextureGraphEngine.h"
 #include "Util.h"
 
@@ -105,6 +106,17 @@ size_t DataUtil::GetOptimalHashingSize(size_t Size)
 	}
 
 	return RoundedDataLength;
+}
+
+HashType					DataUtil::Hash_Simple(const FVector& Vec, HashType InitialValue, HashType Prime)
+{
+	HashType HashValue = InitialValue;
+
+	HashValue = Hash_Float(Vec.X, HashValue, Prime);
+	HashValue = Hash_Float(Vec.Y, HashValue, Prime);
+	HashValue = Hash_Float(Vec.Z, HashValue, Prime);
+
+	return HashValue;
 }
 
 HashType DataUtil::Hash(const HashTypeVec& SubHashes, HashType InitialValue /* = GFNVInit */, HashType Prime /* = GFNVPrime */)

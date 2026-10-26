@@ -96,16 +96,7 @@ struct DataUtil
 		return HashValue;
 	}
 
-	static HashType					Hash_Simple(const FVector& Vec, HashType InitialValue = GFNVInit, HashType Prime = GFNVPrime)
-	{
-		HashType HashValue = InitialValue;
-
-		HashValue = Hash_Float(Vec.X, HashValue, Prime);
-		HashValue = Hash_Float(Vec.Y, HashValue, Prime);
-		HashValue = Hash_Float(Vec.Z, HashValue, Prime);
-
-		return HashValue;
-	}
+	static HashType					Hash_Simple(const FVector& Vec, HashType InitialValue = GFNVInit, HashType Prime = GFNVPrime);
 
 	static HashType					Hash_Simple(const FColor& Color, HashType InitialValue = GFNVInit, HashType Prime = GFNVPrime)
 	{

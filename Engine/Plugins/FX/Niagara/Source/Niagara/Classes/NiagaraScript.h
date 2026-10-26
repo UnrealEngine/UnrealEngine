@@ -19,6 +19,7 @@
 #include "RHIDefinitions.h"
 #include "VectorVM.h"
 
+#include "NiagaraGraphCachedDataBase.h"
 #include "NiagaraParameterStore.h"
 
 #include "NiagaraScript.generated.h"
@@ -560,18 +561,6 @@ public:
 #endif
 
 	NIAGARA_API bool HasByteCode() const;
-};
-
-struct FNiagaraGraphCachedDataBase
-{
-	virtual ~FNiagaraGraphCachedDataBase() = default;
-	virtual void GetStaticVariables(TArray<FNiagaraVariable>& OutVars) {}
-
-	virtual bool IsValidForSystem(const UNiagaraSystem* InSystem) const { return false; };
-	virtual void SetSourceSystem(const UNiagaraSystem* InSystem) {};
-
-	virtual bool IsValidForEmitter(const FVersionedNiagaraEmitterData* InEmitterData) const { return false; };
-	virtual void SetSourceEmitter(const FVersionedNiagaraEmitterData* InEmitterData) {};
 };
 
 /** Defines usages for inline dynamic input format tokens. */

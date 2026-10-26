@@ -33,6 +33,7 @@ class UAdvancedCopyCustomization;
 class UObjectRedirector;
 class FNamePermissionList;
 class FPathPermissionList;
+struct FAssetData;
 
 namespace UE::AssetTools
 {
@@ -43,10 +44,7 @@ namespace UE::AssetTools
 			, ClassPath(InClassPath)
 		{}
 
-		explicit FCanAssetBePublicParams(const FAssetData& AssetData)
-			: AssetPath(FTopLevelAssetPath(AssetData.PackageName, AssetData.AssetName))
-			, ClassPath(AssetData.AssetClassPath)
-		{}
+		ASSETTOOLS_API explicit FCanAssetBePublicParams(const FAssetData& AssetData);
 
 		FTopLevelAssetPath AssetPath;
 		FTopLevelAssetPath ClassPath;
@@ -73,11 +71,7 @@ namespace UE::AssetTools
 			, CurrentSpecifier(InCurrentSpecifier)
 		{}
 
-		explicit FAssetAccessParams(const FAssetData& AssetData)
-			: AssetPath(FTopLevelAssetPath(AssetData.PackageName, AssetData.AssetName))
-			, ClassPath(AssetData.AssetClassPath)
-			, CurrentSpecifier(AssetData.GetAssetAccessSpecifier())
-		{}
+		ASSETTOOLS_API explicit FAssetAccessParams(const FAssetData& AssetData);
 
 		FTopLevelAssetPath AssetPath;
 		FTopLevelAssetPath ClassPath;

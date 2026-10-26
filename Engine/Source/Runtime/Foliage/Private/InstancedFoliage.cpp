@@ -868,6 +868,11 @@ UFoliageType_InstancedStaticMesh::UFoliageType_InstancedStaticMesh(const FObject
 	CustomNavigableGeometry = EHasCustomNavigableGeometry::Yes;
 }
 
+UClass* UFoliageType_InstancedStaticMesh::GetComponentClass() const
+{
+	return *ComponentClass;
+}
+
 UObject* UFoliageType_InstancedStaticMesh::GetSource() const
 {
 	return Cast<UObject>(GetStaticMesh());

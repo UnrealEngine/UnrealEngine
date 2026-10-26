@@ -28,11 +28,7 @@ class IInterchangeBlockedTexturePayloadInterface
 public:
 
 	UE_DEPRECATED(5.3, "Deprecated. Use GetBlockedTexturePayloadData(const FString&, TOptional<FString>&) instead.")
-	virtual TOptional<UE::Interchange::FImportBlockedImage> GetBlockedTexturePayloadData(const UInterchangeSourceData* PayloadSourceData, const FString& PayloadKey)
-	{
-		TOptional<FString> AlternateTexturePath;
-		return GetBlockedTexturePayloadData(PayloadKey, AlternateTexturePath);
-	}
+	INTERCHANGEIMPORT_API virtual TOptional<UE::Interchange::FImportBlockedImage> GetBlockedTexturePayloadData(const UInterchangeSourceData* PayloadSourceData, const FString& PayloadKey);
 
 	/**
 	 * Once the translation is done, the import process need a way to retrieve payload data.
@@ -42,6 +38,6 @@ public:
 	 * @param AlternateTexturePath - When applicable, set to the path of the file actually loaded to create the FImportImage.
 	 * @return a PayloadData containing the import blocked image data. The TOptional will not be set if there is an error.
 	 */
-	virtual TOptional<UE::Interchange::FImportBlockedImage> GetBlockedTexturePayloadData(const FString& PayloadKey, TOptional<FString>& AlternateTexturePath) const {return {};}
+	INTERCHANGEIMPORT_API virtual TOptional<UE::Interchange::FImportBlockedImage> GetBlockedTexturePayloadData(const FString& PayloadKey, TOptional<FString>& AlternateTexturePath) const;
 };
 

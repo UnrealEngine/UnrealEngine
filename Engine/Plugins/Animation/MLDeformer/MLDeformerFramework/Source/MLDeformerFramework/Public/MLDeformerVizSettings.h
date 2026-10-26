@@ -11,6 +11,8 @@
 #include "MLDeformerAsset.h"
 #include "MLDeformerVizSettings.generated.h"
 
+class UAnimSequence;
+
 /** The visualization mode, which selects whether you want to view the training data, or test your already trained model. */
 UENUM()
 enum class EMLDeformerVizMode : uint8
@@ -73,7 +75,7 @@ public:
 	void SetTrainingFrameNumber(int32 FrameNumber)			{ TrainingFrameNumber = FrameNumber; }
 	void SetTestingFrameNumber(int32 FrameNumber)			{ TestingFrameNumber = FrameNumber; }
 	void SetWeight(float InWeight)							{ Weight = InWeight; }
-	void SetTestAnimSequence(UAnimSequence* InAnim)  		{ TestAnimSequence = InAnim; }
+	MLDEFORMERFRAMEWORK_API void SetTestAnimSequence(UAnimSequence* InAnim);
 	void SetMeshSpacing(float Spacing)						{ MeshSpacing = Spacing; }
 	void SetLabelHeight(float Height)						{ LabelHeight = Height; }
 	void SetLabelScale(float Scale)							{ LabelScale = Scale; }
@@ -102,8 +104,8 @@ public:
 	int32 GetTrainingFrameNumber() const					{ return TrainingFrameNumber; }
 	int32 GetTestingFrameNumber() const						{ return TestingFrameNumber; }
 	float GetAnimPlaySpeed() const							{ return AnimPlaySpeed; }
-	const UAnimSequence* GetTestAnimSequence() const		{ return TestAnimSequence.LoadSynchronous(); }
-	UAnimSequence* GetTestAnimSequence()					{ return TestAnimSequence.LoadSynchronous(); }
+	MLDEFORMERFRAMEWORK_API const UAnimSequence* GetTestAnimSequence() const;
+	MLDEFORMERFRAMEWORK_API UAnimSequence* GetTestAnimSequence();
 	bool GetDrawLinearSkinnedActor() const					{ return bDrawLinearSkinnedActor; }
 	bool GetDrawMLDeformedActor() const						{ return bDrawMLDeformedActor; }
 	bool GetDrawGroundTruthActor() const					{ return bDrawGroundTruthActor; }

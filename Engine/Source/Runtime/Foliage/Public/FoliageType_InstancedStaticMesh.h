@@ -9,6 +9,8 @@
 #include "FoliageInstancedStaticMeshComponent.h"
 #include "FoliageType_InstancedStaticMesh.generated.h"
 
+class UFoliageInstancedStaticMeshComponent;
+
 UCLASS(hidecategories=Object, editinlinenew, MinimalAPI)
 class UFoliageType_InstancedStaticMesh : public UFoliageType
 {
@@ -33,10 +35,7 @@ class UFoliageType_InstancedStaticMesh : public UFoliageType
 		return Mesh;
 	}
 
-	UClass* GetComponentClass() const
-	{
-		return *ComponentClass;
-	}
+	FOLIAGE_API UClass* GetComponentClass() const;
 
 	virtual UObject* GetSource() const override;
 

@@ -10,7 +10,13 @@
 
 #include <type_traits>
 
+class IConcertEvent;
+class IConcertMessage;
+class IConcertRequest;
+class IConcertResponse;
 struct FConcertMessageContext;
+template <typename EventType> class TConcertEvent;
+template <typename RequestType, typename ResponseType> class TConcertRequest;
 
 /**
  * Context information for a Concert endpoint
@@ -69,18 +75,12 @@ protected:
 	/** 
 	 * Set the message order index, for friend class 
 	 */
-	static void SetMessageOrderIndex(const TSharedRef<IConcertMessage>& Message, uint16 OrderIndex)
-	{
-		Message->SetOrderIndex(OrderIndex);
-	}
+	CONCERTTRANSPORT_API static void SetMessageOrderIndex(const TSharedRef<IConcertMessage>& Message, uint16 OrderIndex);
 
 	/** 
 	 * Set the message channel ID, for friend class 
 	 */
-	static void SetMessageChannelId(const TSharedRef<IConcertMessage>& Message, uint16 ChannelId)
-	{
-		Message->SetChannelId(ChannelId);
-	}
+	CONCERTTRANSPORT_API static void SetMessageChannelId(const TSharedRef<IConcertMessage>& Message, uint16 ChannelId);
 };
 
 
@@ -266,18 +266,10 @@ public:
 
 protected:
 	/** Set message ID and sender ID */
-	void SetMessageSendingInfo(const TSharedRef<IConcertMessage>& Message)
-	{
-		Message->SetMessageId(FGuid::NewGuid());
-		Message->SetSenderId(GetEndpointContext().EndpointId);
-	}
+	CONCERTTRANSPORT_API void SetMessageSendingInfo(const TSharedRef<IConcertMessage>& Message);
 
 	/** Set message ID and sender ID */
-	void SetResponseSendingInfo(const TSharedRef<IConcertResponse>& Response, const FGuid& RequestMessageId)
-	{
-		SetMessageSendingInfo(Response);
-		Response->SetRequestMessageId(RequestMessageId);
-	}
+	CONCERTTRANSPORT_API void SetResponseSendingInfo(const TSharedRef<IConcertResponse>& Response, const FGuid& RequestMessageId);
 
 	/**
 	 * Add a Request Handler

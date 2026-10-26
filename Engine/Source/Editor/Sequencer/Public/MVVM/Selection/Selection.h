@@ -10,6 +10,8 @@
 #include "MVVM/Selection/SequencerOutlinerSelection.h"
 #include "MVVM/ViewModels/ChannelModel.h"
 
+namespace UE::Sequencer { class IOutlinerExtension; }
+
 
 struct FKeyHandle;
 class ISequencer;
@@ -297,8 +299,8 @@ struct FIndirectOutlinerSelectionIterator
 		}
 	}
 
-	FORCEINLINE TSelectionSetIteratorState<TWeakViewModelPtr<IOutlinerExtension>> begin() const { return TSelectionSetIteratorState<TWeakViewModelPtr<IOutlinerExtension>>(SelectionSet->begin(), SelectionSet->end()); }
-	FORCEINLINE TSelectionSetIteratorState<TWeakViewModelPtr<IOutlinerExtension>> end() const   { return TSelectionSetIteratorState<TWeakViewModelPtr<IOutlinerExtension>>(SelectionSet->end(), SelectionSet->end()); }
+	SEQUENCER_API TSelectionSetIteratorState<TWeakViewModelPtr<IOutlinerExtension>> begin() const;
+	SEQUENCER_API TSelectionSetIteratorState<TWeakViewModelPtr<IOutlinerExtension>> end() const;
 };
 
 } // namespace UE::Sequencer

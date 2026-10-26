@@ -309,6 +309,8 @@ void FStreamableTextureResource::RefreshSamplerStates()
 	DeferredPassSamplerStateRHI = GetOrCreateSamplerState(DeferredPassSamplerStateInitializer);
 }
 
+uint32 FStreamableTextureResource::GetExtData() const { return PlatformData->GetExtData(); }
+
 TArrayView<const FTexture2DMipMap*> FStreamableTextureResource::GetPlatformMipsView() const
 {
 	return TArrayView<const FTexture2DMipMap*>(PlatformData->Mips.GetData() + State.AssetLODBias, State.MaxNumLODs);

@@ -1158,27 +1158,11 @@ struct FRigVMParserASTSettings
 	TObjectPtr<UScriptStruct> ExecuteContextStruct;
 
 	// static method to provide fast AST parse settings
-	static FRigVMParserASTSettings Fast(UScriptStruct* InExecuteContextStruct = nullptr)
-	{
-		FRigVMParserASTSettings Settings;
-		Settings.bFoldAssignments = false;
-		Settings.bFoldSubPinCopies = false;
-		Settings.bFoldLiterals = false;
-		Settings.ExecuteContextStruct = InExecuteContextStruct ? InExecuteContextStruct : FRigVMExecuteContext::StaticStruct();
-		return Settings;
-	}
+	UE_API static FRigVMParserASTSettings Fast(UScriptStruct* InExecuteContextStruct = nullptr);
 
 	// static method to provide AST parse settings
 	// tuned for a fast executing runtime, but slow parse
-	static FRigVMParserASTSettings Optimized(UScriptStruct* InExecuteContextStruct = nullptr)
-	{
-		FRigVMParserASTSettings Settings;
-		Settings.bFoldAssignments = true;
-		Settings.bFoldSubPinCopies = false;
-		Settings.bFoldLiterals = true;
-		Settings.ExecuteContextStruct = InExecuteContextStruct ? InExecuteContextStruct : FRigVMExecuteContext::StaticStruct();
-		return Settings;
-	}
+	UE_API static FRigVMParserASTSettings Optimized(UScriptStruct* InExecuteContextStruct = nullptr);
 
 	UE_API void Report(EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage) const;
 

@@ -444,6 +444,8 @@ void UMeshGroupPaintTool::DecreaseBrushRadiusSmallStepAction()
 	NotifyOfPropertyChangeByTool(FilterProperties);
 }
 
+UBaseDynamicMeshComponent* UMeshGroupPaintTool::GetSculptMeshComponent() { return DynamicMeshComponent; }
+
 
 bool UMeshGroupPaintTool::IsInBrushSubMode() const
 {

@@ -11,6 +11,9 @@
 #include "Streaming/StreamableRenderResourceState.h"
 #include "Engine/Texture.h"
 
+class UTexture;
+struct FTexturePlatformData;
+
 #if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
 bool CanCreateWithPartiallyResidentMips(ETextureCreateFlags TexCreateFlags);
 bool IsPartiallyResidentReducedMemoryEnabled();
@@ -75,7 +78,7 @@ public:
 		return State.IsValid() ? State.ResidentFirstLODIdx() : 0;
 	}
 
-	inline uint32 GetExtData() const { return PlatformData->GetExtData(); }
+	ENGINE_API uint32 GetExtData() const;
 
 	/** Returns the platform mip size for the given mip count. */
 	virtual uint64 GetPlatformMipsSize(uint32 NumMips) const = 0;

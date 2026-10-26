@@ -23,4 +23,9 @@ namespace UE::Chaos::ClothAsset
 			}
 		}
 	}
+
+	TSharedPtr<const FChaosClothSimulationModel> IClothComponentAdapter::GetActiveClothSimulationModel(const UChaosClothAssetBase* Asset, int32 ModelIndex) const
+	{
+		return Asset ? Asset->GetClothSimulationModel(ModelIndex) : nullptr;
+	}
 }

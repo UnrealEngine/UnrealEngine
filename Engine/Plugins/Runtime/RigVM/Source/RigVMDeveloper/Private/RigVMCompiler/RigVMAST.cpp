@@ -1463,6 +1463,26 @@ bool FRigVMVarExprAST::SupportsSoftLinks() const
 	return false;
 }
 
+FRigVMParserASTSettings FRigVMParserASTSettings::Fast(UScriptStruct* InExecuteContextStruct)
+{
+	FRigVMParserASTSettings Settings;
+	Settings.bFoldAssignments = false;
+	Settings.bFoldSubPinCopies = false;
+	Settings.bFoldLiterals = false;
+	Settings.ExecuteContextStruct = InExecuteContextStruct ? InExecuteContextStruct : FRigVMExecuteContext::StaticStruct();
+	return Settings;
+}
+
+FRigVMParserASTSettings FRigVMParserASTSettings::Optimized(UScriptStruct* InExecuteContextStruct)
+{
+	FRigVMParserASTSettings Settings;
+	Settings.bFoldAssignments = true;
+	Settings.bFoldSubPinCopies = false;
+	Settings.bFoldLiterals = true;
+	Settings.ExecuteContextStruct = InExecuteContextStruct ? InExecuteContextStruct : FRigVMExecuteContext::StaticStruct();
+	return Settings;
+}
+
 void FRigVMParserASTSettings::Report(EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage) const
 {
 	if (ReportDelegate.IsBound())

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ConcertSettings.h"
+#include "Misc/App.h"
 #include "Misc/Paths.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ConcertSettings)
@@ -79,4 +80,10 @@ FText ValidateSessionName(const FString& Name)
 } // ConcertSettingsUtils
 
 #undef LOCTEXT_NAMESPACE
+
+void FConcertSessionSettings::Initialize()
+{
+	ProjectName = FApp::GetProjectName();
+	// TODO: BaseRevision should have a robust way to know which content version a project is on, as we currently check this using the current build version (see EngineVersion in FConcertSessionVersionInfo), which works for UGS but isn't reliable for public binary builds
+}
 
