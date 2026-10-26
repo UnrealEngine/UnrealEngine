@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Diagnostics.Metrics;
 using System.Runtime.CompilerServices;
 using System.Text;
 using EpicGames.Core;
@@ -104,7 +105,7 @@ namespace HordeServer.VersionControl.Perforce
 			}
 		}
 
-		sealed class ClusterTicker : IAsyncDisposable
+		internal sealed class ClusterTicker : IAsyncDisposable
 		{
 			public string ClusterName { get; }
 			public BackgroundTask? Task { get; set; }
@@ -248,6 +249,7 @@ namespace HordeServer.VersionControl.Perforce
 		readonly IMongoCollection<CachedCommitDoc> _commits;
 		readonly IOptionsMonitor<BuildConfig> _buildConfig;
 		readonly ITelemetryWriter _telemetryWriter;
+		readonly IClock _clock;
 		readonly Tracer _tracer;
 		readonly ILogger _logger;
 
@@ -258,12 +260,13 @@ namespace HordeServer.VersionControl.Perforce
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public PerforceServiceCache(PerforceLoadBalancer loadBalancer, IMongoService mongoService, IRedisService redisService, IDowntimeService downtimeService, IUserCollection userCollection, IClock clock, IOptions<BuildServerConfig> settings, IOptionsMonitor<BuildConfig> buildConfig, ITelemetryWriter telemetryWriter, Tracer tracer, ILogger<PerforceService> logger)
-			: base(loadBalancer, userCollection, settings, buildConfig, tracer, logger)
+		public PerforceServiceCache(PerforceLoadBalancer loadBalancer, IMongoService mongoService, IRedisService redisService, IDowntimeService downtimeService, IUserCollection userCollection, IClock clock, IOptions<BuildServerConfig> settings, IOptionsMonitor<BuildConfig> buildConfig, ITelemetryWriter telemetryWriter, Meter meter, Tracer tracer, ILogger<PerforceService> logger)
+			: base(loadBalancer, userCollection, settings, buildConfig, meter, tracer, logger)
 		{
 			_mongoService = mongoService;
 			_redisService = redisService;
 			_downtimeService = downtimeService;
+			_clock = clock;
 
 			List<MongoIndex<CachedCommitDoc>> indexes = new List<MongoIndex<CachedCommitDoc>>();
 			indexes.Add(MongoIndex.Create<CachedCommitDoc>(keys => keys.Ascending(x => x.StreamId).Descending(x => x.Number), true));
@@ -313,36 +316,7 @@ namespace HordeServer.VersionControl.Perforce
 				{
 					if (!_downtimeService.IsDowntimeActive)
 					{
-						Dictionary<string, List<StreamInfo>> clusterToStreams = await CreateStreamInfoAsync(cancellationToken);
-
-						// Stop any tickers that no longer exist
-						foreach (ClusterTicker ticker in clusterToTicker.Values.ToArray())
-						{
-							if (!clusterToStreams.ContainsKey(ticker.ClusterName))
-							{
-								await StopTickerAsync(ticker);
-								clusterToTicker.Remove(ticker.ClusterName);
-							}
-						}
-
-						// Start any new tickers that don't exist yet, or update existing ones
-						foreach ((string clusterName, List<StreamInfo> streamInfos) in clusterToStreams)
-						{
-							if (!clusterToTicker.ContainsKey(clusterName))
-							{
-								ClusterTicker ticker = StartTicker(clusterName, streamInfos);
-								clusterToTicker.Add(ticker.ClusterName, ticker);
-							}
-							else
-							{
-								// Update existing ticker's stream list (includes refreshed Views from P4 stream changes)
-								if (!clusterToTicker[clusterName].Streams.Select(x => x.Hash).SequenceEqual(streamInfos.Select(x => x.Hash)))
-							{
-								_logger.LogInformation("Refreshing stream definitions for cluster {ClusterName}", clusterName);
-							}
-								clusterToTicker[clusterName].Streams = streamInfos;
-							}
-						}
+						await UpdateClusterTickersAsync(clusterToTicker, cancellationToken);
 					}
 
 					// Wait before performing the next update
@@ -356,10 +330,58 @@ namespace HordeServer.VersionControl.Perforce
 				{
 					await StopTickerAsync(ticker);
 				}
+
+				// The tickers have finished, so they can no longer record a poll after this
+				Metrics.RetainClusters([]);
 			}
 		}
 
-		async Task<Dictionary<string, List<StreamInfo>>> CreateStreamInfoAsync(CancellationToken cancellationToken)
+		/// <summary>
+		/// Starts, updates and stops the tickers polling each cluster, to match the configured streams
+		/// </summary>
+		/// <param name="clusterToTicker">Running tickers, by cluster name. Updated by this method.</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		internal async Task UpdateClusterTickersAsync(Dictionary<string, ClusterTicker> clusterToTicker, CancellationToken cancellationToken)
+		{
+			HashSet<string> unresolvedClusters = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			Dictionary<string, List<StreamInfo>> clusterToStreams = await CreateStreamInfoAsync(unresolvedClusters, cancellationToken);
+
+			// Stop any tickers that no longer exist
+			foreach (ClusterTicker ticker in clusterToTicker.Values.ToArray())
+			{
+				if (!clusterToStreams.ContainsKey(ticker.ClusterName))
+				{
+					await StopTickerAsync(ticker);
+					clusterToTicker.Remove(ticker.ClusterName);
+				}
+			}
+
+			// Stop reporting the poll time of clusters which are no longer configured. A cluster which could not be resolved
+			// (eg. because its server is down) is still configured, and keeps reporting its last poll time so that the stall shows.
+			// Its ticker has been stopped, so this runs after the tickers of removed clusters can no longer record a poll.
+			Metrics.RetainClusters(clusterToStreams.Keys.Concat(unresolvedClusters));
+
+			// Start any new tickers that don't exist yet, or update existing ones
+			foreach ((string clusterName, List<StreamInfo> streamInfos) in clusterToStreams)
+			{
+				if (!clusterToTicker.ContainsKey(clusterName))
+				{
+					ClusterTicker ticker = StartTicker(clusterName, streamInfos);
+					clusterToTicker.Add(ticker.ClusterName, ticker);
+				}
+				else
+				{
+					// Update existing ticker's stream list (includes refreshed Views from P4 stream changes)
+					if (!clusterToTicker[clusterName].Streams.Select(x => x.Hash).SequenceEqual(streamInfos.Select(x => x.Hash)))
+					{
+						_logger.LogInformation("Refreshing stream definitions for cluster {ClusterName}", clusterName);
+					}
+					clusterToTicker[clusterName].Streams = streamInfos;
+				}
+			}
+		}
+
+		async Task<Dictionary<string, List<StreamInfo>>> CreateStreamInfoAsync(HashSet<string> unresolvedClusters, CancellationToken cancellationToken)
 		{
 			IReadOnlyList<StreamConfig> streams = _buildConfig.CurrentValue.Streams;
 
@@ -374,6 +396,7 @@ namespace HordeServer.VersionControl.Perforce
 				catch (Exception e)
 				{
 					_logger.LogError(e, "Failed resolving stream infos for Perforce cluster {ClusterId}", group.Key);
+					unresolvedClusters.Add(group.Key);
 				}
 			}
 
@@ -447,24 +470,36 @@ namespace HordeServer.VersionControl.Perforce
 		{
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(PerforceServiceCache)}.{nameof(UpdateClusterInternalAsync)}", parentContext: parentContext ?? default);
 
-			// Get the current state of this cluster
+			// Get the current state of this cluster. The first sync of a cluster is a poll which finds no saved state for it.
 			CacheState cacheState = await _mongoService.GetSingletonAsync<CacheState>(cancellationToken);
 
 			ClusterState? clusterState;
+			bool initialSync = false;
 			if (!cacheState.Clusters.TryGetValue(clusterName, out clusterState))
 			{
 				clusterState = new ClusterState();
+				initialSync = true;
 			}
 
 			// Update the commits
-			ClusterState? nextClusterState = await UpdateClusterCommitsAsync(clusterName, streamInfos, clusterState, span.Context, cancellationToken);
+			List<Action> commitMetrics = new List<Action>();
+			ClusterState? nextClusterState = await UpdateClusterCommitsAsync(clusterName, streamInfos, clusterState, initialSync, commitMetrics, span.Context, cancellationToken);
 			if (nextClusterState != null)
 			{
 				await _mongoService.UpdateSingletonAsync<CacheState>(state => state.Clusters[clusterName] = nextClusterState, cancellationToken);
 			}
+
+			// Record the commit metrics only now that MaxChange has been saved past the changes. If the update fails before this,
+			// the next poll fetches the same changes again, and recording them now would count them twice.
+			foreach (Action recordMetric in commitMetrics)
+			{
+				recordMetric();
+			}
+
+			Metrics.ClusterPolled(clusterName, _clock.UtcNow);
 		}
 
-		async Task<ClusterState?> UpdateClusterCommitsAsync(string clusterName, List<StreamInfo> streamInfos, ClusterState state, SpanContext parentContext, CancellationToken cancellationToken)
+		async Task<ClusterState?> UpdateClusterCommitsAsync(string clusterName, List<StreamInfo> streamInfos, ClusterState state, bool initialSync, List<Action> commitMetrics, SpanContext parentContext, CancellationToken cancellationToken)
 		{
 			using TelemetrySpan telemetrySpan = _tracer.StartActiveSpan($"{nameof(PerforceServiceCache)}.{nameof(UpdateClusterCommitsAsync)}", parentContext: parentContext);
 			using (IPooledPerforceConnection perforce = await ConnectAsync(clusterName, null, cancellationToken))
@@ -513,18 +548,34 @@ namespace HordeServer.VersionControl.Perforce
 
 				if (changeNumbers.Count == 0)
 				{
-					return modified ? state : null;
+					// The state is saved on the first sync even when the server has no submitted changes yet, so that the next poll
+					// does not count as a first sync too
+					return (modified || initialSync) ? state : null;
 				}
 
 				_logger.LogDebug("Replicating {NumChanges} changes for cluster {ClusterName} matching {FileSpec}, {NumUpdatedChanges} changes to refresh", changes.Count, clusterName, spec, refreshNumbers.Length);
 
+				// The first sync of a cluster fetches the newest changes submitted before it was polled. They are not new, so they are
+				// not counted as ingested, and fetching the maximum number of them is not a reset. After a reset, the fetched changes
+				// are the newest ones, submitted since the previous poll, so they are counted, with their delay.
 				// If we've retrieved the maximum number of changes from the server, we no longer have a complete chronological cache and need to reset it.
 				bool reset = false;
 				if (changes.Count >= MaxChanges)
 				{
 					_logger.LogWarning("Too many commits since last P4 cache update (query: {Spec}). Resetting cache for {Cluster}.", spec, clusterName);
 					reset = true;
+
+					// The changes older than the fetched ones are neither ingested nor skipped, so the reset is what reports them
+					if (!initialSync)
+					{
+						commitMetrics.Add(() => Metrics.CacheReset(clusterName));
+					}
 				}
+
+				// Only newly fetched changes count as ingested; refreshed changes were ingested before. Newly fetched changes which
+				// fail to be ingested are skipped for good, since MaxChange advances past them, so they are counted as skipped even
+				// on the first sync.
+				HashSet<int> fetchedChangeNumbers = changes.Select(x => x.Number).ToHashSet();
 
 				// Get the server information
 				InfoRecord info = await perforce.GetInfoAsync(cancellationToken);
@@ -578,6 +629,13 @@ namespace HordeServer.VersionControl.Perforce
 								CachedCommitDoc commitDoc = new(commit, commitTags.ToList(), cappedFiles, hasAllFiles);
 								await AddCachedCommitAsync(commitDoc, cancellationToken);
 
+								if (!initialSync && fetchedChangeNumbers.Contains(describeRecord.Number))
+								{
+									TimeSpan ingestDelay = _clock.UtcNow - commit.DateUtc;
+									StreamId streamId = streamInfo.StreamConfig.Id;
+									commitMetrics.Add(() => Metrics.CommitIngested(clusterName, streamId, ingestDelay));
+								}
+
 								await _redisService.PublishAsync(s_commitUpdateChannel, streamInfo.StreamConfig.Id, CommandFlags.FireAndForget);
 
 								// Emit telemetry
@@ -599,8 +657,27 @@ namespace HordeServer.VersionControl.Perforce
 								// We want to make sure a single perforce exception doesn't create batch abandonment for other streams, and records.
 								// We are currently keeping this narrow to PerforceException to prevent too wide a capture, in the event there is something more systemic.
 								_logger.LogError(ex, "Skipping CL {Change} for stream {StreamId}: {Message}", describeRecord.Number, streamInfo.StreamConfig.Id, ex.Message);
+								// Counted per stream: the change can still be added to the cache for other streams in this loop
+								if (fetchedChangeNumbers.Contains(describeRecord.Number))
+								{
+									StreamId streamId = streamInfo.StreamConfig.Id;
+									commitMetrics.Add(() => Metrics.CommitFailed(clusterName, streamId));
+								}
 							}
 						}
+					}
+				}
+
+				// Record newly fetched changes which could not be described. A failed describe response does not identify its change,
+				// so a fetched change counts as skipped when no successful describe record of a submitted change exists for it. Changes
+				// are fetched as submitted, so the status check only keeps this in line with the loop above, which adds nothing else.
+				// Refreshed changes which no longer exist, or are not submitted, are still ignored.
+				HashSet<int> describedChangeNumbers = describeRecordResponses.Where(x => x.Succeeded && x.Data.Status == ChangeStatus.Submitted).Select(x => x.Data.Number).ToHashSet();
+				foreach (int changeNumber in fetchedChangeNumbers)
+				{
+					if (!describedChangeNumbers.Contains(changeNumber))
+					{
+						commitMetrics.Add(() => Metrics.CommitDescribeFailed(clusterName));
 					}
 				}
 
@@ -639,7 +716,7 @@ namespace HordeServer.VersionControl.Perforce
 		}
 
 #pragma warning disable CA1308 // Normalize strings to uppercase
-		static RedisSetKey<int> GetRefreshSetKey(string clusterName) => new RedisSetKey<int>($"perforce/{clusterName.ToLowerInvariant()}/refresh");
+		internal static RedisSetKey<int> GetRefreshSetKey(string clusterName) => new RedisSetKey<int>($"perforce/{clusterName.ToLowerInvariant()}/refresh");
 #pragma warning restore CA1308 // Normalize strings to uppercase
 
 		/// <inheritdoc/>

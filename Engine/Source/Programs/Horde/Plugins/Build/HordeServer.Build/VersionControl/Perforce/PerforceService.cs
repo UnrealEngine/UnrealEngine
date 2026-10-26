@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Diagnostics.CodeAnalysis;
+using System.Diagnostics.Metrics;
 using System.Globalization;
 using System.Net;
 using System.Runtime.CompilerServices;
@@ -42,15 +43,20 @@ namespace HordeServer.VersionControl.Perforce
 		{
 			public IPerforceConnection Perforce { get; }
 			public IPerforceSettings Settings => Perforce.Settings;
+
+			// Address of the server before DNS resolution, which tags its metrics. Settings.ServerAndPort may be a resolved IP address.
+			public string BaseServerAndPort { get; }
+
 			public Credentials Credentials { get; }
 			public ClientRecord? Client { get; }
 			public DateTime ExpiresAt { get; }
 
 			InfoRecord? _info;
 
-			public PooledConnection(IPerforceConnection perforce, Credentials credentials, ClientRecord? client, DateTime expiresAt)
+			public PooledConnection(IPerforceConnection perforce, string baseServerAndPort, Credentials credentials, ClientRecord? client, DateTime expiresAt)
 			{
 				Perforce = perforce;
+				BaseServerAndPort = baseServerAndPort;
 				Credentials = credentials;
 				Client = client;
 				ExpiresAt = expiresAt;
@@ -71,15 +77,20 @@ namespace HordeServer.VersionControl.Perforce
 		protected class PooledConnectionHandle : IPooledPerforceConnection
 		{
 			readonly PerforceService _owner;
+			readonly KeyValuePair<string, object?> _serverTag;
 			PooledConnection _inner;
 
 			public ClientRecord? Client => _inner.Client;
 			public Credentials Credentials => _inner.Credentials;
+			public string BaseServerAndPort => _inner.BaseServerAndPort;
 
 			public PooledConnectionHandle(PerforceService owner, PooledConnection inner)
 			{
 				_owner = owner;
 				_inner = inner;
+
+				_serverTag = PerforceMetrics.GetServerTag(inner.BaseServerAndPort);
+				owner._metrics.ConnectionCheckedOut(_serverTag);
 			}
 
 			/// <inheritdoc/>
@@ -87,7 +98,7 @@ namespace HordeServer.VersionControl.Perforce
 			{
 				if (_inner != null)
 				{
-					_owner.ReleasePooledConnection(_inner);
+					_owner.ReleasePooledConnection(_inner, _serverTag);
 					_inner = null!;
 				}
 			}
@@ -271,15 +282,23 @@ namespace HordeServer.VersionControl.Perforce
 
 		readonly List<PooledConnection> _pooledConnections = new List<PooledConnection>();
 
+		readonly PerforceMetrics _metrics;
+
+		/// <summary>
+		/// Metrics for Perforce commands, connections and commit ingestion
+		/// </summary>
+		internal PerforceMetrics Metrics => _metrics;
+
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public PerforceService(PerforceLoadBalancer loadBalancer, IUserCollection userCollection, IOptions<BuildServerConfig> settings, IOptionsMonitor<BuildConfig> buildConfig, Tracer tracer, ILogger<PerforceService> logger)
+		public PerforceService(PerforceLoadBalancer loadBalancer, IUserCollection userCollection, IOptions<BuildServerConfig> settings, IOptionsMonitor<BuildConfig> buildConfig, Meter meter, Tracer tracer, ILogger<PerforceService> logger)
 		{
 			_loadBalancer = loadBalancer;
 			_userCollection = userCollection;
 			_settings = settings.Value;
 			_buildConfig = buildConfig;
+			_metrics = new PerforceMetrics(meter, GetIdleConnectionCounts);
 			_tracer = tracer;
 			_logger = logger;
 
@@ -293,18 +312,35 @@ namespace HordeServer.VersionControl.Perforce
 
 		public virtual ValueTask DisposeAsync()
 		{
-			foreach (PooledConnection pooledConnection in _pooledConnections)
+			// Stop reporting first, so that the shared gauges release this service
+			_metrics.Dispose();
+
+			// A collection already in progress may still read the pool from the metrics collection thread
+			List<PooledConnection> pooledConnections;
+			lock (_pooledConnections)
 			{
-				pooledConnection.Dispose();
+				pooledConnections = new List<PooledConnection>(_pooledConnections);
+				_pooledConnections.Clear();
 			}
-			_pooledConnections.Clear();
+			DisposeConnections(pooledConnections);
 
 			_userCache.Dispose();
 			_streamCache.Dispose();
 			return new ValueTask();
 		}
 
-		async Task<PooledConnectionHandle> CreatePooledConnectionAsync(string serverAndPort, Credentials credentials, ClientRecord? clientRecord, CancellationToken cancellationToken)
+		/// <summary>
+		/// Opens a new connection to a Perforce server. Overridable for testing.
+		/// </summary>
+		protected virtual Task<IPerforceConnection> CreateConnectionAsync(PerforceSettings settings)
+			=> PerforceConnection.CreateAsync(settings, _logger);
+
+		/// <summary>
+		/// Opens a new pooled connection. The connection is instrumented so that every command issued through it is recorded,
+		/// tagged with <paramref name="baseServerAndPort"/>: the address before DNS resolution, so that the tag does not vary
+		/// with the address <paramref name="serverAndPort"/> resolved to.
+		/// </summary>
+		protected async Task<PooledConnectionHandle> CreatePooledConnectionAsync(string serverAndPort, string baseServerAndPort, Credentials credentials, ClientRecord? clientRecord, CancellationToken cancellationToken)
 		{
 			_ = cancellationToken;
 
@@ -321,27 +357,33 @@ namespace HordeServer.VersionControl.Perforce
 				expiresAt = credentials.ExpiresAt.Value;
 			}
 
-			IPerforceConnection connection = await PerforceConnection.CreateAsync(settings, _logger);
-			PooledConnection pooledConnection = new PooledConnection(connection, credentials, clientRecord, expiresAt);
+			// Every command issued on pooled connections is recorded, including those which bypass PooledConnectionHandle.
+			// Opening the connection is recorded too, since with the native client it is what fails when the server cannot be reached.
+			IPerforceConnection connection = await _metrics.ConnectAsync(baseServerAndPort, () => CreateConnectionAsync(settings));
+			PooledConnection pooledConnection = new PooledConnection(connection, baseServerAndPort, credentials, clientRecord, expiresAt);
 			return new PooledConnectionHandle(this, pooledConnection);
 		}
 
 		PooledConnectionHandle? GetPooledConnection(Predicate<PooledConnection> predicate)
 		{
+			PooledConnectionHandle? handle = null;
+			List<PooledConnection> expiredConnections = new List<PooledConnection>();
 			lock (_pooledConnections)
 			{
-				ReleaseExpiredConnections();
+				RemoveExpiredConnections(expiredConnections);
 				for (int idx = 0; idx < _pooledConnections.Count; idx++)
 				{
 					PooledConnection connection = _pooledConnections[idx];
 					if (predicate(connection))
 					{
 						_pooledConnections.RemoveAt(idx);
-						return new PooledConnectionHandle(this, connection);
+						handle = new PooledConnectionHandle(this, connection);
+						break;
 					}
 				}
-				return null;
 			}
+			DisposeConnections(expiredConnections);
+			return handle;
 		}
 
 		PooledConnectionHandle? GetPooledConnectionForUser(PerforceCluster cluster, string? userName)
@@ -375,7 +417,8 @@ namespace HordeServer.VersionControl.Perforce
 			}
 		}
 
-		void ReleaseExpiredConnections()
+		// Removes expired connections from the pool. The caller disposes them once it has released the lock.
+		void RemoveExpiredConnections(List<PooledConnection> expiredConnections)
 		{
 			DateTime utcNow = DateTime.UtcNow;
 			for (int idx = _pooledConnections.Count - 1; idx >= 0; idx--)
@@ -383,24 +426,59 @@ namespace HordeServer.VersionControl.Perforce
 				PooledConnection connection = _pooledConnections[idx];
 				if (connection.ExpiresAt < utcNow)
 				{
-					connection.Dispose();
 					_pooledConnections.RemoveAt(idx);
+					expiredConnections.Add(connection);
 				}
 			}
 		}
 
-		void ReleasePooledConnection(PooledConnection connection)
+		// Disposes connections which have been removed from the pool. Called without holding the pool lock, since closing a
+		// connection can be slow, and the metrics collection thread takes the lock to count idle connections. A connection
+		// whose disposal throws is not disposed again, which would not succeed, so the error is logged rather than thrown to
+		// a caller which only acquired or returned another connection.
+		void DisposeConnections(List<PooledConnection> connections)
+		{
+			foreach (PooledConnection connection in connections)
+			{
+				try
+				{
+					connection.Dispose();
+				}
+				catch (Exception ex)
+				{
+					_logger.LogWarning(ex, "Unable to dispose pooled Perforce connection to {ServerAndPort}: {Message}", connection.BaseServerAndPort, ex.Message);
+				}
+			}
+		}
+
+		List<KeyValuePair<string, int>> GetIdleConnectionCounts()
 		{
 			lock (_pooledConnections)
 			{
-				ReleaseExpiredConnections();
-				if (_pooledConnections.Count >= _settings.PerforceConnectionPoolSize)
+				return _pooledConnections
+					.GroupBy(x => x.BaseServerAndPort, StringComparer.OrdinalIgnoreCase)
+					.Select(x => KeyValuePair.Create(x.Key, x.Count()))
+					.ToList();
+			}
+		}
+
+		// Returns a connection to the pool. As on checkout, it stops being counted as in use under the pool lock, so the gauges
+		// do not count it as both in use and idle while the connections it evicts are disposed.
+		void ReleasePooledConnection(PooledConnection connection, KeyValuePair<string, object?> serverTag)
+		{
+			List<PooledConnection> removedConnections = new List<PooledConnection>();
+			lock (_pooledConnections)
+			{
+				_pooledConnections.Add(connection);
+				_metrics.ConnectionReturned(serverTag);
+				RemoveExpiredConnections(removedConnections);
+				if (_pooledConnections.Count > _settings.PerforceConnectionPoolSize)
 				{
-					_pooledConnections[0].Dispose();
+					removedConnections.Add(_pooledConnections[0]);
 					_pooledConnections.RemoveAt(0);
 				}
-				_pooledConnections.Add(connection);
 			}
+			DisposeConnections(removedConnections);
 		}
 
 		Credentials GetServiceUserCredentials(PerforceCluster cluster)
@@ -468,7 +546,7 @@ namespace HordeServer.VersionControl.Perforce
 			{
 				IPerforceServer server = await GetServerAsync(cluster, cancellationToken);
 				Credentials credentials = await GetCredentialsAsync(cluster, userName, cancellationToken);
-				handle = await CreatePooledConnectionAsync(server.ServerAndPort, credentials, null, cancellationToken);
+				handle = await CreatePooledConnectionAsync(server.ServerAndPort, server.BaseServerAndPort, credentials, null, cancellationToken);
 
 				if (!String.IsNullOrEmpty(credentials.Password) && String.IsNullOrEmpty(credentials.Ticket))
 				{
@@ -524,15 +602,17 @@ namespace HordeServer.VersionControl.Perforce
 				}
 
 				// Otherwise connect to the default
+				string? baseServerAndPort = null;
 				if (serverAndPort == null)
 				{
 					IPerforceServer server = await GetServerAsync(cluster, cancellationToken);
 					serverAndPort = server.ServerAndPort;
+					baseServerAndPort = server.BaseServerAndPort;
 				}
 
-				// Create a new connection
+				// Create a new connection. An edge server's address comes from its server spec rather than DNS resolution, so it also tags the metrics.
 				Credentials credentials = await GetCredentialsAsync(cluster, changeRecord.User, cancellationToken);
-				return await CreatePooledConnectionAsync(serverAndPort, credentials, clientRecord, cancellationToken);
+				return await CreatePooledConnectionAsync(serverAndPort, baseServerAndPort ?? serverAndPort, credentials, clientRecord, cancellationToken);
 			}
 		}
 
@@ -560,7 +640,7 @@ namespace HordeServer.VersionControl.Perforce
 				await perforce.CreateClientAsync(client, cancellationToken);
 
 				_logger.LogDebug("Created client {ClientName} (user: {User}, root: {Root}, stream: {Stream}, server: {ServerId}, serverAndPort: {ServerAndPort})", client.Name, client.Owner, client.Root, client.Stream, info.ServerId ?? "unknown", perforce.Settings.ServerAndPort);
-				return await CreatePooledConnectionAsync(perforce.Settings.ServerAndPort, perforce.Credentials, client, cancellationToken);
+				return await CreatePooledConnectionAsync(perforce.Settings.ServerAndPort, perforce.BaseServerAndPort, perforce.Credentials, client, cancellationToken);
 			}
 		}
 
@@ -681,6 +761,9 @@ namespace HordeServer.VersionControl.Perforce
 			IPerforceServer? server = await _loadBalancer.SelectServerAsync(cluster, cancellationToken);
 			if (server == null)
 			{
+				// No connection is attempted, so no connect failure is recorded: during an outage, this is what reports it once the
+				// load balancer has marked the servers unhealthy
+				_metrics.ClusterUnavailable(cluster.Name);
 				throw new PerforceServiceException($"Unable to select server from '{cluster.Name}'");
 			}
 			return server;

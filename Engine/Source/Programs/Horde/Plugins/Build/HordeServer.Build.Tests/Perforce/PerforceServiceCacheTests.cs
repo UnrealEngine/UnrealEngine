@@ -53,7 +53,7 @@ public class PerforceServiceCacheTests : BuildTestSetup
 		PerforceLoadBalancer plb = CreatePlb(gc, "notUsed");
 		await using PerforceServiceCache psc = new (
 			plb, MongoService, GetRedisServiceSingleton(), DowntimeService, UserCollection, Clock,
-			bscWrapper, bcWrapper, new TelemetryWriterStub(), Tracer, pscLogger);
+			bscWrapper, bcWrapper, new TelemetryWriterStub(), Meter, Tracer, pscLogger);
 		
 		ICommitCollection cc = psc.GetCommits(sc);
 
