@@ -979,6 +979,14 @@ void CascadeConvStateless::BuildStatelessEmitter(UNiagaraStatelessEmitter* State
 	{
 		Log(TEXT("Stateless emitters always simulate in local space, but the Cascade emitter is world space; position-affecting motion may differ."), ENiagaraMessageSeverity::Warning);
 	}
+	if (Required != nullptr && !Required->EmitterRotation.IsZero())
+	{
+		Log(FString::Printf(TEXT("Required module Emitter Rotation (%s) is not converted; spawn locations, velocities and accelerations are not rotated."), *Required->EmitterRotation.ToString()), ENiagaraMessageSeverity::Error);
+	}
+	if (Required != nullptr && Required->EmitterOrigin != FVector::ZeroVector)
+	{
+		Log(FString::Printf(TEXT("Required module Emitter Origin (%s) is not converted; particles spawn relative to the component origin."), *Required->EmitterOrigin.ToString()), ENiagaraMessageSeverity::Error);
+	}
 
 	ConfigureEmitterState(StatelessEmitter, Required);
 	ConfigureSpawn(StatelessEmitter, Lod->SpawnModule, Log);
