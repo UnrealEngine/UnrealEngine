@@ -164,18 +164,31 @@ namespace
 		return TOptional<int64>();
 	}
 
+	// Visits the entries of an enum a caller can address, excluding the generated _MAX sentinel as ResolveEnumValue does
+	static void ForEachAddressableEnumEntry(const UEnum& Enum, TFunctionRef<void(FName, const FText&)> Func)
+	{
+		const int32 NumAddressableEntries = Enum.NumEnums() - 1;
+		for (int32 Index = 0; Index < NumAddressableEntries; ++Index)
+		{
+			Func(Enum.GetNameByIndex(Index), Enum.GetDisplayNameTextByIndex(Index));
+		}
+	}
+
 	// Lists an enum's addressable entries as "Display (AuthoredName)" so a failed lookup can say what is valid
 	static FString DescribeEnumEntries(const UEnum& Enum)
 	{
 		TStringBuilder<512> Builder;
-		for (int32 Index = 0; Index < Enum.NumEnums() - 1; ++Index)
-		{
-			if (Index > 0)
+		ForEachAddressableEnumEntry(
+			Enum,
+			[&Builder](FName Name, const FText& DisplayName)
 			{
-				Builder << TEXT(", ");
+				if (Builder.Len() > 0)
+				{
+					Builder << TEXT(", ");
+				}
+				Builder << DisplayName.ToString() << TEXT(" (") << Name.ToString() << TEXT(")");
 			}
-			Builder << Enum.GetDisplayNameTextByIndex(Index).ToString() << TEXT(" (") << Enum.GetNameByIndex(Index).ToString() << TEXT(")");
-		}
+		);
 		return Builder.ToString();
 	}
 
@@ -1330,6 +1343,19 @@ void UNiagaraExternalEditUtilities::GetStackInputSchema(const FNiagaraExt_StackI
 		//OutSchema.Category = TODO: Need to gather the category from the stack or asset data.
 		OutSchema.Name = Input->GetInputParameterHandle().GetName();
 		OutSchema.Type = Input->GetInputType();
+		if (const UEnum* Enum = OutSchema.Type.GetEnum())
+		{
+			OutSchema.EnumEntries.Reserve(FMath::Max(Enum->NumEnums() - 1, 0));
+			ForEachAddressableEnumEntry(
+				*Enum,
+				[&OutSchema](FName Name, const FText& DisplayName)
+				{
+					FNiagaraExt_EnumEntry& Entry = OutSchema.EnumEntries.AddDefaulted_GetRef();
+					Entry.Name = Name;
+					Entry.DisplayName = DisplayName;
+				}
+			);
+		}
 
 		TOptional<FNiagaraVariableMetaData> MetaData = Input->GetInputMetaData();
 		if (MetaData.IsSet())

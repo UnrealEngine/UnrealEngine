@@ -420,6 +420,21 @@ struct FNiagaraExt_DataInterfaceSchema
 	FString PropertySchema;
 };
 
+/** One entry of an enum typed input that a write can address. */
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_EnumEntry
+{
+	GENERATED_BODY()
+
+	/** Authored name, e.g. "ENiagara_CylinderMode::NewEnumerator2". Not derivable from the entry's position. */
+	UPROPERTY(EditAnywhere, Category="Schema")
+	FName Name;
+
+	/** Name shown in the editor, e.g. "Direct". A write accepts either this or the authored name. */
+	UPROPERTY(EditAnywhere, Category="Schema")
+	FText DisplayName;
+};
+
 /** Schema describing a single Niagara Module input. */
 USTRUCT(BlueprintInternalUseOnly)
 struct FNiagaraExt_StackInputSchema
@@ -441,6 +456,10 @@ struct FNiagaraExt_StackInputSchema
 
 	UPROPERTY(EditAnywhere, Category="Schema")
 	FNiagaraVariableMetaData MetaData;
+
+	/** The entries a write can address when Type is an enum, otherwise empty. */
+	UPROPERTY(EditAnywhere, Category="Schema")
+	TArray<FNiagaraExt_EnumEntry> EnumEntries;
 };
 
 /** Schema describing a Niagara Module asset and its inputs. */
