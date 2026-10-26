@@ -205,7 +205,8 @@ bool FTakeRecorderRelevancyRuleSetActorEvaluators::SyncWithTemplate(const UTakeR
 			continue;
 		}
 
-		if (::IsValid(Evaluator) && EvaluatorClass && Evaluator->GetClass() == EvaluatorClass)
+		// Explicit null test of Evaluator to avoid analyze issues on ::IsValid if it is unannotated.
+		if (Evaluator && ::IsValid(Evaluator) && EvaluatorClass && Evaluator->GetClass() == EvaluatorClass)
 		{
 			// Updated in place, so takes in progress see the change.
 			if (bInMarkDirty)
