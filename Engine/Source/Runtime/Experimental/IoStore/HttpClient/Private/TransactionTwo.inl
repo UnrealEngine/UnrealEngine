@@ -66,7 +66,13 @@ namespace DetailTwo
 {
 
 ////////////////////////////////////////////////////////////////////////////////
-enum { RECV_WINDOW_SIZE = 1024 << 10 };
+enum
+{
+	/** The receive window for each stream */
+	RECV_WINDOW_SIZE			= 1024 << 10,
+	/** The session window is shared by all streams on the connection so it limits the total data in flight */
+	RECV_SESSION_WINDOW_SIZE	= 4 << 20,
+};
 
 ////////////////////////////////////////////////////////////////////////////////
 struct FFrame
@@ -250,7 +256,7 @@ FDriverNg::FDriverNg(FTlsPeer& Peer)
 	RecvRemaining = 0 - int32(sizeof(RecvFrame));
 
 	nghttp2_session_client_new3(&Session, Statics.Instance, this, nullptr, &Mem);
-	nghttp2_session_set_local_window_size(Session, 0, 0, RECV_WINDOW_SIZE);
+	nghttp2_session_set_local_window_size(Session, 0, 0, RECV_SESSION_WINDOW_SIZE);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
