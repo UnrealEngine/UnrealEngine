@@ -2183,12 +2183,6 @@ void FIKRetargetRelativeIKOp::UpdateAttachPinData(const USkeletalMeshComponent& 
 							continue;
 						}
 						
-						const double CheckVol = ShapeVol.ScaleSize.X*ShapeVol.ScaleSize.Y*ShapeVol.ScaleSize.Z;
-						if (FMath::IsNearlyZero(CheckVol))
-						{
-							continue;
-						}
-						
 						bFoundShape = true;
 						PinIntersectVolumes.AddNodeElem(ShapeVol);
 						if (bUsePhysVolumes)
@@ -2264,12 +2258,6 @@ void FIKRetargetRelativeIKOp::UpdateAttachPinData(const USkeletalMeshComponent& 
 					const FKShapeElem* Shape = BodySetup->AggGeom.GetElement(ShapeIdx);
 					FRelativeBodyVolumeShape ShapeVol;
 					if (!FRelativeBodyVolumeHelpers::BuildVolumeFromPhysShape(ShapeVol, Shape, false, RelativeTfm))
-					{
-						continue;
-					}
-					
-					const double CheckVol = ShapeVol.ScaleSize.X*ShapeVol.ScaleSize.Y*ShapeVol.ScaleSize.Z;
-					if (FMath::IsNearlyZero(CheckVol))
 					{
 						continue;
 					}
