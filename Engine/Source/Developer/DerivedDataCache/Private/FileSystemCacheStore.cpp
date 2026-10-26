@@ -830,6 +830,12 @@ struct FFileSystemCacheStoreParams
 	bool bDeprecationWarning = true;
 
 	void Parse(FStringView Name, FStringView Config);
+
+	/** Returns true if the cache path is empty or 'None', which disables the cache store. */
+	bool IsDisabled() const
+	{
+		return CachePath.IsEmpty() || CachePath == TEXTVIEW("None");
+	}
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1025,14 +1031,16 @@ bool FFileSystemCacheStore::TryCreate(
 	checkf(GMaxCacheRootLen + GMaxCacheKeyLen <= FPlatformMisc::GetMaxPathLength(),
 		TEXT("Not enough room left for cache keys in max path."));
 
-	if (Params.CachePath.IsEmpty())
+	if (Params.IsDisabled())
 	{
-		UE_LOGF(LogDerivedDataCache, Log, "%ls: Disabled because no path is configured.", *Params.CacheName);
-		return false;
-	}
-	else if (Params.CachePath == TEXTVIEW("None"))
-	{
-		UE_LOGF(LogDerivedDataCache, Log, "%ls: Disabled because the path is configured to 'None'", *Params.CacheName);
+		if (Params.CachePath.IsEmpty())
+		{
+			UE_LOGF(LogDerivedDataCache, Log, "%ls: Disabled because no path is configured.", *Params.CacheName);
+		}
+		else
+		{
+			UE_LOGF(LogDerivedDataCache, Log, "%ls: Disabled because the path is configured to 'None'", *Params.CacheName);
+		}
 		return false;
 	}
 
@@ -3033,14 +3041,18 @@ void FFileSystemCacheStoreParams::Parse(FStringView Name, FStringView Config)
 		CachePath.Empty();
 	}
 
-	FPaths::NormalizeFilename(CachePath);
-
-	if (const FString AbsoluteCachePath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*CachePath); AbsoluteCachePath.Len() >= GMaxCacheRootLen)
+	// An empty or 'None' path is not a real path, so skip normalizing and the length check for it.
+	if (!IsDisabled())
 	{
-		const FText ErrorMessage = FText::Format(NSLOCTEXT("DerivedDataCache", "PathTooLong", "Cache path {0} is longer than {1} characters. Shorten the path to leave more characters for cache keys."),
-			FText::FromString(AbsoluteCachePath), FText::AsNumber(GMaxCacheRootLen));
-		FMessageDialog::Open(EAppMsgType::Ok, ErrorMessage);
-		UE_LOGF(LogDerivedDataCache, Fatal, "%ls", *ErrorMessage.ToString());
+		FPaths::NormalizeFilename(CachePath);
+
+		if (const FString AbsoluteCachePath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*CachePath); AbsoluteCachePath.Len() >= GMaxCacheRootLen)
+		{
+			const FText ErrorMessage = FText::Format(NSLOCTEXT("DerivedDataCache", "PathTooLong", "Cache path {0} is longer than {1} characters. Shorten the path to leave more characters for cache keys."),
+				FText::FromString(AbsoluteCachePath), FText::AsNumber(GMaxCacheRootLen));
+			FMessageDialog::Open(EAppMsgType::Ok, ErrorMessage);
+			UE_LOGF(LogDerivedDataCache, Fatal, "%ls", *ErrorMessage.ToString());
+		}
 	}
 
 	// Other Params
