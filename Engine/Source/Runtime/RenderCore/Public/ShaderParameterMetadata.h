@@ -300,7 +300,7 @@ public:
 			Hasher << Offset;
 			Hasher << reinterpret_cast<uint8&>(BaseType);
 
-			Hasher.Serialize(const_cast<TCHAR*>(Name), FCString::Strlen(Name));
+			Hasher.Serialize(const_cast<TCHAR*>(Name), FCString::Strlen(Name) * sizeof(TCHAR));
 			Hasher << NumElements;
 
 			const bool bIsRHIResource = IsShaderParameterTypeReadOnlyRHIResource(BaseType);
@@ -320,7 +320,7 @@ public:
 			}
 			else if (bIsRHIResource || bIsRDGResource)
 			{
-				Hasher.Serialize(const_cast<TCHAR*>(ShaderType), FCString::Strlen(ShaderType));
+				Hasher.Serialize(const_cast<TCHAR*>(ShaderType), FCString::Strlen(ShaderType) * sizeof(TCHAR));
 			}
 		}
 
