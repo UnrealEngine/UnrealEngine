@@ -5259,6 +5259,13 @@ void UMaterialInstance::AddReferencedObjects(UObject* InThis, FReferenceCollecto
 {
 	UMaterialInstance* This = CastChecked<UMaterialInstance>(InThis);
 
+#if WITH_EDITORONLY_DATA
+	if (This->ParentBeforeEdit.IsSet())
+	{
+		Collector.AddReferencedObject(This->ParentBeforeEdit.GetValue(), This);
+	}
+#endif
+
 	if (This->bHasStaticPermutationResource)
 	{
 		for (FMaterialResource* CurrentResource : This->StaticPermutationMaterialResources)
@@ -6289,8 +6296,42 @@ void UMaterialInstance::RecacheUniformExpressions(bool bRecreateUniformBuffer) c
 }
 
 #if WITH_EDITOR
+void UMaterialInstance::PreEditChange(FProperty* PropertyAboutToChange)
+{
+	Super::PreEditChange(PropertyAboutToChange);
+
+	if (PropertyAboutToChange != nullptr && PropertyAboutToChange->GetFName() == GET_MEMBER_NAME_CHECKED(UMaterialInstance, Parent))
+	{
+		ParentBeforeEdit = Parent;
+	}
+}
+
 void UMaterialInstance::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
+	// Done before anything else (Super broadcasts OnObjectPropertyChanged) so nothing sees a parent that SetParentInternal would refuse, such as a cycle.
+	if (ParentBeforeEdit.IsSet())
+	{
+		UMaterialInterface* RequestedParent = Parent;
+		UMaterialInterface* PreviousParent = ParentBeforeEdit.GetValue();
+		ParentBeforeEdit.Reset();
+
+		if (RequestedParent != PreviousParent && !GIsTransacting)
+		{
+			// SetParentInternal does nothing when the parent is unchanged, and keeps the previous parent when it refuses the new one.
+			Parent = PreviousParent;
+
+			FMaterialUpdateContext UpdateContext;
+			if (UMaterialInstanceConstant* InstanceConstant = Cast<UMaterialInstanceConstant>(this))
+			{
+				InstanceConstant->SetParentEditorOnly(RequestedParent);
+			}
+			else
+			{
+				SetParentInternal(RequestedParent, true);
+			}
+		}
+	}
+
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	// Ensure that the ReferencedTextureGuids array is up to date.
