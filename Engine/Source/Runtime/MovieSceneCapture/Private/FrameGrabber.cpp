@@ -121,6 +121,13 @@ void FViewportSurfaceReader::ResolveRenderTarget(FViewportSurfaceReader* RenderT
 
 		FRHITexture* DestRenderTarget = ResampleTexturePooledRenderTarget->GetRHI();
 
+		// The back buffer is in Present while OnBackBufferReadyToPresent runs, and a pooled target keeps whatever
+		// access its last user left it in.
+		RHICmdList.Transition({
+			FRHITransitionInfo(SourceBackBuffer, ERHIAccess::Present, ERHIAccess::SRVGraphicsPixel),
+			FRHITransitionInfo(DestRenderTarget, ERHIAccess::Unknown, ERHIAccess::RTV)
+		});
+
 		FRHIRenderPassInfo RPInfo(DestRenderTarget, ERenderTargetActions::Load_Store);
 		RHICmdList.BeginRenderPass(RPInfo, TEXT("FrameGrabberResolveRenderTarget"));
 		{
@@ -168,6 +175,7 @@ void FViewportSurfaceReader::ResolveRenderTarget(FViewportSurfaceReader* RenderT
 				EDRF_Default);
 		}
 		RHICmdList.EndRenderPass();
+		RHICmdList.Transition(FRHITransitionInfo(SourceBackBuffer, ERHIAccess::SRVGraphicsPixel, ERHIAccess::Present));
 		FGPUFenceRHIRef GPUFence = RHICreateGPUFence(TEXT("FrameGrabberReadbackFence"));
 		TransitionAndCopyTexture(RHICmdList, DestRenderTarget, ReadbackTexture, {});
 		RHICmdList.WriteGPUFence(GPUFence);
