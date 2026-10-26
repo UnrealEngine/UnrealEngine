@@ -4,21 +4,16 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics.Metrics;
-using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jupiter.DataStore;
 using Jupiter.Implementation;
 using Jupiter.Implementation.Blob;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
-using OpenTelemetry;
-using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 
 namespace Jupiter.Tests.Unit;
@@ -37,7 +32,7 @@ public class DataStoreHydrationPrefixMetricsTests
 	[DataRow("success")]
 	[DataRow("error")]
 	[DataRow("canceled")]
-	public async Task RefWaitsIdentifyBothBucketsAndCallerRolesAsync(string outcome)
+	public async Task RefWaitsOmitPrefixesAndRetainCallerRolesAsync(string outcome)
 	{
 		using Probe probe = new();
 		TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -86,13 +81,13 @@ public class DataStoreHydrationPrefixMetricsTests
 			{
 				Measurement[] measurements = probe.Measurements.Where(m => m.Name == name).ToArray();
 				Assert.AreEqual(3, measurements.Length);
-				Assert.AreEqual(2, measurements.Count(m => Equals(m.Tags["datastore.prefix"], "first-bucket")));
-				Assert.AreEqual(1, measurements.Count(m => Equals(m.Tags["datastore.prefix"], "second-bucket")));
+				Assert.IsTrue(measurements.All(m => !m.Tags.ContainsKey("datastore.prefix")));
 				Assert.IsTrue(measurements.All(m => Equals(m.Tags["datastore.table_type"], "Ref")));
 				if (name != Encounters)
 				{
 					Assert.IsTrue(measurements.All(m => Equals(m.Tags["datastore.hydration.outcome"], outcome)));
 					Assert.AreEqual(1, measurements.Count(m => Equals(m.Tags["datastore.hydration.role"], "joiner")));
+					Assert.AreEqual(2, measurements.Count(m => Equals(m.Tags["datastore.hydration.role"], "initiator")));
 				}
 			}
 			Assert.IsFalse(probe.Measurements.Where(m => m.Name == "datastore.partition.load.duration").Any(m => m.Tags.ContainsKey("datastore.prefix")));
@@ -137,42 +132,6 @@ public class DataStoreHydrationPrefixMetricsTests
 		{
 			release.TrySetResult();
 			await Task.WhenAll(blobWait, cidWait).WaitAsync(s_timeout);
-		}
-	}
-
-	[TestMethod]
-	public void StartupAggregatesExcessHydrationPrefixesIntoOverflow()
-	{
-		IConfiguration configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-		{
-			["Auth:Enabled"] = "false",
-			["OpenTelemetry:Enabled"] = "true",
-		}).Build();
-		ServiceCollection services = new();
-		services.AddSingleton(configuration);
-		Mock<BaseStartup> startup = new(configuration, NullLogger.Instance) { CallBase = true };
-		startup.Object.ConfigureServices(services);
-		using PrefixExporter exporter = new();
-		using BaseExportingMetricReader reader = new(exporter);
-		services.AddOpenTelemetry().WithMetrics(builder => builder.AddReader(reader));
-		using ServiceProvider provider = services.BuildServiceProvider();
-		_ = provider.GetRequiredService<MeterProvider>();
-		using Meter meter = new(DataStoreTelemetry.Name);
-		Counter<long> encounters = meter.CreateCounter<long>(Encounters);
-		Counter<long> slowWaits = meter.CreateCounter<long>(SlowWaits);
-		Histogram<double> duration = meter.CreateHistogram<double>(Duration);
-		for (int index = 0; index < 2100; index++)
-		{
-			KeyValuePair<string, object?> tag = new("datastore.prefix", index.ToString(CultureInfo.InvariantCulture));
-			encounters.Add(1, tag);
-			slowWaits.Add(1, tag);
-			duration.Record(150, tag);
-		}
-		Assert.IsTrue(reader.Collect());
-		foreach (string name in new[] { Encounters, SlowWaits, Duration })
-		{
-			Assert.AreEqual(2000, exporter.Prefixes[name].Count, "The default cardinality limit allows 2,000 attributed series: " + name);
-			Assert.IsTrue(exporter.OverflowMetrics.Contains(name), name);
 		}
 	}
 
@@ -230,39 +189,5 @@ public class DataStoreHydrationPrefixMetricsTests
 		}
 
 		public void Dispose() => _listener.Dispose();
-	}
-
-	private sealed class PrefixExporter : BaseExporter<Metric>
-	{
-		public Dictionary<string, HashSet<string>> Prefixes { get; } = new();
-		public HashSet<string> OverflowMetrics { get; } = new();
-
-		public override ExportResult Export(in Batch<Metric> batch)
-		{
-			foreach (Metric metric in batch)
-			{
-				if (metric.Name != Encounters && metric.Name != SlowWaits && metric.Name != Duration)
-				{
-					continue;
-				}
-				HashSet<string> prefixes = new();
-				foreach (ref readonly MetricPoint point in metric.GetMetricPoints())
-				{
-					foreach (KeyValuePair<string, object?> tag in point.Tags)
-					{
-						if (tag.Key == "datastore.prefix" && tag.Value is string prefix)
-						{
-							prefixes.Add(prefix);
-						}
-						if (tag.Key == "otel.metric.overflow" && tag.Value is true)
-						{
-							OverflowMetrics.Add(metric.Name);
-						}
-					}
-				}
-				Prefixes[metric.Name] = prefixes;
-			}
-			return ExportResult.Success;
-		}
 	}
 }
