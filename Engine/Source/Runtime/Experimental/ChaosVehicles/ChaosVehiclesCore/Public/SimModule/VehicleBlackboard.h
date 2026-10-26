@@ -2,9 +2,10 @@
 
 #pragma once
 
-#include "Templates/UniquePtr.h"
-#include "Templates/SharedPointer.h"
+#include "Misc/GeneratedTypeName.h"
 #include "Templates/Casts.h"
+#include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
 
 #define UE_API CHAOSVEHICLESCORE_API
 
@@ -20,16 +21,27 @@ class FVehicleBlackboard
 private:
 	class BlackboardObject
 	{
+		// FName so a type compares equal across modules; cached so it is built once per type
+		template<typename T>
+		static FName GetTypeName()
+		{
+			static const FName TypeName(GetGeneratedTypeName<T>());
+			return TypeName;
+		}
+
 		// untyped base
 		struct ObjectContainerBase
 		{
+			explicit ObjectContainerBase(FName InTypeName) : TypeName(InTypeName) {}
+
+			FName TypeName;
 		};
 
 		// typed container
 		template<typename T>
 		struct ObjectContainer : ObjectContainerBase
 		{
-			ObjectContainer(const T& t) : Object(t) {}
+			ObjectContainer(const T& t) : ObjectContainerBase(GetTypeName<T>()), Object(t) {}
 
 			const T& Get() { return Object; }
 			T& GetMutable() { return Object; }
@@ -55,6 +67,17 @@ private:
 		{
 			ObjectContainer<T>* TypedContainer = static_cast<ObjectContainer<T>*>(ContainerPtr.Get());
 			return TypedContainer->GetMutable();
+		}
+
+		/** Returns the stored value if this object holds a T, otherwise nullptr */
+		template<typename T>
+		T* TryGetMutable() const
+		{
+			if (ContainerPtr->TypeName != GetTypeName<T>())
+			{
+				return nullptr;
+			}
+			return &GetMutable<T>();
 		}
 
 	private:
@@ -91,6 +114,19 @@ public:
 	template<typename T>
 	void Set(FName ObjName, T Obj)
 	{
+		if constexpr (std::is_move_assignable_v<T>)
+		{
+			if (const TSharedPtr<BlackboardObject>* ExistingObject = ObjectsByName.Find(ObjName))
+			{
+				// Store in place to avoid an allocation. An entry holding another type is replaced below.
+				if (T* ExistingValue = ExistingObject->Get()->TryGetMutable<T>())
+				{
+					*ExistingValue = MoveTemp(Obj);
+					return;
+				}
+			}
+		}
+
 		ObjectsByName.Emplace(ObjName, MakeShared<BlackboardObject>(Obj));
 	}
 
