@@ -14,6 +14,8 @@
 #include "Texture2D.generated.h"
 
 class FTexture2DResource;
+class FTextureMipDataProvider;
+class UTextureAllMipDataProviderFactory;
 struct FTexture2DMipMap;
 struct FUpdateTextureRegion2D;
 
@@ -83,10 +85,7 @@ public:
 	/** Get the const derived data for this texture on this platform. */
 	ENGINE_API const FTexturePlatformData* GetPlatformData() const;
 
-	UTextureAllMipDataProviderFactory* GetAllMipProvider() const
-	{
-		return const_cast<UTexture2D*>(this)->GetAssetUserData<UTextureAllMipDataProviderFactory>();
-	}
+	ENGINE_API UTextureAllMipDataProviderFactory* GetAllMipProvider() const;
 
 #if WITH_EDITOR
 	/* cooked platform data for this texture */

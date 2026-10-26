@@ -17,6 +17,7 @@
 
 class UControlRig;
 class UControlRigShapeLibrary;
+class UNameSpacedUserData;
 struct FRigModuleInstance;
 
 /**
@@ -164,26 +165,7 @@ public:
 	/**
      * Finds a name spaced user data object
      */
-	const UNameSpacedUserData* FindUserData(const FString& InNameSpace) const
-	{
-		// walk in reverse since asset user data at the end with the same
-		// namespace overrides previously listed user data
-		for(int32 Index = AssetUserData.Num() - 1; AssetUserData.IsValidIndex(Index); Index--)
-		{
-			if(!IsValid(AssetUserData[Index]))
-			{
-				continue;
-			}
-			if(const UNameSpacedUserData* NameSpacedUserData = Cast<UNameSpacedUserData>(AssetUserData[Index]))
-			{
-				if(NameSpacedUserData->NameSpace.Equals(InNameSpace, ESearchCase::CaseSensitive))
-				{
-					return NameSpacedUserData;
-				}
-			}
-		}
-		return nullptr;
-	}
+	UE_API const UNameSpacedUserData* FindUserData(const FString& InNameSpace) const;
 
 	/**
 	 * Returns true if the event currently running is considered a construction or post-construction event

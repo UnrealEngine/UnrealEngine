@@ -32,6 +32,7 @@
 
 #define UE_API MESHMODELINGTOOLS_API
 
+class UDynamicMeshComponent;
 class UMeshElementsVisualizer;
 class UVertexColorPaintBrushOpProps;
 class UVertexColorSmoothBrushOpProps;
@@ -564,7 +565,7 @@ public:
 
 protected:
 	// UMeshSculptToolBase API
-	virtual UBaseDynamicMeshComponent* GetSculptMeshComponent() { return DynamicMeshComponent; }
+	UE_API virtual UBaseDynamicMeshComponent* GetSculptMeshComponent();
 	virtual FDynamicMesh3* GetBaseMesh() { check(false); return nullptr; }
 	virtual const FDynamicMesh3* GetBaseMesh() const { check(false); return nullptr; }
 

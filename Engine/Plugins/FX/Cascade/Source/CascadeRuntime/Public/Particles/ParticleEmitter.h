@@ -19,7 +19,9 @@ class UInterpCurveEdSetup;
 class UParticleLODLevel;
 class UParticleSystemComponent;
 
+class UMaterialInterface;
 enum EDetailMode : int;
+enum class EParticleSignificanceLevel : uint8;
 
 //~=============================================================================
 //	Burst emissions
@@ -249,14 +251,7 @@ class UParticleEmitter : public UObject
 
 #if WITH_EDITORONLY_DATA
 	// Update the at-a-glance display for detail mode
-	void UpdateDetailModeDisplayString()
-	{
-		DetailModeDisplay = "";
-		DetailModeDisplay += DetailModeBitmask & (1 << EParticleDetailMode::PDM_Low) ? "Low, " : "";
-		DetailModeDisplay += DetailModeBitmask & (1 << EParticleDetailMode::PDM_Medium) ? "Medium, " : "";
-		DetailModeDisplay += DetailModeBitmask & (1 << EParticleDetailMode::PDM_High) ? "High, " : "";
-		DetailModeDisplay += DetailModeBitmask & (1 << EParticleDetailMode::PDM_Epic) ? "Epic" : "";
-	}
+	CASCADERUNTIME_API void UpdateDetailModeDisplayString();
 #endif // WITH_EDITORONLY_DATA
 	virtual void Serialize(FArchive& Ar)override;
 	virtual void PostLoad() override;

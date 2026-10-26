@@ -25,6 +25,7 @@
 #include "Algo/Copy.h"
 #endif
 
+class ABrush;
 class FCanvas;
 class FViewport;
 class UCanvas;
@@ -89,11 +90,7 @@ struct HBSPBrushVert : public HHitProxy
 	DECLARE_HIT_PROXY( ENGINE_API );
 	TWeakObjectPtr<ABrush>	Brush;
 	FVector3f* Vertex;
-	HBSPBrushVert(ABrush* InBrush,FVector3f* InVertex):
-		HHitProxy(HPP_UI),
-		Brush(InBrush),
-		Vertex(InVertex)
-	{}
+	ENGINE_API HBSPBrushVert(ABrush* InBrush,FVector3f* InVertex);
 	virtual void AddReferencedObjects( FReferenceCollector& Collector ) override
 	{
 		//@todo: Brush Hit proxies are currently referencing between UWorld's (undesired), 

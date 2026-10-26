@@ -1336,3 +1336,14 @@ void UParticleSpriteEmitter::SetToSensibleDefaults()
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+
+#if WITH_EDITORONLY_DATA
+void UParticleEmitter::UpdateDetailModeDisplayString()
+{
+	DetailModeDisplay = "";
+	DetailModeDisplay += DetailModeBitmask & (1 << EParticleDetailMode::PDM_Low) ? "Low, " : "";
+	DetailModeDisplay += DetailModeBitmask & (1 << EParticleDetailMode::PDM_Medium) ? "Medium, " : "";
+	DetailModeDisplay += DetailModeBitmask & (1 << EParticleDetailMode::PDM_High) ? "High, " : "";
+	DetailModeDisplay += DetailModeBitmask & (1 << EParticleDetailMode::PDM_Epic) ? "Epic" : "";
+}
+#endif

@@ -1243,6 +1243,8 @@ void UMeshVertexPaintTool::ApplyVisibilityFilter(TSet<int32>& Triangles, TArray<
 	}
 }
 
+UBaseDynamicMeshComponent* UMeshVertexPaintTool::GetSculptMeshComponent() { return DynamicMeshComponent; }
+
 void UMeshVertexPaintTool::ApplyVisibilityFilter(const TArray<int32>& Triangles, TArray<int32>& VisibleTriangles)
 {
 	if (!HaveVisibilityFilter())

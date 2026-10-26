@@ -5,6 +5,7 @@
 #include "EngineUtils.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Engine/Brush.h"
 #include "GameFramework/Pawn.h"
 #include "Elements/Framework/TypedElementHandle.h"
 #include "Misc/ConfigCacheIni.h"
@@ -697,3 +698,9 @@ void VirtualTextureUtils::CheckAndReportInvalidUsage(const UObject* Owner, const
 }
 
 #undef LOCTEXT_NAMESPACE
+
+HBSPBrushVert::HBSPBrushVert(ABrush* InBrush,FVector3f* InVertex):
+	HHitProxy(HPP_UI),
+	Brush(InBrush),
+	Vertex(InVertex)
+{}

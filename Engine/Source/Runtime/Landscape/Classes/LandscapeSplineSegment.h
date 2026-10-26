@@ -15,8 +15,10 @@ class ULandscapeSplineControlPoint;
 class UStaticMesh;
 
 //Forward declarations
+class UHLODLayer;
 class ULandscapeSplineControlPoint;
 class ULandscapeSplinesComponent;
+namespace ESplineMeshAxis { enum Type : int; }
 
 USTRUCT()
 struct FLandscapeSplineInterpPoint
@@ -172,19 +174,7 @@ struct FLandscapeSplineMeshEntry
 	UPROPERTY(EditAnywhere, Category=LandscapeSplineMeshEntry)
 	TEnumAsByte<ESplineMeshAxis::Type> UpAxis;
 
-	FLandscapeSplineMeshEntry() :
-		Mesh(nullptr),
-		MaterialOverrides(),
-		bCenterH(true),
-		CenterAdjust(0, 0),
-		bScaleToWidth(true),
-		bNoZScaling(false),
-		Scale(1,1,1),
-		Orientation_DEPRECATED(LSMO_YUp),
-		ForwardAxis(ESplineMeshAxis::X),
-		UpAxis(ESplineMeshAxis::Z)
-	{
-	}
+	LANDSCAPE_API FLandscapeSplineMeshEntry();
 
 	bool IsValid() const;
 };

@@ -389,6 +389,11 @@ const FTexturePlatformData* UTexture2D::GetPlatformData() const
 	return PrivatePlatformData;
 }
 
+UTextureAllMipDataProviderFactory* UTexture2D::GetAllMipProvider() const
+{
+	return const_cast<UTexture2D*>(this)->GetAssetUserData<UTextureAllMipDataProviderFactory>();
+}
+
 FTexturePlatformData* UTexture2D::GetPlatformData()
 {
 	// For now, this is the same implementation as the const version.

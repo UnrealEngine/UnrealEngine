@@ -3088,6 +3088,20 @@ static ESplineMeshAxis::Type CrossAxis(ESplineMeshAxis::Type InForwardAxis, ESpl
 	return (ESplineMeshAxis::Type)(3 ^ InForwardAxis ^ InUpAxis);
 }
 
+FLandscapeSplineMeshEntry::FLandscapeSplineMeshEntry() :
+	Mesh(nullptr),
+	MaterialOverrides(),
+	bCenterH(true),
+	CenterAdjust(0, 0),
+	bScaleToWidth(true),
+	bNoZScaling(false),
+	Scale(1,1,1),
+	Orientation_DEPRECATED(LSMO_YUp),
+	ForwardAxis(ESplineMeshAxis::X),
+	UpAxis(ESplineMeshAxis::Z)
+{
+}
+
 bool FLandscapeSplineMeshEntry::IsValid() const
 {
 	return Mesh != nullptr && ForwardAxis != UpAxis && Scale.GetAbsMin() > KINDA_SMALL_NUMBER;
