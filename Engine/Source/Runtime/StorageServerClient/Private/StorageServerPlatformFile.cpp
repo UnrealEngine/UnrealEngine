@@ -1140,46 +1140,6 @@ FAnsiString FStorageServerPlatformFile::MakeBaseURI()
 }
 
 
-// The cook commandlet writes a zen store and takes -ZenStoreHost= for that (FZenStoreWriter) while reading its sources from
-// disk, so the switch must not make it stream from that host. IsRunningCookCommandlet() is not set yet when the platform
-// file layers are chosen, so the commandlet is recognised from the command line the way LaunchEngineLoop does.
-static bool IsCookCommandletCommandLine(const TCHAR* CmdLine)
-{
-	if (FParse::Param(CmdLine, TEXT("RunAsCookCommandlet")))
-	{
-		return true;
-	}
-	// As LaunchEngineLoop selects it in an editor build: a non-switch token ending in "Commandlet", else the -run= switch.
-	// (The bare-name fallback that would accept "Cook" exists only in non-editor builds, which cannot cook.)
-	FString CommandletName;
-	FString Token;
-	const TCHAR* Stream = CmdLine;
-	while (FParse::Token(Stream, Token, false /*bUseEscape*/))
-	{
-		if (Token.StartsWith(TEXT("-")))
-		{
-			if (CommandletName.IsEmpty() && Token.StartsWith(TEXT("-run="), ESearchCase::IgnoreCase))
-			{
-				CommandletName = Token.RightChop(5);
-			}
-		}
-		else if (Token.EndsWith(TEXT("Commandlet")))
-		{
-			CommandletName = Token;
-			break;
-		}
-	}
-	CommandletName.TrimStartAndEndInline();
-	// A module-qualified name (UnrealEd.Cook) names the same commandlet.
-	int32 DotIndex = INDEX_NONE;
-	if (CommandletName.FindLastChar(TEXT('.'), DotIndex))
-	{
-		CommandletName.RightChopInline(DotIndex + 1);
-	}
-	CommandletName.ToLowerInline();
-	return CommandletName == TEXT("cook") || CommandletName == TEXT("cookcommandlet");
-}
-
 bool FStorageServerPlatformFile::ShouldBeUsed(IPlatformFile* Inner, const TCHAR* CmdLine) const
 {
 	if (FParse::Param(FCommandLine::Get(), TEXT("SkipZenStore")))
@@ -1273,22 +1233,18 @@ bool FStorageServerPlatformFile::ShouldBeUsed(IPlatformFile* Inner, const TCHAR*
 		}
 	}
 
-	// -ZenStoreHost= names the zenserver a finished cook is read from; in the cook commandlet it names the one the cook is written to.
-	if (!IsCookCommandletCommandLine(CmdLine))
+	FString Host;
+	if (FParse::Value(CmdLine, TEXT("-ZenStoreHost="), Host))
 	{
-		FString Host;
-		if (FParse::Value(CmdLine, TEXT("-ZenStoreHost="), Host))
+		UE_LOGF(LogStorageServerPlatformFile, Display, "Adding connection settings from command line: -ZenStoreHost='%ls'", *Host);
+		if (!Host.ParseIntoArray(HostAddrs, TEXT("+"), true))
 		{
-			UE_LOGF(LogStorageServerPlatformFile, Display, "Adding connection settings from command line: -ZenStoreHost='%ls'", *Host);
-			if (!Host.ParseIntoArray(HostAddrs, TEXT("+"), true))
-			{
-				HostAddrs.Add(Host);
-			}
+			HostAddrs.Add(Host);
 		}
-		if (FParse::Value(CmdLine, TEXT("-ZenStorePort="), HostPort))
-		{
-			UE_LOGF(LogStorageServerPlatformFile, Display, "Using connection settings from command line: -ZenStorePort='%d'", HostPort);
-		}
+	}
+	if (FParse::Value(CmdLine, TEXT("-ZenStorePort="), HostPort))
+	{
+		UE_LOGF(LogStorageServerPlatformFile, Display, "Using connection settings from command line: -ZenStorePort='%d'", HostPort);
 	}
 	// add hostnames as last resort
 	HostAddrs.Append(HostNames);

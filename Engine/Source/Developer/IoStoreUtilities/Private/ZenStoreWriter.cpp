@@ -138,70 +138,6 @@ static FString GetZenStoreShardId()
 	return ShardId;
 }
 
-// -ZenStoreHost=<hostname[:port]> stores the cooked output on a zenserver on another machine. The switch is the runtime
-// streaming client's, where it names the zenserver a finished cook is read from; in the cook commandlet that client ignores
-// it (FStorageServerPlatformFile::ShouldBeUsed) and the writer takes it, with -ZenStorePort= accepted as the runtime spells
-// the port. Only this writer's connection moves there; the default service instance, which a Zen cache store may share,
-// stays as configured. A local zenserver reached through a Unix domain socket is a default-instance configuration
-// ([Zen.ConnectExisting]), not a value for this switch.
-static bool TryGetZenStoreHostOverride(FString& OutHost)
-{
-	// An empty value counts as absent, read from the command line itself as in GetZenStoreShardId: FParse::Value would
-	// return the next token instead.
-	const TCHAR* Switch = TEXT("-ZenStoreHost=");
-	const TCHAR* Found = FCString::Stristr(FCommandLine::Get(), Switch);
-	if (!Found)
-	{
-		return false;
-	}
-	const TCHAR AfterSwitch = Found[FCString::Strlen(Switch)];
-	if (AfterSwitch == TEXT('\0') || FChar::IsWhitespace(AfterSwitch) || !FParse::Value(FCommandLine::Get(), Switch, OutHost))
-	{
-		return false;
-	}
-	// A quoted empty value (-ZenStoreHost="") is absent too.
-	if (OutHost.TrimStartAndEnd().IsEmpty())
-	{
-		return false;
-	}
-	// The runtime accepts several '+'-separated addresses to try in turn; the writer connects to the first one named. A
-	// value that names none is a misconfiguration, not a reason to cook into the default instance unnoticed.
-	TArray<FString> Hosts;
-	OutHost.ParseIntoArray(Hosts, TEXT("+"), /*bCullEmpty*/ true);
-	for (FString& Host : Hosts)
-	{
-		Host.TrimStartAndEndInline();
-	}
-	Hosts.RemoveAll([](const FString& Host) { return Host.IsEmpty(); });
-	UE_CLOGF(Hosts.IsEmpty(), LogZenStoreWriter, Fatal, "-ZenStoreHost='%ls' names no zenserver", *OutHost);
-	OutHost = MoveTemp(Hosts[0]);
-	int32 LastColonIndex = INDEX_NONE;
-	int32 LastBracketIndex = INDEX_NONE;
-	OutHost.FindLastChar(TEXT(':'), LastColonIndex);
-	OutHost.FindLastChar(TEXT(']'), LastBracketIndex);
-	const bool bHasPort = LastColonIndex != INDEX_NONE && LastColonIndex > LastBracketIndex;
-	if (!bHasPort)
-	{
-		// A port is always supplied: FServiceSettings::ReadFromURL splits at the last ':' regardless of IPv6 brackets, so a
-		// bare "[::1]" would otherwise lose its host to that split.
-		constexpr int32 DefaultZenServerPort = 8558;
-		int32 Port = 0;
-		if (!FParse::Value(FCommandLine::Get(), TEXT("-ZenStorePort="), Port) || Port <= 0)
-		{
-			Port = DefaultZenServerPort;
-		}
-		OutHost.Appendf(TEXT(":%d"), Port);
-	}
-	return true;
-}
-
-static Zen::FServiceSettings MakeZenStoreHostSettings(const FString& Host)
-{
-	Zen::FServiceSettings Settings;
-	Settings.ReadFromURL(Host);
-	return Settings;
-}
-
 // zenserver accepts only this character set inside the parentheses of a managed oplog id. A letter or digit is
 // required so that '.' and '..', which cannot stand as a URL path segment, are not ids.
 static bool IsValidZenStoreShardId(FStringView ShardId)
@@ -319,16 +255,7 @@ FZenStoreWriter::FZenStoreWriter(
 			"Oplog id '%ls' is %d characters; zenserver allows 255, so the shard id must be shorter", *OplogId, OplogId.Len());
 	}
 
-	FString ZenStoreHost;
-	if (TryGetZenStoreHostOverride(ZenStoreHost))
-	{
-		UE_LOGF(LogZenStoreWriter, Display, "Cooked output is stored on the zenserver at '%ls' (-ZenStoreHost)", *ZenStoreHost);
-		HttpClient = MakeUnique<UE::FZenStoreHttpClient>(MakeZenStoreHostSettings(ZenStoreHost));
-	}
-	else
-	{
-		HttpClient = MakeUnique<UE::FZenStoreHttpClient>();
-	}
+	HttpClient = MakeUnique<UE::FZenStoreHttpClient>();
 
 	IsLocalConnection = HttpClient->GetZenServiceInstance().IsServiceRunningLocally();
 
@@ -389,11 +316,6 @@ void FZenStoreWriter::SetCooker(UE::PackageWriter::Private::ICookerInterface* Co
 
 bool FZenStoreWriter::CanUse()
 {
-	FString ZenStoreHost;
-	if (TryGetZenStoreHostOverride(ZenStoreHost))
-	{
-		return Zen::FZenServiceInstance(MakeZenStoreHostSettings(ZenStoreHost)).IsServiceReady();
-	}
 	Zen::FZenServiceInstance& DefaultInstance = Zen::GetDefaultServiceInstance();
 	return DefaultInstance.IsServiceReady();
 }
@@ -620,11 +542,7 @@ void FZenStoreWriter::WriteProjectStoreFile()
 	const Zen::FZenServiceInstance& ZenServiceInstance = HttpClient->GetZenServiceInstance();
 	ServiceHostName = ZenServiceInstance.GetEndpoint().GetName();
 	ServicePort = ZenServiceInstance.GetEndpoint().GetPort();
-	if (IsLocalConnection)
-	{
-		// The stored auth belongs to this machine's zenserver; a remote host has no use for it.
-		Zen::GetLocalServiceHostAuth(HostAuthJson);
-	}
+	Zen::GetLocalServiceHostAuth(HostAuthJson);
 	ProjectStoreWriter.Write(ServiceHostName, ServicePort, HostAuthJson, IsLocalConnection, *ProjectId, *OplogId, TargetPlatformFName);
 }
 
