@@ -147,7 +147,11 @@ namespace UnrealBuildTool
 	 * Messages are written to the log with this node:
 	 *
 	 *	<log text=""/>
-	 * 
+	 *
+	 * This node fails the build with the given message:
+	 *
+	 *	<error text=""/>
+	 *
 	 * Conditional execution uses the following form:
 	 * 
 	 *	<if condition="">
@@ -315,9 +319,10 @@ namespace UnrealBuildTool
 	 * Finally, these nodes allow copying of files useful for staging jar and so files:
 	 * 
 	 *	<copyFile src="" dst="" force=""/>
-	 *	<copyDir src="" dst="" force=""/>
+	 *	<copyDir src="" dst="" force="" required=""/>
 	 *
 	 * If force is false the file(s) are replaced only if length or timestamp don't match.  Default is true.
+	 * If required is true, a missing src or dst attribute, or a missing or empty copyDir source directory, fails the build.  Default is false.
 	 *	
 	 * The following should be used as the base for the src and dst paths:
 	 * 
@@ -1008,14 +1013,22 @@ namespace UnrealBuildTool
 			return false;
 		}
 
-		private static void CopyFileDirectory(string sourceDir, string destDir, ILogger logger, bool force = false)
+		private static void CopyFileDirectory(string sourceDir, string destDir, ILogger logger, bool force = false, bool required = false)
 		{
 			if (!Directory.Exists(sourceDir))
 			{
+				if (required)
+				{
+					throw new BuildException("copyDir: required directory {0} does not exist", sourceDir);
+				}
 				return;
 			}
 
 			string[] files = Directory.GetFiles(sourceDir, "*.*", SearchOption.AllDirectories);
+			if (required && files.Length == 0)
+			{
+				throw new BuildException("copyDir: required directory {0} is empty", sourceDir);
+			}
 			foreach (string filename in files)
 			{
 				// make the dst filename with the same structure as it was in SourceDir
@@ -1336,6 +1349,12 @@ namespace UnrealBuildTool
 							}
 						}
 						break;
+
+					case "error":
+						{
+							string text = GetAttribute(currentContext, node, "text", true, false) ?? "build stopped by <error> node";
+							throw new BuildException("{0}", text);
+						}
 
 					case "loopElements":
 						{
@@ -1853,10 +1872,15 @@ namespace UnrealBuildTool
 							string? src = GetAttribute(currentContext, node, "src");
 							string? dst = GetAttribute(currentContext, node, "dst");
 							bool force = StringToBool(GetAttribute(currentContext, node, "force", true, false, "true"));
+							bool required = StringToBool(GetAttribute(currentContext, node, "required", true, false, "false"));
 							if (src != null && dst != null)
 							{
-								CopyFileDirectory(src, dst, _logger, force);
+								CopyFileDirectory(src, dst, _logger, force, required);
 								_logger.LogInformation("\nDirectory {Src} copied to {Dst} ({Force})", src, dst, force);
+							}
+							else if (required)
+							{
+								throw new BuildException("copyDir: required copy is missing src or dst in '{0}'", TraceNodeString(currentContext, node));
 							}
 						}
 						break;
