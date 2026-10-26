@@ -8,11 +8,13 @@
 #if WITH_EDITOR
 
 #include "CoreGlobals.h"
+#include "MaterialCachedData.h"
 #include "MaterialShader.h"
 #include "MaterialShaderType.h"
 #include "MaterialSourceTemplate.h"
 #include "MaterialTranslatorDDC.h"
 #include "Materials/HLSLMaterialTranslator.h"
+#include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialInsights.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MIRToHLSLTranslator.h"
@@ -27,6 +29,7 @@
 #include "Misc/Optional.h"
 #include "Misc/ScopeExit.h"
 #include "ShaderCompiler.h"
+#include "UObject/Package.h"
 
 #endif
 
@@ -54,7 +57,10 @@ static TAutoConsoleVariable<int32> CVarValidateLegacyTranslatorCompatibility(
 	0,
 	TEXT("When enabled, the editor translates a material with the legacy translator before the new one,\n")
 	TEXT("and fails the translation with legacy's own errors if legacy rejects it.\n")
-	TEXT("Cook and target-platform translations always skip the extra pass."),
+	TEXT(" 0: Disabled\n")
+	TEXT(" 1: Only for data validation, material editor previews, and materials with unsaved edits\n")
+	TEXT(" 2: For every editor translation\n")
+	TEXT(" 3: For every editor and cook translations"),
 	ECVF_Default);
 
 bool UE::MaterialInterface::Private::ShouldUseNewTranslator(bool bOverridden, bool bIsEnabled)
@@ -248,21 +254,12 @@ static TAutoConsoleVariable<float> CVarMaterialTranslationTimeDisplayThreshold(
 	1.0f,
 	TEXT("Time in seconds at or above which a material translation is logged at Display verbosity. Faster translations are logged at Verbose verbosity instead. Translations that failed or were served from the DDC are not logged."));
 
-// Non-zero while RecacheAllMaterialsForTranslatorChange runs.
-static int32 GTranslatorChangeRecompileDepth = 0;
-// Non-zero while CacheMaterialsForBulkRecompile runs.
-static int32 GBulkMaterialRecompileDepth = 0;
-
 void RecacheAllMaterialsForTranslatorChange()
 {
 	check(IsInGameThread());
-	++GTranslatorChangeRecompileDepth;
-	{
-		FGlobalComponentRecreateRenderStateContext Recreate;
-		UMaterial::AllMaterialsCacheResourceShadersForRendering();
-		UMaterialInstance::AllMaterialsCacheResourceShadersForRendering();
-	}
-	--GTranslatorChangeRecompileDepth;
+	FGlobalComponentRecreateRenderStateContext Recreate;
+	UMaterial::AllMaterialsCacheResourceShadersForRendering();
+	UMaterialInstance::AllMaterialsCacheResourceShadersForRendering();
 }
 
 static void OnNewMaterialTranslatorCVarChanged()
@@ -278,16 +275,43 @@ static void OnNewMaterialTranslatorCVarChanged()
 
 static FAutoConsoleVariableSink CNewMaterialTranslatorSink(FConsoleCommandDelegate::CreateStatic(&OnNewMaterialTranslatorCVarChanged));
 
-// Whether translation should be preceded by a legacy compatibility pass. 
+// Whether the material, any parent in its instance chain, or any function it uses has unsaved edits.
+static bool HasUnsavedEdits(UMaterialInterface const* InMaterialInterface)
+{
+	for (UMaterialInterface const* Current = InMaterialInterface; Current != nullptr; )
+	{
+		if (Current->GetPackage()->IsDirty())
+		{
+			return true;
+		}
+
+		UMaterialInstance const* Instance = Cast<UMaterialInstance>(Current);
+		Current = Instance != nullptr ? Instance->Parent.Get() : nullptr;
+	}
+
+	// Covers nested functions and material layer and blend functions.
+	for (FMaterialFunctionInfo const& FunctionInfo : InMaterialInterface->GetCachedExpressionData().FunctionInfos)
+	{
+		if (FunctionInfo.Function != nullptr && FunctionInfo.Function->GetPackage()->IsDirty())
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+// Whether translation should be preceded by a legacy compatibility pass.
 static bool ShouldRunLegacyCompatibilityValidation(FTranslateMaterialParams const& Params)
 {
-	if (CVarValidateLegacyTranslatorCompatibility.GetValueOnAnyThread() == 0)
+	const int32 Mode = CVarValidateLegacyTranslatorCompatibility.GetValueOnAnyThread();
+	if (Mode == 0)
 	{
 		return false;
 	}
 
-	// The purpose is only as an authoring time guard. Don't validate during cook.
-	if (Params.TargetPlatform != nullptr || IsRunningCookCommandlet())
+	// Below level 3 the pass is only an authoring time guard, so cook skips it.
+	if ((Params.TargetPlatform != nullptr || IsRunningCookCommandlet()) && Mode < 3)
 	{
 		return false;
 	}
@@ -304,14 +328,39 @@ static bool ShouldRunLegacyCompatibilityValidation(FTranslateMaterialParams cons
 		return false;
 	}
 
-	// No need to validate during a bulk recompile of unchanged material assets, translator changes still validate.
-	if (GBulkMaterialRecompileDepth > 0 && GTranslatorChangeRecompileDepth == 0 && IsInGameThread())
+	// A non-default usage is a derived operation (bake, lightmass export, custom output query) on an already-authored material.
+	if (Params.ShaderMapId->Usage != EMaterialShaderMapUsage::Default)
 	{
 		return false;
 	}
 
-	// A non-default usage is a derived operation (bake, lightmass export, custom output query) on an already-authored material.
-	return Params.ShaderMapId->Usage == EMaterialShaderMapUsage::Default;
+	// Data validation sees saved, clean packages (save validation runs after the save, submit validation in a fresh process).
+	if (Params.bForceLegacyCompatibilityValidation || Mode >= 2)
+	{
+		return true;
+	}
+
+	// Material and function editor previews live in the transient package so are never dirty, but they are what the artist is editing.
+	if (Params.Material->IsPreview())
+	{
+		return true;
+	}
+
+	// Errors only need surfacing while authoring, an unedited asset was validated when it was saved.
+	// Gating on unsaved edits keeps the pass out of editor startup, PostLoad, bulk recompiles and platform preview switches.
+	UMaterialInterface const* MaterialInterface = Params.Material->GetMaterialInterface();
+	if (MaterialInterface == nullptr)
+	{
+		return false;
+	}
+
+	// Package and instance chain reads are game thread only. Translations elsewhere keep the unconditional behaviour.
+	if (!ensureMsgf(IsInGameThread(), TEXT("Legacy compatibility validation expects game thread translation.")))
+	{
+		return true;
+	}
+
+	return HasUnsavedEdits(MaterialInterface);
 }
 
 // Translates with the legacy translator purely to discover whether it accepts this material.
@@ -357,9 +406,7 @@ static bool RunLegacyCompatibilityValidation(FTranslateMaterialParams const& Par
 void CacheMaterialsForBulkRecompile(int32 NumOwners, int32 NumLeadingOwners, TFunctionRef<void(int32 OwnerIndex)> BeginOwner, TFunctionRef<void(int32 OwnerIndex)> FinishOwner)
 {
 	check(IsInGameThread());
-	++GBulkMaterialRecompileDepth;
 	CacheWithMaterialTranslationPrefetch(NumOwners, NumLeadingOwners, BeginOwner, FinishOwner);
-	--GBulkMaterialRecompileDepth;
 }
 
 bool TranslateMaterialToHLSL(const FTranslateMaterialParams& Params, FMaterialCompilationOutput& OutCompilationOutput, TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment)

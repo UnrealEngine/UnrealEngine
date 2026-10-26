@@ -5924,6 +5924,7 @@ void UMaterialInterface::AnalyzeMaterialTranslationOutput(FMaterialResource* Mat
 	Params.OutErrorExpressions = &MaterialResource->GetErrorExpressionsMutable();
 	Params.bValidationMode = ValidationMode;
 	Params.bForceDisableTranslationDDC = true;
+	Params.bForceLegacyCompatibilityValidation = true;
 
 	OutResult.bTranslationSuccess = TranslateMaterialToHLSL(Params, TempOutput, MaterialEnvironment);
 	OutResult.EstimatedNumTextureSamplesVS = TempOutput.EstimatedNumTextureSamplesVS;

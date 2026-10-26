@@ -1553,9 +1553,9 @@ void UMaterialEditingLibrary::UpdateMaterialFunctionInternal(FMaterialUpdateCont
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UMaterialEditingLibrary::UpdateMaterialFunction)
 
-	// mark the function as changed
-	MaterialFunction->ForceRecompileForRendering(UpdateContext, PreviewMaterial);
+	// Dirty before recompiling, legacy compatibility validation of the dependent materials keys off unsaved function edits.
 	MaterialFunction->MarkPackageDirty();
+	MaterialFunction->ForceRecompileForRendering(UpdateContext, PreviewMaterial);
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UpdateAllMaterialInstances)

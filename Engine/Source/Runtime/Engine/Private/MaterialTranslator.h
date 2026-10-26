@@ -57,6 +57,9 @@ struct FTranslateMaterialParams
 
 	// Forces the translation DDC off for this call.
 	bool bForceDisableTranslationDDC = false;
+
+	// Runs the legacy compatibility pass even when the material has no unsaved edits. Set by data validation.
+	bool bForceLegacyCompatibilityValidation = false;
 };
 
 // Builds the MIR module for the given material. Returns true on success.
@@ -79,7 +82,6 @@ void AppendMaterialIRTranslationVersion(FShaderKeyGenerator& KeyGen);
 void CacheMaterialsForBulkRecompile(int32 NumOwners, int32 NumLeadingOwners, TFunctionRef<void(int32 OwnerIndex)> BeginOwner, TFunctionRef<void(int32 OwnerIndex)> FinishOwner);
 
 // Recaches every material after a translator setting change.
-// Unlike other bulk recompiles, legacy compatibility validation still runs if enabled.
 void RecacheAllMaterialsForTranslatorChange();
 
 #endif // WITH_EDITOR
