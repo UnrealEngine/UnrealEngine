@@ -408,6 +408,13 @@ struct FOverriddenPropertyNodeID
 {
 	GENERATED_BODY()
 private:
+	enum class EImplementation
+	{
+		Path = 0,
+		Compare = 1,
+		Variant = 2,
+	};
+
 	/** Type to identify the override of a specific property instance or container element. Prone to change, the internals are inaccessible on purpose.
 	 *  Note that the ID is constructed in an _uncompiled_ state, meaning it is mainly valid while on stack, but does not support long-term storage, hashing, serialization or reinstantiation.
 	 *  It can be compiled into a valid long-term state with the "Compile" function. The overridable systems will do this automatically when an uncompiled id is passed to it.
@@ -464,10 +471,6 @@ private:
 			UE_API FObjectID(TNotNull<const UObject*> InObject);
 
 			UE_API bool UEOpEquals(const FObjectID& Other) const;
-			bool UEOpEquals(TNotNull<const UObject*> Other) const
-			{
-				return Object == Other;
-			}
 
 			bool Serialize(FArchive& Ar)
 			{
@@ -526,34 +529,6 @@ private:
 			}
 		};
 
-		/** Uncompiled counterpart to FObjectID. Stores a raw UObject pointer. */
-		struct FObjectIDUncompiled
-		{
-			const UObject* Object;
-
-			bool UEOpEquals(const FObjectIDUncompiled& Other) const
-			{
-				return Object == Other.Object;
-			}
-
-			bool UEOpEquals(TNotNull<const UObject*> Other) const
-			{
-				return Object == Other;
-			}
-
-			friend FArchive& operator<<(FArchive& Ar, FObjectIDUncompiled&)
-			{
-				checkf(false, TEXT("Override ID must be compiled to support serialization!"));
-				return Ar;
-			}
-
-			friend uint32 GetTypeHash(const FObjectIDUncompiled&)
-			{
-				checkf(false, TEXT("Override ID must be compiled to support hashing!"));
-				return 0;
-			}
-		};
-		
 	public:
 		FVariantImpl() = default;
 		FVariantImpl(TNotNull<const FProperty*> FromProperty)
@@ -561,7 +536,7 @@ private:
 		{
 		}
 		FVariantImpl(TNotNull<const UObject*> FromObject)
-			: Value(TInPlaceType<FObjectIDUncompiled>(), FromObject)
+			: Value(TInPlaceType<FObjectID>(), FromObject)
 		{
 		}
 
@@ -575,22 +550,17 @@ private:
 			{
 				return FVariantImpl(TInPlaceType<FPropertyID>(), Uncompiled->Property);
 			}
-			if (const FObjectIDUncompiled* Uncompiled = Result.Value.TryGet<FObjectIDUncompiled>())
-			{
-				return FVariantImpl(TInPlaceType<FObjectID>(), Uncompiled->Object);
-			}
 			return Result;
 		}
 
 		/** Whether the ID is in a valid state for is long-term storage, hashing, serialization, reinstantiation etc.  */
 		bool IsCompiled() const
 		{
-			return !Value.IsType<FPropertyIDUncompiled>() && !Value.IsType<FObjectIDUncompiled>();
+			return !Value.IsType<FPropertyIDUncompiled>();
 		}
 
 		UE_API bool UEOpEquals(const FVariantImpl& Other) const;
 		bool UEOpEquals(TNotNull<const FProperty*> Other) const { return IsEqual<FPropertyID>(Other) || IsEqual<FPropertyIDUncompiled>(Other); }
-		bool UEOpEquals(TNotNull<const UObject*> Other) const { return IsEqual<FObjectID>(Other) || IsEqual<FObjectIDUncompiled>(Other); }
 
 		friend uint32 GetTypeHash(const FVariantImpl& P)
 		{
@@ -610,8 +580,18 @@ private:
 		
 		void HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& Map);
 		void HandleDeadObjectReferences(const TSet<UObject*>& ActiveInstances, const TSet<UObject*>& TemplateInstances);
-		
+
+		bool IsValid() const
+		{
+			return !Value.IsType<FEmptyVariantState>();
+		}
+
+		UE_API FString ToDebugString() const;
+
 	private:
+		UE_API FName GetPropertyName() const;
+		UE_API const UObject* GetObject() const;
+
 		FVariantImpl(FName FromName)
 			: Value(TInPlaceType<FName>(), FromName)
 		{
@@ -637,7 +617,7 @@ private:
 			return StoredValue && *StoredValue == Other;
 		}
 		
-		TVariant<FEmptyVariantState, FName, FString, FPropertyID, FObjectID, FPropertyIDUncompiled, FObjectIDUncompiled> Value;
+		TVariant<FEmptyVariantState, FName, FString, FPropertyID, FObjectID, FPropertyIDUncompiled> Value;
 		
 		friend struct FOverriddenPropertyNodeID;
 	};
@@ -664,14 +644,11 @@ public:
 
 	COREUOBJECT_API bool operator==(const FOverriddenPropertyNodeID& Other) const;
 
-	FString ToDebugString() const
-	{
-		return Path.ToString() + FString::Printf(TEXT(" (%s 0x%p)"), Object.IsValid() ? *Object->GetName() : TEXT("NULL"), Object.Get());
-	}
+	UE_API FString ToDebugString() const;
 
 	bool IsValid() const
 	{
-		return !Path.IsEmpty();
+		return GetImplementationMode() == EImplementation::Variant ? NewImpl.IsValid() : !Path.IsEmpty();
 	}
 
 	void HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& Map);
@@ -679,7 +656,7 @@ public:
 
 	friend uint32 GetTypeHash(const FOverriddenPropertyNodeID& NodeID)
 	{
-		return GetTypeHash(NodeID.Path);
+		return GetImplementationMode() == EImplementation::Variant ? GetTypeHash(NodeID.NewImpl) : GetTypeHash(NodeID.Path);
 	}
 
 	COREUOBJECT_API bool Serialize(FArchive& Ar);
@@ -694,15 +671,17 @@ private:
 	FOverriddenPropertyNodeID(FString String);
 	FString GetMapKey() const;
 
+	static UE_API EImplementation GetImplementationMode();
+
 	FOverriddenPropertyNodeID(FOverriddenPropertyPath InPath, TWeakObjectPtr<const UObject> InObject, FVariantImpl InNewImpl)
 		: Path(MoveTemp(InPath)), Object(MoveTemp(InObject)), NewImpl(MoveTemp(InNewImpl))
 	{
 	}
 
 	/** DO NOT EXPOSE. To-be-deprecated. Internals should not be accessible by outside systems! */
-	FName GetPropertyName() const { return Path.IsEmpty() ? FName() : Path.GetNames()[0]; }
+	FName GetPropertyName() const { return GetImplementationMode() == EImplementation::Variant ? NewImpl.GetPropertyName() : (Path.IsEmpty() ? FName() : Path.GetNames()[0]); }
 	/** DO NOT EXPOSE. To-be-deprecated. Internals should not be accessible by outside systems! */
-	const UObject* GetObject() const { return Object.Get(); }
+	const UObject* GetObject() const { return GetImplementationMode() == EImplementation::Variant ? NewImpl.GetObject() : Object.Get(); }
 
 	UPROPERTY()
 	FOverriddenPropertyPath Path;

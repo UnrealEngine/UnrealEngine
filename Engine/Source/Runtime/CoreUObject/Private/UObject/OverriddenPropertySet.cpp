@@ -73,7 +73,8 @@ namespace Private
 	FAutoConsoleVariableRef CVar_UseNewIdentifier(
 		TEXT("OverridableSerializationLogic.UseNewIdentifier"),
 		UseNewIdentifier,
-		TEXT("Test the new override ID implementation. 0 = prefer current implementation, 1 = compare both"));
+		TEXT("Test the new override ID implementation. 0 = use current implementation only, 1 = use and compare both, 2 = use new implementation only"),
+		ECVF_ReadOnly);
 
 	/** Resolves the object and dot-separated property path arguments shared by the override debug commands. Returns nullptr when resolution fails. */
 	static UObject* ResolveDebugOverrideCommandArgs(const TCHAR* CommandName, const TArray<FString>& Args,
@@ -650,17 +651,9 @@ bool FOverriddenPropertyNodeID::FVariantImpl::UEOpEquals(const FVariantImpl& Oth
 	{
 		return Other == Uncompiled->Property;
 	}
-	if (const FObjectIDUncompiled* Uncompiled = Value.TryGet<FObjectIDUncompiled>())
-	{
-		return Other == Uncompiled->Object;
-	}
 	if (const FPropertyIDUncompiled* Uncompiled = Other.Value.TryGet<FPropertyIDUncompiled>())
 	{
 		return *this == Uncompiled->Property;
-	}
-	if (const FObjectIDUncompiled* Uncompiled = Other.Value.TryGet<FObjectIDUncompiled>())
-	{
-		return *this == Uncompiled->Object;
 	}
 	return Value == Other.Value;
 }
@@ -684,6 +677,74 @@ void FOverriddenPropertyNodeID::FVariantImpl::HandleDeadObjectReferences(const T
 	}
 }
 
+FString FOverriddenPropertyNodeID::FVariantImpl::ToDebugString() const
+{
+	auto ObjectToString = [](const UObject* Object)
+		{
+			return FString::Printf(TEXT("%s 0x%p"), *GetNameSafe(Object), Object);
+		};
+	auto PropertyToString = [](const FProperty* Property)
+		{
+			return FString::Printf(TEXT("%s 0x%p"), Property ? *Property->GetName() : TEXT("None"), Property);
+		};
+
+	TStringBuilder<128> Builder;
+	using FValue = decltype(Value);
+	switch (Value.GetIndex())
+	{
+	case FValue::IndexOfType<FEmptyVariantState>():
+		Builder << "Empty{}";
+		break;
+	case FValue::IndexOfType<FName>():
+		Builder << "Name{" << Value.Get<FName>() << "}";
+		break;
+	case FValue::IndexOfType<FString>():
+		Builder << "String{" << Value.Get<FString>() << "}";
+		break;
+	case FValue::IndexOfType<FPropertyID>():
+		{
+			const FPropertyID& ID = Value.Get<FPropertyID>();
+			Builder << "Property{" << ID.Name << ":" << ID.TypeName << "}";
+		}
+		break;
+	case FValue::IndexOfType<FObjectID>():
+		{
+			const FObjectID& ID = Value.Get<FObjectID>();
+			Builder << "Object{" << ID.ObjectIndex << "-" << ID.SerialNumber << " (" << ObjectToString(ID.Object.Get()) << ")}";
+		}
+		break;
+	case FValue::IndexOfType<FPropertyIDUncompiled>():
+		Builder << "Uncompiled Property{" << PropertyToString(Value.Get<FPropertyIDUncompiled>().Property) << "}";
+		break;
+	default:
+		checkNoEntry();
+		break;
+	}
+	return Builder.ToString();
+}
+
+FName FOverriddenPropertyNodeID::FVariantImpl::GetPropertyName() const
+{
+	if (const FPropertyID* PropertyID = Value.TryGet<FPropertyID>())
+	{
+		return PropertyID->Name;
+	}
+	if (const FPropertyIDUncompiled* Uncompiled = Value.TryGet<FPropertyIDUncompiled>())
+	{
+		return Uncompiled->Property->GetFName();
+	}
+	return FName();
+}
+
+const UObject* FOverriddenPropertyNodeID::FVariantImpl::GetObject() const
+{
+	if (const FObjectID* ObjectID = Value.TryGet<FObjectID>())
+	{
+		return ObjectID->Object.Get();
+	}
+	return nullptr;
+}
+
 bool FOverriddenPropertyNodeID::Serialize(FArchive& Ar)
 {
 	FOverriddenPropertyPath::StaticStruct()->SerializeItem(Ar, &Path, nullptr);
@@ -692,22 +753,33 @@ bool FOverriddenPropertyNodeID::Serialize(FArchive& Ar)
 	return true;
 }
 
+FOverriddenPropertyNodeID::EImplementation FOverriddenPropertyNodeID::GetImplementationMode()
+{
+	return static_cast<EImplementation>(Private::UseNewIdentifier);
+}
+
 FOverriddenPropertyNodeID::FOverriddenPropertyNodeID(FName Name)
-	: Path(Name)
-	, NewImpl(Name)
+	: Path(GetImplementationMode() != EImplementation::Variant ? FOverriddenPropertyPath(Name) : FOverriddenPropertyPath())
+	, NewImpl(GetImplementationMode() != EImplementation::Path ? FVariantImpl(Name) : FVariantImpl())
 {
 }
 
 FOverriddenPropertyNodeID::FOverriddenPropertyNodeID(FString String)
-	: Path(FName(String))
-	, NewImpl(MoveTemp(String))
+	: Path(GetImplementationMode() != EImplementation::Variant ? FOverriddenPropertyPath(FName(String)) : FOverriddenPropertyPath())
+	, NewImpl(GetImplementationMode() != EImplementation::Path ? FVariantImpl(MoveTemp(String)) : FVariantImpl())
 {
 }
 
 FString FOverriddenPropertyNodeID::GetMapKey() const
 {
+	if (GetImplementationMode() == EImplementation::Variant)
+	{
+		const FString* NewResult = NewImpl.Value.TryGet<FString>();
+		return NewResult ? *NewResult : FString();
+	}
+
 	FString Result = Path.ToString();
-	if (Private::UseNewIdentifier)
+	if (GetImplementationMode() == EImplementation::Compare)
 	{
 		const FString* NewResult = NewImpl.Value.TryGet<FString>();
 		checkf(NewResult && *NewResult == Result, TEXT("Expected new implementation to behave as the original one. Map key differs!"));
@@ -716,8 +788,13 @@ FString FOverriddenPropertyNodeID::GetMapKey() const
 }
 
 FOverriddenPropertyNodeID::FOverriddenPropertyNodeID(TNotNull<const FProperty*> Property)
-	: NewImpl(Property)
+	: NewImpl(GetImplementationMode() != EImplementation::Path ? FVariantImpl(Property) : FVariantImpl())
 {
+	if (GetImplementationMode() == EImplementation::Variant)
+	{
+		return;
+	}
+
 	// append typename to the end of the property ID
 	UE::FPropertyTypeNameBuilder TypeNameBuilder;
 	Property->SaveTypeName(TypeNameBuilder);
@@ -732,9 +809,14 @@ FOverriddenPropertyNodeID::FOverriddenPropertyNodeID(TNotNull<const FProperty*> 
 }
 
 FOverriddenPropertyNodeID::FOverriddenPropertyNodeID(TNotNull<const UObject*> InObject)
-: Object(NotNullGet(InObject))
-, NewImpl(InObject)
+	: Object(GetImplementationMode() != EImplementation::Variant ? NotNullGet(InObject) : nullptr)
+	, NewImpl(GetImplementationMode() != EImplementation::Path ? FVariantImpl(InObject) : FVariantImpl())
 {
+	if (GetImplementationMode() == EImplementation::Variant)
+	{
+		return;
+	}
+
 	const UObject* KeyObject = InObject;
 #if WITH_EDITORONLY_DATA
 	// subobject pointers inside IDOs never point to another IDO so to keep that consistent, we'll always redirect IDO pointers here to the instance counterpart
@@ -852,6 +934,11 @@ FScopedPropertyValue FOverriddenPropertyNodeID::ToMapKey(FScriptMapHelper& MapHe
 
 bool FOverriddenPropertyNodeID::operator==(const FOverriddenPropertyNodeID& Other) const
 {
+	if (GetImplementationMode() == EImplementation::Variant)
+	{
+		return NewImpl == Other.NewImpl;
+	}
+
 	bool bResult = false;
 	if (Path == Other.Path)
 	{
@@ -869,12 +956,22 @@ bool FOverriddenPropertyNodeID::operator==(const FOverriddenPropertyNodeID& Othe
 		bResult = true;
 	}
 
-	if (Private::UseNewIdentifier)
+	if (GetImplementationMode() == EImplementation::Compare)
 	{
 		bool bNewResult = NewImpl == Other.NewImpl;
 		checkf(bNewResult == bResult, TEXT("Expected new implementation to behave as the original one. Equality differs!"));
 	}
 	return bResult;
+}
+
+FString FOverriddenPropertyNodeID::ToDebugString() const
+{
+	if (GetImplementationMode() == EImplementation::Variant)
+	{
+		return NewImpl.ToDebugString();
+	}
+	
+	return Path.ToString() + FString::Printf(TEXT(" (%s 0x%p)"), Object.IsValid() ? *Object->GetName() : TEXT("NULL"), Object.Get());
 }
 
 void FOverriddenPropertyNodeID::HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& Map)
