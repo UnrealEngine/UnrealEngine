@@ -553,7 +553,7 @@ inline UE::Tasks::FTask FRDGBuilder::AddSetupTask(
 	bool bCondition,
 	ERDGSetupTaskWaitPoint WaitPoint)
 {
-	return AddSetupTask(MoveTemp(TaskLambda), Pipe, TArray<UE::Tasks::FTask>{}, Priority, bCondition);
+	return AddSetupTask(MoveTemp(TaskLambda), Pipe, TArray<UE::Tasks::FTask>{}, Priority, bCondition, WaitPoint);
 }
 
 template <typename TaskLambdaType, typename PrerequisitesCollectionType>
@@ -564,7 +564,7 @@ inline UE::Tasks::FTask FRDGBuilder::AddSetupTask(
 	bool bCondition,
 	ERDGSetupTaskWaitPoint WaitPoint)
 {
-	return AddSetupTask(MoveTemp(TaskLambda), nullptr, Forward<PrerequisitesCollectionType&&>(Prerequisites), Priority, bCondition);
+	return AddSetupTask(MoveTemp(TaskLambda), nullptr, Forward<PrerequisitesCollectionType&&>(Prerequisites), Priority, bCondition, WaitPoint);
 }
 
 namespace UE::RDG
