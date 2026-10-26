@@ -90,7 +90,7 @@ void UEntityPlaceholderQueries::SetupQueries_AddSubobjectPlaceholderInfo(UE::Edi
 				const UClass* PlaceholderClass = ObjectPtr ? ObjectPtr->GetClass() : nullptr;
 
 				FString NewLabelString = FText::Format(
-					LOCTEXT("SubobjectPlaceholderDisplayName", "(Unresolved) {0}"),
+					LOCTEXT("SubobjectPlaceholderDisplayName", "(Missing Class) {0}"),
 					FText::FromString(GetNameSafe(PlaceholderClass)))
 					.ToString();
 

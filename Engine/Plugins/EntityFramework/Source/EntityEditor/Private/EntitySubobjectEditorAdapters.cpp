@@ -120,7 +120,7 @@ namespace EntitySubobjectEditorAdapterLocals
 		{
 			FString DisplayName = UE::FPropertyBagRepository::IsPropertyBagPlaceholderType(VerseClass)
 				? FText::Format(
-					LOCTEXT("PlaceholderDisplayName", "(Unresolved) {0}"),
+					LOCTEXT("PlaceholderDisplayName", "(Missing Class) {0}"),
 					FText::FromString(VerseClass->GetName()))
 					.ToString()
 				: VerseClass->GetDisplayNameText().ToString();
@@ -131,7 +131,7 @@ namespace EntitySubobjectEditorAdapterLocals
 
 		FString Name = UE::FPropertyBagRepository::IsPropertyBagPlaceholderType(Class)
 			? FText::Format(
-				LOCTEXT("PlaceholderName", "(Unresolved) {0}"),
+				LOCTEXT("PlaceholderName", "(Missing Class) {0}"),
 				FText::FromString(Class->GetName()))
 				.ToString()
 			: Class->GetName();

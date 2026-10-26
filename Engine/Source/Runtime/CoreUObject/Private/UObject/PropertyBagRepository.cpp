@@ -1171,7 +1171,7 @@ UStruct* FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderType(UObject*
 	// Set the DisplayName for the newly created placeholder type.
 	// Setting it here at type creation allows for consistent use by editor widgets that call GetDisplayNameText().
 	PlaceholderType->SetMetaData(TEXT("DisplayName"),
-		*FString::Printf(TEXT("(Unresolved) %s"), *PlaceholderType->GetName()));
+		*FString::Printf(TEXT("(Missing Class) %s"), *PlaceholderType->GetName()));
 #endif
 
 	// Use the property bag repository for now to register property bag placeholder types for query purposes.

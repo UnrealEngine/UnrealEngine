@@ -628,7 +628,7 @@ void UEntitySyncQueries::SetupQueries_SyncNameLabel(UE::Editor::DataStorage::ICo
 		if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderType(Class))
 		{
 			return FText::Format(
-				LOCTEXT("PlaceholderComponentDisplayName", "(Unresolved) {0}"),
+				LOCTEXT("PlaceholderComponentDisplayName", "(Missing Class) {0}"),
 				FText::FromString(Class->GetName()))
 				.ToString();
 		}
@@ -669,7 +669,7 @@ void UEntitySyncQueries::SetupQueries_SyncNameLabel(UE::Editor::DataStorage::ICo
 				else if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(ObjectPtr))
 				{
 					NewLabelString = FText::Format(
-						LOCTEXT("PlaceholderDisplayName", "(Unresolved) {0}"),
+						LOCTEXT("PlaceholderDisplayName", "(Missing Class) {0}"),
 						FText::FromString(GetNameSafe(ObjectPtr)))
 						.ToString();
 				}
