@@ -4624,6 +4624,7 @@ private:
 	bool CreateRuntimeExports(FAsyncLoadingThreadState2& ThreadState);
 	void ConditionalBeginResolveImports(FAsyncLoadingThreadState2& ThreadState);
 	bool ResolveLinkerLoadImports(FAsyncLoadingThreadState2& ThreadState);
+	static UObject* FindExistingLinkerLoadResource(FLinkerLoad& Linker, FPackageIndex Index);
 	bool ResolveRuntimeImports(FAsyncLoadingThreadState2& ThreadState);
 	bool PreloadLinkerLoadExports(FAsyncLoadingThreadState2& ThreadState);
 	bool PreloadRuntimeExports(FAsyncLoadingThreadState2& ThreadState);
@@ -8184,11 +8185,29 @@ bool FAsyncPackage2::PreloadLinkerLoadExports(FAsyncLoadingThreadState2& ThreadS
 	return true;
 }
 
+/** Follows a chain of redirectors to its final destination, serializing each redirector if needed. Returns null if the chain is too long or circular. */
+static UObject* FollowLinkerLoadRedirectors(UObject* Object)
+{
+	constexpr int32 MaxRedirectorHops = 16;
+	for (int32 Hop = 0; Hop < MaxRedirectorHops; ++Hop)
+	{
+		UObjectRedirector* Redirector = Cast<UObjectRedirector>(Object);
+		if (!Redirector)
+		{
+			return Object;
+		}
+		Redirector->ConditionalPreload();
+		Object = Redirector->DestinationObject;
+	}
+	return nullptr;
+}
+
 /**
  * Resolves a linker resource to an object that already exists in memory by walking its outer chain.
- * Unlike FLinkerLoad::CreateImport, this never loads packages nor creates exports in other linkers.
+ * Unlike FLinkerLoad::CreateImport, this never loads packages nor creates exports itself, but it applies the same acceptance rules as
+ * FLinkerLoad::VerifyImport and FLinkerLoad::CreateImport, including following redirectors (see FollowLinkerLoadRedirectors).
  */
-static UObject* FindExistingLinkerLoadResource(FLinkerLoad& Linker, FPackageIndex Index)
+UObject* FAsyncPackage2::FindExistingLinkerLoadResource(FLinkerLoad& Linker, FPackageIndex Index)
 {
 	if (Index.IsNull())
 	{
@@ -8199,7 +8218,8 @@ static UObject* FindExistingLinkerLoadResource(FLinkerLoad& Linker, FPackageInde
 		return Linker.ExportMap[Index.ToExport()].Object;
 	}
 
-	const FObjectImport& Import = Linker.ImportMap[Index.ToImport()];
+	const int32 ImportIndex = Index.ToImport();
+	const FObjectImport& Import = Linker.ImportMap[ImportIndex];
 	if (Import.XObject)
 	{
 		return Import.XObject;
@@ -8209,8 +8229,19 @@ static UObject* FindExistingLinkerLoadResource(FLinkerLoad& Linker, FPackageInde
 		return nullptr;
 	}
 
+	const FLinkerInstancingContext& InstancingContext = Linker.GetInstancingContext();
 	UObject* Outer = nullptr;
-	if (!Import.OuterIndex.IsNull())
+	FName ObjectName = Import.ObjectName;
+	if (Import.OuterIndex.IsNull())
+	{
+		// Top-level imports are packages: look them up under their instanced name, as FLinkerLoad::FindExistingImport does.
+		ObjectName = InstancingContext.RemapPackage(ObjectName);
+		if (ObjectName.IsNone())
+		{
+			return nullptr;
+		}
+	}
+	else
 	{
 		Outer = FindExistingLinkerLoadResource(Linker, Import.OuterIndex);
 		if (!Outer)
@@ -8219,10 +8250,53 @@ static UObject* FindExistingLinkerLoadResource(FLinkerLoad& Linker, FPackageInde
 		}
 	}
 
-	UObject* Object = StaticFindObjectFast(nullptr, Outer, Import.ObjectName, EFindObjectFlags::None, RF_NoFlags, EInternalObjectFlags::Garbage);
-	if (Object && Object->GetClass()->GetFName() != Import.ClassName)
+	UObject* Object = StaticFindObjectFast(nullptr, Outer, ObjectName, EFindObjectFlags::None, RF_NoFlags, EInternalObjectFlags::Garbage);
+	if (!Object)
 	{
 		return nullptr;
+	}
+
+	// As in FLinkerLoad::VerifyImportInner, a private object can only be imported when the import shares an outer chain with this package's exports.
+	if (Outer && !Object->HasAnyFlags(RF_Public)
+		&& !Linker.ImportIsInAnyExport(ImportIndex) && !Linker.AnyExportIsInImport(ImportIndex) && !Linker.AnyExportShareOuterWithImport(ImportIndex))
+	{
+		return nullptr;
+	}
+
+	// As in FLinkerLoad::VerifyImportInner, honor the asset access restrictions of the imported package.
+	if (!Outer || Import.HasPackageName())
+	{
+		if (!Linker.IsPackageReferenceAllowed(Outer ? Object->GetPackage() : Cast<UPackage>(Object)))
+		{
+			return nullptr;
+		}
+	}
+
+	// As in FLinkerLoad::CreateImport, the resolved object must be an instance of the import class or of a class derived from it.
+	const UClass* ImportClass = nullptr;
+	if (UPackage* ImportClassPackage = FindObjectFast<UPackage>(nullptr, InstancingContext.RemapPackage(Import.ClassPackage), EFindObjectFlags::None))
+	{
+		ImportClass = Cast<UClass>(FollowLinkerLoadRedirectors(FindObjectFast<UObject>(ImportClassPackage, Import.ClassName, EFindObjectFlags::None)));
+	}
+	if (!ImportClass)
+	{
+		return nullptr;
+	}
+
+	if (!Object->IsA(ImportClass))
+	{
+		// As in FLinkerLoad::VerifyImport, follow redirectors left in place of the imported object.
+		if (!Object->IsA<UObjectRedirector>())
+		{
+			return nullptr;
+		}
+
+		Object = FollowLinkerLoadRedirectors(Object);
+		// Blueprint CDOs are always allowed to change class.
+		if (!IsValid(Object) || (!Object->HasAnyFlags(RF_ClassDefaultObject) && !Object->IsA(ImportClass)))
+		{
+			return nullptr;
+		}
 	}
 	return Object;
 }
