@@ -3230,32 +3230,40 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 
  	UpdateLumenCardSceneUniformBuffer(GraphBuilder, Scene, Lumen::GetLumenSceneData(*Scene, Views[0]), FrameTemporaries);
 
- 	// Reset arrays, but keep allocated memory for 1024 elements
-	int32 LumenSlack = bAnyLumenActive ? 1024 : 0;
 	FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, Views[0]);
 
-	// Refresh LumenScene if some updates were ignored due to Lumen being inactive
-	// For scene captures, don't trigger a reupload unless the scene capture has view specific LumenSceneData (not the default data)
-	if (!bAnyLumenActive && (!Views[0].bIsSceneCapture || &LumenSceneData != Scene->GetExtension<FLumenSceneExtension>().DefaultLumenSceneData))
-	{
-		if (LumenSceneData.CardIndicesToUpdateInBuffer.Num() > 0
-			|| LumenSceneData.MeshCardsIndicesToUpdateInBuffer.Num() > 0
-			|| LumenSceneData.HeightfieldIndicesToUpdateInBuffer.Num() > 0
-			|| !LumenSceneData.PrimitivesToUpdateMeshCards.IsEmpty()
-			|| LumenSceneData.PageTableIndicesToUpdateInBuffer.Num() > 0)
-		{
-			LumenSceneData.bReuploadSceneRequest = true;
-		}
-	}
+	// A scene capture without Lumen shares its LumenSceneData with the main view, so its pending updates still need to reach the GPU.
+	// Keep them for the next Lumen view instead of a full reupload, unless the non-unique page table list has outgrown a full reupload.
+	const bool bSceneCaptureUsingSharedData = Views[0].bIsSceneCapture && !LumenSceneData.bViewSpecific;
+	const bool bResetPendingUpdates = bAnyLumenActive || !bSceneCaptureUsingSharedData || LumenSceneData.PageTableIndicesToUpdateInBuffer.Num() > LumenSceneData.PageTable.Num();
 
-	GraphBuilder.AddPostExecuteCallback([&LumenSceneData, LumenSlack]
+	if (bResetPendingUpdates)
 	{
-		LumenSceneData.CardIndicesToUpdateInBuffer.Empty(LumenSlack);
-		LumenSceneData.MeshCardsIndicesToUpdateInBuffer.Empty(LumenSlack);
-		LumenSceneData.HeightfieldIndicesToUpdateInBuffer.Empty(LumenSlack);
-		LumenSceneData.PrimitivesToUpdateMeshCards.Reset(LumenSlack);
-		LumenSceneData.PageTableIndicesToUpdateInBuffer.Empty(LumenSlack);
-	});
+		// Refresh LumenScene if some updates were ignored due to Lumen being inactive
+		if (!bAnyLumenActive)
+		{
+			if (LumenSceneData.CardIndicesToUpdateInBuffer.Num() > 0
+				|| LumenSceneData.MeshCardsIndicesToUpdateInBuffer.Num() > 0
+				|| LumenSceneData.HeightfieldIndicesToUpdateInBuffer.Num() > 0
+				|| !LumenSceneData.PrimitivesToUpdateMeshCards.IsEmpty()
+				|| LumenSceneData.PageTableIndicesToUpdateInBuffer.Num() > 0)
+			{
+				LumenSceneData.bReuploadSceneRequest = true;
+			}
+		}
+
+		// Reset arrays, but keep allocated memory for 1024 elements
+		const int32 LumenSlack = bAnyLumenActive ? 1024 : 0;
+
+		GraphBuilder.AddPostExecuteCallback([&LumenSceneData, LumenSlack]
+		{
+			LumenSceneData.CardIndicesToUpdateInBuffer.Empty(LumenSlack);
+			LumenSceneData.MeshCardsIndicesToUpdateInBuffer.Empty(LumenSlack);
+			LumenSceneData.HeightfieldIndicesToUpdateInBuffer.Empty(LumenSlack);
+			LumenSceneData.PrimitivesToUpdateMeshCards.Reset(LumenSlack);
+			LumenSceneData.PageTableIndicesToUpdateInBuffer.Empty(LumenSlack);
+		});
+	}
 }
 
 void FLumenViewOrigin::Init(const FViewInfo& View)
