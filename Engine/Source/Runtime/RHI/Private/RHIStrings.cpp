@@ -94,6 +94,7 @@ FString LexToString(EShaderPlatform Platform, bool bError)
 	case SP_PCD3D_SM6: return TEXT("PCD3D_SM6");
 	case SP_PCD3D_SM5: return TEXT("PCD3D_SM5");
 	case SP_PCD3D_ES3_1: return TEXT("PCD3D_ES3_1");
+	case SP_PCD3D_ES3_1_DXC: return TEXT("PCD3D_ES3_1_DXC");
 	case SP_OPENGL_PCES3_1: return TEXT("OPENGL_PCES3_1");
 	case SP_OPENGL_ES3_1_ANDROID: return TEXT("OPENGL_ES3_1_ANDROID");
 	case SP_METAL_ES3_1_IOS: return TEXT("METAL_ES3_1_IOS");
@@ -214,6 +215,7 @@ FName ShaderPlatformToPlatformName(EShaderPlatform Platform)
 	case SP_PCD3D_SM6:
 	case SP_PCD3D_SM5:
 	case SP_PCD3D_ES3_1:
+	case SP_PCD3D_ES3_1_DXC:
 	case SP_OPENGL_PCES3_1:
 	case SP_VULKAN_PCES3_1:
 	case SP_VULKAN_SM5:

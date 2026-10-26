@@ -14,7 +14,7 @@ UWindowsTargetSettings::UWindowsTargetSettings( const FObjectInitializer& Object
 
 static bool FilterShaderPlatform_D3D12(const FString& InShaderPlatform)
 {
-	return InShaderPlatform == TEXT("PCD3D_SM6") || InShaderPlatform == TEXT("PCD3D_SM5") || InShaderPlatform == TEXT("PCD3D_ES31");
+	return InShaderPlatform == TEXT("PCD3D_SM6") || InShaderPlatform == TEXT("PCD3D_SM5") || InShaderPlatform == TEXT("PCD3D_ES31") || InShaderPlatform == TEXT("PCD3D_ES31_DXC");
 }
 
 static bool FilterShaderPlatform_D3D11(const FString& InShaderPlatform)

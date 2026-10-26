@@ -39,7 +39,7 @@ extern RENDERCORE_API EShaderPlatform GetRuntimeMobileShaderPlatform();
  */
 FORCEINLINE constexpr bool IsRuntimeFeatureLevelSwitchSecondaryPlatform(EShaderPlatform Platform)
 {
-	return Platform == SP_PCD3D_ES3_1 || Platform == SP_METAL_ES3_1;
+	return Platform == SP_PCD3D_ES3_1 || Platform == SP_PCD3D_ES3_1_DXC || Platform == SP_METAL_ES3_1;
 }
 
 /**
@@ -47,7 +47,7 @@ FORCEINLINE constexpr bool IsRuntimeFeatureLevelSwitchSecondaryPlatform(EShaderP
  */
 FORCEINLINE constexpr bool CanRuntimeFeatureLevelSwitchBetween(EShaderPlatform Primary, EShaderPlatform Secondary)
 {
-	return (Primary == SP_PCD3D_SM6 && Secondary == SP_PCD3D_ES3_1)
+	return (Primary == SP_PCD3D_SM6 && (Secondary == SP_PCD3D_ES3_1 || Secondary == SP_PCD3D_ES3_1_DXC))
 		|| (Primary == SP_METAL_SM6 && Secondary == SP_METAL_ES3_1);
 }
 

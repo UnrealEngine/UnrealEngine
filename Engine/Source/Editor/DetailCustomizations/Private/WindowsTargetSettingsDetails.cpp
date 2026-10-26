@@ -107,8 +107,11 @@ static FText GetFriendlyNameForWindowsShaderPlatformCheckbox(FName InShaderPlatf
 	case SP_VULKAN_SM5:
 		FriendlyName = LOCTEXT("SM5", "SM5");
 		break;
+	case SP_PCD3D_ES3_1_DXC:
+		FriendlyName = LOCTEXT("MobileDXC", "Mobile (DXC)");
+		break;
 	case SP_PCD3D_ES3_1:
-		FriendlyName = LOCTEXT("Mobile", "Mobile");
+		FriendlyName = LOCTEXT("MobileFXC", "Mobile (FXC)");
 		break;
 	default:
 		break;
@@ -119,7 +122,7 @@ static FText GetFriendlyNameForWindowsShaderPlatformCheckbox(FName InShaderPlatf
 
 static bool FilterShaderPlatform_D3D12(FName InShaderPlatform)
 {
-	return InShaderPlatform == NAME_PCD3D_SM6 || InShaderPlatform == NAME_PCD3D_SM5 || InShaderPlatform == NAME_PCD3D_ES3_1;
+	return InShaderPlatform == NAME_PCD3D_SM6 || InShaderPlatform == NAME_PCD3D_SM5 || InShaderPlatform == NAME_PCD3D_ES3_1 || InShaderPlatform == NAME_PCD3D_ES3_1_DXC;
 }
 
 static bool FilterShaderPlatform_D3D11(FName InShaderPlatform)

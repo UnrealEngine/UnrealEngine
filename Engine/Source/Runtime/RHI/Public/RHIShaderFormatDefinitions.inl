@@ -12,6 +12,7 @@
 static FName NAME_PCD3D_SM6("PCD3D_SM6");
 static FName NAME_PCD3D_SM5("PCD3D_SM5");
 static FName NAME_PCD3D_ES3_1("PCD3D_ES31");
+static FName NAME_PCD3D_ES3_1_DXC("PCD3D_ES31_DXC");
 
 static FName NAME_GLSL_150_ES31("GLSL_150_ES31");
 static FName NAME_GLSL_ES3_1_ANDROID("GLSL_ES3_1_ANDROID");
@@ -47,6 +48,7 @@ static EShaderPlatform ShaderFormatNameToShaderPlatform(FName ShaderFormat)
 	if (ShaderFormat == NAME_PCD3D_SM6)							return SP_PCD3D_SM6;
 	if (ShaderFormat == NAME_PCD3D_SM5)							return SP_PCD3D_SM5;
 	if (ShaderFormat == NAME_PCD3D_ES3_1)						return SP_PCD3D_ES3_1;
+	if (ShaderFormat == NAME_PCD3D_ES3_1_DXC)					return SP_PCD3D_ES3_1_DXC;
 
 	if (ShaderFormat == NAME_GLSL_150_ES31)						return SP_OPENGL_PCES3_1;
 	if (ShaderFormat == NAME_GLSL_ES3_1_ANDROID)				return SP_OPENGL_ES3_1_ANDROID;
@@ -64,7 +66,7 @@ static EShaderPlatform ShaderFormatNameToShaderPlatform(FName ShaderFormat)
 	if (ShaderFormat == NAME_SF_METAL_SM6)						return SP_METAL_SM6;
 	if (ShaderFormat == NAME_SF_METAL_SIM)						return SP_METAL_SIM;
 	if (ShaderFormat == NAME_SF_METAL_ES3_1)					return SP_METAL_ES3_1;
-	if (ShaderFormat == NAME_SF_METAL_MRT_MAC_DEPRECATED)				return SP_METAL_ES3_1;
+	if (ShaderFormat == NAME_SF_METAL_MRT_MAC_DEPRECATED)		return SP_METAL_ES3_1;
 
 	if (ShaderFormat == NAME_VULKAN_ES3_1)						return SP_VULKAN_PCES3_1;
 	if (ShaderFormat == NAME_VULKAN_SM5)						return SP_VULKAN_SM5;

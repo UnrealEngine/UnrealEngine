@@ -735,6 +735,57 @@ static bool IsAdapterSupported(const FD3D12Adapter* InAdapter, ERHIFeatureLevel:
 	return AdapterMaxFeatureLevel != ERHIFeatureLevel::Num && AdapterMaxFeatureLevel >= InRequestedFeatureLevel;
 }
 
+static TAutoConsoleVariable<bool> CVarES31UseDXC(
+	TEXT("r.D3D12.ES31UseDXC"),
+	true,
+	TEXT("Whether D3D12 uses the DXC-compiled (DXIL) ES3_1 shader platform when those shaders were cooked and the device supports Shader Model 6.0.\n")
+	TEXT("Falls back to the FXC-compiled (DXBC) ES3_1 shader platform, when cooked, if disabled or if the device lacks SM6.0 support."),
+	ECVF_ReadOnly
+);
+
+// DXIL requires SM6.0 driver support even at feature level ES3_1.
+static bool DoesAdapterSupportDXIL(const FD3D12Adapter* Adapter)
+{
+	return Adapter && Adapter->GetDesc().IsValid() && Adapter->GetHighestShaderModel() >= D3D_SHADER_MODEL_6_0;
+}
+
+// Returns SP_NumPlatforms if targeted DXC shaders are unsupported and no FXC fallback was cooked.
+static EShaderPlatform ChooseES31ShaderPlatform(const FD3D12Adapter* Adapter)
+{
+	// Editor mobile previews select their platform through DDPI.
+	if (GIsEditor)
+	{
+		return SP_PCD3D_ES3_1;
+	}
+
+	TArray<FString> TargetedShaderFormats;
+	GConfig->GetArray(TEXT("/Script/WindowsTargetPlatform.WindowsTargetSettings"), TEXT("D3D12TargetedShaderFormats"), TargetedShaderFormats, GEngineIni);
+
+	if (!TargetedShaderFormats.Contains(TEXT("PCD3D_ES31_DXC")))
+	{
+		return SP_PCD3D_ES3_1;
+	}
+
+	const bool bFXCTargeted = TargetedShaderFormats.Contains(TEXT("PCD3D_ES31"));
+	if (bFXCTargeted && !CVarES31UseDXC.GetValueOnAnyThread())
+	{
+		return SP_PCD3D_ES3_1;
+	}
+
+	if (DoesAdapterSupportDXIL(Adapter))
+	{
+		return SP_PCD3D_ES3_1_DXC;
+	}
+
+	if (!bFXCTargeted)
+	{
+		return SP_NumPlatforms;
+	}
+
+	UE_LOGF(LogD3D12RHI, Log, "Device does not support Shader Model 6.0; falling back from PCD3D_ES31_DXC to PCD3D_ES31 shaders.");
+	return SP_PCD3D_ES3_1;
+}
+
 bool FD3D12DynamicRHIModule::IsSupported(ERHIFeatureLevel::Type RequestedFeatureLevel)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FD3D12DynamicRHIModule::IsSupported);
@@ -790,6 +841,14 @@ bool FD3D12DynamicRHIModule::IsSupported(ERHIFeatureLevel::Type RequestedFeature
 			*RequestedFeatureLevelName
 		);
 
+		return false;
+	}
+
+	ERHIFeatureLevel::Type PreviewFeatureLevel;
+	const bool bUsesES31 = RequestedFeatureLevel == ERHIFeatureLevel::ES3_1 || RHIGetPreviewFeatureLevel(PreviewFeatureLevel);
+	if (bUsesES31 && ChooseES31ShaderPlatform(Adapter) == SP_NumPlatforms)
+	{
+		UE_LOGF(LogD3D12RHI, Log, "Adapter does not support Shader Model 6.0, and only DXC-compiled ES3_1 shaders were cooked");
 		return false;
 	}
 
@@ -1025,7 +1084,7 @@ void FD3D12DynamicRHIModule::FindAdapter()
 FDynamicRHI* FD3D12DynamicRHIModule::CreateRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 {
 	GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES2_REMOVED] = SP_NumPlatforms;
-	GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES3_1] = SP_PCD3D_ES3_1;
+	GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES3_1] = ChooseES31ShaderPlatform(ChosenAdapter.Get());
 	GShaderPlatformForFeatureLevel[ERHIFeatureLevel::SM4_REMOVED] = SP_NumPlatforms;
 	GShaderPlatformForFeatureLevel[ERHIFeatureLevel::SM5] = SP_PCD3D_SM5;
 	GShaderPlatformForFeatureLevel[ERHIFeatureLevel::SM6] = SP_NumPlatforms;

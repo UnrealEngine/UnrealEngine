@@ -46,13 +46,15 @@ public:
 		static FName NAME_VULKAN_SM5(TEXT("SF_VULKAN_SM5"));
 		static FName NAME_VULKAN_SM6(TEXT("SF_VULKAN_SM6"));
 		static FName NAME_PCD3D_ES3_1(TEXT("PCD3D_ES31"));
+		static FName NAME_PCD3D_ES3_1_DXC(TEXT("PCD3D_ES31_DXC"));
 		static FName NAME_SF_VULKAN_ES31(TEXT("SF_VULKAN_ES31"));
 		static FName NAME_OPENGL_150_ES3_1(TEXT("GLSL_150_ES31"));
 
 		// If we are targeting ES3.1, we also must cook encoded HDR reflection captures
 		bRequiresEncodedHDRReflectionCaptures =	TargetedShaderFormats.Contains(NAME_SF_VULKAN_ES31)
 												|| TargetedShaderFormats.Contains(NAME_OPENGL_150_ES3_1)
-												|| TargetedShaderFormats.Contains(NAME_PCD3D_ES3_1);
+												|| TargetedShaderFormats.Contains(NAME_PCD3D_ES3_1)
+												|| TargetedShaderFormats.Contains(NAME_PCD3D_ES3_1_DXC);
 
 	#endif
 	}
@@ -122,16 +124,18 @@ public:
 			static FName NAME_PCD3D_SM5(TEXT("PCD3D_SM5"));
 			static FName NAME_VULKAN_ES31(TEXT("SF_VULKAN_ES31"));
 			static FName NAME_OPENGL_150_ES3_1(TEXT("GLSL_150_ES31"));
-			static FName NAME_VULKAN_SM5(TEXT("SF_VULKAN_SM5"));
 			static FName NAME_VULKAN_SM6(TEXT("SF_VULKAN_SM6"));
+			static FName NAME_VULKAN_SM5(TEXT("SF_VULKAN_SM5"));
+			static FName NAME_PCD3D_ES3_1_DXC(TEXT("PCD3D_ES31_DXC"));
 			static FName NAME_PCD3D_ES3_1(TEXT("PCD3D_ES31"));
 
-			OutFormats.AddUnique(NAME_PCD3D_SM5);
 			OutFormats.AddUnique(NAME_PCD3D_SM6);
+			OutFormats.AddUnique(NAME_PCD3D_SM5);
 			OutFormats.AddUnique(NAME_VULKAN_ES31);
 			OutFormats.AddUnique(NAME_OPENGL_150_ES3_1);
-			OutFormats.AddUnique(NAME_VULKAN_SM5);
 			OutFormats.AddUnique(NAME_VULKAN_SM6);
+			OutFormats.AddUnique(NAME_VULKAN_SM5);
+			OutFormats.AddUnique(NAME_PCD3D_ES3_1_DXC);
 			OutFormats.AddUnique(NAME_PCD3D_ES3_1);
 		}
 	}

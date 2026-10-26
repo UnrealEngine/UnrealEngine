@@ -18,6 +18,7 @@ DEFINE_LOG_CATEGORY(LogD3DShaderCompiler);
 static FName NAME_PCD3D_SM6(TEXT("PCD3D_SM6"));
 static FName NAME_PCD3D_SM5(TEXT("PCD3D_SM5"));
 static FName NAME_PCD3D_ES3_1(TEXT("PCD3D_ES31"));
+static FName NAME_PCD3D_ES3_1_DXC(TEXT("PCD3D_ES31_DXC"));
 
 // Preferred shader code formats
 static FName NAME_DXIL(TEXT("DXIL"));
@@ -26,6 +27,7 @@ static constexpr FGuid UE_SHADER_PCD3D_SHARED_VER("9D405D9B-44C0-4747-8E88-1EDB7
 static constexpr FGuid UE_SHADER_PCD3D_SM6_VER("9F161D26-8918-45C2-9B70-96319D86564E");
 static constexpr FGuid UE_SHADER_PCD3D_SM5_VER("F30C5AFA-77F7-48DE-8CC1-A075F179443C");
 static constexpr FGuid UE_SHADER_PCD3D_ES3_1_VER("952939D9-1156-4347-97E9-9FFEA1A9FE14");
+static constexpr FGuid UE_SHADER_PCD3D_ES3_1_DXC_VER("AD40C2D8-49D1-4493-8A43-9B5FCB0B9813");
 
 /** Version for any code in this module that affects build function input/output in a way that is not covered by GetVersion. */
 static constexpr FGuid UE_SHADER_PCD3D_BUILD_VER("0B3C8F2E-6A41-4C77-8D52-3F1E9A7B4D10");
@@ -76,6 +78,15 @@ public:
 			// Shader DXC signature is intentionally not included, as ES3_1 target always uses legacy compiler.
 			return GetVersionHash(UE_SHADER_PCD3D_ES3_1_VER);
 		}
+		else if (Format == NAME_PCD3D_ES3_1_DXC)
+		{
+			uint32 ShaderModelHash = GetVersionHash(UE_SHADER_PCD3D_ES3_1_DXC_VER);
+
+			// Make sure we recompile if EShaderCodeFeatures gets bigger
+			ShaderModelHash = HashCombine(ShaderModelHash, GetTypeHash(sizeof(EShaderCodeFeatures)));
+
+			return HashCombine(DxcVersionHash, ShaderModelHash);
+		}
 		checkf(0, TEXT("Unknown Format %s"), *Format.ToString());
 		return 0;
 	}
@@ -87,8 +98,8 @@ public:
 
 	virtual bool GetShaderSymbolNames(FName Format, TConstArrayView<uint8> PlatformHash, TArray<FString>& OutNames) const override
 	{
-		// DXC also writes a .dxil file. FXC writes only the .pdb, and compiles all of ES31 and most of SM5 (SM5 ray tracing uses DXC).
-		return UE::ShaderCompilerCommon::GetDXCShaderSymbolNames(PlatformHash, OutNames, Format == NAME_PCD3D_SM6);
+		// DXC also writes a .dxil file. FXC writes only the .pdb, and compiles most of SM5 (SM5 ray tracing uses DXC).
+		return UE::ShaderCompilerCommon::GetDXCShaderSymbolNames(PlatformHash, OutNames, Format == NAME_PCD3D_SM6 || Format == NAME_PCD3D_ES3_1_DXC);
 	}
 
 	virtual void GetSupportedFormats(TArray<FName>& OutFormats) const
@@ -96,6 +107,7 @@ public:
 		OutFormats.Add(NAME_PCD3D_SM6);
 		OutFormats.Add(NAME_PCD3D_SM5);
 		OutFormats.Add(NAME_PCD3D_ES3_1);
+		OutFormats.Add(NAME_PCD3D_ES3_1_DXC);
 	}
 
 	static bool IsValidD3DShaderFormat(FName Format)
@@ -104,7 +116,8 @@ public:
 		(
 			Format == NAME_PCD3D_SM6 ||
 			Format == NAME_PCD3D_SM5 ||
-			Format == NAME_PCD3D_ES3_1
+			Format == NAME_PCD3D_ES3_1 ||
+			Format == NAME_PCD3D_ES3_1_DXC
 		);
 	}
 
@@ -135,7 +148,7 @@ public:
 	{
 		return RequiresSM6Features(Input)
 			|| Input.Environment.GetCompileArgument(TEXT("PLATFORM_MAX_SAMPLERS"), 0) > 16
-			;
+			|| (Input.ShaderFormat == NAME_PCD3D_ES3_1_DXC);
 	}
 
 	static ED3DShaderModel DetermineShaderModel(const FShaderCompilerInput& Input)
@@ -201,11 +214,12 @@ public:
 
 		const bool bSM6Profile = ShaderModel >= ED3DShaderModel::SM6_6;
 		const bool bSM5Profile = Input.ShaderFormat == NAME_PCD3D_SM5;
+		const bool bES3_1Profile = Input.ShaderFormat == NAME_PCD3D_ES3_1 || Input.ShaderFormat == NAME_PCD3D_ES3_1_DXC;
 
 		// "profiles" are almost analogous to ERHIFeatureLevel but RT shaders are forcing themselves to SM6
 		Input.Environment.SetDefine(TEXT("SM6_PROFILE"), bSM6Profile);
 		Input.Environment.SetDefine(TEXT("SM5_PROFILE"), bSM5Profile);
-		Input.Environment.SetDefine(TEXT("ES3_1_PROFILE"), (Input.ShaderFormat == NAME_PCD3D_ES3_1));
+		Input.Environment.SetDefine(TEXT("ES3_1_PROFILE"), bES3_1Profile);
 
 		if (!bSM6Profile && !bSM5Profile)
 		{
@@ -248,7 +262,7 @@ public:
 		}
 
 		// Enable relaxed precision define when targeting a mobile preview platform, so "half" types alias to "min16float" instead of "float".
-		if (Input.ShaderFormat == NAME_PCD3D_ES3_1
+		if (bES3_1Profile
 			&& (Input.Environment.CompilerFlags.Contains(CFLAG_UseHalfFloatPrecision)
 				|| (Input.SharedEnvironment.IsValid() && Input.SharedEnvironment->CompilerFlags.Contains(CFLAG_UseHalfFloatPrecision))))
 		{
