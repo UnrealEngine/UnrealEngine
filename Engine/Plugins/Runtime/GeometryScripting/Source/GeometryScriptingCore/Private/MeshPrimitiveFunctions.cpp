@@ -1038,9 +1038,9 @@ UDynamicMesh* UGeometryScriptLibrary_MeshPrimitiveFunctions::AppendSimpleExtrude
 	int32 NumPathSteps = NumDivisions + 1;
 	double StepSize = (double)Height / (double)NumDivisions;
 
-	for (int32 k = 0; k <= NumPathSteps; ++k)
+	for (int32 k = 0; k < NumPathSteps; ++k)
 	{
-		double StepHeight = (k == NumPathSteps) ? Height : ((double)k * StepSize);
+		double StepHeight = (k == NumDivisions) ? Height : ((double)k * StepSize);
 		ExtrudeGen.Path.Add(FVector3d(0, 0, StepHeight));
 	}
 
