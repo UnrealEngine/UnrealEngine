@@ -338,6 +338,7 @@ bool UDynamicWindBlueprintLibrary::ImportDynamicWindSkeletalDataFromFile(USkelet
 {
 	if (TargetSkeletalMesh == nullptr)
 	{
+		UE_LOGF(LogDynamicWindBlueprintLibrary, Error, "ImportDynamicWindSkeletalDataFromFile: No target skeletal mesh given");
 		return false;
 	}
 
@@ -361,24 +362,76 @@ bool UDynamicWindBlueprintLibrary::ImportDynamicWindSkeletalDataFromFile(USkelet
 		EFileDialogFlags::None,
 		FileNames))
 	{
-		FString JsonString;
-		if (FFileHelper::LoadFileToString(JsonString, *FileNames[0]))
-		{
-			FDynamicWindSkeletalImportData ImportData;
-			if (FJsonObjectConverter::JsonObjectStringToUStruct(JsonString, &ImportData))
-			{
-				if (DynamicWind::ImportSkeletalData(*TargetSkeletalMesh, ImportData))
-				{
-					return true;
-				}
-			}
-		}
-
-		UE_LOGF(LogDynamicWindBlueprintLibrary, Error,
-			"ImportDynamicWindSkeletalDataFromFile: Failed to load dynamic wind skeletal data from %ls for SkeletalMesh %ls.",
-			*FileNames[0], *TargetSkeletalMesh->GetFullName()
-			);
+		return ImportDynamicWindSkeletalDataFromJsonFile(TargetSkeletalMesh, FileNames[0]);
 	}
 
 	return false;
+}
+
+bool UDynamicWindBlueprintLibrary::ImportDynamicWindSkeletalDataFromJsonFile(USkeletalMesh* TargetSkeletalMesh, const FString& JsonFilePath)
+{
+	if (TargetSkeletalMesh == nullptr)
+	{
+		UE_LOGF(LogDynamicWindBlueprintLibrary, Error, "ImportDynamicWindSkeletalDataFromJsonFile: No target skeletal mesh given");
+		return false;
+	}
+
+	FString JsonString;
+	if (!FFileHelper::LoadFileToString(JsonString, *JsonFilePath))
+	{
+		UE_LOGF(LogDynamicWindBlueprintLibrary, Error,
+			"ImportDynamicWindSkeletalDataFromJsonFile: Failed to read %ls for SkeletalMesh %ls.",
+			*JsonFilePath, *TargetSkeletalMesh->GetFullName()
+			);
+		return false;
+	}
+
+	return ImportDynamicWindSkeletalDataFromJsonString(TargetSkeletalMesh, JsonString);
+}
+
+bool UDynamicWindBlueprintLibrary::ImportDynamicWindSkeletalDataFromJsonString(USkeletalMesh* TargetSkeletalMesh, const FString& JsonString)
+{
+	if (TargetSkeletalMesh == nullptr)
+	{
+		UE_LOGF(LogDynamicWindBlueprintLibrary, Error, "ImportDynamicWindSkeletalDataFromJsonString: No target skeletal mesh given");
+		return false;
+	}
+
+	FDynamicWindSkeletalImportData ImportData;
+	if (!ConvertJsonStringToDynamicWindSkeletalImportData(JsonString, ImportData))
+	{
+		UE_LOGF(LogDynamicWindBlueprintLibrary, Error,
+			"ImportDynamicWindSkeletalDataFromJsonString: Failed to parse dynamic wind skeletal data for SkeletalMesh %ls.",
+			*TargetSkeletalMesh->GetFullName()
+			);
+		return false;
+	}
+
+	return ImportDynamicWindSkeletalData(TargetSkeletalMesh, ImportData);
+}
+
+bool UDynamicWindBlueprintLibrary::ConvertJsonStringToDynamicWindSkeletalImportData(const FString& JsonString, FDynamicWindSkeletalImportData& OutImportData)
+{
+	OutImportData = FDynamicWindSkeletalImportData();
+	return FJsonObjectConverter::JsonObjectStringToUStruct(JsonString, &OutImportData);
+}
+
+bool UDynamicWindBlueprintLibrary::ImportDynamicWindSkeletalData(USkeletalMesh* TargetSkeletalMesh, const FDynamicWindSkeletalImportData& ImportData)
+{
+	if (TargetSkeletalMesh == nullptr)
+	{
+		UE_LOGF(LogDynamicWindBlueprintLibrary, Error, "ImportDynamicWindSkeletalData: No target skeletal mesh given");
+		return false;
+	}
+
+	if (DynamicWind::ImportSkeletalData(*TargetSkeletalMesh, ImportData) == nullptr)
+	{
+		UE_LOGF(LogDynamicWindBlueprintLibrary, Error,
+			"ImportDynamicWindSkeletalData: Failed to apply dynamic wind skeletal data to SkeletalMesh %ls.",
+			*TargetSkeletalMesh->GetFullName()
+			);
+		return false;
+	}
+
+	return true;
 }

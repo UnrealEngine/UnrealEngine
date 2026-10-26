@@ -372,7 +372,7 @@ FORCEINLINE FArchive& operator<<(FArchive& Ar, FDynamicWindMeshBoneData& B)
 	return Ar;
 }
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FDynamicWindSimulationGroupData
 {
 	GENERATED_BODY()

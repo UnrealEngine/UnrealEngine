@@ -8,7 +8,7 @@
 
 class USkeletalMesh;
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct DYNAMICWINDEDITOR_API FDynamicWindJointImportData
 {
 	GENERATED_USTRUCT_BODY()
