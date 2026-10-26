@@ -661,6 +661,9 @@ private:
 	/** Called when a property on the System is changed. */
 	void SystemChanged(UNiagaraSystem* ChangedSystem);
 
+	/** Called when the system's emitter handles are added to or removed from outside this view model. */
+	void EmitterListChanged(UNiagaraSystem& ChangedSystem);
+
 	/** Catches edits to the system's bounds properties (which skip the system reset) so the preview can refresh. */
 	void OnSystemPropertyChanged(UObject* ChangedObject, FPropertyChangedEvent& PropertyChangedEvent);
 

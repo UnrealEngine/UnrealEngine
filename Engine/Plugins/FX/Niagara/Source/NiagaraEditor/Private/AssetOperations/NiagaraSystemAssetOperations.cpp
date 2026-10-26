@@ -2,13 +2,16 @@
 
 #include "AssetOperations/NiagaraSystemAssetOperations.h"
 
+#include "Materials/MaterialInterface.h"
 #include "Math/Vector.h"
 #include "NiagaraCommon.h"
 #include "NiagaraDataInterface.h"
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraEmitterEditorData.h"
+#include "NiagaraEmitterFactoryNew.h"
 #include "NiagaraEmitterHandle.h"
+#include "NiagaraSpriteRendererProperties.h"
 #include "NiagaraScriptMergeManager.h"
 #include "NiagaraSystemEditorData.h"
 #include "UObject/UObjectGlobals.h"
@@ -18,11 +21,69 @@
 #include "NiagaraUserRedirectionParameterStore.h"
 #include "NiagaraVariant.h"
 #include "ScopedTransaction.h"
+#include "Stateless/NiagaraStatelessEmitter.h"
+#include "Stateless/NiagaraStatelessEmitterTemplate.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraSystemAssetOperations"
 
 namespace UE::Niagara::AssetOperations
 {
+namespace Private
+{
+	/** Without a template the emitter has no modules at all, and without a renderer it draws nothing. */
+	void SetupStatelessEmitter(UNiagaraStatelessEmitter& StatelessEmitter, FName EmitterName)
+	{
+		StatelessEmitter.SetUniqueEmitterName(*EmitterName.ToString());
+		StatelessEmitter.AddSpawnInfo();
+		if (UClass* TemplateClass = FindObject<UClass>(nullptr, TEXT("/Script/Niagara.NiagaraStatelessEmitterDefault")))
+		{
+			StatelessEmitter.SetEmitterTemplate(Cast<UNiagaraStatelessEmitterTemplate>(TemplateClass->GetDefaultObject()));
+		}
+
+		FSoftObjectPath DefaultMaterial(TEXT("Material'/Niagara/DefaultAssets/DefaultSpriteMaterial.DefaultSpriteMaterial'"));
+		UNiagaraSpriteRendererProperties* NewRenderer = NewObject<UNiagaraSpriteRendererProperties>(&StatelessEmitter, "Renderer", RF_Transactional);
+		NewRenderer->Material = Cast<UMaterialInterface>(DefaultMaterial.TryLoad());
+		StatelessEmitter.AddRenderer(NewRenderer, FGuid());
+	}
+
+	FNiagaraEmitterHandle* FindHandle(UNiagaraSystem& System, const FGuid& EmitterHandleId)
+	{
+		return System.GetEmitterHandles().FindByPredicate([&EmitterHandleId](const FNiagaraEmitterHandle& Handle) { return Handle.GetId() == EmitterHandleId; });
+	}
+
+	/**
+	 * The name also becomes a UObject name under the system, where a stateless emitter or an orphan left by an earlier
+	 * delete can still hold it, and AddEmitterHandle dereferences the duplicate without checking it. So the number has
+	 * to clear objects as well as handle names, as AddEmitter does for the same reason.
+	 */
+	FName MakeUniqueHandleName(UNiagaraSystem& System, FName BaseName)
+	{
+		TSet<FName> ExistingNames;
+		for (const FNiagaraEmitterHandle& Handle : System.GetEmitterHandles())
+		{
+			ExistingNames.Add(Handle.GetName());
+		}
+		FName UniqueName = FNiagaraUtilities::GetUniqueName(BaseName, ExistingNames);
+		while (FindObjectFast<UObject>(&System, UniqueName))
+		{
+			UniqueName.SetNumber(UniqueName.GetNumber() + 1);
+		}
+		return UniqueName;
+	}
+
+} // namespace Private
+
+/**
+ * Posting the change alone is not enough: that only redraws, and a view model holds a raw handle pointer and an index
+ * that the array invalidates as it grows.
+ */
+void FinishEmitterListChange(UNiagaraSystem& System)
+{
+	FNiagaraStackGraphUtilities::RebuildEmitterNodes(System);
+	UNiagaraSystemEditorData* SystemEditorData = CastChecked<UNiagaraSystemEditorData>(System.GetEditorData(), ECastCheckedType::NullChecked);
+	SystemEditorData->SynchronizeOverviewGraphWithSystem(System);
+	OnEmitterListChanged().Broadcast(System);
+}
 
 FOnEmitterRenamed& OnEmitterRenamed()
 {
@@ -33,6 +94,12 @@ FOnEmitterRenamed& OnEmitterRenamed()
 FOnEmitterEnabledChanged& OnEmitterEnabledChanged()
 {
 	static FOnEmitterEnabledChanged Delegate;
+	return Delegate;
+}
+
+FOnEmitterListChanged& OnEmitterListChanged()
+{
+	static FOnEmitterListChanged Delegate;
 	return Delegate;
 }
 
@@ -90,8 +157,7 @@ FGuid AddEmitter(UNiagaraSystem& System, UNiagaraEmitter& Emitter, FGuid Emitter
 		}
 	}
 	
-	FNiagaraStackGraphUtilities::RebuildEmitterNodes(System);
-	SystemEditorData->SynchronizeOverviewGraphWithSystem(System);
+	FinishEmitterListChange(System);
 
 	return EmitterHandle.GetId();
 }
@@ -101,17 +167,13 @@ void DeleteEmitters(UNiagaraSystem& System, const TSet<FGuid>& EmitterHandleIds,
 	// Kill all system instances before modifying the emitter handle list to prevent accessing deleted data.
 	FNiagaraEditorUtilities::KillSystemInstances(System);
 
-	const FScopedTransaction DeleteTransaction(EmitterHandleIds.Num() == 1
-		? LOCTEXT("DeleteEmitter", "Delete emitter")
-		: LOCTEXT("DeleteEmitters", "Delete emitters"), bShouldTransact);
+	const FScopedTransaction DeleteTransaction(EmitterHandleIds.Num() == 1 ? LOCTEXT("DeleteEmitter", "Delete emitter") : LOCTEXT("DeleteEmitters", "Delete emitters"), bShouldTransact);
 
 	System.Modify();
 	System.RemoveEmitterHandlesById(EmitterHandleIds);
 
 	FNiagaraScriptMergeManager::Get()->ClearMergeAdapterCache();
-	FNiagaraStackGraphUtilities::RebuildEmitterNodes(System);
-	UNiagaraSystemEditorData* SystemEditorData = CastChecked<UNiagaraSystemEditorData>(System.GetEditorData(), ECastCheckedType::NullChecked);
-	SystemEditorData->SynchronizeOverviewGraphWithSystem(System);
+	FinishEmitterListChange(System);
 }
 
 bool SetEmitterEnabled(UNiagaraSystem& System, const FGuid& EmitterHandleId, bool bEnabled, bool bRequestRecompile, bool bShouldTransact)
@@ -154,6 +216,62 @@ bool RenameEmitter(UNiagaraSystem& System, const FGuid& EmitterHandleId, FName N
 	return false;
 }
 
+FGuid AddStatelessEmitter(UNiagaraSystem& System, FName RequestedName, bool bShouldTransact)
+{
+	// Kill all system instances before modifying the emitter handle list to prevent accessing deleted data.
+	FNiagaraEditorUtilities::KillSystemInstances(System);
+
+	const FName UniqueName = Private::MakeUniqueHandleName(System, RequestedName.IsNone() ? FName("Lightweight") : RequestedName);
+	const FScopedTransaction AddTransaction(LOCTEXT("AddLightweightEmitter", "Add lightweight emitter"), bShouldTransact);
+	System.Modify();
+
+	// The handle keeps an empty standard emitter alongside the stateless one, as the System Overview's add does.
+	UNiagaraEmitter* EmptyEmitter = NewObject<UNiagaraEmitter>(GetTransientPackage());
+	UNiagaraEmitterFactoryNew::InitializeEmitter(EmptyEmitter, false);
+	EmptyEmitter->SetUniqueEmitterName(UniqueName.ToString());
+	EmptyEmitter->SetFlags(RF_Transactional);
+	EmptyEmitter->bIsInheritable = false;
+
+	const FGuid AddedEmitterHandleId = System.AddEmitterHandle(*EmptyEmitter, UniqueName, FGuid()).GetId();
+	FNiagaraEmitterHandle* AddedHandle = Private::FindHandle(System, AddedEmitterHandleId);
+	if (AddedHandle == nullptr)
+	{
+		return FGuid();
+	}
+
+	const FName StatelessObjectName = MakeUniqueObjectName(&System, UNiagaraStatelessEmitter::StaticClass(), *UniqueName.ToString());
+	UNiagaraStatelessEmitter* StatelessEmitter = NewObject<UNiagaraStatelessEmitter>(&System, StatelessObjectName, RF_Transactional);
+	Private::SetupStatelessEmitter(*StatelessEmitter, UniqueName);
+	AddedHandle->SetStatelessEmitter(StatelessEmitter);
+	AddedHandle->SetEmitterMode(System, ENiagaraEmitterMode::Stateless);
+
+	FinishEmitterListChange(System);
+	return AddedEmitterHandleId;
+}
+
+FGuid CopyEmitterHandle(UNiagaraSystem& SourceSystem, const FGuid& SourceEmitterHandleId, UNiagaraSystem& TargetSystem, FName RequestedName, bool bShouldTransact, bool bFinishListChange)
+{
+	const FNiagaraEmitterHandle* FoundHandle = Private::FindHandle(SourceSystem, SourceEmitterHandleId);
+	if (FoundHandle == nullptr)
+	{
+		return FGuid();
+	}
+	// Copied because duplicating appends to the handle array, which reallocates under a reference into it.
+	const FNiagaraEmitterHandle HandleToDuplicate = *FoundHandle;
+
+	FNiagaraEditorUtilities::KillSystemInstances(TargetSystem);
+	const FName UniqueName = Private::MakeUniqueHandleName(TargetSystem, RequestedName.IsNone() ? HandleToDuplicate.GetName() : RequestedName);
+	const FScopedTransaction CopyTransaction(LOCTEXT("CopyEmitterHandle", "Copy emitter handle"), bShouldTransact);
+	TargetSystem.Modify();
+	const FGuid NewEmitterHandleId = TargetSystem.DuplicateEmitterHandle(HandleToDuplicate, UniqueName).GetId();
+
+	if (bFinishListChange)
+	{
+		FinishEmitterListChange(TargetSystem);
+	}
+	return Private::FindHandle(TargetSystem, NewEmitterHandleId) ? NewEmitterHandleId : FGuid();
+}
+
 void AddUserParameter(UNiagaraSystem& System, const FNiagaraVariableBase& UserParameter, bool bShouldTransact)
 {
 	const FScopedTransaction Transaction(LOCTEXT("AddUserParameter", "Add user parameter"), bShouldTransact);
@@ -161,8 +279,7 @@ void AddUserParameter(UNiagaraSystem& System, const FNiagaraVariableBase& UserPa
 	System.GetExposedParameters().AddParameter(UserParameter);
 }
 
-bool SetUserParameterDefaultValue(UNiagaraSystem& System, const FNiagaraVariableBase& UserParameter,
-	const FNiagaraVariant& DefaultValue, bool bShouldTransact)
+bool SetUserParameterDefaultValue(UNiagaraSystem& System, const FNiagaraVariableBase& UserParameter, const FNiagaraVariant& DefaultValue, bool bShouldTransact)
 {
 	int32 ParameterOffset = System.GetExposedParameters().IndexOf(UserParameter);
 	if (ParameterOffset == INDEX_NONE)
@@ -208,6 +325,6 @@ bool SetUserParameterDefaultValue(UNiagaraSystem& System, const FNiagaraVariable
 	return true;
 }
 
-}
+} // namespace UE::Niagara::AssetOperations
 
 #undef LOCTEXT_NAMESPACE
