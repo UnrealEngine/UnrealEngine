@@ -125,16 +125,19 @@ private:
 	TSharedPtr<SComboButton> ComboButton;
 };
 
-// Base class for the value pickers. All of them surface the same two picker contexts - a "Reference" view over existing objects and an
-// "Instance" view over constructible types - but they source the Reference view differently, so MakeReferenceContextView() is left pure
+// Base class for the value pickers. They surface a "Reference" view over existing objects and, unless HasInstanceContext() says otherwise,
+// an "Instance" view over constructible types. They source the Reference view differently, so MakeReferenceContextView() is left pure
 // virtual.
 class SVerseObjectPickerBase : public SVerseObjectPropertyWidgetBase
 {
 protected:
-	// Builds the everything picker with the Reference and Instance contexts.
+	// Builds the everything picker with the Reference context, and the Instance context if HasInstanceContext() returns true.
 	TSharedRef<SWidget> BuildPicker();
 
 	virtual TSharedRef<SWidget> MakeReferenceContextView() = 0;
+
+	// Whether the picker offers to create a new instance of a constructible type alongside referencing existing objects.
+	virtual bool HasInstanceContext() const;
 
 	// Builds the instance (type list) picker context, shown by all variants.
 	TSharedRef<SWidget> MakeInstanceContextView();

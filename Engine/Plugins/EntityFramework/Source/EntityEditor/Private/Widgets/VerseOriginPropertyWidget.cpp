@@ -189,12 +189,10 @@ protected:
 		return EntityOrigin::MakeOriginWriter(GetPropertyHandle());
 	}
 
-	// Used for the entities instantiated from the "Instance" context, one per object being edited
-	virtual void WriteObjectValuePerObject(TConstArrayView<const UObject*> Objects) const override
+	// An origin can only reference an existing entity
+	virtual bool HasInstanceContext() const override
 	{
-		TArray<const UObject*> Origins;
-		EntityOrigin::WrapEntities(GetPropertyHandle(), Objects, Origins);
-		SVerseEntityValuePicker::WriteObjectValuePerObject(Origins);
+		return false;
 	}
 
 	// Filter out entities that would create a circular origin dependency

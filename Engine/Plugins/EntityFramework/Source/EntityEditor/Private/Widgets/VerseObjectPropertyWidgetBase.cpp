@@ -378,6 +378,20 @@ TSharedRef<SWidget> SVerseObjectPickerBase::BuildPicker()
 {
 	using namespace UE::Editor::DataStorage::Picker;
 
+	if (!HasInstanceContext())
+	{
+		// A single context, so skip the tab label and show the reference list on its own
+		return SNew(SEverythingPicker)
+			.WidthOverride(350.0f)
+			.HeightOverride(300.0f)
+			.ShowTabLabelWhenSingle(false)
+			+ SEverythingPicker::Context()
+			.Label(LOCTEXT("VerseObjectReferenceContext", "Reference"))
+			[
+				MakeReferenceContextView()
+			];
+	}
+
 	return SNew(SEverythingPicker)
 		.WidthOverride(350.0f)
 		.HeightOverride(300.0f)
@@ -391,6 +405,11 @@ TSharedRef<SWidget> SVerseObjectPickerBase::BuildPicker()
 		[
 			MakeInstanceContextView()
 		];
+}
+
+bool SVerseObjectPickerBase::HasInstanceContext() const
+{
+	return true;
 }
 
 TSharedRef<SWidget> SVerseObjectPickerBase::MakeInstanceContextView()
