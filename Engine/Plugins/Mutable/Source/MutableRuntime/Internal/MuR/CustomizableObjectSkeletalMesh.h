@@ -7,12 +7,13 @@
 #include "MuR/Parameters.h"
 #include "Engine/SkeletalMesh.h"
 #include "CoreMinimal.h"
-#include "MuCO/CustomizableObjectPrivate.h"
+#include "MuR/System.h"
+#include "MuR/Operations.h"
 #include "MuR/ResourceID.h"
 
 #include "CustomizableObjectSkeletalMesh.generated.h"
 
-#define UE_API CUSTOMIZABLEOBJECT_API
+#define UE_API MUTABLERUNTIME_API
 
 class FCustomizableObjectMeshStreamIn;
 
@@ -47,6 +48,14 @@ struct FMutableMeshContext
 	 */
 	uint32 PendingRenderStateDirtyLODs = 0;
 
+	/**
+	 * Value to pass as bClearRoms when a LOD stream in ends.
+	 *
+	 * This is policy owned by the CustomizableObject system and is passed in so that the stream in
+	 * itself only depends on the Mutable Runtime.
+	 */
+	bool bClearWorkingMemoryOnUpdateEnd = true;
+
 	void AddPendingRenderStateDirtyLODs(uint32 LODMask);
 	bool HasPendingRenderStateDirtyLODs() const;
 	void ClearPendingRenderStateDirtyLODs();
@@ -65,9 +74,11 @@ class UCustomizableObjectSkeletalMesh : public USkeletalMesh
 	friend FCustomizableObjectMeshStreamIn;
 
 public:
+	/** @param bInClearWorkingMemoryOnUpdateEnd Value to pass as bClearRoms when a LOD stream in ends. See FMutableMeshContext::bClearWorkingMemoryOnUpdateEnd. */
 	UE_API void InitMutableStreamingData(const TSharedPtr<UE::Mutable::Private::FLiveInstance>& InLiveInstance,
 		const TSharedPtr<UE::Mutable::Private::FSystem>& System,
-		const UE::Mutable::Private::FSkeletalMesh& InSkeletalMesh);
+		const UE::Mutable::Private::FSkeletalMesh& InSkeletalMesh,
+		bool bInClearWorkingMemoryOnUpdateEnd);
 	
 private:
 	//~ Begin UStreamableRenderAsset Interface.
