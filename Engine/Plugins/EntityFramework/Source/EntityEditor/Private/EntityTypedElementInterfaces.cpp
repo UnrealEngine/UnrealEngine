@@ -29,6 +29,7 @@
 #include "HAL/IConsoleManager.h" // FAutoConsoleVariableRef
 #include "IForwardsSelectionToTypedElement.h"
 #include "LevelEntity.h" // TODO: remove when not using actor proxy
+#include "LevelUtils.h"
 #include "MeshEntityComponent.h"
 #include "Misc/ITransaction.h" // GUndo usage
 #include "PhysicsEntityComponent.h"
@@ -210,6 +211,14 @@ bool FEntityElementLevelEditorSelectionCustomization::CanSelectElement(const TTy
 	if (Level->HasAnyFlags(InvalidSelectableFlags) || (!GIsTransacting && (!IsValidChecked(Level) || Level->IsUnreachable())))
 	{
 		UE_LOGF(LogSceneGraph, Warning, "Cannot select entity because the level has invalid flags.");
+		return false;
+	}
+
+	// Minor note: the template exception for locked levels here is mostly to line up with what actors do, though it
+	//  is possible for it to be relevant if you start edit-in-place before locking the level and then lock the level.
+	if (!Entity->IsTemplate() && FLevelUtils::IsLevelLocked(Level))
+	{
+		UE_CLOGF(InSelectionOptions.WarnIfLocked(), LogSceneGraph, Warning, "Cannot select entity because the level is locked.");
 		return false;
 	}
 

@@ -469,14 +469,14 @@ void UUnrealEdEngine::UpdatePivotLocationForSelection( bool bOnChange )
 	FTypedElementListConstRef ElementsToManipulate = GCurrentLevelEditingViewportClient->GetElementsToManipulate();
 	ElementsToManipulate->ForEachElement<ITypedElementWorldInterface>([&SingleWorldElement](const TTypedElement<ITypedElementWorldInterface>& InWorldElement)
 	{
-#if DO_CHECK
+#if DO_ENSURE
 		if (ULevel* OwnerLevel = InWorldElement.GetOwnerLevel())
 		{
 			const bool bIsTemplate = InWorldElement.IsTemplateElement();
 			const bool bLevelLocked = FLevelUtils::IsLevelLocked(OwnerLevel);
-			check(bIsTemplate || !bLevelLocked);
+			ensure(bIsTemplate || !bLevelLocked);
 		}
-#endif	// DO_CHECK
+#endif	// DO_ENSURE
 
 		SingleWorldElement = InWorldElement;
 		return true;
