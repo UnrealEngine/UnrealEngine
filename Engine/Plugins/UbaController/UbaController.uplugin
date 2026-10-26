@@ -20,7 +20,7 @@
 	[
 		{
 			"Name" : "UbaController",
-			"Type" : "Editor",
+			"Type" : "UncookedOnly",
 			"LoadingPhase" : "EarliestPossible",
 			"PlatformAllowList": ["Win64", "Mac", "Linux"]
 		}
