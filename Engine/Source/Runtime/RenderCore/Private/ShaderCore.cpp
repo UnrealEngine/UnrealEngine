@@ -1335,8 +1335,8 @@ void FShaderCompilerEnvironment::SetDefine(const TCHAR* Name, const TCHAR* Value
 	}
 	else
 	{
-		Hasher->Serialize(const_cast<TCHAR*>(Name), FCString::Strlen(Name));
-		Hasher->Serialize(const_cast<TCHAR*>(Value), FCString::Strlen(Value));
+		Hasher->Serialize(const_cast<TCHAR*>(Name), FCString::Strlen(Name) * sizeof(TCHAR));
+		Hasher->Serialize(const_cast<TCHAR*>(Value), FCString::Strlen(Value) * sizeof(TCHAR));
 	}
 }
 
@@ -1348,7 +1348,7 @@ void FShaderCompilerEnvironment::SetDefine(const TCHAR* Name, const FString& Val
 	}
 	else
 	{
-		Hasher->Serialize(const_cast<TCHAR*>(Name), FCString::Strlen(Name));
+		Hasher->Serialize(const_cast<TCHAR*>(Name), FCString::Strlen(Name) * sizeof(TCHAR));
 		*Hasher << const_cast<FString&>(Value);
 	}
 }
@@ -1361,7 +1361,7 @@ void FShaderCompilerEnvironment::SetDefine(const TCHAR* Name, uint32 Value)
 	}
 	else
 	{
-		Hasher->Serialize(const_cast<TCHAR*>(Name), FCString::Strlen(Name));
+		Hasher->Serialize(const_cast<TCHAR*>(Name), FCString::Strlen(Name) * sizeof(TCHAR));
 		*Hasher << Value;
 	}
 }
@@ -1373,7 +1373,7 @@ void FShaderCompilerEnvironment::SetDefine(const TCHAR* Name, int32 Value)
 	}
 	else
 	{
-		Hasher->Serialize(const_cast<TCHAR*>(Name), FCString::Strlen(Name));
+		Hasher->Serialize(const_cast<TCHAR*>(Name), FCString::Strlen(Name) * sizeof(TCHAR));
 		*Hasher << Value;
 	}
 }
@@ -1385,7 +1385,7 @@ void FShaderCompilerEnvironment::SetDefine(const TCHAR* Name, bool Value)
 	}
 	else
 	{
-		Hasher->Serialize(const_cast<TCHAR*>(Name), FCString::Strlen(Name));
+		Hasher->Serialize(const_cast<TCHAR*>(Name), FCString::Strlen(Name) * sizeof(TCHAR));
 		*Hasher << Value;
 	}
 }
@@ -1397,7 +1397,7 @@ void FShaderCompilerEnvironment::SetDefine(const TCHAR* Name, float Value)
 	}
 	else
 	{
-		Hasher->Serialize(const_cast<TCHAR*>(Name), FCString::Strlen(Name));
+		Hasher->Serialize(const_cast<TCHAR*>(Name), FCString::Strlen(Name) * sizeof(TCHAR));
 		*Hasher << Value;
 	}
 }
