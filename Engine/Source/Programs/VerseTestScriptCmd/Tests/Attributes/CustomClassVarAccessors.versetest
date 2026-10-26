@@ -311,6 +311,18 @@ assert:
     A := a{X := (8 * Negative(3 + 4 + 5 + 6))}
     A.X = 8 * Negative(3 + 4 + 5 + 6)
 
+### Use a setter argument in a way that expects it to be a frozen value.
+uses_frozen := class:
+    var Data<public><getter(GetData)><setter(SetData)>:mutable_struct = external{}
+    GetData(:accessor):mutable_struct = mutable_struct{X := 3}
+    GetData(:accessor, MemberName:[]char):int = 3
+    SetData(:accessor, NewValue:mutable_struct):void = NewValue.X + 8
+    SetData(:accessor, MemberName:[]char, Value:int):void = {}
+
+assert:
+    A := uses_frozen{}
+    set A.Data = mutable_struct{X := 5}
+
 ### return value of `set`
 assert:
     A := a{X := 2}

@@ -2840,9 +2840,13 @@ class AUTORTFM_DISABLE FInterpreter
 		VBatchedRefs* CurrentBatchedRefs)
 	{
 		VRestValue* Dest = nullptr;
+		// It is safe to freeze without the effect token, because it is always freshly melted.
+		// TODO(SOL-10290): Can we avoid this by skipping the melt in the first place?
+		FOpResult FrozenValue = VValue::Freeze(Context, Value, Task);
+		OP_RESULT_HELPER(FrozenValue);
 		TArray<TWriteBarrier<VValue>> Arguments;
 		VAccessorRef& Field = AccessorRef.Flatten(Context, Arguments, 1);
-		Arguments.Emplace(Context, Value);
+		Arguments.Emplace(Context, FrozenValue.Value);
 		VAccessor& Accessor = Field.Member.Get().StaticCast<VAccessor>();
 		VUniqueString& FieldName = *Accessor.FindSetter(Arguments.Num());
 		return CallAccessor(Op, Dest, Field.Base.Follow(), FieldName, Arguments, NextPC, IncomingEffectToken, CurrentBatchedRefs);
