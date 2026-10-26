@@ -2,6 +2,7 @@
 
 #include "ComponentReregisterContext.h"
 #include "AI/NavigationSystemBase.h"
+#include "Engine/World.h"
 
 UWorld* FComponentReregisterContextBase::UnRegister(UActorComponent* InComponent)
 {
@@ -48,4 +49,15 @@ void FComponentReregisterContextBase::ReRegister(UActorComponent* InComponent, U
 		// Will set bRegistered to true
 		InComponent->ExecuteRegisterEvents();
 	}
+}
+
+FComponentReregisterContext::FComponentReregisterContext(UActorComponent* InComponent, TSet<FSceneInterface*>* InScenesToUpdateAllPrimitiveSceneInfos)
+	: World(nullptr)
+{
+	ScenesToUpdateAllPrimitiveSceneInfos = InScenesToUpdateAllPrimitiveSceneInfos;
+
+	World = UnRegister(InComponent);
+	// If we didn't get a scene back NULL the component so we dont try to
+	// process it on destruction
+	Component = World.IsValid() ? InComponent : nullptr;
 }

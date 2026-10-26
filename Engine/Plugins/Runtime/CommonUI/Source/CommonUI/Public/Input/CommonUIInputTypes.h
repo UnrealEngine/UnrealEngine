@@ -9,6 +9,8 @@
 #include "Engine/EngineBaseTypes.h"
 #include "InputAction.h"
 
+class UInputAction;
+
 #define UE_API COMMONUI_API
 
 struct FBindUIActionArgs
@@ -37,16 +39,9 @@ struct FBindUIActionArgs
 		, OnExecuteAction(InOnExecuteAction)
 	{}
 
-	FBindUIActionArgs(const UInputAction* InInputAction, const FSimpleDelegate & InOnExecuteAction)
-		: InputAction(InInputAction)
-		, OnExecuteAction(InOnExecuteAction)
-	{}
+	UE_API FBindUIActionArgs(const UInputAction* InInputAction, const FSimpleDelegate & InOnExecuteAction);
 
-	FBindUIActionArgs(const UInputAction* InInputAction, bool bShouldDisplayInActionBar, const FSimpleDelegate & InOnExecuteAction)
-		: InputAction(InInputAction)
-		, bDisplayInActionBar(bShouldDisplayInActionBar)
-		, OnExecuteAction(InOnExecuteAction)
-	{}
+	UE_API FBindUIActionArgs(const UInputAction* InInputAction, bool bShouldDisplayInActionBar, const FSimpleDelegate & InOnExecuteAction);
 
 	UE_API FName GetActionName() const;
 

@@ -582,6 +582,17 @@ FName GetActionNameFromLegacyRow(const FDataTableRowHandle& LegacyRow)
 	return FName();
 }
 
+FBindUIActionArgs::FBindUIActionArgs(const UInputAction* InInputAction, const FSimpleDelegate & InOnExecuteAction)
+	: InputAction(InInputAction)
+	, OnExecuteAction(InOnExecuteAction)
+{}
+
+FBindUIActionArgs::FBindUIActionArgs(const UInputAction* InInputAction, bool bShouldDisplayInActionBar, const FSimpleDelegate & InOnExecuteAction)
+	: InputAction(InInputAction)
+	, bDisplayInActionBar(bShouldDisplayInActionBar)
+	, OnExecuteAction(InOnExecuteAction)
+{}
+
 FName FBindUIActionArgs::GetActionName() const
 {
 	if (InputAction.IsValid())

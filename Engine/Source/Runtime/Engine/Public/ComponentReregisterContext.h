@@ -8,6 +8,8 @@
 #include "UObject/UObjectIterator.h"
 #include "Engine/World.h"
 
+class UWorld;
+
 ENGINE_API DECLARE_LOG_CATEGORY_EXTERN(LogActorComponent, Log, All);
 
 /**
@@ -45,16 +47,7 @@ private:
 	/** Cache pointer to world from which we were removed */
 	TWeakObjectPtr<UWorld> World;
 public:
-	FComponentReregisterContext(UActorComponent* InComponent, TSet<FSceneInterface*>* InScenesToUpdateAllPrimitiveSceneInfos = nullptr)
-		: World(nullptr)
-	{
-		ScenesToUpdateAllPrimitiveSceneInfos = InScenesToUpdateAllPrimitiveSceneInfos;
-
-		World = UnRegister(InComponent);
-		// If we didn't get a scene back NULL the component so we dont try to
-		// process it on destruction
-		Component = World.IsValid() ? InComponent : nullptr;
-	}
+	ENGINE_API FComponentReregisterContext(UActorComponent* InComponent, TSet<FSceneInterface*>* InScenesToUpdateAllPrimitiveSceneInfos = nullptr);
 
 	~FComponentReregisterContext()
 	{

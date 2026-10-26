@@ -28,6 +28,8 @@
 
 class FArchive;
 class UObject;
+class UScriptStruct;
+enum class ERigVMRegisterType : uint8;
 struct FRigVMByteCode;
 
 struct FRigVMBranchInfoKey
@@ -828,26 +830,12 @@ struct FRigVMCopyOp : public FRigVMBaseOp
 
 public:
 
-	FRigVMCopyOp()
-	: FRigVMBaseOp(ERigVMOpCode::Copy)
-	, Source()
-	, Target()
-	, RegisterType(ERigVMRegisterType::Invalid)
-	, CopyType(ERigVMCopyType::Default)
-	{
-	}
+	UE_API FRigVMCopyOp();
 
-	FRigVMCopyOp(
+	UE_API FRigVMCopyOp(
 		FRigVMOperand InSource,
 		FRigVMOperand InTarget
-	)
-		: FRigVMBaseOp(ERigVMOpCode::Copy)
-		, Source(InSource)
-		, Target(InTarget)
-		, RegisterType(ERigVMRegisterType::Invalid)
-		, CopyType(ERigVMCopyType::Default)
-	{
-	}
+	);
 
 	bool IsValid() const
 	{

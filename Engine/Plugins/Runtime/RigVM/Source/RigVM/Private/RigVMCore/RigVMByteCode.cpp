@@ -144,6 +144,27 @@ void FRigVMSenaryOp::Serialize(FArchive& Ar)
 	Ar << ArgF;
 }
 
+FRigVMCopyOp::FRigVMCopyOp()
+: FRigVMBaseOp(ERigVMOpCode::Copy)
+, Source()
+, Target()
+, RegisterType(ERigVMRegisterType::Invalid)
+, CopyType(ERigVMCopyType::Default)
+{
+}
+
+FRigVMCopyOp::FRigVMCopyOp(
+	FRigVMOperand InSource,
+	FRigVMOperand InTarget
+)
+	: FRigVMBaseOp(ERigVMOpCode::Copy)
+	, Source(InSource)
+	, Target(InTarget)
+	, RegisterType(ERigVMRegisterType::Invalid)
+	, CopyType(ERigVMCopyType::Default)
+{
+}
+
 void FRigVMCopyOp::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
