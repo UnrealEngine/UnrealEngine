@@ -33,6 +33,6 @@ public class MessageLog : ModuleRules
 			PrecompileForTargets = PrecompileTargetsType.Any;
 		}
 
-		AutoRTFM.DefaultMode = AutoRTFMMode.Uninstrumented;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
 	}
 }
