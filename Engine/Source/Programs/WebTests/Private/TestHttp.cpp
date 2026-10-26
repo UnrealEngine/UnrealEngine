@@ -3264,6 +3264,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Flush while activity timeout sh
 	HttpModule->GetHttpManager().Flush(EHttpFlushReason::FullFlush);
 }
 
+#if UE_HTTP_SUPPORT_FORK
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "OnBeforeFork can clear http requests", HTTP_TAG)
 {
 	// Warning: Sleeping 0.500s to wait for 1 outstanding Http Requests.
@@ -3286,6 +3287,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "OnBeforeFork can clear http req
 
 	HttpModule->GetHttpManager().OnAfterFork();
 }
+#endif // UE_HTTP_SUPPORT_FORK
 
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Will trigger check if flush during http complete delegate in game thread", HTTP_TAG)
 {

@@ -214,5 +214,6 @@ public class HTTP : ModuleRules
 		PublicDefinitions.Add("UE_HTTP_SUPPORT_UNIX_SOCKET=" + (bPlatformSupportsUnixSockets ? "1" : "0"));
 		PublicDefinitions.Add("UE_HTTP_SUPPORT_VERB_CONNECT=" + (bPlatformSupportsVerbConnect ? "1" : "0"));
 		PublicDefinitions.Add("UE_HTTP_SUPPORT_OPTION_REUSE_CONNECTION=" + (bPlatformSupportsLibCurl ? "1" : "0"));
+		PublicDefinitions.Add("UE_HTTP_SUPPORT_FORK=" + (Target.IsInPlatformGroup(UnrealPlatformGroup.Linux) ? "1" : "0"));
 	}
 }
