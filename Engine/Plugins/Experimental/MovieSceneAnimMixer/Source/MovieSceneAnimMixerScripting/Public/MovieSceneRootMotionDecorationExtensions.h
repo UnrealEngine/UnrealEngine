@@ -209,7 +209,9 @@ public:
  * plus the Root Transform Mode and the Show Skeleton view toggle. The keep-state/
  * loop/space/source channel defaults and the Location/Rotation offset channels
  * are NOT here; they're reached generically through
- * UMovieSceneDecorationContainerExtensions::GetDecorationChannels. Set the mode
+ * UMovieSceneDecorationContainerExtensions::GetDecorationChannels. To move the root
+ * by a world-space translation, use MoveRootAsync, which sets the Location offset as
+ * the viewport drag does. Set the mode
  * with SetRootTransformModeAsync rather than its channel, so Sequencer shows the
  * channels the new mode uses.
  *
@@ -393,6 +395,19 @@ public:
 	static UE_API UAsyncFunctionResultVoid* RecenterRootTransformAsync(
 		UMovieSceneRootMotionSettingsDecoration* Settings,
 		UMovieSceneSection* Section);
+
+	/**
+	 * Move the section's root at the playhead by a world-space translation, as dragging its root control in the viewport
+	 * and letting go does: the decoration's Location offset is set at the playhead, keying a channel that already has
+	 * keys and setting the default of one that has none. A decoration in the Asset Root Transform Mode, which ignores
+	 * the offset, is switched to Offset, as the drag does. Fails, leaving the decoration unchanged, when the offset
+	 * cannot move the root that far; completes after the editor world has evaluated the result.
+	 */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API UAsyncFunctionResultVoid* MoveRootAsync(
+		UMovieSceneRootMotionSettingsDecoration* Settings,
+		UMovieSceneSection* Section,
+		FVector WorldTranslation);
 
 	/** The decoration's Root Transform Mode. Does not need an active sequencer. */
 	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))

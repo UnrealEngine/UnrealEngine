@@ -349,6 +349,81 @@ bool UE::MovieSceneAnimMixerScripting::Private::TryRecenterRootTransform(
 	return true;
 }
 
+bool UE::MovieSceneAnimMixerScripting::Private::TryMoveRoot(
+	UMovieSceneRootMotionSettingsDecoration* Settings,
+	UMovieSceneSection* Section,
+	const FVector& WorldTranslation,
+	FString& OutError)
+{
+	UMovieSceneAnimationMixerTrack* MixerTrack = Cast<UMovieSceneAnimationMixerTrack>(Section->GetTypedOuter<UMovieSceneTrack>());
+	if (!MixerTrack)
+	{
+		OutError = TEXT("MoveRoot: Section is not on a UMovieSceneAnimationMixerTrack");
+		return false;
+	}
+
+	const UE::MovieScene::Private::FRootMotionEditorContext EditorContext =
+		UE::MovieScene::Private::ResolveEditorContextForSection(Section, TEXT("MoveRoot"), OutError);
+	if (!EditorContext.IsValid())
+	{
+		return false;
+	}
+	if (WorldTranslation.IsZero())
+	{
+		return true;
+	}
+
+	// Where the root renders at the playhead, from the section evaluated on its own, as the viewport drag reads it.
+	const FFrameNumber KeyTime = EditorContext.Time.GetFrame();
+	UE::MovieScene::AnimMixerBakeEvaluation::FBakeFilter SoloFilter;
+	SoloFilter.IncludeOnlySections.Add(FObjectKey(Section));
+	auto EvaluateRenderedRoot = [&EditorContext, MixerTrack, KeyTime, &SoloFilter]() -> TOptional<FVector>
+	{
+		const UE::MovieScene::AnimMixerBakeEvaluation::FBakeResult Result = UE::MovieScene::AnimMixerBakeEvaluation::EvaluateAtTime(
+			EditorContext.Linker, EditorContext.SequenceRef, MixerTrack, FFrameTime(KeyTime), SoloFilter);
+		return Result.IsValid() ? TOptional<FVector>(Result.RenderedRootTransform.GetTranslation()) : TOptional<FVector>();
+	};
+	const TOptional<FVector> Start = EvaluateRenderedRoot();
+	if (!Start.IsSet())
+	{
+		OutError = TEXT("MoveRoot: the section does not evaluate at the playhead, so there is no root to move");
+		return false;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("ScriptMoveRoot", "Move Mixer Root"));
+	Settings->Modify();
+	const FMovieSceneDoubleChannel LocationBefore[3] = { Settings->Location[0], Settings->Location[1], Settings->Location[2] };
+	const FMovieSceneByteChannelDefaultOnly TransformModeBefore = Settings->TransformMode;
+	const EMovieSceneRootMotionTransformMode ModeBefore = Settings->GetRootTransformMode();
+
+	UE::Sequencer::AnimMixerRootMotion::MoveRoot(EditorContext.Sequencer, *Section, *Settings, KeyTime, WorldTranslation);
+
+	// The offset cannot always reach every direction (see FOffsetDragState::SolveOffsetDelta), so the move is checked
+	// rather than assumed, and undone when it falls short.
+	constexpr double Tolerance = 0.1;
+	const TOptional<FVector> Moved = EvaluateRenderedRoot();
+	const double Missed = Moved.IsSet() ? FVector::Dist(Start.GetValue() + WorldTranslation, Moved.GetValue()) : WorldTranslation.Size();
+	if (!Moved.IsSet() || Missed > Tolerance)
+	{
+		for (int32 Axis = 0; Axis < 3; ++Axis)
+		{
+			Settings->Location[Axis] = LocationBefore[Axis];
+		}
+		Settings->TransformMode = TransformModeBefore;
+		Settings->InvalidateDecorationChannelProxy();
+		MixerTrack->InvalidateAccumulatedOffsetCache();
+		OutError = FString::Printf(TEXT("MoveRoot: the offset cannot move the root that far (it ended %.2f cm from where it was asked to go); the decoration is unchanged"), Missed);
+		Transaction.Cancel();
+		return false;
+	}
+
+	// A decoration moved out of the Asset mode shows the Offset mode's channels, which needs the outliner rebuilt.
+	EditorContext.Sequencer->NotifyMovieSceneDataChanged(Settings->GetRootTransformMode() != ModeBefore
+		? EMovieSceneDataChangeType::MovieSceneStructureItemsChanged
+		: EMovieSceneDataChangeType::TrackValueChangedRefreshImmediately);
+	return true;
+}
+
 USkeletalMeshComponent* UE::MovieSceneAnimMixerScripting::Private::FindBoundSkeletalMesh(ISequencer& Sequencer, UMovieSceneAnimationMixerTrack* Track)
 {
 	for (const TWeakObjectPtr<>& WeakObject : Sequencer.FindObjectsInCurrentSequence(Track->FindObjectBindingGuid()))

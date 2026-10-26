@@ -53,6 +53,17 @@ namespace UE::MovieSceneAnimMixerScripting::Private
 		UMovieSceneSection* Section,
 		FString& OutError);
 
+	/**
+	 * Returns false, with the reason in OutError, when the root could not be moved: a section outside a mixer track, no
+	 * Sequencer focused on the section's sequence, a section that does not evaluate at the playhead, or a move the offset
+	 * cannot make, which leaves the decoration unchanged.
+	 */
+	bool TryMoveRoot(
+		UMovieSceneRootMotionSettingsDecoration* Settings,
+		UMovieSceneSection* Section,
+		const FVector& WorldTranslation,
+		FString& OutError);
+
 	/** The skeletal mesh the track's binding resolves to in the sequence Sequencer has focused, or null. */
 	USkeletalMeshComponent* FindBoundSkeletalMesh(ISequencer& Sequencer, UMovieSceneAnimationMixerTrack* Track);
 

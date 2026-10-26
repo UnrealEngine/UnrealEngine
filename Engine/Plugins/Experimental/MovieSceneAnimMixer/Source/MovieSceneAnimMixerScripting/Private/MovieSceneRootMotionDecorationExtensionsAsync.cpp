@@ -105,6 +105,34 @@ UAsyncFunctionResultVoid* UMovieSceneRootMotionDecorationExtensions::RecenterRoo
 	return Result;
 }
 
+UAsyncFunctionResultVoid* UMovieSceneRootMotionDecorationExtensions::MoveRootAsync(
+	UMovieSceneRootMotionSettingsDecoration* Settings,
+	UMovieSceneSection* Section,
+	FVector WorldTranslation)
+{
+	using namespace UE::AsyncFunctionResult;
+	if (!Settings || !Section)
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("MoveRoot requires settings and a section."));
+	}
+	if (FString AccessError; !UE::MovieSceneAnimMixerScripting::Private::IsDecorationObjectAccessible(Settings, true, AccessError)
+		|| !UE::MovieSceneAnimMixerScripting::Private::IsDecorationObjectAccessible(Section, true, AccessError))
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(AccessError);
+	}
+	if (Settings->GetTypedOuter<UMovieSceneSection>() != Section)
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("MoveRoot: Settings must be the Root Motion Settings decoration of Section"));
+	}
+	if (FString MoveError; !UE::MovieSceneAnimMixerScripting::Private::TryMoveRoot(Settings, Section, WorldTranslation, MoveError))
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(MoveError);
+	}
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	UE::Sequencer::CompleteAfterWorldTick(Result);
+	return Result;
+}
+
 UAsyncFunctionResultVoid* UMovieSceneRootMotionDecorationExtensions::SetRootTransformModeAsync(
 	UMovieSceneRootMotionSettingsDecoration* Settings,
 	EMovieSceneRootMotionTransformMode Mode)
