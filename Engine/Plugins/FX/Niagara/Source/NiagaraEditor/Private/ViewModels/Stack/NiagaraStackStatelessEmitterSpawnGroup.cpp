@@ -269,7 +269,10 @@ void UNiagaraStackStatelessEmitterSpawnItem::Initialize(FRequiredEntryData InReq
 	Super::Initialize(InRequiredEntryData, FString::Printf(TEXT("StatelessEmitterSpawnItem-%i"), InIndex));
 	StatelessEmitterWeak = InStatelessEmitter;
 	Index = InIndex;
-	SourceId = InStatelessEmitter->GetSpawnInfoByIndex(InIndex)->SourceId;
+	if (const FNiagaraStatelessSpawnInfo* SpawnInfo = InStatelessEmitter->GetSpawnInfoByIndex(InIndex))
+	{
+		SourceId = SpawnInfo->SourceId;
+	}
 	OnDataObjectModified().AddUObject(this, &UNiagaraStackStatelessEmitterSpawnItem::OnSpawnInfoModified);
 }
 
@@ -432,7 +435,8 @@ void UNiagaraStackStatelessEmitterSpawnItem::RefreshChildrenInternal(const TArra
 	if (SpawnInfo != nullptr)
 	{
 		uint8* SpawnInfoPtr = reinterpret_cast<uint8*>(SpawnInfo);
-		if (SpawnInfoStructOnScope.IsValid() == false || SpawnInfoStructOnScope->GetStructMemory() != SpawnInfoPtr)
+		const bool bSpawnInfoMemoryChanged = SpawnInfoStructOnScope.IsValid() == false || SpawnInfoStructOnScope->GetStructMemory() != SpawnInfoPtr;
+		if (bSpawnInfoMemoryChanged)
 		{
 			SpawnInfoStructOnScope = MakeShared<FStructOnScope>(FNiagaraStatelessSpawnInfo::StaticStruct(), SpawnInfoPtr);
 		}
@@ -466,9 +470,11 @@ void UNiagaraStackStatelessEmitterSpawnItem::RefreshChildrenInternal(const TArra
 		}
 		NewChildren.Add(SpawnInfoObject);
 
-		if (bGeneratedHeaderValueHandlers == false)
+		// The handlers keep the struct memory they were generated with, so a reallocation has to regenerate them.
+		if (bGeneratedHeaderValueHandlers == false || bSpawnInfoMemoryChanged)
 		{
 			bGeneratedHeaderValueHandlers = true;
+			HeaderValueHandlers.Empty();
 			FNiagaraStackItemPropertyHeaderValueShared::GenerateHeaderValueHandlers(*StatelessEmitterObject, (uint8*)SpawnInfo, *SpawnInfo->StaticStruct(), FSimpleDelegate::CreateUObject(this, &UNiagaraStackStatelessEmitterSpawnItem::OnHeaderValueChanged), HeaderValueHandlers);
 		}
 		else
@@ -554,6 +560,10 @@ void UNiagaraStackStatelessEmitterSpawnItem::OnSpawnInfoModified(TArray<UObject*
 	if (Objects.Num() == 1 && Objects[0] == StatelessEmitter && StatelessEmitter)
 	{
 		FNiagaraStatelessSpawnInfo* SpawnInfo = GetSpawnInfo();
+		if (SpawnInfo == nullptr)
+		{
+			return;
+		}
 		SpawnInfo->Rate.UpdateValuesFromDistribution();
 		SpawnInfo->SpawnProbability.UpdateValuesFromDistribution();
 
