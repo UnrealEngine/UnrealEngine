@@ -3,51 +3,38 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Async/UniqueLock.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/NotNull.h"
 #include "HAL/CriticalSection.h"
 
 namespace UE
 {
-	// RAII-style scope locking of a synchronization primitive.
-	// `MutexType` is required to implement `Lock` and `Unlock` methods.
-	// Example:
-	//	{
-	//		TScopeLock<FCriticalSection> ScopeLock(CriticalSection);
-	//		...
-	//	}
+	/** DO NOT USE. Use TUniqueLock or TDynamicUniqueLock. */
 	template<typename MutexType>
 	class TScopeLock
 	{
 	public:
 		UE_NONCOPYABLE(TScopeLock);
 
-		[[nodiscard]] explicit TScopeLock(MutexType& InMutex) : Mutex(&InMutex)
+		[[nodiscard]] explicit TScopeLock(MutexType& InMutex)
+			: Lock(InMutex)
 		{
-			check(Mutex);
-			Mutex->Lock();
-		}
-
-		~TScopeLock()
-		{
-			Unlock();
 		}
 
 		void Unlock()
 		{
-			if (Mutex)
+			if (Lock.OwnsLock())
 			{
-				Mutex->Unlock();
-				Mutex = nullptr;
+				Lock.Unlock();
 			}
 		}
 
 	private:
-		MutexType* Mutex;
+		TDynamicUniqueLock<MutexType> Lock;
 	};
 
-	// RAII-style scope locking of a synchronization primitive. Same
-	// as TScopeLock except taking the lock is conditional.
+	/** DO NOT USE. Use TUniqueLock or TDynamicUniqueLock. */
 	template<typename MutexType>
 	class TConditionalScopeLock
 	{
@@ -55,31 +42,24 @@ namespace UE
 		UE_NONCOPYABLE(TConditionalScopeLock);
 
 		[[nodiscard]] explicit TConditionalScopeLock(MutexType& InMutex, bool bShouldLock)
-			: Mutex(bShouldLock ? &InMutex : nullptr)
+			: Lock(InMutex, DeferLock)
 		{
 			if (bShouldLock)
 			{
-				check(Mutex);
-				Mutex->Lock();
+				Lock.Lock();
 			}
-		}
-
-		~TConditionalScopeLock()
-		{
-			Unlock();
 		}
 
 		void Unlock()
 		{
-			if (Mutex)
+			if (Lock.OwnsLock())
 			{
-				Mutex->Unlock();
-				Mutex = nullptr;
+				Lock.Unlock();
 			}
 		}
 
 	private:
-		MutexType* Mutex;
+		TDynamicUniqueLock<MutexType> Lock;
 	};
 
 	// RAII-style scope unlocking of a synchronization primitive.
@@ -121,6 +101,8 @@ namespace UE
 }
 
 /**
+ * DO NOT USE. Use TUniqueLock or TDynamicUniqueLock.
+ *
  * Implements a scope lock.
  *
  * This is a utility class that handles scope level locking. It's very useful
