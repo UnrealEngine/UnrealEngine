@@ -11,7 +11,6 @@
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/MallocBinnedCommon.h"
 #include "HAL/PlatformProperties.h"
-#include "HAL/TlsAutoCleanup.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "Containers/LockFreeFixedSizeAllocator.h"
@@ -63,44 +62,22 @@ struct FAlignedAllocator
 template<uint32 BlockSize, typename Allocator = FAlignedAllocator>
 class TBlockAllocationCache
 {
-	struct FTLSCache
+	struct FTLSCleanup
 	{
 		void* Block = nullptr;
-		bool bCleanupRegistered = false;
-	};
 
-	// The vtable and TLS this references live in the module that instantiates the template; an instantiation used only by a module that gets unloaded leaves a dangling entry for thread exit
-	struct FTLSCleanup : public FTlsAutoCleanup
-	{
-		FTLSCache& Cache;
-
-		explicit FTLSCleanup(FTLSCache& InCache)
-			: Cache(InCache)
+		~FTLSCleanup()
 		{
-		}
-
-		virtual ~FTLSCleanup() override
-		{
-			if (Cache.Block)
+			if(Block)
 			{
-				Allocator::Free(Cache.Block, BlockSize);
-				Cache.Block = nullptr;
+				Allocator::Free(Block, BlockSize);
 			}
-			// A later SwapBlock on this thread, from a destructor that runs after this one, registers again rather than leaking its block
-			Cache.bCleanupRegistered = false;
 		}
 	};
 
 	inline static void* SwapBlock(void* NewBlock)
 	{
-		// Trivially destructible: registering a thread_local destructor on first use can deadlock against dlopen() on Linux; see FTlsAutoCleanup::Register
-		UE_MODULE_SAFE_THREAD_LOCAL(FTLSCache, Tls);
-		if (!Tls.bCleanupRegistered)
-		{
-			Tls.bCleanupRegistered = true;
-			FTLSCleanup* TlsCleanup = new FTLSCleanup(Tls);
-			TlsCleanup->Register();
-		} //-V773
+		UE_MODULE_SAFE_THREAD_LOCAL(FTLSCleanup, Tls);
 		void* Ret = Tls.Block;
 		Tls.Block = NewBlock;
 		return Ret;
@@ -309,22 +286,11 @@ class TLinearAllocatorBase
 		unsigned int Num = 0; //this tracks the TLS local Number of allocation from a given Block
 	};
 
-	// The vtable and TLS this references live in the module that instantiates the template; a tag used only by a module that gets unloaded leaves a dangling entry for thread exit
-	struct FTLSCleanup : public FTlsAutoCleanup
+	struct FTLSCleanup
 	{
-		/** Current thread's local memory block */
-		FBlockHeader*& Header;
+		FBlockHeader* Header = nullptr;
 
-		/** Current thread's flag recording that this cleanup is registered */
-		bool& bCleanupRegistered;
-
-		FTLSCleanup(FBlockHeader*& InHeader, bool& bInCleanupRegistered)
-			: Header(InHeader)
-			, bCleanupRegistered(bInCleanupRegistered)
-		{
-		}
-
-		virtual ~FTLSCleanup() override
+		~FTLSCleanup()
 		{
 			if(Header)
 			{
@@ -341,24 +307,9 @@ class TLinearAllocatorBase
 					MemoryTrace_UnmarkAllocAsHeap(uint64(Header), EMemoryTraceRootHeap::SystemMemory);
 					BlockAllocationTag::Allocator::Free(Header, BlockAllocationTag::BlockSize);
 				}
-				Header = nullptr;
 			}
-			// A later AllocateBlock on this thread, from a destructor that runs after this one, registers again rather than leaking its block
-			bCleanupRegistered = false;
 		}
 	};
-
-	static void RegisterThreadCleanup(FBlockHeader*& Header)
-	{
-		// Trivially destructible: registering a thread_local destructor on first use can deadlock against dlopen() on Linux; see FTlsAutoCleanup::Register
-		UE_MODULE_SAFE_THREAD_LOCAL(bool, bCleanupRegistered);
-		if (!bCleanupRegistered)
-		{
-			bCleanupRegistered = true;
-			FTLSCleanup* TlsCleanup = new FTLSCleanup(Header, bCleanupRegistered);
-			TlsCleanup->Register();
-		} //-V773
-	}
 
 	FORCENOINLINE static void AllocateBlock(FBlockHeader*& Header)
 	{
@@ -374,7 +325,8 @@ class TLinearAllocatorBase
 				ASAN_POISON_MEMORY_REGION( Header + 1, BlockAllocationTag::BlockSize - sizeof(FBlockHeader) );
 			}
 
-			RegisterThreadCleanup(Header);
+			UE_MODULE_SAFE_THREAD_LOCAL(FTLSCleanup, Cleanup);
+			new (&Cleanup) FTLSCleanup{ Header };
 		}
 	}
 
@@ -435,7 +387,8 @@ public:
 					ASAN_POISON_MEMORY_REGION( Header + 1, BlockAllocationTag::BlockSize - sizeof(FBlockHeader) );
 				}
 
-				RegisterThreadCleanup(Header);
+				UE_MODULE_SAFE_THREAD_LOCAL(FTLSCleanup, Cleanup);
+				new (&Cleanup) FTLSCleanup{ Header };
 			}
 			else
 			{
