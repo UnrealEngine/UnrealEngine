@@ -211,6 +211,7 @@ namespace LumenPT
 		ShaderPrint::ModifyCompilationEnvironment(Platform, OutEnvironment);
 
 		OutEnvironment.SetDefine(TEXT("USE_LIGHT_FUNCTION_ATLAS"), 1);
+		OutEnvironment.SetDefine(TEXT("USE_IES_PROFILE"), 1);
 
 		// Enable precomputed error-diffusion texture for FRandomSequence API
 		OutEnvironment.SetDefine(TEXT("RANDSEQ_SFC_TEXTURE"), 1);
