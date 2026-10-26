@@ -813,3 +813,38 @@ assert:
     Y := Persistence.FromJson[Persistence.ToJson[X], union_nested_ref]
     Y.Contents = X.Contents
 }
+
+# Encoded size
+persistable_string_ref := class<persistable><final>:
+    Contents:string
+
+# ToJson keeps non-ASCII text as raw UTF-8, not \u escapes, so each Japanese character here costs 3 bytes and each rocket emoji 4.
+assert:
+    Ascii := Persistence.ToJson[persistable_string_ref{Contents := "abc"}]
+    Cjk := Persistence.ToJson[persistable_string_ref{Contents := "日本語"}]
+    Emoji := Persistence.ToJson[persistable_string_ref{Contents := "🚀🚀🚀"}]
+    Cjk.Length - Ascii.Length = 6
+    Emoji.Length - Ascii.Length = 9
+    X := Persistence.FromJson[Cjk, persistable_string_ref]
+    X.Contents = "日本語"
+    Y := Persistence.FromJson[Emoji, persistable_string_ref]
+    Y.Contents = "🚀🚀🚀"
+
+item := class<persistable><final>:
+    Name:string
+    Count:int
+
+items_as_array_of_class := class<persistable><final>:
+    Items:[]item
+
+items_as_class_of_arrays := class<persistable><final>:
+    Names:[]string
+    Counts:[]int
+
+# Each class in an array repeats $package_name, $class_name and every field key. Parallel arrays write each key once.
+assert:
+    Items := for (I := 1..10) { item{Name := "item{I}", Count := I} }
+    ArrayOfClass := Persistence.ToJson[items_as_array_of_class{Items := Items}]
+    ClassOfArrays := Persistence.ToJson[items_as_class_of_arrays{Names := for (X : Items) { X.Name }, Counts := for (X : Items) { X.Count }}]
+    ArrayOfClass.Length = 1059
+    ClassOfArrays.Length = 213
