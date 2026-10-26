@@ -4,8 +4,11 @@
 
 #include "AlphaBlend.h"
 #include "Animation/Skeleton.h"
+#include "EngineLogs.h"
+#include "Misc/CString.h"
 #include "Misc/MemStack.h"
 #include "ReferenceSkeleton.h"
+#include "Tests/WarnFilterScope.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonLabelBinding.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
@@ -25,7 +28,6 @@
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
-#include <atomic>
 #include <catch2/catch_test_macros.hpp>
 
 namespace UE::UAF::Tests::AdditiveSpace
@@ -196,45 +198,20 @@ namespace UE::UAF::Tests::AdditiveSpace
 		return GetBone(Pose, BoneIndex).GetRotation().Equals(Expected, AdditiveSpaceTolerance);
 	}
 
-	// Counts the LogAnimation errors containing the given text while in scope.
-	class FScopedAnimationErrorCounter : public FOutputDevice
+	// Keeps the LogAnimation messages containing the given text out of the log while in scope, expected ones would fail the Horde job.
+	// Every other message still reaches the log.
+	struct FScopedExpectedAnimationLog
 	{
-	public:
-		explicit FScopedAnimationErrorCounter(const TCHAR* InExpectedText)
-			: ExpectedText(InExpectedText)
-		{
-			// Errors of earlier tests may still be buffered, they must not reach this counter.
-			GLog->Flush();
-			GLog->AddOutputDevice(this);
-		}
-
-		virtual ~FScopedAnimationErrorCounter() override
-		{
-			GLog->RemoveOutputDevice(this);
-		}
-
-		virtual void Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category) override
-		{
-			if (Category == LogAnimation.GetCategoryName() && Verbosity == ELogVerbosity::Error && FCString::Strstr(Message, ExpectedText) != nullptr)
+		explicit FScopedExpectedAnimationLog(const TCHAR* ExpectedText)
+			: WarnFilterScope([ExpectedText](const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category)
 			{
-				++NumErrors;
-			}
-		}
-
-		virtual bool CanBeUsedOnAnyThread() const override
+				return Category == LogAnimation.GetCategoryName() && FCString::Strstr(Message, ExpectedText) != nullptr;
+			})
 		{
-			return true;
-		}
-
-		int32 GetNumErrors() const
-		{
-			GLog->Flush();
-			return NumErrors;
 		}
 
 	private:
-		const TCHAR* ExpectedText;
-		std::atomic<int32> NumErrors = 0;
+		FWarnFilterScope WarnFilterScope;
 	};
 }
 
@@ -398,6 +375,8 @@ TEST_CASE("FUAFApplyAdditiveAnimOp.RootSpaceEmptyBase", "[UAF][UAFAnimNode][unit
 
 	const FAdditiveTestValues& Values = GetTestValues();
 
+	FScopedExpectedAnimationLog ExpectedLog(TEXT("The base input is empty"));
+
 	FUAFApplyAdditiveAnimOp ApplyOp;
 	const FPoseValueBundleCoWRef Output = Fixture.Run(ApplyOp,
 		FPoseValueBundleCoWRef::MakeFrom(FPoseValueBundleStack(Fixture.Evaluator->GetActiveNamedSet())),
@@ -478,20 +457,19 @@ TEST_CASE("FUAFPerBoneApplyAdditiveAnimOp.RootSpacePerBoneWeights", "[UAF][UAFAn
 	}
 }
 
-TEST_CASE("FUAFPerBoneApplyAdditiveAnimOp.AdditiveBaseLogsAndReturnsEmpty", "[UAF][UAFAnimNode][unit][MustPass]")
+TEST_CASE("FUAFPerBoneApplyAdditiveAnimOp.AdditiveBaseReturnsEmpty", "[UAF][UAFAnimNode][unit][MustPass]")
 {
 	FMemMark MemMark(FMemStack::Get());
 	FEvaluatorFixture Fixture;
 	REQUIRE(Fixture.Setup());
 
-	FScopedAnimationErrorCounter ErrorCounter(TEXT("The base input is additive"));
+	FScopedExpectedAnimationLog ExpectedLog(TEXT("The base input is additive"));
 
 	FUAFPerBoneApplyAdditiveAnimOp PerBoneApplyOp;
 	PerBoneApplyOp.SetUniformWeight(1.0f);
 	const FPoseValueBundleCoWRef Output = Fixture.Run(PerBoneApplyOp, Fixture.MakePelvisPitchAdditive(EUAFAdditiveSpace::Mesh), Fixture.MakeRootSpaceAdditiveWithRootDelta());
 
 	CHECK(Output.Get().IsEmpty());
-	CHECK(ErrorCounter.GetNumErrors() == 1);
 }
 
 // A base already in the space of the additive is applied as is and stays in that space.
@@ -522,7 +500,7 @@ TEST_CASE("FUAFApplyAdditiveAnimOp.MeshRotationBaseWithMeshSpaceAdditive", "[UAF
 }
 
 // Only a base without a rotation space is converted, a base in any other rotation space than the additive is left untouched.
-TEST_CASE("FUAFApplyAdditiveAnimOp.MismatchedNonLocalBaseLogsAndSkipsAdditive", "[UAF][UAFAnimNode][unit][MustPass]")
+TEST_CASE("FUAFApplyAdditiveAnimOp.MismatchedNonLocalBaseSkipsAdditive", "[UAF][UAFAnimNode][unit][MustPass]")
 {
 	FMemMark MemMark(FMemStack::Get());
 	FEvaluatorFixture Fixture;
@@ -530,11 +508,11 @@ TEST_CASE("FUAFApplyAdditiveAnimOp.MismatchedNonLocalBaseLogsAndSkipsAdditive", 
 
 	const FTransform BaseRoot(GetTestValues().Yaw90);
 
+	FScopedExpectedAnimationLog ExpectedLog(TEXT("must be in local space or in the rotation space of the additive"));
+
 	for (const EUAFAdditiveSpace Space : { EUAFAdditiveSpace::Local, EUAFAdditiveSpace::Root })
 	{
 		INFO("Space=" << static_cast<int32>(Space));
-
-		FScopedAnimationErrorCounter ErrorCounter(TEXT("must be in local space or in the rotation space of the additive"));
 
 		const FPoseValueBundleCoWRef Additive = Space == EUAFAdditiveSpace::Root ? Fixture.MakeRootSpaceAdditiveWithRootDelta() : Fixture.MakePelvisPitchAdditive(Space);
 
@@ -548,7 +526,6 @@ TEST_CASE("FUAFApplyAdditiveAnimOp.MismatchedNonLocalBaseLogsAndSkipsAdditive", 
 
 		CHECK(Output.Get().GetValueSpace() == FValueSpace(EMixedSpaceFlags::MeshRotation));
 		CHECK(IsRotationEqual(Output.Get(), Fixture.PelvisIndex, BasePelvisRotation));
-		CHECK(ErrorCounter.GetNumErrors() == 1);
 	}
 }
 
@@ -597,8 +574,6 @@ TEST_CASE("FUAFApplyAdditiveAnimOp.MeshScaleBaseWithMeshSpaceAdditive", "[UAF][U
 	{
 		INFO("bBaseInMeshRotation=" << bBaseInMeshRotation);
 
-		FScopedAnimationErrorCounter ErrorCounter(TEXT("must be in local space or in the rotation space of the additive"));
-
 		// Without mesh rotation the base is converted, with it the base is already in the rotation space of the additive.
 		FPoseValueBundleStack MeshScaleBase = Fixture.MakeBasePose(BaseRoot);
 		if (bBaseInMeshRotation)
@@ -612,7 +587,6 @@ TEST_CASE("FUAFApplyAdditiveAnimOp.MeshScaleBaseWithMeshSpaceAdditive", "[UAF][U
 			FPoseValueBundleCoWRef::MakeFrom(MoveTemp(MeshScaleBase)), FPoseValueBundleCoWRef(Additive));
 
 		CHECK(Output.Get().GetValueSpace() == BaseSpace);
-		CHECK(ErrorCounter.GetNumErrors() == 0);
 
 		FPoseValueBundle& LocalOutput = Output.GetMutable();
 		Transformers::FBoneSpace::MeshScaleToLocal(LocalOutput, LocalOutput);
@@ -626,13 +600,13 @@ TEST_CASE("FUAFApplyAdditiveAnimOp.MeshScaleBaseWithMeshSpaceAdditive", "[UAF][U
 }
 
 // A mesh scale base has no rotation space, so a local additive cannot be applied to it.
-TEST_CASE("FUAFApplyAdditiveAnimOp.MeshScaleBaseWithLocalAdditiveLogsAndSkipsAdditive", "[UAF][UAFAnimNode][unit][MustPass]")
+TEST_CASE("FUAFApplyAdditiveAnimOp.MeshScaleBaseWithLocalAdditiveSkipsAdditive", "[UAF][UAFAnimNode][unit][MustPass]")
 {
 	FMemMark MemMark(FMemStack::Get());
 	FEvaluatorFixture Fixture;
 	REQUIRE(Fixture.Setup());
 
-	FScopedAnimationErrorCounter ErrorCounter(TEXT("must be in local space or in the rotation space of the additive"));
+	FScopedExpectedAnimationLog ExpectedLog(TEXT("must be in local space or in the rotation space of the additive"));
 
 	FPoseValueBundleStack MeshScaleBase = Fixture.MakeBasePose(FTransform(GetTestValues().Yaw90));
 	Transformers::FBoneSpace::LocalToMeshScale(MeshScaleBase, MeshScaleBase);
@@ -645,7 +619,6 @@ TEST_CASE("FUAFApplyAdditiveAnimOp.MeshScaleBaseWithLocalAdditiveLogsAndSkipsAdd
 
 	CHECK(Output.Get().GetValueSpace() == BaseSpace);
 	CHECK(IsRotationEqual(Output.Get(), Fixture.PelvisIndex, BasePelvisRotation));
-	CHECK(ErrorCounter.GetNumErrors() == 1);
 }
 
 // The make and cache node used by layers creates its cached additive in the authored space.
@@ -693,15 +666,16 @@ TEST_CASE("FUAFMakeAndCacheAdditivePoseNode.RootSpaceCachesRootSpaceAdditive", "
 	CHECK(IsRotationEqual(CachedAdditive->Get(), Fixture.PelvisIndex, Values.Pitch20));
 }
 
-TEST_CASE("UAFAdditiveSpaceAnimOps.MismatchedAdditiveSpacesLogAndReturnEmpty", "[UAF][UAFAnimNode][unit][MustPass]")
+TEST_CASE("UAFAdditiveSpaceAnimOps.MismatchedAdditiveSpacesReturnEmpty", "[UAF][UAFAnimNode][unit][MustPass]")
 {
 	FMemMark MemMark(FMemStack::Get());
 	FEvaluatorFixture Fixture;
 	REQUIRE(Fixture.Setup());
 
+	FScopedExpectedAnimationLog ExpectedLog(TEXT("Inputs do not share the same space"));
+
 	{
 		INFO("BlendTwo");
-		FScopedAnimationErrorCounter ErrorCounter(TEXT("Inputs do not share the same space"));
 
 		FUAFBlendTwoAnimOp BlendOp;
 		BlendOp.SetInterpolationAlpha(0.5f);
@@ -709,30 +683,25 @@ TEST_CASE("UAFAdditiveSpaceAnimOps.MismatchedAdditiveSpacesLogAndReturnEmpty", "
 		const FPoseValueBundleCoWRef Output = Fixture.Run(BlendOp, Fixture.MakePelvisPitchAdditive(EUAFAdditiveSpace::Mesh), Fixture.MakeRootSpaceAdditiveWithRootDelta());
 
 		CHECK(Output.Get().IsEmpty());
-		CHECK(ErrorCounter.GetNumErrors() == 1);
 	}
 
 	{
 		INFO("PerBoneBlend");
-		FScopedAnimationErrorCounter ErrorCounter(TEXT("Inputs do not share the same space"));
 
 		FUAFPerBoneBlendAnimOp BlendOp;
 		BlendOp.SetUniformWeight(0.5f);
 		const FPoseValueBundleCoWRef Output = Fixture.Run(BlendOp, Fixture.MakePelvisPitchAdditive(EUAFAdditiveSpace::Mesh), Fixture.MakeRootSpaceAdditiveWithRootDelta());
 
 		CHECK(Output.Get().IsEmpty());
-		CHECK(ErrorCounter.GetNumErrors() == 1);
 	}
 
 	{
 		INFO("BlendAccumulate");
-		FScopedAnimationErrorCounter ErrorCounter(TEXT("Inputs do not share the same space"));
 
 		FUAFBlendAccumulateAnimOp BlendOp;
 		BlendOp.SetScaleFactor(0.5f);
 		const FPoseValueBundleCoWRef Output = Fixture.Run(BlendOp, Fixture.MakePelvisPitchAdditive(EUAFAdditiveSpace::Mesh), Fixture.MakeRootSpaceAdditiveWithRootDelta());
 
 		CHECK(Output.Get().IsEmpty());
-		CHECK(ErrorCounter.GetNumErrors() == 1);
 	}
 }

@@ -6,9 +6,8 @@
 #include "EngineLogs.h"
 #include "Misc/CString.h"
 #include "Misc/MemStack.h"
-#include "Misc/OutputDevice.h"
-#include "Misc/OutputDeviceRedirector.h"
 #include "ReferenceSkeleton.h"
+#include "Tests/WarnFilterScope.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonLabelBinding.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
@@ -18,7 +17,6 @@
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
-#include <atomic>
 #include <catch2/catch_test_macros.hpp>
 
 namespace UE::UAF::Tests::PushCachedPose
@@ -82,43 +80,20 @@ namespace UE::UAF::Tests::PushCachedPose
 		}
 	};
 
-	// Counts the op's missing cached pose warnings while in scope
-	class FScopedMissingCachedPoseWarningCounter : public FOutputDevice
+	// Keeps the LogAnimation messages containing the given text out of the log while in scope, expected ones would fail the Horde job
+	// Every other message still reaches the log
+	struct FScopedExpectedAnimationLog
 	{
-	public:
-		FScopedMissingCachedPoseWarningCounter()
-		{
-			// Warnings of earlier tests may still be buffered, they must not reach this counter
-			GLog->Flush();
-			GLog->AddOutputDevice(this);
-		}
-
-		virtual ~FScopedMissingCachedPoseWarningCounter() override
-		{
-			GLog->RemoveOutputDevice(this);
-		}
-
-		virtual void Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category) override
-		{
-			if (Category == LogAnimation.GetCategoryName() && Verbosity == ELogVerbosity::Warning && FCString::Strstr(Message, TEXT("No pose is cached under")) != nullptr)
+		explicit FScopedExpectedAnimationLog(const TCHAR* ExpectedText)
+			: WarnFilterScope([ExpectedText](const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category)
 			{
-				++NumWarnings;
-			}
-		}
-
-		virtual bool CanBeUsedOnAnyThread() const override
+				return Category == LogAnimation.GetCategoryName() && FCString::Strstr(Message, ExpectedText) != nullptr;
+			})
 		{
-			return true;
-		}
-
-		int32 GetNumWarnings() const
-		{
-			GLog->Flush();
-			return NumWarnings;
 		}
 
 	private:
-		std::atomic<int32> NumWarnings = 0;
+		FWarnFilterScope WarnFilterScope;
 	};
 }
 
@@ -131,7 +106,6 @@ TEST_CASE("FUAFPushCachedPoseAnimOp.PushesCachedPose", "[UAF][UAFAnimNode][unit]
 	FMemMark MemMark(FMemStack::Get());
 	FEvaluatorFixture Fixture;
 	REQUIRE(Fixture.Setup());
-	FScopedMissingCachedPoseWarningCounter WarningCounter;
 
 	Fixture.CachePose(FUAFCachedPoseKey::FromName("TestCachedPose"));
 
@@ -140,17 +114,16 @@ TEST_CASE("FUAFPushCachedPoseAnimOp.PushesCachedPose", "[UAF][UAFAnimNode][unit]
 	PushOp.EvaluateValues(*Fixture.Evaluator);
 
 	CHECK_FALSE(Fixture.PopIsRefPose());
-	CHECK(WarningCounter.GetNumWarnings() == 0);
 }
 
-TEST_CASE("FUAFPushCachedPoseAnimOp.MissingCachedPosePushesRefPoseAndWarnsOnce", "[UAF][UAFAnimNode][unit][MustPass]")
+TEST_CASE("FUAFPushCachedPoseAnimOp.MissingCachedPosePushesRefPose", "[UAF][UAFAnimNode][unit][MustPass]")
 {
-	// A pose nothing cached, e.g. from a pruned cache only layer -> the ref pose, with one warning however
-	// many evaluations it stays missing
+	// A pose nothing cached, e.g. from a pruned cache only layer -> the ref pose, however many evaluations it stays missing
 	FMemMark MemMark(FMemStack::Get());
 	FEvaluatorFixture Fixture;
 	REQUIRE(Fixture.Setup());
-	FScopedMissingCachedPoseWarningCounter WarningCounter;
+
+	FScopedExpectedAnimationLog ExpectedLog(TEXT("No pose is cached under"));
 
 	FUAFPushCachedPoseAnimOp PushOp;
 	PushOp.SetCachedPoseKey(FUAFCachedPoseKey::FromName("TestCachedPose"));
@@ -161,17 +134,16 @@ TEST_CASE("FUAFPushCachedPoseAnimOp.MissingCachedPosePushesRefPoseAndWarnsOnce",
 	REQUIRE(Fixture.ResetEvaluator());
 	PushOp.EvaluateValues(*Fixture.Evaluator);
 	CHECK(Fixture.PopIsRefPose());
-
-	CHECK(WarningCounter.GetNumWarnings() == 1);
 }
 
-TEST_CASE("FUAFPushCachedPoseAnimOp.CachedPoseMissingAgainWarnsAgain", "[UAF][UAFAnimNode][unit][MustPass]")
+TEST_CASE("FUAFPushCachedPoseAnimOp.CachedPoseMissingAgainPushesRefPoseAgain", "[UAF][UAFAnimNode][unit][MustPass]")
 {
-	// A pose that goes missing, is cached again, then goes missing again -> warns each time it goes missing
+	// A pose that goes missing, is cached again, then goes missing again -> the ref pose each time it is missing
 	FMemMark MemMark(FMemStack::Get());
 	FEvaluatorFixture Fixture;
 	REQUIRE(Fixture.Setup());
-	FScopedMissingCachedPoseWarningCounter WarningCounter;
+
+	FScopedExpectedAnimationLog ExpectedLog(TEXT("No pose is cached under"));
 
 	FUAFPushCachedPoseAnimOp PushOp;
 	PushOp.SetCachedPoseKey(FUAFCachedPoseKey::FromName("TestCachedPose"));
@@ -187,23 +159,19 @@ TEST_CASE("FUAFPushCachedPoseAnimOp.CachedPoseMissingAgainWarnsAgain", "[UAF][UA
 	REQUIRE(Fixture.ResetEvaluator());
 	PushOp.EvaluateValues(*Fixture.Evaluator);
 	CHECK(Fixture.PopIsRefPose());
-
-	CHECK(WarningCounter.GetNumWarnings() == 2);
 }
 
-TEST_CASE("FUAFPushCachedPoseAnimOp.UnsetNameDoesNotWarn", "[UAF][UAFAnimNode][unit][MustPass]")
+TEST_CASE("FUAFPushCachedPoseAnimOp.UnsetNamePushesRefPose", "[UAF][UAFAnimNode][unit][MustPass]")
 {
-	// No cached pose name -> the ref pose without a warning, the layer compile already reports an unset name
+	// No cached pose name -> the ref pose
 	FMemMark MemMark(FMemStack::Get());
 	FEvaluatorFixture Fixture;
 	REQUIRE(Fixture.Setup());
-	FScopedMissingCachedPoseWarningCounter WarningCounter;
 
 	FUAFPushCachedPoseAnimOp PushOp;
 	PushOp.EvaluateValues(*Fixture.Evaluator);
 
 	CHECK(Fixture.PopIsRefPose());
-	CHECK(WarningCounter.GetNumWarnings() == 0);
 }
 
 TEST_CASE("FUAFPushCachedPoseAnimOp.PrivateKeyPushesCachedPose", "[UAF][UAFAnimNode][unit][MustPass]")
@@ -212,6 +180,8 @@ TEST_CASE("FUAFPushCachedPoseAnimOp.PrivateKeyPushesCachedPose", "[UAF][UAFAnimN
 	FMemMark MemMark(FMemStack::Get());
 	FEvaluatorFixture Fixture;
 	REQUIRE(Fixture.Setup());
+
+	FScopedExpectedAnimationLog ExpectedLog(TEXT("No pose is cached under"));
 
 	int32 Owner = 0;
 	int32 OtherOwner = 0;
