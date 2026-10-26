@@ -18097,7 +18097,8 @@ private:
             EAstNodeType::Literal_String,
             EAstNodeType::Literal_Number,
             EAstNodeType::Literal_Char,
-            EAstNodeType::Literal_Logic>)
+            EAstNodeType::Literal_Logic,
+            EAstNodeType::External>)
         {
         }
         else if (auto MakeArray = AsNullable<CExprMakeArray>(Value))
@@ -18138,7 +18139,7 @@ private:
         else if (auto Identifier = AsNullable<CExprIdentifierData>(Value))
         {
             const CExprDataDefinition* Definition = static_cast<const CExprDataDefinition*>(Identifier->_DataDefinition.GetAstNode());
-            if (Definition && Definition->Value()->GetNodeType() == EAstNodeType::Invoke_Type)
+            if (Definition && Definition->Value()->GetNodeType() == Cases<EAstNodeType::Invoke_Type, EAstNodeType::External>)
             {
                 MaybeAppendUnsupportedAttributeValueErrors(Definition->Value());
             }
