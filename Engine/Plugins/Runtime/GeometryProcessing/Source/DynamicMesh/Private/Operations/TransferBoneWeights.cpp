@@ -254,7 +254,7 @@ bool FTransferBoneWeights::TransferWeightsToMesh(FDynamicMesh3& InOutTargetMesh,
 	
 	if (TransferMethod == ETransferBoneWeightsMethod::ClosestPointOnSurface)
 	{
-		MatchedVertices.Init(false, NumVerticesToTransfer);
+		MatchedVertices.Init(false, InOutTargetMesh.MaxVertexID());
 		
 		ParallelFor(NumVerticesToTransfer, [this, &InOutTargetMesh, &TargetBoneToIndex, &TargetSkinWeights, &InternalTargetMeshNormals, bUseSubset](int32 InVertexID)
 		{
@@ -293,11 +293,21 @@ bool FTransferBoneWeights::TransferWeightsToMesh(FDynamicMesh3& InOutTargetMesh,
 		if (SearchRadius < 0 && NormalThreshold < 0)
 		{
 			int32 NumMatched = 0;
-			for (bool Flag : MatchedVertices)
+			if (bUseSubset)
 			{
-				if (Flag) 
-				{ 
-					NumMatched++;
+				NumMatched = (int32)Algo::CountIf(TargetVerticesSubset, [this](int32 VertexID)
+				{
+					return MatchedVertices.IsValidIndex(VertexID) && MatchedVertices[VertexID];
+				});
+			}
+			else
+			{
+				for (bool Flag : MatchedVertices)
+				{
+					if (Flag)
+					{
+						NumMatched++;
+					}
 				}
 			}
 			bFailed = NumMatched != NumVerticesToTransfer;
@@ -404,26 +414,27 @@ bool FTransferBoneWeights::TransferWeightsToMesh(FDynamicMesh3& InOutTargetMesh,
 			return false;
 		}
 
+		// Count the matches over the whole mesh: the fixed constraints below are built from every
+		// matched vertex, including matches outside the target subset.
 		int32 NumMatched = 0;
-		if (!bUseSubset)
+		for (bool Flag : MatchedVertices)
 		{
-			for (bool Flag : MatchedVertices)
+			if (Flag)
 			{
-				if (Flag) 
-				{ 
-					NumMatched++;
-				}
+				NumMatched++;
 			}
 		}
-		else
+
+		int32 NumMatchedInSubset = NumMatched;
+		if (bUseSubset)
 		{
-			NumMatched = (int32)Algo::CountIf(TargetVerticesSubset, [this](int32 VertexID)
+			NumMatchedInSubset = (int32)Algo::CountIf(TargetVerticesSubset, [this](int32 VertexID)
 			{
 				return MatchedVertices.IsValidIndex(VertexID) && MatchedVertices[VertexID];
 			});
 		}
 
-		// If no vertices matched, we have nothing to inpaint.
+		// If no vertices matched, we have nothing to constrain the inpainting with.
 		if (NumMatched == 0)
 		{
 			return false;
@@ -446,7 +457,7 @@ bool FTransferBoneWeights::TransferWeightsToMesh(FDynamicMesh3& InOutTargetMesh,
 		};
 		
 		// If all vertices were matched then nothing else to do
-		if (NumMatched == NumVerticesToTransfer)
+		if (NumMatchedInSubset == NumVerticesToTransfer)
 		{
 			// copy weights from the subset skin weights if using subset
 			CopySubsetWeightsIfNeeded();
