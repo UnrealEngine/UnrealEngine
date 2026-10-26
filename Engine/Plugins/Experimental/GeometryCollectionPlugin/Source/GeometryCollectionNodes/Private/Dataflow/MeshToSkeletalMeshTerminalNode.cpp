@@ -3,6 +3,8 @@
 #include "Dataflow/MeshToSkeletalMeshTerminalNode.h"
 
 #include "BoneWeights.h"
+#include "DynamicMesh/DynamicBoneAttribute.h"
+#include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "DynamicMeshToMeshDescription.h"
 #include "UDynamicMesh.h"
 #include "Rendering/SkeletalMeshModel.h"
@@ -196,6 +198,127 @@ namespace MeshToSkeletalMeshAssetLocals
 		FAssetRegistryModule::AssetCreated(OutAsset.Get());
 		return OutAsset;
 	}
+
+	// Converts a dataflow mesh to a mesh description whose bones and skin weights match RefSkeleton
+	struct FSkeletalMeshDescriptionBuilder
+	{
+		/** Ref skeleton to build against, the mesh bones it is missing get appended to it */
+		FReferenceSkeleton RefSkeleton;
+		FMeshDescription MeshDescription;
+
+		explicit FSkeletalMeshDescriptionBuilder(const FReferenceSkeleton& InRefSkeleton)
+			: RefSkeleton(InRefSkeleton)
+		{
+		}
+
+		/** Returns false if some skin weights reference bones that could not be mapped to the ref skeleton */
+		[[nodiscard]] bool Build(const UE::Geometry::FDynamicMesh3& InMesh)
+		{
+			const bool bNeedsBoneRemap = BuildRefSkeleton(*InMesh.Attributes());
+
+			FSkeletalMeshAttributes Attributes(MeshDescription);
+			Attributes.Register();
+
+			FConversionToMeshDescriptionOptions ConversionOptions;
+			FDynamicMeshToMeshDescription Converter(ConversionOptions);
+			Converter.Convert(&InMesh, MeshDescription);
+
+			if (bNeedsBoneRemap)
+			{
+				if (!RemapSkinWeights())
+				{
+					return false;
+				}
+				RebuildMeshDescriptionBones();
+			}
+			return true;
+		}
+
+	private:
+		TArray<int32> MeshToSkeletonBoneMapping;
+
+		// Skin weights index into the mesh bones, while the skeletal mesh build reads them as ref skeleton indices
+		bool BuildRefSkeleton(const UE::Geometry::FDynamicMeshAttributeSet& DynAttributes)
+		{
+			const int32 NumMeshBones = DynAttributes.GetNumBones();
+			MeshToSkeletonBoneMapping.Init(INDEX_NONE, NumMeshBones);
+
+			bool bNeedsBoneRemap = false;
+			FReferenceSkeletonModifier Modifier(RefSkeleton, /* Skeleton */ nullptr);
+			const UE::Geometry::FDynamicMeshBoneNameAttribute* BoneNames = DynAttributes.GetBoneNames();
+			const UE::Geometry::FDynamicMeshBoneParentIndexAttribute* BoneParents = DynAttributes.GetBoneParentIndices();
+			const UE::Geometry::FDynamicMeshBonePoseAttribute* BonePoses = DynAttributes.GetBonePoses();
+
+			// Assuming that the bones are in order (from parent to children)
+			for (int32 MeshBoneIndex = 0; MeshBoneIndex < NumMeshBones; MeshBoneIndex++)
+			{
+				const FName BoneName = BoneNames->GetValue(MeshBoneIndex);
+				int32 SkeletonBoneIndex = Modifier.FindBoneIndex(BoneName);
+				if (SkeletonBoneIndex == INDEX_NONE)
+				{
+					const int32 MeshBoneParent = BoneParents->GetValue(MeshBoneIndex);
+					const int32 SkeletonBoneParent = MeshToSkeletonBoneMapping.IsValidIndex(MeshBoneParent) ?
+						MeshToSkeletonBoneMapping[MeshBoneParent] : INDEX_NONE;
+					if (SkeletonBoneParent != INDEX_NONE)
+					{
+						const FTransform BonePose = BonePoses->GetValue(MeshBoneIndex);
+						Modifier.Add(FMeshBoneInfo(BoneName, BoneName.ToString(), SkeletonBoneParent), BonePose);
+						SkeletonBoneIndex = Modifier.FindBoneIndex(BoneName);
+					}
+				}
+				MeshToSkeletonBoneMapping[MeshBoneIndex] = SkeletonBoneIndex;
+				bNeedsBoneRemap |= (SkeletonBoneIndex != MeshBoneIndex);
+			}
+			bNeedsBoneRemap |= (NumMeshBones != Modifier.GetReferenceSkeleton().GetRawBoneNum());
+			return bNeedsBoneRemap;
+		}
+
+		bool RemapSkinWeights()
+		{
+			FSkeletalMeshAttributes Attributes(MeshDescription);
+			UE::AnimationCore::FBoneWeightsSettings RemapSettings;
+			RemapSettings.SetNormalizeType(UE::AnimationCore::EBoneWeightNormalizeType::None);
+			TArray<UE::AnimationCore::FBoneWeight, TInlineAllocator<UE::AnimationCore::MaxInlineBoneWeightCount>> RemappedWeights;
+
+			for (const FName ProfileName : Attributes.GetSkinWeightProfileNames())
+			{
+				FSkinWeightsVertexAttributesRef VertexSkinWeights = Attributes.GetVertexSkinWeights(ProfileName);
+				for (const FVertexID VertexID : MeshDescription.Vertices().GetElementIDs())
+				{
+					RemappedWeights.Reset();
+					for (const UE::AnimationCore::FBoneWeight BoneWeight : VertexSkinWeights.Get(VertexID))
+					{
+						const int32 SkeletonBoneIndex = MeshToSkeletonBoneMapping.IsValidIndex(BoneWeight.GetBoneIndex()) ?
+							MeshToSkeletonBoneMapping[BoneWeight.GetBoneIndex()] : INDEX_NONE;
+						if (SkeletonBoneIndex == INDEX_NONE)
+						{
+							return false;
+						}
+						RemappedWeights.Emplace(static_cast<FBoneIndexType>(SkeletonBoneIndex), BoneWeight.GetRawWeight());
+					}
+					VertexSkinWeights.Set(VertexID, RemappedWeights, RemapSettings);
+				}
+			}
+			return true;
+		}
+
+		// Keep the stored mesh description bones consistent with the remapped weights
+		void RebuildMeshDescriptionBones()
+		{
+			FSkeletalMeshAttributes Attributes(MeshDescription);
+			Attributes.Bones().Reset(RefSkeleton.GetRawBoneNum());
+			FSkeletalMeshAttributes::FBoneNameAttributesRef MeshDescBoneNames = Attributes.GetBoneNames();
+			FSkeletalMeshAttributes::FBoneParentIndexAttributesRef MeshDescBoneParentIndices = Attributes.GetBoneParentIndices();
+			FSkeletalMeshAttributes::FBonePoseAttributesRef MeshDescBonePoses = Attributes.GetBonePoses();
+			for (int32 BoneIndex = 0; BoneIndex < RefSkeleton.GetRawBoneNum(); ++BoneIndex)
+			{
+				const FBoneID BoneID = Attributes.CreateBone();
+				MeshDescBoneNames.Set(BoneID, RefSkeleton.GetRawRefBoneInfo()[BoneIndex].Name);
+				MeshDescBoneParentIndices.Set(BoneID, RefSkeleton.GetRawRefBoneInfo()[BoneIndex].ParentIndex);
+				MeshDescBonePoses.Set(BoneID, RefSkeleton.GetRawRefBonePose()[BoneIndex]);
+			}
+		}
+	};
 #endif
 }
 
@@ -461,14 +584,17 @@ void FSkeletalMeshTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dat
 		return;
 	}
 
-	// now convert
-	FMeshDescription MeshDescription;
-	FSkeletalMeshAttributes Attributes(MeshDescription);
-	Attributes.Register();
-
-	FConversionToMeshDescriptionOptions ConversionOptions;
-	FDynamicMeshToMeshDescription Converter(ConversionOptions);
-	Converter.Convert(InMesh->GetDynamicMesh(), MeshDescription);
+	// Build the mesh description before modifying the asset so that any failure leaves the asset untouched
+	MeshToSkeletalMeshAssetLocals::FSkeletalMeshDescriptionBuilder Builder(Skeleton->GetReferenceSkeleton());
+	if (!Builder.Build(*InMesh->GetDynamicMesh()))
+	{
+		Context.Error(FText::Format(
+			LOCTEXT("FailedToRemapSkinWeights", "Skin weights reference bones that could not be mapped to the skeleton: path = {0}"),
+			FText::FromString(InAssetPath)),
+			this);
+		SetValue(Context, NullSkeletalMeshPtr, &SkeletalMeshAsset);
+		return;
+	}
 
 	TOptional<FScopedSkeletalMeshPostEditChange> ScopedPostEditChange;
 	ScopedPostEditChange.Emplace(OutSkeletalMesh);
@@ -477,40 +603,7 @@ void FSkeletalMeshTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dat
 
 	// set back a few things since Clear is quite thorough :)
 	OutSkeletalMesh->SetSkeleton(Skeleton);
-	OutSkeletalMesh->SetRefSkeleton(Skeleton->GetReferenceSkeleton());
-
-	// Copy bones to skeleton
-	if (Attributes.GetNumBones())
-	{
-		FReferenceSkeletonModifier Modifier(OutSkeletalMesh->GetRefSkeleton(), /* Skeleton */ nullptr);
-		// For now, we assume the bone hierarchy is consistent and can construct a well-formed ref skeleton.
-		FSkeletalMeshAttributesShared::FBoneNameAttributesConstRef BoneNames(Attributes.GetBoneNames());
-		FSkeletalMeshAttributesShared::FBoneParentIndexAttributesConstRef BoneParents(Attributes.GetBoneParentIndices());
-		FSkeletalMeshAttributesShared::FBonePoseAttributesConstRef BonePoses(Attributes.GetBonePoses());
-
-		// Assuming that the bones are in order (from parent to children) 
-		TMap<int32, int32> MeshToSkeletonBoneMapping;
-		for (int32 MeshBoneIndex = 0; MeshBoneIndex < Attributes.GetNumBones(); MeshBoneIndex++)
-		{
-			const FName BoneName = BoneNames.Get(MeshBoneIndex);
-			int32 SkeletonBoneIndex = Modifier.FindBoneIndex(BoneName);
-			if (SkeletonBoneIndex == INDEX_NONE)
-			{
-				const int32 MeshBoneParent = BoneParents.Get(MeshBoneIndex);
-				const int32 SkeletonBoneParent = MeshToSkeletonBoneMapping.FindRef(MeshBoneParent, INDEX_NONE);
-				if (SkeletonBoneParent != INDEX_NONE)
-				{
-					const FTransform BonePose = BonePoses.Get(MeshBoneIndex);
-					Modifier.Add(FMeshBoneInfo(BoneName, BoneName.ToString(), SkeletonBoneParent), BonePose);
-					SkeletonBoneIndex = Modifier.FindBoneIndex(BoneName);
-				}
-			}
-			if (SkeletonBoneIndex != INDEX_NONE)
-			{
-				MeshToSkeletonBoneMapping.Add(MeshBoneIndex, SkeletonBoneIndex);
-			}
-		}
-	}
+	OutSkeletalMesh->SetRefSkeleton(Builder.RefSkeleton);
 
 	const TArray<TObjectPtr<UMaterialInterface>>& InMaterials = InMesh->GetMaterials();
 
@@ -527,7 +620,7 @@ void FSkeletalMeshTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dat
 		SkeletalMaterials.Add(NewMaterial);
 	}
 
-	TArray<const FMeshDescription*> MeshDescriptions = { &MeshDescription };
+	TArray<const FMeshDescription*> MeshDescriptions = { &Builder.MeshDescription };
 
 	// Update the skeletal mesh from the description
 	FStaticToSkeletalMeshConverter::FInitializationParams Parameters;
