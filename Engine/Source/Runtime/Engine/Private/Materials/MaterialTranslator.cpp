@@ -278,6 +278,11 @@ static FAutoConsoleVariableSink CNewMaterialTranslatorSink(FConsoleCommandDelega
 // Whether the material, any parent in its instance chain, or any function it uses has unsaved edits.
 static bool HasUnsavedEdits(UMaterialInterface const* InMaterialInterface)
 {
+	if (InMaterialInterface == nullptr)
+	{
+		return false;
+	}
+
 	for (UMaterialInterface const* Current = InMaterialInterface; Current != nullptr; )
 	{
 		if (Current->GetPackage()->IsDirty())
