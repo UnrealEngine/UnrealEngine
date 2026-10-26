@@ -11,6 +11,8 @@
 
 class UAbstractSkeletonSetCollection;
 
+namespace UE::UAF::Tests { struct FUAFAbstractBlendMaskTests; }
+
 
 USTRUCT(meta = (Hidden))
 struct FUAFNamedSetWeight
@@ -95,6 +97,8 @@ private:
 	FSimpleMulticastDelegate OnSetsChangedDelegates;
 	FSimpleMulticastDelegate OnWeightsChangedDelegates;
 #endif
+
+	friend struct UE::UAF::Tests::FUAFAbstractBlendMaskTests;
 };
 
 #undef UE_API

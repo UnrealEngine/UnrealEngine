@@ -2,8 +2,12 @@
 
 #include "UAF/BlendMask/UAFAbstractBlendMask.h"
 
+#include "Animation/AnimRootMotionProvider.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetCollection.h"
+#include "UAF/Attributes/AttributeBindingIndex.h"
+#include "UAF/Attributes/EngineAttributes.h"
 #include "UAF/Attributes/UAFAttributeSchema.h"
+#include "UAF/BlendMask/PerValueWeightUtils.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
 
 #if WITH_EDITOR
@@ -67,6 +71,7 @@ void UUAFAbstractBlendMask::PopulateWeightsBundle(UE::UAF::FValueBundle& PerValu
 	}
 
 	const UUAFAttributeSchema* Schema = ActiveNamedSet.GetAttributeSchema();
+	bool bIsRootMotionInWeightedSet = false;
 
 	// Read the mask weight assigned to each named set and apply that to the attributes inside
 	if (SetCollection)
@@ -82,7 +87,12 @@ void UUAFAbstractBlendMask::PopulateWeightsBundle(UE::UAF::FValueBundle& PerValu
 				// The set topology inside loaded mask assets should always match the set collection they're bound to
 				continue;
 			}
-		
+
+			if (const FTypedSetSchema* SourceTransforms = SourceNamedSet->FindTypedSet<FTransformAnimationAttribute>())
+			{
+				bIsRootMotionInWeightedSet |= SourceTransforms->FindIndex(UE::Anim::IAnimRootMotionProvider::AttributeName).IsValid();
+			}
+
 			for (auto SourceTypedSetIt = SourceNamedSet->CreateTypedSetIterator(); SourceTypedSetIt; ++SourceTypedSetIt)
 			{
 				FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo(SourceTypedSetIt->GetType(), FFloatAnimationAttribute::StaticStruct());
@@ -112,6 +122,12 @@ void UUAFAbstractBlendMask::PopulateWeightsBundle(UE::UAF::FValueBundle& PerValu
 				}
 			}
 		}
+	}
+
+	// Root motion follows the root bone like it does in the bone hierarchy, unless a named set gives it its own weight
+	if (!bIsRootMotionInWeightedSet)
+	{
+		SetRootMotionWeightFromRootBone(PerValueWeights);
 	}
 }
 

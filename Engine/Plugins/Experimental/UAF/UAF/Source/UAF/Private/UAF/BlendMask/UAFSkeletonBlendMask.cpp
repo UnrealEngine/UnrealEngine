@@ -13,6 +13,7 @@
 #endif // WITH_EDITOR
 
 #include "UAF/Attributes/EngineAttributes.h"
+#include "UAF/BlendMask/PerValueWeightUtils.h"
 #include "UAF/ValueRuntime/AttributeMappingKey.h"
 #include "UAF/ValueRuntime/BoundValueMap.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
@@ -223,6 +224,12 @@ void UUAFSkeletonBlendMask::PopulateWeightsBundle(UE::UAF::FValueBundle& PerValu
 			BoneWeightsMap->SetValue(Index, FFloatAnimationAttribute{ BoneLinearWeightB });
 		}
 	}
+
+	// Curves and attributes pass through unless the mask has an entry for them.
+	PopulateCurveAndAttributeWeights(PerValueWeights, GetSkeletonCurveWeights(), GetSkeletonAttributeWeights(), 1.0f, [](float MaskValue)
+		{
+			return MaskValue;
+		});
 }
 
 void UUAFSkeletonBlendMask::PostLoad()

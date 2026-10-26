@@ -3,6 +3,7 @@
 #include "UAF/AnimOps/UAFBlendTwoPerValueAnimOp.h"
 
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
+#include "UAF/BlendMask/PerValueWeightUtils.h"
 #include "UAF/BlendMask/UAFBlendMask.h"
 #include "UAF/BlendProfile/UAFBlendProfile.h"
 #include "UAF/BlendMask/UAFSkeletonBlendMask.h"
@@ -156,7 +157,9 @@ namespace UE::UAF
 				else
 				{
 					check(BlendMask);
-					Transformers::FInterpolate::Apply(Evaluator.GetTransformerMap(), InputA, InputB, *PerValueWeights, 1.0f, GlobalEasedWeightB, Output);
+
+					// Values without a per-value weight, such as unbound values, blend at the layer weight
+					Transformers::FInterpolate::Apply(Evaluator.GetTransformerMap(), InputA, InputB, *PerValueWeights, GlobalEasedWeightB, GlobalEasedWeightB, Output);
 				}
 			}
 			else
@@ -216,6 +219,33 @@ namespace UE::UAF
 
 		if (BlendProfile)
 		{
+			const bool bIsTimeProfile = BlendProfile->GetType() == EUAFBlendProfileType::TimeFactor;
+			auto CalculateProfileWeightB = [this, bIsTimeProfile, GlobalEasedWeightA, GlobalEasedWeightB](float InProfileValue) -> float
+			{
+				if (bIsTimeProfile)
+				{
+					// For time profiles we scale the global weight by the profile value
+					// and then sample the blend curve.
+					const float ProfileValue = FMath::Clamp(InProfileValue, 0.0f, 1.0f);
+
+					const float LinearWeightB = ProfileValue != 0.0f
+						? FMath::Clamp(GlobalLinearWeightB / ProfileValue, 0.0f, 1.0f)
+						: 1.0f;
+
+					return FAlphaBlend::AlphaToBlendOption(LinearWeightB, BlendOption); // Convert linear weight to curve weight
+				}
+				else
+				{
+					// For weight profiles we sample the blend curve using the global weight and then
+					// scale it by the profile value in both directions and normalize the result.
+					const float ProfileValue = FMath::Max(InProfileValue, ZERO_ANIMWEIGHT_THRESH);
+
+					const float WeightA = GlobalEasedWeightA / ProfileValue;
+					const float WeightB = GlobalEasedWeightB * ProfileValue;
+					return WeightB / (WeightA + WeightB);
+				}
+			};
+
 			FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute, FFloatAnimationAttribute>();
 			TBoundValueMap<FFloatAnimationAttribute>* BoneWeightsMap = PerValueWeights->GetBoundValueMaps().FindOrAdd<FFloatAnimationAttribute>(MappingKey);
 
@@ -226,55 +256,21 @@ namespace UE::UAF
 
 			const FTypedSetSchema* BoneTransforms = Evaluator.GetActiveNamedSet().FindTypedSet<FBoneTransformAnimationAttribute>();
 			const FReferenceSkeleton& RefSkeleton = BlendProfile->GetSkeleton()->GetReferenceSkeleton();
-				
-			if (BlendProfile->GetType() == EUAFBlendProfileType::TimeFactor)
+
+			for (int32 BoneIndex = 0; BoneIndex < ProfileBoneWeights.Num(); ++BoneIndex)
 			{
-				// For time profiles we scale the global weight by the profile value
-				// and then sample the blend curve.
-				for (int32 BoneIndex = 0; BoneIndex < ProfileBoneWeights.Num(); ++BoneIndex)
+				const FName BoneName = RefSkeleton.GetBoneName(BoneIndex);
+
+				FAttributeSetKey Key = BoneTransforms->FindKey(BoneName); // O(log n)
+				if (Key.IsValid())
 				{
-					const FName BoneName = RefSkeleton.GetBoneName(BoneIndex);
-
-					FAttributeSetKey Key = BoneTransforms->FindKey(BoneName); // O(log n)
-					if (Key.IsValid())
-					{
-						const float ProfileValue = FMath::Clamp(ProfileBoneWeights[BoneIndex], 0.0f, 1.0f);
-
-						const float BoneLinearWeightB = ProfileValue != 0.0f
-							? FMath::Clamp(GlobalLinearWeightB / ProfileValue, 0.0f, 1.0f)
-							: 1.0f;
-							
-						const float BoneWeightB = FAlphaBlend::AlphaToBlendOption(BoneLinearWeightB, BlendOption); // Convert linear weight to curve weight
-
-						FAttributeSetIndex Index = BoneTransforms->FindIndex(Key); // O(log n)
-						BoneWeightsMap->SetValue(Index, FFloatAnimationAttribute{ BoneWeightB });
-					}
+					FAttributeSetIndex Index = BoneTransforms->FindIndex(Key); // O(log n)
+					BoneWeightsMap->SetValue(Index, FFloatAnimationAttribute{ CalculateProfileWeightB(ProfileBoneWeights[BoneIndex]) });
 				}
 			}
-			else
-			{
-				// For weight profiles we sample the blend curve using the global weight and then
-				// scale it by the profile value in both directions and normalize the result.
-				for (int32 BoneIndex = 0; BoneIndex < ProfileBoneWeights.Num(); ++BoneIndex)
-				{
-					const FName BoneName = RefSkeleton.GetBoneName(BoneIndex);
 
-					FAttributeSetKey Key = BoneTransforms->FindKey(BoneName); // O(log n)
-					if (Key.IsValid())
-					{
-						const float ProfileValue = FMath::Max(ProfileBoneWeights[BoneIndex], ZERO_ANIMWEIGHT_THRESH);
-
-						float BoneWeightA = GlobalEasedWeightA / ProfileValue;
-						float BoneWeightB = GlobalEasedWeightB * ProfileValue;
-
-						const float SumBoneWeights = BoneWeightA + BoneWeightB;
-						BoneWeightB /= SumBoneWeights;
-
-						FAttributeSetIndex Index = BoneTransforms->FindIndex(Key); // O(log n)
-						BoneWeightsMap->SetValue(Index, FFloatAnimationAttribute{ BoneWeightB });
-					}
-				}
-			}
+			// Curves and attributes blend at the global rate unless the profile has an entry for them.
+			PopulateCurveAndAttributeWeights(*PerValueWeights, BlendProfile->GetSkeletonCurveWeights(), BlendProfile->GetSkeletonAttributeWeights(), GlobalEasedWeightB, CalculateProfileWeightB);
 		}
 		else if (BlendMask)
 		{
