@@ -63,11 +63,48 @@ namespace MallocBinnedPrivate
 			return false;
 		}
 
+		// StartHint should be a thread unique id to prevent threads from competing for the same slots when multiple threads try to push bundles simulteneously
+		bool PushBundle(uint32 InPoolIndex, FMallocBinnedCommonBase::FBundleNode* InBundle, uint32 StartHint)
+		{
+			const uint32 NumCachedBundles = FMath::Min<uint32>(GMallocBinnedMaxBundlesBeforeRecycle, UE_DEFAULT_GMallocBinnedMaxBundlesBeforeRecycle);
+			for (uint32 i = 0; i < NumCachedBundles; i++)
+			{
+				const uint32 Slot = (StartHint + i) % NumCachedBundles;
+				if (!Bundles[InPoolIndex].FreeBundles[Slot])
+				{
+					if (!FPlatformAtomics::InterlockedCompareExchangePointer((void**)&Bundles[InPoolIndex].FreeBundles[Slot], InBundle, nullptr))
+					{
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+
 		FMallocBinnedCommonBase::FBundleNode* PopBundle(uint32 InPoolIndex)
 		{
 			const uint32 NumCachedBundles = FMath::Min<uint32>(GMallocBinnedMaxBundlesBeforeRecycle, UE_DEFAULT_GMallocBinnedMaxBundlesBeforeRecycle);
 			for (uint32 Slot = 0; Slot < NumCachedBundles; Slot++)
 			{
+				FMallocBinnedCommonBase::FBundleNode* Result = Bundles[InPoolIndex].FreeBundles[Slot];
+				if (Result)
+				{
+					if (FPlatformAtomics::InterlockedCompareExchangePointer((void**)&Bundles[InPoolIndex].FreeBundles[Slot], nullptr, Result) == Result)
+					{
+						return Result;
+					}
+				}
+			}
+			return nullptr;
+		}
+
+		// StartHint should be a thread unique id to prevent threads from competing for the same slots when multiple threads try to push bundles simulteneously
+		FMallocBinnedCommonBase::FBundleNode* PopBundle(uint32 InPoolIndex, uint32 StartHint)
+		{
+			const uint32 NumCachedBundles = FMath::Min<uint32>(GMallocBinnedMaxBundlesBeforeRecycle, UE_DEFAULT_GMallocBinnedMaxBundlesBeforeRecycle);
+			for (uint32 i = 0; i < NumCachedBundles; i++)
+			{
+				const uint32 Slot = (StartHint + i) % NumCachedBundles;
 				FMallocBinnedCommonBase::FBundleNode* Result = Bundles[InPoolIndex].FreeBundles[Slot];
 				if (Result)
 				{

@@ -21,6 +21,19 @@ class FString;
 struct FGenericMemoryStats;
 struct FPlatformMemoryStats;
 
+// Disable Large Page Heap by default and fallback to Simple Page Heap
+#ifndef UE_USE_PLATFORM_LARGE_PAGE_HEAP
+#	define UE_USE_PLATFORM_LARGE_PAGE_HEAP 0
+#endif
+
+#if UE_USE_PLATFORM_LARGE_PAGE_HEAP
+	class FLargePageHeap;
+	using FPlatformHeap = FLargePageHeap;
+#else
+	class FSimplePageHeap;
+	using FPlatformHeap = FSimplePageHeap;
+#endif
+
 #ifndef UE_CHECK_LARGE_ALLOCATIONS
 #define UE_CHECK_LARGE_ALLOCATIONS 0
 #endif
@@ -409,7 +422,12 @@ struct FGenericPlatformMemory
 	 * @param Size size of the allocation previously passed to BinnedAllocFromOS
 	 */
 	static CORE_API void BinnedFreeToOS( void* Ptr, SIZE_T Size );
-	
+
+	/**
+	 * Returns platform heap allocator. It can be a large page heap or a simple page heap, depending on a platform define.
+	 */
+	static FPlatformHeap* GetPlatformHeapAllocator() { return nullptr; }
+
 	/**
 	 * Performs initial setup for MiMalloc.
 	 * This is a noop on platforms that do not support MiMalloc, or when MIMALLOC_ENABLED is not defined.

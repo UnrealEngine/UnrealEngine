@@ -7,6 +7,7 @@
 #include "HAL/MemoryBase.h"
 #include "HAL/PlatformMutex.h"
 #include "HAL/PlatformTLS.h"
+#include "HAL/PtrToRecordTable.h"
 #include "Async/UniqueLock.h"
 #include "Async/WordMutex.h"
 #include "Misc/ScopeLock.h"
@@ -64,7 +65,7 @@
 #endif
 
 #ifndef UE_MBC_SUPPORT_RUNTIME_TLC_TOGGLE
-#	define UE_MBC_SUPPORT_RUNTIME_TLC_TOGGLE			1
+#	define UE_MBC_SUPPORT_RUNTIME_TLC_TOGGLE			0
 #endif
 
 #if UE_MBC_SUPPORT_RUNTIME_TLC_TOGGLE
@@ -208,63 +209,8 @@ public:
 	CORE_API virtual void OnMallocInitialized() override; 
 
 protected:
-	struct FPtrToPoolMapping
-	{
-		FPtrToPoolMapping()
-			: PtrToPoolPageBitShift(0)
-			, HashKeyShift(0)
-			, PoolMask(0)
-			, MaxHashBuckets(0)
-			, AddressSpaceBase(0)
-		{
-		}
-
-		explicit FPtrToPoolMapping(uint32 InPageSize, uint64 InNumPoolsPerPage, uint64 AddressBase, uint64 AddressLimit)
-		{
-			Init(InPageSize, InNumPoolsPerPage, AddressBase, AddressLimit);
-		}
-
-		void Init(uint32 InPageSize, uint64 InNumPoolsPerPage, uint64 AddressBase, uint64 AddressLimit)
-		{
-			const uint64 PoolPageToPoolBitShift = FPlatformMath::CeilLogTwo64(InNumPoolsPerPage);
-
-			PtrToPoolPageBitShift = FPlatformMath::CeilLogTwo(InPageSize);
-			HashKeyShift = PtrToPoolPageBitShift + PoolPageToPoolBitShift;
-			PoolMask = (1ull << PoolPageToPoolBitShift) - 1;
-			MaxHashBuckets = FMath::RoundUpToPowerOfTwo64(AddressLimit - AddressBase) >> HashKeyShift;
-			AddressSpaceBase = AddressBase;
-		}
-
-		inline void GetHashBucketAndPoolIndices(const void* InPtr, uint32& OutBucketIndex, UPTRINT& OutBucketCollision, uint32& OutPoolIndex) const
-		{
-			check((UPTRINT)InPtr >= AddressSpaceBase);
-			const UPTRINT Ptr = (UPTRINT)InPtr - AddressSpaceBase;
-			OutBucketCollision = Ptr >> HashKeyShift;
-			OutBucketIndex = uint32(OutBucketCollision & (MaxHashBuckets - 1));
-			OutPoolIndex = uint32((Ptr >> PtrToPoolPageBitShift) & PoolMask);
-		}
-
-		UE_FORCEINLINE_HINT uint64 GetMaxHashBuckets() const
-		{
-			return MaxHashBuckets;
-		}
-
-	private:
-		/** Shift to apply to a pointer to get the reference from the indirect tables */
-		uint64 PtrToPoolPageBitShift;
-
-		/** Shift required to get required hash table key. */
-		uint64 HashKeyShift;
-
-		/** Used to mask off the bits that have been used to lookup the indirect table */
-		uint64 PoolMask;
-
-		// PageSize dependent constants
-		uint64 MaxHashBuckets;
-
-		// Base address for any virtual allocations. Can be non 0 on some platforms
-		uint64 AddressSpaceBase;
-	};
+	// Shared with the platform heaps that map an allocation's base address to their own book keeping record.
+	using FPtrToPoolMapping = UE::Memory::FPtrToPoolMapping;
 
 private:
 	struct FBundle
@@ -303,6 +249,64 @@ private:
 protected:
 	struct FFreeBlockList
 	{
+		template <class T>
+		void* TryMalloc(uint32 InPoolIndex, T& InGlobalRecycler)
+		{
+			if (LIKELY(PartialBundle.Head))
+			{
+				return PartialBundle.PopHead();
+			}
+
+			if (LIKELY(FullBundle.Head))
+			{
+				PartialBundle = FullBundle;
+				FullBundle.Reset();
+				return PartialBundle.PopHead();
+			}
+
+			// Pop bundles from different recycler slots to reduce thread contention
+			const uint32 StartHint = (uint32)((uintptr_t)this / 65536);
+			if (FBundleNode* BundleHead = InGlobalRecycler.PopBundle(InPoolIndex, StartHint))
+			{
+				PartialBundle.Head = BundleHead;
+				PartialBundle.Count = (uint32)BundleHead->Count;
+				return PartialBundle.PopHead();
+			}
+
+			return nullptr;
+		}
+
+		// Returns nullptr if the bin was absorbed by the cache or the head of a bundle that the caller must release back to the pool when both the TLS slots and the global recycler are full.
+		template <class T>
+		FBundleNode* TryFree(void* InPtr, T& InGlobalRecycler, uint32 InPoolIndex, uint32 InBinSize)
+		{
+			checkSlow(InPtr);
+
+			FBundleNode* Overflow = nullptr;
+
+			// if PartialBundle is full now
+			if (UNLIKELY((PartialBundle.Count >= (uint32)GMallocBinnedBundleCount) | (PartialBundle.Count * InBinSize >= (uint32)GMallocBinnedBundleSize)))
+			{
+				if (FullBundle.Head)
+				{
+					// if FullBundle exists try to push it into the recycler
+					FullBundle.Head->Count = FullBundle.Count;
+					const uint32 StartHint = (uint32)((uintptr_t)this / 65536);
+					if (!InGlobalRecycler.PushBundle(InPoolIndex, FullBundle.Head, StartHint))
+					{
+						Overflow = FullBundle.Head;
+					}
+					FullBundle.Reset();
+				}
+				// promote PartialBundle to FullBundle since it is full
+				FullBundle = PartialBundle;
+				PartialBundle.Reset();
+			}
+
+			PartialBundle.PushHead((FBundleNode*)InPtr);
+			return Overflow;
+		}
+
 		// return true if we actually pushed it
 		inline bool PushToFront(void* InPtr, uint32 InPoolIndex, uint32 InBinSize)
 		{
@@ -462,6 +466,7 @@ protected:
 #endif
 };
 
+// Any allocator class inherited from this CANNOT be declared final!!! It will prevent allocator swapping to crash malloc on crash
 template <class AllocType, int NumSmallPools, int MaxSmallPoolSize>
 class TMallocBinnedCommon : public FMallocBinnedCommonBase
 {
@@ -616,6 +621,19 @@ protected:
 			return FreeLists[InPoolIndex].ObtainPartial(InPoolIndex, InGlobalRecycler);
 		}
 
+		template <class T>
+		UE_FORCEINLINE_HINT void* TryMalloc(uint32 InPoolIndex, T& InGlobalRecycler)
+		{
+			return FreeLists[InPoolIndex].TryMalloc(InPoolIndex, InGlobalRecycler);
+		}
+
+		// Returns an overflow bundle node (which the caller must release back to the pool) if both the TLS slots and global recycler are full.
+		template <class T>
+		UE_FORCEINLINE_HINT FBundleNode* TryFree(void* InPtr, T& InGlobalRecycler, uint32 InPoolIndex, uint32 InBinSize)
+		{
+			return FreeLists[InPoolIndex].TryFree(InPtr, InGlobalRecycler, InPoolIndex, InBinSize);
+		}
+
 		FBundleNode* PopBundles(uint32 InPoolIndex)
 		{
 			return FreeLists[InPoolIndex].PopBundles(InPoolIndex);
@@ -648,15 +666,16 @@ protected:
 			return true;
 		}
 
+	private:
+		uint64 MemoryTrimEpoch = 0;
+		UE::FWordMutex Mutex;
+		bool bLockedByOwnerThread = false;
+		FFreeBlockList FreeLists[NUM_SMALL_POOLS];
+
 #if UE_MBC_ALLOCATOR_STATS
 	public:
 		int64 AllocatedMemory = 0;
 #endif
-	private:
-		UE::FWordMutex Mutex;
-		uint64 MemoryTrimEpoch = 0;
-		FFreeBlockList FreeLists[NUM_SMALL_POOLS];
-		bool bLockedByOwnerThread = false;
 	};
 
 	struct Internal
