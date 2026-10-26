@@ -18,7 +18,7 @@ THIRD_PARTY_INCLUDES_END
 
 DECLARE_LOG_CATEGORY_EXTERN(LogGDKSaveGame, Log, All);
 
-class FGDKSaveGameSystem : public FBaseAsyncSaveGameSystem
+class FGDKSaveGameSystem : public FBaseAsyncSaveGameSystem, public TSharedFromThis<FGDKSaveGameSystem>
 {
 public:
 	UE_API FGDKSaveGameSystem();
@@ -41,6 +41,9 @@ public:
 	/** Override as the custom queuing breaks the default implementation and is unnecessary */
 	UE_API virtual void LoadGameIfExistsAsync(bool bAttemptToUseUI, const TCHAR* Name, FPlatformUserId PlatformUserId, FSaveGameAsyncLoadCompleteCallback Callback) override;
 
+
+	/** Must be called before the system is released. Stops listening for user and resume events, closes the providers and lets queued tasks finish. Queued tasks keep the system alive after this */
+	UE_API void Shutdown();
 
 	/** Debugging helper functions */
 	UE_API void DebugListSavesForAllUsers();
@@ -66,6 +69,10 @@ private:
 	XTaskQueueRegistrationToken UserChangeCallbackToken;
 	UE_API void OnUserChange(XUserLocalId UserLocalId, XUserChangeEvent Event);
 
+	// set first thing in Shutdown. Queued tasks check it so they finish quickly instead of using the GDK while it is torn down
+	std::atomic<bool> bIsShutdown = false;
+	UE_API bool IsRuntimeUsable() const;
+
 	// resume from suspend callback - the providers expire while suspended, so close and recreate them
 	FDelegateHandle ResumeHandle;
 	UE_API void OnApplicationResumed();
@@ -90,6 +97,9 @@ private:
 
 	// get a provider for the user's save provider
 	UE_API XGameSaveProviderHandle GetProviderForUserId(FPlatformUserId UserId);
+
+	// close every cached provider. Only safe when nothing else is using the map
+	UE_API void CloseAllProviders();
 
 	// cache the save providers for each user
 	TMap<FGDKUserHandle, XGameSaveProviderHandle> PerUserSaveProviders;

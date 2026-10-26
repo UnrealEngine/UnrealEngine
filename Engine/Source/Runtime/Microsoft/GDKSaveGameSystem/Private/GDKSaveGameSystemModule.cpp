@@ -10,7 +10,7 @@ class FGDKSaveGameSystemModule : public ISaveGameSystemModule
 public:
 #if WITH_GRDK
 	std::atomic<bool> bWantSystemCreation;
-	TUniquePtr<FGDKSaveGameSystem> SaveGameSystem;
+	TSharedPtr<FGDKSaveGameSystem> SaveGameSystem;
 
 	FGDKSaveGameSystemModule()
 		: bWantSystemCreation(true)
@@ -29,7 +29,7 @@ public:
 
 	virtual void ShutdownModule() override
 	{
-		SaveGameSystem.Reset();
+		ResetSaveGameSystem();
 
 #if WITH_EDITOR
 		if (IGDKRuntimeModule* GDKRuntime = IGDKRuntimeModule::TryGet())
@@ -51,7 +51,7 @@ public:
 		if (bWantSystemCreation)
 		{
 			bWantSystemCreation = false;
-			SaveGameSystem.Reset( new FGDKSaveGameSystem());
+			SaveGameSystem = MakeShared<FGDKSaveGameSystem>();
 		}
 
 		return SaveGameSystem.Get();
@@ -67,10 +67,20 @@ public:
 #if WITH_EDITOR
 	void OnTeardownForPIE()
 	{
-		SaveGameSystem.Reset();
+		ResetSaveGameSystem();
 		bWantSystemCreation = true;
 	}
 #endif
+
+	// queued tasks may keep the system alive for a little longer
+	void ResetSaveGameSystem()
+	{
+		if (SaveGameSystem.IsValid())
+		{
+			SaveGameSystem->Shutdown();
+			SaveGameSystem.Reset();
+		}
+	}
 
 
 

@@ -91,24 +91,66 @@ FGDKSaveGameSystem::FGDKSaveGameSystem()
 
 FGDKSaveGameSystem::~FGDKSaveGameSystem()
 {
-	GDK_SCOPE_NOT_TIME_SENSITIVE(); // (shutdown only) XUserUnregisterForChangeEvent & XGameSaveCloseProvider are not safe to call on a time-sensitive thread
+	// the module shuts us down before releasing us, and queued tasks hold a reference to us, so none can be running here
+	checkf(bIsShutdown, TEXT("FGDKSaveGameSystem must be shut down before it is released"));
+}
+
+void FGDKSaveGameSystem::Shutdown()
+{
+	if (bIsShutdown.exchange(true))
+	{
+		return;
+	}
+
+	GDK_SCOPE_NOT_TIME_SENSITIVE(); // XUserUnregisterForChangeEvent is not safe to call on a time-sensitive thread
 
 	FCoreDelegates::ApplicationHasEnteredForegroundDelegate.Remove(ResumeHandle);
 
 	XUserUnregisterForChangeEvent(UserChangeCallbackToken, true);
 
-	// queued tasks capture this pointer so give them some time to finish. Not using WaitForAsyncTask, as pumping messages during shutdown could run handlers in systems that are already destroyed
-	if (GGDKSaveGameShutdownWaitSeconds > 0.0f && FTaskGraphInterface::IsRunning()
-		&& !AsyncTaskPipe.WaitUntilEmpty(FTimespan::FromSeconds(GGDKSaveGameShutdownWaitSeconds)))
+	if (FTaskGraphInterface::IsRunning())
 	{
-		UE_LOGF(LogGDKSaveGame, Warning, "Timed out waiting for save game tasks to finish during shutdown");
-	}
+		// closing the providers on the pipe keeps all access to the map on the pipe, and means they are closed before the GDK is torn down
+		AsyncTaskPipe.Launch(UE_SOURCE_LOCATION,
+			[this, Self = AsShared()]
+			{
+				CloseAllProviders();
+			},
+			UE::Tasks::ETaskPriority::High
+		);
 
-	for (auto Itr : PerUserSaveProviders)
+		// queued tasks keep this alive, but give them some time to finish before the GDK is torn down. Not using WaitForAsyncTask, as pumping messages during shutdown could run handlers in systems that are already destroyed
+		if (GGDKSaveGameShutdownWaitSeconds > 0.0f
+			&& !AsyncTaskPipe.WaitUntilEmpty(FTimespan::FromSeconds(GGDKSaveGameShutdownWaitSeconds)))
+		{
+			UE_LOGF(LogGDKSaveGame, Warning, "Timed out waiting for save game tasks to finish during shutdown");
+		}
+	}
+	else
 	{
-		XGameSaveCloseProvider(Itr.Value);
+		// no tasks can be running without the task graph
+		CloseAllProviders();
+	}
+}
+
+void FGDKSaveGameSystem::CloseAllProviders()
+{
+	GDK_SCOPE_NOT_TIME_SENSITIVE(); // XGameSaveCloseProvider is not safe to call on a time-sensitive thread
+
+	// the providers are not valid once the GDK has been torn down
+	if (IGDKRuntimeModule::Get().IsAvailable())
+	{
+		for (auto Itr : PerUserSaveProviders)
+		{
+			XGameSaveCloseProvider(Itr.Value);
+		}
 	}
 	PerUserSaveProviders.Reset();
+}
+
+bool FGDKSaveGameSystem::IsRuntimeUsable() const
+{
+	return !bIsShutdown && IGDKRuntimeModule::Get().IsAvailable();
 }
 
 void FGDKSaveGameSystem::OnUserChange(XUserLocalId UserLocalId, XUserChangeEvent Event)
@@ -118,9 +160,15 @@ void FGDKSaveGameSystem::OnUserChange(XUserLocalId UserLocalId, XUserChangeEvent
 	{
 		// PerUserSaveProviders is only modified by tasks serialised on AsyncTaskPipe (the provider init continuation is a nested task of one), so this cannot race with the resume reset or an in-flight init
 		AsyncTaskPipe.Launch(UE_SOURCE_LOCATION,
-			[this, UserLocalId]
+			[this, Self = AsShared(), UserLocalId]
 			{
 				GDK_SCOPE_NOT_TIME_SENSITIVE(); // XUserFindUserByLocalId and XGameSaveCloseProvider are not safe to call on a time-sensitive thread
+
+				// the system may be shutting down or the GDK torn down while this was queued
+				if (!IsRuntimeUsable())
+				{
+					return;
+				}
 
 				FGDKUserHandle UserHandle;
 				XUserFindUserByLocalId(UserLocalId, UserHandle.GetInitReference());
@@ -140,8 +188,14 @@ void FGDKSaveGameSystem::OnApplicationResumed()
 {
 	// save providers expire when the game is suspended - close & reinitialize them
 	AsyncTaskPipe.Launch(UE_SOURCE_LOCATION,
-		[this]
+		[this, Self = AsShared()]
 		{
+			// the system may be shutting down or the GDK torn down while this was queued
+			if (!IsRuntimeUsable())
+			{
+				return;
+			}
+
 			for (auto Itr : PerUserSaveProviders)
 			{
 				XGameSaveCloseProvider(Itr.Value);
@@ -162,8 +216,14 @@ void FGDKSaveGameSystem::OnApplicationResumed()
 UE::Tasks::FTask FGDKSaveGameSystem::InitSaveGameProviderAsync(FPlatformUserId PlatformUserId)
 {
 	return AsyncTaskPipe.Launch(UE_SOURCE_LOCATION,
-		[this, PlatformUserId]
+		[this, Self = AsShared(), PlatformUserId]
 		{
+			// the system may be shutting down or the GDK torn down while this was queued
+			if (!IsRuntimeUsable())
+			{
+				return;
+			}
+
 #if !UE_BUILD_SHIPPING
 			// leaving the provider null makes every save operation report not-found, which is the
 			// existing behaviour when no provider could be created
@@ -193,9 +253,10 @@ UE::Tasks::FTask FGDKSaveGameSystem::InitSaveGameProviderAsync(FPlatformUserId P
 
 				// add a nested task to initialize the provider. this may display on-screen UI items
 				// our task will not complete until the nested task has completed.
+				const double InitStartTime = FPlatformTime::Seconds();
 				AddNested( LaunchGDKTask( UE_SOURCE_LOCATION,
 					ProviderInitTaskMonitor,
-					[this, User, PrimaryServiceConfigId](XAsyncBlock* Block)
+					[this, Self, User, PrimaryServiceConfigId](XAsyncBlock* Block)
 					{
 						bool bSyncOnDemand = (GGDKSaveGameSyncOnDemand != 0);
 
@@ -205,16 +266,32 @@ UE::Tasks::FTask FGDKSaveGameSystem::InitSaveGameProviderAsync(FPlatformUserId P
 
 						return hResult;
 					},
-					[this, User](XAsyncBlock* Block)
+					[this, Self, User, InitStartTime](XAsyncBlock* Block)
 					{
 						XGameSaveProviderHandle NewProvider = nullptr;
+						// always fetch the result, even when shutting down, as that completes the async block
 						HRESULT hResult = XGameSaveInitializeProviderResult(Block, &NewProvider);
 						ProcessErrorCode(hResult, TEXT("InitializeProvider"));
+						UE_LOGF(LogGDKSaveGame, Log, "Finished initializing save provider for user %ls (result 0x%08X) after %.1fs", *LexToString(User), static_cast<uint32>(hResult), FPlatformTime::Seconds() - InitStartTime);
+
+						// shutting down, so nothing would close this provider later
+						if (!IsRuntimeUsable())
+						{
+							if (NewProvider != nullptr && IGDKRuntimeModule::Get().IsAvailable())
+							{
+								XGameSaveCloseProvider(NewProvider);
+							}
+							return hResult;
+						}
 
 						// if the user was asked to resolve a save (i.e. choose between one offline and a newer online one for example), and selected "Cancel" or "Choose Next Time"
 						// hResult will be E_GS_USER_CANCELED *and* we'll have a valid Provider representing the old/offline one. It's not possible to close the Provider and return null
 						// because otherwise the next time this is called we will get S_OK and the same Provider, with no resolve UI displayed until the application is restarted.
-						PerUserSaveProviders.Add(User, NewProvider);
+						// a failed init leaves no provider, and a null entry would only be closed (and logged as an error) later
+						if (NewProvider != nullptr)
+						{
+							PerUserSaveProviders.Add(User, NewProvider);
+						}
 
 						return hResult;
 					}
@@ -232,7 +309,7 @@ void FGDKSaveGameSystem::LoadGameIfExistsAsync(bool bAttemptToUseUI, const TCHAR
 
 XGameSaveProviderHandle FGDKSaveGameSystem::GetProviderForUserId(FPlatformUserId PlatformUserId)
 {
-	if (!IGDKRuntimeModule::Get().IsAvailable())
+	if (!IsRuntimeUsable())
 	{
 		return nullptr;
 	}
@@ -257,7 +334,7 @@ UE::Tasks::FTask FGDKSaveGameSystem::InternalGetSaveGameNamesAsync(FPlatformUser
 {
 	// start the enumeration operation on a background thread
 	return AsyncTaskPipe.Launch(UE_SOURCE_LOCATION,
-		[this, PlatformUserId, FoundSaves, Callback, OutResult]()
+		[this, Self = AsShared(), PlatformUserId, FoundSaves, Callback, OutResult]()
 		{
 			bool bSucceeded = false;
 
@@ -341,7 +418,7 @@ UE::Tasks::FTask FGDKSaveGameSystem::InternalDoesSaveGameExistAsync(const TCHAR*
 
 	// start the save operation on a background thread.
 	return AsyncTaskPipe.Launch(UE_SOURCE_LOCATION,		
-		[this, SlotName, PlatformUserId, Callback, OutResult]()
+		[this, Self = AsShared(), SlotName, PlatformUserId, Callback, OutResult]()
 		{
 			ESaveExistsResult Result = ESaveExistsResult::UnspecifiedError;
 
@@ -396,7 +473,7 @@ UE::Tasks::FTask FGDKSaveGameSystem::InternalSaveGameAsync(bool bAttemptToUseUI,
 
 	// start the save operation on a background thread.
 	return AsyncTaskPipe.Launch(UE_SOURCE_LOCATION,
-		[this, SlotName, PlatformUserId, Data, Callback, OutResult]()
+		[this, Self = AsShared(), SlotName, PlatformUserId, Data, Callback, OutResult]()
 		{
 			bool bSucceeded = false;
 
@@ -472,7 +549,7 @@ UE::Tasks::FTask FGDKSaveGameSystem::InternalLoadGameAsync(bool bAttemptToUseUI,
 
 	// start the save operation on a background thread.
 	return AsyncTaskPipe.Launch(UE_SOURCE_LOCATION,
-		[this, SlotName, PlatformUserId, Data, Callback, OutResult]()
+		[this, Self = AsShared(), SlotName, PlatformUserId, Data, Callback, OutResult]()
 		{
 			bool bSucceeded = false;
 
@@ -554,7 +631,7 @@ UE::Tasks::FTask FGDKSaveGameSystem::InternalDeleteGameAsync(bool bAttemptToUseU
 
 	// start the delete operation on a background thread.
 	return AsyncTaskPipe.Launch(UE_SOURCE_LOCATION,
-		[this, SlotName, PlatformUserId, Callback, OutResult]()
+		[this, Self = AsShared(), SlotName, PlatformUserId, Callback, OutResult]()
 		{
 			bool bSucceeded = false;
 
@@ -648,7 +725,7 @@ void FGDKSaveGameSystem::InitAsync(bool bAttemptToUseUI, FPlatformUserId Platfor
 {
 	// start the init operation on a background thread
 	AsyncTaskPipe.Launch(UE_SOURCE_LOCATION,
-		[this, PlatformUserId, Callback]
+		[this, Self = AsShared(), PlatformUserId, Callback]
 		{
 			// get the save provider handle
 			XGameSaveProviderHandle Provider = GetProviderForUserId(PlatformUserId);
