@@ -3,9 +3,9 @@
 #pragma once
 
 #include "Concepts/DerivedFrom.h"
-#include "Containers/StringView.h"
 #include "Containers/Ticker.h"
 #include "Containers/UnrealString.h"
+#include "Internationalization/Text.h"
 #include "Templates/Function.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/StrongObjectPtr.h"
@@ -46,12 +46,41 @@ namespace UE::AsyncFunctionResult
 		return Result;
 	}
 
-	/// Returns the error of an operation that failed: "<FunctionName>: <FailReason>", or
-	/// "<FunctionName>: the operation failed; see the log for details." when FailReason is empty.
-	UE_API FString FormatFailure(const TCHAR* FunctionName, FStringView FailReason = {});
+	/// The error of an operation that failed without giving a reason.
+	UE_API extern const FString GenericError;
 
-	/// Returns the error of an operation that was canceled: "<FunctionName>: the operation was canceled."
-	UE_API FString FormatCanceled(const TCHAR* FunctionName);
+	/// The error of an operation that was canceled.
+	UE_API extern const FString CancelError;
+
+	/// Returns the error of an operation that failed for Reason, or GenericError when Reason is empty. The overloads
+	/// taking bCanceled return CancelError when it is true.
+	[[nodiscard]] inline const FString& MakeFailureError(const FString& Reason)
+	{
+		return Reason.IsEmpty() ? GenericError : Reason;
+	}
+
+	const FString& MakeFailureError(FString&& Reason) = delete;
+
+	[[nodiscard]] inline const FString& MakeFailureError(const FText& Reason)
+	{
+		return MakeFailureError(Reason.ToString());
+	}
+
+	const FString& MakeFailureError(FText&& Reason) = delete;
+
+	[[nodiscard]] inline const FString& MakeFailureError(bool bCanceled, const FString& Reason)
+	{
+		return bCanceled ? CancelError : MakeFailureError(Reason);
+	}
+
+	const FString& MakeFailureError(bool bCanceled, FString&& Reason) = delete;
+
+	[[nodiscard]] inline const FString& MakeFailureError(bool bCanceled, const FText& Reason)
+	{
+		return MakeFailureError(bCanceled, Reason.ToString());
+	}
+
+	const FString& MakeFailureError(bool bCanceled, FText&& Reason) = delete;
 }
 
 #undef UE_API

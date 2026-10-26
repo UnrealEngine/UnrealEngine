@@ -29,6 +29,64 @@ void FAsyncFunctionResultUtilsSpec::Define()
 				});
 		});
 
+	Describe(TEXT("MakeFailureError"), [this]()
+		{
+			It(TEXT("returns the reason of a failure."), [this]()
+				{
+					const FText Reason = FText::AsCultureInvariant(TEXT("Disk full."));
+					TestEqual(TEXT("Error"), UE::AsyncFunctionResult::MakeFailureError(false, Reason), FString(TEXT("Disk full.")));
+				});
+
+			It(TEXT("returns GenericError for a failure without a reason."), [this]()
+				{
+					TestEqual(TEXT("Error"),
+						UE::AsyncFunctionResult::MakeFailureError(false, FText::GetEmpty()),
+						UE::AsyncFunctionResult::GenericError);
+				});
+
+			It(TEXT("returns CancelError for a cancellation, whatever the reason."), [this]()
+				{
+					const FText Reason = FText::AsCultureInvariant(TEXT("Disk full."));
+					TestEqual(TEXT("Error"), UE::AsyncFunctionResult::MakeFailureError(true, Reason), UE::AsyncFunctionResult::CancelError);
+				});
+
+			It(TEXT("returns the reason of a failure that cannot be canceled."), [this]()
+				{
+					const FText Reason = FText::AsCultureInvariant(TEXT("Disk full."));
+					TestEqual(TEXT("Error"), UE::AsyncFunctionResult::MakeFailureError(Reason), FString(TEXT("Disk full.")));
+				});
+
+			It(TEXT("returns GenericError for a failure that cannot be canceled and has an empty string reason."), [this]()
+				{
+					const FString Reason;
+					TestEqual(TEXT("Error"), UE::AsyncFunctionResult::MakeFailureError(Reason), UE::AsyncFunctionResult::GenericError);
+				});
+
+			It(TEXT("returns the string reason of a failure that cannot be canceled."), [this]()
+				{
+					const FString Reason(TEXT("Disk full."));
+					TestEqual(TEXT("Error"), UE::AsyncFunctionResult::MakeFailureError(Reason), Reason);
+				});
+
+			It(TEXT("returns the reason of a failure given as a string."), [this]()
+				{
+					const FString Reason(TEXT("Disk full."));
+					TestEqual(TEXT("Error"), UE::AsyncFunctionResult::MakeFailureError(false, Reason), Reason);
+				});
+
+			It(TEXT("returns GenericError for a failure with an empty string reason."), [this]()
+				{
+					const FString Reason;
+					TestEqual(TEXT("Error"), UE::AsyncFunctionResult::MakeFailureError(false, Reason), UE::AsyncFunctionResult::GenericError);
+				});
+
+			It(TEXT("returns CancelError for a cancellation with a string reason."), [this]()
+				{
+					const FString Reason(TEXT("Disk full."));
+					TestEqual(TEXT("Error"), UE::AsyncFunctionResult::MakeFailureError(true, Reason), UE::AsyncFunctionResult::CancelError);
+				});
+		});
+
 	Describe(TEXT("RunOnNextTick"), [this]()
 		{
 			It(TEXT("runs the function on the next core tick, not before, and lets it complete the result."), [this]()
@@ -66,44 +124,6 @@ void FAsyncFunctionResultUtilsSpec::Define()
 					{
 						TestTrue(TEXT("Completes later"), Held->SetCompleted());
 					}
-				});
-		});
-
-	Describe(TEXT("FormatFailure"), [this]()
-		{
-			It(TEXT("gives the reason after the function name."), [this]()
-				{
-					TestEqual(TEXT("Reason"),
-						UE::AsyncFunctionResult::FormatFailure(TEXT("Tool"), TEXT("no such file")),
-						FString(TEXT("Tool: no such file")));
-				});
-
-			It(TEXT("gives the whole reason when it is a view into a longer string."), [this]()
-				{
-					const FStringView Reason = FStringView(TEXT("no such file; trailing text")).Left(12);
-					TestEqual(TEXT("ViewReason"),
-						UE::AsyncFunctionResult::FormatFailure(TEXT("Tool"), Reason),
-						FString(TEXT("Tool: no such file")));
-				});
-
-			It(TEXT("points at the log when there is no reason."), [this]()
-				{
-					TestEqual(TEXT("NoReason"),
-						UE::AsyncFunctionResult::FormatFailure(TEXT("Tool")),
-						FString(TEXT("Tool: the operation failed; see the log for details.")));
-					TestEqual(TEXT("EmptyReason"),
-						UE::AsyncFunctionResult::FormatFailure(TEXT("Tool"), FString()),
-						FString(TEXT("Tool: the operation failed; see the log for details.")));
-				});
-		});
-
-	Describe(TEXT("FormatCanceled"), [this]()
-		{
-			It(TEXT("says the operation was canceled."), [this]()
-				{
-					TestEqual(TEXT("Canceled"),
-						UE::AsyncFunctionResult::FormatCanceled(TEXT("Tool")),
-						FString(TEXT("Tool: the operation was canceled.")));
 				});
 		});
 }
