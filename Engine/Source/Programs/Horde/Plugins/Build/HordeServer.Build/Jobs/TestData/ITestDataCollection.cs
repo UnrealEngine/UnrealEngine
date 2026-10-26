@@ -281,11 +281,20 @@ namespace HordeServer.Jobs.TestData
 		Task<IReadOnlyList<ITestAudit>> FindTestAuditsAsync(TestId[] testIds, DateTime? minCreateTime = null, CancellationToken cancellationToken = default);
 
 		/// <summary>
-		/// Find audits related to tests with notification workflow
+		/// Find the active audits with a notification workflow, or following the workflows of their team
 		/// </summary>
 		/// <param name="cancellationToken"></param>
 		/// <returns></returns>
 		Task<IReadOnlyList<ITestAudit>> FindTestWithAuditNotificationWorkflowAsync(CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Remove the notification workflow of a stream from the active audit of a test, as a new audit row by the system user archiving the previous one
+		/// </summary>
+		/// <param name="testId">The test</param>
+		/// <param name="streamId">The stream</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>The active audit, or null if there is none</returns>
+		Task<ITestAudit?> RemoveTestAuditNotificationAsync(TestId testId, StreamId streamId, CancellationToken cancellationToken = default);
 
 		/// <summary>
 		/// Get the logger for the specified test id
@@ -386,6 +395,68 @@ namespace HordeServer.Jobs.TestData
 		IAuditLogChannel<TestIssueId> GetTestIssueLogger(TestIssueId issueId);
 
 		/// <summary>
+		/// Register a test team
+		/// </summary>
+		/// <param name="options">The team options</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>The new team</returns>
+		/// <exception cref="InvalidOperationException">The name is already registered</exception>
+		/// <exception cref="ArgumentException">The options are invalid</exception>
+		Task<ITestTeam> RegisterTestTeamAsync(TestTeamOptions options, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Update a registered test team
+		/// </summary>
+		/// <param name="id">The team id</param>
+		/// <param name="options">The team options</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>The updated team, or null if it does not exist</returns>
+		/// <exception cref="InvalidOperationException">The name is already registered</exception>
+		/// <exception cref="ArgumentException">The options are invalid</exception>
+		Task<ITestTeam?> UpdateTestTeamAsync(TestTeamId id, TestTeamOptions options, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Find registered test teams
+		/// </summary>
+		/// <param name="ids">Optional team ids to match</param>
+		/// <param name="names">Optional team names to match (case-insensitive)</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		Task<IReadOnlyList<ITestTeam>> FindTestTeamsAsync(TestTeamId[]? ids = null, string[]? names = null, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Delete a registered test team, the tests keep their team text
+		/// </summary>
+		/// <param name="id">The team id</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>The deleted team, or null if it does not exist</returns>
+		Task<ITestTeam?> DeleteTestTeamAsync(TestTeamId id, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Get the logger for the specified test team
+		/// </summary>
+		/// <param name="teamId"></param>
+		/// <returns></returns>
+		IAuditLogChannel<TestTeamId> GetTestTeamLogger(TestTeamId teamId);
+
+		/// <summary>
+		/// Remove the workflow of a stream from a team
+		/// </summary>
+		/// <param name="teamId">The team id</param>
+		/// <param name="streamId">The stream</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>The updated team, or null if it does not exist</returns>
+		Task<ITestTeam?> RemoveTestTeamWorkflowAsync(TestTeamId teamId, StreamId streamId, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Remove the teams no test name resolves to, keeping the ones registered or updated after the cutoff
+		/// </summary>
+		/// <param name="expireTime">The cutoff, a team updated after it is kept</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		Task ExpireTestTeamsAsync(DateTime expireTime, CancellationToken cancellationToken = default);
+
+		/// <summary>
 		/// Prune test data from collection
 		/// </summary>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
@@ -438,6 +509,16 @@ namespace HordeServer.Jobs.TestData
 		public bool? IsUnderAudit {  get; set; }
 
 		/// <summary>
+		/// Whether the test takes its notification workflows from the team it resolves to
+		/// </summary>
+		public bool FollowTeamNotifications { get; set; }
+
+		/// <summary>
+		/// The streams in which the test health notifications are muted
+		/// </summary>
+		public List<StreamId>? MutedNotificationStreams { get; set; }
+
+		/// <summary>
 		/// The owners of the related test
 		/// </summary>
 		public List<UserId>? Owners { get; set; }
@@ -476,6 +557,57 @@ namespace HordeServer.Jobs.TestData
 		/// The notes associated with the test audit
 		/// </summary>
 		public string? Notes { get; set; }
+	}
+
+	/// <summary>
+	/// The test team options
+	/// </summary>
+	public class TestTeamOptions
+	{
+		/// <summary>
+		/// The team name
+		/// </summary>
+		public string Name { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The other names resolving to the team
+		/// </summary>
+		public List<string>? Aliases { get; set; }
+
+		/// <summary>
+		/// The team category
+		/// </summary>
+		public string? Category { get; set; }
+
+		/// <summary>
+		/// The team channel
+		/// </summary>
+		public string? Channel { get; set; }
+
+		/// <summary>
+		/// The team notification channel
+		/// </summary>
+		public string? NotificationChannel { get; set; }
+
+		/// <summary>
+		/// The owners of the team
+		/// </summary>
+		public List<UserId>? Owners { get; set; }
+
+		/// <summary>
+		/// The members of the team
+		/// </summary>
+		public List<UserId>? Members { get; set; }
+
+		/// <summary>
+		/// The workflows of the team, at most one per stream
+		/// </summary>
+		public List<TestNotificationSettingsOptions>? Workflows { get; set; }
+
+		/// <summary>
+		/// The team color as #rrggbb
+		/// </summary>
+		public string? Color { get; set; }
 	}
 
 	/// <summary>

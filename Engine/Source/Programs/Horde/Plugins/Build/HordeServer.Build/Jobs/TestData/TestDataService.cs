@@ -479,5 +479,61 @@ namespace HordeServer.Jobs.TestData
 		{
 			return _testDataV2.GetTestIssueLogger(issueId);
 		}
+
+		/// <summary>
+		/// Register a test team
+		/// </summary>
+		/// <param name="options"></param>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		public async Task<ITestTeam> RegisterTestTeamAsync(TestTeamOptions options, CancellationToken cancellationToken = default)
+		{
+			return await _testDataV2.RegisterTestTeamAsync(options, cancellationToken);
+		}
+
+		/// <summary>
+		/// Update a registered test team
+		/// </summary>
+		/// <param name="id"></param>
+		/// <param name="options"></param>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		public async Task<ITestTeam?> UpdateTestTeamAsync(TestTeamId id, TestTeamOptions options, CancellationToken cancellationToken = default)
+		{
+			return await _testDataV2.UpdateTestTeamAsync(id, options, cancellationToken);
+		}
+
+		/// <summary>
+		/// Find registered test teams
+		/// </summary>
+		/// <param name="ids"></param>
+		/// <param name="names"></param>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		public async Task<IReadOnlyList<ITestTeam>> FindTestTeamsAsync(TestTeamId[]? ids = null, string[]? names = null, CancellationToken cancellationToken = default)
+		{
+			return await _testDataV2.FindTestTeamsAsync(ids, names, cancellationToken);
+		}
+
+		/// <summary>
+		/// Delete a registered test team
+		/// </summary>
+		/// <param name="id"></param>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		public async Task<ITestTeam?> DeleteTestTeamAsync(TestTeamId id, CancellationToken cancellationToken = default)
+		{
+			return await _testDataV2.DeleteTestTeamAsync(id, cancellationToken);
+		}
+
+		/// <summary>
+		/// Get the logger for the specified test team id
+		/// </summary>
+		/// <param name="teamId"></param>
+		/// <returns></returns>
+		public IAuditLogChannel<TestTeamId> GetTestTeamLogger(TestTeamId teamId)
+		{
+			return _testDataV2.GetTestTeamLogger(teamId);
+		}
 	}
 }

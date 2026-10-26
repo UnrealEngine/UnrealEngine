@@ -16,6 +16,7 @@ using HordeServer.Jobs;
 using HordeServer.Jobs.TestData;
 using HordeServer.Logs;
 using HordeServer.Projects;
+using HordeServer.Auditing;
 using HordeServer.Server;
 using HordeServer.Streams;
 using HordeServer.Users;
@@ -24,6 +25,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
+using MongoDB.Driver;
 using Moq;
 
 namespace HordeServer.Tests.Jobs.TestData
@@ -965,6 +967,436 @@ namespace HordeServer.Tests.Jobs.TestData
 			Assert.AreEqual(1, result.Value.Count);
 			Assert.AreEqual(false, result.Value[0].IsHealthy);
 			Assert.AreEqual("Unstable[3 stars]", result.Value[0].State);
+		}
+
+		// A different key tag ingests different tests
+		async Task IngestTeamTestDataAsync(int change = 105, string keyTag = "", Func<string, string>? transform = null)
+		{
+			IJob job = CreateJob(_mainStreamId, change, "Test Build", _graph);
+			await TestDataCollectionV2.AddAsync(job, job.Batches[0].Steps[0], ParseTestDataItems(_sessionTestDataV2Lines4, json =>
+			{
+				json = json.Replace("\"key\": \"UE.Automation(", $"\"key\": \"UE{keyTag}.Automation(", StringComparison.Ordinal);
+				return transform is null ? json : transform(json);
+			}));
+		}
+
+		async Task<List<GetTestNameResponse>> GetMainStreamTestsAsync()
+		{
+			ActionResult<List<GetTestSessionStreamResponse>> result = await TestDataController.GetTestStreamsV2Async(new GetStreamTestsRequest() { StreamIds = [_mainStreamId.ToString()] });
+			return result.Value!.SelectMany(s => s.Tests).ToList();
+		}
+
+		async Task<GetTestTeamResponse> RegisterTeamAsync(AddTestTeamRequest request)
+		{
+			ActionResult<GetTestTeamResponse> result = await TestDataController.AddTestTeamAsync(request);
+			Assert.IsNotNull(result.Value, (result.Result as ObjectResult)?.Value?.ToString());
+			return result.Value;
+		}
+
+		[TestMethod]
+		public async Task TestTeamUpdateKeepsOwnersAsync()
+		{
+			IUser coOwner = await UserCollection.FindOrAddUserByLoginAsync("CoOwner");
+			GetTestTeamResponse team = await RegisterTeamAsync(new AddTestTeamRequest() { Name = "UE", Owners = [coOwner.Id.ToString()] });
+			Assert.AreEqual(2, team.Owners!.Count);
+
+			GetTestTeamResponse updated = await RegisterTeamAsync(new AddTestTeamRequest() { Id = team.Id, Name = "UE2" });
+			CollectionAssert.AreEquivalent(team.Owners, updated.Owners);
+		}
+
+		[TestMethod]
+		public async Task TestTeamRequiresWritePermissionAsync()
+		{
+			GetTestTeamResponse team = await RegisterTeamAsync(new AddTestTeamRequest() { Name = "UE" });
+
+			// No admin claim nor TestHealthWrite
+			TestDataController other = await CreateNonAdminControllerAsync("OtherUser");
+			Assert.IsInstanceOfType<ForbidResult>((await other.AddTestTeamAsync(new AddTestTeamRequest() { Id = team.Id, Name = "Renamed" })).Result);
+			Assert.IsInstanceOfType<ForbidResult>(await other.DeleteTestTeamAsync(team.Id));
+
+			IUser ownerUser = await UserCollection.FindOrAddUserByLoginAsync("TeamOwner");
+			GetTestTeamResponse owned = await RegisterTeamAsync(new AddTestTeamRequest() { Name = "Owned", Owners = [ownerUser.Id.ToString()] });
+			TestDataController owner = await CreateNonAdminControllerAsync("TeamOwner");
+			Assert.AreEqual("Renamed", (await owner.AddTestTeamAsync(new AddTestTeamRequest() { Id = owned.Id, Name = "Renamed", Owners = owned.Owners })).Value!.Name);
+			Assert.IsInstanceOfType<OkResult>(await owner.DeleteTestTeamAsync(owned.Id));
+		}
+
+		[TestMethod]
+		public async Task TestTeamUserIdsValidationAsync()
+		{
+			IUser user = await UserCollection.FindOrAddUserByLoginAsync("KnownUser");
+			string unknownUser = ObjectId.GenerateNewId().ToString();
+
+			Assert.IsInstanceOfType<BadRequestObjectResult>((await TestDataController.AddTestTeamAsync(new AddTestTeamRequest() { Name = "A", Owners = ["not-a-user"] })).Result);
+			Assert.IsInstanceOfType<BadRequestObjectResult>((await TestDataController.AddTestTeamAsync(new AddTestTeamRequest() { Name = "A", Members = ["not-a-user"] })).Result);
+			Assert.IsInstanceOfType<BadRequestObjectResult>((await TestDataController.AddTestTeamAsync(new AddTestTeamRequest() { Name = "A", Owners = [unknownUser] })).Result);
+
+			// Unknown members are not checked, only the owners must exist
+			GetTestTeamResponse team = await RegisterTeamAsync(new AddTestTeamRequest() { Name = "A", Owners = [user.Id.ToString()], Members = [unknownUser] });
+			Assert.AreEqual(2, team.Owners!.Count);
+
+			Assert.IsInstanceOfType<BadRequestObjectResult>((await TestDataController.AddTestTeamAsync(new AddTestTeamRequest() { Id = team.Id, Name = "A", Owners = [unknownUser] })).Result);
+		}
+
+		[TestMethod]
+		public async Task TestTeamCreatorOwnsAndCanLeaveAsync()
+		{
+			TestDataController creator = await CreateNonAdminControllerAsync("Creator");
+			string creatorId = creator.HttpContext.User.GetUserId()!.Value.ToString();
+			GetTestTeamResponse team = (await creator.AddTestTeamAsync(new AddTestTeamRequest() { Name = "Mine" })).Value!;
+			CollectionAssert.AreEqual(new List<string>([creatorId]), team.Owners);
+
+			GetTestTeamResponse same = (await creator.AddTestTeamAsync(new AddTestTeamRequest() { Id = team.Id, Name = "Mine", Owners = [] })).Value!;
+			CollectionAssert.AreEqual(team.Owners, same.Owners);
+
+			IUser other = await UserCollection.FindOrAddUserByLoginAsync("Other");
+			team = (await creator.AddTestTeamAsync(new AddTestTeamRequest() { Id = team.Id, Name = "Mine", Owners = [creatorId, other.Id.ToString()] })).Value!;
+			team = (await creator.AddTestTeamAsync(new AddTestTeamRequest() { Id = team.Id, Name = "Mine", Owners = [other.Id.ToString()] })).Value!;
+			CollectionAssert.AreEqual(new List<string>([other.Id.ToString()]), team.Owners);
+
+			Assert.IsInstanceOfType<ForbidResult>(await creator.DeleteTestTeamAsync(team.Id));
+		}
+
+		private async Task<TestDataController> CreateNonAdminControllerAsync(string login)
+		{
+			IUser user = await UserCollection.FindOrAddUserByLoginAsync(login);
+			TestDataController controller = ActivatorUtilities.CreateInstance<TestDataController>(ServiceProvider);
+			controller.ControllerContext = new ControllerContext();
+			controller.ControllerContext.HttpContext = new DefaultHttpContext();
+			controller.ControllerContext.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(
+				new List<Claim> { new Claim(ClaimTypes.Name, login), new Claim(HordeClaimTypes.UserId, user.Id.ToString()) }, "TestAuthType"));
+			return controller;
+		}
+
+		[TestMethod]
+		public async Task TestTeamRegisterAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+			await IngestTeamTestDataAsync();
+			Assert.IsTrue((await GetMainStreamTestsAsync()).All(t => t.Team == "UE"));
+
+			GetTestTeamResponse team = await RegisterTeamAsync(new AddTestTeamRequest() { Name = " uE ", Aliases = ["Unreal", " unreal ", "ue", "  "] });
+			Assert.IsTrue(TestTeamId.TryParse(team.Id, out _));
+			Assert.AreEqual("uE", team.Name);
+			CollectionAssert.AreEqual(new List<string>(["Unreal"]), team.Aliases); // trimmed, deduplicated by key, never the name
+			Assert.IsNull(team.Category);
+			CollectionAssert.AreEqual(new List<string>([TestDataController.HttpContext.User.GetUserId()!.Value.ToString()]), team.Owners);
+			Assert.IsNull(team.Workflows);
+
+			// The tests keep their text, resolved by name or alias
+			Assert.IsTrue((await GetMainStreamTestsAsync()).All(t => t.Team == "UE"));
+			Assert.AreEqual(team.Id, (await TestDataCollectionV2.FindTestTeamsAsync(names: ["ue"])).Single().Id.ToString());
+			Assert.AreEqual(team.Id, (await TestDataCollectionV2.FindTestTeamsAsync(names: [" UNREAL"])).Single().Id.ToString());
+			Assert.AreEqual(0, (await TestDataCollectionV2.FindTestTeamsAsync(names: ["Other"])).Count);
+
+			// Unique across teams ignoring case, the conflict names the holder
+			async Task<string> ConflictMessageAsync(AddTestTeamRequest request)
+			{
+				ActionResult<GetTestTeamResponse> result = await TestDataController.AddTestTeamAsync(request);
+				Assert.IsInstanceOfType<ConflictObjectResult>(result.Result);
+				return (string)((ConflictObjectResult)result.Result!).Value!;
+			}
+			Assert.AreEqual("'UE' is already the name of team 'uE'.", await ConflictMessageAsync(new AddTestTeamRequest() { Name = "UE" }));
+			Assert.AreEqual("'unreal' is already an alias of team 'uE'.", await ConflictMessageAsync(new AddTestTeamRequest() { Name = "unreal" }));
+			Assert.AreEqual("'Ue' is already the name of team 'uE'.", await ConflictMessageAsync(new AddTestTeamRequest() { Name = "Other", Aliases = ["Ue"] }));
+		}
+
+		[TestMethod]
+		public async Task TestTeamRenameAndDeleteAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+			await IngestTeamTestDataAsync();
+
+			GetTestTeamResponse team = await RegisterTeamAsync(new AddTestTeamRequest() { Name = "UE", Category = "  ", Owners = [], Color = "#AABBCC" });
+			Assert.IsNull(team.Category);
+			Assert.AreEqual(1, team.Owners!.Count); // the creator
+			Assert.AreEqual("#AABBCC", team.Color);
+
+			// A rename keeps the previous name as an alias, the other fields are replaced
+			GetTestTeamResponse renamed = await RegisterTeamAsync(new AddTestTeamRequest() { Id = team.Id, Name = "Unreal" });
+			Assert.AreEqual(team.Id, renamed.Id);
+			Assert.AreEqual("Unreal", renamed.Name);
+			CollectionAssert.AreEqual(new List<string>(["UE"]), renamed.Aliases);
+			Assert.IsNull(renamed.Color);
+			CollectionAssert.AreEqual(team.Owners, renamed.Owners); // never left without an owner
+			Assert.IsTrue((await GetMainStreamTestsAsync()).All(t => t.Team == "UE"));
+			Assert.AreEqual(team.Id, (await TestDataCollectionV2.FindTestTeamsAsync(names: ["ue"])).Single().Id.ToString());
+			Assert.AreEqual("'ue' is already an alias of team 'Unreal'.", (string)((ConflictObjectResult)(await TestDataController.AddTestTeamAsync(new AddTestTeamRequest() { Name = "ue" })).Result!).Value!);
+
+			// Renaming back swaps the alias, an explicit list drops it
+			renamed = await RegisterTeamAsync(new AddTestTeamRequest() { Id = team.Id, Name = "ue" });
+			CollectionAssert.AreEqual(new List<string>(["Unreal"]), renamed.Aliases);
+			renamed = await RegisterTeamAsync(new AddTestTeamRequest() { Id = team.Id, Name = "ue", Aliases = [] });
+			Assert.IsNull(renamed.Aliases);
+			Assert.AreEqual(0, (await TestDataCollectionV2.FindTestTeamsAsync(names: ["Unreal"])).Count);
+
+			// The team log streams like the test and issue ones
+			Assert.IsInstanceOfType<BadRequestObjectResult>(await TestDataController.GetTestTeamLogHistoryAsync("not-an-id"));
+			Assert.IsInstanceOfType<EmptyResult>(await TestDataController.GetTestTeamLogHistoryAsync(team.Id));
+
+			// Delete leaves the tests untouched
+			Assert.IsInstanceOfType<OkResult>(await TestDataController.DeleteTestTeamAsync(team.Id));
+			Assert.IsTrue((await GetMainStreamTestsAsync()).All(t => t.Team == "UE"));
+			Assert.AreEqual(0, (await TestDataController.GetTestTeamsAsync()).Value!.Count);
+			Assert.IsInstanceOfType<NotFoundObjectResult>(await TestDataController.DeleteTestTeamAsync(team.Id));
+		}
+
+		[TestMethod]
+		public async Task TestTeamValidationAsync()
+		{
+			string streamId = _mainStreamId.ToString();
+
+			Assert.IsInstanceOfType<BadRequestObjectResult>((await TestDataController.AddTestTeamAsync(new AddTestTeamRequest() { Name = "" })).Result);
+			Assert.IsInstanceOfType<BadRequestObjectResult>((await TestDataController.AddTestTeamAsync(new AddTestTeamRequest() { Name = "A", Color = "red" })).Result);
+			Assert.IsInstanceOfType<BadRequestObjectResult>((await TestDataController.AddTestTeamAsync(new AddTestTeamRequest() { Name = "A", Workflows = new() { { "unknown-stream", "test-workflow" } } })).Result);
+			Assert.IsInstanceOfType<BadRequestObjectResult>((await TestDataController.AddTestTeamAsync(new AddTestTeamRequest() { Name = "A", Workflows = new() { { streamId, "unknown-workflow" } } })).Result);
+
+			GetTestTeamResponse team = await RegisterTeamAsync(new AddTestTeamRequest() { Name = "A", Workflows = new() { { streamId, "test-workflow" }, { _releaseStreamId.ToString(), "test-workflow" } } });
+			Assert.AreEqual(2, team.Workflows!.Count);
+			Assert.AreEqual("test-workflow", team.Workflows[streamId]);
+		}
+
+		[TestMethod]
+		public async Task TestTeamIngestClearsMissingTeamAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+			await IngestTeamTestDataAsync();
+			Assert.IsTrue((await GetMainStreamTestsAsync()).All(t => t.Team == "UE"));
+
+			// the daily update window
+			IMongoCollection<BsonDocument> tests = ServiceProvider.GetRequiredService<IMongoService>().GetCollection<BsonDocument>("TestDataV2.TestNames");
+			await tests.UpdateManyAsync(FilterDefinition<BsonDocument>.Empty, Builders<BsonDocument>.Update.Set("s", DateTime.UtcNow.AddDays(-2)));
+
+			await IngestTeamTestDataAsync(106, "", json => json.Replace("\"team\": \"UE\"", "\"team\": \"\"", StringComparison.Ordinal));
+			Assert.IsTrue((await GetMainStreamTestsAsync()).All(t => String.IsNullOrEmpty(t.Team)));
+		}
+
+		[TestMethod]
+		public async Task TestTeamExpireAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+			GetTestTeamResponse referenced = await RegisterTeamAsync(new AddTestTeamRequest() { Name = "UE" });
+			GetTestTeamResponse viaAlias = await RegisterTeamAsync(new AddTestTeamRequest() { Name = "Other", Aliases = ["UEB"] });
+			GetTestTeamResponse unreferenced = await RegisterTeamAsync(new AddTestTeamRequest() { Name = "Unused" });
+			GetTestTeamResponse recent = await RegisterTeamAsync(new AddTestTeamRequest() { Name = "Recent" });
+			await IngestTeamTestDataAsync();
+			await IngestTeamTestDataAsync(106, "B", json => json.Replace("\"team\": \"UE\"", "\"team\": \"ueb \"", StringComparison.Ordinal));
+
+			// Past the cutoff, every team but the recent one is a candidate
+			IMongoService mongoService = ServiceProvider.GetRequiredService<IMongoService>();
+			IMongoCollection<BsonDocument> teams = mongoService.GetCollection<BsonDocument>("TestDataV2.TestTeams");
+			await teams.UpdateManyAsync(Builders<BsonDocument>.Filter.Ne("n", "Recent"), Builders<BsonDocument>.Update.Set("u", DateTime.UtcNow.AddDays(-2)));
+
+			await TestDataCollectionV2.ExpireTestTeamsAsync(DateTime.UtcNow.AddDays(-1));
+			List<string> remaining = (await TestDataController.GetTestTeamsAsync()).Value!.Select(t => t.Id).ToList();
+			CollectionAssert.AreEquivalent(new List<string>([referenced.Id, viaAlias.Id, recent.Id]), remaining);
+			Assert.IsFalse(remaining.Contains(unreferenced.Id));
+
+			// Once the test names are gone, only the recent team survives
+			await mongoService.GetCollection<BsonDocument>("TestDataV2.TestNames").DeleteManyAsync(FilterDefinition<BsonDocument>.Empty);
+			await TestDataCollectionV2.ExpireTestTeamsAsync(DateTime.UtcNow.AddDays(-1));
+			CollectionAssert.AreEqual(new List<string>([recent.Id]), (await TestDataController.GetTestTeamsAsync()).Value!.Select(t => t.Id).ToList());
+		}
+
+		[TestMethod]
+		public async Task TestTeamAuditPostAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+			await IngestTeamTestDataAsync();
+			string testId = (await GetMainStreamTestsAsync())[0].Id;
+
+			string stream = _mainStreamId.ToString();
+
+			// Team text stored as-is, a mute and a workflow for the same stream coexist
+			ActionResult<GetTestAuditResponse> first = await TestDataController.AddTestAuditV2Async(new AddTestAuditRequest() { TestId = testId, Team = "Team1", Intent = "intent", Notes = "notes", FollowTeamNotifications = true, Notifications = new() { { stream, "test-workflow" } }, MutedNotificationStreams = [stream, stream] });
+			Assert.AreEqual("Team1", first.Value!.Team);
+			Assert.IsTrue(first.Value.FollowTeamNotifications);
+			CollectionAssert.AreEqual(new List<string>([stream]), first.Value.MutedNotificationStreams);
+			Assert.AreEqual("test-workflow", first.Value.Notifications![stream]);
+			Assert.AreEqual("Team1", (await GetMainStreamTestsAsync()).Single(t => t.Id == testId).Team);
+
+			// Re-association archives the previous audit row, the new row carries only what the post sends
+			ActionResult<GetTestAuditResponse> second = await TestDataController.AddTestAuditV2Async(new AddTestAuditRequest() { TestId = testId, Team = "Team2", Intent = "intent", Notes = "notes" });
+			Assert.AreEqual("Team2", second.Value!.Team);
+			Assert.AreEqual("intent", second.Value.Intent);
+			Assert.AreEqual("notes", second.Value.Notes);
+			Assert.IsFalse(second.Value.FollowTeamNotifications);
+			Assert.IsNull(second.Value.MutedNotificationStreams);
+			Assert.AreEqual("Team2", (await GetMainStreamTestsAsync()).Single(t => t.Id == testId).Team);
+
+			List<GetTestAuditResponse> audits = (await TestDataController.GetTestAuditsV2Async(new GetTestAuditRequest() { TestIds = [testId] }, DateTimeOffset.UtcNow.AddHours(-1))).Value!;
+			Assert.AreEqual(2, audits.Count);
+
+			Assert.IsInstanceOfType<BadRequestObjectResult>((await TestDataController.AddTestAuditV2Async(new AddTestAuditRequest() { TestId = testId, MutedNotificationStreams = ["not a stream!"] })).Result);
+
+			// Muting and unmuting are both logged
+			IAuditLogChannel<TestId> log = TestDataCollectionV2.GetTestAuditLogger(TestId.Parse(testId));
+			await log.FlushAsync();
+			List<string> messages = new List<string>();
+			await foreach (IAuditLogMessage message in log.FindAsync())
+			{
+				messages.Add(message.Data);
+			}
+			Assert.AreEqual(2, messages.Count(m => m.Contains("muted for streams changed", StringComparison.Ordinal)));
+		}
+
+		// One test per scenario, so a single health tick covers them all
+		[TestMethod]
+		public async Task TestTeamHealthNotificationsAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+			string stream = _mainStreamId.ToString();
+			string userId = TestDataController.HttpContext.User.GetUserId()!.Value.ToString();
+			await RegisterTeamAsync(new AddTestTeamRequest() { Name = "UE", Aliases = ["Unreal Engine"], Owners = [userId], Workflows = new() { { stream, "test-workflow" } } });
+			await RegisterTeamAsync(new AddTestTeamRequest() { Name = "Core", Owners = [userId] });
+			await RegisterTeamAsync(new AddTestTeamRequest() { Name = "Rel", Owners = [userId], Workflows = new() { { _releaseStreamId.ToString(), "test-workflow" } } });
+			await RegisterTeamAsync(new AddTestTeamRequest() { Name = "Both", Owners = [userId], Workflows = new() { { stream, "test-workflow" }, { _releaseStreamId.ToString(), "test-workflow" } } });
+			GetTestTeamResponse stale = await RegisterTeamAsync(new AddTestTeamRequest() { Name = "Stale", Owners = [userId], Workflows = new() { { stream, "test-workflow" } } });
+
+			async Task<string> IngestUnhealthyTestAsync(string keyTag, string team)
+			{
+				string Transform(string json) => json
+					.Replace("\"key\": \"UE.Automation(", $"\"key\": \"UE{keyTag}.Automation(", StringComparison.Ordinal)
+					.Replace("\"team\": \"UE\"", $"\"team\": \"{team}\"", StringComparison.Ordinal);
+				(string key, BsonDocument)[] healthyItems = ParseTestDataItems(_sessionTestDataV2Lines4,
+					json => Transform(json.Replace("\"phasesTotalCount\": 3", "\"phasesTotalCount\": 21", StringComparison.Ordinal).Replace("\"phasesSucceededCount\": 2", "\"phasesSucceededCount\": 20", StringComparison.Ordinal)));
+				(string key, BsonDocument)[] brokenItems = ParseTestDataItems(_sessionTestDataV2Lines5,
+					json => Transform(json.Replace("\"RHI\": \"default\"", "\"RHI\": \"broken\"", StringComparison.Ordinal)));
+
+				HashSet<string> knownIds = (await GetMainStreamTestsAsync()).Select(t => t.Id).ToHashSet();
+				IJob healthyJob = CreateJob(_mainStreamId, 105, "Test Build", _graph);
+				await TestDataCollectionV2.AddAsync(healthyJob, healthyJob.Batches[0].Steps[0], healthyItems);
+				foreach (int change in new[] { 106, 107, 108 })
+				{
+					IJob brokenJob = CreateJob(_mainStreamId, change, "Test Build", _graph);
+					await TestDataCollectionV2.AddAsync(brokenJob, brokenJob.Batches[0].Steps[0], brokenItems);
+				}
+				return (await GetMainStreamTestsAsync()).Select(t => t.Id).Single(id => !knownIds.Contains(id));
+			}
+
+			string noAudit = await IngestUnhealthyTestAsync("A", "UE");
+			string notesOnly = await IngestUnhealthyTestAsync("B", "UE");
+			string following = await IngestUnhealthyTestAsync("C", "UE");
+			string followingWithOwner = await IngestUnhealthyTestAsync("D", "UE");
+			string followingAuditWins = await IngestUnhealthyTestAsync("E", "UE");
+			string followingOtherStream = await IngestUnhealthyTestAsync("F", "Rel");
+			string followingNoWorkflow = await IngestUnhealthyTestAsync("G", "Core");
+			string followingAlias = await IngestUnhealthyTestAsync("H", "unreal engine ");
+			string ownWorkflowNoOwners = await IngestUnhealthyTestAsync("I", "Core");
+			string followingUnderAudit = await IngestUnhealthyTestAsync("J", "UE");
+			string followingLoose = await IngestUnhealthyTestAsync("K", "Loose");
+			string ownWorkflowTeamHasOne = await IngestUnhealthyTestAsync("L", "UE");
+			string followingMuted = await IngestUnhealthyTestAsync("M", "UE");
+			string followingOtherStreamMuted = await IngestUnhealthyTestAsync("N", "Both");
+			string ownWorkflowMuted = await IngestUnhealthyTestAsync("O", "UE");
+			string followingStale1 = await IngestUnhealthyTestAsync("P", "Stale");
+			string followingStale2 = await IngestUnhealthyTestAsync("Q", "Stale");
+			string staleAuditWorkflow = await IngestUnhealthyTestAsync("R", "Loose");
+
+			await TestDataController.AddTestAuditV2Async(new AddTestAuditRequest() { TestId = notesOnly, Notes = "notes" });
+			await TestDataController.AddTestAuditV2Async(new AddTestAuditRequest() { TestId = following, FollowTeamNotifications = true });
+			await TestDataController.AddTestAuditV2Async(new AddTestAuditRequest() { TestId = followingWithOwner, FollowTeamNotifications = true, Owner = userId });
+			await TestDataController.AddTestAuditV2Async(new AddTestAuditRequest() { TestId = followingAuditWins, FollowTeamNotifications = true, Owner = userId, Notifications = new() { { stream, "test-workflow" } } });
+			await TestDataController.AddTestAuditV2Async(new AddTestAuditRequest() { TestId = followingOtherStream, FollowTeamNotifications = true });
+			await TestDataController.AddTestAuditV2Async(new AddTestAuditRequest() { TestId = followingNoWorkflow, FollowTeamNotifications = true });
+			await TestDataController.AddTestAuditV2Async(new AddTestAuditRequest() { TestId = followingAlias, FollowTeamNotifications = true });
+			await TestDataController.AddTestAuditV2Async(new AddTestAuditRequest() { TestId = ownWorkflowNoOwners, Notifications = new() { { stream, "test-workflow" } } });
+			await TestDataController.AddTestAuditV2Async(new AddTestAuditRequest() { TestId = followingUnderAudit, FollowTeamNotifications = true, IsUnderAudit = true });
+			await TestDataController.AddTestAuditV2Async(new AddTestAuditRequest() { TestId = followingLoose, FollowTeamNotifications = true });
+			await TestDataController.AddTestAuditV2Async(new AddTestAuditRequest() { TestId = ownWorkflowTeamHasOne, Notifications = new() { { stream, "test-workflow" } } });
+			await TestDataController.AddTestAuditV2Async(new AddTestAuditRequest() { TestId = followingMuted, FollowTeamNotifications = true, MutedNotificationStreams = [stream] });
+			await TestDataController.AddTestAuditV2Async(new AddTestAuditRequest() { TestId = followingOtherStreamMuted, FollowTeamNotifications = true, MutedNotificationStreams = [_releaseStreamId.ToString()] });
+			await TestDataController.AddTestAuditV2Async(new AddTestAuditRequest() { TestId = ownWorkflowMuted, Notifications = new() { { stream, "test-workflow" } }, MutedNotificationStreams = [stream] });
+			await TestDataController.AddTestAuditV2Async(new AddTestAuditRequest() { TestId = followingStale1, FollowTeamNotifications = true });
+			await TestDataController.AddTestAuditV2Async(new AddTestAuditRequest() { TestId = followingStale2, FollowTeamNotifications = true });
+			await TestDataController.AddTestAuditV2Async(new AddTestAuditRequest() { TestId = staleAuditWorkflow, Notifications = new() { { stream, "test-workflow" } } });
+
+			// Swap the stale team and audit workflows for one the config does not have
+			IMongoService mongoService = ServiceProvider.GetRequiredService<IMongoService>();
+			BsonArray missingWorkflow = new BsonArray { new BsonDocument { { "s", stream }, { "w", "missing-workflow" } } };
+			await mongoService.GetCollection<BsonDocument>("TestDataV2.TestTeams").UpdateOneAsync(Builders<BsonDocument>.Filter.Eq("n", "Stale"), Builders<BsonDocument>.Update.Set("ws", missingWorkflow));
+			await mongoService.GetCollection<BsonDocument>("TestDataV2.TestAudits").UpdateOneAsync(Builders<BsonDocument>.Filter.Eq("tid", new ObjectId(staleAuditWorkflow)) & Builders<BsonDocument>.Filter.Eq("a", false), Builders<BsonDocument>.Update.Set("ns", missingWorkflow));
+
+			await TestHealthService.TickForTestingAsync(true);
+			GetTestHealthReportRequest request = new GetTestHealthReportRequest() { StreamIds = [stream] };
+			Dictionary<string, GetTestHealthReportResponse> reports = (await TestDataController.GetTestHealthReportsV2Async(request)).Value!.ToDictionary(r => r.TestId);
+
+			async Task<List<string>> GetAuditLogAsync(string testId)
+			{
+				IAuditLogChannel<TestId> log = TestDataCollectionV2.GetTestAuditLogger(TestId.Parse(testId));
+				await log.FlushAsync();
+				List<string> messages = new List<string>();
+				await foreach (IAuditLogMessage message in log.FindAsync())
+				{
+					messages.Add(message.Data);
+				}
+				return messages;
+			}
+
+			async Task AssertNotifiedAsync(string testId, string provided, string scenario)
+			{
+				Assert.IsNotNull(reports.GetValueOrDefault(testId)?.NotificationLastDate, scenario);
+				List<string> log = await GetAuditLogAsync(testId);
+				Assert.AreEqual(provided.Length > 0 ? 1 : 0, log.Count(m => m.Contains("provided the", StringComparison.Ordinal)), scenario);
+				Assert.IsTrue(provided.Length == 0 || log.Any(m => m.Contains($"provided the {provided} of", StringComparison.Ordinal)), scenario);
+			}
+
+			// Resolving to a team reports nothing by itself
+			Assert.IsFalse(reports.ContainsKey(noAudit), "no audit");
+			Assert.IsFalse(reports.ContainsKey(notesOnly), "audit without notifications nor follow");
+
+			// Following takes the team workflow, the audit still provides what it has
+			await AssertNotifiedAsync(following, "workflow and recipients", "following, no owners");
+			await AssertNotifiedAsync(followingWithOwner, "workflow", "following, audit owner");
+			await AssertNotifiedAsync(followingAuditWins, "", "following, audit entry wins for the stream");
+			await AssertNotifiedAsync(followingAlias, "workflow and recipients", "following through an alias in another case with spaces");
+			Assert.IsFalse(reports.ContainsKey(followingOtherStream), "following, team workflow in another stream only");
+			Assert.IsFalse(reports.ContainsKey(followingNoWorkflow), "following, team without workflows");
+			Assert.IsFalse(reports.ContainsKey(followingLoose), "following, text resolving to no team");
+			Assert.IsNotNull(reports.GetValueOrDefault(followingUnderAudit), "following, under audit, report");
+			Assert.IsNull(reports[followingUnderAudit].NotificationLastDate, "following, under audit, no message");
+
+			// An own workflow reports as before, the team only lends its owners
+			await AssertNotifiedAsync(ownWorkflowNoOwners, "recipients", "own workflow, team without workflows provides the recipients");
+			await AssertNotifiedAsync(ownWorkflowTeamHasOne, "recipients", "own workflow, team workflow not used");
+
+			// A muted stream gets no report, the other streams are unaffected
+			Assert.IsFalse(reports.ContainsKey(followingMuted), "following, stream muted");
+			Assert.IsFalse(reports.ContainsKey(ownWorkflowMuted), "own workflow, stream muted");
+			await AssertNotifiedAsync(followingOtherStreamMuted, "workflow and recipients", "following, another stream muted");
+			GetTestAuditResponse mutedAudit = (await TestDataController.GetTestAuditsV2Async(new GetTestAuditRequest() { TestIds = [ownWorkflowMuted] }, null)).Value!.Single();
+			Assert.AreEqual("test-workflow", mutedAudit.Notifications![stream], "the workflow underneath the mute is kept");
+
+			// A workflow gone from the config is removed from its holder, logged once
+			async Task<List<string>> GetTeamLogAsync(string teamId)
+			{
+				IAuditLogChannel<TestTeamId> log = TestDataCollectionV2.GetTestTeamLogger(TestTeamId.Parse(teamId));
+				await log.FlushAsync();
+				List<string> messages = new List<string>();
+				await foreach (IAuditLogMessage message in log.FindAsync())
+				{
+					messages.Add(message.Data);
+				}
+				return messages;
+			}
+			Assert.IsFalse(reports.ContainsKey(followingStale1), "stale team workflow, first test");
+			Assert.IsFalse(reports.ContainsKey(followingStale2), "stale team workflow, second test");
+			Assert.IsNull((await TestDataController.GetTestTeamsAsync()).Value!.Single(t => t.Id == stale.Id).Workflows, "team workflow removed");
+			Assert.AreEqual(1, (await GetTeamLogAsync(stale.Id)).Count(m => m.Contains("removed from the team", StringComparison.Ordinal)), "one line on the team log");
+			Assert.AreEqual(1, (await GetAuditLogAsync(followingStale1)).Count(m => m.Contains("removed from the team", StringComparison.Ordinal)), "one line on the following test log");
+
+			Assert.IsFalse(reports.ContainsKey(staleAuditWorkflow), "stale audit workflow");
+			Assert.AreEqual(2, (await TestDataController.GetTestAuditsV2Async(new GetTestAuditRequest() { TestIds = [staleAuditWorkflow] }, DateTimeOffset.UtcNow.AddHours(-1))).Value!.Count, "the healed row archives the previous one");
+			GetTestAuditResponse healedAudit = (await TestDataController.GetTestAuditsV2Async(new GetTestAuditRequest() { TestIds = [staleAuditWorkflow] }, null)).Value!.Single();
+			Assert.IsNull(healedAudit.Notifications, "audit workflow removed");
+			Assert.AreEqual(KnownUsers.System.ToString(), healedAudit.UserId, "healed by the system user");
+			Assert.AreEqual(1, (await GetAuditLogAsync(staleAuditWorkflow)).Count(m => m.Contains("removed from the audit", StringComparison.Ordinal)), "one line on the test log");
+
+			// Healed, the next tick has nothing to repeat
+			await TestHealthService.TickForTestingAsync(true);
+			Assert.AreEqual(1, (await GetTeamLogAsync(stale.Id)).Count(m => m.Contains("removed from the team", StringComparison.Ordinal)), "no repeat on the team log");
+			Assert.AreEqual(1, (await GetAuditLogAsync(followingStale1)).Count(m => m.Contains("removed from the team", StringComparison.Ordinal)), "no repeat on the following test log");
+			Assert.AreEqual(1, (await GetAuditLogAsync(staleAuditWorkflow)).Count(m => m.Contains("removed from the audit", StringComparison.Ordinal)), "no repeat on the test log");
 		}
 
 		[TestMethod]

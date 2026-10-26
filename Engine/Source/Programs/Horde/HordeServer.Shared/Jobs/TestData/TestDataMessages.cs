@@ -445,6 +445,16 @@ namespace EpicGames.Horde.Jobs.TestData
 		public bool? IsUnderAudit { get; set; }
 
 		/// <summary>
+		/// Whether the test takes its notification workflows from the team it resolves to
+		/// </summary>
+		public bool? FollowTeamNotifications { get; set; }
+
+		/// <summary>
+		/// The stream ids in which the test health notifications are muted, the configuration underneath is kept
+		/// </summary>
+		public List<string>? MutedNotificationStreams { get; set; }
+
+		/// <summary>
 		/// The first owner id of the related test
 		/// </summary>
 		public string? Owner { get; set; }
@@ -537,6 +547,16 @@ namespace EpicGames.Horde.Jobs.TestData
 		public bool? IsUnderAudit { get; set; }
 
 		/// <summary>
+		/// Whether the test takes its notification workflows from the team it resolves to
+		/// </summary>
+		public bool FollowTeamNotifications { get; set; }
+
+		/// <summary>
+		/// The stream ids in which the test health notifications are muted
+		/// </summary>
+		public List<string>? MutedNotificationStreams { get; set; }
+
+		/// <summary>
 		/// The first owner id of the related test
 		/// </summary>
 		public string? Owner { get; set; }
@@ -580,6 +600,118 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// Additional notes attached to the test audit
 		/// </summary>
 		public string? Notes { get; set; }
+	}
+
+	/// <summary>
+	/// Register or update a test team
+	/// </summary>
+	public class AddTestTeamRequest
+	{
+		/// <summary>
+		/// The team id, when set the team is updated, otherwise it is registered
+		/// </summary>
+		public string? Id { get; set; }
+
+		/// <summary>
+		/// The team name
+		/// </summary>
+		public string Name { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The other names resolving to the team, a rename adds the previous name
+		/// </summary>
+		public List<string>? Aliases { get; set; }
+
+		/// <summary>
+		/// The team category
+		/// </summary>
+		public string? Category { get; set; }
+
+		/// <summary>
+		/// The team channel
+		/// </summary>
+		public string? Channel { get; set; }
+
+		/// <summary>
+		/// The team notification channel
+		/// </summary>
+		public string? NotificationChannel { get; set; }
+
+		/// <summary>
+		/// The owner user ids
+		/// </summary>
+		public List<string>? Owners { get; set; }
+
+		/// <summary>
+		/// The member user ids
+		/// </summary>
+		public List<string>? Members { get; set; }
+
+		/// <summary>
+		/// key/value pairs of stream id mapping to workflow id
+		/// </summary>
+		public Dictionary<string, string>? Workflows { get; set; }
+
+		/// <summary>
+		/// The team color as #rrggbb
+		/// </summary>
+		public string? Color { get; set; }
+	}
+
+	/// <summary>
+	/// A registered test team
+	/// </summary>
+	public class GetTestTeamResponse
+	{
+		/// <summary>
+		/// The team id
+		/// </summary>
+		public string Id { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The team name
+		/// </summary>
+		public string Name { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The other names resolving to the team
+		/// </summary>
+		public List<string>? Aliases { get; set; }
+
+		/// <summary>
+		/// The team category
+		/// </summary>
+		public string? Category { get; set; }
+
+		/// <summary>
+		/// The team channel
+		/// </summary>
+		public string? Channel { get; set; }
+
+		/// <summary>
+		/// The team notification channel
+		/// </summary>
+		public string? NotificationChannel { get; set; }
+
+		/// <summary>
+		/// The owner user ids
+		/// </summary>
+		public List<string>? Owners { get; set; }
+
+		/// <summary>
+		/// The member user ids
+		/// </summary>
+		public List<string>? Members { get; set; }
+
+		/// <summary>
+		/// key/value pairs of stream id mapping to workflow id
+		/// </summary>
+		public Dictionary<string, string>? Workflows { get; set; }
+
+		/// <summary>
+		/// The team color as #rrggbb
+		/// </summary>
+		public string? Color { get; set; }
 	}
 
 	/// <summary>

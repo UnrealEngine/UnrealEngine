@@ -569,6 +569,16 @@ namespace HordeServer.Jobs.TestData
 		bool? IsUnderAudit { get; }
 
 		/// <summary>
+		/// Whether the test takes its notification workflows from the team it resolves to
+		/// </summary>
+		bool FollowTeamNotifications { get; }
+
+		/// <summary>
+		/// The streams in which the test health notifications are muted, whoever provides the workflow
+		/// </summary>
+		IReadOnlyList<StreamId>? MutedNotificationStreams { get; }
+
+		/// <summary>
 		/// The owner user ids of the associated test
 		/// </summary>
 		IReadOnlyList<UserId>? Owners { get; }
@@ -607,6 +617,68 @@ namespace HordeServer.Jobs.TestData
 		/// Notes associated with this test
 		/// </summary>
 		string? Notes { get; }
+	}
+
+	/// <summary>
+	/// A registered test team
+	/// </summary>
+	public interface ITestTeam
+	{
+		/// <summary>
+		/// The team id
+		/// </summary>
+		TestTeamId Id { get; }
+
+		/// <summary>
+		/// The team name
+		/// </summary>
+		string Name { get; }
+
+		/// <summary>
+		/// The other names resolving to the team, such as its previous names
+		/// </summary>
+		IReadOnlyList<string>? Aliases { get; }
+
+		/// <summary>
+		/// The team category
+		/// </summary>
+		string? Category { get; }
+
+		/// <summary>
+		/// The team channel
+		/// </summary>
+		string? Channel { get; }
+
+		/// <summary>
+		/// The team notification channel
+		/// </summary>
+		string? NotificationChannel { get; }
+
+		/// <summary>
+		/// The owner user ids of the team
+		/// </summary>
+		IReadOnlyList<UserId>? Owners { get; }
+
+		/// <summary>
+		/// The member user ids of the team
+		/// </summary>
+		IReadOnlyList<UserId>? Members { get; }
+
+		/// <summary>
+		/// The workflows (one per stream) used as notification fallback for the team tests
+		/// </summary>
+		IReadOnlyList<ITestNotificationSettings>? Workflows { get; }
+
+		/// <summary>
+		/// The team color as #rrggbb
+		/// </summary>
+		string? Color { get; }
+
+		/// <summary>
+		/// Whether the text resolves to the team by name or alias, ignoring the case and the surrounding spaces
+		/// </summary>
+		/// <param name="text">The team text of a test or an audit</param>
+		bool HasName(string? text);
 	}
 
 	/// <summary>

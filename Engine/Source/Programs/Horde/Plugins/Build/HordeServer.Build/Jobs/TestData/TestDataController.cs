@@ -11,6 +11,7 @@ using EpicGames.Horde.Users;
 using HordeServer.Auditing;
 using HordeServer.Issues.External;
 using HordeServer.RoboMerge;
+using HordeServer.Server;
 using HordeServer.Streams;
 using HordeServer.Users;
 using HordeServer.Utilities;
@@ -974,11 +975,21 @@ namespace HordeServer.Jobs.TestData
 				request.Notifications = request.Notifications is null ? notificationsHiddenFromUser : request.Notifications.Concat(notificationsHiddenFromUser).ToLookup(n => n.Key, n => n.Value).ToDictionary(n => n.Key, n => n.Last());
 			}
 
+			// Muted streams hidden from the user are kept
+			if (!TryParseStreamIds(request.MutedNotificationStreams, out List<StreamId>? requestedMutedStreams, out string? mutedStreamsError))
+			{
+				return BadRequest(mutedStreamsError);
+			}
+			IEnumerable<StreamId> mutedStreamsHiddenFromUser = (prevAudit?.MutedNotificationStreams ?? [])
+				.Where(s => _buildConfig.Value.TryGetStream(s, out StreamConfig? streamConfig) && !streamConfig.Authorize(JobAclAction.ViewJob, User));
+			List<StreamId> mutedStreams = (requestedMutedStreams ?? []).Concat(mutedStreamsHiddenFromUser).Distinct().ToList();
+
 			// add audit entry
 			TestAuditOptions options = new TestAuditOptions()
 			{
 				LastAuditDate = request.LastAuditDate?.UtcDateTime,
 				IsUnderAudit = request.IsUnderAudit,
+				FollowTeamNotifications = request.FollowTeamNotifications ?? false,
 				EnableSchedule = request.EnableSchedule ?? true,
 				Owners = GetRequestOwners(request),
 				Customers = request.Customers?.Where(u => u.Length > 0 && UserId.TryParse(u, out _)).Select(u => UserId.Parse(u)).ToList(),
@@ -988,6 +999,7 @@ namespace HordeServer.Jobs.TestData
 						Stream = new StreamId(n.Key),
 						Workflow = new WorkflowId(n.Value)
 					}).ToList(),
+				MutedNotificationStreams = mutedStreams.Count > 0 ? mutedStreams : null,
 				Team = request.Team,
 				Harness = request.Harness,
 				Intent = request.Intent,
@@ -1043,6 +1055,16 @@ namespace HordeServer.Jobs.TestData
 			if (options.IsUnderAudit != prevAudit?.IsUnderAudit)
 			{
 				logger.LogInformation("Is Under Audit changed to {IsUnderAudit} by {UserName}", options.IsUnderAudit?.ToString() ?? "none", userName);
+			}
+			if (options.FollowTeamNotifications != (prevAudit?.FollowTeamNotifications ?? false))
+			{
+				logger.LogInformation("Follow team notifications changed to {FollowTeamNotifications} by {UserName}", options.FollowTeamNotifications, userName);
+			}
+			string[] mutedStreams = (options.MutedNotificationStreams ?? []).Select(s => s.ToString()).Order().ToArray();
+			string[] prevMutedStreams = (prevAudit?.MutedNotificationStreams ?? []).Select(s => s.ToString()).Order().ToArray();
+			if (!mutedStreams.SequenceEqual(prevMutedStreams))
+			{
+				logger.LogInformation("Notifications muted for streams changed to {Streams} by {UserName}", mutedStreams.Length > 0 ? String.Join(", ", mutedStreams) : "none", userName);
 			}
 			if (options.Owners is null ? prevAudit?.Owners?.Count > 0 : (prevAudit?.Owners is null ? options.Owners.Count > 0 : !options.Owners.SequenceEqual(prevAudit.Owners)))
 			{
@@ -1116,12 +1138,16 @@ namespace HordeServer.Jobs.TestData
 				UserInputDate = audit.UserInputDate,
 				LastAuditDate = audit.LastAuditDate,
 				IsUnderAudit = audit.IsUnderAudit,
+				FollowTeamNotifications = audit.FollowTeamNotifications,
 				Owner = audit.Owners?.Count > 0 ? audit.Owners[0].ToString() : null,
 				AltOwners = audit.Owners?.Count > 1 ? audit.Owners.Skip(1).Select(o => o.ToString()).ToList() : null,
 				Customers = audit.Customers == null ? null : audit.Customers.Select(c => c.ToString()).ToList(),
 				Notifications = audit.Notifications?.Where(
 						n => _buildConfig.Value.TryGetStream(n.Stream, out StreamConfig? streamConfig) && streamConfig.Authorize(JobAclAction.ViewJob, User)
 					).ToDictionary(n => n.Stream.ToString(), n => n.Workflow.ToString()),
+				MutedNotificationStreams = audit.MutedNotificationStreams?.Where(
+						s => _buildConfig.Value.TryGetStream(s, out StreamConfig? streamConfig) && streamConfig.Authorize(JobAclAction.ViewJob, User)
+					).Select(s => s.ToString()).ToList(),
 				Team = audit.Team?.ToString(),
 				Harness = audit.Harness?.ToString(),
 				Intent = audit.Intent?.ToString(),
@@ -1157,6 +1183,387 @@ namespace HordeServer.Jobs.TestData
 			await Response.CompleteAsync();
 
 			return Empty;
+		}
+
+		/// <summary>
+		/// Retrieve historical information about a specific test team
+		/// </summary>
+		/// <param name="teamId"></param>
+		/// <param name="minTime">Minimum time for records to return</param>
+		/// <param name="maxTime">Maximum time for records to return</param>
+		/// <param name="index">Offset of the first result</param>
+		/// <param name="count">Number of records to return</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>Information about the requested test team</returns>
+		[HttpGet]
+		[Route("/api/v3/testdata/team/log/{teamId}")]
+		public async Task<ActionResult> GetTestTeamLogHistoryAsync(string teamId, [FromQuery] DateTime? minTime = null, [FromQuery] DateTime? maxTime = null, [FromQuery] int index = 0, [FromQuery] int count = 50, CancellationToken cancellationToken = default)
+		{
+			TestTeamId team;
+			if (String.IsNullOrEmpty(teamId) || !TestTeamId.TryParse(teamId, out team))
+			{
+				return BadRequest("Invalid team id");
+			}
+
+			Response.ContentType = "application/json";
+			Response.StatusCode = 200;
+			await Response.StartAsync(cancellationToken);
+			await _testDataService.GetTestTeamLogger(team).FindAsync(Response.BodyWriter, minTime, maxTime, index, count, cancellationToken);
+			await Response.CompleteAsync();
+
+			return Empty;
+		}
+
+		/// <summary>
+		/// Get the registered test teams
+		/// </summary>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		[HttpGet]
+		[Route("/api/v3/testdata/teams")]
+		[ProducesResponseType(typeof(List<GetTestTeamResponse>), 200)]
+		public async Task<ActionResult<List<GetTestTeamResponse>>> GetTestTeamsAsync(CancellationToken cancellationToken = default)
+		{
+			IReadOnlyList<ITestTeam> teams = await _testDataService.FindTestTeamsAsync(null, null, cancellationToken);
+			return teams.Select(t => GetTestTeamResponseFor(t)).ToList();
+		}
+
+		/// <summary>
+		/// Register a test team, or update it when the request carries an id
+		/// </summary>
+		/// <param name="request"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		[HttpPost]
+		[Route("/api/v3/testdata/teams")]
+		[ProducesResponseType(typeof(GetTestTeamResponse), 200)]
+		public async Task<ActionResult<GetTestTeamResponse>> AddTestTeamAsync([FromBody] AddTestTeamRequest request, CancellationToken cancellationToken = default)
+		{
+			UserId? userId = User.GetUserId();
+			if (userId is null)
+			{
+				return BadRequest("No user logged in.");
+			}
+			TestTeamId teamId = default;
+			ITestTeam? prevTeam = null;
+			if (!String.IsNullOrEmpty(request.Id))
+			{
+				if (!TestTeamId.TryParse(request.Id, out teamId))
+				{
+					return BadRequest("Invalid team id.");
+				}
+
+				IReadOnlyList<ITestTeam> found = await _testDataService.FindTestTeamsAsync([teamId], null, cancellationToken);
+				prevTeam = found.Count > 0 ? found[0] : null;
+				if (prevTeam is null)
+				{
+					return NotFound($"Team '{request.Id}' not found.");
+				}
+				if (!CanManageTeam(prevTeam, userId.Value))
+				{
+					return Forbid();
+				}
+			}
+
+			if (!TryParseUserIds(request.Owners, "owner", out List<UserId>? requestedOwners, out string? error) || !TryParseUserIds(request.Members, "member", out List<UserId>? members, out error))
+			{
+				return BadRequest(error);
+			}
+
+			// Owners must exist, except the ones already on the team
+			foreach (UserId owner in requestedOwners ?? [])
+			{
+				if (prevTeam?.Owners?.Contains(owner) != true && await _userCollection.GetCachedUserAsync(owner, cancellationToken) is null)
+				{
+					return BadRequest($"Unknown owner '{owner}'.");
+				}
+			}
+
+			// A creator owns the team, an update without owners keeps the previous ones
+			List<UserId> owners = requestedOwners ?? [];
+			if (prevTeam is null)
+			{
+				if (!owners.Contains(userId.Value))
+				{
+					owners.Add(userId.Value);
+				}
+			}
+			else if (owners.Count == 0 && prevTeam.Owners is not null)
+			{
+				owners.AddRange(prevTeam.Owners);
+			}
+
+			if (!TryGetTeamWorkflows(request.Workflows, prevTeam, out List<TestNotificationSettingsOptions>? workflows, out error))
+			{
+				return BadRequest(error);
+			}
+
+			TestTeamOptions options = new TestTeamOptions()
+			{
+				Name = request.Name,
+				Aliases = request.Aliases,
+				Category = request.Category,
+				Channel = request.Channel,
+				NotificationChannel = request.NotificationChannel,
+				Owners = owners,
+				Members = members,
+				Workflows = workflows,
+				Color = request.Color
+			};
+
+			string userName = (await _userCollection.GetCachedUserAsync(userId.Value, cancellationToken))?.Name ?? userId.ToString()!;
+			ITestTeam? team;
+			try
+			{
+				if (prevTeam is null)
+				{
+					team = await _testDataService.RegisterTestTeamAsync(options, cancellationToken);
+					_testDataService.GetTestTeamLogger(team.Id).LogInformation("Team {TeamName} registered by {UserName}", team.Name, userName);
+				}
+				else
+				{
+					team = await _testDataService.UpdateTestTeamAsync(teamId, options, cancellationToken);
+					if (team is null)
+					{
+						return NotFound($"Team '{request.Id}' not found.");
+					}
+					LogTeamChanges(team, prevTeam, userName);
+				}
+			}
+			catch (ArgumentException ex)
+			{
+				return BadRequest(ex.Message);
+			}
+			catch (InvalidOperationException ex)
+			{
+				return Conflict(ex.Message);
+			}
+
+			return GetTestTeamResponseFor(team);
+		}
+
+		/// <summary>
+		/// Delete a test team, the tests keep their team text
+		/// </summary>
+		/// <param name="id">The team id</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		[HttpDelete]
+		[Route("/api/v3/testdata/teams/{id}")]
+		public async Task<ActionResult> DeleteTestTeamAsync(string id, CancellationToken cancellationToken = default)
+		{
+			UserId? userId = User.GetUserId();
+			if (userId is null)
+			{
+				return BadRequest("No user logged in.");
+			}
+			if (!TestTeamId.TryParse(id, out TestTeamId teamId))
+			{
+				return BadRequest("Invalid team id.");
+			}
+
+			IReadOnlyList<ITestTeam> found = await _testDataService.FindTestTeamsAsync([teamId], null, cancellationToken);
+			if (found.Count == 0)
+			{
+				return NotFound($"Team '{id}' not found.");
+			}
+			if (!CanManageTeam(found[0], userId.Value))
+			{
+				return Forbid();
+			}
+
+			ITestTeam? team = await _testDataService.DeleteTestTeamAsync(teamId, cancellationToken);
+			if (team is null)
+			{
+				return NotFound($"Team '{id}' not found.");
+			}
+
+			string userName = (await _userCollection.GetCachedUserAsync(userId.Value, cancellationToken))?.Name ?? userId.ToString()!;
+			_testDataService.GetTestTeamLogger(teamId).LogInformation("Team {TeamName} deleted by {UserName}", team.Name, userName);
+			return Ok();
+		}
+
+		// Admins and TestHealthWrite users manage every team, owners their own
+		private bool CanManageTeam(ITestTeam team, UserId userId)
+		{
+			return CanManageTeams() || (team.Owners?.Contains(userId) ?? false);
+		}
+
+		private bool CanManageTeams()
+		{
+			return _buildConfig.Value.Authorize(AdminAclAction.AdminWrite, User) || _buildConfig.Value.Authorize(TestDataAclAction.TestHealthWrite, User);
+		}
+
+		private static bool TryParseStreamIds(List<string>? ids, out List<StreamId>? streamIds, out string? error)
+		{
+			streamIds = null;
+			error = null;
+			if (ids is null)
+			{
+				return true;
+			}
+
+			List<StreamId> result = new List<StreamId>();
+			foreach (string id in ids)
+			{
+				try
+				{
+					result.Add(new StreamId(id));
+				}
+				catch (ArgumentException)
+				{
+					error = $"Invalid stream id '{id}'.";
+					return false;
+				}
+			}
+
+			streamIds = result;
+			return true;
+		}
+
+		private static bool TryParseUserIds(List<string>? ids, string kind, out List<UserId>? userIds, out string? error)
+		{
+			userIds = null;
+			error = null;
+			if (ids is null)
+			{
+				return true;
+			}
+
+			List<UserId> result = new List<UserId>();
+			foreach (string id in ids)
+			{
+				if (!UserId.TryParse(id, out UserId userId))
+				{
+					error = $"Invalid {kind} id '{id}'.";
+					return false;
+				}
+				result.Add(userId);
+			}
+
+			userIds = result;
+			return true;
+		}
+
+		// Keeps the previous pairs of the streams the caller can't view
+		private bool TryGetTeamWorkflows(Dictionary<string, string>? requested, ITestTeam? prevTeam, out List<TestNotificationSettingsOptions>? workflows, out string? error)
+		{
+			workflows = null;
+			error = null;
+
+			List<TestNotificationSettingsOptions> result = new List<TestNotificationSettingsOptions>();
+			if (requested is not null)
+			{
+				foreach ((string stream, string workflow) in requested)
+				{
+					StreamId streamId;
+					WorkflowId workflowId;
+					try
+					{
+						streamId = new StreamId(stream);
+						workflowId = new WorkflowId(workflow);
+					}
+					catch (ArgumentException)
+					{
+						error = $"Invalid stream or workflow id '{stream}': '{workflow}'.";
+						return false;
+					}
+
+					if (!_buildConfig.Value.TryGetStream(streamId, out StreamConfig? streamConfig))
+					{
+						error = $"Unknown stream '{stream}'.";
+						return false;
+					}
+					if (!streamConfig.Workflows.Any(w => w.Id == workflowId))
+					{
+						error = $"Unknown workflow '{workflow}' in stream '{stream}'.";
+						return false;
+					}
+
+					if (streamConfig.Authorize(JobAclAction.ViewJob, User))
+					{
+						result.Add(new TestNotificationSettingsOptions() { Stream = streamId, Workflow = workflowId });
+					}
+				}
+			}
+
+			if (prevTeam?.Workflows is not null)
+			{
+				foreach (ITestNotificationSettings prev in prevTeam.Workflows)
+				{
+					if (_buildConfig.Value.TryGetStream(prev.Stream, out StreamConfig? streamConfig) && !streamConfig.Authorize(JobAclAction.ViewJob, User))
+					{
+						result.Add(new TestNotificationSettingsOptions() { Stream = prev.Stream, Workflow = prev.Workflow });
+					}
+				}
+			}
+
+			workflows = result.Count > 0 ? result : null;
+			return true;
+		}
+
+		private void LogTeamChanges(ITestTeam team, ITestTeam prevTeam, string userName)
+		{
+			IAuditLogChannel<TestTeamId> logger = _testDataService.GetTestTeamLogger(team.Id);
+
+			if (team.Name != prevTeam.Name)
+			{
+				logger.LogInformation("Name changed from {PrevName} to {Name} by {UserName}", prevTeam.Name, team.Name, userName);
+			}
+			if (!(team.Aliases ?? []).SequenceEqual(prevTeam.Aliases ?? []))
+			{
+				logger.LogInformation("Aliases changed to {Aliases} by {UserName}", team.Aliases?.Count > 0 ? String.Join(", ", team.Aliases) : "none", userName);
+			}
+			if (team.Category != prevTeam.Category)
+			{
+				logger.LogInformation("Category changed to {Category} by {UserName}", team.Category ?? "none", userName);
+			}
+			if (team.Channel != prevTeam.Channel)
+			{
+				logger.LogInformation("Channel changed to {Channel} by {UserName}", team.Channel ?? "none", userName);
+			}
+			if (team.NotificationChannel != prevTeam.NotificationChannel)
+			{
+				logger.LogInformation("Notification channel changed to {NotificationChannel} by {UserName}", team.NotificationChannel ?? "none", userName);
+			}
+			if (team.Color != prevTeam.Color)
+			{
+				logger.LogInformation("Color changed to {Color} by {UserName}", team.Color ?? "none", userName);
+			}
+			if (!(team.Owners ?? []).SequenceEqual(prevTeam.Owners ?? []))
+			{
+				logger.LogInformation("Owners changed to {Owners} by {UserName}", String.Join(", ", team.Owners ?? []), userName);
+			}
+			if (!(team.Members ?? []).SequenceEqual(prevTeam.Members ?? []))
+			{
+				logger.LogInformation("Members changed to {Members} by {UserName}", String.Join(", ", team.Members ?? []), userName);
+			}
+
+			string[] workflows = (team.Workflows ?? []).Select(w => $"[{w.Stream}: {w.Workflow}]").Order().ToArray();
+			string[] prevWorkflows = (prevTeam.Workflows ?? []).Select(w => $"[{w.Stream}: {w.Workflow}]").Order().ToArray();
+			if (!workflows.SequenceEqual(prevWorkflows))
+			{
+				logger.LogInformation("Workflows changed to {Workflows} by {UserName}", workflows.Length > 0 ? String.Join(", ", workflows) : "none", userName);
+			}
+		}
+
+		private GetTestTeamResponse GetTestTeamResponseFor(ITestTeam team)
+		{
+			return new GetTestTeamResponse()
+			{
+				Id = team.Id.ToString(),
+				Name = team.Name,
+				Aliases = team.Aliases?.ToList(),
+				Category = team.Category,
+				Channel = team.Channel,
+				NotificationChannel = team.NotificationChannel,
+				Owners = team.Owners?.Select(o => o.ToString()).ToList(),
+				Members = team.Members?.Select(m => m.ToString()).ToList(),
+				Workflows = team.Workflows?.Where(
+						w => _buildConfig.Value.TryGetStream(w.Stream, out StreamConfig? streamConfig) && streamConfig.Authorize(JobAclAction.ViewJob, User)
+					).ToDictionary(w => w.Stream.ToString(), w => w.Workflow.ToString()),
+				Color = team.Color
+			};
 		}
 
 		/// <summary>

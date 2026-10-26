@@ -584,6 +584,131 @@ namespace HordeServer.Jobs.TestData
 		}
 
 		/// <summary>
+		/// Store a registered test team
+		/// </summary>
+		class TestTeamDocument : ITestTeam
+		{
+			[BsonRequired, BsonId]
+			public TestTeamId Id { get; set; }
+
+			[BsonRequired, BsonElement("n")]
+			public string Name { get; set; } = String.Empty;
+
+			[BsonIgnoreIfNull, BsonElement("as")]
+			public List<string>? Aliases { get; set; }
+			IReadOnlyList<string>? ITestTeam.Aliases => Aliases;
+
+			// Normalized name and aliases, back the case-insensitive unique index
+			[BsonRequired, BsonElement("nks")]
+			public List<string> NameKeys { get; set; } = new List<string>();
+
+			[BsonIgnoreIfNull, BsonElement("c")]
+			public string? Category { get; set; }
+
+			[BsonIgnoreIfNull, BsonElement("ch")]
+			public string? Channel { get; set; }
+
+			[BsonIgnoreIfNull, BsonElement("nc")]
+			public string? NotificationChannel { get; set; }
+
+			[BsonIgnoreIfNull, BsonElement("os")]
+			public List<UserId>? Owners { get; set; }
+			IReadOnlyList<UserId>? ITestTeam.Owners => Owners;
+
+			[BsonIgnoreIfNull, BsonElement("ms")]
+			public List<UserId>? Members { get; set; }
+			IReadOnlyList<UserId>? ITestTeam.Members => Members;
+
+			[BsonIgnoreIfNull, BsonElement("ws")]
+			public List<TestNotificationSettingsEntry>? Workflows { get; set; }
+			IReadOnlyList<ITestNotificationSettings>? ITestTeam.Workflows => Workflows;
+
+			[BsonIgnoreIfNull, BsonElement("col")]
+			public string? Color { get; set; }
+
+			// Last register or update, the grace period of the expiry
+			[BsonRequired, BsonElement("u")]
+			public DateTime UpdatedUtc { get; set; }
+
+			private TestTeamDocument() { }
+
+			public TestTeamDocument(TestTeamOptions options)
+			{
+				Id = TestTeamId.GenerateNewId();
+				UpdateOptions(options);
+			}
+
+			public static string GetNameKey(string name) => name.Trim().ToUpperInvariant();
+
+			public bool HasName(string? text) => !String.IsNullOrWhiteSpace(text) && NameKeys.Contains(GetNameKey(text));
+
+			static string? NormalizeText(string? text) => String.IsNullOrWhiteSpace(text) ? null : text.Trim();
+
+			static List<T>? NormalizeList<T>(IEnumerable<T>? items) => items?.ToList() is { Count: > 0 } list ? list : null;
+
+			static bool IsValidColor(string color)
+			{
+				if (color.Length != 7 || color[0] != '#')
+				{
+					return false;
+				}
+				for (int idx = 1; idx < color.Length; idx++)
+				{
+					if (!Char.IsAsciiHexDigit(color[idx]))
+					{
+						return false;
+					}
+				}
+				return true;
+			}
+
+			public void UpdateOptions(TestTeamOptions options)
+			{
+				string? name = NormalizeText(options.Name);
+				if (name is null)
+				{
+					throw new ArgumentException("A team name is required.");
+				}
+
+				// Aliases are deduplicated by key, and never repeat the name
+				List<string> nameKeys = [GetNameKey(name)];
+				List<string> aliases = new List<string>();
+				foreach (string? alias in (options.Aliases ?? []).Select(NormalizeText))
+				{
+					if (alias is not null && !nameKeys.Contains(GetNameKey(alias)))
+					{
+						nameKeys.Add(GetNameKey(alias));
+						aliases.Add(alias);
+					}
+				}
+
+				string? color = NormalizeText(options.Color);
+				if (color is not null && !IsValidColor(color))
+				{
+					throw new ArgumentException($"Invalid team color '{color}', expected #rrggbb.");
+				}
+
+				List<TestNotificationSettingsEntry>? workflows = NormalizeList(options.Workflows?.Select(w => new TestNotificationSettingsEntry { Stream = w.Stream, Workflow = w.Workflow }));
+				if (workflows is not null && workflows.Select(w => w.Stream).Distinct().Count() != workflows.Count)
+				{
+					throw new ArgumentException("A team can have at most one workflow per stream.");
+				}
+
+				Name = name;
+				Aliases = NormalizeList(aliases);
+				NameKeys = nameKeys;
+				Category = NormalizeText(options.Category);
+				Channel = NormalizeText(options.Channel);
+				NotificationChannel = NormalizeText(options.NotificationChannel);
+				Owners = NormalizeList(options.Owners?.Distinct());
+				Members = NormalizeList(options.Members?.Distinct());
+				Workflows = workflows;
+				Color = color?.ToUpperInvariant();
+				UpdatedUtc = DateTime.UtcNow;
+			}
+		}
+
+		/// <summary>
 		/// Store a test audit entry
 		/// </summary>
 		class TestAuditDocument : ITestAudit
@@ -611,6 +736,13 @@ namespace HordeServer.Jobs.TestData
 
 			[BsonIgnoreIfNull, BsonElement("ua")]
 			public bool? IsUnderAudit { get; set; }
+
+			[BsonIgnoreIfDefault, BsonElement("ft")]
+			public bool FollowTeamNotifications { get; set; }
+
+			[BsonIgnoreIfNull, BsonElement("ms")]
+			public List<StreamId>? MutedNotificationStreams { get; set; }
+			IReadOnlyList<StreamId>? ITestAudit.MutedNotificationStreams => MutedNotificationStreams;
 
 			// Single owner field, kept in sync with the first owner for backward compatibility
 			[BsonIgnoreIfNull, BsonElement("o")]
@@ -659,6 +791,8 @@ namespace HordeServer.Jobs.TestData
 				EnableSchedule = options.EnableSchedule;
 				LastAuditDate = options.LastAuditDate;
 				IsUnderAudit = options.IsUnderAudit;
+				FollowTeamNotifications = options.FollowTeamNotifications;
+				MutedNotificationStreams = options.MutedNotificationStreams?.Distinct().ToList() is { Count: > 0 } muted ? muted : null;
 				Owner = options.Owners?.Count > 0 ? options.Owners[0] : null;
 				Owners = options.Owners;
 				Customers = options.Customers;
@@ -798,6 +932,7 @@ namespace HordeServer.Jobs.TestData
 		readonly IMongoCollection<TestPhaseSessionDocument> _testPhaseSessions;
 		readonly IMongoCollection<TestSessionStreamDocument> _testStreams;
 		readonly IMongoCollection<TestAuditDocument> _testAudits;
+		readonly IMongoCollection<TestTeamDocument> _testTeams;
 		readonly IMongoCollection<TestHealthReportDocument> _testHealthReports;
 		readonly IMongoCollection<TestIssueDocument> _testIssues;
 		readonly IOptions<BuildServerConfig> _staticBuildConfig;
@@ -807,16 +942,19 @@ namespace HordeServer.Jobs.TestData
 		readonly ILogger _logger;
 		readonly IAuditLog<TestId> _auditLog;
 		readonly IAuditLog<TestIssueId> _issueLog;
+		readonly IAuditLog<TestTeamId> _teamLog;
+		DateTime _lastTeamExpireUtc;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public TestDataCollectionV2(IMongoService mongoService, Tracer tracer, ILogger<TestDataCollection> logger, IAuditLog<TestId> auditLog, IAuditLog<TestIssueId> issueLog, IOptions<BuildServerConfig> staticBuildConfig, IOptionsMonitor<BuildConfig> buildConfig, ITelemetryWriter telemetryWriter)
+		public TestDataCollectionV2(IMongoService mongoService, Tracer tracer, ILogger<TestDataCollection> logger, IAuditLog<TestId> auditLog, IAuditLog<TestIssueId> issueLog, IAuditLog<TestTeamId> teamLog, IOptions<BuildServerConfig> staticBuildConfig, IOptionsMonitor<BuildConfig> buildConfig, ITelemetryWriter telemetryWriter)
 		{
 			_tracer = tracer;
 			_logger = logger;
 			_auditLog = auditLog;
 			_issueLog = issueLog;
+			_teamLog = teamLog;
 			_staticBuildConfig = staticBuildConfig;
 			_buildConfig = buildConfig;
 			_telemetryWriter = telemetryWriter;
@@ -860,6 +998,10 @@ namespace HordeServer.Jobs.TestData
 			List<MongoIndex<TestAuditDocument>> auditIndexes = new List<MongoIndex<TestAuditDocument>>();
 			auditIndexes.Add(keys => keys.Ascending(x => x.TestId).Descending(x => x.Archived));
 			_testAudits = mongoService.GetCollection<TestAuditDocument>("TestDataV2.TestAudits", auditIndexes);
+
+			List<MongoIndex<TestTeamDocument>> teamIndexes = new List<MongoIndex<TestTeamDocument>>();
+			teamIndexes.Add(keys => keys.Ascending(x => x.NameKeys), unique: true);
+			_testTeams = mongoService.GetCollection<TestTeamDocument>("TestDataV2.TestTeams", teamIndexes);
 
 			List<MongoIndex<TestHealthReportDocument>> healthReporIndexes = new List<MongoIndex<TestHealthReportDocument>>();
 			healthReporIndexes.Add(keys => keys.Ascending(x => x.StreamId).Ascending(x => x.TestId), unique: true);
@@ -1832,6 +1974,189 @@ namespace HordeServer.Jobs.TestData
 		}
 
 		/// <inheritdoc/>
+		public async Task<ITestTeam> RegisterTestTeamAsync(TestTeamOptions options, CancellationToken cancellationToken = default)
+		{
+			TestTeamDocument team = new TestTeamDocument(options);
+			try
+			{
+				await _testTeams.InsertOneAsync(team, null, cancellationToken);
+			}
+			catch (MongoWriteException ex) when (ex.WriteError.Category == ServerErrorCategory.DuplicateKey)
+			{
+				throw await CreateDuplicateNameExceptionAsync(team, ex, cancellationToken);
+			}
+
+			return team;
+		}
+
+		// The duplicate key error does not say which team holds the key
+		private async Task<InvalidOperationException> CreateDuplicateNameExceptionAsync(TestTeamDocument team, MongoWriteException ex, CancellationToken cancellationToken)
+		{
+			FilterDefinitionBuilder<TestTeamDocument> filterBuilder = Builders<TestTeamDocument>.Filter;
+			List<TestTeamDocument> others = await _testTeams.Find(filterBuilder.AnyIn(x => x.NameKeys, team.NameKeys) & filterBuilder.Ne(x => x.Id, team.Id)).ToListAsync(cancellationToken);
+			foreach (string text in (team.Aliases ?? []).Prepend(team.Name))
+			{
+				string key = TestTeamDocument.GetNameKey(text);
+				TestTeamDocument? other = others.FirstOrDefault(o => o.NameKeys.Contains(key));
+				if (other != null)
+				{
+					string role = TestTeamDocument.GetNameKey(other.Name) == key ? "the name" : "an alias";
+					return new InvalidOperationException($"'{text}' is already {role} of team '{other.Name}'.", ex);
+				}
+			}
+			return new InvalidOperationException($"Team '{team.Name}' already exists.", ex);
+		}
+
+		/// <inheritdoc/>
+		public async Task<ITestTeam?> UpdateTestTeamAsync(TestTeamId id, TestTeamOptions options, CancellationToken cancellationToken = default)
+		{
+			TestTeamDocument? team = await _testTeams.Find(x => x.Id == id).FirstOrDefaultAsync(cancellationToken);
+			if (team == null)
+			{
+				return null;
+			}
+
+			// A rename keeps the previous name as an alias
+			if (!String.IsNullOrWhiteSpace(options.Name) && TestTeamDocument.GetNameKey(options.Name) != TestTeamDocument.GetNameKey(team.Name))
+			{
+				options.Aliases = [.. options.Aliases ?? [], team.Name];
+			}
+			team.UpdateOptions(options);
+			try
+			{
+				ReplaceOneResult result = await _testTeams.ReplaceOneAsync(x => x.Id == id, team, new ReplaceOptions(), cancellationToken);
+				if (result.MatchedCount == 0)
+				{
+					return null;
+				}
+			}
+			catch (MongoWriteException ex) when (ex.WriteError.Category == ServerErrorCategory.DuplicateKey)
+			{
+				throw await CreateDuplicateNameExceptionAsync(team, ex, cancellationToken);
+			}
+
+			return team;
+		}
+
+		/// <inheritdoc/>
+		public async Task<IReadOnlyList<ITestTeam>> FindTestTeamsAsync(TestTeamId[]? ids = null, string[]? names = null, CancellationToken cancellationToken = default)
+		{
+			FilterDefinitionBuilder<TestTeamDocument> filterBuilder = Builders<TestTeamDocument>.Filter;
+			FilterDefinition<TestTeamDocument> filter = FilterDefinition<TestTeamDocument>.Empty;
+
+			if (ids != null && ids.Length > 0)
+			{
+				filter &= filterBuilder.In(x => x.Id, ids);
+			}
+			if (names != null && names.Length > 0)
+			{
+				filter &= filterBuilder.AnyIn(x => x.NameKeys, names.Select(TestTeamDocument.GetNameKey));
+			}
+
+			List<TestTeamDocument> results = await _testTeams.Find(filter).ToListAsync(cancellationToken);
+			return results.ConvertAll<ITestTeam>(x => x);
+		}
+
+		/// <inheritdoc/>
+		public async Task<ITestTeam?> DeleteTestTeamAsync(TestTeamId id, CancellationToken cancellationToken = default)
+		{
+			TestTeamDocument? team = await _testTeams.Find(x => x.Id == id).FirstOrDefaultAsync(cancellationToken);
+			if (team != null)
+			{
+				await _testTeams.DeleteOneAsync(x => x.Id == id, cancellationToken);
+			}
+			return team;
+		}
+
+		/// <inheritdoc/>
+		public IAuditLogChannel<TestTeamId> GetTestTeamLogger(TestTeamId teamId)
+		{
+			return _teamLog[teamId];
+		}
+
+		/// <inheritdoc/>
+		public async Task<ITestTeam?> RemoveTestTeamWorkflowAsync(TestTeamId teamId, StreamId streamId, CancellationToken cancellationToken = default)
+		{
+			FilterDefinitionBuilder<TestTeamDocument> filterBuilder = Builders<TestTeamDocument>.Filter;
+			UpdateDefinitionBuilder<TestTeamDocument> updateBuilder = Builders<TestTeamDocument>.Update;
+			TestTeamDocument? team = await _testTeams.FindOneAndUpdateAsync(filterBuilder.Eq(x => x.Id, teamId), updateBuilder.PullFilter(x => x.Workflows!, w => w.Stream == streamId), new FindOneAndUpdateOptions<TestTeamDocument> { ReturnDocument = ReturnDocument.After }, cancellationToken);
+			if (team?.Workflows is { Count: 0 })
+			{
+				// An empty list is stored as null, as UpdateOptions does
+				await _testTeams.UpdateOneAsync(filterBuilder.Eq(x => x.Id, teamId) & filterBuilder.Size(x => x.Workflows!, 0), updateBuilder.Unset(x => x.Workflows), null, cancellationToken);
+				team.Workflows = null;
+			}
+			return team;
+		}
+
+		/// <inheritdoc/>
+		public async Task ExpireTestTeamsAsync(DateTime expireTime, CancellationToken cancellationToken = default)
+		{
+			FilterDefinitionBuilder<TestTeamDocument> filterBuilder = Builders<TestTeamDocument>.Filter;
+			List<TestTeamDocument> teams = await _testTeams.Find(filterBuilder.Lte(x => x.UpdatedUtc, expireTime)).ToListAsync(cancellationToken);
+			if (teams.Count == 0)
+			{
+				return;
+			}
+
+			// The teams a surviving test name resolves to stay
+			IAsyncCursor<string?> distinctTeams = await _tests.DistinctAsync(x => x.Team, Builders<TestNameDocument>.Filter.Ne(x => x.Team, null), null, cancellationToken);
+			List<string?> teamTexts = await distinctTeams.ToListAsync(cancellationToken);
+			List<TestTeamDocument> expired = teams.Where(team => !teamTexts.Any(team.HasName)).ToList();
+			if (expired.Count == 0)
+			{
+				return;
+			}
+
+			// The delete re-checks the stamp, an edit since the read keeps the team
+			long numDeleted = 0;
+			foreach (TestTeamDocument team in expired)
+			{
+				DeleteResult result = await _testTeams.DeleteOneAsync(filterBuilder.Eq(x => x.Id, team.Id) & filterBuilder.Lte(x => x.UpdatedUtc, expireTime), cancellationToken);
+				if (result.DeletedCount > 0)
+				{
+					numDeleted++;
+					_teamLog[team.Id].LogInformation("Team {TeamName} expired, no test resolves to it since its last update on {UpdatedUtc}", team.Name, team.UpdatedUtc);
+				}
+			}
+			_logger.LogInformation("Expired {NumDeleted} test team documents", numDeleted);
+		}
+
+		/// <inheritdoc/>
+		public async Task<ITestAudit?> RemoveTestAuditNotificationAsync(TestId testId, StreamId streamId, CancellationToken cancellationToken = default)
+		{
+			TestAuditDocument? audit = await _testAudits.Find(x => x.TestId == testId && x.Archived == false).SortByDescending(x => x.Id).FirstOrDefaultAsync(cancellationToken);
+			if (audit?.Notifications is null || !audit.Notifications.Any(n => n.Stream == streamId))
+			{
+				return audit;
+			}
+
+			List<TestNotificationSettingsOptions> notifications = audit.Notifications.Where(n => n.Stream != streamId).Select(n => new TestNotificationSettingsOptions() { Stream = n.Stream, Workflow = n.Workflow }).ToList();
+			TestAuditOptions options = new TestAuditOptions()
+			{
+				EnableSchedule = audit.EnableSchedule,
+				LastAuditDate = audit.LastAuditDate,
+				IsUnderAudit = audit.IsUnderAudit,
+				FollowTeamNotifications = audit.FollowTeamNotifications,
+				MutedNotificationStreams = audit.MutedNotificationStreams,
+				Owners = ((ITestAudit)audit).Owners?.ToList(),
+				Customers = audit.Customers?.ToList(),
+				Notifications = notifications.Count > 0 ? notifications : null,
+				Team = audit.Team,
+				Harness = audit.Harness,
+				Intent = audit.Intent,
+				Profile = audit.Profile,
+				Notes = audit.Notes
+			};
+
+			await _testAudits.UpdateOneAsync(x => x.Id == audit.Id, Builders<TestAuditDocument>.Update.Set(x => x.Archived, true), null, cancellationToken);
+			TestAuditDocument healed = new TestAuditDocument(HordeServer.Users.KnownUsers.System, testId);
+			healed.UpdateOptions(options);
+			await _testAudits.InsertOneAsync(healed, null, cancellationToken);
+			return healed;
+		}
+
+		/// <inheritdoc/>
 		public async Task<IReadOnlyList<ITestAudit>> FindTestWithAuditNotificationWorkflowAsync(CancellationToken cancellationToken = default)
 		{
 			FilterDefinition<TestAuditDocument> filter = FilterDefinition<TestAuditDocument>.Empty;
@@ -1839,7 +2164,7 @@ namespace HordeServer.Jobs.TestData
 			SortDefinition<TestAuditDocument> sortDefinition = Builders<TestAuditDocument>.Sort.Descending(x => x.Id);
 
 			filter &= filterBuilder.Eq(x => x.Archived, false);
-			filter &= filterBuilder.Ne(x => x.Notifications, null);
+			filter &= filterBuilder.Ne(x => x.Notifications, null) | filterBuilder.Eq(x => x.FollowTeamNotifications, true);
 
 			List<TestAuditDocument> results = await _testAudits.Find(filter).Sort(sortDefinition).ToListAsync(cancellationToken);
 
@@ -2051,6 +2376,13 @@ namespace HordeServer.Jobs.TestData
 			long tagsExpired = await ExpireCollectionAsync(_testTags, expireTime, cancellationToken);
 			long recipesExpired = await ExpireCollectionAsync(_testRecipes, expireTime, cancellationToken);
 			long issuesExpired = await ExpireCollectionAsync(_testIssues, expireTime, cancellationToken);
+
+			// After the test names expired, and daily for the teams edited away from their tests
+			if (testsExpired > 0 || _lastTeamExpireUtc < DateTime.UtcNow.AddDays(-1))
+			{
+				await ExpireTestTeamsAsync(expireTime, cancellationToken);
+				_lastTeamExpireUtc = DateTime.UtcNow;
+			}
 
 			// Check whether we need to prune
 			if (testsExpired > 0 || phasesExpired > 0 || metadataExpired > 0 || tagsExpired > 0 || recipesExpired > 0 || issuesExpired > 0)

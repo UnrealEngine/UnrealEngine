@@ -122,6 +122,7 @@ namespace HordeServer
 			services.AddSingleton<TestDataService>();
 			services.AddSingleton<IAuditLog<TestId>>(sp => sp.GetRequiredService<IAuditLogFactory<TestId>>().Create("TestHealthAudits.Log", "TestId"));
 			services.AddSingleton<IAuditLog<TestIssueId>>(sp => sp.GetRequiredService<IAuditLogFactory<TestIssueId>>().Create("TestHealthAudits.Issue", "TestIssueId"));
+			services.AddSingleton<IAuditLog<TestTeamId>>(sp => sp.GetRequiredService<IAuditLogFactory<TestTeamId>>().Create("TestHealthAudits.Team", "TestTeamId"));
 
 			services.AddSingleton<IssueService>();
 			services.AddSingleton<RcaQueueService>();

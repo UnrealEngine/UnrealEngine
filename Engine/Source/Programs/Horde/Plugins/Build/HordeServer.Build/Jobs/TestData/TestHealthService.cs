@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Core;
+using EpicGames.Horde.Issues;
 using EpicGames.Horde.Streams;
 using HordeServer.Auditing;
 using HordeServer.Issues;
@@ -113,19 +114,14 @@ namespace HordeServer.Jobs.TestData
 				return;
 			}
 
-			IReadOnlyList<ITestAudit> audits = await _testData.FindTestWithAuditNotificationWorkflowAsync(cancellationToken);
-			if (audits.Any())
+			IReadOnlyList<ITestNameRef> testNameRefs;
+			IReadOnlyList<TestHealthSetting> settings;
+			(settings, testNameRefs) = await GetHealthSettingsAsync(cancellationToken);
+			if (settings.Count > 0)
 			{
 				_logger.LogInformation("Generating test health reports");
 
-				audits = audits.DistinctBy(a => a.TestId).ToList();
-				span.SetAttribute("horde.test_health.audit_workflow_count", audits.Count);
-
-				IReadOnlyDictionary<TestId, ITestAudit> testAuditByTestId = audits.ToDictionary(a => a.TestId);
-
-				IReadOnlyList<ITestNameRef> testNameRefs = await _testData.FindTestNameRefsAsync(testAuditByTestId.Keys.ToArray(), cancellationToken: cancellationToken);
 				IReadOnlyDictionary<TestId, ITestNameRef> nameRefByTestId = testNameRefs.ToDictionary(t => t.Id);
-
 				IReadOnlyDictionary<StreamId, StreamConfig> configByStreamId = _buildConfig.Value.Projects.SelectMany(p => p.Streams).ToDictionary(s => s.Id);
 
 				int historyEvaluationDays = _staticBuildConfig.Value.TestHealthHistoryEvaluationDays;
@@ -136,8 +132,10 @@ namespace HordeServer.Jobs.TestData
 
 				int maxSessionsPerTest = _staticBuildConfig.Value.TestHealthMaxSessionsPerTest;
 
-				StreamId[] streamIds = audits.SelectMany(a => a.Notifications!.Select(n => n.Stream)).Distinct().ToArray();
+				StreamId[] streamIds = settings.Select(s => s.Stream).Distinct().ToArray();
+				span.SetAttribute("horde.test_health.audit_workflow_count", settings.Select(s => s.TestId).Distinct().Count());
 				span.SetAttribute("horde.test_health.audit_stream_count", streamIds.Length);
+				HashSet<(TestTeamId TeamId, StreamId StreamId)> reportedTeamWorkflows = new HashSet<(TestTeamId, StreamId)>();
 				foreach (StreamId streamId in streamIds)
 				{
 					StreamConfig? streamConfig = configByStreamId.GetValueOrDefault(streamId);
@@ -148,7 +146,8 @@ namespace HordeServer.Jobs.TestData
 						continue;
 					}
 
-					TestId[] testIds = audits.Where(a => a.Notifications!.Any(n => n.Stream == streamId)).Select(a => a.TestId).ToArray();
+					IReadOnlyDictionary<TestId, TestHealthSetting> settingByTestId = settings.Where(s => s.Stream == streamId).ToDictionary(s => s.TestId);
+					TestId[] testIds = settingByTestId.Keys.ToArray();
 					IReadOnlyList<ITestSession> sessions = await _testData.FindTestSessionsAsync([streamId], testIds, minCreateTime: minCreateTime, maxSessionsPerTest: maxSessionsPerTest, cancellationToken: cancellationToken);
 					IReadOnlyList<ITestHealthReport> previousReports = await _testData.FindTestHealthReportsAsync([streamId], testIds, cancellationToken);
 					IReadOnlyDictionary<TestId, ITestHealthReport> previousRepostsByTestId = previousReports.ToDictionary(r => r.TestId);
@@ -177,19 +176,44 @@ namespace HordeServer.Jobs.TestData
 							continue;
 						}
 
-						ITestAudit testAudit = testAuditByTestId.GetValueOrDefault(testId)!;
+						TestHealthSetting setting = settingByTestId[testId];
 
-						ITestNotificationSettings? notificationSettings = testAudit.Notifications?.FirstOrDefault(n => n.Stream == streamId);
-						if (notificationSettings is null)
+						WorkflowConfig? workflowConfig = streamConfig.Workflows.FirstOrDefault(w => w.Id == setting.Workflow);
+						if (workflowConfig is null)
 						{
-							auditLog.LogError("No notification settings found for stream {Stream}", streamConfig.Name);
+							// Removed from its holder, so the error is logged once rather than at every tick
+							if (setting.WorkflowFromTeam)
+							{
+								ITestTeam team = setting.Team!;
+								if (reportedTeamWorkflows.Add((team.Id, streamId)))
+								{
+									await _testData.RemoveTestTeamWorkflowAsync(team.Id, streamId, cancellationToken);
+									_testData.GetTestTeamLogger(team.Id).LogError("Workflow '{WorkflowId}' no longer exists in stream {Stream}, it was removed from the team and the tests following the team are no longer reported there", setting.Workflow, streamConfig.Name);
+								}
+								auditLog.LogError("Workflow '{WorkflowId}' of team {TeamName} no longer exists in stream {Stream}, it was removed from the team and this test is no longer reported there", setting.Workflow, team.Name, streamConfig.Name);
+							}
+							else
+							{
+								await _testData.RemoveTestAuditNotificationAsync(testId, streamId, cancellationToken);
+								auditLog.LogError("Workflow '{WorkflowId}' no longer exists in stream {Stream}, it was removed from the audit and this test is no longer reported there", setting.Workflow, streamConfig.Name);
+							}
 							continue;
 						}
-
-						WorkflowConfig? workflowConfig = streamConfig.Workflows.FirstOrDefault(w => w.Id == notificationSettings.Workflow);
-						if (workflowConfig?.ReportChannel is null)
+						if (workflowConfig.ReportChannel is null)
 						{
-							auditLog.LogError("No workflow config or report channel found for '{WorkflowId}' in stream {Stream}", notificationSettings.Workflow, streamConfig.Name);
+							// Not healed, a missing channel is a config choice, logged once per team and stream per tick
+							if (setting.WorkflowFromTeam)
+							{
+								ITestTeam team = setting.Team!;
+								if (reportedTeamWorkflows.Add((team.Id, streamId)))
+								{
+									_testData.GetTestTeamLogger(team.Id).LogError("Workflow '{WorkflowId}' has no report channel in stream {Stream}, the tests following the team are not reported there", setting.Workflow, streamConfig.Name);
+								}
+							}
+							else
+							{
+								auditLog.LogError("Workflow '{WorkflowId}' has no report channel in stream {Stream}", setting.Workflow, streamConfig.Name);
+							}
 							continue;
 						}
 
@@ -205,7 +229,7 @@ namespace HordeServer.Jobs.TestData
 						{
 							ITestHealthReport report = await _testData.AddOrUpdateTestHealthReportAsync(testId, streamId, nameRef.Name, computedHealth, cancellationToken);
 
-							if (testAudit.IsUnderAudit ?? false)
+							if (setting.IsUnderAudit)
 							{
 								// No notification if under audit
 								continue;
@@ -218,11 +242,14 @@ namespace HordeServer.Jobs.TestData
 								continue;
 							}
 
-							string[]? userIds = GetAuditAttachedUsers(testAudit);
-							await _notificationService.NotifyTestHealthReportAsync(report, workflowConfig.ReportChannel, userIds, cancellationToken);
+							await _notificationService.NotifyTestHealthReportAsync(report, workflowConfig.ReportChannel, setting.UserIds, cancellationToken);
 							// Update notification date or remove it if healthy
 							await _testData.UpdateTestHealthReportNotificationDateAsync(report.Id, !report.IsHealthy, cancellationToken);
 							auditLog.LogInformation("Reported state {State} to Workflow notification [{Stream}: {Workflow}] channel", report.State, streamId, workflowConfig.Id);
+							if (setting.Team is not null)
+							{
+								auditLog.LogInformation("Team {TeamName} ({TeamId}) provided the {Fallback} of this report", setting.Team.Name, setting.Team.Id, String.Join(" and ", new[] { setting.WorkflowFromTeam ? "workflow" : null, setting.RecipientsFromTeam ? "recipients" : null }.OfType<string>()));
+							}
 						}
 					}
 				}
@@ -230,6 +257,73 @@ namespace HordeServer.Jobs.TestData
 
 			await _state.UpdateAsync(s => s.ReportTime = currentTime, cancellationToken);
 			_forceReport = false;
+		}
+
+		/// <summary>
+		/// The effective notification setting of a test in a stream. The audit overrides, the team only fills what the audit leaves unset.
+		/// </summary>
+		/// <param name="TestId">The test</param>
+		/// <param name="Stream">The stream</param>
+		/// <param name="Workflow">The workflow to report to</param>
+		/// <param name="IsUnderAudit">Whether the test is under audit, which suppresses the message</param>
+		/// <param name="UserIds">The users attached to the report</param>
+		/// <param name="Team">The team the fallback comes from, null when the audit provides everything</param>
+		/// <param name="WorkflowFromTeam">Whether the workflow comes from the team</param>
+		/// <param name="RecipientsFromTeam">Whether the recipients come from the team</param>
+		private sealed record TestHealthSetting(TestId TestId, StreamId Stream, WorkflowId Workflow, bool IsUnderAudit, string[]? UserIds, ITestTeam? Team, bool WorkflowFromTeam, bool RecipientsFromTeam);
+
+		private async Task<(IReadOnlyList<TestHealthSetting>, IReadOnlyList<ITestNameRef>)> GetHealthSettingsAsync(CancellationToken cancellationToken)
+		{
+			// Only the audits with a workflow or following their team, a team alone reports nothing
+			IReadOnlyList<ITestAudit> audits = (await _testData.FindTestWithAuditNotificationWorkflowAsync(cancellationToken)).DistinctBy(a => a.TestId).ToList();
+			if (audits.Count == 0)
+			{
+				return (Array.Empty<TestHealthSetting>(), Array.Empty<ITestNameRef>());
+			}
+
+			IReadOnlyList<ITestTeam> teams = await _testData.FindTestTeamsAsync(cancellationToken: cancellationToken);
+			IReadOnlyList<ITestNameRef> testNameRefs = await _testData.FindTestNameRefsAsync(audits.Select(a => a.TestId).ToArray(), cancellationToken: cancellationToken);
+			Dictionary<TestId, ITestAudit> auditByTestId = audits.ToDictionary(a => a.TestId);
+
+			List<TestHealthSetting> settings = new List<TestHealthSetting>();
+			foreach (ITestNameRef nameRef in testNameRefs)
+			{
+				ITestAudit audit = auditByTestId[nameRef.Id];
+				ITestTeam? team = teams.FirstOrDefault(t => t.HasName(nameRef.Team));
+
+				IReadOnlyList<ITestNotificationSettings> auditWorkflows = audit.Notifications ?? [];
+				IReadOnlyList<ITestNotificationSettings> teamWorkflows = (audit.FollowTeamNotifications ? team?.Workflows : null) ?? [];
+
+				string[]? auditUserIds = GetAuditAttachedUsers(audit);
+				string[]? userIds = auditUserIds ?? team?.Owners?.Select(o => o.ToString()).ToArray();
+				bool recipientsFromTeam = auditUserIds is null && userIds is not null;
+
+				// A muted stream gets no setting, whoever provides the workflow
+				IReadOnlyList<StreamId> mutedStreams = audit.MutedNotificationStreams ?? [];
+				foreach (StreamId streamId in auditWorkflows.Select(n => n.Stream).Union(teamWorkflows.Select(n => n.Stream)).Except(mutedStreams))
+				{
+					// Audit and team entries are never mixed within a stream
+					ITestNotificationSettings? auditWorkflow = auditWorkflows.FirstOrDefault(n => n.Stream == streamId);
+					ITestNotificationSettings workflow = auditWorkflow ?? teamWorkflows.First(n => n.Stream == streamId);
+					bool workflowFromTeam = auditWorkflow is null;
+
+					settings.Add(new TestHealthSetting(nameRef.Id, streamId, workflow.Workflow, audit.IsUnderAudit ?? false, userIds, (workflowFromTeam || recipientsFromTeam) ? team : null, workflowFromTeam, recipientsFromTeam));
+				}
+			}
+
+			// Still visited to report the missing name reference
+			HashSet<TestId> nameRefIds = testNameRefs.Select(n => n.Id).ToHashSet();
+			foreach (ITestAudit audit in audits.Where(a => !nameRefIds.Contains(a.TestId)))
+			{
+				string[]? userIds = GetAuditAttachedUsers(audit);
+				IReadOnlyList<StreamId> mutedStreams = audit.MutedNotificationStreams ?? [];
+				foreach (ITestNotificationSettings workflow in (audit.Notifications ?? []).Where(n => !mutedStreams.Contains(n.Stream)))
+				{
+					settings.Add(new TestHealthSetting(audit.TestId, workflow.Stream, workflow.Workflow, audit.IsUnderAudit ?? false, userIds, null, false, false));
+				}
+			}
+
+			return (settings, testNameRefs);
 		}
 
 		private sealed record HealthCounts(double PhaseCount, double FailureCount, double UndefinedCount, double SuccessCount, int FingerprintCount);
