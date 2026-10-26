@@ -50,7 +50,8 @@ public:
 		const TUniformBufferRef<FViewUniformShaderParameters>& ViewUniformBuffer,
 		const FMaterialRenderProxy* MaterialRenderProxy,
 		const FMaterial* Material,
-		const FShaderParams& InShaderParams);
+		const FShaderParams& InShaderParams,
+		const FVector2f& InSvPositionOffset);
 
 	void SetDisplayGammaAndContrast(FMeshDrawSingleShaderBindings& ShaderBindings, float InDisplayGamma, float InContrast);
 
@@ -63,6 +64,7 @@ private:
 	LAYOUT_FIELD(FShaderParameter, DrawFlags);
 	LAYOUT_FIELD(FShaderParameter, ShaderParams);
 	LAYOUT_FIELD(FShaderParameter, ShaderParams2);
+	LAYOUT_FIELD(FShaderParameter, SvPositionOffset);
 	/** Extra texture (like a font atlas) to be used in addition to any material textures */
 	LAYOUT_FIELD(FShaderResourceParameter, TextureParameterSampler);
 	LAYOUT_FIELD(FShaderResourceParameter, AdditionalTextureParameter);

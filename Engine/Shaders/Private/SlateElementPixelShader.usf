@@ -70,7 +70,7 @@ struct FMaterialColorParameters
 
 /**
  * Applys a contrast about a midpoint squeezing the colors towards dark or light depending on
- * the midpoint.  Additionally - it increases the opaqueness of colors to try and seperate them from
+ * the midpoint.  Additionally - it increases the opaqueness of colors to try and separate them from
  * the background.
  */
 half4 ApplyContrast(half4 InColor)
@@ -127,6 +127,9 @@ void GetSlateUVs(VertexToPixelInterpolants Interpolants, inout float2 UVs[8])
 }
 
 #if USE_MATERIALS
+/** Restore window coordinates when drawing into a cropped tint target. */
+float2 SvPositionOffset;
+
 void FillTexCoords( inout FMaterialPixelParameters Parameters, VertexToPixelInterpolants InVertex, float2 InDefaultUV )
 {
 	const uint ShaderType = GetSlateShaderType();
@@ -197,7 +200,8 @@ half4 GetMaterialColor( VertexToPixelInterpolants InVertex, float2 MeshUV, float
 #endif
 
 	FPixelMaterialInputs PixelMaterialInputs;
-	CalcMaterialParameters( Parameters, PixelMaterialInputs, InVertex.Position, true );
+	const float4 SvPosition = float4(InVertex.Position.xy + SvPositionOffset, InVertex.Position.zw);
+	CalcMaterialParameters( Parameters, PixelMaterialInputs, SvPosition, true );
 
 	// Clip if masked
 	GetMaterialCoverageAndClipping( Parameters, PixelMaterialInputs );

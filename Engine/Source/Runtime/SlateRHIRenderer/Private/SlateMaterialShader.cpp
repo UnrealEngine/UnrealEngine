@@ -65,6 +65,7 @@ FSlateMaterialShaderPS::FSlateMaterialShaderPS(const FMaterialShaderType::Compil
 {
 	ShaderParams.Bind(Initializer.ParameterMap, TEXT("ShaderParams"));
 	ShaderParams2.Bind(Initializer.ParameterMap, TEXT("ShaderParams2"));
+	SvPositionOffset.Bind(Initializer.ParameterMap, TEXT("SvPositionOffset"));
 	GammaAndAlphaValues.Bind(Initializer.ParameterMap, TEXT("GammaAndAlphaValues"));
 	DrawFlags.Bind(Initializer.ParameterMap, TEXT("DrawFlags"));
 	AdditionalTextureParameter.Bind(Initializer.ParameterMap, TEXT("ElementTexture"));
@@ -77,10 +78,12 @@ void FSlateMaterialShaderPS::SetMaterialShaderParameters(
 	const TUniformBufferRef<FViewUniformShaderParameters>& ViewUniformBuffer,
 	const FMaterialRenderProxy* MaterialRenderProxy,
 	const FMaterial* Material,
-	const FShaderParams& InShaderParams)
+	const FShaderParams& InShaderParams,
+	const FVector2f& InSvPositionOffset)
 {
 	ShaderBindings.Add(ShaderParams,  (FVector4f)InShaderParams.PixelParams);
 	ShaderBindings.Add(ShaderParams2, (FVector4f)InShaderParams.PixelParams2);
+	ShaderBindings.Add(SvPositionOffset, InSvPositionOffset);
 
 	const auto& ViewUniformBufferParameter = GetUniformBufferParameter<FViewUniformShaderParameters>();
 	ShaderBindings.Add(ViewUniformBufferParameter, ViewUniformBuffer);

@@ -681,28 +681,6 @@ public:
 		return UniformBuffers[(int32)View->FeatureLevel];
 	}
 
-	/**
-	 * Preserves viewport-relative material coordinates in an offset target.
-	 * Buffer UV and raw SV_Position remain target-relative.
-	 */
-	const TUniformBufferRef<FViewUniformShaderParameters>& GetViewUniformBuffer(const FSlateSceneView* View, const FIntPoint& TargetOrigin)
-	{
-		if (TargetOrigin == FIntPoint::ZeroValue)
-		{
-			return GetViewUniformBuffer(View);
-		}
-
-		FOffsetUniformBuffer& OffsetUniformBuffer = OffsetUniformBuffers[(int32)View->FeatureLevel];
-		if (!OffsetUniformBuffer.UniformBuffer || OffsetUniformBuffer.TargetOrigin != TargetOrigin)
-		{
-			OffsetUniformBuffer.UniformBuffer = CreateUniformBuffer(View->FeatureLevel, AllocateInputs, TargetOrigin);
-			OffsetUniformBuffer.TargetOrigin = TargetOrigin;
-			// Shader bindings hold raw pointers, so every buffer must outlive the passes that use it.
-			RetainedUniformBuffers.Add(OffsetUniformBuffer.UniformBuffer);
-		}
-		return OffsetUniformBuffer.UniformBuffer;
-	}
-
 	const FSlateSceneView* BeginAllocateSceneView(FRDGBuilder& GraphBuilder, int32 SceneViewIndex)
 	{
 		if (!SceneViews.IsValidIndex(SceneViewIndex))
@@ -738,7 +716,7 @@ private:
 		}
 	}
 
-	static TUniformBufferRef<FViewUniformShaderParameters> CreateUniformBuffer(ERHIFeatureLevel::Type FeatureLevel, const FSlateSceneViewAllocateInputs& Inputs, const FIntPoint& TargetOrigin = FIntPoint::ZeroValue)
+	static TUniformBufferRef<FViewUniformShaderParameters> CreateUniformBuffer(ERHIFeatureLevel::Type FeatureLevel, const FSlateSceneViewAllocateInputs& Inputs)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FSlateSceneViewAllocator::CreateUniformBuffer);
 
@@ -751,10 +729,6 @@ private:
 		{
 			ViewRect.Max = Inputs.TextureExtent;
 		}
-
-		// SV_Position in a shifted target is offset by TargetOrigin; shifting the view rect by the same amount cancels
-		// it for viewport-relative material inputs.
-		ViewRect -= TargetOrigin;
 
 		FViewMatrices::FMinimalInitializer Initializer;
 		Initializer.ProjectionMatrix = FMatrix(Inputs.ViewProjectionMatrix);
@@ -799,14 +773,6 @@ private:
 	const FSlateSceneViewAllocateInputs AllocateInputs;
 	TArray<FSlateSceneView, FRDGArrayAllocator> SceneViews;
 	TStaticArray<TUniformBufferRef<FViewUniformShaderParameters>, (int32)ERHIFeatureLevel::Num> UniformBuffers;
-
-	struct FOffsetUniformBuffer
-	{
-		TUniformBufferRef<FViewUniformShaderParameters> UniformBuffer;
-		FIntPoint TargetOrigin = FIntPoint::ZeroValue;
-	};
-	TStaticArray<FOffsetUniformBuffer, (int32)ERHIFeatureLevel::Num> OffsetUniformBuffers;
-	TArray<TUniformBufferRef<FViewUniformShaderParameters>, FRDGArrayAllocator> RetainedUniformBuffers;
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -1278,7 +1244,7 @@ FSlateRenderBatchOp* CreateSlateRenderBatchOp(
 		const ERHIFeatureLevel::Type SceneFeatureLevel = SceneView->FeatureLevel;
 		const EShaderPlatform SceneShaderPlatform = GetFeatureLevelShaderPlatform(SceneFeatureLevel);
 		const FSceneInterface* Scene = SceneView->Scene;
-		const TUniformBufferRef<FViewUniformShaderParameters>& ViewUniformBuffer = Inputs.SceneViewAllocator->GetViewUniformBuffer(SceneView, Inputs.TargetOrigin);
+		const TUniformBufferRef<FViewUniformShaderParameters>& ViewUniformBuffer = Inputs.SceneViewAllocator->GetViewUniformBuffer(SceneView);
 
 		TShaderRef<FSlateMaterialShaderVS> VertexShader;
 		TShaderRef<FSlateMaterialShaderPS> PixelShader;
@@ -1321,7 +1287,7 @@ FSlateRenderBatchOp* CreateSlateRenderBatchOp(
 		const bool bDrawDisabled = EnumHasAllFlags(RenderBatch->DrawEffects, ESlateDrawEffect::DisabledEffect);
 
 		PixelBindings = FSlateDrawShaderBindings::Create(GraphBuilder, PixelShader);
-		PixelShader->SetMaterialShaderParameters(*PixelBindings, Scene, ViewUniformBuffer, MaterialRenderProxy, EffectiveMaterial, ShaderParams);
+		PixelShader->SetMaterialShaderParameters(*PixelBindings, Scene, ViewUniformBuffer, MaterialRenderProxy, EffectiveMaterial, ShaderParams, FVector2f(Inputs.TargetOrigin));
 		PixelShader->SetDisplayGammaAndContrast(*PixelBindings, FinalGamma, FinalContrast);
 		PixelShader->SetDrawFlags(*PixelBindings, ShaderType, bDrawDisabled);
 
