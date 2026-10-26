@@ -825,16 +825,20 @@ void UAnimSequence::Serialize(FArchive& Ar)
 						const bool bIsLoading = Ar.IsLoading();
 						const bool bIsSaving = Ar.IsSaving();
 
+						AutoRTFM::UnreachableIfClosed();
 						TUniquePtr<UE::TSharedLock<UE::FSharedRecursiveMutex>> SharedLock;
 
-					    if (bIsLoading)
-					    {
-						    SharedCompressedDataMutex.Lock();
-					    }
-					    else
-					    {
-						    SharedLock = MakeUnique<UE::TSharedLock<UE::FSharedRecursiveMutex>>(SharedCompressedDataMutex);
-					    }
+						UE_AUTORTFM_OPEN
+						{
+						    if (bIsLoading)
+						    {
+							    SharedCompressedDataMutex.Lock();
+						    }
+						    else
+						    {
+							    SharedLock = MakeUnique<UE::TSharedLock<UE::FSharedRecursiveMutex>>(SharedCompressedDataMutex);
+						    }
+						};
 
 						if (bCookingTargetNeedsCompressedData)
 						{
@@ -895,14 +899,17 @@ void UAnimSequence::Serialize(FArchive& Ar)
 							}
 						}
 
-					    if (bIsLoading)
-					    {
-						    SharedCompressedDataMutex.Unlock();
-					    }
-					    else
-					    {
-						    SharedLock.Reset();
-					    }
+						UE_AUTORTFM_OPEN
+						{
+						    if (bIsLoading)
+						    {
+							    SharedCompressedDataMutex.Unlock();
+						    }
+						    else
+						    {
+							    SharedLock.Reset();
+						    }
+						};
 				    }
 				    else
 				    {

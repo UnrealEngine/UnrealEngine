@@ -3,7 +3,6 @@
 #include "Async/SharedRecursiveMutex.h"
 
 #include "Async/ParkingLot.h"
-#include "AutoRTFM.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTLS.h"
 
@@ -178,14 +177,10 @@ FORCENOINLINE void FSharedRecursiveMutex::LockSlow(uint32 CurrentState, const ui
 		}
 
 		// Wait if the state has not changed. Either way, loop back and try to acquire the lock after trying to wait.
-		AutoRTFM::UnreachableIfClosed();
-		UE_AUTORTFM_OPEN
+		ParkingLot::Wait(GetLockAddress(), [this, CurrentState]
 		{
-			ParkingLot::Wait(GetLockAddress(), [this, CurrentState]
-			{
-				return State.load(std::memory_order_relaxed) == CurrentState;
-			}, nullptr);
-		};
+			return State.load(std::memory_order_relaxed) == CurrentState;
+		}, nullptr);
 		CurrentState = State.load(std::memory_order_relaxed);
 	}
 }
@@ -306,14 +301,10 @@ FORCENOINLINE void FSharedRecursiveMutex::LockSharedSlow(Core::Private::FSharedR
 		}
 
 		// Wait if the state has not changed. Either way, loop back and try to acquire the lock after trying to wait.
-		AutoRTFM::UnreachableIfClosed();
-		UE_AUTORTFM_OPEN
+		ParkingLot::Wait(GetSharedLockAddress(), [this, CurrentState]
 		{
-			ParkingLot::Wait(GetSharedLockAddress(), [this, CurrentState]
-			{
-				return State.load(std::memory_order_relaxed) == CurrentState;
-			}, nullptr);
-		};
+			return State.load(std::memory_order_relaxed) == CurrentState;
+		}, nullptr);
 		CurrentState = State.load(std::memory_order_relaxed);
 	}
 }
@@ -330,20 +321,16 @@ void FSharedRecursiveMutex::UnlockShared(Core::Private::FSharedRecursiveMutexLin
 	{
 		// The last shared lock was released and there is a waiting exclusive lock.
 		// Wake one thread that is waiting to acquire an exclusive lock.
-		AutoRTFM::UnreachableIfClosed();
-		UE_AUTORTFM_OPEN
+		ParkingLot::WakeOne(GetLockAddress(), [this](ParkingLot::FWakeState WakeState) -> uint64
 		{
-			ParkingLot::WakeOne(GetLockAddress(), [this](ParkingLot::FWakeState WakeState) -> uint64
+			if (!WakeState.bDidWake)
 			{
-				if (!WakeState.bDidWake)
-				{
-					// Keep the flag until no thread wakes, otherwise shared locks may win before
-					// an exclusive lock has a chance.
-					State.fetch_and(~MayHaveWaitingLockFlag, std::memory_order_relaxed);
-				}
-				return 0;
-			});
-		};
+				// Keep the flag until no thread wakes, otherwise shared locks may win before
+				// an exclusive lock has a chance.
+				State.fetch_and(~MayHaveWaitingLockFlag, std::memory_order_relaxed);
+			}
+			return 0;
+		});
 	}
 }
 
@@ -353,21 +340,17 @@ FORCENOINLINE void FSharedRecursiveMutex::WakeWaitingThreads(uint32 LastState)
 	{
 		// Wake one thread that is waiting to acquire an exclusive lock.
 		bool bDidWake = false;
-		AutoRTFM::UnreachableIfClosed();
-		UE_AUTORTFM_OPEN
+		ParkingLot::WakeOne(GetLockAddress(), [this, &bDidWake](ParkingLot::FWakeState WakeState) -> uint64
 		{
-			ParkingLot::WakeOne(GetLockAddress(), [this, &bDidWake](ParkingLot::FWakeState WakeState) -> uint64
+			if (!WakeState.bDidWake)
 			{
-				if (!WakeState.bDidWake)
-				{
-					// Keep the flag until no thread wakes, otherwise shared locks may win before
-					// an exclusive lock has a chance.
-					State.fetch_and(~MayHaveWaitingLockFlag, std::memory_order_relaxed);
-				}
-				bDidWake = WakeState.bDidWake;
-				return 0;
-			});
-		};
+				// Keep the flag until no thread wakes, otherwise shared locks may win before
+				// an exclusive lock has a chance.
+				State.fetch_and(~MayHaveWaitingLockFlag, std::memory_order_relaxed);
+			}
+			bDidWake = WakeState.bDidWake;
+			return 0;
+		});
 		if (bDidWake)
 		{
 			return;
@@ -387,11 +370,7 @@ FORCENOINLINE void FSharedRecursiveMutex::WakeWaitingThreads(uint32 LastState)
 		// The awoken threads might race against other exclusive locks.
 		if (State.fetch_and(~MayHaveWaitingSharedLockFlag, std::memory_order_relaxed) & MayHaveWaitingSharedLockFlag)
 		{
-			AutoRTFM::UnreachableIfClosed();
-			UE_AUTORTFM_OPEN
-			{
-				ParkingLot::WakeAll(GetSharedLockAddress());
-			};
+			ParkingLot::WakeAll(GetSharedLockAddress());
 		}
 	}
 }

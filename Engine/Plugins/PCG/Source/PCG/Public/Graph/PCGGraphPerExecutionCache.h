@@ -5,6 +5,7 @@
 #include "PCGCommon.h"
 #include "PCGModule.h"
 #include "PCGGraphExecutionStateInterface.h"
+#include "AutoRTFM.h"
 
 #include "StructUtils/InstancedStruct.h"
 
@@ -100,20 +101,20 @@ struct FPCGPerExecutionCache
 	/** Returns the cached value for the source's current task, unset otherwise.
 	 *  T is deduced from InCacheId — mismatched IDs are a compile error. */
 	template<typename T>
-	TOptional<typename T::ValueType> GetExecutionCacheEntry(const IPCGGraphExecutionSource* InSource, TPCGPerExecutionCacheId<T> InCacheId);
+	AUTORTFM_DISABLE TOptional<typename T::ValueType> GetExecutionCacheEntry(const IPCGGraphExecutionSource* InSource, TPCGPerExecutionCacheId<T> InCacheId);
 
 	/** Stores a new value for the source's current task and typed ID. Asserts if the slot is already occupied. */
 	template<typename T>
-	void SetExecutionCacheEntry(const IPCGGraphExecutionSource* InSource, TPCGPerExecutionCacheId<T> InCacheId, typename T::ValueType InValue, bool bInValidateWritable = true, bool bEnableLogging = false);
+	AUTORTFM_DISABLE void SetExecutionCacheEntry(const IPCGGraphExecutionSource* InSource, TPCGPerExecutionCacheId<T> InCacheId, typename T::ValueType InValue, bool bInValidateWritable = true, bool bEnableLogging = false);
 
 	/** Returns the cached value if present, otherwise calls InMakeEntry() to produce one.
 	 *  If the source's task is valid the produced value is stored in the cache before returning.
 	 *  InMakeEntry must return T::ValueType by value. */
 	template<typename T, typename FuncType>
-	typename T::ValueType GetOrCreateExecutionCacheValue(const IPCGGraphExecutionSource* InSource, TPCGPerExecutionCacheId<T> InCacheId, const FuncType& InMakeEntry, bool bInValidateWritable = true, bool bEnableLogging = false);
+	AUTORTFM_DISABLE typename T::ValueType GetOrCreateExecutionCacheValue(const IPCGGraphExecutionSource* InSource, TPCGPerExecutionCacheId<T> InCacheId, const FuncType& InMakeEntry, bool bInValidateWritable = true, bool bEnableLogging = false);
 
-	void Clear();
-	void AddStructReferencedObjects(FReferenceCollector& Collector);
+	AUTORTFM_DISABLE void Clear();
+	AUTORTFM_DISABLE void AddStructReferencedObjects(FReferenceCollector& Collector);
 
 	/** Per graph execution cache, gets emptied when executor has no more work to do */
 	PCG::FRecursiveSharedLock Lock;

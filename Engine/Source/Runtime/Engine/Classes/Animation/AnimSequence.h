@@ -21,6 +21,7 @@
 #include "Animation/AnimData/AnimDataNotifications.h"
 #include "Animation/AttributeCurve.h"
 #include "Async/SharedRecursiveMutex.h"
+#include "AutoRTFM.h"
 #include "UObject/PerPlatformProperties.h"
 #include "IO/IoHash.h"
 
@@ -889,7 +890,11 @@ public:
 #if WITH_EDITOR
 		~FScopedCompressedAnimSequence()
 		{
-			SharedLock.Reset();
+			AutoRTFM::UnreachableIfClosed();
+			UE_AUTORTFM_OPEN
+			{
+				SharedLock.Reset();
+			};
 		}
 #endif // WITH_EDITOR
 		
@@ -899,7 +904,11 @@ public:
 		{
 			check(CompressedData && InAnimSequence);			
 #if WITH_EDITOR
-			SharedLock = MakeUnique<UE::TSharedLock<UE::FSharedRecursiveMutex>>(InAnimSequence->SharedCompressedDataMutex);
+			AutoRTFM::UnreachableIfClosed();
+			UE_AUTORTFM_OPEN
+			{
+				SharedLock = MakeUnique<UE::TSharedLock<UE::FSharedRecursiveMutex>>(InAnimSequence->SharedCompressedDataMutex);
+			};
 #endif // WITH_EDITOR
 		}
 
@@ -923,7 +932,19 @@ protected:
 		FCompressedAnimationDataReadScope(const UAnimSequence* InAnimSequence)
 		{
 			check(InAnimSequence);
-			SharedLock = MakeUnique<UE::TSharedLock<UE::FSharedRecursiveMutex>>(InAnimSequence->SharedCompressedDataMutex);
+			AutoRTFM::UnreachableIfClosed();
+			UE_AUTORTFM_OPEN
+			{
+				SharedLock = MakeUnique<UE::TSharedLock<UE::FSharedRecursiveMutex>>(InAnimSequence->SharedCompressedDataMutex);
+			};
+		}
+		~FCompressedAnimationDataReadScope()
+		{
+			AutoRTFM::UnreachableIfClosed();
+			UE_AUTORTFM_OPEN
+			{
+				SharedLock.Reset();
+			};
 		}
 		TUniquePtr<UE::TSharedLock<UE::FSharedRecursiveMutex>> SharedLock;
 	};
@@ -934,11 +955,19 @@ protected:
 		FCompressedAnimationDataWriteScope(const UAnimSequence* InAnimSequence) : AnimSequence(InAnimSequence)
 		{
 			check(InAnimSequence);
-			InAnimSequence->SharedCompressedDataMutex.Lock();
+			AutoRTFM::UnreachableIfClosed();
+			UE_AUTORTFM_OPEN
+			{
+				InAnimSequence->SharedCompressedDataMutex.Lock();
+			};
 		}
 		~FCompressedAnimationDataWriteScope()
 		{
-			AnimSequence->SharedCompressedDataMutex.Unlock();
+			AutoRTFM::UnreachableIfClosed();
+			UE_AUTORTFM_OPEN
+			{
+				AnimSequence->SharedCompressedDataMutex.Unlock();
+			};
 		}
 
 		const UAnimSequence* AnimSequence = nullptr;
