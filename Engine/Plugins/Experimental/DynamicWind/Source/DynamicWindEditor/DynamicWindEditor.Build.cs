@@ -26,6 +26,7 @@ namespace UnrealBuildTool.Rules
 					"EditorFramework",
 					"EditorStyle",
 					"Engine",
+					"Projects",
 					"PropertyEditor",
 					"RHI",
 					"Slate",
@@ -45,7 +46,14 @@ namespace UnrealBuildTool.Rules
 					"ApplicationCore",
 					"SkeletalMeshEditor",
 					"WorkspaceMenuStructure",
-					"InputCore"
+					"InputCore",
+					"UnrealUSDWrapper",
+					"USDUtilities",
+					"InterchangeCore",
+					"InterchangeEngine",
+					"InterchangeFactoryNodes",
+					"InterchangeNodes",
+					"InterchangeOpenUSDImport"
 				}
 			);
 
