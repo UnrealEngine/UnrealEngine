@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.Metrics;
 using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
@@ -10,6 +11,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.Redis;
+using HordeServer.Utilities;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -37,6 +39,7 @@ namespace HordeServer.Server
 		public bool ReadOnlyMode { get; }
 
 		RedisProcess? _redisProcess;
+		readonly RedisMetrics _metrics;
 		readonly ILogger<RedisService> _logger;
 
 		/// <summary>
@@ -55,6 +58,18 @@ namespace HordeServer.Server
 		/// <param name="dbNum">Override for the database to use. Set to -1 to use the default from the connection string.</param>
 		/// <param name="logger"></param>
 		public RedisService(string? connectionString, int dbNum, ILogger<RedisService> logger)
+			: this(connectionString, dbNum, logger, OpenTelemetryMeters.Horde)
+		{
+		}
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		/// <param name="connectionString">Redis connection string. If null, we will start a temporary redis instance on the local machine.</param>
+		/// <param name="dbNum">Override for the database to use. Set to -1 to use the default from the connection string.</param>
+		/// <param name="logger"></param>
+		/// <param name="meter">Meter for the connection metrics. Internal for tests, which run in parallel and so cannot listen on the shared meter.</param>
+		internal RedisService(string? connectionString, int dbNum, ILogger<RedisService> logger, Meter meter)
 		{
 			_logger = logger;
 
@@ -74,7 +89,11 @@ namespace HordeServer.Server
 				}
 			}
 
-			ConnectionPool = new RedisConnectionPool(20, connectionString, dbNum);
+			ConnectionPool = new RedisConnectionPool(20, connectionString, dbNum, logger);
+
+			// This service is created before the service provider, so the public constructors use the shared meter directly
+			_metrics = new RedisMetrics(meter);
+			ConnectionPool.AddConnectionCallback(_metrics.AddConnection);
 		}
 
 		/// <inheritdoc/>
@@ -94,6 +113,12 @@ namespace HordeServer.Server
 		/// <inheritdoc/>
 		public async ValueTask DisposeAsync()
 		{
+			// Stop reporting first, so an intentional shutdown is not counted as connection failures. This matters mainly for the
+			// bundled Redis, whose SHUTDOWN drops the connections while they are open; disposing the pool alone raises no events,
+			// since a multiplexer is marked as disposed before it closes its connections. The instruments live on the shared meter
+			// for the life of the process, but no longer report these connections
+			_metrics.Dispose();
+
 			if (_redisProcess != null)
 			{
 				_logger.LogInformation("Sending shutdown command...");

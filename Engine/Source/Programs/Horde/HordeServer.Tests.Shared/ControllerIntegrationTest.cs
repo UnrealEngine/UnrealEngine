@@ -88,6 +88,7 @@ public class FakeHordeWebApp : IAsyncDisposable
 	public IServiceProvider ServiceProvider => Factory.Services;
 	private TestWebApplicationFactory<Startup> Factory { get; }
 	private readonly DatabaseIntegrationTest _dbIntegrationTest;
+	private bool _hostCreated;
 
 	public FakeHordeWebApp(Action<IServiceCollection>? configureServices = null, Dictionary<string, string>? settings = null)
 	{
@@ -98,6 +99,7 @@ public class FakeHordeWebApp : IAsyncDisposable
 
 		void ConfigureServices(IServiceCollection services)
 		{
+			_hostCreated = true;
 			configureServices?.Invoke(services);
 			services.AddSingleton<IMongoService>(_dbIntegrationTest.GetMongoServiceSingleton());
 			services.AddSingleton<IRedisService>(_dbIntegrationTest.GetRedisServiceSingleton());
@@ -126,6 +128,13 @@ public class FakeHordeWebApp : IAsyncDisposable
 	{
 		try
 		{
+			// Startup creates its own RedisService and registers it with a factory, which the container only disposes once it has
+			// been resolved. The IRedisService registered above replaces it, so resolve it here to have it disposed with the host;
+			// otherwise its connections and metrics stay alive for the rest of the test run.
+			if (_hostCreated)
+			{
+				_ = Factory.Services.GetService<RedisService>();
+			}
 			await Factory.DisposeAsync();
 			await _dbIntegrationTest.DisposeAsync();
 			MongoInstance.Dispose();
