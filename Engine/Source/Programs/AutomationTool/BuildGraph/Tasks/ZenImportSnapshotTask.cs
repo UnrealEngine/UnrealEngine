@@ -15,6 +15,8 @@ using System.Xml;
 using EpicGames.Core;
 using EpicGames.ProjectStore;
 
+using Microsoft.Extensions.Logging;
+
 using UnrealBuildBase;
 
 namespace AutomationTool.Tasks
@@ -360,7 +362,7 @@ namespace AutomationTool.Tasks
 			FileReference sourceFile = new FileReference(platform == null ? _parameters.ProjectStoreFile : _parameters.ProjectStoreFile.Replace("{Platform}", platform, StringComparison.InvariantCultureIgnoreCase));
 			if (!FileReference.Exists(sourceFile))
 			{
-				CommandUtils.LogInformation("No cook projectstore at {0}; importing the {1} snapshot", sourceFile.FullName, platform ?? "requested");
+				Logger.LogInformation("No cook projectstore at {File}; importing the {Platform} snapshot", sourceFile, platform ?? "requested");
 				return false;
 			}
 
@@ -377,7 +379,7 @@ namespace AutomationTool.Tasks
 			ZenServerStoreData zenServer = projectStore?.ZenServer;
 			if (zenServer == null || zenServer.IsLocalHost || String.IsNullOrEmpty(zenServer.HostName) || IsMachineLocalHostName(zenServer.HostName))
 			{
-				CommandUtils.LogInformation("Cook projectstore {0} names a local zenserver; importing the {1} snapshot", sourceFile.FullName, platform ?? "requested");
+				Logger.LogInformation("Cook projectstore {File} names a local zenserver; importing the {Platform} snapshot", sourceFile, platform ?? "requested");
 				return false;
 			}
 
@@ -401,7 +403,7 @@ namespace AutomationTool.Tasks
 			}
 			else if (!String.Equals(platform, oplogPlatform, StringComparison.OrdinalIgnoreCase))
 			{
-				CommandUtils.LogInformation("Cook projectstore {0} belongs to oplog {1}, not to {2}; importing the {2} snapshot", sourceFile.FullName, zenServer.OplogId, platform);
+				Logger.LogInformation("Cook projectstore {File} belongs to oplog {Oplog}, not to {Platform}; importing that platform's snapshot", sourceFile, zenServer.OplogId, platform);
 				return false;
 			}
 
@@ -412,8 +414,8 @@ namespace AutomationTool.Tasks
 				DirectoryReference.CreateDirectory(platformCookedDirectory);
 				FileReference.Copy(sourceFile, targetFile, true);
 			}
-			CommandUtils.LogInformation("Cooked data for {0} is on zenserver {1}:{2} ({3}/{4}); installed {5} and skipped the snapshot import",
-				platform, zenServer.HostName, zenServer.HostPort, zenServer.ProjectId, zenServer.OplogId, targetFile.FullName);
+			Logger.LogInformation("Cooked data for {Platform} is on zenserver {Host}:{Port} ({Project}/{Oplog}); installed {Target} and skipped the snapshot import",
+				platform, zenServer.HostName, zenServer.HostPort, zenServer.ProjectId, zenServer.OplogId, targetFile);
 			return true;
 		}
 
