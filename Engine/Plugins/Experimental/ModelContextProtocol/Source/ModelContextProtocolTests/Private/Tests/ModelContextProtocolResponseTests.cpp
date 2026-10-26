@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ModelContextProtocolServerAccessor.h"
+#include "ModelContextProtocolTestCase.h"
 #include "ModelContextProtocol.h"
 #include "ModelContextProtocolServer.h"
 #include "ModelContextProtocolSettings.h"
@@ -502,7 +503,7 @@ void FModelContextProtocolResponseTests::Define()
 				}
 			});
 
-			Describe("ToolOutputSchema", [this, Version]()
+			It("ToolOutputSchema", [this, Version]()
 			{
 				struct FSchemaCase
 				{
@@ -524,7 +525,7 @@ void FModelContextProtocolResponseTests::Define()
 				};
 				for (const FSchemaCase& Case : Cases)
 				{
-					It(Case.Name, [this, Version, Case]()
+					Tests::RunTestCase(*this, Case.Name, [this, Version, Case]()
 					{
 						const TSharedRef<FMockModelContextProtocolTool> Tool = MakeShared<FMockModelContextProtocolTool>();
 						Tool->Name = TEXT("tool_output_schema_probe");
@@ -803,11 +804,11 @@ void FModelContextProtocolResponseTests::Define()
 				}
 			});
 
-			Describe("PaginationContinuation", [this, Version]()
+			It("PaginationContinuation", [this, Version]()
 			{
 				for (const FString Collection : {TEXT("tools"), TEXT("resources")})
 				{
-					It(FString::Printf(TEXT("continues %s with changed page sizes and repeated cursors"), *Collection), [this, Version, Collection]()
+					Tests::RunTestCase(*this, FString::Printf(TEXT("continues %s with changed page sizes and repeated cursors"), *Collection), [this, Version, Collection]()
 					{
 						IModelContextProtocolModule& Module = IModelContextProtocolModule::GetChecked();
 						const TSharedRef<FMockModelContextProtocolResourceProvider> Provider = MakeShared<FMockModelContextProtocolResourceProvider>();
@@ -1105,7 +1106,7 @@ void FModelContextProtocolResponseTests::Define()
 				}
 			});
 
-			Describe("ResourceContentFields", [this, Version]()
+			It("ResourceContentFields", [this, Version]()
 			{
 				struct FResourceContentCase
 				{
@@ -1152,7 +1153,7 @@ void FModelContextProtocolResponseTests::Define()
 				};
 				for (const FResourceContentCase& Case : Cases)
 				{
-					It(Case.Name, [this, Version, Case]()
+					Tests::RunTestCase(*this, Case.Name, [this, Version, Case]()
 					{
 						TSharedPtr<FJsonObject> Input;
 						if (!TestTrue("The resource fixture parses", FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(FString(Case.Json)), Input)) || !Input.IsValid()) { return; }
@@ -1218,9 +1219,9 @@ void FModelContextProtocolResponseTests::Define()
 				}
 			});
 
-			Describe("ResourceRequestUri", [this, Version]()
+			It("ResourceRequestUri", [this, Version]()
 			{
-				It("rejects a malformed URI before provider execution", [this, Version]()
+				Tests::RunTestCase(*this, "rejects a malformed URI before provider execution", [this, Version]()
 				{
 					const FString Uri = FString::Printf(TEXT("test://resource/%%GG%cprivate"), TCHAR(0x202e));
 					const TSharedRef<FMockModelContextProtocolResourceProvider> Provider = MakeShared<FMockModelContextProtocolResourceProvider>();
@@ -1269,7 +1270,7 @@ void FModelContextProtocolResponseTests::Define()
 				});
 			});
 
-			Describe("OptionalContentFields", [this, Version]()
+			It("OptionalContentFields", [this, Version]()
 			{
 				struct FOptionalContentCase
 				{
@@ -1412,7 +1413,7 @@ void FModelContextProtocolResponseTests::Define()
 				{
 					for (const bool bWithProgress : {false, true})
 					{
-						It(FString::Printf(TEXT("%s %s progress"), Case.Name, bWithProgress ? TEXT("with") : TEXT("without")), [this, Version, Case, bWithProgress]()
+						Tests::RunTestCase(*this, FString::Printf(TEXT("%s %s progress"), Case.Name, bWithProgress ? TEXT("with") : TEXT("without")), [this, Version, Case, bWithProgress]()
 						{
 							const bool bValid = Case.ValidVersions.Contains(Version);
 							TSharedPtr<FJsonObject> Input;
@@ -1488,11 +1489,11 @@ void FModelContextProtocolResponseTests::Define()
 				}
 			});
 
-			Describe("EmbeddedResourcePointers", [this, Version]()
+			It("EmbeddedResourcePointers", [this, Version]()
 			{
 				for (const FString Variant : {TEXT("valid MIME"), TEXT("absent MIME"), TEXT("null MIME"), TEXT("null URI"), TEXT("null text"), TEXT("null resource object")})
 				{
-					It(Variant, [this, Version, Variant]()
+					Tests::RunTestCase(*this, Variant, [this, Version, Variant]()
 					{
 						const bool bValid = Variant == TEXT("valid MIME") || Variant == TEXT("absent MIME");
 						const TSharedRef<FJsonObject> Resource = MakeShared<FJsonObject>();
@@ -1561,7 +1562,7 @@ void FModelContextProtocolResponseTests::Define()
 					});
 				}
 			});
-			Describe("ContentBoundaries", [this, Version]()
+			It("ContentBoundaries", [this, Version]()
 			{
 				struct FContentBoundaryCase
 				{
@@ -1713,7 +1714,7 @@ void FModelContextProtocolResponseTests::Define()
 				{
 					for (const bool bWithProgress : {false, true})
 					{
-						It(FString::Printf(TEXT("%s %s progress"), Case.Name, bWithProgress ? TEXT("with") : TEXT("without")), [this, Version, Case, bWithProgress]()
+						Tests::RunTestCase(*this, FString::Printf(TEXT("%s %s progress"), Case.Name, bWithProgress ? TEXT("with") : TEXT("without")), [this, Version, Case, bWithProgress]()
 						{
 							const bool bValid = Case.bValid && (Version != EProtocolVersion::Version2024_11_05 || Case.bValidIn2024_11_05);
 							TSharedPtr<FJsonObject> Input;
@@ -1798,7 +1799,7 @@ void FModelContextProtocolResponseTests::Define()
 				}
 			});
 
-			Describe("TextContentValues", [this, Version]()
+			It("TextContentValues", [this, Version]()
 			{
 				struct FTextContentCase
 				{
@@ -1824,7 +1825,7 @@ void FModelContextProtocolResponseTests::Define()
 				{
 					for (const bool bWithProgress : {false, true})
 					{
-						It(FString::Printf(TEXT("%s %s progress"), Case.Name, bWithProgress ? TEXT("with") : TEXT("without")), [this, Version, Case, bWithProgress]()
+						Tests::RunTestCase(*this, FString::Printf(TEXT("%s %s progress"), Case.Name, bWithProgress ? TEXT("with") : TEXT("without")), [this, Version, Case, bWithProgress]()
 						{
 							TSharedPtr<FJsonObject> Content;
 							const FString ContentJson = Case.Json[0] == '\0' ? TEXT("{\"type\":\"text\"}") : FString::Printf(TEXT("{\"type\":\"text\",\"text\":%s}"), Case.Json);
@@ -1911,13 +1912,13 @@ void FModelContextProtocolResponseTests::Define()
 			});
 
 #if !NO_LOGGING
-			Describe("PayloadLogging", [this, Version]()
+			It("PayloadLogging", [this, Version]()
 			{
 				for (const bool bValid : {true, false})
 				{
 					for (const bool bWithProgress : {false, true})
 					{
-						It(FString::Printf(TEXT("%s %s progress"), bValid ? TEXT("omits valid payload metadata from logs") : TEXT("rejects null metadata"), bWithProgress ? TEXT("with") : TEXT("without")), [this, Version, bValid, bWithProgress]()
+						Tests::RunTestCase(*this, FString::Printf(TEXT("%s %s progress"), bValid ? TEXT("omits valid payload metadata from logs") : TEXT("rejects null metadata"), bWithProgress ? TEXT("with") : TEXT("without")), [this, Version, bValid, bWithProgress]()
 						{
 							const TSharedRef<FJsonObject> Input = MakeShared<FJsonObject>();
 							const TSharedRef<FJsonObject> Metadata = MakeShared<FJsonObject>();
@@ -2015,7 +2016,7 @@ void FModelContextProtocolResponseTests::Define()
 			});
 #endif
 
-			Describe("TraceMetadata", [this, Version]()
+			It("TraceMetadata", [this, Version]()
 			{
 				struct FTraceMetadataCase
 				{
@@ -2115,7 +2116,7 @@ void FModelContextProtocolResponseTests::Define()
 				{
 					for (const bool bNested : {false, true})
 					{
-						It(FString::Printf(TEXT("%s in %s metadata"), Case.Name, bNested ? TEXT("text content") : TEXT("result")), [this, Version, Case, bNested]()
+						Tests::RunTestCase(*this, FString::Printf(TEXT("%s in %s metadata"), Case.Name, bNested ? TEXT("text content") : TEXT("result")), [this, Version, Case, bNested]()
 						{
 							TSharedPtr<FJsonObject> Fixture;
 							if (!TestTrue("The trace fixture parses", FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(TEXT("{\"value\":") + Case.Json + TEXT("}")), Fixture))) { return; }
@@ -2170,7 +2171,7 @@ void FModelContextProtocolResponseTests::Define()
 				}
 			});
 
-			Describe("TypedMetadata", [this, Version]()
+			It("TypedMetadata", [this, Version]()
 			{
 				struct FBoundaryCase
 				{
@@ -2216,7 +2217,7 @@ void FModelContextProtocolResponseTests::Define()
 				{
 					for (const FMetadataCase& MetadataCase : MetadataCases)
 					{
-						It(FString::Printf(TEXT("%s with %s"), Boundary.Name, MetadataCase.Name), [this, Version, Boundary, MetadataCase]()
+						Tests::RunTestCase(*this, FString::Printf(TEXT("%s with %s"), Boundary.Name, MetadataCase.Name), [this, Version, Boundary, MetadataCase]()
 						{
 							TSharedPtr<FJsonObject> Object;
 							if (!TestTrue("The boundary fixture parses", FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(FString(Boundary.Object)), Object))) { return; }
@@ -3179,7 +3180,7 @@ void FModelContextProtocolResponseTests::Define()
 				}
 			});
 
-			Describe("MetadataKeys", [this, Version]()
+			It("MetadataKeys", [this, Version]()
 			{
 				struct FMetadataKeyCase
 				{
@@ -3225,7 +3226,7 @@ void FModelContextProtocolResponseTests::Define()
 				{
 					const FString Key = Case.Key;
 					const bool bAccepted = Case.bValid || Version == EProtocolVersion::Version2024_11_05;
-					It(FString::Printf(TEXT("%s %s"), bAccepted ? TEXT("preserves") : TEXT("rejects"), Case.Name), [this, Version, Key, bAccepted]()
+					Tests::RunTestCase(*this, FString::Printf(TEXT("%s %s"), bAccepted ? TEXT("preserves") : TEXT("rejects"), Case.Name), [this, Version, Key, bAccepted]()
 					{
 						const TSharedRef<FJsonObject> Metadata = MakeShared<FJsonObject>();
 						Metadata->SetStringField(Key, TEXT("producer-value"));
@@ -3259,7 +3260,7 @@ void FModelContextProtocolResponseTests::Define()
 					});
 				}
 
-				It("preserves arbitrary nested user metadata", [this, Version]()
+				Tests::RunTestCase(*this, "preserves arbitrary nested user metadata", [this, Version]()
 				{
 					const TSharedRef<FJsonObject> UserMetadata = MakeShared<FJsonObject>();
 					UserMetadata->SetStringField(TEXT("not a protocol key"), TEXT("user-value"));
@@ -3284,9 +3285,9 @@ void FModelContextProtocolResponseTests::Define()
 				});
 			});
 
-			Describe("ResultShape", [this, Version]()
+			It("ResultShape", [this, Version]()
 			{
-				It("rejects null shared metadata", [this, Version]()
+				Tests::RunTestCase(*this, "rejects null shared metadata", [this, Version]()
 				{
 					const TSharedRef<FJsonObject> Input = MakeShared<FJsonObject>();
 					Input->SetField(TEXT("_meta"), nullptr);
@@ -3315,7 +3316,7 @@ void FModelContextProtocolResponseTests::Define()
 					for (const bool bMetadata : {false, true})
 					{
 						const TSharedPtr<FJsonValue> Value = Values[Index];
-						It(FString::Printf(TEXT("rejects %s %s"), Names[Index], bMetadata ? TEXT("metadata") : TEXT("result")), [this, Version, Value, bMetadata]()
+						Tests::RunTestCase(*this, FString::Printf(TEXT("rejects %s %s"), Names[Index], bMetadata ? TEXT("metadata") : TEXT("result")), [this, Version, Value, bMetadata]()
 						{
 							TSharedPtr<FJsonValue> Input = Value;
 							if (bMetadata)

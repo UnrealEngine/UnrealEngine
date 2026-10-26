@@ -4,6 +4,7 @@
 #include "ModelContextProtocolSettings.h"
 #include "ModelContextProtocolUtils.h"
 #include "ModelContextProtocolServerAccessor.h"
+#include "ModelContextProtocolTestCase.h"
 #include "Mocks/MockModelContextProtocolTool.h"
 
 #include "Async/Async.h"
@@ -174,13 +175,13 @@ void FModelContextProtocolRequestTests::Define()
 		GetMutableDefault<UModelContextProtocolSettings>()->MaximumProtocolVersion = PreviousMaximumProtocolVersion;
 	});
 
-	Describe("SessionHeaderCardinality", [this]()
+	It("SessionHeaderCardinality", [this]()
 	{
 		for (const FString Method : {TEXT("POST"), TEXT("GET"), TEXT("DELETE")})
 		{
 			for (const int32 HeaderCount : {0, 2})
 			{
-				It(FString::Printf(TEXT("rejects %d session header values for %s without ending the session"), HeaderCount, *Method), [this, Method, HeaderCount]()
+				Tests::RunTestCase(*this, FString::Printf(TEXT("rejects %d session header values for %s without ending the session"), HeaderCount, *Method), [this, Method, HeaderCount]()
 				{
 					FModelContextProtocolServer Server;
 					const FString SessionId = Initialize(Server, TEXT("2025-11-25"));
@@ -202,13 +203,13 @@ void FModelContextProtocolRequestTests::Define()
 		}
 	});
 
-	Describe("JsonContainerDepth", [this]()
+	It("JsonContainerDepth", [this]()
 	{
 		for (const FString Shape : {TEXT("array"), TEXT("object"), TEXT("mixed"), TEXT("duplicate")})
 		{
 			for (const int32 Depth : {MaximumJsonContainerDepth - 1, MaximumJsonContainerDepth, MaximumJsonContainerDepth + 1})
 			{
-				It(FString::Printf(TEXT("handles %s request containers at depth %d"), *Shape, Depth), [this, Shape, Depth]()
+				Tests::RunTestCase(*this, FString::Printf(TEXT("handles %s request containers at depth %d"), *Shape, Depth), [this, Shape, Depth]()
 				{
 					FString Nested;
 					FString Closings;
@@ -243,7 +244,7 @@ void FModelContextProtocolRequestTests::Define()
 			}
 		}
 
-		It("rejects excessive non-object roots before DOM construction", [this]()
+		Tests::RunTestCase(*this, "rejects excessive non-object roots before DOM construction", [this]()
 		{
 			FString Body;
 			for (int32 Depth = 0; Depth <= MaximumJsonContainerDepth; ++Depth) { Body += TEXT("["); }
@@ -261,7 +262,7 @@ void FModelContextProtocolRequestTests::Define()
 		});
 	});
 
-	Describe("JsonSyntax", [this]()
+	It("JsonSyntax", [this]()
 	{
 		struct FInvalidJsonCase
 		{
@@ -281,7 +282,7 @@ void FModelContextProtocolRequestTests::Define()
 		};
 		for (const FInvalidJsonCase& Case : Cases)
 		{
-			It(Case.Name, [this, Case]()
+			Tests::RunTestCase(*this, Case.Name, [this, Case]()
 			{
 				FModelContextProtocolServer Server;
 				const TUniquePtr<FHttpServerResponse> Response = Send(Server, MakeRequest(Case.Body));
@@ -312,7 +313,7 @@ void FModelContextProtocolRequestTests::Define()
 		};
 		for (const FJsonEncodingCase& Case : EncodingCases)
 		{
-			It(Case.Name, [this, Case]()
+			Tests::RunTestCase(*this, Case.Name, [this, Case]()
 			{
 				static constexpr ANSICHAR Prefix[] = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\",\"extra\":\"";
 				static constexpr ANSICHAR Suffix[] = "\"}";
@@ -334,7 +335,7 @@ void FModelContextProtocolRequestTests::Define()
 			});
 		}
 	});
-	Describe("InitializationFallbackFields", [this]()
+	It("InitializationFallbackFields", [this]()
 	{
 		struct FFallbackCase
 		{
@@ -369,7 +370,7 @@ void FModelContextProtocolRequestTests::Define()
 		};
 		for (const FFallbackCase& Case : Cases)
 		{
-			It(Case.Name, [this, Case]()
+			Tests::RunTestCase(*this, Case.Name, [this, Case]()
 			{
 				FModelContextProtocolServer Server;
 				const TSharedRef<FModelContextProtocolSession> ExistingSession = FServerAccessor::AddInitializedSession(Server, TEXT("fallback-existing-session"), EProtocolVersion::Version2024_11_05);
@@ -418,7 +419,7 @@ void FModelContextProtocolRequestTests::Define()
 		}
 	});
 
-	Describe("ClientFieldValidation", [this]()
+	It("ClientFieldValidation", [this]()
 	{
 		const TArray<EProtocolVersion> Versions = {EProtocolVersion::Version2024_11_05, EProtocolVersion::Version2025_06_18, EProtocolVersion::Version2025_11_25, EProtocolVersion::Version2026_07_28};
 		const TArray<EProtocolVersion> InitializationVersions = {EProtocolVersion::Version2024_11_05, EProtocolVersion::Version2025_06_18, EProtocolVersion::Version2025_11_25};
@@ -506,7 +507,7 @@ void FModelContextProtocolRequestTests::Define()
 			for (const FClientFieldCase& Case : Cases)
 			{
 				if (bRequestMetadata && FString(Case.Field) == TEXT("protocolVersion")) { continue; }
-				It(FString::Printf(TEXT("%s on %s"), Case.Name, ToString(Version)), [this, Version, bRequestMetadata, Case]()
+				Tests::RunTestCase(*this, FString::Printf(TEXT("%s on %s"), Case.Name, ToString(Version)), [this, Version, bRequestMetadata, Case]()
 				{
 					FString Fields;
 					auto AppendField = [&Fields](const TCHAR* Name, const FString& Value)
@@ -553,7 +554,7 @@ void FModelContextProtocolRequestTests::Define()
 		}
 	});
 
-	Describe("MetadataValidation", [this]()
+	It("MetadataValidation", [this]()
 	{
 		const TArray<TPair<FString, bool>> MetadataValues = {{TEXT(""), true}, {TEXT("{}"), true}, {TEXT("{\"extension\":false}"), true}, {TEXT("null"), false}, {TEXT("true"), false}, {TEXT("false"), false}, {TEXT("42"), false}, {TEXT("\"invalid\""), false}, {TEXT("[]"), false}};
 		const TArray<TPair<FString, bool>> ProgressTokens = {{TEXT(""), true}, {TEXT("\"\""), true}, {TEXT("\"progress\""), true}, {TEXT("0"), true}, {TEXT("-1"), true}, {TEXT("9007199254740993"), true}, {TEXT("18446744073709551616"), true}, {TEXT("1.00"), true}, {TEXT("12e1"), true}, {TEXT("100e-2"), true}, {TEXT("1e309"), true}, {TEXT("0e-999999999999"), true}, {TEXT("null"), false}, {TEXT("true"), false}, {TEXT("false"), false}, {TEXT("{}"), false}, {TEXT("[]"), false}, {TEXT("0.5"), false}, {TEXT("1e-1"), false}, {TEXT("9007199254740993.1"), false}, {TEXT("1e-999999999999"), false}};
@@ -564,7 +565,7 @@ void FModelContextProtocolRequestTests::Define()
 				const TArray<TPair<FString, bool>> Values = bProgressToken ? ProgressTokens : MetadataValues;
 				for (const FString Method : {TEXT("ping"), TEXT("tools/list"), TEXT("resources/list")})
 				{
-					It(FString::Printf(TEXT("validates %s for %s on %s"), bProgressToken ? TEXT("progress tokens") : TEXT("metadata shape"), *Method, *Version), [this, Version, Method, Values, bProgressToken]()
+					Tests::RunTestCase(*this, FString::Printf(TEXT("validates %s for %s on %s"), bProgressToken ? TEXT("progress tokens") : TEXT("metadata shape"), *Method, *Version), [this, Version, Method, Values, bProgressToken]()
 					{
 						FModelContextProtocolServer Server;
 						const FString SessionId = Initialize(Server, Version);
@@ -596,7 +597,7 @@ void FModelContextProtocolRequestTests::Define()
 				}
 			}
 
-			It(FString::Printf(TEXT("checks notification metadata without request-only token constraints on %s"), *Version), [this, Version, MetadataValues]()
+			Tests::RunTestCase(*this, FString::Printf(TEXT("checks notification metadata without request-only token constraints on %s"), *Version), [this, Version, MetadataValues]()
 			{
 				FModelContextProtocolServer Server;
 				const TSharedRef<FModelContextProtocolSession> Session = FServerAccessor::AddInitializedSession(Server, TEXT("metadata-test"), ParseProtocolVersion(Version).GetValue());
@@ -632,7 +633,7 @@ void FModelContextProtocolRequestTests::Define()
 				}
 			});
 
-			It(FString::Printf(TEXT("rejects invalid tokens before tool execution and preserves progress tokens on %s"), *Version), [this, Version, ProgressTokens]()
+			Tests::RunTestCase(*this, FString::Printf(TEXT("rejects invalid tokens before tool execution and preserves progress tokens on %s"), *Version), [this, Version, ProgressTokens]()
 			{
 				const TSharedRef<FMockModelContextProtocolTool> Tool = MakeShared<FMockModelContextProtocolTool>();
 				Tool->Name = TEXT("progress_validation_target");
@@ -697,7 +698,7 @@ void FModelContextProtocolRequestTests::Define()
 			});
 		}
 
-		It("checks selected-version token types before unsupported-version handling", [this, ProgressTokens]()
+		Tests::RunTestCase(*this, "checks selected-version token types before unsupported-version handling", [this, ProgressTokens]()
 		{
 			FModelContextProtocolServer Server;
 			for (const FString Method : {TEXT("server/discover"), TEXT("tools/list"), TEXT("resources/list")})
@@ -715,13 +716,13 @@ void FModelContextProtocolRequestTests::Define()
 		});
 	});
 
-	Describe("ParameterValidation", [this]()
+	It("ParameterValidation", [this]()
 	{
 		for (const FString Version : {TEXT("2024-11-05"), TEXT("2025-06-18"), TEXT("2025-11-25")})
 		{
 			for (const FString Method : {TEXT("ping"), TEXT("tools/list"), TEXT("resources/list")})
 			{
-				It(FString::Printf(TEXT("rejects malformed params and permits omission for %s on %s"), *Method, *Version), [this, Version, Method]()
+				Tests::RunTestCase(*this, FString::Printf(TEXT("rejects malformed params and permits omission for %s on %s"), *Method, *Version), [this, Version, Method]()
 				{
 					FModelContextProtocolServer Server;
 					const FString SessionId = Initialize(Server, Version);
@@ -753,7 +754,7 @@ void FModelContextProtocolRequestTests::Define()
 				});
 			}
 
-			It(FString::Printf(TEXT("rejects malformed initialized notification params before state changes for %s"), *Version), [this, Version]()
+			Tests::RunTestCase(*this, FString::Printf(TEXT("rejects malformed initialized notification params before state changes for %s"), *Version), [this, Version]()
 			{
 				FModelContextProtocolServer Server;
 				const TSharedRef<FModelContextProtocolSession> Session = FServerAccessor::AddInitializedSession(Server, TEXT("parameter-test"), ParseProtocolVersion(Version).GetValue());
@@ -790,7 +791,7 @@ void FModelContextProtocolRequestTests::Define()
 			});
 		}
 
-		It("keeps malformed selected-version params rejected without a session", [this]()
+		Tests::RunTestCase(*this, "keeps malformed selected-version params rejected without a session", [this]()
 		{
 			FModelContextProtocolServer Server;
 			for (const FString Method : {TEXT("server/discover"), TEXT("tools/list"), TEXT("resources/list")})
@@ -807,11 +808,11 @@ void FModelContextProtocolRequestTests::Define()
 		});
 	});
 
-	Describe("ArgumentValidation", [this]()
+	It("ArgumentValidation", [this]()
 	{
 		for (const FString Version : {TEXT("2024-11-05"), TEXT("2025-06-18"), TEXT("2025-11-25")})
 		{
-			It(FString::Printf(TEXT("rejects malformed outer arguments before execution for %s"), *Version), [this, Version]()
+			Tests::RunTestCase(*this, FString::Printf(TEXT("rejects malformed outer arguments before execution for %s"), *Version), [this, Version]()
 			{
 				IModelContextProtocolModule& Module = IModelContextProtocolModule::GetChecked();
 				const TSharedRef<FMockModelContextProtocolTool> Tool = MakeShared<FMockModelContextProtocolTool>();
@@ -860,7 +861,7 @@ void FModelContextProtocolRequestTests::Define()
 
 		for (const EProtocolVersion Version : {EProtocolVersion::Version2024_11_05, EProtocolVersion::Version2025_06_18, EProtocolVersion::Version2025_11_25, EProtocolVersion::Version2026_07_28})
 		{
-			It(FString::Printf(TEXT("rejects malformed wrapper fields before inner execution for %s"), ToString(Version)), [this, Version]()
+			Tests::RunTestCase(*this, FString::Printf(TEXT("rejects malformed wrapper fields before inner execution for %s"), ToString(Version)), [this, Version]()
 			{
 				UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
 				const bool bPreviousToolSearch = Settings->bEnableToolSearch;
@@ -933,7 +934,7 @@ void FModelContextProtocolRequestTests::Define()
 			});
 		}
 
-		It("rejects non-string describe_toolset names without coercion", [this]()
+		Tests::RunTestCase(*this, "rejects non-string describe_toolset names without coercion", [this]()
 		{
 			UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
 			const bool bPreviousToolSearch = Settings->bEnableToolSearch;
@@ -1385,9 +1386,9 @@ void FModelContextProtocolRequestTests::Define()
 		});
 	});
 
-	Describe("UnknownErrorRequestId", [this]()
+	It("UnknownErrorRequestId", [this]()
 	{
-		It("keeps JSON-RPC null for an unselected malformed request", [this]()
+		Tests::RunTestCase(*this, "keeps JSON-RPC null for an unselected malformed request", [this]()
 		{
 			FModelContextProtocolServer Server;
 			const TUniquePtr<FHttpServerResponse> Response = Send(Server, MakeRequest(TEXT("{\"jsonrpc\":\"2.0\",\"id\":null,\"method\":\"ping\"}")));
@@ -1398,7 +1399,7 @@ void FModelContextProtocolRequestTests::Define()
 			TestTrue("The unknown request ID is JSON null", RequestId.IsValid() && RequestId->IsNull());
 		});
 
-		It("omits an invalid request ID for a request-metadata revision", [this]()
+		Tests::RunTestCase(*this, "omits an invalid request ID for a request-metadata revision", [this]()
 		{
 			FModelContextProtocolServer Server;
 			FHttpServerRequest Request = MakeRequest(TEXT("{\"jsonrpc\":\"2.0\",\"id\":null,\"method\":\"server/discover\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{}}}}"));
@@ -1411,7 +1412,7 @@ void FModelContextProtocolRequestTests::Define()
 			TestFalse("The modern error omits the unknown request ID", Envelope->HasField(TEXT("id")));
 		});
 
-		It("omits an unreadable request ID for malformed request-metadata JSON", [this]()
+		Tests::RunTestCase(*this, "omits an unreadable request ID for malformed request-metadata JSON", [this]()
 		{
 			FModelContextProtocolServer Server;
 			FHttpServerRequest Request = MakeRequest(TEXT("{"));
@@ -1424,11 +1425,11 @@ void FModelContextProtocolRequestTests::Define()
 		});
 	});
 
-	Describe("InitializationSelection", [this]()
+	It("InitializationSelection", [this]()
 	{
 		for (const FString HeaderVersion : {TEXT("2024-11-05"), TEXT("2025-06-18")})
 		{
-			It(FString::Printf(TEXT("negotiates from the body when the header version is '%s'"), *HeaderVersion), [this, HeaderVersion]()
+			Tests::RunTestCase(*this, FString::Printf(TEXT("negotiates from the body when the header version is '%s'"), *HeaderVersion), [this, HeaderVersion]()
 			{
 				FModelContextProtocolServer Server;
 				FHttpServerRequest Request = MakeRequest(TEXT("{\"jsonrpc\":\"2.0\",\"id\":\"initialize-selection\",\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},\"clientInfo\":{\"name\":\"request-test\",\"version\":\"1\"}}}"));
@@ -1448,7 +1449,7 @@ void FModelContextProtocolRequestTests::Define()
 
 		for (const FString HeaderVersion : {TEXT(""), TEXT("2099-01-01"), TEXT("2025-11-25 "), TEXT("2026-07-28")})
 		{
-			It(FString::Printf(TEXT("rejects invalid initialization header '%s'"), *HeaderVersion), [this, HeaderVersion]()
+			Tests::RunTestCase(*this, FString::Printf(TEXT("rejects invalid initialization header '%s'"), *HeaderVersion), [this, HeaderVersion]()
 			{
 				FModelContextProtocolServer Server;
 				FHttpServerRequest Request = MakeRequest(TEXT("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},\"clientInfo\":{\"name\":\"client\",\"version\":\"1\"}}}"));
@@ -1460,7 +1461,7 @@ void FModelContextProtocolRequestTests::Define()
 			});
 		}
 
-		It("rejects invalid metadata keys during initialization", [this]()
+		Tests::RunTestCase(*this, "rejects invalid metadata keys during initialization", [this]()
 		{
 			FModelContextProtocolServer Server;
 			FHttpServerRequest Request = MakeRequest(TEXT("{\"jsonrpc\":\"2.0\",\"id\":\"metadata-test\",\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},\"clientInfo\":{\"name\":\"client\",\"version\":\"1\"},\"_meta\":{\"io.example/bad/identifier\":false}}}"));
@@ -1475,7 +1476,7 @@ void FModelContextProtocolRequestTests::Define()
 			TestEqual("Invalid initialization metadata creates no session", FServerAccessor::GetSessionCount(Server), 0);
 		});
 
-		It("rejects invalid metadata keys after session selection", [this]()
+		Tests::RunTestCase(*this, "rejects invalid metadata keys after session selection", [this]()
 		{
 			FModelContextProtocolServer Server;
 			const FString SessionId = Initialize(Server, TEXT("2025-11-25"));
@@ -1494,11 +1495,11 @@ void FModelContextProtocolRequestTests::Define()
 		});
 	});
 
-	Describe("MetadataSelection", [this]()
+	It("MetadataSelection", [this]()
 	{
 		for (const FString Version : {TEXT("2024-11-05"), TEXT("2025-06-18"), TEXT("2025-11-25")})
 		{
-			It(FString::Printf(TEXT("rejects initialization revision '%s' in request metadata as invalid params"), *Version), [this, Version]()
+			Tests::RunTestCase(*this, FString::Printf(TEXT("rejects initialization revision '%s' in request metadata as invalid params"), *Version), [this, Version]()
 			{
 				FModelContextProtocolServer Server;
 				CheckSelectionError(Server, MakeMetadataRequest(Version), -32602);
@@ -1507,7 +1508,7 @@ void FModelContextProtocolRequestTests::Define()
 
 		for (const FString Version : {TEXT("2099-01-01"), TEXT("not-a-version"), TEXT(""), TEXT("2026-07-28")})
 		{
-			It(FString::Printf(TEXT("rejects unsupported version '%s' without session lookup"), *Version), [this, Version]()
+			Tests::RunTestCase(*this, FString::Printf(TEXT("rejects unsupported version '%s' without session lookup"), *Version), [this, Version]()
 			{
 				FModelContextProtocolServer Server;
 				const FString SessionId = Initialize(Server, TEXT("2025-11-25"));
@@ -1525,7 +1526,7 @@ void FModelContextProtocolRequestTests::Define()
 
 		for (const FString Metadata : {TEXT("null"), TEXT("false"), TEXT("[]"), TEXT("\"invalid\""), TEXT("{}"), TEXT("{\"io.modelcontextprotocol/clientCapabilities\":{}}"), TEXT("{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\"}"), TEXT("{\"io.modelcontextprotocol/protocolVersion\":42,\"io.modelcontextprotocol/clientCapabilities\":{}}"), TEXT("{\"io.modelcontextprotocol/protocolVersion\":null,\"io.modelcontextprotocol/clientCapabilities\":{}}"), TEXT("{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":[]}"), TEXT("{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":null}")})
 		{
-			It(FString::Printf(TEXT("rejects malformed metadata %s before session lookup"), *Metadata), [this, Metadata]()
+			Tests::RunTestCase(*this, FString::Printf(TEXT("rejects malformed metadata %s before session lookup"), *Metadata), [this, Metadata]()
 			{
 				FModelContextProtocolServer Server;
 				FHttpServerRequest Request = MakeRequest(FString::Printf(TEXT("{\"jsonrpc\":\"2.0\",\"id\":\"selection\",\"method\":\"server/discover\",\"params\":{\"_meta\":%s}}"), *Metadata));
@@ -1552,7 +1553,7 @@ void FModelContextProtocolRequestTests::Define()
 		};
 		for (const FModernMetadataCase& Case : ModernMetadataCases)
 		{
-			It(FString::Printf(TEXT("validates %s before version support"), Case.Name), [this, Case]()
+			Tests::RunTestCase(*this, FString::Printf(TEXT("validates %s before version support"), Case.Name), [this, Case]()
 			{
 				FModelContextProtocolServer Server;
 				FHttpServerRequest Request = MakeRequest(FString::Printf(TEXT("{\"jsonrpc\":\"2.0\",\"id\":\"selection\",\"method\":\"server/discover\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{},%s}}}"), Case.Field));
@@ -1564,7 +1565,7 @@ void FModelContextProtocolRequestTests::Define()
 
 		for (const FString Key : {TEXT("io.modelcontextprotocol/protocolVersion"), TEXT("io.modelcontextprotocol/clientCapabilities")})
 		{
-			It(FString::Printf(TEXT("does not fall back from malformed reserved field %s"), *Key), [this, Key]()
+			Tests::RunTestCase(*this, FString::Printf(TEXT("does not fall back from malformed reserved field %s"), *Key), [this, Key]()
 			{
 				FModelContextProtocolServer Server;
 				FHttpServerRequest Request = MakeRequest(FString::Printf(TEXT("{\"jsonrpc\":\"2.0\",\"id\":\"selection\",\"method\":\"tools/list\",\"params\":{\"_meta\":{\"%s\":false}}}"), *Key));
@@ -1575,7 +1576,7 @@ void FModelContextProtocolRequestTests::Define()
 
 		for (const FString Field : {TEXT("\"io.modelcontextprotocol/clientInfo\":{\"name\":\"test\",\"version\":\"1\"}"), TEXT("\"io.modelcontextprotocol/logLevel\":\"info\"")})
 		{
-			It(FString::Printf(TEXT("does not fall back from incomplete modern metadata %s"), *Field), [this, Field]()
+			Tests::RunTestCase(*this, FString::Printf(TEXT("does not fall back from incomplete modern metadata %s"), *Field), [this, Field]()
 			{
 				FModelContextProtocolServer Server;
 				FHttpServerRequest Request = MakeRequest(FString::Printf(TEXT("{\"jsonrpc\":\"2.0\",\"id\":\"selection\",\"method\":\"tools/list\",\"params\":{\"_meta\":{%s}}}"), *Field));
@@ -1586,7 +1587,7 @@ void FModelContextProtocolRequestTests::Define()
 
 		for (const FString Header : {TEXT("Mcp-Method"), TEXT("Mcp-Name")})
 		{
-			It(FString::Printf(TEXT("does not fall back from modern header %s"), *Header), [this, Header]()
+			Tests::RunTestCase(*this, FString::Printf(TEXT("does not fall back from modern header %s"), *Header), [this, Header]()
 			{
 				FModelContextProtocolServer Server;
 				FHttpServerRequest Request = MakeRequest(TEXT("{\"jsonrpc\":\"2.0\",\"id\":\"selection\",\"method\":\"tools/list\"}"));
@@ -1596,7 +1597,7 @@ void FModelContextProtocolRequestTests::Define()
 			});
 		}
 
-		It("does not fall back from an unknown protocol version header", [this]()
+		Tests::RunTestCase(*this, "does not fall back from an unknown protocol version header", [this]()
 		{
 			FModelContextProtocolServer Server;
 			FHttpServerRequest Request = MakeRequest(TEXT("{\"jsonrpc\":\"2.0\",\"id\":\"selection\",\"method\":\"tools/list\"}"));
@@ -1607,7 +1608,7 @@ void FModelContextProtocolRequestTests::Define()
 
 		for (const FString Header : {TEXT("Mcp-Protocol-Version"), TEXT("Mcp-Method")})
 		{
-			It(FString::Printf(TEXT("validates scalar %s before version support"), *Header), [this, Header]()
+			Tests::RunTestCase(*this, FString::Printf(TEXT("validates scalar %s before version support"), *Header), [this, Header]()
 			{
 				FModelContextProtocolServer Server;
 				FHttpServerRequest Request = MakeMetadataRequest(TEXT("2026-07-28"));
@@ -1622,7 +1623,7 @@ void FModelContextProtocolRequestTests::Define()
 			});
 		}
 
-		It("uses case-sensitive method values and case-insensitive header names", [this]()
+		Tests::RunTestCase(*this, "uses case-sensitive method values and case-insensitive header names", [this]()
 		{
 			FModelContextProtocolServer Server;
 			FHttpServerRequest Request = MakeMetadataRequest(TEXT("2026-07-28"));
@@ -1635,7 +1636,7 @@ void FModelContextProtocolRequestTests::Define()
 			CheckSelectionError(Server, Request, -32020);
 		});
 
-		It("validates encoded names before version support", [this]()
+		Tests::RunTestCase(*this, "validates encoded names before version support", [this]()
 		{
 			FModelContextProtocolServer Server;
 			for (const FString Name : {TEXT(""), TEXT("tool"), TEXT(" padded "), TEXT("=?base64?literal?="), TEXT("mcp://resource/a,b"), TEXT("mcp://resource/\u00e9")})
@@ -1656,7 +1657,7 @@ void FModelContextProtocolRequestTests::Define()
 
 		for (const FString Field : {TEXT("\"io.modelcontextprotocol/clientInfo\":null"), TEXT("\"io.modelcontextprotocol/clientInfo\":{}"), TEXT("\"io.modelcontextprotocol/clientInfo\":{\"name\":42,\"version\":\"1\"}"), TEXT("\"io.modelcontextprotocol/clientInfo\":{\"name\":\"test\",\"version\":1}"), TEXT("\"io.modelcontextprotocol/logLevel\":null"), TEXT("\"io.modelcontextprotocol/logLevel\":42"), TEXT("\"io.modelcontextprotocol/logLevel\":\"DEBUG\""), TEXT("\"io.modelcontextprotocol/logLevel\":\"unknown\"")})
 		{
-			It(FString::Printf(TEXT("validates optional metadata %s"), *Field), [this, Field]()
+			Tests::RunTestCase(*this, FString::Printf(TEXT("validates optional metadata %s"), *Field), [this, Field]()
 			{
 				FModelContextProtocolServer Server;
 				FHttpServerRequest Request = MakeRequest(FString::Printf(TEXT("{\"jsonrpc\":\"2.0\",\"id\":\"selection\",\"method\":\"server/discover\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{},%s}}}"), *Field));
@@ -1665,7 +1666,7 @@ void FModelContextProtocolRequestTests::Define()
 			});
 		}
 
-		It("uses the catalogue header to detect missing metadata on a shared method", [this]()
+		Tests::RunTestCase(*this, "uses the catalogue header to detect missing metadata on a shared method", [this]()
 		{
 			FModelContextProtocolServer Server;
 			FHttpServerRequest Request = MakeRequest(TEXT("{\"jsonrpc\":\"2.0\",\"id\":\"selection\",\"method\":\"tools/list\"}"));
@@ -1674,7 +1675,7 @@ void FModelContextProtocolRequestTests::Define()
 			CheckSelectionError(Server, Request, -32602);
 		});
 
-		It("validates syntax and envelope before selection or session lookup", [this]()
+		Tests::RunTestCase(*this, "validates syntax and envelope before selection or session lookup", [this]()
 		{
 			FModelContextProtocolServer Server;
 			for (const FString Body : {TEXT("{"), TEXT("{}"), TEXT("{\"jsonrpc\":2.0,\"id\":1,\"method\":\"ping\"}"), TEXT("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":42}")})
@@ -1693,7 +1694,7 @@ void FModelContextProtocolRequestTests::Define()
 			}
 		});
 
-		It("retains initialization selection for an ordinary progress token", [this]()
+		Tests::RunTestCase(*this, "retains initialization selection for an ordinary progress token", [this]()
 		{
 			FModelContextProtocolServer Server;
 			const FString SessionId = Initialize(Server, TEXT("2025-11-25"));
@@ -1710,7 +1711,7 @@ void FModelContextProtocolRequestTests::Define()
 			TestFalse("Legacy results have no resultType", (*Result)->HasField(TEXT("resultType")));
 		});
 
-		It("keeps method names case-sensitive for initialization requests", [this]()
+		Tests::RunTestCase(*this, "keeps method names case-sensitive for initialization requests", [this]()
 		{
 			FModelContextProtocolServer Server;
 			const TUniquePtr<FHttpServerResponse> Response = Send(Server, MakeRequest(TEXT("{\"jsonrpc\":\"2.0\",\"id\":\"selection\",\"method\":\"PING\"}")));
@@ -1751,11 +1752,11 @@ void FModelContextProtocolRequestTests::Define()
 
 	for (const FString Version : {TEXT("2025-06-18"), TEXT("2025-11-25")})
 	{
-		Describe(Version, [this, Version]()
+		It(Version, [this, Version]()
 		{
 			for (const FString Method : {TEXT("ping"), TEXT("tools/list"), TEXT("unknown"), TEXT("notifications/initialized"), TEXT("GET"), TEXT("DELETE"), TEXT("OPTIONS")})
 			{
-				It(FString::Printf(TEXT("rejects a terminated session on %s"), *Method), [this, Version, Method]()
+				Tests::RunTestCase(*this, FString::Printf(TEXT("rejects a terminated session on %s"), *Method), [this, Version, Method]()
 				{
 					FModelContextProtocolServer Server;
 					const FString SessionId = Initialize(Server, Version);
@@ -1787,7 +1788,7 @@ void FModelContextProtocolRequestTests::Define()
 
 			for (const FString Method : {TEXT("ping"), TEXT("tools/list"), TEXT("GET"), TEXT("DELETE"), TEXT("OPTIONS")})
 			{
-				It(FString::Printf(TEXT("validates protocol headers on %s"), *Method), [this, Version, Method]()
+				Tests::RunTestCase(*this, FString::Printf(TEXT("validates protocol headers on %s"), *Method), [this, Version, Method]()
 				{
 					FModelContextProtocolServer Server;
 					const FString SessionId = Initialize(Server, Version);
