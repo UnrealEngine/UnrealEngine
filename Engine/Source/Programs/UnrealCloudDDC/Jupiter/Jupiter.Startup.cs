@@ -180,6 +180,7 @@ namespace Jupiter
 			services.AddSingleton(serviceType: typeof(IReferencesStore), ObjectStoreFactory);
 			services.AddSingleton(serviceType: typeof(IReferenceResolver), typeof(ReferenceResolver));
 			services.AddSingleton(serviceType: typeof(IContentIdStore), ContentIdStoreFactory);
+			services.AddSingleton<IContentIdResolver, ContentIdResolver>();
 
 			services.AddSingleton(serviceType: typeof(IBlobIndex), BlobIndexFactory);
 			services.AddSingleton<S3StorageBackendFactory>();
@@ -425,8 +426,8 @@ namespace Jupiter
 
 			MemoryCacheContentIdSettings memoryCacheSettings = provider.GetService<IOptionsMonitor<MemoryCacheContentIdSettings>>()!.CurrentValue;
 
-			// Memory cache can not be enabled when using data store as it has its own internal caching
-			bool useMemoryCache = settings.ContentIdStoreImplementation != UnrealCloudDDCSettings.ContentIdStoreImplementations.DataStore;
+			// DataStore caches internally; Galileo caches Scylla candidates inside the combined store to honor its current read mode.
+			bool useMemoryCache = settings.ContentIdStoreImplementation is not (UnrealCloudDDCSettings.ContentIdStoreImplementations.DataStore or UnrealCloudDDCSettings.ContentIdStoreImplementations.Galileo);
 			if (useMemoryCache && memoryCacheSettings.Enabled)
 			{
 				store = ActivatorUtilities.CreateInstance<MemoryCachedContentIdStore>(provider, store);

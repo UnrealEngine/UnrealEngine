@@ -412,9 +412,9 @@ namespace Jupiter.FunctionalTests.Builds
 			await builds.FinalizeBuildAsync(TestNamespace, BucketId, sourceId, 3600);
 			if (staleCache)
 			{
-				// Simulate an earlier copy replacing the cache with an absent alternate representation.
+				// A repeated write invalidates candidate metadata; an absent alternate must not hide a complete mapping.
 				await contentIds.PutAsync(TestNamespace, contentId, new[] { missing }, 40, 100);
-				CollectionAssert.AreEqual(new[] { missing }, await contentIds.ResolveAsync(TestNamespace, contentId));
+				CollectionAssert.AreEquivalent(selected, await _server.Services.GetRequiredService<IContentIdResolver>().ResolveAsync(TestNamespace, contentId));
 			}
 
 			// The physical blob remains in storage, but its index entry needs repairing.
@@ -432,7 +432,7 @@ namespace Jupiter.FunctionalTests.Builds
 			CopyBuildResponse? copy = await response.Content.ReadFromJsonAsync<CopyBuildResponse>();
 			Assert.IsNotNull(copy);
 			// Scylla stores chunks in a set, so their enumeration order need not match insertion order.
-			CollectionAssert.AreEquivalent(selected, await contentIds.ResolveAsync(targetNamespace, contentId));
+			CollectionAssert.AreEquivalent(selected, await _server.Services.GetRequiredService<IContentIdResolver>().ResolveAsync(targetNamespace, contentId));
 			foreach (BlobId blob in selected)
 			{
 				Assert.IsTrue(await blobs.ExistsAsync(targetNamespace, blob));

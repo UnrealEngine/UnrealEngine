@@ -11,16 +11,6 @@ namespace Jupiter.Implementation
 	public interface IContentIdStore
 	{
 		/// <summary>
-		/// Resolve a content id from its hash into the actual blob (that can in turn be chunked into a set of blobs)
-		/// </summary>
-		/// <param name="ns">The namespace to operate in</param>
-		/// <param name="contentId">The identifier for the content id</param>
-		/// <param name="mustBeContentId"></param>
-		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		/// <returns></returns>
-		Task<BlobId[]?> ResolveAsync(NamespaceId ns, ContentId contentId, bool mustBeContentId = false, CancellationToken cancellationToken = default);
-
-		/// <summary>
 		/// Add a mapping from contentId to a chunked set of blobIdentifiers
 		/// </summary>
 		/// <param name="ns">The namespace to operate in</param>
@@ -33,7 +23,7 @@ namespace Jupiter.Implementation
 		Task PutAsync(NamespaceId ns, ContentId contentId, BlobId[] blobIdentifiers, ulong compressedSize, ulong rawSize, CancellationToken cancellationToken = default);
 
 		/// <summary>
-		/// Retrieve the underlying content id mapping structure
+		/// Retrieve candidate mappings without checking blob availability
 		/// </summary>
 		/// <param name="ns">The namespace to operate in</param>
 		/// <param name="identifier">The content id you wish to fetch the mapping for</param>
@@ -50,8 +40,19 @@ namespace Jupiter.Implementation
 			ReferencedBlobs = referencedBlobs;
 		}
 
+		// Invoked only after the resolver validates and selects this candidate.
+		internal Action? OnResolved { get; init; }
+
 		public int Weight { get; set; }
 		public BlobId[] ReferencedBlobs { get; set; }
+	}
+
+	// Candidate metadata is unavailable, but optional raw-blob resolution may still succeed.
+	internal sealed class ContentIdStoreUnavailableException : RemoteServiceException
+	{
+		public ContentIdStoreUnavailableException(string message, Exception cause) : base(message, cause)
+		{
+		}
 	}
 
 	public class InvalidContentIdException : Exception

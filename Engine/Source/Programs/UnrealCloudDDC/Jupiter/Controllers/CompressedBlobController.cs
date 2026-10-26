@@ -30,17 +30,17 @@ namespace Jupiter.Controllers
 	public class CompressedBlobController : ControllerBase
 	{
 		private readonly IBlobService _storage;
-		private readonly IContentIdStore _contentIdStore;
+		private readonly IContentIdResolver _contentIdResolver;
 		private readonly IDiagnosticContext _diagnosticContext;
 		private readonly IRequestHelper _requestHelper;
 		private readonly BufferedPayloadFactory _bufferedPayloadFactory;
 		private readonly NginxRedirectHelper _nginxRedirectHelper;
 		private readonly INamespacePolicyResolver _namespacePolicyResolver;
 
-		public CompressedBlobController(IBlobService storage, IContentIdStore contentIdStore, IDiagnosticContext diagnosticContext, IRequestHelper requestHelper, BufferedPayloadFactory bufferedPayloadFactory, NginxRedirectHelper nginxRedirectHelper, INamespacePolicyResolver namespacePolicyResolver)
+		public CompressedBlobController(IBlobService storage, IContentIdResolver contentIdResolver, IDiagnosticContext diagnosticContext, IRequestHelper requestHelper, BufferedPayloadFactory bufferedPayloadFactory, NginxRedirectHelper nginxRedirectHelper, INamespacePolicyResolver namespacePolicyResolver)
 		{
 			_storage = storage;
-			_contentIdStore = contentIdStore;
+			_contentIdResolver = contentIdResolver;
 			_diagnosticContext = diagnosticContext;
 			_requestHelper = requestHelper;
 			_bufferedPayloadFactory = bufferedPayloadFactory;
@@ -120,7 +120,7 @@ namespace Jupiter.Controllers
 				return accessResult;
 			}
 
-			BlobId[]? chunks = await _contentIdStore.ResolveAsync(ns, id, mustBeContentId: false, cancellationToken: HttpContext.RequestAborted);
+			BlobId[]? chunks = await _contentIdResolver.ResolveAsync(ns, id, mustBeContentId: false, cancellationToken: HttpContext.RequestAborted);
 			if (chunks == null || chunks.Length == 0)
 			{
 				return NotFound();
@@ -162,7 +162,7 @@ namespace Jupiter.Controllers
 			// we limit the concurrency to see if this helps reduce broken pipe / connection resets from nginx when this method is used
 			await Parallel.ForEachAsync(id, new ParallelOptions {MaxDegreeOfParallelism = 4},async (blob, token) =>
 			{
-				BlobId[]? chunks = await _contentIdStore.ResolveAsync(ns, blob, mustBeContentId: false, cancellationToken: token);
+				BlobId[]? chunks = await _contentIdResolver.ResolveAsync(ns, blob, mustBeContentId: false, cancellationToken: token);
 
 				if (chunks == null)
 				{
@@ -203,7 +203,7 @@ namespace Jupiter.Controllers
 
 			await Parallel.ForEachAsync(bodyIds, async (blob, token) =>
 			{
-				BlobId[]? chunks = await _contentIdStore.ResolveAsync(ns, blob, mustBeContentId: false, cancellationToken: token);
+				BlobId[]? chunks = await _contentIdResolver.ResolveAsync(ns, blob, mustBeContentId: false, cancellationToken: token);
 
 				if (chunks == null)
 				{
@@ -325,7 +325,7 @@ namespace Jupiter.Controllers
 				return accessResult;
 			}
 
-			BlobId[]? chunks = await _contentIdStore.ResolveAsync(ns, id, mustBeContentId: true);
+			BlobId[]? chunks = await _contentIdResolver.ResolveAsync(ns, id, mustBeContentId: true);
 
 			if (chunks == null)
 			{

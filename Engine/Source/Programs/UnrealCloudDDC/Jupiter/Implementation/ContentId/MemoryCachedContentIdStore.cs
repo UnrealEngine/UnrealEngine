@@ -3,6 +3,8 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Jupiter.Common;
@@ -14,6 +16,8 @@ namespace Jupiter.Implementation
 	public class MemoryCachedContentIdStore : IContentIdStore
 	{
 		private readonly IContentIdStore _actualContentIdStore;
+		private readonly object _cacheLock = new();
+		private long _cacheVersion;
 		private readonly ConcurrentDictionary<NamespaceId, MemoryCache> _contentIdCaches = new ConcurrentDictionary<NamespaceId, MemoryCache>();
 		private readonly IOptionsMonitor<MemoryCacheContentIdSettings> _options;
 
@@ -30,69 +34,73 @@ namespace Jupiter.Implementation
 
 		public void Clear()
 		{
-			_contentIdCaches.Clear();
+			lock (_cacheLock)
+			{
+				_cacheVersion++;
+				foreach (MemoryCache cache in _contentIdCaches.Values)
+				{
+					cache.Clear();
+				}
+			}
 		}
 
-		public async Task<BlobId[]?> ResolveAsync(NamespaceId ns, ContentId contentId, bool mustBeContentId, CancellationToken cancellationToken)
+		public async IAsyncEnumerable<ContentIdMapping> GetContentIdMappingsAsync(NamespaceId ns, ContentId identifier, [EnumeratorCancellation] CancellationToken cancellationToken)
 		{
 			MemoryCache cache = GetCacheForNamespace(ns);
-			if (cache.TryGetValue(contentId, out CachedContentIdEntry? cachedResult))
+			ContentIdMapping[]? mappings;
+			long version;
+			lock (_cacheLock)
 			{
-				return cachedResult?.ReferencedBlobs;
+				version = _cacheVersion;
+				cache.TryGetValue(identifier, out mappings);
 			}
-
-			BlobId[]? referencedBlobs = await _actualContentIdStore.ResolveAsync(ns, contentId, mustBeContentId, cancellationToken);
-			// we do not cache unresolvable content ids
-			if (referencedBlobs == null)
+			if (mappings == null)
 			{
-				return null;
+				mappings = await _actualContentIdStore.GetContentIdMappingsAsync(ns, identifier, cancellationToken).Select(CloneMapping).ToArrayAsync(cancellationToken);
+				// Do not retain misses or publish a read that raced with a successful write.
+				lock (_cacheLock)
+				{
+					if (mappings.Length != 0 && version == _cacheVersion)
+					{
+						using ICacheEntry entry = cache.CreateEntry(identifier);
+						entry.Value = mappings;
+						entry.Size = mappings.Sum(mapping => 4 + mapping.ReferencedBlobs.Length * 20);
+						if (_options.CurrentValue.EnableSlidingExpiry)
+						{
+							entry.SlidingExpiration = TimeSpan.FromMinutes(_options.CurrentValue.SlidingExpirationMinutes);
+						}
+					}
+				}
 			}
-
-			AddCacheEntry(ns, contentId, referencedBlobs);
-
-			return referencedBlobs;
-		}
-
-		public IAsyncEnumerable<ContentIdMapping> GetContentIdMappingsAsync(NamespaceId ns, ContentId identifier, CancellationToken cancellationToken)
-		{
-			return _actualContentIdStore.GetContentIdMappingsAsync(ns, identifier, cancellationToken);
-		}
-
-		public Task PutAsync(NamespaceId ns, ContentId contentId, BlobId[] blobIdentifiers, ulong compressedSize, ulong rawSize, CancellationToken cancellationToken)
-		{
-			Task actualPutTask = _actualContentIdStore.PutAsync(ns, contentId, blobIdentifiers, compressedSize, rawSize, cancellationToken);
-			AddCacheEntry(ns, contentId, blobIdentifiers);
-			return actualPutTask;
-		}
-
-		private void AddCacheEntry(NamespaceId ns, ContentId contentId, BlobId[] blobs)
-		{
-			MemoryCache cache = GetCacheForNamespace(ns);
-
-			CachedContentIdEntry cachedEntry = new CachedContentIdEntry
+			foreach (ContentIdMapping mapping in mappings)
 			{
-				ReferencedBlobs = blobs
+				cancellationToken.ThrowIfCancellationRequested();
+				yield return CloneMapping(mapping);
+			}
+		}
+
+		public async Task PutAsync(NamespaceId ns, ContentId contentId, BlobId[] blobIdentifiers, ulong compressedSize, ulong rawSize, CancellationToken cancellationToken)
+		{
+			await _actualContentIdStore.PutAsync(ns, contentId, blobIdentifiers, compressedSize, rawSize, cancellationToken);
+			lock (_cacheLock)
+			{
+				_cacheVersion++;
+				GetCacheForNamespace(ns).Remove(contentId);
+			}
+		}
+
+		private static ContentIdMapping CloneMapping(ContentIdMapping mapping)
+		{
+			// Neither the underlying store nor callers may mutate cached candidate metadata.
+			return new ContentIdMapping(mapping.Weight, mapping.ReferencedBlobs.Select(blob => new BlobId(blob.HashData.ToArray())).ToArray())
+			{
+				OnResolved = mapping.OnResolved
 			};
-			using ICacheEntry entry = cache.CreateEntry(contentId);
-			entry.Value = cachedEntry;
-			entry.Size = cachedEntry.GetSize();
-
-			if (_options.CurrentValue.EnableSlidingExpiry)
-			{
-				entry.SlidingExpiration = TimeSpan.FromMinutes(_options.CurrentValue.SlidingExpirationMinutes);
-			}
 		}
 
 		private MemoryCache GetCacheForNamespace(NamespaceId ns)
 		{
 			return _contentIdCaches.GetOrAdd(ns, id => new MemoryCache(_options.CurrentValue));
 		}
-	}
-
-	class CachedContentIdEntry
-	{
-		public int GetSize() { return ReferencedBlobs.Length * 20; }
-
-		public BlobId[] ReferencedBlobs { get; set; } = Array.Empty<BlobId>();
 	}
 }

@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -135,22 +136,22 @@ public class GalileoMigrationTests
 		Mock<IContentIdStore> datastore = new Mock<IContentIdStore>();
 		ContentId contentId = new ContentId(new byte[20]);
 		BlobId[] blobs = [s_blob];
-		TaskCompletionSource mappingsAvailable = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-		scylla.Setup(s => s.ResolveAsync(s_namespace, contentId, true, It.IsAny<CancellationToken>())).ReturnsAsync(blobs);
-		datastore.Setup(s => s.ResolveAsync(s_namespace, contentId, true, It.IsAny<CancellationToken>())).ReturnsAsync((BlobId[]?)null);
+		datastore.Setup(s => s.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>())).Returns(Array.Empty<ContentIdMapping>().ToAsyncEnumerable());
 		scylla.Setup(s => s.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>()))
-			.Returns((NamespaceId ns, ContentId id, CancellationToken token) => GetMappingsAsync(mappingsAvailable.Task, blobs, token));
+			.Returns((NamespaceId ns, ContentId id, CancellationToken token) => GetMappingsAsync(Task.CompletedTask, blobs, token));
 		datastore.Setup(s => s.PutAsync(s_namespace, contentId, blobs, 123, 0, It.IsAny<CancellationToken>()))
 			.Returns((NamespaceId ns, ContentId id, BlobId[] referencedBlobs, ulong compressedSize, ulong rawSize, CancellationToken token) => repair.Run(token));
 		datastore.Setup(s => s.PutAsync(s_namespace, contentId, blobs, 456, 0, It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
-		GalileoContentIdStore store = new GalileoContentIdStore(scylla.Object, datastore.Object, Settings(), logger);
+		Mock<IBlobService> blobService = new();
+		blobService.Setup(b => b.ExistsAsync(s_namespace, s_blob, null, false, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+		GalileoContentIdStore stores = new(scylla.Object, datastore.Object, Settings(), logger);
+		ContentIdResolver store = new(stores, blobService.Object);
 		using CancellationTokenSource request = new CancellationTokenSource();
 
 		try
 		{
-			Assert.AreSame(blobs, await store.ResolveAsync(s_namespace, contentId, true, request.Token).WaitAsync(s_timeout));
+			Assert.AreSame(blobs, await store.ResolveAsync(s_namespace, contentId, true, cancellationToken: request.Token).WaitAsync(s_timeout));
 			await request.CancelAsync();
-			mappingsAvailable.SetResult();
 			await repair.Started.Task.WaitAsync(s_timeout);
 			Assert.IsNull(repair.HttpContext, "Repair must not inherit request context.");
 			Assert.AreSame(requestContext.Context, requestContext.Accessor.HttpContext, "Scheduling a repair must preserve the live request.");
@@ -159,14 +160,255 @@ public class GalileoMigrationTests
 		}
 		finally
 		{
-			mappingsAvailable.TrySetResult();
 			repair.Release();
 		}
 
 		Assert.AreEqual(failRepair ? LogLevel.Error : LogLevel.Information, await logger.Completed.Task.WaitAsync(s_timeout));
-		scylla.Verify(s => s.GetContentIdMappingsAsync(s_namespace, contentId, CancellationToken.None), Times.Once);
+		scylla.Verify(s => s.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>()), Times.Once);
 		datastore.Verify(s => s.PutAsync(s_namespace, contentId, blobs, 123, 0, It.IsAny<CancellationToken>()), Times.Once);
-		datastore.Verify(s => s.PutAsync(s_namespace, contentId, blobs, 456, 0, CancellationToken.None), failRepair ? Times.Never() : Times.Once());
+		datastore.Verify(s => s.PutAsync(s_namespace, contentId, blobs, 456, 0, CancellationToken.None), Times.Never());
+	}
+
+	[TestMethod]
+	public async Task ContentIdRepairOwnsSelectedMappingSnapshotAsync()
+	{
+		ContentId contentId = new(new string('3', 40));
+		ContentId expectedContentId = new(new string('3', 40));
+		BlobId[] expectedBlobs = [new(new string('1', 40)), new(new string('2', 40))];
+		ContentIdMapping mapping = new(123, [new(new string('1', 40)), new(new string('2', 40))]);
+		Mock<IContentIdStore> scylla = new(), datastore = new();
+		scylla.Setup(store => store.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>())).Returns(new[] { mapping }.ToAsyncEnumerable());
+		datastore.Setup(store => store.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>())).Returns(Array.Empty<ContentIdMapping>().ToAsyncEnumerable());
+		TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		TaskCompletionSource<(ContentId Identifier, ContentIdMapping Mapping)> written = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		datastore.Setup(store => store.PutAsync(s_namespace, It.IsAny<ContentId>(), It.IsAny<BlobId[]>(), It.IsAny<ulong>(), 0, CancellationToken.None))
+			.Returns(async (NamespaceId ns, ContentId id, BlobId[] blobs, ulong compressedSize, ulong rawSize, CancellationToken token) =>
+			{
+				started.TrySetResult();
+				await release.Task.WaitAsync(s_timeout, token);
+				written.TrySetResult((id, new ContentIdMapping((int)compressedSize, blobs)));
+			});
+		Mock<IBlobService> blobService = new();
+		blobService.Setup(store => store.ExistsAsync(s_namespace, It.IsAny<BlobId>(), null, false, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+		RepairLogger<GalileoContentIdStore> logger = new();
+		GalileoContentIdStore combined = new(scylla.Object, datastore.Object, Settings(), logger);
+		ContentIdResolver resolver = new(combined, blobService.Object);
+
+		try
+		{
+			BlobId[]? resolved = await resolver.ResolveAsync(s_namespace, contentId, mustBeContentId: true).WaitAsync(s_timeout);
+			Assert.IsNotNull(resolved);
+			await started.Task.WaitAsync(s_timeout);
+			resolved[0] = new BlobId(new string('9', 40));
+			resolved[1].HashData[0] = 0;
+			mapping.Weight = 999;
+			mapping.ReferencedBlobs = [];
+			contentId.HashData[0] = 0;
+		}
+		finally
+		{
+			release.TrySetResult();
+		}
+
+		(ContentId repairIdentifier, ContentIdMapping repairMapping) = await written.Task.WaitAsync(s_timeout);
+		Assert.AreEqual(expectedContentId, repairIdentifier);
+		Assert.AreEqual(123, repairMapping.Weight);
+		CollectionAssert.AreEqual(expectedBlobs, repairMapping.ReferencedBlobs);
+		Assert.AreEqual(LogLevel.Information, await logger.Completed.Task.WaitAsync(s_timeout));
+	}
+
+	[TestMethod]
+	public async Task ContentIdUnavailablePrimaryDoesNotOverwriteAvailableSecondaryAsync()
+	{
+		ContentId contentId = new(new string('3', 40));
+		BlobId secondaryBlob = new(new string('2', 40));
+		MemoryContentIdStore scylla = new(), datastore = new();
+		await scylla.PutAsync(s_namespace, contentId, [s_blob], 1, 10, CancellationToken.None);
+		await datastore.PutAsync(s_namespace, contentId, [secondaryBlob], 2, 10, CancellationToken.None);
+		Mock<IBlobService> blobs = new();
+		blobs.Setup(store => store.ExistsAsync(s_namespace, secondaryBlob, null, false, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+		Mock<IContentIdStore> secondary = new(MockBehavior.Strict);
+		secondary.Setup(store => store.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>()))
+			.Returns((NamespaceId ns, ContentId id, CancellationToken token) => datastore.GetContentIdMappingsAsync(ns, id, token));
+		GalileoContentIdStore combined = new(scylla, secondary.Object, Settings(), new RepairLogger<GalileoContentIdStore>());
+		ContentIdResolver resolver = new(combined, blobs.Object);
+
+		for (int attempt = 0; attempt < 2; attempt++)
+		{
+			CollectionAssert.AreEqual(new[] { secondaryBlob }, await resolver.ResolveAsync(s_namespace, contentId, mustBeContentId: true));
+		}
+		secondary.Verify(store => store.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>()), Times.Exactly(2));
+		secondary.VerifyNoOtherCalls();
+	}
+
+	[TestMethod]
+	public async Task ContentIdRepairCopiesOnlySelectedAvailableCandidateAsync()
+	{
+		ContentId contentId = new(new string('3', 40));
+		BlobId missing = new(new string('2', 40));
+		MemoryContentIdStore scylla = new();
+		await scylla.PutAsync(s_namespace, contentId, [missing], 1, 10, CancellationToken.None);
+		await scylla.PutAsync(s_namespace, contentId, [s_blob], 2, 10, CancellationToken.None);
+		await scylla.PutAsync(s_namespace, contentId, [missing], 3, 10, CancellationToken.None);
+		MemoryCachedContentIdStore cached = new(scylla, Mock.Of<IOptionsMonitor<MemoryCacheContentIdSettings>>(options => options.CurrentValue == new MemoryCacheContentIdSettings()));
+		Mock<IContentIdStore> secondary = new(MockBehavior.Strict);
+		secondary.Setup(store => store.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>())).Returns(Array.Empty<ContentIdMapping>().ToAsyncEnumerable());
+		secondary.Setup(store => store.PutAsync(s_namespace, contentId, It.Is<BlobId[]>(ids => ids.SequenceEqual(new[] { s_blob })), 2, 0, CancellationToken.None)).Returns(Task.CompletedTask);
+		Mock<IBlobService> blobs = new();
+		blobs.Setup(store => store.ExistsAsync(s_namespace, s_blob, null, false, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+		RepairLogger<GalileoContentIdStore> logger = new();
+		GalileoContentIdStore combined = new(cached, secondary.Object, Settings(), logger);
+		ContentIdResolver resolver = new(combined, blobs.Object);
+
+		ContentIdMapping[] candidates = await combined.GetContentIdMappingsAsync(s_namespace, contentId).ToArrayAsync();
+		Assert.AreEqual(3, candidates.Length);
+		Assert.IsFalse(logger.Completed.Task.IsCompleted, "Reading candidate metadata must not start a repair.");
+		Assert.IsTrue((await cached.GetContentIdMappingsAsync(s_namespace, contentId, CancellationToken.None).ToArrayAsync()).All(mapping => mapping.OnResolved == null), "Repair notifications must not enter the Scylla metadata cache.");
+		CollectionAssert.AreEqual(new[] { s_blob }, await resolver.ResolveAsync(s_namespace, contentId, mustBeContentId: true));
+		Assert.AreEqual(LogLevel.Information, await logger.Completed.Task.WaitAsync(s_timeout));
+		secondary.Verify(store => store.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>()), Times.Exactly(2));
+		secondary.Verify(store => store.PutAsync(s_namespace, contentId, It.Is<BlobId[]>(ids => ids.SequenceEqual(new[] { s_blob })), 2, 0, CancellationToken.None), Times.Once);
+		secondary.VerifyNoOtherCalls();
+	}
+
+	[TestMethod]
+	[DataRow(false, false, false)]
+	[DataRow(false, true, false)]
+	[DataRow(false, true, true)]
+	[DataRow(true, false, false)]
+	[DataRow(true, true, false)]
+	[DataRow(true, true, true)]
+	public async Task ContentIdSelectionHonorsWriteOnlyAsync(bool writeOnly, bool primaryCandidate, bool primaryAvailable)
+	{
+		ContentId contentId = new(new string('3', 40));
+		BlobId secondaryBlob = new(new string('2', 40));
+		Mock<IContentIdStore> scylla = new(MockBehavior.Strict), datastore = new(MockBehavior.Strict);
+		ContentIdMapping[] primary = primaryCandidate ? [new ContentIdMapping(1, [s_blob])] : [];
+		scylla.Setup(s => s.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>())).Returns(primary.ToAsyncEnumerable());
+		datastore.Setup(s => s.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>()))
+			.Returns(new[] { new ContentIdMapping(2, [secondaryBlob]) }.ToAsyncEnumerable());
+		Mock<IBlobService> blobs = new(MockBehavior.Strict);
+		blobs.Setup(b => b.ExistsAsync(s_namespace, s_blob, null, false, It.IsAny<CancellationToken>())).ReturnsAsync(primaryAvailable);
+		blobs.Setup(b => b.ExistsAsync(s_namespace, secondaryBlob, null, false, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+		GalileoContentIdStore store = new(scylla.Object, datastore.Object, Settings(writeOnly, repair: false), new RepairLogger<GalileoContentIdStore>());
+		ContentIdResolver resolver = new(store, blobs.Object);
+
+		BlobId[]? result = await resolver.ResolveAsync(s_namespace, contentId, mustBeContentId: true);
+
+		if (primaryCandidate && primaryAvailable)
+		{
+			CollectionAssert.AreEqual(new[] { s_blob }, result);
+		}
+		else if (writeOnly)
+		{
+			Assert.IsNull(result, "Write-only mode must not resolve datastore-only content.");
+		}
+		else
+		{
+			CollectionAssert.AreEqual(new[] { secondaryBlob }, result);
+		}
+		scylla.Verify(s => s.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>()), Times.Once);
+		datastore.Verify(s => s.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>()), writeOnly ? Times.Never() : Times.Once());
+		datastore.VerifyNoOtherCalls();
+		if (writeOnly)
+		{
+			blobs.Verify(b => b.ExistsAsync(s_namespace, secondaryBlob, null, false, It.IsAny<CancellationToken>()), Times.Never);
+		}
+	}
+
+	[TestMethod]
+	public async Task ContentIdWriteOnlyChangeDoesNotReuseSecondaryCandidatesAsync()
+	{
+		ContentId contentId = new(new string('3', 40));
+		BlobId secondaryBlob = new(new string('2', 40));
+		Mock<IContentIdStore> scylla = new(), datastore = new();
+		scylla.Setup(s => s.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>()))
+			.Returns(new[] { new ContentIdMapping(1, [s_blob]) }.ToAsyncEnumerable());
+		datastore.Setup(s => s.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>()))
+			.Returns(new[] { new ContentIdMapping(2, [secondaryBlob]) }.ToAsyncEnumerable());
+		Mock<IBlobService> blobs = new();
+		blobs.Setup(b => b.ExistsAsync(s_namespace, secondaryBlob, null, false, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+		MemoryCachedContentIdStore cachedScylla = new(scylla.Object, Mock.Of<IOptionsMonitor<MemoryCacheContentIdSettings>>(s => s.CurrentValue == new MemoryCacheContentIdSettings()));
+		Mock<IOptionsMonitor<GalileoSettings>> settings = new();
+		settings.SetupGet(s => s.CurrentValue).Returns(new GalileoSettings { WriteOnly = false, Repair = false });
+		GalileoContentIdStore store = new(cachedScylla, datastore.Object, settings.Object, new RepairLogger<GalileoContentIdStore>());
+		ContentIdResolver resolver = new(store, blobs.Object);
+
+		CollectionAssert.AreEqual(new[] { secondaryBlob }, await resolver.ResolveAsync(s_namespace, contentId, mustBeContentId: true));
+		settings.SetupGet(s => s.CurrentValue).Returns(new GalileoSettings { WriteOnly = true, Repair = false });
+		Assert.IsNull(await resolver.ResolveAsync(s_namespace, contentId, mustBeContentId: true));
+		scylla.Verify(s => s.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>()), Times.Once);
+		datastore.Verify(s => s.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>()), Times.Once);
+		blobs.Verify(b => b.ExistsAsync(s_namespace, secondaryBlob, null, false, It.IsAny<CancellationToken>()), Times.Once);
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task ContentIdSelectionUsesWeightsAcrossStoresAsync(bool secondaryCheaper)
+	{
+		ContentId contentId = new(new string('3', 40));
+		BlobId secondaryBlob = new(new string('2', 40));
+		Mock<IContentIdStore> scylla = new(), datastore = new();
+		scylla.Setup(s => s.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>()))
+			.Returns(new[] { new ContentIdMapping(10, [s_blob]) }.ToAsyncEnumerable());
+		datastore.Setup(s => s.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>()))
+			.Returns(new[] { new ContentIdMapping(secondaryCheaper ? 1 : 20, [secondaryBlob]) }.ToAsyncEnumerable());
+		Mock<IBlobService> blobs = new();
+		blobs.Setup(b => b.ExistsAsync(s_namespace, It.IsAny<BlobId>(), null, false, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+		GalileoContentIdStore store = new(scylla.Object, datastore.Object, Settings(repair: false), new RepairLogger<GalileoContentIdStore>());
+		ContentIdResolver resolver = new(store, blobs.Object);
+
+		CollectionAssert.AreEqual(new[] { secondaryCheaper ? secondaryBlob : s_blob }, await resolver.ResolveAsync(s_namespace, contentId, mustBeContentId: true));
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task ContentIdSecondaryEnumerationFailureDoesNotRepairAsync(bool partialResult)
+	{
+		ContentId contentId = new(new string('3', 40));
+		Mock<IContentIdStore> scylla = new(MockBehavior.Strict), datastore = new(MockBehavior.Strict);
+		ContentIdMapping primary = new(10, [s_blob]);
+		scylla.Setup(s => s.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>())).Returns(new[] { primary }.ToAsyncEnumerable());
+		datastore.Setup(s => s.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>())).Returns(FailEnumerationAsync());
+		RepairLogger<GalileoContentIdStore> logger = new();
+		GalileoContentIdStore store = new(scylla.Object, datastore.Object, Settings(), logger);
+
+		CollectionAssert.AreEqual(new[] { primary }, await store.GetContentIdMappingsAsync(s_namespace, contentId).ToArrayAsync());
+		Assert.AreEqual(LogLevel.Error, await logger.Completed.Task.WaitAsync(s_timeout));
+		Assert.AreEqual(0, logger.Warnings, "A failed read must not be compared as missing data or trigger repair.");
+		datastore.Verify(s => s.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>()), Times.Once);
+		datastore.VerifyNoOtherCalls();
+
+		async IAsyncEnumerable<ContentIdMapping> FailEnumerationAsync()
+		{
+			await Task.Yield();
+			if (partialResult)
+			{
+				yield return new ContentIdMapping(1, [new BlobId(new string('2', 40))]);
+			}
+			throw new InvalidOperationException("Secondary enumeration failed");
+		}
+	}
+
+	[TestMethod]
+	public async Task ContentIdCommonRepresentationDoesNotRepairAsync()
+	{
+		ContentId contentId = new(new string('3', 40));
+		Mock<IContentIdStore> scylla = new(MockBehavior.Strict), datastore = new(MockBehavior.Strict);
+		ContentIdMapping[] primary = [new(1, []), new(10, [s_blob]), new(20, [new BlobId(new string('2', 40))])];
+		ContentIdMapping secondary = new(0, [s_blob]);
+		scylla.Setup(s => s.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>())).Returns(primary.ToAsyncEnumerable());
+		datastore.Setup(s => s.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>())).Returns(new[] { secondary }.ToAsyncEnumerable());
+		RepairLogger<GalileoContentIdStore> logger = new();
+		GalileoContentIdStore store = new(scylla.Object, datastore.Object, Settings(), logger);
+
+		CollectionAssert.AreEqual(primary.Append(secondary).ToArray(), await store.GetContentIdMappingsAsync(s_namespace, contentId).ToArrayAsync());
+		Assert.AreEqual(0, logger.Warnings, "Datastore stores one representation without Scylla's weight.");
+		datastore.Verify(s => s.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>()), Times.Once);
+		datastore.VerifyNoOtherCalls();
 	}
 
 	[TestMethod]
@@ -185,9 +427,9 @@ public class GalileoMigrationTests
 		datastore.VerifyNoOtherCalls();
 	}
 
-	private static IOptionsMonitor<GalileoSettings> Settings()
+	private static IOptionsMonitor<GalileoSettings> Settings(bool writeOnly = false, bool repair = true)
 	{
-		return Mock.Of<IOptionsMonitor<GalileoSettings>>(s => s.CurrentValue == new GalileoSettings { Repair = true, WriteOnly = false });
+		return Mock.Of<IOptionsMonitor<GalileoSettings>>(s => s.CurrentValue == new GalileoSettings { Repair = repair, WriteOnly = writeOnly });
 	}
 
 	private static async IAsyncEnumerable<ContentIdMapping> GetMappingsAsync(Task available, BlobId[] blobs, [EnumeratorCancellation] CancellationToken cancellationToken)
@@ -246,12 +488,17 @@ public class GalileoMigrationTests
 	private sealed class RepairLogger<T> : ILogger<T>
 	{
 		public TaskCompletionSource<LogLevel> Completed { get; } = new TaskCompletionSource<LogLevel>(TaskCreationOptions.RunContinuationsAsynchronously);
+		public int Warnings { get; private set; }
 
 		public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 		public bool IsEnabled(LogLevel logLevel) => true;
 
 		public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
 		{
+			if (logLevel == LogLevel.Warning)
+			{
+				Warnings++;
+			}
 			if (logLevel == LogLevel.Information || logLevel == LogLevel.Error)
 			{
 				Completed.TrySetResult(logLevel);

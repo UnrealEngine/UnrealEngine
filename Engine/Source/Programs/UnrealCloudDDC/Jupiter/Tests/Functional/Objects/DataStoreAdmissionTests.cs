@@ -312,6 +312,86 @@ public class DataStoreAdmissionTests : FunctionalTestBase
 		Assert.AreEqual(1, (await DurableRecordsAsync(host)).Length);
 	}
 
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task ContentIdCandidatesCanBeStoredBeforeTheirBlobsAsync(bool datastore)
+	{
+		IHost host = await StartHostAsync(services =>
+		{
+			if (datastore)
+			{
+				services.AddSingleton<IContentIdStore>(provider => ActivatorUtilities.CreateInstance<DataStoreContentIdStore>(provider));
+			}
+		});
+		using HttpClient client = host.GetTestClient();
+		ContentId contentId = ContentId.FromBlobIdentifier(BlobId.FromBlob(new byte[] { 1, 2, 3 }));
+		using (HttpResponseMessage put = await client.PutAsync(new Uri($"api/v1/content-id/{s_namespace}/{contentId}/update/{s_hash}/1/1", UriKind.Relative), null))
+		{
+			await put.EnsureSuccessStatusCodeWithMessageAsync();
+		}
+		IContentIdStore store = host.Services.GetRequiredService<IContentIdStore>();
+		ContentIdMapping[] candidates = await store.GetContentIdMappingsAsync(s_namespace, contentId).ToArrayAsync();
+		Assert.AreEqual(1, candidates.Length);
+		Assert.AreEqual(1, candidates[0].Weight);
+		CollectionAssert.AreEqual(new[] { s_hash }, candidates[0].ReferencedBlobs);
+		using (HttpResponseMessage missing = await client.GetAsync(new Uri($"api/v1/content-id/{s_namespace}/{contentId}", UriKind.Relative)))
+		{
+			Assert.AreEqual(HttpStatusCode.NotFound, missing.StatusCode);
+		}
+		IBlobService blobs = host.Services.GetRequiredService<IBlobService>();
+		await blobs.PutObjectAsync(s_namespace, s_payload.GetView().ToArray(), s_hash);
+		using (HttpResponseMessage resolved = await client.GetAsync(new Uri($"api/v1/content-id/{s_namespace}/{contentId}", UriKind.Relative)))
+		{
+			await resolved.EnsureSuccessStatusCodeWithMessageAsync();
+			ResolvedContentIdResponse? result = await resolved.Content.ReadFromJsonAsync<ResolvedContentIdResponse>();
+			Assert.IsNotNull(result);
+			CollectionAssert.AreEqual(new[] { s_hash }, result.Blobs);
+		}
+		using (HttpResponseMessage compressed = await client.GetAsync(new Uri($"api/v1/compressed-blobs/{s_namespace}/{contentId}", UriKind.Relative)))
+		{
+			await compressed.EnsureSuccessStatusCodeWithMessageAsync();
+			CollectionAssert.AreEqual(s_payload.GetView().ToArray(), await compressed.Content.ReadAsByteArrayAsync());
+		}
+		// An unmapped raw blob is a valid compressed-endpoint fallback, but is not a content-ID mapping.
+		using (HttpResponseMessage rawMapping = await client.GetAsync(new Uri($"api/v1/content-id/{s_namespace}/{s_hash}", UriKind.Relative)))
+		{
+			Assert.AreEqual(HttpStatusCode.NotFound, rawMapping.StatusCode);
+		}
+		using (HttpResponseMessage raw = await client.GetAsync(new Uri($"api/v1/compressed-blobs/{s_namespace}/{s_hash}", UriKind.Relative)))
+		{
+			await raw.EnsureSuccessStatusCodeWithMessageAsync();
+			CollectionAssert.AreEqual(s_payload.GetView().ToArray(), await raw.Content.ReadAsByteArrayAsync());
+		}
+	}
+
+	[TestMethod]
+	[DataRow(5L, true)]
+	[DataRow(50L, false)]
+	[DataRow(0L, false)]
+	[DataRow(2147483648L, false)]
+	public async Task GalileoRanksPersistedDataStoreWeightsAsync(long compressedSize, bool chooseDataStore)
+	{
+		IHost host = await StartHostAsync();
+		DataStoreContentIdStore datastore = ActivatorUtilities.CreateInstance<DataStoreContentIdStore>(host.Services);
+		ContentId contentId = ContentId.FromBlobIdentifier(BlobId.FromBlob(new byte[] { 4, 5, 6 }));
+		BlobId scyllaBlob = BlobId.FromBlob(new byte[] { 7, 8, 9 });
+		await datastore.PutAsync(s_namespace, contentId, new[] { s_hash }, (ulong)compressedSize, 100);
+		ContentIdMapping stored = (await datastore.GetContentIdMappingsAsync(s_namespace, contentId).ToArrayAsync()).Single();
+		Assert.AreEqual(compressedSize <= 0 || compressedSize > Int32.MaxValue ? Int32.MaxValue : (int)compressedSize, stored.Weight);
+		Mock<IContentIdStore> scylla = new();
+		scylla.Setup(store => store.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>()))
+			.Returns(new[] { new ContentIdMapping(10, new[] { scyllaBlob }) }.ToAsyncEnumerable());
+		Mock<IBlobService> blobs = new();
+		blobs.Setup(store => store.ExistsAsync(s_namespace, It.IsAny<BlobId>(), null, false, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+		GalileoContentIdStore combined = new(scylla.Object, datastore,
+			Mock.Of<IOptionsMonitor<GalileoSettings>>(settings => settings.CurrentValue == new GalileoSettings { Repair = false, WriteOnly = false }),
+			host.Services.GetRequiredService<ILogger<GalileoContentIdStore>>());
+		ContentIdResolver resolver = new(combined, blobs.Object);
+
+		CollectionAssert.AreEqual(new[] { chooseDataStore ? s_hash : scyllaBlob }, await resolver.ResolveAsync(s_namespace, contentId, mustBeContentId: true));
+	}
+
 	private async Task<IHost> StartHostAsync(Action<IServiceCollection>? configure = null)
 	{
 		IConfiguration configuration = new ConfigurationBuilder()

@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -23,7 +24,7 @@ public class GalileoContentIdStore : IContentIdStore
 	private readonly IContentIdStore _datastoreContentIdStore;
 
 	public GalileoContentIdStore(IServiceProvider provider, IOptionsMonitor<GalileoSettings> settings, ILogger<GalileoContentIdStore> logger)
-		: this(ActivatorUtilities.CreateInstance<ScyllaContentIdStore>(provider), ActivatorUtilities.CreateInstance<DataStoreContentIdStore>(provider), settings, logger)
+		: this(CreateScyllaStore(provider), ActivatorUtilities.CreateInstance<DataStoreContentIdStore>(provider), settings, logger)
 	{
 	}
 
@@ -35,57 +36,11 @@ public class GalileoContentIdStore : IContentIdStore
 		_datastoreContentIdStore = datastoreContentIdStore;
 	}
 
-	public async Task<BlobId[]?> ResolveAsync(NamespaceId ns, ContentId contentId, bool mustBeContentId = false, CancellationToken cancellationToken = default)
+	private static IContentIdStore CreateScyllaStore(IServiceProvider provider)
 	{
-		Task<BlobId[]?> dataStoreBlobsTask = Task.FromResult<BlobId[]?>(null);
-		if (!_settings.CurrentValue.WriteOnly)
-		{
-			dataStoreBlobsTask = _datastoreContentIdStore.ResolveAsync(ns, contentId, mustBeContentId, cancellationToken);
-		}
-
-		BlobId[]? scyllaBlobs  = await _scyllaContentIdStore.ResolveAsync(ns, contentId, mustBeContentId, cancellationToken);
-
-		if (!_settings.CurrentValue.WriteOnly)
-		{
-			try
-			{
-				BlobId[] dataStoreBlobs = await dataStoreBlobsTask ?? Array.Empty<BlobId>();
-				bool hadScyllaBlobs = (scyllaBlobs?.Length ?? 0) != 0;
-				
-				if (scyllaBlobs != null && !scyllaBlobs.SequenceEqual(dataStoreBlobs))
-				{
-					_logger.LogWarning("Mismatching state for Content Id {ContentId} in {Namespace}. Scylla: {ScyllaState} DataStore: {DataStoreState}", contentId, ns, scyllaBlobs, dataStoreBlobs);
-
-					if (_settings.CurrentValue.Repair && hadScyllaBlobs)
-					{
-						// Fetch mappings and write repairs independently of the request's lifetime.
-						_ = BackgroundTask.Run("galileo.repair.cid", async () =>
-						{
-							try
-							{
-								await foreach (ContentIdMapping mapping in _scyllaContentIdStore.GetContentIdMappingsAsync(ns, contentId, CancellationToken.None))
-								{
-									ulong rawSize = 0; // we are unable to determine rawsize as the Scylla tables do not store it
-									await _datastoreContentIdStore.PutAsync(ns, contentId, mapping.ReferencedBlobs, (ulong)mapping.Weight, rawSize, CancellationToken.None);
-								}
-
-								_logger.LogInformation("Repaired {ContentId} in {Namespace}", contentId, ns);
-							}
-							catch (Exception e)
-							{
-								_logger.LogError(e, "Unhandled exception while repairing content id {ContentId} in {Namespace}, this content id will be ignored.", contentId, ns);
-							}
-						});
-					}
-				}
-			}
-			catch (Exception e)
-			{
-				_logger.LogError(e, "Unhandled exception from datastore content id store, this will be ignored.");
-			}
-		}
-
-		return scyllaBlobs;
+		IContentIdStore store = ActivatorUtilities.CreateInstance<ScyllaContentIdStore>(provider);
+		MemoryCacheContentIdSettings settings = provider.GetRequiredService<IOptionsMonitor<MemoryCacheContentIdSettings>>().CurrentValue;
+		return settings.Enabled ? ActivatorUtilities.CreateInstance<MemoryCachedContentIdStore>(provider, store) : store;
 	}
 
 	public async Task PutAsync(NamespaceId ns, ContentId contentId, BlobId[] blobIdentifiers, ulong compressedSize, ulong rawSize, CancellationToken cancellationToken = default)
@@ -106,27 +61,91 @@ public class GalileoContentIdStore : IContentIdStore
 
 	public async IAsyncEnumerable<ContentIdMapping> GetContentIdMappingsAsync(NamespaceId ns, ContentId identifier, [EnumeratorCancellation] CancellationToken cancellationToken = default)
 	{
-		await foreach (ContentIdMapping mapping in _scyllaContentIdStore.GetContentIdMappingsAsync(ns, identifier, cancellationToken))
-		{
-			yield return mapping;
-		}
-
-		IAsyncEnumerable<ContentIdMapping>? dataStoreMappings = null;
+		GalileoSettings settings = _settings.CurrentValue;
+		using CancellationTokenSource pending = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+		Task<ContentIdMapping[]?> secondary = settings.WriteOnly
+			? Task.FromResult<ContentIdMapping[]?>(null)
+			: ReadDataStoreMappingsAsync(ns, identifier, pending.Token);
+		ContentIdMapping[] scyllaMappings;
 		try
 		{
-			dataStoreMappings = _datastoreContentIdStore.GetContentIdMappingsAsync(ns, identifier, cancellationToken);
+			scyllaMappings = await _scyllaContentIdStore.GetContentIdMappingsAsync(ns, identifier, pending.Token).ToArrayAsync(pending.Token);
+		}
+		catch
+		{
+			await pending.CancelAsync();
+			try
+			{
+				await secondary;
+			}
+			catch (OperationCanceledException) when (pending.IsCancellationRequested)
+			{
+				// Observe the canceled shadow read before propagating the primary failure.
+			}
+			throw;
+		}
+		ContentIdMapping[]? datastoreMappings = await secondary;
+		cancellationToken.ThrowIfCancellationRequested();
+		if (datastoreMappings != null && scyllaMappings.Any(mapping => mapping.ReferencedBlobs.Length != 0))
+		{
+			// Datastore currently retains one representation; legacy records may have no weight.
+			bool hasCommonRepresentation = scyllaMappings.Any(primary => datastoreMappings.Any(other => primary.ReferencedBlobs.Length != 0 && primary.ReferencedBlobs.SequenceEqual(other.ReferencedBlobs)));
+			if (!hasCommonRepresentation)
+			{
+				_logger.LogWarning("Mismatching candidates for Content Id {ContentId} in {Namespace}. Scylla: {ScyllaState} DataStore: {DataStoreState}", identifier, ns,
+					scyllaMappings.Select(mapping => mapping.ReferencedBlobs), datastoreMappings.Select(mapping => mapping.ReferencedBlobs));
+				if (settings.Repair)
+				{
+					// Copy candidates so cached Scylla metadata never captures a request's repair notification.
+					scyllaMappings = scyllaMappings.Select(mapping => new ContentIdMapping(mapping.Weight, mapping.ReferencedBlobs)
+					{
+						OnResolved = () => RepairMapping(ns, identifier, mapping)
+					}).ToArray();
+				}
+			}
+		}
+		foreach (ContentIdMapping mapping in scyllaMappings.Concat(datastoreMappings ?? Array.Empty<ContentIdMapping>()))
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+			yield return mapping;
+		}
+	}
+
+	private void RepairMapping(NamespaceId ns, ContentId identifier, ContentIdMapping mapping)
+	{
+		// Snapshot before scheduling because the selected blobs are also returned to the caller.
+		ContentId repairIdentifier = new(identifier.HashData.ToArray());
+		BlobId[] repairBlobs = mapping.ReferencedBlobs.Select(blob => new BlobId(blob.HashData.ToArray())).ToArray();
+		ulong compressedSize = (ulong)mapping.Weight;
+		_ = BackgroundTask.Run("galileo.repair.cid", async () =>
+		{
+			try
+			{
+				ulong rawSize = 0; // Scylla does not store raw size.
+				await _datastoreContentIdStore.PutAsync(ns, repairIdentifier, repairBlobs, compressedSize, rawSize, CancellationToken.None);
+				_logger.LogInformation("Repaired {ContentId} in {Namespace}", repairIdentifier, ns);
+			}
+			catch (Exception e)
+			{
+				_logger.LogError(e, "Unhandled exception while repairing content id {ContentId} in {Namespace}, this content id will be ignored.", repairIdentifier, ns);
+			}
+		});
+	}
+
+	private async Task<ContentIdMapping[]?> ReadDataStoreMappingsAsync(NamespaceId ns, ContentId identifier, CancellationToken cancellationToken)
+	{
+		try
+		{
+			return await _datastoreContentIdStore.GetContentIdMappingsAsync(ns, identifier, cancellationToken).ToArrayAsync(cancellationToken);
+		}
+		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+		{
+			throw;
 		}
 		catch (Exception e)
 		{
 			_logger.LogError(e, "Unhandled exception from datastore content id store, this will be ignored.");
-		}
-
-		if (dataStoreMappings != null)
-		{
-			await foreach (ContentIdMapping mapping in dataStoreMappings)
-			{
-				yield return mapping;
-			}
+			return null;
 		}
 	}
 }

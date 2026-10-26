@@ -21,11 +21,13 @@ namespace Jupiter.Controllers
 	{
 		private readonly IRequestHelper _requestHelper;
 		private readonly IContentIdStore _contentIdStore;
+		private readonly IContentIdResolver _contentIdResolver;
 
-		public ContentIdController(IRequestHelper requestHelper, IContentIdStore contentIdStore)
+		public ContentIdController(IRequestHelper requestHelper, IContentIdStore contentIdStore, IContentIdResolver contentIdResolver)
 		{
 			_requestHelper = requestHelper;
 			_contentIdStore = contentIdStore;
+			_contentIdResolver = contentIdResolver;
 		}
 
 		/// <summary>
@@ -46,7 +48,7 @@ namespace Jupiter.Controllers
 
 			try
 			{
-				BlobId[]? blobs = await _contentIdStore.ResolveAsync(ns, contentId, mustBeContentId: true);
+				BlobId[]? blobs = await _contentIdResolver.ResolveAsync(ns, contentId, mustBeContentId: true, cancellationToken: HttpContext.RequestAborted);
 
 				if (blobs == null)
 				{

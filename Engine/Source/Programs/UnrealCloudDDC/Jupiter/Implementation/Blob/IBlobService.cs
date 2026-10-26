@@ -151,10 +151,10 @@ public static class BlobServiceExtensions
 
 	public static async Task<(BlobContents, string, BlobId?)> GetCompressedObjectAsync(this IBlobService blobService, NamespaceId ns, ContentId contentId, IServiceProvider provider, bool supportsRedirectUri = false, CancellationToken cancellationToken = default)
 	{
-		IContentIdStore contentIdStore = provider.GetService<IContentIdStore>()!;
+		IContentIdResolver contentIdResolver = provider.GetService<IContentIdResolver>()!;
 		Tracer tracer = provider.GetService<Tracer>()!;
 
-		BlobId[]? chunks = await contentIdStore.ResolveAsync(ns, contentId, mustBeContentId: false, cancellationToken);
+		BlobId[]? chunks = await contentIdResolver.ResolveAsync(ns, contentId, mustBeContentId: false, cancellationToken: cancellationToken);
 		if (chunks == null || chunks.Length == 0)
 		{
 			throw new ContentIdResolveException(contentId);

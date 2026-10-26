@@ -15,11 +15,9 @@ namespace Jupiter.Implementation
 {
 	public class MongoContentIdStore : MongoStore, IContentIdStore
 	{
-		private readonly IBlobService _blobStore;
 
-		public MongoContentIdStore(IBlobService blobStore, IOptionsMonitor<MongoSettings> settings) : base(settings)
+		public MongoContentIdStore(IOptionsMonitor<MongoSettings> settings) : base(settings)
 		{
-			_blobStore = blobStore;
 
 			CreateCollectionIfNotExistsAsync<MongoContentIdModelV0>().Wait();
 
@@ -35,42 +33,6 @@ namespace Jupiter.Implementation
 				});
 
 			AddIndexFor<MongoContentIdModelV0>().CreateOne(indexModel);
-		}
-
-		public async Task<BlobId[]?> ResolveAsync(NamespaceId ns, ContentId contentId, bool mustBeContentId, CancellationToken cancellationToken)
-		{
-			IMongoCollection<MongoContentIdModelV0> collection = GetCollection<MongoContentIdModelV0>();
-
-			IAsyncCursor<MongoContentIdModelV0> cursor =
-				await collection.FindAsync(model => model.Ns == ns.ToString() && model.ContentId == contentId.ToString(), cancellationToken: cancellationToken);
-
-			MongoContentIdModelV0 model = await cursor.FirstOrDefaultAsync(cancellationToken);
-			if (model != null)
-			{
-				foreach (int weight in model.ContentWeightToBlobsMap.Keys.OrderBy(contentWeight => contentWeight))
-				{
-					BlobId[] blobs = model.ContentWeightToBlobsMap[weight].Select(s => new BlobId(s)).ToArray();
-
-					{
-						BlobId[] missingBlobs = await _blobStore.FilterOutKnownBlobsAsync(ns, blobs, cancellationToken);
-						if (missingBlobs.Length == 0)
-						{
-							return blobs;
-						}
-					}
-					// blobs are missing continue testing with the next content id in the weighted list as that might exist
-
-				}
-			}
-
-			BlobId contentIdAsBlobIdentifier = contentId.AsBlobIdentifier();
-			// no content id where all blobs are present, check if its present in the blob store as a uncompressed version of the blob
-			if (!mustBeContentId && await _blobStore.ExistsAsync(ns, contentIdAsBlobIdentifier, cancellationToken: cancellationToken))
-			{
-				return new[] { contentIdAsBlobIdentifier };
-			}
-
-			return null;
 		}
 
 		public async Task PutAsync(NamespaceId ns, ContentId contentId, BlobId[] blobIdentifiers, ulong compressedSize, ulong rawSize, CancellationToken cancellationToken)
@@ -90,11 +52,15 @@ namespace Jupiter.Implementation
 		{
 			IMongoCollection<MongoContentIdModelV0> collection = GetCollection<MongoContentIdModelV0>();
 
-			IAsyncCursor<MongoContentIdModelV0> cursor = await collection.FindAsync(model => model.Ns == ns.ToString() && model.ContentId == contentId.ToString(), cancellationToken: cancellationToken);
+			using IAsyncCursor<MongoContentIdModelV0> cursor = await collection.FindAsync(model => model.Ns == ns.ToString() && model.ContentId == contentId.ToString(), cancellationToken: cancellationToken);
 
-			MongoContentIdModelV0 model = await cursor.FirstOrDefaultAsync(cancellationToken);
+			MongoContentIdModelV0? model = await cursor.FirstOrDefaultAsync(cancellationToken);
+			if (model == null)
+			{
+				yield break;
+			}
 
-			foreach (KeyValuePair<int, string[]> entry in model.ContentWeightToBlobsMap)
+			foreach (KeyValuePair<int, string[]> entry in model.ContentWeightToBlobsMap.OrderBy(entry => entry.Key))
 			{
 				yield return new ContentIdMapping(entry.Key, entry.Value.Select(s => new BlobId(s)).ToArray());
 			}

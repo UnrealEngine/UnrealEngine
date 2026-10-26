@@ -17,66 +17,14 @@ namespace Jupiter.Implementation
 	public class DataStoreContentIdStore : IContentIdStore
 	{
 		private readonly Tracer _tracer;
-		private readonly IBlobService _blobService;
 		private readonly INamespacePolicyResolver _policyResolver;
 		private readonly DataStoreTable<DataStoreCidRecord> _cidTable;
 
-		public DataStoreContentIdStore(IDataStoreTableService tableService, Tracer tracer, IBlobService blobService, INamespacePolicyResolver policyResolver)
+		public DataStoreContentIdStore(IDataStoreTableService tableService, Tracer tracer, INamespacePolicyResolver policyResolver)
 		{
 			_tracer = tracer;
-			_blobService = blobService;
 			_policyResolver = policyResolver;
 			_cidTable = tableService.GetTableByType<DataStoreCidRecord>();
-		}
-
-		public async Task<BlobId[]?> ResolveAsync(NamespaceId ns, ContentId contentId, bool mustBeContentId = false, CancellationToken cancellationToken = default)
-		{
-			using DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.cid_resolve");
-			// if cid is not found, we should check if the cid resolves to a blob
-			DataStorePartitionValue? value = await _cidTable.FindAsync(GetKeyspace(ns), CalculatePrefix(contentId), DataStoreCidRecord.GetPartitionKey(contentId), consistentRead:true, cancellationToken: cancellationToken);
-			DataStoreCidRecord? record = null;
-			if (value != null)
-			{
-				value.Value.AsObject(out DataStoreCidRecord innerRecord);
-				record = innerRecord;
-			}
-
-			// TODO: Multiple records could match this cid and we should resolve them based on weight
-			/*if (record != null && record.Blobs != null)
-			{
-				SortedList<int, BlobId> blobs = new SortedList<int, BlobId>();
-				for (int index = 0; index < record.Blobs.Length; index++)
-				{
-					BlobId blob = record.Blobs[index];
-					int weight = record.Weight![index];
-					blobs.Add(weight, blob);
-				}
-
-				foreach (BlobId blob in blobs.Values)
-				{
-					if (await _blobService.ExistsAsync(ns, blob, cancellationToken: cancellationToken))
-					{
-						return [blob];
-					}
-				}
-
-			}*/
-			if (record != null)
-			{
-				BlobId b = BlobId.FromIoHash(record.Value.Blob);
-				if (await _blobService.ExistsAsync(ns, b, cancellationToken: cancellationToken))
-				{
-					return [b];
-				}
-			}
-
-			bool blobExists = await _blobService.ExistsAsync(ns, contentId.AsBlobIdentifier(), cancellationToken: cancellationToken);
-			if (blobExists)
-			{
-				return [contentId.AsBlobIdentifier()];
-			}
-
-			return null;
 		}
 
 		public async Task PutAsync(NamespaceId ns, ContentId contentId, BlobId[] blobIdentifiers, ulong compressedSize, ulong rawSize, CancellationToken cancellationToken = default)
@@ -87,7 +35,7 @@ namespace Jupiter.Implementation
 				throw new NotImplementedException("Chunked blob identifiers not currently supported");
 			}
 
-			await _cidTable.InsertAsync(GetKeyspace(ns), CalculatePrefix(contentId), DataStoreCidRecord.GetPartitionKey(contentId), new DataStoreCidRecord(blobIdentifiers.First()), isFinalized: true, cancellationToken: cancellationToken);
+			await _cidTable.InsertAsync(GetKeyspace(ns), CalculatePrefix(contentId), DataStoreCidRecord.GetPartitionKey(contentId), new DataStoreCidRecord(blobIdentifiers.First()) { Weight = (int)Math.Min(compressedSize, (ulong)Int32.MaxValue) }, isFinalized: true, cancellationToken: cancellationToken);
 			//await _cidTable.InsertAsync(ns, CalculatePrefix(contentId), new DataStoreCidRecord(blobIdentifiers.First(), contentId, uncompressedSize: rawSize, compressedSize: compressedSize), isFinalized: true, cancellationToken: cancellationToken);
 		}
 
@@ -101,8 +49,9 @@ namespace Jupiter.Implementation
 				yield break;
 			}
 
-			// TODO: We should be able to have multiple blobs for the same content id
-			//yield return new ContentIdMapping((int)record.UncompressedSize, [BlobId.FromIoHash(record.BlobId!.Value)]);
+			value.Value.AsObject(out DataStoreCidRecord record);
+			// Older records did not store compressed size; an unknown weight must not outrank a known one.
+			yield return new ContentIdMapping(record.Weight > 0 ? record.Weight : Int32.MaxValue, [BlobId.FromIoHash(record.Blob)]);
 		}
 
 		private static string CalculatePrefix(ContentId id)

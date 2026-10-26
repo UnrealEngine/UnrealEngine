@@ -17,21 +17,24 @@ namespace Jupiter.Implementation
 	public class ScyllaContentIdStore : IContentIdStore
 	{
 		private readonly ISession _session;
-		private readonly IBlobService _blobStore;
 		private readonly Tracer _tracer;
 		private readonly IOptionsMonitor<ScyllaSettings> _settings;
-		private readonly Mapper _mapper;
+		private readonly IMapper _mapper;
 		private readonly IScyllaSessionManager _scyllaSessionManager;
 
-		public ScyllaContentIdStore(IScyllaSessionManager scyllaSessionManager, IBlobService blobStore, Tracer tracer, IOptionsMonitor<ScyllaSettings> settings)
+		public ScyllaContentIdStore(IScyllaSessionManager scyllaSessionManager, Tracer tracer, IOptionsMonitor<ScyllaSettings> settings)
+			: this(scyllaSessionManager, tracer, settings, null)
+		{
+		}
+
+		internal ScyllaContentIdStore(IScyllaSessionManager scyllaSessionManager, Tracer tracer, IOptionsMonitor<ScyllaSettings> settings, IMapper? mapper)
 		{
 			_scyllaSessionManager = scyllaSessionManager;
 			_session = scyllaSessionManager.GetSessionForReplicatedKeyspace();
-			_blobStore = blobStore;
 			_tracer = tracer;
 			_settings = settings;
 
-			_mapper = new Mapper(_session);
+			_mapper = mapper ?? new Mapper(_session);
 
 			if (!settings.CurrentValue.AvoidSchemaChanges)
 			{
@@ -46,123 +49,15 @@ namespace Jupiter.Implementation
 			}
 		}
 
-		public async Task<BlobId[]?> ResolveAsync(NamespaceId ns, ContentId contentId, bool mustBeContentId, CancellationToken cancellationToken)
-		{
-			using TelemetrySpan scope = _tracer.BuildScyllaSpan("ScyllaContentIdStore.ResolveContentId").SetAttribute("resource.name", contentId.ToString());
-
-			BlobId contentIdBlob = contentId.AsBlobIdentifier();
-
-			{
-				using TelemetrySpan contentIdFetchScope = _tracer.BuildScyllaSpan("ScyllaContentIdStore.FetchContentId").SetAttribute("resource.name", contentId.ToString());
-
-				// Keep the SELECT explicit so the mapper does not regenerate it for each lookup.
-				const string ResolveContentIdQuery = "SELECT chunks, content_id, content_weight FROM content_id WHERE content_id = ? ORDER BY content_weight ASC";
-				const string ConsistentProfile = "local_consistent";
-				const string DefaultProfile = "default";
-				string executionProfile = _settings.CurrentValue.UseConsistentContentIdResolve ? ConsistentProfile : DefaultProfile;
-				const int MaxRetries = 3;
-				for (int i = 0; i < MaxRetries; i++)
-				{
-					try
-					{
-						if (_scyllaSessionManager.IsScylla)
-						{
-							// lower content_weight means its a better candidate to resolve to
-							foreach (ScyllaContentId? resolvedContentId in await _mapper.FetchAsync<ScyllaContentId>(Cql.New(ResolveContentIdQuery, new ScyllaBlobIdentifier(contentId)).WithExecutionProfile(executionProfile)))
-							{
-								if (resolvedContentId == null)
-								{
-									throw new InvalidContentIdException(contentId);
-								}
-
-								BlobId[] blobs = resolvedContentId.Chunks.Select(b => b.AsBlobIdentifier()).ToArray();
-
-								{
-									using TelemetrySpan _ = _tracer.StartActiveSpan("ScyllaContentIdStore.FindMissingBlobs").SetAttribute("operation.name", "ScyllaContentIdStore.FindMissingBlobs");
-
-									BlobId[] missingBlobs = await _blobStore.FilterOutKnownBlobsAsync(ns, blobs, cancellationToken);
-									if (missingBlobs.Length == 0)
-									{
-										return blobs;
-									}
-								}
-								// blobs are missing continue testing with the next content id in the weighted list as that might exist
-							}
-						}
-						else
-						{
-							// lower content_weight means its a better candidate to resolve to
-							foreach (CassandraContentId? resolvedContentId in await _mapper.FetchAsync<CassandraContentId>(Cql.New(ResolveContentIdQuery, contentId.HashData).WithExecutionProfile(executionProfile)))
-							{
-								if (resolvedContentId == null)
-								{
-									throw new InvalidContentIdException(contentId);
-								}
-
-								BlobId[] blobs = resolvedContentId.Chunks.Select(b => new BlobId(b!)).ToArray();
-
-								{
-									using TelemetrySpan _ = _tracer.StartActiveSpan("ScyllaContentIdStore.FindMissingBlobs").SetAttribute("operation.name", "ScyllaContentIdStore.FindMissingBlobs");
-
-									BlobId[] missingBlobs = await _blobStore.FilterOutKnownBlobsAsync(ns, blobs, cancellationToken);
-									if (missingBlobs.Length == 0)
-									{
-										return blobs;
-									}
-								}
-								// blobs are missing continue testing with the next content id in the weighted list as that might exist
-							}
-						}
-					}
-					catch (UnavailableException)
-					{
-						// not enough replicas available fall back to non-consistent reads to limit impact
-						executionProfile = DefaultProfile;
-						continue;
-					}
-					catch (Exception e) when (e is QueryExecutionException or TimeoutException or NoHostAvailableException)
-					{
-						// Other communication issues occurred
-						throw new RemoteServiceException("Error communicating with Scylla", e);
-					}
-
-					break;
-				}
-			}
-
-			if (!mustBeContentId)
-			{
-				// if no content id is found, but we have a blob that matches the content id (so a unchunked and uncompressed version of the data) we use that instead
-				bool contentIdBlobExists = await _blobStore.ExistsAsync(ns, contentIdBlob, cancellationToken: cancellationToken)!;
-
-				if (contentIdBlobExists)
-				{
-					return new[] { contentIdBlob };
-				}
-			}
-
-			// unable to resolve the content id
-			return null;
-		}
-
 		public async IAsyncEnumerable<ContentIdMapping> GetContentIdMappingsAsync(NamespaceId ns, ContentId contentId, [EnumeratorCancellation] CancellationToken cancellationToken)
 		{
 			using TelemetrySpan scope = _tracer.BuildScyllaSpan("ScyllaContentIdStore.GetContentIdMappingsAsync").SetAttribute("resource.name", contentId.ToString());
 
 			if (_scyllaSessionManager.IsScylla)
 			{
-				IEnumerable<ScyllaContentId> resolvedContentIds;
-				try
-				{
-					// lower content_weight means its a better candidate to resolve to
-					resolvedContentIds = await _mapper.FetchAsync<ScyllaContentId>("WHERE content_id = ? ORDER BY content_weight ASC", new ScyllaBlobIdentifier(contentId));
-				}
-				catch (Exception e) when (e is QueryExecutionException or TimeoutException or NoHostAvailableException)
-				{
-					throw new RemoteServiceException("Error communicating with Scylla", e);
-				}
+				IEnumerable<ScyllaContentId> resolvedContentIds = await FetchMappingsAsync<ScyllaContentId>(new ScyllaBlobIdentifier(contentId), cancellationToken);
 
-				foreach (ScyllaContentId? resolvedContentId in resolvedContentIds.EnumerateWithScyllaErrorHandling())
+				foreach (ScyllaContentId? resolvedContentId in resolvedContentIds)
 				{
 					if (resolvedContentId == null || resolvedContentId.ContentWeight == null || resolvedContentId.Chunks == null)
 					{
@@ -174,18 +69,9 @@ namespace Jupiter.Implementation
 			}
 			else
 			{
-				IEnumerable<CassandraContentId> resolvedContentIds;
-				try
-				{
-					// lower content_weight means its a better candidate to resolve to
-					resolvedContentIds = await _mapper.FetchAsync<CassandraContentId>("WHERE content_id = ? ORDER BY content_weight ASC", contentId.HashData);
-				}
-				catch (Exception e) when (e is QueryExecutionException or TimeoutException or NoHostAvailableException)
-				{
-					throw new RemoteServiceException("Error communicating with Scylla", e);
-				}
+				IEnumerable<CassandraContentId> resolvedContentIds = await FetchMappingsAsync<CassandraContentId>(contentId.HashData, cancellationToken);
 
-				foreach (CassandraContentId? resolvedContentId in resolvedContentIds.EnumerateWithScyllaErrorHandling())
+				foreach (CassandraContentId? resolvedContentId in resolvedContentIds)
 				{
 					if (resolvedContentId == null || resolvedContentId.ContentWeight == null || resolvedContentId.Chunks == null)
 					{
@@ -193,6 +79,49 @@ namespace Jupiter.Implementation
 					}
 
 					yield return new ContentIdMapping(resolvedContentId.ContentWeight.Value, resolvedContentId.Chunks.Select(identifier => new BlobId(identifier)).ToArray());
+				}
+			}
+		}
+
+		private async Task<IEnumerable<T>> FetchMappingsAsync<T>(object contentId, CancellationToken cancellationToken)
+		{
+			// Preserve the explicit query, consistency profile and unavailable-replica fallback used by resolution.
+			const string Query = "SELECT chunks, content_id, content_weight FROM content_id WHERE content_id = ? ORDER BY content_weight ASC";
+			const string DefaultProfile = "default";
+			string executionProfile = _settings.CurrentValue.UseConsistentContentIdResolve ? "local_consistent" : DefaultProfile;
+			const int MaxRetries = 3;
+			for (int attempt = 0; ; attempt++)
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				try
+				{
+					List<T> mappings = new();
+					byte[]? pagingState = null;
+					do
+					{
+						cancellationToken.ThrowIfCancellationRequested();
+						IPage<T> page = await _mapper.FetchPageAsync<T>(Cql.New(Query, contentId).WithExecutionProfile(executionProfile).WithOptions(options => options.SetPagingState(pagingState)));
+						foreach (T mapping in page)
+						{
+							cancellationToken.ThrowIfCancellationRequested();
+							mappings.Add(mapping);
+						}
+						pagingState = page.PagingState;
+					}
+					while (pagingState != null);
+					return mappings;
+				}
+				catch (UnavailableException e)
+				{
+					if (attempt == MaxRetries - 1)
+					{
+						throw new ContentIdStoreUnavailableException("Error communicating with Scylla", e);
+					}
+					executionProfile = DefaultProfile;
+				}
+				catch (Exception e) when (e is QueryExecutionException or TimeoutException or NoHostAvailableException)
+				{
+					throw new RemoteServiceException("Error communicating with Scylla", e);
 				}
 			}
 		}
