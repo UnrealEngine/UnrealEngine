@@ -6,6 +6,7 @@
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "Math/UnrealMathUtility.h"
 #include "Model.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
@@ -119,11 +120,11 @@ namespace UE::AIAssistant
 
 		// True when one of the objects lives inside Outer, and so would be torn
 		// down along with it.
-		static bool HoldsAnyInnerOf(const TSet<const UObject*>& Objects, const UObject& Outer)
+		static bool HoldsAnyInnerOf(const FAgentHeldCaptures& HeldCaptures, const UObject& Outer)
 		{
-			for (const UObject* Object : Objects)
+			for (const TPair<const UObject*, uint64>& HeldCapture : HeldCaptures)
 			{
-				if (Object && Object->IsIn(&Outer))
+				if (HeldCapture.Key && HeldCapture.Key->IsIn(&Outer))
 				{
 					return true;
 				}
@@ -170,6 +171,13 @@ namespace UE::AIAssistant
 		};
 	}
 
+	uint64 AllocateAgentCaptureSequence()
+	{
+		check(IsInGameThread());
+		static uint64 LastCaptureSequence = 0;
+		return ++LastCaptureSequence;
+	}
+
 	FAgentUndoRecordStore::FAgentUndoRecordStore()
 		: ExcludedClasses(AgentUndoRecords::GetDefaultExcludedClasses())
 	{
@@ -188,12 +196,13 @@ namespace UE::AIAssistant
 		{
 			return false;
 		}
-		if (RecordIndexByObject.Contains(FObjectKey(Object)))
+		if (FAgentObjectRecord* Existing = FindRecord(Object))
 		{
+			Existing->LastTouchSequence = AllocateAgentCaptureSequence();
 			return false;
 		}
 
-		FAgentObjectRecord& Record = AddRecord(*Object);
+		FAgentObjectRecord& Record = AddRecord(*Object, AllocateAgentCaptureSequence());
 		if (!Record.bExcluded)
 		{
 			AgentUndoRecords::FAgentTaggedWriter Writer(Record.PreState);
@@ -202,7 +211,7 @@ namespace UE::AIAssistant
 		return true;
 	}
 
-	void FAgentUndoRecordStore::MarkCreated(UObject* Object)
+	void FAgentUndoRecordStore::MarkCreated(UObject* Object, uint64 CreationSequence)
 	{
 		check(IsInGameThread());
 		if (!Object)
@@ -213,15 +222,21 @@ namespace UE::AIAssistant
 		if (FAgentObjectRecord* Existing = FindRecord(Object))
 		{
 			Existing->bCreatedInWindow = true;
+			Existing->CaptureSequence = FMath::Min(Existing->CaptureSequence, CreationSequence);
+			Existing->LastTouchSequence =
+				FMath::Max(Existing->LastTouchSequence, CreationSequence);
 			return;
 		}
 
-		AddRecord(*Object).bCreatedInWindow = true;
+		AddRecord(*Object, CreationSequence).bCreatedInWindow = true;
 	}
 
-	FAgentUndoRecordStore::FAgentObjectRecord& FAgentUndoRecordStore::AddRecord(UObject& Object)
+	FAgentUndoRecordStore::FAgentObjectRecord& FAgentUndoRecordStore::AddRecord(
+		UObject& Object, uint64 CaptureSequence)
 	{
 		TUniquePtr<FAgentObjectRecord> Record = MakeUnique<FAgentObjectRecord>();
+		Record->CaptureSequence = CaptureSequence;
+		Record->LastTouchSequence = CaptureSequence;
 		Record->ObjectRef = UE::Transaction::FPersistentObjectRef(&Object);
 		Record->Info.SetObject(&Object);
 		Record->ObjectPathAtCapture = Object.GetPathName();
@@ -233,12 +248,44 @@ namespace UE::AIAssistant
 
 	TArray<FAgentRecordRestoreReport> FAgentUndoRecordStore::RestoreAll()
 	{
+		return RestoreAllNewestFirst({this});
+	}
+
+	TArray<FAgentRecordRestoreReport> FAgentUndoRecordStore::RestoreAllNewestFirst(
+		TConstArrayView<FAgentUndoRecordStore*> Stores)
+	{
 		check(IsInGameThread());
-		TArray<FAgentRecordRestoreReport> Reports;
-		Reports.Reserve(Records.Num());
-		for (int32 RecordIndex = Records.Num() - 1; RecordIndex >= 0; --RecordIndex)
+		struct FPendingRestore
 		{
-			Reports.Add(RestoreRecord(*Records[RecordIndex]));
+			FAgentUndoRecordStore* Store = nullptr;
+			FAgentObjectRecord* Record = nullptr;
+		};
+		TArray<FPendingRestore> PendingRestores;
+		for (FAgentUndoRecordStore* Store : Stores)
+		{
+			if (!Store)
+			{
+				continue;
+			}
+			for (const TUniquePtr<FAgentObjectRecord>& Record : Store->Records)
+			{
+				PendingRestores.Add({Store, Record.Get()});
+			}
+		}
+		// Sequence order interleaves the stores' records. It also places each
+		// created record at its creation: those are marked when their tracker
+		// flushes, so they sit at the end of their store.
+		PendingRestores.StableSort(
+			[](const FPendingRestore& Left, const FPendingRestore& Right)
+			{
+				return Left.Record->CaptureSequence > Right.Record->CaptureSequence;
+			});
+
+		TArray<FAgentRecordRestoreReport> Reports;
+		Reports.Reserve(PendingRestores.Num());
+		for (const FPendingRestore& PendingRestore : PendingRestores)
+		{
+			Reports.Add(PendingRestore.Store->RestoreRecord(*PendingRestore.Record));
 		}
 		return Reports;
 	}
@@ -363,7 +410,7 @@ namespace UE::AIAssistant
 		return Report;
 	}
 
-	void FAgentUndoRecordStore::AppendRecordedObjects(TSet<const UObject*>& OutObjects) const
+	void FAgentUndoRecordStore::AppendHeldCaptures(FAgentHeldCaptures& OutHeldCaptures) const
 	{
 		check(IsInGameThread());
 		for (const TUniquePtr<FAgentObjectRecord>& Record : Records)
@@ -377,12 +424,13 @@ namespace UE::AIAssistant
 			}
 			if (const UObject* Object = Record->ObjectRef.Get())
 			{
-				OutObjects.Add(Object);
+				uint64& HeldSequence = OutHeldCaptures.FindOrAdd(Object, 0);
+				HeldSequence = FMath::Max(HeldSequence, Record->LastTouchSequence);
 			}
 		}
 	}
 
-	void FAgentUndoRecordStore::BlockSupersededRestores(const TSet<const UObject*>& Objects)
+	void FAgentUndoRecordStore::BlockSupersededRestores(const FAgentHeldCaptures& HeldCaptures)
 	{
 		check(IsInGameThread());
 		for (const TUniquePtr<FAgentObjectRecord>& Record : Records)
@@ -392,17 +440,19 @@ namespace UE::AIAssistant
 			{
 				continue;
 			}
+			const uint64* HeldSequence = HeldCaptures.Find(Object);
 			// A created object's restore is a teardown, and it takes everything
-			// inside the object with it, so a later capture holding one of its
-			// inners - a component of an actor the agent made - is holding state
-			// this record would destroy just as surely as the object itself.
+			// inside the object with it, so a capture holding one of its inners -
+			// a component of an actor the agent made - is holding state this
+			// record would destroy just as surely as the object itself, whenever
+			// that capture was taken.
 			//
 			// TODO: the reverse is not covered. A created inner whose outer this
 			// store is sparing survives its outer's rescue only by chance, so a
 			// spared actor can lose a component the same window created.
-			if (Objects.Contains(Object)
+			if ((HeldSequence && *HeldSequence > Record->CaptureSequence)
 				|| (Record->bCreatedInWindow
-					&& AgentUndoRecords::HoldsAnyInnerOf(Objects, *Object)))
+					&& AgentUndoRecords::HoldsAnyInnerOf(HeldCaptures, *Object)))
 			{
 				Record->bSupersededElsewhere = true;
 			}

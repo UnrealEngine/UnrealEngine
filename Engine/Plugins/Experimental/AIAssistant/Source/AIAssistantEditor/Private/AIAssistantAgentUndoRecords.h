@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
@@ -28,9 +29,9 @@ enum class EAgentRecordRestoreOutcome : uint8
 	 */
 	SkippedInvalid,
 	/**
-	 * A capture made after this one (a later entry, or the open window) still
-	 * holds the object, so this pre-state would put back a value that capture
-	 * has yet to undo; nothing was applied.
+	 * A capture made after this one (by another entry, a capturing call, or
+	 * work kept for good) still holds the object, so this pre-state would put
+	 * back a value that capture has yet to undo; nothing was applied.
 	 */
 	SkippedSuperseded,
 	/** The object's class is excluded from restore (identity-only record); nothing was applied. */
@@ -48,6 +49,23 @@ struct FAgentRecordRestoreReport
 	/** What happened to the record during restore. */
 	EAgentRecordRestoreOutcome Outcome = EAgentRecordRestoreOutcome::SkippedInvalid;
 };
+
+/**
+ * For each object a set of stores holds a restorable record for, the newest
+ * capture sequence among those records.
+ */
+using FAgentHeldCaptures = TMap<const UObject*, uint64>;
+
+/**
+ * Take the next capture sequence. Every store and created-object tracker draws
+ * from this one counter, so comparing two records' sequences tells which
+ * captured its object first, whichever calls or entries hold them. Overlapping
+ * calls finish in a different order from the one they captured in, so nothing
+ * else records that order. Game thread only.
+ *
+ * @return A sequence greater than every one returned before it.
+ */
+uint64 AllocateAgentCaptureSequence();
 
 /**
  * Reinstancing-safe undo records for one agent capture window (a single tool call).
@@ -103,7 +121,8 @@ public:
 	/**
 	 * Capture a record of the object's current state. Only the first capture
 	 * per object takes a snapshot (the pre-state must predate the mutation);
-	 * later calls for the same object are no-ops.
+	 * later calls for the same object only mark it as touched again, which is
+	 * what another store's restore is checked against.
 	 *
 	 * @param Object Object about to be modified. Null is ignored.
 	 * @return true if a new record was captured; false for repeats and null.
@@ -117,15 +136,18 @@ public:
 	 * since spares it. The destruction does not go through the transaction
 	 * buffer, so anything built on the object goes with it. Three things do
 	 * spare it, all reported rather than applied: an excluded class, an object
-	 * already collected, and one a later capture still holds - either the object
-	 * itself or something inside it, which the teardown would take too.
+	 * already collected, and one another capture still holds - the object itself
+	 * captured later, or anything inside it, which the teardown would take too.
 	 *
 	 * @param Object Newly created object. Null is ignored.
+	 * @param CreationSequence Capture sequence taken when the object was
+	 *        created, which can be well before it is marked. An existing record
+	 *        for the object keeps whichever of the two sequences is older.
 	 */
-	void MarkCreated(UObject* Object);
+	void MarkCreated(UObject* Object, uint64 CreationSequence);
 
 	/**
-	 * Restore every record in reverse capture order. Each record is validated
+	 * Restore every record, newest capture first. Each record is validated
 	 * before anything is applied; records that cannot be applied safely are
 	 * skipped and reported. Nothing that happened to an object after the fact
 	 * is weighed: a property change is reverted and a created object destroyed
@@ -134,32 +156,49 @@ public:
 	 * intended trade - refusing such edits belongs at the point they are made,
 	 * not at rollback - but nothing refuses them yet.
 	 *
-	 * @return One report per record, in restore (reverse capture) order.
+	 * @return One report per record, in restore order.
 	 */
 	TArray<FAgentRecordRestoreReport> RestoreAll();
 
 	/**
-	 * Add every restorable recorded object that still resolves to a set, for a
-	 * caller deciding which records another store's restore would overwrite.
-	 * Excluded classes are left out: their records are identity-only and never
-	 * restored, so they hold no state such a restore could overwrite.
+	 * Restore every record of several stores together, newest capture first
+	 * across all of them, as RestoreAll does for one. Restoring the stores one
+	 * after another instead would end on the pre-state of whichever store went
+	 * last, which for overlapping calls is not the oldest.
 	 *
-	 * @param OutObjects Set the objects are added to.
+	 * @param Stores Stores to restore. Null entries are ignored.
+	 * @return One report per record, in restore order.
 	 */
-	void AppendRecordedObjects(TSet<const UObject*>& OutObjects) const;
+	static TArray<FAgentRecordRestoreReport> RestoreAllNewestFirst(
+		TConstArrayView<FAgentUndoRecordStore*> Stores);
 
 	/**
-	 * Refuse to restore the records for these objects, because a capture made
-	 * later - a later entry, or the open window - still holds them. Restore
-	 * reports them as SkippedSuperseded rather than putting back a value that
-	 * capture has yet to undo. A record for a created object is blocked by an
-	 * object inside it as well, since destroying the object takes its inners
-	 * down with it.
+	 * Add every restorable recorded object that still resolves, with the
+	 * sequence of this store's latest touch of it, for a caller deciding which
+	 * records another store's restore would overwrite. An object already in
+	 * the map keeps the newer of the two sequences. Excluded classes are left
+	 * out: their records are identity-only and never restored, so they hold no
+	 * state such a restore could overwrite.
 	 *
-	 * @param Objects Objects to block. Ones this store holds no record for, and
-	 *        no created record's inner, are ignored.
+	 * @param OutHeldCaptures Map the objects are added to.
 	 */
-	void BlockSupersededRestores(const TSet<const UObject*>& Objects);
+	void AppendHeldCaptures(FAgentHeldCaptures& OutHeldCaptures) const;
+
+	/**
+	 * Refuse to restore the records whose objects some other holder - an
+	 * entry, a call still capturing, or work kept for good - touched after this
+	 * record's capture. Restore reports them as SkippedSuperseded rather than
+	 * putting back a value that holder has yet to undo. A record for a created
+	 * object is also blocked by any capture of an object inside it, whenever
+	 * it was taken, since destroying the object takes its inners down with it.
+	 * Otherwise a record captured after the holder's last touch is left alone:
+	 * the holder's edits are already in its pre-state.
+	 *
+	 * @param HeldCaptures Objects other holders captured, with the newest
+	 *        sequence any of them touched each at. Objects this store holds no
+	 *        record for, and no created record's inner, are ignored.
+	 */
+	void BlockSupersededRestores(const FAgentHeldCaptures& HeldCaptures);
 
 	/** @return Number of recorded objects. */
 	int32 Num() const;
@@ -224,6 +263,20 @@ private:
 		/** Tagged serialized state at capture time (empty for excluded classes). */
 		UE::Transaction::FSerializedObject PreState;
 
+		/**
+		 * When the object was first captured, or created for a created record,
+		 * from AllocateAgentCaptureSequence. Dates the pre-state, so it decides
+		 * whether this record is blocked and where it falls in restore order.
+		 */
+		uint64 CaptureSequence = 0;
+
+		/**
+		 * When this store last touched the object. A store holds the object as
+		 * of its latest edit, so this is what another store's restore is
+		 * checked against.
+		 */
+		uint64 LastTouchSequence = 0;
+
 		/** Object was created inside the capture window; restore destroys it. */
 		bool bCreatedInWindow = false;
 
@@ -235,7 +288,7 @@ private:
 	};
 
 	/** Create a record capturing the object's identity, index it, and append it. */
-	FAgentObjectRecord& AddRecord(UObject& Object);
+	FAgentObjectRecord& AddRecord(UObject& Object, uint64 CaptureSequence);
 
 	/** Restore one record; never applies state to an object that fails validation. */
 	FAgentRecordRestoreReport RestoreRecord(FAgentObjectRecord& Record);

@@ -175,7 +175,7 @@ namespace UE::AIAssistant
 
 			It(TEXT("destroys objects marked as created during the window"), [this]
 			{
-				Store->MarkCreated(Object.Get());
+				Store->MarkCreated(Object.Get(), AllocateAgentCaptureSequence());
 
 				TArray<FAgentRecordRestoreReport> Reports = Store->RestoreAll();
 
@@ -191,7 +191,7 @@ namespace UE::AIAssistant
 			It(TEXT("destroys created objects even when they were also captured"), [this]
 			{
 				(void)Store->CaptureObject(Object.Get());
-				Store->MarkCreated(Object.Get());
+				Store->MarkCreated(Object.Get(), AllocateAgentCaptureSequence());
 				MutateState();
 
 				TArray<FAgentRecordRestoreReport> Reports = Store->RestoreAll();
@@ -266,7 +266,7 @@ namespace UE::AIAssistant
 			{
 				Store = MakeUnique<FAgentUndoRecordStore>(
 					TArray<const UClass*>{UAIAssistantAgentUndoTestObject::StaticClass()});
-				Store->MarkCreated(Object.Get());
+				Store->MarkCreated(Object.Get(), AllocateAgentCaptureSequence());
 
 				TArray<FAgentRecordRestoreReport> Reports = Store->RestoreAll();
 
@@ -280,23 +280,61 @@ namespace UE::AIAssistant
 			});
 		});
 
-		Describe(TEXT("AppendRecordedObjects"), [this]
+		Describe(TEXT("AppendHeldCaptures"), [this]
 		{
-			It(TEXT("adds every recorded object to the caller's set"), [this]
+			It(TEXT("adds every recorded object to the caller's map"), [this]
 			{
 				TestTrue(TEXT("Captured"), Store->CaptureObject(Object.Get()));
-				Store->MarkCreated(ReferencedObject.Get());
+				Store->MarkCreated(ReferencedObject.Get(), AllocateAgentCaptureSequence());
 
 				// Seeded, because the caller accumulates across every store that
-				// outranks an entry: one that cleared the set would drop the
+				// outranks an entry: one that cleared the map would drop the
 				// other stores' objects and stop blocking their restores.
-				TSet<const UObject*> Objects = {GetTransientPackage()};
-				Store->AppendRecordedObjects(Objects);
+				FAgentHeldCaptures HeldCaptures = {{GetTransientPackage(), 1}};
+				Store->AppendHeldCaptures(HeldCaptures);
 
-				TestEqual(TEXT("ObjectCount"), Objects.Num(), 3);
-				TestTrue(TEXT("KeptSeededObject"), Objects.Contains(GetTransientPackage()));
-				TestTrue(TEXT("HasCapturedObject"), Objects.Contains(Object.Get()));
-				TestTrue(TEXT("HasCreatedObject"), Objects.Contains(ReferencedObject.Get()));
+				TestEqual(TEXT("ObjectCount"), HeldCaptures.Num(), 3);
+				TestTrue(TEXT("KeptSeededObject"), HeldCaptures.Contains(GetTransientPackage()));
+				TestTrue(TEXT("HasCapturedObject"), HeldCaptures.Contains(Object.Get()));
+				TestTrue(TEXT("HasCreatedObject"), HeldCaptures.Contains(ReferencedObject.Get()));
+			});
+
+			It(TEXT("reports the latest touch of an object captured again"), [this]
+			{
+				// A store holds an object as of its last edit, so a restore by
+				// another store that captured in between would wipe that edit.
+				TestTrue(TEXT("Captured"), Store->CaptureObject(Object.Get()));
+				const uint64 InBetween = AllocateAgentCaptureSequence();
+				TestFalse(TEXT("NoNewRecord"), Store->CaptureObject(Object.Get()));
+
+				FAgentHeldCaptures HeldCaptures;
+				Store->AppendHeldCaptures(HeldCaptures);
+
+				TestTrue(
+					TEXT("HeldAfterSecondTouch"),
+					HeldCaptures.FindRef(Object.Get()) > InBetween);
+			});
+
+			It(TEXT("keeps the newest capture when two stores hold the same object"), [this]
+			{
+				FAgentUndoRecordStore EarlierStore;
+				TestTrue(TEXT("CapturedEarlier"), EarlierStore.CaptureObject(Object.Get()));
+				TestTrue(TEXT("CapturedLater"), Store->CaptureObject(Object.Get()));
+
+				FAgentHeldCaptures LaterOnly;
+				Store->AppendHeldCaptures(LaterOnly);
+				FAgentHeldCaptures LaterThenEarlier;
+				Store->AppendHeldCaptures(LaterThenEarlier);
+				EarlierStore.AppendHeldCaptures(LaterThenEarlier);
+				FAgentHeldCaptures EarlierThenLater;
+				EarlierStore.AppendHeldCaptures(EarlierThenLater);
+				Store->AppendHeldCaptures(EarlierThenLater);
+
+				const uint64 LaterCapture = LaterOnly.FindRef(Object.Get());
+				TestEqual(
+					TEXT("LaterThenEarlier"), LaterThenEarlier.FindRef(Object.Get()), LaterCapture);
+				TestEqual(
+					TEXT("EarlierThenLater"), EarlierThenLater.FindRef(Object.Get()), LaterCapture);
 			});
 
 			It(TEXT("omits records for excluded classes"), [this]
@@ -309,10 +347,10 @@ namespace UE::AIAssistant
 					TArray<const UClass*>{UAIAssistantAgentUndoTestObject::StaticClass()});
 				TestTrue(TEXT("Captured"), Store->CaptureObject(Object.Get()));
 
-				TSet<const UObject*> Objects;
-				Store->AppendRecordedObjects(Objects);
+				FAgentHeldCaptures HeldCaptures;
+				Store->AppendHeldCaptures(HeldCaptures);
 
-				TestEqual(TEXT("ObjectCount"), Objects.Num(), 0);
+				TestEqual(TEXT("ObjectCount"), HeldCaptures.Num(), 0);
 			});
 		});
 
@@ -323,7 +361,7 @@ namespace UE::AIAssistant
 				TestTrue(TEXT("Captured"), Store->CaptureObject(Object.Get()));
 				MutateState();
 
-				Store->BlockSupersededRestores({Object.Get()});
+				Store->BlockSupersededRestores({{Object.Get(), AllocateAgentCaptureSequence()}});
 				TArray<FAgentRecordRestoreReport> Reports = Store->RestoreAll();
 
 				if (TestEqual(TEXT("ReportCount"), Reports.Num(), 1))
@@ -340,9 +378,9 @@ namespace UE::AIAssistant
 				// Blocking outranks the created-object teardown: the entry still
 				// holding this object captured it as it exists, so destroying it
 				// here would leave that entry a record it can never apply.
-				Store->MarkCreated(Object.Get());
+				Store->MarkCreated(Object.Get(), AllocateAgentCaptureSequence());
 
-				Store->BlockSupersededRestores({Object.Get()});
+				Store->BlockSupersededRestores({{Object.Get(), AllocateAgentCaptureSequence()}});
 				TArray<FAgentRecordRestoreReport> Reports = Store->RestoreAll();
 
 				if (TestEqual(TEXT("ReportCount"), Reports.Num(), 1))
@@ -360,18 +398,41 @@ namespace UE::AIAssistant
 				// Destroying the outer takes the inner down with it, leaving the
 				// capture that holds the inner a record it could never apply. A
 				// created object the hold does not reach is still destroyed.
-				Store->MarkCreated(Object.Get());
-				Store->MarkCreated(ReferencedObject.Get());
+				Store->MarkCreated(Object.Get(), AllocateAgentCaptureSequence());
+				Store->MarkCreated(ReferencedObject.Get(), AllocateAgentCaptureSequence());
 				UAIAssistantAgentUndoTestObject* Inner =
 					NewObject<UAIAssistantAgentUndoTestObject>(Object.Get());
 
-				Store->BlockSupersededRestores({Inner});
+				Store->BlockSupersededRestores({{Inner, AllocateAgentCaptureSequence()}});
 				TArray<FAgentRecordRestoreReport> Reports = Store->RestoreAll();
 
 				TestEqual(TEXT("ReportCount"), Reports.Num(), 2);
 				TestTrue(TEXT("OuterAlive"), IsValid(Object.Get()));
 				TestFalse(
 					TEXT("UnreachedCreatedObjectDestroyed"), IsValid(ReferencedObject.Get()));
+			});
+
+			It(TEXT("spares a created object when an earlier capture holds one of its inners"),
+				[this]
+			{
+				// An object captured before it was moved inside the created one is
+				// destroyed along with it all the same, so any capture of an inner
+				// spares the created object.
+				const uint64 EarlierCapture = AllocateAgentCaptureSequence();
+				Store->MarkCreated(Object.Get(), AllocateAgentCaptureSequence());
+				UAIAssistantAgentUndoTestObject* Inner =
+					NewObject<UAIAssistantAgentUndoTestObject>(Object.Get());
+
+				Store->BlockSupersededRestores({{Inner, EarlierCapture}});
+				TArray<FAgentRecordRestoreReport> Reports = Store->RestoreAll();
+
+				if (TestEqual(TEXT("ReportCount"), Reports.Num(), 1))
+				{
+					TestEqual(
+						TEXT("Outcome"),
+						Reports[0].Outcome, EAgentRecordRestoreOutcome::SkippedSuperseded);
+				}
+				TestTrue(TEXT("OuterAlive"), IsValid(Object.Get()));
 			});
 
 			It(TEXT("destroys a created object a later capture only holds the outer of"), [this]
@@ -382,9 +443,9 @@ namespace UE::AIAssistant
 				// created inside any container a later call had touched.
 				UAIAssistantAgentUndoTestObject* Inner =
 					NewObject<UAIAssistantAgentUndoTestObject>(Object.Get());
-				Store->MarkCreated(Inner);
+				Store->MarkCreated(Inner, AllocateAgentCaptureSequence());
 
-				Store->BlockSupersededRestores({Object.Get()});
+				Store->BlockSupersededRestores({{Object.Get(), AllocateAgentCaptureSequence()}});
 				TArray<FAgentRecordRestoreReport> Reports = Store->RestoreAll();
 
 				if (TestEqual(TEXT("ReportCount"), Reports.Num(), 1))
@@ -407,7 +468,7 @@ namespace UE::AIAssistant
 				UAIAssistantAgentUndoTestObject* Inner =
 					NewObject<UAIAssistantAgentUndoTestObject>(Object.Get());
 
-				Store->BlockSupersededRestores({Inner});
+				Store->BlockSupersededRestores({{Inner, AllocateAgentCaptureSequence()}});
 				TArray<FAgentRecordRestoreReport> Reports = Store->RestoreAll();
 
 				if (TestEqual(TEXT("ReportCount"), Reports.Num(), 1))
@@ -424,7 +485,8 @@ namespace UE::AIAssistant
 				TestTrue(TEXT("Captured"), Store->CaptureObject(Object.Get()));
 				MutateState();
 
-				Store->BlockSupersededRestores({ReferencedObject.Get()});
+				Store->BlockSupersededRestores(
+					{{ReferencedObject.Get(), AllocateAgentCaptureSequence()}});
 				TArray<FAgentRecordRestoreReport> Reports = Store->RestoreAll();
 
 				if (TestEqual(TEXT("ReportCount"), Reports.Num(), 1))
@@ -433,6 +495,89 @@ namespace UE::AIAssistant
 						TEXT("Outcome"),
 						Reports[0].Outcome, EAgentRecordRestoreOutcome::Restored);
 				}
+				ExpectInitialState();
+			});
+
+			It(TEXT("restores a record whose object another store captured before it"), [this]
+			{
+				// The other store's edit is already in this record's pre-state, so
+				// restoring it overwrites nothing that store still has to undo.
+				const uint64 EarlierCapture = AllocateAgentCaptureSequence();
+				TestTrue(TEXT("Captured"), Store->CaptureObject(Object.Get()));
+				MutateState();
+
+				Store->BlockSupersededRestores({{Object.Get(), EarlierCapture}});
+				TArray<FAgentRecordRestoreReport> Reports = Store->RestoreAll();
+
+				if (TestEqual(TEXT("ReportCount"), Reports.Num(), 1))
+				{
+					TestEqual(
+						TEXT("Outcome"),
+						Reports[0].Outcome, EAgentRecordRestoreOutcome::Restored);
+				}
+				ExpectInitialState();
+			});
+
+			It(TEXT("blocks a record by its first capture even after a later touch"), [this]
+			{
+				// The pre-state is from the first capture, so a holder that
+				// captured after it has edits this restore would wipe, however
+				// recently this store touched the object again.
+				TestTrue(TEXT("Captured"), Store->CaptureObject(Object.Get()));
+				MutateState();
+				const uint64 HolderCapture = AllocateAgentCaptureSequence();
+				TestFalse(TEXT("NoNewRecord"), Store->CaptureObject(Object.Get()));
+
+				Store->BlockSupersededRestores({{Object.Get(), HolderCapture}});
+				TArray<FAgentRecordRestoreReport> Reports = Store->RestoreAll();
+
+				if (TestEqual(TEXT("ReportCount"), Reports.Num(), 1))
+				{
+					TestEqual(
+						TEXT("Outcome"),
+						Reports[0].Outcome, EAgentRecordRestoreOutcome::SkippedSuperseded);
+				}
+				ExpectMutatedState();
+			});
+
+			It(TEXT("orders a created object by its creation sequence"),
+				[this]
+			{
+				// A call's creations are marked when its tracker flushes, which can
+				// be after another call captured the object on top of its creation.
+				const uint64 CreatedAt = AllocateAgentCaptureSequence();
+				const uint64 CapturedElsewhereAt = AllocateAgentCaptureSequence();
+				Store->MarkCreated(Object.Get(), CreatedAt);
+
+				Store->BlockSupersededRestores({{Object.Get(), CapturedElsewhereAt}});
+				TArray<FAgentRecordRestoreReport> Reports = Store->RestoreAll();
+
+				if (TestEqual(TEXT("ReportCount"), Reports.Num(), 1))
+				{
+					TestEqual(
+						TEXT("Outcome"),
+						Reports[0].Outcome, EAgentRecordRestoreOutcome::SkippedSuperseded);
+				}
+				TestTrue(TEXT("ObjectAlive"), IsValid(Object.Get()));
+			});
+		});
+
+		Describe(TEXT("RestoreAllNewestFirst"), [this]
+		{
+			It(TEXT("restores records across stores newest capture first"), [this]
+			{
+				// The earlier store's pre-state is the oldest, so it has to be
+				// applied last whichever order the stores are passed in.
+				FAgentUndoRecordStore EarlierStore;
+				TestTrue(TEXT("CapturedEarlier"), EarlierStore.CaptureObject(Object.Get()));
+				Object->IntValue = 10;
+				TestTrue(TEXT("CapturedLater"), Store->CaptureObject(Object.Get()));
+				Object->IntValue = 20;
+
+				TArray<FAgentRecordRestoreReport> Reports =
+					FAgentUndoRecordStore::RestoreAllNewestFirst({&EarlierStore, Store.Get()});
+
+				TestEqual(TEXT("ReportCount"), Reports.Num(), 2);
 				ExpectInitialState();
 			});
 		});
@@ -497,7 +642,7 @@ namespace UE::AIAssistant
 				{
 					return;
 				}
-				Store->MarkCreated(Actor);
+				Store->MarkCreated(Actor, AllocateAgentCaptureSequence());
 
 				TArray<FAgentRecordRestoreReport> Reports = Store->RestoreAll();
 
@@ -536,7 +681,7 @@ namespace UE::AIAssistant
 				{
 					return;
 				}
-				Store->MarkCreated(Component);
+				Store->MarkCreated(Component, AllocateAgentCaptureSequence());
 
 				TArray<FAgentRecordRestoreReport> Reports = Store->RestoreAll();
 

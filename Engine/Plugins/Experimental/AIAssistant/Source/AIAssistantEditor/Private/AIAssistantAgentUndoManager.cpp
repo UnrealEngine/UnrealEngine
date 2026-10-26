@@ -160,6 +160,7 @@ namespace UE::AIAssistant
 		{
 			return {};
 		}
+		Store->BlockSupersededRestores(CollectHeldCaptures());
 		return Store->RestoreAll();
 	}
 
@@ -175,18 +176,9 @@ namespace UE::AIAssistant
 			"Agent undo: discarding the capture for tool call '%ls'",
 			*(*Capture)->ToolCallName);
 		TSharedPtr<FAgentUndoRecordStore> Store = CloseToolCall(ToolCallId);
-		// Discarding keeps the call's changes for good, the same bargain
-		// DropConversation makes, so the entries must be told before the store
-		// goes. Every entry is blocked from the objects this call held, which
-		// with overlapping calls blocks more than strictly captured later.
 		if (Store)
 		{
-			TSet<const UObject*> Kept;
-			Store->AppendRecordedObjects(Kept);
-			for (const TUniquePtr<FAgentUndoEntry>& Entry : Entries)
-			{
-				Entry->Records->BlockSupersededRestores(Kept);
-			}
+			BlockRestoresOverKeptWork(*Store);
 		}
 	}
 
@@ -252,10 +244,9 @@ namespace UE::AIAssistant
 			{
 				continue;
 			}
-			const TSet<const UObject*> HeldLater = CollectObjectsHeldAfter(EntryIndex);
 			TUniquePtr<FAgentUndoEntry> Entry = MoveTemp(Entries[EntryIndex]);
 			Entries.RemoveAt(EntryIndex);
-			Entry->Records->BlockSupersededRestores(HeldLater);
+			Entry->Records->BlockSupersededRestores(CollectHeldCaptures());
 			TArray<FAgentRecordRestoreReport> Reports = Entry->Records->RestoreAll();
 			NotifyEntriesChanged({ConversationId});
 			return Reports;
@@ -267,28 +258,32 @@ namespace UE::AIAssistant
 		const FString& ConversationId)
 	{
 		check(IsInGameThread());
-		TArray<FAgentRecordRestoreReport> Reports;
-		bool bUndidAnyEntry = false;
+		TArray<TUniquePtr<FAgentUndoEntry>> UndoneEntries;
 		for (int32 EntryIndex = Entries.Num() - 1; EntryIndex >= 0; --EntryIndex)
 		{
-			if (Entries[EntryIndex]->ConversationId != ConversationId)
+			if (Entries[EntryIndex]->ConversationId == ConversationId)
 			{
-				continue;
+				UndoneEntries.Add(MoveTemp(Entries[EntryIndex]));
+				Entries.RemoveAt(EntryIndex);
 			}
-			// Walked newest first, so this conversation's later entries are
-			// already restored and gone; whatever is still queued past here
-			// belongs to another conversation and outranks this record.
-			const TSet<const UObject*> HeldLater = CollectObjectsHeldAfter(EntryIndex);
-			TUniquePtr<FAgentUndoEntry> Entry = MoveTemp(Entries[EntryIndex]);
-			Entries.RemoveAt(EntryIndex);
-			Entry->Records->BlockSupersededRestores(HeldLater);
-			Reports.Append(Entry->Records->RestoreAll());
-			bUndidAnyEntry = true;
 		}
-		if (bUndidAnyEntry)
+		if (UndoneEntries.IsEmpty())
 		{
-			NotifyEntriesChanged({ConversationId});
+			return {};
 		}
+
+		// Taken out first, so what is left to outrank these records is only
+		// other conversations' entries and the calls still capturing.
+		const FAgentHeldCaptures HeldCaptures = CollectHeldCaptures();
+		TArray<FAgentUndoRecordStore*> Stores;
+		for (const TUniquePtr<FAgentUndoEntry>& Entry : UndoneEntries)
+		{
+			Entry->Records->BlockSupersededRestores(HeldCaptures);
+			Stores.Add(Entry->Records.Get());
+		}
+		TArray<FAgentRecordRestoreReport> Reports =
+			FAgentUndoRecordStore::RestoreAllNewestFirst(Stores);
+		NotifyEntriesChanged({ConversationId});
 		return Reports;
 	}
 
@@ -327,32 +322,24 @@ namespace UE::AIAssistant
 	void FAgentUndoManager::DropConversation(const FString& ConversationId)
 	{
 		check(IsInGameThread());
-		bool bDroppedAnyEntry = false;
+		TArray<TUniquePtr<FAgentUndoEntry>> DroppedEntries;
 		for (int32 EntryIndex = Entries.Num() - 1; EntryIndex >= 0; --EntryIndex)
 		{
-			if (Entries[EntryIndex]->ConversationId != ConversationId)
+			if (Entries[EntryIndex]->ConversationId == ConversationId)
 			{
-				continue;
+				DroppedEntries.Add(MoveTemp(Entries[EntryIndex]));
+				Entries.RemoveAt(EntryIndex);
 			}
-			// Dropping keeps this entry's changes for good, so no earlier entry
-			// may restore over them. Once the entry leaves the queue nothing
-			// records that it ever held these objects, so the entries behind it
-			// have to be told while it is still here. Only those behind it: an
-			// entry queued later captured its own pre-state on top of this work
-			// and still has to put that back.
-			TSet<const UObject*> Kept;
-			Entries[EntryIndex]->Records->AppendRecordedObjects(Kept);
-			for (int32 EarlierIndex = 0; EarlierIndex < EntryIndex; ++EarlierIndex)
-			{
-				Entries[EarlierIndex]->Records->BlockSupersededRestores(Kept);
-			}
-			Entries.RemoveAt(EntryIndex);
-			bDroppedAnyEntry = true;
 		}
-		if (bDroppedAnyEntry)
+		if (DroppedEntries.IsEmpty())
 		{
-			NotifyEntriesChanged({ConversationId});
+			return;
 		}
+		for (const TUniquePtr<FAgentUndoEntry>& Entry : DroppedEntries)
+		{
+			BlockRestoresOverKeptWork(*Entry->Records);
+		}
+		NotifyEntriesChanged({ConversationId});
 	}
 
 	void FAgentUndoManager::DropAll(const FString& Reason)
@@ -431,36 +418,61 @@ namespace UE::AIAssistant
 		return MoveTemp(Capture->Store);
 	}
 
-	// TODO: a record blocked by this set is never restored, so the edit being
-	// rejected stays applied for good, whether a later entry or the open window
-	// holds it.
-	TSet<const UObject*> FAgentUndoManager::CollectObjectsHeldAfter(int32 EntryIndex)
+	// TODO: a record blocked by these captures is never restored, so the edit
+	// being rejected stays applied for good, whichever entry or capturing call
+	// holds the later capture.
+	FAgentHeldCaptures FAgentUndoManager::CollectHeldCaptures()
 	{
-		TSet<const UObject*> Objects;
-		for (int32 Index = EntryIndex + 1; Index < Entries.Num(); ++Index)
+		FAgentHeldCaptures HeldCaptures;
+		for (const TUniquePtr<FAgentUndoEntry>& Entry : Entries)
 		{
-			Entries[Index]->Records->AppendRecordedObjects(Objects);
+			Entry->Records->AppendHeldCaptures(HeldCaptures);
 		}
-		// A capturing call may still be editing objects this entry holds, so
-		// what it has taken so far supersedes this one.
+		// A capturing call may still be editing objects the restore would touch,
+		// so what it has taken so far counts as held.
+		FlushCapturingCallsCreations();
+		for (const TPair<FString, TUniquePtr<FToolCallCapture>>& Pair : ToolCallCaptures)
+		{
+			if (Pair.Value->Store)
+			{
+				Pair.Value->Store->AppendHeldCaptures(HeldCaptures);
+			}
+		}
+		return HeldCaptures;
+	}
+
+	void FAgentUndoManager::BlockRestoresOverKeptWork(const FAgentUndoRecordStore& Kept)
+	{
+		FAgentHeldCaptures KeptCaptures;
+		Kept.AppendHeldCaptures(KeptCaptures);
+		for (const TUniquePtr<FAgentUndoEntry>& Entry : Entries)
+		{
+			Entry->Records->BlockSupersededRestores(KeptCaptures);
+		}
+		// A capturing call's creations have no record to block until flushed,
+		// and its later abort would otherwise destroy what the kept work edited.
+		FlushCapturingCallsCreations();
+		for (const TPair<FString, TUniquePtr<FToolCallCapture>>& Pair : ToolCallCaptures)
+		{
+			if (Pair.Value->Store)
+			{
+				Pair.Value->Store->BlockSupersededRestores(KeptCaptures);
+			}
+		}
+	}
+
+	void FAgentUndoManager::FlushCapturingCallsCreations()
+	{
 		for (const TPair<FString, TUniquePtr<FToolCallCapture>>& Pair : ToolCallCaptures)
 		{
 			const TUniquePtr<FToolCallCapture>& Capture = Pair.Value;
-			if (!Capture->Store)
-			{
-				continue;
-			}
-			// What a call has created so far waits in its tracker until it
-			// closes, and that is held every bit as much as what it captured.
-			// Flushing now is what closing would do, and the tracker empties
+			// Flushing early is what closing would do, and the tracker empties
 			// itself, so the flush at close still sees only what came later.
-			if (Capture->Tracker)
+			if (Capture->Tracker && Capture->Store)
 			{
 				Capture->Tracker->FlushTo(*Capture->Store);
 			}
-			Capture->Store->AppendRecordedObjects(Objects);
 		}
-		return Objects;
 	}
 
 	void FAgentUndoManager::EnforceQueueBudget()
@@ -480,9 +492,12 @@ namespace UE::AIAssistant
 				"Agent undo: dropping the oldest entry ('%ls') to stay within the %llu MB budget",
 				*Entries[0]->ToolCallName,
 				static_cast<uint64>(MaxQueuedBytes / (1024 * 1024)));
-			TotalBytes -= Entries[0]->Records->GetApproximateSizeBytes();
-			AffectedConversations.AddUnique(Entries[0]->ConversationId);
+			TUniquePtr<FAgentUndoEntry> Evicted = MoveTemp(Entries[0]);
 			Entries.RemoveAt(0);
+			TotalBytes -= Evicted->Records->GetApproximateSizeBytes();
+			AffectedConversations.AddUnique(Evicted->ConversationId);
+			// Eviction keeps the entry's changes for good, as DropConversation does.
+			BlockRestoresOverKeptWork(*Evicted->Records);
 		}
 		if (TotalBytes > MaxQueuedBytes && !Entries.IsEmpty())
 		{

@@ -91,7 +91,9 @@ public:
 
 	/**
 	 * Finish a call and roll its work back through the record store's validated
-	 * restore. Nothing is queued.
+	 * restore. Nothing is queued. Records for objects that a queued entry,
+	 * another capturing call, or work kept for good captured after this call
+	 * did are skipped, since restoring them would wipe that later edit.
 	 *
 	 * @param ToolCallId Call to roll back. No-op if it is not capturing.
 	 * @return One report per record, in restore order.
@@ -101,7 +103,8 @@ public:
 	/**
 	 * Finish a call without restoring anything and without queueing an entry (a
 	 * tool-call scope destroyed without Complete or Abort). Its changes stay
-	 * applied, so queued entries are blocked from restoring over them first.
+	 * applied, so queued entries and capturing calls that captured its objects
+	 * before it did are blocked from restoring over them first.
 	 *
 	 * @param ToolCallId Call to discard. No-op if it is not capturing.
 	 */
@@ -148,8 +151,9 @@ public:
 	 * Undo the newest committed entry for a conversation. A record that
 	 * restores goes back the way the agent found it whatever has happened to it
 	 * since; records that cannot be applied safely - excluded classes, classes
-	 * with a newer version, unresolvable objects - are skipped, as are those a
-	 * later capture still holds, so read the reports rather than assuming a
+	 * with a newer version, unresolvable objects - are skipped, as are those
+	 * another entry, a capturing call, or work kept for good captured later,
+	 * whatever the queue order, so read the reports rather than assuming a
 	 * full rollback.
 	 *
 	 * @param ConversationId Conversation whose newest entry is undone.
@@ -158,11 +162,13 @@ public:
 	TOptional<TArray<FAgentRecordRestoreReport>> UndoLastEntry(const FString& ConversationId);
 
 	/**
-	 * Undo every committed entry for a conversation, newest first (a rejected
-	 * pending-file decision). A record that restores goes back the way the agent
-	 * found it whatever has happened to it since; records that cannot be applied
-	 * safely, and those a later capture still holds, are skipped, so read the
-	 * reports.
+	 * Undo every committed entry for a conversation (a rejected pending-file
+	 * decision), restoring their records together newest capture first, so an
+	 * object its overlapping calls both edited ends at the oldest pre-state. A
+	 * record that restores goes back the way the agent found it whatever has
+	 * happened to it since; records that cannot be applied safely, and those
+	 * another conversation's entry, a capturing call, or work kept for good
+	 * captured later, are skipped, so read the reports.
 	 *
 	 * @param ConversationId Conversation whose entries are undone.
 	 * @return Restore reports across all undone entries, in restore order.
@@ -197,8 +203,9 @@ public:
 
 	/**
 	 * Drop all committed entries for one conversation without restoring, keeping
-	 * their changes for good. Entries queued earlier are blocked from restoring
-	 * over those changes, since after this nothing records that the dropped
+	 * their changes for good. Other entries and capturing calls that captured
+	 * those objects before the dropped entries did are blocked from restoring
+	 * over the changes, since after this nothing records that the dropped
 	 * entries held those objects.
 	 *
 	 * @param ConversationId Conversation whose entries are dropped.
@@ -260,28 +267,41 @@ private:
 	bool IsEditorsOwnTransactionActive() const;
 
 	/**
-	 * Objects a restore of this entry could overwrite state for: those recorded
-	 * by the entries still queued past it, plus every call still capturing.
+	 * Collect what every queued entry and every capturing call holds. A restore
+	 * checks against this once its own work is out of the queue. Entries queue
+	 * in the order calls finish, which for overlapping calls differs from the
+	 * order they captured in, so the capture sequences are what order them.
 	 *
-	 * KNOWN GAP: entries are queued in the order calls finish, which with
-	 * overlapping calls is not the order they captured, and this walks queue
-	 * position. An entry queued before this one can hold the newer capture of
-	 * an object, and restoring this entry overwrites it. AbortToolCall has the
-	 * same gap and blocks nothing at all, so a failed call can roll an object
-	 * back over a newer capture. Both need a per-record capture sequence to
-	 * close - blocking without one is wrong whenever the other call captured
-	 * the object first, which rejects a rollback that should have run.
+	 * Flushes each capturing call's creations into its store first, so what
+	 * those calls have built so far counts as held rather than waiting for them
+	 * to close.
 	 *
-	 * Flushes each capturing call's created-object tracker into its store, so
-	 * what those calls have built so far counts as held rather than waiting for
-	 * them to close.
-	 *
-	 * @param EntryIndex Index of the entry about to be restored.
-	 * @return Objects held later; empty when nothing outranks this entry.
+	 * @return Objects held, with the newest capture sequence each is held at.
 	 */
-	TSet<const UObject*> CollectObjectsHeldAfter(int32 EntryIndex);
+	FAgentHeldCaptures CollectHeldCaptures();
 
-	/** Drop the oldest entries until the queue fits the byte budget. */
+	/**
+	 * Block every queued entry and every call still capturing from restoring
+	 * over work kept for good. Once that work's store is gone nothing records
+	 * that it held these objects, so they have to be told before it goes.
+	 * Flushes each capturing call's creations into its store first, so a
+	 * creation the kept work edited is blocked too.
+	 *
+	 * @param Kept Store whose changes are being kept.
+	 */
+	void BlockRestoresOverKeptWork(const FAgentUndoRecordStore& Kept);
+
+	/**
+	 * Move what each capturing call has created so far from its tracker into
+	 * its store. A creation waits in the tracker until its call closes, so until
+	 * then nothing checking or blocking that store can see it.
+	 */
+	void FlushCapturingCallsCreations();
+
+	/**
+	 * Drop the oldest entries until the queue fits the byte budget, keeping
+	 * their changes for good the way DropConversation does.
+	 */
 	void EnforceQueueBudget();
 
 	/** Invoke the entries-changed callback for the given conversations. */

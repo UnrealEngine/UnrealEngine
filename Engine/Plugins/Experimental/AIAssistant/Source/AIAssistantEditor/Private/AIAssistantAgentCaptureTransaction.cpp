@@ -86,7 +86,7 @@ void FAgentCreatedObjectTracker::NotifyUObjectCreated(const UObjectBase* Object,
 	{
 		return;
 	}
-	CreatedObjects.Add(FWeakObjectPtr(CreatedObject));
+	CreatedObjects.Add(FWeakObjectPtr(CreatedObject), AllocateAgentCaptureSequence());
 }
 
 void FAgentCreatedObjectTracker::OnUObjectArrayShutdown()
@@ -106,15 +106,16 @@ void FAgentCreatedObjectTracker::HandleObjectsReinstanced(
 		}
 		const FWeakObjectPtr OldObject(OldToNew.Key);
 		const FWeakObjectPtr NewObject(OldToNew.Value);
-		const bool bOldWasTracked = CreatedObjects.Contains(OldObject);
 
 		// The reinstancer created the replacement, so it is in the tracked set,
-		// but it stands in for an object that may predate the window.
+		// but it stands in for an object that may predate the window. A
+		// replacement for a tracked object takes over its creation sequence,
+		// since that is when the object it stands in for came to exist.
 		CreatedObjects.Remove(NewObject);
-		if (bOldWasTracked)
+		uint64 OldCreationSequence = 0;
+		if (CreatedObjects.RemoveAndCopyValue(OldObject, OldCreationSequence))
 		{
-			CreatedObjects.Remove(OldObject);
-			CreatedObjects.Add(NewObject);
+			CreatedObjects.Add(NewObject, OldCreationSequence);
 		}
 	}
 }
@@ -122,9 +123,9 @@ void FAgentCreatedObjectTracker::HandleObjectsReinstanced(
 void FAgentCreatedObjectTracker::FlushTo(FAgentUndoRecordStore& Store)
 {
 	check(IsInGameThread());
-	for (const FWeakObjectPtr& WeakObject : CreatedObjects)
+	for (const TPair<FWeakObjectPtr, uint64>& CreatedObject : CreatedObjects)
 	{
-		UObject* Object = WeakObject.Get();
+		UObject* Object = CreatedObject.Key.Get();
 		if (!Object)
 		{
 			// Died during the window; there is nothing to roll back.
@@ -138,7 +139,7 @@ void FAgentCreatedObjectTracker::FlushTo(FAgentUndoRecordStore& Store)
 		{
 			continue;
 		}
-		Store.MarkCreated(Object);
+		Store.MarkCreated(Object, CreatedObject.Value);
 	}
 	CreatedObjects.Reset();
 }

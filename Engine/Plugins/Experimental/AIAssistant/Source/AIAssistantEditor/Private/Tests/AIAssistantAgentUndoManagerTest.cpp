@@ -146,6 +146,106 @@ namespace UE::AIAssistant
 			return true;
 		}
 
+		// Begins a call and moves IntValue to NewValue in one of its spans, leaving
+		// the call open. Specs overlap two of these to make calls finish in a
+		// different order from the one they captured in.
+		bool BeginCallSettingIntValue(
+			const FString& CallId, const FString& ConversationId, int32 NewValue)
+		{
+			if (!Manager->BeginToolCall(CallId, ConversationId, TEXT("test-tool")).HasValue())
+			{
+				return false;
+			}
+			EditInSpan(CallId, [this, NewValue]
+			{
+				Object->Modify();
+				Object->IntValue = NewValue;
+			});
+			return true;
+		}
+
+		// Begins a call and creates an object in one of its spans, leaving the call
+		// open. The object is made transactional after construction, as components
+		// usually are, so the engine does not save it into the call's transaction
+		// and the only record of its creation is the call's tracker until that
+		// flushes.
+		UAIAssistantAgentUndoTestObject* BeginCallCreatingObject(
+			const FString& CallId, const FString& ConversationId)
+		{
+			if (!Manager->BeginToolCall(CallId, ConversationId, TEXT("test-tool")).HasValue())
+			{
+				return nullptr;
+			}
+			UAIAssistantAgentUndoTestObject* Created = nullptr;
+			EditInSpan(CallId, [&Created]
+			{
+				Created = NewObject<UAIAssistantAgentUndoTestObject>(GetTransientPackage());
+				Created->SetFlags(RF_Transactional);
+			});
+			return Created;
+		}
+
+		// Begins a call and moves an object's IntValue to NewValue in one of its
+		// spans, leaving the call open.
+		bool BeginCallEditing(
+			const FString& CallId,
+			const FString& ConversationId,
+			UAIAssistantAgentUndoTestObject& Edited,
+			int32 NewValue)
+		{
+			if (!Manager->BeginToolCall(CallId, ConversationId, TEXT("test-tool")).HasValue())
+			{
+				return false;
+			}
+			EditInSpan(CallId, [&Edited, NewValue]
+			{
+				Edited.Modify();
+				Edited.IntValue = NewValue;
+			});
+			return true;
+		}
+
+		// Replaces the manager with one whose queue budget is zero, so every commit
+		// evicts all but the newest entry. The configured budget is put back once
+		// the manager has read it.
+		bool RecreateManagerWithZeroBudget()
+		{
+			if (!TestNotNull(TEXT("GConfig"), GConfig))
+			{
+				return false;
+			}
+			int32 SavedMaxMb = 0;
+			const bool bHadConfiguredBudget = GConfig->GetInt(
+				TEXT("AIAssistant"), TEXT("AgentUndoQueueMaxMB"),
+				SavedMaxMb, GEditorPerProjectIni);
+			GConfig->SetInt(
+				TEXT("AIAssistant"), TEXT("AgentUndoQueueMaxMB"), 0, GEditorPerProjectIni);
+			Manager = MakeUnique<FAgentUndoManager>();
+			if (bHadConfiguredBudget)
+			{
+				GConfig->SetInt(
+					TEXT("AIAssistant"), TEXT("AgentUndoQueueMaxMB"),
+					SavedMaxMb, GEditorPerProjectIni);
+			}
+			else
+			{
+				GConfig->RemoveKey(
+					TEXT("AIAssistant"), TEXT("AgentUndoQueueMaxMB"), GEditorPerProjectIni);
+			}
+			return true;
+		}
+
+		// Expects exactly one report with the given outcome.
+		void ExpectSingleOutcome(
+			const TArray<FAgentRecordRestoreReport>& Reports,
+			EAgentRecordRestoreOutcome ExpectedOutcome)
+		{
+			if (TestEqual(TEXT("ReportCount"), Reports.Num(), 1))
+			{
+				TestEqual(TEXT("Outcome"), Reports[0].Outcome, ExpectedOutcome);
+			}
+		}
+
 	// The editor's own transaction buffer, so a spec can tell whether a capture
 	// window's redirect is installed and whether it was put back.
 	UTransactor* OriginalTransBuffer = nullptr;
@@ -264,6 +364,187 @@ namespace UE::AIAssistant
 				(void)TestTrue(
 					TEXT("OtherCallsObjectKept"), IsValid(SecondCallsObject));
 				Manager->DiscardToolCall(TEXT("conv-2-call"));
+			});
+
+			It(TEXT("skips a record a call that captured later has committed when aborted"), [this]
+			{
+				// The committed call's pre-state is this call's edit. Rolling back
+				// here would wipe the committed edit, and undoing it later would
+				// hand the failed call's edit straight back.
+				if (!TestTrue(TEXT("FirstBegan"),
+					BeginCallSettingIntValue(TEXT("first-call"), TEXT("conv-1"), 10)))
+				{
+					return;
+				}
+				if (!TestTrue(TEXT("SecondBegan"),
+					BeginCallSettingIntValue(TEXT("second-call"), TEXT("conv-1"), 20)))
+				{
+					return;
+				}
+				Manager->FinalizeToolCall(TEXT("second-call"));
+
+				ExpectSingleOutcome(
+					Manager->AbortToolCall(TEXT("first-call")),
+					EAgentRecordRestoreOutcome::SkippedSuperseded);
+				TestEqual(TEXT("CommittedEditKept"), Object->IntValue, 20);
+			});
+
+			It(TEXT("restores a record a call that captured earlier has committed when aborted"),
+				[this]
+			{
+				// The committed call's edit is already in this call's pre-state,
+				// so rolling back returns the object to that edit.
+				if (!TestTrue(TEXT("FirstBegan"),
+					BeginCallSettingIntValue(TEXT("first-call"), TEXT("conv-1"), 10)))
+				{
+					return;
+				}
+				if (!TestTrue(TEXT("SecondBegan"),
+					BeginCallSettingIntValue(TEXT("second-call"), TEXT("conv-1"), 20)))
+				{
+					return;
+				}
+				Manager->FinalizeToolCall(TEXT("first-call"));
+
+				ExpectSingleOutcome(
+					Manager->AbortToolCall(TEXT("second-call")),
+					EAgentRecordRestoreOutcome::Restored);
+				TestEqual(TEXT("CommittedEditKept"), Object->IntValue, 10);
+			});
+
+			It(TEXT("skips a record a later re-edit by a committed call holds when aborted"),
+				[this]
+			{
+				if (!TestTrue(TEXT("OtherBegan"),
+					BeginCallSettingIntValue(TEXT("other-call"), TEXT("conv-1"), 10)))
+				{
+					return;
+				}
+				if (!TestTrue(TEXT("AbortedBegan"),
+					BeginCallSettingIntValue(TEXT("aborted-call"), TEXT("conv-1"), 20)))
+				{
+					return;
+				}
+				EditInSpan(TEXT("other-call"), [this]
+				{
+					Object->Modify();
+					Object->IntValue = 30;
+				});
+				Manager->FinalizeToolCall(TEXT("other-call"));
+
+				ExpectSingleOutcome(
+					Manager->AbortToolCall(TEXT("aborted-call")),
+					EAgentRecordRestoreOutcome::SkippedSuperseded);
+				TestEqual(TEXT("OtherCallsSecondEditKept"), Object->IntValue, 30);
+			});
+
+			It(TEXT("skips a record a call still capturing took later when aborted"), [this]
+			{
+				if (!TestTrue(TEXT("FirstBegan"),
+					BeginCallSettingIntValue(TEXT("first-call"), TEXT("conv-1"), 10)))
+				{
+					return;
+				}
+				if (!TestTrue(TEXT("SecondBegan"),
+					BeginCallSettingIntValue(TEXT("second-call"), TEXT("conv-2"), 20)))
+				{
+					return;
+				}
+
+				ExpectSingleOutcome(
+					Manager->AbortToolCall(TEXT("first-call")),
+					EAgentRecordRestoreOutcome::SkippedSuperseded);
+				TestEqual(TEXT("InFlightEditKept"), Object->IntValue, 20);
+				Manager->DiscardToolCall(TEXT("second-call"));
+			});
+
+			It(TEXT("keeps an object it created once a later call has captured it when aborted"),
+				[this]
+			{
+				// What a call creates is recorded when its tracker flushes, but it
+				// was created before the later call captured it, and that order is
+				// what decides whether destroying it would wipe the later edit.
+				UAIAssistantAgentUndoTestObject* Created =
+					BeginCallCreatingObject(TEXT("first-call"), TEXT("conv-1"));
+				if (!TestNotNull(TEXT("Created"), Created))
+				{
+					return;
+				}
+				if (!TestTrue(TEXT("SecondBegan"),
+					BeginCallEditing(TEXT("second-call"), TEXT("conv-1"), *Created, 20)))
+				{
+					return;
+				}
+				Manager->FinalizeToolCall(TEXT("second-call"));
+
+				ExpectSingleOutcome(
+					Manager->AbortToolCall(TEXT("first-call")),
+					EAgentRecordRestoreOutcome::SkippedSuperseded);
+				TestTrue(TEXT("CreatedKept"), IsValid(Created));
+			});
+
+			It(TEXT("keeps an object it created and edited again after a later call captured it"),
+				[this]
+			{
+				// The second edit records the object after the later call did.
+				// The record is a creation all the same, so it orders by when the
+				// object was created, which is still before the later capture.
+				UAIAssistantAgentUndoTestObject* Created =
+					BeginCallCreatingObject(TEXT("first-call"), TEXT("conv-1"));
+				if (!TestNotNull(TEXT("Created"), Created))
+				{
+					return;
+				}
+				if (!TestTrue(TEXT("SecondBegan"),
+					BeginCallEditing(TEXT("second-call"), TEXT("conv-1"), *Created, 20)))
+				{
+					return;
+				}
+				Manager->FinalizeToolCall(TEXT("second-call"));
+				EditInSpan(TEXT("first-call"), [Created]
+				{
+					Created->Modify();
+					Created->IntValue = 30;
+				});
+
+				ExpectSingleOutcome(
+					Manager->AbortToolCall(TEXT("first-call")),
+					EAgentRecordRestoreOutcome::SkippedSuperseded);
+				TestTrue(TEXT("CreatedKept"), IsValid(Created));
+			});
+
+			It(TEXT("keeps an object it created once a call still capturing built inside it"),
+				[this]
+			{
+				// What the capturing call creates waits in its tracker until it
+				// closes. Destroying this call's object would take the capturing
+				// call's inner with it, leaving that call a record it can never
+				// account for.
+				UAIAssistantAgentUndoTestObject* CreatedOuter =
+					BeginCallCreatingObject(TEXT("first-call"), TEXT("conv-1"));
+				if (!TestNotNull(TEXT("CreatedOuter"), CreatedOuter))
+				{
+					return;
+				}
+				if (!TestTrue(TEXT("SecondBegan"),
+					Manager->BeginToolCall(
+						TEXT("second-call"), TEXT("conv-2"), TEXT("test-tool")).HasValue()))
+				{
+					return;
+				}
+				UAIAssistantAgentUndoTestObject* CapturingCallsInner = nullptr;
+				EditInSpan(TEXT("second-call"), [&CapturingCallsInner, CreatedOuter]
+				{
+					CapturingCallsInner = NewObject<UAIAssistantAgentUndoTestObject>(CreatedOuter);
+					CapturingCallsInner->SetFlags(RF_Transactional);
+				});
+
+				ExpectSingleOutcome(
+					Manager->AbortToolCall(TEXT("first-call")),
+					EAgentRecordRestoreOutcome::SkippedSuperseded);
+				TestTrue(TEXT("CreatedOuterAlive"), IsValid(CreatedOuter));
+				TestTrue(TEXT("CapturingCallsInnerAlive"), IsValid(CapturingCallsInner));
+				Manager->DiscardToolCall(TEXT("second-call"));
 			});
 
 			It(TEXT("queues an entry and keeps the modifications when committed"), [this]
@@ -461,7 +742,7 @@ namespace UE::AIAssistant
 
 				// The newer conversation still restores its own pre-state, which is
 				// the value the skipped entry wrote. That rejected edit therefore
-				// stays applied - the leak the TODO on CollectObjectsHeldAfter
+				// stays applied - the leak the TODO on CollectHeldCaptures
 				// names. A follow-up restoring in capture order ends at the
 				// pre-agent value instead, and this assertion is what will catch it.
 				TOptional<TArray<FAgentRecordRestoreReport>> NewerReports =
@@ -477,6 +758,96 @@ namespace UE::AIAssistant
 				}
 				TestEqual(
 					TEXT("RejectedEditStillApplied"), Object->IntValue, ValueFromFirst);
+			});
+
+			It(TEXT("skips a record an entry queued before it captured later"), [this]
+			{
+				// Entries queue in the order calls finish. The second call
+				// captured on top of the first one's edit, so restoring the first
+				// call's pre-state here would wipe the second call's edit.
+				if (!TestTrue(TEXT("FirstBegan"),
+					BeginCallSettingIntValue(TEXT("first-call"), TEXT("conv-1"), 10)))
+				{
+					return;
+				}
+				if (!TestTrue(TEXT("SecondBegan"),
+					BeginCallSettingIntValue(TEXT("second-call"), TEXT("conv-1"), 20)))
+				{
+					return;
+				}
+				Manager->FinalizeToolCall(TEXT("second-call"));
+				Manager->FinalizeToolCall(TEXT("first-call"));
+
+				TOptional<TArray<FAgentRecordRestoreReport>> Reports =
+					Manager->UndoLastEntry(TEXT("conv-1"));
+
+				if (TestTrue(TEXT("ReportsReturned"), Reports.IsSet()))
+				{
+					ExpectSingleOutcome(*Reports, EAgentRecordRestoreOutcome::SkippedSuperseded);
+				}
+				TestEqual(TEXT("LaterCaptureKept"), Object->IntValue, 20);
+			});
+
+			It(TEXT("skips a record a call that edited the object again later has committed"),
+				[this]
+			{
+				// The other call captured first but edited the object again after
+				// this entry's call captured it. Restoring this entry would wipe
+				// that second edit, which nothing has undone.
+				if (!TestTrue(TEXT("OtherBegan"),
+					BeginCallSettingIntValue(TEXT("conv-1-call"), TEXT("conv-1"), 10)))
+				{
+					return;
+				}
+				if (!TestTrue(TEXT("ThisBegan"),
+					BeginCallSettingIntValue(TEXT("conv-2-call"), TEXT("conv-2"), 20)))
+				{
+					return;
+				}
+				Manager->FinalizeToolCall(TEXT("conv-2-call"));
+				EditInSpan(TEXT("conv-1-call"), [this]
+				{
+					Object->Modify();
+					Object->IntValue = 30;
+				});
+				Manager->FinalizeToolCall(TEXT("conv-1-call"));
+
+				TOptional<TArray<FAgentRecordRestoreReport>> Reports =
+					Manager->UndoLastEntry(TEXT("conv-2"));
+
+				if (TestTrue(TEXT("ReportsReturned"), Reports.IsSet()))
+				{
+					ExpectSingleOutcome(*Reports, EAgentRecordRestoreOutcome::SkippedSuperseded);
+				}
+				TestEqual(TEXT("OtherCallsSecondEditKept"), Object->IntValue, 30);
+			});
+
+			It(TEXT("restores a record an entry queued after it captured earlier"), [this]
+			{
+				// The other conversation's call captured first and finished last.
+				// Its edit is already in this entry's pre-state, so nothing it
+				// holds is overwritten by this restore.
+				if (!TestTrue(TEXT("OtherBegan"),
+					BeginCallSettingIntValue(TEXT("conv-2-call"), TEXT("conv-2"), 10)))
+				{
+					return;
+				}
+				if (!TestTrue(TEXT("ThisBegan"),
+					BeginCallSettingIntValue(TEXT("conv-1-call"), TEXT("conv-1"), 20)))
+				{
+					return;
+				}
+				Manager->FinalizeToolCall(TEXT("conv-1-call"));
+				Manager->FinalizeToolCall(TEXT("conv-2-call"));
+
+				TOptional<TArray<FAgentRecordRestoreReport>> Reports =
+					Manager->UndoLastEntry(TEXT("conv-1"));
+
+				if (TestTrue(TEXT("ReportsReturned"), Reports.IsSet()))
+				{
+					ExpectSingleOutcome(*Reports, EAgentRecordRestoreOutcome::Restored);
+				}
+				TestEqual(TEXT("EarlierCaptureKept"), Object->IntValue, 10);
 			});
 
 			It(TEXT("restores over an edit made after the commit"), [this]
@@ -537,6 +908,63 @@ namespace UE::AIAssistant
 				TestEqual(TEXT("NewerEntrysValueKept"), Object->IntValue, ValueAfterBoth);
 			});
 
+			It(TEXT("returns an object its overlapping calls both edited to the pre-agent state"),
+				[this]
+			{
+				// The second call captured on top of the first and finished
+				// first, so it is queued first. Undoing in queue order would end
+				// on the first call's edit, which is the second call's pre-state.
+				if (!TestTrue(TEXT("FirstBegan"),
+					BeginCallSettingIntValue(TEXT("first-call"), TEXT("conv-1"), 10)))
+				{
+					return;
+				}
+				if (!TestTrue(TEXT("SecondBegan"),
+					BeginCallSettingIntValue(TEXT("second-call"), TEXT("conv-1"), 20)))
+				{
+					return;
+				}
+				Manager->FinalizeToolCall(TEXT("second-call"));
+				Manager->FinalizeToolCall(TEXT("first-call"));
+
+				TArray<FAgentRecordRestoreReport> Reports =
+					Manager->UndoAllEntries(TEXT("conv-1"));
+
+				if (TestEqual(TEXT("ReportCount"), Reports.Num(), 2))
+				{
+					TestEqual(
+						TEXT("FirstOutcome"),
+						Reports[0].Outcome, EAgentRecordRestoreOutcome::Restored);
+					TestEqual(
+						TEXT("SecondOutcome"),
+						Reports[1].Outcome, EAgentRecordRestoreOutcome::Restored);
+				}
+				ExpectInitialState();
+				TestEqual(TEXT("QueueEmptied"), Manager->GetEntryCount(TEXT("conv-1")), 0);
+			});
+
+			It(TEXT("restores a record that a later-queued entry captured before it"),
+				[this]
+			{
+				if (!TestTrue(TEXT("OtherBegan"),
+					BeginCallSettingIntValue(TEXT("conv-2-call"), TEXT("conv-2"), 10)))
+				{
+					return;
+				}
+				if (!TestTrue(TEXT("ThisBegan"),
+					BeginCallSettingIntValue(TEXT("conv-1-call"), TEXT("conv-1"), 20)))
+				{
+					return;
+				}
+				Manager->FinalizeToolCall(TEXT("conv-1-call"));
+				Manager->FinalizeToolCall(TEXT("conv-2-call"));
+
+				ExpectSingleOutcome(
+					Manager->UndoAllEntries(TEXT("conv-1")),
+					EAgentRecordRestoreOutcome::Restored);
+				TestEqual(TEXT("OtherConversationsEditKept"), Object->IntValue, 10);
+			});
+
 			It(TEXT("skips a record the open capture window still holds"), [this]
 			{
 				// A window open now captured its objects after every queued entry,
@@ -591,10 +1019,12 @@ namespace UE::AIAssistant
 					return;
 				}
 				UAIAssistantAgentUndoTestObject* WindowInner = nullptr;
+				// Made transactional after construction, so the engine does not
+				// save it into the window's transaction and only the tracker has it.
 				EditInSpan(TEXT("conv-2-call"), [&WindowInner, CreatedOuter]
 				{
-					WindowInner = NewObject<UAIAssistantAgentUndoTestObject>(
-						CreatedOuter, NAME_None, RF_Transactional);
+					WindowInner = NewObject<UAIAssistantAgentUndoTestObject>(CreatedOuter);
+					WindowInner->SetFlags(RF_Transactional);
 				});
 
 				TArray<FAgentRecordRestoreReport> Reports =
@@ -829,36 +1259,190 @@ namespace UE::AIAssistant
 				TestEqual(TEXT("DiscardedWindowsValueKept"), Object->IntValue, 4242);
 			});
 
-			It(TEXT("evicts the oldest entry but keeps the newest when over the byte budget"),
+			It(TEXT("leaves an entry that captured after a discarded call free to restore"),
 				[this]
 			{
-				if (!TestNotNull(TEXT("GConfig"), GConfig) || !GConfig)
+				// The entry captured on top of the discarded call's edit, so its
+				// pre-state keeps that edit and restoring it is safe.
+				if (!TestTrue(TEXT("DiscardedBegan"),
+					BeginCallSettingIntValue(TEXT("discarded-call"), TEXT("conv-2"), 10)))
 				{
 					return;
 				}
+				if (!TestTrue(TEXT("CommittedBegan"),
+					BeginCallSettingIntValue(TEXT("committed-call"), TEXT("conv-1"), 20)))
+				{
+					return;
+				}
+				Manager->FinalizeToolCall(TEXT("committed-call"));
+				Manager->DiscardToolCall(TEXT("discarded-call"));
+
+				ExpectSingleOutcome(
+					Manager->UndoAllEntries(TEXT("conv-1")),
+					EAgentRecordRestoreOutcome::Restored);
+				TestEqual(TEXT("DiscardedCallsValueKept"), Object->IntValue, 10);
+			});
+
+			It(TEXT("blocks a call still capturing from aborting over a discarded call"), [this]
+			{
+				if (!TestTrue(TEXT("CapturingBegan"),
+					BeginCallSettingIntValue(TEXT("capturing-call"), TEXT("conv-1"), 10)))
+				{
+					return;
+				}
+				if (!TestTrue(TEXT("DiscardedBegan"),
+					BeginCallSettingIntValue(TEXT("discarded-call"), TEXT("conv-2"), 20)))
+				{
+					return;
+				}
+				Manager->DiscardToolCall(TEXT("discarded-call"));
+
+				ExpectSingleOutcome(
+					Manager->AbortToolCall(TEXT("capturing-call")),
+					EAgentRecordRestoreOutcome::SkippedSuperseded);
+				TestEqual(TEXT("DiscardedCallsValueKept"), Object->IntValue, 20);
+			});
+
+			It(TEXT("keeps a capturing call's creation that a discarded call edited"),
+				[this]
+			{
+				// The creation is still waiting in the capturing call's tracker
+				// when the discard blocks that call's store, so it has to be
+				// flushed first or the later abort destroys the kept edit.
+				UAIAssistantAgentUndoTestObject* Created =
+					BeginCallCreatingObject(TEXT("capturing-call"), TEXT("conv-1"));
+				if (!TestNotNull(TEXT("Created"), Created))
+				{
+					return;
+				}
+				if (!TestTrue(TEXT("DiscardedBegan"),
+					BeginCallEditing(TEXT("discarded-call"), TEXT("conv-2"), *Created, 20)))
+				{
+					return;
+				}
+				Manager->DiscardToolCall(TEXT("discarded-call"));
+
+				ExpectSingleOutcome(
+					Manager->AbortToolCall(TEXT("capturing-call")),
+					EAgentRecordRestoreOutcome::SkippedSuperseded);
+				if (TestTrue(TEXT("CreatedKept"), IsValid(Created)))
+				{
+					TestEqual(TEXT("DiscardedCallsValueKept"), Created->IntValue, 20);
+				}
+			});
+
+			It(TEXT("blocks an entry queued after a dropped conversation that captured before it"),
+				[this]
+			{
+				// Dropping keeps conv-2's edit for good. conv-1 captured first but
+				// finished last, so it is queued after conv-2 and still has to be
+				// kept from restoring over it.
+				if (!TestTrue(TEXT("RejectedBegan"),
+					BeginCallSettingIntValue(TEXT("conv-1-call"), TEXT("conv-1"), 10)))
+				{
+					return;
+				}
+				if (!TestTrue(TEXT("AcceptedBegan"),
+					BeginCallSettingIntValue(TEXT("conv-2-call"), TEXT("conv-2"), 20)))
+				{
+					return;
+				}
+				Manager->FinalizeToolCall(TEXT("conv-2-call"));
+				Manager->FinalizeToolCall(TEXT("conv-1-call"));
+
+				Manager->DropConversation(TEXT("conv-2"));
+
+				ExpectSingleOutcome(
+					Manager->UndoAllEntries(TEXT("conv-1")),
+					EAgentRecordRestoreOutcome::SkippedSuperseded);
+				TestEqual(TEXT("AcceptedValueKept"), Object->IntValue, 20);
+			});
+
+			It(TEXT("lets an entry queued before a dropped conversation restore if captured later"),
+				[this]
+			{
+				if (!TestTrue(TEXT("AcceptedBegan"),
+					BeginCallSettingIntValue(TEXT("conv-2-call"), TEXT("conv-2"), 10)))
+				{
+					return;
+				}
+				if (!TestTrue(TEXT("RejectedBegan"),
+					BeginCallSettingIntValue(TEXT("conv-1-call"), TEXT("conv-1"), 20)))
+				{
+					return;
+				}
+				Manager->FinalizeToolCall(TEXT("conv-1-call"));
+				Manager->FinalizeToolCall(TEXT("conv-2-call"));
+
+				Manager->DropConversation(TEXT("conv-2"));
+
+				ExpectSingleOutcome(
+					Manager->UndoAllEntries(TEXT("conv-1")),
+					EAgentRecordRestoreOutcome::Restored);
+				TestEqual(TEXT("AcceptedValueKept"), Object->IntValue, 10);
+			});
+
+			It(TEXT("blocks a call still capturing from aborting over a dropped conversation"),
+				[this]
+			{
+				if (!TestTrue(TEXT("CapturingBegan"),
+					BeginCallSettingIntValue(TEXT("capturing-call"), TEXT("conv-1"), 10)))
+				{
+					return;
+				}
+				if (!TestTrue(TEXT("AcceptedBegan"),
+					BeginCallSettingIntValue(TEXT("conv-2-call"), TEXT("conv-2"), 20)))
+				{
+					return;
+				}
+				Manager->FinalizeToolCall(TEXT("conv-2-call"));
+
+				Manager->DropConversation(TEXT("conv-2"));
+
+				ExpectSingleOutcome(
+					Manager->AbortToolCall(TEXT("capturing-call")),
+					EAgentRecordRestoreOutcome::SkippedSuperseded);
+				TestEqual(TEXT("AcceptedValueKept"), Object->IntValue, 20);
+			});
+
+			It(TEXT("keeps a capturing call's creation that a dropped conversation edited"),
+				[this]
+			{
+				UAIAssistantAgentUndoTestObject* Created =
+					BeginCallCreatingObject(TEXT("capturing-call"), TEXT("conv-1"));
+				if (!TestNotNull(TEXT("Created"), Created))
+				{
+					return;
+				}
+				if (!TestTrue(TEXT("AcceptedBegan"),
+					BeginCallEditing(TEXT("conv-2-call"), TEXT("conv-2"), *Created, 20)))
+				{
+					return;
+				}
+				Manager->FinalizeToolCall(TEXT("conv-2-call"));
+
+				Manager->DropConversation(TEXT("conv-2"));
+
+				ExpectSingleOutcome(
+					Manager->AbortToolCall(TEXT("capturing-call")),
+					EAgentRecordRestoreOutcome::SkippedSuperseded);
+				if (TestTrue(TEXT("CreatedKept"), IsValid(Created)))
+				{
+					TestEqual(TEXT("AcceptedValueKept"), Created->IntValue, 20);
+				}
+			});
+
+			It(TEXT("evicts the oldest entry but keeps the newest when over the byte budget"),
+				[this]
+			{
 				// Every committed entry busts a zero budget, so it is warned about
 				// on commit and evicted by the commit after it.
 				AddExpectedMessage(
 					TEXT("alone exceeds the"), ELogVerbosity::Warning,
 					EAutomationExpectedMessageFlags::Contains, 0);
-
-				int32 SavedMaxMb = 0;
-				const bool bHadConfiguredBudget = GConfig->GetInt(
-					TEXT("AIAssistant"), TEXT("AgentUndoQueueMaxMB"),
-					SavedMaxMb, GEditorPerProjectIni);
-				GConfig->SetInt(
-					TEXT("AIAssistant"), TEXT("AgentUndoQueueMaxMB"), 0, GEditorPerProjectIni);
-				Manager = MakeUnique<FAgentUndoManager>();
-				if (bHadConfiguredBudget)
+				if (!RecreateManagerWithZeroBudget())
 				{
-					GConfig->SetInt(
-						TEXT("AIAssistant"), TEXT("AgentUndoQueueMaxMB"),
-						SavedMaxMb, GEditorPerProjectIni);
-				}
-				else
-				{
-					GConfig->RemoveKey(
-						TEXT("AIAssistant"), TEXT("AgentUndoQueueMaxMB"), GEditorPerProjectIni);
+					return;
 				}
 
 				TArray<FString> Notified;
@@ -877,6 +1461,42 @@ namespace UE::AIAssistant
 				(void)TestEqual(
 					TEXT("NewestKept"), Manager->GetEntryCount(TEXT("conv-2")), 1);
 				(void)TestTrue(TEXT("EvictionNotified"), Notified.Contains(TEXT("conv-1")));
+			});
+
+			It(TEXT("blocks an entry from restoring over an evicted entry that captured after it"),
+				[this]
+			{
+				// Eviction keeps the evicted entry's edit for good. conv-1 captured
+				// first but finished last, so its commit evicts conv-2's entry and
+				// conv-1 still has to be kept from restoring over that edit.
+				AddExpectedMessage(
+					TEXT("alone exceeds the"), ELogVerbosity::Warning,
+					EAutomationExpectedMessageFlags::Contains, 0);
+				if (!RecreateManagerWithZeroBudget())
+				{
+					return;
+				}
+				if (!TestTrue(TEXT("RejectedBegan"),
+					BeginCallSettingIntValue(TEXT("conv-1-call"), TEXT("conv-1"), 10)))
+				{
+					return;
+				}
+				if (!TestTrue(TEXT("EvictedBegan"),
+					BeginCallSettingIntValue(TEXT("conv-2-call"), TEXT("conv-2"), 20)))
+				{
+					return;
+				}
+				Manager->FinalizeToolCall(TEXT("conv-2-call"));
+				Manager->FinalizeToolCall(TEXT("conv-1-call"));
+				if (!TestEqual(TEXT("Evicted"), Manager->GetEntryCount(TEXT("conv-2")), 0))
+				{
+					return;
+				}
+
+				ExpectSingleOutcome(
+					Manager->UndoAllEntries(TEXT("conv-1")),
+					EAgentRecordRestoreOutcome::SkippedSuperseded);
+				TestEqual(TEXT("EvictedEditKept"), Object->IntValue, 20);
 			});
 		});
 

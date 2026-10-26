@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Containers/Set.h"
+#include "Containers/Map.h"
 #include "Editor/Transactor.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/UObjectArray.h"
@@ -136,8 +136,13 @@ private:
 	/** Buffer whose installs this tracker claims creations for. */
 	const UTransactor* OwningBuffer = nullptr;
 
-	/** Objects created while this tracker's buffer was installed. */
-	TSet<FWeakObjectPtr> CreatedObjects;
+	/**
+	 * Objects created while this tracker's buffer was installed, with the
+	 * capture sequence taken as each was created. Flushing happens later, after
+	 * other calls may have captured the same objects, so the sequence has to be
+	 * taken here.
+	 */
+	TMap<FWeakObjectPtr, uint64> CreatedObjects;
 
 	/** Whether the create listener is currently registered. */
 	bool bRegistered = false;
