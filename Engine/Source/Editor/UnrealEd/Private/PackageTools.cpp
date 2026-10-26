@@ -531,12 +531,21 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 
 			TArray<FWeakObjectPtr> ObjectsToLogRefsFor;
 
+			// Optimize by limiting max status updates. GetUserFacingLongPackageName can be relatively expensive to call when unloading thousands of packages.
+			const int32 NumPackagesToUnload = PackagesToUnload.Num();
+			constexpr int32 MaxStatusUpdates = 100;
+			const int32 StatusUpdateInterval = NumPackagesToUnload > MaxStatusUpdates ? NumPackagesToUnload / MaxStatusUpdates : 1;
+
 			// Now try to clean up assets in all packages to unload.
 			bool bScriptPackageWasUnloaded = false;
 			int32 PackageIndex = 0;
 			for (UPackage* PackageBeingUnloaded : PackagesToUnload)
 			{
-				GWarn->StatusUpdate(PackageIndex++, PackagesToUnload.Num(), FText::Format(NSLOCTEXT("UnrealEd", "Unloadingf", "Unloading {0}..."), FText::FromString(FAssetToolsModule::GetModule().Get().GetUserFacingLongPackageName(*PackageBeingUnloaded)) ) );
+				if (PackageIndex % StatusUpdateInterval == 0)
+				{
+					GWarn->StatusUpdate(PackageIndex, NumPackagesToUnload, FText::Format(NSLOCTEXT("UnrealEd", "Unloadingf", "Unloading {0}..."), FText::FromString(FAssetToolsModule::GetModule().Get().GetUserFacingLongPackageName(*PackageBeingUnloaded)) ) );
+				}
+				++PackageIndex;
 
 				if (UE::UnrealEd::PackageTools_Private::bFlushRenderingPerPackage)
 				{
