@@ -3,6 +3,7 @@
 #include "IO/IoDispatcherConfig.h"
 #include "Misc/CommandLine.h"
 #include "HAL/IConsoleManager.h"
+#include "Math/UnrealMathUtility.h"
 #include "Misc/Parse.h"
 
 #ifndef UE_PLATFORM_IO_DISPATCHER_ENABLED
@@ -130,6 +131,21 @@ static FAutoConsoleVariableRef CVar_IoDispatcherDecoderShutdownTimeoutSeconds(
 	GIoDispatcherDecoderShutdownTimeoutSeconds,
 	TEXT("Max time in seconds to wait for pending chunk block decode requests to complete at shutdown. Clamped to [1, 10].")
 );
+
+float GIoDispatcherChunkBlockPoolMultiplier = 1.5f;
+static FAutoConsoleVariableRef CVar_IoDispatcherChunkBlockPoolMultiplier(
+	TEXT("s.IoDispatcherChunkBlockPoolMultiplier"),
+	GIoDispatcherChunkBlockPoolMultiplier,
+	TEXT("Multiplier applied to s.IoDispatcherDecompressionWorkerCount to get the number of chunk block decode buffers (rounded up, at least 1). ")
+	TEXT("Values above 1 let more blocks be queued for decoding than there are decompression workers. Read when the platform I/O dispatcher is initialized.")
+);
+
+uint32 GetIoDispatcherChunkBlockPoolSize()
+{
+	// The chunk block decoder clamps its worker count to [1, 16], so don't size the pool for workers that will never run
+	const float WorkerCount = float(FMath::Clamp(GIoDispatcherDecompressionWorkerCount, 1, 16));
+	return uint32(FMath::Max(FMath::CeilToInt32(WorkerCount * GIoDispatcherChunkBlockPoolMultiplier), 1));
+}
 
 bool IsPlatformIoDispatcherEnabled()
 {
