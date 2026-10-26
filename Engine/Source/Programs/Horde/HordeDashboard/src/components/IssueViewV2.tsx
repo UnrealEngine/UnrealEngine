@@ -2165,12 +2165,25 @@ const IssueCommandBar: React.FC<{ openModify?: boolean, onModifyClose?: () => vo
 
    // build up triage owner list
    const triageOwnerText = issue.triageOwnerInfo?.name ? `Triage: ${issue.triageOwnerInfo.name}` : "Triage Owner";
-   const triageOwnerList: IContextualMenuItem[] = [{
+   const triageOwnerList: IContextualMenuItem[] = [];
+   if (issue.triageOwnerInfo?.id !== dashboard.userId) {
+      triageOwnerList.push({
+         key: 'triage_assign_me',
+         iconProps: { iconName: "Contact" },
+         text: 'Assign to Me',
+         onClick: () => {
+            backend.updateIssue(issue.id, { triageOwnerId: dashboard.userId })
+               .then(() => details.refresh(issue.id))
+               .catch(reason => console.error(reason));
+         }
+      });
+   }
+   triageOwnerList.push({
       key: 'triage_assign',
       iconProps: { iconName: "UserFollowed" },
       text: issue.triageOwnerInfo ? 'Change Triage Owner' : "Assign Triage Owner",
       onClick: () => { setTriageOwnerShown(true); }
-   }];
+   });
    if (issue.triageOwnerInfo) {
       triageOwnerList.push({
          key: 'triage_clear',
