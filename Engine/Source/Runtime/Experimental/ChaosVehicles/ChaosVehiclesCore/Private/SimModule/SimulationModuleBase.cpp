@@ -107,8 +107,7 @@ FPBDRigidClusteredParticleHandle* ISimulationModuleBase::GetClusterParticle(FClu
 
 	if (FClusterUnion* ClusterUnion = ClusterUnionManager.FindClusterUnion(CUI))
 	{
-		FPBDRigidClusteredParticleHandle* ClusterHandle = ClusterUnion->InternalCluster;
-		TArray<FPBDRigidParticleHandle*> Particles = ClusterUnion->ChildParticles;
+		const TArray<FPBDRigidParticleHandle*>& Particles = ClusterUnion->ChildParticles;
 
 		if (FPBDRigidParticleHandle* Particle = GetParticleFromUniqueIndex(ParticleIdx.Idx, Particles))
 		{
@@ -119,7 +118,7 @@ FPBDRigidClusteredParticleHandle* ISimulationModuleBase::GetClusterParticle(FClu
 	return CachedParticle;
 }
 
-FPBDRigidParticleHandle* ISimulationModuleBase::GetParticleFromUniqueIndex(int32 ParticleUniqueIdx, TArray<FPBDRigidParticleHandle*>& Particles)
+FPBDRigidParticleHandle* ISimulationModuleBase::GetParticleFromUniqueIndex(int32 ParticleUniqueIdx, const TArray<FPBDRigidParticleHandle*>& Particles)
 {
 	for (FPBDRigidParticleHandle* Particle : Particles)
 	{
