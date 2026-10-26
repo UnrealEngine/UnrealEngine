@@ -5,6 +5,7 @@
 #include "RHIResourceUtils.h"
 #include "Misc/AutomationTest.h"
 #include "Math/DoubleFloat.h"
+#include "RenderUtils.h"
 
 #if WITH_DEV_AUTOMATION_TESTS || WITH_EDITOR
 
@@ -37,9 +38,44 @@ public:
 	}
 };
 
+class FRayTracingOpacityMicromapTestbedBase : public FRayTracingTestbedBase
+{
+public:
+	FRayTracingOpacityMicromapTestbedBase(const FString& InName, const bool bInComplexTask)
+		: FRayTracingTestbedBase(InName, bInComplexTask)
+	{
+	}
+
+	virtual bool CanRunInEnvironment(const FString& TestParams, FString* OutReason, bool* OutWarn) const override
+	{
+		if (!FRayTracingTestbedBase::CanRunInEnvironment(TestParams, OutReason, OutWarn))
+		{
+			return false;
+		}
+
+		if (!AreOpacityMicromapsEnabled())
+		{
+			if (OutReason)
+			{
+				*OutReason = TEXT("Opacity micromaps are not enabled. They require a DXR 1.2 device and r.RayTracing.OpacityMicromaps.ProjectEnabled=1.");
+			}
+
+			if (OutWarn)
+			{
+				*OutWarn = false;
+			}
+
+			return false;
+		}
+
+		return true;
+	}
+};
+
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingTestbed, FRayTracingTestbedBase, "System.Renderer.RayTracing.BasicRayTracing", EAutomationTestFlags::EditorContext | EAutomationTestFlags::HighPriority | EAutomationTestFlags::EngineFilter)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingCopyAccelerationStructureCloneTest, FRayTracingTestbedBase, "System.Renderer.RayTracing.CopyAccelerationStructure.Clone", EAutomationTestFlags::EditorContext | EAutomationTestFlags::HighPriority | EAutomationTestFlags::EngineFilter)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingCopyAccelerationStructureCloneAndUpdateTest, FRayTracingTestbedBase, "System.Renderer.RayTracing.CopyAccelerationStructure.CloneAndUpdate", EAutomationTestFlags::EditorContext | EAutomationTestFlags::HighPriority | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingOpacityMicromapTest, FRayTracingOpacityMicromapTestbedBase, "System.Renderer.RayTracing.OpacityMicromaps", EAutomationTestFlags::EditorContext | EAutomationTestFlags::HighPriority | EAutomationTestFlags::EngineFilter)
 
 #if RHI_RAYTRACING
 
@@ -56,11 +92,48 @@ IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingCopyAccelerationStructureClon
 #include "RenderUtils.h"
 #include "RHIUtilities.h"
 #include "RayTracingGeometry.h"
+#include "DataDrivenShaderPlatformInfo.h"
+#include "OpacityMicromapCurve.h"
+#include "ShaderCompilerCore.h"
+#include "ShaderParameterStruct.h"
 
 BEGIN_SHADER_PARAMETER_STRUCT(FRayTracingTestbedBuildTLASPassParams, )
 	RDG_BUFFER_ACCESS(InstanceBuffer, ERHIAccess::SRVCompute)
 	RDG_BUFFER_ACCESS(HitGroupContributionsBuffer, ERHIAccess::SRVCompute)
 END_SHADER_PARAMETER_STRUCT()
+
+// Traces the test rays with inline ray tracing, writing the same occlusion results as FBasicOcclusionMainRGS.
+class FRayTracingTestbedInlineOcclusionCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FRayTracingTestbedInlineOcclusionCS)
+	SHADER_USE_PARAMETER_STRUCT(FRayTracingTestbedInlineOcclusionCS, FGlobalShader)
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_SRV(RaytracingAccelerationStructure, TLAS)
+		SHADER_PARAMETER_SRV(StructuredBuffer<FBasicRayData>, Rays)
+		SHADER_PARAMETER_UAV(RWStructuredBuffer<uint>, OcclusionOutput)
+		SHADER_PARAMETER(uint32, NumRays)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+
+		OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
+		OutEnvironment.CompilerFlags.Add(CFLAG_InlineRayTracing);
+
+		OutEnvironment.SetDefine(TEXT("INLINE_RAY_TRACING_THREAD_GROUP_SIZE_X"), ThreadGroupSizeX);
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsRayTracingEnabledForProject(Parameters.Platform);
+	}
+
+	// Inline ray tracing requires one wave per thread group and only supports wave32.
+	static constexpr uint32 ThreadGroupSizeX = 32;
+};
+IMPLEMENT_GLOBAL_SHADER(FRayTracingTestbedInlineOcclusionCS, "/Engine/Private/RayTracing/RayTracingTestbedInline.usf", "TestInlineOcclusionMainCS", SF_Compute);
 
 namespace UE::RayTracingTestbed
 {
@@ -95,6 +168,21 @@ namespace UE::RayTracingTestbed
 		// Grid with the same topology shifted to cover x in [-1, 0], so the expected hits and misses are swapped on the ray x coordinate
 		ShiftedGrid,
 	};
+
+	// D3D12_RAYTRACING_OPACITY_MICROMAP_STATE, which is also the 2-bit code of a micro-triangle in a 4-state micromap. 2-state micromaps keep the low bit.
+	enum class EOpacityMicromapState : uint8
+	{
+		Transparent = 0,
+		Opaque = 1,
+		UnknownTransparent = 2,
+		UnknownOpaque = 3,
+	};
+
+	// Special indices (D3D12_RAYTRACING_OPACITY_MICROMAP_SPECIAL_INDEX) classify a whole triangle without a micromap array: -1 is transparent, -2 opaque and so on.
+	static uint32 GetOpacityMicromapSpecialIndex(EOpacityMicromapState State)
+	{
+		return static_cast<uint32>(-(int32(State) + 1));
+	}
 
 	static FResources CreateResources(FRHICommandListImmediate& RHICmdList)
 	{
@@ -259,47 +347,54 @@ namespace UE::RayTracingTestbed
 		return bExpectedHits;
 	}
 
-	// Builds a TLAS with a single instance of Geometry, traces the test rays and validates the results.
-	// Shape selects the expected hits, it doesn't need to be the shape Geometry was created with (eg: after an update with different vertices).
-	// Primitive index and barycentrics are only meaningful for the single triangle shape.
-	static bool TraceAndValidate(FRHICommandListImmediate& RHICmdList, const FResources& Resources, FRHIRayTracingGeometry* Geometry, EGeometryShape Shape, TArray<FString>& OutErrors)
+	struct FTestScene
 	{
-		FBufferRHIRef OcclusionResultBuffer;
-		FUnorderedAccessViewRHIRef OcclusionResultBufferView;
+		FRayTracingSceneRHIRef SceneRHI;
+		FBufferRHIRef SceneBuffer;
+		FBufferRHIRef ScratchBuffer;
+		FShaderResourceViewRHIRef SceneView;
+	};
 
+	template<typename ResultType>
+	static FBufferRHIRef CreateResultBuffer(FRHICommandListImmediate& RHICmdList, const TCHAR* Name, uint32 NumResults, FUnorderedAccessViewRHIRef& OutResultBufferView)
+	{
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateStructured<ResultType>(Name, NumResults)
+			.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::UnorderedAccess)
+			.SetInitialState(ERHIAccess::UAVMask);
+
+		FBufferRHIRef ResultBuffer = RHICmdList.CreateBuffer(CreateDesc);
+		OutResultBufferView = RHICmdList.CreateUnorderedAccessView(ResultBuffer,
+			FRHIViewDesc::CreateBufferUAV()
+			.SetType(FRHIViewDesc::EBufferType::Structured)
+			.SetStride(sizeof(ResultType))
+			.SetNumElements(NumResults)
+		);
+
+		return ResultBuffer;
+	}
+
+	static TArray<bool> ReadOcclusionResults(FRHICommandListImmediate& RHICmdList, FRHIBuffer* OcclusionResultBuffer, uint32 NumResults)
+	{
+		const uint32* MappedResults = (const uint32*)RHICmdList.LockBuffer(OcclusionResultBuffer, 0, sizeof(uint32) * NumResults, RLM_ReadOnly);
+		check(MappedResults);
+
+		TArray<bool> bHits;
+		bHits.SetNumUninitialized(NumResults);
+
+		for (uint32 RayIndex = 0; RayIndex < NumResults; ++RayIndex)
 		{
-			const FRHIBufferCreateDesc CreateDesc =
-				FRHIBufferCreateDesc::CreateStructured<uint32>(TEXT("OcclusionResultBuffer"), NumRays)
-				.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::UnorderedAccess)
-				.SetInitialState(ERHIAccess::UAVMask);
-
-			OcclusionResultBuffer = RHICmdList.CreateBuffer(CreateDesc);
-			OcclusionResultBufferView = RHICmdList.CreateUnorderedAccessView(OcclusionResultBuffer,
-				FRHIViewDesc::CreateBufferUAV()
-				.SetType(FRHIViewDesc::EBufferType::Structured)
-				.SetStride(sizeof(uint32))
-				.SetNumElements(NumRays)
-			);
+			bHits[RayIndex] = MappedResults[RayIndex] != 0;
 		}
 
-		FBufferRHIRef IntersectionResultBuffer;
-		FUnorderedAccessViewRHIRef IntersectionResultBufferView;
+		RHICmdList.UnlockBuffer(OcclusionResultBuffer);
 
-		{
-			const FRHIBufferCreateDesc CreateDesc =
-				FRHIBufferCreateDesc::CreateStructured<FBasicRayTracingIntersectionResult>(TEXT("IntersectionResultBuffer"), NumRays)
-				.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::UnorderedAccess)
-				.SetInitialState(ERHIAccess::UAVMask);
+		return bHits;
+	}
 
-			IntersectionResultBuffer = RHICmdList.CreateBuffer(CreateDesc);
-			IntersectionResultBufferView = RHICmdList.CreateUnorderedAccessView(IntersectionResultBuffer,
-				FRHIViewDesc::CreateBufferUAV()
-				.SetType(FRHIViewDesc::EBufferType::Structured)
-				.SetStride(sizeof(FBasicRayTracingIntersectionResult))
-				.SetNumElements(NumRays)
-			);
-		}
-
+	// Builds a TLAS with a single instance of Geometry.
+	static FTestScene CreateAndBuildScene(FRHICommandListImmediate& RHICmdList, FRHIRayTracingGeometry* Geometry, ERayTracingInstanceFlags InstanceFlags)
+	{
 		static constexpr uint32 NumTransforms = 1;
 		static constexpr uint32 NumInstances = 1;
 
@@ -308,6 +403,7 @@ namespace UE::RayTracingTestbed
 		Instances[0].NumTransforms = NumTransforms;
 		Instances[0].Transforms = MakeArrayView(&FMatrix::Identity, 1);
 		Instances[0].InstanceContributionToHitGroupIndex = 0;
+		Instances[0].Flags = InstanceFlags;
 
 		FRayTracingInstanceBufferBuilder RayTracingInstanceBufferBuilder;
 		RayTracingInstanceBufferBuilder.Init(Instances, FVector::ZeroVector);
@@ -400,11 +496,35 @@ namespace UE::RayTracingTestbed
 
 		RHICmdList.Transition(FRHITransitionInfo(RayTracingSceneRHI.GetReference(), ERHIAccess::BVHWrite, ERHIAccess::BVHRead));
 
-		FShaderResourceViewInitializer RayTracingSceneViewInitializer(SceneBuffer, RayTracingSceneRHI, 0);
-		FShaderResourceViewRHIRef RayTracingSceneView = RHICmdList.CreateShaderResourceView(RayTracingSceneViewInitializer);
+		// Inline ray tracing reads the TLAS through a shader resource view of its buffer, which is tracked separately from the scene.
+		RHICmdList.Transition(FRHITransitionInfo(SceneBuffer, ERHIAccess::BVHWrite, ERHIAccess::BVHRead | ERHIAccess::SRVMask));
 
-		DispatchBasicOcclusionRays(RHICmdList, RayTracingSceneView, Geometry, Resources.RayBufferView, OcclusionResultBufferView, NumRays);
-		DispatchBasicIntersectionRays(RHICmdList, RayTracingSceneView, Geometry, Resources.RayBufferView, IntersectionResultBufferView, NumRays);
+		FShaderResourceViewInitializer RayTracingSceneViewInitializer(SceneBuffer, RayTracingSceneRHI, 0);
+
+		FTestScene Scene;
+		Scene.SceneRHI = RayTracingSceneRHI;
+		Scene.SceneBuffer = SceneBuffer;
+		Scene.ScratchBuffer = ScratchBuffer;
+		Scene.SceneView = RHICmdList.CreateShaderResourceView(RayTracingSceneViewInitializer);
+
+		return Scene;
+	}
+
+	// Builds a TLAS with a single instance of Geometry, traces the test rays and validates the results.
+	// Shape selects the expected hits, it doesn't need to be the shape Geometry was created with (eg: after an update with different vertices).
+	// Primitive index and barycentrics are only meaningful for the single triangle shape.
+	static bool TraceAndValidate(FRHICommandListImmediate& RHICmdList, const FResources& Resources, FRHIRayTracingGeometry* Geometry, EGeometryShape Shape, TArray<FString>& OutErrors)
+	{
+		FUnorderedAccessViewRHIRef OcclusionResultBufferView;
+		FBufferRHIRef OcclusionResultBuffer = CreateResultBuffer<uint32>(RHICmdList, TEXT("OcclusionResultBuffer"), NumRays, OcclusionResultBufferView);
+
+		FUnorderedAccessViewRHIRef IntersectionResultBufferView;
+		FBufferRHIRef IntersectionResultBuffer = CreateResultBuffer<FBasicRayTracingIntersectionResult>(RHICmdList, TEXT("IntersectionResultBuffer"), NumRays, IntersectionResultBufferView);
+
+		const FTestScene Scene = CreateAndBuildScene(RHICmdList, Geometry, ERayTracingInstanceFlags::None);
+
+		DispatchBasicOcclusionRays(RHICmdList, Scene.SceneView, Geometry, Resources.RayBufferView, OcclusionResultBufferView, NumRays);
+		DispatchBasicIntersectionRays(RHICmdList, Scene.SceneView, Geometry, Resources.RayBufferView, IntersectionResultBufferView, NumRays);
 
 		RHICmdList.SubmitAndBlockUntilGPUIdle();
 
@@ -423,16 +543,12 @@ namespace UE::RayTracingTestbed
 
 		// Read back and validate occlusion trace results
 		{
-			const uint32* MappedResults = (const uint32*)RHICmdList.LockBuffer(OcclusionResultBuffer, 0, sizeof(uint32) * NumRays, RLM_ReadOnly);
-			check(MappedResults);
+			const TArray<bool> bHits = ReadOcclusionResults(RHICmdList, OcclusionResultBuffer, NumRays);
 
 			for (uint32 RayIndex = 0; RayIndex < NumRays; ++RayIndex)
 			{
-				const bool bHit = MappedResults[RayIndex] != 0;
-				ExpectTrue(bHit == bExpectedHits[RayIndex], *FString::Printf(TEXT("occlusion ray %u is expected to %s"), RayIndex, bExpectedHits[RayIndex] ? TEXT("hit") : TEXT("miss")));
+				ExpectTrue(bHits[RayIndex] == bExpectedHits[RayIndex], *FString::Printf(TEXT("occlusion ray %u is expected to %s"), RayIndex, bExpectedHits[RayIndex] ? TEXT("hit") : TEXT("miss")));
 			}
-
-			RHICmdList.UnlockBuffer(OcclusionResultBuffer);
 		}
 
 		// Read back and validate intersection trace results
@@ -463,6 +579,20 @@ namespace UE::RayTracingTestbed
 		}
 
 		return OutErrors.Num() == NumErrorsBefore;
+	}
+
+	// Inline ray tracing counterpart of DispatchBasicOcclusionRays.
+	static void DispatchInlineOcclusionRays(FRHICommandListImmediate& RHICmdList, FRHIShaderResourceView* SceneView, FRHIShaderResourceView* RayBufferView, FRHIUnorderedAccessView* ResultView, uint32 NumTracedRays)
+	{
+		FRayTracingTestbedInlineOcclusionCS::FParameters Parameters;
+		Parameters.TLAS = SceneView;
+		Parameters.Rays = RayBufferView;
+		Parameters.OcclusionOutput = ResultView;
+		Parameters.NumRays = NumTracedRays;
+
+		TShaderMapRef<FRayTracingTestbedInlineOcclusionCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+		const FIntVector GroupCount(FMath::DivideAndRoundUp(NumTracedRays, FRayTracingTestbedInlineOcclusionCS::ThreadGroupSizeX), 1, 1);
+		FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, Parameters, GroupCount);
 	}
 
 	static void CloneGeometry(FRHICommandListImmediate& RHICmdList, FRHIRayTracingGeometry* Dst, FRHIRayTracingGeometry* Src)
@@ -545,6 +675,407 @@ namespace UE::RayTracingTestbed
 		{
 			OutErrors.Add(TEXT("Tracing the source failed after updating the clone."));
 			bPassed = false;
+		}
+
+		return bPassed;
+	}
+
+	enum class EOpacityMicromapPattern : uint8
+	{
+		// Parity of the lattice square that holds each micro-triangle: even squares are transparent, odd ones are not.
+		Checkerboard,
+
+		// Bit i of a fixed constant picks the state of micro-triangle i. A checkerboard can't see some wrong micro-triangle orders, such as two
+		// siblings swapped between squares of the same parity, this pattern can.
+		Scrambled,
+	};
+
+	struct FOpacityMicromapTestEntry
+	{
+		const TCHAR* Name;
+		EOpacityMicromapPattern Pattern;
+		uint16 SubdivisionLevel;
+		bool bTwoState;
+	};
+
+	// The micromaps of the test micromap array, in array order.
+	static constexpr FOpacityMicromapTestEntry OpacityMicromapTestEntries[] =
+	{
+		{ TEXT("L1_Checkerboard"),       EOpacityMicromapPattern::Checkerboard, 1, true },
+		{ TEXT("L2_Checkerboard"),       EOpacityMicromapPattern::Checkerboard, 2, true },
+		{ TEXT("L3_Checkerboard"),       EOpacityMicromapPattern::Checkerboard, 3, true },
+		{ TEXT("L4_Checkerboard"),       EOpacityMicromapPattern::Checkerboard, 4, true },
+		{ TEXT("L3_Scrambled"),          EOpacityMicromapPattern::Scrambled,    3, true },
+		{ TEXT("L3_Checkerboard4State"), EOpacityMicromapPattern::Checkerboard, 3, false },
+	};
+
+	struct FOpacityMicromapTestTriangle
+	{
+		const TCHAR* Name;
+
+		// Index into OpacityMicromapTestEntries, or INDEX_NONE to link the triangle to the special index of SpecialState.
+		int32 MicromapIndex;
+		EOpacityMicromapState SpecialState;
+
+		// Stores the triangle as (V1, V2, V0). The micro-triangle layout follows the stored vertex order, so the pattern must rotate with it.
+		bool bRotateVertices;
+	};
+
+	// One BLAS mixes special indices and micromap array entries, like a baked mesh whose uniform triangles get a special index.
+	static constexpr FOpacityMicromapTestTriangle OpacityMicromapTestTriangles[] =
+	{
+		{ TEXT("SpecialIndex_Transparent"),        INDEX_NONE, EOpacityMicromapState::Transparent,        false },
+		{ TEXT("SpecialIndex_Opaque"),             INDEX_NONE, EOpacityMicromapState::Opaque,             false },
+		{ TEXT("SpecialIndex_UnknownTransparent"), INDEX_NONE, EOpacityMicromapState::UnknownTransparent, false },
+		{ TEXT("SpecialIndex_UnknownOpaque"),      INDEX_NONE, EOpacityMicromapState::UnknownOpaque,      false },
+		{ TEXT("L1_Checkerboard"),                 0,          EOpacityMicromapState::Transparent,        false },
+		{ TEXT("L2_Checkerboard"),                 1,          EOpacityMicromapState::Transparent,        false },
+		{ TEXT("L3_Checkerboard"),                 2,          EOpacityMicromapState::Transparent,        false },
+		{ TEXT("L4_Checkerboard"),                 3,          EOpacityMicromapState::Transparent,        false },
+		{ TEXT("L3_Scrambled"),                    4,          EOpacityMicromapState::Transparent,        false },
+		{ TEXT("L3_Checkerboard4State"),           5,          EOpacityMicromapState::Transparent,        false },
+		{ TEXT("L3_Checkerboard_Rotated"),         2,          EOpacityMicromapState::Transparent,        true },
+	};
+
+	static constexpr uint32 NumOpacityMicromapTestTriangles = UE_ARRAY_COUNT(OpacityMicromapTestTriangles);
+
+	static EOpacityMicromapState GetMicroTriangleState(const FOpacityMicromapTestEntry& Entry, uint32 MicroTriangleIndex)
+	{
+		if (Entry.Pattern == EOpacityMicromapPattern::Scrambled)
+		{
+			constexpr uint64 ScrambledBits = 0x9E3779B97F4A7C15ull;
+			return ((ScrambledBits >> (MicroTriangleIndex % 64)) & 1) != 0 ? EOpacityMicromapState::Opaque : EOpacityMicromapState::Transparent;
+		}
+
+		// The tripled centroid of a micro-triangle is strictly inside one lattice square, scaled by 3.
+		const UE::OpacityMicromap::FMicroTriangleCorners MicroTriangle = UE::OpacityMicromap::GetMicroTriangleCorners(MicroTriangleIndex, Entry.SubdivisionLevel);
+		const FIntPoint TripledCentroid = MicroTriangle.Corners[0] + MicroTriangle.Corners[1] + MicroTriangle.Corners[2];
+		const bool bOddSquare = ((TripledCentroid.X / 3 + TripledCentroid.Y / 3) & 1) != 0;
+
+		if (!bOddSquare)
+		{
+			return EOpacityMicromapState::Transparent;
+		}
+
+		if (Entry.bTwoState)
+		{
+			return EOpacityMicromapState::Opaque;
+		}
+
+		// Cycle through the other states so that every 2-bit code appears in the 4-state micromap.
+		static constexpr EOpacityMicromapState NonTransparentStates[] = { EOpacityMicromapState::Opaque, EOpacityMicromapState::UnknownTransparent, EOpacityMicromapState::UnknownOpaque };
+		return NonTransparentStates[MicroTriangleIndex % UE_ARRAY_COUNT(NonTransparentStates)];
+	}
+
+	// Packs one micromap in the DXR OC1 format: micro-triangles in curve order, 1 or 2 bits each, least significant bits first.
+	static void PackMicromap(const FOpacityMicromapTestEntry& Entry, TArray<uint8>& OutData)
+	{
+		const uint32 BitsPerMicroTriangle = Entry.bTwoState ? 1 : 2;
+		const uint32 StateMask = (1u << BitsPerMicroTriangle) - 1;
+		const uint32 NumMicroTriangles = UE::OpacityMicromap::GetNumMicroTriangles(Entry.SubdivisionLevel);
+
+		const int32 FirstByte = OutData.Num();
+		OutData.AddZeroed(FMath::DivideAndRoundUp(NumMicroTriangles * BitsPerMicroTriangle, 8u));
+
+		for (uint32 MicroTriangleIndex = 0; MicroTriangleIndex < NumMicroTriangles; ++MicroTriangleIndex)
+		{
+			const uint32 Bit = MicroTriangleIndex * BitsPerMicroTriangle;
+			const uint32 Code = uint32(GetMicroTriangleState(Entry, MicroTriangleIndex)) & StateMask;
+			OutData[FirstByte + Bit / 8] |= uint8(Code << (Bit % 8));
+		}
+	}
+
+	struct FOpacityMicromapTestRay
+	{
+		uint32 TriangleIndex;
+
+		// Micro-triangle the ray aims at, 0 for a special index triangle.
+		uint32 MicroTriangleIndex;
+
+		bool bExpectedHit;
+	};
+
+	struct FOpacityMicromapTestResources
+	{
+		FBufferRHIRef VertexBuffer;
+		FBufferRHIRef IndexBuffer;
+		FBufferRHIRef MicromapIndexBuffer;
+
+		FBufferRHIRef MicromapInputBuffer;
+		FOpacityMicromapArrayRHIRef MicromapArray;
+
+		FBufferRHIRef RayBuffer;
+		FShaderResourceViewRHIRef RayBufferView;
+		TArray<FOpacityMicromapTestRay> Rays;
+	};
+
+	static FOpacityMicromapTestResources CreateOpacityMicromapTestResources(FRHICommandListImmediate& RHICmdList)
+	{
+		FOpacityMicromapTestResources Resources;
+
+		TArray<uint8> MicromapData;
+		TArray<FRHIOpacityMicromapDesc> MicromapDescs;
+		FRHIOpacityMicromapArrayDesc MicromapArrayDesc;
+		MicromapArrayDesc.DebugName = FDebugName(FName("RayTracingTestbedOpacityMicromapArray"));
+
+		for (const FOpacityMicromapTestEntry& Entry : OpacityMicromapTestEntries)
+		{
+			const ERHIOpacityMicromapFormat Format = Entry.bTwoState ? ERHIOpacityMicromapFormat::TwoState : ERHIOpacityMicromapFormat::FourState;
+
+			FRHIOpacityMicromapDesc& MicromapDesc = MicromapDescs.AddDefaulted_GetRef();
+			MicromapDesc.ByteOffset = uint32(MicromapData.Num());
+			MicromapDesc.SubdivisionLevel = Entry.SubdivisionLevel;
+			MicromapDesc.Format = Format;
+
+			PackMicromap(Entry, MicromapData);
+
+			FRHIOpacityMicromapHistogramEntry* HistogramEntry = MicromapArrayDesc.HistogramDesc.FindByPredicate(
+				[&Entry, Format](const FRHIOpacityMicromapHistogramEntry& Candidate)
+				{
+					return Candidate.SubdivisionLevel == Entry.SubdivisionLevel && Candidate.Format == Format;
+				});
+
+			if (HistogramEntry == nullptr)
+			{
+				HistogramEntry = &MicromapArrayDesc.HistogramDesc.AddDefaulted_GetRef();
+				HistogramEntry->SubdivisionLevel = Entry.SubdivisionLevel;
+				HistogramEntry->Format = Format;
+			}
+
+			++HistogramEntry->Num;
+		}
+
+		Resources.MicromapArray = RHICmdList.CreateOpacityMicromapArray(MicromapArrayDesc);
+		Resources.MicromapInputBuffer = UE::RHIResourceUtils::CreateBufferFromArray(RHICmdList, TEXT("RayTracingTestbedOpacityMicromapInput"), EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource, ERHIAccess::SRVMask, MakeConstArrayView(MicromapData));
+
+		{
+			FRHIOpacityMicromapBuildParams BuildParams;
+			BuildParams.MicromapArray = Resources.MicromapArray;
+			BuildParams.InputBuffer = Resources.MicromapInputBuffer;
+			BuildParams.Descs = MicromapDescs;
+
+			const uint64 BuildScratchSize = Resources.MicromapArray->GetSizeInfo().BuildScratchSize;
+			::RayTracing::BuildAccelerationStructures(RHICmdList, MakeConstArrayView(&BuildParams, 1), MakeConstArrayView(&BuildScratchSize, 1));
+		}
+
+		// Each triangle is a copy of (0,0,0) (1,0,0) (0,1,0), offset along x so that no ray can reach another triangle.
+		TArray<FVector3f> Positions;
+		TArray<uint16> Indices;
+		TArray<uint32> MicromapIndices;
+		TArray<FBasicRayTracingRay> RayData;
+
+		for (uint32 TriangleIndex = 0; TriangleIndex < NumOpacityMicromapTestTriangles; ++TriangleIndex)
+		{
+			const FOpacityMicromapTestTriangle& Triangle = OpacityMicromapTestTriangles[TriangleIndex];
+
+			const FVector3f Offset(2.0f * float(TriangleIndex), 0.0f, 0.0f);
+			const FVector3f Corners[3] = { Offset, Offset + FVector3f(1.0f, 0.0f, 0.0f), Offset + FVector3f(0.0f, 1.0f, 0.0f) };
+			const FVector3f StoredVertices[3] =
+			{
+				Corners[Triangle.bRotateVertices ? 1 : 0],
+				Corners[Triangle.bRotateVertices ? 2 : 1],
+				Corners[Triangle.bRotateVertices ? 0 : 2],
+			};
+
+			for (const FVector3f& Vertex : StoredVertices)
+			{
+				Indices.Add(uint16(Positions.Num()));
+				Positions.Add(Vertex);
+			}
+
+			// Barycentrics (U, V) are the weights of the second and third stored vertices, as in the micromap layout.
+			auto AddRay = [&RayData, &Resources, &StoredVertices, TriangleIndex](float U, float V, uint32 MicroTriangleIndex, bool bExpectedHit)
+			{
+				const FVector3f Target = StoredVertices[0] + U * (StoredVertices[1] - StoredVertices[0]) + V * (StoredVertices[2] - StoredVertices[0]);
+				RayData.Add(FBasicRayTracingRay{ { Target.X, Target.Y, -1.0f }, 0xFFFFFFFF, { 0.0f, 0.0f, 1.0f }, 100000.0f });
+				Resources.Rays.Add(FOpacityMicromapTestRay{ TriangleIndex, MicroTriangleIndex, bExpectedHit });
+			};
+
+			// The test shaders force opaque rays, which makes unknown micro-triangles opaque, so only transparent ones are expected to miss.
+			if (Triangle.MicromapIndex == INDEX_NONE)
+			{
+				MicromapIndices.Add(GetOpacityMicromapSpecialIndex(Triangle.SpecialState));
+				AddRay(1.0f / 3.0f, 1.0f / 3.0f, 0, Triangle.SpecialState != EOpacityMicromapState::Transparent);
+				continue;
+			}
+
+			MicromapIndices.Add(uint32(Triangle.MicromapIndex));
+
+			const FOpacityMicromapTestEntry& Entry = OpacityMicromapTestEntries[Triangle.MicromapIndex];
+			const float TripledLatticeScale = 1.0f / float(3 << Entry.SubdivisionLevel);
+
+			for (uint32 MicroTriangleIndex = 0; MicroTriangleIndex < UE::OpacityMicromap::GetNumMicroTriangles(Entry.SubdivisionLevel); ++MicroTriangleIndex)
+			{
+				const UE::OpacityMicromap::FMicroTriangleCorners MicroTriangle = UE::OpacityMicromap::GetMicroTriangleCorners(MicroTriangleIndex, Entry.SubdivisionLevel);
+				const FIntPoint TripledCentroid = MicroTriangle.Corners[0] + MicroTriangle.Corners[1] + MicroTriangle.Corners[2];
+
+				AddRay(TripledCentroid.X * TripledLatticeScale, TripledCentroid.Y * TripledLatticeScale, MicroTriangleIndex, GetMicroTriangleState(Entry, MicroTriangleIndex) != EOpacityMicromapState::Transparent);
+			}
+		}
+
+		Resources.VertexBuffer = UE::RHIResourceUtils::CreateVertexBufferFromArray(RHICmdList, TEXT("RayTracingTestbedOpacityMicromapVB"), EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource, MakeConstArrayView(Positions));
+		Resources.IndexBuffer = UE::RHIResourceUtils::CreateIndexBufferFromArray(RHICmdList, TEXT("RayTracingTestbedOpacityMicromapIB"), EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource, MakeConstArrayView(Indices));
+		Resources.MicromapIndexBuffer = UE::RHIResourceUtils::CreateIndexBufferFromArray(RHICmdList, TEXT("RayTracingTestbedOpacityMicromapIndices"), EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource, MakeConstArrayView(MicromapIndices));
+
+		Resources.RayBuffer = UE::RHIResourceUtils::CreateBufferFromArray(RHICmdList, TEXT("RayTracingTestbedOpacityMicromapRays"), BUF_Static | BUF_ShaderResource | BUF_StructuredBuffer, ERHIAccess::SRVMask, MakeConstArrayView(RayData));
+		Resources.RayBufferView = RHICmdList.CreateShaderResourceView(Resources.RayBuffer,
+			FRHIViewDesc::CreateBufferSRV()
+			.SetType(FRHIViewDesc::EBufferType::Structured)
+			.SetStride(sizeof(FBasicRayTracingRay))
+			.SetNumElements(RayData.Num())
+		);
+
+		return Resources;
+	}
+
+	static FRayTracingGeometryRHIRef CreateAndBuildOpacityMicromapTestGeometry(FRHICommandListImmediate& RHICmdList, const FOpacityMicromapTestResources& Resources, bool bForceOpaqueSegment)
+	{
+		FRayTracingGeometryInitializer GeometryInitializer;
+		GeometryInitializer.DebugName = bForceOpaqueSegment ? FName("DebugOpacityMicromapsForceOpaque") : FName("DebugOpacityMicromaps");
+		GeometryInitializer.IndexBuffer = Resources.IndexBuffer;
+		GeometryInitializer.IndexBufferStride = sizeof(uint16);
+		GeometryInitializer.GeometryType = RTGT_Triangles;
+		GeometryInitializer.bFastBuild = false;
+
+		FRayTracingGeometrySegment Segment;
+		Segment.VertexBuffer = Resources.VertexBuffer;
+		Segment.NumPrimitives = NumOpacityMicromapTestTriangles;
+		Segment.MaxVertices = 3 * NumOpacityMicromapTestTriangles;
+		Segment.bForceOpaque = bForceOpaqueSegment;
+		GeometryInitializer.Segments.Add(Segment);
+		GeometryInitializer.TotalPrimitiveCount = Segment.NumPrimitives;
+
+		FRHIRayTracingGeometryOpacityMicromapLink OpacityMicromapLink;
+		OpacityMicromapLink.MicromapArray = Resources.MicromapArray;
+		OpacityMicromapLink.IndexBuffer = Resources.MicromapIndexBuffer;
+		OpacityMicromapLink.IndexFormat = ERHIOpacityMicromapIndexFormat::Uint32;
+		OpacityMicromapLink.BaseLocation = 0;
+		GeometryInitializer.SegmentsOpacityMicromaps.Add(OpacityMicromapLink);
+
+		FRayTracingGeometryRHIRef Geometry = RHICmdList.CreateRayTracingGeometry(GeometryInitializer);
+
+		BuildGeometry(RHICmdList, Geometry, EAccelerationStructureBuildMode::Build);
+
+		return Geometry;
+	}
+
+	enum class EOpacityMicromapTracePath : uint8
+	{
+		RayGen,
+		Inline,
+	};
+
+	// Reports one error per triangle with wrong rays rather than per ray, so that a broken layout stays readable.
+	static bool TraceOpacityMicromapTestAndValidate(
+		FRHICommandListImmediate& RHICmdList,
+		const FOpacityMicromapTestResources& Resources,
+		FRHIRayTracingGeometry* Geometry,
+		EOpacityMicromapTracePath TracePath,
+		ERayTracingInstanceFlags InstanceFlags,
+		const FString& VariantName,
+		TArray<FString>& OutErrors)
+	{
+		const uint32 NumTestRays = Resources.Rays.Num();
+
+		FUnorderedAccessViewRHIRef OcclusionResultBufferView;
+		FBufferRHIRef OcclusionResultBuffer = CreateResultBuffer<uint32>(RHICmdList, TEXT("OpacityMicromapOcclusionResultBuffer"), NumTestRays, OcclusionResultBufferView);
+
+		const FTestScene Scene = CreateAndBuildScene(RHICmdList, Geometry, InstanceFlags);
+
+		if (TracePath == EOpacityMicromapTracePath::RayGen)
+		{
+			DispatchBasicOcclusionRays(RHICmdList, Scene.SceneView, Geometry, Resources.RayBufferView, OcclusionResultBufferView, NumTestRays);
+		}
+		else
+		{
+			DispatchInlineOcclusionRays(RHICmdList, Scene.SceneView, Resources.RayBufferView, OcclusionResultBufferView, NumTestRays);
+		}
+
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
+
+		const TArray<bool> bHits = ReadOcclusionResults(RHICmdList, OcclusionResultBuffer, NumTestRays);
+
+		struct FTriangleResult
+		{
+			uint32 NumRays = 0;
+			uint32 NumWrongRays = 0;
+			int32 FirstWrongRay = INDEX_NONE;
+		};
+
+		TArray<FTriangleResult> TriangleResults;
+		TriangleResults.SetNum(NumOpacityMicromapTestTriangles);
+
+		for (uint32 RayIndex = 0; RayIndex < NumTestRays; ++RayIndex)
+		{
+			const FOpacityMicromapTestRay& Ray = Resources.Rays[RayIndex];
+			FTriangleResult& TriangleResult = TriangleResults[Ray.TriangleIndex];
+			++TriangleResult.NumRays;
+
+			if (bHits[RayIndex] != Ray.bExpectedHit)
+			{
+				++TriangleResult.NumWrongRays;
+				if (TriangleResult.FirstWrongRay == INDEX_NONE)
+				{
+					TriangleResult.FirstWrongRay = RayIndex;
+				}
+			}
+		}
+
+		bool bPassed = true;
+
+		for (uint32 TriangleIndex = 0; TriangleIndex < NumOpacityMicromapTestTriangles; ++TriangleIndex)
+		{
+			const FTriangleResult& TriangleResult = TriangleResults[TriangleIndex];
+			if (TriangleResult.NumWrongRays > 0)
+			{
+				const FOpacityMicromapTestRay& FirstWrongRay = Resources.Rays[TriangleResult.FirstWrongRay];
+				OutErrors.Add(FString::Printf(TEXT("%s [%s]: %u/%u rays wrong (first: micro-triangle %u is expected to %s)"),
+					OpacityMicromapTestTriangles[TriangleIndex].Name, *VariantName, TriangleResult.NumWrongRays, TriangleResult.NumRays,
+					FirstWrongRay.MicroTriangleIndex, FirstWrongRay.bExpectedHit ? TEXT("hit") : TEXT("miss")));
+				bPassed = false;
+			}
+		}
+
+		return bPassed;
+	}
+
+	static bool RunOpacityMicromap_RenderThread(TArray<FString>& OutErrors, TArray<FString>& OutInfo)
+	{
+		check(IsInRenderingThread());
+
+		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
+		const FOpacityMicromapTestResources Resources = CreateOpacityMicromapTestResources(RHICmdList);
+
+		TArray<EOpacityMicromapTracePath, TInlineAllocator<2>> TracePaths = { EOpacityMicromapTracePath::RayGen };
+		if (GRHIGlobals.RayTracing.SupportsInlineRayTracing)
+		{
+			TracePaths.Add(EOpacityMicromapTracePath::Inline);
+		}
+		else
+		{
+			OutInfo.Add(TEXT("The RHI does not support inline ray tracing, only the ray generation shader path is tested."));
+		}
+
+		bool bPassed = true;
+
+		for (bool bForceOpaqueSegment : { false, true })
+		{
+			FRayTracingGeometryRHIRef Geometry = CreateAndBuildOpacityMicromapTestGeometry(RHICmdList, Resources, bForceOpaqueSegment);
+
+			for (ERayTracingInstanceFlags InstanceFlags : { ERayTracingInstanceFlags::None, ERayTracingInstanceFlags::ForceOpaque })
+			{
+				const bool bForceOpaqueInstance = InstanceFlags == ERayTracingInstanceFlags::ForceOpaque;
+				const TCHAR* ForceOpaqueName = bForceOpaqueSegment
+					? (bForceOpaqueInstance ? TEXT("Segment+Instance") : TEXT("Segment"))
+					: (bForceOpaqueInstance ? TEXT("Instance") : TEXT("None"));
+
+				for (EOpacityMicromapTracePath TracePath : TracePaths)
+				{
+					const FString VariantName = FString::Printf(TEXT("%s, ForceOpaque=%s"), TracePath == EOpacityMicromapTracePath::RayGen ? TEXT("RayGen") : TEXT("Inline"), ForceOpaqueName);
+					bPassed &= TraceOpacityMicromapTestAndValidate(RHICmdList, Resources, Geometry, TracePath, InstanceFlags, VariantName, OutErrors);
+				}
+			}
 		}
 
 		return bPassed;
@@ -664,8 +1195,16 @@ bool FRayTracingCopyAccelerationStructureCloneAndUpdateTest::RunTest(const FStri
 		});
 }
 
+// HINT: Automation RunTest System.Renderer.RayTracing.OpacityMicromaps
+bool FRayTracingOpacityMicromapTest::RunTest(const FString& Parameters)
+{
+	return UE::RayTracingTestbed::RunOnRenderThread(*this, [](TArray<FString>& OutErrors, TArray<FString>& OutInfo)
+		{
+			return UE::RayTracingTestbed::RunOpacityMicromap_RenderThread(OutErrors, OutInfo);
+		});
+}
 
-#else // RHI_RAYTRACING
+#else // !RHI_RAYTRACING
 
 bool FRayTracingTestbed::RunTest(const FString& Parameters)
 {
@@ -683,6 +1222,11 @@ bool FRayTracingCopyAccelerationStructureCloneAndUpdateTest::RunTest(const FStri
 	return true;
 }
 
-#endif // RHI_RAYTRACING
+bool FRayTracingOpacityMicromapTest::RunTest(const FString& Parameters)
+{
+	return true;
+}
+
+#endif // !RHI_RAYTRACING
 
 #endif //WITH_DEV_AUTOMATION_TESTS

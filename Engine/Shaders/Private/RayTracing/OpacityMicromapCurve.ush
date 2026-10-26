@@ -1,0 +1,68 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+// Layout of micro-triangles inside an opacity micromap (space-filling curve).
+// Each subdivision level splits a triangle (A, B, C) into four children visited in this order:
+//   0: (A, mAB, mAC)    the child nearest A
+//   1: (mAC, mBC, mAB)  the middle child, winding flipped
+//   2: (mAB, B, mBC)    the child nearest B
+//   3: (mBC, mAC, C)    the child nearest C, winding flipped
+// with the base triangle labelled (V0, V1, V2). Coordinates are barycentric (u, v), the weights of V1 and V2,
+// kept on an integer lattice of 2^Level steps so midpoints stay exact.
+// Must match OpacityMicromapCurve.h in the RenderCore module.
+
+struct FOpacityMicromapMicroTriangle
+{
+	float2 UV0;
+	float2 UV1;
+	float2 UV2;
+};
+
+FOpacityMicromapMicroTriangle GetOpacityMicromapMicroTriangle(uint MicroTriangleIndex, uint SubdivisionLevel)
+{
+	const int LatticeSize = int(1u << SubdivisionLevel);
+
+	int2 A = int2(0, 0);
+	int2 B = int2(LatticeSize, 0);
+	int2 C = int2(0, LatticeSize);
+
+	for (uint Level = 0; Level < SubdivisionLevel; ++Level)
+	{
+		const uint Digit = (MicroTriangleIndex >> (2 * (SubdivisionLevel - 1 - Level))) & 3;
+
+		const int2 MidAB = (A + B) / 2;
+		const int2 MidBC = (B + C) / 2;
+		const int2 MidAC = (A + C) / 2;
+
+		if (Digit == 0)
+		{
+			B = MidAB;
+			C = MidAC;
+		}
+		else if (Digit == 1)
+		{
+			A = MidAC;
+			B = MidBC;
+			C = MidAB;
+		}
+		else if (Digit == 2)
+		{
+			A = MidAB;
+			C = MidBC;
+		}
+		else
+		{
+			A = MidBC;
+			B = MidAC;
+		}
+	}
+
+	const float InvLatticeSize = 1.0f / float(LatticeSize);
+
+	FOpacityMicromapMicroTriangle Result;
+	Result.UV0 = float2(A) * InvLatticeSize;
+	Result.UV1 = float2(B) * InvLatticeSize;
+	Result.UV2 = float2(C) * InvLatticeSize;
+	return Result;
+}
