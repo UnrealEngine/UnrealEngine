@@ -11,6 +11,7 @@
 #include "WorldTickDriver.h"
 #endif
 
+#include "Algo/AnyOf.h"
 #include "Compression/lz4.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/ScopeExit.h"
@@ -20,6 +21,7 @@
 #include "VersePredictsLogging.h"
 #include "VersePredictsModuleHooks.h"
 #include "VersePredictsSerialization.h"
+#include "VersePredictsTestHooks.h"
 
 #if !WITH_ENGINE
 #include "VersePredictsTesting.h"
@@ -294,7 +296,21 @@ void FVersePredictsReplication::ServerMakeOutgoingPayload(FOutgoingPayload& Payl
 	{
 		PREDICTS_LOG(Verbose, FVersePredictsNode::Server(), "no data to send to %ls; skipping",
 			*DebugStr(Payload.Node));
+		return;
 	}
+
+#if !UE_BUILD_SHIPPING
+	// Only a payload with a main chunk counts, because that is what the client counts. Field writes travel only in the main chunk, so an
+	// OOB-only payload carries nothing a test could wait on.
+	if (FClientInfo* Client = AllClients.Find(Payload.Node); Client && Client->Connection.IsValid() && !Payload.Chunk.Data.IsEmpty())
+	{
+		const int32 PayloadIndex = ++Client->Connection->PayloadsBuiltCount;
+		if (VersePredictsTest::ServerOnPayloadBuilt.IsBound())
+		{
+			VersePredictsTest::ServerOnPayloadBuilt.Broadcast(Client->Player.Get(), PayloadIndex);
+		}
+	}
+#endif
 }
 
 void FVersePredictsReplication::ServerRemoveStaleClients()
@@ -738,6 +754,15 @@ void AVersePredictsClientConnection::TryAdvancePayloadQueue()
 			Compressed.Data = MoveTemp(QueuedCompressedPayloads[0]);
 			QueuedCompressedPayloads.RemoveAt(0);
 
+#if !UE_BUILD_SHIPPING
+			// Counted here rather than per apply. A main chunk arrives as one non-empty payload, but every packet with no main-chunk data, such as
+			// one carrying only OOB data, also queues an empty one, and a retried payload is applied later without being taken off the queue again.
+			if (!Compressed.Data.IsEmpty())
+			{
+				++PayloadsAppliedCount;
+			}
+#endif
+
 			CurrentPayload.Data = DecompressPayload(Compressed);
 			CurrentPayload.Pos = 0;
 
@@ -842,6 +867,11 @@ void AVersePredictsClientConnection::ApplyPendingClientUpdateTo(FRepContext& Rep
 {
 	PREDICTS_LOG_SCOPE(Verbose, NodeID(), "ApplyPendingClientUpdate");
 
+#if !UE_BUILD_SHIPPING
+	TArray<FVersePredictsID> AppliedObjects;
+	AppliedObjects.Reserve(PendingClientUpdate.AllPredictsVars.Num());
+#endif
+
 	for (auto& [SelfID, PendingVars] : PendingClientUpdate.AllPredictsVars)
 	{
 		PREDICTS_LOG_SCOPE(VeryVerbose, NodeID(), "commit fields of %ls", *DebugStr(SelfID));
@@ -861,6 +891,7 @@ void AVersePredictsClientConnection::ApplyPendingClientUpdateTo(FRepContext& Rep
 		}
 
 		int32 FieldIndex = 0;
+		[[maybe_unused]] bool bWroteAnyField = false;
 		for (auto& [FieldName, SrcRef] : PendingVars)
 		{
 			check(SrcRef.IsValid());
@@ -887,7 +918,17 @@ void AVersePredictsClientConnection::ApplyPendingClientUpdateTo(FRepContext& Rep
 
 			PREDICTS_LOG(VeryVerbose, NodeID(), "commit `%s`", *FieldName);
 			DestRef.Prop->CopyCompleteValue(DestRef.Data, SrcRef.Data);
+			bWroteAnyField = true;
 		}
+
+#if !UE_BUILD_SHIPPING
+		// A field a listener claimed was received too; the listener writes it itself.
+		const bool bAnyClaimed = Algo::AnyOf(ReceivedFields, [](const FPredictsReceivedField& Field) { return Field.bClaimed; });
+		if (bWroteAnyField || bAnyClaimed)
+		{
+			AppliedObjects.Add(SelfID);
+		}
+#endif
 
 		for (auto& [_, SrcRef] : PendingVars)
 		{
@@ -925,6 +966,13 @@ void AVersePredictsClientConnection::ApplyPendingClientUpdateTo(FRepContext& Rep
 
 	check(RepContext.ClientOnFuncCellsApplied);
 	RepContext.ClientOnFuncCellsApplied(PendingClientUpdate.PendingFuncCells);
+
+#if !UE_BUILD_SHIPPING
+	if (VersePredictsTest::ClientOnPayloadApplied.IsBound())
+	{
+		VersePredictsTest::ClientOnPayloadApplied.Broadcast(VersePredictsTest::FPayloadApplied{AppliedObjects, PayloadsAppliedCount, GetWorld(), NodeID()});
+	}
+#endif
 }
 
 void AVersePredictsClientConnection::Server_OnClientConnectionReady_Implementation()

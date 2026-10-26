@@ -168,4 +168,13 @@ private:
 #if WITH_ENGINE
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 #endif
+
+#if !UE_BUILD_SHIPPING
+	friend FVersePredictsReplication;
+
+	// Payload index passed to the VersePredictsTest::ServerOnPayloadBuilt delegate. Counts payloads with a main chunk, as the client does.
+	int32 PayloadsBuiltCount{0};
+	// Payload index passed to the VersePredictsTest::ClientOnPayloadApplied delegate. Counts payloads with a main chunk, as the server does.
+	int32 PayloadsAppliedCount{0};
+#endif
 };

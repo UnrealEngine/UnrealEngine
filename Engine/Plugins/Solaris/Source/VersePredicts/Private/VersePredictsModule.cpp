@@ -6,6 +6,7 @@
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "Containers/SparseArray.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
 #include "Hash/CityHash.h"
 #include "Misc/PackageName.h"
 #include "Misc/PathViews.h"
@@ -28,6 +29,7 @@
 #include "VersePredictsLogging.h"
 #include "VersePredictsModuleHooks.h"
 #include "VersePredictsReplication.h"
+#include "VersePredictsTestHooks.h"
 #include "VerseStm.h"
 #include "VerseVM/VVMGlobalHeapCensusRoot.h"
 #include "VerseVM/VVMRuntimeError.h"
@@ -57,6 +59,14 @@ static IVersePredictsModule* GVersePredictsModule;
 
 FServerOnPredictsClientRuntimeErrorReport IVersePredictsModule::ServerOnPredictsClientRuntimeErrorReport;
 FClientOnPredictsFieldsReceived IVersePredictsModule::ClientOnFieldsReceived;
+
+#if !UE_BUILD_SHIPPING
+namespace VersePredictsTest
+{
+	FClientOnPayloadApplied ClientOnPayloadApplied;
+	FServerOnPayloadBuilt ServerOnPayloadBuilt;
+}
+#endif
 
 template <typename KeyType, typename ValueType>
 using TWeakObjMap = TMap<TWeakObjectPtr<KeyType>,
@@ -3148,7 +3158,7 @@ void PredictsHooks::RemoveStaleClients(VersePredictsNet::FNodeSet DeadNodes)
 		Module._Server->UnlinkDeadClients(DeadNodes);
 	}
 
-	DeadNodes.ForEach([&](FVersePredictsNode Node) {
+	DeadNodes.ForEach([&Module](FVersePredictsNode Node) {
 		if (IVersePredictsModule::FClientState*& Client = Module._Clients.Get(Node))
 		{
 			delete Client;
