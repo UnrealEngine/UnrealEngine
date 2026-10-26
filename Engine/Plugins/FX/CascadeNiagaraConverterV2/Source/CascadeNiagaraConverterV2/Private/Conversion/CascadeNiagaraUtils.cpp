@@ -25,7 +25,8 @@ namespace CascadeConv::Utils
 
 	UCascadeConvScriptInput* RotateByEmitterRotation(UCascadeConvScriptInput* Input, const UParticleModuleRequired* Required)
 	{
-		if (!HasEmitterRotation(Required))
+		// Explicit null check works around a PVS V595 false positive
+		if (Required == nullptr || !HasEmitterRotation(Required))
 		{
 			return Input;
 		}
