@@ -63,7 +63,7 @@ namespace GridSampleGrassExpansion
 		int32 ForceRing = -1;
 		/** Debug type override from r.GridSampleGrass.ForceType; < 0 keeps the seed layer's types. */
 		int32 ForceType = -1;
-		/** Per-ring placement thinning; 1 for rings that are not merged. */
+		/** Resolved ring density with merged footprint thinning applied. */
 		FVector4f RingPassRateScales = FVector4f(1.0f, 1.0f, 1.0f, 1.0f);
 		float ImpostorDensityScale = 0.4f;
 		/** Slots along one cell axis; the slot count per cell is its square, derived where it is dispatched. */
@@ -119,6 +119,7 @@ namespace GridSampleGrassExpansion
 		FVector2f PlaneHalfExtentCm = FVector2f(1000.0f, 1000.0f);
 		float PlaneZCm = 0.0f;
 		float DensityScale = 1.0f;
+		float MaxDrawDistanceCm = 0.0f;
 		uint32 NumFrustumPlanes = 0;
 		FVector4f FrustumPlanes[4] = { FVector4f::Zero(), FVector4f::Zero(), FVector4f::Zero(), FVector4f::Zero() };
 		float MaxBladeRadiusCm = 50.0f;
@@ -271,6 +272,7 @@ namespace GridSampleGrassBinSizing
 		float RingEndCm = 0.0f;
 		float StartJitterCm = GridSampleGrassDefaultBoundaryJitterCm;
 		float EndJitterCm = GridSampleGrassDefaultBoundaryJitterCm;
+		float MaxDrawDistanceCm = 0.0f;
 		/** (SlotsPerCellAxis / CellSizeCm)^2. */
 		float SlotsPerCmSqr = 0.0f;
 		/** No bin can contain more instances than the entire grid has candidate slots. */
@@ -280,6 +282,19 @@ namespace GridSampleGrassBinSizing
 		float NearBoost = 2.2f;
 		float AzimuthDitherFraction = 0.8f;
 		uint32 NumAzimuths = 8;
+
+		double GetOuterRadiusCm() const
+		{
+			const double OuterCm = (double)RingEndCm + EndJitterCm;
+			return MaxDrawDistanceCm > 0.0f ? FMath::Min(OuterCm, (double)MaxDrawDistanceCm) : OuterCm;
+		}
+
+		bool HasVisibleRange() const
+		{
+			// Equal boundaries share the same jitter roll, so they cannot open a visible band.
+			const bool bHasWidth = RingEndCm > RingStartCm || EndJitterCm != StartJitterCm;
+			return bHasWidth && GetOuterRadiusCm() > FMath::Max((double)RingStartCm - StartJitterCm, 0.0);
+		}
 	};
 
 	/** Every slot the ring can reach. Merged thinning is a per-slot roll, so sizing deliberately ignores it to stay a hard bound. */
@@ -397,6 +412,8 @@ public:
 		uint32 NumAzimuths = 8;
 		/** Full artist tuning snapshot. */
 		FGridSampleGrassTuning Tuning;
+		float QualityMaxDistanceCm = 0.0f;
+		float QualityShrinkFadeCm = 150.0f;
 		float ImpostorDensityScale = 0.4f;
 		float MaxBladeRadiusCm = 50.0f;
 		float MaxBladeHeightCm = 32.0f;
@@ -413,7 +430,7 @@ public:
 		/** Inner and outer distance of the card band, for the near/far card density ramps. */
 		float CardBandStartCm = 0.0f;
 		float CardBandFarStartCm = 0.0f;
-		/** Per-ring placement thinning: 1/FootprintScale^2 for merged rings, 1 otherwise. */
+		/** Resolved ring density, divided by the merged footprint area where applicable. */
 		float RingPassRateScales[GridSampleGrassMaxRings] = { 1.0f, 1.0f, 1.0f, 1.0f };
 		/** Per-ring merged footprint, 1 when the ring is not merged. Drives the mesh and the cull margin. */
 		float RingFootprintScales[GridSampleGrassMaxRings] = { 1.0f, 1.0f, 1.0f, 1.0f };

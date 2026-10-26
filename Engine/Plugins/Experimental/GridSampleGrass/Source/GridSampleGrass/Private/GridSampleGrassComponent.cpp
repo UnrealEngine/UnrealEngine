@@ -863,11 +863,56 @@ void UGridSampleGrassImpostorAtlas::GetResourceSizeEx(FResourceSizeEx& Cumulativ
 	}
 }
 
+void FGridSampleGrassLodTuning::PostSerialize(const FArchive& Ar)
+{
+	if (Ar.IsLoading() && Ar.IsPersistent() && GeoShrinkFadeCm != -1.0f)
+	{
+		const float FadeCm = FMath::IsFinite(GeoShrinkFadeCm) ? FMath::Max(GeoShrinkFadeCm, 1.0f) : 150.0f;
+		const auto MigrateFade = [FadeCm](FGridSampleGrassRingSet& Setup)
+		{
+			// Preserve the authored fade at every quality until the setup is retuned.
+			for (int32 Quality = 0; Quality < GridSampleGrassNumQualityLevels; ++Quality)
+			{
+				Setup.QualitySettings.GetLevel(Quality).ShrinkFadeDistance = FadeCm;
+			}
+		};
+		// Clear the legacy value so later loads preserve per-quality edits.
+		GeoShrinkFadeCm = -1.0f;
+		MigrateFade(Rings.Default);
+		for (auto& Platform : Rings.PerPlatform)
+		{
+			MigrateFade(Platform.Value);
+		}
+	}
+}
+
 FGridSampleGrassLodTuning::FGridSampleGrassLodTuning()
 {
 	Rings.Default.Rings.Add({ 300.0f, EGridSampleGrassRingContent::Clump, 0, GridSampleGrassBladesPerClumpLod0 });
 	Rings.Default.Rings.Add({ 600.0f, EGridSampleGrassRingContent::Clump, 1, 4 });
 	Rings.Default.Rings.Add({ 900.0f, EGridSampleGrassRingContent::MergedClump, 2, GridSampleGrassBladesPerClumpCheap, 1.5f });
+}
+
+int32 FGridSampleGrassQualityLevel::ResolveGridResolution(int32 AuthoredResolution) const
+{
+	// The compute grid uses groups of eight cells and needs at least four groups per axis.
+	constexpr int32 CellsPerGroup = 8;
+	constexpr int32 MinGridResolution = 4 * CellsPerGroup;
+	return FMath::Max(MinGridResolution, (FMath::RoundToInt32(AuthoredResolution * GridScale) / CellsPerGroup) * CellsPerGroup);
+}
+
+FGridSampleGrassQualityLevel FGridSampleGrassQualitySettings::Resolve(int32 Quality) const
+{
+	FGridSampleGrassQualityLevel Result = GetLevel(Quality);
+	static const FGridSampleGrassQualitySettings Defaults;
+	const FGridSampleGrassQualityLevel& Default = Defaults.GetLevel(Quality);
+	const auto SafeScale = [](float Value, float Fallback) { return FMath::IsFinite(Value) ? FMath::Clamp(Value, 0.0f, 1.0f) : Fallback; };
+	Result.GridScale = SafeScale(Result.GridScale, Default.GridScale);
+	Result.RingScale = SafeScale(Result.RingScale, Default.RingScale);
+	Result.BladeTriangleScale = SafeScale(Result.BladeTriangleScale, Default.BladeTriangleScale);
+	Result.ShrinkFadeDistance = FMath::IsFinite(Result.ShrinkFadeDistance) ? FMath::Max(Result.ShrinkFadeDistance, 1.0f) : Default.ShrinkFadeDistance;
+	Result.MaxDistance = FMath::IsFinite(Result.MaxDistance) ? FMath::Max(Result.MaxDistance, 0.0f) : Default.MaxDistance;
+	return Result;
 }
 
 bool FGridSampleGrassRingSet::Sanitize()
@@ -888,6 +933,13 @@ bool FGridSampleGrassRingSet::Sanitize()
 		const float Jitter = FMath::IsFinite(Ring.BoundaryJitterCm) && Ring.BoundaryJitterCm >= 0.0f ? Ring.BoundaryJitterCm : -1.0f;
 		bChanged |= Jitter != Ring.BoundaryJitterCm;
 		Ring.BoundaryJitterCm = Jitter;
+		for (int32 Quality = 0; Quality < GridSampleGrassNumQualityLevels; ++Quality)
+		{
+			float& Density = Ring.DensityScaleByQuality.GetLevel(Quality);
+			const float ClampedDensity = FMath::IsFinite(Density) ? FMath::Clamp(Density, 0.0f, 1.0f) : 1.0f;
+			bChanged |= ClampedDensity != Density;
+			Density = ClampedDensity;
+		}
 		if ((uint8)Ring.Content > (uint8)EGridSampleGrassRingContent::ImpostorCards)
 		{
 			UE_LOGF(LogGridSampleGrass, Warning, "Ring content %u is not a valid EGridSampleGrassRingContent (failed enum load or Blueprint data); falling back to Clump.", (uint32)Ring.Content);
@@ -961,6 +1013,32 @@ bool FGridSampleGrassRingSet::UsesImpostorCards() const
 		{
 			return true;
 		}
+	}
+	return false;
+}
+
+bool FGridSampleGrassRingSet::UsesImpostorCards(int32 Quality, int32 GridResolution, float CellSizeCm, float DefaultJitterCm, int32 ForceRing) const
+{
+	FGridSampleGrassRingSet SafeRings = *this;
+	SafeRings.Sanitize();
+	const FGridSampleGrassQualityLevel QualityLevel = SafeRings.QualitySettings.Resolve(Quality);
+	const float ClipHalfExtentCm = 0.5f * QualityLevel.ResolveGridResolution(GridResolution) * CellSizeCm - 2.0f * CellSizeCm;
+	const FVector4f JitterCm = SafeRings.ResolveBoundaryJitter(DefaultJitterCm, QualityLevel.RingScale, ClipHalfExtentCm);
+	const int32 ForcedRing = ForceRing >= 0 ? FMath::Min(ForceRing, SafeRings.Rings.Num() - 1) : -1;
+	GridSampleGrassBinSizing::FRingDemandArgs Range;
+	Range.MaxDrawDistanceCm = QualityLevel.MaxDistance;
+	Range.StartJitterCm = 0.0f;
+	for (int32 RingIndex = 0; RingIndex < SafeRings.Rings.Num(); ++RingIndex)
+	{
+		const FGridSampleGrassRing& Ring = SafeRings.Rings[RingIndex];
+		Range.RingEndCm = FMath::Max(FMath::Min(Ring.EndCm * QualityLevel.RingScale, ClipHalfExtentCm), Range.RingStartCm);
+		Range.EndJitterCm = JitterCm[RingIndex];
+		if (Ring.Content == EGridSampleGrassRingContent::ImpostorCards && (RingIndex == ForcedRing || Range.HasVisibleRange()))
+		{
+			return true;
+		}
+		Range.RingStartCm = Range.RingEndCm;
+		Range.StartJitterCm = Range.EndJitterCm;
 	}
 	return false;
 }
@@ -1554,7 +1632,8 @@ double UGridSampleGrassComponent::GetGridHalfExtentCm() const
 {
 	const FGridSampleGrassTuning& DrawTuning = GetDrawTuning();
 	// Cover both the authored grid size and the size used by the renderer at this quality level.
-	const int32 GridResolution = FMath::Max(DrawTuning.GridResolution, GridSampleGrassQuality::ResolveGridResolution(DrawTuning.GridResolution, GridSampleGrassCVars::GetQualityAnyThread()));
+	const FGridSampleGrassQualityLevel QualityLevel = DrawTuning.Lod.Rings.GetRuntimeValue().QualitySettings.Resolve(GridSampleGrassCVars::GetQualityAnyThread());
+	const int32 GridResolution = FMath::Max(DrawTuning.GridResolution, QualityLevel.ResolveGridResolution(DrawTuning.GridResolution));
 	return 0.5 * GridResolution * DrawTuning.CellSizeCm;
 }
 
@@ -2023,8 +2102,9 @@ void UGridSampleGrassComponent::OnRegister()
 
 	RebuildCoverageMask();
 	// No card ring means nothing to capture into, and the atlas is the largest allocation here.
-	const bool bUsesCards = DrawTuning.Lod.Rings.GetRuntimeValue().UsesImpostorCards();
-	const int32 AtlasTilePx = GridSampleGrassCVars::GetQualityAnyThread() >= 2 ? DrawTuning.Impostor.CaptureTileSizePx : DrawTuning.Impostor.CaptureTileSizePx / 2;
+	const int32 Quality = GridSampleGrassCVars::GetQualityAnyThread();
+	const bool bUsesCards = DrawTuning.Lod.Rings.GetRuntimeValue().UsesImpostorCards(Quality, DrawTuning.GridResolution, DrawTuning.CellSizeCm, DrawTuning.Lod.RingBoundaryJitterCm, GridSampleGrassCVars::GetForceRing());
+	const int32 AtlasTilePx = Quality >= 2 ? DrawTuning.Impostor.CaptureTileSizePx : DrawTuning.Impostor.CaptureTileSizePx / 2;
 	const int32 NumTypes = FMath::Clamp(DrawTuning.GrassTypes.Num(), 1, GridSampleGrassMaxTypes);
 	const int32 NumAzimuths = FMath::Clamp(DrawTuning.Impostor.AzimuthCount, GridSampleGrassMinAzimuths, GridSampleGrassMaxAzimuths);
 	const int32 MaxTileStride = GMaxTextureDimensions / FMath::Max(NumAzimuths, NumTypes);
@@ -2039,7 +2119,7 @@ void UGridSampleGrassComponent::OnRegister()
 	const UGridSampleGrassImpostorAtlas* ExistingAtlas = Cast<UGridSampleGrassImpostorAtlas>(ImpostorAtlasRT);
 	const bool bAtlasCaptureSizeMismatch = ImpostorAtlasRT && (!ExistingAtlas || ExistingAtlas->CaptureSize != AtlasLayout.CaptureSize);
 	const bool bAtlasSizeMismatch = ImpostorAtlasRT && FIntPoint(ImpostorAtlasRT->SizeX, ImpostorAtlasRT->SizeY) != RequiredAtlasSize;
-	if (bAtlasCaptureSizeMismatch || bAtlasSizeMismatch)
+	if (!bUsesCards || bAtlasCaptureSizeMismatch || bAtlasSizeMismatch)
 	{
 		ImpostorAtlasRT = nullptr;
 		// Its GrassAtlas parameter points at the outgoing target.
@@ -2144,9 +2224,10 @@ void UGridSampleGrassComponent::PostEditChangeChainProperty(FPropertyChangedChai
 
 void GridSampleGrassEditing::RefreshResolvedSummaries(FGridSampleGrassTuning& Tuning)
 {
-	// Mirrors the proxy constructor's quality/platform derivation so the panel shows what will actually render; keep the two in step.
-	const int32 Quality = FMath::Clamp(GridSampleGrassCVars::GetQualityAnyThread(), 0, 3);
-	const int32 GridResolution = GridSampleGrassQuality::ResolveGridResolution(Tuning.GridResolution, Quality);
+	// Match the proxy so the readouts include the active setup's quality reductions.
+	const int32 Quality = FMath::Clamp(GridSampleGrassCVars::GetQualityAnyThread(), 0, GridSampleGrassNumQualityLevels - 1);
+	const FGridSampleGrassQualityLevel ActiveQuality = Tuning.Lod.Rings.GetRuntimeValue().QualitySettings.Resolve(Quality);
+	const int32 GridResolution = ActiveQuality.ResolveGridResolution(Tuning.GridResolution);
 	const float ClipHalfExtentCm = 0.5f * GridResolution * Tuning.CellSizeCm - 2.0f * Tuning.CellSizeCm;
 	const int32 SlotsPerCellAxis = FMath::Max(1, FMath::FloorToInt32(FMath::Sqrt((float)Tuning.MaxSlotsPerCell)));
 	Tuning.ResolvedGridSummary = FString::Printf(TEXT("Reach %.0f cm (%d cells x %.0f cm), clump spacing %.1f cm (%dx%d slots per cell)"),
@@ -2182,16 +2263,18 @@ void GridSampleGrassEditing::RefreshResolvedSummaries(FGridSampleGrassTuning& Tu
 	{
 		TypeFootprint = FMath::Max(TypeFootprint, Type.Advanced.MergedFootprintScale);
 	}
-	const bool bDemoteRings = GridSampleGrassQuality::DemoteRings[Quality];
-
 	// Each ring set resolves against its own triangle budget, matching what it would render on its platform.
-	auto WriteRingSummaries = [&Tuning, Quality, GridResolution, SlotsPerCellAxis, ClipHalfExtentCm, TypeFootprint, bDemoteRings](FGridSampleGrassRingSet& RingSet, int32 AuthoredMaxTris)
+	auto WriteRingSummaries = [&Tuning, Quality, SlotsPerCellAxis, TypeFootprint](FGridSampleGrassRingSet& RingSet, int32 AuthoredMaxTris)
 	{
 		FGridSampleGrassRingSet SafeRings = RingSet;
 		SafeRings.Sanitize();
-		const FVector4f RingJitterCm = SafeRings.ResolveBoundaryJitter(Tuning.Lod.RingBoundaryJitterCm, GridSampleGrassQuality::RingScale[Quality], ClipHalfExtentCm);
+		const FGridSampleGrassQualityLevel QualityLevel = SafeRings.QualitySettings.Resolve(Quality);
+		const int32 GridResolution = QualityLevel.ResolveGridResolution(Tuning.GridResolution);
+		const float ClipHalfExtentCm = 0.5f * GridResolution * Tuning.CellSizeCm - 2.0f * Tuning.CellSizeCm;
+		const bool bDemoteRings = QualityLevel.bDemoteRings;
+		const FVector4f RingJitterCm = SafeRings.ResolveBoundaryJitter(Tuning.Lod.RingBoundaryJitterCm, QualityLevel.RingScale, ClipHalfExtentCm);
 		const int32 PlatformMaxTris = GridSampleGrassBladeTopology::SnapToPowerOfTwo(AuthoredMaxTris);
-		const int32 EffectiveMaxTris = FMath::Max(1, FMath::FloorToInt32((float)PlatformMaxTris * GridSampleGrassQuality::BladeTriangleScale[Quality]));
+		const int32 EffectiveMaxTris = FMath::Max(1, FMath::FloorToInt32((float)PlatformMaxTris * QualityLevel.BladeTriangleScale));
 		const int32 SimplifyRate = (PlatformMaxTris > 1) ? FMath::Min(GridSampleGrassBladeTopology::SnapToPowerOfTwo(FMath::Clamp(Tuning.Lod.LodSimplifyRate, 2, GridSampleGrassBladeTopology::MaxTrianglesPerBlade)), PlatformMaxTris) : 2;
 		const int32 LastBladeLod = GridSampleGrassBladeTopology::NumBladeLodLevels(EffectiveMaxTris, SimplifyRate) - 1;
 
@@ -2199,6 +2282,7 @@ void GridSampleGrassEditing::RefreshResolvedSummaries(FGridSampleGrassTuning& Tu
 		const float SlotsPerCm = (float)SlotsPerCellAxis / Tuning.CellSizeCm;
 		DemandArgs.SlotsPerCmSqr = SlotsPerCm * SlotsPerCm;
 		DemandArgs.MaxCandidateInstances = FMath::Square((uint32)GridResolution * (uint32)SlotsPerCellAxis);
+		DemandArgs.MaxDrawDistanceCm = QualityLevel.MaxDistance;
 		DemandArgs.ImpostorDensityScale = Tuning.Impostor.DensityScale;
 		DemandArgs.NearBoost = Tuning.Impostor.NearBoost;
 		DemandArgs.AzimuthDitherFraction = Tuning.Impostor.AzimuthDitherFraction;
@@ -2216,7 +2300,7 @@ void GridSampleGrassEditing::RefreshResolvedSummaries(FGridSampleGrassTuning& Tu
 			}
 			const FGridSampleGrassRing& Ring = SafeRings.Rings[RingIndex];
 			const float StartCm = PreviousEndCm;
-			const float EndCm = FMath::Max(FMath::Min(Ring.EndCm * GridSampleGrassQuality::RingScale[Quality], ClipHalfExtentCm), PreviousEndCm);
+			const float EndCm = FMath::Max(FMath::Min(Ring.EndCm * QualityLevel.RingScale, ClipHalfExtentCm), PreviousEndCm);
 			PreviousEndCm = EndCm;
 			FString Line;
 			if (Ring.Content == EGridSampleGrassRingContent::ImpostorCards || Tuning.GrassTypes.IsEmpty())
@@ -2246,6 +2330,7 @@ void GridSampleGrassEditing::RefreshResolvedSummaries(FGridSampleGrassTuning& Tu
 				}
 				Line = FString::Printf(TEXT("%.0f-%.0f cm, blade width %.1f-%.1f cm"), StartCm, EndCm, WidthCmMin, WidthCmMax);
 			}
+			Line += FString::Printf(TEXT(", density %.0f%% before scalability"), Ring.ResolveDensityScale(Tuning.DensityScale, Quality) * 100.0f);
 			// Deliberately ignores debug forcing (ForceRing/ForceType): the readout shows the runtime budget.
 			DemandArgs.RingStartCm = StartCm;
 			DemandArgs.RingEndCm = EndCm;
@@ -2258,6 +2343,10 @@ void GridSampleGrassEditing::RefreshResolvedSummaries(FGridSampleGrassTuning& Tu
 			if (EndCm - StartCm <= 1.0f)
 			{
 				Line += FString::Printf(TEXT("\nZERO WIDTH, draws nothing: clamped to the %.0f cm reach. Raise Grid Resolution or Cell Size Cm."), ClipHalfExtentCm);
+			}
+			if (QualityLevel.MaxDistance > 0.0f)
+			{
+				Line += FString::Printf(TEXT("\nQuality %d distance limit: %.0f cm from camera. Nothing renders beyond it."), Quality, QualityLevel.MaxDistance);
 			}
 			RingSet.Rings[RingIndex].ResolvedSummary = MoveTemp(Line);
 		}

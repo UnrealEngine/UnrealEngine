@@ -205,6 +205,38 @@ inline int32 GridSampleGrassDefaultBladesPerClump(EGridSampleGrassRingContent Co
 	return bDense ? GridSampleGrassBladesPerClumpLod0 : GridSampleGrassBladesPerClumpCheap;
 }
 
+inline constexpr int32 GridSampleGrassNumQualityLevels = 4;
+
+/** Fraction of a ring's clumps or cards to keep at each grass quality. */
+USTRUCT(BlueprintType)
+struct FGridSampleGrassRingDensitySettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Density", meta = (ClampMin = 0.0, ClampMax = 1.0, DisplayName = "Quality 0"))
+	float Quality0 = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Density", meta = (ClampMin = 0.0, ClampMax = 1.0, DisplayName = "Quality 1"))
+	float Quality1 = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Density", meta = (ClampMin = 0.0, ClampMax = 1.0, DisplayName = "Quality 2"))
+	float Quality2 = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Density", meta = (ClampMin = 0.0, ClampMax = 1.0, DisplayName = "Quality 3"))
+	float Quality3 = 1.0f;
+
+	float& GetLevel(int32 Quality)
+	{
+		const int32 Level = FMath::Clamp(Quality, 0, GridSampleGrassNumQualityLevels - 1);
+		return Level == 0 ? Quality0 : Level == 1 ? Quality1 : Level == 2 ? Quality2 : Quality3;
+	}
+
+	const float& GetLevel(int32 Quality) const
+	{
+		return const_cast<FGridSampleGrassRingDensitySettings*>(this)->GetLevel(Quality);
+	}
+};
+
 /** One LOD ring: how far it reaches and what it draws. */
 USTRUCT(BlueprintType)
 struct FGridSampleGrassRing
@@ -249,6 +281,93 @@ struct FGridSampleGrassRing
 	 *  the type's). Try 1.5 in the middle distance, 4 or more far away where blades are a pixel wide. */
 	UPROPERTY(EditAnywhere, Category = "Ring", meta = (ClampMin = 0.0, ClampMax = 8.0, EditCondition = "Content == EGridSampleGrassRingContent::MergedClump"))
 	float MergedFootprintScale = 0.0f;
+
+	/** Use a separate density for this ring instead of the field density. */
+	UPROPERTY(EditAnywhere, Category = "Ring", meta = (InlineEditConditionToggle))
+	bool bOverrideDensityScale = false;
+
+	/** Per-quality density instead of the field density. Global and speed-based scaling still apply. */
+	UPROPERTY(EditAnywhere, Category = "Ring", meta = (EditCondition = "bOverrideDensityScale", DisplayName = "Density Scale"))
+	FGridSampleGrassRingDensitySettings DensityScaleByQuality;
+
+	float ResolveDensityScale(float FieldDensityScale, int32 Quality) const
+	{
+		const float Density = bOverrideDensityScale ? DensityScaleByQuality.GetLevel(Quality) : FieldDensityScale;
+		return FMath::IsFinite(Density) ? FMath::Clamp(Density, 0.0f, 1.0f) : 1.0f;
+	}
+
+};
+
+/** How one quality level scales this setup and limits its reach. */
+USTRUCT(BlueprintType)
+struct FGridSampleGrassQualityLevel
+{
+	GENERATED_BODY()
+
+	FGridSampleGrassQualityLevel() = default;
+	FGridSampleGrassQualityLevel(float InGridScale, float InRingScale, bool bInDemoteRings, float InBladeTriangleScale, float InMaxDistance, float InShrinkFadeDistance = 150.0f)
+		: GridScale(InGridScale), RingScale(InRingScale), bDemoteRings(bInDemoteRings), BladeTriangleScale(InBladeTriangleScale), MaxDistance(InMaxDistance), ShrinkFadeDistance(InShrinkFadeDistance)
+	{
+	}
+
+	/** Scales grid reach without changing clump spacing. */
+	UPROPERTY(EditAnywhere, Category = "Quality", meta = (ClampMin = 0.0, ClampMax = 1.0))
+	float GridScale = 1.0f;
+
+	/** Scales authored ring distances. The distance limit is applied afterwards. */
+	UPROPERTY(EditAnywhere, Category = "Quality", meta = (ClampMin = 0.0, ClampMax = 1.0))
+	float RingScale = 1.0f;
+
+	/** Drops one blade-detail step and caps clumps at eight blades. */
+	UPROPERTY(EditAnywhere, Category = "Quality")
+	bool bDemoteRings = false;
+
+	/** Scales the platform's triangle budget. Zero keeps one triangle per blade. */
+	UPROPERTY(EditAnywhere, Category = "Quality", meta = (ClampMin = 0.0, ClampMax = 1.0))
+	float BladeTriangleScale = 1.0f;
+
+	/** Maximum camera-to-root distance after ring scaling. Zero adds no distance limit. */
+	UPROPERTY(EditAnywhere, Category = "Quality", meta = (ClampMin = 0.0, ForceUnits = "cm"))
+	float MaxDistance = 0.0f;
+
+	/** Distance over which blades shrink to zero before the final ring or distance limit. */
+	UPROPERTY(EditAnywhere, Category = "Quality", meta = (ClampMin = 1.0, ForceUnits = "cm"))
+	float ShrinkFadeDistance = 150.0f;
+
+	GRIDSAMPLEGRASS_API int32 ResolveGridResolution(int32 AuthoredResolution) const;
+};
+
+/** Each field and platform ring setup starts with the same quality reductions. */
+USTRUCT(BlueprintType)
+struct FGridSampleGrassQualitySettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Quality", meta = (DisplayName = "Quality 0"))
+	FGridSampleGrassQualityLevel Quality0 = FGridSampleGrassQualityLevel(0.4f, 0.4f, true, 0.0f, 2000.0f);
+
+	UPROPERTY(EditAnywhere, Category = "Quality", meta = (DisplayName = "Quality 1"))
+	FGridSampleGrassQualityLevel Quality1 = FGridSampleGrassQualityLevel(0.7f, 0.65f, true, 0.0f, 2000.0f);
+
+	UPROPERTY(EditAnywhere, Category = "Quality", meta = (DisplayName = "Quality 2"))
+	FGridSampleGrassQualityLevel Quality2 = FGridSampleGrassQualityLevel(0.9f, 0.9f, false, 0.5f, 0.0f);
+
+	UPROPERTY(EditAnywhere, Category = "Quality", meta = (DisplayName = "Quality 3"))
+	FGridSampleGrassQualityLevel Quality3;
+
+	FGridSampleGrassQualityLevel& GetLevel(int32 Quality)
+	{
+		const int32 Level = FMath::Clamp(Quality, 0, GridSampleGrassNumQualityLevels - 1);
+		return Level == 0 ? Quality0 : Level == 1 ? Quality1 : Level == 2 ? Quality2 : Quality3;
+	}
+
+	const FGridSampleGrassQualityLevel& GetLevel(int32 Quality) const
+	{
+		return const_cast<FGridSampleGrassQualitySettings*>(this)->GetLevel(Quality);
+	}
+
+	/** Returns a safe copy without changing the authored setup. */
+	GRIDSAMPLEGRASS_API FGridSampleGrassQualityLevel Resolve(int32 Quality) const;
 };
 
 /** The full list of distance bands, nearest first. */
@@ -261,15 +380,20 @@ struct FGridSampleGrassRingSet
 	UPROPERTY(EditAnywhere, Category = "Rings")
 	TArray<FGridSampleGrassRing> Rings;
 
+	UPROPERTY(EditAnywhere, Category = "Quality")
+	FGridSampleGrassQualitySettings QualitySettings;
+
 	/** Forces a legal ring list. Returns true if it changed anything. */
 	GRIDSAMPLEGRASS_API bool Sanitize();
 
 	/** Takes sanitized rings, resolves inherited jitter and prevents boundary crossings after quality scaling and clipmap clamping. */
 	GRIDSAMPLEGRASS_API FVector4f ResolveBoundaryJitter(float DefaultJitterCm, float DistanceScale, float MaxEndCm) const;
 
-	/** True if any ring draws cards. When false there is nothing to capture, so the atlas, the hull fit
-	 *  and the card material are all skipped. */
+	/** Whether the authored setup contains cards, including rings outside the current quality's reach. */
 	GRIDSAMPLEGRASS_API bool UsesImpostorCards() const;
+
+	/** Whether cards can render after quality scaling, jitter and the distance limit. */
+	GRIDSAMPLEGRASS_API bool UsesImpostorCards(int32 Quality, int32 GridResolution, float CellSizeCm, float DefaultJitterCm, int32 ForceRing) const;
 };
 
 namespace GridSampleGrassPlatform
@@ -285,24 +409,6 @@ namespace GridSampleGrassPlatform
 #else
 		return Value.GetValue();
 #endif
-	}
-}
-
-namespace GridSampleGrassQuality
-{
-	/** Per-tier scales indexed by r.GridSampleGrass.Quality (0..3). Tiers shorten range and drop a detail
-	 *  step, they never thin density. Shared so the editor readouts resolve exactly what the proxy will. */
-	inline constexpr float GridScale[4] = { 0.4f, 0.7f, 0.9f, 1.0f };
-	inline constexpr float RingScale[4] = { 0.4f, 0.65f, 0.9f, 1.0f };
-	inline constexpr bool DemoteRings[4] = { true, true, false, false };
-	inline constexpr float BladeTriangleScale[4] = { 0.0f, 0.0f, 0.5f, 1.0f };
-
-	inline int32 ResolveGridResolution(int32 AuthoredResolution, int32 Quality)
-	{
-		// The compute grid uses groups of eight cells and needs at least four groups per axis.
-		constexpr int32 CellsPerGroup = 8;
-		constexpr int32 MinGridResolution = 4 * CellsPerGroup;
-		return FMath::Max(MinGridResolution, (FMath::RoundToInt32(AuthoredResolution * GridScale[FMath::Clamp(Quality, 0, 3)]) / CellsPerGroup) * CellsPerGroup);
 	}
 }
 
@@ -337,6 +443,7 @@ struct FGridSampleGrassLodTuning
 	GENERATED_BODY()
 
 	GRIDSAMPLEGRASS_API FGridSampleGrassLodTuning();
+	GRIDSAMPLEGRASS_API void PostSerialize(const FArchive& Ar);
 
 	/** Most triangles one blade may use on this platform, snapped to a power of two (1 to 32). */
 	UPROPERTY(EditAnywhere, Category = "Blade Detail", meta = (ClampMin = 1, ClampMax = 32))
@@ -362,9 +469,9 @@ struct FGridSampleGrassLodTuning
 	UPROPERTY(EditAnywhere, Category = "Handoff", AdvancedDisplay, meta = (ClampMin = 0.0, ClampMax = 1.0))
 	float GeoHandoffStartFraction = 0.7f;
 
-	/** Distance over which the last clumps shrink away. */
-	UPROPERTY(EditAnywhere, Category = "Handoff", AdvancedDisplay, meta = (ClampMin = 1.0))
-	float GeoShrinkFadeCm = 150.0f;
+	// Keep the old serialized field to preserve authored fades when assets load.
+	UPROPERTY()
+	float GeoShrinkFadeCm = -1.0f;
 
 	/** Random size range per clump, smallest to largest, so the field is not rows of identical copies. */
 	UPROPERTY(EditAnywhere, Category = "Variation")
@@ -382,6 +489,12 @@ struct FGridSampleGrassLodTuning
 	 *  along the far edge of the grass. */
 	UPROPERTY(EditAnywhere, Category = "Rings", AdvancedDisplay, meta = (ClampMin = 0.0))
 	float CoarseRejectMarginCm = 400.0f;
+};
+
+template<>
+struct TStructOpsTypeTraits<FGridSampleGrassLodTuning> : public TStructOpsTypeTraitsBase2<FGridSampleGrassLodTuning>
+{
+	enum { WithPostSerialize = true };
 };
 
 /** How grass reacts to things moving through it.*/
@@ -608,6 +721,10 @@ struct FGridSampleGrassTuning
 	/** Material for the cut-out cards. It must be Masked and sample the GrassAtlas texture parameter with the texture-asset sampler, so atlas mips stay inside their padded tiles. */
 	UPROPERTY(EditAnywhere, Category = "Materials")
 	TObjectPtr<UMaterialInterface> ImpostorMaterial;
+
+	/** Density inherited by rings without an override. Global and speed-based density scaling still apply. */
+	UPROPERTY(EditAnywhere, Category = "Placement", meta = (ClampMin = 0.0, ClampMax = 1.0))
+	float DensityScale = 1.0f;
 
 };
 

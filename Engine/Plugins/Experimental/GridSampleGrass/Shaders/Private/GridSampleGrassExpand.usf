@@ -29,6 +29,7 @@ uint4 BinParams;
 float4 ViewParams;
 float4 PlaneRect;
 float4 DistanceParams;
+float MaxDrawDistanceCm;
 float4 RingEndsCm;
 float4 RingJitterSpansCm;
 float4 RingPassRateScales;
@@ -309,9 +310,17 @@ void ExpandMainCS(uint3 ThreadId : SV_DispatchThreadID)
 	const float Dist = length(float3(WorldPosCm - ViewParams.xy, ViewParams.z));
 #endif
 
+	// Apply the scalability cap without moving the authored LOD transitions.
+	if (MaxDrawDistanceCm > 0.0 && Dist >= MaxDrawDistanceCm)
+	{
+		return;
+	}
+
 	const float BoundaryRoll = GridSampleGrassSlotRand(Cell, Slot, GridParams.z, 7u) - 0.5;
 	const float BoundaryJitterCm = BoundaryRoll * RingParams.x;
 	const float4 JitteredRingEndsCm = RingEndsCm + BoundaryRoll * RingJitterSpansCm;
+	// Keep the fade inside the distance cap, including each instance's boundary jitter.
+	const float FadeEnd = MaxDrawDistanceCm > 0.0 ? min(LastEnd + BoundaryJitterCm, MaxDrawDistanceCm) : LastEnd + BoundaryJitterCm;
 	uint Ring = 0xffffffffu;
 	UNROLL
 	for (uint RingIndex = 0; RingIndex < 4u; ++RingIndex)
@@ -341,17 +350,17 @@ void ExpandMainCS(uint3 ThreadId : SV_DispatchThreadID)
 	{
 		PassRate = half(lerp(1.0, GeoParams.z, saturate((Dist - GeoParams.x) * GeoParams.y)));
 		ScaleBoost = half((Seed.y - 0.5) * RingParams.w);
-		PassRate *= half(GridSampleGrassSelectFloat4(RingPassRateScales, Ring));
 	}
 	else
 	{
 		const half NearRamp = half(saturate((Dist - DistanceParams.z) * CardRampParams.x));
 		const half FarRamp = half(saturate((Dist - DistanceParams.w) * CardRampParams.y));
-		PassRate = half(saturate((LastEnd + BoundaryJitterCm - Dist) * CardDensityParams.w));
+		PassRate = half(saturate((FadeEnd - Dist) * CardDensityParams.w));
 		PassRate *= lerp(half(CardDensityParams.x), half(CardDensityParams.y), NearRamp);
 		PassRate *= lerp(half(1.0), half(CardDensityParams.z), FarRamp);
 		ScaleBoost = half(CardRampParams.z) * NearRamp + half(CardRampParams.w) * FarRamp;
 	}
+	PassRate *= half(GridSampleGrassSelectFloat4(RingPassRateScales, Ring));
 	half EdgeScale = 1.0;
 	if ((BinParams.w & GRIDSAMPLEGRASS_FLAG_SPLINE_MASK) != 0u)
 	{
@@ -408,8 +417,10 @@ void ExpandMainCS(uint3 ThreadId : SV_DispatchThreadID)
 	const float2 ClipmapOriginCm = float2(GridOriginCell) * DistanceParams.x;
 	const float2 PosNorm = (WorldPosCm - ClipmapOriginCm) / ClipmapExtentCm;
 
-	const float InvShrinkFade = bIsCardRing ? CardShapeParams.x : GeoParams.w;
-	const half Shrink = half(saturate((LastEnd + BoundaryJitterCm - Dist) * InvShrinkFade)) * EdgeScale;
+	float InvShrinkFade = bIsCardRing ? CardShapeParams.x : GeoParams.w;
+	// A short distance limit must not make the fade longer than the remaining grass range.
+	InvShrinkFade = MaxDrawDistanceCm > 0.0 ? max(InvShrinkFade, rcp(max(FadeEnd, 1.0))) : InvShrinkFade;
+	const half Shrink = half(saturate((FadeEnd - Dist) * InvShrinkFade)) * EdgeScale;
 
 	uint Bin;
 	half RotationNorm = half(GridSampleGrassSlotRand(Cell, Slot, GridParams.z, 11u));

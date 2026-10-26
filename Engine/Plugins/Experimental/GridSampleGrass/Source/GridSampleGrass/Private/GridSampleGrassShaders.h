@@ -207,9 +207,10 @@ public:
 		SHADER_PARAMETER(FVector4f, ViewParams)			// xy: view position cm, z: height above plane (world Z with heightmap), w: plane Z cm
 		SHADER_PARAMETER(FVector4f, PlaneRect)			// xy: plane centre cm, zw: plane half extent cm
 		SHADER_PARAMETER(FVector4f, DistanceParams)		// x: cell size cm, y: cull margin cm, z: card band start cm, w: far card ramp start cm
+		SHADER_PARAMETER(float, MaxDrawDistanceCm)
 		SHADER_PARAMETER(FVector4f, RingEndsCm)
 		SHADER_PARAMETER(FVector4f, RingJitterSpansCm)
-		/** Per-ring placement thinning, with r.GridSampleGrass.DensityScale folded in. */
+		/** Ring density and footprint thinning. Non-card rings also include global and dynamic density. */
 		SHADER_PARAMETER(FVector4f, RingPassRateScales)
 		/** Per-ring content code (EGridSampleGrassRingContent) and the first bin index each ring owns. */
 		SHADER_PARAMETER(FUintVector4, RingContents)
