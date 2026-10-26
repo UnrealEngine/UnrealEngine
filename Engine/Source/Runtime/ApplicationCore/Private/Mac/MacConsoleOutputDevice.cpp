@@ -37,7 +37,10 @@ void FMacConsoleOutputDevice::SaveToINI()
 {
 	if (GConfig && IniFilename.Len())
 	{
-		NSRect Frame = [ConsoleHandle frame];
+		__block NSRect Frame = NSZeroRect;
+		MainThreadCall(^{
+			Frame = [ConsoleHandle frame];
+		}, true, UnrealNilEventMode);
 
 		GConfig->SetInt(TEXT("DebugMac"), TEXT("ConsoleWidth"), FMath::TruncToInt(Frame.size.width), IniFilename);
 		GConfig->SetInt(TEXT("DebugMac"), TEXT("ConsoleHeight"), FMath::TruncToInt(Frame.size.height), IniFilename);
@@ -76,6 +79,8 @@ void FMacConsoleOutputDevice::CreateConsole()
 										  backing: NSBackingStoreBuffered
 											defer: NO];
 		[ConsoleHandle setDelegate:ConsoleHandle];
+		// Closing the window from its title bar must not free it while ConsoleHandle still points at it
+		[ConsoleHandle setReleasedWhenClosed:NO];
 
 		ScrollView = [[NSScrollView alloc] initWithFrame:[[ConsoleHandle contentView] frame]];
 		NSSize ContentSize = [ScrollView contentSize];
@@ -142,6 +147,7 @@ void FMacConsoleOutputDevice::DestroyConsole()
 				[TextViewTextColor release];
 			
 			[ConsoleWindow close];
+			[ConsoleWindow release];
 			TextViewTextColor = NULL;
 		}, true, UnrealNilEventMode);
 	}
