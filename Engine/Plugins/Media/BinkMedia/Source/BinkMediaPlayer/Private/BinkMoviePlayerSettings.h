@@ -89,5 +89,9 @@ public:
 	/** Used to specify the render destination rectangle. */
 	UPROPERTY(globalconfig, EditAnywhere, Category="BinkMovies")
 	TEnumAsByte<EPixelFormat> BinkPixelFormat;
+
+	/** Used to specify the playback volume, 0 to 1. */
+	UPROPERTY(globalconfig, EditAnywhere, Category="BinkMovies", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float BinkVolume;
 };
 

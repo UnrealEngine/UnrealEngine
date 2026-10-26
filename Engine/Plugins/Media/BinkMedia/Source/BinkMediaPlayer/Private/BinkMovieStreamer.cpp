@@ -290,6 +290,13 @@ bool FBinkMovieStreamer::OpenNextMovie()
 		return false;
 	}
 
+	const float Volume = FMath::Clamp(GetDefault<UBinkMoviePlayerSettings>()->BinkVolume, 0.0f, 1.0f);
+	// Skipped at the default so titles that never set it keep Bink's own open volume.
+	if (Volume != 1.0f)
+	{
+		BinkHLVolume(bnk, Volume);
+	}
+
 	// Create CPU-side decode buffers immediately. GPU textures created lazily on first Tick.
 	bink_textures = FBinkTextures::CreateCPU(bnk, nullptr);
 
