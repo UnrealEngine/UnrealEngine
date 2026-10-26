@@ -11,6 +11,7 @@
 #include "Modules/ModuleManager.h"
 #include "Providers/BookmarkTraceProvider.h"
 #include "Templates/SharedPointer.h"
+#include "TraceServices/Model/AnalysisSession.h"
 #include "TraceServices/ModuleService.h"
 #include "UObject/NameTypes.h"
 
@@ -106,6 +107,20 @@ namespace UE::Audio::Insights
 					UE_LOGF(LogCore, Display, "AudioInsights module auto-connecting to local trace server...");
 					UnrealInsightsModule.ConnectToStore(TEXT("127.0.0.1"));
 					UnrealInsightsModule.CreateSessionViewer(false);
+				}
+			});
+
+			// Stop analysis before modules unload, otherwise the analyzers keep running against this module while it shuts down
+			FCoreDelegates::OnPreExit.AddLambda([]
+			{
+				if (IUnrealInsightsModule* const InsightsModule = FModuleManager::GetModulePtr<IUnrealInsightsModule>("TraceInsights"))
+				{
+					const TSharedPtr<const TraceServices::IAnalysisSession> AnalysisSession = InsightsModule->GetAnalysisSession();
+
+					if (AnalysisSession.IsValid())
+					{
+						AnalysisSession->Stop(true /*bAndWait*/);
+					}
 				}
 			});
 		}
