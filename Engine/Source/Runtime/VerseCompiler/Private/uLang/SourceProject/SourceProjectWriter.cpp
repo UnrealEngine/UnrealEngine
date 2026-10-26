@@ -198,13 +198,6 @@ bool CSourceProjectWriter::WritePackage(const CSourcePackage& Package, const CUT
     // Build directory for new package
     const CUTF8String NewPackageDir = FilePathUtils::CombinePaths(DestinationDir, FlatPackageName);
 
-    if (WriteFlags == EWriteFlags::UserSources &&
-        Package.GetSettings()._VerseScope != Cases<EVerseScope::PublicUser, EVerseScope::InternalUser>)
-    {
-        WritePackageDesc(NewPackageDir);
-        return true; // Continue iteration without writing out the snippets/digests for this package.
-    }
-
     // Remove the package directory if it already exists
     if (_FileSystem->DoesDirectoryExist(NewPackageDir.AsCString()))
     {
@@ -296,6 +289,11 @@ bool CSourceProjectWriter::WritePackage(const CSourcePackage& Package, const CUT
     }
 
     WritePackageDesc(NewPackageDir);
+
+    if (WriteFlags == EWriteFlags::Sources && OutPackageDesc && OutPackageDesc->_Settings._Role == EPackageRole::External)
+    {
+        OutPackageDesc->_Settings._Role = EPackageRole::Source;
+    }
 
     return true;
 }

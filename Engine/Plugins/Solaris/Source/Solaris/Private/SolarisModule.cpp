@@ -867,20 +867,19 @@ int FSolarisModule::IncrementalizeProjectSource(const TSharedRef<ISolIdeSourcePr
 
 #if WITH_VERSE_COMPILER
 
-void FSolarisModule::CombineUserSnapshotWithBuiltInPackages(const TSharedRef<ISolIdeSourceProject>& SourceProject, const TSharedRef<ISolIdeSourceProject>& SnapshotProject)
+void FSolarisModule::CombineUserSnapshotWithCookedPackages(const TSharedRef<ISolIdeSourceProject>& SourceProject, const TSharedRef<ISolIdeSourceProject>& SnapshotProject)
 {
 	const TSharedRef<FSolIdeSourceProject> SolIdeSourceProject = Solaris_Private::ResolveIdeSourceProject(SourceProject);
-	
-	// NOTE: (yiliang.siew) Combine the user packages-only snapshot source project with the current framework packages from the original project,
-	// while maintaining the order that they were originally in.
-	// This ensures that we are always compiling against the current editor's set of framework APIs and not stale ones
-	// snapshotted at a previous point in time (e.g. a prior UEFN version).
+
+	// NOTE: (yiliang.siew) Combine the user packages snapshot source project with the currently cooked packages from the original project
+	// (which may be framework packages or other cooked user packages), while maintaining the order that they were originally in.
+	// This ensures that we only compile packages whose sources could actually have been modified and do not rely on stale snapshotted packages.
 	uLang::TArray<uLang::CSourceProject::SPackage> CurrentSnapshotPackages;
 	const uLang::TSRef<uLang::CSourceProject>& CurrentProject = SolIdeSourceProject->GetProject();
 	CurrentSnapshotPackages.Reserve(CurrentProject->_Packages.Num());
 	for (const uLang::CSourceProject::SPackage& ExistingPackage : CurrentProject->_Packages)
 	{
-		if (uLang::IsAPIScope(ExistingPackage._Package->GetSettings()._VerseScope))
+		if (SolRuntime->IsCompiled(FName(*ExistingPackage._Package->GetName())) == Verse::EVersePackageCompiled::Loaded)
 		{
 			CurrentSnapshotPackages.Add(ExistingPackage);
 		}
@@ -904,13 +903,18 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateSnapshot(const
 		uLang::CUTF8String ResultProjectPath;
 		uLang::TSRef<uLang::CDiagnostics> SnapshotDiagnostics = uLang::TSRef<uLang::CDiagnostics>::New();
 		uLang::CSourceProjectWriter Writer(GetVerseFileHandler(), SnapshotDiagnostics);
-		// NOTE: (yiliang.siew) For rollback compiles, we write out only the sources of the user packages.
-		if (Writer.WriteProject(*MaybeSourceFileProject, FULangConversionUtils::FStringToULangStr(FPaths::ConvertRelativePathToFull(SnapshotBasePath)), &ResultProjectPath, uLang::CSourceProjectWriter::EWriteFlags::UserSources))
+		// NOTE: (yiliang.siew) For rollback compiles, we write out only the sources of the packages that were not loaded as cooked.
+		uLang::TSRef<uLang::CSourceProject> SourcesProject = uLang::TSRef<uLang::CSourceProject>::New(*SolIdeSourceProject->GetProject());
+		SourcesProject->_Packages.RemoveAll([this](const uLang::CSourceProject::SPackage& Package)
+		{
+			return SolRuntime->IsCompiled(FName(*Package._Package->GetName())) == Verse::EVersePackageCompiled::Loaded;
+		});
+		if (Writer.WriteProject(*SourcesProject, FULangConversionUtils::FStringToULangStr(FPaths::ConvertRelativePathToFull(SnapshotBasePath)), &ResultProjectPath, uLang::CSourceProjectWriter::EWriteFlags::Sources))
 		{
 			const FString FullProjectFilePath = FPaths::ConvertRelativePathToFull(FULangConversionUtils::ULangStrToFString(ResultProjectPath));
 			uLang::TSRef<uLang::CSourceProject> SnapshotProject = uLang::TSRef<uLang::CSourceFileProject>::New(FULangConversionUtils::FStringToULangStr(FullProjectFilePath), GetVerseFileHandler(), SnapshotDiagnostics);
 			TSharedRef<ISolIdeSourceProject> SolSnapshotProject = MakeShared<FSolIdeSourceProject>(SnapshotProject);
-			CombineUserSnapshotWithBuiltInPackages(SourceProject, SolSnapshotProject);
+			CombineUserSnapshotWithCookedPackages(SourceProject, SolSnapshotProject);
 			if (!SnapshotDiagnostics->HasErrors())
 			{
 				return TOptional<TSharedRef<ISolIdeSourceProject>>(SolSnapshotProject);

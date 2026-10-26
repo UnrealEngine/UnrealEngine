@@ -178,7 +178,7 @@ private:
 		const TSharedRef<ISolarisIdeDiagnostics>& IdeDiagnostics) const override;
 	AUTORTFM_DISABLE virtual int IncrementalizeProjectSource(const TSharedRef<ISolIdeSourceProject>& SourceProject, const uLang::SBuildParams& BuildParams, EBuildMode BuildMode, FIncrementalizeOutcome* OutOutcome, ISolarisIdeDiagnostics* CachedDiagnosticsSink, bool bReplayCachedStatistics) const override;
 	virtual void ResetIncrementalState() override;
-	AUTORTFM_DISABLE virtual void CombineUserSnapshotWithBuiltInPackages(const TSharedRef<ISolIdeSourceProject>& SourceProject, const TSharedRef<ISolIdeSourceProject>& SnapshotProject) override;
+	AUTORTFM_DISABLE virtual void CombineUserSnapshotWithCookedPackages(const TSharedRef<ISolIdeSourceProject>& SourceProject, const TSharedRef<ISolIdeSourceProject>& SnapshotProject) override;
 	AUTORTFM_DISABLE virtual TOptional<TSharedRef<ISolIdeSourceProject>> CreateSnapshot(const TSharedRef<ISolIdeSourceProject> SourceProject, const FString& SnapshotBasePath) override;
 	AUTORTFM_DISABLE virtual void CacheKnownAssetTypes() override;
 	virtual TSharedRef<IVplHost> MakeVplFromDataSource(const TSharedRef<ISolIdeDataSource>& InDataSource) const override;

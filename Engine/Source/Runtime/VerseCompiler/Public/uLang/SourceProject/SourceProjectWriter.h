@@ -66,7 +66,7 @@ public:
     enum class EWriteFlags
     {
         All,
-        UserSources
+        Sources
     };
 
     CSourceProjectWriter(const TSRef<IFileSystem>& FileSystem, const TSRef<CDiagnostics>& Diagnostics)

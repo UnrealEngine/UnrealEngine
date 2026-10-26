@@ -403,7 +403,7 @@ void FSolarisLoadCompilerModule::SetCurrentProject(const FString& ProjectName)
 		if (SourceProject)
 		{
 			ISolarisModule& SolarisModule = ISolarisModule::Get();
-			SolarisModule.CombineUserSnapshotWithBuiltInPackages(SourceProject.ToSharedRef(), SnapshotSourceProject.ToSharedRef());
+			SolarisModule.CombineUserSnapshotWithCookedPackages(SourceProject.ToSharedRef(), SnapshotSourceProject.ToSharedRef());
 		}
 	}
 	else

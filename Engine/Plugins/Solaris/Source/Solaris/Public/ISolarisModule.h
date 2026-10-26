@@ -238,7 +238,7 @@ public:
 	*/
 	virtual void ResetIncrementalState() = 0;
 
-	AUTORTFM_DISABLE virtual void CombineUserSnapshotWithBuiltInPackages(const TSharedRef<ISolIdeSourceProject>& SourceProject, const TSharedRef<ISolIdeSourceProject>& SnapshotProject) = 0;
+	AUTORTFM_DISABLE virtual void CombineUserSnapshotWithCookedPackages(const TSharedRef<ISolIdeSourceProject>& SourceProject, const TSharedRef<ISolIdeSourceProject>& SnapshotProject) = 0;
 
 	/**
 	 * Create a source snapshot of the project at SnapshotBasePath to rollback to upon subsequent compilation failure.
