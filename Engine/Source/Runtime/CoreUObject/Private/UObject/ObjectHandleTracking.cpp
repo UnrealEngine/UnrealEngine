@@ -1,81 +1,237 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UObject/ObjectHandleTracking.h"
+#include "Async/Mutex.h"
+#include "Async/UniqueLock.h"
+#include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/ScopeRWLock.h"
 #include "AutoRTFM.h"
 
 #if UE_WITH_OBJECT_HANDLE_TRACKING
 
-// Simple lock class used to avoid needing to call into ntdll, which is very high overhead on VM cook machines.  Saves
-// 22% of overall cook time for a large project with shader invalidation on the VM.  This class can support nesting read
-// locks but not write locks, but there's no use case where write locks could nest for this code, so it shouldn't be a
-// problem.  Eventually may be replaced with UE::FSharedMutex when that comes online.
-struct FLightweightRWLock
+// Lock for the object handle tracking callbacks, with the read side free of atomic read-modify-writes and fences: a cook
+// runs the read callbacks about a billion times, mostly on the game thread. Each thread that takes a read lock owns a
+// counter of the read locks it currently holds (its ReadLockCount, above 1 when read locks nest). An outermost read lock
+// stores 1 to that counter and then checks the writer flag; the writer sets the flag, issues an asymmetric heavy fence so
+// that either it sees the reader's count or the reader sees the flag, and then checks that every reader's count is 0. A
+// nested read lock only increments the count, since the outer one already keeps writers out.
+// Readers have priority, as they did with the atomic counter this replaces: a writer never blocks a read lock while it
+// waits for active readers, including the first read lock of a thread, and is only granted the lock once no thread holds
+// a read lock. Writers are serialized by their own mutex; the mutex that guards the list of readers is only held while
+// a reader is added or removed and while a writer scans the list, never while a writer waits.
+// The write side is expensive, so adding and removing callbacks must stay rare: each attempt issues a process-wide memory
+// barrier (an interrupt to every processor running a thread of the process) and scans every thread's counter.
+// On platforms without asymmetric fences, the same stores and loads are sequentially consistent instead, which gives the
+// same guarantee at the cost of a store-load barrier on each outermost read lock, still without sharing a cache line
+// between readers.
+class FAsymmetricRWLock
 {
-	static const int32 Unlocked = 0;
-	static const int32 LockedOffset = 0x7fffffff;		// Subtracted for write lock, producing a large negative number
+#if PLATFORM_SUPPORTS_ASYMMETRIC_FENCES
+	static constexpr std::memory_order StoreOrder = std::memory_order_relaxed;
+	static constexpr std::memory_order LoadOrder = std::memory_order_acquire;
+#else
+	static constexpr std::memory_order StoreOrder = std::memory_order_seq_cst;
+	static constexpr std::memory_order LoadOrder = std::memory_order_seq_cst;
+#endif
 
-	std::atomic_int32_t Mutex = 0;
-};
-
-class FLightweightReadScopeLock
-{
 public:
-	FLightweightReadScopeLock(FLightweightRWLock& InLock)
-		: Lock(InLock)
+	void ReadLock()
 	{
-		int32 LockValue = Lock.Mutex.fetch_add(1, std::memory_order_acquire);
-
-		// If we attempt a read lock while there is a write lock, LockValue will be negative -- spin until it goes positive.
-		// The write lock class sets the mutex value to a large negative value, and then adds that value back in for the
-		// unlock, so any queued read lock increments will already be baked into the mutex value when it goes positive again.
-		// Any threads with pending read locks will then be allowed to finish before another write lock can be obtained from
-		// the FLightweightRWLock::Unlocked = 0 state.
-		// 
-		// This approach avoids the need for the initial modification of the Mutex to do a compare/exchange, making it
-		// "wait free" for multiple readers, versus "lock free", where a thread may need to retry the compare/exchange if
-		// another thread updated the value.
-		while (LockValue < 0)
+		FReader& Reader = GetReader();
+		const int32 ReadLockCount = Reader.ReadLockCount.load(std::memory_order_relaxed);
+		if (ReadLockCount > 0)
 		{
-			FPlatformProcess::Yield();
-			LockValue = Lock.Mutex.load(std::memory_order_acquire);
+			// The outer read lock keeps the count above 0, so no writer can take the lock until it is released.
+			Reader.ReadLockCount.store(ReadLockCount + 1, std::memory_order_relaxed);
+			return;
+		}
+		for (;;)
+		{
+			Reader.ReadLockCount.store(1, StoreOrder);
+#if PLATFORM_SUPPORTS_ASYMMETRIC_FENCES
+			FPlatformMisc::AsymmetricThreadFenceLight();
+#endif
+			if (!bWriteLocked.load(LoadOrder))
+			{
+				return;
+			}
+			Reader.ReadLockCount.store(0, std::memory_order_relaxed);
+			while (bWriteLocked.load(std::memory_order_relaxed))
+			{
+				FPlatformProcess::Yield();
+			}
 		}
 	}
 
-	~FLightweightReadScopeLock()
+	void ReadUnlock()
 	{
-		Lock.Mutex.fetch_sub(1, std::memory_order_release);
+		FReader& Reader = GetReader();
+		Reader.ReadLockCount.store(Reader.ReadLockCount.load(std::memory_order_relaxed) - 1, std::memory_order_release);
 	}
 
-private:
-	FLightweightRWLock& Lock;
-};
-
-class FLightweightWriteScopeLock
-{
-public:
-	FLightweightWriteScopeLock(FLightweightRWLock& InLock)
-		: Lock(InLock)
+	void WriteLock()
 	{
-		// Spin until we successfully transition from Unlocked to -LockedOffset state
-		int32 ExpectedUnlocked = FLightweightRWLock::Unlocked;
-		while (!InLock.Mutex.compare_exchange_weak(ExpectedUnlocked, -FLightweightRWLock::LockedOffset, std::memory_order_acquire))
+		WritersMutex.Lock();
+		for (;;)
 		{
-			FPlatformProcess::Yield();
-			ExpectedUnlocked = FLightweightRWLock::Unlocked;
+			bWriteLocked.store(true, StoreOrder);
+#if PLATFORM_SUPPORTS_ASYMMETRIC_FENCES
+			FPlatformMisc::AsymmetricThreadFenceHeavy();
+#endif
+			if (AreAllReadersIdle())
+			{
+				return;
+			}
+			// Clear the flag so that readers are not blocked while this writer waits for the active ones, and only set it
+			// again once they look idle. Release, as in WriteUnlock: a reader that loads this value must see the callbacks
+			// written under the previous write lock.
+			bWriteLocked.store(false, std::memory_order_release);
+			do
+			{
+				FPlatformProcess::Yield();
+			}
+			while (!AreAllReadersIdle());
 		}
 	}
 
-	~FLightweightWriteScopeLock()
+	void WriteUnlock()
 	{
-		// See comment above in FLightweightRWLockReadScope constructor -- we add LockedOffset rather than setting back to Unlocked,
-		// as read lock attempts may have incremented the negative value mutex while the write lock was held.
-		Lock.Mutex.fetch_add(FLightweightRWLock::LockedOffset, std::memory_order_release);
+		bWriteLocked.store(false, std::memory_order_release);
+		WritersMutex.Unlock();
 	}
 
 private:
-	FLightweightRWLock& Lock;
+	struct alignas(PLATFORM_CACHE_LINE_SIZE) FReader
+	{
+		std::atomic<int32> ReadLockCount = 0;
+		FReader* Next = nullptr;
+	};
+
+	// Unregisters the thread's reader when the thread exits.
+	struct FReaderRegistration
+	{
+		FAsymmetricRWLock* Lock = nullptr;
+		FReader* Reader = nullptr;
+
+		~FReaderRegistration()
+		{
+			if (Lock)
+			{
+				Lock->UnregisterReader(*Reader);
+			}
+			ThreadReader = nullptr;
+			bThreadExiting = true;
+		}
+	};
+
+	FReader& GetReader()
+	{
+		if (FReader* Reader = ThreadReader)
+		{
+			return *Reader;
+		}
+		return RegisterReader();
+	}
+
+	FORCENOINLINE FReader& RegisterReader()
+	{
+		FReader* Reader = new FReader();
+		{
+			UE::TUniqueLock _(ReadersMutex);
+			Reader->Next = Readers;
+			Readers = Reader;
+		}
+		ThreadReader = Reader;
+		// A read during the destruction of other thread locals, after this thread's registration was destroyed, gets a
+		// reader that stays registered for the rest of the process.
+		if (!bThreadExiting)
+		{
+			static thread_local FReaderRegistration Registration;
+			Registration.Lock = this;
+			Registration.Reader = Reader;
+		}
+		return *Reader;
+	}
+
+	void UnregisterReader(FReader& Reader)
+	{
+		{
+			UE::TUniqueLock _(ReadersMutex);
+			for (FReader** Link = &Readers; *Link; Link = &(*Link)->Next)
+			{
+				if (*Link == &Reader)
+				{
+					*Link = Reader.Next;
+					break;
+				}
+			}
+		}
+		delete &Reader;
+	}
+
+	// Scanning under ReadersMutex keeps the list stable. When the writer flag is set before the scan, a reader added after the
+	// scan is added under the same mutex, so it sees the flag when it checks it.
+	bool AreAllReadersIdle() const
+	{
+		UE::TUniqueLock _(ReadersMutex);
+		for (const FReader* Reader = Readers; Reader; Reader = Reader->Next)
+		{
+			if (Reader->ReadLockCount.load(LoadOrder) != 0)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	// Only the one lock instance below uses these thread locals.
+	static thread_local FReader* ThreadReader;
+	static thread_local bool bThreadExiting;
+
+	UE::FMutex WritersMutex;
+	mutable UE::FMutex ReadersMutex;
+	FReader* Readers = nullptr;
+	alignas(PLATFORM_CACHE_LINE_SIZE) std::atomic<bool> bWriteLocked = false;
+};
+
+thread_local FAsymmetricRWLock::FReader* FAsymmetricRWLock::ThreadReader = nullptr;
+thread_local bool FAsymmetricRWLock::bThreadExiting = false;
+
+class FAsymmetricReadScopeLock
+{
+public:
+	explicit FAsymmetricReadScopeLock(FAsymmetricRWLock& InLock)
+		: Lock(InLock)
+	{
+		Lock.ReadLock();
+	}
+
+	~FAsymmetricReadScopeLock()
+	{
+		Lock.ReadUnlock();
+	}
+
+private:
+	FAsymmetricRWLock& Lock;
+};
+
+class FAsymmetricWriteScopeLock
+{
+public:
+	explicit FAsymmetricWriteScopeLock(FAsymmetricRWLock& InLock)
+		: Lock(InLock)
+	{
+		Lock.WriteLock();
+	}
+
+	~FAsymmetricWriteScopeLock()
+	{
+		Lock.WriteUnlock();
+	}
+
+private:
+	FAsymmetricRWLock& Lock;
 };
 
 namespace UE::CoreUObject
@@ -83,6 +239,11 @@ namespace UE::CoreUObject
 	namespace Private
 	{
 		COREUOBJECT_API std::atomic<int32> HandleReadCallbackQuantity = 0;
+
+		struct FObjectHandleCallbacks;
+		// Set when the first read callback is added, so OnHandleReadInternal does not pay for the function-local static's
+		// initialization check on every read. HandleReadCallbackQuantity is only non-zero after this is set.
+		static std::atomic<FObjectHandleCallbacks*> GObjectHandleCallbacks = nullptr;
 
 		struct FObjectHandleCallbacks
 		{
@@ -96,7 +257,7 @@ namespace UE::CoreUObject
 			{
 				UE_AUTORTFM_OPEN
 				{
-					FLightweightReadScopeLock _(HandleLock);
+					FAsymmetricReadScopeLock _(HandleLock);
 					for (auto&& Pair : ReadHandleCallbacks)
 					{
 						Pair.Value(Objects);
@@ -106,22 +267,14 @@ namespace UE::CoreUObject
 
 			void OnHandleRead(const UObject* Object)
 			{
-				UE_AUTORTFM_OPEN
-				{
-					FLightweightReadScopeLock _(HandleLock);
-					TArrayView<const UObject* const> Objects(&Object, 1);
-					for (auto&& Pair : ReadHandleCallbacks)
-					{
-						Pair.Value(Objects);
-					}
-				};
+				OnHandleRead(TArrayView<const UObject* const>(&Object, 1));
 			}
 
 			void OnClassReferenceResolved(const FObjectRef& ObjectRef, UPackage* Package, UClass* Class)
 			{
 				UE_AUTORTFM_OPEN
 				{
-					FLightweightReadScopeLock _(HandleLock);
+					FAsymmetricReadScopeLock _(HandleLock);
 					for (auto&& Pair : ClassResolvedCallbacks)
 					{
 						Pair.Value(ObjectRef, Package, Class);
@@ -133,7 +286,7 @@ namespace UE::CoreUObject
 			{
 				UE_AUTORTFM_OPEN
 				{
-					FLightweightReadScopeLock _(HandleLock);
+					FAsymmetricReadScopeLock _(HandleLock);
 					for (auto&& Pair : HandleResolvedCallbacks)
 					{
 						Pair.Value(ObjectRef, Package, Object);
@@ -145,7 +298,7 @@ namespace UE::CoreUObject
 			{
 				UE_AUTORTFM_OPEN
 				{
-					FLightweightReadScopeLock _(HandleLock);
+					FAsymmetricReadScopeLock _(HandleLock);
 					for (auto&& Pair : HandleLoadedCallbacks)
 					{
 						Pair.Value(ObjectRef, Package, Object);
@@ -157,7 +310,7 @@ namespace UE::CoreUObject
 			{
 				UE_AUTORTFM_OPEN
 				{
-					FLightweightReadScopeLock _(HandleLock);
+					FAsymmetricReadScopeLock _(HandleLock);
 					for (auto&& Pair : HandleClassLoadFailedCallbacks)
 					{
 						Pair.Value(ClassPath);
@@ -170,8 +323,12 @@ namespace UE::CoreUObject
 				FObjectHandleTrackingCallbackId Result;
 				UE_AUTORTFM_OPEN
 				{
+					if (!GObjectHandleCallbacks.load(std::memory_order_relaxed))
+					{
+						GObjectHandleCallbacks.store(this, std::memory_order_release);
+					}
 					HandleReadCallbackQuantity.fetch_add(1, std::memory_order_relaxed);
-					FLightweightWriteScopeLock _(HandleLock);
+					FAsymmetricWriteScopeLock _(HandleLock);
 					NextHandleId++;
 					ReadHandleCallbacks.Add({ NextHandleId, Func });
 					Result = FObjectHandleTrackingCallbackId{ NextHandleId };
@@ -184,7 +341,7 @@ namespace UE::CoreUObject
 				UE_AUTORTFM_OPEN
 				{
 					HandleReadCallbackQuantity.fetch_sub(1, std::memory_order_relaxed);
-					FLightweightWriteScopeLock _(HandleLock);
+					FAsymmetricWriteScopeLock _(HandleLock);
 					for (int32 i = ReadHandleCallbacks.Num() - 1; i >= 0; --i)
 					{
 						auto& Pair = ReadHandleCallbacks[i];
@@ -201,7 +358,7 @@ namespace UE::CoreUObject
 				FObjectHandleTrackingCallbackId Result;
 				UE_AUTORTFM_OPEN
 				{
-					FLightweightWriteScopeLock _(HandleLock);
+					FAsymmetricWriteScopeLock _(HandleLock);
 					NextHandleId++;
 					ClassResolvedCallbacks.Add({ NextHandleId, Func });
 					Result = FObjectHandleTrackingCallbackId{ NextHandleId };
@@ -213,7 +370,7 @@ namespace UE::CoreUObject
 			{
 				UE_AUTORTFM_OPEN
 				{
-					FLightweightWriteScopeLock _(HandleLock);
+					FAsymmetricWriteScopeLock _(HandleLock);
 					for (int32 i = ClassResolvedCallbacks.Num() - 1; i >= 0; --i)
 					{
 						auto& Pair = ClassResolvedCallbacks[i];
@@ -230,7 +387,7 @@ namespace UE::CoreUObject
 				FObjectHandleTrackingCallbackId Result;
 				UE_AUTORTFM_OPEN
 				{
-					FLightweightWriteScopeLock _(HandleLock);
+					FAsymmetricWriteScopeLock _(HandleLock);
 					NextHandleId++;
 					HandleResolvedCallbacks.Add({ NextHandleId, Func });
 					Result = FObjectHandleTrackingCallbackId{ NextHandleId };
@@ -242,7 +399,7 @@ namespace UE::CoreUObject
 			{
 				UE_AUTORTFM_OPEN
 				{
-					FLightweightWriteScopeLock _(HandleLock);
+					FAsymmetricWriteScopeLock _(HandleLock);
 					for (int32 i = HandleResolvedCallbacks.Num() - 1; i >= 0; --i)
 					{
 						auto& Pair = HandleResolvedCallbacks[i];
@@ -259,7 +416,7 @@ namespace UE::CoreUObject
 				FObjectHandleTrackingCallbackId Result;
 				UE_AUTORTFM_OPEN
 				{
-					FLightweightWriteScopeLock _(HandleLock);
+					FAsymmetricWriteScopeLock _(HandleLock);
 					NextHandleId++;
 					HandleLoadedCallbacks.Add({ NextHandleId, Func });
 					Result = FObjectHandleTrackingCallbackId{ NextHandleId };
@@ -271,7 +428,7 @@ namespace UE::CoreUObject
 			{
 				UE_AUTORTFM_OPEN
 				{
-					FLightweightWriteScopeLock _(HandleLock);
+					FAsymmetricWriteScopeLock _(HandleLock);
 					for (int32 i = HandleLoadedCallbacks.Num() - 1; i >= 0; --i)
 					{
 						auto& Pair = HandleLoadedCallbacks[i];
@@ -288,7 +445,7 @@ namespace UE::CoreUObject
 				FObjectHandleTrackingCallbackId Result;
 				UE_AUTORTFM_OPEN
 				{
-					FLightweightWriteScopeLock _(HandleLock);
+					FAsymmetricWriteScopeLock _(HandleLock);
 					NextHandleId++;
 					HandleClassLoadFailedCallbacks.Add({ NextHandleId, Func });
 					Result = FObjectHandleTrackingCallbackId{ NextHandleId };
@@ -300,7 +457,7 @@ namespace UE::CoreUObject
 			{
 				UE_AUTORTFM_OPEN
 				{
-					FLightweightWriteScopeLock _(HandleLock);
+					FAsymmetricWriteScopeLock _(HandleLock);
 					for (int32 i = HandleClassLoadFailedCallbacks.Num() - 1; i >= 0; --i)
 					{
 						auto& Pair = HandleClassLoadFailedCallbacks[i];
@@ -321,17 +478,23 @@ namespace UE::CoreUObject
 			TArray<TTuple<int32, FObjectHandleClassLoadFailedFunc>> HandleClassLoadFailedCallbacks;
 
 			//using a single lock as currently there is not any contention. could add separate locks for each list. 
-			FLightweightRWLock HandleLock;
+			FAsymmetricRWLock HandleLock;
 		};
 
 		void OnHandleReadInternal(TArrayView<const UObject* const> Objects)
 		{
-			FObjectHandleCallbacks::Get().OnHandleRead(Objects);
+			if (FObjectHandleCallbacks* Callbacks = GObjectHandleCallbacks.load(std::memory_order_acquire))
+			{
+				Callbacks->OnHandleRead(Objects);
+			}
 		}
 
 		void OnHandleReadInternal(const UObject* Object)
 		{
-			FObjectHandleCallbacks::Get().OnHandleRead(Object);
+			if (FObjectHandleCallbacks* Callbacks = GObjectHandleCallbacks.load(std::memory_order_acquire))
+			{
+				Callbacks->OnHandleRead(Object);
+			}
 		}
 
 		void OnClassReferenceResolved(const FObjectRef& ObjectRef, UPackage* Package, UClass* Class)
