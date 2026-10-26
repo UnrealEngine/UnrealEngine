@@ -9,6 +9,7 @@
 #include "Algo/Count.h"
 #include "Async/Async.h"
 #include "Async/Fundamental/Oversubscription.h"
+#include "Async/UniqueLock.h"
 
 #include "CommandLine/CmdLineParameters.h"
 #include "Misc/Base64.h"
@@ -181,7 +182,7 @@ TUniquePtr<FP4Connection> FConnectionPool::TryAcquireConnection(bool bCanCancel,
 {
 	// Declared before the lock so the connections are closed after it is released.
 	TArray<TSharedPtr<FClientApiWrapper, ESPMode::ThreadSafe>> ConnectionsToClose;
-	FScopeLock Lock(&Mutex);
+	UE::TDynamicUniqueLock Lock(Mutex);
 
 	ExtractConnectionsToClose(EConnectionCloseFilter::ExpiredOrDropped, ConnectionsToClose);
 
@@ -230,11 +231,12 @@ TUniquePtr<FP4Connection> FConnectionPool::TryAcquireConnection(bool bCanCancel,
 	UE_LOGF(LogSubmitToolP4Debug, Log, "Creating new p4 connection %d/%d.", NumGeneralConnections + PendingGeneralCreates + 1, MaxGeneralConnections);
 	++PendingGeneralCreates;
 	TSharedPtr<FClientApiWrapper, ESPMode::ThreadSafe> NewConnection;
+	Lock.Unlock();
 	{
-		FScopeUnlock Unlock(&Mutex);
 		LowLevelTasks::FOversubscriptionScope Oversubscription;
 		NewConnection = CreateConnection();
 	}
+	Lock.Lock();
 	--PendingGeneralCreates;
 
 	if (!NewConnection.IsValid())
