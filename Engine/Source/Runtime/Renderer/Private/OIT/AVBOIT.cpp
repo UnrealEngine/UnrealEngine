@@ -15,6 +15,7 @@
 #include "BasePassRendering.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "DeferredShadingRenderer.h"
+#include "Materials/MaterialRenderProxy.h"
 #include "Nanite/NaniteTranslucency.h"
 #include "PixelShaderUtils.h"
 #include "RenderGraphUtils.h"
@@ -364,6 +365,29 @@ class FAVBOITWarpBuildCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FAVBOITWarpBuildCS, "/Engine/Private/AVBOIT/AVBOITOccupancy.usf", "WarpBuildCS", SF_Compute);
 
+// A purely dynamic primitive's mesh batches are already gathered, so unlike static ones it can be filtered at material level.
+// Its translucency relevance is often conservative: e.g. FLineBatcherSceneProxy always reports translucency with HALF_WORLD_MAX
+// bounds, yet its lines and points are PDI simple elements that never reach the extinction pass.
+static bool HasAnyDynamicExtinctionMesh(const FViewInfo& View, int32 PrimitiveIndex)
+{
+	const FInt32Range Range = View.GetDynamicMeshElementRange(PrimitiveIndex);
+	for (int32 ElementIndex = Range.GetLowerBoundValue(); ElementIndex < Range.GetUpperBoundValue(); ++ElementIndex)
+	{
+		if (!View.DynamicMeshElementsPassRelevance[ElementIndex].Get(EMeshPass::AVBOITExtinction))
+		{
+			continue;
+		}
+
+		const FMeshBatchAndRelevance& Element = View.DynamicMeshElements[ElementIndex];
+		const FMaterial& Material = Element.Mesh->MaterialRenderProxy->GetIncompleteMaterialWithFallback(View.GetFeatureLevel());
+		if (ShouldRenderInAVBOITExtinctionPass(Element.GetRenderInMainPass(), Material))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 void InitViewResources(FRDGBuilder& GraphBuilder, const FScene* Scene, FViewInfo& View, const Nanite::FRasterResults* NaniteRasterResults)
 {
 	View.AVBOIT = FAVBOITViewResources();
@@ -405,6 +429,7 @@ void InitViewResources(FRDGBuilder& GraphBuilder, const FScene* Scene, FViewInfo
 		// granularity allows: the material-level filters there (domain,
 		// non-additive blend mode) cannot apply here because one primitive can
 		// mix materials, so those primitives stay conservatively occupied.
+		// Purely dynamic primitives are the exception, see HasAnyDynamicExtinctionMesh.
 		if (!Relevance.HasTranslucency() || !Relevance.bDrawRelevance || !Relevance.bRenderInMainPass || Relevance.bEditorPrimitiveRelevance)
 		{
 			continue;
@@ -421,6 +446,11 @@ void InitViewResources(FRDGBuilder& GraphBuilder, const FScene* Scene, FViewInfo
 
 		const bool bIsNanite = PrimitiveSceneInfo->Proxy->IsNaniteMesh();
 		if (!(bIsNanite ? (bNaniteEnabled || bNonNaniteEnabled) : bNonNaniteEnabled))
+		{
+			continue;
+		}
+
+		if (!bIsNanite && Relevance.bDynamicRelevance && !Relevance.bStaticRelevance && !HasAnyDynamicExtinctionMesh(View, PrimitiveIndex))
 		{
 			continue;
 		}
