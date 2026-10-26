@@ -49,7 +49,10 @@ ISaveGameSystem* FWindowsPlatformFeaturesModule::GetSaveGameSystem()
 					SaveGameSystem = SaveGameSystemModule->GetSaveGameSystem();
 				}
 			}
+			// the module can destroy and recreate its system in the editor (e.g. between PIE sessions), so don't cache the result there
+#if !WITH_EDITOR
 			bIniChecked = true;
+#endif
 		}
 
 		if (SaveGameSystem == nullptr)
