@@ -7,6 +7,7 @@
 #include "Misc/Parse.h"
 #include "Misc/CommandLine.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/LowLevelMemTracker.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EffectConvolutionReverb)
 
@@ -80,6 +81,8 @@ namespace AudioConvReverbIntrinsics
 
 		void DoWork()
 		{
+			LLM_SCOPE(ELLMTag::AudioMixer);
+
 			using namespace Audio;
 
 			// Build the convolution reverb object. 

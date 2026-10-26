@@ -18,6 +18,7 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
 					"AudioMixer",
+					"AudioMixerCore",
 					"SignalProcessing",
 					"UMG",
 					"Slate",

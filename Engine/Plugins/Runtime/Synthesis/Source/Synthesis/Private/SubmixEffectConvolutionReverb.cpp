@@ -3,11 +3,19 @@
 #include "SubmixEffects/SubmixEffectConvolutionReverb.h"
 
 #include "AudioDefines.h"
+#include "AudioMixer.h"
 #include "DSP/AlignedBlockBuffer.h"
 #include "DSP/FloatArrayMath.h"
 #include "EffectConvolutionReverb.h"
+#include "HAL/LowLevelMemTracker.h"
+#include "ProfilingDebugging/CsvProfiler.h"
+#include "Stats/Stats.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SubmixEffectConvolutionReverb)
+
+CSV_DECLARE_CATEGORY_MODULE_EXTERN(AUDIOMIXERCORE_API, Audio);
+
+DECLARE_CYCLE_STAT(TEXT("Submix Convolution Reverb"), STAT_AudioMixerSubmixConvolutionReverb, STATGROUP_AudioMixer);
 
 FSubmixEffectConvolutionReverbSettings::FSubmixEffectConvolutionReverbSettings()
 	: NormalizationVolumeDb(-24.f)
@@ -42,6 +50,8 @@ FSubmixEffectConvolutionReverb::~FSubmixEffectConvolutionReverb()
 
 void FSubmixEffectConvolutionReverb::Init(const FSoundEffectSubmixInitData& InitData)
 {
+	LLM_SCOPE(ELLMTag::AudioMixer);
+
 	using namespace Audio;
 
 	Reverb->SetSampleRate(InitData.SampleRate);
@@ -52,6 +62,8 @@ void FSubmixEffectConvolutionReverb::Init(const FSoundEffectSubmixInitData& Init
 
 void FSubmixEffectConvolutionReverb::OnPresetChanged()
 {
+	LLM_SCOPE(ELLMTag::AudioMixer);
+
 	USubmixEffectConvolutionReverbPreset* ConvolutionPreset = CastChecked<USubmixEffectConvolutionReverbPreset>(Preset);
 	FSubmixEffectConvolutionReverbSettings Settings = ConvolutionPreset->GetSettings();;
 
@@ -93,6 +105,10 @@ void FSubmixEffectConvolutionReverb::OnProcessAudio(const FSoundEffectSubmixInpu
 	check(nullptr != OutData.AudioBuffer);
 	check(InData.NumChannels != 0);
 
+	LLM_SCOPE(ELLMTag::AudioMixer);
+	CSV_SCOPED_TIMING_STAT(Audio, SubmixConvolutionReverb);
+	SCOPE_CYCLE_COUNTER(STAT_AudioMixerSubmixConvolutionReverb);
+
 	Reverb->UpdateChannelCount(InData.NumChannels, OutData.NumChannels);
 
 	Reverb->ProcessAudio(InData.NumChannels, InData.AudioBuffer->GetData(), OutData.NumChannels, OutData.AudioBuffer->GetData(), InData.NumFrames);
@@ -110,6 +126,8 @@ void FSubmixEffectConvolutionReverb::OnProcessAudio(const FSoundEffectSubmixInpu
 
 AudioConvReverbIntrinsics::FVersionData FSubmixEffectConvolutionReverb::UpdateConvolutionReverb(const USubmixEffectConvolutionReverbPreset* InPreset)
 {
+	LLM_SCOPE(ELLMTag::AudioMixer);
+
 	using namespace Audio;
 
 	// Copy data from preset into internal FConvolutionReverbInitData
@@ -156,6 +174,8 @@ AudioConvReverbIntrinsics::FVersionData FSubmixEffectConvolutionReverb::UpdateCo
 
 void FSubmixEffectConvolutionReverb::RebuildConvolutionReverb()
 {
+	LLM_SCOPE(ELLMTag::AudioMixer);
+
 	Reverb->BuildReverb();
 }
 
