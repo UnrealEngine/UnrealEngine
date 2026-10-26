@@ -151,6 +151,7 @@
 #endif
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Subsystems/EditorActorSubsystem.h"
+#include "Subsystems/EditorSubsystemBlueprintLibrary.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LevelEditorActions, Log, All);
 
@@ -4890,20 +4891,7 @@ void FLevelEditorCommands::RegisterCommands()
 			}
 			else
 			{
-				EShaderPlatform ShaderPlatform = FDataDrivenShaderPlatformInfo::GetShaderPlatformFromName(Item.PreviewShaderPlatformName);
-				if (ShaderPlatform == SP_NumPlatforms)
-				{
-					// if the shader platform isn't compiled in, we don't have a friendly name available, so use ugly name
-					FriendlyNameBuilder.AppendLine(FText::FromName(Item.PreviewShaderPlatformName));
-				}
-				else if (!Item.OptionalFriendlyNameOverride.IsEmpty())
-				{
-					FriendlyNameBuilder.AppendLine(Item.OptionalFriendlyNameOverride);
-				}
-				else
-				{
-					FriendlyNameBuilder.AppendLine(FDataDrivenShaderPlatformInfo::GetFriendlyName(ShaderPlatform, Item.DeviceProfileName));
-				}
+				FriendlyNameBuilder.AppendLine(UEditorSubsystemBlueprintLibrary::GetPreviewPlatformFriendlyName(Item));
 			}
 		}
 

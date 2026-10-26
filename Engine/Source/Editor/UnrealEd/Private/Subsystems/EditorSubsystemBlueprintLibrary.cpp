@@ -5,6 +5,7 @@
 #include "Containers/Ticker.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Editor.h"
+#include "Misc/DataDrivenPlatformInfoRegistry.h"
 #include "ShaderCompiler.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EditorSubsystemBlueprintLibrary)
@@ -58,6 +59,42 @@ TArray<FName> UEditorSubsystemBlueprintLibrary::GetPreviewPlatformOptions()
 	}
 
 	return Outputs;
+}
+
+TArray<FPropertyTextFName> UEditorSubsystemBlueprintLibrary::GetPreviewPlatformOptionsWithFriendlyNames()
+{
+	TArray<FPropertyTextFName> Outputs;
+	for (const FPreviewPlatformMenuItem& Item : FDataDrivenPlatformInfoRegistry::GetAllPreviewPlatformMenuItems())
+	{
+		FPropertyTextFName& Option = Outputs.AddDefaulted_GetRef();
+		Option.ValueString = GetPreviewPlatformDropdownName(Item.PreviewShaderPlatformName, Item.DeviceProfileName);
+		Option.DisplayName = GetPreviewPlatformFriendlyName(Item);
+
+		// Commandlets and the null RHI have no friendly names.
+		if (Option.DisplayName.IsEmpty())
+		{
+			Option.DisplayName = FText::FromName(Option.ValueString);
+		}
+	}
+
+	return Outputs;
+}
+
+FText UEditorSubsystemBlueprintLibrary::GetPreviewPlatformFriendlyName(const FPreviewPlatformMenuItem& Item)
+{
+	const EShaderPlatform ShaderPlatform = FDataDrivenShaderPlatformInfo::GetShaderPlatformFromName(Item.PreviewShaderPlatformName);
+	if (ShaderPlatform == SP_NumPlatforms)
+	{
+		// if the shader platform isn't compiled in, we don't have a friendly name available, so use ugly name
+		return FText::FromName(Item.PreviewShaderPlatformName);
+	}
+
+	if (!Item.OptionalFriendlyNameOverride.IsEmpty())
+	{
+		return Item.OptionalFriendlyNameOverride;
+	}
+
+	return FDataDrivenShaderPlatformInfo::GetFriendlyName(ShaderPlatform, Item.DeviceProfileName);
 }
 
 void UEditorSubsystemBlueprintLibrary::TogglePreviewPlatform()
@@ -179,6 +216,23 @@ void UEditorSubsystemBlueprintLibrary::DisablePreviewPlatform()
 	GEditor->SetPreviewPlatform(DisablePreviewPlatformInfo, false);
 }
 
+void UEditorSubsystemBlueprintLibrary::SetPreviewPlatformAndWaitForCompletion(FName PreviewShaderPlatformName, const FOnPreviewPlatformWaitFinished& OnCompleted, const FOnPreviewPlatformWaitFinished& OnFailed, float NoWorkConfirmationSeconds)
+{
+	USetPreviewPlatformAndWaitForCompletionAction* Action = USetPreviewPlatformAndWaitForCompletionAction::SetPreviewPlatformAndWaitForCompletion(PreviewShaderPlatformName, NoWorkConfirmationSeconds);
+
+	// Bound before Activate, which can fail synchronously.
+	if (OnCompleted.IsBound())
+	{
+		Action->Completed.Add(OnCompleted);
+	}
+	if (OnFailed.IsBound())
+	{
+		Action->Failed.Add(OnFailed);
+	}
+
+	Action->Activate();
+}
+
 USetPreviewPlatformAndWaitForCompletionAction* USetPreviewPlatformAndWaitForCompletionAction::SetPreviewPlatformAndWaitForCompletion(FName PreviewShaderPlatformName, float NoWorkConfirmationSeconds)
 {
 	USetPreviewPlatformAndWaitForCompletionAction* Action = NewObject<USetPreviewPlatformAndWaitForCompletionAction>();
@@ -210,6 +264,10 @@ void USetPreviewPlatformAndWaitForCompletionAction::Activate()
 	// re-entrant call during that pump must already see the wait as in flight.
 	ActiveAction = this;
 
+	// The editor has no game instance to own async actions; root ourselves until completion. Rooted before the
+	// switch, which can collect garbage: a caller outside a graph (C++, Python) holds no reference to the action.
+	AddToRoot();
+
 	if (!TrySetPreviewPlatformByName(RequestedPlatformName))
 	{
 		// Release the lock before broadcasting so a Failed handler can retry immediately (mirrors the Completed path).
@@ -220,9 +278,6 @@ void USetPreviewPlatformAndWaitForCompletionAction::Activate()
 		SetReadyToDestroy();
 		return;
 	}
-
-	// The editor has no game instance to own async actions; root ourselves until completion.
-	AddToRoot();
 
 	SecondsWithoutWork = 0.f;
 	TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis = TWeakObjectPtr<USetPreviewPlatformAndWaitForCompletionAction>(this)](float DeltaTime)

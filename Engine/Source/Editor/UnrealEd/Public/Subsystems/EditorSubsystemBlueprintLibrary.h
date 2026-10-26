@@ -6,8 +6,13 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Kismet/BlueprintAsyncActionBase.h"
 #include "EditorSubsystem.h"
+#include "UObject/PropertyText.h"
 
 #include "EditorSubsystemBlueprintLibrary.generated.h"
+
+struct FPreviewPlatformMenuItem;
+
+DECLARE_DYNAMIC_DELEGATE_OneParam(FOnPreviewPlatformWaitFinished, FName, PreviewPlatformName);
 
 UCLASS(MinimalAPI)
 class UEditorSubsystemBlueprintLibrary : public UBlueprintFunctionLibrary
@@ -20,10 +25,20 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Editor Subsystems", meta = (BlueprintInternalUseOnly = "true"))
 	static UNREALED_API UEditorSubsystem* GetEditorSubsystem(TSubclassOf<UEditorSubsystem> Class);
 
-	// Static: fully-qualified GetOptions references (async node param) require FUNC_Static (PropertyEditorUtils).
-	UFUNCTION()
+	/**
+	 * The names the preview platform functions take: one per entry of the Preview Platform menu. Static: fully-qualified
+	 * GetOptions references (async node param) require FUNC_Static (PropertyEditorUtils).
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Editor")
 	static TArray<FName> GetPreviewPlatformOptions();
-	
+
+	/** GetOptions for a property that holds one of those names: each shown as its Preview Platform menu entry names it. */
+	UFUNCTION()
+	static TArray<FPropertyTextFName> GetPreviewPlatformOptionsWithFriendlyNames();
+
+	/** The name a Preview Platform menu entry shows: its friendly name, or its shader platform's name when that platform isn't compiled in. */
+	static UNREALED_API FText GetPreviewPlatformFriendlyName(const FPreviewPlatformMenuItem& Item);
+
 	/**
 	 * Toggle the Preview Platform. No-op with a warning while a SetPreviewPlatformAndWaitForCompletion is in flight.
 	 */
@@ -47,6 +62,14 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor")
 	static UNREALED_API void DisablePreviewPlatform();
+
+	/**
+	 * Script version of the Set Preview Platform And Wait For Completion node, which Python cannot use. Sets the Preview Platform,
+	 * then calls OnCompleted once the shader and asset compilation queues for the change have drained, or OnFailed with the
+	 * requested name when it cannot be applied (OnFailed can run before this returns).
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Editor")
+	static UNREALED_API void SetPreviewPlatformAndWaitForCompletion(FName PreviewShaderPlatformName, const FOnPreviewPlatformWaitFinished& OnCompleted, const FOnPreviewPlatformWaitFinished& OnFailed, float NoWorkConfirmationSeconds = 0.5f);
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPreviewPlatformChanged, FName, PreviewPlatformName);
