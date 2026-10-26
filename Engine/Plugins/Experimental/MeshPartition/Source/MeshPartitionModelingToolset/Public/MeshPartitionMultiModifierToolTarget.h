@@ -230,9 +230,13 @@ private:
 
 	// Commit counterpart of ComposeModifierChannels: replaces one modifier's copy of the composed union with its own
 	//  values, plus its share of the edit: all of it where it is the writer, or the spatial owner of an unwritten vertex,
-	//  and the unscaled edit where it Sets the channel after the writer.
-	void RestoreModifierChannelValues(Geometry::FDynamicMesh3& InOutModifierMesh, int32 InLayoutIndex,
-									  int32 InModifierIndex, TConstArrayView<int32> InVertexOwners);
+	//  and the unscaled edit where it Sets the channel after the writer. Its rim, outside InContainedVertices, never
+	//  takes the edit.
+	void RestoreModifierChannelValues(Geometry::FDynamicMesh3&	InOutModifierMesh,
+									  int32						InLayoutIndex,
+									  int32						InModifierIndex,
+									  TConstArrayView<int32>	InVertexOwners,
+									  TConstArrayView<bool>		InContainedVertices);
 
 	// CommitDynamicMesh path: give each modifier back { base + its tagged layer block }, and fold the new (untagged)
 	//  edit layer's displacement into the spatially-owning modifier's top layer, trimmed to that modifier's footprint.

@@ -699,12 +699,11 @@ namespace MeshPartitionMultiModifierToolTargetLocals
 	// Blend strength a modifier needs before it may outrank a weaker writer of the same channel.
 	constexpr float MinChannelWriterAuthority = 0.05f;
 
-	// Authority ranks above space: a writer below MinChannelWriterAuthority amplifies the edit it carries, so it is only
-	//  picked where nothing stronger composed. Between equally strong writers, the spatial ownership rank decides.
-	int32 GetChannelWriterRank(const bool bInStrongWriter, const bool bInContainsVertex)
+	// A writer below MinChannelWriterAuthority amplifies the edit it carries, so it is only picked where nothing stronger
+	//  composed. Only modifiers containing the vertex compete: the build may skip a rim, so a rim never writes.
+	int32 GetChannelWriterRank(const bool bInStrongWriter)
 	{
-		constexpr int32 NumSpatialOwnershipRanks = 2;
-		return (bInStrongWriter ? NumSpatialOwnershipRanks : 0) + GetSpatialOwnershipRank(bInContainsVertex);
+		return bInStrongWriter ? 1 : 0;
 	}
 
 	bool IsChannelComposable(const MeshPartition::FEditWeightChannelInfo& InChannelInfo)
@@ -1034,9 +1033,9 @@ void UMultiModifierToolTarget::ComposeModifierChannels(int32										InLayoutIn
 			ComposedWeight->SetScalarValue(VertexID, ChannelInfo.bClampRange ? FMath::Clamp(ComposedValue, 0.f, 1.f) : ComposedValue);
 
 			const float WriterAuthority = FMath::Abs(BlendWeight);
-			const int32 WriterRank = GetChannelWriterRank(WriterAuthority >= MinChannelWriterAuthority, Footprint.bContainsVertex[VertexID]);
+			const int32 WriterRank = GetChannelWriterRank(WriterAuthority >= MinChannelWriterAuthority);
 
-			if (TakesOverEditOwnership(WriterRank, ChannelWriters[VertexID].Rank))
+			if (Footprint.bContainsVertex[VertexID] && TakesOverEditOwnership(WriterRank, ChannelWriters[VertexID].Rank))
 			{
 				const float ClampedBlendWeight = FMath::Max(WriterAuthority, MinChannelWriterAuthority) * ((BlendWeight < 0.f) ? -1.f : 1.f);
 
@@ -1049,7 +1048,8 @@ void UMultiModifierToolTarget::ComposeModifierChannels(int32										InLayoutIn
 void UMultiModifierToolTarget::RestoreModifierChannelValues(Geometry::FDynamicMesh3&	InOutModifierMesh,
 															int32						InLayoutIndex,
 															int32						InModifierIndex,
-															TConstArrayView<int32>		InVertexOwners)
+															TConstArrayView<int32>		InVertexOwners,
+															TConstArrayView<bool>		InContainedVertices)
 {
 	using namespace UE::Geometry;
 	using namespace MeshPartitionMultiModifierToolTargetLocals;
@@ -1080,7 +1080,7 @@ void UMultiModifierToolTarget::RestoreModifierChannelValues(Geometry::FDynamicMe
 		TArray<bool> TaskKeptChannel;
 
 		ParallelForWithTaskContext(TaskKeptChannel, InOutModifierMesh.MaxVertexID(),
-			[&InOutModifierMesh, ModifierWeight, VertexWriters, bSetComposition, BuiltValues, OwnValues, &InVertexOwners, InLayoutIndex, InModifierIndex](bool& bTaskKeptChannel, int32 VertexID)
+			[&InOutModifierMesh, ModifierWeight, VertexWriters, bSetComposition, BuiltValues, OwnValues, &InVertexOwners, &InContainedVertices, InLayoutIndex, InModifierIndex](bool& bTaskKeptChannel, int32 VertexID)
 		{
 			if (!InOutModifierMesh.IsVertex(VertexID))
 			{
@@ -1088,17 +1088,20 @@ void UMultiModifierToolTarget::RestoreModifierChannelValues(Geometry::FDynamicMe
 			}
 
 			const FComposedChannelProvenance::FChannelWriter* Writer = FComposedChannelProvenance::FindVertexWriter(VertexWriters, VertexID);
+			const bool bSetsAfterWriter = (Writer != nullptr) && (bSetComposition != nullptr) && (InLayoutIndex > Writer->LayoutIndex);
+			// The build may skip a rim (round-off, or an earlier modifier's sideways offset), so a rim never takes the edit.
+			const bool bOnRim = InContainedVertices.IsValidIndex(VertexID) && !InContainedVertices[VertexID];
 			float EditScale = 0.f;
 
 			if (Writer == nullptr)
 			{
-				EditScale = (InVertexOwners.IsValidIndex(VertexID) && (InVertexOwners[VertexID] == InModifierIndex)) ? 1.f : 0.f;
+				EditScale = (!bOnRim && InVertexOwners.IsValidIndex(VertexID) && (InVertexOwners[VertexID] == InModifierIndex)) ? 1.f : 0.f;
 			}
 			else if (Writer->LayoutIndex == InLayoutIndex)
 			{
 				EditScale = Writer->EditScale;
 			}
-			else if ((InLayoutIndex > Writer->LayoutIndex) && bSetComposition && bSetComposition->IsValidIndex(VertexID) && (*bSetComposition)[VertexID])
+			else if (!bOnRim && bSetsAfterWriter && bSetComposition->IsValidIndex(VertexID) && (*bSetComposition)[VertexID])
 			{
 				// Lerp(Prev + Edit, Stored + Edit, W) == Lerp(Prev, Stored, W) + Edit, whatever W (bClampRange aside).
 				EditScale = 1.f;
@@ -1111,8 +1114,10 @@ void UMultiModifierToolTarget::RestoreModifierChannelValues(Geometry::FDynamicMe
 			const float BuiltValue = (BuiltValues && BuiltValues->IsValidIndex(VertexID)) ? (*BuiltValues)[VertexID] : 0.f;
 			const float EditDelta = (CommittedValue - BuiltValue) * EditScale;
 			const float OwnValue = (OwnValues && OwnValues->IsValidIndex(VertexID)) ? (*OwnValues)[VertexID] : 0.f;
+			// A Set rim after the writer stores what the writer gives, so it changes nothing wherever the build applies it.
+			const float StoredValue = (bOnRim && bSetsAfterWriter) ? CommittedValue : (OwnValue + EditDelta);
 
-			ModifierWeight->SetScalarValue(VertexID, OwnValue + EditDelta);
+			ModifierWeight->SetScalarValue(VertexID, StoredValue);
 
 			// Written only where an edit landed, so the tasks' shared flag bytes stay cold in the common case.
 			if (EditDelta != 0.f)
@@ -1348,7 +1353,7 @@ void UMultiModifierToolTarget::SplitMeshesToModifiers(const Geometry::FDynamicMe
 			continue;
 		}
 
-		RestoreModifierChannelValues(ModifierMesh, LayoutIndex, ModifierIndex, VertexDeltas.Owner);
+		RestoreModifierChannelValues(ModifierMesh, LayoutIndex, ModifierIndex, VertexDeltas.Owner, Footprints[ModifierIndex].bContainsVertex);
 
 		ModifierMesh.CompactInPlace();
 
