@@ -7,6 +7,8 @@ public class Persona : ModuleRules
 {
     public Persona(ReadOnlyTargetRules Target) : base(Target)
     {
+        AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
         PublicIncludePathModuleNames.AddRange(
             new string[] {
 				"Engine",
