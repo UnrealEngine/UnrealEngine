@@ -549,9 +549,6 @@ void UAnimDetailsSelection::PropagateSelectionToCurveEditor()
 	// SetTreeSelection causes FSequencerSelectionSyncer::OnCurveEditorSelectionChanged to propagate the selection to Sequencer.
 	// That invokes UAnimDetailsProxyManager::OnSequencerSelectionChanged, which in turn invokes us recursively. Prevent that.
 	const TGuardValue<bool> Guard(bIsAnimLayersChangingSelection, true);
-	
-	// The user is doing an explicit selection on channels, so we want to clear any previous implicity child selection
-	CurveEditor->SetTreeSelection({});
 
 	// Cache the curve editor data to avoid redundant lookups
 	struct FOutlinerExtensionData
@@ -593,6 +590,7 @@ void UAnimDetailsSelection::PropagateSelectionToCurveEditor()
 	// Propagate selection
 	const FAnimDetailsFilter& Filter = ProxyManager->GetAnimDetailsFilter();
 	const bool bAnimDetailsHasSelection = GetNumSelectedProperties() > 0;
+	TMap<FCurveEditorTreeItemID, bool> DesiredItemSelection;
 	for (const TTuple<FName, FAnimDetailsSelectionPropertyData>& PropertyIDToPropertyDataPair : PropertyIDToPropertyDataMap)
 	{
 		const FAnimDetailsSelectionPropertyData& PropertyData = PropertyIDToPropertyDataPair.Value;
@@ -689,13 +687,13 @@ void UAnimDetailsSelection::PropagateSelectionToCurveEditor()
 					{
 						const bool bSelected = bAnimDetailsHasSelection ? bPropertyVisible && bPropertySelected : true;
 
-						CurveEditorTreeView->SetItemSelection(CurveEditorTreeItem, bSelected);
+						DesiredItemSelection.Add(CurveEditorTreeItem, bSelected);
 					}
 					else if (const TSharedPtr<FCategoryGroupModel>& CategoryGroupModel = CastViewModel<FCategoryGroupModel>(ChannelModel->GetParent()))
 					{
 						// If there is no selection in anim details, select the parent category instead
 						const FCurveEditorTreeItemID ParentCurveEditorTreeItem = CategoryGroupModel->GetCurveEditorItemID();
-						CurveEditorTreeView->SetItemSelection(ParentCurveEditorTreeItem, true);
+						DesiredItemSelection.Add(ParentCurveEditorTreeItem, true);
 					}
 				}
 				else if (OutlinerExtensionData.TrackModel->GetTrack() == Proxy->GetSequencerItem().GetMovieSceneTrack())
@@ -745,18 +743,50 @@ void UAnimDetailsSelection::PropagateSelectionToCurveEditor()
 						{
 							const bool bSelected = bAnimDetailsHasSelection ? bPropertyVisible && bPropertySelected : true;
 
-							CurveEditorTreeView->SetItemSelection(CurveEditorTreeItem, bSelected);
+							DesiredItemSelection.Add(CurveEditorTreeItem, bSelected);
 						}
 						else if (const TSharedPtr<FCategoryGroupModel>& CategoryGroupModel = CastViewModel<FCategoryGroupModel>(ChannelModel->GetParent()))
 						{
 							// If there is no selection in anim details, select the parent category instead
 							const FCurveEditorTreeItemID ParentCurveEditorTreeItem = CategoryGroupModel->GetCurveEditorItemID();
-							CurveEditorTreeView->SetItemSelection(ParentCurveEditorTreeItem, true);
+							DesiredItemSelection.Add(ParentCurveEditorTreeItem, true);
 						}
 					}
 				}
 			}
 		}
+	}
+
+	TSet<FCurveEditorTreeItemID> DesiredExplicitItems;
+	for (const TPair<FCurveEditorTreeItemID, bool>& ItemSelectionPair : DesiredItemSelection)
+	{
+		if (ItemSelectionPair.Value)
+		{
+			DesiredExplicitItems.Add(ItemSelectionPair.Key);
+		}
+	}
+
+	TSet<FCurveEditorTreeItemID> CurrentExplicitItems;
+	for (const TPair<FCurveEditorTreeItemID, ECurveEditorTreeSelectionState>& TreeSelectionPair : CurveEditor->GetTreeSelection())
+	{
+		if (TreeSelectionPair.Value == ECurveEditorTreeSelectionState::Explicit)
+		{
+			CurrentExplicitItems.Add(TreeSelectionPair.Key);
+		}
+	}
+
+	// Skip when the curve editor already has the desired explicit selection
+	if (DesiredExplicitItems.Num() == CurrentExplicitItems.Num() && DesiredExplicitItems.Includes(CurrentExplicitItems))
+	{
+		return;
+	}
+
+	// The user is doing an explicit selection on channels, so we want to clear any previous implicity child selection
+	CurveEditor->SetTreeSelection({});
+
+	for (const FCurveEditorTreeItemID& ItemID : DesiredExplicitItems)
+	{
+		CurveEditorTreeView->SetItemSelection(ItemID, true);
 	}
 }
 
