@@ -43,7 +43,7 @@ struct FActorSearchFilter
 	UPROPERTY()
 	TObjectPtr<UClass> ActorType = nullptr;
 
-	/** If set, only returns actors that have this tag. Restricts the search to loaded actors. */
+	/** If set, only returns actors that have this Actor tag. Restricts the search to loaded actors. */
 	UPROPERTY()
 	FString Tag;
 
@@ -202,7 +202,7 @@ public:
 	 *
 	 * Preserves each actor's world transform, World Partition identity (actor guid and external
 	 * package), and layers, and reattaches its former parent and children. Does not preserve the
-	 * outliner folder path, tags, or data layer assignments.
+	 * outliner folder path, Actor tags, or data layer assignments.
 	 *
 	 * @param Actors The actors to replace.
 	 * @param ActorType The Actor class to create in their place. Must have a registered actor
@@ -220,7 +220,7 @@ public:
 	 *
 	 * Preserves each actor's world transform, World Partition identity (actor guid and external
 	 * package), and layers, and reattaches its former parent and children. Does not preserve the
-	 * outliner folder path, tags, or data layer assignments.
+	 * outliner folder path, Actor tags, or data layer assignments.
 	 *
 	 * @param Actors The actors to replace.
 	 * @param AssetPath The content path of the asset to spawn from (e.g. "/Game/Meshes/Rock").

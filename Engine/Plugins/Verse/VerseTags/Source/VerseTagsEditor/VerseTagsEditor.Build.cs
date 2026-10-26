@@ -14,10 +14,12 @@ public class VerseTagsEditor : ModuleRules
 			new string[]
 			{
 				"ApplicationCore",
+				"AsyncFunctionResult",     // spec undo capture
 				"Core",
 				"CoreUObject",
 				"EditorFramework",
 				"EditorStyle",
+				"EditorSubsystem",
 				"Engine",
 				"InputCore",
 				"LevelEditor",
@@ -26,6 +28,8 @@ public class VerseTagsEditor : ModuleRules
 				"SlateCore",
 				"Solaris",
 				"SolarisEditor",
+				"SubobjectDataInterface",  // adds the markup component the way Add Component does
+				"ToolsetCore",
 				"UnrealEd",
 				"Verse",
 				"VerseEditor",

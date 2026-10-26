@@ -52,6 +52,11 @@ bool FVerseTagTypeInfoContainer::Has(const FVerseTagTypeInfo& TagToCheck) const
 	return false;
 }
 
+bool FVerseTagTypeInfoContainer::HasExact(const FVerseTagTypeInfo& TagToCheck) const
+{
+	return TagToCheck.IsValid() && InternalTags.Contains(TagToCheck);
+}
+
 bool FVerseTagTypeInfoContainer::HasAny(const FVerseTagTypeInfoContainer& ContainerToCheck) const
 {
 	if (ContainerToCheck.Num() > 0)

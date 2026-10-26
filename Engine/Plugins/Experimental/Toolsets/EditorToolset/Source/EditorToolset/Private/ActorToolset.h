@@ -41,34 +41,34 @@ public:
 	static bool SetLabel(AActor* Actor, const FString& Label);
 
 	/**
-	 * Returns the list of tags on an actor.
+	 * Returns the list of Actor tags on an actor.
 	 * @param Actor The actor to query.
-	 * @return The tags on the actor as strings.
+	 * @return The Actor tags on the actor as strings.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "ActorToolset")
 	static TArray<FString> GetTags(AActor* Actor);
 
 	/**
-	 * Returns whether an actor has a specific tag.
+	 * Returns whether an actor has a specific Actor tag.
 	 * @param Actor The actor to query.
-	 * @param Tag The tag to check for.
-	 * @return True if the actor has the tag, False otherwise.
+	 * @param Tag The Actor tag to check for.
+	 * @return True if the actor has the Actor tag, False otherwise.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "ActorToolset")
 	static bool HasTag(AActor* Actor, const FString& Tag);
 
 	/**
-	 * Adds a tag to an actor.
+	 * Adds an Actor tag to an actor.
 	 * @param Actor The actor to modify.
-	 * @param Tag The tag to add.
+	 * @param Tag The Actor tag to add.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "ActorToolset")
 	static void AddTag(AActor* Actor, const FString& Tag);
 
 	/**
-	 * Removes a tag from an actor.
+	 * Removes an Actor tag from an actor.
 	 * @param Actor The actor to modify.
-	 * @param Tag The tag to remove.
+	 * @param Tag The Actor tag to remove.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "ActorToolset")
 	static void RemoveTag(AActor* Actor, const FString& Tag);

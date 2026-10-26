@@ -28,6 +28,9 @@ public:
 	 */
 	UE_API bool Has(const FVerseTagTypeInfo& TagToCheck) const;
 
+	// Returns true if this container holds TagToCheck itself; unlike Has, a child of TagToCheck does not count
+	UE_API bool HasExact(const FVerseTagTypeInfo& TagToCheck) const;
+
 	// Returns true if ANY tag in ContainerToCheck  exactly matches (or is a child of) any tag in this container
 	UE_API bool HasAny(const FVerseTagTypeInfoContainer& ContainerToCheck) const;
 

@@ -25,12 +25,6 @@ struct TWidgetTypeTraits<UE::VerseTagsEditorUIUtil::SVerseTagEditWidget>
 
 namespace UE::VerseTagsEditorUIUtil
 {
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	extern bool GVerseTagWidgetShowEpicInternalTags;
-#else
-	constexpr bool GVerseTagWidgetShowEpicInternalTags = false;
-#endif
-
 	class IVerseTagHolder;
 
 	class SVerseTagEditWidget : public SCompoundWidget
@@ -88,8 +82,6 @@ namespace UE::VerseTagsEditorUIUtil
 
 		/** Get children nodes of the specified node*/
 		void OnGetChildren(TSharedRef<FVerseTagNode> InItem, TArray<TSharedRef<FVerseTagNode>>& OutChildren);
-
-		static void SortNodes(TArray<TSharedRef<FVerseTagNode>>& Nodes);
 
 		/** Called via delegate when the status of a check box in a row changes */
 		void OnTagCheckStatusChanged(ECheckBoxState NewCheckState, TSharedRef<FVerseTagNode> NodeChanged);

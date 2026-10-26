@@ -5,14 +5,12 @@
 #include "Containers/VersePath.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h" // FAssetReferenceFilterContext
-#include "HAL/IConsoleManager.h" // FAutoConsoleVariableRef
 #include "IVerseTagHolder.h"
-#include "IVerseTagsModule.h"
 #include "Modules/ModuleManager.h"
 #include "ScopedTransaction.h"
-#include "SolarisEditorUtils.h"
 #include "Tag.h" // UVerseTagBase
 #include "TagRegistrationHandler.h"
+#include "VerseTagPickerUtils.h"
 #include "VerseTagTypeInfo.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -23,15 +21,6 @@
 
 namespace UE::VerseTagsEditorUIUtil
 {
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-bool GVerseTagWidgetShowEpicInternalTags = false;
-static FAutoConsoleVariableRef CVarVerseTagWidgetShowEpicInternalTags(
-	TEXT("Verse.TagWidget.ShowEpicInternalTags"),
-	GVerseTagWidgetShowEpicInternalTags,
-	TEXT("If true epic internal tags are shown in the tag widget UI.\n"),
-	ECVF_Default);
-#endif
-
 void SVerseTagEditWidget::Construct(const FArguments& InArgs, const TArray<TSharedPtr<IVerseTagHolder>>& TagHoldersIn)
 {
 	TagHolders = TagHoldersIn;
@@ -239,34 +228,10 @@ void SVerseTagEditWidget::FilterTagTree()
 
 void SVerseTagEditWidget::GetRootTags(TArray<TSharedRef<FVerseTagNode>>& OutItems) const
 {
-	OutItems.Empty();
-	TArray<TSharedRef<FVerseTagNode>> UnfilteredResults;
-
-	IVerseTagsModule& Module = FModuleManager::GetModuleChecked<IVerseTagsModule>("VerseTags");
-	if (UTagRegistrationHandler* TagRegistrationHandler = Module.GetTagRegistrationHandler())
-	{
-		UnfilteredResults = TagRegistrationHandler->GetRootTags();
-		OutItems.Reserve(UnfilteredResults.Num());
-
-		FAssetReferenceFilterContext AssetReferenceFilterContext;
-		InitializeAssetReferenceFilterContext.ExecuteIfBound(AssetReferenceFilterContext);
-
-		TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = GEditor ? GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext) : nullptr;
-		if (AssetReferenceFilter.IsValid())
-		{
-			for (const TSharedRef<FVerseTagNode>& Node : UnfilteredResults)
-			{
-				const FVerseTagTypeInfo& CompleteTag = Node->GetCompleteTag();
-				if ((CompleteTag.IsEpicInternal() == false || FSolarisEditorUtils::ShouldShowEpicDeveloperModeForCurrentProject() || GVerseTagWidgetShowEpicInternalTags) 
-					&& AssetReferenceFilter->PassesFilter(FAssetData(CompleteTag.GetInternalType())))
-				{
-					OutItems.Add(Node);
-				}
-			}
-		}
-	}
-
-	SortNodes(OutItems);
+	FAssetReferenceFilterContext AssetReferenceFilterContext;
+	InitializeAssetReferenceFilterContext.ExecuteIfBound(AssetReferenceFilterContext);
+	OutItems = UE::VerseTagsEditor::GetSelectableRootTags(AssetReferenceFilterContext);
+	UE::VerseTagsEditor::SortTagNodes(OutItems);
 }
 
 void SVerseTagEditWidget::OnNewRootTagsSet(const TArray<TSharedRef<FVerseTagNode>>& RootTags)
@@ -347,22 +312,9 @@ void SVerseTagEditWidget::OnGetChildren(TSharedRef<FVerseTagNode> InItem, TArray
 		}
 	}
 
-	SortNodes(FilteredChildren);
+	UE::VerseTagsEditor::SortTagNodes(FilteredChildren);
 
 	OutChildren += FilteredChildren;
-}
-
-void SVerseTagEditWidget::SortNodes(TArray<TSharedRef<FVerseTagNode>>& Nodes)
-{
-	Nodes.Sort([](const TSharedRef<FVerseTagNode>& Lhs, const TSharedRef<FVerseTagNode>& Rhs)
-		{
-			int32 Result = Lhs->GetTagDisplayName().CompareToCaseIgnored(Rhs->GetTagDisplayName());
-			if (Result == 0)
-			{
-				Result = Lhs->GetTagVersePath().Compare(Rhs->GetTagVersePath());
-			}
-			return Result < 0;
-		});
 }
 
 void SVerseTagEditWidget::OnTagCheckStatusChanged(ECheckBoxState NewCheckState, TSharedRef<FVerseTagNode> NodeChanged)
