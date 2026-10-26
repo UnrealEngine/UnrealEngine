@@ -251,7 +251,7 @@ const TArray<FName>& FRigVMDispatchFactory::GetControlFlowBlocks_Impl(const FRig
 
 const TArray<FName>* FRigVMDispatchFactory::UpdateArgumentNameCache(int32 InNumberOperands, FRigVMRegistryHandle& InRegistry) const
 {
-	FScopeLock ArgumentNamesLock(ArgumentNamesMutex);
+	UE::TScopeLock ArgumentNamesLock(*ArgumentNamesMutex);
 	return UpdateArgumentNameCache_NoLock(InNumberOperands, InRegistry);
 }
 

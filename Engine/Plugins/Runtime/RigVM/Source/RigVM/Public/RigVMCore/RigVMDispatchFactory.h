@@ -9,6 +9,7 @@
 #include "HAL/Platform.h"
 #include "Internationalization/Text.h"
 #include "Math/Color.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "RigVMCore/RigVMRegistryHandle.h"
 #include "RigVMCore/RigVMFunction.h"
 #include "RigVMCore/RigVMStructUpgradeInfo.h"
@@ -60,7 +61,7 @@ public:
 		, CachedTemplate(nullptr)
 		, OwnerRegistry(nullptr)
 	{
-		ArgumentNamesMutex = new FCriticalSection();
+		ArgumentNamesMutex = new FTransactionallySafeCriticalSection();
 	}
 	
 	virtual ~FRigVMDispatchFactory()
@@ -297,7 +298,8 @@ protected:
 	const FRigVMRegistry_NoLock* OwnerRegistry;
 	static FCriticalSection GetTemplateMutex;
 	mutable TMap<int32, TSharedPtr<TArray<FName>>> ArgumentNamesMap;
-	FCriticalSection* ArgumentNamesMutex;
+	// Transactionally safe: VMs initialize inside AutoRTFM transactions (e.g. a Control Rig created during a Verse call).
+	FTransactionallySafeCriticalSection* ArgumentNamesMutex;
 	mutable TArray<FRigVMTemplateArgumentInfo> CachedArgumentInfos;
 	friend struct FRigVMTemplate;
 	friend struct FRigVMRegistry_NoLock;
