@@ -92,6 +92,11 @@ struct FSkeletonMergeParams
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=SkeletonMerge)
 	bool bMergeAnimSlotGroups = true;
 
+	// Whether or not to include the per-bone Translation Retargeting Modes when merging the Skeletons.
+	// When a bone exists in several Skeletons, the mode of the last Skeleton in the list is used.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=SkeletonMerge)
+	bool bMergeTranslationRetargetingModes = true;
+
 	// Whether or not to check if there are invalid parent chains or shared bones with different reference transforms
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=SkeletonMerge)
 	bool bCheckSkeletonsCompatibility = false;
