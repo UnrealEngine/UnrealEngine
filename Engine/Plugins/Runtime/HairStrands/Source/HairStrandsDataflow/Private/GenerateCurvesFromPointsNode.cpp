@@ -18,6 +18,7 @@ FGenerateCurvesFromPointsDataflowNode::FGenerateCurvesFromPointsDataflowNode(con
 	RegisterInputConnection(&NormalSampler);
 	RegisterInputConnection(&NormalAttribute);
 	RegisterInputConnection(&Length);
+	RegisterInputConnection(&LengthMaskAttribute);
 	RegisterInputConnection(&NumPoints);
 	RegisterInputConnection(&Thickness).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterOutputConnection(&Collection, &Collection);
@@ -45,7 +46,8 @@ void FGenerateCurvesFromPointsDataflowNode::Evaluate(UE::Dataflow::FContext& Con
 
 	const int32 PointsPerCurve = FMath::Max(2, GetValue(Context, &NumPoints));
 	const float CurveLength = FMath::Max(0.f, GetValue(Context, &Length));
-	const FName AttributeName(*GetValue(Context, &NormalAttribute));
+	const FName NormalAttributeName(*GetValue(Context, &NormalAttribute));
+	const FName LengthMaskAttributeName(*GetValue(Context, &LengthMaskAttribute));
 
 	const TArray<FVector3f> BasePositions = PointsFacade.GetPointsAsFloatArray();
 
@@ -64,12 +66,12 @@ void FGenerateCurvesFromPointsDataflowNode::Evaluate(UE::Dataflow::FContext& Con
 	if (!bNormalInitialized)
 	{
 		// try to find an matching attribute
-		const bool bHasNormalAttribute = !AttributeName.IsNone()
-			&& PointsFacade.HasAttribute(AttributeName)
-			&& PointsFacade.GetAttributeType(AttributeName) == EManagedArrayType::FVectorType;
+		const bool bHasNormalAttribute = !NormalAttributeName.IsNone()
+			&& PointsFacade.HasAttribute(NormalAttributeName)
+			&& PointsFacade.GetAttributeType(NormalAttributeName) == EManagedArrayType::FVectorType;
 		if (bHasNormalAttribute)
 		{
-			const TArray<FVector3f>& AttrNormals = PointsFacade.GetVector3AttributeValues(AttributeName);
+			const TArray<FVector3f>& AttrNormals = PointsFacade.GetVector3AttributeValues(NormalAttributeName);
 			for (int32 Index = 0; Index < NumInputPoints; ++Index)
 			{
 				Normals[Index] = AttrNormals[Index];
@@ -98,6 +100,21 @@ void FGenerateCurvesFromPointsDataflowNode::Evaluate(UE::Dataflow::FContext& Con
 		}
 	}
 
+	TArray<float> LengthMask;
+	LengthMask.Init(1.f, NumInputPoints);
+	const bool bHasLengthMaskAttribute = !LengthMaskAttributeName.IsNone()
+		&& PointsFacade.HasAttribute(LengthMaskAttributeName)
+		&& PointsFacade.GetAttributeType(LengthMaskAttributeName) == EManagedArrayType::FFloatType;
+	if (bHasLengthMaskAttribute)
+	{
+		const TArray<float>& AttrLengthMask = PointsFacade.GetFloatAttributeValues(LengthMaskAttributeName);
+		for (int32 Index = 0; Index < NumInputPoints; ++Index)
+		{
+			LengthMask[Index] = AttrLengthMask[Index];
+		}
+		bNormalInitialized = true;
+	}
+
 	TArray<FVector3f> PointRestPositions;
 	TArray<int32> CurvePointOffsets;
 	TArray<int32> CurveSourceIndices;
@@ -112,10 +129,11 @@ void FGenerateCurvesFromPointsDataflowNode::Evaluate(UE::Dataflow::FContext& Con
 	{
 		const FVector3f Base = BasePositions[Index];
 		const FVector3f Direction = Normals[Index];
+		const float LengthMultiplier = LengthMask[Index];
 
 		for (int32 Sample = 0; Sample < PointsPerCurve; ++Sample)
 		{
-			PointRestPositions.Add(Base + Direction * (Step * static_cast<float>(Sample)));
+			PointRestPositions.Add(Base + Direction * (LengthMultiplier * Step * static_cast<float>(Sample)));
 		}
 		PointOffset += PointsPerCurve;
 		CurvePointOffsets.Add(PointOffset);
