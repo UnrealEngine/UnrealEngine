@@ -170,6 +170,11 @@ static FAutoConsoleVariableRef CVarMaxContentInstallTimePerTickMS(TEXT("InstallB
 	MaxContentInstallTimePerTickMS,
 	TEXT("Maximum duration in milliseconds to allot for content install requests"));
 
+static bool bOrderIndependentContentStateMerge = true;
+static FAutoConsoleVariableRef CVarOrderIndependentContentStateMerge(TEXT("InstallBundleManager.OrderIndependentContentStateMerge"),
+	bOrderIndependentContentStateMerge,
+	TEXT("When true, GetContentState reports the least installed state across bundle sources for each bundle. When false, uses the legacy merge, which can report NeedsUpdate for a bundle that one source reports as NotInstalled, depending on the order sources answer in."));
+
 FDefaultInstallBundleManager::EBundleState FDefaultInstallBundleManager::GetBundleStatus(const FBundleInfo& BundleInfo) const
 {
 	return BundleInfo.GetBundleStatus(*this);
@@ -593,13 +598,20 @@ void FDefaultInstallBundleManager::TickGetContentState()
 						BundleState = &State.IndividualBundleStates.Add(StatePair.Key);
 						BundleState->State = EInstallBundleInstallState::UpToDate;
 					}
-					if (BundleState->State == EInstallBundleInstallState::UpToDate)
+					// The least installed state across sources wins, matching how UpdateBundleInfo folds per-source states
+					// for GetInstallState. Promoting NotInstalled to NeedsUpdate when another source answers differently
+					// depends on the order sources answer in, and misreports a bundle as NeedsUpdate when the source hosting
+					// it reports NotInstalled and a source with nothing to download for it reports UpToDate.
+					if (!bOrderIndependentContentStateMerge)
 					{
-						BundleState->State = StatePair.Value.State;
-					}
-					else if (BundleState->State == EInstallBundleInstallState::NotInstalled && StatePair.Value.State != EInstallBundleInstallState::NotInstalled)
-					{
-						BundleState->State = EInstallBundleInstallState::NeedsUpdate;
+						if (BundleState->State == EInstallBundleInstallState::UpToDate)
+						{
+							BundleState->State = StatePair.Value.State;
+						}
+						else if (BundleState->State == EInstallBundleInstallState::NotInstalled && StatePair.Value.State != EInstallBundleInstallState::NotInstalled)
+						{
+							BundleState->State = EInstallBundleInstallState::NeedsUpdate;
+						}
 					}
 
 					if (StatePair.Value.State < BundleState->State)
