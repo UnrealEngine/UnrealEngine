@@ -812,19 +812,21 @@ public:
 #endif
 	}
 
-	inline void UpdateStreamSourceSlot(FRHIStreamSourceSlot* StreamSourceSlotRHI, FRHIBuffer* BufferRHI)
+	inline void UpdateStreamSourceSlot(FRHIStreamSourceSlot* StreamSourceSlotRHI, FRHIBuffer* BufferRHI, uint32 Offset = 0)
 	{
 		check(StreamSourceSlotRHI);
 		if (Bypass())
 		{
 			StreamSourceSlotRHI->Buffer = BufferRHI;
+			StreamSourceSlotRHI->Offset = Offset;
 		}
 		else
 		{
 			EnqueueLambda(EThreadFence::Enabled, TEXT("UpdateStreamSourceSlot"),
-				[this, StreamSourceSlotRHI, BufferRHI](FRHICommandListBase&)
+				[this, StreamSourceSlotRHI, BufferRHI, Offset](FRHICommandListBase&)
 				{
 					StreamSourceSlotRHI->Buffer = BufferRHI;
+					StreamSourceSlotRHI->Offset = Offset;
 				});
 		}
 	}
@@ -3816,7 +3818,9 @@ public:
 	{
 		EnqueueLambda([StreamIndex, StreamSourceSlot, Offset] (FRHICommandListBase& RHICmdList)
 		{
-			FRHICommandSetStreamSource Command(StreamIndex, StreamSourceSlot ? StreamSourceSlot->Buffer : nullptr, Offset);
+			FRHIBuffer* Buffer = StreamSourceSlot ? StreamSourceSlot->Buffer.GetReference() : nullptr;
+			const uint32 SlotOffset = StreamSourceSlot ? StreamSourceSlot->Offset : 0;
+			FRHICommandSetStreamSource Command(StreamIndex, Buffer, SlotOffset + Offset);
 			Command.Execute(RHICmdList);
 		});
 	}

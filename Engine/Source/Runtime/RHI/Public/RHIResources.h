@@ -1683,7 +1683,7 @@ private:
 	FRHIBufferDesc Desc;
 };
 
-/** Represents a simple indirection to a vertex buffer to bind to a source stream. The underlying vertex buffer can be updated dynamically using an RHI command list. */
+/** Represents a simple indirection to a vertex buffer range to bind to a source stream. The underlying vertex buffer and its byte offset can be updated dynamically using an RHI command list. */
 class FRHIStreamSourceSlot : public FRHIResource
 {
 	friend FRHICommandListBase;
@@ -1701,6 +1701,7 @@ private:
 	{}
 
 	TRefCountPtr<FRHIBuffer> Buffer;
+	uint32 Offset = 0;
 };
 
 //
