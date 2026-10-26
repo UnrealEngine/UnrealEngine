@@ -4,6 +4,9 @@
 #include "Async/ParallelFor.h"
 #include "AudioInsightsModule.h"
 #include "Cache/AudioInsightsCacheManager.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Queries/AudioInsightsQueryUtils.h"
+#include "Queries/AudioInsightsSoundQueryUtils.h"
 #include "Settings/SoundDashboardSettings.h"
 #include "Trace/Analyzer.h"
 #include "TraceServices/Model/AnalysisSession.h"
@@ -138,6 +141,37 @@ namespace UE::Audio::Insights
 			}
 
 			return nullptr;
+		}
+
+		FAudioInsightsSound MakeSound(const FSoundDashboardEntry& InEntry)
+		{
+			return FAudioInsightsSound{
+				.PlayOrderId         = static_cast<int64>(InEntry.ActiveSoundPlayOrder),
+				.DeviceId            = static_cast<int64>(InEntry.DeviceId),
+				.AssetPath           = InEntry.GetFullName(),
+				.DisplayName         = InEntry.GetDisplayNameStr(),
+				.ActorLabel          = InEntry.ActorLabelStr,
+				.AudioComponentName  = InEntry.AudioComponentNameStr,
+				.Category            = Queries::ToSoundCategory(InEntry.EntryType),
+				.Volume              = InEntry.VolumeDataPoint,
+				.Pitch               = InEntry.PitchDataPoint,
+				.Priority            = InEntry.PriorityDataPoint,
+				.Distance            = InEntry.DistanceDataPoint,
+				.DistanceAttenuation = InEntry.DistanceAttenuationDataPoint,
+				.LPFFrequency        = InEntry.LPFFreqDataPoint,
+				.HPFFrequency        = InEntry.HPFFreqDataPoint,
+				.Amplitude           = InEntry.AmplitudeDataPoint,
+				.RelativeRenderCost  = InEntry.RelativeRenderCostDataPoint };
+		}
+
+		// Feeds every message of one parameter type in the window to the history builder as a wave-instance sample.
+		template <TIsCacheableMessage MessageType>
+		void AddHistorySamples(const FAudioInsightsCacheManager& InCacheManager, const FName& InMessageName, const EAudioInsightsSoundParameter InParameter, const double InStartTime, const double InEndTime, TFunctionRef<float(const MessageType&)> InGetValue, Queries::FSoundHistoryBuilder& OutBuilder)
+		{
+			InCacheManager.IterateOverRange<MessageType>(InMessageName, InStartTime, InEndTime, [InParameter, &InGetValue, &OutBuilder](const MessageType& InMessage)
+			{
+				OutBuilder.AddSample(InParameter, InMessage.ActiveSoundPlayOrder, InMessage.WaveInstancePlayOrder, InMessage.Timestamp, InGetValue(InMessage));
+			});
 		}
 	}
 
@@ -679,6 +713,117 @@ namespace UE::Audio::Insights
 		}
 
 		return false;
+	}
+
+	TArray<FAudioInsightsSound> FSoundTraceProvider::Find(const FAudioInsightsSoundFilter& InFilter) const
+	{
+		using namespace FSoundTraceProviderPrivate;
+		using namespace Queries;
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSoundTraceProvider::Find);
+
+		TArray<FAudioInsightsSound> Sounds;
+
+		const FDeviceData* const DeviceData = FindDeviceData(*this, InFilter.DeviceId);
+		if (DeviceData == nullptr)
+		{
+			return Sounds;
+		}
+
+		for (const auto& [EntryType, CategoryEntry] : *DeviceData)
+		{
+			if (!CategoryEntry.IsValid())
+			{
+				continue;
+			}
+
+			for (const TSharedPtr<IDashboardDataTreeViewEntry>& ActiveSoundEntry : CategoryEntry->Children)
+			{
+				if (!ActiveSoundEntry.IsValid())
+				{
+					continue;
+				}
+
+				const FSoundDashboardEntry& SoundEntry = CastEntry(*ActiveSoundEntry);
+
+				// Stopped sounds stay in the dashboard until they time out, or while their plot is active
+				const bool bIsPlaying = SoundEntry.IsValid() && SoundEntry.TimeoutTimestamp == INVALID_TIMEOUT && !SoundEntry.bForceKeepEntryAlive;
+				if (bIsPlaying && MatchesSoundFilter(InFilter, SoundEntry.GetFullName(), SoundEntry.GetDisplayNameStr(), SoundEntry.ActorLabelStr, ToSoundCategory(SoundEntry.EntryType), static_cast<int64>(SoundEntry.ActiveSoundPlayOrder)))
+				{
+					Sounds.Add(MakeSound(SoundEntry));
+				}
+			}
+		}
+
+		return Sounds;
+	}
+
+	TArray<FAudioInsightsHistorySeries> FSoundTraceProvider::GetHistory(const FAudioInsightsSoundFilter& InFilter, TConstArrayView<EAudioInsightsSoundParameter> InParameters, const double InStartTime, const double InEndTime) const
+	{
+		using namespace FSoundTraceProviderPrivate;
+		using namespace Queries;
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSoundTraceProvider::GetHistory);
+
+		const FAudioInsightsCacheManager& CacheManager = FAudioInsightsModule::GetChecked().GetCacheManager();
+		FSoundHistoryBuilder Builder(InFilter, IsHistoryTruncated(CacheManager, InStartTime));
+
+		// Alive pings arrive once a second; looking back two seconds also finds sounds that were already playing when the window starts
+		constexpr double AlivePingLookbackSeconds = 2.0;
+		const double ResolveStartTime = InStartTime - AlivePingLookbackSeconds;
+		const ::Audio::FDeviceId DeviceId = ResolveDeviceId(*this, InFilter.DeviceId);
+
+		auto AddSound = [DeviceId, &Builder](const FSoundStartMessage& InMessage)
+		{
+			if (InMessage.DeviceId == DeviceId)
+			{
+				Builder.AddSound(InMessage.ActiveSoundPlayOrder, InMessage.Name, InMessage.ActorLabel, ToSoundCategory(InMessage.EntryType));
+			}
+		};
+
+		CacheManager.IterateOverRange<FSoundStartMessage>(SoundMessageNames::SoundStart, ResolveStartTime, InEndTime, AddSound);
+		CacheManager.IterateOverRange<FSoundIsAlivePingMessage>(SoundMessageNames::SoundIsAlivePing, ResolveStartTime, InEndTime, AddSound);
+
+		if (!Builder.HasSounds())
+		{
+			return {};
+		}
+
+		for (const EAudioInsightsSoundParameter Parameter : GetUniqueParameters(InParameters))
+		{
+			switch (Parameter)
+			{
+				case EAudioInsightsSoundParameter::Volume:
+					AddHistorySamples<FSoundVolumeMessage>(CacheManager, SoundMessageNames::VolumeParam, Parameter, InStartTime, InEndTime, [](const FSoundVolumeMessage& InMessage) { return InMessage.Volume; }, Builder);
+					break;
+				case EAudioInsightsSoundParameter::Pitch:
+					AddHistorySamples<FSoundPitchMessage>(CacheManager, SoundMessageNames::PitchParam, Parameter, InStartTime, InEndTime, [](const FSoundPitchMessage& InMessage) { return InMessage.Pitch; }, Builder);
+					break;
+				case EAudioInsightsSoundParameter::Priority:
+					AddHistorySamples<FSoundPriorityMessage>(CacheManager, SoundMessageNames::PriorityParam, Parameter, InStartTime, InEndTime, [](const FSoundPriorityMessage& InMessage) { return InMessage.Priority; }, Builder);
+					break;
+				case EAudioInsightsSoundParameter::Distance:
+					AddHistorySamples<FSoundDistanceMessage>(CacheManager, SoundMessageNames::DistanceParam, Parameter, InStartTime, InEndTime, [](const FSoundDistanceMessage& InMessage) { return InMessage.Distance; }, Builder);
+					break;
+				case EAudioInsightsSoundParameter::DistanceAttenuation:
+					AddHistorySamples<FSoundDistanceAttenuationMessage>(CacheManager, SoundMessageNames::DistanceAttenuationParam, Parameter, InStartTime, InEndTime, [](const FSoundDistanceAttenuationMessage& InMessage) { return InMessage.DistanceAttenuation; }, Builder);
+					break;
+				case EAudioInsightsSoundParameter::LPFFrequency:
+					AddHistorySamples<FSoundLPFFreqMessage>(CacheManager, SoundMessageNames::LPFFreqParam, Parameter, InStartTime, InEndTime, [](const FSoundLPFFreqMessage& InMessage) { return InMessage.LPFFrequency; }, Builder);
+					break;
+				case EAudioInsightsSoundParameter::HPFFrequency:
+					AddHistorySamples<FSoundHPFFreqMessage>(CacheManager, SoundMessageNames::HPFFreqParam, Parameter, InStartTime, InEndTime, [](const FSoundHPFFreqMessage& InMessage) { return InMessage.HPFFrequency; }, Builder);
+					break;
+				case EAudioInsightsSoundParameter::Amplitude:
+					AddHistorySamples<FSoundEnvelopeMessage>(CacheManager, SoundMessageNames::EnvelopeParam, Parameter, InStartTime, InEndTime, [](const FSoundEnvelopeMessage& InMessage) { return InMessage.Envelope; }, Builder);
+					break;
+				case EAudioInsightsSoundParameter::RelativeRenderCost:
+					AddHistorySamples<FSoundRelativeRenderCostMessage>(CacheManager, SoundMessageNames::RelativeRenderCostParam, Parameter, InStartTime, InEndTime, [](const FSoundRelativeRenderCostMessage& InMessage) { return InMessage.RelativeRenderCost; }, Builder);
+					break;
+			}
+		}
+
+		return Builder.Build();
 	}
 
 	void FSoundTraceProvider::GetOrCreateActiveSoundEntry(const FSoundStartMessage& Msg, TSharedPtr<FSoundDashboardEntry>& OutReturnedSoundEntry)

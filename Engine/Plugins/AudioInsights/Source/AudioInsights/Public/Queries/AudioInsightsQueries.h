@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Queries/AudioInsightsQueryTypes.h"
 
 #define UE_API AUDIOINSIGHTS_API
@@ -14,6 +15,12 @@ namespace UE::Audio::Insights::Queries
 
 	// Audio Insights bookmarks with InStartTime <= Time <= InEndTime, oldest first.
 	UE_API TArray<FAudioInsightsBookmark> FindBookmarks(const double InStartTime, const double InEndTime);
+
+	// Latest values of the playing sounds InFilter matches.
+	UE_API TArray<FAudioInsightsSound> FindSounds(const FAudioInsightsSoundFilter& InFilter);
+
+	// One series per matched sound and parameter between InStartTime and InEndTime, including sounds that stopped within the window.
+	UE_API TArray<FAudioInsightsHistorySeries> GetSoundHistory(const FAudioInsightsSoundFilter& InFilter, TConstArrayView<EAudioInsightsSoundParameter> InParameters, const double InStartTime, const double InEndTime);
 } // namespace UE::Audio::Insights::Queries
 
 #undef UE_API

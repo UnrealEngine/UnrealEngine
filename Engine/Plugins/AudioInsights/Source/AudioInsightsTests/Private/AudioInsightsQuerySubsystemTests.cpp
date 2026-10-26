@@ -54,6 +54,13 @@ namespace UE::Audio::Insights::QuerySubsystemTestsPrivate
 		SetDoubleParam(InFunction, InParams, TEXT("StartTime"), InStartTime);
 		SetDoubleParam(InFunction, InParams, TEXT("EndTime"), InEndTime);
 	}
+
+	void SetFilterDeviceIdParam(UFunction& InFunction, uint8* InParams, const int64 InDeviceId)
+	{
+		const FStructProperty* const Property = CastFieldChecked<FStructProperty>(InFunction.FindPropertyByName(TEXT("Filter")));
+
+		Property->ContainerPtrToValuePtr<FAudioInsightsQueryFilter>(InParams)->DeviceId = InDeviceId;
+	}
 } // namespace UE::Audio::Insights::QuerySubsystemTestsPrivate
 
 
@@ -92,6 +99,8 @@ void FAudioInsightsQuerySubsystemSpec::Define()
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetTimeInfo),
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, AddBookmark),
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindBookmarks),
+				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindSounds),
+				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetSoundHistory),
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, StopAnalysis),
 			};
 
@@ -113,11 +122,45 @@ void FAudioInsightsQuerySubsystemSpec::Define()
 				return;
 			}
 
-			const FString Error = CallCapturingScriptError(Subsystem, GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindBookmarks), [](UFunction& InFunction, uint8* InParams)
+			const FName Queries[] =
 			{
-				SetTimeRangeParams(InFunction, InParams, 2.0, 1.0);
-			});
-			TestTrue(TEXT("reversed range raises"), Error.Contains(TEXT("must not be later")));
+				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindBookmarks),
+				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetSoundHistory),
+			};
+
+			for (const FName Query : Queries)
+			{
+				const FString Error = CallCapturingScriptError(Subsystem, Query, [](UFunction& InFunction, uint8* InParams)
+				{
+					SetTimeRangeParams(InFunction, InParams, 2.0, 1.0);
+				});
+
+				TestTrue(FString::Printf(TEXT("%s reversed range raises"), *Query.ToString()), Error.Contains(TEXT("must not be later")));
+			}
+		});
+
+		It("raises for an unknown filter device before checking analysis", [this]()
+		{
+			if (Subsystem == nullptr)
+			{
+				return;
+			}
+
+			const FName Queries[] =
+			{
+				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindSounds),
+				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetSoundHistory),
+			};
+
+			for (const FName Query : Queries)
+			{
+				const FString Error = CallCapturingScriptError(Subsystem, Query, [](UFunction& InFunction, uint8* InParams)
+				{
+					SetFilterDeviceIdParam(InFunction, InParams, -2);
+				});
+
+				TestTrue(FString::Printf(TEXT("%s unknown device raises"), *Query.ToString()), Error.Contains(TEXT("No audio device")));
+			}
 		});
 
 		// RaiseScriptError is silent without a script frame, so the helpers are checked through their return value.

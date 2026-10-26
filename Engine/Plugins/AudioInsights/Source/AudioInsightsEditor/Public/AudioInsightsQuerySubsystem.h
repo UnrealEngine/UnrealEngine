@@ -57,6 +57,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio Insights|Queries")
 	UE_API TArray<FAudioInsightsBookmark> FindBookmarks(double StartTime, double EndTime) const;
 
+	// Latest values of the playing sounds the filter matches. An empty filter returns every playing sound.
+	UFUNCTION(BlueprintCallable, Category = "Audio Insights|Queries")
+	UE_API TArray<FAudioInsightsSound> FindSounds(const FAudioInsightsSoundFilter& Filter) const;
+
+	// One series per matched sound and parameter between StartTime and EndTime, read from the cache. Covers sounds that stopped within the window.
+	UFUNCTION(BlueprintCallable, Category = "Audio Insights|Queries")
+	UE_API TArray<FAudioInsightsHistorySeries> GetSoundHistory(const FAudioInsightsSoundFilter& Filter, const TArray<EAudioInsightsSoundParameter>& Parameters, double StartTime, double EndTime) const;
+
 	// Checks shared by every hub method and by plugin ScriptMethod libraries. Each raises a script error and returns false when it fails.
 	UE_API bool RequireAnalysisActive() const;
 	

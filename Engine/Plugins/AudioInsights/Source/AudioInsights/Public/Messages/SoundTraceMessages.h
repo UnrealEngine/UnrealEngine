@@ -279,6 +279,11 @@ namespace UE::Audio::Insights
 			return DisplayNameStr;
 		}
 
+		const FString& GetFullName() const
+		{
+			return FullName;
+		}
+
 		virtual const FLinearColor& GetEntryColor() const override
 		{
 			return bIsCategory ? FLinearColor::White : EntryColor;

@@ -120,3 +120,106 @@ struct FAudioInsightsBookmark
 	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
 	FString Label;
 };
+
+// Kind of asset an active sound plays, the categories of the Sounds dashboard.
+UENUM(BlueprintType)
+enum class EAudioInsightsSoundCategory : uint8
+{
+	// Sounds the Sounds dashboard lists under Others.
+	Other,
+	MetaSound,
+	SoundCue,
+	ProceduralSource,
+	SoundWave,
+	SoundCueTemplate
+};
+
+// Traced values of an active sound. Amplitude is the linear source envelope.
+UENUM(BlueprintType)
+enum class EAudioInsightsSoundParameter : uint8
+{
+	Volume,
+	Pitch,
+	Priority,
+	Distance,
+	DistanceAttenuation,
+	LPFFrequency,
+	HPFFrequency,
+	Amplitude,
+	RelativeRenderCost
+};
+
+// Selects active sounds. Every non-empty field must match.
+USTRUCT(BlueprintType)
+struct FAudioInsightsSoundFilter : public FAudioInsightsQueryFilter
+{
+	GENERATED_BODY()
+
+	// Exact labels of the actors the sounds play on.
+	UPROPERTY(BlueprintReadWrite, Category = "Audio Insights|Queries")
+	TArray<FString> ActorLabels;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Audio Insights|Queries")
+	TArray<EAudioInsightsSoundCategory> Categories;
+
+	// Active sound play order ids, as returned in FAudioInsightsSound::PlayOrderId and FAudioInsightsHistorySeries::Id.
+	UPROPERTY(BlueprintReadWrite, Category = "Audio Insights|Queries")
+	TArray<int64> PlayOrderIds;
+};
+
+// Latest values of one playing sound. Sounds with several wave instances (sound cues) combine them the way the Sounds dashboard does:
+// max Volume and Priority, min Distance, summed RelativeRenderCost, every other parameter averaged.
+USTRUCT(BlueprintType)
+struct FAudioInsightsSound
+{
+	GENERATED_BODY()
+
+	// Active sound play order id, unique per playback.
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	int64 PlayOrderId = INDEX_NONE;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	int64 DeviceId = INDEX_NONE;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	FString AssetPath;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	FString DisplayName;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	FString ActorLabel;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	FString AudioComponentName;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	EAudioInsightsSoundCategory Category = EAudioInsightsSoundCategory::Other;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	float Volume = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	float Pitch = 1.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	float Priority = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	float Distance = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	float DistanceAttenuation = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	float LPFFrequency = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	float HPFFrequency = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	float Amplitude = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	float RelativeRenderCost = 0.0f;
+};

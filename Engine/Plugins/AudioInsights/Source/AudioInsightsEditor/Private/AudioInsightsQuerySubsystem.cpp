@@ -85,6 +85,8 @@ UAsyncFunctionResultVoid* UAudioInsightsQuerySubsystem::StartAnalysis()
 	using namespace UE::Audio::Insights;
 	using namespace UE::Audio::Insights::QuerySubsystemPrivate;
 
+	check(IsInGameThread());
+
 	if (PendingStart)
 	{
 		return PendingStart;
@@ -217,6 +219,26 @@ TArray<FAudioInsightsBookmark> UAudioInsightsQuerySubsystem::FindBookmarks(doubl
 	}
 
 	return UE::Audio::Insights::Queries::FindBookmarks(StartTime, EndTime);
+}
+
+TArray<FAudioInsightsSound> UAudioInsightsQuerySubsystem::FindSounds(const FAudioInsightsSoundFilter& Filter) const
+{
+	if (!RequireKnownDevice(Filter.DeviceId) || !RequireAnalysisActive())
+	{
+		return {};
+	}
+
+	return UE::Audio::Insights::Queries::FindSounds(Filter);
+}
+
+TArray<FAudioInsightsHistorySeries> UAudioInsightsQuerySubsystem::GetSoundHistory(const FAudioInsightsSoundFilter& Filter, const TArray<EAudioInsightsSoundParameter>& Parameters, double StartTime, double EndTime) const
+{
+	if (!RequireTimeRange(StartTime, EndTime) || !RequireDeviceIdInRange(Filter.DeviceId) || !RequireAnalysisActive())
+	{
+		return {};
+	}
+
+	return UE::Audio::Insights::Queries::GetSoundHistory(Filter, Parameters, StartTime, EndTime);
 }
 
 bool UAudioInsightsQuerySubsystem::RequireAnalysisActive() const

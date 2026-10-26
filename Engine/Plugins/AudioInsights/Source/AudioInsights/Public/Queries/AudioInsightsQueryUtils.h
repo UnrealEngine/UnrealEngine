@@ -4,6 +4,8 @@
 #include "AudioDefines.h"
 #include "AudioInsightsTraceProviderBase.h"
 #include "Cache/AudioInsightsCacheManager.h"
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
 #include "Queries/AudioInsightsQueryTypes.h"
 #include "UObject/NameTypes.h"
@@ -42,6 +44,19 @@ namespace UE::Audio::Insights::Queries
 		}
 
 		return InProvider.GetDeviceDataMap().Find(ResolveDeviceId(InProvider, InDeviceId));
+	}
+
+	// Requested history parameters without repeats, in the order they were first requested.
+	template <typename ParameterEnumType>
+	TArray<ParameterEnumType> GetUniqueParameters(TConstArrayView<ParameterEnumType> InParameters)
+	{
+		TArray<ParameterEnumType> UniqueParameters;
+		for (const ParameterEnumType Parameter : InParameters)
+		{
+			UniqueParameters.AddUnique(Parameter);
+		}
+
+		return UniqueParameters;
 	}
 } // namespace UE::Audio::Insights::Queries
 
