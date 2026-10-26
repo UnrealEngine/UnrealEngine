@@ -385,9 +385,10 @@ void USkeletalMeshBackedDynamicMeshComponent::ForwardVisibilityChangeRequest(boo
 	OnRequestingVisibilityChangeDelegate.Broadcast(bInVisible);
 }
 
-void USkeletalMeshBackedDynamicMeshComponent::HandleGeometryUpdate(
+bool USkeletalMeshBackedDynamicMeshComponent::HandleGeometryUpdate(
 	const FName EditingMorphTargetName,
 	const FDynamicMesh3& PosedMesh,
+	const TArray<int32>* TransformedEditingMeshVertices,
 	const TArray<FMatrix>& BoneMatrices,
 	const TMap<FName, float>& MorphTargetWeights,
 	const UE::Geometry::FDynamicSubmesh3* InSubmesh)
@@ -413,7 +414,44 @@ void USkeletalMeshBackedDynamicMeshComponent::HandleGeometryUpdate(
 
 	if (FMath::IsNearlyZero(EditingMorphTargetWeight))
 	{
-		return;
+		return false;
+	}
+
+	if (MorphTargetAttribute && TransformedEditingMeshVertices)
+	{
+		if (TransformedEditingMeshVertices->IsEmpty())
+		{
+			return false;
+		}
+
+		FMorphTargetChangeScope MorphTargetChangeScope(this, EditingMorphTargetName, *TransformedEditingMeshVertices);
+
+		TMap<FName, float> UnposeMorphTargetWeights = MorphTargetWeights;
+		UnposeMorphTargetWeights.Remove(EditingMorphTargetName);
+
+		auto GetPosedVertexFunc = [&PosedMesh, InSubmesh](int32 BaseVID) -> FVector
+		{
+			const int32 PosedVID = InSubmesh ? InSubmesh->MapVertexToSubmesh(BaseVID) : BaseVID;
+			return PosedMesh.GetVertex(PosedVID);
+		};
+
+		EditMesh([MorphTargetAttribute, EditingMorphTargetWeight, &GetPosedVertexFunc, &BoneMatrices, &UnposeMorphTargetWeights, TransformedEditingMeshVertices](FDynamicMesh3& Mesh)
+			{
+				auto WriteFunction = [&Mesh, MorphTargetAttribute, EditingMorphTargetWeight](FVertInfo VertInfo, const FVector& UnposedVertPos)
+				{
+					FVector NewDelta = UnposedVertPos - Mesh.GetVertexRef(VertInfo.VertID);
+					NewDelta /= EditingMorphTargetWeight;
+					MorphTargetAttribute->SetValue(VertInfo.VertID, NewDelta);
+				};
+
+				GetUnposedMesh(WriteFunction, GetPosedVertexFunc, Mesh, BoneMatrices, NAME_None, UnposeMorphTargetWeights, *TransformedEditingMeshVertices);
+			},
+			EDynamicMeshComponentRenderUpdateMode::NoUpdate,
+			EDynamicMeshChangeType::AttributeEdit);
+
+		Trackers.MorphTargetChangeTracker.HandleEditMorphTarget(EditingMorphTargetName);
+		MarkDirtyDirect();
+		return true;
 	}
 	
 	FChangeScope ChangeScope(this);
@@ -481,6 +519,7 @@ void USkeletalMeshBackedDynamicMeshComponent::HandleGeometryUpdate(
 	}
 	
 	MarkDirtyDirect();
+	return true;
 }
 
 FName USkeletalMeshBackedDynamicMeshComponent::AddMorphTargetDirect(FDynamicMesh3& Mesh, FName InName)
@@ -989,10 +1028,11 @@ USkeletalMesh* USkeletalMeshBackedDynamicMeshComponent::GetSkeletalMesh() const
 
 void USkeletalMeshBackedDynamicMeshComponent::FlushPendingEvents()
 {
-	if (bPendingChangeEvent)
+	if (PendingChangeFlags != EChangeFlags::None)
 	{
-		bPendingChangeEvent = false;
-		OnChangedEvent.Broadcast();
+		const EChangeFlags ChangeFlags = PendingChangeFlags;
+		PendingChangeFlags = EChangeFlags::None;
+		OnChangedEvent.Broadcast(ChangeFlags);
 	}
 	
 	if (bPendingSkeletonChangeEvent)
@@ -1140,7 +1180,7 @@ void USkeletalMeshBackedDynamicMeshComponent::FTrackerChange::Apply(UObject* Obj
 		}
 		if (ShouldEnqueueMeshChangedEvent())
 		{
-			Component->bPendingChangeEvent = true;
+			Component->PendingChangeFlags |= ChangeFlags;
 		}
 		if (ShouldEnqueueSkeletonChangedEvent())
 		{
@@ -1160,7 +1200,7 @@ void USkeletalMeshBackedDynamicMeshComponent::FTrackerChange::Revert(UObject* Ob
 		}
 		if (ShouldEnqueueMeshChangedEvent())
 		{
-			Component->bPendingChangeEvent = true;
+			Component->PendingChangeFlags |= ChangeFlags;
 		}
 		if (ShouldEnqueueSkeletonChangedEvent())
 		{
@@ -1193,7 +1233,7 @@ bool USkeletalMeshBackedDynamicMeshComponent::FTrackerChange::ShouldEnqueueSkele
 	return NewTrackers.SkeletonChangeTracker.GetChangeCount() != OldTrackers.SkeletonChangeTracker.GetChangeCount();
 }
 
-USkeletalMeshBackedDynamicMeshComponent::FChangeScope::FChangeScope(USkeletalMeshBackedDynamicMeshComponent* InComponent, bool bInRecordMeshChange)
+USkeletalMeshBackedDynamicMeshComponent::FChangeScope::FChangeScope(USkeletalMeshBackedDynamicMeshComponent* InComponent, bool bInRecordMeshChange, EChangeFlags InChangeFlags)
 {
 	Component = InComponent;
 	bRecordMeshChange = bInRecordMeshChange;
@@ -1201,6 +1241,7 @@ USkeletalMeshBackedDynamicMeshComponent::FChangeScope::FChangeScope(USkeletalMes
 	if (GUndo)
 	{
 		TrackerChange = MakeUnique<FTrackerChange>(Component);
+		TrackerChange->ChangeFlags = InChangeFlags;
 
 		if (bRecordMeshChange)
 		{
@@ -1219,7 +1260,7 @@ USkeletalMeshBackedDynamicMeshComponent::FChangeScope::~FChangeScope()
 			TrackerChange->Close(Component);
 			if (TrackerChange->ShouldEnqueueMeshChangedEvent())
 			{
-				Component->bPendingChangeEvent = true;
+				Component->PendingChangeFlags |= TrackerChange->ChangeFlags;
 			}
 			if (TrackerChange->ShouldEnqueueSkeletonChangedEvent())
 			{
@@ -1239,6 +1280,56 @@ USkeletalMeshBackedDynamicMeshComponent::FChangeScope::~FChangeScope()
 		}
 		
 
+	}
+}
+
+namespace SKMBackedDynaMeshComponentLocals
+{
+	static void GetMorphTargetDeltas(const UE::Geometry::FDynamicMesh3& Mesh, FName MorphTargetName, const TArray<int32>& Vertices, TArray<FVector>& OutDeltas)
+	{
+		OutDeltas.SetNumZeroed(Vertices.Num());
+		if (const UE::Geometry::FDynamicMeshMorphTargetAttribute* MorphTargetAttribute = Mesh.Attributes()->GetMorphTargetAttribute(MorphTargetName))
+		{
+			for (int32 Index = 0; Index < Vertices.Num(); ++Index)
+			{
+				MorphTargetAttribute->GetValue(Vertices[Index], OutDeltas[Index]);
+			}
+		}
+	}
+}
+
+USkeletalMeshBackedDynamicMeshComponent::FMorphTargetChangeScope::FMorphTargetChangeScope(USkeletalMeshBackedDynamicMeshComponent* InComponent, FName InMorphTargetName, const TArray<int32>& InVertices)
+{
+	Component = InComponent;
+
+	if (GUndo)
+	{
+		TrackerChangeScope.Emplace(Component, EChangeFlags::MorphTargetDeltas);
+
+		MorphTargetChange = MakeUnique<SkeletalMeshToolsHelper::FMeshMorphTargetChange>();
+		MorphTargetChange->MorphTargetName = InMorphTargetName;
+		MorphTargetChange->Vertices = InVertices;
+
+		Component->ProcessMesh([this](const FDynamicMesh3& Mesh)
+		{
+			SKMBackedDynaMeshComponentLocals::GetMorphTargetDeltas(Mesh, MorphTargetChange->MorphTargetName, MorphTargetChange->Vertices, MorphTargetChange->OldDeltas);
+		});
+	}
+}
+
+USkeletalMeshBackedDynamicMeshComponent::FMorphTargetChangeScope::~FMorphTargetChangeScope()
+{
+	TrackerChangeScope.Reset();
+
+	if (GUndo && MorphTargetChange)
+	{
+		Component->ProcessMesh([this](const FDynamicMesh3& Mesh)
+		{
+			SKMBackedDynaMeshComponentLocals::GetMorphTargetDeltas(Mesh, MorphTargetChange->MorphTargetName, MorphTargetChange->Vertices, MorphTargetChange->NewDeltas);
+		});
+
+		Component->GetDynamicMesh()->Modify();
+		GUndo->StoreUndo(Component->GetDynamicMesh(), MoveTemp(MorphTargetChange));
 	}
 }
 

@@ -294,9 +294,17 @@ void USkeletalMeshEditingCache::DiscardChanges()
 	EditingMeshComponent->DiscardChanges();
 }
 
-void USkeletalMeshEditingCache::HandleComponentChanged()
+void USkeletalMeshEditingCache::HandleComponentChanged(USkeletalMeshBackedDynamicMeshComponent::EChangeFlags ChangeFlags)
 {
-	RebuildPreviewMesh();
+	if (ChangeFlags == USkeletalMeshBackedDynamicMeshComponent::EChangeFlags::MorphTargetDeltas)
+	{
+		// Posing reads morph deltas from the editing mesh, so the preview only needs a re-pose.
+		RequestDeformPreviewMesh();
+	}
+	else
+	{
+		RebuildPreviewMesh();
+	}
 	MeshVisibilityUpdater.CheckAndUpdate();
 
 	Delegates.OnComponentChangedEvent.Broadcast();
@@ -822,7 +830,7 @@ const UE::Geometry::FMeshPlanarSymmetry* USkeletalMeshEditingCache::GetBaseMeshS
 	return EditingMeshComponent ? EditingMeshComponent->GetBaseMeshSymmetry() : nullptr;
 }
 
-void USkeletalMeshEditingCache::HandleGeometryUpdate(const FDynamicMesh3& InMesh, FName MorphTargetName)
+void USkeletalMeshEditingCache::HandleGeometryUpdate(const FDynamicMesh3& InMesh, FName MorphTargetName, const TArray<int32>* InTransformedEditingMeshVertices)
 {
 	using namespace SkeletalMeshToolsHelper;
 	
@@ -836,7 +844,11 @@ void USkeletalMeshEditingCache::HandleGeometryUpdate(const FDynamicMesh3& InMesh
 
 	TMap<FName, float> MorphTargetWeights = GetMorphTargetWeights();
 
-	EditingMeshComponent->HandleGeometryUpdate(MorphTargetName, InMesh, BoneMatrices, MorphTargetWeights, GetIsolationSubmesh());
+	if (!EditingMeshComponent->HandleGeometryUpdate(MorphTargetName, InMesh, InTransformedEditingMeshVertices, BoneMatrices, MorphTargetWeights, GetIsolationSubmesh()))
+	{
+		// The transformer already moved the preview; restore it since no change event will follow.
+		RequestDeformPreviewMesh();
+	}
 }
 
 URefSkeletonPoser* USkeletalMeshEditingCache::GetSkeletonPoser() const

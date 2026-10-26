@@ -7,6 +7,7 @@
 #include "Components/SKMBackedDynaMeshComponent.h"
 #include "DynamicSubmesh3.h"
 #include "GroupTopology.h"
+#include "Operations/GroupTopologyDeformer.h"
 #include "Selections/GeometrySelectionUtil.h"
 #include "Selection/ToolSelectionUtil.h"
 
@@ -114,11 +115,16 @@ FGeometrySelection RemapSelectionToPreviewMesh(
 			case EGeometryElementType::Vertex:
 			{
 				int32 PreviewVID = SubmeshMapping->MapVertexToSubmesh(static_cast<int32>(SelID.GeometryID));
-				if (PreviewVID != FDynamicMesh3::InvalidID)
+				if (PreviewVID != FDynamicMesh3::InvalidID && PreviewGroupTopology)
 				{
-					// CornerID differs between topologies — skip TopologyID, let consumer re-derive
-					PreviewSelID = FGeoSelectionID(static_cast<uint32>(PreviewVID), 0);
-					bValid = true;
+					// Corner IDs differ between topologies, and consumers such as FGroupTopologyDeformer and
+					// MakeSelectAllConnectedSelection read TopologyID as the corner, so it must be re-derived here.
+					const int32 PreviewCornerID = PreviewGroupTopology->GetCornerIDFromVertexID(PreviewVID);
+					if (PreviewCornerID != IndexConstants::InvalidID)
+					{
+						PreviewSelID = FGeoSelectionID(static_cast<uint32>(PreviewVID), static_cast<uint32>(PreviewCornerID));
+						bValid = true;
+					}
 				}
 				break;
 			}
@@ -140,7 +146,15 @@ FGeometrySelection RemapSelectionToPreviewMesh(
 			const int32 PreviewVID = SubmeshMapping->MapVertexToSubmesh(EditingVID);
 			if (PreviewVID != FDynamicMesh3::InvalidID)
 			{
-				PreviewSelection.SoftSelectedVertices.Add(FGeoSelectionID::MeshVertex(PreviewVID).Encoded(), Pair.Value);
+				FGeoSelectionID PreviewSoftSelID = FGeoSelectionID::MeshVertex(PreviewVID);
+				if (EditingSelection.TopologyType == EGeometryTopologyType::Polygroup)
+				{
+					// FGroupTopologyDeformer also reads soft-selected vertices' TopologyID as their corner. A non-corner
+					// gets InvalidID, which the deformer's range check rejects while the vertex keeps its weight.
+					const int32 PreviewCornerID = PreviewGroupTopology ? PreviewGroupTopology->GetCornerIDFromVertexID(PreviewVID) : IndexConstants::InvalidID;
+					PreviewSoftSelID = FGeoSelectionID(static_cast<uint32>(PreviewVID), static_cast<uint32>(PreviewCornerID));
+				}
+				PreviewSelection.SoftSelectedVertices.Add(PreviewSoftSelID.Encoded(), Pair.Value);
 			}
 		}
 	}
@@ -238,6 +252,24 @@ static void RemapPreviewIDsToEditingMesh(
 	}
 }
 
+
+static TArray<int32> MapPreviewVerticesToEditingMesh(
+	const TSet<int32>& PreviewVertices,
+	const FDynamicSubmesh3* SubmeshMapping)
+{
+	TArray<int32> EditingVertices;
+	EditingVertices.Reserve(PreviewVertices.Num());
+	for (int32 PreviewVertexID : PreviewVertices)
+	{
+		const int32 EditingVertexID = SubmeshMapping ? SubmeshMapping->MapVertexToBaseMesh(PreviewVertexID) : PreviewVertexID;
+		if (EditingVertexID != FDynamicMesh3::InvalidID)
+		{
+			EditingVertices.Add(EditingVertexID);
+		}
+	}
+	return EditingVertices;
+}
+
 } // namespace SkeletalMeshEditingCacheSelector::Private
 
 using namespace SkeletalMeshEditingCacheSelector::Private;
@@ -257,6 +289,22 @@ void FSkeletalMeshEditingCachePolygroupTransformer::BeginTransform(const FGeomet
 {
 	FGeometrySelection PreviewSelection = RemapSelectionToPreviewMesh(Selection, IsolationSubmeshMapping, PreviewGroupTopology);
 	FDynamicMeshPolygroupTransformer::BeginTransform(PreviewSelection);
+}
+
+TArray<int32> FSkeletalMeshEditingCacheSelectionTransformer::GetTransformedEditingMeshVertices() const
+{
+	TSet<int32> PreviewVertices(MeshVertices);
+	return MapPreviewVerticesToEditingMesh(PreviewVertices, IsolationSubmeshMapping);
+}
+
+TArray<int32> FSkeletalMeshEditingCachePolygroupTransformer::GetTransformedEditingMeshVertices() const
+{
+	TSet<int32> PreviewVertices(MeshVertices);
+	if (!bFallbackToSimpleTransform && LinearDeformer.IsValid())
+	{
+		PreviewVertices.Append(LinearDeformer->GetModifiedVertices());
+	}
+	return MapPreviewVerticesToEditingMesh(PreviewVertices, IsolationSubmeshMapping);
 }
 
 
@@ -285,7 +333,12 @@ void FSkeletalMeshEditingCacheSelector::InitializeFromEditingCache(
 	EditingMesh_OnMeshChangedHandle = EditingMesh->OnMeshChanged().AddLambda(
 		[this](UDynamicMesh*, FDynamicMeshChangeInfo)
 		{
-			InvalidateEditingMeshCaches();
+			// Our own transform commits only move vertices, so the group topology is still valid and
+			// rebuilding it would hitch the next isolated hover.
+			if (!bCommittingVertexOnlyEdit)
+			{
+				InvalidateEditingMeshCaches();
+			}
 		});
 
 	// Base class: TargetMesh = PREVIEW mesh (for spatial queries, transformers, rendering)
@@ -296,6 +349,7 @@ void FSkeletalMeshEditingCacheSelector::InitializeFromEditingCache(
 		{
 			return WeakCache.IsValid() ? FTransformSRT3d(WeakCache->GetTransform()) : FTransformSRT3d::Identity();
 		});
+	BindPreviewMeshChangedHandler();
 
 	// Subscribe to isolation changes
 	OnIsolationChangedHandle = InEditingCache->GetOnIsolationChanged().AddRaw(this, &FSkeletalMeshEditingCacheSelector::HandleIsolationChanged);
@@ -304,6 +358,7 @@ void FSkeletalMeshEditingCacheSelector::InitializeFromEditingCache(
 	if (InEditingCache->HasIsolation())
 	{
 		SetActiveSubmeshMapping(InEditingCache->GetIsolationSubmesh());
+		RebuildPreviewGroupTopologyIfNeeded();
 	}
 }
 
@@ -326,6 +381,18 @@ void FSkeletalMeshEditingCacheSelector::Shutdown()
 	ActiveSubmeshMapping = nullptr;
 
 	FBaseDynamicMeshSelector::Shutdown();
+}
+
+bool FSkeletalMeshEditingCacheSelector::Restore()
+{
+	if (!FBaseDynamicMeshSelector::Restore())
+	{
+		return false;
+	}
+
+	BindPreviewMeshChangedHandler();
+	RebuildPreviewGroupTopologyIfNeeded();
+	return true;
 }
 
 void FSkeletalMeshEditingCacheSelector::SetActiveSubmeshMapping(const FDynamicSubmesh3* InSubmeshMapping)
@@ -351,6 +418,59 @@ const FGroupTopology* FSkeletalMeshEditingCacheSelector::GetEditingMeshGroupTopo
 		EditingGroupTopology = MakePimpl<FGroupTopology>(EditingMesh->GetMeshPtr(), true);
 	}
 	return EditingGroupTopology.Get();
+}
+
+void FSkeletalMeshEditingCacheSelector::BindPreviewMeshChangedHandler()
+{
+	// The base class lazily rebuilds a plain group topology after this handler resets it. Rebuilding ours in the same
+	// callback means every GetGroupTopology() caller, including base class internals and transformers, sees ours.
+	TargetMesh->OnMeshChanged().Remove(TargetMesh_OnMeshChangedHandle);
+	TargetMesh_OnMeshChangedHandle = TargetMesh->OnMeshChanged().AddLambda([this](UDynamicMesh*, FDynamicMeshChangeInfo ChangeInfo)
+	{
+		InvalidateOnMeshChange(ChangeInfo);
+		RebuildPreviewGroupTopologyIfNeeded();
+	});
+}
+
+void FSkeletalMeshEditingCacheSelector::RebuildPreviewGroupTopologyIfNeeded()
+{
+	if (GroupTopology.IsValid() || !TargetMesh.IsValid())
+	{
+		return;
+	}
+
+	// Read the cache's submesh rather than ActiveSubmeshMapping: the preview mesh is replaced before
+	// OnIsolationChanged updates ActiveSubmeshMapping.
+	const USkeletalMeshEditingCache* Cache = WeakEditingCache.Get();
+	const FDynamicSubmesh3* IsolationSubmesh = Cache ? Cache->GetIsolationSubmesh() : nullptr;
+	if (!IsolationSubmesh)
+	{
+		return;
+	}
+
+	const FGroupTopology* EditingTopology = GetEditingMeshGroupTopology();
+	if (!EditingTopology)
+	{
+		return;
+	}
+
+	// Isolation drops the group edges between excluded groups, which can demote editing corners on the isolation
+	// border and merge their group edges. The deformer treats corners as fixed group edge endpoints, so losing them
+	// would make isolated edits deform differently from non-isolated ones.
+	TSet<int32> PreviewCornerVertexIDs;
+	PreviewCornerVertexIDs.Reserve(EditingTopology->Corners.Num());
+	for (const FGroupTopology::FCorner& Corner : EditingTopology->Corners)
+	{
+		const int32 PreviewVertexID = IsolationSubmesh->MapVertexToSubmesh(Corner.VertexID);
+		if (PreviewVertexID != FDynamicMesh3::InvalidID)
+		{
+			PreviewCornerVertexIDs.Add(PreviewVertexID);
+		}
+	}
+
+	constexpr bool bAutoBuild = false;
+	GroupTopology = MakePimpl<FGroupTopology>(TargetMesh->GetMeshPtr(), bAutoBuild);
+	GroupTopology->RebuildTopologyWithSpecificExtraCorners(PreviewCornerVertexIDs);
 }
 
 void FSkeletalMeshEditingCacheSelector::InitializeSelectionFromPredicate(
@@ -879,6 +999,10 @@ IGeometrySelectionTransformer* FSkeletalMeshEditingCacheSelector::InitializeTran
 		auto Transformer = MakeShared<FSkeletalMeshEditingCachePolygroupTransformer>();
 		Transformer->IsolationSubmeshMapping = ActiveSubmeshMapping;
 		Transformer->PreviewGroupTopology = FBaseDynamicMeshSelector::GetGroupTopology();
+		Transformer->OnEndTransformFunc = [this, PolygroupTransformer = &Transformer.Get()](IToolsContextTransactionsAPI*)
+		{
+			CommitMeshTransform(PolygroupTransformer->GetTransformedEditingMeshVertices());
+		};
 		ActiveTransformer = Transformer;
 	}
 	else
@@ -886,15 +1010,15 @@ IGeometrySelectionTransformer* FSkeletalMeshEditingCacheSelector::InitializeTran
 		auto Transformer = MakeShared<FSkeletalMeshEditingCacheSelectionTransformer>();
 		Transformer->IsolationSubmeshMapping = ActiveSubmeshMapping;
 		Transformer->PreviewGroupTopology = FBaseDynamicMeshSelector::GetGroupTopology();
+		Transformer->OnEndTransformFunc = [this, SelectionTransformer = &Transformer.Get()](IToolsContextTransactionsAPI*)
+		{
+			CommitMeshTransform(SelectionTransformer->GetTransformedEditingMeshVertices());
+		};
 		ActiveTransformer = Transformer;
 	}
 
 	ActiveTransformer->bEnableSelectionTransformDrawing = false;
 	ActiveTransformer->Initialize(this);
-	ActiveTransformer->OnEndTransformFunc = [this](IToolsContextTransactionsAPI*)
-	{
-		CommitMeshTransform();
-	};
 	return ActiveTransformer.Get();
 }
 
@@ -903,7 +1027,7 @@ void FSkeletalMeshEditingCacheSelector::ShutdownTransformation(IGeometrySelectio
 	ActiveTransformer.Reset();
 }
 
-void FSkeletalMeshEditingCacheSelector::CommitMeshTransform()
+void FSkeletalMeshEditingCacheSelector::CommitMeshTransform(const TArray<int32>& TransformedEditingMeshVertices)
 {
 	USkeletalMeshEditingCache* Cache = WeakEditingCache.Get();
 	if (!Cache)
@@ -911,12 +1035,13 @@ void FSkeletalMeshEditingCacheSelector::CommitMeshTransform()
 		return;
 	}
 
+	TGuardValue<bool> VertexOnlyEditGuard(bCommittingVertexOnlyEdit, true);
+
 	FName MorphTargetName = GetEditingMorphTargetFunc ? GetEditingMorphTargetFunc() : NAME_None;
 	// TargetMesh is the preview mesh — pass it to HandleGeometryUpdate which unposes changes back to editing mesh
 	TargetMesh->ProcessMesh([&](const FDynamicMesh3& PreviewMesh)
 	{
-		Cache->HandleGeometryUpdate(PreviewMesh, MorphTargetName);
-		Cache->RequestDeformPreviewMesh();
+		Cache->HandleGeometryUpdate(PreviewMesh, MorphTargetName, &TransformedEditingMeshVertices);
 	});
 }
 

@@ -19,6 +19,11 @@ namespace UE::Geometry
 	class FGroupTopology;
 }
 
+namespace SkeletalMeshToolsHelper
+{
+	class FMeshMorphTargetChange;
+}
+
 class USkeletonModifier;
 
 struct FTransactionContext;
@@ -73,6 +78,17 @@ public:
 		TSet<FName> EditedMorphTargets;
 
 	};
+
+	// Describes what a mesh change touched, so listeners can skip work that doesn't depend on it.
+	enum class EChangeFlags : uint8
+	{
+		None = 0,
+		// Only morph target deltas changed; topology and all other attributes are untouched.
+		MorphTargetDeltas = 1 << 0,
+		// Anything may have changed; listeners should treat the mesh as replaced.
+		GeneralEdit = 1 << 1,
+	};
+	FRIEND_ENUM_CLASS_FLAGS(EChangeFlags);
 	
 
 	EMeshLODIdentifier Init(USkeletalMesh* InSkeletalMesh, EMeshLODIdentifier InLOD);
@@ -86,9 +102,11 @@ public:
 	void HandleSkeletonChange(USkeletonModifier* InModifier);
 	void ForwardVisibilityChangeRequest(bool bInVisible);
 
-	void HandleGeometryUpdate(
+	// Returns false if the edit was rejected and the mesh is unchanged.
+	bool HandleGeometryUpdate(
 		const FName EditingMorphTargetName,
 		const FDynamicMesh3& PosedMesh,
+		const TArray<int32>* TransformedEditingMeshVertices,
 		const TArray<FMatrix>& BoneMatrices,
 		const TMap<FName, float>& MorphTargetWeights,
 		const UE::Geometry::FDynamicSubmesh3* InSubmesh = nullptr
@@ -134,7 +152,9 @@ public:
 	void ClearExpectAssetChange() { bExpectAssetChange = false; }
 
 	void FlushPendingEvents();
-	FSimpleMulticastDelegate& OnChanged() {return OnChangedEvent; };
+	// Broadcasts the union of change flags accumulated since the last flush.
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnChanged, EChangeFlags);
+	FOnChanged& OnChanged() {return OnChangedEvent; };
 	FSimpleMulticastDelegate& OnSkeletonChanged() {return OnSkeletonChangedEvent; };
 
 	virtual void BeginDestroy() override;
@@ -181,8 +201,8 @@ protected:
 
 	bool bExpectAssetChange = false;
 	
-	bool bPendingChangeEvent = false;
-	FSimpleMulticastDelegate OnChangedEvent;
+	EChangeFlags PendingChangeFlags = EChangeFlags::None;
+	FOnChanged OnChangedEvent;
 	bool bPendingSkeletonChangeEvent = false;
 	FSimpleMulticastDelegate OnSkeletonChangedEvent;
 
@@ -200,6 +220,7 @@ protected:
 		FTrackers OldTrackers;
 		FTrackers NewTrackers;
 		bool bIsCommitChange = false;
+		EChangeFlags ChangeFlags = EChangeFlags::GeneralEdit;
 		FTrackerChange(USkeletalMeshBackedDynamicMeshComponent* InComponent);
 		virtual FString ToString() const override;
 		virtual void Apply(UObject* Object) override;
@@ -214,7 +235,7 @@ protected:
 	class FChangeScope 
 	{
 	public:
-		FChangeScope(USkeletalMeshBackedDynamicMeshComponent* InComponent, bool bInRecordMeshChange = true);
+		FChangeScope(USkeletalMeshBackedDynamicMeshComponent* InComponent, bool bInRecordMeshChange = true, EChangeFlags InChangeFlags = EChangeFlags::GeneralEdit);
 		~FChangeScope();
 
 		void MarkAsCommitChange();
@@ -233,12 +254,26 @@ protected:
 	class FTrackerChangeScope : public FChangeScope
 	{
 	public:
-		FTrackerChangeScope(USkeletalMeshBackedDynamicMeshComponent* InComponent) : FChangeScope(InComponent, false) {}
+		FTrackerChangeScope(USkeletalMeshBackedDynamicMeshComponent* InComponent, EChangeFlags InChangeFlags = EChangeFlags::GeneralEdit) : FChangeScope(InComponent, false, InChangeFlags) {}
+	};
+
+	class FMorphTargetChangeScope
+	{
+	public:
+		FMorphTargetChangeScope(USkeletalMeshBackedDynamicMeshComponent* InComponent, FName InMorphTargetName, const TArray<int32>& InVertices);
+		~FMorphTargetChangeScope();
+
+	private:
+		TOptional<FTrackerChangeScope> TrackerChangeScope;
+		TUniquePtr<SkeletalMeshToolsHelper::FMeshMorphTargetChange> MorphTargetChange;
+
+		USkeletalMeshBackedDynamicMeshComponent* Component = nullptr;
 	};
 
 
 	
 	friend class FChangeScope;
+	friend class FMorphTargetChangeScope;
 	friend class FTrackerChange;
 
 	// Query only symmetry, not allow to modify mesh
@@ -251,5 +286,7 @@ protected:
 	int32 BaseGeometryVersionForCurrentGroupTopology = -1;
 	void UpdateGroupTopologyIfNeeded();
 };
+
+ENUM_CLASS_FLAGS(USkeletalMeshBackedDynamicMeshComponent::EChangeFlags);
 
 #undef UE_API
