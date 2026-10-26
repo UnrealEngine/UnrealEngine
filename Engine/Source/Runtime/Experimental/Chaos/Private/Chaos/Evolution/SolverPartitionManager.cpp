@@ -45,8 +45,11 @@ namespace Chaos
 		int32 FGreedyConstraintColoring::PreparePartitions()
 		{
 			Reset();
-			ColorConstraints();
-			AssignParallelBatchIndices();
+			if (Container.GetNumConstraints() > 0)
+			{
+				ColorConstraints();
+				AssignParallelBatchIndices();
+			}
 			return ColorStartIndices.Num();
 		}
 

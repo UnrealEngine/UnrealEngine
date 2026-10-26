@@ -565,6 +565,7 @@ namespace Chaos
 		, AppliedShockPropagation()
 		, Scratch()
 		, CollisionSolvers(nullptr)
+		, NumCollisionSolvers(0)
 		, CollisionSolverManifoldPoints(nullptr)
 		, NumCollisionSolverManifoldPoints(0)
 		, MaxCollisionSolverManifoldPoints(0)
@@ -591,6 +592,7 @@ namespace Chaos
 		// and re-allocate and assign the scratch buffers after
 		NumCollisionSolverManifoldPoints = 0;
 		MaxCollisionSolverManifoldPoints = 0;
+		NumCollisionSolvers = 0;
 		CollisionSolvers = nullptr;
 		CollisionSolverManifoldPoints = nullptr;
 	}

@@ -114,13 +114,15 @@ namespace Chaos
 						MaxSerialBatches = FMath::Max(MaxSerialBatches, ConstraintContainerSolvers[ContainerIndex]->PrepareSolverPartitions());
 					}
 
+					const int32 NumConstraints = ConstraintContainerSolvers[ContainerIndex]->GetNumConstraints();
+					if (NumConstraints > 0)
 					{
 						SCOPE_CYCLE_COUNTER(STAT_Evolution_AddBodies);
 						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, Prepare_AddBodies);
 						ConstraintContainerSolvers[ContainerIndex]->AddBodies(SolverBodyContainer);
 					}
 
-					TotalNumConstraints += ConstraintContainerSolvers[ContainerIndex]->GetNumConstraints();
+					TotalNumConstraints += NumConstraints;
 				}
 			}
 
@@ -136,7 +138,7 @@ namespace Chaos
 		{
 			for (int32 ContainerIndex = 0; ContainerIndex < ConstraintContainerSolvers.Num(); ++ContainerIndex)
 			{
-				if (ConstraintContainerSolvers[ContainerIndex] != nullptr)
+				if (ConstraintContainerSolvers[ContainerIndex] != nullptr && ConstraintContainerSolvers[ContainerIndex]->GetNumConstraints() > 0)
 				{
 					ConstraintContainerSolvers[ContainerIndex]->GatherInput(Dt);
 				}
@@ -204,7 +206,7 @@ namespace Chaos
 		{
 			for (int32 ContainerIndex = 0; ContainerIndex < ConstraintContainerSolvers.Num(); ++ContainerIndex)
 			{
-				if (ConstraintContainerSolvers[ContainerIndex] != nullptr)
+				if (ConstraintContainerSolvers[ContainerIndex] != nullptr && ConstraintContainerSolvers[ContainerIndex]->GetNumConstraints() > 0)
 				{
 					ConstraintContainerSolvers[ContainerIndex]->ScatterOutput(Dt);
 				}
@@ -421,7 +423,7 @@ namespace Chaos
 
 			for (int32 ContainerIndex = 0; ContainerIndex < ConstraintContainerSolvers.Num(); ++ContainerIndex)
 			{
-				if (ConstraintContainerSolvers[ContainerIndex] != nullptr)
+				if (ConstraintContainerSolvers[ContainerIndex] != nullptr && ConstraintContainerSolvers[ContainerIndex]->GetNumConstraints() > 0)
 				{
 					ConstraintContainerSolvers[ContainerIndex]->PreApplyPositionConstraints(Dt);
 				}
@@ -458,7 +460,7 @@ namespace Chaos
 			{
 				for (int32 ContainerIndex = 0; ContainerIndex < PrioritizedConstraintContainerSolvers.Num(); ++ContainerIndex)
 				{
-					if (PrioritizedConstraintContainerSolvers[ContainerIndex] != nullptr)
+					if (PrioritizedConstraintContainerSolvers[ContainerIndex] != nullptr && PrioritizedConstraintContainerSolvers[ContainerIndex]->GetNumConstraints() > 0)
 					{
 						PrioritizedConstraintContainerSolvers[ContainerIndex]->ApplyPositionConstraints(Dt, It, NumIts);
 					}
@@ -501,7 +503,7 @@ namespace Chaos
 
 			for (int32 ContainerIndex = 0; ContainerIndex < ConstraintContainerSolvers.Num(); ++ContainerIndex)
 			{
-				if (ConstraintContainerSolvers[ContainerIndex] != nullptr)
+				if (ConstraintContainerSolvers[ContainerIndex] != nullptr && ConstraintContainerSolvers[ContainerIndex]->GetNumConstraints() > 0)
 				{
 					ConstraintContainerSolvers[ContainerIndex]->PreApplyVelocityConstraints(Dt);
 				}
@@ -538,7 +540,7 @@ namespace Chaos
 			{
 				for (int32 ContainerIndex = 0; ContainerIndex < PrioritizedConstraintContainerSolvers.Num(); ++ContainerIndex)
 				{
-					if (PrioritizedConstraintContainerSolvers[ContainerIndex] != nullptr)
+					if (PrioritizedConstraintContainerSolvers[ContainerIndex] != nullptr && PrioritizedConstraintContainerSolvers[ContainerIndex]->GetNumConstraints() > 0)
 					{
 						PrioritizedConstraintContainerSolvers[ContainerIndex]->ApplyVelocityConstraints(Dt, It, NumIts);
 					}
@@ -585,7 +587,7 @@ namespace Chaos
 
 			for (int32 ContainerIndex = 0; ContainerIndex < ConstraintContainerSolvers.Num(); ++ContainerIndex)
 			{
-				if (ConstraintContainerSolvers[ContainerIndex] != nullptr)
+				if (ConstraintContainerSolvers[ContainerIndex] != nullptr && ConstraintContainerSolvers[ContainerIndex]->GetNumConstraints() > 0)
 				{
 					ConstraintContainerSolvers[ContainerIndex]->PreApplyProjectionConstraints(Dt);
 				}
@@ -622,7 +624,7 @@ namespace Chaos
 			{
 				for (int32 ContainerIndex = 0; ContainerIndex < PrioritizedConstraintContainerSolvers.Num(); ++ContainerIndex)
 				{
-					if (PrioritizedConstraintContainerSolvers[ContainerIndex] != nullptr)
+					if (PrioritizedConstraintContainerSolvers[ContainerIndex] != nullptr && PrioritizedConstraintContainerSolvers[ContainerIndex]->GetNumConstraints() > 0)
 					{
 						PrioritizedConstraintContainerSolvers[ContainerIndex]->ApplyProjectionConstraints(Dt, It, NumIts);
 					}
