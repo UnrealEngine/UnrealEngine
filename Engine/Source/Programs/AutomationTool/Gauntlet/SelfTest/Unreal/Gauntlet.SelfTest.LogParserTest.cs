@@ -219,6 +219,41 @@ namespace Gauntlet.SelfTest
 	}
 
 	/// <summary>
+	/// Tests that a hang watchdog kill is reported as a fatal error and not as a requested exit
+	/// </summary>
+	[TestGroup("LogParser")]
+	class LogParserTestHangWatchdog : TestUnrealLogParserBase
+	{
+		public override void TickTest()
+		{
+			Dictionary<string, string> ExpectedMessages = new Dictionary<string, string>
+			{
+				{ "PresentHangCriticalError.txt", "is hung!" },
+				{ "Win64HangExit.txt", "Hang detected on GameThread" },
+			};
+
+			foreach (var Expected in ExpectedMessages)
+			{
+				UnrealLogParser Parser = new UnrealLogParser(GetFileContents(Expected.Key));
+
+				UnrealLog.CallstackMessage FatalError = Parser.GetFatalError();
+
+				if (FatalError == null || !FatalError.Message.Contains(Expected.Value, StringComparison.OrdinalIgnoreCase))
+				{
+					throw new TestException("LogParser did not report the hang in {0} as a fatal error", Expected.Key);
+				}
+
+				if (Parser.HasRequestExit())
+				{
+					throw new TestException("LogParser reported the hang in {0} as a requested exit", Expected.Key);
+				}
+			}
+
+			MarkComplete(TestResult.Passed);
+		}
+	}
+
+	/// <summary>
 	/// Tests that the log parser correctly extracts channel-lines from a logfile
 	/// </summary>
 	[TestGroup("LogParser")]

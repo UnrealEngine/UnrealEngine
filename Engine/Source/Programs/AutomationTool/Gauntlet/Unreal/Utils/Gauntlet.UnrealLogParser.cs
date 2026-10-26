@@ -267,6 +267,12 @@ namespace Gauntlet
 
 		private bool GetRequestedExitReason()
 		{
+			// A hang watchdog kill exits through RequestExit, but was not requested
+			if (_parser.GetAllMatchingLines(@"RequestExit\(1, FThreadHeartbeat::OnHang\)").Any())
+			{
+				return true;
+			}
+
 			// Check request exit and reason
 			_parser.MatchAndApplyGroups(@"Engine exit requested \(reason:\s*(.+)\)", (Groups) =>
 			{
@@ -1158,6 +1164,20 @@ namespace Gauntlet
 			string[] ErrorMsgMatches = new string[] { @"(Fatal Error:.+)", @"Critical error: =+\s+(?:[\S\s]+?\s*Error: +)?(.+)", @"(Assertion Failed:.+)", @"(Unhandled Exception:.+)", @"(LowLevelFatalError.+)", @"(Postmortem Cause:.*)" };
 
 			var Traces = ParseTracedErrors(ErrorMsgMatches, 5).Concat(GetASanErrors());
+
+			if (!Traces.Any())
+			{
+				List<string> FallbackMatches = new List<string> { @"Critical error: =+\s*$" };
+				if (GetAllMatchingLines(@"RequestExit\(1, FThreadHeartbeat::OnHang\)").Any())
+				{
+					FallbackMatches.Add(@"(Hang detected on .+)");
+				}
+				Traces = ParseTracedErrors(FallbackMatches.ToArray(), 1).ToList();
+				foreach (UnrealLog.CallstackMessage Trace in Traces)
+				{
+					Trace.Message = string.IsNullOrWhiteSpace(Trace.Message) ? "Critical error" : Trace.Message.Trim();
+				}
+			}
 
 			// If we have a post-mortem error, return that one (on some devices the post-mortem info is way more informative).
 			var PostMortemTraces = Traces.Where(T => T.Message.IndexOf("Postmortem Cause:", StringComparison.OrdinalIgnoreCase) > -1);

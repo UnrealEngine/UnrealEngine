@@ -1,0 +1,12 @@
+[2026.10.21-20.37.46:118][312]LogCore: Error: Hang detected on GameThread (thread hasn't sent a heartbeat for 45.00 seconds):
+[2026.10.21-20.37.46:118][312]LogCore: Error:   0x00007ff7a1c2d3e4 UnrealGame-Win64-Test.exe!FWindowsPlatformProcess::SleepNoStats() [D:\build\UE\Sync\Engine\Source\Runtime\Core\Private\Windows\WindowsPlatformProcess.cpp:1210]
+[2026.10.21-20.37.46:118][312]LogCore: Error:   0x00007ff7a0e11234 UnrealGame-Win64-Test.exe!FEngineLoop::Tick() [D:\build\UE\Sync\Engine\Source\Runtime\Launch\Private\LaunchEngineLoop.cpp:6012]
+[2026.10.21-20.37.46:118][312]LogCore: Error:   0x00007ff7a0e2a5f0 UnrealGame-Win64-Test.exe!GuardedMain() [D:\build\UE\Sync\Engine\Source\Runtime\Launch\Private\Launch.cpp:188]
+[2026.10.21-20.37.46:119][312]LogCore: Error: Hang detected on GameThread:
+  0x00007ff7a1c2d3e4 UnrealGame-Win64-Test.exe!FWindowsPlatformProcess::SleepNoStats() [D:\build\UE\Sync\Engine\Source\Runtime\Core\Private\Windows\WindowsPlatformProcess.cpp:1210]
+  0x00007ff7a0e11234 UnrealGame-Win64-Test.exe!FEngineLoop::Tick() [D:\build\UE\Sync\Engine\Source\Runtime\Launch\Private\LaunchEngineLoop.cpp:6012]
+Check log for full callstack.
+[2026.10.21-20.37.46:250][312]LogWindows: FPlatformMisc::RequestExit(1, FThreadHeartbeat::OnHang)
+[2026.10.21-20.37.46:251][312]LogWindows: FPlatformMisc::RequestExitWithStatus(1, 0, FThreadHeartbeat::OnHang)
+[2026.10.21-20.37.46:251][312]LogCore: Engine exit requested (reason: Win RequestExit)
+[2026.10.21-20.37.46:260][312]LogExit: Preparing to exit.

@@ -1,0 +1,8 @@
+Flushing Logs
+[2026.10.21-20.37.41:320][610]LogOutputDevice: Error: === Critical error: ===
+[2026.10.21-20.37.41:320][610]LogOutputDevice: Error:
+[2026.10.21-20.37.41:320][610]LogOutputDevice: Error: Fatal error!
+[2026.10.21-20.37.41:320][610]LogOutputDevice: Error:
+[2026.10.21-20.37.41:320][610]LogOutputDevice: Error: -2 is hung!
+[2026.10.21-20.37.41:320][610]LogOutputDevice: Error:
+[2026.10.21-20.37.41:321][610]LogExit: Executing StaticShutdownAfterError
