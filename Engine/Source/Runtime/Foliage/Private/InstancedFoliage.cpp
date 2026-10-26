@@ -900,9 +900,10 @@ void UFoliageType_InstancedStaticMesh::UpdateBounds()
 	LowBound.Max.Z = LowBound.Min.Z + (LowBound.Max.Z - LowBound.Min.Z) * 0.1f;
 
 	float MinX = FLT_MAX, MaxX = FLT_MIN, MinY = FLT_MAX, MaxY = FLT_MIN;
+	bool bFoundLowVertex = false;
 	LowBoundOriginRadius = FVector::ZeroVector;
 
-	if (Mesh->GetRenderData())
+	if (Mesh->GetRenderData() && Mesh->GetRenderData()->LODResources.Num() > 0)
 	{
 		FPositionVertexBuffer& PositionVertexBuffer = Mesh->GetRenderData()->LODResources[0].VertexBuffers.PositionVertexBuffer;
 		for (uint32 Index = 0; Index < PositionVertexBuffer.GetNumVertices(); ++Index)
@@ -914,8 +915,15 @@ void UFoliageType_InstancedStaticMesh::UpdateBounds()
 				MinY = FMath::Min(MinY, Pos.Y);
 				MaxX = FMath::Max(MaxX, Pos.X);
 				MaxY = FMath::Max(MaxY, Pos.Y);
+				bFoundLowVertex = true;
 			}
 		}
+	}
+
+	// Without a sampled vertex the sentinels would overflow the radius to infinity, which the slope and ground traces then use
+	if (!bFoundLowVertex)
+	{
+		return;
 	}
 
 	LowBoundOriginRadius = FVector((MinX + MaxX), (MinY + MaxY), FMath::Sqrt(FMath::Square(MaxX - MinX) + FMath::Square(MaxY - MinY))) * 0.5f;
