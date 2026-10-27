@@ -68,6 +68,7 @@
 #include "ShaderParameterMacros.h"
 #include "ShaderParameterStruct.h"
 #include "ShowFlags.h"
+#include "StateStream/StateStreamGameInterface.h"
 #include "StaticMeshes/StaticMeshSceneExtension.h"
 #include "Stats/Stats.h"
 #include "Substrate/Substrate.h"
@@ -352,7 +353,7 @@ static void OnTranslucencyCachedMeshDrawCommandsChanged()
 	// Primitive adds from the recreated render states can go through render command pipes; sync them so the re-cache runs after them.
 	UE::RenderCommandPipe::FSyncScope SyncScope;
 
-	ENQUEUE_RENDER_COMMAND(RecacheTranslucencyMeshDrawCommands)(
+	ENQUEUE_SCENE_UPDATE(RecacheTranslucencyMeshDrawCommands, Scenes)(
 		[Scenes = MoveTemp(Scenes)](FRHICommandListImmediate& RHICmdList)
 		{
 			for (FScene* Scene : Scenes)

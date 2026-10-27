@@ -48,6 +48,7 @@
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "StateStream/StateStreamGameInterface.h"
 
 #include <type_traits>
 
@@ -827,7 +828,7 @@ void AActor::PostEditUndo()
 	{
 		UE::RenderCommandPipe::FSyncScope SyncScope;
 
-		ENQUEUE_RENDER_COMMAND(UpdateAllPrimitiveSceneInfosCmd)([Scene = World->Scene](FRHICommandListImmediate& RHICmdList) {
+		ENQUEUE_SCENE_UPDATE(UpdateAllPrimitiveSceneInfosCmd, World->Scene)([Scene = World->Scene](FRHICommandListImmediate& RHICmdList) {
 			Scene->UpdateAllPrimitiveSceneInfos(RHICmdList);
 		});
 	}

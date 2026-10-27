@@ -19,6 +19,7 @@
 #include "SceneTexturesConfig.h"
 #include "SimpleMeshDrawCommandPass.h"
 #include "SceneRendererInterface.h"
+#include "StateStream/StateStreamGameInterface.h"
 #endif // !UE_SERVER
 
 DEFINE_LOG_CATEGORY(LogRenderTrace);
@@ -665,11 +666,20 @@ void FRenderTraceQueue::Tick(float DeltaTime)
 
 	check(IsInGameThread());
 	TArray<TSharedPtr<FRenderTraceTask>> RequestsToUpdate;
+	TSet<FSceneInterface*> ScenesToUpdate;
 	for (TSharedPtr<FRenderTraceTask>& Task : RequestsInFlight)
 	{
 		if (Task->CompletionState.load() != ECompletionState::Complete)
 		{
 			RequestsToUpdate.Add(Task);
+
+			for (const FPhysicalMaterialMapping& Mapping : Task->MaterialMap)
+			{
+				if (Mapping.PrimitiveComponent)
+				{
+					ScenesToUpdate.Add(Mapping.PrimitiveComponent->GetScene());
+				}
+			}
 		}
 	}
 
@@ -677,7 +687,7 @@ void FRenderTraceQueue::Tick(float DeltaTime)
 	{
 		UE::RenderCommandPipe::FSyncScope SyncScope;
 
-		ENQUEUE_RENDER_COMMAND(FRenderTraceUpdaterTick)(
+		ENQUEUE_SCENE_UPDATE(FRenderTraceUpdaterTick, ScenesToUpdate)(
 			[InRequestsToUpdate=MoveTemp(RequestsToUpdate)](FRHICommandListImmediate& RHICmdList)
 			{
 				UpdateTasks_RenderThread(RHICmdList, InRequestsToUpdate, false);
