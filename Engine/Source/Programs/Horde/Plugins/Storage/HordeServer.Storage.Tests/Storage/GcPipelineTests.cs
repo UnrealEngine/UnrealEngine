@@ -151,7 +151,7 @@ namespace HordeServer.Tests.Storage
 			await AdvanceGcWatermarkAsync();
 			StorageService.BlobInfo child = await AddYoungMetadataBlobAsync("young-child");
 			StorageService.BlobInfo parent = await AddMetadataBlobAsync("old-parent", child.Locator);
-			await StorageService.PublishGcChecksAsync(NamespaceId, [parent.Id], CancellationToken.None);
+			await StorageService.PublishGcChecksAsync(NamespaceId, [parent.Id], GcQueueSource.Ingestion, CancellationToken.None);
 
 			await TickGcAsync();
 
@@ -264,7 +264,7 @@ namespace HordeServer.Tests.Storage
 				{
 					throw new RedisConnectionException(ConnectionFailureType.SocketFailure, "Injected transient failure.");
 				}
-				return StorageService.PublishGcChecksAsync(NamespaceId, [targetId], cancellationToken);
+				return StorageService.PublishGcChecksAsync(NamespaceId, [targetId], GcQueueSource.Ingestion, cancellationToken);
 			});
 
 			Assert.AreEqual(2, attempts);
@@ -453,9 +453,9 @@ namespace HordeServer.Tests.Storage
 		{
 			await SetupAsync();
 			ObjectId blobId = ObjectId.GenerateNewId();
-			await StorageService.PublishGcChecksAsync(NamespaceId, [blobId], CancellationToken.None);
+			await StorageService.PublishGcChecksAsync(NamespaceId, [blobId], GcQueueSource.Ingestion, CancellationToken.None);
 			double firstScore = await GetRequiredCheckScoreAsync(blobId);
-			await StorageService.PublishGcChecksAsync(NamespaceId, [blobId, blobId], CancellationToken.None);
+			await StorageService.PublishGcChecksAsync(NamespaceId, [blobId, blobId], GcQueueSource.Ingestion, CancellationToken.None);
 			double secondScore = await GetRequiredCheckScoreAsync(blobId);
 
 			Assert.IsTrue(secondScore > firstScore);
@@ -472,7 +472,7 @@ namespace HordeServer.Tests.Storage
 			for (int batch = 0; batch < 5; batch++)
 			{
 				Task[] publications = Enumerable.Range(0, 64)
-					.Select(_ => StorageService.PublishGcChecksAsync(NamespaceId, [blobId], CancellationToken.None))
+					.Select(_ => StorageService.PublishGcChecksAsync(NamespaceId, [blobId], GcQueueSource.Ingestion, CancellationToken.None))
 					.ToArray();
 				await Task.WhenAll(publications);
 				long latestAllocatedScore = (long)await RedisDatabase.StringGetAsync(scoreKey);
@@ -485,9 +485,9 @@ namespace HordeServer.Tests.Storage
 		{
 			await SetupAsync();
 			ObjectId blobId = ObjectId.GenerateNewId();
-			await StorageService.PublishGcChecksAsync(NamespaceId, [blobId], CancellationToken.None);
+			await StorageService.PublishGcChecksAsync(NamespaceId, [blobId], GcQueueSource.Ingestion, CancellationToken.None);
 			double oldScore = await GetRequiredCheckScoreAsync(blobId);
-			await StorageService.PublishGcChecksAsync(NamespaceId, [blobId], CancellationToken.None);
+			await StorageService.PublishGcChecksAsync(NamespaceId, [blobId], GcQueueSource.Ingestion, CancellationToken.None);
 			double newScore = await GetRequiredCheckScoreAsync(blobId);
 
 			Assert.IsFalse(await StorageService.RemoveGcCheckIfScoreMatchesAsync(NamespaceId, blobId, oldScore, CancellationToken.None));
@@ -515,13 +515,13 @@ namespace HordeServer.Tests.Storage
 		{
 			await SetupAsync();
 			ObjectId blobId = ObjectId.GenerateNewId();
-			await StorageService.PublishGcChecksAsync(NamespaceId, [blobId], CancellationToken.None);
+			await StorageService.PublishGcChecksAsync(NamespaceId, [blobId], GcQueueSource.Ingestion, CancellationToken.None);
 			double firstScore = await GetRequiredCheckScoreAsync(blobId);
-			await StorageService.PublishGcChecksAsync(NamespaceId, [blobId], CancellationToken.None);
+			await StorageService.PublishGcChecksAsync(NamespaceId, [blobId], GcQueueSource.Ingestion, CancellationToken.None);
 			double secondScore = await GetRequiredCheckScoreAsync(blobId);
 			await RedisDatabase.KeyDeleteAsync($"storage:{NamespaceId}:gc-score");
 
-			await StorageService.PublishGcChecksAsync(NamespaceId, [blobId], CancellationToken.None);
+			await StorageService.PublishGcChecksAsync(NamespaceId, [blobId], GcQueueSource.Ingestion, CancellationToken.None);
 
 			Assert.IsTrue(await GetRequiredCheckScoreAsync(blobId) > secondScore);
 			Assert.IsFalse(await StorageService.RemoveGcCheckIfScoreMatchesAsync(NamespaceId, blobId, firstScore, CancellationToken.None));
@@ -533,7 +533,7 @@ namespace HordeServer.Tests.Storage
 			await SetupAsync();
 			ObjectId[] blobIds = Enumerable.Range(0, 1200).Select(_ => ObjectId.GenerateNewId()).ToArray();
 
-			await StorageService.PublishGcChecksAsync(NamespaceId, blobIds, CancellationToken.None);
+			await StorageService.PublishGcChecksAsync(NamespaceId, blobIds, GcQueueSource.Ingestion, CancellationToken.None);
 
 			HashSet<ObjectId> queuedBlobIds = await GetCheckSetAsync();
 			Assert.AreEqual(blobIds.Length, queuedBlobIds.Count);
@@ -592,7 +592,7 @@ namespace HordeServer.Tests.Storage
 			await SetupAsync();
 			ObjectId blobId = ObjectId.GenerateNewId();
 			await RedisDatabase.SetAddAsync(StorageService.GetDeferredScanSet(NamespaceId), blobId);
-			await StorageService.PublishGcChecksAsync(NamespaceId, [blobId], CancellationToken.None);
+			await StorageService.PublishGcChecksAsync(NamespaceId, [blobId], GcQueueSource.Ingestion, CancellationToken.None);
 			double firstScore = await GetRequiredCheckScoreAsync(blobId);
 
 			await StorageService.RequeueDeferredBlobsAsync(NamespaceId, [blobId], CancellationToken.None);
@@ -634,7 +634,7 @@ namespace HordeServer.Tests.Storage
 			StorageService.BlobInfo oldFirst = await AddMetadataBlobAsync("old-first");
 			StorageService.BlobInfo oldSecond = await AddMetadataBlobAsync("old-second");
 			await AdvanceGcWatermarkAsync();
-			await StorageService.PublishGcChecksAsync(NamespaceId, [oldFirst.Id, oldSecond.Id], CancellationToken.None);
+			await StorageService.PublishGcChecksAsync(NamespaceId, [oldFirst.Id, oldSecond.Id], GcQueueSource.Ingestion, CancellationToken.None);
 			StorageService.BlobInfo deferredBlob = await AddMetadataBlobAsync("deferred-new");
 			StorageService.BlobInfo otherNamespaceBlob = await StorageService.AddBlobAsync(secondNamespaceId, new BlobLocator("other-new"), []);
 			Clock.UtcNow += TimeSpan.FromHours(13);

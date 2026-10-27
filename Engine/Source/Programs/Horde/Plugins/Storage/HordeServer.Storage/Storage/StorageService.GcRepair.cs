@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Attributes;
 using MongoDB.Driver;
+using OpenTelemetry.Trace;
 using StackExchange.Redis;
 
 namespace HordeServer.Storage
@@ -43,6 +44,7 @@ namespace HordeServer.Storage
 		const int MaxGcRepairAdmissionBatchSize = 1000;
 		const int MaxGcRepairReasonLength = 512;
 		DateTime _nextGcRepairThrottleLogUtc;
+		DateTime _nextGcRepairProgressLogUtc;
 		static readonly TimeSpan s_gcRepairQueryTimeout = TimeSpan.FromSeconds(15);
 		static readonly TimeSpan s_gcRepairPageBudget = TimeSpan.FromSeconds(60);
 		[BsonIgnoreExtraElements]
@@ -266,6 +268,11 @@ namespace HordeServer.Storage
 			{
 				return;
 			}
+			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(StorageService)}.{nameof(TickGcRepairAsync)}");
+			span.SetAttribute("RunId", run.RunId.ToString());
+			span.SetAttribute("Mode", run.Mode.ToString());
+			int pages = 0;
+			bool failed = false;
 			try
 			{
 				await ValidateGcRepairRunAsync(run, cancellationToken);
@@ -288,6 +295,7 @@ namespace HordeServer.Storage
 						await Task.Delay(delay, cancellationToken);
 					}
 					await CheckGcRepairControlAsync(run, cancellationToken);
+					pages++;
 					if (!await ProcessGcRepairPageAsync(run, cancellationToken))
 					{
 						return;
@@ -297,6 +305,7 @@ namespace HordeServer.Storage
 			catch (GcRepairStaleExecutionException)
 			{
 				// Redis publication may have succeeded. Never apply stale counters; replay the uncommitted prefix.
+				span.SetAttribute("Stale", true);
 			}
 			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 			{
@@ -304,8 +313,46 @@ namespace HordeServer.Storage
 			}
 			catch (Exception ex)
 			{
+				failed = true;
+				span.SetAttribute("Error", ex.GetType().Name);
+				span.SetStatus(Status.Error);
 				await HandleGcRepairFailureAsync(run.RunId, ex, cancellationToken);
 			}
+			finally
+			{
+				span.SetAttribute("Pages", pages);
+				// After a failure the stored run is updated rather than this copy, so its status would be stale.
+				if (!failed)
+				{
+					span.SetAttribute("Status", run.Status.ToString());
+					span.SetAttribute("Reason", run.Reason ?? String.Empty);
+				}
+				if (GetGcRepairProgress(run) is double progress)
+				{
+					span.SetAttribute("Progress", progress);
+				}
+			}
+		}
+
+		/// <summary>
+		/// Fraction of its id range a repair run has scanned, from the timestamps of its range and last checkpoint. Null for runs over a path prefix.
+		/// </summary>
+		internal static double? GetGcRepairProgress(GcRepairRunDocument run)
+		{
+			if (run.BlobPrefix != null)
+			{
+				return null;
+			}
+			if (run.Status == GcRepairRunStatus.Completed)
+			{
+				return 1.0;
+			}
+			double totalSecs = (run.EndId.CreationTime - run.StartId.CreationTime).TotalSeconds;
+			if (run.LastCompletedBlobId is not ObjectId lastId || totalSecs <= 0.0)
+			{
+				return 0.0;
+			}
+			return Math.Clamp((lastId.CreationTime - run.StartId.CreationTime).TotalSeconds / totalSecs, 0.0, 1.0);
 		}
 
 		async Task HandleGcRepairFailureAsync(ObjectId runId, Exception ex, CancellationToken cancellationToken)
@@ -385,6 +432,28 @@ namespace HordeServer.Storage
 
 		async Task<bool> ProcessGcRepairPageAsync(GcRepairRunDocument run, CancellationToken cancellationToken)
 		{
+			try
+			{
+				return await ProcessGcRepairPageInternalAsync(run, cancellationToken);
+			}
+			catch (GcRepairStaleExecutionException)
+			{
+				_gcMetrics.RecordRepairPage("stale");
+				throw;
+			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+				throw;
+			}
+			catch
+			{
+				_gcMetrics.RecordRepairPage("failed");
+				throw;
+			}
+		}
+
+		async Task<bool> ProcessGcRepairPageInternalAsync(GcRepairRunDocument run, CancellationToken cancellationToken)
+		{
 			// Reserve this read's row budget durably before starting it, including failed/replayed queries.
 			if (run.Tuning.MaxDocumentsPerSecond > 0)
 			{
@@ -397,6 +466,7 @@ namespace HordeServer.Storage
 			{
 				CompleteGcRepairRun(run, _clock.UtcNow);
 				await ReplaceGcRepairRunAsync(run, cancellationToken);
+				_gcMetrics.RecordRepairPage("empty");
 				_logger.LogInformation("Completed storage GC repair run {RunId}; GC workers drain independently", run.RunId);
 				return false;
 			}
@@ -450,6 +520,8 @@ namespace HordeServer.Storage
 						_nextGcRepairThrottleLogUtc = _clock.UtcNow + TimeSpan.FromMinutes(1);
 					}
 					await ReplaceGcRepairRunAsync(run, cancellationToken);
+					_gcMetrics.RecordRepairThrottled(ns, admission.Throttle);
+					_gcMetrics.RecordRepairPage("throttled");
 					return false;
 				}
 				namespaceCounters.Add(delta.Counters);
@@ -464,17 +536,33 @@ namespace HordeServer.Storage
 				run.Reason = null;
 				ClearGcRepairFailures(run);
 				await ReplaceGcRepairRunAsync(run, cancellationToken);
+				// Recorded only once the checkpoint is stored: a stale execution throws above, and its counters are replayed later.
+				_gcMetrics.RecordRepairCheckpoint(ns, delta.Counters.Examined, delta.Counters.Enqueued, delta.Counters.EnqueuedBytes);
 				offset += count;
 				if (offset < page.Count && pageTimer.Elapsed > s_gcRepairPageBudget)
 				{
 					// Every segment ends in a checkpoint, so a slow page can stop here and continue on the next tick.
 					_logger.LogDebug("Storage GC repair run {RunId} stopped a slow page after {RowCount} of {PageCount} rows", run.RunId, offset, page.Count);
+					_gcMetrics.RecordRepairPage("slow_stop");
 					return false;
 				}
 			}
-			_logger.LogDebug("Storage GC repair run {RunId} completed page of {RowCount} rows; prefix {BlobPrefix}, last path {LastCompletedBlobPath}, last id {LastCompletedBlobId}",
-				run.RunId, page.Count, TruncateGcRepairText(run.BlobPrefix ?? String.Empty, MaxGcRepairReasonLength),
-				TruncateGcRepairText(run.LastCompletedBlobPath ?? String.Empty, MaxGcRepairReasonLength), run.LastCompletedBlobId);
+			_gcMetrics.RecordRepairPage("completed");
+			if (_clock.UtcNow >= _nextGcRepairProgressLogUtc)
+			{
+				// Rate limited, so a run's progress reaches the server log without a line per page.
+				GcRepairCounters totals = run.Totals;
+				_logger.LogInformation("Storage GC repair run {RunId} progress {Progress:P1}: {Examined} examined, {Eligible} eligible, {Enqueued} enqueued ({EnqueuedBytes} bytes); last path {LastCompletedBlobPath}, last id {LastCompletedBlobId}",
+					run.RunId, GetGcRepairProgress(run), totals.Examined, totals.Eligible, totals.Enqueued, totals.EnqueuedBytes,
+					TruncateGcRepairText(run.LastCompletedBlobPath ?? String.Empty, MaxGcRepairReasonLength), run.LastCompletedBlobId);
+				_nextGcRepairProgressLogUtc = _clock.UtcNow + TimeSpan.FromMinutes(1);
+			}
+			else
+			{
+				_logger.LogDebug("Storage GC repair run {RunId} completed page of {RowCount} rows; prefix {BlobPrefix}, last path {LastCompletedBlobPath}, last id {LastCompletedBlobId}",
+					run.RunId, page.Count, TruncateGcRepairText(run.BlobPrefix ?? String.Empty, MaxGcRepairReasonLength),
+					TruncateGcRepairText(run.LastCompletedBlobPath ?? String.Empty, MaxGcRepairReasonLength), run.LastCompletedBlobId);
+			}
 			return true;
 		}
 

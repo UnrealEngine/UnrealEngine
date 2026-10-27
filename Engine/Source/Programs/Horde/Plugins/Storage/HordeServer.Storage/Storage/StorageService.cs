@@ -465,12 +465,7 @@ namespace HordeServer.Storage
 		readonly Tracer _tracer;
 		readonly ILogger _logger;
 
-		readonly Counter<long> _gcBlobsDeletedCounter;
-		readonly Counter<long> _gcBlobsIngestedCounter;
-		readonly Counter<long> _gcEnqueueFailuresCounter;
-		readonly Counter<long> _gcObjectDeleteFailuresCounter;
-		readonly Counter<long> _gcTickThrottleEventsCounter;
-		readonly Histogram<double> _gcReachabilityCheckDuration;
+		readonly GcMetrics _gcMetrics;
 
 		readonly ConcurrentDictionary<NamespaceId, GcCounters> _gcCounters = new();
 
@@ -525,6 +520,7 @@ namespace HordeServer.Storage
 
 		readonly SingletonDocument<GcState> _gcState;
 		readonly ITicker _gcTicker;
+		readonly ITicker _gcMetricsTicker;
 
 		readonly SingletonDocument<LengthScanState> _lengthScanState;
 		readonly ITicker _lengthScanTicker;
@@ -573,12 +569,7 @@ namespace HordeServer.Storage
 			_tracer = tracer;
 			_logger = logger;
 
-			_gcBlobsDeletedCounter = meter.CreateCounter<long>("horde.gc.blobs.deleted");
-			_gcBlobsIngestedCounter = meter.CreateCounter<long>("horde.gc.blobs.ingested");
-			_gcEnqueueFailuresCounter = meter.CreateCounter<long>("horde.gc.enqueue.failures");
-			_gcObjectDeleteFailuresCounter = meter.CreateCounter<long>("horde.gc.object.delete.failures");
-			_gcTickThrottleEventsCounter = meter.CreateCounter<long>("horde.gc.tick.throttle.events");
-			_gcReachabilityCheckDuration = meter.CreateHistogram<double>("horde.gc.reachability.check.duration", unit: "ms");
+			_gcMetrics = new GcMetrics(meter, clock);
 
 			List<MongoIndex<BlobInfo>> blobIndexes = new List<MongoIndex<BlobInfo>>();
 			blobIndexes.Add(keys => keys.Ascending(x => x.Imports));
@@ -601,6 +592,7 @@ namespace HordeServer.Storage
 			_gcState = new SingletonDocument<GcState>(mongoService);
 			// Each namespace is still limited by its GcFrequencyHrs; the tick only bounds how long a due namespace waits.
 			_gcTicker = clock.AddTicker("Storage:GC", TimeSpan.FromSeconds(30.0), TickGcAsync, logger);
+			_gcMetricsTicker = clock.AddSharedTicker("Storage:GcMetrics", TimeSpan.FromMinutes(1.0), TickGcMetricsAsync, logger);
 
 			_lengthScanState = new SingletonDocument<LengthScanState>(mongoService);
 			_lengthScanTicker = clock.AddSharedTicker("Storage:LengthScan", TimeSpan.FromMinutes(5.0), TickLengthsAsync, logger);
@@ -620,6 +612,7 @@ namespace HordeServer.Storage
 			await _refTicker.DisposeAsync();
 			await _gcRepairTicker.DisposeAsync();
 			await _gcTicker.DisposeAsync();
+			await _gcMetricsTicker.DisposeAsync();
 			await _lengthScanTicker.DisposeAsync();
 		}
 
@@ -653,6 +646,7 @@ namespace HordeServer.Storage
 			await _refTicker.StartAsync();
 			await _gcRepairTicker.StartAsync();
 			await _gcTicker.StartAsync();
+			await _gcMetricsTicker.StartAsync();
 			await _lengthScanTicker.StartAsync();
 		}
 
@@ -660,6 +654,7 @@ namespace HordeServer.Storage
 		public async Task StopAsync(CancellationToken cancellationToken)
 		{
 			await _lengthScanTicker.StopAsync();
+			await _gcMetricsTicker.StopAsync();
 			await _gcTicker.StopAsync();
 			await _gcRepairTicker.StopAsync();
 			await _refTicker.StopAsync();
@@ -1026,9 +1021,22 @@ namespace HordeServer.Storage
 					int delaySecs = 1;
 					while (pausedNamespaces != null)
 					{
-						await Task.Delay(TimeSpan.FromSeconds(delaySecs), cancellationToken);
-						delaySecs = Math.Min(delaySecs * 2, 128);
-						pausedNamespaces = await GetPausedNamespacesAsync(storageConfig, current, cancellationToken);
+						HashSet<NamespaceId> blockingNamespaces = pausedNamespaces;
+						long waitTimestamp = Stopwatch.GetTimestamp();
+						try
+						{
+							await Task.Delay(TimeSpan.FromSeconds(delaySecs), cancellationToken);
+							delaySecs = Math.Min(delaySecs * 2, 128);
+							pausedNamespaces = await GetPausedNamespacesAsync(storageConfig, current, cancellationToken);
+						}
+						finally
+						{
+							// Each blocking namespace is charged the whole wait
+							foreach (NamespaceId blockingNamespaceId in blockingNamespaces)
+							{
+								_gcMetrics.RecordIngestionBlockedTime(blockingNamespaceId, Stopwatch.GetElapsedTime(waitTimestamp));
+							}
+						}
 					}
 				}
 
@@ -1051,7 +1059,7 @@ namespace HordeServer.Storage
 						}
 						else
 						{
-							await PublishGcChecksAsync(batch.Key, blobIds, cancellationToken);
+							await PublishGcChecksAsync(batch.Key, blobIds, GcQueueSource.Ingestion, cancellationToken);
 						}
 					}
 					catch (Exception ex)
@@ -1064,9 +1072,9 @@ namespace HordeServer.Storage
 				// Publication must be acknowledged for every namespace before this global watermark advances.
 				gcState = await _gcState.UpdateAsync(s => s.LastImportBlobInfoId = current[^1].Id, cancellationToken);
 				ingestedCount += current.Count;
-				_gcBlobsIngestedCounter.Add(current.Count);
 				foreach (IGrouping<NamespaceId, BlobInfo> batch in namespaceBatches)
 				{
+					_gcMetrics.RecordIngested(batch.Key, batch.Count());
 					GetOrAddCounters(batch.Key).AddIngested(batch.Count());
 				}
 			}
@@ -1124,7 +1132,7 @@ namespace HordeServer.Storage
 				return;
 			}
 
-			await PublishGcChecksAsync(namespaceId, drained, cancellationToken);
+			await PublishGcChecksAsync(namespaceId, drained, GcQueueSource.Requeue, cancellationToken);
 			await _redisService.GetDatabase().SetRemoveAsync(GetDeferredScanSet(namespaceId), drained).WaitAsync(cancellationToken);
 		}
 
@@ -1137,7 +1145,7 @@ namespace HordeServer.Storage
 				if (length > storageConfig.GcQueueLimit)
 				{
 					_logger.LogInformation("Length of GC queue for namespace {NamespaceId} is {Count}. Pausing addition of new items.", namespaceId, length);
-					_gcTickThrottleEventsCounter.Add(1, new KeyValuePair<string, object?>("namespace", namespaceId.ToString()));
+					_gcMetrics.RecordThrottleEvent(namespaceId);
 					pausedNamespaces ??= new HashSet<NamespaceId>();
 					pausedNamespaces.Add(namespaceId);
 				}
@@ -1347,6 +1355,7 @@ namespace HordeServer.Storage
 					if (result.DeletedCount > 0)
 					{
 						GetOrAddCounters(group.Key).AddRefsExpired(result.DeletedCount);
+						_gcMetrics.RecordRefsExpired(group.Key, result.DeletedCount);
 						// Publishing snapshots for conditional deletes that lost a race only causes a safe extra check.
 						await PublishGcChecksAfterMutationAsync(group.Key, expiredRefs.Select(x => x.TargetBlobId));
 						_logger.LogInformation("Expired {Count} refs in namespace {NamespaceId}", result.DeletedCount, group.Key);
@@ -1474,7 +1483,7 @@ namespace HordeServer.Storage
 
 			try
 			{
-				await RetryTransientRedisFailuresAsync(cancellationToken => PublishGcChecksAsync(namespaceId, blobIds, cancellationToken));
+				await RetryTransientRedisFailuresAsync(cancellationToken => PublishGcChecksAsync(namespaceId, blobIds, GcQueueSource.Mutation, cancellationToken));
 			}
 			catch (Exception ex)
 			{
@@ -1515,8 +1524,7 @@ namespace HordeServer.Storage
 
 		void RecordGcEnqueueFailure(NamespaceId namespaceId, Exception exception, string operation, int blobCount)
 		{
-			KeyValuePair<string, object?> namespaceTag = new KeyValuePair<string, object?>("namespace", namespaceId.ToString());
-			_gcEnqueueFailuresCounter.Add(1, namespaceTag);
+			_gcMetrics.RecordEnqueueFailure(namespaceId, operation);
 			GetOrAddCounters(namespaceId).AddEnqueueFailures(1);
 			_logger.LogError(exception, "GC enqueue operation {Operation} failed for {BlobCount} blobs in namespace {NamespaceId}", operation, blobCount, namespaceId);
 		}
@@ -1644,6 +1652,11 @@ namespace HordeServer.Storage
 			int _flushedItemsChecked;
 			double _flushedElapsedMs;
 
+			/// <summary>
+			/// Identifies the sweep in its batch spans, so they can be found from the sweep's span
+			/// </summary>
+			public string SweepId { get; } = ObjectId.GenerateNewId().ToString();
+
 			public int NumRemovedItems => _numItemsRemoved;
 			public long BytesFreed => Interlocked.Read(ref _bytesFreed);
 			public int NumItemsChecked => _numItemsChecked;
@@ -1694,8 +1707,10 @@ namespace HordeServer.Storage
 			if (storageConfig.EnableGc || storageConfig.EnableGcVerification)
 			{
 				Stopwatch timer = Stopwatch.StartNew();
+				DateTime startUtc = DateTime.UtcNow;
 				_logger.LogInformation("Running garbage collection for namespace {NamespaceId}...", namespaceInfo.Id);
 				GcSweepState sweepState = new GcSweepState();
+				string outcome = "failed";
 				AsyncEvent queueChangeEvent = new AsyncEvent();
 				int batchSize = Math.Max(1, storageConfig.GcBatchSize);
 				// Entries stay in the read window until they are acknowledged, so it must hold a full batch for every worker.
@@ -1718,18 +1733,64 @@ namespace HordeServer.Storage
 						pipeline.AddTasks(storageConfig.GcWorkerCount, channel.Reader, (batch, ctx) => CheckReachabilityBatchAsync(namespaceInfo, batch, sweepState, storageConfig, queueChangeEvent, ctx));
 					}
 					await pipeline.WaitForCompletionAsync();
+					outcome = "completed";
+				}
+				catch (OperationCanceledException) when (cancellationSource.IsCancellationRequested)
+				{
+					outcome = "cancelled";
+					throw;
+				}
+				catch (Exception ex)
+				{
+					// Includes timeouts surfacing as cancellation without the sweep being cancelled.
+					_gcMetrics.RecordSweepError(namespaceInfo.Id, ex);
+					throw;
 				}
 				finally
 				{
-					await flushCancellationSource.CancelAsync();
-					await flushTask;
+					try
+					{
+						await flushCancellationSource.CancelAsync();
+						await flushTask;
 
-					// Failed or cancelled sweeps may already have committed deletions.
-					sweepState.FlushTo(GetOrAddCounters(namespaceInfo.Id), timer.Elapsed.TotalMilliseconds);
+						// Failed or cancelled sweeps may already have committed deletions.
+						sweepState.FlushTo(GetOrAddCounters(namespaceInfo.Id), timer.Elapsed.TotalMilliseconds);
+					}
+					finally
+					{
+						_gcMetrics.RecordSweep(namespaceInfo.Id, outcome, timer.Elapsed);
+						RecordSweepSpan(namespaceInfo.Id, sweepState, outcome, startUtc);
+					}
 				}
 
 				await _gcState.UpdateAsync(state => state.FindOrAddNamespace(namespaceInfo.Id).LastTime = utcNow, cancellationToken);
 				_logger.LogInformation("Finished garbage collection for namespace {NamespaceId} in {TimeSecs}s ({NumItems} removed)", namespaceInfo.Id, timer.Elapsed.TotalSeconds, sweepState.NumRemovedItems);
+			}
+		}
+
+		// Emitted when the sweep ends rather than kept active while it runs: an active span would collect every queue read of a sweep
+		// that can last hours into one trace. Batch spans are separate traces carrying the same SweepId.
+		void RecordSweepSpan(NamespaceId namespaceId, GcSweepState sweepState, string outcome, DateTime startUtc)
+		{
+			// The root span must not change the trace context of the code that runs after it in this method's caller.
+			Activity? previousActivity = Activity.Current;
+			try
+			{
+				using TelemetrySpan span = _tracer.StartRootSpan($"{nameof(StorageService)}.SweepNamespace", startTime: startUtc);
+				span.SetAttribute("Namespace", namespaceId.ToString());
+				span.SetAttribute("SweepId", sweepState.SweepId);
+				span.SetAttribute("Outcome", outcome);
+				span.SetAttribute("Checked", sweepState.NumItemsChecked);
+				span.SetAttribute("Deleted", sweepState.NumRemovedItems);
+				span.SetAttribute("BytesFreed", sweepState.BytesFreed);
+				if (outcome == "failed")
+				{
+					span.SetStatus(Status.Error);
+				}
+			}
+			finally
+			{
+				Activity.Current = previousActivity;
 			}
 		}
 
@@ -1809,10 +1870,14 @@ namespace HordeServer.Storage
 			{
 				using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(StorageService)}.{nameof(TickGcForNamespaceAsync)}");
 				span.SetAttribute("BlobId", blobInfoId.ToString());
+				span.SetAttribute("Namespace", namespaceInfo.Id.ToString());
+				span.SetAttribute("SweepId", state.SweepId);
 				long startTimestamp = Stopwatch.GetTimestamp();
 
+				string result = "referenced";
 				if (!await IsBlobReferencedAsync(blobInfoId, cancellationToken))
 				{
+					result = "already_gone";
 					if (storageConfig.EnableGc)
 					{
 						BlobInfo? blobInfo = await _primaryBlobCollection.Find(x => x.Id == blobInfoId && x.NamespaceId == namespaceInfo.Id).FirstOrDefaultAsync(cancellationToken);
@@ -1830,7 +1895,7 @@ namespace HordeServer.Storage
 							}
 							catch (Exception ex)
 							{
-								_gcObjectDeleteFailuresCounter.Add(1, new KeyValuePair<string, object?>("namespace", namespaceInfo.Id.ToString()));
+								_gcMetrics.RecordObjectDeleteFailures(namespaceInfo.Id, 1);
 								_logger.LogWarning(ex, "Unable to delete object {ObjectKey} for blob {BlobId} in namespace {NamespaceId}", objectKey, blobInfoId, namespaceInfo.Id);
 								throw;
 							}
@@ -1842,8 +1907,9 @@ namespace HordeServer.Storage
 								// for ingestion. If this handoff fails, a scan reset is required because a later parent retry cannot
 								// reconstruct the removed imports.
 								ObjectId[] imports = FilterGcEligible(removedBlobInfo.Imports ?? []);
-								_gcBlobsDeletedCounter.Add(1, new KeyValuePair<string, object?>("namespace", namespaceInfo.Id.ToString()));
+								_gcMetrics.RecordDeleted(namespaceInfo.Id, 1, Math.Max(0, removedBlobInfo.Length));
 								state.OnRemovedItem(removedBlobInfo.Length);
+								result = "deleted";
 								await PublishGcCascadeChecksAsync(namespaceInfo.Id, imports, cancellationToken);
 							}
 						}
@@ -1851,13 +1917,18 @@ namespace HordeServer.Storage
 					else
 					{
 						BlobInfo? blobInfo = await _blobCollection.FindOneAndUpdateAsync(x => x.Id == blobInfoId && x.NamespaceId == namespaceInfo.Id, Builders<BlobInfo>.Update.Set(x => x.GcVersion, CurrentGcVersion), cancellationToken: cancellationToken);
+						if (blobInfo != null)
+						{
+							result = "verify_only";
+						}
 						ObjectId[] imports = FilterGcEligible(blobInfo?.Imports ?? []);
 						await PublishGcCascadeChecksAsync(namespaceInfo.Id, imports, cancellationToken);
 					}
 				}
 
 				state.OnCheckedItem();
-				_gcReachabilityCheckDuration.Record(Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds, new KeyValuePair<string, object?>("namespace", namespaceInfo.Id.ToString()));
+				_gcMetrics.RecordChecked(namespaceInfo.Id, result);
+				_gcMetrics.RecordReachabilityCheck(namespaceInfo.Id, Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds);
 				await RemoveGcCheckIfScoreMatchesAsync(namespaceInfo.Id, blobInfoId, entry.Score, cancellationToken);
 			}
 			catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
@@ -1888,12 +1959,17 @@ namespace HordeServer.Storage
 			{
 				using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(StorageService)}.{nameof(CheckReachabilityBatchAsync)}");
 				span.SetAttribute("BatchSize", entries.Length);
+				span.SetAttribute("Namespace", namespaceInfo.Id.ToString());
+				span.SetAttribute("SweepId", state.SweepId);
 				long startTimestamp = Stopwatch.GetTimestamp();
 
 				ObjectId[] blobInfoIds = entries.Select(x => x.Element).ToArray();
 				HashSet<ObjectId> referenced = await FindReferencedBlobsAsync(blobInfoIds, cancellationToken);
+				TimeSpan reachabilityTime = Stopwatch.GetElapsedTime(startTimestamp);
 				span.SetAttribute("Referenced", referenced.Count);
-				span.SetAttribute("ReachabilityMs", Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds);
+				span.SetAttribute("ReachabilityMs", reachabilityTime.TotalMilliseconds);
+				_gcMetrics.RecordBatchPhase(namespaceInfo.Id, "reachability", reachabilityTime);
+				_gcMetrics.RecordChecked(namespaceInfo.Id, "referenced", referenced.Count);
 
 				HashSet<ObjectId> failedIds = new HashSet<ObjectId>();
 				ObjectId[] unreferenced = blobInfoIds.Where(x => !referenced.Contains(x)).ToArray();
@@ -1903,17 +1979,25 @@ namespace HordeServer.Storage
 					FilterDefinition<BlobInfo> filter = GetBlobBatchFilter(namespaceInfo.Id, unreferenced);
 					ProjectionDefinition<BlobInfo> projection = Builders<BlobInfo>.Projection.Include(x => x.Path).Include(x => x.Length).Include(x => x.Imports);
 					List<BlobInfo> blobInfos = await _primaryBlobCollection.Find(filter).Project<BlobInfo>(projection).ToListAsync(cancellationToken);
-					span.SetAttribute("ReadMs", Stopwatch.GetElapsedTime(readTimestamp).TotalMilliseconds);
+					TimeSpan readTime = Stopwatch.GetElapsedTime(readTimestamp);
+					span.SetAttribute("ReadMs", readTime.TotalMilliseconds);
+					_gcMetrics.RecordBatchPhase(namespaceInfo.Id, "read", readTime);
 
+					// Unreferenced entries whose metadata has already been removed are acknowledged without a delete.
+					_gcMetrics.RecordChecked(namespaceInfo.Id, "already_gone", unreferenced.Length - blobInfos.Count);
 					if (blobInfos.Count > 0)
 					{
 						if (storageConfig.EnableGc)
 						{
-							failedIds = await DeleteBlobBatchAsync(namespaceInfo, blobInfos, state, span, cancellationToken);
+							long deletedCount;
+							(failedIds, deletedCount) = await DeleteBlobBatchAsync(namespaceInfo, blobInfos, state, span, cancellationToken);
+							_gcMetrics.RecordChecked(namespaceInfo.Id, "deleted", deletedCount);
+							_gcMetrics.RecordChecked(namespaceInfo.Id, "already_gone", blobInfos.Count - failedIds.Count - deletedCount);
 						}
 						else
 						{
 							await _blobCollection.UpdateManyAsync(filter, Builders<BlobInfo>.Update.Set(x => x.GcVersion, CurrentGcVersion), cancellationToken: cancellationToken);
+							_gcMetrics.RecordChecked(namespaceInfo.Id, "verify_only", blobInfos.Count);
 							ObjectId[] imports = FilterGcEligible(blobInfos.SelectMany(x => x.Imports ?? []));
 							await PublishGcCascadeChecksAsync(namespaceInfo.Id, imports, cancellationToken);
 						}
@@ -1926,15 +2010,13 @@ namespace HordeServer.Storage
 
 				// Recorded once per entry with the batch time divided evenly, so the histogram stays comparable with the per-blob path.
 				double durationMs = Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds / entries.Length;
-				KeyValuePair<string, object?> namespaceTag = new KeyValuePair<string, object?>("namespace", namespaceInfo.Id.ToString());
-				for (int idx = 0; idx < entries.Length; idx++)
-				{
-					_gcReachabilityCheckDuration.Record(durationMs, namespaceTag);
-				}
+				_gcMetrics.RecordReachabilityCheck(namespaceInfo.Id, durationMs, entries.Length);
 
 				long ackTimestamp = Stopwatch.GetTimestamp();
 				await RemoveGcChecksIfScoresMatchAsync(namespaceInfo.Id, completed, cancellationToken);
-				span.SetAttribute("AckMs", Stopwatch.GetElapsedTime(ackTimestamp).TotalMilliseconds);
+				TimeSpan ackTime = Stopwatch.GetElapsedTime(ackTimestamp);
+				span.SetAttribute("AckMs", ackTime.TotalMilliseconds);
+				_gcMetrics.RecordBatchPhase(namespaceInfo.Id, "ack", ackTime);
 
 				if (failedIds.Count > 0)
 				{
@@ -1955,38 +2037,50 @@ namespace HordeServer.Storage
 		/// <summary>
 		/// Deletes the objects and then the metadata of a batch of unreferenced blobs, and publishes their children.
 		/// </summary>
-		/// <returns>Ids of the blobs whose object could not be deleted. Their metadata is left in place.</returns>
-		async Task<HashSet<ObjectId>> DeleteBlobBatchAsync(NamespaceInfo namespaceInfo, List<BlobInfo> blobInfos, GcSweepState state, TelemetrySpan span, CancellationToken cancellationToken)
+		/// <returns>Ids of the blobs whose object could not be deleted, whose metadata is left in place, and the number of blob documents this call deleted.</returns>
+		async Task<(HashSet<ObjectId> FailedIds, long DeletedCount)> DeleteBlobBatchAsync(NamespaceInfo namespaceInfo, List<BlobInfo> blobInfos, GcSweepState state, TelemetrySpan span, CancellationToken cancellationToken)
 		{
-			KeyValuePair<string, object?> namespaceTag = new KeyValuePair<string, object?>("namespace", namespaceInfo.Id.ToString());
 			Dictionary<ObjectKey, BlobInfo> keyToBlobInfo = blobInfos.ToDictionary(x => GetObjectKey(new BlobLocator(x.Path)));
 			_logger.LogDebug("Deleting {Count} {NamespaceId} blobs", keyToBlobInfo.Count, namespaceInfo.Id);
 
 			long deleteTimestamp = Stopwatch.GetTimestamp();
 			IReadOnlyList<ObjectKey> failedKeys = await namespaceInfo.Store.DeleteManyAsync(keyToBlobInfo.Keys.ToArray(), cancellationToken);
-			span.SetAttribute("ObjectDeleteMs", Stopwatch.GetElapsedTime(deleteTimestamp).TotalMilliseconds);
+			TimeSpan deleteTime = Stopwatch.GetElapsedTime(deleteTimestamp);
+			span.SetAttribute("ObjectDeleteMs", deleteTime.TotalMilliseconds);
+			_gcMetrics.RecordBatchPhase(namespaceInfo.Id, "object_delete", deleteTime);
 			span.SetAttribute("ObjectDeleteFailures", failedKeys.Count);
 
 			HashSet<ObjectId> failedIds = failedKeys.Select(x => keyToBlobInfo[x].Id).ToHashSet();
 			if (failedIds.Count > 0)
 			{
-				_gcObjectDeleteFailuresCounter.Add(failedIds.Count, namespaceTag);
+				_gcMetrics.RecordObjectDeleteFailures(namespaceInfo.Id, failedIds.Count);
 				_logger.LogWarning("Unable to delete {FailedCount} of {Count} objects in namespace {NamespaceId} (first: {ObjectKey} for blob {BlobId})", failedIds.Count, keyToBlobInfo.Count, namespaceInfo.Id, failedKeys[0], keyToBlobInfo[failedKeys[0]].Id);
 			}
 
 			List<BlobInfo> deleted = blobInfos.Where(x => !failedIds.Contains(x.Id)).ToList();
 			span.SetAttribute("Deleted", deleted.Count);
+			long deletedCount = 0;
 			if (deleted.Count > 0)
 			{
 				long metadataTimestamp = Stopwatch.GetTimestamp();
 				DeleteResult result = await _blobCollection.DeleteManyAsync(GetBlobBatchFilter(namespaceInfo.Id, deleted.Select(x => x.Id)), cancellationToken);
-				span.SetAttribute("MetadataDeleteMs", Stopwatch.GetElapsedTime(metadataTimestamp).TotalMilliseconds);
+				TimeSpan metadataTime = Stopwatch.GetElapsedTime(metadataTimestamp);
+				span.SetAttribute("MetadataDeleteMs", metadataTime.TotalMilliseconds);
+				_gcMetrics.RecordBatchPhase(namespaceInfo.Id, "metadata_delete", metadataTime);
 				if (result.DeletedCount != deleted.Count)
 				{
 					_logger.LogWarning("Deleted {DeletedCount} blob documents in namespace {NamespaceId}, expected {ExpectedCount}", result.DeletedCount, namespaceInfo.Id, deleted.Count);
 				}
 
-				_gcBlobsDeletedCounter.Add(deleted.Count, namespaceTag);
+				// Count only the documents this call removed; another consumer may have removed some of them concurrently. Which ones is
+				// unknown, so the freed bytes are scaled to match.
+				deletedCount = result.DeletedCount;
+				long deletedBytes = deleted.Sum(x => Math.Max(0, x.Length));
+				if (deletedCount != deleted.Count)
+				{
+					deletedBytes = deletedBytes * deletedCount / deleted.Count;
+				}
+				_gcMetrics.RecordDeleted(namespaceInfo.Id, deletedCount, deletedBytes);
 				foreach (BlobInfo blobInfo in deleted)
 				{
 					state.OnRemovedItem(blobInfo.Length);
@@ -1999,7 +2093,7 @@ namespace HordeServer.Storage
 				ObjectId[] imports = FilterGcEligible(deleted.SelectMany(x => x.Imports ?? []));
 				await PublishGcCascadeChecksAsync(namespaceInfo.Id, imports, cancellationToken);
 			}
-			return failedIds;
+			return (failedIds, deletedCount);
 		}
 
 		static FilterDefinition<BlobInfo> GetBlobBatchFilter(NamespaceId namespaceId, IEnumerable<ObjectId> blobInfoIds)
@@ -2009,7 +2103,7 @@ namespace HordeServer.Storage
 		{
 			try
 			{
-				await PublishGcChecksAsync(namespaceId, blobIds, cancellationToken);
+				await PublishGcChecksAsync(namespaceId, blobIds, GcQueueSource.Cascade, cancellationToken);
 			}
 			catch (Exception ex)
 			{
@@ -2080,6 +2174,26 @@ namespace HordeServer.Storage
 		/// Scan new blobs for their sizes
 		/// </summary>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <summary>
+		/// Takes the snapshot of shared GC state reported by the gauges in <see cref="GcMetrics"/>. Runs on one instance at a time.
+		/// </summary>
+		internal async ValueTask TickGcMetricsAsync(CancellationToken cancellationToken)
+		{
+			using CancellationTokenSource timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+			timeoutSource.CancelAfter(TimeSpan.FromSeconds(20.0));
+
+			StorageConfig storageConfig = _storageConfig.CurrentValue;
+			GcStatus status = await GetGcStatusAsync(timeoutSource.Token);
+			GcState gcState = await _gcState.GetAsync(timeoutSource.Token);
+			GcRepairRunDocument? run = await _gcRepairRuns.FindCurrentAsync(timeoutSource.Token);
+
+			DateTime utcNow = _clock.UtcNow;
+			double? ingestionLagSecs = (gcState.LastImportBlobInfoId == ObjectId.Empty) ? null : Math.Max(0.0, (utcNow - gcState.LastImportBlobInfoId.CreationTime).TotalSeconds);
+			int? repairQueueCeiling = (run == null || GcRepairRunCollection.IsTerminal(run.Status)) ? null : GetGcRepairQueueCeiling(run.Tuning, storageConfig);
+			double? repairProgress = (run == null) ? null : GetGcRepairProgress(run);
+			_gcMetrics.SetSnapshot(new GcMetricsSnapshot(utcNow, status.QueueDepths, ingestionLagSecs, storageConfig.GcQueueLimit, run?.Status, repairQueueCeiling, repairProgress));
+		}
+
 		internal async ValueTask TickLengthsAsync(CancellationToken cancellationToken)
 		{
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(StorageService)}.{nameof(TickLengthsAsync)}");

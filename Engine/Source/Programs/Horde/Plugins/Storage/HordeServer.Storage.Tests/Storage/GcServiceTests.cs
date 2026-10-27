@@ -60,6 +60,34 @@ namespace HordeServer.Tests.Storage
 		}
 
 		[TestMethod]
+		public async Task Metrics_CountPublishedAndCheckedEntriesAsync()
+		{
+			await SetupAsync();
+			(IHashedBlobRef kept, ObjectId keptId) = await WriteBlobWithMetadataAsync();
+			await Store.AddRefAsync(new RefName("kept"), kept);
+			ObjectId garbageId = (await WriteBlobWithMetadataAsync()).Id;
+			await StorageService.BlobCollection.UpdateOneAsync(x => x.Id == garbageId, Builders<BlobInfo>.Update.Set(x => x.Length, 123));
+			await AdvanceGcWatermarkAsync();
+			using MetricRecorder recorder = new MetricRecorder(Meter, "horde.gc.");
+
+			await StorageService.PublishGcChecksAsync(NamespaceId, [keptId, garbageId, ObjectId.GenerateNewId()], GcQueueSource.Ingestion, CancellationToken.None);
+			await StorageService.PublishGcChecksAsync(NamespaceId, [keptId], GcQueueSource.Cascade, CancellationToken.None);
+			await TickGcAsync();
+
+			Assert.AreEqual(3.0, Sum(recorder, "horde.gc.queue.published", ("source", "Ingestion"), ("kind", "new")));
+			Assert.AreEqual(1.0, Sum(recorder, "horde.gc.queue.published", ("source", "Cascade"), ("kind", "republished")));
+			Assert.AreEqual(1.0, Sum(recorder, "horde.gc.queue.checked", ("result", "deleted")));
+			Assert.AreEqual(1.0, Sum(recorder, "horde.gc.queue.checked", ("result", "referenced")));
+			Assert.AreEqual(1.0, Sum(recorder, "horde.gc.queue.checked", ("result", "already_gone")));
+			Assert.AreEqual(3.0, Sum(recorder, "horde.gc.queue.removed"));
+			Assert.AreEqual(123.0, Sum(recorder, "horde.gc.bytes.freed"));
+			Assert.AreEqual("completed", recorder.Get("horde.gc.sweep.duration").Single().GetTag("outcome"));
+		}
+
+		static double Sum(MetricRecorder recorder, string name, params (string Key, string Value)[] tags)
+			=> recorder.Get(name).Where(x => tags.All(tag => x.GetTag(tag.Key) == tag.Value)).Sum(x => x.Value);
+
+		[TestMethod]
 		public async Task RemoveRefs_CollectsWholeGraphAsync()
 		{
 			await SetupAsync();
@@ -136,7 +164,7 @@ namespace HordeServer.Tests.Storage
 			ObjectId childId = (await FindBlobAsync(child)).Id;
 			ObjectId parentId = (await FindBlobAsync(parent)).Id;
 			await AdvanceGcWatermarkAsync();
-			await StorageService.PublishGcChecksAsync(NamespaceId, [parentId], CancellationToken.None);
+			await StorageService.PublishGcChecksAsync(NamespaceId, [parentId], GcQueueSource.Ingestion, CancellationToken.None);
 			await TickGcAsync();
 			await TickGcAsync();
 
@@ -155,7 +183,7 @@ namespace HordeServer.Tests.Storage
 			IHashedBlobRef target = await WriteBlobAsync();
 			BlobInfo blobInfo = await FindBlobAsync(target);
 			await AdvanceGcWatermarkAsync();
-			await StorageService.PublishGcChecksAsync(NamespaceId, [blobInfo.Id], CancellationToken.None);
+			await StorageService.PublishGcChecksAsync(NamespaceId, [blobInfo.Id], GcQueueSource.Ingestion, CancellationToken.None);
 			FaultingStore.NextDeleteException = new IOException("Injected delete failure.");
 
 			await TickGcAsync();
@@ -176,7 +204,7 @@ namespace HordeServer.Tests.Storage
 			await SetupAsync(config => config.GcWorkerCount = 1);
 			(_, ObjectId targetId) = await WriteBlobWithMetadataAsync();
 			await AdvanceGcWatermarkAsync();
-			await StorageService.PublishGcChecksAsync(NamespaceId, [targetId], CancellationToken.None);
+			await StorageService.PublishGcChecksAsync(NamespaceId, [targetId], GcQueueSource.Ingestion, CancellationToken.None);
 			FaultingStore.NextDeleteException = new OperationCanceledException("Injected backend timeout.");
 			Clock.UtcNow += TimeSpan.FromHours(1);
 
@@ -198,7 +226,7 @@ namespace HordeServer.Tests.Storage
 			IHashedBlobRef target = await WriteBlobAsync();
 			BlobInfo blobInfo = await FindBlobAsync(target);
 			await AdvanceGcWatermarkAsync();
-			await StorageService.PublishGcChecksAsync(NamespaceId, [blobInfo.Id], CancellationToken.None);
+			await StorageService.PublishGcChecksAsync(NamespaceId, [blobInfo.Id], GcQueueSource.Ingestion, CancellationToken.None);
 
 			using CancellationTokenSource cancellationSource = new CancellationTokenSource();
 			FaultingStore.AfterNextDeleteAsync = async () =>
@@ -232,7 +260,7 @@ namespace HordeServer.Tests.Storage
 			ObjectId childId = (await FindBlobAsync(child)).Id;
 			ObjectId parentId = (await FindBlobAsync(parent)).Id;
 			await AdvanceGcWatermarkAsync();
-			await StorageService.PublishGcChecksAsync(NamespaceId, [parentId], CancellationToken.None);
+			await StorageService.PublishGcChecksAsync(NamespaceId, [parentId], GcQueueSource.Ingestion, CancellationToken.None);
 
 			RedisKey scoreKey = $"storage:{NamespaceId}:gc-score";
 			FaultingStore.AfterNextDeleteAsync = async () =>
@@ -256,7 +284,7 @@ namespace HordeServer.Tests.Storage
 			Assert.IsTrue((await GetCheckSetAsync()).Contains(parentId));
 			Assert.AreEqual(1, StorageService.ReadAndResetGcCounters()[NamespaceId].BlobsDeleted);
 
-			await StorageService.PublishGcChecksAsync(NamespaceId, [childId], CancellationToken.None);
+			await StorageService.PublishGcChecksAsync(NamespaceId, [childId], GcQueueSource.Ingestion, CancellationToken.None);
 			await TickGcAsync();
 			Assert.IsFalse(await BlobExistsAsync(childId));
 			Assert.IsFalse(ObjectStore.Blobs.ContainsKey(GetObjectKey(child)));
@@ -272,7 +300,7 @@ namespace HordeServer.Tests.Storage
 			(IHashedBlobRef unreferenced, ObjectId unreferencedId) = await WriteBlobWithMetadataAsync();
 			await AdvanceGcWatermarkAsync();
 			ObjectId missingId = ObjectId.GenerateNewId();
-			await StorageService.PublishGcChecksAsync(NamespaceId, [importedId, importerId, unreferencedId, missingId], CancellationToken.None);
+			await StorageService.PublishGcChecksAsync(NamespaceId, [importedId, importerId, unreferencedId, missingId], GcQueueSource.Ingestion, CancellationToken.None);
 
 			await TickGcAsync();
 
@@ -292,8 +320,8 @@ namespace HordeServer.Tests.Storage
 			await SetupAsync(config => config.GcWorkerCount = 1);
 			(_, ObjectId targetId) = await WriteBlobWithMetadataAsync();
 			await AdvanceGcWatermarkAsync();
-			await StorageService.PublishGcChecksAsync(NamespaceId, [targetId], CancellationToken.None);
-			FaultingStore.AfterNextDeleteAsync = () => StorageService.PublishGcChecksAsync(NamespaceId, [targetId], CancellationToken.None);
+			await StorageService.PublishGcChecksAsync(NamespaceId, [targetId], GcQueueSource.Ingestion, CancellationToken.None);
+			FaultingStore.AfterNextDeleteAsync = () => StorageService.PublishGcChecksAsync(NamespaceId, [targetId], GcQueueSource.Ingestion, CancellationToken.None);
 
 			await TickGcAsync();
 
@@ -313,7 +341,7 @@ namespace HordeServer.Tests.Storage
 			(IHashedBlobRef child, ObjectId childId) = await WriteBlobWithMetadataAsync();
 			(_, ObjectId parentId) = await WriteBlobWithMetadataAsync(child);
 			await AdvanceGcWatermarkAsync();
-			await StorageService.PublishGcChecksAsync(NamespaceId, [childId, parentId], CancellationToken.None);
+			await StorageService.PublishGcChecksAsync(NamespaceId, [childId, parentId], GcQueueSource.Ingestion, CancellationToken.None);
 
 			await TickGcAsync();
 
@@ -451,7 +479,7 @@ namespace HordeServer.Tests.Storage
 			(IHashedBlobRef failing, ObjectId failingId) = await WriteBlobWithMetadataAsync(failingChild);
 			(IHashedBlobRef deleted, ObjectId deletedId) = await WriteBlobWithMetadataAsync();
 			await AdvanceGcWatermarkAsync();
-			await StorageService.PublishGcChecksAsync(NamespaceId, [failingId, deletedId], CancellationToken.None);
+			await StorageService.PublishGcChecksAsync(NamespaceId, [failingId, deletedId], GcQueueSource.Ingestion, CancellationToken.None);
 			FaultingStore.FailingKeys.Add(GetPrefixedObjectKey(failing));
 
 			await TickGcAsync();
@@ -485,7 +513,7 @@ namespace HordeServer.Tests.Storage
 			await AdvanceGcWatermarkAsync();
 			BlobInfo child = await AddYoungMetadataBlobAsync("young-child");
 			BlobInfo parent = await AddMetadataBlobAsync("old-parent", child.Locator);
-			await StorageService.PublishGcChecksAsync(NamespaceId, [parent.Id], CancellationToken.None);
+			await StorageService.PublishGcChecksAsync(NamespaceId, [parent.Id], GcQueueSource.Ingestion, CancellationToken.None);
 
 			await TickGcAsync();
 

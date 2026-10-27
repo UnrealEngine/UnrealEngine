@@ -35,16 +35,17 @@ namespace HordeServer.Storage
 			end
 			local score = redis.call('INCR', KEYS[1])
 
+			local added = 0
 			local entries = {}
 			for index = 2, #ARGV do
 				entries[#entries + 1] = score
 				entries[#entries + 1] = ARGV[index]
 				if #entries == 1024 or index == #ARGV then
-					redis.call('ZADD', KEYS[2], unpack(entries))
+					added = added + redis.call('ZADD', KEYS[2], unpack(entries))
 					entries = {}
 				end
 			end
-			return score
+			return { score, added }
 			""";
 
 		const string AdmitGcRepairCandidatesScript = """
@@ -63,7 +64,7 @@ namespace HordeServer.Storage
 
 			local newCount = #newMembers
 			if newCount == 0 then
-				return { 0, queueDepth, 0, 0 }
+				return { 0, queueDepth, 0, 0, 0 }
 			end
 
 			local queueCeiling = tonumber(ARGV[2])
@@ -137,7 +138,7 @@ namespace HordeServer.Storage
 				end
 			end
 
-			return { 0, queueDepth + newCount, 0, 0 }
+			return { 0, queueDepth + newCount, 0, 0, newCount }
 			""";
 
 		const string RemoveGcCheckScript = """
@@ -149,15 +150,17 @@ namespace HordeServer.Storage
 			""";
 
 		const string RemoveGcChecksScript = """
+			local removed = 0
 			for index = 1, #ARGV, 2 do
 				local score = redis.call('ZSCORE', KEYS[1], ARGV[index])
 				if score and tonumber(score) == tonumber(ARGV[index + 1]) then
-					redis.call('ZREM', KEYS[1], ARGV[index])
+					removed = removed + redis.call('ZREM', KEYS[1], ARGV[index])
 				end
 			end
+			return removed
 			""";
 
-		internal async Task PublishGcChecksAsync(NamespaceId namespaceId, IReadOnlyCollection<ObjectId> blobIds, CancellationToken cancellationToken)
+		internal async Task PublishGcChecksAsync(NamespaceId namespaceId, IReadOnlyCollection<ObjectId> blobIds, GcQueueSource source, CancellationToken cancellationToken)
 		{
 			ObjectId[] uniqueBlobIds = blobIds.Distinct().ToArray();
 			if (uniqueBlobIds.Length == 0)
@@ -174,7 +177,11 @@ namespace HordeServer.Storage
 
 			// Allocate a generation and publish atomically. If only the counter was lost, seed it above every queued generation.
 			RedisKey[] keys = [GetRedisKey(namespaceId, "gc-score"), GetGcCheckSet(namespaceId).Inner];
-			await _redisService.GetDatabase().ScriptEvaluateAsync(PublishGcChecksScript, keys, arguments).WaitAsync(cancellationToken);
+			RedisResult[] values = ((RedisResult[]?)await _redisService.GetDatabase().ScriptEvaluateAsync(PublishGcChecksScript, keys, arguments).WaitAsync(cancellationToken))!;
+
+			// Members which were already queued get the new generation and are checked again.
+			long added = (long)values[1];
+			_gcMetrics.RecordPublished(namespaceId, source, added, uniqueBlobIds.Length - added);
 		}
 
 		internal async Task<GcRepairAdmissionResult> AdmitGcRepairCandidatesAsync(
@@ -234,6 +241,7 @@ namespace HordeServer.Storage
 				return new GcRepairAdmissionResult(true, reason, TimeSpan.FromMilliseconds((long)values[2]), queueDepth);
 			}
 
+			_gcMetrics.RecordPublished(namespaceId, GcQueueSource.Repair, (long)values[4], 0);
 			return new GcRepairAdmissionResult(false, GcRepairAdmissionThrottle.None, TimeSpan.Zero, queueDepth);
 		}
 
@@ -245,7 +253,9 @@ namespace HordeServer.Storage
 			// A transaction watches the whole sorted set, causing unrelated publications and acknowledgments to conflict.
 			RedisKey[] keys = [GetGcCheckSet(namespaceId).Inner];
 			RedisValue[] arguments = [blobId.ToByteArray(), score];
-			return (long)await _redisService.GetDatabase().ScriptEvaluateAsync(RemoveGcCheckScript, keys, arguments).WaitAsync(cancellationToken) != 0;
+			long removed = (long)await _redisService.GetDatabase().ScriptEvaluateAsync(RemoveGcCheckScript, keys, arguments).WaitAsync(cancellationToken);
+			_gcMetrics.RecordRemoved(namespaceId, removed);
+			return removed != 0;
 		}
 
 		/// <summary>
@@ -266,7 +276,8 @@ namespace HordeServer.Storage
 				arguments[idx++] = entry.Element.ToByteArray();
 				arguments[idx++] = entry.Score;
 			}
-			await _redisService.GetDatabase().ScriptEvaluateAsync(RemoveGcChecksScript, keys, arguments).WaitAsync(cancellationToken);
+			long removed = (long)await _redisService.GetDatabase().ScriptEvaluateAsync(RemoveGcChecksScript, keys, arguments).WaitAsync(cancellationToken);
+			_gcMetrics.RecordRemoved(namespaceId, removed);
 		}
 	}
 }
