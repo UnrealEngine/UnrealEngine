@@ -4,6 +4,7 @@
 #include "IWebBrowserDialog.h"
 #include "UObject/Stack.h"
 #include "Framework/Application/SlateApplication.h"
+#include "HAL/IConsoleManager.h"
 #include "Textures/SlateUpdatableTexture.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/CommandLine.h"
@@ -250,6 +251,13 @@ enum KeyboardCode {
 // this value gives it just enough time to send a correctly-sized frame without us forcing a resize
 // (which invalidates a bunch of things on the CEF side)
 #define MIN_FRAMES_FOR_CEF_RESIZE 3
+
+static bool bIgnoreOtherPointerMovesDuringTouch = true;
+static FAutoConsoleVariableRef CVarIgnoreOtherPointerMovesDuringTouch(
+	TEXT("WebBrowser.IgnoreOtherPointerMovesDuringTouch"),
+	bIgnoreOtherPointerMovesDuringTouch,
+	TEXT("While a touch or pen press is down in a web browser, drop mouse moves from other pointers, such as Slate's synthetic moves at the parked OS cursor.\n"),
+	ECVF_Default);
 
 namespace {
 	// Private helper class to post a callback to GetSource.
@@ -1594,6 +1602,7 @@ FReply FCEFWebBrowserWindow::OnMouseButtonDown(const FGeometry& MyGeometry, cons
 				bDraggingWindow = true;
 			}
 
+			TrackPointerPress(MouseEvent);
 			InternalCefBrowser->GetHost()->SendMouseClickEvent(Event, Type, false,1);
 			Reply = FReply::Handled();
 		}
@@ -1620,6 +1629,8 @@ FReply FCEFWebBrowserWindow::OnMouseButtonUp(const FGeometry& MyGeometry, const 
 			{
 				bDraggingWindow = false;
 			}
+
+			ReleaseTouchPress(MouseEvent);
 
 			CefMouseEvent Event = GetCefMouseEvent(MyGeometry, MouseEvent, bIsPopup);
 			InternalCefBrowser->GetHost()->SendMouseClickEvent(Event, Type, true, 1);
@@ -1675,6 +1686,12 @@ FReply FCEFWebBrowserWindow::OnMouseMove(const FGeometry& MyGeometry, const FPoi
 	FReply Reply = FReply::Unhandled();
 	if (IsValid() && !BlockInputInDirectHwndMode())
 	{
+		ForgetEndedTouchPress(MouseEvent);
+		if (bIgnoreOtherPointerMovesDuringTouch && PressedTouch.IsSet() && !IsFromPressedTouch(MouseEvent))
+		{
+			return FReply::Handled();
+		}
+
 		CefMouseEvent Event = GetCefMouseEvent(MyGeometry, MouseEvent, bIsPopup);
 
 		bool bEventConsumedByDragCallback = false;
@@ -2722,6 +2739,42 @@ CefMouseEvent FCEFWebBrowserWindow::GetCefMouseEvent(const FGeometry& MyGeometry
 	Event.y = LocalPos.Y;
 	Event.modifiers = GetCefMouseModifiers(MouseEvent);
 	return Event;
+}
+
+void FCEFWebBrowserWindow::TrackPointerPress(const FPointerEvent& MouseEvent)
+{
+	if (!MouseEvent.IsTouchEvent())
+	{
+		PressedTouch.Reset();
+	}
+	else if (!PressedTouch.IsSet())
+	{
+		PressedTouch = FPressedTouch{ MouseEvent.GetUserIndex(), MouseEvent.GetPointerIndex() };
+	}
+}
+
+void FCEFWebBrowserWindow::ReleaseTouchPress(const FPointerEvent& MouseEvent)
+{
+	if (IsFromPressedTouch(MouseEvent))
+	{
+		PressedTouch.Reset();
+	}
+}
+
+void FCEFWebBrowserWindow::ForgetEndedTouchPress(const FPointerEvent& MouseEvent)
+{
+	// Slate holds the left mouse button down for the cursor user while one of its touches is pressed, and lets go of
+	// it even when an input preprocessor consumes the touch end. A move from another pointer without it means the
+	// press is over.
+	if (PressedTouch.IsSet() && !IsFromPressedTouch(MouseEvent) && !MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
+	{
+		PressedTouch.Reset();
+	}
+}
+
+bool FCEFWebBrowserWindow::IsFromPressedTouch(const FPointerEvent& MouseEvent) const
+{
+	return PressedTouch.IsSet() && PressedTouch->UserIndex == MouseEvent.GetUserIndex() && PressedTouch->PointerIndex == MouseEvent.GetPointerIndex();
 }
 
 int32 FCEFWebBrowserWindow::GetCefInputModifiers(const FInputEvent& InputEvent)
