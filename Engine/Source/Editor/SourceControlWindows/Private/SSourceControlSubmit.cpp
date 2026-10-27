@@ -793,8 +793,6 @@ void SSourceControlSubmitWidget::Tick(const FGeometry& AllottedGeometry, const d
 
 	ISourceControlModule::Get().Tick();
 
-	FTSTicker::GetCoreTicker().Tick(InDeltaTime);
-
 	// The user can release locks in-widget, so need to check for lock status changes.
 	if (CheckedOutByOther.Num() > 0)
 	{

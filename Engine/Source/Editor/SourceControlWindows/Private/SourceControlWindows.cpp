@@ -724,9 +724,11 @@ bool FSourceControlWindows::PromptForCheckedOut(bool bUseSourceControlStateCache
 
 void FSourceControlWindows::ChoosePackagesToCheckInCompleted(const TArray<UPackage*>& LoadedPackages, const TArray<FString>& PackageNames, const TArray<FString>& ConfigFiles, FCheckinResultInfo& OutResultInfo)
 {
-	if (ChoosePackagesToCheckInNotification.IsValid())
+	// Make sure the notification doesn't stay on the screen while the modal Slate dialog is up.
+	if (TSharedPtr<SNotificationItem> Notification = ChoosePackagesToCheckInNotification.Pin())
 	{
-		ChoosePackagesToCheckInNotification.Pin()->ExpireAndFadeout();
+		Notification->SetVisibility(EVisibility::Collapsed);
+		Notification->ExpireAndFadeout();
 	}
 	ChoosePackagesToCheckInNotification.Reset();
 
@@ -770,16 +772,16 @@ void FSourceControlWindows::ChoosePackagesToCheckInCancelled(FSourceControlOpera
 
 void FSourceControlWindows::ChoosePackagesToCheckInCallback(const FSourceControlOperationRef& InOperation, ECommandResult::Type InResult, FSourceControlWindowsOnCheckInComplete OnCompleteDelegate)
 {
-	if (ChoosePackagesToCheckInNotification.IsValid())
-	{
-		ChoosePackagesToCheckInNotification.Pin()->ExpireAndFadeout();
-	}
-	ChoosePackagesToCheckInNotification.Reset();
-
 	FCheckinResultInfo ResultInfo;
 
 	if (InResult != ECommandResult::Succeeded)
 	{
+		if (ChoosePackagesToCheckInNotification.IsValid())
+		{
+			ChoosePackagesToCheckInNotification.Pin()->ExpireAndFadeout();
+		}
+		ChoosePackagesToCheckInNotification.Reset();
+
 		switch (InResult)
 		{
 			case ECommandResult::Cancelled:
