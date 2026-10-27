@@ -1,0 +1,473 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "Containers/Map.h"
+#include "Containers/Set.h"
+#include "Containers/UnrealString.h"
+#include "CoreTypes.h"
+#include "Math/Quat.h"
+#include "Math/Vector.h"
+#include "Misc/EnumClassFlags.h"
+#include "Templates/Function.h"
+#include "Templates/SharedPointer.h"
+#include "UObject/WeakObjectPtr.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "UObject/ObjectKey.h"
+#include "CadenceStateCacheSubsystem.generated.h"
+
+class AActor;
+class APlayerState;
+class UCadenceSubsystem;
+class UNetConnection;
+class UWorld;
+struct FBodyInstance;
+
+/** Reduced, GC-safe per-frame state snapshot of a tracked object; NO UObject refs (like FCadenceInputEntry); W in radians/s; FRepMovement carries degrees/s and is converted on receive. */
+struct FCadenceBodyState
+{
+	/** World position. */
+	FVector X = FVector::ZeroVector;
+	/** World rotation. */
+	FQuat R = FQuat::Identity;
+	/** Linear velocity, cm/s. */
+	FVector V = FVector::ZeroVector;
+	/** Angular velocity, radians/s. */
+	FVector W = FVector::ZeroVector;
+	bool bSleeping = false;
+};
+
+/** Which FCadenceBodyState summary fields a source's mispredict compare thresholds on: declared PER SOURCE so a source is never judged on fields it has no meaningful value for (the built-in providers compare position and rotation only). */
+enum class ECadenceStateFields : uint8
+{
+	None            = 0,
+	Position        = 1 << 0,
+	Rotation        = 1 << 1,
+	LinearVelocity  = 1 << 2,
+	AngularVelocity = 1 << 3,
+
+	/** Everything FRepMovement carries. */
+	All             = Position | Rotation | LinearVelocity | AngularVelocity,
+
+	/** What the built-in actor and entity providers compare. */
+	TransformOnly   = Position | Rotation,
+};
+ENUM_CLASS_FLAGS(ECadenceStateFields)
+
+/** One frame of tracked source's state: TYPED SUMMARY cache compares + OPAQUE blob cache stores/hands back without interpreting; split because the cache is both store and mispredict DETECTOR with opposite data models (detector needs typed fields to threshold, rewind needs whatever the owner's simulation reads forward: custom velocity integration, charge timer, jump count). */
+struct FCadenceSourceState
+{
+	/** The comparable part. Which fields are meaningful is the source's ECadenceStateFields declaration. */
+	FCadenceBodyState Summary;
+
+	/** Source's own state as bytes cache never looks inside; empty for source with nothing beyond summary (common case, no allocation). */
+	TArray<uint8> Opaque;
+};
+
+/** Drained GAME-THREAD resim request: the earliest frame at which a tracked object (actor or entity) diverged; the state to rewind to lives in its ring slot (authoritative once the server's state landed there); held weakly (drain happens later than queue, object can be destroyed in between). */
+struct FCadenceGTResimTarget
+{
+	TWeakObjectPtr<UObject> Object;
+	uint64 LocalFrame = TNumericLimits<uint64>::Max();
+};
+
+/** Tracked object plus its state as of the current frame, for the server-side owner-state push (see ReceiveOwnerState). */
+struct FCadenceTrackedState
+{
+	TWeakObjectPtr<UObject> Object;
+	FCadenceBodyState State;
+
+	/** See ICadenceStateSource::GetOwnerStateConnection_GameThread. */
+	TWeakObjectPtr<UNetConnection> OwnerConnection;
+};
+
+/** Variable frame: the clock of one slot, written once per frame for the slot that frame started from; what maps a server frame onto a slot and replays the frame with its own dt. */
+struct FCadenceFrameMeta
+{
+	uint64 Frame = TNumericLimits<uint64>::Max();
+
+	/** The server physics frame the slot's state is the start of: local steps dispatched plus the network physics tick offset; INDEX_NONE before the offset is assigned. */
+	int64 ServerStamp = INDEX_NONE;
+
+	/** Seconds the game-thread clock had run past the last dispatched step when the slot began. */
+	double CarrySeconds = 0.0;
+
+	/** The dt the frame starting from this slot ran with, and the world clocks it ran at. */
+	double FrameDt = 0.0;
+	double TimeSeconds = 0.0;
+	double UnpausedTimeSeconds = 0.0;
+	double RealTimeSeconds = 0.0;
+
+	/** The server frame of the authoritative state last consumed into this slot; INDEX_NONE while the slot holds prediction only. */
+	int64 AuthoritativeStamp = INDEX_NONE;
+};
+
+/** Source-agnostic provider of a tracked object's state on the GT: PLAIN C++ interface (NOT UINTERFACE) so not bound to AActor (actors and SceneGraph entities implement it alike); SCOPE: custom pawns/objects whose author describes+restores state through this interface (existing large systems out of scope, UCharacterMovementComponent above all); built-in providers cover TRANSFORM ONLY BY DESIGN (velocity and anything else is the owning system's to provide, e.g. through the opaque state). */
+class ICadenceStateSource
+{
+public:
+	virtual ~ICadenceStateSource() = default;
+
+	/** Read the source's current state on the game thread. Returns false if the object is not currently readable. */
+	virtual bool ReadState_GameThread(FCadenceBodyState& OutState) const = 0;
+
+	/** Write State back onto the source on the GT (rewind half of the resim); false if the source cannot restore; must restore everything the owner's simulation reads forward (built-in providers restore position+rotation, not velocity) without sweeping or generating overlaps. */
+	virtual bool RestoreState_GameThread(const FCadenceBodyState& State) = 0;
+
+	/** True while the underlying source is alive/usable this frame. */
+	virtual bool IsValid_GameThread() const = 0;
+
+	/** Which summary fields the mispredict compare thresholds on (see ECadenceStateFields). */
+	virtual ECadenceStateFields GetComparedFields() const
+	{
+		return ECadenceStateFields::TransformOnly;
+	}
+
+	/** Write state beyond the summary that the owner's simulation reads FORWARD so a rewind can restore it; format is the source's business, read back only by LoadOpaqueState_GameThread; keep small (stored per source per frame for the full ring). */
+	virtual void SaveOpaqueState_GameThread(TArray<uint8>& OutBytes) const
+	{
+	}
+
+	/** Restore what SaveOpaqueState_GameThread wrote for frame being rewound to; Bytes empty if source wrote nothing (warm-up or implementation changed). */
+	virtual void LoadOpaqueState_GameThread(TConstArrayView<uint8> Bytes)
+	{
+	}
+
+	/** Whether a predicted and an authoritative opaque state of the same frame agree closely enough to skip a resim (see UCadenceStateCacheSubsystem::TryConsumeAuthoritativeOpaqueState). Byte equality unless the source knows better. */
+	virtual bool OpaqueStatesMatch_GameThread(TConstArrayView<uint8> Predicted, TConstArrayView<uint8> Authoritative) const
+	{
+		return Predicted.Num() == Authoritative.Num() && FMemory::Memcmp(Predicted.GetData(), Authoritative.GetData(), Predicted.Num()) == 0;
+	}
+
+	/** True while the source's state is relative to a parent it does not rewind with: capture, rewind and correction skip it rather than fight the parent. */
+	virtual bool IsAttached_GameThread() const
+	{
+		return false;
+	}
+
+	/** Parents above this source, so a rewind restores parents before children. */
+	virtual int32 GetAttachmentDepth_GameThread() const
+	{
+		return 0;
+	}
+
+	/** Called after a GT rewind or correction moved the source out of band, before anything derives velocity from the jump. */
+	virtual void OnRewound_GameThread()
+	{
+	}
+
+	/** The world pose of what this source draws, read before and after a correction to measure what the eye would see jump; false when it draws nothing. */
+	virtual bool GetVisualTransform_GameThread(FTransform& OutWorld) const
+	{
+		return false;
+	}
+
+	/** Apply, or clear with null, a render-only offset over whatever the simulation writes: a world translation and a rotation about the drawn pose; the simulation state is untouched. */
+	virtual void SetVisualOffset_GameThread(const FVector* Translation, const FQuat* Rotation)
+	{
+	}
+
+	/** The player whose input drives this source, so a resim that rewinds it re-fires that input and nobody else's; null when no player drives it. */
+	virtual const APlayerState* GetDrivingPlayer_GameThread() const
+	{
+		return nullptr;
+	}
+
+	/** Physics bodies this source moves from the game thread, declared FullResim so a replayed write re-records their history instead of being snapped away. */
+	virtual void GetPhysicsBodies_GameThread(TArray<FBodyInstance*>& OutBodies) const
+	{
+	}
+
+	/** Push the current game-thread pose onto every body this source moves, even when unchanged, keeping any pose cache in front of the body coherent; returns the number pushed. */
+	virtual int32 PushPhysicsBodies_GameThread()
+	{
+		return 0;
+	}
+
+	/** Bring overlap state up to date with the current pose; restores never generate overlaps, so the cache calls this once at head after a resim or snap. */
+	virtual void RefreshOverlaps_GameThread()
+	{
+	}
+
+	/** Server: the connection that owns the object but receives no replicated state for it, so it gets the Cadence state push instead; null when every connection gets replicated state. */
+	virtual UNetConnection* GetOwnerStateConnection_GameThread() const
+	{
+		return nullptr;
+	}
+
+	/** Name for logs. */
+	virtual FString GetDebugName() const
+	{
+		return FString();
+	}
+};
+
+/** One object a tracking provider wants tracked this frame; MakeSource runs only when the object is not tracked yet. */
+struct FCadenceTrackedCandidate
+{
+	/** The receive-correlation key, as for UCadenceStateCacheSubsystem::RegisterSource. */
+	UObject* CorrelationObject = nullptr;
+	TFunction<TSharedRef<ICadenceStateSource>()> MakeSource;
+};
+
+/** Supplies the objects a world should track, diffed by the state cache once per outer frame; never offer an object whose body Chaos simulates (the physics resim owns it) or one attached to a parent it is not rewound with. */
+class ICadenceTrackingProvider
+{
+public:
+	virtual ~ICadenceTrackingProvider() = default;
+
+	/** Append every object this provider wants tracked right now; called on server and clients alike, so both sides should derive the same set. */
+	virtual void GatherTracked_GameThread(UWorld& World, TArray<FCadenceTrackedCandidate>& OutCandidates) = 0;
+};
+
+/** Per-world GT frame-indexed cache of tracked objects' predicted state, state-side counterpart to the input ledger (UCadenceInputSubsystem); per-source ring keyed by Cadence sim frame, captured once per fixed sub-tick (post World->Tick); on authoritative state compares the cached prediction at the matching frame and queues a GT resim on divergence; bodies Chaos simulates are not sources (the physics resim rewinds them); only while Cadence runs. */
+UCLASS(MinimalAPI)
+class UCadenceStateCacheSubsystem : public UWorldSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	/** The active state cache for World, or nullptr when Cadence is disabled / World has none. Game thread. */
+	static CADENCE_API UCadenceStateCacheSubsystem* GetActiveFor(const UWorld* World);
+
+	/** Register a tracked source; Object is the receive-correlation key (what stamps and receives the replicated state: an actor, or an entity's transform component); refuses an attached source; returns SourceId or INDEX_NONE; during a resim the id is returned at once and the source joins when the resim ends; GT. */
+	CADENCE_API int32 RegisterSource(TSharedRef<ICadenceStateSource> Source, UObject* Object);
+
+	/** Register an actor through the built-in provider (transform read straight off the actor); the actor is both source and correlation key; returns SourceId or INDEX_NONE; GT. */
+	CADENCE_API int32 RegisterActorSource(AActor* Actor);
+
+	/** Unregister a source (drops its ring + correlation entry); during a resim it is removed when the resim ends. Game thread. */
+	CADENCE_API void UnregisterSource(int32 SourceId);
+
+	/** Add a provider whose candidates SyncTrackedObjects tracks; the caller owns it and removes it before destroying it; GT. */
+	CADENCE_API void AddTrackingProvider(ICadenceTrackingProvider* Provider);
+
+	/** Remove a provider and untrack every object it supplied; GT. */
+	CADENCE_API void RemoveTrackingProvider(ICadenceTrackingProvider* Provider);
+
+	/** Diff every provider's candidates against what they tracked before: register new ones, unregister vanished ones; explicit RegisterSource registrations are never diffed away; once per outer frame before the sub-ticks; GT. */
+	CADENCE_API void SyncTrackedObjects();
+
+	/** Set by both resim drivers around a replay; registry changes made meanwhile are queued and applied when it clears, so no rewind loop holds a dangling source or slot. */
+	CADENCE_API void SetResimInProgress(bool bInProgress);
+	bool IsResimInProgress() const
+	{
+		return bResimInProgress;
+	}
+
+	/** Depth of every per-source ring in frames. */
+	CADENCE_API static int32 GetRingCapacity();
+
+	/** Capture every registered source's current state into slot CadenceFrame, the frame it is the starting state of (as in FRewindData): once per Cadence frame, after World->Tick of frame CadenceFrame - 1. Game thread. */
+	CADENCE_API void CaptureFrame(uint64 CadenceFrame);
+
+	/** True if Object is a registered Cadence-tracked source's correlation object. */
+	CADENCE_API bool IsTracked(const UObject* Object) const;
+
+	/** Client receive for a tracked object with a cached slot at the matching local frame: the authoritative state always stomps that slot and marks it authoritative; only a divergence above threshold also queues a GT resim; returns TRUE so the caller keeps local state; FALSE when disabled, not tracked, unstamped or nothing cached, so the stock apply runs; Location/Rotation in the source's own space, null pointers for fields the channel does not carry, AngularVelocity in radians/s; GT. */
+	CADENCE_API bool TryConsumeAuthoritativeState(const UObject* Object, int32 ServerFrame, const FVector& Location, const FQuat& Rotation,
+		const FVector* LinearVelocity, const FVector* AngularVelocity, const bool* bSleeping);
+
+	/** Client receive of a tracked source's authoritative opaque state at LocalFrame (state a source caches beyond the summary, such as Verse <predicts> vars): compared with the cached prediction through the source, written into the slot and marked authoritative, and a divergence queues a GT resim. Returns FALSE when state replication or the game-thread resim is off, the object is not tracked or nothing is cached at that frame, so the caller applies the state itself. GT. */
+	CADENCE_API bool TryConsumeAuthoritativeOpaqueState(const UObject* Object, uint64 LocalFrame, TConstArrayView<uint8> Bytes);
+
+	/** The opaque state cached for Object at LocalFrame, predicted or authoritative, or false when there is none. GT. */
+	CADENCE_API bool ReadOpaqueState(const UObject* Object, uint64 LocalFrame, TArray<uint8>& OutBytes) const;
+
+	/** Render smoothing: read what every drawing source shows before a correction, so the jump the correction makes can be faded out of view instead of snapping. */
+	CADENCE_API void BeginVisualCorrection();
+
+	/** Render smoothing: after the correction, the difference between what was shown and what is now simulated becomes a render-only offset that decays by cadence.RenderSmoothing.*. */
+	CADENCE_API void EndVisualCorrection();
+
+	/** Render smoothing: age every render offset by DeltaSeconds and push what remains, clearing those that have faded; once per frame on the client. */
+	CADENCE_API void DecayVisualOffsets(float DeltaSeconds);
+
+	/** Map a server frame onto this client's slot: ServerFrame minus the tick offset under fixed sub-ticks; under the variable frame the earliest slot whose stamp is at or past it, the live slot when it is past every recorded one. False when no mapping exists yet. GT. */
+	CADENCE_API bool MapServerFrameToLocal(int64 ServerFrame, uint64& OutLocalFrame) const;
+
+	/** Variable frame: record Frame's clock, keeping any authoritative stamp already noted for it. GT. */
+	CADENCE_API void SetFrameMeta(uint64 Frame, const FCadenceFrameMeta& Meta);
+
+	/** The clock recorded for Frame, or null. GT. */
+	CADENCE_API const FCadenceFrameMeta* FindFrameMeta(uint64 Frame) const;
+
+	/** Remember which server frame's state was consumed into LocalFrame, so the partial step knows the instant it starts from. GT. */
+	CADENCE_API void NoteAuthoritativeStamp(uint64 LocalFrame, int64 ServerFrame);
+
+	/** Tracked objects whose slot at Frame holds authoritative state, summary or opaque. GT. */
+	CADENCE_API void GetAuthoritativeObjectsAtFrame(uint64 Frame, TArray<UObject*>& OutObjects) const;
+
+	/** Client receive for the Cadence state push (an autonomous actor's owner, or a tracked entity's keyframe), in the source's own space; same path as TryConsumeAuthoritativeState, and a state it declines is dropped. */
+	CADENCE_API void ReceiveOwnerState(UObject* Object, const FVector& X, const FQuat& R, int32 ServerFrame);
+
+	/** Server: read every valid, unattached tracked object's current state, in each source's own space, for the per-frame state push (ServerPushOwnerStates); sampled at the same frame point as the client capture, so directly comparable. */
+	CADENCE_API void ReadTrackedStates(TArray<FCadenceTrackedState>& OutStates) const;
+
+	/** Move the queued game-thread resim requests out (one per object, at its earliest diverged frame) and clear them. */
+	CADENCE_API void TakePendingGTResims(TArray<FCadenceGTResimTarget>& OutTargets);
+
+	/** Drop every queued GT resim request without replaying: frames where nothing consumes queue (capture+compare run when Cadence enabled, replay driver switchable independently); without this queue grows whole session, frames age out of rings, first driver-on rewind goes to unrestorable frame. */
+	CADENCE_API void DiscardPendingGTResims();
+
+	/** Drop, with a Warning, every queued request older than OldestRestorableFrame, so no request stays queued past the point any rewind could honour it; returns the count dropped. */
+	CADENCE_API int32 AgeOutPendingGTResims(uint64 OldestRestorableFrame);
+
+	/** Oldest frame per-source rings can still restore, given the newest captured slot (the head frame + 1). A rewind request below this cannot be honoured for any object, which bounds how far back a replay may start. */
+	CADENCE_API static uint64 GetOldestRestorableFrame(uint64 HeadFrame);
+
+	/** Earliest queued divergence frame without draining, or INDEX_NONE if none; lets the physics resim driver pull the solver back to the frame the GT is about to rewind to. */
+	CADENCE_API int32 PeekEarliestPendingGTResimFrame() const;
+
+	/** Put drained targets back on queue, coalesce per object onto earliest frame; used when a drain cannot honour every target this frame. */
+	CADENCE_API void RequeuePendingGTResims(TConstArrayView<FCadenceGTResimTarget> Targets);
+
+	/** Every tracked object, for the FullResim body declaration (names the whole tracked set because a body is declared for what the driver WILL re-derive); not the replay set (that is RewindAllToFrame's OutRestored). */
+	CADENCE_API void GetTrackedObjects(TArray<UObject*>& OutObjects) const;
+
+	/** Rewind ALL tracked objects to their ring slot at RewindFrame (server state where it landed, else the object's own prediction), so replay resumes from one globally consistent instant; an object with no cached entry is left alone and reported in OutSkipped; OutRestored is the set that travelled back, which the caller must replay, NOT the full tracked set. */
+	CADENCE_API void RewindAllToFrame(uint64 RewindFrame, TArray<UObject*>& OutRestored, TArray<UObject*>& OutSkipped);
+
+	/** An input misprediction: queue a GT resim from LocalFrame for every source Driver drives that has a cached slot there, so the replay re-derives what followed from the corrected input; returns the count queued. */
+	CADENCE_API int32 QueueResimForDriver(const APlayerState* Driver, uint64 LocalFrame);
+
+	/** Players whose input drives any of Objects (see ICadenceStateSource::GetDrivingPlayer_GameThread); each once. */
+	CADENCE_API void GetDrivingPlayers(TConstArrayView<UObject*> Objects, TArray<const APlayerState*>& OutPlayers) const;
+
+	/** Bodies the given tracked objects move (see ICadenceStateSource::GetPhysicsBodies_GameThread); each once. */
+	CADENCE_API void GetPhysicsBodies(TConstArrayView<UObject*> Objects, TArray<FBodyInstance*>& OutBodies) const;
+
+	/** Force-push each given tracked object's pose onto its bodies; returns the number of bodies pushed. */
+	CADENCE_API int32 PushPhysicsBodies(TConstArrayView<UObject*> Objects);
+
+	/** Re-capture given objects' state into rings at Frame, replacing the superseded prediction; an authoritative slot keeps the server's summary and the object is restored to it instead, so later frames continue from server state; takes the replayed set explicitly (an object the rewind could not restore must not have its slot overwritten from untouched head state). */
+	CADENCE_API void RecaptureFrame(uint64 Frame, const TArray<UObject*>& Objects);
+
+	/** Bring each given tracked object's overlap state up to date with its current pose (see ICadenceStateSource::RefreshOverlaps_GameThread). */
+	CADENCE_API void RefreshOverlaps(TConstArrayView<UObject*> Objects);
+
+protected:
+	//~ Begin USubsystem / UWorldSubsystem interface
+	CADENCE_API virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
+	CADENCE_API virtual void PostInitialize() override;
+	CADENCE_API virtual void Deinitialize() override;
+	//~ End interface
+
+private:
+	/** One ring slot: the sim frame it holds (Max = empty) plus the state that frame starts from, captured at the end of the frame before. Authoritative once the server's state for that frame stomped the summary. */
+	struct FStateFrameEntry
+	{
+		uint64 Frame = TNumericLimits<uint64>::Max();
+		FCadenceSourceState State;
+		bool bAuthoritative = false;
+
+		/** The opaque blob is the server's (TryConsumeAuthoritativeOpaqueState), so a replay restores it instead of recapturing it. */
+		bool bOpaqueAuthoritative = false;
+	};
+
+	/** Per source: a ring indexed by (Frame % Slots.Num()); sized so a resim re-read never evicts a live frame. */
+	struct FSourceRing
+	{
+		TArray<FStateFrameEntry> Slots;
+		uint64 NewestFrame = TNumericLimits<uint64>::Max();
+	};
+
+	/** A registered source: its provider + its ring. */
+	struct FRegisteredSource
+	{
+		TSharedPtr<ICadenceStateSource> Source;
+		FSourceRing Ring;
+
+		/** Set while source skipped because actor became attached: exists so skip logs transitions once each not once per frame (registration refuses already-attached actor outright, this covers runtime attachment). */
+		bool bSkippedForAttachment = false;
+
+		/** Render smoothing: the jump the last correction made as the eye would have seen it, shown as a render-only offset that fades with age. */
+		FVector VisualErrorTranslation = FVector::ZeroVector;
+		FQuat VisualErrorRotation = FQuat::Identity;
+		double VisualErrorAge = 0.0;
+		bool bVisualErrorActive = false;
+
+		/** What the source showed when the current correction began, remainder included, and its simulated pose then; unset outside a correction. */
+		TOptional<FTransform> VisualBeforeCorrection;
+		TOptional<FTransform> VisualSimBeforeCorrection;
+	};
+
+	/** Render smoothing: drop a source's fading offset and take it off its mesh; all of them when the driver stops or the cache goes away. */
+	void ClearVisualOffset(FRegisteredSource& Reg);
+	void ClearVisualOffsets();
+
+	FSourceRing* FindRing(int32 SourceId);
+	static const FCadenceSourceState* ReadEntry(const FSourceRing& Ring, uint64 Frame);
+	static FStateFrameEntry* FindSlot(FSourceRing& Ring, uint64 Frame);
+
+	/** Write whole predicted state (summary + opaque blob) into Frame's slot, clearing its authoritative mark, advance newest-frame marker, size ring on demand. */
+	static void WriteSlot(FSourceRing& Ring, uint64 Frame, const FCadenceSourceState& State);
+
+	/** Stomp Frame's slot with an authoritative summary and mark it authoritative, PRESERVING the opaque blob: corrections carry only the transform, and erasing the blob would rewind to the corrected transform with DEFAULT internal state. */
+	static void WriteSlotSummaryOnly(FSourceRing& Ring, uint64 Frame, const FCadenceBodyState& Summary);
+
+	void AddSource(int32 SourceId, const TSharedRef<ICadenceStateSource>& Source, UObject* Object);
+	void RemoveSource(int32 SourceId);
+
+	/** SourceId for Object, or INDEX_NONE if it is not tracked. */
+	int32 FindSourceIdForObject(const UObject* Object) const;
+
+	/** Registered, valid source for Object, or nullptr. */
+	FRegisteredSource* FindSource(const UObject* Object);
+
+	/** Tracked objects, parents before children. */
+	void GatherTrackedObjectsByDepth(TArray<UObject*>& OutObjects);
+
+	/** Queue a GT resim from LocalFrame, coalesced per object onto its earliest frame. */
+	void QueueGTResim(UObject* Object, uint64 LocalFrame);
+
+	void WarnOnUntrackedPredictedChildren(const TArray<UObject*>& TrackedObjects);
+
+	/** SourceId -> provider + ring. */
+	TMap<int32, FRegisteredSource> Sources;
+	TMap<TObjectKey<const UObject>, int32> ObjectToSourceId;
+	/** SourceId -> tracked object. */
+	TMap<int32, TWeakObjectPtr<UObject>> TrackedObjectsById;
+
+	TSet<TWeakObjectPtr<AActor>> WarnedUntrackedPredictedChildren;
+
+	TArray<FCadenceGTResimTarget> PendingGTResims;
+	int32 NextSourceId = 1;
+
+	/** Variable frame: one clock record per slot, same depth and indexing as the source rings. */
+	TArray<FCadenceFrameMeta> FrameMetas;
+	uint64 NewestMetaFrame = TNumericLimits<uint64>::Max();
+
+	/** Registry changes requested while a resim runs, applied in order when it ends. */
+	struct FPendingRegistration
+	{
+		int32 SourceId = INDEX_NONE;
+		TSharedPtr<ICadenceStateSource> Source;
+		TWeakObjectPtr<UObject> Object;
+		bool bHasObject = false;
+	};
+	TArray<FPendingRegistration> PendingRegistrations;
+	TArray<int32> PendingUnregistrations;
+	bool bResimInProgress = false;
+
+	/** A provider-supplied registration; SourceId is INDEX_NONE when RegisterSource refused it, so it is not retried every frame. */
+	struct FProviderTrackedObject
+	{
+		ICadenceTrackingProvider* Provider = nullptr;
+		int32 SourceId = INDEX_NONE;
+	};
+
+	/** Unregister what Provider supplied, or what every provider supplied when null; Reason goes into the cadence.StateCache.Debug.Log line. */
+	void UntrackProviderObjects(const ICadenceTrackingProvider* Provider, const TCHAR* Reason);
+
+	/** Cadence stopping ends every provider registration; the next engage re-diffs from scratch. */
+	void HandleCadenceEngagementChanged(bool bRunning);
+
+	TArray<ICadenceTrackingProvider*> TrackingProviders;
+	TMap<TObjectKey<const UObject>, FProviderTrackedObject> ProviderTrackedObjects;
+
+	TWeakObjectPtr<UCadenceSubsystem> EngagementSource;
+	FDelegateHandle EngagementChangedHandle;
+};

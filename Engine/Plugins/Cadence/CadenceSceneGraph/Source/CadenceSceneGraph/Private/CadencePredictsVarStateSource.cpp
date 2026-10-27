@@ -1,0 +1,314 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "CadencePredictsVarStateSource.h"
+
+#include "Component.h"
+#include "Engine/World.h"
+#include "Entity.h"
+#include "HAL/IConsoleManager.h"
+#include "IVersePredictsModule.h"
+#include "PossessableComponent.h"
+#include "UObject/EnumProperty.h"
+#include "UObject/Package.h"
+#include "UObject/UnrealType.h"
+#include "VerseVM/VVMVerseClass.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogCadencePredictsVarCache, Log, All);
+
+namespace UE::CadenceSceneGraph::Private
+{
+	static TAutoConsoleVariable<float> CVarPredictsVarFloatTolerance(
+		TEXT("cadence.SceneGraph.PredictsVarFloatTolerance"),
+		0.0001f,
+		TEXT("Largest difference between a predicted and a received float <predicts> var that still counts as a match."));
+
+	static TAutoConsoleVariable<bool> CVarLogPredictsVarCorrections(
+		TEXT("cadence.SceneGraph.LogPredictsVarCorrections"),
+		false,
+		TEXT("Log every received <predicts> var state that differs from what the client predicted for that frame."));
+
+	/** Plain values with no pointers, so a capture can copy their bytes. */
+	static bool IsCopyableVar(const FProperty& Property)
+	{
+		return Property.IsA<FInt64Property>() || Property.IsA<FDoubleProperty>() || Property.IsA<FBoolProperty>() || Property.IsA<FEnumProperty>();
+	}
+
+	/** Bools are copied through their accessors, since a bool property may be a bitfield. */
+	static int32 GetCapturedSize(const FProperty& Property)
+	{
+		return Property.IsA<FBoolProperty>() ? 1 : Property.GetSize();
+	}
+
+	static void CaptureValue(const FProperty& Property, const void* Value, uint8* Captured)
+	{
+		if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(&Property))
+		{
+			*Captured = BoolProperty->GetPropertyValue(Value) ? 1 : 0;
+		}
+		else
+		{
+			FMemory::Memcpy(Captured, Value, Property.GetSize());
+		}
+	}
+
+	static void RestoreValue(const FProperty& Property, const uint8* Captured, void* Value)
+	{
+		if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(&Property))
+		{
+			BoolProperty->SetPropertyValue(Value, *Captured != 0);
+		}
+		else
+		{
+			FMemory::Memcpy(Value, Captured, Property.GetSize());
+		}
+	}
+
+	static bool CapturedValuesMatch(const FProperty& Property, const uint8* A, const uint8* B)
+	{
+		if (Property.IsA<FDoubleProperty>())
+		{
+			double ValueA = 0.0;
+			double ValueB = 0.0;
+			FMemory::Memcpy(&ValueA, A, sizeof(double));
+			FMemory::Memcpy(&ValueB, B, sizeof(double));
+			/** Equal values agree before the subtraction: two equal infinities differ by NaN, and two NaNs never compare equal, so without this every such payload would count as a mispredict. */
+			return ValueA == ValueB || (FMath::IsNaN(ValueA) && FMath::IsNaN(ValueB)) || FMath::Abs(ValueA - ValueB) <= CVarPredictsVarFloatTolerance.GetValueOnGameThread();
+		}
+		return FMemory::Memcmp(A, B, GetCapturedSize(Property)) == 0;
+	}
+
+	static FString FormatCapturedValue(const FProperty& Property, const uint8* Captured)
+	{
+		if (Property.IsA<FBoolProperty>())
+		{
+			return *Captured != 0 ? TEXT("true") : TEXT("false");
+		}
+		if (const FDoubleProperty* DoubleProperty = CastField<FDoubleProperty>(&Property))
+		{
+			return FString::Printf(TEXT("%f"), DoubleProperty->GetFloatingPointPropertyValue(Captured));
+		}
+		if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(&Property))
+		{
+			return FString::Printf(TEXT("%lld"), EnumProperty->GetUnderlyingProperty()->GetSignedIntPropertyValue(Captured));
+		}
+		if (const FNumericProperty* NumericProperty = CastField<FNumericProperty>(&Property))
+		{
+			return FString::Printf(TEXT("%lld"), NumericProperty->GetSignedIntPropertyValue(Captured));
+		}
+		return TEXT("?");
+	}
+}
+
+TArray<FProperty*> UE::CadenceSceneGraph::GetCachedPredictsVars(const UVerseClass& Class)
+{
+	using namespace UE::CadenceSceneGraph::Private;
+
+	static TMap<TWeakObjectPtr<const UVerseClass>, TArray<FProperty*>> CachedVarsByClass;
+	if (const TArray<FProperty*>* Cached = CachedVarsByClass.Find(&Class))
+	{
+		return *Cached;
+	}
+
+	/** A regenerated or collected class leaves a dead key behind; dropped before a new class is added, so the map holds live classes only. */
+	for (auto It = CachedVarsByClass.CreateIterator(); It; ++It)
+	{
+		if (!It->Key.IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	TArray<FProperty*>& Vars = CachedVarsByClass.Add(&Class);
+	Class.ForEachClassInHierarchy([&Class, &Vars](const UVerseClass* Declaring)
+	{
+		for (const TPair<FAnsiString, FPredictsVarInfo>& Var : Declaring->PredictsVars)
+		{
+			FProperty* Property = Var.Value.bExtern ? nullptr : Class.FindPropertyByName(Var.Value.PropertyName);
+
+			/** Verse emits every non-var member read-only, and a constant never needs restoring. */
+			if (Property == nullptr || Property->HasAnyPropertyFlags(CPF_BlueprintReadOnly) || Vars.Contains(Property))
+			{
+				continue;
+			}
+
+			if (!IsCopyableVar(*Property))
+			{
+				UE_LOGF(LogCadencePredictsVarCache, Log, "%ls.%ls is not cached for resimulation: only int, float, logic and enum <predicts> vars are.",
+					*Class.GetName(), *Property->GetName());
+				continue;
+			}
+
+			Vars.Add(Property);
+		}
+		return true;
+	});
+	return Vars;
+}
+
+FCadencePredictsVarStateSource::FCadencePredictsVarStateSource(UObject& InObject, const TArray<FProperty*>& InVars)
+	: Object(&InObject)
+	, Vars(InVars)
+{
+	Offsets.Reserve(Vars.Num());
+	for (const FProperty* Property : Vars)
+	{
+		Offsets.Add(StateSize);
+		StateSize += UE::CadenceSceneGraph::Private::GetCapturedSize(*Property);
+	}
+}
+
+void FCadencePredictsVarStateSource::ConsumeReceivedFields(UCadenceStateCacheSubsystem& Cache, uint64 LocalFrame, TArrayView<FPredictsReceivedField> Fields)
+{
+	using namespace UE::CadenceSceneGraph::Private;
+
+	UObject* Live = Object.Get();
+	if (Live == nullptr)
+	{
+		return;
+	}
+
+	/** The first payload since tracking began: the vars it does not carry are taken to be what this client predicted for that frame. */
+	if (ServerState.Num() != StateSize && (!Cache.ReadOpaqueState(Live, LocalFrame, ServerState) || ServerState.Num() != StateSize))
+	{
+		ServerState.Reset();
+		return;
+	}
+
+	TArray<int32, TInlineAllocator<8>> MergedFields;
+	for (int32 FieldIndex = 0; FieldIndex < Fields.Num(); ++FieldIndex)
+	{
+		const int32 VarIndex = Vars.IndexOfByKey(Fields[FieldIndex].Property);
+		if (VarIndex != INDEX_NONE && Fields[FieldIndex].Value != nullptr)
+		{
+			CaptureValue(*Vars[VarIndex], Fields[FieldIndex].Value, ServerState.GetData() + Offsets[VarIndex]);
+			MergedFields.Add(FieldIndex);
+		}
+	}
+
+	if (MergedFields.IsEmpty())
+	{
+		return;
+	}
+
+	TArray<uint8> Predicted;
+	if (CVarLogPredictsVarCorrections.GetValueOnGameThread() && Cache.ReadOpaqueState(Live, LocalFrame, Predicted) && !OpaqueStatesMatch_GameThread(Predicted, ServerState))
+	{
+		const UWorld* World = Live->GetWorld();
+		UE_LOGF(LogCadencePredictsVarCache, Log, "[%ls PIE%d] %ls mispredicted at LocalFrame=%llu: %ls",
+			World ? *World->GetName() : TEXT("None"), World ? World->GetOutermost()->GetPIEInstanceID() : INDEX_NONE,
+			*Live->GetName(), LocalFrame, *DescribeDifferences(Predicted, ServerState));
+	}
+
+	/** Claimed only when the cache took the state: otherwise the stock write applies the values now, as before tracking. */
+	if (Cache.TryConsumeAuthoritativeOpaqueState(Live, LocalFrame, ServerState))
+	{
+		for (const int32 FieldIndex : MergedFields)
+		{
+			Fields[FieldIndex].bClaimed = true;
+		}
+	}
+}
+
+bool FCadencePredictsVarStateSource::ReadState_GameThread(FCadenceBodyState& OutState) const
+{
+	return Object.IsValid();
+}
+
+bool FCadencePredictsVarStateSource::RestoreState_GameThread(const FCadenceBodyState& State)
+{
+	return Object.IsValid();
+}
+
+bool FCadencePredictsVarStateSource::IsValid_GameThread() const
+{
+	return Object.IsValid();
+}
+
+ECadenceStateFields FCadencePredictsVarStateSource::GetComparedFields() const
+{
+	return ECadenceStateFields::None;
+}
+
+void FCadencePredictsVarStateSource::SaveOpaqueState_GameThread(TArray<uint8>& OutBytes) const
+{
+	const UObject* Live = Object.Get();
+	if (Live == nullptr)
+	{
+		return;
+	}
+
+	OutBytes.SetNumUninitialized(StateSize);
+	for (int32 VarIndex = 0; VarIndex < Vars.Num(); ++VarIndex)
+	{
+		UE::CadenceSceneGraph::Private::CaptureValue(*Vars[VarIndex], Vars[VarIndex]->ContainerPtrToValuePtr<void>(Live), OutBytes.GetData() + Offsets[VarIndex]);
+	}
+}
+
+void FCadencePredictsVarStateSource::LoadOpaqueState_GameThread(TConstArrayView<uint8> Bytes)
+{
+	/** Empty for a frame captured before this source was tracked: the vars keep their values. */
+	UObject* Live = Object.Get();
+	if (Live == nullptr || Bytes.Num() != StateSize)
+	{
+		return;
+	}
+
+	for (int32 VarIndex = 0; VarIndex < Vars.Num(); ++VarIndex)
+	{
+		UE::CadenceSceneGraph::Private::RestoreValue(*Vars[VarIndex], Bytes.GetData() + Offsets[VarIndex], Vars[VarIndex]->ContainerPtrToValuePtr<void>(Live));
+	}
+}
+
+bool FCadencePredictsVarStateSource::OpaqueStatesMatch_GameThread(TConstArrayView<uint8> Predicted, TConstArrayView<uint8> Authoritative) const
+{
+	if (Predicted.Num() != StateSize || Authoritative.Num() != StateSize)
+	{
+		return false;
+	}
+
+	for (int32 VarIndex = 0; VarIndex < Vars.Num(); ++VarIndex)
+	{
+		if (!UE::CadenceSceneGraph::Private::CapturedValuesMatch(*Vars[VarIndex], Predicted.GetData() + Offsets[VarIndex], Authoritative.GetData() + Offsets[VarIndex]))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+FString FCadencePredictsVarStateSource::DescribeDifferences(TConstArrayView<uint8> Predicted, TConstArrayView<uint8> Authoritative) const
+{
+	using namespace UE::CadenceSceneGraph::Private;
+
+	if (Predicted.Num() != StateSize || Authoritative.Num() != StateSize)
+	{
+		return TEXT("no prediction cached for that frame");
+	}
+
+	TArray<FString> Differences;
+	for (int32 VarIndex = 0; VarIndex < Vars.Num(); ++VarIndex)
+	{
+		const uint8* PredictedValue = Predicted.GetData() + Offsets[VarIndex];
+		const uint8* AuthoritativeValue = Authoritative.GetData() + Offsets[VarIndex];
+		if (!CapturedValuesMatch(*Vars[VarIndex], PredictedValue, AuthoritativeValue))
+		{
+			Differences.Add(FString::Printf(TEXT("%s predicted=%s server=%s"), *Vars[VarIndex]->GetName(),
+				*FormatCapturedValue(*Vars[VarIndex], PredictedValue), *FormatCapturedValue(*Vars[VarIndex], AuthoritativeValue)));
+		}
+	}
+	return FString::Join(Differences, TEXT(", "));
+}
+
+const APlayerState* FCadencePredictsVarStateSource::GetDrivingPlayer_GameThread() const
+{
+	/** A var-only divergence replays the input of whoever possesses the object's entity. */
+	verse::component* Component = Cast<verse::component>(Object.Get());
+	verse::entity* Entity = Component ? Component->GetEntity() : nullptr;
+	const verse::possessable_component* Possessable = Entity ? Entity->GetComponentByType<verse::possessable_component>() : nullptr;
+	return Possessable ? Possessable->ResolvePossessingPlayerState() : nullptr;
+}
+
+FString FCadencePredictsVarStateSource::GetDebugName() const
+{
+	return FString::Printf(TEXT("%s (predicts vars)"), *GetNameSafe(Object.Get()));
+}

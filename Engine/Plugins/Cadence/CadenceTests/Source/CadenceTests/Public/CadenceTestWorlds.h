@@ -1,0 +1,175 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "CoreMinimal.h"
+
+#if WITH_EDITOR
+#if WITH_AUTOMATION_WORKER
+
+#include "Containers/ArrayView.h"
+#include "HAL/IConsoleManager.h"
+#include "Math/RandomStream.h"
+#include "Templates/Function.h"
+#include "Templates/SubclassOf.h"
+#include "Tests/NetTestHelpers.h"
+
+class FAutomationTestBase;
+class UPlayerInput;
+class UWorld;
+
+/**
+ * Server and client worlds under Cadence for automation specs, ticked one engine frame at a time: seeded frame times,
+ * packets held back or dropped per frame, and every cvar and setting the fixture changes put back in teardown.
+ */
+namespace UE::Cadence::Tests
+{
+
+/** Points GWorld and the PIE instance at World for the scope, the way the engine does around a world's tick. */
+struct FScopedGWorld
+{
+	CADENCETESTS_API explicit FScopedGWorld(UWorld* World);
+
+private:
+	UE::Net::FScopedNetTestPIERestoration Restore;
+};
+
+/**
+ * Sets int and string cvars and puts every one back, newest first. A cvar that doesn't exist is skipped. Sets at the cvar's own priority
+ * (at least code priority).
+ */
+class FScopedCVars
+{
+public:
+	FScopedCVars() = default;
+	CADENCETESTS_API ~FScopedCVars();
+
+	FScopedCVars(const FScopedCVars&) = delete;
+	FScopedCVars& operator=(const FScopedCVars&) = delete;
+
+	CADENCETESTS_API void SetInt(const TCHAR* Name, int32 Value);
+	CADENCETESTS_API void SetString(const TCHAR* Name, const TCHAR* Value);
+	CADENCETESTS_API void RestoreAll();
+
+private:
+	void Set(const TCHAR* Name, const TCHAR* Value);
+	static EConsoleVariableFlags GetSetPriority(const IConsoleVariable& CVar);
+
+	struct FSaved
+	{
+		FString Name;
+		FString Value;
+		/** The priority it had before, and the one Set used: when Set raised it, the restore removes that entry instead of setting over it. */
+		EConsoleVariableFlags Priority = ECVF_SetByConstructor;
+		EConsoleVariableFlags SetPriority = ECVF_SetByCode;
+	};
+
+	/** Each cvar's value before its first Set, in the order they were first set. */
+	TArray<FSaved> Saved;
+};
+
+/** Cadence Variable Tick, cadence.* cvars only: physics keeps its defaults (as shipping Cadence) and Cadence Input works without Verse. Without cadence.VariableFrame.ResimAlways. */
+CADENCETESTS_API TConstArrayView<TPair<const TCHAR*, int32>> GetVariableTickCVars();
+
+/** Sets GetVariableTickCVars() and cadence.VariableFrame.ResimAlways 1. Call before the worlds exist. */
+CADENCETESTS_API void ApplyVariableTickCVars(FScopedCVars& CVars);
+
+/** Cadence replays only the input of a UCadencePlayerInput: swaps it in as the default player input class and returns the previous one. Unset when it can't be loaded. */
+CADENCETESTS_API TOptional<TSubclassOf<UPlayerInput>> SwapInCadencePlayerInput();
+
+/**
+ * Frame times for the spec ticks. Fixed is every frame 0.0166 s on both sides. The variable modes draw each frame from a seeded range like a
+ * PIE session's (11 to 25 ms), so a failure reproduces: VariableShared gives the server and the client the same time each frame (one-process
+ * PIE), VariableIndependent draws each side's separately (separate processes). VariableJitter is VariableShared plus network jitter: each
+ * tick's packets are held back a random 50% to 100% of the lag frames, and 1% of each side's ticks lose them; with no lag frames, neither.
+ */
+struct FFrameTimes
+{
+	enum class EMode : uint8 { Fixed, VariableShared, VariableIndependent, VariableJitter };
+
+	static constexpr float FixedSeconds = 0.0166f;
+	static constexpr float MinSeconds = 0.011f;
+	static constexpr float MaxSeconds = 0.025f;
+	static constexpr float DropChance = 0.01f;
+
+	/** What one tick does with each side's outgoing packets. */
+	struct FNetworkTick
+	{
+		uint32 ServerDelayFrames = 0;
+		uint32 ClientDelayFrames = 0;
+		bool bServerDrop = false;
+		bool bClientDrop = false;
+	};
+
+	CADENCETESTS_API static const TCHAR* Name(EMode InMode);
+
+	/** Restarts every sequence from its seed. */
+	CADENCETESTS_API void Reset(EMode InMode);
+
+	/** The next frame's server and client times. */
+	CADENCETESTS_API TPair<float, float> Next();
+
+	/** LagFrames as is, except under VariableJitter. */
+	CADENCETESTS_API FNetworkTick NextNetwork(uint32 LagFrames);
+
+	EMode Mode = EMode::Fixed;
+	FRandomStream ServerStream;
+	FRandomStream ClientStream;
+	FRandomStream NetworkStream;
+};
+
+/**
+ * One frame of the server then the client, each with GWorld pointing at it and the engine frame begin/end broadcasts around them.
+ * LagFrames holds back what each side sends, both ways. ClientWorld may be null.
+ */
+CADENCETESTS_API void TickFrame(UE::Net::FTestWorlds& TestWorld, UWorld* ServerWorld, UWorld* ClientWorld, uint32 LagFrames, float DeltaSeconds);
+
+struct FFixtureOptions
+{
+	const TCHAR* MapName = TEXT("/Engine/Maps/Entry");
+	const TCHAR* GameModeName = TEXT("/Script/Engine.GameMode");
+	bool bConnectClient = true;
+	/** Cadence Variable Tick cvars (ApplyVariableTickCVars). */
+	bool bVariableTick = true;
+	bool bSwapPlayerInput = true;
+	/** Called once the worlds exist, before the client connects. */
+	TFunction<void(UE::Net::FTestWorlds&)> OnWorldsCreated;
+};
+
+/** A server and (optionally) one client under Cadence for one spec. SetUp in the spec or BeforeEach, TearDown in AfterEach. */
+class FFixture
+{
+public:
+	/** Applies the cvars, makes the worlds and connects the client. Returns false and fails Test (an error starting "Fixture setup") if it can't. */
+	CADENCETESTS_API bool SetUp(FAutomationTestBase& Test, const FFixtureOptions& Options);
+
+	/** Ticks once more if the worlds exist, then releases them and restores the player input class and every cvar. Safe after a failed or no SetUp. */
+	CADENCETESTS_API void TearDown();
+
+	/** Connects one client and ticks once. Returns false and fails the spec if it can't. */
+	CADENCETESTS_API bool ConnectClient();
+
+	/** NumTicks frames with FrameTimes (Fixed unless the spec resets it), plus VariableJitter's per-tick delay and loss when in that mode. */
+	CADENCETESTS_API void Tick(int32 NumTicks = 1);
+
+	CADENCETESTS_API bool TickUntil(TFunctionRef<bool()> Predicate, int32 MaxTicks);
+
+	FScopedCVars CVars;
+	TSharedPtr<UE::Net::FTestWorlds> TestWorld;
+	UE::Net::FTestWorldInstance::FContext ServerContext;
+	UE::Net::FTestWorldInstance::FContext ClientContext;
+	uint32 ClientId = 0;
+	/** Frames each side holds back the packets it sends, in both directions. 0 = none. */
+	uint32 LagFrames = 0;
+	FFrameTimes FrameTimes;
+
+private:
+	void Fail(const TCHAR* What);
+
+	FAutomationTestBase* Test = nullptr;
+	TOptional<TSubclassOf<UPlayerInput>> SavedPlayerInputClass;
+};
+
+} // namespace UE::Cadence::Tests
+
+#endif // WITH_AUTOMATION_WORKER
+#endif // WITH_EDITOR

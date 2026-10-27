@@ -1,0 +1,358 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "CadencePlayerInput.h"
+
+#include "CadenceInputLog.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/CoreMiscDefines.h"
+#include "WorldTickDriver.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CadencePlayerInput)
+
+namespace UE::CadenceInput
+{
+	static bool bEnableRecording = true;
+	static FAutoConsoleVariableRef CVarEnableRecording(TEXT("CadenceInput.EnableRecording"),
+		bEnableRecording,
+		TEXT("1 = UCadencePlayerInput records each executed enhanced input action event delegate per Cadence frame. ")
+		TEXT("0 = stop the recording. The class keeps the existing buffer, and a resimulation can still replay it."));
+
+	static int32 MaxRecordedFrames = UCadencePlayerInput::DefaultMaxRecordedFrames;
+	static FAutoConsoleVariableRef CVarMaxRecordedFrames(TEXT("CadenceInput.MaxRecordedFrames"),
+		MaxRecordedFrames,
+		TEXT("The maximum number of Cadence frames that UCadencePlayerInput keeps in its record buffer. ")
+		TEXT("The class drops the oldest frame when the buffer is full. Use a value that is at least the depth of the Cadence rewind window."));
+}
+
+void UCadencePlayerInput::ProcessInputStack(const TArray<UInputComponent*>& InputComponentStack, const float DeltaTime, const bool bGamePaused)
+{
+	/** Not while paused: a paused world simulates no frame, so its input would be appended to the last simulated one and replayed with it. */
+	const bool bShouldRecord = !bIsResimulating && !bGamePaused && UE::CadenceInput::bEnableRecording;
+	const uint64 CadenceFrame = GetCurrentCadenceFrame();
+	if (bShouldRecord)
+	{
+		BeginFrameRecord(CadenceFrame);
+		OnBeginInputDispatch().Broadcast(*this, CadenceFrame);
+	}
+
+	Super::ProcessInputStack(InputComponentStack, DeltaTime, bGamePaused);
+
+	if (bShouldRecord)
+	{
+		OnEndInputDispatch().Broadcast(*this, CadenceFrame);
+		EndFrameRecord();
+	}
+}
+
+FCadenceInputDispatchDelegate& UCadencePlayerInput::OnBeginInputDispatch()
+{
+	static FCadenceInputDispatchDelegate Delegate;
+	return Delegate;
+}
+
+FCadenceInputDispatchDelegate& UCadencePlayerInput::OnEndInputDispatch()
+{
+	static FCadenceInputDispatchDelegate Delegate;
+	return Delegate;
+}
+
+FCadenceInputFrameKeyDelegate& UCadencePlayerInput::OnResolveFrameKey()
+{
+	static FCadenceInputFrameKeyDelegate Delegate;
+	return Delegate;
+}
+
+int32 UCadencePlayerInput::GetMaxRecordedFrames()
+{
+	return FMath::Max(1, UE::CadenceInput::MaxRecordedFrames);
+}
+
+uint64 UCadencePlayerInput::GetCurrentCadenceFrame() const
+{
+	const APlayerController* OwningController = GetOuterAPlayerController();
+	const UWorld* World = OwningController ? OwningController->GetWorld() : nullptr;
+	if (OnResolveFrameKey().IsBound())
+	{
+		return OnResolveFrameKey().Execute(World);
+	}
+
+	/** The world's own simulation frame, which a fixed-tick driver rewinds and re-advances during a resimulation; with no driver installed it is the engine frame, so the buffer degrades to one record per input tick. */
+	return UE::WorldTickDriver::GetSimulationFrame(World);
+}
+
+void UCadencePlayerInput::BeginResimulation()
+{
+	ensureMsgf(!bIsResimulating, TEXT("BeginResimulation called while already resimulating on '%s'."), *GetNameSafe(this));
+	bIsResimulating = true;
+}
+
+bool UCadencePlayerInput::ResimulateFrame(uint64 CadenceFrame)
+{
+	return ResimulateFrame(CadenceFrame, [](const FCadenceInputEventRecord&) { return true; });
+}
+
+bool UCadencePlayerInput::ResimulateFrame(uint64 CadenceFrame, TFunctionRef<bool(const FCadenceInputEventRecord&)> Filter)
+{
+	const FCadenceInputFrameRecord* FrameRecord = FindFrameRecord(CadenceFrame);
+	if (FrameRecord == nullptr)
+	{
+		UE_LOGF(LogCadenceInput, Verbose, "[%ls] No recorded input for cadence frame %llu (buffer holds %d frames).",
+			*GetNameSafe(this), CadenceFrame, RecordedFrames.Num());
+		return false;
+	}
+
+	TGuardValue<bool> ResimGuard(bIsResimulating, true);
+	ReplayFrameRecord(*FrameRecord, Filter);
+	return true;
+}
+
+int32 UCadencePlayerInput::ResimulateFramesFrom(uint64 FirstCadenceFrame)
+{
+	TGuardValue<bool> ResimGuard(bIsResimulating, true);
+
+	// Copy the frame numbers first. A replayed delegate can run gameplay code that changes this
+	// object, for example a trim or a reset of the buffer. Thus do not walk the live array.
+	TArray<uint64, TInlineAllocator<64>> FramesToReplay;
+	for (const FCadenceInputFrameRecord& FrameRecord : RecordedFrames)
+	{
+		if (FrameRecord.CadenceFrame >= FirstCadenceFrame)
+		{
+			FramesToReplay.Add(FrameRecord.CadenceFrame);
+		}
+	}
+
+	int32 NumReplayed = 0;
+	for (const uint64 Frame : FramesToReplay)
+	{
+		if (const FCadenceInputFrameRecord* FrameRecord = FindFrameRecord(Frame))
+		{
+			ReplayFrameRecord(*FrameRecord, [](const FCadenceInputEventRecord&) { return true; });
+			++NumReplayed;
+		}
+	}
+	return NumReplayed;
+}
+
+void UCadencePlayerInput::EndResimulation()
+{
+	ensureMsgf(bIsResimulating, TEXT("EndResimulation called without a matching BeginResimulation on '%s'."), *GetNameSafe(this));
+	bIsResimulating = false;
+}
+
+bool UCadencePlayerInput::GetRecordedFrameRange(uint64& OutOldestFrame, uint64& OutNewestFrame) const
+{
+	if (RecordedFrames.IsEmpty())
+	{
+		return false;
+	}
+	OutOldestFrame = RecordedFrames[0].CadenceFrame;
+	OutNewestFrame = RecordedFrames.Last().CadenceFrame;
+	return true;
+}
+
+void UCadencePlayerInput::TrimRecordedFramesBefore(uint64 CadenceFrame)
+{
+	int32 NumToTrim = 0;
+	while (NumToTrim < RecordedFrames.Num() && RecordedFrames[NumToTrim].CadenceFrame < CadenceFrame)
+	{
+		++NumToTrim;
+	}
+	if (NumToTrim > 0)
+	{
+		RecordedFrames.RemoveAt(0, NumToTrim);
+	}
+}
+
+void UCadencePlayerInput::ResetRecordedFrames()
+{
+	RecordedFrames.Reset();
+	bIsRecordingFrame = false;
+}
+
+namespace UE::CadenceInput
+{
+	static bool SetRecordValue(FCadenceInputEventRecord& EventRecord, const FInputActionValue& Value)
+	{
+		const FInputActionValue& RecordedValue = EventRecord.ActionInstance.GetRawValue();
+		if (RecordedValue.GetValueType() == Value.GetValueType() && RecordedValue.Get<FVector>() == Value.Get<FVector>())
+		{
+			return false;
+		}
+		EventRecord.ActionInstance.SetValue(Value);
+		return true;
+	}
+
+	/** Enhanced Input fires one action's events in this order within a tick. */
+	static int32 GetFiringRank(ETriggerEvent TriggerEvent)
+	{
+		switch (TriggerEvent)
+		{
+		case ETriggerEvent::Started:   return 0;
+		case ETriggerEvent::Ongoing:   return 1;
+		case ETriggerEvent::Triggered: return 2;
+		case ETriggerEvent::Canceled:  return 3;
+		case ETriggerEvent::Completed: return 4;
+		default:                       return 5;
+		}
+	}
+}
+
+bool UCadencePlayerInput::PatchRecordedFrame(uint64 CadenceFrame, const UInputAction* Action, const FInputActionValue& Value, ETriggerEvent TriggerEventMask)
+{
+	const int32 FrameIndex = RecordedFrames.IndexOfByPredicate([CadenceFrame](const FCadenceInputFrameRecord& FrameRecord)
+		{
+			return FrameRecord.CadenceFrame == CadenceFrame;
+		});
+	if (FrameIndex == INDEX_NONE || Action == nullptr)
+	{
+		return false;
+	}
+
+	static const ETriggerEvent LevelEvents[] = { ETriggerEvent::Triggered, ETriggerEvent::Ongoing };
+
+	bool bChanged = false;
+	ETriggerEvent RecordedLevels = ETriggerEvent::None;
+	TArray<FCadenceInputEventRecord>& Events = RecordedFrames[FrameIndex].Events;
+	for (int32 Index = Events.Num() - 1; Index >= 0; --Index)
+	{
+		FCadenceInputEventRecord& EventRecord = Events[Index];
+		if (EventRecord.Action != Action)
+		{
+			continue;
+		}
+
+		const bool bIsLevel = EventRecord.TriggerEvent == ETriggerEvent::Triggered || EventRecord.TriggerEvent == ETriggerEvent::Ongoing;
+		if (bIsLevel && !EnumHasAnyFlags(TriggerEventMask, EventRecord.TriggerEvent))
+		{
+			Events.RemoveAt(Index);
+			bChanged = true;
+			continue;
+		}
+
+		/** Only level events carry the authority's value; an edge keeps the value its handler saw on the forward pass. */
+		if (bIsLevel)
+		{
+			RecordedLevels |= EventRecord.TriggerEvent;
+			bChanged |= UE::CadenceInput::SetRecordValue(EventRecord, Value);
+		}
+	}
+
+	for (const ETriggerEvent Level : LevelEvents)
+	{
+		if (!EnumHasAnyFlags(TriggerEventMask, Level) || EnumHasAnyFlags(RecordedLevels, Level))
+		{
+			continue;
+		}
+
+		/** Every record of the newest earlier frame that executed this level event: one per bound component. */
+		TArray<FCadenceInputEventRecord, TInlineAllocator<2>> Templates;
+		for (int32 EarlierIndex = FrameIndex - 1; EarlierIndex >= 0 && Templates.IsEmpty(); --EarlierIndex)
+		{
+			for (const FCadenceInputEventRecord& Candidate : RecordedFrames[EarlierIndex].Events)
+			{
+				if (Candidate.Action == Action && Candidate.TriggerEvent == Level && Candidate.Binding.IsValid())
+				{
+					Templates.Add(Candidate);
+				}
+			}
+		}
+
+		/** Inserted in firing order, ahead of this action's later events, so a replay never runs Triggered after the frame's Completed or Canceled. */
+		const int32 LevelRank = UE::CadenceInput::GetFiringRank(Level);
+		int32 InsertIndex = Events.Num();
+		for (int32 Index = 0; Index < Events.Num(); ++Index)
+		{
+			if (Events[Index].Action == Action && UE::CadenceInput::GetFiringRank(Events[Index].TriggerEvent) > LevelRank)
+			{
+				InsertIndex = Index;
+				break;
+			}
+		}
+
+		for (FCadenceInputEventRecord& Template : Templates)
+		{
+			UE::CadenceInput::SetRecordValue(Template, Value);
+			Events.Insert(MoveTemp(Template), InsertIndex++);
+			bChanged = true;
+		}
+	}
+
+	return bChanged;
+}
+
+void UCadencePlayerInput::OnActionEventDelegateExecuted(UInputComponent* InputComponent, const FEnhancedInputActionEventBinding& Binding, const FInputActionInstance& ActionData)
+{
+	// A delegate can trim or reset the buffer during the tick. Then there is no open record.
+	if (!bIsRecordingFrame || RecordedFrames.IsEmpty())
+	{
+		return;
+	}
+
+	FCadenceInputEventRecord& EventRecord = RecordedFrames.Last().Events.AddDefaulted_GetRef();
+	EventRecord.ActionInstance = FCadenceInputActionInstance(ActionData);
+	EventRecord.Action = Binding.GetAction();
+	EventRecord.TriggerEvent = Binding.GetTriggerEvent();
+	EventRecord.BindingHandle = Binding.GetHandle();
+	EventRecord.InputComponent = InputComponent;
+	EventRecord.Binding = MakeShareable(Binding.Clone().Release());
+}
+
+void UCadencePlayerInput::BeginFrameRecord(uint64 CadenceFrame)
+{
+	if (!RecordedFrames.IsEmpty())
+	{
+		const uint64 NewestFrame = RecordedFrames.Last().CadenceFrame;
+		if (CadenceFrame < NewestFrame)
+		{
+			// The frame source moved backwards outside a resimulation, for example for a new
+			// match. The buffered history does not apply to the new timeline. Discard it.
+			UE_LOGF(LogCadenceInput, Log, "[%ls] Cadence frame went backwards (%llu -> %llu) outside a resimulation; resetting the input record buffer.",
+				*GetNameSafe(this), NewestFrame, CadenceFrame);
+			ResetRecordedFrames();
+		}
+		else if (CadenceFrame == NewestFrame)
+		{
+			// A second input tick on the same cadence frame appends to the same record.
+			bIsRecordingFrame = true;
+			return;
+		}
+	}
+
+	FCadenceInputFrameRecord& NewRecord = RecordedFrames.AddDefaulted_GetRef();
+	NewRecord.CadenceFrame = CadenceFrame;
+	bIsRecordingFrame = true;
+}
+
+void UCadencePlayerInput::EndFrameRecord()
+{
+	bIsRecordingFrame = false;
+
+	const int32 MaxFrames = GetMaxRecordedFrames();
+	if (RecordedFrames.Num() > MaxFrames)
+	{
+		RecordedFrames.RemoveAt(0, RecordedFrames.Num() - MaxFrames);
+	}
+}
+
+const FCadenceInputFrameRecord* UCadencePlayerInput::FindFrameRecord(uint64 CadenceFrame) const
+{
+	return RecordedFrames.FindByPredicate([CadenceFrame](const FCadenceInputFrameRecord& FrameRecord)
+		{
+			return FrameRecord.CadenceFrame == CadenceFrame;
+		});
+}
+
+void UCadencePlayerInput::ReplayFrameRecord(const FCadenceInputFrameRecord& FrameRecord, TFunctionRef<bool(const FCadenceInputEventRecord&)> Filter)
+{
+	// A replayed delegate can run gameplay code that changes the record buffer, for example a
+	// bind, an unbind, or a trim. Thus dispatch from a copy, not from the live array.
+	TArray<FCadenceInputEventRecord> EventsToReplay = FrameRecord.Events;
+	for (const FCadenceInputEventRecord& EventRecord : EventsToReplay)
+	{
+		if (EventRecord.Binding.IsValid() && Filter(EventRecord))
+		{
+			EventRecord.Binding->Execute(EventRecord.ActionInstance);
+		}
+	}
+}

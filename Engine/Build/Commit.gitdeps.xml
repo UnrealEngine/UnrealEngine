@@ -106789,6 +106789,7 @@
     <File Name="Engine/Plugins/Verse/VerseEngine/Content/Icons/PropertyInterface/BindingMode_TwoWay.svg" Hash="6930f81317a5b878055de760a97163f2510b6151" />
     <File Name="Engine/Plugins/Verse/VerseEngine/Source/VerseAssets/Verse/Assets/Assets.vmodule" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Plugins/Verse/VerseExperimental/Source/VerseExperimental/Verse/VerseExperimental/VerseExperimental.vmodule" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
+    <File Name="Engine/Plugins/Verse/VerseInput/Source/ControlInput_Deprecated/Verse/ControlInput/ControlInput.vmodule" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Plugins/Verse/VerseModifier/Source/VerseModifier/Verse/Verse.vmodule" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Plugins/Verse/VerseRestricted/Source/VerseRestricted/Verse/Restricted.vmodule" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Plugins/Verse/VerseSimulation/Source/VerseSimulation/Verse/Simulation/Simulation.vmodule" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />

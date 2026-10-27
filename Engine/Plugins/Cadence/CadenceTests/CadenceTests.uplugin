@@ -1,0 +1,38 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "Cadence Tests",
+	"Description": "Automation specs and a client/server test fixture for Cadence: server and client worlds under Cadence, ticked frame by frame with seeded frame times and packet delay or loss.",
+	"Category": "Physics",
+	"CreatedBy": "Epic Games, Inc.",
+	"CreatedByURL": "https://epicgames.com",
+	"DocsURL": "",
+	"MarketplaceURL": "",
+	"SupportURL": "",
+	"CanContainContent": false,
+	"IsBetaVersion": false,
+	"IsExperimentalVersion": true,
+	"Installed": false,
+	"EnabledByDefault": false,
+	"Modules": [
+		{
+			"Name": "CadenceTests",
+			"Type": "UncookedOnly"
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "Cadence",
+			"Enabled": true
+		},
+		{
+			"Name": "CadenceInput",
+			"Enabled": true
+		},
+		{
+			"Name": "EnhancedInput",
+			"Enabled": true
+		}
+	]
+}

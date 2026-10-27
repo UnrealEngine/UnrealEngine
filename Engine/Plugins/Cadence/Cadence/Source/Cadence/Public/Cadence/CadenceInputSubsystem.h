@@ -1,0 +1,419 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "Containers/Map.h"
+#include "Containers/Set.h"
+#include "CoreTypes.h"
+#include "Delegates/Delegate.h"
+#include "Misc/AssertionMacros.h"
+#include "Templates/UniquePtr.h"
+#include "UObject/ObjectKey.h"
+#include "UObject/ObjectPtr.h"
+#include "UObject/WeakObjectPtr.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "Cadence/CadenceNetInput.h"
+#include "CadenceInputActionInstance.h"
+#include "InputAction.h"
+#include "CadenceInputSubsystem.generated.h"
+
+class ACadenceClientManager;
+class APlayerController;
+class APlayerState;
+class UInputAction;
+class APawn;
+class UEnhancedInputComponent;
+
+namespace UE::Cadence
+{
+	/** Frames of history every Cadence ring keeps (state ring, input ring, observed input bodies); the one depth the others derive from and engage validates the solver's rewind history against. */
+	inline constexpr int32 HistoryFrames = 256;
+
+	/** Most entries one action window of an input batch may carry; the replication window is clamped to it. */
+	inline constexpr int32 MaxInputEntriesPerRPC = 128;
+
+	/** Most entries one input batch may carry across all its windows; the sender trims each window's oldest entries to fit, and the receiver rejects a larger batch. */
+	inline constexpr int32 MaxInputEntriesPerBatch = 512;
+
+	/** Ring depth per (source, action): must exceed largest reach-back (resim/rewind window, client->server tick offset, cadence.Input.Delay) plus margin; PUBLIC because bound-check must be derived not coincident (aliasing: stride exactly Capacity frames away lands same slot). */
+	inline constexpr int32 InputRingCapacity = HistoryFrames;
+
+	/** Exclusive bound on how far a received input stamp may lead or lag the server's current frame: half the capacity, so an accepted stale stamp and an accepted future stamp never share a slot. */
+	inline constexpr int64 MaxInputFrameLead = InputRingCapacity / 2;
+
+	/** Cap on distinct UInputActions per source: each allocates full ring, so untrusted client could allocate unbounded; S->C fan-out multiplies junk to every connection; well above any project's per-pawn action count. */
+	inline constexpr int32 MaxInputActionsPerSource = 32;
+
+	/** APlayerState::PlayerId is zero until AGameSession::RegisterPlayer assigns it (ids start at 256), so both 0 and INDEX_NONE mean "not assigned yet". */
+	inline bool IsAssignedPlayerId(int32 PlayerId)
+	{
+		return PlayerId != INDEX_NONE && PlayerId != 0;
+	}
+}
+
+/** How far a read may reach back when requested frame has no entry: chosen per consumer (frame meaning differs per case); getting it wrong stops input reaching sim proxies. */
+enum class ECadenceInputExtrapolation : uint8
+{
+	/** Exact frame only: local player's ring captured every frame, so miss means frame really was idle. */
+	None,
+
+	/** Hold forward within cadence.Input.MaxHeldForwardFrames: valid only where frame and ring keys in same domain (today: server applying client input); ToRingFrame is identity on non-client world, so (requested - found) is staleness. */
+	Bounded,
+
+	/** Hold forward as long as ring holds any entry at or before requested frame, up to the source's heartbeat: frames the server processed without sending an entry were idle; SIM-PROXY policy (remote ring keyed in SERVER domain, so the requested frame is one the server has not reached and (requested - found) is tick offset + fan-out latency, not staleness). */
+	Unbounded,
+};
+
+/** Which machine-side pass an input sink is gathered for: the server applying a remote player, or an observer (sim-proxy forward or resim) applying another player. */
+enum class ECadenceInputPass : uint8
+{
+	Server,
+	Observer,
+};
+
+/** Every Enhanced Input component one player's ring is fired into on this machine. */
+using FCadenceInputSinks = TArray<TWeakObjectPtr<UEnhancedInputComponent>, TInlineAllocator<4>>;
+
+/** How a resim re-fires one player's input. */
+enum class ECadenceReplayInput : uint8
+{
+	/** Local player whose pawn was rewound: recorder replay of records owned by the pawn, a rewound object, the controller or its PlayerState. */
+	LocalFullRecord,
+
+	/** Other local player: recorder replay of records owned by a rewound object, the controller or its PlayerState (covers pushed Verse receivers). */
+	LocalControllerRecord,
+
+	/** Remote player: ring re-fire into its input sinks, the pawn sink only when its pawn was rewound. */
+	RemoteSinks,
+};
+
+/** One player a resim re-fires, resolved at head time; one entry per player keeps the re-fire disjoint. */
+struct FCadenceReplayPlayer
+{
+	TWeakObjectPtr<const APlayerState> Player;
+	ECadenceReplayInput Mode = ECadenceReplayInput::LocalControllerRecord;
+
+	/** The player's pawn when this resim restores it (rewound, or an untracked simulating pawn under a physics rewind); null keeps its bindings out of the re-fire. */
+	TWeakObjectPtr<APawn> RewoundPawn;
+};
+
+/** Reduced, GC-safe snapshot of action's PROCESSED result: value, trigger events, elapsed times gameplay reads; NO UObject refs (unlike FInputActionInstance, whose TObjectPtrs would not be GC-visited and could dangle across mapping-context swap when stored by value in non-UPROPERTY containers); replication unit. */
+struct FCadenceInputEntry
+{
+	FInputActionValue Value;
+
+	/** EVERY trigger event dispatched as bitmask, not single collapsed event (cannot represent same-frame tap; collapsed single event caused Started->Jump to fire nothing because no Triggered binding found); built by OR-ing recorder's delegates, no mapping from internal enum needed, IS the set of fired events, removes bug of no case for StartedTriggeredAndCompleted. */
+	ETriggerEvent TriggerEventMask = ETriggerEvent::None;
+
+	float ElapsedProcessedTime = 0.0f;
+	float ElapsedTriggeredTime = 0.0f;
+};
+
+/** Server: one trigger event of a remote player's input applied at ServerFrame, broadcast after the player's input components fired. */
+DECLARE_MULTICAST_DELEGATE_FiveParams(FCadenceServerInputApplied, APlayerController& /*SourcePC*/, const UInputAction* /*Action*/, ETriggerEvent /*TriggerEvent*/, const FCadenceInputEntry& /*Entry*/, uint64 /*ServerFrame*/);
+
+/** Server-authority input hook: may modify InOutEntry before it is stored, applied and echoed; return false to drop the entry. */
+DECLARE_DELEGATE_RetVal_FourParams(bool, FCadenceValidateServerInput, int32 /*SourcePlayerId*/, const UInputAction* /*Action*/, uint64 /*ServerFrame*/, FCadenceInputEntry& /*InOutEntry*/);
+
+/** Frame-domain mapping a frame driver binds when its model does not key frames by a constant tick offset: a local frame to the server frame its input is stamped with, and back; unbound or false falls back to the tick offset. */
+DECLARE_DELEGATE_RetVal_TwoParams(bool, FCadenceMapLocalToServerFrame, uint64 /*LocalFrame*/, uint64& /*OutServerFrame*/);
+DECLARE_DELEGATE_RetVal_TwoParams(bool, FCadenceMapServerToLocalFrame, uint64 /*ServerFrame*/, uint64& /*OutLocalFrame*/);
+
+/** Enhanced Input apply context for one (PlayerId, pawn): system-owned UEnhancedInputComponent carrying REPLAYED Blueprint bindings (built via UInputDelegateBinding like PawnClientRestart); deliberately no player-input object (dispatch needs FInputActionInstance + bindings, not UPlayerInput); used server-side (remote client) and client-side (ROLE_SimulatedProxy). */
+USTRUCT()
+struct FCadenceApplyContext
+{
+	GENERATED_BODY()
+
+	/** The input source: APlayerState::GetPlayerId (server-assigned, replicated, unique per connected player). */
+	UPROPERTY(Transient)
+	int32 SourcePlayerId = INDEX_NONE;
+
+	/** The pawn these bindings were built for, the second half of the key. Weak on purpose - a possession change must not keep the old pawn alive. */
+	UPROPERTY(Transient)
+	TWeakObjectPtr<APawn> BoundPawn;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UEnhancedInputComponent> InputComponent = nullptr;
+};
+
+/** Per-world frame-indexed Enhanced Input buffer and NETWORK half of Cadence input: per-source (PlayerId, not per-pawn) per-UInputAction ring of PROCESSED result keyed by Cadence frame; division of labour with CadenceInput plugin (records/replays locally); this owns everything crossing machine boundary (C->S send, S->C land+apply+fan-out); PlayerId (int32) not FUniqueNetIdRepl (server-assigned, replicated, no online subsystem, unique per PIE client); three feed directions (local capture, C->S ingest, S->C ingest); GC-safe entries safe across mapping-context swaps. */
+UCLASS(MinimalAPI)
+class UCadenceInputSubsystem : public UWorldSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	//~ Begin USubsystem / UWorldSubsystem interface
+	CADENCE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	CADENCE_API virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
+	CADENCE_API virtual void Deinitialize() override;
+	//~ End interface
+
+	static CADENCE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+
+	/** LOCAL CAPTURE + C->S SEND for every locally controlled player: driven once per sub-tick AFTER World->Tick (load-bearing: recorder fills record from firing pass INSIDE tick); nothing in same frame needs ring (gameplay driven by real delegates, ring for later send/resim/echo); runs any world with local players, not only client (listen-server host needs input in ring for S->C fan-out); IDLE FRAMES WRITTEN TOO (gap means "keep last value" until MaxHeldForwardFrames, explicit idle entry makes release stop pawn). */
+	CADENCE_API void CaptureAndSendLocalInput(uint64 CadenceFrame);
+
+	/** cadence.Input.Enable: the main gate for capture, replication, apply and resim re-fire. */
+	static CADENCE_API bool IsInputEnabled();
+
+	/** Whether PS is a player whose input Cadence carries: registered (assigned PlayerId) and not an AI bot. */
+	static CADENCE_API bool IsInputSourcePlayer(const APlayerState* PS);
+
+	/** Whether Cadence sends this local player's input to the server, frame-stamped; a feature with its own input replication must not also send it while this holds. */
+	CADENCE_API bool SendsInputFor(const APlayerController* PC) const;
+
+	/** Store processed result at given sim frame, overwrite ring slot, advance newest-frame marker; GT only; called by capture, C->S ingest, S->C ingest; Frame in ring's OWN domain (local for local player, server for remote); use ToRingFrame to convert local frame, never pass raw local frame for remote source. */
+	CADENCE_API void IngestEntry(int32 SourcePlayerId, uint64 Frame, const UInputAction* Action, const FCadenceInputEntry& Entry);
+
+	/** SERVER: make an untrusted C->S entry safe to store: false (drop) on non-finite values or implausible elapsed times; otherwise forces the action asset's value type, clamps the value per type and masks unknown event bits. */
+	static CADENCE_API bool SanitizeReceivedInput(const UInputAction& Action, FCadenceNetInputEntry& InOutEntry);
+
+	/** SERVER: land a sanitised C->S entry at the server frame the client stamped; the validation hook runs first, and a stamp at or before the source's last applied frame is rejected (its unapplied edges are carried once to the next applied frame). */
+	static CADENCE_API void IngestReplicatedServerInput(APlayerController* PC, const UObject* Action, uint64 ServerFrame, const FCadenceNetInputEntry& NetEntry);
+
+	/** CLIENT: land replicated S->C entry (the owner's applied echo or another player's applied input for sim-proxy); routes by SourcePlayerId; source identity as PlayerId not PlayerController (client has no remote PC for other players). */
+	static CADENCE_API void IngestReplicatedClientInput(UWorld* World, int32 SourcePlayerId, const UObject* Action, uint64 ServerFrame, const FCadenceNetInputEntry& NetEntry);
+
+	/** CLIENT: the server has processed SourcePlayerId's input up to NewestProcessedServerFrame; a remote frame at or before it with no entry was idle. */
+	static CADENCE_API void IngestReplicatedInputHeartbeat(UWorld* World, int32 SourcePlayerId, uint64 NewestProcessedServerFrame);
+
+	/** Buffered result or nullptr if slot doesn't hold Frame (idle/not-yet-captured/evicted); frame-exact public read-API for proxy physics sim / Verse consumer; GT only; Frame in ring's own domain, pass ToRingFrame(SourcePlayerId, LocalFrame) not raw local frame. */
+	CADENCE_API const FCadenceInputEntry* ReadEntry(int32 SourcePlayerId, uint64 Frame, const UInputAction* Action) const;
+
+	/** NEWEST-landed result or nullptr; OutFrame receives returned entry's frame; GT only; NOT replay-safe: newest overall can be later than simulated frame, resim using it would consume future info, use ReadNewestEntryAtOrBefore for resim. */
+	CADENCE_API const FCadenceInputEntry* ReadNewestEntry(int32 SourcePlayerId, const UInputAction* Action, uint64& OutFrame) const;
+
+	/** Newest result at frame <= Frame or nullptr; OutFrame receives entry's source frame (staleness = Frame - OutFrame); GT only; replay-safe (bound prevents consuming input server applied AFTER F). */
+	CADENCE_API const FCadenceInputEntry* ReadNewestEntryAtOrBefore(int32 SourcePlayerId, uint64 Frame, const UInputAction* Action, uint64& OutFrame) const;
+
+	/** Server-side apply: for each remote player, resolve what is applied at CadenceFrame once per action (exact entry, else held LEVEL, plus carried late edges), fire it into the player's input sinks, then fan the APPLIED record plus a per-source heartbeat out S->C (gated cadence.Input.ReplicateToSimProxies); authority only, GT only. */
+	CADENCE_API void FireServerInputForFrame(uint64 CadenceFrame);
+
+	/** Client-side proxy apply (S->C): fire every other player's replicated input into its input sinks; reads the exact entry if arrived else holds the newest LEVEL forward; driven once per sub-tick (pre-physics), NM_Client only, GT only. */
+	CADENCE_API void FireSimProxyInputForFrame(uint64 ClientFrame);
+
+	/** RESIM apply for one player per its Mode: local players replay the recorder (filtered, see ECadenceReplayInput), remote players re-fire from the ring into their sinks with the forward policy; GT only. */
+	CADENCE_API void FireResimInputForPlayer(const FCadenceReplayPlayer& ReplayPlayer, uint64 LocalFrame, TConstArrayView<UObject*> ReplayObjects);
+
+	/** Every component PS's ring is fired into on this machine: the pawn apply context when bIncludePawn and the pawn is remote (server: not locally controlled; observer: ROLE_SimulatedProxy), server only the controller's off-stack components, then PS's input receivers. */
+	CADENCE_API void GatherInputSinks(const APlayerState& PS, ECadenceInputPass Pass, bool bIncludePawn, FCadenceInputSinks& OutSinks);
+
+	/** A player's INPUT RECEIVERS: Enhanced Input components PS owns that no input stack holds; every machine that does not process that player's input locally gets it fired into them from the ring, so an input-driven thing (e.g. a possessed Verse entity) needs no pawn to be driven on the server and predicted on observers. */
+	static CADENCE_API void GatherInputReceivers(const APlayerState* PS, FCadenceInputSinks& OutReceivers);
+
+	/** Client-side S->C ingest; ServerFrame is the server frame the entry was applied at; local player's echo -> reconcile against the recorded prediction (gated cadence.Input.ReconcileAutonomous); other player's input lands in ring keyed by ServerFrame AS-IS, conversion deferred to read time (see ToRingFrame); GT only. */
+	CADENCE_API void OnClientReceivedInput(int32 SourcePlayerId, uint64 ServerFrame, const UInputAction* Action, const FCadenceInputEntry& Entry);
+
+	/** Client-side heartbeat ingest: advance SourcePlayerId's newest processed server frame and check what the forward apply predicted for the frames it newly declares idle; GT only. */
+	CADENCE_API void OnClientReceivedHeartbeat(int32 SourcePlayerId, uint64 NewestProcessedServerFrame);
+
+	/** Project hook for server-side input authority, consulted by ValidateServerInput for every C->S entry before it is stored. */
+	FCadenceValidateServerInput ValidateServerInputHook;
+
+	/** Bound by the variable frame driver: its frames map to physics steps through each frame's recorded stamp. */
+	FCadenceMapLocalToServerFrame MapLocalToServerFrameHook;
+	FCadenceMapServerToLocalFrame MapServerToLocalFrameHook;
+
+	/** For input consumers that bind no Enhanced Input component, such as Verse input on the server. */
+	FCadenceServerInputApplied OnServerInputApplied;
+
+	/** Log this world's diagnostic counters (cadence.Input.DumpState) and reset them. */
+	CADENCE_API void DumpAndResetDiagnosticCounters();
+
+	/** SERVER: apply Action's input from remote players and ask clients to send it, for a consumer that binds no input component the server fires (OnServerInputApplied); actions bound on a player's input sinks are subscribed automatically. */
+	CADENCE_API void AddServerInputSubscription(const UInputAction* Action, ETriggerEvent TriggerEventMask);
+
+	/** Server: push the subscription set to every connection on the next applied frame, e.g. because a connection's manager just joined. */
+	void MarkServerInputSubscriptionsDirty()
+	{
+		bServerInputSubscriptionsDirty = true;
+	}
+
+	/** Server: count one fanned-out batch, sent to one connection. */
+	CADENCE_API void RecordFanOutSent(const FCadenceNetInputBatch& Batch);
+
+	/** Replication counters, reset by cadence.Input.DumpState. */
+	FCadenceInputNetStats NetStats;
+
+	/** Map LOCAL sim frame to ring key for SourcePlayerId (every ring read/write goes through this): LOCAL player ring keyed by LOCAL frame; REMOTE ring keyed by SERVER frame (immutable wire stamp, same on every machine); remote entries NOT converted at ingest (would bake the moving tick offset into a permanent key); RULE: never persist frame derived from tick offset. */
+	CADENCE_API uint64 ToRingFrame(int32 SourcePlayerId, uint64 LocalFrame) const;
+
+protected:
+	/** Server-authority check for one received entry, run once at ingest so apply, fan-out and owner echo all see its result; may modify InOutEntry; false drops the entry; default runs ValidateServerInputHook, then cadence.Debug.ForceInputCorrection. */
+	CADENCE_API virtual bool ValidateServerInput(int32 SourcePlayerId, const UInputAction* Action, uint64 Frame, FCadenceInputEntry& InOutEntry) const;
+
+private:
+	/** One ring slot: the sim frame it holds (Max = empty) plus the entry for that frame. */
+	struct FFrameEntry
+	{
+		uint64 Frame = TNumericLimits<uint64>::Max();
+		FCadenceInputEntry Entry;
+
+		/** Server applied slots only: late edges already carried out of this frame, so a re-sent late entry carries them once. */
+		ETriggerEvent CarriedLateEdges = ETriggerEvent::None;
+	};
+
+	/** Per action: a ring indexed by (Frame % Slots.Num()); sized so a resim re-read never evicts a live frame. */
+	struct FActionRing
+	{
+		TArray<FFrameEntry> Slots;
+
+		/** What was applied at each frame: client, the forward sim-proxy apply's prediction (compared when the real entry lands); server, the authoritative applied input (the fan-out source). */
+		TArray<FFrameEntry> AppliedSlots;
+
+		/** Highest frame ever ingested into this ring (Max = none). */
+		uint64 NewestFrame = TNumericLimits<uint64>::Max();
+
+		/** Server: edges that arrived after their frame was applied, fired with the next applied frame. */
+		ETriggerEvent PendingLateEdges = ETriggerEvent::None;
+	};
+
+	/** Per source: UInputAction -> its ring. */
+	struct FSourceBuffer
+	{
+		TMap<TObjectKey<const UInputAction>, FActionRing> Actions;
+
+		/** Server: the newest frame this source's input was applied at (Max = none); C->S stamps at or before it are late. */
+		uint64 LastAppliedFrame = TNumericLimits<uint64>::Max();
+
+		/** Client, remote sources: the server's newest processed frame for this source (Max = unknown); server-frame domain, as the ring. */
+		uint64 NewestProcessedServerFrame = TNumericLimits<uint64>::Max();
+
+		/** Set once source's player seen in AGameStateBase::PlayerArray: prune condition is present-then-absent not absent (input can arrive before APlayerState replicates, absence alone discards joining player's first frames); see PruneDepartedSourceBuffers. */
+		bool bSeenConnected = false;
+
+		/** Set once the action cap refusal was logged for this source. */
+		bool bLoggedActionCap = false;
+	};
+
+	/** Ring for (SourcePlayerId, Action), allocate on first use; NULL when source already holds MaxInputActionsPerSource distinct actions and Action not one of them (untrusted sender cannot allocate unbounded); existing actions always served. */
+	FActionRing* FindOrAddRing(int32 SourcePlayerId, const UInputAction* Action);
+	const FActionRing* FindRing(int32 SourcePlayerId, const UInputAction* Action) const;
+
+	/** Whether SourcePlayerId belongs to player local to THIS machine (decides ring key domain): tested against every local PC not first (split-screen); an unassigned id counts as local. */
+	bool IsLocalSourcePlayerId(int32 SourcePlayerId) const;
+
+	/** The local controller whose PlayerState carries SourcePlayerId, or nullptr. */
+	APlayerController* FindLocalController(int32 SourcePlayerId) const;
+
+	/** THE input-selection policy (forward apply AND resim replay): 1. the REAL entry for the frame; 2. unless Extrapolation is None, the LEVEL of the newest real entry at or before (value + Triggered/Ongoing; idle when that frame ended the action; never edges), idle past an Unbounded source's heartbeat; 3. else false (idle); OutSourceFrame shows staleness. */
+	bool ResolveInputForFrame(int32 SourcePlayerId, uint64 LocalFrame, const UInputAction* Action,
+		ECadenceInputExtrapolation Extrapolation, FCadenceInputEntry& OutEntry, uint64& OutSourceFrame, bool bDecayHeld = false, float* OutDecayScale = nullptr) const;
+
+	/** The local frame that stamped ServerFrame: the driver's mapping hook, else the tick offset; false while neither knows or the frame precedes the stream. */
+	bool MapServerToLocalFrame(uint64 ServerFrame, uint64& OutLocalFrame) const;
+
+	/** Buffers per input source (APlayerState::GetPlayerId). A disconnected player's buffer is dropped in Deinitialize. */
+	TMap<int32, FSourceBuffer> SourceBuffers;
+
+	void PruneApplyContexts();
+
+	void PruneDepartedSourceBuffers();
+
+	TSet<int32> LivePlayerIdScratch;
+
+	/** What apply pass needs from context, resolved by VALUE (deliberately not reference/pointer): FireBuffered executes Blueprint that can grow/swap-remove container; weak not raw (handler can destroy pawn, every iteration re-checks not trusted pointer). */
+	struct FApplyTarget
+	{
+		TWeakObjectPtr<UEnhancedInputComponent> InputComponent;
+
+		bool IsUsable() const
+		{
+			return InputComponent.IsValid();
+		}
+	};
+
+	FApplyTarget ResolveApplyTarget(int32 SourcePlayerId, APawn* Pawn);
+	void RebuildApplyContext(FCadenceApplyContext& Context, APawn* Pawn);
+
+	/** Dispatch a buffered entry: execute, in Enhanced Input's event order, every binding (snapshotted before any executes) whose trigger event is in the MASK; returns binding count; manual analogue of EvaluateInputComponentDelegates (server/observer has no hardware key state). */
+	int32 FireBuffered(UEnhancedInputComponent* EIC, const UInputAction* Action, const FCadenceInputEntry& Entry);
+
+	/** The one reusable dispatch instance for Action (constructing one duplicates the action's triggers and modifiers); heap-stable, so a handler holding the reference survives a nested dispatch adding another. */
+	FCadenceInputActionInstance& GetDispatchInstance(const UInputAction* Action);
+
+	TMap<TObjectKey<const UInputAction>, TUniquePtr<FCadenceInputActionInstance>> DispatchInstances;
+
+	void GatherSourceActions(int32 SourcePlayerId, TArray<const UInputAction*>& OutActions) const;
+
+	/** Weak snapshot of the GameState's PlayerArray: dispatched handlers may add or remove player states. */
+	void SnapshotPlayerStates(TArray<TWeakObjectPtr<APlayerState>>& OutStates) const;
+
+	void CaptureAndSendForController(APlayerController* PC, uint64 CadenceFrame);
+
+	/** The manager that carries PC's input to the server and the tick offset to stamp it with, or nullptr when Cadence does not send it; the single send gate SendsInputFor reports. */
+	ACadenceClientManager* ResolveInputSendChannel(const APlayerController* PC, int32& OutTickOffset) const;
+
+	/** The server frame LocalFrame was first sent with, assigned on first use from the mapping hook or TickOffset; every re-send carries the same stamp, so a tick-offset snap cannot move already-sent frames; false while the frame cannot be stamped yet. */
+	bool GetOrAssignWireStamp(uint64 LocalFrame, int32 TickOffset, uint64& OutStamp);
+
+	/** The local frame first sent stamped ServerFrame, tried at GuessLocalFrame first; unset when no stamp in the ring matches. */
+	TOptional<uint64> FindLocalFrameForWireStamp(uint64 ServerFrame, uint64 GuessLocalFrame) const;
+
+	/** One slot per local frame (ring, keyed LocalFrame % capacity); shared by every local player, who all stamp with the same world offset. */
+	struct FWireStamp
+	{
+		uint64 LocalFrame = TNumericLimits<uint64>::Max();
+		uint64 ServerFrame = 0;
+	};
+	TArray<FWireStamp> WireStamps;
+
+	/** Server ingest after sanitisation: validation hook, late-stamp rejection with edge carry, ring write. */
+	void IngestServerEntry(int32 SourcePlayerId, uint64 ServerFrame, const UInputAction* Action, FCadenceInputEntry Entry);
+
+	/** Server: a late entry's edges that its applied frame did not fire become pending for the next applied frame, once, within cadence.Input.MaxHeldForwardFrames. */
+	void CarryLateEdges(int32 SourcePlayerId, uint64 ServerFrame, const UInputAction* Action, const FCadenceInputEntry& Entry);
+
+	/** Server: resolve and record what SourcePlayerId applies at ServerFrame for every action in its ring. */
+	void ResolveServerAppliedInput(int32 SourcePlayerId, uint64 ServerFrame);
+
+	/** Server: the applied entry for (SourcePlayerId, Action) at ServerFrame, or nullptr. */
+	const FCadenceInputEntry* FindAppliedEntry(int32 SourcePlayerId, uint64 ServerFrame, const UInputAction* Action) const;
+
+	/** Server: send every source's recent applied input (windows with activity) and every source's newest processed frame to all connections. */
+	void FanOutServerInput(uint64 ServerFrame);
+
+	/** Broadcast OnServerInputApplied with every action's applied input of SourcePlayerId at ServerFrame. */
+	void BroadcastServerAppliedInput(APlayerController& SourcePC, int32 SourcePlayerId, uint64 ServerFrame);
+
+	/** Fire another player's input for LocalFrame through every action bound on Component, holding the newest level forward (Unbounded); bRecordApplied (forward pass only) remembers what fired so a later real entry can reveal a misprediction; Tag names the path in the log. */
+	void ApplyRemoteInputToComponent(int32 SourcePlayerId, uint64 LocalFrame, const TWeakObjectPtr<UEnhancedInputComponent>& Component, TArray<const UInputAction*>& BoundActionsScratch, const TCHAR* Tag, bool bLog, bool bRecordApplied);
+
+	/** Client: the real (or heartbeat-implied idle) entry for another player at ServerFrame is known; if the forward apply fired a different LEVEL at that frame, queue a resim of what that player drives from there. */
+	void CheckRemoteInputMispredict(int32 SourcePlayerId, uint64 ServerFrame, const UInputAction* Action, const FCadenceInputEntry& Entry);
+
+	/** Client: the server applied Entry for the local player LocalPC at ServerFrame; on a level mismatch patch the recorder's frame with the server value and queue a resim from there. */
+	void ReconcileOwnerEcho(APlayerController* LocalPC, int32 SourcePlayerId, uint64 ServerFrame, const UInputAction* Action, const FCadenceInputEntry& Entry);
+
+	/** Server: fire SourcePlayerId's applied input at CadenceFrame through every action bound on Component; weak because a fired handler can destroy it. */
+	void ApplyServerInputToComponent(int32 SourcePlayerId, uint64 CadenceFrame, const TWeakObjectPtr<UEnhancedInputComponent>& Component, TArray<const UInputAction*>& BoundActionsScratch, bool bLog);
+
+	/** Distinct actions bound on Component, snapshotted: dispatch runs Blueprint that may call BindAction/ClearBindingsForObject; distinct because action with several bindings for same event read+fired once not per binding. */
+	static void GatherBoundActions(const UEnhancedInputComponent* Component, TArray<const UInputAction*>& OutActions);
+
+	/** Per-(source, pawn) Enhanced Input apply contexts (server: remote pawns; client: sim-proxy pawns). */
+	UPROPERTY(Transient)
+	TArray<FCadenceApplyContext> ApplyContexts;
+
+	/** Server: every action this world applies from remote players, and the events wanted; pushed to every connection's subscription array each frame, so a connection that joins later catches up. */
+	TMap<TObjectKey<const UInputAction>, ETriggerEvent> ServerInputSubscriptions;
+	bool bServerInputSubscriptionsDirty = false;
+
+	/** Client: actions whose active input was not sent because the server does not subscribe to them, logged once each. */
+	TSet<TObjectKey<const UInputAction>> LoggedUnsubscribedActions;
+
+	void SyncServerInputSubscriptions();
+
+	/** Bytes Batch takes on the wire without RPC overhead, when cadence.Input.MeasureBandwidth is set; else 0. */
+	static uint64 MeasurePayloadBytes(const FCadenceNetInputBatch& Batch);
+
+	/** Events that are otherwise silent, counted per world since the last cadence.Input.DumpState; mutable because const input resolution counts too. */
+	mutable int32 DiagHeldForwardDropped = 0;
+	int32 DiagStarvedServerFrames = 0;
+	int32 DiagReconcileOutOfWindow = 0;
+	int32 DiagPrunedSources = 0;
+};

@@ -1,0 +1,178 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Cadence/CadenceStateCacheSubsystem.h"
+#include "Entity.h"
+#include "MeshEntityComponent.h"
+#include "PhysicsEngine/BodyInstance.h"
+#include "PossessableComponent.h"
+#include "RigidBodyComponent.h"
+#include "TransformEntityComponent.h"
+#include "UObject/WeakObjectPtr.h"
+
+class APlayerState;
+
+namespace UE::CadenceSceneGraph
+{
+	/** The APlayerState of the player possessing Possessable's entity on this machine, or null when no player possesses it (or its player state has not replicated yet). */
+	const APlayerState* ResolvePossessingPlayer(const verse::possessable_component* Possessable);
+}
+
+/** ICadenceStateSource over a SceneGraph entity's transform_component. Caches the LOCAL transform, the space transform_component replicates in, so neither the compare nor a restore needs parent maths; transform only, velocity is not part of an entity's state. */
+class FCadenceEntityTransformStateSource : public ICadenceStateSource
+{
+public:
+	FCadenceEntityTransformStateSource(verse::transform_component* InTransform, verse::possessable_component* InPossessable)
+		: Transform(InTransform)
+		, Possessable(InPossessable)
+	{
+	}
+
+	virtual bool ReadState_GameThread(FCadenceBodyState& OutState) const override
+	{
+		const verse::transform_component* TransformComponent = Transform.Get();
+		if (TransformComponent == nullptr)
+		{
+			return false;
+		}
+		const FTransform Local = TransformComponent->GetLocalFTransform();
+		OutState.X = Local.GetLocation();
+		OutState.R = Local.GetRotation();
+		OutState.V = FVector::ZeroVector;
+		OutState.W = FVector::ZeroVector;
+		OutState.bSleeping = false;
+		return true;
+	}
+
+	/** Keeps the current scale: only translation and rotation are cached and compared. */
+	virtual bool RestoreState_GameThread(const FCadenceBodyState& State) override
+	{
+		verse::transform_component* TransformComponent = Transform.Get();
+		if (TransformComponent == nullptr)
+		{
+			return false;
+		}
+		FTransform Local = TransformComponent->GetLocalFTransform();
+		Local.SetLocation(State.X);
+		Local.SetRotation(State.R);
+		TransformComponent->SetLocalFTransform(Local);
+		return true;
+	}
+
+	virtual bool IsValid_GameThread() const override
+	{
+		return Transform.IsValid();
+	}
+
+	virtual ECadenceStateFields GetComparedFields() const override
+	{
+		return ECadenceStateFields::TransformOnly;
+	}
+
+	virtual int32 GetAttachmentDepth_GameThread() const override
+	{
+		int32 Depth = 0;
+		const verse::transform_component* TransformComponent = Transform.Get();
+		const verse::entity* Current = TransformComponent ? TransformComponent->GetEntity() : nullptr;
+		/** A corrupt hierarchy must not hang the rewind. */
+		while (Current != nullptr && Depth <= 64)
+		{
+			Current = Current->GetParentNative();
+			if (Current != nullptr)
+			{
+				++Depth;
+			}
+		}
+		return Depth;
+	}
+
+	virtual const APlayerState* GetDrivingPlayer_GameThread() const override
+	{
+		return UE::CadenceSceneGraph::ResolvePossessingPlayer(Possessable.Get());
+	}
+
+	virtual bool GetVisualTransform_GameThread(FTransform& OutWorld) const override
+	{
+		const verse::transform_component* TransformComponent = Transform.Get();
+		if (TransformComponent == nullptr)
+		{
+			return false;
+		}
+		OutWorld = TransformComponent->GetGlobalFTransform();
+		return true;
+	}
+
+	/** The entity's own mesh only: child entities draw from their own transforms and are not offset. */
+	virtual void SetVisualOffset_GameThread(const FVector* Translation, const FQuat* Rotation) override
+	{
+		const verse::transform_component* TransformComponent = Transform.Get();
+		const verse::entity* Entity = TransformComponent ? TransformComponent->GetEntity() : nullptr;
+		verse::mesh_component* Mesh = Entity ? Entity->GetComponentByType<verse::mesh_component>() : nullptr;
+		if (Mesh == nullptr)
+		{
+			return;
+		}
+		if (Translation != nullptr && Rotation != nullptr)
+		{
+			Mesh->SetRenderOffset(*Translation, *Rotation);
+		}
+		else
+		{
+			Mesh->ClearRenderOffset();
+		}
+	}
+
+	virtual void GetPhysicsBodies_GameThread(TArray<FBodyInstance*>& OutBodies) const override
+	{
+		verse::mesh_component* Mesh = nullptr;
+		if (FBodyInstance* Body = FindBodyInScene(Mesh))
+		{
+			OutBodies.AddUnique(Body);
+		}
+	}
+
+	/** The entity's own push runs in the PhysicsTransformUpdate graph, which a replayed frame never runs. */
+	virtual int32 PushPhysicsBodies_GameThread() override
+	{
+		verse::mesh_component* Mesh = nullptr;
+		FBodyInstance* Body = FindBodyInScene(Mesh);
+		if (Body == nullptr)
+		{
+			return 0;
+		}
+
+		/** SetTransform first so the rigid body's pose cache matches the body; it skips an unchanged pose, which the direct push then forces. */
+		const FTransform Pose = Mesh->GetTransform();
+		Mesh->GetRigidBody()->SetTransform(Pose);
+		Body->SetBodyTransform(Pose, Body->IsInstanceSimulatingPhysics() ? ETeleportType::ResetPhysics : ETeleportType::None);
+		return 1;
+	}
+
+	virtual FString GetDebugName() const override
+	{
+		const verse::transform_component* TransformComponent = Transform.Get();
+		return GetNameSafe(TransformComponent ? TransformComponent->GetEntity() : nullptr);
+	}
+
+private:
+	/** The entity's own mesh body only: child entities with bodies are not tracked through this source. */
+	FBodyInstance* FindBodyInScene(verse::mesh_component*& OutMesh) const
+	{
+		const verse::transform_component* TransformComponent = Transform.Get();
+		const verse::entity* Entity = TransformComponent ? TransformComponent->GetEntity() : nullptr;
+		OutMesh = Entity ? Entity->GetComponentByType<verse::mesh_component>() : nullptr;
+		/** In scene before GetRigidBody, which ensures when the mesh has no body yet. */
+		verse::rigid_body* RigidBody = (OutMesh != nullptr && OutMesh->IsInScene().IsSet()) ? OutMesh->GetRigidBody().Get() : nullptr;
+		if (RigidBody == nullptr || !RigidBody->IsInScene())
+		{
+			return nullptr;
+		}
+
+		FBodyInstance* Body = static_cast<const IPhysicsBodyInstanceOwner*>(RigidBody)->GetBodyInstance();
+		return (Body != nullptr && Body->IsValidBodyInstance()) ? Body : nullptr;
+	}
+
+	TWeakObjectPtr<verse::transform_component> Transform;
+	TWeakObjectPtr<verse::possessable_component> Possessable;
+};

@@ -1,0 +1,101 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/** cadence.Test.HasDynamicsTier: one switch that sets every CVar of a networked physics test setup, from stock async physics up to full Cadence resimulation. */
+
+#include "CadenceLog.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/DelayedAutoRegister.h"
+
+namespace UE::Cadence::Private
+{
+	static constexpr int32 NumHasDynamicsTiers = 6;
+
+	struct FHasDynamicsTierCVar
+	{
+		const TCHAR* Name;
+		const TCHAR* Values[NumHasDynamicsTiers];
+
+		/** Owned by a change that may not be in this build; skipped without a warning when missing. */
+		bool bOptional;
+
+		/** Set at console priority, so CadenceSceneGraph's SetByCode sync of the Verse-side CVars to cadence.Enable cannot undo it. */
+		bool bOutrankCadenceSync = false;
+	};
+
+	/** Columns are tiers 1-6: stock async physics, blocking async physics pacing, fixed tick, fixed tick with Cadence input, full Cadence resimulation, variable frame over blocking async physics pacing. */
+	static const FHasDynamicsTierCVar HasDynamicsTierCVars[] =
+	{
+		{ TEXT("cadence.Enable"),                              { TEXT("0"), TEXT("0"),  TEXT("1"), TEXT("1"), TEXT("1"), TEXT("1") },  false },
+		{ TEXT("cadence.FrameModel"),                          { TEXT("0"), TEXT("0"),  TEXT("0"), TEXT("0"), TEXT("0"), TEXT("1") },  false },
+		{ TEXT("cadence.Input.Enable"),                        { TEXT("0"), TEXT("0"),  TEXT("0"), TEXT("1"), TEXT("1"), TEXT("1") },  false },
+		{ TEXT("cadence.Input.FilterBySubscription"),          { TEXT("1"), TEXT("1"),  TEXT("1"), TEXT("0"), TEXT("0"), TEXT("0") },  false },
+		{ TEXT("cadence.StateReplication.Enable"),             { TEXT("0"), TEXT("0"),  TEXT("0"), TEXT("0"), TEXT("1"), TEXT("1") },  false },
+		{ TEXT("cadence.PhysicsResim.DriveFromGameThread"),    { TEXT("0"), TEXT("0"),  TEXT("0"), TEXT("0"), TEXT("1"), TEXT("0") },  false },
+		{ TEXT("cadence.GTResim.Enable"),                      { TEXT("0"), TEXT("0"),  TEXT("0"), TEXT("0"), TEXT("1"), TEXT("1") },  false },
+		{ TEXT("cadence.Resim.MarshalGameThreadWrites"),       { TEXT("0"), TEXT("0"),  TEXT("0"), TEXT("0"), TEXT("1"), TEXT("0") },  false },
+		{ TEXT("cadence.Resim.AlwaysStepPhysics"),             { TEXT("0"), TEXT("0"),  TEXT("0"), TEXT("0"), TEXT("1"), TEXT("0") },  false },
+		{ TEXT("p.AsyncPhysicsBlockMode"),                     { TEXT("0"), TEXT("1"),  TEXT("0"), TEXT("0"), TEXT("0"), TEXT("1") },  false },
+		{ TEXT("p.AsyncInterpolationMultiplier"),              { TEXT("2"), TEXT("1"),  TEXT("2"), TEXT("2"), TEXT("2"), TEXT("1") },  false },
+		{ TEXT("p.Resim.RewindBeforeAdvance"),                 { TEXT("1"), TEXT("0"),  TEXT("1"), TEXT("1"), TEXT("1"), TEXT("0") },  false },
+		{ TEXT("p.Resim.OnlyRewindIsNotBlockingIfLastStep"),   { TEXT("0"), TEXT("1"),  TEXT("0"), TEXT("0"), TEXT("0"), TEXT("1") },  false },
+		{ TEXT("p.Resim.ResimulateOnSpecifiedStep"),           { TEXT("1"), TEXT("-1"), TEXT("1"), TEXT("1"), TEXT("1"), TEXT("-1") }, false },
+		{ TEXT("p.Resim.GuardFromPerformanceCollapse"),        { TEXT("1"), TEXT("0"),  TEXT("1"), TEXT("1"), TEXT("1"), TEXT("0") },  false },
+		{ TEXT("VerseInput.RaiseInputsOnServerFrame"),         { TEXT("1"), TEXT("1"),  TEXT("1"), TEXT("1"), TEXT("1"), TEXT("1") },  true },
+		/** Without it every client is sent every player's input_events, cannot resolve the others' and stalls its Predicts payload queue. */
+		{ TEXT("VerseInput.InputEventsOwnerRelevancy"),        { TEXT("1"), TEXT("1"),  TEXT("1"), TEXT("1"), TEXT("1"), TEXT("1") },  true, true },
+	};
+
+	static void ApplyHasDynamicsTier(int32 Tier)
+	{
+		if (Tier < 1 || Tier > NumHasDynamicsTiers)
+		{
+			UE_CLOGF(Tier != 0, LogCadence, Warning, "cadence.Test.HasDynamicsTier %d does not exist; the tiers are 1 to %d, 0 touches nothing.", Tier, NumHasDynamicsTiers);
+			return;
+		}
+
+		FString Applied;
+		for (const FHasDynamicsTierCVar& Entry : HasDynamicsTierCVars)
+		{
+			IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(Entry.Name);
+			if (CVar == nullptr)
+			{
+				if (!Entry.bOptional)
+				{
+					UE_CADENCE_LOG(Warning, "cadence.Test.HasDynamicsTier %d: %ls does not exist in this build and was not set.", Tier, Entry.Name);
+				}
+				continue;
+			}
+
+			/** SetByCode outranks ini and hotfix values, while a later console command can still override a single CVar. */
+			CVar->Set(Entry.Values[Tier - 1], Entry.bOutrankCadenceSync ? ECVF_SetByConsole : ECVF_SetByCode);
+			Applied += FString::Printf(TEXT(" %s=%s"), Entry.Name, *CVar->GetString());
+		}
+
+		UE_CADENCE_LOG(Log, "cadence.Test.HasDynamicsTier %d applied:%ls", Tier, *Applied);
+	}
+
+	static TAutoConsoleVariable<int32> CVarCadenceTestHasDynamicsTier(
+		TEXT("cadence.Test.HasDynamicsTier"),
+		0,
+		TEXT("Sets every CVar of one networked physics test setup, for comparing <predicts> has_dynamics calls across setups.\n")
+		TEXT("Set the same tier on the server and every client. 0 = touch nothing.\n")
+		TEXT("1 = stock async interpolated physics, Cadence off.\n")
+		TEXT("2 = blocking async physics pacing (p.AsyncPhysicsBlockMode 1, one-step interpolation look-behind), Cadence off.\n")
+		TEXT("3 = Cadence fixed tick with FixedSync physics, no Cadence input, stock physics resim from recorded push data.\n")
+		TEXT("4 = tier 3 plus frame-stamped Cadence input (needs UCadencePlayerInput).\n")
+		TEXT("5 = tier 4 plus the game-thread rewind and replay of tracked objects and <predicts> vars, interleaved with the physics resim.\n")
+		TEXT("6 = tier 2 physics plus Cadence's variable frame: per-frame prediction of tracked objects and <predicts> vars, stamped with the physics frame,\n")
+		TEXT("    replayed with the recorded dts and the local input (needs UCadencePlayerInput); physics resimulates on its own. Cadence input carries every\n")
+		TEXT("    player's input by physics step to the server and to every client, so possessed_input_component handlers predict sim proxies, with held input decaying in a resim."),
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
+		{
+			ApplyHasDynamicsTier(Variable->GetInt());
+		}),
+		ECVF_Default);
+
+	/** A tier set from an ini can be applied before the CVars it sets exist, so apply it again once the engine is up. */
+	static FDelayedAutoRegisterHelper ApplyHasDynamicsTierAfterEngineInit(EDelayedRegisterRunPhase::EndOfEngineInit, []()
+	{
+		ApplyHasDynamicsTier(CVarCadenceTestHasDynamicsTier.GetValueOnGameThread());
+	});
+}
