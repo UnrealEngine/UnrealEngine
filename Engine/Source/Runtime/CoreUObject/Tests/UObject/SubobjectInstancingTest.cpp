@@ -3497,6 +3497,29 @@ namespace SubobjectInstancingTest::Private
 			CHECK(InstanceGraph.InstancePropertyValue(nullptr, ForeignTemplate, OwnerObject, EInstancePropertyValueFlags::None) == ForeignTemplate);
 		}
 
+		// One file per entity stores parts of one authored graph in packages of their own. An owner and a template under the same
+		// default object belong to that graph whatever packages they are saved in, so the template is not foreign either, even
+		// though the owner shares a package with neither the template nor the root.
+		SECTION("Uninstanced reference to a subobject archetype in an external package under the same outermost object")
+		{
+			UObject* GraphRoot = NewTestClass<UClass>(USubobjectInstancingTestObject::StaticClass())->GetDefaultObject();
+			USubobjectInstancingTestOuterObject* OwnerObject = NewObject<USubobjectInstancingTestOuterObject>(GraphRoot, InstancingTestClass, NAME_None, RF_Public);
+			OwnerObject->SetExternalPackage(NewTestPackage());
+			UObject* ExternalTemplate = NewObject<USubobjectInstancingTestObject>(GraphRoot, TEXT("ExternalTemplate"), RF_Public | RF_ArchetypeObject);
+			ExternalTemplate->SetExternalPackage(NewTestPackage());
+
+			REQUIRE(ExternalTemplate->IsTemplateForSubobjects());
+			REQUIRE(ExternalTemplate->GetPackage() != OwnerObject->GetPackage());
+			REQUIRE(GraphRoot->GetPackage() != OwnerObject->GetPackage());
+			REQUIRE(ExternalTemplate->GetOutermostObject() == OwnerObject->GetOutermostObject());
+
+			FObjectInstancingGraph InstanceGraph;
+			InstanceGraph.SetDestinationRoot(OwnerObject);
+			InstanceGraph.SetLoadingObject(true);
+
+			CHECK(InstanceGraph.InstancePropertyValue(nullptr, ExternalTemplate, OwnerObject, EInstancePropertyValueFlags::None) == ExternalTemplate);
+		}
+
 		// A template that already lives under the owner is by definition not foreign to it, so there is nothing to duplicate.
 		// Note that several of the predicate's gates independently reject this shape - the containment exemption, the
 		// free-standing template check, and the same-package check all catch it - so this covers the outcome rather than
