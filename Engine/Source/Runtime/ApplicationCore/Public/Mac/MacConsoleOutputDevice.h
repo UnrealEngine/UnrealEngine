@@ -24,11 +24,23 @@ private:
 	/** Handle to window's scroll view */
 	NSScrollView* ScrollView;
 
-	/** Handle text color of TextView */
+	/** Handle text color of TextView. Only used under CriticalSection. */
 	NSDictionary* TextViewTextColor;
 
 	/** Critical section for Serialize() */
 	FCriticalSection CriticalSection;
+
+	/** Output waiting to be appended to TextView in one main thread call. */
+	NSMutableAttributedString* PendingText;
+
+	/** Whether a main thread call to append PendingText is queued. */
+	bool bPendingTextFlushQueued;
+
+	/** Guards PendingText and bPendingTextFlushQueued */
+	FCriticalSection PendingTextLock;
+
+	/** Where TextView was scrolled after the last flush that followed the output. Main thread only. */
+	NSPoint LastScrolledToEndOrigin;
 
 	/** Number of outstanding dispatched Cocoa tasks */
 	uint64 OutstandingTasks;
@@ -55,6 +67,9 @@ private:
 	 *
 	 */
 	void SetDefaultTextColor();
+
+	/** Main thread only. */
+	void FlushPendingText();
 
 public:
 

@@ -11,15 +11,39 @@
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/ScopeLock.h"
 #include "Mac/CocoaThread.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include "HAL/PlatformApplicationMisc.h"
 #include "CoreGlobals.h"
+
+// Bound AppKit text and layout memory; trim in chunks to avoid frequent deletions.
+static constexpr NSUInteger MaxConsoleTextLength = 1024 * 1024;
+static constexpr NSUInteger TrimmedConsoleTextLength = 768 * 1024;
+
+static void TrimOldestConsoleText( NSMutableAttributedString* Text )
+{
+	if( [Text length] > MaxConsoleTextLength )
+	{
+		NSString* TextString = [Text string];
+		const NSUInteger TrimIndex = [Text length] - TrimmedConsoleTextLength;
+		NSUInteger FirstKeptIndex = [TextString lineRangeForRange:NSMakeRange( TrimIndex, 0 )].location;
+		// Keep whole lines unless that would exceed the cap.
+		if( [Text length] - FirstKeptIndex > MaxConsoleTextLength )
+		{
+			FirstKeptIndex = [TextString rangeOfComposedCharacterSequenceAtIndex:TrimIndex].location;
+		}
+		[Text deleteCharactersInRange:NSMakeRange( 0, FirstKeptIndex )];
+	}
+}
 
 FMacConsoleOutputDevice::FMacConsoleOutputDevice()
 	: ConsoleHandle(NULL)
 	, TextView(NULL)
 	, ScrollView(NULL)
 	, TextViewTextColor(NULL)
+	, PendingText(nil)
+	, bPendingTextFlushQueued(false)
+	, LastScrolledToEndOrigin(NSZeroPoint)
 	, OutstandingTasks(0)
 {
 	if (FParse::Param(FCommandLine::Get(), TEXT("SuppressConsoleOutputVerboseLogging")))
@@ -141,14 +165,25 @@ void FMacConsoleOutputDevice::DestroyConsole()
 			} while(OutstandingTasks);
 		}
 
+		{
+			FScopeLock ScopeLock( &CriticalSection );
+			if( TextViewTextColor )
+			{
+				[TextViewTextColor release];
+			}
+			TextViewTextColor = NULL;
+		}
+
 		MainThreadCall(^{
 			SCOPED_AUTORELEASE_POOL;
-			if( TextViewTextColor )
-				[TextViewTextColor release];
-			
 			[ConsoleWindow close];
 			[ConsoleWindow release];
-			TextViewTextColor = NULL;
+
+			{
+				FScopeLock PendingLock( &PendingTextLock );
+				[PendingText release];
+				PendingText = nil;
+			}
 		}, true, UnrealNilEventMode);
 	}
 }
@@ -221,17 +256,15 @@ void FMacConsoleOutputDevice::Serialize( const TCHAR* Data, ELogVerbosity::Type 
 					[AttributeKeys addObject:NSForegroundColorAttributeName];
 					[AttributeKeys addObject:NSBackgroundColorAttributeName];
 					
-					OutstandingTasks++;
-					MainThreadCall(^{
-						if( TextViewTextColor )
-							[TextViewTextColor release];
-						
-						TextViewTextColor = [[NSDictionary alloc] initWithObjects:Colors forKeys:AttributeKeys];
-						
-						[Colors release];
-						[AttributeKeys release];
-						OutstandingTasks--;
-					}, false);
+					if( TextViewTextColor )
+					{
+						[TextViewTextColor release];
+					}
+					
+					TextViewTextColor = [[NSDictionary alloc] initWithObjects:Colors forKeys:AttributeKeys];
+					
+					[Colors release];
+					[AttributeKeys release];
 				}
 			}
 			else
@@ -240,14 +273,31 @@ void FMacConsoleOutputDevice::Serialize( const TCHAR* Data, ELogVerbosity::Type 
 				
 				FString OutputString = FString::Printf(TEXT("%s%s"), *FOutputDeviceHelper::FormatLogLine(Verbosity, Category, Data, GPrintLogTimes), LINE_TERMINATOR);
 
-				OutstandingTasks++;
-				MainThreadCall(^{
-					NSAttributedString *AttributedString = [[NSAttributedString alloc] initWithString:OutputString.GetNSString() attributes:TextViewTextColor];
-					[[TextView textStorage] appendAttributedString:AttributedString];
-					[TextView scrollRangeToVisible:NSMakeRange([[TextView string] length], 0)];
-					[AttributedString release];
-					OutstandingTasks--;
-				}, false);
+				NSAttributedString *AttributedString = [[NSAttributedString alloc] initWithString:OutputString.GetNSString() attributes:TextViewTextColor];
+
+				bool bQueueFlush = false;
+				{
+					FScopeLock PendingLock( &PendingTextLock );
+					if( !PendingText )
+					{
+						PendingText = [[NSMutableAttributedString alloc] init];
+					}
+					[PendingText appendAttributedString:AttributedString];
+					// The main thread may be too busy to flush for a while.
+					TrimOldestConsoleText( PendingText );
+					bQueueFlush = !bPendingTextFlushQueued;
+					bPendingTextFlushQueued = true;
+				}
+				[AttributedString release];
+
+				if( bQueueFlush )
+				{
+					OutstandingTasks++;
+					MainThreadCall(^{
+						FlushPendingText();
+						OutstandingTasks--;
+					}, false);
+				}
 				
 				if(!MacApplication)
 				{
@@ -284,17 +334,52 @@ void FMacConsoleOutputDevice::SetDefaultTextColor()
 	[AttributeKeys addObject:NSForegroundColorAttributeName];
 	[AttributeKeys addObject:NSBackgroundColorAttributeName];
 
-	OutstandingTasks++;
-	MainThreadCall(^{
-		if( TextViewTextColor )
-			[TextViewTextColor release];
-		
-		TextViewTextColor = [[NSDictionary alloc] initWithObjects:Colors forKeys:AttributeKeys];
-		
-		[Colors release];
-		[AttributeKeys release];
-		OutstandingTasks--;
-	}, false);
+	if( TextViewTextColor )
+	{
+		[TextViewTextColor release];
+	}
+	
+	TextViewTextColor = [[NSDictionary alloc] initWithObjects:Colors forKeys:AttributeKeys];
+	
+	[Colors release];
+	[AttributeKeys release];
+}
+
+void FMacConsoleOutputDevice::FlushPendingText()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FMacConsoleOutputDevice::FlushPendingText);
+	SCOPED_AUTORELEASE_POOL;
+
+	NSMutableAttributedString* Text = nil;
+	{
+		FScopeLock PendingLock( &PendingTextLock );
+		Text = PendingText;
+		PendingText = nil;
+		bPendingTextFlushQueued = false;
+	}
+
+	// The window may have closed while this call was queued.
+	if( !Text || !ConsoleHandle )
+	{
+		[Text release];
+		return;
+	}
+
+	// TextKit 2 estimates document height; also recognize the position of our last auto-scroll.
+	const NSRect VisibleRect = [[ScrollView contentView] documentVisibleRect];
+	const bool bWasAtEnd = NSEqualPoints( VisibleRect.origin, LastScrolledToEndOrigin ) || NSMaxY( VisibleRect ) >= NSMaxY( [TextView bounds] ) - 1.0;
+
+	NSTextStorage* TextStorage = [TextView textStorage];
+	[TextStorage appendAttributedString:Text];
+	[Text release];
+
+	TrimOldestConsoleText( TextStorage );
+
+	if( bWasAtEnd )
+	{
+		[TextView scrollRangeToVisible:NSMakeRange( [TextStorage length], 0 )];
+		LastScrolledToEndOrigin = [[ScrollView contentView] documentVisibleRect].origin;
+	}
 }
 
 @implementation FMacConsoleWindow
