@@ -5,6 +5,7 @@
 #include "Containers/Map.h"
 #include "Containers/StringView.h"
 #include "CoreTypes.h"
+#include "Misc/CoreMiscDefines.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
@@ -38,10 +39,10 @@ namespace UE::WidgetHelper
 		/** Drops entries whose widget is gone. Also runs on its own as the cache grows. */
 		WIDGETHELPER_API void PurgeExpired();
 
-		/** Clears every ref and restarts the counters; for tests. */
-		WIDGETHELPER_API void Reset();
-
 	private:
+		FWidgetRefCache() = default;
+		UE_NONCOPYABLE(FWidgetRefCache)
+
 		TMap<TWeakPtr<SWidget>, FName> WidgetToRef;
 		TMap<FName, TWeakPtr<SWidget>> RefToWidget;
 		TMap<FName, int32> PrefixCounters;

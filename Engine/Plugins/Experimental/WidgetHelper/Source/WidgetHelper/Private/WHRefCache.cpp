@@ -94,14 +94,4 @@ namespace UE::WidgetHelper
 			WidgetToRef.Remove(Entry.Key);
 		}
 	}
-
-	void FWidgetRefCache::Reset()
-	{
-		check(IsInGameThread());
-
-		WidgetToRef.Empty();
-		RefToWidget.Empty();
-		PrefixCounters.Empty();
-		NextPurgeSize = 0;
-	}
 }
