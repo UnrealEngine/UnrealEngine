@@ -152,7 +152,7 @@ struct alignas(16) VectorRegister4Double
 
 	FORCEINLINE VectorRegister4Double(VectorRegister4Float From)
 	{
-		XY = vcvt_f64_f32(*(float32x2_t*)&From);
+		XY = vcvt_f64_f32(vget_low_f32(From));
 		ZW = vcvt_high_f64_f32(From);
 	}
 
@@ -723,7 +723,7 @@ FORCEINLINE void VectorStore16(VectorRegister4x4Float Vec, float* Ptr)
  */
 FORCEINLINE void VectorStoreFloat3(VectorRegister4Float Vec, float* Ptr)
 {
-	vst1_f32(Ptr, *(float32x2_t*)&Vec);
+	vst1_f32(Ptr, vget_low_f32(Vec));
 	vst1q_lane_f32(((float32_t*)Ptr) + 2, Vec, 2);
 }
 
