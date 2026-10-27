@@ -21,6 +21,27 @@
 #define SUPPORT_LIGHT_FUNCTION 0
 #endif
 
+#if SUPPORT_LIGHT_FUNCTION && SUBSTRATE_ENABLED
+	// The light function permutation is compiled as a material shader for the Light Function material (MATERIAL_IS_SUBSTRATE=1).
+	// Similarly to RayTracingMaterialHitShaders.usf, with adaptive gbuffer, The LF material tree needs inline shading, but the hit surface we light is decoded from the ray payload, which needs the deferred path.
+	// Decode the hit surface from the payload...
+	#define SUBSTRATE_INLINE_SHADING 1
+	#define SUBSTRATE_DEFERRED_SHADING 1
+	#define SUBSTRATE_HIT_SURFACE_FROM_PAYLOAD 1
+
+	// ... and let the payload drive the material complexity.
+	#define SUBSTRATE_USES_FORCED_COMPLEXITY 0
+	#ifdef SUBSTRATE_FASTPATH  
+	#undef SUBSTRATE_FASTPATH  
+	#endif  
+	#ifdef SUBSTRATE_SINGLEPATH  
+	#undef SUBSTRATE_SINGLEPATH  
+	#endif  
+	#ifdef SUBSTRATE_CLAMPED_CLOSURE_COUNT  
+	#undef SUBSTRATE_CLAMPED_CLOSURE_COUNT  
+	#endif  
+#endif
+
 #include "../SceneTextureParameters.ush"
 #include "RayTracingCommon.ush"
 #include "../Lumen/LumenDiffuseColorBoost.ush"

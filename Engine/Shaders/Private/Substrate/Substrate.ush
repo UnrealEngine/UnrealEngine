@@ -62,6 +62,12 @@
 #define SUBSTRATE_DEFERRED_SHADING (SUBSTRATE_INLINE_SHADING == 0)
 #endif 
 
+// Set when a shader compiles both inline and deferred shading (e.g. the light function ray tracing miss shader) but the lit surface comes from a ray payload.
+// In that case shared local bases must be unpacked from the payload (deferred path) instead of being read from the inline registers of the material being compiled.
+#ifndef SUBSTRATE_HIT_SURFACE_FROM_PAYLOAD
+#define SUBSTRATE_HIT_SURFACE_FROM_PAYLOAD 0
+#endif
+
 // Allow Substrate tree to be built and process. 
 // For certain shader, tree building & processing is not needed. For such shader, the tree are bypassed to fix shader compilation issue on certain platforms
 #ifndef ALLOW_SUBSTRATE_TREE
@@ -2697,7 +2703,7 @@ float3x3 SubstrateGetBSDFSharedBasis_DeferredShading(in FSubstratePixelHeader Su
 
 float3x3 SubstrateGetBSDFSharedBasis(in FSubstratePixelHeader SubstratePixelHeader, in FSubstrateBSDF BSDF, in FSubstrateAddressing SubstrateAddressing)
 {
-#if SUBSTRATE_INLINE_SHADING
+#if SUBSTRATE_INLINE_SHADING && !SUBSTRATE_HIT_SURFACE_FROM_PAYLOAD
 	return SubstrateGetBSDFSharedBasis_InlineShading(SubstratePixelHeader, BSDF);
 #else 
 	return SubstrateGetBSDFSharedBasis_DeferredShading(SubstratePixelHeader, BSDF, SubstrateAddressing);
