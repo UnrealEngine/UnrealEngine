@@ -6,6 +6,7 @@
 #include "AssetToolsModule.h"
 #include "Cooker/CookAssetRegistryAccessTracker_IgnoreScope.h"
 #include "Cooker/CookDependency.h"
+#include "Cooker/CookDependencyContext.h"
 #include "Cooker/CookEvents.h"
 #include "CustomizableObjectProjectSettings.h"
 #include "ISettingsModule.h"
@@ -15,6 +16,8 @@
 #include "Misc/PackageAccessTracking.h"
 #include "Misc/DateTime.h"
 #include "Misc/Timespan.h"
+#include "Serialization/CompactBinarySerialization.h"
+#include "Serialization/CompactBinaryWriter.h"
 #include "HAL/FileManager.h"
 #include "MuCO/CustomizableObjectSystem.h"		// For defines related to memory function replacements.
 #include "MuCO/CustomizableObjectSkeletalMesh.h"
@@ -1554,6 +1557,97 @@ bool FCustomizableObjectEditorModule::IsCachedCookedPlatformDataLoaded(UCustomiz
 	return true;
 }
 
+static bool HasGroupNodes(const UCustomizableObject& Object)
+{
+	const UEdGraph* Source = Object.GetPrivate()->GetSource();
+	return Source && Source->Nodes.ContainsByPredicate([](const TObjectPtr<UEdGraphNode>& Node)
+		{
+			return Node.IsA(UCustomizableObjectNodeObjectGroup::StaticClass());
+		});
+}
+
+static void GetReferencingChildren(IAssetRegistry& AssetRegistry, FName ParentPackageName, TSet<FName>& OutPackageNames)
+{
+	TArray<FName> Referencers;
+	AssetRegistry.GetReferencers(ParentPackageName, Referencers, UE::AssetRegistry::EDependencyCategory::Package, UE::AssetRegistry::EDependencyQuery::Hard);
+	if (Referencers.IsEmpty())
+	{
+		return;
+	}
+
+	// Filter the returned list of referencers to include only child CustomizableObjects.
+	FARFilter Filter;
+	Filter.PackageNames = MoveTemp(Referencers);
+	Filter.ClassPaths.Add(UCustomizableObject::StaticClass()->GetClassPathName());
+	Filter.bIncludeOnlyOnDiskAssets = true;
+
+	TArray<FName> ChildPackageNames;
+	AssetRegistry.EnumerateAssets(Filter, [&ChildPackageNames](const FAssetData& AssetData)
+		{
+			ChildPackageNames.Add(AssetData.PackageName);
+			return true;
+		});
+
+	for (FName ChildPackageName : ChildPackageNames)
+	{
+		bool bAlreadyGathered = false;
+		OutPackageNames.Add(ChildPackageName, &bAlreadyGathered);
+		if (!bAlreadyGathered)
+		{
+			GetReferencingChildren(AssetRegistry, ChildPackageName, OutPackageNames);
+		}
+	}
+}
+
+static constexpr int32 HashChildObjectsForCookVersion = 1;
+
+/**
+ * The compiler finds child objects through an AssetRegistry query. However, since the filter for the AssetRegistry
+ * query is built via calling GetReferencers() to find child COs that reference a given CO and explicitly building
+ * the filter using that list of class names, replaying the query as a normal AssetRegistryQuery dependency will
+ * miss child COs that are added after the initial cook runs. So we run that GetReferencers() query here and
+ * hash the results, so as to correctly recook when a new child is added referencing this CO.
+ */
+static void HashMutableChildObjectsForCook(FCbFieldViewIterator Args, UE::Cook::FCookDependencyContext& Context)
+{
+	if ((Args++).AsInt32() != HashChildObjectsForCookVersion)
+	{
+		Context.LogInvalidated(TEXT("HashMutableChildObjectsForCook: version changed."));
+		return;
+	}
+
+	FName RootPackageName;
+	if (!LoadFromCompactBinary(Args++, RootPackageName))
+	{
+		Context.LogError(TEXT("HashMutableChildObjectsForCook: failed to load arguments."));
+		return;
+	}
+	IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
+	if (!AssetRegistry)
+	{
+		Context.LogError(TEXT("HashMutableChildObjectsForCook: AssetRegistry is unavailable."));
+		return;
+	}
+
+	// Seed with the root so that a cycle back to it does not recurse or add it to the hash.
+	// Cycles will cause a compiler error, but it is possible to create a graph that contains
+	// them inadvertently, so we need to defend against that here.
+	TSet<FName> GatheredPackageNames = { RootPackageName };
+	GetReferencingChildren(*AssetRegistry, RootPackageName, GatheredPackageNames);
+	GatheredPackageNames.Remove(RootPackageName);
+
+	TArray<FName> ChildPackageNames = GatheredPackageNames.Array();
+	Algo::Sort(ChildPackageNames, FNameLexicalLess());
+
+	for (FName ChildPackageName : ChildPackageNames)
+	{
+		TStringBuilder<256> ChildPackageNameStr(InPlace, ChildPackageName);
+		Context.Update(ChildPackageNameStr.GetData(), ChildPackageNameStr.Len() * sizeof(TCHAR));
+	}
+}
+
+UE_COOK_DEPENDENCY_FUNCTION(HashMutableChildObjectsForCook, HashMutableChildObjectsForCook);
+
 
 void FCustomizableObjectEditorModule::AddCookCompileDependencies(UCustomizableObject& Object, UE::Cook::FCookEventContext& CookContext)
 {
@@ -1584,6 +1678,15 @@ void FCustomizableObjectEditorModule::AddCookCompileDependencies(UCustomizableOb
 	for (FName PackageName : ParticipatingPackages)
 	{
 		CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::Package(PackageName));
+	}
+
+	if (HasGroupNodes(Object))
+	{
+		FCbWriter Writer;
+		Writer << HashChildObjectsForCookVersion;
+		Writer << Object.GetPackage()->GetFName();
+		CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::Function(
+			UE_COOK_DEPENDENCY_FUNCTION_CALL(HashMutableChildObjectsForCook), Writer.Save()));
 	}
 }
 
