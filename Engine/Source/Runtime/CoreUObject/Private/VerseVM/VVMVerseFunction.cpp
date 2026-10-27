@@ -257,7 +257,7 @@ DEFINE_FUNCTION(InvokeCalleeThunk)
 
 		// Invoke the callee
 		RunningContext.EnterVM([RunningContext, ThisFunction, Self, &ArgValues, &OpResult] {
-			OpResult = ThisFunction->Callee->InvokeWithSelf(RunningContext, Self, MoveTemp(ArgValues));
+			OpResult = ThisFunction->Callee->InvokeWithSelf(RunningContext, Self, ArgValues);
 		});
 	});
 

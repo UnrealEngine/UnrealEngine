@@ -1434,6 +1434,64 @@ void FVerseVMVNITestFixture::Define()
 			check(Result.IsReturn() && &Result.Value.StaticCast<VFunction>() == Functor);
 		});
 
+		It("Invoking a `TVerseFunction` from C++ should pass the same arguments when the transaction is retried", [this]() {
+			FRunningContext Context = FRunningContextPromise{};
+
+			// A native function that calls `CascadingRetryTransaction` the first time it is invoked,
+			// like a sync load from within a Verse transaction would.
+			static bool bDoRetry = true;
+			VNativeProcedure::FThunkFn RetryOnceThunk = [](FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments) -> FNativeCallResult {
+				return Context.Close([] {
+					if (AutoRTFM::ForTheRuntime::GetRetryTransaction() == AutoRTFM::ForTheRuntime::RetryNestedToo)
+					{
+						return;
+					}
+
+					if (bDoRetry)
+					{
+						AutoRTFM::OnRetry([] { bDoRetry = false; });
+						AutoRTFM::CascadingRetryTransaction();
+					}
+					else
+					{
+						AutoRTFM::OnAbort([] { bDoRetry = true; });
+						AutoRTFM::OnCommit([] { bDoRetry = true; });
+					}
+				});
+			};
+			VNativeProcedure& RetryOnceProcedure = VNativeProcedure::New(Context, 0, RetryOnceThunk, VUniqueString::New(Context, "RetryOnce"));
+
+			VFunction* Function;
+			{
+				FEmptyLocationOpEmitter Emitter(Context, 1, 0);
+				const FRegisterIndex ArgumentRegister = Emitter.Argument(0);
+				const FRegisterIndex CallRegister = Emitter.AllocateRegister();
+				const FRegisterIndex ResultRegister = Emitter.AllocateRegister();
+				const FConstantIndex RetryConstant = Emitter.AllocateConstant(VFunction::New(Context, RetryOnceProcedure, GlobalFalse()));
+				const FConstantIndex FiveConstant = Emitter.AllocateConstant(VInt(5));
+
+				const FOpEmitter::FLabel FailedLabel = Emitter.AllocateLabel();
+				const FOpEmitter::FLabel DoneLabel = Emitter.AllocateLabel();
+
+				// Abort and retry the transaction started by EnterVM.
+				Emitter.Call(CallRegister, RetryConstant, TArray<FValueOperand>{}, TArray<TWriteBarrier<VUniqueString>>{}, TArray<FValueOperand>{});
+
+				// Do something that requires the argument have its expected type.
+				Emitter.Add(ResultRegister, ArgumentRegister, FiveConstant);
+				Emitter.Return(ResultRegister);
+
+				Function = &MakeFunction(Context, Emitter);
+			}
+
+			// Invoke from outside any transaction, so `EnterVM` starts the outermost transaction itself.
+			check(!AutoRTFM::IsTransactional());
+			TVerseFunction<int64(int64)> VerseFunction(EDefaultConstructVerseFunction::UnsafeDoNotUse);
+			VerseFunction.Function.Set(Context, *Function);
+			TIfNoRuntimeError<int64> Result = VerseFunction(verse::FExecutionContext::GetActiveContext(), 3);
+
+			check(Result.Get(0) == 8);
+		});
+
 		It("VNI test helper should shut down without issue", [this]() {
 			FVNITestHelper::End();
 		});

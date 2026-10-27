@@ -6532,7 +6532,7 @@ public:
 		}
 	}
 
-	static FOpResult InvokeWithSelf(FRunningContext Context, VFunction& Function, VValue Self, VFunction::Args&& IncomingArguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs = {}, TArrayView<VValue> NamedArgVals = {}, bool bRequireConcreteEffectToken = true)
+	static FOpResult InvokeWithSelf(FRunningContext Context, VFunction& Function, VValue Self, const VFunction::Args& Arguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs = {}, TArrayView<VValue> NamedArgVals = {}, bool bRequireConcreteEffectToken = true)
 	{
 		VVM_PROFILE_ENTRY_SCOPE();
 
@@ -6542,8 +6542,8 @@ public:
 			VFunction::Args Args;
 			Args.AddUninitialized(NativeProcedure->NumPositionalParameters);
 			CopyPositionalArguments(
-				Context, NativeProcedure->NumPositionalParameters, IncomingArguments.Num(),
-				[&](uint32 Arg) { return GetOperand(IncomingArguments[Arg]); },
+				Context, NativeProcedure->NumPositionalParameters, Arguments.Num(),
+				[&](uint32 Arg) { return GetOperand(Arguments[Arg]); },
 				[&](uint32 Param, VValue Value) { new (Args.GetData() + Param) VValue(Value); });
 
 			VVM_PROFILE_NATIVE_CALL(*NativeProcedure);
@@ -6558,8 +6558,6 @@ public:
 		// The Return instruction trails its write to ReturnSlot. If we backtrack after returning from InvokeWithSelf,
 		// this will corrupt the stack. Calling Get materializes a VPlaceholder, which can be trailed safely.
 		ReturnSlot.Get(Context);
-
-		VFunction::Args Arguments = MoveTemp(IncomingArguments);
 
 		FOp* CallerPC = &StopInterpreterSentry;
 		VFrame* CallerFrame = nullptr;
@@ -6605,7 +6603,7 @@ public:
 		return {Result, Result == FOpResult::Return ? ReturnSlot.Get(Context) : VValue()};
 	}
 
-	static FOpResult Spawn(FRunningContext Context, VFunction& Function, VFunction::Args&& IncomingArguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs, TArrayView<VValue> NamedArgVals)
+	static FOpResult Spawn(FRunningContext Context, VFunction& Function, const VFunction::Args& Arguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs, TArrayView<VValue> NamedArgVals)
 	{
 		VVM_PROFILE_ENTRY_SCOPE();
 
@@ -6616,8 +6614,6 @@ public:
 		Task->AddToTaskGroup(Context);
 
 		VTask::FCallerSpec CallerSpec = VTask::MakeFrameForSpawn(Context);
-
-		VFunction::Args Arguments = MoveTemp(IncomingArguments);
 
 		FOpResult::EKind Result = FOpResult::Return;
 		if (VProcedure* Procedure = Function.Procedure.Get().DynamicCast<VProcedure>())
@@ -6795,9 +6791,9 @@ public:
 	}
 };
 
-FOpResult VFunction::InvokeWithSelf(FRunningContext Context, VValue InSelf, Args&& Arguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs, TArrayView<VValue> NamedArgVals, bool bRequireConcreteEffectToken)
+FOpResult VFunction::InvokeWithSelf(FRunningContext Context, VValue InSelf, const Args& Arguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs, TArrayView<VValue> NamedArgVals, bool bRequireConcreteEffectToken)
 {
-	return FInterpreter::InvokeWithSelf(Context, *this, InSelf, MoveTemp(Arguments), NamedArgs, NamedArgVals, bRequireConcreteEffectToken);
+	return FInterpreter::InvokeWithSelf(Context, *this, InSelf, Arguments, NamedArgs, NamedArgVals, bRequireConcreteEffectToken);
 }
 
 FOpResult VFunction::InvokeWithSelf(FRunningContext Context, VValue InSelf, VValue Argument, TWriteBarrier<VUniqueString>* NamedArg)
@@ -6811,9 +6807,9 @@ FOpResult VFunction::InvokeWithSelf(FRunningContext Context, VValue InSelf, VVal
 	return FInterpreter::InvokeWithSelf(Context, *this, InSelf, VFunction::Args{Argument});
 }
 
-FOpResult VFunction::Spawn(FRunningContext Context, Args&& Arguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs, TArrayView<VValue> NamedArgVals)
+FOpResult VFunction::Spawn(FRunningContext Context, const Args& Arguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs, TArrayView<VValue> NamedArgVals)
 {
-	return FInterpreter::Spawn(Context, *this, MoveTemp(Arguments), NamedArgs, NamedArgVals);
+	return FInterpreter::Spawn(Context, *this, Arguments, NamedArgs, NamedArgVals);
 }
 
 FOpResult::EKind VTask::Resume(FRunningContext Context, VValue ResumeArgument)

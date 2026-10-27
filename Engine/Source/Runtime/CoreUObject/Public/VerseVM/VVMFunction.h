@@ -41,13 +41,13 @@ struct AUTORTFM_DISABLE VFunction : VHeapValue
 	{
 		return InvokeWithSelf(Context, Self.Get(), Argument, NamedArg);
 	}
-	V_FORCEINLINE FOpResult Invoke(FRunningContext Context, Args&& Arguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs = {}, TArrayView<VValue> NamedArgVals = {})
+	V_FORCEINLINE FOpResult Invoke(FRunningContext Context, const Args& Arguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs = {}, TArrayView<VValue> NamedArgVals = {})
 	{
-		return InvokeWithSelf(Context, Self.Get(), MoveTemp(Arguments), NamedArgs, NamedArgVals);
+		return InvokeWithSelf(Context, Self.Get(), Arguments, NamedArgs, NamedArgVals);
 	}
 	COREUOBJECT_API FOpResult InvokeWithSelf(FRunningContext Context, VValue Self, VValue Argument, TWriteBarrier<VUniqueString>* NamedArg = nullptr);
-	COREUOBJECT_API FOpResult InvokeWithSelf(FRunningContext Context, VValue Self, Args&& Arguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs = {}, TArrayView<VValue> NamedArgVals = {}, bool bRequireConcreteEffectToken = true);
-	COREUOBJECT_API FOpResult Spawn(FRunningContext Context, Args&& Arguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs = {}, TArrayView<VValue> NamedArgVals = {});
+	COREUOBJECT_API FOpResult InvokeWithSelf(FRunningContext Context, VValue Self, const Args& Arguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs = {}, TArrayView<VValue> NamedArgVals = {}, bool bRequireConcreteEffectToken = true);
+	COREUOBJECT_API FOpResult Spawn(FRunningContext Context, const Args& Arguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs = {}, TArrayView<VValue> NamedArgVals = {});
 
 	static VFunction& New(FAllocationContext Context, VValue Procedure, VValue Self, VScope* ParentScope = nullptr)
 	{

@@ -673,11 +673,11 @@ protected:
 		Verse::FRunningContext Context = ExecContext.GetContext();
 
 		Verse::VFunction::Args ArgValues{Verse::FNativeConverter::ToVValue(Context, Args)...};
+		Verse::VFunction::Args NamedArgValues;
+		TArray<Verse::TWriteBarrier<Verse::VUniqueString>> ArgNames = MapNamedArgs(Context, NamedArgs, ArgValues, NamedArgValues);
 		Verse::FOpResult OpResult{Verse::FOpResult::Error};
-		Context.EnterVM([this, Context, NamedArgs, &ArgValues, &OpResult] {
-			Verse::VFunction::Args NamedArgValues;
-			TArray<Verse::TWriteBarrier<Verse::VUniqueString>> ArgNames = MapNamedArgs(Context, NamedArgs, ArgValues, NamedArgValues);
-			OpResult = Function->Spawn(Context, MoveTemp(ArgValues), MoveTemp(ArgNames), MoveTemp(NamedArgValues));
+		Context.EnterVM([this, Context, &ArgValues, &ArgNames, &NamedArgValues, &OpResult] {
+			OpResult = Function->Spawn(Context, ArgValues, ArgNames, NamedArgValues);
 		});
 		return FVerseTask(Context, OpResult.Value.DynamicCast<Verse::VTask>(), verse::FContentScopeGuard::GetActiveScope());
 	}
@@ -741,18 +741,11 @@ private:
 
 	AUTORTFM_DISABLE Verse::FOpResult InvokeInternal(Verse::FRunningContext Context, TArrayView<const FUtf8StringView> NamedArgs, Verse::VFunction::Args ArgValues) const
 	{
+		Verse::VFunction::Args NamedArgValues;
+		TArray<Verse::TWriteBarrier<Verse::VUniqueString>> ArgNames = MapNamedArgs(Context, NamedArgs, ArgValues, NamedArgValues);
 		Verse::FOpResult OpResult{Verse::FOpResult::Error};
-		Context.EnterVM([this, Context, NamedArgs, &ArgValues, &OpResult] {
-			if (NamedArgs.IsEmpty())
-			{
-				OpResult = Function->Invoke(Context, MoveTemp(ArgValues));
-			}
-			else
-			{
-				Verse::VFunction::Args NamedArgValues;
-				TArray<Verse::TWriteBarrier<Verse::VUniqueString>> ArgNames = MapNamedArgs(Context, NamedArgs, ArgValues, NamedArgValues);
-				OpResult = Function->Invoke(Context, MoveTemp(ArgValues), MoveTemp(ArgNames), MoveTemp(NamedArgValues));
-			}
+		Context.EnterVM([this, Context, &ArgValues, &ArgNames, &NamedArgValues, &OpResult] {
+			OpResult = Function->Invoke(Context, ArgValues, ArgNames, NamedArgValues);
 		});
 		return OpResult;
 	}
@@ -938,7 +931,7 @@ struct TVerseDecidesFunctionBase : public FVerseFunction
 #else
 		Verse::FRunningContext Context = Verse::FRunningContextPromise();
 		Context.TransactThenEnterVM([&] {
-			Result = DecidesInvokeOpen<ReturnType, ParamTypes...>(ExecContext, FDecidesContext(FDecidesContext::EDefaultContruct::UnsafeDoNotUse), {}, ::Forward<ArgTypes>(Args)...);
+			Result = DecidesInvokeOpen<ReturnType, ParamTypes...>(ExecContext, FDecidesContext(FDecidesContext::EDefaultContruct::UnsafeDoNotUse), {}, Args...);
 		});
 #endif
 
