@@ -9,27 +9,27 @@
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphSchema_K2.h"
+#include "K2Node_AddComponent.h"
+#include "K2Node_Composite.h"
+#include "K2Node_ExecutionSequence.h"
+#include "K2Node_FunctionResult.h"
+#include "K2Node_IfThenElse.h"
+#include "K2Node_Knot.h"
+#include "K2Node_MathExpression.h"
+#include "K2Node_MultiGate.h"
+#include "K2Node_Timeline.h"
+#include "K2Node_Tunnel.h"
 #include "UObject/UnrealType.h"
 
 namespace UE::GraphDsl::BlueprintDsl
 {
 	namespace
 	{
-		// Exact class names distinguish composite splices, pure math expressions, and tunnels.
-		const TCHAR* CompositeClassName = TEXT("K2Node_Composite");
-		const TCHAR* TunnelClassName = TEXT("K2Node_Tunnel");
-		const TCHAR* MathExpressionClassName = TEXT("K2Node_MathExpression");
-
-		// Read BoundGraph by reflection to keep K2Node_Composite outside this module's dependencies.
+		// A math expression is a composite, so its bound graph is read the same way.
 		UEdGraph* BoundGraphOfNode(const UEdGraphNode* Node)
 		{
-			if (!Node)
-			{
-				return nullptr;
-			}
-			const FObjectPropertyBase* Prop = CastField<FObjectPropertyBase>(
-				Node->GetClass()->FindPropertyByName(TEXT("BoundGraph")));
-			return Prop ? Cast<UEdGraph>(Prop->GetObjectPropertyValue_InContainer(Node)) : nullptr;
+			const UK2Node_Composite* Composite = Cast<UK2Node_Composite>(Node);
+			return Composite ? Composite->BoundGraph.Get() : nullptr;
 		}
 
 		// A default-constructed batch entry means the batch operation omitted this node's failure.
@@ -214,75 +214,75 @@ namespace UE::GraphDsl::BlueprintDsl
 		}
 		Record.bIsValidatedGet = IsValidatedGetShape(Info);
 
-		/** Class identity wins over title-derived |Name ids, which can collide with reserved
-		 *  reroute or return spellings. All matches are case-sensitive. */
-		auto ClassIs = [&Info](const TCHAR* Name)
+		/** Exact class identity wins over title-derived |Name ids, which can collide with reserved
+		 *  reroute or return spellings, and tells composites, math expressions and tunnels apart. */
+		auto ClassIs = [&Info](const UClass* Class)
 		{
-			return Info.NodeClass.Equals(Name, ESearchCase::CaseSensitive);
+			return NodeClassIs(Info.NodeClass, *Class);
 		};
-		auto TypeIs = [&Info](const TCHAR* Name)
+		auto TypeIs = [&Info](const FString& Name)
 		{
 			return Info.TypeId.Equals(Name, ESearchCase::CaseSensitive);
 		};
-		if (ClassIs(TimelineClassName))
+		if (ClassIs(UK2Node_Timeline::StaticClass()))
 		{
 			Record.Kind = EBlueprintDslNodeKind::Timeline;
 		}
-		else if (ClassIs(CompositeClassName))
+		else if (ClassIs(UK2Node_Composite::StaticClass()))
 		{
 			Record.Kind = EBlueprintDslNodeKind::Composite;
 		}
-		else if (ClassIs(MathExpressionClassName))
+		else if (ClassIs(UK2Node_MathExpression::StaticClass()))
 		{
 			Record.Kind = EBlueprintDslNodeKind::MathExpression;
 		}
-		else if (ClassIs(TunnelClassName))
+		else if (ClassIs(UK2Node_Tunnel::StaticClass()))
 		{
 			Record.Kind = EBlueprintDslNodeKind::Tunnel;
 		}
-		else if (ClassIs(AddComponentClassName))
+		else if (ClassIs(UK2Node_AddComponent::StaticClass()))
 		{
 			Record.Kind = EBlueprintDslNodeKind::AddComponent;
 		}
 		// Token kinds classify with their class vouching, so a dead node whose title fallback
 		// spells a token's text stays a plain (refused) call instead of a structural kind.
-		else if (NodeIsFixedKind(Info, RerouteNodeType))
+		else if (NodeIsFixedKind(Info, *UK2Node_Knot::StaticClass()))
 		{
 			Record.Kind = EBlueprintDslNodeKind::Knot;
 		}
-		else if (NodeIsFixedKind(Info, ReturnNodeType))
+		else if (NodeIsFixedKind(Info, *UK2Node_FunctionResult::StaticClass()))
 		{
 			Record.Kind = EBlueprintDslNodeKind::Return;
 		}
-		else if (NodeIsFixedKind(Info, BranchType))
+		else if (NodeIsFixedKind(Info, *UK2Node_IfThenElse::StaticClass()))
 		{
 			Record.Kind = EBlueprintDslNodeKind::Branch;
 		}
-		else if (NodeIsFixedKind(Info, SequenceType))
+		else if (NodeIsFixedKind(Info, *UK2Node_ExecutionSequence::StaticClass()))
 		{
 			Record.Kind = EBlueprintDslNodeKind::Sequence;
 		}
-		else if (TypeIs(WhileLoopType))
+		else if (TypeIs(WhileLoopType()))
 		{
 			Record.Kind = EBlueprintDslNodeKind::While;
 		}
-		else if (NodeIsFixedKind(Info, MultiGateType))
+		else if (NodeIsFixedKind(Info, *UK2Node_MultiGate::StaticClass()))
 		{
 			Record.Kind = EBlueprintDslNodeKind::MultiGate;
 		}
-		else if (TypeIs(ForLoopType))
+		else if (TypeIs(ForLoopType()))
 		{
 			Record.Kind = EBlueprintDslNodeKind::ForLoop;
 		}
-		else if (TypeIs(ForLoopBreakType))
+		else if (TypeIs(ForLoopBreakType()))
 		{
 			Record.Kind = EBlueprintDslNodeKind::ForLoopBreak;
 		}
-		else if (TypeIs(ForEachLoopType))
+		else if (TypeIs(ForEachLoopType()))
 		{
 			Record.Kind = EBlueprintDslNodeKind::ForEach;
 		}
-		else if (TypeIs(ForEachBreakType))
+		else if (TypeIs(ForEachBreakType()))
 		{
 			Record.Kind = EBlueprintDslNodeKind::ForEachBreak;
 		}
@@ -310,13 +310,13 @@ namespace UE::GraphDsl::BlueprintDsl
 			TUniquePtr<FBlueprintDslSplitPin> Result = MakeUnique<FBlueprintDslSplitPin>();
 			Result->PinName = Pin.PinName.ToString();
 			Result->MemberName = ParentName ? SplitMemberName(Pin, *ParentName) : Result->PinName;
-			Result->TypeId = PinTypeText(Pin.PinType);
+			Result->TypeId = UE::BlueprintReferences::PinTypeToText(Pin.PinType);
 			// K2's rule for a pin that takes no default: by-ref and not an AutoCreateRefTerm parameter.
 			Result->bIsReference = Pin.PinType.bIsReference && !UEdGraphSchema_K2::IsAutoCreateRefTerm(&Pin);
 			const UObject* Sub = Pin.PinType.PinSubCategoryObject.Get();
 			const UScriptStruct* SubStruct = Cast<UScriptStruct>(Sub);
 			Result->StructName = Sub ? Sub->GetName() : FString();
-			Result->StructSpelling = SubStruct ? MemberOwnerSpelling(SubStruct->GetPathName()) : FString();
+			Result->StructSpelling = SubStruct ? UE::BlueprintReferences::GetTypeReference(*SubStruct) : FString();
 			Result->Struct = SubStruct;
 			for (const UEdGraphPin* Child : Pin.SubPins)
 			{

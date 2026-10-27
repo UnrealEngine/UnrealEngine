@@ -2,7 +2,6 @@
 
 #include "BlueprintDslShared.h"
 
-#include "BlueprintActionDatabase.h"
 #include "BlueprintTypePromotion.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
@@ -11,15 +10,32 @@
 #include "GraphDsl/GraphDslPropertyCodec.h"
 #include "Misc/DefaultValueHelper.h"
 #include "Misc/StringOutputDevice.h"
-#include "Modules/ModuleManager.h"
 #include "UObject/Class.h"
-#include "UObject/UObjectHash.h"
 #include "UObject/UnrealType.h"
 #include "GraphDsl/DslNames.h"
 #include "GraphDsl/DslNumberText.h"
 #include "GraphDsl/DslOperatorTokens.h"
 #include "GraphDsl/GraphDslSchemaForms.h"
 #include "GraphDsl/DslValueForms.h"
+#include "K2Node_AddComponent.h"
+#include "K2Node_CreateDelegate.h"
+#include "K2Node_ExecutionSequence.h"
+#include "K2Node_FunctionEntry.h"
+#include "K2Node_FunctionResult.h"
+#include "K2Node_IfThenElse.h"
+#include "K2Node_Knot.h"
+#include "K2Node_MacroInstance.h"
+#include "K2Node_MakeArray.h"
+#include "K2Node_MakeMap.h"
+#include "K2Node_MakeSet.h"
+#include "K2Node_MultiGate.h"
+#include "K2Node_Self.h"
+#include "K2Node_SwitchInteger.h"
+#include "K2Node_SwitchName.h"
+#include "K2Node_SwitchString.h"
+#include "K2Node_Timeline.h"
+#include "Kismet/KismetMathLibrary.h"
+#include "Kismet/KismetSystemLibrary.h"
 
 namespace UE::GraphDsl::BlueprintDsl
 {
@@ -205,6 +221,26 @@ namespace UE::GraphDsl::BlueprintDsl
 		return Result.IsEmpty() ? FString(Default) : Result;
 	}
 
+	namespace
+	{
+		// The reference the library spells for a function of owner, so the tables below never re-spell an authored name.
+		FString FunctionReference(const UClass& Owner, FName Function)
+		{
+			const UFunction* Found = Owner.FindFunctionByName(Function);
+			return Found ? UE::BlueprintReferences::GetMemberReference(*Found, nullptr) : FString();
+		}
+
+		FString MathFunctionReference(FName Function)
+		{
+			return FunctionReference(*UKismetMathLibrary::StaticClass(), Function);
+		}
+	}
+
+	FString NotBooleanType()
+	{
+		return MathFunctionReference(GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, Not_PreBool));
+	}
+
 	TConstArrayView<FBpBinOpDesc> BinOpDescs()
 	{
 		/** Operator tokens and order come from the core table; this module maps only the binary
@@ -220,19 +256,19 @@ namespace UE::GraphDsl::BlueprintDsl
 				{ TEXT("-"), TEXT("Utilities|Operators|Subtract"), TEXT("Subtract") },
 				{ TEXT("*"), TEXT("Utilities|Operators|Multiply"), TEXT("Multiply") },
 				{ TEXT("/"), TEXT("Utilities|Operators|Divide"), TEXT("Divide") },
-				{ TEXT("mod"), TEXT("KismetMathLibrary.%(Integer)"), TEXT(""), EBpPinCategory::Int },
-				{ TEXT("mod"), TEXT("KismetMathLibrary.%(integer64)"), TEXT(""), EBpPinCategory::Int64 },
-				{ TEXT("mod"), TEXT("KismetMathLibrary.%(Byte)"), TEXT(""), EBpPinCategory::Byte },
-				{ TEXT("mod"), TEXT("KismetMathLibrary.%(Float)"), TEXT(""), EBpPinCategory::Real },
-				{ TEXT("xor"), TEXT("KismetMathLibrary.XORBoolean") },
+				{ TEXT("mod"), MathFunctionReference(GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, Percent_IntInt)), TEXT(""), EBpPinCategory::Int },
+				{ TEXT("mod"), MathFunctionReference(GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, Percent_Int64Int64)), TEXT(""), EBpPinCategory::Int64 },
+				{ TEXT("mod"), MathFunctionReference(GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, Percent_ByteByte)), TEXT(""), EBpPinCategory::Byte },
+				{ TEXT("mod"), MathFunctionReference(GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, Percent_FloatFloat)), TEXT(""), EBpPinCategory::Real },
+				{ TEXT("xor"), MathFunctionReference(GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, BooleanXOR)) },
 				{ TEXT("=="), TEXT("Utilities|Operators|Equal(==)"), TEXT("EqualEqual") },
 				{ TEXT("!="), TEXT("Utilities|Operators|NotEqual(!=)"), TEXT("NotEqual") },
 				{ TEXT("<"), TEXT("Utilities|Operators|Less(<)"), TEXT("Less") },
 				{ TEXT("<="), TEXT("Utilities|Operators|LessEqual(<=)"), TEXT("LessEqual") },
 				{ TEXT(">"), TEXT("Utilities|Operators|Greater(>)"), TEXT("Greater") },
 				{ TEXT(">="), TEXT("Utilities|Operators|GreaterEqual(>=)"), TEXT("GreaterEqual") },
-				{ TEXT("and"), TEXT("KismetMathLibrary.ANDBoolean") },
-				{ TEXT("or"), TEXT("KismetMathLibrary.ORBoolean") },
+				{ TEXT("and"), MathFunctionReference(GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, BooleanAND)) },
+				{ TEXT("or"), MathFunctionReference(GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, BooleanOR)) },
 			};
 			TArray<FBpBinOpDesc> Result;
 			for (const FDslOperatorToken& Op : GetOperatorTokenTable())
@@ -286,7 +322,7 @@ namespace UE::GraphDsl::BlueprintDsl
 				TMap<FDslName, FString> Map;
 				for (const FBpBinOpDesc& Desc : BinOpDescs())
 				{
-					Map.Add(FDslName(Desc.GenericTypeId), Desc.Op);
+					Map.Add(FDslName(*Desc.GenericTypeId), Desc.Op);
 				}
 				return Map;
 			}();
@@ -351,7 +387,7 @@ namespace UE::GraphDsl::BlueprintDsl
 			}
 			Generic = Generic ? Generic : &Desc;
 		}
-		return Generic ? FString(Generic->GenericTypeId) : FString();
+		return Generic ? Generic->GenericTypeId : FString();
 	}
 
 	bool IsSubtractTypeId(const FString& TypeId)
@@ -362,96 +398,155 @@ namespace UE::GraphDsl::BlueprintDsl
 
 	bool IsMakeLiteralType(const FString& TypeId)
 	{
-		// Palette spellings: MakeLiteralDouble displays as Make Literal Float.
-		static const TSet<FDslName> Set = {
-			FDslName(TEXT("KismetSystemLibrary.MakeLiteralBool")),
-			FDslName(TEXT("KismetSystemLibrary.MakeLiteralInt")),
-			FDslName(TEXT("KismetSystemLibrary.MakeLiteralFloat")),
-			FDslName(TEXT("KismetSystemLibrary.MakeLiteralString")),
+		// The double-precision literal is the one the editor shows as Make Literal Float.
+		static const TSet<FString> Set = {
+			FunctionReference(*UKismetSystemLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetSystemLibrary, MakeLiteralBool)),
+			FunctionReference(*UKismetSystemLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetSystemLibrary, MakeLiteralInt)),
+			FunctionReference(*UKismetSystemLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetSystemLibrary, MakeLiteralDouble)),
+			FunctionReference(*UKismetSystemLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetSystemLibrary, MakeLiteralString)),
 		};
-		return Set.Contains(FDslName(TypeId));
+		return Set.Contains(TypeId);
+	}
+
+	FString ReturnNodeType()
+	{
+		return UE::BlueprintReferences::GetNodeToken(*UK2Node_FunctionResult::StaticClass());
+	}
+
+	FString RerouteNodeType()
+	{
+		return UE::BlueprintReferences::GetNodeToken(*UK2Node_Knot::StaticClass());
+	}
+
+	FString BranchType()
+	{
+		return UE::BlueprintReferences::GetNodeToken(*UK2Node_IfThenElse::StaticClass());
+	}
+
+	FString SequenceType()
+	{
+		return UE::BlueprintReferences::GetNodeToken(*UK2Node_ExecutionSequence::StaticClass());
+	}
+
+	FString MultiGateType()
+	{
+		return UE::BlueprintReferences::GetNodeToken(*UK2Node_MultiGate::StaticClass());
+	}
+
+	FString MakeArrayType()
+	{
+		return UE::BlueprintReferences::GetNodeToken(*UK2Node_MakeArray::StaticClass());
+	}
+
+	FString CreateDelegateType()
+	{
+		return UE::BlueprintReferences::GetNodeToken(*UK2Node_CreateDelegate::StaticClass());
+	}
+
+	FString SelfRefType()
+	{
+		return UE::BlueprintReferences::GetNodeToken(*UK2Node_Self::StaticClass());
 	}
 
 	namespace
 	{
-		// Backing storage keeps the alias lookups pointer-stable.
-		const FString GSwitchAliasStrings[][2] =
+		// A standard macro's reference: the library asset, then the macro graph's name.
+		FString StandardMacroReference(const TCHAR* MacroName)
 		{
-			{ TEXT("int"), SwitchIntType },
-			{ TEXT("string"), SwitchStringType },
-			{ TEXT("name"), SwitchNameType },
+			return FString(UE::BlueprintGraph::StandardMacrosLibraryPath) + UE::BlueprintReferences::MemberSeparator + MacroName;
+		}
+	}
+
+	FString ForLoopType()
+	{
+		return StandardMacroReference(TEXT("ForLoop"));
+	}
+
+	FString ForEachLoopType()
+	{
+		return StandardMacroReference(TEXT("ForEachLoop"));
+	}
+
+	FString WhileLoopType()
+	{
+		return StandardMacroReference(TEXT("WhileLoop"));
+	}
+
+	FString ForLoopBreakType()
+	{
+		return StandardMacroReference(TEXT("ForLoopWithBreak"));
+	}
+
+	FString ForEachBreakType()
+	{
+		return StandardMacroReference(TEXT("ForEachLoopWithBreak"));
+	}
+
+	namespace
+	{
+		// The switches whose case pins carry no type object read as these words instead of a switch type.
+		struct FSwitchAlias
+		{
+			const TCHAR* Alias;
+			UClass* (*NodeClass)();
 		};
-
-		/** The dialect's own token vocabulary: what the classifier, the lowering, and the fake
-		 *  ops consume. The fake provider vouches only for these ids; the registry-derived
-		 *  cache in the Kismet palette is what covers the full class-token surface. */
-		constexpr const TCHAR* GFixedNodeTypeIds[] =
+		const FSwitchAlias GSwitchAliases[] =
 		{
-			ReturnNodeType, RerouteNodeType, BranchType, SelectNodeType,
-			SequenceType, MultiGateType, MakeArrayType, MakeSetType, MakeMapType,
-			CreateDelegateType, SwitchIntType, SwitchStringType, SwitchNameType, SelfRefType,
+			{ TEXT("int"), &UK2Node_SwitchInteger::StaticClass },
+			{ TEXT("string"), &UK2Node_SwitchString::StaticClass },
+			{ TEXT("name"), &UK2Node_SwitchName::StaticClass },
 		};
 	}
 
-	const FString* FindSwitchAlias(const FString& TypeId)
+	FString FindSwitchAlias(const FString& TypeId)
 	{
-		for (const auto& Row : GSwitchAliasStrings)
+		for (const FSwitchAlias& Row : GSwitchAliases)
 		{
-			if (TypeId.Equals(Row[1], ESearchCase::CaseSensitive))
+			if (TypeId.Equals(UE::BlueprintReferences::GetNodeToken(*Row.NodeClass()), ESearchCase::CaseSensitive))
 			{
-				return &Row[0];
+				return Row.Alias;
 			}
 		}
-		return nullptr;
+		return FString();
 	}
 
-	const FString* SwitchTypeIdForAlias(const FString& Alias)
+	FString SwitchTypeIdForAlias(const FString& Alias)
 	{
-		for (const auto& Row : GSwitchAliasStrings)
+		for (const FSwitchAlias& Row : GSwitchAliases)
 		{
-			if (Alias.Equals(Row[0], ESearchCase::CaseSensitive))
+			if (Alias.Equals(Row.Alias, ESearchCase::CaseSensitive))
 			{
-				return &Row[1];
+				return UE::BlueprintReferences::GetNodeToken(*Row.NodeClass());
 			}
 		}
-		return nullptr;
+		return FString();
 	}
 
-	bool IsFixedNodeTypeId(const FString& TypeId)
+	TArray<FString> FixedNodeTypeIds()
 	{
-		for (const TCHAR* Token : GFixedNodeTypeIds)
+		TArray<FString> Tokens = { ReturnNodeType(), RerouteNodeType(), BranchType(), SequenceType(), MultiGateType(),
+			MakeArrayType(), UE::BlueprintReferences::GetNodeToken(*UK2Node_MakeSet::StaticClass()),
+			UE::BlueprintReferences::GetNodeToken(*UK2Node_MakeMap::StaticClass()), CreateDelegateType(), SelfRefType() };
+		for (const FSwitchAlias& Row : GSwitchAliases)
 		{
-			if (TypeId.Equals(Token, ESearchCase::CaseSensitive))
-			{
-				return true;
-			}
+			Tokens.Add(UE::BlueprintReferences::GetNodeToken(*Row.NodeClass()));
 		}
-		return false;
+		return Tokens;
 	}
 
-	TConstArrayView<const TCHAR* const> FixedNodeTypeIds()
+	bool IsNodeToken(const FBlueprintDslNodeInfo& Info, const FString& Id)
 	{
-		return GFixedNodeTypeIds;
+		return Info.Node && Id.Equals(UE::BlueprintReferences::GetNodeToken(*Info.Node->GetClass()), ESearchCase::CaseSensitive);
 	}
 
-	FString NodeClassForFixedTypeId(const FString& TypeId)
+	bool NodeClassIs(const FString& NodeClass, const UClass& Class)
 	{
-		return TEXT("K2Node_") + TypeId.Mid(1);
+		return NodeClass.Equals(Class.GetName(), ESearchCase::CaseSensitive);
 	}
 
-	bool NodeClassVouchesForFixedTypeId(const FString& NodeClass, const FString& TypeId)
+	bool NodeIsFixedKind(const FBlueprintDslNodeInfo& Info, const UClass& NodeClass)
 	{
-		if (NodeClass.Equals(TEXT("EdGraphNode"), ESearchCase::CaseSensitive))
-		{
-			return IsFixedNodeTypeId(TypeId);
-		}
-		return NodeClass.Equals(NodeClassForFixedTypeId(TypeId), ESearchCase::CaseSensitive);
-	}
-
-	bool NodeIsFixedKind(const FBlueprintDslNodeInfo& Info, const TCHAR* Token)
-	{
-		return Info.TypeId.Equals(Token, ESearchCase::CaseSensitive)
-			&& NodeClassVouchesForFixedTypeId(Info.NodeClass, Info.TypeId);
+		return NodeClassIs(Info.NodeClass, NodeClass);
 	}
 
 	const FString* FindComponentAttr(const FString& TypeId, const FString& PinName)
@@ -615,7 +710,7 @@ namespace UE::GraphDsl::BlueprintDsl
 
 	bool IsEntryNode(const FBlueprintDslNodeInfo& Info)
 	{
-		if (Info.TypeId.Equals(ReturnNodeType, ESearchCase::CaseSensitive))
+		if (NodeIsFixedKind(Info, *UK2Node_FunctionResult::StaticClass()))
 		{
 			return false;
 		}
@@ -632,21 +727,51 @@ namespace UE::GraphDsl::BlueprintDsl
 		return bHasExecOut && !bHasExecIn;
 	}
 
-	FString SignatureEventTypeId(const FString& Spelling, const FString& Name)
+	void SplitTypeId(const FString& TypeId, UE::BlueprintReferences::EReferenceVerb& OutVerb, FString& OutBody)
 	{
-		return FString::Printf(TEXT("%s%s|%s"), SignatureEventPrefix, *Spelling, *Name);
+		FString Ignored;
+		if (!UE::BlueprintReferences::ParseReference(TypeId, OutVerb, OutBody, Ignored))
+		{
+			OutVerb = UE::BlueprintReferences::EReferenceVerb::None;
+			OutBody = TypeId;
+		}
 	}
 
-	bool SplitSignatureEventId(const FString& TypeId, FString& OutSpelling, FString& OutName)
+	bool IsSelectTypeId(const FString& TypeId)
 	{
-		if (!TypeId.StartsWith(SignatureEventPrefix, ESearchCase::CaseSensitive))
+		UE::BlueprintReferences::EReferenceVerb Verb;
+		FString Body;
+		SplitTypeId(TypeId, Verb, Body);
+		return Verb == UE::BlueprintReferences::EReferenceVerb::Select;
+	}
+
+	bool IsEntryTypeId(const FString& TypeId)
+	{
+		UE::BlueprintReferences::EReferenceVerb Verb;
+		FString Body;
+		SplitTypeId(TypeId, Verb, Body);
+		return Verb == UE::BlueprintReferences::EReferenceVerb::Entry;
+	}
+
+	bool IsFunctionEntryInfo(const FBlueprintDslNodeInfo& Info)
+	{
+		return Info.NodeClass.Equals(UK2Node_FunctionEntry::StaticClass()->GetName(), ESearchCase::CaseSensitive);
+	}
+
+	bool SplitSignatureEntry(const FString& TypeId, FString& OutSpelling, FString& OutName)
+	{
+		UE::BlueprintReferences::EReferenceVerb Verb;
+		FString Identity;
+		SplitTypeId(TypeId, Verb, Identity);
+		if (Verb != UE::BlueprintReferences::EReferenceVerb::Entry
+			|| !Identity.StartsWith(UE::BlueprintReferences::SignatureEventPrefix, ESearchCase::CaseSensitive))
 		{
 			return false;
 		}
-		const FString Rest = TypeId.Mid(FCString::Strlen(SignatureEventPrefix));
+		const FString Rest = Identity.Mid(FCString::Strlen(UE::BlueprintReferences::SignatureEventPrefix));
 		int32 BarIndex = INDEX_NONE;
-		// The borrowed reference holds no '|', so the first one separates it from the name.
-		if (!Rest.FindChar(TEXT('|'), BarIndex))
+		// The first '|' divides the borrowed reference from the name; a reference that itself holds one would split wrongly.
+		if (!Rest.FindChar(UE::BlueprintReferences::PartSeparatorChar, BarIndex))
 		{
 			return false;
 		}
@@ -655,58 +780,154 @@ namespace UE::GraphDsl::BlueprintDsl
 		return !OutSpelling.IsEmpty() && !OutName.IsEmpty();
 	}
 
-	FString EntryLabelFor(const FString& TypeId)
+	FString EntryLabelFor(const FBlueprintDslNodeInfo& Info)
 	{
+		using UE::BlueprintReferences::EReferenceVerb;
 		FString SignatureSpelling, SignatureName;
-		if (SplitSignatureEventId(TypeId, SignatureSpelling, SignatureName))
+		if (SplitSignatureEntry(Info.TypeId, SignatureSpelling, SignatureName))
 		{
 			// The event's own name is the label; duplicate-label checks key on it.
 			return SignatureName;
 		}
-		if (TypeId.StartsWith(EventPrefix, ESearchCase::CaseSensitive))
+		EReferenceVerb Verb;
+		FString Identity;
+		SplitTypeId(Info.TypeId, Verb, Identity);
+		if (Verb == EReferenceVerb::Entry)
 		{
-			FString Label = TypeId.Mid(FCString::Strlen(EventPrefix));
-			if (Label.StartsWith(CustomEventMarker, ESearchCase::CaseSensitive))
+			if (Identity.StartsWith(UE::BlueprintReferences::CustomEventPrefix, ESearchCase::CaseSensitive))
 			{
-				FString Name = Label.Mid(FCString::Strlen(CustomEventMarker));
-				if (!NeedsCustomEventMarker(Name))
-				{
-					return Name;
-				}
+				const FString Name = Identity.Mid(FCString::Strlen(UE::BlueprintReferences::CustomEventPrefix));
+				return NeedsCustomEventMarker(Name) ? Identity : Name;
 			}
-			return Label;
+			FString Owner, Member, Ignored;
+			if (IsFunctionEntryInfo(Info) && UE::BlueprintReferences::SplitMemberReference(Identity, Owner, Member, Ignored))
+			{
+				return Member;
+			}
+			return Identity;
 		}
+		// An entry the library cannot name reads as its title behind the unresolved marker.
 		int32 BarIndex = INDEX_NONE;
-		if (TypeId.FindLastChar(TEXT('|'), BarIndex))
+		if (Info.TypeId.FindLastChar(UE::BlueprintReferences::PartSeparatorChar, BarIndex))
 		{
-			return TypeId.Mid(BarIndex + 1);
+			return Info.TypeId.Mid(BarIndex + 1);
 		}
-		return TypeId;
+		return Info.TypeId;
 	}
 
 	bool NeedsCustomEventMarker(const FString& Name)
 	{
-		int32 Unused = INDEX_NONE;
-		return Name.FindChar(TEXT('.'), Unused) || Name.FindChar(TEXT('|'), Unused)
-			|| Name.FindChar(TEXT('/'), Unused)
-			// Label matching is case-insensitive, so the touch id reserves every casing.
-			|| Name.Equals(TEXT("InputTouch"), ESearchCase::IgnoreCase);
+		return UE::BlueprintReferences::IsAmbiguousCustomEventName(Name);
 	}
 
 	FString CustomEventFuncNameForLabel(const FString& Label)
 	{
-		return Label.StartsWith(CustomEventMarker, ESearchCase::CaseSensitive)
-			? Label.Mid(FCString::Strlen(CustomEventMarker))
+		return Label.StartsWith(UE::BlueprintReferences::CustomEventPrefix, ESearchCase::CaseSensitive)
+			? Label.Mid(FCString::Strlen(UE::BlueprintReferences::CustomEventPrefix))
 			: Label;
+	}
+
+	FString EntryIdentityForLabel(const FString& Label, const FString& SignatureSpelling)
+	{
+		if (!SignatureSpelling.IsEmpty())
+		{
+			return FString(UE::BlueprintReferences::SignatureEventPrefix) + SignatureSpelling + UE::BlueprintReferences::PartSeparator + Label;
+		}
+		// A custom event's bare name and a marked one both name the event; any other label already is an identity.
+		if (Label.StartsWith(UE::BlueprintReferences::CustomEventPrefix, ESearchCase::CaseSensitive) || NeedsCustomEventMarker(Label))
+		{
+			return Label;
+		}
+		return FString(UE::BlueprintReferences::CustomEventPrefix) + Label;
+	}
+
+	namespace
+	{
+		// The member-op kind each wrapping verb stands for; verbs that head their own statement forms have none.
+		struct FBpVerbKind
+		{
+			UE::BlueprintReferences::EReferenceVerb Verb;
+			EBpMemberOpKind Kind;
+		};
+		constexpr FBpVerbKind GVerbKinds[] = {
+			{ UE::BlueprintReferences::EReferenceVerb::Set, EBpMemberOpKind::Set },
+			{ UE::BlueprintReferences::EReferenceVerb::Add, EBpMemberOpKind::AddDelegate },
+			{ UE::BlueprintReferences::EReferenceVerb::Remove, EBpMemberOpKind::RemoveDelegate },
+			{ UE::BlueprintReferences::EReferenceVerb::Clear, EBpMemberOpKind::ClearDelegate },
+			{ UE::BlueprintReferences::EReferenceVerb::Message, EBpMemberOpKind::Message },
+			{ UE::BlueprintReferences::EReferenceVerb::Make, EBpMemberOpKind::MakeStruct },
+			{ UE::BlueprintReferences::EReferenceVerb::Break, EBpMemberOpKind::BreakStruct },
+			{ UE::BlueprintReferences::EReferenceVerb::SetMembers, EBpMemberOpKind::SetMembersInStruct },
+			{ UE::BlueprintReferences::EReferenceVerb::Cast, EBpMemberOpKind::Cast },
+			{ UE::BlueprintReferences::EReferenceVerb::CastClass, EBpMemberOpKind::ClassCast },
+			{ UE::BlueprintReferences::EReferenceVerb::EnumLiteral, EBpMemberOpKind::EnumLiteral },
+			{ UE::BlueprintReferences::EReferenceVerb::EnumCount, EBpMemberOpKind::EnumCount },
+			{ UE::BlueprintReferences::EReferenceVerb::ForEach, EBpMemberOpKind::EnumForEach },
+			{ UE::BlueprintReferences::EReferenceVerb::Defaults, EBpMemberOpKind::ClassDefaults },
+			{ UE::BlueprintReferences::EReferenceVerb::Subsystem, EBpMemberOpKind::Subsystem },
+			{ UE::BlueprintReferences::EReferenceVerb::PcSubsystem, EBpMemberOpKind::SubsystemFromPC },
+		};
+
+		// The statement forms that take a reference after their own head word.
+		constexpr FBpVerbKind GHeadKinds[] = {
+			{ UE::BlueprintReferences::EReferenceVerb::Switch, EBpMemberOpKind::SwitchOnType },
+			{ UE::BlueprintReferences::EReferenceVerb::Select, EBpMemberOpKind::SelectOnType },
+			{ UE::BlueprintReferences::EReferenceVerb::Entry, EBpMemberOpKind::EntryPoint },
+		};
+	}
+
+	UE::BlueprintReferences::EReferenceVerb VerbForMemberOpKind(EBpMemberOpKind Kind)
+	{
+		for (TConstArrayView<FBpVerbKind> Rows : { TConstArrayView<FBpVerbKind>(GVerbKinds), TConstArrayView<FBpVerbKind>(GHeadKinds) })
+		{
+			for (const FBpVerbKind& Row : Rows)
+			{
+				if (Row.Kind == Kind)
+				{
+					return Row.Verb;
+				}
+			}
+		}
+		return UE::BlueprintReferences::EReferenceVerb::None;
+	}
+
+	const EBpMemberOpKind* MemberVerbKind(const FString& Head)
+	{
+		for (const FBpVerbKind& Row : GVerbKinds)
+		{
+			if (Head.Equals(UE::BlueprintReferences::VerbWord(Row.Verb), ESearchCase::CaseSensitive))
+			{
+				return &Row.Kind;
+			}
+		}
+		return nullptr;
+	}
+
+	EBpMemberOpKind MemberOpKindForTypeId(const FString& TypeId)
+	{
+		UE::BlueprintReferences::EReferenceVerb Verb;
+		FString Body;
+		SplitTypeId(TypeId, Verb, Body);
+		for (TConstArrayView<FBpVerbKind> Rows : { TConstArrayView<FBpVerbKind>(GVerbKinds), TConstArrayView<FBpVerbKind>(GHeadKinds) })
+		{
+			for (const FBpVerbKind& Row : Rows)
+			{
+				if (Row.Verb == Verb)
+				{
+					return Row.Kind;
+				}
+			}
+		}
+		return EBpMemberOpKind::CallOrGet;
 	}
 
 	EBpAnchorKind AnchorKindOfClass(const FString& NodeClass)
 	{
-		if (NodeClass.Equals(TimelineClassName, ESearchCase::CaseSensitive))
+		if (NodeClassIs(NodeClass, *UK2Node_Timeline::StaticClass()))
 		{
 			return EBpAnchorKind::Timeline;
 		}
-		if (NodeClass.Equals(AddComponentClassName, ESearchCase::CaseSensitive))
+		if (NodeClassIs(NodeClass, *UK2Node_AddComponent::StaticClass()))
 		{
 			return EBpAnchorKind::AddComponent;
 		}
@@ -715,15 +936,15 @@ namespace UE::GraphDsl::BlueprintDsl
 
 	EBpContainerKind MakeContainerKindOfClass(const FString& NodeClass)
 	{
-		if (NodeClass.Equals(MakeArrayClassName, ESearchCase::CaseSensitive))
+		if (NodeClassIs(NodeClass, *UK2Node_MakeArray::StaticClass()))
 		{
 			return EBpContainerKind::Array;
 		}
-		if (NodeClass.Equals(MakeSetClassName, ESearchCase::CaseSensitive))
+		if (NodeClassIs(NodeClass, *UK2Node_MakeSet::StaticClass()))
 		{
 			return EBpContainerKind::Set;
 		}
-		if (NodeClass.Equals(MakeMapClassName, ESearchCase::CaseSensitive))
+		if (NodeClassIs(NodeClass, *UK2Node_MakeMap::StaticClass()))
 		{
 			return EBpContainerKind::Map;
 		}
@@ -789,265 +1010,7 @@ namespace UE::GraphDsl::BlueprintDsl
 
 	FString AnchorNodeName(EBpAnchorKind Kind, const UEdGraphNode* Node)
 	{
-		if (!Node)
-		{
-			return FString();
-		}
-		if (Kind == EBpAnchorKind::Timeline)
-		{
-			// Reflection keeps this module independent of BlueprintGraph.
-			if (const FNameProperty* Prop = CastField<FNameProperty>(
-				Node->GetClass()->FindPropertyByName(TEXT("TimelineName"))))
-			{
-				const FName Value = Prop->GetPropertyValue_InContainer(Node);
-				return Value.IsNone() ? FString() : Value.ToString();
-			}
-			return FString();
-		}
-		if (Kind == EBpAnchorKind::AddComponent)
-		{
-			// The operations interface omits hidden pins.
-			for (const UEdGraphPin* Pin : Node->Pins)
-			{
-				if (Pin && Pin->Direction == EGPD_Input
-					&& Pin->PinName.ToString().Equals(TemplateNamePinName, ESearchCase::CaseSensitive))
-				{
-					return Pin->DefaultValue;
-				}
-			}
-			return FString();
-		}
-		return FString();
-	}
-
-	bool IsMemberReferenceId(const FString& TypeId)
-	{
-		int32 PipeIndex = INDEX_NONE;
-		return !TypeId.FindChar(TEXT('|'), PipeIndex)
-			&& TypeId.Contains(TEXT("."), ESearchCase::CaseSensitive)
-			&& !TypeId.StartsWith(TEXT("."), ESearchCase::CaseSensitive);
-	}
-
-	bool SplitMemberReferenceId(const FString& TypeId, FString& OutOwner, FString& OutMember)
-	{
-		if (!IsMemberReferenceId(TypeId))
-		{
-			return false;
-		}
-		const int32 LastDot = TypeId.Find(TEXT("."), ESearchCase::CaseSensitive, ESearchDir::FromEnd);
-		OutOwner = TypeId.Left(LastDot);
-		OutMember = TypeId.Mid(LastDot + 1);
-		return !OutOwner.IsEmpty() && !OutMember.IsEmpty();
-	}
-
-	FString MemberOwnerSpelling(const FString& ClassPath)
-	{
-		FString Package, Object;
-		if (!ClassPath.Split(TEXT("."), &Package, &Object))
-		{
-			return FString();
-		}
-		if (Package.StartsWith(TEXT("/Script/"), ESearchCase::CaseSensitive))
-		{
-			return Object;
-		}
-		/** An asset path. The class object usually repeats the asset name with a _C suffix, and
-		 *  then the package path alone is the spelling; an asset named differently keeps its
-		 *  object path (minus the suffix), which resolution recognizes by its inner '.'. */
-		FString Asset = Object;
-		Asset.RemoveFromEnd(TEXT("_C"), ESearchCase::CaseSensitive);
-		int32 SlashIndex = INDEX_NONE;
-		const FString ShortName = Package.FindLastChar(TEXT('/'), SlashIndex)
-			? Package.Mid(SlashIndex + 1) : Package;
-		return Asset == ShortName ? Package : Package + TEXT(".") + Asset;
-	}
-
-	namespace
-	{
-		// The nearest of the three kinds resolution looks a type spelling up under.
-		const UClass* TypeSpellingKind(const UObject& Type)
-		{
-			if (Type.IsA<UClass>())
-			{
-				return UClass::StaticClass();
-			}
-			if (Type.IsA<UScriptStruct>())
-			{
-				return UScriptStruct::StaticClass();
-			}
-			return Type.IsA<UEnum>() ? UEnum::StaticClass() : nullptr;
-		}
-
-		TSet<FString> BuildDuplicatedNativeNames(const UClass& Kind)
-		{
-			TSet<FString> Seen;
-			TSet<FString> Duplicated;
-			TArray<UObject*> Objects;
-			GetObjectsOfClass(const_cast<UClass*>(&Kind), Objects, /*bIncludeDerivedClasses*/ true);
-			for (const UObject* Object : Objects)
-			{
-				// Same native test the spelling uses: native types live in /Script packages.
-				if (!Object->GetOutermost()->GetName().StartsWith(TEXT("/Script/"), ESearchCase::CaseSensitive))
-				{
-					continue;
-				}
-				bool bAlreadySeen = false;
-				Seen.Add(Object->GetName(), &bAlreadySeen);
-				if (bAlreadySeen)
-				{
-					Duplicated.Add(Object->GetName());
-				}
-			}
-			return Duplicated;
-		}
-	}
-
-	const TSet<FString>& DuplicatedNativeNames(const UClass& Kind)
-	{
-		static TMap<const UClass*, TSet<FString>> Census;
-		// Modules loading later add native types, so the census follows the module set.
-		static bool bSubscribed = false;
-		if (!bSubscribed)
-		{
-			bSubscribed = true;
-			FModuleManager::Get().OnModulesChanged().AddSPLambda(EngineSubscriptionOwner(),
-				[](FName, EModuleChangeReason) { Census.Reset(); });
-		}
-		if (const TSet<FString>* Built = Census.Find(&Kind))
-		{
-			return *Built;
-		}
-		return Census.Add(&Kind, BuildDuplicatedNativeNames(Kind));
-	}
-
-	const FEngineSubscriptionOwner* EngineSubscriptionOwner()
-	{
-		static const TSharedRef<FEngineSubscriptionOwner> Owner = MakeShared<FEngineSubscriptionOwner>();
-		return &Owner.Get();
-	}
-
-	void RemoveEngineSubscriptions()
-	{
-		const FEngineSubscriptionOwner* Owner = EngineSubscriptionOwner();
-		FModuleManager::Get().OnModulesChanged().RemoveAll(Owner);
-		if (FBlueprintActionDatabase* Database = FBlueprintActionDatabase::TryGet())
-		{
-			Database->OnEntryUpdated().RemoveAll(Owner);
-			Database->OnEntryRemoved().RemoveAll(Owner);
-		}
-	}
-
-	FString TypeSpelling(const UObject& Type)
-	{
-		const FString Path = Type.GetPathName();
-		if (Path.StartsWith(TEXT("/Script/"), ESearchCase::CaseSensitive))
-		{
-			if (const UClass* Kind = TypeSpellingKind(Type))
-			{
-				if (DuplicatedNativeNames(*Kind).Contains(Type.GetName()))
-				{
-					return Path;
-				}
-			}
-		}
-		return MemberOwnerSpelling(Path);
-	}
-
-	namespace
-	{
-		/** One row per verb-spelled node class. Every verb lookup (class->verb, verb->kind,
-		 *  kind->verb, class->kind) scans this table, so the AssignDelegate aliasing - it prints
-		 *  "add" and lowers back as a plain AddDelegate - is one explicit row. */
-		struct FBpVerbRow
-		{
-			const TCHAR* NodeClass;
-			const TCHAR* Verb;
-			EBpMemberOpKind Kind;
-		};
-		static const FBpVerbRow GVerbRows[] = {
-			{ AddDelegateClassName, TEXT("add"), EBpMemberOpKind::AddDelegate },
-			{ AssignDelegateClassName, TEXT("add"), EBpMemberOpKind::AddDelegate },
-			{ RemoveDelegateClassName, TEXT("remove"), EBpMemberOpKind::RemoveDelegate },
-			{ ClearDelegateClassName, TEXT("clear"), EBpMemberOpKind::ClearDelegate },
-			{ VariableSetClassName, TEXT("set"), EBpMemberOpKind::Set },
-			{ MessageClassName, TEXT("message"), EBpMemberOpKind::Message },
-			{ MakeStructClassName, TEXT("make"), EBpMemberOpKind::MakeStruct },
-			{ BreakStructClassName, TEXT("break"), EBpMemberOpKind::BreakStruct },
-			{ SetFieldsInStructClassName, TEXT("setmembers"), EBpMemberOpKind::SetMembersInStruct },
-			{ DynamicCastClassName, TEXT("cast"), EBpMemberOpKind::Cast },
-			// The byte-to-enum cast shares the cast verb; the head's resolved kind picks the node.
-			{ CastByteToEnumClassName, TEXT("cast"), EBpMemberOpKind::Cast },
-			{ ClassDynamicCastClassName, TEXT("castclass"), EBpMemberOpKind::ClassCast },
-			{ EnumLiteralClassName, TEXT("enumliteral"), EBpMemberOpKind::EnumLiteral },
-			{ GetNumEnumEntriesClassName, TEXT("enumcount"), EBpMemberOpKind::EnumCount },
-			{ ForEachElementInEnumClassName, TEXT("foreach"), EBpMemberOpKind::EnumForEach },
-			{ GetClassDefaultsClassName, TEXT("defaults"), EBpMemberOpKind::ClassDefaults },
-			/** The subsystem getters share one verb; the subsystem class's own base picks the
-			 *  node class on lower. The player-controller form has an extra input, so it is
-			 *  its own verb. */
-			{ GetSubsystemClassName, TEXT("subsystem"), EBpMemberOpKind::Subsystem },
-			{ GetEngineSubsystemClassName, TEXT("subsystem"), EBpMemberOpKind::Subsystem },
-			{ GetEditorSubsystemClassName, TEXT("subsystem"), EBpMemberOpKind::Subsystem },
-			{ GetSubsystemFromPCClassName, TEXT("pcsubsystem"), EBpMemberOpKind::SubsystemFromPC },
-		};
-	}
-
-	const TCHAR* StatementVerbForNodeClass(const FString& NodeClass)
-	{
-		for (const FBpVerbRow& Row : GVerbRows)
-		{
-			if (NodeClass.Equals(Row.NodeClass, ESearchCase::CaseSensitive))
-			{
-				return Row.Verb;
-			}
-		}
-		return nullptr;
-	}
-
-	const EBpMemberOpKind* MemberVerbKind(const FString& Head)
-	{
-		for (const FBpVerbRow& Row : GVerbRows)
-		{
-			if (Head.Equals(Row.Verb, ESearchCase::CaseSensitive))
-			{
-				return &Row.Kind;
-			}
-		}
-		return nullptr;
-	}
-
-	const TCHAR* MemberOpVerb(EBpMemberOpKind Kind)
-	{
-		for (const FBpVerbRow& Row : GVerbRows)
-		{
-			if (Row.Kind == Kind)
-			{
-				return Row.Verb;
-			}
-		}
-		return nullptr;
-	}
-
-	void ForEachMemberFunction(const UClass* Scope, TFunctionRef<void(UFunction&)> Visit)
-	{
-		for (TFieldIterator<UFunction> It(Scope); It; ++It)
-		{
-			Visit(**It);
-		}
-		for (const UClass* Chain = Scope; Chain; Chain = Chain->GetSuperClass())
-		{
-			for (const FImplementedInterface& Interface : Chain->Interfaces)
-			{
-				if (!Interface.Class)
-				{
-					continue;
-				}
-				for (TFieldIterator<UFunction> It(Interface.Class); It; ++It)
-				{
-					Visit(**It);
-				}
-			}
-		}
+		return Kind != EBpAnchorKind::None && Node ? UE::BlueprintReferences::GetNodeAnchorName(*Node) : FString();
 	}
 
 	TArray<int32> CommentBoxParents(TConstArrayView<UEdGraphNode*> Boxes,
@@ -1092,18 +1055,6 @@ namespace UE::GraphDsl::BlueprintDsl
 			}
 		}
 		return Parents;
-	}
-
-	EBpMemberOpKind MemberOpKindForNodeClass(const FString& NodeClass)
-	{
-		for (const FBpVerbRow& Row : GVerbRows)
-		{
-			if (NodeClass.Equals(Row.NodeClass, ESearchCase::CaseSensitive))
-			{
-				return Row.Kind;
-			}
-		}
-		return EBpMemberOpKind::CallOrGet;
 	}
 
 	TSet<const UEdGraphNode*> UndirectedReachableNodes(const UEdGraphNode* Start,

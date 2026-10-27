@@ -3,13 +3,14 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "BlueprintDslOps.h"
-#include "BlueprintDslKismetPalette.h"
 #include "BlueprintDslShared.h"
 #include "Algo/Reverse.h"
 #include "EdGraphNode_Comment.h"
 #include "Editor.h"
 
 #include "BlueprintActionDatabase.h"
+#include "BlueprintNodeBinder.h"
+#include "BlueprintNodeSpawner.h"
 #include "BlueprintEditorLibrary.h"
 #include "BlueprintVariableNodeSpawner.h"
 #include "Components/MeshComponent.h"
@@ -21,6 +22,7 @@
 #include "Engine/SimpleConstructionScript.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/CheatManager.h"
+#include "GameFramework/Pawn.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraphSchema_K2.h"
 #include "GraphDsl/GraphDslTestKit.h"
@@ -30,6 +32,7 @@
 #include "K2Node_Event.h"
 #include "K2Node_FunctionEntry.h"
 #include "K2Node_VariableGet.h"
+#include "InputCoreTypes.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/AutomationTest.h"
@@ -53,9 +56,8 @@ using namespace UE::GraphDsl::BlueprintDsl;
  *  handling is outside this suite. */
 BEGIN_DEFINE_SPEC(FBlueprintDslKismetOpsSpec, "GraphDsl.Blueprint.KismetOps", BlueprintDslKismetOpsTest::SpecFlags)
 	static constexpr const TCHAR* PrintStringType = TEXT("KismetSystemLibrary.PrintString");
-	static constexpr const TCHAR* SequenceType = UE::GraphDsl::BlueprintDsl::SequenceType;
 	static constexpr const TCHAR* ExecType = TEXT("Exec");
-	static constexpr const TCHAR* ParentCallType = TEXT("parent.BeginPlay");
+	static constexpr const TCHAR* ParentCallType = TEXT("parent.ReceiveBeginPlay");
 	static constexpr const TCHAR* BeginPlayEvent = TEXT("ReceiveBeginPlay");
 
 	TUniquePtr<FBlueprintDslOps> OwnedOps;
@@ -426,6 +428,17 @@ BEGIN_DEFINE_SPEC(FBlueprintDslKismetOpsSpec, "GraphDsl.Blueprint.KismetOps", Bl
 	{
 		return Ops != nullptr && Blueprint != nullptr && EventGraph != nullptr;
 	}
+
+	// The references the library's palette lists for Query in Graph.
+	static TArray<FString> FindReferences(UEdGraph* Graph, const TCHAR* Query)
+	{
+		TArray<FString> References;
+		for (const FBlueprintNodeReferenceMatch& Match : UE::BlueprintReferences::FindNodeReferences(*Graph, Query))
+		{
+			References.Add(Match.Reference);
+		}
+		return References;
+	}
 END_DEFINE_SPEC(FBlueprintDslKismetOpsSpec)
 
 void FBlueprintDslKismetOpsSpec::Define()
@@ -504,8 +517,8 @@ void FBlueprintDslKismetOpsSpec::Define()
 			AddExpectedMessagePlain(TEXT("No value will be returned by reference"), ELogVerbosity::Warning,
 				EAutomationExpectedMessageFlags::Contains, /*Occurrences*/ -1);
 			// A custom event named after a native parent function is a deterministic node error.
-			const FBlueprintDslNodeResult Event = Ops->CreateNode(
-				EventGraph, TEXT("AddEvent|Custom|Doomed"), FIntPoint::ZeroValue);
+			const FBlueprintDslNodeResult Event = Ops->CreateMemberNode(
+				EventGraph, TEXT("Custom|Doomed"), EBpMemberOpKind::EntryPoint, FIntPoint::ZeroValue);
 			TestTrue(FString::Printf(TEXT("event created (%s)"), *Event.Error), Event.bSuccess);
 			UK2Node_CustomEvent* Custom = Cast<UK2Node_CustomEvent>(Event.Node);
 			if (!TestNotNull(TEXT("custom event node"), Custom))
@@ -542,8 +555,8 @@ void FBlueprintDslKismetOpsSpec::Define()
 			 * The event is created before the function lookup: node creation recompiles the
 			 * skeleton class, which would invalidate an already-resolved UFunction.
 			 */
-			const FBlueprintDslNodeResult Runner = Ops->CreateNode(
-				EventGraph, TEXT("AddEvent|Custom|Runner"), FIntPoint::ZeroValue);
+			const FBlueprintDslNodeResult Runner = Ops->CreateMemberNode(
+				EventGraph, TEXT("Custom|Runner"), EBpMemberOpKind::EntryPoint, FIntPoint::ZeroValue);
 			TestTrue(FString::Printf(TEXT("runner event created (%s)"), *Runner.Error), Runner.bSuccess);
 			TestEqual(TEXT("fresh function compiles clean"), Ops->CompileBlueprint(Blueprint).NodeErrors.Num(), 0);
 			UClass* Skeleton = Blueprint->SkeletonGeneratedClass
@@ -602,8 +615,8 @@ void FBlueprintDslKismetOpsSpec::Define()
 			if (!Ready()) { return; }
 			const FBlueprintDslNodeResult Result = Ops->CreateNode(EventGraph, TEXT("No|SuchNodeType"), FIntPoint::ZeroValue);
 			TestFalse(TEXT("create fails"), Result.bSuccess);
-			TestTrue(FString::Printf(TEXT("error carries the guidance (got: %s)"), *Result.Error),
-				Result.Error.Contains(TEXT("Could not create a node")));
+			TestTrue(FString::Printf(TEXT("error names the input (got: %s)"), *Result.Error),
+				Result.Error.Contains(TEXT("No|SuchNodeType")));
 		});
 
 		It(TEXT("owner references pick between same-named overloads"), [this]()
@@ -1114,12 +1127,15 @@ void FBlueprintDslKismetOpsSpec::Define()
 			TestTrue(TEXT("unknown type carries error text"), !Unknown.Error.IsEmpty());
 		});
 
-		It(TEXT("finds node types by filter"), [this]()
+		It(TEXT("answers a reference that resolves to nothing with the references like it"), [this]()
 		{
 			if (!Ready()) { return; }
-			const FBlueprintDslStringsResult Result = Ops->FindNodeTypes(EventGraph, TEXT("PrintString"));
-			TestTrue(FString::Printf(TEXT("FindNodeTypes succeeds (%s)"), *Result.Error), Result.bSuccess);
-			TestTrue(TEXT("lists KismetSystemLibrary.PrintString"), Result.Values.Contains(PrintStringType));
+			const FBlueprintDslNodeResult Result = Ops->CreateNode(EventGraph, TEXT("KismetSystemLibrary.PrintStrin"), FIntPoint::ZeroValue);
+			TestFalse(TEXT("create fails"), Result.bSuccess);
+			const FString Hint = Ops->SimilarReferencesHint(EventGraph, TEXT("KismetSystemLibrary.PrintStrin"));
+			TestTrue(FString::Printf(TEXT("the hint lists the palette's reference (got: %s)"), *Hint),
+				Hint.Contains(FString::Printf(TEXT("`%s`"), PrintStringType), ESearchCase::CaseSensitive));
+			TestTrue(TEXT("a text the palette lists nothing like has no hint"), Ops->SimilarReferencesHint(EventGraph, TEXT("NoSuch|NodeType")).IsEmpty());
 		});
 
 		It(TEXT("still creates a function only another Blueprint declares"), [this]()
@@ -1138,15 +1154,15 @@ void FBlueprintDslKismetOpsSpec::Define()
 			{
 				return;
 			}
-			const FBlueprintDslStringsResult Found = Ops->FindNodeTypes(SelfPage, TEXT("OnlyOnTheSibling"));
-			if (!TestTrue(FString::Printf(TEXT("the sibling's function is offered (%s)"), *Found.Error),
-				Found.bSuccess && Found.Values.Num() > 0))
+			const TArray<FString> Found = FindReferences(SelfPage, TEXT("OnlyOnTheSibling"));
+			if (!TestTrue(FString::Printf(TEXT("the sibling's function is offered (%s)"), *FString::Join(Found, TEXT(", "))),
+				Found.Num() > 0))
 			{
 				return;
 			}
 			const FBlueprintDslNodeResult Call = Ops->CreateNode(
-				SelfPage, Found.Values[0], FIntPoint::ZeroValue);
-			TestTrue(FString::Printf(TEXT("call created from id \"%s\" (%s)"), *Found.Values[0], *Call.Error),
+				SelfPage, Found[0], FIntPoint::ZeroValue);
+			TestTrue(FString::Printf(TEXT("call created from id \"%s\" (%s)"), *Found[0], *Call.Error),
 				Call.bSuccess);
 		});
 
@@ -1165,17 +1181,17 @@ void FBlueprintDslKismetOpsSpec::Define()
 				return;
 			}
 			FBlueprintActionDatabase::Get().ClearAssetActions(Owner);
-			const FBlueprintDslStringsResult Found = Ops->FindNodeTypes(Page, TEXT("OwnFunction"));
-			if (!TestTrue(FString::Printf(TEXT("a dropped Blueprint's function is still offered (%s)"), *Found.Error),
-				Found.bSuccess && Found.Values.Num() > 0))
+			const TArray<FString> Found = FindReferences(Page, TEXT("OwnFunction"));
+			if (!TestTrue(FString::Printf(TEXT("a dropped Blueprint's function is still offered (%s)"), *FString::Join(Found, TEXT(", "))),
+				Found.Num() > 0))
 			{
 				return;
 			}
 			// Clear again so the create path performs its own re-registration.
 			FBlueprintActionDatabase::Get().ClearAssetActions(Owner);
 			const FBlueprintDslNodeResult Call = Ops->CreateNode(
-				Page, Found.Values[0], FIntPoint::ZeroValue);
-			TestTrue(FString::Printf(TEXT("call created from id \"%s\" (%s)"), *Found.Values[0], *Call.Error),
+				Page, Found[0], FIntPoint::ZeroValue);
+			TestTrue(FString::Printf(TEXT("call created from id \"%s\" (%s)"), *Found[0], *Call.Error),
 				Call.bSuccess);
 		});
 
@@ -1229,7 +1245,7 @@ void FBlueprintDslKismetOpsSpec::Define()
 			TestFalse(TEXT("create fails"), Call.bSuccess);
 			TestTrue(FString::Printf(TEXT("error names the member and the scope (got: %s)"), *Call.Error),
 				Call.Error.Contains(TEXT("NoSuchMemberAnywhere"), ESearchCase::CaseSensitive)
-					&& Call.Error.Contains(TEXT("names no function, event dispatcher, variable, or macro"), ESearchCase::CaseSensitive));
+					&& Call.Error.Contains(TEXT("names no function"), ESearchCase::CaseSensitive));
 		});
 
 		It(TEXT("resolves a self reference to the nearest declaration of a shared native name"), [this]()
@@ -1266,15 +1282,45 @@ void FBlueprintDslKismetOpsSpec::Define()
 				Ops->GetNodeInfo(Call.Node).TypeId, FString(TEXT("self.GetPlayerController")));
 		});
 
+		It(TEXT("resets a node for reuse through the editor's default-change path, so a type-determining input retypes its output"), [this]()
+		{
+			if (!Ready()) { return; }
+			const FBlueprintDslNodeResult Call = Ops->CreateNode(EventGraph, TEXT("GameplayStatics.GetActorOfClass"), FIntPoint::ZeroValue);
+			if (!TestTrue(FString::Printf(TEXT("call created (%s)"), *Call.Error), Call.bSuccess))
+			{
+				return;
+			}
+			UEdGraphPin* ClassPin = Call.Node->FindPin(TEXT("ActorClass"), EGPD_Input);
+			const UEdGraphPin* Result = Call.Node->FindPin(UEdGraphSchema_K2::PN_ReturnValue, EGPD_Output);
+			if (!TestNotNull(TEXT("the class input"), ClassPin) || !TestNotNull(TEXT("the result"), Result))
+			{
+				return;
+			}
+			const UObject* FreshType = Result->PinType.PinSubCategoryObject.Get();
+			GetDefault<UEdGraphSchema_K2>()->TrySetDefaultObject(*ClassPin, APawn::StaticClass());
+			if (!TestTrue(TEXT("the class retypes the result"), Result->PinType.PinSubCategoryObject.Get() == APawn::StaticClass()))
+			{
+				return;
+			}
+			const FBlueprintDslOpResult Reset = Ops->ResetNodeForReuse(Call.Node);
+			TestTrue(FString::Printf(TEXT("reset ran (%s)"), *Reset.Error), Reset.bSuccess);
+			Result = Call.Node->FindPin(UEdGraphSchema_K2::PN_ReturnValue, EGPD_Output);
+			TestTrue(TEXT("the result is typed as a fresh node's"), Result && Result->PinType.PinSubCategoryObject.Get() == FreshType);
+		});
+
 		It(TEXT("grows a details-panel compare node through its reflected pin count"), [this]()
 		{
 			if (!Ready()) { return; }
 		/** GameplayTags multi-compares grow through NumberOfPins, not IK2Node_AddPinInterface.
 		 *  Without growth, the third positional argument would land on the interface pin. */
-			const FBlueprintDslNodeResult Compare = Ops->CreateNode(EventGraph,
-				TEXT("GameplayTags|TagContainer|CompareTagAssetInterfacetoOtherTags"),
-				FIntPoint::ZeroValue);
-			if (!TestTrue(FString::Printf(TEXT("compare created (%s)"), *Compare.Error), Compare.bSuccess))
+			// No reference names this node, so it is placed the way the editor's menu places it.
+			UClass* CompareClass = FindFirstObject<UClass>(TEXT("GameplayTagsK2Node_MultiCompareGameplayTagAssetInterfaceSingleTags"), EFindFirstObjectOptions::NativeFirst);
+			if (!TestNotNull(TEXT("the GameplayTagsEditor compare class"), CompareClass))
+			{
+				return;
+			}
+			UEdGraphNode* Compare = UBlueprintNodeSpawner::Create(CompareClass)->Invoke(EventGraph, IBlueprintNodeBinder::FBindingSet(), FVector2D::ZeroVector);
+			if (!TestNotNull(TEXT("compare created"), Compare))
 			{
 				return;
 			}
@@ -1290,11 +1336,11 @@ void FBlueprintDslKismetOpsSpec::Define()
 				}
 				return Names;
 			};
-			const int32 Base = InputNames(Compare.Node).Num();
-			const FBlueprintDslBoolResult Grow = Ops->GrowNodePin(Compare.Node);
+			const int32 Base = InputNames(Compare).Num();
+			const FBlueprintDslBoolResult Grow = Ops->GrowNodePin(Compare);
 			TestTrue(FString::Printf(TEXT("grow ran (%s)"), *Grow.Error), Grow.bSuccess);
 			TestTrue(TEXT("the compare supports growth"), Grow.bValue);
-			const TArray<FString> Grown = InputNames(Compare.Node);
+			const TArray<FString> Grown = InputNames(Compare);
 			TestEqual(TEXT("one more input"), Grown.Num(), Base + 1);
 			TestTrue(TEXT("the new case pin exists"), Grown.Contains(TEXT("TagCase_1")));
 		});
@@ -1311,7 +1357,7 @@ void FBlueprintDslKismetOpsSpec::Define()
 		It(TEXT("grows sequence and switch pins by node class"), [this]()
 		{
 			if (!Ready()) { return; }
-			const FBlueprintDslNodeResult Sequence = Ops->CreateNode(EventGraph, SequenceType, FIntPoint::ZeroValue);
+			const FBlueprintDslNodeResult Sequence = Ops->CreateNode(EventGraph, SequenceType(), FIntPoint::ZeroValue);
 			TestTrue(FString::Printf(TEXT("Sequence created (%s)"), *Sequence.Error), Sequence.bSuccess);
 			const int32 Base = ExecOutCount(Sequence.Node);
 			const FBlueprintDslBoolResult Grow = Ops->GrowNodePin(Sequence.Node);
@@ -1468,7 +1514,7 @@ void FBlueprintDslKismetOpsSpec::Define()
 			/** The dialect's own tokens must all be registry-backed, and the general class-token
 			 *  rule must hold beyond them; FormatText and SpawnActor stand in for the long tail. */
 			TArray<FString> Tokens;
-			for (const TCHAR* Token : FixedNodeTypeIds())
+			for (const FString& Token : FixedNodeTypeIds())
 			{
 				Tokens.Add(Token);
 			}
@@ -1479,7 +1525,7 @@ void FBlueprintDslKismetOpsSpec::Define()
 			FBlueprintEditorUtils::AddFunctionGraph<UClass>(Blueprint, Fn, /*bIsUserCreated*/ true, nullptr);
 			for (const FString& Token : Tokens)
 			{
-				UEdGraph* Target = Token.Equals(ReturnNodeType, ESearchCase::CaseSensitive) ? Fn : EventGraph;
+				UEdGraph* Target = Token.Equals(ReturnNodeType(), ESearchCase::CaseSensitive) ? Fn : EventGraph;
 				const FBlueprintDslNodeResult Made = Ops->CreateNode(Target, Token, FIntPoint::ZeroValue);
 				if (TestTrue(FString::Printf(TEXT("%s created (%s)"), *Token, *Made.Error), Made.bSuccess))
 				{
@@ -1492,8 +1538,8 @@ void FBlueprintDslKismetOpsSpec::Define()
 		It(TEXT("binds a create-delegate node to a custom event"), [this]()
 		{
 			if (!Ready()) { return; }
-			const FBlueprintDslNodeResult Handler = Ops->CreateNode(
-				EventGraph, TEXT("AddEvent|Custom|HandlerEvt"), FIntPoint::ZeroValue);
+			const FBlueprintDslNodeResult Handler = Ops->CreateMemberNode(
+				EventGraph, TEXT("Custom|HandlerEvt"), EBpMemberOpKind::EntryPoint, FIntPoint::ZeroValue);
 			TestTrue(FString::Printf(TEXT("handler event created (%s)"), *Handler.Error), Handler.bSuccess);
 			const FBlueprintDslNodeResult Made = Ops->CreateNode(
 				EventGraph, TEXT("|CreateDelegate"), FIntPoint(0, 300));
@@ -1551,7 +1597,7 @@ void FBlueprintDslKismetOpsSpec::Define()
 			if (Set.Node)
 			{
 				TestEqual(TEXT("setter reads back with its category"),
-					Ops->GetNodeInfo(Set.Node).TypeId, FString(TEXT("self.OpsVar")));
+					Ops->GetNodeInfo(Set.Node).TypeId, UE::BlueprintReferences::MakeReference(UE::BlueprintReferences::EReferenceVerb::Set, TEXT("self.OpsVar")));
 			}
 			if (!Get.Node)
 			{
@@ -1643,7 +1689,7 @@ void FBlueprintDslKismetOpsSpec::Define()
 			TestTrue(TEXT("the target pin is now a visible data input"), Target != nullptr);
 			// The variable it references must not drift, or the node would read something else.
 			TestEqual(TEXT("the accessor still names the same variable"),
-				After.TypeId, FString(TEXT("self.TargetVar")));
+				After.TypeId, UE::BlueprintReferences::GetTypeReference(*Blueprint->GeneratedClass.Get()) + TEXT(".TargetVar"));
 		});
 
 		It(TEXT("keeps a setter's exec link when exposing its target pin"), [this]()
@@ -1694,7 +1740,7 @@ void FBlueprintDslKismetOpsSpec::Define()
 				ExecAfter != nullptr && ExecAfter->ConnectedPins.Num() == 1);
 			TestNotNull(TEXT("the target pin is now visible"), TargetAfter);
 			TestEqual(TEXT("the setter still names the same variable"),
-				SetInfo.TypeId, FString(TEXT("self.ExecTargetVar")));
+				SetInfo.TypeId, UE::BlueprintReferences::MakeReference(UE::BlueprintReferences::EReferenceVerb::Set, UE::BlueprintReferences::GetTypeReference(*Blueprint->GeneratedClass.Get()) + TEXT(".ExecTargetVar")));
 			// The value pin must not be displaced by the new target pin.
 			TestNotNull(TEXT("the value pin is still present"),
 				PinNamed(SetInfo.InputPins, TEXT("ExecTargetVar")));
@@ -1763,7 +1809,7 @@ void FBlueprintDslKismetOpsSpec::Define()
 			if (Set.Node)
 			{
 				TestEqual(TEXT("the setter shares the getter's spelling"),
-					Ops->GetNodeInfo(Set.Node).TypeId, FString(TEXT("local.MyLocal")));
+					Ops->GetNodeInfo(Set.Node).TypeId, UE::BlueprintReferences::MakeReference(UE::BlueprintReferences::EReferenceVerb::Set, TEXT("local.MyLocal")));
 			}
 			// A function input parameter reads through the same spelling and reads back unchanged.
 			UK2Node_FunctionEntry* Entry = nullptr;
@@ -1801,7 +1847,7 @@ void FBlueprintDslKismetOpsSpec::Define()
 				Fn, TEXT("local.MyLocal"), EBpMemberOpKind::ClearDelegate, FIntPoint::ZeroValue);
 			TestFalse(TEXT("clear verb on a local refused"), Cleared.bSuccess);
 			TestTrue(FString::Printf(TEXT("refusal names the allowed forms (got: %s)"), *Cleared.Error),
-				Cleared.Error.Contains(TEXT("plain read or (set ...)")));
+				Cleared.Error.Contains(TEXT("plain read or \"set\"")));
 		});
 
 		It(TEXT("creates a dispatcher handler event and refuses the bad routes"), [this]()
@@ -1827,30 +1873,46 @@ void FBlueprintDslKismetOpsSpec::Define()
 			Blueprint->DelegateSignatureGraphs.Add(SigGraph);
 			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 
-			// The event head over an own dispatcher creates the signature-copied handler.
+			// A handler names itself and borrows the dispatcher's signature for its pins.
 			const FBlueprintDslNodeResult Handler = Ops->CreateMemberNode(
-				EventGraph, TEXT("self.OnOpsDispatcher"), EBpMemberOpKind::EventOverride, FIntPoint::ZeroValue);
+				EventGraph, TEXT("Signature|self.OnOpsDispatcher|OpsHandler"), EBpMemberOpKind::EntryPoint, FIntPoint::ZeroValue);
 			TestTrue(FString::Printf(TEXT("handler created (%s)"), *Handler.Error), Handler.bSuccess);
 			if (Handler.Node)
 			{
 				TestEqual(TEXT("the handler is a custom event"),
-					Ops->GetNodeInfo(Handler.Node).NodeClass, FString(TEXT("K2Node_CustomEvent")));
+					Ops->GetNodeInfo(Handler.Node).NodeClass, UK2Node_CustomEvent::StaticClass()->GetName());
 			}
 
+			// The dispatcher alone names no handler; the refusal names the spelling that does.
+			const FBlueprintDslNodeResult Bare = Ops->CreateMemberNode(
+				EventGraph, TEXT("self.OnOpsDispatcher"), EBpMemberOpKind::EntryPoint, FIntPoint::ZeroValue);
+			TestFalse(TEXT("a bare dispatcher refused"), Bare.bSuccess);
+			TestTrue(FString::Printf(TEXT("refusal names the handler spelling (got: %s)"), *Bare.Error),
+				Bare.Error.Contains(TEXT(":!signature `self.OnOpsDispatcher`")));
+
 			const FBlueprintDslNodeResult Unknown = Ops->CreateMemberNode(
-				EventGraph, TEXT("self.NoSuchDispatcher"), EBpMemberOpKind::EventOverride, FIntPoint::ZeroValue);
+				EventGraph, TEXT("Signature|self.NoSuchDispatcher|OpsHandler2"), EBpMemberOpKind::EntryPoint, FIntPoint::ZeroValue);
 			TestFalse(TEXT("unknown dispatcher refused"), Unknown.bSuccess);
-			TestTrue(FString::Printf(TEXT("refusal names both member kinds (got: %s)"), *Unknown.Error),
-				Unknown.Error.Contains(TEXT("names no function or event dispatcher")));
+			TestTrue(FString::Printf(TEXT("refusal names the member (got: %s)"), *Unknown.Error),
+				Unknown.Error.Contains(TEXT("NoSuchDispatcher")));
 
 			UEdGraph* Fn = FBlueprintEditorUtils::CreateNewGraph(
 				Blueprint, TEXT("DispatcherFnProbe"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
 			FBlueprintEditorUtils::AddFunctionGraph<UClass>(Blueprint, Fn, /*bIsUserCreated*/ true, nullptr);
 			const FBlueprintDslNodeResult InFn = Ops->CreateMemberNode(
-				Fn, TEXT("self.OnOpsDispatcher"), EBpMemberOpKind::EventOverride, FIntPoint::ZeroValue);
+				Fn, TEXT("Signature|self.OnOpsDispatcher|OpsHandler3"), EBpMemberOpKind::EntryPoint, FIntPoint::ZeroValue);
 			TestFalse(TEXT("function graph refused"), InFn.bSuccess);
 			TestTrue(FString::Printf(TEXT("refusal names the graph kind (got: %s)"), *InFn.Error),
-				InFn.Error.Contains(TEXT("not an event graph")));
+				InFn.Error.Contains(TEXT("event graph")));
+		});
+
+		It(TEXT("refuses an entry naming a self member too long for a name, without asserting"), [this]()
+		{
+			if (!Ready()) { return; }
+			const FString Overlong = FString(UE::BlueprintReferences::SelfOwner) + UE::BlueprintReferences::MemberSeparator + FString::ChrN(NAME_SIZE + 8, TEXT('a'));
+			const FBlueprintDslNodeResult Entry = Ops->CreateMemberNode(EventGraph, Overlong, EBpMemberOpKind::EntryPoint, FIntPoint::ZeroValue);
+			TestFalse(TEXT("refused"), Entry.bSuccess);
+			TestFalse(TEXT("with a message"), Entry.Error.IsEmpty());
 		});
 
 		It(TEXT("creates a parent call from its member spelling and refuses an unknown one"), [this]()
@@ -1871,8 +1933,8 @@ void FBlueprintDslKismetOpsSpec::Define()
 			const FBlueprintDslNodeResult Unknown = Ops->CreateNode(
 				EventGraph, TEXT("parent.Orphan"), FIntPoint::ZeroValue);
 			TestFalse(TEXT("unknown parent member refused"), Unknown.bSuccess);
-			TestTrue(FString::Printf(TEXT("refusal names the missing implementation (got: %s)"), *Unknown.Error),
-				Unknown.Error.Contains(TEXT("no parent class")));
+			TestTrue(FString::Printf(TEXT("refusal names the missing function (got: %s)"), *Unknown.Error),
+				Unknown.Error.Contains(TEXT("\"Orphan\" names no function")));
 		});
 
 		// A write that fails rolls back through undo, which must take a parent call back out of its graph.
@@ -1918,10 +1980,9 @@ void FBlueprintDslKismetOpsSpec::Define()
 		{
 			if (!Ready()) { return; }
 			// The listing spells macros as library references; creation resolves them case-insensitively.
-			const FBlueprintDslStringsResult Found = Ops->FindNodeTypes(EventGraph, TEXT("ForEachLoop"));
-			TestTrue(FString::Printf(TEXT("FindNodeTypes succeeds (%s)"), *Found.Error), Found.bSuccess);
+			const TArray<FString> Found = FindReferences(EventGraph, TEXT("ForEachLoop"));
 			const FString Reference = TEXT("/Engine/EditorBlueprintResources/StandardMacros.ForEachLoop");
-			TestTrue(TEXT("the ForEachLoop reference is listed"), Found.Values.Contains(Reference));
+			TestTrue(TEXT("the ForEachLoop reference is listed"), Found.Contains(Reference));
 			const FBlueprintDslNodeResult Made = Ops->CreateNode(
 				EventGraph, Reference.ToLower(), FIntPoint::ZeroValue);
 			if (!TestTrue(FString::Printf(TEXT("lower-cased create succeeds (%s)"), *Made.Error), Made.bSuccess))
@@ -1967,7 +2028,7 @@ void FBlueprintDslKismetOpsSpec::Define()
 			if (ScriptCast.Node)
 			{
 				TestEqual(TEXT("the unambiguous class reads back by its short name"),
-					Ops->GetNodeInfo(ScriptCast.Node).TypeId, FString(TEXT("Pawn")));
+					Ops->GetNodeInfo(ScriptCast.Node).TypeId, UE::BlueprintReferences::MakeReference(UE::BlueprintReferences::EReferenceVerb::Cast, TEXT("Pawn")));
 			}
 			const FBlueprintDslNodeResult BadDefaults = Ops->CreateMemberNode(
 				EventGraph, TEXT("NoSuchClassAnywhere"), EBpMemberOpKind::ClassDefaults, FIntPoint::ZeroValue);
@@ -1977,15 +2038,15 @@ void FBlueprintDslKismetOpsSpec::Define()
 			TestFalse(TEXT("(castclass ...) refuses an enum"), EnumClassCast.bSuccess);
 			// A callable function is not an overridable event, and the reverse holds below.
 			const FBlueprintDslNodeResult NotEvent = Ops->CreateMemberNode(
-				EventGraph, TEXT("self.SetActorTickInterval"), EBpMemberOpKind::EventOverride, FIntPoint::ZeroValue);
+				EventGraph, TEXT("self.SetActorTickInterval"), EBpMemberOpKind::EntryPoint, FIntPoint::ZeroValue);
 			TestFalse(TEXT("a plain function refuses (event ...)"), NotEvent.bSuccess);
-			TestTrue(FString::Printf(TEXT("error says it is not an event (got: %s)"), *NotEvent.Error),
-				NotEvent.Error.Contains(TEXT("not an overridable event"), ESearchCase::CaseSensitive));
+			TestTrue(FString::Printf(TEXT("error says it is not overridable (got: %s)"), *NotEvent.Error),
+				NotEvent.Error.Contains(TEXT("not overridable"), ESearchCase::CaseSensitive));
 			const FBlueprintDslNodeResult NotCallable = Ops->CreateNode(
-				EventGraph, TEXT("self.BeginPlay"), FIntPoint::ZeroValue);
+				EventGraph, TEXT("self.ReceiveBeginPlay"), FIntPoint::ZeroValue);
 			TestFalse(TEXT("an overridable event refuses a plain call"), NotCallable.bSuccess);
-			TestTrue(FString::Printf(TEXT("error points at the event head (got: %s)"), *NotCallable.Error),
-				NotCallable.Error.Contains(TEXT("(event `self.BeginPlay` ...)"), ESearchCase::CaseSensitive));
+			TestTrue(FString::Printf(TEXT("error points at the entry point (got: %s)"), *NotCallable.Error),
+				NotCallable.Error.Contains(TEXT("entry self.ReceiveBeginPlay"), ESearchCase::CaseSensitive));
 		});
 
 		It(TEXT("type-verb nodes read dead identities loudly and resolve asset classes"), [this]()
@@ -2018,24 +2079,11 @@ void FBlueprintDslKismetOpsSpec::Define()
 				if (AssetDefaults.Node)
 				{
 					TestEqual(TEXT("the Blueprint class reads back as its asset path"),
-						Ops->GetNodeInfo(AssetDefaults.Node).TypeId, AssetPath);
+						Ops->GetNodeInfo(AssetDefaults.Node).TypeId, UE::BlueprintReferences::MakeReference(UE::BlueprintReferences::EReferenceVerb::Defaults, AssetPath));
 				}
 			}
-			// The duplicated-name census backs both directions; unambiguous names stay short.
 			TestEqual(TEXT("an unambiguous native class spells its short name"),
-				TypeSpelling(*AActor::StaticClass()), FString(TEXT("Actor")));
-			// One duplicated name proves the gate; an environment with none is also fine.
-			const TSet<FString>& DuplicatedEnums = DuplicatedNativeNames(*UEnum::StaticClass());
-			if (!DuplicatedEnums.IsEmpty())
-			{
-				const FString Duplicated = *DuplicatedEnums.CreateConstIterator();
-				const FBlueprintDslNodeResult Ambiguous = Ops->CreateMemberNode(
-					EventGraph, Duplicated, EBpMemberOpKind::EnumCount, FIntPoint::ZeroValue);
-				TestFalse(FString::Printf(TEXT("bare duplicated enum name \"%s\" refuses"), *Duplicated),
-					Ambiguous.bSuccess);
-				TestTrue(FString::Printf(TEXT("error points at /Script (got: %s)"), *Ambiguous.Error),
-					Ambiguous.Error.Contains(TEXT("/Script/"), ESearchCase::CaseSensitive));
-			}
+				UE::BlueprintReferences::GetTypeReference(*AActor::StaticClass()), FString(TEXT("Actor")));
 		});
 
 		It(TEXT("an exact variable name beats a function's display spelling"), [this]()
@@ -2080,7 +2128,7 @@ void FBlueprintDslKismetOpsSpec::Define()
 			{
 				const FBlueprintDslNodeInfo Info = Ops->GetNodeInfo(World.Node);
 				TestEqual(TEXT("the getter reads back its class reference"),
-					Info.TypeId, FString(TEXT("LevelInstanceSubsystem")));
+					Info.TypeId, UE::BlueprintReferences::MakeReference(UE::BlueprintReferences::EReferenceVerb::Subsystem, TEXT("LevelInstanceSubsystem")));
 				TestEqual(TEXT("a world subsystem takes the plain getter"),
 					Info.NodeClass, FString(TEXT("K2Node_GetSubsystem")));
 			}
@@ -2102,24 +2150,25 @@ void FBlueprintDslKismetOpsSpec::Define()
 			}
 			TestTrue(TEXT("setup getter removed"), Ops->DeleteNode(Getter).bSuccess);
 			const FBlueprintDslNodeResult Bound = Ops->CreateMemberNode(
-				EventGraph, TEXT("self.DslBoundComp.OnComponentHit"), EBpMemberOpKind::EventOverride, FIntPoint::ZeroValue);
+				EventGraph, TEXT("self.DslBoundComp.OnComponentHit"), EBpMemberOpKind::EntryPoint, FIntPoint::ZeroValue);
 			TestTrue(FString::Printf(TEXT("bound event creates (%s)"), *Bound.Error), Bound.bSuccess);
 			if (Bound.Node)
 			{
 				TestEqual(TEXT("the node spells its member chain"),
-					Ops->GetNodeInfo(Bound.Node).TypeId, FString(TEXT("self.DslBoundComp.OnComponentHit")));
-				// One bound event per (component, delegate): a same-graph repeat reuses the node.
+					Ops->GetNodeInfo(Bound.Node).TypeId, UE::BlueprintReferences::MakeReference(UE::BlueprintReferences::EReferenceVerb::Entry, TEXT("self.DslBoundComp.OnComponentHit")));
+				// One bound event per (component, delegate): creation refuses a second one, and a write adopts the first.
 				const FBlueprintDslNodeResult Again = Ops->CreateMemberNode(
-					EventGraph, TEXT("self.DslBoundComp.OnComponentHit"), EBpMemberOpKind::EventOverride, FIntPoint::ZeroValue);
-				TestTrue(TEXT("a same-graph repeat reuses the node"), Again.bSuccess && Again.Node == Bound.Node);
+					EventGraph, TEXT("self.DslBoundComp.OnComponentHit"), EBpMemberOpKind::EntryPoint, FIntPoint::ZeroValue);
+				TestFalse(TEXT("a repeat is refused"), Again.bSuccess);
+				TestTrue(FString::Printf(TEXT("naming the existing node (got: %s)"), *Again.Error), Again.Error.Contains(TEXT("already implemented"), ESearchCase::CaseSensitive));
 			}
 			const FBlueprintDslNodeResult NoProp = Ops->CreateMemberNode(
-				EventGraph, TEXT("self.NoSuchComp.OnComponentHit"), EBpMemberOpKind::EventOverride, FIntPoint::ZeroValue);
+				EventGraph, TEXT("self.NoSuchComp.OnComponentHit"), EBpMemberOpKind::EntryPoint, FIntPoint::ZeroValue);
 			TestFalse(TEXT("an unknown component property refuses"), NoProp.bSuccess);
 			TestTrue(FString::Printf(TEXT("error names the property (got: %s)"), *NoProp.Error),
 				NoProp.Error.Contains(TEXT("NoSuchComp"), ESearchCase::CaseSensitive));
 			const FBlueprintDslNodeResult NoDelegate = Ops->CreateMemberNode(
-				EventGraph, TEXT("self.DslBoundComp.NoSuchDelegate"), EBpMemberOpKind::EventOverride, FIntPoint::ZeroValue);
+				EventGraph, TEXT("self.DslBoundComp.NoSuchDelegate"), EBpMemberOpKind::EntryPoint, FIntPoint::ZeroValue);
 			TestFalse(TEXT("an unknown delegate refuses"), NoDelegate.bSuccess);
 			TestTrue(FString::Printf(TEXT("error says no dispatcher exists (got: %s)"), *NoDelegate.Error),
 				NoDelegate.Error.Contains(TEXT("no event dispatcher"), ESearchCase::CaseSensitive));
@@ -2131,7 +2180,7 @@ void FBlueprintDslKismetOpsSpec::Define()
 				FBlueprintEditorUtils::AddMemberVariable(Blueprint, TEXT("DslActorRef"), ActorType)))
 			{
 				const FBlueprintDslNodeResult NotComp = Ops->CreateMemberNode(
-					EventGraph, TEXT("self.DslActorRef.OnDestroyed"), EBpMemberOpKind::EventOverride, FIntPoint::ZeroValue);
+					EventGraph, TEXT("self.DslActorRef.OnDestroyed"), EBpMemberOpKind::EntryPoint, FIntPoint::ZeroValue);
 				TestFalse(TEXT("a non-component object property refuses"), NotComp.bSuccess);
 				TestTrue(FString::Printf(TEXT("error says only components bind (got: %s)"), *NotComp.Error),
 					NotComp.Error.Contains(TEXT("not a component property"), ESearchCase::CaseSensitive));
@@ -2141,19 +2190,20 @@ void FBlueprintDslKismetOpsSpec::Define()
 		It(TEXT("creates input event nodes and owns their configuration"), [this]()
 		{
 			if (!Ready()) { return; }
-			const FBlueprintDslNodeResult Key = Ops->CreateNode(
-				EventGraph, TEXT("AddEvent|Key|F5"), FIntPoint::ZeroValue);
+			const FBlueprintDslNodeResult Key = Ops->CreateMemberNode(
+				EventGraph, TEXT("Key|F5"), EBpMemberOpKind::EntryPoint, FIntPoint::ZeroValue);
 			TestTrue(FString::Printf(TEXT("key event creates (%s)"), *Key.Error), Key.bSuccess);
 			if (!Key.Node)
 			{
 				return;
 			}
 			TestEqual(TEXT("the node spells its family id"),
-				Ops->GetNodeInfo(Key.Node).TypeId, FString(TEXT("AddEvent|Key|F5")));
+				Ops->GetNodeInfo(Key.Node).TypeId, UE::BlueprintReferences::GetNodeReference(*Key.Node));
+			TestTrue(TEXT("and it is an entry that names the key"), IsEntryTypeId(Ops->GetNodeInfo(Key.Node).TypeId)
+				&& Ops->GetNodeInfo(Key.Node).TypeId.EndsWith(EKeys::F5.ToString()));
 			// Configuration writes the named keys and returns the rest to their defaults.
 			TArray<TPair<FString, FString>> Pairs;
 			Pairs.Emplace(TEXT("consume"), TEXT("false"));
-			Pairs.Emplace(TEXT("ctrl"), TEXT("true"));
 			TestTrue(TEXT("config applies"), Ops->SetNodeConfig(Key.Node, Pairs).bSuccess);
 			FBlueprintDslNodeInfo Info = Ops->GetNodeInfo(Key.Node);
 			TArray<FString> Spelled;
@@ -2162,15 +2212,15 @@ void FBlueprintDslKismetOpsSpec::Define()
 				Spelled.Add(Pair.Key + TEXT("=") + Pair.Value);
 			}
 			TestEqual(TEXT("only non-default values read back"),
-				FString::Join(Spelled, TEXT(", ")), TEXT("consume=false, ctrl=true"));
+				FString::Join(Spelled, TEXT(", ")), TEXT("consume=false"));
 			TestTrue(TEXT("an empty write resets the flags"), Ops->SetNodeConfig(Key.Node, {}).bSuccess);
 			TestTrue(TEXT("defaults spell nothing"), Ops->GetNodeInfo(Key.Node).Config.IsEmpty());
 			const FBlueprintDslOpResult BadKey = Ops->SetNodeConfig(Key.Node, { { TEXT("flurb"), TEXT("true") } });
 			TestFalse(TEXT("an unknown config key refuses"), BadKey.bSuccess);
 			TestTrue(FString::Printf(TEXT("error lists the keys (got: %s)"), *BadKey.Error),
 				BadKey.Error.Contains(TEXT("consume"), ESearchCase::CaseSensitive));
-			const FBlueprintDslNodeResult BadName = Ops->CreateNode(
-				EventGraph, TEXT("AddEvent|Key|NoSuchKeyZZ"), FIntPoint::ZeroValue);
+			const FBlueprintDslNodeResult BadName = Ops->CreateMemberNode(
+				EventGraph, TEXT("Key|NoSuchKeyZZ"), EBpMemberOpKind::EntryPoint, FIntPoint::ZeroValue);
 			TestFalse(TEXT("an unknown key name refuses"), BadName.bSuccess);
 			TestTrue(FString::Printf(TEXT("error names the key (got: %s)"), *BadName.Error),
 				BadName.Error.Contains(TEXT("NoSuchKeyZZ"), ESearchCase::CaseSensitive));
@@ -2208,12 +2258,12 @@ void FBlueprintDslKismetOpsSpec::Define()
 				return;
 			}
 			const FBlueprintDslNodeResult Event = Ops->CreateMemberNode(EventGraph,
-				TEXT("/Temp/DslInterface/BPI_DslTest.DslIfaceThing"), EBpMemberOpKind::EventOverride, FIntPoint::ZeroValue);
+				TEXT("/Temp/DslInterface/BPI_DslTest.DslIfaceThing"), EBpMemberOpKind::EntryPoint, FIntPoint::ZeroValue);
 			TestTrue(FString::Printf(TEXT("interface event override creates (%s)"), *Event.Error), Event.bSuccess);
 			if (Event.Node)
 			{
 				TestEqual(TEXT("the node spells the interface member"),
-					Ops->GetNodeInfo(Event.Node).TypeId, FString(TEXT("/Temp/DslInterface/BPI_DslTest.DslIfaceThing")));
+					Ops->GetNodeInfo(Event.Node).TypeId, UE::BlueprintReferences::MakeReference(UE::BlueprintReferences::EReferenceVerb::Entry, TEXT("/Temp/DslInterface/BPI_DslTest.DslIfaceThing")));
 			}
 		});
 
@@ -2231,8 +2281,8 @@ void FBlueprintDslKismetOpsSpec::Define()
 			{
 				return;
 			}
-			const FBlueprintDslNodeResult Event = Ops->CreateNode(
-				EventGraph, TEXT("AddEvent|/Temp/DslEnhancedInput/IA_DslTest"), FIntPoint::ZeroValue);
+			const FBlueprintDslNodeResult Event = Ops->CreateMemberNode(
+				EventGraph, TEXT("EnhancedInput|/Temp/DslEnhancedInput/IA_DslTest"), EBpMemberOpKind::EntryPoint, FIntPoint::ZeroValue);
 			TestTrue(FString::Printf(TEXT("enhanced input event creates (%s)"), *Event.Error), Event.bSuccess);
 			if (!Event.Node)
 			{
@@ -2242,66 +2292,13 @@ void FBlueprintDslKismetOpsSpec::Define()
 			TestEqual(TEXT("the node class comes from the EnhancedInput plugin"),
 				Info.NodeClass, FString(TEXT("K2Node_EnhancedInputAction")));
 			TestEqual(TEXT("the node spells its asset path"),
-				Info.TypeId, FString(TEXT("AddEvent|/Temp/DslEnhancedInput/IA_DslTest")));
-			// One node per action per Blueprint: a repeat adopts the existing node.
-			const FBlueprintDslNodeResult Again = Ops->CreateNode(
-				EventGraph, TEXT("AddEvent|/Temp/DslEnhancedInput/IA_DslTest"), FIntPoint::ZeroValue);
-			TestTrue(FString::Printf(TEXT("a same-graph repeat reuses the node (%s)"), *Again.Error),
-				Again.bSuccess && Again.Node == Event.Node);
-		});
-
-		It(TEXT("invalidates the cached palette when the Blueprint's structure changes"), [this]()
-		{
-			if (!Ready()) { return; }
-			/** The per-graph id cache keys on a structure fingerprint over the Blueprint's graphs;
-			 *  a dispatcher adds its signature graph, and its reference spelling appearing in the
-			 *  listing proves the eviction. The listing reads the action database, which never
-			 *  indexes a transient scratch Blueprint, so the probe lives in a /Temp package. */
-			UPackage* Package = CreatePackage(TEXT("/Temp/DslCacheProbe/BP_DslCacheProbe"));
-			UBlueprint* Asset = FKismetEditorUtilities::CreateBlueprint(
-				AActor::StaticClass(), Package, TEXT("BP_DslCacheProbe"), BPTYPE_Normal,
-				UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
-			if (!TestNotNull(TEXT("probe Blueprint asset"), Asset)
-				|| !TestTrue(TEXT("probe event graph"), !Asset->UbergraphPages.IsEmpty()))
-			{
-				return;
-			}
-			UEdGraph* Graph = Asset->UbergraphPages[0].Get();
-			auto ListsDispatcher = [this, Graph]() -> bool
-			{
-				const FBlueprintDslStringsResult Found = Ops->FindNodeTypes(Graph, TEXT("OnCacheProbe"));
-				for (const FString& Candidate : Found.Values)
-				{
-					if (Candidate.Equals(TEXT("self.OnCacheProbe"), ESearchCase::CaseSensitive))
-					{
-						return true;
-					}
-				}
-				return false;
-			};
-			TestFalse(TEXT("no dispatcher spelling before it exists"), ListsDispatcher());
-			const FName DispatcherName(TEXT("OnCacheProbe"));
-			FEdGraphPinType DelegateType;
-			DelegateType.PinCategory = UEdGraphSchema_K2::PC_MCDelegate;
-			if (!TestTrue(TEXT("dispatcher variable added"),
-				FBlueprintEditorUtils::AddMemberVariable(Asset, DispatcherName, DelegateType)))
-			{
-				return;
-			}
-			UEdGraph* SigGraph = FBlueprintEditorUtils::CreateNewGraph(
-				Asset, DispatcherName, UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
-			SigGraph->bEditable = false;
-			const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
-			Schema->CreateDefaultNodesForGraph(*SigGraph);
-			Schema->CreateFunctionGraphTerminators(*SigGraph, static_cast<UClass*>(nullptr));
-			Schema->AddExtraFunctionFlags(SigGraph, FUNC_BlueprintCallable | FUNC_BlueprintEvent | FUNC_Public);
-			Schema->MarkFunctionEntryAsEditable(SigGraph, true);
-			Asset->DelegateSignatureGraphs.Add(SigGraph);
-			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Asset);
-			// The delegate property lives on the compiled class, where the database reads it.
-			FKismetEditorUtilities::CompileBlueprint(Asset);
-			FBlueprintActionDatabase::Get().RefreshAssetActions(Asset);
-			TestTrue(TEXT("the structural change evicts the cached ids"), ListsDispatcher());
+				Info.TypeId, UE::BlueprintReferences::GetNodeReference(*Info.Node));
+			TestTrue(TEXT("and it is an entry that names the asset path"), IsEntryTypeId(Info.TypeId) && Info.TypeId.EndsWith(TEXT("/Temp/DslEnhancedInput/IA_DslTest")));
+			// One node per action per Blueprint: creation refuses a second one, and a write adopts the first.
+			const FBlueprintDslNodeResult Again = Ops->CreateMemberNode(
+				EventGraph, TEXT("EnhancedInput|/Temp/DslEnhancedInput/IA_DslTest"), EBpMemberOpKind::EntryPoint, FIntPoint::ZeroValue);
+			TestFalse(TEXT("a repeat is refused"), Again.bSuccess);
+			TestTrue(FString::Printf(TEXT("naming the existing node (got: %s)"), *Again.Error), Again.Error.Contains(TEXT("already implemented"), ESearchCase::CaseSensitive));
 		});
 	});
 
@@ -2501,8 +2498,8 @@ void FBlueprintDslKismetOpsSpec::Define()
 			const FSourcePin SkeletalSource = AddSourcePin(TEXT("PreTypeSelectSkeletal"),
 				ObjectPinType(USkeletalMeshComponent::StaticClass()));
 			if (StaticSource.Pin() == nullptr || SkeletalSource.Pin() == nullptr) { return; }
-			const FBlueprintDslNodeResult Select = Ops->CreateNode(
-				EventGraph, SelectNodeType, FIntPoint(400, 0));
+			const FBlueprintDslNodeResult Select = Ops->CreateMemberNode(
+				EventGraph, TEXT("int"), EBpMemberOpKind::SelectOnType, FIntPoint(400, 0));
 			if (!TestTrue(FString::Printf(TEXT("select created (%s)"), *Select.Error), Select.bSuccess))
 			{
 				return;
@@ -2543,8 +2540,8 @@ void FBlueprintDslKismetOpsSpec::Define()
 					&& ReturnPin->PinType.PinSubCategoryObject.Get() == UMeshComponent::StaticClass());
 
 			// Without pre-typing the first option locks every other option to its exact class.
-			const FBlueprintDslNodeResult Locked = Ops->CreateNode(
-				EventGraph, SelectNodeType, FIntPoint(400, 200));
+			const FBlueprintDslNodeResult Locked = Ops->CreateMemberNode(
+				EventGraph, TEXT("int"), EBpMemberOpKind::SelectOnType, FIntPoint(400, 200));
 			if (!TestTrue(FString::Printf(TEXT("second select created (%s)"), *Locked.Error), Locked.bSuccess))
 			{
 				return;
@@ -2574,7 +2571,7 @@ void FBlueprintDslKismetOpsSpec::Define()
 				ObjectPinType(USkeletalMeshComponent::StaticClass()));
 			if (StaticSource.Pin() == nullptr || SkeletalSource.Pin() == nullptr) { return; }
 			const FBlueprintDslNodeResult Make = Ops->CreateNode(
-				EventGraph, MakeArrayType, FIntPoint(400, 0));
+				EventGraph, MakeArrayType(), FIntPoint(400, 0));
 			if (!TestTrue(FString::Printf(TEXT("make array created (%s)"), *Make.Error), Make.bSuccess))
 			{
 				return;
@@ -2713,36 +2710,21 @@ void FBlueprintDslKismetOpsSpec::Define()
 
 	Describe(TEXT("EvidenceFixes"), [this]()
 	{
-		It(TEXT("types a delegate bind's target by the declaring class when a target is written"), [this]()
+		It(TEXT("builds a delegate bind as the editor does, its target typed by the declaring class"), [this]()
 		{
 			if (!Ready()) { return; }
-			const FBlueprintDslNodeResult Explicit = Ops->CreateMemberNode(
-				EventGraph, TEXT("self.OnActorHit"), EBpMemberOpKind::AddDelegate, FIntPoint::ZeroValue,
-				/*bExplicitTarget*/ true);
-			if (!TestTrue(FString::Printf(TEXT("explicit-target bind created (%s)"), *Explicit.Error),
-				Explicit.bSuccess))
+			const FBlueprintDslNodeResult Bound = Ops->CreateMemberNode(
+				EventGraph, TEXT("self.OnActorHit"), EBpMemberOpKind::AddDelegate, FIntPoint::ZeroValue);
+			if (!TestTrue(FString::Printf(TEXT("bind created (%s)"), *Bound.Error), Bound.bSuccess))
 			{
 				return;
 			}
-			UEdGraphPin* Target = Explicit.Node->FindPin(TEXT("self"), EGPD_Input);
+			// A written target and the implicit self both wire into this pin, so it takes any actor.
+			UEdGraphPin* Target = Bound.Node->FindPin(TEXT("self"), EGPD_Input);
 			TestTrue(TEXT("the target pin carries the declaring class, not this Blueprint"),
 				Target != nullptr
 					&& Cast<UClass>(Target->PinType.PinSubCategoryObject.Get()) != nullptr
 					&& Cast<UClass>(Target->PinType.PinSubCategoryObject.Get())->GetName() == TEXT("Actor"));
-			const FBlueprintDslNodeResult SelfBound = Ops->CreateMemberNode(
-				EventGraph, TEXT("self.OnActorHit"), EBpMemberOpKind::AddDelegate, FIntPoint(0, 300));
-			if (TestTrue(FString::Printf(TEXT("self-context bind created (%s)"), *SelfBound.Error),
-				SelfBound.bSuccess))
-			{
-				/** The engine always creates the target pin, typed by the reference's parent class:
-				 *  this Blueprint under self-context, the declaring class otherwise. */
-				UEdGraphPin* SelfPin = SelfBound.Node->FindPin(TEXT("self"), EGPD_Input);
-				const UClass* SelfPinClass = SelfPin != nullptr
-					? Cast<UClass>(SelfPin->PinType.PinSubCategoryObject.Get()) : nullptr;
-				TestTrue(TEXT("without a written target the bind stays self-context"),
-					SelfPinClass != nullptr && SelfPinClass->GetName() != TEXT("Actor")
-						&& SelfPinClass->IsChildOf(AActor::StaticClass()));
-			}
 		});
 
 		It(TEXT("normalizes a stale reference-pin zero to the empty default"), [this]()
@@ -2790,10 +2772,11 @@ void FBlueprintDslKismetOpsSpec::Define()
 			};
 			for (const FEdGraphPinType& Wanted : Types)
 			{
-				const FString Text = PinTypeText(Wanted);
+				const FString Text = UE::BlueprintReferences::PinTypeToText(Wanted);
 				FEdGraphPinType Read;
+				FString ReadError;
 				TestTrue(FString::Printf(TEXT("\"%s\" reads back as the type it spells"), *Text),
-					PinTypeFromText(Text, Read) && Read == Wanted);
+					UE::BlueprintReferences::PinTypeFromText(Text, Read, ReadError) && Read == Wanted);
 			}
 		});
 
@@ -2832,11 +2815,11 @@ void FBlueprintDslKismetOpsSpec::Define()
 			Flags.PinCategory = UEdGraphSchema_K2::PC_Int;
 			Flags.PinSubCategory = UEdGraphSchema_K2::PSC_Bitmask;
 			Flags.PinSubCategoryObject = StaticEnum<EEndPlayReason::Type>();
-			TestEqualSensitive(TEXT("a bitmask spells its enum"), PinTypeText(Flags), FString(TEXT("EEndPlayReason Bitmask Integer")));
+			TestEqualSensitive(TEXT("a bitmask spells its enum"), UE::BlueprintReferences::PinTypeToText(Flags), FString(TEXT("EEndPlayReason Bitmask Integer")));
 			const FBlueprintDslNodeResult Masks = Ops->CreateNode(EventGraph, TEXT("|MakeArray"), FIntPoint(0, 600));
 			if (Masks.bSuccess)
 			{
-				const FBlueprintDslBoolResult Masked = Ops->RetypeWildcardTerminal(Masks.Node, PinTypeText(Flags), /*bValueHalf*/ false);
+				const FBlueprintDslBoolResult Masked = Ops->RetypeWildcardTerminal(Masks.Node, UE::BlueprintReferences::PinTypeToText(Flags), /*bValueHalf*/ false);
 				UEdGraphPin* MaskElement = Masks.Node->FindPin(TEXT("[0]"), EGPD_Input);
 				TestTrue(TEXT("a bitmask spelling applies with its enum"), Masked.bValue && MaskElement
 					&& MaskElement->PinType.PinSubCategory == UEdGraphSchema_K2::PSC_Bitmask

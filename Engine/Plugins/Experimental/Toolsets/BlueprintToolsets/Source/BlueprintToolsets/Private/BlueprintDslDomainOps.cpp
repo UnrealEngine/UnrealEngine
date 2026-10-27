@@ -16,6 +16,9 @@
 #include "GraphDsl/DslNames.h"
 #include "GraphDsl/DslRefs.h"
 #include "GraphDsl/DslValueForms.h"
+#include "K2Node_Composite.h"
+#include "K2Node_MathExpression.h"
+#include "K2Node_Tunnel.h"
 
 // The granular tier: per-delta edits that return NotImplemented whenever full lowering is safer.
 
@@ -504,8 +507,11 @@ namespace UE::GraphDsl::BlueprintDsl
 			return EGraphDslOpResult::NotImplemented;
 		}
 		// Reset to the node type's initial value so the next read omits this key.
-		const FBlueprintDslNodeInfoResult TypePins = Ops->GetNodeTypePins(Node->GetGraph(), NodeInfo.TypeId,
-			MemberOpKindForNodeClass(NodeInfo.NodeClass));
+		UE::BlueprintReferences::EReferenceVerb TypeVerb;
+		FString TypeHead;
+		SplitTypeId(NodeInfo.TypeId, TypeVerb, TypeHead);
+		const FBlueprintDslNodeInfoResult TypePins = Ops->GetNodeTypePins(Node->GetGraph(), TypeHead,
+			MemberOpKindForTypeId(NodeInfo.TypeId));
 		if (!TypePins.bSuccess)
 		{
 			return EGraphDslOpResult::NotImplemented;
@@ -607,9 +613,9 @@ namespace UE::GraphDsl::BlueprintDsl
 		for (UEdGraphNode* Node : Ops->GetNodes(Graph))
 		{
 			const FString NodeClass = Ops->GetNodeInfo(Node).NodeClass;
-			if (NodeClass.Equals(TEXT("K2Node_Composite"), ESearchCase::CaseSensitive)
-				|| NodeClass.Equals(TEXT("K2Node_MathExpression"), ESearchCase::CaseSensitive)
-				|| NodeClass.Equals(TEXT("K2Node_Tunnel"), ESearchCase::CaseSensitive))
+			if (NodeClassIs(NodeClass, *UK2Node_Composite::StaticClass())
+				|| NodeClassIs(NodeClass, *UK2Node_MathExpression::StaticClass())
+				|| NodeClassIs(NodeClass, *UK2Node_Tunnel::StaticClass()))
 			{
 				return EGraphDslOpResult::NotImplemented;
 			}
@@ -621,7 +627,6 @@ namespace UE::GraphDsl::BlueprintDsl
 		RaiseSetup.Ops = Ops;
 		RaiseSetup.Graph = Graph;
 		RaiseSetup.bWithTypePins = true;
-		RaiseSetup.bWithFindNodeTypes = true;
 		RaiseSetup.bWithCommentBoxes = false;
 		RaiseSetup.bWithCreateDelegate = true;
 		RaiseSetup.OutFormNodes = &Records;

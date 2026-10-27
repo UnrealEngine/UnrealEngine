@@ -20,18 +20,22 @@ ENTRIES
 
 An engine or interface override uses the implemented member reference:
 
-    (event `self.BeginPlay` ...)
+    (event `self.ReceiveBeginPlay` ...)
     (event `SomeInterface.OnThing` ...)
 
 A component-bound event uses `self.Component.Dispatcher`:
 
     (event `self.MeshComp.OnComponentHit` ...)
 
-``(event `self.OnDied` ...)`` may create an own-dispatcher handler once; later writes must use the
-custom-event entry returned by Read. Other custom events use a bare graph-owned name. Preserve an
-emitted `Custom|` prefix.
+Custom events use a bare graph-owned name. Preserve an emitted `Custom|` prefix.
 
-A handler whose own name differs from the function supplying its parameters uses `:!signature`:
+A handler whose own name differs from the function or event dispatcher supplying its parameters
+uses `:!signature`:
+
+    (event `HandleDied`
+      :!signature `self.OnDied`
+      (params (Damage))
+      stmt ...)
 
     (event `GameplayCue.Bumper.Knock`
       :!signature `GameplayCueInterface.BlueprintCustomHandler`
@@ -47,7 +51,7 @@ cannot create or change them. Unknown names fail. Mismatched `:type` or `:defaul
 the graph wins. Omit the section when the entry has no data pins.
 
 A pin type is spelled as the editor words it, except that a class, struct, or enum is named the way
-type references name it, followed by its kind: `Integer`, `FortPawn Object Reference`,
+type references name it, followed by its kind: `Integer`, `Pawn Object Reference`,
 `Vector Structure`, `/Game/Modes/E_Mode Enum`, `Array of Actor Object Reference`.
 
 INPUT EVENTS
@@ -55,23 +59,30 @@ INPUT EVENTS
 Input event names encode their family and identity:
 
     `Key|F5`
+    `Key|Ctrl+Shift+F5`                   modifiers are part of the key's identity
     `InputAction|Fire`
     `InputAxis|MoveForward`
     `InputAxisKey|Gamepad_LeftX`
     `InputVectorAxis|Mouse2D`
     `InputTouch`
-    `/Game/Input/IA_Move`                 enhanced input action path
+    `EnhancedInput|/Game/Input/IA_Move`   enhanced input action path
 
-Key names must match the key registry. Events with several exec outputs use named sections before
-any trailing statements; trailing statements join the sections' dangling ends:
+Each family names only what the editor's palette offers: `Key|` takes digital keys,
+`InputAxisKey|` 1D axes, and `InputVectorAxis|` 2D and 3D axes, all bindable in Blueprints.
+`InputAction|` and `InputAxis|` take mapping names from Project Settings > Input, and
+`EnhancedInput|` an action asset in a mounted content folder. Two events of one key that differ in
+modifiers are two events.
+
+Events with several exec outputs use named sections before any trailing statements; trailing
+statements join the sections' dangling ends:
 
     (event `Key|F5` :consume false
       (params (Key))
       (:`Pressed` (`KismetSystemLibrary.PrintString` "down"))
       (:`Released` (`KismetSystemLibrary.PrintString` "up")))
 
-Configuration keywords are emitted only when non-default: `:consume`, `:paused`, `:overrideparent`,
-and the `:ctrl`, `:alt`, `:shift`, and `:cmd` modifiers on key events. Omitted keys reset to defaults.
+Configuration keywords are emitted only when non-default: `:consume`, `:paused`, and
+`:overrideparent`. Omitted keys reset to defaults.
 
 STATEMENTS
 
@@ -191,8 +202,9 @@ by-reference pin splits and fills that pin. An incompatible struct form fails th
 MEMBERS AND NODE TYPES
 
 Members use `Owner.Member`. `self` means this Blueprint's class chain; another owner is a native
-class name or Blueprint class path. Functions use display names with spaces removed. Variables and
-dispatchers use exact names.
+class name or Blueprint class path. Every member is spelled by its authored name, as Read returns it:
+`K2_SetActorLocation`, not `SetActorLocation`. A variable of this Blueprint's own class chain that a
+node reaches through a target pin is spelled with its class instead of `self`.
 
     (`self.UpdateScore` 5)
     (set `self.Health` 100)
@@ -204,7 +216,7 @@ parameters use `local.Name` inside their function; only variables are writable.
 
 `parent.Function` calls the nearest parent class's implementation, as Super::Function does in C++:
 
-    (`parent.BeginPlay`)
+    (`parent.ReceiveBeginPlay`)
 
 Macros use their library asset or `self` as owner:
 
@@ -234,8 +246,8 @@ unfamiliar type.
 SWITCHES
 
 `int`, `string`, and `name` alias `|SwitchInteger`, `|SwitchString`, and `|SwitchName`; other heads
-use a type reference. Integer cases start at zero. String and name case keywords create their pin
-names. Gameplay-tag cases must be registered. `Default` names the default arm.
+use a type reference. Integer cases are consecutive from the lowest. String and name case keywords
+create their pin names. Gameplay-tag cases must be registered. `Default` names the default arm.
 
 ``(select `Type` value :`Case` result ...)`` uses `bool`, `int`, `byte`, or an enum reference as its
 index type. Cases are `true`/`false`, numbers, or enum entries. An `int` or `byte` select lists every
@@ -299,9 +311,11 @@ DELEGATES
 
 `|CreateDelegate` wraps an event or function named by `:!event`:
 
-    (add `FortPawn.OnWeaponEquipped`
-      :`Target` self
-      :`Event` (`|CreateDelegate` :`Object` self :!event `OnWeaponEquipped_Evt`))
+    (event `HandleDestroyed` :!signature `self.OnDestroyed`
+      (params (DestroyedActor :type "Actor Object Reference")))
+
+    (event `self.ReceiveBeginPlay`
+      (add `self.OnDestroyed` (`|CreateDelegate` :!event `HandleDestroyed`)))
 
 ``(delegate `EntryName`)`` references a same-graph custom event's own delegate output.
 
@@ -316,8 +330,8 @@ a referenced entry fails.
 
 EXAMPLE
 
-    (event `self.BeginPlay`
-      (bind loc (`Actor.GetActorLocation`))
+    (event `self.ReceiveBeginPlay`
+      (bind loc (`Actor.K2_GetActorLocation`))
       (if (> (.z loc) 0)
         (for _ (range 5)
           (`KismetSystemLibrary.PrintString` "tick"))))

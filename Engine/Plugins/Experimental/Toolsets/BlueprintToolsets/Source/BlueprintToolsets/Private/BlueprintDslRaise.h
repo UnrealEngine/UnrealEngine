@@ -63,7 +63,6 @@ namespace UE::GraphDsl::BlueprintDsl
 			FBlueprintDslOps* Ops = nullptr;
 			UEdGraph* Graph = nullptr;
 			bool bWithTypePins = false;
-			bool bWithFindNodeTypes = false;
 			bool bWithCommentBoxes = false;
 			bool bWithCreateDelegate = false;
 			TArray<FFormNodeRecord>* OutFormNodes = nullptr;
@@ -83,11 +82,14 @@ namespace UE::GraphDsl::BlueprintDsl
 
 		// Public for the dialect tests; not a stable API beyond that.
 
-		// Resolve a partial |Name type ID, retrying an unmatched |K2_Name without the K2_ prefix.
-		FString ExpandTypeId(const FString& TypeId);
+		// The type ids of the last Raise that no write can create, each a bare-| marker.
+		const TArray<FString>& UnresolvedTypeIds() const { return Unresolved; }
 
-		// Resolve the emitted type ID and record unresolved partial IDs.
+		// The emitted head of a node, its type id without the verb, recording an id the library could not name.
 		FString ResolveEmitTypeId(const FBlueprintDslNodeInfo& Info);
+
+		// The verb printed before the emitted head, or null for a node whose reference has none.
+		static const TCHAR* EmitVerbFor(const FBlueprintDslNodeInfo& Info);
 
 	private:
 		using FNodeKey = const UEdGraphNode*;
@@ -146,8 +148,6 @@ namespace UE::GraphDsl::BlueprintDsl
 
 		// Infrastructure.
 		void Fail(FName ErrorCode, EGraphDslErrorKind Kind, const FString& Message);
-		// Resolve one partial type ID without applying the K2_ retry.
-		FString ExpandTypeIdOnce(const FString& TypeId);
 		// The node's snapshot record; nodes outside the initial scan are added on demand.
 		const FBlueprintDslSnapNode& SnapFor(FNodeKey Node) { return Snapshot.NodeFor(Node); }
 		const FBlueprintDslNodeInfo& InfoFor(FNodeKey Node) { return SnapFor(Node).Info; }

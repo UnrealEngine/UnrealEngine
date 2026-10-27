@@ -2,7 +2,6 @@
 
 #include "BlueprintDslRaise.h"
 
-#include "BlueprintDslKismetPalette.h"
 #include "BlueprintDslShared.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraphSchema_K2.h"
@@ -11,6 +10,10 @@
 #include "GraphDsl/GraphDslPropertyCodec.h"
 #include "GraphDsl/DslMetaKeywords.h"
 #include "GraphDsl/DslNames.h"
+#include "K2Node_GetClassDefaults.h"
+#include "K2Node_Select.h"
+#include "K2Node_Self.h"
+#include "K2Node_SetFieldsInStruct.h"
 
 // Expression emission: pin sources, shorthand forms, split-pin collapse, and call arguments.
 
@@ -163,7 +166,13 @@ namespace UE::GraphDsl::BlueprintDsl
 		 *  lists every option, because the case list is what sizes the node; a bool or enum index
 		 *  fixes the count, so their options at default stay unwritten. A split option reads as
 		 *  one value, the way a split argument does. */
-		const FString IndexType = SelectIndexSpelling(SrcInfo.Node);
+		UE::BlueprintReferences::EReferenceVerb SelectVerb;
+		FString IndexType;
+		SplitTypeId(SrcInfo.TypeId, SelectVerb, IndexType);
+		if (SelectVerb != UE::BlueprintReferences::EReferenceVerb::Select)
+		{
+			IndexType.Reset();
+		}
 		if (IndexType.IsEmpty())
 		{
 			Fail(ErrorCodes::UnresolvedNodeType, EGraphDslErrorKind::Schema,
@@ -230,8 +239,7 @@ namespace UE::GraphDsl::BlueprintDsl
 
 		// Event-entry delegate outputs reference the entry because entry nodes cannot be inlined.
 		if (SrcPin.Name.Equals(OutputDelegatePin, ESearchCase::CaseSensitive) && IsEntryNode(SrcInfo)
-			&& (SrcInfo.TypeId.StartsWith(EventPrefix, ESearchCase::CaseSensitive)
-				|| IsMemberReferenceId(SrcInfo.TypeId)))
+			&& IsEntryTypeId(SrcInfo.TypeId))
 		{
 			return FDslForm::MakeList({ FDslForm::MakeSymbol(TEXT("delegate")),
 				GraphName(EntryLabel(SrcNode)) });
@@ -258,7 +266,7 @@ namespace UE::GraphDsl::BlueprintDsl
 
 		const FString TypeId = ResolveEmitTypeId(SrcInfo);
 
-		if (NodeIsFixedKind(SrcInfo, SelfRefType))
+		if (NodeIsFixedKind(SrcInfo, *UK2Node_Self::StaticClass()))
 		{
 			return FDslForm::MakeSymbol(TEXT("self"));
 		}
@@ -280,12 +288,12 @@ namespace UE::GraphDsl::BlueprintDsl
 		// Split inputs shift operand indices and cannot use fixed-shape shorthand.
 		const bool bHasSplitInputs = SnapFor(SrcNode).bHasSplitInputs;
 
-		if (!bHasSplitInputs && TypeId.Equals(NotBooleanType, ESearchCase::CaseSensitive))
+		if (!bHasSplitInputs && TypeId.Equals(NotBooleanType(), ESearchCase::CaseSensitive))
 		{
 			return EmitNotExpr(SrcInfo, Bindings, LocalVisiting);
 		}
 
-		if (TypeId.Equals(SelectNodeType, ESearchCase::CaseSensitive))
+		if (NodeIsFixedKind(SrcInfo, *UK2Node_Select::StaticClass()) || IsSelectTypeId(SrcInfo.TypeId))
 		{
 			return EmitSelectExpr(SrcInfo, Bindings, LocalVisiting);
 		}
@@ -299,7 +307,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		FDslForm Form = FDslForm::MakeList({ GraphName(TypeId) });
 		Form.Items.Append(MoveTemp(Args));
 		// A struct make/break or a pure cast is a verb over its type reference, like statements.
-		if (const TCHAR* Verb = StatementVerbForNodeClass(SrcInfo.NodeClass))
+		if (const TCHAR* Verb = EmitVerbFor(SrcInfo))
 		{
 			Form.Items.Insert(FDslForm::MakeSymbol(Verb), 0);
 		}
@@ -497,7 +505,7 @@ namespace UE::GraphDsl::BlueprintDsl
 			const FName& Meta = bBreak ? FBlueprintMetadata::MD_NativeBreakFunction : FBlueprintMetadata::MD_NativeMakeFunction;
 			const UFunction* Native = Pin.Struct && Pin.Struct->HasMetaData(Meta)
 				? FindObject<UFunction>(nullptr, *Pin.Struct->GetMetaData(Meta), EFindObjectFlags::ExactClass) : nullptr;
-			return Native ? FBlueprintDslSplitCallId{ UE::GraphDsl::Kismet::FunctionTypeId(*Native, nullptr), false }
+			return Native ? FBlueprintDslSplitCallId{ UE::BlueprintReferences::GetMemberReference(*Native, nullptr), false }
 				: FBlueprintDslSplitCallId{ Pin.StructSpelling, true };
 		}
 	}
@@ -942,7 +950,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		TArray<FArgSlot> Slots;
 		/** The defaults verb's head already names the class, so an unwired Class pin restates it
 		 *  and is dropped; a wired one rides as the single argument. */
-		const bool bClassDefaults = Info.NodeClass.Equals(GetClassDefaultsClassName, ESearchCase::CaseSensitive);
+		const bool bClassDefaults = NodeClassIs(Info.NodeClass, *UK2Node_GetClassDefaults::StaticClass());
 		for (const FInputSlot& Input : InputSlots(Info, Ins))
 		{
 			if (bClassDefaults && Input.Pin && Input.Pin->ConnectedPins.IsEmpty()
@@ -965,7 +973,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		/** Fresh-node defaults are empty when type pins are off. A copy, because emitting a nested
 		 *  argument can add to the cache the lookup returns into. */
 		const TMap<FDslName, FString> Defaults = GetSchemaDefaults(ResolveEmitTypeId(Info),
-			MemberOpKindForNodeClass(Info.NodeClass));
+			MemberOpKindForTypeId(Info.TypeId));
 		// Keep self when the live slot list is longer than the template, preserving positional alignment.
 		const bool bKeepImplicitSelf = !Defaults.IsEmpty() && Slots.Num() > Defaults.Num();
 		if (!bKeepImplicitSelf && !Slots.IsEmpty() && Slots[0].Pin && IsImplicitSelf(*Slots[0].Pin))
@@ -989,7 +997,7 @@ namespace UE::GraphDsl::BlueprintDsl
 
 		/** Struct setters use keywords because pin presence identifies the members being written. A
 		 *  node that hides input members reshapes when lowering recreates it, so it names them too. */
-		const bool bStructSetter = Info.NodeClass.Equals(SetFieldsInStructClassName, ESearchCase::CaseSensitive);
+		const bool bStructSetter = NodeClassIs(Info.NodeClass, *UK2Node_SetFieldsInStruct::StaticClass());
 		TArray<FString> OptionalMembers;
 		bool bKeywords = bStructSetter || HidesOptionalPins(Info, EGPD_Input, OptionalMembers);
 		// Empty struct or container slots force keywords so later arguments cannot shift.

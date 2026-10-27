@@ -107,7 +107,7 @@ void FBlueprintDslRoundTripControlFlowSpec::Define()
 				"(event `DslArmBind`\n"
 				"  (if true\n"
 				"    (bind _origin (`self.DslBounds`)))\n"
-				"  (`self.SetActorLocation` _origin))\n"), true, WithBounds, {}, EntryScope(TEXT("DslArmBind")) },
+				"  (`self.K2_SetActorLocation` _origin))\n"), true, WithBounds, {}, EntryScope(TEXT("DslArmBind")) },
 
 			// Loops.
 			{ TEXT("while with an operator condition"), TEXT(
@@ -171,14 +171,14 @@ void FBlueprintDslRoundTripControlFlowSpec::Define()
 			{ TEXT("a for-each loop binding the element and index pair"), TEXT(
 				"(event `DslForIndex`\n"
 				"  (for (_ _array_index) (`self.GetAttachedActors` true)\n"
-				"    (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.ToString(Integer)` _array_index))))\n"), true, {}, {},
+				"    (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_IntToString` _array_index))))\n"), true, {}, {},
 				EntryScope(TEXT("DslForIndex")) },
 
 			{ TEXT("a post-loop read of the loop index"), TEXT(
 				"(event `DslLoopIndexAfter`\n"
 				"  (for _index (range 1)\n"
 				"    _)\n"
-				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.ToString(Integer)` (stale _index))))\n"), true, {}, {},
+				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_IntToString` (stale _index))))\n"), true, {}, {},
 				EntryScope(TEXT("DslLoopIndexAfter")) },
 
 			{ TEXT("a switch whose first case breaks the loop"), TEXT(
@@ -225,7 +225,7 @@ void FBlueprintDslRoundTripControlFlowSpec::Define()
 			/** An override event names the function it implements; an enum switch names its enum
 			 *  type. EndPlay's reason parameter exercises both spellings in one entry. */
 			{ TEXT("an event override switching on its enum parameter"), TEXT(
-				"(event `self.EndPlay`\n"
+				"(event `self.ReceiveEndPlay`\n"
 				"  (params (EndPlayReason :type \"EEndPlayReason Enum\" :default \"Destroyed\"))\n"
 				"  (switch `EEndPlayReason` EndPlayReason\n"
 				"    (:`Destroyed`\n"
@@ -250,7 +250,7 @@ void FBlueprintDslRoundTripControlFlowSpec::Define()
 					}
 					Test.TestNotNull(TEXT("the EndPlay override exists"), Override);
 				},
-				EntryScope(TEXT("self.EndPlay")) },
+				EntryScope(TEXT("self.ReceiveEndPlay")) },
 
 			/** A gameplay-tag switch names its selection type; its case pins are registered tag
 			 *  names. The node class lives in GameplayTagsEditor, so identity checks stay on the
@@ -286,7 +286,7 @@ void FBlueprintDslRoundTripControlFlowSpec::Define()
 				"    (:`LoopBody`\n"
 				"      (`KismetSystemLibrary.PrintString` \"tick\"))\n"
 				"    (:`then`\n"
-				"      (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.ToString(Integer)` (enumcount `EEndPlayReason`))))))\n"), true, {},
+				"      (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_IntToString` (enumcount `EEndPlayReason`))))))\n"), true, {},
 				[](FAutomationTestBase& Test, const FCaseResult& Result)
 				{
 					UK2Node_GetNumEnumEntries* CountNode = SoleNode<UK2Node_GetNumEnumEntries>(Test, *Result.Asset);
@@ -352,7 +352,7 @@ void FBlueprintDslRoundTripControlFlowSpec::Define()
 				"      _)\n"
 				"    (:`CastFailed`\n"
 				"      (bind _origin (`self.DslBounds`))))\n"
-				"  (`self.SetActorLocation` _origin))\n"), true, WithBounds, {}, EntryScope(TEXT("DslContJoin")) },
+				"  (`self.K2_SetActorLocation` _origin))\n"), true, WithBounds, {}, EntryScope(TEXT("DslContJoin")) },
 
 			{ TEXT("multi-exec continuations on an async task"), TEXT(
 				"(event `DslAsyncConts`\n"
@@ -382,7 +382,7 @@ void FBlueprintDslRoundTripControlFlowSpec::Define()
 				"    (:`then_0`\n"
 				"      (bind _origin (`self.DslBounds`)))\n"
 				"    (:`then_1`\n"
-				"      (`self.SetActorLocation` _origin))))\n"), true, WithBounds, {}, EntryScope(TEXT("DslSiblingBind")) },
+				"      (`self.K2_SetActorLocation` _origin))))\n"), true, WithBounds, {}, EntryScope(TEXT("DslSiblingBind")) },
 
 			{ TEXT("a spaced exec pin name delimited in its continuation keyword"), TEXT(
 				"(event `DslSpacedCont`\n"

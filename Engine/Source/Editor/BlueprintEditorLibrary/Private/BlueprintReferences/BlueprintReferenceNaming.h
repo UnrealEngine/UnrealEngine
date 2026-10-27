@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "BlueprintReferences/BlueprintReferenceGrammar.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
@@ -19,92 +20,14 @@ class UStruct;
 
 namespace UE::BlueprintReferences
 {
-	/** The node classes a reference names with a leading word. None is a plain reference. */
-	enum class EReferenceVerb : uint8
-	{
-		None,
-		Set,
-		Add,
-		Remove,
-		Clear,
-		Message,
-		Make,
-		Break,
-		SetMembers,
-		Cast,
-		CastClass,
-		EnumLiteral,
-		EnumCount,
-		ForEach,
-		Defaults,
-		Subsystem,
-		PcSubsystem,
-		Switch,
-		Select,
-
-		/** Reads back every entry point. CreateEntryPoint takes the identity after it; CreateNodeFromReference refuses it. */
-		Entry,
-	};
-
-	// The marks a reference is built from: a member follows its owner after the member separator, a family prefix and the parts of a
-	// handler spelling are divided by the part separator, and an asset path begins with the asset path mark.
-	inline constexpr const TCHAR* MemberSeparator = TEXT(".");
-	inline constexpr TCHAR MemberSeparatorChar = TEXT('.');
-	inline constexpr const TCHAR* PartSeparator = TEXT("|");
-	inline constexpr TCHAR PartSeparatorChar = TEXT('|');
-	inline constexpr const TCHAR* AssetPathMark = TEXT("/");
-	inline constexpr TCHAR AssetPathMarkChar = TEXT('/');
-
 	// The engine names a Blueprint's generated class after the asset with this suffix, and exports no symbol for it.
 	inline constexpr const TCHAR* GeneratedClassSuffix = TEXT("_C");
-
-	inline constexpr const TCHAR* SelfOwner = TEXT("self");
-	inline constexpr const TCHAR* ParentOwner = TEXT("parent");
-	inline constexpr const TCHAR* LocalOwner = TEXT("local");
-
-	/** The words a reference spells before its body, one row per verb except None. */
-	struct FVerbWord
-	{
-		EReferenceVerb Verb;
-		const TCHAR* Word;
-	};
-
-	TConstArrayView<FVerbWord> VerbWords();
-
-	// Empty for None.
-	const TCHAR* VerbWord(EReferenceVerb Verb);
-
-	/** The owner words a reference reads before a type could be named: self, parent and local. */
-	TConstArrayView<const TCHAR*> ReservedOwnerWords();
-
-	bool IsReservedOwnerWord(const FString& Word);
-
-	/**
-	 * Splits a reference into its verb and body. Only leading whitespace is trimmed: member names may
-	 * legally end in spaces, so the body keeps whatever follows the verb verbatim.
-	 */
-	bool ParseReference(const FString& Text, EReferenceVerb& OutVerb, FString& OutBody, FString& OutError);
-
-	FString MakeReference(EReferenceVerb Verb, const FString& Body);
-
-	/**
-	 * Splits "Owner.Member" by the owner's own grammar and never looks inside the member, which may hold
-	 * spaces, dots, pipes and backticks. An asset-path owner that could end at either of two dots is
-	 * settled by whether it resolves to a class; false if both do or the text has no owner and member.
-	 */
-	bool SplitMemberReference(const FString& Body, FString& OutOwner, FString& OutMember);
-
-	// Whether Text can be turned into an FName, which asserts on text of NAME_SIZE characters or more. False sets OutError naming the limit.
-	bool CheckNameLength(const FString& Text, FString& OutError);
 
 	// A /Package/Asset spelling as an object path; a spelling with an inner '.' is one already.
 	FString ObjectPathForAsset(const FString& Spelling);
 
-	// The short name of a native type, or its path when another native type of the same kind shares the name.
-	FString TypeSpelling(const UObject& Type);
-
-	// "self" when Context's class chain resolves Owner, else the owner's type spelling.
-	FString MemberOwnerSpelling(const UClass& Owner, const UBlueprint* Context);
+	// "self" when Context's class chain resolves Owner and the node is self-context, else the owner's type spelling. A node with a target pin names its owner's type even when the owner is the Blueprint's own.
+	FString MemberOwnerSpelling(const UClass& Owner, const UBlueprint* Context, bool bSelfContext = true);
 
 	// The authored name, which is what a reference spells for a member.
 	FString MemberSpelling(const UField& Field);
@@ -115,16 +38,6 @@ namespace UE::BlueprintReferences
 
 	// Visits the functions a member reference on Scope can resolve: the class chain, then each interface.
 	void ForEachMemberFunction(const UClass* Scope, TFunctionRef<void(UFunction&)> Visit);
-
-	/**
-	 * Resolves a type spelling to a UClass, UScriptStruct or UEnum. A /Package/Asset path loads the asset,
-	 * with ObjectSuffix appended to the object name ("_C" for a Blueprint class); anything else names a
-	 * native type.
-	 */
-	template <typename T>
-	T* ResolveTypeSpelling(const FString& Spelling, const TCHAR* Noun, const TCHAR* ObjectSuffix, FString& OutError);
-
-	UClass* ResolveOwnerSpelling(const FString& Owner, FString& OutError);
 
 	/**
 	 * Resolves a function by authored name, then by exact FName. A display-name spelling is recognized

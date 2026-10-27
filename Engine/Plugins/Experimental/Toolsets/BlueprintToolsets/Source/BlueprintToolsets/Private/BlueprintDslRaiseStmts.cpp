@@ -609,7 +609,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		}
 		/** A member write, delegate add/remove/clear, interface message, struct setter, or cast
 		 *  is a verb over its reference. */
-		if (const TCHAR* Verb = StatementVerbForNodeClass(Info.NodeClass))
+		if (const TCHAR* Verb = EmitVerbFor(Info))
 		{
 			Form.Items.Insert(FDslForm::MakeSymbol(Verb), 0);
 		}
@@ -1006,8 +1006,11 @@ namespace UE::GraphDsl::BlueprintDsl
 
 	void FBlueprintDslRaise::PrintSwitch(const FBlueprintDslRegionStmt& Stmt, const FBlueprintDslNodeInfo& Info, FEmitState& State)
 	{
-		const FString* Alias = FindSwitchAlias(Info.TypeId);
-		const FString TypeId = Alias ? *Alias : Info.TypeId;
+		UE::BlueprintReferences::EReferenceVerb SwitchVerb;
+		FString SwitchHead;
+		SplitTypeId(Info.TypeId, SwitchVerb, SwitchHead);
+		const FString Alias = FindSwitchAlias(SwitchHead);
+		const FString TypeId = !Alias.IsEmpty() ? Alias : SwitchHead;
 		const TArray<const FBlueprintDslPinInfo*> Ins = DataIns(Info);
 		FDslForm ValExpr = !Ins.IsEmpty() ? EmitExpr(*Ins[0], State.Bindings) : Placeholder();
 

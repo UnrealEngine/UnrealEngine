@@ -7,6 +7,7 @@
 #include "BlueprintEditorLibrary/BlueprintGraphPin.h"
 #include "BlueprintReferences/BlueprintNodeReferences.h"
 #include "BlueprintReferences/BlueprintPaletteIndex.h"
+#include "BlueprintReferences/BlueprintReferenceGrammar.h"
 #include "BlueprintEditorModule.h"
 #include "BlueprintEditor.h"
 #include "Kismet2/CompilerResultsLog.h"
@@ -747,6 +748,9 @@ namespace UE::BlueprintEditorLibrary::Private
 
 		// Whether the Blueprint implements it as an event node rather than a function graph, or would.
 		bool bAsEvent = false;
+
+		// What the node reads back as, for an item that is a node; empty otherwise.
+		FString EntryReference;
 	};
 
 	// Populates the result with one entry per function visible on Blueprint
@@ -824,6 +828,7 @@ namespace UE::BlueprintEditorLibrary::Private
 						Collected.Info.Name = Name;
 						Collected.Info.Description = CustomEvent->GetTooltipText();
 						Collected.Info.bIsImplemented = true;
+						Collected.EntryReference = UE::BlueprintReferences::GetNodeReference(*CustomEvent);
 						Result.Add(MoveTemp(Collected));
 					}
 				}
@@ -955,7 +960,8 @@ namespace UE::BlueprintReferences
 			switch (Collected.Origin)
 			{
 			case EFunctionOrigin::CustomEvent:
-				Reference.EntryReference = MakeReference(EReferenceVerb::Entry, Private::CustomEventPrefix + Name);
+				// A handler of a dispatcher reads as a handler, so the listing takes the node's own spelling.
+				Reference.EntryReference = !Collected.EntryReference.IsEmpty() ? Collected.EntryReference : MakeReference(EReferenceVerb::Entry, CustomEventPrefix + Name);
 				Reference.ImplementedAs = EBlueprintImplementationForm::EventNode;
 				break;
 			case EFunctionOrigin::LocalFunction:

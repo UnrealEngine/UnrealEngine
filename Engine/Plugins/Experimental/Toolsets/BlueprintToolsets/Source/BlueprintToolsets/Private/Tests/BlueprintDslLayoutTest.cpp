@@ -106,10 +106,10 @@ void FBlueprintDslLayoutSpec::Define()
 		UBlueprint* A = Make(TEXT("A"));
 		Write(A, TEXT(
 			"(event Pinned\n"
-			"\t(bind pa (self.GetActorLocation))\n"
+			"\t(bind pa (self.K2_GetActorLocation))\n"
 			"\t(bind sum (+ pa pa :!pos [3000 900]))\n"
-			"\t(self.SetActorLocation sum)\n"
-			"\t(self.SetActorLocation sum))\n"));
+			"\t(self.K2_SetActorLocation sum)\n"
+			"\t(self.K2_SetActorLocation sum))\n"));
 		TestEqual(TEXT("one node at the authored position"),
 			Nodes(*A).FilterByPredicate([](UEdGraphNode* Node) { return PosOf(Node) == FIntPoint(3000, 900); }).Num(), 1);
 	});

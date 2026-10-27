@@ -2,7 +2,6 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "BlueprintDslKismetPalette.h"
 #include "BlueprintDslOps.h"
 #include "BlueprintDslShared.h"
 
@@ -13,7 +12,6 @@
 #include "EdGraphSchema_K2.h"
 #include "Internationalization/TextLocalizationManager.h"
 #include "Internationalization/TextLocalizationResource.h"
-#include "K2Node_IfThenElse.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/AutomationTest.h"
@@ -59,34 +57,6 @@ END_DEFINE_SPEC(FBlueprintDslLocaleSpec)
 
 void FBlueprintDslLocaleSpec::Define()
 {
-	It(TEXT("keeps type ids English while the palette category is localized"), [this]()
-	{
-		const UK2Node* Branch = GetDefault<UK2Node_IfThenElse>();
-		const FText Title = Branch->GetNodeTitle(ENodeTitleType::ListView);
-		const FString DerivedId = TEXT("Utilities|FlowControl|Branch");
-		TestEqual(TEXT("an English editor derives the source-string id"),
-			UE::GraphDsl::Kismet::NodeTypeId(Branch->GetMenuCategory(), Title), DerivedId);
-
-		// Startup-registered texts need not re-resolve, so inject first and construct fresh.
-		const FString Source = TEXT("Flow Control");
-		const auto SetTranslation = [&Source](const FString& Translation)
-		{
-			FTextLocalizationResource Resource;
-			Resource.AddEntry(TEXT("GraphDslLocaleTest"), TEXT("Category"),
-				Source, Translation, /*InPriority=*/0);
-			FTextLocalizationManager::Get().UpdateFromLocalizationResource(Resource);
-		};
-		SetTranslation(TEXT("LOCTEST Flow Control"));
-		ON_SCOPE_EXIT { SetTranslation(Source); };
-		const FText Localized = FText::AsLocalizable_Advanced(
-			TEXT("GraphDslLocaleTest"), TEXT("Category"), *Source);
-		const FText Category = FText::Format(INVTEXT("Utilities|{0}"), Localized);
-		TestTrue(TEXT("the category displays the injected translation"),
-			Category.ToString().Contains(TEXT("LOCTEST"), ESearchCase::CaseSensitive));
-		TestEqual(TEXT("the type id stays English"),
-			UE::GraphDsl::Kismet::NodeTypeId(Category, Title), DerivedId);
-	});
-
 	It(TEXT("keeps pin type ids English while the exec category is localized"), [this]()
 	{
 		// PinTypeDisplay drives exec classification, so a localized "Exec" must not leak.

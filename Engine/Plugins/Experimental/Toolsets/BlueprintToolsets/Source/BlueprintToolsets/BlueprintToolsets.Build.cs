@@ -16,7 +16,8 @@ public class BlueprintToolsets : ModuleRules
 		// risk subtle behavioral drift from the exact logic Python has relied on; reaching into
 		// the private header directly preserves 1:1 parity at the cost of a private-header
 		// dependency on another module (the same tradeoff the porting playbook calls out for
-		// cross-plugin private-header access).
+		// cross-plugin private-header access). The Blueprint graph DSL composes and splits node references
+		// through BlueprintReferences/BlueprintReferenceGrammar.h from the same folder.
 		PrivateIncludePaths.Add(System.IO.Path.Combine(EngineDirectory, "Source", "Editor", "BlueprintEditorLibrary", "Private"));
 
 		PublicDependencyModuleNames.AddRange(
@@ -30,8 +31,8 @@ public class BlueprintToolsets : ModuleRules
 			}
 		);
 
-		/** Kismet access for the DSL's native operations provider and palette lookup, and for
-		 *  BlueprintToolset's asset, graph, and component operations. */
+		/** Kismet access for the DSL's native operations provider, and for BlueprintToolset's
+		 *  asset, graph, and component operations. */
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
@@ -43,7 +44,7 @@ public class BlueprintToolsets : ModuleRules
 				/** Conformance tests register a native tag to exercise gameplay-tag switches.
 				 *  The product code touches tag switches only through reflection. */
 				"GameplayTags",
-				// Input event entries (Key|F5, ...) construct and validate FKey identities.
+				// Conformance tests place input key nodes directly, which takes an FKey.
 				"InputCore",
 				"Json",
 				"SubobjectDataInterface",

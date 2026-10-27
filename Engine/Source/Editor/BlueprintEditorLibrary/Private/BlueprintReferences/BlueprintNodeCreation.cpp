@@ -6,6 +6,7 @@
 #include "BlueprintActionFilter.h"
 #include "BlueprintBoundEventNodeSpawner.h"
 #include "BlueprintComponentNodeSpawner.h"
+#include "BlueprintDelegateNodeSpawner.h"
 #include "BlueprintEditorLibrary.h"
 #include "BlueprintEditorLibrary/BlueprintReferences.h"
 #include "BlueprintEventNodeSpawner.h"
@@ -14,6 +15,7 @@
 #include "BlueprintNodeSpawner.h"
 #include "BlueprintReferences/BlueprintEntryFamilies.h"
 #include "BlueprintReferences/BlueprintPaletteIndex.h"
+#include "BlueprintReferences/BlueprintReferenceGrammar.h"
 #include "BlueprintReferences/BlueprintReferenceNaming.h"
 #include "BlueprintVariableNodeSpawner.h"
 #include "Components/ActorComponent.h"
@@ -40,6 +42,7 @@
 #include "K2Node_CustomEvent.h"
 #include "K2Node_DynamicCast.h"
 #include "K2Node_EventNodeInterface.h"
+#include "K2Node_ReferenceIdentityInterface.h"
 #include "K2Node_EnumLiteral.h"
 #include "K2Node_Event.h"
 #include "K2Node_ForEachElementInEnum.h"
@@ -81,6 +84,8 @@ namespace UE::BlueprintReferences::Private
 			FString& OutError;
 			// What the caller typed, for messages from helpers that only see the context.
 			const FString& Input;
+			// Set when a placement rule refuses; any other refusal leaves it alone.
+			ECreateRefusal& Refusal;
 		};
 
 		// Our own functions as the messages name them, so a rename follows.
@@ -109,14 +114,14 @@ namespace UE::BlueprintReferences::Private
 
 		UClass* SelfScope(const UBlueprint& Blueprint)
 		{
-			return Blueprint.SkeletonGeneratedClass ? Blueprint.SkeletonGeneratedClass.Get() : Blueprint.GeneratedClass.Get();
+			return BlueprintSelfScope(Blueprint);
 		}
 
-		UEdGraphNode* FinishSpawn(const FCreateContext& Context, UEdGraphNode* Node)
+		UEdGraphNode* FinishSpawn(UEdGraphNode* Node)
 		{
-			if (UK2Node* K2Node = Cast<UK2Node>(Node))
+			if (Node)
 			{
-				HandleNodeSpawned(Context.Blueprint, *K2Node);
+				FinishNodeSpawn(*Node);
 			}
 			return Node;
 		}
@@ -128,6 +133,7 @@ namespace UE::BlueprintReferences::Private
 			{
 				return true;
 			}
+			Context.Refusal = ECreateRefusal::Placement;
 			Context.OutError = Reasons.IsEmpty()
 				? FString::Printf(TEXT("\"%s\" cannot be placed in graph \"%s\": this kind of node is not allowed there."), *Reference, *Context.Graph.GetName())
 				: FString::Printf(TEXT("\"%s\" cannot be placed in graph \"%s\": this kind of node is not allowed there (%s)."), *Reference, *Context.Graph.GetName(), *Reasons);
@@ -168,7 +174,7 @@ namespace UE::BlueprintReferences::Private
 			{
 				return nullptr;
 			}
-			return FinishSpawn(Context, Spawner.Invoke(&Context.Graph, NoBindings, Context.Location));
+			return FinishSpawn(Spawner.Invoke(&Context.Graph, NoBindings, Context.Location));
 		}
 
 		bool RequireEventGraph(const FCreateContext& Context, const FString& Reference)
@@ -201,27 +207,27 @@ namespace UE::BlueprintReferences::Private
 			return InvokeGated(Context, *Spawner, Spawner == FindFactorySpawner(Function, nullptr) ? ESpawnerOwner::ActionDatabase : ESpawnerOwner::Library);
 		}
 
-		UEdGraphNode* AddMemberDelegateNode(const FCreateContext& Context, TSubclassOf<UK2Node_BaseMCDelegate> NodeClass,
-			const FMulticastDelegateProperty* Property)
+		// Built as the editor's delegate action builds it, whichever way the owner is spelled.
+		UEdGraphNode* AddMemberDelegateNode(const FCreateContext& Context, TSubclassOf<UK2Node_BaseMCDelegate> NodeClass, const FMulticastDelegateProperty* Property)
 		{
-			UClass* Owner = Property->GetOwnerClass();
-			// Self-ness is the Blueprint's, not the resolution scope's: a foreign owner keeps a target pin.
-			const UClass* Skeleton = SelfScope(Context.Blueprint);
-			const bool bSelfContext = Owner && Skeleton && (Skeleton->IsChildOf(Owner) || Skeleton->ImplementsInterface(Owner));
-			UBlueprintNodeSpawner* Spawner = UBlueprintNodeSpawner::Create(NodeClass);
-			Spawner->CustomizeNodeDelegate = UBlueprintNodeSpawner::FCustomizeNodeDelegate::CreateLambda(
-				[Property, bSelfContext, Owner](UEdGraphNode* NewNode, bool bIsTemplateNode)
-				{
-					CastChecked<UK2Node_BaseMCDelegate>(NewNode)->SetFromProperty(Property, bSelfContext, Owner);
-				});
-			return InvokeGated(Context, *Spawner, ESpawnerOwner::Library);
+			return InvokeGated(Context, *UBlueprintDelegateNodeSpawner::Create(NodeClass, Property), ESpawnerOwner::Library);
 		}
 
 		// A sparse class data member has no owner class, so the class that reads it stands in.
-		UEdGraphNode* AddMemberVariableNode(const FCreateContext& Context, bool bSet, const FProperty* Property, UClass* SparseOwner = nullptr)
+		UEdGraphNode* AddMemberVariableNode(const FCreateContext& Context, bool bSet, const FProperty* Property, UClass* SparseOwner, bool bExplicitTarget)
 		{
+			TSubclassOf<UK2Node_Variable> NodeClass = bSet ? UK2Node_VariableSet::StaticClass() : UK2Node_VariableGet::StaticClass();
+			if (bExplicitTarget)
+			{
+				UClass* Owner = Property->GetOwnerClass();
+				return SpawnConfigured(Context, NodeClass,
+					[Property, Owner](UEdGraphNode* NewNode)
+					{
+						CastChecked<UK2Node_Variable>(NewNode)->SetFromProperty(Property, /*bSelfContext*/ false, Owner);
+					});
+			}
 			UBlueprintVariableNodeSpawner* Spawner = UBlueprintVariableNodeSpawner::CreateFromMemberOrParam(
-				bSet ? UK2Node_VariableSet::StaticClass() : UK2Node_VariableGet::StaticClass(), Property, nullptr, SparseOwner);
+				NodeClass, Property, nullptr, SparseOwner);
 			return InvokeGated(Context, *Spawner, ESpawnerOwner::Library);
 		}
 
@@ -354,6 +360,20 @@ namespace UE::BlueprintReferences::Private
 			return FString::Join(Own, TEXT(", ")) + (bTruncated ? TEXT(", ...") : TEXT(""));
 		}
 
+		// Refuses an operation the editor's menu would not offer on this member, so a reference cannot reach what Blueprints may not touch.
+		bool RequireMemberOperation(const FCreateContext& Context, const FString& Reference, const FProperty& Property, const UClass& Scope, EReferenceVerb Verb)
+		{
+			const FString Reason = MemberOperationRefusal(Property, Scope, Verb);
+			if (Reason.IsEmpty())
+			{
+				return true;
+			}
+			Context.Refusal = ECreateRefusal::Placement;
+			Context.OutError = FString::Printf(TEXT("\"%s\": \"%s\" %s. Variables include: %s. Event dispatchers include: %s."),
+				*Reference, *MemberSpelling(Property), *Reason, *PropertyCandidatesText(&Scope, false), *PropertyCandidatesText(&Scope, true));
+			return false;
+		}
+
 		// Mirror of UK2Node_BreakStruct::CanBeBroken, which the engine declares without export.
 		bool CanBreakStruct(const UScriptStruct* Struct)
 		{
@@ -376,7 +396,7 @@ namespace UE::BlueprintReferences::Private
 
 		UEdGraphNode* AddStructOpNode(const FCreateContext& Context, const FString& Reference, EReferenceVerb Verb, const FString& Spelling)
 		{
-			UScriptStruct* Struct = ResolveTypeSpelling<UScriptStruct>(Spelling, TEXT("struct"), TEXT(""), Context.OutError);
+			UScriptStruct* Struct = Cast<UScriptStruct>(ResolveTypeReference(Spelling, *UScriptStruct::StaticClass(), Context.OutError));
 			if (!Struct)
 			{
 				return nullptr;
@@ -419,7 +439,7 @@ namespace UE::BlueprintReferences::Private
 		{
 			FString EnumError;
 			// No menu-permission gate: an existing switch over any enum must round-trip.
-			if (UEnum* Enum = ResolveTypeSpelling<UEnum>(Spelling, TEXT("enum"), TEXT(""), EnumError))
+			if (UEnum* Enum = Cast<UEnum>(ResolveTypeReference(Spelling, *UEnum::StaticClass(), EnumError)))
 			{
 				return SpawnConfigured(Context, UK2Node_SwitchEnum::StaticClass(),
 					[Enum](UEdGraphNode* NewNode)
@@ -466,7 +486,7 @@ namespace UE::BlueprintReferences::Private
 			if (IndexCategory.IsNone())
 			{
 				FString EnumError;
-				Enum = ResolveTypeSpelling<UEnum>(Spelling, TEXT("enum"), TEXT(""), EnumError);
+				Enum = Cast<UEnum>(ResolveTypeReference(Spelling, *UEnum::StaticClass(), EnumError));
 				if (!Enum)
 				{
 					TArray<FString> Words;
@@ -495,7 +515,7 @@ namespace UE::BlueprintReferences::Private
 
 		UEdGraphNode* AddEnumOpNode(const FCreateContext& Context, EReferenceVerb Verb, const FString& Spelling)
 		{
-			UEnum* Enum = ResolveTypeSpelling<UEnum>(Spelling, TEXT("enum"), TEXT(""), Context.OutError);
+			UEnum* Enum = Cast<UEnum>(ResolveTypeReference(Spelling, *UEnum::StaticClass(), Context.OutError));
 			if (!Enum)
 			{
 				return nullptr;
@@ -538,7 +558,7 @@ namespace UE::BlueprintReferences::Private
 
 		UEdGraphNode* AddClassDefaultsNode(const FCreateContext& Context, const FString& Spelling)
 		{
-			UClass* Class = ResolveOwnerSpelling(Spelling, Context.OutError);
+			UClass* Class = ResolveOwnerReference(Spelling, Context.OutError);
 			if (!Class)
 			{
 				return nullptr;
@@ -597,7 +617,7 @@ namespace UE::BlueprintReferences::Private
 		// The getter class that takes the subsystem, as the editor's per-node-class menus offer it.
 		UEdGraphNode* AddSubsystemNode(const FCreateContext& Context, const FString& Reference, EReferenceVerb Verb, const FString& Spelling)
 		{
-			UClass* Class = ResolveOwnerSpelling(Spelling, Context.OutError);
+			UClass* Class = ResolveOwnerReference(Spelling, Context.OutError);
 			if (!Class)
 			{
 				return nullptr;
@@ -620,7 +640,7 @@ namespace UE::BlueprintReferences::Private
 		UEdGraphNode* AddCastNode(const FCreateContext& Context, EReferenceVerb Verb, const FString& Spelling)
 		{
 			FString ClassError;
-			if (UClass* TargetType = ResolveOwnerSpelling(Spelling, ClassError))
+			if (UClass* TargetType = ResolveOwnerReference(Spelling, ClassError))
 			{
 				// No menu-permission gate: a cast to any class is structurally valid, and content holds casts the palette filters reject.
 				UClass* NodeClass = Verb == EReferenceVerb::CastClass ? UK2Node_ClassDynamicCast::StaticClass() : UK2Node_DynamicCast::StaticClass();
@@ -636,7 +656,7 @@ namespace UE::BlueprintReferences::Private
 				return nullptr;
 			}
 			FString EnumError;
-			if (UEnum* Enum = ResolveTypeSpelling<UEnum>(Spelling, TEXT("enum"), TEXT(""), EnumError))
+			if (UEnum* Enum = Cast<UEnum>(ResolveTypeReference(Spelling, *UEnum::StaticClass(), EnumError)))
 			{
 				// Always the safe variant: the unsafe one exists only as a compiler intermediate.
 				return SpawnConfigured(Context, UK2Node_CastByteToEnum::StaticClass(),
@@ -679,14 +699,14 @@ namespace UE::BlueprintReferences::Private
 			{
 				return RefuseExistingEventNode(Context, *Result, Reference);
 			}
-			return FinishSpawn(Context, Result);
+			return FinishSpawn(Result);
 		}
 
 		UClass* EventOwnerScope(const FCreateContext& Context, const FString& Owner, FString& OutError)
 		{
 			if (Owner != SelfOwner)
 			{
-				return ResolveOwnerSpelling(Owner, OutError);
+				return ResolveOwnerReference(Owner, OutError);
 			}
 			UClass* Scope = SelfScope(Context.Blueprint);
 			if (!Scope)
@@ -778,6 +798,48 @@ namespace UE::BlueprintReferences::Private
 			return Node;
 		}
 
+		// A node kind that is no entry point and names itself: the node canonicalizes and configures itself, the library applies the placement gates.
+		UEdGraphNode* AddNamedNode(const FCreateContext& Context, const FString& Reference, const FEntryFamily& Family, const FString& Body)
+		{
+			const UClass* NodeClass = Family.NodeClass;
+			const IK2Node_ReferenceIdentityInterface* Defaults = Cast<IK2Node_ReferenceIdentityInterface>(NodeClass->GetDefaultObject());
+			if (!Defaults || !RequireCompatibleGraph(Context, Reference, *NodeClass))
+			{
+				return nullptr;
+			}
+			const FString Canonical = Defaults->CanonicalizeReferenceIdentity(Body, Context.OutError);
+			if (Canonical.IsEmpty())
+			{
+				if (Context.OutError.IsEmpty())
+				{
+					Context.OutError = FString::Printf(TEXT("\"%s\" names nothing %s can create."), *Reference, *NodeClass->GetName());
+				}
+				return nullptr;
+			}
+			const TSharedRef<FString> ConfigureError = MakeShared<FString>();
+			const TSharedRef<bool> bConfigured = MakeShared<bool>(true);
+			UEdGraphNode* Node = SpawnConfigured(Context, const_cast<UClass*>(NodeClass),
+				[Canonical, ConfigureError, bConfigured](UEdGraphNode* NewNode)
+				{
+					IK2Node_ReferenceIdentityInterface* Named = Cast<IK2Node_ReferenceIdentityInterface>(NewNode);
+					if (!Named || !Named->InitializeFromReferenceIdentity(Canonical, *ConfigureError))
+					{
+						*bConfigured = false;
+					}
+				});
+			if (Node && !*bConfigured)
+			{
+				FBlueprintEditorUtils::RemoveNode(&Context.Blueprint, Node, /*bDontRecompile*/ true);
+				Node = nullptr;
+			}
+			if (!Node && Context.OutError.IsEmpty())
+			{
+				Context.OutError = ConfigureError->IsEmpty()
+					? FString::Printf(TEXT("\"%s\" could not be configured on a %s."), *Reference, *NodeClass->GetName()) : *ConfigureError;
+			}
+			return Node;
+		}
+
 		enum class EEntryFamily : uint8
 		{
 			None,
@@ -830,10 +892,10 @@ namespace UE::BlueprintReferences::Private
 			NewNode->NodePosY = FMath::RoundToInt(Context.Location.Y);
 			Context.Graph.Modify();
 			Context.Graph.AddNode(NewNode, /*bFromUI*/ true, /*bSelectNewNode*/ false);
-			return FinishSpawn(Context, NewNode);
+			return FinishSpawn(NewNode);
 		}
 
-		// An event handler keeps its own function name while its pins come from the borrowed function: Signature|<Owner.Member>|<Name>.
+		// An event handler keeps its own function name while its pins come from the borrowed function or dispatcher: Signature|<Owner.Member>|<Name>.
 		UEdGraphNode* AddSignatureEventNode(const FCreateContext& Context, const FString& Identity, const FString& Body)
 		{
 			if (!RequireEventGraph(Context, Identity))
@@ -844,6 +906,7 @@ namespace UE::BlueprintReferences::Private
 			struct FSignatureSplit
 			{
 				UFunction* Function;
+				const FMulticastDelegateProperty* Dispatcher;
 				FString Spelling;
 				FString EventName;
 			};
@@ -852,16 +915,24 @@ namespace UE::BlueprintReferences::Private
 			FString MissHint;
 			for (int32 BarIndex = 1; BarIndex < Rest.Len() - 1; ++BarIndex)
 			{
-				FString Owner, Member, ScopeError;
-				if (Rest[BarIndex] != PartSeparatorChar || !SplitMemberReference(Rest.Left(BarIndex), Owner, Member))
+				FString Owner, Member, ScopeError, SplitError;
+				if (Rest[BarIndex] != PartSeparatorChar || !SplitMemberReference(Rest.Left(BarIndex), Owner, Member, SplitError))
 				{
 					continue;
 				}
 				UClass* Scope = EventOwnerScope(Context, Owner, ScopeError);
 				FString Ambiguity;
-				if (UFunction* Function = Scope ? FindMemberFunctionExact(Scope, Member, Ambiguity) : nullptr)
+				UFunction* Function = Scope ? FindMemberFunctionExact(Scope, Member, Ambiguity) : nullptr;
+				// A function wins over a dispatcher of the same spelling, as it does for a plain reference.
+				const FMulticastDelegateProperty* Dispatcher = nullptr;
+				if (Scope && !Function && Ambiguity.IsEmpty())
 				{
-					Splits.Add({ Function, Rest.Left(BarIndex), Rest.Mid(BarIndex + 1) });
+					Dispatcher = CastField<FMulticastDelegateProperty>(FindMemberPropertyExact(Scope, Member, Ambiguity));
+					Function = Dispatcher ? Dispatcher->SignatureFunction.Get() : nullptr;
+				}
+				if (Function)
+				{
+					Splits.Add({ Function, Dispatcher, Rest.Left(BarIndex), Rest.Mid(BarIndex + 1) });
 				}
 				else if (MissHint.IsEmpty())
 				{
@@ -892,11 +963,28 @@ namespace UE::BlueprintReferences::Private
 				return nullptr;
 			}
 			UFunction* Function = Splits[0].Function;
+			const FMulticastDelegateProperty* Dispatcher = Splits[0].Dispatcher;
 			const FString& Spelling = Splits[0].Spelling;
 			const FString& EventName = Splits[0].EventName;
-			if (!RequireCompatibleGraph(Context, Identity, *UK2Node_Event::StaticClass()) || !CheckNameLength(EventName, Context.OutError))
+			const UClass& EventClass = Dispatcher ? *UK2Node_CustomEvent::StaticClass() : *UK2Node_Event::StaticClass();
+			if (!RequireCompatibleGraph(Context, Identity, EventClass) || !CheckNameLength(EventName, Context.OutError))
 			{
 				return nullptr;
+			}
+			if (Dispatcher)
+			{
+				// A handler is only made for a dispatcher of the Blueprint's own class chain that the editor lets Blueprints add to.
+				const UClass* DispatcherOwner = Dispatcher->GetOwnerClass();
+				if (!DispatcherOwner || !OwnerIsSelf(*DispatcherOwner, &Context.Blueprint))
+				{
+					Context.OutError = FString::Printf(TEXT("\"%s\": %s is not an event dispatcher of this Blueprint's class chain. Its handler can be written as a custom event, \"%s\"."),
+						*Identity, *Spelling, *EntrySpelling(CustomEventPrefix + EventName));
+					return nullptr;
+				}
+				if (!RequireMemberOperation(Context, Identity, *Dispatcher, *MemberAccessScope(*DispatcherOwner, Context.Blueprint), EReferenceVerb::Add))
+				{
+					return nullptr;
+				}
 			}
 			// An event returns nothing: the compiler refuses any non-const output parameter, the return value included.
 			for (TFieldIterator<FProperty> ParamIt(Function); ParamIt && ParamIt->HasAnyPropertyFlags(CPF_Parm); ++ParamIt)
@@ -923,9 +1011,10 @@ namespace UE::BlueprintReferences::Private
 			}
 			// A registered handler (a gameplay cue, say) names itself the way its registration does, which the kismet name rules would refuse.
 			bool bFiltered = false;
-			if (UBlueprintNodeSpawner* Spawner = FindSignatureEventSpawner(Context.Graph, Context.Blueprint, Function, EventName, bFiltered))
+			UBlueprintNodeSpawner* RegisteredSpawner = Dispatcher ? nullptr : FindSignatureEventSpawner(Context.Graph, Context.Blueprint, Function, EventName, bFiltered);
+			if (RegisteredSpawner)
 			{
-				return InvokeEventSpawner(Context, *Spawner, IBlueprintNodeBinder::FBindingSet(), Identity);
+				return InvokeEventSpawner(Context, *RegisteredSpawner, IBlueprintNodeBinder::FBindingSet(), Identity);
 			}
 			// A registration owns this name and signature; making a plain event instead would come back as another class.
 			if (bFiltered)
@@ -940,6 +1029,11 @@ namespace UE::BlueprintReferences::Private
 				Context.OutError = FString::Printf(
 					TEXT("\"%s\": \"%s\" is already a function, variable or event on this Blueprint, or is not a valid name."), *Identity, *EventName);
 				return nullptr;
+			}
+			if (Dispatcher)
+			{
+				// The editor's own way to handle a dispatcher: a custom event carrying its parameters.
+				return FinishSpawn(UK2Node_CustomEvent::CreateFromFunction(Context.Location, &Context.Graph, EventName, Function, /*bSelectNewNode*/ false));
 			}
 			return SpawnConfigured(Context, UK2Node_Event::StaticClass(),
 				[Function, WantedName](UEdGraphNode* NewNode)
@@ -1014,24 +1108,11 @@ namespace UE::BlueprintReferences::Private
 			return ClassifyEntryBody(Body, UnusedFamily) != EEntryFamily::None;
 		}
 
-		// Refuses an operation the editor's menu would not offer on this member, so a reference cannot reach what Blueprints may not touch.
-		bool RequireMemberOperation(const FCreateContext& Context, const FString& Reference, const FProperty& Property, const UClass& Scope, EReferenceVerb Verb)
-		{
-			const FString Reason = MemberOperationRefusal(Property, Scope, Verb);
-			if (Reason.IsEmpty())
-			{
-				return true;
-			}
-			Context.OutError = FString::Printf(TEXT("\"%s\": \"%s\" %s. Variables include: %s. Event dispatchers include: %s."),
-				*Reference, *MemberSpelling(Property), *Reason, *PropertyCandidatesText(&Scope, false), *PropertyCandidatesText(&Scope, true));
-			return false;
-		}
-
 		// A plain reference is a call for a function or dispatcher and a read for a variable; the verbs ask for writes, delegate edits and message calls.
 		UEdGraphNode* AddMemberReferenceNode(const FCreateContext& Context, const FString& Reference, EReferenceVerb Verb, const FString& Body)
 		{
-			FString Owner, Member;
-			if (!SplitMemberReference(Body, Owner, Member))
+			FString Owner, Member, SplitError;
+			if (!SplitMemberReference(Body, Owner, Member, SplitError))
 			{
 				Context.OutError = FString::Printf(TEXT("\"%s\" is not a reference. Spell Owner.Member, self.Member, local.Name or a verb followed by one of those."), *Reference);
 				return nullptr;
@@ -1072,7 +1153,7 @@ namespace UE::BlueprintReferences::Private
 			else
 			{
 				FString ClassError;
-				Scope = ResolveOwnerSpelling(Owner, ClassError);
+				Scope = ResolveOwnerReference(Owner, ClassError);
 				if (Scope)
 				{
 					MacroSource = Cast<UBlueprint>(Scope->ClassGeneratedBy);
@@ -1098,6 +1179,7 @@ namespace UE::BlueprintReferences::Private
 					Scope = OwnerBlueprint->SkeletonGeneratedClass;
 				}
 			}
+			const bool bExplicitTarget = Owner != SelfOwner;
 			const FName MemberName(*Member);
 			FString Ambiguity;
 			const FProperty* MemberProperty = Scope ? FindMemberPropertyExact(Scope, Member, Ambiguity) : nullptr;
@@ -1107,7 +1189,7 @@ namespace UE::BlueprintReferences::Private
 				return nullptr;
 			}
 			const FMulticastDelegateProperty* Dispatcher = CastField<FMulticastDelegateProperty>(MemberProperty);
-			const FString ScopeText = Scope ? TypeSpelling(*AuthoritativeOrSelf(Scope)) : Owner;
+			const FString ScopeText = Scope ? GetTypeReference(*AuthoritativeOrSelf(Scope)) : Owner;
 
 			switch (Verb)
 			{
@@ -1148,13 +1230,13 @@ namespace UE::BlueprintReferences::Private
 					if (MemberProperty)
 					{
 						return RequireMemberOperation(Context, Reference, *MemberProperty, *Scope, EReferenceVerb::None)
-							? AddMemberVariableNode(Context, /*bSet*/ false, MemberProperty) : nullptr;
+							? AddMemberVariableNode(Context, /*bSet*/ false, MemberProperty, nullptr, bExplicitTarget) : nullptr;
 					}
 					// Sparse class data reads like a class member, the way K2 resolves member references.
 					if (const FProperty* Property = FindMemberPropertyExact(Scope->GetSparseClassDataStruct(), Member, Ambiguity))
 					{
 						return RequireMemberOperation(Context, Reference, *Property, *Scope, EReferenceVerb::None)
-							? AddMemberVariableNode(Context, /*bSet*/ false, Property, Scope) : nullptr;
+							? AddMemberVariableNode(Context, /*bSet*/ false, Property, Scope, /*bExplicitTarget*/ false) : nullptr;
 					}
 					// Nothing matched exactly, so this only words the miss, naming the reference a display spelling stands for.
 					FString FunctionError;
@@ -1225,7 +1307,7 @@ namespace UE::BlueprintReferences::Private
 				}
 				check(Scope);
 				return RequireMemberOperation(Context, Reference, *Property, *Scope, EReferenceVerb::Set)
-					? AddMemberVariableNode(Context, /*bSet*/ true, Property) : nullptr;
+					? AddMemberVariableNode(Context, /*bSet*/ true, Property, nullptr, bExplicitTarget) : nullptr;
 			}
 			case EReferenceVerb::Add:
 			case EReferenceVerb::Remove:
@@ -1362,8 +1444,8 @@ namespace UE::BlueprintReferences::Private
 		// entry Owner.Member: an inherited or interface function becomes an event node or an override graph, whichever the engine requires.
 		UEdGraphNode* AddFunctionEntryPoint(const FCreateContext& Context, const FString& Identity, const FString& Body)
 		{
-			FString Owner, Member;
-			if (!SplitMemberReference(Body, Owner, Member))
+			FString Owner, Member, SplitError;
+			if (!SplitMemberReference(Body, Owner, Member, SplitError))
 			{
 				TArray<FString> Spellings = { EntrySpelling(FString(SelfOwner) + MemberSeparator + TEXT("Function")), EntrySpelling(FString(SelfOwner) + MemberSeparator + TEXT("Component") + MemberSeparator + TEXT("Delegate")) };
 				for (const FBuiltInEntryPrefix& BuiltIn : BuiltInEntryPrefixes())
@@ -1497,7 +1579,12 @@ namespace UE::BlueprintReferences::Private
 				Context.OutError = DeclarationMessage(Token, *Anchor);
 				return nullptr;
 			}
-			UEdGraphNode* Node = CreateFromToken(Context.Graph, Context.Blueprint, Token, Context.Location);
+			bool bRefusedGraph = false;
+			UEdGraphNode* Node = CreateFromToken(Context.Graph, Context.Blueprint, Token, Context.Location, bRefusedGraph);
+			if (bRefusedGraph)
+			{
+				Context.Refusal = ECreateRefusal::Placement;
+			}
 			if (!Node)
 			{
 				Context.OutError = FString::Printf(TEXT("\"%s\" names no node, or this kind of node is not allowed in graph \"%s\". Find tokens with %s."), *Token, *Context.Graph.GetName(), *FindNodeReferencesName());
@@ -1513,6 +1600,10 @@ namespace UE::BlueprintReferences::Private
 			}
 			if (Verb == EReferenceVerb::None)
 			{
+				if (const FEntryFamily* Family = FindNodeFamilyForBody(Body))
+				{
+					return AddNamedNode(Context, Reference, *Family, Body);
+				}
 				if (Body.StartsWith(NodeTokenMark, ESearchCase::CaseSensitive))
 				{
 					return AddTokenNode(Context, Body);
@@ -1607,7 +1698,8 @@ namespace UE::BlueprintReferences::Private
 			OutError = FString::Printf(TEXT("\"%s\" is not an entry point: the verb \"%s\" names a node. Create it with %s."), *Identity, VerbWord(Verb), *CreateNodeFromReferenceName());
 			return nullptr;
 		}
-		const FCreateContext Context{ Graph, *Blueprint, Location, OutError, Identity };
+		ECreateRefusal Refusal = ECreateRefusal::None;
+		const FCreateContext Context{ Graph, *Blueprint, Location, OutError, Identity, Refusal };
 		UEdGraphNode* Node = RouteEntryPoint(Context, Identity, Body);
 		if (!Node && OutError.IsEmpty())
 		{
@@ -1616,9 +1708,14 @@ namespace UE::BlueprintReferences::Private
 		return Node;
 	}
 
-	UEdGraphNode* CreateFromReference(UEdGraph& Graph, const FString& Reference, FVector2D Location, FString& OutError)
+	UEdGraphNode* CreateFromReference(UEdGraph& Graph, const FString& Reference, FVector2D Location, FString& OutError, ECreateRefusal* OutRefusal)
 	{
 		OutError.Reset();
+		ECreateRefusal Refusal = ECreateRefusal::Other;
+		if (OutRefusal)
+		{
+			*OutRefusal = Refusal;
+		}
 		UBlueprint* Blueprint = Graph.GetTypedOuter<UBlueprint>();
 		if (!Blueprint)
 		{
@@ -1631,11 +1728,15 @@ namespace UE::BlueprintReferences::Private
 		{
 			return nullptr;
 		}
-		const FCreateContext Context{ Graph, *Blueprint, Location, OutError, Reference };
+		const FCreateContext Context{ Graph, *Blueprint, Location, OutError, Reference, Refusal };
 		UEdGraphNode* Node = RouteReference(Context, Reference, Verb, Body);
 		if (!Node && OutError.IsEmpty())
 		{
 			OutError = FString::Printf(TEXT("Could not create a node for \"%s\"."), *Reference);
+		}
+		if (OutRefusal)
+		{
+			*OutRefusal = Node ? ECreateRefusal::None : Refusal;
 		}
 		return Node;
 	}
@@ -1646,6 +1747,11 @@ namespace UE::BlueprintReferences
 	UEdGraphNode* CreateNodeFromReference(UEdGraph& Graph, const FString& Reference, FVector2D Location, FString& OutError)
 	{
 		return Private::CreateFromReference(Graph, Reference, Location, OutError);
+	}
+
+	UEdGraphNode* CreateNodeFromReference(UEdGraph& Graph, const FString& Reference, FVector2D Location, FString& OutError, ECreateRefusal& OutRefusal)
+	{
+		return Private::CreateFromReference(Graph, Reference, Location, OutError, &OutRefusal);
 	}
 
 	UEdGraphNode* CreateEntryPoint(UEdGraph& Graph, const FString& Identity, FVector2D Location, FString& OutError)
@@ -1711,10 +1817,7 @@ namespace UE::BlueprintReferences
 			OutError = FString::Printf(TEXT("The timeline node \"%s\" could not be created in \"%s\"."), *Name, *EventGraph.GetName());
 			return nullptr;
 		}
-		if (UK2Node* K2Node = Cast<UK2Node>(Node))
-		{
-			Private::HandleNodeSpawned(*Blueprint, *K2Node);
-		}
+		FinishNodeSpawn(*Node);
 		return Node;
 	}
 
@@ -1765,10 +1868,7 @@ namespace UE::BlueprintReferences
 			OutError = FString::Printf(TEXT("The add-component node for %s could not be created."), *ComponentClass->GetName());
 			return nullptr;
 		}
-		if (UK2Node* K2Node = Cast<UK2Node>(Node))
-		{
-			Private::HandleNodeSpawned(*Blueprint, *K2Node);
-		}
+		FinishNodeSpawn(*Node);
 		return Node;
 	}
 }

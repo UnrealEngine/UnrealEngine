@@ -5,8 +5,11 @@
 #include "BlueprintDslShared.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
+#include "EdGraphSchema_K2.h"
 #include "GraphDsl/DslMetaKeywords.h"
 #include "GraphDsl/DslNames.h"
+#include "K2Node_CustomEvent.h"
+#include "K2Node_FunctionResult.h"
 
 namespace UE::GraphDsl::BlueprintDsl
 {
@@ -97,8 +100,7 @@ namespace UE::GraphDsl::BlueprintDsl
 	{
 	}
 
-	UEdGraphNode* FBlueprintDslLower::Create(const FString& TypeId, EBpMemberOpKind MemberKind,
-		bool bExplicitTarget)
+	UEdGraphNode* FBlueprintDslLower::Create(const FString& TypeId, EBpMemberOpKind MemberKind)
 	{
 		// Auto-layout owns placement unless :!pos overrides this origin.
 		if (MemberKind != EBpMemberOpKind::CallOrGet)
@@ -108,10 +110,17 @@ namespace UE::GraphDsl::BlueprintDsl
 				return nullptr;
 			}
 			const FBlueprintDslNodeResult Result = Setup.Ops->CreateMemberNode(
-				Setup.Graph, TypeId, MemberKind, FIntPoint(0, 0), bExplicitTarget);
+				Setup.Graph, TypeId, MemberKind, FIntPoint(0, 0));
 			if (!Result.bSuccess)
 			{
-				Fail(ErrorCodes::NodeCreateFailed, EGraphDslErrorKind::ApplyFailed, Result.Error);
+				if (UEdGraphNode* Adopted = Result.bPlacementRefused ? AdoptPreexisting(TypeId, MemberKind) : nullptr)
+				{
+					return Adopted;
+				}
+				if (!bFailed)
+				{
+					Fail(ErrorCodes::NodeCreateFailed, EGraphDslErrorKind::ApplyFailed, Result.Error);
+				}
 				return nullptr;
 			}
 			RunCreatedNodes.Add(Result.Node);
@@ -195,24 +204,10 @@ namespace UE::GraphDsl::BlueprintDsl
 			{
 				return nullptr;
 			}
-			if (Info.TypeId.StartsWith(EventPrefix, ESearchCase::CaseSensitive))
-			{
-				if (Names::EqualsNoCase(EntryLabelFor(Info.TypeId), Name))
-				{
-					return Node;
-				}
-			}
-			// Override events label themselves with their member reference.
-			else if (IsMemberReferenceId(Info.TypeId) && IsEntryNode(Info)
-				&& Names::EqualsNoCase(Info.TypeId, Name))
-			{
-				return Node;
-			}
-			/** Function entries carry bare-| title ids. Entry shape plus the vouching check keep
-			 *  a node token (or a dead node spelling one) from being adopted as an entry. */
-			else if (IsEntryNode(Info)
-				&& !NodeClassVouchesForFixedTypeId(Info.NodeClass, Info.TypeId)
-				&& Names::EqualsNoCase(Info.TypeId, FString::Printf(TEXT("|%s"), *Name)))
+			/** An entry the library names, or a function entry; an entry shaped node the library cannot name reads
+			 *  as unresolved and is left alone. */
+			const bool bEntry = IsEntryTypeId(Info.TypeId) || (IsFunctionEntryInfo(Info) && IsEntryNode(Info));
+			if (bEntry && Names::EqualsNoCase(EntryLabelFor(Info), Name))
 			{
 				return Node;
 			}
@@ -311,7 +306,7 @@ namespace UE::GraphDsl::BlueprintDsl
 	{
 		for (UEdGraphNode* Node : OpGetNodes())
 		{
-			if (NodeIsFixedKind(OpNodeInfo(Node), ReturnNodeType))
+			if (NodeIsFixedKind(OpNodeInfo(Node), *UK2Node_FunctionResult::StaticClass()))
 			{
 				return Node;
 			}
@@ -712,11 +707,10 @@ namespace UE::GraphDsl::BlueprintDsl
 
 	bool FBlueprintDslLower::IsCustomEventNode(UEdGraphNode* Node)
 	{
-		/** The class name, read straight off the node: the type id carries the event's name, and
-		 *  going through the ops seam for this would cost a full pin read per node and could fail
-		 *  before the rollback snapshot exists. */
-		return Node != nullptr
-			&& Node->GetClass()->GetName().Equals(TEXT("K2Node_CustomEvent"), ESearchCase::CaseSensitive);
+		/** The class, read straight off the node: the type id carries the event's name, and going
+		 *  through the ops seam for this would cost a full pin read per node and could fail before
+		 *  the rollback snapshot exists. */
+		return Node != nullptr && Node->GetClass() == UK2Node_CustomEvent::StaticClass();
 	}
 
 	void FBlueprintDslLower::ReconcileAfterLower()
@@ -776,7 +770,11 @@ namespace UE::GraphDsl::BlueprintDsl
 		RunCreatedNodes.Reset();
 		RunValuedNodes.Reset();
 		PreexistingCustomEvents.Reset();
-		for (UEdGraphNode* Existing : OpGetNodes())
+		AdoptedNodes.Reset();
+		ReusableByEntry.Reset();
+		CurrentEntryNode = nullptr;
+		PreexistingNodes = OpGetNodes();
+		for (UEdGraphNode* Existing : PreexistingNodes)
 		{
 			if (IsCustomEventNode(Existing))
 			{
@@ -848,6 +846,7 @@ namespace UE::GraphDsl::BlueprintDsl
 			{
 				RollbackSnapshot(Snapshot.GetValue());
 			}
+			AppendRefusalHint();
 			OutError = FirstError;
 			return false;
 		};
@@ -876,10 +875,6 @@ namespace UE::GraphDsl::BlueprintDsl
 				Fail(ErrorCodes::InvalidDocumentName, EGraphDslErrorKind::BadArgs, FString::Printf(TEXT("(%s ...) name must be a name, got: %s"),
 					*Form.Items[0].StringValue, *DescribeForm(Form.Items[1])), Form.Line);
 				return FailAndRollback();
-			}
-			if (Name.StartsWith(EventPrefix, ESearchCase::CaseSensitive))
-			{
-				Name = Name.Mid(FCString::Strlen(EventPrefix));
 			}
 			if (!EntryName.IsEmpty() && !Names::EqualsNoCase(Name, EntryName))
 			{
@@ -1056,9 +1051,13 @@ namespace UE::GraphDsl::BlueprintDsl
 				 *  borrowed signature, so a missing key never edits a handler and a present one
 				 *  never edits another entry kind that happens to share the label. */
 				FString FoundSpelling, FoundName;
-				const bool bFoundSignature =
-					SplitSignatureEventId(OpNodeInfo(EventNode).TypeId, FoundSpelling, FoundName);
-				if (!bFailed && bFoundSignature == SignatureSpelling.IsEmpty())
+				const FBlueprintDslNodeInfo FoundInfo = OpNodeInfo(EventNode);
+				const bool bFoundSignature = SplitSignatureEntry(FoundInfo.TypeId, FoundSpelling, FoundName);
+				/** A dispatcher's handler is a custom event whose pins happen to match the dispatcher, so the
+				 *  plain custom event text describes the same node and may edit it. */
+				const bool bPlainCustomEvent = bFoundSignature && SignatureSpelling.IsEmpty()
+					&& FoundInfo.NodeClass.Equals(UK2Node_CustomEvent::StaticClass()->GetName(), ESearchCase::CaseSensitive);
+				if (!bFailed && !bPlainCustomEvent && bFoundSignature == SignatureSpelling.IsEmpty())
 				{
 					Fail(ErrorCodes::EntryCreateFailed, EGraphDslErrorKind::Schema, bFoundSignature
 						? FString::Printf(
@@ -1068,7 +1067,7 @@ namespace UE::GraphDsl::BlueprintDsl
 							TEXT("the entry \"%s\" borrows no signature, so it takes no %s."),
 							*Name, Meta::SignatureToken), Form.Line);
 				}
-				else if (!bFailed && bFoundSignature
+				else if (!bFailed && !bPlainCustomEvent && bFoundSignature
 					&& !Names::EqualsNoCase(FoundSpelling, SignatureSpelling))
 				{
 					Fail(ErrorCodes::EntryCreateFailed, EGraphDslErrorKind::Schema, FString::Printf(
@@ -1083,20 +1082,23 @@ namespace UE::GraphDsl::BlueprintDsl
 			}
 			if (!EventNode && !bFailed)
 			{
-				/** A handler names its own function and borrows the signature the key carries; the
-				 *  id holds both, so creation and a later read spell one thing. */
-				if (!SignatureSpelling.IsEmpty())
+				const FString MarkedName = Name.StartsWith(UE::BlueprintReferences::CustomEventPrefix, ESearchCase::CaseSensitive)
+					? Name.Mid(FCString::Strlen(UE::BlueprintReferences::CustomEventPrefix)) : FString();
+				if (!Head.StringValue.Equals(TEXT("event"), ESearchCase::CaseSensitive))
 				{
-					EventNode = OpCreateNode(SignatureEventTypeId(SignatureSpelling, Name), FIntPoint(0, EventY));
+					// A function graph exists before its text is written, so its entry is never created here.
+					Fail(ErrorCodes::EntryCreateFailed, EGraphDslErrorKind::ApplyFailed, FString::Printf(
+						TEXT("(fn `%s` ...) found no entry node in its function graph."), *Name));
 				}
-				/** An override event names the implemented function (the ops route a /-rooted
-				 *  name that resolves to an input action asset to the enhanced input event
-				 *  instead); other entries keep AddEvent| ids. */
-				else if (Head.StringValue.Equals(TEXT("event"), ESearchCase::CaseSensitive)
-					&& IsMemberReferenceId(Name))
+				else if (!MarkedName.IsEmpty() && SignatureSpelling.IsEmpty() && !NeedsCustomEventMarker(MarkedName))
 				{
-					const FBlueprintDslNodeResult Result = Setup.Ops->CreateMemberNode(
-						Setup.Graph, Name, EBpMemberOpKind::EventOverride, FIntPoint(0, EventY));
+					Fail(ErrorCodes::EntryCreateFailed, EGraphDslErrorKind::Schema, FString::Printf(
+						TEXT("custom event labels are bare; write (event `%s` ...)"), *MarkedName));
+				}
+				else
+				{
+					const FBlueprintDslNodeResult Result = Setup.Ops->CreateMemberNode(Setup.Graph,
+						EntryIdentityForLabel(Name, SignatureSpelling), EBpMemberOpKind::EntryPoint, FIntPoint(0, EventY));
 					if (!Result.bSuccess)
 					{
 						Fail(ErrorCodes::EntryCreateFailed, EGraphDslErrorKind::ApplyFailed, Result.Error);
@@ -1106,18 +1108,6 @@ namespace UE::GraphDsl::BlueprintDsl
 						RunCreatedNodes.Add(Result.Node);
 						EventNode = Result.Node;
 					}
-				}
-				else if (Head.StringValue.Equals(TEXT("event"), ESearchCase::CaseSensitive)
-					&& Name.StartsWith(CustomEventMarker, ESearchCase::CaseSensitive)
-					&& !NeedsCustomEventMarker(Name.Mid(FCString::Strlen(CustomEventMarker))))
-				{
-					Fail(ErrorCodes::EntryCreateFailed, EGraphDslErrorKind::Schema, FString::Printf(
-						TEXT("custom event labels are bare; write (event `%s` ...)"),
-						*Name.Mid(FCString::Strlen(CustomEventMarker))));
-				}
-				else
-				{
-					EventNode = OpCreateNode(FString::Printf(TEXT("%s%s"), EventPrefix, *Name), FIntPoint(0, EventY));
 				}
 			}
 			if (!bFailed && !EventNode)
@@ -1148,11 +1138,58 @@ namespace UE::GraphDsl::BlueprintDsl
 			EventY += 600; // vertical stride between newly created entry nodes
 		}
 
+		/** The held nodes a form may take over are those of its own entry, found before any body severs a link: never another
+		 *  entry's, and never one that an existing root the document leaves out also reaches, since the write keeps that root and
+		 *  taking the node over would cut it off. */
+		TSet<UEdGraphNode*> KeptReach;
+		{
+			TSet<UEdGraphNode*> Written;
+			for (const FPreparedEntry& Entry : Prepared)
+			{
+				Written.Add(Entry.EventNode);
+			}
+			for (UEdGraphNode* Node : PreexistingNodes)
+			{
+				if (!Written.Contains(Node) && IsRootNode(Node))
+				{
+					KeptReach.Append(DirectedFootprint(Node));
+				}
+			}
+			if (bFailed)
+			{
+				return FailAndRollback();
+			}
+		}
+		for (const FPreparedEntry& Entry : Prepared)
+		{
+			TSet<UEdGraphNode*> Footprint;
+			if (RestrictPaths.IsSet())
+			{
+				for (UEdGraphNode* Node : PreexistingNodes)
+				{
+					if (RestrictPaths->Contains(Node->GetPathName()))
+					{
+						Footprint.Add(Node);
+					}
+				}
+			}
+			else if (PreexistingNodes.Contains(Entry.EventNode))
+			{
+				Footprint = DirectedFootprint(Entry.EventNode);
+			}
+			CollectReusableNodes(Entry.EventNode, Footprint.Difference(KeptReach));
+			if (bFailed)
+			{
+				return FailAndRollback();
+			}
+		}
+
 		// Re-read entry pins because skeleton compilation may reconstruct them.
 		for (const FPreparedEntry& Entry : Prepared)
 		{
 			// An entry present in the document owns a binding table even when it is empty.
 			CurrentLedgerKey = Entry.Name.ToLower();
+			CurrentEntryNode = Entry.EventNode;
 			StaleLedgers.FindOrAdd(CurrentLedgerKey);
 
 			const FBlueprintDslNodeInfo EventInfo = OpNodeInfo(Entry.EventNode);
@@ -1194,7 +1231,7 @@ namespace UE::GraphDsl::BlueprintDsl
 
 			if (!bFailed && !Bindings.Contains(FDslName(TEXT("self"))) && UsesSymbol(Entry.BodyStmts, TEXT("self")))
 			{
-				UEdGraphNode* SelfNode = OpCreateNode(SelfRefType, FIntPoint(EventPos.X, EventPos.Y - 80));
+				UEdGraphNode* SelfNode = OpCreateNode(SelfRefType(), FIntPoint(EventPos.X, EventPos.Y - 80));
 				if (SelfNode && !bFailed)
 				{
 					const FBlueprintDslNodeInfo SelfInfo = OpNodeInfo(SelfNode);
@@ -1233,6 +1270,7 @@ namespace UE::GraphDsl::BlueprintDsl
 			}
 		}
 		CurrentLedgerKey.Reset();
+		CurrentEntryNode = nullptr;
 
 		// Resolve deferred wires after all producer bindings are known.
 		ResolveStaleWires(/*bScopedWrite*/ !EntryName.IsEmpty());
@@ -1308,21 +1346,19 @@ namespace UE::GraphDsl::BlueprintDsl
 					OutSnapshot.Connections.Add(MoveTemp(Connection));
 				}
 			}
-			// Only anchor nodes can have existing pin defaults rewritten in place.
-			if (AnchorKindOfClass(Info.NodeClass) != EBpAnchorKind::None)
+			// An anchor has its pin defaults rewritten in place, and a node a form takes over is reset first.
+			for (const FBlueprintDslPinInfo& Pin : Info.InputPins)
 			{
-				for (const FBlueprintDslPinInfo& Pin : Info.InputPins)
+				if (!IsExecPin(Pin))
 				{
-					if (!IsExecPin(Pin))
-					{
-						FGraphSnapshot::FAnchorPinValue Value;
-						Value.NodePath = Path;
-						Value.IndexId = Pin.PinId.IndexId;
-						Value.Value = Pin.Value;
-						OutSnapshot.AnchorPinValues.Add(MoveTemp(Value));
-					}
+					FGraphSnapshot::FAnchorPinValue Value;
+					Value.NodePath = Path;
+					Value.IndexId = Pin.PinId.IndexId;
+					Value.Value = Pin.Value;
+					OutSnapshot.AnchorPinValues.Add(MoveTemp(Value));
 				}
 			}
+			OutSnapshot.NodeNotes.Add(Path, { Info.Note, Info.bNotePinned });
 		}
 		if (Setup.bWithCommentBoxes)
 		{
@@ -1410,7 +1446,16 @@ namespace UE::GraphDsl::BlueprintDsl
 				}
 			}
 		}
-		// Restore anchor defaults changed in place.
+		for (const TPair<FString, FGraphSnapshot::FNodeNote>& Saved : Snapshot.NodeNotes)
+		{
+			UEdGraphNode* const* Node = PathToNode.Find(Saved.Key);
+			if (Node && AdoptedNodes.Contains(*Node))
+			{
+				Setup.Ops->SetNodeNote(*Node, Saved.Value.Text);
+				Setup.Ops->SetNodeNotePinned(*Node, Saved.Value.bPinned);
+			}
+		}
+		// Restore defaults an anchor rewrote in place or a taken-over node was reset from.
 		for (const FGraphSnapshot::FAnchorPinValue& Saved : Snapshot.AnchorPinValues)
 		{
 			UEdGraphNode* const* Node = PathToNode.Find(Saved.NodePath);
@@ -1419,6 +1464,10 @@ namespace UE::GraphDsl::BlueprintDsl
 				continue;
 			}
 			const FBlueprintDslNodeInfo Info = Setup.Ops->GetNodeInfo(*Node);
+			if (!AdoptedNodes.Contains(*Node) && AnchorKindOfClass(Info.NodeClass) == EBpAnchorKind::None)
+			{
+				continue;
+			}
 			for (const FBlueprintDslPinInfo& Pin : Info.InputPins)
 			{
 				if (Pin.PinId.IndexId == Saved.IndexId)

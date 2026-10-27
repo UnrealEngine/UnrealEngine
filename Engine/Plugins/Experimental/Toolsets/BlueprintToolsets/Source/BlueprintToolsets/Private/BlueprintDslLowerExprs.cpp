@@ -5,6 +5,8 @@
 #include "BlueprintDslLower.h"
 
 #include "BlueprintDslShared.h"
+#include "BlueprintEditorLibrary/BlueprintReferences.h"
+#include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "GraphDsl/DslNames.h"
 #include "GraphDsl/DslMetaKeywords.h"
@@ -652,6 +654,118 @@ namespace UE::GraphDsl::BlueprintDsl
 		return Match;
 	}
 
+	TSet<UEdGraphNode*> FBlueprintDslLower::DirectedFootprint(UEdGraphNode* Root)
+	{
+		TSet<UEdGraphNode*> Reached;
+		TArray<UEdGraphNode*> Queue = { Root };
+		while (!Queue.IsEmpty() && !bFailed)
+		{
+			UEdGraphNode* Node = Queue.Pop();
+			if (!Node || Reached.Contains(Node))
+			{
+				continue;
+			}
+			Reached.Add(Node);
+			const FBlueprintDslNodeInfo Info = OpNodeInfo(Node);
+			for (const FBlueprintDslPinInfo& Pin : Info.OutputPins)
+			{
+				if (IsExecPin(Pin))
+				{
+					for (const FBlueprintDslPinRef& Connected : Pin.ConnectedPins)
+					{
+						Queue.Add(Connected.Node);
+					}
+				}
+			}
+			for (const FBlueprintDslPinInfo& Pin : Info.InputPins)
+			{
+				if (!IsExecPin(Pin))
+				{
+					for (const FBlueprintDslPinRef& Connected : Pin.ConnectedPins)
+					{
+						Queue.Add(Connected.Node);
+					}
+				}
+			}
+		}
+		return Reached;
+	}
+
+	bool FBlueprintDslLower::IsRootNode(UEdGraphNode* Node)
+	{
+		const FBlueprintDslNodeInfo Info = OpNodeInfo(Node);
+		const auto HasExec = [](const TArray<FBlueprintDslPinInfo>& Pins)
+		{
+			return Pins.ContainsByPredicate([](const FBlueprintDslPinInfo& Pin) { return IsExecPin(Pin); });
+		};
+		return HasExec(Info.OutputPins) && !HasExec(Info.InputPins);
+	}
+
+	void FBlueprintDslLower::CollectReusableNodes(UEdGraphNode* Entry, const TSet<UEdGraphNode*>& Footprint)
+	{
+		TMap<FString, TArray<UEdGraphNode*>>& ReusableByReference = ReusableByEntry.FindOrAdd(Entry);
+		for (UEdGraphNode* Node : PreexistingNodes)
+		{
+			if (!Footprint.Contains(Node))
+			{
+				continue;
+			}
+			const FBlueprintDslNodeInfo Info = OpNodeInfo(Node);
+			if (bFailed)
+			{
+				return;
+			}
+			if (IsEntryNode(Info) || AnchorKindOfClass(Info.NodeClass) != EBpAnchorKind::None)
+			{
+				continue;
+			}
+			const FString Reference = UE::BlueprintReferences::GetNodeReference(*Node);
+			if (!Reference.IsEmpty())
+			{
+				ReusableByReference.FindOrAdd(Reference).Add(Node);
+			}
+		}
+		/** The read names the values it binds in node path order, so taking held nodes over in that order gives each form back the
+		 *  node it was read from, and the text reads back unchanged. */
+		for (TPair<FString, TArray<UEdGraphNode*>>& Pair : ReusableByReference)
+		{
+			Pair.Value.Sort([](const UEdGraphNode& A, const UEdGraphNode& B) { return NumericPathLess(A.GetPathName(), B.GetPathName()); });
+		}
+	}
+
+	UEdGraphNode* FBlueprintDslLower::AdoptPreexisting(const FString& TypeId, EBpMemberOpKind Kind)
+	{
+		const FString Reference = Setup.Ops->ReferenceForForm(TypeId, Kind);
+		const TMap<FString, TArray<UEdGraphNode*>>* EntryNodes = Reference.IsEmpty() ? nullptr : ReusableByEntry.Find(CurrentEntryNode);
+		const TArray<UEdGraphNode*>* Candidates = EntryNodes ? EntryNodes->Find(Reference) : nullptr;
+		if (!Candidates || bFailed)
+		{
+			return nullptr;
+		}
+		for (UEdGraphNode* Node : *Candidates)
+		{
+			if (AdoptedNodes.Contains(Node) || !Setup.Graph->Nodes.Contains(Node))
+			{
+				continue;
+			}
+			AdoptedNodes.Add(Node);
+			// The form's statement owns all of the node's wiring, as it would a fresh node's.
+			SeverAnchorLinks(Node);
+			if (bFailed)
+			{
+				return nullptr;
+			}
+			const FBlueprintDslOpResult Reset = Setup.Ops->ResetNodeForReuse(Node);
+			if (!Reset.bSuccess)
+			{
+				Fail(ErrorCodes::NodeCreateFailed, EGraphDslErrorKind::ApplyFailed, Reset.Error);
+				return nullptr;
+			}
+			return Node;
+		}
+		return nullptr;
+	}
+
 	FBlueprintDslNodeInfo FBlueprintDslLower::CreateCallNode(const FDslForm& Form, FBindings& Bindings, FLowerCtx& Ctx, const TArray<FString>* BindNames, const FString* StmtNote, EBpMemberOpKind MemberKind, const FString* SelectedOutput)
 	{
 		/** (set `X` ...), the delegate verbs (add/remove/clear `X` ...), (message `X` ...), the
@@ -823,14 +937,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		}
 		else
 		{
-			/** For the fixed-arity delegate verbs the argument count says whether a target was
-			 *  written: (add/remove `X` target delegate) and (clear `X` target). CallDelegate's
-			 *  arity is its signature's and cannot say, so it stays self-context. */
-			const bool bExplicitTarget =
-				((MemberKind == EBpMemberOpKind::AddDelegate || MemberKind == EBpMemberOpKind::RemoveDelegate)
-					&& PosArgs.Num() >= 2)
-				|| (MemberKind == EBpMemberOpKind::ClearDelegate && PosArgs.Num() >= 1);
-			Node = Create(TypeId, MemberKind, bExplicitTarget);
+			Node = Create(TypeId, MemberKind);
 		}
 		if (bFailed || !Node)
 		{
@@ -1985,17 +2092,15 @@ namespace UE::GraphDsl::BlueprintDsl
 		{
 			return {};
 		}
-		UEdGraphNode* Node = Create(SelectNodeType);
-		if (bFailed || !Node)
+		// The head's index type is the node's identity, so a type the library cannot index by is an unresolved head.
+		const FBlueprintDslNodeResult Created = Setup.Ops->CreateMemberNode(Setup.Graph, IndexType, EBpMemberOpKind::SelectOnType, FIntPoint(0, 0));
+		if (!Created.bSuccess)
 		{
+			Fail(ErrorCodes::UnresolvedNodeType, EGraphDslErrorKind::BadArgs, Created.Error);
 			return {};
 		}
-		const FBlueprintDslOpResult Typed = Setup.Ops->SetSelectIndexType(Node, IndexType);
-		if (!Typed.bSuccess)
-		{
-			Fail(ErrorCodes::UnresolvedNodeType, EGraphDslErrorKind::BadArgs, Typed.Error);
-			return {};
-		}
+		UEdGraphNode* Node = Created.Node;
+		RunCreatedNodes.Add(Node);
 		// A fresh Select carries two options; a numbered head grows it to the cases named.
 		for (int32 Have = 2; bNumbered && Have < CaseCount && !bFailed; ++Have)
 		{
@@ -2074,7 +2179,8 @@ namespace UE::GraphDsl::BlueprintDsl
 		}
 		const FDslForm& Operand = Clean.Items[1];
 		const TOptional<FBlueprintDslPinRef> Pre = IsExprForm(Operand) ? EvalExpr(Operand, Bindings, Ctx) : TOptional<FBlueprintDslPinRef>();
-		UEdGraphNode* Node = Create(NotBooleanType);
+		const FString NotType = NotBooleanType();
+		UEdGraphNode* Node = Create(NotType);
 		if (bFailed || !Node)
 		{
 			return {};
@@ -2087,7 +2193,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		}
 		if (!MetaArgs.IsEmpty())
 		{
-			ApplyMetaArgs(Node, MetaArgs, NotBooleanType, /*bAllowEvent*/ false);
+			ApplyMetaArgs(Node, MetaArgs, *NotType, /*bAllowEvent*/ false);
 		}
 		ApplyStmtNote(Node, StmtNote);
 		const TArray<const FBlueprintDslPinInfo*> Outs = DataOuts(Info);

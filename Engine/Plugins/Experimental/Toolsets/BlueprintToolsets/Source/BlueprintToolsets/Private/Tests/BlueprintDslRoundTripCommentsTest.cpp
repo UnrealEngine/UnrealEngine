@@ -217,8 +217,8 @@ void FBlueprintDslRoundTripCommentsSpec::Define()
 			{ TEXT("a trailing bind note attached to the call's live node"), TEXT(
 				"(event `DslBindNote`\n"
 				"  (bind _returnvalue (`KismetMathLibrary.MakeVector` 1.0 2.0 3.0)) ; the spot\n"
-				"  (`self.SetActorLocation` _returnvalue)\n"
-				"  (`self.SetActorLocation` _returnvalue))\n"), true, {},
+				"  (`self.K2_SetActorLocation` _returnvalue)\n"
+				"  (`self.K2_SetActorLocation` _returnvalue))\n"), true, {},
 				[](FAutomationTestBase& Test, const FCaseResult& Result)
 				{
 					Test.TestTrue(TEXT("no warnings"), Result.Warnings.IsEmpty());
@@ -227,15 +227,15 @@ void FBlueprintDslRoundTripCommentsSpec::Define()
 				EntryScope(TEXT("DslBindNote")), TEXT(
 				"(event `DslBindNote`\n"
 				"  (bind _returnvalue (`KismetMathLibrary.MakeVector` 1.0 2.0 3.0))\n"
-				"  (`self.SetActorLocation` _returnvalue)\n"
-				"  (`self.SetActorLocation` _returnvalue))\n") },
+				"  (`self.K2_SetActorLocation` _returnvalue)\n"
+				"  (`self.K2_SetActorLocation` _returnvalue))\n") },
 
 			{ TEXT("a note on the call form's own trailing slot"), TEXT(
 				"(event `DslCallSlotNote`\n"
 				"  (bind _returnvalue (`KismetMathLibrary.MakeVector` 1.0 2.0 3.0) ; here\n"
 				"  )\n"
-				"  (`self.SetActorLocation` _returnvalue)\n"
-				"  (`self.SetActorLocation` _returnvalue))\n"), true, {},
+				"  (`self.K2_SetActorLocation` _returnvalue)\n"
+				"  (`self.K2_SetActorLocation` _returnvalue))\n"), true, {},
 				[](FAutomationTestBase& Test, const FCaseResult& Result)
 				{
 					Test.TestTrue(TEXT("no warnings"), Result.Warnings.IsEmpty());
@@ -244,8 +244,8 @@ void FBlueprintDslRoundTripCommentsSpec::Define()
 				EntryScope(TEXT("DslCallSlotNote")), TEXT(
 				"(event `DslCallSlotNote`\n"
 				"  (bind _returnvalue (`KismetMathLibrary.MakeVector` 1.0 2.0 3.0))\n"
-				"  (`self.SetActorLocation` _returnvalue)\n"
-				"  (`self.SetActorLocation` _returnvalue))\n") },
+				"  (`self.K2_SetActorLocation` _returnvalue)\n"
+				"  (`self.K2_SetActorLocation` _returnvalue))\n") },
 
 			{ TEXT("a note on a bind with exec continuations"), TEXT(
 				"(event `DslContNote`\n"
@@ -319,8 +319,8 @@ void FBlueprintDslRoundTripCommentsSpec::Define()
 			{ TEXT("an authored :!note pair dropped with a warning, keeping the trailing note"), TEXT(
 				"(event `DslRetiredNote`\n"
 				"  (bind v (`KismetMathLibrary.MakeVector` 1.0 2.0 3.0 :!note \"a\")) ; b\n"
-				"  (`self.SetActorLocation` v)\n"
-				"  (`self.SetActorLocation` v))\n"), true, {},
+				"  (`self.K2_SetActorLocation` v)\n"
+				"  (`self.K2_SetActorLocation` v))\n"), true, {},
 				[](FAutomationTestBase& Test, const FCaseResult& Result)
 				{
 					Test.TestEqual(TEXT("one warning"), Result.Warnings.Num(), 1);
@@ -331,8 +331,8 @@ void FBlueprintDslRoundTripCommentsSpec::Define()
 				EntryScope(TEXT("DslRetiredNote")), TEXT(
 				"(event `DslRetiredNote`\n"
 				"  (bind _returnvalue (`KismetMathLibrary.MakeVector` 1.0 2.0 3.0))\n"
-				"  (`self.SetActorLocation` _returnvalue)\n"
-				"  (`self.SetActorLocation` _returnvalue))\n") },
+				"  (`self.K2_SetActorLocation` _returnvalue)\n"
+				"  (`self.K2_SetActorLocation` _returnvalue))\n") },
 
 			// Positions on a bind ride on the node its call creates, selector or not.
 			{ TEXT("a position applied through the output selector it wraps"), TEXT(
@@ -341,7 +341,7 @@ void FBlueprintDslRoundTripCommentsSpec::Define()
 				"  (`self.SetActorTickInterval` _remainder)\n"
 				"  (`self.SetActorTickInterval` _remainder))\n"), true, {}, NoWarnings, EntryScope(TEXT("DslSelectorPos")), TEXT(
 				"(event `DslSelectorPos`\n"
-				"  (bind _remainder (`KismetMathLibrary.Division(WholeandRemainder)` 5.0 2.0))\n"
+				"  (bind _remainder (`KismetMathLibrary.FMod` 5.0 2.0))\n"
 				"  (`self.SetActorTickInterval` _remainder)\n"
 				"  (`self.SetActorTickInterval` _remainder))\n") },
 		};
@@ -351,12 +351,12 @@ void FBlueprintDslRoundTripCommentsSpec::Define()
 				"(event `DslBad`\n"
 				"  (bind v (`KismetMathLibrary.MakeVector` 1.0 2.0 3.0))\n"
 				"  (bind w v) ; note\n"
-				"  (`self.SetActorLocation` w))\n"), BlueprintDsl::ErrorCodes::TrailingNoteInvalid, FString(), {}, EntryScope(TEXT("DslBad")) },
+				"  (`self.K2_SetActorLocation` w))\n"), BlueprintDsl::ErrorCodes::TrailingNoteInvalid, FString(), {}, EntryScope(TEXT("DslBad")) },
 
 			{ TEXT("a trailing note on a tuple bind"), TEXT(
 				"(event `DslBad`\n"
 				"  (bind v (1 2 3)) ; here\n"
-				"  (`self.SetActorLocation` v))\n"), BlueprintDsl::ErrorCodes::TrailingNoteInvalid, FString(), {}, EntryScope(TEXT("DslBad")) },
+				"  (`self.K2_SetActorLocation` v))\n"), BlueprintDsl::ErrorCodes::TrailingNoteInvalid, FString(), {}, EntryScope(TEXT("DslBad")) },
 		};
 
 		RoundTrip.Register(*this);

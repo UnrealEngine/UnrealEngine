@@ -136,7 +136,6 @@ namespace UE::GraphDsl::BlueprintDsl
 				Setup.Ops = Ops;
 				Setup.Graph = Target.Key;
 				Setup.bWithTypePins = true;
-				Setup.bWithFindNodeTypes = true;
 				Setup.bWithCommentBoxes = true;
 				Setup.bWithCreateDelegate = true;
 				FBlueprintDslRaise Raiser(Setup);
@@ -242,7 +241,6 @@ namespace UE::GraphDsl::BlueprintDsl
 
 	namespace
 	{
-		// Remove AddEvent| before rejecting duplicate entry names.
 		bool EntryFormsOf(const TArray<FDslForm>& Forms, TArray<Forms::FDslDocument>& OutEntries, FGraphDslError& OutError)
 		{
 			if (!Forms::PartitionDocuments(Forms, { TEXT("event"), TEXT("fn") }, OutEntries, OutError))
@@ -252,10 +250,6 @@ namespace UE::GraphDsl::BlueprintDsl
 			TSet<FString> Seen; // Case-insensitive "head\x1fname" keys.
 			for (Forms::FDslDocument& Entry : OutEntries)
 			{
-				if (Entry.Name.StartsWith(EventPrefix, ESearchCase::CaseSensitive))
-				{
-					Entry.Name = Entry.Name.Mid(FCString::Strlen(EventPrefix));
-				}
 				const FString Key = FString::Printf(TEXT("%s\x1f%s"), *Entry.Head, *Entry.Name);
 				if (Seen.Contains(Key))
 				{
@@ -278,7 +272,7 @@ namespace UE::GraphDsl::BlueprintDsl
 				const FBlueprintDslNodeInfo Info = Ops.GetNodeInfo(Node);
 				if (IsEntryNode(Info))
 				{
-					Labels.Add(EntryLabelFor(Info.TypeId));
+					Labels.Add(EntryLabelFor(Info));
 				}
 			}
 			return Labels;
@@ -343,7 +337,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		for (UEdGraphNode* Node : Ops.GetNodes(Graph))
 		{
 			const FBlueprintDslNodeInfo Info = Ops.GetNodeInfo(Node);
-			if (IsEntryNode(Info) && Names::EqualsNoCase(EntryLabelFor(Info.TypeId), Label))
+			if (IsEntryNode(Info) && Names::EqualsNoCase(EntryLabelFor(Info), Label))
 			{
 				return Node;
 			}
@@ -363,7 +357,7 @@ namespace UE::GraphDsl::BlueprintDsl
 				const FBlueprintDslNodeInfo Info = Ops.GetNodeInfo(Node);
 				if (IsEntryNode(Info))
 				{
-					const FString Lowered = EntryLabelFor(Info.TypeId).ToLower();
+					const FString Lowered = EntryLabelFor(Info).ToLower();
 					if (!LabelIndex.Contains(Lowered))
 					{
 						LabelIndex.Add(Lowered, ByLabel.Num());
@@ -534,10 +528,6 @@ namespace UE::GraphDsl::BlueprintDsl
 					if (Form.Items.Num() < 2 || !Forms::TryNameText(Form.Items[1], Name))
 					{
 						continue;
-					}
-					if (Name.StartsWith(EventPrefix, ESearchCase::CaseSensitive))
-					{
-						Name = Name.Mid(FCString::Strlen(EventPrefix));
 					}
 					LayoutJob.Written.Add(Name);
 				}
@@ -938,7 +928,7 @@ namespace UE::GraphDsl::BlueprintDsl
 			{
 				OutError = FGraphDslError::Make(ErrorCodes::EntrySharesNodes, EGraphDslErrorKind::ApplyFailed, FString::Printf(
 					TEXT("(event %s :!delete): the entry shares nodes with entry \"%s\"; rewrite the graph with a whole write instead of deleting."),
-					*Name, *EntryLabelFor(NodeInfo.TypeId)));
+					*Name, *EntryLabelFor(NodeInfo)));
 				return EGraphDslDeleteEntry::Failed;
 			}
 		}

@@ -10,6 +10,7 @@
 #include "GraphDsl/DslFormatter.h"
 #include "GraphDsl/DslMetaKeywords.h"
 #include "GraphDsl/DslNames.h"
+#include "K2Node_Self.h"
 
 namespace UE::GraphDsl::BlueprintDsl
 {
@@ -113,7 +114,7 @@ namespace UE::GraphDsl::BlueprintDsl
 
 	FString FBlueprintDslRaise::EntryLabel(FNodeKey Node)
 	{
-		return EntryLabelFor(InfoFor(Node).TypeId);
+		return EntryLabelFor(InfoFor(Node));
 	}
 
 	TArray<FBlueprintDslRaise::FNodeKey> FBlueprintDslRaise::FindEntryNodes()
@@ -384,78 +385,16 @@ namespace UE::GraphDsl::BlueprintDsl
 		}
 	}
 
-	FString FBlueprintDslRaise::ExpandTypeId(const FString& TypeId)
+	const TCHAR* FBlueprintDslRaise::EmitVerbFor(const FBlueprintDslNodeInfo& Info)
 	{
-		const FString Resolved = ExpandTypeIdOnce(TypeId);
-		if (!Resolved.Equals(TypeId, ESearchCase::CaseSensitive) || bFailed)
-		{
-			return Resolved;
-		}
-		// Palette display names omit the native K2_ prefix.
-		if (TypeId.StartsWith(TEXT("|K2_"), ESearchCase::CaseSensitive) && TypeId.Len() > 4)
-		{
-			const FString Stripped = TEXT("|") + TypeId.Mid(4);
-			const FString StrippedResolved = ExpandTypeIdOnce(Stripped);
-			if (!StrippedResolved.Equals(Stripped, ESearchCase::CaseSensitive))
-			{
-				return StrippedResolved;
-			}
-		}
-		return TypeId;
-	}
-
-	FString FBlueprintDslRaise::ExpandTypeIdOnce(const FString& TypeId)
-	{
-		if (!TypeId.StartsWith(TEXT("|"), ESearchCase::CaseSensitive) || !Setup.bWithFindNodeTypes)
-		{
-			return TypeId;
-		}
-		// Fixed node tokens are canonical; only dead palette titles expand.
-		if (IsFixedNodeTypeId(TypeId))
-		{
-			return TypeId;
-		}
-		/** A bare Get or Set is a variable node whose member no longer resolves. Its identity is
-		 *  gone, so it stays bare rather than adopting an unrelated action that ends in |Get. */
-		if (TypeId.Equals(TEXT("|Get"), ESearchCase::CaseSensitive)
-			|| TypeId.Equals(TEXT("|Set"), ESearchCase::CaseSensitive))
-		{
-			return TypeId;
-		}
-		// The bare title matches the member part of a Class.Function id.
-		const FString Title = TypeId.Mid(1);
-		const FBlueprintDslStringsResult Found = Setup.Ops->FindNodeTypes(Setup.Graph, Title);
-		if (!Found.bSuccess)
-		{
-			Fail(ErrorCodes::PaletteLookupFailed, EGraphDslErrorKind::Internal, Found.Error);
-			return TypeId;
-		}
-		const FString Lower = TEXT(".") + Title.ToLower();
-		// The action database may repeat one spelling across class layers.
-		TArray<FString> Candidates;
-		for (const FString& Candidate : Found.Values)
-		{
-			// Node tokens are identities, never completions a dead title may adopt.
-			if (Candidate.StartsWith(TEXT("|"), ESearchCase::CaseSensitive))
-			{
-				continue;
-			}
-			const bool bSeen = Candidates.ContainsByPredicate(
-				[&Candidate](const FString& Existing) { return Existing.Equals(Candidate, ESearchCase::CaseSensitive); });
-			if (!bSeen && Candidate.ToLower().EndsWith(Lower, ESearchCase::CaseSensitive))
-			{
-				Candidates.Add(Candidate);
-			}
-		}
-		if (Candidates.IsEmpty())
-		{
-			return TypeId;
-		}
-		if (Candidates.Num() == 1)
-		{
-			return Candidates[0];
-		}
-		return TypeId;
+		using namespace UE::BlueprintReferences;
+		EReferenceVerb Verb;
+		FString Body;
+		SplitTypeId(Info.TypeId, Verb, Body);
+		// Select and switch spell their own heads, and entries are heads of their own.
+		const bool bHeadVerb = Verb != EReferenceVerb::None && Verb != EReferenceVerb::Entry
+			&& Verb != EReferenceVerb::Select && Verb != EReferenceVerb::Switch;
+		return bHeadVerb ? VerbWord(Verb) : nullptr;
 	}
 
 	FString FBlueprintDslRaise::ResolveEmitTypeId(const FBlueprintDslNodeInfo& Info)
@@ -465,15 +404,12 @@ namespace UE::GraphDsl::BlueprintDsl
 		 *  emitting it would swap the node kind on the next write. */
 		auto IsLegitFixedToken = [&Info](const FString& Id)
 		{
-			return Id.StartsWith(TEXT("|"), ESearchCase::CaseSensitive)
-				&& NodeClassVouchesForFixedTypeId(Info.NodeClass, Id);
+			return IsNodeToken(Info, Id);
 		};
-		// Member nodes arrive already spelled as references; only bare palette titles resolve here.
-		FString TypeId = Info.TypeId;
-		if (TypeId.StartsWith(TEXT("|"), ESearchCase::CaseSensitive) && !IsLegitFixedToken(TypeId))
-		{
-			TypeId = ExpandTypeId(TypeId);
-		}
+		UE::BlueprintReferences::EReferenceVerb Verb;
+		FString TypeId;
+		SplitTypeId(Info.TypeId, Verb, TypeId);
+		// A node the library could not name reads as its unresolved marker, which no write can create.
 		if (TypeId.StartsWith(TEXT("|"), ESearchCase::CaseSensitive) && !IsLegitFixedToken(TypeId))
 		{
 			const bool bAlreadyRecorded = Unresolved.ContainsByPredicate(
@@ -632,7 +568,7 @@ namespace UE::GraphDsl::BlueprintDsl
 				 *  entry to one Self node, and a literal node's value becomes the consuming pin's default. */
 				const FBlueprintDslSnapNode& SourceRecord = SnapFor(Source->Node);
 				const TArray<const FBlueprintDslPinInfo*> SourceIns = DataIns(SourceRecord.Info);
-				const bool bReadsAsAtom = NodeIsFixedKind(SourceRecord.Info, SelfRefType)
+				const bool bReadsAsAtom = NodeIsFixedKind(SourceRecord.Info, *UK2Node_Self::StaticClass())
 					|| (IsMakeLiteralType(SourceRecord.Info.TypeId) && !SourceIns.IsEmpty() && SourceIns[0]->ConnectedPins.IsEmpty());
 				if (!SourceRecord.bHasExecIn && !SourceRecord.bHasExecOut && !bReadsAsAtom)
 				{
@@ -1226,8 +1162,12 @@ namespace UE::GraphDsl::BlueprintDsl
 				}
 			}
 
-			const bool bIsFn = Info.TypeId.StartsWith(TEXT("|"), ESearchCase::CaseSensitive)
-				&& !Info.TypeId.StartsWith(EventPrefix, ESearchCase::CaseSensitive);
+			const bool bIsFn = IsFunctionEntryInfo(Info);
+			// An entry shaped node the library cannot name stays an event head, but no write can create it.
+			if (!bIsFn && !IsEntryTypeId(Info.TypeId))
+			{
+				Unresolved.AddUnique(Info.TypeId);
+			}
 
 			FDslForm EntryForm = FDslForm::MakeList({
 				FDslForm::MakeSymbol(bIsFn ? TEXT("fn") : TEXT("event")), GraphName(Name) });
@@ -1235,7 +1175,7 @@ namespace UE::GraphDsl::BlueprintDsl
 			 *  borrows travels beside the label. Override events, whose name IS the function's,
 			 *  keep the plain member spelling and emit no key. */
 			FString SignatureSpelling, SignatureName;
-			if (SplitSignatureEventId(Info.TypeId, SignatureSpelling, SignatureName))
+			if (SplitSignatureEntry(Info.TypeId, SignatureSpelling, SignatureName))
 			{
 				Meta::AppendSignature(EntryForm.Items, SignatureSpelling);
 			}

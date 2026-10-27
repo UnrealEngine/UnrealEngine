@@ -99,7 +99,14 @@ namespace UE::GraphDsl::BlueprintDsl
 				int32 IndexId = 0;
 				FString Value;
 			};
+			// Every node's input values: anchors are rewritten in place, and a node a form takes over is reset.
 			TArray<FAnchorPinValue> AnchorPinValues;
+			struct FNodeNote
+			{
+				FString Text;
+				bool bPinned = false;
+			};
+			TMap<FString, FNodeNote> NodeNotes;
 			TSet<FString> PreExistingCommentPaths;
 		};
 
@@ -112,6 +119,8 @@ namespace UE::GraphDsl::BlueprintDsl
 		 *  onto the failure when it has none. */
 		void WrapStmtContext(const FDslForm& Stmt);
 		void WrapEntryContext(const FString& Head, const FString& Name);
+		// Ends the first error with palette references like the head whose creation caused it, once the write is rolled back.
+		void AppendRefusalHint();
 
 		UEdGraphNode* OpCreateNode(const FString& TypeId, FIntPoint Position);
 		void OpConnect(const FBlueprintDslPinRef& OutPin, const FBlueprintDslPinRef& InPin);
@@ -157,8 +166,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		void OpSetCreateDelegateEvent(UEdGraphNode* Node, const FString& FunctionName);
 		TArray<UEdGraphNode*> OpNodesInCommentBox(UEdGraphNode* Box);
 
-		UEdGraphNode* Create(const FString& TypeId, EBpMemberOpKind MemberKind = EBpMemberOpKind::CallOrGet,
-			bool bExplicitTarget = false);
+		UEdGraphNode* Create(const FString& TypeId, EBpMemberOpKind MemberKind = EBpMemberOpKind::CallOrGet);
 		TOptional<FBlueprintDslPinRef> MakeLiteralPin(const FDslForm& Value, FLowerCtx& Ctx);
 		/** A literal that waits for the node's other wiring: a wildcard pin has no type until a
 		 *  connection gives it one, and splitting a by-ref pin would shift the indices of the
@@ -203,6 +211,19 @@ namespace UE::GraphDsl::BlueprintDsl
 		 */
 		UEdGraphNode* ClaimAnchorNode(EBpAnchorKind Kind, const FString& AnchorName, const FString& TypeId);
 		void SeverAnchorLinks(UEdGraphNode* Node);
+
+		/**
+		 * The node a form takes over when the editor refuses to place that form's node fresh: the first node the graph held before this
+		 * write whose reference is the form's, that no earlier form took, in the footprint of the entry the form is in. Its old links
+		 * are severed and it is reset as a fresh node would be. Null when no held node matches, so the refusal stands.
+		 */
+		UEdGraphNode* AdoptPreexisting(const FString& TypeId, EBpMemberOpKind Kind);
+		// Nodes reached from Root the way DeleteStale walks: exec outputs forward, data inputs back to their producers.
+		TSet<UEdGraphNode*> DirectedFootprint(UEdGraphNode* Root);
+		// A node where execution starts, as DeleteStale counts roots: exec outputs and no exec input.
+		bool IsRootNode(UEdGraphNode* Node);
+		// Indexes the held nodes of Entry's Footprint by reference for AdoptPreexisting; entries and anchors are never taken over.
+		void CollectReusableNodes(UEdGraphNode* Entry, const TSet<UEdGraphNode*>& Footprint);
 		void WireWithPre(const FDslForm& Expr, const FBlueprintDslPinInfo& Pin, const TOptional<FBlueprintDslPinRef>& PreOut, FBindings& Bindings, FLowerCtx& Ctx);
 		void WireCondition(const FBlueprintDslNodeInfo& Info, const FDslForm& Cond, FBindings& Bindings, const TOptional<FBlueprintDslPinRef>& PreOut);
 
@@ -319,7 +340,8 @@ namespace UE::GraphDsl::BlueprintDsl
 		void WarnDroppedComments(const FDslForm& Form, const TCHAR* Reason);
 		TArray<FStmtItem> PrepareStmtItems(const TArray<FDslForm>& Stmts);
 		/** Anchors a run has taken ownership of: a timeline once an arrival configures it, an
-		 *  add-component node once any statement claims it (each claims exactly one). */
+		 *  add-component node once any statement claims it (each claims exactly one), and a held node
+		 *  once a form takes it over. */
 		TSet<UEdGraphNode*> OwnedAnchors();
 		// Boxes the nodes a run created since PrePaths plus the anchors it has owned since PreOwned.
 		void FinishCommentBox(const FString& Label, const TOptional<FLinearColor>& Color, int32 FontSize,
@@ -353,11 +375,21 @@ namespace UE::GraphDsl::BlueprintDsl
 		// Structured first failure; Diags also writes non-fatal messages to Warnings.
 		FGraphDslError FirstError;
 		FLowerDiagnostics Diags{ FirstError, Warnings };
+		// The node head the first error refused to create, for AppendRefusalHint.
+		FString RefusedHead;
 		TArray<TPair<UEdGraphNode*, FString>> DeferredCreateDelegate;
 		TArray<FDeferredLiteral> DeferredLiterals;
 		bool bDraining = false;
 		TSet<UEdGraphNode*> ClaimedAnchors;
 		TSet<UEdGraphNode*> SeveredAnchors;
+		// The graph's nodes when the write began, in graph order.
+		TArray<UEdGraphNode*> PreexistingNodes;
+		// Per entry of the document, its held nodes by reference, each list in node path order.
+		TMap<UEdGraphNode*, TMap<FString, TArray<UEdGraphNode*>>> ReusableByEntry;
+		// The entry whose body is being lowered; forms take over only its held nodes.
+		UEdGraphNode* CurrentEntryNode = nullptr;
+		// Held nodes a form has taken over; each satisfies one form.
+		TSet<UEdGraphNode*> AdoptedNodes;
 		// Shared by nested statement lists so a header inside a body can close an outer box.
 		TArray<FOpenGroup> OpenGroups;
 		/** Every connection OpConnect made this run ("src-path|src-idx|dst-path|dst-idx"):

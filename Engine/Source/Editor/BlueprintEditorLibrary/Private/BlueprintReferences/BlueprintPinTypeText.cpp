@@ -5,6 +5,7 @@
 #include "Algo/AnyOf.h"
 #include "Algo/Find.h"
 #include "BlueprintEditorLibrary/BlueprintReferences.h"
+#include "BlueprintReferences/BlueprintReferenceGrammar.h"
 #include "BlueprintReferences/BlueprintReferenceNaming.h"
 #include "Containers/ArrayView.h"
 #include "EdGraph/EdGraphPin.h"
@@ -79,9 +80,9 @@ namespace UE::BlueprintReferences
 		{
 			switch (Name)
 			{
-			case ETypeName::Class: return ResolveTypeSpelling<UClass>(Spelling, TEXT("class"), GeneratedClassSuffix, OutError);
-			case ETypeName::Struct: return ResolveTypeSpelling<UScriptStruct>(Spelling, TEXT("struct"), TEXT(""), OutError);
-			case ETypeName::Enum: return ResolveTypeSpelling<UEnum>(Spelling, TEXT("enum"), TEXT(""), OutError);
+			case ETypeName::Class: return ResolveTypeReference(Spelling, *UClass::StaticClass(), OutError);
+			case ETypeName::Struct: return ResolveTypeReference(Spelling, *UScriptStruct::StaticClass(), OutError);
+			case ETypeName::Enum: return ResolveTypeReference(Spelling, *UEnum::StaticClass(), OutError);
 			default: return nullptr;
 			}
 		}
@@ -122,7 +123,7 @@ namespace UE::BlueprintReferences
 				})
 				: nullptr;
 			return Kind
-				? FString::Printf(TEXT("%s %s"), *TypeSpelling(*Object), *Kind->Word())
+				? FString::Printf(TEXT("%s %s"), *GetTypeReference(*Object), *Kind->Word())
 				: UEdGraphSchema_K2::TerminalTypeToText(Category, SubCategory, Object, false).BuildSourceString();
 		}
 	}

@@ -24,16 +24,6 @@ class UK2Node_Event;
 
 namespace UE::BlueprintReferences::Private
 {
-	// Event families spell their kind, then their identity value: "Custom|Fire". Node classes name their own families (IK2Node_EventNodeInterface).
-	inline constexpr const TCHAR* CustomEventPrefix = TEXT("Custom|");
-
-	/**
-	 * A handler event carries its own function name while its pins come from another function: it spells
-	 * "Signature|<Owner.Member>|<Name>". Either part may hold a '|', so creation tries each one and keeps
-	 * the split whose Owner.Member resolves to a function.
-	 */
-	inline constexpr const TCHAR* SignatureEventPrefix = TEXT("Signature|");
-
 	enum class EBuiltInEntry : uint8
 	{
 		Custom,
@@ -167,6 +157,19 @@ namespace UE::BlueprintReferences::Private
 	// The identity after "entry " that Node reads back as when it is an entry node of a family; empty for a node without one.
 	FString FamilyIdentityForNode(const UEdGraphNode& Node);
 
+	// The identity Node reads back as when it is a node of a node family; empty for a node without one.
+	FString NodeFamilyIdentityForNode(const UEdGraphNode& Node);
+
+	// The class a self reference on Blueprint resolves in: the skeleton class, or the generated class when there is no skeleton.
+	UClass* BlueprintSelfScope(const UBlueprint& Blueprint);
+
+	/**
+	 * The class a member of Owner is judged on when a reference names it from Blueprint, the same one creation resolves the reference in:
+	 * the Blueprint's own class when the reference spells the owner as self, which is where a category the Blueprint hides is hidden, else
+	 * the owner itself.
+	 */
+	const UClass* MemberAccessScope(const UClass& Owner, const UBlueprint& Blueprint);
+
 	// The selection type a typed switch spells, or empty when its class or type is ambiguous or untyped.
 	FString SwitchTypeSpelling(const UEdGraphNode* Node);
 
@@ -233,7 +236,7 @@ namespace UE::BlueprintReferences::Private
 	FString AnchorNameForNode(const UEdGraphNode& Node);
 
 	// Creates the node Reference names in Graph. Null with OutError set when the reference is malformed or refused, entry points included.
-	UEdGraphNode* CreateFromReference(UEdGraph& Graph, const FString& Reference, FVector2D Location, FString& OutError);
+	UEdGraphNode* CreateFromReference(UEdGraph& Graph, const FString& Reference, FVector2D Location, FString& OutError, ECreateRefusal* OutRefusal = nullptr);
 
 	// Creates the entry point Identity names, with or without the leading "entry ". Null with OutError set when it is malformed or refused.
 	UEdGraphNode* CreateEntryPointFromIdentity(UEdGraph& Graph, const FString& Identity, FVector2D Location, FString& OutError);

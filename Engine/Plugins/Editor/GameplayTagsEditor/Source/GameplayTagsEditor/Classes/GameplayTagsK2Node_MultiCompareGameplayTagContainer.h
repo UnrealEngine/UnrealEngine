@@ -25,6 +25,10 @@ class UGameplayTagsK2Node_MultiCompareGameplayTagContainer : public UGameplayTag
 	virtual void ExpandNode(class FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph) override;		
 	// End of UK2Node interface
 
+	// IK2Node_ReferenceIdentityInterface
+	virtual FString GetReferenceFamilyWord() const override;
+	// End of IK2Node_ReferenceIdentityInterface
+
 private:
 
 	virtual void AddPinToSwitchNode() override;

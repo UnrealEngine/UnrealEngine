@@ -5,10 +5,13 @@
 #include "BlueprintDslTestFixture.h"
 #include "BlueprintDslShared.h"
 
+#include "BlueprintEditorLibrary.h"
 #include "EdGraphNode_Comment.h"
+#include "InputCoreTypes.h"
 #include "K2Node_BreakStruct.h"
 #include "K2Node_Composite.h"
 #include "K2Node_IfThenElse.h"
+#include "K2Node_InputKey.h"
 #include "K2Node_Knot.h"
 #include "K2Node_MacroInstance.h"
 #include "K2Node_MakeStruct.h"
@@ -325,6 +328,90 @@ void FBlueprintDslGraphShapesSpec::Define()
 		Fixtures.Release();
 	});
 
+	Describe(TEXT("LibraryReferences"), [this]()
+	{
+		It(TEXT("reads a call to an engine function by its authored name"), [this]()
+		{
+			FGraphBuilder G(*this, Fixture());
+			UK2Node_CustomEvent* Event = G.Event(TEXT("DslFoo"));
+			UK2Node_CallFunction* Move = G.Call(AActor::StaticClass(), TEXT("K2_SetActorLocation"));
+			G.Exec(Event, TEXT("then"), Move);
+			const FString Text = ReadOk();
+			const FString Authored = UE::BlueprintReferences::GetMemberReference(*Move->GetTargetFunction(), &G.Blueprint);
+			TestTrue(TEXT("the call head is the library's member reference"), Text.Contains(FString::Printf(TEXT("`%s`"), *Authored), ESearchCase::CaseSensitive));
+			TestTrue(TEXT("and that is the authored function name"), Authored.EndsWith(Move->GetTargetFunction()->GetName()));
+			TestFalse(TEXT("the display-name spelling is gone"), Text.Contains(TEXT("`self.SetActorLocation`"), ESearchCase::CaseSensitive));
+		});
+
+		It(TEXT("reads a key event with modifiers as its chord, and keeps two chords of one key apart"), [this]()
+		{
+			FGraphBuilder G(*this, Fixture());
+			UK2Node_InputKey* Chorded = G.Spawn<UK2Node_InputKey>();
+			Chorded->InputKey = EKeys::F5;
+			Chorded->bControl = true;
+			Chorded->bShift = true;
+			Chorded->ReconstructNode();
+			UK2Node_InputKey* Plain = G.Spawn<UK2Node_InputKey>();
+			Plain->InputKey = EKeys::F5;
+			Plain->NodePosY = 300;
+			Plain->ReconstructNode();
+			const FString Text = ReadOk();
+			TestTrue(TEXT("the chord reads as the literal identity"), Text.Contains(TEXT("(event `Key|Ctrl+Shift+F5`"), ESearchCase::CaseSensitive));
+			TestTrue(TEXT("the bare key reads beside it"), Text.Contains(TEXT("(event `Key|F5`"), ESearchCase::CaseSensitive));
+			for (const TCHAR* Keyword : { TEXT(":ctrl"), TEXT(":alt"), TEXT(":shift"), TEXT(":cmd") })
+			{
+				TestFalse(FString::Printf(TEXT("no %s configuration keyword"), Keyword), Text.Contains(Keyword, ESearchCase::CaseSensitive));
+			}
+		});
+
+		It(TEXT("heads function entries with fn, the construction script included"), [this]()
+		{
+			FGraphBuilder G(*this, Fixture());
+			AddOwnFunction(G.Blueprint, TEXT("DslMyFn"), TEXT("Test"));
+			TestTrue(TEXT("an own function"), ReadOk(TEXT("DslMyFn")).StartsWith(TEXT("(fn `DslMyFn`"), ESearchCase::CaseSensitive));
+			const FString Construction = UEdGraphSchema_K2::FN_UserConstructionScript.ToString();
+			TestTrue(TEXT("the construction script reads as the function of its name"),
+				ReadOk(Construction).StartsWith(FString::Printf(TEXT("(fn `%s`"), *Construction), ESearchCase::CaseSensitive));
+		});
+
+		It(TEXT("reads a dispatcher handler against its dispatcher and an in-chain dispatcher on self"), [this]()
+		{
+			using namespace UE::BlueprintReferences;
+			FGraphBuilder G(*this, Fixture());
+			FEdGraphPinType IntType;
+			IntType.PinCategory = UEdGraphSchema_K2::PC_Int;
+			const FString Dispatcher = FString(SelfOwner) + MemberSeparator + TEXT("DslDied");
+			UBlueprintEditorLibrary::AddEventDispatcher(&G.Blueprint, TEXT("DslDied"));
+			UBlueprintEditorLibrary::AddEventDispatcherParameter(&G.Blueprint, TEXT("DslDied"), TEXT("Damage"), IntType);
+			UBlueprintEditorLibrary::CompileBlueprint(&G.Blueprint);
+			FString Error;
+			UEdGraphNode* Handler = CreateEntryPoint(*G.Graph, MakeReference(EReferenceVerb::Entry, FString(UE::BlueprintReferences::SignatureEventPrefix) + Dispatcher + PartSeparator + TEXT("DslHandle")), FVector2D::ZeroVector, Error);
+			UEdGraphNode* Bind = CreateNodeFromReference(*G.Graph, MakeReference(EReferenceVerb::Add, Dispatcher), FVector2D(0, 300), Error);
+			UK2Node_CustomEvent* Event = G.Event(TEXT("DslFoo"), 600);
+			if (!TestNotNull(*Error, Handler) || !TestNotNull(*Error, Bind))
+			{
+				return;
+			}
+			G.Exec(Event, TEXT("then"), Bind);
+			const FString Text = ReadOk();
+			TestTrue(TEXT("the handler keeps its own name"), Text.Contains(TEXT("(event `DslHandle`"), ESearchCase::CaseSensitive));
+			TestTrue(TEXT("and borrows the dispatcher's signature"), Text.Contains(FString::Printf(TEXT(":!signature `%s`"), *Dispatcher), ESearchCase::CaseSensitive));
+			TestTrue(TEXT("a dispatcher of the Blueprint's own chain reads on self"), Text.Contains(FString::Printf(TEXT("(add `%s`"), *Dispatcher), ESearchCase::CaseSensitive));
+		});
+
+		It(TEXT("reads a node the library cannot name as the unresolved marker"), [this]()
+		{
+			FGraphBuilder G(*this, Fixture());
+			AddOwnFunction(G.Blueprint, TEXT("DslGone"), TEXT("Test"));
+			UK2Node_CallFunction* Gone = G.OwnCall(TEXT("DslGone"));
+			FBlueprintEditorUtils::RemoveGraph(&G.Blueprint, FindFunctionGraph(G.Blueprint, TEXT("DslGone")));
+			TestTrue(TEXT("the library names nothing"), UE::BlueprintReferences::GetNodeReference(*Gone).IsEmpty());
+			BlueprintDsl::FBlueprintDslOps Ops;
+			TestEqualSensitive(TEXT("the type id is the marker over the node's title"), Ops.GetNodeInfo(Gone).TypeId,
+				TEXT("|") + Gone->GetNodeTitle(ENodeTitleType::ListView).BuildSourceString());
+		});
+	});
+
 	Describe(TEXT("Knots"), [this]()
 	{
 		It(TEXT("re-emits a return re-entered through a knot"), [this]()
@@ -495,7 +582,7 @@ void FBlueprintDslGraphShapesSpec::Define()
 			const FString Expected = TEXT(
 				"(event `DslFoo`\n"
 				"  (bind _returnvalue (`self.GetOwner`))\n"
-				"  (bind _returnvalue_2 (`KismetMathLibrary.VectorLength` (`self.GetActorLocation` _returnvalue)))\n"
+				"  (bind _returnvalue_2 (`KismetMathLibrary.VSize` (`self.K2_GetActorLocation` _returnvalue)))\n"
 				"  (`self.SetActorTickInterval` _returnvalue_2)\n"
 				"  (`self.SetActorTickInterval` _returnvalue_2)\n"
 				"  (`KismetSystemLibrary.PrintString` (`KismetSystemLibrary.GetDisplayName` _returnvalue)))\n");
@@ -554,7 +641,7 @@ void FBlueprintDslGraphShapesSpec::Define()
 			G.Exec(Event, TEXT("then"), Move);
 			TestEqualSensitive(TEXT("tuple at the parent slot"), ReadOk(), FString(TEXT(
 				"(event `DslFoo`\n"
-				"  (`self.SetActorLocation` (1.0 2.0 0.5)))\n")));
+				"  (`self.K2_SetActorLocation` (1.0 2.0 0.5)))\n")));
 		});
 
 		It(TEXT("collapses a connected split sub-pin into a Make call"), [this]()
@@ -568,7 +655,7 @@ void FBlueprintDslGraphShapesSpec::Define()
 			G.Exec(Event, TEXT("then"), Move);
 			TestEqualSensitive(TEXT("Make call at the parent slot"), ReadOk(), FString(TEXT(
 				"(event `DslFoo`\n"
-				"  (`self.SetActorLocation` (`KismetMathLibrary.MakeVector` (`KismetMathLibrary.RandomFloat`))))\n")));
+				"  (`self.K2_SetActorLocation` (`KismetMathLibrary.MakeVector` (`KismetMathLibrary.RandomFloat`))))\n")));
 		});
 
 		// Numbers typed into split options name no type, so the read carries it and the text writes back.
@@ -596,7 +683,7 @@ void FBlueprintDslGraphShapesSpec::Define()
 			}
 			const FString Expected = TEXT(
 				"(event `DslFoo`\n"
-				"  (`self.SetActorTickInterval` (`KismetMathLibrary.VectorLength` (select `bool` (`KismetMathLibrary.RandomBool`) :`false` (1.0 2.0 3.0) :`true` (4.0 5.0 6.0) :!type \"Vector Structure\"))))\n");
+				"  (`self.SetActorTickInterval` (`KismetMathLibrary.VSize` (select `bool` (`KismetMathLibrary.RandomBool`) :`false` (1.0 2.0 3.0) :`true` (4.0 5.0 6.0) :!type \"Vector Structure\"))))\n");
 			TestEqualSensitive(TEXT("one value per split option, typed"), ReadOk(), Expected);
 			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(G.Blueprint, Expected, GraphScope());
 			TestFalse(FString::Printf(TEXT("the read text writes back (%s)"), Written.HasError() ? *Written.GetError().FormatForModel() : TEXT("")), Written.HasError());
@@ -621,7 +708,7 @@ void FBlueprintDslGraphShapesSpec::Define()
 			G.Data(Src, TEXT("ReturnValue"), Select, TEXT("Option 0_X"));
 			const FString Expected = TEXT(
 				"(event `DslFoo`\n"
-				"  (`self.SetActorTickInterval` (`KismetMathLibrary.VectorLength` (select `bool` (`KismetMathLibrary.RandomBool`) :`false` (`KismetMathLibrary.MakeVector` (`KismetMathLibrary.RandomFloat`))))))\n");
+				"  (`self.SetActorTickInterval` (`KismetMathLibrary.VSize` (select `bool` (`KismetMathLibrary.RandomBool`) :`false` (`KismetMathLibrary.MakeVector` (`KismetMathLibrary.RandomFloat`))))))\n");
 			TestEqualSensitive(TEXT("the wired option as a Make call, untyped"), ReadOk(), Expected);
 			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(G.Blueprint, Expected, GraphScope());
 			TestFalse(FString::Printf(TEXT("the read text writes back (%s)"), Written.HasError() ? *Written.GetError().FormatForModel() : TEXT("")), Written.HasError());
@@ -671,7 +758,7 @@ void FBlueprintDslGraphShapesSpec::Define()
 			G.Data(Second, TEXT("ReturnValue"), Select, TEXT("Option 1"));
 			const FString Expected = TEXT(
 				"(event `DslFoo`\n"
-				"  (`KismetMathLibrary.NormalizeInPlace(Vector)` (select `bool` (`KismetMathLibrary.RandomBool`) :`false` (`self.GetActorLocation`) :`true` (`self.GetActorLocation`))))\n");
+				"  (`KismetMathLibrary.Vector_Normalize` (select `bool` (`KismetMathLibrary.RandomBool`) :`false` (`self.K2_GetActorLocation`) :`true` (`self.K2_GetActorLocation`))))\n");
 			TestEqualSensitive(TEXT("no annotation for the by-ref marker"), ReadOk(), Expected);
 			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(G.Blueprint, Expected, GraphScope());
 			TestFalse(FString::Printf(TEXT("the read text writes back (%s)"), Written.HasError() ? *Written.GetError().FormatForModel() : TEXT("")), Written.HasError());
@@ -801,7 +888,7 @@ void FBlueprintDslGraphShapesSpec::Define()
 			FGraphBuilder G(*this, Fixture());
 			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(G.Blueprint, TEXT(
 				"(event `DslFoo`\n"
-				"  (`self.SetActorLocation` (/ (- (`self.GetActorLocation`) (`self.GetActorLocation`)) (* (`KismetMathLibrary.RandomFloat`) 0.5))))\n"), GraphScope());
+				"  (`self.K2_SetActorLocation` (/ (- (`self.K2_GetActorLocation`) (`self.K2_GetActorLocation`)) (* (`KismetMathLibrary.RandomFloat`) 0.5))))\n"), GraphScope());
 			TestFalse(FString::Printf(TEXT("the operators write (%s)"), Written.HasError() ? *Written.GetError().FormatForModel() : TEXT("")), Written.HasError());
 			TestEqual(TEXT("the product stays double * double"), CountCallsTo(G.Blueprint, TEXT("Multiply_DoubleDouble")), 1);
 			TestEqual(TEXT("no conversion node was created"), CountCallsTo(G.Blueprint, TEXT("Conv_DoubleToVector")), 0);
@@ -836,7 +923,7 @@ void FBlueprintDslGraphShapesSpec::Define()
 			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(G.Blueprint, TEXT(
 				"(event `DslFoo`\n"
 				"  (bind _sum (+ (`KismetMathLibrary.Round` 1.5) (`KismetMathLibrary.Round` 2.5)))\n"
-				"  (`self.SetActorLocation` (* (`KismetMathLibrary.MakeVector` 5.0 5.0 5.0) _sum))\n"
+				"  (`self.K2_SetActorLocation` (* (`KismetMathLibrary.MakeVector` 5.0 5.0 5.0) _sum))\n"
 				"  (`self.SetActorTickInterval` (`KismetMathLibrary.Fraction` (/ (* _sum 1.0) 2.0))))\n"), GraphScope());
 			TestFalse(FString::Printf(TEXT("the operators write (%s)"), Written.HasError() ? *Written.GetError().FormatForModel() : TEXT("")), Written.HasError());
 			TestEqual(TEXT("the sum stays int + int"), CountCallsTo(G.Blueprint, TEXT("Add_IntInt")), 1);
@@ -851,7 +938,7 @@ void FBlueprintDslGraphShapesSpec::Define()
 			FGraphBuilder G(*this, Fixture());
 			const TValueOrError<FGraphDslResult, FGraphDslError> Seeded = WriteDoc(G.Blueprint, TEXT(
 				"(event `DslFoo`\n"
-				"  (`self.SetActorLocation` (+ (`self.GetActorLocation`) (1.0 2.0 3.0))))\n"), GraphScope());
+				"  (`self.K2_SetActorLocation` (+ (`self.K2_GetActorLocation`) (1.0 2.0 3.0))))\n"), GraphScope());
 			TestFalse(TEXT("the seed document writes"), Seeded.HasError());
 			UK2Node_PromotableOperator* Add = SoleNode<UK2Node_PromotableOperator>(*this, G.Blueprint);
 			if (!Add)
@@ -864,7 +951,7 @@ void FBlueprintDslGraphShapesSpec::Define()
 			G.Set(Add, TEXT("B_Z"), TEXT("3.0"));
 			const FString Expected = TEXT(
 				"(event `DslFoo`\n"
-				"  (`self.SetActorLocation` (+ (`self.GetActorLocation`) (`KismetMathLibrary.MakeVector` (`KismetMathLibrary.RandomFloat`) 2.0 3.0))))\n");
+				"  (`self.K2_SetActorLocation` (+ (`self.K2_GetActorLocation`) (`KismetMathLibrary.MakeVector` (`KismetMathLibrary.RandomFloat`) 2.0 3.0))))\n");
 			TestEqualSensitive(TEXT("the split operand as a Make call"), ReadOk(), Expected);
 			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(G.Blueprint, Expected, GraphScope());
 			TestFalse(FString::Printf(TEXT("the read text writes back (%s)"), Written.HasError() ? *Written.GetError().FormatForModel() : TEXT("")), Written.HasError());
@@ -923,7 +1010,7 @@ void FBlueprintDslGraphShapesSpec::Define()
 			G.Data(Src, TEXT("ReturnValue_Y"), Tick, TEXT("TickInterval"));
 			TestEqualSensitive(TEXT("Break bind with slots named through the last used"), ReadOk(), FString(TEXT(
 				"(event `DslFoo`\n"
-				"  (bind (_returnvalue_x _returnvalue_y) (`KismetMathLibrary.BreakVector` (`self.GetActorLocation`)))\n"
+				"  (bind (_returnvalue_x _returnvalue_y) (`KismetMathLibrary.BreakVector` (`self.K2_GetActorLocation`)))\n"
 				"  (`self.SetActorTickInterval` _returnvalue_y))\n")));
 		});
 
@@ -939,7 +1026,7 @@ void FBlueprintDslGraphShapesSpec::Define()
 			G.Data(Src, TEXT("ReturnValue_Rotation_Pitch"), Tick, TEXT("TickInterval"));
 			TestEqualSensitive(TEXT("one Break bind per split level"), ReadOk(), FString(TEXT(
 				"(event `DslFoo`\n"
-				"  (bind (_returnvalue_location _returnvalue_rotation) (`KismetMathLibrary.BreakTransform` (`self.GetActorTransform`)))\n"
+				"  (bind (_returnvalue_location _returnvalue_rotation) (`KismetMathLibrary.BreakTransform` (`self.GetTransform`)))\n"
 				"  (bind (_returnvalue_rotation_roll _returnvalue_rotation_pitch) (`KismetMathLibrary.BreakRotator` _returnvalue_rotation))\n"
 				"  (`self.SetActorTickInterval` _returnvalue_rotation_pitch))\n")));
 		});
@@ -993,7 +1080,7 @@ void FBlueprintDslGraphShapesSpec::Define()
 			G.Data(Now, TEXT("ReturnValue_Year"), Set, TEXT("Value"));
 			const FString Text = ReadOk();
 			TestTrue(FString::Printf(TEXT("KismetMathLibrary.BreakDateTime head (got: %s)"), *Text),
-				Text.Contains(TEXT("(bind _returnvalue_year (`KismetMathLibrary.BreakDateTime` (`KismetMathLibrary.UTCNow`)))"), ESearchCase::CaseSensitive));
+				Text.Contains(TEXT("(bind _returnvalue_year (`KismetMathLibrary.BreakDateTime` (`KismetMathLibrary.UtcNow`)))"), ESearchCase::CaseSensitive));
 		});
 	});
 
@@ -1021,7 +1108,7 @@ void FBlueprintDslGraphShapesSpec::Define()
 			G.Data(Break, TEXT("Max"), Move, TEXT("NewLocation"));
 			TestEqualSensitive(TEXT("the hidden-member output is named"), ReadOk(), FString(TEXT(
 				"(event `DslFoo`\n"
-				"  (`self.SetActorLocation` (`.Max` (break `Box` (`KismetMathLibrary.MakeBox` (1.0 2.0 3.0) (4.0 5.0 6.0))))))\n")));
+				"  (`self.K2_SetActorLocation` (`.Max` (break `Box` (`KismetMathLibrary.MakeBox` (1.0 2.0 3.0) (4.0 5.0 6.0))))))\n")));
 		});
 
 		It(TEXT("names a hoisted bind's outputs when the node hides members"), [this]()
@@ -1049,8 +1136,8 @@ void FBlueprintDslGraphShapesSpec::Define()
 			TestEqualSensitive(TEXT("the hoisted bind names the output"), ReadOk(), FString(TEXT(
 				"(event `DslFoo`\n"
 				"  (bind _max (`.Max` (break `Box` (`KismetMathLibrary.MakeBox` (1.0 2.0 3.0) (4.0 5.0 6.0)))))\n"
-				"  (`self.SetActorLocation` _max)\n"
-				"  (`self.SetActorLocation` _max))\n")));
+				"  (`self.K2_SetActorLocation` _max)\n"
+				"  (`self.K2_SetActorLocation` _max))\n")));
 		});
 
 		// A recreated Make shows every member, so a positional value would land on the first one.
@@ -1174,7 +1261,7 @@ void FBlueprintDslGraphShapesSpec::Define()
 				"(event `DslFoo`\n"
 				"  ; Tunnel\n"
 				"  (bind _origin (`self.DslProbe` true))\n"
-				"  (`self.SetActorLocation` _origin))\n")));
+				"  (`self.K2_SetActorLocation` _origin))\n")));
 		});
 
 		// The collapsed graph prints into its parent, so a shared value binds where the flat graph would bind it.
@@ -1205,7 +1292,7 @@ void FBlueprintDslGraphShapesSpec::Define()
 				"(event `DslFoo`\n"
 				"  (bind _origin (`self.DslBounds`))\n"
 				"  ; Ticks\n"
-				"  (bind _returnvalue (`KismetMathLibrary.VectorLength` _origin))\n"
+				"  (bind _returnvalue (`KismetMathLibrary.VSize` _origin))\n"
 				"  (`self.SetActorTickInterval` _returnvalue)\n"
 				"  (`self.SetActorTickInterval` _returnvalue))\n");
 			TestEqualSensitive(TEXT("full text"), ReadOk(), Expected);
@@ -1234,7 +1321,7 @@ void FBlueprintDslGraphShapesSpec::Define()
 			G.Exec(Event, TEXT("then"), Move);
 			TestEqualSensitive(TEXT("full text"), ReadOk(), FString(TEXT(
 				"(event `DslFoo`\n"
-				"  (`self.SetActorLocation` (`KismetMathLibrary.MakeVector` (`KismetMathLibrary.RandomFloat`) 1.0 2.0)))\n")));
+				"  (`self.K2_SetActorLocation` (`KismetMathLibrary.MakeVector` (`KismetMathLibrary.RandomFloat`) 1.0 2.0)))\n")));
 		});
 
 		It(TEXT("nests a composite inside a composite at ';;' depth"), [this]()
@@ -1473,7 +1560,7 @@ void FBlueprintDslGraphShapesSpec::Define()
 			G.Exec(Event, TEXT("then"), Gone);
 			FBlueprintEditorUtils::RemoveGraph(&G.Blueprint, FindFunctionGraph(G.Blueprint,TEXT("DslGone")));
 			const FString Error = ReadErr(BlueprintDsl::ErrorCodes::UnresolvedNodeType);
-			TestTrue(TEXT("names the unresolved id"), Error.Contains(TEXT("DslGone"), ESearchCase::CaseSensitive));
+			TestTrue(TEXT("names the unresolved node"), Error.Contains(Gone->GetNodeTitle(ENodeTitleType::ListView).BuildSourceString(), ESearchCase::CaseSensitive));
 		});
 	});
 }

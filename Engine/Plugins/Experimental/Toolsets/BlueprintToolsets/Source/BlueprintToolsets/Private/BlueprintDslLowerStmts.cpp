@@ -10,6 +10,7 @@
 #include "GraphDsl/DslNames.h"
 #include "GraphDsl/DslMetaKeywords.h"
 #include "GraphDsl/DslRefs.h"
+#include "K2Node_AddComponent.h"
 
 namespace UE::GraphDsl::BlueprintDsl
 {
@@ -156,10 +157,10 @@ namespace UE::GraphDsl::BlueprintDsl
 
 	TSet<UEdGraphNode*> FBlueprintDslLower::OwnedAnchors()
 	{
-		TSet<UEdGraphNode*> Owned = SeveredAnchors;
+		TSet<UEdGraphNode*> Owned = SeveredAnchors.Union(AdoptedNodes);
 		for (UEdGraphNode* Node : ClaimedAnchors)
 		{
-			if (OpNodeInfo(Node).NodeClass.Equals(AddComponentClassName, ESearchCase::CaseSensitive))
+			if (NodeClassIs(OpNodeInfo(Node).NodeClass, *UK2Node_AddComponent::StaticClass()))
 			{
 				Owned.Add(Node);
 			}
@@ -792,7 +793,7 @@ namespace UE::GraphDsl::BlueprintDsl
 			Ctx.PendingExec.Reset();
 			return;
 		}
-		UEdGraphNode* RetNode = Create(ReturnNodeType);
+		UEdGraphNode* RetNode = Create(ReturnNodeType());
 		if (bFailed || !RetNode)
 		{
 			return;
@@ -873,7 +874,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		{
 			return;
 		}
-		UEdGraphNode* Branch = Create(BranchType);
+		UEdGraphNode* Branch = Create(BranchType());
 		if (bFailed || !Branch)
 		{
 			return;
@@ -1081,7 +1082,7 @@ namespace UE::GraphDsl::BlueprintDsl
 
 		// A (goto _label :!via `Break`) elsewhere in the document also needs the break-capable node.
 		const bool bHasBreak = ContainsBreak(BodyStmts) || LabelsEnteredViaBreak.Contains(FDslName(PendingStmtLabel));
-		const FString LoopType = bHasBreak ? ForLoopBreakType : ForLoopType;
+		const FString LoopType = bHasBreak ? ForLoopBreakType() : ForLoopType();
 		const TOptional<FBlueprintDslPinRef> PreStart = IsExprForm(StartExpr) ? EvalExpr(StartExpr, Bindings, Ctx) : TOptional<FBlueprintDslPinRef>();
 		const TOptional<FBlueprintDslPinRef> PreLast = IsExprForm(LastExpr) ? EvalExpr(LastExpr, Bindings, Ctx) : TOptional<FBlueprintDslPinRef>();
 		if (bFailed)
@@ -1141,7 +1142,7 @@ namespace UE::GraphDsl::BlueprintDsl
 	{
 		// A (goto _label :!via `Break`) elsewhere in the document also needs the break-capable node.
 		const bool bHasBreak = ContainsBreak(BodyStmts) || LabelsEnteredViaBreak.Contains(FDslName(PendingStmtLabel));
-		const FString LoopType = bHasBreak ? ForEachBreakType : ForEachLoopType;
+		const FString LoopType = bHasBreak ? ForEachBreakType() : ForEachLoopType();
 		// Stale array references defer wiring until the loop's Array pin exists.
 		const TOptional<FBlueprintDslPinRef> IterPre = IsStaleForm(IterExpr)
 			? TOptional<FBlueprintDslPinRef>()
@@ -1213,7 +1214,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		{
 			return;
 		}
-		UEdGraphNode* Loop = Create(WhileLoopType);
+		UEdGraphNode* Loop = Create(WhileLoopType());
 		if (bFailed || !Loop)
 		{
 			return;
@@ -1354,9 +1355,9 @@ namespace UE::GraphDsl::BlueprintDsl
 			Fail(ErrorCodes::MalformedSwitch, EGraphDslErrorKind::BadArgs, FString::Printf(TEXT("(switch) node type must be a name, got: %s"), *DescribeForm(Form.Items[1])));
 			return;
 		}
-		if (const FString* Mapped = SwitchTypeIdForAlias(TypeId))
+		if (const FString Mapped = SwitchTypeIdForAlias(TypeId); !Mapped.IsEmpty())
 		{
-			TypeId = *Mapped;
+			TypeId = Mapped;
 		}
 		const FDslForm& ValueExpr = Form.Items[2];
 
@@ -1369,8 +1370,8 @@ namespace UE::GraphDsl::BlueprintDsl
 		 *  a type reference, which in switch position names the enum or the switchable type
 		 *  (GameplayTag and kin) to switch on. */
 		int32 PipeIndex = INDEX_NONE;
-		const bool bPaletteId = TypeId.FindChar(TEXT('|'), PipeIndex);
-		UEdGraphNode* Node = Create(TypeId, bPaletteId ? EBpMemberOpKind::CallOrGet : EBpMemberOpKind::SwitchOnType);
+		const bool bNodeToken = TypeId.FindChar(TEXT('|'), PipeIndex);
+		UEdGraphNode* Node = Create(TypeId, bNodeToken ? EBpMemberOpKind::CallOrGet : EBpMemberOpKind::SwitchOnType);
 		if (bFailed || !Node)
 		{
 			return;

@@ -22,17 +22,17 @@ namespace
 	// Named pure values with two consumers each, so the canonical text keeps their binds.
 	const TCHAR* const CalcDsl = TEXT(
 		"(event Calc\n"
-		"\t(bind pa (self.GetActorLocation))\n"
-		"\t(bind pb (self.GetActorLocation))\n"
+		"\t(bind pa (self.K2_GetActorLocation))\n"
+		"\t(bind pb (self.K2_GetActorLocation))\n"
 		"\t(bind sum (+ pa pb))\n"
-		"\t(self.SetActorLocation (+ sum pb))\n"
-		"\t(self.SetActorLocation (+ sum pa)))\n");
+		"\t(self.K2_SetActorLocation (+ sum pb))\n"
+		"\t(self.K2_SetActorLocation (+ sum pa)))\n");
 	const TCHAR* const SwapDsl = TEXT(
 		"(event Swap\n"
-		"\t(bind pa (self.GetActorLocation))\n"
+		"\t(bind pa (self.K2_GetActorLocation))\n"
 		"\t(bind sum (+ pa pa))\n"
-		"\t(self.SetActorLocation sum)\n"
-		"\t(self.SetActorLocation sum))\n");
+		"\t(self.K2_SetActorLocation sum)\n"
+		"\t(self.K2_SetActorLocation sum))\n");
 	const TCHAR* const BoxedDsl = TEXT(
 		"(event Boxed\n"
 		"\t; Setup phase\n"
@@ -235,7 +235,7 @@ void FBlueprintDslToolsetSpec::Define()
 		{
 			UBlueprint* Blueprint = Make(TEXT("Rollback"));
 			const FGraphDslWriteResult Baseline = Write(Blueprint, EventDsl);
-			Refuses(TEXT("Apply failed:"), TEXT("Could not create a node of type \"NoSuch|NodeType\""), [&]()
+			Refuses(TEXT("Apply failed:"), TEXT("\"NoSuch|NodeType\" is not a reference"), [&]()
 			{
 				Write(Blueprint, TEXT("(event DoThing\n\t(KismetSystemLibrary.PrintString \"changed\")\n\t(NoSuch|NodeType \"boom\"))\n"));
 			});
@@ -291,7 +291,10 @@ void FBlueprintDslToolsetSpec::Define()
 			UBlueprint* B = Make(TEXT("B"));
 			const FString Line = BindText(LineWith(Write(A, CalcDsl).Dsl, TEXT("(+ ")));
 			const TArray<FString> Parts = Tokens(Line); // bind, name, +, first, second
-			TestEqual(TEXT("sum bind shape"), Parts.Num(), 5);
+			if (!TestEqual(TEXT("sum bind shape"), Parts.Num(), 5))
+			{
+				return;
+			}
 			const FString New = Line.Replace(*(TEXT(" ") + Parts[4] + TEXT(")")), *(TEXT(" ") + Parts[3] + TEXT(")")));
 			TestNotEqual(TEXT("edit changes text"), New, Line);
 			TArray<FString> Before;
@@ -334,10 +337,15 @@ void FBlueprintDslToolsetSpec::Define()
 			UBlueprint* A = Make(TEXT("A"));
 			UBlueprint* B = Make(TEXT("B"));
 			const FString Canonical = Write(A, SwapDsl).Dsl;
-			const FString PaLine = BindText(LineWith(Canonical, TEXT("(`self.GetActorLocation`")));
+			const FString PaLine = BindText(LineWith(Canonical, TEXT("(`self.K2_GetActorLocation`")));
 			const FString SumLine = BindText(LineWith(Canonical, TEXT("(+ ")));
-			const FString PaName = Tokens(PaLine)[1];
-			const FString NewPa = FString::Printf(TEXT("(bind mv%s"), *PaLine.Mid(6 + PaName.Len())).Replace(TEXT("self.GetActorLocation"), TEXT("KismetMathLibrary.MakeVector"));
+			const TArray<FString> PaTokens = Tokens(PaLine);
+			if (!TestTrue(TEXT("the getter bind is found and named"), PaTokens.Num() > 1))
+			{
+				return;
+			}
+			const FString PaName = PaTokens[1];
+			const FString NewPa = FString::Printf(TEXT("(bind mv%s"), *PaLine.Mid(6 + PaName.Len())).Replace(TEXT("self.K2_GetActorLocation"), TEXT("KismetMathLibrary.MakeVector"));
 			const FString NewSum = SumLine.Replace(*(TEXT(" ") + PaName + TEXT(" ")), TEXT(" mv ")).Replace(*(TEXT(" ") + PaName + TEXT(")")), TEXT(" mv)"));
 			const int32 Start = Canonical.Find(PaLine);
 			const int32 End = Canonical.Find(SumLine) + SumLine.Len();

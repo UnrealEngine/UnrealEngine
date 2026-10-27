@@ -6,9 +6,9 @@
 // AddCommentBox, RemoveCommentBox, SetCommentColor, and SetCommentFontSize --
 // the FEditorToolsetLayoutKismetOps overrides the layered Blueprint layout path
 // calls. Everything else (node creation and routing, connect/disconnect, pin
-// values, palette lookup, notes, purity, dynamic pins, switch cases, delegates,
-// graph infos, compile) stays behind; it lives in BlueprintDslKismetPalette,
-// itself a fork of this plugin's own palette code, and is deliberately not
+// values, reference lookup, notes, purity, dynamic pins, switch cases, delegates,
+// graph infos, compile) stays behind; it lives in BlueprintDslOps, which creates
+// nodes through the BlueprintEditorLibrary references, and is deliberately not
 // forked again. Upstream declares FBlueprintDslKismetOps in its own
 // BlueprintDslKismetOps.h, alongside the rest of its interface; rather than
 // vendor a second declaration subset, FEditorToolsetLayoutKismetOps is

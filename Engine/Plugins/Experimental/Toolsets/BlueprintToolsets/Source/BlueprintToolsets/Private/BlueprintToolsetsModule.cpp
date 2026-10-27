@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "BlueprintDslDomain.h"
-#include "BlueprintDslShared.h"
 #include "BlueprintDslToolset.h"
 #include "BlueprintToolset.h"
 #include "GraphDsl/GraphDslVocabulary.h"
@@ -85,7 +84,6 @@ public:
 
 		// Engine delegates must not retain callbacks into an unloaded module.
 		UE::GraphDsl::BlueprintDsl::FBlueprintDslDomain::Get().UnsubscribeAll();
-		UE::GraphDsl::BlueprintDsl::RemoveEngineSubscriptions();
 	}
 };
 

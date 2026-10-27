@@ -69,6 +69,11 @@ void UGameplayTagsK2Node_MultiCompareGameplayTagContainerSingleTags::ExpandNode(
 	BreakAllNodeLinks();
 }
 
+FString UGameplayTagsK2Node_MultiCompareGameplayTagContainerSingleTags::GetReferenceFamilyWord() const
+{
+	return TEXT("CompareTagContainerToTags");
+}
+
 FText UGameplayTagsK2Node_MultiCompareGameplayTagContainerSingleTags::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
 	return NSLOCTEXT("K2Node", "MultiCompare_TagContainerSingleTags", "Compare Tag Container to Other Tags");

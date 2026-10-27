@@ -3,8 +3,13 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "BlueprintDslTestFixture.h"
+#include "BlueprintDslDocs.h"
 #include "BlueprintDslShared.h"
 
+#include "BlueprintActionDatabase.h"
+#include "BlueprintEditorLibrary.h"
+#include "GameFramework/InputSettings.h"
+#include "InputCoreTypes.h"
 #include "K2Node_AddComponent.h"
 #include "K2Node_AddDelegate.h"
 #include "K2Node_BaseAsyncTask.h"
@@ -18,6 +23,8 @@
 #include "K2Node_MacroInstance.h"
 #include "K2Node_Message.h"
 #include "K2Node_RemoveDelegate.h"
+#include "Kismet/KismetMathLibrary.h"
+#include "Misc/Guid.h"
 
 namespace BlueprintDslTest
 {
@@ -43,7 +50,7 @@ namespace BlueprintDslTest
 	const TCHAR* const DeadAnchorDoc = TEXT(
 		"(event `DslDeadAnchor`\n"
 		"  (for _index (range 3)\n"
-		"    (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.ToString(Boolean)` (`KismetMathLibrary.ToBoolean(Integer)` _index)))))\n");
+		"    (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_BoolToString` (`KismetMathLibrary.Conv_IntToBool` _index)))))\n");
 }
 
 // Unity builds concatenate files; scoping keeps these using-directives out of later files.
@@ -56,27 +63,67 @@ using namespace UE::GraphDsl;
 // Round trips for members, entries, parameters, delegates, components, input events, and macros.
 BEGIN_DEFINE_SPEC(FBlueprintDslRoundTripMembersSpec, "GraphDsl.Blueprint.RoundTrip.Members", BlueprintDslTest::SpecFlags)
 	FBlueprintFixtures Fixtures;
+
+	// Axis mappings a case added to the input settings; AfterEach removes them. Mapping names are unique, so the project's own mappings are never touched.
+	TArray<FInputAxisKeyMapping> AddedAxisMappings;
+	void AddAxisMapping(const FName AxisName)
+	{
+		const FInputAxisKeyMapping Mapping(AxisName, EKeys::MouseX);
+		GetMutableDefault<UInputSettings>()->AddAxisMapping(Mapping, /*bForceRebuildKeymaps*/ false);
+		AddedAxisMappings.Add(Mapping);
+	}
+	void RemoveAddedAxisMappings()
+	{
+		if (AddedAxisMappings.IsEmpty())
+		{
+			return;
+		}
+		for (const FInputAxisKeyMapping& Mapping : AddedAxisMappings)
+		{
+			GetMutableDefault<UInputSettings>()->RemoveAxisMapping(Mapping, /*bForceRebuildKeymaps*/ false);
+		}
+		AddedAxisMappings.Reset();
+		// A palette refresh while the mapping existed would otherwise keep listing it.
+		FBlueprintActionDatabase::Get().RefreshClassActions(UK2Node_InputAxisEvent::StaticClass());
+	}
 END_DEFINE_SPEC(FBlueprintDslRoundTripMembersSpec)
 
 void FBlueprintDslRoundTripMembersSpec::Define()
 {
 	Describe(TEXT("Members"), [this]()
 	{
-		AfterEach([this]() { Fixtures.Release(); });
+		AfterEach([this]()
+		{
+			Fixtures.Release();
+			RemoveAddedAxisMappings();
+		});
 
 		FRoundTrip RoundTrip = MakeRoundTrip(Fixtures);
 
 		const auto WholeGraph = [](UBlueprint& Blueprint) { ClearEventGraphs(Blueprint); };
 		const auto WithDispatcher = [](UBlueprint& Blueprint) { AddOwnDispatcher(Blueprint, TEXT("DslOwnEvent")); };
+		// The pre-existing entry nodes' identities, carried from a case's setup to its check.
+		const TSharedRef<FGuid> PreexistingGuid = MakeShared<FGuid>();
+		const TSharedRef<FGuid> PlainHandlerGuid = MakeShared<FGuid>();
 		const auto WithDoubleIt = [](UBlueprint& Blueprint)
 		{
 			AddOwnFunction(Blueprint, TEXT("DslDoubleIt"), TEXT("Test"), { { TEXT("Value"), FloatType(), TEXT("5.0") } });
 		};
+		// An axis event names a mapping the input settings offer, so the case adds its own.
+		const FString AxisName = FString::Printf(TEXT("DslMoveForward_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
+		const FString AxisEntry = TEXT("InputAxis|") + AxisName;
 		// Parameter types spell as the pin type's display name.
 		const FString DoubleItCanonical = TEXT(
 			"(fn `DslDoubleIt`\n"
 			"  (params (Value :type \"Float (double-precision)\" :default 5.0))\n"
 			"  (`self.SetActorTickInterval` Value))\n");
+		// The DELEGATES example of the dialect docs, which the case's check finds there verbatim.
+		const FString DelegatesDocExample = TEXT(
+			"(event `HandleDestroyed` :!signature `self.OnDestroyed`\n"
+			"  (params (DestroyedActor :type \"Actor Object Reference\")))\n"
+			"\n"
+			"(event `self.ReceiveBeginPlay`\n"
+			"  (add `self.OnDestroyed` (`|CreateDelegate` :!event `HandleDestroyed`)))\n");
 
 		RoundTrip.RoundTripCases = {
 			// Entries.
@@ -213,8 +260,8 @@ void FBlueprintDslRoundTripMembersSpec::Define()
 				[](FAutomationTestBase& Test, const FCaseResult& Result)
 				{
 					UK2Node_CallDelegate* Call = SoleNode<UK2Node_CallDelegate>(Test, *Result.Asset);
-					Test.TestTrue(TEXT("the delegate call is self-context and targets the own dispatcher"),
-						Call && Call->DelegateReference.IsSelfContext() && Call->DelegateReference.GetMemberName() == FName(TEXT("DslOwnEvent")));
+					Test.TestTrue(TEXT("the delegate call is built as the editor builds it and targets the own dispatcher"),
+						Call && !Call->DelegateReference.IsSelfContext() && Call->DelegateReference.GetMemberName() == FName(TEXT("DslOwnEvent")));
 				},
 				EntryScope(TEXT("DslSelfDispatch")) },
 
@@ -245,9 +292,9 @@ void FBlueprintDslRoundTripMembersSpec::Define()
 					}
 					check(Add);
 					Test.TestTrue(TEXT("the add targets the own dispatcher"),
-						Add->DelegateReference.IsSelfContext() && Add->DelegateReference.GetMemberName() == FName(TEXT("DslOwnEvent")));
+						!Add->DelegateReference.IsSelfContext() && Add->DelegateReference.GetMemberName() == FName(TEXT("DslOwnEvent")));
 					Test.TestTrue(TEXT("the remove targets the own dispatcher"),
-						Remove->DelegateReference.IsSelfContext() && Remove->DelegateReference.GetMemberName() == FName(TEXT("DslOwnEvent")));
+						!Remove->DelegateReference.IsSelfContext() && Remove->DelegateReference.GetMemberName() == FName(TEXT("DslOwnEvent")));
 				},
 				GraphScope() },
 
@@ -259,7 +306,7 @@ void FBlueprintDslRoundTripMembersSpec::Define()
 				{
 					UK2Node_ClearDelegate* Clear = SoleNode<UK2Node_ClearDelegate>(Test, *Result.Asset);
 					Test.TestTrue(TEXT("the clear targets the own dispatcher"),
-						Clear && Clear->DelegateReference.IsSelfContext() && Clear->DelegateReference.GetMemberName() == FName(TEXT("DslOwnEvent")));
+						Clear && !Clear->DelegateReference.IsSelfContext() && Clear->DelegateReference.GetMemberName() == FName(TEXT("DslOwnEvent")));
 				},
 				EntryScope(TEXT("DslDispatchClear")) },
 
@@ -287,12 +334,31 @@ void FBlueprintDslRoundTripMembersSpec::Define()
 				[](UBlueprint& Blueprint) { ClearEventGraphs(Blueprint); AddOwnDispatcher(Blueprint, TEXT("DslOwnEvent")); },
 				{}, GraphScope() },
 
+			// An inherited engine dispatcher bound to a handler that borrows its signature.
+			{ TEXT("the docs' delegates example"), DelegatesDocExample, true, WholeGraph,
+				[DelegatesDocExample](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					TArray<FString> Lines;
+					DelegatesDocExample.ParseIntoArray(Lines, TEXT("\n"), /*InCullEmpty*/ false);
+					for (FString& Line : Lines)
+					{
+						Line = Line.IsEmpty() ? Line : TEXT("    ") + Line;
+					}
+					Test.TestTrue(TEXT("the docs carry the example as written"),
+						BlueprintDsl::UsageDocs().Contains(FString::Join(Lines, TEXT("\n")), ESearchCase::CaseSensitive));
+					UK2Node_CreateDelegate* Created = SoleNode<UK2Node_CreateDelegate>(Test, *Result.Asset);
+					UK2Node_AddDelegate* Add = SoleNode<UK2Node_AddDelegate>(Test, *Result.Asset);
+					Test.TestTrue(TEXT("the node wraps the handler"), Created && Created->GetFunctionName() == FName(TEXT("HandleDestroyed")));
+					Test.TestTrue(TEXT("the add targets the inherited dispatcher"), Add && Add->DelegateReference.GetMemberName() == FName(TEXT("OnDestroyed")));
+				},
+				GraphScope() },
+
 			/** A bound event names its own component property and the delegate on that component's
 			 *  class; the two-dot reference restores the binding. The terse declaration reads back
 			 *  with the delegate's parameter types. */
 			{ TEXT("a component bound event spelled as a member chain"), TEXT(
 				"(event `self.DslMeshComp.OnComponentHit` (params (HitComponent) (OtherActor) (OtherComp) (NormalImpulse) (Hit))\n"
-				"  (`self.SetActorLocation` NormalImpulse))\n"), true,
+				"  (`self.K2_SetActorLocation` NormalImpulse))\n"), true,
 				[](UBlueprint& Blueprint) { AddMeshComponent(Blueprint, TEXT("DslMeshComp")); },
 				[](FAutomationTestBase& Test, const FCaseResult& Result)
 				{
@@ -308,14 +374,14 @@ void FBlueprintDslRoundTripMembersSpec::Define()
 				EntryScope(TEXT("self.DslMeshComp.OnComponentHit")), TEXT(
 				"(event `self.DslMeshComp.OnComponentHit`\n"
 				"  (params (HitComponent :type \"PrimitiveComponent Object Reference\") (OtherActor :type \"Actor Object Reference\") (OtherComp :type \"PrimitiveComponent Object Reference\") (NormalImpulse :type \"Vector Structure\") (Hit :type \"HitResult Structure (by ref)\"))\n"
-				"  (`self.SetActorLocation` NormalImpulse))\n") },
+				"  (`self.K2_SetActorLocation` NormalImpulse))\n") },
 
 			// Handler labels remain distinct while :!signature shares their parameter source.
 			{ TEXT("two handler events borrowing one function's signature"), TEXT(
-				"(event `DslCue.Alpha` :!signature `self.ForceNetUpdate`\n"
+				"(event `DslCueAlpha` :!signature `self.ForceNetUpdate`\n"
 				"  (`KismetSystemLibrary.PrintString` \"alpha\"))\n"
 				"\n"
-				"(event `DslCue.Beta` :!signature `self.ForceNetUpdate`\n"
+				"(event `DslCueBeta` :!signature `self.ForceNetUpdate`\n"
 				"  (`KismetSystemLibrary.PrintString` \"beta\"))\n"), true, WholeGraph,
 				[](FAutomationTestBase& Test, const FCaseResult& Result)
 				{
@@ -328,7 +394,7 @@ void FBlueprintDslRoundTripMembersSpec::Define()
 							Handlers.Add(Event->CustomFunctionName, Event);
 						}
 					}
-					for (const TCHAR* Label : { TEXT("DslCue.Alpha"), TEXT("DslCue.Beta") })
+					for (const TCHAR* Label : { TEXT("DslCueAlpha"), TEXT("DslCueBeta") })
 					{
 						UK2Node_Event** Found = Handlers.Find(FName(Label));
 						if (!Test.TestTrue(FString::Printf(TEXT("the handler %s exists"), Label), Found != nullptr))
@@ -346,7 +412,7 @@ void FBlueprintDslRoundTripMembersSpec::Define()
 
 			// A borrowed signature with a parameter: the pin and its (params ...) section round-trip.
 			{ TEXT("a handler borrowing a parameterized signature"), TEXT(
-				"(event `DslCue.Fancy` :!signature `self.SetOwner`\n"
+				"(event `DslCueFancy` :!signature `self.SetOwner`\n"
 				"  (params (NewOwner :type \"Actor Object Reference\"))\n"
 				"  (`KismetSystemLibrary.PrintString` \"fancy\"))\n"), true, {},
 				[](FAutomationTestBase& Test, const FCaseResult& Result)
@@ -354,7 +420,7 @@ void FBlueprintDslRoundTripMembersSpec::Define()
 					for (UEdGraphNode* Node : PageNodes(*Result.Asset))
 					{
 						UK2Node_Event* Event = Cast<UK2Node_Event>(Node);
-						if (Event && Event->CustomFunctionName == FName(TEXT("DslCue.Fancy")))
+						if (Event && Event->CustomFunctionName == FName(TEXT("DslCueFancy")))
 						{
 							const UFunction* Signature = Event->FindEventSignatureFunction();
 							Test.TestTrue(TEXT("the handler borrows SetOwner"), Signature && Signature->GetFName() == FName(TEXT("SetOwner")));
@@ -364,7 +430,7 @@ void FBlueprintDslRoundTripMembersSpec::Define()
 					}
 					Test.AddError(TEXT("no handler node found"));
 				},
-				EntryScope(TEXT("DslCue.Fancy")) },
+				EntryScope(TEXT("DslCueFancy")) },
 
 			// Input events.
 			/** An input key entry owns one section per exec pin and spells its flags as keyword
@@ -420,16 +486,17 @@ void FBlueprintDslRoundTripMembersSpec::Define()
 				EntryScope(TEXT("Key|SpaceBar")) },
 
 			// An axis input has one exec output and therefore uses a plain entry body.
-			{ TEXT("a legacy input axis event"), TEXT(
-				"(event `InputAxis|DslMoveForward`\n"
+			{ TEXT("a legacy input axis event"), FString::Printf(TEXT(
+				"(event `%s`\n"
 				"  (params (AxisValue :type \"Float (single-precision)\"))\n"
-				"  (`self.SetActorTickInterval` AxisValue))\n"), true, {},
-				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				"  (`self.SetActorTickInterval` AxisValue))\n"), *AxisEntry), true,
+				[this, AxisName](UBlueprint&) { AddAxisMapping(FName(*AxisName)); },
+				[AxisName](FAutomationTestBase& Test, const FCaseResult& Result)
 				{
 					UK2Node_InputAxisEvent* AxisNode = SoleNode<UK2Node_InputAxisEvent>(Test, *Result.Asset);
-					Test.TestTrue(TEXT("the node binds the axis name"), AxisNode && AxisNode->InputAxisName == FName(TEXT("DslMoveForward")));
+					Test.TestTrue(TEXT("the node binds the axis name"), AxisNode && AxisNode->InputAxisName == FName(*AxisName));
 				},
-				EntryScope(TEXT("InputAxis|DslMoveForward")) },
+				EntryScope(*AxisEntry) },
 
 			// Interfaces, macros, tasks.
 			// A message permits a target that does not implement the interface statically.
@@ -526,7 +593,7 @@ void FBlueprintDslRoundTripMembersSpec::Define()
 				"\n"
 				"(fn `Orphaned`)\n"
 				"\n"
-				"(fn `ConstructionScript`)\n") },
+				"(fn `UserConstructionScript`)\n") },
 
 			// Deletion is the explicit tombstone; the entry and its statements go, siblings stay.
 			{ TEXT("an event deleted with the tombstone"), TEXT("(event Doomed :!delete)\n"), true,
@@ -565,7 +632,7 @@ void FBlueprintDslRoundTripMembersSpec::Define()
 
 			{ TEXT("a function graph deleted with the tombstone"), TEXT("(fn Doomed :!delete)\n"), true,
 				[](UBlueprint& Blueprint) { ClearEventGraphs(Blueprint); AddOwnFunction(Blueprint, TEXT("Doomed"), TEXT("Test")); },
-				{}, FString(), TEXT("(fn `ConstructionScript`)\n") },
+				{}, FString(), TEXT("(fn `UserConstructionScript`)\n") },
 
 			// An entry-scoped write rebuilds that entry and leaves its siblings untouched.
 			{ TEXT("an entry-scoped write leaving siblings alone"), TEXT(
@@ -659,6 +726,151 @@ void FBlueprintDslRoundTripMembersSpec::Define()
 					}
 				},
 				GraphScope() },
+
+			// Entries the library creates.
+			// The library refuses a second node for an entry, so rewriting an entry that exists adopts its node.
+			{ TEXT("an existing override entry adopted rather than created again"), TEXT(
+				"(event `self.ReceiveBeginPlay`\n"
+				"  (`KismetSystemLibrary.PrintString` \"begin\"))\n"), true,
+				[PreexistingGuid](UBlueprint& Blueprint)
+				{
+					ClearEventGraphs(Blueprint);
+					FString Error;
+					UEdGraphNode* Existing = UE::BlueprintReferences::CreateEntryPoint(*FBlueprintEditorUtils::FindEventGraph(&Blueprint),
+						TEXT("self.ReceiveBeginPlay"), FVector2D::ZeroVector, Error);
+					ensureAlwaysMsgf(Existing, TEXT("%s"), *Error);
+					*PreexistingGuid = Existing ? Existing->NodeGuid : FGuid();
+				},
+				[PreexistingGuid](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					TArray<UK2Node_Event*> Overrides;
+					for (UEdGraphNode* Node : PageNodes(*Result.Asset))
+					{
+						UK2Node_Event* Event = Cast<UK2Node_Event>(Node);
+						if (Event && Event->bOverrideFunction && Event->EventReference.GetMemberName() == FName(TEXT("ReceiveBeginPlay")))
+						{
+							Overrides.Add(Event);
+						}
+					}
+					if (Test.TestEqual(TEXT("one BeginPlay override"), Overrides.Num(), 1))
+					{
+						Test.TestTrue(TEXT("it is the node that existed before the write"), PreexistingGuid->IsValid() && Overrides[0]->NodeGuid == *PreexistingGuid);
+					}
+				},
+				EntryScope(TEXT("self.ReceiveBeginPlay")) },
+
+			// A call reads by its authored name, and writing that name back makes the same node.
+			{ TEXT("a call to a function with a display name written by its authored name"), TEXT(
+				"(event `DslMove`\n"
+				"  (`self.K2_SetActorLocation` (1.0 2.0 3.0)))\n"), true, {},
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					UK2Node_CallFunction* Call = SoleNode<UK2Node_CallFunction>(Test, *Result.Asset);
+					Test.TestTrue(TEXT("the call targets K2_SetActorLocation"),
+						Call && Call->GetTargetFunction() && Call->GetTargetFunction()->GetFName() == GET_FUNCTION_NAME_CHECKED(AActor, K2_SetActorLocation));
+				},
+				EntryScope(TEXT("DslMove")) },
+
+			// The modifiers are part of a key event's identity, so two chords of one key are two entries.
+			{ TEXT("two key events that differ only by their modifiers"), TEXT(
+				"(event `Key|Ctrl+F5`\n"
+				"  (params (Key :type \"Key Structure\"))\n"
+				"  (:`Pressed`\n"
+				"    (`KismetSystemLibrary.PrintString` \"chord\")))\n"
+				"\n"
+				"(event `Key|F5`\n"
+				"  (params (Key :type \"Key Structure\"))\n"
+				"  (:`Pressed`\n"
+				"    (`KismetSystemLibrary.PrintString` \"plain\")))\n"), true, WholeGraph,
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					int32 Chorded = 0;
+					int32 Plain = 0;
+					for (UEdGraphNode* Node : PageNodes(*Result.Asset))
+					{
+						if (const UK2Node_InputKey* KeyNode = Cast<UK2Node_InputKey>(Node))
+						{
+							Test.TestEqual(TEXT("both nodes bind F5"), KeyNode->InputKey.GetFName(), FName(TEXT("F5")));
+							++(KeyNode->bControl ? Chorded : Plain);
+						}
+					}
+					Test.TestEqual(TEXT("one Ctrl+F5 node"), Chorded, 1);
+					Test.TestEqual(TEXT("one plain F5 node"), Plain, 1);
+				},
+				GraphScope() },
+
+			// Operator sugar with a promotable form creates the promotable operator node, never a plain call.
+			{ TEXT("promotable operator sugar creating promotable operator nodes"), TEXT(
+				"(event `DslPromotable`\n"
+				"  (`self.SetActorTickInterval` (/ (* (- (+ 1.0 2.0) 3.0) 4.0) 5.0))\n"
+				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_BoolToString` (== 1 2)))\n"
+				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_BoolToString` (!= 1 2)))\n"
+				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_BoolToString` (< 1 2)))\n"
+				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_BoolToString` (<= 1 2)))\n"
+				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_BoolToString` (> 1 2)))\n"
+				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_BoolToString` (>= 1 2))))\n"), true, {},
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					TSet<FName> Operations;
+					for (UEdGraphNode* Node : PageNodes(*Result.Asset))
+					{
+						if (const UK2Node_PromotableOperator* Operator = Cast<UK2Node_PromotableOperator>(Node))
+						{
+							Operations.Add(Operator->GetOperationName());
+						}
+					}
+					for (const TCHAR* Operation : { TEXT("Add"), TEXT("Subtract"), TEXT("Multiply"), TEXT("Divide"), TEXT("EqualEqual"),
+						TEXT("NotEqual"), TEXT("Less"), TEXT("LessEqual"), TEXT("Greater"), TEXT("GreaterEqual") })
+					{
+						Test.TestTrue(FString::Printf(TEXT("a promotable %s node"), Operation), Operations.Contains(FName(Operation)));
+					}
+				},
+				EntryScope(TEXT("DslPromotable")) },
+
+			// Operator sugar with fixed overloads creates the authored function each one reads as.
+			{ TEXT("fixed operator sugar creating its authored functions"), TEXT(
+				"(event `DslFixedOps`\n"
+				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_IntToString` (mod 7 3)))\n"
+				"  (if (xor (and (`KismetMathLibrary.RandomBool`) (`KismetMathLibrary.RandomBool`)) (or (not (`KismetMathLibrary.RandomBool`)) (`KismetMathLibrary.RandomBool`)))\n"
+				"    (`KismetSystemLibrary.PrintString` \"x\")))\n"), true, {},
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					for (const FName Function : { GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, Percent_IntInt), GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, BooleanAND),
+						GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, BooleanOR), GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, BooleanXOR),
+						GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, Not_PreBool) })
+					{
+						Test.TestEqual(FString::Printf(TEXT("one call to %s"), *Function.ToString()), CountCallsTo(*Result.Asset, *Function.ToString()), 1);
+					}
+				},
+				EntryScope(TEXT("DslFixedOps")) },
+
+			/** A custom event whose pins match an own dispatcher reads as that dispatcher's handler. It is
+			 *  still the custom event the plain text describes, so text without :!signature edits it. */
+			{ TEXT("a dispatcher handler written as the plain custom event it is"), TEXT(
+				"(event `DslPlainHandler` (params (Damage))\n"
+				"  (`KismetSystemLibrary.PrintString` \"hit\"))\n"), true,
+				[PlainHandlerGuid](UBlueprint& Blueprint)
+				{
+					ClearEventGraphs(Blueprint);
+					UBlueprintEditorLibrary::AddEventDispatcher(&Blueprint, TEXT("DslDied"));
+					UBlueprintEditorLibrary::AddEventDispatcherParameter(&Blueprint, TEXT("DslDied"), TEXT("Damage"), IntType());
+					UBlueprintEditorLibrary::CompileBlueprint(&Blueprint);
+					FString Error;
+					UEdGraphNode* Existing = UE::BlueprintReferences::CreateEntryPoint(*FBlueprintEditorUtils::FindEventGraph(&Blueprint),
+						TEXT("Signature|self.DslDied|DslPlainHandler"), FVector2D::ZeroVector, Error);
+					ensureAlwaysMsgf(Existing, TEXT("%s"), *Error);
+					*PlainHandlerGuid = Existing ? Existing->NodeGuid : FGuid();
+				},
+				[PlainHandlerGuid](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					const UEdGraphNode* Event = EventOf(*Result.Asset, TEXT("DslPlainHandler"));
+					Test.TestTrue(TEXT("the custom event that existed before the write survives it"),
+						Event && PlainHandlerGuid->IsValid() && Event->NodeGuid == *PlainHandlerGuid);
+				},
+				EntryScope(TEXT("DslPlainHandler")), TEXT(
+				"(event `DslPlainHandler` :!signature `self.DslDied`\n"
+				"  (params (Damage :type Integer))\n"
+				"  (`KismetSystemLibrary.PrintString` \"hit\"))\n") },
 		};
 
 		RoundTrip.RefusedCases = {
@@ -712,11 +924,6 @@ void FBlueprintDslRoundTripMembersSpec::Define()
 				"(event Dup\n  (KismetSystemLibrary.PrintString \"a\"))\n"
 				"(event DUP\n  (KismetSystemLibrary.PrintString \"b\"))\n"), NAME_None, TEXT("duplicate"), WholeGraph, GraphScope() },
 
-			// The AddEvent| marker is removed during normalization, making these names duplicates.
-			{ TEXT("duplicate entry names across the AddEvent| marker"), TEXT(
-				"(event Dup\n  (KismetSystemLibrary.PrintString \"a\"))\n"
-				"(event AddEvent|Dup\n  (KismetSystemLibrary.PrintString \"b\"))\n"), NAME_None, TEXT("duplicate"), WholeGraph, GraphScope() },
-
 			{ TEXT("a tombstone beside the same entry"), TEXT(
 				"(event Clash\n  (KismetSystemLibrary.PrintString \"x\"))\n"
 				"(event Clash :!delete)\n"), NAME_None, TEXT("cannot both appear"), WholeGraph, GraphScope() },
@@ -755,37 +962,31 @@ void FBlueprintDslRoundTripMembersSpec::Define()
 			// Signatures.
 			// A signature that resolves to no function refuses; a handler cannot invent its own pins.
 			{ TEXT("an entry whose :!signature names no function"), TEXT(
-				"(event `DslCue.Bogus` :!signature `Bogus.Function`\n"
-				"  (`KismetSystemLibrary.PrintString` \"nope\"))\n"), NAME_None, TEXT("Bogus"), {}, EntryScope(TEXT("DslCue.Bogus")) },
+				"(event `DslCueBogus` :!signature `Bogus.Function`\n"
+				"  (`KismetSystemLibrary.PrintString` \"nope\"))\n"), NAME_None, TEXT("Bogus"), {}, EntryScope(TEXT("DslCueBogus")) },
 
 			// An event returns nothing; a borrowed signature with a return value refuses at write time.
 			{ TEXT("a :!signature whose function has an output"), TEXT(
-				"(event `DslCue.Returns` :!signature `GameplayStatics.GetObjectClass`\n"
-				"  (`KismetSystemLibrary.PrintString` \"nope\"))\n"), NAME_None, TEXT("cannot return values"), {}, EntryScope(TEXT("DslCue.Returns")) },
+				"(event `DslCueReturns` :!signature `GameplayStatics.GetObjectClass`\n"
+				"  (`KismetSystemLibrary.PrintString` \"nope\"))\n"), NAME_None, TEXT("cannot return values"), {}, EntryScope(TEXT("DslCueReturns")) },
 
-			// A handler's borrowed function reference cannot also identify a separate event entry.
-			{ TEXT("the member spelling of a function a handler borrows"), TEXT(
+			// A callable function that no Blueprint can override heads no entry.
+			{ TEXT("an event head naming a callable function that is no event"), TEXT(
 				"(event `Actor.ForceNetUpdate`\n"
-				"  (`KismetSystemLibrary.PrintString` \"nope\"))\n"), NAME_None, TEXT("DslCue.Alpha"),
-				[](UBlueprint& Blueprint)
-				{
-					WriteDoc(Blueprint, TEXT(
-						"(event `DslCue.Alpha` :!signature `Actor.ForceNetUpdate`\n"
-						"  (`KismetSystemLibrary.PrintString` \"alpha\"))\n"), EntryScope(TEXT("DslCue.Alpha")));
-				},
-				EntryScope(TEXT("Actor.ForceNetUpdate")) },
+				"  (`KismetSystemLibrary.PrintString` \"nope\"))\n"), NAME_None, TEXT("not overridable"), {}, EntryScope(TEXT("Actor.ForceNetUpdate")) },
 
-			// The same ownership rule applies when the borrowed function is overridable.
+			// The ownership rule applies when the borrowed function is overridable; no Tick node exists to adopt.
 			{ TEXT("the override spelling of an overridable event a handler borrows"), TEXT(
-				"(event `self.Tick`\n"
-				"  (`KismetSystemLibrary.PrintString` \"nope\"))\n"), NAME_None, TEXT("DslCue.Ticker"),
+				"(event `self.ReceiveTick`\n"
+				"  (`KismetSystemLibrary.PrintString` \"nope\"))\n"), NAME_None, TEXT("DslCueTicker"),
 				[](UBlueprint& Blueprint)
 				{
+					ClearEventGraphs(Blueprint);
 					WriteDoc(Blueprint, TEXT(
-						"(event `DslCue.Ticker` :!signature `self.Tick`\n"
-						"  (`KismetSystemLibrary.PrintString` \"tick\"))\n"), EntryScope(TEXT("DslCue.Ticker")));
+						"(event `DslCueTicker` :!signature `self.ReceiveTick`\n"
+						"  (`KismetSystemLibrary.PrintString` \"tick\"))\n"), EntryScope(TEXT("DslCueTicker")));
 				},
-				EntryScope(TEXT("self.Tick")) },
+				EntryScope(TEXT("self.ReceiveTick")) },
 
 			// Components.
 			{ TEXT("a positional argument on an anchored node"), TEXT(
@@ -798,6 +999,22 @@ void FBlueprintDslRoundTripMembersSpec::Define()
 				"  (`AddComponent|Fx_smoke`)\n"
 				"  (`AddComponent|Fx_smoke`))\n"), BlueprintDsl::ErrorCodes::AddComponentExhausted, FString(),
 				[](UBlueprint& Blueprint) { ClearEventGraphs(Blueprint); AddComponentNode(Blueprint, TEXT("Fx_smoke")); }, FString() },
+
+			// References.
+			// A display name is not a reference; the refusal names the authored one it stands for.
+			{ TEXT("a call spelled by its function's display name"), TEXT(
+				"(event `DslBad`\n"
+				"  (`self.SetActorLocation` (1.0 2.0 3.0)))\n"), NAME_None, TEXT("K2_SetActorLocation"), {}, EntryScope(TEXT("DslBad")) },
+
+			// A reference that resolves to nothing lists the palette's references that contain it.
+			{ TEXT("a misspelled reference, answered with the references like it"), TEXT(
+				"(event `DslBad`\n"
+				"  (`KismetSystemLibrary.PrintStrin` \"x\"))\n"), NAME_None, TEXT("`KismetSystemLibrary.PrintString`"), {}, EntryScope(TEXT("DslBad")) },
+
+			// A dispatcher handler carries its own name, so the dispatcher alone heads no entry.
+			{ TEXT("an event head naming a dispatcher without a handler name"), TEXT(
+				"(event `self.DslOwnEvent`\n"
+				"  (`KismetSystemLibrary.PrintString` \"x\"))\n"), NAME_None, TEXT(":!signature `self.DslOwnEvent`"), WithDispatcher, EntryScope(TEXT("self.DslOwnEvent")) },
 		};
 
 		RoundTrip.Register(*this);

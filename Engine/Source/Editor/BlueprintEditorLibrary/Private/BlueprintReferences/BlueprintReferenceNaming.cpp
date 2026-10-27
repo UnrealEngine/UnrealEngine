@@ -4,6 +4,7 @@
 
 #include "Algo/Find.h"
 #include "BlueprintReferences/BlueprintPaletteIndex.h"
+#include "BlueprintReferences/BlueprintReferenceGrammar.h"
 #include "Containers/Map.h"
 #include "Engine/Blueprint.h"
 #include "Misc/PackageName.h"
@@ -122,7 +123,7 @@ namespace UE::BlueprintReferences
 		bool OwnerResolves(const FString& Owner)
 		{
 			FString Ignored;
-			if (ResolveOwnerSpelling(Owner, Ignored) != nullptr)
+			if (ResolveOwnerReference(Owner, Ignored) != nullptr)
 			{
 				return true;
 			}
@@ -134,14 +135,14 @@ namespace UE::BlueprintReferences
 		{
 			if (const UClass* Class = Cast<UClass>(&Scope))
 			{
-				return TypeSpelling(*Private::AuthoritativeOrSelf(Class));
+				return GetTypeReference(*Private::AuthoritativeOrSelf(Class));
 			}
-			return TypeSpelling(Scope);
+			return GetTypeReference(Scope);
 		}
 
 		FString FunctionReferenceText(const UFunction& Function)
 		{
-			return TypeSpelling(*Private::AuthoritativeOrSelf(Function.GetOwnerClass())) + MemberSeparator + MemberSpelling(Function);
+			return GetTypeReference(*Private::AuthoritativeOrSelf(Function.GetOwnerClass())) + MemberSeparator + MemberSpelling(Function);
 		}
 	}
 
@@ -258,10 +259,11 @@ namespace UE::BlueprintReferences
 		return Verb == EReferenceVerb::None ? Body : FString::Printf(TEXT("%s %s"), VerbWord(Verb), *Body);
 	}
 
-	bool SplitMemberReference(const FString& Body, FString& OutOwner, FString& OutMember)
+	bool SplitMemberReference(const FString& Body, FString& OutOwner, FString& OutMember, FString& OutError)
 	{
 		OutOwner.Reset();
 		OutMember.Reset();
+		OutError = FString::Printf(TEXT("\"%s\" is not an owner and a member; spell Owner%sMember."), *Body, MemberSeparator);
 
 		int32 FirstDot = INDEX_NONE;
 		if (!Body.FindChar(MemberSeparatorChar, FirstDot))
@@ -285,6 +287,7 @@ namespace UE::BlueprintReferences
 			const bool bSecondResolves = OwnerResolves(Body.Left(SecondDot));
 			if (bFirstResolves && bSecondResolves)
 			{
+				OutError = FString::Printf(TEXT("\"%s\" is ambiguous: both \"%s\" and \"%s\" name an owner."), *Body, *Body.Left(FirstDot), *Body.Left(SecondDot));
 				return false;
 			}
 			// When neither resolves the first split is kept, so resolution reports the missing class.
@@ -299,6 +302,7 @@ namespace UE::BlueprintReferences
 		}
 		OutOwner = Owner;
 		OutMember = Member;
+		OutError.Reset();
 		return true;
 	}
 
@@ -317,7 +321,7 @@ namespace UE::BlueprintReferences
 		return Spelling.Contains(MemberSeparator) ? Spelling : FPackageName::ObjectPathCombine(Spelling, FPackageName::GetShortName(Spelling));
 	}
 
-	FString TypeSpelling(const UObject& Type)
+	FString GetTypeReference(const UObject& Type)
 	{
 		const FString Path = Type.GetPathName();
 		if (FPackageName::IsScriptPackage(Path))
@@ -333,13 +337,13 @@ namespace UE::BlueprintReferences
 		return Private::OwnerSpellingForPath(Path, Type.IsA<UClass>());
 	}
 
-	FString MemberOwnerSpelling(const UClass& Owner, const UBlueprint* Context)
+	FString MemberOwnerSpelling(const UClass& Owner, const UBlueprint* Context, bool bSelfContext)
 	{
-		if (Private::OwnerIsSelf(Owner, Context))
+		if (bSelfContext && Private::OwnerIsSelf(Owner, Context))
 		{
 			return SelfOwner;
 		}
-		return TypeSpelling(*Private::AuthoritativeOrSelf(&Owner));
+		return GetTypeReference(*Private::AuthoritativeOrSelf(&Owner));
 	}
 
 	FString MemberSpelling(const UField& Field)
@@ -395,64 +399,83 @@ namespace UE::BlueprintReferences
 		}
 	}
 
-	template <typename T>
-	T* ResolveTypeSpelling(const FString& Spelling, const TCHAR* Noun, const TCHAR* ObjectSuffix, FString& OutError)
+	namespace
 	{
-		// An object lookup splits the path into names, so a spelling too long for a name never reaches one.
-		if (!CheckNameLength(Spelling, OutError))
+		template <typename T>
+		T* ResolveTypeOf(const FString& Spelling, const TCHAR* Noun, const TCHAR* ObjectSuffix, FString& OutError)
 		{
-			return nullptr;
-		}
-		// A /Script path names a native type directly, never the _C object an asset class has.
-		if (FPackageName::IsScriptPackage(Spelling))
-		{
-			T* Type = FindObject<T>(nullptr, *Spelling);
-			if (!Type)
+			// An object lookup splits the path into names, so a spelling too long for a name never reaches one.
+			if (!CheckNameLength(Spelling, OutError))
 			{
-				OutError = FString::Printf(TEXT("No native %s exists at \"%s\"."), Noun, *Spelling);
+				return nullptr;
+			}
+			// A /Script path names a native type directly, never the _C object an asset class has.
+			if (FPackageName::IsScriptPackage(Spelling))
+			{
+				T* Type = FindObject<T>(nullptr, *Spelling);
+				if (!Type)
+				{
+					OutError = FString::Printf(TEXT("No native %s exists at \"%s\"."), Noun, *Spelling);
+				}
+				return Type;
+			}
+			if (Spelling.StartsWith(AssetPathMark, ESearchCase::CaseSensitive))
+			{
+				const FString WrittenPath = ObjectPathForAsset(Spelling);
+				const FString ObjectPath = WrittenPath + ObjectSuffix;
+				// Probing splits and reporting misses both go through OutError, so the load itself must stay silent. A class that carries no
+				// suffix (generated outside Blueprints) is found by its name as written; a Blueprint class by the suffixed one.
+				T* Type = LoadObject<T>(nullptr, *WrittenPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+				if (!Type && ObjectPath != WrittenPath)
+				{
+					Type = LoadObject<T>(nullptr, *ObjectPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+				}
+				if (!Type)
+				{
+					OutError = FString::Printf(TEXT("No %s exists at \"%s\"."), Noun, *ObjectPath);
+				}
+				return Type;
+			}
+			if (DuplicatedNativeNames(*T::StaticClass()).Contains(Spelling))
+			{
+				OutError = FString::Printf(TEXT("More than one native %s is named \"%s\"; spell one of these paths: %s"),
+					Noun, *Spelling, *JoinCapped(NativePathsNamed(*T::StaticClass(), Spelling)));
+				return nullptr;
+			}
+			T* Type = FindFirstObject<T>(*Spelling, EFindFirstObjectOptions::NativeFirst);
+			if (!Type || !Type->IsNative())
+			{
+				OutError = FString::Printf(
+					TEXT("\"%s\" names no native %s. An asset spells its /Package/Asset path."), *Spelling, Noun);
+				return nullptr;
 			}
 			return Type;
 		}
-		if (Spelling.StartsWith(AssetPathMark, ESearchCase::CaseSensitive))
-		{
-			const FString WrittenPath = ObjectPathForAsset(Spelling);
-			const FString ObjectPath = WrittenPath + ObjectSuffix;
-			// Probing splits and reporting misses both go through OutError, so the load itself must stay silent. A class that carries no
-			// suffix (generated outside Blueprints) is found by its name as written; a Blueprint class by the suffixed one.
-			T* Type = LoadObject<T>(nullptr, *WrittenPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
-			if (!Type && ObjectPath != WrittenPath)
-			{
-				Type = LoadObject<T>(nullptr, *ObjectPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
-			}
-			if (!Type)
-			{
-				OutError = FString::Printf(TEXT("No %s exists at \"%s\"."), Noun, *ObjectPath);
-			}
-			return Type;
-		}
-		if (DuplicatedNativeNames(*T::StaticClass()).Contains(Spelling))
-		{
-			OutError = FString::Printf(TEXT("More than one native %s is named \"%s\"; spell one of these paths: %s"),
-				Noun, *Spelling, *JoinCapped(NativePathsNamed(*T::StaticClass(), Spelling)));
-			return nullptr;
-		}
-		T* Type = FindFirstObject<T>(*Spelling, EFindFirstObjectOptions::NativeFirst);
-		if (!Type || !Type->IsNative())
-		{
-			OutError = FString::Printf(
-				TEXT("\"%s\" names no native %s. An asset spells its /Package/Asset path."), *Spelling, Noun);
-			return nullptr;
-		}
-		return Type;
+
 	}
 
-	template UClass* ResolveTypeSpelling<UClass>(const FString&, const TCHAR*, const TCHAR*, FString&);
-	template UScriptStruct* ResolveTypeSpelling<UScriptStruct>(const FString&, const TCHAR*, const TCHAR*, FString&);
-	template UEnum* ResolveTypeSpelling<UEnum>(const FString&, const TCHAR*, const TCHAR*, FString&);
-
-	UClass* ResolveOwnerSpelling(const FString& Owner, FString& OutError)
+	UObject* ResolveTypeReference(const FString& Spelling, const UClass& Kind, FString& OutError)
 	{
-		UClass* Class = ResolveTypeSpelling<UClass>(Owner, TEXT("class"), GeneratedClassSuffix, OutError);
+		if (&Kind == UClass::StaticClass())
+		{
+			return ResolveTypeOf<UClass>(Spelling, TEXT("class"), GeneratedClassSuffix, OutError);
+		}
+		if (&Kind == UScriptStruct::StaticClass())
+		{
+			return ResolveTypeOf<UScriptStruct>(Spelling, TEXT("struct"), TEXT(""), OutError);
+		}
+		if (&Kind == UEnum::StaticClass())
+		{
+			return ResolveTypeOf<UEnum>(Spelling, TEXT("enum"), TEXT(""), OutError);
+		}
+		OutError = FString::Printf(TEXT("\"%s\" is not a kind of type; ask for %s, %s or %s."), *Kind.GetName(),
+			*UClass::StaticClass()->GetName(), *UScriptStruct::StaticClass()->GetName(), *UEnum::StaticClass()->GetName());
+		return nullptr;
+	}
+
+	UClass* ResolveOwnerReference(const FString& Owner, FString& OutError)
+	{
+		UClass* Class = Cast<UClass>(ResolveTypeReference(Owner, *UClass::StaticClass(), OutError));
 		return Class ? Class->GetAuthoritativeClass() : nullptr;
 	}
 
@@ -593,7 +616,7 @@ namespace UE::BlueprintReferences
 			}
 		});
 		OutError = FString::Printf(TEXT("\"%s\" names no function on %s. Functions include: %s"),
-			*Member, *TypeSpelling(*Private::AuthoritativeOrSelf(Scope)), *JoinCapped(Available));
+			*Member, *GetTypeReference(*Private::AuthoritativeOrSelf(Scope)), *JoinCapped(Available));
 		return nullptr;
 	}
 

@@ -31,8 +31,8 @@ namespace UE::BlueprintReferences
 	// The "|Token" spelling of a node class the action registry backs with a plain spawner; null for any other class.
 	const FString* NodeTokenForClass(const UClass& NodeClass);
 
-	// Spawns the node class a "|Token" names. Null when the token is unknown or the class refuses the graph.
-	UEdGraphNode* CreateFromToken(UEdGraph& Graph, UBlueprint& Blueprint, const FString& Token, FVector2D Location);
+	// Spawns the node class a "|Token" names. Null when the token is unknown or the class refuses the graph; bOutRefusedGraph says which.
+	UEdGraphNode* CreateFromToken(UEdGraph& Graph, UBlueprint& Blueprint, const FString& Token, FVector2D Location, bool& bOutRefusedGraph);
 
 	namespace Private
 	{
@@ -42,8 +42,6 @@ namespace UE::BlueprintReferences
 		};
 
 		const TSharedRef<FSubscriptionOwner>& SubscriptionOwner();
-
-		void HandleNodeSpawned(UBlueprint& Blueprint, UK2Node& Node);
 
 		// A Blueprint created this session may have no action database entry until the next tick; commandlets never tick.
 		void EnsureOwnActionsRegistered(UBlueprint* Blueprint);

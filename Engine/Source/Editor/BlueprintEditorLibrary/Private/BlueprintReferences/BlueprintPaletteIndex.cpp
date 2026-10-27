@@ -13,15 +13,19 @@
 #include "BlueprintNodeSpawner.h"
 #include "BlueprintReferences/BlueprintEntryFamilies.h"
 #include "BlueprintReferences/BlueprintNodeReferences.h"
+#include "BlueprintReferences/BlueprintReferenceGrammar.h"
 #include "BlueprintReferences/BlueprintReferenceNaming.h"
 #include "BlueprintTypePromotion.h"
 #include "BlueprintVariableNodeSpawner.h"
 #include "Containers/Set.h"
 #include "EdGraph/EdGraph.h"
+#include "EdGraph/EdGraphNode.h"
+#include "EdGraph/EdGraphSchema.h"
 #include "EditorCategoryUtils.h"
 #include "Engine/Blueprint.h"
 #include "Internationalization/Culture.h"
 #include "Internationalization/Internationalization.h"
+#include "K2Node.h"
 #include "K2Node_ActorBoundEvent.h"
 #include "K2Node_BaseMCDelegate.h"
 #include "K2Node_CallFunction.h"
@@ -30,6 +34,7 @@
 #include "K2Node_CustomEvent.h"
 #include "K2Node_Event.h"
 #include "K2Node_EventNodeInterface.h"
+#include "K2Node_ReferenceIdentityInterface.h"
 #include "K2Node_MacroInstance.h"
 #include "K2Node_PromotableOperator.h"
 #include "K2Node_Select.h"
@@ -227,6 +232,7 @@ namespace UE::BlueprintReferences::Private
 					if (!KeyClass || !KeyClass->GetName().StartsWith(NodeClassNamePrefix, ESearchCase::CaseSensitive)
 						|| KeyClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists)
 						|| KeyClass->ImplementsInterface(UK2Node_EventNodeInterface::StaticClass())
+						|| KeyClass->ImplementsInterface(UK2Node_ReferenceIdentityInterface::StaticClass())
 						|| IsBuiltInEntryClass(*KeyClass)
 						|| KeyClass->IsChildOf(UK2Node_Composite::StaticClass())
 						// A select spells its index type, which the plain token cannot carry.
@@ -277,6 +283,12 @@ namespace UE::BlueprintReferences::Private
 			if (IsEntryHeadAction(NodeSpawner))
 			{
 				return FString();
+			}
+			// A node kind that names itself lists under the identity its palette action configures.
+			if (NodeSpawner.NodeClass && NodeSpawner.NodeClass->ImplementsInterface(UK2Node_ReferenceIdentityInterface::StaticClass()))
+			{
+				const UEdGraphNode* Template = FindNodeFamilyForClass(NodeSpawner.NodeClass) ? NodeSpawner.GetTemplateNode() : nullptr;
+				return Template ? NodeFamilyIdentityForNode(*Template) : FString();
 			}
 			if (NodeSpawner.NodeClass && NodeSpawner.NodeClass->IsChildOf(UK2Node_Select::StaticClass()))
 			{
@@ -330,7 +342,7 @@ namespace UE::BlueprintReferences::Private
 				const FMulticastDelegateProperty* Property = DelegateSpawner->GetDelegateProperty();
 				// A dispatcher operation lists only when creation accepts it.
 				if (Property && Property->GetOwnerClass() && NodeSpawner.NodeClass && IsMemberDelegateNodeClass(*NodeSpawner.NodeClass.Get())
-					&& MemberOperationRefusal(*Property, *Property->GetOwnerClass(), Verb).IsEmpty())
+					&& MemberOperationRefusal(*Property, *MemberAccessScope(*Property->GetOwnerClass(), Blueprint), Verb).IsEmpty())
 				{
 					return MemberReference(*Property->GetOwnerClass(), MemberSpelling(*Property));
 				}
@@ -367,7 +379,7 @@ namespace UE::BlueprintReferences::Private
 						return MakeReference(Verb, FString(LocalOwner) + MemberSeparator + MemberSpelling(*Property));
 					}
 					// A getter or setter lists only when creation accepts it.
-					if (Property->GetOwnerClass() && MemberOperationRefusal(*Property, *Property->GetOwnerClass(), Verb).IsEmpty())
+					if (Property->GetOwnerClass() && MemberOperationRefusal(*Property, *MemberAccessScope(*Property->GetOwnerClass(), Blueprint), Verb).IsEmpty())
 					{
 						return MemberReference(*Property->GetOwnerClass(), MemberSpelling(*Property));
 					}
@@ -536,22 +548,6 @@ namespace UE::BlueprintReferences::Private
 	{
 		static const TSharedRef<FSubscriptionOwner> Owner = MakeShared<FSubscriptionOwner>();
 		return Owner;
-	}
-
-	void HandleNodeSpawned(UBlueprint& Blueprint, UK2Node& Node)
-	{
-		if (Node.GetSchema()->MarkBlueprintDirtyFromNewNode(&Blueprint, &Node))
-		{
-			return;
-		}
-		if (Node.NodeCausesStructuralBlueprintChange())
-		{
-			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(&Blueprint);
-		}
-		else
-		{
-			FBlueprintEditorUtils::MarkBlueprintAsModified(&Blueprint);
-		}
 	}
 
 	void EnsureOwnActionsRegistered(UBlueprint* Blueprint)
@@ -779,24 +775,49 @@ namespace UE::BlueprintReferences
 		}
 	}
 
+	void FinishNodeSpawn(UEdGraphNode& Node)
+	{
+		UK2Node* K2Node = Cast<UK2Node>(&Node);
+		UBlueprint* Blueprint = K2Node ? FBlueprintEditorUtils::FindBlueprintForNode(K2Node) : nullptr;
+		if (!Blueprint || K2Node->GetSchema()->MarkBlueprintDirtyFromNewNode(Blueprint, K2Node))
+		{
+			return;
+		}
+		if (K2Node->NodeCausesStructuralBlueprintChange())
+		{
+			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+		}
+		else
+		{
+			FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
+		}
+	}
+
 	const FString* NodeTokenForClass(const UClass& NodeClass)
 	{
 		return Private::NodeTokens().TokenByClass.Find(FObjectKey(&NodeClass));
 	}
 
-	UEdGraphNode* CreateFromToken(UEdGraph& Graph, UBlueprint& Blueprint, const FString& Token, FVector2D Location)
+	FString GetNodeToken(const UClass& NodeClass)
+	{
+		const FString* Token = NodeTokenForClass(NodeClass);
+		return Token ? *Token : FString();
+	}
+
+	UEdGraphNode* CreateFromToken(UEdGraph& Graph, UBlueprint& Blueprint, const FString& Token, FVector2D Location, bool& bOutRefusedGraph)
 	{
 		UClass* TokenClass = Private::ClassForNodeToken(Token);
 		const UK2Node* TemplateNode = TokenClass ? Cast<UK2Node>(TokenClass->GetDefaultObject()) : nullptr;
 		// The compatibility check stands in for the action filter a registry spawn applies (a return node refuses event graphs).
-		if (!TemplateNode || !TemplateNode->IsCompatibleWithGraph(&Graph))
+		bOutRefusedGraph = TemplateNode && !TemplateNode->IsCompatibleWithGraph(&Graph);
+		if (!TemplateNode || bOutRefusedGraph)
 		{
 			return nullptr;
 		}
 		UEdGraphNode* Spawned = UBlueprintNodeSpawner::Create(TokenClass)->Invoke(&Graph, IBlueprintNodeBinder::FBindingSet(), Location);
-		if (UK2Node* K2Node = Cast<UK2Node>(Spawned))
+		if (Spawned)
 		{
-			Private::HandleNodeSpawned(Blueprint, *K2Node);
+			FinishNodeSpawn(*Spawned);
 		}
 		return Spawned;
 	}

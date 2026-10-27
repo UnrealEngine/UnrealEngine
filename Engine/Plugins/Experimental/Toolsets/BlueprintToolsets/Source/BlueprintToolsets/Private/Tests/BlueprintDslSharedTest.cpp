@@ -8,6 +8,9 @@
 
 #include "GraphDsl/DslCommentHeader.h"
 #include "GraphDsl/DslFormatter.h"
+#include "K2Node_CallFunction.h"
+#include "K2Node_VariableSet.h"
+#include "Kismet/KismetMathLibrary.h"
 
 // Unity builds concatenate files; scoping keeps these using-directives out of later files.
 namespace BlueprintDslSharedTestScope
@@ -53,7 +56,7 @@ void FBlueprintDslSharedSpec::Define()
 
 		It(TEXT("maps generic operator ids to sugar and back"), [this]()
 		{
-			auto Generic = [](const TCHAR* TypeId) -> FString
+			auto Generic = [](const FString& TypeId) -> FString
 			{
 				const FString* Found = FindOpForTypeId(TypeId);
 				return Found ? *Found : FString(TEXT("<none>"));
@@ -62,7 +65,8 @@ void FBlueprintDslSharedSpec::Define()
 			 *  overload's display title never reaches the text. */
 			TestEqualSensitive(TEXT("tabled operator"), Generic(TEXT("Utilities|Operators|Divide")), FString(TEXT("/")));
 			TestEqualSensitive(TEXT("comparison"), Generic(TEXT("Utilities|Operators|Equal(==)")), FString(TEXT("==")));
-			TestEqualSensitive(TEXT("boolean op"), Generic(TEXT("KismetMathLibrary.ANDBoolean")), FString(TEXT("and")));
+			const UFunction* BooleanAnd = UKismetMathLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, BooleanAND));
+			TestEqualSensitive(TEXT("boolean op"), BooleanAnd ? Generic(UE::BlueprintReferences::GetMemberReference(*BooleanAnd, nullptr)) : FString(), FString(TEXT("and")));
 			TestEqualSensitive(TEXT("overload title is not an id"), Generic(TEXT("Math|Float|float+float")), FString(TEXT("<none>")));
 			TestEqualSensitive(TEXT("plain function stays a call"), Generic(TEXT("Math|Float|SafeDivide")), FString(TEXT("<none>")));
 			const FString* Equality = GenericTypeIdForOp(TEXT("=="));
@@ -183,10 +187,10 @@ void FBlueprintDslSharedSpec::Define()
 		});
 	});
 
-	// Bare `|Name` ids resolve against the real palette of a fixture Blueprint.
+	// A node the library cannot name reads as a bare-| marker and never expands against the palette.
 	Describe(TEXT("TypeIdResolution"), [this]()
 	{
-		It(TEXT("expands, keeps, and retries bare names against the palette"), [this]()
+		It(TEXT("keeps a bare name as the unresolved marker instead of completing it"), [this]()
 		{
 			TestKit::TGraphDslAssetFixture<UBlueprint> Fixture(TEXT("/Temp/GraphDslSharedPalette"), TEXT("PaletteBP"),
 				[this](UPackage* Package, const TCHAR* AssetName) { return Fixtures.Make(Package, AssetName); });
@@ -194,22 +198,50 @@ void FBlueprintDslSharedSpec::Define()
 			FBlueprintDslRaise::FSetup Setup;
 			Setup.Ops = &Ops;
 			Setup.Graph = FBlueprintEditorUtils::FindEventGraph(Fixture.Asset);
-			Setup.bWithFindNodeTypes = true;
 			FBlueprintDslRaise Raiser(Setup);
-			// PrintString is not unique in a project with PCG loaded, so the literal maker stands in.
-			if (!TestEqualSensitive(TEXT("a unique bare name expands"), Raiser.ExpandTypeId(TEXT("|MakeLiteralInt")), FString(TEXT("KismetSystemLibrary.MakeLiteralInt"))))
+			// A unique palette title would once have completed to its member reference.
+			for (const TCHAR* Marker : { TEXT("|MakeLiteralInt"), TEXT("|IsValid"), TEXT("|K2_AddActorWorldOffset"), TEXT("|DslWhatever") })
 			{
-				AddInfo(FString::Join(Ops.FindNodeTypes(Setup.Graph, TEXT("MakeLiteralInt")).Values, TEXT(", ")));
+				FBlueprintDslNodeInfo Info;
+				Info.TypeId = Marker;
+				Info.NodeClass = UK2Node_CallFunction::StaticClass()->GetName();
+				TestEqualSensitive(FString::Printf(TEXT("%s stays as written"), Marker), Raiser.ResolveEmitTypeId(Info), FString(Marker));
 			}
-			// The pure function and the standard macro share the name; neither wins.
-			TestEqualSensitive(TEXT("an ambiguous bare name stays bare"), Raiser.ExpandTypeId(TEXT("|IsValid")), FString(TEXT("|IsValid")));
-			// Functions on the Blueprint's own chain spell through self.
-			// Test frameworks in larger projects wrap the common actor getters, so a rarer actor function stands in.
-			if (!TestEqualSensitive(TEXT("a K2_ spelling resolves through the stripped retry"), Raiser.ExpandTypeId(TEXT("|K2_AddActorWorldOffset")), FString(TEXT("self.AddActorWorldOffset"))))
+		});
+
+		It(TEXT("labels entries from the library's entry identities"), [this]()
+		{
+			using namespace UE::BlueprintReferences;
+			TestKit::TGraphDslAssetFixture<UBlueprint> Fixture(TEXT("/Temp/GraphDslSharedEntries"), TEXT("EntriesBP"),
+				[this](UPackage* Package, const TCHAR* AssetName) { return Fixtures.Make(Package, AssetName); });
+			FBlueprintDslOps Ops;
+			UEdGraph* Graph = FBlueprintEditorUtils::FindEventGraph(Fixture.Asset);
+			FString Error;
+			const FString Fire = FString(UE::BlueprintReferences::CustomEventPrefix) + TEXT("Fire");
+			UEdGraphNode* Custom = CreateEntryPoint(*Graph, MakeReference(EReferenceVerb::Entry, Fire), FVector2D::ZeroVector, Error);
+			if (TestNotNull(*Error, Custom))
 			{
-				AddInfo(FString::Join(Ops.FindNodeTypes(Setup.Graph, TEXT("AddActorWorldOffset")).Values, TEXT(", ")));
+				const FBlueprintDslNodeInfo Info = Ops.GetNodeInfo(Custom);
+				TestEqualSensitive(TEXT("the type id is the library's reference"), Info.TypeId, GetNodeReference(*Custom));
+				TestEqualSensitive(TEXT("a custom event labels bare"), EntryLabelFor(Info), FString(TEXT("Fire")));
 			}
-			TestEqualSensitive(TEXT("a name with no candidates stays bare"), Raiser.ExpandTypeId(TEXT("|DslWhatever")), FString(TEXT("|DslWhatever")));
+			const FString Odd = FString(UE::BlueprintReferences::CustomEventPrefix) + TEXT("My|Event");
+			UEdGraphNode* Dotted = CreateEntryPoint(*Graph, MakeReference(EReferenceVerb::Entry, Odd), FVector2D::ZeroVector, Error);
+			if (TestNotNull(*Error, Dotted))
+			{
+				TestEqualSensitive(TEXT("a name that would read as another entry keeps its prefix"), EntryLabelFor(Ops.GetNodeInfo(Dotted)), Odd);
+			}
+		});
+
+		It(TEXT("emits a reference with its verb split off"), [this]()
+		{
+			FBlueprintDslNodeInfo Info;
+			Info.NodeClass = UK2Node_VariableSet::StaticClass()->GetName();
+			Info.TypeId = UE::BlueprintReferences::MakeReference(UE::BlueprintReferences::EReferenceVerb::Set, FString(UE::BlueprintReferences::SelfOwner) + UE::BlueprintReferences::MemberSeparator + TEXT("Health"));
+			FBlueprintDslRaise::FSetup Setup;
+			FBlueprintDslRaise Raiser(Setup);
+			TestEqualSensitive(TEXT("the head is the member"), Raiser.ResolveEmitTypeId(Info), FString(UE::BlueprintReferences::SelfOwner) + UE::BlueprintReferences::MemberSeparator + TEXT("Health"));
+			TestEqualSensitive(TEXT("the verb is the library's word"), FString(FBlueprintDslRaise::EmitVerbFor(Info)), FString(UE::BlueprintReferences::VerbWord(UE::BlueprintReferences::EReferenceVerb::Set)));
 		});
 	});
 }

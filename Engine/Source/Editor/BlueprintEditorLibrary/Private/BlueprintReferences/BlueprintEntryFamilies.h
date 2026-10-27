@@ -13,11 +13,22 @@ class UEdGraphNode;
 
 namespace UE::BlueprintReferences::Private
 {
+	/**
+	 * Which interface a family comes from. Entry families (IK2Node_EventNodeInterface) read back as "entry <identity>"; node families
+	 * (IK2Node_ReferenceIdentityInterface) read back as the identity itself. Both kinds share one prefix space.
+	 */
+	enum class EFamilyKind : uint8
+	{
+		Entry,
+		Node,
+	};
+
 	/** A node class and the prefix its reference identity starts with, as the class default object declares them. */
 	struct FEntryFamilyCandidate
 	{
 		const UClass* NodeClass = nullptr;
 		FString Prefix;
+		EFamilyKind Kind = EFamilyKind::Entry;
 	};
 
 	/** Why candidates cannot be families: the classes involved and a message that names the prefix. */
@@ -25,6 +36,9 @@ namespace UE::BlueprintReferences::Private
 	{
 		TArray<const UClass*> Classes;
 		FString Message;
+
+		// A subclass that kept its parent's family only goes without a reference, so it is logged rather than warned about.
+		bool bInheritedFamily = false;
 	};
 
 	/**
@@ -41,6 +55,7 @@ namespace UE::BlueprintReferences::Private
 	{
 		const UClass* NodeClass = nullptr;
 		FString Prefix;
+		EFamilyKind Kind = EFamilyKind::Entry;
 
 		bool HasValue() const
 		{
@@ -48,17 +63,29 @@ namespace UE::BlueprintReferences::Private
 		}
 	};
 
-	/** The class default objects of every concrete native node class that implements IK2Node_EventNodeInterface and declares a family. */
+	/**
+	 * The class default objects of every concrete native node class that implements IK2Node_EventNodeInterface or
+	 * IK2Node_ReferenceIdentityInterface and declares a family, of either kind.
+	 */
 	TArray<FEntryFamilyCandidate> DiscoverEntryFamilyCandidates();
 
-	/** The valid families. Classes with a problem are excluded: their nodes read back empty and their prefix is unknown. */
+	/** The valid entry families. Classes with a problem are excluded: their nodes read back empty and their prefix is unknown. */
 	TConstArrayView<FEntryFamily> EntryFamilies();
 
-	/** The valid family whose node class is exactly Class. */
+	/** The valid entry family whose node class is exactly Class. */
 	const FEntryFamily* FindEntryFamilyForClass(const UClass* Class);
 
-	/** The valid family Body names: its prefix followed by a value, or, for a family without a value, the prefix alone. */
+	/** The valid entry family Body names: its prefix followed by a value, or, for a family without a value, the prefix alone. */
 	const FEntryFamily* FindEntryFamilyForBody(const FString& Body);
+
+	/** The valid node families, excluded the same way as entry families. */
+	TConstArrayView<FEntryFamily> NodeFamilies();
+
+	/** The valid node family whose node class is exactly Class. */
+	const FEntryFamily* FindNodeFamilyForClass(const UClass* Class);
+
+	/** The valid node family Body names, matched as FindEntryFamilyForBody matches an entry family. */
+	const FEntryFamily* FindNodeFamilyForBody(const FString& Body);
 
 	/** Whether Class declared a family that validation excluded. */
 	bool IsExcludedFamilyClass(const UClass* Class);
@@ -75,10 +102,10 @@ namespace UE::BlueprintReferences::Private
 	/** How many class walks have built the state; for tests. */
 	int32 EntryFamilyWalkCount();
 
-	/** Logs a warning for each current problem not yet logged, rebuilding the state first if it is dirty. Only the module calls this; queries never log. */
+	/** Logs each current problem not yet logged, rebuilding the state first if it is dirty. Only the module calls this; queries never log. */
 	void LogCurrentEntryFamilyProblems();
 
-	/** Logs a warning per problem that has not been logged before. */
+	/** Logs each problem that has not been logged before: a warning, or a plain log line for an inherited family. */
 	void LogEntryFamilyProblems(TConstArrayView<FEntryFamilyProblem> Problems);
 
 	/** How many distinct problems have been logged; for tests. */

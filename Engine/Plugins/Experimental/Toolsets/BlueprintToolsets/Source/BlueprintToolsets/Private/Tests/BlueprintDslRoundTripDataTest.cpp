@@ -86,17 +86,17 @@ void FBlueprintDslRoundTripDataSpec::Define()
 			{ TEXT("a hoisted pure bind reused twice"), TEXT(
 				"(event `DslHoist`\n"
 				"  (bind _returnvalue (`KismetMathLibrary.MakeVector` 1.0 2.0 3.0))\n"
-				"  (`self.SetActorLocation` _returnvalue)\n"
-				"  (`self.SetActorLocation` _returnvalue))\n"), true, {}, {}, EntryScope(TEXT("DslHoist")) },
+				"  (`self.K2_SetActorLocation` _returnvalue)\n"
+				"  (`self.K2_SetActorLocation` _returnvalue))\n"), true, {}, {}, EntryScope(TEXT("DslHoist")) },
 
 			{ TEXT("colliding hoist names suffixed through the core uniquify rule"), TEXT(
 				"(event `DslHoistTwo`\n"
 				"  (bind _returnvalue (`KismetMathLibrary.MakeVector` 1.0 2.0 3.0))\n"
 				"  (bind _returnvalue_2 (`KismetMathLibrary.MakeVector` 4.0 5.0 6.0))\n"
-				"  (`self.SetActorLocation` _returnvalue)\n"
-				"  (`self.SetActorLocation` _returnvalue)\n"
-				"  (`self.SetActorLocation` _returnvalue_2)\n"
-				"  (`self.SetActorLocation` _returnvalue_2))\n"), true, {}, {}, EntryScope(TEXT("DslHoistTwo")) },
+				"  (`self.K2_SetActorLocation` _returnvalue)\n"
+				"  (`self.K2_SetActorLocation` _returnvalue)\n"
+				"  (`self.K2_SetActorLocation` _returnvalue_2)\n"
+				"  (`self.K2_SetActorLocation` _returnvalue_2))\n"), true, {}, {}, EntryScope(TEXT("DslHoistTwo")) },
 
 			// Sibling continuations share a binding scope, so temporary names must be unique.
 			{ TEXT("temporary names kept unique across sibling continuations"), TEXT(
@@ -104,29 +104,29 @@ void FBlueprintDslRoundTripDataSpec::Define()
 				"  (`|ExecutionSequence`\n"
 				"    (:`then_0`\n"
 				"      (bind rv (`self.DslBounds`))\n"
-				"      (`self.SetActorLocation` rv))\n"
+				"      (`self.K2_SetActorLocation` rv))\n"
 				"    (:`then_1`\n"
 				"      (bind rv2 (`self.DslBounds`))\n"
-				"      (`self.SetActorLocation` rv2))))\n"), true, WithBounds, {}, EntryScope(TEXT("DslSiblingTmp")), TEXT(
+				"      (`self.K2_SetActorLocation` rv2))))\n"), true, WithBounds, {}, EntryScope(TEXT("DslSiblingTmp")), TEXT(
 				"(event `DslSiblingTmp`\n"
 				"  (`|ExecutionSequence`\n"
 				"    (:`then_0`\n"
 				"      (bind _origin (`self.DslBounds`))\n"
-				"      (`self.SetActorLocation` _origin))\n"
+				"      (`self.K2_SetActorLocation` _origin))\n"
 				"    (:`then_1`\n"
 				"      (bind _origin_2 (`self.DslBounds`))\n"
-				"      (`self.SetActorLocation` _origin_2))))\n") },
+				"      (`self.K2_SetActorLocation` _origin_2))))\n") },
 
 			// A shared pure value reading a statement's output binds once, after that statement.
 			{ TEXT("a shared pure value reading an impure output binds once"), TEXT(
 				"(event `DslTainted`\n"
 				"  (bind rv (`self.DslBounds`))\n"
-				"  (bind len (`KismetMathLibrary.VectorLength` rv))\n"
+				"  (bind len (`KismetMathLibrary.VSize` rv))\n"
 				"  (`self.SetActorTickInterval` len)\n"
 				"  (`self.SetActorTickInterval` len))\n"), true, WithBounds, {}, EntryScope(TEXT("DslTainted")), TEXT(
 				"(event `DslTainted`\n"
 				"  (bind _origin (`self.DslBounds`))\n"
-				"  (bind _returnvalue (`KismetMathLibrary.VectorLength` _origin))\n"
+				"  (bind _returnvalue (`KismetMathLibrary.VSize` _origin))\n"
 				"  (`self.SetActorTickInterval` _returnvalue)\n"
 				"  (`self.SetActorTickInterval` _returnvalue))\n") },
 
@@ -134,14 +134,14 @@ void FBlueprintDslRoundTripDataSpec::Define()
 			{ TEXT("a pure value reading an impure output once stays inline"), TEXT(
 				"(event `DslTaintedOnce`\n"
 				"  (bind _origin (`self.DslBounds`))\n"
-				"  (`self.SetActorTickInterval` (`KismetMathLibrary.VectorLength` _origin))\n"
+				"  (`self.SetActorTickInterval` (`KismetMathLibrary.VSize` _origin))\n"
 				"  (`self.SetActorTickInterval` 1.0))\n"), true, WithBounds, {}, EntryScope(TEXT("DslTaintedOnce")) },
 
 			// Both branch arms read the value, so it binds before the branch where both can see it.
 			{ TEXT("a shared pure value read by both branch arms binds before the branch"), TEXT(
 				"(event `DslTaintedArms`\n"
 				"  (bind _origin (`self.DslBounds`))\n"
-				"  (bind _returnvalue (`KismetMathLibrary.VectorLength` _origin))\n"
+				"  (bind _returnvalue (`KismetMathLibrary.VSize` _origin))\n"
 				"  (if (`KismetMathLibrary.RandomBool`)\n"
 				"    (`self.SetActorTickInterval` _returnvalue)\n"
 				"    (else\n"
@@ -151,7 +151,7 @@ void FBlueprintDslRoundTripDataSpec::Define()
 			{ TEXT("a shared pure value reading a loop index binds in the body"), TEXT(
 				"(event `DslTaintedLoop`\n"
 				"  (for _index (range 5)\n"
-				"    (bind _returnvalue (`KismetStringLibrary.ToString(Integer)` _index))\n"
+				"    (bind _returnvalue (`KismetStringLibrary.Conv_IntToString` _index))\n"
 				"    (`KismetSystemLibrary.PrintString` _returnvalue)\n"
 				"    (`KismetSystemLibrary.PrintString` _returnvalue)))\n"), true, {}, {}, EntryScope(TEXT("DslTaintedLoop")) },
 
@@ -159,29 +159,29 @@ void FBlueprintDslRoundTripDataSpec::Define()
 			{ TEXT("two outputs of a pure node reading an impure output bind together"), TEXT(
 				"(event `DslTaintedGrouped`\n"
 				"  (bind _origin (`self.DslBounds`))\n"
-				"  (bind (_remainder _returnvalue) (`KismetMathLibrary.Division(WholeandRemainder)` (`KismetMathLibrary.VectorLength` _origin) 2.0))\n"
+				"  (bind (_remainder _returnvalue) (`KismetMathLibrary.FMod` (`KismetMathLibrary.VSize` _origin) 2.0))\n"
 				"  (`self.SetActorTickInterval` _remainder)\n"
-				"  (`self.SetActorTickInterval` (`KismetMathLibrary.ToFloat(Integer)` _returnvalue)))\n"), true, WithBounds, {}, EntryScope(TEXT("DslTaintedGrouped")) },
+				"  (`self.SetActorTickInterval` (`KismetMathLibrary.Conv_IntToDouble` _returnvalue)))\n"), true, WithBounds, {}, EntryScope(TEXT("DslTaintedGrouped")) },
 
 			// One non-first output read once stays inline under its selector.
 			{ TEXT("a single non-first output of a pure node reading an impure output stays inline"), TEXT(
 				"(event `DslTaintedSelect`\n"
 				"  (bind _origin (`self.DslBounds`))\n"
-				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.ToString(Integer)` (`.ReturnValue` (`KismetMathLibrary.Division(WholeandRemainder)` (`KismetMathLibrary.VectorLength` _origin) 2.0)))))\n"),
+				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_IntToString` (`.ReturnValue` (`KismetMathLibrary.FMod` (`KismetMathLibrary.VSize` _origin) 2.0)))))\n"),
 				true, WithBounds, {}, EntryScope(TEXT("DslTaintedSelect")) },
 
 			// Two pins of one call read the value; one node must feed both, or a random value would differ.
 			{ TEXT("a shared pure value read by two pins of one call binds once"), TEXT(
 				"(event `DslTaintedPins`\n"
 				"  (bind _origin (`self.DslBounds`))\n"
-				"  (bind _returnvalue (* (`KismetMathLibrary.VectorLength` _origin) (`KismetMathLibrary.RandomFloat`)))\n"
-				"  (`self.SetActorLocation` (`KismetMathLibrary.MakeVector` _returnvalue _returnvalue)))\n"), true, WithBounds, {}, EntryScope(TEXT("DslTaintedPins")) },
+				"  (bind _returnvalue (* (`KismetMathLibrary.VSize` _origin) (`KismetMathLibrary.RandomFloat`)))\n"
+				"  (`self.K2_SetActorLocation` (`KismetMathLibrary.MakeVector` _returnvalue _returnvalue)))\n"), true, WithBounds, {}, EntryScope(TEXT("DslTaintedPins")) },
 
 			// A read in the then arm and another after the branch bind before the branch.
 			{ TEXT("a shared pure value read in a branch arm and after it binds before the branch"), TEXT(
 				"(event `DslTaintedJoin`\n"
 				"  (bind _origin (`self.DslBounds`))\n"
-				"  (bind _returnvalue (`KismetMathLibrary.VectorLength` _origin))\n"
+				"  (bind _returnvalue (`KismetMathLibrary.VSize` _origin))\n"
 				"  (if (`KismetMathLibrary.RandomBool`)\n"
 				"    (`self.SetActorTickInterval` _returnvalue))\n"
 				"  (`self.SetActorTickInterval` _returnvalue))\n"), true, WithBounds, {}, EntryScope(TEXT("DslTaintedJoin")) },
@@ -190,7 +190,7 @@ void FBlueprintDslRoundTripDataSpec::Define()
 			{ TEXT("a shared pure value read by an elif condition and the else arm binds before the branch"), TEXT(
 				"(event `DslTaintedElif`\n"
 				"  (bind _origin (`self.DslBounds`))\n"
-				"  (bind _returnvalue (`KismetMathLibrary.VectorLength` _origin))\n"
+				"  (bind _returnvalue (`KismetMathLibrary.VSize` _origin))\n"
 				"  (if (`KismetMathLibrary.RandomBool`)\n"
 				"    (`KismetSystemLibrary.PrintString` \"a\")\n"
 				"    (elif (> _returnvalue 1.0)\n"
@@ -202,7 +202,7 @@ void FBlueprintDslRoundTripDataSpec::Define()
 			{ TEXT("a shared pure value read in a loop body binds before the loop"), TEXT(
 				"(event `DslTaintedOuterLoop`\n"
 				"  (bind _origin (`self.DslBounds`))\n"
-				"  (bind _returnvalue (`KismetMathLibrary.VectorLength` _origin))\n"
+				"  (bind _returnvalue (`KismetMathLibrary.VSize` _origin))\n"
 				"  (for _ (range 5)\n"
 				"    (`self.SetActorTickInterval` _returnvalue)\n"
 				"    (`self.SetActorTickInterval` _returnvalue)))\n"), true, WithBounds, {}, EntryScope(TEXT("DslTaintedOuterLoop")) },
@@ -213,7 +213,7 @@ void FBlueprintDslRoundTripDataSpec::Define()
 				"  (`|ExecutionSequence`\n"
 				"    (:`then_0`\n"
 				"      (bind _origin (`self.DslBounds`))\n"
-				"      (bind _returnvalue (`KismetMathLibrary.VectorLength` _origin))\n"
+				"      (bind _returnvalue (`KismetMathLibrary.VSize` _origin))\n"
 				"      (`self.SetActorTickInterval` _returnvalue)\n"
 				"      (`self.SetActorTickInterval` _returnvalue))\n"
 				"    (:`then_1`\n"
@@ -224,7 +224,7 @@ void FBlueprintDslRoundTripDataSpec::Define()
 			{ TEXT("nested shared pure values reading an impure output bind once each"), TEXT(
 				"(event `DslTaintedNested`\n"
 				"  (bind _origin (`self.DslBounds`))\n"
-				"  (bind _returnvalue (`KismetMathLibrary.VectorLength` _origin))\n"
+				"  (bind _returnvalue (`KismetMathLibrary.VSize` _origin))\n"
 				"  (bind _returnvalue_2 (* _returnvalue 2.0))\n"
 				"  (`self.SetActorTickInterval` _returnvalue_2)\n"
 				"  (bind _returnvalue_3 (+ _returnvalue 1.0))\n"
@@ -236,22 +236,22 @@ void FBlueprintDslRoundTripDataSpec::Define()
 			{ TEXT("a grouped bind over a multi-output statement"), TEXT(
 				"(event `DslGroupedBind`\n"
 				"  (bind (_origin _boxextent) (`self.DslBounds`))\n"
-				"  (`self.SetActorLocation` _boxextent))\n"), true, WithBounds, {}, EntryScope(TEXT("DslGroupedBind")) },
+				"  (`self.K2_SetActorLocation` _boxextent))\n"), true, WithBounds, {}, EntryScope(TEXT("DslGroupedBind")) },
 
 			// Output selection. A selected non-first output reads back as a grouped bind, named from the pins.
 			{ TEXT("a non-first output selected by pin name"), TEXT(
 				"(event `DslPinSelect`\n"
-				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.ToString(Integer)` (`.ReturnValue` (`KismetMathLibrary.FMod` 5.0 2.0)))))\n"), true, {}, {},
+				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_IntToString` (`.ReturnValue` (`KismetMathLibrary.FMod` 5.0 2.0)))))\n"), true, {}, {},
 				EntryScope(TEXT("DslPinSelect")), TEXT(
 				"(event `DslPinSelect`\n"
-				"  (bind (_remainder _returnvalue) (`KismetMathLibrary.Division(WholeandRemainder)` 5.0 2.0))\n"
-				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.ToString(Integer)` _returnvalue)))\n") },
+				"  (bind (_remainder _returnvalue) (`KismetMathLibrary.FMod` 5.0 2.0))\n"
+				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_IntToString` _returnvalue)))\n") },
 
 			{ TEXT("a first-output selection canonicalized to the plain call"), TEXT(
 				"(event `DslPinSelectFirst`\n"
 				"  (`self.SetActorTickInterval` (`.Remainder` (`KismetMathLibrary.FMod` 5.0 2.0))))\n"), true, {}, {}, EntryScope(TEXT("DslPinSelectFirst")), TEXT(
 				"(event `DslPinSelectFirst`\n"
-				"  (`self.SetActorTickInterval` (`KismetMathLibrary.Division(WholeandRemainder)` 5.0 2.0)))\n") },
+				"  (`self.SetActorTickInterval` (`KismetMathLibrary.FMod` 5.0 2.0)))\n") },
 
 			{ TEXT("a break chain canonicalized to the component sugar"), TEXT(
 				"(event `DslBreakChain`\n"
@@ -265,7 +265,7 @@ void FBlueprintDslRoundTripDataSpec::Define()
 			{ TEXT("modulo and component access as sugar"), TEXT(
 				"(event `DslSugar`\n"
 				"  (set `self.DslChoice` (mod (`self.DslChoice`) 3))\n"
-				"  (`self.SetActorTickInterval` (mod (.x (`self.GetActorLocation`)) 2.0)))\n"), true,
+				"  (`self.SetActorTickInterval` (mod (.x (`self.K2_GetActorLocation`)) 2.0)))\n"), true,
 				[](UBlueprint& Blueprint) { AddChoiceVariable(Blueprint); },
 				[](FAutomationTestBase& Test, const FCaseResult& Result)
 				{
@@ -397,7 +397,7 @@ void FBlueprintDslRoundTripDataSpec::Define()
 			// A comparison's tolerance is an input past its operands, named like a call's pin.
 			{ TEXT("a vector comparison with its tolerance"), TEXT(
 				"(event `DslTolerance`\n"
-				"  (if (== (`self.GetActorLocation`) (1.0 2.0 3.0) :`ErrorTolerance` 0.5)\n"
+				"  (if (== (`self.K2_GetActorLocation`) (1.0 2.0 3.0) :`ErrorTolerance` 0.5)\n"
 				"    (`KismetSystemLibrary.PrintString` \"near\")))\n"), true, {}, {},
 				EntryScope(TEXT("DslTolerance")) },
 
@@ -417,8 +417,8 @@ void FBlueprintDslRoundTripDataSpec::Define()
 			 *  rotator and a color are struct forms with their default fields omitted. */
 			{ TEXT("struct defaults spelled as value forms"), TEXT(
 				"(event `DslStructValues`\n"
-				"  (`self.SetActorLocation` (1.0 2.0 3.0))\n"
-				"  (`self.SetActorRotation` (struct :`Yaw` 90.0))\n"
+				"  (`self.K2_SetActorLocation` (1.0 2.0 3.0))\n"
+				"  (`self.K2_SetActorRotation` (struct :`Yaw` 90.0))\n"
 				"  (`KismetSystemLibrary.PrintString` \"hi\" true true (struct :`R` 1.0 :`G` 0.5 :`A` 1.0)))\n"), true, {},
 				[](FAutomationTestBase& Test, const FCaseResult& Result)
 				{
@@ -460,33 +460,33 @@ void FBlueprintDslRoundTripDataSpec::Define()
 			{ TEXT("terse tuple and struct forms canonicalized"), TEXT(
 				"(event `DslTerseForms`\n"
 				"  (bind _returnvalue (`KismetMathLibrary.MakeTransform` (1 2.5 3) (struct :Pitch 10 :Yaw 20 :Roll 30) (1 1 1)))\n"
-				"  (`self.SetActorTransform` _returnvalue)\n"
-				"  (`self.SetActorTransform` _returnvalue))\n"), true, {}, {}, EntryScope(TEXT("DslTerseForms")), TEXT(
+				"  (`self.K2_SetActorTransform` _returnvalue)\n"
+				"  (`self.K2_SetActorTransform` _returnvalue))\n"), true, {}, {}, EntryScope(TEXT("DslTerseForms")), TEXT(
 				"(event `DslTerseForms`\n"
 				"  (bind _returnvalue (`KismetMathLibrary.MakeTransform` (1.0 2.5 3.0) (struct :`Roll` 30.0 :`Pitch` 10.0 :`Yaw` 20.0)))\n"
-				"  (`self.SetActorTransform` _returnvalue)\n"
-				"  (`self.SetActorTransform` _returnvalue))\n") },
+				"  (`self.K2_SetActorTransform` _returnvalue)\n"
+				"  (`self.K2_SetActorTransform` _returnvalue))\n") },
 
 			{ TEXT("a struct form on a vector pin canonicalized to the tuple"), TEXT(
 				"(event `DslStructAsTuple`\n"
-				"  (`self.SetActorLocation` (struct :`X` 1 :`Y` 2.5 :`Z` 3)))\n"), true, {}, {}, EntryScope(TEXT("DslStructAsTuple")), TEXT(
+				"  (`self.K2_SetActorLocation` (struct :`X` 1 :`Y` 2.5 :`Z` 3)))\n"), true, {}, {}, EntryScope(TEXT("DslStructAsTuple")), TEXT(
 				"(event `DslStructAsTuple`\n"
-				"  (`self.SetActorLocation` (1.0 2.5 3.0)))\n") },
+				"  (`self.K2_SetActorLocation` (1.0 2.5 3.0)))\n") },
 
 			// The leading tuple arrives before the other operand gives its wildcard pin a type.
 			{ TEXT("a value form on a wildcard operand waiting for the other operand"), TEXT(
 				"(event `DslWildcardTuple`\n"
 				"  (bind _v (`KismetMathLibrary.MakeVector` 1.0 2.0 3.0))\n"
-				"  (`self.SetActorLocation` (+ (4.0 5.0 6.0) _v)))\n"), true, {}, {}, EntryScope(TEXT("DslWildcardTuple")), TEXT(
+				"  (`self.K2_SetActorLocation` (+ (4.0 5.0 6.0) _v)))\n"), true, {}, {}, EntryScope(TEXT("DslWildcardTuple")), TEXT(
 				"(event `DslWildcardTuple`\n"
-				"  (`self.SetActorLocation` (+ (4.0 5.0 6.0) (`KismetMathLibrary.MakeVector` 1.0 2.0 3.0))))\n") },
+				"  (`self.K2_SetActorLocation` (+ (4.0 5.0 6.0) (`KismetMathLibrary.MakeVector` 1.0 2.0 3.0))))\n") },
 
 			/** K2 refuses a default on a by-ref pin. A value form there splits the pin and fills the
 			 *  members once the node's other arguments are wired, since the split shifts the pins
 			 *  after it; the read collapses each split back into the same value form. */
 			{ TEXT("a value form on a by-ref struct pin"), TEXT(
 				"(event `DslByRef`\n"
-				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.ToString(Rotator)` (`KismetMathLibrary.ToRotator(Quat)` (`KismetMathLibrary.Slerp(Quat)` (0.0 0.0 0.0 1.0) (0.0 0.0 1.0 0.0) 0.5)))))\n"), true, {},
+				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_RotatorToString` (`KismetMathLibrary.Quat_Rotator` (`KismetMathLibrary.Quat_Slerp` (0.0 0.0 0.0 1.0) (0.0 0.0 1.0 0.0) 0.5)))))\n"), true, {},
 				[](FAutomationTestBase& Test, const FCaseResult& Result)
 				{
 					for (UEdGraphNode* Node : PageNodes(*Result.Asset))
@@ -508,7 +508,7 @@ void FBlueprintDslRoundTripDataSpec::Define()
 			 *  that overload, so the DSL reads back without an added conversion. */
 			{ TEXT("a struct divided by a float through an explicit operand conversion"), TEXT(
 				"(event `DslPairOverload`\n"
-				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.ToString(Vector2d)` (/ (`KismetMathLibrary.ToVector2D(IntPoint)` (`self.DslPoint`)) (`KismetMathLibrary.ToFloat(Integer)` 3)))))\n"), true,
+				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_Vector2dToString` (/ (`KismetMathLibrary.Conv_IntPointToVector2D` (`self.DslPoint`)) (`KismetMathLibrary.Conv_IntToDouble` 3)))))\n"), true,
 				[](UBlueprint& Blueprint) { AddVariable(Blueprint, TEXT("DslPoint"), StructType(TBaseStructure<FIntPoint>::Get())); },
 				[](FAutomationTestBase& Test, const FCaseResult& Result)
 				{
@@ -519,11 +519,10 @@ void FBlueprintDslRoundTripDataSpec::Define()
 				},
 				EntryScope(TEXT("DslPairOverload")) },
 
-			/** Setting Class reshapes this node before the remaining positional values are applied.
-			 *  The transform is a by-ref pin, which K2 only accepts wired. */
+			// Setting the class retypes this call's output before the remaining positional values are applied.
 			{ TEXT("literals baked through a class-dependent pin reshape"), TEXT(
 				"(event `DslClassReshape`\n"
-				"  (`self.AddComponentByClass` \"/Script/Engine.SceneComponent\" true (`KismetMathLibrary.MakeTransform` (1.0 2.0 3.0))))\n"), true, {}, {},
+				"  (`GameplayStatics.GetAllActorsOfClassWithTag` \"/Script/Engine.Pawn\" \"DslTag\"))\n"), true, {}, {},
 				EntryScope(TEXT("DslClassReshape")) },
 
 			// Struct verbs.
@@ -557,8 +556,8 @@ void FBlueprintDslRoundTripDataSpec::Define()
 			{ TEXT("a struct broken with the break verb"), TEXT(
 				"(event `DslBreakStruct`\n"
 				"  (bind (_min _max) (break `Box` (`KismetMathLibrary.MakeBox` (1.0 2.0 3.0) (4.0 5.0 6.0))))\n"
-				"  (`self.SetActorLocation` _min)\n"
-				"  (`self.SetActorLocation` _max))\n"), true, {},
+				"  (`self.K2_SetActorLocation` _min)\n"
+				"  (`self.K2_SetActorLocation` _max))\n"), true, {},
 				[](FAutomationTestBase& Test, const FCaseResult& Result)
 				{
 					UK2Node_BreakStruct* BreakNode = SoleNode<UK2Node_BreakStruct>(Test, *Result.Asset);
@@ -610,7 +609,7 @@ void FBlueprintDslRoundTripDataSpec::Define()
 
 			{ TEXT("a class cast spelled with the castclass verb"), TEXT(
 				"(event `DslClassCast`\n"
-				"  (castclass `Pawn` (`GameplayStatics.GetClass` self)))\n"), true, {},
+				"  (castclass `Pawn` (`GameplayStatics.GetObjectClass` self)))\n"), true, {},
 				[](FAutomationTestBase& Test, const FCaseResult& Result)
 				{
 					UK2Node_ClassDynamicCast* CastNode = SoleNode<UK2Node_ClassDynamicCast>(Test, *Result.Asset);
@@ -624,7 +623,7 @@ void FBlueprintDslRoundTripDataSpec::Define()
 				"(event `DslEnumCast`\n"
 				"  (switch `EEndPlayReason` (cast `EEndPlayReason` 1)\n"
 				"    (:`Destroyed`\n"
-				"      (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.ToString(Byte)` (enumliteral `EEndPlayReason` \"Destroyed\"))))))\n"), true, {},
+				"      (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_ByteToString` (enumliteral `EEndPlayReason` \"Destroyed\"))))))\n"), true, {},
 				[](FAutomationTestBase& Test, const FCaseResult& Result)
 				{
 					UK2Node_CastByteToEnum* CastNode = SoleNode<UK2Node_CastByteToEnum>(Test, *Result.Asset);
@@ -648,7 +647,7 @@ void FBlueprintDslRoundTripDataSpec::Define()
 			 *  pin stays argument-free, and a selector reveals the output it names. */
 			{ TEXT("class defaults read through the defaults verb"), TEXT(
 				"(event `DslDefaults`\n"
-				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.ToString(Boolean)` (`.bHidden` (defaults `Actor`)))))\n"), true, {},
+				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_BoolToString` (`.bHidden` (defaults `Actor`)))))\n"), true, {},
 				[](FAutomationTestBase& Test, const FCaseResult& Result)
 				{
 					UK2Node_GetClassDefaults* DefaultsNode = SoleNode<UK2Node_GetClassDefaults>(Test, *Result.Asset);
@@ -665,7 +664,7 @@ void FBlueprintDslRoundTripDataSpec::Define()
 			// A wired class pin rides as the defaults verb's single argument; the head keeps the type.
 			{ TEXT("class defaults with a wired class pin"), TEXT(
 				"(event `DslWiredDefaults`\n"
-				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.ToString(Boolean)` (`.bUseControllerRotationPitch` (defaults `Pawn` (castclass `Pawn` (`GameplayStatics.GetClass` self)))))))\n"), true, {},
+				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_BoolToString` (`.bUseControllerRotationPitch` (defaults `Pawn` (castclass `Pawn` (`GameplayStatics.GetObjectClass` self)))))))\n"), true, {},
 				[](FAutomationTestBase& Test, const FCaseResult& Result)
 				{
 					UK2Node_GetClassDefaults* DefaultsNode = SoleNode<UK2Node_GetClassDefaults>(Test, *Result.Asset);
@@ -675,8 +674,8 @@ void FBlueprintDslRoundTripDataSpec::Define()
 				// The class-pin source is hoisted even though only the defaults node reads it.
 				EntryScope(TEXT("DslWiredDefaults")), TEXT(
 				"(event `DslWiredDefaults`\n"
-				"  (bind _aspawn (castclass `Pawn` (`GameplayStatics.GetClass` self)))\n"
-				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.ToString(Boolean)` (`.bUseControllerRotationPitch` (defaults `Pawn` _aspawn)))))\n") },
+				"  (bind _aspawn (castclass `Pawn` (`GameplayStatics.GetObjectClass` self)))\n"
+				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_BoolToString` (`.bUseControllerRotationPitch` (defaults `Pawn` _aspawn)))))\n") },
 
 			// A subsystem getter spells its class reference; no action registry is consulted.
 			{ TEXT("a subsystem read through its class reference"), TEXT(
@@ -802,7 +801,7 @@ void FBlueprintDslRoundTripDataSpec::Define()
 				EntryScope(TEXT("DslSelectClass")) },
 			{ TEXT("a select over vector values typed by :!type"), TEXT(
 				"(event `DslSelectVector`\n"
-				"  (if (> (`KismetMathLibrary.VectorLength` (select `bool` (`KismetMathLibrary.RandomBool`) :`false` (1.0 2.0 3.0) :`true` (4.0 5.0 6.0) :!type \"Vector Structure\")) 1.0)\n"
+				"  (if (> (`KismetMathLibrary.VSize` (select `bool` (`KismetMathLibrary.RandomBool`) :`false` (1.0 2.0 3.0) :`true` (4.0 5.0 6.0) :!type \"Vector Structure\")) 1.0)\n"
 				"    (`KismetSystemLibrary.PrintString` \"far\")))\n"), true, {}, {},
 				EntryScope(TEXT("DslSelectVector")) },
 
@@ -884,7 +883,7 @@ void FBlueprintDslRoundTripDataSpec::Define()
 			// A third operand grows the array node past its two default pins.
 			{ TEXT("a make array grown for surplus positional operands"), TEXT(
 				"(event `DslArrayGrowth`\n"
-				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.ToString(Integer)` (`KismetArrayLibrary.Length` (`|MakeArray` (`self.GetOwner`) (`self.GetOwner`) (`self.GetOwner`))))))\n"), true, {},
+				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_IntToString` (`KismetArrayLibrary.Array_Length` (`|MakeArray` (`self.GetOwner`) (`self.GetOwner`) (`self.GetOwner`))))))\n"), true, {},
 				[](FAutomationTestBase& Test, const FCaseResult& Result)
 				{
 					UK2Node_MakeArray* MakeArray = SoleNode<UK2Node_MakeArray>(Test, *Result.Asset);
@@ -897,28 +896,28 @@ void FBlueprintDslRoundTripDataSpec::Define()
 			 *  (a quoted literal is a String); only a type no literal spells needs :!type. */
 			{ TEXT("a literal-only make array typed by its literals"), TEXT(
 				"(event `DslLiteralArray`\n"
-				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.ToString(Integer)` (`KismetArrayLibrary.Length` (`|MakeArray` \"k\" :!type \"String\")))))\n"), true, {}, {},
+				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_IntToString` (`KismetArrayLibrary.Array_Length` (`|MakeArray` \"k\" :!type \"String\")))))\n"), true, {}, {},
 				EntryScope(TEXT("DslLiteralArray")), TEXT(
 				"(event `DslLiteralArray`\n"
-				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.ToString(Integer)` (`KismetArrayLibrary.Length` (`|MakeArray` \"k\")))))\n") },
+				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_IntToString` (`KismetArrayLibrary.Array_Length` (`|MakeArray` \"k\")))))\n") },
 
 			{ TEXT("a literal-only make array of a type no literal spells"), TEXT(
 				"(event `DslNameArray`\n"
-				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.ToString(Integer)` (`KismetArrayLibrary.Length` (`|MakeArray` \"k\" :!type \"Name\")))))\n"), true, {}, {},
+				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_IntToString` (`KismetArrayLibrary.Array_Length` (`|MakeArray` \"k\" :!type \"Name\")))))\n"), true, {}, {},
 				EntryScope(TEXT("DslNameArray")) },
 
 			/** A Transform spells MakeTransform's parameters, so the members it omits are the ones at
-			 *  the identity's values. The node's display name "Add Component by Class" spells the call. */
+			 *  the identity's values. */
 			{ TEXT("a value form on a Transform pin"), TEXT(
 				"(event `DslTransform`\n"
-				"  (`self.AddComponentbyClass` \"/Script/Engine.SceneComponent\" true (struct :`Location` (1.0 2.0 3.0))))\n"), true, {}, {},
+				"  (`self.K2_SetActorTransform` (struct :`Location` (1.0 2.0 3.0))))\n"), true, {}, {},
 				EntryScope(TEXT("DslTransform")) },
 
 			/** A native by-ref struct pin (UPARAM(ref)) refuses a default, so a value form lands on its
 			 *  split members. A vector's members are its components in order. */
 			{ TEXT("a tuple on a by-ref Vector pin"), TEXT(
 				"(event `DslByRefVector`\n"
-				"  (`KismetMathLibrary.NormalizeInPlace(Vector)` (1.0 2.0 3.0)))\n"), true, {},
+				"  (`KismetMathLibrary.Vector_Normalize` (1.0 2.0 3.0)))\n"), true, {},
 				[](FAutomationTestBase& Test, const FCaseResult& Result)
 				{
 					UK2Node_CallFunction* Call = SoleNode<UK2Node_CallFunction>(Test, *Result.Asset);
@@ -978,10 +977,10 @@ void FBlueprintDslRoundTripDataSpec::Define()
 			{ TEXT("a cross-entry parameter read"), TEXT(
 				"(event `DslOnStop`\n"
 				"  (params (Hit :type \"Vector Structure\"))\n"
-				"  (`self.SetActorLocation` Hit))\n"
+				"  (`self.K2_SetActorLocation` Hit))\n"
 				"\n"
 				"(event `DslBoo`\n"
-				"  (`self.SetActorLocation` (stale `DslOnStop` Hit)))\n"), true, WithStopEvent, {}, GraphScope() },
+				"  (`self.K2_SetActorLocation` (stale `DslOnStop` Hit)))\n"), true, WithStopEvent, {}, GraphScope() },
 
 			{ TEXT("a stale reference in condition position"), TEXT(
 				"(event `DslOnStop`\n"
@@ -997,12 +996,12 @@ void FBlueprintDslRoundTripDataSpec::Define()
 				"  (bind _origin (`self.DslBounds`)))\n"
 				"\n"
 				"(event `DslReader`\n"
-				"  (`self.SetActorLocation` (stale `DslProducer` _origin)))\n"), true, WholeGraphWithBounds, {}, GraphScope() },
+				"  (`self.K2_SetActorLocation` (stale `DslProducer` _origin)))\n"), true, WholeGraphWithBounds, {}, GraphScope() },
 
 			{ TEXT("an entry-local forward read across sibling arms"), TEXT(
 				"(event `DslForward`\n"
 				"  (if true\n"
-				"    (`self.SetActorLocation` (stale _origin))\n"
+				"    (`self.K2_SetActorLocation` (stale _origin))\n"
 				"    (else\n"
 				"      (bind _origin (`self.DslBounds`)))))\n"), true, WithBounds, {}, EntryScope(TEXT("DslForward")) },
 		};
@@ -1014,11 +1013,11 @@ void FBlueprintDslRoundTripDataSpec::Define()
 				"  (`KismetSystemLibrary.PrintString` \"x\" :!type \"String\"))\n"), BlueprintDsl::ErrorCodes::TypeMetaNotApplicable, TEXT("cannot carry"), {}, EntryScope(TEXT("DslBadTypeMeta")) },
 			{ TEXT(":!valuetype on an array"), TEXT(
 				"(event `DslBadValueType`\n"
-				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.ToString(Integer)` (`KismetArrayLibrary.Length` (`|MakeArray` 1 2 :!valuetype \"Integer\")))))\n"),
+				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_IntToString` (`KismetArrayLibrary.Array_Length` (`|MakeArray` 1 2 :!valuetype \"Integer\")))))\n"),
 				BlueprintDsl::ErrorCodes::TypeMetaNotApplicable, TEXT("applies only to Make Map"), {}, EntryScope(TEXT("DslBadValueType")) },
 			{ TEXT(":!type naming no type"), TEXT(
 				"(event `DslBadTypeName`\n"
-				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.ToString(Integer)` (`KismetArrayLibrary.Length` (`|MakeArray` 1 2 :!type \"NoSuchType Object Reference\")))))\n"),
+				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_IntToString` (`KismetArrayLibrary.Array_Length` (`|MakeArray` 1 2 :!type \"NoSuchType Object Reference\")))))\n"),
 				BlueprintDsl::ErrorCodes::TypeMetaNotApplicable, TEXT("names no pin type"), {}, EntryScope(TEXT("DslBadTypeName")) },
 			{ TEXT(":!valuetype on a select"), TEXT(
 				"(event `DslBadSelectMeta`\n"
@@ -1083,7 +1082,7 @@ void FBlueprintDslRoundTripDataSpec::Define()
 			{ TEXT("a value form as a bind value"), TEXT(
 				"(event `DslBad`\n"
 				"  (bind v (1 2 3))\n"
-				"  (`self.SetActorLocation` v))\n"), BlueprintDsl::ErrorCodes::ValueFormMisplaced, FString(), {}, EntryScope(TEXT("DslBad")) },
+				"  (`self.K2_SetActorLocation` v))\n"), BlueprintDsl::ErrorCodes::ValueFormMisplaced, FString(), {}, EntryScope(TEXT("DslBad")) },
 
 			{ TEXT("a value form on a wildcard pin"), TEXT(
 				"(event `DslBad`\n"
@@ -1092,15 +1091,15 @@ void FBlueprintDslRoundTripDataSpec::Define()
 
 			{ TEXT("a rotator tuple with the wrong arity"), TEXT(
 				"(event `DslBad`\n"
-				"  (`self.SetActorRotation` (10 20 30 40)))\n"), BlueprintDsl::ErrorCodes::PinValueRejected, FString(), {}, EntryScope(TEXT("DslBad")) },
+				"  (`self.K2_SetActorRotation` (10 20 30 40)))\n"), BlueprintDsl::ErrorCodes::PinValueRejected, FString(), {}, EntryScope(TEXT("DslBad")) },
 
 			{ TEXT("a two-element tuple on a vector pin"), TEXT(
 				"(event `DslBad`\n"
-				"  (`self.SetActorLocation` (1 2)))\n"), BlueprintDsl::ErrorCodes::PinValueRejected, FString(), {}, EntryScope(TEXT("DslBad")) },
+				"  (`self.K2_SetActorLocation` (1 2)))\n"), BlueprintDsl::ErrorCodes::PinValueRejected, FString(), {}, EntryScope(TEXT("DslBad")) },
 
 			{ TEXT("a struct form naming a field the struct lacks"), TEXT(
 				"(event `DslBad`\n"
-				"  (`self.SetActorLocation` (struct :`W` 1)))\n"), BlueprintDsl::ErrorCodes::PinValueRejected, FString(), {}, EntryScope(TEXT("DslBad")) },
+				"  (`self.K2_SetActorLocation` (struct :`W` 1)))\n"), BlueprintDsl::ErrorCodes::PinValueRejected, FString(), {}, EntryScope(TEXT("DslBad")) },
 
 			{ TEXT("a tuple on a float pin"), TEXT(
 				"(event `DslBad`\n"
@@ -1183,7 +1182,7 @@ void FBlueprintDslRoundTripDataSpec::Define()
 				"  (`KismetSystemLibrary.PrintString` (select `int` 0 :`0` \"x\")))\n"), BlueprintDsl::ErrorCodes::MalformedCase, TEXT("at least two"), {}, EntryScope(TEXT("DslBad")) },
 			{ TEXT("a select over a type that cannot index"), TEXT(
 				"(event `DslBad`\n"
-				"  (`KismetSystemLibrary.PrintString` (select `float` true :`false` \"a\")))\n"), BlueprintDsl::ErrorCodes::UnresolvedNodeType, TEXT("not a Select index type"), {}, EntryScope(TEXT("DslBad")) },
+				"  (`KismetSystemLibrary.PrintString` (select `float` true :`false` \"a\")))\n"), BlueprintDsl::ErrorCodes::UnresolvedNodeType, TEXT("or an enum"), {}, EntryScope(TEXT("DslBad")) },
 
 			{ TEXT("a not without an operand"), TEXT(
 				"(event `DslBad`\n"
@@ -1198,14 +1197,14 @@ void FBlueprintDslRoundTripDataSpec::Define()
 			// Stale references.
 			{ TEXT("a stale reference to an unknown entry"), TEXT(
 				"(event `DslBad`\n"
-				"  (`self.SetActorLocation` (stale `Nope` _x)))\n"), BlueprintDsl::ErrorCodes::UnknownEntry, TEXT("\"Nope\""), {}, EntryScope(TEXT("DslBad")) },
+				"  (`self.K2_SetActorLocation` (stale `Nope` _x)))\n"), BlueprintDsl::ErrorCodes::UnknownEntry, TEXT("\"Nope\""), {}, EntryScope(TEXT("DslBad")) },
 
 			{ TEXT("a stale reference to a name the entry never bound"), TEXT(
 				"(event `DslFoo`\n"
 				"  (`KismetSystemLibrary.PrintString` \"a\"))\n"
 				"\n"
 				"(event `DslBad`\n"
-				"  (`self.SetActorLocation` (stale `DslFoo` _nope)))\n"), BlueprintDsl::ErrorCodes::StaleUnknownBinding, TEXT("\"_nope\""), WholeGraph, FString() },
+				"  (`self.K2_SetActorLocation` (stale `DslFoo` _nope)))\n"), BlueprintDsl::ErrorCodes::StaleUnknownBinding, TEXT("\"_nope\""), WholeGraph, FString() },
 
 			{ TEXT("a stale reference as a bind value"), TEXT(
 				"(event `DslBad`\n"
@@ -1226,7 +1225,7 @@ void FBlueprintDslRoundTripDataSpec::Define()
 			// An entry outside the scoped write offers only its parameters to stale references.
 			{ TEXT("a stale reference to a non-parameter of an entry outside the scope"), TEXT(
 				"(event `DslBoo`\n"
-				"  (`self.SetActorLocation` (stale `DslKept` _tmp)))\n"), BlueprintDsl::ErrorCodes::StaleEntryOutsideScope, TEXT("\"DslKept\""), WithKeptEvent, EntryScope(TEXT("DslBoo")) },
+				"  (`self.K2_SetActorLocation` (stale `DslKept` _tmp)))\n"), BlueprintDsl::ErrorCodes::StaleEntryOutsideScope, TEXT("\"DslKept\""), WithKeptEvent, EntryScope(TEXT("DslBoo")) },
 
 			/** Every (bind ...) shares the entry's binding table, so this uses loop variables: each
 			 *  loop registers its variable into a loop-scoped copy, while both record into the

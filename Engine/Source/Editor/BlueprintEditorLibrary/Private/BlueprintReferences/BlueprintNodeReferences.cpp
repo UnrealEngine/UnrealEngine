@@ -11,6 +11,7 @@
 #include "Algo/Find.h"
 #include "BlueprintReferences/BlueprintEntryFamilies.h"
 #include "BlueprintReferences/BlueprintPaletteIndex.h"
+#include "BlueprintReferences/BlueprintReferenceGrammar.h"
 #include "BlueprintReferences/BlueprintReferenceNaming.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
@@ -27,6 +28,7 @@
 #include "K2Node_ClassDynamicCast.h"
 #include "K2Node_ClearDelegate.h"
 #include "K2Node_EventNodeInterface.h"
+#include "K2Node_ReferenceIdentityInterface.h"
 #include "K2Node_MakeStruct.h"
 #include "K2Node_Message.h"
 #include "K2Node_RemoveDelegate.h"
@@ -121,13 +123,13 @@ namespace UE::BlueprintReferences::Private
 		{
 			const UBlueprintFieldNodeSpawner* FieldSpawner = Cast<UBlueprintFieldNodeSpawner>(&Spawner);
 			const UObject* Field = FieldSpawner ? FieldSpawner->GetField().ToUObject() : nullptr;
-			return Field ? TypeSpelling(*Field) : FString();
+			return Field ? GetTypeReference(*Field) : FString();
 		}
 
 		FString CastTargetSpelling(const UK2Node_DynamicCast* CastNode)
 		{
 			const UClass* TargetType = CastNode ? CastNode->TargetType.Get() : nullptr;
-			return TargetType ? TypeSpelling(*TargetType->GetAuthoritativeClass()) : FString();
+			return TargetType ? GetTypeReference(*TargetType->GetAuthoritativeClass()) : FString();
 		}
 
 		const FTypeRefRow TypeRefRows[] = {
@@ -136,7 +138,7 @@ namespace UE::BlueprintReferences::Private
 				{
 					const UK2Node_StructOperation& StructOperation = static_cast<const UK2Node_StructOperation&>(Node);
 					return StructOperation.StructType && VerbForNodeClass(*Node.GetClass()) != EReferenceVerb::None
-						? TypeSpelling(*StructOperation.StructType) : FString();
+						? GetTypeReference(*StructOperation.StructType) : FString();
 				},
 				&FieldSpawnerSpelling },
 			{ &UK2Node_DynamicCast::StaticClass,
@@ -152,7 +154,7 @@ namespace UE::BlueprintReferences::Private
 				[](const UEdGraphNode& Node) -> FString
 				{
 					const UEnum* Enum = static_cast<const UK2Node_SwitchEnum&>(Node).GetEnum();
-					return Enum ? TypeSpelling(*Enum) : FString();
+					return Enum ? GetTypeReference(*Enum) : FString();
 				},
 				&FieldSpawnerSpelling },
 			// Typed switches spell their selection type while it is unique to one class; empty keeps the palette path.
@@ -164,28 +166,28 @@ namespace UE::BlueprintReferences::Private
 				[](const UEdGraphNode& Node) -> FString
 				{
 					const UK2Node_CastByteToEnum& ByteCast = static_cast<const UK2Node_CastByteToEnum&>(Node);
-					return ByteCast.Enum && ByteCast.bSafe ? TypeSpelling(*ByteCast.Enum) : FString();
+					return ByteCast.Enum && ByteCast.bSafe ? GetTypeReference(*ByteCast.Enum) : FString();
 				},
 				nullptr },
 			{ &UK2Node_EnumLiteral::StaticClass,
 				[](const UEdGraphNode& Node) -> FString
 				{
 					const UEnum* Enum = static_cast<const UK2Node_EnumLiteral&>(Node).Enum;
-					return Enum ? TypeSpelling(*Enum) : FString();
+					return Enum ? GetTypeReference(*Enum) : FString();
 				},
 				nullptr },
 			{ &UK2Node_GetNumEnumEntries::StaticClass,
 				[](const UEdGraphNode& Node) -> FString
 				{
 					const UEnum* Enum = static_cast<const UK2Node_GetNumEnumEntries&>(Node).Enum;
-					return Enum ? TypeSpelling(*Enum) : FString();
+					return Enum ? GetTypeReference(*Enum) : FString();
 				},
 				nullptr },
 			{ &UK2Node_ForEachElementInEnum::StaticClass,
 				[](const UEdGraphNode& Node) -> FString
 				{
 					const UEnum* Enum = static_cast<const UK2Node_ForEachElementInEnum&>(Node).Enum;
-					return Enum ? TypeSpelling(*Enum) : FString();
+					return Enum ? GetTypeReference(*Enum) : FString();
 				},
 				nullptr },
 			// A configured getter has no class pin, so the class typing its result pin is the identity.
@@ -197,14 +199,14 @@ namespace UE::BlueprintReferences::Private
 						? static_cast<const UK2Node_GetSubsystem&>(Node).GetResultPin() : nullptr;
 					const UClass* Class = Result ? Cast<UClass>(Result->PinType.PinSubCategoryObject.Get()) : nullptr;
 					return Class && Class != USubsystem::StaticClass()
-						? TypeSpelling(*Class->GetAuthoritativeClass()) : FString();
+						? GetTypeReference(*Class->GetAuthoritativeClass()) : FString();
 				},
 				nullptr },
 			{ &UK2Node_GetClassDefaults::StaticClass,
 				[](const UEdGraphNode& Node) -> FString
 				{
 					const UClass* InputClass = static_cast<const UK2Node_GetClassDefaults&>(Node).GetInputClass();
-					return InputClass ? TypeSpelling(*InputClass->GetAuthoritativeClass()) : FString();
+					return InputClass ? GetTypeReference(*InputClass->GetAuthoritativeClass()) : FString();
 				},
 				nullptr },
 		};
@@ -238,7 +240,7 @@ namespace UE::BlueprintReferences::Private
 			}
 			// A member of a class that does not resolve is nothing to spell; reading it as self could bind to a same-named variable of this Blueprint.
 			const UClass* SourceClass = VariableNode.GetVariableSourceClass();
-			return SourceClass ? MemberOwnerSpelling(*SourceClass, &Blueprint) + MemberSeparator + Name : FString();
+			return SourceClass ? MemberOwnerSpelling(*SourceClass, &Blueprint, /*bSelfContext*/ false) + MemberSeparator + Name : FString();
 		}
 
 		bool IsEntryPointNode(const UEdGraphNode& Node)
@@ -269,12 +271,62 @@ namespace UE::BlueprintReferences::Private
 			return MemberReferenceText(*Owner, MemberSpelling(*Declaration), &Blueprint);
 		}
 
+		// Creation builds a dispatcher handler as a custom event with the dispatcher's parameters as output pins and keeps no link to it, so an
+		// event whose pins are a dispatcher's parameters reads back as that dispatcher's handler. When several match, the first wins: the
+		// Blueprint's own class before its parents, each in declaration order. A custom event without pins is a plain custom event, which
+		// creation rebuilds as it is.
+		FString DispatcherHandlerIdentity(const UK2Node_CustomEvent& CustomEvent, const UBlueprint& Blueprint)
+		{
+			const UClass* Scope = Blueprint.SkeletonGeneratedClass ? Blueprint.SkeletonGeneratedClass.Get() : Blueprint.GeneratedClass.Get();
+			if (!Scope || CustomEvent.GetClass() != UK2Node_CustomEvent::StaticClass() || CustomEvent.UserDefinedPins.IsEmpty())
+			{
+				return FString();
+			}
+			const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
+			const FMulticastDelegateProperty* Match = nullptr;
+			for (TFieldIterator<FMulticastDelegateProperty> It(Scope); It; ++It)
+			{
+				const UFunction* Signature = It->SignatureFunction.Get();
+				if (!Signature || !MemberOperationRefusal(**It, *Scope, EReferenceVerb::Add).IsEmpty())
+				{
+					continue;
+				}
+				// The parameters UK2Node_CustomEvent::CreateFromFunction turns into pins.
+				int32 PinIndex = 0;
+				bool bMatches = true;
+				for (TFieldIterator<FProperty> ParamIt(Signature); ParamIt && ParamIt->HasAnyPropertyFlags(CPF_Parm) && bMatches; ++ParamIt)
+				{
+					if (ParamIt->HasAnyPropertyFlags(CPF_OutParm) && !ParamIt->HasAnyPropertyFlags(CPF_ReferenceParm))
+					{
+						continue;
+					}
+					FEdGraphPinType PinType;
+					Schema->ConvertPropertyToPinType(*ParamIt, PinType);
+					const TSharedPtr<FUserPinInfo>* Pin = CustomEvent.UserDefinedPins.IsValidIndex(PinIndex) ? &CustomEvent.UserDefinedPins[PinIndex] : nullptr;
+					bMatches = Pin && (*Pin)->PinName == ParamIt->GetFName() && (*Pin)->DesiredPinDirection == EGPD_Output && (*Pin)->PinType == PinType;
+					++PinIndex;
+				}
+				if (!bMatches || PinIndex != CustomEvent.UserDefinedPins.Num())
+				{
+					continue;
+				}
+				Match = *It;
+				break;
+			}
+			if (!Match || !Match->GetOwnerClass())
+			{
+				return FString();
+			}
+			return SignatureEventPrefix + MemberReferenceText(*Match->GetOwnerClass(), MemberSpelling(*Match), &Blueprint) + PartSeparator + CustomEvent.CustomFunctionName.ToString();
+		}
+
 		// The text after "entry " for an entry point node; empty when the node has no spelling, such as a broken binding.
 		FString EntryIdentityForNode(const UEdGraphNode& Node, UBlueprint& Blueprint)
 		{
 			if (const UK2Node_CustomEvent* CustomEvent = Cast<UK2Node_CustomEvent>(&Node))
 			{
-				return CustomEventPrefix + CustomEvent->CustomFunctionName.ToString();
+				const FString HandlerIdentity = DispatcherHandlerIdentity(*CustomEvent, Blueprint);
+				return HandlerIdentity.IsEmpty() ? CustomEventPrefix + CustomEvent->CustomFunctionName.ToString() : HandlerIdentity;
 			}
 			if (FindEntryFamilyForClass(Node.GetClass()) || DeclaresUnusableFamily(*Node.GetClass()))
 			{
@@ -347,6 +399,7 @@ namespace UE::BlueprintReferences::Private
 			}
 			if (IsMemberDelegateNodeClass(*Node.GetClass()))
 			{
+				// The editor builds every dispatcher node with a target pin, so the node's context says nothing about the owner.
 				const FProperty* Property = CastChecked<UK2Node_BaseMCDelegate>(&Node)->GetProperty();
 				if (Property && Property->GetOwnerClass())
 				{
@@ -735,6 +788,23 @@ namespace UE::BlueprintReferences::Private
 		return Named && FindEntryFamilyForClass(Node.GetClass()) ? Named->GetReferenceIdentity() : FString();
 	}
 
+	FString NodeFamilyIdentityForNode(const UEdGraphNode& Node)
+	{
+		const IK2Node_ReferenceIdentityInterface* Named = Cast<IK2Node_ReferenceIdentityInterface>(&Node);
+		return Named && FindNodeFamilyForClass(Node.GetClass()) ? Named->GetReferenceIdentity() : FString();
+	}
+
+	UClass* BlueprintSelfScope(const UBlueprint& Blueprint)
+	{
+		return Blueprint.SkeletonGeneratedClass ? Blueprint.SkeletonGeneratedClass.Get() : Blueprint.GeneratedClass.Get();
+	}
+
+	const UClass* MemberAccessScope(const UClass& Owner, const UBlueprint& Blueprint)
+	{
+		const UClass* SelfScope = OwnerIsSelf(Owner, &Blueprint) ? BlueprintSelfScope(Blueprint) : nullptr;
+		return SelfScope ? SelfScope : AuthoritativeOrSelf(&Owner);
+	}
+
 	const TMap<FString, TArray<UClass*>>& SwitchClassesBySpelling()
 	{
 		EnsureInvalidationSubscribed();
@@ -753,7 +823,7 @@ namespace UE::BlueprintReferences::Private
 				const UK2Node_Switch* Defaults = CastChecked<UK2Node_Switch>(It->GetDefaultObject());
 				if (const UObject* SelectionType = Defaults->GetPinType().PinSubCategoryObject.Get())
 				{
-					SwitchClassCache->FindOrAdd(TypeSpelling(*SelectionType)).Add(*It);
+					SwitchClassCache->FindOrAdd(GetTypeReference(*SelectionType)).Add(*It);
 				}
 			}
 			for (TPair<FString, TArray<UClass*>>& Pair : *SwitchClassCache)
@@ -776,7 +846,7 @@ namespace UE::BlueprintReferences::Private
 		{
 			return FString();
 		}
-		const FString Spelling = TypeSpelling(*SelectionType);
+		const FString Spelling = GetTypeReference(*SelectionType);
 		const TArray<UClass*>* Candidates = SwitchClassesBySpelling().Find(Spelling);
 		// Two switch classes over one selection type cannot be told apart by the spelling, so neither spells it.
 		const bool bUnique = Candidates && Candidates->Num() == 1 && (*Candidates)[0] == Node->GetClass();
@@ -794,7 +864,7 @@ namespace UE::BlueprintReferences::Private
 		}
 		if (const UEnum* Enum = Cast<UEnum>(IndexPin->PinType.PinSubCategoryObject.Get()))
 		{
-			return TypeSpelling(*Enum);
+			return GetTypeReference(*Enum);
 		}
 		const FSelectIndexWord* Word = FindSelectIndexWord(IndexPin->PinType.PinCategory);
 		return Word ? FString(Word->Word) : FString();
@@ -820,6 +890,12 @@ namespace UE::BlueprintReferences::Private
 		{
 			const FString Identity = EntryIdentityForNode(Node, *Blueprint);
 			return Identity.IsEmpty() ? FString() : MakeReference(EReferenceVerb::Entry, Identity);
+		}
+
+		// A node kind that names itself reads back as its identity, and as nothing when its family was excluded.
+		if (FindNodeFamilyForClass(Node.GetClass()) || DeclaresUnusableFamily(*Node.GetClass()))
+		{
+			return NodeFamilyIdentityForNode(Node);
 		}
 
 		// An operator reference would recreate a plain call node, so operators stay unnamed until their shorthand is ported.
@@ -906,5 +982,17 @@ namespace UE::BlueprintReferences
 	FString GetNodeAnchorName(const UEdGraphNode& Node)
 	{
 		return Private::AnchorNameForNode(Node);
+	}
+
+	FString GetMemberReference(const UField& Member, const UBlueprint* Context)
+	{
+		const UClass* Owner = Member.GetOwnerClass();
+		return Owner ? Private::MemberReferenceText(*Owner, MemberSpelling(Member), Context) : FString();
+	}
+
+	FString GetMemberReference(const FField& Member, const UBlueprint* Context)
+	{
+		const UClass* Owner = Member.GetOwnerClass();
+		return Owner ? Private::MemberReferenceText(*Owner, MemberSpelling(Member), Context) : FString();
 	}
 }

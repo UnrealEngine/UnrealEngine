@@ -5,7 +5,10 @@
 #include "BlueprintDslLower.h"
 
 #include "BlueprintDslShared.h"
+#include "CoreGlobals.h"
 #include "EdGraph/EdGraphNode.h"
+#include "Misc/ITransaction.h"
+#include "Templates/UnrealTemplate.h"
 
 namespace UE::GraphDsl::BlueprintDsl
 {
@@ -39,6 +42,23 @@ namespace UE::GraphDsl::BlueprintDsl
 		Diags.SetContextIfEmpty(FString::Printf(TEXT("%s %s"), *Head, *Name));
 	}
 
+	void FBlueprintDslLower::AppendRefusalHint()
+	{
+		if (RefusedHead.IsEmpty() || FirstError.Items.IsEmpty())
+		{
+			return;
+		}
+		/** Listing the palette can load assets, and the write's transaction is still open until the caller aborts it, so
+		 *  nothing the listing touches may be recorded for that undo. */
+		TGuardValue<ITransaction*> NoTransaction(GUndo, nullptr);
+		const FString Hint = Setup.Ops->SimilarReferencesHint(Setup.Graph, RefusedHead);
+		RefusedHead.Reset();
+		// The hint follows the refusal itself, ahead of the form context the diagnostics appended.
+		FString& Message = FirstError.Items[0].Message;
+		const int32 FormContext = Message.Find(TEXT("\n  in: "), ESearchCase::CaseSensitive);
+		Message.InsertAt(FormContext == INDEX_NONE ? Message.Len() : FormContext, Hint);
+	}
+
 	// Wrappers stop mutating after the first failed operation.
 
 	UEdGraphNode* FBlueprintDslLower::OpCreateNode(const FString& TypeId, FIntPoint Position)
@@ -50,6 +70,15 @@ namespace UE::GraphDsl::BlueprintDsl
 		const FBlueprintDslNodeResult Result = Setup.Ops->CreateNode(Setup.Graph, TypeId, Position);
 		if (!Result.bSuccess)
 		{
+			if (UEdGraphNode* Adopted = Result.bPlacementRefused ? AdoptPreexisting(TypeId, EBpMemberOpKind::CallOrGet) : nullptr)
+			{
+				return Adopted;
+			}
+			if (bFailed)
+			{
+				return nullptr;
+			}
+			RefusedHead = TypeId;
 			Fail(ErrorCodes::NodeCreateFailed, EGraphDslErrorKind::ApplyFailed, Result.Error);
 			return nullptr;
 		}

@@ -4,24 +4,40 @@
 
 #include "BlueprintDslDomain.h"
 #include "BlueprintDslDomainInternal.h"
+#include "BlueprintDslRaise.h"
 #include "BlueprintDslShared.h"
 
 #include "BlueprintActionDatabase.h"
+#include "BlueprintReferences/BlueprintReferenceGrammar.h"
+#include "BlueprintFunctionNodeSpawner.h"
+#include "BlueprintNodeBinder.h"
+#include "BlueprintNodeSpawner.h"
+#include "BlueprintVariableNodeSpawner.h"
 #include "BlueprintEditorLibrary.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraphSchema_K2.h"
+#include "Editor.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/GameModeBase.h"
+#include "GameplayTagContainer.h"
 #include "GraphDsl/DslForm.h"
 #include "GraphDsl/DslFormatter.h"
 #include "GraphDsl/DslParser.h"
 #include "GraphDsl/GraphDslTestKit.h"
+#include "InputCoreTypes.h"
+#include "K2Node_ActorBoundEvent.h"
 #include "K2Node_CallFunction.h"
 #include "K2Node_Composite.h"
 #include "K2Node_CustomEvent.h"
 #include "K2Node_Event.h"
+#include "K2Node_InputKey.h"
 #include "K2Node_Knot.h"
+#include "K2Node_VariableGet.h"
+#include "Kismet/KismetMathLibrary.h"
+#include "Kismet/KismetStringLibrary.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/AutomationTest.h"
@@ -46,31 +62,31 @@ BEGIN_DEFINE_SPEC(FBlueprintDslDomainSpec, "GraphDsl.Blueprint.Domain", Blueprin
 	// Two getter binds, a shared '+' bind, and two statements keep every bind referenced twice.
 	static constexpr const TCHAR* WiredDoc = TEXT(
 		"(event `Wired`\n"
-		"\t(bind pa (`self.GetActorLocation`))\n"
-		"\t(bind pb (`self.GetActorLocation`))\n"
+		"\t(bind pa (`self.K2_GetActorLocation`))\n"
+		"\t(bind pb (`self.K2_GetActorLocation`))\n"
 		"\t(bind sum (+ pa pb))\n"
-		"\t(`self.SetActorLocation` (+ sum pa))\n"
-		"\t(`self.SetActorLocation` (+ sum pb)))\n");
+		"\t(`self.K2_SetActorLocation` (+ sum pa))\n"
+		"\t(`self.K2_SetActorLocation` (+ sum pb)))\n");
 	static constexpr const TCHAR* HomeDoc = TEXT(
 		"(event `Home`\n"
 		"\t(`KismetSystemLibrary.PrintString` \"hi\"))\n");
 	// Each getter feeds two separate statements, so the raise must keep its bind.
 	static constexpr const TCHAR* TwoEventDoc = TEXT(
 		"(event `A`\n"
-		"\t(bind pa (`self.GetActorLocation`))\n"
-		"\t(`self.SetActorLocation` pa)\n"
-		"\t(`self.SetActorLocation` pa))\n"
+		"\t(bind pa (`self.K2_GetActorLocation`))\n"
+		"\t(`self.K2_SetActorLocation` pa)\n"
+		"\t(`self.K2_SetActorLocation` pa))\n"
 		"(event `B`\n"
-		"\t(bind pb (`self.GetActorLocation`))\n"
-		"\t(`self.SetActorLocation` pb)\n"
-		"\t(`self.SetActorLocation` pb))\n");
+		"\t(bind pb (`self.K2_GetActorLocation`))\n"
+		"\t(`self.K2_SetActorLocation` pb)\n"
+		"\t(`self.K2_SetActorLocation` pb))\n");
 
 	// An override entry calling the parent implementation the base Blueprint supplies.
 	static constexpr const TCHAR* ParentCallDoc = TEXT(
-		"(event `self.BeginPlay`\n"
-		"\t(`parent.BeginPlay`))\n");
-	static constexpr const TCHAR* BeginPlayEntry = TEXT("self.BeginPlay");
-	static constexpr const TCHAR* ParentCallType = TEXT("parent.BeginPlay");
+		"(event `self.ReceiveBeginPlay`\n"
+		"\t(`parent.ReceiveBeginPlay`))\n");
+	static constexpr const TCHAR* BeginPlayEntry = TEXT("self.ReceiveBeginPlay");
+	static constexpr const TCHAR* ParentCallType = TEXT("parent.ReceiveBeginPlay");
 	static constexpr const TCHAR* BeginPlayEvent = TEXT("ReceiveBeginPlay");
 
 	// An asset-like scratch Blueprint using the shared fixture's package and lifetime handling.
@@ -108,11 +124,16 @@ BEGIN_DEFINE_SPEC(FBlueprintDslDomainSpec, "GraphDsl.Blueprint.Domain", Blueprin
 		return NativeOps();
 	}
 
-	bool SetUpScratch()
+	bool SetUpScratch(UClass* ParentClass = AActor::StaticClass())
 	{
+		if (Blueprint != nullptr)
+		{
+			// Let the scratch BeforeEach made go when a test wants another parent class.
+			Blueprint->ClearFlags(RF_Standalone);
+		}
 		const FName Name = MakeUniqueObjectName(GetTransientPackage(), UBlueprint::StaticClass(), TEXT("GraphDslDomainTestBP"));
 		Blueprint = FKismetEditorUtilities::CreateBlueprint(
-			AActor::StaticClass(), GetTransientPackage(), Name, BPTYPE_Normal,
+			ParentClass, GetTransientPackage(), Name, BPTYPE_Normal,
 			UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
 		if (!TestNotNull(TEXT("scratch Blueprint created"), Blueprint))
 		{
@@ -474,7 +495,7 @@ BEGIN_DEFINE_SPEC(FBlueprintDslDomainSpec, "GraphDsl.Blueprint.Domain", Blueprin
 	// A custom event renamed onto a native parent function is a deterministic compile error.
 	UEdGraphNode* AddConflictEvent(UEdGraph* Graph, const TCHAR* TypeId, const TCHAR* NativeName)
 	{
-		const FBlueprintDslNodeResult Event = Ops().CreateNode(Graph, TypeId, FIntPoint::ZeroValue);
+		const FBlueprintDslNodeResult Event = Ops().CreateMemberNode(Graph, TypeId, EBpMemberOpKind::EntryPoint, FIntPoint::ZeroValue);
 		TestTrue(FString::Printf(TEXT("conflict event created (%s)"), *Event.Error), Event.bSuccess);
 		UK2Node_CustomEvent* Custom = Cast<UK2Node_CustomEvent>(Event.Node);
 		if (Custom != nullptr)
@@ -525,6 +546,58 @@ BEGIN_DEFINE_SPEC(FBlueprintDslDomainSpec, "GraphDsl.Blueprint.Domain", Blueprin
 			TestTrue(TEXT("call wired to its event"), Result.bWired);
 		}
 		return Result;
+	}
+
+	// Places a node through its spawner alone, as an older editor or a native tool could have, with none of the placement gates.
+	UEdGraphNode* PlaceUngated(UBlueprintNodeSpawner& Spawner) const
+	{
+		return Spawner.Invoke(EventGraph, IBlueprintNodeBinder::FBindingSet(), FVector2D::ZeroVector);
+	}
+
+	// The node feeding the first data input of the statement the custom event EventName runs first.
+	UEdGraphNode* ArgumentNodeOf(const TCHAR* EventName) const
+	{
+		for (UEdGraphNode* Node : EventGraph->Nodes)
+		{
+			const UK2Node_CustomEvent* Event = Cast<UK2Node_CustomEvent>(Node);
+			const UEdGraphPin* Then = Event && Event->CustomFunctionName == FName(EventName) ? Event->FindPin(UEdGraphSchema_K2::PN_Then, EGPD_Output) : nullptr;
+			const UEdGraphNode* Statement = Then && !Then->LinkedTo.IsEmpty() ? Then->LinkedTo[0]->GetOwningNode() : nullptr;
+			for (const UEdGraphPin* Pin : Statement ? Statement->Pins : TArray<UEdGraphPin*>())
+			{
+				if (Pin->Direction == EGPD_Input && Pin->PinType.PinCategory != UEdGraphSchema_K2::PC_Exec && !Pin->LinkedTo.IsEmpty())
+				{
+					return Pin->LinkedTo[0]->GetOwningNode();
+				}
+			}
+		}
+		return nullptr;
+	}
+
+	// Feeds Output into the pin named InputName of Consumer, replacing what fed it.
+	bool Feed(UEdGraphPin* Output, UEdGraphNode* Consumer, const TCHAR* InputName)
+	{
+		UEdGraphPin* Input = Consumer ? Consumer->FindPin(FName(InputName), EGPD_Input) : nullptr;
+		return TestNotNull(FString::Printf(TEXT("the input %s"), InputName), Input) && TestNotNull(TEXT("the output"), Output)
+			&& TestTrue(TEXT("the pins connect"), GetDefault<UEdGraphSchema_K2>()->TryCreateConnection(Output, Input));
+	}
+
+	bool LowerRaised()
+	{
+		TArray<FString> Warnings;
+		FGraphDslError Error;
+		return TestTrue(FString::Printf(TEXT("the read writes back (%s)"), *Error.FormatForModel()),
+			Domain().Lower(Blueprint, FString(), Raised, Warnings, Error));
+	}
+
+	// A getter for the actor's instigator, which a game mode Blueprint hides from its palette.
+	UEdGraphNode* PlaceInstigatorGetter()
+	{
+		const FProperty* Instigator = FindFProperty<FProperty>(AActor::StaticClass(), TEXT("Instigator"));
+		if (!TestNotNull(TEXT("the actor's instigator"), Instigator))
+		{
+			return nullptr;
+		}
+		return PlaceUngated(*UBlueprintVariableNodeSpawner::CreateFromMemberOrParam(UK2Node_VariableGet::StaticClass(), Instigator, nullptr));
 	}
 END_DEFINE_SPEC(FBlueprintDslDomainSpec)
 
@@ -580,7 +653,7 @@ void FBlueprintDslDomainSpec::Define()
 			UEdGraph* PageA = FBlueprintEditorUtils::CreateNewGraph(
 				Blueprint, TEXT("PageA"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
 			FBlueprintEditorUtils::AddUbergraphPage(Blueprint, PageA);
-			AddConflictEvent(PageA, TEXT("AddEvent|Custom|Doomed"), TEXT("GetOwner"));
+			AddConflictEvent(PageA, TEXT("Custom|Doomed"), TEXT("GetOwner"));
 			const FBlueprintDslCompileResult Before = Ops().CompileBlueprint(Blueprint);
 			if (!TestEqual(TEXT("baseline holds the error"), Before.NodeErrors.Num(), 1))
 			{
@@ -610,10 +683,10 @@ void FBlueprintDslDomainSpec::Define()
 			UEdGraph* Helper = FBlueprintEditorUtils::CreateNewGraph(
 				Blueprint, TEXT("Helper"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
 			FBlueprintEditorUtils::AddFunctionGraph<UClass>(Blueprint, Helper, /*bIsUserCreated*/ true, nullptr);
-			const FBlueprintDslNodeResult RunA = Ops().CreateNode(
-				EventGraph, TEXT("AddEvent|Custom|RunA"), FIntPoint::ZeroValue);
-			const FBlueprintDslNodeResult RunB = Ops().CreateNode(
-				EventGraph, TEXT("AddEvent|Custom|RunB"), FIntPoint(0, 300));
+			const FBlueprintDslNodeResult RunA = Ops().CreateMemberNode(
+				EventGraph, TEXT("Custom|RunA"), EBpMemberOpKind::EntryPoint, FIntPoint::ZeroValue);
+			const FBlueprintDslNodeResult RunB = Ops().CreateMemberNode(
+				EventGraph, TEXT("Custom|RunB"), EBpMemberOpKind::EntryPoint, FIntPoint(0, 300));
 			if (!TestTrue(TEXT("runner events created"), RunA.bSuccess && RunB.bSuccess))
 			{
 				return;
@@ -914,8 +987,9 @@ void FBlueprintDslDomainSpec::Define()
 			if (!Ready() || !LowerDoc(HomeDoc)) { return; }
 			// Discover the Format Text type id: pure, with a Format input.
 			FString FormatTextId;
-			for (const FString& Candidate : Ops().FindNodeTypes(EventGraph, TEXT("FormatText")).Values)
+			for (const FBlueprintNodeReferenceMatch& Match : UE::BlueprintReferences::FindNodeReferences(*EventGraph, TEXT("FormatText")))
 			{
+				const FString& Candidate = Match.Reference;
 				const FBlueprintDslNodeInfoResult Pins = Ops().GetNodeTypePins(EventGraph, Candidate);
 				if (Pins.bSuccess && !HasExecPin(Pins.NodeInfo)
 					&& PinNamed(Pins.NodeInfo.InputPins, TEXT("Format")) != nullptr)
@@ -947,22 +1021,22 @@ void FBlueprintDslDomainSpec::Define()
 
 		It(TEXT("refuses an entry name naming both an event and a function graph"), [this]()
 		{
-			if (!Ready() || !LowerDoc(TEXT("(event `self.BeginPlay`\n\t(`KismetSystemLibrary.PrintString` \"hi\"))\n"))) { return; }
+			if (!Ready() || !LowerDoc(TEXT("(event `self.ReceiveBeginPlay`\n\t(`KismetSystemLibrary.PrintString` \"hi\"))\n"))) { return; }
 			// Resolvable while only the event carries the name.
 			ExpectOp(TEXT("create before the collision"),
-				CreateFromSnippet(EntryCtx(TEXT("self.BeginPlay")),
+				CreateFromSnippet(EntryCtx(TEXT("self.ReceiveBeginPlay")),
 					TEXT("(KismetMathLibrary.MakeVector :X 1.0 :!pos [0 600])")),
 				EGraphDslOpResult::Succeeded);
 			UEdGraph* Twin = FBlueprintEditorUtils::CreateNewGraph(
-				Blueprint, TEXT("self.BeginPlay"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+				Blueprint, TEXT("self.ReceiveBeginPlay"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
 			FBlueprintEditorUtils::AddFunctionGraph<UClass>(Blueprint, Twin, /*bIsUserCreated*/ true, nullptr);
 			ExpectOp(TEXT("ambiguous unscoped entry"),
-				CreateFromSnippet(EntryCtx(TEXT("self.BeginPlay")),
+				CreateFromSnippet(EntryCtx(TEXT("self.ReceiveBeginPlay")),
 					TEXT("(KismetMathLibrary.MakeVector :X 1.0 :!pos [0 900])")),
 				EGraphDslOpResult::NotImplemented);
 			// The session scope disambiguates.
 			ExpectOp(TEXT("scoped entry resolves"),
-				CreateFromSnippet(EntryCtx(TEXT("self.BeginPlay"), TEXT("EventGraph")),
+				CreateFromSnippet(EntryCtx(TEXT("self.ReceiveBeginPlay"), TEXT("EventGraph")),
 					TEXT("(KismetMathLibrary.MakeVector :X 1.0 :!pos [0 1200])")),
 				EGraphDslOpResult::Succeeded);
 		});
@@ -979,8 +1053,8 @@ void FBlueprintDslDomainSpec::Define()
 				EAutomationExpectedMessageFlags::Contains, /*Occurrences*/ -1);
 			const FDslForm* EntryA = FindEntry(TEXT("A"));
 			const FDslForm* EntryB = FindEntry(TEXT("B"));
-			const FDslForm* PaBind = EntryA ? FindBindByHead(*EntryA, TEXT("self.GetActorLocation")) : nullptr;
-			const FDslForm* PbBind = EntryB ? FindBindByHead(*EntryB, TEXT("self.GetActorLocation")) : nullptr;
+			const FDslForm* PaBind = EntryA ? FindBindByHead(*EntryA, TEXT("self.K2_GetActorLocation")) : nullptr;
+			const FDslForm* PbBind = EntryB ? FindBindByHead(*EntryB, TEXT("self.K2_GetActorLocation")) : nullptr;
 			if (!TestNotNull(TEXT("entry A getter bind"), PaBind) || !TestNotNull(TEXT("entry B getter bind"), PbBind))
 			{
 				return;
@@ -1028,6 +1102,501 @@ void FBlueprintDslDomainSpec::Define()
 		});
 	});
 
+	// An entry node the library refuses to name (a level-script event) is never a creatable entry.
+	Describe(TEXT("UnresolvedEntries"), [this]()
+	{
+		It(TEXT("refuses a strict read, marks the edit-mode read, and keeps the node out of an edit-mode write"), [this]()
+		{
+			if (!Ready()) { return; }
+			UK2Node_ActorBoundEvent* Level = NewObject<UK2Node_ActorBoundEvent>(EventGraph);
+			Level->CustomFunctionName = TEXT("DslLevelEvent");
+			Level->CreateNewGuid();
+			Level->PostPlacedNewNode();
+			Level->AllocateDefaultPins();
+			EventGraph->AddNode(Level, /*bFromUI*/ false, /*bSelectNewNode*/ false);
+			const FString Title = Level->GetNodeTitle(ENodeTitleType::ListView).BuildSourceString();
+			if (!TestTrue(TEXT("the library names nothing"), UE::BlueprintReferences::GetNodeReference(*Level).IsEmpty())
+				|| !TestNotNull(TEXT("the node has an exec output"), Level->FindPin(UEdGraphSchema_K2::PN_Then, EGPD_Output)))
+			{
+				return;
+			}
+
+			FGraphDslError StrictError;
+			TArray<FDslForm> StrictForms;
+			TestFalse(TEXT("a strict read refuses"), Domain().Raise(Blueprint, FString(), StrictForms, StrictError));
+			TestTrue(FString::Printf(TEXT("naming the unresolved node (got: %s)"), *StrictError.FormatForModel()),
+				UE::GraphDsl::TestKit::HasErrorCode(StrictError.FormatForModel(), BlueprintDsl::ErrorCodes::UnresolvedNodeType));
+
+			BlueprintDsl::FBlueprintDslRaise::FSetup Setup;
+			Setup.Ops = &Ops();
+			Setup.Graph = EventGraph;
+			BlueprintDsl::FBlueprintDslRaise Raiser(Setup);
+			TArray<FDslForm> EditForms;
+			FGraphDslError EditError;
+			TestTrue(TEXT("the edit-mode read goes through"), Raiser.Raise(FString(), /*bAllowUnresolved*/ true, EditForms, EditError));
+			TestTrue(TEXT("and marks the entry as unresolved"), Raiser.UnresolvedTypeIds().Contains(TEXT("|") + Title));
+			const FDslForm* Head = EditForms.FindByPredicate([&Title](const FDslForm& Form)
+			{
+				FString Label;
+				return Form.Kind == EDslFormKind::List && Form.Items.Num() > 1 && Forms::TryNameText(Form.Items[1], Label) && Label == Title;
+			});
+			TestTrue(TEXT("it keeps the event head"), Head && Head->Head().Equals(TEXT("event"), ESearchCase::CaseSensitive));
+
+			// An edit-mode write neither adopts the node by its label nor deletes it.
+			if (!LowerDoc(TEXT("(event `DslKeep`\n\t(`KismetSystemLibrary.PrintString` \"x\"))\n")))
+			{
+				return;
+			}
+			TestTrue(TEXT("the node survives the write"), EventGraph->Nodes.Contains(Level));
+			const FString Adopting = FString::Printf(TEXT("(event `%s`\n\t(`KismetSystemLibrary.PrintString` \"y\"))\n"), *Title);
+			TValueOrError<TArray<FDslForm>, FDslParseError> Parsed = FDslParser::Parse(Adopting);
+			if (!TestTrue(TEXT("the adopting text parses"), Parsed.HasValue()))
+			{
+				return;
+			}
+			TArray<FString> Warnings;
+			FGraphDslError AdoptError;
+			// The label is free as a custom event name, so the write makes a new entry beside the unresolved node.
+			TestTrue(FString::Printf(TEXT("the write goes through (%s)"), *AdoptError.FormatForModel()),
+				Domain().Lower(Blueprint, FString(), Parsed.GetValue(), Warnings, AdoptError));
+			TestTrue(TEXT("the node is not adopted as an editable entry"), Level->FindPin(UEdGraphSchema_K2::PN_Then, EGPD_Output)->LinkedTo.IsEmpty());
+		});
+	});
+
+	Describe(TEXT("PreexistingNodes"), [this]()
+	{
+		static constexpr const TCHAR* DisplayNameDoc = TEXT(
+			"(event `DslProbe`\n"
+			"\t(`KismetSystemLibrary.PrintString` (`KismetSystemLibrary.GetDisplayName` self)))\n");
+
+		It(TEXT("keeps a node the graph holds whose fresh placement the editor refuses"), [this]()
+		{
+			if (!SetUpScratch(AGameModeBase::StaticClass()) || !LowerDoc(DisplayNameDoc))
+			{
+				return;
+			}
+			UK2Node_VariableGet* Getter = Cast<UK2Node_VariableGet>(PlaceInstigatorGetter());
+			if (!TestNotNull(TEXT("the getter placed"), Getter))
+			{
+				return;
+			}
+			check(Getter);
+			if (!Feed(Getter->GetValuePin(), ArgumentNodeOf(TEXT("DslProbe")), TEXT("Object")))
+			{
+				return;
+			}
+			FString Refusal;
+			TestNull(TEXT("the editor would not place the getter fresh"),
+				UE::BlueprintReferences::CreateNodeFromReference(*EventGraph, UE::BlueprintReferences::GetNodeReference(*Getter), FVector2D::ZeroVector, Refusal));
+			if (!RaiseAll() || !LowerRaised())
+			{
+				return;
+			}
+			TestTrue(TEXT("the getter is the one the graph held"), EventGraph->Nodes.Contains(Getter));
+			const UEdGraphNode* DisplayName = ArgumentNodeOf(TEXT("DslProbe"));
+			const UEdGraphPin* Object = DisplayName ? DisplayName->FindPin(TEXT("Object"), EGPD_Input) : nullptr;
+			TestTrue(TEXT("and it feeds the rewritten display name"), Object && Object->LinkedTo.Contains(Getter->GetValuePin()));
+			int32 Getters = 0;
+			for (const UEdGraphNode* Node : EventGraph->Nodes)
+			{
+				Getters += Node && Node->IsA<UK2Node_VariableGet>() ? 1 : 0;
+			}
+			TestEqual(TEXT("no second getter was made"), Getters, 1);
+		});
+
+		// A whole-graph write keeps the entries it leaves out, so a node one of them reads is never its to take.
+		It(TEXT("never takes a held node that an entry the text leaves out also reads"), [this]()
+		{
+			if (!SetUpScratch(AGameModeBase::StaticClass()) || !LowerDoc(FString(DisplayNameDoc) + TEXT(
+				"(event `DslOther`\n"
+				"\t(`KismetSystemLibrary.PrintString` (`KismetSystemLibrary.GetDisplayName` self)))\n")))
+			{
+				return;
+			}
+			UK2Node_VariableGet* Shared = Cast<UK2Node_VariableGet>(PlaceInstigatorGetter());
+			UEdGraphNode* OtherName = ArgumentNodeOf(TEXT("DslOther"));
+			if (!TestNotNull(TEXT("the getter placed"), Shared))
+			{
+				return;
+			}
+			check(Shared);
+			if (!Feed(Shared->GetValuePin(), ArgumentNodeOf(TEXT("DslProbe")), TEXT("Object")) || !Feed(Shared->GetValuePin(), OtherName, TEXT("Object")))
+			{
+				return;
+			}
+			TValueOrError<TArray<FDslForm>, FDslParseError> ProbeOnly = FDslParser::Parse(TEXT(
+				"(event `DslProbe`\n"
+				"\t(`KismetSystemLibrary.PrintString` (`KismetSystemLibrary.GetDisplayName` (`self.Instigator`))))\n"));
+			if (!TestTrue(TEXT("the text parses"), ProbeOnly.HasValue()))
+			{
+				return;
+			}
+			TArray<FString> Warnings;
+			FGraphDslError Error;
+			TestFalse(TEXT("the form is a fresh placement, and refused"), Domain().Lower(Blueprint, FString(), ProbeOnly.GetValue(), Warnings, Error));
+			TestTrue(FString::Printf(TEXT("by the access rule (got: %s)"), *Error.FormatForModel()), Error.FormatForModel().Contains(TEXT("is not accessible")));
+			const UEdGraphPin* Object = OtherName->FindPin(TEXT("Object"), EGPD_Input);
+			TestTrue(TEXT("the entry the text leaves out still reads the getter"), Object && Object->LinkedTo.Contains(Shared->GetValuePin()));
+		});
+
+		// Only the editor's placement rules let a held node stand in; a node whose member is gone is no longer the node the text names.
+		It(TEXT("never keeps a held node whose member no longer resolves"), [this]()
+		{
+			FEdGraphPinType IntType;
+			IntType.PinCategory = UEdGraphSchema_K2::PC_Int;
+			if (!TestTrue(TEXT("a variable added"), FBlueprintEditorUtils::AddMemberVariable(Blueprint, TEXT("DslGone"), IntType))
+				|| !LowerDoc(TEXT(
+					"(event `DslProbe`\n"
+					"\t(`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_IntToString` 1)))\n")))
+			{
+				return;
+			}
+			const FProperty* Gone = FindFProperty<FProperty>(Blueprint->SkeletonGeneratedClass, TEXT("DslGone"));
+			UK2Node_VariableGet* Stale = Gone
+				? Cast<UK2Node_VariableGet>(PlaceUngated(*UBlueprintVariableNodeSpawner::CreateFromMemberOrParam(UK2Node_VariableGet::StaticClass(), Gone, nullptr))) : nullptr;
+			if (!TestNotNull(TEXT("the getter placed"), Stale))
+			{
+				return;
+			}
+			check(Stale);
+			if (!Feed(Stale->GetValuePin(), ArgumentNodeOf(TEXT("DslProbe")), TEXT("InInt")))
+			{
+				return;
+			}
+			// The variable goes and its getter stays, as a getter left behind by a change elsewhere would.
+			Blueprint->NewVariables.RemoveAll([](const FBPVariableDescription& Variable) { return Variable.VarName == TEXT("DslGone"); });
+			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+			if (!TestNull(TEXT("the skeleton no longer has the variable"), FindFProperty<FProperty>(Blueprint->SkeletonGeneratedClass, TEXT("DslGone")))
+				|| !TestTrue(TEXT("the getter is still in the graph"), EventGraph->Nodes.Contains(Stale)))
+			{
+				return;
+			}
+			TValueOrError<TArray<FDslForm>, FDslParseError> Parsed = FDslParser::Parse(TEXT(
+				"(event `DslProbe`\n"
+				"\t(`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_IntToString` (`self.DslGone`))))\n"));
+			if (!TestTrue(TEXT("the text parses"), Parsed.HasValue()))
+			{
+				return;
+			}
+			TArray<FString> Warnings;
+			FGraphDslError Error;
+			TestFalse(TEXT("the write is refused"), Domain().Lower(Blueprint, FString(), Parsed.GetValue(), Warnings, Error));
+			const FString Message = Error.FormatForModel();
+			TestTrue(FString::Printf(TEXT("as a reference that names nothing, before anything compiles (got: %s)"), *Message),
+				Message.Contains(TEXT("DslGone")) && !Message.Contains(TEXT("compile")));
+		});
+
+		It(TEXT("takes a held node for one form only, and never another entry's own node"), [this]()
+		{
+			if (!SetUpScratch(AGameModeBase::StaticClass()) || !LowerDoc(FString(DisplayNameDoc) + TEXT(
+				"(event `DslOther`\n"
+				"\t(`KismetSystemLibrary.PrintString` (`KismetSystemLibrary.GetDisplayName` self)))\n")))
+			{
+				return;
+			}
+			UK2Node_VariableGet* Probe = Cast<UK2Node_VariableGet>(PlaceInstigatorGetter());
+			UK2Node_VariableGet* Other = Cast<UK2Node_VariableGet>(PlaceInstigatorGetter());
+			UEdGraphNode* OtherName = ArgumentNodeOf(TEXT("DslOther"));
+			if (!TestTrue(TEXT("the getters placed"), Probe && Other))
+			{
+				return;
+			}
+			check(Probe && Other);
+			if (!Feed(Probe->GetValuePin(), ArgumentNodeOf(TEXT("DslProbe")), TEXT("Object")) || !Feed(Other->GetValuePin(), OtherName, TEXT("Object")))
+			{
+				return;
+			}
+			const auto OtherStillFed = [Other, OtherName]()
+			{
+				const UEdGraphPin* Object = OtherName->FindPin(TEXT("Object"), EGPD_Input);
+				return Object && Object->LinkedTo.Contains(Other->GetValuePin());
+			};
+			const FString Statement = TEXT("\t(`KismetSystemLibrary.PrintString` (`KismetSystemLibrary.GetDisplayName` (`self.Instigator`)))");
+
+			TValueOrError<TArray<FDslForm>, FDslParseError> Twice = FDslParser::Parse(TEXT("(event `DslProbe`\n") + Statement + TEXT("\n") + Statement + TEXT(")\n"));
+			if (!TestTrue(TEXT("the text parses"), Twice.HasValue()))
+			{
+				return;
+			}
+			TArray<FString> Warnings;
+			FGraphDslError Error;
+			TestFalse(TEXT("a second form naming the one held getter is a fresh placement, and refused"),
+				Domain().Lower(Blueprint, FString(), Twice.GetValue(), Warnings, Error));
+			TestTrue(FString::Printf(TEXT("by the access rule (got: %s)"), *Error.FormatForModel()), Error.FormatForModel().Contains(TEXT("is not accessible")));
+			TestTrue(TEXT("the refused write leaves the held getter"), EventGraph->Nodes.Contains(Probe));
+			TestTrue(TEXT("and the other entry's getter where it was"), OtherStillFed());
+
+			// With the other entry written too, its getter is still its own: the refusal stays with the entry that has too few.
+			TValueOrError<TArray<FDslForm>, FDslParseError> BothEntries = FDslParser::Parse(
+				TEXT("(event `DslProbe`\n") + Statement + TEXT("\n") + Statement + TEXT(")\n(event `DslOther`\n") + Statement + TEXT(")\n"));
+			if (!TestTrue(TEXT("the two-entry text parses"), BothEntries.HasValue()))
+			{
+				return;
+			}
+			FGraphDslError BothError;
+			TestFalse(TEXT("the write naming both entries is refused"), Domain().Lower(Blueprint, FString(), BothEntries.GetValue(), Warnings, BothError));
+			TestTrue(FString::Printf(TEXT("in the entry with two forms (got: %s)"), *BothError.FormatForModel()), BothError.FormatForModel().Contains(TEXT("event DslProbe")));
+			TestTrue(TEXT("and the other entry's getter is still where it was"), OtherStillFed());
+
+			Probe->NodeComment = TEXT("written before the text");
+			if (!LowerDoc(TEXT("(event `DslProbe`\n") + Statement + TEXT(")\n")))
+			{
+				return;
+			}
+			const UEdGraphNode* ProbeName = ArgumentNodeOf(TEXT("DslProbe"));
+			const UEdGraphPin* Object = ProbeName ? ProbeName->FindPin(TEXT("Object"), EGPD_Input) : nullptr;
+			TestTrue(TEXT("one form keeps the held getter"), EventGraph->Nodes.Contains(Probe) && Object && Object->LinkedTo.Contains(Probe->GetValuePin()));
+			TestTrue(TEXT("and takes the text's note, which is none"), Probe->NodeComment.IsEmpty());
+			TestTrue(TEXT("the entry the text leaves out keeps its getter"), OtherStillFed());
+		});
+
+		// The read names shared values in node path order, which a graph's node order need not follow.
+		It(TEXT("takes held nodes over in the order the read names them, so the text stays fixed"), [this]()
+		{
+			const FString Statement = TEXT("\t(`KismetSystemLibrary.PrintString` (`KismetSystemLibrary.GetDisplayName` self))\n");
+			if (!SetUpScratch(AGameModeBase::StaticClass())
+				|| !LowerDoc(TEXT("(event `DslProbe`\n") + Statement + Statement + Statement + Statement + TEXT(")\n")))
+			{
+				return;
+			}
+			UK2Node_VariableGet* First = Cast<UK2Node_VariableGet>(PlaceInstigatorGetter());
+			UK2Node_VariableGet* Second = Cast<UK2Node_VariableGet>(PlaceInstigatorGetter());
+			if (!TestTrue(TEXT("the getters placed"), First && Second))
+			{
+				return;
+			}
+			check(First && Second);
+			// The first getter moves to the end of the graph's node list; its path stays the lower one.
+			EventGraph->RemoveNode(First);
+			EventGraph->AddNode(First, /*bFromUI*/ false, /*bSelectNewNode*/ false);
+			TArray<UEdGraphNode*> DisplayNames;
+			for (UEdGraphNode* Node : EventGraph->Nodes)
+			{
+				const UK2Node_CallFunction* Call = Cast<UK2Node_CallFunction>(Node);
+				if (Call && Call->GetTargetFunction() && Call->GetTargetFunction()->GetFName() == GET_FUNCTION_NAME_CHECKED(UKismetSystemLibrary, GetDisplayName))
+				{
+					DisplayNames.Add(Node);
+				}
+			}
+			if (!TestEqual(TEXT("four display names"), DisplayNames.Num(), 4)
+				|| !Feed(First->GetValuePin(), DisplayNames[0], TEXT("Object")) || !Feed(Second->GetValuePin(), DisplayNames[1], TEXT("Object"))
+				|| !Feed(Second->GetValuePin(), DisplayNames[2], TEXT("Object")) || !Feed(First->GetValuePin(), DisplayNames[3], TEXT("Object"))
+				|| !RaiseAll())
+			{
+				return;
+			}
+			const FDslForm* Entry = FindEntry(TEXT("DslProbe"));
+			const FString Read = Entry ? FDslFormatter::FormatInline(*Entry) : FString();
+			for (int32 Pass = 1; Pass <= 2; ++Pass)
+			{
+				if (!LowerRaised() || !RaiseAll())
+				{
+					return;
+				}
+				Entry = FindEntry(TEXT("DslProbe"));
+				TestEqual(FString::Printf(TEXT("write %d reads back unchanged"), Pass), Entry ? FDslFormatter::FormatInline(*Entry) : FString(), Read);
+			}
+			TestTrue(TEXT("both held getters are kept"), EventGraph->Nodes.Contains(First) && EventGraph->Nodes.Contains(Second));
+		});
+
+		/** A held call to an internal vector function, read whole and then split, with one member wired into a later statement so
+		 *  the node stays in the entry's footprint. Raised holds the read from before the split. */
+		const auto SetUpSplitHeldCall = [this](UEdGraphNode*& OutCall) -> bool
+		{
+			if (!LowerDoc(TEXT(
+				"(event `DslProbe`\n"
+				"\t(`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_VectorToString` (0.0 0.0 0.0)))\n"
+				"\t(`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_DoubleToString` 1.5)))\n")))
+			{
+				return false;
+			}
+			UFunction* VEase = UKismetMathLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, VEase));
+			OutCall = VEase ? PlaceUngated(*UBlueprintFunctionNodeSpawner::Create(VEase)) : nullptr;
+			if (!TestNotNull(TEXT("the call placed"), OutCall))
+			{
+				return false;
+			}
+			check(OutCall);
+			if (!Feed(OutCall->FindPin(UEdGraphSchema_K2::PN_ReturnValue, EGPD_Output), ArgumentNodeOf(TEXT("DslProbe")), TEXT("InVec"))
+				|| !RaiseAll())
+			{
+				return false;
+			}
+			UEdGraphPin* Whole = OutCall->FindPin(UEdGraphSchema_K2::PN_ReturnValue, EGPD_Output);
+			GetDefault<UEdGraphSchema_K2>()->SplitPin(Whole, /*bNotify*/ false);
+			UEdGraphNode* DoubleToString = nullptr;
+			for (UEdGraphNode* Node : EventGraph->Nodes)
+			{
+				const UK2Node_CallFunction* Conversion = Cast<UK2Node_CallFunction>(Node);
+				if (Conversion && Conversion->GetTargetFunction() && Conversion->GetTargetFunction()->GetFName() == GET_FUNCTION_NAME_CHECKED(UKismetStringLibrary, Conv_DoubleToString))
+				{
+					DoubleToString = Node;
+				}
+			}
+			if (!TestTrue(TEXT("the result split"), Whole && !Whole->SubPins.IsEmpty()))
+			{
+				return false;
+			}
+			check(Whole);
+			return Feed(Whole->SubPins[0], DoubleToString, TEXT("InDouble"));
+		};
+
+		It(TEXT("recombines the split pins of a held node, as a fresh node has none"), [this, SetUpSplitHeldCall]()
+		{
+			UEdGraphNode* Call = nullptr;
+			if (!SetUpSplitHeldCall(Call) || !LowerRaised())
+			{
+				return;
+			}
+			const UEdGraphPin* Result = Call->FindPin(UEdGraphSchema_K2::PN_ReturnValue, EGPD_Output);
+			TestTrue(TEXT("the call is the one the graph held"), EventGraph->Nodes.Contains(Call));
+			TestTrue(TEXT("with its result whole and wired"), Result && Result->SubPins.IsEmpty() && !Result->LinkedTo.IsEmpty());
+		});
+
+		It(TEXT("leaves a held node as it was when a later form is refused"), [this, SetUpSplitHeldCall]()
+		{
+			UEdGraphNode* Call = nullptr;
+			if (!SetUpSplitHeldCall(Call))
+			{
+				return;
+			}
+			const UEdGraphPin* Member = Call->FindPin(UEdGraphSchema_K2::PN_ReturnValue, EGPD_Output)->SubPins[0];
+			const FName MemberName = Member->PinName;
+			const UEdGraphNode* MemberReader = Member->LinkedTo.IsEmpty() ? nullptr : Member->LinkedTo[0]->GetOwningNode();
+			// The held call is taken over and reset, then a statement after it names nothing.
+			FDslForm* Entry = Raised.FindByPredicate([](const FDslForm& Form)
+			{
+				return Form.Kind == EDslFormKind::List && Form.Items.Num() >= 2 && Form.Items[1].StringValue.Equals(TEXT("DslProbe"), ESearchCase::CaseSensitive);
+			});
+			if (!TestNotNull(TEXT("the entry raised"), Entry))
+			{
+				return;
+			}
+			Entry->Items.Add(ParseForm(TEXT("(`KismetSystemLibrary.DslNoSuchFunction`)")));
+			if (!TestNotNull(TEXT("an editor"), GEditor))
+			{
+				return;
+			}
+			TArray<FString> Warnings;
+			FGraphDslError Error;
+			// A refused write is undone through its transaction, as the service undoes it.
+			GEditor->BeginTransaction(FText::FromString(TEXT("DslRefusedWrite")));
+			const bool bWritten = Domain().Lower(Blueprint, FString(), Raised, Warnings, Error);
+			GEditor->EndTransaction();
+			TestFalse(TEXT("the write is refused"), bWritten);
+			GEditor->UndoTransaction();
+			const UEdGraphPin* Restored = Call->FindPin(MemberName, EGPD_Output);
+			TestTrue(TEXT("the held call is split again"), Restored != nullptr && Restored->ParentPin != nullptr);
+			TestTrue(TEXT("and its member still feeds what it fed"), Restored && MemberReader && Restored->LinkedTo.ContainsByPredicate(
+				[MemberReader](const UEdGraphPin* Linked) { return Linked && Linked->GetOwningNode() == MemberReader; }));
+		});
+
+		It(TEXT("keeps a held call the palette filters out, and resets what the text leaves unsaid"), [this]()
+		{
+			if (!LowerDoc(TEXT(
+				"(event `DslProbe`\n"
+				"\t(`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_DoubleToString` 1.5)))\n")))
+			{
+				return;
+			}
+			// An internal function: the editor's own nodes call it, and its palette leaves it out.
+			UFunction* Ease = UKismetMathLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, Ease));
+			UEdGraphNode* Call = Ease ? PlaceUngated(*UBlueprintFunctionNodeSpawner::Create(Ease)) : nullptr;
+			if (!TestNotNull(TEXT("the call placed"), Call))
+			{
+				return;
+			}
+			check(Call);
+			if (!Feed(Call->FindPin(UEdGraphSchema_K2::PN_ReturnValue, EGPD_Output), ArgumentNodeOf(TEXT("DslProbe")), TEXT("InDouble")))
+			{
+				return;
+			}
+			FString Refusal;
+			TestNull(TEXT("the editor would not place the call fresh"),
+				UE::BlueprintReferences::CreateNodeFromReference(*EventGraph, UE::BlueprintReferences::GetNodeReference(*Call), FVector2D::ZeroVector, Refusal));
+			if (!RaiseAll())
+			{
+				return;
+			}
+			// Changed after the read, so the text says nothing of either.
+			UEdGraphPin* Steps = Call->FindPin(TEXT("Steps"), EGPD_Input);
+			if (!TestNotNull(TEXT("the steps input"), Steps))
+			{
+				return;
+			}
+			const FString StepsDefault = Steps->GetDefaultAsString();
+			GetDefault<UEdGraphSchema_K2>()->TrySetDefaultValue(*Steps, TEXT("7"));
+			Call->NodeComment = TEXT("written after the read");
+			if (!LowerRaised())
+			{
+				return;
+			}
+			TestTrue(TEXT("the call is the one the graph held"), EventGraph->Nodes.Contains(Call));
+			Steps = Call->FindPin(TEXT("Steps"), EGPD_Input);
+			TestEqual(TEXT("an input the text leaves unsaid returns to its default"), Steps ? Steps->GetDefaultAsString() : FString(), StepsDefault);
+			TestTrue(TEXT("and so does the note"), Call->NodeComment.IsEmpty());
+		});
+
+		It(TEXT("reads and writes back a multi-compare node with its cases and the tags wired to them"), [this]()
+		{
+			UClass* CompareClass = FindFirstObject<UClass>(TEXT("GameplayTagsK2Node_MultiCompareGameplayTagContainer"), EFindFirstObjectOptions::NativeFirst);
+			FEdGraphPinType ContainerType;
+			ContainerType.PinCategory = UEdGraphSchema_K2::PC_Struct;
+			ContainerType.PinSubCategoryObject = FGameplayTagContainer::StaticStruct();
+			if (!TestNotNull(TEXT("the GameplayTagsEditor compare class"), CompareClass)
+				|| !TestTrue(TEXT("a tag container variable added"), FBlueprintEditorUtils::AddMemberVariable(Blueprint, TEXT("DslTags"), ContainerType))
+				|| !LowerDoc(TEXT(
+					"(event `DslProbe`\n"
+					"\t(`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_BoolToString` true)))\n")))
+			{
+				return;
+			}
+			UEdGraphNode* Compare = PlaceUngated(*UBlueprintNodeSpawner::Create(CompareClass));
+			if (!TestNotNull(TEXT("the compare placed"), Compare) || !TestTrue(TEXT("and grown to two cases"), Ops().GrowNodePin(Compare).bValue))
+			{
+				return;
+			}
+			// A case pin is by reference, so its tags arrive on a wire.
+			const FProperty* TagsProperty = FindFProperty<FProperty>(Blueprint->SkeletonGeneratedClass, TEXT("DslTags"));
+			UK2Node_VariableGet* Getter = TagsProperty
+				? Cast<UK2Node_VariableGet>(PlaceUngated(*UBlueprintVariableNodeSpawner::CreateFromMemberOrParam(UK2Node_VariableGet::StaticClass(), TagsProperty, nullptr))) : nullptr;
+			if (!TestNotNull(TEXT("the tags getter"), Getter))
+			{
+				return;
+			}
+			check(Getter);
+			if (!Feed(Getter->GetValuePin(), Compare, TEXT("TagCase_1"))
+				|| !Feed(Compare->FindPin(TEXT("Case_1 True"), EGPD_Output), ArgumentNodeOf(TEXT("DslProbe")), TEXT("InBool"))
+				|| !RaiseAll())
+			{
+				return;
+			}
+			const FDslForm* Entry = FindEntry(TEXT("DslProbe"));
+			const FString First = Entry ? FDslFormatter::FormatInline(*Entry) : FString();
+			if (!LowerRaised() || !RaiseAll())
+			{
+				return;
+			}
+			Entry = FindEntry(TEXT("DslProbe"));
+			TestEqual(TEXT("the text reads back unchanged"), Entry ? FDslFormatter::FormatInline(*Entry) : FString(), First);
+			UEdGraphNode* Written = nullptr;
+			for (UEdGraphNode* Node : EventGraph->Nodes)
+			{
+				Written = Node && Node->GetClass() == CompareClass ? Node : Written;
+			}
+			const FIntProperty* NumberOfPins = FindFProperty<FIntProperty>(CompareClass, TEXT("NumberOfPins"));
+			if (!TestNotNull(TEXT("the written compare"), Written) || !TestNotNull(TEXT("its case count"), NumberOfPins))
+			{
+				return;
+			}
+			check(Written && NumberOfPins);
+			TestEqual(TEXT("with both cases"), NumberOfPins->GetPropertyValue_InContainer(Written), 2);
+			const UEdGraphPin* WrittenCase = Written->FindPin(TEXT("TagCase_1"), EGPD_Input);
+			const UEdGraphNode* WrittenTags = WrittenCase && !WrittenCase->LinkedTo.IsEmpty() ? WrittenCase->LinkedTo[0]->GetOwningNode() : nullptr;
+			TestEqual(TEXT("and the tags wired to the second"), WrittenTags ? UE::BlueprintReferences::GetNodeReference(*WrittenTags) : FString(), UE::BlueprintReferences::GetNodeReference(*Getter));
+		});
+	});
+
 	Describe(TEXT("UninvitedNodes"), [this]()
 	{
 		It(TEXT("adds no event of its own when a write binds a delegate, twice over"), [this]()
@@ -1045,7 +1614,7 @@ void FBlueprintDslDomainSpec::Define()
 			EventGraph = Pages[0].Graph;
 
 			const FString Doc = TEXT(
-				"(event `self.BeginPlay`\n"
+				"(event `self.ReceiveBeginPlay`\n"
 				"\t(add `self.OnProbe` (delegate `Handler`)))\n"
 				"\n"
 				"(event `Handler`)\n");
@@ -1115,11 +1684,11 @@ void FBlueprintDslDomainSpec::Define()
 		It(TEXT("collapses split vector leaves to a tuple"), [this, SplitAndRaise]()
 		{
 			const FString Text = SplitAndRaise(
-				TEXT("(event `Split`\n\t(`self.SetActorLocation` (1 2 3)))\n"),
-				TEXT("self.SetActorLocation"), TEXT("NewLocation"),
+				TEXT("(event `Split`\n\t(`self.K2_SetActorLocation` (1 2 3)))\n"),
+				TEXT("self.K2_SetActorLocation"), TEXT("NewLocation"),
 				{ { TEXT("X"), TEXT("1") }, { TEXT("Y"), TEXT("5") }, { TEXT("Z"), TEXT("3") } });
 			TestTrue(FString::Printf(TEXT("the leaves read as one vector (got: %s)"), *Text),
-				Text.Contains(TEXT("(`self.SetActorLocation` (1.0 5.0 3.0))"), ESearchCase::CaseSensitive));
+				Text.Contains(TEXT("(`self.K2_SetActorLocation` (1.0 5.0 3.0))"), ESearchCase::CaseSensitive));
 		});
 
 		It(TEXT("collapses split leaves named by a make function to a struct form"), [this, SplitAndRaise]()
@@ -1128,8 +1697,8 @@ void FBlueprintDslDomainSpec::Define()
 			 *  rather than its fields; the struct form spells those same names and omits the
 			 *  leaves K2 left at their defaults. */
 			const FString Text = SplitAndRaise(
-				TEXT("(event `Split`\n\t(`self.SetActorTransform`))\n"),
-				TEXT("self.SetActorTransform"), TEXT("NewTransform"),
+				TEXT("(event `Split`\n\t(`self.K2_SetActorTransform`))\n"),
+				TEXT("self.K2_SetActorTransform"), TEXT("NewTransform"),
 				{ { TEXT("Location"), TEXT("1,2,3") } });
 			TestTrue(FString::Printf(TEXT("the leaves read as a struct form (got: %s)"), *Text),
 				Text.Contains(TEXT("(struct :`Location` (1.0 2.0 3.0))"), ESearchCase::CaseSensitive));
@@ -1154,8 +1723,8 @@ void FBlueprintDslDomainSpec::Define()
 			}
 			TestEqual(TEXT("the node is a struct make"),
 				Ops().GetNodeInfo(Made.Node).NodeClass, FString(TEXT("K2Node_MakeStruct")));
-			TestEqual(TEXT("the node reads back as the type reference"),
-				Ops().GetNodeInfo(Made.Node).TypeId, FString(TEXT("Margin")));
+			TestEqual(TEXT("the node reads back as the type reference under its verb"),
+				Ops().GetNodeInfo(Made.Node).TypeId, UE::BlueprintReferences::MakeReference(UE::BlueprintReferences::EReferenceVerb::Make, TEXT("Margin")));
 
 			UEdGraphPin* StructOut = Made.Node->FindPin(FName(TEXT("Margin")), EGPD_Output);
 			if (!TestNotNull(TEXT("the make node's struct output"), StructOut))
@@ -1239,14 +1808,14 @@ void FBlueprintDslDomainSpec::Define()
 			FBlueprintActionDatabase::Get().RefreshAssetActions(Blueprint);
 			if (!LowerDoc(TEXT(
 				"(event `Split`\n"
-				"\t(`KismetSystemLibrary.PrintString` (`KismetStringLibrary.ToString(Vector2d)` (/ (`KismetMathLibrary.ToVector2D(IntPoint)` (`self.DslPoint`)) (`KismetMathLibrary.ToFloat(Integer)` 3)))))\n")))
+				"\t(`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_Vector2dToString` (/ (`KismetMathLibrary.Conv_IntPointToVector2D` (`self.DslPoint`)) (`KismetMathLibrary.Conv_IntToDouble` 3)))))\n")))
 			{
 				return;
 			}
 			UEdGraphNode* Conversion = nullptr;
 			for (UEdGraphNode* Node : Ops().GetNodes(EventGraph))
 			{
-				if (Ops().GetNodeInfo(Node).TypeId == TEXT("KismetMathLibrary.ToVector2D(IntPoint)"))
+				if (Ops().GetNodeInfo(Node).TypeId == TEXT("KismetMathLibrary.Conv_IntPointToVector2D"))
 				{
 					Conversion = Node;
 				}
@@ -1277,7 +1846,7 @@ void FBlueprintDslDomainSpec::Define()
 			const FDslForm* Entry = FindEntry(TEXT("Split"));
 			const FString Text = Entry ? FDslFormatter::FormatInline(*Entry) : FString();
 			TestTrue(FString::Printf(TEXT("the direct link reads inside its conversion (got: %s)"), *Text),
-				Text.Contains(TEXT("(/ (`KismetMathLibrary.ToVector2D(IntPoint)` (`self.DslPoint`))"), ESearchCase::CaseSensitive));
+				Text.Contains(TEXT("(/ (`KismetMathLibrary.Conv_IntPointToVector2D` (`self.DslPoint`))"), ESearchCase::CaseSensitive));
 		});
 
 		It(TEXT("spells an operand the operator promotes by rank as its bare source"), [this]()
@@ -1291,14 +1860,14 @@ void FBlueprintDslDomainSpec::Define()
 			}
 			if (!LowerDoc(TEXT(
 				"(event `Promote`\n"
-				"\t(`self.SetActorTickInterval` (+ (`KismetMathLibrary.ToFloat(Integer)` (`KismetMathLibrary.Round` 2.5)) 1.0)))\n")))
+				"\t(`self.SetActorTickInterval` (+ (`KismetMathLibrary.Conv_IntToDouble` (`KismetMathLibrary.Round` 2.5)) 1.0)))\n")))
 			{
 				return;
 			}
 			UEdGraphNode* Conversion = nullptr;
 			for (UEdGraphNode* Node : Ops().GetNodes(EventGraph))
 			{
-				if (Ops().GetNodeInfo(Node).TypeId == TEXT("KismetMathLibrary.ToFloat(Integer)"))
+				if (Ops().GetNodeInfo(Node).TypeId == TEXT("KismetMathLibrary.Conv_IntToDouble"))
 				{
 					Conversion = Node;
 				}
@@ -1344,14 +1913,14 @@ void FBlueprintDslDomainSpec::Define()
 				Blueprint, TEXT("SecondPage"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
 			FBlueprintEditorUtils::AddUbergraphPage(Blueprint, SecondPage);
 			const FBlueprintDslNodeResult Override = Ops().CreateMemberNode(
-				SecondPage, TEXT("self.EndPlay"), EBpMemberOpKind::EventOverride, FIntPoint::ZeroValue);
+				SecondPage, TEXT("self.ReceiveEndPlay"), EBpMemberOpKind::EntryPoint, FIntPoint::ZeroValue);
 			if (!TestTrue(FString::Printf(TEXT("override created on the second page (%s)"), *Override.Error),
 				Override.bSuccess))
 			{
 				return;
 			}
 			TValueOrError<TArray<FDslForm>, FDslParseError> Parsed = FDslParser::Parse(TEXT(
-				"(event `self.EndPlay`\n\t(`KismetSystemLibrary.PrintString` \"hi\"))\n"));
+				"(event `self.ReceiveEndPlay`\n\t(`KismetSystemLibrary.PrintString` \"hi\"))\n"));
 			if (!TestTrue(TEXT("doc parses"), Parsed.HasValue()))
 			{
 				return;
@@ -1400,11 +1969,18 @@ void FBlueprintDslDomainSpec::Define()
 		{
 			if (!Ready()) { return; }
 			/** The engine allows two input-key nodes for one key; text cannot address them,
-			 *  so the read refuses, and a document repeating a name refuses on the write. */
-			TestTrue(TEXT("first key node"),
-				Ops().CreateNode(EventGraph, TEXT("AddEvent|Key|F5"), FIntPoint::ZeroValue).bSuccess);
-			TestTrue(TEXT("second key node"),
-				Ops().CreateNode(EventGraph, TEXT("AddEvent|Key|F5"), FIntPoint(0, 400)).bSuccess);
+			 *  so the read refuses, and a document repeating a name refuses on the write. Creation
+			 *  refuses the second node, so both are placed directly, as the editor's menu can. */
+			for (const int32 PosY : { 0, 400 })
+			{
+				UK2Node_InputKey* Key = NewObject<UK2Node_InputKey>(EventGraph);
+				Key->InputKey = EKeys::F5;
+				Key->NodePosY = PosY;
+				Key->CreateNewGuid();
+				Key->PostPlacedNewNode();
+				Key->AllocateDefaultPins();
+				EventGraph->AddNode(Key, /*bFromUI*/ false, /*bSelectNewNode*/ false);
+			}
 			TArray<FDslForm> Forms;
 			FGraphDslError ReadError;
 			TestFalse(TEXT("the read refuses the shared label"),
