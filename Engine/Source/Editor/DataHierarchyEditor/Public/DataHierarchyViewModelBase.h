@@ -422,7 +422,14 @@ public:
 
 	virtual FString ToString() const override { return Category.ToString(); }
 
-	static UE_API FHierarchyElementIdentity ConstructIdentity();
+	/**
+	 * Returns the identity for a category named CategoryName created under Owner (its parent element), the same in every session.
+	 * The guid is derived from Owner's path, the category name and the lowest salt whose guid no element in Owner's hierarchy
+	 * uses yet, so two categories with the same name in one hierarchy get different identities. The owner's path keeps
+	 * identities of different assets apart; Niagara emitter merges match elements of a parent and a child emitter by identity.
+	 * The identity is saved with the category, so renaming the category or its asset later does not change it.
+	 */
+	static UE_API FHierarchyElementIdentity ConstructIdentity(const UObject* Owner, FName CategoryName);
 
 protected:
 	UE_API virtual void PostLoad() override;
@@ -978,7 +985,7 @@ protected:
 	virtual void PostAddFixup() { }
 	
 	/** Called after an element was dropped onto the calling element. Allows inserting specialized fix up. Not called if OnDroppedOnOverride was called.
-	 *  Note: DroppedElementViewModel is the newly created view model _after_ the drop occured. */
+	 *  Note: DroppedElementViewModel is the newly created view model _after_ the drop occurred. */
 	virtual void PostOnDroppedOn(TSharedPtr<FHierarchyElementViewModel> DroppedElementViewModel) { }
 
 private:

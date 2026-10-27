@@ -19,6 +19,7 @@
 #include "ToolMenus.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/StringBuilder.h"
 #include "Templates/UnrealTemplate.h"
 #include "DataHierarchyElementCustomVersion.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -373,22 +374,67 @@ FHierarchyElementViewModel::FResultWithUserFeedback FHierarchyCategoryViewModel:
 	return Results;
 }
 
-FHierarchyElementIdentity UHierarchyCategory::ConstructIdentity()
+namespace UE::DataHierarchyEditor::Private
 {
+	static bool IsIdentityGuidUsed(const UHierarchyElement& Element, const FGuid& Guid)
+	{
+		if (Element.GetPersistentIdentity().Guids.Contains(Guid))
+		{
+			return true;
+		}
+
+		for (const UHierarchyElement* Child : Element.GetChildren())
+		{
+			if (Child != nullptr && IsIdentityGuidUsed(*Child, Guid))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+}
+
+FHierarchyElementIdentity UHierarchyCategory::ConstructIdentity(const UObject* Owner, FName CategoryName)
+{
+	const UHierarchyElement* HierarchyRoot = Cast<UHierarchyElement>(Owner);
+	for (const UHierarchyElement* Parent = HierarchyRoot; Parent != nullptr; Parent = Cast<UHierarchyElement>(Parent->GetOuter()))
+	{
+		HierarchyRoot = Parent;
+	}
+
+	TStringBuilder<512> Key;
+	if (Owner != nullptr)
+	{
+		Owner->GetPathName(nullptr, Key);
+	}
+	// FName comparisons ignore case, and an FName's display case depends on which spelling the process registered first.
+	Key << TEXT("|HierarchyCategory|") << CategoryName.ToString().ToLower();
+
+	// Salts only advance past ids taken by same-named categories under this owner, so running out means the used-id check is broken.
+	constexpr uint64 MaxDeterministicIdAttempts = 1024;
+
 	FHierarchyElementIdentity Identity;
 	Identity.Names.Add("Category");
-	Identity.Guids.Add(FGuid::NewGuid());
-	return Identity;
+	for (uint64 Salt = 0; ; ++Salt)
+	{
+		checkf(Salt < MaxDeterministicIdAttempts, TEXT("No unused category identity after %d attempts (key '%s')."), static_cast<int32>(MaxDeterministicIdAttempts), Key.ToString());
+		const FGuid Guid = FGuid::NewDeterministicGuid(Key.ToView(), Salt);
+		if (HierarchyRoot == nullptr || !UE::DataHierarchyEditor::Private::IsIdentityGuidUsed(*HierarchyRoot, Guid))
+		{
+			Identity.Guids.Add(Guid);
+			return Identity;
+		}
+	}
 }
 
 void UHierarchyCategory::PostLoad()
 {
 	Super::PostLoad();
 	
-	// Some categories were never initialized with a proper identity. We fix this up here.
+	// Some categories were saved without an identity. They get the identity they would have been created with, so every load agrees.
 	if(Identity.IsValid() == false)
 	{
-		SetIdentity(UHierarchyCategory::ConstructIdentity());
+		SetIdentity(UHierarchyCategory::ConstructIdentity(GetOuter(), GetCategoryName()));
 	}
 	
 	const int32 CustomVer = GetLinkerCustomVersion(FDataHierarchyElementCustomVersion::Guid);
@@ -400,6 +446,19 @@ void UHierarchyCategory::PostLoad()
 			FDataHierarchyElementMetaData_SectionAssociation* SectionAssociation = FindOrAddMetaDataOfType<FDataHierarchyElementMetaData_SectionAssociation>();
 			SectionAssociation->Section = Section_DEPRECATED;
 			Section_DEPRECATED = nullptr;
+		}
+	}
+
+	// The association holds its section weakly. A section of this hierarchy that is missing from its section list has no other
+	// referencer, so it would be saved only when no garbage collection ran between this load and the save. Sections of other
+	// hierarchies are kept: a category duplicated from another hierarchy (emitter merges) is remapped by section name later.
+	if (FDataHierarchyElementMetaData_SectionAssociation* SectionAssociation = FindMetaDataOfType<FDataHierarchyElementMetaData_SectionAssociation>())
+	{
+		const UHierarchyRoot* HierarchyRoot = GetTypedOuter<UHierarchyRoot>();
+		const UHierarchySection* Section = SectionAssociation->Section.Get();
+		if (HierarchyRoot != nullptr && Section != nullptr && Section->GetTypedOuter<UHierarchyRoot>() == HierarchyRoot && !HierarchyRoot->GetSectionData().Contains(Section))
+		{
+			SectionAssociation->Section.Reset();
 		}
 	}
 }
@@ -2041,26 +2100,32 @@ void UDataHierarchyViewModelBase::AddCategory(TSharedPtr<FHierarchyElementViewMo
 		return;
 	}
 
+	const UHierarchyElement* CategoryParentData = CategoryParent->GetData();
+	if(!ensureMsgf(CategoryParentData != nullptr, TEXT("Can't add a category under a view model without data.")))
+	{
+		return;
+	}
+
 	FText TransactionText = FText::FormatOrdered(LOCTEXT("Transaction_AddedItem", "Added new {0} to hierarchy"), FText::FromString(GetCategoryDataClass()->GetName()));
 	FScopedTransaction Transaction(TransactionText);
 	GetHierarchyRoot()->Modify();
 
 	UClass* CategoryClass = GetCategoryDataClass();
-	
-	TSharedPtr<FHierarchyCategoryViewModel> CategoryViewModel = StaticCastSharedPtr<FHierarchyCategoryViewModel>(CategoryParent->AddChild(CategoryClass, INDEX_NONE, UHierarchyCategory::ConstructIdentity()));
+
+	TArray<UHierarchyCategory*> SiblingCategories;
+	CategoryParentData->GetChildrenOfType<UHierarchyCategory>(SiblingCategories);
+
+	TSet<FName> CategoryNames;
+	for(const auto& SiblingCategory : SiblingCategories)
+	{
+		CategoryNames.Add(SiblingCategory->GetCategoryName());
+	}
+	const FName CategoryName = UE::DataHierarchyEditor::GetUniqueName(FName("New Category"), CategoryNames);
+
+	TSharedPtr<FHierarchyCategoryViewModel> CategoryViewModel = StaticCastSharedPtr<FHierarchyCategoryViewModel>(CategoryParent->AddChild(CategoryClass, INDEX_NONE, UHierarchyCategory::ConstructIdentity(CategoryParentData, CategoryName)));
 	if(ensureMsgf(CategoryViewModel.IsValid(), TEXT("Could not find view model for new category of type '%s'. Please ensure your 'CreateViewModelForData' function creates a view model."), *CategoryClass->GetName()))
-	{		
-		TArray<UHierarchyCategory*> SiblingCategories;
-
-		CategoryViewModel->GetParent().Pin()->GetData()->GetChildrenOfType<UHierarchyCategory>(SiblingCategories);
-		
-		TSet<FName> CategoryNames;
-		for(const auto& SiblingCategory : SiblingCategories)
-		{
-			CategoryNames.Add(SiblingCategory->GetCategoryName());
-		}
-
-		CategoryViewModel->SetCategoryName(UE::DataHierarchyEditor::GetUniqueName(FName("New Category"), CategoryNames));
+	{
+		CategoryViewModel->SetCategoryName(CategoryName);
 	}
 }
 
