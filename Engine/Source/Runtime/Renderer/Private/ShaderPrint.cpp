@@ -20,6 +20,15 @@
 
 namespace ShaderPrint
 {
+	struct FContextsBlackboard
+	{
+		TMap<TPair<const FSceneView*, FName>, FShaderPrintData*> Contexts;
+	};
+}
+RDG_REGISTER_BLACKBOARD_STRUCT(ShaderPrint::FContextsBlackboard);
+
+namespace ShaderPrint
+{
 	//////////////////////////////////////////////////////////////////////////////////////////////////
 	// Console variables
 
@@ -699,6 +708,18 @@ namespace ShaderPrint
 	//////////////////////////////////////////////////////////////////////////////////////////////////
 	// Setup render data
 
+	const FName GlobalContextName(TEXT("GlobalShaderPrint"));
+
+	const FShaderPrintData& GetGlobalShaderPrintData(const FViewInfo& View)
+	{
+		return View.ShaderPrintData;
+	}
+
+	FShaderPrintData& GetGlobalShaderPrintData(FViewInfo& View)
+	{
+		return View.ShaderPrintData;
+	}
+
 	FShaderPrintSetup::FShaderPrintSetup(FIntRect InViewRect)
 	{
 		bEnabled = IsEnabled();
@@ -714,7 +735,7 @@ namespace ShaderPrint
 		bIsDrawLocked = false;
 	}
 
-	FShaderPrintSetup::FShaderPrintSetup(const FViewInfo& View)
+	FShaderPrintSetup::FShaderPrintSetup(const FSceneView& View)
 	{
 		bEnabled = IsEnabled() && IsSupported(View.GetShaderPlatform()) && View.Family->EngineShowFlags.ShaderPrint;
 
@@ -732,7 +753,8 @@ namespace ShaderPrint
 		bIsDrawLocked = false;
 		if (const FSceneViewState* ViewState = GetSceneViewState(View))
 		{
-			bIsDrawLocked = ViewState->ShaderPrintStateData.bIsLocked;
+			const FShaderPrintStateData* State = ViewState->ShaderPrintStateData.Find(GlobalContextName);
+			bIsDrawLocked = State && State->bIsLocked;
 		}
 	}
 
@@ -746,7 +768,7 @@ namespace ShaderPrint
 		return UintElementCount;
 	}
 
-	FShaderPrintData CreateShaderPrintData(FRDGBuilder& GraphBuilder, FShaderPrintSetup const& InSetup, FSceneViewState* InViewState)
+	FShaderPrintData CreateShaderPrintData(FRDGBuilder& GraphBuilder, FShaderPrintSetup const& InSetup, FShaderPrintStateData* InState)
 	{
 		FShaderPrintData ShaderPrintData;
 
@@ -766,24 +788,24 @@ namespace ShaderPrint
 
 		// Characters/Widgets/Primitives/Lines
 		{
-			const bool bLockBufferThisFrame = IsDrawLocked() && InViewState != nullptr && !InViewState->ShaderPrintStateData.bIsLocked;
+			const bool bLockBufferThisFrame = IsDrawLocked() && InState != nullptr && !InState->bIsLocked;
 			ERDGBufferFlags Flags = bLockBufferThisFrame ? ERDGBufferFlags::MultiFrame : ERDGBufferFlags::None;
 
 			const uint32 UintElementCount = GetRequestedEntryBufferSizeInUint(InSetup);
 			ShaderPrintData.ShaderPrintEntryBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(4, UintElementCount), TEXT("ShaderPrint.EntryBuffer"), Flags);
 
-			// State buffer is retrieved from the view state, or created if it does not exist
-			if (InViewState != nullptr)
+			// State buffer is retrieved from the persistent state, or created if it does not exist
+			if (InState != nullptr)
 			{
-				if (InViewState->ShaderPrintStateData.StateBuffer)
+				if (InState->StateBuffer)
 				{
-					ShaderPrintData.ShaderPrintStateBuffer = GraphBuilder.RegisterExternalBuffer(InViewState->ShaderPrintStateData.StateBuffer);
+					ShaderPrintData.ShaderPrintStateBuffer = GraphBuilder.RegisterExternalBuffer(InState->StateBuffer);
 				}
 				else
 				{
 					ShaderPrintData.ShaderPrintStateBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(4, (3 * InSetup.MaxStateCount) + 1), TEXT("ShaderPrint.StateBuffer"));
 					AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(ShaderPrintData.ShaderPrintStateBuffer, PF_R32_UINT), 0u);
-					InViewState->ShaderPrintStateData.StateBuffer = GraphBuilder.ConvertToExternalBuffer(ShaderPrintData.ShaderPrintStateBuffer);
+					InState->StateBuffer = GraphBuilder.ConvertToExternalBuffer(ShaderPrintData.ShaderPrintStateBuffer);
 				}
 			}
 			else
@@ -810,20 +832,20 @@ namespace ShaderPrint
 					});
 			}
 
-			if (InViewState != nullptr)
+			if (InState != nullptr)
 			{
-				if (IsDrawLocked() && !InViewState->ShaderPrintStateData.bIsLocked)
+				if (IsDrawLocked() && !InState->bIsLocked)
 				{
-					InViewState->ShaderPrintStateData.EntryBuffer = GraphBuilder.ConvertToExternalBuffer(ShaderPrintData.ShaderPrintEntryBuffer);
-					InViewState->ShaderPrintStateData.PreViewTranslation = InSetup.PreViewTranslation;
-					InViewState->ShaderPrintStateData.bIsLocked = true;
+					InState->EntryBuffer = GraphBuilder.ConvertToExternalBuffer(ShaderPrintData.ShaderPrintEntryBuffer);
+					InState->PreViewTranslation = InSetup.PreViewTranslation;
+					InState->bIsLocked = true;
 				}
 
-				if (!IsDrawLocked() && InViewState->ShaderPrintStateData.bIsLocked)
+				if (!IsDrawLocked() && InState->bIsLocked)
 				{
-					InViewState->ShaderPrintStateData.EntryBuffer = nullptr;
-					InViewState->ShaderPrintStateData.PreViewTranslation = FVector::ZeroVector;
-					InViewState->ShaderPrintStateData.bIsLocked = false;
+					InState->EntryBuffer = nullptr;
+					InState->PreViewTranslation = FVector::ZeroVector;
+					InState->bIsLocked = false;
 				}
 			}
 		}
@@ -834,6 +856,52 @@ namespace ShaderPrint
 	FShaderPrintData CreateShaderPrintData(FRDGBuilder& GraphBuilder, FShaderPrintSetup const& InSetup)
 	{
 		return CreateShaderPrintData(GraphBuilder, InSetup, nullptr);
+	}
+
+	const FShaderPrintData& GetOrCreateShaderPrintData(FRDGBuilder& GraphBuilder, const FSceneView& View, FName ContextName)
+	{
+		if (ContextName == GlobalContextName)
+		{
+			check(View.bIsViewInfo);
+			return GetGlobalShaderPrintData(static_cast<const FViewInfo&>(View));
+		}
+
+		FContextsBlackboard& Blackboard = GraphBuilder.Blackboard.GetOrCreate<FContextsBlackboard>();
+		const TPair<const FSceneView*, FName> Key(&View, ContextName);
+		if (FShaderPrintData* const* ExistingData = Blackboard.Contexts.Find(Key))
+		{
+			return **ExistingData;
+		}
+
+		FShaderPrintSetup Setup(View);
+		Setup.bEnabled = IsSupported(View.GetShaderPlatform());
+		Setup.MaxCharacterCount = Setup.bEnabled ? GetMaxCharacterCount() : 0;
+		Setup.MaxStateCount = Setup.bEnabled ? GetMaxWidgetCount() : 0;
+		Setup.MaxLineCount = Setup.bEnabled ? GetMaxLineCount() : 0;
+		Setup.MaxTriangleCount = Setup.bEnabled ? GetMaxTriangleCount() : 0;
+
+		// The context's widget values and draw lock persist in a slot of the view state.
+		FShaderPrintStateData* State = nullptr;
+		FSceneViewState* ViewState = GetSceneViewState(View);
+		if (Setup.bEnabled && ViewState)
+		{
+			State = &ViewState->ShaderPrintStateData.FindOrAdd(ContextName);
+			State->bIsUsed = true;
+		}
+		Setup.bIsDrawLocked = State && State->bIsLocked;
+
+		// Allocated with the graph, which owns the RDG resources it references, so the returned reference stays valid until the graph is done.
+		FShaderPrintData* Data = GraphBuilder.AllocObject<FShaderPrintData>(CreateShaderPrintData(GraphBuilder, Setup, State));
+
+		// Without a view state, widget state lives for the frame only, so that widgets work without writing to the shared empty buffer.
+		if (Setup.bEnabled && !State)
+		{
+			Data->ShaderPrintStateBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(4, (3 * Setup.MaxStateCount) + 1), TEXT("ShaderPrint.ContextStateBuffer"));
+			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Data->ShaderPrintStateBuffer, PF_R32_UINT), 0u);
+		}
+
+		Blackboard.Contexts.Add(Key, Data);
+		return *Data;
 	}
 
 	FFrozenShaderPrintData FreezeShaderPrintData(FRDGBuilder& GraphBuilder, FShaderPrintData& ShaderPrintData)
@@ -897,12 +965,40 @@ namespace ShaderPrint
 
 		// Create the render data and store on the view.
 		FShaderPrintSetup ShaderPrintSetup(View);
-		View.ShaderPrintData = CreateShaderPrintData(GraphBuilder, ShaderPrintSetup, View.ViewState);
+
+		FShaderPrintStateData* State = nullptr;
+		if (View.ViewState)
+		{
+			State = &View.ViewState->ShaderPrintStateData.FindOrAdd(GlobalContextName);
+			State->bIsUsed = true;
+		}
+		View.ShaderPrintData = CreateShaderPrintData(GraphBuilder, ShaderPrintSetup, State);
 
 		if (IsSupported(View.GetShaderPlatform()))
 		{
 			// Upload/Copy ShaderPrint parameters into UEDiagnostic buffer
 			InternalUploadParameters(GraphBuilder, View.ShaderPrintData);
+		}
+	}
+
+	// Release the persistent state of contexts that weren't used since the previous call. Must follow BeginView(), which uses the global context.
+	static void ReleaseUnusedContextStates(const FViewInfo& View)
+	{
+		if (!View.ViewState)
+		{
+			return;
+		}
+
+		for (TMap<FName, FShaderPrintStateData>::TIterator It = View.ViewState->ShaderPrintStateData.CreateIterator(); It; ++It)
+		{
+			if (It.Value().bIsUsed)
+			{
+				It.Value().bIsUsed = false;
+			}
+			else
+			{
+				It.RemoveCurrent();
+			}
 		}
 	}
 
@@ -919,6 +1015,7 @@ namespace ShaderPrint
 			FViewInfo& View = Views[ViewIndex];
 			RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
 			BeginView(GraphBuilder, View);
+			ReleaseUnusedContextStates(View);
 		}
 
 		// * Track the max requests accross frame to avoid flickering when switching between views/renderer having different requests
@@ -1190,7 +1287,9 @@ namespace ShaderPrint
 		AddCopyTexturePass(GraphBuilder, OutZoomTexture, OutputTexture.Texture);
 	}
 
-	static void InternalDrawView(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FShaderPrintData& ShaderPrintData, const FScreenPassTexture& OutputTexture, const FScreenPassTexture& DepthTexture)
+	// bIsViewData is set when drawing View.ShaderPrintData, which also receives the diagnostic buffer.
+	// State is the persistent state of the drawn data, holding its locked draw history.
+	static void InternalDrawView(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FShaderPrintData& ShaderPrintData, const FShaderPrintStateData* State, const FScreenPassTexture& OutputTexture, const FScreenPassTexture& DepthTexture, bool bIsViewData)
 	{
 		if (!ensure(OutputTexture.IsValid()))
 		{
@@ -1213,9 +1312,10 @@ namespace ShaderPrint
 		const FIntRect OutputViewRect = OutputTexture.ViewRect;
 		const FVector PreViewTranslation = View.ViewMatrices.GetPreViewTranslation() - ShaderPrintData.Setup.PreViewTranslation;
 
-		// Copy/merge data (when using UEDiagnostic buffer as storage)
+		// Copy/merge data (when using UEDiagnostic buffer as storage). Merged once, as it appends to the view's data.
+		if (bIsViewData)
 		{
-			InternalCopyParameters(GraphBuilder, View.ShaderPrintData);
+			InternalCopyParameters(GraphBuilder, ShaderPrintData);
 		}
 
 		FRDGBufferRef ShaderPrintEntryTypedBuffer = CreateTypedBufferFromStructured(GraphBuilder, ShaderPrintData.ShaderPrintEntryBuffer, TEXT("ShaderDraw.EntryBufferTyped"));
@@ -1234,10 +1334,10 @@ namespace ShaderPrint
 		}
 
 		// Locked Lines/Triangles
-		if (View.ViewState && View.ViewState->ShaderPrintStateData.bIsLocked)
+		if (State && State->bIsLocked && State->EntryBuffer)
 		{
-			const FVector LockedPreViewTranslation = View.ViewMatrices.GetPreViewTranslation() - View.ViewState->ShaderPrintStateData.PreViewTranslation;
-			FRDGBufferRef DataBufferStructured = GraphBuilder.RegisterExternalBuffer(View.ViewState->ShaderPrintStateData.EntryBuffer);
+			const FVector LockedPreViewTranslation = View.ViewMatrices.GetPreViewTranslation() - State->PreViewTranslation;
+			FRDGBufferRef DataBufferStructured = GraphBuilder.RegisterExternalBuffer(State->EntryBuffer);
 			FRDGBufferRef DataBufferTyped = CreateTypedBufferFromStructured(GraphBuilder, DataBufferStructured, TEXT("ShaderDraw.LockedEntryBufferTyped"));
 			FRDGBufferSRVRef DataBuffer = GraphBuilder.CreateSRV(DataBufferTyped, PF_R32_UINT);
 			InternalDrawView_Primitives(GraphBuilder, ShaderPrintData, DataBuffer, SourceViewRect, OutputViewRect, View.ViewMatrices.GetTranslatedWorldToClip(), LockedPreViewTranslation, true  /*bLines*/, true/*bLocked*/, OutputTexture.Texture, DepthTexture.Texture);
@@ -1249,19 +1349,13 @@ namespace ShaderPrint
 			const int32 FrameNumber = View.Family ? View.Family->FrameNumber : 0u;
 			InternalDrawView_Characters(GraphBuilder, ShaderPrintData, OutputViewRect, FrameNumber, OutputTexture);
 		}
-
-		// Zoom
-		const bool bZoom = CVarDrawZoomEnable.GetValueOnRenderThread() > 0;
-		if (bZoom)
-		{
-			InternalDrawZoom(GraphBuilder, ShaderPrintData, OutputTexture);
-		}
 	}
 
-	void DrawView(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassTexture& OutputTexture, const FScreenPassTexture& DepthTexture)
+	void DrawGlobalToView(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassTexture& OutputTexture, const FScreenPassTexture& DepthTexture)
 	{
 		// Draw the shader print data for the view.
-		InternalDrawView(GraphBuilder, View, View.ShaderPrintData, OutputTexture, DepthTexture);
+		const FShaderPrintStateData* State = View.ViewState ? View.ViewState->ShaderPrintStateData.Find(GlobalContextName) : nullptr;
+		InternalDrawView(GraphBuilder, View, View.ShaderPrintData, State, OutputTexture, DepthTexture, true);
 
 		// Draw any externally enqueued shader print data.
 		FSceneInterface const* Scene = View.Family != nullptr ? View.Family->Scene : nullptr;
@@ -1270,8 +1364,38 @@ namespace ShaderPrint
 			if (ShaderPrintDataToRender.Scene == nullptr || ShaderPrintDataToRender.Scene == Scene)
 			{
 				FShaderPrintData ShaderPrintData = UnFreezeShaderPrintData(GraphBuilder, ShaderPrintDataToRender.Payload);
-				InternalDrawView(GraphBuilder, View, ShaderPrintData, OutputTexture, DepthTexture);
+				InternalDrawView(GraphBuilder, View, ShaderPrintData, nullptr, OutputTexture, DepthTexture, false);
 			}
+		}
+
+		// Zoom once, over everything drawn.
+		const bool bZoom = CVarDrawZoomEnable.GetValueOnRenderThread() > 0;
+		if (bZoom && OutputTexture.IsValid())
+		{
+			InternalDrawZoom(GraphBuilder, View.ShaderPrintData, OutputTexture);
+		}
+	}
+
+	void DrawView(FRDGBuilder& GraphBuilder, const FSceneView& SceneView, FName ContextName, const FScreenPassTexture& OutputTexture, const FScreenPassTexture& DepthTexture)
+	{
+		// Drawing needs the view's render rect, which only exists on the renderer's view.
+		check(SceneView.bIsViewInfo);
+		const FViewInfo& View = static_cast<const FViewInfo&>(SceneView);
+
+		if (ContextName == GlobalContextName)
+		{
+			DrawGlobalToView(GraphBuilder, View, OutputTexture, DepthTexture);
+			return;
+		}
+
+		const FContextsBlackboard* Blackboard = GraphBuilder.Blackboard.Get<FContextsBlackboard>();
+		FShaderPrintData* const* DataPtr = Blackboard ? Blackboard->Contexts.Find(TPair<const FSceneView*, FName>(&SceneView, ContextName)) : nullptr;
+		const FShaderPrintData* Data = DataPtr ? *DataPtr : nullptr;
+		if (Data && IsValid(*Data) && IsEnabled(*Data))
+		{
+			const FSceneViewState* ViewState = GetSceneViewState(View);
+			const FShaderPrintStateData* State = ViewState ? ViewState->ShaderPrintStateData.Find(ContextName) : nullptr;
+			InternalDrawView(GraphBuilder, View, *Data, State, OutputTexture, DepthTexture, false);
 		}
 	}
 
@@ -1283,7 +1407,7 @@ namespace ShaderPrint
 			Views[ViewIndex].ShaderPrintData = FShaderPrintData();
 		}
 
-		// Remove all externally enqueud shader print data for the matching Scene, since we will have drawn it in the calls to DrawView().
+		// Remove all externally enqueud shader print data for the matching Scene, since we will have drawn it in the calls to DrawGlobalToView().
 		if (Views.Num())
 		{
 			FSceneInterface const* Scene = Views[0].Family != nullptr ? Views[0].Family->Scene : nullptr;

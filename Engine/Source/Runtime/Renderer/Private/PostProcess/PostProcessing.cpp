@@ -2354,7 +2354,7 @@ void AddPostProcessingPasses(
 
 		if (ShaderPrint::IsEnabled(View.ShaderPrintData))
 		{
-			ShaderPrint::DrawView(GraphBuilder, View, SceneColor, SceneDepth);
+			ShaderPrint::DrawGlobalToView(GraphBuilder, View, SceneColor, SceneDepth);
 		}
 
 		if (View.Family && View.Family->Scene)
@@ -2774,7 +2774,7 @@ void AddDebugViewPostProcessingPasses(
 #if WITH_EDITOR || !UE_BUILD_SHIPPING
 	if (ShaderPrint::IsEnabled(View.ShaderPrintData))
 	{
-		ShaderPrint::DrawView(GraphBuilder, View, SceneColor, SceneDepth);
+		ShaderPrint::DrawGlobalToView(GraphBuilder, View, SceneColor, SceneDepth);
 	}
 #endif
 }
@@ -4023,7 +4023,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 
 	if (ShaderPrint::IsEnabled(View.ShaderPrintData))
 	{
-		ShaderPrint::DrawView(GraphBuilder, View, SceneColor, SceneDepth);
+		ShaderPrint::DrawGlobalToView(GraphBuilder, View, SceneColor, SceneDepth);
 	}
 
 	if (PassSequence.IsEnabled(EPass::HMDDistortion))

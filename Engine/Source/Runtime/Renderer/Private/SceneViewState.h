@@ -448,7 +448,7 @@ public:
 
 	FHairStrandsViewStateData HairStrandsViewStateData;
 
-	FShaderPrintStateData ShaderPrintStateData;
+	TMap<FName, FShaderPrintStateData> ShaderPrintStateData;
 
 	bool bLumenSceneDataAdded;
 	float LumenSurfaceCacheResolution;

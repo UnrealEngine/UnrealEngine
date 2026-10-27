@@ -17,9 +17,9 @@
 
 class FRDGBuilder;
 class FSceneView;
-class FViewInfo;
 class FSceneInterface;
 struct FFrozenShaderPrintData;
+struct FScreenPassTexture;
 struct FGlobalShaderPermutationParameters;
 struct FShaderCompilerEnvironment;
 struct FShaderPrintData;
@@ -111,7 +111,7 @@ namespace ShaderPrint
 		/** Construct with shader print disabled setup. */
 		FShaderPrintSetup() = default;
 		/** Construct with view and system defaults. */
-		FShaderPrintSetup(const FViewInfo& InView);
+		FShaderPrintSetup(const FSceneView& InView);
 		/** Construct with view rectangle and system defaults. */
 		RENDERER_API FShaderPrintSetup(FIntRect InViewRect);
 
@@ -159,6 +159,9 @@ namespace ShaderPrint
 	RENDERER_API void SetParameters(FRDGBuilder& GraphBuilder, FShaderPrintData const& InData, FShaderParameters& OutParameters);
 	/** Fill the FShaderParameters with the opaque FShaderPrintData from the current default view. */
 	RENDERER_API void SetParameters(FRDGBuilder& GraphBuilder, FShaderParameters& OutParameters);
+
+	RENDERER_API const FShaderPrintData& GetOrCreateShaderPrintData(FRDGBuilder& GraphBuilder, const FSceneView& View, FName ContextName);
+	RENDERER_API void DrawView(FRDGBuilder& GraphBuilder, const FSceneView& View, FName ContextName, const FScreenPassTexture& OutputTexture, const FScreenPassTexture& DepthTexture);
 	
 	// Experimental GPU string
 	//

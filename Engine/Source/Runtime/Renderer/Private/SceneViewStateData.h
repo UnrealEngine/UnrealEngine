@@ -256,6 +256,8 @@ struct FShaderPrintStateData
 	FVector PreViewTranslation = FVector::ZeroVector;
 	bool bIsLocked = false;
 
+	bool bIsUsed = false;
+
 	void Release()
 	{
 		bIsLocked = false;

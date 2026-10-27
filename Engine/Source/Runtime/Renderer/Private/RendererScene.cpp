@@ -437,7 +437,7 @@ FSceneViewState::~FSceneViewState()
 	ShadowOcclusionQueryMaps.Reset();
 
 	HairStrandsViewStateData.Release();
-	ShaderPrintStateData.Release();
+	ShaderPrintStateData.Empty();
 
 	if (Scene)
 	{
