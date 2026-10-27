@@ -686,8 +686,10 @@ namespace UE
 			return false;
 		}
 
-		// Keep IDOs disabled during non-cook commandlet runs
-		if (IsRunningCommandlet() && !IsRunningCookCommandlet())
+		// Keep IDOs disabled during non-cook commandlet runs, unless we're using GIsVerseUObjectBindingActive
+		// aka Verse.UObjectBinding - this whole implementation should just return bEnableIDOSupport, possibly
+		// with a carveout for non-editor runtimes.
+		if (IsRunningCommandlet() && !IsRunningCookCommandlet() && !UE::Private::GIsVerseUObjectBindingActive)
 		{
 			return false;
 		}
