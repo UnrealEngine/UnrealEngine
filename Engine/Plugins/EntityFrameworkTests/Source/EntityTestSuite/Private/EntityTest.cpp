@@ -1124,7 +1124,7 @@ namespace FEntityTest
 				int32 BeginSimulationCount = 0;
 				CompLambda = FEntityAutomationAccess::CreateComponent<verse::lambda_test_component>(SubChild);
 				check(CompLambda);
-				CompLambda->OnBeginSimulationFunc = [this, &BeginSimulationCount]()
+				CompLambda->OnBeginSimulationFunc = [this, &BeginSimulationCount]() //-V1047 - This lambda is cleared before routine exit
 				{
 					++BeginSimulationCount;
 					Entity->AddEntitiesNative({ SubChild });
@@ -1220,7 +1220,7 @@ namespace FEntityTest
 
 				CompLambda = FEntityAutomationAccess::CreateComponent<verse::lambda_test_component>(Entity);
 				check(CompLambda);
-				CompLambda->OnBeginSimulationFunc = [this, &QueuedLambdaRunCount]()
+				CompLambda->OnBeginSimulationFunc = [this, &QueuedLambdaRunCount]() //-V1047 - This lambda is cleared before routine exit
 				{
 					Entity->RunOrPendOperation([&QueuedLambdaRunCount](TNotNull<verse::entity*>, const bool)
 					{
