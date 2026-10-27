@@ -68,6 +68,8 @@
 #include "ObjectTools.h"
 #include "InterchangeDnaModule.h"
 #include "Logging/StructuredLog.h"
+#include "Logging/MessageLog.h"
+#include "MetaHumanSDKEditor.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "PhysicsEngine/PhysicsConstraintTemplate.h"
@@ -1254,13 +1256,13 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(UMetaHumanCharacter*
 
 		InCharacter->SynthesizedFaceTextures = MoveTemp(TempSynthesizedFaceTextures);
 		InCharacter->BodyTextures = MoveTemp(TempBodyTextures);
-		
-		CharacterData->PreviewCollection = DuplicateObject<UMetaHumanCollection>(InCharacter->GetInternalCollection(), this);
-		CharacterData->PreviewCollection->SetQuality(EMetaHumanCharacterPaletteBuildQuality::Preview);
 	}
 
 	if (CharacterData.IsValid())
 	{
+		CharacterData->PreviewCollection = DuplicateObject<UMetaHumanCollection>(InCharacter->GetInternalCollection(), this);
+		CharacterData->PreviewCollection->SetQuality(EMetaHumanCharacterPaletteBuildQuality::Preview);
+
 		CharacterDataMap.Add(InCharacter, CharacterData.ToSharedRef());
 
 		// If the face state was loaded from a pre-UE5.7 asset (serialization version 1), the neck
@@ -1281,6 +1283,7 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(UMetaHumanCharacter*
 	else
 	{
 		UE_LOGF(LogMetaHumanCharacterEditor, Error, "Failed to create editing state for %ls", *InCharacter->GetFullName());
+		return false;
 	}
 
 	if (!InCharacter->HasSynthesizedTextures())
@@ -1327,6 +1330,42 @@ void UMetaHumanCharacterEditorSubsystem::GetFaceAndBodySkeletalMeshes(TNotNull<c
 	const FName BodyMeshName = MakeUniqueObjectName(InParams.OuterForGeneratedAssets, USkeletalMesh::StaticClass(), TEXT("BodyMesh"), EUniqueObjectNameOptions::GloballyUnique);
 	bool bFaceMeshCreatedFromDNA = false;
 	bool bBodyMeshCreatedFromDNA = false;
+
+	OutFaceMesh = nullptr;
+	OutBodyMesh = nullptr;
+
+	// Importing a mesh from DNA goes through a temporary .mhdna file in the user temp directory.
+	// When the disk is full that file is written truncated, the import produces no mesh, and the
+	// failure would otherwise only surface as an unrelated null mesh further down the build.
+	auto ReportMeshFromDNAFailure = [InCharacter, &OutFaceMesh, &OutBodyMesh](const bool bIsFaceMesh)
+	{
+		const FString TempDir = FPaths::ConvertRelativePathToFull(FPlatformProcess::UserTempDir());
+		FText FreeSpaceText = LOCTEXT("MeshFromDNAFailedUnknownFreeSpace", "unknown");
+		uint64 TotalBytes = 0;
+		uint64 FreeBytes = 0;
+		if (FPlatformMisc::GetDiskTotalAndFreeSpace(TempDir, TotalBytes, FreeBytes))
+		{
+			FreeSpaceText = FText::AsMemory(FreeBytes);
+		}
+
+		const FText MessageFormat = bIsFaceMesh
+			? LOCTEXT("FaceMeshFromDNAFailed", "Failed to create the face mesh for Character {Character} from DNA. This can happen when there is not enough free disk space: the DNA import writes temporary files to {TempDir} ({FreeSpace} free). Free up disk space and try again.")
+			: LOCTEXT("BodyMeshFromDNAFailed", "Failed to create the body mesh for Character {Character} from DNA. This can happen when there is not enough free disk space: the DNA import writes temporary files to {TempDir} ({FreeSpace} free). Free up disk space and try again.");
+
+		FFormatNamedArguments Arguments;
+		Arguments.Add(TEXT("Character"), FText::FromString(InCharacter->GetName()));
+		Arguments.Add(TEXT("TempDir"), FText::FromString(TempDir));
+		Arguments.Add(TEXT("FreeSpace"), FreeSpaceText);
+		const FText Message = FText::Format(MessageFormat, Arguments);
+
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "%ls", *Message.ToString());
+
+		FMessageLog MessageLog(UE::MetaHuman::MessageLogName);
+		MessageLog.Error(Message);
+
+		OutFaceMesh = nullptr;
+		OutBodyMesh = nullptr;
+	};
 	
 	// Re-create Face mesh from DNA if blendshapes are present
 	if (InCharacter->HasFaceDNA())
@@ -1338,6 +1377,13 @@ void UMetaHumanCharacterEditorSubsystem::GetFaceAndBodySkeletalMeshes(TNotNull<c
 		{
 			FString FullPackagePath = InParams.OuterForGeneratedAssets->GetPackage()->GetName();			
 			OutFaceMesh = FMetaHumanCharacterSkelMeshUtils::GetSkeletalMeshAssetFromDNA(FaceDNAReader, FullPackagePath, FaceMeshName.ToString(), EMetaHumanImportDNAType::Face);
+			if (!OutFaceMesh)
+			{
+				const bool bIsFaceMesh = true;
+				ReportMeshFromDNAFailure(bIsFaceMesh);
+				return;
+			}
+
 			FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(OutFaceMesh, FaceDNAReader, true /*bIsFace*/);
 			bFaceMeshCreatedFromDNA = true;
 		}
@@ -1351,6 +1397,13 @@ void UMetaHumanCharacterEditorSubsystem::GetFaceAndBodySkeletalMeshes(TNotNull<c
 		{
 			FString FullPackagePath = InParams.OuterForGeneratedAssets->GetPackage()->GetName();			
 			OutBodyMesh = FMetaHumanCharacterSkelMeshUtils::GetSkeletalMeshAssetFromDNA(BodyDNAReader, FullPackagePath, BodyMeshName.ToString(), EMetaHumanImportDNAType::Body);
+			if (!OutBodyMesh)
+			{
+				const bool bIsFaceMesh = false;
+				ReportMeshFromDNAFailure(bIsFaceMesh);
+				return;
+			}
+
 			FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(OutBodyMesh, BodyDNAReader, false /*bIsFace*/);
 			bBodyMeshCreatedFromDNA = true;
 		}
@@ -1362,6 +1415,12 @@ void UMetaHumanCharacterEditorSubsystem::GetFaceAndBodySkeletalMeshes(TNotNull<c
 		if (!bFaceMeshCreatedFromDNA)
 		{
 			OutFaceMesh = GetFaceArchetypeMesh(InCharacter->TemplateType, InParams.OuterForGeneratedAssets);
+			if (!OutFaceMesh)
+			{
+				const bool bIsFaceMesh = true;
+				ReportMeshFromDNAFailure(bIsFaceMesh);
+				return;
+			}
 		}
 
 		if (!bBodyMeshCreatedFromDNA)
@@ -1411,12 +1470,18 @@ void UMetaHumanCharacterEditorSubsystem::GetFaceAndBodySkeletalMeshes(TNotNull<c
 		}
 	}
 
+	// The archetype meshes are also imported from DNA through a temporary file, so they can fail for the same reason
+	if (!OutFaceMesh || !OutBodyMesh)
+	{
+		const bool bIsFaceMeshMissing = !OutFaceMesh;
+		ReportMeshFromDNAFailure(bIsFaceMeshMissing);
+		return;
+	}
+
 	if (bFaceMeshCreatedFromDNA)
 	{
 		UE::MetaHuman::Analytics::RecordCreateMeshFromDNAEvent(InCharacter);
 	}
-
-	check(OutFaceMesh && OutBodyMesh);
 }
 
 bool UMetaHumanCharacterEditorSubsystem::InitializeIdentityStateForFaceAndBody(TNotNull<const UMetaHumanCharacter*> InCharacter,
@@ -2951,6 +3016,19 @@ void UMetaHumanCharacterEditorSubsystem::ImportFaceDNA(TNotNull<const UMetaHuman
 
 	FDNAConfig DNAConfig = FDNAConfig::Legacy(ECoordinateSystemTransformPolicy::Transform);
 	USkeletalMesh* RigSkeletalMesh = DNAImportModule.ImportSync(NewRigAssetName, NewRigPath, InFaceDNAReader, FaceSkel, DNAConfig);
+	if (!RigSkeletalMesh)
+	{
+		const FText Message = FText::Format(
+			LOCTEXT("ImportFaceDNAFailed", "Failed to create skeletal mesh {0} from DNA. This can happen when there is not enough free disk space for temporary files."),
+			FText::FromString(NewRigAssetName));
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "%ls", *Message.ToString());
+
+		FMessageLog MessageLog(UE::MetaHuman::MessageLogName);
+		MessageLog.Error(Message);
+		MessageLog.Notify(Message);
+		return;
+	}
+
 	FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(RigSkeletalMesh, InFaceDNAReader, true /*bIsFace*/);
 
 	UPackage* NewPackage = CreatePackage(*NewRigPath);
