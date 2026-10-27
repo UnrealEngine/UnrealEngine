@@ -315,14 +315,24 @@ void FGDKRuntimeModule::Init()
 
 			if (hResult == E_OUTOFMEMORY)
 			{
-				// Cannot allocate memory during error handling if we are out of memory.  We will recurse and eventually exceed the stack.
-				char OutOfMemoryMessageBuffer[2 * 1024];
-				TCString<char>::Snprintf(OutOfMemoryMessageBuffer, sizeof(OutOfMemoryMessageBuffer), "XGameError: 0x%X - %s.\n", hResult, Msg ? Msg : "(no message)");
-				OutputDebugStringA(OutOfMemoryMessageBuffer);
+				static int EntryCount = 0;
+				++EntryCount;
+
+				if (EntryCount == 1)
+				{
+					UE_LOGF(LogGDK, Error, "XGameError: 0x%X - %ls.", hResult, Msg ? UTF8_TO_TCHAR(Msg) : TEXT("(no message)"));
+				}
+				else
+				{
+					// If we hit this callback recursively, call OOM handler to capture this state and terminate process
+					FPlatformMemory::OnOutOfMemory(3, 3);
+				}
+
+				--EntryCount;
 			}
 			else
 			{
-				UE_LOGF( LogGDK, Error, "XGameError: 0x%X - %ls.", hResult, Msg ? UTF8_TO_TCHAR(Msg) : TEXT("(no message)"));
+				UE_LOGF(LogGDK, Error, "XGameError: 0x%X - %ls.", hResult, Msg ? UTF8_TO_TCHAR(Msg) : TEXT("(no message)"));
 			}
 			return true;
 		}, this);
