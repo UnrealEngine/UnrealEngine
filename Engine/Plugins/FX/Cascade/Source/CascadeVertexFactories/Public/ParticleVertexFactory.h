@@ -70,7 +70,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT( FParticleSpriteUniformParameters, CASCADEV
 	SHADER_PARAMETER_EX( FVector4f, AxisLockRight, EShaderPrecisionModifier::Half )
 	SHADER_PARAMETER_EX( FVector4f, AxisLockUp, EShaderPrecisionModifier::Half )
 	SHADER_PARAMETER_EX( FVector4f, TangentSelector, EShaderPrecisionModifier::Half )
-	SHADER_PARAMETER_EX( FVector4f, NormalsSphereCenter, EShaderPrecisionModifier::Half )
+	SHADER_PARAMETER( FVector4f, NormalsSphereCenter )
 	SHADER_PARAMETER_EX( FVector4f, NormalsCylinderUnitDirection, EShaderPrecisionModifier::Half )
 	SHADER_PARAMETER_EX( FVector4f, SubImageSize, EShaderPrecisionModifier::Half )
 	SHADER_PARAMETER_EX( FVector3f, CameraFacingBlend, EShaderPrecisionModifier::Half )

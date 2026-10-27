@@ -783,6 +783,12 @@ void FDynamicSpriteEmitterData::GetDynamicMeshElementsEmitter(const FParticleSys
 				FVector2D ObjectMacroUVScales;
 					Proxy->GetObjectPositionAndScale(*View, ObjectNDCPosition, ObjectMacroUVScales);
 				PerViewUniformParameters.MacroUVParameters = FVector4f(ObjectNDCPosition.X, ObjectNDCPosition.Y, ObjectMacroUVScales.X, ObjectMacroUVScales.Y);
+				if (SourceData->EmitterNormalsMode != ENM_CameraFacing)
+				{
+					// The shader compares against the particle's translated world position
+					const FVector TranslatedCenter = Proxy->GetLocalToWorld().TransformPosition(FVector(SourceData->NormalsSphereCenter)) + View->ViewMatrices.GetPreViewTranslation();
+					PerViewUniformParameters.NormalsSphereCenter = FVector4f(FVector3f(TranslatedCenter), 1.0f);
+				}
 				CollectorResources.UniformBuffer = FParticleSpriteUniformBufferRef::CreateUniformBufferImmediate(PerViewUniformParameters, UniformBuffer_SingleFrame);
 
 				// Set the sprite uniform buffer for this view.
@@ -958,13 +964,10 @@ void FDynamicSpriteEmitterData::UpdateRenderThreadResourcesEmitter(const FPartic
 		UniformParameters.NormalsSphereCenter = FVector3f::ZeroVector;
 		UniformParameters.NormalsCylinderUnitDirection = FVector3f(0.0f,0.0f,1.0f);
 
-		if (NormalsMode != ENM_CameraFacing)
+		// NormalsSphereCenter is translated per view in GetDynamicMeshElementsEmitter
+		if (NormalsMode == ENM_Cylindrical)
 		{
-			UniformParameters.NormalsSphereCenter = (FVector4f)LocalToWorld.TransformPosition((FVector)SourceData->NormalsSphereCenter); // LWC_TODO: Precision loss
-			if (NormalsMode == ENM_Cylindrical)
-			{
-				UniformParameters.NormalsCylinderUnitDirection = (FVector4f)LocalToWorld.TransformVector((FVector)SourceData->NormalsCylinderDirection); // LWC_TODO: Precision loss
-			}
+			UniformParameters.NormalsCylinderUnitDirection = (FVector4f)LocalToWorld.TransformVector((FVector)SourceData->NormalsCylinderDirection); // LWC_TODO: Precision loss
 		}
 
 		UniformParameters.PivotOffset = SourceData->PivotOffset;

@@ -431,7 +431,8 @@ float3x3 CalcTangentBasis(FVertexFactoryIntermediates Intermediates)
 	Result[0] = Intermediates.TangentRight;
 	Result[1] = Intermediates.TangentUp;
 
-	float3 ParticleWorldPosition = Intermediates.ParticleTranslatedWorldPosition + DFHackToFloat(ResolvedView.PreViewTranslation);
+	// NormalsSphereCenter is in translated world space, set per view
+	float3 ParticleTranslatedWorldPosition = Intermediates.ParticleTranslatedWorldPosition;
 
 	// ENM_CameraFacing
 	//@todo - use static branching
@@ -442,14 +443,14 @@ float3x3 CalcTangentBasis(FVertexFactoryIntermediates Intermediates)
 	// ENM_Spherical
 	else if (SpriteVF.NormalsType < 1.5f)
 	{
-		float3 TangentZ = normalize(ParticleWorldPosition - SpriteVF.NormalsSphereCenter.xyz);
+		float3 TangentZ = normalize(ParticleTranslatedWorldPosition - SpriteVF.NormalsSphereCenter.xyz);
 		Result[2] = TangentZ;	
 	}
 	// ENM_Cylindrical
 	else
 	{
-		float3 ClosestPointOnCylinder = SpriteVF.NormalsSphereCenter.xyz + dot(SpriteVF.NormalsCylinderUnitDirection.xyz, ParticleWorldPosition - SpriteVF.NormalsSphereCenter.xyz) * SpriteVF.NormalsCylinderUnitDirection.xyz;
-		float3 TangentZ = normalize(ParticleWorldPosition - ClosestPointOnCylinder);
+		float3 ClosestPointOnCylinder = SpriteVF.NormalsSphereCenter.xyz + dot(SpriteVF.NormalsCylinderUnitDirection.xyz, ParticleTranslatedWorldPosition - SpriteVF.NormalsSphereCenter.xyz) * SpriteVF.NormalsCylinderUnitDirection.xyz;
+		float3 TangentZ = normalize(ParticleTranslatedWorldPosition - ClosestPointOnCylinder);
 		Result[2] = TangentZ;	
 	}
 
