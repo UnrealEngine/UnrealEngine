@@ -547,7 +547,7 @@ bool FRDGBuilder::IsTransient(FRDGTextureRef Texture) const
 		return false;
 	}
 
-	if (EnumHasAnyFlags(Texture->Desc.Flags, ETextureCreateFlags::Shared))
+	if (EnumHasAnyFlags(Texture->Desc.Flags, ETextureCreateFlags::Shared | ETextureCreateFlags::Memoryless))
 	{
 		return false;
 	}

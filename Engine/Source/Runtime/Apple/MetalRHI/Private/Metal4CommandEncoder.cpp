@@ -445,11 +445,11 @@ void FMetal4CommandEncoder::BeginRenderCommandEncoding(MTL4::RenderPassDescripto
 	RenderPassDesc4 = OwnedRenderPassDesc.get();
 	CurrentChainPosition = ChainPos;
 
-	// Resolve attachment actions on the per-encoder descriptor copy for chain-aware encoders.
+	// Fix up attachment actions on the per-encoder descriptor copy for chain links; only the chain's closing encoder resolves.
 	const bool bIsResumingSide = (ChainPos == EMetal4RenderEncoderChainPosition::Resuming
 								  || ChainPos == EMetal4RenderEncoderChainPosition::ResumingAndSuspending);
 
-	if (ChainPos != EMetal4RenderEncoderChainPosition::Standalone)
+	if (ChainPos == EMetal4RenderEncoderChainPosition::Suspending || ChainPos == EMetal4RenderEncoderChainPosition::ResumingAndSuspending)
 	{
 		MTL::RenderPassColorAttachmentDescriptorArray* ColorAttachments = RenderPassDesc4->colorAttachments();
 		for (uint32 i = 0; i < MaxSimultaneousRenderTargets; ++i)
@@ -460,6 +460,13 @@ void FMetal4CommandEncoder::BeginRenderCommandEncoding(MTL4::RenderPassDescripto
 				if (ColorAttachment->storeAction() == MTL::StoreActionUnknown)
 				{
 					ColorAttachment->setStoreAction(MTL::StoreActionStore);
+					ColorAttachment->setResolveTexture(nullptr);
+				}
+				else if (ColorAttachment->resolveTexture())
+				{
+					// Memoryless attachments cannot store; their tile contents persist to the closing encoder.
+					ColorAttachment->setStoreAction(ColorAttachment->texture()->storageMode() == MTL::StorageModeMemoryless ? MTL::StoreActionDontCare : MTL::StoreActionStore);
+					ColorAttachment->setResolveTexture(nullptr);
 				}
 				// Memoryless attachments have no backing memory to Load from; keep their original action.
 				if (bIsResumingSide && ColorAttachment->texture()->storageMode() != MTL::StorageModeMemoryless)
@@ -474,6 +481,12 @@ void FMetal4CommandEncoder::BeginRenderCommandEncoding(MTL4::RenderPassDescripto
 			if (RenderPassDesc4->depthAttachment()->storeAction() == MTL::StoreActionUnknown)
 			{
 				RenderPassDesc4->depthAttachment()->setStoreAction(MTL::StoreActionStore);
+				RenderPassDesc4->depthAttachment()->setResolveTexture(nullptr);
+			}
+			else if (RenderPassDesc4->depthAttachment()->resolveTexture())
+			{
+				RenderPassDesc4->depthAttachment()->setStoreAction(RenderPassDesc4->depthAttachment()->texture()->storageMode() == MTL::StorageModeMemoryless ? MTL::StoreActionDontCare : MTL::StoreActionStore);
+				RenderPassDesc4->depthAttachment()->setResolveTexture(nullptr);
 			}
 			if (bIsResumingSide && RenderPassDesc4->depthAttachment()->texture()->storageMode() != MTL::StorageModeMemoryless)
 			{
@@ -486,6 +499,12 @@ void FMetal4CommandEncoder::BeginRenderCommandEncoding(MTL4::RenderPassDescripto
 			if (RenderPassDesc4->stencilAttachment()->storeAction() == MTL::StoreActionUnknown)
 			{
 				RenderPassDesc4->stencilAttachment()->setStoreAction(MTL::StoreActionStore);
+				RenderPassDesc4->stencilAttachment()->setResolveTexture(nullptr);
+			}
+			else if (RenderPassDesc4->stencilAttachment()->resolveTexture())
+			{
+				RenderPassDesc4->stencilAttachment()->setStoreAction(RenderPassDesc4->stencilAttachment()->texture()->storageMode() == MTL::StorageModeMemoryless ? MTL::StoreActionDontCare : MTL::StoreActionStore);
+				RenderPassDesc4->stencilAttachment()->setResolveTexture(nullptr);
 			}
 			if (bIsResumingSide && RenderPassDesc4->stencilAttachment()->texture()->storageMode() != MTL::StorageModeMemoryless)
 			{

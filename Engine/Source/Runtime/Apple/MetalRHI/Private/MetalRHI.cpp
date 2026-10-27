@@ -252,6 +252,9 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	
 	// get the device to ask about capabilities?
 	MTL::Device* MTLDevice = Device->GetDevice();
+
+	// Render passes resolve MSAA depth / stencil straight into the RHI resolve target; stencil resolve needs Apple5.
+	GRHISupportsDepthStencilResolve = MTLDevice->supportsFamily(MTL::GPUFamilyApple5);
 		
 	bool bSupportsSM6 = false;
 	bool bSupportsAtomic64 = false;

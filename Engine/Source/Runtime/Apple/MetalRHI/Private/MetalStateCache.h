@@ -179,7 +179,7 @@ public:
 	void SetShaderUnorderedAccessView(EMetalShaderStages ShaderStage, uint32 BindIndex, FMetalUnorderedAccessView* UAV);
 	void SetStateDirty(void);
 	void SetShaderBufferDirty(EMetalShaderStages const Frequency, NS::UInteger const Index);
-	template<typename TEnc> void SetRenderStoreActions(TEnc* CommandEncoder, bool const bConditionalSwitch = false);
+	template<typename TEnc> void SetRenderStoreActions(TEnc* CommandEncoder);
 	template<typename TEnc> void SetRenderState(TEnc* CommandEncoder);
 
 	template<typename TEnc> void CommitRenderResources(TEnc* Raster);
@@ -337,6 +337,34 @@ private:
 	const bool bIsMetal4Device;
 	
 	FMetalShaderParameterCache ShaderParameters[EMetalShaderStages::Num];
+
+	// Metal actions for one attachment, derived from the RHI actions and the bound surfaces.
+	struct FAttachmentActions
+	{
+		MTL::LoadAction Load = MTL::LoadActionDontCare;
+		MTL::StoreAction Store = MTL::StoreActionDontCare;
+		MTL::Texture* ResolveTexture = nullptr;
+		bool bMemoryless = false;
+	};
+
+	// State accumulated across the attachments of one SetRenderPassInfo call.
+	struct FRenderPassSetup
+	{
+		FMetalRenderPassDesc RenderPass;
+		MTL::StoreAction ColorStore[MaxSimultaneousRenderTargets];
+		MTL::StoreAction DepthStore = MTL::StoreActionUnknown;
+		MTL::StoreAction StencilStore = MTL::StoreActionUnknown;
+		uint8 ArrayTargets = 0;
+		uint8 BoundTargets = 0;
+		uint32 ArrayRenderLayers = UINT_MAX;
+		bool bFrameBufferSizeSet = false;
+	};
+
+	FAttachmentActions ResolveAttachmentActions(const FMetalSurface& Target, const FMetalSurface* ResolveTarget, ERenderTargetLoadAction LoadAction, ERenderTargetStoreAction StoreAction, bool bSingleSampleStoreIfUsed, const TCHAR* AttachmentName) const;
+	static void ApplyAttachmentActions(MTL::RenderPassAttachmentDescriptor* Attachment, MTL::Texture* Texture, const FAttachmentActions& Actions, uint32 Level, uint32 Slice, bool bIsTexture3D);
+	bool SetupColorAttachment(FRenderPassSetup& Setup, uint32 Index, const FRHIRenderPassInfo::FColorEntry& Entry);
+	void SetupDepthStencilAttachments(FRenderPassSetup& Setup, const FRHIRenderPassInfo::FDepthStencilEntry& Entry);
+	void AccumulateFrameBufferSize(FRenderPassSetup& Setup, uint32 Width, uint32 Height);
 
 	uint32 SampleCount;
 

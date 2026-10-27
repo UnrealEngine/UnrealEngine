@@ -105,7 +105,6 @@ private:
 	void PrepareToRender(uint32 PrimitiveType);
 	bool PrepareToDraw(uint32 PrimitiveType);
 	void PrepareToDispatch();
-	void ResolveTexture(UE::RHICore::FResolveTextureInfo Info);
 
 	TEnc Encoder;
 };

@@ -323,8 +323,6 @@ public:
 	
     MTLTexturePtr GetCurrentTexture();
 
-    MTLTexturePtr Reallocate(MTLTexturePtr Texture, MTL::TextureUsage UsageModifier);
-	void MakeAliasable(void);
 
 	virtual void* GetTextureBaseRHI() override final
 	{
@@ -358,18 +356,8 @@ public:
 	FMetalDevice& Device;
 	uint8 FormatKey;
 
-	//texture used for store actions and binding to shader params
+	// The Metal texture, multisampled when NumSamples > 1.
 	MTLTexturePtr Texture;
-	//if surface is MSAA, texture used to bind for RT
-	MTLTexturePtr MSAATexture;
-
-	//texture used for a resolve target.  Same as texture on iOS.  
-	//Dummy target on Mac where RHISupportsSeparateMSAAAndResolveTextures is true.	In this case we don't always want a resolve texture but we
-	//have to have one until renderpasses are implemented at a high level.
-	// Mac / RHISupportsSeparateMSAAAndResolveTextures == true
-	// iOS A9+ where depth resolve is available
-	// iOS < A9 where depth resolve is unavailable.
-	MTLTexturePtr MSAAResolveTexture;
 	
 	// Used for atomics
 	FMetalBufferPtr BackingBuffer;

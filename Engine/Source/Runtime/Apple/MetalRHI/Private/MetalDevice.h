@@ -49,10 +49,6 @@ typedef NS_OPTIONS(uint32, EMetalFeatures)
 	EMetalFeaturesValidation = 1 << 5,
 	/** Supports the explicit MTLHeap APIs */
 	EMetalFeaturesHeaps = 1 << 6,
-	/** Supports MSAA Depth Resolves */
-	EMetalFeaturesMSAADepthResolve = 1 << 8,
-	/** Supports Store & Resolve in a single store action */
-	EMetalFeaturesMSAAStoreAndResolve = 1 << 9,
 	/** Supports the use of cubemap arrays */
 	EMetalFeaturesCubemapArrays = 1 << 10,
 	/** Supports the specification of multiple viewports and scissor rects */

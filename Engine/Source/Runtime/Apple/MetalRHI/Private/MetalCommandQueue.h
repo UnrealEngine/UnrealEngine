@@ -205,13 +205,6 @@ public:
 	/** Converts a Metal v1.1+ resource option to something valid on the current version. */
 	static MTL::ResourceOptions GetCompatibleResourceOptions(MTL::ResourceOptions Options);
 
-	/**
-	* @param InFeature A specific Metal feature to check for.
-	* @returns True if RHISupportsSeparateMSAAAndResolveTextures will be true.
-	* Currently Mac only.
-	*/
-	static inline bool SupportsSeparateMSAAAndResolveTarget() { return (PLATFORM_MAC != 0 || GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM5); }
-
 	/** @returns True on UMA system; false otherwise.  */
 	static inline bool IsUMASystem() { return IsRHIDeviceApple(); }
 

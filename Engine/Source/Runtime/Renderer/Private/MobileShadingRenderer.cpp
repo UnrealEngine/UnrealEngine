@@ -176,15 +176,6 @@ static TAutoConsoleVariable<int32> CVarMobileCustomDepthForTranslucency(
 	TEXT(" 1 = On [default]"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<int32> CVarMobileXRMSAAMode(
-	TEXT("r.Mobile.XRMSAAMode"),
-	0,
-	TEXT(" Whether to modify how mobile XR msaa support works\n")
-	TEXT(" 0 = Standard depth pass/swapchain mode [default]\n")
-	TEXT(" 1 = Perform a copy of depth to the depth resolve target")
-	TEXT(" 2 = Make the depth swap chain be MSAA and use it directly as scene depth"),
-	ECVF_ReadOnly | ECVF_RenderThreadSafe);
-
 TAutoConsoleVariable<int32> GAdrenoOcclusionUseFDM(
 	TEXT("r.AdrenoOcclusionUseFDM"),
 	0,
@@ -765,8 +756,6 @@ void FMobileSceneRenderer::InitViews(
 						|| bShouldCompositeEditorPrimitives 
 						|| Views[0].bIsSceneCapture 
 						|| Views[0].bIsReflectionCapture 
-						// If the resolve texture is not the same as the MSAA texture, we need to render to scene color and copy to back buffer.
-						|| (NumMSAASamples > 1 && !RHISupportsSeparateMSAAAndResolveTextures(ShaderPlatform))
 						|| (NumMSAASamples > 1 && (RenderTargetPixelFormat != PF_Unknown && RenderTargetPixelFormat != SceneTexturesConfig.ColorFormat))
 						|| bIsFullDepthPrepassEnabled;
 
@@ -2087,11 +2076,6 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 							else
 							{
 								AddMobilePostProcessingPasses(GraphBuilder, *this, Scene, Views[ViewIndex], ViewIndex, GetSceneUniforms(), PostProcessingInputs, InstanceCullingManager);
-							}
-
-							if (CVarMobileXRMSAAMode.GetValueOnAnyThread() == 1)
-							{
-								AddDrawTexturePass(GraphBuilder, Views[ViewIndex], SceneTextures.Depth.Target, SceneTextures.Depth.Resolve);
 							}
 						}
 					}

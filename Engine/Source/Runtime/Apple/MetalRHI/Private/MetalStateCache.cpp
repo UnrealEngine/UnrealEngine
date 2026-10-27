@@ -61,65 +61,63 @@ static MTL::DepthClipMode TranslateDepthClipMode(ERasterizerDepthClipMode DepthC
 	}
 }
 
-static MTL::StoreAction ConditionalOverrideStoreAction(MTL::StoreAction StoreAction, bool bIsDepth, bool bIsMSAA)
+static bool IsMSAAResolvableFormat(FMetalDevice& Device, MTL::PixelFormat Format)
 {
-	if (!bIsMSAA)
+	static const bool bApple4 = Device.GetDevice()->supportsFamily(MTL::GPUFamilyApple4);
+	static const bool bApple9 = Device.GetDevice()->supportsFamily(MTL::GPUFamilyApple9);
+	switch (Format)
 	{
-		return StoreAction;
+		case MTL::PixelFormatR32Float:
+		case MTL::PixelFormatRG32Float:
+		case MTL::PixelFormatRGBA32Float:
+			return bApple9;
+		case MTL::PixelFormatR16Snorm:
+		case MTL::PixelFormatRG16Snorm:
+		case MTL::PixelFormatRGBA16Snorm:
+			return bApple4;
+		case MTL::PixelFormatR8Uint:
+		case MTL::PixelFormatR8Sint:
+		case MTL::PixelFormatR16Uint:
+		case MTL::PixelFormatR16Sint:
+		case MTL::PixelFormatR32Uint:
+		case MTL::PixelFormatR32Sint:
+		case MTL::PixelFormatRG8Uint:
+		case MTL::PixelFormatRG8Sint:
+		case MTL::PixelFormatRG16Uint:
+		case MTL::PixelFormatRG16Sint:
+		case MTL::PixelFormatRG32Uint:
+		case MTL::PixelFormatRG32Sint:
+		case MTL::PixelFormatRGBA8Uint:
+		case MTL::PixelFormatRGBA8Sint:
+		case MTL::PixelFormatRGB10A2Uint:
+		case MTL::PixelFormatRGBA16Uint:
+		case MTL::PixelFormatRGBA16Sint:
+		case MTL::PixelFormatRGBA32Uint:
+		case MTL::PixelFormatRGBA32Sint:
+			return false;
+		default:
+			return true;
 	}
-	
-	static int Mode = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Mobile.XRMSAAMode"))->GetValueOnAnyThread();
-	if (Mode != 0)
-	{
-		// @todo visionos: this needs to be experimented on to find best mode
-		return MTL::StoreActionStoreAndMultisampleResolve;
-	}
-	
-	return StoreAction;
 }
 
-FORCEINLINE MTL::StoreAction GetMetalRTStoreAction(FMetalDevice& Device, ERenderTargetStoreAction StoreAction)
+// A bound resolve texture needs a resolving store action, and a resolving store action needs a resolve texture.
+// EMultisampleResolve keeps the MSAA contents (like Vulkan's Store + resolve) unless the attachment is memoryless.
+// Without a usable resolve texture the contents are still kept so a shader resolve can read them.
+static MTL::StoreAction GetMetalRTStoreAction(ERenderTargetStoreAction StoreAction, bool bHasResolveTexture, bool bMemoryless)
 {
-	switch(StoreAction)
+	switch (StoreAction)
 	{
-		case ERenderTargetStoreAction::ENoAction: return MTL::StoreActionDontCare;
-		case ERenderTargetStoreAction::EStore: return MTL::StoreActionStore;
-		//default store action in the desktop renderers needs to be MTL::StoreActionStoreAndMultisampleResolve.  Trying to express the renderer by the requested maxrhishaderplatform
-        //because we may render to the same MSAA target twice in two separate passes.  BasePass, then some stuff, then translucency for example and we need to not lose the prior MSAA contents to do this properly.
+		case ERenderTargetStoreAction::EStore:
+			return bHasResolveTexture ? MTL::StoreActionStoreAndMultisampleResolve : MTL::StoreActionStore;
 		case ERenderTargetStoreAction::EMultisampleResolve:
-		{
-            static bool bNoMSAA = !AllowMSAA();
-			static bool bSupportsMSAAStoreResolve = Device.SupportsFeature(EMetalFeaturesMSAAStoreAndResolve) && (GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM5);
-            if (bNoMSAA)
-            {
-                return MTL::StoreActionStore;
-            }
-			else if (bSupportsMSAAStoreResolve)
+			if (bMemoryless)
 			{
-				return MTL::StoreActionStoreAndMultisampleResolve;
+				return bHasResolveTexture ? MTL::StoreActionMultisampleResolve : MTL::StoreActionDontCare;
 			}
-			else
-			{
-				return MTL::StoreActionMultisampleResolve;
-			}
-		}
-		default: return MTL::StoreActionDontCare;
+			return bHasResolveTexture ? MTL::StoreActionStoreAndMultisampleResolve : MTL::StoreActionStore;
+		default:
+			return MTL::StoreActionDontCare;
 	}
-}
-
-FORCEINLINE MTL::StoreAction GetConditionalMetalRTStoreAction(FMetalDevice& Device, bool bMSAATarget)
-{
-	if (bMSAATarget)
-	{
-		//this func should only be getting called when an encoder had to abnormally break.  In this case we 'must' do StoreAndResolve because the encoder will be restarted later
-		//with the original MSAA rendertarget and the original data must still be there to continue the render properly.
-		check(Device.SupportsFeature(EMetalFeaturesMSAAStoreAndResolve));
-		return MTL::StoreActionStoreAndMultisampleResolve;
-	}
-	else
-	{
-		return MTL::StoreActionStore;
-	}	
 }
 
 template<typename RenderPassDescType>
@@ -132,17 +130,26 @@ void TMetalRenderPassDescriptorPool<RenderPassDescType>::ReleaseDescriptor(FMeta
 		MTL::RenderPassColorAttachmentDescriptor* Color = Attachments->object(i);
 		Color->setTexture(nullptr);
 		Color->setResolveTexture(nullptr);
+		Color->setResolveLevel(0);
+		Color->setResolveSlice(0);
+		Color->setResolveDepthPlane(0);
 		Color->setStoreAction(MTL::StoreActionStore);
 	}
 
 	MTL::RenderPassDepthAttachmentDescriptor* Depth = Desc->depthAttachment();
 	Depth->setTexture(nullptr);
 	Depth->setResolveTexture(nullptr);
+	Depth->setResolveLevel(0);
+	Depth->setResolveSlice(0);
+	Depth->setDepthResolveFilter(MTL::MultisampleDepthResolveFilterSample0);
 	Depth->setStoreAction(MTL::StoreActionStore);
 
 	MTL::RenderPassStencilAttachmentDescriptor* Stencil = Desc->stencilAttachment();
 	Stencil->setTexture(nullptr);
 	Stencil->setResolveTexture(nullptr);
+	Stencil->setResolveLevel(0);
+	Stencil->setResolveSlice(0);
+	Stencil->setStencilResolveFilter(MTL::MultisampleStencilResolveFilterSample0);
 	Stencil->setStoreAction(MTL::StoreActionStore);
 
 	Desc->setVisibilityResultBuffer(nullptr);
@@ -484,540 +491,386 @@ void FMetalStateCache::SetComputeShader(FMetalComputeShader* InComputeShader, co
 	}
 }
 
-bool FMetalStateCache::SetRenderPassInfo(FRHIRenderPassInfo const& InRenderTargets, FMetalQueryBufferRef QueryBuffer)
+static const TCHAR* GetColorAttachmentName(uint32 Index)
 {
-	bool bNeedsSet = false;
-	
-	// see if our new Info matches our previous Info
-	if (NeedsToSetRenderTarget(InRenderTargets))
+	static_assert(MaxSimultaneousRenderTargets == 8, "Update the attachment names");
+	static const TCHAR* Names[MaxSimultaneousRenderTargets] = { TEXT("Color 0"), TEXT("Color 1"), TEXT("Color 2"), TEXT("Color 3"), TEXT("Color 4"), TEXT("Color 5"), TEXT("Color 6"), TEXT("Color 7") };
+	return Names[Index];
+}
+
+static bool IsLayeredRenderTarget(const FRHITextureDesc& Desc)
+{
+	return Desc.IsTextureArray() || Desc.IsTexture3D() || Desc.IsTextureCube();
+}
+
+FMetalStateCache::FAttachmentActions FMetalStateCache::ResolveAttachmentActions(const FMetalSurface& Target, const FMetalSurface* ResolveTarget, ERenderTargetLoadAction LoadAction, ERenderTargetStoreAction StoreAction, bool bSingleSampleStoreIfUsed, const TCHAR* AttachmentName) const
+{
+	FAttachmentActions Actions;
+	MTL::Texture* Texture = Target.Texture.get();
+	const bool bMultisampled = Texture->sampleCount() > 1;
+
+	MTL::Texture* ResolveTexture = nullptr;
+	if (bMultisampled && ResolveTarget && ResolveTarget != &Target && IsMSAAResolvableFormat(Device, Texture->pixelFormat()))
 	{
-		bool bNeedsClear = false;
-		
-		//Create local store action states if we support deferred store
-		MTL::StoreAction NewColorStore[MaxSimultaneousRenderTargets];
-		for (uint32 i = 0; i < MaxSimultaneousRenderTargets; ++i)
+		ResolveTexture = ResolveTarget->Texture.get();
+		if (!ResolveTexture && StoreAction == ERenderTargetStoreAction::EMultisampleResolve)
 		{
-			NewColorStore[i] = MTL::StoreActionUnknown;
+			// Back-buffer resolve target without a drawable this frame: keep the MSAA contents.
+			StoreAction = ERenderTargetStoreAction::EStore;
 		}
-		
-		MTL::StoreAction NewDepthStore = MTL::StoreActionUnknown;
-		MTL::StoreAction NewStencilStore = MTL::StoreActionUnknown;
-		
-		// back this up for next frame
-		RenderPassInfo = InRenderTargets;
-		
-		if(RenderPassDesc.IsValid())
-		{
-			GetUnifiedRenderPassDescriptorPool().ReleaseDescriptor(Device, RenderPassDesc);
-		}
-		
-		// at this point, we need to fully set up an encoder/command buffer, so make a new one (autoreleased)
-		FMetalRenderPassDesc RenderPass = GetUnifiedRenderPassDescriptorPool().CreateDescriptor(bIsMetal4Device);
+	}
+	if (!bMultisampled && (StoreAction == ERenderTargetStoreAction::EMultisampleResolve || (bSingleSampleStoreIfUsed && StoreAction == ERenderTargetStoreAction::ENoAction)))
+	{
+		// Covers -nomsaa resolves and the store-if-used rule that single-sample depth and stencil keep from StartRenderPass.
+		StoreAction = ERenderTargetStoreAction::EStore;
+	}
+	if (StoreAction == ERenderTargetStoreAction::ENoAction)
+	{
+		ResolveTexture = nullptr;
+	}
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	ensureMsgf(ResolveTexture || StoreAction != ERenderTargetStoreAction::EMultisampleResolve, TEXT("%s: MSAA resolve requested without a usable resolve target"), AttachmentName);
+#endif
 
-		// if we need to do queries, write to the supplied query buffer
-		{
-			VisibilityResults = QueryBuffer;
-			RenderPass.SetVisibilityResultBuffer(QueryBuffer ? QueryBuffer->Buffer->GetMTLBuffer() : nullptr);
-		}
-		
-		if (QueryBuffer != VisibilityResults)
-		{
-			VisibilityOffset = 0;
-		}
-	
-		// default to non-msaa
-	    int32 OldCount = SampleCount;
-		SampleCount = 0;
-	
-		bIsRenderTargetActive = false;
-		bHasValidRenderTarget = false;
-		bHasValidColorTarget = false;
-		
-		uint8 ArrayTargets = 0;
-		uint8 BoundTargets = 0;
-		uint32 ArrayRenderLayers = UINT_MAX;
-		
-		bool bFramebufferSizeSet = false;
-		FrameBufferSize = CGSizeMake(0.f, 0.f);
+#if PLATFORM_IOS
+	if (Texture->storageMode() == MTL::StorageModeMemoryless)
+	{
+		Actions.bMemoryless = true;
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+		ensureMsgf(!bMultisampled || LoadAction != ERenderTargetLoadAction::ELoad, TEXT("%s: memoryless MSAA attachment cannot be loaded"), AttachmentName);
+#endif
+		LoadAction = ERenderTargetLoadAction::EClear;
+		StoreAction = ResolveTexture ? ERenderTargetStoreAction::EMultisampleResolve : ERenderTargetStoreAction::ENoAction;
+	}
+#endif
 
-        MTL::RenderPassColorAttachmentDescriptorArray* Attachments = RenderPass.GetColorAttachments();
-		
-		uint32 NumColorRenderTargets = RenderPassInfo.GetNumColorRenderTargets();
-		
-		// If we don't have RT or Depth we need to set default raster sample count
-		if(!NumColorRenderTargets && RenderPassInfo.DepthStencilRenderTarget.DepthStencilTarget == nullptr)
-		{
-			uint32_t RTWidth = FMath::Max(RenderPassInfo.ResolveRect.X2, GetViewport(0).width);
-			uint32_t RTHeight = FMath::Max(RenderPassInfo.ResolveRect.Y2, GetViewport(0).height);
-			
-			// Attachment-less passes can bind a PSO whose VS writes render_target_array_index
-			// (combined VSM/one-pass-point shadow VS); Metal requires a non-zero length.
-			if (Device.SupportsFeature(EMetalFeaturesLayeredRendering))
-			{
-				RenderPass.SetRenderTargetArrayLength(1);
-			}
-			RenderPass.SetRenderTargetWidth(RTWidth);
-			RenderPass.SetRenderTargetHeight(RTHeight);
-			RenderPass.SetDefaultRasterSampleCount(1);
-		}
-		else
-		{
-			RenderPass.SetRenderTargetWidth(0);
-			RenderPass.SetRenderTargetHeight(0);
-		}
-		
-		for (uint32 RenderTargetIndex = 0; RenderTargetIndex < MaxSimultaneousRenderTargets; RenderTargetIndex++)
-		{
-			// default to invalid
-			uint8 FormatKey = 0;
-			// only try to set it if it was one that was set (ie less than RenderPassInfo.NumColorRenderTargets)
-			if (RenderTargetIndex < NumColorRenderTargets && RenderPassInfo.ColorRenderTargets[RenderTargetIndex].RenderTarget != nullptr)
-			{
-				const FRHIRenderPassInfo::FColorEntry& RenderTargetView = RenderPassInfo.ColorRenderTargets[RenderTargetIndex];
-				ColorTargets[RenderTargetIndex] = RenderTargetView.RenderTarget;
-				ResolveTargets[RenderTargetIndex] = RenderTargetView.ResolveTarget;
-				
-				FMetalSurface& Surface = *GetMetalSurfaceFromRHITexture(RenderTargetView.RenderTarget);
-				FormatKey = Surface.FormatKey;
-				
-				uint32 Width = FMath::Max((uint32)(Surface.GetDesc().Extent.X >> RenderTargetView.MipIndex), (uint32)1);
-				uint32 Height = FMath::Max((uint32)(Surface.GetDesc().Extent.Y >> RenderTargetView.MipIndex), (uint32)1);
-				if(!bFramebufferSizeSet)
-				{
-					bFramebufferSizeSet = true;
-					FrameBufferSize.width = Width;
-					FrameBufferSize.height = Height;
-				}
-				else
-				{
-					FrameBufferSize.width = FMath::Min(FrameBufferSize.width, (CGFloat)Width);
-					FrameBufferSize.height = FMath::Min(FrameBufferSize.height, (CGFloat)Height);
-				}
-	
-				// if this is the back buffer, make sure we have a usable drawable
-				ConditionalUpdateBackBuffer(Surface);
-				FMetalSurface* ResolveSurface = GetMetalSurfaceFromRHITexture(RenderTargetView.ResolveTarget);
-				if (ResolveSurface)
-				{
-					ConditionalUpdateBackBuffer(*ResolveSurface);
-				}
-					
-				BoundTargets |= 1 << RenderTargetIndex;
+	Actions.Load = GetMetalRTLoadAction(LoadAction);
+	Actions.Store = GetMetalRTStoreAction(StoreAction, ResolveTexture != nullptr, Actions.bMemoryless);
+	Actions.ResolveTexture = ResolveTexture;
+	return Actions;
+}
 
-				if (Surface.Texture.get() == nullptr)
-				{
+void FMetalStateCache::ApplyAttachmentActions(MTL::RenderPassAttachmentDescriptor* Attachment, MTL::Texture* Texture, const FAttachmentActions& Actions, uint32 Level, uint32 Slice, bool bIsTexture3D)
+{
+	Attachment->setTexture(Texture);
+	Attachment->setLevel(Level);
+	Attachment->setSlice(bIsTexture3D ? 0 : Slice);
+	Attachment->setDepthPlane(bIsTexture3D ? Slice : 0);
+	Attachment->setLoadAction(Actions.Load);
+	// Memoryless attachments cannot defer their store action to the end of encoding.
+	Attachment->setStoreAction(Actions.bMemoryless ? Actions.Store : MTL::StoreActionUnknown);
+	if (Actions.ResolveTexture)
+	{
+		Attachment->setResolveTexture(Actions.ResolveTexture);
+		Attachment->setResolveLevel(Level);
+		Attachment->setResolveSlice(bIsTexture3D ? 0 : Slice);
+		Attachment->setResolveDepthPlane(bIsTexture3D ? Slice : 0);
+	}
+}
+
+void FMetalStateCache::AccumulateFrameBufferSize(FRenderPassSetup& Setup, uint32 Width, uint32 Height)
+{
+	if (!Setup.bFrameBufferSizeSet)
+	{
+		Setup.bFrameBufferSizeSet = true;
+		FrameBufferSize = CGSizeMake(Width, Height);
+	}
+	else
+	{
+		FrameBufferSize.width = FMath::Min(FrameBufferSize.width, (CGFloat)Width);
+		FrameBufferSize.height = FMath::Min(FrameBufferSize.height, (CGFloat)Height);
+	}
+}
+
+bool FMetalStateCache::SetupColorAttachment(FRenderPassSetup& Setup, uint32 Index, const FRHIRenderPassInfo::FColorEntry& Entry)
+{
+	ColorTargets[Index] = Entry.RenderTarget;
+	ResolveTargets[Index] = Entry.ResolveTarget;
+
+	FMetalSurface& Surface = *GetMetalSurfaceFromRHITexture(Entry.RenderTarget);
+	FMetalSurface* ResolveSurface = GetMetalSurfaceFromRHITexture(Entry.ResolveTarget);
+
+	AccumulateFrameBufferSize(Setup, FMath::Max((uint32)(Surface.GetDesc().Extent.X >> Entry.MipIndex), 1u), FMath::Max((uint32)(Surface.GetDesc().Extent.Y >> Entry.MipIndex), 1u));
+
+	// Back buffers acquire their drawable here.
+	ConditionalUpdateBackBuffer(Surface);
+	if (ResolveSurface)
+	{
+		ConditionalUpdateBackBuffer(*ResolveSurface);
+	}
+	Setup.BoundTargets |= 1 << Index;
+
+	if (!Surface.Texture)
+	{
 #if PLATFORM_MAC
-					UE_LOGF(LogMetal, Warning, "Failed to acquire backbuffer drawable texture for color render target %u; skipping render-pass setup for this frame.", RenderTargetIndex);
+		UE_LOGF(LogMetal, Warning, "Failed to acquire backbuffer drawable texture for color render target %u; skipping render-pass setup for this frame.", Index);
 #endif
-					SampleCount = OldCount;
-					return true;
-				}
-	
-				// user code generally passes -1 as a default, but we need 0
-				uint32 ArraySliceIndex = RenderTargetView.ArraySlice == 0xFFFFFFFF ? 0 : RenderTargetView.ArraySlice;
-				
-				switch(Surface.GetDesc().Dimension)
-				{
-					case ETextureDimension::Texture2DArray:
-					case ETextureDimension::Texture3D:
-					case ETextureDimension::TextureCube:
-					case ETextureDimension::TextureCubeArray:
-						if(RenderTargetView.ArraySlice == 0xFFFFFFFF)
-						{
-							ArrayTargets |= (1 << RenderTargetIndex);
-							ArrayRenderLayers = FMath::Min(ArrayRenderLayers, Surface.GetNumFaces());
-						}
-						else
-						{
-							ArrayRenderLayers = 1;
-						}
-						break;
-					default:
-						ArrayRenderLayers = 1;
-						break;
-				}
-	
-				MTL::RenderPassColorAttachmentDescriptor* ColorAttachment = Attachments->object(RenderTargetIndex);
-	
-				ERenderTargetStoreAction HighLevelStoreAction = GetStoreAction(RenderTargetView.Action);
-				ERenderTargetLoadAction HighLevelLoadAction = GetLoadAction(RenderTargetView.Action);
-				
-				// on iOS with memory-less MSAA textures we can't load them
-                // in case high level code wants to load and render to MSAA target, set attachment to a resolved texture
-				bool bUseResolvedTexture = false;
-#if PLATFORM_IOS
-				bUseResolvedTexture = (
-					Surface.MSAATexture && 
-					Surface.MSAATexture->storageMode() == MTL::StorageModeMemoryless &&
-					HighLevelLoadAction == ERenderTargetLoadAction::ELoad);
-#endif
-				
-				bool bMemoryless = false;
-				if (Surface.MSAATexture && !bUseResolvedTexture)
-				{
-#if PLATFORM_IOS
-					if (Surface.MSAATexture->storageMode() == MTL::StorageModeMemoryless)
-					{
-						bMemoryless = true;
-						HighLevelLoadAction = ERenderTargetLoadAction::EClear;
-					}
-#endif
-					// set up an MSAA attachment
-					ColorAttachment->setTexture(Surface.MSAATexture.get());
-
-					NewColorStore[RenderTargetIndex] = GetMetalRTStoreAction(Device, ERenderTargetStoreAction::EMultisampleResolve);
-					MTL::StoreAction FinalStoreAction = !bMemoryless && GRHIDeviceId > 2 ? MTL::StoreActionUnknown : NewColorStore[RenderTargetIndex];
-					FinalStoreAction = ConditionalOverrideStoreAction(FinalStoreAction, false, !!Surface.MSAATexture);
-					
-					MTL::Texture* resolveTexture = Surface.MSAAResolveTexture ? Surface.MSAAResolveTexture.get() : Surface.Texture.get();
-#if PLATFORM_IOS
-					if (Surface.MSAATexture->pixelFormat() == MTL::PixelFormatR32Float)
-					{
-						FinalStoreAction = MTL::StoreActionDontCare;
-						resolveTexture = nullptr;
-					}
-#endif
-					ColorAttachment->setStoreAction(FinalStoreAction);
-					
-					ColorAttachment->setResolveTexture(resolveTexture);
-					SampleCount = Surface.MSAATexture->sampleCount();
-				}
-				else
-				{
-#if PLATFORM_IOS
-					if (Surface.Texture->storageMode() == MTL::StorageModeMemoryless)
-					{
-						bMemoryless = true;
-						HighLevelStoreAction = ERenderTargetStoreAction::ENoAction;
-						HighLevelLoadAction = ERenderTargetLoadAction::EClear;
-					}
-#endif
-					// set up non-MSAA attachment
-					ColorAttachment->setTexture(Surface.Texture.get());
-					NewColorStore[RenderTargetIndex] = GetMetalRTStoreAction(Device, HighLevelStoreAction);
-					ColorAttachment->setStoreAction(!bMemoryless ? MTL::StoreActionUnknown : NewColorStore[RenderTargetIndex]);
-                    SampleCount = 1;
-				}
-				
-				ColorAttachment->setLevel(RenderTargetView.MipIndex);
-				if(Surface.GetDesc().IsTexture3D())
-				{
-					ColorAttachment->setSlice(0);
-					ColorAttachment->setDepthPlane(ArraySliceIndex);
-				}
-				else
-				{
-					ColorAttachment->setSlice(ArraySliceIndex);
-				}
-				
-				ColorAttachment->setLoadAction(GetMetalRTLoadAction(HighLevelLoadAction));
-				
-				bNeedsClear |= (ColorAttachment->loadAction() == MTL::LoadActionClear);
-				
-				const FClearValueBinding& ClearValue = RenderPassInfo.ColorRenderTargets[RenderTargetIndex].RenderTarget->GetClearBinding();
-				if (ClearValue.ColorBinding == EClearBinding::EColorBound)
-				{
-					const FLinearColor& ClearColor = ClearValue.GetClearColor();
-					ColorAttachment->setClearColor(MTL::ClearColor(ClearColor.R, ClearColor.G, ClearColor.B, ClearColor.A));
-				}
-
-				bHasValidRenderTarget = true;
-				bHasValidColorTarget = true;
-			}
-			else
-			{
-				ColorTargets[RenderTargetIndex].SafeRelease();
-				ResolveTargets[RenderTargetIndex].SafeRelease();
-			}
-		}
-		
-		RenderTargetArraySize = 1;
-		
-		if(ArrayTargets)
-		{
-			if (!Device.SupportsFeature(EMetalFeaturesLayeredRendering))
-			{
-				METAL_FATAL_ASSERT(ArrayRenderLayers != 1, "Layered rendering is unsupported on this device (%d).", ArrayRenderLayers);
-			}
-			else
-			{
-				METAL_FATAL_ASSERT(ArrayTargets == BoundTargets, "All color render targets must be layered when performing multi-layered rendering under Metal (%d != %d).", ArrayTargets, BoundTargets);
-					RenderTargetArraySize = ArrayRenderLayers;
-					RenderPass.SetRenderTargetArrayLength(ArrayRenderLayers);
-			}
-		}
-	
-		// default to invalid
-		uint8 DepthFormatKey = 0;
-		uint8 StencilFormatKey = 0;
-		
-		// setup depth and/or stencil
-		if (RenderPassInfo.DepthStencilRenderTarget.DepthStencilTarget != nullptr)
-		{
-			FMetalSurface& Surface = *GetMetalSurfaceFromRHITexture(RenderPassInfo.DepthStencilRenderTarget.DepthStencilTarget);
-			
-			switch(Surface.GetDesc().Dimension)
-			{
-				case ETextureDimension::Texture2DArray:
-				case ETextureDimension::Texture3D:
-				case ETextureDimension::TextureCube:
-				case ETextureDimension::TextureCubeArray:
-					ArrayRenderLayers = Surface.GetNumFaces();
-					break;
-				default:
-					ArrayRenderLayers = 1;
-					break;
-			}
-			if(!ArrayTargets && ArrayRenderLayers > 1)
-			{
-				METAL_FATAL_ASSERT(Device.SupportsFeature(EMetalFeaturesLayeredRendering), "Layered rendering is unsupported on this device (%d).", ArrayRenderLayers);
-				
-				RenderTargetArraySize = ArrayRenderLayers;
-				RenderPass.SetRenderTargetArrayLength(ArrayRenderLayers);
-			}
-			
-			if(!bFramebufferSizeSet)
-			{
-				bFramebufferSizeSet = true;
-				FrameBufferSize.width  = Surface.GetDesc().Extent.X;
-				FrameBufferSize.height = Surface.GetDesc().Extent.Y;
-			}
-			else
-			{
-				FrameBufferSize.width = FMath::Min(FrameBufferSize.width, (CGFloat)Surface.GetDesc().Extent.X);
-				FrameBufferSize.height = FMath::Min(FrameBufferSize.height, (CGFloat)Surface.GetDesc().Extent.Y);
-			}
-			
-			EPixelFormat DepthStencilPixelFormat = RenderPassInfo.DepthStencilRenderTarget.DepthStencilTarget->GetFormat();
-			
-			MTL::Texture* DepthTexture = nullptr;
-			MTL::Texture* StencilTexture = nullptr;
-			
-            const bool bSupportSeparateMSAAResolve = FMetalCommandQueueBase::SupportsSeparateMSAAAndResolveTarget();
-			uint32 DepthSampleCount = (Surface.MSAATexture ? Surface.MSAATexture->sampleCount() : Surface.Texture->sampleCount());
-            bool bDepthStencilSampleCountMismatchFixup = false;
-            DepthTexture = Surface.MSAATexture ? Surface.MSAATexture.get() : Surface.Texture.get();
-			if (SampleCount == 0)
-			{
-				SampleCount = DepthSampleCount;
-			}
-			else if (SampleCount != DepthSampleCount)
-            {
-				static bool bLogged = false;
-				if (!bSupportSeparateMSAAResolve)
-				{
-					//in the case of NOT support separate MSAA resolve the high level may legitimately cause a mismatch which we need to handle by binding the resolved target which we normally wouldn't do.
-					DepthTexture = Surface.Texture.get();
-					bDepthStencilSampleCountMismatchFixup = true;
-					DepthSampleCount = 1;
-				}
-				else if (!bLogged)
-				{
-					UE_LOGF(LogMetal, Error, "If we support separate targets the high level should always give us matching counts");
-					bLogged = true;
-				}
-            }
-
-			if(DepthStencilPixelFormat == PF_X24_G8 || DepthStencilPixelFormat == PF_DepthStencil)
-			{
-				StencilTexture = DepthTexture;
-			}
-			
-			float DepthClearValue = 0.0f;
-			uint32 StencilClearValue = 0;
-			const FClearValueBinding& ClearValue = RenderPassInfo.DepthStencilRenderTarget.DepthStencilTarget->GetClearBinding();
-			if (ClearValue.ColorBinding == EClearBinding::EDepthStencilBound)
-			{
-				ClearValue.GetDepthStencil(DepthClearValue, StencilClearValue);
-			}
-			else if(!ArrayTargets && ArrayRenderLayers > 1)
-			{
-				DepthClearValue = 1.0f;
-			}
-
-           bool const bCombinedDepthStencilUsingStencil = (DepthTexture && (MTL::PixelFormat)DepthTexture->pixelFormat() != MTL::PixelFormatDepth32Float && RenderPassInfo.DepthStencilRenderTarget.ExclusiveDepthStencil.IsUsingStencil());
-			bool const bUsingDepth = (RenderPassInfo.DepthStencilRenderTarget.ExclusiveDepthStencil.IsUsingDepth() || (bCombinedDepthStencilUsingStencil));
-			if (DepthTexture && bUsingDepth)
-			{
-                MTL::RenderPassDepthAttachmentDescriptor* DepthAttachment = MTL::RenderPassDepthAttachmentDescriptor::alloc()->init();
-                check(DepthAttachment);
-                
-				DepthFormatKey = Surface.FormatKey;
-				
-				ERenderTargetActions DepthActions = GetDepthActions(RenderPassInfo.DepthStencilRenderTarget.Action);
-				ERenderTargetLoadAction DepthLoadAction = GetLoadAction(DepthActions);
-				ERenderTargetStoreAction DepthStoreAction = GetStoreAction(DepthActions);
-
-				// set up the depth attachment
-				DepthAttachment->setTexture(DepthTexture);
-				DepthAttachment->setLoadAction(GetMetalRTLoadAction(DepthLoadAction));
-				
-				bNeedsClear |= (DepthAttachment->loadAction() == MTL::LoadActionClear);
-				
-				ERenderTargetStoreAction HighLevelStoreAction = (Surface.MSAATexture && !bDepthStencilSampleCountMismatchFixup) ? ERenderTargetStoreAction::EMultisampleResolve : DepthStoreAction;
-				if (bUsingDepth && (HighLevelStoreAction == ERenderTargetStoreAction::ENoAction || bDepthStencilSampleCountMismatchFixup))
-				{
-					if (DepthSampleCount > 1)
-					{
-						HighLevelStoreAction = ERenderTargetStoreAction::EMultisampleResolve;
-					}
-					else
-					{
-						HighLevelStoreAction = ERenderTargetStoreAction::EStore;
-					}
-				}
-				
-				const bool bSupportsMSAADepthResolve = Device.SupportsFeature(EMetalFeaturesMSAADepthResolve);
-				bool bDepthTextureMemoryless = false;
-#if PLATFORM_IOS
-				bDepthTextureMemoryless = DepthTexture->storageMode() == MTL::StorageModeMemoryless;
-				if (bDepthTextureMemoryless)
-				{
-					DepthAttachment->setLoadAction(MTL::LoadActionClear);
-					
-					if (bSupportsMSAADepthResolve && Surface.MSAATexture && DepthStoreAction == ERenderTargetStoreAction::EMultisampleResolve)
-					{
-						HighLevelStoreAction = ERenderTargetStoreAction::EMultisampleResolve;
-					}
-					else
-					{
-						HighLevelStoreAction = ERenderTargetStoreAction::ENoAction;
-					}
-				}
-                else
-                {
-                	HighLevelStoreAction = DepthStoreAction;
-                }
-#endif
-                //needed to quiet the metal validation that runs when you end renderpass. (it requires some kind of 'resolve' for an msaa target)
-				//But with deferredstore we don't set the real one until submit time.
-				NewDepthStore = !Surface.MSAATexture || bSupportsMSAADepthResolve ? GetMetalRTStoreAction(Device, HighLevelStoreAction) : MTL::StoreActionDontCare;
-				MTL::StoreAction FinalStoreAction = !bDepthTextureMemoryless && Surface.MSAATexture && GRHIDeviceId > 2 ? MTL::StoreActionUnknown : NewDepthStore;
-				FinalStoreAction = ConditionalOverrideStoreAction(FinalStoreAction, true, !!Surface.MSAATexture);
-				DepthAttachment->setStoreAction(FinalStoreAction);
-				DepthAttachment->setClearDepth(DepthClearValue);
-				check(SampleCount > 0);
-
-				if (Surface.MSAATexture && bSupportsMSAADepthResolve && DepthAttachment->storeAction() != MTL::StoreActionDontCare)
-				{
-                    if (!bDepthStencilSampleCountMismatchFixup)
-                    {
-                        DepthAttachment->setResolveTexture(Surface.MSAAResolveTexture ? Surface.MSAAResolveTexture.get() : Surface.Texture.get());
-                    }
-#if PLATFORM_MAC
-					//would like to assert and do manual custom resolve, but that is causing some kind of weird corruption.
-					//checkf(false, TEXT("Depth resolves need to do 'max' for correctness.  MacOS does not expose this yet unless the spec changed."));
-#else
-					DepthAttachment->setDepthResolveFilter(MTL::MultisampleDepthResolveFilterMax);
-#endif
-				}
-				
-				bHasValidRenderTarget = true;
-				
-				// and assign it
-				RenderPass.SetDepthAttachment(DepthAttachment);
-                DepthAttachment->release();
-			}
-			
-            //if we're dealing with a samplecount mismatch we just bail on stencil entirely as stencil
-            //doesn't have an autoresolve target to use.
-			bool const bCombinedDepthStencilUsingDepth =  RenderPassInfo.DepthStencilRenderTarget.ExclusiveDepthStencil.IsUsingDepth();
-			bool const bUsingStencil = RenderPassInfo.DepthStencilRenderTarget.ExclusiveDepthStencil.IsUsingStencil() || (bCombinedDepthStencilUsingDepth);
-			
-			if (StencilTexture && bUsingStencil)
-			{
-                MTL::RenderPassStencilAttachmentDescriptor* StencilAttachment = MTL::RenderPassStencilAttachmentDescriptor::alloc()->init();
-				
-				StencilFormatKey = Surface.FormatKey;
-				
-				ERenderTargetActions StencilActions = GetStencilActions(RenderPassInfo.DepthStencilRenderTarget.Action);
-				ERenderTargetLoadAction StencilLoadAction = GetLoadAction(StencilActions);
-				ERenderTargetStoreAction StencilStoreAction = GetStoreAction(StencilActions);
-	
-				// set up the stencil attachment
-				StencilAttachment->setTexture(StencilTexture);
-				StencilAttachment->setLoadAction(GetMetalRTLoadAction(StencilLoadAction));
-				
-				bNeedsClear |= (StencilAttachment->loadAction() == MTL::LoadActionClear);
-				
-				ERenderTargetStoreAction HighLevelStoreAction = StencilStoreAction;
-				if (bUsingStencil && (HighLevelStoreAction == ERenderTargetStoreAction::ENoAction || bDepthStencilSampleCountMismatchFixup))
-				{
-					HighLevelStoreAction = ERenderTargetStoreAction::EStore;
-				}
-				
-				bool bStencilMemoryless = false;
-#if PLATFORM_IOS
-				if (StencilTexture->storageMode() == MTL::StorageModeMemoryless)
-				{
-					bStencilMemoryless = true;
-					HighLevelStoreAction = ERenderTargetStoreAction::ENoAction;
-					StencilAttachment->setLoadAction(MTL::LoadActionClear);
-				}
-				else
-				{
-					HighLevelStoreAction = StencilStoreAction;
-				}
-#endif
-				
-				// For the case where Depth+Stencil is MSAA we can't Resolve depth and Store stencil - we can only Resolve + DontCare or StoreResolve + Store (on newer H/W and iOS).
-				// We only allow use of StoreResolve in the Desktop renderers as the mobile renderer does not and should not assume hardware support for it.
-				NewStencilStore = (StencilTexture->sampleCount() == 1  || GetMetalRTStoreAction(Device, ERenderTargetStoreAction::EMultisampleResolve) == MTL::StoreActionStoreAndMultisampleResolve) ? GetMetalRTStoreAction(Device, HighLevelStoreAction) : MTL::StoreActionDontCare;
-                
-                bool bStoreAction = !bStencilMemoryless && StencilTexture->sampleCount() > 1 && GRHIDeviceId > 2;
-				StencilAttachment->setStoreAction(bStoreAction ? MTL::StoreActionUnknown : NewStencilStore);
-				StencilAttachment->setClearStencil(StencilClearValue);
-
-				if (SampleCount == 0)
-				{
-					SampleCount = StencilAttachment->texture()->sampleCount();
-				}
-				
-				bHasValidRenderTarget = true;
-				
-				// and assign it
-				RenderPass.SetStencilAttachment(StencilAttachment);
-                
-                StencilAttachment->release();
-			}
-		}
-		
-		//Update deferred store states if required otherwise they're already set directly on the Metal Attachement Descriptors
-		{
-			for (uint32 i = 0; i < MaxSimultaneousRenderTargets; ++i)
-			{
-				ColorStore[i] = NewColorStore[i];
-			}
-			DepthStore = NewDepthStore;
-			StencilStore = NewStencilStore;
-		}
-		
-		if (SampleCount == 0)
-		{
-			SampleCount = 1;
-		}
-		
-		bIsRenderTargetActive = bHasValidRenderTarget;
-		
-		// Only start encoding if the render target state is valid
-		if (bHasValidRenderTarget)
-		{
-			// Retain and/or release the depth-stencil surface in case it is a temporary surface for a draw call that writes to depth without a depth/stencil buffer bound.
-			DepthStencilSurface = RenderPassInfo.DepthStencilRenderTarget.DepthStencilTarget;
-			DepthStencilResolve = RenderPassInfo.DepthStencilRenderTarget.ResolveTarget;
-		}
-		else
-		{
-			DepthStencilSurface.SafeRelease();
-			DepthStencilResolve.SafeRelease();
-		}
-		
-		RenderPassDesc = RenderPass;
-		
-		bNeedsSet = true;
+		return false;
 	}
 
-	return bNeedsSet;
+	// RDG passes -1 for every slice; the attachment then binds slice 0 and layered rendering covers the rest.
+	const bool bAllSlices = Entry.ArraySlice == 0xFFFFFFFF;
+	if (bAllSlices && IsLayeredRenderTarget(Surface.GetDesc()))
+	{
+		Setup.ArrayTargets |= 1 << Index;
+		Setup.ArrayRenderLayers = FMath::Min(Setup.ArrayRenderLayers, Surface.GetNumFaces());
+	}
+	else
+	{
+		Setup.ArrayRenderLayers = 1;
+	}
+
+	const FAttachmentActions Actions = ResolveAttachmentActions(Surface, ResolveSurface, GetLoadAction(Entry.Action), GetStoreAction(Entry.Action), false, GetColorAttachmentName(Index));
+	MTL::RenderPassColorAttachmentDescriptor* Attachment = Setup.RenderPass.GetColorAttachments()->object(Index);
+	ApplyAttachmentActions(Attachment, Surface.Texture.get(), Actions, Entry.MipIndex, bAllSlices ? 0 : Entry.ArraySlice, Surface.GetDesc().IsTexture3D());
+	Setup.ColorStore[Index] = Actions.Store;
+
+	const FClearValueBinding& ClearValue = Entry.RenderTarget->GetClearBinding();
+	if (ClearValue.ColorBinding == EClearBinding::EColorBound)
+	{
+		const FLinearColor& ClearColor = ClearValue.GetClearColor();
+		Attachment->setClearColor(MTL::ClearColor(ClearColor.R, ClearColor.G, ClearColor.B, ClearColor.A));
+	}
+
+	SampleCount = Surface.Texture->sampleCount();
+	bHasValidRenderTarget = true;
+	bHasValidColorTarget = true;
+	return true;
+}
+
+void FMetalStateCache::SetupDepthStencilAttachments(FRenderPassSetup& Setup, const FRHIRenderPassInfo::FDepthStencilEntry& Entry)
+{
+	FMetalSurface& Surface = *GetMetalSurfaceFromRHITexture(Entry.DepthStencilTarget);
+	FMetalSurface* ResolveSurface = GetMetalSurfaceFromRHITexture(Entry.ResolveTarget);
+	MTL::Texture* Texture = Surface.Texture.get();
+
+	const uint32 Layers = IsLayeredRenderTarget(Surface.GetDesc()) ? Surface.GetNumFaces() : 1;
+	if (!Setup.ArrayTargets && Layers > 1)
+	{
+		METAL_FATAL_ASSERT(Device.SupportsFeature(EMetalFeaturesLayeredRendering), "Layered rendering is unsupported on this device (%d).", Layers);
+		RenderTargetArraySize = Layers;
+		Setup.RenderPass.SetRenderTargetArrayLength(Layers);
+	}
+
+	AccumulateFrameBufferSize(Setup, Surface.GetDesc().Extent.X, Surface.GetDesc().Extent.Y);
+
+	const uint32 DepthSampleCount = Texture->sampleCount();
+	if (SampleCount == 0)
+	{
+		SampleCount = DepthSampleCount;
+	}
+	else if (SampleCount != DepthSampleCount)
+	{
+		static bool bLogged = false;
+		if (!bLogged)
+		{
+			UE_LOGF(LogMetal, Error, "Depth-stencil sample count %u does not match the color targets' %u", DepthSampleCount, SampleCount);
+			bLogged = true;
+		}
+	}
+	check(SampleCount > 0);
+
+	const EPixelFormat Format = Entry.DepthStencilTarget->GetFormat();
+	const bool bHasStencil = Format == PF_X24_G8 || Format == PF_DepthStencil;
+	const bool bCombinedFormatUsingStencil = Texture->pixelFormat() != MTL::PixelFormatDepth32Float && Entry.ExclusiveDepthStencil.IsUsingStencil();
+	const bool bUsingDepth = Entry.ExclusiveDepthStencil.IsUsingDepth() || bCombinedFormatUsingStencil;
+	const bool bUsingStencil = bHasStencil && (Entry.ExclusiveDepthStencil.IsUsingStencil() || Entry.ExclusiveDepthStencil.IsUsingDepth());
+
+	float DepthClearValue = 0.0f;
+	uint32 StencilClearValue = 0;
+	const FClearValueBinding& ClearValue = Entry.DepthStencilTarget->GetClearBinding();
+	if (ClearValue.ColorBinding == EClearBinding::EDepthStencilBound)
+	{
+		ClearValue.GetDepthStencil(DepthClearValue, StencilClearValue);
+	}
+	else if (!Setup.ArrayTargets && Layers > 1)
+	{
+		DepthClearValue = 1.0f;
+	}
+
+	ERenderTargetStoreAction DepthStoreAction = GetStoreAction(GetDepthActions(Entry.Action));
+	ERenderTargetStoreAction StencilStoreAction = GetStoreAction(GetStencilActions(Entry.Action));
+	const bool bResolving = DepthSampleCount > 1 && ResolveSurface && Entry.ResolveTarget != Entry.DepthStencilTarget;
+
+	if (bResolving && bUsingDepth && bUsingStencil
+		&& DepthStoreAction != ERenderTargetStoreAction::ENoAction && StencilStoreAction != ERenderTargetStoreAction::ENoAction
+		&& (DepthStoreAction == ERenderTargetStoreAction::EStore || StencilStoreAction == ERenderTargetStoreAction::EStore))
+	{
+		// Depth and stencil of one texture must resolve with the same store action.
+		DepthStoreAction = ERenderTargetStoreAction::EStore;
+		StencilStoreAction = ERenderTargetStoreAction::EStore;
+	}
+
+	// Mac stores a used single-sample depth or stencil plane even when the RHI asked for no store; iOS honours the RHI action,
+	// where DontCare costs nothing on tile memory.
+	constexpr bool bSingleSampleStoreIfUsed = !PLATFORM_IOS;
+
+	bool bDepthResolves = false;
+	if (bUsingDepth)
+	{
+		const FAttachmentActions Actions = ResolveAttachmentActions(Surface, ResolveSurface, GetLoadAction(GetDepthActions(Entry.Action)), DepthStoreAction, bSingleSampleStoreIfUsed, TEXT("Depth"));
+		MTL::RenderPassDepthAttachmentDescriptor* Attachment = MTL::RenderPassDepthAttachmentDescriptor::alloc()->init();
+		check(Attachment);
+
+		ApplyAttachmentActions(Attachment, Texture, Actions, 0, 0, false);
+		Attachment->setClearDepth(DepthClearValue);
+
+		if (Actions.ResolveTexture)
+		{
+			Attachment->setDepthResolveFilter(MTL::MultisampleDepthResolveFilterMax);
+		}
+
+		bDepthResolves = Actions.ResolveTexture != nullptr;
+		Setup.DepthStore = Actions.Store;
+		Setup.RenderPass.SetDepthAttachment(Attachment);
+		Attachment->release();
+		bHasValidRenderTarget = true;
+	}
+
+	if (bUsingStencil)
+	{
+		const FAttachmentActions Actions = ResolveAttachmentActions(Surface, ResolveSurface, GetLoadAction(GetStencilActions(Entry.Action)), StencilStoreAction, bSingleSampleStoreIfUsed, TEXT("Stencil"));
+		MTL::RenderPassStencilAttachmentDescriptor* Attachment = MTL::RenderPassStencilAttachmentDescriptor::alloc()->init();
+		check(Attachment);
+
+		ApplyAttachmentActions(Attachment, Texture, Actions, 0, 0, false);
+		Attachment->setClearStencil(StencilClearValue);
+
+		if (Actions.ResolveTexture)
+		{
+			Attachment->setStencilResolveFilter(bDepthResolves ? MTL::MultisampleStencilResolveFilterDepthResolvedSample : MTL::MultisampleStencilResolveFilterSample0);
+		}
+
+		Setup.StencilStore = Actions.Store;
+		Setup.RenderPass.SetStencilAttachment(Attachment);
+		Attachment->release();
+		bHasValidRenderTarget = true;
+	}
+}
+
+bool FMetalStateCache::SetRenderPassInfo(FRHIRenderPassInfo const& InRenderTargets, FMetalQueryBufferRef QueryBuffer)
+{
+	if (!NeedsToSetRenderTarget(InRenderTargets))
+	{
+		return false;
+	}
+
+	RenderPassInfo = InRenderTargets;
+
+	if (RenderPassDesc.IsValid())
+	{
+		GetUnifiedRenderPassDescriptorPool().ReleaseDescriptor(Device, RenderPassDesc);
+	}
+
+	FRenderPassSetup Setup;
+	Setup.RenderPass = GetUnifiedRenderPassDescriptorPool().CreateDescriptor(bIsMetal4Device);
+	for (MTL::StoreAction& Store : Setup.ColorStore)
+	{
+		Store = MTL::StoreActionUnknown;
+	}
+
+	VisibilityResults = QueryBuffer;
+	Setup.RenderPass.SetVisibilityResultBuffer(QueryBuffer ? QueryBuffer->Buffer->GetMTLBuffer() : nullptr);
+	if (QueryBuffer != VisibilityResults)
+	{
+		VisibilityOffset = 0;
+	}
+
+	const uint32 PreviousSampleCount = SampleCount;
+	SampleCount = 0;
+	bIsRenderTargetActive = false;
+	bHasValidRenderTarget = false;
+	bHasValidColorTarget = false;
+	FrameBufferSize = CGSizeMake(0.f, 0.f);
+
+	const uint32 NumColorRenderTargets = RenderPassInfo.GetNumColorRenderTargets();
+	if (NumColorRenderTargets == 0 && RenderPassInfo.DepthStencilRenderTarget.DepthStencilTarget == nullptr)
+	{
+		const uint32 RTWidth = FMath::Max(RenderPassInfo.ResolveRect.X2, GetViewport(0).width);
+		const uint32 RTHeight = FMath::Max(RenderPassInfo.ResolveRect.Y2, GetViewport(0).height);
+
+		// Attachment-less passes can bind a PSO whose VS writes render_target_array_index
+		// (combined VSM/one-pass-point shadow VS); Metal requires a non-zero length.
+		if (Device.SupportsFeature(EMetalFeaturesLayeredRendering))
+		{
+			Setup.RenderPass.SetRenderTargetArrayLength(1);
+		}
+		Setup.RenderPass.SetRenderTargetWidth(RTWidth);
+		Setup.RenderPass.SetRenderTargetHeight(RTHeight);
+		Setup.RenderPass.SetDefaultRasterSampleCount(1);
+	}
+	else
+	{
+		Setup.RenderPass.SetRenderTargetWidth(0);
+		Setup.RenderPass.SetRenderTargetHeight(0);
+	}
+
+	for (uint32 Index = 0; Index < MaxSimultaneousRenderTargets; Index++)
+	{
+		const FRHIRenderPassInfo::FColorEntry& Entry = RenderPassInfo.ColorRenderTargets[Index];
+		if (Index < NumColorRenderTargets && Entry.RenderTarget != nullptr)
+		{
+			if (!SetupColorAttachment(Setup, Index, Entry))
+			{
+				SampleCount = PreviousSampleCount;
+				return true;
+			}
+		}
+		else
+		{
+			ColorTargets[Index].SafeRelease();
+			ResolveTargets[Index].SafeRelease();
+		}
+	}
+
+	RenderTargetArraySize = 1;
+	if (Setup.ArrayTargets)
+	{
+		if (!Device.SupportsFeature(EMetalFeaturesLayeredRendering))
+		{
+			METAL_FATAL_ASSERT(Setup.ArrayRenderLayers != 1, "Layered rendering is unsupported on this device (%d).", Setup.ArrayRenderLayers);
+		}
+		else
+		{
+			METAL_FATAL_ASSERT(Setup.ArrayTargets == Setup.BoundTargets, "All color render targets must be layered when performing multi-layered rendering under Metal (%d != %d).", Setup.ArrayTargets, Setup.BoundTargets);
+			RenderTargetArraySize = Setup.ArrayRenderLayers;
+			Setup.RenderPass.SetRenderTargetArrayLength(Setup.ArrayRenderLayers);
+		}
+	}
+
+	if (RenderPassInfo.DepthStencilRenderTarget.DepthStencilTarget != nullptr)
+	{
+		SetupDepthStencilAttachments(Setup, RenderPassInfo.DepthStencilRenderTarget);
+	}
+
+	// Deferred store actions are applied at the end of encoding; memoryless attachments already carry theirs.
+	for (uint32 Index = 0; Index < MaxSimultaneousRenderTargets; ++Index)
+	{
+		ColorStore[Index] = Setup.ColorStore[Index];
+	}
+	DepthStore = Setup.DepthStore;
+	StencilStore = Setup.StencilStore;
+
+	if (SampleCount == 0)
+	{
+		SampleCount = 1;
+	}
+
+	bIsRenderTargetActive = bHasValidRenderTarget;
+	if (bHasValidRenderTarget)
+	{
+		// Retain and/or release the depth-stencil surface in case it is a temporary surface for a draw call that writes to depth without a depth/stencil buffer bound.
+		DepthStencilSurface = RenderPassInfo.DepthStencilRenderTarget.DepthStencilTarget;
+		DepthStencilResolve = RenderPassInfo.DepthStencilRenderTarget.ResolveTarget;
+	}
+	else
+	{
+		DepthStencilSurface.SafeRelease();
+		DepthStencilResolve.SafeRelease();
+	}
+
+	RenderPassDesc = Setup.RenderPass;
+	return true;
 }
 
 void FMetalStateCache::InvalidateRenderTargets(void)
@@ -1371,63 +1224,6 @@ bool FMetalStateCache::NeedsToSetRenderTarget(const FRHIRenderPassInfo& InRender
         if (InRenderPassInfo.DepthStencilRenderTarget.DepthStencilTarget && (GetLoadAction(GetDepthActions(InRenderPassInfo.DepthStencilRenderTarget.Action)) == ERenderTargetLoadAction::EClear || GetLoadAction(GetStencilActions(InRenderPassInfo.DepthStencilRenderTarget.Action)) == ERenderTargetLoadAction::EClear))
         {
             bAllChecksPassed = false;
-		}
-		
-		if (InRenderPassInfo.DepthStencilRenderTarget.DepthStencilTarget && (GetStoreAction(GetDepthActions(InRenderPassInfo.DepthStencilRenderTarget.Action)) > GetStoreAction(GetDepthActions(RenderPassInfo.DepthStencilRenderTarget.Action)) || GetStoreAction(GetStencilActions(InRenderPassInfo.DepthStencilRenderTarget.Action)) > GetStoreAction(GetStencilActions(RenderPassInfo.DepthStencilRenderTarget.Action))))
-		{
-			// Don't break the encoder if we can just change the store actions.
-            MTL::StoreAction NewDepthStore = DepthStore;
-            MTL::StoreAction NewStencilStore = StencilStore;
-			if (GetStoreAction(GetDepthActions(InRenderPassInfo.DepthStencilRenderTarget.Action)) > GetStoreAction(GetDepthActions(RenderPassInfo.DepthStencilRenderTarget.Action)))
-			{
-				if (RenderPassDesc.GetDepthAttachment()->texture())
-				{
-					FMetalSurface& Surface = *GetMetalSurfaceFromRHITexture(RenderPassInfo.DepthStencilRenderTarget.DepthStencilTarget);
-					
-					const uint32 DepthSampleCount = (Surface.MSAATexture ? Surface.MSAATexture->sampleCount() : Surface.Texture->sampleCount());
-					bool const bDepthStencilSampleCountMismatchFixup = (SampleCount != DepthSampleCount);
-
-					ERenderTargetStoreAction HighLevelStoreAction = (Surface.MSAATexture && !bDepthStencilSampleCountMismatchFixup) ? ERenderTargetStoreAction::EMultisampleResolve : GetStoreAction(GetDepthActions(RenderPassInfo.DepthStencilRenderTarget.Action));
-					
-#if PLATFORM_IOS
-					MTLTexturePtr Tex = Surface.MSAATexture ? Surface.MSAATexture : Surface.Texture;
-					if (Tex->storageMode() == MTL::StorageModeMemoryless)
-					{
-						HighLevelStoreAction = ERenderTargetStoreAction::ENoAction;
-					}
-#endif
-					
-					NewDepthStore = GetMetalRTStoreAction(Device, HighLevelStoreAction);
-				}
-				else
-				{
-					bAllChecksPassed = false;
-				}
-			}
-			
-			if (GetStoreAction(GetStencilActions(InRenderPassInfo.DepthStencilRenderTarget.Action)) > GetStoreAction(GetStencilActions(RenderPassInfo.DepthStencilRenderTarget.Action)))
-			{
-				if (RenderPassDesc.GetStencilAttachment()->texture())
-				{
-					NewStencilStore = GetMetalRTStoreAction(Device, GetStoreAction(GetStencilActions(RenderPassInfo.DepthStencilRenderTarget.Action)));
-#if PLATFORM_IOS
-					if (RenderPassDesc.GetStencilAttachment()->texture()->storageMode() == MTL::StorageModeMemoryless)
-					{
-						NewStencilStore = GetMetalRTStoreAction(Device, ERenderTargetStoreAction::ENoAction);
-					}
-#endif
-				}
-				else
-				{
-					bAllChecksPassed = false;
-				}
-			}
-			
-			if (bAllChecksPassed)
-			{
-				DepthStore = NewDepthStore;
-				StencilStore = NewStencilStore;
-			}
 		}
 	}
 
@@ -2214,7 +2010,8 @@ void FMetalStateCache::StartRenderPass(const FRHIRenderPassInfo& InInfo, FMetalQ
 	ERenderTargetLoadAction StencilLoadAction = GetLoadAction(StencilActions);
 	ERenderTargetStoreAction StencilStoreAction = GetStoreAction(StencilActions);
 
-	if (Info.DepthStencilRenderTarget.DepthStencilTarget)
+	// Multisampled attachments take the RHI's actions as-is; their resolve depends on them.
+	if (Info.DepthStencilRenderTarget.DepthStencilTarget && Info.DepthStencilRenderTarget.DepthStencilTarget->GetNumSamples() == 1)
 	{	
 		if (DepthLoadAction != ERenderTargetLoadAction::EClear)
 		{
@@ -2242,6 +2039,10 @@ void FMetalStateCache::StartRenderPass(const FRHIRenderPassInfo& InInfo, FMetalQ
 	for (int32 RenderTargetIndex = 0; RenderTargetIndex < Info.GetNumColorRenderTargets(); RenderTargetIndex++)
 	{
 		FRHIRenderPassInfo::FColorEntry& RenderTargetView = Info.ColorRenderTargets[RenderTargetIndex];
+		if (RenderTargetView.RenderTarget && RenderTargetView.RenderTarget->GetNumSamples() > 1)
+		{
+			continue;
+		}
 		ERenderTargetLoadAction LoadAction = GetLoadAction(RenderTargetView.Action);
 		ERenderTargetStoreAction StoreAction = GetStoreAction(RenderTargetView.Action);
 		
@@ -2302,32 +2103,10 @@ void FMetalStateCache::SetShaderBufferDirty(EMetalShaderStages const Frequency, 
 }
 
 template<typename TEnc>
-void FMetalStateCache::SetRenderStoreActions(TEnc* CommandEncoder, bool const bConditionalSwitch)
+void FMetalStateCache::SetRenderStoreActions(TEnc* CommandEncoder)
 {
-	check(CommandEncoder->IsRenderCommandEncoderActive() || CommandEncoder->IsParallelRenderCommandEncoderActive())
-	{
-		if (bConditionalSwitch)
-		{
-			MTL::RenderPassColorAttachmentDescriptorArray* ColorAttachments = RenderPassDesc.GetColorAttachments();
-			for (int32 RenderTargetIndex = 0; RenderTargetIndex < RenderPassInfo.GetNumColorRenderTargets(); RenderTargetIndex++)
-			{
-				FRHIRenderPassInfo::FColorEntry& RenderTargetView = RenderPassInfo.ColorRenderTargets[RenderTargetIndex];
-				if(RenderTargetView.RenderTarget != nullptr)
-				{
-					const bool bMultiSampled = (ColorAttachments->object(RenderTargetIndex)->texture()->sampleCount() > 1);
-					ColorStore[RenderTargetIndex] = GetConditionalMetalRTStoreAction(Device, bMultiSampled);
-				}
-			}
-			
-			if (RenderPassInfo.DepthStencilRenderTarget.DepthStencilTarget)
-			{
-				const bool bMultiSampled = RenderPassDesc.GetDepthAttachment()->texture() && (RenderPassDesc.GetDepthAttachment()->texture()->sampleCount() > 1);
-				DepthStore = GetConditionalMetalRTStoreAction(Device, bMultiSampled);
-				StencilStore = GetConditionalMetalRTStoreAction(Device, false);
-			}
-		}
-		CommandEncoder->SetRenderPassStoreActions(ColorStore, DepthStore, StencilStore);
-	}
+	check(CommandEncoder->IsRenderCommandEncoderActive() || CommandEncoder->IsParallelRenderCommandEncoderActive());
+	CommandEncoder->SetRenderPassStoreActions(ColorStore, DepthStore, StencilStore);
 }
 
 template<typename TEnc>
@@ -2930,7 +2709,7 @@ void FMetalStateCache::ClearPreviousComputeState()
 
 #define METAL_INSTANTIATE_STATECACHE(TEnc) \
 	template void FMetalStateCache::SetRenderState<TEnc>(TEnc*); \
-	template void FMetalStateCache::SetRenderStoreActions<TEnc>(TEnc*, bool const); \
+	template void FMetalStateCache::SetRenderStoreActions<TEnc>(TEnc*); \
 	template void FMetalStateCache::SetRenderPipelineState<TEnc>(TEnc*); \
 	template void FMetalStateCache::SetComputePipelineState<TEnc>(TEnc*); \
 	template void FMetalStateCache::CommitRenderResources<TEnc>(TEnc*); \

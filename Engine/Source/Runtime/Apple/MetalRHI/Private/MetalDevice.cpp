@@ -496,7 +496,7 @@ void FMetalDevice::EnumerateFeatureSupport()
 
 	if(Device->supportsFamily(MTL::GPUFamilyApple3))
 	{
-		Features |= EMetalFeaturesCountingQueries | EMetalFeaturesBaseVertexInstance | EMetalFeaturesIndirectBuffer | EMetalFeaturesMSAADepthResolve | EMetalFeaturesMSAAStoreAndResolve;
+		Features |= EMetalFeaturesCountingQueries | EMetalFeaturesBaseVertexInstance | EMetalFeaturesIndirectBuffer;
 	}
 	
 #if PLATFORM_MAC // on iOS we use emulate_cube_array with SPIRV

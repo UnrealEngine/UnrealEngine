@@ -56,12 +56,8 @@ bool ShouldUseMemoryless(ETextureCreateFlags Flags)
 	constexpr bool bIsMobile = PLATFORM_IOS;
 	const bool bWantsMemoryless = EnumHasAnyFlags(Flags, TexCreate_Memoryless);
 
-	constexpr bool bIsVisionOS = PLATFORM_VISIONOS;
-	const bool bIsDepth = EnumHasAnyFlags(Flags, TexCreate_DepthStencilTargetable | TexCreate_DepthStencilResolveTarget);
-	static int MSAAMode = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Mobile.XRMSAAMode"))->GetValueOnAnyThread();
-
 	// allow memoryless on mobile if not disabled
-	return bIsMobile && bWantsMemoryless && !GMetalDisableIOSMemoryless && !(bIsVisionOS && bIsDepth && MSAAMode == 1);
+	return bIsMobile && bWantsMemoryless && !GMetalDisableIOSMemoryless;
 }
 
 bool AllowMSAA()
@@ -118,11 +114,8 @@ static MTL::TextureUsage ConvertDescToUsage(const FRHITextureCreateDesc & InDesc
 		}
 	}
 
-	//if the high level is doing manual resolves then the textures specifically markes as resolve targets
-	//are likely to be used in a manual shader resolve by the high level and must be bindable as rendertargets.
-	const bool bSeparateResolveTargets = FMetalCommandQueueBase::SupportsSeparateMSAAAndResolveTarget();
-	const bool bResolveTarget = EnumHasAnyFlags(Flags, TexCreate_ResolveTargetable);
-	if (EnumHasAnyFlags(Flags, TexCreate_RenderTargetable|TexCreate_DepthStencilTargetable|TexCreate_DepthStencilResolveTarget) || (bResolveTarget && bSeparateResolveTargets))
+	// Resolve destinations are render-pass attachments and need render-target usage.
+	if (EnumHasAnyFlags(Flags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable | TexCreate_ResolveTargetable | TexCreate_DepthStencilResolveTarget))
 	{
 		Usage |= MTL::TextureUsageRenderTarget;
 		Usage |= MTL::TextureUsageShaderRead;
@@ -242,65 +235,6 @@ MTL::PixelFormat UEToMetalFormat(FMetalDevice& Device, EPixelFormat UEFormat, bo
 	return MTLFormat;
 }
 
-MTLTexturePtr FMetalSurface::Reallocate(MTLTexturePtr InTexture, MTL::TextureUsage UsageModifier)
-{
-	MTL::TextureDescriptor* Desc = MTL::TextureDescriptor::alloc()->init();
-    check(Desc);
-    
-	Desc->setTextureType(InTexture->textureType());
-	Desc->setPixelFormat(InTexture->pixelFormat());
-	Desc->setWidth(InTexture->width());
-	Desc->setHeight(InTexture->height());
-	Desc->setDepth(InTexture->depth());
-	Desc->setMipmapLevelCount(InTexture->mipmapLevelCount());
-	Desc->setSampleCount(InTexture->sampleCount());
-	Desc->setArrayLength(InTexture->arrayLength());
-	
-	MTL::ResourceOptions HazardTrackingMode = MTL::ResourceHazardTrackingModeUntracked;
-	static bool bSupportsHeaps = Device.SupportsFeature(EMetalFeaturesHeaps);
-	if(bSupportsHeaps)
-	{
-		HazardTrackingMode = Device.IsMetal4Device() ? 
-									MTL::ResourceHazardTrackingModeUntracked :	
-									MTL::ResourceHazardTrackingModeTracked;
-	}
-	
-	static MTL::ResourceOptions GeneralResourceOption = (MTL::ResourceOptions)FMetalCommandQueueBase::GetCompatibleResourceOptions(HazardTrackingMode);
-	
-	Desc->setResourceOptions(MTL::ResourceOptions(((NS::UInteger)InTexture->cpuCacheMode() << MTL::ResourceCpuCacheModeShift) | ((NS::UInteger)Texture->storageMode() << MTL::ResourceStorageModeShift) | GeneralResourceOption));
-	Desc->setCpuCacheMode(InTexture->cpuCacheMode());
-	Desc->setStorageMode(InTexture->storageMode());
-	Desc->setUsage(MTL::TextureUsage(InTexture->usage() | UsageModifier));
-	
-	MTLTexturePtr NewTex = Device.CreateTexture(this, Desc);
-    
-    Desc->release();
-	check(NewTex);
-	return NewTex;
-}
-
-void FMetalSurface::MakeAliasable(void)
-{
-	static bool bSupportsHeaps = Device.SupportsFeature(EMetalFeaturesHeaps);
-	if (bSupportsHeaps && Texture->storageMode() == MTL::StorageModePrivate && Texture->heap())
-	{
-		if (MSAATexture && (MSAATexture != Texture) && !MSAATexture->isAliasable())
-		{
-			MSAATexture->makeAliasable();
-#if STATS || ENABLE_LOW_LEVEL_MEM_TRACKER
-			MetalLLM::LogAliasTexture(MSAATexture.get());
-#endif
-		}
-		if (!Texture->isAliasable())
-		{
-			Texture->makeAliasable();
-#if STATS || ENABLE_LOW_LEVEL_MEM_TRACKER
-			MetalLLM::LogAliasTexture(Texture.get());
-#endif
-		}
-	}
-}
-
 uint8 GetMetalPixelFormatKey(MTL::PixelFormat Format)
 {
 	struct FMetalPixelFormatKeyMap
@@ -395,6 +329,12 @@ FMetalTextureCreateDesc::FMetalTextureCreateDesc(FMetalDevice& Device, FRHITextu
 		{
 			Desc->setTextureType(MTL::TextureType2DArray);
 		}
+	}
+	if (InDesc.NumSamples > 1 && AllowMSAA())
+	{
+		check(bIsRenderTarget && !InDesc.IsTextureCube() && !InDesc.IsTexture3D());
+		Desc->setTextureType(InDesc.IsTextureArray() ? MTL::TextureType2DMultisampleArray : MTL::TextureType2DMultisample);
+		Desc->setSampleCount(InDesc.NumSamples);
 	}
 	Desc->setMipmapLevelCount(InDesc.NumMips);
 
@@ -602,8 +542,6 @@ FMetalSurface::FMetalSurface(FMetalDevice& MetalDevice, FMetalTextureCreateDesc 
 	{
 		return;
 	}
-    
-    bool bIsMSAARequired = CreateDesc.NumSamples > 1 && AllowMSAA();
 	bool bIsBindless = IsMetalBindlessEnabled();
 
 #if RHI_USE_RESOURCE_DEBUG_NAME
@@ -615,23 +553,6 @@ FMetalSurface::FMetalSurface(FMetalDevice& MetalDevice, FMetalTextureCreateDesc 
 		// Non VR/media texture case (i.e. a regular texture
         FMetalTextureCreateDesc NewCreateDesc = CreateDesc;
         
-        // If we are attempting to create an MSAA texture the texture cannot be memoryless unless we are creating a depth texture
-        if(ShouldUseMemoryless(CreateDesc.Flags) && bIsMSAARequired && CreateDesc.Format != PF_DepthStencil && CreateDesc.Format != PF_R32_FLOAT)
-        {
-            NewCreateDesc.Flags &= ~TexCreate_Memoryless;
-            
-            if (GMetalForceIOSTexturesShared)
-            {
-                NewCreateDesc.Desc->setStorageMode(MTL::StorageModeShared);
-                NewCreateDesc.Desc->setResourceOptions((MTL::ResourceOptions)(MTL::ResourceCPUCacheModeDefaultCache | MTL::ResourceStorageModeShared));
-            }
-            else
-            {
-                NewCreateDesc.Desc->setStorageMode(MTL::StorageModePrivate);
-                NewCreateDesc.Desc->setResourceOptions((MTL::ResourceOptions)(MTL::ResourceCPUCacheModeDefaultCache | MTL::ResourceStorageModePrivate));
-            }
-        }
-
 		// A placed resource's storage mode must match its heap's, or newTexture returns nil.
 		if (InPlacementHeap)
 		{
@@ -694,94 +615,10 @@ FMetalSurface::FMetalSurface(FMetalDevice& MetalDevice, FMetalTextureCreateDesc 
 	// calculate size of the texture
 	TotalTextureSize = GetMemorySize();
 
-	// The placement heap already accounts for the texture it holds. Anything created outside it below,
-	// such as the MSAA target, is a standalone allocation and still has to be reported.
+	// The placement heap already accounts for the texture it holds; only bytes allocated outside it are reported.
 	bool bHeapAccountsForTexture = bHeapPlaced;
 	uint64 HeapAccountedSize = bHeapPlaced ? TotalTextureSize : 0;
 
-	if (bIsMSAARequired)
-	{
-		MTLTextureDescriptorPtr Desc = CreateDesc.Desc;
-		check(CreateDesc.bIsRenderTarget);
-		
-		Desc->setTextureType(MTL::TextureType2DMultisample);
-
-		// allow commandline to override
-		uint32 NewNumSamples;
-		if (FParse::Value(FCommandLine::Get(), TEXT("msaa="), NewNumSamples))
-		{
-			Desc->setSampleCount(NewNumSamples);
-		}
-		else
-		{
-			Desc->setSampleCount(CreateDesc.NumSamples);
-		}
-
-		bool bMemoryless = false;
-        
-		if (ShouldUseMemoryless(CreateDesc.Flags))
-		{
-			bMemoryless = true;
-			Desc->setStorageMode(MTL::StorageModeMemoryless);
-			Desc->setResourceOptions(MTL::ResourceStorageModeMemoryless);
-		}
-
-		MSAATexture = Device.CreateTexture(this, Desc.get());
-			
-		//device doesn't support HW depth resolve.  This case only valid on mobile renderer or
-		//on Mac where RHISupportsSeparateMSAAAndResolveTextures is true.
-		const bool bSupportsMSAADepthResolve = Device.SupportsFeature(EMetalFeaturesMSAADepthResolve);
-		const bool bDepthButNoResolveSupported = CreateDesc.Format == PF_DepthStencil && !bSupportsMSAADepthResolve;
-		if (bDepthButNoResolveSupported)
-		{
-			Texture = MSAATexture;
-				
-			// we don't have the resolve texture, so we just update the memory size with the MSAA size
-			TotalTextureSize = TotalTextureSize * CreateDesc.NumSamples;
-
-			// The placed texture was just released in favour of the standalone MSAA one.
-			bHeapAccountsForTexture = false;
-			HeapAccountedSize = 0;
-		}
-		else if (!bMemoryless)
-		{
-			// an MSAA render target takes NumSamples more space, in addition to the resolve texture
-			TotalTextureSize += TotalTextureSize * CreateDesc.NumSamples;
-		}
-			
-		if (MSAATexture != Texture)
-		{
-			check(!MSAAResolveTexture);
-				
-			//if bSupportsSeparateMSAAAndResolve then the high level expect to binds the MSAA when binding shader params.
-			const bool bSupportsSeparateMSAAAndResolve = FMetalCommandQueueBase::SupportsSeparateMSAAAndResolveTarget();
-			if (bSupportsSeparateMSAAAndResolve)
-			{
-				MSAAResolveTexture = Texture;
-					
-				Texture = MSAATexture;
-			}
-			else
-			{
-				MSAAResolveTexture = Texture;
-			}
-		}
-			
-		//we always require an MSAAResolveTexture if MSAATexture is active.
-		check(!MSAATexture || MSAAResolveTexture || bDepthButNoResolveSupported);
-			
-        UE_LOGF(LogMetal, Verbose, "Creating MSAA %d x %d %ls surface", CreateDesc.Extent.X, CreateDesc.Extent.Y, EnumHasAnyFlags(CreateDesc.Flags, TexCreate_RenderTargetable) ? TEXT("Color") : TEXT("Depth"));
-        
-		if (MSAATexture.get() == nullptr)
-		{
-            UE_LOGF(LogMetal, Fatal, "Failed to create MSAA texture");
-		}
-
-#if RHI_USE_RESOURCE_DEBUG_NAME
-		MSAATexture->setLabel(DebugName);
-#endif
-	}
-	
 	// create a stencil buffer if needed
 	if (CreateDesc.Format == PF_DepthStencil)
 	{
@@ -909,40 +746,17 @@ FMetalSurface::~FMetalSurface()
 		FMetalDynamicRHI::Get().DeferredDelete(BackingBuffer);	
 	}
 	
-	if (PoolAllocator != nullptr)
+	if (PoolAllocator != nullptr && Texture)
 	{
-		// Every block this surface owns must be disowned, not just Texture - a still-owned
-		// block dangling to a deleted surface is a defrag use-after-free.
-		if (MSAATexture)        { PoolAllocator->ClearAllocationOwner(MSAATexture.get()); }
-		if (MSAAResolveTexture) { PoolAllocator->ClearAllocationOwner(MSAAResolveTexture.get()); }
-		if (Texture)            { PoolAllocator->ClearAllocationOwner(Texture.get()); }
-	}
-
-	if (MSAATexture)
-	{
-		if (Texture != MSAATexture)
-		{
-			SafeRelease(MSAATexture);
-		}
-	}
-
-	//do the same as above.  only do a [release] if it's the same as texture.
-	if (MSAAResolveTexture)
-	{
-		if (Texture != MSAAResolveTexture)
-		{
-			SafeRelease(MSAAResolveTexture);
-		}
+		PoolAllocator->ClearAllocationOwner(Texture.get());
 	}
 
 	if (!(GetDesc().Flags & TexCreate_Presentable) && Texture)
 	{
 		SafeRelease(Texture);
 	}
-	
-	MSAATexture.reset();
-    MSAAResolveTexture.reset();
-    Texture.reset();
+
+	Texture.reset();
 	
 	// track memory usage
 	if (StatTrackedTextureSize > 0)
@@ -976,8 +790,8 @@ bool FMetalSurface::OnAllocationMoved(const FRHIPoolMoveRequest& Request)
 		return false;
 	}
 
-	// MSAA and resolve textures are separate allocations; moving only the primary would leave the surface internally inconsistent. BackingBuffer is a second allocation for atomics and is redundant with bindless.
-	if (MSAATexture || MSAAResolveTexture || BackingBuffer)
+	// Multisampled surfaces are never relocated. BackingBuffer is a second allocation for atomics and is redundant with bindless.
+	if (Texture->sampleCount() > 1 || BackingBuffer)
 	{
 		return false;
 	}
@@ -1425,7 +1239,8 @@ uint32 FMetalSurface::GetMemorySize()
 		TotalSize += GetMipSize(MipIndex, NULL, false) * GetDesc().ArraySize * NumFaces;
 	}
 	
-	return TotalSize;
+	// Memoryless textures live in tile memory only.
+	return Texture->storageMode() == MTL::StorageModeMemoryless ? TotalSize : TotalSize * Texture->sampleCount();
 }
 
 uint32 FMetalSurface::GetNumFaces()
@@ -2096,10 +1911,6 @@ void FMetalDynamicRHI::RHIBindDebugLabelName(FRHICommandListBase& RHICmdList, FR
 	if (Surface->Texture)
 	{
 		Surface->Texture->setLabel(LabelString);
-	}
-	if (Surface->MSAATexture)
-	{
-		Surface->MSAATexture->setLabel(LabelString);
 	}
 #endif
 }

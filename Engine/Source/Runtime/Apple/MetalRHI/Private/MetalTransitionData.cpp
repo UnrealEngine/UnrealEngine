@@ -62,16 +62,14 @@ static MTL::Stages GetMetalStagesForAccess(ERHIAccess Access)
 		Stages |= MTL::StageVertex | MTL::StageFragment | MTL::StageTile | MTL::StageObject | MTL::StageMesh;
 	}
 
-	// Render targets / depth / stencil are written and read at the end of fragment processing.
-	if (EnumHasAnyFlags(Access, ERHIAccess::RTV | ERHIAccess::DSVRead | ERHIAccess::DSVWrite))
+	// Render targets, depth / stencil and MSAA resolves are written and read at the end of fragment processing.
+	if (EnumHasAnyFlags(Access, ERHIAccess::RTV | ERHIAccess::DSVRead | ERHIAccess::DSVWrite | ERHIAccess::ResolveSrc | ERHIAccess::ResolveDst))
 	{
 		Stages |= MTL::StageFragment;
 	}
 
-	// Copy / resolve operations run on the blit stage (unified compute encoder on Metal 4,
-	// dedicated blit encoder on Metal 3).
-	if (EnumHasAnyFlags(Access, ERHIAccess::CopySrc | ERHIAccess::CopyDest |
-								 ERHIAccess::ResolveSrc | ERHIAccess::ResolveDst))
+	// Copies run on the blit stage (unified compute encoder on Metal 4, dedicated blit encoder on Metal 3).
+	if (EnumHasAnyFlags(Access, ERHIAccess::CopySrc | ERHIAccess::CopyDest))
 	{
 		Stages |= MTL::StageBlit;
 	}
