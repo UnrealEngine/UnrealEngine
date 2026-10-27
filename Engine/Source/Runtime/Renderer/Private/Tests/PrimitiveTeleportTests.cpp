@@ -18,6 +18,7 @@
 #include "RenderUtils.h"
 #include "RHI.h"
 #include "ScenePrivate.h"
+#include "StateStream/StateStreamGameInterface.h"
 #include "StaticMeshCompiler.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
@@ -158,7 +159,7 @@ bool FPrimitiveTeleportLifecycleTest::RunTest(const FString& Parameters)
 	{
 		FHistorySnapshot Result;
 		UE::RenderCommandPipe::FSyncScope SyncScope;
-		ENQUEUE_RENDER_COMMAND(PrimitiveTeleportProcessScene)(
+		ENQUEUE_SCENE_UPDATE(PrimitiveTeleportProcessScene, Scene)(
 			[Scene, ComponentId, &Result](FRHICommandListImmediate& RHICmdList)
 			{
 				// The reads below are unsynchronized root accesses, so the update's tasks must be waited (scope closed) first.

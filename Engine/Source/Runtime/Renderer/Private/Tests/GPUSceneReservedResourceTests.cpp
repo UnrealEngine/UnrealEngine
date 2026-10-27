@@ -23,6 +23,7 @@
 #include "Rendering/RenderCommandPipes.h"
 #include "RHIGPUReadback.h"
 #include "ScenePrivate.h"
+#include "StateStream/StateStreamGameInterface.h"
 #include "UnifiedBuffer.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
@@ -365,11 +366,12 @@ bool FGPUSceneReservedResourceSwitchPreservesGPUOnlyInstancesTest::RunTest(const
 	auto ProcessScene = [Scene]()
 	{
 		UE::RenderCommandPipe::FSyncScope SyncScope;
-		ENQUEUE_RENDER_COMMAND(GPUSceneReservedResourceTestProcessScene)(
+		ENQUEUE_SCENE_UPDATE(GPUSceneReservedResourceTestProcessScene, Scene)(
 			[Scene](FRHICommandListImmediate& RHICmdList)
 			{
 				Scene->StartFrame();
 				FRDGBuilder GraphBuilder(RHICmdList);
+				SceneData::FSyncScope SceneDataSyncScope(SceneData::FDependencyManager::GetGlobal());
 				Scene->UpdateAllPrimitiveSceneInfos(GraphBuilder, EUpdateAllPrimitiveSceneInfosAsyncOps::None);
 				GraphBuilder.Execute();
 			});
