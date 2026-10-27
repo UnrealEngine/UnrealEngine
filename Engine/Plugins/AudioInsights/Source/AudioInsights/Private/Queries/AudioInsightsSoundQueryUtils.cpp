@@ -7,16 +7,10 @@
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Messages/SoundTraceMessages.h"
 #include "Queries/AudioInsightsQueryUtils.h"
-#include "UObject/ReflectedTypeAccessors.h"
 #include "UObject/SoftObjectPath.h"
 
 namespace UE::Audio::Insights::SoundQueryUtilsPrivate
 {
-	FName GetParameterName(const EAudioInsightsSoundParameter InParameter)
-	{
-		return FName(StaticEnum<EAudioInsightsSoundParameter>()->GetNameStringByValue(static_cast<int64>(InParameter)));
-	}
-
 	// Same derivation as FSoundDashboardEntry::SetName, so history and live results name a sound alike.
 	FString MakeDisplayName(const FString& InAssetPath)
 	{
@@ -157,8 +151,6 @@ namespace UE::Audio::Insights::Queries
 
 	TArray<FAudioInsightsHistorySeries> FSoundHistoryBuilder::Build() const
 	{
-		using namespace SoundQueryUtilsPrivate;
-
 		TArray<FAudioInsightsHistorySeries> Series;
 		for (const FSound& Sound : Sounds)
 		{

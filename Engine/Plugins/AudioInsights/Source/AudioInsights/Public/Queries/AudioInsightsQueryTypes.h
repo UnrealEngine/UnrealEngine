@@ -64,6 +64,10 @@ struct FAudioInsightsHistorySeries
 
 	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
 	TArray<FAudioInsightsDataPoint> Points;
+
+	// Channel index for per-channel parameters such as envelopes, INDEX_NONE for every other parameter.
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	int32 Channel = INDEX_NONE;
 };
 
 // Bounds of the Audio Insights cache in trace seconds.
@@ -222,4 +226,181 @@ struct FAudioInsightsSound
 
 	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
 	float RelativeRenderCost = 0.0f;
+};
+
+// Traced values of a submix. Activity values are 1 while the signal is not silent and 0 otherwise. Envelope is the linear output envelope
+// scaled by the submix output volume, with one series per channel.
+UENUM(BlueprintType)
+enum class EAudioInsightsSubmixParameter : uint8
+{
+	// Input of the submix (child submixes and sources) before its effect chain.
+	HasInputActivity,
+	HasActivity,
+	Envelope
+};
+
+// Selects submixes. Every non-empty field must match.
+USTRUCT(BlueprintType)
+struct FAudioInsightsSubmixFilter : public FAudioInsightsQueryFilter
+{
+	GENERATED_BODY()
+
+	// Submix ids, as returned in FAudioInsightsSubmix::SubmixId and FAudioInsightsHistorySeries::Id.
+	UPROPERTY(BlueprintReadWrite, Category = "Audio Insights|Queries")
+	TArray<int64> SubmixIds;
+};
+
+// Latest values of one submix.
+USTRUCT(BlueprintType)
+struct FAudioInsightsSubmix
+{
+	GENERATED_BODY()
+
+	// Hash of the submix object path, the same on every device.
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	int64 SubmixId = INDEX_NONE;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	int64 DeviceId = INDEX_NONE;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	FString AssetPath;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	FString DisplayName;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	bool bIsMainSubmix = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	int32 NumChannels = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	bool bHasInputActivity = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	bool bHasActivity = false;
+
+	// Envelope only updates while this is true.
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	bool bEnvelopeFollowerEnabled = false;
+
+	// Linear envelope per channel, scaled by the submix output volume.
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	TArray<float> Envelope;
+};
+
+// Traced values of an audio bus. HasActivity is 1 while the bus is not silent and 0 otherwise. Envelope is the linear envelope, with one series per channel.
+UENUM(BlueprintType)
+enum class EAudioInsightsAudioBusParameter : uint8
+{
+	HasActivity,
+	Envelope
+};
+
+// Selects audio buses. Every non-empty field must match. Code-generated buses have no asset path, so AssetPaths only matches asset-based buses.
+USTRUCT(BlueprintType)
+struct FAudioInsightsAudioBusFilter : public FAudioInsightsQueryFilter
+{
+	GENERATED_BODY()
+
+	// Audio bus ids, as returned in FAudioInsightsAudioBus::AudioBusId and FAudioInsightsHistorySeries::Id.
+	UPROPERTY(BlueprintReadWrite, Category = "Audio Insights|Queries")
+	TArray<int64> AudioBusIds;
+};
+
+// Latest values of one audio bus.
+USTRUCT(BlueprintType)
+struct FAudioInsightsAudioBus
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	int64 AudioBusId = INDEX_NONE;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	int64 DeviceId = INDEX_NONE;
+
+	// Empty for code-generated buses.
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	FString AssetPath;
+
+	// Asset name for asset-based buses, the traced bus name for code-generated ones.
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	FString DisplayName;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	bool bIsAssetBased = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	int32 NumChannels = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	bool bHasActivity = false;
+
+	// Envelope only updates while this is true.
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	bool bEnvelopeFollowerEnabled = false;
+
+	// Linear envelope per channel.
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	TArray<float> Envelope;
+};
+
+// Traced output loudness values, measured on the main submix. TruePeak is in dBTP; loudness values and range bounds are in LUFS.
+UENUM(BlueprintType)
+enum class EAudioInsightsOutputLoudnessParameter : uint8
+{
+	TruePeak,
+	MomentaryLoudness,
+	ShortTermLoudness,
+	// Gated integrated loudness over at most the last 30 minutes.
+	LongTermLoudness,
+	LoudnessRangeLowerBound,
+	LoudnessRangeUpperBound
+};
+
+// Selects the output loudness of one device. The output meter measures each device's main submix and has no asset or name to match.
+USTRUCT(BlueprintType)
+struct FAudioInsightsOutputLoudnessFilter
+{
+	GENERATED_BODY()
+
+	// Audio device to read. INDEX_NONE is the device the UI world filter shows; an explicit id never changes the UI.
+	UPROPERTY(BlueprintReadWrite, Category = "Audio Insights|Queries")
+	int64 DeviceId = INDEX_NONE;
+};
+
+// Latest output loudness of one device, measured on its main submix. TruePeak is in dBTP; loudness values and range bounds are in LUFS.
+USTRUCT(BlueprintType)
+struct FAudioInsightsOutputLoudness
+{
+	GENERATED_BODY()
+
+	// Id of the measured main submix, the same as its FAudioInsightsSubmix::SubmixId.
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	int64 SubmixId = INDEX_NONE;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	int64 DeviceId = INDEX_NONE;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	float TruePeak = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	float MomentaryLoudness = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	float ShortTermLoudness = 0.0f;
+
+	// Gated integrated loudness over at most the last 30 minutes.
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	float LongTermLoudness = 0.0f;
+
+	// Both bounds are 0 until enough audio was measured for a loudness range.
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	float LoudnessRangeLowerBound = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	float LoudnessRangeUpperBound = 0.0f;
 };

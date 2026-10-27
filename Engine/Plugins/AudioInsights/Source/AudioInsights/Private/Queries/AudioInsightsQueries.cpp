@@ -7,8 +7,11 @@
 #include "Cache/AudioInsightsCacheManager.h"
 #include "CoreGlobals.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Providers/AudioBusTraceProvider.h"
 #include "Providers/BookmarkTraceProvider.h"
+#include "Providers/OutputMeterTraceProvider.h"
 #include "Providers/SoundTraceProvider.h"
+#include "Providers/SubmixTraceProvider.h"
 #include "Queries/AudioInsightsQueryUtils.h"
 #include "Templates/SharedPointer.h"
 
@@ -106,5 +109,116 @@ namespace UE::Audio::Insights::Queries
 		}
 
 		return SoundProvider->GetHistory(InFilter, InParameters, InStartTime, InEndTime);
+	}
+
+	TArray<FAudioInsightsSubmix> FindSubmixes(const FAudioInsightsSubmixFilter& InFilter)
+	{
+		using namespace QueriesPrivate;
+
+		check(IsInGameThread());
+		TRACE_CPUPROFILER_EVENT_SCOPE(UE::Audio::Insights::Queries::FindSubmixes);
+
+		const TSharedPtr<const FSubmixTraceProvider> SubmixProvider = FindProvider<FSubmixTraceProvider>();
+		if (!SubmixProvider.IsValid())
+		{
+			return {};
+		}
+
+		return SubmixProvider->Find(InFilter);
+	}
+
+	TArray<FAudioInsightsHistorySeries> GetSubmixHistory(const FAudioInsightsSubmixFilter& InFilter, TConstArrayView<EAudioInsightsSubmixParameter> InParameters, const double InStartTime, const double InEndTime)
+	{
+		using namespace QueriesPrivate;
+
+		check(IsInGameThread());
+		TRACE_CPUPROFILER_EVENT_SCOPE(UE::Audio::Insights::Queries::GetSubmixHistory);
+
+		if (!IsAudioDeviceIdInRange(InFilter.DeviceId))
+		{
+			return {};
+		}
+
+		const TSharedPtr<const FSubmixTraceProvider> SubmixProvider = FindProvider<FSubmixTraceProvider>();
+		if (!SubmixProvider.IsValid())
+		{
+			return {};
+		}
+
+		return SubmixProvider->GetHistory(InFilter, InParameters, InStartTime, InEndTime);
+	}
+
+	TArray<FAudioInsightsAudioBus> FindAudioBuses(const FAudioInsightsAudioBusFilter& InFilter)
+	{
+		using namespace QueriesPrivate;
+
+		check(IsInGameThread());
+		TRACE_CPUPROFILER_EVENT_SCOPE(UE::Audio::Insights::Queries::FindAudioBuses);
+
+		const TSharedPtr<const FAudioBusTraceProvider> AudioBusProvider = FindProvider<FAudioBusTraceProvider>();
+		if (!AudioBusProvider.IsValid())
+		{
+			return {};
+		}
+
+		return AudioBusProvider->Find(InFilter);
+	}
+
+	TArray<FAudioInsightsHistorySeries> GetAudioBusHistory(const FAudioInsightsAudioBusFilter& InFilter, TConstArrayView<EAudioInsightsAudioBusParameter> InParameters, const double InStartTime, const double InEndTime)
+	{
+		using namespace QueriesPrivate;
+
+		check(IsInGameThread());
+		TRACE_CPUPROFILER_EVENT_SCOPE(UE::Audio::Insights::Queries::GetAudioBusHistory);
+
+		if (!IsAudioDeviceIdInRange(InFilter.DeviceId))
+		{
+			return {};
+		}
+
+		const TSharedPtr<const FAudioBusTraceProvider> AudioBusProvider = FindProvider<FAudioBusTraceProvider>();
+		if (!AudioBusProvider.IsValid())
+		{
+			return {};
+		}
+
+		return AudioBusProvider->GetHistory(InFilter, InParameters, InStartTime, InEndTime);
+	}
+
+	TArray<FAudioInsightsOutputLoudness> FindOutputLoudness(const FAudioInsightsOutputLoudnessFilter& InFilter)
+	{
+		using namespace QueriesPrivate;
+
+		check(IsInGameThread());
+		TRACE_CPUPROFILER_EVENT_SCOPE(UE::Audio::Insights::Queries::FindOutputLoudness);
+
+		const TSharedPtr<const FOutputMeterTraceProvider> OutputMeterProvider = FindProvider<FOutputMeterTraceProvider>();
+		if (!OutputMeterProvider.IsValid())
+		{
+			return {};
+		}
+
+		return OutputMeterProvider->Find(InFilter);
+	}
+
+	TArray<FAudioInsightsHistorySeries> GetOutputLoudnessHistory(const FAudioInsightsOutputLoudnessFilter& InFilter, TConstArrayView<EAudioInsightsOutputLoudnessParameter> InParameters, const double InStartTime, const double InEndTime)
+	{
+		using namespace QueriesPrivate;
+
+		check(IsInGameThread());
+		TRACE_CPUPROFILER_EVENT_SCOPE(UE::Audio::Insights::Queries::GetOutputLoudnessHistory);
+
+		if (!IsAudioDeviceIdInRange(InFilter.DeviceId))
+		{
+			return {};
+		}
+
+		const TSharedPtr<const FOutputMeterTraceProvider> OutputMeterProvider = FindProvider<FOutputMeterTraceProvider>();
+		if (!OutputMeterProvider.IsValid())
+		{
+			return {};
+		}
+
+		return OutputMeterProvider->GetHistory(InFilter, InParameters, InStartTime, InEndTime);
 	}
 } // namespace UE::Audio::Insights::Queries

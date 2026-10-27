@@ -65,6 +65,30 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio Insights|Queries")
 	UE_API TArray<FAudioInsightsHistorySeries> GetSoundHistory(const FAudioInsightsSoundFilter& Filter, const TArray<EAudioInsightsSoundParameter>& Parameters, double StartTime, double EndTime) const;
 
+	// Latest values of the submixes the filter matches. In the editor an empty filter returns every submix asset, loaded or not.
+	UFUNCTION(BlueprintCallable, Category = "Audio Insights|Queries")
+	UE_API TArray<FAudioInsightsSubmix> FindSubmixes(const FAudioInsightsSubmixFilter& Filter) const;
+
+	// One series per matched submix and parameter between StartTime and EndTime, read from the cache. Envelope has one series per channel.
+	UFUNCTION(BlueprintCallable, Category = "Audio Insights|Queries")
+	UE_API TArray<FAudioInsightsHistorySeries> GetSubmixHistory(const FAudioInsightsSubmixFilter& Filter, const TArray<EAudioInsightsSubmixParameter>& Parameters, double StartTime, double EndTime) const;
+
+	// Latest values of the audio buses the filter matches. In the editor an empty filter returns every audio bus asset, active or not.
+	UFUNCTION(BlueprintCallable, Category = "Audio Insights|Queries")
+	UE_API TArray<FAudioInsightsAudioBus> FindAudioBuses(const FAudioInsightsAudioBusFilter& Filter) const;
+
+	// One series per matched audio bus and parameter between StartTime and EndTime, read from the cache. Envelope has one series per channel.
+	UFUNCTION(BlueprintCallable, Category = "Audio Insights|Queries")
+	UE_API TArray<FAudioInsightsHistorySeries> GetAudioBusHistory(const FAudioInsightsAudioBusFilter& Filter, const TArray<EAudioInsightsAudioBusParameter>& Parameters, double StartTime, double EndTime) const;
+
+	// Latest output loudness of the filter's device, one entry per measured main submix (normally one).
+	UFUNCTION(BlueprintCallable, Category = "Audio Insights|Queries")
+	UE_API TArray<FAudioInsightsOutputLoudness> FindOutputLoudness(const FAudioInsightsOutputLoudnessFilter& Filter) const;
+
+	// One series per measured main submix and parameter between StartTime and EndTime, read from the cache.
+	UFUNCTION(BlueprintCallable, Category = "Audio Insights|Queries")
+	UE_API TArray<FAudioInsightsHistorySeries> GetOutputLoudnessHistory(const FAudioInsightsOutputLoudnessFilter& Filter, const TArray<EAudioInsightsOutputLoudnessParameter>& Parameters, double StartTime, double EndTime) const;
+
 	// Checks shared by every hub method and by plugin ScriptMethod libraries. Each raises a script error and returns false when it fails.
 	UE_API bool RequireAnalysisActive() const;
 	

@@ -55,11 +55,13 @@ namespace UE::Audio::Insights::QuerySubsystemTestsPrivate
 		SetDoubleParam(InFunction, InParams, TEXT("EndTime"), InEndTime);
 	}
 
+	// Not every filter derives from FAudioInsightsQueryFilter (e.g. FAudioInsightsOutputLoudnessFilter), so DeviceId is found by name
 	void SetFilterDeviceIdParam(UFunction& InFunction, uint8* InParams, const int64 InDeviceId)
 	{
-		const FStructProperty* const Property = CastFieldChecked<FStructProperty>(InFunction.FindPropertyByName(TEXT("Filter")));
+		const FStructProperty* const FilterProperty = CastFieldChecked<FStructProperty>(InFunction.FindPropertyByName(TEXT("Filter")));
+		const FInt64Property* const DeviceIdProperty = CastFieldChecked<FInt64Property>(FilterProperty->Struct->FindPropertyByName(TEXT("DeviceId")));
 
-		Property->ContainerPtrToValuePtr<FAudioInsightsQueryFilter>(InParams)->DeviceId = InDeviceId;
+		DeviceIdProperty->SetPropertyValue_InContainer(FilterProperty->ContainerPtrToValuePtr<void>(InParams), InDeviceId);
 	}
 } // namespace UE::Audio::Insights::QuerySubsystemTestsPrivate
 
@@ -101,6 +103,12 @@ void FAudioInsightsQuerySubsystemSpec::Define()
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindBookmarks),
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindSounds),
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetSoundHistory),
+				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindSubmixes),
+				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetSubmixHistory),
+				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindAudioBuses),
+				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetAudioBusHistory),
+				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindOutputLoudness),
+				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetOutputLoudnessHistory),
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, StopAnalysis),
 			};
 
@@ -126,6 +134,9 @@ void FAudioInsightsQuerySubsystemSpec::Define()
 			{
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindBookmarks),
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetSoundHistory),
+				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetSubmixHistory),
+				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetAudioBusHistory),
+				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetOutputLoudnessHistory),
 			};
 
 			for (const FName Query : Queries)
@@ -150,6 +161,12 @@ void FAudioInsightsQuerySubsystemSpec::Define()
 			{
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindSounds),
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetSoundHistory),
+				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindSubmixes),
+				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetSubmixHistory),
+				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindAudioBuses),
+				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetAudioBusHistory),
+				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindOutputLoudness),
+				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetOutputLoudnessHistory),
 			};
 
 			for (const FName Query : Queries)

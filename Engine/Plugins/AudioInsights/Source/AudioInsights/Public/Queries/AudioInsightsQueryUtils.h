@@ -8,7 +8,9 @@
 #include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
 #include "Queries/AudioInsightsQueryTypes.h"
+#include "UObject/Class.h"
 #include "UObject/NameTypes.h"
+#include "UObject/ReflectedTypeAccessors.h"
 
 #define UE_API AUDIOINSIGHTS_API
 
@@ -26,6 +28,13 @@ namespace UE::Audio::Insights::Queries
 
 	// True when InStartTime is earlier than the oldest data the cache still holds.
 	UE_API bool IsHistoryTruncated(const FAudioInsightsCacheManager& InCacheManager, const double InStartTime);
+
+	// Name of a parameter enum value, as reported in FAudioInsightsHistorySeries::ParameterName.
+	template <typename ParameterEnumType>
+	FName GetParameterName(const ParameterEnumType InParameter)
+	{
+		return FName(StaticEnum<ParameterEnumType>()->GetNameStringByValue(static_cast<int64>(InParameter)));
+	}
 
 	// Expects an id that passes IsAudioDeviceIdInRange; ids outside the FDeviceId range wrap to another device.
 	template <typename EntryKey, typename EntryType>

@@ -241,6 +241,66 @@ TArray<FAudioInsightsHistorySeries> UAudioInsightsQuerySubsystem::GetSoundHistor
 	return UE::Audio::Insights::Queries::GetSoundHistory(Filter, Parameters, StartTime, EndTime);
 }
 
+TArray<FAudioInsightsSubmix> UAudioInsightsQuerySubsystem::FindSubmixes(const FAudioInsightsSubmixFilter& Filter) const
+{
+	if (!RequireKnownDevice(Filter.DeviceId) || !RequireAnalysisActive())
+	{
+		return {};
+	}
+
+	return UE::Audio::Insights::Queries::FindSubmixes(Filter);
+}
+
+TArray<FAudioInsightsHistorySeries> UAudioInsightsQuerySubsystem::GetSubmixHistory(const FAudioInsightsSubmixFilter& Filter, const TArray<EAudioInsightsSubmixParameter>& Parameters, double StartTime, double EndTime) const
+{
+	if (!RequireTimeRange(StartTime, EndTime) || !RequireDeviceIdInRange(Filter.DeviceId) || !RequireAnalysisActive())
+	{
+		return {};
+	}
+
+	return UE::Audio::Insights::Queries::GetSubmixHistory(Filter, Parameters, StartTime, EndTime);
+}
+
+TArray<FAudioInsightsAudioBus> UAudioInsightsQuerySubsystem::FindAudioBuses(const FAudioInsightsAudioBusFilter& Filter) const
+{
+	if (!RequireKnownDevice(Filter.DeviceId) || !RequireAnalysisActive())
+	{
+		return {};
+	}
+
+	return UE::Audio::Insights::Queries::FindAudioBuses(Filter);
+}
+
+TArray<FAudioInsightsHistorySeries> UAudioInsightsQuerySubsystem::GetAudioBusHistory(const FAudioInsightsAudioBusFilter& Filter, const TArray<EAudioInsightsAudioBusParameter>& Parameters, double StartTime, double EndTime) const
+{
+	if (!RequireTimeRange(StartTime, EndTime) || !RequireDeviceIdInRange(Filter.DeviceId) || !RequireAnalysisActive())
+	{
+		return {};
+	}
+
+	return UE::Audio::Insights::Queries::GetAudioBusHistory(Filter, Parameters, StartTime, EndTime);
+}
+
+TArray<FAudioInsightsOutputLoudness> UAudioInsightsQuerySubsystem::FindOutputLoudness(const FAudioInsightsOutputLoudnessFilter& Filter) const
+{
+	if (!RequireKnownDevice(Filter.DeviceId) || !RequireAnalysisActive())
+	{
+		return {};
+	}
+
+	return UE::Audio::Insights::Queries::FindOutputLoudness(Filter);
+}
+
+TArray<FAudioInsightsHistorySeries> UAudioInsightsQuerySubsystem::GetOutputLoudnessHistory(const FAudioInsightsOutputLoudnessFilter& Filter, const TArray<EAudioInsightsOutputLoudnessParameter>& Parameters, double StartTime, double EndTime) const
+{
+	if (!RequireTimeRange(StartTime, EndTime) || !RequireDeviceIdInRange(Filter.DeviceId) || !RequireAnalysisActive())
+	{
+		return {};
+	}
+
+	return UE::Audio::Insights::Queries::GetOutputLoudnessHistory(Filter, Parameters, StartTime, EndTime);
+}
+
 bool UAudioInsightsQuerySubsystem::RequireAnalysisActive() const
 {
 	if (!IsAnalysisActive())

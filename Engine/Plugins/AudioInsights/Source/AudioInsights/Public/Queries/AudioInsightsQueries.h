@@ -21,6 +21,24 @@ namespace UE::Audio::Insights::Queries
 
 	// One series per matched sound and parameter between InStartTime and InEndTime, including sounds that stopped within the window.
 	UE_API TArray<FAudioInsightsHistorySeries> GetSoundHistory(const FAudioInsightsSoundFilter& InFilter, TConstArrayView<EAudioInsightsSoundParameter> InParameters, const double InStartTime, const double InEndTime);
+
+	// Latest values of the submixes InFilter matches.
+	UE_API TArray<FAudioInsightsSubmix> FindSubmixes(const FAudioInsightsSubmixFilter& InFilter);
+
+	// One series per matched submix and parameter between InStartTime and InEndTime, one per channel for Envelope.
+	UE_API TArray<FAudioInsightsHistorySeries> GetSubmixHistory(const FAudioInsightsSubmixFilter& InFilter, TConstArrayView<EAudioInsightsSubmixParameter> InParameters, const double InStartTime, const double InEndTime);
+
+	// Latest values of the audio buses InFilter matches.
+	UE_API TArray<FAudioInsightsAudioBus> FindAudioBuses(const FAudioInsightsAudioBusFilter& InFilter);
+
+	// One series per matched audio bus and parameter between InStartTime and InEndTime, one per channel for Envelope.
+	UE_API TArray<FAudioInsightsHistorySeries> GetAudioBusHistory(const FAudioInsightsAudioBusFilter& InFilter, TConstArrayView<EAudioInsightsAudioBusParameter> InParameters, const double InStartTime, const double InEndTime);
+
+	// Latest output loudness of the device InFilter selects, one result per measured main submix (normally one).
+	UE_API TArray<FAudioInsightsOutputLoudness> FindOutputLoudness(const FAudioInsightsOutputLoudnessFilter& InFilter);
+
+	// One series per measured main submix and parameter between InStartTime and InEndTime.
+	UE_API TArray<FAudioInsightsHistorySeries> GetOutputLoudnessHistory(const FAudioInsightsOutputLoudnessFilter& InFilter, TConstArrayView<EAudioInsightsOutputLoudnessParameter> InParameters, const double InStartTime, const double InEndTime);
 } // namespace UE::Audio::Insights::Queries
 
 #undef UE_API
