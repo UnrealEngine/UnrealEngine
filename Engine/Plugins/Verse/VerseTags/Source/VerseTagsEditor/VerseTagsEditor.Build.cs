@@ -14,7 +14,7 @@ public class VerseTagsEditor : ModuleRules
 			new string[]
 			{
 				"ApplicationCore",
-				"AsyncFunctionResult",     // spec undo capture
+				"AsyncFunctionResultEditor",     // spec undo capture
 				"Core",
 				"CoreUObject",
 				"EditorFramework",

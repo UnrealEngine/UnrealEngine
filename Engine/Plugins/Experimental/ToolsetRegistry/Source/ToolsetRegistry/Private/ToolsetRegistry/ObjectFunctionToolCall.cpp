@@ -20,7 +20,6 @@
 #include "ToolsetRegistry/PropertyAccessors.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
-#include "ToolsetRegistry/TransactionBufferOverride.h"
 #include "ToolsetRegistry/ValueOrErrorFuture.h"
 
 namespace UE::ToolsetRegistry
@@ -617,9 +616,8 @@ namespace UE::ToolsetRegistry
 		uint8* ReturnValueAddress = (bHasReturnParam ?
 			(FrameMemory + LiveFunction->ReturnValueOffset) : nullptr);
 		{
-#if WITH_EDITOR
-			const FTransactionBufferOverride CaptureOverride(Context.CaptureBuffer.Get());
-#endif
+			const TUniquePtr<UE::AsyncFunctionResult::ICaptureStep> CaptureStep =
+				UE::AsyncFunctionResult::BeginCaptureStep(Context.CaptureBuffer.Get());
 			LiveFunction->Invoke(LiveInstance, StackFrame, ReturnValueAddress);
 		}
 

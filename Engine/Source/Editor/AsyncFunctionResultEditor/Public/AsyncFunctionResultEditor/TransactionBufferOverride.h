@@ -4,13 +4,11 @@
 
 #include "UObject/StrongObjectPtr.h"
 
-#define UE_API ASYNCFUNCTIONRESULT_API
+#include "AsyncFunctionResult/AsyncFunctionResultCaptureStep.h"
+
+#define UE_API ASYNCFUNCTIONRESULTEDITOR_API
 
 class UTransactor;
-
-// The editor's undo buffer and UTransactor itself live in UnrealEd, which this module only
-// depends on when building the editor.
-#if WITH_EDITOR
 
 namespace UE::AsyncFunctionResult
 {
@@ -23,15 +21,18 @@ namespace UE::AsyncFunctionResult
  * buffer: GUndo names one transaction, so beginning a second would take it from the first and
  * never give it back.
  *
+ * Also the ICaptureStep that this module's provider hands to UAsyncFunctionResult.
+ *
  * Game thread only.
  */
-class FTransactionBufferOverride
+class FTransactionBufferOverride : public ICaptureStep
 {
 public:
 	/**
 	 * Point GEditor->Trans at InOverrideBuffer, saving what was there, and begin a transaction
-	 * on it. Installs nothing when an override is already installed or the editor's buffer has
-	 * a transaction open; IsActive() reports whether it took.
+	 * on it. Installs nothing when an override is already installed, the editor's buffer has
+	 * a transaction open, an undo or redo is in progress, or the buffer refuses to begin;
+	 * IsActive() reports whether it took.
 	 *
 	 * @param InOverrideBuffer Buffer to install. Null leaves the editor's buffer alone.
 	 */
@@ -44,7 +45,7 @@ public:
 	 * has taken the redirect since, since End() would then finalize a transaction this
 	 * instance does not own.
 	 */
-	UE_API ~FTransactionBufferOverride();
+	UE_API virtual ~FTransactionBufferOverride() override;
 
 	FTransactionBufferOverride(const FTransactionBufferOverride&) = delete;
 	FTransactionBufferOverride& operator=(const FTransactionBufferOverride&) = delete;
@@ -74,7 +75,5 @@ private:
 };
 
 } // namespace UE::AsyncFunctionResult
-
-#endif // WITH_EDITOR
 
 #undef UE_API

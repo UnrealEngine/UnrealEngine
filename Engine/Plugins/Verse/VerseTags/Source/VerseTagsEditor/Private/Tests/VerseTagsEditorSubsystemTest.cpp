@@ -2,7 +2,7 @@
 
 #include "VerseTagsEditorSubsystem.h"
 
-#include "AsyncFunctionResult/AsyncFunctionResultTransactionBufferOverride.h"
+#include "AsyncFunctionResultEditor/TransactionBufferOverride.h"
 #include "Blueprint/ScriptExceptionCapture.h"
 #include "Containers/VersePath.h"
 #include "Editor.h"

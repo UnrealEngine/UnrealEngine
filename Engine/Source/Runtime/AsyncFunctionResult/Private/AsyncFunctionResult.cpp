@@ -250,9 +250,8 @@ bool UAsyncFunctionResult::IsCanceled() const
 
 bool UAsyncFunctionResult::BeginCaptureStep()
 {
-#if WITH_EDITOR
 	check(IsInGameThread());
-	if (CaptureStep.IsSet())
+	if (CaptureStep.IsValid())
 	{
 		return false;
 	}
@@ -266,31 +265,14 @@ bool UAsyncFunctionResult::BeginCaptureStep()
 			*GetClass()->GetName());
 		return false;
 	}
-	UTransactor* const Buffer = InstalledContext->CaptureBuffer.Get();
-	if (!Buffer)
-	{
-		return false;
-	}
-	CaptureStep.Emplace(Buffer);
-	if (!CaptureStep->IsActive())
-	{
-		// The override reports why it declined; leaving an inactive one set would make the
-		// caller pair an end against a redirect that was never installed.
-		CaptureStep.Reset();
-		return false;
-	}
-	return true;
-#else
-	return false;
-#endif
+	CaptureStep = UE::AsyncFunctionResult::BeginCaptureStep(InstalledContext->CaptureBuffer.Get());
+	return CaptureStep.IsValid();
 }
 
 void UAsyncFunctionResult::EndCaptureStep()
 {
-#if WITH_EDITOR
 	check(IsInGameThread());
 	CaptureStep.Reset();
-#endif
 }
 
 TSharedRef<FJsonObject> UAsyncFunctionResult::GetValueJsonSchemaImpl() const

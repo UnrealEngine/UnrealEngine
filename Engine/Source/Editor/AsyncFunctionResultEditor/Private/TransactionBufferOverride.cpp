@@ -1,17 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AsyncFunctionResult/AsyncFunctionResultTransactionBufferOverride.h"
+#include "AsyncFunctionResultEditor/TransactionBufferOverride.h"
 
-#include "AsyncFunctionResultLog.h"
+#include "AsyncFunctionResultEditorLog.h"
 #include "CoreGlobals.h"
 
-#if WITH_EDITOR
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Editor/Transactor.h"
-#endif
-
-#if WITH_EDITOR
 
 namespace UE::AsyncFunctionResult
 {
@@ -33,19 +29,16 @@ FTransactionBufferOverride::FTransactionBufferOverride(UTransactor* InOverrideBu
 	}
 	if (!GEditor)
 	{
-		UE_LOGF(LogAsyncFunctionResult, Warning,
-			"Transaction buffer override: a buffer was supplied but there is no editor to "
-			"redirect; nothing was installed");
+		UE_LOGF(LogAsyncFunctionResultEditor, Warning,
+			"Transaction buffer override: a buffer was supplied but there is no editor to redirect; nothing was installed");
 		return;
 	}
 	if (InstalledOverride)
 	{
 		// Installing would displace a redirect and transaction still in use, leaving them
 		// unwindable only in an order neither override controls.
-		UE_LOGF(LogAsyncFunctionResult, Error,
-			"Transaction buffer override: an override is already installed, so nothing was "
-			"installed for this one and its work will not be captured. Overrides must not be "
-			"nested; overlapping work gets overlapping spans instead.");
+		UE_LOGF(LogAsyncFunctionResultEditor, Error,
+			"Transaction buffer override: an override is already installed, so nothing was installed for this one and its work will not be captured. Overrides must not be nested; overlapping work gets overlapping spans instead.");
 		return;
 	}
 	if (GEditor->Trans && GEditor->Trans->IsActive())
@@ -55,9 +48,8 @@ FTransactionBufferOverride::FTransactionBufferOverride(UTransactor* InOverrideBu
 		// recording into nothing. Scoped to the editor's own buffer rather than to GUndo:
 		// a bare GUndo test also refuses while a transaction nobody installed holds it,
 		// which would lock capture out for the rest of the session.
-		UE_LOGF(LogAsyncFunctionResult, Error,
-			"Transaction buffer override: the editor's buffer has a transaction open, so "
-			"nothing was installed and this work will not be captured.");
+		UE_LOGF(LogAsyncFunctionResultEditor, Error,
+			"Transaction buffer override: the editor's buffer has a transaction open, so nothing was installed and this work will not be captured.");
 		return;
 	}
 
@@ -68,9 +60,19 @@ FTransactionBufferOverride::FTransactionBufferOverride(UTransactor* InOverrideBu
 
 	// Without this the buffer records nothing: a bare Modify() reaches a buffer only
 	// through GUndo, which only Begin sets. Work that opens its own nests inside this.
-	InstalledBuffer->Begin(
+	const int32 ActiveCountBeforeBegin = InstalledBuffer->Begin(
 		TEXT("AsyncFunctionResultCapture"),
 		NSLOCTEXT("AsyncFunctionResult", "CaptureTransaction", "Async Function Result"));
+
+	if (ActiveCountBeforeBegin == INDEX_NONE)
+	{
+		UE_LOGF(LogAsyncFunctionResultEditor, Error,
+			"Transaction buffer override: the buffer refused to begin a transaction, so the redirect was removed and this work will not be captured.");
+		GEditor->Trans = SavedGlobalBuffer.Get();
+		InstalledOverride = nullptr;
+		InstalledBuffer.Reset();
+		SavedGlobalBuffer.Reset();
+	}
 }
 
 FTransactionBufferOverride::~FTransactionBufferOverride()
@@ -94,9 +96,8 @@ FTransactionBufferOverride::~FTransactionBufferOverride()
 	{
 		// Only editor shutdown gets here, where an unfinished transaction on a buffer
 		// being torn down changes nothing.
-		UE_LOGF(LogAsyncFunctionResult, Log,
-			"Transaction buffer override: the editor is gone, so the span was abandoned "
-			"without being captured");
+		UE_LOGF(LogAsyncFunctionResultEditor, Log,
+			"Transaction buffer override: the editor is gone, so the span was abandoned without being captured");
 		return;
 	}
 	if (GEditor->Trans != Installed)
@@ -107,10 +108,8 @@ FTransactionBufferOverride::~FTransactionBufferOverride()
 		// replacer's transaction if they opened one, and this override's if they did not.
 		// Nothing here can tell those apart, so both are left as found. Only code
 		// assigning GEditor->Trans directly reaches this, and none does.
-		UE_LOGF(LogAsyncFunctionResult, Error,
-			"Transaction buffer override: the editor's buffer is no longer the one this "
-			"override installed, so the redirect and this override's transaction were both "
-			"left alone. Whoever assigned GEditor->Trans owns putting it back.");
+		UE_LOGF(LogAsyncFunctionResultEditor, Error,
+			"Transaction buffer override: the editor's buffer is no longer the one this override installed, so the redirect and this override's transaction were both left alone. Whoever assigned GEditor->Trans owns putting it back.");
 		return;
 	}
 
@@ -124,9 +123,8 @@ FTransactionBufferOverride::~FTransactionBufferOverride()
 			// Work under the span opened transaction levels it never closed. Begin nests by
 			// count on one transaction, so closing the rest here keeps what the span
 			// captured and clears GUndo, which only the outermost End does.
-			UE_LOGF(LogAsyncFunctionResult, Error,
-				"Transaction buffer override: work in this span left a transaction open on "
-				"the installed buffer; closing it.");
+			UE_LOGF(LogAsyncFunctionResultEditor, Error,
+				"Transaction buffer override: work in this span left a transaction open on the installed buffer; closing it.");
 			while (Installed->IsActive())
 			{
 				Installed->End();
@@ -138,16 +136,15 @@ FTransactionBufferOverride::~FTransactionBufferOverride()
 		// Work under the span cancelled the transaction. Cancel takes every level at once,
 		// including the one this override opened, so GUndo was cleared partway through and
 		// edits after that point reached no buffer.
-		UE_LOGF(LogAsyncFunctionResult, Error,
-			"Transaction buffer override: work in this span cancelled the transaction this "
-			"span opened, so the rest of its edits were not captured.");
+		UE_LOGF(LogAsyncFunctionResultEditor, Error,
+			"Transaction buffer override: work in this span cancelled the transaction this span opened, so the rest of its edits were not captured.");
 	}
 
 	UTransactor* const SavedBuffer = SavedGlobalBuffer.Get();
 	if (SavedBuffer && !IsValid(SavedBuffer))
 	{
 		// Keeping the override beats pointing the editor at a dead object.
-		UE_LOGF(LogAsyncFunctionResult, Error,
+		UE_LOGF(LogAsyncFunctionResultEditor, Error,
 			"Transaction buffer override: the saved buffer was invalid, keeping the current one");
 		return;
 	}
@@ -161,5 +158,3 @@ bool FTransactionBufferOverride::IsActive() const
 }
 
 } // namespace UE::AsyncFunctionResult
-
-#endif // WITH_EDITOR

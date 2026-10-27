@@ -13,7 +13,7 @@
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 
-#include "AsyncFunctionResult/AsyncFunctionResultTransactionBufferOverride.h"
+#include "AsyncFunctionResultEditor/TransactionBufferOverride.h"
 
 #include "AIAssistantAgentUndoManager.h"
 #include "AIAssistantAgentUndoStagingBackend.h"

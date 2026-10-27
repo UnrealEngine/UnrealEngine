@@ -12,12 +12,13 @@
 #include "Misc/Optional.h"
 #include "Templates/Function.h"
 #include "Templates/SubclassOf.h"
+#include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 
 #include "AsyncFunctionResult/AsyncFunctionResultContext.h"
-#include "AsyncFunctionResult/AsyncFunctionResultTransactionBufferOverride.h"
+#include "AsyncFunctionResult/AsyncFunctionResultCaptureStep.h"
 
 #include "AsyncFunctionResult.generated.h"
 
@@ -142,10 +143,12 @@ public:
 	/// Install this call's capture buffer for one step of the tool's work.
 	///
 	/// @returns true if this call opened a step and must close it with EndCaptureStep; false if
-	///   there was nothing to open, because the call has no buffer to capture into or because a
-	///   step is already open.
+	///   there was nothing to open: the call has no buffer to capture into, a step is already
+	///   open, or the editor refused the step because another capture or an editor transaction
+	///   is open.
 	///
-	/// @note Game thread only.
+	/// @note Game thread only. Asserts in Debug and Development builds when the
+	///   AsyncFunctionResultEditor module cannot be loaded.
 	UFUNCTION(BlueprintCallable, Category = "AsyncFunctionResult")
 	UE_API bool BeginCaptureStep();
 
@@ -235,15 +238,13 @@ private:
 	// finished being written - no lock, and nothing to allocate.
 	std::atomic<bool> bContextInstalled{false};
 
-#if WITH_EDITOR
-	// The redirect held for the duration of one of the tool's steps, set between
-	// BeginCaptureStep and EndCaptureStep. At most one: a step is a span of game-thread time,
-	// and the tool cannot be in two of them at once.
+	// The open step for one of the tool's steps, set between BeginCaptureStep and
+	// EndCaptureStep; null when no step is open. At most one: a step is a span of game-thread
+	// time, and the tool cannot be in two of them at once.
 	//
 	// Per result rather than per registry, so overlapping calls each capture into their own
 	// buffer. A step left open by a driver that never resumed is released with this result.
-	TOptional<UE::AsyncFunctionResult::FTransactionBufferOverride> CaptureStep;
-#endif
+	TUniquePtr<UE::AsyncFunctionResult::ICaptureStep> CaptureStep;
 
 	static FString ValuePropertyName;
 };

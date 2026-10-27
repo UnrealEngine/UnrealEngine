@@ -1,21 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ObjectFunctionToolCallTest.h"
+#include "Tests/TransactionBufferOverrideTestObject.h"
 
-#include "Misc/AutomationTest.h"
-#include "UObject/StrongObjectPtr.h"
-
-#if WITH_EDITOR
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Editor/TransBuffer.h"
-#endif
+#include "Misc/AutomationTest.h"
+#include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 
-#include "AsyncFunctionResult/AsyncFunctionResultTransactionBufferOverride.h"
+#include "AsyncFunctionResultEditor/TransactionBufferOverride.h"
 
-#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#if WITH_DEV_AUTOMATION_TESTS
 
-namespace UE::ToolsetRegistry::TransactionBufferOverrideTest
+namespace UE::AsyncFunctionResult::TransactionBufferOverrideTest
 {
 	// Initialized like the editor's own, so installing it is representative.
 	inline TStrongObjectPtr<UTransBuffer> MakeCaptureBuffer()
@@ -27,23 +25,23 @@ namespace UE::ToolsetRegistry::TransactionBufferOverrideTest
 
 	// RF_Transactional is what makes Modify() eligible to be recorded, so without it these
 	// specs could not tell "not transactional" from "no transaction".
-	inline TStrongObjectPtr<UToolCallFakeClass> MakeEditableObject()
+	inline TStrongObjectPtr<UTransactionBufferOverrideTestObject> MakeEditableObject()
 	{
-		return TStrongObjectPtr<UToolCallFakeClass>(
-			NewObject<UToolCallFakeClass>(
+		return TStrongObjectPtr<UTransactionBufferOverrideTestObject>(
+			NewObject<UTransactionBufferOverrideTestObject>(
 				GetTransientPackage(), NAME_None, RF_Transactional));
 	}
 }
 
 BEGIN_DEFINE_SPEC(FTransactionBufferOverrideSpec,
-	"AIAssistant.ToolsetRegistry.TransactionBufferOverrideSpec",
+	"System.AsyncFunctionResult.TransactionBufferOverride",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 END_DEFINE_SPEC(FTransactionBufferOverrideSpec)
 
 void FTransactionBufferOverrideSpec::Define()
 {
 	using namespace UE::AsyncFunctionResult;
-	using namespace UE::ToolsetRegistry::TransactionBufferOverrideTest;
+	using namespace UE::AsyncFunctionResult::TransactionBufferOverrideTest;
 
 	Describe(TEXT("A call given a capture buffer"), [this]()
 	{
@@ -136,13 +134,13 @@ void FTransactionBufferOverrideSpec::Define()
 			}
 
 			TStrongObjectPtr<UTransBuffer> Buffer = MakeCaptureBuffer();
-			TStrongObjectPtr<UToolCallFakeClass> EditedObject = MakeEditableObject();
+			TStrongObjectPtr<UTransactionBufferOverrideTestObject> EditedObject = MakeEditableObject();
 
 			bool bRecordedDuringBurst = false;
 			{
 				const FTransactionBufferOverride CaptureOverride(Buffer.Get());
 				bRecordedDuringBurst = EditedObject->Modify();
-				EditedObject->Float = 1.0f;
+				EditedObject->Value = 1.0f;
 			}
 
 			TestTrue(TEXT("The edit was recorded"), bRecordedDuringBurst);
@@ -160,7 +158,7 @@ void FTransactionBufferOverrideSpec::Define()
 			}
 
 			TStrongObjectPtr<UTransBuffer> Buffer = MakeCaptureBuffer();
-			TStrongObjectPtr<UToolCallFakeClass> EditedObject = MakeEditableObject();
+			TStrongObjectPtr<UTransactionBufferOverrideTestObject> EditedObject = MakeEditableObject();
 
 			bool bRecordedInsideWorkTransaction = false;
 			bool bRecordedAfterWorkTransaction = false;
@@ -170,11 +168,11 @@ void FTransactionBufferOverrideSpec::Define()
 				GEditor->BeginTransaction(
 					FText::FromString(TEXT("Work's own transaction")));
 				bRecordedInsideWorkTransaction = EditedObject->Modify();
-				EditedObject->Float = 1.0f;
+				EditedObject->Value = 1.0f;
 				GEditor->EndTransaction();
 
 				bRecordedAfterWorkTransaction = EditedObject->Modify();
-				EditedObject->Float = 2.0f;
+				EditedObject->Value = 2.0f;
 			}
 
 			TestTrue(TEXT("The edit inside the work's transaction was recorded"),
@@ -196,14 +194,14 @@ void FTransactionBufferOverrideSpec::Define()
 				EAutomationExpectedErrorFlags::Contains, 1);
 
 			TStrongObjectPtr<UTransBuffer> Buffer = MakeCaptureBuffer();
-			TStrongObjectPtr<UToolCallFakeClass> EditedObject = MakeEditableObject();
+			TStrongObjectPtr<UTransactionBufferOverrideTestObject> EditedObject = MakeEditableObject();
 			UTransactor* const OriginalBuffer = GEditor->Trans;
 
 			bool bRecordedAfterCancel = true;
 			{
 				const FTransactionBufferOverride CaptureOverride(Buffer.Get());
 				EditedObject->Modify();
-				EditedObject->Float = 1.0f;
+				EditedObject->Value = 1.0f;
 
 				GEditor->BeginTransaction(FText::FromString(TEXT("Work's own")));
 				GEditor->CancelTransaction(0);
@@ -231,16 +229,16 @@ void FTransactionBufferOverrideSpec::Define()
 				EAutomationExpectedErrorFlags::Contains, 1);
 
 			TStrongObjectPtr<UTransBuffer> Buffer = MakeCaptureBuffer();
-			TStrongObjectPtr<UToolCallFakeClass> EditedObject = MakeEditableObject();
+			TStrongObjectPtr<UTransactionBufferOverrideTestObject> EditedObject = MakeEditableObject();
 
 			{
 				const FTransactionBufferOverride CaptureOverride(Buffer.Get());
 				EditedObject->Modify();
-				EditedObject->Float = 1.0f;
+				EditedObject->Value = 1.0f;
 
 				GEditor->BeginTransaction(FText::FromString(TEXT("Never ended")));
 				EditedObject->Modify();
-				EditedObject->Float = 2.0f;
+				EditedObject->Value = 2.0f;
 			}
 
 			TestFalse(TEXT("The buffer holds no transaction afterwards"), Buffer->IsActive());
@@ -264,7 +262,7 @@ void FTransactionBufferOverrideSpec::Define()
 				EAutomationExpectedErrorFlags::Contains, 1);
 
 			TStrongObjectPtr<UTransBuffer> Buffer = MakeCaptureBuffer();
-			TStrongObjectPtr<UToolCallFakeClass> EditedObject = MakeEditableObject();
+			TStrongObjectPtr<UTransactionBufferOverrideTestObject> EditedObject = MakeEditableObject();
 			UTransactor* const OriginalBuffer = GEditor->Trans;
 
 			GEditor->BeginTransaction(FText::FromString(TEXT("The editor's own")));
@@ -276,7 +274,7 @@ void FTransactionBufferOverrideSpec::Define()
 				bReportedActive = CaptureOverride.IsActive();
 				DuringBurst = GEditor->Trans;
 				bRecordedDuringBurst = EditedObject->Modify();
-				EditedObject->Float = 1.0f;
+				EditedObject->Value = 1.0f;
 			}
 			GEditor->EndTransaction();
 
@@ -488,4 +486,4 @@ void FTransactionBufferOverrideSpec::Define()
 	});
 }
 
-#endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#endif // WITH_DEV_AUTOMATION_TESTS

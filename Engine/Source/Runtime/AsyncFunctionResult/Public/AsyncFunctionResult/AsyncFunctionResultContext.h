@@ -39,8 +39,8 @@ namespace UE::AsyncFunctionResult
 		/// Polled by the callee to stop early. Null when the call cannot be stopped.
 		FCancellationToken CancellationToken;
 
-		/// Undo buffer this call's edits are captured into: GEditor->Trans points at it for as
-		/// long as the call occupies the game thread. Null when the host is not capturing.
+		/// Undo buffer this call's edits are captured into: the editor's undo buffer is redirected
+		/// to it during each capture step. Null when the host is not capturing.
 		TWeakObjectPtr<UTransactor> CaptureBuffer;
 	};
 }

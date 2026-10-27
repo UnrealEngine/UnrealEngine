@@ -28,6 +28,7 @@ public class AIAssistantEditor : ModuleRules
 			{
 				"ApplicationCore",
 				"AssetRegistry",
+				"AsyncFunctionResultEditor",
 				"BlueprintGraph",
 				"ContentBrowser",
 				"ContentBrowserData",

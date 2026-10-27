@@ -9,7 +9,7 @@
 #include "UObject/UObjectGlobals.h"
 
 #include "AIAssistantAgentCaptureTransaction.h"
-#include "AsyncFunctionResult/AsyncFunctionResultTransactionBufferOverride.h"
+#include "AsyncFunctionResultEditor/TransactionBufferOverride.h"
 
 #include "AIAssistantAgentTransBuffer.h"
 #include "AIAssistantAgentUndoRecords.h"
