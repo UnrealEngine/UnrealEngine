@@ -85,6 +85,9 @@ public:
 
 	static constexpr uint32 NumHZBLevels = Log2PageSize;
 
+	static uint32 GetNumSinglePageReservedEntries();
+	static FUintVector2 GetMaxNumPageTablesEntriesXY();
+	static uint32 GetMaxNumFullShadowMaps();
 	
 	static_assert(MaxMipLevels <= 8, ">8 mips requires more PageFlags bits. See VSM_PAGE_FLAGS_BITS_PER_HMIP in PageAccessCommon.ush");
 

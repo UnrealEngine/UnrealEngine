@@ -710,8 +710,6 @@ int32 FVisibleLightInfo::GetVirtualShadowMapId(const FViewInfo* View) const
 			const FProjectedShadowInfo* ProjectedShadowInfo = AllProjectedShadows[ShadowIndex];
 			if (ProjectedShadowInfo->VirtualShadowMapPerLightCacheEntry.IsValid())
 			{
-				// VSM ID should be allocated by the time anyone calls this function
-				check(ProjectedShadowInfo->VirtualShadowMapPerLightCacheEntry->GetVirtualShadowMapId() >= 0);
 				return ProjectedShadowInfo->VirtualShadowMapPerLightCacheEntry->GetVirtualShadowMapId();
 			}
 		}

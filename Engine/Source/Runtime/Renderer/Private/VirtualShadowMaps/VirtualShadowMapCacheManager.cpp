@@ -1330,8 +1330,15 @@ void FVirtualShadowMapArrayCacheManager::UpdateUnreferencedCacheEntries(
 		// For this test we care if it is active *this render*, not just this scene frame number (which can include multiple renders)
 		if (CacheEntry->bReferencedThisRender)
 		{
-			// Active this render, leave it alone
-			check((CacheEntry->GetVirtualShadowMapId() + CacheEntry->ShadowMapEntries.Num()) <= VirtualShadowMapArray.GetNumShadowMapSlots());
+			if (CacheEntry->GetVirtualShadowMapId() == INDEX_NONE)
+			{
+				// VSM ID allocation failed (e.g. single-page budget exhausted)
+				bKeepEntry = false;
+			}
+			else
+			{
+				check((CacheEntry->GetVirtualShadowMapId() + CacheEntry->ShadowMapEntries.Num()) <= VirtualShadowMapArray.GetNumShadowMapSlots());
+			}
 		}
 		else if (int32(SceneFrameNumber - CacheEntry->LastReferencedFrameNumber) <= MaxLightAge)
 		{
@@ -1340,13 +1347,21 @@ void FVirtualShadowMapArrayCacheManager::UpdateUnreferencedCacheEntries(
 			int32 NumMaps = CacheEntry->ShadowMapEntries.Num();
 			const int32 NextVirtualShadowMapId = VirtualShadowMapArray.AllocateUnreferenced(CacheEntry->IsDistantLight(), NumMaps);
 			CacheEntry->UpdateVirtualShadowMapId(NextVirtualShadowMapId);
-			for (int32 Map = 0; Map < NumMaps; ++Map)
+			if (NextVirtualShadowMapId == INDEX_NONE)
 			{
-				CacheEntry->ShadowMapEntries[Map].Update(*CacheEntry);
-				// Mark it as inactive for this frame/render
-				// NOTE: We currently recompute/overwrite the whole ProjectionData structure for referenced lights, but if that changes we
-				// will need to clear this flag again when they become referenced.
-				CacheEntry->ShadowMapEntries[Map].ProjectionData.Flags |= VSM_PROJ_FLAG_UNREFERENCED;
+				// VSM ID allocation failed
+				bKeepEntry = false;
+			}
+			else
+			{
+				for (int32 Map = 0; Map < NumMaps; ++Map)
+				{
+					CacheEntry->ShadowMapEntries[Map].Update(*CacheEntry);
+					// Mark it as inactive for this frame/render
+					// NOTE: We currently recompute/overwrite the whole ProjectionData structure for referenced lights, but if that changes we
+					// will need to clear this flag again when they become referenced.
+					CacheEntry->ShadowMapEntries[Map].ProjectionData.Flags |= VSM_PROJ_FLAG_UNREFERENCED;
+				}
 			}
 		}
 		else
