@@ -16,6 +16,19 @@
 #include "Sound/SoundWave.h"
 #include "UObject/Package.h"
 
+// Outside the spec so its default member initializer is usable in the spec's static goldens; clang rejects that inside.
+namespace SoundWaveCookGuardSpecPrivate
+{
+	struct FGolden
+	{
+		const TCHAR* Case;
+		const TCHAR* Key;
+		const TCHAR* CookedHash;
+		// Linux's OGG encoder writes different bytes from Win64 and Mac, but the same ones on every Linux run.
+		const TCHAR* LinuxCookedHash = nullptr;
+	};
+}
+
 // Pins the audio DDC keys and cooked bytes for a fixed set of synthetic waves, so a change that would alter cooked audio
 // data or invalidate cached audio fails here instead of showing up as patch delta. If a change here is intended, run a
 // BuildDiff job to measure the patch impact and raise it in #dev-install-and-patch-times-ext before updating the goldens.
@@ -27,12 +40,7 @@ BEGIN_DEFINE_SPEC(
 	static constexpr int32 SampleRate = 48000;
 	static constexpr int32 NumFrames = SampleRate;
 
-	struct FGolden
-	{
-		const TCHAR* Case;
-		const TCHAR* Key;
-		const TCHAR* CookedHash;
-	};
+	using FGolden = SoundWaveCookGuardSpecPrivate::FGolden;
 
 	// Captured from the current code. Regenerate by clearing an entry; the failure prints its replacement. An empty cooked
 	// hash checks the key only: Opus output differs between machines.
@@ -128,7 +136,7 @@ BEGIN_DEFINE_SPEC(
 			TEXT("LCK1_0.000000_CSZE_65536_LCF_FALSE_ZCS_256_MCSO_-1_END_0006_QLT_80_CHN_1_SRQ_")
 			TEXT("ESoundwaveSampleRateSettings::Max_CK1_0.000000_C00C6A2D0000000100000005000000042_")
 			TEXT("RAW9130c8926a978fcc6335130355cab7c4fc48210f"),
-			TEXT("b90b409b97310cd3") },
+			TEXT("b90b409b97310cd3"), TEXT("3152018bb6667f8e") },
 		{ TEXT("1ch_OPUS"),
 			TEXT("Audio_64e45415311549acbee28698853aa3a4_OPUS_SCVER_5028_R4DV_FALSE_SR0_48000.000000_SR1_32000.000000_")
 			TEXT("SR2_24000.000000_SR3_12000.000000_SR4_8000.000000_QMOD_1.000000_CQLT_-1_ASTH_0.000000_INLC_FALSE_")
@@ -142,7 +150,7 @@ BEGIN_DEFINE_SPEC(
 			TEXT("LCK1_0.000000_CSZE_65536_LCF_FALSE_ZCS_256_MCSO_-1_END_0006_QLT_80_CHN_2_SRQ_")
 			TEXT("ESoundwaveSampleRateSettings::Max_CK1_0.000000_C00C6A2D0000000200000005000000042_")
 			TEXT("RAW10194965216acdb4ed544952fe92abb406cc85b6"),
-			TEXT("12be8f5d61f59d94") },
+			TEXT("12be8f5d61f59d94"), TEXT("c7f3ba113f843eab") },
 		{ TEXT("2ch_OPUS"),
 			TEXT("Audio_64e45415311549acbee28698853aa3a4_OPUS_SCVER_5028_R4DV_FALSE_SR0_48000.000000_SR1_32000.000000_")
 			TEXT("SR2_24000.000000_SR3_12000.000000_SR4_8000.000000_QMOD_1.000000_CQLT_-1_ASTH_0.000000_INLC_FALSE_")
@@ -156,7 +164,7 @@ BEGIN_DEFINE_SPEC(
 			TEXT("LCK1_0.000000_CSZE_65536_LCF_FALSE_ZCS_256_MCSO_-1_END_0006_QLT_80_CHN_6_SRQ_")
 			TEXT("ESoundwaveSampleRateSettings::Max_CK1_0.000000_C00C6A2D0000000600000005000000042_")
 			TEXT("RAWc16acdd7d6df742790c67193a7236a8a67d20407"),
-			TEXT("a75b47ea46b1abbf") },
+			TEXT("a75b47ea46b1abbf"), TEXT("dcaa8e7dec448918") },
 		{ TEXT("6ch_OPUS"),
 			TEXT("Audio_64e45415311549acbee28698853aa3a4_OPUS_SCVER_5028_R4DV_FALSE_SR0_48000.000000_SR1_32000.000000_")
 			TEXT("SR2_24000.000000_SR3_12000.000000_SR4_8000.000000_QMOD_1.000000_CQLT_-1_ASTH_0.000000_INLC_FALSE_")
@@ -273,15 +281,18 @@ BEGIN_DEFINE_SPEC(
 		const FGolden* Golden = Goldens.FindByPredicate([&Case](const FGolden& Entry) { return Case == Entry.Case; });
 		if (Golden == nullptr)
 		{
+			// On Linux the printed hash is the Linux one, which belongs in LinuxCookedHash for OGG.
 			AddError(FString::Printf(
-				TEXT("No golden for %s. Current: { TEXT(\"%s\"), TEXT(\"%s\"), TEXT(\"%s\") },"), *Case, *Case, *Key, *CookedHash));
+				TEXT("No golden for %s. Current%s: { TEXT(\"%s\"), TEXT(\"%s\"), TEXT(\"%s\") },"), *Case, PLATFORM_LINUX ? TEXT(" (Linux)") : TEXT(""), *Case, *Key, *CookedHash));
 			return;
 		}
 
 		TestEqual(FString::Printf(TEXT("%s DDC key"), *Case), Key, FString(Golden->Key));
-		if (FCString::Strlen(Golden->CookedHash) > 0)
+		const bool bUseLinuxHash = PLATFORM_LINUX && Golden->LinuxCookedHash != nullptr;
+		const TCHAR* ExpectedHash = bUseLinuxHash ? Golden->LinuxCookedHash : Golden->CookedHash;
+		if (FCString::Strlen(ExpectedHash) > 0)
 		{
-			TestEqual(FString::Printf(TEXT("%s cooked bytes"), *Case), CookedHash, FString(Golden->CookedHash));
+			TestEqual(FString::Printf(TEXT("%s cooked bytes%s"), *Case, bUseLinuxHash ? TEXT(" (LinuxCookedHash)") : TEXT("")), CookedHash, FString(ExpectedHash));
 		}
 	}
 
