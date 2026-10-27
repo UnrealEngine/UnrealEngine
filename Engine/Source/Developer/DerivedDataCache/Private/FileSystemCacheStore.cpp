@@ -25,6 +25,7 @@
 #include "DerivedDataValue.h"
 #include "HAL/Event.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformFileManager.h"
 #include "HAL/Thread.h"
 #include "Hash/xxhash.h"
 #include "Logging/StructuredLog.h"
@@ -2788,7 +2789,9 @@ bool FFileSystemCacheStore::FileExists(FStringBuilderBase& Path, FRequestStats& 
 	}
 	if (bTouch || (!bReadOnly && (FDateTime::UtcNow() - TimeStamp).GetTotalDays() > (MaxFileAgeInDays / 4)))
 	{
-		IFileManager::Get().SetTimeStamp(*Path, FDateTime::UtcNow());
+		// The time stamp read above found the file, so skip the second existence check in IFileManager::SetTimeStamp.
+		// Setting the time stamp of a file deleted in between does nothing.
+		FPlatformFileManager::Get().GetPlatformFile().SetTimeStamp(*Path, FDateTime::UtcNow());
 	}
 	return true;
 }
