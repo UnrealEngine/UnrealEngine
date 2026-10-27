@@ -274,7 +274,7 @@ public:
 private:
 #if WITH_EDITORONLY_DATA
 	/** Localized editor tooltip; excluded from cooked packages. */
-	UPROPERTY(EditAnywhere, Category=MaterialFunction, meta=(DisplayName="Description"))
+	UPROPERTY(EditAnywhere, Category=MaterialFunction, meta=(DisplayName="Description", ScriptName="Description;DescriptionText"))
 	FText DescriptionText;
 
 	UPROPERTY()
