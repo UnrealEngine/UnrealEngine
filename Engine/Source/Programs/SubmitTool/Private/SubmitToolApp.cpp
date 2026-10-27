@@ -301,9 +301,12 @@ int RunSubmitTool(const TCHAR* CommandLine)
 	else
 	// App Scope
 	{
+		// Load the user prefs before starting the initialize task: it creates the validators, and their Activate() reads FSubmitToolUserPrefs::Get().
+		// Loading them after the launch let the task win the race on a slow prefs load and dereference a null instance.
+		TUniquePtr<FSubmitToolUserPrefs> UserPrefs = FSubmitToolUserPrefs::Initialize(GetUserPrefsPath());
+
 		// Sync up the config as early as possible
 		UE::Tasks::TTask<TUniquePtr<FModelInterface>> InitializeTask = SyncConfigAndInitializeModelInterface();
-		TUniquePtr<FSubmitToolUserPrefs> UserPrefs = FSubmitToolUserPrefs::Initialize(GetUserPrefsPath());
 
 		// allow running multiple parallel instances of UAT
 		FPlatformMisc::SetEnvironmentVar(TEXT("uebp_UATMutexNoWait"), TEXT("1"));
