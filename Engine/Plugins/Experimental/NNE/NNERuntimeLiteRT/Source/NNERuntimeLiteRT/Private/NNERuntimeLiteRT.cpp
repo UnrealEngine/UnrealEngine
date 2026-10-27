@@ -4,6 +4,7 @@
 
 #if WITH_NNE_RUNTIME_LITERT
 
+#include "Misc/DataDrivenPlatformInfoRegistry.h"
 #include "NNEModelData.h"
 #include "NNERuntimeLiteRTEnvironment.h"
 #include "NNERuntimeLiteRTLog.h"
@@ -68,13 +69,20 @@ FString UNNERuntimeLiteRT::GetRuntimeName() const
 
 const TArray<FString>& UNNERuntimeLiteRT::GetSupportedPlatforms() const
 {
-	static const TArray<FString> SupportedPlatforms =
-	{
-		TEXT("Windows"),
-		TEXT("Android"),
-		TEXT("Linux"),
-		TEXT("LinuxArm64")
-	};
+	static const TArray<FString> SupportedPlatforms = []()
+		{
+			TArray<FString> Result = { TEXT("Windows"), TEXT("Android"), TEXT("Linux"), TEXT("LinuxArm64") };
+			// Platform extensions by DataDrivenPlatformInfo GlobalIdentifier; one absent from this engine resolves to None.
+			for (const TCHAR* PlatformGuid : { TEXT("B67DD9C677694FD5B2B0C8BFE0C1C673"), TEXT("CCF05903822B47E1B2236A28DFD78817") })
+			{
+				const FName& PlatformName = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(FGuid(PlatformGuid)).IniPlatformName;
+				if (!PlatformName.IsNone())
+				{
+					Result.Add(PlatformName.ToString());
+				}
+			}
+			return Result;
+		}();
 	return SupportedPlatforms;
 }
 
