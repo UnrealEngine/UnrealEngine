@@ -696,6 +696,56 @@ static bool IsValidRuntimeDiagnosticCode(uint16 DiagnosticCode)
 	}
 }
 
+static int32 GetClientErrorReportTextBudget()
+{
+	// Capped one below the int32 max so the load side's Size + 1 (for the null terminator) can't overflow.
+	return FMath::Clamp(Verse::CVarPredictsClientErrorReportMaxTextSize.GetValueOnAnyThread(), 0, TNumericLimits<int32>::Max() - 1);
+}
+
+static bool PredictsLoadBoundedUtf8String(FUtf8String& OutString, FArchive& Ar, int32& InOutRemainingBudget)
+{
+	int32 Size{0};
+	Ar << Size;
+	if (Ar.IsError())
+	{
+		return false;
+	}
+
+	if (Size < 0 || Size > InOutRemainingBudget)
+	{
+		Ar.SetError();
+		return false;
+	}
+
+	auto& StringData = OutString.GetCharArray();
+	StringData.SetNumUninitialized(Size + 1);
+	StringData[Size] = '\0';
+	Ar.Serialize(StringData.GetData(), Size);
+	if (Ar.IsError())
+	{
+		return false;
+	}
+
+	InOutRemainingBudget -= Size;
+	return true;
+}
+
+static void PredictsSaveBoundedUtf8String(const FUtf8String& String, FArchive& Ar, int32& InOutRemainingBudget)
+{
+	constexpr FUtf8StringView TruncationMarker{UTF8TEXTVIEW("\n(truncated)")};
+
+	FUtf8String TruncatedString{String};
+	if (String.Len() > InOutRemainingBudget)
+	{
+		const int32 KeptLength{FMath::Max(0, InOutRemainingBudget - TruncationMarker.Len())};
+		TruncatedString = String.Left(KeptLength);
+		TruncatedString += TruncationMarker.Left(InOutRemainingBudget - KeptLength);
+	}
+
+	Ar << TruncatedString;
+	InOutRemainingBudget -= TruncatedString.Len();
+}
+
 static bool PredictsSerializeClientErrorReportLoad(VersePredictsNet::FClientErrorReport& Report, FArchive& Ar)
 {
 	// nb: this deserializer is reading data that's typically sent from client->server; therefore
@@ -703,9 +753,6 @@ static bool PredictsSerializeClientErrorReportLoad(VersePredictsNet::FClientErro
 
 	uint16 DiagnosticCode{0};
 	Ar << DiagnosticCode;
-
-	int32 MessageSize{0};
-	Ar << MessageSize;
 	if (Ar.IsError())
 	{
 		return false;
@@ -716,32 +763,11 @@ static bool PredictsSerializeClientErrorReportLoad(VersePredictsNet::FClientErro
 		Ar.SetError();
 		return false;
 	}
-
-	const int32 MaxMessageSize = Verse::CVarPredictsClientErrorReportMaxMessageSize.GetValueOnAnyThread();
-	if (MessageSize < 0 || MessageSize == TNumericLimits<int32>::Max() || MessageSize > MaxMessageSize)
-	{
-		Ar.SetError();
-		return false;
-	}
-
 	Report.Diagnostic = static_cast<Verse::ERuntimeDiagnostic>(DiagnosticCode);
-	if (MessageSize == 0)
-	{
-		Report.Message = FAnsiString{};
-		return true;
-	}
 
-	FAnsiString Message;
-	TArray<ANSICHAR>& MessageData = Message.GetCharArray();
-	MessageData.SetNumUninitialized(MessageSize + 1);
-	MessageData[MessageSize] = '\0';
-	Ar.Serialize(MessageData.GetData(), MessageSize);
-	if (Ar.IsError())
-	{
-		return false;
-	}
-	Report.Message = ::MoveTemp(Message);
-	return true;
+	int32 RemainingTextBudget = GetClientErrorReportTextBudget();
+	return PredictsLoadBoundedUtf8String(Report.Message, Ar, RemainingTextBudget)
+		&& PredictsLoadBoundedUtf8String(Report.Callstack, Ar, RemainingTextBudget);
 }
 
 static void PredictsSerializeClientErrorReportSave(VersePredictsNet::FClientErrorReport& Report, FArchive& Ar)
@@ -749,15 +775,9 @@ static void PredictsSerializeClientErrorReportSave(VersePredictsNet::FClientErro
 	uint16 DiagnosticCode = static_cast<uint16>(Report.Diagnostic);
 	Ar << DiagnosticCode;
 
-	const int32 MaxMessageSize = Verse::CVarPredictsClientErrorReportMaxMessageSize.GetValueOnAnyThread();
-	int32 MessageSize = FMath::Min(Report.Message.Len(), MaxMessageSize);
-
-	Ar << MessageSize;
-	if (MessageSize > 0)
-	{
-		const ANSICHAR* MessageData = *Report.Message;
-		Ar.Serialize(const_cast<ANSICHAR*>(MessageData), MessageSize);
-	}
+	int32 RemainingTextBudget = GetClientErrorReportTextBudget();
+	PredictsSaveBoundedUtf8String(Report.Message, Ar, RemainingTextBudget);
+	PredictsSaveBoundedUtf8String(Report.Callstack, Ar, RemainingTextBudget);
 }
 
 bool PredictsSerializeClientErrorReport(VersePredictsNet::FClientErrorReport& Report, FArchive& Ar)

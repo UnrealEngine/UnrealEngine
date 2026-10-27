@@ -19,5 +19,5 @@ VERSENATIVE_API extern TAutoConsoleVariable<float> CVarPredictsCircuitBreakerCap
 VERSENATIVE_API extern TAutoConsoleVariable<float> CVarPredictsCircuitBreakerLeakRate;
 
 VERSENATIVE_API extern TAutoConsoleVariable<int32> CVarPredictsClientErrorReportMaxUncompressedSize;
-VERSENATIVE_API extern TAutoConsoleVariable<int32> CVarPredictsClientErrorReportMaxMessageSize;
+VERSENATIVE_API extern TAutoConsoleVariable<int32> CVarPredictsClientErrorReportMaxTextSize;
 }

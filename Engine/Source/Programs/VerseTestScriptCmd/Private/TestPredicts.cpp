@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TestPredicts.h"
+#include "VerseTestScriptCmd.TestPredictsClientErrorReport.gen.ipp"
 #include "VerseTestScriptCmd.TestPredictsManagedObjects.func_listener_test_class.gen.ipp"
 #include "VerseTestScriptCmd.TestPredictsManagedObjects.gen.ipp"
 #include "VerseTestScriptCmd.TestPredictsManagedObjects.managed_with_net_relevancy.gen.ipp"
@@ -10,8 +11,10 @@
 #include "VerseTestScriptCmd.TestPredictsPredictedBool.gen.ipp"
 #include "VerseTestScriptCmd.TestPredictsPredictedBool.predicted_bool_test_class.gen.ipp"
 
+#include "IVersePredictsModule.h"
 #include "VerseEvent.h"
 #include "VersePredicts.h"
+#include "VerseVM/VVMRuntimeError.h"
 
 namespace verse {
 
@@ -346,6 +349,54 @@ namespace TestPredictsPredictedBool {
 TNonNullPtr<predicted_bool_test_class> ServerMakePredictedBoolTestObject()
 {
     return NewObject<predicted_bool_test_class>();
+}
+}
+
+namespace TestPredictsClientErrorReport {
+static TOptional<FVersePredictsClientRuntimeError> LastClientErrorReport;
+
+void ResetClientErrorReport()
+{
+    UE_AUTORTFM_OPEN
+    {
+        [[maybe_unused]] static const FDelegateHandle ObserverHandle{
+            IVersePredictsModule::ServerOnPredictsClientRuntimeErrorReport.AddLambda(
+                [](const FVersePredictsClientRuntimeError& Report) { LastClientErrorReport = Report; })};
+    };
+
+    LastClientErrorReport.Reset();
+}
+
+TOptional<verse::string> GetClientErrorReportDiagnosticName()
+{
+    if (!LastClientErrorReport.IsSet())
+    {
+        return NullOpt;
+    }
+
+    return verse::string{FString{Verse::GetRuntimeDiagnosticInfo(LastClientErrorReport->Diagnostic).Name}};
+}
+
+TOptional<verse::string> GetClientErrorReportMessage()
+{
+    if (!LastClientErrorReport.IsSet())
+    {
+        return NullOpt;
+    }
+
+    return verse::string{FString{LastClientErrorReport->Message}};
+}
+
+TOptional<EVerseTrue> ClientErrorReportCallstackContains(const verse::string& Text)
+{
+    if (!LastClientErrorReport.IsSet())
+    {
+        return NullOpt;
+    }
+
+    return FString{LastClientErrorReport->Callstack}.Contains(UTF8_TO_TCHAR(*Text))
+               ? TOptional<EVerseTrue>{EVerseTrue::Value}
+               : NullOpt;
 }
 }
 }

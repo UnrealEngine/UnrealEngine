@@ -59,6 +59,7 @@ static IVersePredictsModule* GVersePredictsModule;
 
 FServerOnPredictsClientRuntimeErrorReport IVersePredictsModule::ServerOnPredictsClientRuntimeErrorReport;
 FClientOnPredictsFieldsReceived IVersePredictsModule::ClientOnFieldsReceived;
+FClientGetPredictsRuntimeErrorCallstack IVersePredictsModule::ClientGetRuntimeErrorCallstack;
 
 #if !UE_BUILD_SHIPPING
 namespace VersePredictsTest
@@ -1801,9 +1802,13 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		if (AVersePredictsClientConnection* Conn = Connection.Get())
 		{
 			VersePredictsNet::FClientErrorReport Report;
-			// TODO: carry the real diagnostic and more detail (entry point? entire public-verse callstack?)
+			// TODO: carry the real diagnostic
 			Report.Diagnostic = Verse::ERuntimeDiagnostic::ErrRuntime_InfiniteLoop;
 			Report.Message = "Client <predicts> call repeatedly timed out or raised runtime errors";
+			if (IVersePredictsModule::ClientGetRuntimeErrorCallstack.IsBound())
+			{
+				Report.Callstack = FUtf8String{IVersePredictsModule::ClientGetRuntimeErrorCallstack.Execute(Frame)};
+			}
 			Conn->Client_SendRuntimeErrorReport(::MoveTemp(Report));
 		}
 	}
@@ -3107,10 +3112,13 @@ IVersePredictsModule& VersePredicts()
 	return IVersePredictsModule::Get();
 }
 
-void PredictsHooks::ReportClientRuntimeError(FVersePredictsNode ClientNode, VersePredictsNet::FClientErrorReport&& Report)
+void PredictsHooks::ReportClientRuntimeError(
+	FVersePredictsNode ClientNode,
+	UWorld* World,
+	VersePredictsNet::FClientErrorReport&& Report)
 {
 	IVersePredictsModule::ServerOnPredictsClientRuntimeErrorReport.Broadcast(
-		FVersePredictsClientRuntimeError{ClientNode, Report.Diagnostic, ::MoveTemp(Report.Message)});
+		FVersePredictsClientRuntimeError{ClientNode, World, Report.Diagnostic, ::MoveTemp(Report.Message), ::MoveTemp(Report.Callstack)});
 }
 
 bool PredictsHooks::ClientHasFieldsReceivedListener()

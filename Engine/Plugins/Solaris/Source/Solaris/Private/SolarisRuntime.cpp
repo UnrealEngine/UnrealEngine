@@ -1106,32 +1106,43 @@ TSharedRef<FSolarisDebugDatabase> FSolarisRuntime::GetOrCreateDebugDatabase()
 	return DebugDatabase.ToSharedRef();
 }
 
-bool FSolarisRuntime::GetDebugCallstack(FSolarisAddDiagnosticEntry&& AddDiagnosticEntry, FSolarisMapPathToClient&& MapPathToClient, const Verse::EDebugCallstackOptions Options)
+bool FSolarisRuntime::GetDebugCallstack(
+	FSolarisAddDiagnosticEntry&& AddDiagnosticEntry,
+	FSolarisMapPathToClient&& MapPathToClient,
+	const Verse::EDebugCallstackOptions Options,
+	const FFrame* StackFrame)
 {
+	if (!StackFrame)
+	{
 #if WITH_VERSE_VM
-	Verse::FRunningContext RunningContext(Verse::FRunningContextPromise{});
-	if (const Verse::FNativeFrame* NativeFrame = RunningContext.NativeFrame())
-	{
-		return GetVVMDebugCallstack(RunningContext, *NativeFrame, Options, MoveTemp(AddDiagnosticEntry));
-	}
-	UE_LOGF(LogSolarisRuntime, Verbose, "A Verse callstack could not be generated because a native frame couldn't be found.");
+		Verse::FRunningContext RunningContext(Verse::FRunningContextPromise{});
+		if (const Verse::FNativeFrame* NativeFrame = RunningContext.NativeFrame())
+		{
+			return GetVVMDebugCallstack(RunningContext, *NativeFrame, Options, MoveTemp(AddDiagnosticEntry));
+		}
+		UE_LOGF(LogSolarisRuntime, Verbose, "A Verse callstack could not be generated because a native frame couldn't be found.");
 #elif DO_BLUEPRINT_GUARD
-	if (DebugDatabase)
-	{
 		if (const FBlueprintContextTracker* BlueprintExceptionTracker = FBlueprintContextTracker::TryGet())
 		{
 			if (BlueprintExceptionTracker->GetCurrentScriptStack().Num() > 0)
 			{
-				if (const FFrame* CurrentFrame = BlueprintExceptionTracker->GetCurrentScriptStack().Last())
-				{
-					return DebugDatabase->GetDebugCallstack(CurrentFrame, MoveTemp(MapPathToClient), Options, MoveTemp(AddDiagnosticEntry));
-				}
+				StackFrame = BlueprintExceptionTracker->GetCurrentScriptStack().Last();
 			}
 		}
-	}
-	UE_LOGF(LogSolarisRuntime, Verbose, "A Verse callstack could not be generated because no debug database was available.");
 #endif
-	return false;
+		if (!StackFrame)
+		{
+			return false;
+		}
+	}
+
+	if (!DebugDatabase)
+	{
+		UE_LOGF(LogSolarisRuntime, Verbose, "A Verse callstack could not be generated because no debug database was available.");
+		return false;
+	}
+
+	return DebugDatabase->GetDebugCallstack(StackFrame, MoveTemp(MapPathToClient), Options, MoveTemp(AddDiagnosticEntry));
 }
 
 #if WITH_EDITORONLY_DATA

@@ -176,7 +176,11 @@ public:
 	AUTORTFM_DISABLE TSharedPtr<ISolarisDebuggee> GetDebuggee();
 	TSharedPtr<FSolarisDebugDatabase> GetDebugDatabase();
 	AUTORTFM_DISABLE TSharedRef<FSolarisDebugDatabase> GetOrCreateDebugDatabase();
-	bool GetDebugCallstack(FSolarisAddDiagnosticEntry&& AddDiagnosticEntry, FSolarisMapPathToClient&& MapPathToClient, const Verse::EDebugCallstackOptions Options);
+	bool GetDebugCallstack(
+		FSolarisAddDiagnosticEntry&& AddDiagnosticEntry,
+		FSolarisMapPathToClient&& MapPathToClient,
+		Verse::EDebugCallstackOptions Options,
+		const FFrame* StackFrame);
 #if WITH_EDITORONLY_DATA
 	AUTORTFM_DISABLE void StoreIdentities(const uLang::TSRef<uLang::CSemanticProgram>& SemanticResult);
 #endif

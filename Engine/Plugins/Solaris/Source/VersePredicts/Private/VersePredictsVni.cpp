@@ -313,7 +313,7 @@ void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugResetAllDataAndC
 	ResetCVarToDefault(Verse::CVarPredictsCircuitBreakerCapacity.AsVariable());
 	ResetCVarToDefault(Verse::CVarPredictsCircuitBreakerLeakRate.AsVariable());
 	ResetCVarToDefault(Verse::CVarPredictsClientErrorReportMaxUncompressedSize.AsVariable());
-	ResetCVarToDefault(Verse::CVarPredictsClientErrorReportMaxMessageSize.AsVariable());
+	ResetCVarToDefault(Verse::CVarPredictsClientErrorReportMaxTextSize.AsVariable());
 }
 
 int64 VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugRegisterFunc(int64 Context, TVerseFunction<void()> F)

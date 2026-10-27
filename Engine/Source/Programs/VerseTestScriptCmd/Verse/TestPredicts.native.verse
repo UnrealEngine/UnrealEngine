@@ -66,3 +66,12 @@ TestPredictsPredictedBool<public> := module:
         FirePendingTimers<public><native>()<predicts>:void
 
     ServerMakePredictedBoolTestObject<public><native>()<transacts>:predicted_bool_test_class
+
+TestPredictsClientErrorReport<public> := module:
+    ResetClientErrorReport<public><native>()<transacts>:void
+
+    # These fail if no report was received since the last reset
+    GetClientErrorReportDiagnosticName<public><native>()<transacts><decides>:string
+    GetClientErrorReportMessage<public><native>()<transacts><decides>:string
+
+    ClientErrorReportCallstackContains<public><native>(Text:string)<transacts><decides>:void

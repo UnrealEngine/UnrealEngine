@@ -39,9 +39,9 @@ TAutoConsoleVariable<int32> CVarPredictsClientErrorReportMaxUncompressedSize(
 	256 * 1024,
 	TEXT("Maximum uncompressed size (bytes) accepted for one client <predicts> runtime-error report."));
 
-TAutoConsoleVariable<int32> CVarPredictsClientErrorReportMaxMessageSize(
-	TEXT("Verse.Predicts.ClientErrorReportMaxMessageSize"),
+TAutoConsoleVariable<int32> CVarPredictsClientErrorReportMaxTextSize(
+	TEXT("Verse.Predicts.ClientErrorReportMaxTextSize"),
 	64 * 1024,
-	TEXT("Maximum message size (bytes) accepted for one client <predicts> runtime-error report."));
+	TEXT("Maximum total text size (bytes) accepted for one client <predicts> runtime-error report. The message and the rendered callstack share this single budget."));
 
 }

@@ -1101,7 +1101,6 @@ FSolarisDebugDatabase::ETracepointId FSolarisDebugDatabase::AddTracepoint(ESnipp
 
 bool FSolarisDebugDatabase::GetDebugCallstack(const FFrame* Frame, FSolarisMapPathToClient&& MapPathToClient, Verse::EDebugCallstackOptions Options, FSolarisAddDiagnosticEntry&& AddDiagnosticEntry)
 {
-#if DO_BLUEPRINT_GUARD
 	SCOPE_CYCLE_COUNTER(STAT_VerseDiagnosticCallstackGenerationTime);
 
 	FSolarisDebugSnapshot Snapshot(Frame->Object, *Frame, 0);
@@ -1187,9 +1186,6 @@ bool FSolarisDebugDatabase::GetDebugCallstack(const FFrame* Frame, FSolarisMapPa
 	}
 
 	return true;
-#else // DO_BLUEPRINT_GUARD
-	return false;
-#endif // DO_BLUEPRINT_GUARD
 }
 
 uLang::CUTF8String FSolarisDebugDatabase::DemangleTaskName(const FString& PotentiallyMangledName)

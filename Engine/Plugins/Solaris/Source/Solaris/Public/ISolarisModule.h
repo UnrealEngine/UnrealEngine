@@ -35,6 +35,7 @@ class UVerseAssetsConfig;
 class UVerseClass;
 struct FAssetData;
 struct FAssetEntry;
+struct FFrame;
 struct FSolBuildResults;
 struct FSolIdeConfig;
 struct FVisualVerseBuildDelegates;
@@ -330,13 +331,19 @@ public:
 	 * Gets the current Verse debug callstack
 	 * Note: This function is slow
 	 */
-	virtual bool GetDebugCallstack(TArray<FSolMethodDiagnosticLocus>& OutDiagnostics, const Verse::EDebugCallstackOptions Options) const = 0;
+	virtual bool GetDebugCallstack(
+		TArray<FSolMethodDiagnosticLocus>& OutDiagnostics,
+		const Verse::EDebugCallstackOptions Options,
+		const FFrame* StackFrame = nullptr) const = 0;
 
 	/**
 	 * Gets the current Verse debug callstack
 	 * Note: This function is slow
 	 */
-	virtual bool GetDebugCallstack(FSolarisAddDiagnosticEntry&& AddDiagnosticEntry, const Verse::EDebugCallstackOptions Options) const = 0;
+	virtual bool GetDebugCallstack(
+		FSolarisAddDiagnosticEntry&& AddDiagnosticEntry,
+		const Verse::EDebugCallstackOptions Options,
+		const FFrame* StackFrame = nullptr) const = 0;
 	/**
 	 * Generates a portable callstack hash for the current debug callstack that can be used to identify similar runtime error occurrences.
 	 * (i.e. this is used in Crash Reporter to identify similar Verse runtime error events.)
@@ -367,10 +374,15 @@ public:
 	 *
 	 * @param PrependToCallstack	What to prepend to each callstack line.
 	 * @param Options				Controls how the debug information should be generated.
+	 * @param StackFrame			The frame to walk from, or null for the current frame.
 	 *
 	 * @return						Whether or not the callstack was retrieved successfully.
 	 */
-	virtual ERetrieveVerseRuntimeCallstackResult GetVerseRuntimeCallstackAsText(const FString& PrependToCallstack, const Verse::EDebugCallstackOptions Options, FText& OutText) const = 0;
+	virtual ERetrieveVerseRuntimeCallstackResult GetVerseRuntimeCallstackAsText(
+		const FString& PrependToCallstack,
+		const Verse::EDebugCallstackOptions Options,
+		FText& OutText,
+		const FFrame* StackFrame = nullptr) const = 0;
 
 	/// These options control the behaviour of how Verse runtime errors are reported to the content service/Crash Reporter.
 	enum class EReportVerseRuntimeErrors : uint8_t

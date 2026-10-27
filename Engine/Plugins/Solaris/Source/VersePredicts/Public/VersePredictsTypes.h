@@ -4,6 +4,7 @@
 
 #include "Containers/AnsiString.h"
 #include "Containers/ArrayView.h"
+#include "Containers/Utf8String.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Templates/Function.h"
@@ -288,8 +289,10 @@ DECLARE_DELEGATE_OneParam(FClientOnPredictsFuncRegistered, const FPredictsFuncRe
 struct FVersePredictsClientRuntimeError
 {
 	FVersePredictsNode ClientNode;
+	TWeakObjectPtr<class UWorld> World;
 	Verse::ERuntimeDiagnostic Diagnostic{};
-	FAnsiString Message;
+	FUtf8String Message;
+	FUtf8String Callstack;
 };
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FServerOnPredictsClientRuntimeErrorReport, const FVersePredictsClientRuntimeError&);
@@ -304,3 +307,6 @@ struct FPredictsReceivedField
 
 /** Client: one object's received fields before they are written; ServerFrame is the server simulation frame the values start at (0 without a world tick driver); Value is only valid during the broadcast. */
 DECLARE_MULTICAST_DELEGATE_FourParams(FClientOnPredictsFieldsReceived, const UObject* /*WorldContext*/, UObject& /*Object*/, TArrayView<FPredictsReceivedField> /*Fields*/, uint64 /*ServerFrame*/);
+
+// Renders the Verse callstack starting at the given frame.
+DECLARE_DELEGATE_RetVal_OneParam(FString, FClientGetPredictsRuntimeErrorCallstack, const struct FFrame&);

@@ -6,6 +6,7 @@
 #include "VersePredictsNetTypes.h"
 
 class AVersePredictsClientConnection;
+class UWorld;
 
 struct PredictsHooks
 {
@@ -14,7 +15,10 @@ struct PredictsHooks
 	static void RemoveStaleClients(VersePredictsNet::FNodeSet DeadNodes);
 	static void PreReplication(VersePredictsNet::FReplicationContext& RepContext);
 	static void PostReplication(VersePredictsNet::FReplicationContext& RepContext);
-	static void ReportClientRuntimeError(FVersePredictsNode ClientNode, VersePredictsNet::FClientErrorReport&& Report);
+	static void ReportClientRuntimeError(
+		FVersePredictsNode ClientNode,
+		UWorld* World,
+		VersePredictsNet::FClientErrorReport&& Report);
 	static bool ClientHasFieldsReceivedListener();
 	static void ClientOnFieldsReceived(const UObject* WorldContext, UObject& Object, TArrayView<FPredictsReceivedField> Fields, uint64 ServerFrame);
 };

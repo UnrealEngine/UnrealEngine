@@ -35,6 +35,7 @@
 #include "Serialization/JsonSerializer.h"
 // For Verse runtime error reporting functionality
 #include "GenericPlatform/GenericPlatformCrashContext.h"
+#include "IVersePredictsModule.h"
 
 #include "PropertyReference.h"
 #include "UObject/CoreRedirects.h"
@@ -493,6 +494,15 @@ void FSolarisModule::StartupModule()
 	IVerseNativeModule& NativeModule = IVerseNativeModule::Get();
 
 	FCoreDelegates::OnAllModuleLoadingPhasesComplete.AddRaw(this, &FSolarisModule::OnAllModuleLoadingPhasesComplete);
+	IVersePredictsModule::ClientGetRuntimeErrorCallstack.BindLambda([this](const FFrame& Frame) -> FString
+		{
+			constexpr Verse::EDebugCallstackOptions Options = Verse::EDebugCallstackOptions::TruncateStack
+				| Verse::EDebugCallstackOptions::UseRelativeSourcePaths;
+
+			FText Callstack;
+			GetVerseRuntimeCallstackAsText(FString{}, Options, Callstack, &Frame);
+			return Callstack.ToString();
+		});
 	
 	// NOTE: (yiliang.siew) This is so that we can capture the session ID broadcast either by UE or other games for servers
 	// when we want to associate server logs to Verse runtime events.
@@ -567,6 +577,8 @@ void FSolarisModule::StartupModule()
 
 void FSolarisModule::ShutdownModule()
 {
+	IVersePredictsModule::ClientGetRuntimeErrorCallstack.Unbind();
+
 	Verse::FallbackContentScope::Shutdown();
 #if WITH_VERSE_COMPILER
 	Verse::ScriptReflection::Shutdown();
@@ -1083,33 +1095,33 @@ TSharedPtr<ISolarisDebuggee> FSolarisModule::GetDebuggee() const
 	return SolRuntime->GetDebuggee();
 }
 
-bool FSolarisModule::GetDebugCallstack(TArray<FSolMethodDiagnosticLocus>& OutDiagnostics, const Verse::EDebugCallstackOptions Options) const
+bool FSolarisModule::GetDebugCallstack(
+	TArray<FSolMethodDiagnosticLocus>& OutDiagnostics,
+	const Verse::EDebugCallstackOptions Options,
+	const FFrame* StackFrame) const
 {
-#if WITH_VERSE_COMPILER
 	return GetDebugCallstack([&OutDiagnostics](FSolMethodDiagnosticLocus&& Entry)
 		{
 			OutDiagnostics.Emplace(MoveTemp(Entry));
 			return ESolarisAddDiagnosticResult::Continue;
-		}, Options);
-#else
-	// No Verse, no debug callstack!
-	return false;
-#endif  // WITH_VERSE_COMPILER
+		}, Options, StackFrame);
 }
 
-bool FSolarisModule::GetDebugCallstack(FSolarisAddDiagnosticEntry&& AddDiagnosticEntry, const Verse::EDebugCallstackOptions Options) const
+bool FSolarisModule::GetDebugCallstack(
+	FSolarisAddDiagnosticEntry&& AddDiagnosticEntry,
+	const Verse::EDebugCallstackOptions Options,
+	const FFrame* StackFrame) const
 {
-#if WITH_VERSE_COMPILER
-	TSharedRef<FVersePackages> VersePackages = GetAllVersePackages(); // make sure the collection of packages has been refreshed
+	TSharedPtr<FVersePackages> VersePackages;
+	if (!EnumHasAnyFlags(Options, Verse::EDebugCallstackOptions::UseRelativeSourcePaths))
+	{
+		VersePackages = GetAllVersePackages(); // make sure the collection of packages has been refreshed
+	}
 	return SolRuntime->GetDebugCallstack(MoveTemp(AddDiagnosticEntry), [VersePackages](FName VersePackageName, const uLang::CUTF8String& PackageRelativePath) -> uLang::CUTF8String
 		{
 			FVersePackageDesc* const* Package = VersePackages->Lookup.Find(VersePackageName);
 			return Package != nullptr ? uLang::CUTF8String("%s/%s", *(*Package)->_DirPath, *PackageRelativePath) : uLang::CUTF8String();
-		}, Options);
-#else
-	// No Verse, no debug callstack!
-	return false;
-#endif  // WITH_VERSE_COMPILER
+		}, Options, StackFrame);
 }
 
 TOptional<FString> FSolarisModule::GetDebugCallstackHash(const Verse::EDebugCallstackOptions Options) const
@@ -1175,16 +1187,17 @@ FSolarisModule::ERetrieveVerseRuntimeCallstackResult FSolarisModule::GetVerseRun
 	OutText = FText::FromString(FString{ MessageBuilder });
 	return Result;
 #else // WITH_VERSE_COMPILER
-	// On the client, which doesn't compile against Verse, we don't really need to notify them what the callstack of the runtime
-	// error was, as it could leak information that we don't really want clients to know about.
 	OutText = FText::FromString(Verse::AsFormattedString(Diagnostic, MessageText));
 	return FSolarisModule::ERetrieveVerseRuntimeCallstackResult::NoCallstackAvailable;
 #endif // WITH_VERSE_COMPILER
 }
 
-FSolarisModule::ERetrieveVerseRuntimeCallstackResult FSolarisModule::GetVerseRuntimeCallstackAsText(const FString& PrependToCallstack, const Verse::EDebugCallstackOptions Options, FText& OutText) const
+FSolarisModule::ERetrieveVerseRuntimeCallstackResult FSolarisModule::GetVerseRuntimeCallstackAsText(
+	const FString& PrependToCallstack,
+	const Verse::EDebugCallstackOptions Options,
+	FText& OutText,
+	const FFrame* StackFrame) const
 {
-#if WITH_VERSE_COMPILER
 	// We need to synthesize a callstack
 	::TArray<FSolMethodDiagnosticLocus> Callstack;
 
@@ -1200,7 +1213,7 @@ FSolarisModule::ERetrieveVerseRuntimeCallstackResult FSolarisModule::GetVerseRun
 		Callstack.Reserve(StartingAllocation);
 	}
 
-	const bool bCallstackAvailable = GetDebugCallstack(Callstack, Options);
+	const bool bCallstackAvailable = GetDebugCallstack(Callstack, Options, StackFrame);
 	if (bCallstackAvailable)
 	{
 		TStringBuilder<256> MessageBuilder;
@@ -1221,11 +1234,6 @@ FSolarisModule::ERetrieveVerseRuntimeCallstackResult FSolarisModule::GetVerseRun
 	}
 
 	OutText = FText::FromString(TEXT("(Callstack unavailable)"));
-#else
-	// On the client, which doesn't compile against Verse, we don't really need to notify them of the callstack, as it could leak information that we don't really want clients to know about.
-	OutText = FText{};
-#endif // WITH_VERSE_COMPILER
-
 	return FSolarisModule::ERetrieveVerseRuntimeCallstackResult::NoCallstackAvailable;
 }
 

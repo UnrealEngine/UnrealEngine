@@ -1046,7 +1046,7 @@ void AVersePredictsClientConnection::Server_ReportRuntimeError_Implementation(
 		}
 	}
 
-	PredictsHooks::ReportClientRuntimeError(NodeID(), ::MoveTemp(Report));
+	PredictsHooks::ReportClientRuntimeError(NodeID(), GetWorld(), ::MoveTemp(Report));
 }
 
 static TArray<uint8> LZ4Compress(const TArray<uint8>& InData)

@@ -199,12 +199,22 @@ private:
 	DECLARE_DERIVED_EVENT(FSolarisModule, ISolarisModule::FOnEntitlementsLinkedEvent, FOnEntitlementsLinkedEvent);
 	virtual FOnEntitlementsLinkedEvent& OnEntitlementsLinked() override;
 
-	virtual bool GetDebugCallstack(TArray<FSolMethodDiagnosticLocus>& OutDiagnostics, Verse::EDebugCallstackOptions Options) const override;
-	virtual bool GetDebugCallstack(FSolarisAddDiagnosticEntry&& AddDiagnosticEntry, Verse::EDebugCallstackOptions Options) const override;
+	virtual bool GetDebugCallstack(
+		TArray<FSolMethodDiagnosticLocus>& OutDiagnostics,
+		Verse::EDebugCallstackOptions Options,
+		const FFrame* StackFrame = nullptr) const override;
+	virtual bool GetDebugCallstack(
+		FSolarisAddDiagnosticEntry&& AddDiagnosticEntry,
+		Verse::EDebugCallstackOptions Options,
+		const FFrame* StackFrame = nullptr) const override;
 	virtual TOptional<FString> GetDebugCallstackHash(const Verse::EDebugCallstackOptions Options) const override;
 
 	virtual ERetrieveVerseRuntimeCallstackResult GetVerseRuntimeCallstackAsText(const Verse::ERuntimeDiagnostic Code, const FText& Msg, const Verse::EDebugCallstackOptions Options, const FString& Callstack, FText& OutText) const override;
-	virtual ERetrieveVerseRuntimeCallstackResult GetVerseRuntimeCallstackAsText(const FString& PrependToCallstack, const Verse::EDebugCallstackOptions Options, FText& OutText) const override;
+	virtual ERetrieveVerseRuntimeCallstackResult GetVerseRuntimeCallstackAsText(
+		const FString& PrependToCallstack,
+		const Verse::EDebugCallstackOptions Options,
+		FText& OutText,
+		const FFrame* StackFrame = nullptr) const override;
 
 	/// This is responsible for routing Verse runtime error diagnostics to Crash Reporter.
 	/// This should be the main way Verse runtime errors in UEFN get logged in the engine and reported to Crash Reporter; other

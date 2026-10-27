@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Containers/AnsiString.h"
+#include "Containers/Utf8String.h"
 #include "Containers/BitArray.h"
 #include "Net/Core/NetBitArray.h"
 #include "VersePredictsTypes.h"
@@ -47,7 +47,8 @@ namespace VersePredictsNet
 	struct FClientErrorReport
 	{
 		Verse::ERuntimeDiagnostic Diagnostic{};
-		FAnsiString Message;
+		FUtf8String Message;
+		FUtf8String Callstack;
 	};
 
 	inline void EnsureNumBits(UE::Net::FNetBitArray& Bits, uint32 RequiredSlot)
