@@ -5,6 +5,8 @@
 #include "HAL/LowLevelMemTracker.h"
 
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
+#include "Async/SharedLock.h"
+#include "Async/SharedRecursiveMutex.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
@@ -13,9 +15,7 @@
 #include "HAL/LLM/AllocationGroup.h"
 #include "HAL/LLM/LLMPrivateDefines.h"
 #include "HAL/LLM/MemoryUtils.h"
-#include "HAL/PlatformMutex.h"
 #include "Misc/Optional.h"
-#include "Misc/ScopeRWLock.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Templates/Function.h"
 
@@ -262,7 +262,7 @@ struct FEnableStateScopeLock
 	FEnableStateScopeLock(const FEnableStateScopeLock&) = delete;
 	FEnableStateScopeLock(FEnableStateScopeLock&&) = delete;
 
-	TOptional<FReadScopeLock> Inner;
+	TOptional<TSharedLock<FSharedRecursiveMutex>> Inner;
 };
 
 #endif // else !PLATFORM_HAS_MULTITHREADED_PREMAIN
