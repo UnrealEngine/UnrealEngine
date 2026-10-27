@@ -1668,9 +1668,9 @@ void FDownlinkBandwidthManager::SetDistributionGameplayState(UE::BandwidthManage
 	{
 		CurrentGameplayPriorityState = State;
 		SortTrackedServicesByPriority();
-		GeneratePriorityBucketMap();
-
 		PriorityStateChangeDelegate.Broadcast(CurrentGameplayPriorityState);
+
+		GeneratePriorityBucketMap();
 	}
 }
 
