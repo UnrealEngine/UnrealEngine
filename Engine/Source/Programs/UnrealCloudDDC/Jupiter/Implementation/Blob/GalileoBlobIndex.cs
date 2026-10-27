@@ -18,18 +18,22 @@ public class GalileoBlobIndex : IBlobIndex
 {
 	private readonly IOptionsMonitor<GalileoSettings> _settings;
 	private readonly ILogger<GalileoBlobIndex> _logger;
+	private readonly GalileoRepairTelemetry _telemetry;
+	private readonly Func<string, Func<Task>, Task> _runBackgroundTask;
 	private readonly IBlobIndex _scyllaBlobIndex;
 	private readonly IBlobIndex _datastoreBlobIndex;
 
 	public GalileoBlobIndex(IServiceProvider provider, IOptionsMonitor<GalileoSettings> settings, ILogger<GalileoBlobIndex> logger)
-		: this(ActivatorUtilities.CreateInstance<ScyllaBlobIndex>(provider), ActivatorUtilities.CreateInstance<DataStoreBlobIndex>(provider), settings, logger)
+		: this(ActivatorUtilities.CreateInstance<ScyllaBlobIndex>(provider), ActivatorUtilities.CreateInstance<DataStoreBlobIndex>(provider), settings, logger, provider.GetRequiredService<GalileoRepairTelemetry>())
 	{
 	}
 
-	internal GalileoBlobIndex(IBlobIndex scyllaBlobIndex, IBlobIndex datastoreBlobIndex, IOptionsMonitor<GalileoSettings> settings, ILogger<GalileoBlobIndex> logger)
+	internal GalileoBlobIndex(IBlobIndex scyllaBlobIndex, IBlobIndex datastoreBlobIndex, IOptionsMonitor<GalileoSettings> settings, ILogger<GalileoBlobIndex> logger, GalileoRepairTelemetry telemetry, Func<string, Func<Task>, Task>? runBackgroundTask = null)
 	{
 		_settings = settings;
 		_logger = logger;
+		_telemetry = telemetry;
+		_runBackgroundTask = runBackgroundTask ?? BackgroundTask.Run;
 		_scyllaBlobIndex = scyllaBlobIndex;
 		_datastoreBlobIndex = datastoreBlobIndex;
 	}
@@ -106,21 +110,23 @@ public class GalileoBlobIndex : IBlobIndex
 
 				if (exists != existedInDataStore)
 				{
-					_logger.LogWarning("Mismatching state for Blob {Blob} in {Namespace}. Scylla: {ScyllaState} DataStore: {DataStoreState}", blobIdentifier, ns, exists, existedInDataStore);
+					_telemetry.RecordMismatch("blob", ns);
 
 					if (_settings.CurrentValue.Repair && !existedInDataStore)
 					{
 						// Repair writes must outlive the request and must not delay the Scylla response.
-						_ = BackgroundTask.Run("galileo.repair.blob", async () =>
+						_ = _runBackgroundTask("galileo.repair.blob", async () =>
 						{
 							try
 							{
 								ulong rawSize = 0; // we are unable to determine rawsize as the Scylla tables do not store it
+								_telemetry.RecordAttempt("blob", ns);
 								await _datastoreBlobIndex.AddBlobToIndexAsync(ns, blobIdentifier, rawSize, region, CancellationToken.None);
-								_logger.LogInformation("Repaired {Blob} in {Namespace}", blobIdentifier, ns);
+								_telemetry.RecordCompleted("blob", ns, success: true);
 							}
 							catch (Exception e)
 							{
+								_telemetry.RecordCompleted("blob", ns, success: false);
 								_logger.LogError(e, "Unhandled exception from datastore blob index while repairing {Blob} in {Namespace}, this blob will be ignored.", blobIdentifier, ns);
 							}
 						});

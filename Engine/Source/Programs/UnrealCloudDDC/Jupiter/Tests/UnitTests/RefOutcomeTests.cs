@@ -398,7 +398,8 @@ public class RefOutcomeTests
 		TaskCompletionSource<RefRecord?> comparison = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		datastore.Setup(s => s.TryGetAsync(s_ns, s_bucket, s_key, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.None, It.IsAny<CancellationToken>())).Returns(comparison.Task);
 		List<string> scheduledRepairs = new List<string>();
-		GalileoReferencesStore store = new(scylla.Object, datastore.Object, Options(new GalileoSettings { Repair = true, WriteOnly = false }), NullLogger<GalileoReferencesStore>.Instance,
+		await using GalileoTelemetryCapture telemetry = new();
+		GalileoReferencesStore store = new(scylla.Object, datastore.Object, Options(new GalileoSettings { Repair = true, WriteOnly = false }), NullLogger<GalileoReferencesStore>.Instance, telemetry.Telemetry,
 			(operation, _) =>
 			{
 				scheduledRepairs.Add(operation);
@@ -416,6 +417,7 @@ public class RefOutcomeTests
 			Assert.IsNull(await read);
 		}
 		Assert.AreEqual(0, scheduledRepairs.Count, "A Scylla miss or failure must not queue a background repair.");
+		telemetry.AssertCounts("ref", s_ns.ToString(), 0, 0, 0, 0);
 	}
 
 	[TestMethod]

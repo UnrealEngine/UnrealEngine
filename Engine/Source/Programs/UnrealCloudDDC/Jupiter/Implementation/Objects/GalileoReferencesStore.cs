@@ -19,19 +19,21 @@ namespace Jupiter.Implementation
 	{
 		private readonly IOptionsMonitor<GalileoSettings> _settings;
 		private readonly ILogger<GalileoReferencesStore> _logger;
+		private readonly GalileoRepairTelemetry _telemetry;
 		private readonly IReferencesStore _scyllaReferenceStore;
 		private readonly IReferencesStore _datastoreReferenceStore;
 		private readonly Func<string, Func<Task>, Task> _runBackgroundTask;
 
 		public GalileoReferencesStore(IServiceProvider provider, IOptionsMonitor<GalileoSettings> settings, ILogger<GalileoReferencesStore> logger)
-			: this(ActivatorUtilities.CreateInstance<ScyllaReferencesStore>(provider), ActivatorUtilities.CreateInstance<DataStoreReferencesStore>(provider), settings, logger)
+			: this(ActivatorUtilities.CreateInstance<ScyllaReferencesStore>(provider), ActivatorUtilities.CreateInstance<DataStoreReferencesStore>(provider), settings, logger, provider.GetRequiredService<GalileoRepairTelemetry>())
 		{
 		}
 
-		internal GalileoReferencesStore(IReferencesStore scyllaReferenceStore, IReferencesStore datastoreReferenceStore, IOptionsMonitor<GalileoSettings> settings, ILogger<GalileoReferencesStore> logger, Func<string, Func<Task>, Task>? runBackgroundTask = null)
+		internal GalileoReferencesStore(IReferencesStore scyllaReferenceStore, IReferencesStore datastoreReferenceStore, IOptionsMonitor<GalileoSettings> settings, ILogger<GalileoReferencesStore> logger, GalileoRepairTelemetry telemetry, Func<string, Func<Task>, Task>? runBackgroundTask = null)
 		{
 			_settings = settings;
 			_logger = logger;
+			_telemetry = telemetry;
 			_scyllaReferenceStore = scyllaReferenceStore;
 			_datastoreReferenceStore = datastoreReferenceStore;
 			_runBackgroundTask = runBackgroundTask ?? BackgroundTask.Run;
@@ -66,10 +68,7 @@ namespace Jupiter.Implementation
 					}
 					if (datastoreRecord == null || !authoritativeRecord.BlobIdentifier.Equals(datastoreRecord.BlobIdentifier))
 					{
-						if (datastoreRecord != null)
-						{
-							_logger.LogWarning("Mismatching blob record between datastore ({DataStoreBlobIdentifier}) and scylla ({ScyllaBlobIdentifier})", datastoreRecord.BlobIdentifier, authoritativeRecord.BlobIdentifier);
-						}
+						_telemetry.RecordMismatch("ref", ns);
 						if (_settings.CurrentValue.Repair)
 						{
 							RepairInBackground(ns, bucket, key, authoritativeRecord);
@@ -103,11 +102,13 @@ namespace Jupiter.Implementation
 				try
 				{
 					// The repair must not be cancelled when the request completes or disconnects.
+					_telemetry.RecordAttempt("ref", ns);
 					await _datastoreReferenceStore.PutAsync(ns, bucket, key, blobIdentifier, payload, isFinalized, allowOverwrite: true, cancellationToken: CancellationToken.None);
-					_logger.LogInformation("Repaired {Ref} in {Namespace} and {Bucket}", key, ns, bucket);
+					_telemetry.RecordCompleted("ref", ns, success: true);
 				}
 				catch (Exception e)
 				{
+					_telemetry.RecordCompleted("ref", ns, success: false);
 					_logger.LogError(e, "Unhandled exception from datastore reference store while repairing {Ref} in {Namespace} and {Bucket}, this ref will be ignored.", key, ns, bucket);
 				}
 			});

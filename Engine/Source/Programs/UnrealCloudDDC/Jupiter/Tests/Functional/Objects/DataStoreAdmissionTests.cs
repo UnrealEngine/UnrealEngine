@@ -299,7 +299,7 @@ public class DataStoreAdmissionTests : FunctionalTestBase
 				ActivatorUtilities.CreateInstance<MemoryReferencesStore>(provider),
 				ActivatorUtilities.CreateInstance<DataStoreReferencesStore>(provider),
 				Mock.Of<IOptionsMonitor<GalileoSettings>>(options => options.CurrentValue == new GalileoSettings { WriteOnly = true }),
-				provider.GetRequiredService<ILogger<GalileoReferencesStore>>())));
+				provider.GetRequiredService<ILogger<GalileoReferencesStore>>(), provider.GetRequiredService<GalileoRepairTelemetry>())));
 		using HttpClient client = host.GetTestClient();
 		await WarmPartitionAsync(host);
 		using BlockMaintenanceBudget.Lease held = await HoldMaintenanceAsync(host.Services.GetRequiredService<BlockMaintenanceService>());
@@ -386,7 +386,7 @@ public class DataStoreAdmissionTests : FunctionalTestBase
 		blobs.Setup(store => store.ExistsAsync(s_namespace, It.IsAny<BlobId>(), null, false, It.IsAny<CancellationToken>())).ReturnsAsync(true);
 		GalileoContentIdStore combined = new(scylla.Object, datastore,
 			Mock.Of<IOptionsMonitor<GalileoSettings>>(settings => settings.CurrentValue == new GalileoSettings { Repair = false, WriteOnly = false }),
-			host.Services.GetRequiredService<ILogger<GalileoContentIdStore>>());
+			host.Services.GetRequiredService<ILogger<GalileoContentIdStore>>(), host.Services.GetRequiredService<GalileoRepairTelemetry>());
 		ContentIdResolver resolver = new(combined, blobs.Object);
 
 		CollectionAssert.AreEqual(new[] { chooseDataStore ? s_hash : scyllaBlob }, await resolver.ResolveAsync(s_namespace, contentId, mustBeContentId: true));

@@ -513,7 +513,8 @@ public class ReferenceResolverTests
 				.Returns(new[] { new ContentIdMapping(1, new[] { mapped }) }.ToAsyncEnumerable());
 		}
 		IOptionsMonitor<GalileoSettings> settings = Mock.Of<IOptionsMonitor<GalileoSettings>>(s => s.CurrentValue == new GalileoSettings { WriteOnly = false, Repair = false });
-		GalileoContentIdStore storePair = new(scylla.Object, datastore.Object, settings, NullLogger<GalileoContentIdStore>.Instance);
+		await using GalileoTelemetryCapture telemetry = new();
+		GalileoContentIdStore storePair = new(scylla.Object, datastore.Object, settings, NullLogger<GalileoContentIdStore>.Instance, telemetry.Telemetry, telemetry.Run);
 		ContentIdResolver contentIds = new(storePair, blobs.Object);
 		ReferenceResolver resolver = Resolver(blobs.Object, contentIds, v2);
 		ReferenceResolutionResult result = await resolver.ResolveReferencesToListAsync(s_ns, Payload(new[] { contentId.AsBlobIdentifier(), contentId.AsBlobIdentifier() }));
@@ -825,7 +826,8 @@ public class ReferenceResolverTests
 			.Returns((NamespaceId ns, ContentId id, CancellationToken token) => ReadSecondaryAsync(token));
 		Mock<IBlobService> blobs = Blobs();
 		IOptionsMonitor<GalileoSettings> settings = Mock.Of<IOptionsMonitor<GalileoSettings>>(s => s.CurrentValue == new GalileoSettings { WriteOnly = false, Repair = false });
-		GalileoContentIdStore stores = new(primary.Object, secondary.Object, settings, NullLogger<GalileoContentIdStore>.Instance);
+		await using GalileoTelemetryCapture telemetry = new();
+		GalileoContentIdStore stores = new(primary.Object, secondary.Object, settings, NullLogger<GalileoContentIdStore>.Instance, telemetry.Telemetry, telemetry.Run);
 		ReferenceResolver resolver = Resolver(blobs.Object, new ContentIdResolver(stores, blobs.Object), v2);
 		using CancellationTokenSource timeout = new(s_timeout);
 		Task<ReferenceResolutionSummary> resolution = resolver.ValidateReferencesAsync(s_ns, Payload(new[] { contentId.AsBlobIdentifier() }), timeout.Token);

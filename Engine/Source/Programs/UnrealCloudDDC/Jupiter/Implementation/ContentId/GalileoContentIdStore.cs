@@ -20,18 +20,22 @@ public class GalileoContentIdStore : IContentIdStore
 {
 	private readonly IOptionsMonitor<GalileoSettings> _settings;
 	private readonly ILogger<GalileoContentIdStore> _logger;
+	private readonly GalileoRepairTelemetry _telemetry;
+	private readonly Func<string, Func<Task>, Task> _runBackgroundTask;
 	private readonly IContentIdStore _scyllaContentIdStore;
 	private readonly IContentIdStore _datastoreContentIdStore;
 
 	public GalileoContentIdStore(IServiceProvider provider, IOptionsMonitor<GalileoSettings> settings, ILogger<GalileoContentIdStore> logger)
-		: this(CreateScyllaStore(provider), ActivatorUtilities.CreateInstance<DataStoreContentIdStore>(provider), settings, logger)
+		: this(CreateScyllaStore(provider), ActivatorUtilities.CreateInstance<DataStoreContentIdStore>(provider), settings, logger, provider.GetRequiredService<GalileoRepairTelemetry>())
 	{
 	}
 
-	internal GalileoContentIdStore(IContentIdStore scyllaContentIdStore, IContentIdStore datastoreContentIdStore, IOptionsMonitor<GalileoSettings> settings, ILogger<GalileoContentIdStore> logger)
+	internal GalileoContentIdStore(IContentIdStore scyllaContentIdStore, IContentIdStore datastoreContentIdStore, IOptionsMonitor<GalileoSettings> settings, ILogger<GalileoContentIdStore> logger, GalileoRepairTelemetry telemetry, Func<string, Func<Task>, Task>? runBackgroundTask = null)
 	{
 		_settings = settings;
 		_logger = logger;
+		_telemetry = telemetry;
+		_runBackgroundTask = runBackgroundTask ?? BackgroundTask.Run;
 		_scyllaContentIdStore = scyllaContentIdStore;
 		_datastoreContentIdStore = datastoreContentIdStore;
 	}
@@ -92,8 +96,7 @@ public class GalileoContentIdStore : IContentIdStore
 			bool hasCommonRepresentation = scyllaMappings.Any(primary => datastoreMappings.Any(other => primary.ReferencedBlobs.Length != 0 && primary.ReferencedBlobs.SequenceEqual(other.ReferencedBlobs)));
 			if (!hasCommonRepresentation)
 			{
-				_logger.LogWarning("Mismatching candidates for Content Id {ContentId} in {Namespace}. Scylla: {ScyllaState} DataStore: {DataStoreState}", identifier, ns,
-					scyllaMappings.Select(mapping => mapping.ReferencedBlobs), datastoreMappings.Select(mapping => mapping.ReferencedBlobs));
+				_telemetry.RecordMismatch("cid", ns);
 				if (settings.Repair)
 				{
 					// Copy candidates so cached Scylla metadata never captures a request's repair notification.
@@ -117,16 +120,18 @@ public class GalileoContentIdStore : IContentIdStore
 		ContentId repairIdentifier = new(identifier.HashData.ToArray());
 		BlobId[] repairBlobs = mapping.ReferencedBlobs.Select(blob => new BlobId(blob.HashData.ToArray())).ToArray();
 		ulong compressedSize = (ulong)mapping.Weight;
-		_ = BackgroundTask.Run("galileo.repair.cid", async () =>
+		_ = _runBackgroundTask("galileo.repair.cid", async () =>
 		{
 			try
 			{
 				ulong rawSize = 0; // Scylla does not store raw size.
+				_telemetry.RecordAttempt("cid", ns);
 				await _datastoreContentIdStore.PutAsync(ns, repairIdentifier, repairBlobs, compressedSize, rawSize, CancellationToken.None);
-				_logger.LogInformation("Repaired {ContentId} in {Namespace}", repairIdentifier, ns);
+				_telemetry.RecordCompleted("cid", ns, success: true);
 			}
 			catch (Exception e)
 			{
+				_telemetry.RecordCompleted("cid", ns, success: false);
 				_logger.LogError(e, "Unhandled exception while repairing content id {ContentId} in {Namespace}, this content id will be ignored.", repairIdentifier, ns);
 			}
 		});

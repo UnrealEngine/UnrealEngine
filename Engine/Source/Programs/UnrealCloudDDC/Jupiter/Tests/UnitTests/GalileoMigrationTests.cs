@@ -33,6 +33,7 @@ public class GalileoMigrationTests
 	[DataRow(true, true)]
 	public async Task ReferenceRepairDoesNotDelayResponseAsync(bool mismatch, bool failRepair)
 	{
+		await using GalileoTelemetryCapture telemetry = new();
 		using AmbientRequest requestContext = new();
 		using BlockingRepair repair = new BlockingRepair(failRepair);
 		RepairLogger<GalileoReferencesStore> logger = new RepairLogger<GalileoReferencesStore>();
@@ -50,7 +51,7 @@ public class GalileoMigrationTests
 				repairPayload = bytes;
 				return repair.Run(token);
 			});
-		GalileoReferencesStore store = new GalileoReferencesStore(scylla.Object, datastore.Object, Settings(), logger);
+		GalileoReferencesStore store = new GalileoReferencesStore(scylla.Object, datastore.Object, Settings(), logger, telemetry.Telemetry, telemetry.Run);
 		using CancellationTokenSource request = new CancellationTokenSource();
 
 		Task<RefRecord?> read = store.TryGetAsync(s_namespace, s_bucket, s_ref, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None, request.Token);
@@ -69,6 +70,7 @@ public class GalileoMigrationTests
 			Assert.AreSame(record, await read.WaitAsync(s_timeout));
 			await request.CancelAsync();
 			await repair.Started.Task.WaitAsync(s_timeout);
+			telemetry.AssertCounts("ref", s_namespace.ToString(), 1, 1, 0, 0);
 			Assert.IsNull(repair.HttpContext, "Repair must not inherit request context.");
 			Assert.AreSame(requestContext.Context, requestContext.Accessor.HttpContext, "Scheduling a repair must preserve the live request.");
 			Assert.IsFalse(repair.Token.CanBeCanceled, "Repair must be independent of request cancellation.");
@@ -76,14 +78,17 @@ public class GalileoMigrationTests
 			Assert.AreNotSame(payload, repairPayload);
 			payload[0] = 9;
 			CollectionAssert.AreEqual(new byte[] { 1, 2, 3 }, repairPayload);
-			Assert.IsFalse(logger.Completed.Task.IsCompleted, "The response must precede repair completion.");
+			Assert.IsFalse(telemetry.IsCompleted, "The response must precede repair completion.");
 		}
 		finally
 		{
 			repair.Release();
+			await telemetry.DrainAsync();
 		}
 
-		Assert.AreEqual(failRepair ? LogLevel.Error : LogLevel.Information, await logger.Completed.Task.WaitAsync(s_timeout));
+		Assert.AreEqual(failRepair ? 1 : 0, logger.Errors);
+		Assert.AreEqual(0, logger.NonErrors);
+		telemetry.AssertCounts("ref", s_namespace.ToString(), 1, 1, failRepair ? 0 : 1, failRepair ? 1 : 0);
 		datastore.Verify(s => s.PutAsync(s_namespace, s_bucket, s_ref, s_blob, It.IsAny<byte[]>(), true, true, It.IsAny<CancellationToken>()), Times.Once);
 	}
 
@@ -92,6 +97,7 @@ public class GalileoMigrationTests
 	[DataRow(true)]
 	public async Task BlobRepairDoesNotDelayResponseAsync(bool failRepair)
 	{
+		await using GalileoTelemetryCapture telemetry = new();
 		using AmbientRequest requestContext = new();
 		using BlockingRepair repair = new BlockingRepair(failRepair);
 		RepairLogger<GalileoBlobIndex> logger = new RepairLogger<GalileoBlobIndex>();
@@ -102,7 +108,7 @@ public class GalileoMigrationTests
 		datastore.Setup(s => s.BlobExistsInRegionAsync(s_namespace, s_blob, region, It.IsAny<CancellationToken>())).ReturnsAsync(false);
 		datastore.Setup(s => s.AddBlobToIndexAsync(s_namespace, s_blob, 0, region, It.IsAny<CancellationToken>()))
 			.Returns((NamespaceId ns, BlobId blob, ulong rawSize, string? requestedRegion, CancellationToken token) => repair.Run(token));
-		GalileoBlobIndex store = new GalileoBlobIndex(scylla.Object, datastore.Object, Settings(), logger);
+		GalileoBlobIndex store = new GalileoBlobIndex(scylla.Object, datastore.Object, Settings(), logger, telemetry.Telemetry, telemetry.Run);
 		using CancellationTokenSource request = new CancellationTokenSource();
 
 		try
@@ -110,17 +116,21 @@ public class GalileoMigrationTests
 			Assert.IsTrue(await store.BlobExistsInRegionAsync(s_namespace, s_blob, region, request.Token).WaitAsync(s_timeout));
 			await request.CancelAsync();
 			await repair.Started.Task.WaitAsync(s_timeout);
+			telemetry.AssertCounts("blob", s_namespace.ToString(), 1, 1, 0, 0);
 			Assert.IsNull(repair.HttpContext, "Repair must not inherit request context.");
 			Assert.AreSame(requestContext.Context, requestContext.Accessor.HttpContext, "Scheduling a repair must preserve the live request.");
 			Assert.IsFalse(repair.Token.CanBeCanceled);
-			Assert.IsFalse(logger.Completed.Task.IsCompleted);
+			Assert.IsFalse(telemetry.IsCompleted);
 		}
 		finally
 		{
 			repair.Release();
+			await telemetry.DrainAsync();
 		}
 
-		Assert.AreEqual(failRepair ? LogLevel.Error : LogLevel.Information, await logger.Completed.Task.WaitAsync(s_timeout));
+		Assert.AreEqual(failRepair ? 1 : 0, logger.Errors);
+		Assert.AreEqual(0, logger.NonErrors);
+		telemetry.AssertCounts("blob", s_namespace.ToString(), 1, 1, failRepair ? 0 : 1, failRepair ? 1 : 0);
 		datastore.Verify(s => s.AddBlobToIndexAsync(s_namespace, s_blob, 0, region, It.IsAny<CancellationToken>()), Times.Once);
 	}
 
@@ -129,6 +139,7 @@ public class GalileoMigrationTests
 	[DataRow(true)]
 	public async Task ContentIdRepairDoesNotDelayResponseAsync(bool failRepair)
 	{
+		await using GalileoTelemetryCapture telemetry = new();
 		using AmbientRequest requestContext = new();
 		using BlockingRepair repair = new BlockingRepair(failRepair);
 		RepairLogger<GalileoContentIdStore> logger = new RepairLogger<GalileoContentIdStore>();
@@ -144,7 +155,7 @@ public class GalileoMigrationTests
 		datastore.Setup(s => s.PutAsync(s_namespace, contentId, blobs, 456, 0, It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
 		Mock<IBlobService> blobService = new();
 		blobService.Setup(b => b.ExistsAsync(s_namespace, s_blob, null, false, It.IsAny<CancellationToken>())).ReturnsAsync(true);
-		GalileoContentIdStore stores = new(scylla.Object, datastore.Object, Settings(), logger);
+		GalileoContentIdStore stores = new(scylla.Object, datastore.Object, Settings(), logger, telemetry.Telemetry, telemetry.Run);
 		ContentIdResolver store = new(stores, blobService.Object);
 		using CancellationTokenSource request = new CancellationTokenSource();
 
@@ -153,17 +164,21 @@ public class GalileoMigrationTests
 			Assert.AreSame(blobs, await store.ResolveAsync(s_namespace, contentId, true, cancellationToken: request.Token).WaitAsync(s_timeout));
 			await request.CancelAsync();
 			await repair.Started.Task.WaitAsync(s_timeout);
+			telemetry.AssertCounts("cid", s_namespace.ToString(), 1, 1, 0, 0);
 			Assert.IsNull(repair.HttpContext, "Repair must not inherit request context.");
 			Assert.AreSame(requestContext.Context, requestContext.Accessor.HttpContext, "Scheduling a repair must preserve the live request.");
 			Assert.IsFalse(repair.Token.CanBeCanceled);
-			Assert.IsFalse(logger.Completed.Task.IsCompleted);
+			Assert.IsFalse(telemetry.IsCompleted);
 		}
 		finally
 		{
 			repair.Release();
+			await telemetry.DrainAsync();
 		}
 
-		Assert.AreEqual(failRepair ? LogLevel.Error : LogLevel.Information, await logger.Completed.Task.WaitAsync(s_timeout));
+		Assert.AreEqual(failRepair ? 1 : 0, logger.Errors);
+		Assert.AreEqual(0, logger.NonErrors);
+		telemetry.AssertCounts("cid", s_namespace.ToString(), 1, 1, failRepair ? 0 : 1, failRepair ? 1 : 0);
 		scylla.Verify(s => s.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>()), Times.Once);
 		datastore.Verify(s => s.PutAsync(s_namespace, contentId, blobs, 123, 0, It.IsAny<CancellationToken>()), Times.Once);
 		datastore.Verify(s => s.PutAsync(s_namespace, contentId, blobs, 456, 0, CancellationToken.None), Times.Never());
@@ -172,6 +187,7 @@ public class GalileoMigrationTests
 	[TestMethod]
 	public async Task ContentIdRepairOwnsSelectedMappingSnapshotAsync()
 	{
+		await using GalileoTelemetryCapture telemetry = new();
 		ContentId contentId = new(new string('3', 40));
 		ContentId expectedContentId = new(new string('3', 40));
 		BlobId[] expectedBlobs = [new(new string('1', 40)), new(new string('2', 40))];
@@ -192,7 +208,7 @@ public class GalileoMigrationTests
 		Mock<IBlobService> blobService = new();
 		blobService.Setup(store => store.ExistsAsync(s_namespace, It.IsAny<BlobId>(), null, false, It.IsAny<CancellationToken>())).ReturnsAsync(true);
 		RepairLogger<GalileoContentIdStore> logger = new();
-		GalileoContentIdStore combined = new(scylla.Object, datastore.Object, Settings(), logger);
+		GalileoContentIdStore combined = new(scylla.Object, datastore.Object, Settings(), logger, telemetry.Telemetry, telemetry.Run);
 		ContentIdResolver resolver = new(combined, blobService.Object);
 
 		try
@@ -209,18 +225,23 @@ public class GalileoMigrationTests
 		finally
 		{
 			release.TrySetResult();
+			await telemetry.DrainAsync();
 		}
 
 		(ContentId repairIdentifier, ContentIdMapping repairMapping) = await written.Task.WaitAsync(s_timeout);
 		Assert.AreEqual(expectedContentId, repairIdentifier);
 		Assert.AreEqual(123, repairMapping.Weight);
 		CollectionAssert.AreEqual(expectedBlobs, repairMapping.ReferencedBlobs);
-		Assert.AreEqual(LogLevel.Information, await logger.Completed.Task.WaitAsync(s_timeout));
+		await telemetry.DrainAsync();
+		Assert.AreEqual(0, logger.NonErrors);
+		Assert.AreEqual(0, logger.Errors);
+		telemetry.AssertCounts("cid", s_namespace.ToString(), 1, 1, 1, 0);
 	}
 
 	[TestMethod]
 	public async Task ContentIdUnavailablePrimaryDoesNotOverwriteAvailableSecondaryAsync()
 	{
+		await using GalileoTelemetryCapture telemetry = new();
 		ContentId contentId = new(new string('3', 40));
 		BlobId secondaryBlob = new(new string('2', 40));
 		MemoryContentIdStore scylla = new(), datastore = new();
@@ -231,13 +252,14 @@ public class GalileoMigrationTests
 		Mock<IContentIdStore> secondary = new(MockBehavior.Strict);
 		secondary.Setup(store => store.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>()))
 			.Returns((NamespaceId ns, ContentId id, CancellationToken token) => datastore.GetContentIdMappingsAsync(ns, id, token));
-		GalileoContentIdStore combined = new(scylla, secondary.Object, Settings(), new RepairLogger<GalileoContentIdStore>());
+		GalileoContentIdStore combined = new(scylla, secondary.Object, Settings(), new RepairLogger<GalileoContentIdStore>(), telemetry.Telemetry, telemetry.Run);
 		ContentIdResolver resolver = new(combined, blobs.Object);
 
 		for (int attempt = 0; attempt < 2; attempt++)
 		{
 			CollectionAssert.AreEqual(new[] { secondaryBlob }, await resolver.ResolveAsync(s_namespace, contentId, mustBeContentId: true));
 		}
+		telemetry.AssertCounts("cid", s_namespace.ToString(), 2, 0, 0, 0);
 		secondary.Verify(store => store.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>()), Times.Exactly(2));
 		secondary.VerifyNoOtherCalls();
 	}
@@ -245,6 +267,7 @@ public class GalileoMigrationTests
 	[TestMethod]
 	public async Task ContentIdRepairCopiesOnlySelectedAvailableCandidateAsync()
 	{
+		await using GalileoTelemetryCapture telemetry = new();
 		ContentId contentId = new(new string('3', 40));
 		BlobId missing = new(new string('2', 40));
 		MemoryContentIdStore scylla = new();
@@ -258,15 +281,19 @@ public class GalileoMigrationTests
 		Mock<IBlobService> blobs = new();
 		blobs.Setup(store => store.ExistsAsync(s_namespace, s_blob, null, false, It.IsAny<CancellationToken>())).ReturnsAsync(true);
 		RepairLogger<GalileoContentIdStore> logger = new();
-		GalileoContentIdStore combined = new(cached, secondary.Object, Settings(), logger);
+		GalileoContentIdStore combined = new(cached, secondary.Object, Settings(), logger, telemetry.Telemetry, telemetry.Run);
 		ContentIdResolver resolver = new(combined, blobs.Object);
 
 		ContentIdMapping[] candidates = await combined.GetContentIdMappingsAsync(s_namespace, contentId).ToArrayAsync();
 		Assert.AreEqual(3, candidates.Length);
-		Assert.IsFalse(logger.Completed.Task.IsCompleted, "Reading candidate metadata must not start a repair.");
+		Assert.AreEqual(0, telemetry.ScheduledCount, "Reading candidate metadata must not start a repair.");
+		telemetry.AssertCounts("cid", s_namespace.ToString(), 1, 0, 0, 0);
 		Assert.IsTrue((await cached.GetContentIdMappingsAsync(s_namespace, contentId, CancellationToken.None).ToArrayAsync()).All(mapping => mapping.OnResolved == null), "Repair notifications must not enter the Scylla metadata cache.");
 		CollectionAssert.AreEqual(new[] { s_blob }, await resolver.ResolveAsync(s_namespace, contentId, mustBeContentId: true));
-		Assert.AreEqual(LogLevel.Information, await logger.Completed.Task.WaitAsync(s_timeout));
+		await telemetry.DrainAsync();
+		Assert.AreEqual(0, logger.NonErrors);
+		Assert.AreEqual(0, logger.Errors);
+		telemetry.AssertCounts("cid", s_namespace.ToString(), 2, 1, 1, 0);
 		secondary.Verify(store => store.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>()), Times.Exactly(2));
 		secondary.Verify(store => store.PutAsync(s_namespace, contentId, It.Is<BlobId[]>(ids => ids.SequenceEqual(new[] { s_blob })), 2, 0, CancellationToken.None), Times.Once);
 		secondary.VerifyNoOtherCalls();
@@ -281,6 +308,7 @@ public class GalileoMigrationTests
 	[DataRow(true, true, true)]
 	public async Task ContentIdSelectionHonorsWriteOnlyAsync(bool writeOnly, bool primaryCandidate, bool primaryAvailable)
 	{
+		await using GalileoTelemetryCapture telemetry = new();
 		ContentId contentId = new(new string('3', 40));
 		BlobId secondaryBlob = new(new string('2', 40));
 		Mock<IContentIdStore> scylla = new(MockBehavior.Strict), datastore = new(MockBehavior.Strict);
@@ -291,7 +319,7 @@ public class GalileoMigrationTests
 		Mock<IBlobService> blobs = new(MockBehavior.Strict);
 		blobs.Setup(b => b.ExistsAsync(s_namespace, s_blob, null, false, It.IsAny<CancellationToken>())).ReturnsAsync(primaryAvailable);
 		blobs.Setup(b => b.ExistsAsync(s_namespace, secondaryBlob, null, false, It.IsAny<CancellationToken>())).ReturnsAsync(true);
-		GalileoContentIdStore store = new(scylla.Object, datastore.Object, Settings(writeOnly, repair: false), new RepairLogger<GalileoContentIdStore>());
+		GalileoContentIdStore store = new(scylla.Object, datastore.Object, Settings(writeOnly, repair: false), new RepairLogger<GalileoContentIdStore>(), telemetry.Telemetry, telemetry.Run);
 		ContentIdResolver resolver = new(store, blobs.Object);
 
 		BlobId[]? result = await resolver.ResolveAsync(s_namespace, contentId, mustBeContentId: true);
@@ -308,6 +336,7 @@ public class GalileoMigrationTests
 		{
 			CollectionAssert.AreEqual(new[] { secondaryBlob }, result);
 		}
+		telemetry.AssertCounts("cid", s_namespace.ToString(), !writeOnly && primaryCandidate ? 1 : 0, 0, 0, 0);
 		scylla.Verify(s => s.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>()), Times.Once);
 		datastore.Verify(s => s.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>()), writeOnly ? Times.Never() : Times.Once());
 		datastore.VerifyNoOtherCalls();
@@ -320,6 +349,7 @@ public class GalileoMigrationTests
 	[TestMethod]
 	public async Task ContentIdWriteOnlyChangeDoesNotReuseSecondaryCandidatesAsync()
 	{
+		await using GalileoTelemetryCapture telemetry = new();
 		ContentId contentId = new(new string('3', 40));
 		BlobId secondaryBlob = new(new string('2', 40));
 		Mock<IContentIdStore> scylla = new(), datastore = new();
@@ -332,7 +362,7 @@ public class GalileoMigrationTests
 		MemoryCachedContentIdStore cachedScylla = new(scylla.Object, Mock.Of<IOptionsMonitor<MemoryCacheContentIdSettings>>(s => s.CurrentValue == new MemoryCacheContentIdSettings()));
 		Mock<IOptionsMonitor<GalileoSettings>> settings = new();
 		settings.SetupGet(s => s.CurrentValue).Returns(new GalileoSettings { WriteOnly = false, Repair = false });
-		GalileoContentIdStore store = new(cachedScylla, datastore.Object, settings.Object, new RepairLogger<GalileoContentIdStore>());
+		GalileoContentIdStore store = new(cachedScylla, datastore.Object, settings.Object, new RepairLogger<GalileoContentIdStore>(), telemetry.Telemetry, telemetry.Run);
 		ContentIdResolver resolver = new(store, blobs.Object);
 
 		CollectionAssert.AreEqual(new[] { secondaryBlob }, await resolver.ResolveAsync(s_namespace, contentId, mustBeContentId: true));
@@ -348,6 +378,7 @@ public class GalileoMigrationTests
 	[DataRow(true)]
 	public async Task ContentIdSelectionUsesWeightsAcrossStoresAsync(bool secondaryCheaper)
 	{
+		await using GalileoTelemetryCapture telemetry = new();
 		ContentId contentId = new(new string('3', 40));
 		BlobId secondaryBlob = new(new string('2', 40));
 		Mock<IContentIdStore> scylla = new(), datastore = new();
@@ -357,7 +388,7 @@ public class GalileoMigrationTests
 			.Returns(new[] { new ContentIdMapping(secondaryCheaper ? 1 : 20, [secondaryBlob]) }.ToAsyncEnumerable());
 		Mock<IBlobService> blobs = new();
 		blobs.Setup(b => b.ExistsAsync(s_namespace, It.IsAny<BlobId>(), null, false, It.IsAny<CancellationToken>())).ReturnsAsync(true);
-		GalileoContentIdStore store = new(scylla.Object, datastore.Object, Settings(repair: false), new RepairLogger<GalileoContentIdStore>());
+		GalileoContentIdStore store = new(scylla.Object, datastore.Object, Settings(repair: false), new RepairLogger<GalileoContentIdStore>(), telemetry.Telemetry, telemetry.Run);
 		ContentIdResolver resolver = new(store, blobs.Object);
 
 		CollectionAssert.AreEqual(new[] { secondaryCheaper ? secondaryBlob : s_blob }, await resolver.ResolveAsync(s_namespace, contentId, mustBeContentId: true));
@@ -368,17 +399,18 @@ public class GalileoMigrationTests
 	[DataRow(true)]
 	public async Task ContentIdSecondaryEnumerationFailureDoesNotRepairAsync(bool partialResult)
 	{
+		await using GalileoTelemetryCapture telemetry = new();
 		ContentId contentId = new(new string('3', 40));
 		Mock<IContentIdStore> scylla = new(MockBehavior.Strict), datastore = new(MockBehavior.Strict);
 		ContentIdMapping primary = new(10, [s_blob]);
 		scylla.Setup(s => s.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>())).Returns(new[] { primary }.ToAsyncEnumerable());
 		datastore.Setup(s => s.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>())).Returns(FailEnumerationAsync());
 		RepairLogger<GalileoContentIdStore> logger = new();
-		GalileoContentIdStore store = new(scylla.Object, datastore.Object, Settings(), logger);
+		GalileoContentIdStore store = new(scylla.Object, datastore.Object, Settings(), logger, telemetry.Telemetry, telemetry.Run);
 
 		CollectionAssert.AreEqual(new[] { primary }, await store.GetContentIdMappingsAsync(s_namespace, contentId).ToArrayAsync());
-		Assert.AreEqual(LogLevel.Error, await logger.Completed.Task.WaitAsync(s_timeout));
-		Assert.AreEqual(0, logger.Warnings, "A failed read must not be compared as missing data or trigger repair.");
+		Assert.AreEqual(1, logger.Errors);
+		telemetry.AssertCounts("cid", s_namespace.ToString(), 0, 0, 0, 0);
 		datastore.Verify(s => s.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>()), Times.Once);
 		datastore.VerifyNoOtherCalls();
 
@@ -396,6 +428,7 @@ public class GalileoMigrationTests
 	[TestMethod]
 	public async Task ContentIdCommonRepresentationDoesNotRepairAsync()
 	{
+		await using GalileoTelemetryCapture telemetry = new();
 		ContentId contentId = new(new string('3', 40));
 		Mock<IContentIdStore> scylla = new(MockBehavior.Strict), datastore = new(MockBehavior.Strict);
 		ContentIdMapping[] primary = [new(1, []), new(10, [s_blob]), new(20, [new BlobId(new string('2', 40))])];
@@ -403,10 +436,11 @@ public class GalileoMigrationTests
 		scylla.Setup(s => s.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>())).Returns(primary.ToAsyncEnumerable());
 		datastore.Setup(s => s.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>())).Returns(new[] { secondary }.ToAsyncEnumerable());
 		RepairLogger<GalileoContentIdStore> logger = new();
-		GalileoContentIdStore store = new(scylla.Object, datastore.Object, Settings(), logger);
+		GalileoContentIdStore store = new(scylla.Object, datastore.Object, Settings(), logger, telemetry.Telemetry, telemetry.Run);
 
 		CollectionAssert.AreEqual(primary.Append(secondary).ToArray(), await store.GetContentIdMappingsAsync(s_namespace, contentId).ToArrayAsync());
-		Assert.AreEqual(0, logger.Warnings, "Datastore stores one representation without Scylla's weight.");
+		telemetry.AssertCounts("cid", s_namespace.ToString(), 0, 0, 0, 0);
+		Assert.AreEqual(0, logger.NonErrors);
 		datastore.Verify(s => s.GetContentIdMappingsAsync(s_namespace, contentId, It.IsAny<CancellationToken>()), Times.Once);
 		datastore.VerifyNoOtherCalls();
 	}
@@ -414,15 +448,17 @@ public class GalileoMigrationTests
 	[TestMethod]
 	public async Task IncompleteReferenceStateDoesNotTriggerRepairAsync()
 	{
+		await using GalileoTelemetryCapture telemetry = new();
 		Mock<IReferencesStore> scylla = new Mock<IReferencesStore>();
 		Mock<IReferencesStore> datastore = new Mock<IReferencesStore>(MockBehavior.Strict);
 		RefRecord record = new RefRecord(s_namespace, s_bucket, s_ref, DateTime.UtcNow, null, s_blob, true);
 		scylla.Setup(s => s.TryGetAsync(s_namespace, s_bucket, s_ref, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None, It.IsAny<CancellationToken>())).ReturnsAsync(record);
 		datastore.Setup(s => s.TryGetAsync(s_namespace, s_bucket, s_ref, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None, It.IsAny<CancellationToken>()))
 			.ThrowsAsync(new Jupiter.DataStore.PartitionStateIncompleteException(Jupiter.DataStore.TableType.Ref, new Jupiter.DataStore.KeyspaceId("test"), "prefix"));
-		GalileoReferencesStore store = new GalileoReferencesStore(scylla.Object, datastore.Object, Settings(), new RepairLogger<GalileoReferencesStore>());
+		GalileoReferencesStore store = new GalileoReferencesStore(scylla.Object, datastore.Object, Settings(), new RepairLogger<GalileoReferencesStore>(), telemetry.Telemetry, telemetry.Run);
 
 		Assert.AreSame(record, await store.TryGetAsync(s_namespace, s_bucket, s_ref, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None));
+		telemetry.AssertCounts("ref", s_namespace.ToString(), 0, 0, 0, 0);
 		datastore.Verify(s => s.TryGetAsync(s_namespace, s_bucket, s_ref, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None, It.IsAny<CancellationToken>()), Times.Once);
 		datastore.VerifyNoOtherCalls();
 	}
@@ -487,21 +523,21 @@ public class GalileoMigrationTests
 
 	private sealed class RepairLogger<T> : ILogger<T>
 	{
-		public TaskCompletionSource<LogLevel> Completed { get; } = new TaskCompletionSource<LogLevel>(TaskCreationOptions.RunContinuationsAsynchronously);
-		public int Warnings { get; private set; }
+		public int Errors { get; private set; }
+		public int NonErrors { get; private set; }
 
 		public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 		public bool IsEnabled(LogLevel logLevel) => true;
 
 		public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
 		{
-			if (logLevel == LogLevel.Warning)
+			if (logLevel == LogLevel.Error)
 			{
-				Warnings++;
+				Errors++;
 			}
-			if (logLevel == LogLevel.Information || logLevel == LogLevel.Error)
+			else
 			{
-				Completed.TrySetResult(logLevel);
+				NonErrors++;
 			}
 		}
 	}
