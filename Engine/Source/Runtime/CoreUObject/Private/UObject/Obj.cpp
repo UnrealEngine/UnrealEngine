@@ -3533,6 +3533,12 @@ void UObject::LoadConfig(const FLoadConfigParams& Params)
 		
 	for (FProperty* Property = PropertyContext.ConfigClass->PropertyLink; Property; Property = Property->PropertyLinkNext)
 	{
+		// Skip non-config properties before paying for the serialization scope below (InitForProperty rejects them anyway).
+		if (!Property->HasAnyPropertyFlags(CPF_Config))
+		{
+			continue;
+		}
+
 #if WITH_EDITOR
 		FSoftObjectPathSerializationScope SerializationScope(NAME_None, Property->GetFName(),
 			Property->GetOwnerProperty()->HasMetaData(FSoftObjectPath::NAME_Untracked) ? ESoftObjectPathCollectType::NeverCollect :
