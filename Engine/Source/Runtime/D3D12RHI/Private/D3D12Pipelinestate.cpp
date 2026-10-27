@@ -134,15 +134,18 @@ static FD3D12LowLevelGraphicsPipelineStateDesc GetLowLevelGraphicsPipelineStateD
 	if (const FD3D12MeshShader* MS = static_cast<const FD3D12MeshShader*>(Initializer.BoundShaderState.GetMeshShader()))
 	{
 		Desc.PreRasterPartial = GetUsablePartialCollection(MS);
+		Desc.PreRasterFeatures = MS->GetFeatures();
 	}
 	else if (const FD3D12VertexShader* VS = static_cast<const FD3D12VertexShader*>(Initializer.BoundShaderState.GetVertexShader()))
 	{
 		Desc.PreRasterPartial = GetUsablePartialCollection(VS);
+		Desc.PreRasterFeatures = VS->GetFeatures();
 	}
 
 	if (const FD3D12PixelShader* PS = static_cast<const FD3D12PixelShader*>(Initializer.BoundShaderState.GetPixelShader()))
 	{
 		Desc.PSPartial = GetUsablePartialCollection(PS);
+		Desc.PSFeatures = PS->GetFeatures();
 	}
 
 	// The generic program requires both collections. A missing collection disables the partial path.

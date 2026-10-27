@@ -363,6 +363,8 @@ void FD3D12PipelineStateCache::AddToDiskCache(const FD3D12LowLevelGraphicsPipeli
 #if D3D12_SUPPORTS_PARTIAL_PROGRAMS
 		DescToCache.PreRasterPartial = nullptr;
 		DescToCache.PSPartial        = nullptr;
+		DescToCache.PreRasterFeatures = EShaderCodeFeatures::None;
+		DescToCache.PSFeatures        = EShaderCodeFeatures::None;
 #endif
 		DiskCache.AppendData(&DescToCache, sizeof(DescToCache));
 
@@ -965,6 +967,17 @@ static void CreatePipelineStateWithExtensions(ID3D12PipelineState** PSO, FD3D12A
 }
 #endif
 
+#if !UE_BUILD_SHIPPING
+static FString TempGetDXILDigestForETW(const D3D12_SHADER_BYTECODE& Bytecode)
+{
+	if (Bytecode.pShaderBytecode == nullptr || Bytecode.BytecodeLength < 20)
+	{
+		return TEXT("0");
+	}
+	return BytesToHex(static_cast<const uint8*>(Bytecode.pShaderBytecode) + 4, 16);
+}
+#endif
+
 static void CreateGraphicsPipelineState(ID3D12PipelineState** PSO, FD3D12Adapter* Adapter, const GraphicsPipelineCreationArgs_POD* CreationArgs)
 {
 #if D3D12RHI_NEEDS_VENDOR_EXTENSIONS 
@@ -996,9 +1009,20 @@ static void CreateGraphicsPipelineState(ID3D12PipelineState** PSO, FD3D12Adapter
 	{
 		CreatePipelineStateWrapper(PSO, Adapter, CreationArgs);
 	}
+
+#if !UE_BUILD_SHIPPING
+	// Include shader digests in the PSO name for ETW profiling.
+	if (*PSO != nullptr)
+	{
+		const FD3D12_GRAPHICS_PIPELINE_STATE_DESC& GfxDesc = CreationArgs->Desc.Desc;
+		const D3D12_SHADER_BYTECODE& PreRaster = GfxDesc.MS.pShaderBytecode != nullptr ? GfxDesc.MS : GfxDesc.VS;
+		const FString Name = FString::Printf(TEXT("ASD_GFX_%s_%s"), *TempGetDXILDigestForETW(PreRaster), *TempGetDXILDigestForETW(GfxDesc.PS));
+		(*PSO)->SetName(*Name);
+	}
+#endif
 }
 
-#if D3D12_PSO_CREATION_STATS
+#if D3D12_PSO_CREATION_STATS || D3D12_PARTIAL_PROGRAM_STATS
 DEFINE_LOG_CATEGORY_STATIC(LogD3D12PipelineCreation, Log, All);
 #endif
 
@@ -1031,6 +1055,7 @@ enum class EPartialProgramFallback : uint8
 	MeshOrAmplificationShader,
 	NoPixelShader,
 	MissingCollection,
+	UnsupportedInputs,
 	NonTriangleTopology,
 	GeometryShader,
 	AlphaToCoverage,
@@ -1052,6 +1077,7 @@ static const TCHAR* GetPartialProgramFallbackName(EPartialProgramFallback Reason
 	case EPartialProgramFallback::MeshOrAmplificationShader:	return TEXT("MeshOrAmplificationShader");
 	case EPartialProgramFallback::NoPixelShader:				return TEXT("NoPixelShader");
 	case EPartialProgramFallback::MissingCollection:			return TEXT("MissingCollection");
+	case EPartialProgramFallback::UnsupportedInputs:			return TEXT("UnsupportedInputs");
 	case EPartialProgramFallback::NonTriangleTopology:			return TEXT("NonTriangleTopology");
 	case EPartialProgramFallback::GeometryShader:				return TEXT("GeometryShader");
 	case EPartialProgramFallback::AlphaToCoverage:				return TEXT("AlphaToCoverage");
@@ -1073,6 +1099,7 @@ struct FPartialProgramStats
 	std::atomic<uint32> GenericProgramsFailed = 0;
 	std::atomic<uint64> GenericProgramCycles = 0;
 	std::atomic<uint32> Fallbacks[(uint32)EPartialProgramFallback::Num] = {};
+	std::atomic<uint32> UnsupportedPixelShaderPartialsSkipped = 0;
 	std::atomic<uint32> RootSignatureMismatches = 0;
 	std::atomic<uint32> StateObjectsCreated = 0;
 };
@@ -1097,6 +1124,9 @@ static void LogPartialProgramStats()
 		FPlatformTime::ToMilliseconds64(Stats.CollectionCycles.load()),
 		GenericPrograms + Stats.GenericProgramsFailed.load(), Stats.GenericProgramsFailed.load(),
 		FPlatformTime::ToMilliseconds64(Stats.GenericProgramCycles.load()));
+	UE_LOGF(LogD3D12PipelineCreation, Log,
+		"Stats: pixel partial programs skipped for unsupported input semantics %u",
+		Stats.UnsupportedPixelShaderPartialsSkipped.load());
 
 	TStringBuilder<512> Fallbacks;
 	for (uint32 Index = 0; Index < (uint32)EPartialProgramFallback::Num; ++Index)
@@ -1164,6 +1194,13 @@ static void RecordGenericProgram(const wchar_t* ProgramName, HRESULT Result, uin
 #endif
 }
 
+void RecordUnsupportedPixelShaderPartialProgram()
+{
+#if D3D12_PARTIAL_PROGRAM_STATS
+	GPartialProgramStats.UnsupportedPixelShaderPartialsSkipped.fetch_add(1);
+#endif
+}
+
 void RecordPartialProgramRootSignatureMismatch()
 {
 #if D3D12_PARTIAL_PROGRAM_STATS
@@ -1193,11 +1230,20 @@ static void RecordPartialProgramFallback(EPartialProgramFallback Reason, const F
 #else
 	if (Reason == EPartialProgramFallback::MissingCollection)
 	{
-		static bool bLoggedMissingCollections = false;
-		if (!bLoggedMissingCollections)
+		static bool bLoggedMissingCollection = false;
+		if (!bLoggedMissingCollection)
 		{
-			bLoggedMissingCollections = true;
-			UE_LOGF(LogD3D12RHI, Warning, "Partial program collections unavailable; using classic PSO path.");
+			bLoggedMissingCollection = true;
+			UE_LOGF(LogD3D12RHI, Warning, "Partial program collection unavailable; using classic PSO path.");
+		}
+	}
+	else if (Reason == EPartialProgramFallback::UnsupportedInputs)
+	{
+		static bool bLoggedUnsupportedInputs = false;
+		if (!bLoggedUnsupportedInputs)
+		{
+			bLoggedUnsupportedInputs = true;
+			UE_LOGF(LogD3D12RHI, Warning, "Partial program skipped for unsupported shader inputs; using classic PSO path.");
 		}
 	}
 #endif
@@ -1234,10 +1280,15 @@ static bool CanUsePartialProgramPath(const GraphicsPipelineCreationArgs_POD* Cre
 	}
 
 	// Collections are created after shader loading. If either is unavailable, use the
-	// classic PSO path rather than creating a partial lazily during PSO creation.
+	// classic PSO path rather than creating a partial lazily during PSO creation. No collection
+	// is created for pixel shaders reading unsupported input semantics; any other missing
+	// collection means creation failed or the root signature did not match. Both pointers are
+	// cleared when either is missing, so the reason comes from the PS features.
 	if (!Desc.PreRasterPartial || !Desc.PSPartial)
 	{
-		OutReason = EPartialProgramFallback::MissingCollection;
+		OutReason = EnumHasAnyFlags(Desc.PSFeatures, FShaderCodeFeatures::PartialProgramUnsupportedInputSemantics)
+			? EPartialProgramFallback::UnsupportedInputs
+			: EPartialProgramFallback::MissingCollection;
 		return false;
 	}
 
@@ -1448,6 +1499,10 @@ bool FD3D12PipelineState::CreateGenericPipelineStateWrapper(
 					(uint32)HR);
 			return false;
 		}
+
+#if !UE_BUILD_SHIPPING
+		NewStateObject->SetName(ProgramName);
+#endif
 	}
 
 	TRefCountPtr<ID3D12StateObjectProperties1> SOProps;
@@ -1491,6 +1546,14 @@ static void CreateComputePipelineState(ID3D12PipelineState** PSO, FD3D12Adapter*
 	{
 		CreatePipelineStateWrapper(PSO, Adapter, CreationArgs);
 	}
+
+#if !UE_BUILD_SHIPPING
+	if (*PSO != nullptr)
+	{
+		const FString Name = FString::Printf(TEXT("ASD_CS_%s"), *TempGetDXILDigestForETW(CreationArgs->Desc.Desc.CS));
+		(*PSO)->SetName(*Name);
+	}
+#endif
 }
 
 void FD3D12PipelineState::Create(const ComputePipelineCreationArgs& InCreationArgs)

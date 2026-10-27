@@ -916,6 +916,9 @@ enum class EShaderCodeFeatures : uint16
 	BindlessSamplers        = 1 << 6,
 	StencilRef              = 1 << 7,
 	BarycentricsSemantic    = 1 << 8,
+	ReadsRenderTargetArrayIndex = 1 << 9,
+	ReadsViewportArrayIndex = 1 << 10,
+	ReadsPrimitiveID = 1 << 11,
 };
 ENUM_CLASS_FLAGS(EShaderCodeFeatures);
 
@@ -923,6 +926,10 @@ struct FShaderCodeFeatures
 {
 	// for FindOptionalData() and AddOptionalData()
 	static const EShaderOptionalDataKey Key = EShaderOptionalDataKey::Features;
+	static constexpr EShaderCodeFeatures PartialProgramUnsupportedInputSemantics =
+		EShaderCodeFeatures::ReadsRenderTargetArrayIndex
+		| EShaderCodeFeatures::ReadsViewportArrayIndex
+		| EShaderCodeFeatures::ReadsPrimitiveID;
 
 	EShaderCodeFeatures CodeFeatures = EShaderCodeFeatures::None;
 };

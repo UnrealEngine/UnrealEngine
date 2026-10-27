@@ -72,6 +72,7 @@ struct FCachedShaderEntry
 	EShaderFrequency Frequency = SF_NumFrequencies;
 	TArray<uint8> DXBCData;    // Raw DXBC (ShaderCode view -- after SRT)
 	TArray<uint8> FullBlob;    // Full uncompressed UE shader blob (for root sig extraction)
+	EShaderCodeFeatures CodeFeatures = EShaderCodeFeatures::None;
 
 	// DXIL entry point, read from the EntryPoint optional-data record the shader compiler writes for
 	// the frequencies that can back a partial program. Empty when the record is absent (older cooked
@@ -92,6 +93,7 @@ struct FGenerateSODBStats
 	int32  ComputePSOsWritten  = 0;
 	int32  ComputePSOsFailed   = 0;
 	int32  PartialProgramsWritten = 0;
+	int32  PartialProgramsSkippedUnsupportedInputs = 0;
 	int32  PartialProgramsFailed  = 0;
 	int32  GraphicsPSOsWritten = 0;
 	int32  GraphicsPSOsFailed  = 0;
@@ -504,6 +506,11 @@ static void PreloadShaderCache(
 					// locates optional data from the trailing size field, so it operates on the whole blob
 					// and needs no coordination with the SRT/bytecode split computed during extraction.
 					FShaderCodeReader CodeReader(CacheEntry.FullBlob);
+					if (const FShaderCodeFeatures* CodeFeatures = CodeReader.FindOptionalData<FShaderCodeFeatures>())
+					{
+						CacheEntry.CodeFeatures = CodeFeatures->CodeFeatures;
+					}
+
 					int32 NameSize = 0;
 					const uint8* NameData = CodeReader.FindOptionalDataAndSize(EShaderOptionalDataKey::EntryPoint, NameSize);
 					if (NameData && NameSize > 0)
@@ -983,11 +990,17 @@ static int32 CollectPartialPrograms(
 	TArray<FShaderHash> CandidateHashes;
 	CandidateHashes.Reserve(ShaderCache.Num());
 	int32 MissingEntryPointCount = 0;
+	int32 UnsupportedPixelSemanticCount = 0;
 	for (const TPair<FShaderHash, FCachedShaderEntry>& Pair : ShaderCache)
 	{
 		const FCachedShaderEntry& Cached = Pair.Value;
 		if ((Cached.Frequency != SF_Vertex && Cached.Frequency != SF_Pixel) || Cached.DXBCData.IsEmpty() || Cached.FullBlob.IsEmpty())
 		{
+			continue;
+		}
+		if (Cached.Frequency == SF_Pixel && EnumHasAnyFlags(Cached.CodeFeatures, FShaderCodeFeatures::PartialProgramUnsupportedInputSemantics))
+		{
+			++UnsupportedPixelSemanticCount;
 			continue;
 		}
 		if (Cached.EntryPointName.IsEmpty())
@@ -1019,8 +1032,13 @@ static int32 CollectPartialPrograms(
 	{
 		UE_LOGF(LogASDTool, Warning, "  Partial collection: skipped %d vertex/pixel shader(s) without EntryPoint optional data.", MissingEntryPointCount);
 	}
+	if (UnsupportedPixelSemanticCount > 0)
+	{
+		UE_LOGF(LogASDTool, Display, "  Partial collection: skipped %d pixel shader(s) with unsupported input semantics.", UnsupportedPixelSemanticCount);
+		OutStats.PartialProgramsSkippedUnsupportedInputs += UnsupportedPixelSemanticCount;
+	}
 	UE_LOGF(LogASDTool, Display, "  Partial collection: collected %d partial program(s).", OutStats.PartialProgramsWritten);
-	return OutStats.PartialProgramsWritten > 0 ? 0 : 6;
+	return OutStats.PartialProgramsWritten > 0 || (CandidateHashes.IsEmpty() && MissingEntryPointCount == 0 && UnsupportedPixelSemanticCount > 0) ? 0 : 6;
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -1244,7 +1262,8 @@ static void PrintStats(
 	UE_LOGF(LogASDTool, Display, "  Graphics PSOs:          %d written  (%d failed)",  Stats.GraphicsPSOsWritten, Stats.GraphicsPSOsFailed);
 	if (Args.bAllPartial)
 	{
-		UE_LOGF(LogASDTool, Display, "  Partial programs:       %d written  (%d failed)", Stats.PartialProgramsWritten, Stats.PartialProgramsFailed);
+		UE_LOGF(LogASDTool, Display, "  Partial programs:       %d written  (%d skipped unsupported, %d failed)",
+			Stats.PartialProgramsWritten, Stats.PartialProgramsSkippedUnsupportedInputs, Stats.PartialProgramsFailed);
 	}
 	UE_LOGF(LogASDTool, Display, "  Total time:             %.1f s", Stats.ElapsedSeconds);
 }

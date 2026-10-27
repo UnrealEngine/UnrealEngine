@@ -93,6 +93,7 @@ struct FD3D12_GRAPHICS_PIPELINE_STATE_DESC
 #if D3D12_SUPPORTS_PARTIAL_PROGRAMS
 // Partial-program diagnostics, defined in WindowsD3D12PipelineState.cpp. No-ops in Test and Shipping.
 void RecordPartialProgramCollection(const wchar_t* ProgramName, const TCHAR* ShaderName, EShaderFrequency Frequency, HRESULT Result, uint64 DurationCycles);
+void RecordUnsupportedPixelShaderPartialProgram();
 void RecordPartialProgramRootSignatureMismatch();
 #endif // D3D12_SUPPORTS_PARTIAL_PROGRAMS
 
@@ -143,6 +144,11 @@ struct FD3D12LowLevelGraphicsPipelineStateDesc
 	// Both non-null when the partial program path is available for this PSO.
 	ID3D12StateObject* PreRasterPartial = nullptr;
 	ID3D12StateObject* PSPartial        = nullptr;
+
+	// Code features of the bound shaders, so PSO creation can tell why a collection is missing.
+	// Not part of the PSO hash.
+	EShaderCodeFeatures PreRasterFeatures = EShaderCodeFeatures::None;
+	EShaderCodeFeatures PSFeatures        = EShaderCodeFeatures::None;
 #endif
 
 	FORCEINLINE FString GetName() const { return FString::Printf(TEXT("%llu"), CombinedHash); }

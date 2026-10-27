@@ -61,6 +61,50 @@ static bool IsGlobalConstantBufferSupported(const FShaderTarget& Target)
 	}
 }
 
+static EShaderCodeFeatures GetPixelShaderInputSemanticFeatures(ID3D12ShaderReflection* ShaderReflection, uint32 NumInputParameters)
+{
+	struct FShaderInputSemanticFeature
+	{
+		const ANSICHAR* Name;
+		EShaderCodeFeatures Feature;
+	};
+
+	static const FShaderInputSemanticFeature TrackedSemantics[] =
+	{
+		{ "SV_RenderTargetArrayIndex", EShaderCodeFeatures::ReadsRenderTargetArrayIndex },
+		{ "SV_ViewportArrayIndex", EShaderCodeFeatures::ReadsViewportArrayIndex },
+		{ "SV_PrimitiveID", EShaderCodeFeatures::ReadsPrimitiveID }
+	};
+
+	EShaderCodeFeatures Features = EShaderCodeFeatures::None;
+	for (uint32 Index = 0; Index < NumInputParameters; ++Index)
+	{
+		D3D12_SIGNATURE_PARAMETER_DESC ParameterDesc = {};
+		const HRESULT Result = ShaderReflection->GetInputParameterDesc(Index, &ParameterDesc);
+		if (FAILED(Result))
+		{
+			// Fail closed so an unreadable signature cannot enter the partial-program path.
+			return FShaderCodeFeatures::PartialProgramUnsupportedInputSemantics;
+		}
+
+		if (ParameterDesc.SemanticName == nullptr || ParameterDesc.ReadWriteMask == 0)
+		{
+			continue;
+		}
+
+		for (const FShaderInputSemanticFeature& SemanticFeature : TrackedSemantics)
+		{
+			if (FCStringAnsi::Stricmp(ParameterDesc.SemanticName, SemanticFeature.Name) == 0)
+			{
+				EnumAddFlags(Features, SemanticFeature.Feature);
+				break;
+			}
+		}
+	}
+
+	return Features;
+}
+
 // DXC specific error codes cannot be translated by FPlatformMisc::GetSystemErrorMessage, so do it manually.
 // Codes defines in <DXC>/include/dxc/Support/ErrorCodes.h
 static const TCHAR* DxcErrorCodeToString(HRESULT Code)
@@ -828,6 +872,7 @@ bool CompileAndProcessD3DShaderDXC(
 		CompileData.MaxUAVs = MAX_UAVS; // Max for D3D12RHI
 
 		uint64 ShaderRequiresFlags{};
+		EShaderCodeFeatures PixelShaderInputSemanticFeatures = EShaderCodeFeatures::None;
 
 		dxc::DxCompilerDllLoader& DxcDllHelper = GetDxcDllHelper();
 		TRefCountPtr<IDxcUtils> Utils;
@@ -1070,6 +1115,11 @@ bool CompileAndProcessD3DShaderDXC(
 			ShaderReflection->GetDesc(&ShaderDesc);
 
 			ShaderRequiresFlags = ShaderReflection->GetRequiresFlags();
+			if (Input.Target.GetFrequency() == SF_Pixel && ShaderModel >= ED3DShaderModel::SM6_0)
+			{
+				PixelShaderInputSemanticFeatures = GetPixelShaderInputSemanticFeatures(
+					ShaderReflection.GetReference(), ShaderDesc.InputParameters);
+			}
 
 			ExtractParameterMapFromD3DShader<ID3D12ShaderReflection, D3D12_SHADER_DESC, D3D12_SHADER_INPUT_BIND_DESC,
 				ID3D12ShaderReflectionConstantBuffer, D3D12_SHADER_BUFFER_DESC,
@@ -1190,6 +1240,8 @@ bool CompileAndProcessD3DShaderDXC(
 				{
 					EnumAddFlags(CodeFeatures.CodeFeatures, EShaderCodeFeatures::BarycentricsSemantic);
 				}
+
+				EnumAddFlags(CodeFeatures.CodeFeatures, PixelShaderInputSemanticFeatures);
 
 				// We only need this to appear when using a DXC shader
 				ShaderCode.AddOptionalData<FShaderCodeFeatures>(CodeFeatures);

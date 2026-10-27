@@ -250,6 +250,12 @@ static bool CreatePartialProgramStateObject(
 		return false;
 	}
 
+	if (bIsPixelShader && EnumHasAnyFlags(Shader.GetFeatures(), FShaderCodeFeatures::PartialProgramUnsupportedInputSemantics))
+	{
+		RecordUnsupportedPixelShaderPartialProgram();
+		return false;
+	}
+
 	const D3D12_PARTIAL_GRAPHICS_PROGRAM_TYPE ProgramType = bIsPreRaster
 		? D3D12_PARTIAL_GRAPHICS_PROGRAM_TYPE_PRERASTERIZATION_SHADER
 		: D3D12_PARTIAL_GRAPHICS_PROGRAM_TYPE_PIXEL_SHADER;
@@ -391,6 +397,10 @@ static bool CreatePartialProgramStateObject(
 					ProgramName, (uint32)HR);
 			return false;
 		}
+
+#if !UE_BUILD_SHIPPING
+		StateObject->SetName(ProgramName);
+#endif
 	}
 
 	// PartialStateObject is written before the shader is returned to callers.
