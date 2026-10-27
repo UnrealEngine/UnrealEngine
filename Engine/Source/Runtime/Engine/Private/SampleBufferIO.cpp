@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Sound/SampleBufferIO.h"
+#include "SampleBufferIOPrivate.h"
 #include "Engine/Engine.h"
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
@@ -12,6 +13,20 @@
 
 namespace Audio
 {
+	namespace SampleBufferIOPrivate
+	{
+		FString MakeSoundWavePackageName(FString InPath, const FString& InFileName)
+		{
+			FPaths::NormalizeDirectoryName(InPath);
+			const FString AsGiven = (InPath + TEXT("/") + InFileName).Replace(TEXT("//"), TEXT("/"), ESearchCase::CaseSensitive);
+			if (AsGiven.StartsWith(TEXT("/")) && FPackageName::IsValidPath(AsGiven))
+			{
+				return AsGiven;
+			}
+			return (TEXT("/Game/") + AsGiven).Replace(TEXT("//"), TEXT("/"), ESearchCase::CaseSensitive);
+		}
+	}
+
 	FSoundWavePCMLoader::FSoundWavePCMLoader()
 	{
 	}
@@ -176,11 +191,7 @@ namespace Audio
 
 		CurrentState = ESoundWavePCMWriterState::Generating;
 
-		FPaths::NormalizeDirectoryName(InPath);
-
-		AbsoluteFilePath = TEXT("/Game/") + InPath + FString("/") + FileName;
-
-		AbsoluteFilePath = AbsoluteFilePath.Replace(TEXT("//"), TEXT("/"), ESearchCase::CaseSensitive);
+		AbsoluteFilePath = SampleBufferIOPrivate::MakeSoundWavePackageName(MoveTemp(InPath), FileName);
 
 		FText InvalidPathReason;
 		bool const bValidPackageName = FPackageName::IsValidLongPackageName(AbsoluteFilePath, false, &InvalidPathReason);
@@ -339,18 +350,7 @@ namespace Audio
 
 		if (GIsEditor && FileName != nullptr)
 		{
-			if (FilePath != nullptr)
-			{
-				AbsoluteFilePath = TEXT("/Game/") + *FilePath + FString("/") + *FileName;
-			}
-			else
-			{
-				AbsoluteFilePath = TEXT("/Game/") + *FileName;
-			}
-
-
-			FPaths::NormalizeDirectoryName(AbsoluteFilePath);
-			AbsoluteFilePath = AbsoluteFilePath.Replace(TEXT("//"), TEXT("/"), ESearchCase::CaseSensitive);
+			AbsoluteFilePath = SampleBufferIOPrivate::MakeSoundWavePackageName(FilePath != nullptr ? *FilePath : FString(), *FileName);
 
 			FText InvalidPathReason;
 			bool const bValidPackageName = FPackageName::IsValidLongPackageName(AbsoluteFilePath, false, &InvalidPathReason);

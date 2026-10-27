@@ -164,8 +164,8 @@ namespace Audio
 		// Returns true on a successful start, false otherwise.
 		ENGINE_API bool BeginGeneratingSoundWaveFromBuffer(const TSampleBuffer<>& InSampleBuffer, USoundWave* InSoundWave = nullptr, TFunction<void(const USoundWave*)> OnSuccess = [](const USoundWave* ResultingWave){});
 
-		// This kicks off an operation to write InSampleBuffer to a USoundWave asset
-		// at the specified file path relative to the project directory.
+		// This kicks off an operation to write InSampleBuffer to a USoundWave asset in InPath,
+		// which is either a long package path (such as /Game/Recordings) or a path relative to the project's Content folder.
 		// This function should only be used in the editor.
 		// If a USoundWave asset already exists 
 		// InSoundWaveTransformationTarget is used to overwrite SoundWave data with its own transformations. (ex. marker data)
@@ -178,6 +178,7 @@ namespace Audio
 
 		// This is a blocking call that will return the SoundWave generated from InSampleBuffer.
 		// Optionally, if you're using the editor, you can also write the resulting soundwave out to the content browser using the FileName and FilePath parameters.
+		// FilePath is either a long package path (such as /Game/Recordings) or a path relative to the project's Content folder.
 		// InSoundWaveTransformationTarget is used to overwrite SoundWave data with its own transformations. (ex. marker data)
 		ENGINE_API USoundWave* SynchronouslyWriteSoundWave(const TSampleBuffer<>& InSampleBuffer, const FString* FileName = nullptr, const FString* FilePath = nullptr, TObjectPtr<USoundWave> InSoundWaveTransformationTarget = nullptr);
 
