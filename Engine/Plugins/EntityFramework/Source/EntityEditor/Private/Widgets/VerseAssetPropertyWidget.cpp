@@ -4,6 +4,7 @@
 
 #include "AccessSpecifier/ClassAccessUtil.h"
 #include "AssetRegistry/AssetData.h"
+#include "Assets/AssetTypes.h"
 #include "AssetThumbnail.h"
 #include "Columns/TedsPropertyNodeColumns.h"
 #include "Containers/Array.h"
@@ -13,6 +14,7 @@
 #include "DataStorage/MapKey.h"
 #include "DataStorage/Scope/EditorDataScope.h"
 #include "Delegates/Delegate.h"
+#include "Delegates/IDelegateInstance.h"
 #include "Editor.h"
 #include "Elements/Columns/TedsTypeInfoColumns.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
@@ -32,13 +34,16 @@
 #include "Internationalization/Text.h"
 #include "IVerseAccessSpecifierProvider.h"
 #include "Layout/Margin.h"
+#include "Layout/Visibility.h"
 #include "Misc/Attribute.h"
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyEditorUtils.h"
 #include "PropertyHandle.h"
 #include "SceneGraphEditorUtil.h"
 #include "ScopedTransaction.h"
+#include "SolarisLoadCompilerModule.h"
 #include "Styling/AppStyle.h"
+#include "Styling/SlateColor.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "TedsAssetDataColumns.h"
 #include "TedsAssetDataHelper.h"
@@ -59,8 +64,11 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtrTemplates.h"
+#include "VerseAssetEditorUtils.h"
 #include "VerseObjectPropertyWidgetBase.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -140,15 +148,21 @@ namespace UE::Editor::DataStorage::Private
 
 		// Reports the current value as its asset row; OutAssetRow is only meaningful for a single value.
 		EValueState GetValueState(RowHandle& OutAssetRow) const;
+		// The value held for each edited object; an unset optional or empty property reads as null.
+		void GetValues(TArray<UObject*>& OutValues) const;
+		// The class every edited object's value shares, or null when a value is missing or the classes differ.
+		const UClass* GetUniformValueClass() const;
 		RowHandle FindValueAssetRow(const UObject* Value) const;
 		// Asset row backing a Verse asset (type or type-instance) row.
 		RowHandle GetAssetRow(RowHandle VerseAssetRow) const;
+		FAssetData GetAssetData(RowHandle AssetRow) const;
 
 		bool CanEdit() const;
 		// Whether the property accepts no value at all.
 		bool IsClearable() const;
 
-		// Instantiates the Verse asset row's class inside each edited object, copying its object when it has one; an invalid row clears.
+		// Instantiates a wrapper for the Verse asset row inside each edited object; an invalid row clears.
+		// A module-level instance is copied from its object.
 		// Works for optionals of Verse assets too, which it sets.
 		bool WriteValue(RowHandle VerseAssetRow);
 
@@ -157,6 +171,9 @@ namespace UE::Editor::DataStorage::Private
 		RowHandle WidgetRow = InvalidRowHandle;
 
 	private:
+		// The class to wrap AssetData in when the picked row is a Verse asset type row.
+		UClass* ChooseWrapperClass(RowHandle VerseAssetRow, const FAssetData& AssetData, bool& bOutCopyMatchingParams) const;
+
 		mutable RelationTypeHandle VerseTypeAssetRelation = InvalidRelationTypeHandle;
 	};
 
@@ -198,9 +215,10 @@ namespace UE::Editor::DataStorage::Private
 		virtual ~SVerseAssetPropertyWidget() override;
 
 	private:
+		using EParamsState = UE::VerseAssetsEditor::EVerseAssetParamsState;
+
 		virtual void Tick(const FGeometry& AllottedGeometry, double InCurrentTime, float InDeltaTime) override;
 
-		FAssetData GetAssetData(RowHandle AssetRow) const;
 		RowHandle GetCurrentAssetRow() const;
 		FAssetData GetCurrentAssetData() const;
 		bool HasCurrentAsset() const;
@@ -217,6 +235,16 @@ namespace UE::Editor::DataStorage::Private
 		bool CanUseSelected() const;
 		FText GetUseSelectedToolTip() const;
 		void OnUseSelected();
+
+		// Recomputes the parameters button from the edited objects' wrappers.
+		void RefreshParamsState();
+		EParamsState ComputeParamsState(FText& OutAssetName) const;
+		EVisibility GetParamsButtonVisibility() const;
+		bool IsParamsButtonEnabled() const;
+		const FSlateBrush* GetParamsButtonImage() const;
+		FText GetParamsButtonToolTip() const;
+		FReply OnParamsButtonClicked();
+		void OnVerseBuildComplete(const TSharedRef<FSolBuildResults>& BuildResults);
 
 		FText GetValueText() const;
 		// Builds the combo button menu.
@@ -235,6 +263,10 @@ namespace UE::Editor::DataStorage::Private
 		TSharedPtr<ITedsWidget> HostWidget;
 		RowHandle ThumbnailWidgetRow = InvalidRowHandle;
 		RowHandle DisplayedAssetRow = InvalidRowHandle;
+		TWeakObjectPtr<const UClass> DisplayedValueClass;
+		EParamsState ParamsState = EParamsState::Unavailable;
+		FText ParamsAssetName;
+		FDelegateHandle VerseBuildCompleteHandle;
 	};
 
 	//
@@ -355,6 +387,44 @@ namespace UE::Editor::DataStorage::Private
 		return State;
 	}
 
+	void SVerseAssetPropertyWidgetBase::GetValues(TArray<UObject*>& OutValues) const
+	{
+		OutValues.Reset();
+		const TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle();
+		const FObjectProperty* Property = PropertyHandle ? GetObjectProperty(*PropertyHandle) : nullptr;
+		if (!Property)
+		{
+			return;
+		}
+		const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(PropertyHandle->GetProperty());
+		OutValues.SetNumZeroed(PropertyHandle->GetNumPerObjectValues());
+		PropertyHandle->EnumerateConstRawData([Property, OptionalProperty, &OutValues](const void* RawData, int32 DataIndex, int32)
+			{
+				const void* ValueData = RawData && OptionalProperty ? OptionalProperty->GetValuePointerForReadIfSet(RawData) : RawData;
+				if (ValueData && OutValues.IsValidIndex(DataIndex))
+				{
+					OutValues[DataIndex] = Property->GetObjectPropertyValue(ValueData);
+				}
+				return true;
+			});
+	}
+
+	const UClass* SVerseAssetPropertyWidgetBase::GetUniformValueClass() const
+	{
+		TArray<UObject*> Values;
+		GetValues(Values);
+		const UClass* CommonClass = nullptr;
+		for (const UObject* Value : Values)
+		{
+			if (!Value || (CommonClass && Value->GetClass() != CommonClass))
+			{
+				return nullptr;
+			}
+			CommonClass = Value->GetClass();
+		}
+		return CommonClass;
+	}
+
 	RowHandle SVerseAssetPropertyWidgetBase::FindValueAssetRow(const UObject* Value) const
 	{
 		static const FName AssetForEditorName = "AssetForEditor";
@@ -386,6 +456,16 @@ namespace UE::Editor::DataStorage::Private
 			}
 		}
 		return InvalidRowHandle;
+	}
+
+	FAssetData SVerseAssetPropertyWidgetBase::GetAssetData(RowHandle AssetRow) const
+	{
+		if (const FAssetDataColumn_Experimental* Column = DataStorage->GetColumn<FAssetDataColumn_Experimental>(AssetRow))
+		{
+			return Column->AssetData;
+		}
+		
+		return FAssetData();
 	}
 
 	bool SVerseAssetPropertyWidgetBase::CanEdit() const
@@ -424,9 +504,10 @@ namespace UE::Editor::DataStorage::Private
 			return true;
 		}
 
-		// Get the asset to use as the instantiation template.
 		UClass* ClassToInstantiate = nullptr;
 		UObject* Template = nullptr;
+		FAssetData AssetData;
+		bool bCopyMatchingParams = false;
 		if (VerseAssetRow != InvalidRowHandle)
 		{
 			if (DataStorage->HasColumns<FTypeInstanceTag>(VerseAssetRow))
@@ -435,9 +516,10 @@ namespace UE::Editor::DataStorage::Private
 				Template = ObjectColumn ? ObjectColumn->Object.Get() : nullptr;
 				ClassToInstantiate = Template ? Template->GetClass() : nullptr;
 			}
-			else if (const FTypedElementClassTypeInfoColumn* ClassColumn = DataStorage->GetColumn<FTypedElementClassTypeInfoColumn>(VerseAssetRow))
+			else
 			{
-				ClassToInstantiate = const_cast<UClass*>(ClassColumn->TypeInfo.Get());
+				AssetData = GetAssetData(GetAssetRow(VerseAssetRow));
+				ClassToInstantiate = AssetData.IsValid() ? ChooseWrapperClass(VerseAssetRow, AssetData, bCopyMatchingParams) : nullptr;
 			}
 			if (!ClassToInstantiate)
 			{
@@ -469,25 +551,46 @@ namespace UE::Editor::DataStorage::Private
 			}
 		}
 
+		// The wrappers being replaced, index-aligned with the outers.
+		TArray<UObject*> PreviousValues;
+		if (bCopyMatchingParams)
+		{
+			GetValues(PreviousValues);
+		}
+
 		FScopedTransaction Transaction(LOCTEXT("SetVerseAsset", "Set Verse Asset"));
 		TArray<FString> PerObjectValues;
 		PerObjectValues.Reserve(OuterObjects.Num());
 		// Keep newly created values alive while property notifications can re-enter editor code.
 		TArray<TStrongObjectPtr<UObject>> NewInstances;
 		NewInstances.Reserve(OuterObjects.Num());
-		for (UObject* Outer : OuterObjects)
+		for (int32 OuterIndex = 0; OuterIndex < OuterObjects.Num(); ++OuterIndex)
 		{
+			UObject* Outer = OuterObjects[OuterIndex];
 			if (!ClassToInstantiate)
 			{
 				PerObjectValues.Add(PropertyEditorUtils::FormatObjectValue(*PropertyHandle, nullptr));
 				continue;
 			}
-			UObject* Instance = NewObject<UObject>(Outer, ClassToInstantiate, NAME_None, RF_Transactional | Outer->GetMaskedFlags(RF_PropagateToSubObjects), Template);
-			NewInstances.Emplace(Instance);
-			if (FOverridableManager::Get().IsEnabled(Instance))
+
+			UObject* Instance = nullptr;
+			if (Template)
 			{
-				FOverridableManager::Get().OverrideAllObjectProperties(Instance);
+				Instance = NewObject<UObject>(Outer, ClassToInstantiate, NAME_None, RF_Transactional | Outer->GetMaskedFlags(RF_PropagateToSubObjects), Template);
+				if (FOverridableManager::Get().IsEnabled(Instance))
+				{
+					FOverridableManager::Get().OverrideAllObjectProperties(Instance);
+				}
 			}
+			else
+			{
+				Instance = UE::VerseAssetsEditor::NewVerseAsset(Outer, ClassToInstantiate, AssetData);
+				if (PreviousValues.IsValidIndex(OuterIndex) && PreviousValues[OuterIndex])
+				{
+					UE::VerseAssetsEditor::CopyMatchingParams(PreviousValues[OuterIndex], Instance);
+				}
+			}
+			NewInstances.Emplace(Instance);
 			PerObjectValues.Add(PropertyEditorUtils::FormatObjectValue(*PropertyHandle, Instance));
 		}
 
@@ -498,6 +601,23 @@ namespace UE::Editor::DataStorage::Private
 			return false;
 		}
 		return true;
+	}
+
+	UClass* SVerseAssetPropertyWidgetBase::ChooseWrapperClass(RowHandle VerseAssetRow, const FAssetData& AssetData, bool& bOutCopyMatchingParams) const
+	{
+		bOutCopyMatchingParams = false;
+		const FTypedElementClassTypeInfoColumn* ClassColumn = DataStorage->GetColumn<FTypedElementClassTypeInfoColumn>(VerseAssetRow);
+		UClass* ReflectedClass = ClassColumn ? const_cast<UClass*>(ClassColumn->TypeInfo.Get()) : nullptr;
+
+		// An interface-typed property can only hold the asset's reflected class.
+		UClass* BaseClass = GetBaseClass();
+		if (!BaseClass || BaseClass->HasAnyClassFlags(CLASS_Interface) || !BaseClass->IsChildOf<verse::asset>())
+		{
+			return ReflectedClass;
+		}
+
+		const TArray<TObjectKey<UClass>> BaseClasses = { BaseClass };
+		return UE::VerseAssetsEditor::ChooseWrapperClassForAssignment(GetUniformValueClass(), BaseClasses, AssetData, bOutCopyMatchingParams);
 	}
 
 	//
@@ -656,11 +776,20 @@ namespace UE::Editor::DataStorage::Private
 				return FText::GetEmpty();
 			}));
 
+		if (ISolarisLoadCompilerModule::IsLoaded())
+		{
+			VerseBuildCompleteHandle = ISolarisLoadCompilerModule::Get().OnBuildComplete().AddSP(this, &SVerseAssetPropertyWidget::OnVerseBuildComplete);
+		}
+
 		RefreshAssetWidgets(GetCurrentAssetRow());
 	}
 
 	SVerseAssetPropertyWidget::~SVerseAssetPropertyWidget()
 	{
+		if (VerseBuildCompleteHandle.IsValid() && ISolarisLoadCompilerModule::IsLoaded())
+		{
+			ISolarisLoadCompilerModule::Get().OnBuildComplete().Remove(VerseBuildCompleteHandle);
+		}
 		ReleaseThumbnailRow();
 	}
 
@@ -669,24 +798,13 @@ namespace UE::Editor::DataStorage::Private
 		SVerseAssetPropertyWidgetBase::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 		if (!UE::IsSavingPackage() && !IsGarbageCollecting())
 		{
+			// Enabling or resetting parameters elsewhere swaps the wrapper class while the asset stays the same.
 			const RowHandle AssetRow = GetCurrentAssetRow();
-			if (AssetRow != DisplayedAssetRow)
+			if (AssetRow != DisplayedAssetRow || GetUniformValueClass() != DisplayedValueClass.Get())
 			{
 				RefreshAssetWidgets(AssetRow);
 			}
 		}
-	}
-
-	FAssetData SVerseAssetPropertyWidget::GetAssetData(RowHandle AssetRow) const
-	{
-		if (DataStorage->IsRowAvailable(AssetRow))
-		{
-			if (const FAssetDataColumn_Experimental* Column = DataStorage->GetColumn<FAssetDataColumn_Experimental>(AssetRow))
-			{
-				return Column->AssetData;
-			}
-		}
-		return FAssetData();
 	}
 
 	RowHandle SVerseAssetPropertyWidget::GetCurrentAssetRow() const
@@ -719,6 +837,8 @@ namespace UE::Editor::DataStorage::Private
 	void SVerseAssetPropertyWidget::RefreshAssetWidgets(RowHandle AssetRow)
 	{
 		DisplayedAssetRow = AssetRow;
+		DisplayedValueClass = GetUniformValueClass();
+		RefreshParamsState();
 		ReleaseThumbnailRow();
 
 		const bool bHasAssetRow = DataStorage->IsRowAvailable(AssetRow);
@@ -816,6 +936,24 @@ namespace UE::Editor::DataStorage::Private
 				PropertyCustomizationHelpers::MakeUseSelectedButton(FSimpleDelegate::CreateSP(this, &SVerseAssetPropertyWidget::OnUseSelected),
 					TAttribute<FText>::CreateSP(this, &SVerseAssetPropertyWidget::GetUseSelectedToolTip),
 					TAttribute<bool>::CreateSP(this, &SVerseAssetPropertyWidget::CanUseSelected))
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				.ContentPadding(0.0f)
+				.IsFocusable(false)
+				.Visibility(this, &SVerseAssetPropertyWidget::GetParamsButtonVisibility)
+				.IsEnabled(this, &SVerseAssetPropertyWidget::IsParamsButtonEnabled)
+				.ToolTipText(this, &SVerseAssetPropertyWidget::GetParamsButtonToolTip)
+				.OnClicked(this, &SVerseAssetPropertyWidget::OnParamsButtonClicked)
+				[
+					SNew(SImage)
+					.Image(this, &SVerseAssetPropertyWidget::GetParamsButtonImage)
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
 			];
 	}
 
@@ -870,6 +1008,129 @@ namespace UE::Editor::DataStorage::Private
 		{
 			WriteValue(VerseAssetRow);
 		}
+	}
+
+	void SVerseAssetPropertyWidget::RefreshParamsState()
+	{
+		ParamsState = ComputeParamsState(ParamsAssetName);
+	}
+
+	SVerseAssetPropertyWidget::EParamsState SVerseAssetPropertyWidget::ComputeParamsState(FText& OutAssetName) const
+	{
+		OutAssetName = FText::GetEmpty();
+		const TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle();
+		if (!PropertyHandle || !CanEdit() || !UE::VerseAssetsEditor::ShouldShowVerseAssetParamsInline(PropertyHandle->GetProperty()))
+		{
+			return EParamsState::Unavailable;
+		}
+
+		// One button can only describe a value every edited object shares.
+		const FAssetData AssetData = GetCurrentAssetData();
+		if (!GetUniformValueClass() || !AssetData.IsValid())
+		{
+			return EParamsState::Unavailable;
+		}
+		OutAssetName = FText::FromName(AssetData.AssetName);
+
+		TArray<UObject*> OuterObjects;
+		PropertyHandle->GetOuterObjects(OuterObjects);
+		UE::VerseAssetsEditor::FVerseAssetSlot Slot;
+		if (OuterObjects.IsEmpty() || !UE::VerseAssetsEditor::FindVerseAssetSlot(OuterObjects[0], PropertyHandle->GetProperty()->GetFName(), Slot))
+		{
+			return EParamsState::Unavailable;
+		}
+
+		UClass* EnablingClass = nullptr;
+		const EParamsState State = UE::VerseAssetsEditor::GetSlotParamsState(Slot, EnablingClass);
+		if (State != EParamsState::CanEnable)
+		{
+			return State;
+		}
+
+		const RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*DataStorage, GetScopeRow(), GetScopeQueryRow());
+		return UE::EntityEditor::AccessSpecifier::CanPickClassFromScope(*DataStorage, ScopeVerseRow, EnablingClass, EVerseAccessVerb::Construct, EAccessResult::Full)
+			? EParamsState::CanEnable
+			: EParamsState::Unavailable;
+	}
+
+	EVisibility SVerseAssetPropertyWidget::GetParamsButtonVisibility() const
+	{
+		return ParamsState == EParamsState::Unavailable ? EVisibility::Collapsed : EVisibility::Visible;
+	}
+
+	bool SVerseAssetPropertyWidget::IsParamsButtonEnabled() const
+	{
+		return ParamsState == EParamsState::CanEnable || ParamsState == EParamsState::Enabled;
+	}
+
+	const FSlateBrush* SVerseAssetPropertyWidget::GetParamsButtonImage() const
+	{
+		switch (ParamsState)
+		{
+		case EParamsState::NeedsCompile:
+			return FAppStyle::Get().GetBrush("Icons.Warning");
+		case EParamsState::Enabled:
+			return FAppStyle::Get().GetBrush("PropertyWindow.DiffersFromDefault");
+		default:
+			return FAppStyle::Get().GetBrush("Icons.Adjust");
+		}
+	}
+
+	FText SVerseAssetPropertyWidget::GetParamsButtonToolTip() const
+	{
+		switch (ParamsState)
+		{
+		case EParamsState::NeedsCompile:
+			return LOCTEXT("ParamsNeedCompileToolTip", "Verse needs to be compiled before the parameters of this asset can be enabled.");
+		case EParamsState::Enabled:
+			return FText::Format(LOCTEXT("ResetParamsToolTip", "Reset parameters. Removes the parameter overrides and returns the slot to a plain reference to {0}."), ParamsAssetName);
+		default:
+			return FText::Format(LOCTEXT("EnableParamsToolTip", "Enable parameters. Makes this slot a per-placement instance of {0} so its parameters can be edited below."), ParamsAssetName);
+		}
+	}
+
+	FReply SVerseAssetPropertyWidget::OnParamsButtonClicked()
+	{
+		const TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle();
+		if (!PropertyHandle || !IsParamsButtonEnabled())
+		{
+			return FReply::Handled();
+		}
+		const bool bEnable = ParamsState == EParamsState::CanEnable;
+
+		// The slot edits notify their owners one by one, so one transaction wraps them for a single undo.
+		const TSharedRef<SWidget> KeepAlive = AsShared();
+		TArray<UObject*> OuterObjects;
+		PropertyHandle->GetOuterObjects(OuterObjects);
+		const FName PropertyName = PropertyHandle->GetProperty()->GetFName();
+		{
+			FScopedTransaction Transaction(bEnable ? LOCTEXT("EnableParams", "Enable parameters") : LOCTEXT("ResetParams", "Reset parameters"));
+			for (UObject* Outer : OuterObjects)
+			{
+				UE::VerseAssetsEditor::FVerseAssetSlot Slot;
+				if (Outer && UE::VerseAssetsEditor::FindVerseAssetSlot(Outer, PropertyName, Slot))
+				{
+					if (bEnable)
+					{
+						UE::VerseAssetsEditor::EnableSlotParams(Slot);
+					}
+					else
+					{
+						UE::VerseAssetsEditor::ResetSlotParams(Slot);
+					}
+				}
+			}
+		}
+
+		// The parameter rows come from the wrapper's class, so they only exist after the children are rebuilt.
+		PropertyHandle->RequestRebuildChildren();
+		RefreshParamsState();
+		return FReply::Handled();
+	}
+
+	void SVerseAssetPropertyWidget::OnVerseBuildComplete(const TSharedRef<FSolBuildResults>& BuildResults)
+	{
+		RefreshParamsState();
 	}
 
 	FText SVerseAssetPropertyWidget::GetValueText() const

@@ -161,6 +161,13 @@ namespace UE::VerseAssetsEditor
 	/** The Verse names of Owner's material-typed properties. */
 	VERSEASSETSEDITOR_API TArray<FName> GetMaterialSlotNames(const UObject* Owner);
 
+	/**
+	 * Whether the details panel inlines the reflected parameters of the Verse asset held by Property, per the
+	 * Verse.UI.ShowVerseAssetParamsInline cvar:  0 never, 1 for properties declared as a material, 2 for every asset type.
+	 * An optional property is judged by the asset property it holds.
+	 */
+	VERSEASSETSEDITOR_API bool ShouldShowVerseAssetParamsInline(const FProperty* Property);
+
 	/** True if the wrapper's class carries editable reflected parameters, i.e. the slot shows inline parameter rows. */
 	VERSEASSETSEDITOR_API bool HasEnabledParams(const verse::asset* Wrapper);
 
@@ -170,6 +177,22 @@ namespace UE::VerseAssetsEditor
 	 * yet (needs a Verse compile).
 	 */
 	VERSEASSETSEDITOR_API UClass* FindParamsEnablingClass(const FVerseAssetSlot& Slot);
+
+	/** What a slot's parameters controls can offer. */
+	enum class EVerseAssetParamsState : uint8
+	{
+		/** The slot's asset carries no parameters, or the slot holds no asset. */
+		Unavailable,
+		/** The asset's reflected class does not exist yet and the next Verse compile generates it. */
+		NeedsCompile,
+		/** EnableSlotParams would switch the slot to the class FindParamsEnablingClass finds. */
+		CanEnable,
+		/** The slot shows inline parameter rows, and ResetSlotParams returns it to a plain reference. */
+		Enabled
+	};
+
+	/** The parameters state of the slot's wrapper. */
+	VERSEASSETSEDITOR_API EVerseAssetParamsState GetSlotParamsState(const FVerseAssetSlot& Slot, UClass*& OutEnablingClass);
 
 	/** Same as the Enable Parameters button.  Returns false without changing anything if FindParamsEnablingClass finds nothing. */
 	VERSEASSETSEDITOR_API bool EnableSlotParams(const FVerseAssetSlot& Slot);

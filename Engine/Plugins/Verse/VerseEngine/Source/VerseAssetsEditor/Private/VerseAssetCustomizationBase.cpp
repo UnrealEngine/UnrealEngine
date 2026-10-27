@@ -33,47 +33,12 @@
 
 namespace VerseAssetCustomizationBasePrivate
 {
-	static int32 GShowVerseAssetParamsInline = 1;
-	static FAutoConsoleVariableRef CVarShowVerseAssetParamsInline(
-		TEXT("Verse.UI.ShowVerseAssetParamsInline"),
-		GShowVerseAssetParamsInline,
-		TEXT("Show verse asset parameters inline in editor details panel\n")
-		TEXT("0 - Disabled\n")
-		TEXT("1 - Enabled for approved types\n")
-		TEXT("2 - Enabled")
-	);
-
 	static bool GShowVerseAssetAccessorParamsInline = true;
 	static FAutoConsoleVariableRef CVarShowVerseAssetAccessorParamsInline(
 		TEXT("Verse.UI.ShowVerseAssetAccessorParamsInline"),
 		GShowVerseAssetAccessorParamsInline,
 		TEXT("Show reflected verse asset parameters (getter/setter backed or plain vars) as inline rows, grouped under Material Parameters, in the editor details panel")
 	);
-
-	static bool ShowVerseAssetParamsInline(const TSharedRef<IPropertyHandle>& PropertyHandle)
-	{
-		if (GShowVerseAssetParamsInline == 2)
-		{
-			return true;
-		}
-		else if (GShowVerseAssetParamsInline == 1)
-		{
-			FProperty* Property = PropertyHandle->GetProperty();
-			if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property))
-			{
-				Property = OptionalProperty->GetValueProperty();
-			}
-
-			if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
-			{
-				if (ObjectProperty->PropertyClass && ObjectProperty->PropertyClass->IsChildOf<verse::material>())
-				{
-					return true;
-				}
-			}
-		}
-		return false;
-	}
 
 	/**
 	 * True if Handle is a reflected material parameter (see GetMaterialParamPublicName), or a category handle with one
@@ -617,7 +582,7 @@ bool FVerseAssetCustomizationBase::TryResolveClipboardAsset(FAssetData& OutAsset
 
 void FVerseAssetCustomizationBase::CustomizeChildren(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils)
 {
-	if (!VerseAssetCustomizationBasePrivate::ShowVerseAssetParamsInline(InPropertyHandle))
+	if (!UE::VerseAssetsEditor::ShouldShowVerseAssetParamsInline(InPropertyHandle->GetProperty()))
 	{
 		return;
 	}

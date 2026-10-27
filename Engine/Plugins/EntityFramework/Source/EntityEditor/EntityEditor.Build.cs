@@ -67,6 +67,7 @@ namespace UnrealBuildTool.Rules
 				"EntityMetaData", // The Entity Metadata viewer tab
 				"EntityStreaming",
 				"VerseAssets",
+				"VerseAssetsEditor",
 				"VerseNative",
 				"VerseColors",
 				"VerseTags",

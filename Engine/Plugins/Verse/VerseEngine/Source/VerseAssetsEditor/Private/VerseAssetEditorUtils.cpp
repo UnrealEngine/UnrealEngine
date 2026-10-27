@@ -7,6 +7,8 @@
 #include "Assets/AssetTypes.h"
 #include "Assets/VerseMaterialReflection.h"
 #include "Colors/VerseColor.h"
+#include "HAL/IConsoleManager.h"
+#include "Interfaces/IPluginManager.h"
 #include "Misc/ScopeExit.h"
 #include "ScopedTransaction.h"
 #include "UObject/Class.h"
@@ -26,6 +28,16 @@ namespace UE::VerseAssetsEditor
 {
 	namespace Private
 	{
+		static int32 GShowVerseAssetParamsInline = 1;
+		static FAutoConsoleVariableRef CVarShowVerseAssetParamsInline(
+			TEXT("Verse.UI.ShowVerseAssetParamsInline"),
+			GShowVerseAssetParamsInline,
+			TEXT("Show verse asset parameters inline in editor details panel\n")
+			TEXT("0 - Disabled\n")
+			TEXT("1 - Enabled for approved types\n")
+			TEXT("2 - Enabled")
+		);
+
 		/**
 		 * The asset a Verse asset class is bound to, read from its class default object.  A reflected class includes
 		 * an asset path, while a base class such as verse::material or verse::texture has none, which is how
@@ -89,6 +101,13 @@ namespace UE::VerseAssetsEditor
 			}
 
 			return ByName;
+		}
+
+		/** Whether AssetPath lives in a mount with a Verse path. */
+		static bool IsInVersePathMount(const FSoftObjectPath& AssetPath)
+		{
+			const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPluginFromPath(AssetPath.GetLongPackageName());
+			return Plugin.IsValid() && !Plugin->GetVersePath().IsEmpty();
 		}
 	}
 
@@ -501,6 +520,21 @@ namespace UE::VerseAssetsEditor
 		return SlotNames;
 	}
 
+	bool ShouldShowVerseAssetParamsInline(const FProperty* Property)
+	{
+		if (Private::GShowVerseAssetParamsInline == 2)
+		{
+			return true;
+		}
+		if (Private::GShowVerseAssetParamsInline != 1)
+		{
+			return false;
+		}
+
+		const FObjectProperty* ObjectProperty = Private::GetVerseAssetObjectProperty(Property);
+		return ObjectProperty && ObjectProperty->PropertyClass->IsChildOf<verse::material>();
+	}
+
 	bool HasEnabledParams(const verse::asset* Wrapper)
 	{
 		return Wrapper && verse::MaterialReflection::VerseAssetClassHasEditableParams(Wrapper->GetClass());
@@ -519,6 +553,33 @@ namespace UE::VerseAssetsEditor
 			&& ReflectedClass != Wrapper->GetClass()
 			&& verse::MaterialReflection::VerseAssetClassHasEditableParams(ReflectedClass);
 		return bOffered ? ReflectedClass : nullptr;
+	}
+
+	EVerseAssetParamsState GetSlotParamsState(const FVerseAssetSlot& Slot, UClass*& OutEnablingClass)
+	{
+		OutEnablingClass = nullptr;
+		verse::asset* Wrapper = Slot.GetWrapper();
+		if (HasEnabledParams(Wrapper))
+		{
+			return EVerseAssetParamsState::Enabled;
+		}
+
+		OutEnablingClass = FindParamsEnablingClass(Slot);
+		if (OutEnablingClass)
+		{
+			return EVerseAssetParamsState::CanEnable;
+		}
+
+		// Only materials reflect parameters, and only mounts with a Verse path are expected to reflect at all.
+		if (Wrapper == nullptr || !Wrapper->IsA<verse::material>())
+		{
+			return EVerseAssetParamsState::Unavailable;
+		}
+		const FSoftObjectPath AssetPath = Wrapper->GetSoftObjectPtr().ToSoftObjectPath();
+		const bool bAwaitsCompile = !AssetPath.IsNull()
+			&& FindReflectedVerseAssetClass(Slot.BaseClasses, AssetPath) == nullptr
+			&& Private::IsInVersePathMount(AssetPath);
+		return bAwaitsCompile ? EVerseAssetParamsState::NeedsCompile : EVerseAssetParamsState::Unavailable;
 	}
 
 	bool EnableSlotParams(const FVerseAssetSlot& Slot)
