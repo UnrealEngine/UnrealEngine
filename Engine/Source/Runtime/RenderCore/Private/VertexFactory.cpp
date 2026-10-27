@@ -151,28 +151,14 @@ FVertexFactoryType::FVertexFactoryType(
 	checkf(!GAllowLateShaderRegistration || !GetVFTypeMap().Contains(HashedName), TEXT("Two vertex factory types with the same name %s found!"), InName);
 
 	// Add this vertex factory type to the global list.
-	auto Publish = [this]()
-	{
-		GlobalListLink.LinkHead(GetTypeList()); 
-		GetVFTypeMap().Add(HashedName, this);
-
-		if (IsUsedWithMaterials())
-		{
-			TArray<FVertexFactoryType*>& SortedTypes = GetSortedMaterialVertexFactoryTypes();
-			const int32 SortedIndex = Algo::LowerBoundBy(SortedTypes, HashedName, [](const FVertexFactoryType* InType) { return InType->GetHashedName(); });
-			SortedTypes.Insert(this, SortedIndex);
-		}
-
-		++NumVertexFactories;
-	};
 #if WITH_EDITOR
 	if (UE::LateShaderRegistration::Private::ShouldStageLateTypes())
 	{
-		UE::LateShaderRegistration::Private::StageLateType(this, MoveTemp(Publish));
+		UE::LateShaderRegistration::Private::StageLateType(this, [this]() { AddToTypeLists(); });
 		return;
 	}
 #endif
-	Publish();
+	AddToTypeLists();
 }
 
 FVertexFactoryType::~FVertexFactoryType()
@@ -183,6 +169,26 @@ FVertexFactoryType::~FVertexFactoryType()
 		return;
 	}
 #endif
+	RemoveFromTypeLists();
+}
+
+void FVertexFactoryType::AddToTypeLists()
+{
+	GlobalListLink.LinkHead(GetTypeList());
+	GetVFTypeMap().Add(HashedName, this);
+
+	if (IsUsedWithMaterials())
+	{
+		TArray<FVertexFactoryType*>& SortedTypes = GetSortedMaterialVertexFactoryTypes();
+		const int32 SortedIndex = Algo::LowerBoundBy(SortedTypes, HashedName, [](const FVertexFactoryType* InType) { return InType->GetHashedName(); });
+		SortedTypes.Insert(this, SortedIndex);
+	}
+
+	++NumVertexFactories;
+}
+
+void FVertexFactoryType::RemoveFromTypeLists()
+{
 	GlobalListLink.Unlink();
 	verify(GetVFTypeMap().Remove(HashedName) == 1);
 
@@ -197,6 +203,15 @@ FVertexFactoryType::~FVertexFactoryType()
 	check(NumVertexFactories > 0u);
 	--NumVertexFactories;
 }
+
+#if WITH_EDITOR
+void FLateShaderRegistrationAccess::Restage(FVertexFactoryType* Type)
+{
+	check(IsInGameThread());
+	Type->RemoveFromTypeLists();
+	UE::LateShaderRegistration::Private::StageLateType(Type, [Type]() { Type->AddToTypeLists(); });
+}
+#endif // WITH_EDITOR
 
 bool FVertexFactoryType::CheckManualVertexFetchSupport(ERHIFeatureLevel::Type InFeatureLevel)
 {

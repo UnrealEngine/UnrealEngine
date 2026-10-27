@@ -27,4 +27,15 @@ namespace UE::LateShaderRegistration::Private
 	bool UnstageLateType(const FVertexFactoryType* Type);
 	bool UnstageLateType(const FShaderPipelineType* Type);
 }
+
+/**
+ * Takes a published type back out of the type lists, name maps and sorted arrays and stages it as a late type, to be
+ * published again by ProcessLateShaderRegistrations. Defined next to each type's registration. Game thread only.
+ */
+struct FLateShaderRegistrationAccess
+{
+	static void Restage(FShaderType* Type);
+	static void Restage(FVertexFactoryType* Type);
+	static void Restage(FShaderPipelineType* Type);
+};
 #endif // WITH_EDITOR

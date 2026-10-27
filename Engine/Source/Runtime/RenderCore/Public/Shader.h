@@ -1834,7 +1834,12 @@ private:
 
 	TLinkedList<FShaderType*> GlobalListLink;
 
+	/** Adds this type to, or removes it from, the type list, the name map and its sorted array. */
+	void AddToTypeLists();
+	void RemoveFromTypeLists();
+
 	friend void RENDERCORE_API DumpShaderStats( EShaderPlatform Platform, EShaderFrequency Frequency );
+	friend struct FLateShaderRegistrationAccess;
 
 #if WITH_EDITOR
 protected:
@@ -2259,6 +2264,13 @@ protected:
 	bool bShouldOptimizeUnusedOutputs;
 
 	static RENDERCORE_API bool bInitialized;
+
+private:
+	/** Adds this type to, or removes it from, the type list, the name map and its sorted array. */
+	void AddToTypeLists();
+	void RemoveFromTypeLists();
+
+	friend struct FLateShaderRegistrationAccess;
 };
 
 #if !UE_BUILD_DOCS

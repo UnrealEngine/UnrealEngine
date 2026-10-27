@@ -588,6 +588,8 @@ FShaderHashCache GShaderHashCache;
 
 /** Global map of virtual file path to physical file paths */
 static TMap<FString, FString> GShaderSourceDirectoryMappings;
+/** Changes whenever GShaderSourceDirectoryMappings does. */
+static uint32 GShaderSourceDirectoryMappingsRevision = 0;
 static TArray<FString> GShaderSourceSharedVirtualDirectories = { TEXT("/Engine/Shared/") };
 
 static TAutoConsoleVariable<int32> CVarForceDebugViewModes(
@@ -3879,6 +3881,11 @@ namespace UE::LateShaderRegistration::Private
 			return true;
 		}
 
+		void MarkAllSeen()
+		{
+			NumSeen = Types.Num();
+		}
+
 		TArray<RegisteredType*> TakeUnseen()
 		{
 			TArray<RegisteredType*> Unseen(Types.GetData() + NumSeen, Types.Num() - NumSeen);
@@ -3929,6 +3936,25 @@ namespace UE::LateShaderRegistration::Private
 	// When the types now staged for their source first waited, and whether that wait has been reported.
 	double DeferredSinceSeconds = 0.0;
 	bool bReportedStaleDeferral = false;
+
+	// Types StageUnmappedTypes took out of the type lists. Their module may never start, so their wait is not reported.
+	TSet<const void*> StagedAtInitialization;
+
+	// A destroyed type's address can be reused by a later late type.
+	void ForgetStagedAtInitialization(const void* Type)
+	{
+		StagedAtInitialization.Remove(Type);
+	}
+
+	bool IsWaitingLateType(const void* Type)
+	{
+		return !StagedAtInitialization.Contains(Type);
+	}
+
+	// HasPendingLateShaderRegistrations runs every frame, and checking a staged type's directory walks its path, so the
+	// answer is kept until a directory is mapped or the staged types change.
+	uint32 StagedTypeMappedRevision = MAX_uint32;
+	bool bStagedTypeMapped = false;
 
 	// Fixed size, so readers on other threads never see them move.
 	const FShaderType* LateShaderTypes[8192];
@@ -3981,19 +4007,37 @@ namespace UE::LateShaderRegistration::Private
 		GetStagedLateTypes().PipelineTypes.Add(Type, MoveTemp(Publish));
 	}
 
+	// Defined with StagedAtInitialization below.
+	void ForgetStagedAtInitialization(const void* Type);
+
 	bool UnstageLateType(const FShaderType* Type)
 	{
-		return GAllowLateShaderRegistration && GetStagedLateTypes().ShaderTypes.Remove(Type);
+		if (GAllowLateShaderRegistration && GetStagedLateTypes().ShaderTypes.Remove(Type))
+		{
+			ForgetStagedAtInitialization(Type);
+			return true;
+		}
+		return false;
 	}
 
 	bool UnstageLateType(const FVertexFactoryType* Type)
 	{
-		return GAllowLateShaderRegistration && GetStagedLateTypes().FactoryTypes.Remove(Type);
+		if (GAllowLateShaderRegistration && GetStagedLateTypes().FactoryTypes.Remove(Type))
+		{
+			ForgetStagedAtInitialization(Type);
+			return true;
+		}
+		return false;
 	}
 
 	bool UnstageLateType(const FShaderPipelineType* Type)
 	{
-		return GAllowLateShaderRegistration && GetStagedLateTypes().PipelineTypes.Remove(Type);
+		if (GAllowLateShaderRegistration && GetStagedLateTypes().PipelineTypes.Remove(Type))
+		{
+			ForgetStagedAtInitialization(Type);
+			return true;
+		}
+		return false;
 	}
 
 	// GetShaderSourceFilePath without its error for unmapped paths.
@@ -4167,6 +4211,75 @@ namespace UE::LateShaderRegistration::Private
 		return !ModulesToStart.IsEmpty();
 	}
 
+	// Types registered before initialization whose source directory is not mapped belong to modules that haven't started:
+	// a monolithic build registers every linked module's types at startup, and a modular one loads binaries as link
+	// dependencies. They are staged like late types until their module maps the directory, rather than every such module
+	// being started for shaders nothing may use.
+	void StageUnmappedTypes()
+	{
+		TArray<FShaderType*> ShaderTypes;
+		for (TLinkedList<FShaderType*>::TIterator It(FShaderType::GetTypeList()); It; It.Next())
+		{
+			if (!IsVirtualShaderPathMapped(It->GetShaderFilename()))
+			{
+				ShaderTypes.Add(*It);
+			}
+		}
+		TArray<FVertexFactoryType*> FactoryTypes;
+		for (TLinkedList<FVertexFactoryType*>::TIterator It(FVertexFactoryType::GetTypeList()); It; It.Next())
+		{
+			if (!IsVirtualShaderPathMapped(It->GetShaderFilename()))
+			{
+				FactoryTypes.Add(*It);
+			}
+		}
+		if (ShaderTypes.IsEmpty() && FactoryTypes.IsEmpty())
+		{
+			return;
+		}
+
+		for (FShaderType* Type : ShaderTypes)
+		{
+			FLateShaderRegistrationAccess::Restage(Type);
+			StagedAtInitialization.Add(Type);
+		}
+		for (FVertexFactoryType* Factory : FactoryTypes)
+		{
+			FLateShaderRegistrationAccess::Restage(Factory);
+			StagedAtInitialization.Add(Factory);
+		}
+
+		// ProcessLateShaderRegistrations starts the owning modules of types it hasn't seen; these wait for theirs.
+		FStagedLateTypes& Staged = GetStagedLateTypes();
+		Staged.ShaderTypes.MarkAllSeen();
+		Staged.FactoryTypes.MarkAllSeen();
+
+		UE_LOGF(LogInit, Display, "Late shader registration: %d shader types and %d vertex factory types registered before initialization are staged until their source directories are mapped (%ls)",
+			ShaderTypes.Num(), FactoryTypes.Num(), ShaderTypes.Num() > 0 ? ShaderTypes[0]->GetShaderFilename() : FactoryTypes[0]->GetShaderFilename());
+	}
+
+	// After FShaderPipelineType::Initialize, so these pipelines were validated with the rest: a pipeline waits for its
+	// stages that StageUnmappedTypes took out.
+	void StagePipelinesWithStagedStages()
+	{
+		FStagedLateTypes& Staged = GetStagedLateTypes();
+		TArray<FShaderPipelineType*> PipelineTypes;
+		for (TLinkedList<FShaderPipelineType*>::TIterator It(FShaderPipelineType::GetTypeList()); It; It.Next())
+		{
+			if (Algo::AnyOf(It->GetStages(), [&Staged](const FShaderType* Stage) { return Staged.ShaderTypes.Contains(Stage); }))
+			{
+				PipelineTypes.Add(*It);
+			}
+		}
+		for (FShaderPipelineType* Pipeline : PipelineTypes)
+		{
+			FLateShaderRegistrationAccess::Restage(Pipeline);
+			StagedAtInitialization.Add(Pipeline);
+		}
+		Staged.PipelineTypes.MarkAllSeen();
+		UE_CLOGF(!PipelineTypes.IsEmpty(), LogInit, Display, "Late shader registration: %d pipeline types are staged until those stages are published", PipelineTypes.Num());
+	}
+
 	// A struct registered late is visible to types registered with or after it: types already using a file were compiled
 	// without it, so their entries only gain it for the types that use the file now.
 	void ExtendShaderFileToUniformBufferMap(TConstArrayView<FShaderType*> NewShaderTypes, TConstArrayView<FVertexFactoryType*> NewFactoryTypes, TConstArrayView<FShaderParametersMetadata*> NewStructs)
@@ -4245,28 +4358,11 @@ void InitializeShaderTypes()
 	using namespace UE::LateShaderRegistration::Private;
 	if (GAllowLateShaderRegistration)
 	{
-		// Registrations that arrived since the pre-RHI commit, including from the modules started here.
-		for (int32 Pass = 0; Pass < 8; ++Pass)
-		{
-			FShaderParametersMetadataRegistration::CommitAll();
-			FShaderParametersMetadata::InitializeAllUniformBufferStructs();
-			FShaderTypeRegistration::CommitAll();
-			TArray<FShaderType*> AllTypes;
-			for (TLinkedList<FShaderType*>::TIterator It(FShaderType::GetTypeList()); It; It.Next())
-			{
-				AllTypes.Add(*It);
-			}
-			TArray<FVertexFactoryType*> AllFactories;
-			for (TLinkedList<FVertexFactoryType*>::TIterator It(FVertexFactoryType::GetTypeList()); It; It.Next())
-			{
-				AllFactories.Add(*It);
-			}
-			const bool bStartedModules = StartOwningModulesOfUnmappedTypes(AllTypes, AllFactories);
-			if (!bStartedModules && FShaderTypeRegistration::GetInstances().Num() == 0 && FShaderParametersMetadataRegistration::GetInstances().Num() == 0)
-			{
-				break;
-			}
-		}
+		// Registrations that arrived since the pre-RHI commit.
+		FShaderParametersMetadataRegistration::CommitAll();
+		FShaderParametersMetadata::InitializeAllUniformBufferStructs();
+		FShaderTypeRegistration::CommitAll();
+		StageUnmappedTypes();
 	}
 #endif // WITH_EDITOR
 
@@ -4285,6 +4381,7 @@ void InitializeShaderTypes()
 #if WITH_EDITOR
 	if (GAllowLateShaderRegistration)
 	{
+		StagePipelinesWithStagedStages();
 		KeptShaderFileToUniformBufferVariables = MoveTemp(ShaderFileToUniformBufferVariables);
 		for (TLinkedList<FShaderParametersMetadata*>::TIterator It(FShaderParametersMetadata::GetStructList()); It; It.Next())
 		{
@@ -4337,8 +4434,13 @@ bool HasPendingLateShaderRegistrations()
 	{
 		return true;
 	}
-	return Algo::AnyOf(Staged.ShaderTypes.Types, [](const FShaderType* Type) { return IsVirtualShaderPathMapped(Type->GetShaderFilename()); })
-		|| Algo::AnyOf(Staged.FactoryTypes.Types, [](const FVertexFactoryType* Type) { return IsVirtualShaderPathMapped(Type->GetShaderFilename()); });
+	if (StagedTypeMappedRevision != GShaderSourceDirectoryMappingsRevision)
+	{
+		StagedTypeMappedRevision = GShaderSourceDirectoryMappingsRevision;
+		bStagedTypeMapped = Algo::AnyOf(Staged.ShaderTypes.Types, [](const FShaderType* Type) { return IsVirtualShaderPathMapped(Type->GetShaderFilename()); })
+			|| Algo::AnyOf(Staged.FactoryTypes.Types, [](const FVertexFactoryType* Type) { return IsVirtualShaderPathMapped(Type->GetShaderFilename()); });
+	}
+	return bStagedTypeMapped;
 }
 
 void ReportStaleDeferredLateShaderTypes(double AfterSeconds)
@@ -4351,16 +4453,26 @@ void ReportStaleDeferredLateShaderTypes(double AfterSeconds)
 	bReportedStaleDeferral = true;
 	const FStagedLateTypes& Staged = GetStagedLateTypes();
 	FString Names;
+	int32 NumShaderTypes = 0;
+	int32 NumFactoryTypes = 0;
 	for (const FShaderType* Type : Staged.ShaderTypes.Types)
 	{
-		Names += FString::Printf(TEXT(" %s (%s)"), Type->GetName(), Type->GetShaderFilename());
+		if (IsWaitingLateType(Type))
+		{
+			Names += FString::Printf(TEXT(" %s (%s)"), Type->GetName(), Type->GetShaderFilename());
+			++NumShaderTypes;
+		}
 	}
 	for (const FVertexFactoryType* Factory : Staged.FactoryTypes.Types)
 	{
-		Names += FString::Printf(TEXT(" %s (%s)"), Factory->GetName(), Factory->GetShaderFilename());
+		if (IsWaitingLateType(Factory))
+		{
+			Names += FString::Printf(TEXT(" %s (%s)"), Factory->GetName(), Factory->GetShaderFilename());
+			++NumFactoryTypes;
+		}
 	}
 	UE_LOGF(LogInit, Warning, "Late shader registration: %d shader type(s) and %d vertex factory type(s) have waited %.0f s for their source directory to be mapped and cannot be compiled until it is; using one before then fails. Other late shaders are not held back. Types:%ls",
-		Staged.ShaderTypes.Types.Num(), Staged.FactoryTypes.Types.Num(), FPlatformTime::Seconds() - DeferredSinceSeconds, *Names);
+		NumShaderTypes, NumFactoryTypes, FPlatformTime::Seconds() - DeferredSinceSeconds, *Names);
 }
 
 void ProcessLateShaderRegistrations(TArray<FShaderType*>& OutNewShaderTypes, TArray<FVertexFactoryType*>& OutNewFactoryTypes, TArray<const FShaderPipelineType*>& OutNewPipelineTypes, FName LoadingModuleName)
@@ -4396,7 +4508,7 @@ void ProcessLateShaderRegistrations(TArray<FShaderType*>& OutNewShaderTypes, TAr
 			break;
 		}
 	}
-	const TArray<FShaderPipelineType*> NewPipelineTypes = Staged.PipelineTypes.TakeUnseen();
+	Staged.PipelineTypes.MarkAllSeen();
 	TArray<FShaderParametersMetadata*> NewStructs;
 	for (TLinkedList<FShaderParametersMetadata*>::TIterator It(FShaderParametersMetadata::GetStructList()); It; It.Next())
 	{
@@ -4407,26 +4519,6 @@ void ProcessLateShaderRegistrations(TArray<FShaderType*>& OutNewShaderTypes, TAr
 	}
 	KnownStructs.Append(NewStructs);
 	NumNamedStructsSeen = FShaderParametersMetadata::GetNameStructMap().Num();
-
-	int32 NumPinned = 0;
-	for (const FShaderType* Type : NewShaderTypes)
-	{
-		NumPinned += PinOwningBinary(Type) ? 1 : 0;
-	}
-	for (const FVertexFactoryType* Factory : NewFactoryTypes)
-	{
-		NumPinned += PinOwningBinary(Factory) ? 1 : 0;
-	}
-	for (const FShaderPipelineType* Pipeline : NewPipelineTypes)
-	{
-		NumPinned += PinOwningBinary(Pipeline) ? 1 : 0;
-	}
-	for (const FShaderParametersMetadata* Struct : NewStructs)
-	{
-		NumPinned += PinOwningBinary(Struct) ? 1 : 0;
-	}
-	UE_CLOGF(NumPinned > 0, LogInit, Display, "Late shader registration: pinned %d module binar%ls that registered shader data, so unloading cannot free types the shader maps point at",
-		NumPinned, NumPinned == 1 ? TEXT("y") : TEXT("ies"));
 
 	// RHI contexts sized their static uniform buffer arrays when created, from the reserved slot count.
 	const FUniformBufferStaticSlotRegistry& SlotRegistry = FUniformBufferStaticSlotRegistry::Get();
@@ -4471,18 +4563,45 @@ void ProcessLateShaderRegistrations(TArray<FShaderType*>& OutNewShaderTypes, TAr
 	for (const FShaderType* Type : OutNewShaderTypes)
 	{
 		AddLateType(LateShaderTypes, NumLateShaderTypes, Type);
+		StagedAtInitialization.Remove(Type);
 	}
 	for (const FVertexFactoryType* Factory : OutNewFactoryTypes)
 	{
 		AddLateType(LateFactoryTypes, NumLateFactoryTypes, Factory);
+		StagedAtInitialization.Remove(Factory);
 	}
 	for (const FShaderPipelineType* Pipeline : PublishedPipelineTypes)
 	{
 		AddLateType(LatePipelineTypes, NumLatePipelineTypes, Pipeline);
+		StagedAtInitialization.Remove(Pipeline);
 	}
 	OutNewPipelineTypes.Append(PublishedPipelineTypes);
+	StagedTypeMappedRevision = MAX_uint32;
 
-	if (Staged.ShaderTypes.Types.IsEmpty() && Staged.FactoryTypes.Types.IsEmpty())
+	// When published rather than when first seen: types staged at initialization are marked seen without being pinned.
+	int32 NumPinned = 0;
+	for (const FShaderType* Type : OutNewShaderTypes)
+	{
+		NumPinned += PinOwningBinary(Type) ? 1 : 0;
+	}
+	for (const FVertexFactoryType* Factory : OutNewFactoryTypes)
+	{
+		NumPinned += PinOwningBinary(Factory) ? 1 : 0;
+	}
+	for (const FShaderPipelineType* Pipeline : PublishedPipelineTypes)
+	{
+		NumPinned += PinOwningBinary(Pipeline) ? 1 : 0;
+	}
+	for (const FShaderParametersMetadata* Struct : NewStructs)
+	{
+		NumPinned += PinOwningBinary(Struct) ? 1 : 0;
+	}
+	UE_CLOGF(NumPinned > 0, LogInit, Display, "Late shader registration: pinned %d module binar%ls that registered shader data, so unloading cannot free types the shader maps point at",
+		NumPinned, NumPinned == 1 ? TEXT("y") : TEXT("ies"));
+
+	const TArray<FShaderType*> WaitingShaderTypes = Staged.ShaderTypes.Types.FilterByPredicate(IsWaitingLateType);
+	const TArray<FVertexFactoryType*> WaitingFactoryTypes = Staged.FactoryTypes.Types.FilterByPredicate(IsWaitingLateType);
+	if (WaitingShaderTypes.IsEmpty() && WaitingFactoryTypes.IsEmpty())
 	{
 		DeferredSinceSeconds = 0.0;
 		bReportedStaleDeferral = false;
@@ -4498,8 +4617,8 @@ void ProcessLateShaderRegistrations(TArray<FShaderType*>& OutNewShaderTypes, TAr
 			bReportedStaleDeferral = false;
 		}
 		UE_LOGF(LogInit, Display, "Late shader registration: deferring %d shader types and %d vertex factory types until their source directories are mapped (%ls)",
-			Staged.ShaderTypes.Types.Num(), Staged.FactoryTypes.Types.Num(),
-			Staged.ShaderTypes.Types.Num() > 0 ? Staged.ShaderTypes.Types[0]->GetShaderFilename() : Staged.FactoryTypes.Types[0]->GetShaderFilename());
+			WaitingShaderTypes.Num(), WaitingFactoryTypes.Num(),
+			WaitingShaderTypes.Num() > 0 ? WaitingShaderTypes[0]->GetShaderFilename() : WaitingFactoryTypes[0]->GetShaderFilename());
 	}
 
 	UE_CLOGF(OutNewShaderTypes.Num() > 0 || OutNewFactoryTypes.Num() > 0 || NewStructs.Num() > 0, LogInit, Display,
@@ -5036,6 +5155,7 @@ const TMap<FString, FString>& AllShaderSourceDirectoryMappings()
 void ResetAllShaderSourceDirectoryMappings()
 {
 	GShaderSourceDirectoryMappings.Reset();
+	++GShaderSourceDirectoryMappingsRevision;
 }
 
 void AddShaderSourceDirectoryMapping(const FString& VirtualShaderDirectory, const FString& RealShaderDirectory)
@@ -5075,6 +5195,7 @@ void AddShaderSourceDirectoryMapping(const FString& VirtualShaderDirectory, cons
 	UE_LOGF(LogShaders, Log, "Mapping virtual shader directory %ls to %ls",
 		*VirtualShaderDirectory, *RealShaderDirectory);
 	GShaderSourceDirectoryMappings.Add(VirtualShaderDirectory, RealShaderDirectory);
+	++GShaderSourceDirectoryMappingsRevision;
 }
 
 void AddShaderSourceSharedVirtualDirectory(const FString& VirtualShaderDirectory)

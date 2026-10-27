@@ -287,23 +287,14 @@ FShaderType::FShaderType(
 	checkf(!GAllowLateShaderRegistration || !GetNameToTypeMap().Contains(HashedName), TEXT("Two shader types with the same name %s found!"), InName);
 
 	// register this shader type
-	auto Publish = [this]()
-	{
-		GlobalListLink.LinkHead(GetTypeList());
-		GetNameToTypeMap().Add(HashedName, this);
-
-		TArray<FShaderType*>& SortedTypes = GetSortedShaderTypes(ShaderTypeForDynamicCast);
-		const int32 SortedIndex = Algo::LowerBoundBy(SortedTypes, HashedName, [](const FShaderType* InType) { return InType->GetHashedName(); });
-		SortedTypes.Insert(this, SortedIndex);
-	};
 #if WITH_EDITOR
 	if (UE::LateShaderRegistration::Private::ShouldStageLateTypes())
 	{
-		UE::LateShaderRegistration::Private::StageLateType(this, MoveTemp(Publish));
+		UE::LateShaderRegistration::Private::StageLateType(this, [this]() { AddToTypeLists(); });
 		return;
 	}
 #endif
-	Publish();
+	AddToTypeLists();
 }
 
 FShaderType::~FShaderType()
@@ -314,6 +305,21 @@ FShaderType::~FShaderType()
 		return;
 	}
 #endif
+	RemoveFromTypeLists();
+}
+
+void FShaderType::AddToTypeLists()
+{
+	GlobalListLink.LinkHead(GetTypeList());
+	GetNameToTypeMap().Add(HashedName, this);
+
+	TArray<FShaderType*>& SortedTypes = GetSortedShaderTypes(ShaderTypeForDynamicCast);
+	const int32 SortedIndex = Algo::LowerBoundBy(SortedTypes, HashedName, [](const FShaderType* InType) { return InType->GetHashedName(); });
+	SortedTypes.Insert(this, SortedIndex);
+}
+
+void FShaderType::RemoveFromTypeLists()
+{
 	GlobalListLink.Unlink();
 	GetNameToTypeMap().Remove(HashedName);
 
@@ -322,6 +328,22 @@ FShaderType::~FShaderType()
 	check(SortedIndex != INDEX_NONE);
 	SortedTypes.RemoveAt(SortedIndex);
 }
+
+#if WITH_EDITOR
+void FLateShaderRegistrationAccess::Restage(FShaderType* Type)
+{
+	check(IsInGameThread());
+	Type->RemoveFromTypeLists();
+	UE::LateShaderRegistration::Private::StageLateType(Type, [Type]() { Type->AddToTypeLists(); });
+}
+
+void FLateShaderRegistrationAccess::Restage(FShaderPipelineType* Type)
+{
+	check(IsInGameThread());
+	Type->RemoveFromTypeLists();
+	UE::LateShaderRegistration::Private::StageLateType(Type, [Type]() { Type->AddToTypeLists(); });
+}
+#endif // WITH_EDITOR
 
 bool FShaderTypeRegistration::bShaderTypesInitialized = false;
 static TArray<const FShaderTypeRegistration*>* GShaderTypeRegistrationInstances = nullptr;
@@ -1137,23 +1159,14 @@ FShaderPipelineType::FShaderPipelineType(
 		checkf(!AllStages[Frequency] || AllStages[Frequency]->GetFrequency() == EShaderFrequency(Frequency), TEXT("Pipeline %s: stage %s has the wrong frequency."), Name, AllStages[Frequency]->GetName());
 	}
 
-	auto Publish = [this]()
-	{
-		GlobalListLink.LinkHead(GetTypeList());
-		GetNameToTypeMap().Add(HashedName, this);
-
-		TArray<FShaderPipelineType*>& SortedTypes = GetSortedShaderPipelineTypes(AllStages[HasMeshShader() ? SF_Mesh : SF_Vertex]->GetTypeForDynamicCast());
-		const int32 SortedIndex = Algo::LowerBoundBy(SortedTypes, HashedName, [](const FShaderPipelineType* InType) { return InType->GetHashedName(); });
-		SortedTypes.Insert(this, SortedIndex);
-	};
 #if WITH_EDITOR
 	if (UE::LateShaderRegistration::Private::ShouldStageLateTypes())
 	{
-		UE::LateShaderRegistration::Private::StageLateType(this, MoveTemp(Publish));
+		UE::LateShaderRegistration::Private::StageLateType(this, [this]() { AddToTypeLists(); });
 		return;
 	}
 #endif
-	Publish();
+	AddToTypeLists();
 }
 
 FShaderPipelineType::~FShaderPipelineType()
@@ -1164,6 +1177,21 @@ FShaderPipelineType::~FShaderPipelineType()
 		return;
 	}
 #endif
+	RemoveFromTypeLists();
+}
+
+void FShaderPipelineType::AddToTypeLists()
+{
+	GlobalListLink.LinkHead(GetTypeList());
+	GetNameToTypeMap().Add(HashedName, this);
+
+	TArray<FShaderPipelineType*>& SortedTypes = GetSortedShaderPipelineTypes(AllStages[HasMeshShader() ? SF_Mesh : SF_Vertex]->GetTypeForDynamicCast());
+	const int32 SortedIndex = Algo::LowerBoundBy(SortedTypes, HashedName, [](const FShaderPipelineType* InType) { return InType->GetHashedName(); });
+	SortedTypes.Insert(this, SortedIndex);
+}
+
+void FShaderPipelineType::RemoveFromTypeLists()
+{
 	GetNameToTypeMap().Remove(HashedName);
 	GlobalListLink.Unlink();
 
