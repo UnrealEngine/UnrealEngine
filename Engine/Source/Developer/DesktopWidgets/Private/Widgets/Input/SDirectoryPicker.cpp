@@ -17,6 +17,7 @@ void SDirectoryPicker::Construct( const FArguments& InArgs )
 	Directory = InArgs._Directory;
 	File = InArgs._File;
 	Message = InArgs._Message;
+	bFormatForPlatform = InArgs._FormatForPlatform;
 
 	TSharedPtr<SButton> OpenButton;
 	ChildSlot
@@ -71,7 +72,10 @@ FString SDirectoryPicker::GetFilePath() const
 FText SDirectoryPicker::GetFilePathText() const
 {
 	FString FilePath = GetFilePath();
-	FPaths::MakePlatformFilename(FilePath);
+	if (bFormatForPlatform)
+	{
+		FPaths::MakePlatformFilename(FilePath);
+	}
 	return FText::AsCultureInvariant(MoveTemp(FilePath));
 }
 

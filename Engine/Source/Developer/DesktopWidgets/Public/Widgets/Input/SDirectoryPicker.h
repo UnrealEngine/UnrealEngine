@@ -21,12 +21,14 @@ public:
 	DECLARE_DELEGATE_OneParam(FOnDirectoryChanged, const FString& /*Directory*/);
 
 	SLATE_BEGIN_ARGS(SDirectoryPicker)
-		 : _IsEnabled(true)
+		: _FormatForPlatform(true)
+		, _IsEnabled(true)
 
 		{}
 		SLATE_ARGUMENT(FString, Directory)
 		SLATE_ARGUMENT(FString, File)
 		SLATE_ARGUMENT(FText, Message)
+		SLATE_ARGUMENT(bool, FormatForPlatform)
 		SLATE_ATTRIBUTE(bool, IsEnabled)
 
 		/** Called when a path has been picked or modified. */
@@ -62,6 +64,7 @@ private:
 	FString File;
 	FString Directory;
 	FText Message;
+	bool bFormatForPlatform = true;
 
 	/** Holds a delegate that is executed when a file was picked. */
 	FOnDirectoryChanged OnDirectoryChanged;

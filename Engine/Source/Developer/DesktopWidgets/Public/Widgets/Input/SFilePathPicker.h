@@ -38,6 +38,7 @@ public:
 		, _Font()
 		, _IsReadOnly(false)
 		, _DialogReturnsFullPath(false)
+		, _FormatForPlatform(true)
 	{ }
 
 		/** Browse button image resource. */
@@ -69,6 +70,9 @@ public:
 
 		/** Whether the path returned by the dialog should be converted from relative to full */
 		SLATE_ATTRIBUTE(bool, DialogReturnsFullPath)
+
+		/** Whether the path displayed to the user should be formatted for the platform */
+		SLATE_ATTRIBUTE(bool, FormatForPlatform)
 
 		/** Called when a file path has been picked. */
 		SLATE_EVENT(FOnPathPicked, OnPathPicked)
@@ -115,6 +119,9 @@ private:
 
 	/** Holds the option for the dialog to return full path instead of relative. */
 	TAttribute<bool> DialogReturnsFullPath;
+
+	/** Holds the option for whether the path displayed to the user should be formatted for the platform */
+	TAttribute<bool> FormatForPlatform;
 
 private:
 

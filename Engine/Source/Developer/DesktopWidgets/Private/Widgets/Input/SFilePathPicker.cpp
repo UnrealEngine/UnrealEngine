@@ -24,6 +24,7 @@ void SFilePathPicker::Construct( const FArguments& InArgs )
 	FileTypeFilter = InArgs._FileTypeFilter;
 	OnPathPicked = InArgs._OnPathPicked;
 	DialogReturnsFullPath = InArgs._DialogReturnsFullPath;
+	FormatForPlatform = InArgs._FormatForPlatform;
 
 	ChildSlot
 	[
@@ -114,7 +115,10 @@ FReply SFilePathPicker::HandleBrowseButtonClicked()
 FText SFilePathPicker::HandleTextBoxText() const
 {
 	FString Value = FilePath.Get();
-	FPaths::MakePlatformFilename(Value);
+	if (FormatForPlatform.Get())
+	{
+		FPaths::MakePlatformFilename(Value);
+	}
 	return FText::AsCultureInvariant(MoveTemp(Value));
 }
 

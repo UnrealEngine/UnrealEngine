@@ -86,6 +86,7 @@ void FFilePathStructCustomization::CustomizeHeader( TSharedRef<IPropertyHandle> 
 				.BrowseTitle(LOCTEXT("PropertyEditorTitle", "File picker..."))
 				.FilePath(this, &FFilePathStructCustomization::HandleFilePathPickerFilePath)
 				.FileTypeFilter(FileTypeFilter)
+				.FormatForPlatform(!bLongPackageName)
 				.OnPathPicked(this, &FFilePathStructCustomization::HandleFilePathPickerPathPicked)
 		];
 }
