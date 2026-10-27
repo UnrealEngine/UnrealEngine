@@ -1617,19 +1617,25 @@ bool FPropertyNode::IsEditConst(const bool bIncludeEditCondition) const
 			}
 		}
 
-		// this ignores EditCondition check below
-		bIsEditConstWithoutCondition = bIsEditConst;
-
-		// check edit condition
-		if (!bIsEditConst && HasEditCondition())
-		{
-			bIsEditConst = !IsEditConditionMet();
-		}
-
 		bUpdateEditConstState = false;
 	}
 
-	return bIncludeEditCondition ? bIsEditConst : bIsEditConstWithoutCondition;
+	if (!bIncludeEditCondition)
+	{
+		return bIsEditConst;
+	}
+
+	if (bIsEditConst)
+	{
+		return true;
+	}
+
+	if (HasEditCondition())
+	{
+		return !IsEditConditionMet();
+	}
+
+	return false;
 }
 
 bool FPropertyNode::ShouldSkipSerialization() const

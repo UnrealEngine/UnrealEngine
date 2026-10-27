@@ -1383,8 +1383,7 @@ protected:
 	* Cached state of flags that are expensive to update
 	* These update when values are changed in the details panel
 	*/
-	mutable bool bIsEditConst; // Includes EditCondition state
-	mutable bool bIsEditConstWithoutCondition; // Ignores EditCondition state
+	mutable bool bIsEditConst;
 	mutable bool bUpdateEditConstState;
 	mutable int32 UpdateEditConstStateEpoch;
 	mutable bool bDiffersFromDefault;
