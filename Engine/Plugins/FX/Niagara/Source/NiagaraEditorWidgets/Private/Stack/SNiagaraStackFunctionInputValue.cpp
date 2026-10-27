@@ -63,6 +63,7 @@
 #include "Widgets/NiagaraHLSLSyntaxHighlighter.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SNiagaraParameterName.h"
+#include "Widgets/SNullWidget.h"
 #include "Widgets/Text/SMultiLineEditableText.h"
 #include "Widgets/Text/SRichTextBlock.h"
 
@@ -977,6 +978,12 @@ TSharedRef<SExpanderArrow> SNiagaraStackFunctionInputValue::CreateCustomNiagaraF
 
 TSharedRef<SWidget> SNiagaraStackFunctionInputValue::OnGetAvailableHandleMenu()
 {
+	// The stack can finalize this input before Slate rebuilds the row, and the row's cached enabled state still routes the click here.
+	if (FunctionInput->IsFinalized())
+	{
+		return SNullWidget::NullWidget;
+	}
+
 	SNiagaraFilterBox::FFilterOptions FilterOptions;
 	FilterOptions.SetAddLibraryFilter(true);
 	FilterOptions.SetAddSourceFilter(true);
@@ -1047,6 +1054,12 @@ TSharedRef<SWidget> SNiagaraStackFunctionInputValue::OnGetAvailableHandleMenu()
 
 TSharedRef<SWidget> SNiagaraStackFunctionInputValue::OnGetCompactActionMenu()
 {
+	// The stack can finalize this input before Slate rebuilds the row, and the row's cached enabled state still routes the click here.
+	if (FunctionInput->IsFinalized())
+	{
+		return SNullWidget::NullWidget;
+	}
+
 	if (StackCommandContext.IsValid() == false)
 	{
 		StackCommandContext = MakeShared<FNiagaraStackCommandContext>();
@@ -1274,6 +1287,12 @@ TArray<TSharedPtr<FNiagaraMenuAction_Generic>> SNiagaraStackFunctionInputValue::
 
 void SNiagaraStackFunctionInputValue::ShowReassignDynamicInputScriptMenu()
 {
+	// The stack can finalize this input before Slate rebuilds the row, and the row's cached enabled state still routes the click here.
+	if (FunctionInput->IsFinalized())
+	{
+		return;
+	}
+
 	SNiagaraFilterBox::FFilterOptions FilterOptions;
 	FilterOptions.SetAddLibraryFilter(true);
 	FilterOptions.SetAddSourceFilter(true);
