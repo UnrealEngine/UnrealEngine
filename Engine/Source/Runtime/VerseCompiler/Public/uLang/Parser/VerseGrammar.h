@@ -801,16 +801,17 @@ struct SToken
 	uint8_t Index;
 	explicit constexpr SToken(uint8_t Index0)
 		: Index(Index0) {}
-	constexpr SToken(const char8_t* Op)
-		: Index(uint8_t(ArraySize(Tokens) - 1))
+	consteval SToken(const char8_t* Op)
+		: SToken(FromSymbol(Op)) {}
+	static constexpr SToken FromSymbol(const char8_t* Op)
 	{
-		for (; Index >= uint64_t(SToken::FirstParse()); Index--)
+		for (uint8_t SymbolIndex = uint8_t(ArraySize(Tokens) - 1); SymbolIndex >= SToken::FirstParse(); SymbolIndex--)
 			for (uint64_t j = 0;; j++)
-				if (Tokens[Index].Symbol[j] != char8_t(Op[j]))
+				if (Tokens[SymbolIndex].Symbol[j] != char8_t(Op[j]))
 					break;
 				else if (!Op[j])
-					return;
-		Index = 0;
+					return SToken(SymbolIndex);
+		return None();
 	}
 	constexpr operator uint8_t() const { return Index; }
 	static constexpr SToken None() { return SToken(uint8_t(0)); }
@@ -829,13 +830,13 @@ struct STokenSet
 	constexpr STokenSet()
 		: Bits{0, 0} {}
 	template <class... RestTokenTypes>
-	explicit constexpr STokenSet(SToken Token, RestTokenTypes... RestTokens)
+	explicit consteval STokenSet(SToken Token, RestTokenTypes... RestTokens)
 		: STokenSet(RestTokens...)
 	{
 		Bits[uint8_t(Token) / 64] |= 1LL << (uint8_t(Token) & 63);
 	}
 	template <class... RestTokenTypes>
-	explicit constexpr STokenSet(const char8_t* TokenStr,
+	explicit consteval STokenSet(const char8_t* TokenStr,
 		RestTokenTypes... RestTokens)
 		: STokenSet(SToken(TokenStr), RestTokens...) {}
 	constexpr bool Has(SToken T) const

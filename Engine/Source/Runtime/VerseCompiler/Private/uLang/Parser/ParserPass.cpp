@@ -2786,7 +2786,7 @@ protected:
 	// form
 	static uint8_t Token8(const CUTF8String& TokenStr)
 	{
-		return uint8_t(SToken((const char8_t*)TokenStr.AsUTF8()));
+		return uint8_t(SToken::FromSymbol((const char8_t*)TokenStr.AsUTF8()));
 	}
 
 	//-------------------------------------------------------------------------------------------------
