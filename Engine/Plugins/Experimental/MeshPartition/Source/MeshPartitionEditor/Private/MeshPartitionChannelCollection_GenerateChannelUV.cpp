@@ -1342,10 +1342,25 @@ namespace MegaMeshChannelCollectionLocals
 		TArray<int32> OutputToNewMeshVID;
 		OutputToNewMeshVID.SetNumUninitialized(OutputVertexCount);
 
+		// VEUV works in single precision, so blend positions from the double source vertices. A vertex copied from the input keeps its exact position.
+		auto BlendSourcePosition = [&OldMesh, &CompactToMeshVID](const VEUV::FVertexSource& Src) -> FVector3d
+		{
+			FVector3d Position = FVector3d::ZeroVector;
+			double WeightSum = 0.0;
+			for (int32 J = 0; J < 3; ++J)
+			{
+				if (Src.Vertices[J] != INDEX_NONE)
+				{
+					Position += OldMesh.GetVertex(CompactToMeshVID[Src.Vertices[J]]) * (double)Src.Weights[J];
+					WeightSum += (double)Src.Weights[J];
+				}
+			}
+			return Position / WeightSum;
+		};
+
 		for (int32 I = 0; I < OutputVertexCount; ++I)
 		{
-			const FVector3f& Pos = Result.OutputMesh.Vertices[I];
-			const int32 NewVID = InOutSectionMesh.AppendVertex(FVector3d(Pos.X, Pos.Y, Pos.Z));
+			const int32 NewVID = InOutSectionMesh.AppendVertex(BlendSourcePosition(Result.VertexSources[I]));
 			OutputToNewMeshVID[I] = NewVID;
 
 			InOutSectionMesh.SetChannelUV(NewVID, Result.VertexUVs[I]);
