@@ -8,10 +8,10 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Misc/ScopeExit.h"
 #include "SlateInspectorToolsetObserverManager.h"
-#include "SlateInspectorToolsetRefCache.h"
 #include "SlateInspectorToolset.h"
 #include "SlateInspectorToolsetUMGResolver.h"
 #include "UObject/StrongObjectPtr.h"
+#include "WHRefCache.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/SCanvas.h"
 #include "Widgets/SWindow.h"
@@ -594,7 +594,7 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 				const TSharedRef<SWindow> SmallWindow = AddCanvasWindow(FVector2D(-40.0, -40.0), FVector2D(300.0, 300.0), OverflowButton);
 				ON_SCOPE_EXIT { SmallWindow->RequestDestroyWindow(); };
 
-				const FString ButtonRef = FSlateInspectorToolsetRefCache::Get().GetOrAssignRef(OverflowButton.ToSharedRef(), TEXT("b"));
+				const FString ButtonRef = UE::WidgetHelper::FWidgetRefCache::Get().GetOrAssignRef(OverflowButton.ToSharedRef(), FName("b")).ToString();
 				const FToolsetImage Image = USlateInspectorToolset::Screenshot(ButtonRef);
 				ASSERT_THAT(IsTrue(!Image.MimeType.IsEmpty() && !Image.Data.IsEmpty()));
 			});
@@ -614,7 +614,7 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 				TransformedButton->SetRenderTransform(FSlateRenderTransform(FVector2f(50.0f, 50.0f)));
 				FSlateApplication::Get().Tick();
 
-				const FString ButtonRef = FSlateInspectorToolsetRefCache::Get().GetOrAssignRef(TransformedButton.ToSharedRef(), TEXT("b"));
+				const FString ButtonRef = UE::WidgetHelper::FWidgetRefCache::Get().GetOrAssignRef(TransformedButton.ToSharedRef(), FName("b")).ToString();
 				const FToolsetImage Image = USlateInspectorToolset::Screenshot(ButtonRef);
 				ASSERT_THAT(IsTrue(!Image.MimeType.IsEmpty() && !Image.Data.IsEmpty()));
 			});
@@ -630,7 +630,7 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 				const TSharedRef<SWindow> SmallWindow = AddCanvasWindow(FVector2D(500.0, 500.0), FVector2D(50.0, 50.0), OutsideButton);
 				ON_SCOPE_EXIT { SmallWindow->RequestDestroyWindow(); };
 
-				const FString ButtonRef = FSlateInspectorToolsetRefCache::Get().GetOrAssignRef(OutsideButton.ToSharedRef(), TEXT("b"));
+				const FString ButtonRef = UE::WidgetHelper::FWidgetRefCache::Get().GetOrAssignRef(OutsideButton.ToSharedRef(), FName("b")).ToString();
 				ASSERT_THAT(IsTrue(USlateInspectorToolset::Screenshot(ButtonRef).Data.IsEmpty()));
 			});
 	}
@@ -821,31 +821,31 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 	TEST_METHOD(PurgeExpired_CleansDeadRefs)
 	{
 		TSharedRef<STextBlock> EphemeralWidget = SNew(STextBlock).Text(FText::FromString(TEXT("Ephemeral")));
-		const FString Ref = FSlateInspectorToolsetRefCache::Get().GetOrAssignRef(EphemeralWidget, TEXT("x"));
-		ASSERT_THAT(IsTrue(!Ref.IsEmpty()));
+		const FName Ref = UE::WidgetHelper::FWidgetRefCache::Get().GetOrAssignRef(EphemeralWidget, FName("x"));
+		ASSERT_THAT(IsTrue(!Ref.IsNone()));
 
-		TSharedPtr<SWidget> Resolved = FSlateInspectorToolsetRefCache::Get().ResolveRef(Ref);
+		TSharedPtr<SWidget> Resolved = UE::WidgetHelper::FWidgetRefCache::Get().ResolveRef(Ref);
 		ASSERT_THAT(IsTrue(Resolved.IsValid()));
 
 		// Drop all references so the widget is destroyed.
 		Resolved.Reset();
 		EphemeralWidget = SNew(STextBlock);
 
-		FSlateInspectorToolsetRefCache::Get().PurgeExpired();
-		TSharedPtr<SWidget> ResolvedAfterPurge = FSlateInspectorToolsetRefCache::Get().ResolveRef(Ref);
+		UE::WidgetHelper::FWidgetRefCache::Get().PurgeExpired();
+		TSharedPtr<SWidget> ResolvedAfterPurge = UE::WidgetHelper::FWidgetRefCache::Get().ResolveRef(Ref);
 		ASSERT_THAT(IsTrue(!ResolvedAfterPurge.IsValid()));
 	}
 
 	TEST_METHOD(FindRef_ReturnsEmptyForUnknownWidget)
 	{
 		TSharedRef<STextBlock> Widget = SNew(STextBlock);
-		const FString Ref = FSlateInspectorToolsetRefCache::Get().FindRef(Widget);
-		ASSERT_THAT(IsTrue(Ref.IsEmpty()));
+		const FName Ref = UE::WidgetHelper::FWidgetRefCache::Get().FindRef(Widget);
+		ASSERT_THAT(IsTrue(Ref.IsNone()));
 	}
 
 	TEST_METHOD(ResolveRef_ReturnsNullForUnknownRef)
 	{
-		TSharedPtr<SWidget> Resolved = FSlateInspectorToolsetRefCache::Get().ResolveRef(TEXT("zzz999"));
+		TSharedPtr<SWidget> Resolved = UE::WidgetHelper::FWidgetRefCache::Get().ResolveRef(FStringView(TEXT("zzz999")));
 		ASSERT_THAT(IsTrue(!Resolved.IsValid()));
 	}
 
@@ -876,8 +876,8 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 		TStrongObjectPtr<UButton> Button(NewObject<UButton>());
 		TSharedRef<SWidget> SlateButton = Button->TakeWidget();
 
-		const FString Ref = FSlateInspectorToolsetRefCache::Get().GetOrAssignRef(SlateButton, TEXT("b"));
-		const FSlateInspectorToolsetUMGInfoResult Result = USlateInspectorToolset::GetUMGInfo(Ref);
+		const FName Ref = UE::WidgetHelper::FWidgetRefCache::Get().GetOrAssignRef(SlateButton, FName("b"));
+		const FSlateInspectorToolsetUMGInfoResult Result = USlateInspectorToolset::GetUMGInfo(Ref.ToString());
 
 		ASSERT_THAT(IsTrue(Result.Error.IsEmpty()));
 		ASSERT_THAT(IsTrue(Result.WidgetClass == TEXT("Button")));

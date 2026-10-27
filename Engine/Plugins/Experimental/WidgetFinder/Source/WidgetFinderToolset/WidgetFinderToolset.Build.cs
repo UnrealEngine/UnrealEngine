@@ -22,8 +22,8 @@ public class WidgetFinderToolset : ModuleRules
 			"Json",
 			"JsonUtilities",
 			"SlateCore",
-			"SlateInspectorToolset",
 			"WidgetFinderCore",
+			"WidgetHelper",
 		});
 	}
 }

@@ -4,9 +4,9 @@
 
 #include "SlateInspectorToolsetInputScope.h"
 #include "SlateInspectorToolsetObserverManager.h"
-#include "SlateInspectorToolsetRefCache.h"
 #include "SlateInspectorToolsetSnapshotRenderer.h"
 #include "SlateInspectorToolsetUMGResolver.h"
+#include "WHRefCache.h"
 
 #include "Containers/Ticker.h"
 #include "Editor.h"
@@ -106,7 +106,7 @@ void USlateInspectorToolset::OnEndPIE(bool bIsSimulating)
 
 	// PIE teardown destroys game UMG widgets; purge their now-expired refs so a
 	// subsequent ResolveRef fails immediately instead of after the next periodic purge.
-	FSlateInspectorToolsetRefCache::Get().PurgeExpired();
+	UE::WidgetHelper::FWidgetRefCache::Get().PurgeExpired();
 }
 
 void USlateInspectorToolset::SetToolsetEnabled(bool bEnabled)
@@ -490,7 +490,7 @@ bool IsAnyInputHeld()
 
 TSharedPtr<SWidget> USlateInspectorToolset::ResolveRefOrWarn(const FString& Ref)
 {
-	TSharedPtr<SWidget> Widget = FSlateInspectorToolsetRefCache::Get().ResolveRef(Ref);
+	TSharedPtr<SWidget> Widget = UE::WidgetHelper::FWidgetRefCache::Get().ResolveRef(FStringView(Ref));
 	if (!Widget.IsValid())
 	{
 		UE_LOGFMT(LogSlateInspectorToolset, Warning, "SlateInspectorToolset: Could not resolve ref '{Ref}'", Ref);
@@ -500,7 +500,7 @@ TSharedPtr<SWidget> USlateInspectorToolset::ResolveRefOrWarn(const FString& Ref)
 
 TSharedPtr<SWidget> USlateInspectorToolset::ResolveRefOrRefuse(const FString& Tool, const FString& Ref)
 {
-	TSharedPtr<SWidget> Widget = FSlateInspectorToolsetRefCache::Get().ResolveRef(Ref);
+	TSharedPtr<SWidget> Widget = UE::WidgetHelper::FWidgetRefCache::Get().ResolveRef(FStringView(Ref));
 	if (!Widget.IsValid())
 	{
 		RecordRefusal(Tool, Ref, FString::Printf(TEXT("could not resolve ref '%s'"), *Ref));
@@ -785,7 +785,7 @@ FString USlateInspectorToolset::Snapshot(const FString& Ref, int32 MaxDepth, boo
 
 	// No observer covers this request. Render fresh without resetting the cache
 	// (observers may be maintaining refs for other subtrees).
-	return FSlateInspectorToolsetSnapshotRenderer::Render(Root, MaxDepth, bIncludeSourceLocations, /* bResetCache */ false);
+	return FSlateInspectorToolsetSnapshotRenderer::Render(Root, MaxDepth, bIncludeSourceLocations);
 }
 
 FSlateInspectorToolsetUMGInfoResult USlateInspectorToolset::GetUMGInfo(const FString& Ref)
@@ -872,7 +872,8 @@ FString USlateInspectorToolset::ListObservers()
 			TSharedPtr<SWidget> RootWidget = Observer.RootWidget.Pin();
 			if (RootWidget.IsValid())
 			{
-				RootRef = FSlateInspectorToolsetRefCache::Get().FindRef(RootWidget.ToSharedRef());
+				const FName FoundRef = UE::WidgetHelper::FWidgetRefCache::Get().FindRef(RootWidget.ToSharedRef());
+				RootRef = FoundRef.IsNone() ? FString() : FoundRef.ToString();
 			}
 		}
 
@@ -902,7 +903,7 @@ FToolsetImage USlateInspectorToolset::Screenshot(const FString& Ref)
 	TSharedPtr<SWidget> Widget;
 	if (!Ref.IsEmpty())
 	{
-		Widget = FSlateInspectorToolsetRefCache::Get().ResolveRef(Ref);
+		Widget = UE::WidgetHelper::FWidgetRefCache::Get().ResolveRef(FStringView(Ref));
 		if (!Widget.IsValid())
 		{
 			UE::SlateInspectorToolset::Private::RaiseToolError(FString::Printf(
@@ -1068,7 +1069,7 @@ FString USlateInspectorToolset::HitTest(const FString& Ref, const FSlateInspecto
 	}
 
 	// Resolved directly: HitTest reports failures in its result, so it neither logs nor records a refusal.
-	const TSharedPtr<SWidget> Widget = FSlateInspectorToolsetRefCache::Get().ResolveRef(Ref);
+	const TSharedPtr<SWidget> Widget = UE::WidgetHelper::FWidgetRefCache::Get().ResolveRef(FStringView(Ref));
 	if (!Widget.IsValid())
 	{
 		return Report(false, 0, 0, FVector2D::ZeroVector,
@@ -2234,7 +2235,8 @@ FString USlateInspectorToolset::Windows(const FString& Action, int32 Index, int3
 			FString Title = UE::SlateInspectorToolset::Private::EscapeJsonString(Window->GetTitle().ToString());
 
 			// Same "w" prefix and ref cache as the snapshot renderer, so a window has one ref in both.
-			FString WindowRef = FSlateInspectorToolsetRefCache::Get().GetOrAssignRef(Window, TEXT("w"));
+			static const FName WindowRefPrefix("w");
+			FString WindowRef = UE::WidgetHelper::FWidgetRefCache::Get().GetOrAssignRef(Window, WindowRefPrefix).ToString();
 
 			const FVector2D Position = Window->GetPositionInScreen();
 			const FVector2D SizeInScreen = Window->GetSizeInScreen();
@@ -2259,7 +2261,7 @@ FString USlateInspectorToolset::Windows(const FString& Action, int32 Index, int3
 	// so it is resolved only for the index-based actions below.
 	if (!Ref.IsEmpty())
 	{
-		const TSharedPtr<SWidget> Widget = FSlateInspectorToolsetRefCache::Get().ResolveRef(Ref);
+		const TSharedPtr<SWidget> Widget = UE::WidgetHelper::FWidgetRefCache::Get().ResolveRef(FStringView(Ref));
 		if (!Widget.IsValid())
 		{
 			return FString::Printf(TEXT("Error: Ref '%s' is stale or unknown; call Windows(\"list\") for current refs."), *Ref);

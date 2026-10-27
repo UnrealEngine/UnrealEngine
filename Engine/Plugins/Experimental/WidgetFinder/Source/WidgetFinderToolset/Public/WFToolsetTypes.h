@@ -6,6 +6,7 @@
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "Internationalization/Text.h"
+#include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
 #include "WFQueryTermTypes.h"
 #include "WFToolsetTypes.generated.h"
@@ -16,9 +17,9 @@ struct FWidgetFinderQueryMatch
 {
 	GENERATED_BODY()
 
-	/** Pass to the SlateInspectorToolset action tools (Click, Type, ...) to act on this widget. */
+	/** Pass to the SlateInspectorToolset action tools (Click, Type, ...) to act on this widget, eg: "q_12". */
 	UPROPERTY(BlueprintReadOnly, Category = "WidgetFinderToolset")
-	FString Ref;
+	FName Ref;
 
 	/** Concrete Slate type (eg: SButton). */
 	UPROPERTY(BlueprintReadOnly, Category = "WidgetFinderToolset")

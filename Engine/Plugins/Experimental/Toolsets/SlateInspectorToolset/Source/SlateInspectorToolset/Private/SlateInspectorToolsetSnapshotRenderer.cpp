@@ -2,8 +2,8 @@
 
 #include "SlateInspectorToolsetSnapshotRenderer.h"
 
-#include "SlateInspectorToolsetRefCache.h"
 #include "SlateInspectorToolsetUMGResolver.h"
+#include "WHRefCache.h"
 
 #include "Framework/Application/SlateApplication.h"
 #include "Misc/Paths.h"
@@ -144,16 +144,11 @@ const FString* FSlateInspectorToolsetSnapshotRenderer::FindRoleForType(const FNa
 	return nullptr;
 }
 
-FString FSlateInspectorToolsetSnapshotRenderer::Render(TSharedPtr<SWidget> Root, int32 MaxDepth, bool bIncludeSourceLocations, bool bResetCache)
+FString FSlateInspectorToolsetSnapshotRenderer::Render(TSharedPtr<SWidget> Root, int32 MaxDepth, bool bIncludeSourceLocations)
 {
 	EnsureMapsInitialized();
 
 	MaxDepth = FMath::Max(MaxDepth, 0);
-
-	if (bResetCache)
-	{
-		FSlateInspectorToolsetRefCache::Get().Reset();
-	}
 
 	TStringBuilder<4096> Output;
 
@@ -270,7 +265,7 @@ void FSlateInspectorToolsetSnapshotRenderer::RenderWidget(
 	const FString* RefPrefix = RoleToRefPrefix.Find(RoleString);
 	FString Prefix = RefPrefix ? *RefPrefix : TEXT("g");
 
-	FString Ref = FSlateInspectorToolsetRefCache::Get().GetOrAssignRef(Widget, Prefix);
+	FString Ref = UE::WidgetHelper::FWidgetRefCache::Get().GetOrAssignRef(Widget, FName(*Prefix)).ToString();
 
 	// Emit the line.
 	for (int32 Index = 0; Index < IndentLevel; ++Index)

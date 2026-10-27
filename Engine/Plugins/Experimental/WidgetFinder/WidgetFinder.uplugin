@@ -61,9 +61,8 @@
 			"TargetAllowList": [ "Editor" ]
 		},
 		{
-			"Name": "SlateInspectorToolset",
-			"Enabled": true,
-			"TargetAllowList": [ "Editor" ]
+			"Name": "WidgetHelper",
+			"Enabled": true
 		}
 	]
 }
