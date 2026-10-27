@@ -350,8 +350,9 @@ void UMoviePipeline::RenderFrame()
 		TimeStats.StartTime = FDateTime::UtcNow();
 	}
 
-	// Only register expected output once the frame can submit completed data.
-	if (CachedOutputState.IsLastTemporalSample())
+	// Only register expected output once the frame can submit completed data. Warm up and motion blur frames discard
+	// their results and never send anything to the output merger, so they must not register an output frame either.
+	if (CurrentCameraCut.State == EMovieRenderShotState::Rendering && CachedOutputState.IsLastTemporalSample())
 	{
 		CurrentShotRenderedFrameCount++;
 

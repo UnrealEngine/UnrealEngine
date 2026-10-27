@@ -209,6 +209,18 @@ void UMoviePipelinePIEExecutor::Start(const UMoviePipelineExecutorJob* InJob)
 {
 	Super::Start(InJob);
 
+	// Every PIE executor waiting on PostPIEStarted attaches its pipeline to whichever PIE world starts next. If a play
+	// session request is already queued (ie: another render was started this frame), running this render as well would
+	// put multiple pipelines in the same world, all driving the same shots.
+	if (GEditor->IsPlaySessionRequestQueued())
+	{
+		const FText FailureReason = LOCTEXT("PlaySessionAlreadyQueuedFailure", "A Play In Editor session is already starting (most likely for another render). Wait for the current render to finish before starting another.");
+		UE_LOGF(LogMovieRenderPipeline, Error, "%ls", *FailureReason.ToString());
+		OnPipelineErrored(nullptr, true, FailureReason);
+		OnExecutorFinishedImpl();
+		return;
+	}
+
 	// Check for null sequence
 	ULevelSequence* LevelSequence = Cast<ULevelSequence>(InJob->Sequence.TryLoad());
 	if (!LevelSequence)
