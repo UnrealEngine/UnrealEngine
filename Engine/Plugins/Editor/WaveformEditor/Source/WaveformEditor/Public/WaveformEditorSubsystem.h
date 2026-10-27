@@ -70,6 +70,12 @@ public:
 	/** Returns SoundWave's markers and loop regions, which are its imported cue points until the first edit. */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|Sound Wave")
 	UE_API TArray<FSoundWaveCuePoint> GetMarkers(USoundWave* SoundWave);
+
+	// Measures SoundWave's loudness and stores it in its lufs and sample_peak_db. A wave with transformations is measured
+	// after them, as the Waveform Editor does; one without is measured as imported. Waves too short or quiet to measure get
+	// -inf LUFS. Raises if SoundWave can't be edited or has no imported audio.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Sound Wave")
+	UE_API void AnalyzeLoudness(USoundWave* SoundWave);
 };
 
 #undef UE_API

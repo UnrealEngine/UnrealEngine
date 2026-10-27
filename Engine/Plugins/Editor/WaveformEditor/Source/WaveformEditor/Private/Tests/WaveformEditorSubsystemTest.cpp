@@ -7,13 +7,16 @@
 #include "Audio.h"
 #include "AudioEditorModule.h"
 #include "Blueprint/ScriptExceptionCapture.h"
+#include "Editor.h"
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
 #include "ObjectTools.h"
 #include "Sound/SoundWave.h"
+#include "Sound/SoundWaveProcedural.h"
 #include "UObject/UnrealType.h"
 #include "WaveformEditorSubsystem.h"
 #include "WaveformTransformationMarkers.h"
+#include "WaveformTransformationNormalize.h"
 #include "WaveformTransformationTrimFade.h"
 
 BEGIN_DEFINE_SPEC(
@@ -317,6 +320,71 @@ void FWaveformEditorSubsystemSpec::Define()
 				AudioEditorModule.SetRestrictedMode(bWasRestricted);
 			};
 			ExpectRaisesContaining(CaptureRaised([this]() { Subsystem->AddMarker(Source, TEXT("Hit"), 0); }), TEXT("isn't available"));
+		});
+	});
+
+	Describe(TEXT("AnalyzeLoudness"), [this]()
+	{
+		// The source is a 440 Hz sine at half scale, so its peak is -6 dBFS and its loudness about -9.7 LUFS.
+		It(TEXT("measures a wave without transformations as imported"), [this]()
+		{
+			Source->Transformations.Reset();
+			Source->SetLoudnessValues(0.f, 0.f);
+			TestEqual(TEXT("Raised error"), CaptureRaised([this]() { Subsystem->AnalyzeLoudness(Source); }), FString());
+			TestEqual(TEXT("Sample peak dB"), Source->SamplePeakDB, -6.02f, 0.05f);
+			TestEqual(TEXT("LUFS"), Source->LUFS, -9.7f, 0.5f);
+		});
+
+		It(TEXT("measures a wave after its transformations"), [this]()
+		{
+			Source->Transformations.Reset();
+			Subsystem->AnalyzeLoudness(Source);
+			const float UntransformedLUFS = Source->LUFS;
+
+			// Peak-normalizing to 0 dBFS adds about 6 dB to the half-scale sine. MaxGain defaults to 0, which would apply none.
+			UWaveformTransformationNormalize* Normalize = NewObject<UWaveformTransformationNormalize>(Source);
+			FFloatProperty* MaxGainProperty = FindFProperty<FFloatProperty>(UWaveformTransformationNormalize::StaticClass(), TEXT("MaxGain"));
+			if (!TestNotNull(TEXT("MaxGain property"), MaxGainProperty))
+			{
+				return;
+			}
+			MaxGainProperty->SetPropertyValue_InContainer(Normalize, 12.f);
+			Source->Transformations = { Normalize };
+
+			TestEqual(TEXT("Raised error"), CaptureRaised([this]() { Subsystem->AnalyzeLoudness(Source); }), FString());
+			TestEqual(TEXT("Sample peak dB"), Source->SamplePeakDB, 0.f, 0.05f);
+			TestEqual(TEXT("LUFS gain over the untransformed wave"), Source->LUFS - UntransformedLUFS, 6.02f, 0.1f);
+		});
+
+		It(TEXT("can be undone"), [this]()
+		{
+			// Saved assets are transactional; the spec's in-memory source isn't by default.
+			Source->SetFlags(RF_Transactional);
+			Source->SetLoudnessValues(0.f, 0.f);
+			Subsystem->AnalyzeLoudness(Source);
+			TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+			TestEqual(TEXT("Sample peak dB after undo"), Source->SamplePeakDB, 0.f);
+			TestEqual(TEXT("LUFS after undo"), Source->LUFS, 0.f);
+		});
+
+		It(TEXT("raises for a null wave"), [this]()
+		{
+			ExpectRaisesContaining(CaptureRaised([this]() { Subsystem->AnalyzeLoudness(nullptr); }), TEXT("AnalyzeLoudness: SoundWave must not be None"));
+		});
+
+		It(TEXT("raises for a wave with no imported audio"), [this]()
+		{
+			USoundWave* Procedural = NewObject<USoundWaveProcedural>();
+			ExpectRaisesContaining(CaptureRaised([this, Procedural]() { Subsystem->AnalyzeLoudness(Procedural); }), TEXT("has no imported audio"));
+		});
+
+		It(TEXT("raises when the imported audio can't be read"), [this]()
+		{
+			AddExpectedMessagePlain(TEXT("could not import raw PCM data"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+			USoundWave* NoData = NewObject<USoundWave>();
+			NoData->TotalSamples = SampleRate;
+			ExpectRaisesContaining(CaptureRaised([this, NoData]() { Subsystem->AnalyzeLoudness(NoData); }), TEXT("couldn't read the imported audio"));
+			TestEqual(TEXT("LUFS"), NoData->LUFS, 0.f);
 		});
 	});
 }

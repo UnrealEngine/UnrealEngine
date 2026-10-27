@@ -3,15 +3,20 @@
 #include "WaveformEditorSubsystem.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "AssetToolsModule.h"
 #include "Audio.h"
 #include "AudioEditorModule.h"
 #include "AudioEditorScriptingUtils.h"
+#include "DSP/FloatArrayMath.h"
 #include "Misc/NamePermissionList.h"
 #include "ScopedTransaction.h"
 #include "Sound/SoundWave.h"
 #include "Sound/SoundWaveProcedural.h"
+#include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/Package.h"
+#include "WaveformAudioAnalysisFunctions.h"
+#include "WaveformEditorModule.h"
 #include "WaveformEditorWaveWriter.h"
 #include "WaveformTransformationMarkers.h"
 
@@ -197,6 +202,45 @@ namespace UE::WaveformEditorSubsystem::Private
 
 		NotifyTransformationsChanged(*SoundWave);
 		return NewCuePoint.CuePointID;
+	}
+
+	// Measures what plays: the imported audio run through the wave's transformations, as the Waveform Editor does.
+	bool AnalyzeTransformedLoudness(USoundWave& SoundWave)
+	{
+		TArray<uint8> RawPCMData;
+		uint32 SampleRate = 0;
+		uint16 NumChannels = 0;
+		if (!SoundWave.GetImportedSoundWaveData(RawPCMData, SampleRate, NumChannels) || SampleRate == 0 || NumChannels == 0)
+		{
+			return false;
+		}
+
+		const int32 NumSamples = RawPCMData.Num() / sizeof(int16);
+		::Audio::FAlignedFloatBuffer Buffer;
+		Buffer.SetNumUninitialized(NumSamples);
+		::Audio::ArrayPcm16ToFloat(MakeArrayView(reinterpret_cast<const int16*>(RawPCMData.GetData()), NumSamples), Buffer);
+
+		::Audio::FWaveformTransformationWaveInfo TransformationInfo;
+		TransformationInfo.Audio = &Buffer;
+		TransformationInfo.NumChannels = NumChannels;
+		TransformationInfo.SampleRate = SampleRate;
+		for (const ::Audio::FTransformationPtr& Transformation : SoundWave.CreateTransformations())
+		{
+			Transformation->ProcessAudio(TransformationInfo);
+		}
+
+		if (Buffer.IsEmpty())
+		{
+			return false;
+		}
+
+		const float SamplePeakDB = WaveformAudioAnalysis::GetPeakSampleValue(Buffer);
+		const float LUFS = WaveformAudioAnalysis::GetLUFS(Buffer, TransformationInfo.SampleRate, TransformationInfo.NumChannels);
+		SoundWave.SetLoudnessValues(LUFS, SamplePeakDB);
+
+		IAssetRegistry::GetChecked().AssetUpdateTags(&SoundWave, EAssetRegistryTagsCaller::FullUpdate);
+		SoundWave.MarkPackageDirty();
+		return true;
 	}
 }
 
@@ -397,6 +441,41 @@ TArray<FSoundWaveCuePoint> UWaveformEditorSubsystem::GetMarkers(USoundWave* Soun
 		return SoundWave->GetSoundWaveCuePoints();
 	}
 	return MarkersTransformation->Markers->CuesAndLoops;
+}
+
+void UWaveformEditorSubsystem::AnalyzeLoudness(USoundWave* SoundWave)
+{
+	using namespace UE::Audio::EditorScripting;
+
+	const TCHAR* FunctionName = TEXT("AnalyzeLoudness");
+	if (!SoundWave)
+	{
+		RaiseError(FunctionName, TEXT("SoundWave must not be None"));
+		return;
+	}
+
+	if (!CheckCanWriteAsset(FunctionName, SoundWave))
+	{
+		return;
+	}
+
+	if (SoundWave->IsA<USoundWaveProcedural>() || SoundWave->TotalSamples == 0)
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("'%s' has no imported audio"), *ToDisplayPath(SoundWave)));
+		return;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("AnalyzeLoudness", "Analyze Loudness"));
+	// The analysis dirties the package itself, and only once it has new values.
+	SoundWave->Modify(false /* bAlwaysMarkDirty */);
+	const bool bAnalyzed = SoundWave->Transformations.IsEmpty()
+		? WaveformAnalysis::AnalyzeSoundWaveLoudness(SoundWave)
+		: UE::WaveformEditorSubsystem::Private::AnalyzeTransformedLoudness(*SoundWave);
+	if (!bAnalyzed)
+	{
+		Transaction.Cancel();
+		RaiseError(FunctionName, FString::Printf(TEXT("couldn't read the imported audio of '%s'"), *ToDisplayPath(SoundWave)));
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
