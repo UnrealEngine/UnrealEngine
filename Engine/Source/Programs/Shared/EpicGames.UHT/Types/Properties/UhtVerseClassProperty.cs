@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using EpicGames.Core;
 using EpicGames.UHT.Tables;
@@ -12,6 +13,7 @@ namespace EpicGames.UHT.Types
 	/// </summary>
 	[UnrealHeaderTool]
 	[UhtEngineClass(Name = "VerseClassProperty")]
+	[SuppressMessage("Maintainability", "CA1501:Avoid excessive inheritance", Justification = "The UHT property types mirror the engine's FProperty class hierarchy")]
 	public partial class UhtVerseClassProperty : UhtClassProperty
 	{
 		/// <inheritdoc/>
