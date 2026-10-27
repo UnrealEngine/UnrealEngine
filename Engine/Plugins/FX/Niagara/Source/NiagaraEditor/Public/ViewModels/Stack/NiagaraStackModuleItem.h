@@ -145,6 +145,8 @@ private:
 	NIAGARAEDITOR_API void OnMessageManagerRefresh(const TArray<TSharedRef<const INiagaraMessage>>& NewMessages);
 	NIAGARAEDITOR_API FStackIssueFixDelegate GetUpgradeVersionFix();
 	void ReportScriptVersionChange() const;
+	void OnModuleEnabledChanged(UNiagaraNodeFunctionCall& ModuleNode);
+	void OnModuleRemoved(UNiagaraSystem& OwningSystem, UNiagaraNodeFunctionCall& ModuleNode, const TArray<UObject*>& RemovedDataInterfaces);
 
 private:
 	UNiagaraNodeOutput* OutputNode;

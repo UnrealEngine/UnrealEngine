@@ -1428,7 +1428,8 @@ void UNiagaraStackScriptItemGroup::ItemAdded(UNiagaraNodeFunctionCall* AddedModu
 
 void UNiagaraStackScriptItemGroup::ChildModifiedGroupItems()
 {
-	RefreshChildren();
+	// A native operation can notify multiple live views before its transaction ends.
+	OnRequestFullRefreshDeferred().Broadcast();
 }
 
 bool UNiagaraStackScriptItemGroup::ChildRequestCanPaste(const UNiagaraClipboardContent* ClipboardContent, FText& OutCanPasteMessage)

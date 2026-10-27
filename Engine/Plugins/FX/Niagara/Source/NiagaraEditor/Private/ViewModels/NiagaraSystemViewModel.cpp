@@ -2,6 +2,7 @@
 
 #include "ViewModels/NiagaraSystemViewModel.h"
 
+#include "AssetOperations/NiagaraModuleAssetOperations.h"
 #include "AssetOperations/NiagaraSystemAssetOperations.h"
 
 #include "NiagaraTrace.h"
@@ -264,6 +265,7 @@ void FNiagaraSystemViewModel::Initialize(UNiagaraSystem& InSystem, FNiagaraSyste
 	
 	RefreshAll();
 	AddSystemEventHandlers();
+	UE::Niagara::AssetOperations::OnModuleRemoved().AddSP(this, &FNiagaraSystemViewModel::OnModuleRemoved);
 }
 
 bool FNiagaraSystemViewModel::IsValid() const
@@ -308,6 +310,8 @@ void FNiagaraSystemViewModel::InvalidateCachedParams()
 
 void FNiagaraSystemViewModel::Cleanup()
 {
+	UE::Niagara::AssetOperations::OnModuleRemoved().RemoveAll(this);
+
 #if UE_TRACE_ASSET_METADATA_ENABLED
 	UE_TRACE_METADATA_SCOPE(Asset, AssetMetadataChannel)
 		<< Asset.Name(FStringTrace::GetNameRef(FName("NiagaraEditor/ViewModels")))
@@ -2122,6 +2126,15 @@ void FNiagaraSystemViewModel::ResetStack()
 	ResetEmitterHandleViewModelsAndTracks();
 	RefreshAll();
 	GetDefault<UEdGraphSchema_NiagaraSystemOverview>()->ForceVisualizationCacheClear();
+}
+
+void FNiagaraSystemViewModel::OnModuleRemoved(UNiagaraSystem& OwningSystem, UNiagaraNodeFunctionCall& ModuleNode,
+	const TArray<UObject*>& RemovedDataInterfaces)
+{
+	if (System == &OwningSystem)
+	{
+		NotifyDataObjectChanged(RemovedDataInterfaces, ENiagaraDataObjectChange::Removed);
+	}
 }
 
 void FNiagaraSystemViewModel::NotifyDataObjectChanged(TArray<UObject*> ChangedObjects, ENiagaraDataObjectChange ChangeType)

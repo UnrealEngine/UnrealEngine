@@ -5,6 +5,7 @@
 #include "NiagaraTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
+#include "AssetOperations/NiagaraModuleAssetOperations.h"
 #include "NiagaraActions.h"
 #include "NiagaraAnalytics.h"
 #include "NiagaraClipboard.h"
@@ -83,6 +84,9 @@ void UNiagaraStackModuleItem::Initialize(FRequiredEntryData InRequiredEntryData,
 	GroupAddUtilities = InGroupAddUtilities;
 	FunctionCallNode = &InFunctionCallNode;
 	OutputNode = FNiagaraStackGraphUtilities::GetEmitterOutputNodeForStackNode(*FunctionCallNode);
+
+	UE::Niagara::AssetOperations::OnModuleEnabledChanged().AddUObject(this, &UNiagaraStackModuleItem::OnModuleEnabledChanged);
+	UE::Niagara::AssetOperations::OnModuleRemoved().AddUObject(this, &UNiagaraStackModuleItem::OnModuleRemoved);
 
 	// We do not need to include child filters for NiagaraNodeAssignments as they do not display their output or linked input collections
 	if (!FunctionCallNode->IsA<UNiagaraNodeAssignment>())
@@ -171,6 +175,9 @@ INiagaraStackItemGroupAddUtilities* UNiagaraStackModuleItem::GetGroupAddUtilitie
 void UNiagaraStackModuleItem::FinalizeInternal()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackModuleItem::FinalizeInternal, NiagaraChannel);
+
+	UE::Niagara::AssetOperations::OnModuleEnabledChanged().RemoveAll(this);
+	UE::Niagara::AssetOperations::OnModuleRemoved().RemoveAll(this);
 
 	if (MessageManagerRegistrationKey.IsValid())
 	{
@@ -1360,22 +1367,8 @@ bool UNiagaraStackModuleItem::CanMoveAndDelete() const
 {
 	if (bCanMoveAndDeleteCache.IsSet() == false)
 	{
-		if (HasBaseEmitter() == false)
-		{
-			// If there is no base emitter all modules can be moved and deleted.
-			bCanMoveAndDeleteCache = true;
-		}
-		else
-		{
-			// When editing systems only non-base modules can be moved and deleted.
-			TSharedRef<FNiagaraScriptMergeManager> MergeManager = FNiagaraScriptMergeManager::Get();
-
-			FVersionedNiagaraEmitter BaseEmitter = GetEmitterViewModel()->GetParentEmitter();
-
-			bool bIsMergeable = MergeManager->IsMergeableScriptUsage(OutputNode->GetUsage());
-			bool bHasBaseModule = bIsMergeable && BaseEmitter.Emitter != nullptr && MergeManager->HasBaseModule(BaseEmitter, OutputNode->GetUsage(), OutputNode->GetUsageId(), FunctionCallNode->NodeGuid);
-			bCanMoveAndDeleteCache = bHasBaseModule == false;
-		}
+		FVersionedNiagaraEmitter BaseEmitter = HasBaseEmitter() ? GetEmitterViewModel()->GetParentEmitter() : FVersionedNiagaraEmitter();
+		bCanMoveAndDeleteCache = UE::Niagara::AssetOperations::CanMoveAndDeleteModule(*FunctionCallNode, *OutputNode, BaseEmitter);
 	}
 	return bCanMoveAndDeleteCache.GetValue();
 }
@@ -1407,10 +1400,25 @@ bool UNiagaraStackModuleItem::GetIsEnabled() const
 
 void UNiagaraStackModuleItem::SetIsEnabledInternal(bool bInIsEnabled)
 {
-	FScopedTransaction ScopedTransaction(LOCTEXT("EnableDisableModule", "Enable/Disable Module"));
-	FNiagaraStackGraphUtilities::SetModuleIsEnabled(*FunctionCallNode, bInIsEnabled);
-	bIsEnabled = bInIsEnabled;
-	OnRequestFullRefreshDeferred().Broadcast();
+	UE::Niagara::AssetOperations::SetModuleEnabled(*FunctionCallNode, bInIsEnabled);
+}
+
+void UNiagaraStackModuleItem::OnModuleEnabledChanged(UNiagaraNodeFunctionCall& ModuleNode)
+{
+	if (FunctionCallNode == &ModuleNode)
+	{
+		RefreshIsEnabled();
+		OnRequestFullRefreshDeferred().Broadcast();
+	}
+}
+
+void UNiagaraStackModuleItem::OnModuleRemoved(UNiagaraSystem& OwningSystem, UNiagaraNodeFunctionCall& ModuleNode,
+	const TArray<UObject*>& RemovedDataInterfaces)
+{
+	if (FunctionCallNode == &ModuleNode && IsSystemViewModelValid() && &GetSystemViewModel()->GetSystem() == &OwningSystem)
+	{
+		ModifiedGroupItemsDelegate.Broadcast();
+	}
 }
 
 bool UNiagaraStackModuleItem::SupportsDebugDraw() const
@@ -1825,22 +1833,9 @@ void UNiagaraStackModuleItem::Delete()
 		: nullptr;
 	FGuid EmitterHandleId = EmitterHandle != nullptr ? EmitterHandle->GetId() : FGuid();
 
-	TArray<TWeakObjectPtr<UNiagaraNodeInput>> RemovedNodes;
-	if (IsSystemViewModelValid() && FNiagaraStackGraphUtilities::RemoveModuleFromStack(GetSystemViewModel()->GetSystem(), EmitterHandleId, *FunctionCallNode, RemovedNodes))
+	if (IsSystemViewModelValid())
 	{
-		UNiagaraGraph* Graph = FunctionCallNode->GetNiagaraGraph();
-		Graph->NotifyGraphNeedsRecompile();
-		FNiagaraStackGraphUtilities::RelayoutGraph(*FunctionCallNode->GetGraph());
-		TArray<UObject*> RemovedDataInterfaces;
-		for (auto InputNode : RemovedNodes)
-		{
-			if (InputNode != nullptr && InputNode->Usage == ENiagaraInputNodeUsage::Parameter && InputNode->GetDataInterface() != nullptr)
-			{
-				RemovedDataInterfaces.Add(InputNode->GetDataInterface());
-			}
-		}
-		GetSystemViewModel()->NotifyDataObjectChanged(RemovedDataInterfaces, ENiagaraDataObjectChange::Removed);
-		ModifiedGroupItemsDelegate.Broadcast();
+		UE::Niagara::AssetOperations::RemoveModule(GetSystemViewModel()->GetSystem(), EmitterHandleId, *FunctionCallNode, false);
 	}
 }
 
