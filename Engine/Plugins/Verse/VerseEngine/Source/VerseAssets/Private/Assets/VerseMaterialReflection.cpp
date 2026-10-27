@@ -1134,6 +1134,7 @@ namespace MaterialReflection
 
 	bool FMaterialInstancedReflection::TryConvertParameterValue(const FPropertyGeneratorInput& Input, const FPropertyConversion& Conversion, FVerseProperty& VerseProperty, const FMaterialParameterValue& ParameterValue) const
 	{
+                // Scalar and vector params are @editable regardless of Verse.UI.ShowVerseAssetParamsInline:  that cvar only decides whether the details panel offers them.
 		switch (ParameterValue.Type)
 		{
 			case EMaterialParameterType::Scalar:
