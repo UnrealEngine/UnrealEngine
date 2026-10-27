@@ -1074,6 +1074,7 @@ static void AppendRecoveryReport(FCompileReport& Report, const FCompileReport& R
 
 static void MergeAndSerializeJob(
 	FJobState&                       S,
+	EPSDBValueLayout                 ValueLayout,
 	UE::DerivedData::FRequestOwner&  PutOwner,
 	FCriticalSection&                PutLock)
 {
@@ -1214,7 +1215,7 @@ static void MergeAndSerializeJob(
 	}
 	else
 	{
-		if (!WritePSDBEntriesToMemory(S.Metadata, AllEntries, S.SerializeTempDir, S.SerializedPSDB))
+		if (!WritePSDBEntriesToMemory(S.Metadata, AllEntries, S.SerializeTempDir, S.SerializedPSDB, ValueLayout))
 		{
 			UE_LOGF(LogASDTool, Error, "  Failed to serialize PSDB in memory: %ls", *Job.OutputPath);
 		}
@@ -1483,21 +1484,22 @@ static void ScheduleJobFinalization(
 		},
 		Prerequisites(FetchTimed));
 
+	const EPSDBValueLayout ValueLayout = Config.bGroupPSDBValues ? EPSDBValueLayout::Grouped : EPSDBValueLayout::InsertionOrder;
 	if (Config.bSerialMergeAndCompression)
 	{
 		S.MergeTask = MergePipe.Launch(UE_SOURCE_LOCATION,
-			[&S, &PutOwner, &PutLock]
+			[&S, ValueLayout, &PutOwner, &PutLock]
 			{
-				MergeAndSerializeJob(S, PutOwner, PutLock);
+				MergeAndSerializeJob(S, ValueLayout, PutOwner, PutLock);
 			},
 			Prerequisites(FetchTimed, S.CompileTimed, RecoveryDone));
 	}
 	else
 	{
 		S.MergeTask = Launch(UE_SOURCE_LOCATION,
-			[&S, &PutOwner, &PutLock]
+			[&S, ValueLayout, &PutOwner, &PutLock]
 			{
-				MergeAndSerializeJob(S, PutOwner, PutLock);
+				MergeAndSerializeJob(S, ValueLayout, PutOwner, PutLock);
 			},
 			Prerequisites(FetchTimed, S.CompileTimed, RecoveryDone));
 	}

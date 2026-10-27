@@ -8,6 +8,7 @@
 
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/Crc.h"
 #include "Misc/FileHelper.h"
 #include "Math/NumericLimits.h"
 #include "Serialization/Archive.h"
@@ -20,16 +21,19 @@ namespace ASDTool
 // ================================================================================================
 // PSDB schema -- copied verbatim from FortBRGPUTestbed PSDB via sqlite3 .schema (2026-05-27).
 // Must stay byte-identical to what D3D12StateObjectCompiler emits or it refuses to read the
-// resulting file.
+// resulting file. Split in two so the grouped layout can build the indexes after the rows; the
+// statements themselves are unchanged.
 // ================================================================================================
 
-static const char* kPsdbSchemaSql =
+static const char* kPsdbTableSchemaSql =
 	"CREATE TABLE app_id(id INTEGER PRIMARY KEY, exe_path TEXT, app_name TEXT, engine_name TEXT, app_version INTEGER, engine_version INTEGER, app_profile_version INTEGER);"
 	"CREATE TABLE compiler_id(id INTEGER PRIMARY KEY, abi INTEGER, version INTEGER, family TEXT);"
 	"CREATE TABLE groupkeys(keyid INTEGER PRIMARY KEY, key BLOB, version INTEGER);"
 	"CREATE TABLE groups(groupkeyid INTEGER REFERENCES groupkeys(keyid) ON DELETE CASCADE, valuekeyid INTEGER);"
 	"CREATE TABLE keys(keyid INTEGER PRIMARY KEY, key BLOB, last_accessed REAL);"
-	"CREATE TABLE vals(keyid INTEGER REFERENCES keys(keyid) ON DELETE CASCADE, type INTEGER, value BLOB);"
+	"CREATE TABLE vals(keyid INTEGER REFERENCES keys(keyid) ON DELETE CASCADE, type INTEGER, value BLOB);";
+
+static const char* kPsdbIndexSchemaSql =
 	"CREATE UNIQUE INDEX groupkey_index ON groupkeys(key);"
 	"CREATE UNIQUE INDEX key_index ON keys(key);"
 	"CREATE INDEX lru ON keys(last_accessed DESC);"
@@ -62,6 +66,22 @@ static bool ValidatePSDBEntryShapes(TConstArrayView<FPSDBEntry> Entries)
 				"WritePSDBEntries: entry %d has mismatched ValueKeys (%d), Values (%d), and Types (%d)",
 				Index, Entry.ValueKeys.Num(), Entry.Values.Num(), Entry.Types.Num());
 			return false;
+		}
+
+		// A null pointer with a zero-length sqlite3_bind_blob call binds SQL NULL, not a PSDB key.
+		if (Entry.GroupKey.IsEmpty())
+		{
+			UE_LOGF(LogASDTool, Error, "WritePSDBEntries: entry %d has an empty GroupKey", Index);
+			return false;
+		}
+		for (int32 ValueKeyIndex = 0; ValueKeyIndex < Entry.ValueKeys.Num(); ++ValueKeyIndex)
+		{
+			if (Entry.ValueKeys[ValueKeyIndex].IsEmpty())
+			{
+				UE_LOGF(LogASDTool, Error,
+					"WritePSDBEntries: entry %d has an empty ValueKey at index %d", Index, ValueKeyIndex);
+				return false;
+			}
 		}
 	}
 	return true;
@@ -151,10 +171,233 @@ static bool WritePSDBMetadataRowsSql(sqlite3* DB, const FPSDBMetadata& Meta)
 	return true;
 }
 
+// Map keyed by byte views borrowed from the entries being written.
+struct FByteViewIdMapKeyFuncs : BaseKeyFuncs<TPair<TConstArrayView<uint8>, int64>, TConstArrayView<uint8>, false>
+{
+	static KeyInitType GetSetKey(ElementInitType Element)
+	{
+		return Element.Key;
+	}
+
+	static bool Matches(KeyInitType A, KeyInitType B)
+	{
+		return A.Num() == B.Num() && FMemory::Memcmp(A.GetData(), B.GetData(), A.Num()) == 0;
+	}
+
+	static uint32 GetKeyHash(KeyInitType Key)
+	{
+		return FCrc::MemCrc32(Key.GetData(), Key.Num());
+	}
+};
+using FByteViewIdMap = TMap<TConstArrayView<uint8>, int64, FDefaultSetAllocator, FByteViewIdMapKeyFuncs>;
+
+struct FGroupedValueRef
+{
+	int32 EntryIndex = 0;
+	int32 ValueIndex = 0;
+};
+
+/** One keys row with its vals rows: the first value seen for each type, as INSERT OR IGNORE keeps. */
+struct FGroupedValueKey
+{
+	TConstArrayView<uint8>                        Key;
+	TArray<FGroupedValueRef, TInlineAllocator<2>> Values;
+	uint64                                        SortPrefix = 0;
+	int32                                         SortSize = 0;
+};
+
+/** Writes the four content tables with value keys ordered by the leading bytes and size of their
+ *  object code, so similar shader binaries are adjacent in the image and compress together.
+ *  Rows, values and associations match the insertion-order writer; only row ids and physical order
+ *  differ. Readers find rows through the key indexes, and the downloader merge copies ids verbatim. */
+static bool WriteGroupedPSDBRows(sqlite3* DB, TConstArrayView<FPSDBEntry> Entries)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(WriteGroupedPSDBRows);
+	const double StartTime = FPlatformTime::Seconds();
+
+	TArray<FGroupedValueKey> UniqueKeys;
+	FByteViewIdMap KeyToId;
+	for (int32 EntryIndex = 0; EntryIndex < Entries.Num(); ++EntryIndex)
+	{
+		const FPSDBEntry& Entry = Entries[EntryIndex];
+		for (int32 ValueIndex = 0; ValueIndex < Entry.ValueKeys.Num(); ++ValueIndex)
+		{
+			const TConstArrayView<uint8> KeyView(Entry.ValueKeys[ValueIndex]);
+			int32 UniqueIndex = UniqueKeys.Num();
+			if (const int64* Found = KeyToId.Find(KeyView))
+			{
+				UniqueIndex = static_cast<int32>(*Found);
+			}
+			else
+			{
+				KeyToId.Add(KeyView, UniqueIndex);
+				UniqueKeys.AddDefaulted_GetRef().Key = KeyView;
+			}
+
+			FGroupedValueKey& Unique = UniqueKeys[UniqueIndex];
+			const D3D12_COMPILER_VALUE_TYPE Type = Entry.Types[ValueIndex];
+			const bool bTypeSeen = Unique.Values.ContainsByPredicate([Entries, Type](const FGroupedValueRef& Ref)
+			{
+				return Entries[Ref.EntryIndex].Types[Ref.ValueIndex] == Type;
+			});
+			if (!bTypeSeen)
+			{
+				Unique.Values.Add({ EntryIndex, ValueIndex });
+			}
+		}
+	}
+
+	// Sort on the object code, or the first value when a key has none. The first 8 bytes are
+	// compared big-endian with zero padding; key bytes make the order total and input independent.
+	for (FGroupedValueKey& Unique : UniqueKeys)
+	{
+		Unique.Values.Sort([Entries](const FGroupedValueRef& A, const FGroupedValueRef& B)
+		{
+			return Entries[A.EntryIndex].Types[A.ValueIndex] < Entries[B.EntryIndex].Types[B.ValueIndex];
+		});
+		const FGroupedValueRef* SortRef = Unique.Values.FindByPredicate([Entries](const FGroupedValueRef& Ref)
+		{
+			return Entries[Ref.EntryIndex].Types[Ref.ValueIndex] == D3D12_COMPILER_VALUE_TYPE_OBJECT_CODE;
+		});
+		if (!SortRef)
+		{
+			SortRef = &Unique.Values[0];
+		}
+		const TArray<uint8>& SortValue = Entries[SortRef->EntryIndex].Values[SortRef->ValueIndex];
+		for (int32 ByteIndex = 0; ByteIndex < 8; ++ByteIndex)
+		{
+			const uint8 Byte = ByteIndex < SortValue.Num() ? SortValue[ByteIndex] : 0;
+			Unique.SortPrefix = (Unique.SortPrefix << 8) | Byte;
+		}
+		Unique.SortSize = SortValue.Num();
+	}
+	UniqueKeys.Sort([](const FGroupedValueKey& A, const FGroupedValueKey& B)
+	{
+		if (A.SortPrefix != B.SortPrefix)
+		{
+			return A.SortPrefix < B.SortPrefix;
+		}
+		if (A.SortSize != B.SortSize)
+		{
+			return A.SortSize < B.SortSize;
+		}
+		const int32 Compare = FMemory::Memcmp(A.Key.GetData(), B.Key.GetData(), FMath::Min(A.Key.Num(), B.Key.Num()));
+		return Compare != 0 ? Compare < 0 : A.Key.Num() < B.Key.Num();
+	});
+	for (int32 Index = 0; Index < UniqueKeys.Num(); ++Index)
+	{
+		KeyToId.FindChecked(UniqueKeys[Index].Key) = Index + 1;
+	}
+	const double SortSeconds = FPlatformTime::Seconds() - StartTime;
+
+	sqlite3_stmt* StmtInsGK  = nullptr;
+	sqlite3_stmt* StmtInsKey = nullptr;
+	sqlite3_stmt* StmtInsVal = nullptr;
+	sqlite3_stmt* StmtInsGrp = nullptr;
+	ON_SCOPE_EXIT
+	{
+		sqlite3_finalize(StmtInsGK);
+		sqlite3_finalize(StmtInsKey);
+		sqlite3_finalize(StmtInsVal);
+		sqlite3_finalize(StmtInsGrp);
+	};
+	// Plain INSERTs: duplicates are removed above, and the unique indexes built afterwards would
+	// fail on any that slipped through.
+	if (!SqlPrepare(DB, "INSERT INTO groupkeys (keyid, key, version) VALUES (?, ?, ?)", &StmtInsGK) ||
+		!SqlPrepare(DB, "INSERT INTO keys (keyid, key, last_accessed) VALUES (?, ?, ?)", &StmtInsKey) ||
+		!SqlPrepare(DB, "INSERT INTO vals (keyid, type, value) VALUES (?, ?, ?)", &StmtInsVal) ||
+		!SqlPrepare(DB, "INSERT INTO groups (groupkeyid, valuekeyid) VALUES (?, ?)", &StmtInsGrp))
+	{
+		return false;
+	}
+
+	auto StepInsert = [DB](sqlite3_stmt* Stmt) -> bool
+	{
+		const int32 Rc = sqlite3_step(Stmt);
+		sqlite3_reset(Stmt);
+		if (Rc != SQLITE_DONE)
+		{
+			UE_LOGF(LogASDTool, Error, "WritePSDBEntries(Sql, grouped): sqlite3_step failed (rc=%d): %hs", Rc, sqlite3_errmsg(DB));
+			return false;
+		}
+		return true;
+	};
+
+	// Group keys in first-seen order; the first version wins, as with INSERT OR IGNORE.
+	FByteViewIdMap GroupKeyToId;
+	for (const FPSDBEntry& Entry : Entries)
+	{
+		const TConstArrayView<uint8> GroupKeyView(Entry.GroupKey);
+		if (GroupKeyToId.Contains(GroupKeyView))
+		{
+			continue;
+		}
+		const int64 GroupKeyId = GroupKeyToId.Num() + 1;
+		GroupKeyToId.Add(GroupKeyView, GroupKeyId);
+		sqlite3_bind_int64(StmtInsGK, 1, GroupKeyId);
+		sqlite3_bind_blob (StmtInsGK, 2, GroupKeyView.GetData(), GroupKeyView.Num(), SQLITE_STATIC);
+		sqlite3_bind_int  (StmtInsGK, 3, (int32)Entry.GroupVersion);
+		if (!StepInsert(StmtInsGK))
+		{
+			return false;
+		}
+	}
+
+	// One timestamp for the whole file; see the insertion-order writer for why it must be recent.
+	const double LastAccessed = (double)FDateTime::UtcNow().ToUnixTimestamp();
+	for (int32 Index = 0; Index < UniqueKeys.Num(); ++Index)
+	{
+		const FGroupedValueKey& Unique = UniqueKeys[Index];
+		const int64 KeyId = Index + 1;
+		sqlite3_bind_int64 (StmtInsKey, 1, KeyId);
+		sqlite3_bind_blob  (StmtInsKey, 2, Unique.Key.GetData(), Unique.Key.Num(), SQLITE_STATIC);
+		sqlite3_bind_double(StmtInsKey, 3, LastAccessed);
+		if (!StepInsert(StmtInsKey))
+		{
+			return false;
+		}
+		for (const FGroupedValueRef& Ref : Unique.Values)
+		{
+			const FPSDBEntry& Entry = Entries[Ref.EntryIndex];
+			const TArray<uint8>& Value = Entry.Values[Ref.ValueIndex];
+			sqlite3_bind_int64(StmtInsVal, 1, KeyId);
+			sqlite3_bind_int  (StmtInsVal, 2, (int32)Entry.Types[Ref.ValueIndex]);
+			sqlite3_bind_blob (StmtInsVal, 3, Value.GetData(), Value.Num(), SQLITE_STATIC);
+			if (!StepInsert(StmtInsVal))
+			{
+				return false;
+			}
+		}
+	}
+
+	// groups has no unique index: one row per entry value, exactly as the insertion-order writer.
+	int64 NumGroupRows = 0;
+	for (const FPSDBEntry& Entry : Entries)
+	{
+		const int64 GroupKeyId = GroupKeyToId.FindChecked(TConstArrayView<uint8>(Entry.GroupKey));
+		for (const TArray<uint8>& ValueKey : Entry.ValueKeys)
+		{
+			sqlite3_bind_int64(StmtInsGrp, 1, GroupKeyId);
+			sqlite3_bind_int64(StmtInsGrp, 2, KeyToId.FindChecked(TConstArrayView<uint8>(ValueKey)));
+			if (!StepInsert(StmtInsGrp))
+			{
+				return false;
+			}
+			++NumGroupRows;
+		}
+	}
+
+	UE_LOGF(LogASDTool, Display,
+		"WritePSDBEntries(Sql, grouped): %d value key(s), %d group key(s), %lld group row(s); sort %.2fs, insert %.2fs",
+		UniqueKeys.Num(), GroupKeyToId.Num(), NumGroupRows, SortSeconds, FPlatformTime::Seconds() - StartTime - SortSeconds);
+	return true;
+}
+
 static bool WritePSDBEntriesToDb(
 	sqlite3*                    DB,
 	const FPSDBMetadata&        Meta,
-	TConstArrayView<FPSDBEntry> Entries)
+	TConstArrayView<FPSDBEntry> Entries,
+	EPSDBValueLayout            ValueLayout)
 {
 	// Note: PRAGMA foreign_keys = ON is intentionally omitted. The schema declares
 	// ON DELETE CASCADE on vals/groups, but ASDTool only writes to this file; the D3D12
@@ -178,7 +421,23 @@ static bool WritePSDBEntriesToDb(
 	// Both header pragmas are required for D3D12 to recognize the file as a PSDB.
 	if (!SqlExec(DB, TCHAR_TO_UTF8(*FString::Printf(TEXT("PRAGMA user_version = %d"), kPsdbSqliteUserVersion))) ||
 		!SqlExec(DB, TCHAR_TO_UTF8(*FString::Printf(TEXT("PRAGMA application_id = %d"), kPsdbSqliteApplicationId))) ||
-		!SqlExec(DB, kPsdbSchemaSql) || !WritePSDBMetadataRowsSql(DB, Meta))
+		!SqlExec(DB, kPsdbTableSchemaSql) || !WritePSDBMetadataRowsSql(DB, Meta))
+	{
+		return false;
+	}
+
+	if (ValueLayout == EPSDBValueLayout::Grouped)
+	{
+		// Indexes after the rows keep their pages out of the value overflow chains.
+		if (!WriteGroupedPSDBRows(DB, Entries) || !SqlExec(DB, kPsdbIndexSchemaSql) || !SqlExec(DB, "COMMIT"))
+		{
+			return false;
+		}
+		bCommitted = true;
+		return true;
+	}
+
+	if (!SqlExec(DB, kPsdbIndexSchemaSql))
 	{
 		return false;
 	}
@@ -351,7 +610,8 @@ static bool WritePSDBEntriesToDb(
 static bool WritePSDBEntriesSql(
 	const FString&              Path,
 	const FPSDBMetadata&        Meta,
-	TConstArrayView<FPSDBEntry> Entries)
+	TConstArrayView<FPSDBEntry> Entries,
+	EPSDBValueLayout            ValueLayout)
 {
 	if (!TryInitializeSqlite())
 	{
@@ -378,7 +638,7 @@ static bool WritePSDBEntriesSql(
 		return false;
 	}
 	const double T0 = FPlatformTime::Seconds();
-	if (!WritePSDBEntriesToDb(DB, Meta, Entries))
+	if (!WritePSDBEntriesToDb(DB, Meta, Entries, ValueLayout))
 	{
 		return false;
 	}
@@ -455,6 +715,7 @@ static bool WritePSDBEntriesViaFile(
 	TConstArrayView<FPSDBEntry> Entries,
 	const FString&              TempDirectory,
 	int64                       PayloadSize,
+	EPSDBValueLayout            ValueLayout,
 	TArray64<uint8>&            OutPSDBBytes)
 {
 	if (TempDirectory.IsEmpty())
@@ -477,7 +738,7 @@ static bool WritePSDBEntriesViaFile(
 		}
 	};
 
-	if (!WritePSDBEntriesSql(TempPath, Meta, Entries))
+	if (!WritePSDBEntriesSql(TempPath, Meta, Entries, ValueLayout))
 	{
 		return false;
 	}
@@ -496,7 +757,8 @@ bool WritePSDBEntriesToMemory(
 	const FPSDBMetadata&            Meta,
 	TConstArrayView<FPSDBEntry>     Entries,
 	const FString&                  TempDirectory,
-	TArray64<uint8>&                OutPSDBBytes)
+	TArray64<uint8>&                OutPSDBBytes,
+	EPSDBValueLayout                ValueLayout)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(WritePSDBEntriesToMemory);
 
@@ -513,7 +775,7 @@ bool WritePSDBEntriesToMemory(
 	const int64 PayloadSize = EstimatePSDBPayloadSize(Entries);
 	if (PayloadSize > FileBackedPSDBPayloadThreshold)
 	{
-		return WritePSDBEntriesViaFile(Meta, Entries, TempDirectory, PayloadSize, OutPSDBBytes);
+		return WritePSDBEntriesViaFile(Meta, Entries, TempDirectory, PayloadSize, ValueLayout, OutPSDBBytes);
 	}
 
 	sqlite3* DB = nullptr;
@@ -535,7 +797,7 @@ bool WritePSDBEntriesToMemory(
 	};
 
 	if (!SqlExec(DB, "PRAGMA journal_mode = DELETE") ||
-		!WritePSDBEntriesToDb(DB, Meta, Entries))
+		!WritePSDBEntriesToDb(DB, Meta, Entries, ValueLayout))
 	{
 		return false;
 	}
@@ -1143,7 +1405,7 @@ bool WritePSDBEntries(
 	switch (Backend)
 	{
 	case EPSDBBackend::Sql:
-		return WritePSDBEntriesSql(Path, Meta, Entries);
+		return WritePSDBEntriesSql(Path, Meta, Entries, EPSDBValueLayout::InsertionOrder);
 
 	case EPSDBBackend::D3D12:
 		if (!D3D12Config)

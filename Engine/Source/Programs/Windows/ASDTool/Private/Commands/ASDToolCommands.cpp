@@ -312,6 +312,7 @@ int32 SetupCompileJobs(const ASDCore::FApplicationDesc& AppDesc)
 // Usage (JSON mode): ASDTool compilepsdbs -JobListFile=<path> [-PSDBDelivery=File|BPT] (must match the job list)
 // Shared: [-CompileBackend=InProcess|Exe] [-Sequential] [-SerialMergeAndCompression]
 //         [-ParallelDiskWrite] [-NoCompress] [-UBA] [-UBABatchSize=<n>]
+//         [-GroupPSDBValues] (orders PSDB rows by object code for better compression)
 //         [-ManifestPath=<path>] [-SourceBuild=<id>] [-KeepReports]
 //         Published groups' report folders are deleted (-KeepReports keeps the reports); failed or
 //         withheld groups keep theirs. Empty Temp/ folders are removed. A failed publish keeps every
@@ -382,6 +383,7 @@ int32 CompilePSDBs(const ASDCore::FApplicationDesc& AppDesc)
 
 	// Compile-time config knobs are CLI-owned; WriteEmptyPSDB comes from the job list.
 	Config.bCompress = !FParse::Param(CmdLine, TEXT("NoCompress"));
+	Config.bGroupPSDBValues = FParse::Param(CmdLine, TEXT("GroupPSDBValues"));
 	if (FParse::Param(CmdLine, TEXT("CompressLegacy")))
 	{
 		Config.CompressRecipe = ASDCore::ECompressRecipe::Optimal2Parallel;

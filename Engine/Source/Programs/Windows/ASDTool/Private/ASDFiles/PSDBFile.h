@@ -58,6 +58,15 @@ struct FPSDBMetadata
 
 enum class EPSDBBackend : uint8 { Sql, D3D12 };
 
+/** Physical row order of a SQL PSDB image. Both layouts hold the same keys, values and group
+ *  associations; Grouped renumbers row ids and orders value keys by their object code so similar
+ *  shader binaries sit next to each other, which compresses better. */
+enum class EPSDBValueLayout : uint8
+{
+	InsertionOrder,
+	Grouped,
+};
+
 //--------------------------------------------------------------------------------------------------
 // Public API
 //--------------------------------------------------------------------------------------------------
@@ -105,7 +114,8 @@ bool WritePSDBEntriesToMemory(
 	const FPSDBMetadata&            Meta,
 	TConstArrayView<FPSDBEntry>     Entries,
 	const FString&                  TempDirectory,
-	TArray64<uint8>&                OutPSDBBytes);
+	TArray64<uint8>&                OutPSDBBytes,
+	EPSDBValueLayout                ValueLayout = EPSDBValueLayout::InsertionOrder);
 
 /** Read a standalone rollback-mode SQLite image owned by the caller. WAL images are rejected.
  *  Bytes are borrowed read-only and must remain alive and unchanged until this call returns.

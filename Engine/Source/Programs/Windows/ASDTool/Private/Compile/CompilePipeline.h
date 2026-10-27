@@ -51,6 +51,8 @@ struct FCompilePSDBPipelineConfig
 	int32          UbaBatchSize = 256;
 
 	bool  bCompress = true;
+	// Write PSDBs with EPSDBValueLayout::Grouped so similar shader binaries compress together.
+	bool  bGroupPSDBValues = false;
 	bool  bUBAShardsInMemory = true;
 	ASDCore::ECompressRecipe CompressRecipe = ASDCore::ECompressRecipe::NormalSingleThreaded;
 	int32 CompressChunkSizeMB = 0;
