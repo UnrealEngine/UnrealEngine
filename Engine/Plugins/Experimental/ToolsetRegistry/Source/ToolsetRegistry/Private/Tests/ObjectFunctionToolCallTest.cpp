@@ -508,7 +508,7 @@ void FObjectFunctionToolCallTest::Define()
 
 		It(TEXT("leaves the editor's buffer alone when the call carries no capture buffer"), [this]
 		{
-			// The state this change ships in: hosts do not supply a buffer yet, so bracketing
+			// Hosts that supply no capture buffer must see no change at all, so bracketing
 			// every invocation must be inert rather than merely harmless.
 			if (!TestNotNull(TEXT("the editor is available"), GEditor)) return;
 
