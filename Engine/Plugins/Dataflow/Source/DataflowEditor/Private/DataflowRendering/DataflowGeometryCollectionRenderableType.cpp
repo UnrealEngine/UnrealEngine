@@ -664,11 +664,11 @@ namespace UE::Dataflow::Private
 					Component->SetMesh(MoveTemp(DynamicMeshes[TransformIndex]));
 
 					GeometryCollection::Facades::FCollectionMaterialFacade MaterialFacade(Collection);
-					TArray<TObjectPtr<UMaterialInterface>> OutMaterials = MaterialFacade.GetMaterials();
+					TArray<TObjectPtr<UMaterialInterface>> Materials = MaterialFacade.GetMaterials();
 
-					for (int32 Idx = 0; Idx < OutMaterials.Num(); ++Idx)
+					for (int32 Idx = 0; Idx < Materials.Num(); ++Idx)
 					{
-						Component->SetMaterial(Idx, OutMaterials[Idx].Get());
+						Component->SetMaterial(Idx, Materials[Idx].Get());
 					}
 
 					if (Selection.bValidTransformSelection && Selection.TransformSelection.IsSelected(TransformIndex))
@@ -678,6 +678,10 @@ namespace UE::Dataflow::Private
 					else if (Settings->bShowVertexAttributeAsVertexColor || Collection.HasAttribute(AttributeToVisualize.AttributeName, AttributeToVisualize.GroupName))
 					{
 						Component->SetOverrideRenderMaterial(FDataflowEditorStyle::Get().VertexMaterial);
+					}
+					else if (Materials.IsEmpty())
+					{
+						Component->SetOverrideRenderMaterial(FDataflowEditorStyle::Get().DefaultTwoSidedMaterial);
 					}
 					else
 					{
