@@ -60,6 +60,18 @@ enum class ENiagaraSpriteFacingMode : uint8
 	Automatic
 };
 
+/** How sprite normals are generated for lighting. Must keep these in sync with NiagaraSpriteVertexFactory.ush */
+UENUM()
+enum class ENiagaraSpriteNormalsMode : uint8
+{
+	/** Normals face the camera, perpendicular to the sprite plane. */
+	CameraFacing,
+	/** Normals face away from a sphere centered at the Normals Center. */
+	Spherical,
+	/** Normals face away from a cylinder through the Normals Center along the Normals Cylinder Direction. */
+	Cylindrical,
+};
+
 UENUM()
 enum class ENiagaraRendererPixelCoverageMode : uint8
 {
@@ -286,6 +298,21 @@ public:
 	/** When FacingMode is FacingCameraDistanceBlend, the distance at which the sprite is fully facing the camera position */
 	UPROPERTY(EditAnywhere, Category = "Sprite Rendering", meta = (UIMin = "0"))
 	float MaxFacingCameraBlendDistance = 0.0f;
+
+	/**
+	 * How sprite normals are generated for lighting. Spherical and Cylindrical give volume to lit sprites.
+	 * The tangent basis is not orthonormal in those modes, so tangent space material nodes may show artifacts.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Sprite Rendering", meta = (SegmentedDisplay))
+	ENiagaraSpriteNormalsMode NormalsMode = ENiagaraSpriteNormalsMode::CameraFacing;
+
+	/** Center of the normals sphere or a point on the normals cylinder axis, in component space. */
+	UPROPERTY(EditAnywhere, Category = "Sprite Rendering", meta = (EditCondition = "NormalsMode != ENiagaraSpriteNormalsMode::CameraFacing", EditConditionHides))
+	FVector3f NormalsCenter = FVector3f::ZeroVector;
+
+	/** Axis of the normals cylinder, in component space. */
+	UPROPERTY(EditAnywhere, Category = "Sprite Rendering", meta = (EditCondition = "NormalsMode == ENiagaraSpriteNormalsMode::Cylindrical", EditConditionHides))
+	FVector3f NormalsCylinderDirection = FVector3f::UpVector;
 
 	UPROPERTY(EditAnywhere, Category = "Visibility", meta = (EditCondition = "bEnableCameraDistanceCulling", UIMin = 0.0f, EditConditionHides))
 	float MinCameraDistance;

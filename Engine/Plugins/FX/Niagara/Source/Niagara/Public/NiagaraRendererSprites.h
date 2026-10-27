@@ -99,6 +99,8 @@ private:
 	FVector2f PivotInUVSpace;
 	float MacroUVRadius;
 	FVector2f SubImageSize;
+	FVector3f NormalsCenter;
+	FVector3f NormalsCylinderDirection;
 
 	uint32 NumIndicesPerInstance;
 
@@ -116,6 +118,8 @@ private:
 #endif
 	uint32 bSetAnyBoundVars : 1;
 	uint32 bVisTagInParamStore : 1;
+	/** ENiagaraSpriteNormalsMode, packed into the bitfield to avoid padding. */
+	uint32 NormalsMode : 2;
 
 	ENiagaraRendererPixelCoverageMode PixelCoverageMode = ENiagaraRendererPixelCoverageMode::Automatic;
 	float PixelCoverageBlend = 0.0f;

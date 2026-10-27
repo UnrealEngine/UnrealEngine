@@ -644,25 +644,25 @@ float3x3 CalcTangentBasis(FVertexFactoryIntermediates Intermediates)
 	Result[0] = Intermediates.TangentRight * UVSign.x;
 	Result[1] = Intermediates.TangentUp * UVSign.y;
 
-	// ENM_CameraFacing
+	// Camera facing, also the fallback when a particle sits on the sphere center or cylinder axis
+	// The UV sign flips on Result[0] and Result[1] cancel in the cross product
+	Result[2] = normalize(cross(Intermediates.TangentRight, Intermediates.TangentUp));
+
 	//@todo - use static branching
-	if (NiagaraSpriteVF.NormalsType < .5f)
+	if (NiagaraSpriteVF.NormalsType != 0)
 	{
-		// The UV sign flips on Result[0] and Result[1] cancel in the cross product
-		Result[2] = normalize(cross(Intermediates.TangentRight, Intermediates.TangentUp));
-	}
-	// ENM_Spherical
-	else if (NiagaraSpriteVF.NormalsType < 1.5f)
-	{
-		float3 TangentZ = normalize(LWCToFloat(LWCSubtract(Intermediates.Position, NiagaraSpriteVF.NormalsSphereCenter.xyz)));
-		Result[2] = TangentZ;	
-	}
-	// ENM_Cylindrical
-	else
-	{
-		float3 ClosestPointOnCylinder = NiagaraSpriteVF.NormalsSphereCenter.xyz + dot(NiagaraSpriteVF.NormalsCylinderUnitDirection.xyz, LWCToFloat(LWCSubtract(Intermediates.Position, NiagaraSpriteVF.NormalsSphereCenter.xyz))) * NiagaraSpriteVF.NormalsCylinderUnitDirection.xyz;
-		float3 TangentZ = normalize(LWCToFloat(LWCSubtract(Intermediates.Position, ClosestPointOnCylinder)));
-		Result[2] = TangentZ;	
+		float3 FromCenter = Intermediates.TranslatedWorldPosition - NiagaraSpriteVF.NormalsSphereCenter.xyz;
+		// Cylindrical: remove the component along the cylinder axis
+		if (NiagaraSpriteVF.NormalsType == 2)
+		{
+			FromCenter -= dot(NiagaraSpriteVF.NormalsCylinderUnitDirection.xyz, FromCenter) * NiagaraSpriteVF.NormalsCylinderUnitDirection.xyz;
+		}
+
+		const float LengthSquared = dot(FromCenter, FromCenter);
+		if (LengthSquared > 1e-6f)
+		{
+			Result[2] = FromCenter * rsqrt(LengthSquared);
+		}
 	}
 
 	return Result;

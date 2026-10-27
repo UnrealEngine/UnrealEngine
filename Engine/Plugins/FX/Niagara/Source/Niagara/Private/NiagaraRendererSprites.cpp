@@ -71,6 +71,8 @@ FNiagaraRendererSprites::FNiagaraRendererSprites(ERHIFeatureLevel::Type FeatureL
 	, PivotInUVSpace(0.5f, 0.5f)
 	, MacroUVRadius(0.0f)
 	, SubImageSize(1.0f, 1.0f)
+	, NormalsCenter(FVector3f::ZeroVector)
+	, NormalsCylinderDirection(FVector3f::UpVector)
 	, NumIndicesPerInstance(0)
 	, bSubImageBlend(false)
 	, bRemoveHMDRollInVR(false)
@@ -95,6 +97,9 @@ FNiagaraRendererSprites::FNiagaraRendererSprites(ERHIFeatureLevel::Type FeatureL
 	MacroUVRadius = Properties->MacroUVRadius;
 	SortMode = Properties->SortMode;
 	SubImageSize = FVector2f(Properties->SubImageSize);	// LWC_TODO: Precision loss
+	NormalsMode = uint32(Properties->NormalsMode);
+	NormalsCenter = Properties->NormalsCenter;
+	NormalsCylinderDirection = Properties->NormalsCylinderDirection;
 	NumIndicesPerInstance = Properties->GetNumIndicesPerInstance();
 	bSubImageBlend = Properties->bSubImageBlend;
 	bRemoveHMDRollInVR = Properties->bRemoveHMDRollInVR;
@@ -544,9 +549,18 @@ FNiagaraSpriteUniformBufferRef FNiagaraRendererSprites::CreateViewUniformBuffer(
 	PerViewUniformParameters.RotationScale = 1.0f;
 	PerViewUniformParameters.TangentSelector = FVector4f(0.0f, 0.0f, 0.0f, 1.0f);
 	PerViewUniformParameters.DeltaSeconds = ViewFamily.Time.GetDeltaWorldTimeSeconds();
-	PerViewUniformParameters.NormalsType = 0.0f;
+	PerViewUniformParameters.NormalsType = NormalsMode;
 	PerViewUniformParameters.NormalsSphereCenter = FVector4f(0.0f, 0.0f, 0.0f, 1.0f);
 	PerViewUniformParameters.NormalsCylinderUnitDirection = FVector4f(0.0f, 0.0f, 1.0f, 0.0f);
+	if (NormalsMode != uint32(ENiagaraSpriteNormalsMode::CameraFacing))
+	{
+		// The shader compares against the particle's translated world position, so the center is translated per view.
+		const FMatrix& LocalToWorld = SceneProxy.GetLocalToWorld();
+		const FVector TranslatedCenter = LocalToWorld.TransformPosition(FVector(NormalsCenter)) + View.ViewMatrices.GetPreViewTranslation();
+		PerViewUniformParameters.NormalsSphereCenter = FVector4f(FVector3f(TranslatedCenter), 1.0f);
+		const FVector WorldCylinderDirection = FVector(LocalToWorld.TransformVector(FVector(NormalsCylinderDirection)));
+		PerViewUniformParameters.NormalsCylinderUnitDirection = FVector4f(FVector3f(WorldCylinderDirection.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector)), 0.0f);
+	}
 	PerViewUniformParameters.MacroUVParameters = CalcMacroUVParameters(View, SceneProxy.GetActorPosition(), MacroUVRadius);
 	PerViewUniformParameters.CameraFacingBlend = FVector4f(0.0f, 0.0f, 0.0f, 1.0f);
 	PerViewUniformParameters.RemoveHMDRoll = bRemoveHMDRollInVR ? 0.0f : 1.0f;
