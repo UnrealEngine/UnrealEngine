@@ -173,6 +173,10 @@ protected:
 	// is resolved from it once the RHI exists, before the resource's RHI resources are created.
 	RENDERCORE_API void ResolveShaderPlatformOnInit(ERHIFeatureLevel::Type InFeatureLevel);
 
+	// Sets the platform to the default, GMaxRHIShaderPlatform. Before an RHI exists that still holds its static value, so the
+	// platform stays pending and is resolved once the RHI exists, before the resource's RHI resources are created.
+	RENDERCORE_API void SetShaderPlatformToPending();
+
 // FRenderResource objects have feature-level affinity in the editor and RFLS clients.
 #if WITH_EDITOR || WITH_RUNTIME_FEATURE_LEVEL_SWITCH
 	inline EShaderPlatform GetShaderPlatform() const { return ResourceShaderPlatform != SP_NumPlatforms ? ResourceShaderPlatform : GMaxRHIShaderPlatform; }
@@ -241,7 +245,10 @@ private:
 	EShaderPlatform ResourceShaderPlatform = SP_NumPlatforms;
 	EInitPhase InitPhase : 4 = EInitPhase::Default;
 	uint8 PendingFeatureLevel : 4 = ERHIFeatureLevel::Num;
-	static_assert(ERHIFeatureLevel::Num < 16, "PendingFeatureLevel must fit in 4 bits.");
+	// Stored in PendingFeatureLevel by SetShaderPlatformToPending, in place of a feature level, to mean "use the default,
+	// GMaxRHIShaderPlatform".
+	static constexpr uint8 PendingDefaultShaderPlatform = 15;
+	static_assert(ERHIFeatureLevel::Num < PendingDefaultShaderPlatform, "PendingDefaultShaderPlatform must not be a valid feature level.");
 	static_assert(uint8(EInitPhase::MAX) < 16, "InitPhase must fit in 4 bits.");
 
 public:

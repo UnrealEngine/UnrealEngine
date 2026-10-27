@@ -83,9 +83,9 @@ struct FIESTextureManager : public FRenderResource
 	bool bHasPendingRefreshes = false;
 
 	FIESTextureManager()
-		// Initialize feature level to make sure this resource is reset on a feature level changes
-		: FRenderResource(GMaxRHIShaderPlatform) 
 	{
+		// Initialize feature level to make sure this resource is reset on a feature level changes
+		SetShaderPlatformToPending();
 	}
 
 	virtual void ReleaseRHI()

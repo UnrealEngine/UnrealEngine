@@ -73,7 +73,7 @@ FVirtualTexturePhysicalSpace::FVirtualTexturePhysicalSpace(uint16 InID, const FV
 	Pool.Initialize(GetNumTiles());
 
 	// Initialize the shader platform so the resource is re-created on preview platform changes.
-	SetShaderPlatform(GMaxRHIShaderPlatform);
+	SetShaderPlatformToPending();
 
 	// Store string for logging.
 	for (uint32 Layer = 0u; Layer < Description.NumLayers; ++Layer)

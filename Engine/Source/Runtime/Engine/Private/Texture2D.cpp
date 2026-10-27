@@ -1603,7 +1603,7 @@ FVirtualTexture2DResource::FVirtualTexture2DResource()
 	//NOTE: Empty constructor for use with media textures (which do not derive from UTexture2D).
 
 	// Initialize the shader platform so the resource is re-created on preview platform changes.
-	SetShaderPlatform(GMaxRHIShaderPlatform);
+	SetShaderPlatformToPending();
 
 	VirtualTextureStreamingPriority = EVTProducerPriority::Normal;
 }
@@ -1651,7 +1651,7 @@ FVirtualTexture2DResource::FVirtualTexture2DResource(const UTexture2D* InOwner, 
 	FirstMipToUse = FMath::Min((int32)MaxMip, InFirstMipToUse);
 
 	// Initialize the shader platform so the resource is re-created on preview platform changes.
-	SetShaderPlatform(GMaxRHIShaderPlatform);
+	SetShaderPlatformToPending();
 }
 
 FVirtualTexture2DResource::~FVirtualTexture2DResource()

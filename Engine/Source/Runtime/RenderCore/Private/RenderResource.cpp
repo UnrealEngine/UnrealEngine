@@ -6,6 +6,7 @@
 
 #include "RenderResource.h"
 #include "Misc/App.h"
+#include "DynamicRHI.h"
 #include "RHI.h"
 #include "RHIGlobals.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -293,11 +294,26 @@ void FRenderResource::ResolveShaderPlatformOnInit(ERHIFeatureLevel::Type InFeatu
 	}
 }
 
+void FRenderResource::SetShaderPlatformToPending()
+{
+	if (GDynamicRHI)
+	{
+		SetShaderPlatform(GMaxRHIShaderPlatform);
+	}
+	else
+	{
+		ResourceShaderPlatform = SP_NumPlatforms;
+		PendingFeatureLevel = PendingDefaultShaderPlatform;
+	}
+}
+
 void FRenderResource::ResolvePendingShaderPlatform()
 {
 	if (!HasValidShaderPlatform() && PendingFeatureLevel != ERHIFeatureLevel::Num)
 	{
-		SetShaderPlatform(GetFeatureLevelShaderPlatform(ERHIFeatureLevel::Type(PendingFeatureLevel)));
+		SetShaderPlatform(PendingFeatureLevel == PendingDefaultShaderPlatform
+			? GMaxRHIShaderPlatform
+			: GetFeatureLevelShaderPlatform(ERHIFeatureLevel::Type(PendingFeatureLevel)));
 	}
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS

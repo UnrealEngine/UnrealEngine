@@ -975,7 +975,7 @@ void FVolumetricLightmapBrickAtlas::Insert(FRHICommandListImmediate& RHICmdList,
 
 	if (!bInitialized)
 	{
-		SetShaderPlatform(GMaxRHIShaderPlatform);
+		SetShaderPlatformToPending();
 		check(Data->BrickSize > 0);
 		PaddedBrickSize = Data->BrickSize + 1;
 		TextureSet.Initialize(Data->BrickDataDimensions, Data->BrickData);
