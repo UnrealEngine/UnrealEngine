@@ -14,7 +14,7 @@ namespace UE::Audio::WidgetToolkit
 	class SAudioToolkitKnobWidget;
 }
 
-UCLASS(AutoExpandCategories = ("Style|Background", "Style|Track Background", "Style|Track", "Style|Body", "Style|Indicator", "Style|Label"), MinimalAPI)
+UCLASS(AutoExpandCategories = ("Style|Background", "Style|Track Background", "Style|Track", "Style|Ticks", "Style|Body", "Style|Indicator", "Style|Title", "Style|Label"), MinimalAPI)
 class UAudioToolkitKnobWidget : public UAudioToolkitValueControlWidget
 {
 	GENERATED_BODY()

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Framework/SlateDelegates.h"
 #include "Interfaces/IAudioDataReceiver.h"
 #include "Interfaces/IAudioDataValueProvider.h"
 #include "Layout/Margin.h"
@@ -10,18 +11,21 @@
 #include "Misc/Optional.h"
 #include "Settings/AudioToolkitFillPainterSettings.h"
 #include "Settings/AudioToolkitValueControlSettings.h"
+#include "Styling/SlateColor.h"
 #include "Templates/Function.h"
 #include "Types/SlateEnums.h"
 #include "Utils/AudioToolkitValueMapper.h"
+#include "Widgets/SAudioToolkitValueTextWidget.h"
 #include "Widgets/SCompoundWidget.h"
 
 #define UE_API AUDIOWIDGETTOOLKITCORE_API
+
+class STextBlock;
 
 namespace UE::Audio::WidgetToolkit
 {
 	class FAudioToolkitValueControlProvider;
 	class SAudioToolkitFillWidget;
-	class SAudioToolkitValueTextWidget;
 
 	DECLARE_DELEGATE_OneParam(FOnAudioToolkitValueControlWidgetValueChanged, float);
 
@@ -69,6 +73,11 @@ namespace UE::Audio::WidgetToolkit
 		// IAudioDataReceiver interface overrides
 		virtual void SetData(const float& InValue) override { SetValue(InValue); }
 
+		// SWidget interface overrides
+		UE_API virtual void Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+		UE_API virtual FReply OnMouseButtonDown(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
+		UE_API virtual FReply OnMouseButtonUp(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
+
 	protected:
 		struct FValueControlArgs
 		{
@@ -77,10 +86,14 @@ namespace UE::Audio::WidgetToolkit
 			// widget creates its own (standalone convenience).
 			TSharedPtr<FAudioToolkitValueControlProvider> ValueProvider;
 
+			// Owner-driven normalized value. When set it supplies the initial value; when bound it is polled every
+			// frame and applied as a programmatic value, so the owner writes in OnValueChanged and the widget reads it back.
+			TAttribute<float> Value;
+
 			// Fired with the normalized value while the user drags, wheels, or commits text.
 			FOnAudioToolkitValueControlWidgetValueChanged OnValueChanged;
 
-			// Fired with the normalized value at gesture end: mouse release, wheel notch, text commit.
+			// Fired with the normalized value at gesture end: a mouse release that changed the value, wheel notch, text commit.
 			FOnAudioToolkitValueControlWidgetValueChanged OnValueCommitted;
 
 			// Fired when a mouse drag captures the interactive element.
@@ -89,8 +102,22 @@ namespace UE::Audio::WidgetToolkit
 			// Fired when the captured drag releases.
 			FSimpleDelegate OnMouseCaptureEnd;
 
+			// Fired by a Ctrl+click in place of the ResetValue setting; the owner writes the value.
+			FSimpleDelegate OnResetToDefault;
+
+			// When bound, a right-click opens the returned widget as a context menu.
+			FOnContextMenuOpening OnContextMenuOpening;
+
+			// Owner-supplied readout text and its raw commit; see SAudioToolkitValueTextWidget's ValueText and OnValueTextCommitted.
+			TAttribute<FText> ValueText;
+			FOnAudioToolkitValueTextRawCommitted OnValueTextCommitted;
+
 			// Bindable color of the whole-widget background; a bound color survives later SetBackground pushes.
 			TAttribute<FLinearColor> BackgroundColor;
+
+			// Bindable title and label text colors; a bound color survives later SetBehaviorSettings pushes.
+			TAttribute<FSlateColor> TitleColor;
+			TAttribute<FSlateColor> LabelTextColor;
 		};
 
 		// Construction phase 1: stores the delegates, adopts or creates the provider, and creates the
@@ -110,6 +137,7 @@ namespace UE::Audio::WidgetToolkit
 		// Construction phase 3: applies the initial value and issues the first publish unconditionally, so an
 		// injected provider reflects this widget's value even when it matches the default. Value publishes are
 		// held until this runs, so construction's intermediate re-derives never reach the provider's receivers.
+		// A set Value argument (FValueControlArgs) takes precedence over InNormalizedValue.
 		UE_API void SetInitialValue(float InNormalizedValue);
 
 		// Pushes the snapped value into the interactive element for display (the base only sees an
@@ -124,7 +152,12 @@ namespace UE::Audio::WidgetToolkit
 		UE_API void HandleDragStarted();
 		UE_API void HandleDragged(float InRawNormalizedValue);
 		UE_API void HandleDragFinished();
-		UE_API void HandleWheel(float InWheelDelta, float InStepMultiplier);
+
+		// Returns false while the wheel is turned off, so the element passes the event on.
+		UE_API bool HandleWheel(float InWheelDelta, float InStepMultiplier);
+
+		// Ctrl+click: fires OnResetToDefault when bound, otherwise applies the ResetValue setting when set.
+		UE_API void HandleResetRequested();
 
 		// Axis the element-plus-label layout stacks against, assigned by the derived widget before
 		// SetBehaviorSettings: the slider forwards its orientation setting, the knob stays vertical.
@@ -142,8 +175,8 @@ namespace UE::Audio::WidgetToolkit
 		// (quantized) value actually changed.
 		bool ApplyNormalizedValue(float InRawNormalizedValue, EValueSetSource InSource);
 
-		// Re-slots the background, the interactive element, and the label for the current orientation, label position,
-		// and background padding; skips the rebuild when all match what ChildSlot was last built for.
+		// Re-slots the background, the interactive element, the title, and the label for the current orientation, title and
+		// label positions, and background padding; skips the rebuild when all match what ChildSlot was last built for.
 		void RebuildLayout();
 
 		// Refreshes the label's step grid and width for the mapper's effective range, then re-derives the
@@ -152,6 +185,9 @@ namespace UE::Audio::WidgetToolkit
 
 		void HandleTextCommitted(float InTypedValue);
 
+		// A right-button event the context menu hook claims: bound and enabled.
+		bool IsContextMenuClick(const FPointerEvent& InMouseEvent) const;
+
 		EVisibility GetLabelVisibility() const;
 
 		FAudioToolkitValueControlBehaviorSettingsSlate BehaviorSettings;
@@ -159,6 +195,7 @@ namespace UE::Audio::WidgetToolkit
 		// Layout inputs the current ChildSlot arrangement was built for; unset until the first build.
 		TOptional<EOrientation> BuiltLayoutOrientation;
 		EAudioToolkitValueControlLabelPosition BuiltLabelPosition = EAudioToolkitValueControlLabelPosition::Head;
+		EAudioToolkitValueControlLabelPosition BuiltTitlePosition = EAudioToolkitValueControlLabelPosition::Head;
 		FMargin BuiltBackgroundPadding;
 
 		// Whole-widget background layer, hit-test invisible, and the room it leaves around the element and the label.
@@ -173,8 +210,14 @@ namespace UE::Audio::WidgetToolkit
 
 		TSharedPtr<SAudioToolkitValueTextWidget> ValueLabel;
 
+		// Caption beside the element, collapsed while the Title setting is empty.
+		TSharedPtr<STextBlock> TitleText;
+
 		// Fans the normalized value out to registered receivers (e.g. a meter driven by this control).
 		TSharedPtr<FAudioToolkitValueControlProvider> ValueProvider;
+
+		// Owner-driven normalized value; polled in Tick while bound.
+		TAttribute<float> ValueAttribute;
 
 		float CurrentNormalizedValue = 0.0f;
 		float CurrentOutputValue = 0.0f;
@@ -186,10 +229,15 @@ namespace UE::Audio::WidgetToolkit
 		// the cursor wanders outside the widget's bounds (the capturing widget may be a descendant of the element).
 		bool bDragInProgress = false;
 
+		// The value when the current drag started; a drag that ends on it commits nothing.
+		float DragStartNormalizedValue = 0.0f;
+
 		FOnAudioToolkitValueControlWidgetValueChanged OnValueChanged;
 		FOnAudioToolkitValueControlWidgetValueChanged OnValueCommitted;
 		FSimpleDelegate OnMouseCaptureBegin;
 		FSimpleDelegate OnMouseCaptureEnd;
+		FSimpleDelegate OnResetToDefault;
+		FOnContextMenuOpening OnContextMenuOpening;
 	};
 }
 

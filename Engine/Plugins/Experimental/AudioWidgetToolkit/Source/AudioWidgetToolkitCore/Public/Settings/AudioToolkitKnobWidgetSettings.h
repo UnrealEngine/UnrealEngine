@@ -28,8 +28,22 @@ namespace UE::Audio::WidgetToolkit::KnobWidgetSettingsDefaults
 	constexpr float TrackToBodyOffset = 3.0f;
 	constexpr float ArcStartAngle = -135.0f;
 	constexpr float ArcSweepAngle = 270.0f;
+	constexpr bool bShowTicks = false;
+	constexpr int32 NumTickIntervals = 8;
+	constexpr int32 MajorTickInterval = 4;
+	constexpr float TickLength = 2.5f;
+	constexpr float TickToTrackOffset = 1.0f;
+	constexpr float MajorTickThickness = 1.0f;
+	constexpr float MinorTickThickness = 0.75f;
+
+	// The major color matches the ruler's default hash color.
+	inline const FLinearColor MajorTickColor = FLinearColor(0.3f, 0.3f, 0.3f);
+	inline const FLinearColor MinorTickColor = FLinearColor(0.15f, 0.15f, 0.15f);
+
 	inline const FLinearColor BodyColor = FLinearColor(0.2f, 0.2f, 0.2f);
 	constexpr float BodySize = 0.775f;
+	inline const FLinearColor BodyOutlineColor = FLinearColor(0.05f, 0.05f, 0.05f);
+	constexpr float BodyOutlineThickness = 0.0f;
 	constexpr EAudioWidgetToolkitHandleShape IndicatorShape = EAudioWidgetToolkitHandleShape::Solid;
 	inline const FLinearColor IndicatorColor = FLinearColor(0.8f, 0.8f, 0.8f);
 
@@ -61,7 +75,8 @@ namespace UE::Audio::WidgetToolkit::KnobWidgetSettingsUtils
 // UPROPERTY equivalents. TAttribute is not reflectable, so the field set is duplicated by design -- when you
 // add, remove, or rename a field in one struct, mirror it in the other (and in the widget's SetSettings copy).
 // The shared behavior block (mapping, range, step, label fields) lives in AudioToolkitValueControlSettings.h.
-// The Background* and Behavior fields are UMG-side only; they reach the base widget through SetBackground and SetBehaviorSettings.
+// The Background*, Title, Behavior, and Interaction fields are UMG-side only; they reach the base widget through SetBackground and
+// SetBehaviorSettings.
 
 // SWidget side structs
 namespace UE::Audio::WidgetToolkit
@@ -79,8 +94,19 @@ namespace UE::Audio::WidgetToolkit
 		float TrackToBodyOffset = KnobWidgetSettingsDefaults::TrackToBodyOffset;
 		float ArcStartAngle = KnobWidgetSettingsDefaults::ArcStartAngle;
 		float ArcSweepAngle = KnobWidgetSettingsDefaults::ArcSweepAngle;
+		bool bShowTicks = KnobWidgetSettingsDefaults::bShowTicks;
+		int32 NumTickIntervals = KnobWidgetSettingsDefaults::NumTickIntervals;
+		int32 MajorTickInterval = KnobWidgetSettingsDefaults::MajorTickInterval;
+		float TickLength = KnobWidgetSettingsDefaults::TickLength;
+		float TickToTrackOffset = KnobWidgetSettingsDefaults::TickToTrackOffset;
+		float MajorTickThickness = KnobWidgetSettingsDefaults::MajorTickThickness;
+		float MinorTickThickness = KnobWidgetSettingsDefaults::MinorTickThickness;
+		FLinearColor MajorTickColor = KnobWidgetSettingsDefaults::MajorTickColor;
+		FLinearColor MinorTickColor = KnobWidgetSettingsDefaults::MinorTickColor;
 		FAudioToolkitFillPainterSettingsSlate Body;
 		float BodySize = KnobWidgetSettingsDefaults::BodySize;
+		FLinearColor BodyOutlineColor = KnobWidgetSettingsDefaults::BodyOutlineColor;
+		float BodyOutlineThickness = KnobWidgetSettingsDefaults::BodyOutlineThickness;
 		EAudioWidgetToolkitHandleShape IndicatorShape = KnobWidgetSettingsDefaults::IndicatorShape;
 		TAttribute<FLinearColor> IndicatorColor;
 		FVector2D IndicatorSize = KnobWidgetSettingsDefaults::IndicatorSize;
@@ -142,6 +168,41 @@ struct FAudioToolkitKnobWidgetSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style|Track", meta = (DisplayName = "Sweep Angle", ClampMin = "10.0", ClampMax = "360.0"))
 	float ArcSweepAngle = UE::Audio::WidgetToolkit::KnobWidgetSettingsDefaults::ArcSweepAngle;
 
+	// Whether to draw tick marks across the arc's sweep, measured inward from the dial edge, under the body.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style|Ticks")
+	bool bShowTicks = UE::Audio::WidgetToolkit::KnobWidgetSettingsDefaults::bShowTicks;
+
+	// Number of intervals the sweep is divided into; the ticks sit on the interval boundaries, both ends included.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style|Ticks", meta = (DisplayName = "Intervals", ClampMin = "1", UIMax = "64", EditCondition = "bShowTicks"))
+	int32 NumTickIntervals = UE::Audio::WidgetToolkit::KnobWidgetSettingsDefaults::NumTickIntervals;
+
+	// Every Nth tick from the sweep start is a major tick; 0 makes every tick minor.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style|Ticks", meta = (DisplayName = "Major Interval", ClampMin = "0", EditCondition = "bShowTicks"))
+	int32 MajorTickInterval = UE::Audio::WidgetToolkit::KnobWidgetSettingsDefaults::MajorTickInterval;
+
+	// Radial length of each tick, in slate units, measured inward from the dial edge.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style|Ticks", meta = (DisplayName = "Length", ClampMin = "0.0", EditCondition = "bShowTicks"))
+	float TickLength = UE::Audio::WidgetToolkit::KnobWidgetSettingsDefaults::TickLength;
+
+	// Gap between the ticks and the track, in slate units. The ticks and this gap take an outer band of the dial; the body,
+	// track, and indicator lay out inside it, so their sizes and offsets are measured against the radius within the band.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style|Ticks", meta = (DisplayName = "Tick To Track Offset", ClampMin = "0.0", EditCondition = "bShowTicks"))
+	float TickToTrackOffset = UE::Audio::WidgetToolkit::KnobWidgetSettingsDefaults::TickToTrackOffset;
+
+	// Width of a major tick across the sweep, in slate units.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style|Ticks", meta = (DisplayName = "Major Thickness", ClampMin = "0.0", EditCondition = "bShowTicks"))
+	float MajorTickThickness = UE::Audio::WidgetToolkit::KnobWidgetSettingsDefaults::MajorTickThickness;
+
+	// Width of a minor tick across the sweep, in slate units.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style|Ticks", meta = (DisplayName = "Minor Thickness", ClampMin = "0.0", EditCondition = "bShowTicks"))
+	float MinorTickThickness = UE::Audio::WidgetToolkit::KnobWidgetSettingsDefaults::MinorTickThickness;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style|Ticks", meta = (DisplayName = "Major Color", EditCondition = "bShowTicks"))
+	FLinearColor MajorTickColor = UE::Audio::WidgetToolkit::KnobWidgetSettingsDefaults::MajorTickColor;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style|Ticks", meta = (DisplayName = "Minor Color", EditCondition = "bShowTicks"))
+	FLinearColor MinorTickColor = UE::Audio::WidgetToolkit::KnobWidgetSettingsDefaults::MinorTickColor;
+
 	// How the round knob body layer inside the arc is filled; the gradient is anchored to the body disc's sweep, a brush to the body's bounding square.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style|Body", meta = (DisplayName = "Fill"))
 	FAudioToolkitFillPainterSettings Body = FAudioToolkitFillPainterSettings(UE::Audio::WidgetToolkit::KnobWidgetSettingsDefaults::BodyColor);
@@ -149,6 +210,14 @@ struct FAudioToolkitKnobWidgetSettings
 	// Radius of the body, as a fraction of the dial radius: 1 fills the dial, leaving no room for the track ring.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style|Body", meta = (DisplayName = "Size", ClampMin = "0.0", ClampMax = "1.0"))
 	float BodySize = UE::Audio::WidgetToolkit::KnobWidgetSettingsDefaults::BodySize;
+
+	// Color of the solid ring drawn on the inside of the body's rim.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style|Body", meta = (DisplayName = "Outline Color"))
+	FLinearColor BodyOutlineColor = UE::Audio::WidgetToolkit::KnobWidgetSettingsDefaults::BodyOutlineColor;
+
+	// Width of the body outline ring, in slate units; 0 draws no outline.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style|Body", meta = (DisplayName = "Outline Thickness", ClampMin = "0.0"))
+	float BodyOutlineThickness = UE::Audio::WidgetToolkit::KnobWidgetSettingsDefaults::BodyOutlineThickness;
 
 	// Shape of the indicator marking the current value on the body.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style|Indicator", meta = (DisplayName = "Shape"))
@@ -175,6 +244,10 @@ struct FAudioToolkitKnobWidgetSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style|Indicator", meta = (DisplayName = "Brush", EditCondition = "IndicatorShape == EAudioWidgetToolkitHandleShape::Brush", EditConditionHides))
 	FSlateBrush IndicatorBrush;
 
+	// Optional caption beside the dial, shared with the slider.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style|Title", meta = (ShowOnlyInnerProperties))
+	FAudioToolkitValueControlTitleSettings Title;
+
 	// Desired size of the knob area, in slate units; only consulted by auto-sizing slots and standalone
 	// Slate layouts. The knob draws inside the centered square of the allotted area.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style", AdvancedDisplay)
@@ -187,4 +260,8 @@ struct FAudioToolkitKnobWidgetSettings
 	// Mapping, range, step grid, and label behavior, shared with the other value controls.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Behavior", meta = (ShowOnlyInnerProperties))
 	FAudioToolkitValueControlBehaviorSettings Behavior;
+
+	// Mouse wheel and Ctrl+click reset behavior, shared with the slider.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Behavior", meta = (ShowOnlyInnerProperties))
+	FAudioToolkitValueControlInteractionSettings Interaction;
 };

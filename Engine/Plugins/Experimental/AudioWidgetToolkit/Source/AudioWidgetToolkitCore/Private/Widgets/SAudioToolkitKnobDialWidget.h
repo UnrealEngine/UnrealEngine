@@ -32,7 +32,11 @@ namespace UE::Audio::WidgetToolkit
 			SLATE_EVENT(FOnAudioToolkitValueControlDragFinished, OnDragFinished)
 
 			// Wheel notches; positive is wheel-up. The multiplier is the editor-standard modifier scale (Shift 10x, Ctrl 0.1x).
+			// An unconsumed wheel passes on to the parent.
 			SLATE_EVENT(FOnAudioToolkitValueControlWheel, OnWheel)
+
+			// A Ctrl+click released before the cursor moved past the drag threshold; fired after OnDragFinished.
+			SLATE_EVENT(FOnAudioToolkitValueControlResetRequested, OnResetRequested)
 		SLATE_END_ARGS()
 
 		void Construct(const FArguments& InArgs);
@@ -59,21 +63,25 @@ namespace UE::Audio::WidgetToolkit
 		virtual FReply OnMouseButtonUp(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
 		virtual void OnMouseCaptureLost(const FCaptureLostEvent& InCaptureLostEvent) override;
 		virtual FReply OnMouseWheel(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
+		virtual FCursorReply OnCursorQuery(const FGeometry& InMyGeometry, const FPointerEvent& InCursorEvent) const override;
 
 	private:
 		// Ring and body measurements derived from the allotted local size: the dial draws inside the
-		// centered square, the arc ring sits on the body's clearance growing toward the dial edge, and
-		// the body sits inside it.
+		// centered square, the ticks (when shown) take its outer band, the arc ring sits on the body's
+		// clearance growing toward the knob edge inside that band, and the body sits inside it.
 		struct FDialGeometry
 		{
 			FVector2D Center;
 			float OuterRadius      = 0.0f;
+			float KnobRadius       = 0.0f;
 			float TrackOuterRadius = 0.0f;
 			float InnerRadius      = 0.0f;
 			float BodyRadius       = 0.0f;
 		};
 
 		FDialGeometry ComputeDialGeometry(const FVector2D& InLocalSize) const;
+
+		bool AreTicksVisible() const { return Settings.bShowTicks && Settings.NumTickIntervals > 0 && Settings.TickLength > 0.0f; }
 
 		// The track ring paints (and its procedural fill runs) only when shown with a thickness and the body leaves room for it.
 		bool IsTrackVisible() const { return KnobWidgetSettingsUtils::IsTrackVisible(Settings); }
@@ -96,10 +104,17 @@ namespace UE::Audio::WidgetToolkit
 		// Anchored vertical-drag state (Ctrl fine 0.1x, Shift coarse 2x); every knob drag is relative.
 		FAudioToolkitValueControlDragState DragState;
 
+		// A Ctrl press that has not yet moved past the drag threshold; the dial reports no drag values while it is pending.
+		FAudioToolkitValueControlResetClickState ResetClick;
+
+		// Solid ring fill for the body outline, rebuilt from the outline color on each settings push.
+		FAudioToolkitFillPainterSettingsSlate BodyOutlineFill;
+
 		FOnAudioToolkitValueControlDragStarted OnDragStarted;
 		FOnAudioToolkitValueControlDragged OnDragged;
 		FOnAudioToolkitValueControlDragFinished OnDragFinished;
 		FOnAudioToolkitValueControlWheel OnWheel;
+		FOnAudioToolkitValueControlResetRequested OnResetRequested;
 
 		TSharedPtr<IAudioToolkitProceduralFill> ProceduralFill;
 		TSharedPtr<FActiveTimerHandle> ProceduralTimerHandle;

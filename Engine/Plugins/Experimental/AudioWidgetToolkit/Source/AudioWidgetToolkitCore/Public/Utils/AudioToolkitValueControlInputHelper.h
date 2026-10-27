@@ -21,7 +21,11 @@ namespace UE::Audio::WidgetToolkit
 	DECLARE_DELEGATE(FOnAudioToolkitValueControlDragFinished);
 
 	// Wheel notches; positive is wheel-up. The multiplier is the editor-standard modifier scale (Shift 10x, Ctrl 0.1x).
-	DECLARE_DELEGATE_TwoParams(FOnAudioToolkitValueControlWheel, float /*InWheelDelta*/, float /*InStepMultiplier*/);
+	// Returns whether the wheel was consumed; false lets the event pass on (e.g. to a parent scroll box).
+	DECLARE_DELEGATE_RetVal_TwoParams(bool, FOnAudioToolkitValueControlWheel, float /*InWheelDelta*/, float /*InStepMultiplier*/);
+
+	// A Ctrl+click released before the cursor moved past the drag threshold.
+	DECLARE_DELEGATE(FOnAudioToolkitValueControlResetRequested);
 
 	namespace ValueControlInput
 	{
@@ -71,5 +75,71 @@ namespace UE::Audio::WidgetToolkit
 		float Multiplier  = 1.0f;
 		float AnchorValue = 0.0f;
 		FVector2D AnchorPosition = FVector2D::ZeroVector;
+	};
+
+	// A Ctrl press stays a pending reset click until the cursor travels past the drag threshold, after which it is an
+	// ordinary fine drag. Only a mouse up while still pending resets; a stolen capture never does.
+	struct FAudioToolkitValueControlResetClickState
+	{
+		// A Ctrl press starts a pending click at the press position (screen space, the space the drag threshold is measured
+		// in); any other press clears a previous one.
+		void HandlePress(const FPointerEvent& InPressEvent)
+		{
+			if (InPressEvent.IsControlDown())
+			{
+				PressPosition = InPressEvent.GetScreenSpacePosition();
+				bPending      = true;
+				bReleased     = false;
+			}
+			else
+			{
+				Reset();
+			}
+		}
+
+		void Reset()
+		{
+			bPending  = false;
+			bReleased = false;
+		}
+
+		// Ends the pending click once the cursor is farther than InTriggerDistance from the press; returns true on the
+		// move that ends it, so the caller can re-anchor its drag there.
+		bool EndIfTravelled(const FVector2D& InScreenPosition, float InTriggerDistance)
+		{
+			if (bPending && FVector2D::DistSquared(InScreenPosition, PressPosition) > FMath::Square(InTriggerDistance))
+			{
+				bPending = false;
+
+				return true;
+			}
+
+			return false;
+		}
+
+		// Records a mouse up; the capture loss it causes completes the reset when the click is still pending.
+		void MarkReleased()
+		{
+			bReleased = bPending;
+		}
+
+		// True when the capture loss completes a reset click. Clears the state either way.
+		bool ConsumeReset()
+		{
+			const bool bReset = bPending && bReleased;
+
+			Reset();
+
+			return bReset;
+		}
+
+		bool IsPending() const
+		{
+			return bPending;
+		}
+
+		FVector2D PressPosition = FVector2D::ZeroVector;
+		bool bPending  = false;
+		bool bReleased = false;
 	};
 }

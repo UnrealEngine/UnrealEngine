@@ -2,6 +2,7 @@
 
 #include "Widgets/SAudioToolkitKnobDialWidget.h"
 
+#include "Framework/Application/SlateApplication.h"
 #include "Input/Events.h"
 #include "InputCoreTypes.h"
 #include "Rendering/DrawElements.h"
@@ -115,15 +116,18 @@ namespace UE::Audio::WidgetToolkit
 
 	void SAudioToolkitKnobDialWidget::Construct(const FArguments& InArgs)
 	{
-		OnDragStarted  = InArgs._OnDragStarted;
-		OnDragged      = InArgs._OnDragged;
-		OnDragFinished = InArgs._OnDragFinished;
-		OnWheel        = InArgs._OnWheel;
+		OnDragStarted    = InArgs._OnDragStarted;
+		OnDragged        = InArgs._OnDragged;
+		OnDragFinished   = InArgs._OnDragFinished;
+		OnWheel          = InArgs._OnWheel;
+		OnResetRequested = InArgs._OnResetRequested;
 	}
 
 	void SAudioToolkitKnobDialWidget::SetVisualSettings(const FAudioToolkitKnobWidgetSettingsSlate& InSettings)
 	{
 		Settings = InSettings;
+
+		BodyOutlineFill.Color = Settings.BodyOutlineColor;
 
 		UpdateProceduralTimer();
 
@@ -182,16 +186,19 @@ namespace UE::Audio::WidgetToolkit
 
 	SAudioToolkitKnobDialWidget::FDialGeometry SAudioToolkitKnobDialWidget::ComputeDialGeometry(const FVector2D& InLocalSize) const
 	{
-		// The body radius is authored as a fraction of the dial radius; the track ring sits on the body's
-		// clearance and takes the authored fraction of the space left up to the dial edge.
+		// The body radius is authored as a fraction of the knob radius (the dial radius minus the tick band); the track ring
+		// sits on the body's clearance and takes the authored fraction of the space left up to the knob edge.
 		const float OuterRadius = static_cast<float>(FMath::Min(InLocalSize.X, InLocalSize.Y)) * 0.5f;
-		const float BodyRadius  = OuterRadius * FMath::Clamp(Settings.BodySize, 0.0f, 1.0f);
-		const float InnerRadius = FMath::Min(BodyRadius + FMath::Max(Settings.TrackToBodyOffset, 0.0f), OuterRadius);
+		const float TickBand    = AreTicksVisible() ? Settings.TickLength + FMath::Max(Settings.TickToTrackOffset, 0.0f) : 0.0f;
+		const float KnobRadius  = FMath::Max(OuterRadius - TickBand, 0.0f);
+		const float BodyRadius  = KnobRadius * FMath::Clamp(Settings.BodySize, 0.0f, 1.0f);
+		const float InnerRadius = FMath::Min(BodyRadius + FMath::Max(Settings.TrackToBodyOffset, 0.0f), KnobRadius);
 
 		return FDialGeometry{
 			.Center           = InLocalSize * 0.5,
 			.OuterRadius      = OuterRadius,
-			.TrackOuterRadius = InnerRadius + FMath::Clamp(Settings.TrackThickness, 0.0f, 1.0f) * (OuterRadius - InnerRadius),
+			.KnobRadius       = KnobRadius,
+			.TrackOuterRadius = InnerRadius + FMath::Clamp(Settings.TrackThickness, 0.0f, 1.0f) * (KnobRadius - InnerRadius),
 			.InnerRadius      = InnerRadius,
 			.BodyRadius       = BodyRadius };
 	}
@@ -255,6 +262,29 @@ namespace UE::Audio::WidgetToolkit
 
 		++LayerId;
 
+		// Tick marks across the sweep, measured inward from the dial edge, under the body like a scale printed around the knob.
+		if (AreTicksVisible())
+		{
+			const float TickLength = FMath::Min(Settings.TickLength, DialGeometry.OuterRadius);
+			const float TickCenterRadius = DialGeometry.OuterRadius - TickLength * 0.5f;
+
+			// A full-circle sweep ends where it starts, so its last tick would repaint the first.
+			const int32 NumTicks = Settings.ArcSweepAngle >= 360.0f ? Settings.NumTickIntervals : Settings.NumTickIntervals + 1;
+
+			for (int32 TickIndex = 0; TickIndex < NumTicks; ++TickIndex)
+			{
+				const bool bMajorTick = Settings.MajorTickInterval > 0 && TickIndex % Settings.MajorTickInterval == 0;
+				const float TickAngle = ArcStartRadians + ArcSweepRadians * static_cast<float>(TickIndex) / static_cast<float>(Settings.NumTickIntervals);
+				const FVector2D TickDirection(FMath::Sin(TickAngle), -FMath::Cos(TickAngle));
+				const FVector2D TickSize(bMajorTick ? Settings.MajorTickThickness : Settings.MinorTickThickness, TickLength);
+				const FLinearColor& TickColor = bMajorTick ? Settings.MajorTickColor : Settings.MinorTickColor;
+
+				PaintFeatheredRoundedBox(OutDrawElements, LayerId, InAllottedGeometry, DialGeometry.Center + TickDirection * TickCenterRadius, TickDirection, TickSize, 0.0f, WidgetStyleTint * TickColor, DrawEffects);
+			}
+		}
+
+		++LayerId;
+
 		// Body layer: a full-circle disc through the arc painter, so it carries the same fill modes.
 		const FAudioToolkitArcFillPaintParams BodyParams{
 			.Center          = DialGeometry.Center,
@@ -267,6 +297,23 @@ namespace UE::Audio::WidgetToolkit
 
 		LayerId = ArcFillPainter::PaintArcFill(OutDrawElements, LayerId, InAllottedGeometry, Settings.Body, BodyParams);
 
+		// Body outline: a solid ring on the inside of the body's rim, over the body fill.
+		const float OutlineThickness = FMath::Min(Settings.BodyOutlineThickness, DialGeometry.BodyRadius);
+
+		if (OutlineThickness > 0.0f)
+		{
+			const FAudioToolkitArcFillPaintParams OutlineParams{
+				.Center          = DialGeometry.Center,
+				.InnerRadius     = DialGeometry.BodyRadius - OutlineThickness,
+				.OuterRadius     = DialGeometry.BodyRadius,
+				.ArcStartAngle   = ArcStartRadians,
+				.ArcSweepAngle   = 2.0f * UE_PI,
+				.WidgetStyleTint = WidgetStyleTint,
+				.DrawEffects     = DrawEffects };
+
+			LayerId = ArcFillPainter::PaintArcFill(OutDrawElements, LayerId + 1, InAllottedGeometry, BodyOutlineFill, OutlineParams);
+		}
+
 		++LayerId;
 
 		// Indicator at the value angle, centered along the value direction at the authored radial offset.
@@ -278,8 +325,8 @@ namespace UE::Audio::WidgetToolkit
 		// The shape keeps its authored size; the center clamps inward instead, so the offset saturates once
 		// the shape's outer edge reaches the dial edge (a wide box's corners may poke slightly past it).
 		const FVector2D HalfSize = Settings.IndicatorSize * 0.5;
-		const float OffsetRadius = DialGeometry.OuterRadius * FMath::Clamp(Settings.IndicatorRadialOffset, 0.0f, 1.0f);
-		const float MarkerRadius = FMath::Max(FMath::Min(OffsetRadius, DialGeometry.OuterRadius - static_cast<float>(HalfSize.Y)), 0.0f);
+		const float OffsetRadius = DialGeometry.KnobRadius * FMath::Clamp(Settings.IndicatorRadialOffset, 0.0f, 1.0f);
+		const float MarkerRadius = FMath::Max(FMath::Min(OffsetRadius, DialGeometry.KnobRadius - static_cast<float>(HalfSize.Y)), 0.0f);
 		const FVector2D MarkerCenter = DialGeometry.Center + Direction * MarkerRadius;
 
 		if (Settings.IndicatorShape == EAudioWidgetToolkitHandleShape::Brush && bIndicatorBrushValid)
@@ -327,6 +374,8 @@ namespace UE::Audio::WidgetToolkit
 			// Every knob drag anchors at the current value; the press position never jumps the value.
 			DragState.Anchor(GetInputEventMultiplier(InMouseEvent, ShiftDragMultiplier), NormalizedValue, InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
 
+			ResetClick.HandlePress(InMouseEvent);
+
 			return FReply::Handled().CaptureMouse(SharedThis(this));
 		}
 
@@ -353,7 +402,18 @@ namespace UE::Audio::WidgetToolkit
 		const float DragMultiplier    = GetInputEventMultiplier(InMouseEvent, ShiftDragMultiplier);
 		const FVector2D LocalPosition = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
 
-		if (DragMultiplier != DragState.Multiplier)
+		// A pending reset click reports nothing; once it moves past the drag threshold it re-anchors here, so the
+		// threshold travel never jumps the value.
+		if (ResetClick.IsPending())
+		{
+			if (!ResetClick.EndIfTravelled(InMouseEvent.GetScreenSpacePosition(), FSlateApplication::Get().GetDragTriggerDistance()))
+			{
+				return FReply::Handled();
+			}
+
+			DragState.Anchor(DragMultiplier, NormalizedValue, LocalPosition);
+		}
+		else if (DragMultiplier != DragState.Multiplier)
 		{
 			DragState.Anchor(DragMultiplier, NormalizedValue, LocalPosition);
 		}
@@ -372,6 +432,8 @@ namespace UE::Audio::WidgetToolkit
 		{
 			// The drag finishes in OnMouseCaptureLost, reached through the capture release below, so a
 			// capture stolen mid-drag (window deactivation, a modal) commits the same way as a mouse up.
+			ResetClick.MarkReleased();
+
 			return FReply::Handled().ReleaseMouseCapture();
 		}
 
@@ -380,7 +442,15 @@ namespace UE::Audio::WidgetToolkit
 
 	void SAudioToolkitKnobDialWidget::OnMouseCaptureLost(const FCaptureLostEvent& InCaptureLostEvent)
 	{
+		// The reset follows the drag's finish, so the owner sees a closed gesture before the value jumps.
+		const bool bResetClick = ResetClick.ConsumeReset();
+
 		OnDragFinished.ExecuteIfBound();
+
+		if (bResetClick)
+		{
+			OnResetRequested.ExecuteIfBound();
+		}
 
 		SLeafWidget::OnMouseCaptureLost(InCaptureLostEvent);
 	}
@@ -395,9 +465,19 @@ namespace UE::Audio::WidgetToolkit
 			return FReply::Unhandled();
 		}
 
-		OnWheel.ExecuteIfBound(InMouseEvent.GetWheelDelta(), GetInputEventMultiplier(InMouseEvent, ShiftWheelMultiplier));
+		const bool bConsumed = OnWheel.IsBound() && OnWheel.Execute(InMouseEvent.GetWheelDelta(), GetInputEventMultiplier(InMouseEvent, ShiftWheelMultiplier));
 
-		return FReply::Handled();
+		return bConsumed ? FReply::Handled() : FReply::Unhandled();
+	}
+
+	FCursorReply SAudioToolkitKnobDialWidget::OnCursorQuery(const FGeometry& InMyGeometry, const FPointerEvent& InCursorEvent) const
+	{
+		if (HasMouseCapture() || IsCursorOverInteractiveArea(InMyGeometry, InCursorEvent))
+		{
+			return FCursorReply::Cursor(EMouseCursor::ResizeUpDown);
+		}
+
+		return FCursorReply::Unhandled();
 	}
 
 	bool SAudioToolkitKnobDialWidget::ShouldRunProceduralTimer() const

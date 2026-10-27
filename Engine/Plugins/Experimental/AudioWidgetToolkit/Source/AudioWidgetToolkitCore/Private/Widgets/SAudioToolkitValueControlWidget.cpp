@@ -2,11 +2,17 @@
 
 #include "Widgets/SAudioToolkitValueControlWidget.h"
 
+#include "Containers/Array.h"
+#include "Framework/Application/MenuStack.h"
+#include "Framework/Application/SlateApplication.h"
+#include "InputCoreTypes.h"
+#include "Layout/WidgetPath.h"
 #include "WidgetDataProviders/AudioToolkitValueControlProvider.h"
 #include "Widgets/SAudioToolkitFillWidget.h"
 #include "Widgets/SAudioToolkitValueTextWidget.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
+#include "Widgets/Text/STextBlock.h"
 
 namespace UE::Audio::WidgetToolkit
 {
@@ -17,14 +23,29 @@ namespace UE::Audio::WidgetToolkit
 
 		// Wheel travel per notch on a continuous control, in normalized units, before the modifier multiplier; discrete controls move grid steps instead.
 		constexpr float ContinuousWheelStep = 0.01f;
+
+		bool IsSameNormalizedValue(float InValueA, float InValueB)
+		{
+			// Absorbs the few-ULP drift of a dB/Hz round trip, so two controls wired to each other settle instead of
+			// re-publishing forever, while staying far below a pixel of travel.
+			constexpr float ChangeTolerance = 1.0e-6f;
+
+			return FMath::IsNearlyEqual(InValueA, InValueB, ChangeTolerance);
+		}
 	}
 
 	void SAudioToolkitValueControlWidget::ConstructValueControl(const FValueControlArgs& InArgs, const TSharedRef<SWidget>& InInteractiveWidget)
 	{
-		OnValueChanged      = InArgs.OnValueChanged;
-		OnValueCommitted    = InArgs.OnValueCommitted;
-		OnMouseCaptureBegin = InArgs.OnMouseCaptureBegin;
-		OnMouseCaptureEnd   = InArgs.OnMouseCaptureEnd;
+		OnValueChanged       = InArgs.OnValueChanged;
+		OnValueCommitted     = InArgs.OnValueCommitted;
+		OnMouseCaptureBegin  = InArgs.OnMouseCaptureBegin;
+		OnMouseCaptureEnd    = InArgs.OnMouseCaptureEnd;
+		OnResetToDefault     = InArgs.OnResetToDefault;
+		OnContextMenuOpening = InArgs.OnContextMenuOpening;
+
+		// A bound value is polled every frame; otherwise there is nothing to tick.
+		ValueAttribute = InArgs.Value;
+		SetCanTick(ValueAttribute.IsBound());
 
 		// Created before the derived SetSettings. An injected provider outlives this widget, so
 		// registrations on it survive Slate rebuilds.
@@ -36,26 +57,58 @@ namespace UE::Audio::WidgetToolkit
 			.Color(InArgs.BackgroundColor)
 			.Visibility(EVisibility::HitTestInvisible);
 
+		// Collapsed until a settings push supplies a title.
+		TitleText = SNew(STextBlock)
+			.Visibility(EVisibility::Collapsed);
+
 		ValueLabel = SNew(SAudioToolkitValueTextWidget)
-			.OnValueCommitted(this, &SAudioToolkitValueControlWidget::HandleTextCommitted);
+			.ValueText(InArgs.ValueText)
+			.OnValueCommitted(this, &SAudioToolkitValueControlWidget::HandleTextCommitted)
+			.OnValueTextCommitted(InArgs.OnValueTextCommitted);
 
 		// The label cannot decide hover-only visibility itself: a Hidden widget is not hit-testable, so it
 		// could never become hovered again. This always-visible owner evaluates it instead.
 		ValueLabel->SetVisibility(MakeAttributeSP(this, &SAudioToolkitValueControlWidget::GetLabelVisibility));
+
+		// Bound colors assigned here survive the SetBehaviorSettings pushes; constants belong in the settings.
+		BehaviorSettings.TitleColor     = InArgs.TitleColor;
+		BehaviorSettings.LabelTextColor = InArgs.LabelTextColor;
 	}
 
 	void SAudioToolkitValueControlWidget::SetBehaviorSettings(const FAudioToolkitValueControlBehaviorSettingsSlate& InBehaviorSettings)
 	{
+		// A caller-bound text color survives the push; otherwise the incoming settings decide.
+		const TAttribute<FSlateColor> PreviousTitleColor     = BehaviorSettings.TitleColor;
+		const TAttribute<FSlateColor> PreviousLabelTextColor = BehaviorSettings.LabelTextColor;
+
 		BehaviorSettings = InBehaviorSettings;
+
+		if (PreviousTitleColor.IsBound())
+		{
+			BehaviorSettings.TitleColor = PreviousTitleColor;
+		}
+
+		if (PreviousLabelTextColor.IsBound())
+		{
+			BehaviorSettings.LabelTextColor = PreviousLabelTextColor;
+		}
 
 		Mapper.Configure(BehaviorSettings.Mapping, BehaviorSettings.Range, BehaviorSettings.ValueStepSize, BehaviorSettings.CurveExponent);
 		OnMappingChanged(Mapper);
 
 		RebuildLayout();
 
+		TitleText->SetText(BehaviorSettings.Title);
+		TitleText->SetFont(ValueControlSettingsUtils::ResolveTextFont(BehaviorSettings.TitleFont));
+		TitleText->SetColorAndOpacity(BehaviorSettings.TitleColor);
+		TitleText->SetVisibility(BehaviorSettings.Title.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
+
 		ValueLabel->SetUnitsText(BehaviorSettings.UnitsText);
 		ValueLabel->SetValueTextReadOnly(BehaviorSettings.bLabelReadOnly);
 		ValueLabel->SetBackgroundColor(BehaviorSettings.LabelBackgroundColor);
+		ValueLabel->SetPadding(BehaviorSettings.LabelPadding);
+		ValueLabel->SetTextColor(BehaviorSettings.LabelTextColor);
+		ValueLabel->SetTextFont(ValueControlSettingsUtils::ResolveTextFont(BehaviorSettings.LabelFont));
 
 		RefreshLabelGridAndValue();
 	}
@@ -77,7 +130,7 @@ namespace UE::Audio::WidgetToolkit
 
 	void SAudioToolkitValueControlWidget::SetInitialValue(float InNormalizedValue)
 	{
-		ApplyNormalizedValue(InNormalizedValue, EValueSetSource::Programmatic);
+		ApplyNormalizedValue(ValueAttribute.IsSet() ? ValueAttribute.Get() : InNormalizedValue, EValueSetSource::Programmatic);
 
 		// The one unconditional publish: publishes were held until now, and an injected provider must
 		// reflect this widget's value even when it matches the default.
@@ -135,17 +188,58 @@ namespace UE::Audio::WidgetToolkit
 		return ValueProvider.ToSharedRef();
 	}
 
+	void SAudioToolkitValueControlWidget::Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+	{
+		using namespace SAudioToolkitValueControlWidgetPrivate;
+
+		// Only a changed reading is applied, so an idle bound control does not repaint or re-render its readout every frame.
+		const float BoundNormalizedValue = ValueAttribute.Get();
+
+		if (!IsSameNormalizedValue(Mapper.ToNormalized(Mapper.ToValue(BoundNormalizedValue)), CurrentNormalizedValue))
+		{
+			ApplyNormalizedValue(BoundNormalizedValue, EValueSetSource::Programmatic);
+		}
+	}
+
+	FReply SAudioToolkitValueControlWidget::OnMouseButtonDown(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
+	{
+		// Claimed so the parent (a list row, a right-drag scroll) never sees the press the menu opens on.
+		if (IsContextMenuClick(InMouseEvent))
+		{
+			return FReply::Handled();
+		}
+
+		return SCompoundWidget::OnMouseButtonDown(InMyGeometry, InMouseEvent);
+	}
+
+	FReply SAudioToolkitValueControlWidget::OnMouseButtonUp(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
+	{
+		if (IsContextMenuClick(InMouseEvent))
+		{
+			const TSharedPtr<SWidget> MenuContent = OnContextMenuOpening.Execute();
+
+			if (MenuContent.IsValid())
+			{
+				const FWidgetPath WidgetPath = InMouseEvent.GetEventPath() ? *InMouseEvent.GetEventPath() : FWidgetPath();
+
+				FSlateApplication::Get().PushMenu(AsShared(), WidgetPath, MenuContent.ToSharedRef(), InMouseEvent.GetScreenSpacePosition(), FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+			}
+
+			return FReply::Handled();
+		}
+
+		return SCompoundWidget::OnMouseButtonUp(InMyGeometry, InMouseEvent);
+	}
+
 	bool SAudioToolkitValueControlWidget::ApplyNormalizedValue(float InRawNormalizedValue, EValueSetSource InSource)
 	{
-		// Absorbs the few-ULP drift of a dB/Hz round trip, so two controls wired to each other settle instead of
-		// re-publishing forever, while staying far below a pixel of travel.
-		constexpr float ChangeTolerance = 1.0e-6f;
+		using namespace SAudioToolkitValueControlWidgetPrivate;
 
 		const float NewOutputValue    = Mapper.ToValue(InRawNormalizedValue);
 		const float SnappedNormalized = Mapper.ToNormalized(NewOutputValue);
 
 		// The output value is a function of the normalized one, so the normalized comparison alone detects a change.
-		const bool bChanged = !FMath::IsNearlyEqual(SnappedNormalized, CurrentNormalizedValue, ChangeTolerance);
+		const bool bChanged = !IsSameNormalizedValue(SnappedNormalized, CurrentNormalizedValue);
 
 		CurrentOutputValue     = NewOutputValue;
 		CurrentNormalizedValue = SnappedNormalized;
@@ -176,21 +270,48 @@ namespace UE::Audio::WidgetToolkit
 	{
 		using namespace SAudioToolkitValueControlWidgetPrivate;
 
-		// The layout depends only on these three inputs, so matching values keep the built slots as they are.
+		// The layout depends only on these four inputs, so matching values keep the built slots as they are.
 		const EOrientation Orientation = LayoutOrientation.Get();
 		const EAudioToolkitValueControlLabelPosition LabelPosition = BehaviorSettings.LabelPosition;
+		const EAudioToolkitValueControlLabelPosition TitlePosition = BehaviorSettings.TitlePosition;
 
-		if (BuiltLayoutOrientation == Orientation && BuiltLabelPosition == LabelPosition && BuiltBackgroundPadding == BackgroundPadding)
+		if (BuiltLayoutOrientation == Orientation && BuiltLabelPosition == LabelPosition && BuiltTitlePosition == TitlePosition && BuiltBackgroundPadding == BackgroundPadding)
 		{
 			return;
 		}
 
 		BuiltLayoutOrientation = Orientation;
 		BuiltLabelPosition     = LabelPosition;
+		BuiltTitlePosition     = TitlePosition;
 		BuiltBackgroundPadding = BackgroundPadding;
 
 		const bool bVertical   = Orientation == Orient_Vertical;
 		const bool bLabelFirst = LabelPosition == EAudioToolkitValueControlLabelPosition::Head;
+		const bool bTitleFirst = TitlePosition == EAudioToolkitValueControlLabelPosition::Head;
+
+		// The title and the label on each side of the element, in layout order; on a shared side the title sits next to the
+		// element. A collapsed title or label takes no space, padding included.
+		TArray<TSharedRef<SWidget>, TInlineAllocator<2>> HeadWidgets;
+		TArray<TSharedRef<SWidget>, TInlineAllocator<2>> TailWidgets;
+
+		if (bLabelFirst)
+		{
+			HeadWidgets.Add(ValueLabel.ToSharedRef());
+		}
+
+		if (bTitleFirst)
+		{
+			HeadWidgets.Add(TitleText.ToSharedRef());
+		}
+		else
+		{
+			TailWidgets.Add(TitleText.ToSharedRef());
+		}
+
+		if (!bLabelFirst)
+		{
+			TailWidgets.Add(ValueLabel.ToSharedRef());
+		}
 
 		TSharedPtr<SWidget> Content;
 
@@ -198,15 +319,15 @@ namespace UE::Audio::WidgetToolkit
 		{
 			const TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
 
-			if (bLabelFirst)
+			for (const TSharedRef<SWidget>& HeadWidget : HeadWidgets)
 			{
-				// Label (above)
+				// Title or label (above)
 				Box->AddSlot()
 				.AutoHeight()
 				.HAlign(HAlign_Center)
 				.Padding(0.0f, 0.0f, 0.0f, LabelPadding)
 				[
-					ValueLabel.ToSharedRef()
+					HeadWidget
 				];
 			}
 
@@ -218,15 +339,15 @@ namespace UE::Audio::WidgetToolkit
 				InteractiveWidget.ToSharedRef()
 			];
 
-			if (!bLabelFirst)
+			for (const TSharedRef<SWidget>& TailWidget : TailWidgets)
 			{
-				// Label (below)
+				// Title or label (below)
 				Box->AddSlot()
 				.AutoHeight()
 				.HAlign(HAlign_Center)
 				.Padding(0.0f, LabelPadding, 0.0f, 0.0f)
 				[
-					ValueLabel.ToSharedRef()
+					TailWidget
 				];
 			}
 
@@ -236,15 +357,15 @@ namespace UE::Audio::WidgetToolkit
 		{
 			const TSharedRef<SHorizontalBox> Box = SNew(SHorizontalBox);
 
-			if (bLabelFirst)
+			for (const TSharedRef<SWidget>& HeadWidget : HeadWidgets)
 			{
-				// Label (left)
+				// Title or label (left)
 				Box->AddSlot()
 				.AutoWidth()
 				.VAlign(VAlign_Center)
 				.Padding(0.0f, 0.0f, LabelPadding, 0.0f)
 				[
-					ValueLabel.ToSharedRef()
+					HeadWidget
 				];
 			}
 
@@ -256,15 +377,15 @@ namespace UE::Audio::WidgetToolkit
 				InteractiveWidget.ToSharedRef()
 			];
 
-			if (!bLabelFirst)
+			for (const TSharedRef<SWidget>& TailWidget : TailWidgets)
 			{
-				// Label (right)
+				// Title or label (right)
 				Box->AddSlot()
 				.AutoWidth()
 				.VAlign(VAlign_Center)
 				.Padding(LabelPadding, 0.0f, 0.0f, 0.0f)
 				[
-					ValueLabel.ToSharedRef()
+					TailWidget
 				];
 			}
 
@@ -305,6 +426,7 @@ namespace UE::Audio::WidgetToolkit
 	void SAudioToolkitValueControlWidget::HandleDragStarted()
 	{
 		bDragInProgress = true;
+		DragStartNormalizedValue = CurrentNormalizedValue;
 
 		OnMouseCaptureBegin.ExecuteIfBound();
 	}
@@ -318,19 +440,47 @@ namespace UE::Audio::WidgetToolkit
 	{
 		bDragInProgress = false;
 
-		OnValueCommitted.ExecuteIfBound(CurrentNormalizedValue);
+		if (CurrentNormalizedValue != DragStartNormalizedValue)
+		{
+			OnValueCommitted.ExecuteIfBound(CurrentNormalizedValue);
+		}
 
 		OnMouseCaptureEnd.ExecuteIfBound();
 	}
 
-	void SAudioToolkitValueControlWidget::HandleWheel(float InWheelDelta, float InStepMultiplier)
+	void SAudioToolkitValueControlWidget::HandleResetRequested()
+	{
+		if (!IsEnabled())
+		{
+			return;
+		}
+
+		if (OnResetToDefault.IsBound())
+		{
+			OnResetToDefault.Execute();
+		}
+		else if (BehaviorSettings.ResetValue.IsSet())
+		{
+			if (ApplyNormalizedValue(Mapper.ToNormalized(BehaviorSettings.ResetValue.GetValue()), EValueSetSource::Interaction))
+			{
+				OnValueCommitted.ExecuteIfBound(CurrentNormalizedValue);
+			}
+		}
+	}
+
+	bool SAudioToolkitValueControlWidget::HandleWheel(float InWheelDelta, float InStepMultiplier)
 	{
 		using namespace SAudioToolkitValueControlWidgetPrivate;
+
+		if (!BehaviorSettings.bWheelEnabled)
+		{
+			return false;
+		}
 
 		// Gesture events can arrive with a zero delta; without this, the discrete branch would step down.
 		if (InWheelDelta == 0.0f)
 		{
-			return;
+			return true;
 		}
 
 		bool bChanged = false;
@@ -354,6 +504,8 @@ namespace UE::Audio::WidgetToolkit
 		{
 			OnValueCommitted.ExecuteIfBound(CurrentNormalizedValue);
 		}
+
+		return true;
 	}
 
 	void SAudioToolkitValueControlWidget::HandleTextCommitted(float InTypedValue)
@@ -362,6 +514,11 @@ namespace UE::Audio::WidgetToolkit
 		{
 			OnValueCommitted.ExecuteIfBound(CurrentNormalizedValue);
 		}
+	}
+
+	bool SAudioToolkitValueControlWidget::IsContextMenuClick(const FPointerEvent& InMouseEvent) const
+	{
+		return InMouseEvent.GetEffectingButton() == EKeys::RightMouseButton && OnContextMenuOpening.IsBound() && IsEnabled();
 	}
 
 	EVisibility SAudioToolkitValueControlWidget::GetLabelVisibility() const

@@ -54,7 +54,8 @@ namespace UE::Audio::WidgetToolkit::SliderWidgetSettingsDefaults
 // UPROPERTY equivalents. TAttribute is not reflectable, so the field set is duplicated by design -- when you
 // add, remove, or rename a field in one struct, mirror it in the other (and in the widget's SetSettings copy).
 // The shared behavior block (mapping, range, step, label fields) lives in AudioToolkitValueControlSettings.h.
-// The Background*, Ruler, and Behavior fields are UMG-side only; they reach the widget through SetBackground, SetRulerSettings, and SetBehaviorSettings.
+// The Background*, Ruler, Title, Behavior, and Interaction fields are UMG-side only; they reach the widget through SetBackground,
+// SetRulerSettings, and SetBehaviorSettings.
 
 // SWidget side structs
 namespace UE::Audio::WidgetToolkit
@@ -159,6 +160,10 @@ struct FAudioToolkitSliderWidgetSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style|Ruler", meta = (ShowOnlyInnerProperties))
 	FAudioToolkitRulerSettings Ruler = FAudioToolkitRulerSettings(false);
 
+	// Optional caption beside the bar, shared with the knob.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style|Title", meta = (ShowOnlyInnerProperties))
+	FAudioToolkitValueControlTitleSettings Title;
+
 	// Desired size of the slider bar area for auto-sizing slots, in slate units, authored for a vertical slider and transposed
 	// for a horizontal one; the reported size grows to fit the strips and the ruler. The strips render at their authored sizes
 	// when the bar's length matches the longest of this, the backplate, and the track lengths, and their lengths scale from that.
@@ -176,4 +181,8 @@ struct FAudioToolkitSliderWidgetSettings
 	// Mapping, range, step grid, and label behavior, shared with the other value controls.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Behavior", meta = (ShowOnlyInnerProperties))
 	FAudioToolkitValueControlBehaviorSettings Behavior;
+
+	// Mouse wheel and Ctrl+click reset behavior, shared with the knob.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Behavior", meta = (ShowOnlyInnerProperties))
+	FAudioToolkitValueControlInteractionSettings Interaction;
 };

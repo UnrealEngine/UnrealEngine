@@ -40,7 +40,12 @@ namespace UE::Audio::WidgetToolkit
 
 	void SAudioToolkitValueTextWidget::Construct(const FArguments& InArgs)
 	{
-		OnValueCommitted = InArgs._OnValueCommitted;
+		OnValueCommitted     = InArgs._OnValueCommitted;
+		OnValueTextCommitted = InArgs._OnValueTextCommitted;
+		ValueTextOverride    = InArgs._ValueText;
+
+		// SEditableText's default style, the one the value text renders with until SetTextFont.
+		TextFont = FCoreStyle::Get().GetWidgetStyle<FEditableTextStyle>("NormalEditableText").Font;
 
 		ChildSlot
 		[
@@ -48,7 +53,7 @@ namespace UE::Audio::WidgetToolkit
 			SAssignNew(Border, SBorder)
 			.BorderImage(&BackgroundBrush)
 			.BorderBackgroundColor(FSlateColor(ValueControlSettingsDefaults::LabelBackgroundColor))
-			.Padding(FMargin(4.0f, 2.0f))
+			.Padding(ValueControlSettingsDefaults::LabelPadding)
 			[
 				// Value + units row
 				SNew(SHorizontalBox)
@@ -71,7 +76,7 @@ namespace UE::Audio::WidgetToolkit
 				[
 					SAssignNew(UnitsTextBlock, STextBlock)
 					.Text(InArgs._UnitsText)
-					.Visibility_Lambda([this]() { return UnitsTextBlock.IsValid() && UnitsTextBlock->GetText().IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
+					.Visibility_Lambda([this]() { return ValueTextOverride.IsSet() || (UnitsTextBlock.IsValid() && UnitsTextBlock->GetText().IsEmpty()) ? EVisibility::Collapsed : EVisibility::Visible; })
 				]
 			]
 		];
@@ -82,6 +87,12 @@ namespace UE::Audio::WidgetToolkit
 	void SAudioToolkitValueTextWidget::SetValue(float InValue)
 	{
 		CurrentValue = InValue;
+
+		// An owner's text stays bound to the field, so there is nothing to write.
+		if (ValueTextOverride.IsSet())
+		{
+			return;
+		}
 
 		// Never stomp an in-progress edit; the commit handler re-renders from CurrentValue once editing ends.
 		// A read-only field can hold focus for selection, but has no edit to protect.
@@ -115,6 +126,44 @@ namespace UE::Audio::WidgetToolkit
 		}
 	}
 
+	void SAudioToolkitValueTextWidget::SetPadding(const FMargin& InPadding)
+	{
+		if (Border.IsValid())
+		{
+			Border->SetPadding(InPadding);
+		}
+	}
+
+	void SAudioToolkitValueTextWidget::SetTextColor(const TAttribute<FSlateColor>& InColor)
+	{
+		// SEditableText keeps its last color when handed an unset attribute, so the style's color is restored explicitly;
+		// STextBlock falls back to its style on its own.
+		if (ValueText.IsValid())
+		{
+			ValueText->SetColorAndOpacity(InColor.IsSet() ? InColor : TAttribute<FSlateColor>(FCoreStyle::Get().GetWidgetStyle<FEditableTextStyle>("NormalEditableText").ColorAndOpacity));
+		}
+
+		if (UnitsTextBlock.IsValid())
+		{
+			UnitsTextBlock->SetColorAndOpacity(InColor);
+		}
+	}
+
+	void SAudioToolkitValueTextWidget::SetTextFont(const FSlateFontInfo& InFont)
+	{
+		TextFont = InFont;
+
+		if (ValueText.IsValid())
+		{
+			ValueText->SetFont(TextFont);
+		}
+
+		if (UnitsTextBlock.IsValid())
+		{
+			UnitsTextBlock->SetFont(TextFont);
+		}
+	}
+
 	void SAudioToolkitValueTextWidget::SetStepSize(float InStepSize, float InGridAnchor)
 	{
 		TOptional<int32> NewFixedDecimals;
@@ -137,19 +186,19 @@ namespace UE::Audio::WidgetToolkit
 
 	void SAudioToolkitValueTextWidget::UpdateWidthForRange(const FAudioToolkitValueRange& InRange)
 	{
-		if (!ValueText.IsValid() || !FSlateApplication::IsInitialized())
+		// An owner's text has no range to size against.
+		if (!ValueText.IsValid() || ValueTextOverride.IsSet() || !FSlateApplication::IsInitialized())
 		{
 			return;
 		}
 
-		// Measure with the default SEditableText style's font, the one the readout renders with.
-		const FSlateFontInfo& Font = FCoreStyle::Get().GetWidgetStyle<FEditableTextStyle>("NormalEditableText").Font;
+		// Measure with the font the readout renders with.
 		const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 
 		// One extra '-' glyph of slack, so a sign or rounding flip never clips.
-		const float StartWidth = FontMeasure->Measure(FormatValue(InRange.Start), Font).X;
-		const float EndWidth   = FontMeasure->Measure(FormatValue(InRange.End), Font).X;
-		const float SlackWidth = FontMeasure->Measure(TEXT("-"), Font).X;
+		const float StartWidth = FontMeasure->Measure(FormatValue(InRange.Start), TextFont).X;
+		const float EndWidth   = FontMeasure->Measure(FormatValue(InRange.End), TextFont).X;
+		const float SlackWidth = FontMeasure->Measure(TEXT("-"), TextFont).X;
 
 		ValueText->SetMinDesiredWidth(FMath::Max(StartWidth, EndWidth) + SlackWidth);
 	}
@@ -201,16 +250,24 @@ namespace UE::Audio::WidgetToolkit
 		using namespace SAudioToolkitValueTextWidgetPrivate;
 
 		// Untouched text is a rounded (possibly stale) display; committing it would overwrite the value without an edit.
-		const bool bTextEdited = !InText.ToString().Equals(DisplayedText.ToString());
+		const FText& ShownText = ValueTextOverride.IsSet() ? ValueTextOverride.Get() : DisplayedText;
+		const bool bTextEdited = !InText.ToString().Equals(ShownText.ToString());
 		const bool bCommitRequested = InCommitType == ETextCommit::OnEnter || InCommitType == ETextCommit::OnUserMovedFocus;
 
 		if (bCommitRequested && bTextEdited)
 		{
-			float ParsedValue = 0.0f;
-
-			if (ParseValueText(InText.ToString(), ParsedValue))
+			if (OnValueTextCommitted.IsBound())
 			{
-				OnValueCommitted.ExecuteIfBound(ParsedValue);
+				OnValueTextCommitted.Execute(InText);
+			}
+			else
+			{
+				float ParsedValue = 0.0f;
+
+				if (ParseValueText(InText.ToString(), ParsedValue))
+				{
+					OnValueCommitted.ExecuteIfBound(ParsedValue);
+				}
 			}
 		}
 
@@ -225,6 +282,13 @@ namespace UE::Audio::WidgetToolkit
 
 	void SAudioToolkitValueTextWidget::ShowValue(float InValue)
 	{
+		if (ValueTextOverride.IsSet())
+		{
+			ValueText->SetText(ValueTextOverride);
+
+			return;
+		}
+
 		DisplayedText = FormatValue(InValue);
 
 		ValueText->SetText(DisplayedText);

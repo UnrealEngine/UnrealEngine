@@ -43,7 +43,11 @@ namespace UE::Audio::WidgetToolkit
 			SLATE_EVENT(FOnAudioToolkitValueControlDragFinished, OnDragFinished)
 
 			// Wheel notches; positive is wheel-up. The multiplier is the editor-standard modifier scale (Shift 10x, Ctrl 0.1x).
+			// An unconsumed wheel passes on to the parent.
 			SLATE_EVENT(FOnAudioToolkitValueControlWheel, OnWheel)
+
+			// A Ctrl+click released before the cursor moved past the drag threshold; fired after OnDragFinished.
+			SLATE_EVENT(FOnAudioToolkitValueControlResetRequested, OnResetRequested)
 		SLATE_END_ARGS()
 
 		SAudioToolkitSliderBarWidget();
@@ -142,10 +146,14 @@ namespace UE::Audio::WidgetToolkit
 		// through a mid-drag modifier release so switching back to plain never jumps to the drifted cursor.
 		bool bAnchoredDrag = false;
 
+		// A Ctrl press that has not yet moved past the drag threshold; the bar reports no drag values while it is pending.
+		FAudioToolkitValueControlResetClickState ResetClick;
+
 		FOnAudioToolkitValueControlDragStarted OnDragStarted;
 		FOnAudioToolkitValueControlDragged OnDragged;
 		FOnAudioToolkitValueControlDragFinished OnDragFinished;
 		FOnAudioToolkitValueControlWheel OnWheel;
+		FOnAudioToolkitValueControlResetRequested OnResetRequested;
 
 		// True when the handle brush is a material, which must repaint every frame to animate; the fill
 		// layers carry their own animated state.

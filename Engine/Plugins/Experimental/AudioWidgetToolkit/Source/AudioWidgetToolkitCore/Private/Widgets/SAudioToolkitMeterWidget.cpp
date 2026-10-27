@@ -159,6 +159,9 @@ namespace UE::Audio::WidgetToolkit
 		ValueLabel->SetUnitsText(BehaviorSettings.UnitsText);
 		ValueLabel->SetValueTextReadOnly(BehaviorSettings.bLabelReadOnly || bLabelDisplaysPeak);
 		ValueLabel->SetBackgroundColor(BehaviorSettings.LabelBackgroundColor);
+		ValueLabel->SetPadding(BehaviorSettings.LabelPadding);
+		ValueLabel->SetTextColor(BehaviorSettings.LabelTextColor);
+		ValueLabel->SetTextFont(ValueControlSettingsUtils::ResolveTextFont(BehaviorSettings.LabelFont));
 
 		RebuildLayout(InSettings);
 

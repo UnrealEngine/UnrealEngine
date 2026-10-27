@@ -45,7 +45,7 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Audio Toolkit Value Control")
 	FOnAudioToolkitValueControlValueChangedEvent OnValueChanged;
 
-	// Fired with the normalized value at gesture end: mouse release, wheel notch, text commit.
+	// Fired with the normalized value at gesture end: a mouse release that changed the value, wheel notch, text commit.
 	UPROPERTY(BlueprintAssignable, Category = "Audio Toolkit Value Control")
 	FOnAudioToolkitValueControlValueChangedEvent OnValueCommitted;
 

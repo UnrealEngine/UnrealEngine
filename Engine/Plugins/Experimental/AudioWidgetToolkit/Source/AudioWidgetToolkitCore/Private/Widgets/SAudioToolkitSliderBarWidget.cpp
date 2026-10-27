@@ -2,6 +2,7 @@
 
 #include "Widgets/SAudioToolkitSliderBarWidget.h"
 
+#include "Framework/Application/SlateApplication.h"
 #include "Input/Events.h"
 #include "InputCoreTypes.h"
 #include "Layout/ArrangedChildren.h"
@@ -63,10 +64,11 @@ namespace UE::Audio::WidgetToolkit
 
 	void SAudioToolkitSliderBarWidget::Construct(const FArguments& InArgs)
 	{
-		OnDragStarted  = InArgs._OnDragStarted;
-		OnDragged      = InArgs._OnDragged;
-		OnDragFinished = InArgs._OnDragFinished;
-		OnWheel        = InArgs._OnWheel;
+		OnDragStarted    = InArgs._OnDragStarted;
+		OnDragged        = InArgs._OnDragged;
+		OnDragFinished   = InArgs._OnDragFinished;
+		OnWheel          = InArgs._OnWheel;
+		OnResetRequested = InArgs._OnResetRequested;
 
 		// Fill layers, back to front; input stays on this widget, so the layers never take hits.
 		BackplateFill = SNew(SAudioToolkitFillWidget)
@@ -482,6 +484,9 @@ namespace UE::Audio::WidgetToolkit
 				OnDragged.ExecuteIfBound(ComputeNormalizedValueFromCursor(InMyGeometry, InMouseEvent));
 			}
 
+			// Ctrl always anchors above, so a pending reset click starts without moving the value.
+			ResetClick.HandlePress(InMouseEvent);
+
 			return FReply::Handled().CaptureMouse(SharedThis(this));
 		}
 
@@ -508,7 +513,18 @@ namespace UE::Audio::WidgetToolkit
 		// once anchored, the drag stays anchored (a mid-drag modifier release keeps relative 1x adjustment).
 		const float DragMultiplier = GetInputEventMultiplier(InMouseEvent, ShiftDragMultiplier);
 
-		if (DragMultiplier != ModifierDragState.Multiplier)
+		// A pending reset click reports nothing; once it moves past the drag threshold it re-anchors here (it is
+		// already an anchored drag), so the threshold travel never jumps the handle.
+		if (ResetClick.IsPending())
+		{
+			if (!ResetClick.EndIfTravelled(InMouseEvent.GetScreenSpacePosition(), FSlateApplication::Get().GetDragTriggerDistance()))
+			{
+				return FReply::Handled();
+			}
+
+			ModifierDragState.Anchor(DragMultiplier, NormalizedValue, InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
+		}
+		else if (DragMultiplier != ModifierDragState.Multiplier)
 		{
 			ModifierDragState.Anchor(DragMultiplier, NormalizedValue, InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
 
@@ -541,6 +557,8 @@ namespace UE::Audio::WidgetToolkit
 		{
 			// The drag finishes in OnMouseCaptureLost, reached through the capture release below, so a
 			// capture stolen mid-drag (window deactivation, a modal) commits the same way as a mouse up.
+			ResetClick.MarkReleased();
+
 			return FReply::Handled().ReleaseMouseCapture();
 		}
 
@@ -549,7 +567,15 @@ namespace UE::Audio::WidgetToolkit
 
 	void SAudioToolkitSliderBarWidget::OnMouseCaptureLost(const FCaptureLostEvent& InCaptureLostEvent)
 	{
+		// The reset follows the drag's finish, so the owner sees a closed gesture before the value jumps.
+		const bool bResetClick = ResetClick.ConsumeReset();
+
 		OnDragFinished.ExecuteIfBound();
+
+		if (bResetClick)
+		{
+			OnResetRequested.ExecuteIfBound();
+		}
 
 		SPanel::OnMouseCaptureLost(InCaptureLostEvent);
 	}
@@ -564,8 +590,8 @@ namespace UE::Audio::WidgetToolkit
 			return FReply::Unhandled();
 		}
 
-		OnWheel.ExecuteIfBound(InMouseEvent.GetWheelDelta(), GetInputEventMultiplier(InMouseEvent, ShiftWheelMultiplier));
+		const bool bConsumed = OnWheel.IsBound() && OnWheel.Execute(InMouseEvent.GetWheelDelta(), GetInputEventMultiplier(InMouseEvent, ShiftWheelMultiplier));
 
-		return FReply::Handled();
+		return bConsumed ? FReply::Handled() : FReply::Unhandled();
 	}
 }

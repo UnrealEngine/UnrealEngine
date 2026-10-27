@@ -15,16 +15,24 @@ namespace UE::Audio::WidgetToolkit
 			.OnDragStarted(this, &SAudioToolkitSliderWidget::HandleDragStarted)
 			.OnDragged(this, &SAudioToolkitSliderWidget::HandleDragged)
 			.OnDragFinished(this, &SAudioToolkitSliderWidget::HandleDragFinished)
-			.OnWheel(this, &SAudioToolkitSliderWidget::HandleWheel);
+			.OnWheel(this, &SAudioToolkitSliderWidget::HandleWheel)
+			.OnResetRequested(this, &SAudioToolkitSliderWidget::HandleResetRequested);
 
 		ConstructValueControl(
 			FValueControlArgs{
-				.ValueProvider       = InArgs._ValueProvider,
-				.OnValueChanged      = InArgs._OnValueChanged,
-				.OnValueCommitted    = InArgs._OnValueCommitted,
-				.OnMouseCaptureBegin = InArgs._OnMouseCaptureBegin,
-				.OnMouseCaptureEnd   = InArgs._OnMouseCaptureEnd,
-				.BackgroundColor     = InArgs._BackgroundColor },
+				.ValueProvider        = InArgs._ValueProvider,
+				.Value                = InArgs._Value,
+				.OnValueChanged       = InArgs._OnValueChanged,
+				.OnValueCommitted     = InArgs._OnValueCommitted,
+				.OnMouseCaptureBegin  = InArgs._OnMouseCaptureBegin,
+				.OnMouseCaptureEnd    = InArgs._OnMouseCaptureEnd,
+				.OnResetToDefault     = InArgs._OnResetToDefault,
+				.OnContextMenuOpening = InArgs._OnContextMenuOpening,
+				.ValueText            = InArgs._ValueText,
+				.OnValueTextCommitted = InArgs._OnValueTextCommitted,
+				.BackgroundColor      = InArgs._BackgroundColor,
+				.TitleColor           = InArgs._TitleColor,
+				.LabelTextColor       = InArgs._LabelTextColor },
 			SliderBar.ToSharedRef());
 
 		// A bound color assigned here survives the SetSettings push below; constants belong in the Settings argument.
@@ -68,7 +76,7 @@ namespace UE::Audio::WidgetToolkit
 
 		SetBackground(InSettings.Background, InSettings.BackgroundCornerRadius, InSettings.BackgroundPadding);
 
-		SetBehaviorSettings(FAudioToolkitValueControlBehaviorSettingsSlate::MakeFrom(InSettings.Behavior));
+		SetBehaviorSettings(FAudioToolkitValueControlBehaviorSettingsSlate::MakeFrom(InSettings.Behavior, InSettings.Title, InSettings.Interaction));
 	}
 
 	void SAudioToolkitSliderWidget::SetAnimatedFill(bool bInAnimatedFill)

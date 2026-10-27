@@ -14,7 +14,7 @@ namespace UE::Audio::WidgetToolkit
 	class SAudioToolkitSliderWidget;
 }
 
-UCLASS(AutoExpandCategories = ("Style|Background", "Style|Backplate", "Style|Track Background", "Style|Track", "Style|Handle", "Style|Label"), MinimalAPI)
+UCLASS(AutoExpandCategories = ("Style|Background", "Style|Backplate", "Style|Track Background", "Style|Track", "Style|Handle", "Style|Title", "Style|Label"), MinimalAPI)
 class UAudioToolkitSliderWidget : public UAudioToolkitValueControlWidget
 {
 	GENERATED_BODY()

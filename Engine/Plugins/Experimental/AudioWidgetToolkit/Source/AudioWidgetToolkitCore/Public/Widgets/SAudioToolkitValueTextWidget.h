@@ -3,7 +3,12 @@
 #pragma once
 
 #include "Brushes/SlateRoundedBoxBrush.h"
+#include "Fonts/SlateFontInfo.h"
+#include "Internationalization/Text.h"
+#include "Layout/Margin.h"
+#include "Misc/Attribute.h"
 #include "Misc/Optional.h"
+#include "Styling/SlateColor.h"
 #include "Utils/AudioToolkitValueMapper.h"
 #include "Widgets/SCompoundWidget.h"
 
@@ -16,6 +21,9 @@ class STextBlock;
 namespace UE::Audio::WidgetToolkit
 {
 	DECLARE_DELEGATE_OneParam(FOnAudioToolkitValueTextCommitted, float);
+
+	// The typed text of an edited commit, unparsed.
+	DECLARE_DELEGATE_OneParam(FOnAudioToolkitValueTextRawCommitted, const FText& /*InText*/);
 
 	/**
 	 * Editable numeric readout with a read-only units suffix (hidden while the units text is empty).
@@ -32,6 +40,13 @@ namespace UE::Audio::WidgetToolkit
 			SLATE_ATTRIBUTE(FText, UnitsText) // Units shown after the value ("dB", "Hz", ...). Hidden when empty.
 			SLATE_ARGUMENT(bool, ValueTextReadOnly)
 			SLATE_EVENT(FOnAudioToolkitValueTextCommitted, OnValueCommitted)
+
+			// Owner-supplied text shown instead of the formatted value; when set, the units are hidden and the width is not
+			// sized to the range. The owner's text can show a value the control cannot reach (e.g. "off" past a range end).
+			SLATE_ATTRIBUTE(FText, ValueText)
+
+			// When bound, an edited commit forwards the typed text here instead of parsing it, and OnValueCommitted does not fire.
+			SLATE_EVENT(FOnAudioToolkitValueTextRawCommitted, OnValueTextCommitted)
 		SLATE_END_ARGS()
 
 		UE_API void Construct(const FArguments& InArgs);
@@ -42,6 +57,13 @@ namespace UE::Audio::WidgetToolkit
 		UE_API void SetUnitsText(const TAttribute<FText>& InUnitsText);
 		UE_API void SetValueTextReadOnly(bool bInReadOnly);
 		UE_API void SetBackgroundColor(const FLinearColor& InColor);
+		UE_API void SetPadding(const FMargin& InPadding);
+
+		// Color of the value and units text; unset restores the style's color.
+		UE_API void SetTextColor(const TAttribute<FSlateColor>& InColor);
+
+		// Font of the value and units text, also used by UpdateWidthForRange.
+		UE_API void SetTextFont(const FSlateFontInfo& InFont);
 
 		// Slider step grid driving the readout precision: reachable values are InGridAnchor + N * InStepSize,
 		// so decimals cover both. A step of 0 (continuous) falls back to the magnitude ladder.
@@ -54,7 +76,9 @@ namespace UE::Audio::WidgetToolkit
 		FText FormatValue(float InValue) const;
 		void HandleTextCommitted(const FText& InText, ETextCommit::Type InCommitType);
 
-		// Writes the formatted value into the text field and remembers it as DisplayedText.
+		// Writes the formatted value into the text field and remembers it as DisplayedText. With an owner's text, binds
+		// that instead: an editable text re-reads its binding only when the bound text changes, so a commit that wrote
+		// nothing would otherwise leave the typed text showing.
 		void ShowValue(float InValue);
 
 		TSharedPtr<SBorder> Border;
@@ -65,6 +89,13 @@ namespace UE::Audio::WidgetToolkit
 		FSlateRoundedBoxBrush BackgroundBrush{ FLinearColor::White, 4.0f };
 
 		FOnAudioToolkitValueTextCommitted OnValueCommitted;
+		FOnAudioToolkitValueTextRawCommitted OnValueTextCommitted;
+
+		// The owner's text shown in place of the formatted value; unset means the readout formats CurrentValue itself.
+		TAttribute<FText> ValueTextOverride;
+
+		// The font the value text renders with; starts as the style's font.
+		FSlateFontInfo TextFont;
 
 		float CurrentValue = 0.0f;
 
