@@ -45,6 +45,7 @@ private:
 		RouteId_ConnectionStateUpdatedEvent,
 		RouteId_InstanceUpdatedEvent,
 		RouteId_NetTypeStatsEvent,
+		RouteId_NetPropertyStatsEvent,
 		RouteId_PacketContentCommitEvent,
 	};
 
@@ -183,6 +184,7 @@ private:
 	void HandleObjectCreatedEvent(const FOnEventContext& Context, const FEventData& EventData);
 	void HandleObjectExistsEvent(const FOnEventContext& Context, const FEventData& EventData);
 	void HandleObjectDestroyedEvent(const FOnEventContext& Context, const FEventData& EventData);
+	void HandleNetPropertyStatsEvent(const FOnEventContext& Context, const FEventData& EventData);
 	void HandleNetTypeStatsEvent(const FOnEventContext& Context, const FEventData& EventData);
 
 	void HandleGameInstanceUpdatedEvent(const FOnEventContext& Context, const FEventData& EventData);

@@ -113,7 +113,7 @@ public:
 	const FText GetTextForAggregatedStatsAverage(bool bForTooltip = false) const;
 
 private:
-	const FText FormatAggregatedStatsValue(uint32 Value) const;
+	const FText FormatAggregatedStatsValue(uint64 Value) const;
 
 	/** The display name of the node. */
 	FText DisplayName;

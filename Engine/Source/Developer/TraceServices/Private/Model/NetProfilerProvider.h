@@ -12,6 +12,27 @@ namespace TraceServices
 class FAnalysisSessionLock;
 class FStringStore;
 
+struct FNetProfilerPropertyStatsSample : public FNetProfilerAggregatedPropertyStats
+{
+	uint64 EngineFrameNumber = 0;
+	FNetProfilerNameIndexType TypeNameIndex = 0;
+};
+
+/** Property poll counts of one type in one engine frame; the entries are contiguous in PropertyStatsEntries. */
+struct FNetProfilerPropertyStatsFrame
+{
+	uint64 EngineFrameNumber = 0;
+	uint64 FirstEntryIndex = 0;
+	uint32 EntryCount = 0;
+};
+
+struct FNetProfilerPropertyStatsEntry
+{
+	FNetProfilerNameIndexType StateNameIndex = 0;
+	FNetProfilerNameIndexType PropertyNameIndex = 0;
+	uint32 PollCount = 0;
+};
+
 struct FNetProfilerTypeStatsSample
 {
 	uint64 EngineFrameNumber = 0;
@@ -35,6 +56,9 @@ struct FNetProfilerGameInstanceInternal
 	TPagedArray<FNetProfilerStats>* FrameStats;
 
 	TPagedArray<FNetProfilerTypeStatsSample>* TypeStatsSamples = nullptr;
+	/** Frames of property poll counts for each type, in engine frame order, so a query reads only the selected type. */
+	TMap<FNetProfilerNameIndexType, TArray<FNetProfilerPropertyStatsFrame>> PropertyStatsFramesByType;
+	TPagedArray<FNetProfilerPropertyStatsEntry>* PropertyStatsEntries = nullptr;
 
 	uint32 ObjectsChangeCount;
 	uint32 FramesChangeCount;
@@ -95,6 +119,8 @@ public:
 	FNetProfilerObjectInstance& CreateObject(uint32 GameInstanceIndex);
 	FNetProfilerObjectInstance* EditObject(uint32 GameInstanceIndex, uint32 ObjectIndex);
 
+	void AddPropertyStatsSample(uint32 GameInstanceIndex, const FNetProfilerPropertyStatsSample& Sample);
+
 	void AddTypeStatsSample(uint32 GameInstanceIndex, const FNetProfilerTypeStatsSample& Sample);
 
 	// INetProfilerProvider Interface
@@ -149,7 +175,10 @@ public:
 	// Stats queries
 	virtual ITable<FNetProfilerAggregatedStats>* CreateAggregation(uint32 ConnectionIndex, ENetProfilerConnectionMode Mode, uint32 PacketIndexIntervalStart, uint32 PacketIndexIntervalEnd, uint32 StartPosition, uint32 EndPosition) const override;
 	virtual ITable<FNetProfilerAggregatedStatsCounterStats>* CreateStatsCountersAggregation(uint32 ConnectionIndex, ENetProfilerConnectionMode Mode, uint32 PacketIndexIntervalStart, uint32 PacketIndexIntervalEnd) const override;
+	virtual ITable<FNetProfilerAggregatedStatsCounterStats>* CreateStatsCountersAggregation(TConstArrayView<FNetProfilerPacketRange> PacketRanges, ENetProfilerConnectionMode Mode) const override;
+	virtual ITable<FNetProfilerAggregatedPropertyStats>* CreatePropertyStatsAggregation(TConstArrayView<FNetProfilerPacketRange> PacketRanges, ENetProfilerConnectionMode Mode, FNetProfilerNameIndexType TypeNameIndex) const override;
 	virtual ITable<FNetProfilerAggregatedTypeStats>* CreateTypeStatsAggregation(uint32 ConnectionIndex, ENetProfilerConnectionMode Mode, uint32 PacketIndexIntervalStart, uint32 PacketIndexIntervalEnd) const override;
+	virtual ITable<FNetProfilerAggregatedTypeStats>* CreateTypeStatsAggregation(TConstArrayView<FNetProfilerPacketRange> PacketRanges, ENetProfilerConnectionMode Mode) const override;
 
 	const TCHAR* InternalGetNetProfilerName(FNetProfilerNameIndexType NameIndex) const { return Names[NameIndex].Name; }
 private:
@@ -157,6 +186,7 @@ private:
 	const FNetProfilerName* GetNetProfilerName(FNetProfilerNameIndexType ProfilerNameId) const;
 	const FNetProfilerEventType* GetNetProfilerEventType(uint32 ProfilerEventTypeId) const;
 	const FNetProfilerStatsCounterType* GetNetProfilerStatsCounterType(uint32 ProfilerStatsCounterTypeId) const;
+	TMap<uint32, TArray<TPair<uint64, uint64>>> GetEngineFrameRanges(TConstArrayView<FNetProfilerPacketRange> PacketRanges, ENetProfilerConnectionMode Mode) const;
 
 	IAnalysisSession& Session;
 
@@ -175,6 +205,7 @@ private:
 	TTableLayout<FNetProfilerAggregatedStats> AggregatedStatsTableLayout;
 	TTableLayout<FNetProfilerAggregatedStatsCounterStats> AggregatedStatsCounterStatsTableLayout;
 	TTableLayout<FNetProfilerAggregatedTypeStats> AggregatedTypeStatsTableLayout;
+	TTableLayout<FNetProfilerAggregatedPropertyStats> AggregatedPropertyStatsTableLayout;
 
 	uint32 NetTraceVersion;
 	uint32 ConnectionChangeCount;

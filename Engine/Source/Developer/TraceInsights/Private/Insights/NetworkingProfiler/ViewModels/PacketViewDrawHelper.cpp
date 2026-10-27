@@ -25,7 +25,7 @@ namespace UE::Insights::NetworkingProfiler
 // FNetworkPacketAggregatedSample
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FNetworkPacketAggregatedSample::AddPacket(const int32 PacketIndex, const TraceServices::FNetProfilerPacket& Packet)
+void FNetworkPacketAggregatedSample::AddPacket(const int32 PacketIndex, const TraceServices::FNetProfilerPacket& Packet, uint32 ConnectionIndex)
 {
 	NumPackets++;
 
@@ -39,9 +39,10 @@ void FNetworkPacketAggregatedSample::AddPacket(const int32 PacketIndex, const Tr
 		EndTime = TimeStamp;
 	}
 
-	if (Packet.TotalPacketSizeInBytes > LargestPacket.TotalSizeInBytes)
+	if (NumPackets == 1 || Packet.TotalPacketSizeInBytes > LargestPacket.TotalSizeInBytes)
 	{
 		LargestPacket.Index = PacketIndex;
+		LargestPacket.ConnectionIndex = ConnectionIndex;
 		LargestPacket.SequenceNumber = Packet.SequenceNumber;
 		LargestPacket.ContentSizeInBits = Packet.ContentSizeInBits;
 		LargestPacket.TotalSizeInBytes = Packet.TotalPacketSizeInBytes;
@@ -89,7 +90,7 @@ FNetworkPacketSeriesBuilder::FNetworkPacketSeriesBuilder(FNetworkPacketSeries& I
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FNetworkPacketAggregatedSample* FNetworkPacketSeriesBuilder::AddPacket(const int32 PacketIndex, const TraceServices::FNetProfilerPacket& Packet)
+FNetworkPacketAggregatedSample* FNetworkPacketSeriesBuilder::AddPacket(const int32 PacketIndex, const TraceServices::FNetProfilerPacket& Packet, uint32 ConnectionIndex)
 {
 	NumAddedPackets++;
 
@@ -97,7 +98,7 @@ FNetworkPacketAggregatedSample* FNetworkPacketSeriesBuilder::AddPacket(const int
 	if (SampleIndex >= 0 && SampleIndex < NumSamples)
 	{
 		FNetworkPacketAggregatedSample& Sample = Series.Samples[SampleIndex];
-		Sample.AddPacket(PacketIndex, Packet);
+		Sample.AddPacket(PacketIndex, Packet, ConnectionIndex);
 		Series.NumAggregatedPackets++;
 		return &Sample;
 	}

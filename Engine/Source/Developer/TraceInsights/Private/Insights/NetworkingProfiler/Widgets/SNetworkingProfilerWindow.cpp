@@ -5,14 +5,18 @@
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/Docking/TabManager.h"
 #include "Framework/Docking/WorkspaceItem.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Modules/ModuleManager.h"
 #include "SlateOptMacros.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
 
 // TraceInsights
 #include "Insights/InsightsManager.h"
 #include "Insights/InsightsStyle.h"
 #include "Insights/NetworkingProfiler/NetworkingProfilerManager.h"
+#include "Insights/NetworkingProfiler/ViewModels/NetReplicationHotspots.h"
 #include "Insights/NetworkingProfiler/Widgets/SNetStatsView.h"
 #include "Insights/NetworkingProfiler/Widgets/SNetStatsCountersView.h"
 #include "Insights/NetworkingProfiler/Widgets/SNetworkingProfilerToolbar.h"
@@ -36,6 +40,12 @@ const FName FNetworkingProfilerTabs::NetworkWasteViewID(TEXT("NetworkWaste"));
 
 namespace UE::Insights::NetworkingProfiler
 {
+
+namespace NetworkingProfilerWindow_Private
+{
+	constexpr int32 SingleConnectionContentIndex = 0;
+	constexpr int32 PacketLanesContentIndex = 1;
+}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -105,6 +115,8 @@ void SNetworkingProfilerWindow::Reset()
 	SelectedGameInstance.Reset();
 	AvailableConnections.Reset();
 	SelectedConnection.Reset();
+	SelectedConnectionIndices.Reset();
+	bAllConnectionsSelected = false;
 	AvailableConnectionModes.Reset();
 	SelectedConnectionMode.Reset();
 
@@ -114,6 +126,8 @@ void SNetworkingProfilerWindow::Reset()
 	SelectionEndPosition = 0;
 
 	SelectedEventTypeIndex = InvalidEventTypeIndex;
+
+	UpdatePacketLanes();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -130,6 +144,7 @@ TSharedRef<SDockTab> SNetworkingProfilerWindow::SpawnTab_PacketView(const FSpawn
 
 	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &SNetworkingProfilerWindow::OnPacketViewTabClosed));
 	AddOpenTab(DockTab);
+	UpdatePacketViewConnection();
 
 	return DockTab;
 }
@@ -140,6 +155,11 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void SNetworkingProfilerWindow::OnPacketViewTabClosed(TSharedRef<SDockTab> TabBeingClosed)
 {
 	PacketView = nullptr;
+	if (SelectedConnectionIndices.Num() > 1)
+	{
+		// The frame selection cannot be shown or converted to packets without the Packet View.
+		SetSelectedPacket(0, 0);
+	}
 
 	RemoveOpenTab(TabBeingClosed);
 }
@@ -153,8 +173,27 @@ TSharedRef<SDockTab> SNetworkingProfilerWindow::SpawnTab_PacketContentView(const
 		.ShouldAutosize(false)
 		.TabRole(ETabRole::PanelTab)
 		[
-			SAssignNew(PacketContentView, SPacketContentView, SharedThis(this))
+			SNew(SWidgetSwitcher)
+			.WidgetIndex_Lambda([this]()
+			{
+				return SelectedConnectionIndices.Num() > 1
+					? NetworkingProfilerWindow_Private::PacketLanesContentIndex
+					: NetworkingProfilerWindow_Private::SingleConnectionContentIndex;
+			})
+			+ SWidgetSwitcher::Slot()
+			[
+				SAssignNew(PacketContentView, SPacketContentView, SharedThis(this))
+			]
+			+ SWidgetSwitcher::Slot()
+			[
+				SAssignNew(PacketLaneList, SListView<TSharedPtr<FNetworkPacket>>)
+				.ListItemsSource(&PacketLanes)
+				.SelectionMode(ESelectionMode::None)
+				.OnGenerateRow(this, &SNetworkingProfilerWindow::GeneratePacketLane)
+			]
 		];
+
+	UpdatePacketLanes();
 
 	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &SNetworkingProfilerWindow::OnPacketContentViewTabClosed));
 	AddOpenTab(DockTab);
@@ -168,6 +207,9 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void SNetworkingProfilerWindow::OnPacketContentViewTabClosed(TSharedRef<SDockTab> TabBeingClosed)
 {
 	PacketContentView = nullptr;
+	PacketLaneList.Reset();
+	PacketLanes.Reset();
+	ActivePacketLane.Reset();
 
 	RemoveOpenTab(TabBeingClosed);
 }
@@ -183,6 +225,8 @@ TSharedRef<SDockTab> SNetworkingProfilerWindow::SpawnTab_NetStatsView(const FSpa
 		[
 			SAssignNew(NetStatsView, SNetStatsView, SharedThis(this))
 		];
+
+	UpdateAggregatedNetStats();
 
 	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &SNetworkingProfilerWindow::OnNetStatsViewTabClosed));
 	AddOpenTab(DockTab);
@@ -454,7 +498,7 @@ void SNetworkingProfilerWindow::Tick(const FGeometry& AllottedGeometry, const do
 		}
 	}
 
-	if (ConnectionCount != AvailableConnections.Num())
+	if (ConnectionCount + 1 != AvailableConnections.Num())
 	{
 		UpdateAvailableConnections();
 	}
@@ -513,21 +557,13 @@ void SNetworkingProfilerWindow::UpdateAvailableGameInstances()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void SNetworkingProfilerWindow::UpdateAvailableConnections()
+void SNetworkingProfilerWindow::UpdateAvailableConnections(bool bForceRefresh)
 {
-	uint32 CurrentSelectedConnectionIndex = 0;
-	bool bIsConnectionSelected = false;
-	if (ConnectionComboBox.IsValid())
-	{
-		TSharedPtr<FConnectionItem> CurrentSelectedConnection = ConnectionComboBox->GetSelectedItem();
-		if (CurrentSelectedConnection.IsValid())
-		{
-			CurrentSelectedConnectionIndex = CurrentSelectedConnection->GetIndex();
-			bIsConnectionSelected = true;
-		}
-	}
+	const TSet<uint32> PreviousConnectionIndices = SelectedConnectionIndices;
 
 	AvailableConnections.Reset();
+	AvailableConnections.Add(MakeShared<FConnectionItem>());
+	TSet<uint32> AvailableConnectionIndices;
 
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
 	if (Session.IsValid() && SelectedGameInstance.IsValid())
@@ -536,27 +572,49 @@ void SNetworkingProfilerWindow::UpdateAvailableConnections()
 		const TraceServices::INetProfilerProvider* NetProfilerProvider = TraceServices::ReadNetProfilerProvider(*Session.Get());
 		if (NetProfilerProvider)
 		{
-			NetProfilerProvider->ReadConnections(SelectedGameInstance->GetIndex(), [this](const TraceServices::FNetProfilerConnection& Connection)
-			{
-				AvailableConnections.Add(MakeShared<FConnectionItem>(Connection));
-			});
+			NetProfilerProvider->ReadConnections(SelectedGameInstance->GetIndex(),
+				[this, &AvailableConnectionIndices]
+				(const TraceServices::FNetProfilerConnection& Connection)
+				{
+					AvailableConnections.Add(MakeShared<FConnectionItem>(Connection));
+					AvailableConnectionIndices.Add(Connection.ConnectionIndex);
+				});
 		}
 	}
 
-	if (ConnectionComboBox.IsValid())
+	SelectedConnectionIndices = bAllConnectionsSelected ? AvailableConnectionIndices : SelectedConnectionIndices.Intersect(AvailableConnectionIndices);
+	if (SelectedConnectionIndices.IsEmpty() && AvailableConnections.Num() > 1)
 	{
-		const uint32 AvailableConnectionCount = AvailableConnections.Num();
-		if (bIsConnectionSelected && AvailableConnectionCount > CurrentSelectedConnectionIndex)
-		{
-			ConnectionComboBox->SetSelectedItem(AvailableConnections[CurrentSelectedConnectionIndex]);
-		}
-		else
-		{
-			ConnectionComboBox->SetSelectedItem(AvailableConnections.Num() > 0 ? AvailableConnections[0] : nullptr);
-		}
+		SelectedConnectionIndices.Add(AvailableConnections[1]->GetIndex());
 	}
-
+	UpdateSelectedConnection();
 	UpdateAvailableConnectionModes();
+
+	if (bForceRefresh || PreviousConnectionIndices.Num() != SelectedConnectionIndices.Num() || !PreviousConnectionIndices.Includes(SelectedConnectionIndices))
+	{
+		UpdatePacketViewConnection();
+		UpdateAggregatedNetStats();
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SNetworkingProfilerWindow::UpdateSelectedConnection()
+{
+	SelectedConnection.Reset();
+	if (SelectedConnectionIndices.Num() > 1)
+	{
+		SelectedConnection = AvailableConnections[0];
+	}
+	else if (SelectedConnectionIndices.Num() == 1)
+	{
+		const TSharedPtr<FConnectionItem>* Connection = AvailableConnections.FindByPredicate(
+			[this](const TSharedPtr<FConnectionItem>& Item)
+			{
+				return !Item->IsAllConnections() && SelectedConnectionIndices.Contains(Item->GetIndex());
+			});
+		SelectedConnection = Connection ? *Connection : nullptr;
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -577,16 +635,24 @@ void SNetworkingProfilerWindow::UpdateAvailableConnectionModes()
 
 	AvailableConnectionModes.Reset();
 
-	if (SelectedConnection.IsValid())
+	bool bHasIncomingData = false;
+	bool bHasOutgoingData = false;
+	for (const TSharedPtr<FConnectionItem>& Connection : AvailableConnections)
 	{
-		if (SelectedConnection->Connection.bHasIncomingData)
+		if (!Connection->IsAllConnections() && SelectedConnectionIndices.Contains(Connection->GetIndex()))
 		{
-			AvailableConnectionModes.Add(MakeShared<FConnectionModeItem>(TraceServices::ENetProfilerConnectionMode::Incoming));
+			bHasIncomingData |= Connection->Connection.bHasIncomingData != 0;
+			bHasOutgoingData |= Connection->Connection.bHasOutgoingData != 0;
 		}
-		if (SelectedConnection->Connection.bHasOutgoingData)
-		{
-			AvailableConnectionModes.Add(MakeShared<FConnectionModeItem>(TraceServices::ENetProfilerConnectionMode::Outgoing));
-		}
+	}
+
+	if (bHasIncomingData)
+	{
+		AvailableConnectionModes.Add(MakeShared<FConnectionModeItem>(TraceServices::ENetProfilerConnectionMode::Incoming));
+	}
+	if (bHasOutgoingData)
+	{
+		AvailableConnectionModes.Add(MakeShared<FConnectionModeItem>(TraceServices::ENetProfilerConnectionMode::Outgoing));
 	}
 
 	if (ConnectionModeComboBox.IsValid())
@@ -644,6 +710,11 @@ FText SNetworkingProfilerWindow::FGameInstanceItem::GetTooltipText() const
 
 FText SNetworkingProfilerWindow::FConnectionItem::GetText() const
 {
+	if (IsAllConnections())
+	{
+		return LOCTEXT("AllConnectionsItem", "All Connections");
+	}
+
 	if (IsConnectionAddressSet())
 	{
 		return FText::Format(LOCTEXT("ConnectionItemFmt1", "Connection {0} to {1}"), FText::AsNumber(GetIndex()),
@@ -659,6 +730,11 @@ FText SNetworkingProfilerWindow::FConnectionItem::GetText() const
 
 FText SNetworkingProfilerWindow::FConnectionItem::GetTooltipText() const
 {
+	if (IsAllConnections())
+	{
+		return LOCTEXT("AllConnectionsTooltip", "Aggregate network events across all connections.");
+	}
+
 	if (IsConnectionNameSet())
 	{
 		if (IsConnectionAddressSet())
@@ -756,12 +832,7 @@ void SNetworkingProfilerWindow::GameInstance_OnSelectionChanged(TSharedPtr<FGame
 
 	if (!bSameValue)
 	{
-		UpdateAvailableConnections();
-		if (PacketView.IsValid())
-		{
-			PacketView->SetConnection(GetSelectedGameInstanceIndex(), GetSelectedConnectionIndex(), GetSelectedConnectionMode());
-		}
-		UpdateAggregatedNetStats();
+		UpdateAvailableConnections(true);
 	}
 }
 
@@ -784,11 +855,10 @@ FText SNetworkingProfilerWindow::GameInstance_GetSelectedTooltipText() const
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedRef<SWidget> SNetworkingProfilerWindow::CreateConnectionComboBox()
 {
-	ConnectionComboBox = SNew(SComboBox<TSharedPtr<FConnectionItem>>)
+	ConnectionComboButton = SNew(SComboButton)
 		.ToolTipText(this, &SNetworkingProfilerWindow::Connection_GetSelectedTooltipText)
-		.OptionsSource(&AvailableConnections)
-		.OnSelectionChanged(this, &SNetworkingProfilerWindow::Connection_OnSelectionChanged)
-		.OnGenerateWidget(this, &SNetworkingProfilerWindow::Connection_OnGenerateWidget)
+		.OnGetMenuContent(this, &SNetworkingProfilerWindow::CreateConnectionMenu)
+		.ButtonContent()
 		[
 			SNew(STextBlock)
 			.Text(this, &SNetworkingProfilerWindow::Connection_GetSelectedText)
@@ -796,47 +866,77 @@ TSharedRef<SWidget> SNetworkingProfilerWindow::CreateConnectionComboBox()
 	return SNew(SBox)
 		.Padding(FMargin(2.0f, 0.0f, 2.0f, 0.0f))
 		[
-			ConnectionComboBox.ToSharedRef()
+			ConnectionComboButton.ToSharedRef()
 		];
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
-TSharedRef<SWidget> SNetworkingProfilerWindow::Connection_OnGenerateWidget(TSharedPtr<FConnectionItem> InConnection) const
+TSharedRef<SWidget> SNetworkingProfilerWindow::CreateConnectionMenu()
 {
-	return SNew(STextBlock)
-		.Text(InConnection->GetText())
-		.ToolTipText(InConnection->GetTooltipText());
+	FMenuBuilder MenuBuilder(false, nullptr);
+	for (const TSharedPtr<FConnectionItem>& Connection : AvailableConnections)
+	{
+		MenuBuilder.AddWidget(
+			SNew(SCheckBox)
+			.IsChecked_Lambda([this, Connection]()
+			{
+				const bool bChecked = Connection->IsAllConnections() ? SelectedConnectionIndices.Num() == AvailableConnections.Num() - 1 : SelectedConnectionIndices.Contains(Connection->GetIndex());
+				return bChecked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			})
+			.OnCheckStateChanged(this, &SNetworkingProfilerWindow::Connection_OnCheckStateChanged, Connection)
+			.ToolTipText(Connection->GetTooltipText())
+			[
+				SNew(STextBlock).Text(Connection->GetText())
+			],
+			FText::GetEmpty(), true);
+	}
+	return MenuBuilder.MakeWidget();
 }
-END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void SNetworkingProfilerWindow::Connection_OnSelectionChanged(TSharedPtr<FConnectionItem> NewConnection, ESelectInfo::Type SelectInfo)
+void SNetworkingProfilerWindow::Connection_OnCheckStateChanged(ECheckBoxState NewState, TSharedPtr<FConnectionItem> Connection)
 {
-	const bool bSameValue = (!SelectedConnection.IsValid() && !NewConnection.IsValid()) ||
-							(SelectedConnection.IsValid() && NewConnection.IsValid() &&
-								SelectedConnection->GetIndex() == NewConnection->GetIndex());
-
-	SelectedConnection = NewConnection;
-
-	if (!bSameValue)
+	const bool bChecked = NewState == ECheckBoxState::Checked;
+	if (Connection->IsAllConnections())
 	{
-		UpdateAvailableConnectionModes();
-		if (PacketView.IsValid())
+		SelectedConnectionIndices.Reset();
+		for (int32 Index = 1; bChecked && Index < AvailableConnections.Num(); ++Index)
 		{
-			PacketView->SetConnection(GetSelectedGameInstanceIndex(), GetSelectedConnectionIndex(), GetSelectedConnectionMode());
+			SelectedConnectionIndices.Add(AvailableConnections[Index]->GetIndex());
 		}
-		UpdateAggregatedNetStats();
 	}
+	else if (bChecked)
+	{
+		SelectedConnectionIndices.Add(Connection->GetIndex());
+	}
+	else
+	{
+		SelectedConnectionIndices.Remove(Connection->GetIndex());
+	}
+
+	if (SelectedConnectionIndices.IsEmpty() && AvailableConnections.Num() > 1)
+	{
+		SelectedConnectionIndices.Add(AvailableConnections[1]->GetIndex());
+	}
+	bAllConnectionsSelected = SelectedConnectionIndices.Num() == AvailableConnections.Num() - 1;
+
+	UpdateSelectedConnection();
+	UpdateAvailableConnectionModes();
+	UpdatePacketViewConnection();
+	UpdateAggregatedNetStats();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FText SNetworkingProfilerWindow::Connection_GetSelectedText() const
 {
+	if (SelectedConnectionIndices.Num() > 1 && SelectedConnectionIndices.Num() < AvailableConnections.Num() - 1)
+	{
+		return FText::Format(LOCTEXT("SelectedConnectionsFmt", "{0} Connections"), FText::AsNumber(SelectedConnectionIndices.Num()));
+	}
 	return SelectedConnection.IsValid() ? SelectedConnection->GetText() : LOCTEXT("NoConnectionText", "Connection N/A");
 }
 
@@ -844,6 +944,10 @@ FText SNetworkingProfilerWindow::Connection_GetSelectedText() const
 
 FText SNetworkingProfilerWindow::Connection_GetSelectedTooltipText() const
 {
+	if (SelectedConnectionIndices.Num() > 1 && SelectedConnectionIndices.Num() < AvailableConnections.Num() - 1)
+	{
+		return FText::Format(LOCTEXT("SelectedConnectionsTooltipFmt", "Aggregating {0} connections."), FText::AsNumber(SelectedConnectionIndices.Num()));
+	}
 	return SelectedConnection.IsValid() ? SelectedConnection->GetTooltipText() : FText();
 }
 
@@ -893,10 +997,7 @@ void SNetworkingProfilerWindow::ConnectionMode_OnSelectionChanged(TSharedPtr<FCo
 
 	if (!bSameValue)
 	{
-		if (PacketView.IsValid())
-		{
-			PacketView->SetConnection(GetSelectedGameInstanceIndex(), GetSelectedConnectionIndex(), GetSelectedConnectionMode());
-		}
+		UpdatePacketViewConnection();
 		UpdateAggregatedNetStats();
 	}
 }
@@ -925,12 +1026,13 @@ void SNetworkingProfilerWindow::SetSelectedPacket(uint32 StartIndex, uint32 EndI
 		SelectedPacketEndIndex = EndIndex;
 
 		UpdateAggregatedNetStats();
+		UpdatePacketLanes();
 
 		if (PacketContentView.IsValid())
 		{
 			if (SelectedPacketEndIndex == SelectedPacketStartIndex + 1 && // only one packet selected
 				SelectedGameInstance.IsValid() &&
-				SelectedConnection.IsValid() &&
+				GetSelectedConnection() &&
 				SelectedConnectionMode.IsValid())
 			{
 				PacketContentView->SetPacket(SelectedGameInstance->GetIndex(),
@@ -979,17 +1081,119 @@ void SNetworkingProfilerWindow::SetSelectedEventTypeIndex(const uint32 InEventTy
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void SNetworkingProfilerWindow::UpdatePacketViewConnection()
+{
+	if (PacketView.IsValid())
+	{
+		TArray<uint32> ConnectionIndices = SelectedConnectionIndices.Array();
+		ConnectionIndices.Sort();
+		TArray<TPair<uint32, uint32>> PacketConnections;
+		for (const uint32 ConnectionIndex : ConnectionIndices)
+		{
+			PacketConnections.Emplace(GetSelectedGameInstanceIndex(), ConnectionIndex);
+		}
+		PacketView->SetConnections(PacketConnections, GetSelectedConnectionMode());
+	}
+	UpdatePacketLanes();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SNetworkingProfilerWindow::UpdatePacketLanes()
+{
+	PacketLanes.Reset();
+	PacketLaneMaxBits = 0;
+	ActivePacketLane.Reset();
+	if (SelectedConnectionIndices.Num() > 1 && PacketView.IsValid() && SelectedPacketEndIndex == SelectedPacketStartIndex + 1)
+	{
+		PacketView->EnumeratePackets(SelectedPacketStartIndex,
+			[this](uint32 ConnectionIndex, uint32 PacketIndex, const TraceServices::FNetProfilerPacket& Packet)
+			{
+				FNetworkPacketAggregatedSample Sample;
+				Sample.AddPacket(PacketIndex, Packet, ConnectionIndex);
+				PacketLanes.Add(MakeShared<FNetworkPacket>(Sample.LargestPacket));
+				PacketLaneMaxBits = FMath::Max(PacketLaneMaxBits, uint64(Packet.TotalPacketSizeInBytes) * 8);
+			});
+	}
+	if (PacketLaneList.IsValid())
+	{
+		PacketLaneList->RequestListRefresh();
+		PacketLaneList->ScrollToTop();
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedRef<ITableRow> SNetworkingProfilerWindow::GeneratePacketLane(TSharedPtr<FNetworkPacket> Packet, const TSharedRef<STableViewBase>& OwnerTable)
+{
+	const uint64 PacketBitSize = uint64(Packet->TotalSizeInBytes) * 8;
+	const TSharedRef<SPacketContentView> Content = SNew(SPacketContentView, SharedThis(this)).PacketLaneMaxBits(PacketLaneMaxBits);
+	Content->SetPacket(GetSelectedGameInstanceIndex(), Packet->ConnectionIndex, GetSelectedConnectionMode(), Packet->Index, PacketBitSize);
+	return SNew(STableRow<TSharedPtr<FNetworkPacket>>, OwnerTable)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(4.0f, 6.0f)
+			[
+				SNew(STextBlock)
+				.Text(FText::Format(LOCTEXT("PacketLaneFmt", "Connection {0} | Packet {1} | Sequence {2} | {3} bits"), FText::AsNumber(Packet->ConnectionIndex), FText::AsNumber(Packet->Index), FText::AsNumber(Packet->SequenceNumber), FText::AsNumber(PacketBitSize)))
+			]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SBox)
+				.HeightOverride_Lambda([Content]() { return Content->GetPacketContentHeight(); })
+				[
+					Content
+				]
+			]
+		];
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void SNetworkingProfilerWindow::UpdateAggregatedNetStats()
 {
+	// Multiple connections select frames, which map to a different packet range on each connection.
+	// Only the Packet View can convert frames to packets, so without it the frame selection is ignored.
+	const bool bMultipleConnections = SelectedConnectionIndices.Num() > 1;
+	const bool bHasPacketSelection = SelectedPacketStartIndex < SelectedPacketEndIndex && (!bMultipleConnections || PacketView.IsValid());
+	const TArray<TraceServices::FNetProfilerPacketRange> PacketRanges = bMultipleConnections && bHasPacketSelection ? PacketView->GetPacketRanges(SelectedPacketStartIndex, SelectedPacketEndIndex) : TArray<TraceServices::FNetProfilerPacketRange>();
+
+	if (NetStatsView)
+	{
+		FNetReplicationHotspotQuery Scope;
+		if (SelectedGameInstance.IsValid() && SelectedConnectionMode.IsValid())
+		{
+			Scope.GameInstanceIndex = SelectedGameInstance->GetIndex();
+			Scope.ConnectionIndices = SelectedConnectionIndices.Array();
+			Scope.ConnectionIndices.Sort();
+			Scope.Mode = SelectedConnectionMode->Mode;
+			if (bHasPacketSelection)
+			{
+				Scope.StartIndex = SelectedPacketStartIndex;
+				Scope.EndIndex = SelectedPacketEndIndex;
+				if (bMultipleConnections)
+				{
+					Scope.PacketRanges = PacketRanges;
+				}
+			}
+		}
+		NetStatsView->SetReplicationScope(Scope);
+	}
+
 	if (NetStatsView || NetStatsCountersView || NetworkWasteView)
 	{
 		if (SelectedGameInstance.IsValid() &&
 			SelectedConnection.IsValid() &&
 			SelectedConnectionMode.IsValid() &&
-			(SelectedPacketStartIndex < SelectedPacketEndIndex) &&
-			(SelectedPacketStartIndex + 1 != SelectedPacketEndIndex || SelectionStartPosition < SelectionEndPosition))
+			bHasPacketSelection &&
+			// The bit range only applies to a single packet; a frame column covers packets on several connections.
+			(bMultipleConnections || SelectedPacketStartIndex + 1 != SelectedPacketEndIndex || SelectionStartPosition < SelectionEndPosition))
 		{
-			if (NetStatsView)
+			if (NetStatsView && bMultipleConnections)
+			{
+				NetStatsView->UpdateStats(SelectedGameInstance->GetIndex(), PacketRanges, SelectedConnectionMode->Mode);
+			}
+			else if (NetStatsView)
 			{
 				NetStatsView->UpdateStats(SelectedGameInstance->GetIndex(),
 									SelectedConnection->GetIndex(),
@@ -999,7 +1203,11 @@ void SNetworkingProfilerWindow::UpdateAggregatedNetStats()
 									SelectionStartPosition,
 									SelectionEndPosition);
 			}
-			if (NetStatsCountersView)
+			if (NetStatsCountersView && bMultipleConnections)
+			{
+				NetStatsCountersView->UpdateStats(SelectedGameInstance->GetIndex(), PacketRanges, SelectedConnectionMode->Mode);
+			}
+			else if (NetStatsCountersView)
 			{
 				NetStatsCountersView->UpdateStats(SelectedGameInstance->GetIndex(),
 									SelectedConnection->GetIndex(),
@@ -1007,7 +1215,11 @@ void SNetworkingProfilerWindow::UpdateAggregatedNetStats()
 									SelectedPacketStartIndex,
 									SelectedPacketEndIndex);
 			}
-			if (NetworkWasteView)
+			if (NetworkWasteView && bMultipleConnections)
+			{
+				NetworkWasteView->UpdateStats(SelectedGameInstance->GetIndex(), PacketRanges, SelectedConnectionMode->Mode);
+			}
+			else if (NetworkWasteView)
 			{
 				NetworkWasteView->UpdateStats(SelectedGameInstance->GetIndex(),
 									SelectedConnection->GetIndex(),

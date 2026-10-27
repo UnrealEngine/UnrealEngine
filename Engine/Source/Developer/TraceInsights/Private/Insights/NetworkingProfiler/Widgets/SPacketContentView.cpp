@@ -210,6 +210,11 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void SPacketContentView::Construct(const FArguments& InArgs, TSharedRef<SNetworkingProfilerWindow> InProfilerWindow)
 {
 	ProfilerWindowWeakPtr = InProfilerWindow;
+	PacketLaneMaxBits = InArgs._PacketLaneMaxBits;
+	if (PacketLaneMaxBits.IsSet())
+	{
+		Viewport.SetTopEventPosY(4.0f);
+	}
 
 	AvailableAggregationModes.Add(MakeShared<FAggregationModeItem>(TraceServices::ENetProfilerAggregationMode::None));
 	AvailableAggregationModes.Add(MakeShared<FAggregationModeItem>(TraceServices::ENetProfilerAggregationMode::Aggregate));
@@ -436,7 +441,11 @@ void SPacketContentView::Construct(const FArguments& InArgs, TSharedRef<SNetwork
 		.VAlign(VAlign_Top)
 		.Padding(FMargin(0.0f))
 		[
-			ToolbarBuilder.MakeWidget()
+			SNew(SBox)
+			.Visibility(PacketLaneMaxBits.IsSet() ? EVisibility::Collapsed : EVisibility::Visible)
+			[
+				ToolbarBuilder.MakeWidget()
+			]
 		]
 
 		+ SOverlay::Slot()
@@ -843,7 +852,12 @@ void SPacketContentView::Tick(const FGeometry& AllottedGeometry, const double In
 		bIsViewportDirty = false;
 		const float ViewWidth = static_cast<float>(AllottedGeometry.GetLocalSize().X);
 		const float ViewHeight = static_cast<float>(AllottedGeometry.GetLocalSize().Y);
+		const bool bWidthChanged = Viewport.GetWidth() != ViewWidth;
 		Viewport.SetSize(ViewWidth, ViewHeight);
+		if (PacketLaneMaxBits.IsSet() && bWidthChanged)
+		{
+			Viewport.GetHorizontalAxisViewport().CenterOnValueInterval(0.0, double(FMath::Max<uint64>(PacketLaneMaxBits.GetValue(), ViewExtentBits)));
+		}
 		bIsStateDirty = true;
 	}
 
@@ -877,6 +891,16 @@ void SPacketContentView::Tick(const FGeometry& AllottedGeometry, const double In
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+
+float SPacketContentView::GetPacketContentHeight() const
+{
+	uint32 MaxLevel = 0;
+	for (const FNetworkPacketEvent& Event : DrawState->Events)
+	{
+		MaxLevel = FMath::Max(MaxLevel, Event.Level);
+	}
+	return FMath::Max(48.0f, Viewport.GetTopEventPosY() + static_cast<float>(MaxLevel + 1) * (Viewport.GetEventHeight() + Viewport.GetEventDY()) + 8.0f);
+}
 
 void SPacketContentView::ResetPacket()
 {
@@ -1384,7 +1408,7 @@ void SPacketContentView::UpdateState(float FontScale)
 				}
 
 				// Extent follows the drawn events so collapsed groups do not stretch the axis
-				ViewExtentBits = FMath::Max(PacketBitSize, static_cast<int64>(MaxDrawnEndPos));
+				ViewExtentBits = FMath::Max3(PacketBitSize, static_cast<int64>(MaxDrawnEndPos), static_cast<int64>(PacketLaneMaxBits.Get(0)));
 				FAxisViewportDouble& ViewportX = Viewport.GetHorizontalAxisViewport();
 				if (static_cast<double>(ViewExtentBits) != ViewportX.GetMaxValue())
 				{
@@ -1734,6 +1758,14 @@ int32 SPacketContentView::OnPaint(const FPaintArgs& Args, const FGeometry& Allot
 
 FReply SPacketContentView::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
+	if (PacketLaneMaxBits.IsSet())
+	{
+		if (TSharedPtr<SNetworkingProfilerWindow> ProfilerWindow = ProfilerWindowWeakPtr.Pin())
+		{
+			ProfilerWindow->SetActivePacketLane(SharedThis(this));
+		}
+	}
+
 	FReply Reply = FReply::Unhandled();
 
 	MousePosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
@@ -1923,6 +1955,11 @@ void SPacketContentView::OnMouseLeave(const FPointerEvent& MouseEvent)
 
 FReply SPacketContentView::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
+	if (PacketLaneMaxBits.IsSet() && !MouseEvent.IsControlDown())
+	{
+		return FReply::Unhandled();
+	}
+
 	MousePosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 
 	//if (MouseEvent.GetModifierKeys().IsShiftDown())

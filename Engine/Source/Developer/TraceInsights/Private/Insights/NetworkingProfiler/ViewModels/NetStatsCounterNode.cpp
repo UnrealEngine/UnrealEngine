@@ -21,7 +21,7 @@ void FNetStatsCounterNode::ResetAggregatedStats()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-const FText FNetStatsCounterNode::FormatAggregatedStatsValue(uint32 Value) const
+const FText FNetStatsCounterNode::FormatAggregatedStatsValue(uint64 Value) const
 {
 	if (AggregatedStats.Count > 0)
 	{

@@ -76,6 +76,9 @@ enum class ENetEventGroupingMode
 	/** Creates one group for each net event level. */
 	ByLevel,
 
+	/** Ranks replicated properties and RPCs by bandwidth, with a payload breakdown for the selected one. */
+	ReplicationBreakdown,
+
 	/** Invalid enum type, may be used as a number of enumerations. */
 	InvalidOrMax,
 };

@@ -102,11 +102,11 @@ void FNetStatsCounterNodeSortingBySum::Sort(TArray<FBaseTreeNodePtr>& NodesToSor
 		{
 			ensure(A.IsValid() && A->Is<FNetStatsCounterNode>());
 			const FNetStatsCounterNodePtr NetStatsCounterNodeA = StaticCastSharedPtr<FNetStatsCounterNode, FBaseTreeNode>(A);
-			const uint32 ValueA = NetStatsCounterNodeA->GetAggregatedStats().Sum;
+			const uint64 ValueA = NetStatsCounterNodeA->GetAggregatedStats().Sum;
 
 			ensure(B.IsValid() && B->Is<FNetStatsCounterNode>());
 			const FNetStatsCounterNodePtr NetStatsCounterNodeB = StaticCastSharedPtr<FNetStatsCounterNode, FBaseTreeNode>(B);
-			const uint32 ValueB = NetStatsCounterNodeB->GetAggregatedStats().Sum;
+			const uint64 ValueB = NetStatsCounterNodeB->GetAggregatedStats().Sum;
 
 			if (ValueA == ValueB)
 			{
@@ -125,11 +125,11 @@ void FNetStatsCounterNodeSortingBySum::Sort(TArray<FBaseTreeNodePtr>& NodesToSor
 		{
 			ensure(A.IsValid() && A->Is<FNetStatsCounterNode>());
 			const FNetStatsCounterNodePtr NetStatsCounterNodeA = StaticCastSharedPtr<FNetStatsCounterNode, FBaseTreeNode>(A);
-			const uint32 ValueA = NetStatsCounterNodeA->GetAggregatedStats().Sum;
+			const uint64 ValueA = NetStatsCounterNodeA->GetAggregatedStats().Sum;
 
 			ensure(B.IsValid() && B->Is<FNetStatsCounterNode>());
 			const FNetStatsCounterNodePtr NetStatsCounterNodeB = StaticCastSharedPtr<FNetStatsCounterNode, FBaseTreeNode>(B);
-			const uint32 ValueB = NetStatsCounterNodeB->GetAggregatedStats().Sum;
+			const uint64 ValueB = NetStatsCounterNodeB->GetAggregatedStats().Sum;
 
 			if (ValueA == ValueB)
 			{

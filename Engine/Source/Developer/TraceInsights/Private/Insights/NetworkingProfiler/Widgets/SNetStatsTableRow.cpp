@@ -115,7 +115,7 @@ FSlateColor SNetStatsTableRow::GetBackgroundColorAndOpacity() const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FSlateColor SNetStatsTableRow::GetBackgroundColorAndOpacity(uint32 Size) const
+FSlateColor SNetStatsTableRow::GetBackgroundColorAndOpacity(uint64 Size) const
 {
 	const FLinearColor Color =	Size > 1000 ? FLinearColor(0.3f, 0.0f, 0.0f, 1.0f) :
 								Size > 100  ? FLinearColor(0.3f, 0.1f, 0.0f, 1.0f) :

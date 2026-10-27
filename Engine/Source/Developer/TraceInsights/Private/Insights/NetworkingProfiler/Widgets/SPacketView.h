@@ -86,6 +86,8 @@ struct FNetworkPacketSampleRef
  */
 class SPacketView : public SCompoundWidget
 {
+	friend class FPacketMultiConnectionTest;
+
 public:
 	/** Number of pixels. */
 	static constexpr float MOUSE_SNAP_DISTANCE = 2.0f;
@@ -108,6 +110,7 @@ public:
 	void Reset();
 
 	void SetConnection(uint32 GameInstanceIndex, uint32 ConnectionIndex, TraceServices::ENetProfilerConnectionMode ConnectionMode);
+	void SetConnections(const TArray<TPair<uint32, uint32>>& InConnections, TraceServices::ENetProfilerConnectionMode ConnectionMode);
 
 	SLATE_BEGIN_ARGS(SPacketView)
 	{
@@ -151,12 +154,32 @@ public:
 	void ExtendRightSideOfSelectedInterval();
 	void ShrinkRightSideOfSelectedInterval();
 
+	/**
+	 * A single connection uses packet indices for the horizontal axis.
+	 * Multiple connections share an axis of net profiler frames, so packets sent in the same frame line up.
+	 */
+	bool IsFrameAxis() const { return PacketConnections.Num() > 1; }
+
+	/** Calls Callback(ConnectionIndex, PacketIndex, Packet) for every packet of the selected connections in the column of the horizontal axis. */
+	void EnumeratePackets(uint32 Column, TFunctionRef<void(uint32, uint32, const TraceServices::FNetProfilerPacket&)> Callback);
+
+	/** Converts the [StartColumn, EndColumn) interval of the horizontal axis into inclusive packet ranges, one for each connection with packets in the interval. */
+	TArray<TraceServices::FNetProfilerPacketRange> GetPacketRanges(uint32 StartColumn, uint32 EndColumn);
+
 	void InvalidateState() { bIsStateDirty = true; }
 
 private:
 	void UpdateSelectedSample();
 
 	bool IsConnectionValid(const TraceServices::INetProfilerProvider& NetProfilerProvider, const uint32 InGameInstanceIndex, const uint32 InConnectionIndex, const TraceServices::ENetProfilerConnectionMode InConnectionMode);
+	uint32 GetConnectionPacketCount(const TraceServices::INetProfilerProvider& NetProfilerProvider, const uint32 InGameInstanceIndex, const uint32 InConnectionIndex);
+	uint32 GetPacketFrameIndex(const TraceServices::INetProfilerProvider& NetProfilerProvider, const uint32 InConnectionIndex, const uint32 InPacketIndex) const;
+	uint32 FindFirstPacketAtFrame(const TraceServices::INetProfilerProvider& NetProfilerProvider, const uint32 InConnectionIndex, const uint32 InNumPackets, const uint64 InFrameIndex) const;
+
+	/** Returns the earliest net profiler frame of the selected connections; column 0 of the frame axis. */
+	uint32 GetFirstFrameIndex(const TraceServices::INetProfilerProvider& NetProfilerProvider);
+	uint32 GetColumnCount(const TraceServices::INetProfilerProvider& NetProfilerProvider, const uint32 InFirstFrameIndex);
+	bool GetConnectionPacketRange(const TraceServices::INetProfilerProvider& NetProfilerProvider, const uint32 InConnectionIndex, const uint32 InNumPackets, const uint32 InFirstFrameIndex, const uint32 InStartColumn, const uint32 InEndColumn, uint32& OutStartPacketIndex, uint32& OutEndPacketIndex) const;
 	void UpdateState();
 
 	void DrawHorizontalAxisGrid(FDrawContext& DrawContext, const FSlateBrush* Brush, const FSlateFontInfo& Font) const;
@@ -193,6 +216,7 @@ private:
 
 	uint32 GameInstanceIndex;
 	uint32 ConnectionIndex;
+	TArray<TPair<uint32, uint32>> PacketConnections;
 	TraceServices::ENetProfilerConnectionMode ConnectionMode;
 
 	/** The track's viewport. Encapsulates info about position and scale. */

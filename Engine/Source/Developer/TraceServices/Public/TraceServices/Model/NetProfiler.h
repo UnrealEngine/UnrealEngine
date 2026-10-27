@@ -219,22 +219,22 @@ struct FNetProfilerGameInstance
 struct FNetProfilerAggregatedStats
 {
 	uint32 EventTypeIndex;
-	uint32 InstanceCount = 0U;
-	uint32 TotalInclusive = 0U;
+	uint64 InstanceCount = 0U;
+	uint64 TotalInclusive = 0U;
 	uint32 MaxInclusive = 0U;
 	uint32 AverageInclusive = 0U;
-	uint32 TotalExclusive = 0U;
+	uint64 TotalExclusive = 0U;
 	uint32 MaxExclusive = 0U;
 };
 
 struct FNetProfilerAggregatedStatsCounterStats
 {
 	uint32 StatsCounterTypeIndex;
-	uint32 Sum;
+	uint64 Sum;
 	uint32 Min;
 	uint32 Max;
 	uint32 Average;
-	uint32 Count;
+	uint64 Count;
 
 	void Reset()
 	{
@@ -255,6 +255,22 @@ struct FNetProfilerAggregatedTypeStats
 	uint64 WriteWasteCount = 0;
 	uint64 WriteBits = 0;
 	uint64 WriteWasteBits = 0;
+};
+
+struct FNetProfilerAggregatedPropertyStats
+{
+	FNetProfilerNameIndexType StateNameIndex = 0;
+	FNetProfilerNameIndexType PropertyNameIndex = 0;
+	uint64 PollCount = 0;
+};
+
+struct FNetProfilerPacketRange
+{
+	uint32 ConnectionIndex = 0;
+	uint32 PacketStartIndex = 0;
+	uint32 PacketEndIndex = 0;
+
+	bool operator==(const FNetProfilerPacketRange&) const = default;
 };
 
 // What queries do we need?
@@ -325,10 +341,14 @@ public:
 	// Computes aggregated statscounters for a packet interval
 	// [PacketIndexIntervalStart, PacketIndexIntervalEnd] is the inclusive packet interval.
 	virtual ITable<FNetProfilerAggregatedStatsCounterStats>* CreateStatsCountersAggregation(uint32 ConnectionIndex, ENetProfilerConnectionMode Mode, uint32 PacketIndexIntervalStart, uint32 PacketIndexIntervalEnd) const = 0;
+	virtual ITable<FNetProfilerAggregatedStatsCounterStats>* CreateStatsCountersAggregation(TConstArrayView<FNetProfilerPacketRange> PacketRanges, ENetProfilerConnectionMode Mode) const { return nullptr; }
 
 	// Computes aggregated per-class replication counters for a packet interval.
 	// [PacketIndexIntervalStart, PacketIndexIntervalEnd] is the inclusive packet interval.
 	virtual ITable<FNetProfilerAggregatedTypeStats>* CreateTypeStatsAggregation(uint32 ConnectionIndex, ENetProfilerConnectionMode Mode, uint32 PacketIndexIntervalStart, uint32 PacketIndexIntervalEnd) const = 0;
+	virtual ITable<FNetProfilerAggregatedTypeStats>* CreateTypeStatsAggregation(TConstArrayView<FNetProfilerPacketRange> PacketRanges, ENetProfilerConnectionMode Mode) const { return nullptr; }
+
+	virtual ITable<FNetProfilerAggregatedPropertyStats>* CreatePropertyStatsAggregation(TConstArrayView<FNetProfilerPacketRange> PacketRanges, ENetProfilerConnectionMode Mode, FNetProfilerNameIndexType TypeNameIndex) const { return nullptr; }
 };
 
 TRACESERVICES_API FName GetNetProfilerProviderName();

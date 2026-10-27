@@ -94,6 +94,7 @@ public:
 
 	void ResetStats();
 	void UpdateStats(uint32 InGameInstanceIndex, uint32 InConnectionIndex, TraceServices::ENetProfilerConnectionMode InConnectionMode, uint32 InStatsPacketStartIndex, uint32 InStatsPacketEndIndex);
+	void UpdateStats(uint32 InGameInstanceIndex, const TArray<TraceServices::FNetProfilerPacketRange>& InPacketRanges, TraceServices::ENetProfilerConnectionMode InConnectionMode);
 
 	FNetStatsCounterNodePtr GetNetStatsCounterNode(uint32 TypeIndex) const;
 	void SelectNetStatsCounterNode(uint32 TypeIndex);
@@ -354,6 +355,8 @@ protected:
 
 	uint32 GameInstanceIndex = 0;
 	uint32 ConnectionIndex = 0;
+	TArray<TraceServices::FNetProfilerPacketRange> SelectedPacketRanges;
+	bool bUsePacketRanges = false;
 	TraceServices::ENetProfilerConnectionMode ConnectionMode = TraceServices::ENetProfilerConnectionMode::Outgoing;
 	uint32 StatsPacketStartIndex = 0;
 	uint32 StatsPacketEndIndex = 0;

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SNetStatsView.h"
+#include "SNetReplicationHotspots.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
 
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "SlateOptMacros.h"
@@ -37,6 +39,12 @@
 namespace UE::Insights::NetworkingProfiler
 {
 
+namespace NetStatsView_Private
+{
+	constexpr int32 EventTreeIndex = 0;
+	constexpr int32 ReplicationHotspotsIndex = 1;
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 SNetStatsView::SNetStatsView()
@@ -44,7 +52,7 @@ SNetStatsView::SNetStatsView()
 	, Table(MakeShared<FTable>())
 	, bExpansionSaved(false)
 	, bFilterOutZeroCountEvents(false)
-	, GroupingMode(ENetEventGroupingMode::Flat)
+	, GroupingMode(ENetEventGroupingMode::ReplicationBreakdown)
 	, AvailableSorters()
 	, CurrentSorter(nullptr)
 	, ColumnBeingSorted(GetDefaultColumnBeingSorted())
@@ -179,40 +187,54 @@ void SNetStatsView::Construct(const FArguments& InArgs, TSharedRef<SNetworkingPr
 		.FillHeight(1.0f)
 		.Padding(0.0f, 2.0f, 0.0f, 0.0f)
 		[
-			SNew(SHorizontalBox)
-
-			+ SHorizontalBox::Slot()
-			.FillWidth(1.0f)
-			.Padding(0.0f)
+			SNew(SWidgetSwitcher)
+			.WidgetIndex_Lambda([this]()
+			{
+				return GroupingMode == ENetEventGroupingMode::ReplicationBreakdown
+					? NetStatsView_Private::ReplicationHotspotsIndex
+					: NetStatsView_Private::EventTreeIndex;
+			})
+			+ SWidgetSwitcher::Slot()
 			[
-				SAssignNew(TreeView, STreeView<FNetEventNodePtr>)
-				.ExternalScrollbar(ExternalScrollbar)
-				.SelectionMode(ESelectionMode::Multi)
-				.TreeItemsSource(&FilteredGroupNodes)
-				.OnGetChildren(this, &SNetStatsView::TreeView_OnGetChildren)
-				.OnGenerateRow(this, &SNetStatsView::TreeView_OnGenerateRow)
-				.OnSelectionChanged(this, &SNetStatsView::TreeView_OnSelectionChanged)
-				.OnMouseButtonDoubleClick(this, &SNetStatsView::TreeView_OnMouseButtonDoubleClick)
-				.OnContextMenuOpening(FOnContextMenuOpening::CreateSP(this, &SNetStatsView::TreeView_GetMenuContent))
-				.HeaderRow
-				(
-					SAssignNew(TreeViewHeaderRow, SHeaderRow)
-					.Visibility(EVisibility::Visible)
-				)
-			]
+				SNew(SHorizontalBox)
 
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(0.0f)
-			[
-				SNew(SBox)
-				.WidthOverride(FOptionalSize(13.0f))
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				.Padding(0.0f)
 				[
-					ExternalScrollbar.ToSharedRef()
+					SAssignNew(TreeView, STreeView<FNetEventNodePtr>)
+					.ExternalScrollbar(ExternalScrollbar)
+					.SelectionMode(ESelectionMode::Multi)
+					.TreeItemsSource(&FilteredGroupNodes)
+					.OnGetChildren(this, &SNetStatsView::TreeView_OnGetChildren)
+					.OnGenerateRow(this, &SNetStatsView::TreeView_OnGenerateRow)
+					.OnSelectionChanged(this, &SNetStatsView::TreeView_OnSelectionChanged)
+					.OnMouseButtonDoubleClick(this, &SNetStatsView::TreeView_OnMouseButtonDoubleClick)
+					.OnContextMenuOpening(FOnContextMenuOpening::CreateSP(this, &SNetStatsView::TreeView_GetMenuContent))
+					.HeaderRow
+					(
+						SAssignNew(TreeViewHeaderRow, SHeaderRow)
+						.Visibility(EVisibility::Visible)
+					)
+				]
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(0.0f)
+				[
+					SNew(SBox)
+					.WidthOverride(FOptionalSize(13.0f))
+					[
+						ExternalScrollbar.ToSharedRef()
+					]
 				]
 			]
+			+ SWidgetSwitcher::Slot()
+			[SAssignNew(HotspotsView, SNetReplicationHotspots)]
 		]
 	];
+
+	HotspotsView->SetActive(GroupingMode == ENetEventGroupingMode::ReplicationBreakdown);
 
 	InitializeAndShowHeaderColumns();
 
@@ -545,6 +567,8 @@ void SNetStatsView::InsightsManager_OnSessionChanged()
 	if (NewSession != Session)
 	{
 		Session = NewSession;
+		HotspotsView->SetSession(Session);
+		bReplicationFallbackChecked = false;
 		Reset();
 	}
 	else
@@ -871,6 +895,7 @@ FText SNetStatsView::TableRow_GetHighlightText() const
 
 void SNetStatsView::SearchBox_OnTextChanged(const FText& InFilterText)
 {
+	HotspotsView->SetSearchText(InFilterText);
 	TextFilter->SetRawFilterText(InFilterText);
 	SearchBox->SetError(TextFilter->GetFilterErrorText());
 	ApplyFiltering();
@@ -965,13 +990,14 @@ void SNetStatsView::CreateGroups()
 
 void SNetStatsView::CreateGroupByOptionsSources()
 {
-	GroupByOptionsSource.Reset(3);
+	GroupByOptionsSource.Reset(4);
 
 	// Must be added in order of elements in the ENetEventGroupingMode.
 	GroupByOptionsSource.Add(MakeShared<ENetEventGroupingMode>(ENetEventGroupingMode::Flat));
 	GroupByOptionsSource.Add(MakeShared<ENetEventGroupingMode>(ENetEventGroupingMode::ByName));
 	//GroupByOptionsSource.Add(MakeShared<ENetEventGroupingMode>(ENetEventGroupingMode::ByType));
 	GroupByOptionsSource.Add(MakeShared<ENetEventGroupingMode>(ENetEventGroupingMode::ByLevel));
+	GroupByOptionsSource.Add(MakeShared<ENetEventGroupingMode>(ENetEventGroupingMode::ReplicationBreakdown));
 
 	ENetEventGroupingModePtr* GroupingModePtrPtr = GroupByOptionsSource.FindByPredicate([&](const ENetEventGroupingModePtr InGroupingModePtr) { return *InGroupingModePtr == GroupingMode; });
 	if (GroupingModePtrPtr != nullptr)
@@ -988,12 +1014,27 @@ void SNetStatsView::GroupBy_OnSelectionChanged(TSharedPtr<ENetEventGroupingMode>
 {
 	if (SelectInfo != ESelectInfo::Direct)
 	{
-		GroupingMode = *NewGroupingMode;
-
-		CreateGroups();
-		SortTreeNodes();
-		ApplyFiltering();
+		bReplicationFallbackChecked = true;
+		SetGroupingMode(*NewGroupingMode);
 	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SNetStatsView::SetGroupingMode(ENetEventGroupingMode InGroupingMode)
+{
+	GroupingMode = InGroupingMode;
+	HotspotsView->SetActive(GroupingMode == ENetEventGroupingMode::ReplicationBreakdown);
+
+	const ENetEventGroupingModePtr* GroupingModePtrPtr = GroupByOptionsSource.FindByPredicate([this](const ENetEventGroupingModePtr& InGroupingModePtr) { return *InGroupingModePtr == GroupingMode; });
+	if (GroupingModePtrPtr != nullptr && GroupByComboBox->GetSelectedItem() != *GroupingModePtrPtr)
+	{
+		GroupByComboBox->SetSelectedItem(*GroupingModePtrPtr);
+	}
+
+	CreateGroups();
+	SortTreeNodes();
+	ApplyFiltering();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1380,6 +1421,8 @@ void SNetStatsView::Reset()
 {
 	GameInstanceIndex = 0;
 	ConnectionIndex = 0;
+	SelectedPacketRanges.Reset();
+	bUsePacketRanges = false;
 	ConnectionMode = TraceServices::ENetProfilerConnectionMode::Outgoing;
 
 	StatsPacketStartIndex = 0;
@@ -1402,6 +1445,13 @@ void SNetStatsView::Tick(const FGeometry& AllottedGeometry, const double InCurre
 
 		const uint64 WaitTime = static_cast<uint64>(0.5 / FPlatformTime::GetSecondsPerCycle64()); // 500ms
 		NextTimestamp = Time + WaitTime;
+	}
+
+	// Replication Breakdown only recognizes Iris replication. Traces without it open the flat event list instead.
+	if (!bReplicationFallbackChecked && GroupingMode == ENetEventGroupingMode::ReplicationBreakdown && HotspotsView->HasNoReplicationData())
+	{
+		bReplicationFallbackChecked = true;
+		SetGroupingMode(ENetEventGroupingMode::Flat);
 	}
 }
 
@@ -1502,10 +1552,19 @@ void SNetStatsView::RebuildTree(bool bResync)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void SNetStatsView::SetReplicationScope(const FNetReplicationHotspotQuery& Scope)
+{
+	HotspotsView->SetScope(Scope);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void SNetStatsView::ResetStats()
 {
 	GameInstanceIndex = 0;
 	ConnectionIndex = 0;
+	SelectedPacketRanges.Reset();
+	bUsePacketRanges = false;
 	ConnectionMode = TraceServices::ENetProfilerConnectionMode::Outgoing;
 
 	StatsPacketStartIndex = 0;
@@ -1522,6 +1581,8 @@ void SNetStatsView::UpdateStats(uint32 InGameInstanceIndex, uint32 InConnectionI
 {
 	GameInstanceIndex = InGameInstanceIndex;
 	ConnectionIndex = InConnectionIndex;
+	SelectedPacketRanges.Reset();
+	bUsePacketRanges = false;
 	ConnectionMode = InConnectionMode;
 
 	StatsPacketStartIndex = InStatsPacketStartIndex;
@@ -1534,10 +1595,29 @@ void SNetStatsView::UpdateStats(uint32 InGameInstanceIndex, uint32 InConnectionI
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void SNetStatsView::UpdateStats(uint32 InGameInstanceIndex, const TArray<TraceServices::FNetProfilerPacketRange>& InPacketRanges, TraceServices::ENetProfilerConnectionMode InConnectionMode)
+{
+	GameInstanceIndex = InGameInstanceIndex;
+	ConnectionIndex = 0;
+	SelectedPacketRanges = InPacketRanges;
+	bUsePacketRanges = true;
+	ConnectionMode = InConnectionMode;
+
+	StatsPacketStartIndex = 0;
+	StatsPacketEndIndex = 0;
+	StatsStartPosition = 0;
+	StatsEndPosition = 0;
+
+	UpdateStatsInternal();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void SNetStatsView::UpdateStatsInternal()
 {
-	if (StatsPacketStartIndex >= StatsPacketEndIndex || // no packet selected?
-		(StatsPacketEndIndex - StatsPacketStartIndex == 1 && StatsStartPosition >= StatsEndPosition)) // single packet, but invalid bit range?
+	if (!bUsePacketRanges &&
+		(StatsPacketStartIndex >= StatsPacketEndIndex || // no packet selected?
+		 (StatsPacketEndIndex - StatsPacketStartIndex == 1 && StatsStartPosition >= StatsEndPosition))) // single packet, but invalid bit range?
 	{
 		// keep previous aggregated stats
 		return;
@@ -1555,6 +1635,7 @@ void SNetStatsView::UpdateStatsInternal()
 	if (Session.IsValid())
 	{
 		TUniquePtr<TraceServices::ITable<TraceServices::FNetProfilerAggregatedStats>> AggregationResultTable;
+		TMap<uint32, TraceServices::FNetProfilerAggregatedStats> MultiConnectionStats;
 
 		AggregationStopwatch.Start();
 		{
@@ -1562,32 +1643,71 @@ void SNetStatsView::UpdateStatsInternal()
 			const TraceServices::INetProfilerProvider* NetProfilerProvider = TraceServices::ReadNetProfilerProvider(*Session.Get());
 			if (NetProfilerProvider)
 			{
-				// CreateAggregation requires [PacketStartIndex, PacketEndIndex] as inclusive interval and [StartPos, EndPos) as exclusive interval.
-				AggregationResultTable.Reset(NetProfilerProvider->CreateAggregation(ConnectionIndex, ConnectionMode, StatsPacketStartIndex, StatsPacketEndIndex - 1, StatsStartPosition, StatsEndPosition));
+				if (!bUsePacketRanges)
+				{
+					// CreateAggregation requires [PacketStartIndex, PacketEndIndex] as inclusive interval and [StartPos, EndPos) as exclusive interval.
+					AggregationResultTable.Reset(NetProfilerProvider->CreateAggregation(ConnectionIndex, ConnectionMode, StatsPacketStartIndex, StatsPacketEndIndex - 1, StatsStartPosition, StatsEndPosition));
+				}
+				else
+				{
+					for (const TraceServices::FNetProfilerPacketRange& Range : SelectedPacketRanges)
+					{
+						TUniquePtr<TraceServices::ITable<TraceServices::FNetProfilerAggregatedStats>> ConnectionAggregation(
+							NetProfilerProvider->CreateAggregation(Range.ConnectionIndex, ConnectionMode, Range.PacketStartIndex, Range.PacketEndIndex, 0, MAX_uint32));
+						if (ConnectionAggregation.IsValid())
+						{
+							TUniquePtr<TraceServices::ITableReader<TraceServices::FNetProfilerAggregatedStats>> Reader(ConnectionAggregation->CreateReader());
+							while (Reader->IsValid())
+							{
+								const TraceServices::FNetProfilerAggregatedStats& Row = *Reader->GetCurrentRow();
+								TraceServices::FNetProfilerAggregatedStats& Total = MultiConnectionStats.FindOrAdd(Row.EventTypeIndex);
+								Total.EventTypeIndex = Row.EventTypeIndex;
+								Total.InstanceCount += Row.InstanceCount;
+								Total.TotalInclusive += Row.TotalInclusive;
+								Total.MaxInclusive = FMath::Max(Total.MaxInclusive, Row.MaxInclusive);
+								Total.TotalExclusive += Row.TotalExclusive;
+								Total.MaxExclusive = FMath::Max(Total.MaxExclusive, Row.MaxExclusive);
+								Reader->NextRow();
+							}
+						}
+					}
+				}
 			}
 		}
 		AggregationStopwatch.Stop();
+
+		// Updates the node and rebuilds its visible row, so the row tooltip shows the new stats.
+		auto SetNodeAggregatedStats = [this](const TraceServices::FNetProfilerAggregatedStats& Stats)
+		{
+			FNetEventNodePtr NetEventNodePtr = GetNetEventNode(Stats.EventTypeIndex);
+			if (NetEventNodePtr)
+			{
+				NetEventNodePtr->SetAggregatedStats(Stats);
+
+				TSharedPtr<ITableRow> TableRowPtr = TreeView->WidgetFromItem(NetEventNodePtr);
+				if (TableRowPtr.IsValid())
+				{
+					TSharedPtr<SNetStatsTableRow> RowPtr = StaticCastSharedPtr<SNetStatsTableRow, ITableRow>(TableRowPtr);
+					RowPtr->InvalidateContent();
+				}
+			}
+		};
 
 		if (AggregationResultTable.IsValid())
 		{
 			TUniquePtr<TraceServices::ITableReader<TraceServices::FNetProfilerAggregatedStats>> TableReader(AggregationResultTable->CreateReader());
 			while (TableReader->IsValid())
 			{
-				const TraceServices::FNetProfilerAggregatedStats* Row = TableReader->GetCurrentRow();
-				FNetEventNodePtr NetEventNodePtr = GetNetEventNode(Row->EventTypeIndex);
-				if (NetEventNodePtr)
-				{
-					NetEventNodePtr->SetAggregatedStats(*Row);
-
-					TSharedPtr<ITableRow> TableRowPtr = TreeView->WidgetFromItem(NetEventNodePtr);
-					if (TableRowPtr.IsValid())
-					{
-						TSharedPtr<SNetStatsTableRow> RowPtr = StaticCastSharedPtr<SNetStatsTableRow, ITableRow>(TableRowPtr);
-						RowPtr->InvalidateContent();
-					}
-				}
+				SetNodeAggregatedStats(*TableReader->GetCurrentRow());
 				TableReader->NextRow();
 			}
+		}
+
+		for (TPair<uint32, TraceServices::FNetProfilerAggregatedStats>& Pair : MultiConnectionStats)
+		{
+			TraceServices::FNetProfilerAggregatedStats& Stats = Pair.Value;
+			Stats.AverageInclusive = Stats.InstanceCount > 0 ? static_cast<uint32>(Stats.TotalInclusive / Stats.InstanceCount) : 0;
+			SetNodeAggregatedStats(Stats);
 		}
 	}
 

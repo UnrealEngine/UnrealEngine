@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NetProfilerProvider.h"
+#include "Algo/BinarySearch.h"
 #include "AnalysisServicePrivate.h"
 #include "Containers/ArrayView.h"
 #include "Common/StringStore.h"
@@ -70,6 +71,11 @@ FNetProfilerProvider::FNetProfilerProvider(IAnalysisSession& InSession)
 		AddColumn(&FNetProfilerAggregatedTypeStats::WriteWasteCount, TEXT("WriteWaste")).
 		AddColumn(&FNetProfilerAggregatedTypeStats::WriteBits, TEXT("WriteBits")).
 		AddColumn(&FNetProfilerAggregatedTypeStats::WriteWasteBits, TEXT("WriteWasteBits"));
+
+	AggregatedPropertyStatsTableLayout.
+		AddColumn(&FNetProfilerAggregatedPropertyStats::StateNameIndex, TEXT("StateNameIndex")).
+		AddColumn(&FNetProfilerAggregatedPropertyStats::PropertyNameIndex, TEXT("PropertyNameIndex")).
+		AddColumn(&FNetProfilerAggregatedPropertyStats::PollCount, TEXT("Polled"));
 }
 
 FNetProfilerProvider::~FNetProfilerProvider()
@@ -159,6 +165,9 @@ FNetProfilerGameInstanceInternal& FNetProfilerProvider::CreateGameInstance()
 
 	GameInstance.TypeStatsSamples = (TPagedArray<FNetProfilerTypeStatsSample>*)Session.GetLinearAllocator().Allocate(sizeof(TPagedArray<FNetProfilerTypeStatsSample>));
 	new (GameInstance.TypeStatsSamples) TPagedArray<FNetProfilerTypeStatsSample>(Session.GetLinearAllocator(), 4096);
+
+	GameInstance.PropertyStatsEntries = (TPagedArray<FNetProfilerPropertyStatsEntry>*)Session.GetLinearAllocator().Allocate(sizeof(TPagedArray<FNetProfilerPropertyStatsEntry>));
+	new (GameInstance.PropertyStatsEntries) TPagedArray<FNetProfilerPropertyStatsEntry>(Session.GetLinearAllocator(), 4096);
 
 	// We reserve object index 0 as an invalid object
 	CreateObject(GameInstance.Instance.GameInstanceIndex);
@@ -660,7 +669,8 @@ ITable<FNetProfilerAggregatedStats>* FNetProfilerProvider::CreateAggregation(uin
 
 			// Finalize exclusive for each poped event (all its children were already processed).
 			FNetProfilerAggregatedStats& Stats = Helper.AggregatedStats.FindChecked(StackEntry.EventTypeIndex);
-			const uint32 ExclusiveSize = (StackEntry.EndPos - StackEntry.StartPos) - StackEntry.ExclusiveAccumulator;
+			const uint32 EntrySize = StackEntry.EndPos - StackEntry.StartPos;
+			const uint32 ExclusiveSize = EntrySize > StackEntry.ExclusiveAccumulator ? EntrySize - StackEntry.ExclusiveAccumulator : 0U;
 			Stats.TotalExclusive += ExclusiveSize;
 			Stats.MaxExclusive = FMath::Max(Stats.MaxExclusive, ExclusiveSize);
 		}
@@ -698,7 +708,8 @@ ITable<FNetProfilerAggregatedStats>* FNetProfilerProvider::CreateAggregation(uin
 
 			// Finalize exclusive for each poped event (all its children were already processed).
 			FNetProfilerAggregatedStats& Stats = Helper.AggregatedStats.FindChecked(StackEntry.EventTypeIndex);
-			const uint32 ExclusiveSize = (StackEntry.EndPos - StackEntry.StartPos) - StackEntry.ExclusiveAccumulator;
+			const uint32 EntrySize = StackEntry.EndPos - StackEntry.StartPos;
+			const uint32 ExclusiveSize = EntrySize > StackEntry.ExclusiveAccumulator ? EntrySize - StackEntry.ExclusiveAccumulator : 0U;
 			Stats.TotalExclusive += ExclusiveSize;
 			Stats.MaxExclusive = FMath::Max(Stats.MaxExclusive, ExclusiveSize);
 		}
@@ -730,7 +741,8 @@ ITable<FNetProfilerAggregatedStats>* FNetProfilerProvider::CreateAggregation(uin
 
 					// Finalize exclusive for each poped event (all its children were already processed).
 					FNetProfilerAggregatedStats& Stats = Helper.AggregatedStats.FindChecked(StackEntry.EventTypeIndex);
-					const uint32 ExclusiveSize = (StackEntry.EndPos - StackEntry.StartPos) - StackEntry.ExclusiveAccumulator;
+					const uint32 EntrySize = StackEntry.EndPos - StackEntry.StartPos;
+					const uint32 ExclusiveSize = EntrySize > StackEntry.ExclusiveAccumulator ? EntrySize - StackEntry.ExclusiveAccumulator : 0U;
 					Stats.TotalExclusive += ExclusiveSize;
 					Stats.MaxExclusive = FMath::Max(Stats.MaxExclusive, ExclusiveSize);
 				}
@@ -746,7 +758,7 @@ ITable<FNetProfilerAggregatedStats>* FNetProfilerProvider::CreateAggregation(uin
 		Row = KV.Value;
 
 		// Finalize StatsEntry
-		Row.AverageInclusive = (uint64)((double)KV.Value.TotalInclusive / KV.Value.InstanceCount);
+		Row.AverageInclusive = static_cast<uint32>(KV.Value.TotalInclusive / KV.Value.InstanceCount);
 	}
 	return Table;
 }
@@ -766,15 +778,18 @@ ITable<FNetProfilerAggregatedStatsCounterStats>* FNetProfilerProvider::CreateSta
 		return nullptr;
 	}
 
-	const FNetProfilerConnectionData* ConnectionData = Connections[ConnectionIndex].Data[Mode];
-	const auto& Packets = ConnectionData->Packets;
-
-	const uint32 PacketCount = static_cast<uint32>(Packets.Num());
-
-	if (!ensure(PacketCount > 0))
+	if (!ensure(Connections[ConnectionIndex].Data[Mode]->Packets.Num() > 0))
 	{
 		return nullptr;
 	}
+
+	const FNetProfilerPacketRange PacketRange = { ConnectionIndex, PacketIndexIntervalStart, PacketIndexIntervalEnd };
+	return CreateStatsCountersAggregation(MakeArrayView(&PacketRange, 1), Mode);
+}
+
+ITable<FNetProfilerAggregatedStatsCounterStats>* FNetProfilerProvider::CreateStatsCountersAggregation(TConstArrayView<FNetProfilerPacketRange> PacketRanges, ENetProfilerConnectionMode Mode) const
+{
+	Session.ReadAccessCheck();
 
 	TMap<uint32, FNetProfilerAggregatedStatsCounterStats> AggregatedStatsMap;
 	AggregatedStatsMap.Reserve(StatsCounterTypes.Num());
@@ -793,31 +808,78 @@ ITable<FNetProfilerAggregatedStatsCounterStats>* FNetProfilerProvider::CreateSta
 		++StatsEntry->Count;
 	};
 
-	const FNetProfilerGameInstanceInternal& GameInstance = GameInstances[Connections[ConnectionIndex].Connection.GameInstanceIndex];
-	const auto& PacketStatsCounters = ConnectionData->PacketStats;
-	const auto& FrameStatsCounters = *GameInstance.FrameStats;
-	const auto& Frames = *GameInstance.Frames;
-
-	// Iterate over packets
-	for (uint32 PacketIt = PacketIndexIntervalStart, PacketEndIt = FMath::Min(PacketIndexIntervalEnd, PacketCount - 1u); PacketIt <= PacketEndIt; ++PacketIt)
+	// Frame stats are added once per packet in the frame. With multiple connections, each (game instance, frame)
+	// uses the largest packet count of any one connection, so a single connection keeps its totals and the
+	// result does not depend on the order of the ranges.
+	TMap<TPair<uint32, uint32>, uint32> FramePacketCounts;
+	TMap<uint32, uint32> ConnectionFramePacketCounts;
+	for (const FNetProfilerPacketRange& PacketRange : PacketRanges)
 	{
-		const FNetProfilerPacket& Packet = Packets[PacketIt];
-		const uint32 StatsCounterCount = static_cast<uint32>(PacketStatsCounters.Num());
-
-		// Iterate over all StatsCounters stored for the Packet
-		for (uint32 StatsCounterIt = 0; StatsCounterIt < Packet.StatsCount; ++StatsCounterIt)
+		if (PacketRange.ConnectionIndex >= static_cast<uint32>(Connections.Num()) || PacketRange.PacketStartIndex > PacketRange.PacketEndIndex)
 		{
-			AccumulateStatsFunction(PacketStatsCounters[Packet.StartStatsIndex + StatsCounterIt]);
+			continue;
 		}
 
-		// Include frame stats as well
-		const uint32 NetProfilerFrameIndex = Packet.NetProfilerFrameIndex;
-		if (NetProfilerFrameIndex < Frames.Num())
+		const FNetProfilerConnectionInternal& Connection = Connections[PacketRange.ConnectionIndex];
+		const FNetProfilerConnectionData* ConnectionData = Connection.Data[Mode];
+		if (!ConnectionData || ConnectionData->Packets.Num() == 0)
 		{
-			const FNetProfilerFrame& Frame = Frames[Packet.NetProfilerFrameIndex];
-			for (uint32 StatsCounterIt = 0; StatsCounterIt < Frame.StatsCount; ++StatsCounterIt)
+			continue;
+		}
+
+		const uint32 GameInstanceIndex = Connection.Connection.GameInstanceIndex;
+		const auto& Packets = ConnectionData->Packets;
+		const uint32 PacketCount = static_cast<uint32>(Packets.Num());
+		const auto& PacketStatsCounters = ConnectionData->PacketStats;
+
+		// Iterate over packets
+		ConnectionFramePacketCounts.Reset();
+		uint32 RunFrameIndex = 0;
+		uint32 RunPacketCount = 0;
+		for (uint32 PacketIt = PacketRange.PacketStartIndex, PacketEndIt = FMath::Min(PacketRange.PacketEndIndex, PacketCount - 1u); PacketIt <= PacketEndIt; ++PacketIt)
+		{
+			const FNetProfilerPacket& Packet = Packets[PacketIt];
+
+			// Iterate over all StatsCounters stored for the Packet
+			for (uint32 StatsCounterIt = 0; StatsCounterIt < Packet.StatsCount; ++StatsCounterIt)
 			{
-				AccumulateStatsFunction(FrameStatsCounters[Frame.StartStatsIndex + StatsCounterIt]);
+				AccumulateStatsFunction(PacketStatsCounters[Packet.StartStatsIndex + StatsCounterIt]);
+			}
+
+			if (RunPacketCount > 0 && Packet.NetProfilerFrameIndex != RunFrameIndex)
+			{
+				ConnectionFramePacketCounts.FindOrAdd(RunFrameIndex) += RunPacketCount;
+				RunPacketCount = 0;
+			}
+			RunFrameIndex = Packet.NetProfilerFrameIndex;
+			++RunPacketCount;
+		}
+		if (RunPacketCount > 0)
+		{
+			ConnectionFramePacketCounts.FindOrAdd(RunFrameIndex) += RunPacketCount;
+		}
+
+		for (const TPair<uint32, uint32>& ConnectionFrame : ConnectionFramePacketCounts)
+		{
+			uint32& FramePacketCount = FramePacketCounts.FindOrAdd({ GameInstanceIndex, ConnectionFrame.Key });
+			FramePacketCount = FMath::Max(FramePacketCount, ConnectionFrame.Value);
+		}
+	}
+
+	// Include frame stats as well
+	for (const TPair<TPair<uint32, uint32>, uint32>& FramePacketCount : FramePacketCounts)
+	{
+		const FNetProfilerGameInstanceInternal& GameInstance = GameInstances[FramePacketCount.Key.Key];
+		const uint32 NetProfilerFrameIndex = FramePacketCount.Key.Value;
+		if (NetProfilerFrameIndex < GameInstance.Frames->Num())
+		{
+			const FNetProfilerFrame& Frame = (*GameInstance.Frames)[NetProfilerFrameIndex];
+			for (uint32 PacketIt = 0; PacketIt < FramePacketCount.Value; ++PacketIt)
+			{
+				for (uint32 StatsCounterIt = 0; StatsCounterIt < Frame.StatsCount; ++StatsCounterIt)
+				{
+					AccumulateStatsFunction((*GameInstance.FrameStats)[Frame.StartStatsIndex + StatsCounterIt]);
+				}
 			}
 		}
 	}
@@ -830,7 +892,7 @@ ITable<FNetProfilerAggregatedStatsCounterStats>* FNetProfilerProvider::CreateSta
 		Row = KV.Value;
 
 		// Finalize StatsEntry
-		Row.Average = (uint64)((double)KV.Value.Sum / KV.Value.Count);
+		Row.Average = static_cast<uint32>(KV.Value.Sum / KV.Value.Count);
 	}
 	return Table;
 }
@@ -850,82 +912,172 @@ void FNetProfilerProvider::AddTypeStatsSample(uint32 GameInstanceIndex, const FN
 
 ITable<FNetProfilerAggregatedTypeStats>* FNetProfilerProvider::CreateTypeStatsAggregation(uint32 ConnectionIndex, ENetProfilerConnectionMode Mode, uint32 PacketIndexIntervalStart, uint32 PacketIndexIntervalEnd) const
 {
+	const FNetProfilerPacketRange PacketRange = { ConnectionIndex, PacketIndexIntervalStart, PacketIndexIntervalEnd };
+	return CreateTypeStatsAggregation(MakeArrayView(&PacketRange, 1), Mode);
+}
+
+ITable<FNetProfilerAggregatedTypeStats>* FNetProfilerProvider::CreateTypeStatsAggregation(TConstArrayView<FNetProfilerPacketRange> PacketRanges, ENetProfilerConnectionMode Mode) const
+{
 	Session.ReadAccessCheck();
 
-	if (!ensure(ConnectionIndex < Connections.Num()))
+	const TMap<uint32, TArray<TPair<uint64, uint64>>> FrameRanges = GetEngineFrameRanges(PacketRanges, Mode);
+	if (FrameRanges.IsEmpty())
 	{
 		return nullptr;
 	}
 
-	const FNetProfilerConnectionInternal& Connection = Connections[ConnectionIndex];
-	const uint32 GameInstanceIndex = Connection.Connection.GameInstanceIndex;
-	if (!ensure(GameInstanceIndex < (uint32)GameInstances.Num()))
-	{
-		return nullptr;
-	}
-
-	const FNetProfilerGameInstanceInternal& GameInstance = GameInstances[GameInstanceIndex];
-	if (GameInstance.TypeStatsSamples == nullptr || GameInstance.Frames == nullptr)
-	{
-		return nullptr;
-	}
-
-	const FNetProfilerConnectionData* ConnectionData = Connection.Data[Mode];
-	if (ConnectionData == nullptr)
-	{
-		return nullptr;
-	}
-
-	const auto& Packets = ConnectionData->Packets;
-	const uint32 PacketCount = static_cast<uint32>(Packets.Num());
-	if (PacketCount == 0 || PacketIndexIntervalStart >= PacketCount)
-	{
-		return nullptr;
-	}
-
-	const uint32 PacketEnd = FMath::Min(PacketIndexIntervalEnd, PacketCount - 1u);
-	const auto& Frames = *GameInstance.Frames;
-	const uint32 FrameCount = static_cast<uint32>(Frames.Num());
-
-	uint64 EngineFrameStart = TNumericLimits<uint64>::Max();
-	uint64 EngineFrameEnd = 0;
-	for (uint32 PacketIt = PacketIndexIntervalStart; PacketIt <= PacketEnd; ++PacketIt)
-	{
-		const uint32 NetProfilerFrameIndex = Packets[PacketIt].NetProfilerFrameIndex;
-		if (NetProfilerFrameIndex < FrameCount)
-		{
-			const uint64 EngineFrame = Frames[NetProfilerFrameIndex].EngineFrameNumber;
-			EngineFrameStart = FMath::Min<uint64>(EngineFrameStart, EngineFrame);
-			EngineFrameEnd = FMath::Max<uint64>(EngineFrameEnd, EngineFrame);
-		}
-	}
-	if (EngineFrameStart > EngineFrameEnd)
-	{
-		return nullptr;
-	}
-
-	const auto& Samples = *GameInstance.TypeStatsSamples;
 	TMap<FNetProfilerNameIndexType, FNetProfilerAggregatedTypeStats> AggregatedMap;
-	for (uint64 SampleIt = 0; SampleIt < Samples.Num(); ++SampleIt)
+	for (const TPair<uint32, TArray<TPair<uint64, uint64>>>& GameRanges : FrameRanges)
 	{
-		const FNetProfilerTypeStatsSample& Sample = Samples[SampleIt];
-		if (Sample.EngineFrameNumber < EngineFrameStart || Sample.EngineFrameNumber > EngineFrameEnd)
+		const FNetProfilerGameInstanceInternal& GameInstance = GameInstances[GameRanges.Key];
+		if (GameInstance.TypeStatsSamples == nullptr)
 		{
 			continue;
 		}
 
-		FNetProfilerAggregatedTypeStats& Row = AggregatedMap.FindOrAdd(Sample.TypeNameIndex);
-		Row.TypeNameIndex = Sample.TypeNameIndex;
-		Row.PollCount += Sample.PollCount;
-		Row.PollWasteCount += Sample.PollWasteCount;
-		Row.WriteCount += Sample.WriteCount;
-		Row.WriteWasteCount += Sample.WriteWasteCount;
-		Row.WriteBits += Sample.WriteBits;
-		Row.WriteWasteBits += Sample.WriteWasteBits;
+		// Samples are recorded in engine frame order, so each frame range is a contiguous slice.
+		const auto& Samples = *GameInstance.TypeStatsSamples;
+		for (const TPair<uint64, uint64>& Range : GameRanges.Value)
+		{
+			for (uint64 SampleIt = PagedArrayAlgo::LowerBoundBy(Samples, Range.Key, &FNetProfilerTypeStatsSample::EngineFrameNumber); SampleIt < Samples.Num() && Samples[SampleIt].EngineFrameNumber <= Range.Value; ++SampleIt)
+			{
+				const FNetProfilerTypeStatsSample& Sample = Samples[SampleIt];
+				FNetProfilerAggregatedTypeStats& Row = AggregatedMap.FindOrAdd(Sample.TypeNameIndex);
+				Row.TypeNameIndex = Sample.TypeNameIndex;
+				Row.PollCount += Sample.PollCount;
+				Row.PollWasteCount += Sample.PollWasteCount;
+				Row.WriteCount += Sample.WriteCount;
+				Row.WriteWasteCount += Sample.WriteWasteCount;
+				Row.WriteBits += Sample.WriteBits;
+				Row.WriteWasteBits += Sample.WriteWasteBits;
+			}
+		}
 	}
 
 	TTable<FNetProfilerAggregatedTypeStats>* Table = new TTable<FNetProfilerAggregatedTypeStats>(AggregatedTypeStatsTableLayout);
 	for (const auto& KV : AggregatedMap)
+	{
+		Table->AddRow() = KV.Value;
+	}
+	return Table;
+}
+
+void FNetProfilerProvider::AddPropertyStatsSample(uint32 GameInstanceIndex, const FNetProfilerPropertyStatsSample& Sample)
+{
+	Session.WriteAccessCheck();
+	if (FNetProfilerGameInstanceInternal* GameInstance = EditGameInstance(GameInstanceIndex))
+	{
+		TArray<FNetProfilerPropertyStatsFrame>& Frames = GameInstance->PropertyStatsFramesByType.FindOrAdd(Sample.TypeNameIndex);
+		TPagedArray<FNetProfilerPropertyStatsEntry>& Entries = *GameInstance->PropertyStatsEntries;
+		// A frame record covers contiguous entries, so samples of another type in between start a new record.
+		if (Frames.IsEmpty() || Frames.Last().EngineFrameNumber != Sample.EngineFrameNumber || Frames.Last().FirstEntryIndex + Frames.Last().EntryCount != Entries.Num())
+		{
+			FNetProfilerPropertyStatsFrame& Frame = Frames.AddDefaulted_GetRef();
+			Frame.EngineFrameNumber = Sample.EngineFrameNumber;
+			Frame.FirstEntryIndex = Entries.Num();
+		}
+		++Frames.Last().EntryCount;
+
+		FNetProfilerPropertyStatsEntry& Entry = Entries.EmplaceBack();
+		Entry.StateNameIndex = Sample.StateNameIndex;
+		Entry.PropertyNameIndex = Sample.PropertyNameIndex;
+		Entry.PollCount = static_cast<uint32>(FMath::Min<uint64>(Sample.PollCount, MAX_uint32));
+	}
+}
+
+TMap<uint32, TArray<TPair<uint64, uint64>>> FNetProfilerProvider::GetEngineFrameRanges(TConstArrayView<FNetProfilerPacketRange> PacketRanges, ENetProfilerConnectionMode Mode) const
+{
+	TMap<uint32, TArray<TPair<uint64, uint64>>> FrameRanges;
+	for (const FNetProfilerPacketRange& Range : PacketRanges)
+	{
+		if (Range.ConnectionIndex >= Connections.Num() || Range.PacketStartIndex > Range.PacketEndIndex)
+		{
+			continue;
+		}
+		const FNetProfilerConnectionInternal& Connection = Connections[Range.ConnectionIndex];
+		const FNetProfilerConnectionData* Data = Connection.Data[Mode];
+		const uint32 GameIndex = Connection.Connection.GameInstanceIndex;
+		if (!Data || !GameInstances.IsValidIndex(GameIndex) || !GameInstances[GameIndex].Frames || Range.PacketStartIndex >= Data->Packets.Num())
+		{
+			continue;
+		}
+		const FNetProfilerGameInstanceInternal& Game = GameInstances[GameIndex];
+		uint64 FirstFrame = MAX_uint64;
+		uint64 LastFrame = 0;
+		const uint64 EndPacket = FMath::Min<uint64>(Range.PacketEndIndex, Data->Packets.Num() - 1);
+		for (uint64 PacketIndex = Range.PacketStartIndex; PacketIndex <= EndPacket; ++PacketIndex)
+		{
+			const uint32 FrameIndex = Data->Packets[PacketIndex].NetProfilerFrameIndex;
+			if (FrameIndex < Game.Frames->Num())
+			{
+				const uint64 Frame = (*Game.Frames)[FrameIndex].EngineFrameNumber;
+				FirstFrame = FMath::Min(FirstFrame, Frame);
+				LastFrame = FMath::Max(LastFrame, Frame);
+			}
+		}
+		if (FirstFrame <= LastFrame)
+		{
+			FrameRanges.FindOrAdd(GameIndex).Emplace(FirstFrame, LastFrame);
+		}
+	}
+
+	// Merge overlapping ranges, so a frame selected through several connections is counted once.
+	for (TPair<uint32, TArray<TPair<uint64, uint64>>>& GameRanges : FrameRanges)
+	{
+		TArray<TPair<uint64, uint64>>& Ranges = GameRanges.Value;
+		Ranges.Sort([](const TPair<uint64, uint64>& A, const TPair<uint64, uint64>& B) { return A.Key < B.Key; });
+		int32 MergedCount = 0;
+		for (const TPair<uint64, uint64>& Range : Ranges)
+		{
+			if (MergedCount > 0 && Range.Key <= Ranges[MergedCount - 1].Value)
+			{
+				Ranges[MergedCount - 1].Value = FMath::Max(Ranges[MergedCount - 1].Value, Range.Value);
+			}
+			else
+			{
+				Ranges[MergedCount++] = Range;
+			}
+		}
+		Ranges.SetNum(MergedCount);
+	}
+
+	return FrameRanges;
+}
+
+ITable<FNetProfilerAggregatedPropertyStats>* FNetProfilerProvider::CreatePropertyStatsAggregation(TConstArrayView<FNetProfilerPacketRange> PacketRanges, ENetProfilerConnectionMode Mode, FNetProfilerNameIndexType TypeNameIndex) const
+{
+	Session.ReadAccessCheck();
+	const TMap<uint32, TArray<TPair<uint64, uint64>>> FrameRanges = GetEngineFrameRanges(PacketRanges, Mode);
+
+	TMap<TPair<FNetProfilerNameIndexType, FNetProfilerNameIndexType>, FNetProfilerAggregatedPropertyStats> Totals;
+	for (const TPair<uint32, TArray<TPair<uint64, uint64>>>& GameRange : FrameRanges)
+	{
+		// Frames are recorded in engine frame order, so each frame range is a contiguous slice.
+		const FNetProfilerGameInstanceInternal& GameInstance = GameInstances[GameRange.Key];
+		const TArray<FNetProfilerPropertyStatsFrame>* Frames = GameInstance.PropertyStatsFramesByType.Find(TypeNameIndex);
+		if (Frames == nullptr)
+		{
+			continue;
+		}
+		const TPagedArray<FNetProfilerPropertyStatsEntry>& Entries = *GameInstance.PropertyStatsEntries;
+		for (const TPair<uint64, uint64>& Range : GameRange.Value)
+		{
+			for (int32 FrameIt = Algo::LowerBoundBy(*Frames, Range.Key, &FNetProfilerPropertyStatsFrame::EngineFrameNumber); FrameIt < Frames->Num() && (*Frames)[FrameIt].EngineFrameNumber <= Range.Value; ++FrameIt)
+			{
+				const FNetProfilerPropertyStatsFrame& Frame = (*Frames)[FrameIt];
+				for (uint64 EntryIt = Frame.FirstEntryIndex; EntryIt < Frame.FirstEntryIndex + Frame.EntryCount; ++EntryIt)
+				{
+					const FNetProfilerPropertyStatsEntry& Entry = Entries[EntryIt];
+					FNetProfilerAggregatedPropertyStats& Total = Totals.FindOrAdd({ Entry.StateNameIndex, Entry.PropertyNameIndex });
+					Total.StateNameIndex = Entry.StateNameIndex;
+					Total.PropertyNameIndex = Entry.PropertyNameIndex;
+					Total.PollCount += Entry.PollCount;
+				}
+			}
+		}
+	}
+	TTable<FNetProfilerAggregatedPropertyStats>* Table = new TTable<FNetProfilerAggregatedPropertyStats>(AggregatedPropertyStatsTableLayout);
+	for (const auto& KV : Totals)
 	{
 		Table->AddRow() = KV.Value;
 	}

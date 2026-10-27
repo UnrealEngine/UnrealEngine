@@ -26,6 +26,7 @@ class FPacketViewport;
 struct FNetworkPacket
 {
 	int32 Index;
+	uint32 ConnectionIndex;
 	uint32 SequenceNumber;
 	uint32 ContentSizeInBits;
 	uint32 TotalSizeInBytes;
@@ -35,6 +36,7 @@ struct FNetworkPacket
 
 	FNetworkPacket()
 		: Index(-1)
+		, ConnectionIndex(0)
 		, SequenceNumber(0)
 		, ContentSizeInBits(0)
 		, TotalSizeInBytes(0)
@@ -52,6 +54,7 @@ struct FNetworkPacket
 	bool Equals(const FNetworkPacket& Other) const
 	{
 		return Index == Other.Index
+			&& ConnectionIndex == Other.ConnectionIndex
 			&& SequenceNumber == Other.SequenceNumber
 			//&& ContentSizeInBits == Other.ContentSizeInBits
 			&& TotalSizeInBytes == Other.TotalSizeInBytes
@@ -104,7 +107,7 @@ struct FNetworkPacketAggregatedSample
 	FNetworkPacketAggregatedSample(FNetworkPacketAggregatedSample&&) = default;
 	FNetworkPacketAggregatedSample& operator=(FNetworkPacketAggregatedSample&&) = default;
 
-	void AddPacket(const int32 PacketIndex, const TraceServices::FNetProfilerPacket& Packet);
+	void AddPacket(const int32 PacketIndex, const TraceServices::FNetProfilerPacket& Packet, uint32 ConnectionIndex = 0);
 
 	bool Equals(const FNetworkPacketAggregatedSample& Other) const
 	{
@@ -159,7 +162,7 @@ public:
 	FNetworkPacketSeriesBuilder(const FNetworkPacketSeriesBuilder&) = delete;
 	FNetworkPacketSeriesBuilder& operator=(const FNetworkPacketSeriesBuilder&) = delete;
 
-	FNetworkPacketAggregatedSample* AddPacket(int32 PacketIndex, const TraceServices::FNetProfilerPacket& Packet);
+	FNetworkPacketAggregatedSample* AddPacket(int32 PacketIndex, const TraceServices::FNetProfilerPacket& Packet, uint32 ConnectionIndex = 0);
 
 	int32 GetNumAddedPackets() const { return NumAddedPackets; }
 

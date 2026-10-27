@@ -59,6 +59,7 @@ void SPacketView::Reset()
 
 	GameInstanceIndex = 0;
 	ConnectionIndex = 0;
+	PacketConnections.Reset();
 	ConnectionMode = TraceServices::ENetProfilerConnectionMode::Outgoing;
 
 	Viewport.Reset();
@@ -115,7 +116,7 @@ void SPacketView::Reset()
 	LastOnPaintTime = FPlatformTime::Cycles64();
 
 	TSharedPtr<SNetworkingProfilerWindow> ProfilerWindow = ProfilerWindowWeakPtr.Pin();
-	if (ProfilerWindow.IsValid())
+	if (ProfilerWindow.IsValid() && ProfilerWindow->GetSelectedConnection())
 	{
 		SetConnection(ProfilerWindow->GetSelectedGameInstanceIndex(), ProfilerWindow->GetSelectedConnectionIndex(), ProfilerWindow->GetSelectedConnectionMode());
 	}
@@ -125,8 +126,21 @@ void SPacketView::Reset()
 
 void SPacketView::SetConnection(uint32 InGameInstanceIndex, uint32 InConnectionIndex, TraceServices::ENetProfilerConnectionMode InConnectionMode)
 {
-	GameInstanceIndex = InGameInstanceIndex;
-	ConnectionIndex = InConnectionIndex;
+	SetConnections({ { InGameInstanceIndex, InConnectionIndex } }, InConnectionMode);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SPacketView::SetConnections(const TArray<TPair<uint32, uint32>>& InConnections, TraceServices::ENetProfilerConnectionMode InConnectionMode)
+{
+	if (PacketConnections == InConnections && ConnectionMode == InConnectionMode)
+	{
+		return;
+	}
+
+	PacketConnections = InConnections;
+	GameInstanceIndex = PacketConnections.Num() > 0 ? PacketConnections[0].Key : 0;
+	ConnectionIndex = PacketConnections.Num() > 0 ? PacketConnections[0].Value : 0;
 	ConnectionMode = InConnectionMode;
 
 	HoveredSample.Reset();
@@ -277,6 +291,100 @@ bool SPacketView::IsConnectionValid(const TraceServices::INetProfilerProvider& N
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+uint32 SPacketView::GetConnectionPacketCount(const TraceServices::INetProfilerProvider& NetProfilerProvider, const uint32 InGameInstanceIndex, const uint32 InConnectionIndex)
+{
+	return IsConnectionValid(NetProfilerProvider, InGameInstanceIndex, InConnectionIndex, ConnectionMode) ? NetProfilerProvider.GetPacketCount(InConnectionIndex, ConnectionMode) : 0;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+uint32 SPacketView::GetPacketFrameIndex(const TraceServices::INetProfilerProvider& NetProfilerProvider, const uint32 InConnectionIndex, const uint32 InPacketIndex) const
+{
+	uint32 FrameIndex = 0;
+	NetProfilerProvider.EnumeratePackets(InConnectionIndex, ConnectionMode, InPacketIndex, InPacketIndex,
+		[&FrameIndex](const TraceServices::FNetProfilerPacket& Packet)
+		{
+			FrameIndex = Packet.NetProfilerFrameIndex;
+		});
+	return FrameIndex;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+uint32 SPacketView::FindFirstPacketAtFrame(const TraceServices::INetProfilerProvider& NetProfilerProvider, const uint32 InConnectionIndex, const uint32 InNumPackets, const uint64 InFrameIndex) const
+{
+	// Packets of a connection are recorded in frame order, so a binary search finds the first packet at or after the frame.
+	uint32 Low = 0;
+	uint32 High = InNumPackets;
+	while (Low < High)
+	{
+		const uint32 Mid = Low + (High - Low) / 2;
+		if (GetPacketFrameIndex(NetProfilerProvider, InConnectionIndex, Mid) < InFrameIndex)
+		{
+			Low = Mid + 1;
+		}
+		else
+		{
+			High = Mid;
+		}
+	}
+	return Low;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+uint32 SPacketView::GetFirstFrameIndex(const TraceServices::INetProfilerProvider& NetProfilerProvider)
+{
+	uint32 FirstFrameIndex = MAX_uint32;
+	for (const TPair<uint32, uint32>& PacketConnection : PacketConnections)
+	{
+		if (GetConnectionPacketCount(NetProfilerProvider, PacketConnection.Key, PacketConnection.Value) > 0)
+		{
+			FirstFrameIndex = FMath::Min(FirstFrameIndex, GetPacketFrameIndex(NetProfilerProvider, PacketConnection.Value, 0));
+		}
+	}
+	return FirstFrameIndex == MAX_uint32 ? 0 : FirstFrameIndex;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+uint32 SPacketView::GetColumnCount(const TraceServices::INetProfilerProvider& NetProfilerProvider, const uint32 InFirstFrameIndex)
+{
+	uint32 NumColumns = 0;
+	for (const TPair<uint32, uint32>& PacketConnection : PacketConnections)
+	{
+		const uint32 NumPackets = GetConnectionPacketCount(NetProfilerProvider, PacketConnection.Key, PacketConnection.Value);
+		if (NumPackets > 0)
+		{
+			const uint32 ConnectionColumns = IsFrameAxis() ? GetPacketFrameIndex(NetProfilerProvider, PacketConnection.Value, NumPackets - 1) - InFirstFrameIndex + 1 : NumPackets;
+			NumColumns = FMath::Max(NumColumns, ConnectionColumns);
+		}
+	}
+	return NumColumns;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool SPacketView::GetConnectionPacketRange(const TraceServices::INetProfilerProvider& NetProfilerProvider, const uint32 InConnectionIndex, const uint32 InNumPackets, const uint32 InFirstFrameIndex, const uint32 InStartColumn, const uint32 InEndColumn, uint32& OutStartPacketIndex, uint32& OutEndPacketIndex) const
+{
+	uint32 StartPacketIndex = InStartColumn;
+	uint32 EndPacketIndex = FMath::Min(InEndColumn, InNumPackets);
+	if (IsFrameAxis())
+	{
+		StartPacketIndex = FindFirstPacketAtFrame(NetProfilerProvider, InConnectionIndex, InNumPackets, uint64(InFirstFrameIndex) + InStartColumn);
+		EndPacketIndex = FindFirstPacketAtFrame(NetProfilerProvider, InConnectionIndex, InNumPackets, uint64(InFirstFrameIndex) + InEndColumn);
+	}
+	if (StartPacketIndex >= EndPacketIndex)
+	{
+		return false;
+	}
+	OutStartPacketIndex = StartPacketIndex;
+	OutEndPacketIndex = EndPacketIndex - 1;
+	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void SPacketView::UpdateState()
 {
 	FStopwatch Stopwatch;
@@ -328,27 +436,30 @@ void SPacketView::UpdateState()
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 		const TraceServices::INetProfilerProvider* NetProfilerProvider = TraceServices::ReadNetProfilerProvider(*Session.Get());
-		if (NetProfilerProvider && IsConnectionValid(*NetProfilerProvider, GameInstanceIndex, ConnectionIndex, ConnectionMode))
+		if (NetProfilerProvider)
 		{
-			const uint32 NumPackets = NetProfilerProvider->GetPacketCount(ConnectionIndex, ConnectionMode);
+			const uint32 FirstFrameIndex = GetFirstFrameIndex(*NetProfilerProvider);
+			ViewportX.SetMinMaxInterval(0, GetColumnCount(*NetProfilerProvider, FirstFrameIndex));
 
-			ViewportX.SetMinMaxInterval(0, NumPackets);
-
-			if (NumPackets > 0)
+			const bool bFrameAxis = IsFrameAxis();
+			int32 FilterMatchEventTypeIndex = -1;
+			for (const TPair<uint32, uint32>& PacketConnection : PacketConnections)
 			{
+				const uint32 SelectedConnectionIndex = PacketConnection.Value;
+				const uint32 NumConnectionPackets = GetConnectionPacketCount(*NetProfilerProvider, PacketConnection.Key, SelectedConnectionIndex);
 				const int32 MinIndex = ViewportX.GetValueAtOffset(0.0f);
 				const int32 MaxIndex = ViewportX.GetValueAtOffset(ViewportX.GetSize());
 
-				const uint32 PacketStartIndex = static_cast<uint32>(FMath::Max(0, MinIndex));
-				const uint32 PacketEndIndex = FMath::Min(NumPackets - 1, static_cast<uint32>(FMath::Max(0, MaxIndex)));
-
-				if (PacketStartIndex <= PacketEndIndex)
+				uint32 PacketStartIndex = 0;
+				uint32 PacketEndIndex = 0;
+				if (GetConnectionPacketRange(*NetProfilerProvider, SelectedConnectionIndex, NumConnectionPackets, FirstFrameIndex, static_cast<uint32>(FMath::Max(0, MinIndex)), static_cast<uint32>(FMath::Max(0, MaxIndex)) + 1, PacketStartIndex, PacketEndIndex))
 				{
-					int32 PacketIndex = PacketStartIndex;
-					int32 FilterMatchEventTypeIndex = -1;
-					NetProfilerProvider->EnumeratePackets(ConnectionIndex, ConnectionMode, PacketStartIndex, PacketEndIndex, [this, &Builder, &PacketIndex, &Filter, NetProfilerProvider, &FilterMatchEventTypeIndex](const TraceServices::FNetProfilerPacket& Packet)
+					uint32 NextPacketIndex = PacketStartIndex;
+					NetProfilerProvider->EnumeratePackets(SelectedConnectionIndex, ConnectionMode, PacketStartIndex, PacketEndIndex, [this, &Builder, &NextPacketIndex, &Filter, NetProfilerProvider, &FilterMatchEventTypeIndex, SelectedConnectionIndex, bFrameAxis, FirstFrameIndex](const TraceServices::FNetProfilerPacket& Packet)
 					{
-						FNetworkPacketAggregatedSample* SamplePtr = Builder.AddPacket(PacketIndex++, Packet);
+						const uint32 PacketIndex = NextPacketIndex++;
+						const int32 Column = static_cast<int32>(bFrameAxis ? Packet.NetProfilerFrameIndex - FirstFrameIndex : PacketIndex);
+						FNetworkPacketAggregatedSample* SamplePtr = Builder.AddPacket(Column, Packet, SelectedConnectionIndex);
 
 						if (SamplePtr)
 						{
@@ -371,7 +482,7 @@ void SPacketView::UpdateState()
 								uint32 EndEventTypeMatchPos = ~0U;
 								uint32 LastMatchingLevel = ~0U;
 
-								NetProfilerProvider->EnumeratePacketContentEventsByPosition(ConnectionIndex, ConnectionMode, PacketIndex - 1, StartPos, EndPos, [this, &LastMatchingLevel, &bFilterMatch, &bOldEventMatchesFilter, &Filter, NetProfilerProvider, &FilterMatchAggregatedEventSizeInBits,&FilterMatchMaxEventSizeBits,  &FilterMatchEventTypeIndex, &EndNetIdMatchPos, &EndEventTypeMatchPos](const TraceServices::FNetProfilerContentEvent& Event)
+								NetProfilerProvider->EnumeratePacketContentEventsByPosition(SelectedConnectionIndex, ConnectionMode, PacketIndex, StartPos, EndPos, [this, &LastMatchingLevel, &bFilterMatch, &bOldEventMatchesFilter, &Filter, NetProfilerProvider, &FilterMatchAggregatedEventSizeInBits,&FilterMatchMaxEventSizeBits,  &FilterMatchEventTypeIndex, &EndNetIdMatchPos, &EndEventTypeMatchPos](const TraceServices::FNetProfilerContentEvent& Event)
 								{
 									// Commit summaries share event type with the injected body root and would double-count it
 									if (Event.bIsCommitSummary)
@@ -446,16 +557,16 @@ void SPacketView::UpdateState()
 									{
 										SamplePtr->FilterMatchHighlightSizeInBits = FMath::Max(SamplePtr->FilterMatchHighlightSizeInBits, FilterMatchMaxEventSizeBits);
 									}
-									
+								
 									SamplePtr->bAtLeastOnePacketMatchesFilter = true;
 								}
 							}
 						}
 					});
-
-					Builder.SetHighlightEventTypeIndex(FilterMatchEventTypeIndex);
 				}
 			}
+
+			Builder.SetHighlightEventTypeIndex(FilterMatchEventTypeIndex);
 		}
 	}
 
@@ -512,6 +623,59 @@ void SPacketView::UpdateState()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void SPacketView::EnumeratePackets(uint32 Column, TFunctionRef<void(uint32, uint32, const TraceServices::FNetProfilerPacket&)> Callback)
+{
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+	if (Session.IsValid())
+	{
+		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+		const TraceServices::INetProfilerProvider* NetProfilerProvider = TraceServices::ReadNetProfilerProvider(*Session.Get());
+		if (NetProfilerProvider)
+		{
+			for (const TraceServices::FNetProfilerPacketRange& Range : GetPacketRanges(Column, Column + 1))
+			{
+				uint32 PacketIndex = Range.PacketStartIndex;
+				NetProfilerProvider->EnumeratePackets(Range.ConnectionIndex, ConnectionMode, Range.PacketStartIndex, Range.PacketEndIndex,
+					[&Callback, &Range, &PacketIndex]
+					(const TraceServices::FNetProfilerPacket& Packet)
+					{
+						Callback(Range.ConnectionIndex, PacketIndex++, Packet);
+					});
+			}
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TArray<TraceServices::FNetProfilerPacketRange> SPacketView::GetPacketRanges(uint32 StartColumn, uint32 EndColumn)
+{
+	TArray<TraceServices::FNetProfilerPacketRange> Ranges;
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+	if (Session.IsValid())
+	{
+		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+		const TraceServices::INetProfilerProvider* NetProfilerProvider = TraceServices::ReadNetProfilerProvider(*Session.Get());
+		if (NetProfilerProvider)
+		{
+			const uint32 FirstFrameIndex = GetFirstFrameIndex(*NetProfilerProvider);
+			for (const TPair<uint32, uint32>& PacketConnection : PacketConnections)
+			{
+				const uint32 NumPackets = GetConnectionPacketCount(*NetProfilerProvider, PacketConnection.Key, PacketConnection.Value);
+				TraceServices::FNetProfilerPacketRange Range;
+				Range.ConnectionIndex = PacketConnection.Value;
+				if (GetConnectionPacketRange(*NetProfilerProvider, PacketConnection.Value, NumPackets, FirstFrameIndex, StartColumn, EndColumn, Range.PacketStartIndex, Range.PacketEndIndex))
+				{
+					Ranges.Add(Range);
+				}
+			}
+		}
+	}
+	return Ranges;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 FNetworkPacketSampleRef SPacketView::GetSample(const int32 InPacketIndex)
 {
 	FNetworkPacketSampleRef SampleRef;
@@ -522,17 +686,18 @@ FNetworkPacketSampleRef SPacketView::GetSample(const int32 InPacketIndex)
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 		const TraceServices::INetProfilerProvider* NetProfilerProvider = TraceServices::ReadNetProfilerProvider(*Session.Get());
-		if (NetProfilerProvider && IsConnectionValid(*NetProfilerProvider, GameInstanceIndex, ConnectionIndex, ConnectionMode))
+		if (NetProfilerProvider && InPacketIndex >= 0)
 		{
-			const uint32 NumPackets = NetProfilerProvider->GetPacketCount(ConnectionIndex, ConnectionMode);
-			if (InPacketIndex >= 0 && InPacketIndex < static_cast<int32>(NumPackets))
-			{
-				NetProfilerProvider->EnumeratePackets(ConnectionIndex, ConnectionMode, InPacketIndex, InPacketIndex, [InPacketIndex, &SampleRef](const TraceServices::FNetProfilerPacket& Packet)
+			EnumeratePackets(InPacketIndex,
+				[InPacketIndex, &SampleRef]
+				(uint32 PacketConnectionIndex, uint32, const TraceServices::FNetProfilerPacket& Packet)
 				{
-					SampleRef.Sample = MakeShared<FNetworkPacketAggregatedSample>();
-					SampleRef.Sample->AddPacket(InPacketIndex, Packet);
+					if (!SampleRef.Sample.IsValid())
+					{
+						SampleRef.Sample = MakeShared<FNetworkPacketAggregatedSample>();
+					}
+					SampleRef.Sample->AddPacket(InPacketIndex, Packet, PacketConnectionIndex);
 				});
-			}
 		}
 	}
 
@@ -553,27 +718,28 @@ void SPacketView::UpdateSelectedTimeSpan()
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 		const TraceServices::INetProfilerProvider* NetProfilerProvider = TraceServices::ReadNetProfilerProvider(*Session.Get());
-		if (NetProfilerProvider && IsConnectionValid(*NetProfilerProvider, GameInstanceIndex, ConnectionIndex, ConnectionMode))
+		if (NetProfilerProvider && SelectionStartPacketIndex >= 0 && SelectionStartPacketIndex < SelectionEndPacketIndex)
 		{
-			double StartTimeStamp = 0.0f;
-			double EndTimeStamp = 0.0f;
+			double StartTimeStamp = std::numeric_limits<double>::max();
+			double EndTimeStamp = std::numeric_limits<double>::lowest();
 
-			const int32 LastPacketIndex = SelectionEndPacketIndex - 1;
-
-			const uint32 NumPackets = NetProfilerProvider->GetPacketCount(ConnectionIndex, ConnectionMode);
-			if (SelectionStartPacketIndex >= 0 && SelectionStartPacketIndex < static_cast<int32>(NumPackets) && 
-				LastPacketIndex >= 0 && LastPacketIndex < static_cast<int32>(NumPackets))
+			for (const TraceServices::FNetProfilerPacketRange& Range : GetPacketRanges(SelectionStartPacketIndex, SelectionEndPacketIndex))
 			{
-				NetProfilerProvider->EnumeratePackets(ConnectionIndex, ConnectionMode, SelectionStartPacketIndex, SelectionStartPacketIndex, [&StartTimeStamp](const TraceServices::FNetProfilerPacket& Packet)
-				{
-					StartTimeStamp = Packet.TimeStamp;
-				});
-				NetProfilerProvider->EnumeratePackets(ConnectionIndex, ConnectionMode, LastPacketIndex, LastPacketIndex, [&EndTimeStamp](const TraceServices::FNetProfilerPacket& Packet)
-				{
-					EndTimeStamp = Packet.TimeStamp;
-				});
-			
-				SelectedTimeSpan = FMath::Max(0.0, EndTimeStamp - StartTimeStamp);
+				NetProfilerProvider->EnumeratePackets(Range.ConnectionIndex, ConnectionMode, Range.PacketStartIndex, Range.PacketStartIndex,
+					[&StartTimeStamp](const TraceServices::FNetProfilerPacket& Packet)
+					{
+						StartTimeStamp = FMath::Min(StartTimeStamp, static_cast<double>(Packet.TimeStamp));
+					});
+				NetProfilerProvider->EnumeratePackets(Range.ConnectionIndex, ConnectionMode, Range.PacketEndIndex, Range.PacketEndIndex,
+					[&EndTimeStamp](const TraceServices::FNetProfilerPacket& Packet)
+					{
+						EndTimeStamp = FMath::Max(EndTimeStamp, static_cast<double>(Packet.TimeStamp));
+					});
+			}
+
+			if (StartTimeStamp <= EndTimeStamp)
+			{
+				SelectedTimeSpan = EndTimeStamp - StartTimeStamp;
 			}
 		}
 	}
@@ -1532,7 +1698,7 @@ void SPacketView::SelectPacketBySequenceNumber(const uint32 InSequenceNumber)
 			const int32 PacketId = NetProfilerProvider->FindPacketIndexFromPacketSequence(ConnectionIndex, ConnectionMode, InSequenceNumber);
 			if (PacketId != -1)
 			{
-				SetSelectedPacket(PacketId);
+				SetSelectedPacket(IsFrameAxis() ? static_cast<int32>(GetPacketFrameIndex(*NetProfilerProvider, ConnectionIndex, PacketId) - GetFirstFrameIndex(*NetProfilerProvider)) : PacketId);
 			}
 		}
 	}

@@ -172,11 +172,11 @@ void FNetEventNodeSortingByTotalInclusiveSize::Sort(TArray<FBaseTreeNodePtr>& No
 		{
 			INSIGHTS_ENSURE(A.IsValid() && A->Is<FNetEventNode>());
 			const FNetEventNodePtr NetEventNodeA = StaticCastSharedPtr<FNetEventNode, FBaseTreeNode>(A);
-			const uint32 ValueA = NetEventNodeA->GetAggregatedStats().TotalInclusive;
+			const uint64 ValueA = NetEventNodeA->GetAggregatedStats().TotalInclusive;
 
 			INSIGHTS_ENSURE(B.IsValid() && B->Is<FNetEventNode>());
 			const FNetEventNodePtr NetEventNodeB = StaticCastSharedPtr<FNetEventNode, FBaseTreeNode>(B);
-			const uint32 ValueB = NetEventNodeB->GetAggregatedStats().TotalInclusive;
+			const uint64 ValueB = NetEventNodeB->GetAggregatedStats().TotalInclusive;
 
 			if (ValueA == ValueB)
 			{
@@ -195,11 +195,11 @@ void FNetEventNodeSortingByTotalInclusiveSize::Sort(TArray<FBaseTreeNodePtr>& No
 		{
 			INSIGHTS_ENSURE(A.IsValid() && A->Is<FNetEventNode>());
 			const FNetEventNodePtr NetEventNodeA = StaticCastSharedPtr<FNetEventNode, FBaseTreeNode>(A);
-			const uint32 ValueA = NetEventNodeA->GetAggregatedStats().TotalInclusive;
+			const uint64 ValueA = NetEventNodeA->GetAggregatedStats().TotalInclusive;
 
 			INSIGHTS_ENSURE(B.IsValid() && B->Is<FNetEventNode>());
 			const FNetEventNodePtr NetEventNodeB = StaticCastSharedPtr<FNetEventNode, FBaseTreeNode>(B);
-			const uint32 ValueB = NetEventNodeB->GetAggregatedStats().TotalInclusive;
+			const uint64 ValueB = NetEventNodeB->GetAggregatedStats().TotalInclusive;
 
 			if (ValueA == ValueB)
 			{
@@ -238,11 +238,11 @@ void FNetEventNodeSortingByTotalExclusiveSize::Sort(TArray<FBaseTreeNodePtr>& No
 		{
 			INSIGHTS_ENSURE(A.IsValid() && A->Is<FNetEventNode>());
 			const FNetEventNodePtr NetEventNodeA = StaticCastSharedPtr<FNetEventNode, FBaseTreeNode>(A);
-			const uint32 ValueA = NetEventNodeA->GetAggregatedStats().TotalExclusive;
+			const uint64 ValueA = NetEventNodeA->GetAggregatedStats().TotalExclusive;
 
 			INSIGHTS_ENSURE(B.IsValid() && B->Is<FNetEventNode>());
 			const FNetEventNodePtr NetEventNodeB = StaticCastSharedPtr<FNetEventNode, FBaseTreeNode>(B);
-			const uint32 ValueB = NetEventNodeB->GetAggregatedStats().TotalExclusive;
+			const uint64 ValueB = NetEventNodeB->GetAggregatedStats().TotalExclusive;
 
 			if (ValueA == ValueB)
 			{
@@ -261,11 +261,11 @@ void FNetEventNodeSortingByTotalExclusiveSize::Sort(TArray<FBaseTreeNodePtr>& No
 		{
 			INSIGHTS_ENSURE(A.IsValid() && A->Is<FNetEventNode>());
 			const FNetEventNodePtr NetEventNodeA = StaticCastSharedPtr<FNetEventNode, FBaseTreeNode>(A);
-			const uint32 ValueA = NetEventNodeA->GetAggregatedStats().TotalExclusive;
+			const uint64 ValueA = NetEventNodeA->GetAggregatedStats().TotalExclusive;
 
 			INSIGHTS_ENSURE(B.IsValid() && B->Is<FNetEventNode>());
 			const FNetEventNodePtr NetEventNodeB = StaticCastSharedPtr<FNetEventNode, FBaseTreeNode>(B);
-			const uint32 ValueB = NetEventNodeB->GetAggregatedStats().TotalExclusive;
+			const uint64 ValueB = NetEventNodeB->GetAggregatedStats().TotalExclusive;
 
 			if (ValueA == ValueB)
 			{

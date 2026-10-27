@@ -84,6 +84,7 @@ void FNetTraceAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	Builder.RouteEvent(RouteId_ConnectionStateUpdatedEvent, "NetTrace", "ConnectionStateUpdatedEvent");
 	Builder.RouteEvent(RouteId_InstanceUpdatedEvent, "NetTrace", "InstanceUpdatedEvent");
 	Builder.RouteEvent(RouteId_NetTypeStatsEvent, "NetTrace", "NetTypeStatsEvent");
+	Builder.RouteEvent(RouteId_NetPropertyStatsEvent, "NetTrace", "NetPropertyStatsEvent");
 	Builder.RouteEvent(RouteId_PacketContentCommitEvent, "NetTrace", "PacketContentCommitEvent");
 
 	// Default names
@@ -245,6 +246,12 @@ bool FNetTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCont
 		case RouteId_InstanceUpdatedEvent:
 		{
 			HandleGameInstanceUpdatedEvent(Context, EventData);
+		}
+		break;
+
+		case RouteId_NetPropertyStatsEvent:
+		{
+			HandleNetPropertyStatsEvent(Context, EventData);
 		}
 		break;
 
@@ -771,6 +778,7 @@ void FNetTraceAnalyzer::HandlePacketEvent(const FOnEventContext& Context, const 
 				Packet.StartEventIndex = ConnectionState->CurrentPacketStartIndex[ConnectionMode];
 				Packet.EventCount = 0;
 				Packet.TimeStamp = GetLastTimestamp();
+				Packet.NetProfilerFrameIndex = NetProfilerFrameIndex;
 				Packet.DeliveryStatus = ENetProfilerDeliveryStatus::Dropped;
 				Packet.ConnectionState = ConnectionState->ConnectionState;
 				Packet.ContentSizeInBits = 0;
@@ -982,6 +990,27 @@ void FNetTraceAnalyzer::HandleFrameStatsCounterEvent(const FOnEventContext& Cont
 	// Accumulate stats for current frame
 	TSharedRef<FNetTraceGameInstanceState> GameInstanceState = GetOrCreateActiveGameInstanceState(GameInstanceId);
 	GameInstanceState->FrameStatsCounters.Emplace(Stats);
+}
+
+void FNetTraceAnalyzer::HandleNetPropertyStatsEvent(const FOnEventContext& Context, const FEventData& EventData)
+{
+	const uint8 GameInstanceId = EventData.GetValue<uint8>("GameInstanceId");
+	const FNetProfilerNameIndexType* Type = TracedNameIdToNetProfilerNameIdMap.Find(EventData.GetValue<uint32>("TypeNameId"));
+	const FNetProfilerNameIndexType* State = TracedNameIdToNetProfilerNameIdMap.Find(EventData.GetValue<uint32>("StateNameId"));
+	const FNetProfilerNameIndexType* Property = TracedNameIdToNetProfilerNameIdMap.Find(EventData.GetValue<uint32>("PropertyNameId"));
+	if (!Type || !State || !Property)
+	{
+		return;
+	}
+	FNetProfilerPropertyStatsSample Sample;
+	const double Time = Context.EventTime.AsSeconds(EventData.GetValue<uint64>("Timestamp"));
+	Sample.EngineFrameNumber = FrameProvider.GetFrameNumberForTimestamp(ETraceFrameType::TraceFrameType_Game, Time);
+	Sample.TypeNameIndex = *Type;
+	Sample.StateNameIndex = *State;
+	Sample.PropertyNameIndex = *Property;
+	Sample.PollCount = EventData.GetValue<uint64>("PollCount");
+	const TSharedRef<FNetTraceGameInstanceState> Game = GetOrCreateActiveGameInstanceState(GameInstanceId);
+	NetProfilerProvider.AddPropertyStatsSample(Game->GameInstanceIndex, Sample);
 }
 
 void FNetTraceAnalyzer::HandleNetTypeStatsEvent(const FOnEventContext& Context, const FEventData& EventData)

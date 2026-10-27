@@ -11,6 +11,7 @@
 #include "Widgets/Views/SHeaderRow.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/SListView.h"
+#include "Widgets/Views/STreeView.h"
 
 // TraceServices
 #include "TraceServices/Model/NetProfiler.h"
@@ -30,6 +31,19 @@ namespace UE::Insights::NetworkingProfiler
 {
 
 class SNetworkingProfilerWindow;
+
+struct FNetWastePropertyItem : public TraceServices::FNetProfilerAggregatedPropertyStats
+{
+	FString Name;
+	FString ClassName;
+	TArray<TSharedPtr<FNetWastePropertyItem>> Children;
+};
+
+namespace NetWaste_Private
+{
+	FString GetPropertyClassName(const FString& StateName);
+	TArray<TSharedPtr<FNetWastePropertyItem>> BuildPropertyTree(TConstArrayView<FNetWastePropertyItem> Samples);
+}
 
 typedef TFilterCollection<const FNetWasteNodePtr&> FNetWasteNodeFilterCollection;
 typedef TTextFilter<const FNetWasteNodePtr&> FNetWasteNodeTextFilter;
@@ -54,11 +68,21 @@ public:
 	void Reset();
 	void ResetStats();
 	void UpdateStats(uint32 InGameInstanceIndex, uint32 InConnectionIndex, TraceServices::ENetProfilerConnectionMode InConnectionMode, uint32 InPacketStartIndex, uint32 InPacketEndIndex);
+	void UpdateStats(uint32 InGameInstanceIndex, const TArray<TraceServices::FNetProfilerPacketRange>& InPacketRanges, TraceServices::ENetProfilerConnectionMode InConnectionMode);
 
 protected:
 	// ListView callbacks
 	TSharedRef<ITableRow> ListView_OnGenerateRow(FNetWasteNodePtr Node, const TSharedRef<STableViewBase>& OwnerTable);
 	void ListView_OnSelectionChanged(FNetWasteNodePtr SelectedItem, ESelectInfo::Type SelectInfo);
+
+	void RefreshPropertyStats();
+	TSharedRef<ITableRow> PropertyTree_OnGenerateRow(TSharedPtr<FNetWastePropertyItem> Item, const TSharedRef<STableViewBase>& OwnerTable);
+	void PropertyTree_OnGetChildren(TSharedPtr<FNetWastePropertyItem> Item, TArray<TSharedPtr<FNetWastePropertyItem>>& OutChildren) const;
+	EColumnSortMode::Type GetPropertySortMode(FName ColumnId) const;
+	void OnPropertySortChanged(EColumnSortPriority::Type Priority, const FName& ColumnId, EColumnSortMode::Type SortMode);
+	void SortPropertyItems();
+	FText GetPropertyTitle() const;
+	FText GetPropertyHint() const;
 
 	// Header / columns
 	void InitializeAndShowHeaderColumns();
@@ -124,6 +148,15 @@ protected:
 	TSharedPtr<ITableCellValueSorter> CurrentSorter;
 	FName ColumnBeingSorted;
 	EColumnSortMode::Type ColumnSortMode;
+
+	TSharedPtr<STreeView<TSharedPtr<FNetWastePropertyItem>>> PropertyTree;
+	TArray<TSharedPtr<FNetWastePropertyItem>> PropertyItems;
+	TArray<TraceServices::FNetProfilerPacketRange> PropertyPacketRanges;
+	TOptional<TraceServices::FNetProfilerNameIndexType> SelectedTypeNameIndex;
+	FText SelectedTypeName;
+	FName PropertySortColumn = TEXT("Polls");
+	EColumnSortMode::Type PropertySortMode = EColumnSortMode::Descending;
+	bool bPropertyStatsDirty = true;
 
 	// Aggregation parameters last set by UpdateStats
 	uint32 GameInstanceIndex = 0;

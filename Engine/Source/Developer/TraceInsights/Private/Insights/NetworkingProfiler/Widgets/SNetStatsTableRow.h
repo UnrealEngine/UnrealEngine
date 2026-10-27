@@ -72,7 +72,7 @@ public:
 
 protected:
 	FSlateColor GetBackgroundColorAndOpacity() const;
-	FSlateColor GetBackgroundColorAndOpacity(uint32 Size) const;
+	FSlateColor GetBackgroundColorAndOpacity(uint64 Size) const;
 	FSlateColor GetOutlineColorAndOpacity() const;
 	const FSlateBrush* GetOutlineBrush(const FName ColumnId) const;
 	bool HandleShouldBeEnabled() const;

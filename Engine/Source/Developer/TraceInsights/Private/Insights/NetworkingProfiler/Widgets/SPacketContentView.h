@@ -134,6 +134,7 @@ public:
 	void Reset();
 
 	SLATE_BEGIN_ARGS(SPacketContentView) {}
+		SLATE_ARGUMENT(TOptional<uint64>, PacketLaneMaxBits)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, TSharedRef<SNetworkingProfilerWindow> InProfilerWindow);
@@ -162,6 +163,7 @@ public:
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	//virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
+	float GetPacketContentHeight() const;
 	void ResetPacket();
 	void SetPacket(uint32 InGameInstanceIndex, uint32 InConnectionIndex, TraceServices::ENetProfilerConnectionMode InConnectionMode, uint32 InPacketIndex, int64 InPacketBitSize);
 
@@ -256,6 +258,7 @@ private:
 	uint32 PacketIndex;
 	uint32 PacketSequence;
 	int64 PacketBitSize; // total number of bits; [bit]
+	TOptional<uint64> PacketLaneMaxBits;
 	int64 ViewExtentBits = 0; // horizontal axis extent actually drawn; >= PacketBitSize
 
 	/** Oversized commit groups the user has expanded, keyed per packet. */

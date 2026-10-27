@@ -64,13 +64,14 @@ const FSlateBrush* NetEventNodeTypeHelper::GetIconForNetEventNodeType(const ENet
 
 FText NetEventNodeGroupingHelper::ToText(const ENetEventGroupingMode GroupingMode)
 {
-	static_assert(static_cast<int>(ENetEventGroupingMode::InvalidOrMax) == 4, "Not all cases are handled in switch below!?");
+	static_assert(static_cast<int>(ENetEventGroupingMode::InvalidOrMax) == 5, "Not all cases are handled in switch below!?");
 	switch (GroupingMode)
 	{
 		case ENetEventGroupingMode::Flat:		return LOCTEXT("Grouping_Name_Flat",	"Flat");
 		case ENetEventGroupingMode::ByName:		return LOCTEXT("Grouping_Name_ByName",	"Name");
 		case ENetEventGroupingMode::ByType:		return LOCTEXT("Grouping_Name_ByType",	"Event Type");
 		case ENetEventGroupingMode::ByLevel:	return LOCTEXT("Grouping_Name_ByLevel", "Level");
+		case ENetEventGroupingMode::ReplicationBreakdown: return LOCTEXT("Grouping_Name_ReplicationBreakdown", "Replication Breakdown");
 		default:								return LOCTEXT("InvalidOrMax", "InvalidOrMax");
 	}
 }
@@ -79,13 +80,14 @@ FText NetEventNodeGroupingHelper::ToText(const ENetEventGroupingMode GroupingMod
 
 FText NetEventNodeGroupingHelper::ToDescription(const ENetEventGroupingMode GroupingMode)
 {
-	static_assert(static_cast<int>(ENetEventGroupingMode::InvalidOrMax) == 4, "Not all cases are handled in switch below!?");
+	static_assert(static_cast<int>(ENetEventGroupingMode::InvalidOrMax) == 5, "Not all cases are handled in switch below!?");
 	switch (GroupingMode)
 	{
 		case ENetEventGroupingMode::Flat:		return LOCTEXT("Grouping_Desc_Flat",	"Creates a single group. Includes all net events.");
 		case ENetEventGroupingMode::ByName:		return LOCTEXT("Grouping_Desc_ByName",	"Creates one group for one letter.");
 		case ENetEventGroupingMode::ByType:		return LOCTEXT("Grouping_Desc_ByType",	"Creates one group for each net event type.");
 		case ENetEventGroupingMode::ByLevel:	return LOCTEXT("Grouping_Desc_ByLevel", "Creates one group for each level.");
+		case ENetEventGroupingMode::ReplicationBreakdown: return LOCTEXT("Grouping_Desc_ReplicationBreakdown", "Groups replicated properties and RPCs by object type for the selected connections. Select a property or RPC to see its payload breakdown.");
 		default:								return LOCTEXT("InvalidOrMax", "InvalidOrMax");
 	}
 }

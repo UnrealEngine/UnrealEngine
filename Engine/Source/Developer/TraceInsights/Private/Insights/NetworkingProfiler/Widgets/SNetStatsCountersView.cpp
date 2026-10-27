@@ -1359,6 +1359,8 @@ void SNetStatsCountersView::Reset()
 {
 	GameInstanceIndex = 0;
 	ConnectionIndex = 0;
+	SelectedPacketRanges.Reset();
+	bUsePacketRanges = false;
 	ConnectionMode = TraceServices::ENetProfilerConnectionMode::Outgoing;
 
 	StatsPacketStartIndex = 0;
@@ -1479,6 +1481,8 @@ void SNetStatsCountersView::ResetStats()
 {
 	GameInstanceIndex = 0;
 	ConnectionIndex = 0;
+	SelectedPacketRanges.Reset();
+	bUsePacketRanges = false;
 	ConnectionMode = TraceServices::ENetProfilerConnectionMode::Outgoing;
 
 	StatsPacketStartIndex = 0;
@@ -1493,6 +1497,8 @@ void SNetStatsCountersView::UpdateStats(uint32 InGameInstanceIndex, uint32 InCon
 {
 	GameInstanceIndex = InGameInstanceIndex;
 	ConnectionIndex = InConnectionIndex;
+	SelectedPacketRanges.Reset();
+	bUsePacketRanges = false;
 	ConnectionMode = InConnectionMode;
 
 	StatsPacketStartIndex = InStatsPacketStartIndex;
@@ -1503,9 +1509,25 @@ void SNetStatsCountersView::UpdateStats(uint32 InGameInstanceIndex, uint32 InCon
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void SNetStatsCountersView::UpdateStats(uint32 InGameInstanceIndex, const TArray<TraceServices::FNetProfilerPacketRange>& InPacketRanges, TraceServices::ENetProfilerConnectionMode InConnectionMode)
+{
+	GameInstanceIndex = InGameInstanceIndex;
+	ConnectionIndex = 0;
+	SelectedPacketRanges = InPacketRanges;
+	bUsePacketRanges = true;
+	ConnectionMode = InConnectionMode;
+
+	StatsPacketStartIndex = 0;
+	StatsPacketEndIndex = 0;
+
+	UpdateStatsInternal();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void SNetStatsCountersView::UpdateStatsInternal()
 {
-	if (StatsPacketStartIndex >= StatsPacketEndIndex)
+	if (!bUsePacketRanges && StatsPacketStartIndex >= StatsPacketEndIndex)
 	{
 		// keep previous aggregated stats
 		return;
@@ -1530,8 +1552,15 @@ void SNetStatsCountersView::UpdateStatsInternal()
 			const TraceServices::INetProfilerProvider* NetProfilerProvider = TraceServices::ReadNetProfilerProvider(*Session.Get());
 			if (NetProfilerProvider)
 			{
-				// CreateAggregation requires [PacketStartIndex, PacketEndIndex] as inclusive interval
-				AggregationResultTable.Reset(NetProfilerProvider->CreateStatsCountersAggregation(ConnectionIndex, ConnectionMode, StatsPacketStartIndex, StatsPacketEndIndex - 1));
+				if (bUsePacketRanges)
+				{
+					AggregationResultTable.Reset(NetProfilerProvider->CreateStatsCountersAggregation(SelectedPacketRanges, ConnectionMode));
+				}
+				else
+				{
+					// CreateAggregation requires [PacketStartIndex, PacketEndIndex] as inclusive interval
+					AggregationResultTable.Reset(NetProfilerProvider->CreateStatsCountersAggregation(ConnectionIndex, ConnectionMode, StatsPacketStartIndex, StatsPacketEndIndex - 1));
+				}
 			}
 		}
 		AggregationStopwatch.Stop();

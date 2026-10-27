@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 #include "Widgets/Input/SComboBox.h"
+#include "Widgets/Input/SComboButton.h"
+#include "Widgets/Views/SListView.h"
 
 // TraceServices
 #include "TraceServices/Model/NetProfiler.h"
@@ -19,6 +21,7 @@ namespace UE::Insights::NetworkingProfiler
 
 class SPacketView;
 class SPacketContentView;
+struct FNetworkPacket;
 class SNetStatsView;
 class SNetStatsCountersView;
 class SNetworkWasteView;
@@ -29,6 +32,8 @@ class FNetworkingProfilerCommands;
 /** Implements the Networking Insights window. */
 class SNetworkingProfilerWindow : public ::Insights::SMajorTabWindow
 {
+	friend class FPacketMultiConnectionTest;
+
 private:
 	struct FGameInstanceItem
 	{
@@ -49,20 +54,27 @@ private:
 
 	struct FConnectionItem
 	{
+		FConnectionItem()
+			: Connection{}
+			, bAllConnections(true)
+		{}
+
 		/** Conversion constructor. */
 		FConnectionItem(const TraceServices::FNetProfilerConnection& InConnection)
 			: Connection(InConnection)
 		{}
 
 		uint32 GetIndex() const { return Connection.ConnectionIndex; }
-		bool IsConnectionNameSet() const { return Connection.Name != nullptr; }
-		bool IsConnectionAddressSet() const { return Connection.AddressString != nullptr; }
+		bool IsAllConnections() const { return bAllConnections; }
+		bool IsConnectionNameSet() const { return !bAllConnections && Connection.Name != nullptr; }
+		bool IsConnectionAddressSet() const { return !bAllConnections && Connection.AddressString != nullptr; }
 		const TCHAR* GetConnectionName() const { return Connection.Name; }
 		const TCHAR* GetConnectionAddress() const { return Connection.AddressString; }
 		FText GetText() const;
 		FText GetTooltipText() const;
 
 		const TraceServices::FNetProfilerConnection Connection;
+		const bool bAllConnections = false;
 	};
 
 	struct FConnectionModeItem
@@ -97,7 +109,8 @@ public:
 	const bool IsPacketViewVisible() const { return PacketView.IsValid(); }
 	void ShowOrHidePacketView(const bool bVisibleState) { ShowHideTab(FNetworkingProfilerTabs::PacketViewID, bVisibleState); }
 
-	TSharedPtr<SPacketContentView> GetPacketContentView() const { return PacketContentView; }
+	TSharedPtr<SPacketContentView> GetPacketContentView() const { return ActivePacketLane.IsValid() ? ActivePacketLane.Pin() : PacketContentView; }
+	void SetActivePacketLane(TSharedRef<SPacketContentView> Lane) { ActivePacketLane = Lane; }
 	const bool IsPacketContentViewVisible() const { return PacketContentView.IsValid(); }
 	void ShowOrHidePacketContentView(const bool bVisibleState) { ShowHideTab(FNetworkingProfilerTabs::PacketContentViewID, bVisibleState); }
 
@@ -115,7 +128,7 @@ public:
 
 	const TraceServices::FNetProfilerGameInstance* GetSelectedGameInstance() const { return SelectedGameInstance ? &SelectedGameInstance->GameInstance : nullptr; }
 	uint32 GetSelectedGameInstanceIndex() const { return SelectedGameInstance ? SelectedGameInstance->GetIndex() : 0; }
-	const TraceServices::FNetProfilerConnection* GetSelectedConnection() const { return SelectedConnection ? &SelectedConnection->Connection : nullptr; }
+	const TraceServices::FNetProfilerConnection* GetSelectedConnection() const { return SelectedConnection && !SelectedConnection->IsAllConnections() ? &SelectedConnection->Connection : nullptr; }
 	uint32 GetSelectedConnectionIndex() const { return SelectedConnection ? SelectedConnection->GetIndex() : 0; }
 	TraceServices::ENetProfilerConnectionMode GetSelectedConnectionMode() const { return SelectedConnectionMode ? SelectedConnectionMode->Mode : TraceServices::ENetProfilerConnectionMode::Outgoing; }
 
@@ -167,6 +180,9 @@ private:
 	//////////////////////////////////////////////////
 
 	void UpdateAggregatedNetStats();
+	void UpdatePacketViewConnection();
+	void UpdatePacketLanes();
+	TSharedRef<ITableRow> GeneratePacketLane(TSharedPtr<FNetworkPacket> Packet, const TSharedRef<STableViewBase>& OwnerTable);
 
 	//////////////////////////////////////////////////
 
@@ -182,7 +198,7 @@ private:
 	//////////////////////////////////////////////////
 
 	void UpdateAvailableGameInstances();
-	void UpdateAvailableConnections();
+	void UpdateAvailableConnections(bool bForceRefresh = false);
 	void UpdateAvailableConnectionModes();
 
 	TSharedRef<SWidget> GameInstance_OnGenerateWidget(TSharedPtr<FGameInstanceItem> InGameInstance) const;
@@ -190,8 +206,9 @@ private:
 	FText GameInstance_GetSelectedText() const;
 	FText GameInstance_GetSelectedTooltipText() const;
 
-	TSharedRef<SWidget> Connection_OnGenerateWidget(TSharedPtr<FConnectionItem> InConnection) const;
-	void Connection_OnSelectionChanged(TSharedPtr<FConnectionItem> NewConnection, ESelectInfo::Type SelectInfo);
+	TSharedRef<SWidget> CreateConnectionMenu();
+	void Connection_OnCheckStateChanged(ECheckBoxState NewState, TSharedPtr<FConnectionItem> Connection);
+	void UpdateSelectedConnection();
 	FText Connection_GetSelectedText() const;
 	FText Connection_GetSelectedTooltipText() const;
 
@@ -209,6 +226,11 @@ private:
 	/** The Packet Content widget */
 	TSharedPtr<SPacketContentView> PacketContentView;
 
+	TSharedPtr<SListView<TSharedPtr<FNetworkPacket>>> PacketLaneList;
+	TArray<TSharedPtr<FNetworkPacket>> PacketLanes;
+	TWeakPtr<SPacketContentView> ActivePacketLane;
+	uint64 PacketLaneMaxBits = 0;
+
 	/** The Net Stats widget */
 	TSharedPtr<SNetStatsView> NetStatsView;
 
@@ -222,9 +244,11 @@ private:
 	TArray<TSharedPtr<FGameInstanceItem>> AvailableGameInstances;
 	TSharedPtr<FGameInstanceItem> SelectedGameInstance;
 
-	TSharedPtr<SComboBox<TSharedPtr<FConnectionItem>>> ConnectionComboBox;
+	TSharedPtr<SComboButton> ConnectionComboButton;
 	TArray<TSharedPtr<FConnectionItem>> AvailableConnections;
 	TSharedPtr<FConnectionItem> SelectedConnection;
+	TSet<uint32> SelectedConnectionIndices;
+	bool bAllConnectionsSelected = false;
 
 	TSharedPtr<SComboBox<TSharedPtr<FConnectionModeItem>>> ConnectionModeComboBox;
 	TArray<TSharedPtr<FConnectionModeItem>> AvailableConnectionModes;

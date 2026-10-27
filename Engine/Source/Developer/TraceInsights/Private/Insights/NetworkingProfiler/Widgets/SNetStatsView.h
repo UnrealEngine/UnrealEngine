@@ -40,6 +40,8 @@ namespace UE::Insights::NetworkingProfiler
 {
 
 class SNetworkingProfilerWindow;
+class SNetReplicationHotspots;
+struct FNetReplicationHotspotQuery;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -99,8 +101,10 @@ public:
 	 */
 	void RebuildTree(bool bResync);
 
+	void SetReplicationScope(const FNetReplicationHotspotQuery& Scope);
 	void ResetStats();
 	void UpdateStats(uint32 InGameInstanceIndex, uint32 InConnectionIndex, TraceServices::ENetProfilerConnectionMode InConnectionMode, uint32 InStatsPacketStartIndex, uint32 InStatsPacketEndIndex, uint32 InStatsStartPosition, uint32 InStatsEndPosition);
+	void UpdateStats(uint32 InGameInstanceIndex, const TArray<TraceServices::FNetProfilerPacketRange>& InPacketRanges, TraceServices::ENetProfilerConnectionMode InConnectionMode);
 
 	FNetEventNodePtr GetNetEventNode(uint32 EventTypeIndex) const;
 	void SelectNetEventNode(uint32 EventTypeIndex);
@@ -192,6 +196,7 @@ protected:
 	void CreateGroupByOptionsSources();
 
 	void GroupBy_OnSelectionChanged(TSharedPtr<ENetEventGroupingMode> NewGroupingMode, ESelectInfo::Type SelectInfo);
+	void SetGroupingMode(ENetEventGroupingMode InGroupingMode);
 
 	TSharedRef<SWidget> GroupBy_OnGenerateWidget(TSharedPtr<ENetEventGroupingMode> InGroupingMode) const;
 
@@ -340,9 +345,13 @@ protected:
 	TArray<TSharedPtr<ENetEventGroupingMode>> GroupByOptionsSource;
 
 	TSharedPtr<SComboBox<TSharedPtr<ENetEventGroupingMode>>> GroupByComboBox;
+	TSharedPtr<SNetReplicationHotspots> HotspotsView;
 
 	/** How we group the net event nodes? */
 	ENetEventGroupingMode GroupingMode;
+
+	/** Set once the default Replication Breakdown was checked for data, or the user picked a grouping. */
+	bool bReplicationFallbackChecked = false;
 
 	//////////////////////////////////////////////////
 	// Sorting
@@ -368,6 +377,9 @@ protected:
 
 	uint32 GameInstanceIndex;
 	uint32 ConnectionIndex;
+	TArray<TraceServices::FNetProfilerPacketRange> SelectedPacketRanges;
+	/** True when the stats come from SelectedPacketRanges; an empty range list then means the selection has no packets. */
+	bool bUsePacketRanges = false;
 	TraceServices::ENetProfilerConnectionMode ConnectionMode;
 	uint32 StatsPacketStartIndex;
 	uint32 StatsPacketEndIndex;
