@@ -725,18 +725,18 @@ public:
 	 */
 	CORE_API void FinishInitialise();
 
-private:
-	UE::LLMPrivate::FLLMGlobals* GetGlobals();
-	const UE::LLMPrivate::FLLMGlobals* GetGlobals() const;
 	/**
 	 * A function that returns IsEnabled(), but also enters a lock if current state is NotYetKnown and therefore might
 	 * change if the main thread calls ProcessCommandLine and commandline specifies that LLM should disable itself.
 	 * The lock is only needed on platforms with PLATFORM_HAS_MULTITHREADED_PREMAIN; other platforms are not
-	 * multithreaded until after ProcessCommandLine is called. This function is only necessary on handlers for new
-	 * and delete (OnLowLevelAlloc, etc), since those are the only functions that can be called from other threads
-	 * before ProcessCommandLine.
+	 * multithreaded until after ProcessCommandLine is called.
 	 */
+	inline static bool TryEnterEnabled(UE::LLMPrivate::FEnableStateScopeLock& ScopeLock, UE::LLMPrivate::EEnabled& OutEnabledState);
 	inline static bool TryEnterEnabled(UE::LLMPrivate::FEnableStateScopeLock& ScopeLock);
+
+private:
+	UE::LLMPrivate::FLLMGlobals* GetGlobals();
+	const UE::LLMPrivate::FLLMGlobals* GetGlobals() const;
 
 	static CORE_API FLowLevelMemTracker* TrackerInstance;
 	static CORE_API UE::LLMPrivate::EEnabled EnabledState;
@@ -753,11 +753,13 @@ public:
 	CORE_API explicit FLLMScope(const UE::LLMPrivate::FTagData* TagData, bool bIsStatTag, ELLMTagSet InTagSet, ELLMTracker InTracker, bool bOverride = true);
 	~FLLMScope()
 	{
-		if (bEnabled)
+		if (IsEnabled())
 		{
 			Destruct();
 		}
 	}
+
+	bool IsEnabled() const { return LLMEnabledState != UE::LLMPrivate::EEnabled::Disabled; }
 
 protected:
 	CORE_API void Destruct();
@@ -768,7 +770,7 @@ protected:
 
 	// All fields other than bEnabled are not initialized by constructor unless bEnabled is true
 	ELLMTracker Tracker;
-	bool bEnabled = false;  // Needs to be a uint8 rather than a bitfield to minimize ALU operations
+	UE::LLMPrivate::EEnabled LLMEnabledState = UE::LLMPrivate::EEnabled::Disabled;  // Needs to be a uint8 rather than a bitfield to minimize ALU operations
 	bool bPushedCodeOrContent = false;
 	ELLMTagSet TagSet;
 };
@@ -816,14 +818,14 @@ public:
 			Init(InTracker, InTagSet);
 		}
 	}
-	bool IsEnabled() const { return bEnabled; }
+	bool IsEnabled() const { return LLMEnabledState != UE::LLMPrivate::EEnabled::Disabled; }
 	CORE_API bool TryFindTag(FName UniqueName); // Set name separately so the calculation of name can be skipped if TagSet is disabled
 	CORE_API bool TryAddTagAndActivate(FName UniqueName, const ILLMDynamicTagConstructor& Constructor);
 	CORE_API void Activate();
 
 	~FLLMScopeDynamic()
 	{
-		if (bEnabled)
+		if (IsEnabled())
 		{
 			Destruct();
 		}
@@ -838,7 +840,7 @@ protected:
 	const UE::LLMPrivate::FTagData* TagData;
 	const UE::LLMPrivate::FTagData* CodeOrContentTagData;
 	ELLMTracker Tracker;
-	bool bEnabled = false; // Needs to be a uint8 rather than a bitfield to minimize ALU operations
+	UE::LLMPrivate::EEnabled LLMEnabledState = UE::LLMPrivate::EEnabled::Disabled;  // Needs to be a uint8 rather than a bitfield to minimize ALU operations
 	ELLMTagSet TagSet;
 };
 
@@ -850,11 +852,14 @@ public:
 	CORE_API FLLMPauseScope(ELLMTag TagEnum, bool bIsStatTag, uint64 Amount, ELLMTracker TrackerToPause, ELLMAllocType InAllocType);
 	~FLLMPauseScope()
 	{
-		if (bEnabled)
+		if (IsEnabled())
 		{
 			Destruct();
 		}
 	}
+
+	bool IsEnabled() const { return LLMEnabledState != UE::LLMPrivate::EEnabled::Disabled; }
+
 protected:
 	CORE_API void Init(FName TagName, ELLMTag EnumTag, bool bIsEnumTag, bool bIsStatTag, uint64 Amount,
 		ELLMTracker TrackerToPause, ELLMAllocType InAllocType);
@@ -864,7 +869,7 @@ protected:
 	// All fields other than bEnabled are not initialized by constructor unless bEnabled is true
 	ELLMTracker PausedTracker;
 	ELLMAllocType AllocType;
-	bool bEnabled = false;
+	UE::LLMPrivate::EEnabled LLMEnabledState = UE::LLMPrivate::EEnabled::Disabled;
 };
 
 /** LLM Scope to clear top tag while in scope */
@@ -881,11 +886,13 @@ public:
 	CORE_API FLLMScopeFromPtr(void* Ptr, ELLMTracker Tracker);
 	~FLLMScopeFromPtr()
 	{
-		if (bEnabled)
+		if (IsEnabled())
 		{
 			Destruct();
 		}
 	}
+
+	bool IsEnabled() const { return LLMEnabledState != UE::LLMPrivate::EEnabled::Disabled; }
 
 protected:
 	CORE_API void Destruct();
@@ -894,7 +901,7 @@ protected:
 	// All fields other than bEnabled are not initialized by constructor unless bEnabled is true
 	ELLMTracker Tracker;
 	bool bSetEnabled[static_cast<int32>(ELLMTagSet::Max)];
-	bool bEnabled = false;
+	UE::LLMPrivate::EEnabled LLMEnabledState = UE::LLMPrivate::EEnabled::Disabled;
 };
 
 /** Global instances to provide information about a tag to LLM. */

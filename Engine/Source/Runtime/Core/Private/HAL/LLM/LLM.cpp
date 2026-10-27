@@ -1033,8 +1033,9 @@ FAutoConsoleCommand DumpLLM(
 	}));
 
 #if !PLATFORM_HAS_MULTITHREADED_PREMAIN
-bool FLowLevelMemTracker::TryEnterEnabled(UE::LLMPrivate::FEnableStateScopeLock& ScopeLock)
+bool FLowLevelMemTracker::TryEnterEnabled(UE::LLMPrivate::FEnableStateScopeLock& ScopeLock, UE::LLMPrivate::EEnabled& OutEnabledState)
 {
+	OutEnabledState = EnabledState;
 	return IsEnabled();
 }
 #else // !PLATFORM_HAS_MULTITHREADED_PREMAIN
@@ -1050,15 +1051,16 @@ FRWLock& GetEnableStateLock()
 
 } // namespace UE::LLMPrivate
 
-bool FLowLevelMemTracker::TryEnterEnabled(UE::LLMPrivate::FEnableStateScopeLock& ScopeLock)
+bool FLowLevelMemTracker::TryEnterEnabled(UE::LLMPrivate::FEnableStateScopeLock& ScopeLock, UE::LLMPrivate::EEnabled& OutEnabledState)
 {
 	using namespace UE::LLMPrivate;
 
-	switch (EnabledState)
+	switch ((OutEnabledState = EnabledState))
 	{
 	case EEnabled::NotYetKnown:
 		ScopeLock.Inner.Emplace(UE::LLMPrivate::GetEnableStateLock());
 		// Evaluate EnabledState again since it may have changed under ProcessCommandLine's WriteLock.
+		OutEnabledState = EnabledState;
 		return IsEnabled();
 	case EEnabled::Disabled:
 		return false;
@@ -1070,6 +1072,12 @@ bool FLowLevelMemTracker::TryEnterEnabled(UE::LLMPrivate::FEnableStateScopeLock&
 	}
 }
 #endif // !PLATFORM_HAS_MULTITHREADED_PREMAIN
+
+bool FLowLevelMemTracker::TryEnterEnabled(UE::LLMPrivate::FEnableStateScopeLock& ScopeLock)
+{
+	UE::LLMPrivate::EEnabled LocalEnabledState = UE::LLMPrivate::EEnabled::NotYetKnown;
+	return TryEnterEnabled(ScopeLock, /*out*/ LocalEnabledState);
+}
 
 namespace UE::LLM
 {
@@ -3909,11 +3917,11 @@ void FLLMScope::Init(ELLMTagSet InTagSet, ELLMTracker InTracker, bool bOverride,
 		return;
 	}
 
-	// Note that bEnabled=false because the constructor initializes bEnabled=false before calling the Init function.
-	// That original initialization of bEnabled=false occurs in the open, but it does not get rolled back because our
+	// Note that LLMEnabledState=Disabled because the constructor initializes LLMEnabledState=Disabled before calling the Init function.
+	// That original initialization of LLMEnabledState=Disabled occurs in the open, but it does not get rolled back because our
 	// data is on the stack and the stack is not rolled back. We rely on our data not being rolled back; we have
 	// pointers to it from the lambda we pass to PushAbortHandler.
-	LLMCheck(!bEnabled);
+	LLMCheck(!IsEnabled());
 	FLLMGlobals& LLMRef = FLLMGlobals::GetInner();
 	// Scopes can be encountered in PreMain during AutoRTFM startup, before IsOnCurrentTransactionStack is
 	// available. Do not call it until after LLM is fully initialized.
@@ -3922,9 +3930,10 @@ void FLLMScope::Init(ELLMTagSet InTagSet, ELLMTracker InTracker, bool bOverride,
 	// We run Init in the open, because we want to track LLM even in transactions.
 	UE_AUTORTFM_OPEN
 	{
-		// We have to check IsEnabled() again after calling Get, because the constructor is called
+		// We have to check LLM IsEnabled() again after calling Get, because the constructor is called
 		// from Get, and will set EnabledState=Disabled if the platform doesn't support it.
-		if (FLowLevelMemTracker::IsEnabled())
+		EEnabled LocalEnabledState = EEnabled::Disabled;
+		if (FEnableStateScopeLock EnableScopeLock; FLowLevelMemTracker::TryEnterEnabled(EnableScopeLock, /*out*/ LocalEnabledState))
 		{
 			LLMRef.BootstrapInitialise();
 
@@ -3933,7 +3942,7 @@ void FLLMScope::Init(ELLMTagSet InTagSet, ELLMTracker InTracker, bool bOverride,
 			{
 				if (ShouldEnable(LLMRef, TrackerPtr))
 				{
-					bEnabled = true;
+					LLMEnabledState = LocalEnabledState;
 					Tracker = InTracker;
 					TagSet = InTagSet;
 					OnEnable(LLMRef, TrackerPtr);
@@ -3943,14 +3952,14 @@ void FLLMScope::Init(ELLMTagSet InTagSet, ELLMTracker InTracker, bool bOverride,
 	};
 
 	// But remember that if we abort while we hold the scope, we need to destroy the scope.
-	if (bEnabled)
+	if (IsEnabled())
 	{
 		AutoRTFM::PushOnAbortHandler(this, [this]
 			{
-				if (bEnabled)
+				if (IsEnabled())
 				{
 					DestructInTheOpen();
-					bEnabled = false;
+					LLMEnabledState = EEnabled::Disabled;
 				}
 			});
 	}
@@ -3958,12 +3967,12 @@ void FLLMScope::Init(ELLMTagSet InTagSet, ELLMTracker InTracker, bool bOverride,
 
 void FLLMScope::Destruct()
 {
-	check(bEnabled);
+	check(IsEnabled());
 	// We run Destruct in the open, because we want to track LLM even in transactions.
 	UE_AUTORTFM_OPEN
 	{
 		DestructInTheOpen();
-		bEnabled = false;
+		LLMEnabledState = UE::LLMPrivate::EEnabled::Disabled;
 	};
 	// But remember to pop our on-abort handler (so that we don't try and double Destruct).
 	AutoRTFM::PopOnAbortHandler(this);
@@ -3973,22 +3982,25 @@ void FLLMScope::DestructInTheOpen()
 {
 	using namespace UE::LLMPrivate;
 
-	FLLMGlobals& LLMRef = FLLMGlobals::GetInner();
-	FLLMTracker* TrackerPtr = LLMRef.GetTracker(Tracker);
-	TrackerPtr->PopTag(TagSet);
-	if (bPushedCodeOrContent)
+	if (FEnableStateScopeLock EnableScopeLock; LLMEnabledState == EEnabled::Enabled || FLowLevelMemTracker::TryEnterEnabled(EnableScopeLock))
 	{
-		TrackerPtr->PopTag(ELLMTagSet::CodeOrContent);
+		FLLMGlobals& LLMRef = FLLMGlobals::GetInner();
+		FLLMTracker* TrackerPtr = LLMRef.GetTracker(Tracker);
+		TrackerPtr->PopTag(TagSet);
+		if (bPushedCodeOrContent)
+		{
+			TrackerPtr->PopTag(ELLMTagSet::CodeOrContent);
+		}
 	}
 }
 
 void FLLMScopeDynamic::Init(ELLMTracker InTracker, ELLMTagSet InTagSet)
 {
-	// Note that bEnabled=false because the constructor initializes bEnabled=false before calling the Init function.
-	// That original initialization of bEnabled=false occurs in the open, but it does not get rolled back because our
+	// Note that LLMEnabledState=Disabled because the constructor initializes LLMEnabledState=Disabled before calling the Init function.
+	// That original initialization of LLMEnabledState=Disabled occurs in the open, but it does not get rolled back because our
 	// data is on the stack and the stack is not rolled back. We rely on our data not being rolled back; we have
 	// pointers to it from the lambda we pass to PushAbortHandler.
-	LLMCheck(!bEnabled);
+	LLMCheck(!IsEnabled());
 	UE::LLMPrivate::FLLMGlobals& LLMRef = UE::LLMPrivate::FLLMGlobals::GetInner();
 	// Scopes can be encountered in PreMain during AutoRTFM startup, before IsOnCurrentTransactionStack is
 	// available. Do not call it until after LLM is fully initialized.
@@ -3997,9 +4009,11 @@ void FLLMScopeDynamic::Init(ELLMTracker InTracker, ELLMTagSet InTagSet)
 	// We run the init in the open, because we want to track LLM even in transactions.
 	UE_AUTORTFM_OPEN
 	{
-		// We have to check IsEnabled() again after calling Get, because the constructor is called
+		// We have to check LLM IsEnabled() again after calling Get, because the constructor is called
 		// from Get, and will set EnabledState=Disabled if the platform doesn't support it.
-		if (!FLowLevelMemTracker::IsEnabled())
+		UE::LLMPrivate::FEnableStateScopeLock EnableScopeLock;
+		UE::LLMPrivate::EEnabled LocalEnabledState = UE::LLMPrivate::EEnabled::Disabled;
+		if (!FLowLevelMemTracker::TryEnterEnabled(EnableScopeLock, /*out*/ LocalEnabledState))
 		{
 			return; // Note that depending on config this might exit out of UE_AUTORTFM_OPEN block only
 		}
@@ -4009,7 +4023,7 @@ void FLLMScopeDynamic::Init(ELLMTracker InTracker, ELLMTagSet InTagSet)
 		{
 			return; // Note that depending on config this might exit out of UE_AUTORTFM_OPEN block only
 		}
-		bEnabled = true;
+		LLMEnabledState = LocalEnabledState;
 		TagData = nullptr;
 		CodeOrContentTagData = nullptr;
 		Tracker = InTracker;
@@ -4017,14 +4031,14 @@ void FLLMScopeDynamic::Init(ELLMTracker InTracker, ELLMTagSet InTagSet)
 	};
 
 	// But remember that if we abort while we hold the scope, we need to destroy the scope.
-	if (bEnabled)
+	if (IsEnabled())
 	{
 		AutoRTFM::PushOnAbortHandler(this, [this]
 			{
-				if (bEnabled)
+				if (IsEnabled())
 				{
 					DestructInTheOpen();
-					bEnabled = false;
+					LLMEnabledState = UE::LLMPrivate::EEnabled::Disabled;
 				}
 			});
 	}
@@ -4144,12 +4158,12 @@ void FLLMScopeDynamic::Activate()
 
 void FLLMScopeDynamic::Destruct()
 {
-	check(bEnabled);
+	check(IsEnabled());
 	// We run Destruct in the open, because we want to track LLM even in transactions.
 	UE_AUTORTFM_OPEN
 	{
 		DestructInTheOpen();
-		bEnabled = false;
+		LLMEnabledState = UE::LLMPrivate::EEnabled::Disabled;
 	};
 	// But remember to pop our on-abort handler (so that we don't try and double Destruct).
 	AutoRTFM::PopOnAbortHandler(this);
@@ -4157,14 +4171,19 @@ void FLLMScopeDynamic::Destruct()
 
 void FLLMScopeDynamic::DestructInTheOpen()
 {
-	UE::LLMPrivate::FLLMGlobals& LLMRef = UE::LLMPrivate::FLLMGlobals::GetInner();
-	if (TagData)
+	using namespace UE::LLMPrivate;
+
+	if (FEnableStateScopeLock EnableScopeLock; LLMEnabledState == EEnabled::Enabled || FLowLevelMemTracker::TryEnterEnabled(EnableScopeLock))
 	{
-		LLMRef.GetTracker(Tracker)->PopTag(TagSet);
-	}
-	if (CodeOrContentTagData)
-	{
-		LLMRef.GetTracker(Tracker)->PopTag(ELLMTagSet::CodeOrContent);
+		FLLMGlobals& LLMRef = FLLMGlobals::GetInner();
+		if (TagData)
+		{
+			LLMRef.GetTracker(Tracker)->PopTag(TagSet);
+		}
+		if (CodeOrContentTagData)
+		{
+			LLMRef.GetTracker(Tracker)->PopTag(ELLMTagSet::CodeOrContent);
+		}
 	}
 }
 
@@ -4192,11 +4211,11 @@ FLLMPauseScope::FLLMPauseScope(ELLMTag TagEnum, bool bIsStatTag, uint64 Amount, 
 void FLLMPauseScope::Init(FName TagName, ELLMTag EnumTag, bool bIsEnumTag, bool bIsStatTag, uint64 Amount,
 	ELLMTracker TrackerToPause, ELLMAllocType InAllocType)
 {
-	// Note that bEnabled=false because the constructor initializes bEnabled=false before calling the Init function.
-	// That original initialization of bEnabled=false occurs in the open, but it does not get rolled back because our
+	// Note that LLMEnabledState=Disabled because the constructor initializes LLMEnabledState=Disabled before calling the Init function.
+	// That original initialization of LLMEnabledState=Disabled occurs in the open, but it does not get rolled back because our
 	// data is on the stack and the stack is not rolled back. We rely on our data not being rolled back; we have
 	// pointers to it from the lambda we pass to PushAbortHandler.
-	LLMCheck(!bEnabled);
+	LLMCheck(!IsEnabled());
 	UE::LLMPrivate::FLLMGlobals& LLMRef = UE::LLMPrivate::FLLMGlobals::GetInner();
 	// Scopes can be encountered in PreMain during AutoRTFM startup, before IsOnCurrentTransactionStack is
 	// available. Do not call it until after LLM is fully initialized.
@@ -4205,9 +4224,11 @@ void FLLMPauseScope::Init(FName TagName, ELLMTag EnumTag, bool bIsEnumTag, bool 
 	// We run the init in the open, because we want to track LLM even in transactions.
 	UE_AUTORTFM_OPEN
 	{
-		// We have to check IsEnabled() again after calling Get, because the constructor is called
+		// We have to check LLM IsEnabled() again after calling Get, because the constructor is called
 		// from Get, and will set EnabledState=Disabled if the platform doesn't support it.
-		if (!FLowLevelMemTracker::IsEnabled())
+		UE::LLMPrivate::FEnableStateScopeLock EnableScopeLock;
+		UE::LLMPrivate::EEnabled LocalEnabledState = UE::LLMPrivate::EEnabled::Disabled;
+		if (!FLowLevelMemTracker::TryEnterEnabled(EnableScopeLock, /*out*/ LocalEnabledState))
 		{
 			return; // Note that depending on config this might exit out of UE_AUTORTFM_OPEN block only
 		}
@@ -4218,7 +4239,7 @@ void FLLMPauseScope::Init(FName TagName, ELLMTag EnumTag, bool bIsEnumTag, bool 
 			return; // Note that depending on config this might exit out of UE_AUTORTFM_OPEN block only
 		}
 
-		bEnabled = true;
+		LLMEnabledState = LocalEnabledState;
 		PausedTracker = TrackerToPause;
 		AllocType = InAllocType;
 
@@ -4249,14 +4270,14 @@ void FLLMPauseScope::Init(FName TagName, ELLMTag EnumTag, bool bIsEnumTag, bool 
 	};
 
 	// But remember that if we abort while we hold the scope, we need to destroy the scope.
-	if (bEnabled)
+	if (IsEnabled())
 	{
 		AutoRTFM::PushOnAbortHandler(this, [this]
 			{
-				if (bEnabled)
+				if (IsEnabled())
 				{
 					DestructInTheOpen();
-					bEnabled = false;
+					LLMEnabledState = UE::LLMPrivate::EEnabled::Disabled;
 				}
 			});
 	}
@@ -4264,12 +4285,12 @@ void FLLMPauseScope::Init(FName TagName, ELLMTag EnumTag, bool bIsEnumTag, bool 
 
 void FLLMPauseScope::Destruct()
 {
-	check(bEnabled);
+	check(IsEnabled());
 	// We run Destruct in the open, because we want to track LLM even in transactions.
 	UE_AUTORTFM_OPEN
 	{
 		DestructInTheOpen();
-		bEnabled = false;
+		LLMEnabledState = UE::LLMPrivate::EEnabled::Disabled;
 	};
 	// But remember to pop our on-abort handler (so that we don't try and double Destruct).
 	AutoRTFM::PopOnAbortHandler(this);
@@ -4277,15 +4298,19 @@ void FLLMPauseScope::Destruct()
 
 void FLLMPauseScope::DestructInTheOpen()
 {
-	UE::LLMPrivate::FLLMGlobals& LLMRef = UE::LLMPrivate::FLLMGlobals::GetInner();
+	using namespace UE::LLMPrivate;
 
-	for (int32 TrackerIndex = 0; TrackerIndex < static_cast<int32>(ELLMTracker::Max); TrackerIndex++)
+	if (FEnableStateScopeLock EnableScopeLock; LLMEnabledState == EEnabled::Enabled || FLowLevelMemTracker::TryEnterEnabled(EnableScopeLock))
 	{
-		ELLMTracker Tracker = static_cast<ELLMTracker>(TrackerIndex);
-
-		if (PausedTracker == ELLMTracker::Max || Tracker == PausedTracker)
+		FLLMGlobals& LLMRef = FLLMGlobals::GetInner();
+		for (int32 TrackerIndex = 0; TrackerIndex < static_cast<int32>(ELLMTracker::Max); TrackerIndex++)
 		{
-			LLMRef.GetTracker(Tracker)->Unpause(AllocType);
+			ELLMTracker Tracker = static_cast<ELLMTracker>(TrackerIndex);
+
+			if (PausedTracker == ELLMTracker::Max || Tracker == PausedTracker)
+			{
+				LLMRef.GetTracker(Tracker)->Unpause(AllocType);
+			}
 		}
 	}
 }
@@ -4308,11 +4333,11 @@ FLLMScopeFromPtr::FLLMScopeFromPtr(void* Ptr, ELLMTracker InTracker)
 		return;
 	}
 
-	// Note that bEnabled=false because the constructor initializes bEnabled=false before calling the Init function.
-	// That original initialization of bEnabled=false occurs in the open, but it does not get rolled back because our
+	// Note that LLMEnabledState=Disabled because the constructor initializes LLMEnabledState=Disabled before calling the Init function.
+	// That original initialization of LLMEnabledState=Disabled occurs in the open, but it does not get rolled back because our
 	// data is on the stack and the stack is not rolled back. We rely on our data not being rolled back; we have
 	// pointers to it from the lambda we pass to PushAbortHandler.
-	LLMCheck(!bEnabled);
+	LLMCheck(!IsEnabled());
 	FLLMGlobals& LLMRef = FLLMGlobals::GetInner();
 	// Scopes can be encountered in PreMain during AutoRTFM startup, before IsOnCurrentTransactionStack is
 	// available. Do not  call it until after LLM is fully initialized.
@@ -4321,9 +4346,11 @@ FLLMScopeFromPtr::FLLMScopeFromPtr(void* Ptr, ELLMTracker InTracker)
 	// We run the constructor in the open, because we want to track LLM even in transactions.
 	UE_AUTORTFM_OPEN
 	{
-		// We have to check IsEnabled() again after calling Get, because the constructor is called
+		// We have to check LLM IsEnabled() again after calling Get, because the constructor is called
 		// from Get, and will set EnabledState=Disabled if the platform doesn't support it.
-		if (!FLowLevelMemTracker::IsEnabled())
+		FEnableStateScopeLock EnableScopeLock;
+		EEnabled LocalEnabledState = EEnabled::Disabled;
+		if (!FLowLevelMemTracker::TryEnterEnabled(EnableScopeLock, /*out*/ LocalEnabledState))
 		{
 			return; // Note that depending on config this might exit out of UE_AUTORTFM_OPEN only
 		}
@@ -4338,7 +4365,7 @@ FLLMScopeFromPtr::FLLMScopeFromPtr(void* Ptr, ELLMTracker InTracker)
 			return; // Note that depending on config this might exit out of UE_AUTORTFM_OPEN only
 		}
 
-		bEnabled = true;
+		LLMEnabledState = LocalEnabledState;
 		Tracker = InTracker;
 
 		for (int32 TagSetAsInteger = 0; TagSetAsInteger < static_cast<int32>(ELLMTagSet::Max); TagSetAsInteger++)
@@ -4362,14 +4389,14 @@ FLLMScopeFromPtr::FLLMScopeFromPtr(void* Ptr, ELLMTracker InTracker)
 	};
 
 	// But remember that if we abort while we hold the scope, we need to destroy the scope.
-	if (bEnabled)
+	if (IsEnabled())
 	{
 		AutoRTFM::PushOnAbortHandler(this, [this]
 			{
-				if (bEnabled)
+				if (IsEnabled())
 				{
 					DestructInTheOpen();
-					bEnabled = false;
+					LLMEnabledState = UE::LLMPrivate::EEnabled::Disabled;
 				}
 			});
 	}
@@ -4377,12 +4404,12 @@ FLLMScopeFromPtr::FLLMScopeFromPtr(void* Ptr, ELLMTracker InTracker)
 
 void FLLMScopeFromPtr::Destruct()
 {
-	check(bEnabled);
+	check(IsEnabled());
 	// We run Destruct in the open, because we want to track LLM even in transactions.
 	UE_AUTORTFM_OPEN
 	{
 		DestructInTheOpen();
-		bEnabled = false;
+		LLMEnabledState = UE::LLMPrivate::EEnabled::Disabled;
 	};
 	// But remember to pop our on-abort handler (so that we don't try and double Destruct).
 	AutoRTFM::PopOnAbortHandler(this);
@@ -4390,12 +4417,17 @@ void FLLMScopeFromPtr::Destruct()
 
 void FLLMScopeFromPtr::DestructInTheOpen()
 {
-	UE::LLMPrivate::FLLMGlobals& LLMRef = UE::LLMPrivate::FLLMGlobals::GetInner();
-	for (int32 TagSetAsInteger = 0; TagSetAsInteger < static_cast<int32>(ELLMTagSet::Max); TagSetAsInteger++)
+	using namespace UE::LLMPrivate;
+
+	if (FEnableStateScopeLock EnableScopeLock; LLMEnabledState == EEnabled::Enabled || FLowLevelMemTracker::TryEnterEnabled(EnableScopeLock))
 	{
-		if (bSetEnabled[TagSetAsInteger])
+		FLLMGlobals& LLMRef = FLLMGlobals::GetInner();
+		for (int32 TagSetAsInteger = 0; TagSetAsInteger < static_cast<int32>(ELLMTagSet::Max); TagSetAsInteger++)
 		{
-			LLMRef.GetTracker(Tracker)->PopTag(static_cast<ELLMTagSet>(TagSetAsInteger));
+			if (bSetEnabled[TagSetAsInteger])
+			{
+				LLMRef.GetTracker(Tracker)->PopTag(static_cast<ELLMTagSet>(TagSetAsInteger));
+			}
 		}
 	}
 }
