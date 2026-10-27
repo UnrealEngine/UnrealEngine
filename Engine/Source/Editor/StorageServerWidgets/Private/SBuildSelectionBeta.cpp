@@ -5,6 +5,7 @@
 #include "Dialog/DialogCommands.h"
 #include "Dialog/SCustomDialog.h"
 #include "Experimental/ZenServerInterface.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
@@ -27,6 +28,7 @@
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SGridPanel.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSeparator.h"
@@ -2218,7 +2220,27 @@ void SBuildSelectionBeta::RefreshMergedArtifactPanel()
 						: EVisibility::Collapsed;
 				})
 				[
-					ArtifactRow
+					SNew(SBorder)
+					.BorderImage(FStyleDefaults::GetNoBrush())
+					.Padding(0.0f)
+					.OnMouseButtonUp_Lambda([this, CapturedArtifactName, ActiveGroups](const FGeometry& Geometry, const FPointerEvent& MouseEvent)
+					{
+						if (MouseEvent.GetEffectingButton() != EKeys::RightMouseButton)
+						{
+							return FReply::Unhandled();
+						}
+						// Right-click opens the same menu as the three-dots button
+						FSlateApplication::Get().PushMenu(
+							AsShared(),
+							MouseEvent.GetEventPath() ? *MouseEvent.GetEventPath() : FWidgetPath(),
+							CreateArtifactContextMenu(CapturedArtifactName, ActiveGroups),
+							MouseEvent.GetScreenSpacePosition(),
+							FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+						return FReply::Handled();
+					})
+					[
+						ArtifactRow
+					]
 				]
 			];
 	}
