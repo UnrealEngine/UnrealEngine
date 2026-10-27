@@ -642,6 +642,14 @@ void parameterized_property_interface::AuthorityRemoveUser(FPropertyInterfaceKey
 
 void parameterized_property_interface::AuthorityAddInheritedReference(APlayerController* Client, FObjectKey Referencer, FDirectReferenceHandle ReferenceHandle, TSet<parameterized_property_interface*> RecursiveCallers)
 {
+	// A null client means the caller's entry replicates through a parked actor: its player left and may come back, and the
+	// actor has no player controller meanwhile. There is nobody to propagate the reference to, and looking an entry up by a
+	// null controller would pick some other parked entry, so the parked entry is left alone until a player is attached again.
+	if (Client == nullptr)
+	{
+		return;
+	}
+
 	if (RecursiveCallers.Contains(this))
 	{
 		return;
@@ -718,6 +726,19 @@ void parameterized_property_interface::AuthorityForEachChildKey(FPropertyInterfa
 	}
 
 	APlayerController* Client = FoundEntry->ReplicationOwner->GetPlayerController();
+
+	// A parked entry (no player controller) is left as it is; its children are reported as recorded without any repair.
+	if (Client == nullptr)
+	{
+		FoundEntry->ForEachChild([&Predicate](const FChildPropertyInterface& ChildPropertyInterface)
+		{
+			if (ChildPropertyInterface.Key.IsValid())
+			{
+				Predicate(ChildPropertyInterface.Key);
+			}
+		});
+		return;
+	}
 
 	FoundEntry->ForEachChild([this, &Predicate, FoundEntry, Client](const FChildPropertyInterface& ChildPropertyInterface)
 	{
@@ -1573,6 +1594,14 @@ void parameterized_property_interface::CreateChild(FClientEntry& ClientEntry, pa
 	if (ensure(ClientEntry.ReplicationOwner.IsValid()))
 	{
 		APlayerController* Client = ClientEntry.ReplicationOwner->GetPlayerController();
+
+		// No player controller means the entry's replication actor is parked: its player left and may come back. Nothing is
+		// recorded or propagated for the child until a player is attached again; the island records and replicates it when it
+		// next sets this property for the returning player.
+		if (Client == nullptr)
+		{
+			return;
+		}
 		FChildPropertyInterface& NewChildPropertyInterface = ClientEntry.PropertyInterfaceChildrenByPropertyName.FindOrAdd(Property->GetFName());
 		NewChildPropertyInterface.PropertyInterface = Child;
 
@@ -1598,6 +1627,12 @@ bool parameterized_property_interface::SetChildReplicatedPointer(FClientEntry& C
 
 	// Refresh the key rather than trusting the recorded one: a key captured while the child had no entry is
 	// invalid, and an invalid key silently no-ops the matching AuthorityRemoveInheritedReference later.
+	// A parked entry (no player controller) keeps its deferred pointer until a player is attached again.
+	if (ClientEntry.ReplicationOwner->GetPlayerController() == nullptr)
+	{
+		return false;
+	}
+
 	ChildEntry.Key = Child->GetClientKey(ClientEntry.ReplicationOwner->GetPlayerController());
 
 	// The child has no replication copy until it holds at least one reference. When this entry is
@@ -1633,6 +1668,12 @@ bool parameterized_property_interface::SetChildReplicatedPointer(FClientEntry& C
 bool parameterized_property_interface::SetArrayElementReplicatedPointer(FClientEntry& ClientEntry, FChildPropertyInterface& ChildEntry, parameterized_property_interface* Child, const FObjectProperty* ArrayElementProperty, void* ElementSourceAddress)
 {
 	if (!ClientEntry.ReplicationOwner.IsValid())
+	{
+		return false;
+	}
+
+	// A parked entry (no player controller) keeps its deferred pointer until a player is attached again.
+	if (ClientEntry.ReplicationOwner->GetPlayerController() == nullptr)
 	{
 		return false;
 	}
@@ -1762,6 +1803,14 @@ void parameterized_property_interface::CreateArrayElement(FClientEntry& ClientEn
 	if (ensure(ClientEntry.ReplicationOwner.IsValid()))
 	{
 		APlayerController* Client = ClientEntry.ReplicationOwner->GetPlayerController();
+
+		// No player controller means the entry's replication actor is parked: its player left and may come back. Nothing is
+		// recorded or propagated for the child until a player is attached again; the island records and replicates it when it
+		// next sets this property for the returning player.
+		if (Client == nullptr)
+		{
+			return;
+		}
 		TArray<FChildPropertyInterface>& Array = ClientEntry.PropertyInterfaceArraysByPropertyName.FindOrAdd(ArrayPropertyName);
 		FChildPropertyInterface& NewChildPropertyInterface = Array.AddDefaulted_GetRef();
 		NewChildPropertyInterface.PropertyInterface = Child;
@@ -2072,6 +2121,12 @@ void parameterized_property_interface::ReplicatePropertyInterfaceForClient(FProp
 
 FPropertyInterfaceKey parameterized_property_interface::GetClientKey(APlayerController* Client) const
 {
+	// Entries of parked replication actors have no player controller; a null client must not match them.
+	if (Client == nullptr)
+	{
+		return FPropertyInterfaceKey();
+	}
+
 	for (const FClientEntry& ClientEntry : AuthorityEntries)
 	{
 		if (ClientEntry.ReplicationOwner.IsValid() && ClientEntry.ReplicationOwner->GetPlayerController() == Client)
