@@ -40,6 +40,7 @@
 #include "RHIGPUReadback.h"
 #include "ImageCore.h"
 #include "Async/ParallelFor.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Ticker.h"
 #include "Internationalization/Text.h"
 #include "Math/UnrealMathUtility.h"
@@ -286,6 +287,13 @@ void UShallowWaterRiverComponent::PostLoad()
 #endif
 
 #if WITH_EDITOR
+	// Bakes made before the raw foam copy existed may carry a falloff in their alpha without recording it. Assume the
+	// saved distance was applied, so re-applying asks for a bake instead of extrapolating already-extrapolated foam.
+	if (BakedFoamSourceTexture == nullptr && BakedFoamFalloffDistance <= 0.f && FoamFalloffDistance > 0.f)
+	{
+		BakedFoamFalloffDistance = FoamFalloffDistance;
+	}
+
 	// Render-time normal path: drop a baked normal texture left over from an earlier bake made with
 	// "Use Normal Map Texture" enabled. Nothing samples it when bUseNormalMapVirtualTexture is false
 	// (the render bindings pass an empty texture), so it is dead weight that still cooks until cleared.
@@ -518,7 +526,18 @@ void UShallowWaterRiverComponent::PostEditChangeProperty(FPropertyChangedEvent& 
 	{
 		PropertyName = PropertyChangedEvent.Property->GetFName();
 	}
-			
+
+	// Only shapes the baked foam, so re-apply it to the bake instead of falling through to the Rebuild() below, which
+	// would restart the live sim. Texture rebuilds take seconds, so skip the in-progress steps of a slider drag.
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UShallowWaterRiverComponent, FoamFalloffDistance))
+	{
+		if (PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
+		{
+			ReapplyFoamFalloff();
+		}
+		return;
+	}
+
 	// this should go before rebuild not after...something is wrong
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UShallowWaterRiverComponent, RenderState) && RiverSimSystem != nullptr && RiverSimSystem->IsActive())
 	{
@@ -1975,6 +1994,23 @@ static void ExtrapolateFoamChannel(TArray<float>& Values, int32 SizeX, int32 Siz
 	}
 }
 
+/** Applies a FalloffDistance (cm) foam extrapolation in place to a grid of TexelSize (cm) cells. Returns false, leaving
+ *  InOutFoam untouched, when there is no falloff to apply. */
+static bool ApplyFoamFalloff(TArray<float>& InOutFoam, int32 SizeX, int32 SizeY, float FalloffDistance, float TexelSize)
+{
+	if (FalloffDistance <= 0.f || TexelSize <= UE_SMALL_NUMBER)
+	{
+		return false;
+	}
+
+	for (float& Value : InOutFoam)
+	{
+		Value = FMath::Max(Value, 0.f);
+	}
+	ExtrapolateFoamChannel(InOutFoam, SizeX, SizeY, FVector2f(FalloffDistance / TexelSize));
+	return true;
+}
+
 void UShallowWaterRiverComponent::BuildBakedSurfaceTextures(const TArray<FFloat16Color>& SimGrid, const TArray<FFloat16>& FoamValues, int32 SizeX, int32 SizeY)
 {
 	const int32 NumTexels = SizeX * SizeY;
@@ -2318,22 +2354,32 @@ void UShallowWaterRiverComponent::Bake()
 	ReadFoamRenderTargetR16F(SizeX, SizeY, FoamValues);
 
 	// Extrapolated here rather than in BuildBakedSurfaceTextures so the legacy-layout migration doesn't apply a
-	// falloff to foam that was baked before this setting existed.
-	if (FoamFalloffDistance > 0.f && FoamValues.Num() == NumTexels && SimDx > UE_SMALL_NUMBER)
+	// falloff to foam that was baked before this setting existed. The raw foam is kept so the falloff can be
+	// re-applied later without re-simulating.
+	BakedFoamFalloffDistance = 0.f;
+	if (FoamValues.Num() == NumTexels)
 	{
+		StoreBakedFoamSource(FoamValues, SizeX, SizeY);
+
 		TArray<float> Foam;
 		Foam.SetNumUninitialized(NumTexels);
 		for (int32 Index = 0; Index < NumTexels; ++Index)
 		{
-			Foam[Index] = FMath::Max(FoamValues[Index].GetFloat(), 0.f);
+			Foam[Index] = FoamValues[Index].GetFloat();
 		}
 
-		ExtrapolateFoamChannel(Foam, SizeX, SizeY, FVector2f(FoamFalloffDistance / SimDx));
-
-		for (int32 Index = 0; Index < NumTexels; ++Index)
+		if (ApplyFoamFalloff(Foam, SizeX, SizeY, FoamFalloffDistance, SimDx))
 		{
-			FoamValues[Index] = Foam[Index];
+			for (int32 Index = 0; Index < NumTexels; ++Index)
+			{
+				FoamValues[Index] = Foam[Index];
+			}
+			BakedFoamFalloffDistance = FoamFalloffDistance;
 		}
+	}
+	else
+	{
+		BakedFoamSourceTexture = nullptr;
 	}
 
 	BakeTask.EnterProgressFrame(1.0f, NSLOCTEXT("ShallowWaterRiver", "BakePhaseFoamNormal", "Constructing baked textures..."));
@@ -3030,6 +3076,161 @@ void UShallowWaterRiverComponent::RebuildMaterialPaintFromSeed()
 	UKismetRenderingLibrary::EndDrawCanvasToRenderTarget(this, Context);
 
 	BuildPaintTexturesFromRTs(nullptr, SeedCanvas);
+}
+
+void UShallowWaterRiverComponent::StoreBakedFoamSource(const TArray<FFloat16>& FoamValues, int32 SizeX, int32 SizeY)
+{
+	// NAME_None for the same reason as the other baked textures (no collision with a still-loading same-named
+	// subobject). Not RF_Public: only this component references it.
+	BakedFoamSourceTexture = NewObject<UTexture2D>(this, NAME_None, RF_NoFlags);
+	BakedFoamSourceTexture->Source.Init(SizeX, SizeY, 1, 1, TSF_R16F, reinterpret_cast<const uint8*>(FoamValues.GetData()));
+	BakedFoamSourceTexture->SRGB = false;
+	BakedFoamSourceTexture->CompressionSettings = TC_HalfFloat;
+	BakedFoamSourceTexture->MipGenSettings = TMGS_NoMipmaps;
+	BakedFoamSourceTexture->LossyCompressionAmount = TLCA_None;
+	BakedFoamSourceTexture->NeverStream = true;
+	BakedFoamSourceTexture->UpdateResource();
+}
+
+void UShallowWaterRiverComponent::ReapplyBakedFoamFalloff()
+{
+	if (BakedWaterSurfaceTexture == nullptr || !BakedWaterSurfaceTexture->Source.IsValid()
+		|| FMath::IsNearlyEqual(BakedFoamFalloffDistance, FoamFalloffDistance))
+	{
+		return;
+	}
+
+	// A falloff needs the texel size; without it ApplyFoamFalloff would report "nothing to apply" and the raw foam
+	// would be written back, silently stripping the falloff the bake carries.
+	if (FoamFalloffDistance > 0.f && SimDx <= UE_SMALL_NUMBER)
+	{
+		UE_LOGF(LogShallowWater, Warning, "%ls: this bake has no texel size recorded, so Foam Falloff Distance can't be re-applied to the simulated foam. Bake once to record it.", *GetName());
+		return;
+	}
+
+	FImage Packed;
+	if (!BakedWaterSurfaceTexture->Source.GetMipImage(Packed, 0))
+	{
+		return;
+	}
+	Packed.ChangeFormat(ERawImageFormat::RGBA32F, EGammaSpace::Linear);
+	TArrayView64<FLinearColor> Pixels = Packed.AsRGBA32F();
+	const int32 SizeX = Packed.SizeX;
+	const int32 SizeY = Packed.SizeY;
+	const int32 NumTexels = SizeX * SizeY;
+
+	TArray<float> Foam;
+	FImage RawFoam;
+	if (BakedFoamSourceTexture != nullptr && BakedFoamSourceTexture->Source.IsValid()
+		&& BakedFoamSourceTexture->Source.GetMipImage(RawFoam, 0) && RawFoam.SizeX == SizeX && RawFoam.SizeY == SizeY)
+	{
+		RawFoam.ChangeFormat(ERawImageFormat::R32F, EGammaSpace::Linear);
+		const TArrayView64<float> RawPixels = RawFoam.AsR32F();
+		Foam.Append(RawPixels.GetData(), NumTexels);
+	}
+	else if (BakedFoamFalloffDistance <= 0.f)
+	{
+		// Bakes from before the raw copy existed are assumed to carry no falloff, so their alpha is taken as the raw
+		// foam. One baked with a falloff and later set back to zero without re-baking is indistinguishable from that
+		// and would have the falloff compounded; the log line is the only trace of the assumption.
+		UE_LOGF(LogShallowWater, Log, "%ls: no stored unextrapolated foam; taking this bake's foam as unextrapolated. Re-bake if the falloff looks doubled.", *GetName());
+		Foam.SetNumUninitialized(NumTexels);
+		TArray<FFloat16> RawValues;
+		RawValues.SetNumUninitialized(NumTexels);
+		for (int32 Index = 0; Index < NumTexels; ++Index)
+		{
+			Foam[Index] = Pixels[Index].A;
+			RawValues[Index] = Pixels[Index].A;
+		}
+		StoreBakedFoamSource(RawValues, SizeX, SizeY);
+	}
+	else
+	{
+		UE_LOGF(LogShallowWater, Warning, "%ls: this bake has no stored unextrapolated foam, so Foam Falloff Distance can't be re-applied to the simulated foam. Bake once to capture it.", *GetName());
+		return;
+	}
+
+	// With no falloff to apply, Foam stays raw and writing it back removes the previous falloff.
+	const bool bApplied = ApplyFoamFalloff(Foam, SizeX, SizeY, FoamFalloffDistance, SimDx);
+	for (int32 Index = 0; Index < NumTexels; ++Index)
+	{
+		Pixels[Index].A = Foam[Index];
+	}
+	Packed.ChangeFormat(ERawImageFormat::RGBA16F, EGammaSpace::Linear);
+
+	// Rebuilt in place, so the baked sim data, the sim's BakedSimTexture binding, and the water MIDs keep pointing at
+	// it. The source is float, so depth/velocity in RGB come back exactly as baked.
+	BakedWaterSurfaceTexture->Modify();
+	BakedWaterSurfaceTexture->PreEditChange(nullptr);
+	BakedWaterSurfaceTexture->Source.Init(Packed);
+	BakedWaterSurfaceTexture->PostEditChange();
+	BakedWaterSurfaceTexture->WaitForStreaming(UStreamableRenderAsset::ETickStreamingFlags::SendCompletionEvents);
+	BakedWaterSurfaceTexture->BlockOnAnyAsyncBuild();
+	FTextureCompilingManager::Get().FinishCompilation({ BakedWaterSurfaceTexture });
+
+	BakedFoamFalloffDistance = bApplied ? FoamFalloffDistance : 0.f;
+}
+
+void UShallowWaterRiverComponent::ReapplyFoamFalloff()
+{
+	FScopedSlowTask ReapplyTask(2.f, NSLOCTEXT("ShallowWaterRiver", "ReapplyFoamFalloffTask", "Applying foam falloff..."));
+	ReapplyTask.MakeDialog();
+
+	ReapplyTask.EnterProgressFrame(1.f, NSLOCTEXT("ShallowWaterRiver", "ReapplyFoamFalloffSim", "Re-extrapolating simulated foam..."));
+	ReapplyBakedFoamFalloff();
+
+	// Same rule as Bake(): the working canvas when there is one this session, else the seed whenever the mask could
+	// carry a stale falloff.
+	ReapplyTask.EnterProgressFrame(1.f, NSLOCTEXT("ShallowWaterRiver", "ReapplyFoamFalloffPainted", "Rebuilding painted foam..."));
+	if (MaterialPaintRT != nullptr)
+	{
+		BuildPaintTexturesFromRTs(nullptr, MaterialPaintRT);
+	}
+	else if (MaterialPaintTexture != nullptr && (FoamFalloffDistance > 0.f || MaterialPaintSeedTexture != nullptr))
+	{
+		RebuildMaterialPaintFromSeed();
+	}
+
+	// The paint preview owns the water-body materials until paint mode exits, which re-binds them anyway. Only the
+	// material parameters are refreshed here: UpdateRenderState(), directly or via the render-state tick latch, would
+	// also reinitialize the Niagara system and restart a live sim, which a foam-only edit must not do.
+	if (!bInputPaintPreviewActive)
+	{
+		RefreshWaterBodyMaterialParameters();
+	}
+}
+
+void UShallowWaterRiverComponent::RefreshWaterBodyMaterialParameters()
+{
+	// Mirrors the parameter binding in UpdateRenderState() without its material reassignment and Niagara
+	// reinitialization. The baked texture is rebuilt in place, but the painted mask can be a new object.
+	const bool bLiveSim = RenderState == EShallowWaterRenderState::WaterComponentWithLiveSim;
+	if (RenderState != EShallowWaterRenderState::WaterComponentWithBakedSim && !bLiveSim)
+	{
+		return;
+	}
+
+	for (TSoftObjectPtr<AWaterBody> CurrWaterBody : AllWaterBodies)
+	{
+		if (!CurrWaterBody.IsLoaded())
+		{
+			continue;
+		}
+
+		UWaterBodyRiverComponent* CurrWaterBodyComponent = Cast<UWaterBodyRiverComponent>(CurrWaterBody->GetWaterBodyComponent());
+		if (CurrWaterBodyComponent == nullptr)
+		{
+			continue;
+		}
+
+		SetWaterMIDParameters(CurrWaterBodyComponent->GetWaterMaterialInstance(), bLiveSim);
+		if (!bLiveSim)
+		{
+			SetWaterMIDParameters(CurrWaterBodyComponent->GetUnderwaterPostProcessMaterialInstance());
+			SetWaterMIDParameters(CurrWaterBodyComponent->GetRiverToLakeTransitionMaterialInstance());
+			SetWaterMIDParameters(CurrWaterBodyComponent->GetRiverToOceanTransitionMaterialInstance());
+		}
+	}
 }
 
 void UShallowWaterRiverComponent::ResampleInputPaintForNewDomain(const FVector& OldOrigin, const FVector2D& OldWorldSize, const FVector& NewOrigin, const FVector2D& NewWorldSize, const FIntPoint& NewRes)

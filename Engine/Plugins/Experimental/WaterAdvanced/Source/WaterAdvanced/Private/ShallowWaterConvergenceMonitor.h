@@ -33,7 +33,9 @@ struct FShallowWaterConvergenceState
 	/** Latest mean |delta depth| per wet texel per second, in cm/s. */
 	float DepthResidual = 0.f;
 
-	/** Largest relative change between the two plateau windows across the residuals and the bulk state. */
+	/** Largest drift over the fitted history (up to six windows) beyond what each series' own noise explains, relative
+	 *  to the series level, across the residuals and the bulk state (whose drift is weighted up). Converged while this
+	 *  stays within the tolerance. */
 	float Change = 0.f;
 
 	bool bConverged = false;
@@ -51,11 +53,9 @@ struct FShallowWaterConvergenceSample
 };
 
 /**
- * Decides whether the live shallow water sim has reached a steady state. Owns the GPU probe that measures how much
- * the grid changes between snapshots and runs the plateau test over its results: converged once the residuals
- * (texel-level churn) and the bulk state (mean depth, mean speed, wet area) have all stopped changing between the
- * two most recent windows. A steady river keeps a residual floor from rapids and ripples, so the residuals are
- * tested for a plateau rather than a small absolute value. Game thread only.
+ * Decides whether the live shallow water sim has reached a steady state: owns the GPU probe and declares convergence
+ * once the residuals and the bulk state (mean depth, mean speed, wet area) show no drift beyond their own noise. The
+ * rationale for the trend test lives with the constants in the .cpp. Game thread only.
  */
 class FShallowWaterConvergenceMonitor
 {
@@ -87,6 +87,7 @@ private:
 	TArray<FShallowWaterConvergenceSample> History;
 	FShallowWaterConvergenceState State;
 	int32 PlateauSamples = 0;
+	int32 DriftingSamples = 0;
 	bool bJustConverged = false;
 	bool bConvergedReported = false;
 	bool bWarnedNonFinite = false;

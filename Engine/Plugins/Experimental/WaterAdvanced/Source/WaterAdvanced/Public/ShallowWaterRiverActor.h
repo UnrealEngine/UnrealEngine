@@ -201,11 +201,21 @@ public:
 	float VelocityEncodePercentile = 0.99f;
 
 #if WITH_EDITORONLY_DATA
-	/** How far, in cm, foam extrapolates outward at bake time, for both the simulated and the painted foam. Peaks
-	 *  are kept as-is; around them foam falls off smoothly (Gaussian shoulder) to ~0 at this distance, so the
-	 *  material's coverage erosion gets a long, soft ramp instead of a hard 0/1 boundary. Changes apply on Bake. */
+	/** How far, in cm, foam extrapolates outward, for both the simulated and the painted foam. Peaks are kept as-is;
+	 *  around them foam falls off smoothly (Gaussian shoulder) to ~0 at this distance, so the material's coverage
+	 *  erosion gets a long, soft ramp instead of a hard 0/1 boundary. Editing it re-applies the falloff to the
+	 *  current bake from the stored unextrapolated foam, without re-simulating. */
 	UPROPERTY(EditAnywhere, Category = "Shallow Water", meta = (DisplayName = "Foam Falloff Distance", ClampMin = "0.0", UIMax = "3000.0", Units = "cm"))
 	float FoamFalloffDistance = 0.f;
+
+	/** Unextrapolated simulated foam (R16F) captured at bake; FoamFalloffDistance is re-applied from it. Never
+	 *  rendered. */
+	UPROPERTY()
+	TObjectPtr<UTexture2D> BakedFoamSourceTexture;
+
+	/** The FoamFalloffDistance the packed texture's foam alpha currently carries; 0 means the alpha is still raw. */
+	UPROPERTY()
+	float BakedFoamFalloffDistance = 0.f;
 #endif // WITH_EDITORONLY_DATA
 
 	/** Depth normalization scalar for the packed texture's R channel (world depth = R * BakedDepthMax). Computed per
@@ -228,17 +238,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Shallow Water|Convergence", meta = (EditCondition = "bMonitorConvergence", ClampMin = "0.05", Units = "s"))
 	float ConvergenceSampleInterval = 0.5f;
 
-	/** Converged when the sim has stopped changing: the median over the most recent window is compared with the
-	 *  median over the window before it, for the residuals (texel-level churn) and for the bulk state (mean depth,
-	 *  mean speed, wet area). A steady river keeps a residual floor from rapids and ripples, so the residual test
-	 *  looks for a plateau rather than a small absolute value; the bulk-state test catches a river still filling or
-	 *  speeding up at a steady rate underneath that churn. Longer windows reject slower drifts at the cost of
-	 *  reporting later. Never shorter than three sample intervals. */
+	/** Time scale of the convergence test: trends are fitted over up to six of these windows. Longer windows reject
+	 *  slower drifts and slower sloshing, at the cost of reporting later. */
 	UPROPERTY(EditAnywhere, Category = "Shallow Water|Convergence", meta = (EditCondition = "bMonitorConvergence", ClampMin = "1.0", Units = "s"))
 	float ConvergencePlateauWindow = 5.0f;
 
-	/** Largest relative change between the two windows that still counts as a plateau (0.05 = 5%). Watch Change
-	 *  while the sim settles to see where this river levels off. */
+	/** Largest Convergence Change that still counts as converged (0.05 = 5% drift over the fitted history, beyond
+	 *  what the series' own noise explains). Bulk-state drift counts five times over. */
 	UPROPERTY(EditAnywhere, Category = "Shallow Water|Convergence", meta = (EditCondition = "bMonitorConvergence", ClampMin = "0.001", ClampMax = "1.0"))
 	float ConvergencePlateauTolerance = 0.05f;
 
@@ -255,7 +261,8 @@ public:
 	UPROPERTY(VisibleAnywhere, Transient, Category = "Shallow Water|Convergence", meta = (Units = "cm/s"))
 	float ConvergenceDepthResidual = 0.f;
 
-	/** Largest relative change between the two plateau windows across the residuals and the bulk state. */
+	/** Largest drift over the fitted history beyond what each series' own noise explains, relative to the series level,
+	 *  across the residuals and the (weighted) bulk state. Converged while this stays within the tolerance. */
 	UPROPERTY(VisibleAnywhere, Transient, Category = "Shallow Water|Convergence", meta = (DisplayName = "Convergence Change"))
 	float ConvergenceChange = 0.f;
 
@@ -264,7 +271,7 @@ public:
 	float ConvergenceElapsedTime = 0.f;
 
 	/** Set once the plateau test has passed Convergence Samples Required times in a row; cleared when the sim is
-	 *  rebuilt or the change climbs back above twice the tolerance. */
+	 *  rebuilt or the change stays above three times the tolerance for a whole window of samples. */
 	UPROPERTY(VisibleAnywhere, Transient, Category = "Shallow Water|Convergence")
 	bool bConverged = false;
 
@@ -651,9 +658,25 @@ private:
 	 *  leaves the corresponding texture untouched. Shared by BakeInputPaintTextures() and the domain resample. */
 	void BuildPaintTexturesFromRTs(UTextureRenderTarget2D* SimRT, UTextureRenderTarget2D* MaterialRT);
 
-	/** Rebuild MaterialPaintTexture from its unextrapolated seed through a transient canvas, so a bake re-applies the
-	 *  current foam falloff when there is no working paint canvas this session. */
+	/** Rebuild MaterialPaintTexture from its unextrapolated seed through a transient canvas, so a bake or a
+	 *  FoamFalloffDistance edit re-applies the current foam falloff when there is no working paint canvas this session. */
 	void RebuildMaterialPaintFromSeed();
+
+	/** Re-apply FoamFalloffDistance to the existing bake without re-simulating: the simulated foam (see
+	 *  ReapplyBakedFoamFalloff) and the painted foam mask. */
+	void ReapplyFoamFalloff();
+
+	/** Re-extrapolate the packed texture's foam alpha in place from BakedFoamSourceTexture. A bake that predates the
+	 *  stored copy and carries no falloff has raw alpha, which is captured as the source on first use. */
+	void ReapplyBakedFoamFalloff();
+
+	/** Re-bind the water bodies' material parameters to the current baked and painted textures, without the Niagara
+	 *  reinitialization UpdateRenderState() performs, so a live sim keeps running. */
+	void RefreshWaterBodyMaterialParameters();
+
+	/** Keep the unextrapolated simulated foam so FoamFalloffDistance can be re-applied later. FoamValues must hold
+	 *  SizeX * SizeY values. */
+	void StoreBakedFoamSource(const TArray<FFloat16>& FoamValues, int32 SizeX, int32 SizeY);
 
 	/** Remap the baked input-paint textures from the domain they were authored in (Old*) into a new world-aligned
 	 *  sim domain (New*), so painted strokes stay fixed in world space when a Rebuild changes the bounding box.
