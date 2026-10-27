@@ -26,6 +26,7 @@ class IPCGGenSourceBase;
 class ULevel;
 class ULevelStreaming;
 class UPCGComponent;
+class UPCGGraph;
 class UPCGGraphInterface;
 class UPCGRuntimeGenExecutionSource;
 class UPCGSchedulingPolicyBase;
@@ -435,7 +436,13 @@ private:
 	bool bContextDirty = true;
 
 #if WITH_EDITOR
-	TMap<TObjectKey<UPCGComponent>, FDelegateHandle> GraphParamChangedEventHandles;
+	struct FGraphParameterChangedBinding
+	{
+		TWeakObjectPtr<UPCGGraph> Graph;
+		FDelegateHandle Handle;
+	};
+
+	TMap<TObjectKey<UPCGComponent>, FGraphParameterChangedBinding> GraphParamChangedEventHandles;
 #endif
 
 	/** Maps original component to a cache of VT priming infos. */

@@ -332,6 +332,16 @@ FPCGRuntimeGenScheduler::FPCGRuntimeGenScheduler(UWorld* InWorld, FPCGTrackingMa
 
 FPCGRuntimeGenScheduler::~FPCGRuntimeGenScheduler()
 {
+#if WITH_EDITOR
+	for (const auto& [Component, Binding] : GraphParamChangedEventHandles)
+	{
+		if (UPCGGraph* Graph = Binding.Graph.Get())
+		{
+			Graph->OnGraphParametersChangedDelegate.Remove(Binding.Handle);
+		}
+	}
+#endif
+
 #if WITH_EDITOR || !UE_BUILD_SHIPPING
 	if (CVarRefreshSink)
 	{
@@ -2849,26 +2859,33 @@ UPCGRuntimeGenExecutionSource* FPCGRuntimeGenScheduler::GetOriginalRuntimeGenExe
 #if WITH_EDITOR
 void FPCGRuntimeGenScheduler::RegisterGraphParameterChangedEvent(const UPCGComponent* InOriginalComponent)
 {
-	if (UPCGGraph* Graph = InOriginalComponent ? InOriginalComponent->GetGraph() : nullptr)
+	UPCGGraph* Graph = InOriginalComponent ? InOriginalComponent->GetGraph() : nullptr;
+	if (const FGraphParameterChangedBinding* Binding = GraphParamChangedEventHandles.Find(InOriginalComponent))
 	{
-		FDelegateHandle* FoundDelegateHandle = GraphParamChangedEventHandles.Find(InOriginalComponent);
-
-		if (!FoundDelegateHandle)
+		if (Graph && Binding->Graph.Get() == Graph)
 		{
-			GraphParamChangedEventHandles.Add(InOriginalComponent, Graph->OnGraphParametersChangedDelegate.AddRaw(this, &FPCGRuntimeGenScheduler::OnGraphParametersChanged));
+			return;
 		}
+
+		UnregisterGraphParameterChangedEvent(InOriginalComponent);
+	}
+
+	if (Graph)
+	{
+		GraphParamChangedEventHandles.Add(InOriginalComponent, { Graph, Graph->OnGraphParametersChangedDelegate.AddRaw(this, &FPCGRuntimeGenScheduler::OnGraphParametersChanged) });
 	}
 }
 
 void FPCGRuntimeGenScheduler::UnregisterGraphParameterChangedEvent(const UPCGComponent* InOriginalComponent)
 {
-	FDelegateHandle DelegateHandle;
+	FGraphParameterChangedBinding Binding;
 
-	if (GraphParamChangedEventHandles.RemoveAndCopyValue(InOriginalComponent, DelegateHandle))
+	if (GraphParamChangedEventHandles.RemoveAndCopyValue(InOriginalComponent, Binding))
 	{
-		if (UPCGGraph* Graph = InOriginalComponent ? InOriginalComponent->GetGraph() : nullptr)
+		// The component may already reference a different graph, or no graph at all.
+		if (UPCGGraph* Graph = Binding.Graph.Get())
 		{
-			Graph->OnGraphParametersChangedDelegate.Remove(DelegateHandle);
+			Graph->OnGraphParametersChangedDelegate.Remove(Binding.Handle);
 		}
 	}
 }
