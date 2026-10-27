@@ -1824,7 +1824,7 @@ private:
 	void							PerformInitialConnectionCheck();
 	void							UpdateThreadPriorityIfNeeded();
 
-	bool							TryCreateHttpClient();
+	static TUniquePtr<FMultiEndpointHttpClient> CreateHttpClient();
 	void							RecreateHttpClientIfNeeded();
 
 	bool							TryReadFromCache(FHttpRequest* Request);
@@ -1877,6 +1877,8 @@ private:
 	FEventRef								WakeUp;
 	/** Keeps assignment of the CancellationToken safe between ::CancelRequest and ::ProcessHttpRequests */
 	FMutex									CancellationMutex;
+	/** Guards HttpClient recreation and access from other threads. */
+	mutable FMutex							HttpClientMutex;
 	FDelegateHandle							OnRecreateHttpClientHandle;
 #if !NO_CVARS
 	FDelegateHandle							OnJournalMagicChangedHandle;
@@ -2048,9 +2050,14 @@ bool FHttpDispatcher::Init()
 	// Sets an initial value in case of delay for bandwidth manager registration
 	DLBWHttpRateLimitKiBPerSecond = static_cast<int32>(GIasHttpRateLimitKiBPerSecond);
 
-	const bool bHttpClientCreated = TryCreateHttpClient();
+	TUniquePtr<FMultiEndpointHttpClient> NewHttpClient = CreateHttpClient();
 
-	return bHttpClientCreated;
+	{
+		TUniqueLock _(HttpClientMutex);
+		HttpClient = MoveTemp(NewHttpClient);
+	}
+
+	return HttpClient.IsValid();
 }
 
 void FHttpDispatcher::SubscribeToBandwidthManager(const FName& FeatureName, IModularFeature* InFeature)
@@ -2369,7 +2376,12 @@ void FHttpDispatcher::Shutdown()
 
 void FHttpDispatcher::GetHttpStats(FOnDemandHttpStats& Out) const
 {
-	return HttpClient->GetHttpStats(Out);
+	TUniqueLock _(HttpClientMutex);
+
+	if (HttpClient.IsValid())
+	{
+		HttpClient->GetHttpStats(Out);
+	}
 }
 
 FIoStatus FHttpDispatcher::RegisterHostGroup(const FName& HostGroupName, TConstArrayView<FAnsiString> HostNames, FAnsiStringView TestUrl)
@@ -2635,13 +2647,13 @@ void FHttpDispatcher::UpdateThreadPriorityIfNeeded()
 	}
 }
 
-bool FHttpDispatcher::TryCreateHttpClient()
+TUniquePtr<FMultiEndpointHttpClient> FHttpDispatcher::CreateHttpClient()
 {
 	// Make sure that 'ias.HttpConnectionCount' is within a range that the client will accept
 	const int32 MaxNumberOfConnections = FMath::Clamp(GIasHttpConnectionCount, 1, (int32)MAX_uint16);
 	UE_CLOGF(MaxNumberOfConnections != GIasHttpConnectionCount, LogHttpIoDispatcher, Error, "ias.HttpConnectionCount (%d) outside of valid range 1-%d", GIasHttpConnectionCount, MAX_uint16);
 
-	HttpClient = FMultiEndpointHttpClient::Create(FMultiEndpointHttpClientConfig
+	return FMultiEndpointHttpClient::Create(FMultiEndpointHttpClientConfig
 		{
 			.MaxConnectionCount = MaxNumberOfConnections,
 			.ReceiveBufferSize = GIasHttpRecvBufKiB >= 0 ? GIasHttpRecvBufKiB << 10 : -1,
@@ -2651,8 +2663,6 @@ bool FHttpDispatcher::TryCreateHttpClient()
 			.Redirects = EHttpRedirects::Follow,
 			.bAllowChunkedTransfer = true
 		});
-
-	return HttpClient.IsValid();
 }
 
 void FHttpDispatcher::RecreateHttpClientIfNeeded()
@@ -2661,17 +2671,21 @@ void FHttpDispatcher::RecreateHttpClientIfNeeded()
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FHttpDispatcher::RecreateHttpClientIfNeeded);
 
-		// Keep the old client at first in case we fail to create the new one so that we can restore it
-		// this way the game can keep on functioning correctly.
-		TUniquePtr<FMultiEndpointHttpClient> OldHttpClient = MoveTemp(HttpClient);
-		if (TryCreateHttpClient())
+		TUniquePtr<FMultiEndpointHttpClient> NewHttpClient = CreateHttpClient();
+		if (NewHttpClient.IsValid())
 		{
+			TUniquePtr<FMultiEndpointHttpClient> OldHttpClient;
+			{
+				TUniqueLock _(HttpClientMutex);
+				OldHttpClient = MoveTemp(HttpClient);
+				HttpClient = MoveTemp(NewHttpClient);
+			}
+
 			OldHttpClient.Reset();
 			UE_LOGFMT(LogIas, Display, "FHttpDispatcher: Successfully created a new http client for use");
 		}
 		else
 		{
-			HttpClient = MoveTemp(OldHttpClient);
 			UE_LOGFMT(LogIas, Warning, "FHttpDispatcher: Failed to create a new http client, the existing client will continue to be used");
 		}
 	}
