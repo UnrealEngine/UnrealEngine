@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PoseSearch/PoseSearchHistory.h"
+#include "Algo/Compare.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimNodeBase.h"
 #include "Animation/AnimRootMotionProvider.h"
@@ -1551,6 +1552,9 @@ void FPoseSearchHistory::EvaluateComponentSpace(float DeltaTime, UE::PoseSearch:
 		const uint32 OldBoneToTransformMapTypeHash = BoneToTransformMapTypeHash;
 
 		BoneToTransformMap.Reset();
+
+		// Entries lay their curve values out in CollectedCurves order, so a different list invalidates them
+		bNeedsReset |= !Algo::Compare(CollectedCurves, InCollectedCurves);
 		CollectedCurves = InCollectedCurves;
 		if (!RequiredBones.IsEmpty())
 		{
