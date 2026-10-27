@@ -168,8 +168,6 @@ namespace AudioModulation
 		 */
 		void UpdateModulator(const USoundModulatorBase& InModulator);
 
-		void OnAuditionEnd();
-
 	private:
 		/* Calculates modulation value, storing it in the provided float reference and returns if value changed */
 		bool CalculateModulationValue(FModulationPatchProxy& OutProxy, float& OutValue) const;
@@ -373,8 +371,6 @@ namespace AudioModulation
 		~FAudioModulationSystem();
 
 		void Initialize(const FAudioPluginInitializationParams& InitializationParams) { }
-
-		void OnAuditionEnd() { }
 
 #if !UE_BUILD_SHIPPING
 		void SetDebugBusFilter(const FString* InFilter) { }

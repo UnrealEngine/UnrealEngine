@@ -57,7 +57,7 @@ namespace AudioModulation
 
 	void FAudioModulationManager::OnAuditionEnd()
 	{
-		ModSystem->OnAuditionEnd();
+		// Auditions only read modulation state, nothing to clean up.
 	}
 
 	void FAudioModulationManager::GetControlBusAssetPath(TArray<FTopLevelAssetPath>& OutClassNames)

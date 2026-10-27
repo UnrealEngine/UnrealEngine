@@ -108,11 +108,6 @@ namespace AudioModulation
 		AudioDeviceId = InitializationParams.AudioDevicePtr->DeviceID;
 	}
 
-	void FAudioModulationSystem::OnAuditionEnd()
-	{
-		DeactivateAllBusMixes();
-	}
-
 #if !UE_BUILD_SHIPPING
 	bool FAudioModulationSystem::OnPostHelp(FCommonViewportClient* ViewportClient, const TCHAR* Stream)
 	{
