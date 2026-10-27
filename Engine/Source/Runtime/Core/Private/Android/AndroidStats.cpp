@@ -104,6 +104,7 @@ FCsvDeclaredStat* GCPUFreqPercentageStats[] = {
 
 static void InitGPUStats();
 static void UpdateGPUStats();
+static void RecordGPUCounterCsvStats();
 static void LogGPUStats();
 
 static float GAndroidCPUStatsUpdateRate = 0.100f;
@@ -333,8 +334,13 @@ EDeviceThermalState FAndroidStats::GetThermalStatus()
 void FAndroidStats::UpdateAndroidStats()
 {
 #if CSV_PROFILER || STATS
-	UpdateGPUStats();
 	SCOPED_NAMED_EVENT(UpdateAndroidStats, FColor::Green);
+	{
+		// The HWC dump blocks (ioctl + poll): its own scope so it shows in Insights
+		SCOPED_NAMED_EVENT(UpdateAndroidGPUStats, FColor::Green);
+		UpdateGPUStats();
+		RecordGPUCounterCsvStats();
+	}
 
 	if (GAndroidCPUStatsUpdateRate <= 0.0f)
 	{
@@ -474,7 +480,6 @@ void FAndroidStats::UpdateAndroidStats()
 			}
 		}
 
-		UpdateGPUStats();
 		GIsStatTaskActive = false;
 	}, UE::Tasks::ETaskPriority::BackgroundLow);
 #endif
@@ -510,6 +515,15 @@ static void InitGPUStats()
 		return;
 	}
 
+	// libGPUCounters reads Mali hardware counters only. Skip it on GPUs that report another vendor (if the family is unknown,
+	// the library itself still only enables when it finds a Mali kernel device).
+	const FString GPUFamily = FAndroidMisc::GetGPUFamily();
+	if (!GPUFamily.IsEmpty() && !GPUFamily.Contains(TEXT("Mali"), ESearchCase::IgnoreCase))
+	{
+		UE_LOGF(LogAndroidStats, Log, "HWCPipe: GPU '%ls' is not Mali, Mali counters disabled", *GPUFamily);
+		return;
+	}
+
 	libGPUCountersInit(GPUStatsLogCallback);
 }
 
@@ -523,8 +537,69 @@ static void LogGPUStats()
 	libGPUCountersLog();
 }
 
+static int32 GAndroidHWCPipeCsvStats = 1;
+static FAutoConsoleVariableRef CVarAndroidHWCPipeCsvStats(
+	TEXT("Android.HWCPipeCsvStats"),
+	GAndroidHWCPipeCsvStats,
+	TEXT("Record the libGPUCounters Mali counter set into the CSV profiler (category MaliGPU, stat names = hwcpipe counter ids), ")
+	TEXT("one value per counter per frame: the GPU work that completed since the previous frame's sample, so it trails the CPU ")
+	TEXT("frame by the GPU latency. Reads the totals libGPUCountersUpdate sampled this frame; no extra sample. (Default: 1)"));
+
+CSV_DEFINE_CATEGORY(MaliGPU, true);
+
+static void RecordGPUCounterCsvStats()
+{
+#if CSV_PROFILER_STATS
+	static TArray<FName> Names;
+	static TArray<double> Previous;
+	static TArray<double> Current;
+	static bool bHaveBaseline = false;   // Previous holds a valid sample from the frame before this one
+	if (!GAndroidHWCPipeStatsEnabled || !GAndroidHWCPipeCsvStats || !FCsvProfiler::Get()->IsCapturing()
+		|| !FCsvProfiler::Get()->IsCategoryEnabled(CSV_CATEGORY_INDEX(MaliGPU)))
+	{
+		// The library totals keep accumulating while we are not recording; take a fresh baseline when recording resumes
+		bHaveBaseline = false;
+		return;
+	}
+	if (Names.Num() == 0)
+	{
+		const int32 Count = libGPUCountersGetCounterCount();
+		if (Count <= 0)
+		{
+			return;
+		}
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			Names.Add(FName(UTF8_TO_TCHAR(libGPUCountersGetCounterName(Index))));
+		}
+		Previous.SetNumZeroed(Count);
+		Current.SetNumZeroed(Count);
+	}
+	if (!bHaveBaseline)
+	{
+		// First frame of a capture (or after a failed sample): only establish the baseline, record nothing
+		bHaveBaseline = libGPUCountersGetTotals(Previous.GetData(), Previous.Num()) == Previous.Num();
+		return;
+	}
+	if (libGPUCountersGetTotals(Current.GetData(), Current.Num()) != Current.Num())
+	{
+		// A failed update leaves Previous a frame old; take a new baseline rather than record two frames as one
+		bHaveBaseline = false;
+		return;
+	}
+	// Accumulate: while paused, LaunchAndroid calls UpdateAndroidStats every 0.1 s without advancing the CSV frame; these
+	// deltas add up into that frame (the first record in a frame acts as Set)
+	for (int32 Index = 0; Index < Names.Num(); ++Index)
+	{
+		FCsvProfiler::RecordCustomStat(Names[Index], CSV_CATEGORY_INDEX(MaliGPU), (float)(Current[Index] - Previous[Index]), ECsvCustomStatOp::Accumulate);
+	}
+	Swap(Previous, Current);
+#endif
+}
+
 #else
 static void InitGPUStats() {}
 static void UpdateGPUStats() {}
 static void LogGPUStats() {}
+static void RecordGPUCounterCsvStats() {}
 #endif

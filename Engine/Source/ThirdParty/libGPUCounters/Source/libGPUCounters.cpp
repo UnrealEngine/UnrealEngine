@@ -5,12 +5,49 @@
 #include "hwcpipe/gpu.hpp"
 #include "hwcpipe/sampler.hpp"
 
+#include <algorithm>
+#include <mutex>
+#include <vector>
+
 static libGPUCountersLogCallback GHWCPipe_LogCallback = nullptr;
 static hwcpipe::counter_database* GHWCPipe_CounterDatabase = nullptr;
 static hwcpipe::gpu* GHWCPipe_Gpu = nullptr;
 static hwcpipe::sampler<>* GHWCPipe_Sampler = nullptr;
 static int64_t GHWCPipe_LastFramePrimitiveCounts[3] = { -1, -1, -1 };	// size 3 assumed in code
 static double GHWCPipe_LastSampleDurationMicroSeconds = 0.0;
+
+// Raw counters only (cycles, counts, bytes): their per-sample deltas add up, unlike the derived rates and utilisations.
+// (Derived counters in this list are sums or constant scales. MaliTexIssueCy is left out: on G620/G720/G625/G725 hwcpipe
+// derives it as a utilisation percentage (MaliTexIssueCy_v1); elsewhere it equals MaliTexFiltIssueCy, which is listed.)
+// Each entry keeps the enum name: hwcpipe's counter_metadata::name is a display string ("Fragment active cycles").
+#define WANT(Counter) { Counter, #Counter }
+static const struct FWantedCounter
+{
+	hwcpipe_counter Id;
+	const char* Name;
+} GHWCPipe_WantedCounters[] = {
+	WANT(MaliGPUActiveCy), WANT(MaliFragQueueActiveCy), WANT(MaliNonFragQueueActiveCy), WANT(MaliTilerActiveCy),
+	WANT(MaliFragQueueJob), WANT(MaliNonFragQueueJob), WANT(MaliCoreActiveCy), WANT(MaliFragActiveCy), WANT(MaliNonFragActiveCy),
+	WANT(MaliGeomTotalPrim), WANT(MaliGeomVisiblePrim), WANT(MaliGeomTotalCullPrim), WANT(MaliGeomFaceXYPlaneCullPrim),
+	WANT(MaliGeomZPlaneCullPrim), WANT(MaliGeomSampleCullPrim), WANT(MaliGeomFaceCullPrim),
+	WANT(MaliFragRastPrim), WANT(MaliFragRastQd), WANT(MaliFragRastPartQd), WANT(MaliFragWarp), WANT(MaliFragThread),
+	WANT(MaliFragEZSTestQd), WANT(MaliFragEZSKillQd), WANT(MaliFragLZSTestQd), WANT(MaliFragLZSKillQd), WANT(MaliFragFPKKillQd),
+	WANT(MaliFragTileKill),
+	WANT(MaliNonFragWarp), WANT(MaliNonFragThread), WANT(MaliEngInstr), WANT(MaliEngArithInstr), WANT(MaliEngFMAInstr),
+	WANT(MaliLSIssueCy), WANT(MaliTexFiltIssueCy), WANT(MaliTexSample), WANT(MaliVarInstr), WANT(MaliVarIssueCy),
+	WANT(MaliExtBusRdBy), WANT(MaliExtBusWrBy), WANT(MaliSCBusTileWrBy), WANT(MaliSCBusLSL2RdBy), WANT(MaliSCBusTexL2RdBy),
+	WANT(MaliSCBusLSExtRdBy), WANT(MaliSCBusTexExtRdBy), WANT(MaliL2CacheRd), WANT(MaliL2CacheWr),
+};
+#undef WANT
+static std::vector<hwcpipe_counter> GHWCPipe_Counters;	// the wanted counters this GPU supports, in order
+static std::vector<const char*> GHWCPipe_CounterNames;	// their enum names, same order
+static std::vector<double> GHWCPipe_Totals;
+// Every sample_now() caller adds its deltas to the totals, so per-frame primitives are the total's change since the
+// previous libGPUCountersUpdate, however many samples were taken in between
+static int32_t GHWCPipe_TotalPrimIndex = -1;			// MaliGeomTotalPrim in GHWCPipe_Counters
+static double GHWCPipe_TotalPrimAtLastUpdate = 0.0;
+static bool GHWCPipe_LastUpdateOk = false;				// the last libGPUCountersUpdate sampled successfully
+static std::mutex GHWCPipe_Mutex;					// sample_now() and the totals are shared by every caller
 
 static void __attribute__((format(printf, 2, 3))) LogMessage(libGPUCountersLogLevel Level, const char* Format, ...)
 {
@@ -117,9 +154,22 @@ extern "C" void LIBGPUCOUNTERS_API libGPUCountersInit(libGPUCountersLogCallback 
 			}
 		}
 
-		// setup a config to only add the counter we're interested in
+		// setup a config with the counter set; the sampler is only enabled if it includes MaliGeomTotalPrim, which the
+		// per-frame primitive history needs
 		static hwcpipe::sampler_config SamplerConfig(HWCPipe_Gpu);
-		if (SamplerConfig.add_counter(MaliGeomTotalPrim))
+		for (const FWantedCounter& Wanted : GHWCPipe_WantedCounters)
+		{
+			if (!SamplerConfig.add_counter(Wanted.Id))
+			{
+				GHWCPipe_Counters.push_back(Wanted.Id);
+				GHWCPipe_CounterNames.push_back(Wanted.Name);
+			}
+		}
+		GHWCPipe_Totals.assign(GHWCPipe_Counters.size(), 0.0);
+		UE_LOG("HWCPipe: counter set: %d of %d supported", (int)GHWCPipe_Counters.size(), (int)(sizeof(GHWCPipe_WantedCounters) / sizeof(GHWCPipe_WantedCounters[0])));
+		const auto TotalPrim = std::find(GHWCPipe_Counters.begin(), GHWCPipe_Counters.end(), MaliGeomTotalPrim);
+		GHWCPipe_TotalPrimIndex = TotalPrim != GHWCPipe_Counters.end() ? (int32_t)(TotalPrim - GHWCPipe_Counters.begin()) : -1;
+		if (GHWCPipe_TotalPrimIndex < 0)
 		{
 			UE_ERROR("HWCPipe: Failed to add counter [%d] that supposedly supported", (int)MaliGeomTotalPrim);
 		}
@@ -145,23 +195,37 @@ extern "C" void LIBGPUCOUNTERS_API libGPUCountersInit(libGPUCountersLogCallback 
 	}
 }
 
+// Caller holds GHWCPipe_Mutex. Adds the last sample's deltas to the running totals.
+static void AccumulateLastSample()
+{
+	hwcpipe::counter_sample Sample;
+	for (size_t Index = 0; Index < GHWCPipe_Counters.size(); ++Index)
+	{
+		if (!GHWCPipe_Sampler->get_counter_value(GHWCPipe_Counters[Index], Sample))
+		{
+			GHWCPipe_Totals[Index] += GetSampleValue<double>(Sample);
+		}
+	}
+}
+
 extern "C" void LIBGPUCOUNTERS_API libGPUCountersUpdate()
 {
 	if (!GHWCPipe_Sampler)
 	{
 		return;
 	}
+	std::lock_guard<std::mutex> Lock(GHWCPipe_Mutex);
 
 	const std::chrono::time_point<std::chrono::steady_clock> StartSampleTime = std::chrono::steady_clock::now();
 
 	int64_t TotalPrimitives = -1;	// -1 means sampling failed
-	if (!GHWCPipe_Sampler->sample_now())
+	GHWCPipe_LastUpdateOk = !GHWCPipe_Sampler->sample_now();
+	if (GHWCPipe_LastUpdateOk)
 	{
-		hwcpipe::counter_sample Sample;
-		if (!GHWCPipe_Sampler->get_counter_value(MaliGeomTotalPrim, Sample))
-		{
-			TotalPrimitives = GetSampleValue<int64_t>(Sample);
-		}
+		AccumulateLastSample();
+		const double Total = GHWCPipe_Totals[GHWCPipe_TotalPrimIndex];
+		TotalPrimitives = (int64_t)(Total - GHWCPipe_TotalPrimAtLastUpdate);
+		GHWCPipe_TotalPrimAtLastUpdate = Total;
 	}
 
 	GHWCPipe_LastFramePrimitiveCounts[2] = GHWCPipe_LastFramePrimitiveCounts[1];
@@ -181,11 +245,13 @@ extern "C" void LIBGPUCOUNTERS_API libGPUCountersLog()
 		return;
 	}
 
+	std::lock_guard<std::mutex> Lock(GHWCPipe_Mutex);
 	if (GHWCPipe_Sampler->sample_now())
 	{
 		UE_LOG("HWCPipe: sampling failed");
 		return;
 	}
+	AccumulateLastSample();
 
 	UE_LOG("HWCPipe: listing all supported counters");
 	hwcpipe::counter_sample Sample;
@@ -200,15 +266,46 @@ extern "C" void LIBGPUCOUNTERS_API libGPUCountersLog()
 	}
 	UE_LOG("HWCPipe: list complete");
 
-	int64_t TotalPrimitives = -1;
-	if (!GHWCPipe_Sampler->get_counter_value(MaliGeomTotalPrim, Sample))
-	{
-		TotalPrimitives = GetSampleValue<int64_t>(Sample);
-	}
-	UE_LOG("HWCPipe: primitive counts [%ld] %lld %lld %lld",
-		TotalPrimitives,
+	// Primitives since the last update (this call's sample included), then the last three frames
+	const int64_t PrimitivesSinceUpdate = (int64_t)(GHWCPipe_Totals[GHWCPipe_TotalPrimIndex] - GHWCPipe_TotalPrimAtLastUpdate);
+	UE_LOG("HWCPipe: primitive counts [%lld] %lld %lld %lld",
+		(long long)PrimitivesSinceUpdate,
 		(long long)GHWCPipe_LastFramePrimitiveCounts[0],
 		(long long)GHWCPipe_LastFramePrimitiveCounts[1],
 		(long long)GHWCPipe_LastFramePrimitiveCounts[2]);
 	UE_LOG("HWCPipe: primitive sample duration: %.1f micro seconds", (float)GHWCPipe_LastSampleDurationMicroSeconds);
+}
+
+extern "C" int32_t LIBGPUCOUNTERS_API libGPUCountersGetCounterCount()
+{
+	return GHWCPipe_Sampler ? (int32_t)GHWCPipe_Counters.size() : 0;
+}
+
+extern "C" const char* LIBGPUCOUNTERS_API libGPUCountersGetCounterName(int32_t Index)
+{
+	if (!GHWCPipe_Sampler || Index < 0 || Index >= (int32_t)GHWCPipe_Counters.size())
+	{
+		return "";
+	}
+	return GHWCPipe_CounterNames[Index];
+}
+
+extern "C" int32_t LIBGPUCOUNTERS_API libGPUCountersGetTotals(double* OutTotals, int32_t MaxValues)
+{
+	if (!GHWCPipe_Sampler || !OutTotals || MaxValues < 0)
+	{
+		return -1;
+	}
+	// No sample here: libGPUCountersUpdate already did the frame's blocking HWC dump and accumulated it
+	std::lock_guard<std::mutex> Lock(GHWCPipe_Mutex);
+	if (!GHWCPipe_LastUpdateOk)
+	{
+		return -1;
+	}
+	const int32_t Count = std::min<int32_t>(MaxValues, (int32_t)GHWCPipe_Totals.size());
+	for (int32_t Index = 0; Index < Count; ++Index)
+	{
+		OutTotals[Index] = GHWCPipe_Totals[Index];
+	}
+	return Count;
 }
