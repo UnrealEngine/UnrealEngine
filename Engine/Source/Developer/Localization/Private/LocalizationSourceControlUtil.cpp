@@ -346,6 +346,34 @@ bool FLocalizationSCC::IsReady(FText& OutError) const
 	return true;
 }
 
+bool FLocalizationSCC::IsRevisionNewer(const FString& InRevision, const FString& InOtherRevision, bool& bOutIsNewer, FText& OutError) const
+{
+	checkf(IsInGameThread(), TEXT("FLocalizationSCC::IsRevisionNewer must be called on the game-thread"));
+
+	bOutIsNewer = false;
+
+	if (!IsReady(OutError))
+	{
+		return false;
+	}
+
+	ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
+
+	TSharedRef<FCompareRevisions> CompareRevisionsOperation = ISourceControlOperation::Create<FCompareRevisions>();
+	CompareRevisionsOperation->SetRevisions(InRevision, InOtherRevision);
+	if (SourceControlProvider.Execute(CompareRevisionsOperation) != ECommandResult::Succeeded)
+	{
+		const TArray<FText>& ErrorMessages = CompareRevisionsOperation->GetResultInfo().ErrorMessages;
+		OutError = ErrorMessages.Num() > 0
+			? ErrorMessages.Last()
+			: FText::Format(LOCTEXT("CompareRevisionsFailed", "Failed to compare revisions '{0}' and '{1}' with revision control provider '{2}'."), FText::FromString(InRevision), FText::FromString(InOtherRevision), FText::FromName(SourceControlProvider.GetName()));
+		return false;
+	}
+
+	bOutIsNewer = CompareRevisionsOperation->GetOrder() == FCompareRevisions::EOrder::Newer;
+	return true;
+}
+
 bool FLocalizationSCC::RevertFile(const FString& InFile, FText& OutError)
 {
 	checkf(IsInGameThread(), TEXT("FLocalizationSCC::RevertFile must be called on the game-thread"));

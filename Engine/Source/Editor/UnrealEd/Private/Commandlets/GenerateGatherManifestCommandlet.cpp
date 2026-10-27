@@ -49,6 +49,10 @@ namespace GenerateManifestHelper
 
 	/** Format version of the localization info file; bump it when making a change that readers of an older version can't handle */
 	constexpr int32 LocInfoFormatVersion = 1;
+
+	/** Fields of the localization info file */
+	constexpr const TCHAR* LocInfoFormatVersionField = TEXT("FormatVersion");
+	constexpr const TCHAR* LocInfoRevisionField = TEXT("Revision");
 } // namespace GenerateManifestHelper
 
 namespace GeneratePreviewManifestHelper
@@ -250,19 +254,23 @@ int32 UGenerateGatherManifestCommandlet::Main( const FString& Params )
 	// so that a later gather knows what has changed since
 	// This goes in a small file next to the manifest rather than in the manifest itself, so that recording a new revision doesn't rewrite
 	// a potentially large manifest
-	// Note: Preview runs don't record it, as they don't use revision control and their manifests are temporary
-	const FString* WorkspaceRevision = ParamVals.Find(WorkspaceRevisionParam);
-	if (WorkspaceRevision && !WorkspaceRevision->IsEmpty() && !bRunningInPreview)
+	// A full gather replaces the manifest whatever was gathered before, so it replaces the recorded revision whatever it was too: with the
+	// workspace revision when it's given, otherwise by clearing it, as the manifest no longer matches it
+	// Note: Preview runs leave it untouched, as they don't use revision control and their manifests are temporary
+	const FString WorkspaceRevision = ParamVals.FindRef(WorkspaceRevisionParam);
+	const FString LocInfoPath = FPaths::ConvertRelativePathToFull(DestinationPath) / (FPaths::GetBaseFilename(ManifestName) + GenerateManifestHelper::GetLocInfoFileExtension());
+	if (!bRunningInPreview && (!WorkspaceRevision.IsEmpty() || FPaths::FileExists(LocInfoPath)))
 	{
-		const FString LocInfoName = FPaths::GetBaseFilename(ManifestName) + GenerateManifestHelper::GetLocInfoFileExtension();
-		const FString LocInfoPath = FPaths::ConvertRelativePathToFull(DestinationPath) / LocInfoName;
 		const bool bSavedLocInfo = UE::Localization::FileUtil::WriteFileIfModified(LocInfoPath,
-			[WorkspaceRevision](const FString& Filename)
+			[&WorkspaceRevision](const FString& Filename)
 			{
 				UE::Json::FDocument LocInfoDocument(rapidjson::kObjectType);
 				UE::Json::FAllocator& Allocator = LocInfoDocument.GetAllocator();
-				LocInfoDocument.AddMember(UE::Json::MakeStringRef(TEXT("FormatVersion")), UE::Json::FValue(GenerateManifestHelper::LocInfoFormatVersion), Allocator);
-				LocInfoDocument.AddMember(UE::Json::MakeStringRef(TEXT("Revision")), UE::Json::MakeStringValue(*WorkspaceRevision, Allocator), Allocator);
+				LocInfoDocument.AddMember(UE::Json::MakeStringRef(GenerateManifestHelper::LocInfoFormatVersionField), UE::Json::FValue(GenerateManifestHelper::LocInfoFormatVersion), Allocator);
+				if (!WorkspaceRevision.IsEmpty())
+				{
+					LocInfoDocument.AddMember(UE::Json::MakeStringRef(GenerateManifestHelper::LocInfoRevisionField), UE::Json::MakeStringValue(WorkspaceRevision, Allocator), Allocator);
+				}
 				return FFileHelper::SaveStringToFile(UE::Json::WritePretty(LocInfoDocument), *Filename, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 			}, &UE::Localization::FileUtil::TextHash, GatherManifestHelper->GetLocFileNotifies());
 

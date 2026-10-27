@@ -51,7 +51,7 @@ const FString UGatherTextCommandlet::UsageText
 	TEXT("    DisableSCCSubmit\t Prevents the commandlet from submitting checked out files in revision control that have been edited.\r\n")
 	TEXT("    GatherType\t Only performs a gather on the specified type of file (currently only works in preview mode). Source only runs commandlets that gather source files. Asset only runs commandlets that gather asset files. All runs commandlets that gather both source and asset files. Leaving this param out implies a gather type of All.")
 	TEXT("Metadata only runs commandlets that gather metadata files. All runs commandlets that gather both source and asset files. Leaving this param out implies a gather type of All.\r\n")
-	TEXT("    WorkspaceRevision\t The revision control revision that the whole workspace is synced to (eg, a Perforce changelist number), recorded next to each manifest as its gather revision. Only pass it when it's known for sure. Leaving this param out leaves the recorded gather revisions untouched.\r\n")
+	TEXT("    WorkspaceRevision\t The revision control revision that the whole workspace is synced to (eg, a Perforce changelist number). Only pass it when it's known for sure. The steps that record a gather revision next to their manifest record this one; leaving this param out makes them clear the one they recorded, as their manifest no longer matches it.\r\n")
 	);
 
 
@@ -186,7 +186,7 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 		else
 		{
 			ParamVals.Remove(UGatherTextCommandletBase::WorkspaceRevisionParam);
-			UE_LOGFMT(LogGatherTextCommandlet, Display, "The workspace revision is unknown (no -WorkspaceRevision); the recorded gather revisions will be kept.",
+			UE_LOGFMT(LogGatherTextCommandlet, Display, "The workspace revision is unknown (no -WorkspaceRevision); the steps that record a gather revision will clear it.",
 				("id", GatherTextCommandlet::LocalizationLogIdentifier)
 			);
 		}

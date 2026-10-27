@@ -45,6 +45,12 @@ public:
 	/** Check whether SCC is ready to be used; this cannot be called during a parallel tasks block */
 	UE_API bool IsReady(FText& OutError) const;
 
+	/**
+	 * Attempt to compare two revisions (opaque strings, eg, Perforce changelist numbers) to know whether the first one is newer than the other one.
+	 * @return True if the comparison succeeded, or false if it failed (eg, a revision isn't valid, or the SCC provider doesn't support comparing revisions).
+	 */
+	UE_API bool IsRevisionNewer(const FString& InRevision, const FString& InOtherRevision, bool& bOutIsNewer, FText& OutError) const;
+
 private:
 	/** Set of files that were checked-out from SCC via CheckOutFile */
 	TSet<FString> CheckedOutFiles;
