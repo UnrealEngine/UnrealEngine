@@ -153,7 +153,7 @@ void SGeneratorSourceParameterMenu::OnCollectAllActions(FGraphActionListBuilderB
 			// what the registry would have produced.
 			FName Namespace;
 			FName LeafName;
-			Audio::FParameterPath::SplitName(Entry.Info.ParameterName, Namespace, LeafName);
+			::Audio::FParameterPath::SplitName(Entry.Info.ParameterName, Namespace, LeafName);
 
 			FString CategoryPath;
 			if (!Namespace.IsNone())

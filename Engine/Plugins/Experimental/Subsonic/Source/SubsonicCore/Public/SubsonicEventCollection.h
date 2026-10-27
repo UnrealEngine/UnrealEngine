@@ -479,7 +479,7 @@ namespace UE::Subsonic::Core
 		// Create a collection definition with a valid transient Id for tracking
 		// within the Subsonic System. Used to create and register definitions
 		// outside of UObject reflection.
-		static FSubsonicEventCollectionDefinition Create(FName Name, TMap<FName, FSubsonicEvent> InEvents, Audio::FDeviceId DeviceId);
+		static FSubsonicEventCollectionDefinition Create(FName Name, TMap<FName, FSubsonicEvent> InEvents, ::Audio::FDeviceId DeviceId);
 
 #if WITH_EDITOR
 		// Adds action to event with handle if it exists. If insert index set to less than 0 (default), adds to end of collection array.
@@ -623,7 +623,7 @@ namespace UE::Subsonic::Core
 		UE_API void IterateReferencedCollections(TFunctionRef<void(const FSubsonicEventCollectionDefinition&)> Func) const;
 
 		// Register's the given collection with the SubsonicEventRegistry.
-		UE_INTERNAL UE_API void Register(const Core::FCollectionHandle& InHandle, Audio::FDeviceId InDeviceId);
+		UE_INTERNAL UE_API void Register(const Core::FCollectionHandle& InHandle, ::Audio::FDeviceId InDeviceId);
 
 #if WITH_EDITOR
 		// Removes action at given handle and returns if successful.
@@ -667,7 +667,7 @@ namespace UE::Subsonic::Core
 		uint32 CollectionId = INDEX_NONE;
 
 		// Device associated with the given event collection
-		Audio::FDeviceId DeviceId = INDEX_NONE;
+		::Audio::FDeviceId DeviceId = INDEX_NONE;
 
 		UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "References", meta = (AllowPrivateAccess))
 		TArray<TScriptInterface<Core::ISubsonicEventCollectionCore>> CollectionReferences;

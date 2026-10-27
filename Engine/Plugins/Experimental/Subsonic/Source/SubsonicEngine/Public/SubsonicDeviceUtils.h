@@ -13,7 +13,7 @@ namespace UE::Subsonic
 	// executor-scoped and globally scoped alike. Whole-device and indiscriminate: it has no notion of
 	// which executor asked, so a caller sharing the device takes the state of everything else on it
 	// with it. Only safe from a caller that holds the device exclusively.
-	UE_INTERNAL UE_API void ResetDeviceSubscriberState(Audio::FDeviceId DeviceId);
+	UE_INTERNAL UE_API void ResetDeviceSubscriberState(::Audio::FDeviceId DeviceId);
 
 	// Utility to find an audio device subsystem from an executor scope key. Free function here
 	// in SubsonicEngine to keep SubsonicCore free of AudioDevice dependencies.

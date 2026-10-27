@@ -111,7 +111,7 @@ namespace UE::Subsonic
 		UE_API bool ClearParameter(FName ParameterName);
 
 		// Creates a transient executor that is bound to the given collection.
-		UE_API static USubsonicEventCollectionExecutor* Create(UObject& Parent, FName Name, const USubsonicEventCollection& InCollection, Audio::FDeviceId DeviceId);
+		UE_API static USubsonicEventCollectionExecutor* Create(UObject& Parent, FName Name, const USubsonicEventCollection& InCollection, ::Audio::FDeviceId DeviceId);
 
 		// Executes an event with the given name if it exists.
 		// Returns true if event was found and executed, false otherwise.

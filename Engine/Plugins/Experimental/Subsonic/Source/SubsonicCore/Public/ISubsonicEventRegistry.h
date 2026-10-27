@@ -36,8 +36,8 @@ namespace UE::Subsonic::Core
 		UE_API static void Initialize(TUniquePtr<ISubsonicEventRegistry>&& InRegistry);
 		UE_API static void Deinitialize();
 
-		virtual void OnCollectionRegistered(const FCollectionHandle& InHandle, Audio::FDeviceId DeviceId) = 0;
-		virtual void OnCollectionUnregistered(const FCollectionHandle& InHandle, Audio::FDeviceId DeviceId) = 0;
+		virtual void OnCollectionRegistered(const FCollectionHandle& InHandle, ::Audio::FDeviceId DeviceId) = 0;
+		virtual void OnCollectionUnregistered(const FCollectionHandle& InHandle, ::Audio::FDeviceId DeviceId) = 0;
 
 		virtual void OnExecutorRegistered(const FSubsonicExecutor& InExecutor) = 0;
 		virtual void OnExecutorUnregistered(const FSubsonicExecutor& InExecutor) = 0;

@@ -128,7 +128,7 @@ namespace UE::Subsonic::Editor
 			}
 		};
 
-		Audio::FDeviceId GetPreviewDeviceId()
+		::Audio::FDeviceId GetPreviewDeviceId()
 		{
 			if (FAudioDeviceManager* DeviceManager = GEngine->GetAudioDeviceManager())
 			{
@@ -4355,7 +4355,7 @@ namespace UE::Subsonic::Editor
 			return SubmixAnalyzerRack;
 		}
 
-		const Audio::FDeviceId PreviewDeviceId = GetOrCreatePreviewScene()->GetAudioDeviceId();
+		const ::Audio::FDeviceId PreviewDeviceId = GetOrCreatePreviewScene()->GetAudioDeviceId();
 		if (PreviewDeviceId == INDEX_NONE)
 		{
 			return nullptr;

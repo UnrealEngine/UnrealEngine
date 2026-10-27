@@ -50,7 +50,7 @@ namespace UE::Subsonic
 
 		// Game thread (called from subscriber Tick): flush pending commands into a single
 		// AudioRenderThreadCommand lambda on the mixer device.
-		UE_INTERNAL void Tick(Audio::FMixerDevice& MixerDevice);
+		UE_INTERNAL void Tick(::Audio::FMixerDevice& MixerDevice);
 
 	private:
 		FCriticalSection CommandLock;

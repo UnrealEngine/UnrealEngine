@@ -181,7 +181,7 @@ namespace UE::Subsonic::Editor::Test
 
 		TEST_METHOD(ClipRuleAtPlusTwelveDecibels)
 		{
-			const float PlusTwelveDecibels = Audio::ConvertToLinear(12.0f);
+			const float PlusTwelveDecibels = ::Audio::ConvertToLinear(12.0f);
 
 			// +12 dB is a gain of about 3.98, so full scale is reached between 0.25 and 0.26.
 			ASSERT_THAT(IsFalse(IsWaveformBinClipped(0.25f, -0.25f, PlusTwelveDecibels)));

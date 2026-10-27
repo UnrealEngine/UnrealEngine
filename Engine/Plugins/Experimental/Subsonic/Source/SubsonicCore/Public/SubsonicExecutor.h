@@ -75,7 +75,7 @@ namespace UE::Subsonic::Core
 		};
 		using FCollectionAccessorPtr = TUniquePtr<ICollectionAccessor>;
 
-		UE_API static TSharedRef<FSubsonicExecutor> Create(Audio::FDeviceId InDeviceId, FCollectionAccessorPtr&& CollectionPtr, UObject* Parent);
+		UE_API static TSharedRef<FSubsonicExecutor> Create(::Audio::FDeviceId InDeviceId, FCollectionAccessorPtr&& CollectionPtr, UObject* Parent);
 
 		UE_API bool ExecuteEvent(FName EventName, const FSubsonicParameterStore& InParameters) const;
 
@@ -85,7 +85,7 @@ namespace UE::Subsonic::Core
 
 		UE_API const FSubsonicEventCollectionDefinition* GetCollection() const;
 		UE_API FCollectionHandle GetCollectionHandle() const;
-		UE_API Audio::FDeviceId GetDeviceId() const;
+		UE_API ::Audio::FDeviceId GetDeviceId() const;
 		UE_API uint32 GetId() const;
 
 		UE_API bool IsValid() const;
@@ -111,7 +111,7 @@ namespace UE::Subsonic::Core
 
 		FCollectionAccessorPtr CollectionAccessor;
 
-		Audio::FDeviceId DeviceId;
+		::Audio::FDeviceId DeviceId;
 
 		uint32 ExecutorId = GetInvalidId();
 
@@ -142,7 +142,7 @@ namespace UE::Subsonic::Core
 	struct FExecutorScopeKey
 	{
 		uint32 ExecutorId = FSubsonicExecutor::GetInvalidId();
-		Audio::FDeviceId DeviceId = INDEX_NONE;
+		::Audio::FDeviceId DeviceId = INDEX_NONE;
 
 #if !NO_LOGGING
 		FCollectionHandle CollectionHandle;

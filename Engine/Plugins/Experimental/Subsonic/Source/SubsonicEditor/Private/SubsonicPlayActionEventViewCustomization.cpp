@@ -113,8 +113,8 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 
 		if (Spec.Scale == EKnobScale::Decibels)
 		{
-			const float Linear = FMath::Lerp(Audio::ConvertToLinear(Spec.MinValue), Audio::ConvertToLinear(Spec.MaxValue), Position);
-			return FMath::Clamp(Audio::ConvertToDecibels(Linear), Spec.MinValue, Spec.MaxValue);
+			const float Linear = FMath::Lerp(::Audio::ConvertToLinear(Spec.MinValue), ::Audio::ConvertToLinear(Spec.MaxValue), Position);
+			return FMath::Clamp(::Audio::ConvertToDecibels(Linear), Spec.MinValue, Spec.MaxValue);
 		}
 
 		if (Spec.Scale == EKnobScale::Frequency)
@@ -423,7 +423,7 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 		float Position = 0.0f;
 		if (Spec.Scale == EKnobScale::Decibels)
 		{
-			Position = FMath::GetRangePct(Audio::ConvertToLinear(Spec.MinValue), Audio::ConvertToLinear(Spec.MaxValue), Audio::ConvertToLinear(ClampedValue));
+			Position = FMath::GetRangePct(::Audio::ConvertToLinear(Spec.MinValue), ::Audio::ConvertToLinear(Spec.MaxValue), ::Audio::ConvertToLinear(ClampedValue));
 		}
 		else if (Spec.Scale == EKnobScale::Frequency)
 		{
@@ -442,7 +442,7 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 		if (Handle == EWaveformLaneHandle::Level)
 		{
 			const FKnobSpec Volume = GetKnobSpec(EKnob::Volume, 0.0f);
-			return FMath::Clamp(Audio::ConvertToDecibels(Value), Volume.MinValue, Volume.MaxValue);
+			return FMath::Clamp(::Audio::ConvertToDecibels(Value), Volume.MinValue, Volume.MaxValue);
 		}
 
 		return Handle == EWaveformLaneHandle::WindowEnd ? FMath::Max(0.0f, Value) : Value;
@@ -454,7 +454,7 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 		Envelope.EndSeconds = Parameters.StopTime > 0.0f ? Parameters.StopTime : -1.0f;
 		Envelope.FadeInSeconds = FMath::Max(0.0f, Parameters.AttackTime);
 		Envelope.FadeOutSeconds = FMath::Max(0.0f, Parameters.DecayTime);
-		Envelope.LevelLinear = Audio::ConvertToLinear(Parameters.Volume);
+		Envelope.LevelLinear = ::Audio::ConvertToLinear(Parameters.Volume);
 		Envelope.StartSeconds = FMath::Max(0.0f, Parameters.StartTime);
 		return Envelope;
 	}

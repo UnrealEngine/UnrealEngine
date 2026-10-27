@@ -41,7 +41,7 @@ namespace UE::Subsonic::Editor
 	class FSubsonicSubmixAnalyzerRack
 	{
 	public:
-		explicit FSubsonicSubmixAnalyzerRack(Audio::FDeviceId InAudioDeviceId);
+		explicit FSubsonicSubmixAnalyzerRack(::Audio::FDeviceId InAudioDeviceId);
 		~FSubsonicSubmixAnalyzerRack();
 
 		UE_NONCOPYABLE(FSubsonicSubmixAnalyzerRack)
@@ -58,7 +58,7 @@ namespace UE::Subsonic::Editor
 		// down, leaving the widget inert wherever it is still parented.
 		TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> InOwnerTab, const FSpawnTabArgs& InSpawnTabArgs);
 
-		void SetAudioDeviceId(Audio::FDeviceId InAudioDeviceId);
+		void SetAudioDeviceId(::Audio::FDeviceId InAudioDeviceId);
 		void SetMonitoredSubmix(USoundSubmix* InSoundSubmix);
 
 	private:
@@ -71,7 +71,7 @@ namespace UE::Subsonic::Editor
 		void StopMonitoring();
 
 		TSharedRef<AudioWidgets::FAudioAnalyzerRack> AnalyzerRack;
-		Audio::FDeviceId AudioDeviceId;
+		::Audio::FDeviceId AudioDeviceId;
 
 		// Wrapper around the rack's own widget, which is kept so its content can be dropped.
 		TWeakPtr<SBox> HostedContentBox;
@@ -88,7 +88,7 @@ namespace UE::Subsonic::Editor
 		// to reach the submix that was monitored at the time, and resolving it again by then depends on
 		// the asset and the device both still answering. A pin failure on this is the one case where the
 		// registration is provably gone with it.
-		Audio::FMixerSubmixWeakPtr RegisteredMixerSubmix;
+		::Audio::FMixerSubmixWeakPtr RegisteredMixerSubmix;
 
 		bool bIsProcessing = false;
 	};

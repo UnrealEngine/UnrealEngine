@@ -33,14 +33,14 @@ namespace UE::Subsonic
 	// Paired with its generator so stopping all sounds can still stop it.
 	struct FReleasedSource
 	{
-		TSharedPtr<Audio::IAudioMixerGeneratorSource> Source;
+		TSharedPtr<::Audio::IAudioMixerGeneratorSource> Source;
 		TSharedPtr<FSubsonicGenerator> Generator;
 	};
 
 	struct FInstanceSources
 	{
 		// Currently addressable generator source via handle
-		TSharedPtr<Audio::IAudioMixerGeneratorSource> ActiveSource;
+		TSharedPtr<::Audio::IAudioMixerGeneratorSource> ActiveSource;
 
 		// Sources no longer addressable from actions but actively playing.
 		TArray<FReleasedSource> ReleasedSources;
@@ -51,7 +51,7 @@ namespace UE::Subsonic
 
 		// Parameter transmitter paired with Generator via the MetaSound DataChannel router
 		// (matched by InstanceID). Null on the wave-only path; null when graph not ready.
-		TSharedPtr<Audio::IParameterTransmitter> Transmitter;
+		TSharedPtr<::Audio::IParameterTransmitter> Transmitter;
 
 		// Unique InstanceID assigned at generator creation, threaded into both
 		// CreateSoundGenerator's FSoundGeneratorInitParams::InstanceID and

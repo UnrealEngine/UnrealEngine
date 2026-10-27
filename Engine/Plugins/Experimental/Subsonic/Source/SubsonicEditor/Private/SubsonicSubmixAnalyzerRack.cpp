@@ -32,7 +32,7 @@ namespace UE::Subsonic::Editor
 			return MakeShared<AudioWidgets::FAudioAnalyzerRack>(Params);
 		}
 
-		const Audio::FMixerDevice* FindMixerDevice(Audio::FDeviceId AudioDeviceId)
+		const ::Audio::FMixerDevice* FindMixerDevice(::Audio::FDeviceId AudioDeviceId)
 		{
 			const FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get();
 			if (!DeviceManager)
@@ -50,11 +50,11 @@ namespace UE::Subsonic::Editor
 				return nullptr;
 			}
 
-			return static_cast<const Audio::FMixerDevice*>(AudioDevice);
+			return static_cast<const ::Audio::FMixerDevice*>(AudioDevice);
 		}
 	} // namespace SubmixAnalyzerRackPrivate
 
-	FSubsonicSubmixAnalyzerRack::FSubsonicSubmixAnalyzerRack(Audio::FDeviceId InAudioDeviceId)
+	FSubsonicSubmixAnalyzerRack::FSubsonicSubmixAnalyzerRack(::Audio::FDeviceId InAudioDeviceId)
 		: AnalyzerRack(SubmixAnalyzerRackPrivate::CreateAnalyzerRack())
 		, AudioDeviceId(InAudioDeviceId)
 	{
@@ -116,7 +116,7 @@ namespace UE::Subsonic::Editor
 		return ContentBox;
 	}
 
-	void FSubsonicSubmixAnalyzerRack::SetAudioDeviceId(Audio::FDeviceId InAudioDeviceId)
+	void FSubsonicSubmixAnalyzerRack::SetAudioDeviceId(::Audio::FDeviceId InAudioDeviceId)
 	{
 		if (AudioDeviceId == InAudioDeviceId)
 		{
@@ -148,13 +148,13 @@ namespace UE::Subsonic::Editor
 			return;
 		}
 
-		const Audio::FMixerDevice* MixerDevice = SubmixAnalyzerRackPrivate::FindMixerDevice(AudioDeviceId);
+		const ::Audio::FMixerDevice* MixerDevice = SubmixAnalyzerRackPrivate::FindMixerDevice(AudioDeviceId);
 		if (!MixerDevice)
 		{
 			return;
 		}
 
-		Audio::FMixerSubmixWeakPtr MixerSubmixWeakPtr = MixerDevice->GetSubmixInstance(SoundSubmix);
+		::Audio::FMixerSubmixWeakPtr MixerSubmixWeakPtr = MixerDevice->GetSubmixInstance(SoundSubmix);
 		if (!MixerSubmixWeakPtr.IsValid())
 		{
 			// A submix asset only gains an instance once its registration reaches the audio thread.
@@ -194,7 +194,7 @@ namespace UE::Subsonic::Editor
 			return;
 		}
 
-		const Audio::FAudioBusKey AudioBusKey(AudioBus->GetUniqueID());
+		const ::Audio::FAudioBusKey AudioBusKey(AudioBus->GetUniqueID());
 		const int32 AudioBusNumChannels = AudioBus->GetNumChannels();
 		const int32 NumOutputFrames = MixerDevice->GetNumOutputFrames();
 
@@ -203,7 +203,7 @@ namespace UE::Subsonic::Editor
 
 		FAudioThread::RunCommandOnAudioThread([AudioBusSubsystem, MixerSubmixWeakPtr, AudioBusKey, AudioBusNumChannels, NumOutputFrames]()
 		{
-			if (Audio::FMixerSubmixPtr MixerSubmix = MixerSubmixWeakPtr.Pin(); MixerSubmix.IsValid())
+			if (::Audio::FMixerSubmixPtr MixerSubmix = MixerSubmixWeakPtr.Pin(); MixerSubmix.IsValid())
 			{
 				MixerSubmix->RegisterAudioBus(AudioBusKey,
 					AudioBusSubsystem->AddPatchInputForAudioBus(AudioBusKey, NumOutputFrames, AudioBusNumChannels));
@@ -215,14 +215,14 @@ namespace UE::Subsonic::Editor
 	{
 		if (RegisteredAudioBusId.IsSet())
 		{
-			const Audio::FAudioBusKey AudioBusKey(RegisteredAudioBusId.GetValue());
-			const Audio::FMixerSubmixWeakPtr MixerSubmixWeakPtr = RegisteredMixerSubmix;
+			const ::Audio::FAudioBusKey AudioBusKey(RegisteredAudioBusId.GetValue());
+			const ::Audio::FMixerSubmixWeakPtr MixerSubmixWeakPtr = RegisteredMixerSubmix;
 			RegisteredAudioBusId.Reset();
 			RegisteredMixerSubmix.Reset();
 
 			FAudioThread::RunCommandOnAudioThread([MixerSubmixWeakPtr, AudioBusKey]()
 			{
-				if (Audio::FMixerSubmixPtr MixerSubmix = MixerSubmixWeakPtr.Pin(); MixerSubmix.IsValid())
+				if (::Audio::FMixerSubmixPtr MixerSubmix = MixerSubmixWeakPtr.Pin(); MixerSubmix.IsValid())
 				{
 					MixerSubmix->UnregisterAudioBus(AudioBusKey);
 				}

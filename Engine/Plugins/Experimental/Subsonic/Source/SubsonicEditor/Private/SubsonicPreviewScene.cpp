@@ -18,7 +18,7 @@ namespace UE::Subsonic::Editor
 {
 	namespace PreviewScenePrivate
 	{
-		bool HasForeignWorld(const FAudioDeviceManager& DeviceManager, Audio::FDeviceId DeviceId, const UWorld& PreviewWorld)
+		bool HasForeignWorld(const FAudioDeviceManager& DeviceManager, ::Audio::FDeviceId DeviceId, const UWorld& PreviewWorld)
 		{
 			for (const UWorld* RegisteredWorld : DeviceManager.GetWorldsUsingAudioDevice(DeviceId))
 			{
@@ -122,7 +122,7 @@ namespace UE::Subsonic::Editor
 		return AudioDevice.IsValid() ? AudioDevice.GetAudioDevice() : nullptr;
 	}
 
-	Audio::FDeviceId FSubsonicPreviewScene::GetAudioDeviceId() const
+	::Audio::FDeviceId FSubsonicPreviewScene::GetAudioDeviceId() const
 	{
 		return AudioDevice.IsValid() ? AudioDevice.GetDeviceID() : INDEX_NONE;
 	}

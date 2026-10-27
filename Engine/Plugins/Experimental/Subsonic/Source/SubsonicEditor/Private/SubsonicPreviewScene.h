@@ -52,7 +52,7 @@ namespace UE::Subsonic::Editor
 		//~ End FGCObject interface
 
 		FAudioDevice* GetAudioDevice() const;
-		Audio::FDeviceId GetAudioDeviceId() const;
+		::Audio::FDeviceId GetAudioDeviceId() const;
 		AActor* GetEmitterActor() const;
 
 		// Whether an audition is currently running against this scene.
