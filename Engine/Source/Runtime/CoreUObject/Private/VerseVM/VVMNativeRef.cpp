@@ -153,8 +153,13 @@ FOpResult VNativeRef::Call(FAllocationContext Context, VValue Argument, bool bSe
 		if (bSet && InternalIndex == INDEX_NONE)
 		{
 			// Inserting into a TMap may invalidate VNativeRefs to its elements.
+			// The map itself and its ancestors remain valid, so their epochs can be updated.
 			Context.BumpWriteEpoch();
 
+			for (VNativeRef* Parent = this; Parent; Parent = Parent->Base.Get().DynamicCast<VNativeRef>())
+			{
+				Parent->Epoch = Context.GetWriteEpoch();
+			}
 			AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&NativeValue, Key] { NativeValue.FindOrAdd(Key); });
 			if (Status != AutoRTFM::ETransactionStatus::Executing)
 			{

@@ -14,4 +14,6 @@ native_deeply_mutable<public><native> := class:
 
     var ArrayArray<public><native>:[][]int = array{}
     var MapArray<public><native>:[int][]int = map{}
+    var MapMap<public><native>:[int][int]int = map{}
+    var MapMapMap<public><native>:[int][int][int]int = map{}
     var StructStruct<public><native>:mutable_wrapper_struct = mutable_wrapper_struct{}

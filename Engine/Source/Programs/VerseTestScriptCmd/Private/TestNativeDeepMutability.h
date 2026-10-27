@@ -30,6 +30,8 @@ public:
 
     TPtr<TArray<TArray<int64>>> ArrayArray;
     TPtr<TMap<int64, TArray<int64>>> MapArray;
+    TPtr<TMap<int64, TMap<int64, int64>>> MapMap;
+    TPtr<TMap<int64, TMap<int64, TMap<int64, int64>>>> MapMapMap;
     TPtr<mutable_wrapper_struct> StructStruct;
 };
 }

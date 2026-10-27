@@ -137,3 +137,36 @@ assert:
     N.StructStruct.Struct.X = 5
     N.StructStruct.Struct = mutable_struct{X := 5}
     N.StructStruct = mutable_wrapper_struct{Struct := mutable_struct{X := 5}}
+
+assert:
+    Object := native_deeply_mutable{MapMap := map{1 => map{10 => 100}}}
+    set Object.MapMap[1][20] = 200
+    Object.MapMap[1].Length = 2
+    Object.MapMap[1][10] = 100
+    Object.MapMap[1][20] = 200
+
+verse_vm_only{
+assert_runtime_error("InvalidRef"):
+    Object := native_deeply_mutable{MapMap := map{1 => map{10 => 100}}}
+    set Object.MapMap[1][set Object.MapMap[2] = map{}; 20] = 200
+
+assert_runtime_error("InvalidRef"):
+    Object := native_deeply_mutable{MapMap := map{1 => map{10 => 100}}}
+    set Object.MapMap[1][set Object.MapMap[1][30] = 300; 20] = 200
+
+assert_runtime_error("InvalidRef"):
+    Object := native_deeply_mutable{MapMapMap := map{1 => map{10 => map{20 => 200}}}}
+    set Object.MapMapMap[1][set Object.MapMapMap[2] = map{}; 10][20] = 300
+
+assert_runtime_error("InvalidRef"):
+    Object := native_deeply_mutable{MapMapMap := map{1 => map{10 => map{20 => 200}}}}
+    set Object.MapMapMap[1][10][set Object.MapMapMap[2] = map{}; 20] = 300
+
+assert_runtime_error("InvalidRef"):
+    Object := native_deeply_mutable{MapMapMap := map{1 => map{10 => map{20 => 200}}}}
+    set Object.MapMapMap[1][10][set Object.MapMapMap[1][11] = map{}; 20] = 300
+
+assert_runtime_error("InvalidRef"):
+    Object := native_deeply_mutable{MapMapMap := map{1 => map{10 => map{20 => 200}}}}
+    set Object.MapMapMap[1][10][set Object.MapMapMap[1][10][30] = 300; 20] = 400
+}
