@@ -449,6 +449,9 @@ class UMaterialExpression : public UObject
 
 	/** Get a tooltip for the expression itself. */
 	ENGINE_API virtual void GetExpressionToolTip(TArray<FString>& OutToolTip);
+
+	/** A warning about the current CVar configuration to show on the expression's node in the material editor, empty if none */
+	ENGINE_API virtual FText GetConfigurationWarning() const;
 	/**
 	 *	Returns the amount of padding to use for the label.
 	 *

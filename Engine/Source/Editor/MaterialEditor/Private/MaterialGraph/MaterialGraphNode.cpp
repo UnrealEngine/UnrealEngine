@@ -806,6 +806,16 @@ void UMaterialGraphNode::JumpToDefinition() const
 	FSourceCodeNavigation::NavigateToClass(MaterialExpression->GetClass());
 }
 
+bool UMaterialGraphNode::ShowVisualWarning() const
+{
+	return MaterialExpression && !MaterialExpression->GetConfigurationWarning().IsEmpty();
+}
+
+FText UMaterialGraphNode::GetVisualWarningTooltipText() const
+{
+	return MaterialExpression ? MaterialExpression->GetConfigurationWarning() : FText::GetEmpty();
+}
+
 void UMaterialGraphNode::CreateInputPins()
 {
 	int32 InputIndex = 0;

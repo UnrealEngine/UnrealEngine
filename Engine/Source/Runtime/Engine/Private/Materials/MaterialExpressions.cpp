@@ -17,6 +17,7 @@
 #include "Materials/MaterialExpressionChannelMaskParameterColor.h"
 #include "UObject/UObjectAnnotation.h"
 #include "RenderUtils.h"
+#include "SceneManagement.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/Package.h"
 #include "SubstrateDefinitions.h"
@@ -2012,6 +2013,11 @@ bool UMaterialExpression::UsesRightGutter() const
 void UMaterialExpression::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("Expression"));
+}
+
+FText UMaterialExpression::GetConfigurationWarning() const
+{
+	return FText::GetEmpty();
 }
 
 FString UMaterialExpression::GetDescription() const
@@ -20334,6 +20340,70 @@ int32 UMaterialExpressionDistanceToNearestSurface::Compile(class FMaterialCompil
 void UMaterialExpressionDistanceToNearestSurface::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("DistanceToNearestSurface"));
+}
+
+// Why the global distance field may not be built for a material that samples it, or empty if it should be.  A simplified mirror of the
+// renderer's ShouldPrepareGlobalDistanceField taking into account CVars only, ignoring specifics of the platform and what's in the Scene
+// (no Scene is available here).
+static FText GetGlobalDistanceFieldConfigurationWarning()
+{
+	static const IConsoleVariable* CVarGlobalDistanceField = IConsoleManager::Get().FindConsoleVariable(TEXT("r.AOGlobalDistanceField"));
+	static const IConsoleVariable* CVarNecessityCheck = IConsoleManager::Get().FindConsoleVariable(TEXT("r.AOGlobalDistanceField.NecessityCheck"));
+	static const IConsoleVariable* CVarGIMethod = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DynamicGlobalIlluminationMethod"));
+	static const IConsoleVariable* CVarReflectionMethod = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ReflectionMethod"));
+	static const IConsoleVariable* CVarLumenHardwareRayTracing = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Lumen.HardwareRayTracing"));
+	static const IConsoleVariable* CVarDistanceFieldAO = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DistanceFieldAO"));
+	static const IConsoleVariable* CVarAOQuality = IConsoleManager::Get().FindConsoleVariable(TEXT("r.AOQuality"));
+	static const IConsoleVariable* CVarAOApplyToStaticIndirect = IConsoleManager::Get().FindConsoleVariable(TEXT("r.AOApplyToStaticIndirect"));
+
+	auto GetInt = [](const IConsoleVariable* CVar) { return CVar ? CVar->GetInt() : 0; };
+
+	if (!DoesProjectSupportDistanceFields())
+	{
+		return LOCTEXT("GlobalDistanceFieldNoProjectSupport", "Mesh distance fields are disabled for this project (r.GenerateMeshDistanceFields 0)");
+	}
+
+	if (GetInt(CVarGlobalDistanceField) == 0)
+	{
+		return LOCTEXT("GlobalDistanceFieldDisabled", "Global distance field is disabled (r.AOGlobalDistanceField 0)");
+	}
+
+	// Any nonzero necessity check builds it for materials that use it.
+	if (GetInt(CVarNecessityCheck) != 0)
+	{
+		return FText::GetEmpty();
+	}
+
+	// Lumen builds it for software ray tracing.  Must match the conditions of Lumen::UseHardwareRayTracing(), as in FPrimitiveSceneProxy::UpdateVisibleInLumenScene.
+	const bool bLumenGI = GetInt(CVarGIMethod) == 1;
+	const bool bLumen = bLumenGI || GetInt(CVarReflectionMethod) == 1;
+	bool bLumenUsesHardwareRayTracing = false;
+#if RHI_RAYTRACING
+	bLumenUsesHardwareRayTracing = IsRayTracingEnabled(GMaxRHIShaderPlatform)
+		&& CanUseInlineRayTracing(GMaxRHIShaderPlatform)
+		&& GetInt(CVarLumenHardwareRayTracing) != 0;
+#endif
+	if (bLumen && !bLumenUsesHardwareRayTracing)
+	{
+		return FText::GetEmpty();
+	}
+
+	// Distance field AO builds it, but doesn't run alongside Lumen GI.
+	if (!bLumenGI && GetInt(CVarDistanceFieldAO) != 0 && GetInt(CVarAOQuality) >= 1)
+	{
+		if (GetInt(CVarAOApplyToStaticIndirect) != 0)
+		{
+			return FText::GetEmpty();
+		}
+		return LOCTEXT("GlobalDistanceFieldNeedsDFAO", "Only renders in Scenes with Distance Field AO and a Skylight\nConsider 'r.AOGlobalDistanceField.NecessityCheck 1' (or 2)");
+	}
+
+	return LOCTEXT("GlobalDistanceFieldNeedsSoftwareLumenOrDFAO", "Only renders in Scenes with software Lumen, or Distance Field AO and a Skylight\nConsider 'r.AOGlobalDistanceField.NecessityCheck 1' (or 2)");
+}
+
+FText UMaterialExpressionDistanceToNearestSurface::GetConfigurationWarning() const
+{
+	return GetGlobalDistanceFieldConfigurationWarning();
 }
 #endif // WITH_EDITOR
 

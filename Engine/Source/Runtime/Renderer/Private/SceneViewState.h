@@ -306,6 +306,9 @@ public:
 	 */
 	FPreviousViewInfo PrevFrameViewInfo;
 
+	// Whether the view used the global distance field last frame.
+	bool bUsedGlobalDistanceFieldLastFrame = false;
+
 	// Temporal AA result for light shafts of last frame
 	FTemporalAAHistory LightShaftOcclusionHistory;
 	// Temporal AA result for light shafts of last frame

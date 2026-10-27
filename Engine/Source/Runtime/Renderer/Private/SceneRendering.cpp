@@ -5274,10 +5274,10 @@ static void CleanupViewFamilies_RenderThread(FRHICommandListImmediate& RHICmdLis
 			}
 #endif
 
-			// Copy relevant data from ViewInfo to ViewState->PrevFrameViewInfo
+			// Copy relevant data from ViewInfo to ViewState for the next frame
 			if (View.ViewState)
 			{
-				View.ViewState->PrevFrameViewInfo.bUsesGlobalDistanceField = View.bUsesGlobalDistanceField;
+				View.ViewState->bUsedGlobalDistanceFieldLastFrame = View.bUsesGlobalDistanceField;
 
 			#if STATS
 				ViewStateMemory += View.ViewState->GetSizeBytes();

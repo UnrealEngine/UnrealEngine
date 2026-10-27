@@ -926,8 +926,6 @@ struct FPreviousViewInfo
 	// Scene color's PreExposure.
 	float SceneColorPreExposure = 1.0f;
 
-	bool bUsesGlobalDistanceField = false;
-
 	// Depth buffer and Normals of the previous frame generating this history entry for bilateral kernel rejection.
 	TRefCountPtr<IPooledRenderTarget> DepthBuffer;
 	TRefCountPtr<IPooledRenderTarget> GBufferA;

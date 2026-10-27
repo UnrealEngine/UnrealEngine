@@ -17,6 +17,7 @@
 #include "RayTracing/RaytracingOptions.h"
 #include "Lumen/Lumen.h"
 #include "ScenePrivate.h"
+#include "SceneViewState.h"
 #include "ReflectionEnvironmentSceneExtension.h"
 #include "DistanceField/DistanceFieldSceneExtension.h"
 #include "CapsuleShadowRendering.h"
@@ -133,21 +134,13 @@ FAutoConsoleVariableRef CVarAOObjectDistanceField(
 	ECVF_RenderThreadSafe
 );
 
-int32 GAOGlobalDistanceFieldDetailedNecessityCheck = 1;
+int32 GAOGlobalDistanceFieldNecessityCheck = 0;
 FAutoConsoleVariableRef CVarAOGlobalDistanceFieldDetailedCheck(
-	TEXT("r.AOGlobalDistanceField.DetailedNecessityCheck"),
-	GAOGlobalDistanceFieldDetailedNecessityCheck,
-	TEXT("Whether to perform detailed necessity check in FSceneRenderer::ShouldPrepareGlobalDistanceField()."),
-	ECVF_RenderThreadSafe
-);
-
-// if the detailed necessity check (bShouldPrepareForMaterialsOrNiagara) succeeds, this cvar can be used
-// to control whether the GDF is prepared, regardless of whether DFAO is being used
-int32 GGlobalDistanceFieldDetailedNecessitySufficient = 0;
-FAutoConsoleVariableRef CVarGlobalDistanceFieldDetailedSufficient(
-	TEXT("r.GlobalDistanceField.DetailedNecessitySufficient"),
-	GGlobalDistanceFieldDetailedNecessitySufficient,
-	TEXT("Whether detailed necessity checks in FSceneRenderer::ShouldPrepareGlobalDistanceField() is sufficient to enabled GDF."),
+	TEXT("r.AOGlobalDistanceField.NecessityCheck"),
+	GAOGlobalDistanceFieldNecessityCheck,
+	TEXT("0:  Enable global distance field if distance field AO or software Lumen is active\n")
+	TEXT("1:  Also enable it if materials or Niagara FX using it are visible in the scene\n")
+	TEXT("2:  Always enable the global distance field."),
 	ECVF_RenderThreadSafe
 );
 
@@ -776,16 +769,17 @@ bool ShouldPrepareGlobalDistanceField(const FSceneRenderer* Renderer)
 	const FViewInfo& View = Renderer->Views[0];
 	const FSceneViewFamily& ViewFamily = Renderer->ViewFamily;
 
-	const bool bShouldPrepareForMaterialsOrNiagara = !GAOGlobalDistanceFieldDetailedNecessityCheck
-		|| View.PrevViewInfo.bUsesGlobalDistanceField // use previous frame relevance because this frame relevance flags haven't been calculate yet
-		|| ((FXSystem != nullptr) && FXSystem->UsesGlobalDistanceField());
+	const bool bShouldPrepareForMaterialsOrNiagara = GAOGlobalDistanceFieldNecessityCheck &&
+		(GAOGlobalDistanceFieldNecessityCheck == 2
+		|| (View.ViewState && View.ViewState->bUsedGlobalDistanceFieldLastFrame)	// use previous frame relevance because this frame relevance flags haven't been calculated yet
+		|| ((FXSystem != nullptr) && FXSystem->UsesGlobalDistanceField()));
 
 	if (ViewFamily.EngineShowFlags.PathTracing)
 	{
 		return bShouldPrepareForMaterialsOrNiagara;
 	}
 
-	if (GGlobalDistanceFieldDetailedNecessitySufficient && bShouldPrepareForMaterialsOrNiagara)
+	if (bShouldPrepareForMaterialsOrNiagara)
 	{
 		return true;
 	}
