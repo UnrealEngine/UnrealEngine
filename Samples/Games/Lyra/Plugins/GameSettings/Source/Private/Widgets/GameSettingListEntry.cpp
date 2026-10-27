@@ -255,6 +255,12 @@ void UGameSettingListEntrySetting_Scalar::HandleSliderValueChanged(float Value)
 
 	if (ensure(ScalarSetting))
 	{
+		// Refresh broadcasts this same float value; don't write it back and dirty the setting.
+		if (Value == float(ScalarSetting->GetValueNormalized()))
+		{
+			return;
+		}
+
 		ScalarSetting->SetValueNormalized(Value);
 		Value = ScalarSetting->GetValueNormalized();
 
