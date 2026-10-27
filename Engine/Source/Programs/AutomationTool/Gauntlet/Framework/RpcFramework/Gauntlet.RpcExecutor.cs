@@ -830,7 +830,7 @@ namespace Gauntlet
 			{
 				if (MessageFilter.DesiredSenderId == SenderFilter && MessageFilter.DesiredCategory == CategoryFilter && MessageFilter.DesiredPayload == PayloadFilter)
 				{
-					if (FunctionToRun == MessageDelegates[MessageFilter])
+					if (MessageDelegates.TryGetValue(MessageFilter, out GauntletIncomingRpcMessageDelegate RegisteredFunction) && FunctionToRun == RegisteredFunction)
 					{
 						if(MessageDelegates.TryRemove(MessageFilter, out var Unused))
 						{
@@ -857,7 +857,12 @@ namespace Gauntlet
 
 			foreach (GauntletRpcDelegateRegistryFilter MessageFilter in MatchedFilters)
 			{
-				MessageDelegates[MessageFilter].Invoke(NewMessage);
+				if (!MessageDelegates.TryGetValue(MessageFilter, out GauntletIncomingRpcMessageDelegate MessageDelegate))
+				{
+					continue;
+				}
+
+				MessageDelegate.Invoke(NewMessage);
 				if (MessageFilter.bDeregisterAfterFirstTrigger)
 				{
 					MessageDelegates.TryRemove(MessageFilter, out var Unused);
