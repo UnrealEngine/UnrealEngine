@@ -21,6 +21,7 @@
 #include "ControlRigAssetReference.h"
 #include "ToolsetCore/ToolsetProvider.h"
 #include "AsyncFunctionResult/AsyncFunctionResult.h"
+#include "LevelSequenceAnimSequenceLink.h"
 
 
 #include "ControlRigSequencerEditorLibrary.generated.h"
@@ -28,6 +29,8 @@
 #define UE_API CONTROLRIGEDITOR_API
 
 struct FRigControlElement;
+class AActor;
+class UControlRigPoseAsset;
 class ULevelSequence;
 class UTickableConstraint;
 class UTickableTransformConstraint;
@@ -40,6 +43,7 @@ class UAIESelectionSets;
 class UMovieSceneScriptingChannel;
 class UMovieSceneControlRigParameterTrack;
 class UAsyncFunctionResultVoid;
+class UAsyncFunctionResultInt;
 
 USTRUCT(BlueprintType)
 struct FControlRigSequencerBindingProxy
@@ -70,20 +74,35 @@ struct FControlRigSequencerBindingProxy
 UENUM(BlueprintType)
 enum class EAnimToolBlendOperation : uint8
 {
+	/** Interpolates between the previous and next keys: -1 is the previous key, 0 the midpoint, 1 the next key. */
 	Tween,
+	/** Blends the selected keys toward the previous (negative values) or next (positive values) key's value. */
 	BlendToNeighbor,
+	/** Pushes the values away from (positive values) or pulls them toward (negative values) the interpolation between the previous and next keys. */
 	PushPull,
+	/** Moves the selected keys relative to the previous (negative values) or next (positive values) key's value. */
 	BlendRelative,
+	/** Blends toward the previous (negative values) or next (positive values) key's value with an ease falloff. */
 	BlendToEase,
+	/** Pushes adjacent blended keys together (smooth, negative values) or apart (rough, positive values); smoothing softens noise such as in motion capture. */
 	SmoothRough,
+	/** Scales each key toward and past its left neighbor: the neighbor at 0.5, its mirror at 1. */
 	ScaleFromNeighborLeft,
+	/** Scales each key toward and past its right neighbor: the neighbor at 0.5, its mirror at 1. */
 	ScaleFromNeighborRight,
+	/** Anchors both ends of each run of selected keys and re-spaces the keys onto an ease-in/ease-out curve. */
 	EasyEase,
+	/** Blends keys onto the line through the two keys before (positive values) or after (negative values) the selection. */
 	BlendToTrajectory,
+	/** Shifts the selected keys' curves in time. Curve Editor key selection only. */
 	TimeOffset,
+	/** Offsets keys by Perlin noise sampled at each key's frame. Curve Editor key selection only. */
 	BlendToNoise,
+	/** Offsets keys along a sine wave sampled at each key's frame. Curve Editor key selection only. */
 	BlendToWave,
+	/** Blends the selected keys, or every drawn curve if none are selected, toward the Curve Editor's buffered curves. */
 	BlendToBuffer,
+	/** Blends selected controls or keys toward their mirrored pose, using the rig's mirror table. */
 	BlendToMirror,
 };
 
@@ -172,6 +191,300 @@ struct FControlRigAnimationModeSettings
 	/** Transform each selected control in its own local space rather than a shared one. */
 	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
 	bool bLocalTransformsInEachLocalSpace = true;
+
+	/** Draw sockets. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	bool bDisplaySockets = false;
+
+	/** Show every proxy control, not only the selected ones. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	bool bShowAllProxyControls = false;
+
+	/** Draw control shapes on top of the scene. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	bool bShowControlsAsOverlay = false;
+
+	/** Draw axes on the selected elements. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	bool bDisplayAxesOnSelection = false;
+
+	/** Length of the selection axes; 0 or more. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	float AxisScale = 10.0f;
+
+	/** Thickness of the selection axes; 0 or more. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	float AxisThickness = 0.0f;
+
+	/** Restore each gizmo mode's coordinate space when switching modes in the viewport. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	bool bCoordSystemPerWidgetMode = true;
+
+	/** When keys are selected, mirroring controls mirrors those keys at their times, keying only their channels; otherwise only the current pose is mirrored. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	bool bMirrorControlsOnKeys = true;
+
+	/** With bMirrorControlsOnKeys, write the mirrored keys from the current time, each offset from the earliest selected key. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	bool bMirrorControlsAtCurrentTime = false;
+
+	/** With bMirrorControlsOnKeys, copy the selected keys' tangents onto the mirrored keys. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	bool bMirrorControlsCopyTangents = true;
+
+	/** With bMirrorControlsCopyTangents, flip the tangents on the channels whose values are mirrored. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	bool bMirrorControlsFlipTangents = true;
+
+	/** Draw constraints in the viewport, as Toggle Constraints Visualization does. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	bool bShowConstraints = false;
+
+	/** With bShowConstraints, also draw inactive constraints. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	bool bShowInactiveConstraints = false;
+};
+
+/** How an anim layer blends with the layers below it. */
+UENUM(BlueprintType)
+enum class EControlRigAnimLayerType : uint8
+{
+	/** The first layer, which the other layers blend onto. */
+	Base,
+	/** Adds its values to the layers below. */
+	Additive,
+	/** Replaces the layers below, blended by its weight. */
+	Override,
+};
+
+/** The Animation Layers panel's per-layer state. */
+USTRUCT(BlueprintType)
+struct FControlRigAnimLayerProperties
+{
+	GENERATED_BODY()
+
+	/** Display name; cannot be empty. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Anim Layer")
+	FString Name;
+
+	/** False when the layer is muted and does not evaluate. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Anim Layer")
+	bool bActive = true;
+
+	/** True when the layer's sections are locked. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Anim Layer")
+	bool bLock = false;
+
+	/** Weight of the layer, where 1.0 is full contribution. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Anim Layer")
+	double Weight = 1.0;
+
+	/** Blend type; Base for the Base layer (index 0), Additive or Override for the others. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Anim Layer")
+	EControlRigAnimLayerType Type = EControlRigAnimLayerType::Additive;
+
+	/** True when new keys go to this layer; set it on another layer to change the keyed layer. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Anim Layer")
+	bool bKeyed = false;
+};
+
+/** Which transform and weight channels a Control Rig section animates and keys, the section's Active Channels. */
+USTRUCT(BlueprintType)
+struct FControlRigSectionTransformMask
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	bool bTranslationX = true;
+
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	bool bTranslationY = true;
+
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	bool bTranslationZ = true;
+
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	bool bRotationX = true;
+
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	bool bRotationY = true;
+
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	bool bRotationZ = true;
+
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	bool bScaleX = true;
+
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	bool bScaleY = true;
+
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	bool bScaleZ = true;
+
+	/** The section's Weight channel. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	bool bWeight = false;
+};
+
+/** A control's space key: from Frame on the control is in Space, given as SetControlRigSpace takes it. */
+USTRUCT(BlueprintType)
+struct FControlRigSpaceKey
+{
+	GENERATED_BODY()
+
+	/** The key time, in the unit the getter was called with. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	FFrameNumber Frame;
+
+	/** GetDefaultParentKey for the default parent, GetWorldSpaceReferenceKey for world space, else the rig element. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	FRigElementKey Space;
+};
+
+/** A control's rotation order in its Control Rig track: an explicit override, else the order the rig asset authors. */
+USTRUCT(BlueprintType)
+struct FControlRigRotationOrder
+{
+	GENERATED_BODY()
+
+	/** True when the control has an override, set from Anim Details or SetControlRigRotationOrderOverride. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	bool bHasOverride = false;
+
+	/** The override; used when bHasOverride. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	EEulerRotationOrder Override = EEulerRotationOrder::XYZ;
+
+	/** True when the rig asset authors a rotation order for the control; when false it uses the plain FRotator order. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	bool bHasAuthoredOrder = false;
+
+	/** The authored order; used when bHasAuthoredOrder. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	EEulerRotationOrder AuthoredOrder = EEulerRotationOrder::XYZ;
+};
+
+/** A selection set's editable properties. */
+USTRUCT(BlueprintType)
+struct FControlRigSelectionSetProperties
+{
+	GENERATED_BODY()
+
+	/** Display name; cannot be empty. Spaces become underscores. */
+	UPROPERTY(BlueprintReadWrite, Category = "Selection Set")
+	FString Name;
+
+	/** The set's button color. */
+	UPROPERTY(BlueprintReadWrite, Category = "Selection Set")
+	FLinearColor Color = FLinearColor::White;
+
+	/** Display row, where 0 is first; moving a set shifts the sets in between. */
+	UPROPERTY(BlueprintReadWrite, Category = "Selection Set")
+	int32 Row = 0;
+};
+
+/** A selection set of the focused level sequence. */
+USTRUCT(BlueprintType)
+struct FControlRigSelectionSetInfo
+{
+	GENERATED_BODY()
+
+	/** The set's id, which the selection set functions take. */
+	UPROPERTY(BlueprintReadWrite, Category = "Selection Set")
+	FGuid Id;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Selection Set")
+	FControlRigSelectionSetProperties Properties;
+
+	/** The control names and actor labels in the set. */
+	UPROPERTY(BlueprintReadWrite, Category = "Selection Set")
+	TArray<FString> Members;
+
+	/** True when the set spans more than one actor. */
+	UPROPERTY(BlueprintReadWrite, Category = "Selection Set")
+	bool bMultiAsset = false;
+};
+
+/** How SetSelectionSetVisibility changes a set's controls on the actors selected in the viewport. */
+UENUM(BlueprintType)
+enum class EControlRigSelectionSetVisibility : uint8
+{
+	/** Show the set's controls. */
+	Show,
+	/** Hide the set's controls. */
+	Hide,
+	/** Show only the set's controls. */
+	Isolate,
+	/** Show every control on the actors that match the set. */
+	ShowAll
+};
+
+/** The actors selection sets act on. */
+USTRUCT(BlueprintType)
+struct FControlRigSelectionSetActors
+{
+	GENERATED_BODY()
+
+	/** True when sets act on the actors selected in the viewport; false when they act on the actors marked active. */
+	UPROPERTY(BlueprintReadWrite, Category = "Selection Set")
+	bool bUseViewportSelection = false;
+
+	/** Actors bound in the focused level sequence that sets can act on. */
+	UPROPERTY(BlueprintReadWrite, Category = "Selection Set")
+	TArray<TObjectPtr<AActor>> AllActors;
+
+	/** Actors sets currently act on. */
+	UPROPERTY(BlueprintReadWrite, Category = "Selection Set")
+	TArray<TObjectPtr<AActor>> ActiveActors;
+};
+
+/** A tool of the level editor's Animation Mode, for SetAnimationModeToolOpen. */
+UENUM(BlueprintType)
+enum class EControlRigAnimationModeTool : uint8
+{
+	PoseLibrary,
+	AnimLayers,
+	SelectionSets,
+	/** The tween overlay. */
+	Tween,
+	/** The Constrain panel with its Spaces and Constraints tabs. */
+	Constraints,
+	Snapper,
+	MotionTrails,
+	/** Anim Details. */
+	Details,
+	Outliner
+};
+
+/** A control setting override on a Control Rig instance, edited in Anim Details' override view. */
+USTRUCT(BlueprintType)
+struct FControlRigOverrideInfo
+{
+	GENERATED_BODY()
+
+	/** The control the override applies to. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	FName ControlName;
+
+	/** The control setting, for example TopologyControlSettings->DisplayName, ShapeColor or ShapeTransform. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	FString PropertyPath;
+
+	/** The override value as text, in the property's text export format. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	FString Value;
+};
+
+/** When AddConstraintBetween makes a new constraint active, as the Constraints panel's creation options do. */
+UENUM(BlueprintType)
+enum class EControlRigConstraintCreationTime : uint8
+{
+	/** Keyed active at the current Sequencer time. */
+	CurrentFrame,
+	/** Keyed active from the start of the sequence. */
+	FromStart,
+	/** Not keyed, so always active. */
+	Infinite
 };
 
 /** Completes with one transform per requested frame once the editor world has evaluated. */
@@ -231,6 +544,10 @@ public:
 * Frame parameters are display-rate frames unless TimeUnit is TickResolution.
 * Transform spaces: Local is the control's value (relative to its parent and offset), Global is Control Rig (component) space,
 * and World is world space.
+* The SetLocalControlRig* setters and SetControlRigWorldTransform(s) raise, without setting or keying anything, when the rig overrides
+* the value on evaluation (a control driven by rig logic, for example an FK control matched to IK). The check is one rig evaluation per
+* call. SetLocalControlRig* check in the rig's current pose, so only when the frame (the first frame for plural setters) is the current time;
+* SetControlRigWorldTransform(s) evaluate the sequence at the first frame first. Layered rigs, constrained controls and interactive drags are not checked.
 */
 UCLASS(MinimalAPI, meta=(Transient, ScriptName="ControlRigSequencerLibrary"))
 class UControlRigSequencerEditorLibrary : public UBlueprintFunctionLibrary, public IToolsetProvider
@@ -419,12 +736,56 @@ public:
 	static UE_API bool ExportAnimSequenceFromSequencer(UAnimSequence* AnimSequence, UAnimSeqExportOption* ExportOption, const FMovieSceneBindingProxy& Binding, bool bCreateLink);
 
 	/**
-	 * Remove the bidirectional link between the AnimSequence owned by the given binding and its LevelSequence.
-	 * @param Binding The binding whose linked AnimSequence should be unlinked
-	 * @return True if a linked AnimSequence was found and unlinked
+	 * Remove the links between a binding and every AnimSequence linked to it, on both assets.
+	 * Raises a script error if the binding has no level sequence or no linked AnimSequence.
+	 * @param Binding The binding whose linked AnimSequences should be unlinked
+	 * @return True if linked AnimSequences were found and unlinked
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Animation", meta = (AICallable, AIAccessMode = "Write"))
 	static UE_API bool DeleteLinkedAnimSequence(const FMovieSceneBindingProxy& Binding);
+
+	/**
+	* Get the Anim Sequences linked to a binding, with each link's export settings, as Create Linked Animation Sequence and
+	* Edit in Sequencer's link settings store them on the level sequence.
+	* Raises a script error if the binding has no level sequence.
+	* @param Binding The binding
+	* @return The links; PathToAnimSequence names each Anim Sequence and bAutoBake is whether it bakes when the level sequence is saved
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API TArray<FLevelSequenceAnimSequenceLinkItem> GetLinkedAnimSequences(const FMovieSceneBindingProxy& Binding);
+
+	/**
+	* Set a linked Anim Sequence's export settings, as Edit in Sequencer's Modify Level Sequence Link Settings does; the link's binding
+	* and Anim Sequence path are kept. Turning bAutoBake on adds the linked animation track that bakes when the level sequence is saved,
+	* as Add Auto Bake does; turning it off removes it.
+	* Raises a script error if the binding has no level sequence, the Anim Sequence is null or not linked to the binding, or bAutoBake
+	* changes while the level sequence is not open in Sequencer.
+	* @param Binding The binding
+	* @param AnimSequence The linked Anim Sequence
+	* @param Settings The export settings
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void SetLinkedAnimSequenceSettings(const FMovieSceneBindingProxy& Binding, UAnimSequence* AnimSequence, const FLevelSequenceAnimSequenceLinkItem& Settings);
+
+	/**
+	* Remove the link between a binding and one linked Anim Sequence, on both assets.
+	* Raises a script error if the binding has no level sequence or the Anim Sequence is null.
+	* @param Binding The binding
+	* @param AnimSequence The linked Anim Sequence
+	* @return True if the Anim Sequence was linked to the binding and is now unlinked
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API bool UnlinkAnimSequence(const FMovieSceneBindingProxy& Binding, UAnimSequence* AnimSequence);
+
+	/**
+	* Export the binding's animation again into every Anim Sequence linked to it, each with its link's settings, as saving the level
+	* sequence does. The Anim Sequences are not saved.
+	* Raises a script error if the binding does not belong to the level sequence focused in Sequencer.
+	* @param Binding The binding
+	* @return The number of linked Anim Sequences exported
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API int32 RebakeLinkedAnimSequences(const FMovieSceneBindingProxy& Binding);
 
 	/**
 	 * Remove the linked animation track and its linked animation sequence for the given binding.
@@ -494,7 +855,8 @@ public:
 	static UE_API bool IsolateLinkedAnimTracksForAllBindings(bool bIsolate);
 
 	/**
-	* Load anim sequence into this control rig section
+	* Load anim sequence into this control rig section. For the load dialog's Smart Reduce or Bake reduce types, pass bKeyReduce
+	* false, then call SmartReduceSection or BakeKeys on the section.
 	* @param MovieSceneSection The Control Rig section to load into
 	* @param AnimSequence The Sequence to load
 	* @param SkelMeshComp The skeletal mesh component the Control Rig is bound to; if null it is found from the section's binding, which requires the section's sequence to be focused in Sequencer
@@ -554,7 +916,8 @@ public:
 	/**
 	* Bake the current animation in the binding to a Control Rig track, replacing any existing Control Rig tracks on the binding
 	* and disabling its skeletal animation track. Handles both the class-based and runtime-asset-based branches of FControlRigAssetStrongReference.
-	* The rig needs a backwards solve event unless it is an FK rig.
+	* The rig needs a backwards solve event unless it is an FK rig. For the bake dialog's Smart Reduce or Bake reduce types, pass
+	* bReduceKeys false, then call SmartReduceSection or BakeKeys on the new section (FindControlRigTracks finds its track).
 	* @param World The active world
 	* @param LevelSequence The LevelSequence we are baking; the binding must belong to it
 	* @param InRef Strong reference identifying the Control Rig (class or runtime asset)
@@ -638,6 +1001,7 @@ public:
 
 	/**
 	* Add a constraint. When a level sequence is open in Sequencer the constraint is keyed active at the current time, otherwise it is added as a static constraint.
+	* Raises a script error if a handle is null or invalid, the child is the parent, or the parent is constrained to the child, directly or through a chain of constraints.
 	* @param World The active world
 	* @param InType Type of constraint to create
 	* @param InChild The handle to the transformable to be constrained
@@ -647,11 +1011,42 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig", meta = (AICallable, AIAccessMode = "Write"))
 	static UE_API UTickableConstraint* AddConstraint(UWorld* World, ETransformConstraintType InType, UTransformableHandle* InChild, UTransformableHandle* InParent, const bool bMaintainOffset);
-	
+
+	/**
+	* Add a constraint between two objects, creating their transformable handles; the constraint owns the handles.
+	* Each object is a Control Rig with a control name as its attachment, a scene component with an optional socket, or an actor (its root component, optional socket).
+	* When a level sequence is open in Sequencer the constraint is keyed active at CreationTime, as the Constraints panel's creation options do; otherwise it is added as a static constraint.
+	* Raises a script error if an object is null or not transformable, a control or socket does not exist, a control's type cannot be constrained
+	* (Bool, Float, ScaleFloat, Integer), the child is the parent, the parent is constrained to the child, directly or through a chain of constraints, or the constraint cannot be added.
+	* @param World The active world
+	* @param Type Type of constraint to create
+	* @param ChildObject The object to constrain
+	* @param ChildAttachment Control name for a Control Rig, or optional socket name for a component or actor
+	* @param ParentObject The parent of the constraint
+	* @param ParentAttachment Control name for a Control Rig, or optional socket name for a component or actor
+	* @param bMaintainOffset Whether to keep the child's current offset from the parent
+	* @param CreationTime Key the constraint active at the current time, from the start of the sequence, or with no keys so it is always active
+	* @return The created constraint
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API UTickableConstraint* AddConstraintBetween(UWorld* World, ETransformConstraintType Type, UObject* ChildObject, FName ChildAttachment,
+		UObject* ParentObject, FName ParentAttachment, bool bMaintainOffset, EControlRigConstraintCreationTime CreationTime = EControlRigConstraintCreationTime::CurrentFrame);
+
+	/**
+	* Get the constraints whose child is an object, identified the same way as in AddConstraintBetween.
+	* Raises a script error if the world or object is null or the object is not transformable.
+	* @param World The world whose constraints to search
+	* @param Object The constrained object: a Control Rig, a scene component or an actor
+	* @param Attachment Control name for a Control Rig, or optional socket name for a component or actor
+	* @return The constraints whose child is this object; empty if it is not constrained
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API TArray<UTickableConstraint*> GetConstraintsForObject(UWorld* World, UObject* Object, FName Attachment);
+
 	/**
 	* Get the constraint keys for the specified constraint
 	* @param InConstraint The constraint to get
-	* @param ConstraintSection Section containing the constraint channel
+	* @param ConstraintSection Section containing the constraint channel; null uses the section keyed for the constraint's child
 	* @param OutBools Array of whether or not it's active at the specified times
 	* @param OutFrames The Times for the keys
 	* @param TimeUnit Unit for the time params, either in display rate or tick resolution
@@ -674,15 +1069,16 @@ public:
 	/**
 	* Get all constraints for this object, which is described by a transformable handle
 	* @param InWorld The world whose constraints to search
-	* @param InChild The handle to look for constraints controlling it
-	* @return The constraints whose child is this handle; empty if it is not constrained
+	* @param InChild A handle to the object to look for constraints controlling it; any handle to the same object and attachment matches
+	* @return The constraints whose child is that object; empty if it is not constrained
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig", meta = (AICallable, AIAccessMode = "Read"))
 	static UE_API TArray <UTickableConstraint*> GetConstraintsForHandle(UWorld* InWorld, const UTransformableHandle* InChild);
 
-	/** Move the constraint active key in the current open Sequencer. This does not compensate the constrained animation; call Compensate afterwards if needed.
+	/** Move the constraint active key in the current open Sequencer, as dragging it does: the child's compensation key one tick before moves with it,
+	* and keys the switch passes are re-expressed to keep their world transform. A LookAt constraint keys no compensation, so its child's keys are left as they are.
 	* @param Constraint The constraint whose key to move
-	* @param ConstraintSection Section containing the constraint channel
+	* @param ConstraintSection Section containing the constraint channel; null uses the section keyed for the constraint's child
 	* @param InTime Original time of the constraint key
 	* @param InNewTime New time for the constraint key
 	* @param TimeUnit Unit for the time params, either in display rate or tick resolution
@@ -691,15 +1087,27 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig", meta = (AICallable, AIAccessMode = "Write"))
 	static UE_API bool MoveConstraintKey(UTickableConstraint* Constraint, UMovieSceneSection* ConstraintSection, FFrameNumber InTime, FFrameNumber InNewTime, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
 
-	/** Delete the Key for the Constraint at the specified time. This does not compensate the constrained animation; call Compensate afterwards if needed.
+	/** Delete the Key for the Constraint at the specified time, as deleting it in Sequencer does: the child's compensation key one tick before is removed
+	* and the keys after it are re-expressed to keep their world transform.
 	* @param Constraint The constraint whose key to delete
-	* @param ConstraintSection Section containing the constraint channel
+	* @param ConstraintSection Section containing the constraint channel; null uses the section keyed for the constraint's child
 	* @param InTime Time of the key to delete
 	* @param TimeUnit Unit for the InTime, either in display rate or tick resolution
 	* @return True if the key was deleted
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig", meta = (AICallable, AIAccessMode = "Write"))
 	static UE_API bool DeleteConstraintKey(UTickableConstraint* Constraint, UMovieSceneSection* ConstraintSection, FFrameNumber InTime, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
+
+	/**
+	* Remove a constraint, as deleting it in the Constraints panel does. With bCompensate the child keeps its world transform where the constraint was active.
+	* Raises a script error if the world or constraint is null, or the constraint is not in that world.
+	* @param World The world holding the constraint
+	* @param Constraint The constraint to remove
+	* @param bCompensate If true re-key the child to keep its world transform, if false leave its keys as they are
+	* @return True if the constraint was removed
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API bool RemoveConstraint(UWorld* World, UTickableConstraint* Constraint, bool bCompensate = true);
 	/**
 	* Compensate the constrained animation at the specified time so the child keeps its world transform across the constraint switch.
 	* @param InConstraint The transform constraint to compensate
@@ -730,19 +1138,41 @@ public:
 	
 	/**
 	* Perform the specified blend operation on the selected keys in the curve editor, or on the selected Control Rig controls at the current time.
-	* Requires Animation Mode to be active.
-	* TimeOffset, BlendToNoise, and BlendToWave only blend a curve editor key selection; they do not fall back to selected Control Rig controls.
-	* BlendToBuffer blends the key selection, or every key of every curve currently drawn in the curve editor if none is selected.
-	* BlendToMirror blends the curve editor key selection, falling back to a Sequencer panel key selection and then to the
-	* selected Control Rig controls at the current time, toward their mirrored pose.
+	* TimeOffset, BlendToNoise and BlendToWave need keys selected in the curve editor; they do not fall back to selected Control Rig controls.
+	* BlendToBuffer needs buffered curves and blends the key selection, or every curve drawn in the curve editor if no key is selected.
+	* BlendToMirror blends the curve editor key selection, falling back to a Sequencer key selection and then to the selected Control Rig
+	* controls at the current time, toward their mirrored pose.
+	* Requires Animation Mode to be active. Raises a script error when there is nothing to blend.
 	* @param LevelSequence The LevelSequence focused in Sequencer
 	* @param BlendOperation The operation to perform
 	* @param BlendValue The blend value to use, range from -1(blend to previous) to 1(blend to next)
-	* @return True if something was blended
+	* @return True if something was blended. Raises when the selection has no keys the operation can change, including buffered curves that
+	* match none of the selected curves by name or count.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig", meta = (AICallable, AIAccessMode = "Write"))
-	static UE_API bool BlendValuesOnSelected(ULevelSequence* LevelSequence, EAnimToolBlendOperation BlendOperation, 
+	static UE_API bool BlendValuesOnSelected(ULevelSequence* LevelSequence, EAnimToolBlendOperation BlendOperation,
 		float BlendValue);
+
+	/**
+	* Move, rotate or scale Control Rig controls about a pivot, keying them at each frame. At every frame a control's new world
+	* transform is World * Pivot^-1 * Delta * Pivot: Delta is applied in the pivot's space, so a 90 degree yaw turns the controls
+	* about the pivot's up axis. Controls are keyed with SetControlRigWorldTransforms, so constraints and spaces are compensated.
+	* Raises a script error if the sequence is not focused, a control does not exist, Frames is empty, or PivotObject names more than one object.
+	* Every control is checked for being driven by the rig at the first frame before any is keyed; if keying still fails partway, the controls
+	* keyed before the failure stay keyed, in the call's single transaction, so one undo reverts the whole call.
+	* @param LevelSequence The level sequence focused in Sequencer
+	* @param ControlRig The Control Rig whose controls move
+	* @param ControlNames The controls to transform
+	* @param Frames The frames to key
+	* @param Delta The transform to apply in pivot space
+	* @param PivotObject One actor or one Control Rig control to pivot about, sampled at every frame; empty to pivot about PivotTransform in world space
+	* @param PivotTransform The world-space pivot when PivotObject is empty; otherwise an offset in the pivot object's space
+	* @param TimeUnit Unit for Frames: display rate frames or tick resolution
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void TransformControlsAboutPivot(ULevelSequence* LevelSequence, UControlRig* ControlRig, const TArray<FName>& ControlNames,
+		const TArray<FFrameNumber>& Frames, const FTransform& Delta, const FControlRigSnapperSelection& PivotObject, const FTransform& PivotTransform,
+		EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
 
 	/**
 	* Peform a Snap operation to snap the children to the parent. 
@@ -780,6 +1210,59 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig", meta = (AICallable, AIAccessMode = "Read"))
 	static UE_API TArray<FTransform> GetActorWorldTransforms(ULevelSequence* LevelSequence, AActor* Actor, const TArray<FFrameNumber>& Frames, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
+
+	/**
+	* Key an actor's world transform at a frame in the level sequence focused in Sequencer. The key is expressed in the actor's
+	* attach parent and, where the actor is the child of an active constraint, in that constraint's space, so the actor reaches the transform.
+	* Raises a script error for the cases SetActorWorldTransforms raises for.
+	* @param LevelSequence The level sequence focused in Sequencer
+	* @param Actor The actor, bound in the sequence
+	* @param Frame The frame to key
+	* @param WorldTransform The world transform to reach
+	* @param TimeUnit Unit for Frame, either display rate or tick resolution
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void SetActorWorldTransform(ULevelSequence* LevelSequence, AActor* Actor, FFrameNumber Frame, const FTransform& WorldTransform,
+		EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
+
+	/**
+	* Key an actor's world transforms at frames in the level sequence focused in Sequencer, adding a Transform track and section if
+	* needed. Each key is expressed in the actor's attach parent and, where the actor is the child of an active constraint, in that
+	* constraint's space, so the actor reaches the transform. Location, rotation and scale are keyed.
+	* Raises a script error if the sequence is not the one focused in Sequencer, the actor is null or not bound in it, or the counts differ.
+	* @param LevelSequence The level sequence focused in Sequencer
+	* @param Actor The actor, bound in the sequence
+	* @param Frames The frames to key
+	* @param WorldTransforms The world transform to reach at each frame
+	* @param TimeUnit Unit for Frames, either display rate or tick resolution
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void SetActorWorldTransforms(ULevelSequence* LevelSequence, AActor* Actor, const TArray<FFrameNumber>& Frames, const TArray<FTransform>& WorldTransforms,
+		EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
+
+	/**
+	* Remove every key on controls, as Anim Details' Remove All Keys does: in the section keyed for each control, each of its channels
+	* loses its keys and keeps the first key's value as its default.
+	* Raises a script error if the sequence is not the one focused in Sequencer, the Control Rig has no track in it, or a control does not exist.
+	* @param LevelSequence The level sequence focused in Sequencer
+	* @param ControlRig The Control Rig with the controls
+	* @param ControlNames The controls
+	* @return The number of keys removed
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API int32 DeleteControlRigControlKeys(ULevelSequence* LevelSequence, UControlRig* ControlRig, const TArray<FName>& ControlNames);
+
+	/**
+	* Set controls to their initial values at the current Sequencer time, as Anim Details' Reset To Default does; this covers every control
+	* type, where ZeroTransforms covers transforms.
+	* Raises a script error if the sequence is not the one focused in Sequencer or a control does not exist.
+	* @param LevelSequence The level sequence focused in Sequencer
+	* @param ControlRig The Control Rig with the controls
+	* @param ControlNames The controls
+	* @param bSetKey If true key the reset values; if false set them, keyed only when Sequencer's auto-key is on
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void ResetControlRigControlsToDefault(ULevelSequence* LevelSequence, UControlRig* ControlRig, const TArray<FName>& ControlNames, bool bSetKey = true);
 
 	/**
 	* Get SkeletalMeshComponent World Transform at a specific time
@@ -894,7 +1377,7 @@ public:
 	* @param Frame Time to set the transform
 	* @param WorldTransform World Transform to set
 	* @param TimeUnit Unit for frame values, either in display rate or tick resolution
-	* @param bSetKey Whether or not to set a key.
+	* @param bSetKey If True set a key; if false set the value, which is keyed only when Sequencer's auto-key is on
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig", meta = (AICallable, AIAccessMode = "Write"))
 	static UE_API void SetControlRigWorldTransform(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, FFrameNumber Frame, const FTransform& WorldTransform,
@@ -947,7 +1430,7 @@ public:
 	* @param Frame Time to set the value
 	* @param Value The value to set
 	* @param TimeUnit Unit for frame values, either in display rate or tick resolution
-	* @param bSetKey If True set a key (requires the sequence to be focused in Sequencer); if not just set the value
+	* @param bSetKey If True set a key (requires the sequence to be focused in Sequencer); if false set the value, which is keyed only when Sequencer's auto-key is on
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig", meta = (AICallable, AIAccessMode = "Write"))
 	static UE_API void SetLocalControlRigFloat(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, FFrameNumber Frame, float Value,
@@ -1000,7 +1483,7 @@ public:
 	* @param Frame Time to set the value
 	* @param Value The value to set
 	* @param TimeUnit Unit for frame values, either in display rate or tick resolution
-	* @param bSetKey If True set a key (requires the sequence to be focused in Sequencer); if not just set the value
+	* @param bSetKey If True set a key (requires the sequence to be focused in Sequencer); if false set the value, which is keyed only when Sequencer's auto-key is on
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig", meta = (AICallable, AIAccessMode = "Write"))
 	static UE_API void SetLocalControlRigBool(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, FFrameNumber Frame, bool Value,
@@ -1053,7 +1536,7 @@ public:
 	* @param Frame Time to set the value
 	* @param Value The value to set
 	* @param TimeUnit Unit for frame values, either in display rate or tick resolution
-	* @param bSetKey If True set a key (requires the sequence to be focused in Sequencer); if not just set the value
+	* @param bSetKey If True set a key (requires the sequence to be focused in Sequencer); if false set the value, which is keyed only when Sequencer's auto-key is on
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig", meta = (AICallable, AIAccessMode = "Write"))
 	static UE_API void SetLocalControlRigInt(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, FFrameNumber Frame, int32 Value,
@@ -1107,7 +1590,7 @@ public:
 	* @param Frame Time to set the value
 	* @param Value The value to set
 	* @param TimeUnit Unit for frame values, either in display rate or tick resolution
-	* @param bSetKey If True set a key (requires the sequence to be focused in Sequencer); if not just set the value
+	* @param bSetKey If True set a key (requires the sequence to be focused in Sequencer); if false set the value, which is keyed only when Sequencer's auto-key is on
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig", meta = (AICallable, AIAccessMode = "Write"))
 	static UE_API void SetLocalControlRigVector2D(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, FFrameNumber Frame, FVector2D Value,
@@ -1161,7 +1644,7 @@ public:
 	* @param Frame Time to set the value
 	* @param Value The value to set
 	* @param TimeUnit Unit for frame values, either in display rate or tick resolution
-	* @param bSetKey If True set a key (requires the sequence to be focused in Sequencer); if not just set the value
+	* @param bSetKey If True set a key (requires the sequence to be focused in Sequencer); if false set the value, which is keyed only when Sequencer's auto-key is on
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig", meta = (AICallable, AIAccessMode = "Write"))
 	static UE_API void SetLocalControlRigPosition(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, FFrameNumber Frame, FVector Value,
@@ -1214,7 +1697,7 @@ public:
 	* @param Frame Time to set the value
 	* @param Value The value to set
 	* @param TimeUnit Unit for frame values, either in display rate or tick resolution
-	* @param bSetKey If True set a key (requires the sequence to be focused in Sequencer); if not just set the value
+	* @param bSetKey If True set a key (requires the sequence to be focused in Sequencer); if false set the value, which is keyed only when Sequencer's auto-key is on
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig", meta = (AICallable, AIAccessMode = "Write"))
 	static UE_API void SetLocalControlRigRotator(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, FFrameNumber Frame, FRotator Value, 
@@ -1267,7 +1750,7 @@ public:
 	* @param Frame Time to set the value
 	* @param Value The value to set
 	* @param TimeUnit Unit for frame values, either in display rate or tick resolution
-	* @param bSetKey If True set a key (requires the sequence to be focused in Sequencer); if not just set the value
+	* @param bSetKey If True set a key (requires the sequence to be focused in Sequencer); if false set the value, which is keyed only when Sequencer's auto-key is on
 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig", meta = (AICallable, AIAccessMode = "Write"))
 	static UE_API void SetLocalControlRigScale(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, FFrameNumber Frame, FVector Value, 
@@ -1321,7 +1804,7 @@ public:
 	* @param Frame Time to set the value
 	* @param Value The value to set
 	* @param TimeUnit Unit for frame values, either in display rate or tick resolution
-	* @param bSetKey If True set a key (requires the sequence to be focused in Sequencer); if not just set the value
+	* @param bSetKey If True set a key (requires the sequence to be focused in Sequencer); if false set the value, which is keyed only when Sequencer's auto-key is on
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig", meta = (AICallable, AIAccessMode = "Write"))
 	static UE_API void SetLocalControlRigEulerTransform(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, FFrameNumber Frame, FEulerTransform Value,
@@ -1374,7 +1857,7 @@ public:
 	* @param Frame Time to set the value
 	* @param Value The value to set
 	* @param TimeUnit Unit for frame values, either in display rate or tick resolution
-	* @param bSetKey If True set a key (requires the sequence to be focused in Sequencer); if not just set the value
+	* @param bSetKey If True set a key (requires the sequence to be focused in Sequencer); if false set the value, which is keyed only when Sequencer's auto-key is on
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig", meta = (AICallable, AIAccessMode = "Write"))
 	static UE_API void SetLocalControlRigTransformNoScale(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, FFrameNumber Frame, FTransformNoScale Value, 
@@ -1427,7 +1910,7 @@ public:
 	* @param Frame Time to set the value
 	* @param Value The value to set 
 	* @param TimeUnit Unit for frame values, either in display rate or tick resolution
-	* @param bSetKey If True set a key (requires the sequence to be focused in Sequencer); if not just set the value
+	* @param bSetKey If True set a key (requires the sequence to be focused in Sequencer); if false set the value, which is keyed only when Sequencer's auto-key is on
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig", meta = (AICallable, AIAccessMode = "Write"))
 	static UE_API void SetLocalControlRigTransform(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, FFrameNumber Frame, FTransform Value, 
@@ -1577,6 +2060,7 @@ public:
 	* @param InControlRig Control Rig to compensate
 	* @return Will return false if function fails
 	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
 	static UE_API bool SpaceCompensateAll(UControlRig* InControlRig);
 
 	/** Delete the Control Rig Space Key for the Control at the specified time. This will delete any attached Control Rig keys at this time and will perform any needed compensation to the new space.
@@ -1603,6 +2087,94 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig", meta = (AICallable, AIAccessMode = "Write"))
 	static UE_API bool MoveControlRigSpace(ULevelSequence* InSequence, UControlRig* InControlRig, FName InControlName, FFrameNumber InTime, FFrameNumber InNewTime, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
+
+	/**
+	* Get the control's space keys in time order, each with the space as SetControlRigSpace takes it.
+	* Raises a script error if the sequence is not the one focused in Sequencer or the control does not exist.
+	* @param LevelSequence The level sequence focused in Sequencer
+	* @param ControlRig The Control Rig with the control
+	* @param ControlName The name of the control
+	* @param TimeUnit Unit for the returned frames, either display rate or tick resolution
+	* @return The space keys; empty when the control has no space channel
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API TArray<FControlRigSpaceKey> GetControlRigSpaceKeys(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
+
+	/**
+	* Get the spaces the level editor's space picker lists for a control after its default parent and world, in picker order:
+	* the spaces added to this Control Rig instance, then the rig asset's available spaces that were not removed.
+	* Raises a script error if the Control Rig is null or the control does not exist.
+	* @param ControlRig The Control Rig with the control
+	* @param ControlName The name of the control
+	* @return The listed spaces
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API TArray<FRigElementKey> GetControlRigAvailableSpaces(UControlRig* ControlRig, FName ControlName);
+
+	/**
+	* Add a space to the end of a control's space picker list, as the level editor's Add Space does.
+	* Raises a script error if the Control Rig is null, the control or space does not exist in the rig, or the space is world or the control's default parent.
+	* @param ControlRig The Control Rig with the control
+	* @param ControlName The name of the control
+	* @param Space The rig element to list
+	* @return True if the space was added; false when it is already listed
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API bool AddControlRigAvailableSpace(UControlRig* ControlRig, FName ControlName, FRigElementKey Space);
+
+	/**
+	* Remove a space from a control's space picker list, as the level editor's Delete does; a space the rig asset lists stays removed for this instance.
+	* Raises a script error if the Control Rig is null, the control does not exist, or the space is world or the default parent.
+	* @param ControlRig The Control Rig with the control
+	* @param ControlName The name of the control
+	* @param Space The listed space to remove
+	* @return True if the space was removed; false when it is not listed
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API bool RemoveControlRigAvailableSpace(UControlRig* ControlRig, FName ControlName, FRigElementKey Space);
+
+	/**
+	* Reorder a control's space picker list, as moving spaces up and down in the level editor does.
+	* Raises a script error if the Control Rig is null, the control does not exist, or Spaces is not the listed spaces in some order.
+	* @param ControlRig The Control Rig with the control
+	* @param ControlName The name of the control
+	* @param Spaces Every space GetControlRigAvailableSpaces returns, in the new order
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void SetControlRigAvailableSpacesOrder(UControlRig* ControlRig, FName ControlName, const TArray<FRigElementKey>& Spaces);
+
+	/**
+	* Get a control's rotation order in its Control Rig track: its override, if any, and the order the rig asset authors.
+	* Raises a script error if the sequence is not the one focused in Sequencer, the Control Rig has no track in it, or the control does not exist or has no rotation.
+	* @param LevelSequence The level sequence focused in Sequencer
+	* @param ControlRig The Control Rig with the control
+	* @param ControlName The name of the control
+	* @return The control's rotation orders
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API FControlRigRotationOrder GetControlRigRotationOrder(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName);
+
+	/**
+	* Override a control's rotation order, as the Anim Details rotation order dropdown does: its keys are re-baked into the new order so the rotations
+	* stay the same, and the rig evaluates in that order. Layered (additive) Control Rigs do not support overrides.
+	* Raises a script error for the cases GetControlRigRotationOrder raises for, or when the Control Rig is layered.
+	* @param LevelSequence The level sequence focused in Sequencer
+	* @param ControlRig The Control Rig with the control
+	* @param ControlName The name of the control
+	* @param RotationOrder The order to use
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void SetControlRigRotationOrderOverride(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, EEulerRotationOrder RotationOrder);
+
+	/**
+	* Clear a control's rotation order override, returning it to the authored order; its keys are re-baked so the rotations stay the same.
+	* Raises a script error for the cases SetControlRigRotationOrderOverride raises for.
+	* @param LevelSequence The level sequence focused in Sequencer
+	* @param ControlRig The Control Rig with the control
+	* @param ControlName The name of the control
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void ClearControlRigRotationOrderOverride(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName);
 
 	/** Replace the Control Rig on the track with a new Control Rig. Note it will now be owned by the track
 	* @param InControlRigTrack ControlRigTrack to replace
@@ -1704,7 +2276,46 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig", meta = (AICallable, AIAccessMode = "Write"))
 	static UE_API void HideAllControls(UMovieSceneSection* InSection);
 
-	/** Set the Control Rig track's priority order; tracks with a higher priority evaluate first. */
+	/**
+	* Get which transform and weight channels a Control Rig section animates (its Active Channels).
+	* @param InSection The Control Rig section
+	* @return The section's channel mask
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API FControlRigSectionTransformMask GetControlRigSectionTransformMask(UMovieSceneSection* InSection);
+
+	/**
+	* Set which transform and weight channels a Control Rig section animates (its Active Channels). Disabled channels stop
+	* animating and are not keyed; their keys are kept.
+	* @param InSection The Control Rig section
+	* @param Mask The channels to enable
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void SetControlRigSectionTransformMask(UMovieSceneSection* InSection, const FControlRigSectionTransformMask& Mask);
+
+	/**
+	* Key every control on a Control Rig section, or only the selected controls, to its zero value at a frame.
+	* @param InSection The Control Rig section
+	* @param Frame The frame to key
+	* @param bSelectedControlsOnly True to key only the controls selected on the section's Control Rig
+	* @param TimeUnit Unit for Frame: display rate frames or tick resolution
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void KeyControlRigSectionZeroValue(UMovieSceneSection* InSection, FFrameNumber Frame, bool bSelectedControlsOnly = false,
+		EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
+
+	/**
+	* Key a Control Rig section's Weight channel at a frame, enabling the Weight channel if the section's mask leaves it out.
+	* @param InSection The Control Rig section
+	* @param Frame The frame to key
+	* @param Weight The weight to key, typically 0 to 1
+	* @param TimeUnit Unit for Frame: display rate frames or tick resolution
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void KeyControlRigSectionWeight(UMovieSceneSection* InSection, FFrameNumber Frame, float Weight,
+		EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
+
+	/** Set the Control Rig track's priority order; tracks with a higher priority evaluate first. Raises a script error if PriorityOrder is negative. */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig", meta = (AICallable, AIAccessMode = "Write"))
 	static UE_API void SetControlRigPriorityOrder(UMovieSceneTrack* InTrack,int32 PriorityOrder);
 
@@ -1758,6 +2369,27 @@ public:
 	static UE_API bool SetControlRigApplyMode(UControlRig* InControlRig, EControlRigFKRigExecuteMode InApplyMode);
 
 	/**
+	* Get the controls an FK Control Rig animates, as its Select Bones To Animate dialog shows them checked.
+	* Raises a script error if the Control Rig is null or not an FK Control Rig.
+	* @param ControlRig The FK Control Rig
+	* @return The active controls
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API TArray<FName> GetFKControlRigActiveControls(UControlRig* ControlRig);
+
+	/**
+	* Set whether an FK Control Rig animates controls, as its Select Bones To Animate dialog does: inactive controls stop driving their
+	* bones and are masked out of the rig's sections in the focused level sequence.
+	* Raises a script error if the sequence is not the one focused in Sequencer, the Control Rig is not an FK Control Rig, or a control does not exist.
+	* @param LevelSequence The level sequence focused in Sequencer
+	* @param ControlRig The FK Control Rig
+	* @param ControlNames The controls
+	* @param bActive Whether they are animated
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void SetFKControlRigControlsActive(ULevelSequence* LevelSequence, UControlRig* ControlRig, const TArray<FName>& ControlNames, bool bActive);
+
+	/**
 	 * Recreate a control rig track with new settings
 	 *
 	 * @param InTrack Track to recreate Control Rig
@@ -1768,7 +2400,8 @@ public:
 	static UE_API bool RecreateControlRigWithNewSettings(UMovieSceneControlRigParameterTrack* InTrack, const TMap<FName, FString>& InSettingsToOverride);
 	
 	/**
-	* Delete anim layer at specified index in the level sequence open in Sequencer
+	* Delete anim layer at specified index in the level sequence open in Sequencer. Deleting the last layer above the Base layer
+	* also removes the Base layer and the sequence's anim layer data.
 	* @param Index The index where the anim layer exists; the Base layer (index 0) cannot be deleted
 	* @return True if the layer was deleted
 	*/
@@ -1794,7 +2427,8 @@ public:
 	static UE_API int32 ExtractAnimLayer(int32 Index);
 
 	/**
-	* Add an anim layer containing the controls and objects selected in Sequencer, adding the Base layer first if the sequence has no layers
+	* Add an anim layer containing the controls and objects selected in Sequencer, adding the Base layer first if the sequence has no layers.
+	* With nothing selected it adds an empty layer named "Empty Layer <N>".
 	* @return The index of the created anim layer
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig | Animation Layers", meta = (AICallable, AIAccessMode = "Write"))
@@ -1850,6 +2484,85 @@ public:
 	static UE_API int32 GetAnimLayerIndex(UAnimLayer* AnimLayer);
 
 	/**
+	* Key an anim layer's current values at the current Sequencer time, on the layer's selected controls and objects or, if none
+	* are selected, on all of them.
+	* @param Index The index of the anim layer in the level sequence open in Sequencer
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void SetAnimLayerKey(int32 Index);
+
+	/**
+	* Set a passthrough key on an anim layer at the current Sequencer time, on the layer's selected controls and objects or, if
+	* none are selected, on all of them. A passthrough key makes the layer contribute nothing at that time: additive layers key
+	* zero and override layers key the value of the layers below. On the Base layer this keys the inverted input pose instead.
+	* @param Index The index of the anim layer in the level sequence open in Sequencer
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void SetAnimLayerPassthroughKey(int32 Index);
+
+	/**
+	* Adjustment blend an anim layer into the Base layer, as the Animation Layers panel's Adjustment Blend does.
+	* @param Index The index of the anim layer to blend; the Base layer (index 0) cannot be blended into itself
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void AdjustmentBlendAnimLayer(int32 Index);
+
+	/**
+	* Get an anim layer's name, mute, lock, weight, type and keyed state, as the Animation Layers panel shows them.
+	* Raises a script error if no level sequence is open in Sequencer, it has no anim layers, or Index is out of range.
+	* @param Index The index of the anim layer; 0 is the Base layer
+	* @return The layer's properties
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API FControlRigAnimLayerProperties GetAnimLayerProperties(int32 Index);
+
+	/**
+	* Set an anim layer's name, mute, lock, weight, type and keyed state; only the properties that differ from the layer's are applied, in one undo step.
+	* Raises a script error, changing nothing, if no level sequence is open in Sequencer, Index is out of range, the name is empty,
+	* the type is not Base for the Base layer or is Base for another layer, or bKeyed is false on the keyed layer.
+	* @param Index The index of the anim layer; 0 is the Base layer
+	* @param Properties The properties to set, typically from GetAnimLayerProperties with fields changed
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void SetAnimLayerProperties(int32 Index, const FControlRigAnimLayerProperties& Properties);
+
+	/**
+	* Add the controls and objects selected in Sequencer to an anim layer, as the panel's Add Selected does.
+	* Raises a script error if Index is out of range or nothing is selected.
+	* @param Index The index of the anim layer
+	* @return True if anything was added, false if everything selected was already in the layer
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API bool AddSelectedToAnimLayer(int32 Index);
+
+	/**
+	* Remove the controls and objects selected in Sequencer from an anim layer, as the panel's Remove Selected does. A layer left empty is deleted.
+	* Raises a script error if Index is out of range or is the Base layer, or nothing is selected.
+	* @param Index The index of the anim layer; not the Base layer
+	* @return True if anything was removed
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API bool RemoveSelectedFromAnimLayer(int32 Index);
+
+	/**
+	* Select the controls and objects in an anim layer, as the panel's Select Objects does.
+	* Raises a script error if Index is out of range or the layer has no controls or objects.
+	* @param Index The index of the anim layer
+	* @param bClearSelection Whether to clear the current selection first
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void SelectAnimLayerObjects(int32 Index, bool bClearSelection = true);
+
+	/**
+	* Select an anim layer's weight channels in Sequencer, as the panel's weight button does.
+	* Raises a script error if Index is out of range.
+	* @param Index The index of the anim layer
+	* @param bClearSelection Whether to clear Sequencer's selection first
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void SelectAnimLayerWeightChannel(int32 Index, bool bClearSelection = true);
+
+	/**
 	* Get the selection sets of the level sequence open in Sequencer. With the default bAddIfDoesNotExist this adds selection set data
 	* to the sequence when it has none, so pass false for a read-only query.
 	* @param bAddIfDoesNotExist If it doesn't exist create it
@@ -1857,6 +2570,348 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig | Selection Sets", meta = (AICallable, AIAccessMode = "Write"))
 	static UE_API UAIESelectionSets* GetSelectionSets(bool bAddIfDoesNotExist = true);
+
+	/**
+	* Get the selection sets of the level sequence focused in Sequencer, sorted by row.
+	* Raises a script error if no level sequence is open in Sequencer.
+	* @return The sets; empty when the sequence has none
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API TArray<FControlRigSelectionSetInfo> GetSelectionSetInfos();
+
+	/**
+	* Create a selection set from the controls and actors selected in Sequencer, as the Selection Sets panel's Add Set does.
+	* Raises a script error if no level sequence is open in Sequencer or nothing is selected.
+	* @return The new set's id
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API FGuid CreateSelectionSetFromSelection();
+
+	/**
+	* Create a selection set with the mirrored control names of an existing set, as the panel's Create Mirror does.
+	* Raises a script error if no level sequence is open in Sequencer or the set does not exist.
+	* @param Id The set to mirror
+	* @return The new set's id
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API FGuid CreateMirroredSelectionSet(FGuid Id);
+
+	/**
+	* Add the controls and actors selected in Sequencer to a selection set.
+	* Raises a script error if no level sequence is open in Sequencer, the set does not exist, or nothing is selected.
+	* @param Id The set to add to
+	* @return True if anything was added
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API bool AddSelectionToSelectionSet(FGuid Id);
+
+	/**
+	* Remove the controls and actors selected in Sequencer from a selection set.
+	* Raises a script error if no level sequence is open in Sequencer, the set does not exist, or nothing is selected.
+	* @param Id The set to remove from
+	* @return True if anything was removed
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API bool RemoveSelectionFromSelectionSet(FGuid Id);
+
+	/**
+	* Set a selection set's name, color and row. Only the fields that differ are applied, in one undo step.
+	* Raises a script error, changing nothing, if no level sequence is open in Sequencer, the set does not exist, the name is empty, or the row is negative.
+	* @param Id The set to change
+	* @param Properties The new properties
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void SetSelectionSetProperties(FGuid Id, const FControlRigSelectionSetProperties& Properties);
+
+	/**
+	* Delete a selection set, showing its controls first.
+	* Raises a script error if no level sequence is open in Sequencer or the set does not exist.
+	* @param Id The set to delete
+	* @return True if the set was deleted
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API bool DeleteSelectionSet(FGuid Id);
+
+	/**
+	* Delete every selection set of the focused level sequence, showing their controls first.
+	* Raises a script error if no level sequence is open in Sequencer.
+	* @return True if any sets were deleted
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API bool DeleteAllSelectionSets();
+
+	/**
+	* Select or deselect a selection set's controls and actors on the actors sets act on, as clicking the set does.
+	* Raises a script error if no level sequence is open in Sequencer or the set does not exist.
+	* @param Id The set to select
+	* @param bMirror Use the mirrored control names, as Select Mirror does
+	* @param bAdd Add to the current selection instead of replacing it
+	* @param bToggle Toggle each item's selection instead of setting it
+	* @param bSelect Select (true) or deselect (false)
+	* @return True if any active actor matched the set
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API bool SelectSelectionSet(FGuid Id, bool bMirror = false, bool bAdd = false, bool bToggle = false, bool bSelect = true);
+
+	/**
+	* Show, hide or isolate a selection set's controls on the actors selected in the viewport, as the set's Hide, Show, Isolate and
+	* Show All menu entries do. Not undoable.
+	* Raises a script error if no level sequence is open in Sequencer, the set does not exist, or Animation Mode is not active.
+	* @param Id The set
+	* @param Visibility What to show or hide
+	* @param bMirror For Show and Hide, use the mirrored control names
+	* @return True if any selected actor matched the set
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API bool SetSelectionSetVisibility(FGuid Id, EControlRigSelectionSetVisibility Visibility, bool bMirror = false);
+
+	/**
+	* Key a selection set's controls and actors on the actors sets act on, at the current Sequencer time.
+	* Raises a script error if no level sequence is open in Sequencer, the set does not exist, or Animation Mode is not active.
+	* @param Id The set to key
+	* @return True if anything was keyed
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API bool KeySelectionSet(FGuid Id);
+
+	/**
+	* Write every selection set of the focused level sequence to a JSON string, as Export Sets does.
+	* Raises a script error if no level sequence is open in Sequencer.
+	* @return The JSON, with a top-level "sets" array; empty sets when the sequence has none
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API FString ExportSelectionSetsToJson();
+
+	/**
+	* Add the selection sets in a JSON string written by ExportSelectionSetsToJson, as Import Sets does.
+	* Raises a script error if no level sequence is open in Sequencer or the string is not selection sets JSON.
+	* @param Json The JSON to import
+	* @return The ids of the sets added
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API TArray<FGuid> ImportSelectionSetsFromJson(const FString& Json);
+
+	/**
+	* Get the actors selection sets act on in the focused level sequence.
+	* Raises a script error if no level sequence is open in Sequencer.
+	* @return The bound actors, the active ones, and whether viewport selection decides which are active
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API FControlRigSelectionSetActors GetSelectionSetActors();
+
+	/**
+	* Mark an actor active or inactive for selection sets, as its checkbox in the panel does. Ignored while sets use the viewport selection.
+	* Raises a script error if no level sequence is open in Sequencer or the actor is null.
+	* @param Actor The actor
+	* @param bActive Whether sets act on it
+	* @return True if the actor is bound in the focused level sequence
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API bool SetSelectionSetActorActive(AActor* Actor, bool bActive);
+
+	/**
+	* Set whether selection sets act on the actors selected in the viewport, or on the actors marked active.
+	* Raises a script error if no level sequence is open in Sequencer.
+	* @param bUseViewportSelection True to act on the viewport selection
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void SetSelectionSetsUseViewportSelection(bool bUseViewportSelection);
+
+	/**
+	* Show every control on an actor's Control Rigs, as the actor's Show All in the Selection Sets panel does. Not undoable.
+	* Raises a script error if no level sequence is open in Sequencer, the actor is null, or it is not bound in the focused level sequence.
+	* @param Actor The actor
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void ShowAllSelectionSetActorControls(AActor* Actor);
+
+	/**
+	* Save the pose of the selected controls to Animation Mode's pose clipboard, as Save Pose does; with bWholePose, every control
+	* of the rig with a selected control, or else of the selected bound actor's rig, as Save Whole Pose does.
+	* Raises a script error if Animation Mode is not active, or without bWholePose if no control is selected.
+	* @param bWholePose Save every control of the selected controls' rig, or the selected actor's rig, instead of only the selected controls
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void SaveControlRigPoseToClipboard(bool bWholePose = false);
+
+	/**
+	* Whether Animation Mode's pose clipboard holds a saved pose.
+	* Raises a script error if Animation Mode is not active.
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API bool HasControlRigPoseInClipboard();
+
+	/**
+	* Paste the pose in Animation Mode's pose clipboard onto the selected controls, as Paste Pose and Paste Mirror Pose do.
+	* Raises a script error if Animation Mode is not active or the clipboard is empty.
+	* @param bMirror Paste each control's mirrored counterpart
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void PasteControlRigPoseFromClipboard(bool bMirror = false);
+
+	/**
+	* Select the controls in Animation Mode's pose clipboard, as Select Pose and Select Mirror Pose do.
+	* Raises a script error if Animation Mode is not active or the clipboard is empty.
+	* @param bMirror Select each control's mirrored counterpart
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void SelectControlRigPoseClipboardControls(bool bMirror = false);
+
+	/**
+	* Select every control on the Control Rigs in Animation Mode, as Select All Controls does.
+	* Raises a script error if Animation Mode is not active.
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void SelectAllControlRigControls();
+
+	/**
+	* Create a pose asset from a Control Rig's controls, as the Pose Library's Create Pose does; a unique name is used if the asset exists.
+	* Raises a script error if the Control Rig is null, the path is not a valid long package path, or bUseAllControls is false and no control is selected.
+	* @param ControlRig The Control Rig to read
+	* @param PackagePath The folder, for example /Game/Poses
+	* @param AssetName The asset name
+	* @param bUseAllControls Store every animatable control instead of only the selected ones
+	* @return The new pose asset
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API UControlRigPoseAsset* CreateControlRigPoseAsset(UControlRig* ControlRig, const FString& PackagePath, const FString& AssetName, bool bUseAllControls = false);
+
+	/**
+	* Replace a pose asset's pose with a Control Rig's current values, as the Pose Library's Update Pose does.
+	* Raises a script error if the pose asset or Control Rig is null, or bUseAllControls is false and no control is selected.
+	* @param PoseAsset The pose asset to update
+	* @param ControlRig The Control Rig to read
+	* @param bUseAllControls Store every animatable control instead of only the selected ones
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void UpdateControlRigPoseAsset(UControlRigPoseAsset* PoseAsset, UControlRig* ControlRig, bool bUseAllControls = false);
+
+	/**
+	* Paste a pose asset onto a Control Rig's selected controls, as the Pose Library's Paste Pose and Paste Mirror Pose do.
+	* Raises a script error if the pose asset or Control Rig is null, or no control is selected.
+	* @param PoseAsset The pose to paste
+	* @param ControlRig The Control Rig to paste onto
+	* @param bKey Key the pasted controls at the current Sequencer time
+	* @param bMirror Paste each control's mirrored counterpart
+	* @param bAdditive Add the pose on top of the current values
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void PasteControlRigPoseAsset(UControlRigPoseAsset* PoseAsset, UControlRig* ControlRig, bool bKey = false, bool bMirror = false, bool bAdditive = false);
+
+	/**
+	* Blend a Control Rig's selected controls from their current values toward a pose asset, as dragging the Pose Library's blend slider does.
+	* Raises a script error if the pose asset or Control Rig is null, or no control is selected.
+	* @param PoseAsset The pose to blend toward
+	* @param ControlRig The Control Rig to blend
+	* @param BlendValue 0 keeps the current values, 1 pastes the pose
+	* @param bKey Key the blended controls at the current Sequencer time
+	* @param bMirror Blend toward each control's mirrored counterpart
+	* @param bAdditive Blend the pose on top of the current values
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void BlendControlRigPoseAsset(UControlRigPoseAsset* PoseAsset, UControlRig* ControlRig, float BlendValue, bool bKey = false, bool bMirror = false, bool bAdditive = false);
+
+	/**
+	* Select the controls stored in a pose asset, as the Pose Library's Select Controls does.
+	* Raises a script error if the pose asset or Control Rig is null, or none of the pose's controls exist on the rig.
+	* @param PoseAsset The pose
+	* @param ControlRig The Control Rig whose controls are selected
+	* @param bMirror Select each control's mirrored counterpart
+	* @param bClearSelection Clear the current selection first
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void SelectControlRigPoseAssetControls(UControlRigPoseAsset* PoseAsset, UControlRig* ControlRig, bool bMirror = false, bool bClearSelection = true);
+
+	/**
+	* Get the names of the controls stored in a pose asset.
+	* Raises a script error if the pose asset is null.
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API TArray<FName> GetControlRigPoseAssetControls(UControlRigPoseAsset* PoseAsset);
+
+	/**
+	* Rename a control stored in a pose asset, for pasting onto a rig with other control names, as the Pose Library's Rename Controls does.
+	* Raises a script error if the pose asset is null, CurrentName is not in the pose, or NewName is empty or already in it.
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void RenameControlRigPoseAssetControl(UControlRigPoseAsset* PoseAsset, FName CurrentName, FName NewName);
+
+	/**
+	* Whether a Control Rig's control shapes are visible in the viewport; with ModuleName, a module of a modular rig.
+	* Raises a script error if the Control Rig is null, or ModuleName is set and the rig is not modular or has no such module.
+	* @param ControlRig The Control Rig
+	* @param ModuleName A module of a modular rig, or empty for the rig itself
+	* @return True when its controls are visible
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API bool GetControlRigControlsVisible(UControlRig* ControlRig, const FString& ModuleName = TEXT(""));
+
+	/**
+	* Show or hide a Control Rig's control shapes in the viewport, as Toggle Controls Visibility does for the selected rigs and
+	* Toggle Module Controls Visibility for modules; hiding all shapes at once is SetAnimationModeSettings' bHideControlShapes.
+	* Raises a script error for the cases GetControlRigControlsVisible raises for.
+	* @param ControlRig The Control Rig
+	* @param bVisible Whether its controls are visible
+	* @param ModuleName A module of a modular rig, or empty for the rig itself
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void SetControlRigControlsVisible(UControlRig* ControlRig, bool bVisible, const FString& ModuleName = TEXT(""));
+
+	/**
+	* Open or close one of Animation Mode's tools, as its toolbar button or command does.
+	* Raises a script error if Animation Mode is not active.
+	* @param Tool The tool
+	* @param bOpen Open (true) or close (false) it
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void SetAnimationModeToolOpen(EControlRigAnimationModeTool Tool, bool bOpen);
+
+	/**
+	* Whether one of Animation Mode's tools is open.
+	* Raises a script error if Animation Mode is not active.
+	* @param Tool The tool
+	* @return True when it is open
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API bool IsAnimationModeToolOpen(EControlRigAnimationModeTool Tool);
+
+	/**
+	* Get the control setting overrides on a Control Rig instance, from every override asset linked to it.
+	* Raises a script error if the Control Rig is null.
+	* @param ControlRig The Control Rig
+	* @return The overrides; when several assets override the same setting, the last one applies
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API TArray<FControlRigOverrideInfo> GetControlRigOverrides(UControlRig* ControlRig);
+
+	/**
+	* Override a control setting on a Control Rig instance, as Anim Details' override view does: with an empty Value the setting's
+	* current value is captured (Add Override), otherwise the setting takes Value (Edit Override Value). The override goes in the rig's
+	* last linked override asset, creating one in the developer folder when it has none, and the rig is reconstructed so it applies.
+	* PropertyPath is a control setting path such as TopologyControlSettings->DisplayName, TopologyControlSettings->bShapeVisible,
+	* ShapeName, ShapeColor or ShapeTransform; Anim Details' names DisplayName, Shape->bVisible, Shape->Name, Shape->Color and
+	* Shape->Transform are accepted too.
+	* Raises a script error if overrides are disabled (ControlRig.Overrides), the Control Rig is null, the control does not exist,
+	* the path is not a setting of the control, or Value cannot be read as that setting.
+	* @param ControlRig The Control Rig
+	* @param ControlName The control
+	* @param PropertyPath The control setting
+	* @param Value The value as text, or empty to capture the current value
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void SetControlRigOverride(UControlRig* ControlRig, FName ControlName, const FString& PropertyPath, const FString& Value = TEXT(""));
+
+	/**
+	* Remove a control setting override from the Control Rig's override assets, as Anim Details' Clear Override does, and reconstruct
+	* the rig so the setting returns to the rig's value.
+	* Raises a script error if the Control Rig is null.
+	* @param ControlRig The Control Rig
+	* @param ControlName The control
+	* @param PropertyPath The control setting, in the forms SetControlRigOverride takes
+	* @return True if an override was removed
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API bool RemoveControlRigOverride(UControlRig* ControlRig, FName ControlName, const FString& PropertyPath);
 
 	/*
 	* Async variants. Each validates its inputs immediately, then runs the matching synchronous function after the next
@@ -1918,6 +2973,21 @@ public:
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
 	static UE_API UAsyncFunctionResultVoid* ExportFBXFromControlRigSectionAsync(ULevelSequence* Sequence, const UMovieSceneControlRigParameterSection* Section,
 		const UMovieSceneUserExportFBXControlRigSettings* ExportFBXControlRigSettings);
+
+	/** RebakeLinkedAnimSequences as an async operation; the result holds the number of Anim Sequences re-baked. See RebakeLinkedAnimSequences for the parameters. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API UAsyncFunctionResultInt* RebakeLinkedAnimSequencesAsync(const FMovieSceneBindingProxy& Binding);
+
+	/** SetActorWorldTransforms as an async operation. See SetActorWorldTransforms for the parameters. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API UAsyncFunctionResultVoid* SetActorWorldTransformsAsync(ULevelSequence* LevelSequence, AActor* Actor, const TArray<FFrameNumber>& Frames,
+		const TArray<FTransform>& WorldTransforms, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
+
+	/** TransformControlsAboutPivot as an async operation. See TransformControlsAboutPivot for the parameters. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API UAsyncFunctionResultVoid* TransformControlsAboutPivotAsync(ULevelSequence* LevelSequence, UControlRig* ControlRig, const TArray<FName>& ControlNames,
+		const TArray<FFrameNumber>& Frames, const FTransform& Delta, const FControlRigSnapperSelection& PivotObject, const FTransform& PivotTransform,
+		EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
 
 	/** GetActorWorldTransforms read after the next editor world tick. See GetActorWorldTransforms for the parameters. */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))

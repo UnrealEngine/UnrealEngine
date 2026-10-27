@@ -18,6 +18,8 @@
 #include "TransformNoScale.h"
 #include "ControlRigComponent.h"
 #include "MovieSceneToolHelpers.h"
+#include "Features/IModularFeatures.h"
+#include "IMovieSceneAnimSequenceBakeScope.h"
 #include "Rigs/FKControlRig.h"
 #include "Units/Execution/RigUnit_InverseExecution.h"
 #include "ControlRig.h"
@@ -35,6 +37,7 @@
 #include "Units/Execution/RigUnit_InverseExecution.h"
 #include "Tracks/MovieSceneSkeletalAnimationTrack.h"
 #include "Exporters/AnimSeqExportOption.h"
+#include "Sequencer/ControlRigSequencerHelpers.h"
 #include "MovieSceneCommonHelpers.h"
 #include "MovieSceneTimeHelpers.h"
 #include "ScopedTransaction.h"
@@ -43,8 +46,12 @@
 #include "ControlRigSpaceChannelEditors.h"
 #include "LevelSequenceEditorBlueprintLibrary.h"
 #include "Tools/ConstraintBaker.h"
+#include "ConstraintsManager.h"
 #include "Transform/TransformConstraint.h"
+#include "Transform/TransformableHandle.h"
 #include "Transform/TransformConstraintUtil.h"
+#include "Transform/TransformableRegistry.h"
+#include "GameFramework/Actor.h"
 #include "Rigs/FKControlRig.h"
 #include "Subsystems/UnrealEditorSubsystem.h"
 #include "EditorScriptingHelpers.h"
@@ -56,12 +63,17 @@
 #include "EditMode/ControlRigEditMode.h"
 #include "SequencerTools.h"
 #include "EditMode/Tween/ControlRigTweenModel.h"
+#include "EditMode/Tween/ControlRigTweenModels.h"
 #include "EditMode/Tween/ControlRigMirrorTweenModel.h"
-#include "Math/Abstraction/KeyBlendingAbstraction.h"
 #include "Math/Models/CurveBufferTweenModel.h"
 #include "Math/Models/CurveKeyOffsetTweenModel.h"
 #include "Math/Models/CurveTimeOffsetTweenModel.h"
+#include "CurveEditor.h"
+#include "Math/Models/TweenModel.h"
 #include "Misc/SequencerUtils.h"
+#include "Sections/MovieScene3DTransformSection.h"
+#include "Tracks/MovieScene3DTransformTrack.h"
+#include "Math/Abstraction/KeyBlendingAbstraction.h"
 #include "Tools/EvaluateSequencerTools.h"
 #include "Sequencer/AnimLayers/AnimLayers.h"
 #include "Sequencer/SelectionSets/SelectionSets.h"
@@ -70,15 +82,29 @@
 #include "ExtensionLibraries/MovieSceneSectionExtensions.h"
 #include "TrackEditors/CommonAnimationTrackEditor.h"
 #include "IMovieSceneLinkedAnimTrackProvider.h"
+#include "Baker/SequencerBaker.h"
+#include "Baker/SequencerBakerSubsystem.h"
 #include "Sequencer/Scripting/ControlRigScriptingAccess.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/ScopeLock.h"
 #include "HAL/FileManager.h"
 #include "UObject/Stack.h"
 #include "Misc/PackageName.h"
 #include "EditMode/ControlRigEditModeSettings.h"
 #include "TransformGizmoEditorSettings.h"
 #include "Algo/AllOf.h"
+#include "Algo/Sort.h"
+#include "Tools/ControlRigPose.h"
+#include "Tools/ControlRigToolAsset.h"
+#include "ModularRig.h"
+#include "Channels/MovieSceneBoolChannel.h"
+#include "Channels/MovieSceneByteChannel.h"
+#include "Channels/MovieSceneIntegerChannel.h"
+#include "ControlRigOverride.h"
+#include "HAL/IConsoleManager.h"
+#include "EditMode/ControlRigEditModeToolkit.h"
 #include "AnimationDataSource.h"
+#include "AsyncFunctionResult/AsyncFunctionResultInt.h"
 #include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
 #include "SequencerAsyncEvaluation.h"
 #include "UObject/StrongObjectPtr.h"
@@ -109,6 +135,42 @@ static TSharedPtr<ISequencer> GetSequencerFromAsset()
 namespace UE::ControlRigEditor::SequencerLibraryScripting
 {
 	using namespace UE::ControlRigEditor::Scripting;
+
+	/** Rebuilds the channel proxies of the track's Control Rig sections. */
+	static void CacheTrackChannelProxies(const UMovieSceneTrack* Track)
+	{
+		if (!Track)
+		{
+			return;
+		}
+		for (UMovieSceneSection* Section : Track->GetAllSections())
+		{
+			if (Cast<UMovieSceneControlRigParameterSection>(Section))
+			{
+				Section->GetChannelProxy();
+			}
+		}
+	}
+
+	/** Rebuilds the channel proxies of every Control Rig section in the sequence. */
+	static void CacheSequenceChannelProxies(const UMovieSceneSequence* Sequence)
+	{
+		const UMovieScene* MovieScene = Sequence ? Sequence->GetMovieScene() : nullptr;
+		if (!MovieScene)
+		{
+			return;
+		}
+		for (const FMovieSceneBinding& Binding : MovieScene->GetBindings())
+		{
+			for (const UMovieSceneTrack* Track : Binding.GetTracks())
+			{
+				if (Track && Track->IsA<UMovieSceneControlRigParameterTrack>())
+				{
+					CacheTrackChannelProxies(Track);
+				}
+			}
+		}
+	}
 
 	/** Returns the open Sequencer, or raises and returns null when no level sequence is open. */
 	static TSharedPtr<ISequencer> RequireSequencer(const TCHAR* FunctionName)
@@ -505,6 +567,8 @@ UMovieSceneControlRigParameterTrack* UControlRigSequencerEditorLibrary::AddContr
 				ControlRigEditMode->AddControlRigObject(ControlRig, SharedSequencer);
 			}
 		}
+		// Caches the new section's channel proxy, which builds its control channel map for keying.
+		NewSection->GetChannelProxy();
 		return Track;
 	}
 	return nullptr;
@@ -704,6 +768,19 @@ FControlRigAnimationModeSettings UControlRigSequencerEditorLibrary::GetAnimation
 	Settings.bHideControlShapes = EditModeSettings->bHideControlShapes;
 	Settings.bOnlySelectRigControls = EditModeSettings->bOnlySelectRigControls;
 	Settings.bLocalTransformsInEachLocalSpace = EditModeSettings->bLocalTransformsInEachLocalSpace;
+	Settings.bDisplaySockets = EditModeSettings->bDisplaySockets;
+	Settings.bShowAllProxyControls = EditModeSettings->bShowAllProxyControls;
+	Settings.bShowControlsAsOverlay = EditModeSettings->bShowControlsAsOverlay;
+	Settings.bDisplayAxesOnSelection = EditModeSettings->bDisplayAxesOnSelection;
+	Settings.AxisScale = EditModeSettings->AxisScale;
+	Settings.AxisThickness = EditModeSettings->AxisThickness;
+	Settings.bCoordSystemPerWidgetMode = EditModeSettings->bCoordSystemPerWidgetMode;
+	Settings.bMirrorControlsOnKeys = EditModeSettings->bMirrorControlsOnKeys;
+	Settings.bMirrorControlsAtCurrentTime = EditModeSettings->bMirrorControlsAtCurrentTime;
+	Settings.bMirrorControlsCopyTangents = EditModeSettings->bMirrorControlsCopyTangents;
+	Settings.bMirrorControlsFlipTangents = EditModeSettings->bMirrorControlsFlipTangents;
+	Settings.bShowConstraints = EditModeSettings->GetConstraintVisualizationConfig().bShouldVisualize;
+	Settings.bShowInactiveConstraints = EditModeSettings->GetConstraintVisualizationConfig().bShouldVisualizeInactive;
 	return Settings;
 }
 
@@ -714,6 +791,11 @@ void UControlRigSequencerEditorLibrary::SetAnimationModeSettings(const FControlR
 		UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("SetAnimationModeSettings: TransformGizmoSize %f is outside -10 to 150"), Settings.TransformGizmoSize));
 		return;
 	}
+	if (!FMath::IsFinite(Settings.AxisScale) || Settings.AxisScale < 0.0f || !FMath::IsFinite(Settings.AxisThickness) || Settings.AxisThickness < 0.0f)
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("SetAnimationModeSettings: AxisScale %f and AxisThickness %f must be 0 or more"), Settings.AxisScale, Settings.AxisThickness));
+		return;
+	}
 
 	UControlRigEditModeSettings* EditModeSettings = GetMutableDefault<UControlRigEditModeSettings>();
 	EditModeSettings->bDisplayHierarchy = Settings.bDisplayHierarchy;
@@ -721,6 +803,19 @@ void UControlRigSequencerEditorLibrary::SetAnimationModeSettings(const FControlR
 	EditModeSettings->bHideControlShapes = Settings.bHideControlShapes;
 	EditModeSettings->bOnlySelectRigControls = Settings.bOnlySelectRigControls;
 	EditModeSettings->bLocalTransformsInEachLocalSpace = Settings.bLocalTransformsInEachLocalSpace;
+	EditModeSettings->bDisplaySockets = Settings.bDisplaySockets;
+	EditModeSettings->bShowAllProxyControls = Settings.bShowAllProxyControls;
+	EditModeSettings->bShowControlsAsOverlay = Settings.bShowControlsAsOverlay;
+	EditModeSettings->bDisplayAxesOnSelection = Settings.bDisplayAxesOnSelection;
+	EditModeSettings->AxisScale = Settings.AxisScale;
+	EditModeSettings->AxisThickness = Settings.AxisThickness;
+	EditModeSettings->bCoordSystemPerWidgetMode = Settings.bCoordSystemPerWidgetMode;
+	EditModeSettings->bMirrorControlsOnKeys = Settings.bMirrorControlsOnKeys;
+	EditModeSettings->bMirrorControlsAtCurrentTime = Settings.bMirrorControlsAtCurrentTime;
+	EditModeSettings->bMirrorControlsCopyTangents = Settings.bMirrorControlsCopyTangents;
+	EditModeSettings->bMirrorControlsFlipTangents = Settings.bMirrorControlsFlipTangents;
+	EditModeSettings->ConstraintVisualizationConfig.bShouldVisualize = Settings.bShowConstraints;
+	EditModeSettings->ConstraintVisualizationConfig.bShouldVisualizeInactive = Settings.bShowInactiveConstraints;
 	// Saves the config and broadcasts OnSettingsChange to open Animation Mode sessions.
 	EditModeSettings->PostEditChange();
 
@@ -824,30 +919,160 @@ bool UControlRigSequencerEditorLibrary::TweenControlRig(ULevelSequence* LevelSeq
 	return false;
 }
 
-namespace UE::ControlRigEditor::SequencerLibraryDetail
+namespace UE::Private
 {
-
-// Constructs TModel from InArgs, blends once if StartBlendOperation found a target, and reports whether it did.
-// TModel must be default- or single-argument-constructible via brace-init so an empty InArgs pack (BlendToMirror) default-constructs it.
-// Whether this properly dirties/marks undo for what it changes depends entirely on TModel's own BlendValues; unlike
-// the live UI slider, this does not wrap the call in TTransactionalTweenModelProxy's FScopedCurveChange.
-template<typename TModel, typename... TArgs>
-static bool BlendOnce(double InBlendValue, TArgs... InArgs)
-{
-	TModel Model { InArgs... };
-	Model.StartBlendOperation();
-
-	const bool bHasTarget = Model.HasBlendTarget();
-	if (bHasTarget)
-	{
-		Model.BlendValues(static_cast<float>(InBlendValue));
-	}
-
-	Model.StopBlendOperation();
-
-	return bHasTarget;
+	/** Set by SetInteraction while a tool drags controls through the setters. */
+	static bool bIsInteracting = false;
 }
 
+namespace UE::ControlRigEditor::SequencerLibraryDetail
+{
+/** Converts a frame in TimeUnit to the movie scene's tick resolution. */
+static FFrameNumber ToTickFrame(const UMovieScene& InMovieScene, FFrameNumber InFrame, EMovieSceneTimeUnit InTimeUnit)
+{
+	return InTimeUnit == EMovieSceneTimeUnit::DisplayRate
+		? FFrameRate::TransformTime(FFrameTime(InFrame), InMovieScene.GetDisplayRate(), InMovieScene.GetTickResolution()).RoundToFrame()
+		: InFrame;
+}
+
+/**
+ * Values set unkeyed on controls, verified with one evaluation per rig.
+ * Add sets each value without keying; Verify evaluates every rig once and, when a rig overrides any of the values, restores every control and raises.
+ */
+class FRigValueCheck
+{
+public:
+	/** Sets InValue on the control without keying. Layered rigs and constrained controls are not checked. */
+	void Add(UControlRig* ControlRig, FRigControlElement* Control, const FRigControlValue& InValue, const FVector* InSpecifiedEulerAngle)
+	{
+		if (!ControlRig || !Control || ControlRig->IsAdditive())
+		{
+			return;
+		}
+		// Constrained controls take their value from the constraint, which SetConstrainedTransform compensates.
+		const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(ControlRig->GetWorld());
+		if (!Controller.GetParentConstraints(UTransformableControlHandle::ComputeHash(ControlRig, Control->GetFName()), true).IsEmpty())
+		{
+			return;
+		}
+
+		URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+		const FControlSettingsTopology& Settings = Hierarchy->GetControlSettingsTopology(Control);
+		UE::TScopeLock EvaluateLock(ControlRig->GetEvaluateMutex());
+		FEntry& Entry = Entries.AddDefaulted_GetRef();
+		Entry.ControlRig = ControlRig;
+		Entry.ControlName = Control->GetFName();
+		Entry.PreviousValue = ControlRig->GetControlValue(Control, ERigControlValueType::Current);
+		Entry.PreviousEulerAngle = Hierarchy->GetControlSpecifiedEulerAngle(Control);
+		if (InSpecifiedEulerAngle)
+		{
+			Hierarchy->SetControlSpecifiedEulerAngle(Control, *InSpecifiedEulerAngle);
+		}
+		ControlRig->SetControlValueImpl(Entry.ControlName, InValue, bNotify, FRigControlModifiedContext(EControlRigSetKey::Never), bSetupUndo);
+		Entry.SetValue = ControlRig->GetControlValue(Control, ERigControlValueType::Current).GetAsTransform(Settings.ControlType, Settings.PrimaryAxis);
+	}
+
+	/** Evaluates each rig once and returns whether every control kept its value; otherwise restores every control, raises, and returns false. */
+	bool Verify(const TCHAR* FunctionName)
+	{
+		TArray<FString> DrivenControls;
+		EvaluateRigs();
+		for (const FEntry& Entry : Entries)
+		{
+			UControlRig* ControlRig = Entry.ControlRig.Get();
+			FRigControlElement* Control = ControlRig ? ControlRig->FindControl(Entry.ControlName) : nullptr;
+			if (Control)
+			{
+				const FControlSettingsTopology& Settings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Control);
+				const FTransform EvaluatedValue = ControlRig->GetControlValue(Control, ERigControlValueType::Current).GetAsTransform(Settings.ControlType, Settings.PrimaryAxis);
+				if (!EvaluatedValue.Equals(Entry.SetValue, 1.e-3))
+				{
+					DrivenControls.Add(Entry.ControlName.ToString());
+				}
+			}
+		}
+		if (DrivenControls.IsEmpty())
+		{
+			return true;
+		}
+
+		for (int32 Index = Entries.Num() - 1; Index >= 0; --Index)
+		{
+			const FEntry& Entry = Entries[Index];
+			UControlRig* ControlRig = Entry.ControlRig.Get();
+			FRigControlElement* Control = ControlRig ? ControlRig->FindControl(Entry.ControlName) : nullptr;
+			if (Control)
+			{
+				UE::TScopeLock EvaluateLock(ControlRig->GetEvaluateMutex());
+				ControlRig->GetHierarchy()->SetControlSpecifiedEulerAngle(Control, Entry.PreviousEulerAngle);
+				ControlRig->SetControlValueImpl(Entry.ControlName, Entry.PreviousValue, bNotify, FRigControlModifiedContext(EControlRigSetKey::Never), bSetupUndo);
+			}
+		}
+		EvaluateRigs();
+		Scripting::RaiseError(DrivenControls.Num() == 1
+			? FString::Printf(TEXT("%s: Control '%s' is driven by the rig; evaluating the rig overrides the value (for example FK/IK matching), so nothing was set or keyed"),
+				FunctionName, *DrivenControls[0])
+			: FString::Printf(TEXT("%s: Controls '%s' are driven by the rig; evaluating the rig overrides their values (for example FK/IK matching), so nothing was set or keyed"),
+				FunctionName, *FString::Join(DrivenControls, TEXT("', '"))));
+		return false;
+	}
+
+private:
+	static constexpr bool bNotify = true;
+	static constexpr bool bSetupUndo = false;
+
+	struct FEntry
+	{
+		TWeakObjectPtr<UControlRig> ControlRig;
+		FName ControlName;
+		FRigControlValue PreviousValue;
+		FVector PreviousEulerAngle = FVector::ZeroVector;
+		FTransform SetValue;
+	};
+
+	/** Evaluates each rig with an entry once. */
+	void EvaluateRigs() const
+	{
+		TArray<UControlRig*, TInlineAllocator<2>> ControlRigs;
+		for (const FEntry& Entry : Entries)
+		{
+			if (UControlRig* ControlRig = Entry.ControlRig.Get())
+			{
+				ControlRigs.AddUnique(ControlRig);
+			}
+		}
+		for (UControlRig* ControlRig : ControlRigs)
+		{
+			UE::TScopeLock EvaluateLock(ControlRig->GetEvaluateMutex());
+			ControlRig->Evaluate_AnyThread();
+		}
+	}
+
+	TArray<FEntry> Entries;
+};
+
+/** True while setters run without checks, after their values were already verified. */
+static bool bSkipRigValueChecks = false;
+
+/**
+ * Sets InValue on the control without keying and verifies the rig keeps it with one rig evaluation, in the rig's current pose.
+ * Raises and returns false, after restoring the control, when the rig overrides the value.
+ */
+static bool CheckRigKeepsValue(UControlRig* ControlRig, FRigControlElement* Control, const FRigControlValue& InValue, const FVector* InSpecifiedEulerAngle,
+	const TCHAR* FunctionName)
+{
+	if (bSkipRigValueChecks)
+	{
+		return true;
+	}
+	FRigValueCheck Check;
+	Check.Add(ControlRig, Control, InValue, InSpecifiedEulerAngle);
+	return Check.Verify(FunctionName);
+}
+}
+
+namespace UE::ControlRigEditor::SequencerLibraryDetail
+{
 static bool BlendSingle(
 	const TWeakPtr<ISequencer>& InWeakSequencer,
 	const TWeakPtr<FControlRigEditMode> InWeakMode,
@@ -856,13 +1081,7 @@ static bool BlendSingle(
 	)
 {
 	using namespace TweeningUtilsEditor;
-
-	// Only resolved for the operations that need it, not computed up front for every case.
-	const auto GetWeakCurveEditor = [&InWeakSequencer]() -> TWeakPtr<FCurveEditor>
-	{
-		return GetCurveEditorFromSequencer(InWeakSequencer.Pin());
-	};
-
+	
 	switch (InOperation)
 	{
 	case EAnimToolBlendOperation::Tween:
@@ -885,34 +1104,94 @@ static bool BlendSingle(
 		return TControlRigTweenModel<EBlendFunction::EasyEase>(InWeakSequencer, InWeakMode).BlendSingle(InBlendValue);
 	case EAnimToolBlendOperation::BlendToTrajectory:
 		return TControlRigTweenModel<EBlendFunction::BlendToTrajectory>(InWeakSequencer, InWeakMode).BlendSingle(InBlendValue);
-	case EAnimToolBlendOperation::TimeOffset:
-		return BlendOnce<FCurveTimeOffsetTweenModel>(InBlendValue, GetWeakCurveEditor());
-	case EAnimToolBlendOperation::BlendToNoise:
-		return BlendOnce<FCurveNoiseTweenModel>(InBlendValue, GetWeakCurveEditor());
-	case EAnimToolBlendOperation::BlendToWave:
-		return BlendOnce<FCurveWaveTweenModel>(InBlendValue, GetWeakCurveEditor());
-	case EAnimToolBlendOperation::BlendToBuffer:
-	{
-		FCurveBufferTweenModel Model{GetWeakCurveEditor()};
-		Model.StartBlendOperation();
-
-		bool bBlended = false;
-		if (Model.HasBlendTarget())
-		{
-			Model.BlendValues(static_cast<float>(InBlendValue));
-			bBlended = Model.DidBlend();
-		}
-
-		Model.StopBlendOperation();
-		return bBlended;
-	}
-	case EAnimToolBlendOperation::BlendToMirror:
-		return BlendOnce<FControlRigMirrorTweenModel>(InBlendValue);
 	default: ensure(false); return false;
 	}
 }
 
-} // namespace UE::ControlRigEditor::SequencerLibraryDetail
+/** The tween function for operations blended through the edit mode's tween models rather than TControlRigTweenModel. */
+static TOptional<TweeningUtilsEditor::EBlendFunction> GetEditorTweenModelFunction(EAnimToolBlendOperation InOperation)
+{
+	using TweeningUtilsEditor::EBlendFunction;
+	switch (InOperation)
+	{
+	case EAnimToolBlendOperation::TimeOffset: return EBlendFunction::TimeOffset;
+	case EAnimToolBlendOperation::BlendToNoise: return EBlendFunction::BlendToNoise;
+	case EAnimToolBlendOperation::BlendToWave: return EBlendFunction::BlendToWave;
+	case EAnimToolBlendOperation::BlendToBuffer: return EBlendFunction::BlendToBuffer;
+	case EAnimToolBlendOperation::BlendToMirror: return EBlendFunction::BlendToMirror;
+	default: return {};
+	}
+}
+
+/** Blends with the edit mode's tween model for InFunction, as the tween toolbar does; raises and returns false when there is nothing to blend. */
+static bool BlendWithEditorTweenModel(const TSharedPtr<ISequencer>& InSequencer, FControlRigEditMode& InEditMode,
+	TweeningUtilsEditor::EBlendFunction InFunction, float InBlendValue, const TCHAR* InFunctionName)
+{
+	using TweeningUtilsEditor::EBlendFunction;
+	const TSharedPtr<FCurveEditor> CurveEditor = GetCurveEditorFromSequencer(InSequencer);
+	const bool bHasSelectedKeys = CurveEditor && CurveEditor->GetSelection().Count() > 0;
+	if (InFunction == EBlendFunction::BlendToBuffer)
+	{
+		if (!CurveEditor || CurveEditor->GetNumBufferedCurves() == 0)
+		{
+			Scripting::RaiseError(FString::Printf(TEXT("%s: No curves are buffered; buffer curves in the Curve Editor first"), InFunctionName));
+			return false;
+		}
+	}
+	else if (InFunction != EBlendFunction::BlendToMirror && !bHasSelectedKeys)
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: Nothing was blended; this blend operation needs keys selected in the Curve Editor"), InFunctionName));
+		return false;
+	}
+
+	FControlRigTweenModels TweenModels(TAttribute<TWeakPtr<ISequencer>>(InSequencer.ToWeakPtr()),
+		StaticCastSharedRef<FControlRigEditMode, FEdMode>(InEditMode.AsShared()));
+	TweeningUtilsEditor::FTweenModel* TweenModel = TweenModels.FindModelByIdentifier(TweeningUtilsEditor::BlendFunctionToString(InFunction));
+	if (!TweenModel)
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: The %s blend operation is not available"), InFunctionName, *TweeningUtilsEditor::BlendFunctionToString(InFunction)));
+		return false;
+	}
+	// The edit mode wraps each model in TTransactionalTweenModelProxy, which derives from the model type for InFunction.
+	TweenModel->StartBlendOperation();
+	bool bHasBlendTarget = true;
+	switch (InFunction)
+	{
+	case EBlendFunction::TimeOffset:
+		bHasBlendTarget = static_cast<const TweeningUtilsEditor::FCurveTimeOffsetTweenModel*>(TweenModel)->HasBlendTarget();
+		break;
+	case EBlendFunction::BlendToNoise:
+	case EBlendFunction::BlendToWave:
+		bHasBlendTarget = static_cast<const TweeningUtilsEditor::FCurveKeyOffsetTweenModel*>(TweenModel)->HasBlendTarget();
+		break;
+	case EBlendFunction::BlendToBuffer:
+		bHasBlendTarget = static_cast<const TweeningUtilsEditor::FCurveBufferTweenModel*>(TweenModel)->HasBlendTarget();
+		break;
+	case EBlendFunction::BlendToMirror:
+		bHasBlendTarget = static_cast<const FControlRigMirrorTweenModel*>(TweenModel)->HasBlendTarget();
+		break;
+	default:
+		break;
+	}
+	bool bBlended = bHasBlendTarget;
+	if (bHasBlendTarget)
+	{
+		TweenModel->BlendValues(InBlendValue);
+		if (InFunction == EBlendFunction::BlendToBuffer)
+		{
+			bBlended = static_cast<const TweeningUtilsEditor::FCurveBufferTweenModel*>(TweenModel)->DidBlend();
+		}
+	}
+	TweenModel->StopBlendOperation();
+	if (!bBlended)
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: Nothing was blended; the selection has no keys the %s blend operation can change"),
+			InFunctionName, *TweeningUtilsEditor::BlendFunctionToString(InFunction)));
+		return false;
+	}
+	return true;
+}
+}
 
 bool UControlRigSequencerEditorLibrary::BlendValuesOnSelected(ULevelSequence* LevelSequence, EAnimToolBlendOperation BlendOperation, float BlendValue)
 {
@@ -932,6 +1211,10 @@ bool UControlRigSequencerEditorLibrary::BlendValuesOnSelected(ULevelSequence* Le
 	}
 	TWeakPtr<FControlRigEditMode> WeakMode = StaticCastSharedRef<FControlRigEditMode, FEdMode>(EditMode->AsShared()).ToWeakPtr();
 	LevelSequence->GetMovieScene()->Modify();
+	if (const TOptional<EBlendFunction> EditorModelFunction = SequencerLibraryDetail::GetEditorTweenModelFunction(BlendOperation))
+	{
+		return SequencerLibraryDetail::BlendWithEditorTweenModel(WeakSequencer.Pin(), *EditMode, *EditorModelFunction, BlendValue, FunctionName);
+	}
 	if (!SequencerLibraryDetail::BlendSingle(WeakSequencer, WeakMode, BlendOperation, BlendValue))
 	{
 		Scripting::RaiseError(FString::Printf(TEXT("%s: Nothing was blended; select Control Rig controls or keys first"), FunctionName));
@@ -940,36 +1223,236 @@ bool UControlRigSequencerEditorLibrary::BlendValuesOnSelected(ULevelSequence* Le
 	return true;
 }
 
-UTickableConstraint* UControlRigSequencerEditorLibrary::AddConstraint(UWorld* World, ETransformConstraintType InType, UTransformableHandle* InChildHandle, UTransformableHandle* InParentHandle, const bool bMaintainOffset)
+static TArray<FTransform> GetComponentWorldTransforms(ISequencer* Sequencer, USceneComponent* Component, FName SocketName, const TArray<FFrameNumber>& Frames);
+
+void UControlRigSequencerEditorLibrary::TransformControlsAboutPivot(ULevelSequence* LevelSequence, UControlRig* ControlRig, const TArray<FName>& ControlNames,
+	const TArray<FFrameNumber>& Frames, const FTransform& Delta, const FControlRigSnapperSelection& PivotObject, const FTransform& PivotTransform,
+	EMovieSceneTimeUnit TimeUnit)
+{
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("TransformControlsAboutPivot");
+	const TSharedPtr<ISequencer> Sequencer = SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, FunctionName);
+	if (!Sequencer || !Scripting::CheckMovieScene(LevelSequence, true, FunctionName)
+		|| !Scripting::CheckAccess(ControlRig, true, FunctionName, TEXT("The Control Rig is null")))
+	{
+		return;
+	}
+	if (!ControlRig->GetHierarchy())
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: Control Rig '%s' has no hierarchy"), FunctionName, *ControlRig->GetName()));
+		return;
+	}
+	if (ControlNames.IsEmpty() || Frames.IsEmpty())
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: ControlNames and Frames must not be empty"), FunctionName));
+		return;
+	}
+	TArray<FString> MissingControls;
+	for (const FName& ControlName : ControlNames)
+	{
+		if (!ControlRig->FindControl(ControlName))
+		{
+			MissingControls.Add(ControlName.ToString());
+		}
+	}
+	if (!MissingControls.IsEmpty())
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: Controls do not exist on Control Rig '%s': %s"), FunctionName, *ControlRig->GetName(), *FString::Join(MissingControls, TEXT(", "))));
+		return;
+	}
+	const int32 NumPivotObjects = PivotObject.NumSelected();
+	if (NumPivotObjects > 1 || (NumPivotObjects == 0 && (!PivotObject.Actors.IsEmpty() || !PivotObject.ControlRigs.IsEmpty())))
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: PivotObject must name exactly one valid actor or Control Rig control, or be empty"), FunctionName));
+		return;
+	}
+	for (const FControlRigForWorldTransforms& PivotRig : PivotObject.ControlRigs)
+	{
+		const UControlRig* PivotControlRig = PivotRig.ControlRig.Get();
+		for (const FName& PivotControlName : PivotRig.ControlNames)
+		{
+			if (PivotControlRig && !PivotControlRig->FindControl(PivotControlName))
+			{
+				Scripting::RaiseError(FString::Printf(TEXT("%s: Pivot control '%s' does not exist on Control Rig '%s'"), FunctionName, *PivotControlName.ToString(), *PivotControlRig->GetName()));
+				return;
+			}
+		}
+	}
+
+	// The pivot at each frame: PivotTransform in world space, or as an offset in the pivot object's space.
+	TArray<FTransform> PivotWorldTransforms;
+	PivotWorldTransforms.Init(PivotTransform, Frames.Num());
+	if (NumPivotObjects == 1)
+	{
+		const UMovieScene* MovieScene = LevelSequence->GetMovieScene();
+		TArray<FFrameNumber> TickFrames;
+		TickFrames.Reserve(Frames.Num());
+		for (const FFrameNumber& Frame : Frames)
+		{
+			TickFrames.Add(SequencerLibraryDetail::ToTickFrame(*MovieScene, Frame, TimeUnit));
+		}
+		TArray<FTransform> ObjectWorldTransforms;
+		if (!FControlRigSnapper::GetWorldTransforms(Sequencer.Get(), PivotObject, TickFrames, ObjectWorldTransforms) || ObjectWorldTransforms.Num() != Frames.Num())
+		{
+			Scripting::RaiseError(FString::Printf(TEXT("%s: The pivot object could not be evaluated"), FunctionName));
+			return;
+		}
+		for (int32 Index = 0; Index < Frames.Num(); ++Index)
+		{
+			PivotWorldTransforms[Index] = PivotTransform * ObjectWorldTransforms[Index];
+		}
+	}
+
+	// Orders the controls parents first.
+	const URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+	TArray<TPair<int32, FName>> DepthAndControls;
+	for (const FName& ControlName : ControlNames)
+	{
+		int32 Depth = 0;
+		for (FRigElementKey Key = Hierarchy->GetFirstParent(FRigElementKey(ControlName, ERigElementType::Control)); Key.IsValid(); Key = Hierarchy->GetFirstParent(Key))
+		{
+			++Depth;
+		}
+		DepthAndControls.AddUnique(TPair<int32, FName>(Depth, ControlName));
+	}
+	DepthAndControls.StableSort([](const TPair<int32, FName>& A, const TPair<int32, FName>& B) { return A.Key < B.Key; });
+
+	// Computes every target world transform from the pose before any control moves.
+	TArray<TArray<FTransform>> TargetWorldTransforms;
+	FString Errors;
+	{
+		Scripting::FScopedErrorCapture Capture;
+		for (const TPair<int32, FName>& DepthAndControl : DepthAndControls)
+		{
+			TArray<FTransform> WorldTransforms = GetControlRigWorldTransforms(LevelSequence, ControlRig, DepthAndControl.Value, Frames, TimeUnit);
+			if (Capture.HasErrors() || WorldTransforms.Num() != Frames.Num())
+			{
+				break;
+			}
+			for (int32 Index = 0; Index < Frames.Num(); ++Index)
+			{
+				WorldTransforms[Index] = WorldTransforms[Index] * PivotWorldTransforms[Index].Inverse() * Delta * PivotWorldTransforms[Index];
+			}
+			TargetWorldTransforms.Add(MoveTemp(WorldTransforms));
+		}
+		Errors = Capture.GetErrors();
+	}
+	if (!Errors.IsEmpty() || TargetWorldTransforms.Num() != DepthAndControls.Num())
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: Reading the controls' world transforms failed: %s"), FunctionName, *Errors));
+		return;
+	}
+
+	// Evaluates the first frame once, sets every control's first-frame target unkeyed, parents first, and verifies them with one rig evaluation, before any control is keyed.
+	{
+		const FFrameNumber FirstTick = SequencerLibraryDetail::ToTickFrame(*LevelSequence->GetMovieScene(), Frames[0], TimeUnit);
+		const TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRig->GetObjectBinding();
+		USceneComponent* Component = ObjectBinding ? Cast<USceneComponent>(ObjectBinding->GetBoundObject()) : nullptr;
+		bool bKeepsValues = true;
+		if (Component)
+		{
+			const FTransform ComponentWorldTransform = GetComponentWorldTransforms(Sequencer.Get(), Component, NAME_None, { FirstTick })[0];
+			SequencerLibraryDetail::FRigValueCheck Check;
+			for (int32 Index = 0; Index < DepthAndControls.Num(); ++Index)
+			{
+				const FName ControlName = DepthAndControls[Index].Value;
+				const FTransform GlobalTransform = TargetWorldTransforms[Index][0].GetRelativeTransform(ComponentWorldTransform);
+				Check.Add(ControlRig, ControlRig->FindControl(ControlName), ControlRig->GetControlValueFromGlobalTransform(ControlName, GlobalTransform, ERigTransformType::CurrentGlobal), nullptr);
+			}
+			bKeepsValues = Check.Verify(FunctionName);
+		}
+		Sequencer->RequestEvaluate();
+		if (!bKeepsValues)
+		{
+			return;
+		}
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("TransformControlsAboutPivot_Transaction", "Transform Controls About Pivot"));
+	{
+		TGuardValue<bool> VerifiedGuard(SequencerLibraryDetail::bSkipRigValueChecks, true);
+		Scripting::FScopedErrorCapture Capture;
+		for (int32 Index = 0; Index < DepthAndControls.Num() && !Capture.HasErrors(); ++Index)
+		{
+			SetControlRigWorldTransforms(LevelSequence, ControlRig, DepthAndControls[Index].Value, Frames, TargetWorldTransforms[Index], TimeUnit);
+		}
+		Errors = Capture.GetErrors();
+	}
+	if (!Errors.IsEmpty())
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: Keying the controls failed: %s"), FunctionName, *Errors));
+	}
+}
+
+namespace UE::ControlRigEditor::SequencerLibraryDetail
+{
+/** Returns whether the handle with InHash is constrained, directly or through a chain of constraints, to the handle with InAncestorHash. */
+static bool HasConstraintDependency(UWorld* World, const uint32 InHash, const uint32 InAncestorHash, TSet<uint32>& InOutVisitedHashes)
+{
+	bool bAlreadyVisited = false;
+	InOutVisitedHashes.Add(InHash, &bAlreadyVisited);
+	if (bAlreadyVisited)
+	{
+		return false;
+	}
+	const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
+	for (const TWeakObjectPtr<UTickableConstraint>& Constraint : Controller.GetParentConstraints(InHash))
+	{
+		const UTickableTransformConstraint* TransformConstraint = Cast<UTickableTransformConstraint>(Constraint.Get());
+		if (TransformConstraint && IsValid(TransformConstraint->ParentTRSHandle))
+		{
+			const uint32 ParentHash = TransformConstraint->ParentTRSHandle->GetHash();
+			if (ParentHash == InAncestorHash || HasConstraintDependency(World, ParentHash, InAncestorHash, InOutVisitedHashes))
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+/** Creates the constraint between two handles and keys it, raising under FunctionName on failure. */
+static UTickableConstraint* AddConstraintBetweenHandles(UWorld* World, ETransformConstraintType InType, UTransformableHandle* InChildHandle, UTransformableHandle* InParentHandle,
+	const bool bMaintainOffset, const TCHAR* FunctionName, ECreationTime CreationTime = ECreationTime::CurrentFrame)
 {
 	if (!World)
 	{
-		UE::ControlRigEditor::Scripting::RaiseError(TEXT("AddConstraint: The world is null"));
+		Scripting::RaiseError(FString::Printf(TEXT("%s: The world is null"), FunctionName));
+		return nullptr;
+	}
+	if (!InChildHandle || !InChildHandle->IsValid())
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: The child handle is null or invalid"), FunctionName));
+		return nullptr;
+	}
+	if (!InParentHandle || !InParentHandle->IsValid())
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: The parent handle is null or invalid"), FunctionName));
 		return nullptr;
 	}
 
-	if (!InChildHandle || !InChildHandle->IsValid())
-    {
-    	UE::ControlRigEditor::Scripting::RaiseError(TEXT("AddConstraint: The child handle is null or invalid"));
-    	return nullptr;
-    }
-
-	if (!InParentHandle || !InParentHandle->IsValid())
+	if (InChildHandle->GetHash() == InParentHandle->GetHash())
 	{
-		UE::ControlRigEditor::Scripting::RaiseError(TEXT("AddConstraint: The parent handle is null or invalid"));
+		Scripting::RaiseError(FString::Printf(TEXT("%s: '%s' cannot be constrained to itself"), FunctionName, *InChildHandle->GetLabel()));
+		return nullptr;
+	}
+	TSet<uint32> VisitedHashes;
+	if (HasConstraintDependency(World, InParentHandle->GetHash(), InChildHandle->GetHash(), VisitedHashes))
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: The parent '%s' is constrained to the child '%s', so the constraint would create a cycle"),
+			FunctionName, *InParentHandle->GetLabel(), *InChildHandle->GetLabel()));
 		return nullptr;
 	}
 
 	UTickableTransformConstraint* Constraint = UE::TransformConstraintUtil::CreateFromType(World, InType);
 	if (!Constraint)
 	{
-		UE::ControlRigEditor::Scripting::RaiseError(TEXT("AddConstraint: Could not create a constraint of that type"));
+		Scripting::RaiseError(FString::Printf(TEXT("%s: Could not create a constraint of that type"), FunctionName));
 		return nullptr;
 	}
-
-	if(UE::TransformConstraintUtil::AddConstraint(World, InParentHandle, InChildHandle, Constraint, bMaintainOffset) == false)
+	if (!UE::TransformConstraintUtil::AddConstraint(World, InParentHandle, InChildHandle, Constraint, bMaintainOffset))
 	{
-		UE::ControlRigEditor::Scripting::RaiseError(TEXT("AddConstraint: The constraint could not be added; the child may already be constrained to that parent or the result would create a cycle"));
+		Scripting::RaiseError(FString::Printf(TEXT("%s: The constraint could not be added"), FunctionName));
 		Constraint->MarkAsGarbage();
 		return nullptr;
 	}
@@ -977,7 +1460,18 @@ UTickableConstraint* UControlRigSequencerEditorLibrary::AddConstraint(UWorld* Wo
 	const TSharedPtr<ISequencer> Sequencer = ULevelSequenceEditorBlueprintLibrary::GetCurrentLevelSequence() ? GetSequencerFromAsset() : nullptr;
 	if (Sequencer.IsValid())
 	{
-		FMovieSceneConstraintChannelHelper::SmartConstraintKey(Sequencer, Constraint, TOptional<bool>(), TOptional<FFrameNumber>());
+		if (CreationTime == ECreationTime::CurrentFrame)
+		{
+			FMovieSceneConstraintChannelHelper::SmartConstraintKey(Sequencer, Constraint, TOptional<bool>(), TOptional<FFrameNumber>());
+		}
+		else
+		{
+			FSequencerCreationOptions Options;
+			Options.CreationTime = CreationTime;
+			const bool bDynamicOffset = Constraint->bDynamicOffset;
+			FControlRigParameterTrackEditor::AddConstraintToSequencer(Sequencer, Constraint, Options);
+			Constraint->bDynamicOffset = bDynamicOffset;
+		}
 	}
 	else
 	{
@@ -987,27 +1481,114 @@ UTickableConstraint* UControlRigSequencerEditorLibrary::AddConstraint(UWorld* Wo
 	return Constraint;
 }
 
-TArray <UTickableConstraint*> UControlRigSequencerEditorLibrary::GetConstraintsForHandle(UWorld* InWorld, const UTransformableHandle* InChild)
+/** Raises and returns false when InObject with InAttachment cannot have a transformable handle: null, unsupported, or a missing control or socket. */
+static bool CheckTransformable(const UObject* InObject, const FName InAttachment, const TCHAR* InRole, const TCHAR* FunctionName)
 {
-	TArray <UTickableConstraint*> Constraints;
-	if (!UE::ControlRigEditor::Scripting::CheckNotNull(InWorld, TEXT("GetConstraintsForHandle"), TEXT("The world is null"))
-		|| !UE::ControlRigEditor::Scripting::CheckNotNull(InChild, TEXT("GetConstraintsForHandle"), TEXT("The child handle is null")))
+	if (!InObject)
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: The %s object is null"), FunctionName, InRole));
+		return false;
+	}
+	if (const UControlRig* ControlRig = Cast<UControlRig>(InObject))
+	{
+		if (!ControlRig->FindControl(InAttachment))
+		{
+			Scripting::RaiseError(FString::Printf(TEXT("%s: Control '%s' does not exist on Control Rig '%s'"), FunctionName, *InAttachment.ToString(), *ControlRig->GetName()));
+			return false;
+		}
+		return true;
+	}
+	const AActor* Actor = Cast<AActor>(InObject);
+	const USceneComponent* Component = Actor ? Actor->GetRootComponent() : Cast<USceneComponent>(InObject);
+	if (Component)
+	{
+		if (!InAttachment.IsNone() && !Component->DoesSocketExist(InAttachment))
+		{
+			Scripting::RaiseError(FString::Printf(TEXT("%s: Socket '%s' does not exist on '%s'"), FunctionName, *InAttachment.ToString(), *InObject->GetName()));
+			return false;
+		}
+		return true;
+	}
+	Scripting::RaiseError(FString::Printf(TEXT("%s: The %s object '%s' is not a Control Rig, a scene component or an actor with a root component"), FunctionName, InRole, *InObject->GetName()));
+	return false;
+}
+
+/** The constraints in World whose child handle hashes to InChildHash and, for a component child, uses InSocketName. */
+static TArray<UTickableConstraint*> GetConstraintsWithChildHash(UWorld* World, const uint32 InChildHash, const FName InSocketName)
+{
+	TArray<UTickableConstraint*> Constraints;
+	if (InChildHash == 0)
 	{
 		return Constraints;
 	}
-	const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(InWorld);
-	const TArray<TWeakObjectPtr<UTickableConstraint>>& AllConstraints = Controller.GetAllConstraints(false);
-	for (const TWeakObjectPtr<UTickableConstraint>& TickConstraint : AllConstraints)
+	const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
+	for (const TWeakObjectPtr<UTickableConstraint>& TickableConstraint : Controller.GetAllConstraints(false))
 	{
-		if (TObjectPtr<UTickableTransformConstraint> Constraint = Cast<UTickableTransformConstraint>(TickConstraint.Get()))
+		UTickableTransformConstraint* Constraint = Cast<UTickableTransformConstraint>(TickableConstraint.Get());
+		if (Constraint && Constraint->ChildTRSHandle && Constraint->ChildTRSHandle->GetHash() == InChildHash)
 		{
-			if (Constraint->ChildTRSHandle == InChild)
+			const UTransformableComponentHandle* ComponentHandle = Cast<UTransformableComponentHandle>(Constraint->ChildTRSHandle);
+			if (!ComponentHandle || ComponentHandle->SocketName == InSocketName)
 			{
-				Constraints.Add(Constraint.Get());
+				Constraints.Add(Constraint);
 			}
 		}
 	}
 	return Constraints;
+}
+}
+
+UTickableConstraint* UControlRigSequencerEditorLibrary::AddConstraint(UWorld* World, ETransformConstraintType InType, UTransformableHandle* InChildHandle, UTransformableHandle* InParentHandle, const bool bMaintainOffset)
+{
+	return UE::ControlRigEditor::SequencerLibraryDetail::AddConstraintBetweenHandles(World, InType, InChildHandle, InParentHandle, bMaintainOffset, TEXT("AddConstraint"));
+}
+
+UTickableConstraint* UControlRigSequencerEditorLibrary::AddConstraintBetween(UWorld* World, ETransformConstraintType Type, UObject* ChildObject, FName ChildAttachment,
+	UObject* ParentObject, FName ParentAttachment, bool bMaintainOffset, EControlRigConstraintCreationTime CreationTime)
+{
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("AddConstraintBetween");
+	if (!Scripting::CheckNotNull(World, FunctionName, TEXT("The world is null"))
+		|| !SequencerLibraryDetail::CheckTransformable(ChildObject, ChildAttachment, TEXT("child"), FunctionName)
+		|| !SequencerLibraryDetail::CheckTransformable(ParentObject, ParentAttachment, TEXT("parent"), FunctionName))
+	{
+		return nullptr;
+	}
+	UTransformableHandle* ChildHandle = UConstraintsScriptingLibrary::CreateTransformableHandle(World, ChildObject, ChildAttachment);
+	UTransformableHandle* ParentHandle = UConstraintsScriptingLibrary::CreateTransformableHandle(World, ParentObject, ParentAttachment);
+	if (!ChildHandle || !ParentHandle)
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: Could not create a transformable handle for the %s; Bool, Float, ScaleFloat and Integer controls cannot be constrained"),
+			FunctionName, ChildHandle ? TEXT("parent") : TEXT("child")));
+		return nullptr;
+	}
+	const ECreationTime ConstraintCreationTime = CreationTime == EControlRigConstraintCreationTime::FromStart ? ECreationTime::FromStart
+		: CreationTime == EControlRigConstraintCreationTime::Infinite ? ECreationTime::Infinite : ECreationTime::CurrentFrame;
+	return SequencerLibraryDetail::AddConstraintBetweenHandles(World, Type, ChildHandle, ParentHandle, bMaintainOffset, FunctionName, ConstraintCreationTime);
+}
+
+TArray<UTickableConstraint*> UControlRigSequencerEditorLibrary::GetConstraintsForObject(UWorld* World, UObject* Object, FName Attachment)
+{
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("GetConstraintsForObject");
+	if (!Scripting::CheckNotNull(World, FunctionName, TEXT("The world is null"))
+		|| !SequencerLibraryDetail::CheckTransformable(Object, Attachment, TEXT("constrained"), FunctionName))
+	{
+		return {};
+	}
+	const FTransformableRegistry::GetHashFuncT HashFunction = FTransformableRegistry::Get().GetHashFunction(Object->GetClass());
+	return SequencerLibraryDetail::GetConstraintsWithChildHash(World, HashFunction ? HashFunction(Object, Attachment) : 0, Attachment);
+}
+
+TArray <UTickableConstraint*> UControlRigSequencerEditorLibrary::GetConstraintsForHandle(UWorld* InWorld, const UTransformableHandle* InChild)
+{
+	if (!UE::ControlRigEditor::Scripting::CheckNotNull(InWorld, TEXT("GetConstraintsForHandle"), TEXT("The world is null"))
+		|| !UE::ControlRigEditor::Scripting::CheckNotNull(InChild, TEXT("GetConstraintsForHandle"), TEXT("The child handle is null")))
+	{
+		return {};
+	}
+	const UTransformableComponentHandle* ComponentHandle = Cast<UTransformableComponentHandle>(InChild);
+	return UE::ControlRigEditor::SequencerLibraryDetail::GetConstraintsWithChildHash(InWorld, InChild->GetHash(), ComponentHandle ? ComponentHandle->SocketName : NAME_None);
 }
 
 bool UControlRigSequencerEditorLibrary::Compensate(UTickableConstraint* InConstraint, FFrameNumber InTime, EMovieSceneTimeUnit TimeUnit)
@@ -1086,6 +1667,24 @@ bool UControlRigSequencerEditorLibrary::SetConstraintActiveKey(UTickableConstrai
 	return false;
 }
 
+namespace UE::ControlRigEditor::SequencerLibraryScripting
+{
+	/** InSection, or when it is null the section holding the constraint's active channel: the section keyed for its child. */
+	static UMovieSceneSection* ResolveConstraintSection(UTickableConstraint* InConstraint, UMovieSceneSection* InSection, const TSharedPtr<ISequencer>& InSequencer)
+	{
+		if (InSection)
+		{
+			return InSection;
+		}
+		const UTickableTransformConstraint* TransformConstraint = Cast<UTickableTransformConstraint>(InConstraint);
+		if (!TransformConstraint || !TransformConstraint->ChildTRSHandle)
+		{
+			return nullptr;
+		}
+		return FMovieSceneConstraintChannelHelper::GetConstraintSectionAndChannel(TransformConstraint, InSequencer).ConstraintSection;
+	}
+}
+
 bool UControlRigSequencerEditorLibrary::GetConstraintKeys(UTickableConstraint* InConstraint, UMovieSceneSection* ConstraintSection, TArray<bool>& OutBools, TArray<FFrameNumber>& OutFrames, EMovieSceneTimeUnit TimeUnit)
 {
 	if (InConstraint == nullptr)
@@ -1099,6 +1698,7 @@ bool UControlRigSequencerEditorLibrary::GetConstraintKeys(UTickableConstraint* I
 		UE::ControlRigEditor::Scripting::RaiseError(TEXT("GetConstraintKeys: No level sequence is open in Sequencer"));
 		return false;
 	}
+	ConstraintSection = UE::ControlRigEditor::SequencerLibraryScripting::ResolveConstraintSection(InConstraint, ConstraintSection, WeakSequencer.Pin());
 
 	IMovieSceneConstrainedSection* ConstrainedSection = Cast<IMovieSceneConstrainedSection>(ConstraintSection);
 	if (ConstrainedSection == nullptr)
@@ -1168,6 +1768,7 @@ bool UControlRigSequencerEditorLibrary::MoveConstraintKey(UTickableConstraint* C
 		UE::ControlRigEditor::Scripting::RaiseError(TEXT("MoveConstraintKey: No level sequence is open in Sequencer"));
 		return false;
 	}
+	ConstraintSection = UE::ControlRigEditor::SequencerLibraryScripting::ResolveConstraintSection(Constraint, ConstraintSection, WeakSequencer.Pin());
 	IMovieSceneConstrainedSection* ConstrainedSection = Cast<IMovieSceneConstrainedSection>(ConstraintSection);
 	if (ConstrainedSection == nullptr)
 	{
@@ -1226,6 +1827,7 @@ bool UControlRigSequencerEditorLibrary::DeleteConstraintKey(UTickableConstraint*
 		UE::ControlRigEditor::Scripting::RaiseError(TEXT("DeleteConstraintKey: No level sequence is open in Sequencer"));
 		return false;
 	}
+	ConstraintSection = UE::ControlRigEditor::SequencerLibraryScripting::ResolveConstraintSection(Constraint, ConstraintSection, WeakSequencer.Pin());
 	IMovieSceneConstrainedSection* ConstrainedSection = Cast<IMovieSceneConstrainedSection>(ConstraintSection);
 	if (ConstrainedSection == nullptr)
 	{
@@ -1268,6 +1870,34 @@ bool UControlRigSequencerEditorLibrary::DeleteConstraintKey(UTickableConstraint*
 	else
 	{
 		UE::ControlRigEditor::Scripting::RaiseError(TEXT("DeleteConstraintKey: No constraint key exists at that time"));
+		return false;
+	}
+	return true;
+}
+
+bool UControlRigSequencerEditorLibrary::RemoveConstraint(UWorld* World, UTickableConstraint* Constraint, bool bCompensate)
+{
+	static const TCHAR* FunctionName = TEXT("RemoveConstraint");
+	if (World == nullptr)
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("%s: The world is null"), FunctionName));
+		return false;
+	}
+	if (Constraint == nullptr)
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("%s: The constraint is null"), FunctionName));
+		return false;
+	}
+	FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
+	if (!Controller.GetConstraintsArray().ContainsByPredicate([Constraint](const TWeakObjectPtr<UTickableConstraint>& InConstraint) { return InConstraint.Get() == Constraint; }))
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("%s: Constraint '%s' is not in the world"), FunctionName, *Constraint->GetName()));
+		return false;
+	}
+	const FScopedTransaction Transaction(LOCTEXT("RemoveConstraint_Transaction", "Remove Constraint"), !GIsTransacting);
+	if (!Controller.RemoveConstraint(Constraint, /*bDoNotCompensate*/ !bCompensate))
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("%s: Removing constraint '%s' failed"), FunctionName, *Constraint->GetName()));
 		return false;
 	}
 	return true;
@@ -1421,17 +2051,54 @@ FTransform UControlRigSequencerEditorLibrary::GetActorWorldTransform(ULevelSeque
 }
 static void ConvertFramesToTickResolution(UMovieScene* MovieScene, const TArray<FFrameNumber>& InFrames, EMovieSceneTimeUnit TimeUnit, TArray<FFrameNumber>& OutFrames)
 {
-	OutFrames.SetNum(InFrames.Num());
-	int32 Index = 0;
+	OutFrames.Reset(InFrames.Num());
 	for (const FFrameNumber& Frame : InFrames)
 	{
-		FFrameTime FrameTime(Frame);
-		if (TimeUnit == EMovieSceneTimeUnit::DisplayRate)
-		{
-			FrameTime = FFrameRate::TransformTime(FrameTime, MovieScene->GetDisplayRate(), MovieScene->GetTickResolution());
-		}
-		OutFrames[Index++] = FrameTime.RoundToFrame();
+		OutFrames.Add(UE::ControlRigEditor::SequencerLibraryDetail::ToTickFrame(*MovieScene, Frame, TimeUnit));
 	}
+}
+
+/** Evaluates Sequencer at each tick-resolution frame, updates the skeletal meshes of Actor and its attach parents, and returns Sample's transform per frame. */
+static TArray<FTransform> SampleWorldTransforms(ISequencer* Sequencer, AActor* Actor, const TArray<FFrameNumber>& Frames, TFunctionRef<FTransform()> Sample)
+{
+	TArray<FTransform> WorldTransforms;
+	WorldTransforms.Init(FTransform::Identity, Frames.Num());
+	const UMovieSceneSequence* FocusedSequence = Sequencer->GetFocusedMovieSceneSequence();
+	const UMovieScene* MovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
+	if (!Actor || !MovieScene)
+	{
+		return WorldTransforms;
+	}
+	const float DisplayRate = static_cast<float>(MovieScene->GetDisplayRate().AsDecimal());
+	const float DeltaTime = DisplayRate > 0.f ? 1.f / DisplayRate : 1.f / 30.f;
+	MovieSceneToolHelpers::RunSequencerTask(Sequencer, Actor->GetWorld(), Frames,
+	[&WorldTransforms, Actor, &Sample, DeltaTime](int32 Index)
+	{
+		for (AActor* Parent = Actor; Parent; Parent = Parent->GetAttachParentActor())
+		{
+			TArray<USkeletalMeshComponent*> MeshComponents;
+			Parent->GetComponents(MeshComponents, true);
+			for (USkeletalMeshComponent* MeshComponent : MeshComponents)
+			{
+				MeshComponent->TickAnimation(DeltaTime, false);
+				MeshComponent->RefreshBoneTransforms();
+				MeshComponent->RefreshFollowerComponents();
+				MeshComponent->UpdateComponentToWorld();
+				MeshComponent->FinalizeBoneTransform();
+			}
+		}
+		WorldTransforms[Index] = Sample();
+	});
+	return WorldTransforms;
+}
+
+/** World transforms of a component, or of a socket or bone on it, evaluating Sequencer at each tick-resolution frame. */
+static TArray<FTransform> GetComponentWorldTransforms(ISequencer* Sequencer, USceneComponent* Component, FName SocketName, const TArray<FFrameNumber>& Frames)
+{
+	return SampleWorldTransforms(Sequencer, Component->GetTypedOuter<AActor>(), Frames, [Component, SocketName]()
+	{
+		return Component->GetSocketTransform(SocketName);
+	});
 }
 
 TArray<FTransform> UControlRigSequencerEditorLibrary::GetActorWorldTransforms(ULevelSequence* LevelSequence,AActor* Actor, const TArray<FFrameNumber>& InFrames, EMovieSceneTimeUnit TimeUnit)
@@ -1483,7 +2150,6 @@ TArray<FTransform> UControlRigSequencerEditorLibrary::GetSkeletalMeshComponentWo
 	TWeakPtr<ISequencer> WeakSequencer = SequencerLibraryScripting::RequireSequencer(FunctionName);
 	if (WeakSequencer.IsValid())
 	{
-		FActorForWorldTransforms Actors;
 		AActor* Actor = SkeletalMeshComponent->GetTypedOuter<AActor>();
 		if (!Actor)
 		{
@@ -1491,12 +2157,9 @@ TArray<FTransform> UControlRigSequencerEditorLibrary::GetSkeletalMeshComponentWo
 		}
 		else
 		{
-			Actors.Actor = Actor;
-			Actors.Component = SkeletalMeshComponent;
-			Actors.SocketName = SocketName;
 			TArray<FFrameNumber> Frames;
 			ConvertFramesToTickResolution(LevelSequence->GetMovieScene(), InFrames, TimeUnit, Frames);
-			MovieSceneToolHelpers::GetActorWorldTransforms(WeakSequencer.Pin().Get(), Actors, Frames, OutWorldTransforms);
+			OutWorldTransforms = GetComponentWorldTransforms(WeakSequencer.Pin().Get(), SkeletalMeshComponent, SocketName, Frames);
 		}
 	}
 	return OutWorldTransforms;
@@ -1612,10 +2275,7 @@ static void LocalSetControlRigWorldTransforms(ULevelSequence* LevelSequence,UCon
 		Context.SetKey = SetKey;
 
 		ControlRig->Modify();
-		TArray<FTransform> ControlRigParentWorldTransforms;
-		FActorForWorldTransforms ControlRigActorSelection;
-		ControlRigActorSelection.Actor = Actor;
-		MovieSceneToolHelpers::GetActorWorldTransforms(SequencerPtr.Get(), ControlRigActorSelection, Frames, ControlRigParentWorldTransforms);
+		const TArray<FTransform> ControlRigParentWorldTransforms = GetComponentWorldTransforms(SequencerPtr.Get(), Component, NAME_None, Frames);
 		FControlRigSnapper Snapper;
 
 		TArray<FFrameNumber> OneFrame;
@@ -1637,6 +2297,11 @@ static void LocalSetControlRigWorldTransforms(ULevelSequence* LevelSequence,UCon
 
 			constexpr ERigTransformType::Type TransformType = ERigTransformType::CurrentGlobal;
 			FRigControlValue Value = ControlRig->GetControlValueFromGlobalTransform(ControlName, GlobalTransform, TransformType);
+			// Checks the first frame in the state GetControlRigControlTransforms evaluated it to.
+			if (Index == 0 && !UE::Private::bIsInteracting && !SequencerLibraryDetail::CheckRigKeepsValue(ControlRig, ControlElement, Value, nullptr, FunctionName))
+			{
+				return;
+			}
 			const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
 			GlobalTransform = Value.GetAsTransform(ControlElementSettings.ControlType, ControlElementSettings.PrimaryAxis);
 			FEulerTransform EulerTransform(GlobalTransform);
@@ -1749,7 +2414,10 @@ bool UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer(UAnimSeq
 	}
 
 	bool bResult = false;
+	UAnimSeqExportOption* Options = ExportOptions ? ExportOptions : NewObject<UAnimSeqExportOption>(GetTransientPackage());
 
+	// Evaluates the sequence before finding the bound object, as the editor's export does.
+	ParentSequencer->ForceEvaluate();
 	IMovieScenePlayer* Player = ParentSequencer.Get();
 	FMovieSceneSequenceIDRef Template = ParentSequencer->GetFocusedTemplateID();
 	TArrayView<TWeakObjectPtr<>>  Result = Player->FindBoundObjects(Binding.BindingID, Template);
@@ -1773,7 +2441,24 @@ bool UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer(UAnimSeq
 			AESQ.MovieSceneSequence = Sequence;
 			AESQ.RootMovieSceneSequence = RootMovieSceneSequence;
 			AESQ.bForceUseOfMovieScenePlaybackRange = ParentSequencer.Get()->GetSequencerSettings()->ShouldEvaluateSubSequencesInIsolation();
-			bResult = MovieSceneToolHelpers::ExportToAnimSequence(AnimSequence, ExportOptions, AESQ, SkeletalMeshComp);
+			// Brackets the export with the bake scopes, as the editor's export and rebake do.
+			TArray<IMovieSceneAnimSequenceBakeScope*> BakeScopes =
+				IModularFeatures::Get().GetModularFeatureImplementations<IMovieSceneAnimSequenceBakeScope>(IMovieSceneAnimSequenceBakeScope::GetModularFeatureName());
+			for (IMovieSceneAnimSequenceBakeScope* Scope : BakeScopes)
+			{
+				if (Scope)
+				{
+					Scope->BeginBakeScope();
+				}
+			}
+			bResult = MovieSceneToolHelpers::ExportToAnimSequence(AnimSequence, Options, AESQ, SkeletalMeshComp);
+			for (IMovieSceneAnimSequenceBakeScope* Scope : BakeScopes)
+			{
+				if (Scope)
+				{
+					Scope->EndBakeScope();
+				}
+			}
 			if (!bResult)
 			{
 				UE::ControlRigEditor::Scripting::RaiseError(TEXT("ExportAnimSequenceFromSequencer: Exporting to the animation sequence failed"));
@@ -1795,13 +2480,48 @@ bool UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer(UAnimSeq
 	//create the link to the anim sequence
 	if (bResult && bCreateLink)
 	{
-		if (!USequencerToolsFunctionLibrary::LinkAnimSequence(Sequence, AnimSequence, ExportOptions, Binding))
+		if (!USequencerToolsFunctionLibrary::LinkAnimSequence(Sequence, AnimSequence, Options, Binding))
 		{
 			UE::ControlRigEditor::Scripting::RaiseError(TEXT("ExportAnimSequenceFromSequencer: The animation was exported but linking it to the level sequence failed"));
 			return false;
 		}
 	}
 	return bResult;
+}
+
+namespace UE::ControlRigEditor::SequencerLibraryScripting
+{
+	/** The level sequence's links, or null when it has none. */
+	static ULevelSequenceAnimSequenceLink* GetLevelSequenceLinks(ULevelSequence* LevelSequence)
+	{
+		IInterface_AssetUserData* AssetUserData = Cast<IInterface_AssetUserData>(LevelSequence);
+		return AssetUserData ? AssetUserData->GetAssetUserData<ULevelSequenceAnimSequenceLink>() : nullptr;
+	}
+
+	/** The binding's link to an Anim Sequence, or null. */
+	static FLevelSequenceAnimSequenceLinkItem* FindLinkItem(ULevelSequenceAnimSequenceLink* Links, const FGuid& BindingID, const UAnimSequence* AnimSequence)
+	{
+		if (!Links || !AnimSequence)
+		{
+			return nullptr;
+		}
+		const FSoftObjectPath AnimPath(AnimSequence);
+		return Links->AnimSequenceLinks.FindByPredicate([&BindingID, &AnimPath](const FLevelSequenceAnimSequenceLinkItem& Item)
+		{
+			return Item.SkelTrackGuid == BindingID && Item.PathToAnimSequence == AnimPath;
+		});
+	}
+
+	/** Removes the level sequence's link data once it holds no links, as unlinking from Edit in Sequencer does. */
+	static void RemoveEmptyLinks(ULevelSequence* LevelSequence)
+	{
+		const ULevelSequenceAnimSequenceLink* Links = GetLevelSequenceLinks(LevelSequence);
+		if (Links && Links->AnimSequenceLinks.IsEmpty())
+		{
+			LevelSequence->Modify();
+			LevelSequence->RemoveUserDataOfClass(ULevelSequenceAnimSequenceLink::StaticClass());
+		}
+	}
 }
 
 bool UControlRigSequencerEditorLibrary::DeleteLinkedAnimSequence(const FMovieSceneBindingProxy& Binding)
@@ -1811,26 +2531,178 @@ bool UControlRigSequencerEditorLibrary::DeleteLinkedAnimSequence(const FMovieSce
 	{
 		return false;
 	}
-	if (IInterface_AssetUserData* AssetUserDataInterface = Cast<IInterface_AssetUserData>(LevelSequence))
+	TArray<UAnimSequence*> AnimSequences;
+	for (FLevelSequenceAnimSequenceLinkItem& Item : GetLinkedAnimSequences(Binding))
 	{
-		ULevelSequenceAnimSequenceLink* LevelAnimLink = AssetUserDataInterface->GetAssetUserData<ULevelSequenceAnimSequenceLink>();
-		if (LevelAnimLink)
+		if (UAnimSequence* AnimSequence = Item.ResolveAnimSequence())
 		{
-			for (FLevelSequenceAnimSequenceLinkItem& Item : LevelAnimLink->AnimSequenceLinks)
+			AnimSequences.Add(AnimSequence);
+		}
+	}
+	if (AnimSequences.IsEmpty())
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("DeleteLinkedAnimSequence: The binding has no linked animation sequence"));
+		return false;
+	}
+	const FScopedTransaction Transaction(LOCTEXT("DeleteLinkedAnimSequence_Transaction", "Delete Linked Anim Sequence"), !GIsTransacting);
+	for (UAnimSequence* AnimSequence : AnimSequences)
+	{
+		UE::Sequencer::FCommonAnimationTrackEditor::UnlinkLinkedAnimSequence(AnimSequence);
+	}
+	UE::ControlRigEditor::SequencerLibraryScripting::RemoveEmptyLinks(LevelSequence);
+	return true;
+}
+
+
+TArray<FLevelSequenceAnimSequenceLinkItem> UControlRigSequencerEditorLibrary::GetLinkedAnimSequences(const FMovieSceneBindingProxy& Binding)
+{
+	TArray<FLevelSequenceAnimSequenceLinkItem> Items;
+	ULevelSequence* LevelSequence = Cast<ULevelSequence>(Binding.Sequence);
+	if (!UE::ControlRigEditor::Scripting::CheckAccess(LevelSequence, false, TEXT("GetLinkedAnimSequences"), TEXT("The binding has no level sequence")))
+	{
+		return Items;
+	}
+	if (const ULevelSequenceAnimSequenceLink* Links = UE::ControlRigEditor::SequencerLibraryScripting::GetLevelSequenceLinks(LevelSequence))
+	{
+		for (const FLevelSequenceAnimSequenceLinkItem& Item : Links->AnimSequenceLinks)
+		{
+			if (Item.SkelTrackGuid == Binding.BindingID)
 			{
-				if (Item.SkelTrackGuid == Binding.BindingID)
-				{
-					if (UAnimSequence* AnimSequence = Item.ResolveAnimSequence())
-					{
-						UE::Sequencer::FCommonAnimationTrackEditor::UnlinkLinkedAnimSequence(AnimSequence);
-						return true;
-					}
-				}
+				Items.Add(Item);
 			}
 		}
 	}
-	UE::ControlRigEditor::Scripting::RaiseError(TEXT("DeleteLinkedAnimSequence: The binding has no linked animation sequence"));
-	return false;
+	return Items;
+}
+
+void UControlRigSequencerEditorLibrary::SetLinkedAnimSequenceSettings(const FMovieSceneBindingProxy& Binding, UAnimSequence* AnimSequence, const FLevelSequenceAnimSequenceLinkItem& Settings)
+{
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("SetLinkedAnimSequenceSettings");
+	ULevelSequence* LevelSequence = Cast<ULevelSequence>(Binding.Sequence);
+	if (!UE::ControlRigEditor::Scripting::CheckAccess(LevelSequence, true, FunctionName, TEXT("The binding has no level sequence"))
+		|| !CheckNotNull(AnimSequence, FunctionName, TEXT("The Anim Sequence is null")))
+	{
+		return;
+	}
+	ULevelSequenceAnimSequenceLink* Links = GetLevelSequenceLinks(LevelSequence);
+	FLevelSequenceAnimSequenceLinkItem* Item = FindLinkItem(Links, Binding.BindingID, AnimSequence);
+	if (!Item)
+	{
+		RaiseError(FString::Printf(TEXT("%s: Anim Sequence '%s' is not linked to the binding"), FunctionName, *AnimSequence->GetName()));
+		return;
+	}
+	const bool bAutoBakeChanged = Item->bAutoBake != Settings.bAutoBake;
+	TSharedPtr<ISequencer> Sequencer;
+	if (bAutoBakeChanged)
+	{
+		Sequencer = RequireFocusedSequencer(LevelSequence, FunctionName);
+		if (!Sequencer)
+		{
+			return;
+		}
+	}
+	const FScopedTransaction Transaction(LOCTEXT("ModifyLinkSettings_Transaction", "Modify Level Sequence Link Settings"), !GIsTransacting);
+	LevelSequence->Modify();
+	Links->Modify();
+	const FGuid SkelTrackGuid = Item->SkelTrackGuid;
+	const FSoftObjectPath PathToAnimSequence = Item->PathToAnimSequence;
+	*Item = Settings;
+	Item->SkelTrackGuid = SkelTrackGuid;
+	Item->PathToAnimSequence = PathToAnimSequence;
+	LevelSequence->MarkPackageDirty();
+	if (bAutoBakeChanged)
+	{
+		if (Settings.bAutoBake)
+		{
+			UE::Sequencer::FCommonAnimationTrackEditor::ConfigureAutoBake(Sequencer, { SkelTrackGuid });
+		}
+		else
+		{
+			// Removes the auto-bake recorder and linked track, keeping the link.
+			USequencerBakeSubsystem* BakeSubsystem = GEditor ? GEditor->GetEditorSubsystem<USequencerBakeSubsystem>() : nullptr;
+			if (const TSharedPtr<UE::Sequencer::FSequencerBaker> Baker = BakeSubsystem ? BakeSubsystem->GetSequencerBaker(Sequencer) : nullptr)
+			{
+				if (TSharedPtr<ISequencerBakeRecorder>* Recorder = Baker->FindRecorder(SkelTrackGuid, TWeakObjectPtr<UAnimSequence>(AnimSequence)))
+				{
+					Baker->RemoveRecorder(*Recorder);
+				}
+			}
+			if (IMovieSceneLinkedAnimTrackProvider* Provider = UE::Sequencer::FCommonAnimationTrackEditor::FindProviderForBinding(Sequencer, SkelTrackGuid))
+			{
+				Provider->DeleteLinkedAnimTrack(Sequencer, SkelTrackGuid);
+			}
+		}
+	}
+}
+
+bool UControlRigSequencerEditorLibrary::UnlinkAnimSequence(const FMovieSceneBindingProxy& Binding, UAnimSequence* AnimSequence)
+{
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("UnlinkAnimSequence");
+	ULevelSequence* LevelSequence = Cast<ULevelSequence>(Binding.Sequence);
+	if (!UE::ControlRigEditor::Scripting::CheckAccess(LevelSequence, true, FunctionName, TEXT("The binding has no level sequence"))
+		|| !CheckNotNull(AnimSequence, FunctionName, TEXT("The Anim Sequence is null")))
+	{
+		return false;
+	}
+	if (!FindLinkItem(GetLevelSequenceLinks(LevelSequence), Binding.BindingID, AnimSequence))
+	{
+		return false;
+	}
+	const FScopedTransaction Transaction(LOCTEXT("UnlinkAnimSequence_Transaction", "Unlink Anim Sequence"), !GIsTransacting);
+	const bool bUnlinked = UE::Sequencer::FCommonAnimationTrackEditor::UnlinkLinkedAnimSequence(AnimSequence);
+	RemoveEmptyLinks(LevelSequence);
+	return bUnlinked;
+}
+
+int32 UControlRigSequencerEditorLibrary::RebakeLinkedAnimSequences(const FMovieSceneBindingProxy& Binding)
+{
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("RebakeLinkedAnimSequences");
+	ULevelSequence* LevelSequence = Cast<ULevelSequence>(Binding.Sequence);
+	if (!UE::ControlRigEditor::Scripting::CheckAccess(LevelSequence, false, FunctionName, TEXT("The binding has no level sequence"))
+		|| !RequireFocusedSequencer(LevelSequence, FunctionName))
+	{
+		return 0;
+	}
+	int32 NumBaked = 0;
+	for (FLevelSequenceAnimSequenceLinkItem& Item : GetLinkedAnimSequences(Binding))
+	{
+		UAnimSequence* AnimSequence = Item.ResolveAnimSequence();
+		if (!AnimSequence)
+		{
+			continue;
+		}
+		UAnimSeqExportOption* Options = NewObject<UAnimSeqExportOption>(GetTransientPackage());
+		Options->bSetRetargetSourceAsset = Item.bSetRetargetSourceAsset && !AnimSequence->GetRetargetSourceAsset().IsNull();
+		Options->bExportMorphTargets = Item.bExportMorphTargets;
+		Options->bExportAttributeCurves = Item.bExportAttributeCurves;
+		Options->bExportMaterialCurves = Item.bExportMaterialCurves;
+		Options->bSkipCurvesWithZeroValue = Item.bSkipCurvesWithZeroValue;
+		Options->bExportTransforms = Item.bExportTransforms;
+		Options->bRecordInWorldSpace = Item.bRecordInWorldSpace;
+		Options->bEvaluateAllSkeletalMeshComponents = Item.bEvaluateAllSkeletalMeshComponents;
+		Options->Interpolation = Item.Interpolation;
+		Options->CurveInterpolation = Item.CurveInterpolation;
+		Options->IncludeAnimationNames = Item.IncludeAnimationNames;
+		Options->ExcludeAnimationNames = Item.ExcludeAnimationNames;
+		Options->bRemoveExcludedCurves = Item.bRemoveExcludedCurves;
+		Options->WarmUpFrames = Item.WarmUpFrames;
+		Options->DelayBeforeStart = Item.DelayBeforeStart;
+		Options->bUseCustomTimeRange = Item.bUseCustomTimeRange;
+		Options->CustomStartFrame = Item.CustomStartFrame;
+		Options->CustomEndFrame = Item.CustomEndFrame;
+		Options->CustomDisplayRate = Item.CustomDisplayRate;
+		Options->bUseCustomFrameRate = Item.bUseCustomFrameRate;
+		Options->CustomFrameRate = Item.CustomFrameRate;
+		Options->bTransactRecording = false;
+		if (ExportAnimSequenceFromSequencer(AnimSequence, Options, Binding, false))
+		{
+			++NumBaked;
+		}
+	}
+	return NumBaked;
 }
 
 bool UControlRigSequencerEditorLibrary::DeleteLinkedAnimTrack(const FMovieSceneBindingProxy& Binding)
@@ -1896,8 +2768,9 @@ void UControlRigSequencerEditorLibrary::AddAutoBake(const TArray<FMovieSceneBind
 
 void UControlRigSequencerEditorLibrary::AddAutoBakeWithAnimSequences(const TArray<FMovieSceneBindingProxy>& InBindings, const TArray<UAnimSequence*>& InAnimSequences)
 {
+	using namespace UE::ControlRigEditor;
 	static const TCHAR* FunctionName = TEXT("AddAutoBakeWithAnimSequences");
-	TSharedPtr<ISequencer> Sequencer = GetSequencerFromAsset();
+	TSharedPtr<ISequencer> Sequencer = SequencerLibraryScripting::RequireSequencer(FunctionName);
 	if (!Sequencer.IsValid())
 	{
 		return;
@@ -1906,12 +2779,16 @@ void UControlRigSequencerEditorLibrary::AddAutoBakeWithAnimSequences(const TArra
 	if (!LevelSequence)
 	{
 		// Links are stored on a level sequence, and rejecting here stops the providers leaving an empty track behind.
-		FFrame::KismetExecutionMessage(*FString::Printf(TEXT("%s: The sequence focused in Sequencer is not a level sequence"), FunctionName), ELogVerbosity::Error);
+		Scripting::RaiseError(FString::Printf(TEXT("%s: The sequence focused in Sequencer is not a level sequence"), FunctionName));
+		return;
+	}
+	if (!Scripting::CheckAccess(LevelSequence, true, FunctionName, TEXT("The sequence focused in Sequencer is null")))
+	{
 		return;
 	}
 	if (InBindings.Num() != InAnimSequences.Num())
 	{
-		FFrame::KismetExecutionMessage(*FString::Printf(TEXT("%s: There are %d anim sequences for %d bindings, which must match"), FunctionName, InAnimSequences.Num(), InBindings.Num()), ELogVerbosity::Error);
+		Scripting::RaiseError(FString::Printf(TEXT("%s: There are %d anim sequences for %d bindings, which must match"), FunctionName, InAnimSequences.Num(), InBindings.Num()));
 		return;
 	}
 
@@ -1924,34 +2801,33 @@ void UControlRigSequencerEditorLibrary::AddAutoBakeWithAnimSequences(const TArra
 		UAnimSequence* AnimSequence = InAnimSequences[BindingIndex];
 		if (Guids.Contains(BindingID))
 		{
-			FFrame::KismetExecutionMessage(*FString::Printf(TEXT("%s: The binding at index %d is repeated"), FunctionName, BindingIndex), ELogVerbosity::Error);
+			Scripting::RaiseError(FString::Printf(TEXT("%s: The binding at index %d is repeated"), FunctionName, BindingIndex));
 			return;
 		}
 		if (InBindings[BindingIndex].Sequence != LevelSequence)
 		{
-			FFrame::KismetExecutionMessage(*FString::Printf(TEXT("%s: The binding at index %d does not belong to the sequence focused in Sequencer"), FunctionName, BindingIndex), ELogVerbosity::Error);
+			Scripting::RaiseError(FString::Printf(TEXT("%s: The binding at index %d does not belong to the sequence focused in Sequencer"), FunctionName, BindingIndex));
 			return;
 		}
-		if (!AnimSequence)
+		if (!Scripting::CheckAccess(AnimSequence, true, FunctionName, *FString::Printf(TEXT("The anim sequence at index %d is null"), BindingIndex)))
 		{
-			FFrame::KismetExecutionMessage(*FString::Printf(TEXT("%s: The anim sequence at index %d is null"), FunctionName, BindingIndex), ELogVerbosity::Error);
 			return;
 		}
 		if (!AnimSequence->GetSkeleton())
 		{
-			FFrame::KismetExecutionMessage(*FString::Printf(TEXT("%s: Anim sequence '%s' at index %d has no skeleton"), FunctionName, *AnimSequence->GetName(), BindingIndex), ELogVerbosity::Error);
+			Scripting::RaiseError(FString::Printf(TEXT("%s: Anim sequence '%s' at index %d has no skeleton"), FunctionName, *AnimSequence->GetName(), BindingIndex));
 			return;
 		}
 		if (!UE::Sequencer::FCommonAnimationTrackEditor::AcquireSkeletalMeshFromObjectGuid(BindingID, Sequencer))
 		{
 			// Without a skeletal mesh component ConfigureAutoBake can't create the recorder, so the link would never be baked.
-			FFrame::KismetExecutionMessage(*FString::Printf(TEXT("%s: The binding at index %d has no skeletal mesh component to auto bake"), FunctionName, BindingIndex), ELogVerbosity::Error);
+			Scripting::RaiseError(FString::Printf(TEXT("%s: The binding at index %d has no skeletal mesh component to auto bake"), FunctionName, BindingIndex));
 			return;
 		}
 		const USkeleton* BindingSkeleton = UE::Sequencer::FCommonAnimationTrackEditor::AcquireSkeletonFromObjectGuid(BindingID, Sequencer);
 		if (BindingSkeleton && !BindingSkeleton->IsCompatibleForEditor(AnimSequence->GetSkeleton()))
 		{
-			FFrame::KismetExecutionMessage(*FString::Printf(TEXT("%s: Anim sequence '%s' at index %d is not compatible with the skeleton of its binding"), FunctionName, *AnimSequence->GetName(), BindingIndex), ELogVerbosity::Error);
+			Scripting::RaiseError(FString::Printf(TEXT("%s: Anim sequence '%s' at index %d is not compatible with the skeleton of its binding"), FunctionName, *AnimSequence->GetName(), BindingIndex));
 			return;
 		}
 		if (IInterface_AssetUserData* AnimAssetUserData = Cast<IInterface_AssetUserData>(AnimSequence))
@@ -1960,18 +2836,18 @@ void UControlRigSequencerEditorLibrary::AddAutoBakeWithAnimSequences(const TArra
 			const ULevelSequence* LinkedLevelSequence = ExistingLink ? ExistingLink->ResolveLevelSequence() : nullptr;
 			if (LinkedLevelSequence && (LinkedLevelSequence != LevelSequence || ExistingLink->SkelTrackGuid != BindingID))
 			{
-				FFrame::KismetExecutionMessage(*FString::Printf(TEXT("%s: Anim sequence '%s' at index %d is already linked to another binding or level sequence ('%s')"), FunctionName, *AnimSequence->GetName(), BindingIndex, *LinkedLevelSequence->GetName()), ELogVerbosity::Error);
+				Scripting::RaiseError(FString::Printf(TEXT("%s: Anim sequence '%s' at index %d is already linked to another binding or level sequence ('%s')"), FunctionName, *AnimSequence->GetName(), BindingIndex, *LinkedLevelSequence->GetName()));
 				return;
 			}
 		}
 		if (InAnimSequences.IndexOfByKey(AnimSequence) != BindingIndex)
 		{
-			FFrame::KismetExecutionMessage(*FString::Printf(TEXT("%s: Anim sequence '%s' at index %d is also used by an earlier binding"), FunctionName, *AnimSequence->GetName(), BindingIndex), ELogVerbosity::Error);
+			Scripting::RaiseError(FString::Printf(TEXT("%s: Anim sequence '%s' at index %d is also used by an earlier binding"), FunctionName, *AnimSequence->GetName(), BindingIndex));
 			return;
 		}
 		if (!UE::Sequencer::FCommonAnimationTrackEditor::GetLinkedAnimSequences(Sequencer, BindingID).IsEmpty())
 		{
-			FFrame::KismetExecutionMessage(*FString::Printf(TEXT("%s: The binding at index %d already has a linked anim sequence, remove it first with DeleteLinkedAnimTrack"), FunctionName, BindingIndex), ELogVerbosity::Error);
+			Scripting::RaiseError(FString::Printf(TEXT("%s: The binding at index %d already has a linked anim sequence, remove it first with DeleteLinkedAnimTrack"), FunctionName, BindingIndex));
 			return;
 		}
 		Guids.Add(BindingID);
@@ -1993,7 +2869,7 @@ void UControlRigSequencerEditorLibrary::AddAutoBakeWithAnimSequences(const TArra
 			});
 		if (!bIsLinked)
 		{
-			FFrame::KismetExecutionMessage(*FString::Printf(TEXT("%s: Failed to link anim sequence '%s'"), FunctionName, *ExpectedAnimSequence->GetName()), ELogVerbosity::Error);
+			Scripting::RaiseError(FString::Printf(TEXT("%s: Failed to link anim sequence '%s'"), FunctionName, *ExpectedAnimSequence->GetName()));
 		}
 	}
 }
@@ -3078,16 +3954,9 @@ namespace UE::Private
 {
 	FRigControlModifiedContext GetContext(FFrameNumber InFrame, const UMovieScene* InMovieScene, const EMovieSceneTimeUnit InTimeUnit, const bool bInSetKey)
 	{
-		const FFrameRate TickResolution = InMovieScene->GetTickResolution();
-		if (InTimeUnit == EMovieSceneTimeUnit::DisplayRate)
-		{
-			InFrame = FFrameRate::TransformTime(FFrameTime(InFrame, 0), InMovieScene->GetDisplayRate(), TickResolution).RoundToFrame();
-		}
-		
 		FRigControlModifiedContext Context;
 		Context.SetKey = bInSetKey ? EControlRigSetKey::Always : EControlRigSetKey::DoNotCare;
-		Context.LocalTime = TickResolution.AsSeconds(FFrameTime(InFrame));
-
+		Context.LocalTime = InMovieScene->GetTickResolution().AsSeconds(FFrameTime(UE::ControlRigEditor::SequencerLibraryDetail::ToTickFrame(*InMovieScene, InFrame, InTimeUnit)));
 		return MoveTemp(Context);
 	}
 	
@@ -3132,7 +4001,25 @@ namespace UE::Private
 		const TCHAR* FunctionName = nullptr;
 	};
 
-	static bool bIsInteracting = false;
+	/** True when InFrame, in InTimeUnit, is the focused Sequencer's current time. */
+	bool IsCurrentTime(FFrameNumber InFrame, const UMovieScene* InMovieScene, EMovieSceneTimeUnit InTimeUnit)
+	{
+		const TSharedPtr<ISequencer> Sequencer = GetSequencerFromAsset();
+		return Sequencer && InMovieScene
+			&& UE::ControlRigEditor::SequencerLibraryDetail::ToTickFrame(*InMovieScene, InFrame, InTimeUnit) == Sequencer->GetLocalTime().Time.RoundToFrame();
+	}
+
+	/**
+	 * Runs CheckRigKeepsValue for a typed set keyed at InFrame. The rig is evaluated in its current pose, so the check only runs
+	 * when InFrame is the current time, and not during an interactive drag.
+	 */
+	template<typename T>
+	bool CheckSet(UControlRig* ControlRig, FRigControlElement* Control, T InValue, const FVector* InSpecifiedEulerAngle,
+		FFrameNumber InFrame, const UMovieScene* InMovieScene, EMovieSceneTimeUnit InTimeUnit, const TCHAR* FunctionName)
+	{
+		return bIsInteracting || !IsCurrentTime(InFrame, InMovieScene, InTimeUnit)
+			|| UE::ControlRigEditor::SequencerLibraryDetail::CheckRigKeepsValue(ControlRig, Control, FRigControlValue::Make<T>(InValue), InSpecifiedEulerAngle, FunctionName);
+	}
 }
 
 void UControlRigSequencerEditorLibrary::SetInteraction(bool bIsInteracting)
@@ -3150,7 +4037,7 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigFloat(ULevelSequence* 
 	}
 
 	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigFloat"));
-	const FRigControlElement* Control = Setter.GetControl([](const ERigControlType ControlType)
+	FRigControlElement* Control = Setter.GetControl([](const ERigControlType ControlType)
 	{
 		return ControlType == ERigControlType::Float || ControlType == ERigControlType::ScaleFloat;
 	});
@@ -3160,6 +4047,11 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigFloat(ULevelSequence* 
 		return;
 	}
 	
+	if (!UE::Private::CheckSet<float>(ControlRig, Control, Value, nullptr, Frame, MovieScene, TimeUnit, TEXT("SetLocalControlRigFloat")))
+	{
+		return;
+	}
+
 	const FRigControlModifiedContext Context = UE::Private::GetContext(Frame, MovieScene, TimeUnit, bSetKey);
 	if (UE::Private::bIsInteracting)
 	{
@@ -3188,12 +4080,17 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigFloats(ULevelSequence*
 	}
 
 	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigFloats"));
-	const FRigControlElement* Control = Setter.GetControl([](const ERigControlType ControlType)
+	FRigControlElement* Control = Setter.GetControl([](const ERigControlType ControlType)
 	{
 		return ControlType == ERigControlType::Float || ControlType == ERigControlType::ScaleFloat;
 	});
 
 	if (!Control)
+	{
+		return;
+	}
+
+	if (!Frames.IsEmpty() && !UE::Private::CheckSet<float>(ControlRig, Control, Values[0], nullptr, Frames[0], MovieScene, TimeUnit, TEXT("SetLocalControlRigFloats")))
 	{
 		return;
 	}
@@ -3283,8 +4180,13 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigBool(ULevelSequence* L
 	}
 
 	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigBool"));
-	const FRigControlElement* Control = Setter.GetControl(ERigControlType::Bool);
+	FRigControlElement* Control = Setter.GetControl(ERigControlType::Bool);
 	if (!Control)
+	{
+		return;
+	}
+
+	if (!UE::Private::CheckSet<bool>(ControlRig, Control, Value, nullptr, Frame, MovieScene, TimeUnit, TEXT("SetLocalControlRigBool")))
 	{
 		return;
 	}
@@ -3318,8 +4220,13 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigBools(ULevelSequence* 
 	}
 
 	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigBools"));
-	const FRigControlElement* Control = Setter.GetControl(ERigControlType::Bool);
+	FRigControlElement* Control = Setter.GetControl(ERigControlType::Bool);
 	if (!Control)
+	{
+		return;
+	}
+
+	if (!Frames.IsEmpty() && !UE::Private::CheckSet<bool>(ControlRig, Control, Values[0], nullptr, Frames[0], MovieScene, TimeUnit, TEXT("SetLocalControlRigBools")))
 	{
 		return;
 	}
@@ -3409,8 +4316,13 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigInt(ULevelSequence* Le
 	}
 
 	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigInt"));
-	const FRigControlElement* Control = Setter.GetControl(ERigControlType::Integer);
+	FRigControlElement* Control = Setter.GetControl(ERigControlType::Integer);
 	if (!Control)
+	{
+		return;
+	}
+
+	if (!UE::Private::CheckSet<int32>(ControlRig, Control, Value, nullptr, Frame, MovieScene, TimeUnit, TEXT("SetLocalControlRigInt")))
 	{
 		return;
 	}
@@ -3444,12 +4356,17 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigInts(ULevelSequence* L
 	}
 	
 	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigInts"));
-	const FRigControlElement* Control = Setter.GetControl(ERigControlType::Integer);
+	FRigControlElement* Control = Setter.GetControl(ERigControlType::Integer);
 	if (!Control)
 	{
 		return;
 	}
 	
+	if (!Frames.IsEmpty() && !UE::Private::CheckSet<int32>(ControlRig, Control, Values[0], nullptr, Frames[0], MovieScene, TimeUnit, TEXT("SetLocalControlRigInts")))
+	{
+		return;
+	}
+
 	const FFrameRate TickResolution = MovieScene->GetTickResolution();
 	const FFrameRate DisplayRate = MovieScene->GetDisplayRate();
 	
@@ -3537,8 +4454,13 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigVector2D(ULevelSequenc
 	}
 
 	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigVector2D"));
-	const FRigControlElement* Control = Setter.GetControl(ERigControlType::Vector2D);
+	FRigControlElement* Control = Setter.GetControl(ERigControlType::Vector2D);
 	if (!Control)
+	{
+		return;
+	}
+
+	if (!UE::Private::CheckSet<FVector3f>(ControlRig, Control, FVector3f(Value.X, Value.Y, 0.f), nullptr, Frame, MovieScene, TimeUnit, TEXT("SetLocalControlRigVector2D")))
 	{
 		return;
 	}
@@ -3571,12 +4493,17 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigVector2Ds(ULevelSequen
 	}
 
 	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigVector2Ds"));
-	const FRigControlElement* Control = Setter.GetControl(ERigControlType::Vector2D);
+	FRigControlElement* Control = Setter.GetControl(ERigControlType::Vector2D);
 	if (!Control)
 	{
 		return;
 	}
 	
+	if (!Frames.IsEmpty() && !UE::Private::CheckSet<FVector3f>(ControlRig, Control, FVector3f(Values[0].X, Values[0].Y, 0.f), nullptr, Frames[0], MovieScene, TimeUnit, TEXT("SetLocalControlRigVector2Ds")))
+	{
+		return;
+	}
+
 	const FFrameRate TickResolution = MovieScene->GetTickResolution();
 	const FFrameRate DisplayRate = MovieScene->GetDisplayRate();
 	
@@ -3661,12 +4588,17 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigPosition(ULevelSequenc
 	}
 
 	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigPosition"));
-	const FRigControlElement* Control = Setter.GetControl(ERigControlType::Position);
+	FRigControlElement* Control = Setter.GetControl(ERigControlType::Position);
 	if (!Control)
 	{
 		return;
 	}
 	
+	if (!UE::Private::CheckSet<FVector3f>(ControlRig, Control, (FVector3f)Value, nullptr, Frame, MovieScene, TimeUnit, TEXT("SetLocalControlRigPosition")))
+	{
+		return;
+	}
+
 	const FRigControlModifiedContext Context = UE::Private::GetContext(Frame, MovieScene, TimeUnit, bSetKey);
 
 	if (UE::Private::bIsInteracting)
@@ -3696,8 +4628,13 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigPositions(ULevelSequen
 	}
 	
 	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigPositions"));
-	const FRigControlElement* Control = Setter.GetControl(ERigControlType::Position);
+	FRigControlElement* Control = Setter.GetControl(ERigControlType::Position);
 	if (!Control)
+	{
+		return;
+	}
+
+	if (!Frames.IsEmpty() && !UE::Private::CheckSet<FVector3f>(ControlRig, Control, (FVector3f)Values[0], nullptr, Frames[0], MovieScene, TimeUnit, TEXT("SetLocalControlRigPositions")))
 	{
 		return;
 	}
@@ -3793,6 +4730,10 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigRotator(ULevelSequence
 	}
 
 	const FVector EulerAngle(Value.Roll, Value.Pitch, Value.Yaw);
+	if (!UE::Private::CheckSet<FVector3f>(ControlRig, Control, (FVector3f)Value.Euler(), &EulerAngle, Frame, MovieScene, TimeUnit, TEXT("SetLocalControlRigRotator")))
+	{
+		return;
+	}
 	ControlRig->GetHierarchy()->SetControlSpecifiedEulerAngle(Control, EulerAngle);
 
 	const FRigControlModifiedContext Context = UE::Private::GetContext(Frame, MovieScene, TimeUnit, bSetKey);
@@ -3826,6 +4767,12 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigRotators(ULevelSequenc
 	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigRotators"));
 	FRigControlElement* Control = Setter.GetControl(ERigControlType::Rotator);
 	if (!Control)
+	{
+		return;
+	}
+
+	const FVector FirstEulerAngle = Values.IsEmpty() ? FVector::ZeroVector : FVector(Values[0].Roll, Values[0].Pitch, Values[0].Yaw);
+	if (!Frames.IsEmpty() && !UE::Private::CheckSet<FVector3f>(ControlRig, Control, (FVector3f)Values[0].Euler(), &FirstEulerAngle, Frames[0], MovieScene, TimeUnit, TEXT("SetLocalControlRigRotators")))
 	{
 		return;
 	}
@@ -3917,12 +4864,17 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigScale(ULevelSequence* 
 	}
 
 	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigScale"));
-	const FRigControlElement* Control = Setter.GetControl(ERigControlType::Scale);
+	FRigControlElement* Control = Setter.GetControl(ERigControlType::Scale);
 	if (!Control)
 	{
 		return;
 	}
 	
+	if (!UE::Private::CheckSet<FVector3f>(ControlRig, Control, (FVector3f)Value, nullptr, Frame, MovieScene, TimeUnit, TEXT("SetLocalControlRigScale")))
+	{
+		return;
+	}
+
 	const FRigControlModifiedContext Context = UE::Private::GetContext(Frame, MovieScene, TimeUnit, bSetKey);
 	
 	if (UE::Private::bIsInteracting)
@@ -3952,8 +4904,13 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigScales(ULevelSequence*
 	}
 	
 	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigScales"));
-	const FRigControlElement* Control = Setter.GetControl(ERigControlType::Scale);
+	FRigControlElement* Control = Setter.GetControl(ERigControlType::Scale);
 	if (!Control)
+	{
+		return;
+	}
+
+	if (!Frames.IsEmpty() && !UE::Private::CheckSet<FVector3f>(ControlRig, Control, (FVector3f)Values[0], nullptr, Frames[0], MovieScene, TimeUnit, TEXT("SetLocalControlRigScales")))
 	{
 		return;
 	}
@@ -4049,6 +5006,10 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigEulerTransform(ULevelS
 	}
 
 	const FVector EulerAngle(Value.Rotation.Roll, Value.Rotation.Pitch, Value.Rotation.Yaw);
+	if (!UE::Private::CheckSet<FRigControlValue::FEulerTransform_Float>(ControlRig, Control, Value, &EulerAngle, Frame, MovieScene, TimeUnit, TEXT("SetLocalControlRigEulerTransform")))
+	{
+		return;
+	}
 	ControlRig->GetHierarchy()->SetControlSpecifiedEulerAngle(Control, EulerAngle);
 
 	const FRigControlModifiedContext Context = UE::Private::GetContext(Frame, MovieScene, TimeUnit, bSetKey);
@@ -4085,6 +5046,12 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigEulerTransforms(ULevel
 		return;
 	}
 	
+	const FVector FirstEulerAngle = Values.IsEmpty() ? FVector::ZeroVector : FVector(Values[0].Rotation.Roll, Values[0].Rotation.Pitch, Values[0].Rotation.Yaw);
+	if (!Frames.IsEmpty() && !UE::Private::CheckSet<FRigControlValue::FEulerTransform_Float>(ControlRig, Control, Values[0], &FirstEulerAngle, Frames[0], MovieScene, TimeUnit, TEXT("SetLocalControlRigEulerTransforms")))
+	{
+		return;
+	}
+
 	URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
 	const FFrameRate TickResolution = MovieScene->GetTickResolution();
 	const FFrameRate DisplayRate = MovieScene->GetDisplayRate();
@@ -4173,8 +5140,13 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigTransformNoScale(ULeve
 	}
 	
 	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigTransformNoScale"));
-	const FRigControlElement* Control = Setter.GetControl(ERigControlType::TransformNoScale);
+	FRigControlElement* Control = Setter.GetControl(ERigControlType::TransformNoScale);
 	if (!Control)
+	{
+		return;
+	}
+
+	if (!UE::Private::CheckSet<FRigControlValue::FTransformNoScale_Float>(ControlRig, Control, Value, nullptr, Frame, MovieScene, TimeUnit, TEXT("SetLocalControlRigTransformNoScale")))
 	{
 		return;
 	}
@@ -4207,8 +5179,13 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigTransformNoScales(ULev
 	}
 
 	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigTransformNoScales"));
-	const FRigControlElement* Control = Setter.GetControl(ERigControlType::TransformNoScale);
+	FRigControlElement* Control = Setter.GetControl(ERigControlType::TransformNoScale);
 	if (!Control)
+	{
+		return;
+	}
+
+	if (!Frames.IsEmpty() && !UE::Private::CheckSet<FRigControlValue::FTransformNoScale_Float>(ControlRig, Control, Values[0], nullptr, Frames[0], MovieScene, TimeUnit, TEXT("SetLocalControlRigTransformNoScales")))
 	{
 		return;
 	}
@@ -4298,8 +5275,13 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigTransform(ULevelSequen
 
 
 	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigTransform"));
-	const FRigControlElement* Control = Setter.GetControl(ERigControlType::Transform);
+	FRigControlElement* Control = Setter.GetControl(ERigControlType::Transform);
 	if (!Control)
+	{
+		return;
+	}
+
+	if (!UE::Private::CheckSet<FRigControlValue::FTransform_Float>(ControlRig, Control, Value, nullptr, Frame, MovieScene, TimeUnit, TEXT("SetLocalControlRigTransform")))
 	{
 		return;
 	}
@@ -4332,12 +5314,17 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigTransforms(ULevelSeque
 	}
 	
 	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigTransforms"));
-	const FRigControlElement* Control = Setter.GetControl(ERigControlType::Transform);
+	FRigControlElement* Control = Setter.GetControl(ERigControlType::Transform);
 	if (!Control)
 	{
 		return;
 	}
 	
+	if (!Frames.IsEmpty() && !UE::Private::CheckSet<FRigControlValue::FTransform_Float>(ControlRig, Control, Values[0], nullptr, Frames[0], MovieScene, TimeUnit, TEXT("SetLocalControlRigTransforms")))
+	{
+		return;
+	}
+
 	const FFrameRate TickResolution = MovieScene->GetTickResolution();
 	const FFrameRate DisplayRate = MovieScene->GetDisplayRate();
 	
@@ -4507,11 +5494,13 @@ static bool LocalCollapseControlRigAnimLayers(UMovieSceneControlRigParameterTrac
 		CollapseControlsSettings.bReduceKeys = bKeyReduce;
 		CollapseControlsSettings.Tolerance = Tolerance;
 	}
+	SequencerLibraryScripting::CacheTrackChannelProxies(InTrack);
 	if (!FControlRigParameterTrackEditor::CollapseAllLayers(SequencerPtr, InTrack, CollapseControlsSettings))
 	{
 		Scripting::RaiseError(FString::Printf(TEXT("%s: Collapsing the track's sections failed"), FunctionName));
 		return false;
 	}
+	SequencerLibraryScripting::CacheTrackChannelProxies(InTrack);
 	return true;
 }
 
@@ -4539,6 +5528,7 @@ bool UControlRigSequencerEditorLibrary::DeleteTimeWarp(UMovieSceneControlRigPara
 	}
 	FScopedTransaction Transaction(LOCTEXT("DeleteTimeWarp", "Delete Time Warp"));
 	InSection->DeleteTimeWarp();
+	InSection->GetChannelProxy();
 	return true;
 }
 
@@ -4562,6 +5552,7 @@ bool UControlRigSequencerEditorLibrary::BakeTimeWarp(UMovieSceneControlRigParame
 		Scripting::RaiseError(FString::Printf(TEXT("%s: Baking the time warp failed"), FunctionName));
 		return false;
 	}
+	InSection->GetChannelProxy();
 	return true;
 }
 
@@ -4936,6 +5927,299 @@ bool UControlRigSequencerEditorLibrary::MoveControlRigSpace(ULevelSequence* Leve
 	}
 	return bValid;
 }
+
+TArray<FControlRigSpaceKey> UControlRigSequencerEditorLibrary::GetControlRigSpaceKeys(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, EMovieSceneTimeUnit TimeUnit)
+{
+	static const TCHAR* FunctionName = TEXT("GetControlRigSpaceKeys");
+	TArray<FControlRigSpaceKey> SpaceKeys;
+	const TSharedPtr<ISequencer> Sequencer = UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, FunctionName);
+	if (!Sequencer.IsValid() || !UE::ControlRigEditor::Scripting::CheckMovieScene(LevelSequence, false, FunctionName)
+		|| !UE::ControlRigEditor::SequencerLibraryScripting::RequireControl(ControlRig, ControlName, FunctionName))
+	{
+		return SpaceKeys;
+	}
+	const FSpaceChannelAndSection SpaceChannelAndSection = FControlRigSpaceChannelHelpers::FindSpaceChannelAndSectionForControl(ControlRig, ControlName, Sequencer.Get(), false /*bCreateIfNeeded*/);
+	if (!SpaceChannelAndSection.SpaceChannel)
+	{
+		return SpaceKeys;
+	}
+	const UMovieScene* MovieScene = LevelSequence->GetMovieScene();
+	const TMovieSceneChannelData<FMovieSceneControlRigSpaceBaseKey> Data = SpaceChannelAndSection.SpaceChannel->GetData();
+	const TArrayView<const FFrameNumber> Times = Data.GetTimes();
+	const TArrayView<const FMovieSceneControlRigSpaceBaseKey> Values = Data.GetValues();
+	for (int32 Index = 0; Index < Times.Num() && Values.IsValidIndex(Index); ++Index)
+	{
+		FControlRigSpaceKey& SpaceKey = SpaceKeys.AddDefaulted_GetRef();
+		SpaceKey.Frame = TimeUnit == EMovieSceneTimeUnit::DisplayRate
+			? FFrameRate::TransformTime(FFrameTime(Times[Index]), MovieScene->GetTickResolution(), MovieScene->GetDisplayRate()).RoundToFrame()
+			: Times[Index];
+		switch (Values[Index].SpaceType)
+		{
+		case EMovieSceneControlRigSpaceType::Parent:
+			SpaceKey.Space = URigHierarchy::GetDefaultParentKey();
+			break;
+		case EMovieSceneControlRigSpaceType::World:
+			SpaceKey.Space = URigHierarchy::GetWorldSpaceReferenceKey();
+			break;
+		case EMovieSceneControlRigSpaceType::ControlRig:
+			SpaceKey.Space = Values[Index].ControlRigElement;
+			break;
+		}
+	}
+	return SpaceKeys;
+}
+
+namespace UE::ControlRigEditor::SequencerLibraryScripting
+{
+	/** The spaces the level editor's space picker lists for a control after its default parent and world, with their labels. */
+	static TArray<FRigElementKeyWithLabel> GatherAvailableSpaces(const UControlRig* ControlRig, const FRigElementKey& ControlKey)
+	{
+		TArray<FRigElementKeyWithLabel> Spaces;
+		const URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+		const auto AddIfNew = [&Spaces, Hierarchy](const FRigElementKeyWithLabel& Space)
+		{
+			if (Space.Key.IsValid() && Space.Key != URigHierarchy::GetDefaultParentKey() && Space.Key != URigHierarchy::GetWorldSpaceReferenceKey()
+				&& Hierarchy->Contains(Space.Key) && !Spaces.Contains(Space.Key))
+			{
+				Spaces.Add(Space);
+			}
+		};
+		const FRigControlElementCustomization* Customization = ControlRig->GetControlCustomization(ControlKey);
+		if (Customization)
+		{
+			for (const FRigElementKeyWithLabel& Space : Customization->AvailableSpaces)
+			{
+				AddIfNew(Space);
+			}
+		}
+		if (const FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(ControlKey))
+		{
+			for (const FRigElementKeyWithLabel& Space : Hierarchy->MakeControlSettings(ControlElement).Customization.AvailableSpaces)
+			{
+				if (!Customization || !Customization->RemovedSpaces.Contains(Space.Key))
+				{
+					AddIfNew(Space);
+				}
+			}
+		}
+		return Spaces;
+	}
+
+	/** Sets the control's customization on the rig instance and notifies the hierarchy, as the level editor's space picker does. */
+	static void SetControlCustomization(UControlRig* ControlRig, const FRigElementKey& ControlKey, const FRigControlElementCustomization& Customization)
+	{
+		ControlRig->SetControlCustomization(ControlKey, Customization);
+		URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+		if (const FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(ControlKey))
+		{
+			FControlRigEditMode* EditMode = IsRunningCommandlet() ? nullptr : static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+			if (EditMode)
+			{
+				EditMode->SuspendHierarchyNotifs(true);
+			}
+			Hierarchy->Notify(ERigHierarchyNotification::ControlSettingChanged, ControlElement);
+			if (EditMode)
+			{
+				EditMode->SuspendHierarchyNotifs(false);
+			}
+		}
+	}
+
+	/** Raises unless Space is a rig element other than world and the control's default parent. */
+	static bool CheckListableSpace(const UControlRig* ControlRig, const FRigElementKey& ControlKey, const FRigElementKey& Space, const TCHAR* FunctionName)
+	{
+		const URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+		if (Space == URigHierarchy::GetDefaultParentKey() || Space == URigHierarchy::GetWorldSpaceReferenceKey() || Space == Hierarchy->GetDefaultParent(ControlKey))
+		{
+			RaiseError(FString::Printf(TEXT("%s: '%s' is always listed; only other rig elements can be added or removed"), FunctionName, *Space.ToString()));
+			return false;
+		}
+		if (!Hierarchy->Contains(Space))
+		{
+			RaiseError(FString::Printf(TEXT("%s: Space '%s' does not exist in Control Rig '%s'"), FunctionName, *Space.ToString(), *ControlRig->GetName()));
+			return false;
+		}
+		return true;
+	}
+
+	/** The track of a Control Rig in the focused sequence, for a control with rotation; raises and returns null otherwise. */
+	static UMovieSceneControlRigParameterTrack* RequireRotationOrderTrack(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, bool bRequireWritable, const TCHAR* FunctionName)
+	{
+		if (!RequireFocusedSequencer(LevelSequence, FunctionName) || !Scripting::CheckMovieScene(LevelSequence, bRequireWritable, FunctionName))
+		{
+			return nullptr;
+		}
+		const FRigControlElement* ControlElement = RequireControl(ControlRig, ControlName, FunctionName);
+		if (!ControlElement)
+		{
+			return nullptr;
+		}
+		const ERigControlType ControlType = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement).ControlType;
+		if (ControlType != ERigControlType::Rotator && ControlType != ERigControlType::EulerTransform && ControlType != ERigControlType::Transform
+			&& ControlType != ERigControlType::TransformNoScale)
+		{
+			RaiseError(FString::Printf(TEXT("%s: Control '%s' has no rotation"), FunctionName, *ControlName.ToString()));
+			return nullptr;
+		}
+		UMovieSceneControlRigParameterTrack* Track = FControlRigSequencerHelpers::FindControlRigTrack(LevelSequence, ControlRig);
+		if (!Track)
+		{
+			RaiseError(FString::Printf(TEXT("%s: Control Rig '%s' has no track in the level sequence"), FunctionName, *ControlRig->GetName()));
+		}
+		return Track;
+	}
+
+	/** Sets or clears a control's rotation order override in its track, as the Anim Details dropdown does. */
+	static void SetRotationOrderOverride(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, const TOptional<EEulerRotationOrder>& RotationOrder, const TCHAR* FunctionName)
+	{
+		UMovieSceneControlRigParameterTrack* Track = RequireRotationOrderTrack(LevelSequence, ControlRig, ControlName, true, FunctionName);
+		if (!Track)
+		{
+			return;
+		}
+		if (ControlRig->IsAdditive())
+		{
+			RaiseError(FString::Printf(TEXT("%s: Layered Control Rig '%s' does not support rotation order overrides"), FunctionName, *ControlRig->GetName()));
+			return;
+		}
+		const FScopedTransaction Transaction(LOCTEXT("SetRotationOrder_Transaction", "Set Control Rotation Order"), !GIsTransacting);
+		Track->SetControlExplicitRotationOrder(ControlName, RotationOrder);
+		if (const TSharedPtr<ISequencer> Sequencer = GetSequencerFromAsset())
+		{
+			Sequencer->RequestEvaluate();
+		}
+	}
+}
+
+TArray<FRigElementKey> UControlRigSequencerEditorLibrary::GetControlRigAvailableSpaces(UControlRig* ControlRig, FName ControlName)
+{
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	TArray<FRigElementKey> Spaces;
+	if (RequireControl(ControlRig, ControlName, TEXT("GetControlRigAvailableSpaces")))
+	{
+		for (const FRigElementKeyWithLabel& Space : GatherAvailableSpaces(ControlRig, FRigElementKey(ControlName, ERigElementType::Control)))
+		{
+			Spaces.Add(Space.Key);
+		}
+	}
+	return Spaces;
+}
+
+bool UControlRigSequencerEditorLibrary::AddControlRigAvailableSpace(UControlRig* ControlRig, FName ControlName, FRigElementKey Space)
+{
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("AddControlRigAvailableSpace");
+	const FRigElementKey ControlKey(ControlName, ERigElementType::Control);
+	if (!RequireControl(ControlRig, ControlName, FunctionName) || !CheckListableSpace(ControlRig, ControlKey, Space, FunctionName))
+	{
+		return false;
+	}
+	if (GatherAvailableSpaces(ControlRig, ControlKey).Contains(Space))
+	{
+		return false;
+	}
+	const FScopedTransaction Transaction(LOCTEXT("AddAvailableSpace_Transaction", "Add Space To Controls"), !GIsTransacting);
+	ControlRig->Modify();
+	const FRigControlElementCustomization* Existing = ControlRig->GetControlCustomization(ControlKey);
+	FRigControlElementCustomization Customization = Existing ? *Existing : FRigControlElementCustomization();
+	Customization.AvailableSpaces.Add(FRigElementKeyWithLabel(Space));
+	Customization.RemovedSpaces.Remove(Space);
+	SetControlCustomization(ControlRig, ControlKey, Customization);
+	return true;
+}
+
+bool UControlRigSequencerEditorLibrary::RemoveControlRigAvailableSpace(UControlRig* ControlRig, FName ControlName, FRigElementKey Space)
+{
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("RemoveControlRigAvailableSpace");
+	const FRigElementKey ControlKey(ControlName, ERigElementType::Control);
+	if (!RequireControl(ControlRig, ControlName, FunctionName) || !CheckListableSpace(ControlRig, ControlKey, Space, FunctionName))
+	{
+		return false;
+	}
+	if (!GatherAvailableSpaces(ControlRig, ControlKey).Contains(Space))
+	{
+		return false;
+	}
+	const FScopedTransaction Transaction(LOCTEXT("RemoveAvailableSpace_Transaction", "Delete Space"), !GIsTransacting);
+	ControlRig->Modify();
+	const FRigControlElementCustomization* Existing = ControlRig->GetControlCustomization(ControlKey);
+	FRigControlElementCustomization Customization = Existing ? *Existing : FRigControlElementCustomization();
+	Customization.AvailableSpaces.RemoveAll([&Space](const FRigElementKeyWithLabel& Listed) { return Listed.Key == Space; });
+	Customization.RemovedSpaces.AddUnique(Space);
+	SetControlCustomization(ControlRig, ControlKey, Customization);
+	return true;
+}
+
+void UControlRigSequencerEditorLibrary::SetControlRigAvailableSpacesOrder(UControlRig* ControlRig, FName ControlName, const TArray<FRigElementKey>& Spaces)
+{
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("SetControlRigAvailableSpacesOrder");
+	const FRigElementKey ControlKey(ControlName, ERigElementType::Control);
+	if (!RequireControl(ControlRig, ControlName, FunctionName))
+	{
+		return;
+	}
+	const TArray<FRigElementKeyWithLabel> Listed = GatherAvailableSpaces(ControlRig, ControlKey);
+	TArray<FRigElementKeyWithLabel> Ordered;
+	for (const FRigElementKey& Space : Spaces)
+	{
+		const FRigElementKeyWithLabel* ListedSpace = Listed.FindByPredicate([&Space](const FRigElementKeyWithLabel& InListed) { return InListed.Key == Space; });
+		if (!ListedSpace || Ordered.Contains(Space))
+		{
+			break;
+		}
+		Ordered.Add(*ListedSpace);
+	}
+	if (Ordered.Num() != Spaces.Num() || Ordered.Num() != Listed.Num())
+	{
+		RaiseError(FString::Printf(TEXT("%s: Spaces must be the control's listed spaces in some order: %s"), FunctionName,
+			*FString::JoinBy(Listed, TEXT(", "), [](const FRigElementKeyWithLabel& InListed) { return InListed.Key.ToString(); })));
+		return;
+	}
+	const FScopedTransaction Transaction(LOCTEXT("MoveAvailableSpaces_Transaction", "Move Space"), !GIsTransacting);
+	ControlRig->Modify();
+	const FRigControlElementCustomization* Existing = ControlRig->GetControlCustomization(ControlKey);
+	FRigControlElementCustomization Customization;
+	Customization.AvailableSpaces = Ordered;
+	if (Existing)
+	{
+		Customization.RemovedSpaces = Existing->RemovedSpaces;
+		for (const FRigElementKeyWithLabel& ExistingSpace : Existing->AvailableSpaces)
+		{
+			if (!Customization.AvailableSpaces.Contains(ExistingSpace.Key))
+			{
+				Customization.AvailableSpaces.Add(ExistingSpace);
+			}
+		}
+	}
+	SetControlCustomization(ControlRig, ControlKey, Customization);
+}
+
+FControlRigRotationOrder UControlRigSequencerEditorLibrary::GetControlRigRotationOrder(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName)
+{
+	FControlRigRotationOrder RotationOrder;
+	if (const UMovieSceneControlRigParameterTrack* Track = UE::ControlRigEditor::SequencerLibraryScripting::RequireRotationOrderTrack(LevelSequence, ControlRig, ControlName, false, TEXT("GetControlRigRotationOrder")))
+	{
+		const TOptional<EEulerRotationOrder> Override = Track->GetControlRotationOrderOverride(ControlName);
+		RotationOrder.bHasOverride = Override.IsSet();
+		RotationOrder.Override = Override.Get(EEulerRotationOrder::XYZ);
+		const TOptional<EEulerRotationOrder> Authored = Track->GetControlRotationOrderAssetDefault(ControlName);
+		RotationOrder.bHasAuthoredOrder = Authored.IsSet();
+		RotationOrder.AuthoredOrder = Authored.Get(EEulerRotationOrder::XYZ);
+	}
+	return RotationOrder;
+}
+
+void UControlRigSequencerEditorLibrary::SetControlRigRotationOrderOverride(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, EEulerRotationOrder RotationOrder)
+{
+	UE::ControlRigEditor::SequencerLibraryScripting::SetRotationOrderOverride(LevelSequence, ControlRig, ControlName, RotationOrder, TEXT("SetControlRigRotationOrderOverride"));
+}
+
+void UControlRigSequencerEditorLibrary::ClearControlRigRotationOrderOverride(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName)
+{
+	UE::ControlRigEditor::SequencerLibraryScripting::SetRotationOrderOverride(LevelSequence, ControlRig, ControlName, TOptional<EEulerRotationOrder>(), TEXT("ClearControlRigRotationOrderOverride"));
+}
 bool UControlRigSequencerEditorLibrary::ReplaceControlRig(UMovieSceneTrack* InTrack, UControlRig* InControlRig)
 {
 	if (InControlRig == nullptr || InTrack == nullptr)
@@ -4949,6 +6233,7 @@ bool UControlRigSequencerEditorLibrary::ReplaceControlRig(UMovieSceneTrack* InTr
 		{
 			CRTrack->Modify();
 			CRTrack->ReplaceControlRig(InControlRig, true /*RecreateChannels*/);
+			UE::ControlRigEditor::SequencerLibraryScripting::CacheTrackChannelProxies(CRTrack);
 		}
 		else
 		{
@@ -5005,6 +6290,7 @@ bool UControlRigSequencerEditorLibrary::RenameControlRigControlChannels(ULevelSe
 					{
 						Track->RenameParameterName(InOldControlNames[Index], InNewControlNames[Index]);
 					}
+					UE::ControlRigEditor::SequencerLibraryScripting::CacheTrackChannelProxies(Track);
 				}
 			}
 		}
@@ -5031,6 +6317,11 @@ void UControlRigSequencerEditorLibrary::SetControlRigPriorityOrder(UMovieSceneTr
 	UMovieSceneControlRigParameterTrack* ParameterTrack = UE::ControlRigEditor::SequencerLibraryScripting::RequireControlRigTrack(InTrack, true, TEXT("SetControlRigPriorityOrder"));
 	if (!ParameterTrack)
 	{
+		return;
+	}
+	if (PriorityOrder < 0)
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("SetControlRigPriorityOrder: PriorityOrder %d is negative; it must be 0 or greater"), PriorityOrder));
 		return;
 	}
 
@@ -5087,8 +6378,13 @@ void UControlRigSequencerEditorLibrary::SetControlsMask(UMovieSceneSection* InSe
 		ParameterSection->SetControlNameMask(ControlName, bVisible, bReconstructChannelProxy);
 	}
 	ParameterSection->ReconstructChannelProxy();
-
-	
+	// Caches the reconstructed channel proxy, which rebuilds the control channel map for keying.
+	ParameterSection->GetChannelProxy();
+	const TSharedPtr<ISequencer> Sequencer = GetSequencerFromAsset();
+	if (Sequencer && Sequencer->GetFocusedMovieSceneSequence() == ParameterSection->GetTypedOuter<UMovieSceneSequence>())
+	{
+		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+	}
 }
 
 void UControlRigSequencerEditorLibrary::ClearSelection()
@@ -5340,6 +6636,7 @@ void UControlRigSequencerEditorLibrary::ShowAllControls(UMovieSceneSection* InSe
 
 	ParameterSection->Modify();
 	ParameterSection->FillControlNameMask(true);
+	ParameterSection->GetChannelProxy();
 }
 
 void UControlRigSequencerEditorLibrary::HideAllControls(UMovieSceneSection* InSection)
@@ -5353,6 +6650,146 @@ void UControlRigSequencerEditorLibrary::HideAllControls(UMovieSceneSection* InSe
 
 	ParameterSection->Modify();
 	ParameterSection->FillControlNameMask(false);
+	ParameterSection->GetChannelProxy();
+}
+
+namespace UE::ControlRigEditor::SequencerLibraryDetail
+{
+/** Each script mask field and the transform channel it stands for. */
+static const TPair<bool FControlRigSectionTransformMask::*, EMovieSceneTransformChannel> TransformMaskFields[] =
+{
+	{ &FControlRigSectionTransformMask::bTranslationX, EMovieSceneTransformChannel::TranslationX },
+	{ &FControlRigSectionTransformMask::bTranslationY, EMovieSceneTransformChannel::TranslationY },
+	{ &FControlRigSectionTransformMask::bTranslationZ, EMovieSceneTransformChannel::TranslationZ },
+	{ &FControlRigSectionTransformMask::bRotationX, EMovieSceneTransformChannel::RotationX },
+	{ &FControlRigSectionTransformMask::bRotationY, EMovieSceneTransformChannel::RotationY },
+	{ &FControlRigSectionTransformMask::bRotationZ, EMovieSceneTransformChannel::RotationZ },
+	{ &FControlRigSectionTransformMask::bScaleX, EMovieSceneTransformChannel::ScaleX },
+	{ &FControlRigSectionTransformMask::bScaleY, EMovieSceneTransformChannel::ScaleY },
+	{ &FControlRigSectionTransformMask::bScaleZ, EMovieSceneTransformChannel::ScaleZ },
+	{ &FControlRigSectionTransformMask::bWeight, EMovieSceneTransformChannel::Weight },
+};
+
+/** The open Sequencer when it is focused on the sequence that owns InSection, otherwise null. */
+static TSharedPtr<ISequencer> GetSequencerFocusedOn(const UMovieSceneSection& InSection)
+{
+	TSharedPtr<ISequencer> Sequencer = GetSequencerFromAsset();
+	return Sequencer && Sequencer->GetFocusedMovieSceneSequence() == InSection.GetTypedOuter<UMovieSceneSequence>() ? Sequencer : nullptr;
+}
+}
+
+FControlRigSectionTransformMask UControlRigSequencerEditorLibrary::GetControlRigSectionTransformMask(UMovieSceneSection* InSection)
+{
+	using namespace UE::ControlRigEditor;
+	FControlRigSectionTransformMask Mask;
+	const UMovieSceneControlRigParameterSection* Section = SequencerLibraryScripting::RequireControlRigSection(InSection, false, TEXT("GetControlRigSectionTransformMask"));
+	if (!Section)
+	{
+		return Mask;
+	}
+	const EMovieSceneTransformChannel Channels = Section->GetTransformMask().GetChannels();
+	for (const TPair<bool FControlRigSectionTransformMask::*, EMovieSceneTransformChannel>& Field : SequencerLibraryDetail::TransformMaskFields)
+	{
+		Mask.*Field.Key = EnumHasAnyFlags(Channels, Field.Value);
+	}
+	return Mask;
+}
+
+void UControlRigSequencerEditorLibrary::SetControlRigSectionTransformMask(UMovieSceneSection* InSection, const FControlRigSectionTransformMask& Mask)
+{
+	using namespace UE::ControlRigEditor;
+	UMovieSceneControlRigParameterSection* Section = SequencerLibraryScripting::RequireControlRigSection(InSection, true, TEXT("SetControlRigSectionTransformMask"));
+	if (!Section)
+	{
+		return;
+	}
+	EMovieSceneTransformChannel Channels = EMovieSceneTransformChannel::None;
+	for (const TPair<bool FControlRigSectionTransformMask::*, EMovieSceneTransformChannel>& Field : SequencerLibraryDetail::TransformMaskFields)
+	{
+		if (Mask.*Field.Key)
+		{
+			Channels |= Field.Value;
+		}
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("SetControlRigSectionTransformMask_Transaction", "Set Active Channels"));
+	Section->Modify();
+	Section->SetTransformMask(FMovieSceneTransformMask(Channels));
+	// Caches the reconstructed channel proxy, which rebuilds the control channel map for keying.
+	Section->GetChannelProxy();
+	if (const TSharedPtr<ISequencer> Sequencer = SequencerLibraryDetail::GetSequencerFocusedOn(*Section))
+	{
+		// Restores pre-animated state, as the Active Channels menu does.
+		Sequencer->RestorePreAnimatedState();
+		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+		// Re-evaluates so the Control Rig, unbound by the restore, is bound again and later sets key.
+		Sequencer->ForceEvaluate();
+	}
+}
+
+void UControlRigSequencerEditorLibrary::KeyControlRigSectionZeroValue(UMovieSceneSection* InSection, FFrameNumber Frame, bool bSelectedControlsOnly, EMovieSceneTimeUnit TimeUnit)
+{
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("KeyControlRigSectionZeroValue");
+	UMovieSceneControlRigParameterSection* Section = SequencerLibraryScripting::RequireControlRigSection(InSection, true, FunctionName);
+	const UMovieScene* MovieScene = Section ? Section->GetTypedOuter<UMovieScene>() : nullptr;
+	if (!Section)
+	{
+		return;
+	}
+	if (!MovieScene || !Section->GetControlRig())
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: The section has no movie scene or Control Rig"), FunctionName));
+		return;
+	}
+
+	const TSharedPtr<ISequencer> Sequencer = SequencerLibraryDetail::GetSequencerFocusedOn(*Section);
+	const FScopedTransaction Transaction(LOCTEXT("KeyControlRigSectionZeroValue_Transaction", "Key Zero Value"));
+	Section->Modify();
+	Section->KeyZeroValue(SequencerLibraryDetail::ToTickFrame(*MovieScene, Frame, TimeUnit),
+		Sequencer ? Sequencer->GetKeyInterpolation() : EMovieSceneKeyInterpolation::SmartAuto, bSelectedControlsOnly);
+	if (Sequencer)
+	{
+		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+	}
+}
+
+void UControlRigSequencerEditorLibrary::KeyControlRigSectionWeight(UMovieSceneSection* InSection, FFrameNumber Frame, float Weight, EMovieSceneTimeUnit TimeUnit)
+{
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("KeyControlRigSectionWeight");
+	UMovieSceneControlRigParameterSection* Section = SequencerLibraryScripting::RequireControlRigSection(InSection, true, FunctionName);
+	const UMovieScene* MovieScene = Section ? Section->GetTypedOuter<UMovieScene>() : nullptr;
+	if (!Section)
+	{
+		return;
+	}
+	if (!MovieScene)
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: The section is not in a movie scene"), FunctionName));
+		return;
+	}
+
+	const TSharedPtr<ISequencer> Sequencer = SequencerLibraryDetail::GetSequencerFocusedOn(*Section);
+	const FScopedTransaction Transaction(LOCTEXT("KeyControlRigSectionWeight_Transaction", "Key Weight"));
+	Section->Modify();
+	const EMovieSceneTransformChannel Channels = Section->GetTransformMask().GetChannels();
+	if (!EnumHasAnyFlags(Channels, EMovieSceneTransformChannel::Weight))
+	{
+		Section->SetTransformMask(FMovieSceneTransformMask(Channels | EMovieSceneTransformChannel::Weight));
+		// Caches the reconstructed channel proxy, which rebuilds the control channel map for keying.
+		Section->GetChannelProxy();
+		if (Sequencer)
+		{
+			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+		}
+	}
+	Section->KeyWeightValue(SequencerLibraryDetail::ToTickFrame(*MovieScene, Frame, TimeUnit),
+		Sequencer ? Sequencer->GetKeyInterpolation() : EMovieSceneKeyInterpolation::SmartAuto, Weight);
+	if (Sequencer)
+	{
+		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+	}
 }
 
 bool UControlRigSequencerEditorLibrary::IsFKControlRig(UControlRig* InControlRig)
@@ -5464,6 +6901,7 @@ bool UControlRigSequencerEditorLibrary::SetControlRigLayeredMode(UMovieSceneCont
 				Section->Modify();
 				CRSection->ClearAllParameters();
 				CRSection->RecreateWithThisControlRig(CRSection->GetControlRig(), true);
+				CRSection->GetChannelProxy();
 			}
 		}
 	}
@@ -5510,6 +6948,85 @@ bool UControlRigSequencerEditorLibrary::SetControlRigApplyMode(UControlRig* InCo
 	return false;
 }
 
+TArray<FName> UControlRigSequencerEditorLibrary::GetFKControlRigActiveControls(UControlRig* ControlRig)
+{
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("GetFKControlRigActiveControls");
+	TArray<FName> Active;
+	if (!CheckNotNull(ControlRig, FunctionName, TEXT("The Control Rig is null")))
+	{
+		return Active;
+	}
+	UFKControlRig* FKControlRig = Cast<UFKControlRig>(ControlRig);
+	if (!FKControlRig)
+	{
+		RaiseError(FString::Printf(TEXT("%s: Control Rig '%s' is not an FK Control Rig"), FunctionName, *ControlRig->GetName()));
+		return Active;
+	}
+	const URigHierarchy* Hierarchy = FKControlRig->GetHierarchy();
+	for (const FName& ControlName : FKControlRig->GetControlNames())
+	{
+		if (Hierarchy && FKControlRig->GetControlActive(Hierarchy->GetIndex(FRigElementKey(ControlName, ERigElementType::Control))))
+		{
+			Active.Add(ControlName);
+		}
+	}
+	return Active;
+}
+
+void UControlRigSequencerEditorLibrary::SetFKControlRigControlsActive(ULevelSequence* LevelSequence, UControlRig* ControlRig, const TArray<FName>& ControlNames, bool bActive)
+{
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("SetFKControlRigControlsActive");
+	const TSharedPtr<ISequencer> Sequencer = RequireFocusedSequencer(LevelSequence, FunctionName);
+	if (!Sequencer || !UE::ControlRigEditor::Scripting::CheckMovieScene(LevelSequence, true, FunctionName) || !CheckNotNull(ControlRig, FunctionName, TEXT("The Control Rig is null")))
+	{
+		return;
+	}
+	UFKControlRig* FKControlRig = Cast<UFKControlRig>(ControlRig);
+	if (!FKControlRig)
+	{
+		RaiseError(FString::Printf(TEXT("%s: Control Rig '%s' is not an FK Control Rig"), FunctionName, *ControlRig->GetName()));
+		return;
+	}
+	const URigHierarchy* Hierarchy = FKControlRig->GetHierarchy();
+	const TArray<FName> RigControlNames = FKControlRig->GetControlNames();
+	TArray<int32> Indices;
+	for (const FName& ControlName : ControlNames)
+	{
+		const int32 Index = Hierarchy && RigControlNames.Contains(ControlName) ? Hierarchy->GetIndex(FRigElementKey(ControlName, ERigElementType::Control)) : INDEX_NONE;
+		if (Index == INDEX_NONE)
+		{
+			RaiseError(FString::Printf(TEXT("%s: Control '%s' does not exist on Control Rig '%s'"), FunctionName, *ControlName.ToString(), *ControlRig->GetName()));
+			return;
+		}
+		Indices.Add(Index);
+	}
+	const FScopedTransaction Transaction(LOCTEXT("SetFKControlsActive_Transaction", "Select Bones To Animate"), !GIsTransacting);
+	if (UMovieSceneControlRigParameterTrack* Track = FControlRigSequencerHelpers::FindControlRigTrack(LevelSequence, ControlRig))
+	{
+		for (UMovieSceneSection* Section : Track->GetAllSections())
+		{
+			if (UMovieSceneControlRigParameterSection* ControlRigSection = Cast<UMovieSceneControlRigParameterSection>(Section))
+			{
+				ControlRigSection->Modify();
+				for (const FName& ControlName : ControlNames)
+				{
+					ControlRigSection->SetControlNameMask(ControlName, bActive, false);
+				}
+				ControlRigSection->ReconstructChannelProxy();
+				ControlRigSection->GetChannelProxy();
+			}
+		}
+	}
+	FKControlRig->Modify();
+	for (const int32 Index : Indices)
+	{
+		FKControlRig->SetControlActive(Index, bActive);
+	}
+	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+}
+
 namespace UE::ControlRigEditor::SequencerLibraryScripting
 {
 	/** Returns the open Sequencer's anim layers; raises and returns null when there is no Sequencer or no layers (and none could be added). */
@@ -5537,6 +7054,30 @@ namespace UE::ControlRigEditor::SequencerLibraryScripting
 			return false;
 		}
 		return true;
+	}
+
+	/** Rebuilds the channel proxies of every anim layer section. */
+	static void CacheAnimLayerChannelProxies(const UAnimLayers* AnimLayers)
+	{
+		if (!AnimLayers)
+		{
+			return;
+		}
+		for (const UAnimLayer* AnimLayer : AnimLayers->AnimLayers)
+		{
+			TArray<UMovieSceneSection*> Sections;
+			if (AnimLayer)
+			{
+				AnimLayer->GetSections(Sections);
+			}
+			for (UMovieSceneSection* Section : Sections)
+			{
+				if (Section)
+				{
+					Section->GetChannelProxy();
+				}
+			}
+		}
 	}
 }
 
@@ -5573,7 +7114,9 @@ int32 UControlRigSequencerEditorLibrary::DuplicateAnimLayer(int32 Index)
 	{
 		return INDEX_NONE;
 	}
+	CacheSequenceChannelProxies(SequencerPtr->GetFocusedMovieSceneSequence());
 	const int32 NewIndex = AnimLayers->DuplicateAnimLayer(SequencerPtr.Get(), Index);
+	CacheAnimLayerChannelProxies(AnimLayers);
 	if (NewIndex == INDEX_NONE)
 	{
 		RaiseError(FString::Printf(TEXT("%s: Duplicating anim layer %d failed"), FunctionName, Index));
@@ -5591,7 +7134,9 @@ int32 UControlRigSequencerEditorLibrary::ExtractAnimLayer(int32 Index)
 	{
 		return INDEX_NONE;
 	}
+	CacheSequenceChannelProxies(SequencerPtr->GetFocusedMovieSceneSequence());
 	const int32 NewIndex = AnimLayers->ExtractSelectedObjects(SequencerPtr.Get(), Index);
+	CacheAnimLayerChannelProxies(AnimLayers);
 	if (NewIndex == INDEX_NONE)
 	{
 		RaiseError(FString::Printf(TEXT("%s: Extracting from anim layer %d failed; select objects in that layer first"), FunctionName, Index));
@@ -5610,6 +7155,7 @@ int32 UControlRigSequencerEditorLibrary::AddAnimLayerFromSelection()
 		return INDEX_NONE;
 	}
 	const int32 NewIndex = AnimLayers->AddAnimLayerFromSelection(SequencerPtr.Get());
+	CacheAnimLayerChannelProxies(AnimLayers);
 	if (NewIndex == INDEX_NONE)
 	{
 		RaiseError(FString::Printf(TEXT("%s: Adding an anim layer failed; select controls or objects first"), FunctionName));
@@ -5626,11 +7172,13 @@ bool UControlRigSequencerEditorLibrary::CreateAnimLayersFromSelectedTracks(bool 
 	{
 		return false;
 	}
+	CacheSequenceChannelProxies(SequencerPtr->GetFocusedMovieSceneSequence());
 	if (!UAnimLayers::CreateAnimLayersFromSelectedTracks(SequencerPtr.Get(), bAddToExistingLayers))
 	{
 		RaiseError(FString::Printf(TEXT("%s: No anim layers were created; select tracks with sections first"), FunctionName));
 		return false;
 	}
+	CacheAnimLayerChannelProxies(UAnimLayers::GetAnimLayers(SequencerPtr.Get(), false));
 	return true;
 }
 
@@ -5673,7 +7221,10 @@ bool UControlRigSequencerEditorLibrary::MergeAnimLayers(const TArray<int32>& Ind
 	TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
 	if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
 	{
-		return AnimLayers->MergeAnimLayers(SequencerPtr, Indices, nullptr);
+		UE::ControlRigEditor::SequencerLibraryScripting::CacheSequenceChannelProxies(SequencerPtr->GetFocusedMovieSceneSequence());
+		const bool bMerged = AnimLayers->MergeAnimLayers(SequencerPtr, Indices, nullptr);
+		UE::ControlRigEditor::SequencerLibraryScripting::CacheSequenceChannelProxies(SequencerPtr->GetFocusedMovieSceneSequence());
+		return bMerged;
 	}
 	else
 	{
@@ -5704,11 +7255,13 @@ bool UControlRigSequencerEditorLibrary::MergeAnimLayersWithSettings(const TArray
 			return false;
 		}
 	}
+	CacheSequenceChannelProxies(SequencerPtr->GetFocusedMovieSceneSequence());
 	if (!AnimLayers->MergeAnimLayers(SequencerPtr, Indices, &MergeAnimLayerSettings))
 	{
 		RaiseError(FString::Printf(TEXT("%s: Merging the anim layers failed"), FunctionName));
 		return false;
 	}
+	CacheSequenceChannelProxies(SequencerPtr->GetFocusedMovieSceneSequence());
 	return true;
 }
 
@@ -5732,12 +7285,14 @@ TArray<UAnimLayer*> UControlRigSequencerEditorLibrary::GetAnimLayers(bool bAddIf
 		// Adds the anim layer data and its Base layer in one transaction, as adding the first anim layer does.
 		const FScopedTransaction Transaction(LOCTEXT("GetAnimLayers_AddBaseLayer", "Add Base Anim Layer"));
 		LevelSequence->Modify();
+		CacheSequenceChannelProxies(LevelSequence);
 		AnimLayers = UAnimLayers::GetAnimLayers(LevelSequence, true);
 		if (AnimLayers)
 		{
 			AnimLayers->Modify();
 			AnimLayers->SetUpBaseLayerSections();
 		}
+		CacheSequenceChannelProxies(LevelSequence);
 	}
 	if (AnimLayers)
 	{
@@ -5772,6 +7327,207 @@ int32 UControlRigSequencerEditorLibrary::GetAnimLayerIndex(UAnimLayer* AnimLayer
 	return Index;
 }
 
+void UControlRigSequencerEditorLibrary::SetAnimLayerKey(int32 Index)
+{
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("SetAnimLayerKey");
+	TSharedPtr<ISequencer> SequencerPtr;
+	UAnimLayers* AnimLayers = RequireAnimLayers(SequencerPtr, false, FunctionName);
+	if (!AnimLayers || !CheckAnimLayerIndex(AnimLayers, Index, FunctionName))
+	{
+		return;
+	}
+	const FScopedTransaction Transaction(LOCTEXT("SetAnimLayerKey_Transaction", "Key Anim Layer"));
+	if (!AnimLayers->SetKey(SequencerPtr.Get(), Index))
+	{
+		RaiseError(FString::Printf(TEXT("%s: Keying anim layer %d failed"), FunctionName, Index));
+	}
+}
+
+void UControlRigSequencerEditorLibrary::SetAnimLayerPassthroughKey(int32 Index)
+{
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("SetAnimLayerPassthroughKey");
+	TSharedPtr<ISequencer> SequencerPtr;
+	UAnimLayers* AnimLayers = RequireAnimLayers(SequencerPtr, false, FunctionName);
+	if (!AnimLayers || !CheckAnimLayerIndex(AnimLayers, Index, FunctionName))
+	{
+		return;
+	}
+	const FScopedTransaction Transaction(LOCTEXT("SetAnimLayerPassthroughKey_Transaction", "Passthrough Key Anim Layer"));
+	if (!AnimLayers->SetPassthroughKey(SequencerPtr.Get(), Index))
+	{
+		RaiseError(FString::Printf(TEXT("%s: Setting a passthrough key on anim layer %d failed"), FunctionName, Index));
+	}
+}
+
+void UControlRigSequencerEditorLibrary::AdjustmentBlendAnimLayer(int32 Index)
+{
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("AdjustmentBlendAnimLayer");
+	TSharedPtr<ISequencer> SequencerPtr;
+	UAnimLayers* AnimLayers = RequireAnimLayers(SequencerPtr, false, FunctionName);
+	if (!AnimLayers || !CheckAnimLayerIndex(AnimLayers, Index, FunctionName))
+	{
+		return;
+	}
+	if (Index == 0)
+	{
+		RaiseError(FString::Printf(TEXT("%s: The Base layer cannot be adjustment blended into itself"), FunctionName));
+		return;
+	}
+	if (!AnimLayers->AdjustmentBlendLayers(SequencerPtr.Get(), Index))
+	{
+		RaiseError(FString::Printf(TEXT("%s: Adjustment blending anim layer %d failed"), FunctionName, Index));
+	}
+}
+
+namespace UE::ControlRigEditor::SequencerLibraryScripting
+{
+	/** The anim layer at Index in the sequence open in Sequencer, or null after raising. */
+	static UAnimLayer* RequireAnimLayer(int32 Index, const TCHAR* FunctionName)
+	{
+		TSharedPtr<ISequencer> SequencerPtr;
+		UAnimLayers* AnimLayers = RequireAnimLayers(SequencerPtr, false, FunctionName);
+		if (!AnimLayers || !CheckAnimLayerIndex(AnimLayers, Index, FunctionName))
+		{
+			return nullptr;
+		}
+		if (!AnimLayers->AnimLayers[Index])
+		{
+			RaiseError(FString::Printf(TEXT("%s: Anim layer %d is null"), FunctionName, Index));
+		}
+		return AnimLayers->AnimLayers[Index];
+	}
+
+	static EControlRigAnimLayerType ToControlRigAnimLayerType(EAnimLayerType InType)
+	{
+		switch (InType)
+		{
+		case EAnimLayerType::Base: return EControlRigAnimLayerType::Base;
+		case EAnimLayerType::Override: return EControlRigAnimLayerType::Override;
+		default: return EControlRigAnimLayerType::Additive;
+		}
+	}
+
+	static EAnimLayerType ToAnimLayerType(EControlRigAnimLayerType InType)
+	{
+		switch (InType)
+		{
+		case EControlRigAnimLayerType::Base: return EAnimLayerType::Base;
+		case EControlRigAnimLayerType::Override: return EAnimLayerType::Override;
+		default: return EAnimLayerType::Additive;
+		}
+	}
+}
+
+FControlRigAnimLayerProperties UControlRigSequencerEditorLibrary::GetAnimLayerProperties(int32 Index)
+{
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	FControlRigAnimLayerProperties Properties;
+	const UAnimLayer* AnimLayer = RequireAnimLayer(Index, TEXT("GetAnimLayerProperties"));
+	if (!AnimLayer)
+	{
+		return Properties;
+	}
+	Properties.Name = AnimLayer->GetName().ToString();
+	Properties.bActive = AnimLayer->GetActive();
+	Properties.bLock = AnimLayer->GetLock();
+	Properties.Weight = AnimLayer->GetWeight();
+	Properties.Type = ToControlRigAnimLayerType(AnimLayer->GetType());
+	Properties.bKeyed = AnimLayer->GetKeyed() == ECheckBoxState::Checked;
+	return Properties;
+}
+
+void UControlRigSequencerEditorLibrary::SetAnimLayerProperties(int32 Index, const FControlRigAnimLayerProperties& Properties)
+{
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("SetAnimLayerProperties");
+	UAnimLayer* AnimLayer = RequireAnimLayer(Index, FunctionName);
+	if (!AnimLayer)
+	{
+		return;
+	}
+	const FControlRigAnimLayerProperties Current = GetAnimLayerProperties(Index);
+	if (Properties.Name.TrimStartAndEnd().IsEmpty())
+	{
+		RaiseError(FString::Printf(TEXT("%s: The anim layer name cannot be empty"), FunctionName));
+		return;
+	}
+	if ((Index == 0) != (Properties.Type == EControlRigAnimLayerType::Base))
+	{
+		RaiseError(FString::Printf(TEXT("%s: %s"), FunctionName, Index == 0
+			? TEXT("The Base layer's type must be Base")
+			: TEXT("Only the Base layer can have the Base type; use Additive or Override")));
+		return;
+	}
+	if (Current.bKeyed && !Properties.bKeyed)
+	{
+		RaiseError(FString::Printf(TEXT("%s: Anim layer %d is the keyed layer; set bKeyed on another layer to change it"), FunctionName, Index));
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("SetAnimLayerProperties_Transaction", "Set Anim Layer Properties"));
+	if (Properties.Name != Current.Name)
+	{
+		AnimLayer->SetName(FText::FromString(Properties.Name));
+	}
+	if (Properties.Type != Current.Type)
+	{
+		AnimLayer->SetType(ToAnimLayerType(Properties.Type));
+	}
+	if (!FMath::IsNearlyEqual(Properties.Weight, Current.Weight))
+	{
+		AnimLayer->SetWeight(Properties.Weight);
+	}
+	if (Properties.bActive != Current.bActive)
+	{
+		AnimLayer->SetActive(Properties.bActive);
+	}
+	if (Properties.bLock != Current.bLock)
+	{
+		AnimLayer->SetLock(Properties.bLock);
+	}
+	if (Properties.bKeyed && !Current.bKeyed)
+	{
+		AnimLayer->SetKeyed();
+	}
+}
+
+bool UControlRigSequencerEditorLibrary::AddSelectedToAnimLayer(int32 Index)
+{
+	UAnimLayer* AnimLayer = UE::ControlRigEditor::SequencerLibraryScripting::RequireAnimLayer(Index, TEXT("AddSelectedToAnimLayer"));
+	if (!AnimLayer || !AnimLayer->AddSelectedInSequencer())
+	{
+		return false;
+	}
+	UE::ControlRigEditor::SequencerLibraryScripting::CacheAnimLayerChannelProxies(AnimLayer->GetTypedOuter<UAnimLayers>());
+	return true;
+}
+
+bool UControlRigSequencerEditorLibrary::RemoveSelectedFromAnimLayer(int32 Index)
+{
+	UAnimLayer* AnimLayer = UE::ControlRigEditor::SequencerLibraryScripting::RequireAnimLayer(Index, TEXT("RemoveSelectedFromAnimLayer"));
+	return AnimLayer && AnimLayer->RemoveSelectedInSequencer();
+}
+
+void UControlRigSequencerEditorLibrary::SelectAnimLayerObjects(int32 Index, bool bClearSelection)
+{
+	if (UAnimLayer* AnimLayer = UE::ControlRigEditor::SequencerLibraryScripting::RequireAnimLayer(Index, TEXT("SelectAnimLayerObjects")))
+	{
+		constexpr bool bSelected = true;
+		AnimLayer->SetSelected(bSelected, bClearSelection);
+	}
+}
+
+void UControlRigSequencerEditorLibrary::SelectAnimLayerWeightChannel(int32 Index, bool bClearSelection)
+{
+	if (UAnimLayer* AnimLayer = UE::ControlRigEditor::SequencerLibraryScripting::RequireAnimLayer(Index, TEXT("SelectAnimLayerWeightChannel")))
+	{
+		AnimLayer->SelectWeightChannel(bClearSelection);
+	}
+}
+
 
 UAIESelectionSets* UControlRigSequencerEditorLibrary::GetSelectionSets(bool bAddIfDoesNotExist)
 {
@@ -5786,6 +7542,1036 @@ UAIESelectionSets* UControlRigSequencerEditorLibrary::GetSelectionSets(bool bAdd
 		UE::ControlRigEditor::Scripting::RaiseError(TEXT("GetSelectionSets: Adding selection sets to the level sequence failed"));
 	}
 	return SelectionSets;
+}
+
+namespace UE::ControlRigEditor::SequencerLibraryScripting
+{
+	/**
+	 * The selection sets of the focused level sequence, with their actors set up from Sequencer if the panel never did;
+	 * raises and returns null when there is no Sequencer, or no sets and bAddIfDoesNotExist is false.
+	 */
+	static UAIESelectionSets* RequireSelectionSets(TSharedPtr<ISequencer>& OutSequencer, bool bAddIfDoesNotExist, const TCHAR* FunctionName)
+	{
+		OutSequencer = RequireSequencer(FunctionName);
+		if (!OutSequencer.IsValid())
+		{
+			return nullptr;
+		}
+		UAIESelectionSets* SelectionSets = UAIESelectionSets::GetSelectionSets(OutSequencer, bAddIfDoesNotExist);
+		if (!SelectionSets)
+		{
+			RaiseError(bAddIfDoesNotExist
+				? FString::Printf(TEXT("%s: Adding selection sets to the level sequence failed"), FunctionName)
+				: FString::Printf(TEXT("%s: The level sequence has no selection sets"), FunctionName));
+			return nullptr;
+		}
+		if (SelectionSets->ActorsWithSelectionSets.ActorsWithSet.IsEmpty())
+		{
+			SelectionSets->SequencerBindingsAdded(OutSequencer);
+		}
+		return SelectionSets;
+	}
+}
+
+TArray<FControlRigSelectionSetInfo> UControlRigSequencerEditorLibrary::GetSelectionSetInfos()
+{
+	TArray<FControlRigSelectionSetInfo> Infos;
+	TSharedPtr<ISequencer> SequencerPtr = UE::ControlRigEditor::SequencerLibraryScripting::RequireSequencer(TEXT("GetSelectionSetInfos"));
+	const UAIESelectionSets* SelectionSets = SequencerPtr.IsValid() ? UAIESelectionSets::GetSelectionSets(SequencerPtr, false) : nullptr;
+	if (!SelectionSets)
+	{
+		return Infos;
+	}
+	for (const TPair<FGuid, FAIESelectionSetItem>& Pair : SelectionSets->SelectionSets)
+	{
+		FControlRigSelectionSetInfo& Info = Infos.AddDefaulted_GetRef();
+		Info.Id = Pair.Key;
+		Info.Properties.Name = Pair.Value.ItemName.ToString();
+		Info.Properties.Color = Pair.Value.ViewData.Color;
+		Info.Properties.Row = Pair.Value.ViewData.Row;
+		Info.bMultiAsset = Pair.Value.IsMultiAsset();
+		for (const FAIESelectionSetItemName& Member : Pair.Value.Names)
+		{
+			Info.Members.Add(Member.Name);
+		}
+	}
+	Algo::SortBy(Infos, [](const FControlRigSelectionSetInfo& Info) { return Info.Properties.Row; });
+	return Infos;
+}
+
+FGuid UControlRigSequencerEditorLibrary::CreateSelectionSetFromSelection()
+{
+	TSharedPtr<ISequencer> SequencerPtr;
+	UAIESelectionSets* SelectionSets = UE::ControlRigEditor::SequencerLibraryScripting::RequireSelectionSets(SequencerPtr, true, TEXT("CreateSelectionSetFromSelection"));
+	return SelectionSets ? SelectionSets->CreateSetItemFromSelection() : FGuid();
+}
+
+FGuid UControlRigSequencerEditorLibrary::CreateMirroredSelectionSet(FGuid Id)
+{
+	TSharedPtr<ISequencer> SequencerPtr;
+	UAIESelectionSets* SelectionSets = UE::ControlRigEditor::SequencerLibraryScripting::RequireSelectionSets(SequencerPtr, false, TEXT("CreateMirroredSelectionSet"));
+	return SelectionSets ? SelectionSets->CreateMirror(Id) : FGuid();
+}
+
+bool UControlRigSequencerEditorLibrary::AddSelectionToSelectionSet(FGuid Id)
+{
+	TSharedPtr<ISequencer> SequencerPtr;
+	UAIESelectionSets* SelectionSets = UE::ControlRigEditor::SequencerLibraryScripting::RequireSelectionSets(SequencerPtr, false, TEXT("AddSelectionToSelectionSet"));
+	return SelectionSets && SelectionSets->AddSelectionToSetItem(Id);
+}
+
+bool UControlRigSequencerEditorLibrary::RemoveSelectionFromSelectionSet(FGuid Id)
+{
+	TSharedPtr<ISequencer> SequencerPtr;
+	UAIESelectionSets* SelectionSets = UE::ControlRigEditor::SequencerLibraryScripting::RequireSelectionSets(SequencerPtr, false, TEXT("RemoveSelectionFromSelectionSet"));
+	return SelectionSets && SelectionSets->RemoveSelectionFromSetItem(Id);
+}
+
+void UControlRigSequencerEditorLibrary::SetSelectionSetProperties(FGuid Id, const FControlRigSelectionSetProperties& Properties)
+{
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("SetSelectionSetProperties");
+	TSharedPtr<ISequencer> SequencerPtr;
+	UAIESelectionSets* SelectionSets = RequireSelectionSets(SequencerPtr, false, FunctionName);
+	if (!SelectionSets)
+	{
+		return;
+	}
+	const FAIESelectionSetItem* Item = SelectionSets->SelectionSets.Find(Id);
+	if (!Item)
+	{
+		RaiseError(FString::Printf(TEXT("%s: Selection set '%s' does not exist"), FunctionName, *Id.ToString()));
+		return;
+	}
+	if (Properties.Name.TrimStartAndEnd().IsEmpty())
+	{
+		RaiseError(FString::Printf(TEXT("%s: The selection set name cannot be empty"), FunctionName));
+		return;
+	}
+	if (Properties.Row < 0)
+	{
+		RaiseError(FString::Printf(TEXT("%s: The row cannot be negative"), FunctionName));
+		return;
+	}
+	const bool bRename = Item->ItemName.ToString() != Properties.Name;
+	const bool bRecolor = !Item->ViewData.Color.Equals(Properties.Color);
+	const bool bMove = Item->ViewData.Row != Properties.Row;
+	const FScopedTransaction Transaction(LOCTEXT("SetSelectionSetProperties_Transaction", "Set Selection Set Properties"), !GIsTransacting && (bRename || bRecolor || bMove));
+	if (bRename)
+	{
+		SelectionSets->RenameSetItem(Id, FText::FromString(Properties.Name));
+	}
+	if (bRecolor)
+	{
+		SelectionSets->SetItemColor(Id, Properties.Color);
+	}
+	if (bMove)
+	{
+		SelectionSets->SetItemRow(Id, Properties.Row);
+	}
+}
+
+bool UControlRigSequencerEditorLibrary::DeleteSelectionSet(FGuid Id)
+{
+	TSharedPtr<ISequencer> SequencerPtr;
+	UAIESelectionSets* SelectionSets = UE::ControlRigEditor::SequencerLibraryScripting::RequireSelectionSets(SequencerPtr, false, TEXT("DeleteSelectionSet"));
+	return SelectionSets && SelectionSets->DeleteSetItem(Id);
+}
+
+bool UControlRigSequencerEditorLibrary::DeleteAllSelectionSets()
+{
+	TSharedPtr<ISequencer> SequencerPtr = UE::ControlRigEditor::SequencerLibraryScripting::RequireSequencer(TEXT("DeleteAllSelectionSets"));
+	UAIESelectionSets* SelectionSets = SequencerPtr.IsValid() ? UAIESelectionSets::GetSelectionSets(SequencerPtr, false) : nullptr;
+	return SelectionSets && SelectionSets->DeleteAllSetItems();
+}
+
+bool UControlRigSequencerEditorLibrary::SelectSelectionSet(FGuid Id, bool bMirror, bool bAdd, bool bToggle, bool bSelect)
+{
+	TSharedPtr<ISequencer> SequencerPtr;
+	const UAIESelectionSets* SelectionSets = UE::ControlRigEditor::SequencerLibraryScripting::RequireSelectionSets(SequencerPtr, false, TEXT("SelectSelectionSet"));
+	return SelectionSets && SelectionSets->SelectItem(Id, bMirror, bAdd, bToggle, bSelect);
+}
+
+bool UControlRigSequencerEditorLibrary::SetSelectionSetVisibility(FGuid Id, EControlRigSelectionSetVisibility Visibility, bool bMirror)
+{
+	TSharedPtr<ISequencer> SequencerPtr;
+	const UAIESelectionSets* SelectionSets = UE::ControlRigEditor::SequencerLibraryScripting::RequireSelectionSets(SequencerPtr, false, TEXT("SetSelectionSetVisibility"));
+	if (!SelectionSets)
+	{
+		return false;
+	}
+	switch (Visibility)
+	{
+	case EControlRigSelectionSetVisibility::Show:
+		return SelectionSets->ShowOrHideControls(Id, true, bMirror);
+	case EControlRigSelectionSetVisibility::Hide:
+		return SelectionSets->ShowOrHideControls(Id, false, bMirror);
+	case EControlRigSelectionSetVisibility::Isolate:
+		return SelectionSets->IsolateControls(Id);
+	case EControlRigSelectionSetVisibility::ShowAll:
+		return SelectionSets->ShowAllControls(Id);
+	}
+	return false;
+}
+
+bool UControlRigSequencerEditorLibrary::KeySelectionSet(FGuid Id)
+{
+	TSharedPtr<ISequencer> SequencerPtr;
+	const UAIESelectionSets* SelectionSets = UE::ControlRigEditor::SequencerLibraryScripting::RequireSelectionSets(SequencerPtr, false, TEXT("KeySelectionSet"));
+	return SelectionSets && SelectionSets->KeyAll(Id);
+}
+
+FString UControlRigSequencerEditorLibrary::ExportSelectionSetsToJson()
+{
+	FString Json;
+	TSharedPtr<ISequencer> SequencerPtr = UE::ControlRigEditor::SequencerLibraryScripting::RequireSequencer(TEXT("ExportSelectionSetsToJson"));
+	if (!SequencerPtr.IsValid())
+	{
+		return Json;
+	}
+	if (const UAIESelectionSets* SelectionSets = UAIESelectionSets::GetSelectionSets(SequencerPtr, false))
+	{
+		SelectionSets->ExportAsJsonString(Json);
+	}
+	else
+	{
+		Json = TEXT("{\"sets\":[]}");
+	}
+	return Json;
+}
+
+TArray<FGuid> UControlRigSequencerEditorLibrary::ImportSelectionSetsFromJson(const FString& Json)
+{
+	TArray<FGuid> Added;
+	TSharedPtr<ISequencer> SequencerPtr;
+	UAIESelectionSets* SelectionSets = UE::ControlRigEditor::SequencerLibraryScripting::RequireSelectionSets(SequencerPtr, true, TEXT("ImportSelectionSetsFromJson"));
+	if (!SelectionSets)
+	{
+		return Added;
+	}
+	TArray<FGuid> Before;
+	SelectionSets->SelectionSets.GetKeys(Before);
+	if (SelectionSets->LoadFromJsonString(Json))
+	{
+		for (const TPair<FGuid, FAIESelectionSetItem>& Pair : SelectionSets->SelectionSets)
+		{
+			if (!Before.Contains(Pair.Key))
+			{
+				Added.Add(Pair.Key);
+			}
+		}
+	}
+	return Added;
+}
+
+FControlRigSelectionSetActors UControlRigSequencerEditorLibrary::GetSelectionSetActors()
+{
+	FControlRigSelectionSetActors Actors;
+	TSharedPtr<ISequencer> SequencerPtr = UE::ControlRigEditor::SequencerLibraryScripting::RequireSequencer(TEXT("GetSelectionSetActors"));
+	UAIESelectionSets* SelectionSets = SequencerPtr.IsValid() ? UAIESelectionSets::GetSelectionSets(SequencerPtr, false) : nullptr;
+	if (!SelectionSets)
+	{
+		return Actors;
+	}
+	if (SelectionSets->ActorsWithSelectionSets.ActorsWithSet.IsEmpty())
+	{
+		SelectionSets->SequencerBindingsAdded(SequencerPtr);
+	}
+	Actors.bUseViewportSelection = SelectionSets->GetShowAndSetSelectedOnly();
+	Actors.AllActors.Append(SelectionSets->GetAllActors());
+	Actors.ActiveActors.Append(SelectionSets->GetActiveActors());
+	return Actors;
+}
+
+bool UControlRigSequencerEditorLibrary::SetSelectionSetActorActive(AActor* Actor, bool bActive)
+{
+	TSharedPtr<ISequencer> SequencerPtr;
+	UAIESelectionSets* SelectionSets = UE::ControlRigEditor::SequencerLibraryScripting::RequireSelectionSets(SequencerPtr, true, TEXT("SetSelectionSetActorActive"));
+	return SelectionSets && SelectionSets->SetActorAsActive(Actor, bActive);
+}
+
+void UControlRigSequencerEditorLibrary::SetSelectionSetsUseViewportSelection(bool bUseViewportSelection)
+{
+	TSharedPtr<ISequencer> SequencerPtr;
+	if (UAIESelectionSets* SelectionSets = UE::ControlRigEditor::SequencerLibraryScripting::RequireSelectionSets(SequencerPtr, true, TEXT("SetSelectionSetsUseViewportSelection")))
+	{
+		SelectionSets->SetShowAndSetSelectedOnly(bUseViewportSelection);
+	}
+}
+
+void UControlRigSequencerEditorLibrary::ShowAllSelectionSetActorControls(AActor* Actor)
+{
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("ShowAllSelectionSetActorControls");
+	TSharedPtr<ISequencer> SequencerPtr;
+	UAIESelectionSets* SelectionSets = RequireSelectionSets(SequencerPtr, true, FunctionName);
+	if (!SelectionSets || !CheckNotNull(Actor, FunctionName, TEXT("The actor is null")))
+	{
+		return;
+	}
+	const FActorWithSelectionSet* ActorWithSet = SelectionSets->ActorsWithSelectionSets.ActorsWithSet.Find(Actor);
+	if (!ActorWithSet)
+	{
+		RaiseError(FString::Printf(TEXT("%s: Actor '%s' is not bound in the focused level sequence"), FunctionName, *Actor->GetActorLabel()));
+		return;
+	}
+	ActorWithSet->ShowAllControlsOnThisActor();
+}
+
+void UControlRigSequencerEditorLibrary::SaveControlRigPoseToClipboard(bool bWholePose)
+{
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("SaveControlRigPoseToClipboard");
+	FControlRigEditMode* EditMode = RequireAnimationMode(FunctionName);
+	if (!EditMode)
+	{
+		return;
+	}
+	if (bWholePose)
+	{
+		EditMode->SaveWholePose(0);
+		return;
+	}
+	TMap<UControlRig*, TArray<FRigElementKey>> SelectedControls;
+	EditMode->GetAllSelectedControls(SelectedControls);
+	if (SelectedControls.IsEmpty())
+	{
+		RaiseError(FString::Printf(TEXT("%s: No control is selected"), FunctionName));
+		return;
+	}
+	EditMode->SavePose(0);
+}
+
+bool UControlRigSequencerEditorLibrary::HasControlRigPoseInClipboard()
+{
+	const FControlRigEditMode* EditMode = UE::ControlRigEditor::SequencerLibraryScripting::RequireAnimationMode(TEXT("HasControlRigPoseInClipboard"));
+	return EditMode && EditMode->HasStoredPose(0);
+}
+
+void UControlRigSequencerEditorLibrary::PasteControlRigPoseFromClipboard(bool bMirror)
+{
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("PasteControlRigPoseFromClipboard");
+	FControlRigEditMode* EditMode = RequireAnimationMode(FunctionName);
+	if (!EditMode)
+	{
+		return;
+	}
+	if (!EditMode->HasStoredPose(0))
+	{
+		RaiseError(FString::Printf(TEXT("%s: The pose clipboard is empty; save a pose first"), FunctionName));
+		return;
+	}
+	EditMode->PastePose(bMirror, 0);
+}
+
+void UControlRigSequencerEditorLibrary::SelectControlRigPoseClipboardControls(bool bMirror)
+{
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("SelectControlRigPoseClipboardControls");
+	FControlRigEditMode* EditMode = RequireAnimationMode(FunctionName);
+	if (!EditMode)
+	{
+		return;
+	}
+	if (!EditMode->HasStoredPose(0))
+	{
+		RaiseError(FString::Printf(TEXT("%s: The pose clipboard is empty; save a pose first"), FunctionName));
+		return;
+	}
+	EditMode->SelectPose(bMirror, 0);
+}
+
+void UControlRigSequencerEditorLibrary::SelectAllControlRigControls()
+{
+	if (FControlRigEditMode* EditMode = UE::ControlRigEditor::SequencerLibraryScripting::RequireAnimationMode(TEXT("SelectAllControlRigControls")))
+	{
+		EditMode->SelectAllControls();
+	}
+}
+
+UControlRigPoseAsset* UControlRigSequencerEditorLibrary::CreateControlRigPoseAsset(UControlRig* ControlRig, const FString& PackagePath, const FString& AssetName, bool bUseAllControls)
+{
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("CreateControlRigPoseAsset");
+	if (!CheckNotNull(ControlRig, FunctionName, TEXT("The Control Rig is null")))
+	{
+		return nullptr;
+	}
+	const FString PackageName = PackagePath / AssetName;
+	if (AssetName.IsEmpty() || !FPackageName::IsValidLongPackageName(PackageName))
+	{
+		RaiseError(FString::Printf(TEXT("%s: '%s' is not a valid asset path"), FunctionName, *PackageName));
+		return nullptr;
+	}
+	if (!bUseAllControls && ControlRig->CurrentControlSelection().IsEmpty())
+	{
+		RaiseError(FString::Printf(TEXT("%s: No control is selected on Control Rig '%s'"), FunctionName, *ControlRig->GetName()));
+		return nullptr;
+	}
+	UControlRigPoseAsset* PoseAsset = Cast<UControlRigPoseAsset>(FControlRigToolAsset::SaveAsset<UControlRigPoseAsset>(ControlRig, PackagePath, AssetName, bUseAllControls));
+	if (!PoseAsset)
+	{
+		RaiseError(FString::Printf(TEXT("%s: Creating the pose asset '%s' failed"), FunctionName, *PackageName));
+	}
+	return PoseAsset;
+}
+
+void UControlRigSequencerEditorLibrary::UpdateControlRigPoseAsset(UControlRigPoseAsset* PoseAsset, UControlRig* ControlRig, bool bUseAllControls)
+{
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("UpdateControlRigPoseAsset");
+	if (!UE::ControlRigEditor::Scripting::CheckAccess(PoseAsset, true, FunctionName, TEXT("The pose asset is null"))
+		|| !CheckNotNull(ControlRig, FunctionName, TEXT("The Control Rig is null")))
+	{
+		return;
+	}
+	if (!bUseAllControls && ControlRig->CurrentControlSelection().IsEmpty())
+	{
+		RaiseError(FString::Printf(TEXT("%s: No control is selected on Control Rig '%s'"), FunctionName, *ControlRig->GetName()));
+		return;
+	}
+	const FScopedTransaction Transaction(LOCTEXT("UpdatePose_Transaction", "Update Pose"), !GIsTransacting);
+	PoseAsset->Modify();
+	PoseAsset->SavePose(ControlRig, bUseAllControls);
+}
+
+void UControlRigSequencerEditorLibrary::PasteControlRigPoseAsset(UControlRigPoseAsset* PoseAsset, UControlRig* ControlRig, bool bKey, bool bMirror, bool bAdditive)
+{
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("PasteControlRigPoseAsset");
+	if (!CheckNotNull(PoseAsset, FunctionName, TEXT("The pose asset is null")) || !CheckNotNull(ControlRig, FunctionName, TEXT("The Control Rig is null")))
+	{
+		return;
+	}
+	if (ControlRig->CurrentControlSelection().IsEmpty())
+	{
+		RaiseError(FString::Printf(TEXT("%s: No control is selected on Control Rig '%s'"), FunctionName, *ControlRig->GetName()));
+		return;
+	}
+	const FScopedTransaction Transaction(LOCTEXT("PastePoseAsset_Transaction", "Paste Pose"), !GIsTransacting);
+	PoseAsset->PastePose(ControlRig, bKey, bMirror, bAdditive);
+}
+
+void UControlRigSequencerEditorLibrary::BlendControlRigPoseAsset(UControlRigPoseAsset* PoseAsset, UControlRig* ControlRig, float BlendValue, bool bKey, bool bMirror, bool bAdditive)
+{
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("BlendControlRigPoseAsset");
+	if (!CheckNotNull(PoseAsset, FunctionName, TEXT("The pose asset is null")) || !CheckNotNull(ControlRig, FunctionName, TEXT("The Control Rig is null")))
+	{
+		return;
+	}
+	if (ControlRig->CurrentControlSelection().IsEmpty())
+	{
+		RaiseError(FString::Printf(TEXT("%s: No control is selected on Control Rig '%s'"), FunctionName, *ControlRig->GetName()));
+		return;
+	}
+	FControlRigControlPose InitialPose;
+	PoseAsset->GetCurrentPose(ControlRig, InitialPose);
+	const FScopedTransaction Transaction(LOCTEXT("BlendPoseAsset_Transaction", "Blend Pose"), !GIsTransacting);
+	PoseAsset->BlendWithInitialPoses(InitialPose, ControlRig, bKey, bMirror, BlendValue, bAdditive);
+}
+
+void UControlRigSequencerEditorLibrary::SelectControlRigPoseAssetControls(UControlRigPoseAsset* PoseAsset, UControlRig* ControlRig, bool bMirror, bool bClearSelection)
+{
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("SelectControlRigPoseAssetControls");
+	if (!CheckNotNull(PoseAsset, FunctionName, TEXT("The pose asset is null")) || !CheckNotNull(ControlRig, FunctionName, TEXT("The Control Rig is null")))
+	{
+		return;
+	}
+	if (!PoseAsset->GetControlNames().ContainsByPredicate([ControlRig](const FName& Name) { return ControlRig->FindControl(Name) != nullptr; }))
+	{
+		RaiseError(FString::Printf(TEXT("%s: None of the pose's controls exist on Control Rig '%s'"), FunctionName, *ControlRig->GetName()));
+		return;
+	}
+	PoseAsset->SelectControls(ControlRig, bMirror, bClearSelection);
+}
+
+TArray<FName> UControlRigSequencerEditorLibrary::GetControlRigPoseAssetControls(UControlRigPoseAsset* PoseAsset)
+{
+	return UE::ControlRigEditor::Scripting::CheckNotNull(PoseAsset, TEXT("GetControlRigPoseAssetControls"), TEXT("The pose asset is null")) ? PoseAsset->GetControlNames() : TArray<FName>();
+}
+
+void UControlRigSequencerEditorLibrary::RenameControlRigPoseAssetControl(UControlRigPoseAsset* PoseAsset, FName CurrentName, FName NewName)
+{
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("RenameControlRigPoseAssetControl");
+	if (!UE::ControlRigEditor::Scripting::CheckAccess(PoseAsset, true, FunctionName, TEXT("The pose asset is null")))
+	{
+		return;
+	}
+	const TArray<FName> PoseControls = PoseAsset->GetControlNames();
+	if (!PoseControls.Contains(CurrentName))
+	{
+		RaiseError(FString::Printf(TEXT("%s: Control '%s' is not in the pose"), FunctionName, *CurrentName.ToString()));
+		return;
+	}
+	if (NewName.IsNone() || PoseControls.Contains(NewName))
+	{
+		RaiseError(FString::Printf(TEXT("%s: The new name '%s' is empty or already in the pose"), FunctionName, *NewName.ToString()));
+		return;
+	}
+	const FScopedTransaction Transaction(LOCTEXT("RenamePoseControl_Transaction", "Rename Controls"), !GIsTransacting);
+	PoseAsset->Modify();
+	PoseAsset->ReplaceControlName(CurrentName, NewName);
+}
+
+namespace UE::ControlRigEditor::SequencerLibraryScripting
+{
+	/** The Control Rig, or its module's rig when ModuleName is set; raises and returns null otherwise. */
+	static UControlRig* RequireRigOrModule(UControlRig* ControlRig, const FString& ModuleName, const TCHAR* FunctionName)
+	{
+		if (!CheckNotNull(ControlRig, FunctionName, TEXT("The Control Rig is null")))
+		{
+			return nullptr;
+		}
+		if (ModuleName.IsEmpty())
+		{
+			return ControlRig;
+		}
+		UModularRig* ModularRig = Cast<UModularRig>(ControlRig);
+		if (!ModularRig)
+		{
+			RaiseError(FString::Printf(TEXT("%s: Control Rig '%s' is not a modular rig"), FunctionName, *ControlRig->GetName()));
+			return nullptr;
+		}
+		const FRigModuleInstance* Module = ModularRig->FindModule(FName(*ModuleName));
+		UControlRig* ModuleRig = Module ? Module->GetRig() : nullptr;
+		if (!ModuleRig)
+		{
+			RaiseError(FString::Printf(TEXT("%s: Control Rig '%s' has no module '%s'"), FunctionName, *ControlRig->GetName(), *ModuleName));
+		}
+		return ModuleRig;
+	}
+
+	/** The Animation Mode toolkit's name for a tool. */
+	static FName GetAnimationModeToolName(EControlRigAnimationModeTool Tool)
+	{
+		switch (Tool)
+		{
+		case EControlRigAnimationModeTool::PoseLibrary: return FControlRigEditModeToolkit::PoseTabName;
+		case EControlRigAnimationModeTool::AnimLayers: return FControlRigEditModeToolkit::AnimLayerTabName;
+#if SELECTION_SETS_AS_TAB
+		case EControlRigAnimationModeTool::SelectionSets: return FControlRigEditModeToolkit::SelectionSetsTabName;
+#else
+		case EControlRigAnimationModeTool::SelectionSets: return FControlRigEditModeToolkit::SelectionSetsOverlayName;
+#endif
+		case EControlRigAnimationModeTool::Tween: return FControlRigEditModeToolkit::TweenOverlayName;
+		case EControlRigAnimationModeTool::Constraints: return FControlRigEditModeToolkit::ConstrainingTabName;
+		case EControlRigAnimationModeTool::Snapper: return FControlRigEditModeToolkit::SnapperTabName;
+		case EControlRigAnimationModeTool::MotionTrails: return FControlRigEditModeToolkit::MotionTrailTabName;
+		case EControlRigAnimationModeTool::Details: return FControlRigEditModeToolkit::DetailsTabName;
+		case EControlRigAnimationModeTool::Outliner: return FControlRigEditModeToolkit::OutlinerTabName;
+		}
+		return NAME_None;
+	}
+
+	/** The active Animation Mode's toolkit; raises and returns null when Animation Mode is not active or has no toolkit. */
+	static TSharedPtr<FControlRigEditModeToolkit> RequireAnimationModeToolkit(const TCHAR* FunctionName)
+	{
+		FControlRigEditMode* EditMode = RequireAnimationMode(FunctionName);
+		TSharedPtr<FControlRigEditModeToolkit> Toolkit = EditMode ? StaticCastSharedPtr<FControlRigEditModeToolkit>(EditMode->GetToolkit()) : nullptr;
+		if (EditMode && !Toolkit.IsValid())
+		{
+			RaiseError(FString::Printf(TEXT("%s: Animation Mode has no toolkit"), FunctionName));
+		}
+		return Toolkit;
+	}
+}
+
+bool UControlRigSequencerEditorLibrary::GetControlRigControlsVisible(UControlRig* ControlRig, const FString& ModuleName)
+{
+	const UControlRig* Rig = UE::ControlRigEditor::SequencerLibraryScripting::RequireRigOrModule(ControlRig, ModuleName, TEXT("GetControlRigControlsVisible"));
+	return Rig && Rig->GetControlsVisible();
+}
+
+void UControlRigSequencerEditorLibrary::SetControlRigControlsVisible(UControlRig* ControlRig, bool bVisible, const FString& ModuleName)
+{
+	UControlRig* Rig = UE::ControlRigEditor::SequencerLibraryScripting::RequireRigOrModule(ControlRig, ModuleName, TEXT("SetControlRigControlsVisible"));
+	if (!Rig)
+	{
+		return;
+	}
+	const FScopedTransaction Transaction(LOCTEXT("SetControlsVisibility_Transaction", "Toggle Controls Visibility"), !GIsTransacting);
+	Rig->Modify();
+	Rig->SetControlsVisible(bVisible);
+	FControlRigEditMode* EditMode = IsRunningCommandlet() ? nullptr : static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+	if (EditMode && EditMode->OnControlRigVisibilityChanged().IsBound())
+	{
+		EditMode->OnControlRigVisibilityChanged().Broadcast({ Rig });
+	}
+}
+
+void UControlRigSequencerEditorLibrary::SetAnimationModeToolOpen(EControlRigAnimationModeTool Tool, bool bOpen)
+{
+	if (const TSharedPtr<FControlRigEditModeToolkit> Toolkit = UE::ControlRigEditor::SequencerLibraryScripting::RequireAnimationModeToolkit(TEXT("SetAnimationModeToolOpen")))
+	{
+		const FName ToolName = UE::ControlRigEditor::SequencerLibraryScripting::GetAnimationModeToolName(Tool);
+		if (bOpen)
+		{
+			Toolkit->TryInvokeToolkitUI(ToolName);
+		}
+		else
+		{
+			Toolkit->TryCloseToolkitUI(ToolName);
+		}
+	}
+}
+
+bool UControlRigSequencerEditorLibrary::IsAnimationModeToolOpen(EControlRigAnimationModeTool Tool)
+{
+	const TSharedPtr<FControlRigEditModeToolkit> Toolkit = UE::ControlRigEditor::SequencerLibraryScripting::RequireAnimationModeToolkit(TEXT("IsAnimationModeToolOpen"));
+	return Toolkit.IsValid() && Toolkit->IsToolkitUIActive(UE::ControlRigEditor::SequencerLibraryScripting::GetAnimationModeToolName(Tool));
+}
+
+namespace UE::ControlRigEditor::SequencerLibraryScripting
+{
+	/** A control setting path from the forms SetControlRigOverride takes, mapping Anim Details' names to control paths. */
+	static FString ToControlOverridePath(const FString& InPath)
+	{
+		static const TPair<const TCHAR*, const TCHAR*> AnimDetailsPaths[] = {
+			{ TEXT("DisplayName"), TEXT("TopologyControlSettings->DisplayName") },
+			{ TEXT("Shape->bVisible"), TEXT("TopologyControlSettings->bShapeVisible") },
+			{ TEXT("Shape->Name"), TEXT("ShapeName") },
+			{ TEXT("Shape->Color"), TEXT("ShapeColor") },
+			{ TEXT("Shape->Transform"), TEXT("ShapeTransform") },
+		};
+		for (const TPair<const TCHAR*, const TCHAR*>& Pair : AnimDetailsPaths)
+		{
+			if (InPath == Pair.Key)
+			{
+				return Pair.Value;
+			}
+			if (InPath.StartsWith(FString(Pair.Key) + TEXT("->")))
+			{
+				return Pair.Value + InPath.RightChop(FCString::Strlen(Pair.Key));
+			}
+		}
+		return InPath;
+	}
+
+	/** True for paths on FRigControlShapeData rather than FRigControlElement. */
+	static bool IsShapeDataOverridePath(const FString& InPath)
+	{
+		return InPath == TEXT("ShapeName") || InPath == TEXT("ShapeColor") || InPath.StartsWith(TEXT("ShapeTransform"));
+	}
+
+	/** Raises and returns false when the ControlRig.Overrides console variable is off. */
+	static bool CheckOverridesEnabled(const TCHAR* FunctionName)
+	{
+		const IConsoleVariable* OverridesEnabled = IConsoleManager::Get().FindConsoleVariable(TEXT("ControlRig.Overrides"));
+		if (!OverridesEnabled || !OverridesEnabled->GetBool())
+		{
+			RaiseError(FString::Printf(TEXT("%s: Anim overrides are disabled; set ControlRig.Overrides to 1"), FunctionName));
+			return false;
+		}
+		return true;
+	}
+
+	/** Reconstructs the rig so its overrides apply, and asks Sequencer to evaluate. */
+	static void ApplyOverrides(UControlRig* ControlRig)
+	{
+		ControlRig->ExecuteConstructionEvents();
+		if (const TSharedPtr<ISequencer> Sequencer = GetSequencerFromAsset())
+		{
+			Sequencer->RequestEvaluate();
+		}
+	}
+}
+
+TArray<FControlRigOverrideInfo> UControlRigSequencerEditorLibrary::GetControlRigOverrides(UControlRig* ControlRig)
+{
+	TArray<FControlRigOverrideInfo> Overrides;
+	if (!UE::ControlRigEditor::Scripting::CheckNotNull(ControlRig, TEXT("GetControlRigOverrides"), TEXT("The Control Rig is null")))
+	{
+		return Overrides;
+	}
+	for (int32 AssetIndex = 0; AssetIndex < ControlRig->NumOverrideAssets(); ++AssetIndex)
+	{
+		if (const UControlRigOverrideAsset* OverrideAsset = ControlRig->GetOverrideAsset(AssetIndex))
+		{
+			for (const FControlRigOverrideValue& Value : OverrideAsset->Overrides)
+			{
+				FControlRigOverrideInfo& Info = Overrides.AddDefaulted_GetRef();
+				Info.ControlName = Value.GetSubjectKey();
+				Info.PropertyPath = Value.GetPath();
+				Info.Value = Value.ToString();
+			}
+		}
+	}
+	return Overrides;
+}
+
+void UControlRigSequencerEditorLibrary::SetControlRigOverride(UControlRig* ControlRig, FName ControlName, const FString& PropertyPath, const FString& Value)
+{
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("SetControlRigOverride");
+	if (!CheckOverridesEnabled(FunctionName))
+	{
+		return;
+	}
+	const FRigControlElement* ControlElement = RequireControl(ControlRig, ControlName, FunctionName);
+	URigHierarchy* Hierarchy = ControlElement ? ControlRig->GetHierarchy() : nullptr;
+	if (!Hierarchy)
+	{
+		return;
+	}
+	const FString Path = ToControlOverridePath(PropertyPath);
+	const bool bShapeData = IsShapeDataOverridePath(Path);
+	const UStruct* SubjectStruct = bShapeData ? FRigControlShapeData::StaticStruct() : FRigControlElement::StaticStruct();
+	const void* SubjectPtr = bShapeData ? static_cast<const void*>(&Hierarchy->GetControlSettingsShapeData(ControlElement)) : static_cast<const void*>(ControlElement);
+	FControlRigOverrideValue OverrideValue(Path, SubjectStruct, SubjectPtr, ControlName);
+	if (!OverrideValue.IsValid())
+	{
+		RaiseError(FString::Printf(TEXT("%s: '%s' is not a setting of control '%s'"), FunctionName, *PropertyPath, *ControlName.ToString()));
+		return;
+	}
+	TArray<FString> ImportMessages;
+	if (!Value.IsEmpty() && !OverrideValue.SetFromString(Value, [&ImportMessages](const TCHAR* InMessage, ELogVerbosity::Type) { ImportMessages.Add(InMessage); }))
+	{
+		RaiseError(FString::Printf(TEXT("%s: '%s' cannot be read as the value of '%s' (%s)"), FunctionName, *Value, *PropertyPath, *FString::Join(ImportMessages, TEXT("; "))));
+		return;
+	}
+
+	UControlRigOverrideAsset* ExistingAsset = nullptr;
+	bool bHasParentOverride = false;
+	for (int32 AssetIndex = 0; AssetIndex < ControlRig->NumOverrideAssets(); ++AssetIndex)
+	{
+		if (UControlRigOverrideAsset* LinkedAsset = ControlRig->GetOverrideAsset(AssetIndex))
+		{
+			if (LinkedAsset->Overrides.Contains(Path, ControlName))
+			{
+				ExistingAsset = LinkedAsset;
+			}
+			bHasParentOverride |= LinkedAsset->Overrides.ContainsParentPathOf(Path, ControlName);
+		}
+	}
+	if (!ExistingAsset && bHasParentOverride)
+	{
+		RaiseError(FString::Printf(TEXT("%s: A parent of '%s' is already overridden on control '%s'; edit or remove that override"), FunctionName, *PropertyPath, *ControlName.ToString()));
+		return;
+	}
+
+	const FScopedTransaction Transaction(Value.IsEmpty() ? LOCTEXT("AddOverride_Transaction", "Add Override") : LOCTEXT("EditOverride_Transaction", "Edit Override Value"), !GIsTransacting);
+	if (!ExistingAsset && ControlRig->NumOverrideAssets() == 0)
+	{
+		UControlRigOverrideAsset* CreatedAsset = UControlRigOverrideAsset::CreateOverrideAssetInDeveloperFolder(ControlRig);
+		if (!CreatedAsset)
+		{
+			RaiseError(FString::Printf(TEXT("%s: Creating an override asset for Control Rig '%s' failed"), FunctionName, *ControlRig->GetName()));
+			return;
+		}
+		CreatedAsset->Overrides.SetUsesKeyForSubject(false);
+		ControlRig->LinkOverrideAsset(CreatedAsset);
+	}
+	UControlRigOverrideAsset* OverrideAsset = ExistingAsset ? ExistingAsset : ControlRig->GetLastOverrideAsset();
+	if (!OverrideAsset)
+	{
+		RaiseError(FString::Printf(TEXT("%s: Control Rig '%s' has no override asset"), FunctionName, *ControlRig->GetName()));
+		return;
+	}
+	OverrideAsset->Modify();
+	if (!OverrideAsset->Overrides.FindOrAdd(OverrideValue))
+	{
+		RaiseError(FString::Printf(TEXT("%s: Overriding '%s' on control '%s' failed"), FunctionName, *PropertyPath, *ControlName.ToString()));
+		return;
+	}
+	OverrideAsset->BroadcastChanged();
+	ApplyOverrides(ControlRig);
+}
+
+bool UControlRigSequencerEditorLibrary::RemoveControlRigOverride(UControlRig* ControlRig, FName ControlName, const FString& PropertyPath)
+{
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	if (!CheckNotNull(ControlRig, TEXT("RemoveControlRigOverride"), TEXT("The Control Rig is null")))
+	{
+		return false;
+	}
+	const FString Path = ToControlOverridePath(PropertyPath);
+	const FScopedTransaction Transaction(LOCTEXT("ClearOverride_Transaction", "Clear Override"), !GIsTransacting);
+	bool bRemoved = false;
+	for (int32 AssetIndex = 0; AssetIndex < ControlRig->NumOverrideAssets(); ++AssetIndex)
+	{
+		UControlRigOverrideAsset* OverrideAsset = ControlRig->GetOverrideAsset(AssetIndex);
+		if (OverrideAsset && OverrideAsset->Overrides.Contains(Path, ControlName))
+		{
+			OverrideAsset->Modify();
+			OverrideAsset->Overrides.Remove(Path, ControlName);
+			OverrideAsset->BroadcastChanged();
+			bRemoved = true;
+		}
+	}
+	if (bRemoved)
+	{
+		ApplyOverrides(ControlRig);
+	}
+	return bRemoved;
+}
+
+void UControlRigSequencerEditorLibrary::SetActorWorldTransform(ULevelSequence* LevelSequence, AActor* Actor, FFrameNumber Frame, const FTransform& WorldTransform, EMovieSceneTimeUnit TimeUnit)
+{
+	SetActorWorldTransforms(LevelSequence, Actor, { Frame }, { WorldTransform }, TimeUnit);
+}
+
+void UControlRigSequencerEditorLibrary::SetActorWorldTransforms(ULevelSequence* LevelSequence, AActor* Actor, const TArray<FFrameNumber>& Frames, const TArray<FTransform>& WorldTransforms,
+	EMovieSceneTimeUnit TimeUnit)
+{
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("SetActorWorldTransforms");
+	const TSharedPtr<ISequencer> Sequencer = RequireFocusedSequencer(LevelSequence, FunctionName);
+	UMovieScene* MovieScene = Sequencer ? UE::ControlRigEditor::Scripting::CheckMovieScene(LevelSequence, true, FunctionName) : nullptr;
+	if (!MovieScene || !CheckNotNull(Actor, FunctionName, TEXT("The actor is null")))
+	{
+		return;
+	}
+	if (Frames.Num() != WorldTransforms.Num())
+	{
+		RaiseError(FString::Printf(TEXT("%s: %d frames and %d world transforms were given; the counts must match"), FunctionName, Frames.Num(), WorldTransforms.Num()));
+		return;
+	}
+	USceneComponent* RootComponent = Actor->GetRootComponent();
+	const FGuid Binding = Sequencer->GetHandleToObject(Actor, false);
+	if (!RootComponent || !Binding.IsValid())
+	{
+		RaiseError(FString::Printf(TEXT("%s: Actor '%s' is not bound in level sequence '%s'"), FunctionName, *Actor->GetActorLabel(), *LevelSequence->GetName()));
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("SetActorWorldTransforms_Transaction", "Set Actor World Transforms"), !GIsTransacting);
+	UMovieScene3DTransformTrack* Track = MovieScene->FindTrack<UMovieScene3DTransformTrack>(Binding);
+	if (!Track)
+	{
+		MovieScene->Modify();
+		Track = MovieScene->AddTrack<UMovieScene3DTransformTrack>(Binding);
+	}
+	const auto IsAbsolute = [](const UMovieSceneSection* InSection)
+	{
+		return InSection && (!InSection->GetBlendType().IsValid() || InSection->GetBlendType().Get() == EMovieSceneBlendType::Absolute);
+	};
+	UMovieScene3DTransformSection* Section = Track ? Cast<UMovieScene3DTransformSection>(Track->GetSectionToKey()) : nullptr;
+	if (!IsAbsolute(Section))
+	{
+		Section = nullptr;
+		for (UMovieSceneSection* TrackSection : Track ? Track->GetAllSections() : TArray<UMovieSceneSection*>())
+		{
+			if (IsAbsolute(TrackSection))
+			{
+				Section = Cast<UMovieScene3DTransformSection>(TrackSection);
+				break;
+			}
+		}
+	}
+	if (Track && !Section && !Track->GetAllSections().IsEmpty())
+	{
+		RaiseError(FString::Printf(TEXT("%s: The Transform track of actor '%s' has no Absolute section to key world transforms into"), FunctionName, *Actor->GetActorLabel()));
+		return;
+	}
+	if (Track && !Section)
+	{
+		Track->Modify();
+		Section = Cast<UMovieScene3DTransformSection>(Track->CreateNewSection());
+		if (Section)
+		{
+			Section->SetRange(TRange<FFrameNumber>::All());
+			Track->AddSection(*Section);
+		}
+	}
+	if (!Section)
+	{
+		RaiseError(FString::Printf(TEXT("%s: Adding a Transform section for actor '%s' failed"), FunctionName, *Actor->GetActorLabel()));
+		return;
+	}
+	Section->Modify();
+
+	const FFrameRate TickResolution = MovieScene->GetTickResolution();
+	const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(Actor->GetWorld());
+	TArrayView<FMovieSceneDoubleChannel*> Channels = Section->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
+	if (Channels.Num() < 9)
+	{
+		RaiseError(FString::Printf(TEXT("%s: The Transform section of actor '%s' has no location, rotation and scale channels"), FunctionName, *Actor->GetActorLabel()));
+		return;
+	}
+	TArray<FFrameNumber> Ticks;
+	ConvertFramesToTickResolution(MovieScene, Frames, TimeUnit, Ticks);
+	// Reads the attach parent at each frame, including parents switched by an Attach track.
+	const TArray<FTransform> ParentTransforms = SampleWorldTransforms(Sequencer.Get(), Actor, Ticks, [RootComponent]()
+	{
+		const USceneComponent* AttachParent = RootComponent->GetAttachParent();
+		return AttachParent ? AttachParent->GetSocketTransform(RootComponent->GetAttachSocketName()) : FTransform::Identity;
+	});
+	for (int32 Index = 0; Index < Frames.Num(); ++Index)
+	{
+		const FFrameNumber Tick = Ticks[Index];
+		const FFrameTime RootTime = Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped().Inverse().TryTransformTime(FFrameTime(Tick)).Get(FFrameTime(Tick));
+		const FMovieSceneContext Context = FMovieSceneContext(FMovieSceneEvaluationRange(RootTime, TickResolution), Sequencer->GetPlaybackStatus()).SetHasJumped(true);
+		Sequencer->GetEvaluationTemplate().EvaluateSynchronousBlocking(Context);
+		Controller.EvaluateAllConstraints();
+		Section->ExpandToFrame(Tick);
+
+		const FTransform ParentTransform = ParentTransforms.IsValidIndex(Index) ? ParentTransforms[Index] : FTransform::Identity;
+		const FTransform& WorldTransform = WorldTransforms[Index];
+		FTransform LocalTransform = WorldTransform.GetRelativeTransform(ParentTransform);
+		TArray<TWeakObjectPtr<UTickableConstraint>> Constraints;
+		UE::TransformConstraintUtil::GetParentConstraints(Actor->GetWorld(), Actor, Constraints);
+		if (Constraints.IsValidIndex(UE::TransformConstraintUtil::GetLastActiveConstraintIndex(Constraints)))
+		{
+			if (const TOptional<FTransform> Relative = UE::TransformConstraintUtil::GetConstraintsRelativeTransform(Constraints, LocalTransform, WorldTransform))
+			{
+				LocalTransform = *Relative;
+			}
+		}
+
+		FRotator Rotation = LocalTransform.GetRotation().Rotator();
+		double CurveRoll = 0.0, CurvePitch = 0.0, CurveYaw = 0.0;
+		if (Channels[3]->Evaluate(FFrameTime(Tick), CurveRoll) && Channels[4]->Evaluate(FFrameTime(Tick), CurvePitch) && Channels[5]->Evaluate(FFrameTime(Tick), CurveYaw))
+		{
+			// Winds the rotation to the curve's value at this frame.
+			FRotator(CurvePitch, CurveYaw, CurveRoll).SetClosestToMe(Rotation);
+		}
+		const FVector Location = LocalTransform.GetLocation();
+		const FVector Scale = LocalTransform.GetScale3D();
+		const double Values[9] = { Location.X, Location.Y, Location.Z, Rotation.Roll, Rotation.Pitch, Rotation.Yaw, Scale.X, Scale.Y, Scale.Z };
+		for (int32 ChannelIndex = 0; ChannelIndex < 9; ++ChannelIndex)
+		{
+			TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = Channels[ChannelIndex]->GetData();
+			MovieSceneToolHelpers::SetOrAddKey(ChannelData, Tick, Values[ChannelIndex]);
+		}
+	}
+	for (int32 ChannelIndex = 0; ChannelIndex < 9; ++ChannelIndex)
+	{
+		Channels[ChannelIndex]->AutoSetTangents();
+	}
+	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+	// Re-evaluates the sequence at the current time.
+	Sequencer->ForceEvaluate();
+}
+
+namespace UE::ControlRigEditor::SequencerLibraryScripting
+{
+	/** Removes a channel's keys, keeping the first key's value as its default; returns how many were removed. */
+	template<typename ChannelType>
+	static int32 RemoveKeysKeepingFirstValue(ChannelType& Channel)
+	{
+		TArray<FFrameNumber> Times;
+		TArray<FKeyHandle> Handles;
+		Channel.GetKeys(TRange<FFrameNumber>::All(), &Times, &Handles);
+		if (Handles.IsEmpty())
+		{
+			return 0;
+		}
+		const auto FirstValue = Channel.GetData().GetValues()[0];
+		if constexpr (std::is_same_v<ChannelType, FMovieSceneFloatChannel>)
+		{
+			Channel.SetDefault(FirstValue.Value);
+		}
+		else
+		{
+			Channel.SetDefault(FirstValue);
+		}
+		Channel.DeleteKeys(Handles);
+		return Handles.Num();
+	}
+
+	/** Raises unless every control exists on the rig. */
+	static bool RequireControls(UControlRig* ControlRig, const TArray<FName>& ControlNames, const TCHAR* FunctionName)
+	{
+		if (!CheckNotNull(ControlRig, FunctionName, TEXT("The Control Rig is null")))
+		{
+			return false;
+		}
+		for (const FName& ControlName : ControlNames)
+		{
+			if (!RequireControl(ControlRig, ControlName, FunctionName))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+}
+
+int32 UControlRigSequencerEditorLibrary::DeleteControlRigControlKeys(ULevelSequence* LevelSequence, UControlRig* ControlRig, const TArray<FName>& ControlNames)
+{
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("DeleteControlRigControlKeys");
+	const TSharedPtr<ISequencer> Sequencer = RequireFocusedSequencer(LevelSequence, FunctionName);
+	if (!Sequencer || !UE::ControlRigEditor::Scripting::CheckMovieScene(LevelSequence, true, FunctionName) || !RequireControls(ControlRig, ControlNames, FunctionName))
+	{
+		return 0;
+	}
+	UMovieSceneControlRigParameterTrack* Track = FControlRigSequencerHelpers::FindControlRigTrack(LevelSequence, ControlRig);
+	if (!Track || Track->GetAllSections().IsEmpty())
+	{
+		RaiseError(FString::Printf(TEXT("%s: Control Rig '%s' has no track in the level sequence"), FunctionName, *ControlRig->GetName()));
+		return 0;
+	}
+	const FScopedTransaction Transaction(LOCTEXT("DeleteControlKeys_Transaction", "Remove All Keys"), !GIsTransacting);
+	int32 NumRemoved = 0;
+	for (const FName& ControlName : ControlNames)
+	{
+		UMovieSceneSection* SectionToKey = Track->GetSectionToKey(ControlName);
+		UMovieSceneControlRigParameterSection* Section = Cast<UMovieSceneControlRigParameterSection>(SectionToKey ? SectionToKey : Track->GetAllSections()[0]);
+		if (!Section)
+		{
+			continue;
+		}
+		Section->Modify();
+		for (FMovieSceneFloatChannel* Channel : FControlRigSequencerHelpers::GetFloatChannels(ControlRig, ControlName, Section))
+		{
+			NumRemoved += Channel ? RemoveKeysKeepingFirstValue(*Channel) : 0;
+		}
+		for (FMovieSceneBoolChannel* Channel : FControlRigSequencerHelpers::GetBoolChannels(ControlRig, ControlName, Section))
+		{
+			NumRemoved += Channel ? RemoveKeysKeepingFirstValue(*Channel) : 0;
+		}
+		for (FMovieSceneIntegerChannel* Channel : FControlRigSequencerHelpers::GetIntegerChannels(ControlRig, ControlName, Section))
+		{
+			NumRemoved += Channel ? RemoveKeysKeepingFirstValue(*Channel) : 0;
+		}
+		for (FMovieSceneByteChannel* Channel : FControlRigSequencerHelpers::GetByteChannels(ControlRig, ControlName, Section))
+		{
+			NumRemoved += Channel ? RemoveKeysKeepingFirstValue(*Channel) : 0;
+		}
+	}
+	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+	return NumRemoved;
+}
+
+void UControlRigSequencerEditorLibrary::ResetControlRigControlsToDefault(ULevelSequence* LevelSequence, UControlRig* ControlRig, const TArray<FName>& ControlNames, bool bSetKey)
+{
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("ResetControlRigControlsToDefault");
+	const TSharedPtr<ISequencer> Sequencer = RequireFocusedSequencer(LevelSequence, FunctionName);
+	if (!Sequencer || !UE::ControlRigEditor::Scripting::CheckMovieScene(LevelSequence, bSetKey, FunctionName) || !RequireControls(ControlRig, ControlNames, FunctionName))
+	{
+		return;
+	}
+	const FScopedTransaction Transaction(LOCTEXT("ResetValueToDefault_Transaction", "Reset Value To Default"), !GIsTransacting);
+	FRigControlModifiedContext Context;
+	Context.SetKey = bSetKey ? EControlRigSetKey::Always : EControlRigSetKey::DoNotCare;
+	URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+	for (const FName& ControlName : ControlNames)
+	{
+		if (FRigControlElement* ControlElement = ControlRig->FindControl(ControlName))
+		{
+			const FRigControlValue InitialValue = Hierarchy->GetControlValue(ControlElement, ERigControlValueType::Initial);
+			const ERigControlType ControlType = Hierarchy->GetControlType(ControlElement);
+			const bool bHasEulerAngle = ControlType == ERigControlType::Rotator || ControlType == ERigControlType::EulerTransform
+				|| ControlType == ERigControlType::Transform || ControlType == ERigControlType::TransformNoScale;
+			const FVector InitialEulerAngle = Hierarchy->GetControlSpecifiedEulerAngle(ControlElement, true);
+			if (bHasEulerAngle)
+			{
+				Hierarchy->SetControlSpecifiedEulerAngle(ControlElement, InitialEulerAngle);
+			}
+			ControlRig->SetControlValueImpl(ControlName, InitialValue, true, Context);
+			if (bHasEulerAngle)
+			{
+				Hierarchy->SetControlSpecifiedEulerAngle(ControlElement, InitialEulerAngle);
+			}
+		}
+	}
+	ControlRig->Evaluate_AnyThread();
 }
 
 bool UControlRigSequencerEditorLibrary::RecreateControlRigWithNewSettings(UMovieSceneControlRigParameterTrack* InTrack, const TMap<FName, FString>& InSettingsToOverride)
@@ -5948,6 +8734,44 @@ namespace UE::ControlRigEditor::SequencerLibraryAsync
 			return [Result, Value = MoveTemp(Value)]() mutable
 			{
 				Result->SetValue(MoveTemp(Value));
+			};
+		}, {}, TimeoutSeconds);
+	}
+
+	/** EditAfterWorldTick for an edit that returns a value: completes Result with that value after the next world tick. */
+	template<typename ResultT, typename EditT>
+	void EditWithValueAfterWorldTick(ResultT* Result, const TCHAR* FunctionName, FInputs&& Inputs, EditT Edit, double TimeoutSeconds = 10.0)
+	{
+		UE::Sequencer::AfterWorldTick(Result, [Result, FunctionName, Inputs = MoveTemp(Inputs), Edit = MoveTemp(Edit)]() mutable -> UE::Sequencer::FAsyncCompletion
+		{
+			if (RunningWorkDepth > 0)
+			{
+				// Reschedules after the next world tick instead of running inside another call's work and capture step.
+				return [Result, FunctionName, Inputs = MoveTemp(Inputs), Edit = MoveTemp(Edit)]() mutable
+				{
+					EditWithValueAfterWorldTick(Result, FunctionName, MoveTemp(Inputs), MoveTemp(Edit), RescheduledWorkTimeoutSeconds);
+				};
+			}
+			if (!Inputs.AreAlive())
+			{
+				return FailWith(Result, DestroyedInputError(FunctionName));
+			}
+			TGuardValue<int32> DepthGuard(RunningWorkDepth, RunningWorkDepth + 1);
+			FScopedErrorCapture Capture;
+			decltype(Edit()) Value = Edit();
+			if (Capture.HasErrors())
+			{
+				return FailWith(Result, Capture.GetErrors());
+			}
+			return [Result, Value = MoveTemp(Value)]() mutable
+			{
+				UE::Sequencer::AfterWorldTick(Result, [Result, Value = MoveTemp(Value)]() mutable -> UE::Sequencer::FAsyncCompletion
+				{
+					return [Result, Value = MoveTemp(Value)]() mutable
+					{
+						Result->SetValue(MoveTemp(Value));
+					};
+				});
 			};
 		}, {}, TimeoutSeconds);
 	}
@@ -6122,10 +8946,9 @@ UAsyncFunctionResultVoid* UControlRigSequencerEditorLibrary::ExportAnimSequenceF
 	using namespace UE::ControlRigEditor;
 	static const TCHAR* FunctionName = TEXT("ExportAnimSequenceFromSequencerAsync");
 	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
-	if (SequencerLibraryAsync::ValidateNow(Result, FunctionName, [AnimSequence, ExportOption, &Binding]()
+	if (SequencerLibraryAsync::ValidateNow(Result, FunctionName, [AnimSequence, &Binding]()
 	{
 		return Scripting::CheckAccess(AnimSequence, true, FunctionName, TEXT("The animation sequence is null"))
-			&& Scripting::CheckNotNull(ExportOption, FunctionName, TEXT("The export options are null"))
 			&& Scripting::CheckAccess(Binding.Sequence, false, FunctionName, TEXT("The binding has no sequence"));
 	}))
 	{
@@ -6179,6 +9002,87 @@ UAsyncFunctionResultVoid* UControlRigSequencerEditorLibrary::ExportFBXFromContro
 			[Sequence, Section, ExportFBXControlRigSettings]()
 		{
 			return ExportFBXFromControlRigSection(Sequence, Section, ExportFBXControlRigSettings);
+		});
+	}
+	return Result;
+}
+
+UAsyncFunctionResultInt* UControlRigSequencerEditorLibrary::RebakeLinkedAnimSequencesAsync(const FMovieSceneBindingProxy& Binding)
+{
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("RebakeLinkedAnimSequencesAsync");
+	UAsyncFunctionResultInt* Result = NewObject<UAsyncFunctionResultInt>();
+	if (SequencerLibraryAsync::ValidateNow(Result, FunctionName, [&Binding]()
+	{
+		return Scripting::CheckAccess(Cast<ULevelSequence>(Binding.Sequence), false, FunctionName, TEXT("The binding has no level sequence"));
+	}))
+	{
+		SequencerLibraryAsync::EditWithValueAfterWorldTick(Result, FunctionName, { Binding.Sequence.Get() }, [Binding]()
+		{
+			return RebakeLinkedAnimSequences(Binding);
+		});
+	}
+	return Result;
+}
+
+UAsyncFunctionResultVoid* UControlRigSequencerEditorLibrary::SetActorWorldTransformsAsync(ULevelSequence* LevelSequence, AActor* Actor, const TArray<FFrameNumber>& Frames,
+	const TArray<FTransform>& WorldTransforms, EMovieSceneTimeUnit TimeUnit)
+{
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("SetActorWorldTransformsAsync");
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	if (SequencerLibraryAsync::ValidateNow(Result, FunctionName, [LevelSequence, Actor, &Frames, &WorldTransforms]()
+	{
+		if (Frames.Num() != WorldTransforms.Num())
+		{
+			Scripting::RaiseError(FString::Printf(TEXT("%s: %d frames and %d world transforms were given; the counts must match"), FunctionName, Frames.Num(), WorldTransforms.Num()));
+			return false;
+		}
+		return Scripting::CheckMovieScene(LevelSequence, true, FunctionName)
+			&& Scripting::CheckNotNull(Actor, FunctionName, TEXT("The actor is null"));
+	}))
+	{
+		SequencerLibraryAsync::EditAfterWorldTick(Result, FunctionName, { LevelSequence, Actor },
+			[LevelSequence, Actor, Frames, WorldTransforms, TimeUnit]()
+		{
+			SetActorWorldTransforms(LevelSequence, Actor, Frames, WorldTransforms, TimeUnit);
+			return true;
+		});
+	}
+	return Result;
+}
+
+UAsyncFunctionResultVoid* UControlRigSequencerEditorLibrary::TransformControlsAboutPivotAsync(ULevelSequence* LevelSequence, UControlRig* ControlRig, const TArray<FName>& ControlNames,
+	const TArray<FFrameNumber>& Frames, const FTransform& Delta, const FControlRigSnapperSelection& PivotObject, const FTransform& PivotTransform, EMovieSceneTimeUnit TimeUnit)
+{
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("TransformControlsAboutPivotAsync");
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	if (SequencerLibraryAsync::ValidateNow(Result, FunctionName, [LevelSequence, ControlRig, &ControlNames, &Frames]()
+	{
+		if (ControlNames.IsEmpty() || Frames.IsEmpty())
+		{
+			Scripting::RaiseError(FString::Printf(TEXT("%s: ControlNames and Frames must not be empty"), FunctionName));
+			return false;
+		}
+		return Scripting::CheckMovieScene(LevelSequence, true, FunctionName)
+			&& Scripting::CheckAccess(ControlRig, true, FunctionName, TEXT("The Control Rig is null"));
+	}))
+	{
+		SequencerLibraryAsync::FInputs Inputs{ LevelSequence, ControlRig };
+		for (const FActorForWorldTransforms& PivotActor : PivotObject.Actors)
+		{
+			Inputs.Add(PivotActor.Actor.Get());
+		}
+		for (const FControlRigForWorldTransforms& PivotRig : PivotObject.ControlRigs)
+		{
+			Inputs.Add(PivotRig.ControlRig.Get());
+		}
+		SequencerLibraryAsync::EditAfterWorldTick(Result, FunctionName, MoveTemp(Inputs),
+			[LevelSequence, ControlRig, ControlNames, Frames, Delta, PivotObject, PivotTransform, TimeUnit]()
+		{
+			TransformControlsAboutPivot(LevelSequence, ControlRig, ControlNames, Frames, Delta, PivotObject, PivotTransform, TimeUnit);
+			return true;
 		});
 	}
 	return Result;
@@ -6288,3 +9192,4 @@ UControlRigSequencerControlTransformsAsyncResult* UControlRigSequencerEditorLibr
 }
 
 #undef LOCTEXT_NAMESPACE
+

@@ -5,7 +5,9 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AsyncFunctionResult/AsyncFunctionResultContext.h"
+#include "AsyncFunctionResult/AsyncFunctionResultInt.h"
 #include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
+#include "Animation/AnimSequence.h"
 #include "BakingAnimationKeySettings.h"
 #include "Editor/TransBuffer.h"
 #include "GameFramework/Actor.h"
@@ -95,19 +97,41 @@ bool FControlRigEditorSequencerAsyncValidationTest::RunTest(const FString& Param
 	UControlRigSequencerTransformsAsyncResult* NullSequence = nullptr;
 	UAsyncFunctionResultVoid* NoIndices = nullptr;
 	UAsyncFunctionResultVoid* InvalidReference = nullptr;
-	const TArray<FString> Errors = CaptureScriptErrors([&Fixture, &NullSequence, &NoIndices, &InvalidReference]()
+	UAsyncFunctionResultInt* NoBindingSequence = nullptr;
+	UAsyncFunctionResultVoid* CountMismatch = nullptr;
+	UAsyncFunctionResultVoid* NullActor = nullptr;
+	UAsyncFunctionResultVoid* NoControls = nullptr;
+	UAsyncFunctionResultVoid* NoFrames = nullptr;
+	UAsyncFunctionResultVoid* NullControlRig = nullptr;
+	const TArray<FString> Errors = CaptureScriptErrors([&Fixture, &NullSequence, &NoIndices, &InvalidReference, &NoBindingSequence, &CountMismatch, &NullActor, &NoControls,
+		&NoFrames, &NullControlRig]()
 	{
 		NullSequence = UControlRigSequencerEditorLibrary::GetControlRigWorldTransformsAsync(nullptr, Fixture.ControlRig, Fixture.ControlName, { FFrameNumber(0) });
 		NoIndices = UControlRigSequencerEditorLibrary::MergeAnimLayersWithSettingsAsync({}, FMergeAnimLayerSettings());
 		InvalidReference = UControlRigSequencerEditorLibrary::BakeToControlRigFromReferenceAsync(Fixture.World, Fixture.Sequence.Get(), FControlRigAssetStrongReference(),
 			nullptr, false, 0.001f, Fixture.Binding);
+		NoBindingSequence = UControlRigSequencerEditorLibrary::RebakeLinkedAnimSequencesAsync(FMovieSceneBindingProxy());
+		CountMismatch = UControlRigSequencerEditorLibrary::SetActorWorldTransformsAsync(Fixture.Sequence.Get(), Fixture.Actor.Get(), { FFrameNumber(0) }, {});
+		NullActor = UControlRigSequencerEditorLibrary::SetActorWorldTransformsAsync(Fixture.Sequence.Get(), nullptr, { FFrameNumber(0) }, { FTransform::Identity });
+		NoControls = UControlRigSequencerEditorLibrary::TransformControlsAboutPivotAsync(Fixture.Sequence.Get(), Fixture.ControlRig, {}, { FFrameNumber(0) },
+			FTransform::Identity, FControlRigSnapperSelection(), FTransform::Identity);
+		NoFrames = UControlRigSequencerEditorLibrary::TransformControlsAboutPivotAsync(Fixture.Sequence.Get(), Fixture.ControlRig, { Fixture.ControlName }, {},
+			FTransform::Identity, FControlRigSnapperSelection(), FTransform::Identity);
+		NullControlRig = UControlRigSequencerEditorLibrary::TransformControlsAboutPivotAsync(Fixture.Sequence.Get(), nullptr, { Fixture.ControlName }, { FFrameNumber(0) },
+			FTransform::Identity, FControlRigSnapperSelection(), FTransform::Identity);
 	});
 	TestEqual(TEXT("Async validation fails the result instead of raising"), Errors.Num(), 0);
 
 	for (const TPair<UAsyncFunctionResult*, const TCHAR*>& Case : {
 		TPair<UAsyncFunctionResult*, const TCHAR*>(NullSequence, TEXT("GetControlRigWorldTransformsAsync: The level sequence is null")),
 		TPair<UAsyncFunctionResult*, const TCHAR*>(NoIndices, TEXT("MergeAnimLayersWithSettingsAsync: No anim layer indices were given")),
-		TPair<UAsyncFunctionResult*, const TCHAR*>(InvalidReference, TEXT("BakeToControlRigFromReferenceAsync: The Control Rig reference is not valid")) })
+		TPair<UAsyncFunctionResult*, const TCHAR*>(InvalidReference, TEXT("BakeToControlRigFromReferenceAsync: The Control Rig reference is not valid")),
+		TPair<UAsyncFunctionResult*, const TCHAR*>(NoBindingSequence, TEXT("RebakeLinkedAnimSequencesAsync: The binding has no level sequence")),
+		TPair<UAsyncFunctionResult*, const TCHAR*>(CountMismatch, TEXT("SetActorWorldTransformsAsync: 1 frames and 0 world transforms were given; the counts must match")),
+		TPair<UAsyncFunctionResult*, const TCHAR*>(NullActor, TEXT("SetActorWorldTransformsAsync: The actor is null")),
+		TPair<UAsyncFunctionResult*, const TCHAR*>(NoControls, TEXT("TransformControlsAboutPivotAsync: ControlNames and Frames must not be empty")),
+		TPair<UAsyncFunctionResult*, const TCHAR*>(NoFrames, TEXT("TransformControlsAboutPivotAsync: ControlNames and Frames must not be empty")),
+		TPair<UAsyncFunctionResult*, const TCHAR*>(NullControlRig, TEXT("TransformControlsAboutPivotAsync: The Control Rig is null")) })
 	{
 		if (TestNotNull(FString::Printf(TEXT("A result is returned for '%s'"), Case.Value), Case.Key))
 		{
@@ -312,6 +336,121 @@ bool FControlRigEditorSequencerAsyncCancelTest::RunTest(const FString& Parameter
 		TestEqual(TEXT("A canceled edit captures nothing"), CanceledBuffer->GetQueueLength(), 0);
 		TestTrue(TEXT("A canceled read fails as canceled"), CanceledRead->Error.Contains(TEXT("canceled")));
 		TestEqual(TEXT("A canceled read returns no value"), CanceledRead->Value.Num(), 0);
+	}));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigEditorSequencerAsyncWorldEditsTest,
+	"AI.ControlRigEditorSequencer.Async.WorldEditsAndRebake",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FControlRigEditorSequencerAsyncWorldEditsTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::ControlRigEditor::Tests;
+	TSharedRef<FControlRigSequenceFixture> Fixture = MakeShared<FControlRigSequenceFixture>();
+	if (!TestTrue(TEXT("Fixture is open with an FK Control Rig track"), Fixture->IsValid()))
+	{
+		return false;
+	}
+	TSharedRef<FBoundSkeletalCube> Cube = MakeShared<FBoundSkeletalCube>(*Fixture, FTransform(FVector(100.0, 0.0, 0.0)));
+	if (!TestTrue(TEXT("A second skeletal mesh actor is bound"), Cube->IsValid()))
+	{
+		return false;
+	}
+	UPackage* Package = CreatePackage(*FString::Printf(TEXT("/Game/Automation/ControlRigEditorSequencer/%s/AsyncRebake"), *FGuid::NewGuid().ToString()));
+	TStrongObjectPtr<UAnimSequence> Anim(NewObject<UAnimSequence>(Package, TEXT("AsyncRebake"), RF_Public | RF_Standalone | RF_Transactional));
+	ULevelSequence* Sequence = Fixture->Sequence.Get();
+	const FTransform ControlBefore = UControlRigSequencerEditorLibrary::GetControlRigWorldTransform(Sequence, Fixture->ControlRig, Fixture->ControlName, FFrameNumber(0));
+	const TArray<FTransform> ActorTargets = { FTransform(FRotator(0.0, 30.0, 0.0), FVector(50.0, 20.0, 10.0)), FTransform(FRotator(10.0, 60.0, 0.0), FVector(80.0, -20.0, 30.0)) };
+	const FTransform Delta(FVector(10.0, 0.0, 0.0));
+	const TArray<FString> SetupErrors = CaptureScriptErrors([this, &Fixture, &Anim]()
+	{
+		TestTrue(TEXT("Exporting with a link succeeds"), UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer(Anim.Get(), nullptr, Fixture->Binding, true));
+	});
+	TestEqual(TEXT("Linking an anim sequence raises nothing"), SetupErrors.Num(), 0);
+
+	TStrongObjectPtr<UAsyncFunctionResultVoid> ActorSet;
+	TStrongObjectPtr<UAsyncFunctionResultVoid> Pivot;
+	TStrongObjectPtr<UAsyncFunctionResultInt> Rebake;
+	const TArray<FString> Errors = CaptureScriptErrors([&Fixture, &Cube, &ActorSet, &Pivot, &Rebake, Sequence, &ActorTargets, &Delta]()
+	{
+		ActorSet.Reset(UControlRigSequencerEditorLibrary::SetActorWorldTransformsAsync(Sequence, Cube->Actor.Get(), { FFrameNumber(0), FFrameNumber(10) }, ActorTargets));
+		Pivot.Reset(UControlRigSequencerEditorLibrary::TransformControlsAboutPivotAsync(Sequence, Fixture->ControlRig, { Fixture->ControlName }, { FFrameNumber(0) },
+			Delta, FControlRigSnapperSelection(), FTransform::Identity));
+		Rebake.Reset(UControlRigSequencerEditorLibrary::RebakeLinkedAnimSequencesAsync(Fixture->Binding));
+	});
+	TestEqual(TEXT("Starting the async edits raises nothing"), Errors.Num(), 0);
+	if (!TestTrue(TEXT("The async edits start pending"), ActorSet.IsValid() && Pivot.IsValid() && Rebake.IsValid()
+		&& !ActorSet->bIsComplete && !Pivot->bIsComplete && !Rebake->bIsComplete))
+	{
+		return false;
+	}
+
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitForAsyncResults(this,
+		{ TStrongObjectPtr<UAsyncFunctionResult>(ActorSet.Get()), TStrongObjectPtr<UAsyncFunctionResult>(Pivot.Get()), TStrongObjectPtr<UAsyncFunctionResult>(Rebake.Get()) },
+		[this, Fixture, Cube, Anim, ActorSet, Pivot, Rebake, Sequence, ControlBefore, ActorTargets, Delta]()
+	{
+		TestTrue(TEXT("The async actor world set succeeds"), ActorSet->Error.IsEmpty());
+		for (int32 Index = 0; Index < ActorTargets.Num(); ++Index)
+		{
+			const int32 Frame = Index * 10;
+			const FTransform World = UControlRigSequencerEditorLibrary::GetActorWorldTransform(Sequence, Cube->Actor.Get(), FFrameNumber(Frame));
+			TestTrue(FString::Printf(TEXT("The actor reaches its world transform at frame %d"), Frame),
+				World.GetLocation().Equals(ActorTargets[Index].GetLocation(), 0.1) && World.GetRotation().Equals(ActorTargets[Index].GetRotation(), 1.e-3));
+		}
+		TestTrue(TEXT("The async pivot succeeds"), Pivot->Error.IsEmpty());
+		const FTransform ControlAfter = UControlRigSequencerEditorLibrary::GetControlRigWorldTransform(Sequence, Fixture->ControlRig, Fixture->ControlName, FFrameNumber(0));
+		TestTrue(TEXT("The pivot moves the control by the delta"), ControlAfter.GetLocation().Equals(ControlBefore.GetLocation() + Delta.GetLocation(), 0.1));
+		TestTrue(TEXT("The async rebake succeeds"), Rebake->Error.IsEmpty());
+		TestEqual(TEXT("The async rebake reports one re-baked Anim Sequence"), Rebake->Value, 1);
+		UControlRigSequencerEditorLibrary::DeleteLinkedAnimSequence(Fixture->Binding);
+		Anim->ClearFlags(RF_Public | RF_Standalone);
+		Anim->GetPackage()->SetDirtyFlag(false);
+	}));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigEditorSequencerAsyncWorldEditsDestroyedInputTest,
+	"AI.ControlRigEditorSequencer.Async.WorldEditsDestroyedInput",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FControlRigEditorSequencerAsyncWorldEditsDestroyedInputTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::ControlRigEditor::Tests;
+	TSharedRef<FControlRigSequenceFixture> Fixture = MakeShared<FControlRigSequenceFixture>();
+	if (!TestTrue(TEXT("Fixture is open with an FK Control Rig track"), Fixture->IsValid()))
+	{
+		return false;
+	}
+	AActor* DestroyedActor = Fixture->World->SpawnActor<AActor>();
+	AActor* DestroyedPivot = Fixture->World->SpawnActor<AActor>();
+	if (!TestTrue(TEXT("Actors to destroy spawn"), DestroyedActor && DestroyedPivot))
+	{
+		return false;
+	}
+	FControlRigSnapperSelection PivotObject;
+	PivotObject.Actors.AddDefaulted_GetRef().Actor = DestroyedPivot;
+	TStrongObjectPtr<UAsyncFunctionResultVoid> ActorSet;
+	TStrongObjectPtr<UAsyncFunctionResultVoid> Pivot;
+	const TArray<FString> Errors = CaptureScriptErrors([&Fixture, &ActorSet, &Pivot, DestroyedActor, &PivotObject]()
+	{
+		ActorSet.Reset(UControlRigSequencerEditorLibrary::SetActorWorldTransformsAsync(Fixture->Sequence.Get(), DestroyedActor, { FFrameNumber(0) }, { FTransform::Identity }));
+		Pivot.Reset(UControlRigSequencerEditorLibrary::TransformControlsAboutPivotAsync(Fixture->Sequence.Get(), Fixture->ControlRig, { Fixture->ControlName }, { FFrameNumber(0) },
+			FTransform(FVector(10.0, 0.0, 0.0)), PivotObject, FTransform::Identity));
+	});
+	Fixture->World->DestroyActor(DestroyedActor);
+	Fixture->World->DestroyActor(DestroyedPivot);
+	TestEqual(TEXT("Starting the async edits raises nothing"), Errors.Num(), 0);
+	if (!TestTrue(TEXT("The async edits start pending"), ActorSet.IsValid() && Pivot.IsValid() && !ActorSet->bIsComplete && !Pivot->bIsComplete))
+	{
+		return false;
+	}
+
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitForAsyncResults(this, { TStrongObjectPtr<UAsyncFunctionResult>(ActorSet.Get()), TStrongObjectPtr<UAsyncFunctionResult>(Pivot.Get()) },
+		[this, Fixture, ActorSet, Pivot]()
+	{
+		TestTrue(TEXT("A destroyed actor fails the actor world set"), ActorSet->Error.Contains(TEXT("SetActorWorldTransformsAsync: An input was destroyed before the operation ran")));
+		TestTrue(TEXT("A destroyed pivot actor fails the pivot"), Pivot->Error.Contains(TEXT("TransformControlsAboutPivotAsync: An input was destroyed before the operation ran")));
 	}));
 	return true;
 }

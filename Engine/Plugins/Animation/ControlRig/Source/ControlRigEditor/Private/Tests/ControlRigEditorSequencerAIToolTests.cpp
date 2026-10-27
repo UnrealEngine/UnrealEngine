@@ -30,7 +30,10 @@ namespace UE::ControlRigEditor::Tests
 			"IsFKControlRig", "IsLayeredControlRig", "GetFKControlRigApplyMode", "GetAnimLayerIndex",
 			"MakeControlRigReference", "FindControlRigTracks", "GetControlRigControls", "GetSelectedControlRigControls",
 			"GetActorWorldTransformsAsync", "GetSkeletalMeshComponentWorldTransformsAsync", "GetControlRigWorldTransformsAsync",
-			"GetControlValuesAsync", "BatchGetControlTransformsAsync", "GetAnimationModeSettings"
+			"GetControlValuesAsync", "BatchGetControlTransformsAsync", "GetAnimationModeSettings", "GetControlRigSectionTransformMask",
+			"GetConstraintsForObject", "GetAnimLayerProperties", "GetControlRigSpaceKeys", "GetControlRigAvailableSpaces", "GetControlRigRotationOrder", "GetSelectionSetInfos", "ExportSelectionSetsToJson", "GetSelectionSetActors",
+			"HasControlRigPoseInClipboard", "GetControlRigPoseAssetControls", "GetControlRigControlsVisible", "IsAnimationModeToolOpen", "GetControlRigOverrides", "GetFKControlRigActiveControls",
+			"GetLinkedAnimSequences"
 		};
 		return ReadNames;
 	}
@@ -40,10 +43,26 @@ namespace UE::ControlRigEditor::Tests
 	{
 		static const TSet<FName> Names = {
 			"SmartReduceSection", "BakeConstraintsWithSettings", "MakeControlRigReference", "FindControlRigTracks", "GetControlRigControls", "GetSelectedControlRigControls", "SelectControlRigControls",
+			"RebakeLinkedAnimSequencesAsync", "SetActorWorldTransformsAsync", "TransformControlsAboutPivotAsync",
 			"BakeToControlRigFromReferenceAsync", "LoadAnimSequenceIntoControlRigSectionWithRangeAsync", "BakeControlRigSpaceAsync", "BakeConstraintsWithSettingsAsync",
 			"CollapseControlRigAnimLayersWithSettingsAsync", "MergeAnimLayersWithSettingsAsync", "SnapControlRigAsync", "ExportAnimSequenceFromSequencerAsync",
 			"ImportFBXToControlRigTrackAsync", "ExportFBXFromControlRigSectionAsync", "GetActorWorldTransformsAsync", "GetSkeletalMeshComponentWorldTransformsAsync",
-			"GetControlRigWorldTransformsAsync", "GetControlValuesAsync", "BatchGetControlTransformsAsync", "GetAnimationModeSettings", "SetAnimationModeSettings"
+			"GetControlRigWorldTransformsAsync", "GetControlValuesAsync", "BatchGetControlTransformsAsync", "GetAnimationModeSettings", "SetAnimationModeSettings", "TransformControlsAboutPivot",
+			"GetControlRigSectionTransformMask", "SetControlRigSectionTransformMask", "KeyControlRigSectionZeroValue", "KeyControlRigSectionWeight",
+			"SetAnimLayerKey", "SetAnimLayerPassthroughKey", "AdjustmentBlendAnimLayer", "AddConstraintBetween", "GetConstraintsForObject",
+			"GetAnimLayerProperties", "SetAnimLayerProperties", "AddSelectedToAnimLayer", "RemoveSelectedFromAnimLayer", "SelectAnimLayerObjects", "SelectAnimLayerWeightChannel",
+			"RemoveConstraint", "GetControlRigSpaceKeys", "GetControlRigAvailableSpaces", "AddControlRigAvailableSpace", "RemoveControlRigAvailableSpace",
+			"SetControlRigAvailableSpacesOrder", "GetControlRigRotationOrder", "SetControlRigRotationOrderOverride", "ClearControlRigRotationOrderOverride",
+			"SpaceCompensateAll", "GetSelectionSetInfos", "CreateSelectionSetFromSelection", "CreateMirroredSelectionSet", "AddSelectionToSelectionSet",
+			"RemoveSelectionFromSelectionSet", "SetSelectionSetProperties", "DeleteSelectionSet", "DeleteAllSelectionSets", "SelectSelectionSet", "SetSelectionSetVisibility",
+			"KeySelectionSet", "ExportSelectionSetsToJson", "ImportSelectionSetsFromJson", "GetSelectionSetActors", "SetSelectionSetActorActive",
+			"SetSelectionSetsUseViewportSelection", "ShowAllSelectionSetActorControls", "SaveControlRigPoseToClipboard", "HasControlRigPoseInClipboard",
+			"PasteControlRigPoseFromClipboard", "SelectControlRigPoseClipboardControls", "SelectAllControlRigControls", "CreateControlRigPoseAsset",
+			"UpdateControlRigPoseAsset", "PasteControlRigPoseAsset", "BlendControlRigPoseAsset", "SelectControlRigPoseAssetControls", "GetControlRigPoseAssetControls",
+			"RenameControlRigPoseAssetControl", "GetControlRigControlsVisible", "SetControlRigControlsVisible", "SetAnimationModeToolOpen", "IsAnimationModeToolOpen",
+			"SetActorWorldTransform", "SetActorWorldTransforms", "GetControlRigOverrides", "SetControlRigOverride", "RemoveControlRigOverride",
+			"DeleteControlRigControlKeys", "ResetControlRigControlsToDefault", "GetFKControlRigActiveControls", "SetFKControlRigControlsActive",
+			"GetLinkedAnimSequences", "SetLinkedAnimSequenceSettings", "UnlinkAnimSequence", "RebakeLinkedAnimSequences"
 		};
 		return Names;
 	}
@@ -73,6 +92,7 @@ bool FControlRigEditorSequencerAIToolsSurfaceTest::RunTest(const FString& Parame
 	const TSet<FName>& ReadNames = GetSequencerEditorLibraryReadTools();
 	const TSet<FName>& UnexposedNames = GetSequencerEditorLibraryUnexposedFunctions();
 
+	int32 ToolCount = 0;
 	int32 ReadCount = 0;
 	for (TFieldIterator<UFunction> Function(LibraryClass, EFieldIteratorFlags::ExcludeSuper); Function; ++Function)
 	{
@@ -95,6 +115,7 @@ bool FControlRigEditorSequencerAIToolsSurfaceTest::RunTest(const FString& Parame
 			continue;
 		}
 
+		++ToolCount;
 		TestTrue(FString::Printf(TEXT("%s uses static dispatch"), *Name.ToString()), Function->HasAnyFunctionFlags(FUNC_Static));
 		if (GetSequencerEditorLibraryPythonOnlyTools().Contains(Name))
 		{
@@ -113,6 +134,7 @@ bool FControlRigEditorSequencerAIToolsSurfaceTest::RunTest(const FString& Parame
 	}
 
 	TestEqual(TEXT("Every read tool exists"), ReadCount, ReadNames.Num());
+	TestEqual(TEXT("AI tool count"), ToolCount, 229);
 
 	for (const FName& Name : UnexposedNames)
 	{

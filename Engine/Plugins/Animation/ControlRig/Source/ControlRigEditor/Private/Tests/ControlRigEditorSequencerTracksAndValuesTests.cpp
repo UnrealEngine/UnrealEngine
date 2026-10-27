@@ -57,6 +57,13 @@ bool FControlRigEditorSequencerTracksTest::RunTest(const FString& Parameters)
 
 	Errors = CaptureScriptErrors([&Fixture]()
 	{
+		UControlRigSequencerEditorLibrary::SetControlRigPriorityOrder(Fixture.Track, -3);
+	});
+	TestTrue(TEXT("A negative priority order raises"), IsSingleError(Errors, TEXT("SetControlRigPriorityOrder: PriorityOrder -3 is negative")));
+	TestEqual(TEXT("A rejected priority order leaves the priority unchanged"), UControlRigSequencerEditorLibrary::GetControlRigPriorityOrder(Fixture.Track), 7);
+
+	Errors = CaptureScriptErrors([&Fixture]()
+	{
 		FMovieSceneBindingProxy ForeignBinding = Fixture.Binding;
 		ForeignBinding.Sequence = nullptr;
 		UControlRigSequencerEditorLibrary::FindOrCreateControlRigTrackFromReference(Fixture.World, Fixture.Sequence.Get(),
@@ -103,13 +110,15 @@ bool FControlRigEditorSequencerValuesTest::RunTest(const FString& Parameters)
 			}
 			return NumKeys;
 		};
-		const int32 KeysBefore = CountFloatKeys();
+		// Reads the section's channel proxy only after the first set.
 		UControlRigSequencerEditorLibrary::SetLocalControlRigEulerTransform(Fixture.Sequence.Get(), Fixture.ControlRig, Fixture.ControlName, Frame, Expected);
+		const int32 KeysAfter = CountFloatKeys();
+		TestTrue(TEXT("Setting a value on a new track keys the section"), KeysAfter > 0);
 		const FEulerTransform Read = UControlRigSequencerEditorLibrary::GetLocalControlRigEulerTransform(Fixture.Sequence.Get(), Fixture.ControlRig, Fixture.ControlName, Frame);
 		if (!TestTrue(TEXT("Keyed location round trips"), Read.GetLocation().Equals(Expected.GetLocation(), 0.01)))
 		{
-			AddInfo(FString::Printf(TEXT("Control '%s' read back location %s; section float keys before %d, after %d"),
-				*Fixture.ControlName.ToString(), *Read.GetLocation().ToString(), KeysBefore, CountFloatKeys()));
+			AddInfo(FString::Printf(TEXT("Control '%s' read back location %s; section float keys %d"),
+				*Fixture.ControlName.ToString(), *Read.GetLocation().ToString(), KeysAfter));
 		}
 
 		UControlRigSequencerEditorLibrary::KeyControlsAtFrames(Fixture.Section, { Fixture.ControlName }, { FFrameNumber(20) });

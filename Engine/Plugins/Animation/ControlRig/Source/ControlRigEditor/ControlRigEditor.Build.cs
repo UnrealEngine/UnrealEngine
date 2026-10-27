@@ -16,7 +16,8 @@ namespace UnrealBuildTool.Rules
                     "InteractiveToolsFramework",
                     "TweeningUtilsEditor",
 					"ToolsetCore",
-					"AsyncFunctionResult"
+					"AsyncFunctionResult",
+					"LevelSequence"
 				}
 			);
 
@@ -57,7 +58,6 @@ namespace UnrealBuildTool.Rules
                     "LevelEditor",
                     "SceneOutliner",
                     "EditorInteractiveToolsFramework",
-                    "LevelSequence",
                     "GraphEditor",
                     "PropertyPath",
                     "Persona",

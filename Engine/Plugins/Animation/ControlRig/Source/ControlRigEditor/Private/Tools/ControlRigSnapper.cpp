@@ -337,7 +337,7 @@ struct FGuidAndActor
 };
 
 //returns true if world is calculated, false if there are no parents
-static bool CalculateWorldTransformsFromParents(ISequencer* Sequencer, const FControlRigSnapperSelection& ParentToSnap,
+bool FControlRigSnapper::GetWorldTransforms(ISequencer* Sequencer, const FControlRigSnapperSelection& ParentToSnap,
 	const TArray<FFrameNumber>& Frames, TArray<FTransform>& OutParentWorldTransforms)
 {
 	UMovieSceneSequence* MovieSceneSequence = Sequencer ? Sequencer->GetFocusedMovieSceneSequence() : nullptr;
@@ -588,7 +588,7 @@ bool FControlRigSnapper::SnapIt(FFrameNumber StartFrame, FFrameNumber EndFrame,c
 		FAllSpawnableRestoreState SpawnableRestoreState(Sequencer->GetSharedPlaybackState().ToSharedPtr());
 
 		TArray<FTransform> WorldTransformToSnap;
-		bool bSnapToFirstFrameNotParents = !CalculateWorldTransformsFromParents(Sequencer.Get(), ParentToSnap, Frames, WorldTransformToSnap);
+		bool bSnapToFirstFrameNotParents = !GetWorldTransforms(Sequencer.Get(), ParentToSnap, Frames, WorldTransformToSnap);
 		if (Frames.Num() != WorldTransformToSnap.Num())
 		{
 			UE_LOGF(LogControlRig, Error, "Number of Frames %d to Snap different than Parent Frames %d", Frames.Num(),WorldTransformToSnap.Num());
@@ -689,9 +689,15 @@ bool FControlRigSnapper::SnapIt(FFrameNumber StartFrame, FFrameNumber EndFrame,c
 					}
 					ControlRig->Modify();
 					TArray<FTransform> ControlRigParentWorldTransforms;
-					FActorForWorldTransforms ControlRigActorSelection;
-					ControlRigActorSelection.Actor = Actor;
-					MovieSceneToolHelpers::GetActorWorldTransforms(Sequencer.Get(), ControlRigActorSelection, Frames, ControlRigParentWorldTransforms);
+					ControlRigParentWorldTransforms.Init(FTransform::Identity, Frames.Num());
+					const float DisplayRate = static_cast<float>(MovieScene->GetDisplayRate().AsDecimal());
+					const UE::AIE::FControlRigWorldTransformProvider Provider(Actor, Component, ControlRig, DisplayRate > 0.f ? 1.f / DisplayRate : 1.f / 30.f);
+					MovieSceneToolHelpers::RunSequencerTask(Sequencer.Get(), Actor->GetWorld(), Frames,
+					[&ControlRigParentWorldTransforms, &Provider](int32 Index)
+					{
+						constexpr bool bUpdateAnimation = true;
+						ControlRigParentWorldTransforms[Index] = Provider.GetComponentTransform(bUpdateAnimation);
+					});
 					FControlRigSnapper Snapper;
 					for (const FName& Name : ControlRigAndSelection.ControlNames)
 					{

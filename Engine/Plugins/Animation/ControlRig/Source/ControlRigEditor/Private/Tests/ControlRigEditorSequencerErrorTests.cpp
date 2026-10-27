@@ -52,6 +52,36 @@ bool FControlRigEditorSequencerNoSequencerTest::RunTest(const FString& Parameter
 	{
 		UControlRigSequencerEditorLibrary::BakeConstraintsWithSettings(GEditor->GetEditorWorldContext().World(), {}, FBakingAnimationKeySettings());
 	});
+	ExpectNoSequencer(TEXT("AddAutoBakeWithAnimSequences"), []() { UControlRigSequencerEditorLibrary::AddAutoBakeWithAnimSequences({}, {}); });
+	ExpectNoSequencer(TEXT("SetAnimLayerKey"), []() { UControlRigSequencerEditorLibrary::SetAnimLayerKey(0); });
+	ExpectNoSequencer(TEXT("SetAnimLayerPassthroughKey"), []() { UControlRigSequencerEditorLibrary::SetAnimLayerPassthroughKey(0); });
+	ExpectNoSequencer(TEXT("AdjustmentBlendAnimLayer"), []() { UControlRigSequencerEditorLibrary::AdjustmentBlendAnimLayer(0); });
+	ExpectNoSequencer(TEXT("GetAnimLayerProperties"), []() { UControlRigSequencerEditorLibrary::GetAnimLayerProperties(0); });
+	ExpectNoSequencer(TEXT("SetAnimLayerProperties"), []() { UControlRigSequencerEditorLibrary::SetAnimLayerProperties(0, FControlRigAnimLayerProperties()); });
+	ExpectNoSequencer(TEXT("AddSelectedToAnimLayer"), []() { UControlRigSequencerEditorLibrary::AddSelectedToAnimLayer(0); });
+	ExpectNoSequencer(TEXT("RemoveSelectedFromAnimLayer"), []() { UControlRigSequencerEditorLibrary::RemoveSelectedFromAnimLayer(0); });
+	ExpectNoSequencer(TEXT("SelectAnimLayerObjects"), []() { UControlRigSequencerEditorLibrary::SelectAnimLayerObjects(0); });
+	ExpectNoSequencer(TEXT("SelectAnimLayerWeightChannel"), []() { UControlRigSequencerEditorLibrary::SelectAnimLayerWeightChannel(0); });
+	ExpectNoSequencer(TEXT("GetSelectionSetInfos"), []() { UControlRigSequencerEditorLibrary::GetSelectionSetInfos(); });
+	ExpectNoSequencer(TEXT("CreateSelectionSetFromSelection"), []() { UControlRigSequencerEditorLibrary::CreateSelectionSetFromSelection(); });
+	ExpectNoSequencer(TEXT("CreateMirroredSelectionSet"), []() { UControlRigSequencerEditorLibrary::CreateMirroredSelectionSet(FGuid()); });
+	ExpectNoSequencer(TEXT("AddSelectionToSelectionSet"), []() { UControlRigSequencerEditorLibrary::AddSelectionToSelectionSet(FGuid()); });
+	ExpectNoSequencer(TEXT("RemoveSelectionFromSelectionSet"), []() { UControlRigSequencerEditorLibrary::RemoveSelectionFromSelectionSet(FGuid()); });
+	ExpectNoSequencer(TEXT("SetSelectionSetProperties"), []() { UControlRigSequencerEditorLibrary::SetSelectionSetProperties(FGuid(), FControlRigSelectionSetProperties()); });
+	ExpectNoSequencer(TEXT("DeleteSelectionSet"), []() { UControlRigSequencerEditorLibrary::DeleteSelectionSet(FGuid()); });
+	ExpectNoSequencer(TEXT("DeleteAllSelectionSets"), []() { UControlRigSequencerEditorLibrary::DeleteAllSelectionSets(); });
+	ExpectNoSequencer(TEXT("SelectSelectionSet"), []() { UControlRigSequencerEditorLibrary::SelectSelectionSet(FGuid()); });
+	ExpectNoSequencer(TEXT("SetSelectionSetVisibility"), []()
+	{
+		UControlRigSequencerEditorLibrary::SetSelectionSetVisibility(FGuid(), EControlRigSelectionSetVisibility::Show);
+	});
+	ExpectNoSequencer(TEXT("KeySelectionSet"), []() { UControlRigSequencerEditorLibrary::KeySelectionSet(FGuid()); });
+	ExpectNoSequencer(TEXT("ExportSelectionSetsToJson"), []() { UControlRigSequencerEditorLibrary::ExportSelectionSetsToJson(); });
+	ExpectNoSequencer(TEXT("ImportSelectionSetsFromJson"), []() { UControlRigSequencerEditorLibrary::ImportSelectionSetsFromJson(TEXT("{}")); });
+	ExpectNoSequencer(TEXT("GetSelectionSetActors"), []() { UControlRigSequencerEditorLibrary::GetSelectionSetActors(); });
+	ExpectNoSequencer(TEXT("SetSelectionSetActorActive"), []() { UControlRigSequencerEditorLibrary::SetSelectionSetActorActive(nullptr, true); });
+	ExpectNoSequencer(TEXT("SetSelectionSetsUseViewportSelection"), []() { UControlRigSequencerEditorLibrary::SetSelectionSetsUseViewportSelection(true); });
+	ExpectNoSequencer(TEXT("ShowAllSelectionSetActorControls"), []() { UControlRigSequencerEditorLibrary::ShowAllSelectionSetActorControls(nullptr); });
 
 	const TCHAR* NoAnimationMode = TEXT("Animation Mode is not active");
 	auto ExpectNoAnimationMode = [this, NoAnimationMode](const TCHAR* Name, TFunctionRef<void()> Call)
@@ -69,6 +99,19 @@ bool FControlRigEditorSequencerNoSequencerTest::RunTest(const FString& Parameter
 	ExpectNoAnimationMode(TEXT("InvertInputPose"), []() { UControlRigSequencerEditorLibrary::InvertInputPose(true, false); });
 	ExpectNoAnimationMode(TEXT("OpenPoseLibraryTab"), []() { UControlRigSequencerEditorLibrary::OpenPoseLibraryTab(); });
 	ExpectNoAnimationMode(TEXT("ClosePoseLibraryTab"), []() { UControlRigSequencerEditorLibrary::ClosePoseLibraryTab(); });
+	ExpectNoAnimationMode(TEXT("SaveControlRigPoseToClipboard"), []() { UControlRigSequencerEditorLibrary::SaveControlRigPoseToClipboard(false); });
+	ExpectNoAnimationMode(TEXT("HasControlRigPoseInClipboard"), []() { UControlRigSequencerEditorLibrary::HasControlRigPoseInClipboard(); });
+	ExpectNoAnimationMode(TEXT("PasteControlRigPoseFromClipboard"), []() { UControlRigSequencerEditorLibrary::PasteControlRigPoseFromClipboard(false); });
+	ExpectNoAnimationMode(TEXT("SelectControlRigPoseClipboardControls"), []() { UControlRigSequencerEditorLibrary::SelectControlRigPoseClipboardControls(false); });
+	ExpectNoAnimationMode(TEXT("SelectAllControlRigControls"), []() { UControlRigSequencerEditorLibrary::SelectAllControlRigControls(); });
+	ExpectNoAnimationMode(TEXT("SetAnimationModeToolOpen"), []()
+	{
+		UControlRigSequencerEditorLibrary::SetAnimationModeToolOpen(EControlRigAnimationModeTool::PoseLibrary, true);
+	});
+	ExpectNoAnimationMode(TEXT("IsAnimationModeToolOpen"), []()
+	{
+		UControlRigSequencerEditorLibrary::IsAnimationModeToolOpen(EControlRigAnimationModeTool::PoseLibrary);
+	});
 	return true;
 }
 
@@ -118,6 +161,14 @@ bool FControlRigEditorSequencerArgumentsTest::RunTest(const FString& Parameters)
 		[]() { UControlRigSequencerEditorLibrary::GetConstraintsForHandle(nullptr, nullptr); });
 	Expect(TEXT("AddConstraint"), TEXT("AddConstraint: The world is null"),
 		[]() { UControlRigSequencerEditorLibrary::AddConstraint(nullptr, ETransformConstraintType::Parent, nullptr, nullptr, false); });
+	Expect(TEXT("AddConstraintBetween"), TEXT("AddConstraintBetween: The world is null"),
+		[]() { UControlRigSequencerEditorLibrary::AddConstraintBetween(nullptr, ETransformConstraintType::Parent, nullptr, NAME_None, nullptr, NAME_None, true); });
+	Expect(TEXT("AddConstraintBetween"), TEXT("AddConstraintBetween: The child object is null"), []()
+	{
+		UControlRigSequencerEditorLibrary::AddConstraintBetween(GEditor->GetEditorWorldContext().World(), ETransformConstraintType::Parent, nullptr, NAME_None, nullptr, NAME_None, true);
+	});
+	Expect(TEXT("GetConstraintsForObject"), TEXT("GetConstraintsForObject: The world is null"),
+		[]() { UControlRigSequencerEditorLibrary::GetConstraintsForObject(nullptr, nullptr, NAME_None); });
 	Expect(TEXT("Compensate"), TEXT("Compensate: No level sequence is open in Sequencer"),
 		[]() { ULevelSequenceEditorBlueprintLibrary::CloseLevelSequence(); UControlRigSequencerEditorLibrary::Compensate(nullptr, FFrameNumber(0)); });
 	Expect(TEXT("ImportFBXToControlRigTrack"), TEXT("ImportFBXToControlRigTrack: The level sequence is null"),

@@ -1587,7 +1587,7 @@ bool UAIESelectionSets::ShowOrHideControlsInternal(const FGuid& InGuid, bool bSh
 											ControlNames.Reserve(CurrentSetItem->Names.Num());
 											for (const FAIESelectionSetItemName& String : CurrentSetItem->Names)
 											{
-												ControlNames.Add(String.Name);
+												ControlNames.Add(bDoMirror ? String.MirrorName : String.Name);
 											}
 											//not undoable yet
 											EditMode->ShowControlRigControls(ControlRig, ControlNames, bShow);

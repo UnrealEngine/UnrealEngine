@@ -50,33 +50,33 @@ namespace AIE
 	FTransform FArrayOfTransforms::Interp(const FFrameNumber& InTime, const TArray<int32>& TransformIndices, const TArray<FFrameNumber>& CurrentFrames)
 	{
 		FTransform Value = FTransform::Identity;
-		const int32 StartIndex = Algo::LowerBound(CurrentFrames, InTime);
-		if (StartIndex != INDEX_NONE)
+		// First sample at or after InTime.
+		const int32 UpperIndex = Algo::LowerBound(CurrentFrames, InTime);
+		if (!CurrentFrames.IsEmpty())
 		{
-			if (StartIndex >= CurrentFrames.Num())
+			if (UpperIndex >= CurrentFrames.Num())
 			{
 				const int32 Index = TransformIndices[CurrentFrames.Num() -1];
 				Value = Transforms[Index];
 			}
-			else if (InTime == CurrentFrames[StartIndex] ||
-				(StartIndex + 1) == CurrentFrames.Num())
+			else if (InTime == CurrentFrames[UpperIndex] || UpperIndex == 0)
 			{
-				const int32 Index = TransformIndices[StartIndex];
+				const int32 Index = TransformIndices[UpperIndex];
 				Value = Transforms[Index];
 			}
 			else
 			{
-				const FFrameNumber Frame1 = CurrentFrames[StartIndex];
-				const FFrameNumber Frame2 = CurrentFrames[StartIndex + 1];
+				const FFrameNumber Frame1 = CurrentFrames[UpperIndex - 1];
+				const FFrameNumber Frame2 = CurrentFrames[UpperIndex];
 				if (Frame1 != Frame2) //should never happen ... but?
 				{
 					const double FrameDiff = (double)(Frame2.Value - Frame1.Value);
 					const double T = (double)(InTime.Value - Frame1.Value) / FrameDiff;
-					const int32 Index1 = TransformIndices[StartIndex];
-					const int32 Index2 = TransformIndices[StartIndex + 1];
+					const int32 Index1 = TransformIndices[UpperIndex - 1];
+					const int32 Index2 = TransformIndices[UpperIndex];
 
 					FTransform KeyAtom1 = Transforms[Index1];
-					FTransform KeyAtom2 = Transforms[Index1];
+					FTransform KeyAtom2 = Transforms[Index2];
 
 					KeyAtom1.NormalizeRotation();
 					KeyAtom2.NormalizeRotation();

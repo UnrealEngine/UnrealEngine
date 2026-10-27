@@ -6,6 +6,7 @@
 
 #include "Animation/SkeletalMeshActor.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
+#include "Channels/MovieSceneDoubleChannel.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
@@ -23,13 +24,16 @@
 #include "LevelSequence.h"
 #include "LevelSequenceEditorBlueprintLibrary.h"
 #include "Logging/LogMacros.h"
+#include "Misc/Paths.h"
 #include "MovieScene.h"
 #include "MovieSceneBindingProxy.h"
 #include "Rigs/FKControlRig.h"
 #include "Rigs/RigHierarchy.h"
+#include "Sections/MovieScene3DTransformSection.h"
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
 #include "Templates/Function.h"
+#include "Tracks/MovieScene3DTransformTrack.h"
 #include "UObject/Package.h"
 #include "UObject/Script.h"
 #include "UObject/Stack.h"
@@ -127,9 +131,16 @@ namespace UE::ControlRigEditor::Tests
 	struct FControlRigSequenceFixture
 	{
 		FControlRigSequenceFixture()
+			: FControlRigSequenceFixture(LoadObject<USkeletalMesh>(nullptr, TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube")),
+				FControlRigAssetStrongReference(TSubclassOf<UControlRig>(UFKControlRig::StaticClass())))
+		{
+		}
+
+		/** Binds InMesh on a spawned actor and adds a track for InRig; IsValid() is false when either is missing. */
+		FControlRigSequenceFixture(USkeletalMesh* InMesh, const FControlRigAssetStrongReference& InRig)
 		{
 			World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
-			USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube"));
+			USkeletalMesh* Mesh = InMesh;
 			if (!World || !Mesh)
 			{
 				return;
@@ -161,7 +172,7 @@ namespace UE::ControlRigEditor::Tests
 			}
 
 			Track = Cast<UMovieSceneControlRigParameterTrack>(UControlRigSequencerEditorLibrary::FindOrCreateControlRigTrackFromReference(
-				World, Sequence.Get(), FControlRigAssetStrongReference(TSubclassOf<UControlRig>(UFKControlRig::StaticClass())), Binding));
+				World, Sequence.Get(), InRig, Binding));
 			if (Track)
 			{
 				ControlRig = Track->GetControlRig();
@@ -295,6 +306,172 @@ namespace UE::ControlRigEditor::Tests
 		/** An EulerTransform control with a parent; NAME_None when the rig has none. */
 		FName ParentedControlName = NAME_None;
 	};
+
+	/** A SkeletalCube actor spawned at a transform and added to the fixture's open sequence, destroyed with this. Check IsValid() before use. */
+	struct FBoundSkeletalCube
+	{
+		FBoundSkeletalCube(const FControlRigSequenceFixture& InFixture, const FTransform& InTransform)
+			: World(InFixture.World)
+		{
+			USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube"));
+			const TSharedPtr<ISequencer> Sequencer = ULevelSequenceEditorBlueprintLibrary::GetCurrentSequencer();
+			if (!World || !Mesh || !Sequencer)
+			{
+				return;
+			}
+			Actor = World->SpawnActor<ASkeletalMeshActor>(InTransform.GetLocation(), InTransform.Rotator());
+			if (!Actor.IsValid())
+			{
+				return;
+			}
+			Actor->GetSkeletalMeshComponent()->SetSkeletalMeshAsset(Mesh);
+			Actor->GetRootComponent()->SetMobility(EComponentMobility::Movable);
+			Actor->SetActorScale3D(InTransform.GetScale3D());
+			TArray<TWeakObjectPtr<AActor>> Actors;
+			Actors.Add(Actor.Get());
+			const TArray<FGuid> Guids = Sequencer->AddActors(Actors, false);
+			if (Guids.Num() == 1)
+			{
+				Binding = FMovieSceneBindingProxy(Guids[0], InFixture.Sequence.Get());
+			}
+		}
+
+		~FBoundSkeletalCube()
+		{
+			if (World && Actor.IsValid())
+			{
+				World->DestroyActor(Actor.Get());
+			}
+		}
+
+		FBoundSkeletalCube(const FBoundSkeletalCube&) = delete;
+		FBoundSkeletalCube& operator=(const FBoundSkeletalCube&) = delete;
+
+		/** True when the actor spawned and is bound in the sequence. */
+		bool IsValid() const
+		{
+			return Actor.IsValid() && Binding.BindingID.IsValid();
+		}
+
+		UWorld* World = nullptr;
+		TWeakObjectPtr<ASkeletalMeshActor> Actor;
+		FMovieSceneBindingProxy Binding;
+	};
+
+	/** Returns the binding's Transform section, adding the track and an infinite section when missing. */
+	inline UMovieScene3DTransformSection* AddTransformSection(const FControlRigSequenceFixture& InFixture, const FGuid& InBinding)
+	{
+		UMovieScene* MovieScene = InFixture.Sequence->GetMovieScene();
+		UMovieScene3DTransformTrack* Track = MovieScene->FindTrack<UMovieScene3DTransformTrack>(InBinding);
+		if (!Track)
+		{
+			Track = MovieScene->AddTrack<UMovieScene3DTransformTrack>(InBinding);
+		}
+		if (!Track)
+		{
+			return nullptr;
+		}
+		if (Track->GetAllSections().IsEmpty())
+		{
+			UMovieSceneSection* NewSection = Track->CreateNewSection();
+			Track->AddSection(*NewSection);
+		}
+		UMovieScene3DTransformSection* Section = Cast<UMovieScene3DTransformSection>(Track->GetAllSections()[0]);
+		if (Section)
+		{
+			Section->SetRange(TRange<FFrameNumber>::All());
+		}
+		return Section;
+	}
+
+	/** Keys every translation, rotation and scale channel of a Transform section to InTransform at a display-rate frame. */
+	inline void KeyTransform(const FControlRigSequenceFixture& InFixture, UMovieScene3DTransformSection* InSection, int32 InDisplayFrame, const FTransform& InTransform)
+	{
+		const UMovieScene* MovieScene = InFixture.Sequence->GetMovieScene();
+		const FFrameNumber Tick = FFrameRate::TransformTime(FFrameTime(InDisplayFrame), MovieScene->GetDisplayRate(), MovieScene->GetTickResolution()).RoundToFrame();
+		const FVector Location = InTransform.GetLocation();
+		const FRotator Rotation = InTransform.Rotator();
+		const FVector Scale = InTransform.GetScale3D();
+		const double Values[9] = { Location.X, Location.Y, Location.Z, Rotation.Roll, Rotation.Pitch, Rotation.Yaw, Scale.X, Scale.Y, Scale.Z };
+		TArrayView<FMovieSceneDoubleChannel*> Channels = InSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
+		InSection->Modify();
+		for (int32 Index = 0; Index < 9 && Channels.IsValidIndex(Index); ++Index)
+		{
+			FMovieSceneDoubleValue Value(Values[Index]);
+			Value.InterpMode = RCIM_Linear;
+			Channels[Index]->GetData().UpdateOrAddKey(Tick, Value);
+		}
+	}
+
+	/** Adds an FK Control Rig track to a binding of the fixture's sequence and returns its rig. */
+	inline UControlRig* AddFKControlRigTrack(const FControlRigSequenceFixture& InFixture, const FMovieSceneBindingProxy& InBinding)
+	{
+		const UMovieSceneControlRigParameterTrack* Track = Cast<UMovieSceneControlRigParameterTrack>(UControlRigSequencerEditorLibrary::FindOrCreateControlRigTrackFromReference(
+			InFixture.World, InFixture.Sequence.Get(), FControlRigAssetStrongReference(TSubclassOf<UControlRig>(UFKControlRig::StaticClass())), InBinding));
+		return Track ? Track->GetControlRig() : nullptr;
+	}
+
+	/** Sets Sequencer's key interpolation while alive and restores the previous one after. */
+	struct FScopedKeyInterpolation
+	{
+		explicit FScopedKeyInterpolation(EMovieSceneKeyInterpolation InInterpolation)
+			: Sequencer(ULevelSequenceEditorBlueprintLibrary::GetCurrentSequencer())
+		{
+			if (Sequencer)
+			{
+				PreviousInterpolation = Sequencer->GetKeyInterpolation();
+				Sequencer->SetKeyInterpolation(InInterpolation);
+			}
+		}
+
+		~FScopedKeyInterpolation()
+		{
+			if (Sequencer)
+			{
+				Sequencer->SetKeyInterpolation(PreviousInterpolation);
+			}
+		}
+
+		TSharedPtr<ISequencer> Sequencer;
+		EMovieSceneKeyInterpolation PreviousInterpolation = EMovieSceneKeyInterpolation::SmartAuto;
+	};
+
+	/** Loads the first Mannequin mesh and Control Rig pair on the same skeleton that exists; both are null when none loads. */
+	inline TPair<USkeletalMesh*, UObject*> LoadMannequinMeshAndRig()
+	{
+		static const TCHAR* const MeshAndRigPaths[][2] = {
+			{ TEXT("/Game/Animation/ControlRig/Metahuman/SK_Mannequin_MH"), TEXT("/Game/Animation/ControlRig/Metahuman/CR_Mannequin_Body") },
+			{ TEXT("/Game/Characters/UEFN_Mannequin/Meshes/SKM_UEFN_Mannequin"), TEXT("/InternalDev/Characters/Common/CR_UEFN_Mannequin_Biped") },
+			{ TEXT("/MoverExamples/Characters/Mannequins/Meshes/SK_Mannequin"), TEXT("/MoverExamples/Characters/Mannequins/Rigs/CR_Mannequin_Body") },
+		};
+		const auto LoadAsset = [](const TCHAR* InPackagePath) -> UObject*
+		{
+			const FString ObjectPath = FString::Printf(TEXT("%s.%s"), InPackagePath, *FPaths::GetBaseFilename(InPackagePath));
+			return LoadObject<UObject>(nullptr, *ObjectPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		};
+		for (const TCHAR* const* Pair : MeshAndRigPaths)
+		{
+			USkeletalMesh* Mesh = Cast<USkeletalMesh>(LoadAsset(Pair[0]));
+			UObject* Rig = LoadAsset(Pair[1]);
+			if (Mesh && Rig)
+			{
+				return { Mesh, Rig };
+			}
+		}
+		return { nullptr, nullptr };
+	}
+
+	/** Loads the BasicIKChain mesh and BasicControls_CtrlRig (MainSRT moves every other control; Box drives the two-bone IK end effector), or nulls if either is missing. */
+	inline TPair<USkeletalMesh*, UObject*> LoadBasicControlsMeshAndRig()
+	{
+		USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Tests/Animation/ControlRig/BasicIKChain.BasicIKChain"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		UObject* Rig = LoadObject<UObject>(nullptr, TEXT("/Game/Animation/ControlRig/BasicControls_CtrlRig.BasicControls_CtrlRig"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (Mesh && Rig)
+		{
+			return { Mesh, Rig };
+		}
+		return { nullptr, nullptr };
+	}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
