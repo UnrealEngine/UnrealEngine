@@ -135,8 +135,12 @@ namespace UE
 			 */
 			UE_API virtual bool CancelTask();
 
-			/** Editor-only - see CancellableExecute(). Not compiled outside the editor at all - callers must guard with WITH_EDITOR, not expect a runtime false. */
-			UE_API bool CanCancelTask() const;
+			/**
+			 * Returns true if the task's translator derived from UInterchangeCancellableTranslator
+			 * and the AsyncHelper can be used asynchronously.
+			 * @note : Call this method prior to call CancellableExecute, otherwise the call will be blocking
+			 */
+			UE_API bool SupportsCancellation() const;
 #endif //WITH_EDITOR
 
 		private:

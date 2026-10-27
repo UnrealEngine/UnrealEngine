@@ -521,7 +521,7 @@ namespace UE::Interchange
 	}
 
 #if WITH_EDITOR
-	bool FTaskTranslator::CanCancelTask() const
+	bool FTaskTranslator::SupportsCancellation() const
 	{
 		if (TSharedPtr<FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelper = WeakAsyncHelper.Pin())
 		{
@@ -531,7 +531,7 @@ namespace UE::Interchange
 			// cancelled or cancelling, and not already cancelled at the import level - or reporting true
 			// here would offer a cancel that cannot work. Omits CancelTask()'s lock-acquisition checks
 			// (TryLock, bSynchronousTranslationInProgress), which are inherently transient.
-			if (!bExecuting.load() || bCancelCleanupPending || AsyncHelper->bRunSynchronous || AsyncHelper->bCancel || !AsyncHelper->Translators.IsValidIndex(SourceIndex))
+			if (AsyncHelper->bRunSynchronous || AsyncHelper->bCancel || !AsyncHelper->Translators.IsValidIndex(SourceIndex))
 			{
 				return false;
 			}
