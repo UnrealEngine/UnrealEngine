@@ -153,7 +153,7 @@ void FUObjectClusterContainer::DissolveCluster(FUObjectCluster& Cluster)
 	if (!UE::GC::Private::FGCFlags::IsMaybeUnreachable_ForGC(RootObjectItem))
 	{
 #if UE_GCCLUSTER_VERBOSE_LOGGING
-		UObject* ClusterRootObject = static_cast<UObject*>(RootObjectItem->Object);
+		UObject* ClusterRootObject = static_cast<UObject*>(RootObjectItem->GetObject());
 		UE_LOGF(LogObj, Log, "Dissolving cluster (%d) %ls", RootObjectItem->GetClusterIndex(), *ClusterRootObject->GetFullName());
 #endif // UE_GCCLUSTER_VERBOSE_LOGGING
 
@@ -187,7 +187,7 @@ void FUObjectClusterContainer::DissolveClusterAndMarkObjectsAsUnreachable(FUObje
 	TArray<int32> ReferencedByClusters = MoveTemp(Cluster.ReferencedByClusters);
 
 #if UE_GCCLUSTER_VERBOSE_LOGGING
-	UObject* ClusterRootObject = static_cast<UObject*>(RootObjectItem->Object);
+	UObject* ClusterRootObject = static_cast<UObject*>(RootObjectItem->GetObject());
 	UE_LOGF(LogObj, Log, "Dissolving cluster (%d) %ls", OldClusterIndex, *ClusterRootObject->GetFullName());
 #endif
 
