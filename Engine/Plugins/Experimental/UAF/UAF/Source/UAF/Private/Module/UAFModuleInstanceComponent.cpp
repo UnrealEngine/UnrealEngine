@@ -30,3 +30,19 @@ const FAnimNextModuleInstance& FUAFModuleInstanceComponent::GetModuleInstance() 
 {
 	return GetAssetInstance().As<FAnimNextModuleInstance>();
 }
+
+void FUAFModuleInstanceComponent::PushMeshTransform(const FTransform& InMeshTransform)
+{
+	if (FAnimNextModuleInstance* ModuleInstance = GetModuleInstancePtr())
+	{
+		ModuleInstance->SetPendingMeshTransform(InMeshTransform);
+	}
+}
+
+void FUAFModuleInstanceComponent::PushHostTransform(const FTransform& InHostTransform)
+{
+	if (FAnimNextModuleInstance* ModuleInstance = GetModuleInstancePtr())
+	{
+		ModuleInstance->SetPendingHostTransform(InHostTransform);
+	}
+}

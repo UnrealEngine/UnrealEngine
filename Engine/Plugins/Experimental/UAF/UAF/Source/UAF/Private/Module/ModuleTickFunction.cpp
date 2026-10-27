@@ -203,7 +203,7 @@ void FModuleEventTickFunction::Run(float InDeltaTime)
 	{
 		ModuleInstance->ExecutingTickGroup.Reset();
 	};
-	
+
 	{
 		TUniqueFunction<void(const FModuleTaskContext&)> Function;
 		while (PreExecuteTasks.Dequeue(Function))
@@ -211,6 +211,9 @@ void FModuleEventTickFunction::Run(float InDeltaTime)
 			Function(FModuleTaskContext(*ModuleInstance));
 		}
 	}
+
+	// Tasks can push transforms, so apply after them
+	ModuleInstance->ApplyPendingTransforms();
 
 	if (bFirstUserEvent)
 	{
@@ -230,6 +233,9 @@ void FModuleEventTickFunction::Run(float InDeltaTime)
 
 		// Call module component's extension points
 		ModuleInstance->BeginExecution(InDeltaTime);
+
+		// Components can push transforms from OnBeginExecution, so apply again before the graph runs
+		ModuleInstance->ApplyPendingTransforms();
 	}
 
 	ModuleInstance->RaiseTraitEvents(ModuleInstance->InputEventList);

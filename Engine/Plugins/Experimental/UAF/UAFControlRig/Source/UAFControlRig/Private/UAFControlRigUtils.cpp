@@ -4,7 +4,6 @@
 
 #include "AnimationDataSource.h"
 #include "Animation/Skeleton.h"
-#include "Components/SceneComponent.h"
 #include "ControlRig.h"
 #include "ControlRigAssetReference.h"
 #include "ControlRigRuntimeAsset.h"
@@ -105,14 +104,6 @@ namespace UE::UAF::ControlRig::Utils
 		if (MeshTransformComponent == nullptr)
 		{
 			return false;
-		}
-
-		// Actor flow: the mesh component is whatever the rig binder registered under OwnerComponent;
-		// subscribe to its TransformUpdated so the data source mirrors the mesh's world transform.
-		// Verse flow: no scene component registered, FEntityWorldTransformModuleComponent pushes each tick.
-		if (USceneComponent* MeshComponent = Registry->RequestSource<USceneComponent>(UControlRig::OwnerComponent))
-		{
-			MeshTransformComponent->BindToMeshComponent(MeshComponent);
 		}
 
 		URigVMWorldTransformDataSource* WorldTransformDataSource = MeshTransformComponent->GetWorldTransformDataSource();
