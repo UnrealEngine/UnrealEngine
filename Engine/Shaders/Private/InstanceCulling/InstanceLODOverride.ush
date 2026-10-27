@@ -54,7 +54,7 @@ bool TryGetInstanceLODOverrideState(uint PrimitiveId, uint InstanceIndex, out ui
 }
 
 // One bit per state: the instance was drawn in a view or into a shadow page this frame.
-void InstanceLODOverrideMarkInAnyView(RWStructuredBuffer<uint> InstancesInView, uint StateIndex)
+void InstanceLODOverrideMarkInAnyView(RWBuffer<uint> InstancesInView, uint StateIndex)
 {
 #if INSTANCE_LOD_OVERRIDES
 	const uint Bit = 1u << (StateIndex & 31u);

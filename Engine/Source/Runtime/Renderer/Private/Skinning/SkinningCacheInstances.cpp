@@ -445,10 +445,10 @@ UE::Tasks::FTask FSkinningCacheInstances::Upload(FRDGBuilder& GraphBuilder, cons
 	if (!VisibilityFeedbackBuffer || VisibilityFeedbackBuffer->Desc.NumElements != NumSeenWords)
 	{
 		// SourceCopy: CaptureVisibilityFeedback copies the bits to a readback buffer.
-		FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumSeenWords);
+		FRDGBufferDesc Desc = FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), NumSeenWords);
 		Desc.Usage |= EBufferUsageFlags::SourceCopy;
 		FRDGBufferRef Buffer = GraphBuilder.CreateBuffer(Desc, TEXT("Skinning.InstanceSeen"));
-		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Buffer), 0u);
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Buffer, PF_R32_UINT), 0u);
 		VisibilityFeedbackBuffer = GraphBuilder.ConvertToExternalBuffer(Buffer);
 	}
 
@@ -482,7 +482,7 @@ void FSkinningCacheInstances::CaptureVisibilityFeedback(FRDGBuilder& GraphBuilde
 		VisibilityFeedbackReadbacks.Add(MoveTemp(Feedback));
 	}
 
-	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Buffer), 0u);
+	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Buffer, PF_R32_UINT), 0u);
 }
 
 FSkinningCacheInstances::FStateBuffers FSkinningCacheInstances::GetStateBuffers(FRDGBuilder& GraphBuilder) const

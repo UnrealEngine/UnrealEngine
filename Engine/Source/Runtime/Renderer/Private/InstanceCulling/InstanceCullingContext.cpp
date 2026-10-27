@@ -665,7 +665,7 @@ public:
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FInstanceCullingContext::FCompactionData>, DrawCommandCompactionData)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, CompactInstanceIdsBufferOut)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, CompactionBlockCounts)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, InstancesInView)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, InstancesInView)
 		SHADER_PARAMETER_STRUCT(FInstanceLODOverrideParameters, InstanceLODOverrides)
 
 

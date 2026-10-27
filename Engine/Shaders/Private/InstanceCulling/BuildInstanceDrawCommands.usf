@@ -45,7 +45,7 @@ uint InstanceLODOverrides_FirstStateWord;
 #define InstanceLODOverrideFirstStateWord InstanceLODOverrides_FirstStateWord
 #include "InstanceLODOverride.ush"
 
-RWStructuredBuffer<uint> InstancesInView;
+RWBuffer<uint> InstancesInView;
 
 #if SINGLE_INSTANCE_MODE
 	// Enable a load balancer optimization where all items are expected to have a single instance

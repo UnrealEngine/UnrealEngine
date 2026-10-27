@@ -4266,7 +4266,7 @@ public:
 		SHADER_PARAMETER(uint32, LargeInstancePageAreaThreshold)
 
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer< uint >, OutStatsBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer< uint >, InstancesInView)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer< uint >, InstancesInView)
 	END_SHADER_PARAMETER_STRUCT()
 };
 IMPLEMENT_GLOBAL_SHADER(FCullPerPageDrawCommandsCs, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapBuildPerPageDrawCommands.usf", "CullPerPageDrawCommandsCs", SF_Compute);

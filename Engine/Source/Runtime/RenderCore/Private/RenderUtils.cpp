@@ -1879,11 +1879,7 @@ bool UE::SkinningCache::IsAvailable(EShaderPlatform Platform)
 	static FShaderPlatformCachedIniValue<int32> PerPlatformCompileCVar(TEXT("r.Skinning.Cache.CompileShaders"));
 	static FShaderPlatformCachedIniValue<bool> PerPlatformAllowCVar(TEXT("r.Skinning.Cache.Allow"));
 
-	// @todo: Replace the Nintendo check with a platform capability for the 16 storage buffer (SSBO) slot limit.
-	// The instance LOD override bindings push some BuildInstanceDrawCommands permutations past that limit.
-	const bool bIsPlatformCapable = IsFeatureLevelSupported(Platform, ERHIFeatureLevel::ES3_1)
-		&& !IsOpenGLPlatform(Platform)
-		&& !FDataDrivenShaderPlatformInfo::GetIsLanguageNintendo(Platform);
+	const bool bIsPlatformCapable = IsFeatureLevelSupported(Platform, ERHIFeatureLevel::ES3_1) && !IsOpenGLPlatform(Platform);
 	return bIsPlatformCapable && PerPlatformAllowCVar.Get(Platform) && PerPlatformCompileCVar.Get(Platform) != 0;
 }
 

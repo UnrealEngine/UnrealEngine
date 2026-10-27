@@ -33,7 +33,7 @@
 #include "../ShaderPrint.ush"
 #include "../InstanceCulling/InstanceLODOverride.ush"
 
-RWStructuredBuffer<uint> InstancesInView;
+RWBuffer<uint> InstancesInView;
 
 RWStructuredBuffer<FVSMVisibleInstanceCmd> VisibleInstancesOut;
 RWStructuredBuffer<uint> VisibleInstanceCountBufferOut;

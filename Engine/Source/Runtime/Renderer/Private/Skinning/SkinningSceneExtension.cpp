@@ -2287,7 +2287,7 @@ FRDGBufferUAVRef UE::InstanceLODOverrides::GetInstancesInViewUAV(FRDGBuilder& Gr
 			return Cached->UAV;
 		}
 
-		FRDGBufferUAVRef UAV = GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalBuffer(*Feedback), ERDGUnorderedAccessViewFlags::SkipBarrier);
+		FRDGBufferUAVRef UAV = GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalBuffer(*Feedback), PF_R32_UINT, ERDGUnorderedAccessViewFlags::SkipBarrier);
 		if (Cached)
 		{
 			*Cached = Private::FInstancesInViewUAV{ .Buffer = Feedback->GetReference(), .UAV = UAV };
@@ -2305,8 +2305,8 @@ FRDGBufferUAVRef UE::InstanceLODOverrides::GetInstancesInViewUAV(FRDGBuilder& Gr
 		return Discarded->UAV;
 	}
 
-	FRDGBufferRef Buffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("InstanceLODOverrides.InstancesInViewDiscarded"));
-	FRDGBufferUAVRef UAV = GraphBuilder.CreateUAV(Buffer, ERDGUnorderedAccessViewFlags::SkipBarrier);
+	FRDGBufferRef Buffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1), TEXT("InstanceLODOverrides.InstancesInViewDiscarded"));
+	FRDGBufferUAVRef UAV = GraphBuilder.CreateUAV(Buffer, PF_R32_UINT, ERDGUnorderedAccessViewFlags::SkipBarrier);
 	GraphBuilder.Blackboard.Create<Private::FDiscardedInstancesInView>(Private::FDiscardedInstancesInView{ .UAV = UAV });
 	return UAV;
 }
