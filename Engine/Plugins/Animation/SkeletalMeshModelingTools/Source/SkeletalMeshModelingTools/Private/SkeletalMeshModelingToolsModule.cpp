@@ -6,6 +6,7 @@
 #include "SkeletalMeshModelingToolsEditorMode.h"
 #include "SkeletalMeshModelingToolsMeshConverter.h"
 #include "SkeletalMeshModelingToolsStyle.h"
+#include "SkeletalMeshModelingToolsViewportToolbarExtension.h"
 
 #include "ContentBrowserMenuContexts.h"
 #include "EditorModeManager.h"
@@ -78,6 +79,7 @@ void FSkeletalMeshModelingToolsModule::ShutdownModule()
 	}
 
 	UToolMenus::UnregisterOwner(this);
+	UE::SkeletalMeshModelingTools::RemoveSkeletalMeshEditorViewportToolbarExtensions();
 
 	FSkeletalMeshModelingToolsCommands::Unregister();
 	FSkeletalMeshModelingToolsStyle::Unregister();

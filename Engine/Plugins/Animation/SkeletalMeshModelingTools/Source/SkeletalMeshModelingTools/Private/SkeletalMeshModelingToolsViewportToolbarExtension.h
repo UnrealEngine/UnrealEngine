@@ -9,9 +9,14 @@ class FUICommandList;
 
 namespace UE::SkeletalMeshModelingTools
 {
-	void ExtendSkeletalMeshEditorViewportToolbar(
-		USkeletalMeshModelingToolsEditorMode& EdMode,
-		const TSharedRef<FUICommandList>& CommandList);
+	/**
+	 * Extends the Persona viewport toolbar, which is shared by all skeletal mesh editors. Each toolbar instance binds
+	 * to the editing tools mode of the editor that owns it, so this is safe to call again whenever a mode is entered.
+	 */
+	void ExtendSkeletalMeshEditorViewportToolbar();
+
+	/** Rebuilds the viewport toolbars so they pick up editing tools modes that were entered or exited */
+	void RefreshSkeletalMeshEditorViewportToolbar();
 
 	void RemoveSkeletalMeshEditorViewportToolbarExtensions();
 }

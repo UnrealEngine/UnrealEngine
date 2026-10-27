@@ -436,13 +436,7 @@ void USkeletalMeshModelingToolsEditorMode::Enter()
 
 	InitializeGeometrySelectionSystems();
 	
-	ExtendSkeletalMeshEditorViewportToolbar(*this, Toolkit->GetToolkitCommands());
-
-	const TWeakPtr<FModeToolkit> WeakToolkit = GetToolkit();
-	if (WeakToolkit.IsValid())
-	{
-		ExtendSkeletalMeshEditorViewportToolbar(*this, WeakToolkit.Pin()->GetToolkitCommands());
-	}
+	ExtendSkeletalMeshEditorViewportToolbar();
 
 	if (UModeManagerInteractiveToolsContext* const ModeManagerInteractiveToolsContext = GetModeManager()->GetInteractiveToolsContext())
 	{
@@ -813,7 +807,8 @@ void USkeletalMeshModelingToolsEditorMode::Exit()
 		ModeManagerInteractiveToolsContext->PostBuildViewportInteractions().RemoveAll(this);
 	}
 	
-	RemoveSkeletalMeshEditorViewportToolbarExtensions();
+	// The toolbar extension is shared with other skeletal mesh editors, so rebuild rather than unregister it
+	RefreshSkeletalMeshEditorViewportToolbar();
 
 
 	SelectionTransformTweaker->Shutdown();
