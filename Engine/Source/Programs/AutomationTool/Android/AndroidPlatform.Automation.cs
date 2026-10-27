@@ -2798,10 +2798,57 @@ public class AndroidPlatform : Platform
 		return File.Exists(Path.Combine(Path.GetDirectoryName(FinalSOName)!, "Push_" + Path.GetFileNameWithoutExtension(FinalSOName) + "_so.bat"));
 	}
 
+	private static bool ReceiptForcesPackageDataInsideApk(DeploymentContext SC)
+	{
+		return SC.StageTargets.Any(Target => Target.Receipt != null && Target.Receipt.HasValueForAdditionalProperty("ForcePackageDataInsideApk", "true"));
+	}
+
+	private static bool ApkPackagesDataInside(string ApkName)
+	{
+		if (!File.Exists(ApkName))
+		{
+			return false;
+		}
+		try
+		{
+			using (System.IO.Compression.ZipArchive Apk = System.IO.Compression.ZipFile.OpenRead(ApkName))
+			{
+				return Apk.GetEntry("assets/main.obb.png") != null;
+			}
+		}
+		catch (Exception Ex)
+		{
+			Logger.LogWarning("Could not inspect {ApkName} for embedded data ({Message})", ApkName, Ex.Message);
+			return false;
+		}
+	}
+
+	/// <summary>
+	/// A deploy-only run (-skipstage -deploy) normally repackages the APK with the UAT cook flavor, which would drop the data a
+	/// Build.bat/IDE build embedded on request of its receipt. When that receipt property is set, nothing was staged in this run
+	/// and the APK on disk already carries data, deploy it as-is (like -prebuilt). Otherwise the normal path runs; a warning
+	/// flags the receipt/APK mismatch so projects can act on it.
+	/// </summary>
+	private bool ShouldDeployUbtPackagedApk(ProjectParams Params, DeploymentContext SC, bool bReceiptForcesPackageData, string ApkName)
+	{
+		if (!bReceiptForcesPackageData || !Params.SkipStage || Params.Prebuilt)
+		{
+			return false;
+		}
+		if (ApkPackagesDataInside(ApkName))
+		{
+			Logger.LogInformation("Receipt property ForcePackageDataInsideApk=true and nothing was staged in this run: deploying {ApkName} as packaged by UnrealBuildTool (data inside)", ApkName);
+			return true;
+		}
+		Logger.LogWarning("Receipt property ForcePackageDataInsideApk=true but {ApkName} does not carry data inside (was it built with a deploy step?); repackaging normally.", ApkName);
+		return false;
+	}
+
 	private void DeployAndroidFileServer(ProjectParams Params, DeploymentContext SC, string AFSToken)
 	{
 		ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(Params.RawProjectPath), UnrealTargetPlatform.Android);
 		Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bEnableMaliPerfCounters", out bool bDisablePerfHarden);
+		bool bReceiptForcesPackageData = ReceiptForcesPackageDataInsideApk(SC);
 		IAndroidDeploy Deploy = AndroidExports.CreateDeploymentHandler(Params.RawProjectPath, Params.ForcePackageData);
 		bool bDontBundleLibrariesInAPK = Deploy.GetDontBundleLibrariesInAPK(SC.StageTargets[0].Receipt.Configuration, SC.Archive, true);
 
@@ -2821,8 +2868,8 @@ public class AndroidPlatform : Platform
 			string ApkName = GetFinalApkName(Params, SC.StageExecutables[0], true, DeviceArchitecture);
 			string FinalSOName = GetSOName(Params, SC.StageExecutables[0], DeviceArchitecture);
 
-			// make sure APK is up to date (this is fast if so)
-			if (!Params.Prebuilt && !Deploy.FromMSBuild)
+			// make sure APK is up to date (this is fast if so), unless UBT already packaged it with data inside for this deploy
+			if (!Params.Prebuilt && !Deploy.FromMSBuild && !ShouldDeployUbtPackagedApk(Params, SC, bReceiptForcesPackageData, ApkName))
 			{
 				string CookFlavor = SC.FinalCookPlatform.IndexOf("_") > 0 ? SC.FinalCookPlatform.Substring(SC.FinalCookPlatform.IndexOf("_")) : "";
 				string SOName = GetSONameWithoutArchitecture(Params, SC.StageExecutables[0]);
@@ -3359,6 +3406,7 @@ public class AndroidPlatform : Platform
     {
 		ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(Params.RawProjectPath), UnrealTargetPlatform.Android);
 		Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bEnableMaliPerfCounters", out bool bDisablePerfHarden);
+		bool bReceiptForcesPackageData = ReceiptForcesPackageDataInsideApk(SC);
 		IAndroidDeploy Deploy = AndroidExports.CreateDeploymentHandler(Params.RawProjectPath, Params.ForcePackageData);
 		bool bDontBundleLibrariesInAPK = Deploy.GetDontBundleLibrariesInAPK(SC.StageTargets[0].Receipt.Configuration, SC.Archive, true);
 		int AllowOverflowOBBLimit = AllowOverflowOBBFiles(SC);
@@ -3369,8 +3417,8 @@ public class AndroidPlatform : Platform
             string ApkName = GetFinalApkName(Params, SC.StageExecutables[0], true, DeviceArchitecture);
             string FinalSOName = GetSOName(Params, SC.StageExecutables[0], DeviceArchitecture);
 
-            // make sure APK is up to date (this is fast if so)
-            if (!Params.Prebuilt && !Deploy.FromMSBuild)
+            // make sure APK is up to date (this is fast if so), unless UBT already packaged it with data inside for this deploy
+            if (!Params.Prebuilt && !Deploy.FromMSBuild && !ShouldDeployUbtPackagedApk(Params, SC, bReceiptForcesPackageData, ApkName))
             {
                 string CookFlavor = SC.FinalCookPlatform.IndexOf("_") > 0 ? SC.FinalCookPlatform.Substring(SC.FinalCookPlatform.IndexOf("_")) : "";
 				string SOName = GetSONameWithoutArchitecture(Params, SC.StageExecutables[0]);

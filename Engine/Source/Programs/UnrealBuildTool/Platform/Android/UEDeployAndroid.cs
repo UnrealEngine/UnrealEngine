@@ -6271,6 +6271,11 @@ popd
 
 			bool shouldCompileAsDll = receipt.HasValueForAdditionalProperty("CompileAsDll", "true");
 
+			if (receipt.HasValueForAdditionalProperty("ForcePackageDataInsideApk", "true"))
+			{
+				Logger.LogInformation("Receipt property ForcePackageDataInsideApk=true: packaging data inside the APK");
+				PackageDataInsideApk = true;
+			}
 			SavePackageInfo(targetName, projectDirectory.FullName, receipt.TargetType, shouldCompileAsDll);
 
 			// Get the output paths
