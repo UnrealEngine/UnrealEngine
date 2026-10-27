@@ -20,6 +20,7 @@
 #include "MVVMViewBlueprintCompiler.h"
 #include "MVVMWidgetBlueprintDiff.h"
 #include "ScopedTransaction.h"
+#include "Types/MVVMFieldVariant.h"
 #include "View/MVVMViewClass.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MVVMWidgetBlueprintExtension_View)
@@ -280,6 +281,88 @@ void UMVVMWidgetBlueprintExtension_View::HandleBeginCompilation(FWidgetBlueprint
 			AvailableViewModel.InstancedViewModel->GenerateClass(false);
 		}
 	}
+
+#if WITH_EDITORONLY_DATA
+	UWidgetBlueprint* WidgetBlueprint = GetWidgetBlueprint();
+	// Members of the widget itself need a scope to resolve. The skeleton class is not built yet on the first compile after load.
+	const UClass* PathScope = WidgetBlueprint ? (WidgetBlueprint->SkeletonGeneratedClass ? WidgetBlueprint->SkeletonGeneratedClass.Get() : WidgetBlueprint->GeneratedClass.Get()) : nullptr;
+	if (WidgetBlueprint && BlueprintView && PathScope)
+	{
+		// Generated binding, event and condition code reads properties from every class along a path.
+		// Register those Blueprints so recompiling one of them also recompiles this widget.
+		auto AddPathDependencies = [WidgetBlueprint, PathScope](const FMVVMBlueprintPropertyPath& Path)
+		{
+			for (const UE::MVVM::FMVVMConstFieldVariant& Field : Path.GetFields(PathScope))
+			{
+				const UClass* OwnerClass = Cast<UClass>(Field.GetOwner());
+				UBlueprint* OwnerBlueprint = Cast<UBlueprint>(OwnerClass ? OwnerClass->ClassGeneratedBy : nullptr);
+				if (OwnerBlueprint && OwnerBlueprint != WidgetBlueprint)
+				{
+					OwnerBlueprint->CachedDependents.Add(WidgetBlueprint);
+					WidgetBlueprint->CachedDependencies.Add(OwnerBlueprint);
+				}
+			}
+		};
+
+		auto AddPinDependencies = [&AddPathDependencies](TArrayView<const FMVVMBlueprintPin> Pins)
+		{
+			for (const FMVVMBlueprintPin& Pin : Pins)
+			{
+				AddPathDependencies(Pin.GetPath());
+			}
+		};
+
+		// A conversion function stored in another Blueprint, such as a function library, is called by pointer.
+		// Register its owner so recompiling it also recompiles this widget.
+		auto AddConversionFunctionDependency = [WidgetBlueprint](const UMVVMBlueprintViewConversionFunction* Conversion)
+		{
+			const UFunction* Function = Conversion ? Conversion->GetConversionFunction().GetFunction(WidgetBlueprint) : nullptr;
+			const UClass* OwnerClass = Function ? Function->GetOwnerClass() : nullptr;
+			UBlueprint* OwnerBlueprint = Cast<UBlueprint>(OwnerClass ? OwnerClass->ClassGeneratedBy : nullptr);
+			if (OwnerBlueprint && OwnerBlueprint != WidgetBlueprint)
+			{
+				OwnerBlueprint->CachedDependents.Add(WidgetBlueprint);
+				WidgetBlueprint->CachedDependencies.Add(OwnerBlueprint);
+			}
+		};
+
+		for (const FMVVMBlueprintViewBinding& Binding : BlueprintView->GetBindings())
+		{
+			AddPathDependencies(Binding.SourcePath);
+			AddPathDependencies(Binding.DestinationPath);
+			if (const UMVVMBlueprintViewConversionFunction* Conversion = Binding.Conversion.SourceToDestinationConversion)
+			{
+				AddConversionFunctionDependency(Conversion);
+				AddPinDependencies(Conversion->GetPins());
+			}
+			if (const UMVVMBlueprintViewConversionFunction* Conversion = Binding.Conversion.DestinationToSourceConversion)
+			{
+				AddConversionFunctionDependency(Conversion);
+				AddPinDependencies(Conversion->GetPins());
+			}
+		}
+
+		for (const UMVVMBlueprintViewEvent* ViewEvent : BlueprintView->GetEvents())
+		{
+			if (ViewEvent)
+			{
+				AddPathDependencies(ViewEvent->GetEventPath());
+				AddPathDependencies(ViewEvent->GetDestinationPath());
+				AddPinDependencies(ViewEvent->GetPins());
+			}
+		}
+
+		for (const UMVVMBlueprintViewCondition* ViewCondition : BlueprintView->GetConditions())
+		{
+			if (ViewCondition)
+			{
+				AddPathDependencies(ViewCondition->GetConditionPath());
+				AddPathDependencies(ViewCondition->GetDestinationPath());
+				AddPinDependencies(ViewCondition->GetPins());
+			}
+		}
+	}
+#endif // WITH_EDITORONLY_DATA
 
 	CurrentCompilerContext.Reset();
 	GeneratedFunctions.Reset();
