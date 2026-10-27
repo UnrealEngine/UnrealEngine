@@ -456,9 +456,29 @@ void UNiagaraNodeFunctionCall::AllocateDefaultPins()
 	}
 	else
 	{
-		if (Signature.bRequiresExecPin)
+		// A module derives its pins from the called graph, so a missing script leaves Signature empty and the parameter map pins below would not be recreated.
+		// They are structural rather than script derived: dropping them unthreads the node from the stack chain, and recreating them under a different name would leave the originals orphaned,
+		// which UNiagaraNode::PinConnectionListChanged then deletes on the next disconnect. Reuse the old names so they match.
+		auto FindOldParameterMapPin = [this, Schema](EEdGraphPinDirection Direction) -> const UEdGraphPin*
 		{
-			UEdGraphPin* NewPin = CreatePin(EGPD_Input, Schema->TypeDefinitionToPinType(FNiagaraTypeDefinition::GetParameterMapDef()), TEXT(""));
+			const UEdGraphPin* const* FoundPin = GetPinsBeingReallocated().FindByPredicate(
+				[Schema, Direction](const UEdGraphPin* OldPin)
+				{
+					return OldPin != nullptr && OldPin->Direction == Direction && Schema->PinToTypeDefinition(OldPin) == FNiagaraTypeDefinition::GetParameterMapDef();
+				}
+			);
+			return FoundPin != nullptr ? *FoundPin : nullptr;
+		};
+		// Signature backed nodes such as Custom Hlsl already carry their parameter map pin in Signature, so recreating it
+		// here as well would leave them with two.
+		auto IsParameterMapVariable = [](const FNiagaraVariableBase& Variable) { return Variable.GetType() == FNiagaraTypeDefinition::GetParameterMapDef(); };
+		const UEdGraphPin* OldParameterMapInputPin = Signature.Inputs.ContainsByPredicate(IsParameterMapVariable) ? nullptr : FindOldParameterMapPin(EGPD_Input);
+		const UEdGraphPin* OldParameterMapOutputPin = Signature.Outputs.ContainsByPredicate(IsParameterMapVariable) ? nullptr : FindOldParameterMapPin(EGPD_Output);
+
+		if (Signature.bRequiresExecPin || OldParameterMapInputPin != nullptr)
+		{
+			const FName PinName = OldParameterMapInputPin != nullptr ? OldParameterMapInputPin->PinName : FName(TEXT(""));
+			UEdGraphPin* NewPin = CreatePin(EGPD_Input, Schema->TypeDefinitionToPinType(FNiagaraTypeDefinition::GetParameterMapDef()), PinName);
 			NewPin->bDefaultValueIsIgnored = true;
 		}
 		
@@ -475,9 +495,10 @@ void UNiagaraNodeFunctionCall::AllocateDefaultPins()
 			}
 		}
 
-		if (Signature.bRequiresExecPin)
+		if (Signature.bRequiresExecPin || OldParameterMapOutputPin != nullptr)
 		{
-			UEdGraphPin* NewPin = CreatePin(EGPD_Output, Schema->TypeDefinitionToPinType(FNiagaraTypeDefinition::GetParameterMapDef()), TEXT(""));
+			const FName PinName = OldParameterMapOutputPin != nullptr ? OldParameterMapOutputPin->PinName : FName(TEXT(""));
+			UEdGraphPin* NewPin = CreatePin(EGPD_Output, Schema->TypeDefinitionToPinType(FNiagaraTypeDefinition::GetParameterMapDef()), PinName);
 			NewPin->bDefaultValueIsIgnored = true;
 		}
 

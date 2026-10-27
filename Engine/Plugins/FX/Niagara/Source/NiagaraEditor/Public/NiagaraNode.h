@@ -314,6 +314,9 @@ protected:
 
 	TArray<FGuid> PinsGuidsWithRenamePending;
 
+protected:
+	TConstArrayView<UEdGraphPin*> GetPinsBeingReallocated() const { return PinsBeingReallocated; }
+
 private:
 	/** Returns the PinId for NewPin, owned by this node; see CreatePin. It also differs from the ids of PinsBeingReallocated. */
 	FGuid MakeCreatedPinId(const UEdGraphPin& NewPin) const;

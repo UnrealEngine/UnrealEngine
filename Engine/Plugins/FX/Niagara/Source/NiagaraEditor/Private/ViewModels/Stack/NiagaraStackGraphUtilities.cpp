@@ -3119,6 +3119,11 @@ void FNiagaraStackGraphUtilities::MoveModule(UNiagaraScript& SourceScript, UNiag
 	TArray<FStackNodeGroup> SourceGroups;
 	GetStackNodeGroups(ModuleToMove, SourceGroups);
 	int32 SourceGroupIndex = SourceGroups.IndexOfByPredicate([&ModuleToMove](const FStackNodeGroup& SourceGroup) { return SourceGroup.EndNode == &ModuleToMove; });
+	if (!ensureMsgf(SourceGroups.IsValidIndex(SourceGroupIndex) && SourceGroupIndex > 0 && SourceGroupIndex < SourceGroups.Num() - 1, TEXT("Can not move %s, its stack graph is malformed"), *ModuleToMove.GetPathName()))
+	{
+		return;
+	}
+
 	TArray<UNiagaraNode*> SourceGroupNodes;
 	SourceGroups[SourceGroupIndex].GetAllNodesInGroup(SourceGroupNodes);
 
@@ -3165,6 +3170,21 @@ void FNiagaraStackGraphUtilities::MoveModule(UNiagaraScript& SourceScript, UNiag
 				}
 			}
 		}
+	}
+
+	// Gathered before the copy below, which imports nodes into the target graph: bailing after that would strand them
+	// there unconnected. The import does not join the parameter map chain until ConnectStackNodeGroup, so gathering
+	// here yields the same groups it would afterwards.
+	TArray<FStackNodeGroup> TargetGroups;
+	GetStackNodeGroups(*TargetOutputNode, TargetGroups);
+
+	// The first group is the output node, so to get the group index from module index we need to add 1, but
+	// if a valid index wasn't supplied, than we insert at the end.
+	int32 TargetGroupIndex = TargetModuleIndex != INDEX_NONE ? TargetModuleIndex + 1 : TargetGroups.Num() - 1;
+
+	if (!ensureMsgf(TargetGroups.IsValidIndex(TargetGroupIndex) && TargetGroupIndex > 0, TEXT("Can not move %s, the target stack graph is malformed"), *ModuleToMove.GetPathName()))
+	{
+		return;
 	}
 
 	FStackNodeGroup TargetGroup;
@@ -3253,13 +3273,6 @@ void FNiagaraStackGraphUtilities::MoveModule(UNiagaraScript& SourceScript, UNiag
 
 		FNiagaraEditorUtilities::FixUpPastedNodes(TargetGraph, CopiedNodesSet);
 	}
-
-	TArray<FStackNodeGroup> TargetGroups;
-	GetStackNodeGroups(*TargetOutputNode, TargetGroups);
-
-	// The first group is the output node, so to get the group index from module index we need to add 1, but 
-	// if a valid index wasn't supplied, than we insert at the end.
-	int32 TargetGroupIndex = TargetModuleIndex != INDEX_NONE ? TargetModuleIndex + 1 : TargetGroups.Num() - 1;
 
 	// If we're not forcing a copy of the moved module, remove the source module group from it's stack.
 	if (bForceCopy == false)
