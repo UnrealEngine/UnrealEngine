@@ -707,6 +707,7 @@ FCounterAtomicInt		GHttpThroughputTimeMs(TEXT("Iax/HttpThroughputTimeMs"), Trace
 // Highest throughput since the last analytics report, bytes per second. Reset when reported.
 int64					GHttpThroughputRatePeakBPS = 0;
 double					GHttpActiveRatePeakBPS = 0.0;
+double					GHttpActiveRateMBps = 0.0;
 UE_IAX_COUNTER(HttpGetCount, FCounterInt);
 UE_IAX_COUNTER(HttpErrorCount, FCounterInt);
 UE_IAX_COUNTER(HttpDecodeErrorCount, FCounterAtomicInt);
@@ -789,6 +790,7 @@ CSV_DEFINE_STAT(Iax, HttpGetBytes);
 CSV_DEFINE_STAT(Iax, HttpRetryCount);
 CSV_DEFINE_STAT(Iax, HttpErrorCount);
 CSV_DEFINE_STAT(Iax, HttpDurationAvgMs);
+CSV_DEFINE_STAT(Iax, HttpActiveRateMBps);
 
 CSV_DEFINE_STAT(Iax, InstallerInstallCount);
 CSV_DEFINE_STAT(Iax, InstallerInflightCount);
@@ -1109,6 +1111,7 @@ void FOnDemandIoBackendStats::UpdateCSVValues()
 	CSV_CUSTOM_STAT_DEFINED(DiskWriteRateMBps, GCacheWriteRate.Get(), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT_DEFINED(HttpGetBytes, CSV_TRACK_COUNTER_DELTA_INT(HttpCounters.GetBytes), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT_DEFINED(HttpDurationAvgMs, int32(HttpCounters.DurationAvgMs.Get()), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT_DEFINED(HttpActiveRateMBps, GHttpActiveRateMBps, ECsvCustomStatOp::Set);
 
 	// Diagnostic gated behind iax.CsvStats.Verbose
 	if (!GIaxCsvStatsVerbose)
@@ -1220,11 +1223,10 @@ void FOnDemandIoBackendStats::UpdatePerFrameStats()
 	GInstallerUnfulfilledRequests30s.Submit(InstallerCounters.InflightCount.Get());
 
 	UpdateHttpThroughputStats();
-	UpdateHttpActivePeak();
+	UpdateHttpActiveStats();
 }
 
-/** Raises the peak throughput if an active period completed since the last call and was faster than any before it. */
-void FOnDemandIoBackendStats::UpdateHttpActivePeak()
+void FOnDemandIoBackendStats::UpdateHttpActiveStats()
 {
 	IOnDemandIoStore* Store = TryGetOnDemandIoStore();
 	if (Store == nullptr)
@@ -1232,13 +1234,30 @@ void FOnDemandIoBackendStats::UpdateHttpActivePeak()
 		return;
 	}
 
+	// The amount of active time each current throughput value is measured over
+	constexpr uint32 HttpActiveRateWindowMs = 1000;
+
 	static FOnDemandHttpStats Stats;
 	static uint32 LastPeriodCount = 0;
+	static uint32 WindowStartKiB = 0;
+	static uint32 WindowStartMs = 0;
 
 	Store->GetHttpStats(Stats);
 
 	FOnDemandHttpActiveStats Active;
 	Stats.GetActiveStats(Active);
+
+	// Only active time counts towards the window so a long period of no requests does not dilute the rate
+	const uint32 TotalRecvKiB = Stats.GetTotalRecvKiB();
+	const uint32 WindowMs = Active.ActiveMs - WindowStartMs;
+	if (WindowMs >= HttpActiveRateWindowMs)
+	{
+		const uint32 WindowKiB = TotalRecvKiB - WindowStartKiB;
+		GHttpActiveRateMBps = (static_cast<double>(WindowKiB) / 1024.0) / (static_cast<double>(WindowMs) / 1000.0);
+
+		WindowStartKiB = TotalRecvKiB;
+		WindowStartMs = Active.ActiveMs;
+	}
 
 	// The http client only keeps the most recent period. Two completing within one frame are both too short to be the peak.
 	if (Active.PeriodCount == LastPeriodCount || Active.LastPeriodMs == 0)
