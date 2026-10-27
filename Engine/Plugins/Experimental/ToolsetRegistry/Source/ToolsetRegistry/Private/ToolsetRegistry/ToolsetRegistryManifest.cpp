@@ -3,7 +3,6 @@
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
 
 #include "Interfaces/IPluginManager.h"
-#include "Misc/PackageName.h"
 #include "UObject/Class.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
@@ -57,20 +56,6 @@ namespace UE::ToolsetRegistry
 		const FToolsetToolManifestEntry* Tool = Entry->Tools.Find(OwningFunction->GetFName());
 		check(Tool);
 		return Tool->NullableParams.Contains(ParamName);
-	}
-
-	FName GetOwningPluginName(const UPackage* Package)
-	{
-		if (!Package)
-		{
-			return NAME_None;
-		}
-		const FString MountPoint = FPackageName::GetPackageMountPoint(Package->GetName()).ToString();
-		if (MountPoint.IsEmpty() || !IPluginManager::Get().FindPlugin(MountPoint).IsValid())
-		{
-			return NAME_None;
-		}
-		return FName(*MountPoint);
 	}
 
 	FName GetOwningPluginNameForClass(TNotNull<const UClass*> ToolsetClass)

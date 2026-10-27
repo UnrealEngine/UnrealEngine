@@ -93,8 +93,6 @@ namespace UE::ToolsetRegistry
 	/// Returns whether ParamName on OwningFunction is allowed to receive null at dispatch.
 	bool IsBakedParamNullable(const UFunction* OwningFunction, FName ParamName);
 
-	TOOLSETREGISTRY_API FName GetOwningPluginName(const UPackage* Package);
-
 	/// Returns the enabled-plugin name that owns ToolsetClass's /Script/ module, or NAME_None
 	/// if the class is not in a /Script/ package or no enabled plugin owns the module.
 	FName GetOwningPluginNameForClass(TNotNull<const UClass*> ToolsetClass);

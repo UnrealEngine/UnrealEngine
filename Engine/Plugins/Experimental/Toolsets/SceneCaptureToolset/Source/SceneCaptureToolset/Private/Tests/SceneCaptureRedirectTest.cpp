@@ -34,10 +34,6 @@ bool FSceneCaptureLegacyTypePathsTest::RunTest(const FString& Parameters)
 	TestRedirect(TEXT("/Script/CaptureToolset.ECaptureModeGroup"), StaticEnum<ESceneCaptureModeGroup>());
 	TestRedirect(TEXT("/Script/CaptureToolset.ECaptureViewSource"), StaticEnum<ESceneCaptureViewSource>());
 	TestRedirect(TEXT("/Script/CaptureToolset.ECapturePath"), StaticEnum<ESceneCapturePath>());
-	FSoftObjectPath Seed(TEXT("/CaptureToolset/ToolsetManifestSeed.ToolsetManifestSeed"));
-	TestTrue(TEXT("ManifestSeed_RedirectConfigured"), Seed.FixupCoreRedirects());
-	TestEqual(TEXT("ManifestSeed_RenamedPackage"), Seed.GetLongPackageName(), FString(TEXT("/SceneCaptureToolset/ToolsetManifestSeed")));
-	TestNotNull(TEXT("ManifestSeed_Loads"), Seed.TryLoad());
 	return true;
 }
 

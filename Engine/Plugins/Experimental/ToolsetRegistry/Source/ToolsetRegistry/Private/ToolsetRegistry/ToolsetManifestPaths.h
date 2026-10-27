@@ -7,17 +7,12 @@
 
 namespace UE::ToolsetRegistry
 {
-	inline constexpr const TCHAR* SeedAssetName = TEXT("ToolsetManifestSeed");
+	inline constexpr const TCHAR* SeedPackageName = TEXT("/ToolsetRegistry/ToolsetManifestSeed");
 	inline constexpr const TCHAR* GeneratedManifestName = TEXT("ToolsetManifest");
-
-	inline FString GetSeedPackageName(FName PluginName)
-	{
-		return FString::Printf(TEXT("/%s/%s"), *PluginName.ToString(), SeedAssetName);
-	}
 
 	inline FString GetCookedManifestObjectPath(FName PluginName)
 	{
 		return FString::Printf(TEXT("%s/_Generated_/%s.%s"),
-			*GetSeedPackageName(PluginName), GeneratedManifestName, GeneratedManifestName);
+			SeedPackageName, *PluginName.ToString(), GeneratedManifestName);
 	}
 }
