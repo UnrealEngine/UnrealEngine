@@ -18,6 +18,7 @@
 #include "Misc/PathViews.h"
 #include "Settings/ProjectPackagingSettings.h"
 #include "UObject/ICookInfo.h"
+#include "UObject/Package.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogZenFileSystemManifest, Display, All);
 
@@ -326,6 +327,31 @@ void FZenFileSystemManifest::AddFilesFromCookedDirectories(UE::ZenFileSystemMani
 		true, &CookedMetadataFilter);
 }
 
+namespace UE::ZenFileSystemManifest
+{
+	/**
+	 * Packaging settings loaded from the target platform's config rather than taken from the host's CDO. Only the directory
+	 * arrays the manifest reads are loaded; they start empty, so a key the target does not set leaves no host entries behind.
+	 */
+	static UProjectPackagingSettings* LoadTargetPackagingSettings(const ITargetPlatform& TargetPlatform)
+	{
+		UProjectPackagingSettings* Settings = NewObject<UProjectPackagingSettings>(GetTransientPackage());
+		Settings->DirectoriesToAlwaysStageAsUFS.Empty();
+		Settings->DirectoriesToAlwaysStageAsUFSServer.Empty();
+
+		for (const FName PropertyName : { GET_MEMBER_NAME_CHECKED(UProjectPackagingSettings, DirectoriesToAlwaysStageAsUFS),
+			GET_MEMBER_NAME_CHECKED(UProjectPackagingSettings, DirectoriesToAlwaysStageAsUFSServer) })
+		{
+			UObject::FLoadConfigParams Params;
+			Params.ConfigSystem = TargetPlatform.GetConfigSystem();
+			Params.PropertyToLoad = UProjectPackagingSettings::StaticClass()->FindPropertyByName(PropertyName);
+			check(Params.PropertyToLoad);
+			Settings->LoadConfig(Params);
+		}
+		return Settings;
+	}
+}
+
 int32 FZenFileSystemManifest::Generate(const FString& MetadataDirectoryPath,
 	const TOptional<ICookedPackageWriter::FReferencedPluginsInfo>& ReferencedPlugins)
 {
@@ -333,7 +359,6 @@ int32 FZenFileSystemManifest::Generate(const FString& MetadataDirectoryPath,
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(GenerateStorageServerFileSystemManifest);
 
-	const UProjectPackagingSettings* const PackagingSettings = GetDefault<UProjectPackagingSettings>();
 	const int32 PreviousEntryCount = NumEntries();
 
 	FManifestGenerator Generator(*this, ReferencedPlugins, CookArtifactReader);
@@ -492,6 +517,7 @@ int32 FZenFileSystemManifest::Generate(const FString& MetadataDirectoryPath,
 
 	if (Generator.IsIncludeProject())
 	{
+		const UProjectPackagingSettings* const PackagingSettings = UE::ZenFileSystemManifest::LoadTargetPackagingSettings(TargetPlatform);
 		for (const FDirectoryPath& AdditionalFolderToStage : PackagingSettings->DirectoriesToAlwaysStageAsUFS)
 		{
 			Generator.TryAddFilesFromFlexDirectory(AdditionalFolderToStage.Path, true, &ContentFilter);
