@@ -342,7 +342,7 @@ struct FControlRigSpaceKey
 };
 
 /** A control's rotation order in its Control Rig track: an explicit override, else the order the rig asset authors. */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, meta = (ScriptName = "ControlRigRotationOrderInfo"))
 struct FControlRigRotationOrder
 {
 	GENERATED_BODY()

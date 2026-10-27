@@ -511,6 +511,10 @@ bool FControlRigEditorSequencerTweenValuesTest::RunTest(const FString& Parameter
 			}
 			int32 Index = INDEX_NONE;
 			FMovieSceneFloatChannel* Channel = GetXChannel(Fixture, Index);
+			if (!TestNotNull(*FString::Printf(TEXT("%s has a location X channel"), *Label), Channel))
+			{
+				continue;
+			}
 			TArray<double> SelectedBefore;
 			for (const int32 KeyFrame : InSelection.KeyFrames)
 			{
@@ -522,7 +526,7 @@ bool FControlRigEditorSequencerTweenValuesTest::RunTest(const FString& Parameter
 				}
 			}
 
-			if (InSelection.KeyFrames.IsEmpty() && Channel)
+			if (InSelection.KeyFrames.IsEmpty())
 			{
 				float PlayheadValue = 0.0f;
 				Channel->Evaluate(FFrameTime(ToTick(Fixture, InPlayheadFrame)), PlayheadValue);
