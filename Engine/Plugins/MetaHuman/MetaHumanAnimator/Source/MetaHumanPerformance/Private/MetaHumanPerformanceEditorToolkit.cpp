@@ -1343,15 +1343,19 @@ void FMetaHumanPerformanceEditorToolkit::HandleVisualizeObjectChanged(UObject* I
 			// same position as the solver model would appear. Can only be approximate due to different
 			// geometry between solver model and visualization mesh. But this is enough to largely account
 			// for the any height difference between the two.
-			MeshPosition = UMetaHumanPerformance::GetSkelMeshReferenceBoneLocation(GetFaceSkeletalMeshComponent(), NoseBoneName);
-			
-			if (!SolverPosition.IsZero() && !MeshPosition.IsZero())
+			USkeletalMeshComponent* FaceSkeletalMeshComponent = GetFaceSkeletalMeshComponent();
+			if (FaceSkeletalMeshComponent)
 			{
-				VisualizationObjectOffset = SolverPosition - MeshPosition;
+				MeshPosition = UMetaHumanPerformance::GetSkelMeshReferenceBoneLocation(FaceSkeletalMeshComponent, NoseBoneName);
 
-				// Better results if you just account for height
-				VisualizationObjectOffset.X = 0;
-				VisualizationObjectOffset.Y = 0;
+				if (!SolverPosition.IsZero() && !MeshPosition.IsZero())
+				{
+					VisualizationObjectOffset = SolverPosition - MeshPosition;
+
+					// Better results if you just account for height
+					VisualizationObjectOffset.X = 0;
+					VisualizationObjectOffset.Y = 0;
+				}
 			}
 		}
 
@@ -1507,7 +1511,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleHeadMovementModeChanged(EPerforma
 
 		if (VisualizationObjectComponent)
 		{
-			if (InHeadMovementMode == EPerformanceHeadMovementMode::Disabled || ReferenceFrameTransform.Equals(FTransform::Identity))
+			if ((InHeadMovementMode == EPerformanceHeadMovementMode::Disabled || ReferenceFrameTransform.Equals(FTransform::Identity)) && GetFaceSkeletalMeshComponent())
 			{
 				// Default transform is used at height of nose tip bone
 				FName NoseBoneName = "FACIAL_C_12IPV_NoseTip2";
