@@ -494,7 +494,7 @@ void FMallocBinned2::OnMallocInitialized()
 	FCoreDelegates::GetLowLevelAllocatorMemoryTrimDelegate().AddLambda([this]()
 		{
 			UE::TUniqueLock Lock(ExternalAllocMutex);
-			CachedOSPageAllocator.FreeAll(&ExternalAllocMutex);
+			CachedOSPageAllocator.FreeAll();
 		}
 	);
 
@@ -527,7 +527,7 @@ void FMallocBinned2::OnPreFork()
 
 #if !UE_USE_VERYLARGEPAGEALLOCATOR
 	UE::TUniqueLock Lock(ExternalAllocMutex);
-	CachedOSPageAllocator.FreeAll(&ExternalAllocMutex);
+	CachedOSPageAllocator.FreeAll();
 #endif
 
 #endif // BINNED2_FORK_SUPPORT
@@ -740,14 +740,14 @@ void* FMallocBinned2::MallocExternalLarge(SIZE_T Size, uint32 Alignment)
 	{
 		NOALLOC_SCOPE_CYCLE_COUNTER(STAT_FMallocBinned2_MallocExternalLarge);
 
-		UE::TUniqueLock Lock(ExternalAllocMutex);
+		UE::TDynamicUniqueLock Lock(ExternalAllocMutex);
 
 		// Use OS for non-pooled allocations.
 		LogLargeAllocation(AlignedSize);
-		Result = CachedOSPageAllocator.Allocate(AlignedSize, 0, &ExternalAllocMutex);
+		Result = CachedOSPageAllocator.Allocate(AlignedSize, 0, &Lock);
 		if (!Result)
 		{
-			ExternalAllocMutex.Unlock();
+			Lock.Unlock();
 			OutOfMemory(AlignedSize);  // OutOfMemory is fatal and does not return
 		}
 
@@ -926,7 +926,7 @@ void FMallocBinned2::Free(void* Ptr)
 	}
 	else if (Ptr)
 	{
-		UE::TUniqueLock Lock(ExternalAllocMutex);
+		UE::TDynamicUniqueLock Lock(ExternalAllocMutex);
 		FPoolInfo* Pool = Internal::FindPoolInfo(*this, Ptr);
 		if (!Pool)
 		{
@@ -943,7 +943,7 @@ void FMallocBinned2::Free(void* Ptr)
 		checkf(PoolOSRequestedBytes <= PoolOsBytes, TEXT("FMallocBinned2::Free %d %d"), int32(PoolOSRequestedBytes), int32(PoolOsBytes));
 		Pool->SetCanary(FPoolInfo::ECanary::Unassigned, true, false);
 		// Free an OS allocation.
-		CachedOSPageAllocator.Free(Ptr, PoolOsBytes, &ExternalAllocMutex, FPerThreadFreeBlockLists::Get() != nullptr && GBinned2MoveOSFreesOffTimeCriticalThreads != 0);
+		CachedOSPageAllocator.Free(Ptr, PoolOsBytes, &Lock, FPerThreadFreeBlockLists::Get() != nullptr && GBinned2MoveOSFreesOffTimeCriticalThreads != 0);
 	}
 }
 
@@ -1037,7 +1037,7 @@ void FMallocBinned2::Trim(bool bTrimThreadCaches)
 #if !UE_USE_VERYLARGEPAGEALLOCATOR
 		UE::TUniqueLock Lock(ExternalAllocMutex);
 		// this cache is recycled anyway, if you need to trim it based on being OOM, it's already too late.
-		CachedOSPageAllocator.FreeAll(&ExternalAllocMutex);
+		CachedOSPageAllocator.FreeAll();
 #endif
 		//UE_LOGF(LogTemp, Display, "Trim CachedOSPageAllocator = %6.2fms", 1000.0f * float(FPlatformTime::Seconds() - StartTime));
 	}

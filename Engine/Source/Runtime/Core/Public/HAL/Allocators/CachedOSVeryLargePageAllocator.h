@@ -45,11 +45,11 @@ public:
 
 	~FCachedOSVeryLargePageAllocator() = default;
 
-	void* Allocate(SIZE_T Size, uint32 AllocationHint = 0, UE::FPlatformRecursiveMutex* Mutex = nullptr);
+	void* Allocate(SIZE_T Size, uint32 AllocationHint = 0, UE::TDynamicUniqueLock<UE::FPlatformRecursiveMutex>* CallerLock = nullptr);
 
-	void Free(void* Ptr, SIZE_T Size, UE::FPlatformRecursiveMutex* Mutex = nullptr, bool ThreadIsTimeCritical = false);
+	void Free(void* Ptr, SIZE_T Size, UE::TDynamicUniqueLock<UE::FPlatformRecursiveMutex>* CallerLock = nullptr, bool ThreadIsTimeCritical = false);
 
-	void FreeAll(UE::FPlatformRecursiveMutex* Mutex = nullptr);
+	void FreeAll();
 
 	// Refresh cached os allocator if needed. Will preallocate / reduce backstore if preallocation is enabled
 	void Refresh();
@@ -114,8 +114,8 @@ private:
 
 	void Init();
 	void ShrinkEmptyBackStore(int32 NewEmptyBackStoreSize, FMemory::AllocationHints AllocationHint);
-	FLargePage* GetOrAllocLargePage(uint32 AllocationHint, UE::FPlatformRecursiveMutex* Mutex);
-	FLargePage* AllocNewLargePage(uint32 AllocationHint, UE::FPlatformRecursiveMutex* Mutex, bool& bOutCommitFailure);
+	FLargePage* GetOrAllocLargePage(uint32 AllocationHint, UE::TDynamicUniqueLock<UE::FPlatformRecursiveMutex>* CallerLock);
+	FLargePage* AllocNewLargePage(uint32 AllocationHint, UE::TDynamicUniqueLock<UE::FPlatformRecursiveMutex>* CallerLock, bool& bOutCommitFailure);
 
 	bool bEnabled;
 	uintptr_t	AddressSpaceReserved;

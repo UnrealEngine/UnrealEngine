@@ -7,7 +7,7 @@
 #include "CoreGlobals.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "Misc/AssertionMacros.h"
-#include "Misc/ScopeLock.h"
+#include "Misc/ScopeExit.h"
 #include "Templates/AlignmentTemplates.h"
 #include "GenericPlatform/OSAllocationPool.h"
 
@@ -48,7 +48,7 @@ FPooledVirtualMemoryAllocator::FPooledVirtualMemoryAllocator()
 	}
 }
 
-void* FPooledVirtualMemoryAllocator::Allocate(SIZE_T Size, uint32 AllocationHint, UE::FPlatformRecursiveMutex* Mutex)
+void* FPooledVirtualMemoryAllocator::Allocate(SIZE_T Size, uint32 AllocationHint, UE::TDynamicUniqueLock<UE::FPlatformRecursiveMutex>* CallerLock)
 {
 	if (Size > Limits::MaxAllocationSizeToPool)
 	{
@@ -56,7 +56,8 @@ void* FPooledVirtualMemoryAllocator::Allocate(SIZE_T Size, uint32 AllocationHint
 		{
 			// do not report to LLM here, the platform functions will do that
 #if UE_ALLOW_OSMEMORYLOCKFREE
-			UE::TScopeUnlock ScopeUnlock(Mutex);
+			if (CallerLock) { CallerLock->Unlock(); }
+			ON_SCOPE_EXIT { if (CallerLock) { CallerLock->Lock(); } };
 #endif
 			return FPlatformMemory::BinnedAllocFromOS(Size);
 		}
@@ -117,7 +118,7 @@ void* FPooledVirtualMemoryAllocator::Allocate(SIZE_T Size, uint32 AllocationHint
 	}
 };
 
-void FPooledVirtualMemoryAllocator::Free(void* Ptr, SIZE_T Size, UE::FPlatformRecursiveMutex* Mutex, bool /*ThreadIsTimeCritical = false*/)
+void FPooledVirtualMemoryAllocator::Free(void* Ptr, SIZE_T Size, UE::TDynamicUniqueLock<UE::FPlatformRecursiveMutex>* CallerLock, bool /*ThreadIsTimeCritical = false*/)
 {
 	if (Size > Limits::MaxAllocationSizeToPool)
 	{
@@ -125,7 +126,8 @@ void FPooledVirtualMemoryAllocator::Free(void* Ptr, SIZE_T Size, UE::FPlatformRe
 		{
 			// do not report to LLM here, the platform functions will do that
 #if UE_ALLOW_OSMEMORYLOCKFREE
-			UE::TScopeUnlock ScopeUnlock(Mutex);
+			if (CallerLock) { CallerLock->Unlock(); }
+			ON_SCOPE_EXIT { if (CallerLock) { CallerLock->Lock(); } };
 #endif
 			FPlatformMemory::BinnedFreeToOS(Ptr, Size);
 		}
@@ -269,7 +271,7 @@ void FPooledVirtualMemoryAllocator::DestroyPool(FPoolDescriptorBase* Pool)
 	VMBlock.FreeVirtual();
 }
 
-void FPooledVirtualMemoryAllocator::FreeAll(UE::FPlatformRecursiveMutex* /*Mutex = nullptr*/)
+void FPooledVirtualMemoryAllocator::FreeAll()
 {
 	UE::TUniqueLock Lock(OsAllocatorCacheLock);
 	OsAllocatorCache.FreeAll();

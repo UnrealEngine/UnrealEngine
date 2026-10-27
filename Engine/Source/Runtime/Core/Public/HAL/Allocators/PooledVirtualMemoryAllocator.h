@@ -61,9 +61,9 @@ struct FPooledVirtualMemoryAllocator
 {
 	FPooledVirtualMemoryAllocator();
 
-	void* Allocate(SIZE_T Size, uint32 AllocationHint = 0, UE::FPlatformRecursiveMutex* Mutex = nullptr);
-	void Free(void* Ptr, SIZE_T Size, UE::FPlatformRecursiveMutex* Mutex = nullptr, bool ThreadIsTimeCritical = false);
-	void FreeAll(UE::FPlatformRecursiveMutex* Mutex = nullptr);
+	void* Allocate(SIZE_T Size, uint32 AllocationHint = 0, UE::TDynamicUniqueLock<UE::FPlatformRecursiveMutex>* CallerLock = nullptr);
+	void Free(void* Ptr, SIZE_T Size, UE::TDynamicUniqueLock<UE::FPlatformRecursiveMutex>* CallerLock = nullptr, bool ThreadIsTimeCritical = false);
+	void FreeAll();
 
 	/** A structure that describes a pool of a particular size */
 	struct FPoolDescriptorBase
