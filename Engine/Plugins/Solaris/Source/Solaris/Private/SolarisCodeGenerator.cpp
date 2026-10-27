@@ -1623,6 +1623,26 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitIdentifierData(const uLang::CExp
 		return EEmitResult::HasNoReturn;
 	}
 
+	if (Program->_Dialect == uLang::EVerseDialect::BPVerse)
+	{
+		// A value asset named in a content directory (`Cube` under `using { /Engine/BasicShapes }`) is the asset itself, a
+		// constant reference the saved bytecode imports. Its type `?t` is one object pointer, so the reference is the option.
+		if (UObject* Asset = Verse::ScriptReflection::FindReflectedObject(Expr->_DataDefinition))
+		{
+			if (!ResultDestination)
+			{
+				return EEmitResult::HasNoReturn;
+			}
+			if (ResultDestination != (FProperty*)EResultDestination::Stack)
+			{
+				EmitLetLocal(ResultDestination);
+			}
+			ScriptWriter << EX_ObjectConst;
+			ScriptWriter << Asset;
+			return EEmitResult::HasNoReturn;
+		}
+	}
+
 	if (Expr->_DataDefinition._EnclosingScope.GetLogicalScope().GetKind() == uLang::CScope::EKind::Module)
 	{
 		if (!ResultDestination)

@@ -22,6 +22,7 @@
 #include "StructUtils/UserDefinedStruct.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/Interface.h"
+#include "UObject/ObjectRedirector.h"
 #include "UObject/WeakObjectPtr.h"
 #include "VerseNameStorage.h"
 #include "VerseSoftReferenceStorage.h"
@@ -954,6 +955,8 @@ namespace Private
 	{
 		FCatalogues Catalogues; // What each module can declare, name collisions resolved.
 		UClass* GeneratedClassBase = FindObject<UClass>(nullptr, TEXT("/Script/Engine.BlueprintGeneratedClass")); // Null without the Engine module.
+		UClass* BlueprintAssetBase = FindObject<UClass>(nullptr, TEXT("/Script/Engine.BlueprintCore"));           // Likewise.
+		UClass* WorldClass = FindObject<UClass>(nullptr, TEXT("/Script/Engine.World"));                           // Likewise.
 		uLang::CSemanticProgram* Program = nullptr;
 		FString ReflectionDir;                                         // Where verse.reflection.Dump writes.
 		TArray<FName> Modules;                                         // Every loaded UE module, each with a `Script/<Module>` package.
@@ -967,7 +970,8 @@ namespace Private
 		TMap<FName, uLang::CModulePart*> ModuleParts;
 		TMap<const uLang::CModule*, FString> ContentDirsByModule;      // Module -> the content directory it stands for (`/Game/Blueprints`), empty for any other module.
 		TMap<FString, uLang::CModulePart*> ContentParts;               // Content directory -> its module part; null once known to have none.
-		TMap<FString, UObject*> LoadedAssets;                          // Asset package path -> the Blueprint class or enum loaded for it; null once known to have none.
+		TMap<FString, UObject*> LoadedAssets;                          // Asset package path -> the Blueprint class, enum, struct or value asset loaded for it; null once known to have none.
+		TMap<FString, uLang::CDataDefinition*> AssetValues;            // Asset package path -> the data definition for its value asset; null once known undeclarable.
 		TMap<FName, TArray<FName>> ContentImporters;                   // Content root -> Verse packages that import a path under it, from the source scan.
 		TArray<uLang::CModulePart*> LazyParts;                         // Module parts created here; see FStatelessIrFixup.
 		bool bIrGenerated = false;                                     // Set by FStatelessIrFixup; parts then answer only for their IR package.
@@ -1283,7 +1287,8 @@ namespace Private
 	 * =======
 	 * A content root (`/Game`, `/Engine`, a plugin with content) is the Verse path of an empty package, and every directory
 	 * below it is a submodule created on demand. A Blueprint in a directory is a class in that directory's module under
-	 * its asset name (`BP_Flip_Actor`, the generated class's `_C` dropped), loaded when the compiler first names it.
+	 * its asset name (`BP_Flip_Actor`, the generated class's `_C` dropped), loaded when the compiler first names it. Any
+	 * other asset that is not a map is a value there (`Cube` under `/Engine/BasicShapes`), of type `?t`; see DeclareValueAsset.
 	 * Nothing is enumerated: a name is checked against the disk, and only what Verse code reaches is ever loaded.
 	 */
 
@@ -1399,6 +1404,7 @@ namespace Private
 	static void BindBlueprint(const UClass& Class, const TArray<FName>* Importers);          // Recorded for the next build to compare; below.
 	static void BindEnumAsset(const UEnum& Enum, const TArray<FName>* Importers);            // Likewise.
 	static void BindStructAsset(const UScriptStruct& Struct, const TArray<FName>* Importers); // Likewise.
+	static void BindValueAsset(const UObject& Asset, const UObject& Named, const TArray<FName>* Importers); // Likewise.
 
 	/** The Verse packages that import the content root an asset lives under, or null if none does. */
 	static const TArray<FName>* FindImporters(FStatelessBuild& Build, const UObject& Asset)
@@ -2703,13 +2709,14 @@ namespace Private
 	 * source that produced it is unchanged, and an incremental build would keep it. Nothing here listens for those
 	 * events. The provider records, per asset it binds, which Verse packages imported the asset's content root and a
 	 * token for the state it bound against: a Blueprint's default object, which a compile replaces along with the
-	 * properties, or a hash of what Verse sees of an enum or struct asset. The next build compares the tokens before it
+	 * properties, a value asset itself, which bytecode holds as a pointer and a reload replaces, or a hash of what
+	 * Verse sees of an enum or struct asset. The next build compares the tokens before it
 	 * decides what to skip. Nothing rebuilds Verse on its own.
 	 */
 	struct FBinding
 	{
 		TSet<FName> Importers;               // Verse packages that imported the content root the asset lives under, over every build so far.
-		TWeakObjectPtr<const UObject> Token; // A Blueprint class's default object when bound.
+		TWeakObjectPtr<const UObject> Token; // A Blueprint class's default object, or a value asset, when bound.
 		uint32 Hash = 0;                     // HashEnumAsset or HashStructAsset when bound.
 	};
 
@@ -2780,7 +2787,21 @@ namespace Private
 		Binding.Hash = HashStructAsset(Struct);
 	}
 
-	/** Whether the asset a binding was made against is still what it was: found at its path, with the same default object or hash. */
+	/**
+	 * Keyed by Named, the object at the path Verse named, which is a redirector when the asset has moved: deleting or
+	 * retargeting the redirector changes what the name means while the asset it led to stays as it was.
+	 */
+	static void BindValueAsset(const UObject& Asset, const UObject& Named, const TArray<FName>* Importers)
+	{
+		FBinding& Binding = GBindings.FindOrAdd(FName(*Named.GetPathName()));
+		if (Importers)
+		{
+			Binding.Importers.Append(*Importers);
+		}
+		Binding.Token = &Asset;
+	}
+
+	/** Whether the asset a binding was made against is still what it was: found at its path (through any redirector), with the same default object, object or hash. */
 	static bool IsBindingCurrent(FName Path, const FBinding& Binding)
 	{
 		const UObject* Object = FindObject<UObject>(nullptr, *Path.ToString());
@@ -2796,7 +2817,13 @@ namespace Private
 		{
 			return HashEnumAsset(*Enum) == Binding.Hash;
 		}
-		return false;
+		// A value asset, or the redirector Verse named one through: compare what the path leads to now. A deleted object can
+		// linger, marked as garbage, until it is collected; it leads nowhere.
+		while (const UObjectRedirector* Redirector = Cast<UObjectRedirector>(Object))
+		{
+			Object = IsValid(Redirector) ? Redirector->DestinationObject : nullptr;
+		}
+		return IsValid(Object) && Object == Binding.Token.Get();
 	}
 
 	/**
@@ -2841,6 +2868,7 @@ namespace Private
 	static void BindBlueprint(const UClass&, const TArray<FName>*) {}
 	static void BindEnumAsset(const UEnum&, const TArray<FName>*) {}
 	static void BindStructAsset(const UScriptStruct&, const TArray<FName>*) {}
+	static void BindValueAsset(const UObject&, const UObject&, const TArray<FName>*) {}
 	static void RebuildStaleImporters() {}
 	static FString DescribeLoadedClass(const UClass&) { return FString(); }
 #endif
@@ -2860,7 +2888,11 @@ namespace Private
 			}
 			return FString::Printf(TEXT("%d fields"), NumFields);
 		}
-		return FString::Printf(TEXT("%d entries"), GetVerseEnumerators(CastChecked<UEnum>(&Asset)).Num());
+		if (const UEnum* Enum = Cast<UEnum>(&Asset))
+		{
+			return FString::Printf(TEXT("%d entries"), GetVerseEnumerators(Enum).Num());
+		}
+		return FString::Printf(TEXT("a value of class %s"), *Asset.GetClass()->GetName());
 	}
 
 	/** Whether a package path names a content directory: the asset registry knows it, or it exists on disk. */
@@ -2880,13 +2912,77 @@ namespace Private
 	}
 
 	/**
-	 * In a content directory module, a name is a Blueprint asset, an enum asset or a subdirectory. The asset is loaded here,
-	 * in the middle of semantic analysis: the compiler asked for it, so the build cannot proceed without it, and whatever the
-	 * load entails (a Blueprint compile-on-load, the imports that brings in) happens now.
+	 * Whether a package's asset is a value Verse can name: any asset that is not a type. A Blueprint's own asset
+	 * (UBlueprint, and the widget and animation Blueprints that derive from it) is editor-only, and Verse names its
+	 * generated class instead; a map is not something to hold a reference to.
+	 */
+	static bool IsValueAsset(const FStatelessBuild& Build, const UObject& Object)
+	{
+		if (Object.IsA<UField>() || Object.IsA<UObjectRedirector>())
+		{
+			return false;
+		}
+		const UClass* Class = Object.GetClass();
+		return !(Build.BlueprintAssetBase && Class->IsChildOf(Build.BlueprintAssetBase)) && !(Build.WorldClass && Class->IsChildOf(Build.WorldClass));
+	}
+
+	/**
+	 * A value asset is a native data definition in the module of the directory Verse named it in, under that name, of
+	 * type `?t` for its class or the nearest superclass with a Verse class, as a nullable object property is (MapType). The
+	 * code generator emits a read of it as a constant reference to the asset (EX_ObjectConst), which the saved bytecode
+	 * imports: a hard reference, as a Blueprint's is. Named is the object at the path Verse named, a redirector when the
+	 * asset has been renamed or moved since; the definition then stands for the asset it leads to.
+	 */
+	static bool DeclareValueAsset(FStatelessBuild& Build, const FString& Dir, const FString& PackagePath, const FString& Name, UObject& Asset, const UObject& Named)
+	{
+		if (uLang::CDataDefinition* const* Existing = Build.AssetValues.Find(PackagePath))
+		{
+			return *Existing != nullptr;
+		}
+		Build.AssetValues.Add(PackagePath, nullptr);
+		uLang::CModulePart* Part = GetOrCreateContentPart(Build, Dir);
+		if (!Part)
+		{
+			return false;
+		}
+		uLang::CClass* Class = nullptr;
+		for (const UClass* It = Asset.GetClass(); It && !Class; It = It->GetSuperClass())
+		{
+			Class = GetOrCreateClass(Build, It);
+		}
+		if (!Class)
+		{
+			UE_LOGF(LogVerseScriptReflection, Verbose, "Not declaring %ls: neither its class %ls nor a superclass has a Verse class.", *Asset.GetPathName(), *Asset.GetClass()->GetPathName());
+			return false;
+		}
+		if (&Named != &Asset)
+		{
+			UE_LOGF(LogVerseScriptReflection, Log, "Verse named %ls, a redirector to %ls; binding to that asset.", *Named.GetPathName(), *Asset.GetPathName());
+		}
+		uLang::CSemanticProgram& Program = Part->GetProgram();
+		const uLang::CTypeBase* Type = &Program.GetOrCreateOptionType(Class);
+		uLang::TSRef<uLang::CDataDefinition> Value = Part->CreateDataDefinition(MakeSymbol(Program, Name));
+		Value->SetType(Type);
+		Value->_NegativeType = Type;
+		SetPublic(*Value);
+		MarkNative(Program, *Value);
+		Value->SetHasInitializer(); // `= external {}`: the value is the asset, which the code generator supplies.
+		Build.AssetValues.FindChecked(PackagePath) = Value.Get();
+		Build.Objects.Add(Value.Get(), &Asset);
+		BindValueAsset(Asset, Named, FindImporters(Build, Named));
+		return true;
+	}
+
+	/**
+	 * In a content directory module, a name is a Blueprint asset, an enum or struct asset, a value asset or a
+	 * subdirectory. The asset is loaded here, in the middle of semantic analysis: the compiler asked for it, so the build
+	 * cannot proceed without it, and whatever the load entails (a Blueprint compile-on-load, the imports that brings in)
+	 * happens now.
 	 */
 	static bool MaterializeInContent(FStatelessBuild& Build, const FString& Dir, const FString& Name)
 	{
 		const FString PackagePath = Dir / Name;
+		const FString ObjectPath = FString::Printf(TEXT("%s.%s"), *PackagePath, *Name);
 		UObject* Asset = nullptr;
 		if (UObject* const* Loaded = Build.LoadedAssets.Find(PackagePath))
 		{
@@ -2901,18 +2997,22 @@ namespace Private
 			if (FPackagePath::TryFromMountedName(PackagePath, MountedPath) && ::FPackageName::DoesPackageExist(MountedPath))
 			{
 				const double StartTime = FPlatformTime::Seconds();
-				// A Blueprint's asset is its generated class `Name_C`, the one object a cooked package keeps; an enum or struct asset is `Name`.
+				// A Blueprint's asset is its generated class `Name_C`, the one object a cooked package keeps; any other asset is `Name`.
 				Asset = LoadClass<UObject>(nullptr, *FString::Printf(TEXT("%s.%s_C"), *PackagePath, *Name), nullptr, LOAD_NoWarn);
 				if (!Asset)
 				{
-					UObject* Object = LoadObject<UObject>(nullptr, *FString::Printf(TEXT("%s.%s"), *PackagePath, *Name), nullptr, LOAD_NoWarn);
-					Asset = Object && (Object->IsA<UEnum>() || Object->IsA<UScriptStruct>()) ? Object : nullptr;
+					// Follows a redirector to the asset it leads to.
+					UObject* Object = LoadObject<UObject>(nullptr, *ObjectPath, nullptr, LOAD_NoWarn);
+					Asset = Object && (Object->IsA<UEnum>() || Object->IsA<UScriptStruct>() || IsValueAsset(Build, *Object)) ? Object : nullptr;
 				}
-				if (Asset && !SameSpelling(Asset->GetName(), Asset->IsA<UClass>() ? Name + TEXT("_C") : Name))
+				// The file system found the package case-insensitively; Verse names are exact. A type is spelled as named; a value
+				// asset as the object at the path, which is a redirector when the asset has moved.
+				const UObject* Spelled = Asset && !Asset->IsA<UField>() ? FindObject<UObject>(nullptr, *ObjectPath) : Asset;
+				if (Asset && !(Spelled && SameSpelling(Spelled->GetName(), Asset->IsA<UClass>() ? Name + TEXT("_C") : Name)))
 				{
-					Asset = nullptr; // The file system found it case-insensitively; Verse names are exact.
+					Asset = nullptr;
 				}
-				UE_LOGF(LogVerseScriptReflection, Verbose, "Verse named `%ls`: loaded %ls in %.1f ms (%ls).", *Name, Asset ? *Asset->GetPathName() : *PackagePath, (FPlatformTime::Seconds() - StartTime) * 1000.0, Asset ? *DescribeLoadedAsset(*Asset) : TEXT("no class, struct or enum"));
+				UE_LOGF(LogVerseScriptReflection, Verbose, "Verse named `%ls`: loaded %ls in %.1f ms (%ls).", *Name, Asset ? *Asset->GetPathName() : *PackagePath, (FPlatformTime::Seconds() - StartTime) * 1000.0, Asset ? *DescribeLoadedAsset(*Asset) : TEXT("no class, struct, enum or value asset"));
 				Build.LoadedAssets.FindChecked(PackagePath) = Asset;
 			}
 		}
@@ -2923,6 +3023,11 @@ namespace Private
 		if (UEnum* Enum = Cast<UEnum>(Asset))
 		{
 			return GetOrCreateEnum(Build, Enum) != nullptr;
+		}
+		if (Asset)
+		{
+			const UObject* Named = FindObject<UObject>(nullptr, *ObjectPath);
+			return DeclareValueAsset(Build, Dir, PackagePath, Name, *Asset, Named ? *Named : *Asset);
 		}
 		return IsContentDirectory(PackagePath) && GetOrCreateContentPart(Build, PackagePath) != nullptr;
 	}

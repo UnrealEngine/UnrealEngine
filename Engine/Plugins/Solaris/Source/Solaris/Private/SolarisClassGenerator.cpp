@@ -1374,7 +1374,19 @@ bool FSolClassGenerator::ShouldGenerateUClassForModule(const uLang::CModule* Mod
 		{
 			if (Definition->GetKind() == uLang::CDefinition::EKind::Data)
 			{
-				return true;
+				if (BuildParams._Dialect == uLang::EVerseDialect::BPVerse)
+				{
+					// A reflected value asset (VerseScriptReflection.cpp, DeclareValueAsset) has no property: the code generator
+					// emits the asset itself, and its content root's package has no UPackage to put a module class in.
+					if (Verse::ScriptReflection::FindReflectedObject(*Definition) == nullptr)
+					{
+						return true;
+					}
+				}
+				else
+				{
+					return true;
+				}
 			}
 			else if (Definition->GetKind() == uLang::CDefinition::EKind::Function)
 			{

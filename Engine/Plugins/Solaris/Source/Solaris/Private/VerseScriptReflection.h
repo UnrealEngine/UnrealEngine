@@ -147,7 +147,8 @@ namespace Verse::ScriptReflection
 
 	/**
 	 * The UE object a definition materialized from reflection stands for: the UClass or UScriptStruct of a class, the
-	 * UEnum of an enum, or the UClass whose static functions a module exposes. Null for any other definition, including
+	 * UEnum of an enum, the UClass whose static functions a module exposes, or the asset a content directory's data
+	 * definition stands for (a value asset, e.g. a static mesh). Null for any other definition, including
 	 * everything declared in generated or hand-written Verse.
 	 */
 	UObject* FindReflectedObject(const uLang::CDefinition& Definition);
