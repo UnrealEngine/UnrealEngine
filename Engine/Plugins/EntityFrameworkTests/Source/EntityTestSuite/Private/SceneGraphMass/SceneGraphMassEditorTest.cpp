@@ -4,7 +4,9 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+#include "Application/ThrottleManager.h"
 #include "CapsuleLightEntityComponent.h"
+#include "DragAndDrop/Widgets/PreviewWidgetDropHandler.h"
 #include "Editor.h"
 #include "Engine/World.h"
 #include "Entity.h"
@@ -17,6 +19,7 @@
 #include "Mesh/MassEngineMeshFragments.h"
 #include "MeshEntityComponent.h"
 #include "Misc/Optional.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/PackageName.h"
 #include "RectLightEntityComponent.h"
 #include "SceneGraphMassCVarNames.h"
@@ -383,6 +386,61 @@ bool FSceneGraphMassEditorMoveThenLevelChangeTest::RunTest(const FString& Parame
 		return true;
 	}));
 	ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(0.5f));
+	return true;
+}
+
+namespace SceneGraphMassEditorTests
+{
+	/** Exposes the editor tick hold that the drag callbacks drive in production. */
+	class FPreviewWidgetDropHandlerUnderTest final : public UE::Editor::FPreviewWidgetDropHandler
+	{
+	public:
+		FPreviewWidgetDropHandlerUnderTest()
+			: FPreviewWidgetDropHandler(nullptr)
+		{
+		}
+
+		using FPreviewWidgetDropHandler::HoldEditorTick;
+		using FPreviewWidgetDropHandler::ReleaseEditorTick;
+	};
+} // namespace SceneGraphMassEditorTests
+
+// The mouse press that starts a drag keeps Slate in responsive mode until release, which stops the editor world tick.
+// A drop preview handler lifts that for as long as it owns previews.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassEditorDropPreviewHoldsEditorTickTest
+	, "System.Engine.SceneGraph.Mass.Editor.DropPreviewHoldsEditorTick", SceneGraphTestFixtures::EditorWorldTestFlags)
+bool FSceneGraphMassEditorDropPreviewHoldsEditorTickTest::RunTest(const FString& Parameters)
+{
+	FSlateThrottleManager& ThrottleManager = FSlateThrottleManager::Get();
+	FThrottleRequest ResponsiveMode = ThrottleManager.EnterResponsiveMode();
+	ON_SCOPE_EXIT
+	{
+		ThrottleManager.LeaveResponsiveMode(ResponsiveMode);
+	};
+
+	if (ThrottleManager.IsAllowingExpensiveTasks())
+	{
+		AddInfo(TEXT("Slate throttling is disabled in this session, so the hold has nothing to lift"));
+		return true;
+	}
+
+	{
+		SceneGraphMassEditorTests::FPreviewWidgetDropHandlerUnderTest Handler;
+		Handler.HoldEditorTick();
+		UTEST_TRUE(TEXT("A held handler lets the editor tick while a mouse press throttles Slate"), ThrottleManager.IsAllowingExpensiveTasks());
+
+		Handler.HoldEditorTick();
+		Handler.ReleaseEditorTick();
+		UTEST_FALSE(TEXT("A second hold does not stack, so one release restores the throttle"), ThrottleManager.IsAllowingExpensiveTasks());
+
+		Handler.ReleaseEditorTick();
+		UTEST_FALSE(TEXT("A release without a hold changes nothing"), ThrottleManager.IsAllowingExpensiveTasks());
+
+		Handler.HoldEditorTick();
+		UTEST_TRUE(TEXT("The handler can hold again after a release"), ThrottleManager.IsAllowingExpensiveTasks());
+	}
+	UTEST_FALSE(TEXT("Destroying a holding handler releases its hold"), ThrottleManager.IsAllowingExpensiveTasks());
+
 	return true;
 }
 

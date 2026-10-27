@@ -74,6 +74,8 @@ namespace UnrealBuildTool.Rules
 				PrivateDependencyModuleNames.AddRange(
 					[
 						"EntityEditor",
+						"SlateCore",
+						"TedsOperations",
 						"TypedElementFramework",
 						"UnrealEd",
 						"BlueprintGraph",

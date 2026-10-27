@@ -8,6 +8,11 @@
 
 struct FTypedElementHandle;
 
+namespace SceneGraphMassEditorTests
+{
+	class FPreviewWidgetDropHandlerUnderTest;
+}
+
 namespace UE::Editor
 {
 
@@ -37,11 +42,20 @@ protected:
 	UE_API void GetPreviewRows(DataStorage::FRowHandleArray& OutRows, DataStorage::ICoreProvider& Storage) const;
 
 	UE_API virtual int32 ExecutePreviewDrop(DataStorage::ICoreProvider& Storage, UDropOperationSystem& DropSystem, DataStorage::FRowHandleArrayView InputRows);
-	
+
 private:
+	friend class ::SceneGraphMassEditorTests::FPreviewWidgetDropHandlerUnderTest;
+
+	/** Keeps the editor world ticking while this handler owns previews. */
+	UE_API void HoldEditorTick();
+	/** Releases the hold taken by HoldEditorTick, a no-op when none is held. */
+	UE_API void ReleaseEditorTick();
+
 	DataStorage::FRowHandleArray PreviewInputRows;
 
 	TArray<FTypedElementHandle> PreviewElements;
+
+	bool bHoldsEditorTick = false;
 };
 
 }

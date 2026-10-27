@@ -12,6 +12,7 @@
 #include "ISceneOutliner.h"
 #include "LevelEditor.h"
 #include "Algo/AllOf.h"
+#include "Application/ThrottleManager.h"
 #include "Modules/ModuleManager.h"
 
 #define LOCTEXT_NAMESPACE "PreviewWidgetDropHandler"
@@ -58,6 +59,7 @@ FPreviewWidgetDropHandler::FPreviewWidgetDropHandler(TWeakObjectPtr<UTypedElemen
 
 FPreviewWidgetDropHandler::~FPreviewWidgetDropHandler()
 {
+	ReleaseEditorTick();
 }
 
 FWidgetDropHandler::FDropResult FPreviewWidgetDropHandler::ResetOperations(DataStorage::ICoreProvider& Storage, UDropOperationSystem& DropSystem)
@@ -192,6 +194,11 @@ void FPreviewWidgetDropHandler::CreatePreviews(DataStorage::ICoreProvider& Stora
 		Storage.AddColumn<FDropPreviewTag>(PreviewInputRow);
 	}
 
+	if (HasPreviews())
+	{
+		HoldEditorTick();
+	}
+
 	PreviewWidgetDropHandler_Private::UpdateOutliner();
 }
 
@@ -264,7 +271,8 @@ void FPreviewWidgetDropHandler::RemovePreviews(DataStorage::ICoreProvider& Stora
 	DropSystem.RemoveInputRows(PreviewInputRows.GetRows());
 	PreviewInputRows.Empty();
 	PreviewElements.Empty();
-	
+	ReleaseEditorTick();
+
 	PreviewWidgetDropHandler_Private::UpdateOutliner();
 }
 
@@ -282,6 +290,32 @@ void FPreviewWidgetDropHandler::GetPreviewRows(DataStorage::FRowHandleArray& Out
 			OutRows.Add(Column->Value);
 		}
 	}
+}
+
+void FPreviewWidgetDropHandler::HoldEditorTick()
+{
+	if (bHoldsEditorTick)
+	{
+		return;
+	}
+
+	// The mouse press that started the drag puts Slate in responsive mode until the button is released,
+	// and the editor skips its world tick in that mode.
+	// Presentation that the world tick drives needs the tick to run while the previews exist.
+	// Despite its bool parameter, FSlateThrottleManager::DisableThrottle is a counter, so this hold leaves any other holder's disable intact.
+	FSlateThrottleManager::Get().DisableThrottle(true);
+	bHoldsEditorTick = true;
+}
+
+void FPreviewWidgetDropHandler::ReleaseEditorTick()
+{
+	if (!bHoldsEditorTick)
+	{
+		return;
+	}
+
+	FSlateThrottleManager::Get().DisableThrottle(false);
+	bHoldsEditorTick = false;
 }
 
 int32 FPreviewWidgetDropHandler::ExecutePreviewDrop(DataStorage::ICoreProvider& Storage, UDropOperationSystem& DropSystem,
