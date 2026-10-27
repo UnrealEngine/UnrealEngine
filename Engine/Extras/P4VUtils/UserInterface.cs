@@ -114,12 +114,18 @@ namespace P4VUtils
 			}
 			else if (OperatingSystem.IsMacOS())
 			{
-				string ButtonString = string.Join(", ", Buttons.Select(x => $"\\\"{x}\\\""));
+				string ButtonString = string.Join(", ", Buttons.Select(x => $"\"{x}\""));
 				int DefaultIndex = Buttons.ToList().IndexOf(DefaultButton) + 1;
 
-
-				string Output = RunProcessAsync("/bin/bash",
-					$"-c \" osascript -e 'display dialog \\\"{Message}\\\" buttons {{{ButtonString}}} default button {DefaultIndex} with icon caution'\"").Result;
+				// Message and title come from depot data (file paths, descriptions), so pass them to the
+				// script as arguments rather than splicing them into shell or AppleScript source. The leading
+				// "P4VUtils" argument ends osascript's option parsing so a message starting with '-' isn't
+				// treated as an option.
+				string Output = RunProcessAsync("/usr/bin/osascript", new[] {
+					"-e", "on run argv",
+					"-e", $"display dialog (item 2 of argv) with title (item 3 of argv) buttons {{{ButtonString}}} default button {DefaultIndex} with icon caution",
+					"-e", "end run",
+					"P4VUtils", Message, Title }).Result;
 
 				Output = Output.Replace("button returned:", "", StringComparison.OrdinalIgnoreCase);
 				Response = Enum.Parse<Button>(Output);
@@ -147,24 +153,24 @@ namespace P4VUtils
 
 				if (ZenityPath != null)
 				{
-					string EscapedMessage = ShellEscape(Message);
-					string EscapedTitle = ShellEscape(Title);
+					string TitleArg = $"--title={Title}";
+					string TextArg = $"--text={Message.Replace("\r", "", StringComparison.Ordinal)}";
 
 					if (Buttons.Length == 1 && Buttons[0] == Button.OK)
 					{
 						// Simple info dialog
-						RunProcessWithExitCodeAsync("/usr/bin/env", $"bash -c \"zenity --info --title=\\\"{EscapedTitle}\\\" --text=\\\"{EscapedMessage}\\\" --width=400\"").Wait();
+						RunProcessWithExitCodeAsync("/usr/bin/env", new[] { "zenity", "--info", TitleArg, TextArg, "--width=400" }).Wait();
 						Response = Button.OK;
 					}
 					else if (Buttons.SequenceEqual(YesNo))
 					{
 						// zenity: exit 0 = OK button, exit 1 = Cancel button
-						var (_, ExitCode) = RunProcessWithExitCodeAsync("/usr/bin/env", $"bash -c \"zenity --question --title=\\\"{EscapedTitle}\\\" --text=\\\"{EscapedMessage}\\\" --ok-label=Yes --cancel-label=No --width=400\"").Result;
+						var (_, ExitCode) = RunProcessWithExitCodeAsync("/usr/bin/env", new[] { "zenity", "--question", TitleArg, TextArg, "--ok-label=Yes", "--cancel-label=No", "--width=400" }).Result;
 						Response = ExitCode == 0 ? Button.Yes : Button.No;
 					}
 					else if (Buttons.SequenceEqual(OKCancel))
 					{
-						var (_, ExitCode) = RunProcessWithExitCodeAsync("/usr/bin/env", $"bash -c \"zenity --question --title=\\\"{EscapedTitle}\\\" --text=\\\"{EscapedMessage}\\\" --ok-label=OK --cancel-label=Cancel --width=400\"").Result;
+						var (_, ExitCode) = RunProcessWithExitCodeAsync("/usr/bin/env", new[] { "zenity", "--question", TitleArg, TextArg, "--ok-label=OK", "--cancel-label=Cancel", "--width=400" }).Result;
 						Response = ExitCode == 0 ? Button.OK : Button.Cancel;
 					}
 					else if (Buttons.SequenceEqual(YesNoCancel))
@@ -173,7 +179,7 @@ namespace P4VUtils
 						// OK button (Yes): exit 0, no stdout
 						// Cancel button (No): exit 1, no stdout
 						// Extra button (Cancel): exit 1, prints "Cancel" to stdout
-						var (Output, ExitCode) = RunProcessWithExitCodeAsync("/usr/bin/env", $"bash -c \"zenity --question --title=\\\"{EscapedTitle}\\\" --text=\\\"{EscapedMessage}\\\" --ok-label=Yes --cancel-label=No --extra-button=Cancel --width=400\"").Result;
+						var (Output, ExitCode) = RunProcessWithExitCodeAsync("/usr/bin/env", new[] { "zenity", "--question", TitleArg, TextArg, "--ok-label=Yes", "--cancel-label=No", "--extra-button=Cancel", "--width=400" }).Result;
 						if (ExitCode == 0)
 						{
 							Response = Button.Yes;
@@ -190,29 +196,32 @@ namespace P4VUtils
 				}
 				else if (KDialogPath != null)
 				{
-					string EscapedMessage = ShellEscape(Message);
-					string EscapedTitle = ShellEscape(Title);
+					// Qt scans the whole command line for its own options (e.g. -platformpluginpath), so make
+					// sure neither value can start with '-'
+					string KMessage = Message.Replace("\r", "", StringComparison.Ordinal);
+					KMessage = KMessage.StartsWith('-') ? " " + KMessage : KMessage;
+					string KTitle = Title.StartsWith('-') ? " " + Title : Title;
 
 					if (Buttons.Length == 1 && Buttons[0] == Button.OK)
 					{
-						RunProcessWithExitCodeAsync("/usr/bin/env", $"bash -c \"kdialog --title \\\"{EscapedTitle}\\\" --msgbox \\\"{EscapedMessage}\\\"\"").Wait();
+						RunProcessWithExitCodeAsync("/usr/bin/env", new[] { "kdialog", "--title", KTitle, "--msgbox", KMessage }).Wait();
 						Response = Button.OK;
 					}
 					else if (Buttons.SequenceEqual(YesNo))
 					{
 						// kdialog --yesno: exit 0 = Yes, exit 1 = No
-						var (_, ExitCode) = RunProcessWithExitCodeAsync("/usr/bin/env", $"bash -c \"kdialog --title \\\"{EscapedTitle}\\\" --yesno \\\"{EscapedMessage}\\\"\"").Result;
+						var (_, ExitCode) = RunProcessWithExitCodeAsync("/usr/bin/env", new[] { "kdialog", "--title", KTitle, "--yesno", KMessage }).Result;
 						Response = ExitCode == 0 ? Button.Yes : Button.No;
 					}
 					else if (Buttons.SequenceEqual(OKCancel))
 					{
-						var (_, ExitCode) = RunProcessWithExitCodeAsync("/usr/bin/env", $"bash -c \"kdialog --title \\\"{EscapedTitle}\\\" --yesno \\\"{EscapedMessage}\\\" --yes-label OK --no-label Cancel\"").Result;
+						var (_, ExitCode) = RunProcessWithExitCodeAsync("/usr/bin/env", new[] { "kdialog", "--title", KTitle, "--yesno", KMessage, "--yes-label", "OK", "--no-label", "Cancel" }).Result;
 						Response = ExitCode == 0 ? Button.OK : Button.Cancel;
 					}
 					else if (Buttons.SequenceEqual(YesNoCancel))
 					{
 						// kdialog --yesnocancel: exit 0 = Yes, exit 1 = No, exit 2 = Cancel
-						var (_, ExitCode) = RunProcessWithExitCodeAsync("/usr/bin/env", $"bash -c \"kdialog --title \\\"{EscapedTitle}\\\" --yesnocancel \\\"{EscapedMessage}\\\"\"").Result;
+						var (_, ExitCode) = RunProcessWithExitCodeAsync("/usr/bin/env", new[] { "kdialog", "--title", KTitle, "--yesnocancel", KMessage }).Result;
 						if (ExitCode == 0)
 						{
 							Response = Button.Yes;
@@ -282,7 +291,11 @@ namespace P4VUtils
 			}
 			else if (OperatingSystem.IsMacOS())
 			{
-				await UserInterface.RunProcessAsync("/bin/bash", $" -c \"osascript -e 'set the clipboard to \\\"{Text}\\\"'\"");
+				await UserInterface.RunProcessAsync("/usr/bin/osascript", new[] {
+					"-e", "on run argv",
+					"-e", "set the clipboard to (item 2 of argv)",
+					"-e", "end run",
+					"P4VUtils", Text });
 			}
 			else if (OperatingSystem.IsLinux())
 			{
@@ -355,13 +368,43 @@ namespace P4VUtils
 			}
 		}
 
+		/// <summary>Launches a process and returns its stdout as a trimmed string</summary>
+		/// <param name="Executable">Path to the executable</param>
+		/// <param name="Args">Arguments, passed to the process as-is without any shell or quote parsing</param>
+		/// <returns>Trimmed stdout output</returns>
+		public static async Task<string> RunProcessAsync(string Executable, IEnumerable<string> Args)
+		{
+			ProcessStartInfo SI = new ProcessStartInfo(Executable, Args);
+			SI.RedirectStandardOutput = true;
+			using (Process Proc = Process.Start(SI)!)
+			{
+				StreamReader Reader = Proc.StandardOutput;
+				string Output = (await Reader.ReadToEndAsync()).Trim();
+
+				return Output;
+			}
+		}
+
 		/// <summary>Launches a process and returns its stdout and exit code</summary>
 		/// <param name="Executable">Path to the executable</param>
 		/// <param name="Params">Command-line arguments</param>
 		/// <returns>Trimmed stdout and the process exit code</returns>
-		public static async Task<(string Output, int ExitCode)> RunProcessWithExitCodeAsync(string Executable, string Params)
+		public static Task<(string Output, int ExitCode)> RunProcessWithExitCodeAsync(string Executable, string Params)
 		{
-			ProcessStartInfo SI = new ProcessStartInfo(Executable, Params);
+			return RunProcessWithExitCodeAsync(new ProcessStartInfo(Executable, Params));
+		}
+
+		/// <summary>Launches a process and returns its stdout and exit code</summary>
+		/// <param name="Executable">Path to the executable</param>
+		/// <param name="Args">Arguments, passed to the process as-is without any shell or quote parsing</param>
+		/// <returns>Trimmed stdout and the process exit code</returns>
+		public static Task<(string Output, int ExitCode)> RunProcessWithExitCodeAsync(string Executable, IEnumerable<string> Args)
+		{
+			return RunProcessWithExitCodeAsync(new ProcessStartInfo(Executable, Args));
+		}
+
+		private static async Task<(string Output, int ExitCode)> RunProcessWithExitCodeAsync(ProcessStartInfo SI)
+		{
 			SI.RedirectStandardOutput = true;
 			SI.RedirectStandardError = true;
 			using (Process Proc = Process.Start(SI)!)
@@ -390,18 +433,6 @@ namespace P4VUtils
 				await Proc.WaitForExitAsync();
 				return Proc.ExitCode;
 			}
-		}
-
-		// Escape a string for safe embedding in shell double-quotes
-		private static string ShellEscape(string Input)
-		{
-			return Input
-				.Replace("\\", "\\\\", StringComparison.Ordinal)
-				.Replace("\"", "\\\"", StringComparison.Ordinal)
-				.Replace("$", "\\$", StringComparison.Ordinal)
-				.Replace("`", "\\`", StringComparison.Ordinal)
-				.Replace("\n", "\\n", StringComparison.Ordinal)
-				.Replace("\r", "", StringComparison.Ordinal);
 		}
 
 		#endregion
