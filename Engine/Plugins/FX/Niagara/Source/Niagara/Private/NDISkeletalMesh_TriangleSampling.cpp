@@ -437,7 +437,7 @@ void UNiagaraDataInterfaceSkeletalMesh::BindTriangleSamplingFunction(const FVMEx
 	else if (BindingInfo.Name == FSkeletalMeshInterfaceHelper::GetTriColorName)
 	{
 		check(BindingInfo.GetNumInputs() == 5 && BindingInfo.GetNumOutputs() == 4);
-		if (InstanceData->HasColorData())
+		if (InstanceData->HasCpuAccessibleColorData())
 		{
 			NDI_FUNC_BINDER(UNiagaraDataInterfaceSkeletalMesh, GetTriCoordColor)::Bind(this, OutFunc);
 		}
@@ -1013,14 +1013,14 @@ void UNiagaraDataInterfaceSkeletalMesh::GetTriCoordColor(FVectorVMExternalFuncti
 
 	FNDIOutputParam<FLinearColor> OutColor(Context);
 
-	if ( const FSkeletalMeshLODRenderData* LODData = InstData->CachedLODData )
+	if ( const FSkeletalMeshLODRenderData* LODData = InstData->HasCpuAccessibleColorData() ? InstData->CachedLODData.GetReference() : nullptr )
 	{
 		const FColorVertexBuffer& Colors = LODData->StaticVertexBuffers.ColorVertexBuffer;
 
 		const FMultiSizeIndexContainer& Indices = LODData->MultiSizeIndexContainer;
 		const FRawStaticIndexBuffer16or32Interface* IndexBuffer = Indices.GetIndexBuffer();
 		const int32 TriMax = (IndexBuffer->Num() / 3) - 1;
-		if (TriMax >= 0 && (Colors.GetNumVertices() > 0) && (Colors.GetVertexData() != nullptr) && Colors.GetAllowCPUAccess() )
+		if (TriMax >= 0)
 		{
 			for (int32 i = 0; i < Context.GetNumInstances(); ++i)
 			{
