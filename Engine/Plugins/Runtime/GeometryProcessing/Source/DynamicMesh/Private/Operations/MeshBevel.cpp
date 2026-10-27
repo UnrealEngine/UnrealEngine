@@ -3739,11 +3739,11 @@ void FMeshBevel::ApplyProfileShape_Round(FDynamicMesh3& Mesh)
 
 void FMeshBevel::ComputeNormals(FDynamicMesh3& Mesh)
 {
-	if (Mesh.HasAttributes() == false)
+	FDynamicMeshNormalOverlay* NormalOverlay = Mesh.HasAttributes() ? Mesh.Attributes()->PrimaryNormals() : nullptr;
+	if (NormalOverlay == nullptr)
 	{
 		return;
 	}
-	FDynamicMeshNormalOverlay* NormalOverlay = Mesh.Attributes()->PrimaryNormals();
 
 	auto SetNormalsOnTriRegion = [NormalOverlay](const TArray<int32>& Triangles)
 	{
@@ -3775,11 +3775,11 @@ void FMeshBevel::ComputeNormals(FDynamicMesh3& Mesh)
 
 void FMeshBevel::ComputeUVs(FDynamicMesh3& Mesh)
 {
-	if (Mesh.HasAttributes() == false)
+	FDynamicMeshUVOverlay* UVOverlay = Mesh.HasAttributes() ? Mesh.Attributes()->PrimaryUV() : nullptr;
+	if (UVOverlay == nullptr)
 	{
 		return;
 	}
-	FDynamicMeshUVOverlay* UVOverlay = Mesh.Attributes()->PrimaryUV();
 
 	auto SetUVsOnTriRegion = [&Mesh, UVOverlay](const TArray<int32>& Triangles)
 	{
