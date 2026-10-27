@@ -84,9 +84,15 @@ TArray<UNiagaraGraph*> UNiagaraSystemEditorDocumentsViewModel::GetAllGraphsForAc
 
 TArray<UNiagaraGraph*> UNiagaraSystemEditorDocumentsViewModel::GetEditableGraphsForActiveScriptDocument()
 {
+	TSharedPtr<FNiagaraScratchPadScriptViewModel> ScriptViewModel = GetActiveDocumentScriptViewModel();
+	return ScriptViewModel.IsValid() ? ScriptViewModel->GetEditableGraphs() : TArray<UNiagaraGraph*>();
+}
+
+TSharedPtr<FNiagaraScratchPadScriptViewModel> UNiagaraSystemEditorDocumentsViewModel::GetActiveDocumentScriptViewModel()
+{
 	if (ActiveDocumentTabScriptViewModel.IsValid())
 	{
-		return ActiveDocumentTabScriptViewModel->GetEditableGraphs();
+		return ActiveDocumentTabScriptViewModel;
 	}
 	else if (ActiveDocumentTab.IsValid())
 	{
@@ -96,12 +102,12 @@ TArray<UNiagaraGraph*> UNiagaraSystemEditorDocumentsViewModel::GetEditableGraphs
 			
 			if (ActiveDocumentTabScriptViewModel.IsValid())
 			{
-				return ActiveDocumentTabScriptViewModel->GetEditableGraphs();
+				return ActiveDocumentTabScriptViewModel;
 			}
 		}	
 	}
 	
-	return TArray<UNiagaraGraph*>();
+	return nullptr;
 }
 
 TArray<UNiagaraGraph*> UNiagaraSystemEditorDocumentsViewModel::GetAllGraphsForPrimaryDocument()

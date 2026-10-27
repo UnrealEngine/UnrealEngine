@@ -37,6 +37,8 @@ public:
 	NIAGARAEDITOR_API void CloseChildScript(UEdGraph* Graph);
 
 	NIAGARAEDITOR_API TArray<class UNiagaraGraph*> GetEditableGraphsForActiveScriptDocument();
+	/** Resolves the active scratchpad editor model, using the cached document while tabs are being constructed. */
+	NIAGARAEDITOR_API TSharedPtr<FNiagaraScratchPadScriptViewModel> GetActiveDocumentScriptViewModel();
 	NIAGARAEDITOR_API TArray<class UNiagaraGraph*> GetAllGraphsForActiveScriptDocument();
 	NIAGARAEDITOR_API TArray<class UNiagaraGraph*> GetEditableGraphsForPrimaryDocument();
 	NIAGARAEDITOR_API TArray<class UNiagaraGraph*> GetAllGraphsForPrimaryDocument();
