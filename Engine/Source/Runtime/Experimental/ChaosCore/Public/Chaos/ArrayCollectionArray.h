@@ -168,7 +168,7 @@ public:
 			TArray<T>::RemoveAtSwap(RemovedIndex, 1, EAllowShrinking::No);
 		});
 		
-		if (AllowShrinkOnRemove == EAllowShrinking::Yes)
+		if (UE::EnumEquals(AllowShrinkOnRemove, EAllowShrinking::Yes))
 		{
 			TArray<T>::Shrink();
 		}

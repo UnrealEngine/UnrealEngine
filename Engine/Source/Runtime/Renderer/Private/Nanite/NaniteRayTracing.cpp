@@ -1193,7 +1193,7 @@ namespace Nanite
 				AddCopyBufferPass(GraphBuilder, BufferRDG, SrcBufferRDG);
 			}
 		}
-		else if (AllowShrinking == EAllowShrinking::Yes && BufferDesc.GetSize() < BufferRDG->GetSize() / 2) // shrink
+		else if (UE::EnumEquals(AllowShrinking, EAllowShrinking::Yes) && BufferDesc.GetSize() < BufferRDG->GetSize() / 2) // shrink
 		{
 			FRDGBufferRef SrcBufferRDG = BufferRDG;
 

@@ -578,7 +578,7 @@ public:
 		const SizeType LastPageIndex = GetPageIndex(LastIndex);
 		const SizeType LastIndexInPage = GetPageOffset(LastIndex);
 		Pages[LastPageIndex].RemoveAt(LastIndexInPage, EAllowShrinking::No);
-		if (AllowShrinking == EAllowShrinking::Yes && LastIndexInPage == 0)
+		if (UE::EnumEquals(AllowShrinking, EAllowShrinking::Yes) && LastIndexInPage == 0)
 		{
 			Pages.SetNum(LastPageIndex);
 		}
@@ -600,7 +600,7 @@ public:
 		if (TargetPageIndex == LastPageIndex)
 		{
 			Pages[TargetPageIndex].RemoveAtSwap(TargetIndexInPage, EAllowShrinking::No);
-			if (AllowShrinking == EAllowShrinking::Yes && Pages[TargetPageIndex].IsEmpty())
+			if (UE::EnumEquals(AllowShrinking, EAllowShrinking::Yes) && Pages[TargetPageIndex].IsEmpty())
 			{
 				Pages.SetNum(TargetPageIndex);
 			}

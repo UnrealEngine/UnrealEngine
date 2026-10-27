@@ -470,7 +470,7 @@ void FLumenPrimitiveGroup::RemovePrimitiveAtSwap(int32 Index, EAllowShrinking Al
 			PrimitiveInlined = PrimitiveToInline;
 			PrimitivesArrayMax = 0u;
 		}
-		else if (AllowShrinking == EAllowShrinking::Yes)
+		else if (UE::EnumEquals(AllowShrinking, EAllowShrinking::Yes))
 		{
 			const uint32 NewPrimitivesArrayMax = DefaultCalculateSlackShrink(NumPrimitives - 1u, PrimitivesArrayMax, PrimitivesArrayElementSize, true);
 			if (NewPrimitivesArrayMax != PrimitivesArrayMax)

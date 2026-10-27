@@ -1427,7 +1427,7 @@ public:
 		RangeCheck(0);
 		ElementType Result = MoveTempIfPossible(GetData()[ArrayNum - 1]);
 		RemoveAtImpl(ArrayNum - 1);
-		if (AllowShrinking == EAllowShrinking::Yes)
+		if (UE::EnumEquals(AllowShrinking, EAllowShrinking::Yes))
 		{
 			UE::Core::Private::ReallocShrink<UE::Core::Private::GetAllocatorFlags<AllocatorType>()>(
 				sizeof(ElementType),
@@ -2328,7 +2328,7 @@ public:
 	{
 		RangeCheck(Index);
 		RemoveAtImpl(Index);
-		if (AllowShrinking == EAllowShrinking::Yes)
+		if (UE::EnumEquals(AllowShrinking, EAllowShrinking::Yes))
 		{
 			UE::Core::Private::ReallocShrink<UE::Core::Private::GetAllocatorFlags<AllocatorType>()>(
 				sizeof(ElementType),
@@ -2355,7 +2355,7 @@ public:
 		if (Count)
 		{
 			RemoveAtImpl(Index, (SizeType)Count);
-			if (AllowShrinking == EAllowShrinking::Yes)
+			if (UE::EnumEquals(AllowShrinking, EAllowShrinking::Yes))
 			{
 				UE::Core::Private::ReallocShrink<UE::Core::Private::GetAllocatorFlags<AllocatorType>()>(
 					sizeof(ElementType),
@@ -2422,7 +2422,7 @@ public:
 	{
 		RangeCheck(Index);
 		RemoveAtSwapImpl(Index);
-		if (AllowShrinking == EAllowShrinking::Yes)
+		if (UE::EnumEquals(AllowShrinking, EAllowShrinking::Yes))
 		{
 			UE::Core::Private::ReallocShrink<UE::Core::Private::GetAllocatorFlags<AllocatorType>()>(
 				sizeof(ElementType),
@@ -2452,7 +2452,7 @@ public:
 		if (Count)
 		{
 			RemoveAtSwapImpl(Index, Count);
-			if (AllowShrinking == EAllowShrinking::Yes)
+			if (UE::EnumEquals(AllowShrinking, EAllowShrinking::Yes))
 			{
 				UE::Core::Private::ReallocShrink<UE::Core::Private::GetAllocatorFlags<AllocatorType>()>(
 					sizeof(ElementType),
@@ -2695,7 +2695,7 @@ public:
 		RangeCheck(0, DesiredNum);
 		SizeType Result = ShrinkToNumImpl(DesiredNum);
 
-		if (AllowShrinking == EAllowShrinking::Yes && ArrayNum < ArrayMax)
+		if (UE::EnumEquals(AllowShrinking, EAllowShrinking::Yes) && ArrayNum < ArrayMax)
 		{
 			UE::Core::Private::ReallocShrink<UE::Core::Private::GetAllocatorFlags<AllocatorType>()>(
 				sizeof(ElementType),
@@ -3524,7 +3524,7 @@ public:
 			}
 		}
 
-		if (bRemoved && AllowShrinking == EAllowShrinking::Yes)
+		if (bRemoved && UE::EnumEquals(AllowShrinking, EAllowShrinking::Yes))
 		{
 			UE::Core::Private::ReallocShrink<UE::Core::Private::GetAllocatorFlags<AllocatorType>()>(
 				sizeof(ElementType),
@@ -3592,7 +3592,7 @@ public:
 			}
 		}
 
-		if (bRemoved && AllowShrinking == EAllowShrinking::Yes)
+		if (bRemoved && UE::EnumEquals(AllowShrinking, EAllowShrinking::Yes))
 		{
 			UE::Core::Private::ReallocShrink<UE::Core::Private::GetAllocatorFlags<AllocatorType>()>(
 				sizeof(ElementType),

@@ -292,7 +292,7 @@ UE_STRING_CLASS& UE_STRING_CLASS::operator=(const ElementType* Other)
 	{ \
 		if (OtherLen == 0) \
 		{ \
-			if constexpr (AllowShrinking == EAllowShrinking::Yes) \
+			if constexpr (UE::EnumEquals(AllowShrinking, EAllowShrinking::Yes)) \
 			{ \
 				Empty(); \
 			} \

@@ -303,7 +303,7 @@ private:
 		}
 		SetNumUnchecked(NumEl - Count);
 
-		if (AllowShrinking == EAllowShrinking::Yes)
+		if (UE::EnumEquals(AllowShrinking, EAllowShrinking::Yes))
 		{
 			ConditionalShrinkToInline();
 		}
@@ -605,7 +605,7 @@ public:
 		else
 		{
 			SetNumUnchecked(NewNum);
-			if (AllowShrinking == EAllowShrinking::Yes)
+			if (UE::EnumEquals(AllowShrinking, EAllowShrinking::Yes))
 			{
 				ConditionalShrinkToInline();
 			}
@@ -624,7 +624,7 @@ public:
 		else
 		{
 			SetNumUnchecked(NewNum);
-			if (AllowShrinking == EAllowShrinking::Yes)
+			if (UE::EnumEquals(AllowShrinking, EAllowShrinking::Yes))
 			{
 				ConditionalShrinkToInline();
 			}
@@ -676,7 +676,7 @@ public:
 		checkSlow(NumEl > 0);
 		ElementType Result = GetData()[NumEl - 1];
 		SetNumUnchecked(NumEl - 1);
-		if (AllowShrinking == EAllowShrinking::Yes)
+		if (UE::EnumEquals(AllowShrinking, EAllowShrinking::Yes))
 		{
 			ConditionalShrinkToInline();
 		}

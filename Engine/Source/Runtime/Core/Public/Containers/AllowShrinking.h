@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Containers/ContainerAllocationPolicies.h"
+#include "Misc/EnumClassFlags.h"
 
 // Specifies whether or not a container's removal operation should attempt to auto-shrink the container's reserved memory usage
 enum class EAllowShrinking : uint8

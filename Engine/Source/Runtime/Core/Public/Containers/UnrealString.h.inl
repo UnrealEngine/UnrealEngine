@@ -257,7 +257,7 @@ public:
 	template <typename CharType>
 	UE_REWRITE void AssignRange(const CharType* Str, int32 Len, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
-		if (AllowShrinking == EAllowShrinking::Yes)
+		if (UE::EnumEquals(AllowShrinking, EAllowShrinking::Yes))
 		{
 			AssignRangeShrink(Str, Len);
 		}

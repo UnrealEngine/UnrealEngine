@@ -146,3 +146,14 @@ template <UE::CEnum Enum>
 {
 	return (__underlying_type(Enum))E;
 }
+
+namespace UE
+{
+	// Compares two enumerators of the same enum type without invoking operator== overload resolution.
+	template <UE::CEnum Enum>
+	[[nodiscard]] UE_REWRITE constexpr bool EnumEquals(Enum Lhs, Enum Rhs)
+	{
+		using UnderlyingType = __underlying_type(Enum);
+		return (UnderlyingType)Lhs == (UnderlyingType)Rhs;
+	}
+}

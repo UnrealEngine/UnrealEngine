@@ -1739,19 +1739,19 @@ bool FContainersTArrayTest::RunTest(const FString& Parameters)
 			Container Array;
 			Array.SetNum(1000);
 			Array.SetNum(1);
-			TestEqual(TEXT("SetNum handles shrinking correctly"), (AllowsShrinking == EAllowShrinking::Yes), (Array.Max() < 1000));
+			TestEqual(TEXT("SetNum handles shrinking correctly"), UE::EnumEquals(AllowsShrinking, EAllowShrinking::Yes), (Array.Max() < 1000));
 		}
 		{
 			Container Array;
 			Array.SetNum(1000);
 			Array.SetNumZeroed(1);
-			TestEqual(TEXT("SetNumZeroed handles shrinking correctly"), (AllowsShrinking == EAllowShrinking::Yes), (Array.Max() < 1000));
+			TestEqual(TEXT("SetNumZeroed handles shrinking correctly"), UE::EnumEquals(AllowsShrinking, EAllowShrinking::Yes), (Array.Max() < 1000));
 		}
 		{
 			Container Array;
 			Array.SetNum(1000);
 			Array.SetNumUninitialized(1);
-			TestEqual(TEXT("SetNumUninitialized handles shrinking correctly"), (AllowsShrinking == EAllowShrinking::Yes), (Array.Max() < 1000));
+			TestEqual(TEXT("SetNumUninitialized handles shrinking correctly"), UE::EnumEquals(AllowsShrinking, EAllowShrinking::Yes), (Array.Max() < 1000));
 		}
 		{
 			Container Array;
@@ -1760,7 +1760,7 @@ bool FContainersTArrayTest::RunTest(const FString& Parameters)
 			{
 				Array.Pop();
 			}
-			TestEqual(TEXT("Pop handles shrinking correctly"), (AllowsShrinking == EAllowShrinking::Yes), (Array.Max() < 1000));
+			TestEqual(TEXT("Pop handles shrinking correctly"), UE::EnumEquals(AllowsShrinking, EAllowShrinking::Yes), (Array.Max() < 1000));
 		}
 		{
 			Container Array;
@@ -1769,7 +1769,7 @@ bool FContainersTArrayTest::RunTest(const FString& Parameters)
 			{
 				Array.RemoveAt(Index);
 			}
-			TestEqual(TEXT("RemoveAt(Index) handles shrinking correctly"), (AllowsShrinking == EAllowShrinking::Yes), (Array.Max() < 1000));
+			TestEqual(TEXT("RemoveAt(Index) handles shrinking correctly"), UE::EnumEquals(AllowsShrinking, EAllowShrinking::Yes), (Array.Max() < 1000));
 		}
 		{
 			Container Array;
@@ -1778,7 +1778,7 @@ bool FContainersTArrayTest::RunTest(const FString& Parameters)
 			{
 				Array.RemoveAt(Index, 1);
 			}
-			TestEqual(TEXT("RemoveAt(Index, Count) handles shrinking correctly"), (AllowsShrinking == EAllowShrinking::Yes), (Array.Max() < 1000));
+			TestEqual(TEXT("RemoveAt(Index, Count) handles shrinking correctly"), UE::EnumEquals(AllowsShrinking, EAllowShrinking::Yes), (Array.Max() < 1000));
 		}
 		{
 			Container Array;
@@ -1787,7 +1787,7 @@ bool FContainersTArrayTest::RunTest(const FString& Parameters)
 			{
 				Array.RemoveAtSwap(0);
 			}
-			TestEqual(TEXT("RemoveAtSwap(Index) handles shrinking correctly"), (AllowsShrinking == EAllowShrinking::Yes), (Array.Max() < 1000));
+			TestEqual(TEXT("RemoveAtSwap(Index) handles shrinking correctly"), UE::EnumEquals(AllowsShrinking, EAllowShrinking::Yes), (Array.Max() < 1000));
 		}
 		{
 			Container Array;
@@ -1796,16 +1796,7 @@ bool FContainersTArrayTest::RunTest(const FString& Parameters)
 			{
 				Array.RemoveAtSwap(0, 1);
 			}
-			TestEqual(TEXT("RemoveAtSwap(Index, Count) handles shrinking correctly"), (AllowsShrinking == EAllowShrinking::Yes), (Array.Max() < 1000));
-		}
-		{
-			Container Array;
-			Array.SetNum(1000);
-			for (int Count=0; Count<1000; ++Count)
-			{
-				Array.RemoveAtSwap(0, 1);
-			}
-			TestEqual(TEXT("RemoveAtSwap(Index, Count) handles shrinking correctly"), (AllowsShrinking == EAllowShrinking::Yes), (Array.Max() < 1000));
+			TestEqual(TEXT("RemoveAtSwap(Index, Count) handles shrinking correctly"), UE::EnumEquals(AllowsShrinking, EAllowShrinking::Yes), (Array.Max() < 1000));
 		}
 		{
 			Container Array;
@@ -1814,7 +1805,7 @@ bool FContainersTArrayTest::RunTest(const FString& Parameters)
 			{
 				return true;
 			});
-			TestEqual(TEXT("RemoveAllSwap handles shrinking correctly"), (AllowsShrinking == EAllowShrinking::Yes), (Array.Max() < 1000));
+			TestEqual(TEXT("RemoveAllSwap handles shrinking correctly"), UE::EnumEquals(AllowsShrinking, EAllowShrinking::Yes), (Array.Max() < 1000));
 		}
 		{
 			Container Array;
@@ -1823,13 +1814,13 @@ bool FContainersTArrayTest::RunTest(const FString& Parameters)
 			{
 				Array.RemoveSingleSwap(0);
 			}
-			TestEqual(TEXT("RemoveSingleSwap handles shrinking correctly"), (AllowsShrinking == EAllowShrinking::Yes), (Array.Max() < 1000));
+			TestEqual(TEXT("RemoveSingleSwap handles shrinking correctly"), UE::EnumEquals(AllowsShrinking, EAllowShrinking::Yes), (Array.Max() < 1000));
 		}
 		{
 			Container Array;
 			Array.SetNumZeroed(1000);
 			Array.RemoveSwap(0);
-			TestEqual(TEXT("RemoveSwap handles shrinking correctly"), (AllowsShrinking == EAllowShrinking::Yes), (Array.Max() < 1000));
+			TestEqual(TEXT("RemoveSwap handles shrinking correctly"), UE::EnumEquals(AllowsShrinking, EAllowShrinking::Yes), (Array.Max() < 1000));
 		}
 		// NOTE: the Heap methods of TArray are currently untested.
 	};

@@ -1433,7 +1433,7 @@ private:
 	{
 		// If the hash hasn't been created yet, or is smaller than the desired hash size, rehash.
 		// If shrinking is allowed and the hash is bigger than the desired hash size, rehash.
-		return ((NumHashedElements > 0 && HashSize < DesiredHashSize) || (AllowShrinking == EAllowShrinking::Yes && HashSize > DesiredHashSize));
+		return ((NumHashedElements > 0 && HashSize < DesiredHashSize) || (UE::EnumEquals(AllowShrinking, EAllowShrinking::Yes) && HashSize > DesiredHashSize));
 	}
 
 	/**

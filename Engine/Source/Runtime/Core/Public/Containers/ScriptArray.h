@@ -222,7 +222,7 @@ public:
 
 			SlackTrackerNumChanged();
 
-			if (AllowShrinking == EAllowShrinking::Yes)
+			if (UE::EnumEquals(AllowShrinking, EAllowShrinking::Yes))
 			{
 				ResizeShrink(NumBytesPerElement, AlignmentOfElement);
 			}

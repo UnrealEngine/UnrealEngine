@@ -348,7 +348,7 @@ public:
 				RemoveLeastRecent();
 			}
 
-			if (InAllowShrinking == EAllowShrinking::Yes)
+			if (UE::EnumEquals(InAllowShrinking, EAllowShrinking::Yes))
 			{
 				LookupSet.Shrink();
 			}
