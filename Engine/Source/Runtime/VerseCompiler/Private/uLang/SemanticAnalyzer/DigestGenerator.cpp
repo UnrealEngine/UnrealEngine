@@ -1200,7 +1200,22 @@ private:
         TNodeRef<Clause> ParamList = TNodeRef<Clause>::New(NullWhence(), Clause::EForm::NoSemicolonOrNewline);
         for (const CTypeBase* ParamType : ParamTypes)
         {
-            ParamList->AppendChild(TNodeRef<TypeSpec>::New(NullWhence(), GenerateForType(&SemanticTypeUtils::AsPositive(*ParamType, {}))));
+            const CTypeBase& PositiveParamType = SemanticTypeUtils::AsPositive(*ParamType, {});
+            if (const CNamedType* NamedType = PositiveParamType.GetNormalType().AsNamedType())
+            {
+                TNodeRef<PrePostCall> QMarkNode = TNodeRef<PrePostCall>::New(
+                    TNodeRef<Identifier>::New(NamedType->GetName().AsStringView(), NullWhence()),
+                    NullWhence());
+                QMarkNode->PrependQMark(NullWhence());
+                TNodeRef<Node> NamedParam = TNodeRef<TypeSpec>::New(NullWhence(), Move(QMarkNode), GenerateForType(NamedType->GetValueType()));
+                if (NamedType->HasValue())
+                {
+                    NamedParam = TNodeRef<Definition>::New(NullWhence(), Move(NamedParam), GenerateExternalMacro());
+                }
+                ParamList->AppendChild(Move(NamedParam));
+                continue;
+            }
+            ParamList->AppendChild(TNodeRef<TypeSpec>::New(NullWhence(), GenerateForType(&PositiveParamType)));
         }
 
         // We assume this node will be used in a PrePostCall so set it up properly for that
@@ -2631,7 +2646,7 @@ private:
             const CModule* EnclosingModule = UnambiguousResolution->_EnclosingScope.GetModule();
             const TArray<const CModule*> ModuleHierarchyLimitedByAvailable = GetModuleHierarchyLimitedByAvailableAttribute(EnclosingModule);
             if (!ModuleHierarchyLimitedByAvailable.IsEmpty()
-                && UnambiguousResolution->DefinitionAsLogicalScopeNullable()
+                && (UnambiguousResolution->DefinitionAsLogicalScopeNullable() || UnambiguousResolution->_EnclosingScope.IsModuleOrSnippet())
                 && EnclosingModule && !Scope->IsSameOrChildOf(EnclosingModule))
             {
                 return true;

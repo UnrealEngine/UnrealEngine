@@ -1120,3 +1120,37 @@ assert_digest_generated
             FieldC<public>:int = external{}
 }
 
+# Named parameters in function types keep their names.
+assert_digest_generated
+{
+    vpackage(P0, /Qux, ?Scope := PublicAPI):
+        snippet:
+            Foo<public>(Bar:type{_(?Baz:int):void}):void = {}
+
+    expected_digest(Package := P0, ?Variant := PublicOnly):
+        # Verse path: /Qux
+        Foo<public>(Bar:type{_(?Baz:int):void}):void = external {}
+}
+
+# References to definitions in a module limited by @available are fully qualified.
+assert_digest_generated
+{
+    vpackage(P0, /Foo, ?Scope := InternalUser):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 1337}
+            Bar<public> := module:
+                baz<public> := int
+
+    vpackage(P1, /Qux, ?Scope := InternalUser, ?Dependencies := (P0)):
+        snippet:
+            using { /Foo/Bar }
+            quux<public> := class:
+                Corge<public>(X:baz):void = {}
+
+    expected_digest(Package := P1, ?Variant := PublicOnly):
+        # Verse path: /Qux
+        using {/Foo}
+        quux<public> := class:
+            Corge<public>(X:(/Foo:)Bar.baz):void = external {}
+}
