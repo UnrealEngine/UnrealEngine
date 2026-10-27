@@ -689,6 +689,8 @@ public:
 	// Returns false when the texture cannot be moved
 	bool OnAllocationMoved(const FRHIPoolMoveRequest& InRequest);
 
+	void MakeAllocationUnmovable();
+
 	bool GetTextureResourceInfo(FRHIResourceInfo& OutResourceInfo) const;
 
 	void* GetNativeResource() const override final { return (void*)Image; }

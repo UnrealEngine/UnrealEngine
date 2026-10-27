@@ -2653,6 +2653,11 @@ bool FVulkanTexture::OnAllocationMoved(const FRHIPoolMoveRequest& InRequest)
 	return true;
 }
 
+void FVulkanTexture::MakeAllocationUnmovable()
+{
+	Device->GetMemoryManager().SetAllocationUnmovable(Allocation);
+}
+
 bool FVulkanTexture::GetTextureResourceInfo(FRHIResourceInfo& OutResourceInfo) const
 {
 	OutResourceInfo = FRHIResourceInfo();

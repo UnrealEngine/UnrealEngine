@@ -20,6 +20,7 @@
 #include "VulkanLLM.h"
 #include "Misc/EngineVersion.h"
 #include "GlobalShader.h"
+#include "GlobalRenderResources.h"
 #include "RenderingThread.h"
 #include "RHICore.h"
 #include "VulkanResourceCollection.h"
@@ -1213,6 +1214,13 @@ void FVulkanDynamicRHI::InitInstance()
 		InitializeSubmissionPipe();
 
 		FRenderResource::InitPreRHIResources();
+
+		// Descriptor set writers cache the handles of these defaults and never refresh them (see SetupDescriptorWrites
+		// and SetDefaultDescriptorsForMissingBuffers), so pool defrag must never relocate them.
+		ResourceCast(GBlackTexture->TextureRHI.GetReference())->MakeAllocationUnmovable();
+		ResourceCast(GEmptyStructuredBufferWithUAV->VertexBufferRHI.GetReference())->MakeAllocationUnmovable();
+		ResourceCast(GEmptyVertexBufferWithUAV->VertexBufferRHI.GetReference())->MakeAllocationUnmovable();
+
 		GIsRHIInitialized = true;
 	}
 }
