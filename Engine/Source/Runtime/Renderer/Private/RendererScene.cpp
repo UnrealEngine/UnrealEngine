@@ -205,6 +205,13 @@ static TAutoConsoleVariable<int32> CVarVisibilityLocalLightPrimitiveInteraction(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<bool> CVarStateStreamEnsureEnqueueSceneUpdate(
+	TEXT("r.StateStream.EnsureEnqueueSceneUpdate"),
+	false,
+	TEXT("Ensure that FScene::Update runs inside an ENQUEUE_SCENE_UPDATE command, so the state stream game tick was sealed first."),
+	ECVF_RenderThreadSafe
+);
+
 DECLARE_CYCLE_STAT(TEXT("DeferredShadingSceneRenderer MotionBlurStartFrame"), STAT_FDeferredShadingSceneRenderer_MotionBlurStartFrame, STATGROUP_SceneRendering);
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FDistanceCullFadeUniformShaderParameters, "PrimitiveFade");
@@ -4568,6 +4575,14 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	// Before any extension's PreSceneUpdate, so every consumer sees this frame's created/deleted entities.
 	if (FStateStreamSceneExtension* StateStreamExtension = GetExtensionPtr<FStateStreamSceneExtension>())
 	{
+		const FRenderCommandTag* CommandTag = FRenderCommandTag::GetCurrent();
+		ensureAlwaysMsgf(UE::StateStream::FSceneUpdateScope::IsActive() || !CVarStateStreamEnsureEnqueueSceneUpdate.GetValueOnRenderThread(),
+			TEXT("Must use ENQUEUE_SCENE_UPDATE instead of ENQUEUE_RENDER_COMMAND when calling FScene::Update (suppress with r.StateStream.EnsureEnqueueSceneUpdate=0). ")
+			TEXT("Offending command: %s, enqueued at \n%hs(%d)"),
+			CommandTag ? CommandTag->GetName() : TEXT("unknown"),
+			CommandTag && CommandTag->GetFile() ? CommandTag->GetFile() : "unknown",
+			CommandTag ? CommandTag->GetLine() : 0);
+
 		StateStreamExtension->InterpolateStateStreamData();
 	}
 

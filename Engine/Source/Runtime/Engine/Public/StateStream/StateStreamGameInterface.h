@@ -15,6 +15,34 @@
 
 namespace UE::StateStream
 {
+	/** Open while the render-thread body of an ENQUEUE_SCENE_UPDATE command runs, so FScene::Update can tell it was
+	 *  enqueued after the game tick was sealed. Render thread only. */
+	class FSceneUpdateScope
+	{
+	public:
+		FSceneUpdateScope()
+		:	bWasActive(bActive)
+		{
+			bActive = true;
+		}
+
+		~FSceneUpdateScope()
+		{
+			bActive = bWasActive;
+		}
+
+		static bool IsActive()
+		{
+			return bActive;
+		}
+
+	private:
+		static ENGINE_API bool bActive;
+
+		// Without a separate render thread, a scene update enqueued from inside another executes inline.
+		bool bWasActive;
+	};
+
 	namespace Private
 	{
 		/** Extract the scene pointer from a range element. Two forms:
@@ -73,6 +101,18 @@ namespace UE::StateStream
 					}
 				}
 			}
+		}
+
+		/** ENQUEUE_SCENE_UPDATE implementation: enqueue the render-thread body inside an FSceneUpdateScope. */
+		template<typename TagType>
+		void EnqueueSceneUpdate(TUniqueFunction<void(FRHICommandListImmediate&)>&& Function)
+		{
+			FRenderCommandDispatcher::Enqueue<TagType>(
+				[Function = MoveTemp(Function)](FRHICommandListImmediate& RHICmdList) mutable
+				{
+					FSceneUpdateScope SceneUpdateScope;
+					Function(RHICmdList);
+				});
 		}
 	}
 
@@ -173,7 +213,8 @@ UE::StateStream::Private::EnqueueQueryUpdate<#Name, UE_JOIN(FRenderCommandTag_, 
  * distinct world referenced by Scenes: the currently open game tick is closed and a new one opened, so
  * all game-thread writes that preceded this enqueue are published before the render thread consumes
  * them in FScene::Update. The exception is a stream at its retained-tick cap: the tick stays open
- * (fused) and those writes are published by a later seal, once the consumer catches up.
+ * (fused) and those writes are published by a later seal, once the consumer catches up. Game thread only,
+ * since sealing advances the game thread's producer tick.
  *
  *   Name   - render command name (as for ENQUEUE_RENDER_COMMAND).
  *   Scenes - a single scene pointer, or a named forward-iterable range of them (a TArray<FSceneInterface*>,
@@ -187,5 +228,6 @@ UE::StateStream::Private::EnqueueQueryUpdate<#Name, UE_JOIN(FRenderCommandTag_, 
  */
 #define ENQUEUE_SCENE_UPDATE(Name, Scenes) \
 DECLARE_RENDER_COMMAND_TAG(UE_JOIN(FRenderCommandTag_, Name, __LINE__), Name) \
+check(IsInGameThread()); \
 UE::StateStream::Private::CloseScenesTicks(Scenes); \
-FRenderCommandDispatcher::Enqueue<UE_JOIN(FRenderCommandTag_, Name, __LINE__)>
+UE::StateStream::Private::EnqueueSceneUpdate<UE_JOIN(FRenderCommandTag_, Name, __LINE__)>

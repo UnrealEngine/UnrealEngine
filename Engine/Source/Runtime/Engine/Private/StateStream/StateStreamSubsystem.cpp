@@ -2,12 +2,15 @@
 
 #include "StateStream/StateStreamSubsystem.h"
 
+#include "StateStream/StateStreamGameInterface.h"
 #include "StateStreamManager.h"
 #include "StateStreamProducer.h"
 #include "Engine/World.h"
 #include "Misc/App.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "StateStream/StateStreamTypes.h"
+
+bool UE::StateStream::FSceneUpdateScope::bActive = false;
 
 bool UStateStreamSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
