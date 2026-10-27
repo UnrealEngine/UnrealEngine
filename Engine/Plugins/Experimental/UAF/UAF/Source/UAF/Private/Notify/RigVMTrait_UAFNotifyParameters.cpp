@@ -9,6 +9,7 @@
 #include "StructUtils/PropertyBag.h"
 
 #if WITH_EDITOR
+#include "Param/ParamUtils.h"
 #include "RigVMModel/RigVMController.h"
 #include "RigVMModel/RigVMPin.h"
 #endif
@@ -18,7 +19,6 @@
 #if WITH_EDITOR
 void FRigVMTrait_UAFNotifyParameters::GetProgrammaticPins(URigVMController* InController, int32 InParentPinIndex, const URigVMPin* InTraitPin, const FString& InDefaultValue, FRigVMPinInfoArray& OutPinArray) const
 {
-	// Build a transient PropertyBag and emit it as Output sub-pins.
 	TArray<FPropertyBagPropertyDesc> Descs;
 	Descs.Reserve(Parameters.Num());
 
@@ -30,16 +30,7 @@ void FRigVMTrait_UAFNotifyParameters::GetProgrammaticPins(URigVMController* InCo
 		}
 	}
 
-	FInstancedPropertyBag Defaults;
-	Defaults.AddProperties(Descs);
-
-	const TFunction<ERigVMPinDefaultValueType(const FName&)> DefaultValueTypeGetter = [](const FName& InPropertyName)
-	{
-		return ERigVMPinDefaultValueType::AutoDetect;
-	};
-
-	// Emit sub-pins under the trait pin so consumer wires resolve to them.
-	OutPinArray.AddPins(const_cast<UPropertyBag*>(Defaults.GetPropertyBagStruct()), InController, ERigVMPinDirection::Output, InParentPinIndex, DefaultValueTypeGetter, Defaults.GetValue().GetMemory(), true);
+	UE::UAF::FParamUtils::AddOutputPinsFromDescs(Descs, InController, InParentPinIndex, OutPinArray);
 }
 
 bool FRigVMTrait_UAFNotifyParameters::ShouldCreatePinForProperty(const FProperty* InProperty) const

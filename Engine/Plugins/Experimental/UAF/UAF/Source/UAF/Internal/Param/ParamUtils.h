@@ -6,6 +6,11 @@
 
 struct FAnimNextParamType;
 struct FUniversalObjectLocator;
+#if WITH_EDITOR
+class URigVMController;
+struct FPropertyBagPropertyDesc;
+struct FRigVMPinInfoArray;
+#endif
 
 namespace UE::UAF
 {
@@ -38,6 +43,12 @@ struct FParamUtils
 
 	// Convert a UOL to an FName
 	static UAF_API FName LocatorToName(const FUniversalObjectLocator& InLocator);
+
+#if WITH_EDITOR
+	// Emits one Output pin per desc as sub-pins of the trait pin at InParentPinIndex, so consumer wires resolve to them.
+	// Shared by the traits that expose a list of typed parameters as programmatic pins (event parameters, notify parameters).
+	static UAF_API void AddOutputPinsFromDescs(TConstArrayView<FPropertyBagPropertyDesc> InDescs, URigVMController* InController, int32 InParentPinIndex, FRigVMPinInfoArray& OutPinArray);
+#endif
 };
 
 }
