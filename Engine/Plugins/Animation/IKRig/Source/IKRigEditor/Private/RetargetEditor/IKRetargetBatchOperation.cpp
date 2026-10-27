@@ -255,6 +255,33 @@ int32 UIKRetargetBatchOperation::GenerateAssetLists(const FIKRetargetBatchOperat
 	return AnimationAssetsToRetarget.Num() + AnimBlueprintsToRetarget.Num();
 }
 
+TArray<FString> UIKRetargetBatchOperation::GetAnimationsThatWouldComeOutEmpty() const
+{
+	// A sequence is evaluated on the source mesh to get the poses to retarget. With no frames there is nothing to evaluate, and with no skeleton
+	// the evaluation gives no pose at all. Either way its duplicate would come out empty and look like a success.
+	// NOTE: a sequence on a skeleton that is not compatible with the source mesh's is not counted: its bones are matched by name, so it comes out
+	// animated (if not as intended), not empty.
+	TArray<FString> EmptyAnimations;
+	for (const UAnimationAsset* Asset : AnimationAssetsToRetarget)
+	{
+		const UAnimSequence* Sequence = Cast<UAnimSequence>(Asset);
+		if (!Sequence)
+		{
+			continue; // other animation assets only have their skeleton swapped
+		}
+
+		if (!Sequence->GetSkeleton())
+		{
+			EmptyAnimations.Add(FString::Printf(TEXT("%s (has no skeleton)"), *Sequence->GetName()));
+		}
+		else if (Sequence->GetNumberOfSampledKeys() <= 0)
+		{
+			EmptyAnimations.Add(FString::Printf(TEXT("%s (has no frames)"), *Sequence->GetName()));
+		}
+	}
+	return EmptyAnimations;
+}
+
 void UIKRetargetBatchOperation::DuplicateRetargetAssets(
 	const FIKRetargetBatchOperationContext& Context,
 	FScopedSlowTask& Progress)
@@ -1139,12 +1166,27 @@ TArray<FAssetData> UIKRetargetBatchOperation::RunBatchRetarget(const FIKRetarget
 	UIKRetargetBatchOperation* BatchOperation = NewObject<UIKRetargetBatchOperation>();
 	BatchOperation->AddToRoot();
 
+	// the lists include the sequences the inputs reference, and need no retargeter
+	BatchOperation->GenerateAssetLists(Context);
+
+	// A sequence that can only come out empty refuses the whole batch, before anything is duplicated, so a script never gets back an empty
+	// animation as a success, nor assets that reference a sequence that was left out. This comes first, so the script is told which ones
+	// even when there is no retargeter.
+	const TArray<FString> EmptyAnimations = BatchOperation->GetAnimationsThatWouldComeOutEmpty();
+	if (!EmptyAnimations.IsEmpty())
+	{
+		const FString EmptyList = FString::Join(EmptyAnimations, TEXT("; "));
+		UE_LOGF(LogTemp, Warning, "Batch retarget aborted. These animations would come out empty: %ls. Remove them from the batch and run it again.", *EmptyList);
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("RunBatchRetarget: Nothing was retargeted, because these animations would come out empty: %s. Remove them from the batch and run it again."), *EmptyList));
+		BatchOperation->RemoveFromRoot();
+		return TArray<FAssetData>();
+	}
+
 	// A retargeter with nothing to retarget with only ever produces static reference pose animations, so refuse it up front, before
 	// any assets are duplicated. Only sequences go through the retargeter's ops, so there is nothing to refuse when the batch holds
-	// assets that all just need their skeleton swapped, such as Animation Blueprints. The lists include the sequences the inputs reference.
+	// assets that all just need their skeleton swapped, such as Animation Blueprints.
 	if (Inputs.IKRetargetAsset)
 	{
-		BatchOperation->GenerateAssetLists(Context);
 		const bool bHasSequences = BatchOperation->AnimationAssetsToRetarget.ContainsByPredicate([](const UAnimationAsset* Asset)
 		{
 			return Asset && Asset->IsA<UAnimSequence>();
@@ -1235,6 +1277,24 @@ void UIKRetargetBatchOperation::RunRetarget(FIKRetargetBatchOperationContext& Co
 	if (NumAssets == 0)
 	{
 		UE_LOGF(LogTemp, Warning, "Batch retarget aborted. No animation assets were specified.");
+		return;
+	}
+
+	// refuse a batch that holds a sequence that can only come out empty, before anything is duplicated (RunBatchRetarget refuses it first for scripts)
+	const TArray<FString> EmptyAnimations = GetAnimationsThatWouldComeOutEmpty();
+	if (!EmptyAnimations.IsEmpty())
+	{
+		UE_LOGF(LogTemp, Warning, "Batch retarget aborted. These animations would come out empty: %ls. Remove them from the batch and run it again.", *FString::Join(EmptyAnimations, TEXT("; ")));
+
+		// the batch window shows no other result for a run that stops here
+		if (!IsRunningCommandlet() && !FApp::IsUnattended())
+		{
+			FNotificationInfo Notification(FText::Format(
+				LOCTEXT("EmptyAnimationsRefused", "Nothing was retargeted: {0} {0}|plural(one=animation,other=animations) would come out empty. See Output for details."),
+				FText::AsNumber(EmptyAnimations.Num())));
+			Notification.ExpireDuration = 5.0f;
+			FSlateNotificationManager::Get().AddNotification(Notification);
+		}
 		return;
 	}
 

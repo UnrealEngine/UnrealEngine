@@ -190,6 +190,8 @@ public:
 	 * Raises a script error, before it duplicates anything, if none of the retargeter's ops can run (no op is enabled, or the enabled ones need
 	 * IK Rigs that are missing or do not match the meshes), unless the batch only holds assets that need no retargeter, such as Animation Blueprints.
 	 * Raises one too if the run creates nothing, including when the user cancels it.
+	 * Raises one, before it duplicates anything, if any sequence in the batch can only come out empty (it has no frames, or no skeleton),
+	 * and names each one; remove them from the batch and run it again.
 	 * @param Inputs a struct with all the inputs required to run a batch process
 	 * @return a list of new animation files created. Animation Blueprints are retargeted too, but are not part of the list.
 	 */
@@ -230,6 +232,9 @@ private:
 	// Initialize set of referenced assets to retarget.
 	// @return	Number of assets that need retargeting. 
 	UE_API int32 GenerateAssetLists(const FIKRetargetBatchOperationContext& Context);
+
+	// The sequences in the asset lists that can only come out empty, each as "Name (reason)". Call after GenerateAssetLists.
+	UE_API TArray<FString> GetAnimationsThatWouldComeOutEmpty() const;
 
 	// Duplicate all the assets to retarget
 	UE_API void DuplicateRetargetAssets(const FIKRetargetBatchOperationContext& Context, FScopedSlowTask& Progress);
