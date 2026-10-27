@@ -138,6 +138,12 @@ void FGridSampleGrassVertexFactory::ModifyCompilationEnvironment(const FVertexFa
 {
 	FVertexFactory::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 	OutEnvironment.SetDefine(TEXT("GRIDSAMPLEGRASS_MANUAL_FETCH"), UsesManualVertexFetch(Parameters.Platform));
+
+	// Avoid half-precision shader compiler errors in mobile preview.
+	if (IsSimulatedPlatform(Parameters.Platform))
+	{
+		OutEnvironment.SetDefine(TEXT("FORCE_FLOATS"), 1);
+	}
 }
 
 bool FGridSampleGrassVertexFactory::UsesManualVertexFetch(EShaderPlatform Platform)
