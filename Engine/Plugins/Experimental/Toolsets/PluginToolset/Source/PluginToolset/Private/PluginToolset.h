@@ -126,6 +126,21 @@ struct FPluginDependencyToolsetInfo
 	bool bEnabled = true;
 };
 
+/// A single entry from a plugin's DisallowedPlugins array.
+USTRUCT(BlueprintType)
+struct FPluginDisallowedToolsetInfo
+{
+	GENERATED_BODY()
+
+	/** Name of the plugin that this plugin must not use. */
+	UPROPERTY(BlueprintReadOnly, Category = "PluginToolset")
+	FString Name;
+
+	/** Why the plugin is disallowed. */
+	UPROPERTY(BlueprintReadOnly, Category = "PluginToolset")
+	FString Comment;
+};
+
 /// Metadata about a plugin template description.
 USTRUCT(BlueprintType)
 struct FPluginTemplateDescriptionToolsetInfo
@@ -244,7 +259,7 @@ public:
 	 * @param bPlaceInEngine Use Engine Plugins directory rather than Game Plugins directory location.
 	 *     Only some Templates allow placing in Engine. See the TemplateInfo's bCanBePlacedInEngine.
 	 *     This should be false unless explicitly requested by the user.
-	 * @param TemplateInfo The plugin template to potentially create from.
+	 * @param TemplateInfo The plugin template to potentially create from. Only its OnDiskPath identifies the template.
 	 * @return True if the name and location are valid.
 	 */
 	UFUNCTION(meta=(AICallable, AIAccessMode = "Read"), Category = "PluginToolset")
@@ -263,7 +278,7 @@ public:
 	 * @param bPlaceInEngine Use Engine Plugins directory rather than Game Plugins directory location.
 	 *     Only some Templates allow placing in Engine. See the TemplateInfo's bCanBePlacedInEngine.
 	 *     This should be false unless explicitly requested by the user.
-	 * @param TemplateInfo The plugin template to create from.
+	 * @param TemplateInfo The plugin template to create from. Only its OnDiskPath identifies the template.
 	 * @param Description A description for the new plugin.
 	 * @param PythonScriptAdditionalArgs Optional additional arguments for the python post-create script
 	 * @return Created plugin's descriptor filename. Empty on failure.
@@ -287,12 +302,15 @@ public:
 	static bool IsPluginModificationAllowed();
 
 	/**
-	 * Enables or disables a plugin in the project config. The change takes effect on the next editor restart.
+	 * Enables or disables a plugin in the project and saves the .uproject file, checking it out via source
+	 * control if enabled.
 	 * @param PluginName The name of the plugin.
 	 * @param bEnabled True to enable, false to disable.
+	 * @return True if the editor must be restarted before the change takes effect. IsEnabled keeps reporting
+	 *     the running state until then.
 	 */
 	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "PluginToolset")
-	static void SetPluginEnabled(const FString& PluginName, bool bEnabled);
+	static bool SetPluginEnabled(const FString& PluginName, bool bEnabled);
 
 	// --- Plugin Descriptor Editing ---
 
@@ -333,6 +351,57 @@ public:
 	 */
 	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "PluginToolset")
 	static void RemovePluginDependency(const FString& PluginName, const FString& DependencyName);
+
+	/**
+	 * Returns the entries from a plugin's DisallowedPlugins array in its .uplugin file.
+	 * @param PluginName The name of the plugin.
+	 * @return Plugins that this plugin must not use.
+	 */
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Read"), Category = "PluginToolset")
+	static TArray<FPluginDisallowedToolsetInfo> GetDisallowedPlugins(const FString& PluginName);
+
+	/**
+	 * Adds an entry to a plugin's DisallowedPlugins array in its .uplugin file, or updates its comment if the
+	 * entry already exists. The disallowed plugin does not need to be currently discovered.
+	 * @param PluginName The name of the plugin to modify.
+	 * @param DisallowedPluginName The name of the plugin that PluginName must not use.
+	 * @param Comment Why the plugin is disallowed. May be empty.
+	 */
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "PluginToolset")
+	static void AddDisallowedPlugin(const FString& PluginName, const FString& DisallowedPluginName, const FString& Comment);
+
+	/**
+	 * Removes an entry from a plugin's DisallowedPlugins array in its .uplugin file.
+	 * @param PluginName The name of the plugin to modify.
+	 * @param DisallowedPluginName The name of the entry to remove.
+	 */
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "PluginToolset")
+	static void RemoveDisallowedPlugin(const FString& PluginName, const FString& DisallowedPluginName);
+
+	// --- Project Plugin Directories ---
+
+	/**
+	 * Lists the extra directories the project searches for plugins (the .uproject's AdditionalPluginDirectories).
+	 * @return Absolute directory paths.
+	 */
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Read"), Category = "PluginToolset")
+	static TArray<FString> GetAdditionalPluginDirectories();
+
+	/**
+	 * Adds a directory the project searches for plugins, saves the .uproject file, and rescans so plugins in the
+	 * directory are discovered without a restart. No-ops if the directory is already listed.
+	 * @param Directory The directory to add. Relative paths are resolved against the editor's working directory.
+	 */
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "PluginToolset")
+	static void AddAdditionalPluginDirectory(const FString& Directory);
+
+	/**
+	 * Removes a directory the project searches for plugins, saves the .uproject file, and rescans. Plugins from the
+	 * directory that are enabled stay loaded until the editor restarts.
+	 * @param Directory The directory to remove, as listed by GetAdditionalPluginDirectories.
+	 */
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "PluginToolset")
+	static void RemoveAdditionalPluginDirectory(const FString& Directory);
 
 	//~ Begin UToolsetDefinition Interface
 	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;

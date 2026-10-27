@@ -6,7 +6,11 @@
 #include "Features/IModularFeatures.h"
 #include "Interfaces/IPluginManager.h"
 #include "Interfaces/IProjectManager.h"
+#include "ISourceControlModule.h"
+#include "ISourceControlProvider.h"
+#include "ISourceControlState.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformFileManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/App.h"
@@ -45,6 +49,94 @@ struct FPluginToolsetTestPluginTemplate : public FPluginTemplateDescription
 	{
 		Descriptor.bExplicitlyLoaded = true;
 	}
+};
+
+// Snapshots the project descriptor and, on destruction, saves any pending changes to a throwaway project file and
+// reloads the snapshot, so a test leaves neither changes nor unsaved changes behind. With ERedirect::ForScope the
+// project file path points at the throwaway file for the whole scope so the test's own saves land there too; plugin
+// discovery and registration go by that path, so tests that create a plugin use ERedirect::AtCleanup. Callers should
+// skip when the project already has unsaved changes, since only the descriptor comes back, not that flag.
+class FScopedDisposableProject
+{
+public:
+	UE_NONCOPYABLE(FScopedDisposableProject);
+
+	enum class ERedirect
+	{
+		ForScope,
+		AtCleanup,
+	};
+
+	FScopedDisposableProject(FAutomationTestBase& InTest, ERedirect Redirect)
+		: Test(InTest)
+		, OriginalProjectFilename(FPaths::GetProjectFilePath())
+		, Directory(FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::RootDir(), TEXT(".sandbox"), TEXT("PluginToolset"), FGuid::NewGuid().ToString())))
+		, ProjectFilename(FPaths::Combine(Directory, TEXT("Persistence.uproject")))
+		, SnapshotFilename(FPaths::Combine(Directory, TEXT("Original.uproject")))
+	{
+		const FProjectDescriptor* CurrentProject = IProjectManager::Get().GetCurrentProject();
+		if (!Test.TestNotNull(TEXT("project loaded"), CurrentProject)
+			|| !Test.TestTrue(TEXT("test directory created"), IFileManager::Get().MakeDirectory(*Directory, true)))
+		{
+			return;
+		}
+		bDirectoryCreated = true;
+		FText FailureReason;
+		FProjectDescriptor Snapshot = *CurrentProject;
+		if (!Test.TestTrue(TEXT("snapshot saves"), Snapshot.Save(SnapshotFilename, FailureReason)))
+		{
+			return;
+		}
+		bSnapshotSaved = true;
+		if (Redirect == ERedirect::ForScope)
+		{
+			FPaths::SetProjectFilePath(ProjectFilename);
+		}
+	}
+
+	~FScopedDisposableProject()
+	{
+		if (bSnapshotSaved)
+		{
+			IProjectManager& ProjectManager = IProjectManager::Get();
+			FPaths::SetProjectFilePath(ProjectFilename);
+			if (ProjectManager.IsCurrentProjectDirty())
+			{
+				FText FailureReason;
+				Test.TestTrue(TEXT("test project changes saved during cleanup"), ProjectManager.SaveCurrentProjectToDisk(FailureReason));
+			}
+			Test.TestTrue(TEXT("original project descriptor restored"), ProjectManager.LoadProjectFile(SnapshotFilename));
+			FPaths::SetProjectFilePath(OriginalProjectFilename);
+		}
+		if (bDirectoryCreated)
+		{
+			IFileManager::Get().DeleteDirectory(*Directory, false, true);
+		}
+	}
+
+	bool IsValid() const
+	{
+		return bSnapshotSaved;
+	}
+
+	const FString& GetDirectory() const
+	{
+		return Directory;
+	}
+
+	const FString& GetProjectFilename() const
+	{
+		return ProjectFilename;
+	}
+
+private:
+	FAutomationTestBase& Test;
+	const FString OriginalProjectFilename;
+	const FString Directory;
+	const FString ProjectFilename;
+	const FString SnapshotFilename;
+	bool bDirectoryCreated = false;
+	bool bSnapshotSaved = false;
 };
 }
 
@@ -349,6 +441,27 @@ void FPluginToolsetSpec::Define()
 			ExpectNoException();
 		});
 
+		It(TEXT("finds a template from its OnDiskPath when the display text differs"), [this]()
+		{
+			if (!IModularFeatures::Get().IsModularFeatureAvailable(EditorFeatures::PluginsEditor))
+			{
+				AddInfo(TEXT("PluginsEditor modular feature not available. Skipping test."));
+				return;
+			}
+			AddTestTemplateDescription();
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				FPluginTemplateDescriptionToolsetInfo Abbreviated;
+				Abbreviated.OnDiskPath = TestTemplate->OnDiskPath;
+				Abbreviated.Name = FText::FromString(TEXT("Abbreviated"));
+				Abbreviated.Description = FText::FromString(TEXT("Abbreviated"));
+				TestTrue(TEXT("Found template"),
+					UPluginToolset::FindPluginTemplateDescriptionForToolsetInfo(Abbreviated).IsValid());
+			});
+			ExpectNoException();
+			RemoveTestTemplateDescription();
+		});
+
 		It(TEXT("empty info produces null result from FindPluginTemplateDescriptionForToolsetInfo"), [this]()
 		{
 			if (!IModularFeatures::Get().IsModularFeatureAvailable(EditorFeatures::PluginsEditor))
@@ -522,6 +635,19 @@ void FPluginToolsetSpec::Define()
 			if (!IModularFeatures::Get().IsModularFeatureAvailable(EditorFeatures::PluginsEditor))
 			{
 				AddInfo(TEXT("PluginsEditor modular feature not available. Skipping test."));
+				return;
+			}
+			// Creating and cleaning up the plugin changes the project's plugin list in memory, which would otherwise
+			// leave the project with unsaved changes for every spec that follows.
+			if (IProjectManager::Get().IsCurrentProjectDirty())
+			{
+				AddWarning(TEXT("Plugin creation test needs a project without unsaved descriptor changes."));
+				ExceptionHandler.Reset();
+				return;
+			}
+			const FScopedDisposableProject DisposableProject(*this, FScopedDisposableProject::ERedirect::AtCleanup);
+			if (!DisposableProject.IsValid())
+			{
 				return;
 			}
 
@@ -962,6 +1088,272 @@ void FPluginToolsetSpec::Define()
 		});
 	});
 
+	Describe(TEXT("DisallowedPlugins"), [this]()
+	{
+		It(TEXT("Raises error for nonexistent plugin"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([]()
+			{
+				UPluginToolset::GetDisallowedPlugins(TEXT("NonexistentXYZ12345"));
+			});
+			ExpectExceptionContains(TEXT("PluginToolset"));
+
+			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
+			ExceptionHandler->CaptureErrorsIn([]()
+			{
+				UPluginToolset::AddDisallowedPlugin(TEXT("NonexistentXYZ12345"), TEXT("ToolsetRegistry"), TEXT(""));
+			});
+			ExpectExceptionContains(TEXT("PluginToolset"));
+
+			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
+			ExceptionHandler->CaptureErrorsIn([]()
+			{
+				UPluginToolset::RemoveDisallowedPlugin(TEXT("NonexistentXYZ12345"), TEXT("ToolsetRegistry"));
+			});
+			ExpectExceptionContains(TEXT("PluginToolset"));
+		});
+
+		It(TEXT("Add/update/remove round-trip"), [this]()
+		{
+			if (FApp::IsEngineInstalled() || FApp::IsInstalled())
+			{
+				AddInfo(TEXT("Cannot edit non-mod plugins in an installed build. Skipping test."));
+				ExceptionHandler.Reset();
+				return;
+			}
+
+			// Round-trip against a throwaway descriptor under Saved/ - mutating a
+			// real engine .uplugin fails on build machines where the sync is
+			// read-only.
+			const FString TestPluginName = TEXT("PluginToolsetDisallowedTest");
+			const FString TestPluginDir = FPaths::ProjectSavedDir() / TEXT("Temp") / TEXT("PluginToolsetTest");
+			const FString TestDescriptorFileName = TestPluginDir / TestPluginName + TEXT(".uplugin");
+			const FString DisallowedName = TEXT("DataflowCore");
+
+			FText FailReason;
+			const FPluginDescriptor TestDescriptor;
+			if (!TestTrue(TEXT("Test descriptor written"), TestDescriptor.Save(TestDescriptorFileName, FailReason)))
+			{
+				ExceptionHandler.Reset();
+				return;
+			}
+			if (!TestTrue(TEXT("Test plugin registered"), IPluginManager::Get().AddToPluginsList(TestDescriptorFileName, &FailReason)))
+			{
+				IFileManager::Get().DeleteDirectory(*TestPluginDir, /*RequireExists=*/false, /*Tree=*/true);
+				ExceptionHandler.Reset();
+				return;
+			}
+
+			ExceptionHandler->CaptureErrorsIn([this, &TestPluginName, &DisallowedName]()
+			{
+				UPluginToolset::AddDisallowedPlugin(TestPluginName, DisallowedName, TEXT("First"));
+				UPluginToolset::AddDisallowedPlugin(TestPluginName, DisallowedName, TEXT("Second"));
+
+				const TArray<FPluginDisallowedToolsetInfo> Entries = UPluginToolset::GetDisallowedPlugins(TestPluginName);
+				if (TestEqual(TEXT("One entry after adding the same name twice"), Entries.Num(), 1))
+				{
+					TestEqual(TEXT("Name"), Entries[0].Name, DisallowedName);
+					TestEqual(TEXT("Comment updated"), Entries[0].Comment, FString(TEXT("Second")));
+				}
+
+				UPluginToolset::RemoveDisallowedPlugin(TestPluginName, DisallowedName);
+				TestTrue(TEXT("Entry removed"), UPluginToolset::GetDisallowedPlugins(TestPluginName).IsEmpty());
+			});
+			ExpectNoException();
+
+			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
+			ExceptionHandler->CaptureErrorsIn([&TestPluginName, &DisallowedName]()
+			{
+				UPluginToolset::RemoveDisallowedPlugin(TestPluginName, DisallowedName);
+			});
+			ExpectExceptionContains(TEXT("not found"));
+
+			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
+			ExceptionHandler->CaptureErrorsIn([&TestPluginName]()
+			{
+				UPluginToolset::AddDisallowedPlugin(TestPluginName, TestPluginName, TEXT(""));
+			});
+			ExpectExceptionContains(TEXT("cannot disallow itself"));
+
+			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
+			ExceptionHandler->CaptureErrorsIn([&TestPluginName]()
+			{
+				UPluginToolset::AddDisallowedPlugin(TestPluginName, TEXT(""), TEXT(""));
+			});
+			ExpectExceptionContains(TEXT("cannot be empty"));
+
+			// Unregister and delete the throwaway plugin
+			IPluginManager::Get().RemoveFromPluginsList(TestDescriptorFileName);
+			IFileManager::Get().DeleteDirectory(*TestPluginDir, /*RequireExists=*/false, /*Tree=*/true);
+		});
+	});
+
+	Describe(TEXT("AdditionalPluginDirectories"), [this]()
+	{
+		It(TEXT("Matches the project manager's list"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				TestTrue(TEXT("Same list"),
+					UPluginToolset::GetAdditionalPluginDirectories() == IProjectManager::Get().GetAdditionalPluginDirectories());
+			});
+			ExpectNoException();
+		});
+
+		It(TEXT("Raises error when adding a directory that does not exist"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([]()
+			{
+				UPluginToolset::AddAdditionalPluginDirectory(FPaths::ProjectSavedDir() / TEXT("NonexistentDirXYZ12345"));
+			});
+			ExpectException();
+		});
+
+		It(TEXT("Raises error when removing a directory that is not listed"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([]()
+			{
+				UPluginToolset::RemoveAdditionalPluginDirectory(FPaths::ProjectSavedDir() / TEXT("NonexistentDirXYZ12345"));
+			});
+			ExpectException();
+		});
+
+		It(TEXT("Add/remove round-trip"), [this]()
+		{
+			bool bCanModify = true;
+			if (!GConfig->GetBool(TEXT("EditorSettings"), TEXT("bCanModifyProjectPluginDirectoriesFromBrowser"), bCanModify, GEditorIni))
+			{
+				GConfig->GetBool(TEXT("EditorSettings"), TEXT("bCanModifyPluginsFromBrowser"), bCanModify, GEditorIni);
+			}
+			const FString ProjectFile = FPaths::GetProjectFilePath();
+			const bool bWasReadOnly = IFileManager::Get().IsReadOnly(*ProjectFile);
+			if (!bCanModify || (bWasReadOnly && !USourceControlHelpers::IsAvailable()))
+			{
+				AddInfo(TEXT("Project plugin directories cannot be modified here. Skipping test."));
+				ExceptionHandler.Reset();
+				return;
+			}
+
+			// A writable project file that source control hasn't opened may hold local edits, and the add would
+			// check it out and rewrite it.
+			ISourceControlModule& SCModule = ISourceControlModule::Get();
+			const FSourceControlStatePtr ProjectState = SCModule.IsEnabled()
+				? SCModule.GetProvider().GetState(ProjectFile, EStateCacheUsage::ForceUpdate) : nullptr;
+			if (!bWasReadOnly && ProjectState.IsValid() && ProjectState->IsSourceControlled()
+				&& !ProjectState->IsCheckedOut() && !ProjectState->IsAdded())
+			{
+				AddInfo(TEXT("Project file is writable without being checked out and may hold local edits. Skipping test."));
+				ExceptionHandler.Reset();
+				return;
+			}
+			// Each change saves the whole descriptor, which would write any unrelated unsaved changes too.
+			if (IProjectManager::Get().IsCurrentProjectDirty())
+			{
+				AddWarning(TEXT("Additional plugin directory test needs a project without unsaved descriptor changes."));
+				ExceptionHandler.Reset();
+				return;
+			}
+
+			// A fresh directory per run, so it can't be one the user already has or lists.
+			const FString TestDir = FPaths::ConvertRelativePathToFull(
+				FPaths::ProjectSavedDir() / TEXT("Temp") / TEXT("PluginToolsetTest") / FGuid::NewGuid().ToString());
+			IFileManager::Get().MakeDirectory(*TestDir, /*Tree=*/true);
+			auto IsListed = [&TestDir]()
+			{
+				return IProjectManager::Get().GetAdditionalPluginDirectories().ContainsByPredicate(
+					[&TestDir](const FString& Listed) { return FPaths::IsSamePath(Listed, TestDir); });
+			};
+
+			ExceptionHandler->CaptureErrorsIn([this, &TestDir, &IsListed]()
+			{
+				UPluginToolset::AddAdditionalPluginDirectory(TestDir);
+				TestTrue(TEXT("Listed after add"), IsListed());
+
+				UPluginToolset::AddAdditionalPluginDirectory(TestDir);
+				TestTrue(TEXT("Adding twice is a no-op"), IsListed());
+
+				UPluginToolset::RemoveAdditionalPluginDirectory(TestDir);
+				TestFalse(TEXT("Not listed after remove"), IsListed());
+			});
+			ExpectNoException();
+
+			if (IsListed())
+			{
+				IProjectManager::Get().UpdateAdditionalPluginDirectory(TestDir, false);
+			}
+			if (bWasReadOnly)
+			{
+				USourceControlHelpers::RevertFiles({ ProjectFile });
+			}
+			IFileManager::Get().DeleteDirectory(*TestDir, /*RequireExists=*/false, /*Tree=*/true);
+		});
+
+		It(TEXT("Raises error and writes nothing while project file writes are suppressed"), [this]()
+		{
+			bool bCanModify = true;
+			if (!GConfig->GetBool(TEXT("EditorSettings"), TEXT("bCanModifyProjectPluginDirectoriesFromBrowser"), bCanModify, GEditorIni))
+			{
+				GConfig->GetBool(TEXT("EditorSettings"), TEXT("bCanModifyPluginsFromBrowser"), bCanModify, GEditorIni);
+			}
+			if (!bCanModify)
+			{
+				AddInfo(TEXT("Project plugin directories cannot be modified here. Skipping test."));
+				ExceptionHandler.Reset();
+				return;
+			}
+
+			const FString ProjectFile = FPaths::GetProjectFilePath();
+			const FDateTime TimeStampBefore = IFileManager::Get().GetTimeStamp(*ProjectFile);
+			const FString Directory = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir());
+			const FName WriteSuppressionName(TEXT("PluginToolsetSpec"));
+			IProjectManager::Get().AddSuppressProjectFileWrite(WriteSuppressionName);
+			ON_SCOPE_EXIT
+			{
+				IProjectManager::Get().RemoveSuppressProjectFileWrite(WriteSuppressionName);
+			};
+
+			ExceptionHandler->CaptureErrorsIn([&Directory]()
+			{
+				UPluginToolset::AddAdditionalPluginDirectory(Directory);
+			});
+			ExpectExceptionContains(TEXT("suppressed"));
+
+			TestFalse(TEXT("Directory not added"),
+				IProjectManager::Get().GetAdditionalPluginDirectories().ContainsByPredicate([&Directory](const FString& Listed)
+				{
+					return FPaths::IsSamePath(Listed, Directory);
+				}));
+			TestEqual(TEXT("Project file not written"), IFileManager::Get().GetTimeStamp(*ProjectFile), TimeStampBefore);
+		});
+
+		It(TEXT("Raises error when the project file cannot be written"), [this]()
+		{
+			bool bCanModify = true;
+			if (!GConfig->GetBool(TEXT("EditorSettings"), TEXT("bCanModifyProjectPluginDirectoriesFromBrowser"), bCanModify, GEditorIni))
+			{
+				GConfig->GetBool(TEXT("EditorSettings"), TEXT("bCanModifyPluginsFromBrowser"), bCanModify, GEditorIni);
+			}
+			// Only a read-only project file with no source control to check it out reliably fails, as on CI.
+			if (!bCanModify || !IFileManager::Get().IsReadOnly(*FPaths::GetProjectFilePath()) || USourceControlHelpers::IsAvailable())
+			{
+				AddInfo(TEXT("Project file is writable or can be checked out. Skipping test."));
+				ExceptionHandler.Reset();
+				return;
+			}
+
+			ExceptionHandler->CaptureErrorsIn([]()
+			{
+				UPluginToolset::AddAdditionalPluginDirectory(FPaths::ProjectSavedDir());
+			});
+			ExpectExceptionContains(TEXT("could not be saved"));
+			TestFalse(TEXT("Failed add is undone in memory"),
+				IProjectManager::Get().GetAdditionalPluginDirectories().ContainsByPredicate([](const FString& Listed)
+				{
+					return FPaths::IsSamePath(Listed, FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()));
+				}));
+		});
+	});
+
 	Describe(TEXT("SetPluginEnabled"), [this]()
 	{
 		It(TEXT("Raises error for nonexistent plugin"), [this]()
@@ -995,35 +1387,14 @@ void FPluginToolsetSpec::Define()
 				ExceptionHandler.Reset();
 				return;
 			}
-			const FString OriginalProjectFilename = FPaths::GetProjectFilePath();
-			const FString TestDirectory = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::RootDir(), TEXT(".sandbox"), TEXT("PluginToolset"), FGuid::NewGuid().ToString()));
-			if (!TestTrue(TEXT("test directory created"), IFileManager::Get().MakeDirectory(*TestDirectory, true)))
+			const FScopedDisposableProject DisposableProject(*this, FScopedDisposableProject::ERedirect::ForScope);
+			if (!DisposableProject.IsValid())
 			{
 				return;
 			}
-			ON_SCOPE_EXIT
-			{
-				IFileManager::Get().DeleteDirectory(*TestDirectory, false, true);
-			};
-			const FString TestProjectFilename = FPaths::Combine(TestDirectory, TEXT("Persistence.uproject"));
-			const FString SnapshotFilename = FPaths::Combine(TestDirectory, TEXT("Original.uproject"));
+			const FString& TestDirectory = DisposableProject.GetDirectory();
+			const FString& TestProjectFilename = DisposableProject.GetProjectFilename();
 			FText FailureReason;
-			FProjectDescriptor OriginalDescriptor = *CurrentProject;
-			if (!TestTrue(TEXT("snapshot saves"), OriginalDescriptor.Save(SnapshotFilename, FailureReason)))
-			{
-				return;
-			}
-			ON_SCOPE_EXIT
-			{
-				FPaths::SetProjectFilePath(TestProjectFilename);
-				if (ProjectManager.IsCurrentProjectDirty())
-				{
-					TestTrue(TEXT("test project changes saved during cleanup"), ProjectManager.SaveCurrentProjectToDisk(FailureReason));
-				}
-				TestTrue(TEXT("original project descriptor restored"), ProjectManager.LoadProjectFile(SnapshotFilename));
-				FPaths::SetProjectFilePath(OriginalProjectFilename);
-			};
-			FPaths::SetProjectFilePath(TestProjectFilename);
 			const TSharedPtr<IPlugin> TestPlugin = IPluginManager::Get().FindPlugin(TEXT("ToolsetRegistry"));
 			if (!TestTrue(TEXT("test plugin exists"), TestPlugin.IsValid()))
 			{
@@ -1035,28 +1406,44 @@ void FPluginToolsetSpec::Define()
 				return Reference ? Reference->bEnabled : TestPlugin->IsEnabledByDefault(!Descriptor.bDisableEnginePluginsByDefault);
 			};
 
-			ExceptionHandler->CaptureErrorsIn([this]()
+			bool bDisableNeedsRestart = false;
+			ExceptionHandler->CaptureErrorsIn([&bDisableNeedsRestart]()
 			{
-				UPluginToolset::SetPluginEnabled(TEXT("ToolsetRegistry"), false);
+				bDisableNeedsRestart = UPluginToolset::SetPluginEnabled(TEXT("ToolsetRegistry"), false);
 			});
 			ExpectNoException();
 			FProjectDescriptor SavedDescriptor;
 			TestTrue(TEXT("disabled descriptor loads"), SavedDescriptor.Load(TestProjectFilename, FailureReason));
 			TestFalse(TEXT("disabled state persists"), IsSavedPluginEnabled(SavedDescriptor));
 
+			bool bEnableNeedsRestart = true;
 			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
-			ExceptionHandler->CaptureErrorsIn([this]()
+			ExceptionHandler->CaptureErrorsIn([&bEnableNeedsRestart]()
 			{
-				UPluginToolset::SetPluginEnabled(TEXT("ToolsetRegistry"), true);
+				bEnableNeedsRestart = UPluginToolset::SetPluginEnabled(TEXT("ToolsetRegistry"), true);
 			});
 			ExpectNoException();
 			TestTrue(TEXT("enabled descriptor loads"), SavedDescriptor.Load(TestProjectFilename, FailureReason));
 			TestTrue(TEXT("enabled state persists"), IsSavedPluginEnabled(SavedDescriptor));
 			TestFalse(TEXT("project changes saved"), ProjectManager.IsCurrentProjectDirty());
+			TestTrue(TEXT("Disabling a running plugin needs a restart"), bDisableNeedsRestart);
+			TestFalse(TEXT("Restoring the running state needs no restart"), bEnableNeedsRestart);
+			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+			if (TestTrue(TEXT("test project made read-only"), PlatformFile.SetReadOnly(*TestProjectFilename, true)))
+			{
+				ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
+				ExceptionHandler->CaptureErrorsIn([]() { UPluginToolset::SetPluginEnabled(TEXT("ToolsetRegistry"), false); });
+				ExpectExceptionContains(TEXT("read-only"));
+				TestFalse(TEXT("read-only project file refused before anything changed"), ProjectManager.IsCurrentProjectDirty());
+				TestTrue(TEXT("read-only project file leaves the plugin enabled"), IsSavedPluginEnabled(*ProjectManager.GetCurrentProject()));
+				PlatformFile.SetReadOnly(*TestProjectFilename, false);
+			}
+
 			FPaths::SetProjectFilePath(TestDirectory);
 			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
 			ExceptionHandler->CaptureErrorsIn([]() { UPluginToolset::SetPluginEnabled(TEXT("ToolsetRegistry"), false); });
-			ExpectExceptionContains(TEXT("PluginToolset"));
+			ExpectExceptionContains(TEXT("could not be saved"));
+			TestTrue(TEXT("failed change undone in memory"), IsSavedPluginEnabled(*ProjectManager.GetCurrentProject()));
 			FPaths::SetProjectFilePath(TestProjectFilename);
 			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
 			ExceptionHandler->CaptureErrorsIn([]() { UPluginToolset::SetPluginEnabled(TEXT("ToolsetRegistry"), true); });
