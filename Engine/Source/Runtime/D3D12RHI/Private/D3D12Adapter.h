@@ -478,6 +478,9 @@ public:
 	void BlockUntilIdle();
 
 	const FRHIMemoryStats& CollectMemoryStats();
+#if PLATFORM_WINDOWS
+	bool TryGetASDDeviceStatistics(D3D12_STATE_OBJECT_STATISTICS& OutStatistics) const;
+#endif
 	FORCEINLINE const FRHIMemoryStats& GetMemoryStats() const { return MemoryStats; }
 	FORCEINLINE uint64 GetMemoryStatsUpdateFrame() const { return MemoryStatsUpdateFrame; }
 
@@ -568,6 +571,9 @@ protected:
 
 	// LDA setups have one ID3D12Device
 	TRefCountPtr<ID3D12Device> RootDevice;
+#if PLATFORM_WINDOWS
+	TRefCountPtr<ID3D12DeviceStatistics> RootDeviceStatistics;
+#endif
 #if D3D12_MAX_DEVICE_INTERFACE >= 1
 	TRefCountPtr<ID3D12Device1> RootDevice1;
 #endif

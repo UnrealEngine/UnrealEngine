@@ -1931,6 +1931,15 @@ DEFINE_STAT(STAT_ExplicitMaxUsedSamplerDescriptors);
 DEFINE_STAT(STAT_ExplicitUsedSamplerDescriptors);
 DEFINE_STAT(STAT_ExplicitUsedViewDescriptors);
 
+DEFINE_STAT(STAT_D3D12ASDDefaultPSDBRegistered);
+DEFINE_STAT(STAT_D3D12ASDPSOsCreated);
+DEFINE_STAT(STAT_D3D12ASDPSOPSDBCacheMissed);
+DEFINE_STAT(STAT_D3D12ASDPSOTotalCacheMissed);
+DEFINE_STAT(STAT_D3D12ASDPSOCacheUnknown);
+DEFINE_STAT(STAT_D3D12ASDStateObjectsCreated);
+DEFINE_STAT(STAT_D3D12ASDStateObjectPSDBCacheMissed);
+DEFINE_STAT(STAT_D3D12ASDStateObjectTotalCacheMissed);
+DEFINE_STAT(STAT_D3D12ASDStateObjectCacheUnknown);
 
 //--------------------------------------------------------------------------------------------------
 // BuildComputeShaderRootSignature — Build a serialized root signature from a UE shader blob

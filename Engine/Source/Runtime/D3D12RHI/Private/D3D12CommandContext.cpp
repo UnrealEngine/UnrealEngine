@@ -11,6 +11,48 @@ D3D12CommandContext.cpp: RHI  Command Context implementation.
 #include "D3D12RayTracing.h"
 
 #include "D3D12Tracing.h"
+#include "ProfilingDebugging/CsvProfiler.h"
+
+#if PLATFORM_WINDOWS
+CSV_DEFINE_CATEGORY(D3D12ASD, true);
+#endif
+
+#if PLATFORM_WINDOWS && (STATS || CSV_PROFILER_STATS)
+// Stat names must match the CSV stat names (STAT_D3D12ASD<Name>). Every entry goes to the stats group;
+// the _AND_CSV variant also records it in the D3D12ASD CSV category, which is kept small on purpose.
+#define SET_D3D12_ASD_STAT(Name, Value) \
+	SET_DWORD_STAT(STAT_D3D12ASD##Name, Value)
+#define SET_D3D12_ASD_STAT_AND_CSV(Name, Value) \
+	SET_D3D12_ASD_STAT(Name, Value); \
+	CSV_CUSTOM_STAT(D3D12ASD, Name, static_cast<int32>(Value), ECsvCustomStatOp::Set)
+
+// Driver-side ASD cache counters (cumulative since device creation). All values stay zero when the
+// statistics interface is unavailable (older runtime or driver).
+static void UpdateD3D12ASDStatistics(FD3D12Adapter& Adapter)
+{
+	D3D12_STATE_OBJECT_STATISTICS Statistics = {};
+	Adapter.TryGetASDDeviceStatistics(Statistics);
+
+	const D3D12_CREATE_STATE_OBJECT_STATISTICS& PSOStatistics = Statistics.PipelineStateObjectStatistics;
+	const D3D12_CREATE_STATE_OBJECT_STATISTICS& StateObjectStatistics = Statistics.StateObjectStatistics;
+
+	SET_D3D12_ASD_STAT_AND_CSV(DefaultPSDBRegistered, Statistics.DefaultPSDBRegistered ? 1 : 0);
+
+	// PSDB misses are a subset of total misses. Kept out of CSV until verified across IHVs (AMD reports 0 so far).
+	SET_D3D12_ASD_STAT_AND_CSV(PSOsCreated, PSOStatistics.NumCreated);
+	SET_D3D12_ASD_STAT(PSOPSDBCacheMissed, PSOStatistics.NumPSDBCacheMissed);
+	SET_D3D12_ASD_STAT_AND_CSV(PSOTotalCacheMissed, PSOStatistics.NumTotalCacheMissed);
+	SET_D3D12_ASD_STAT(PSOCacheUnknown, PSOStatistics.NumCacheUnknown);
+
+	SET_D3D12_ASD_STAT_AND_CSV(StateObjectsCreated, StateObjectStatistics.NumCreated);
+	SET_D3D12_ASD_STAT(StateObjectPSDBCacheMissed, StateObjectStatistics.NumPSDBCacheMissed);
+	SET_D3D12_ASD_STAT_AND_CSV(StateObjectTotalCacheMissed, StateObjectStatistics.NumTotalCacheMissed);
+	SET_D3D12_ASD_STAT(StateObjectCacheUnknown, StateObjectStatistics.NumCacheUnknown);
+}
+
+#undef SET_D3D12_ASD_STAT_AND_CSV
+#undef SET_D3D12_ASD_STAT
+#endif // PLATFORM_WINDOWS && (STATS || CSV_PROFILER_STATS)
 
 int32 GD3D12MaxCommandsPerCommandList = 10000;
 static FAutoConsoleVariableRef CVarMaxCommandsPerCommandList(
@@ -670,6 +712,7 @@ void FD3D12DynamicRHI::UpdateMemoryStats()
 		// Refresh captured memory stats.
 		MemoryStats = Adapter->CollectMemoryStats();
 		UpdateD3DMemoryStatsAndCSV(MemoryStats, true);
+		UpdateD3D12ASDStatistics(*Adapter);
 	
 #if STATS
 		uint64 MaxTexAllocWastage = 0;

@@ -1090,6 +1090,11 @@ void FD3D12Adapter::InitializeDevices(EStaticRootSignatureMode InStaticRootSigna
 	{
 		CreateRootDevice(bWithD3DDebug);
 
+#if PLATFORM_WINDOWS
+		// Optional ASD cache statistics; stays null on runtimes/drivers without ID3D12DeviceStatistics.
+		RootDevice->QueryInterface(IID_PPV_ARGS(RootDeviceStatistics.GetInitReference()));
+#endif
+
 		// See if we can get any newer device interfaces (to use newer D3D12 features).
 		if (D3D12RHI_ShouldForceCompatibility())
 		{
@@ -2067,6 +2072,20 @@ void FD3D12Adapter::ReleaseTransientUniformBufferAllocator(FTransientUniformBuff
 	FScopeLock Lock(&TransientUniformBufferAllocatorsCS);
 	verify(TransientUniformBufferAllocators.Remove(InAllocator) == 1);
 }
+
+#if PLATFORM_WINDOWS
+bool FD3D12Adapter::TryGetASDDeviceStatistics(D3D12_STATE_OBJECT_STATISTICS& OutStatistics) const
+{
+	if (RootDeviceStatistics != nullptr && SUCCEEDED(RootDeviceStatistics->GetStateObjectStatistics(&OutStatistics)))
+	{
+		return true;
+	}
+
+	// Callers read the struct unconditionally, so never leave partial results behind.
+	OutStatistics = {};
+	return false;
+}
+#endif // PLATFORM_WINDOWS
 
 const FRHIMemoryStats& FD3D12Adapter::CollectMemoryStats()
 {
