@@ -5639,10 +5639,10 @@ void UClass::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 void UClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 {
 	check(!bRelinkExistingProperties || !(ClassFlags & CLASS_Intrinsic));
-	if (bRelinkExistingProperties && !HasAnyClassFlags(CLASS_Partial))
+	if (bRelinkExistingProperties && !HasAnyClassFlags(CLASS_Native))
 	{
 		// Classes linked at runtime (e.g. Blueprint generated classes) can't add partials, but keep the partial memory of the super class
-		// in front of the object. Classes with CLASS_Partial get their layout from ConstructUClassPartials
+		// in front of the object. Native classes get their layout from ConstructUClassPartials
 		const UClass* SuperClass = GetSuperClass();
 		PropertiesStartOffset = SuperClass ? SuperClass->PropertiesStartOffset : 0;
 		LinkInternal(Ar, bRelinkExistingProperties, PropertiesStartOffset);

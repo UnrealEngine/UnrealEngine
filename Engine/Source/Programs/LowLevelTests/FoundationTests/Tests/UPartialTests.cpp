@@ -1234,9 +1234,9 @@ TEST_CASE("Partials MovedPropertyTaggedSerialization", "[CoreUObject][Serializat
 
 namespace UE::PartialTests
 {
-	// Builds a class the way the Blueprint compiler does: only script-inherited flags (so no CLASS_Partial),
-	// one added property, then relinked so the layout is computed at runtime
-	static UClass* NewRuntimeSubclass(UClass* SuperClass, TFunctionRef<FProperty*(UClass*)> NewProperty)
+	// Builds a class the way the Blueprint compiler does: only script-inherited flags (so no CLASS_Partial)
+	// and one added property, without linking it
+	static UClass* NewUnlinkedRuntimeSubclass(UClass* SuperClass, TFunctionRef<FProperty*(UClass*)> NewProperty)
 	{
 		UClass* NewClass = NewObject<UClass>(GetTransientPackage(), NAME_None, RF_Public | RF_Transient);
 		NewClass->ClassFlags |= (SuperClass->ClassFlags & CLASS_ScriptInherit) | CLASS_CompiledFromBlueprint;
@@ -1244,6 +1244,13 @@ namespace UE::PartialTests
 		NewClass->AddCppProperty(NewProperty(NewClass));
 		NewClass->SetSuperStruct(SuperClass);
 		NewClass->Bind();
+		return NewClass;
+	}
+
+	// Same as NewUnlinkedRuntimeSubclass, then relinked so the layout is computed at runtime
+	static UClass* NewRuntimeSubclass(UClass* SuperClass, TFunctionRef<FProperty*(UClass*)> NewProperty)
+	{
+		UClass* NewClass = NewUnlinkedRuntimeSubclass(SuperClass, NewProperty);
 		NewClass->StaticLink(/*bRelinkExistingProperties =*/ true);
 		NewClass->AssembleReferenceTokenStream();
 		NewClass->AddToRoot();
@@ -1377,6 +1384,42 @@ TEST_CASE("Partials RuntimeSubclass", "[CoreUObject][Partials]")
 		CHECK(FTestAccessPartial::GetBeginDestroyCount() == BeginDestroyCountBefore + 1);
 		CHECK(FTestAccessPartial::GetDestructCount() == DestructCountBefore + 1);
 	}
+}
+
+TEST_CASE("Partials RuntimeSubclass With Stale Partial Flag", "[CoreUObject][Partials]")
+{
+	using namespace UE::PartialTests;
+
+	// CLASS_Partial reuses the bit of the deprecated CLASS_NoExport, which old assets can still have set. Loading strips it, and linking
+	// mustn't depend on it either
+	CHECK(EnumHasAnyFlags(CLASS_ShouldNeverBeLoaded, CLASS_Partial));
+
+	UClass* NativeClass = UTestPartialObject::StaticClass();
+	UClass* RuntimeClass = NewUnlinkedRuntimeSubclass(NativeClass, [](UClass* Owner) -> FProperty* { return new FIntProperty(Owner, FName("RuntimeValue")); });
+	RuntimeClass->ClassFlags |= CLASS_Partial;
+	RuntimeClass->AddToRoot();
+	ON_SCOPE_EXIT
+	{
+		RuntimeClass->RemoveFromRoot();
+	};
+	RuntimeClass->StaticLink(/*bRelinkExistingProperties =*/ true);
+
+	REQUIRE(NativeClass->GetPropertiesStartOffset() < 0);
+	REQUIRE(RuntimeClass->GetPropertiesStartOffset() == NativeClass->GetPropertiesStartOffset());
+
+	FIntProperty* RuntimeProp = CastField<FIntProperty>(RuntimeClass->FindPropertyByName(FName("RuntimeValue")));
+	REQUIRE(RuntimeProp != nullptr);
+	CHECK(RuntimeProp->GetOffset_ForInternal() >= NativeClass->GetPropertiesSize() + NativeClass->GetPropertiesStartOffset());
+	CHECK(RuntimeProp->GetOffset_ForInternal() + RuntimeProp->GetSize() <= RuntimeClass->GetPropertiesSize() + RuntimeClass->GetPropertiesStartOffset());
+
+	// A start offset after the one of the super class puts the super class schema at a negative offset, which hit a check in the schema packer
+	RuntimeClass->AssembleReferenceTokenStream();
+
+	UTestPartialObject* Obj = CastChecked<UTestPartialObject>(NewObject<UObject>(GetTransientPackage(), RuntimeClass));
+	RuntimeProp->SetPropertyValue_InContainer(Obj, 4);
+	CHECK(Obj->GetPartial<FTestObjectPartial>().PartialValue == 43);
+	CHECK(Obj->GetPartial<FTestObjectPartial>().PartialString == TEXT("PartialDefault"));
+	CHECK(RuntimeProp->GetPropertyValue_InContainer(Obj) == 4);
 }
 
 TEST_CASE("Partials RuntimeSubclass Alignment", "[CoreUObject][Partials]")
