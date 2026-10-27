@@ -75,6 +75,12 @@ public:
 
 	//~ End UEngine Interface
 
+	/**
+	 * Loads the special materials, engine textures and classes that UEngine::Init would have, which the renderer reads
+	 * from the engine. Called by the rendering bring-up, so a session that never renders does not load them.
+	 */
+	void InitializeObjectReferencesForRendering();
+
 protected:
 
 	/**

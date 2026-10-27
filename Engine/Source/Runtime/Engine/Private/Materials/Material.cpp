@@ -737,6 +737,24 @@ void UMaterialInterface::InitDefaultMaterials()
 	}
 }
 
+void UMaterialInterface::ReinitializeDefaultMaterials()
+{
+	check(IsInGameThread());
+
+	for (int32 Domain = 0; Domain < MD_MAX; ++Domain)
+	{
+		GDefaultMaterials[Domain] = nullptr;
+		GDefaultMaterialsInitialized[Domain] = false;
+	}
+	bDefaultMaterialInitialized = false;
+	bDefaultMaterialInitializationStarted = false;
+
+	for (int32 Domain = 0; Domain < MD_MAX; ++Domain)
+	{
+		UMaterial::GetDefaultMaterial(EMaterialDomain(Domain));
+	}
+}
+
 void UMaterialInterface::PrecacheDefaultMaterialPSOs()
 {
 	PrecacheFallbackMaterialPSOs(GDefaultMaterials[MD_Surface]);

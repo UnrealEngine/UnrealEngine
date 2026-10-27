@@ -12,7 +12,9 @@
 
 #include "UnrealConsole.h"
 #include "UnrealConsolePrologue.h"
+#include "UnrealConsoleRendering.h"
 
+#include "Animation/MorphTarget.h"
 #include "ContentStreaming.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DerivedDataCache.h"
@@ -36,7 +38,6 @@
 #include "PluginReferenceDescriptor.h"
 #include "Internationalization/PackageLocalizationManager.h"
 #include "Internationalization/TextLocalizationManagerGlobals.h"
-#include "Materials/Material.h"
 #include "MeshCardBuild.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
@@ -116,6 +117,12 @@ static void PrewarmGameThreadOnlySingletons(TArray<FTimingEntry>& StartupTimings
 	// never sees it only because UEngine::Init logs the texture-streaming state first.
 	IStreamingManager::Get();
 	LOG_TIME("streaming manager");
+
+	// Class default objects are created lazily here (SetPreCreateCompiledInClassDefaultObjects(false)), and two threads
+	// creating one at once corrupt it. Async skeletal mesh builds get this one on their workers (FSkeletalMeshRenderData::Cache).
+	// Remove once lazy creation is safe off the game thread (unreal-console-ect).
+	GetDefault<UMorphTarget>();
+	LOG_TIME("morph target default object");
 
 	// Async build/import code reaches the DDC from worker threads, and first-time lazy creation asserts on
 	// the game thread:
@@ -507,26 +514,7 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	FModuleManager::Get().LoadModule(TEXT("UnrealEd"));
 	LOG_TIME("unrealed");
 
-	const TCHAR* MockMaterialName = TEXT("/Engine/Transient.MockDefaultMaterial");
-	{
-		TArray<FString> KeysToSet;
-		GConfig->ForEachValueInSection(TEXT("/Script/Engine.Engine"), GEngineIni,
-			[&KeysToSet](FName KeyName, const FString& /*Value*/)
-			{
-				FString Key = KeyName.ToString();
-				if (Key.Contains(TEXT("Default")) && Key.Contains(TEXT("Material")) && !Key.Contains(TEXT("Color")))
-				{
-					KeysToSet.Add(Key);
-				}
-			},
-			/*bUseExpandedValues=*/false);
-		for (const FString& Key : KeysToSet)
-		{
-			GConfig->SetString(TEXT("/Script/Engine.Engine"), *Key, MockMaterialName, GEngineIni);
-		}
-	}
-	NewObject<UMaterial>(GetTransientPackage(), UMaterial::StaticClass(),
-		FName(TEXT("MockDefaultMaterial")), RF_Transient | RF_MarkAsRootSet);
+	UE::UnrealConsole::InstallMockDefaultMaterial();
 	LOG_TIME("mock material");
 
 	FModuleManager::Get().LoadModule(TEXT("Sockets"));
@@ -817,6 +805,9 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	// Cleared again in Shutdown.
 	GIsRunning = true;
 	LOG_TIME("minimal engine");
+
+	UE::UnrealConsole::ApplyRenderingSettings();
+	LOG_TIME("rendering settings");
 
 	FCoreDelegates::GetOnPostEngineInit().Broadcast();
 	LOG_TIME("post-init");

@@ -4,11 +4,13 @@
 
 #include "CoreGlobals.h"
 #include "Editor/EditorProviderRegistration.h"
+#include "Engine/AssetManager.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/World.h"
 #include "GameFramework/WorldSettings.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/PackageName.h"
 #include "EditorSubsystem.h"
 #include "Subsystems/EngineSubsystem.h"
 #include "Subsystems/SubsystemCollection.h"
@@ -104,6 +106,26 @@ void UUnrealConsoleMinimalEngine::TickEditorWorldLevelInstances()
 	{
 		LevelInstanceSubsystem->Tick();
 	}
+}
+
+void UUnrealConsoleMinimalEngine::InitializeObjectReferencesForRendering()
+{
+	// The project's asset manager usually lives in a game module this host does not load, and a missing class is
+	// fatal there. A plain one stands in, without the initial loading: the project's primary asset types name classes
+	// from those same game modules. A native class exists only if its module is loaded, but a Blueprint one can be loaded.
+	if (!AssetManager)
+	{
+		const bool bIsNativeClass = FPackageName::IsScriptPackage(AssetManagerClassName.GetLongPackageName());
+		const UClass* AssetManagerClass = bIsNativeClass ? AssetManagerClassName.ResolveClass() : AssetManagerClassName.TryLoadClass<UAssetManager>();
+		if (!AssetManagerClass)
+		{
+			UE_LOGF(LogUnrealConsole, Display, "Asset manager class %ls is not available; using UAssetManager", *AssetManagerClassName.ToString());
+			AssetManager = NewObject<UAssetManager>(this);
+		}
+	}
+
+	// UEditorEngine's override would initialize the editor subsystem collection a second time; Init already has.
+	UEngine::InitializeObjectReferences();
 }
 
 void UUnrealConsoleMinimalEngine::PreExit()
