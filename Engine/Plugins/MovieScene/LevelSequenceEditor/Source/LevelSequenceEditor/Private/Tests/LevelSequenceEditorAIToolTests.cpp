@@ -26,12 +26,12 @@ bool FLevelSequenceEditorAIToolTests::RunTest(const FString& Parameters)
 		"GetSelectedFolders", "GetDirectlySelectedFolders", "GetTrackFilterNames", "IsTrackFilterActive", "GetTrackFilterText", "GetCurrentLevelSequence",
 		"GetSubSequenceHierarchy", "GetPlaybackSpeed", "IsPlaying", "GetSelectedChannels",
 		"IsLevelSequenceLocked", "IsCameraCutLockedToViewport", "GetGlobalPosition", "GetLoopMode",
-		"GetSelectionRangeStart", "GetSelectionRangeEnd"
+		"GetSelectionRangeStart", "GetSelectionRangeEnd", "HasSelectionRange"
 	};
 	const TSet<FName> WriteNames = {
 		"SelectTracks", "SelectSections", "SelectBindings", "SelectFolders", "EmptySelection", "SetTrackFilterActive", "SetTrackFilterText",
 		"CreateLevelSequence", "SetPlaybackSpeed", "SelectChannels", "SetLockLevelSequence",
-		"SetLoopMode", "SetSelectionRangeStart", "SetSelectionRangeEnd"
+		"SetLoopMode", "SetSelectionRangeStart", "SetSelectionRangeEnd", "ClearSelectionRange"
 	};
 	int32 ToolCount = 0;
 	for (TFieldIterator<UFunction> Function(LibraryClass, EFieldIteratorFlags::ExcludeSuper); Function; ++Function)
@@ -45,7 +45,7 @@ bool FLevelSequenceEditorAIToolTests::RunTest(const FString& Parameters)
 		const FName Name = Function->GetFName();
 		TestTrue(TEXT("Only reviewed editor-state methods are selected"), ReadNames.Contains(Name) || WriteNames.Contains(Name));
 		TestTrue(TEXT("Static native dispatch"), Function->HasAnyFunctionFlags(FUNC_Static));
-		const bool bPythonOnly = Name == "CreateLevelSequence" || Name == "GetTrackFilterText" || Name == "SetTrackFilterText";
+		const bool bPythonOnly = Name == "CreateLevelSequence" || Name == "GetTrackFilterText" || Name == "SetTrackFilterText" || Name == "HasSelectionRange" || Name == "ClearSelectionRange";
 		TestEqual(TEXT("Blueprint exposure is unchanged"), Function->HasAnyFunctionFlags(FUNC_BlueprintCallable), !bPythonOnly);
 		if (bPythonOnly)
 		{
@@ -54,7 +54,7 @@ bool FLevelSequenceEditorAIToolTests::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Access mode"), Function->GetMetaData("AIAccessMode"),
 			ReadNames.Contains(Name) ? FString(TEXT("Read")) : FString(TEXT("Write")));
 	}
-	TestEqual(TEXT("Selected editor-state method count"), ToolCount, 34);
+	TestEqual(TEXT("Selected editor-state method count"), ToolCount, 36);
 	for (const TCHAR* DeprecatedName : { TEXT("IsTrackFilterEnabled"), TEXT("SetTrackFilterEnabled") })
 	{
 		const UFunction* Deprecated = LibraryClass->FindFunctionByName(DeprecatedName);

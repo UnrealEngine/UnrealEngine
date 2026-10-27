@@ -77,6 +77,15 @@ public:
 	static UE_API UMovieSceneSection* AddSection(UMovieSceneTrack* Track);
 
 	/**
+	 * Add a new section of SectionClass to this track and return it, as the track's add-section menu does for tracks that
+	 * offer more than one section type. SectionClass must be a section type the track supports, which on material tracks
+	 * includes the legacy parameter section. A Blueprint section type must be visible in this editor and allowed by its
+	 * asset reference filter. Like AddSection, the new section keeps its default range.
+	 */
+	UFUNCTION(meta=(PythonCallable, ScriptMethod, AICallable, AIAccessMode="Write"))
+	static UE_API UMovieSceneSection* AddSectionOfClass(UMovieSceneTrack* Track, TSubclassOf<UMovieSceneSection> SectionClass);
+
+	/**
 	 * Access all this track's sections
 	 *
 	 * @param Track        The track to use

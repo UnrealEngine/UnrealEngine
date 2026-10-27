@@ -3,6 +3,7 @@
 #include "ExtensionLibraries/MovieScenePropertyTrackExtensions.h"
 #include "SequencerScriptingAccess.h"
 #include "Tracks/MovieSceneByteTrack.h"
+#include "Tracks/MovieSceneEnumTrack.h"
 #include "Tracks/MovieSceneObjectPropertyTrack.h"
 #include "UObject/Stack.h"
 
@@ -107,6 +108,47 @@ UEnum* UMovieScenePropertyTrackExtensions::GetByteTrackEnum(UMovieSceneByteTrack
 	}
 
 	return Track->GetEnum();
+}
+
+void UMovieScenePropertyTrackExtensions::SetEnumTrackEnum(UMovieSceneEnumTrack* Track, UEnum* InEnum)
+{
+	if (!UE::SequencerScripting::CheckObjectAccessForScripting(Track, true, TEXT("Cannot call SetEnumTrackEnum on a null track")))
+	{
+		return;
+	}
+	if (!InEnum)
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("An enum is required"));
+		return;
+	}
+	if (!UE::SequencerScripting::CheckAssetReferenceForScripting(Track, InEnum))
+	{
+		return;
+	}
+
+	// SetEnum also updates the enum on every section of the track.
+	Track->Modify();
+	for (UMovieSceneSection* Section : Track->GetAllSections())
+	{
+		Section->Modify();
+	}
+	Track->SetEnum(InEnum);
+}
+
+UEnum* UMovieScenePropertyTrackExtensions::GetEnumTrackEnum(UMovieSceneEnumTrack* Track)
+{
+	if (!UE::SequencerScripting::CheckObjectAccessForScripting(Track, false, TEXT("Cannot call GetEnumTrackEnum on a null track")))
+	{
+		return nullptr;
+	}
+	UEnum* Enum = Track->GetEnum();
+	FString AccessError;
+	if (!UE::SequencerScripting::IsAssetAccessibleForScripting(Enum, false, AccessError))
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("The track's enum is not visible in this editor"));
+		return nullptr;
+	}
+	return Enum;
 }
 
 

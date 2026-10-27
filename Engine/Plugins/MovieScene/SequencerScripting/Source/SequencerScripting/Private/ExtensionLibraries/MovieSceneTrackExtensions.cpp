@@ -125,6 +125,41 @@ UMovieSceneSection* UMovieSceneTrackExtensions::AddSection(UMovieSceneTrack* Tra
 	return NewSection;
 }
 
+UMovieSceneSection* UMovieSceneTrackExtensions::AddSectionOfClass(UMovieSceneTrack* Track, TSubclassOf<UMovieSceneSection> SectionClass)
+{
+	if (!UE::SequencerScripting::CheckObjectAccessForScripting(Track, true, TEXT("Cannot call AddSectionOfClass on a null track")))
+	{
+		return nullptr;
+	}
+	UClass* Class = SectionClass.Get();
+	if (!Class || Class->HasAnyClassFlags(CLASS_Abstract) || !Track->SupportsType(Class))
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(FString::Printf(TEXT("%s is not a section type this track supports"), *GetNameSafe(Class)));
+		return nullptr;
+	}
+	if (!UE::SequencerScripting::CheckAssetReferenceForScripting(Track, Class))
+	{
+		return nullptr;
+	}
+	if (!CanCreateVectorSection(Track))
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Call SetNumChannelsUsed (set_num_channels_used in Python) with 2, 3 or 4 on a vector track before adding a section"));
+		return nullptr;
+	}
+
+	// The track's own section creation applies its setup, such as a vector section's channel count, so it is used
+	// whenever it makes the requested type; other supported types are created directly, as the add-section menu does.
+	UMovieSceneSection* NewSection = Track->CreateNewSection();
+	if (!NewSection || NewSection->GetClass() != Class)
+	{
+		NewSection = NewObject<UMovieSceneSection>(Track, Class, NAME_None, RF_Transactional);
+	}
+
+	Track->Modify();
+	Track->AddSection(*NewSection);
+	return NewSection;
+}
+
 TArray<UMovieSceneSection*> UMovieSceneTrackExtensions::GetSections(UMovieSceneTrack* Track)
 {
 	if (!UE::SequencerScripting::CheckObjectAccessForScripting(Track, false, TEXT("Cannot call GetSections on a null track")))

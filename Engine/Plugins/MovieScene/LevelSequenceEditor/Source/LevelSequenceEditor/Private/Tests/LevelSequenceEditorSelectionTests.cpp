@@ -8,14 +8,19 @@
 #include "Containers/Array.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
+#include "Editor.h"
 #include "GameFramework/Actor.h"
 #include "HAL/UnrealMemory.h"
+#include "IAssetTools.h"
 #include "ISequencer.h"
 #include "Internationalization/Text.h"
 #include "LevelSequence.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
+#include "Misc/NamePermissionList.h"
+#include "Misc/PackageName.h"
+#include "Misc/ScopeExit.h"
 #include "MovieScene.h"
 #include "MovieSceneBindingProxy.h"
 #include "MovieSceneFolder.h"
@@ -417,6 +422,78 @@ bool FLevelSequenceEditorSelectionTrackFilterTextTest::RunTest(const FString& Pa
 	TestTrue(TEXT("An empty string raises no error"), CallLibraryFunction<FString>(TEXT("SetTrackFilterText"), TEXT("FilterText"), FString()).IsEmpty());
 	TestTrue(TEXT("An empty string clears the filter text"), ULevelSequenceEditorBlueprintLibrary::GetTrackFilterText().IsEmpty());
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLevelSequenceEditorSelectionRangeClearTest,
+	"Sequencer.LevelSequenceEditor.Selection.ClearSelectionRange",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLevelSequenceEditorSelectionRangeClearTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::LevelSequenceEditor::Tests;
+
+	ULevelSequenceEditorBlueprintLibrary::CloseLevelSequence();
+	const FString NoSequencer(TEXT("No level sequence is open in Sequencer"));
+	{
+		FSelectionScriptCall Clear(ULevelSequenceEditorBlueprintLibrary::StaticClass()->GetDefaultObject(), TEXT("ClearSelectionRange"));
+		TestTrue(TEXT("ClearSelectionRange raises without Sequencer"), Clear.CallAndCaptureErrors().Contains(NoSequencer));
+		FSelectionScriptCall Has(ULevelSequenceEditorBlueprintLibrary::StaticClass()->GetDefaultObject(), TEXT("HasSelectionRange"));
+		TestTrue(TEXT("HasSelectionRange raises without Sequencer"), Has.CallAndCaptureErrors().Contains(NoSequencer));
+	}
+
+	FSelectionSequence Fixture(TEXT("ClearSelectionRange"));
+	if (!TestTrue(TEXT("Sequence opens"), ULevelSequenceEditorBlueprintLibrary::OpenLevelSequence(Fixture.Sequence.Get())))
+	{
+		return false;
+	}
+	FCloseSequenceOnExit CloseOnExit;
+
+	TestFalse(TEXT("No selection range initially"), ULevelSequenceEditorBlueprintLibrary::HasSelectionRange());
+	ULevelSequenceEditorBlueprintLibrary::SetSelectionRangeStart(10);
+	ULevelSequenceEditorBlueprintLibrary::SetSelectionRangeEnd(20);
+	TestTrue(TEXT("Selection range set"), ULevelSequenceEditorBlueprintLibrary::HasSelectionRange());
+
+	ULevelSequenceEditorBlueprintLibrary::ClearSelectionRange();
+	TestFalse(TEXT("Selection range cleared"), ULevelSequenceEditorBlueprintLibrary::HasSelectionRange());
+	TestTrue(TEXT("Movie scene range is empty"), Fixture.Sequence->GetMovieScene()->GetSelectionRange().IsEmpty());
+	TestEqual(TEXT("Cleared start"), ULevelSequenceEditorBlueprintLibrary::GetSelectionRangeStart(), 0);
+	TestEqual(TEXT("Cleared end"), ULevelSequenceEditorBlueprintLibrary::GetSelectionRangeEnd(), 0);
+
+	TestTrue(TEXT("Clearing is its own undo step"), GEditor->UndoTransaction());
+	TestTrue(TEXT("Undo restores the selection range"), ULevelSequenceEditorBlueprintLibrary::HasSelectionRange());
+	TestEqual(TEXT("Restored start"), ULevelSequenceEditorBlueprintLibrary::GetSelectionRangeStart(), 10);
+	TestEqual(TEXT("Restored end"), ULevelSequenceEditorBlueprintLibrary::GetSelectionRangeEnd(), 20);
+
+	{
+		const FName Owner(*FGuid::NewGuid().ToString());
+		IAssetTools::Get().GetFolderPermissionList()->AddDenyListItem(Owner, FPackageName::GetLongPackagePath(Fixture.Package->GetName()));
+		ON_SCOPE_EXIT
+		{
+			IAssetTools::Get().GetFolderPermissionList()->UnregisterOwner(Owner);
+		};
+		const FString NotVisible(TEXT("The owning asset is not visible in this editor"));
+		FSelectionScriptCall Clear(ULevelSequenceEditorBlueprintLibrary::StaticClass()->GetDefaultObject(), TEXT("ClearSelectionRange"));
+		TestTrue(TEXT("ClearSelectionRange raises on a hidden sequence"), Clear.CallAndCaptureErrors().Contains(NotVisible));
+		FSelectionScriptCall Has(ULevelSequenceEditorBlueprintLibrary::StaticClass()->GetDefaultObject(), TEXT("HasSelectionRange"));
+		TestTrue(TEXT("HasSelectionRange raises on a hidden sequence"), Has.CallAndCaptureErrors().Contains(NotVisible));
+		TestFalse(TEXT("A hidden sequence keeps its selection range"), Fixture.Sequence->GetMovieScene()->GetSelectionRange().IsEmpty());
+	}
+
+	{
+		// Sequencer lets users clear the selection range of a read-only sequence, so scripts can too.
+		Fixture.Sequence->GetMovieScene()->SetReadOnly(true);
+		ON_SCOPE_EXIT
+		{
+			Fixture.Sequence->GetMovieScene()->SetReadOnly(false);
+		};
+		FSelectionScriptCall Clear(ULevelSequenceEditorBlueprintLibrary::StaticClass()->GetDefaultObject(), TEXT("ClearSelectionRange"));
+		TestTrue(TEXT("ClearSelectionRange raises nothing on a read-only sequence"), Clear.CallAndCaptureErrors().IsEmpty());
+		TestTrue(TEXT("A read-only sequence's selection range is cleared"), Fixture.Sequence->GetMovieScene()->GetSelectionRange().IsEmpty());
+	}
+
+	ULevelSequenceEditorBlueprintLibrary::ClearSelectionRange();
+	TestFalse(TEXT("Clearing an empty range is a no-op"), ULevelSequenceEditorBlueprintLibrary::HasSelectionRange());
 	return true;
 }
 

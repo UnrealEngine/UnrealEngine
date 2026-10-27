@@ -28,6 +28,8 @@
 
 #include "LevelEditorViewport.h"
 #include "MovieScene.h"
+#include "ScopedTransaction.h"
+#include "SequencerScriptingAccess.h"
 #include "MovieSceneFolder.h"
 #include "MovieSceneBindingProxy.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -657,7 +659,7 @@ static bool HasChannelNamed(ISequencer& Sequencer, const UMovieSceneSection* Sec
 }
 
 /** The focused movie scene that selection entries must belong to; raises and returns null when there is none. */
-static const UMovieScene* GetSelectionMovieSceneOrRaise(const TSharedPtr<ISequencer>& Sequencer)
+static UMovieScene* GetSelectionMovieSceneOrRaise(const TSharedPtr<ISequencer>& Sequencer)
 {
 	if (!Sequencer.IsValid())
 	{
@@ -665,7 +667,7 @@ static const UMovieScene* GetSelectionMovieSceneOrRaise(const TSharedPtr<ISequen
 		return nullptr;
 	}
 	const UMovieSceneSequence* FocusedSequence = Sequencer->GetFocusedMovieSceneSequence();
-	const UMovieScene* FocusedMovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
+	UMovieScene* FocusedMovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
 	if (!FocusedMovieScene)
 	{
 		RaiseSelectionScriptError(TEXT("Sequencer has no focused movie scene"));
@@ -1013,6 +1015,41 @@ int32 ULevelSequenceEditorBlueprintLibrary::GetSelectionRangeEnd()
 	}
 
 	return 0;
+}
+
+/** GetSelectionMovieSceneOrRaise that also raises when the focused sequence is not visible to scripting. */
+static UMovieScene* GetVisibleSelectionMovieSceneOrRaise(const TSharedPtr<ISequencer>& Sequencer)
+{
+	UMovieScene* MovieScene = GetSelectionMovieSceneOrRaise(Sequencer);
+	FString AccessError;
+	if (MovieScene && !UE::SequencerScripting::IsObjectAccessibleForScripting(MovieScene, /* bRequireWritable */ false, AccessError))
+	{
+		RaiseSelectionScriptError(AccessError);
+		return nullptr;
+	}
+	return MovieScene;
+}
+
+bool ULevelSequenceEditorBlueprintLibrary::HasSelectionRange()
+{
+	const UMovieScene* MovieScene = GetVisibleSelectionMovieSceneOrRaise(CurrentSequencer.Pin());
+	return MovieScene && !MovieScene->GetSelectionRange().IsEmpty();
+}
+
+void ULevelSequenceEditorBlueprintLibrary::ClearSelectionRange()
+{
+	// Read access only, as for the selection range setters and Sequencer's Clear Selection Range: the selection range is
+	// editor view state that Sequencer lets users change on read-only and locked sequences.
+	UMovieScene* MovieScene = GetVisibleSelectionMovieSceneOrRaise(CurrentSequencer.Pin());
+	if (!MovieScene || MovieScene->GetSelectionRange().IsEmpty())
+	{
+		return;
+	}
+
+	// Its own undo step, like the selection range start and end setters, which go through Sequencer's transaction.
+	const FScopedTransaction Transaction(NSLOCTEXT("LevelSequenceEditorBlueprintLibrary", "ClearSelectionRange", "Clear Selection Range"));
+	MovieScene->Modify();
+	MovieScene->SetSelectionRange(TRange<FFrameNumber>::Empty());
 }
 
 void ULevelSequenceEditorBlueprintLibrary::SetSequencer(TSharedRef<ISequencer> InSequencer)

@@ -278,6 +278,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Read"))
 	static UE_API int32 GetSelectionRangeEnd();
 
+	/** Whether the focused sequence has a selection range. When it does not, the selection range start and end are both 0. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode="Read"))
+	static UE_API bool HasSelectionRange();
+
+	/** Clear the focused sequence's selection range as an undoable step, as Clear Selection Range in the time slider does, including on a read-only sequence. Raises when no Sequencer is open. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API void ClearSelectionRange();
+
 public:
 
 	/** Refresh Sequencer UI on next tick */

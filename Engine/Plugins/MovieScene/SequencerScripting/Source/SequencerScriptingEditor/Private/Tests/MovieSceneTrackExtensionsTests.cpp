@@ -26,6 +26,55 @@ EMovieSceneChannelProxyType UMovieSceneDuplicateChannelNameSection::CacheChannel
 	return EMovieSceneChannelProxyType::Static;
 }
 
+bool UMovieSceneSectionTypeTestTrack::SupportsType(TSubclassOf<UMovieSceneSection> SectionClass) const
+{
+	return SupportedSections.Contains(SectionClass);
+}
+
+UMovieSceneSection* UMovieSceneSectionTypeTestTrack::CreateNewSection()
+{
+	return SupportedSections.Num() > 0 && SupportedSections[0]
+		? NewObject<UMovieSceneSection>(this, SupportedSections[0].Get(), NAME_None, RF_Transactional)
+		: nullptr;
+}
+
+const TArray<UMovieSceneSection*>& UMovieSceneSectionTypeTestTrack::GetAllSections() const
+{
+	return Sections;
+}
+
+void UMovieSceneSectionTypeTestTrack::AddSection(UMovieSceneSection& Section)
+{
+	Sections.AddUnique(&Section);
+}
+
+void UMovieSceneSectionTypeTestTrack::RemoveSection(UMovieSceneSection& Section)
+{
+	Sections.Remove(&Section);
+}
+
+void UMovieSceneSectionTypeTestTrack::RemoveSectionAt(int32 SectionIndex)
+{
+	Sections.RemoveAt(SectionIndex);
+}
+
+bool UMovieSceneSectionTypeTestTrack::HasSection(const UMovieSceneSection& Section) const
+{
+	return Sections.Contains(&Section);
+}
+
+bool UMovieSceneSectionTypeTestTrack::IsEmpty() const
+{
+	return Sections.IsEmpty();
+}
+
+#if WITH_EDITORONLY_DATA
+FText UMovieSceneSectionTypeTestTrack::GetDisplayName() const
+{
+	return FText::FromString(TEXT("Section Type Test Track"));
+}
+#endif
+
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AssetToolsModule.h"
@@ -33,7 +82,10 @@ EMovieSceneChannelProxyType UMovieSceneDuplicateChannelNameSection::CacheChannel
 #include "Containers/UnrealString.h"
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
+#include "Engine/Blueprint.h"
+#include "Engine/BlueprintGeneratedClass.h"
 #include "IAssetTools.h"
+#include "Kismet2/KismetEditorUtilities.h"
 #include "LevelSequence.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CoreMisc.h"
@@ -48,6 +100,10 @@ EMovieSceneChannelProxyType UMovieSceneDuplicateChannelNameSection::CacheChannel
 #include "ToolsetCore/ToolsetProvider.h"
 #include "Sections/MovieSceneEventRepeaterSection.h"
 #include "Sections/MovieSceneEventTriggerSection.h"
+#include "Sections/MovieSceneBoolSection.h"
+#include "Sections/MovieSceneComponentMaterialParameterSection.h"
+#include "Sections/MovieSceneParameterSection.h"
+#include "Sections/MovieSceneVectorSection.h"
 #include "Tracks/MovieSceneBoolTrack.h"
 #include "Tracks/MovieSceneByteTrack.h"
 #include "Tracks/MovieScene3DTransformTrack.h"
@@ -56,6 +112,8 @@ EMovieSceneChannelProxyType UMovieSceneDuplicateChannelNameSection::CacheChannel
 #include "Systems/MovieScenePiecewiseDoubleBlenderSystem.h"
 #include "Systems/MovieSceneQuaternionBlenderSystem.h"
 #include "Tracks/MovieSceneEventTrack.h"
+#include "Tracks/MovieSceneMaterialTrack.h"
+#include "Tracks/MovieSceneVectorTrack.h"
 #include "UObject/Class.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/Package.h"
@@ -91,6 +149,30 @@ namespace UE::SequencerScripting::Tests
 		FString FolderPath;
 		TStrongObjectPtr<ULevelSequence> Sequence;
 		TStrongObjectPtr<UMovieSceneBoolTrack> Track;
+	};
+
+	struct FBlueprintSectionFixture
+	{
+		FBlueprintSectionFixture()
+			: Owner(*FGuid::NewGuid().ToString())
+			, FolderPath(FString::Printf(TEXT("/Game/Automation/SectionTypePermissions/%s"), *Owner.ToString()))
+		{
+			Package.Reset(CreatePackage(*(FolderPath + TEXT("/Section"))));
+			Blueprint.Reset(FKismetEditorUtilities::CreateBlueprint(UMovieSceneBlueprintableTestSection::StaticClass(), Package.Get(), TEXT("Section"),
+				BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass()));
+		}
+
+		~FBlueprintSectionFixture()
+		{
+			IAssetTools::Get().GetFolderPermissionList()->UnregisterOwner(Owner);
+			Blueprint->ClearFlags(RF_Public | RF_Standalone);
+			Package->SetDirtyFlag(false);
+		}
+
+		FName Owner;
+		FString FolderPath;
+		TStrongObjectPtr<UPackage> Package;
+		TStrongObjectPtr<UBlueprint> Blueprint;
 	};
 }
 
@@ -134,8 +216,8 @@ void FMovieSceneTrackExtensionsSpec::Define()
 		TestTrue(TEXT("Provider interface"), LibraryClass->ImplementsInterface(UToolsetProvider::StaticClass()));
 		const TSet<FName> ReadNames = { "GetSections", "GetDisplayName", "GetSectionToKey", "IsDeactivated", "IsRowDeactivated",
 			"GetCameraCutCanBlend", "GetCameraCutAutoArrangeSections", "GetBlenderSystem", "GetSupportedBlenderSystems" };
-		const TSet<FName> WriteNames = { "AddSection", "RemoveSection", "SetDisplayName", "SetCameraCutCanBlend", "SetCameraCutAutoArrangeSections", "SetBlenderSystem" };
-		const TSet<FName> PythonOnlyNames = { "GetCameraCutCanBlend", "SetCameraCutCanBlend", "GetCameraCutAutoArrangeSections", "SetCameraCutAutoArrangeSections",
+		const TSet<FName> WriteNames = { "AddSection", "AddSectionOfClass", "RemoveSection", "SetDisplayName", "SetCameraCutCanBlend", "SetCameraCutAutoArrangeSections", "SetBlenderSystem" };
+		const TSet<FName> PythonOnlyNames = { "AddSectionOfClass", "GetCameraCutCanBlend", "SetCameraCutCanBlend", "GetCameraCutAutoArrangeSections", "SetCameraCutAutoArrangeSections",
 			"GetBlenderSystem", "SetBlenderSystem", "GetSupportedBlenderSystems" };
 		int32 ToolCount = 0;
 		for (TFieldIterator<UFunction> Function(LibraryClass, EFieldIteratorFlags::ExcludeSuper); Function; ++Function)
@@ -153,7 +235,7 @@ void FMovieSceneTrackExtensionsSpec::Define()
 				TestEqual(TEXT("Access mode"), Function->GetMetaData("AIAccessMode"), bRead ? FString(TEXT("Read")) : FString(TEXT("Write")));
 			}
 		}
-		TestEqual(TEXT("Tool count"), ToolCount, 15);
+		TestEqual(TEXT("Tool count"), ToolCount, 16);
 	});
 
 	It("reports track and row deactivation from the saved eval flags", [this]()
@@ -203,6 +285,113 @@ void FMovieSceneTrackExtensionsSpec::Define()
 			TestEqual(TEXT("First position"), Sections[0], First);
 			TestEqual(TEXT("Second position"), Sections[1], Second);
 		}
+	});
+
+	It("adds a section of any supported type, using the track's own creation for its default type", [this]()
+	{
+		UMovieSceneComponentMaterialTrack* MaterialTrack = Sequence->GetMovieScene()->AddTrack<UMovieSceneComponentMaterialTrack>();
+		UMovieSceneSection* DefaultSection = nullptr;
+		UMovieSceneSection* LegacySection = nullptr;
+		UMovieSceneSection* BoolSection = nullptr;
+		const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([this, MaterialTrack, &DefaultSection, &LegacySection, &BoolSection]()
+		{
+			DefaultSection = UMovieSceneTrackExtensions::AddSectionOfClass(MaterialTrack, UMovieSceneComponentMaterialParameterSection::StaticClass());
+			LegacySection = UMovieSceneTrackExtensions::AddSectionOfClass(MaterialTrack, UMovieSceneParameterSection::StaticClass());
+			BoolSection = UMovieSceneTrackExtensions::AddSectionOfClass(Track.Get(), UMovieSceneBoolSection::StaticClass());
+		});
+		TestTrue(TEXT("No errors"), Errors.IsEmpty());
+		if (TestNotNull(TEXT("Default type section"), DefaultSection) && TestNotNull(TEXT("Legacy type section"), LegacySection) && TestNotNull(TEXT("Bool section"), BoolSection))
+		{
+			TestEqual(TEXT("Default type"), DefaultSection->GetClass(), UMovieSceneComponentMaterialParameterSection::StaticClass());
+			TestEqual(TEXT("Legacy type"), LegacySection->GetClass(), UMovieSceneParameterSection::StaticClass());
+			TestEqual(TEXT("Track owns the legacy section"), LegacySection->GetOuter(), static_cast<UObject*>(MaterialTrack));
+			TestEqual(TEXT("Both added"), MaterialTrack->GetAllSections().Num(), 2);
+			TestTrue(TEXT("Bool section added"), Track->HasSection(*BoolSection));
+		}
+	});
+
+	It("rejects unsupported, abstract and null section types, vector tracks without a channel count and read-only scenes", [this]()
+	{
+		UMovieSceneDoubleVectorTrack* VectorTrack = Sequence->GetMovieScene()->AddTrack<UMovieSceneDoubleVectorTrack>();
+		TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([this, VectorTrack]()
+		{
+			UMovieSceneTrackExtensions::AddSectionOfClass(Track.Get(), UMovieSceneParameterSection::StaticClass());
+			UMovieSceneTrackExtensions::AddSectionOfClass(Track.Get(), UMovieSceneSection::StaticClass());
+			UMovieSceneTrackExtensions::AddSectionOfClass(Track.Get(), nullptr);
+			UMovieSceneTrackExtensions::AddSectionOfClass(VectorTrack, UMovieSceneDoubleVectorSection::StaticClass());
+			UMovieSceneTrackExtensions::AddSectionOfClass(nullptr, UMovieSceneBoolSection::StaticClass());
+		});
+		if (TestEqual(TEXT("One error per call"), Errors.Num(), 5))
+		{
+			TestTrue(TEXT("Unsupported type"), Errors[0].Contains(TEXT("MovieSceneParameterSection is not a section type this track supports")));
+			TestTrue(TEXT("Abstract or unsupported base type"), Errors[1].Contains(TEXT("is not a section type this track supports")));
+			TestTrue(TEXT("Null type"), Errors[2].Contains(TEXT("None is not a section type this track supports")));
+			TestTrue(TEXT("Vector channel count"), Errors[3].Contains(TEXT("set_num_channels_used")));
+			TestTrue(TEXT("Null track"), Errors[4].Contains(TEXT("null track")));
+		}
+		TestTrue(TEXT("Nothing added to the bool track"), Track->GetAllSections().IsEmpty());
+		TestTrue(TEXT("Nothing added to the vector track"), VectorTrack->GetAllSections().IsEmpty());
+
+		Sequence->GetMovieScene()->SetReadOnly(true);
+		Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([this]()
+		{
+			UMovieSceneTrackExtensions::AddSectionOfClass(Track.Get(), UMovieSceneBoolSection::StaticClass());
+		});
+		Sequence->GetMovieScene()->SetReadOnly(false);
+		TestTrue(TEXT("Read-only scene"), UE::SequencerScripting::Tests::IsSingleError(Errors, TEXT("The owning movie scene is read-only")));
+		TestTrue(TEXT("Nothing added on a read-only scene"), Track->GetAllSections().IsEmpty());
+	});
+
+	It("adds a Blueprint section type as one undoable step and rejects a hidden one", [this]()
+	{
+		if (!TestTrue(TEXT("No active transaction"), GEditor->Trans && !GEditor->Trans->IsActive() && !GIsTransacting))
+		{
+			return;
+		}
+		UE::SequencerScripting::Tests::FBlueprintSectionFixture Blueprint;
+		UClass* BlueprintClass = Blueprint.Blueprint->GeneratedClass;
+		if (!TestNotNull(TEXT("Blueprint section class"), BlueprintClass))
+		{
+			return;
+		}
+		UMovieSceneSectionTypeTestTrack* SectionTypeTrack = Cast<UMovieSceneSectionTypeTestTrack>(Sequence->GetMovieScene()->AddTrack(UMovieSceneSectionTypeTestTrack::StaticClass()));
+		if (!TestNotNull(TEXT("Section type track"), SectionTypeTrack))
+		{
+			return;
+		}
+		SectionTypeTrack->SupportedSections = { UMovieSceneBlueprintableTestSection::StaticClass(), BlueprintClass };
+
+		// Keeps the original undo buffer referenced while the guard swaps it out.
+		const TStrongObjectPtr<UTransactor> OriginalBuffer(GEditor->Trans.Get());
+		const TStrongObjectPtr<UTransBuffer> TestBuffer(NewObject<UTransBuffer>(GetTransientPackage()));
+		TestBuffer->Initialize(1024 * 1024);
+		TGuardValue<TObjectPtr<UTransactor>> BufferGuard(GEditor->Trans, TestBuffer.Get());
+		TStrongObjectPtr<UMovieSceneSection> Section;
+		TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([SectionTypeTrack, BlueprintClass, &Section]()
+		{
+			FScopedTransaction Transaction(NSLOCTEXT("MovieSceneTrackExtensionsTests", "AddSectionOfClass", "Add section of class"));
+			Section.Reset(UMovieSceneTrackExtensions::AddSectionOfClass(SectionTypeTrack, BlueprintClass));
+		});
+		TestTrue(TEXT("No errors"), Errors.IsEmpty());
+		if (!TestNotNull(TEXT("Blueprint section"), Section.Get()))
+		{
+			return;
+		}
+		TestEqual(TEXT("Blueprint type"), Section->GetClass(), BlueprintClass);
+		TestEqual(TEXT("Track owns the section"), Section->GetOuter(), static_cast<UObject*>(SectionTypeTrack));
+		TestTrue(TEXT("Section added"), SectionTypeTrack->HasSection(*Section.Get()));
+		TestTrue(TEXT("Undo add"), GEditor->UndoTransaction());
+		TestTrue(TEXT("Addition undone"), SectionTypeTrack->IsEmpty());
+		TestTrue(TEXT("Redo add"), GEditor->RedoTransaction());
+		TestTrue(TEXT("Addition redone"), SectionTypeTrack->HasSection(*Section.Get()));
+
+		IAssetTools::Get().GetFolderPermissionList()->AddDenyListItem(Blueprint.Owner, Blueprint.FolderPath);
+		Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([SectionTypeTrack, BlueprintClass]()
+		{
+			UMovieSceneTrackExtensions::AddSectionOfClass(SectionTypeTrack, BlueprintClass);
+		});
+		TestTrue(TEXT("Hidden Blueprint type rejected"), UE::SequencerScripting::Tests::IsSingleError(Errors, TEXT("is not visible in this editor")));
+		TestEqual(TEXT("Nothing added for the hidden type"), SectionTypeTrack->GetAllSections().Num(), 1);
 	});
 
 	It("restores the default display name when given an empty name", [this]()

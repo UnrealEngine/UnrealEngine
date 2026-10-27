@@ -8,6 +8,7 @@
 #include "MovieScenePropertyTrackExtensions.generated.h"
 
 class UMovieSceneByteTrack;
+class UMovieSceneEnumTrack;
 class UMovieScenePropertyTrack;
 class UMovieSceneObjectPropertyTrack;
 
@@ -96,6 +97,18 @@ public:
 	 */
 	UFUNCTION(BlueprintPure, Category = "Sequencer|Track", meta = (ScriptMethod))
 	static UE_API UEnum* GetByteTrackEnum(UMovieSceneByteTrack* Track);
+
+	/**
+	 * Set the enum whose values an enum track animates, including on its existing sections. Keys are entry values,
+	 * set through the sections' byte channels. A byte track with SetByteTrackEnum animates an enum property the same way.
+	 * Raises if the enum is hidden in this editor or may not be referenced from this sequence.
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptMethod, AICallable, AIAccessMode="Write"))
+	static UE_API void SetEnumTrackEnum(UMovieSceneEnumTrack* Track, UEnum* InEnum);
+
+	/** Get the enum whose values an enum track animates, or None when it has not been set. Raises if the enum is hidden in this editor. */
+	UFUNCTION(meta = (PythonCallable, ScriptMethod, AICallable, AIAccessMode="Read"))
+	static UE_API UEnum* GetEnumTrackEnum(UMovieSceneEnumTrack* Track);
 };
 
 #undef UE_API
