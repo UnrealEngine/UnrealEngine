@@ -1546,6 +1546,17 @@ extern ENGINE_API void GlobalBeginCompileShader(
 	const TCHAR* DebugExtension = nullptr
 );
 
+/**
+ * Debug group name segments as GlobalBeginCompileShader writes them when r.DumpShaderDebugShortNames is set.
+ * Tools that read debug group names use these to map a shortened segment back to its type.
+ */
+extern ENGINE_API bool AreShaderDebugNamesShortened();
+extern ENGINE_API FString GetShortShaderDebugName(const class FShaderType* ShaderType);
+extern ENGINE_API FString GetShortShaderDebugName(const class FVertexFactoryType* VFType);
+extern ENGINE_API FString GetShortShaderDebugName(const class FShaderPipelineType* ShaderPipelineType);
+/** Any other segment of a debug group name, e.g. the material name, which the same table also shortens. */
+extern ENGINE_API FString GetShortShaderDebugName(const FString& Segment);
+
 #endif // WITH_EDITOR
 
 extern void GetOutdatedShaderTypes(TArray<const FShaderType*>& OutdatedShaderTypes, TArray<const FShaderPipelineType*>& OutdatedShaderPipelineTypes, TArray<const FVertexFactoryType*>& OutdatedFactoryTypes);

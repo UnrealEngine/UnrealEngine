@@ -135,6 +135,21 @@ bool FShaderSymbolExport::WasSymbolFileExported(const FString& SymbolFileName) c
 	return ExportedShaders.Contains(SymbolFileName);
 }
 
+void FShaderSymbolExport::ForEachExportedSymbol(TFunctionRef<void(const FString& SymbolFileName, const FString& DebugInfo)> Visitor) const
+{
+	AllTasksDoneEvent->Reset();
+	if (PendingTaskCount.load(std::memory_order_acquire) > 0)
+	{
+		AllTasksDoneEvent->Wait();
+	}
+
+	FRWScopeLock ReadLock(SymbolWriteLock, SLT_ReadOnly);
+	for (const TPair<FString, FString>& Info : ShaderInfos)
+	{
+		Visitor(Info.Key, Info.Value);
+	}
+}
+
 bool FShaderSymbolExport::IsSymbolExportConfigured(FName ShaderFormat)
 {
 	// Info-only mode is intentionally excluded: it only needs filenames, which already round-trip

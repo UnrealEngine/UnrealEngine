@@ -15,6 +15,7 @@
 #include "HAL/Event.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/ScopeLock.h"
+#include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 
 #include <atomic>
@@ -45,6 +46,9 @@ public:
 
 	/** Returns true if a symbol file with the given name has been exported. Safe to call before Shutdown. */
 	RENDERCORE_API bool WasSymbolFileExported(const FString& SymbolFileName) const;
+
+	/** Visits every (symbol file name, debug group) pair recorded by this export. Safe to call before Shutdown. */
+	RENDERCORE_API void ForEachExportedSymbol(TFunctionRef<void(const FString& SymbolFileName, const FString& DebugInfo)> Visitor) const;
 
 	/** Iterates the symbol files and writes each one's decompressed contents to the export. */
 	RENDERCORE_API void ExportSymbols(TConstArrayView<FShaderSymbolFile> SymbolFiles, const FString& DebugInfo = FString());

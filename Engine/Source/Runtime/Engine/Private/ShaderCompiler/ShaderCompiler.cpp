@@ -3329,6 +3329,111 @@ FCriticalSection GCachedGeneratedInstancedStereoCodeLock;
 /** Storage for instanced stereo code so it is not generated every time we compile a shader. */
 TMap<EShaderPlatform, FThreadSafeSharedAnsiStringPtr> GCachedGeneratedInstancedStereoCode;
 
+// Debug group name shortening used when r.DumpShaderDebugShortNames is set. GlobalBeginCompileShader runs the
+// table over the whole group path after the per-segment edits below, and tools that read the debug group names
+// run the same steps on a single type name to map a shortened segment back to its type.
+static void ApplyShaderDebugNameShortening(FString& Name)
+{
+	Name.ReplaceInline(TEXT("BasePass"), TEXT("BP"));
+	Name.ReplaceInline(TEXT("ForForward"), TEXT("Fwd"));
+	Name.ReplaceInline(TEXT("Shadow"), TEXT("Shdw"));
+	Name.ReplaceInline(TEXT("LightMap"), TEXT("LM"));
+	Name.ReplaceInline(TEXT("EHeightFogFeature==E_"), TEXT(""));
+	Name.ReplaceInline(TEXT("Capsule"), TEXT("Caps"));
+	Name.ReplaceInline(TEXT("Movable"), TEXT("Mov"));
+	Name.ReplaceInline(TEXT("Culling"), TEXT("Cull"));
+	Name.ReplaceInline(TEXT("Atmospheric"), TEXT("Atm"));
+	Name.ReplaceInline(TEXT("Atmosphere"), TEXT("Atm"));
+	Name.ReplaceInline(TEXT("Exponential"), TEXT("Exp"));
+	Name.ReplaceInline(TEXT("Ambient"), TEXT("Amb"));
+	Name.ReplaceInline(TEXT("Perspective"), TEXT("Persp"));
+	Name.ReplaceInline(TEXT("Occlusion"), TEXT("Occ"));
+	Name.ReplaceInline(TEXT("Position"), TEXT("Pos"));
+	Name.ReplaceInline(TEXT("Skylight"), TEXT("Sky"));
+	Name.ReplaceInline(TEXT("LightingPolicy"), TEXT("LP"));
+	Name.ReplaceInline(TEXT("TranslucentLighting"), TEXT("TranslLight"));
+	Name.ReplaceInline(TEXT("Translucency"), TEXT("Transl"));
+	Name.ReplaceInline(TEXT("DistanceField"), TEXT("DistFiel"));
+	Name.ReplaceInline(TEXT("Indirect"), TEXT("Ind"));
+	Name.ReplaceInline(TEXT("Cached"), TEXT("Cach"));
+	Name.ReplaceInline(TEXT("Inject"), TEXT("Inj"));
+	Name.ReplaceInline(TEXT("Visualization"), TEXT("Viz"));
+	Name.ReplaceInline(TEXT("Instanced"), TEXT("Inst"));
+	Name.ReplaceInline(TEXT("Evaluate"), TEXT("Eval"));
+	Name.ReplaceInline(TEXT("Landscape"), TEXT("Land"));
+	Name.ReplaceInline(TEXT("Dynamic"), TEXT("Dyn"));
+	Name.ReplaceInline(TEXT("Vertex"), TEXT("Vtx"));
+	Name.ReplaceInline(TEXT("Output"), TEXT("Out"));
+	Name.ReplaceInline(TEXT("Directional"), TEXT("Dir"));
+	Name.ReplaceInline(TEXT("Irradiance"), TEXT("Irr"));
+	Name.ReplaceInline(TEXT("Deferred"), TEXT("Def"));
+	Name.ReplaceInline(TEXT("true"), TEXT("_1"));
+	Name.ReplaceInline(TEXT("false"), TEXT("_0"));
+	Name.ReplaceInline(TEXT("PROPAGATE_AO"), TEXT("AO"));
+	Name.ReplaceInline(TEXT("PROPAGATE_SECONDARY_OCCLUSION"), TEXT("SEC_OCC"));
+	Name.ReplaceInline(TEXT("PROPAGATE_MULTIPLE_BOUNCES"), TEXT("MULT_BOUNC"));
+	Name.ReplaceInline(TEXT("LocalLights"), TEXT("LL"));
+	Name.ReplaceInline(TEXT("PostProcess"), TEXT("Post"));
+	Name.ReplaceInline(TEXT("AntiAliasing"), TEXT("AA"));
+	Name.ReplaceInline(TEXT("Mobile"), TEXT("Mob"));
+	Name.ReplaceInline(TEXT("Linear"), TEXT("Lin"));
+	Name.ReplaceInline(TEXT("INT32_MAX"), TEXT("IMAX"));
+	Name.ReplaceInline(TEXT("Policy"), TEXT("Pol"));
+	Name.ReplaceInline(TEXT("EAtmRenderFlag==E_"), TEXT(""));
+}
+
+static void StripShaderTypeDebugNamePrefix(FString& Name)
+{
+	if (Name.Len() > 0 && (Name[0] == TCHAR('F') || Name[0] == TCHAR('T')))
+	{
+		Name.RemoveAt(0);
+	}
+}
+
+static void ShortenVertexFactoryDebugName(FString& Name)
+{
+	StripShaderTypeDebugNamePrefix(Name);
+	Name.ReplaceInline(TEXT("VertexFactory"), TEXT("VF"));
+	Name.ReplaceInline(TEXT("GPUSkinAPEXCloth"), TEXT("APEX"));
+	Name.ReplaceInline(TEXT("true"), TEXT("_1"));
+	Name.ReplaceInline(TEXT("false"), TEXT("_0"));
+}
+
+bool AreShaderDebugNamesShortened()
+{
+	return GDumpShaderDebugInfoShort != 0;
+}
+
+FString GetShortShaderDebugName(const FShaderType* ShaderType)
+{
+	FString Name = ShaderType->GetName();
+	StripShaderTypeDebugNamePrefix(Name);
+	ApplyShaderDebugNameShortening(Name);
+	return Name;
+}
+
+FString GetShortShaderDebugName(const FVertexFactoryType* VFType)
+{
+	FString Name = VFType->GetName();
+	ShortenVertexFactoryDebugName(Name);
+	ApplyShaderDebugNameShortening(Name);
+	return Name;
+}
+
+FString GetShortShaderDebugName(const FShaderPipelineType* ShaderPipelineType)
+{
+	FString Name = ShaderPipelineType->GetName();
+	ApplyShaderDebugNameShortening(Name);
+	return Name;
+}
+
+FString GetShortShaderDebugName(const FString& Segment)
+{
+	FString Name = Segment;
+	ApplyShaderDebugNameShortening(Name);
+	return Name;
+}
+
 void GlobalBeginCompileShader(
 	const FString& DebugGroupName,
 	const FVertexFactoryType* VFType,
@@ -3490,15 +3595,7 @@ void GlobalBeginCompileShader(
 		FString VFName = VFType->GetName();
 		if (GDumpShaderDebugInfoShort)
 		{
-			// Shorten vertex factory name
-			if (VFName[0] == TCHAR('F') || VFName[0] == TCHAR('T'))
-			{
-				VFName.RemoveAt(0);
-			}
-			VFName.ReplaceInline(TEXT("VertexFactory"), TEXT("VF"));
-			VFName.ReplaceInline(TEXT("GPUSkinAPEXCloth"), TEXT("APEX"));
-			VFName.ReplaceInline(TEXT("true"), TEXT("_1"));
-			VFName.ReplaceInline(TEXT("false"), TEXT("_0"));
+			ShortenVertexFactoryDebugName(VFName);
 		}
 		Input.DebugGroupName = Input.DebugGroupName / VFName;
 	}
@@ -3507,62 +3604,13 @@ void GlobalBeginCompileShader(
 		FString ShaderTypeName = ShaderType->GetName();
 		if (GDumpShaderDebugInfoShort)
 		{
-			// Shorten known types
-			if (ShaderTypeName[0] == TCHAR('F') || ShaderTypeName[0] == TCHAR('T'))
-			{
-				ShaderTypeName.RemoveAt(0);
-			}
+			StripShaderTypeDebugNamePrefix(ShaderTypeName);
 		}
 		Input.DebugGroupName = Input.DebugGroupName / ShaderTypeName / FString::Printf(TEXT("%i"), PermutationId);
 		
 		if (GDumpShaderDebugInfoShort)
 		{
-			Input.DebugGroupName.ReplaceInline(TEXT("BasePass"), TEXT("BP"));
-			Input.DebugGroupName.ReplaceInline(TEXT("ForForward"), TEXT("Fwd"));
-			Input.DebugGroupName.ReplaceInline(TEXT("Shadow"), TEXT("Shdw"));
-			Input.DebugGroupName.ReplaceInline(TEXT("LightMap"), TEXT("LM"));
-			Input.DebugGroupName.ReplaceInline(TEXT("EHeightFogFeature==E_"), TEXT(""));
-			Input.DebugGroupName.ReplaceInline(TEXT("Capsule"), TEXT("Caps"));
-			Input.DebugGroupName.ReplaceInline(TEXT("Movable"), TEXT("Mov"));
-			Input.DebugGroupName.ReplaceInline(TEXT("Culling"), TEXT("Cull"));
-			Input.DebugGroupName.ReplaceInline(TEXT("Atmospheric"), TEXT("Atm"));
-			Input.DebugGroupName.ReplaceInline(TEXT("Atmosphere"), TEXT("Atm"));
-			Input.DebugGroupName.ReplaceInline(TEXT("Exponential"), TEXT("Exp"));
-			Input.DebugGroupName.ReplaceInline(TEXT("Ambient"), TEXT("Amb"));
-			Input.DebugGroupName.ReplaceInline(TEXT("Perspective"), TEXT("Persp"));
-			Input.DebugGroupName.ReplaceInline(TEXT("Occlusion"), TEXT("Occ"));
-			Input.DebugGroupName.ReplaceInline(TEXT("Position"), TEXT("Pos"));
-			Input.DebugGroupName.ReplaceInline(TEXT("Skylight"), TEXT("Sky"));
-			Input.DebugGroupName.ReplaceInline(TEXT("LightingPolicy"), TEXT("LP"));
-			Input.DebugGroupName.ReplaceInline(TEXT("TranslucentLighting"), TEXT("TranslLight"));
-			Input.DebugGroupName.ReplaceInline(TEXT("Translucency"), TEXT("Transl"));
-			Input.DebugGroupName.ReplaceInline(TEXT("DistanceField"), TEXT("DistFiel"));
-			Input.DebugGroupName.ReplaceInline(TEXT("Indirect"), TEXT("Ind"));
-			Input.DebugGroupName.ReplaceInline(TEXT("Cached"), TEXT("Cach"));
-			Input.DebugGroupName.ReplaceInline(TEXT("Inject"), TEXT("Inj"));
-			Input.DebugGroupName.ReplaceInline(TEXT("Visualization"), TEXT("Viz"));
-			Input.DebugGroupName.ReplaceInline(TEXT("Instanced"), TEXT("Inst"));
-			Input.DebugGroupName.ReplaceInline(TEXT("Evaluate"), TEXT("Eval"));
-			Input.DebugGroupName.ReplaceInline(TEXT("Landscape"), TEXT("Land"));
-			Input.DebugGroupName.ReplaceInline(TEXT("Dynamic"), TEXT("Dyn"));
-			Input.DebugGroupName.ReplaceInline(TEXT("Vertex"), TEXT("Vtx"));
-			Input.DebugGroupName.ReplaceInline(TEXT("Output"), TEXT("Out"));
-			Input.DebugGroupName.ReplaceInline(TEXT("Directional"), TEXT("Dir"));
-			Input.DebugGroupName.ReplaceInline(TEXT("Irradiance"), TEXT("Irr"));
-			Input.DebugGroupName.ReplaceInline(TEXT("Deferred"), TEXT("Def"));
-			Input.DebugGroupName.ReplaceInline(TEXT("true"), TEXT("_1"));
-			Input.DebugGroupName.ReplaceInline(TEXT("false"), TEXT("_0"));
-			Input.DebugGroupName.ReplaceInline(TEXT("PROPAGATE_AO"), TEXT("AO"));
-			Input.DebugGroupName.ReplaceInline(TEXT("PROPAGATE_SECONDARY_OCCLUSION"), TEXT("SEC_OCC"));
-			Input.DebugGroupName.ReplaceInline(TEXT("PROPAGATE_MULTIPLE_BOUNCES"), TEXT("MULT_BOUNC"));
-			Input.DebugGroupName.ReplaceInline(TEXT("LocalLights"), TEXT("LL"));
-			Input.DebugGroupName.ReplaceInline(TEXT("PostProcess"), TEXT("Post"));
-			Input.DebugGroupName.ReplaceInline(TEXT("AntiAliasing"), TEXT("AA"));
-			Input.DebugGroupName.ReplaceInline(TEXT("Mobile"), TEXT("Mob"));
-			Input.DebugGroupName.ReplaceInline(TEXT("Linear"), TEXT("Lin"));
-			Input.DebugGroupName.ReplaceInline(TEXT("INT32_MAX"), TEXT("IMAX"));
-			Input.DebugGroupName.ReplaceInline(TEXT("Policy"), TEXT("Pol"));
-			Input.DebugGroupName.ReplaceInline(TEXT("EAtmRenderFlag==E_"), TEXT(""));
+			ApplyShaderDebugNameShortening(Input.DebugGroupName);
 		}
 	}
 

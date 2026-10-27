@@ -6852,11 +6852,16 @@ void UMaterial::CompileODSCMaterialsForRemoteRecompile(TArray<FODSCRequestPayloa
 		UMaterialInterface* MaterialInterface = Entry.Key;
 		const FShadersToCompile& Shaders = Entry.Value;
 
-		TArray<FMaterialResource*>& ResourceArray = CompilingResources.Add(Shaders.OriginalMaterialName, TArray<FMaterialResource*>());
 		FMaterialResource* MaterialResource = MaterialInterface->GetMaterialResource(Shaders.ShaderPlatform, Shaders.QualityLevel);
-		check(MaterialResource);
+		if (!MaterialResource)
+		{
+			// An instance without a static permutation owns no resource; its shaders are its parent's, so there is nothing to collect here.
+			UE_LOGF(LogShaders, Display, "%ls has no material resource for this platform and quality level; skipping.", *Shaders.OriginalMaterialName);
+			continue;
+		}
 		check(MaterialResource->GetFeatureLevel() == Shaders.FeatureLevel);
 		check(MaterialResource->GetShaderPlatform() == Shaders.ShaderPlatform);
+		TArray<FMaterialResource*>& ResourceArray = CompilingResources.Add(Shaders.OriginalMaterialName, TArray<FMaterialResource*>());
 		ResourceArray.Add(MaterialResource);
 	}
 

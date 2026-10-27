@@ -2,6 +2,7 @@
 
 #include "Commandlets/CookShadersCommandlet.h"
 
+#include "AssetCompilingManager.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -17,15 +18,14 @@
 #include "ShaderCompiler.h"
 #include "ShaderSymbolExport.h"
 #include "ShaderSymbolsInfo.h"
-
+#include "UObject/Package.h"
+#include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
+#include "VertexFactory.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CookShadersCommandlet)
 
 DEFINE_LOG_CATEGORY_STATIC(LogCookShadersCommandlet, Log, All);
-
-static const TCHAR* GlobalName = TEXT("Global");
-static const TCHAR* NiagaraName = TEXT("Niagara");
 
 // Examples
 // UnrealEditor-Cmd.exe <proj> -run=CookShaders -targetPlatform=<platform> -infoFile=D:\ShaderSymbols\ShaderSymbols.info -ShaderSymbolsExport=D:\ShaderSymbols\Out -filter=Mannequin
@@ -37,167 +37,339 @@ static const TCHAR* NiagaraName = TEXT("Niagara");
 
 namespace CookShadersCommandlet {
 
-	// ShaderSymbols.info files will have a series of lines like the following, where the specifics of hash and extension are platform specific
-	// hash0.extension Global/FTonemapCS/2233
-	// hash1.extension M_Material_Name_ad9c64900150ee77/Default/FLocalVertexFactory/TBasePassPSFNoLightMapPolicy/0
-	// hash2.extension NS_Niagara_System_Name/Emitted/ParticleGPUComputeScript/FNiagaraShader/0
-	//
-	// FInfoRecord will contain a deconstructed version of a single line from this file
+	static const TCHAR* GlobalName = TEXT("Global");
+	static const TCHAR* NiagaraShaderTypeName = TEXT("FNiagaraShader");
+
+	// Debug groups in a ShaderSymbols.info file have one of these shapes (segments separated by '/'):
+	//   Global/<ShaderType>/<Permutation>
+	//   <Material>_<ShaderMapIdHash>/<Quality>/[<Pipeline>/][<VertexFactory>/]<ShaderType>/<Permutation>
+	//   <NiagaraSystem>/<Emitter>/<ScriptUsage>/FNiagaraShader/<Permutation>
+	//   <Kernel>/FComputeKernelShader/<Permutation>                                  (not supported)
+	// With r.DumpShaderDebugShortNames the cook shortens every segment, so type segments are mapped back to
+	// registered type names through FDebugNameResolver before use.
+	enum class ERecordType : uint8
+	{
+		Global,
+		Material,
+		Niagara,
+		Unsupported
+	};
+
 	struct FInfoRecord
 	{
 		FString FileName;
-		FString Type;
+		FString DebugGroup;
+		ERecordType Type = ERecordType::Unsupported;
+		// Material name without the hash, global shader type name, or Niagara system name.
 		FString Name;
-		EMaterialQualityLevel::Type Quality;
+		// Hash of the material shader map id, from the first segment. Written with %llx, so it can be shorter than 16 chars.
+		FString ShaderMapIdHash;
+		EMaterialQualityLevel::Type Quality = EMaterialQualityLevel::Num;
 		FString Emitter;
-		FString Shader;
+		// Registered shader type names the shader segment denotes. More than one means the shortening collided.
+		TArray<FString> ShaderTypeNames;
+		// Shader segment as written in the file, for messages.
+		FString ShaderSegment;
 		FString VertexFactory;
 		FString Pipeline;
-		int32 Permutation;
+		int32 Permutation = 0;
+		bool bVertexFactoryResolved = true;
+		bool bPipelineResolved = true;
 	};
 
-	// Commandlet can't get to similar list in MaterialShared.cpp as the accessors are just externs
-	FName MaterialQualityLevelNames[] =
+	// Maps debug group segments back to registered type names. An exact name matches directly. A shortened
+	// name matches through the same shortening GlobalBeginCompileShader applies, so files written with or
+	// without r.DumpShaderDebugShortNames both resolve.
+	class FDebugNameResolver
 	{
-		FName(TEXT("Low")),
-		FName(TEXT("High")),
-		FName(TEXT("Medium")),
-		FName(TEXT("Epic")),
-		FName(TEXT("Num"))
-	};
-	static_assert(UE_ARRAY_COUNT(MaterialQualityLevelNames) == EMaterialQualityLevel::Num + 1, "Missing entry from material quality level names.");
+	public:
+		FDebugNameResolver()
+		{
+			for (TLinkedList<FShaderType*>::TIterator It(FShaderType::GetTypeList()); It; It.Next())
+			{
+				ShortShaderTypes.Add(GetShortShaderDebugName(*It), (*It)->GetName());
+			}
+			for (TLinkedList<FVertexFactoryType*>::TIterator It(FVertexFactoryType::GetTypeList()); It; It.Next())
+			{
+				ShortVertexFactories.Add(GetShortShaderDebugName(*It), (*It)->GetName());
+			}
+			for (TLinkedList<FShaderPipelineType*>::TIterator It(FShaderPipelineType::GetTypeList()); It; It.Next())
+			{
+				ShortPipelines.Add(GetShortShaderDebugName(*It), (*It)->GetName());
+			}
+		}
 
-	bool LoadAndParse(const FString& Path, const TArray<FString>& Filters, TArray<FInfoRecord>& OutInfo, bool bUseShortNames, FString& OutShaderFormat)
+		TArray<FString> ResolveShaderTypes(const FString& Segment) const
+		{
+			TArray<FString> Out;
+			if (FShaderType::GetShaderTypeByName(*Segment))
+			{
+				Out.Add(Segment);
+			}
+			else
+			{
+				ShortShaderTypes.MultiFind(Segment, Out);
+			}
+			return Out;
+		}
+
+		bool ResolveVertexFactory(const FString& Segment, FString& OutName) const
+		{
+			if (FVertexFactoryType::GetVFByName(Segment))
+			{
+				OutName = Segment;
+				return true;
+			}
+			return ResolveUnique(ShortVertexFactories, Segment, TEXT("vertex factory"), OutName);
+		}
+
+		bool ResolvePipeline(const FString& Segment, FString& OutName) const
+		{
+			if (FShaderPipelineType::GetShaderPipelineTypeByName(Segment))
+			{
+				OutName = Segment;
+				return true;
+			}
+			return ResolveUnique(ShortPipelines, Segment, TEXT("shader pipeline"), OutName);
+		}
+
+	private:
+		static bool ResolveUnique(const TMultiMap<FString, FString>& Map, const FString& Segment, const TCHAR* Kind, FString& OutName)
+		{
+			TArray<FString> Matches;
+			Map.MultiFind(Segment, Matches);
+			if (Matches.IsEmpty())
+			{
+				return false;
+			}
+			if (Matches.Num() > 1)
+			{
+				UE_LOGF(LogCookShadersCommandlet, Warning, "Shortened %ls name '%ls' matches %d registered types; using '%ls'.", Kind, *Segment, Matches.Num(), *Matches[0]);
+			}
+			OutName = Matches[0];
+			return true;
+		}
+
+		TMultiMap<FString, FString> ShortShaderTypes;
+		TMultiMap<FString, FString> ShortVertexFactories;
+		TMultiMap<FString, FString> ShortPipelines;
+	};
+
+	// Splits "M_Name_1a2b3c" into the material name and the shader map id hash. Names without a trailing hex token are left whole.
+	static void SplitMaterialSegment(const FString& Segment, FString& OutName, FString& OutHash)
+	{
+		int32 Underscore = INDEX_NONE;
+		if (Segment.FindLastChar(TCHAR('_'), Underscore) && Underscore > 0)
+		{
+			const FString Tail = Segment.Mid(Underscore + 1);
+			bool bHex = Tail.Len() >= 1 && Tail.Len() <= 16;
+			for (int32 i = 0; bHex && i < Tail.Len(); ++i)
+			{
+				bHex = FChar::IsHexDigit(Tail[i]);
+			}
+			if (bHex)
+			{
+				OutName = Segment.Left(Underscore);
+				OutHash = Tail;
+				return;
+			}
+		}
+		OutName = Segment;
+		OutHash.Empty();
+	}
+
+	struct FParseStats
+	{
+		TSet<FString> UnresolvedShaderSegments;
+		TSet<FString> UnresolvedVertexFactorySegments;
+		TSet<FString> UnresolvedPipelineSegments;
+		TSet<FString> UnsupportedSegments;
+	};
+
+	static bool ParseRecord(const UE::Shaders::Internal::FShaderSymbolInfoEntry& Entry, const FDebugNameResolver& Resolver,
+		const TMap<FString, EMaterialQualityLevel::Type>& QualityByName, FParseStats& Stats, FInfoRecord& Record)
+	{
+		TArray<FString> Segments;
+		Entry.DebugInfo.ParseIntoArray(Segments, TEXT("/"));
+		if (Segments.Num() < 3)
+		{
+			return false;
+		}
+
+		Record.FileName = Entry.FileName;
+		Record.DebugGroup = Entry.DebugInfo;
+		Record.Permutation = FCString::Atoi(*Segments.Last());
+		Record.ShaderSegment = Segments[Segments.Num() - 2];
+		Record.ShaderTypeNames = Resolver.ResolveShaderTypes(Record.ShaderSegment);
+		if (Record.ShaderTypeNames.IsEmpty())
+		{
+			Stats.UnresolvedShaderSegments.Add(Record.ShaderSegment);
+		}
+
+		if (Segments[0] == GlobalName)
+		{
+			Record.Type = ERecordType::Global;
+			Record.Name = Record.ShaderTypeNames.IsEmpty() ? Record.ShaderSegment : Record.ShaderTypeNames[0];
+		}
+		else if (Record.ShaderTypeNames.Contains(NiagaraShaderTypeName))
+		{
+			Record.Type = ERecordType::Niagara;
+			Record.Name = Segments[0];
+			Record.Emitter = Segments[1];
+		}
+		else if (Segments.Num() == 3)
+		{
+			// Only Global and Niagara shaders have no quality segment; anything else here is a shader kind this commandlet cannot cook.
+			Record.Type = ERecordType::Unsupported;
+			Record.Name = Segments[0];
+			Stats.UnsupportedSegments.Add(Record.ShaderSegment);
+		}
+		else
+		{
+			Record.Type = ERecordType::Material;
+			SplitMaterialSegment(Segments[0], Record.Name, Record.ShaderMapIdHash);
+
+			if (const EMaterialQualityLevel::Type* Quality = QualityByName.Find(Segments[1]))
+			{
+				Record.Quality = *Quality;
+			}
+
+			// 5 segments: Material/Quality/VF/Type/Permutation. 6 segments add the pipeline before the VF.
+			if (Segments.Num() >= 5)
+			{
+				const FString& VFSegment = Segments[Segments.Num() - 3];
+				Record.bVertexFactoryResolved = Resolver.ResolveVertexFactory(VFSegment, Record.VertexFactory);
+				if (!Record.bVertexFactoryResolved)
+				{
+					Stats.UnresolvedVertexFactorySegments.Add(VFSegment);
+				}
+			}
+			if (Segments.Num() == 6)
+			{
+				const FString& PipelineSegment = Segments[Segments.Num() - 4];
+				Record.bPipelineResolved = Resolver.ResolvePipeline(PipelineSegment, Record.Pipeline);
+				if (!Record.bPipelineResolved)
+				{
+					Stats.UnresolvedPipelineSegments.Add(PipelineSegment);
+				}
+			}
+		}
+		return true;
+	}
+
+	bool LoadAndParse(const FString& Path, const TArray<FString>& Filters, const FDebugNameResolver& Resolver, TArray<FInfoRecord>& OutInfo, FString& OutShaderFormat)
 	{
 		using namespace UE::Shaders::Internal;
 
 		FString FileContents;
-		if (FFileHelper::LoadFileToString(FileContents, *Path))
+		if (!FFileHelper::LoadFileToString(FileContents, *Path))
 		{
-			TArray<FShaderSymbolInfoEntry> Entries;
-			ParseShaderSymbolsInfo(FileContents, Entries, &OutShaderFormat);
-
-			for (const FShaderSymbolInfoEntry& Entry : Entries)
-			{
-				{
-					const FString& FileName = Entry.FileName;
-					const FString& DataString = Entry.DebugInfo;
-
-					// add to our list if it passes any filter (or there are no filters)
-					bool bPassesFilter = Filters.IsEmpty();
-					for (const FString& Filter : Filters)
-					{
-						if (FileName.Contains(Filter) || DataString.Contains(Filter))
-						{
-							bPassesFilter = true;
-							break;
-						}
-					}
-					if (bPassesFilter)
-					{
-						FInfoRecord Record;
-						Record.FileName = FileName;
-
-						TArray<FString> Substrings;
-						DataString.ParseIntoArray(Substrings, TEXT("/"));
-
-						// need to have 3 or more parts
-						if (Substrings.Num() >= 3)
-						{
-							// always ends in a shader/permutation
-							Record.Permutation = FCString::Atoi(*Substrings[Substrings.Num() - 1]);
-							Record.Shader = Substrings[Substrings.Num() - 2];
-
-							// check for Niagara
-							if (Record.Shader == TEXT("FNiagaraShader"))
-							{
-								Record.Type = NiagaraName;
-								Record.Name = Substrings[0];
-								Record.Emitter = Substrings[1];
-							}
-							else
-							{
-								// either material or global, we need to reconstruct the name
-								TArray<FString> NameParts;
-								Substrings[0].ParseIntoArray(NameParts, TEXT("_"));
-								if (NameParts.Num() == 1)
-								{
-									// probably "Global"
-									Record.Name = Substrings[0];
-								}
-								else
-								{
-									// probably "M_Name_MoreName_UIDNUM"
-									FString UID = NameParts[NameParts.Num() - 1];
-									Record.Name = Substrings[0].Left(Substrings[0].Len() - UID.Len() - 1);
-								}
-
-								if (Record.Name == GlobalName)
-								{
-									Record.Type = GlobalName;
-									Record.Shader = Substrings[1];
-									Record.Name = Record.Shader;
-								}
-								else
-								{
-									Record.Type = TEXT("Material");
-
-									// default is Num
-									Record.Quality = EMaterialQualityLevel::Num;
-									FName QualityName(Substrings[1]);
-									for (int32 q = 0; q < EMaterialQualityLevel::Num; ++q)
-									{
-										auto QualityLevel = static_cast<EMaterialQualityLevel::Type>(q);
-
-										if (MaterialQualityLevelNames[q] == QualityName)
-										{
-											Record.Quality = QualityLevel;
-											break;
-										}
-									}
-
-									// if it has 5 or more parts, Num-3 is the vertex factory
-									if (Substrings.Num() >= 5)
-									{										
-										Record.VertexFactory = Substrings[Substrings.Num() - 3];
- 										if(bUseShortNames)
-										{ 
-											Record.VertexFactory.ReplaceInline(TEXT("Land"), TEXT("Landscape"));
-											Record.VertexFactory.ReplaceInline(TEXT("Inst"), TEXT("Instanced"));
-											Record.VertexFactory.ReplaceInline(TEXT("VF"), TEXT("VertexFactory"));
-											Record.VertexFactory.ReplaceInline(TEXT("APEX"), TEXT("GPUSkinAPEXCloth"));
-											Record.VertexFactory.ReplaceInline(TEXT("_1"), TEXT("true"));
-											Record.VertexFactory.ReplaceInline(TEXT("_0"), TEXT("false"));
-											if (Record.VertexFactory.Contains(TEXT("GPUSkin")))
-											{
-												Record.VertexFactory.InsertAt(0, TEXT("T"));
-											}
-											else
-											{
-												Record.VertexFactory.InsertAt(0, TEXT("F"));
-											}
-										}
-									}
-
-									// if it has 6 parts, Num-4 is the pipeline
-									if (Substrings.Num() == 6)
-									{
-										Record.Pipeline = Substrings[Substrings.Num() - 4];
-									}
-								}
-							}
-
-							OutInfo.Emplace(Record);
-						}
-					}
-				}
-			}
-
-			return true;
+			return false;
 		}
 
-		return false;
+		TArray<FShaderSymbolInfoEntry> Entries;
+		ParseShaderSymbolsInfo(FileContents, Entries, &OutShaderFormat);
+
+		TMap<FString, EMaterialQualityLevel::Type> QualityByName;
+		for (int32 q = 0; q <= EMaterialQualityLevel::Num; ++q)
+		{
+			const EMaterialQualityLevel::Type Quality = static_cast<EMaterialQualityLevel::Type>(q);
+			QualityByName.Add(LexToString(Quality), Quality);
+		}
+
+		FParseStats Stats;
+		for (const FShaderSymbolInfoEntry& Entry : Entries)
+		{
+			// add to our list if it passes any filter (or there are no filters)
+			bool bPassesFilter = Filters.IsEmpty();
+			for (const FString& Filter : Filters)
+			{
+				if (Entry.FileName.Contains(Filter) || Entry.DebugInfo.Contains(Filter))
+				{
+					bPassesFilter = true;
+					break;
+				}
+			}
+			if (!bPassesFilter)
+			{
+				continue;
+			}
+
+			FInfoRecord Record;
+			if (ParseRecord(Entry, Resolver, QualityByName, Stats, Record))
+			{
+				OutInfo.Emplace(MoveTemp(Record));
+			}
+		}
+
+		auto ReportUnresolved = [](const TSet<FString>& Segments, const TCHAR* What)
+		{
+			if (!Segments.IsEmpty())
+			{
+				UE_LOGF(LogCookShadersCommandlet, Warning, "%d %ls segment(s) do not match any registered type and will not be cooked individually: %ls",
+					Segments.Num(), What, *FString::Join(Segments, TEXT(", ")));
+			}
+		};
+		ReportUnresolved(Stats.UnresolvedShaderSegments, TEXT("shader type"));
+		ReportUnresolved(Stats.UnresolvedVertexFactorySegments, TEXT("vertex factory"));
+		ReportUnresolved(Stats.UnresolvedPipelineSegments, TEXT("shader pipeline"));
+		if (!Stats.UnsupportedSegments.IsEmpty())
+		{
+			UE_LOGF(LogCookShadersCommandlet, Warning, "Entries of these shader kinds are not supported by this commandlet and are skipped: %ls",
+				*FString::Join(Stats.UnsupportedSegments, TEXT(", ")));
+		}
+		return true;
 	}
+
+	// Finds the assets a debug group names. The cook ran its short-name table over the whole group, asset name
+	// included (M_Foo_Landscape becomes M_Foo_Land), so a name matches both the assets called exactly that and the
+	// assets whose shortened name is that. Both sets are returned: either could be the one the cook compiled.
+	class FAssetNameResolver
+	{
+	public:
+		explicit FAssetNameResolver(const TArray<FAssetData>& InAssetList)
+			: AssetList(InAssetList)
+		{
+			for (int32 Index = 0; Index < AssetList.Num(); ++Index)
+			{
+				const FString AssetName = AssetList[Index].AssetName.ToString();
+				ByName.Add(AssetName, Index);
+				const FString ShortName = GetShortShaderDebugName(AssetName);
+				if (ShortName != AssetName)
+				{
+					ByShortName.Add(ShortName, Index);
+				}
+			}
+		}
+
+		TArray<const FAssetData*> Resolve(const FString& Name) const
+		{
+			TArray<int32> Indices;
+			ByName.MultiFind(Name, Indices);
+
+			TArray<int32> ShortIndices;
+			ByShortName.MultiFind(Name, ShortIndices);
+			if (!ShortIndices.IsEmpty() && !ReportedShortNames.Contains(Name))
+			{
+				ReportedShortNames.Add(Name);
+				UE_LOGF(LogCookShadersCommandlet, Display, "'%ls' matched asset '%ls' through the shader debug short-name table", *Name, *AssetList[ShortIndices[0]].AssetName.ToString());
+			}
+			Indices.Append(ShortIndices);
+
+			TArray<const FAssetData*> Out;
+			for (int32 Index : Indices)
+			{
+				Out.Add(&AssetList[Index]);
+			}
+			return Out;
+		}
+
+	private:
+		const TArray<FAssetData>& AssetList;
+		TMultiMap<FString, int32> ByName;
+		TMultiMap<FString, int32> ByShortName;
+		mutable TSet<FString> ReportedShortNames;
+	};
 
 	bool GetParentName(const FAssetData* InAssetData, FString& ParentName)
 	{
@@ -214,6 +386,165 @@ namespace CookShadersCommandlet {
 		}
 
 		return false;
+	}
+
+	// Compiles Niagara systems the way the cooker does: every object in the system's package gets
+	// BeginCacheForCookedPlatformData, then the shader compiler is pumped until all of them report loaded.
+	// Goes through UObject virtuals only, so no dependency on the Niagara modules.
+	static void CookNiagaraSystems(const TArray<FString>& SystemPaths, const ITargetPlatform* TargetPlatform, double TimeoutSeconds)
+	{
+		TArray<UObject*> Objects;
+		for (const FString& Path : SystemPaths)
+		{
+			UObject* System = LoadObject<UObject>(nullptr, *Path);
+			if (!System)
+			{
+				UE_LOGF(LogCookShadersCommandlet, Warning, "Failed to load Niagara system '%ls'", *Path);
+				continue;
+			}
+			ForEachObjectWithPackage(System->GetPackage(), [&Objects](UObject* Object)
+			{
+				Objects.Add(Object);
+				return true;
+			});
+		}
+
+		UE_LOGF(LogCookShadersCommandlet, Display, "Caching cooked data for %d object(s) in %d Niagara system package(s)...", Objects.Num(), SystemPaths.Num());
+		for (UObject* Object : Objects)
+		{
+			Object->BeginCacheForCookedPlatformData(TargetPlatform);
+		}
+
+		// Niagara compiles through an asset compiling manager, so that has to be pumped alongside the shader compiler.
+		// IsCachedCookedPlatformDataLoaded must not be called again once it has returned true, so finished objects drop out.
+		TArray<UObject*> Pending = Objects;
+		const double StartTime = FPlatformTime::Seconds();
+		double LastReportTime = StartTime;
+		while (!Pending.IsEmpty())
+		{
+			FAssetCompilingManager::Get().ProcessAsyncTasks(true);
+			GShaderCompilingManager->ProcessAsyncResults(false, false);
+
+			for (int32 Index = Pending.Num() - 1; Index >= 0; --Index)
+			{
+				if (Pending[Index]->IsCachedCookedPlatformDataLoaded(TargetPlatform))
+				{
+					Pending.RemoveAtSwap(Index);
+				}
+			}
+			if (Pending.IsEmpty())
+			{
+				break;
+			}
+
+			const double Now = FPlatformTime::Seconds();
+			if (Now - StartTime > TimeoutSeconds)
+			{
+				UE_LOGF(LogCookShadersCommandlet, Warning, "Gave up waiting for Niagara cooked data after %.0f seconds; %d object(s) still pending, first: %ls",
+					TimeoutSeconds, Pending.Num(), *Pending[0]->GetPathName());
+				break;
+			}
+			if (Now - LastReportTime > 30.0)
+			{
+				LastReportTime = Now;
+				UE_LOGF(LogCookShadersCommandlet, Display, "Waiting on %d Niagara object(s), e.g. %ls", Pending.Num(), *Pending[0]->GetPathName());
+			}
+			FPlatformProcess::Sleep(0.01f);
+		}
+
+		// After a timeout the pending objects keep their cooked data: clearing it under an in-flight compile is not
+		// safe, and waiting for the compiles to finish would make the timeout meaningless.
+		if (Pending.IsEmpty())
+		{
+			GShaderCompilingManager->FinishAllCompilation();
+		}
+		for (UObject* Object : Objects)
+		{
+			if (!Pending.Contains(Object))
+			{
+				Object->ClearAllCachedCookedPlatformData();
+			}
+		}
+	}
+
+	// What the symbol export recorded for the formats cooked in this run, used to say why a requested entry is missing.
+	struct FExportIndex
+	{
+		TMap<FString, FString> FileByDebugGroup;
+		TSet<FString> FirstSegments;
+		TMultiMap<FString, FString> HashesByMaterial;
+
+		void Add(const FShaderSymbolExport& Export)
+		{
+			Export.ForEachExportedSymbol([this](const FString& SymbolFileName, const FString& DebugInfo)
+			{
+				if (DebugInfo.IsEmpty())
+				{
+					return;
+				}
+				FileByDebugGroup.Add(DebugInfo, SymbolFileName);
+
+				int32 Slash = INDEX_NONE;
+				const FString FirstSegment = DebugInfo.FindChar(TCHAR('/'), Slash) ? DebugInfo.Left(Slash) : DebugInfo;
+				if (FirstSegments.Contains(FirstSegment))
+				{
+					return;
+				}
+				FirstSegments.Add(FirstSegment);
+
+				FString Name, Hash;
+				SplitMaterialSegment(FirstSegment, Name, Hash);
+				if (!Hash.IsEmpty())
+				{
+					HashesByMaterial.Add(Name, Hash);
+				}
+			});
+		}
+	};
+
+	static FString DescribeMissing(const FInfoRecord& Record, const FExportIndex& Index, const TSet<FString>& ResolvedMaterialNames, const TSet<FString>& ResolvedNiagaraNames)
+	{
+		if (const FString* LocalFile = Index.FileByDebugGroup.Find(Record.DebugGroup))
+		{
+			return FString::Printf(TEXT("compiled, but produced '%s' instead; the bytecode differs from the cook"), **LocalFile);
+		}
+
+		switch (Record.Type)
+		{
+		case ERecordType::Material:
+		{
+			if (Index.FirstSegments.Contains(Record.Name + TEXT("_") + Record.ShaderMapIdHash))
+			{
+				return TEXT("the shader map was compiled but did not include this shader");
+			}
+			TArray<FString> LocalHashes;
+			Index.HashesByMaterial.MultiFind(Record.Name, LocalHashes);
+			if (!LocalHashes.IsEmpty())
+			{
+				LocalHashes.Sort();
+				const int32 MaxShown = 8;
+				FString Shown = FString::Join(TArrayView<const FString>(LocalHashes.GetData(), FMath::Min(LocalHashes.Num(), MaxShown)), TEXT(", "));
+				if (LocalHashes.Num() > MaxShown)
+				{
+					Shown += FString::Printf(TEXT(" and %d more"), LocalHashes.Num() - MaxShown);
+				}
+				return FString::Printf(TEXT("shader map id %s was not compiled; this run produced %s"), *Record.ShaderMapIdHash, *Shown);
+			}
+			if (!ResolvedMaterialNames.Contains(Record.Name))
+			{
+				return TEXT("no material asset with this name was found, with or without the shader debug short-name table applied");
+			}
+			return TEXT("no shader map was compiled for this material");
+		}
+		case ERecordType::Global:
+			return TEXT("global shader not exported; the global shader map loaded from the DDC without symbols, or did not compile");
+		case ERecordType::Niagara:
+			return ResolvedNiagaraNames.Contains(Record.Name)
+				? TEXT("the Niagara system was compiled but this shader was not exported")
+				: TEXT("no Niagara system asset with this name was found");
+		default:
+			return FString::Printf(TEXT("'%s' shaders are not supported by this commandlet"), *Record.ShaderSegment);
+		}
 	}
 };
 
@@ -241,13 +572,15 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 		UE_LOGF(LogCookShadersCommandlet, Log, " OR");
 		UE_LOGF(LogCookShadersCommandlet, Log, " Required: -shaderFormat=<format>         (Cook only this shader format, e.g. PCD3D_SM6; resolves the platform automatically.)");
 		UE_LOGF(LogCookShadersCommandlet, Log, " Optional: -ShaderSymbolsExport=<path>    (Set shader symbols output location.)");
-		UE_LOGF(LogCookShadersCommandlet, Log, " Optional: -infoFile=<path>               (Path to ShaderSymbols.info file you want to find shaders from.)");
+		UE_LOGF(LogCookShadersCommandlet, Log, " Optional: -infoFile=<path>               (Path to ShaderSymbols.info file you want to find shaders from. Shortened names (r.DumpShaderDebugShortNames) are detected automatically.)");
 		UE_LOGF(LogCookShadersCommandlet, Log, " Optional: -filter=<a,b,...>              (Recommended! Filter to shaders with any of these substrings in their hash or info data, requires -infoFile).");
 		UE_LOGF(LogCookShadersCommandlet, Log, " Optional: -filterFile=<path>             (Additional filters, one per line; combined with -filter.)");
 		UE_LOGF(LogCookShadersCommandlet, Log, " Optional: -material=<string>             (Cook this material if you don't have a .info file, can be Global for global shaders).");
 		UE_LOGF(LogCookShadersCommandlet, Log, " Optional: -noglobals                     (Don't do global shaders, even if they match the filter.)");
 		UE_LOGF(LogCookShadersCommandlet, Log, " Optional: -nomaterialinstances           (Don't do material instances)");
-		UE_LOGF(LogCookShadersCommandlet, Log, " Optional: -useshortnames				  (ShaderSymbols.info was produced with r.DumpShaderDebugShortNames=1. We need to convert back the vertex factory names)");
+		UE_LOGF(LogCookShadersCommandlet, Log, " Optional: -noniagara                     (Don't cook Niagara systems, even if they match the filter.)");
+		UE_LOGF(LogCookShadersCommandlet, Log, " Optional: -batchSize=<n>                 (Materials per compile request; keeps the per-request shader map buffer under its 2 GB limit. Default 256.)");
+		UE_LOGF(LogCookShadersCommandlet, Log, " Optional: -niagaraTimeout=<seconds>      (Longest wait for a Niagara system's cooked data before moving on. Default 600.)");
 
 		return 0;
 	}
@@ -284,9 +617,18 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 	FString ShaderFormatString;
 	FParse::Value(*Params, TEXT("shaderFormat="), ShaderFormatString, true);
 	FName ShaderFormatFilter = ShaderFormatString.IsEmpty() ? NAME_None : FName(*ShaderFormatString);
+	int32 BatchSize = 256;
+	FParse::Value(*Params, TEXT("batchSize="), BatchSize);
+	BatchSize = FMath::Max(1, BatchSize);
 	const bool bNoGlobals = Switches.Contains(TEXT("noglobals"));
 	const bool bNoMaterialInstances = Switches.Contains(TEXT("nomaterialinstances"));
-	const bool bUseShortNames = Switches.Contains(TEXT("useshortnames"));
+	const bool bNoNiagara = Switches.Contains(TEXT("noniagara"));
+	double NiagaraTimeoutSeconds = 600.0;
+	FParse::Value(*Params, TEXT("niagaraTimeout="), NiagaraTimeoutSeconds);
+	if (Switches.Contains(TEXT("useshortnames")))
+	{
+		UE_LOGF(LogCookShadersCommandlet, Display, "-useshortnames is no longer needed; shortened names in the info file are detected automatically.");
+	}
 
 	TArray<FInfoRecord> Info;
 
@@ -305,11 +647,12 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 	// Load info file if requested
 	if (!InfoFilePath.IsEmpty())
 	{
+		const FDebugNameResolver Resolver;
 		FString InfoShaderFormat;
-		if (!LoadAndParse(InfoFilePath, Filters, Info, bUseShortNames, InfoShaderFormat))
+		if (!LoadAndParse(InfoFilePath, Filters, Resolver, Info, InfoShaderFormat))
 		{
-			UE_LOGF(LogCookShadersCommandlet, Log, "Unabled to read / parse info file '%ls'", *InfoFilePath);
-			return 0;
+			UE_LOGF(LogCookShadersCommandlet, Error, "Unable to read / parse info file '%ls'", *InfoFilePath);
+			return 1;
 		}
 
 		// The info file's symbols are all of one shader format, so its header is authoritative. Warn if a
@@ -329,14 +672,27 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 
 	// Pre-process the info we have, separating out individual requests
 	TArray<FODSCRequestPayload> IndividualRequests;
+	TSet<FString> NiagaraSystemsToFind;
 	for (const FInfoRecord& InfoRecord : Info)
 	{
-		if (InfoRecord.Type == GlobalName)
+		switch (InfoRecord.Type)
 		{
+		case ERecordType::Global:
 			GlobalsToFind.Add(InfoRecord.Name);
-		}
-		else if (InfoRecord.Type == TEXT("Material"))
+			break;
+
+		case ERecordType::Niagara:
+			NiagaraSystemsToFind.Add(InfoRecord.Name);
+			break;
+
+		case ERecordType::Material:
 		{
+			if (InfoRecord.ShaderTypeNames.IsEmpty() || !InfoRecord.bVertexFactoryResolved || !InfoRecord.bPipelineResolved)
+			{
+				// Still cooked through the whole-material pass below; only the targeted request is skipped.
+				break;
+			}
+
 			FODSCRequestPayload* Match = IndividualRequests.FindByPredicate(
 				[&InfoRecord](FODSCRequestPayload& Entry)
 				{
@@ -346,20 +702,22 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 
 			if (Match)
 			{
-				if (Match->ShaderTypeNames.Find(InfoRecord.Shader) == INDEX_NONE)
+				for (const FString& ShaderTypeName : InfoRecord.ShaderTypeNames)
 				{
-					Match->ShaderTypeNames.Add(InfoRecord.Shader);
+					Match->ShaderTypeNames.AddUnique(ShaderTypeName);
 				}
 			}
 			else
 			{
-				TArray<FString> ShaderTypeNames;
-				ShaderTypeNames.Add(InfoRecord.Shader);
-
 				IndividualRequests.Add(FODSCRequestPayload(
 					EShaderPlatform::SP_NumPlatforms, ERHIFeatureLevel::Num,
-					InfoRecord.Quality, InfoRecord.Name, InfoRecord.VertexFactory, InfoRecord.Pipeline, ShaderTypeNames, InfoRecord.Permutation, InfoRecord.FileName));
+					InfoRecord.Quality, InfoRecord.Name, InfoRecord.VertexFactory, InfoRecord.Pipeline, InfoRecord.ShaderTypeNames, InfoRecord.Permutation, InfoRecord.FileName));
 			}
+			break;
+		}
+
+		default:
+			break;
 		}
 	}
 
@@ -370,43 +728,61 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 
 	TArray<FAssetData> MaterialList;
 	TArray<FAssetData> MaterialInstanceList;
+	TArray<FAssetData> NiagaraSystemList;
 	if (!AssetRegistry.IsLoadingAssets())
 	{
-		if (!MaterialString.IsEmpty() || !IndividualRequests.IsEmpty())
+		if (!MaterialString.IsEmpty() || !IndividualRequests.IsEmpty() || !Info.IsEmpty())
 		{
 			AssetRegistry.GetAssetsByClass(UMaterial::StaticClass()->GetClassPathName(), MaterialList, true);
 			AssetRegistry.GetAssetsByClass(UMaterialInstance::StaticClass()->GetClassPathName(), MaterialInstanceList, true);
+		}
+		if (!NiagaraSystemsToFind.IsEmpty())
+		{
+			AssetRegistry.GetAssetsByClass(FTopLevelAssetPath(TEXT("/Script/Niagara"), TEXT("NiagaraSystem")), NiagaraSystemList, true);
 		}
 	}
 
 	// Locate full paths for the materials we have individual requests for & save materials to potentially find instances of.
 	// A short material name from the info file can match multiple assets in the project (e.g. same-named materials in
 	// different folders), so resolve the first match in place and duplicate the request for each additional match.
+	const FAssetNameResolver MaterialResolver(MaterialList);
 	TSet<FAssetData> MaterialsToFindInstancesOf;
+	TSet<FString> ResolvedMaterialNames;
 	TArray<FODSCRequestPayload> AdditionalRequests;
 	for (auto& Req : IndividualRequests)
 	{
 		const FString RequestedMaterialName = Req.MaterialName;
 		bool bResolved = false;
-		for (const FAssetData& Entry : MaterialList)
+		for (const FAssetData* Entry : MaterialResolver.Resolve(RequestedMaterialName))
 		{
-			if (Entry.AssetName == RequestedMaterialName)
+			MaterialsToFindInstancesOf.Add(*Entry);
+			ResolvedMaterialNames.Add(RequestedMaterialName);
+			if (!bResolved)
 			{
-				MaterialsToFindInstancesOf.Add(Entry);
-				if (!bResolved)
-				{
-					Req.MaterialName = Entry.GetObjectPathString();
-					bResolved = true;
-				}
-				else
-				{
-					FODSCRequestPayload& AdditionalReq = AdditionalRequests.Add_GetRef(Req);
-					AdditionalReq.MaterialName = Entry.GetObjectPathString();
-				}
+				Req.MaterialName = Entry->GetObjectPathString();
+				bResolved = true;
+			}
+			else
+			{
+				FODSCRequestPayload& AdditionalReq = AdditionalRequests.Add_GetRef(Req);
+				AdditionalReq.MaterialName = Entry->GetObjectPathString();
 			}
 		}
 	}
 	IndividualRequests.Append(AdditionalRequests);
+
+	// Materials named in the info file whose shaders could not be requested individually still get cooked whole.
+	for (const FInfoRecord& InfoRecord : Info)
+	{
+		if (InfoRecord.Type == ERecordType::Material && !ResolvedMaterialNames.Contains(InfoRecord.Name))
+		{
+			for (const FAssetData* Entry : MaterialResolver.Resolve(InfoRecord.Name))
+			{
+				MaterialsToFindInstancesOf.Add(*Entry);
+				ResolvedMaterialNames.Add(InfoRecord.Name);
+			}
+		}
+	}
 
 	// Also locate and add materials matched from the command line switch
 	TArray<FString> MaterialsRequested;
@@ -451,23 +827,22 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 				if (MaterialsToFindInstancesOfNames.Find(ParentName))
 				{
 					FString InstanceName = *InstanceIt.GetSoftObjectPath().ToString();
-					if (IndividualRequests.IsEmpty())
+					bool bRequestedIndividually = false;
+					// duplicate any relevant material requests using the instance name instead of material name
+					for (auto& ReqIt : IndividualRequests)
 					{
-						// We are matching a set of materials, and have no specific requests, simply add to the list of materials
-						MaterialsRequested.Add(InstanceName);
-					}
-					else
-					{
-						// duplicate any relevent material requests using the instance name instead of material name
-						for (auto& ReqIt : IndividualRequests)
+						if (ReqIt.MaterialName == ParentName)
 						{
-							if (ReqIt.MaterialName == ParentName)
-							{
-								FODSCRequestPayload Req(ReqIt);
-								Req.MaterialName = InstanceName;
-								InstancedRequests.Add(Req);
-							}
+							FODSCRequestPayload Req(ReqIt);
+							Req.MaterialName = InstanceName;
+							InstancedRequests.Add(Req);
+							bRequestedIndividually = true;
 						}
+					}
+					if (!bRequestedIndividually)
+					{
+						// No targeted request covers this instance, so cook it whole.
+						MaterialsRequested.Add(InstanceName);
 					}
 					break;
 				}
@@ -483,22 +858,44 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 
 	// Add all the unique materials found into the materials requested list
 	// This is to make sure if individual requests fail to compile the shaders we want, we catch them
-	// This helps catch niagara shaders, and unusual shader types which don't match their debug info
-	if (!IndividualRequests.IsEmpty())
+	// This helps catch unusual shader types which don't match their debug info
+	TSet<FString> UniqueRequestedMaterials(MaterialsRequested);
+	for (const FODSCRequestPayload& Req : IndividualRequests)
 	{
-		TSet<FString> UniqueRequestedMaterials;
-		for (auto& I : IndividualRequests)
+		UniqueRequestedMaterials.Add(Req.MaterialName);
+	}
+	for (const FAssetData& Entry : MaterialsToFindInstancesOf)
+	{
+		UniqueRequestedMaterials.Add(Entry.GetObjectPathString());
+	}
+	MaterialsRequested = UniqueRequestedMaterials.Array();
+
+	// Resolve Niagara systems by asset name; the system name in the debug group went through the same short-name table.
+	TArray<FString> NiagaraSystemsRequested;
+	TSet<FString> ResolvedNiagaraNames;
+	const FAssetNameResolver NiagaraResolver(NiagaraSystemList);
+	for (const FString& SystemName : NiagaraSystemsToFind)
+	{
+		for (const FAssetData* Entry : NiagaraResolver.Resolve(SystemName))
 		{
-			UniqueRequestedMaterials.Add(I.MaterialName);
-		}
-		for (auto& I : UniqueRequestedMaterials)
-		{
-			MaterialsRequested.Add(*I);
+			NiagaraSystemsRequested.AddUnique(Entry->GetObjectPathString());
+			ResolvedNiagaraNames.Add(SystemName);
 		}
 	}
+	for (const FString& SystemName : NiagaraSystemsToFind)
+	{
+		if (!ResolvedNiagaraNames.Contains(SystemName))
+		{
+			UE_LOGF(LogCookShadersCommandlet, Warning, "Niagara system '%ls' was not found in the asset registry", *SystemName);
+		}
+	}
+	if (bNoNiagara)
+	{
+		NiagaraSystemsRequested.Empty();
+	}
 
-	// Did we find anything to do? 
-	if (MaterialsRequested.IsEmpty() && GlobalsToFind.IsEmpty() && IndividualRequests.IsEmpty())
+	// Did we find anything to do?
+	if (MaterialsRequested.IsEmpty() && GlobalsToFind.IsEmpty() && IndividualRequests.IsEmpty() && NiagaraSystemsRequested.IsEmpty())
 	{
 		UE_LOGF(LogCookShadersCommandlet, Display, "Couldn't find anything to process!");
 		return 0;
@@ -506,6 +903,7 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 
 	// Requested symbol files confirmed exported, accumulated across formats.
 	TSet<FString> FoundSymbols;
+	FExportIndex ExportIndex;
 
 	// With -shaderformat we search all target platforms for the one providing that format; otherwise we
 	// cook for the active platforms selected via -targetPlatform.
@@ -519,6 +917,7 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 	{
 		TArray<FName> DesiredShaderFormats;
 		Platforms[Index]->GetAllTargetedShaderFormats(DesiredShaderFormats);
+		bool bNiagaraCookedForPlatform = false;
 
 		for (int32 FormatIndex = 0; FormatIndex < DesiredShaderFormats.Num(); FormatIndex++)
 		{
@@ -535,7 +934,8 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 
 			UE_LOGF(LogCookShadersCommandlet, Log, "Working on %ls %ls", *PlatformName, *ShaderPlatformName);
 
-			// Setup
+			// Setup. RecompileShadersForRemote serializes every compiled shader map into OutMeshMaterialMaps, which is
+			// capped at 2 GB, so requests go out in batches and the buffer is reset between them.
 			TArray<uint8> OutGlobalShaderMap;
 			TArray<uint8> OutMeshMaterialMaps;
 			TArray<FString> OutModifiedFiles;
@@ -545,7 +945,7 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 			// Cook individual requests
 			if (!IndividualRequests.IsEmpty())
 			{
-				UE_LOGF(LogCookShadersCommandlet, Display, "Cooking Individual Shaders...");
+				UE_LOGF(LogCookShadersCommandlet, Display, "Cooking %d individual shader request(s)...", IndividualRequests.Num());
 
 				// Adjust our requests for the current Platform and Feature Level and run them
 				for (auto& I : IndividualRequests)
@@ -553,8 +953,14 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 					I.ShaderPlatform = ShaderPlatform;
 					I.FeatureLevel = FeatureLevel;
 				}
-				Arguments.ShadersToRecompile = IndividualRequests;
-				RecompileShadersForRemote(Arguments, OutputDir);
+				for (int32 Start = 0; Start < IndividualRequests.Num(); Start += BatchSize)
+				{
+					const int32 Count = FMath::Min(BatchSize, IndividualRequests.Num() - Start);
+					Arguments.ShadersToRecompile = TArray<FODSCRequestPayload>(IndividualRequests.GetData() + Start, Count);
+					OutMeshMaterialMaps.Reset();
+					RecompileShadersForRemote(Arguments, OutputDir);
+				}
+				Arguments.ShadersToRecompile.Empty();
 			}
 
 			// Cook global shaders unless disabled
@@ -563,17 +969,32 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 				// GlobalsToFind has the list of global shaders we are interested in, although we can only compile all globals today
 				UE_LOGF(LogCookShadersCommandlet, Display, "Cooking Global Shaders...");
 				Arguments.CommandType = ODSCRecompileCommand::Global;
+				OutMeshMaterialMaps.Reset();
 				RecompileShadersForRemote(Arguments, OutputDir);
+				OutGlobalShaderMap.Reset();
 			}
 
 			// Cook materials
 			if (!MaterialsRequested.IsEmpty())
 			{
-				UE_LOGF(LogCookShadersCommandlet, Display, "Cooking Materials...");
+				UE_LOGF(LogCookShadersCommandlet, Display, "Cooking %d material(s)...", MaterialsRequested.Num());
 				Arguments.CommandType = ODSCRecompileCommand::Material;
-				Arguments.MaterialsToLoad = MaterialsRequested;
-				Arguments.ShadersToRecompile.Empty();
-				RecompileShadersForRemote(Arguments, OutputDir);
+				for (int32 Start = 0; Start < MaterialsRequested.Num(); Start += BatchSize)
+				{
+					const int32 Count = FMath::Min(BatchSize, MaterialsRequested.Num() - Start);
+					Arguments.MaterialsToLoad = TArray<FString>(MaterialsRequested.GetData() + Start, Count);
+					OutMeshMaterialMaps.Reset();
+					RecompileShadersForRemote(Arguments, OutputDir);
+				}
+				Arguments.MaterialsToLoad.Empty();
+			}
+
+			// Cook Niagara systems. One pass covers every format of the platform, so do it for the first format only.
+			if (!NiagaraSystemsRequested.IsEmpty() && !bNiagaraCookedForPlatform)
+			{
+				UE_LOGF(LogCookShadersCommandlet, Display, "Cooking %d Niagara system(s)...", NiagaraSystemsRequested.Num());
+				CookNiagaraSystems(NiagaraSystemsRequested, Platform, NiagaraTimeoutSeconds);
+				bNiagaraCookedForPlatform = true;
 			}
 
 			if (!Info.IsEmpty())
@@ -586,8 +1007,21 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 						FoundSymbols.Add(InfoRecord.FileName);
 					}
 				}
+				ExportIndex.Add(Export);
 			}
 
+			if (!ShaderFormatFilter.IsNone())
+			{
+				// Niagara cooks every format of the platform, and all formats export into the same -ShaderSymbolsExport
+				// folder, so finalize the others first and let the requested format write the manifest last.
+				for (const FName& OtherFormat : DesiredShaderFormats)
+				{
+					if (OtherFormat != DesiredShaderFormats[FormatIndex])
+					{
+						FShaderSymbolExport::Shutdown(OtherFormat);
+					}
+				}
+			}
 			FShaderSymbolExport::Shutdown(DesiredShaderFormats[FormatIndex]);
 
 			if (!ShaderFormatFilter.IsNone())
@@ -606,7 +1040,7 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 	}
 
 	// Validate the manifest entries we were asked for against the symbol files FShaderSymbolExport
-	// reported, counting how many of the requested files were generated.
+	// reported, counting how many of the requested files were generated and saying why the rest are missing.
 	if (!Info.IsEmpty())
 	{
 		int32 FoundCount = 0;
@@ -618,7 +1052,8 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 			}
 			else
 			{
-				UE_LOGF(LogCookShadersCommandlet, Warning, "Did not generate symbol file '%ls' for '%ls'", *InfoRecord.FileName, *InfoRecord.Name);
+				UE_LOGF(LogCookShadersCommandlet, Warning, "Did not generate symbol file '%ls' for '%ls': %ls",
+					*InfoRecord.FileName, *InfoRecord.DebugGroup, *DescribeMissing(InfoRecord, ExportIndex, ResolvedMaterialNames, ResolvedNiagaraNames));
 			}
 		}
 
@@ -635,5 +1070,3 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 	UE_LOGF(LogCookShadersCommandlet, Display, "Done CookShadersCommandlet");
 	return 0;
 }
-
-
