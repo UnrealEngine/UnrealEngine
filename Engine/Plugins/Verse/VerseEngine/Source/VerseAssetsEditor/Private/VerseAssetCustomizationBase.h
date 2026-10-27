@@ -54,14 +54,20 @@ private:
 	 * Reads the wrapper class and asset path shared by the whole selection.  Fails on a mixed selection, on a null wrapper
 	 * (pointing to a base Verse class), and on anything that is not a material (textures also use this customization, but
 	 * don't support editable parameters, which this utility function is designed to gate).
+	 *
+	 * If bOutMixedClasses is provided, a selection sharing the asset but not the wrapper class (some slots with parameters
+	 * enabled, some without) succeeds instead, setting *bOutMixedClasses and leaving OutWrapperClass null.
 	 */
-	bool TryGetUniformWrapperState(FSoftObjectPath& OutAssetPath, const UClass*& OutWrapperClass) const;
+	bool TryGetUniformWrapperState(FSoftObjectPath& OutAssetPath, const UClass*& OutWrapperClass, bool* bOutMixedClasses = nullptr) const;
 
 	/**
 	 * Adds the "Enable Parameters" row for a material slot that points to the base Verse material class, as opposed to the
 	 * asset's reflected class, and thus currently doesn't expose parameters.  When the material has no reflected class
 	 * (needs a Verse compile), the button is disabled, and carries a warning icon.  Returns true for the disabled case,
 	 * so the caller can refresh the UX following a Verse compile.
+	 *
+	 * A mixed selection, where only some slots have parameters enabled, also gets the row, with its label marked by an
+	 * asterisk and a reset-to-default that removes parameters from every selected slot.
 	 */
 	bool AddBaseClassWrapperRow(const TSharedRef<IPropertyHandle>& InPropertyHandle, IDetailChildrenBuilder& ChildBuilder) const;
 

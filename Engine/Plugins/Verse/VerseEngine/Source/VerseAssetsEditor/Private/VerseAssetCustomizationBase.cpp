@@ -2,6 +2,7 @@
 
 #include "VerseAssetCustomizationBase.h"
 
+#include "Algo/AllOf.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Assets/AssetTypes.h"
 #include "Assets/VerseMaterialReflection.h"
@@ -153,6 +154,17 @@ namespace VerseAssetCustomizationBasePrivate
 			const FProperty* Property = *It;
 			const FName PublicName = verse::MaterialReflection::GetMaterialParamPublicName(Property);
 			if (PublicName.IsNone())
+			{
+				continue;
+			}
+
+			// A selection mixing slots with and without parameters enabled gets no parameter rows, just the buttons from
+			// AddBaseClassWrapperRow.
+			const bool bAllInstancesHaveParam = Algo::AllOf(AssetInstances, [Property](const UObject* Instance)
+			{
+				return Instance->GetClass()->FindPropertyByName(Property->GetFName()) != nullptr;
+			});
+			if (!bAllInstancesHaveParam)
 			{
 				continue;
 			}
@@ -634,10 +646,14 @@ void FVerseAssetCustomizationBase::CustomizeChildren(TSharedRef<IPropertyHandle>
 	}
 }
 
-bool FVerseAssetCustomizationBase::TryGetUniformWrapperState(FSoftObjectPath& OutAssetPath, const UClass*& OutWrapperClass) const
+bool FVerseAssetCustomizationBase::TryGetUniformWrapperState(FSoftObjectPath& OutAssetPath, const UClass*& OutWrapperClass, bool* bOutMixedClasses) const
 {
 	OutAssetPath.Reset();
 	OutWrapperClass = nullptr;
+	if (bOutMixedClasses)
+	{
+		*bOutMixedClasses = false;
+	}
 
 	if (!PropertyHandle.IsValid() || !PropertyHandle->IsValidHandle())
 	{
@@ -651,8 +667,9 @@ bool FVerseAssetCustomizationBase::TryGetUniformWrapperState(FSoftObjectPath& Ou
 		return false;
 	}
 
-	// Only report state when the whole selection agrees; a single row cannot describe a mixed selection honestly.
-	// TODO:  Do we actually want to support mixed selections?  Could be added later...
+	// Only report state when the whole selection agrees on the asset.  Callers passing bOutMixedClasses also accept
+	// disagreement on the wrapper class, i.e. a mix of slots with and without parameters enabled for the same material.
+	bool bMixedClasses = false;
 	for (void* Data : RawData)
 	{
 		verse::asset** AssetPtrRawData = static_cast<verse::asset**>(Data);
@@ -673,14 +690,33 @@ bool FVerseAssetCustomizationBase::TryGetUniformWrapperState(FSoftObjectPath& Ou
 			OutWrapperClass = Asset->GetClass();
 			OutAssetPath = AssetPath;
 		}
-		else if (OutWrapperClass != Asset->GetClass() || OutAssetPath != AssetPath)
+		else if (OutAssetPath != AssetPath)
 		{
 			return false;
+		}
+		else if (OutWrapperClass != Asset->GetClass())
+		{
+			if (bOutMixedClasses == nullptr || !Asset->GetClass()->IsChildOf<verse::material>())
+			{
+				return false;
+			}
+			bMixedClasses = true;
 		}
 	}
 
 	// Only material slots carry reflected parameters.  Textures (the other class served by this customization) reflect none.
-	return !OutAssetPath.IsNull() && OutWrapperClass != nullptr && OutWrapperClass->IsChildOf<verse::material>();
+	if (OutAssetPath.IsNull() || OutWrapperClass == nullptr || !OutWrapperClass->IsChildOf<verse::material>())
+	{
+		return false;
+	}
+
+	if (bMixedClasses)
+	{
+		// No single class describes the selection
+		OutWrapperClass = nullptr;
+		*bOutMixedClasses = true;
+	}
+	return true;
 }
 
 bool FVerseAssetCustomizationBase::AddBaseClassWrapperRow(const TSharedRef<IPropertyHandle>& InPropertyHandle, IDetailChildrenBuilder& ChildBuilder) const
@@ -689,15 +725,17 @@ bool FVerseAssetCustomizationBase::AddBaseClassWrapperRow(const TSharedRef<IProp
 
 	FSoftObjectPath CurrentAssetPath;
 	const UClass* CurrentClass = nullptr;
-	if (!TryGetUniformWrapperState(CurrentAssetPath, CurrentClass))
+	bool bMixedClasses = false;
+	if (!TryGetUniformWrapperState(CurrentAssetPath, CurrentClass, &bMixedClasses))
 	{
 		return false;
 	}
 
 	UClass* ReflectedClass = UE::VerseAssetsEditor::FindReflectedVerseAssetClass(VerseAssetBaseClasses, CurrentAssetPath);
 
-	// Nothing to offer once the slot is already on its reflected class, or when that class carries no parameters
-	if (ReflectedClass == CurrentClass || (ReflectedClass != nullptr && !verse::MaterialReflection::VerseAssetClassHasEditableParams(ReflectedClass)))
+	// Nothing to offer once the slot is already on its reflected class, or when that class carries no parameters.  A mixed
+	// selection always has some slots left to upgrade.
+	if ((!bMixedClasses && ReflectedClass == CurrentClass) || (ReflectedClass != nullptr && !verse::MaterialReflection::VerseAssetClassHasEditableParams(ReflectedClass)))
 	{
 		return false;
 	}
@@ -716,14 +754,28 @@ bool FVerseAssetCustomizationBase::AddBaseClassWrapperRow(const TSharedRef<IProp
 		return false;
 	}
 
-	const FText RowToolTip = bHasReflectedClass
-		? LOCTEXT("EnableParametersTooltip", "Upgrade this slot to dynamic, enabling editing of its parameters.")
-		: LOCTEXT("CannotEnableParametersTooltip", "Verse needs to be compiled before parameters can be enabled for this slot.");
+	FText RowToolTip;
+	if (!bHasReflectedClass)
+	{
+		RowToolTip = LOCTEXT("CannotEnableParametersTooltip", "Verse needs to be compiled before parameters can be enabled for this slot.");
+	}
+	else if (bMixedClasses)
+	{
+		RowToolTip = LOCTEXT("EnableParametersMixedTooltip", "Mixed selection: a subset has parameters enabled.\nEnabling or resetting updates the remainder to the same state.");
+	}
+	else
+	{
+		RowToolTip = LOCTEXT("EnableParametersTooltip", "Upgrade this slot to dynamic, enabling editing of its parameters.");
+	}
 
-	ChildBuilder.AddCustomRow(LOCTEXT("EnableMaterialParametersFilter", "Enable Material Parameters"))
+	const FText RowLabel = bMixedClasses
+		? LOCTEXT("EnableParametersMixedLabel", "Material Parameters*")
+		: LOCTEXT("EnableParametersLabel", "Material Parameters");
+
+	FDetailWidgetRow& Row = ChildBuilder.AddCustomRow(LOCTEXT("EnableMaterialParametersFilter", "Enable Material Parameters"))
 		.NameContent()
 		[
-			MakeUnreflectedWrapperLabel(LOCTEXT("EnableParametersLabel", "Material Parameters"), RowToolTip, /*bShowWarningIcon*/ !bHasReflectedClass)
+			MakeUnreflectedWrapperLabel(RowLabel, RowToolTip, /*bShowWarningIcon*/ !bHasReflectedClass)
 		]
 		.ValueContent()
 		[
@@ -733,6 +785,15 @@ bool FVerseAssetCustomizationBase::AddBaseClassWrapperRow(const TSharedRef<IProp
 			.IsEnabled(bHasReflectedClass)
 			.OnClicked(FOnClicked::CreateSP(this, &FVerseAssetCustomizationBase::OnUpgradeWrapperClicked, AssetData, TWeakObjectPtr<UClass>(ReflectedClass)))
 		];
+
+	// A mixed selection has no Material Parameters group header to carry the reset, so it goes on this row instead
+	if (bMixedClasses)
+	{
+		Row.OverrideResetToDefault(FResetToDefaultOverride::Create(
+			TAttribute<bool>(true),
+			FSimpleDelegate::CreateSP(this, &FVerseAssetCustomizationBase::OnResetParametersClicked),
+			/*bPropagateToChildren*/ false));
+	}
 
 	return !bHasReflectedClass;
 }
@@ -767,9 +828,11 @@ void FVerseAssetCustomizationBase::OnResetParametersClicked() const
 		return;
 	}
 
+	// A mixed selection resets every slot, including those without parameters enabled, which is harmless.
 	FSoftObjectPath CurrentAssetPath;
 	const UClass* CurrentClass = nullptr;
-	if (!TryGetUniformWrapperState(CurrentAssetPath, CurrentClass))
+	bool bMixedClasses = false;
+	if (!TryGetUniformWrapperState(CurrentAssetPath, CurrentClass, &bMixedClasses))
 	{
 		return;
 	}
@@ -802,10 +865,11 @@ FReply FVerseAssetCustomizationBase::OnUpgradeWrapperClicked(FAssetData AssetDat
 	}
 
 	// This is the one place that deliberately builds a wrapper of the reflected class rather than the base type, so it
-	// goes straight to SetValueAsNewVerseAsset instead of through FindUnreflectedVerseAssetClass.
+	// goes straight to SetValueAsNewVerseAsset instead of through FindUnreflectedVerseAssetClass.  Copying matching params
+	// keeps the values on slots in a mixed selection that already had parameters enabled; base wrappers have none to copy.
 	{
 		FScopedTransaction Transaction(LOCTEXT("UpgradeWrapperTransaction", "Enable material parameters"));
-		SetValueAsNewVerseAsset(PropertyHandle.ToSharedRef(), ResolvedClass, AssetData, /*bCopyMatchingParams*/ false);
+		SetValueAsNewVerseAsset(PropertyHandle.ToSharedRef(), ResolvedClass, AssetData, /*bCopyMatchingParams*/ true);
 	}
 
 	if (const TSharedPtr<IPropertyUtilities> Utils = PropertyUtils.Pin())
