@@ -218,6 +218,10 @@ void FChunkedDataReader::AssemblePayloadsPendingAssembly(UE::Net::FNetSerializat
 					SetError(TEXT("Error: Encountered new payload when previous one still is not fully received, DataStream will be closed."));
 				}
 			}
+			else if (ReceiveQueue.IsEmpty() || ReceiveQueue.Last().RemainingByteCount == 0U)
+			{
+				SetError(TEXT("Error: Received non-initial chunk when no payload is in progress, DataStream will be closed."));
+			}
 			if (!HasError())
 			{
 				FRecvQueueEntry& CurrentEntry = ReceiveQueue.Last();

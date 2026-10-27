@@ -13,6 +13,7 @@ namespace UE::Net
 	{
 		class FChunkedDataWriter;
 		class FChunkedDataReader;
+		class FTestChunkedDataStreamFixture;
 	}
 }
 
@@ -120,6 +121,7 @@ protected:
 private:
 	friend FChunkedDataStreamExportWriteScope;
 	friend FChunkedDataStreamExportReadScope;
+	friend class UE::Net::Private::FTestChunkedDataStreamFixture;
 
 	UE::Net::Private::FChunkedDataWriter* ChunkedWriter = nullptr;
 	UE::Net::Private::FChunkedDataReader* ChunkedReader = nullptr;

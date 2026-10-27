@@ -10,6 +10,7 @@
 #include "Iris/DataStream/DataStreamManager.h"
 #include "Iris/ReplicationSystem/ChunkedDataStream/ChunkedDataStream.h"
 #include "Iris/ReplicationSystem/ChunkedDataStream/ChunkedDataStreamCommon.h"
+#include "Iris/ReplicationSystem/ChunkedDataStream/ChunkedDataWriter.h"
 
 #include "Iris/PacketControl/PacketNotification.h"
 #include "Iris/Serialization/NetBitStreamReader.h"
@@ -91,6 +92,50 @@ protected:
 		}
 				
 		Client->UpdateAndSend(Server, true);
+	}
+
+	// Send a payload that fits into a single chunk but is not marked as the first chunk.
+	bool SendPayloadAsNonInitialChunk(uint32 ByteCount)
+	{
+		if (ByteCount > FChunkedDataStreamParameters::ChunkSize)
+		{
+			return false;
+		}
+
+		UChunkedDataStream* SenderStream = Cast<UChunkedDataStream>(Client->ReplicationSystem->GetDataStream(Client->LocalConnectionId, DataStreamName));
+		if (SenderStream == nullptr)
+		{
+			return false;
+		}
+
+		TSharedRef<TArray64<uint8>> Payload = MakeShared<TArray64<uint8>>();
+		Payload->SetNumZeroed(ByteCount);
+		SenderStream->EnqueuePayload(Payload);
+
+		// Prepare the payload for sending (i.e. adding it to FChunkedDataWriter::DataChunksPendingSend) but don't actually send it so
+		// that the chunks can be modified.
+		Client->UpdateAndSend(Server, false);
+
+		// Check that the enqueued chunk exists and has the values we expected.
+		FChunkedDataWriter* Writer = SenderStream->ChunkedWriter;
+		if (Writer == nullptr || Writer->DataChunksPendingSend.Num() != 1)
+		{
+			return false;
+		}
+
+		FChunkedDataWriter::FDataChunk& Chunk = Writer->DataChunksPendingSend.First();
+		if (Chunk.bIsFirstChunk == 0U ||
+			Chunk.PartCount != 1U ||
+			uint32(Chunk.PartByteCount) != ByteCount ||
+			Writer->IsSequenceSent(Chunk.SequenceNumber))
+		{
+			return false;
+		}
+
+		Chunk.bIsFirstChunk = 0U;
+
+		// Resend the modified payload chunks.
+		return Client->UpdateAndSend(Server, true);
 	}
 
 	const FName DataStreamName = "ChunkedData";
@@ -413,6 +458,78 @@ UE_NET_TEST_FIXTURE(FTestChunkedDataStreamFixture, TestChunkedDataStream_ClientW
 
 	// Verify that we have got the first two expected payloads
 	UE_NET_ASSERT_EQ(ClientStream->GetNumReceivedPayloadsPendingDispatch(), 2U);
+}
+
+UE_NET_TEST_FIXTURE(FTestChunkedDataStreamFixture, TestChunkedDataStream_InvalidFirstChunk)
+{
+	UReplicationSystem* ServerReplicationSystem = Server->ReplicationSystem;
+	UReplicationSystem* ClientReplicationSystem = Client->ReplicationSystem;
+
+	// Open stream, the server is the receiving end of the malicious data.
+	UChunkedDataStream* ServerStream = Cast<UChunkedDataStream>(ServerReplicationSystem->OpenDataStream(Client->ConnectionIdOnServer, DataStreamName));
+
+	// Double roundtrip to ensure that stream is fully open/acked
+	RoundTrip();
+	RoundTrip();
+
+	UChunkedDataStream* ClientStream = Cast<UChunkedDataStream>(ClientReplicationSystem->GetDataStream(Client->LocalConnectionId, DataStreamName));
+
+	UE_NET_ASSERT_TRUE(ServerStream != nullptr);
+	UE_NET_ASSERT_TRUE(ClientStream != nullptr);
+	UE_NET_ASSERT_TRUE(ServerStream->GetState() == UDataStream::EDataStreamState::Open);
+	UE_NET_ASSERT_FALSE(ServerStream->HasError());
+
+	// Suppress error, since we're intentionally sending an invalid chunk
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogIrisChunkedDataStream, ELogVerbosity::Fatal);
+
+	// The very first chunk the stream receives claims to continue a payload by not being marked as the first chunk.
+	UE_NET_ASSERT_TRUE(SendPayloadAsNonInitialChunk(100U));
+
+	// Stream should now be in error state and have discarded the chunk
+	UE_NET_ASSERT_TRUE(ServerStream->HasError());
+	UE_NET_ASSERT_EQ(ServerStream->GetNumReceivedPayloadsPendingDispatch(), 0U);
+
+	bool bHasDispatchedPayload = false;
+	const UChunkedDataStream::EDispatchResult DispatchResult = ServerStream->DispatchReceivedPayloads([&bHasDispatchedPayload](TConstArrayView64<uint8>)
+	{
+		bHasDispatchedPayload = true;
+	});
+	UE_NET_ASSERT_TRUE(DispatchResult == UChunkedDataStream::EDispatchResult::NothingToDispatch);
+	UE_NET_ASSERT_FALSE(bHasDispatchedPayload);
+}
+
+UE_NET_TEST_FIXTURE(FTestChunkedDataStreamFixture, TestChunkedDataStream_InvalidFirstChunkAfterPayloadInSingleChunk)
+{
+	UReplicationSystem* ServerReplicationSystem = Server->ReplicationSystem;
+	UReplicationSystem* ClientReplicationSystem = Client->ReplicationSystem;
+
+	// Open stream
+	UChunkedDataStream* ServerStream = Cast<UChunkedDataStream>(ServerReplicationSystem->OpenDataStream(Client->ConnectionIdOnServer, DataStreamName));
+
+	// Double roundtrip to ensure that stream is fully open/acked
+	RoundTrip();
+	RoundTrip();
+
+	UChunkedDataStream* ClientStream = Cast<UChunkedDataStream>(ClientReplicationSystem->GetDataStream(Client->LocalConnectionId, DataStreamName));
+
+	UE_NET_ASSERT_TRUE(ServerStream != nullptr);
+	UE_NET_ASSERT_TRUE(ClientStream != nullptr);
+	UE_NET_ASSERT_TRUE(ServerStream->GetState() == UDataStream::EDataStreamState::Open);
+
+	// Suppress error, since we're intentionally sending an invalid chunk
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogIrisChunkedDataStream, ELogVerbosity::Fatal);
+
+	// A payload that fits in a single chunk is complete as soon as it is received
+	TSharedRef<TArray64<uint8>> Payload = MakeShared<TArray64<uint8>>();
+	Payload->SetNumZeroed(100);
+	UE_NET_ASSERT_TRUE(ClientStream->EnqueuePayload(Payload));
+	Client->UpdateAndSend(Server, true);
+	UE_NET_ASSERT_FALSE(ServerStream->HasError());
+	UE_NET_ASSERT_EQ(ServerStream->GetNumReceivedPayloadsPendingDispatch(), 1U);
+
+	// The payload is not dispatched, so it is still the last entry in the receive queue
+	UE_NET_ASSERT_TRUE(SendPayloadAsNonInitialChunk(100U));
+	UE_NET_ASSERT_TRUE(ServerStream->HasError());
 }
 
 }	
