@@ -604,6 +604,150 @@ assert:
         MapFreezeValue.F(X)
     X.Contents = 1
 
+MapAddKey := module:
+    F<public>(Y:int_ref)<suspends>:void =
+        var X:[int]int = map{0 => 1}
+        branch:
+            await:
+                X
+            set Y.Contents = 1
+        if:
+            set X[1] = 2
+
+assert:
+    X := int_ref{}
+    spawn:
+        MapAddKey.F(X)
+    X.Contents = 1
+
+MapAddKeyToEmpty := module:
+    F<public>(Y:int_ref)<suspends>:void =
+        var X:[int]int = map{}
+        branch:
+            await:
+                X
+            set Y.Contents = 1
+        if:
+            set X[0] = 1
+
+assert:
+    X := int_ref{}
+    spawn:
+        MapAddKeyToEmpty.F(X)
+    X.Contents = 1
+
+MapMissingValue := module:
+    F<public>(Y:int_ref)<suspends>:void =
+        var X:[int]int = map{0 => 1}
+        branch:
+            await:
+                X[1]
+            set Y.Contents = 1
+        if:
+            set X[1] = 2
+
+assert:
+    X := int_ref{}
+    spawn:
+        MapMissingValue.F(X)
+    X.Contents = 1
+
+# Adding a key must not wake a task that only depends on another key's value.
+OtherMapValueAddKey := module:
+    F<public>(Y:int_ref)<suspends>:void =
+        var X:[int]int = map{0 => 1}
+        branch:
+            await:
+                X[0]
+            set Y.Contents = 1
+        if:
+            set X[1] = 2
+
+assert:
+    X := int_ref{}
+    spawn:
+        OtherMapValueAddKey.F(X)
+    X.Contents = 0
+
+MapAddKeyThenFail := module:
+    F<public>(Y:int_ref)<suspends>:void =
+        var X:[int]int = map{0 => 1}
+        branch:
+            await:
+                X
+            set Y.Contents = 1
+        if:
+            set X[1] = 2
+            false?
+
+assert:
+    X := int_ref{}
+    spawn:
+        MapAddKeyThenFail.F(X)
+    X.Contents = 0
+
+NestedMapAddKey := module:
+    F<public>(Y:int_ref)<suspends>:void =
+        var X:[int][int]int = map{0 => map{0 => 1}}
+        branch:
+            await:
+                X
+            set Y.Contents = 1
+        if:
+            set X[0][1] = 2
+
+assert:
+    X := int_ref{}
+    spawn:
+        NestedMapAddKey.F(X)
+    X.Contents = 1
+
+ArrayAppend := module:
+    F<public>(Y:int_ref)<suspends>:void =
+        var X:[]int = array{1}
+        branch:
+            await:
+                X
+            set Y.Contents = 1
+        set X += array{2}
+
+assert:
+    X := int_ref{}
+    spawn:
+        ArrayAppend.F(X)
+    X.Contents = 1
+
+ArrayMissingElement := module:
+    F<public>(Y:int_ref)<suspends>:void =
+        var X:[]int = array{1}
+        branch:
+            await:
+                X[1]
+            set Y.Contents = 1
+        set X += array{2}
+
+assert:
+    X := int_ref{}
+    spawn:
+        ArrayMissingElement.F(X)
+    X.Contents = 1
+
+NestedArrayAppend := module:
+    F<public>(Y:int_ref)<suspends>:void =
+        var X:[int][]int = map{0 => array{1}}
+        branch:
+            await:
+                X
+            set Y.Contents = 1
+        if:
+            set X[0] += array{2}
+
+assert:
+    X := int_ref{}
+    spawn:
+        NestedArrayAppend.F(X)
+    X.Contents = 1
+
 struct1 := struct<computes>:
     Data1:int = 0
     Data2:int = 0

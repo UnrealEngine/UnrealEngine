@@ -283,7 +283,8 @@ void FSolarisPersistence::TestOnly_AddPlayerOnJoin(const FString& Path, const vo
 
 	Verse::FPersistentContext Context = Verse::MakePersistentContext();
 	Verse::VValue VerseKey = (UObject*)Key;
-	Container->Add(Context, VerseKey, Value);
+	// Persistent map values are stored melted, as TryAddPlayerOnJoin does.
+	Container->Add(Context, VerseKey, Verse::VValue::Melt(Context, Value));
 	Verse::GlobalProgram->GetUpdatePersistentWeakMapPlayer().Invoke(Context, {*Container, VerseKey});
 }
 #endif
