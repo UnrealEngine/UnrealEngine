@@ -52,18 +52,22 @@ public:
 		, _NumDesiredItems(0)
 		, _ItemAlignment(EListItemAlignment::EvenlyDistributed)
 		, _FixedNumItemsPerLine(0)
+		, _EntrySpacing(0)
+		, _IncludeLeadingTrailingSpacing(false)
 		, _ListOrientation(Orient_Vertical)
 		{
 			_Visibility = EVisibility::SelfHitTestInvisible;
 			_Clipping = EWidgetClipping::ClipToBounds;
 		}
-	
+
 		SLATE_SLOT_ARGUMENT(FSlot, Slots)
 		SLATE_ATTRIBUTE( float, ItemWidth )
 		SLATE_ATTRIBUTE( float, ItemHeight )
 		SLATE_ATTRIBUTE( int32, NumDesiredItems )
 		SLATE_ATTRIBUTE( EListItemAlignment, ItemAlignment )
 		SLATE_ATTRIBUTE( int32, FixedNumItemsPerLine )
+		SLATE_ATTRIBUTE( float, EntrySpacing )
+		SLATE_ATTRIBUTE( bool, IncludeLeadingTrailingSpacing )
 		SLATE_ARGUMENT( EOrientation, ListOrientation )
 
 	SLATE_END_ARGS()
@@ -138,10 +142,28 @@ public:
 	/** @return the fixed items-per-line count; values <= 0 mean the count comes from how many items fit per line */
 	SLATE_API int32 GetFixedNumItemsPerLine() const;
 
-protected:
+	/** See EntrySpacing attribute */
+	SLATE_API void SetEntrySpacing(TAttribute<float> InEntrySpacing);
+
+	/** @return the spacing between entries along the scroll axis. Only relevant for evenly sized list cells. */
+	SLATE_API float GetEntrySpacing() const;
+
+	/** See IncludeLeadingTrailingSpacing attribute */
+	SLATE_API void SetIncludeLeadingTrailingSpacing(TAttribute<bool> InIncludeLeadingTrailingSpacing);
+
+	/** @return whether evenly sized list cells also reserve spacing at the leading and trailing edges */
+	SLATE_API bool GetIncludeLeadingTrailingSpacing() const;
 
 	/** @return true if this panel should arrange items as tiles placed alongside one another in each line */
 	SLATE_API bool ShouldArrangeAsTiles() const;
+
+	/** @return true if this non-tile list sizes its entries evenly from the allotted area and a fixed count */
+	SLATE_API bool ShouldSizeListItemsEvenly() const;
+
+	/** @return the scroll-axis extent of one evenly sized list cell: the allotted area minus spacing gaps, divided by the fixed count */
+	SLATE_API float GetEvenlySizedListItemExtent(const FGeometry& AllottedGeometry) const;
+
+protected:
 
 	/** @return the fixed items-per-line count when > 0; otherwise floor(allotted / item size), or 0 for a non-positive item size */
 	SLATE_API int32 GetNumItemsPerLine(float AllottedLineAxisSize, float ItemLineAxisSize) const;
@@ -189,6 +211,12 @@ private:
 
 	/** When > 0, lines wrap after exactly this many items rather than after as many items as fit. Only relevant for tile views. */
 	TSlateAttribute<int32> FixedNumItemsPerLineAttribute;
+
+	/** Spacing between entries along the scroll axis. Only relevant for evenly sized list cells. */
+	TSlateAttribute<float> EntrySpacingAttribute;
+
+	/** Whether evenly sized list cells also reserve spacing at the leading and trailing edges of the allotted area. */
+	TSlateAttribute<bool> IncludeLeadingTrailingSpacingAttribute;
 
 	/** Shared with rows through this panel's metadata; while disarmed, OnPaint skips all paint-on-top handling. */
 	TSharedRef<FTableRowOwnerPaintOnTopMetaData> PaintOnTopMetaData;

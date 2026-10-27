@@ -441,6 +441,13 @@ void STableViewBase::Tick( const FGeometry& AllottedGeometry, const double InCur
 		FGeometry PanelGeometry = FindChildGeometry( AllottedGeometry, ItemsPanel.ToSharedRef() );
 
 		bool bPanelGeometryChanged = PanelGeometryLastTick.GetLocalSize() != PanelGeometry.GetLocalSize();
+
+		const int32 FixedNumItemsPerLine = GetFixedNumItemsPerLine();
+		if (FixedNumItemsPerLine != FixedNumItemsPerLineLastTick)
+		{
+			FixedNumItemsPerLineLastTick = FixedNumItemsPerLine;
+			bItemsNeedRefresh = true;
+		}
 		
 		if ( bItemsNeedRefresh || bPanelGeometryChanged)
 		{
@@ -507,7 +514,7 @@ void STableViewBase::Tick( const FGeometry& AllottedGeometry, const double InCur
 
 			// Under a fixed items-per-line count, EvenlySize ties tile height to panel width, so a collapsing scrollbar
 			// can oscillate layout between scrollable and non-scrollable sizes. Reserve the scrollbar's space instead.
-			if (bEnableScrolling && GetFixedNumItemsPerLine() > 0 && ScrollBar->GetScrollbarDisabledVisibility() == EVisibility::Collapsed && ItemAlignment.Get(EListItemAlignment::EvenlyDistributed) == EListItemAlignment::EvenlySize)
+			if (bEnableScrolling && ItemsPanel->ShouldArrangeAsTiles() && GetFixedNumItemsPerLine() > 0 && ScrollBar->GetScrollbarDisabledVisibility() == EVisibility::Collapsed && ItemAlignment.Get(EListItemAlignment::EvenlyDistributed) == EListItemAlignment::EvenlySize)
 			{
 				ScrollBar->SetScrollbarDisabledVisibility(EVisibility::Hidden);
 			}
@@ -1419,7 +1426,7 @@ FVector2D STableViewBase::ComputeDesiredSize(float LayoutScaleMultiplier) const
 
 	// EvenlySize with a fixed count scales tile height with panel width, which measure alone cannot see.
 	// Correct the panel's contribution from last tick's geometry, the way wrapped text sizes to its width.
-	if (ItemsPanel.IsValid() && GetFixedNumItemsPerLine() > 0 && ItemAlignment.Get(EListItemAlignment::EvenlyDistributed) == EListItemAlignment::EvenlySize)
+	if (ItemsPanel.IsValid() && ItemsPanel->ShouldArrangeAsTiles() && GetFixedNumItemsPerLine() > 0 && ItemAlignment.Get(EListItemAlignment::EvenlyDistributed) == EListItemAlignment::EvenlySize)
 	{
 		const FTableViewDimensions PanelDimensions(Orientation, PanelGeometryLastTick.GetLocalSize());
 		if (PanelDimensions.LineAxis > 0.f)
@@ -1464,22 +1471,79 @@ void STableViewBase::SetItemWidth(TAttribute<float> Width)
 	ItemsPanel->SetItemWidth(Width);
 }
 
-// ItemsPanel is created in ConstructChildren before any external call path can reach these accessors,
-// so it is non-null by contract here, matching SetItemWidth/SetItemHeight above.
+// ItemsPanel stays null when SListView::Construct rejects its arguments, so these forwarders guard it. Count, spacing, and
+// edge option change which entries generate, so they regenerate on set; Tick also regenerates when a bound count changes.
 void STableViewBase::SetFixedNumItemsPerLine(TAttribute<int32> NumItemsPerLine)
 {
-	ItemsPanel->SetFixedNumItemsPerLine(MoveTemp(NumItemsPerLine));
+	if (ItemsPanel.IsValid())
+	{
+		ItemsPanel->SetFixedNumItemsPerLine(MoveTemp(NumItemsPerLine));
+		RequestLayoutRefresh();
+	}
 }
 
 int32 STableViewBase::GetFixedNumItemsPerLine() const
 {
-	return ItemsPanel->GetFixedNumItemsPerLine();
+	return ItemsPanel.IsValid() ? ItemsPanel->GetFixedNumItemsPerLine() : 0;
 }
 
 void STableViewBase::SetItemAlignment(TAttribute<EListItemAlignment> InItemAlignment)
 {
 	ItemAlignment = InItemAlignment;
-	ItemsPanel->SetItemAlignment(InItemAlignment);
+	if (ItemsPanel.IsValid())
+	{
+		ItemsPanel->SetItemAlignment(InItemAlignment);
+	}
+}
+
+void STableViewBase::SetEntrySpacing(float InEntrySpacing)
+{
+	if (ItemsPanel.IsValid())
+	{
+		ItemsPanel->SetEntrySpacing(InEntrySpacing);
+		RequestLayoutRefresh();
+	}
+}
+
+void STableViewBase::SetIncludeLeadingTrailingSpacing(bool bInIncludeLeadingTrailingSpacing)
+{
+	if (ItemsPanel.IsValid())
+	{
+		ItemsPanel->SetIncludeLeadingTrailingSpacing(bInIncludeLeadingTrailingSpacing);
+		RequestLayoutRefresh();
+	}
+}
+
+bool STableViewBase::ShouldSizeListItemsEvenly() const
+{
+	return ItemsPanel.IsValid() && ItemsPanel->ShouldSizeListItemsEvenly();
+}
+
+float STableViewBase::GetEvenlySizedListItemExtent(const FGeometry& PanelGeometry) const
+{
+	return ItemsPanel.IsValid() ? ItemsPanel->GetEvenlySizedListItemExtent(PanelGeometry) : 0.f;
+}
+
+float STableViewBase::GetEvenlySizedListCellAdvance(const FGeometry& PanelGeometry) const
+{
+	// The panel takes its plain list path for a zero cell, so the generator must too.
+	const float CellExtent = ShouldSizeListItemsEvenly() ? GetEvenlySizedListItemExtent(PanelGeometry) : 0.f;
+	return CellExtent > 0.f ? CellExtent + GetEntrySpacing() : 0.f;
+}
+
+bool STableViewBase::AreEntriesEvenlySized() const
+{
+	return GetEvenlySizedListCellAdvance(PanelGeometryLastTick) > 0.f;
+}
+
+float STableViewBase::GetEntrySpacing() const
+{
+	return ItemsPanel.IsValid() ? ItemsPanel->GetEntrySpacing() : 0.f;
+}
+
+bool STableViewBase::GetIncludeLeadingTrailingSpacing() const
+{
+	return ItemsPanel.IsValid() && ItemsPanel->GetIncludeLeadingTrailingSpacing();
 }
 
 float STableViewBase::GetNumLiveWidgets() const

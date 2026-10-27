@@ -28,6 +28,8 @@ void SListPanel::PrivateRegisterAttributes(FSlateAttributeInitializer& Attribute
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "NumDesiredItems", NumDesiredItemsAttribute, EInvalidateWidgetReason::Layout);
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "ItemAlignment", ItemAlignmentAttribute, EInvalidateWidgetReason::Layout);
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "FixedNumItemsPerLine", FixedNumItemsPerLineAttribute, EInvalidateWidgetReason::Layout);
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "EntrySpacing", EntrySpacingAttribute, EInvalidateWidgetReason::Layout);
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "IncludeLeadingTrailingSpacing", IncludeLeadingTrailingSpacingAttribute, EInvalidateWidgetReason::Layout);
 }
 
 SListPanel::SListPanel()
@@ -37,6 +39,8 @@ SListPanel::SListPanel()
 	, ItemHeightAttribute(*this, 0.0f)
 	, NumDesiredItemsAttribute(*this, 0)
 	, FixedNumItemsPerLineAttribute(*this, 0)
+	, EntrySpacingAttribute(*this, 0.f)
+	, IncludeLeadingTrailingSpacingAttribute(*this, false)
 	, PaintOnTopMetaData(MakeShared<FTableRowOwnerPaintOnTopMetaData>())
 {
 }
@@ -50,6 +54,8 @@ void SListPanel::Construct( const FArguments& InArgs )
 	NumDesiredItemsAttribute.Assign(*this, InArgs._NumDesiredItems);
 	ItemAlignmentAttribute.Assign(*this, InArgs._ItemAlignment);
 	FixedNumItemsPerLineAttribute.Assign(*this, InArgs._FixedNumItemsPerLine);
+	EntrySpacingAttribute.Assign(*this, InArgs._EntrySpacing);
+	IncludeLeadingTrailingSpacingAttribute.Assign(*this, InArgs._IncludeLeadingTrailingSpacing);
 	Orientation = InArgs._ListOrientation;
 	Children.AddSlots(MoveTemp(const_cast<TArray<FSlot::FSlotArguments>&>(InArgs._Slots)));
 	AddMetadata(PaintOnTopMetaData);
@@ -193,6 +199,50 @@ void SListPanel::OnArrangeChildren( const FGeometry& AllottedGeometry, FArranged
 				}
 			}
 		}
+		else if (const float CellExtent = ShouldSizeListItemsEvenly() ? GetEvenlySizedListItemExtent(AllottedGeometry) : 0.f; CellExtent > 0.f)
+		{
+			// Entries occupy uniform cells computed from the allotted area and the fixed count; the alignment
+			// decides how each entry fills its cell. Invisible entries keep their cell so the pitch stays uniform.
+			// A zero cell (unsized geometry, or padding that swallows the area) uses the plain list path instead.
+			const EListItemAlignment ListItemAlignment = ItemAlignmentAttribute.Get();
+			const float CellAdvance = CellExtent + GetEntrySpacing();
+			const float LeadingSpacing = IncludeLeadingTrailingSpacingAttribute.Get() ? GetEntrySpacing() : 0.f;
+
+			DimensionsSoFar.ScrollAxis = LeadingSpacing - FMath::FloorToInt(FirstLineScrollOffset * CellAdvance) - OverscrollAmount;
+
+			for (int32 ItemIndex = 0; ItemIndex < Children.Num(); ++ItemIndex)
+			{
+				const TSharedRef<SWidget>& ChildWidget = Children[ItemIndex].GetWidget();
+				const FTableViewDimensions ChildDesiredDimensions(Orientation, ChildWidget->GetDesiredSize());
+
+				FTableViewDimensions FinalWidgetDimensions(Orientation);
+				FinalWidgetDimensions.LineAxis = AllottedDimensions.LineAxis;
+
+				float OffsetInCell = 0.f;
+				if (ListItemAlignment == EListItemAlignment::LeftAligned || ListItemAlignment == EListItemAlignment::RightAligned || ListItemAlignment == EListItemAlignment::CenterAligned || ListItemAlignment == EListItemAlignment::EvenlyDistributed)
+				{
+					FinalWidgetDimensions.ScrollAxis = FMath::Min(ChildDesiredDimensions.ScrollAxis, CellExtent);
+					if (ListItemAlignment == EListItemAlignment::RightAligned)
+					{
+						OffsetInCell = CellExtent - FinalWidgetDimensions.ScrollAxis;
+					}
+					else if (ListItemAlignment != EListItemAlignment::LeftAligned)
+					{
+						OffsetInCell = (CellExtent - FinalWidgetDimensions.ScrollAxis) * 0.5f;
+					}
+				}
+				else
+				{
+					FinalWidgetDimensions.ScrollAxis = CellExtent;
+				}
+
+				FTableViewDimensions ChildOffset = DimensionsSoFar;
+				ChildOffset.ScrollAxis += OffsetInCell;
+				ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(ChildWidget, ChildOffset.ToVector2D(), FinalWidgetDimensions.ToVector2D()));
+
+				DimensionsSoFar.ScrollAxis += CellAdvance;
+			}
+		}
 		else
 		{
 			// This is a normal list, arrange items in a line along the scroll axis
@@ -329,6 +379,17 @@ FVector2D SListPanel::ComputeDesiredSize( float ) const
 			DesiredListPanelDimensions.LineAxis = FMath::Max(DesiredListPanelDimensions.LineAxis, ChildDimensions.LineAxis);
 		}
 
+		if (ShouldSizeListItemsEvenly())
+		{
+			// One view of entries at their natural size. The allotted size would feed back into itself under size-to-content
+			// parents, and mixed natural sizes can shift this as rows recycle: evenly sized lists target fixed-extent parents.
+			const int32 NumItemsPerView = FixedNumItemsPerLineAttribute.Get();
+			const float AverageEntryExtent = DesiredListPanelDimensions.ScrollAxis / Children.Num();
+			const int32 NumGaps = NumItemsPerView - 1 + (IncludeLeadingTrailingSpacingAttribute.Get() ? 2 : 0);
+			DesiredListPanelDimensions.ScrollAxis = NumItemsPerView * AverageEntryExtent + NumGaps * GetEntrySpacing();
+			return DesiredListPanelDimensions.ToVector2D();
+		}
+
 		DesiredListPanelDimensions.ScrollAxis /= Children.Num();
 	}
 
@@ -387,6 +448,27 @@ void SListPanel::ClearItems()
 FTableViewDimensions SListPanel::GetDesiredItemDimensions() const
 {
 	return FTableViewDimensions(Orientation, ItemWidthAttribute.Get(), ItemHeightAttribute.Get());
+}
+
+bool SListPanel::ShouldSizeListItemsEvenly() const
+{
+	// Only plain lists declare no item size. A tile view with one zero dimension must not fall into this path.
+	const FTableViewDimensions DesiredItemDimensions = GetDesiredItemDimensions();
+	return DesiredItemDimensions.LineAxis <= 0.f && DesiredItemDimensions.ScrollAxis <= 0.f && FixedNumItemsPerLineAttribute.Get() > 0;
+}
+
+float SListPanel::GetEvenlySizedListItemExtent(const FGeometry& AllottedGeometry) const
+{
+	const int32 NumItemsPerView = FixedNumItemsPerLineAttribute.Get();
+	if (NumItemsPerView <= 0)
+	{
+		return 0.f;
+	}
+
+	const float AllottedScrollAxisSize = FTableViewDimensions(Orientation, AllottedGeometry.GetLocalSize()).ScrollAxis;
+	const int32 NumGaps = NumItemsPerView - 1 + (IncludeLeadingTrailingSpacingAttribute.Get() ? 2 : 0);
+	const float SpacingTotal = NumGaps * GetEntrySpacing();
+	return FMath::Max(0.f, (AllottedScrollAxisSize - FloatingPointPrecisionOffset - SpacingTotal) / NumItemsPerView);
 }
 
 float SListPanel::GetItemPadding(const FGeometry& AllottedGeometry) const
@@ -520,4 +602,25 @@ int32 SListPanel::GetFixedNumItemsPerLine() const
 void SListPanel::SetItemAlignment(TAttribute<EListItemAlignment> Alignment)
 {
 	ItemAlignmentAttribute.Assign(*this, MoveTemp(Alignment));
+}
+
+void SListPanel::SetEntrySpacing(TAttribute<float> InEntrySpacing)
+{
+	EntrySpacingAttribute.Assign(*this, MoveTemp(InEntrySpacing));
+}
+
+float SListPanel::GetEntrySpacing() const
+{
+	// Negative spacing would let cells overlap or advance backward.
+	return FMath::Max(0.f, EntrySpacingAttribute.Get());
+}
+
+void SListPanel::SetIncludeLeadingTrailingSpacing(TAttribute<bool> InIncludeLeadingTrailingSpacing)
+{
+	IncludeLeadingTrailingSpacingAttribute.Assign(*this, MoveTemp(InIncludeLeadingTrailingSpacing));
+}
+
+bool SListPanel::GetIncludeLeadingTrailingSpacing() const
+{
+	return IncludeLeadingTrailingSpacingAttribute.Get();
 }

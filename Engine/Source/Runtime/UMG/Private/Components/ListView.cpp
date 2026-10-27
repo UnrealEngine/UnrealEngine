@@ -41,6 +41,21 @@ void UListView::ReleaseSlateResources(bool bReleaseChildren)
 	MyListView.Reset();
 }
 
+void UListView::SynchronizeProperties()
+{
+	Super::SynchronizeProperties();
+
+	// Subclasses that build their own construct args (tree views, game list views) still honor these designer values.
+	// UTileView re-applies TileAlignment after this, since tiles ignore EntryAlignment and the spacing is inert for them.
+	if (MyListView.IsValid())
+	{
+		MyListView->SetFixedNumItemsPerLine(bOverrideNumItemsPerLine ? FMath::Max(1, NumItemsPerLine) : 0);
+		MyListView->SetItemAlignment(EntryAlignment);
+		MyListView->SetEntrySpacing(Orientation == EOrientation::Orient_Horizontal ? HorizontalEntrySpacing : VerticalEntrySpacing);
+		MyListView->SetIncludeLeadingTrailingSpacing(bIncludeLeadingTrailingSpacing);
+	}
+}
+
 #if WITH_EDITOR
 void UListView::OnRefreshDesignerItems()
 {
@@ -484,8 +499,40 @@ void UListView::HandleListEntryDragCancelled(const FDragDropEvent& DragDropEvent
 	}
 }
 
+void UListView::SetNumItemsPerLine(int32 InNumItemsPerLine)
+{
+	bOverrideNumItemsPerLine = true;
+	NumItemsPerLine = FMath::Max(1, InNumItemsPerLine);
+	if (MyListView.IsValid())
+	{
+		MyListView->SetFixedNumItemsPerLine(NumItemsPerLine);
+		MyListView->SetEntrySpacing(Orientation == EOrientation::Orient_Horizontal ? HorizontalEntrySpacing : VerticalEntrySpacing);
+	}
+
+	// A refresh is enough to update existing entries: the regenerate pass reuses their widgets, but it fires
+	// HandleRefreshRow for each one, which re-applies GetDesiredEntryPadding. No full rebuild is needed.
+	RequestRefresh();
+}
+
+void UListView::ClearNumItemsPerLineOverride()
+{
+	bOverrideNumItemsPerLine = false;
+	if (MyListView.IsValid())
+	{
+		MyListView->SetFixedNumItemsPerLine(0);
+	}
+	RequestRefresh();
+}
+
 FMargin UListView::GetDesiredEntryPadding(UObject* Item) const
 {
+	// Evenly sized entries get their spacing from the panel's cell layout instead of per-entry padding. Ask the widget,
+	// which also reports the plain-list fallback for a zero cell; each refresh re-applies this through HandleRefreshRow.
+	if (MyListView.IsValid() && MyListView->AreEntriesEvenlySized())
+	{
+		return FMargin(0.f);
+	}
+
 	if (ListItems.Num() > 0 && ListItems[0] != Item)
 	{
 		if (Orientation == EOrientation::Orient_Horizontal)
@@ -587,6 +634,10 @@ void UListView::SetVerticalEntrySpacing(float InVerticalEntrySpacing)
 	if (VerticalEntrySpacing != InVerticalEntrySpacing)
 	{
 		VerticalEntrySpacing = InVerticalEntrySpacing;
+		if (MyListView.IsValid() && Orientation == EOrientation::Orient_Vertical)
+		{
+			MyListView->SetEntrySpacing(VerticalEntrySpacing);
+		}
 		RequestRefresh();
 	}
 }
@@ -596,6 +647,10 @@ void UListView::SetHorizontalEntrySpacing(float InHorizontalEntrySpacing)
 	if (HorizontalEntrySpacing != InHorizontalEntrySpacing)
 	{
 		HorizontalEntrySpacing = InHorizontalEntrySpacing;
+		if (MyListView.IsValid() && Orientation == EOrientation::Orient_Horizontal)
+		{
+			MyListView->SetEntrySpacing(HorizontalEntrySpacing);
+		}
 		RequestRefresh();
 	}
 }

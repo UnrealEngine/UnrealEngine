@@ -318,6 +318,7 @@ public:
 		, _ExternalScrollbar()
 		, _Orientation(Orient_Vertical)
 		, _ScrollBarPosition(EScrollBarPosition::ScrollBar_After)
+		, _EntryAlignment(EListItemAlignment::LeftAligned)
 		, _EnableAnimatedScrolling(false)
 		, _ScrollbarDragFocusCause(EFocusCause::Mouse)
 		, _AllowOverscroll(EAllowOverscroll::Yes)
@@ -399,6 +400,8 @@ public:
 		SLATE_ARGUMENT( EOrientation, Orientation )
 
 		SLATE_ARGUMENT( EScrollBarPosition, ScrollBarPosition )
+		/** How entries occupy their cells when a fixed items-per-line count sizes them evenly from the view's area. */
+		SLATE_ATTRIBUTE( EListItemAlignment, EntryAlignment )
 
 		SLATE_ARGUMENT( EScrollIntoViewAlignment, ScrollIntoViewAlignment )
 
@@ -556,7 +559,7 @@ public:
 		else
 		{
 			// Make the ListView
-			ConstructChildren( 0.0f, 0.0f, EListItemAlignment::LeftAligned, InArgs._HeaderRow, InArgs._ExternalScrollbar, InArgs._Orientation, InArgs._OnListViewScrolled, InArgs._ScrollBarStyle, InArgs._PreventThrottling );
+			ConstructChildren( 0.0f, 0.0f, InArgs._EntryAlignment, InArgs._HeaderRow, InArgs._ExternalScrollbar, InArgs._Orientation, InArgs._OnListViewScrolled, InArgs._ScrollBarStyle, InArgs._PreventThrottling );
 			if(this->ScrollBar.IsValid())
 			{
 				this->ScrollBar->SetDragFocusCause(InArgs._ScrollbarDragFocusCause);
@@ -1618,7 +1621,16 @@ public:
 
 			const float LayoutScaleMultiplier = MyGeometry.GetAccumulatedLayoutTransform().GetScale();
 			FTableViewDimensions MyDimensions(this->Orientation, MyGeometry.GetLocalSize());
-			
+
+			// Evenly sized entries use a uniform cell advance instead of per-item measurement so a fixed count fits the view.
+			const float EvenCellAdvance = this->GetEvenlySizedListCellAdvance(MyGeometry);
+			const bool bEvenlySizedEntries = EvenCellAdvance > 0.f;
+			if (bEvenlySizedEntries)
+			{
+				// The last cell has no trailing gap and edge insets are not content, so the fillable extent shifts by one spacing.
+				MyDimensions.ScrollAxis += this->GetIncludeLeadingTrailingSpacing() ? -this->GetEntrySpacing() : this->GetEntrySpacing();
+			}
+
 			for( int32 ItemIndex = StartIndex; !bHasFilledAvailableArea && ItemIndex < Items.Num(); ++ItemIndex )
 			{
 				const ItemType& CurItem = Items[ItemIndex];
@@ -1629,7 +1641,8 @@ public:
 					continue;
 				}
 
-				const float ItemLength = GenerateWidgetForItem(CurItem, ItemIndex, StartIndex, LayoutScaleMultiplier);
+				const float MeasuredItemLength = GenerateWidgetForItem(CurItem, ItemIndex, StartIndex, LayoutScaleMultiplier);
+				const float ItemLength = bEvenlySizedEntries ? EvenCellAdvance : MeasuredItemLength;
 
 				const bool bIsFirstItem = ItemIndex == StartIndex;
 
@@ -1679,9 +1692,10 @@ public:
 				}
 				else
 				{
-					// Note: To account for accrued error from floating point truncation and addition in our sum of dimensions used, 
+					// Note: To account for accrued error from floating point truncation and addition in our sum of dimensions used,
 					//	we pad the allotted axis just a little to be sure we have filled the available space.
-					const float FloatPrecisionOffset = 0.001f;
+					// Evenly sized cells already shave a precision offset off the extent, so they tolerate error downward instead of requiring overshoot.
+					const float FloatPrecisionOffset = bEvenlySizedEntries ? -0.01f : 0.001f;
 					bHasFilledAvailableArea = ViewLengthUsedSoFar >= MyDimensions.ScrollAxis + FloatPrecisionOffset;
 				}
 			}
@@ -1690,20 +1704,32 @@ public:
 			// We may have stopped because we got to the end of the items, but we may still have space to fill!
 			if (bAtEndOfList && !bHasFilledAvailableArea)
 			{
-				double NewScrollOffsetForBackfill = static_cast<double>(StartIndex) + (LengthGeneratedSoFar - MyDimensions.ScrollAxis) / FirstItemLength;
+				// Evenly sized cells sum to just under the extent by design, so the back-fill accepts the same shortfall as the forward pass.
+				const float BackfillExtent = MyDimensions.ScrollAxis - (bEvenlySizedEntries ? 0.01f : 0.f);
 
-				for (int32 ItemIndex = StartIndex - 1; LengthGeneratedSoFar < MyDimensions.ScrollAxis && ItemIndex >= 0; --ItemIndex)
+				// Negative here means the items fit the view; Tick reads that to snap back to the top. A zero-length first
+				// item (invalid or collapsed) would divide by zero, so it anchors on StartIndex instead.
+				double NewScrollOffsetForBackfill = static_cast<double>(StartIndex);
+				if (FirstItemLength > 0.f)
+				{
+					// An accepted shortfall must not rewind below StartIndex. No earlier item gets generated for it, so the
+					// leftover fraction would shift every generated cell by one.
+					const float LengthPastExtent = LengthGeneratedSoFar - MyDimensions.ScrollAxis;
+					NewScrollOffsetForBackfill += (LengthGeneratedSoFar >= BackfillExtent ? FMath::Max(0.f, LengthPastExtent) : LengthPastExtent) / FirstItemLength;
+				}
+				for (int32 ItemIndex = StartIndex - 1; LengthGeneratedSoFar < BackfillExtent && ItemIndex >= 0; --ItemIndex)
 				{
 					const ItemType& CurItem = Items[ItemIndex];
 					if (TListTypeTraits<ItemType>::IsPtrValid(CurItem))
 					{
-						const float ItemLength = GenerateWidgetForItem(CurItem, ItemIndex, StartIndex, LayoutScaleMultiplier);
+						const float MeasuredBackfillLength = GenerateWidgetForItem(CurItem, ItemIndex, StartIndex, LayoutScaleMultiplier);
+						const float ItemLength = bEvenlySizedEntries ? EvenCellAdvance : MeasuredBackfillLength;
 
-						if (LengthGeneratedSoFar + ItemLength > MyDimensions.ScrollAxis && ItemLength > 0.f)
+						if (LengthGeneratedSoFar + ItemLength > BackfillExtent && ItemLength > 0.f)
 						{
 							// Generated the item that puts us over the top.
 							// Count the fraction of this item that will stick out beyond the list
-							NewScrollOffsetForBackfill = static_cast<double>(ItemIndex) + (LengthGeneratedSoFar + ItemLength - MyDimensions.ScrollAxis) / ItemLength;
+							NewScrollOffsetForBackfill = static_cast<double>(ItemIndex) + FMath::Max(0.f, LengthGeneratedSoFar + ItemLength - MyDimensions.ScrollAxis) / ItemLength;
 						}
 
 						// The widget used up some of the available vertical space.
@@ -2438,6 +2464,12 @@ protected:
 					}
 				}
 
+				// Evenly sized entries fill the view with an exact count; live widgets overshoot it by the clipped partial entry.
+				if (this->ShouldSizeListItemsEvenly() && LastGenerateResults.ExactNumLinesOnScreen > 0.)
+				{
+					NumLiveWidgets = FMath::Min(NumLiveWidgets, (double)LastGenerateResults.ExactNumLinesOnScreen);
+				}
+
 				EndInertialScrolling();
 
 				// Pixel-based scroll path for proximate entry navigation. Uses actual widget
@@ -2481,7 +2513,10 @@ protected:
 
 				const bool bTargetNotGeneratedForNav = bNavigateOnScrollIntoView && !WidgetFromItem(Items[IndexOfItem]).IsValid();
 
-				if (IndexOfItem < MinDisplayedIndex || IndexOfItem > MaxDisplayedIndex || bForceAlignmentScroll || bTargetNotGeneratedForNav)
+				// Evenly sized entries generate exactly the visible count, so at a whole offset the first ungenerated index equals MaxDisplayedIndex.
+				const bool bMaxIndexIsOffScreen = this->ShouldSizeListItemsEvenly() && FMath::IsNearlyEqual(CurrentScrollOffset, FMath::FloorToDouble(CurrentScrollOffset), (double)UE_KINDA_SMALL_NUMBER);
+
+				if (IndexOfItem < MinDisplayedIndex || IndexOfItem > MaxDisplayedIndex || (bMaxIndexIsOffScreen && IndexOfItem >= MaxDisplayedIndex) || bForceAlignmentScroll || bTargetNotGeneratedForNav)
 					{
 						// Scroll the top of the listview to the item in question
 						double NewScrollOffset = IndexOfItem;
@@ -2489,9 +2524,14 @@ protected:
 						switch (ScrollIntoViewAlignment)
 						{
 						case EScrollIntoViewAlignment::CenterAligned:
-							if (bTargetNotGeneratedForNav && IndexOfItem > MaxDisplayedIndex)
+							if (bTargetNotGeneratedForNav)
 							{
-								NewScrollOffset -= (NumLiveWidgets - 1.0);
+								// Navigation brings an ungenerated neighbor in at the near edge instead of centering it. The
+								// trailing test is inclusive: at a whole offset the first ungenerated index equals MaxDisplayedIndex.
+								if (IndexOfItem >= MaxDisplayedIndex)
+								{
+									NewScrollOffset -= (NumLiveWidgets - 1.0);
+								}
 							}
 							else
 							{
@@ -2500,7 +2540,7 @@ protected:
 							break;
 
 						case EScrollIntoViewAlignment::IntoView:
-							if (IndexOfItem > MaxDisplayedIndex)
+							if (IndexOfItem > MaxDisplayedIndex || (bMaxIndexIsOffScreen && IndexOfItem >= MaxDisplayedIndex))
 							{
 								// Bring the new item in question to the bottom
 								NewScrollOffset -= (NumLiveWidgets - 1.0);
@@ -2551,8 +2591,19 @@ protected:
 								{
 									float DistanceRemaining = WidgetBottomRight.ScrollAxis - ListViewBottomRight.ScrollAxis;
 									float AdditionalOffset = 0.f;
+									// Evenly sized cells advance by a uniform pitch that painted rows exclude, so convert directly.
+									const float EvenCellAdvanceAbsolute = this->GetEvenlySizedListCellAdvance(this->PanelGeometryLastTick) * this->PanelGeometryLastTick.GetAccumulatedLayoutTransform().GetScale();
+									if (EvenCellAdvanceAbsolute > 0.f)
+									{
+										AdditionalOffset = DistanceRemaining / EvenCellAdvanceAbsolute;
+										DistanceRemaining = 0.f;
+									}
 									for (const ItemType& ItemWithWidget : WidgetGenerator.ItemsWithGeneratedWidgets)
 									{
+										if (DistanceRemaining <= 0.f)
+										{
+											break;
+										}
 										FTableViewDimensions WidgetAbsoluteDimensions(this->Orientation, WidgetGenerator.GetWidgetForItem(ItemWithWidget)->AsWidget()->GetCachedGeometry().GetAbsoluteSize());
 										if (WidgetAbsoluteDimensions.ScrollAxis < DistanceRemaining)
 										{
@@ -2703,6 +2754,13 @@ protected:
 		}
 		else if (!bWholeListVisible)
 		{
+			// Evenly sized entries have a uniform advance, so the slate-unit delta converts directly to items.
+			const float EvenCellAdvance = this->GetEvenlySizedListCellAdvance(this->PanelGeometryLastTick);
+			if (EvenCellAdvance > 0.f)
+			{
+				return this->ScrollTo((float)(DesiredScrollOffset + ScrollByAmountInSlateUnits / EvenCellAdvance));
+			}
+
 			// We know how far we want to scroll in SlateUnits, but we store scroll offset in "number of widgets".
 			// Challenge: each widget can be a different height/width.
 			// Strategy:
@@ -3215,6 +3273,14 @@ double ComputeOffsetAfterPixelDelta(double DeltaPx, EPixelWalkResult& OutResult)
 {
 	OutResult = EPixelWalkResult::Exact;
 	const TArrayView<const ItemType> Items = GetItems();
+
+	// Painted rows exclude the spacing between evenly sized cells, so walk by the uniform advance instead.
+	const float EvenCellAdvance = this->GetEvenlySizedListCellAdvance(this->PanelGeometryLastTick);
+	if (EvenCellAdvance > 0.f)
+	{
+		return FMath::Clamp(CurrentScrollOffset + DeltaPx / EvenCellAdvance, 0., (double)Items.Num());
+	}
+
 	int32 Line = FMath::FloorToInt32(CurrentScrollOffset);
 	double Frac = CurrentScrollOffset - (double)Line;
 

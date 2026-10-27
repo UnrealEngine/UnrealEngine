@@ -65,22 +65,14 @@ void UTileView::SetEntryWidth(float NewWidth)
 	}
 }
 
-void UTileView::SetNumItemsPerLine(int32 InNumItemsPerLine)
+void UTileView::SynchronizeProperties()
 {
-	bOverrideNumItemsPerLine = true;
-	NumItemsPerLine = FMath::Max(1, InNumItemsPerLine);
-	if (MyTileView.IsValid())
-	{
-		MyTileView->SetFixedNumItemsPerLine(NumItemsPerLine);
-	}
-}
+	Super::SynchronizeProperties();
 
-void UTileView::ClearNumItemsPerLineOverride()
-{
-	bOverrideNumItemsPerLine = false;
+	// UListView pushes EntryAlignment for lists; tiles are aligned by TileAlignment.
 	if (MyTileView.IsValid())
 	{
-		MyTileView->SetFixedNumItemsPerLine(0);
+		MyTileView->SetItemAlignment(TileAlignment);
 	}
 }
 

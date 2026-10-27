@@ -53,6 +53,7 @@ public:
 	UMG_API UListView(const FObjectInitializer& Initializer);
 
 	UMG_API virtual void ReleaseSlateResources(bool bReleaseChildren) override;
+	UMG_API virtual void SynchronizeProperties() override;
 	UMG_API virtual void PostLoad() override;
 
 	/** Set the list of items to display within this listview */
@@ -97,7 +98,16 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = ListView)
 	const TArray<UObject*>& GetListItems() const { return ListItems; }
-	
+
+	/** Enables the items-per-line override, clamped to at least 1: tile lines wrap after this many tiles; list entries get cells sized so this many fit the view. */
+	UFUNCTION(BlueprintCallable, Category = ListView)
+	UMG_API void SetNumItemsPerLine(int32 InNumItemsPerLine);
+
+	/** Disables the items-per-line override: tile lines wrap by how many fit, and list entries size themselves again. */
+	UFUNCTION(BlueprintCallable, Category = ListView)
+	UMG_API void ClearNumItemsPerLineOverride();
+
+
 	/** Adds an the item to the end of the list */
 	UFUNCTION(BlueprintCallable, Category = ListView)
 	UMG_API void AddItem(UObject* Item);
@@ -309,6 +319,21 @@ protected:
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Scrolling)
 	EScrollIntoViewAlignment ScrollIntoViewAlignment = EScrollIntoViewAlignment::CenterAligned;
+
+	/** How list entries occupy their evenly sized cells when Num Items Per Line is enabled. Not used by tile views, which have Tile Alignment. */
+	UPROPERTY(EditAnywhere, Category = ListEntries)
+	EListItemAlignment EntryAlignment = EListItemAlignment::LeftAligned;
+
+	UPROPERTY(EditAnywhere, Category = ListEntries, meta = (InlineEditConditionToggle))
+	bool bOverrideNumItemsPerLine = false;
+
+	/** When enabled, tile views wrap lines after exactly this many tiles, and list entries get cells sized so this many fit the view. Entry Alignment decides how an entry fills its cell. */
+	UPROPERTY(EditAnywhere, Category = ListEntries, meta = (EditCondition = "bOverrideNumItemsPerLine", ClampMin = "1", UIMin = "1"))
+	int32 NumItemsPerLine = 3;
+
+	/** Whether evenly sized list entries also reserve entry spacing at the leading and trailing edges of the view. */
+	UPROPERTY(EditAnywhere, Category = ListEntries, meta = (EditCondition = "bOverrideNumItemsPerLine"))
+	bool bIncludeLeadingTrailingSpacing = false;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UObject>> ListItems;

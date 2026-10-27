@@ -148,6 +148,30 @@ public:
 	/** Sets the item alignment */
 	SLATE_API void SetItemAlignment(TAttribute<EListItemAlignment> InItemAlignment);
 
+	/** Spacing between entries along the scroll axis. Only used by lists with a fixed items-per-line count. */
+	SLATE_API void SetEntrySpacing(float InEntrySpacing);
+
+	/** Whether evenly sized list entries also reserve spacing at the leading and trailing edges of the view. */
+	SLATE_API void SetIncludeLeadingTrailingSpacing(bool bInIncludeLeadingTrailingSpacing);
+
+	/** @return true if this non-tile list sizes its entries evenly from the allotted area and a fixed count */
+	SLATE_API bool ShouldSizeListItemsEvenly() const;
+
+	/** @return the scroll-axis extent of one evenly sized list cell for the given panel geometry */
+	SLATE_API float GetEvenlySizedListItemExtent(const FGeometry& PanelGeometry) const;
+
+	/** @return the pitch between evenly sized list cells (extent plus spacing), or 0 when entries are not evenly sized or the cell has no extent yet */
+	SLATE_API float GetEvenlySizedListCellAdvance(const FGeometry& PanelGeometry) const;
+
+	/** @return true if entries are currently laid out in evenly sized cells, using the geometry from the last refresh */
+	SLATE_API bool AreEntriesEvenlySized() const;
+
+	/** @return the spacing between entries along the scroll axis */
+	SLATE_API float GetEntrySpacing() const;
+
+	/** @return whether evenly sized list entries also reserve spacing at the leading and trailing edges */
+	SLATE_API bool GetIncludeLeadingTrailingSpacing() const;
+
 	/**
 	 * Invoked by the scrollbar when the user scrolls.
 	 *
@@ -634,6 +658,9 @@ protected:
 
 	/** What the list's geometry was the last time a refresh occurred. */
 	FGeometry PanelGeometryLastTick;
+
+	/** Fixed count seen last tick. A bound count that changes must regenerate, not just re-arrange. */
+	int32 FixedNumItemsPerLineLastTick = 0;
 
 	/** Delegate to invoke when the context menu should be opening. If it is nullptr, a context menu will not be summoned. */
 	FOnContextMenuOpening OnContextMenuOpening;
