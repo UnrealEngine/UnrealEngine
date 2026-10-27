@@ -76,9 +76,16 @@ namespace Jupiter.Implementation
 
 			if (bucketName == null)
 			{
-				// was not a storage pool, we then assume its a namespace
-				NamespaceId maybeNs = keyspace.ToNamespaceId();
-				bucketName = GetBucketName(maybeNs, region);
+				if (keyspace.ToString() == NamespacePolicy.DefaultStoragePoolName)
+				{
+					// DataStore uses this reserved alias for the empty storage pool, not a namespace.
+					bucketName = GetBucketNameForStoragePool(string.Empty, region);
+				}
+				else
+				{
+					NamespaceId maybeNs = keyspace.ToNamespaceId();
+					bucketName = GetBucketName(maybeNs, region);
+				}
 			}
 
 			if (bucketName == null)
@@ -154,35 +161,38 @@ namespace Jupiter.Implementation
 			try
 			{
 				NamespacePolicy policy = _namespacePolicyResolver.GetPoliciesForNs(ns);
-				string storagePool = policy.StoragePool;
-
-				// Prefer explicitly defined bucket names for the current storage pool and region
-				if (_settings.SiteBucketsPerStoragePool.TryGetValue(storagePool, out Dictionary<string, string>? siteBuckets))
-				{
-					if (siteBuckets.TryGetValue(site, out string? bucketName))
-					{
-						return bucketName;
-					}
-				}
-
-				if (site != _jupiterSettings.CurrentSite)
-				{
-					throw new Exception("Unable to resolve bucket name for specific site. Please define regional bucket names in S3.SiteBucketsPerStoragePool");
-				}
-				
-				// if the bucket to use for the storage pool has been overriden we use the override
-				if (_settings.StoragePoolBucketOverride.TryGetValue(storagePool, out string? containerOverride))
-				{
-					return containerOverride;
-				}
-				// by default we use the storage pool as a suffix to determine the bucket for that pool
-				string storagePoolSuffix = string.IsNullOrEmpty(storagePool) ? "" : $"-{storagePool}";
-				return $"{_settings.BucketName}{storagePoolSuffix}";
+				return GetBucketNameForStoragePool(policy.StoragePool, site);
 			}
 			catch (KeyNotFoundException)
 			{
 				throw new NamespaceNotFoundException(ns);
 			}
+		}
+
+		private string GetBucketNameForStoragePool(string storagePool, string site)
+		{
+			// Prefer explicitly defined bucket names for the current storage pool and region
+			if (_settings.SiteBucketsPerStoragePool.TryGetValue(storagePool, out Dictionary<string, string>? siteBuckets))
+			{
+				if (siteBuckets.TryGetValue(site, out string? bucketName))
+				{
+					return bucketName;
+				}
+			}
+
+			if (site != _jupiterSettings.CurrentSite)
+			{
+				throw new Exception("Unable to resolve bucket name for specific site. Please define regional bucket names in S3.SiteBucketsPerStoragePool");
+			}
+			
+			// if the bucket to use for the storage pool has been overriden we use the override
+			if (_settings.StoragePoolBucketOverride.TryGetValue(storagePool, out string? containerOverride))
+			{
+				return containerOverride;
+			}
+			// by default we use the storage pool as a suffix to determine the bucket for that pool
+			string storagePoolSuffix = string.IsNullOrEmpty(storagePool) ? "" : $"-{storagePool}";
+			return $"{_settings.BucketName}{storagePoolSuffix}";
 		}
 
 		public async Task<BlobContents> GetObjectAsync(NamespaceId ns, BlobId blob, LastAccessTrackingFlags flags = LastAccessTrackingFlags.DoTracking, bool supportsRedirectUri = false, CancellationToken cancellationToken = default)
