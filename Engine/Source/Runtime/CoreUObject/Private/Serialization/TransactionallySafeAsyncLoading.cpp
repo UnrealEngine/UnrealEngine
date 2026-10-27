@@ -625,6 +625,12 @@ public:
 		WrappedPackageLoader->NotifyRegistrationComplete();
 	}
 
+	UObject* FindScriptImportObject(const FPackageObjectIndex& ScriptImportIndex) const override
+	{
+		AutoRTFM::UnreachableIfTransactional(UnreachableMessage);
+		return WrappedPackageLoader->FindScriptImportObject(ScriptImportIndex);
+	}
+
 	ELoaderType GetLoaderType() const override
 	{
 		return WrappedPackageLoader->GetLoaderType();

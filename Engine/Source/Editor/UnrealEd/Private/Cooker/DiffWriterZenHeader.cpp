@@ -2,6 +2,8 @@
 
 #include "Cooker/DiffWriterZenHeader.h"
 
+#include "Misc/PackageName.h"
+#include "Misc/StringBuilder.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
@@ -16,14 +18,18 @@ FDiffWriterZenHeader::FDiffWriterZenHeader(FAccumulatorGlobals& InGlobals,
 	, DiffOutputRecorder(MoveTemp(InDiffOutputRecorder))
 	, bUseZenStoreForImports(bInUseZenStoreForImports)
 {
+	TStringBuilder<256> PackageName;
+	FStringView PackageNameView;
+	if (FPackageName::TryConvertFilenameToLongPackageName(AssetFilename, PackageName))
+	{
+		PackageNameView = PackageName.ToView();
+	}
 	FString ErrorMessage;
-	PackageHeader = FZenPackageHeader::MakeView(FMemoryView(Package.Data, Package.Size), ErrorMessage);
-	if (!ErrorMessage.IsEmpty())
+	if (!PackageReader.OpenPackageFile(Package.Data, Package.Size, PackageNameView, &ErrorMessage))
 	{
 		DiffOutputRecorder->GetMessageCallback()(ELogVerbosity::Warning, FString::Printf(
 			TEXT("%s: header is different, but cannot display differences. Package data for %s is invalid: %s"),
 			*AssetFilename, WhichComparisonPackage, *ErrorMessage));
-		PackageHeader = FZenPackageHeader();
 		bValid = false;
 	}
 }
@@ -35,7 +41,7 @@ bool FDiffWriterZenHeader::IsValid() const
 
 const FZenPackageHeader& FDiffWriterZenHeader::GetPackageHeader() const
 {
-	return PackageHeader;
+	return PackageReader.GetPackageHeader();
 }
 
 FStringView FDiffWriterZenHeader::GetObjectIndexPathName(FPackageObjectIndex PackageObjectIndex)
@@ -49,15 +55,15 @@ FStringView FDiffWriterZenHeader::GetObjectIndexPathName(FPackageObjectIndex Pac
 	if (PackageObjectIndex.IsExport())
 	{
 		uint32 ExportIndex = PackageObjectIndex.ToExport();
-		if (!PackageHeader.ExportMap.IsValidIndex(ExportIndex))
+		if (!GetPackageHeader().ExportMap.IsValidIndex(ExportIndex))
 		{
 			*PathName = TEXT("InvalidExport");
 			return *PathName;
 		}
-		const FExportMapEntry& Export = PackageHeader.ExportMap[ExportIndex];
+		const FExportMapEntry& Export = GetPackageHeader().ExportMap[ExportIndex];
 		if (Export.OuterIndex.IsNull())
 		{
-			PackageHeader.NameMap.GetName(Export.ObjectName).ToString(*PathName);
+			GetPackageHeader().NameMap.GetName(Export.ObjectName).ToString(*PathName);
 		}
 		else
 		{
@@ -68,7 +74,7 @@ FStringView FDiffWriterZenHeader::GetObjectIndexPathName(FPackageObjectIndex Pac
 			check(PathName);
 			*PathName = ParentText;
 			PathName->AppendChar('/');
-			PackageHeader.NameMap.GetName(Export.ObjectName).AppendString(*PathName);
+			GetPackageHeader().NameMap.GetName(Export.ObjectName).AppendString(*PathName);
 		}
 	}
 	else if (PackageObjectIndex.IsScriptImport())
@@ -86,12 +92,12 @@ FStringView FDiffWriterZenHeader::GetObjectIndexPathName(FPackageObjectIndex Pac
 	else if (PackageObjectIndex.IsPackageImport())
 	{
 		FPackageImportReference Ref = PackageObjectIndex.ToPackageImportRef();
-		if (PackageHeader.ImportedPackageNames.IsValidIndex(Ref.GetImportedPackageIndex()))
+		if (GetPackageHeader().ImportedPackageNames.IsValidIndex(Ref.GetImportedPackageIndex()))
 		{
-			FName PackageName = PackageHeader.ImportedPackageNames[Ref.GetImportedPackageIndex()];
+			FName PackageName = GetPackageHeader().ImportedPackageNames[Ref.GetImportedPackageIndex()];
 			FZenPackageExportsForDiff& PackageExports = ImportedPackageExports.FindOrAdd(PackageName);
 			PackageExports.Initialize(Globals, PackageName, bUseZenStoreForImports);
-			uint64 ExportHash = PackageHeader.ImportedPublicExportHashes[Ref.GetImportedPublicExportHashIndex()];
+			uint64 ExportHash = GetPackageHeader().ImportedPublicExportHashes[Ref.GetImportedPublicExportHashIndex()];
 			FStringView ExportName = PackageExports.GetExportPackageRelativePath(ExportHash);
 			if (ExportName.StartsWith('/'))
 			{
@@ -195,16 +201,16 @@ FString FDiffWriterZenHeader::ConvertItemToText(const FString& Id)
 
 bool FDiffWriterZenHeader::IsImportMapIdentical(FDiffWriterZenHeader& DestContext)
 {
-	int32 NumImports = PackageHeader.ImportMap.Num();
-	if (NumImports != DestContext.PackageHeader.ImportMap.Num())
+	int32 NumImports = GetPackageHeader().ImportMap.Num();
+	if (NumImports != DestContext.GetPackageHeader().ImportMap.Num())
 	{
 		return false;
 	}
 
 	for (int32 Index = 0; Index < NumImports; ++Index)
 	{
-		if (!CompareTableItem(DestContext, PackageHeader.ImportMap[Index],
-			DestContext.PackageHeader.ImportMap[Index]))
+		if (!CompareTableItem(DestContext, GetPackageHeader().ImportMap[Index],
+			DestContext.GetPackageHeader().ImportMap[Index]))
 		{
 			return false;
 		}
@@ -254,8 +260,8 @@ FString FDiffWriterZenHeader::ConvertItemToText(FPackageObjectIndex Id)
 
 bool FDiffWriterZenHeader::IsExportMapIdentical(FDiffWriterZenHeader& DestContext)
 {
-	int32 NumExports = PackageHeader.ExportMap.Num();
-	if (NumExports != DestContext.PackageHeader.ExportMap.Num())
+	int32 NumExports = GetPackageHeader().ExportMap.Num();
+	if (NumExports != DestContext.GetPackageHeader().ExportMap.Num())
 	{
 		return false;
 	}
@@ -279,18 +285,18 @@ FString FDiffWriterZenHeader::GetTableKey(const FZenHeaderIndexIntoExportMap& In
 bool FDiffWriterZenHeader::CompareTableItem(FDiffWriterZenHeader& DestContext,
 	const FZenHeaderIndexIntoExportMap& SourceExportIndex, const FZenHeaderIndexIntoExportMap& DestExportIndex)
 {
-	if (!PackageHeader.ExportMap.IsValidIndex(SourceExportIndex.Index) ||
-		!DestContext.PackageHeader.ExportMap.IsValidIndex(DestExportIndex.Index))
+	if (!GetPackageHeader().ExportMap.IsValidIndex(SourceExportIndex.Index) ||
+		!DestContext.GetPackageHeader().ExportMap.IsValidIndex(DestExportIndex.Index))
 	{
 		return false;
 	}
-	const FExportMapEntry& SourceExport = PackageHeader.ExportMap[SourceExportIndex.Index];
-	const FExportMapEntry& DestExport = DestContext.PackageHeader.ExportMap[DestExportIndex.Index];
+	const FExportMapEntry& SourceExport = GetPackageHeader().ExportMap[SourceExportIndex.Index];
+	const FExportMapEntry& DestExport = DestContext.GetPackageHeader().ExportMap[DestExportIndex.Index];
 
 	// Ignore CookedSerialOffset; it is irrelevant to the comparison of the export
 	if (SourceExport.CookedSerialSize != DestExport.CookedSerialSize) return false;
-	if (PackageHeader.NameMap.GetName(SourceExport.ObjectName) !=
-		DestContext.PackageHeader.NameMap.GetName(DestExport.ObjectName)) return false;
+	if (GetPackageHeader().NameMap.GetName(SourceExport.ObjectName) !=
+		DestContext.GetPackageHeader().NameMap.GetName(DestExport.ObjectName)) return false;
 	if (!CompareTableItem(DestContext, SourceExport.OuterIndex, DestExport.OuterIndex)) return false;
 	if (!CompareTableItem(DestContext, SourceExport.ClassIndex, DestExport.ClassIndex)) return false;
 	if (!CompareTableItem(DestContext, SourceExport.SuperIndex, DestExport.SuperIndex)) return false;
@@ -304,11 +310,11 @@ bool FDiffWriterZenHeader::CompareTableItem(FDiffWriterZenHeader& DestContext,
 
 FString FDiffWriterZenHeader::ConvertItemToText(const FZenHeaderIndexIntoExportMap& Index)
 {
-	if (!PackageHeader.ExportMap.IsValidIndex(Index.Index))
+	if (!GetPackageHeader().ExportMap.IsValidIndex(Index.Index))
 	{
 		return TEXT("<InvalidExport>");
 	}
-	const FExportMapEntry& Export = PackageHeader.ExportMap[Index.Index];
+	const FExportMapEntry& Export = GetPackageHeader().ExportMap[Index.Index];
 	FString ClassName = FString(GetObjectIndexPathName(Export.ClassIndex));
 	FString PathName = FString(GetObjectIndexPathName(FPackageObjectIndex::FromExportIndex(Index.Index)));
 	FString SuperName = FString(GetObjectIndexPathName(Export.SuperIndex));
@@ -326,8 +332,8 @@ FString FDiffWriterZenHeader::ConvertItemToText(const FZenHeaderIndexIntoExportM
 
 bool FDiffWriterZenHeader::IsExportBundlesIdentical(FDiffWriterZenHeader& DestContext)
 {
-	int32 NumBundles = PackageHeader.ExportBundleEntries.Num();
-	if (NumBundles != DestContext.PackageHeader.ExportBundleEntries.Num())
+	int32 NumBundles = GetPackageHeader().ExportBundleEntries.Num();
+	if (NumBundles != DestContext.GetPackageHeader().ExportBundleEntries.Num())
 	{
 		return false;
 	}
@@ -344,31 +350,31 @@ bool FDiffWriterZenHeader::IsExportBundlesIdentical(FDiffWriterZenHeader& DestCo
 
 bool FDiffWriterZenHeader::IsExportBundleIdentical(FDiffWriterZenHeader& DestContext, int32 Index)
 {
-	if (!PackageHeader.ExportBundleEntries.IsValidIndex(Index) ||
-		!DestContext.PackageHeader.ExportBundleEntries.IsValidIndex(Index))
+	if (!GetPackageHeader().ExportBundleEntries.IsValidIndex(Index) ||
+		!DestContext.GetPackageHeader().ExportBundleEntries.IsValidIndex(Index))
 	{
 		return false;
 	}
-	const FExportBundleEntry& Src = PackageHeader.ExportBundleEntries[Index];
-	const FExportBundleEntry& Dest = DestContext.PackageHeader.ExportBundleEntries[Index];
+	const FExportBundleEntry& Src = GetPackageHeader().ExportBundleEntries[Index];
+	const FExportBundleEntry& Dest = DestContext.GetPackageHeader().ExportBundleEntries[Index];
 	return Src.LocalExportIndex == Dest.LocalExportIndex
 		&& Src.CommandType == Dest.CommandType;
 }
 
 FString FDiffWriterZenHeader::ConvertExportBundleToText(int32 Index)
 {
-	if (!PackageHeader.ExportBundleEntries.IsValidIndex(Index))
+	if (!GetPackageHeader().ExportBundleEntries.IsValidIndex(Index))
 	{
 		return TEXT("<InvalidIndex>");
 	}
-	const FExportBundleEntry& Entry = PackageHeader.ExportBundleEntries[Index];
+	const FExportBundleEntry& Entry = GetPackageHeader().ExportBundleEntries[Index];
 	return FString::Printf(TEXT("[%d,%d]"), Entry.LocalExportIndex, Entry.CommandType);
 }
 
 bool FDiffWriterZenHeader::IsDependencyBundlesIdentical(FDiffWriterZenHeader& DestContext)
 {
-	int32 NumBundles = PackageHeader.DependencyBundleHeaders.Num();
-	if (NumBundles != DestContext.PackageHeader.DependencyBundleHeaders.Num())
+	int32 NumBundles = GetPackageHeader().DependencyBundleHeaders.Num();
+	if (NumBundles != DestContext.GetPackageHeader().DependencyBundleHeaders.Num())
 	{
 		return false;
 	}
@@ -385,13 +391,13 @@ bool FDiffWriterZenHeader::IsDependencyBundlesIdentical(FDiffWriterZenHeader& De
 
 bool FDiffWriterZenHeader::IsDependencyBundleIdentical(FDiffWriterZenHeader& DestContext, int32 Index)
 {
-	if (!PackageHeader.DependencyBundleHeaders.IsValidIndex(Index) ||
-		!DestContext.PackageHeader.DependencyBundleHeaders.IsValidIndex(Index))
+	if (!GetPackageHeader().DependencyBundleHeaders.IsValidIndex(Index) ||
+		!DestContext.GetPackageHeader().DependencyBundleHeaders.IsValidIndex(Index))
 	{
 		return false;
 	}
-	const FDependencyBundleHeader& SrcHeader = PackageHeader.DependencyBundleHeaders[Index];
-	const FDependencyBundleHeader& DestHeader = DestContext.PackageHeader.DependencyBundleHeaders[Index];
+	const FDependencyBundleHeader& SrcHeader = GetPackageHeader().DependencyBundleHeaders[Index];
+	const FDependencyBundleHeader& DestHeader = DestContext.GetPackageHeader().DependencyBundleHeaders[Index];
 	if (SrcHeader.FirstEntryIndex == -1)
 	{
 		return DestHeader.FirstEntryIndex == -1;
@@ -400,8 +406,8 @@ bool FDiffWriterZenHeader::IsDependencyBundleIdentical(FDiffWriterZenHeader& Des
 	{
 		return false;
 	}
-	TArrayView<const FDependencyBundleEntry> SrcEntries = PackageHeader.DependencyBundleEntries;
-	TArrayView<const FDependencyBundleEntry> DestEntries = DestContext.PackageHeader.DependencyBundleEntries;
+	TArrayView<const FDependencyBundleEntry> SrcEntries = GetPackageHeader().DependencyBundleEntries;
+	TArrayView<const FDependencyBundleEntry> DestEntries = DestContext.GetPackageHeader().DependencyBundleEntries;
 	int32 SrcIndex = SrcHeader.FirstEntryIndex;
 	int32 DestIndex = DestHeader.FirstEntryIndex;
 	for (uint32 FromType = 0; FromType < (uint32)FExportBundleEntry::ExportCommandType_Count; ++FromType)
@@ -433,14 +439,14 @@ bool FDiffWriterZenHeader::IsDependencyBundleIdentical(FDiffWriterZenHeader& Des
 
 FString FDiffWriterZenHeader::ConvertDependencyBundleToText(int32 Index)
 {
-	if (!PackageHeader.DependencyBundleEntries.IsValidIndex(Index))
+	if (!GetPackageHeader().DependencyBundleEntries.IsValidIndex(Index))
 	{
 		return TEXT("<InvalidIndex>");
 	}
 	TStringBuilder<256> Result;
 
-	const FDependencyBundleHeader& BundleHeader = PackageHeader.DependencyBundleHeaders[Index];
-	TArrayView<const FDependencyBundleEntry> Entries = PackageHeader.DependencyBundleEntries;
+	const FDependencyBundleHeader& BundleHeader = GetPackageHeader().DependencyBundleHeaders[Index];
+	TArrayView<const FDependencyBundleEntry> Entries = GetPackageHeader().DependencyBundleEntries;
 	int32 EntryIndex = BundleHeader.FirstEntryIndex;
 	for (uint32 FromType = 0; FromType < (uint32)FExportBundleEntry::ExportCommandType_Count; ++FromType)
 	{
@@ -478,16 +484,16 @@ FString FDiffWriterZenHeader::ConvertDependencyBundleToText(int32 Index)
 
 bool FDiffWriterZenHeader::IsBulkDataMapIdentical(FDiffWriterZenHeader& DestContext)
 {
-	int32 Num = PackageHeader.BulkDataMap.Num();
-	if (Num != DestContext.PackageHeader.BulkDataMap.Num())
+	int32 Num = GetPackageHeader().BulkDataMap.Num();
+	if (Num != DestContext.GetPackageHeader().BulkDataMap.Num())
 	{
 		return false;
 	}
 
 	for (int32 Index = 0; Index < Num; ++Index)
 	{
-		const FBulkDataMapEntry& Source = PackageHeader.BulkDataMap[Index];
-		const FBulkDataMapEntry& Dest = DestContext.PackageHeader.BulkDataMap[Index];
+		const FBulkDataMapEntry& Source = GetPackageHeader().BulkDataMap[Index];
+		const FBulkDataMapEntry& Dest = DestContext.GetPackageHeader().BulkDataMap[Index];
 		int32 DiffValue = FMemory::Memcmp(&Source, &Dest, sizeof(FBulkDataMapEntry));
 		if (DiffValue != 0)
 		{
@@ -554,83 +560,34 @@ bool FZenPackageExportsForDiff::TryInitializeFromZenStore(FAccumulatorGlobals& G
 	{
 		return false;
 	}
-	FString Error;
-	FZenPackageHeader PackageHeader = FZenPackageHeader::MakeView(
-		FMemoryView(PackageBytes.Data.Get(), PackageBytes.Size), Error);
-	if (!Error.IsEmpty())
+	UE::Cook::FPackageReaderZen PackageReader;
+	if (!PackageReader.OpenPackageFile(PackageBytes.Data.Get(), PackageBytes.Size, WriteToString<256>(PackageName)))
 	{
 		return false;
 	}
+	TMap<uint64, FSoftObjectPath> PublicExportPaths;
+	PackageReader.ReadPublicExportPaths(PublicExportPaths);
 
-	TArray<FString> LocalPackageRelativePaths;
-	FString EmptyPath;
-	FString UnknownImportPath(TEXT("<UnknownImportInOtherPackage>"));
-	FString InvalidExportIndex(TEXT("<InvalidExportIndex>"));
-	FString InvalidCycleText(TEXT("<Cycle>"));
-	TFunction<const FString& (FPackageObjectIndex)> FindOrConstructPackageRelativePath;
-	FindOrConstructPackageRelativePath =
-		[&FindOrConstructPackageRelativePath /** Recursive calls */, &LocalPackageRelativePaths, &PackageHeader, &EmptyPath,
-		&UnknownImportPath, &InvalidExportIndex, &InvalidCycleText]
-	(FPackageObjectIndex Index) -> const FString&
+	ExportPaths.Reserve(PublicExportPaths.Num());
+	TStringBuilder<256> PackageRelativePath;
+	for (const TPair<uint64, FSoftObjectPath>& PublicExportPath : PublicExportPaths)
 	{
-		if (Index.IsNull())
+		// Match the format of the paths constructed from UObjects in memory by
+		// FPackageStoreOptimizer::AppendPathForPublicExportHash: /<AssetName>/<SubObjectName>/..., down-cased.
+		PackageRelativePath.Reset();
+		PackageRelativePath << TEXT('/') << PublicExportPath.Value.GetAssetFName();
+		const FString SubPath = PublicExportPath.Value.GetSubPathString();
+		if (!SubPath.IsEmpty())
 		{
-			return EmptyPath;
-		}
-		if (Index.IsExport())
-		{
-			uint32 ExportIndex = Index.ToExport();
-			if (!LocalPackageRelativePaths.IsValidIndex(ExportIndex))
+			PackageRelativePath << TEXT('/');
+			for (TCHAR Char : SubPath)
 			{
-				return InvalidExportIndex;
+				PackageRelativePath << ((Char == TEXT('.') || Char == TEXT(':')) ? TEXT('/') : Char);
 			}
-			FString& PackageRelativePath = LocalPackageRelativePaths[ExportIndex];
-			if (!PackageRelativePath.IsEmpty())
-			{
-				return PackageRelativePath;
-			}
-			// Avoid cycles by setting ObjectName before the recursive call to FindOrConstructPackageRelativePath
-			PackageRelativePath = InvalidCycleText;
-
-			check(PackageHeader.ExportMap.IsValidIndex(ExportIndex)); // LocalExportNames is the same length and was checked above
-			const FExportMapEntry& Export = PackageHeader.ExportMap[ExportIndex];
-			FName LeafName;
-			if (!PackageHeader.NameMap.TryGetName(Export.ObjectName, LeafName) || LeafName.IsNone())
-			{
-				PackageRelativePath = InvalidExportIndex;
-				return PackageRelativePath;
-			}
-			const FString& ParentPackageRelativePath = FindOrConstructPackageRelativePath(Export.OuterIndex);
-
-			// Every path name is ParentPath (even if empty) + / + LeafName. PackageRelativePaths when parent is empty start with / 
-			PackageRelativePath = ParentPackageRelativePath;
-			PackageRelativePath.Append(TEXT("/"));
-			LeafName.AppendString(PackageRelativePath);
-
-			// Down-case the path names to match the behavior for the path names constructed from UObjects in memory
-			// by FPackageStoreOptimizer::AppendPathForPublicExportHash
-			PackageRelativePath.ToLowerInline();
-
-			return PackageRelativePath;
 		}
-		else
-		{
-			return UnknownImportPath;
-		}
-	};
-
-	uint32 NumExports = static_cast<uint32>(PackageHeader.ExportMap.Num());
-	LocalPackageRelativePaths.SetNum(NumExports);
-	for (uint32 ExportIndex = 0; ExportIndex < NumExports; ++ExportIndex)
-	{
-		FindOrConstructPackageRelativePath(FPackageObjectIndex::FromExportIndex(ExportIndex));
-	}
-
-	ExportPaths.Reserve(NumExports);
-	for (uint32 ExportIndex = 0; ExportIndex < NumExports; ++ExportIndex)
-	{
-		const FExportMapEntry& Export = PackageHeader.ExportMap[ExportIndex];
-		ExportPaths.Add(Export.PublicExportHash, LocalPackageRelativePaths[ExportIndex]);
+		FString PathString(PackageRelativePath);
+		PathString.ToLowerInline();
+		ExportPaths.Add(PublicExportPath.Key, MoveTemp(PathString));
 	}
 
 	return true;

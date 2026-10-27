@@ -15,6 +15,7 @@
 #include "UObject/UObjectGlobals.h"
 
 class FLinkerInstancingContext;
+class FPackageObjectIndex;
 class FPackagePath;
 class FThreadSafeCounter;
 class UPackage;
@@ -235,6 +236,13 @@ public:
 	virtual void NotifyScriptVersePackage(Verse::VPackage* Package) {}
 
 	virtual void NotifyRegistrationComplete() = 0;
+
+	/**
+	 * Returns the script object with the given script import index, or nullptr if the loader does not know of one.
+	 * Thread-safe, but callers on threads other than the game thread must prevent garbage collection (for example
+	 * with FGCScopeGuard) while they use the returned object.
+	 */
+	virtual UObject* FindScriptImportObject(const FPackageObjectIndex& ScriptImportIndex) const = 0;
 
 	virtual ELoaderType GetLoaderType() const = 0;
 

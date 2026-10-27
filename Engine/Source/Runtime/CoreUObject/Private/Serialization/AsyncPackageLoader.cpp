@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Serialization/AsyncPackageLoader.h"
+#include "Serialization/AsyncPackageLoaderInternal.h"
 #include "HAL/IConsoleManager.h"
 #include "Serialization/AsyncLoadingThread.h"
 #include "Serialization/AsyncLoading2.h"
@@ -692,6 +693,11 @@ void NotifyScriptVersePackage(Verse::VPackage* Package)
 {
 	check(GPackageLoader);
 	GPackageLoader->NotifyScriptVersePackage(Package);
+}
+
+UObject* FindScriptImportObject(const FPackageObjectIndex& ScriptImportIndex)
+{
+	return GPackageLoader ? GPackageLoader->FindScriptImportObject(ScriptImportIndex) : nullptr;
 }
 
 void NotifyRegistrationComplete()

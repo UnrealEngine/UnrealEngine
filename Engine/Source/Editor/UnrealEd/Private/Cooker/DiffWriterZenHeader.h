@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Cooker/PackageReaderZen.h"
 #include "DiffWriterArchive.h"
 #include "Serialization/ZenPackageHeader.h"
 #include "Templates/SharedPointer.h"
@@ -93,7 +94,7 @@ public:
 	}
 
 private:
-	FZenPackageHeader PackageHeader;
+	UE::Cook::FPackageReaderZen PackageReader;
 	TMap<FName, FZenPackageExportsForDiff> ImportedPackageExports;
 	TMap<FPackageObjectIndex, FString> ObjectIndexPathNames;
 	FAccumulatorGlobals& Globals;

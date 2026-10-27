@@ -4874,6 +4874,11 @@ public:
 		return ELoaderType::ZenLoader;
 	}
 
+	virtual UObject* FindScriptImportObject(const FPackageObjectIndex& ScriptImportIndex) const override
+	{
+		return GlobalImportStore.FindScriptImportObject(ScriptImportIndex);
+	}
+
 private:
 	/** Thread to run the worker FRunnable on */
 	static constexpr int32 DefaultAsyncPackagesReserveCount = 512;

@@ -28,6 +28,7 @@
 #include "Cooker/CookSavePackageContext.h"
 #include "Cooker/CookTypes.h"
 #include "Cooker/IWorkerRequests.h"
+#include "Cooker/PackageReaderZen.h"
 #include "Cooker/PackageTracker.h"
 #include "CookerSettings.h"
 #include "CookOnTheSide/CookLog.h"
@@ -45,6 +46,7 @@
 #include "Misc/PackageAccessTracking.h"
 #include "Misc/PackageAccessTrackingOps.h"
 #include "Misc/PackageName.h"
+#include "Misc/PackagePath.h"
 #include "Misc/Paths.h"
 #include "Misc/RedirectCollector.h"
 #include "Logging/LogMacros.h"
@@ -504,21 +506,39 @@ bool InternalTryReadClassesOfExportsInUnloadedPackage(FName PackageName, TMap<FS
 	{
 		return false;
 	}
-	FString PackageFilename;
-	if (!FPackageName::DoesPackageExist(PackageNameStr, &PackageFilename))
+	FPackagePath PackagePath;
+	if (!FPackagePath::TryFromMountedName(PackageNameStr, PackagePath))
 	{
 		return false;
 	}
-	FPackageReader Reader;
-	if (!Reader.OpenPackageFile(PackageNameStr, PackageFilename))
-	{
-		return false;
-	}
-	// ReadLinkerObjects maps each export/import object path to its class path, parsed from the package header.
+	const FPackageName::EPackageLocationFilter Location = FPackageName::DoesPackageExistEx(PackagePath,
+		FPackageName::EPackageLocationFilter::Any, false /* bMatchCaseOnDisk */, &PackagePath);
 	TMap<FSoftObjectPath, FPackageReader::FObjectData> Exports;
-	TMap<FSoftObjectPath, FPackageReader::FObjectData> Imports;
-	TMap<FName, bool> SoftPackageReferences;
-	if (!Reader.ReadLinkerObjects(Exports, Imports, SoftPackageReferences))
+	if ((uint8)Location & (uint8)FPackageName::EPackageLocationFilter::FileSystem)
+	{
+		FPackageReader Reader;
+		if (!Reader.OpenPackageFile(PackageNameStr, PackagePath.GetLocalFullPath()))
+		{
+			return false;
+		}
+		// ReadLinkerObjects maps each export/import object path to its class path, parsed from the package header.
+		TMap<FSoftObjectPath, FPackageReader::FObjectData> Imports;
+		TMap<FName, bool> SoftPackageReferences;
+		if (!Reader.ReadLinkerObjects(Exports, Imports, SoftPackageReferences))
+		{
+			return false;
+		}
+	}
+	else if ((uint8)Location & (uint8)FPackageName::EPackageLocationFilter::IoDispatcher)
+	{
+		// FPackageReader can not read packages in IoStore containers.
+		FPackageReaderZen Reader;
+		if (!Reader.OpenPackageFile(PackageNameStr) || !Reader.ReadLinkerObjects(Exports))
+		{
+			return false;
+		}
+	}
+	else
 	{
 		return false;
 	}
