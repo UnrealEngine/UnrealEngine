@@ -21,6 +21,11 @@ namespace Metasound::Experimental::DynamicInterface { struct FNodeUpdateSpec; }
 // the nodes themselves are registered. One entry per node that replaces an older registered class.
 namespace Metasound::Experimental
 {
+	namespace ConfigurableValueNode
+	{
+		const TArray<DynamicInterface::FNodeUpdateSpec>& GetNodeUpdateSpecs();
+	}
+
 	namespace ConfigurableAbsNode
 	{
 		const TArray<DynamicInterface::FNodeUpdateSpec>& GetNodeUpdateSpecs();

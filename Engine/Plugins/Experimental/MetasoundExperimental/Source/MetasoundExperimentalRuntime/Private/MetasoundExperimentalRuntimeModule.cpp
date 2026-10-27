@@ -22,6 +22,7 @@ void FMetasoundExperimentalRuntimeModule::StartupModule()
 	// from the registry before it constructs the transform. One line per node that replaces an older registered
 	// class. Keep what it hands back, it is what ShutdownModule unregisters.
 	using namespace Metasound::Experimental;
+	NodeUpdateRegistrations.Append(DynamicInterface::RegisterNodeUpdates(ConfigurableValueNode::GetNodeUpdateSpecs()));
 	NodeUpdateRegistrations.Append(DynamicInterface::RegisterNodeUpdates(ConfigurableAbsNode::GetNodeUpdateSpecs()));
 	NodeUpdateRegistrations.Append(DynamicInterface::RegisterNodeUpdates(ConfigurableADSREnvelopeNode::GetNodeUpdateSpecs()));
 	NodeUpdateRegistrations.Append(DynamicInterface::RegisterNodeUpdates(ConfigurableClampNode::GetNodeUpdateSpecs()));

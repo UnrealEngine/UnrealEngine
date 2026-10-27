@@ -179,6 +179,13 @@ namespace MetasoundNodeTestsPrivate
 		{
 			TArray<FNodeEquivalenceCase> Result =
 			{
+				// The four Value.Value's registrations collapse onto one configurable node, so each row selects the Type
+				// variant its old half is named for. At highest version since the replacement's version is still moving.
+				{ TEXT("ValueInt32"), AtVersion({ "Value", "Value", "Int32" }, 1, 0), WithVariant(AtHighestVersion({ "UE", "Value", "" }), "Type", "Int32"), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("ValueFloat"), AtVersion({ "Value", "Value", "Float" }, 1, 0), WithVariant(AtHighestVersion({ "UE", "Value", "" }), "Type", "Float"), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("ValueBool"),  AtVersion({ "Value", "Value", "Bool" },  1, 0), WithVariant(AtHighestVersion({ "UE", "Value", "" }), "Type", "Bool"),  0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("ValueString"), AtVersion({ "Value", "Value", "String" }, 1, 0), WithVariant(AtHighestVersion({ "UE", "Value", "" }), "Type", "String"), 0.f, EEquivalenceInput::Fuzz },
+
 				// The four AbsoluteValue.Abs registrations collapse onto one configurable node, so each row selects the DataType
 				// variant its old half is named for. At highest version since the replacement's version is still moving.
 				{ TEXT("AbsInt32"), AtVersion({ "AbsoluteValue", "Abs", "Int32" }, 1, 0), WithVariant(AtHighestVersion({ "UE", "Abs", "" }), "DataType", "Int32"), 0.f, EEquivalenceInput::Fuzz },
