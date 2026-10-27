@@ -10,6 +10,7 @@
 
 #include "Misc/SecureHash.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 
 #include "HAL/PlatformFileManager.h"
 
@@ -94,11 +95,22 @@ FString FLiveLinkHubImportWorker::EvaluateSettings(const FUploadDataHeader& InHe
 	FStringFormatNamedArguments GeneralNamedArgs;
 	{
 		using namespace UE::CaptureManager;
+
+		FString SafeCaptureSourceName = InHeader.CaptureSourceName;
+		SafeCaptureSourceName.ReplaceInline(TEXT("/"), TEXT("_"));
+		SafeCaptureSourceName.ReplaceInline(TEXT("\\"), TEXT("_"));
+		SafeCaptureSourceName.ReplaceInline(TEXT(".."), TEXT("__"));
+
+		FString SafeSlate = InHeader.Slate;
+		SafeSlate.ReplaceInline(TEXT("/"), TEXT("_"));
+		SafeSlate.ReplaceInline(TEXT("\\"), TEXT("_"));
+		SafeSlate.ReplaceInline(TEXT(".."), TEXT("__"));
+
 		GeneralNamedArgs.Add(Settings->GetGeneralNamingTokens()->GetToken(FString(GeneralTokens::IdKey)).Name, InHeader.TakeUploadId.ToString());
-		GeneralNamedArgs.Add(Settings->GetGeneralNamingTokens()->GetToken(FString(GeneralTokens::DeviceKey)).Name, InHeader.CaptureSourceName);
-		GeneralNamedArgs.Add(Settings->GetGeneralNamingTokens()->GetToken(FString(GeneralTokens::SlateKey)).Name, InHeader.Slate);
+		GeneralNamedArgs.Add(Settings->GetGeneralNamingTokens()->GetToken(FString(GeneralTokens::DeviceKey)).Name, MoveTemp(SafeCaptureSourceName));
+		GeneralNamedArgs.Add(Settings->GetGeneralNamingTokens()->GetToken(FString(GeneralTokens::SlateKey)).Name, MoveTemp(SafeSlate));
 		GeneralNamedArgs.Add(Settings->GetGeneralNamingTokens()->GetToken(FString(GeneralTokens::TakeKey)).Name, InHeader.TakeNumber);
-	}						 
+	}
 
 	FString DataStorageOut;
 	// Naming tokens subsystem consults asset registry so need to run on the game thread
@@ -121,6 +133,9 @@ FString FLiveLinkHubImportWorker::EvaluateSettings(const FUploadDataHeader& InHe
 		}
 	);
 
+	FPaths::NormalizeDirectoryName(DataStorageOut);
+	FPaths::CollapseRelativeDirectories(DataStorageOut);
+
 	return DataStorageOut;
 }
 
@@ -136,6 +151,13 @@ bool FLiveLinkHubImportWorker::HandleTakeDownload(FUploadDataHeader InHeader, TS
 	}
 
 	FString DataStorage = EvaluateSettings(InHeader);
+
+	if (DataStorage.IsEmpty())
+	{
+		UE_LOGF(LogLiveLinkHubWorker, Error, "Failed to resolve valid data storage path");
+		PublishDoneEvent(SharedMessenger, InHeader.CaptureSourceId, InHeader.TakeUploadId, TEXT("Invalid storage directory"), -1);
+		return false;
+	}
 
 	// Create the storage directory
 	IFileManager& FileManager = IFileManager::Get();
@@ -211,13 +233,34 @@ bool FLiveLinkHubImportWorker::HandleTakeDownload(FUploadDataHeader InHeader, TS
 	return false;
 }
 
-FUploadVoidResult FLiveLinkHubImportWorker::HandleFileDownload(const FString& InTakeStoragaPath, const FUploadFileDataHeader& InFileHeader, FTakeFileContext& InContext, TSharedPtr<UE::CaptureManager::FTcpClientHandler> InClient, UE::CaptureManager::FTaskProgress::FTask& InTask)
+FUploadVoidResult FLiveLinkHubImportWorker::HandleFileDownload(const FString& InTakeStoragePath, const FUploadFileDataHeader& InFileHeader, FTakeFileContext& InContext, TSharedPtr<UE::CaptureManager::FTcpClientHandler> InClient, UE::CaptureManager::FTaskProgress::FTask& InTask)
 {
 	using namespace UE::CaptureManager;
 
+	if (InFileHeader.FileName.IsEmpty())
+	{
+		UE_LOGF(LogLiveLinkHubWorker, Error, "File has to have a valid name");
+		FText Message = LOCTEXT("HandleFileDownload_InvalidFileName", "File name is empty");
+		return MakeError(MoveTemp(Message));
+	}
+
 	FTcpConnectionReader Reader(*InClient);
 
-	FString FilePathToBeSaved = FPaths::Combine(InTakeStoragaPath, InFileHeader.FileName);
+	FString FilePathToBeSaved = FPaths::Combine(InTakeStoragePath, InFileHeader.FileName);
+	FPaths::NormalizeFilename(FilePathToBeSaved);
+
+	const FString FullFilePath = FPaths::ConvertRelativePathToFull(FilePathToBeSaved);
+	const FString FullStorageDir = FPaths::ConvertRelativePathToFull(InTakeStoragePath);
+
+	if (!FPaths::IsUnderDirectory(FullFilePath, FullStorageDir) || FullFilePath == FullStorageDir)
+	{
+		UE_LOGF(LogLiveLinkHubWorker, Error, "File path is outside the storage directory: %ls", *FullFilePath);
+		FText Message = FText::Format(
+			LOCTEXT("HandleFileDownload_InvalidPath", "File path is outside the storage directory: {0}"),
+			FText::FromString(InFileHeader.FileName));
+		return MakeError(MoveTemp(Message));
+	}
+
 	IFileManager& FileManager = IFileManager::Get();
 
 	TUniquePtr<FArchive> Writer(FileManager.CreateFileWriter(*FilePathToBeSaved, EFileWrite::FILEWRITE_None));
