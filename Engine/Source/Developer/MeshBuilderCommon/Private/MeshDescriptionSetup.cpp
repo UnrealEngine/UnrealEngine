@@ -4,6 +4,7 @@
 
 #include "Engine/EngineTypes.h"
 #include "Engine/StaticMesh.h"
+#include "EngineLogs.h"
 #include "MeshDescription.h"
 #include "OverlappingCorners.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -78,6 +79,16 @@ void UE::MeshBuilderCommon::SetupRenderMeshDescription(FMeshBuildSettings& Build
 	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
 	{
 		return;
+	}
+
+	// A mesh with no UV channel at all gets one zeroed channel, so its render data has a texcoord buffer
+	{
+		TVertexInstanceAttributesRef<FVector2f> VertexInstanceUVs = Attributes.GetVertexInstanceUVs();
+		if (VertexInstanceUVs.IsValid() && VertexInstanceUVs.GetNumChannels() == 0 && VertexInstanceArray.Num() > 0)
+		{
+			UE_ASSET_LOG(LogStaticMesh, Display, StaticMesh, TEXT("Static mesh has vertices but no UV channel; its render data gets one zeroed texcoord channel."));
+			VertexInstanceUVs.SetNumChannels(1);
+		}
 	}
 
 	if (BuildSettings.bGenerateLightmapUVs && VertexInstanceArray.Num() > 0)
