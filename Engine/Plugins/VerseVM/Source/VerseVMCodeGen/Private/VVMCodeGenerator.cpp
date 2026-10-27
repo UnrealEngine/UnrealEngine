@@ -875,6 +875,7 @@ public:
 		TArray<TWriteBarrier<VUniqueString>> NamedArguments = TArray<TWriteBarrier<VUniqueString>>{};
 		TArray<FValueOperand> NamedArgumentValues = TArray<FValueOperand>{};
 
+		TGuardValue<bool> GuardReturnTrailed(bMustTrailReturn, Function._Signature.GetEffects()[uLang::EEffect::suspends]);
 		Emitter.CallWithSelf(
 			Location,
 			Result,
@@ -884,13 +885,12 @@ public:
 			MoveTemp(NamedArguments),
 			MoveTemp(NamedArgumentValues),
 			Function._Signature.GetEffects()[uLang::EEffect::suspends]);
-		Emitter.Return(Location, FValueOperand(Result));
+		EmitReturn(Location, FValueOperand(Result));
 	}
 
 	void CompileFunctionBody(const uLang::CFunction& Function)
 	{
-		bMustTrailReturn = Function._Signature.GetEffects()[uLang::EEffect::suspends];
-
+		TGuardValue<bool> GuardReturnTrailed(bMustTrailReturn, Function._Signature.GetEffects()[uLang::EEffect::suspends]);
 		TGuardValue<const uLang::CCaptureScope*> GuardCaptureScope{CaptureScope, &Function};
 		const uLang::CExpressionBase* BodyIrNode = Function.GetBodyIr();
 		CCodeResult Result = CompileExpression(*BodyIrNode);

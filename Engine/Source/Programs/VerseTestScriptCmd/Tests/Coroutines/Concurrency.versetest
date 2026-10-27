@@ -1514,9 +1514,25 @@ MoveAfterResume := module:
         Result := E.Await()
         CoroUtils.LogEvent("{Result}")
 
+    G<public>(E:event(int))<suspends>:void =
+        Result := CoroUtils.AwaitWrapped(E, ?Named := 8)
+        CoroUtils.LogEvent("{Result}")
+
 assert:
     E := event(int){}
     spawn{MoveAfterResume.F(E)}
+    if:
+        CoroUtils.SignalTransacts(E, 3)
+        false?
+    E.Signal(5)
+    if (IsAutoRTFMEnabled[]):
+        CoroUtils.GetEventLogString() = "35"
+    else:
+        CoroUtils.GetEventLogString() = "3"
+
+assert:
+    E := event(int){}
+    spawn{MoveAfterResume.G(E)}
     if:
         CoroUtils.SignalTransacts(E, 3)
         false?

@@ -134,6 +134,11 @@ void CoroUtils::ResetThenLogEvent(const verse::string& text)
     };
 }
 
+FVerseResult CoroUtils::AwaitWrapped(TVerseCall<FVerseValue> Call, TNonNullPtr<verse::event> Event, int64 Named)
+{
+    return Event->Await(Call);
+}
+
 void CoroUtils::SignalTransacts(TNonNullPtr<verse::event> Event, const FVerseValue& Val) { Event->Signal(Val); }
 
 } // namespace verse

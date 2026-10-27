@@ -31,6 +31,9 @@ CoroUtils<public> := module:
     # Add a label to the event log string, but wipe the event log string before
     ResetThenLogEvent<native><public>(text:string)<transacts>:void
 
+    # A version of (event:)Await that requires a bytecode wrapper in the VM.
+    AwaitWrapped<public><native>(Event:event(t), ?Named:int where t:type)<suspends>:t
+
     # A version of (event:)Signal without <no_rollback>.
     SignalTransacts<public><native>(Event:event(t), Val:t where t:type)<transacts>:void
 
