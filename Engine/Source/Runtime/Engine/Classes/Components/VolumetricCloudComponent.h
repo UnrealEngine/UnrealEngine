@@ -242,9 +242,14 @@ private:
 
 	FVolumetricCloudSceneProxy* VolumetricCloudSceneProxy;
 
-	// The material is assigned to a regular pointer so that the garbage collector to not get ride of it.
+	// The material is assigned to a regular pointer so that the garbage collector to not get ride of it. Used for loading and dealing with default material.
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> MaterialLifetimePtr;
+
+	// The material whose render proxy lives in VolumetricCloudSceneProxy. Pinned here for as long as that scene proxy exists using ref counted pointer.
+	// This is a transient runtime state: not saved and to not require transactions.
+	UPROPERTY(Transient, DuplicateTransient, NonTransactional)
+	TObjectPtr<UMaterialInterface> SceneProxyMaterial;
 
 };
 

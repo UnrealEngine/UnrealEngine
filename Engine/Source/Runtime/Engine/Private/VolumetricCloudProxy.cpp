@@ -6,6 +6,8 @@
 
 #include "VolumetricCloudProxy.h"
 #include "Components/VolumetricCloudComponent.h"
+#include "Materials/MaterialInterface.h"
+#include "Materials/MaterialRenderProxyDependencies.h"
 
 
 
@@ -33,8 +35,13 @@ FVolumetricCloudSceneProxy::FVolumetricCloudSceneProxy(const UVolumetricCloudCom
 	, AerialPespectiveMieScatteringFadeDistance(InComponent->AerialPespectiveMieScatteringFadeDistance) 
 	, AerialPespectiveRayleighScatteringStartDistance(InComponent->AerialPespectiveRayleighScatteringStartDistance)
 	, AerialPespectiveRayleighScatteringFadeDistance(InComponent->AerialPespectiveRayleighScatteringFadeDistance)
-	, CloudVolumeMaterial(InComponent->GetMaterial())
 {
+	if (UMaterialInterface* CloudVolumeMaterial = InComponent->GetMaterial())
+	{
+		// Force materialize material interface render proxies to be fetched for the renderer.
+		UE::MaterialInstance::FScopedRenderProxyDependent ForceMaterialize(UE::MaterialInstance::ForceMaterializeRenderProxies);
+		CloudVolumeMaterialRenderProxy = CloudVolumeMaterial->GetRenderProxy();
+	}
 }
 
 FVolumetricCloudSceneProxy::~FVolumetricCloudSceneProxy()

@@ -12,7 +12,7 @@
 
 class UVolumetricCloudComponent;
 class FVolumetricCloudRenderSceneInfo;
-class UMaterialInterface;
+class FMaterialRenderProxy;
 
 
 
@@ -25,9 +25,9 @@ public:
 	ENGINE_API FVolumetricCloudSceneProxy(const UVolumetricCloudComponent* InComponent);
 	ENGINE_API ~FVolumetricCloudSceneProxy();
 
-	UMaterialInterface* GetCloudVolumeMaterial() const { return CloudVolumeMaterial; }
+	FMaterialRenderProxy* GetCloudVolumeMaterialRenderProxy() const { return CloudVolumeMaterialRenderProxy; }
 
-	FVolumetricCloudRenderSceneInfo* RenderSceneInfo;
+	FVolumetricCloudRenderSceneInfo* RenderSceneInfo = nullptr;
 
 	float LayerBottomAltitudeKm;
 	float LayerHeightKm;
@@ -58,7 +58,11 @@ public:
 	float AerialPespectiveRayleighScatteringFadeDistance;
 private:
 
-	UMaterialInterface* CloudVolumeMaterial = nullptr;
+	/**
+	 * Render proxy of the cloud volume material, captured on the game thread when this scene proxy is created. Null when the component has no material.
+	 * UVolumetricCloudComponent owns the material interface ref counted.
+	 */
+	FMaterialRenderProxy* CloudVolumeMaterialRenderProxy = nullptr;
 };
 
 

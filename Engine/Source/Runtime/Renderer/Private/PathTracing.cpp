@@ -2224,12 +2224,7 @@ void PreparePathTracingCloudMaterial(FRDGBuilder& GraphBuilder, FScene* Scene, T
 		return;
 	}
 
-	UMaterialInterface* CloudMaterialInterface = CloudRenderSceneInfo->GetVolumetricCloudSceneProxy().GetCloudVolumeMaterial();
-	if (CloudMaterialInterface == nullptr)
-	{
-		return;
-	}
-	const FMaterialRenderProxy* CloudVolumeMaterialProxy = CloudMaterialInterface->GetRenderProxy();
+	const FMaterialRenderProxy* CloudVolumeMaterialProxy = CloudRenderSceneInfo->GetVolumetricCloudSceneProxy().GetCloudVolumeMaterialRenderProxy();
 	if (CloudVolumeMaterialProxy == nullptr)
 	{
 		return;
@@ -4836,9 +4831,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 
 				FVolumetricCloudRenderSceneInfo* CloudRenderSceneInfo = Scene->GetVolumetricCloudSceneInfo();
 				check(CloudRenderSceneInfo != nullptr);
-				UMaterialInterface* CloudMaterialInterface = CloudRenderSceneInfo->GetVolumetricCloudSceneProxy().GetCloudVolumeMaterial();
-				check(CloudMaterialInterface != nullptr);
-				const FMaterialRenderProxy* CloudVolumeMaterialProxy = CloudMaterialInterface->GetRenderProxy();
+				const FMaterialRenderProxy* CloudVolumeMaterialProxy = CloudRenderSceneInfo->GetVolumetricCloudSceneProxy().GetCloudVolumeMaterialRenderProxy();
 				check(CloudVolumeMaterialProxy != nullptr);
 				const FMaterial* MaterialResource = &CloudVolumeMaterialProxy->GetMaterialWithFallback(Scene->GetFeatureLevel(), CloudVolumeMaterialProxy);
 				

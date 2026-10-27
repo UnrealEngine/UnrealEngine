@@ -67,6 +67,7 @@ UVolumetricCloudComponent::UVolumetricCloudComponent(const FObjectInitializer& O
 	, bVisibleInRealTimeSkyCaptures(true)
 	, VolumetricCloudSceneProxy(nullptr)
 	, MaterialLifetimePtr(nullptr)
+	, SceneProxyMaterial(nullptr)
 {
 	// The default material as a soft object pointer, so that the relatively heavy default material with few 3D textures is not always loaded at first.
 	Material = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst")));
@@ -93,7 +94,8 @@ void UVolumetricCloudComponent::CreateRenderState_Concurrent(FRegisterComponentC
 	if (GetVisibleFlag() && !bHidden &&
 		ShouldComponentAddToScene() && ShouldRender() && IsRegistered() && (GetOuter() == NULL || !GetOuter()->HasAnyFlags(RF_ClassDefaultObject)))
 	{
-		// Create the scene proxy.
+		// Create the scene proxy. It captures the material render proxy, so keep the material alive for as long as the scene proxy exists.
+		SceneProxyMaterial = MaterialLifetimePtr;
 		VolumetricCloudSceneProxy = new FVolumetricCloudSceneProxy(this);
 		GetWorld()->Scene->AddVolumetricCloud(VolumetricCloudSceneProxy);
 	}
@@ -117,6 +119,9 @@ void UVolumetricCloudComponent::DestroyRenderState_Concurrent()
 
 		VolumetricCloudSceneProxy = nullptr;
 	}
+
+	// The scene proxy removal is now queued ahead of any render command a garbage collection of this material could enqueue, so the pin can go.
+	SceneProxyMaterial = nullptr;
 }
 
 #if WITH_EDITOR
