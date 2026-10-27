@@ -104,7 +104,7 @@ namespace
 
 	TAutoConsoleVariable<int32> CVarCadenceFrameModel(
 		TEXT("cadence.FrameModel"),
-		0,
+		1,
 		TEXT("How Cadence advances the game thread while enabled. Set the same value on the server and every client.\n")
 		TEXT("0 = fixed sub-ticks, one per physics step, with the solver stepped synchronously by Cadence.\n")
 		TEXT("1 = variable frame: one stock World->Tick per engine frame over async fixed-step physics; prediction, capture\n")
@@ -178,7 +178,7 @@ namespace
 	/** Must match cadence.StateReplication.Enable: suppression pairs with correction or both fail. */
 	TAutoConsoleVariable<int32> CVarCadencePhysicsResimDriveFromGameThread(
 		TEXT("cadence.PhysicsResim.DriveFromGameThread"),
-		1,
+		0,
 		TEXT("When non-zero (and Cadence is enabled), Cadence drives the CHAOS PHYSICS resimulation from the game\n")
 		TEXT("thread one fixed step at a time (Begin -> N x Step -> End) instead of the stock single-task PT resim.\n")
 		TEXT("This is the physics-thread resim under game-thread control - NOT the GT-native game-logic rewind/resim\n")
@@ -189,7 +189,7 @@ namespace
 
 	TAutoConsoleVariable<int32> CVarCadenceResimMarshalGameThreadWrites(
 		TEXT("cadence.Resim.MarshalGameThreadWrites"),
-		1,
+		0,
 		TEXT("When non-zero, a Cadence-driven physics resim replays the game thread once per resimulated frame,\n")
 		TEXT("interleaved with the physics steps, and marshals that frame's ordinary physics writes (transforms,\n")
 		TEXT("kinematic targets, velocities, forces, async inputs) to the physics thread FOR THAT FRAME. Gameplay needs\n")
@@ -234,7 +234,7 @@ namespace
 
 	TAutoConsoleVariable<int32> CVarCadenceResimAlwaysStepPhysics(
 		TEXT("cadence.Resim.AlwaysStepPhysics"),
-		1,
+		0,
 		TEXT("When non-zero, a game-thread-only divergence also requests a physics resim from its frame, so bodies the\n")
 		TEXT("game thread moves replay their corrected writes and every resim is visible in CVD. 0 = game-thread-only divergences run\n")
 		TEXT("the game-thread resim alone and physics resimulates only when physics itself is desynced. Fixed sub-tick model only."),
