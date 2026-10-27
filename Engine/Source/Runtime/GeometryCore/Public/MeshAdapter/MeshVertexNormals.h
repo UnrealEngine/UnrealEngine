@@ -8,8 +8,6 @@
 #include "Algo/Accumulate.h"
 #include "Async/ParallelFor.h"
 #include "Containers/Array.h"
-#include "Containers/ConsumeAllMpmcQueue.h"
-#include "Experimental/ConcurrentLinearAllocator.h"
 #include "IndexTypes.h"
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "Templates/Tuple.h"
@@ -74,26 +72,6 @@ namespace MeshNormals
 			FPlatformAtomics::InterlockedDecrement(&Value);
 #endif
 		}
-
-		struct FVertexNormalDeviceBlockAllocationTag : FDefaultBlockAllocationTag
-		{
-			static constexpr const char* TagName = "GeometryVertexNormalBlock";
-
-			using Allocator = FAlignedAllocator;
-		};
-
-		struct FVertexNormalLinearAllocator
-		{
-			FORCEINLINE static void* Malloc(SIZE_T Size, uint32 Alignment)
-			{
-				return TConcurrentLinearAllocator<FVertexNormalDeviceBlockAllocationTag>::Malloc(Size, Alignment);
-			}
-
-			FORCEINLINE static void Free(void* Pointer)
-			{
-				TConcurrentLinearAllocator<FVertexNormalDeviceBlockAllocationTag>::Free(Pointer);
-			}
-		};
 	}
 
 	/**
@@ -111,61 +89,103 @@ namespace MeshNormals
 
 		if (bRequireDeterministicNormals)
 		{
-			TArray<UE::TConsumeAllMpmcQueue<TPair<int, FVector3f>, ParallelHelpers::FVertexNormalLinearAllocator>> VertexNormalsToSum;
-			VertexNormalsToSum.SetNum(Mesh.MaxVertexID());
+			struct FWeightedTriNormal
+			{
+				FVector3f Normal;
+				FVector3f VertexWeights;
+			};
+			TArray<FWeightedTriNormal> TriNormals;
+			TriNormals.SetNumUninitialized(Mesh.MaxTriangleID());
+			
+			const int32 MaxVID = Mesh.MaxVertexID();
+
+			// During phase 1, stores the ref count of the vertex
+			// During phase 2, stores the vertex offset in the VertexCorners array.
+			TArray<std::atomic<int32>> VertexOffsets;
+			// Allocate one additional entry for the final sum to avoid a branch later on
+			VertexOffsets.SetNumZeroed(MaxVID + 1);
 
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(GeometryCore::MeshNormals::Tri_Normal_Parallel);
-				ParallelFor(Mesh.MaxTriangleID(), [&](int TriangleID)
+				TRACE_CPUPROFILER_EVENT_SCOPE(GeometryCore::MeshNormals::Compute_Triangle_Normals);
+				ParallelFor(TriNormals.Num(), [&](int TID)
 				{
-					if (!Mesh.IsTriangle(TriangleID))
+					if (!Mesh.IsTriangle(TID))
 					{
 						return;
 					}
 
-					const FIndex3i Triangle = Mesh.GetTriangle(TriangleID);
+					const FIndex3i Triangle = Mesh.GetTriangle(TID);
 					FVector3d A, B, C;
-					Mesh.GetTriVertices(TriangleID, A, B, C);
+					Mesh.GetTriVertices(TID, A, B, C);
 					double TriArea;
 					const FVector3f TriNormal = FVector3f(VectorUtil::NormalArea(A, B, C, TriArea));
-					FVector3f TriWeights = FVector3f(VectorUtil::TriangleInternalAngles(A, B, C) * TriArea);
+					const FVector3f TriWeights = FVector3f(VectorUtil::TriangleInternalAngles(A, B, C) * TriArea);
 
-					for (int VertIndex = 0; VertIndex < 3; ++VertIndex)
+					TriNormals[TID] = { TriNormal, TriWeights };
+					for (int CornerIdx = 0; CornerIdx < 3; ++CornerIdx)
 					{
-						const int VertexID = Triangle[VertIndex];
-						const int ElementID = 3 * VertexID;
-
-						const float VertexWeight = TriWeights[VertIndex];
-						const FVector3f Normal = TriNormal * VertexWeight;
-
-						VertexNormalsToSum[VertexID].ProduceItem(TPair<int, FVector3f>(TriangleID, Normal));
+						VertexOffsets[Triangle[CornerIdx]].fetch_add(1, std::memory_order_relaxed);
 					}
 				});
 			}
+
+			int32 RunningCount = 0;
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(GeometryCore::MeshNormals::Average);
-				ParallelFor(Mesh.MaxVertexID(), [&](int VertexID)
+				TRACE_CPUPROFILER_EVENT_SCOPE(GeometryCore::MeshNormals::PrefixSum);
+				for (int32 VID = 0; VID < MaxVID; ++VID)
 				{
-					if (!Mesh.IsVertex(VertexID))
+					RunningCount += VertexOffsets[VID];
+					// Vertex offsets now stores the _end_ of the given vertices range
+					VertexOffsets[VID].store(RunningCount, std::memory_order_relaxed);
+				}
+				VertexOffsets[MaxVID].store(RunningCount, std::memory_order_relaxed);
+			}
+			
+			TArray<int32> VertexCorners;
+			VertexCorners.SetNumUninitialized(RunningCount);
+
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(GeometryCore::MeshNormals::Fill_Vertex_Corners);
+				ParallelFor(TriNormals.Num(), [&](int TID)
+				{
+					if (!Mesh.IsTriangle(TID))
 					{
 						return;
 					}
 
-					TArray<TPair<int, FVector3f>, TInlineAllocator<8>> VertexNormals;
-					VertexNormalsToSum[VertexID].ConsumeAllLifo([&](TPair<int, FVector3f>&& Item) { VertexNormals.Add(Item); });
-					VertexNormals.Sort([](const TPair<int, FVector3f>& A, const TPair<int, FVector3f>& B)
+					const FIndex3i Triangle = Mesh.GetTriangle(TID);
+					for (int CornerIdx = 0; CornerIdx < 3; ++CornerIdx)
 					{
-						return A.Key < B.Key;
-					});
+						// Now VertexOffsets stores the beginning of the vertex's range
+						const int32 Slot = VertexOffsets[Triangle[CornerIdx]].fetch_sub(1, std::memory_order_relaxed) - 1;
+						VertexCorners[Slot] = 3 * TID + CornerIdx;
+					}
+				});
+			}
+			
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(GeometryCore::MeshNormals::Sort_And_Accumulate);
+				ParallelFor(MaxVID, [&](int VID)
+				{
+					if (!Mesh.IsVertex(VID))
+					{
+						return;
+					}
 
-					const FVector3f Normal = Algo::Accumulate(VertexNormals, FVector3f::ZeroVector,
-						[](FVector3f Result, const TPair<int, FVector3f>& Normal) -> FVector3f
-						{
-							return Result + Normal.Value;
-						}
-					);
+					const int32 RangeStart = VertexOffsets[VID].load(std::memory_order_relaxed);
+					const int32 RangeEnd = VertexOffsets[VID + 1].load(std::memory_order_relaxed);
+					TArrayView<int32> Range(VertexCorners.GetData() + RangeStart, RangeEnd - RangeStart);
 
-					OutNormals[VertexID] = FVector3f(Normalized(Normal));
+					Algo::Sort(Range);
+
+					FVector3f Normal = FVector3f::ZeroVector;
+					for (int32 CornerIndex : Range)
+					{
+						const FWeightedTriNormal& TriNormal = TriNormals[CornerIndex / 3];
+						Normal += TriNormal.Normal * TriNormal.VertexWeights[CornerIndex % 3];
+					}
+				
+					OutNormals[VID] = Normalized(Normal);
 				});
 			}
 		}
@@ -286,3 +306,8 @@ namespace MeshNormals
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Containers/ConsumeAllMpmcQueue.h"
+#include "Experimental/ConcurrentLinearAllocator.h"
+#endif
