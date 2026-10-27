@@ -155,6 +155,7 @@ public:
 
 public:
 	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChainEvent) override;
+	UE_API virtual void PostEditUndo() override;
 
 private:
 	UE_API const UFunction* GetDestinationSignature() const;
