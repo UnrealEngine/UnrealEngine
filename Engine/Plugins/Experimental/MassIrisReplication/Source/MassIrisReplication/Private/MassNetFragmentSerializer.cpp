@@ -2,6 +2,7 @@
 
 #include "MassNetFragmentSerializer.h"
 #include "MassNetTypes.h"
+#include "HAL/IConsoleManager.h"
 #include "UObject/Class.h"
 
 FMassNetFragmentSerializerRegistry& FMassNetFragmentSerializerRegistry::Get()
@@ -61,3 +62,50 @@ const IMassNetFragmentSerializer* FMassNetFragmentSerializerRegistry::Find(const
 	}
 	return nullptr;
 }
+
+void FMassNetFragmentSerializerRegistry::ForEach(TFunctionRef<void(const UScriptStruct& FragmentType, const IMassNetFragmentSerializer& Serializer)> Visitor) const
+{
+	for (const TPair<const UScriptStruct*, const IMassNetFragmentSerializer*>& Pair : Serializers)
+	{
+		Visitor(*Pair.Key, *Pair.Value);
+	}
+}
+
+namespace UE::MassNetFragmentSerializer::Private
+{
+	static void LogRegisteredSerializers()
+	{
+		struct FRow
+		{
+			FString FragmentPath;
+			uint32 SlotSize = 0;
+			FName VersionTag;
+		};
+
+		TArray<FRow> Rows;
+		FMassNetFragmentSerializerRegistry::Get().ForEach(
+			[&Rows](const UScriptStruct& FragmentType, const IMassNetFragmentSerializer& Serializer)
+			{
+				Rows.Add({ FragmentType.GetPathName(), Serializer.GetSlotSize(), Serializer.GetVersionTag() });
+			});
+		Rows.Sort([](const FRow& A, const FRow& B)
+		{
+			return A.FragmentPath < B.FragmentPath;
+		});
+
+		UE_LOGF(LogMassIrisReplication, Display
+			, "[Registry] %d custom fragment serializer(s) registered; every other fragment uses the POD fast path."
+			, Rows.Num());
+		for (const FRow& Row : Rows)
+		{
+			UE_LOGF(LogMassIrisReplication, Display, "  %ls: slot=%u bytes, version=%ls"
+				, *Row.FragmentPath, Row.SlotSize, *Row.VersionTag.ToString());
+		}
+	}
+}
+
+static FAutoConsoleCommand GMassIrisPrintFragmentSerializersCommand(
+	TEXT("Mass.Iris.PrintFragmentSerializers"),
+	TEXT("Logs every custom Mass Iris fragment serializer in FMassNetFragmentSerializerRegistry: fragment type path, ")
+	TEXT("slot size in bytes and version tag (both feed the SchemaId). Fragments not listed replicate via the POD fast path."),
+	FConsoleCommandDelegate::CreateStatic(&UE::MassNetFragmentSerializer::Private::LogRegisteredSerializers));

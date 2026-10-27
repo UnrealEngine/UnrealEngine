@@ -176,6 +176,22 @@ struct FMassNetReplicationExclusions
 	 */
 	[[nodiscard]] static UE_API const FMassNetReplicationExclusions& GetProjectDefaultUnresolved();
 
+	/**
+	 * True if the snapshot is built and Settings no longer parses to what it was built from, i.e. a settings
+	 * change is waiting on a restart. Entries that parse the same (reordered, differently spaced, malformed and
+	 * dropped) are not a change.
+	 */
+	[[nodiscard]] static UE_API bool HasSettingsDivergedFromProjectDefault(const UMassIrisReplicationSettings& Settings);
+
+	/** The comparison behind HasSettingsDivergedFromProjectDefault, against a given parse instead of the latched one. */
+	[[nodiscard]] static UE_API bool HasSettingsDivergedFrom(const UMassIrisReplicationSettings& Settings, const FMassNetResolvedExclusions& SettingsExclusions);
+
+	/**
+	 * Logs the project-default table behind Mass.Iris.PrintReplicationExclusions. Never latches: before the
+	 * snapshot is built it prints the settings lists and the registered programmatic rules separately.
+	 */
+	static UE_API void LogProjectDefault();
+
 private:
 	/** Folds unscoped registrations straight in; scoped ones go to ScopedRules. */
 	friend class FMassNetReplicationExclusionRegistry;
@@ -291,6 +307,12 @@ public:
 	 * be folded into a local snapshot, which is how the tests exercise registration off the singleton.
 	 */
 	UE_API void AppendTo(FMassNetReplicationExclusions& OutBase) const;
+
+	/** Rules currently registered, for diagnostics. Not what a built snapshot holds; see UnregisterBySource. */
+	TConstArrayView<FMassNetScopedExclusionEntry> GetRegisteredRules() const
+	{
+		return Rules;
+	}
 
 private:
 	/** Shared validation and storage behind the three Register* entry points. */

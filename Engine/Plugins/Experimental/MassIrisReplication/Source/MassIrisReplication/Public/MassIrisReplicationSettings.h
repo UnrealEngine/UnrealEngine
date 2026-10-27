@@ -19,7 +19,7 @@
  * only way to special-case core engine fragments (e.g. FTransformFragment) a project does not own.
  * The lists are parsed once per process, at the first profile build (see MassNetReplicationExclusions.cpp);
  * later edits take effect after a restart. In the editor that means restarting the editor: every PIE session
- * reuses the first snapshot.
+ * reuses the first snapshot. Mass.Iris.PrintReplicationExclusions shows the latched table.
  *
  * IMPORTANT: the exclusion lists are part of the replication wire contract. They change the
  * auto-built schema layout, hence the SchemaId; server and client MUST share the same values. A
@@ -69,6 +69,17 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, config, Category = "Replication Exclusions")
 	TArray<FString> ReplicateOnceProperties;
+
+	//~ Begin UObject Interface
+#if WITH_EDITOR
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+	UE_API virtual void PostReloadConfig(FProperty* PropertyThatWasLoaded) override;
+	//~ End UObject Interface
+
+private:
+	/** Warns when the lists no longer match the latched exclusion snapshot; they feed the wire contract, so only a restart applies them. */
+	void WarnIfExclusionSnapshotStale(const TCHAR* ChangeSource) const;
 };
 
 #undef UE_API

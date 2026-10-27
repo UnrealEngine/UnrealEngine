@@ -4,6 +4,7 @@
 #include "Mass/EntityElementTypes.h"
 #include "MassIrisReplicationSettings.h"
 #include "MassNetTypes.h"
+#include "HAL/IConsoleManager.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectIterator.h"
@@ -16,10 +17,49 @@ namespace UE::MassNetExclusions::Private
 	 */
 	static bool bProjectDefaultBuilt = false;
 
+	/** Parse of the settings the latched snapshot was built from, to tell whether they changed since. */
+	static FMassNetResolvedExclusions LatchedSettingsExclusions;
+
+	enum class EParseDiagnostics : uint8
+	{
+		Log,
+		Quiet,
+	};
+
 	/** Matches the ExcludedFragments picker filter (BaseStruct = MassFragment, ExcludeBaseStruct). */
 	static bool IsExcludableFragmentType(const UScriptStruct& FragmentType)
 	{
 		return &FragmentType != FMassFragment::StaticStruct() && FragmentType.IsChildOf(FMassFragment::StaticStruct());
+	}
+
+	template <typename ElementType>
+	static bool AreSetsEqual(const TSet<ElementType>& A, const TSet<ElementType>& B)
+	{
+		return A.Num() == B.Num() && A.Includes(B);
+	}
+
+	static bool ArePropertyMapsEqual(const TMap<FName, TSet<FName>>& A, const TMap<FName, TSet<FName>>& B)
+	{
+		if (A.Num() != B.Num())
+		{
+			return false;
+		}
+		for (const TPair<FName, TSet<FName>>& Pair : A)
+		{
+			const TSet<FName>* Other = B.Find(Pair.Key);
+			if (!Other || !AreSetsEqual(Pair.Value, *Other))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	static bool AreResolvedExclusionsEqual(const FMassNetResolvedExclusions& A, const FMassNetResolvedExclusions& B)
+	{
+		return AreSetsEqual(A.ExcludedFragments, B.ExcludedFragments)
+			&& ArePropertyMapsEqual(A.ExcludedPropsByFragment, B.ExcludedPropsByFragment)
+			&& ArePropertyMapsEqual(A.ReplicateOnceByFragment, B.ReplicateOnceByFragment);
 	}
 
 	/**
@@ -221,90 +261,112 @@ bool FMassNetResolvedExclusions::IsPropertyReplicateOnce(const UScriptStruct* Fr
 	return Props != nullptr && Props->Contains(Property->GetFName());
 }
 
+namespace UE::MassNetExclusions::Private
+{
+	/** Parse behind FMassNetReplicationExclusions::Parse. Quiet skips the diagnostics, for comparisons and printing. */
+	static FMassNetResolvedExclusions ParseSettings(const UMassIrisReplicationSettings& Settings, const EParseDiagnostics Diagnostics)
+	{
+		FMassNetResolvedExclusions Result;
+
+		// Gathering loaded names is only for diagnostics; skip the O(structs) scan when nothing to validate.
+		// Only the property lists need it (their fragment names are authored as strings); ExcludedFragments
+		// is picked by type so it cannot name a non-existent fragment.
+		const bool bHasAnyEntries = Settings.ExcludedProperties.Num() > 0
+			|| Settings.ReplicateOnceProperties.Num() > 0;
+		const bool bLog = Diagnostics == EParseDiagnostics::Log;
+		const TSet<FName> LoadedNames = (bLog && bHasAnyEntries) ? GatherLoadedFragmentNames() : TSet<FName>();
+
+		for (const FInstancedStruct& Entry : Settings.ExcludedFragments)
+		{
+			// Type-picked, so we key off the chosen UScriptStruct's module-qualified PATH name (see
+			// IsFragmentExcluded for why path, not short name). No string normalization needed.
+			if (const UScriptStruct* FragmentType = Entry.GetScriptStruct())
+			{
+				// The editor picker enforces this, but config text and script edits bypass it.
+				if (IsExcludableFragmentType(*FragmentType))
+				{
+					Result.ExcludedFragments.Add(FName(*FragmentType->GetPathName()));
+				}
+				else if (bLog)
+				{
+					UE_LOGF(LogMassIrisReplication, Warning
+						, "[Exclusions] ExcludedFragments entry '%ls' is not a type derived from FMassFragment - ignored."
+						, *FragmentType->GetPathName());
+				}
+			}
+			else if (bLog)
+			{
+				// A blank/unset picker row resolves to no struct. Warn instead of silently dropping it so
+				// the author notices a row they left empty (or one whose type failed to load at config import).
+				UE_LOGF(LogMassIrisReplication, Warning
+					, "[Exclusions] An ExcludedFragments entry is unset (no fragment type chosen) - ignored. "
+						 "Remove the blank row or pick a fragment type.");
+			}
+		}
+
+		for (const FString& Entry : Settings.ExcludedProperties)
+		{
+			FString FragRaw;
+			FName Prop;
+			if (!SplitQualified(Entry, FragRaw, Prop))
+			{
+				if (bLog)
+				{
+					UE_LOGF(LogMassIrisReplication, Warning
+						, "[Exclusions] ExcludedProperties entry '%ls' is malformed (expected 'FragmentType::Property'). Ignored."
+						, *Entry);
+				}
+				continue;
+			}
+			TArray<FName> Keys;
+			FragmentNameCandidates(FragRaw, Keys);
+			if (bLog)
+			{
+				WarnIfNoCandidateLoaded(FragRaw, Keys, LoadedNames, TEXT("ExcludedProperties"));
+			}
+			for (const FName Key : Keys)
+			{
+				Result.ExcludedPropsByFragment.FindOrAdd(Key).Add(Prop);
+			}
+		}
+
+		for (const FString& Entry : Settings.ReplicateOnceProperties)
+		{
+			FString FragRaw;
+			FName Prop;
+			if (!SplitQualified(Entry, FragRaw, Prop))
+			{
+				if (bLog)
+				{
+					UE_LOGF(LogMassIrisReplication, Warning
+						, "[Exclusions] ReplicateOnceProperties entry '%ls' is malformed (expected 'FragmentType::Property'). Ignored."
+						, *Entry);
+				}
+				continue;
+			}
+			TArray<FName> Keys;
+			FragmentNameCandidates(FragRaw, Keys);
+			if (bLog)
+			{
+				WarnIfNoCandidateLoaded(FragRaw, Keys, LoadedNames, TEXT("ReplicateOnceProperties"));
+			}
+			for (const FName Key : Keys)
+			{
+				Result.ReplicateOnceByFragment.FindOrAdd(Key).Add(Prop);
+			}
+		}
+
+		// A property in both lists is reported by ScanFragment, where the fragment and property are real rather
+		// than candidate name keys.
+		return Result;
+	}
+}
+
 FMassNetResolvedExclusions FMassNetReplicationExclusions::Parse(const UMassIrisReplicationSettings& Settings)
 {
 	using namespace UE::MassNetExclusions::Private;
 
-	FMassNetResolvedExclusions Result;
-
-	// Gathering loaded names is only for diagnostics; skip the O(structs) scan when nothing to validate.
-	// Only the property lists need it (their fragment names are authored as strings); ExcludedFragments
-	// is picked by type so it cannot name a non-existent fragment.
-	const bool bHasAnyEntries = Settings.ExcludedProperties.Num() > 0
-		|| Settings.ReplicateOnceProperties.Num() > 0;
-	const TSet<FName> LoadedNames = bHasAnyEntries ? GatherLoadedFragmentNames() : TSet<FName>();
-
-	for (const FInstancedStruct& Entry : Settings.ExcludedFragments)
-	{
-		// Type-picked, so we key off the chosen UScriptStruct's module-qualified PATH name (see
-		// IsFragmentExcluded for why path, not short name). No string normalization needed.
-		if (const UScriptStruct* FragmentType = Entry.GetScriptStruct())
-		{
-			// The editor picker enforces this, but config text and script edits bypass it.
-			if (IsExcludableFragmentType(*FragmentType))
-			{
-				Result.ExcludedFragments.Add(FName(*FragmentType->GetPathName()));
-			}
-			else
-			{
-				UE_LOGF(LogMassIrisReplication, Warning
-					, "[Exclusions] ExcludedFragments entry '%ls' is not a type derived from FMassFragment - ignored."
-					, *FragmentType->GetPathName());
-			}
-		}
-		else
-		{
-			// A blank/unset picker row resolves to no struct. Warn instead of silently dropping it so
-			// the author notices a row they left empty (or one whose type failed to load at config import).
-			UE_LOGF(LogMassIrisReplication, Warning
-				, "[Exclusions] An ExcludedFragments entry is unset (no fragment type chosen) - ignored. "
-					 "Remove the blank row or pick a fragment type.");
-		}
-	}
-
-	for (const FString& Entry : Settings.ExcludedProperties)
-	{
-		FString FragRaw;
-		FName Prop;
-		if (!SplitQualified(Entry, FragRaw, Prop))
-		{
-			UE_LOGF(LogMassIrisReplication, Warning
-				, "[Exclusions] ExcludedProperties entry '%ls' is malformed (expected 'FragmentType::Property'). Ignored."
-				, *Entry);
-			continue;
-		}
-		TArray<FName> Keys;
-		FragmentNameCandidates(FragRaw, Keys);
-		WarnIfNoCandidateLoaded(FragRaw, Keys, LoadedNames, TEXT("ExcludedProperties"));
-		for (const FName Key : Keys)
-		{
-			Result.ExcludedPropsByFragment.FindOrAdd(Key).Add(Prop);
-		}
-	}
-
-	for (const FString& Entry : Settings.ReplicateOnceProperties)
-	{
-		FString FragRaw;
-		FName Prop;
-		if (!SplitQualified(Entry, FragRaw, Prop))
-		{
-			UE_LOGF(LogMassIrisReplication, Warning
-				, "[Exclusions] ReplicateOnceProperties entry '%ls' is malformed (expected 'FragmentType::Property'). Ignored."
-				, *Entry);
-			continue;
-		}
-		TArray<FName> Keys;
-		FragmentNameCandidates(FragRaw, Keys);
-		WarnIfNoCandidateLoaded(FragRaw, Keys, LoadedNames, TEXT("ReplicateOnceProperties"));
-		for (const FName Key : Keys)
-		{
-			Result.ReplicateOnceByFragment.FindOrAdd(Key).Add(Prop);
-		}
-	}
-
-	// A property in both lists is reported by ScanFragment, where the fragment and property are real rather
-	// than candidate name keys.
-	return Result;
+	return ParseSettings(Settings, EParseDiagnostics::Log);
 }
 
 FMassNetResolvedExclusions FMassNetReplicationExclusions::ResolveForFragmentSet(
@@ -373,7 +435,8 @@ const FMassNetReplicationExclusions& FMassNetReplicationExclusions::GetProjectDe
 	// INI and programmatic rules union, so an existing DefaultMass.ini keeps working alongside a plugin's.
 	static const FMassNetReplicationExclusions Cached = []() -> FMassNetReplicationExclusions
 	{
-		FMassNetReplicationExclusions Snapshot(Parse(*GetDefault<UMassIrisReplicationSettings>()));
+		LatchedSettingsExclusions = Parse(*GetDefault<UMassIrisReplicationSettings>());
+		FMassNetReplicationExclusions Snapshot(LatchedSettingsExclusions);
 
 		FMassNetReplicationExclusionRegistry::Get().AppendTo(Snapshot);
 		bProjectDefaultBuilt = true;
@@ -383,6 +446,135 @@ const FMassNetReplicationExclusions& FMassNetReplicationExclusions::GetProjectDe
 
 	return Cached;
 }
+
+bool FMassNetReplicationExclusions::HasSettingsDivergedFromProjectDefault(const UMassIrisReplicationSettings& Settings)
+{
+	using namespace UE::MassNetExclusions::Private;
+
+	return bProjectDefaultBuilt && HasSettingsDivergedFrom(Settings, LatchedSettingsExclusions);
+}
+
+bool FMassNetReplicationExclusions::HasSettingsDivergedFrom(const UMassIrisReplicationSettings& Settings, const FMassNetResolvedExclusions& SettingsExclusions)
+{
+	using namespace UE::MassNetExclusions::Private;
+
+	return !AreResolvedExclusionsEqual(ParseSettings(Settings, EParseDiagnostics::Quiet), SettingsExclusions);
+}
+
+namespace UE::MassNetExclusions::Private
+{
+	static const TCHAR* RuleKindToString(const EMassNetScopedRuleKind Kind)
+	{
+		switch (Kind)
+		{
+		case EMassNetScopedRuleKind::Exclude:
+			return TEXT("Exclude");
+		case EMassNetScopedRuleKind::ReplicateOnce:
+			return TEXT("ReplicateOnce");
+		default:
+			return TEXT("Unknown");
+		}
+	}
+
+	static FString DescribeRule(const FMassNetScopedExclusionEntry& Entry)
+	{
+		TStringBuilder<256> Builder;
+		Builder << RuleKindToString(Entry.Kind) << TEXT(' ') << Entry.TargetPath;
+		if (!Entry.Property.IsNone())
+		{
+			Builder << TEXT("::") << Entry.Property;
+		}
+		if (!Entry.RequiresFragmentPath.IsNone())
+		{
+			Builder << TEXT(" when ") << Entry.RequiresFragmentPath << TEXT(" is present");
+		}
+		Builder << TEXT(" (from ") << Entry.SourceOwner << TEXT(')');
+		return FString(Builder.ToView());
+	}
+
+	static void LogPropertyMap(const TCHAR* Label, const TMap<FName, TSet<FName>>& PropsByFragment)
+	{
+		TArray<FName> Fragments;
+		PropsByFragment.GetKeys(Fragments);
+		Fragments.Sort(FNameLexicalLess());
+
+		UE_LOGF(LogMassIrisReplication, Display, "  %ls (%d fragment key(s)):", Label, Fragments.Num());
+		for (const FName Fragment : Fragments)
+		{
+			TArray<FName> Props = PropsByFragment.FindChecked(Fragment).Array();
+			Props.Sort(FNameLexicalLess());
+			for (const FName Prop : Props)
+			{
+				UE_LOGF(LogMassIrisReplication, Display, "    %ls::%ls", *Fragment.ToString(), *Prop.ToString());
+			}
+		}
+	}
+}
+
+void FMassNetReplicationExclusions::LogProjectDefault()
+{
+	using namespace UE::MassNetExclusions::Private;
+
+	const UMassIrisReplicationSettings& Settings = *GetDefault<UMassIrisReplicationSettings>();
+	const FMassNetReplicationExclusionRegistry& Registry = FMassNetReplicationExclusionRegistry::Get();
+
+	// Building the real snapshot here would close the registration window, so before the latch show only the
+	// settings lists; the programmatic rules that would fold in are listed separately below.
+	FMassNetReplicationExclusions SettingsOnly;
+	if (!bProjectDefaultBuilt)
+	{
+		SettingsOnly = FMassNetReplicationExclusions(ParseSettings(Settings, EParseDiagnostics::Quiet));
+	}
+	const FMassNetReplicationExclusions& Table = bProjectDefaultBuilt ? GetProjectDefaultUnresolved() : SettingsOnly;
+
+	if (bProjectDefaultBuilt)
+	{
+		UE_LOGF(LogMassIrisReplication, Display
+			, "[Exclusions] Project-default replication exclusions: LATCHED. Current settings %ls."
+			, HasSettingsDivergedFromProjectDefault(Settings)
+				? TEXT("DIFFER from the snapshot; restart server and client to apply them")
+				: TEXT("match the snapshot"));
+	}
+	else
+	{
+		UE_LOGF(LogMassIrisReplication, Display
+			, "[Exclusions] Project-default replication exclusions: not latched yet (latches at the first profile "
+				 "build). Showing the settings lists; the programmatic rules below fold in at the latch.");
+	}
+
+	TArray<FName> ExcludedFragments = Table.UnconditionalRules.ExcludedFragments.Array();
+	ExcludedFragments.Sort(FNameLexicalLess());
+	UE_LOGF(LogMassIrisReplication, Display, "  Excluded fragments (%d):", ExcludedFragments.Num());
+	for (const FName FragmentPath : ExcludedFragments)
+	{
+		UE_LOGF(LogMassIrisReplication, Display, "    %ls", *FragmentPath.ToString());
+	}
+
+	// INI entries are keyed under both the prefixed and prefix-less name (see FragmentNameCandidates).
+	LogPropertyMap(TEXT("Excluded properties"), Table.UnconditionalRules.ExcludedPropsByFragment);
+	LogPropertyMap(TEXT("ReplicateOnce properties"), Table.UnconditionalRules.ReplicateOnceByFragment);
+
+	UE_LOGF(LogMassIrisReplication, Display, "  Marker-scoped rules (%d):", Table.ScopedRules.Num());
+	for (const FMassNetScopedExclusionEntry& Entry : Table.ScopedRules)
+	{
+		UE_LOGF(LogMassIrisReplication, Display, "    %ls", *DescribeRule(Entry));
+	}
+
+	const TConstArrayView<FMassNetScopedExclusionEntry> RegisteredRules = Registry.GetRegisteredRules();
+	UE_LOGF(LogMassIrisReplication, Display, "  Programmatic rules registered now (%d)%ls:", RegisteredRules.Num()
+		, bProjectDefaultBuilt ? TEXT(", folded into the tables above; rules unregistered since the latch still apply") : TEXT(", not yet folded in"));
+	for (const FMassNetScopedExclusionEntry& Entry : RegisteredRules)
+	{
+		UE_LOGF(LogMassIrisReplication, Display, "    %ls", *DescribeRule(Entry));
+	}
+}
+
+static FAutoConsoleCommand GMassIrisPrintReplicationExclusionsCommand(
+	TEXT("Mass.Iris.PrintReplicationExclusions"),
+	TEXT("Logs the project-default Mass Iris replication exclusion table (excluded fragments, excluded and ReplicateOnce ")
+	TEXT("properties, marker-scoped and programmatic rules with their owning module), whether it has latched, and whether ")
+	TEXT("the current UMassIrisReplicationSettings lists differ from the latched snapshot. Does not latch the snapshot."),
+	FConsoleCommandDelegate::CreateStatic(&FMassNetReplicationExclusions::LogProjectDefault));
 
 namespace UE::MassNetExclusions::Private
 {

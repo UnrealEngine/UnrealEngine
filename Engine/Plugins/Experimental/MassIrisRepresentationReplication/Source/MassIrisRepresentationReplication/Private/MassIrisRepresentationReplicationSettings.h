@@ -35,4 +35,15 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, config, Category = "Example Serializers")
 	bool bRegisterExampleTransformSerializer = false;
+
+	//~ Begin UObject Interface
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+	virtual void PostReloadConfig(FProperty* PropertyThatWasLoaded) override;
+	//~ End UObject Interface
+
+private:
+	/** The serializer is never swapped live (that changes the SchemaId), so a flag that diverges from it waits on a restart. */
+	void WarnIfRestartRequired() const;
 };

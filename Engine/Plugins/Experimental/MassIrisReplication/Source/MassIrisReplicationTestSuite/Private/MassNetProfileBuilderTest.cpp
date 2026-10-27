@@ -741,6 +741,40 @@ struct FSettings_PythonTypeWithoutBlueprintType : FAITestBase
 IMPLEMENT_AI_INSTANT_TEST(FSettings_PythonTypeWithoutBlueprintType, "System.Mass.IrisReplication.Settings.PythonTypeWithoutBlueprintType");
 #endif // WITH_METADATA
 
+// These compare against hand-built tables: building the process-wide snapshot here would close the
+// registration window for any module or GameFeature that registers rules later in the session.
+
+// Entries that parse to the same table are not a change; an entry that parses to something new is.
+struct FSettings_DivergenceComparesParsedTables : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		UMassIrisReplicationSettings* Settings = NewObject<UMassIrisReplicationSettings>();
+		Settings->ExcludedFragments.Reset();
+		Settings->ExcludedProperties.Reset();
+		Settings->ReplicateOnceProperties.Reset();
+
+		FMassNetResolvedExclusions Expected;
+		AITEST_FALSE("Empty lists are expected to match an empty table"
+			, FMassNetReplicationExclusions::HasSettingsDivergedFrom(*Settings, Expected));
+
+		Settings->ExcludedProperties.Add(TEXT("NoQualifierSeparator"));
+		AITEST_FALSE("A malformed entry is dropped by the parse, so it is not expected to count as a change"
+			, FMassNetReplicationExclusions::HasSettingsDivergedFrom(*Settings, Expected));
+
+		FInstancedStruct RealFragment;
+		RealFragment.InitializeAs(FReplicatedOnceTestFragment_Mixed::StaticStruct());
+		Settings->ExcludedFragments.Add(RealFragment);
+		AITEST_TRUE("A newly excluded fragment is expected to count as a change"
+			, FMassNetReplicationExclusions::HasSettingsDivergedFrom(*Settings, Expected));
+
+		Expected.ExcludedFragments.Add(FName(*FReplicatedOnceTestFragment_Mixed::StaticStruct()->GetPathName()));
+		AITEST_FALSE("A table that already excludes the fragment is expected to match"
+			, FMassNetReplicationExclusions::HasSettingsDivergedFrom(*Settings, Expected));
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FSettings_DivergenceComparesParsedTables, "System.Mass.IrisReplication.Settings.DivergenceComparesParsedTables");
 
 // A property listed in BOTH ExcludedProperties and ReplicateOnceProperties: Parse records both, and
 // exclusion wins at scan time. The diagnostic lives in ScanFragment (see ScanReportsDeadReplicateOnce),

@@ -191,18 +191,44 @@ FName FMassNetExampleTransformSerializer::GetVersionTag() const
 }
 
 static FMassNetExampleTransformSerializer GExampleTransformSerializer;
+static bool bExampleTransformRegistrationRan = false;
+static const IMassNetFragmentSerializer* GExampleTransformRegisteredByThisModule = nullptr;
+
+FMassNetExampleTransformSerializer::ERegistrationState FMassNetExampleTransformSerializer::GetRegistrationState()
+{
+	if (!bExampleTransformRegistrationRan)
+	{
+		return ERegistrationState::NotRun;
+	}
+	return ComputeRegistrationState(FMassNetFragmentSerializerRegistry::Get().Find(FTransformFragment::StaticStruct())
+		, GExampleTransformRegisteredByThisModule);
+}
+
+FMassNetExampleTransformSerializer::ERegistrationState FMassNetExampleTransformSerializer::ComputeRegistrationState(const IMassNetFragmentSerializer* Registered, const IMassNetFragmentSerializer* RegisteredByThisModule)
+{
+	if (Registered == nullptr)
+	{
+		return ERegistrationState::NotRegistered;
+	}
+	if (Registered == RegisteredByThisModule)
+	{
+		return ERegistrationState::Registered;
+	}
+	// Another module's serializer is only an override if ours was there first; if the opt-in was off at
+	// startup, a restart registers ours, though a module registering after it would replace it again.
+	return RegisteredByThisModule != nullptr ? ERegistrationState::Overridden : ERegistrationState::NotRegistered;
+}
 
 void FMassNetExampleTransformSerializer::UnregisterIfActive()
 {
-	// On module unload, drop our pointer from the process-wide registry so it can't dangle. The Find==
-	// guard is not crash-safety (Unregister already no-ops for an absent type) - it ensures we remove
+	// On module unload, drop our pointer from the process-wide registry so it can't dangle. The Registered
+	// check is not crash-safety (Unregister already no-ops for an absent type) - it ensures we remove
 	// only this module's serializer, never one another module registered over us (last writer wins).
 	// Safe as a plain check-then-act because registry mutation is game-thread-only (module lifecycle
 	// and the EndOfEngineInit registration).
-	FMassNetFragmentSerializerRegistry& Registry = FMassNetFragmentSerializerRegistry::Get();
-	if (Registry.Find(FTransformFragment::StaticStruct()) == &GExampleTransformSerializer)
+	if (GetRegistrationState() == ERegistrationState::Registered)
 	{
-		Registry.Unregister(FTransformFragment::StaticStruct());
+		FMassNetFragmentSerializerRegistry::Get().Unregister(FTransformFragment::StaticStruct());
 	}
 }
 
@@ -210,10 +236,12 @@ static FDelayedAutoRegisterHelper GExampleTransformSerializerReg(
 	EDelayedRegisterRunPhase::EndOfEngineInit,
 	[]
 	{
+		bExampleTransformRegistrationRan = true;
 		if (GetDefault<UMassIrisRepresentationReplicationSettings>()->bRegisterExampleTransformSerializer)
 		{
 			FMassNetFragmentSerializerRegistry::Get().Register(
 				FTransformFragment::StaticStruct(), &GExampleTransformSerializer);
+			GExampleTransformRegisteredByThisModule = &GExampleTransformSerializer;
 			UE_LOGF(LogMassIrisReplication, Log,
 				"[ExampleXform] Registered example transform serializer (opt-in ON, process-wide).");
 		}

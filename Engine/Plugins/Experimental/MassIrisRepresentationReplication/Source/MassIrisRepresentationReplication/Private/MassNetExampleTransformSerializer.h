@@ -31,6 +31,27 @@ public:
 	 */
 	static void UnregisterIfActive();
 
+	enum class ERegistrationState : uint8
+	{
+		/** The EndOfEngineInit registration has not read the opt-in setting yet. */
+		NotRun,
+		/** Not registered for FTransformFragment, and nothing replaced a registration of ours. */
+		NotRegistered,
+		/** This serializer is the one registered for FTransformFragment. */
+		Registered,
+		/** This module registered it, and a different serializer has since replaced it (last writer wins). */
+		Overridden,
+	};
+
+	static ERegistrationState GetRegistrationState();
+
+	/**
+	 * The rule behind GetRegistrationState once the registration has run. Registered is what the registry
+	 * holds for FTransformFragment; RegisteredByThisModule is what this module registered (nullptr if the
+	 * opt-in was off).
+	 */
+	static ERegistrationState ComputeRegistrationState(const IMassNetFragmentSerializer* Registered, const IMassNetFragmentSerializer* RegisteredByThisModule);
+
 	static constexpr uint32 SlotSize = 10;          // 6 position + 4 rotation
 
 	/**

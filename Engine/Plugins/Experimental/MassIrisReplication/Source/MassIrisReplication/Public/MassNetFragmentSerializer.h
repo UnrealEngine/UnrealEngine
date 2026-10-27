@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Containers/Map.h"
+#include "Templates/Function.h"
 #include "UObject/NameTypes.h"
 
 #define UE_API MASSIRISREPLICATION_API
@@ -83,6 +84,13 @@ public:
 
 	/** Lookup. Returns nullptr if FragmentType uses the default POD fast path. */
 	UE_API const IMassNetFragmentSerializer* Find(const UScriptStruct* FragmentType) const;
+
+	/**
+	 * Visits every registration, in no particular order. Visitor must not register or unregister.
+	 * Keys and serializers are raw pointers the registry does not keep alive: a registrant that skips Unregister
+	 * when its module unloads leaves dangling entries here.
+	 */
+	UE_API void ForEach(TFunctionRef<void(const UScriptStruct& FragmentType, const IMassNetFragmentSerializer& Serializer)> Visitor) const;
 
 private:
 	TMap<const UScriptStruct*, const IMassNetFragmentSerializer*> Serializers;
