@@ -1509,6 +1509,94 @@ namespace FEntityTest
 						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_GetCenterOfMassPosition, true, TOptional<FVVector3>());
 						TEST_PHYS_TASK(Task, 1.0f);
 					});
+
+				It("SetDynamic_CollidableAndQueryable", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_SetDynamic_CollidableAndQueryable, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 2.0f);
+					});
+
+				It("SetDynamic_CollidableOnly", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_SetDynamic_CollidableOnly, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 2.0f);
+					});
+
+				It("SetDynamic_QueryableOnly", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_SetDynamic_QueryableOnly, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 2.0f);
+					});
+
+				It("SetDynamic_NoCollision", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_SetDynamic_NoCollision, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 2.0f);
+					});
+
+				It("SetDynamic_QueryableOnly_FlagsAfter", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_SetDynamic_QueryableOnly_FlagsAfter, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 2.0f);
+					});
+
+				It("SetDynamic_NoCollision_FlagsAfter", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_SetDynamic_NoCollision_FlagsAfter, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 2.0f);
+					});
+
+				It("Mass_CollidableOnly", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_Mass_CollidableOnly, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 2.0f);
+					});
+
+				It("Mass_QueryableOnly", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_Mass_QueryableOnly, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 2.0f);
+					});
+
+				It("Mass_NoCollision", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_Mass_NoCollision, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 2.0f);
+					});
+
+				It("NoPhysicsBody_UntilDynamic", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_NoPhysicsBody_UntilDynamic, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 1.0f);
+					});
+
+				It("NoPhysicsBody_UntilCollidable", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_NoPhysicsBody_UntilCollidable, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 1.0f);
+					});
 			});
 
 		Describe("has_collision", [this]()

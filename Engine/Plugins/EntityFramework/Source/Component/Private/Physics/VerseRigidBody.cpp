@@ -58,18 +58,23 @@ namespace verse
 
 	constexpr double VerseRigidBodyTransformEqualityTolerance = UE_SMALL_NUMBER;
 
-	// Remove any zero scales from the transform to be valid for physics
+	// Remove any zero scales from the transform to be valid for physics. A physics body with collision disabled
+	// (NoCollision) can also be created, for example for a dynamic mesh part, so its scale is also adjusted, but
+	// without a warning: a zero scale is a valid way to hide a mesh that has no collision.
 	FTransform3d GetValidRigidBodyTransform(UObject* InOwner, ECollisionEnabled::Type InCollisionEnabled, const FTransform3d& InTransform)
 	{
 		const FVector& Scale = InTransform.GetScale3D();
-		if ((InCollisionEnabled != ECollisionEnabled::NoCollision) && (FMath::IsNearlyZero(Scale.X) || FMath::IsNearlyZero(Scale.Y) || FMath::IsNearlyZero(Scale.Z)))
+		if (FMath::IsNearlyZero(Scale.X) || FMath::IsNearlyZero(Scale.Y) || FMath::IsNearlyZero(Scale.Z))
 		{
 			const FVector NewScale = FVector(
 				FMath::IsNearlyZero(Scale.X) ? UE_KINDA_SMALL_NUMBER : Scale.X,
 				FMath::IsNearlyZero(Scale.Y) ? UE_KINDA_SMALL_NUMBER : Scale.Y,
 				FMath::IsNearlyZero(Scale.Z) ? UE_KINDA_SMALL_NUMBER : Scale.Z);
 
-			UE_LOGF(LogPhysics, Warning, "`%ls` scale contains zeroes which is not supported when collision is enabled. Adjusting Scale: %ls -> %ls", *GetNameSafe(InOwner), *Scale.ToString(), *NewScale.ToString());
+			UE_CLOGF(InCollisionEnabled != ECollisionEnabled::NoCollision, LogPhysics, Warning,
+				"`%ls` scale contains zeroes which is not supported when collision is enabled. "
+				"Adjusting Scale: %ls -> %ls",
+				*GetNameSafe(InOwner), *Scale.ToString(), *NewScale.ToString());
 
 			return FTransform3d(InTransform.GetRotation(), InTransform.GetLocation(), NewScale);
 		}
@@ -226,6 +231,10 @@ namespace verse
 	{
 		FBodyInstance& BodyInstance = GetBodyInstance();
 
+		// The shapes define the mass properties of a mesh part, whatever its Collidable and Queryable settings, so that
+		// a part without collision can be simulated with its authored mass
+		BodyInstance.bComputeMassFromAllShapes = true;
+
 		// The initial collision profile comes from the settings in the mesh editor, stored on DefaultInstance
 		if (const UBodySetup* ResolvedBodySetup = BodySetup.Get())
 		{
@@ -256,6 +265,17 @@ namespace verse
 	bool FVerseRigidBody::IsInScene() const
 	{
 		return (PhysicsScene != nullptr);
+	}
+
+	bool FVerseRigidBody::HasPhysicsBody() const
+	{
+		return GetBodyInstance().IsValidBodyInstance();
+	}
+
+	bool FVerseRigidBody::NeedsPhysicsBody() const
+	{
+		// Constraints will also need a physics body when they are supported
+		return IsInScene() && ((GetCollisionEnabled() != ECollisionEnabled::NoCollision) || GetIsDynamic());
 	}
 
 	FVersePhysicsScene* FVerseRigidBody::GetPhysicsScene() const
@@ -349,9 +369,16 @@ namespace verse
 		// body around so it can store updated state, but can be unregistered
 		// and re-registered.
 		
-		// Init or Term the body instance based on whether we should be in the simulation
-		bool bWantBody = IsInScene() && (GetCollisionEnabled() != ECollisionEnabled::NoCollision);
-		bool bHaveBody = GetBodyInstance().IsValidBodyInstance();
+		// The physics body is created when the body first needs physics (see NeedsPhysicsBody). It is then kept while
+		// the body is in the scene, even if it stops needing physics, for two reasons:
+		//	-	it may hold state that the user expects to persist (for example a center of mass or inertia that was
+		//		set directly), and keeping the physics body avoids storing that state again here
+		//	-	a body that was physical once will probably be physical again, so this avoids the cost of creating
+		//		the physics body again
+		// So a mesh part that is never physical, such as a prop without collision, never gets a physics body. A physics
+		// body without collision (NoCollision) takes part in no contacts and no queries.
+		const bool bHaveBody = HasPhysicsBody();
+		const bool bWantBody = IsInScene() && (bHaveBody || NeedsPhysicsBody());
 		if (bWantBody && !bHaveBody)
 		{
 			InitBodyInstance();
@@ -540,6 +567,10 @@ namespace verse
 		FBodyInstance& BodyInstance = GetBodyInstance();
 		BodyInstance.bStartAwake = true;
 		BodyInstance.SetInstanceSimulatePhysics(bInIsDynamic);
+
+		// Making the body dynamic creates its physics body if it has none. The simulate flag is already set, so the
+		// physics body is created as dynamic.
+		UpdateBodyInstance();
 
 		UE_CLOGF(bInIsDynamic && bStrictlyStatic, LogPhysics, Log
 			, "Unexpected request: body can't be simulated if set as strictly static (no mesh parts in the mesh_component; might be due to an obsolete rigid_body_component)."

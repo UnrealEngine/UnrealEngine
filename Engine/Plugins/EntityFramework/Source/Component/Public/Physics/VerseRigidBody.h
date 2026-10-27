@@ -90,6 +90,11 @@ namespace verse
 		// Whether the body is currently active in the simulation
 		UE_API bool IsInScene() const;
 
+		// Whether the physics body (the particle in the physics engine) exists. A body in the scene gets one when it
+		// first needs physics: when it has collision or queries, or becomes dynamic. It then keeps it while it is in
+		// the scene.
+		UE_API bool HasPhysicsBody() const;
+
 		UE_API FVersePhysicsScene* GetPhysicsScene() const;
 
 		// Move the body and reset physics at the new location
@@ -196,6 +201,10 @@ namespace verse
 		void AddToScene(FVersePhysicsScene* InPhysicsScene, const FTransform3d& InTransform);
 		void RemoveFromScene();
 		void UpdateBodyInstance();
+
+		// Whether the body needs a physics body now: it is in the scene, and it has collision or queries, or is dynamic
+		bool NeedsPhysicsBody() const;
+
 		void InitBodyInstance();
 		void TermBodyInstance();
 

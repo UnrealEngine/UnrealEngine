@@ -29,6 +29,9 @@
 // The functions that change motion calculate the change for the whole aggregate body, but they change only the dynamic
 // bodies. They skip kinematic bodies when they apply impulses, forces and torques, and when they set velocities. So
 // kinematic bodies keep their own motion.
+// A mesh part gets a physics body (a particle in the physics engine) only when it first has collision or queries, or
+// becomes dynamic (see FVerseRigidBody::UpdateBodyInstance). Before that, the functions for motion and mass treat the
+// part as having no physics body: getters return NaN and the functions that change motion have no effect.
 // These interface functions convert all values from the standard meta-verse units to a common set
 // of units in the engine, so that velocities, forces and impulses are consistent with positions and transforms.
 
@@ -104,8 +107,9 @@ namespace verse
 
 		using FAssociatedBodies = TArray<FVerseRigidBody*, TInlineAllocator<InlineBodyCount>>;
 
-		// Returns the physics bodies that are associated with Part
-		FAssociatedBodies GetAssociatedBodies(const TObjectPtr<mesh_part>& Part)
+		// Returns all the bodies that are associated with Part, including bodies that have no physics body yet. Use
+		// this for state that is stored on the body instance, such as the dynamic state and the speed limits.
+		FAssociatedBodies GetAssociatedRigidBodies(const TObjectPtr<mesh_part>& Part)
 		{
 			FAssociatedBodies Bodies;
 			for (const FMeshPartPhysicsAssociation::FPerBodyAccessor PerRigidBody :
@@ -123,6 +127,15 @@ namespace verse
 					Bodies.Add(PerRigidBody.RigidBody);
 				}
 			}
+			return Bodies;
+		}
+
+		// Returns the bodies that are associated with Part and have a physics body. Use this for motion and mass, which
+		// need the physics body.
+		FAssociatedBodies GetRigidBodiesWithPhysicsBody(const TObjectPtr<mesh_part>& Part)
+		{
+			FAssociatedBodies Bodies = GetAssociatedRigidBodies(Part);
+			Bodies.RemoveAll([](const FVerseRigidBody* Body) { return !Body->HasPhysicsBody(); });
 			return Bodies;
 		}
 
@@ -276,7 +289,7 @@ namespace verse
 		}
 
 		// The aggregate body is only dynamic if every body is dynamic
-		return AreAllBodiesDynamic(GetAssociatedBodies(Owner));
+		return AreAllBodiesDynamic(GetAssociatedRigidBodies(Owner));
 	}
 
 	void has_dynamics_impl::SetDynamicImpl(bool In)
@@ -370,7 +383,7 @@ namespace verse
 		}
 
 		// Kinematic bodies are skipped. The body instance would ignore an impulse on them, but the check is clearer.
-		const FAssociatedBodies Bodies = GetAssociatedBodies(GetOwner());
+		const FAssociatedBodies Bodies = GetRigidBodiesWithPhysicsBody(GetOwner());
 		if (Bodies.Num() == 1)
 		{
 			if (Bodies[0]->GetIsDynamic())
@@ -423,7 +436,7 @@ namespace verse
 		}
 
 		// Kinematic bodies are skipped. The body instance would ignore an impulse on them, but the check is clearer.
-		const FAssociatedBodies Bodies = GetAssociatedBodies(GetOwner());
+		const FAssociatedBodies Bodies = GetRigidBodiesWithPhysicsBody(GetOwner());
 		if (Bodies.Num() == 1)
 		{
 			if (Bodies[0]->GetIsDynamic())
@@ -460,7 +473,7 @@ namespace verse
 
 	void has_dynamics_impl::GetLinearVelocityImpl(::FVVector3& Out) const
 	{
-		const FAssociatedBodies Bodies = GetAssociatedBodies(GetOwner());
+		const FAssociatedBodies Bodies = GetRigidBodiesWithPhysicsBody(GetOwner());
 
 		// With no bodies, the velocity stays unset. An unset value is used instead of an FVector that contains NaN,
 		// because the NaN diagnostic in FVector reports that as an error.
@@ -505,7 +518,7 @@ namespace verse
 			return;
 		}
 
-		const FAssociatedBodies Bodies = GetAssociatedBodies(GetOwner());
+		const FAssociatedBodies Bodies = GetRigidBodiesWithPhysicsBody(GetOwner());
 		if (Bodies.Num() == 1)
 		{
 			if (Bodies[0]->GetIsDynamic())
@@ -547,7 +560,7 @@ namespace verse
 
 	void has_dynamics_impl::GetAngularVelocityImpl(::FVVector3& Out) const
 	{
-		const FAssociatedBodies Bodies = GetAssociatedBodies(GetOwner());
+		const FAssociatedBodies Bodies = GetRigidBodiesWithPhysicsBody(GetOwner());
 
 		// With no bodies, the angular velocity stays unset. An unset value is used instead of an FVector that contains
 		// NaN, because the NaN diagnostic in FVector reports that as an error.
@@ -587,7 +600,7 @@ namespace verse
 		// The input check above is enough for the single body case.
 		const FVector EngineAngularVelocity = VerseSpatialMath::ToAxisFVector(AngularVelocity);
 
-		const FAssociatedBodies Bodies = GetAssociatedBodies(GetOwner());
+		const FAssociatedBodies Bodies = GetRigidBodiesWithPhysicsBody(GetOwner());
 		if (Bodies.Num() == 1)
 		{
 			if (Bodies[0]->GetIsDynamic())
@@ -645,7 +658,7 @@ namespace verse
 		}
 
 		// Kinematic bodies are skipped. The body instance would ignore a force on them, but the check is clearer.
-		const FAssociatedBodies Bodies = GetAssociatedBodies(GetOwner());
+		const FAssociatedBodies Bodies = GetRigidBodiesWithPhysicsBody(GetOwner());
 		if (Bodies.Num() == 1)
 		{
 			if (Bodies[0]->GetIsDynamic())
@@ -694,7 +707,7 @@ namespace verse
 		}
 
 		// Kinematic bodies are skipped. The body instance would ignore a torque on them, but the check is clearer.
-		const FAssociatedBodies Bodies = GetAssociatedBodies(GetOwner());
+		const FAssociatedBodies Bodies = GetRigidBodiesWithPhysicsBody(GetOwner());
 		if (Bodies.Num() == 1)
 		{
 			if (Bodies[0]->GetIsDynamic())
@@ -757,7 +770,7 @@ namespace verse
 		const FVector EnginePosition = VerseSpatialMath::ToFVector(Position);
 
 		// Kinematic bodies are skipped. The body instance would ignore an impulse on them, but the check is clearer.
-		const FAssociatedBodies Bodies = GetAssociatedBodies(GetOwner());
+		const FAssociatedBodies Bodies = GetRigidBodiesWithPhysicsBody(GetOwner());
 		if (Bodies.Num() == 1)
 		{
 			if (Bodies[0]->GetIsDynamic())
@@ -815,7 +828,7 @@ namespace verse
 		const FVector EnginePosition = VerseSpatialMath::ToFVector(Position);
 
 		// Kinematic bodies are skipped. The body instance would ignore a force on them, but the check is clearer.
-		const FAssociatedBodies Bodies = GetAssociatedBodies(GetOwner());
+		const FAssociatedBodies Bodies = GetRigidBodiesWithPhysicsBody(GetOwner());
 		if (Bodies.Num() == 1)
 		{
 			if (Bodies[0]->GetIsDynamic())
@@ -864,7 +877,7 @@ namespace verse
 		}
 		const FVector EnginePosition = VerseSpatialMath::ToFVector(Position);
 
-		const FAssociatedBodies Bodies = GetAssociatedBodies(GetOwner());
+		const FAssociatedBodies Bodies = GetRigidBodiesWithPhysicsBody(GetOwner());
 
 		// With no bodies, the velocity stays unset. An unset value is used instead of an FVector that contains NaN,
 		// because the NaN diagnostic in FVector reports that as an error.
@@ -895,7 +908,7 @@ namespace verse
 
 	double has_dynamics_impl::GetMassImpl() const
 	{
-		const FAssociatedBodies Bodies = GetAssociatedBodies(GetOwner());
+		const FAssociatedBodies Bodies = GetRigidBodiesWithPhysicsBody(GetOwner());
 		if (Bodies.IsEmpty())
 		{
 			return GetterFailureValue;
@@ -916,7 +929,7 @@ namespace verse
 
 	double has_dynamics_impl::GetMaxLinearVelocityImpl() const
 	{
-		const FAssociatedBodies Bodies = GetAssociatedBodies(GetOwner());
+		const FAssociatedBodies Bodies = GetAssociatedRigidBodies(GetOwner());
 		if (Bodies.IsEmpty())
 		{
 			return GetterFailureValue;
@@ -942,7 +955,7 @@ namespace verse
 		}
 
 		// The limit is set on kinematic bodies too, so that it is in place if they become dynamic
-		for (FVerseRigidBody* Body : GetAssociatedBodies(GetOwner()))
+		for (FVerseRigidBody* Body : GetAssociatedRigidBodies(GetOwner()))
 		{
 			Body->GetBodyInstance().SetMaxLinearVelocity(EngineLimit);
 		}
@@ -950,7 +963,7 @@ namespace verse
 
 	double has_dynamics_impl::GetMaxAngularVelocityImpl() const
 	{
-		const FAssociatedBodies Bodies = GetAssociatedBodies(GetOwner());
+		const FAssociatedBodies Bodies = GetAssociatedRigidBodies(GetOwner());
 		if (Bodies.IsEmpty())
 		{
 			return GetterFailureValue;
@@ -970,14 +983,14 @@ namespace verse
 	{
 		// Radians per second in both Verse and the engine
 		float EngineLimit = 0.0f;
-		if (!ConvertSpeedLimit(GetOwner(), TEXT("SetMaxAngularVelocity"), TEXT("MaxAngularVelocity"), MaxAngularVelocity,
-			1.0, EngineLimit))
+		if (!ConvertSpeedLimit(GetOwner(), TEXT("SetMaxAngularVelocity"), TEXT("MaxAngularVelocity"),
+			MaxAngularVelocity, 1.0, EngineLimit))
 		{
 			return;
 		}
 
 		// The limit is set on kinematic bodies too, so that it is in place if they become dynamic
-		for (FVerseRigidBody* Body : GetAssociatedBodies(GetOwner()))
+		for (FVerseRigidBody* Body : GetAssociatedRigidBodies(GetOwner()))
 		{
 			Body->GetBodyInstance().SetMaxAngularVelocityInRadians(EngineLimit, false);
 		}
@@ -985,7 +998,7 @@ namespace verse
 
 	void has_dynamics_impl::GetCenterOfMassPositionImpl(::FVVector3& Out) const
 	{
-		const FAssociatedBodies Bodies = GetAssociatedBodies(GetOwner());
+		const FAssociatedBodies Bodies = GetRigidBodiesWithPhysicsBody(GetOwner());
 
 		// With no bodies, the position stays unset. An unset value is used instead of an FVector that contains NaN,
 		// because the NaN diagnostic in FVector reports that as an error.

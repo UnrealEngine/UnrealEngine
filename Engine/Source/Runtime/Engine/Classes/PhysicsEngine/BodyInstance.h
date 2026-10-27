@@ -505,6 +505,15 @@ public:
 	/* By default, an owning skel mesh component will override the body's collision filter. This will disable that behavior. */
 	uint8 bHACK_DisableSkelComponentFilterOverriding : 1;
 
+	/**
+	 * If true, the mass properties are calculated for any body with shapes, whatever their collision settings. By
+	 * default they are calculated only if the body has a shape with simulation collision, so a body with QueryOnly
+	 * collision or no collision gets no calculated mass properties. If true, a QueryOnly body also gets its dynamic
+	 * properties (mass, damping and max angular velocity) when it is created, so that it can be simulated.
+	 * Set this before the body is created. It is not serialized.
+	 */
+	uint8 bComputeMassFromAllShapes : 1;
+
 protected:
 
 	/** Whether this body instance has its own custom MaxDepenetrationVelocity*/

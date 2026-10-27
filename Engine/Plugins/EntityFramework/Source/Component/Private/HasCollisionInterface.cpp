@@ -199,6 +199,13 @@ namespace verse
 					continue;
 				}
 
+				// A body with collision disabled still exists so that it can be simulated, but its shapes take part in
+				// no queries
+				if (Body->GetCollisionEnabled() == ECollisionEnabled::NoCollision)
+				{
+					continue;
+				}
+
 				// Get the physics object(s) for this body... really there's just one. the api limits you to plural.
 				TArray<Chaos::FPhysicsObject*> PhysicsObjects = Body->GetAllPhysicsObjects();
 

@@ -60,6 +60,14 @@ TestPhysicsHook<epic_internal> := module:
     # UE-400981: tolerance for a speed that the physics simulation has reduced to a limit.
     MaxVelocityTolerance:float = 0.01
 
+    # UE-393168: a sphere that falls freely for SetDynamicFallSeconds falls about 120 cm under default gravity. The
+    # tests require at least SetDynamicMinFallDistance (in centimeters), so that a sphere that does not move fails.
+    SetDynamicFallSeconds:float = 0.5
+    SetDynamicMinFallDistance:float = 50.0
+
+    # UE-393168: relative tolerance when comparing the masses of two identical spheres
+    MassRelativeTolerance:float = 0.001
+
     @available{MinUploadedAtFNVersion := 4100}
     physics_test<epic_internal><native> := enum<open>:
         Test_SetDynamic
@@ -123,6 +131,17 @@ TestPhysicsHook<epic_internal> := module:
         Test_MaxAngularVelocityLimit
         Test_MaxVelocity_Rejected
         Test_GetCenterOfMassPosition
+        Test_SetDynamic_CollidableAndQueryable
+        Test_SetDynamic_CollidableOnly
+        Test_SetDynamic_QueryableOnly
+        Test_SetDynamic_NoCollision
+        Test_SetDynamic_QueryableOnly_FlagsAfter
+        Test_SetDynamic_NoCollision_FlagsAfter
+        Test_Mass_CollidableOnly
+        Test_Mass_QueryableOnly
+        Test_Mass_NoCollision
+        Test_NoPhysicsBody_UntilDynamic
+        Test_NoPhysicsBody_UntilCollidable
 
     # These names key the CVD recording, so they have to stay stable and match the spelling the automation spec uses.
     @available{MinUploadedAtFNVersion := 4100}
@@ -186,6 +205,17 @@ TestPhysicsHook<epic_internal> := module:
             physics_test.Test_MaxAngularVelocityLimit => "Test_MaxAngularVelocityLimit"
             physics_test.Test_MaxVelocity_Rejected => "Test_MaxVelocity_Rejected"
             physics_test.Test_GetCenterOfMassPosition => "Test_GetCenterOfMassPosition"
+            physics_test.Test_SetDynamic_CollidableAndQueryable => "Test_SetDynamic_CollidableAndQueryable"
+            physics_test.Test_SetDynamic_CollidableOnly => "Test_SetDynamic_CollidableOnly"
+            physics_test.Test_SetDynamic_QueryableOnly => "Test_SetDynamic_QueryableOnly"
+            physics_test.Test_SetDynamic_NoCollision => "Test_SetDynamic_NoCollision"
+            physics_test.Test_SetDynamic_QueryableOnly_FlagsAfter => "Test_SetDynamic_QueryableOnly_FlagsAfter"
+            physics_test.Test_SetDynamic_NoCollision_FlagsAfter => "Test_SetDynamic_NoCollision_FlagsAfter"
+            physics_test.Test_Mass_CollidableOnly => "Test_Mass_CollidableOnly"
+            physics_test.Test_Mass_QueryableOnly => "Test_Mass_QueryableOnly"
+            physics_test.Test_Mass_NoCollision => "Test_Mass_NoCollision"
+            physics_test.Test_NoPhysicsBody_UntilDynamic => "Test_NoPhysicsBody_UntilDynamic"
+            physics_test.Test_NoPhysicsBody_UntilCollidable => "Test_NoPhysicsBody_UntilCollidable"
         if:
             String := Mapping[In]
         then:
@@ -678,6 +708,28 @@ TestPhysicsHook<epic_internal> := module:
                     set Result = Test_MaxVelocity_Rejected()
                 physics_test.Test_GetCenterOfMassPosition =>
                     set Result = Test_GetCenterOfMassPosition()
+                physics_test.Test_SetDynamic_CollidableAndQueryable =>
+                    set Result = Test_SetDynamic_CollidableAndQueryable()
+                physics_test.Test_SetDynamic_CollidableOnly =>
+                    set Result = Test_SetDynamic_CollidableOnly()
+                physics_test.Test_SetDynamic_QueryableOnly =>
+                    set Result = Test_SetDynamic_QueryableOnly()
+                physics_test.Test_SetDynamic_NoCollision =>
+                    set Result = Test_SetDynamic_NoCollision()
+                physics_test.Test_SetDynamic_QueryableOnly_FlagsAfter =>
+                    set Result = Test_SetDynamic_QueryableOnly_FlagsAfter()
+                physics_test.Test_SetDynamic_NoCollision_FlagsAfter =>
+                    set Result = Test_SetDynamic_NoCollision_FlagsAfter()
+                physics_test.Test_Mass_CollidableOnly =>
+                    set Result = Test_Mass_CollidableOnly()
+                physics_test.Test_Mass_QueryableOnly =>
+                    set Result = Test_Mass_QueryableOnly()
+                physics_test.Test_Mass_NoCollision =>
+                    set Result = Test_Mass_NoCollision()
+                physics_test.Test_NoPhysicsBody_UntilDynamic =>
+                    set Result = Test_NoPhysicsBody_UntilDynamic()
+                physics_test.Test_NoPhysicsBody_UntilCollidable =>
+                    set Result = Test_NoPhysicsBody_UntilCollidable()
                 _ =>
                     Print("physics_test wasn't added to RunTest. Cannot be tested in real time.")
 
@@ -992,6 +1044,20 @@ TestPhysicsHook<epic_internal> := module:
             SphereMesh := Init_Sphere(Sim, vector3{Left:=LeftOffset,Up:=150.0,Forward:=0.0} + LocationOffset)
             SphereMesh.Body.SetDynamic(true)
             SphereMesh.Body.SetGravityEnabled(false)
+            return SphereMesh
+
+        # UE-393168: spawns a sphere with Collidable and Queryable set on its mesh_component before the sphere enters
+        # the simulation, so that its physics body is created with those settings
+        @experimental
+        Init_SphereWithCollisionFlags<epic_internal>(Sim:entity, Translation:vector3, Collidable:logic, Queryable:logic):test_physics_sphere_mesh_component =
+            SphereEntity:entity = entity{}
+            SphereEntity.SetLocalTransform(transform{Translation := Translation})
+            SphereMesh:test_physics_sphere_mesh_component = test_physics_sphere_mesh_component{Entity := SphereEntity}
+            set SphereMesh.Collidable = Collidable
+            set SphereMesh.Queryable = Queryable
+            SphereEntity.AddComponents(array{SphereMesh})
+            Sim.AddEntities(array{SphereEntity})
+            set TestEntities += array{SphereEntity}
             return SphereMesh
 
         # UE-397945: SetLinearVelocity must ignore a NaN or Inf input and keep the last valid velocity.
@@ -1612,6 +1678,169 @@ TestPhysicsHook<epic_internal> := module:
                 Expected:vector3 = SphereMesh.Entity.GetGlobalTransform().Translation
                 Result:vector3 = SphereMesh.Body.GetCenterOfMassPosition()
                 if (not IsFiniteAndAlmostEqual[Result, Expected, PositionTolerance]) then return Fail("GetCenterOfMassPosition returned {Result}. Expected {Expected}")
+
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # UE-393168: spawns a sphere with gravity, sets Collidable and Queryable on its mesh_component before or after
+        # SetDynamic(true), and checks that the sphere is dynamic and falls. A dynamic body must simulate even if it
+        # collides with nothing. The sphere starts high enough that it cannot reach the ground in the test time.
+        @experimental
+        CheckSetDynamicWithCollisionFlags<epic_internal>(Collidable:logic, Queryable:logic, SetFlagsFirst:logic)<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                SphereMesh := Init_Sphere(Sim, vector3{Left:=0.0,Up:=DynamicSphereDropUp,Forward:=0.0} + LocationOffset)
+                # Run
+                if (SetFlagsFirst?):
+                    set SphereMesh.Collidable = Collidable
+                    set SphereMesh.Queryable = Queryable
+                SphereMesh.Body.SetDynamic(true)
+                if (not SetFlagsFirst?):
+                    set SphereMesh.Collidable = Collidable
+                    set SphereMesh.Queryable = Queryable
+                if (not SphereMesh.Body.GetDynamic()?) then return Fail("GetDynamic returned false after SetDynamic(true)")
+
+                StartUp:float = SphereMesh.Entity.GetGlobalTransform().Translation.Up
+                Sleep(SetDynamicFallSeconds)
+                EndUp:float = SphereMesh.Entity.GetGlobalTransform().Translation.Up
+                # The velocity and mass are in the failure message, to help find the cause
+                Velocity:vector3 = SphereMesh.Body.GetLinearVelocity()
+                Mass:float = SphereMesh.Body.GetMass()
+                if (StartUp - EndUp < SetDynamicMinFallDistance) then return Fail("The sphere did not fall. Up changed from {StartUp} to {EndUp}. Velocity {Velocity}, mass {Mass}")
+
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # UE-393168: SetDynamic with Collidable=true and Queryable=true, set before SetDynamic
+        @experimental
+        Test_SetDynamic_CollidableAndQueryable<epic_internal>()<suspends>:test_physics_result =
+            return CheckSetDynamicWithCollisionFlags(true, true, true)
+
+        # UE-393168: SetDynamic with Collidable=true and Queryable=false, set before SetDynamic
+        @experimental
+        Test_SetDynamic_CollidableOnly<epic_internal>()<suspends>:test_physics_result =
+            return CheckSetDynamicWithCollisionFlags(true, false, true)
+
+        # UE-393168: SetDynamic with Collidable=false and Queryable=true, set before SetDynamic
+        @experimental
+        Test_SetDynamic_QueryableOnly<epic_internal>()<suspends>:test_physics_result =
+            return CheckSetDynamicWithCollisionFlags(false, true, true)
+
+        # UE-393168: SetDynamic with Collidable=false and Queryable=false, set before SetDynamic
+        @experimental
+        Test_SetDynamic_NoCollision<epic_internal>()<suspends>:test_physics_result =
+            return CheckSetDynamicWithCollisionFlags(false, false, true)
+
+        # UE-393168: SetDynamic with Collidable=false and Queryable=true, set after SetDynamic
+        @experimental
+        Test_SetDynamic_QueryableOnly_FlagsAfter<epic_internal>()<suspends>:test_physics_result =
+            return CheckSetDynamicWithCollisionFlags(false, true, false)
+
+        # UE-393168: SetDynamic with Collidable=false and Queryable=false, set after SetDynamic
+        @experimental
+        Test_SetDynamic_NoCollision_FlagsAfter<epic_internal>()<suspends>:test_physics_result =
+            return CheckSetDynamicWithCollisionFlags(false, false, false)
+
+        # UE-393168: a sphere created with the given Collidable and Queryable must have the same mass as a sphere with
+        # collision, and the same impulse must give it the same change in velocity. The shapes define the mass, whatever
+        # their collision settings.
+        @experimental
+        CheckMassWithCollisionFlags<epic_internal>(Collidable:logic, Queryable:logic)<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                ReferenceSphere := Init_DynamicSphereWithoutGravity(Sim)
+                TestSphere := Init_SphereWithCollisionFlags(Sim, vector3{Left:=2.0 * DynamicSphereRowPitch,Up:=150.0,Forward:=0.0} + LocationOffset, Collidable, Queryable)
+                TestSphere.Body.SetDynamic(true)
+                TestSphere.Body.SetGravityEnabled(false)
+                Impulse:vector3 = vector3{Left:=0.0,Up:=100.0,Forward:=0.0}
+                # Run
+                ReferenceMass:float = ReferenceSphere.Body.GetMass()
+                TestMass:float = TestSphere.Body.GetMass()
+                if (not (ReferenceMass.IsFinite[] and ReferenceMass > 0.0)) then return Fail("The reference sphere has mass {ReferenceMass}")
+                if (not (TestMass.IsFinite[] and Abs(TestMass - ReferenceMass) <= MassRelativeTolerance * ReferenceMass)) then return Fail("The mass is {TestMass}. Expected {ReferenceMass}, the mass of the same sphere with collision")
+
+                ReferenceSphere.Body.ApplyLinearImpulse(Impulse)
+                TestSphere.Body.ApplyLinearImpulse(Impulse)
+                Sleep(NonFiniteApplyWaitSeconds)
+                ReferenceVelocity:vector3 = ReferenceSphere.Body.GetLinearVelocity()
+                TestVelocity:vector3 = TestSphere.Body.GetLinearVelocity()
+                if (not IsFiniteAndAlmostEqual[TestVelocity, ReferenceVelocity, AtPositionVelocityTolerance]) then return Fail("An impulse gave the velocity {TestVelocity}. Expected {ReferenceVelocity}, the velocity of the same sphere with collision")
+
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # UE-393168: the mass of a sphere created with Collidable=true and Queryable=false
+        @experimental
+        Test_Mass_CollidableOnly<epic_internal>()<suspends>:test_physics_result =
+            return CheckMassWithCollisionFlags(true, false)
+
+        # UE-393168: the mass of a sphere created with Collidable=false and Queryable=true
+        @experimental
+        Test_Mass_QueryableOnly<epic_internal>()<suspends>:test_physics_result =
+            return CheckMassWithCollisionFlags(false, true)
+
+        # UE-393168: the mass of a sphere created with Collidable=false and Queryable=false
+        @experimental
+        Test_Mass_NoCollision<epic_internal>()<suspends>:test_physics_result =
+            return CheckMassWithCollisionFlags(false, false)
+
+        # UE-393168: a mesh part without collision that has never been dynamic has no physics body, so GetMass and
+        # GetLinearVelocity return NaN. SetDynamic(true) creates the physics body, and SetDynamic(false) keeps it.
+        # This tests the current behavior. A future version may return the mass before the mesh part is physical, and
+        # this test must then change.
+        @experimental
+        Test_NoPhysicsBody_UntilDynamic<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                SphereMesh := Init_SphereWithCollisionFlags(Sim, vector3{Left:=0.0,Up:=150.0,Forward:=0.0} + LocationOffset, false, false)
+                # Run
+                NoBodyMass:float = SphereMesh.Body.GetMass()
+                if (NoBodyMass.IsFinite[]) then return Fail("GetMass returned {NoBodyMass} before the mesh part was physical. Expected NaN")
+                NoBodyVelocity:vector3 = SphereMesh.Body.GetLinearVelocity()
+                if (NoBodyVelocity.Left.IsFinite[] or NoBodyVelocity.Up.IsFinite[] or NoBodyVelocity.Forward.IsFinite[]) then return Fail("GetLinearVelocity returned {NoBodyVelocity} before the mesh part was physical. Expected NaN in all components")
+                if (SphereMesh.Body.GetDynamic()?) then return Fail("GetDynamic returned true before SetDynamic(true)")
+
+                SphereMesh.Body.SetDynamic(true)
+                SphereMesh.Body.SetGravityEnabled(false)
+                DynamicMass:float = SphereMesh.Body.GetMass()
+                if (not (DynamicMass.IsFinite[] and DynamicMass > 0.0)) then return Fail("GetMass returned {DynamicMass} after SetDynamic(true). Expected a finite value greater than zero")
+
+                # The physics body is kept when the mesh part stops being dynamic
+                SphereMesh.Body.SetDynamic(false)
+                KinematicMass:float = SphereMesh.Body.GetMass()
+                if (not (KinematicMass.IsFinite[] and Abs(KinematicMass - DynamicMass) <= MassRelativeTolerance * DynamicMass)) then return Fail("GetMass returned {KinematicMass} after SetDynamic(false). Expected {DynamicMass}, because the physics body is kept")
+
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # UE-393168: a mesh part without collision has no physics body until collision is turned on. The physics body
+        # is then kept when collision is turned off again. This tests the current behavior. A future version may return
+        # the mass before the mesh part is physical, and this test must then change.
+        @experimental
+        Test_NoPhysicsBody_UntilCollidable<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                SphereMesh := Init_SphereWithCollisionFlags(Sim, vector3{Left:=0.0,Up:=150.0,Forward:=0.0} + LocationOffset, false, false)
+                # Run
+                NoBodyMass:float = SphereMesh.Body.GetMass()
+                if (NoBodyMass.IsFinite[]) then return Fail("GetMass returned {NoBodyMass} before collision was turned on. Expected NaN")
+
+                set SphereMesh.Collidable = true
+                CollidableMass:float = SphereMesh.Body.GetMass()
+                if (not (CollidableMass.IsFinite[] and CollidableMass > 0.0)) then return Fail("GetMass returned {CollidableMass} after collision was turned on. Expected a finite value greater than zero")
+
+                # The physics body is kept when collision is turned off again
+                set SphereMesh.Collidable = false
+                NoCollisionMass:float = SphereMesh.Body.GetMass()
+                if (not (NoCollisionMass.IsFinite[] and Abs(NoCollisionMass - CollidableMass) <= MassRelativeTolerance * CollidableMass)) then return Fail("GetMass returned {NoCollisionMass} after collision was turned off. Expected {CollidableMass}, because the physics body is kept")
 
                 return Succeed()
             return Fail("Failed to find simulation entity")

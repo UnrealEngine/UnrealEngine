@@ -442,6 +442,13 @@ namespace verse
 			return;
 		}
 
+		// A body with collision disabled still exists so that it can be simulated, but its shapes take part in no
+		// queries
+		if (InRigidBody->GetCollisionEnabled() == ECollisionEnabled::NoCollision)
+		{
+			return;
+		}
+
 		// Flush pending scene-graph transform pushes so the query sees moves made earlier this frame
 		UWorldExecutionSubsystem::FlushPhysicsTransforms(World);
 
@@ -577,6 +584,13 @@ namespace verse
 		const FSweepHitFunctorRef& InOutHitCollector)
 	{
 		if ((World == nullptr) || (InRigidBody == nullptr) || (InRigidBody->GetOwner() == nullptr))
+		{
+			return;
+		}
+
+		// A body with collision disabled still exists so that it can be simulated, but its shapes take part in no
+		// queries
+		if (InRigidBody->GetCollisionEnabled() == ECollisionEnabled::NoCollision)
 		{
 			return;
 		}

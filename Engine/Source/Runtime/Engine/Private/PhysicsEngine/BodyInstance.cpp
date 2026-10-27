@@ -386,6 +386,7 @@ FBodyInstance::FBodyInstance()
 	, bLockZRotation(false)
 	, bOverrideMaxAngularVelocity(false)
 	, bOverrideMaxLinearVelocity(false)
+	, bComputeMassFromAllShapes(false)
 	, bOverrideMaxDepenetrationVelocity(false)
 	, bOverrideWalkableSlopeOnInstance(false)
 	, bOverrideIterationCounts(false)
@@ -3419,7 +3420,12 @@ void FBodyInstance::UpdateMassProperties()
 		{
 			check(FPhysicsInterface::IsValid(Actor));
 
-			if (GetNumSimShapes_AssumesLocked(Actor) > 0)
+			// By default, mass properties are calculated only if the body has a shape with simulation collision. With
+			// bComputeMassFromAllShapes, they are calculated for any body with shapes, whatever their collision
+			// settings.
+			const int32 NumMassShapes = bComputeMassFromAllShapes
+				? FPhysicsInterface::GetNumShapes(Actor) : GetNumSimShapes_AssumesLocked(Actor);
+			if (NumMassShapes > 0)
 			{
 				const int32 NumShapes = FPhysicsInterface::GetNumShapes(Actor);
 
@@ -3520,7 +3526,11 @@ void FBodyInstance::UpdateMassProperties()
 				// Only set mass properties if inertia tensor is valid. TODO Remove this once we track down cause of empty tensors.
 				// (This can happen if all shapes have bContributeToMass set to false which gives an empty Shapes array. There may be other ways).
 				const float InertiaTensorTrace = (TotalMassProperties.InertiaTensor.M[0][0] + TotalMassProperties.InertiaTensor.M[1][1] + TotalMassProperties.InertiaTensor.M[2][2]) / 3;
-				if (CHAOS_ENSURE(InertiaTensorTrace > UE_SMALL_NUMBER))
+				// With bComputeMassFromAllShapes, a degenerate inertia is expected for a body that has no collision and
+				// a zero scale (a valid way to hide it), so it does not raise an ensure. The mass properties are then
+				// not set.
+				const bool bValidInertia = InertiaTensorTrace > UE_SMALL_NUMBER;
+				if (bComputeMassFromAllShapes ? bValidInertia : CHAOS_ENSURE(bValidInertia))
 				{
 					const FVector MassSpaceInertiaTensor(TotalMassProperties.InertiaTensor.M[0][0], TotalMassProperties.InertiaTensor.M[1][1], TotalMassProperties.InertiaTensor.M[2][2]);
 					FPhysicsInterface::SetMassSpaceInertiaTensor_AssumesLocked(Actor, MassSpaceInertiaTensor);
@@ -4728,7 +4738,8 @@ void FBodyInstance::InitDynamicProperties_AssumesLocked()
 
 	//QueryOnly bodies cannot become simulated at runtime. To do this they must change their CollisionEnabled which recreates the physics state
 	//So early out to save a lot of useless work
-	if (GetCollisionEnabled() == ECollisionEnabled::QueryOnly)
+	// With bComputeMassFromAllShapes, a QueryOnly body can be simulated, so it needs its dynamic properties
+	if ((GetCollisionEnabled() == ECollisionEnabled::QueryOnly) && !bComputeMassFromAllShapes)
 	{
 		return;
 	}
