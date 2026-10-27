@@ -365,6 +365,147 @@ namespace UE::Signals::Tests
 				AddErrorIfFalse(InvalidationCount == 1, TEXT("Unsubscribed targets should no longer be notified when the effect is invalidated."));
 			});
 
+		It("Effect does not track signals read in an untrack scope", [this]
+			{
+				TWritableSignal<int32>::FPtr Before = Writable(1);
+				TWritableSignal<int32>::FPtr Untracked = Writable(2);
+				TWritableSignal<int32>::FPtr After = Writable(3);
+
+				int32 ObservedSum = 0;
+
+				FEffect::FPtr Effect = EffectLambda([&Before, &Untracked, &After, &ObservedSum]
+					{
+						ObservedSum = Before->Get();
+						{
+							FUntrackScope Untrack;
+							ObservedSum += Untracked->Get();
+						}
+						ObservedSum += After->Get();
+					});
+
+				Effect->Compute();
+				AddErrorIfFalse(ObservedSum == 6, TEXT("Signals read in an untrack scope should still return their current value."));
+
+				Untracked->Set(20);
+				AddErrorIfFalse(!Effect->IsDirty(), TEXT("Changing a signal read in an untrack scope should not invalidate the effect."));
+
+				Before->Set(10);
+				AddErrorIfFalse(Effect->IsDirty(), TEXT("Signals read before an untrack scope should still be tracked."));
+
+				Effect->Compute();
+				AddErrorIfFalse(ObservedSum == 33, TEXT("Recomputing the effect should observe the latest value of the untracked signal."));
+
+				After->Set(30);
+				AddErrorIfFalse(Effect->IsDirty(), TEXT("Signals read after an untrack scope ends should be tracked again."));
+			});
+
+		It("ComputedSignal does not track signals read in an untrack scope", [this]
+			{
+				TWritableSignal<int32>::FPtr Tracked = Writable(1);
+				TWritableSignal<int32>::FPtr Untracked = Writable(2);
+
+				int32 ComputeCount = 0;
+
+				TComputedSignal<int32>::FPtr ComputedSignal = ComputedLambda([&Untracked, &ComputeCount]
+					{
+						++ComputeCount;
+						FUntrackScope Untrack;
+						return Untracked->Get();
+					});
+
+				TComputedSignal<int32>::FPtr Sum = ComputedLambda([&Tracked, &Untracked]
+					{
+						const int32 UntrackedValue = [&Untracked]
+						{
+							FUntrackScope Untrack;
+							return Untracked->Get();
+						}();
+						return Tracked->Get() + UntrackedValue;
+					});
+
+				AddErrorIfFalse(ComputedSignal->Get() == 2, TEXT("A computed signal should return the value read in an untrack scope."));
+				AddErrorIfFalse(Sum->Get() == 3, TEXT("A computed signal should combine tracked and untracked values."));
+
+				Untracked->Set(20);
+				AddErrorIfFalse(ComputedSignal->Get() == 2, TEXT("Changing a signal read in an untrack scope should not recompute the computed signal."));
+				AddErrorIfFalse(ComputeCount == 1, TEXT("The computed signal should not have been recomputed."));
+				AddErrorIfFalse(Sum->Get() == 3, TEXT("Changing only an untracked signal should leave the cached value in place."));
+
+				Tracked->Set(10);
+				AddErrorIfFalse(Sum->Get() == 30, TEXT("Changing a tracked signal should recompute and observe the latest untracked value."));
+			});
+
+		It("ComputedSignal read in an untrack scope still tracks its own dependencies", [this]
+			{
+				TWritableSignal<int32>::FPtr Inner = Writable(1);
+
+				TComputedSignal<int32>::FPtr InnerComputed = ComputedLambda([&Inner]
+					{
+						return Inner->Get() * 2;
+					});
+
+				int32 ObservedValue = 0;
+
+				FEffect::FPtr Effect = EffectLambda([&InnerComputed, &ObservedValue]
+					{
+						FUntrackScope Untrack;
+						ObservedValue = InnerComputed->Get();
+					});
+
+				Effect->Compute();
+				AddErrorIfFalse(ObservedValue == 2, TEXT("The effect should observe the computed value."));
+
+				Inner->Set(5);
+				AddErrorIfFalse(!Effect->IsDirty(), TEXT("A computed signal read in an untrack scope should not become a dependency of the effect."));
+				AddErrorIfFalse(InnerComputed->Get() == 10, TEXT("A computed signal first evaluated in an untrack scope should still track its own dependencies."));
+
+				Inner->Set(7);
+				AddErrorIfFalse(InnerComputed->Get() == 14, TEXT("The computed signal should keep tracking its dependencies after being read outside the untrack scope."));
+			});
+
+		It("Untrack scopes can be nested", [this]
+			{
+				TWritableSignal<int32>::FPtr Outer = Writable(1);
+				TWritableSignal<int32>::FPtr Nested = Writable(2);
+				TWritableSignal<int32>::FPtr Between = Writable(3);
+
+				FEffect::FPtr Effect = EffectLambda([&Outer, &Nested, &Between]
+					{
+						FUntrackScope OuterUntrack;
+						Outer->Get();
+						{
+							FUntrackScope NestedUntrack;
+							Nested->Get();
+						}
+						Between->Get();
+					});
+
+				Effect->Compute();
+
+				Outer->Set(10);
+				Nested->Set(20);
+				Between->Set(30);
+				AddErrorIfFalse(!Effect->IsDirty(), TEXT("Ending a nested untrack scope should not resume tracking while an outer untrack scope is alive."));
+			});
+
+		It("Untrack scope outside of any computation has no effect", [this]
+			{
+				TWritableSignal<int32>::FPtr Signal = Writable(1);
+				{
+					FUntrackScope Untrack;
+					AddErrorIfFalse(Signal->Get() == 1, TEXT("Signals read in an untrack scope outside of a computation should return their value."));
+				}
+
+				FEffect::FPtr Effect = EffectLambda([&Signal]
+					{
+						Signal->Get();
+					});
+
+				Effect->Compute();
+				Signal->Set(10);
+				AddErrorIfFalse(Effect->IsDirty(), TEXT("Tracking should work normally after an untrack scope outside of a computation ends."));
+			});
+
 		It("Raw pointer signal stores and returns pointers", [this]
 			{
 				int32 ValueA = 1;

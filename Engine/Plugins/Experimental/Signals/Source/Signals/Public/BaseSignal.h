@@ -104,6 +104,36 @@ private:
 	FSignalEvent OnChanged;
 };
 
+/**
+ * Signals read while this scope is alive are not tracked by the enclosing Computed Signal or Effect.
+ * Signals computed within the scope still track their own dependencies.
+ * Useful for calling into imperative code from an Effect without that code's reads becoming dependencies of the Effect.
+ * 
+ * For example:
+ * ```
+ *	EffectLambda([]
+ *	{
+ *		if (MySignal.Get()) // Becomes a dependency of the effect
+ *		{
+ *			FUntrackScope Untracked;
+ *			const auto Foo = OtherSignal.Get(); // Not a tracked dependency
+ *			...
+ *		}
+ *	})
+ * ```
+ */
+struct [[nodiscard]] SIGNALS_API FUntrackScope
+{
+public:
+	FUntrackScope();
+	~FUntrackScope();
+
+	FUntrackScope(const FUntrackScope&) = delete;
+	FUntrackScope(FUntrackScope&&) = delete;
+	FUntrackScope& operator=(const FUntrackScope&) = delete;
+	FUntrackScope& operator=(FUntrackScope&&) = delete;
+};
+
 
 
 }

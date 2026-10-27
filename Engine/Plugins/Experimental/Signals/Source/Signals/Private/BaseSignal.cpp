@@ -8,11 +8,12 @@
 namespace UE::Signals
 {
 
+/** A null entry marks an untracked scope. */
 thread_local TArray<Private::FCapturedSignals*, TInlineAllocator<4>> SignalCaptureStack;
 
 void FBaseSignal::OnValueGet()
 {
-	if (!SignalCaptureStack.IsEmpty())
+	if (!SignalCaptureStack.IsEmpty() && SignalCaptureStack.Top())
 	{
 		if (ensureAlwaysMsgf(DoesSharedInstanceExist(), TEXT("ComputedSignals can only track signals that have a their life cycle managed a SharedPtr.")))
 		{
@@ -33,6 +34,17 @@ FBaseSignal::FTrackSignalGetOnScope::~FTrackSignalGetOnScope()
 	SignalCaptureStack.Pop(AllowShrinking);
 
 	Callback.ExecuteIfBound(MoveTemp(CapturedSignals));
+}
+
+FUntrackScope::FUntrackScope()
+{
+	SignalCaptureStack.Push(nullptr);
+}
+
+FUntrackScope::~FUntrackScope()
+{
+	EAllowShrinking AllowShrinking = SignalCaptureStack.Num() < 5 ? EAllowShrinking::Yes : EAllowShrinking::No;
+	SignalCaptureStack.Pop(AllowShrinking);
 }
 
 }
