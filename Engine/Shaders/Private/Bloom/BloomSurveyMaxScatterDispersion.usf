@@ -20,7 +20,6 @@ Texture2D KernelSpatialTexture;
 StructuredBuffer<uint> KernelCenterCoordBuffer;
 
 RWStructuredBuffer<float4> SurveyOutput;
-RWTexture2D<float4> DebugOutput;
 
 
 //------------------------------------------------------- LDS
@@ -34,8 +33,6 @@ void MainCS(
 	uint2 GroupId : SV_GroupID,
 	uint GroupThreadIndex : SV_GroupIndex)
 {
-	float4 Debug = 0.0;
-
 	uint LinearGroupId = dot(GroupId, uint2(1, SurveyGroupGridSize));
 	int2 PixelOffset = int2(GroupThreadIndex % TILE_SIZE, GroupThreadIndex / TILE_SIZE) + TILE_SIZE * (GroupId - SurveyGroupGridSize / 2);
 
@@ -62,10 +59,8 @@ void MainCS(
 		float IsEdgeOrCenterZone = saturate(2.0 * ViewTexelRadiusInKernelTexels + 4.0 - max(abs(PixelOffset.x), abs(PixelOffset.y)));
 
 		float IsSurveyZone = saturate(1.0 - IsCenterZone) * IsEdgeOrCenterZone;
-		//Debug.r = IsSurveyZone;
 
 		float4 TexelColor = KernelSpatialTexture[InputPixelPos] * IsSurveyZone;
-		//Debug = TexelColor;
 
 		TexelColor.rgb = max3(TexelColor.r, TexelColor.g, TexelColor.b).xxx;
 
@@ -86,9 +81,5 @@ void MainCS(
 			asfloat(SharedMaxNeighborColor[3]));
 
 		SurveyOutput[LinearGroupId] = MaxNeighborColor;
-		
-		//Debug = MaxNeighborColor;
 	}
-	
-	//DebugOutput[PixelOffset + TILE_SIZE * (SurveyGroupGridSize / 2)] = Debug;
 }

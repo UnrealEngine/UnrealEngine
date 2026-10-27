@@ -82,7 +82,6 @@ public:
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, KernelSpatialTexture)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, KernelCenterCoordBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, SurveyOutput)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, DebugOutput)
 	END_SHADER_PARAMETER_STRUCT()
 };
 
@@ -100,7 +99,6 @@ public:
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, KernelCenterCoordBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, MaxScatterDispersionBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, SurveyOutput)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, DebugOutput)
 	END_SHADER_PARAMETER_STRUCT()
 };
 
@@ -403,25 +401,13 @@ void InitDomainAndGetKernel(
 
 		float ViewTexelRadiusInKernelTexels = ViewTexelDiameterInKernelTexels * 0.5f;
 
-		int32 SurveyGroupGridSize = 2 * FMath::DivideAndRoundUp(FMath::CeilToInt(ViewTexelRadiusInKernelTexels) + 4, SurveyTileSize);
+		// Cover the 2R + 4 outer survey radius used by BloomSurveyMaxScatterDispersion.usf.
+		int32 SurveyGroupGridSize = 2 * FMath::DivideAndRoundUp(FMath::CeilToInt(2.0f * ViewTexelRadiusInKernelTexels) + 4, SurveyTileSize);
 		int32 SurveyGroupCount = SurveyGroupGridSize * SurveyGroupGridSize;
-
-		FRDGTextureUAVRef DebugTextureUAV;
-		{
-			FRDGTextureDesc DebugDesc = FRDGTextureDesc::Create2D(
-				FIntPoint(SurveyGroupGridSize * 8, SurveyGroupGridSize * 8),
-				PF_FloatRGBA,
-				FClearValueBinding::None,
-				/* InFlags = */ TexCreate_ShaderResource | TexCreate_UAV);
-
-			FRDGTextureRef DebugTexture = GraphBuilder.CreateTexture(DebugDesc, TEXT("Debug.Bloom.Survey"));
-
-			DebugTextureUAV = GraphBuilder.CreateUAV(DebugTexture);
-		}
 
 		RDG_EVENT_SCOPE(GraphBuilder, "FFTBloom SurveyKernel(TexelDiameter=%f)", ViewTexelDiameterInKernelTexels);
 
-		// Reduce a survey buffer to a single value.
+		// Reduce a survey buffer to a single value. Dispatch only one group to avoid racing on element zero.
 		auto ReduceSurveyBuffer = [&](FRDGBufferRef SurveyBuffer, int32 Op)
 		{
 			FBloomReduceKernelSurveyCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FBloomReduceKernelSurveyCS::FParameters>();
@@ -436,7 +422,7 @@ void InitDomainAndGetKernel(
 				Intermediates.ComputePassFlags,
 				ComputeShader,
 				PassParameters,
-				FComputeShaderUtils::GetGroupCount(SurveyGroupCount, 64));
+				FIntVector(1, 1, 1));
 		};
 
 		// Find the max scatter dispersion to use around the footprint of the view pixel in the kernel.
@@ -452,7 +438,6 @@ void InitDomainAndGetKernel(
 			PassParameters->KernelSpatialTexture = SpatialKernelTexture;
 			PassParameters->KernelCenterCoordBuffer = GraphBuilder.CreateSRV(KernelCenterCoordBuffer);
 			PassParameters->SurveyOutput = GraphBuilder.CreateUAV(MaxScatterDispersionBuffer);
-			PassParameters->DebugOutput = DebugTextureUAV;
 
 			TShaderMapRef<FBloomSurveyMaxScatterDispersionCS> ComputeShader(View.ShaderMap);
 			FComputeShaderUtils::AddPass(
@@ -480,7 +465,6 @@ void InitDomainAndGetKernel(
 			PassParameters->KernelCenterCoordBuffer = GraphBuilder.CreateSRV(KernelCenterCoordBuffer);
 			PassParameters->MaxScatterDispersionBuffer = GraphBuilder.CreateSRV(MaxScatterDispersionBuffer);
 			PassParameters->SurveyOutput = GraphBuilder.CreateUAV(KernelCenterEnergyBuffer);
-			PassParameters->DebugOutput = DebugTextureUAV;
 
 			TShaderMapRef<FBloomSurveyKernelCenterEnergyCS> ComputeShader(View.ShaderMap);
 			FComputeShaderUtils::AddPass(

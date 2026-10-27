@@ -20,7 +20,6 @@ StructuredBuffer<uint> KernelCenterCoordBuffer;
 StructuredBuffer<float4> MaxScatterDispersionBuffer;
 
 RWStructuredBuffer<float4> SurveyOutput;
-RWTexture2D<float4> DebugOutput;
 
 
 //------------------------------------------------------- LDS
@@ -35,10 +34,7 @@ void MainCS(
 	uint2 GroupId : SV_GroupID,
 	uint GroupThreadIndex : SV_GroupIndex)
 {
-	float4 Debug = 0.0;
-
 	uint LinearGroupId = dot(GroupId, uint2(1, SurveyGroupGridSize));
-	int2 PixelOffset = int2(GroupThreadIndex % TILE_SIZE, GroupThreadIndex / TILE_SIZE) + TILE_SIZE * (GroupId - SurveyGroupGridSize / 2);
 
 	// Write LDS
 	float4 TexelColor;
@@ -50,10 +46,8 @@ void MainCS(
 		uint2 InputPixelPos = (KernelCenterPos + PixelOffset) % KernelSpatialTextureSize;
 
 		float IsSurveyZone = saturate(ViewTexelRadiusInKernelTexels + 0.5 - max(abs(PixelOffset.x), abs(PixelOffset.y)));
-		//Debug.r = IsSurveyZone;
 
 		TexelColor = max(KernelSpatialTexture[InputPixelPos] - MaxScatterDispersionBuffer[0], 0.0) * IsSurveyZone;
-		//Debug = TexelColor;
 
 		SharedColor[GroupThreadIndex] = TexelColor;
 	}
@@ -81,8 +75,5 @@ void MainCS(
 	if (GroupThreadIndex == 0)
 	{
 		SurveyOutput[LinearGroupId] = TexelColor;
-		Debug = TexelColor;
 	}
-	
-	//DebugOutput[PixelOffset + TILE_SIZE * (SurveyGroupGridSize / 2)] = Debug;
 }

@@ -32,11 +32,12 @@ void MainCS(uint GroupThreadIndex : SV_GroupIndex)
 		LOOP
 		for (uint i = 0; i < LoadCount; i++)
 		{
-			float4 LoadedColor = SurveyOutput[GroupThreadIndex + i * TILE_SIZE];
+			uint InputIndex = GroupThreadIndex + i * TILE_SIZE;
+			float4 LoadedColor = 0.0;
 
-			if ((GroupThreadIndex + i * TILE_SIZE) >= SurveyGroupCount)
+			if (InputIndex < SurveyGroupCount)
 			{
-				LoadedColor = 0.0;
+				LoadedColor = SurveyOutput[InputIndex];
 			}
 
 			if (SurveyReduceOp == 0)
