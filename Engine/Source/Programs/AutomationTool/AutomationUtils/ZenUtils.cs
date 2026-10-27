@@ -20,6 +20,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using UnrealBuildBase;
 using UnrealBuildTool;
@@ -126,6 +127,18 @@ namespace AutomationUtils
 					CbObjectData = new byte[Stream.Length];
 					Stream.ReadExactly(CbObjectData);
 				}
+			}
+			catch(IOException) when (!OperatingSystem.IsWindows())
+			{
+				// On Unix .NET emulates FileShare with a shared flock, which fails while zenserver holds its lock on
+				// this file, i.e. whenever it is running. The engine reads it without locking (ZenServerState.cpp).
+				// Fall back to the port the server was launched with; IsServiceRunning's health check confirms it.
+				Match PortMatch = Regex.Match(CommandLineArguments ?? String.Empty, @"--port\s+(\d+)");
+				if (PortMatch.Success && int.TryParse(PortMatch.Groups[1].Value, out int LaunchPort) && LaunchPort > 0 && LaunchPort <= 0xffff)
+				{
+					InitializeHostNameInternal("localhost", LaunchPort);
+				}
+				return;
 			}
 			catch(IOException)
 			{
