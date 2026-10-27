@@ -10,6 +10,22 @@
 
 DECLARE_RENDER_COMMAND_TAG(FRenderCommandTag_ExecuteCommandLists, ExecuteCommandLists);
 
+#if UE_TRACK_CURRENT_RENDER_COMMAND_TAG
+static thread_local const FRenderCommandTag* GCurrentRenderCommandTag = nullptr;
+
+const FRenderCommandTag* FRenderCommandTag::GetCurrent()
+{
+	return GCurrentRenderCommandTag;
+}
+
+const FRenderCommandTag* FRenderCommandTag::SetCurrent(const FRenderCommandTag* Tag)
+{
+	const FRenderCommandTag* Previous = GCurrentRenderCommandTag;
+	GCurrentRenderCommandTag = Tag;
+	return Previous;
+}
+#endif
+
 namespace UE::RenderCommandPipe
 {
 	static const FRenderCommandTag& GetExecuteCommandListTag()
@@ -87,6 +103,8 @@ static void ExecuteCommand_NoMarker(FRHICommandList* RHICmdList, const FRenderCo
 
 static void ExecuteCommand(FRHICommandList* RHICmdList, const FRenderCommandFunctionVariant& Function, const FRenderCommandTag& Tag)
 {
+	FRenderCommandTagScope TagScope(Tag);
+
 	if (Tag.GetStatId().IsValidStat())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_USE_ON_CHANNEL(Tag.GetSpecId(), Tag.GetName(), EventScope, RenderCommandsChannel, !GCycleStatsShouldEmitNamedEvents);

@@ -508,6 +508,7 @@ class FRenderThreadCommandPipe : public FRenderCommandPipeBase
 		void DoTask(ENamedThreads::Type, const FGraphEventRef&)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR(Tag.GetName(), RenderCommandsChannel);
+			FRenderCommandTagScope TagScope(Tag);
 			Lambda(GetImmediateCommandList_ForRenderCommand());
 		}
 
@@ -560,10 +561,12 @@ public:
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE_USE_ON_CHANNEL(Tag.GetSpecId(), Tag.GetName(), EventScope, RenderCommandsChannel, !GCycleStatsShouldEmitNamedEvents);
 			FScopeCycleCounter CycleScope(Tag.GetStatId());
+			FRenderCommandTagScope TagScope(Tag);
 			Lambda(GetImmediateCommandList_ForRenderCommand());
 		}
 		else
 		{
+			FRenderCommandTagScope TagScope(Tag);
 			Lambda(GetImmediateCommandList_ForRenderCommand());
 		}
 	}

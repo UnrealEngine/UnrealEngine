@@ -4,6 +4,11 @@
 
 #include "Stats/Stats.h"
 
+/** Tracks the render command executing on each thread, see FRenderCommandTag::GetCurrent. */
+#ifndef UE_TRACK_CURRENT_RENDER_COMMAND_TAG
+#define UE_TRACK_CURRENT_RENDER_COMMAND_TAG (DO_CHECK || DO_ENSURE)
+#endif
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 enum class ERenderCommandCategory : uint8
@@ -40,18 +45,75 @@ public:
 		return Category;
 	}
 
+	/** Source file of the enqueue site. */
+	const ANSICHAR* GetFile() const
+	{
+		return File;
+	}
+
+	/** Source line of the enqueue site. */
+	int32 GetLine() const
+	{
+		return Line;
+	}
+
+	/** The command executing on the calling thread, or null outside one or when UE_TRACK_CURRENT_RENDER_COMMAND_TAG is off. */
+#if UE_TRACK_CURRENT_RENDER_COMMAND_TAG
+	static RENDERCORE_API const FRenderCommandTag* GetCurrent();
+#else
+	static FORCEINLINE const FRenderCommandTag* GetCurrent()
+	{
+		return nullptr;
+	}
+#endif
+
 protected:
-	FRenderCommandTag(const TCHAR* InName, TStatId InStatId, ERenderCommandCategory InCategory)
+	FRenderCommandTag(const TCHAR* InName, TStatId InStatId, ERenderCommandCategory InCategory, const ANSICHAR* InFile, int32 InLine)
 		: Name(InName)
 		, StatId(InStatId)
 		, Category(InCategory)
+		, File(InFile)
+		, Line(InLine)
 	{}
 
 private:
+	friend class FRenderCommandTagScope;
+
 	const TCHAR* Name;
 	TStatId StatId;
 	ERenderCommandCategory Category;
 	mutable uint32 SpecId;
+	const ANSICHAR* File;
+	int32 Line;
+
+#if UE_TRACK_CURRENT_RENDER_COMMAND_TAG
+	/** Returns the previous current command. */
+	static RENDERCORE_API const FRenderCommandTag* SetCurrent(const FRenderCommandTag* Tag);
+#endif
+};
+
+/** Makes Tag the current render command on the calling thread while a command body runs. */
+class FRenderCommandTagScope
+{
+public:
+#if UE_TRACK_CURRENT_RENDER_COMMAND_TAG
+	explicit FRenderCommandTagScope(const FRenderCommandTag& Tag)
+		: Previous(FRenderCommandTag::SetCurrent(&Tag))
+	{
+	}
+
+	~FRenderCommandTagScope()
+	{
+		FRenderCommandTag::SetCurrent(Previous);
+	}
+
+private:
+	const FRenderCommandTag* Previous;
+#else
+	explicit FORCEINLINE FRenderCommandTagScope(const FRenderCommandTag&)
+	{
+	}
+#endif
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -107,7 +169,7 @@ public:
 
 private:
 	TRenderCommandTag(TStatId InStatId)
-		: FRenderCommandTag(TSTR::TStr(), InStatId, TSTR::GetCategory())
+		: FRenderCommandTag(TSTR::TStr(), InStatId, TSTR::GetCategory(), TSTR::File(), TSTR::Line())
 	{}
 };
 
@@ -126,7 +188,7 @@ public:
 
 private:
 	TRenderCommandTagNoMarker()
-		: FRenderCommandTag(TSTR::TStr(), TStatId(), TSTR::GetCategory())
+		: FRenderCommandTag(TSTR::TStr(), TStatId(), TSTR::GetCategory(), TSTR::File(), TSTR::Line())
 	{
 	}
 };
@@ -138,6 +200,8 @@ private:
 		static const char* CStr() { return #Name; } \
 		static const TCHAR* TStr() { return TEXT(#Name); } \
 		static constexpr ERenderCommandCategory GetCategory() { return __VA_OPT__(ERenderCommandCategory::__VA_ARGS__;) ERenderCommandCategory::Unknown; } \
+		static const ANSICHAR* File() { return __FILE__; } \
+		static constexpr int32 Line() { return __LINE__; } \
 	}; \
 	using Type = TRenderCommandTag<UE_JOIN(TSTR_, Name, __LINE__)>;
 
@@ -147,6 +211,8 @@ private:
 		static const char* CStr() { return #Name; } \
 		static const TCHAR* TStr() { return TEXT(#Name); } \
 		static constexpr ERenderCommandCategory GetCategory() { return __VA_OPT__(ERenderCommandCategory::__VA_ARGS__;) ERenderCommandCategory::Unknown; } \
+		static const ANSICHAR* File() { return __FILE__; } \
+		static constexpr int32 Line() { return __LINE__; } \
 	}; \
 	using Type = TRenderCommandTagNoMarker<UE_JOIN(TSTR_, Name, __LINE__)>;
 
