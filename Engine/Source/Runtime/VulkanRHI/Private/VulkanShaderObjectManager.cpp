@@ -10,6 +10,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeRWLock.h"
+#include "Misc/ScopeTryLock.h"
 #include "RHIStrings.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
@@ -54,12 +55,22 @@ static FAutoConsoleVariableRef CVarVulkanShaderObjectCacheMaxSizeMB(
 	ECVF_ReadOnly
 );
 
-static int32 GVulkanShaderObjectCacheAutoSaveInterval = 60;
+static int32 GVulkanShaderObjectCacheAutoSaveInterval = 10;
 static FAutoConsoleVariableRef CVarVulkanShaderObjectCacheAutoSaveInterval(
 	TEXT("r.Vulkan.ShaderObject.BinaryCache.AutoSaveIntervalSeconds"),
 	GVulkanShaderObjectCacheAutoSaveInterval,
-	TEXT("Minimum time in seconds between automatic saves of dirty shader object binary caches.\n")
+	TEXT("Time in seconds between automatic saves of dirty shader object binary caches. Each autosave writes a single cache file\n")
+	TEXT("from a background task, rotating through the dirty caches.\n")
 	TEXT("0 disables autosave, caches are then only saved with the pipeline caches. (default: 60)"),
+	ECVF_ReadOnly
+);
+
+static int32 GVulkanShaderObjectCacheShardBits = 5;
+static FAutoConsoleVariableRef CVarVulkanShaderObjectCacheShardBits(
+	TEXT("r.Vulkan.ShaderObject.BinaryCache.ShardBits"),
+	GVulkanShaderObjectCacheShardBits,
+	TEXT("Splits each shader object binary cache into 2^N shards backed by their own file, so saves only rewrite the shards that changed.\n")
+	TEXT("Cache files written with a different value are not loaded. 0 disables sharding, clamped to 8. (default: 5)"),
 	ECVF_ReadOnly
 );
 
@@ -116,8 +127,16 @@ bool FVulkanShaderObjectManager::ShouldLinkShaderObjects(FGraphicsPipelineStateI
 
 FVulkanShaderObjectManager::FVulkanShaderObjectManager(FVulkanDevice& InDevice)
 	: Device(InDevice)
+	, NumShards(1 << FMath::Clamp(GVulkanShaderObjectCacheShardBits, 0, 8))
 	, CacheFolder(FPaths::ProjectSavedDir() / TEXT("RHICache") / GVulkanRHI->GetName())
 {
+	for (int32 FrequencyIndex = 0; FrequencyIndex < NumCachedFrequencies; ++FrequencyIndex)
+	{
+		for (int32 CacheTypeIndex = 0; CacheTypeIndex < NumCachedTypes; ++CacheTypeIndex)
+		{
+			Caches[FrequencyIndex][CacheTypeIndex].SetNum(NumShards);
+		}
+	}
 }
 
 FVulkanShaderObjectManager::~FVulkanShaderObjectManager()
@@ -141,6 +160,11 @@ FVulkanShaderObjectManager::~FVulkanShaderObjectManager()
 	if (LastLinkedShaderTask.IsValid() && !LastLinkedShaderTask->IsComplete())
 	{
 		LastLinkedShaderTask->Wait();
+	}
+
+	if (AutoSaveTask.IsValid() && !AutoSaveTask->IsComplete())
+	{
+		AutoSaveTask->Wait();
 	}
 }
 
@@ -166,11 +190,11 @@ void FVulkanShaderObjectManager::InitAndLoad()
 
 	PruneStaleCacheFiles();
 
-	ForEachCache([this](EShaderFrequency Frequency, EVulkanShaderObjectCacheType CacheType, FCache& Cache)
+	ForEachCache([this](EShaderFrequency Frequency, EVulkanShaderObjectCacheType CacheType, int32 ShardIndex, FCache& Cache)
 	{
 		if (IsCacheTypeEnabled(CacheType))
 		{
-			LoadCacheFile(Frequency, CacheType);
+			LoadCacheFile(Frequency, CacheType, ShardIndex);
 		}
 	});
 
@@ -193,13 +217,34 @@ bool FVulkanShaderObjectManager::IsCacheTypeEnabled(EVulkanShaderObjectCacheType
 	return (GVulkanShaderObjectCacheMode == (int32)EVulkanShaderObjectCacheMode::CacheAll) || (GVulkanShaderObjectCacheMode == (int32)EVulkanShaderObjectCacheMode::IndividualOnly);
 }
 
-FString FVulkanShaderObjectManager::GetCacheFilename(EShaderFrequency Frequency, EVulkanShaderObjectCacheType CacheType) const
+int32 FVulkanShaderObjectManager::GetShardIndex(EShaderFrequency Frequency, EVulkanShaderObjectCacheType CacheType, const FShaderObjectCacheKey& CacheKey) const
+{
+	const int32 KeyIndex = (CacheType == EVulkanShaderObjectCacheType::Linked) ? (int32)ShaderStage::GetStageForFrequency(Frequency) : 0;
+
+	// The low half of a shader key is the SPIR-V size, always a multiple of 4, the high half is the CRC of the code
+	return (int32)(CacheKey.ShaderKeys[KeyIndex] >> 32) & (NumShards - 1);
+}
+
+FVulkanShaderObjectManager::FCache& FVulkanShaderObjectManager::GetCache(EShaderFrequency Frequency, EVulkanShaderObjectCacheType CacheType, const FShaderObjectCacheKey& CacheKey)
+{
+	check(Frequency < NumCachedFrequencies);
+	return Caches[Frequency][(int32)CacheType][GetShardIndex(Frequency, CacheType, CacheKey)];
+}
+
+FString FVulkanShaderObjectManager::GetCacheFilename(EShaderFrequency Frequency, EVulkanShaderObjectCacheType CacheType, int32 ShardIndex) const
 {
 	const VkPhysicalDeviceProperties& DeviceProperties = Device.GetDeviceProperties();
-	return CacheFolder / FString::Printf(TEXT("%s.%s.vkso.%x.%x.%s"),
+	FString Filename = FString::Printf(TEXT("%s.%s.vkso.%x.%x.%s"),
 		GetShaderFrequencyString(Frequency, /*bIncludePrefix*/ false),
-		GVulkanShaderObjectCacheNames[(int32)CacheType], 
+		GVulkanShaderObjectCacheNames[(int32)CacheType],
 		DeviceProperties.vendorID, DeviceProperties.deviceID, *BinaryCompatibilitySuffix);
+
+	// The shard count is part of the name so files written with another shard count are treated as stale
+	if (NumShards > 1)
+	{
+		Filename += FString::Printf(TEXT(".%02dof%02d"), ShardIndex, NumShards);
+	}
+	return CacheFolder / Filename;
 }
 
 void FVulkanShaderObjectManager::PruneStaleCacheFiles()
@@ -216,6 +261,12 @@ void FVulkanShaderObjectManager::PruneStaleCacheFiles()
 		? FString::Printf(TEXT(".vkso.%x.%x."), DeviceProperties.vendorID, DeviceProperties.deviceID)
 		: FString(TEXT(".vkso."));
 
+	TSet<FString> ExpectedLeafNames;
+	ForEachCache([this, &ExpectedLeafNames](EShaderFrequency Frequency, EVulkanShaderObjectCacheType CacheType, int32 ShardIndex, FCache& Cache)
+	{
+		ExpectedLeafNames.Add(FPaths::GetCleanFilename(GetCacheFilename(Frequency, CacheType, ShardIndex)));
+	});
+
 	TArray<FString> FoundFiles;
 	IFileManager::Get().FindFiles(FoundFiles, *(CacheFolder / TEXT("*.vkso.*")), true, false);
 
@@ -228,8 +279,7 @@ void FVulkanShaderObjectManager::PruneStaleCacheFiles()
 			{
 				const FString Prefix = FString::Printf(TEXT("%s.%s%s"),
 					GetShaderFrequencyString((EShaderFrequency)FrequencyIndex, /*bIncludePrefix*/ false), GVulkanShaderObjectCacheNames[CacheTypeIndex], *PrefixSuffix);
-				const FString ExpectedLeafName = FPaths::GetCleanFilename(GetCacheFilename((EShaderFrequency)FrequencyIndex, (EVulkanShaderObjectCacheType)CacheTypeIndex));
-				if (FoundFile.StartsWith(Prefix) && (FoundFile != ExpectedLeafName))
+				if (FoundFile.StartsWith(Prefix) && !ExpectedLeafNames.Contains(FoundFile))
 				{
 					UE_LOGF(LogVulkanRHI, Display, "FVulkanShaderObjectManager: deleting stale cache file '%ls'", *FoundFile);
 					IFileManager::Get().Delete(*(CacheFolder / FoundFile));
@@ -240,10 +290,10 @@ void FVulkanShaderObjectManager::PruneStaleCacheFiles()
 	}
 }
 
-void FVulkanShaderObjectManager::LoadCacheFile(EShaderFrequency Frequency, EVulkanShaderObjectCacheType CacheType)
+void FVulkanShaderObjectManager::LoadCacheFile(EShaderFrequency Frequency, EVulkanShaderObjectCacheType CacheType, int32 ShardIndex)
 {
 	check(Frequency < NumCachedFrequencies);
-	const FString Filename = GetCacheFilename(Frequency, CacheType);
+	const FString Filename = GetCacheFilename(Frequency, CacheType, ShardIndex);
 
 	TArray<uint8> FileData;
 	if (!FFileHelper::LoadFileToArray(FileData, *Filename, FILEREAD_Silent))
@@ -251,7 +301,7 @@ void FVulkanShaderObjectManager::LoadCacheFile(EShaderFrequency Frequency, EVulk
 		return;
 	}
 
-	FCache& Cache = Caches[Frequency][(int32)CacheType];
+	FCache& Cache = Caches[Frequency][(int32)CacheType][ShardIndex];
 	FMemoryReader Ar(FileData);
 
 	auto DiscardCache = [&]()
@@ -284,7 +334,7 @@ void FVulkanShaderObjectManager::LoadCacheFile(EShaderFrequency Frequency, EVulk
 		Ar.Serialize(CacheKey.ShaderKeys, sizeof(CacheKey.ShaderKeys));
 		Ar.Serialize(CacheKey.SpecializationHashes, sizeof(CacheKey.SpecializationHashes));
 		Ar << LastUsedTicks << DataSize;
-		if (Ar.IsError() || (DataSize == 0) || (DataSize > (uint64)FileData.Num()))
+		if (Ar.IsError() || (DataSize == 0) || (DataSize > (uint64)FileData.Num()) || (GetShardIndex(Frequency, CacheType, CacheKey) != ShardIndex))
 		{
 			DiscardCache();
 			return;
@@ -310,13 +360,16 @@ void FVulkanShaderObjectManager::LoadCacheFile(EShaderFrequency Frequency, EVulk
 	UE_LOGF(LogVulkanRHI, Display, "FVulkanShaderObjectManager: loaded %d entries from '%ls' (%.2f MiB)", EntryCount, *Filename, (float)LoadedBytes / (1024.0f*1024.0f));
 }
 
-void FVulkanShaderObjectManager::SaveCacheFile(EShaderFrequency Frequency, EVulkanShaderObjectCacheType CacheType)
+void FVulkanShaderObjectManager::SaveCacheFile(EShaderFrequency Frequency, EVulkanShaderObjectCacheType CacheType, int32 ShardIndex)
 {
 	check(Frequency < NumCachedFrequencies);
-	FCache& Cache = Caches[Frequency][(int32)CacheType];
+	FCache& Cache = Caches[Frequency][(int32)CacheType][ShardIndex];
 
 	// Cleared before serializing: entries added while we hold the read lock will re-mark it.
 	Cache.bDirty = false;
+
+	constexpr int64 FileHeaderSize = 3 * sizeof(uint32); // Magic, Version, EntryCount
+	constexpr int64 EntryHeaderSize = sizeof(FShaderObjectCacheKey::ShaderKeys) + sizeof(FShaderObjectCacheKey::SpecializationHashes) + 2 * sizeof(uint64); // Key, LastUsedTicks, DataSize
 
 	TArray<uint8> FileData;
 	FMemoryWriter Ar(FileData);
@@ -324,6 +377,14 @@ void FVulkanShaderObjectManager::SaveCacheFile(EShaderFrequency Frequency, EVulk
 	{
 		FRWScopeLock ReadLock(Cache.Lock, SLT_ReadOnly);
 		EntryCount = Cache.Entries.Num();
+
+		// Growing the array while serializing re-copies everything written so far and leaves slack in the buffer
+		int64 FileSize = FileHeaderSize;
+		for (const auto& Pair : Cache.Entries)
+		{
+			FileSize += EntryHeaderSize + Pair.Value->Data.Num();
+		}
+		FileData.Reserve(IntCastChecked<int32>(FileSize));
 
 		uint32 Magic = GVulkanShaderObjectCacheMagic;
 		uint32 Version = GVulkanShaderObjectCacheVersion;
@@ -339,9 +400,11 @@ void FVulkanShaderObjectManager::SaveCacheFile(EShaderFrequency Frequency, EVulk
 			Ar << LastUsedTicks << DataSize;
 			Ar.Serialize(Pair.Value->Data.GetData(), DataSize);
 		}
+
+		checkSlow(FileData.Num() == FileSize);
 	}
 
-	const FString Filename = GetCacheFilename(Frequency, CacheType);
+	const FString Filename = GetCacheFilename(Frequency, CacheType, ShardIndex);
 	const FString TempFilename = Filename + TEXT(".tmp");
 	if (FFileHelper::SaveArrayToFile(FileData, *TempFilename) && IFileManager::Get().Move(*Filename, *TempFilename))
 	{
@@ -363,11 +426,19 @@ void FVulkanShaderObjectManager::Save()
 
 	SCOPED_NAMED_EVENT_TEXT("VulkanSO_Save", FColor::Orange);
 
-	ForEachCache([this](EShaderFrequency Frequency, EVulkanShaderObjectCacheType CacheType, FCache& Cache) 
+	FScopeLock Lock(&SaveCS);
+
+	// The autosave task could be writing one of the files we are about to write
+	if (AutoSaveTask.IsValid() && !AutoSaveTask->IsComplete())
+	{
+		AutoSaveTask->Wait();
+	}
+
+	ForEachCache([this](EShaderFrequency Frequency, EVulkanShaderObjectCacheType CacheType, int32 ShardIndex, FCache& Cache)
 	{
 		if (Cache.bDirty)
 		{
-			SaveCacheFile(Frequency, CacheType);
+			SaveCacheFile(Frequency, CacheType, ShardIndex);
 		}
 	});
 
@@ -381,20 +452,47 @@ void FVulkanShaderObjectManager::Tick()
 		return;
 	}
 
+	// Skip the tick rather than stall the RHI thread while a synchronous Save() is running
+	FScopeTryLock TryLock(&SaveCS);
+	if (!TryLock.IsLocked())
+	{
+		return;
+	}
+
+	if (AutoSaveTask.IsValid() && !AutoSaveTask->IsComplete())
+	{
+		return;
+	}
+
 	if ((FPlatformTime::Seconds() - LastSaveTime) < (double)GVulkanShaderObjectCacheAutoSaveInterval)
 	{
 		return;
 	}
 
-	bool bAnyDirty = false;
-	ForEachCache([&bAnyDirty](EShaderFrequency Frequency, EVulkanShaderObjectCacheType CacheType, FCache& Cache)
+	// Each task builds a full snapshot of its shard, so only one shard is written per interval. Resuming the search after
+	// the last saved shard keeps a frequently dirtied shard from starving the others.
+	const int32 NumCaches = NumCachedFrequencies * NumCachedTypes * NumShards;
+	for (int32 Offset = 0; Offset < NumCaches; ++Offset)
 	{
-		bAnyDirty |= Cache.bDirty.load(std::memory_order_relaxed);
-	});
+		const int32 CacheIndex = (NextAutoSaveCacheIndex + Offset) % NumCaches;
+		const EShaderFrequency Frequency = (EShaderFrequency)(CacheIndex / (NumCachedTypes * NumShards));
+		const EVulkanShaderObjectCacheType CacheType = (EVulkanShaderObjectCacheType)((CacheIndex / NumShards) % NumCachedTypes);
+		const int32 ShardIndex = CacheIndex % NumShards;
+		if (!Caches[Frequency][(int32)CacheType][ShardIndex].bDirty.load(std::memory_order_relaxed))
+		{
+			continue;
+		}
 
-	if (bAnyDirty)
-	{
-		Save();
+		AutoSaveTask = FFunctionGraphTask::CreateAndDispatchWhenReady(
+			[this, Frequency, CacheType, ShardIndex]()
+			{
+				VKSO_SCOPED_NAMED_EVENT_TEXT("VulkanSO_AutoSave");
+				SaveCacheFile(Frequency, CacheType, ShardIndex);
+			}, TStatId(), nullptr, ENamedThreads::AnyBackgroundThreadNormalTask);
+
+		NextAutoSaveCacheIndex = (CacheIndex + 1) % NumCaches;
+		LastSaveTime = FPlatformTime::Seconds();
+		return;
 	}
 }
 
@@ -412,18 +510,19 @@ void FVulkanShaderObjectManager::EvictLeastRecentlyUsed()
 	{
 		int32 FrequencyIndex;
 		int32 CacheIndex;
+		int32 ShardIndex;
 		FShaderObjectCacheKey CacheKey;
 		uint64 LastUsedTicks;
 	};
 
 	TArray<FEvictionCandidate> Candidates;
-	ForEachCache([&Candidates](EShaderFrequency Frequency, EVulkanShaderObjectCacheType CacheType, FCache& Cache)
+	ForEachCache([&Candidates](EShaderFrequency Frequency, EVulkanShaderObjectCacheType CacheType, int32 ShardIndex, FCache& Cache)
 	{
 		FRWScopeLock ReadLock(Cache.Lock, SLT_ReadOnly);
 		Candidates.Reserve(Candidates.Num() + Cache.Entries.Num());
 		for (const auto& Pair : Cache.Entries)
 		{
-			Candidates.Add({ Frequency, (int32)CacheType, Pair.Key, Pair.Value->LastUsedTicks.load(std::memory_order_relaxed) });
+			Candidates.Add({ Frequency, (int32)CacheType, ShardIndex, Pair.Key, Pair.Value->LastUsedTicks.load(std::memory_order_relaxed) });
 		}
 	});
 
@@ -437,7 +536,7 @@ void FVulkanShaderObjectManager::EvictLeastRecentlyUsed()
 			break;
 		}
 
-		FCache& Cache = Caches[Candidate.FrequencyIndex][Candidate.CacheIndex];
+		FCache& Cache = Caches[Candidate.FrequencyIndex][Candidate.CacheIndex][Candidate.ShardIndex];
 		FRWScopeLock WriteLock(Cache.Lock, SLT_Write);
 		TUniquePtr<FCacheEntry> RemovedEntry;
 		if (Cache.Entries.RemoveAndCopyValue(Candidate.CacheKey, RemovedEntry))
@@ -467,7 +566,7 @@ bool FVulkanShaderObjectManager::CreateFromBinaries(EVulkanShaderObjectCacheType
 	for (int32 StageIndex = 0; StageIndex < CreateInfos.Num(); ++StageIndex)
 	{
 		check(ShaderFrequencies[StageIndex] < NumCachedFrequencies);
-		FCache& Cache = Caches[ShaderFrequencies[StageIndex]][(int32)CacheType];
+		FCache& Cache = GetCache(ShaderFrequencies[StageIndex], CacheType, CacheKey);
 		FRWScopeLock ReadLock(Cache.Lock, SLT_ReadOnly);
 		const TUniquePtr<FCacheEntry>* FoundEntry = Cache.Entries.Find(CacheKey);
 		if (!FoundEntry)
@@ -505,7 +604,7 @@ bool FVulkanShaderObjectManager::CreateFromBinaries(EVulkanShaderObjectCacheType
 			OutShaderObjects[StageIndex] = VK_NULL_HANDLE;
 		}
 
-		FCache& Cache = Caches[ShaderFrequencies[StageIndex]][(int32)CacheType];
+		FCache& Cache = GetCache(ShaderFrequencies[StageIndex], CacheType, CacheKey);
 		FRWScopeLock WriteLock(Cache.Lock, SLT_Write);
 		TUniquePtr<FCacheEntry> RemovedEntry;
 		if (Cache.Entries.RemoveAndCopyValue(CacheKey, RemovedEntry))
@@ -545,7 +644,7 @@ void FVulkanShaderObjectManager::CaptureBinaries(EVulkanShaderObjectCacheType Ca
 			continue;
 		}
 
-		FCache& Cache = Caches[ShaderFrequencies[StageIndex]][(int32)CacheType];
+		FCache& Cache = GetCache(ShaderFrequencies[StageIndex], CacheType, CacheKey);
 		FRWScopeLock WriteLock(Cache.Lock, SLT_Write);
 		if (!Cache.Entries.Contains(CacheKey))
 		{

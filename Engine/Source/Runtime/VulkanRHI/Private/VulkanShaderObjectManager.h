@@ -48,10 +48,10 @@ public:
 
 	void InitAndLoad();
 
-	// Autosaves dirty caches when the autosave interval has elapsed.
+	// Each time the autosave interval elapses, writes the next dirty cache from a background task.
 	void Tick();
 
-	// Saves all dirty caches to disk.
+	// Saves all dirty caches to disk synchronously, after waiting for any in-flight autosave.
 	void Save();
 
 private:
@@ -101,19 +101,28 @@ private:
 	// Retrieves the binaries of freshly created shader objects and stores each in its stage's cache.
 	void CaptureBinaries(EVulkanShaderObjectCacheType CacheType, TConstArrayView<EShaderFrequency> ShaderFrequencies, const FShaderObjectCacheKey& CacheKey, TConstArrayView<VkShaderEXT> ShaderObjects);
 
-	FString GetCacheFilename(EShaderFrequency Frequency, EVulkanShaderObjectCacheType CacheType) const;
+	// Picks the shard holding a key from the stage key of the cache's frequency, so all variants of a shader share a shard.
+	int32 GetShardIndex(EShaderFrequency Frequency, EVulkanShaderObjectCacheType CacheType, const FShaderObjectCacheKey& CacheKey) const;
+	FCache& GetCache(EShaderFrequency Frequency, EVulkanShaderObjectCacheType CacheType, const FShaderObjectCacheKey& CacheKey);
+
+	FString GetCacheFilename(EShaderFrequency Frequency, EVulkanShaderObjectCacheType CacheType, int32 ShardIndex) const;
 	void PruneStaleCacheFiles();
-	void LoadCacheFile(EShaderFrequency Frequency, EVulkanShaderObjectCacheType CacheType);
-	void SaveCacheFile(EShaderFrequency Frequency, EVulkanShaderObjectCacheType CacheType);
+	void LoadCacheFile(EShaderFrequency Frequency, EVulkanShaderObjectCacheType CacheType, int32 ShardIndex);
+	// Serializes a shard and writes it through a temp file, clearing its dirty flag. Safe to call off the RHI thread.
+	void SaveCacheFile(EShaderFrequency Frequency, EVulkanShaderObjectCacheType CacheType, int32 ShardIndex);
 	void EvictLeastRecentlyUsed();
 
-	void ForEachCache(TFunction<void(EShaderFrequency, EVulkanShaderObjectCacheType, FCache&)>&& InFunction)
+	void ForEachCache(TFunction<void(EShaderFrequency, EVulkanShaderObjectCacheType, int32, FCache&)>&& InFunction)
 	{
 		for (int32 FrequencyIndex = 0; FrequencyIndex < NumCachedFrequencies; ++FrequencyIndex)
 		{
 			for (int32 CacheTypeIndex = 0; CacheTypeIndex < NumCachedTypes; ++CacheTypeIndex)
 			{
-				InFunction((EShaderFrequency)FrequencyIndex, (EVulkanShaderObjectCacheType)CacheTypeIndex, Caches[FrequencyIndex][CacheTypeIndex]);
+				TArray<FCache>& Shards = Caches[FrequencyIndex][CacheTypeIndex];
+				for (int32 ShardIndex = 0; ShardIndex < Shards.Num(); ++ShardIndex)
+				{
+					InFunction((EShaderFrequency)FrequencyIndex, (EVulkanShaderObjectCacheType)CacheTypeIndex, ShardIndex, Shards[ShardIndex]);
+				}
 			}
 		}
 	}
@@ -126,10 +135,17 @@ private:
 	FCriticalSection LinkingTaskCS;
 	FGraphEventRef LastLinkedShaderTask;
 
-	FCache Caches[NumCachedFrequencies][NumCachedTypes];
+	// Sized once at construction and never resized, FCache holds a lock and must not move while in use
+	TArray<FCache> Caches[NumCachedFrequencies][NumCachedTypes];
+	const int32 NumShards;
 	std::atomic<uint64> TotalCacheSize{ 0 };
 	const FString CacheFolder;
 	FString BinaryCompatibilitySuffix;
+
+	FCriticalSection SaveCS;
+	FGraphEventRef AutoSaveTask;
+	int32 NextAutoSaveCacheIndex = 0;
 	double LastSaveTime = 0.0;
+
 	bool bCacheEnabled = false;
 };
