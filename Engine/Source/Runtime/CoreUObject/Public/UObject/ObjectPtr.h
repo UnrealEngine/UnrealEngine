@@ -523,7 +523,7 @@ static_assert(std::is_trivially_destructible_v<FObjectPtr>, "FObjectPtr is expec
 template <typename T>
 struct TObjectPtr
 {
-#if !defined(PLATFORM_COMPILER_IWYU) && !defined(UE_HEADER_UNITS)
+#if !defined(UE_HEADER_UNITS)
 	// TObjectPtr should only be used on types T that are EITHER:
 	// - incomplete (ie: forward declared and we have not seen their definition yet)
 	// - complete and derived from UObject
