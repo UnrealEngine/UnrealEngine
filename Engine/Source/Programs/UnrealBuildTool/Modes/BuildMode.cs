@@ -437,6 +437,26 @@ namespace UnrealBuildTool
 					cppDependencyCache.Mount(targets[targetIdx].Descriptor, makefiles[targetIdx].TargetType, logger);
 				}
 
+				// Create the action history, and load its layers while the action graph is prepared
+				ActionHistory history = new();
+				foreach (TargetDescriptor targetDescriptor in targetDescriptors)
+				{
+					if (targetDescriptor.ProjectFile != null)
+					{
+						history.Mount(targetDescriptor.ProjectFile.Directory);
+					}
+				}
+				// Single file and module builds only check some of the actions, so they load just the layers those actions need
+				Task preloadHistoryTask = Task.CompletedTask;
+				if (targetDescriptors.All(x => x.SpecificFilesToCompile.Count == 0 && x.OnlyModuleNames.Count == 0))
+				{
+					preloadHistoryTask = Task.Run(() =>
+					{
+						using TelemetrySpan _ = UbtTracer.StartActiveSpan("Reading action history");
+						history.PreloadLayers(makefiles.SelectMany(x => x.Actions).SelectMany(x => x.ProducedItems), logger);
+					});
+				}
+
 				using TelemetrySpan actionGraphTimer = UbtTracer.StartActiveSpan($"Preparing ActionGraph");
 				// Make sure that none of the actions conflict with any other (producing output files differently, etc...)
 				using (UbtTracer.StartActiveSpan("ActionGraph.CheckForConflicts"))
@@ -500,20 +520,6 @@ namespace UnrealBuildTool
 
 				// Get all the actions that are prerequisites for these targets. This forms the list of actions that we want executed.
 				List<LinkedAction> prerequisiteActions = ActionGraph.GatherPrerequisiteActions(mergedActions, mergedOutputItems);
-
-				// Create the action history
-				ActionHistory history = new();
-				for (int targetIdx = 0; targetIdx < targetDescriptors.Count; targetIdx++)
-				{
-					using (UbtTracer.StartActiveSpan("Reading action history"))
-					{
-						TargetDescriptor targetDescriptor = targetDescriptors[targetIdx];
-						if (targetDescriptor.ProjectFile != null)
-						{
-							history.Mount(targetDescriptor.ProjectFile.Directory);
-						}
-					}
-				}
 
 				// Wait for cpp dependencies task to finish
 				cppDependencyCache.WaitAsync();
@@ -715,6 +721,7 @@ namespace UnrealBuildTool
 				// items created during the build don't have the wrong command line.
 				using (UbtTracer.StartActiveSpan($"SaveActionHistory"))
 				{
+					await preloadHistoryTask;
 					await history.SaveAsync();
 				}
 

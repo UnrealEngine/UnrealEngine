@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Collections.Immutable;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -19,14 +19,9 @@ internal class ActionHistoryPartition
 	public DirectoryReference BaseDir { get; }
 
 	/// <summary>
-	/// Used to ensure exclusive access to the layers list
+	/// Map of layer location to layer. Each layer is loaded once, and only callers that need that layer wait for it.
 	/// </summary>
-	private readonly Lock _lockObject = new();
-
-	/// <summary>
-	/// Map of filename to layer
-	/// </summary>
-	private ImmutableArray<ActionHistoryLayer> _layers = [];
+	private readonly ConcurrentDictionary<FileReference, Lazy<ActionHistoryLayer>> _layers = new();
 
 	/// <summary>
 	/// Construct a new partition
@@ -46,30 +41,26 @@ internal class ActionHistoryPartition
 	/// <returns>True if the attributes were updated, false otherwise</returns>
 	public bool UpdateProducingAttributes(FileReference file, string attributes, ILogger logger)
 	{
-		FileReference layerLocation = GetLayerLocationForFile(file);
-
-		ActionHistoryLayer? layer = _layers.FirstOrDefault(x => x.Location == layerLocation);
-		if (layer == null)
-		{
-			lock (_lockObject)
-			{
-				layer = _layers.FirstOrDefault(x => x.Location == layerLocation);
-				if (layer == null)
-				{
-					layer = new ActionHistoryLayer(layerLocation, logger);
-					_layers = _layers.Add(layer);
-				}
-			}
-		}
-		return layer.UpdateProducingCommandLine(file, attributes);
+		return LoadLayer(GetLayerLocationForFile(file), logger).UpdateProducingCommandLine(file, attributes);
 	}
 
 	/// <summary>
-	/// Get the path to the action history layer to use for the given file
+	/// Gets the layer at the given location, loading it if this is the first request for it
+	/// </summary>
+	/// <param name="layerLocation">Location of the layer, from GetLayerLocationForFile</param>
+	/// <param name="logger">Logger for output</param>
+	/// <returns>The layer</returns>
+	public ActionHistoryLayer LoadLayer(FileReference layerLocation, ILogger logger)
+	{
+		return _layers.GetOrAdd(layerLocation, location => new Lazy<ActionHistoryLayer>(() => new ActionHistoryLayer(location, logger))).Value;
+	}
+
+	/// <summary>
+	/// Get the path to the action history layer to use for the given file. Files in the same directory always use the same layer.
 	/// </summary>
 	/// <param name="location">Path to the file to use</param>
 	/// <returns>Path to the file</returns>
-	private FileReference GetLayerLocationForFile(FileReference location)
+	public FileReference GetLayerLocationForFile(FileReference location)
 	{
 		string relativePath = location.MakeRelativeTo(BaseDir);
 		// We care about a max of six directories down, have one final segment for accumulating stuff we don't care about.
@@ -104,7 +95,7 @@ internal class ActionHistoryPartition
 	/// </summary>
 	public async Task SaveAsync(CancellationToken cancellationToken = default)
 	{
-		await Parallel.ForEachAsync(_layers, cancellationToken, async (layer, cancellationToken) =>
+		await Parallel.ForEachAsync(_layers.Values.Where(x => x.IsValueCreated).Select(x => x.Value), cancellationToken, async (layer, cancellationToken) =>
 		{
 			await layer.SaveAsync(cancellationToken);
 		});

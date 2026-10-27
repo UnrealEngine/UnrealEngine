@@ -42,16 +42,45 @@ internal class ActionHistory
 	/// <returns>True if the attributes have changed for this file.</returns>
 	public bool UpdateProducingAttributes(FileReference file, string attributes, ILogger logger)
 	{
+		ActionHistoryPartition? partition = FindPartition(file);
+		if (partition is null)
+		{
+			logger.LogWarning("File {File} is not under any action history root directory", file);
+			return false;
+		}
+		return partition.UpdateProducingAttributes(file, attributes, logger);
+	}
+
+	/// <summary>
+	/// Loads, in parallel, the layers that the given items will be looked up in, so that the outdatedness checks don't wait for them.
+	/// </summary>
+	/// <param name="items">Items that will be passed to UpdateProducingAttributes</param>
+	/// <param name="logger">Logger for output</param>
+	public void PreloadLayers(IEnumerable<FileItem> items, ILogger logger)
+	{
+		// The layer is picked from the file's directory, so one file per directory is enough
+		HashSet<(ActionHistoryPartition Partition, FileReference LayerLocation)> layers = [];
+		foreach (FileItem item in items.DistinctBy(x => x.Directory))
+		{
+			ActionHistoryPartition? partition = FindPartition(item.Location);
+			if (partition is not null)
+			{
+				layers.Add((partition, partition.GetLayerLocationForFile(item.Location)));
+			}
+		}
+		Parallel.ForEach(layers, x => x.Partition.LoadLayer(x.LayerLocation, logger));
+	}
+
+	private ActionHistoryPartition? FindPartition(FileReference file)
+	{
 		foreach (ActionHistoryPartition partition in _partitions)
 		{
 			if (file.IsUnderDirectory(partition.BaseDir))
 			{
-				return partition.UpdateProducingAttributes(file, attributes, logger);
+				return partition;
 			}
 		}
-
-		logger.LogWarning("File {File} is not under any action history root directory", file);
-		return false;
+		return null;
 	}
 
 	/// <summary>
