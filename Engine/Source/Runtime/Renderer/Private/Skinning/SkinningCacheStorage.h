@@ -54,9 +54,10 @@ namespace UE::SkinningCache
 	{
 	public:
 		static constexpr uint32 Alignment = 32;
+		static constexpr bool bRoundsUpToPowerOfTwo = false;
 		static constexpr uint64 DefaultReservedBytes = uint64(2048) << 20;
 
-		explicit TStorage(uint64 InReservedBytes = DefaultReservedBytes, const TCHAR* InName = TEXT("SkinningCache.Vertices"));
+		explicit TStorage(uint64 InReservedBytes = DefaultReservedBytes, const TCHAR* InName = TEXT("SkinningCache.Vertices"), EBufferUsageFlags InAdditionalUsage = EBufferUsageFlags::None);
 
 		//~ Begin IBlockSource Interface
 		virtual FBlock AllocateBlock(FRHICommandListBase& RHICmdList, uint32 Size) override;

@@ -8,6 +8,7 @@
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RenderingThread.h"
+#include "RenderUtils.h"
 #include "RHIGPUReadback.h"
 #include "RHIResourceUtils.h"
 #include "Skinning/SkinningCacheAdjacencyRegistry.h"
@@ -153,9 +154,9 @@ bool FSkinningCacheRecomputeTangentsAdjacencyTest::RunTest(const FString& Parame
 {
 	using namespace UE::SkinningCacheRecomputeTangentsTests;
 
-	if (GUsingNullRHI || GMaxRHIFeatureLevel < ERHIFeatureLevel::SM5)
+	if (GUsingNullRHI || !UE::SkinningCache::IsRecomputeTangentsAvailable(GMaxRHIShaderPlatform))
 	{
-		AddInfo(TEXT("Needs an SM5 RHI that executes GPU work."));
+		AddInfo(TEXT("Needs an RHI that executes GPU work and a platform that recomputes skinning cache tangents."));
 		return true;
 	}
 

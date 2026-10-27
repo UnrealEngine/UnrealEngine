@@ -428,6 +428,7 @@ void UMaterialBillboardComponent::CollectPSOPrecacheData(const FPSOPrecacheParam
 				if (IsGPUSkinPassThroughSupported(GMaxRHIShaderPlatform))
 				{
 					VtxElements.Add(FVertexElement(4, 0, VET_Float4, 14, 0));
+					VtxElements.Add(FVertexElement(4, 0, VET_Float4, 12, 0));
 					VtxElements.Add(InstanceCullingVertexElement(5, 13, 0));
 				}
 				else

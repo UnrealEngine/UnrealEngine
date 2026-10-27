@@ -51,7 +51,7 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+		return UE::SkinningCache::IsAvailable(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -82,7 +82,7 @@ bool UE::SkinningCache::FLODSource::Init(FRHICommandListBase& RHICmdList, const 
 	FRHIShaderResourceView* WeightView = SkinWeights.InputWeightStreamSRV.GetReference();
 	FRHIBuffer* WeightBuffer = WeightView ? WeightView->GetBuffer() : nullptr;
 	FRHIShaderResourceView* SourcePositions = LODData.StaticVertexBuffers.PositionVertexBuffer.GetSRV();
-	FRHIShaderResourceView* SourceTangents = LODData.StaticVertexBuffers.StaticMeshVertexBuffer.GetTangentsSRV();
+	FShaderResourceViewRHIRef SourceTangents = LODData.StaticVertexBuffers.StaticMeshVertexBuffer.GetOrCreateTangentsSRV(RHICmdList);
 	const bool bVariable = (SkinWeights.BoneInfluenceType == GPUSkinBoneInfluenceType::UnlimitedBoneInfluence);
 	FRHIShaderResourceView* Lookup = bVariable ? SkinWeights.InputWeightLookupStreamSRV.GetReference() : nullptr;
 

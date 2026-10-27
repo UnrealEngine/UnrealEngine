@@ -431,28 +431,28 @@ void FSkeletalMeshDeformerHelpers::UpdateVertexFactoryBufferOverrides(FRHIComman
 	FSkeletalMeshObjectGPUSkin* MeshObjectGPU = static_cast<FSkeletalMeshObjectGPUSkin*>(InMeshObject);
 	FMeshDeformerGeometry& DeformerGeometry = MeshObjectGPU->GetDeformerGeometry(InLodIndex);
 
-	FGPUSkinPassthroughVertexFactory::FAddVertexAttributeDesc Desc;
+	FSkinnedGeometryVertexFactory::FAddVertexAttributeDesc Desc;
 	Desc.FrameNumber = DeformerGeometry.PositionUpdatedFrame;
 
 	bool bAssignedAttributes = false;
 
 	if (DeformerGeometry.PositionSRV)
 	{
-		Desc.StreamBuffers[FGPUSkinPassthroughVertexFactory::VertexPosition] = DeformerGeometry.Position->GetRHI();
-		Desc.SRVs[FGPUSkinPassthroughVertexFactory::Position] = DeformerGeometry.PositionSRV;
-		Desc.SRVs[FGPUSkinPassthroughVertexFactory::PreviousPosition] = bInvalidatePreviousPosition ? nullptr : DeformerGeometry.PrevPositionSRV.GetReference();
+		Desc.StreamBuffers[FSkinnedGeometryVertexFactory::VertexPosition] = DeformerGeometry.Position->GetRHI();
+		Desc.SRVs[FSkinnedGeometryVertexFactory::Position] = DeformerGeometry.PositionSRV;
+		Desc.SRVs[FSkinnedGeometryVertexFactory::PreviousPosition] = bInvalidatePreviousPosition ? nullptr : DeformerGeometry.PrevPositionSRV.GetReference();
 		bAssignedAttributes = true;
 	}
 	if (DeformerGeometry.TangentSRV)
 	{
-		Desc.StreamBuffers[FGPUSkinPassthroughVertexFactory::VertexTangent] = DeformerGeometry.Tangent->GetRHI();
-		Desc.SRVs[FGPUSkinPassthroughVertexFactory::Tangent] = DeformerGeometry.TangentSRV;
+		Desc.StreamBuffers[FSkinnedGeometryVertexFactory::VertexTangent] = DeformerGeometry.Tangent->GetRHI();
+		Desc.SRVs[FSkinnedGeometryVertexFactory::Tangent] = DeformerGeometry.TangentSRV;
 		bAssignedAttributes = true;
 	}
 	if (DeformerGeometry.ColorSRV)
 	{
-		Desc.StreamBuffers[FGPUSkinPassthroughVertexFactory::VertexColor] = DeformerGeometry.Color->GetRHI();
-		Desc.SRVs[FGPUSkinPassthroughVertexFactory::Color] = DeformerGeometry.ColorSRV;
+		Desc.StreamBuffers[FSkinnedGeometryVertexFactory::VertexColor] = DeformerGeometry.Color->GetRHI();
+		Desc.SRVs[FSkinnedGeometryVertexFactory::Color] = DeformerGeometry.ColorSRV;
 		bAssignedAttributes = true;
 	}
 
@@ -463,9 +463,9 @@ void FSkeletalMeshDeformerHelpers::UpdateVertexFactoryBufferOverrides(FRHIComman
 
 	const FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD& LOD = MeshObjectGPU->LODs[InLodIndex];
 	FGPUBaseSkinVertexFactory const* BaseVertexFactory = MeshObjectGPU->GetBaseSkinVertexFactory(InLodIndex, GetIndexOfFirstAvailableSection(InMeshObject, InLodIndex));
-	FGPUSkinPassthroughVertexFactory* TargetVertexFactory = LOD.GPUSkinVertexFactories.PassthroughVertexFactory.Get();
+	FSkinnedGeometryVertexFactory* TargetVertexFactory = LOD.GPUSkinVertexFactories.GetBuffersVertexFactory();
 
-	// The passthrough vertex factory should exist if we got this far, but prefer skipping the update to crashing if that assumption fails.
+	// The vertex factory should exist if we got this far, but prefer skipping the update to crashing if that assumption fails.
 	if (ensure(TargetVertexFactory))
 	{
 		TargetVertexFactory->SetVertexAttributes(RHICmdList, BaseVertexFactory, Desc);
@@ -526,9 +526,9 @@ void FSkeletalMeshDeformerHelpers::ResetVertexFactoryBufferOverrides(FSkeletalMe
 
 	// Reset vertex factories.
 	const FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD& LOD = MeshObjectGPU->LODs[LODIndex];
-	FGPUSkinPassthroughVertexFactory* TargetVertexFactory = LOD.GPUSkinVertexFactories.PassthroughVertexFactory.Get();
+	FSkinnedGeometryVertexFactory* TargetVertexFactory = LOD.GPUSkinVertexFactories.GetBuffersVertexFactory();
 
-	// The passthrough vertex factory should exist if we got this far, but prefer skipping the update to crashing if that assumption fails.
+	// The vertex factory should exist if we got this far, but prefer skipping the update to crashing if that assumption fails.
 	if (ensure(TargetVertexFactory))
 	{
 		TargetVertexFactory->ResetVertexAttributes(RHICmdList);

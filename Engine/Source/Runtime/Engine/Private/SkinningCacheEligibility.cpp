@@ -47,7 +47,7 @@ static TAutoConsoleVariable<int32> CVarSkinningCacheCompileShaders(
 static TAutoConsoleVariable<bool> CVarSkinningCacheAllow(
 	TEXT("r.Skinning.Cache.Allow"),
 	true,
-	TEXT("Whether the skinning cache is allowed on desktop and console renderers."),
+	TEXT("Whether the skinning cache is allowed (ES3.1 and up, except OpenGL)."),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly
 );
 
@@ -86,6 +86,11 @@ static FAutoConsoleVariableRef CVarSkinningRasterCacheDebugRequire(
 bool UE::SkinningCache::IsRequired(EShaderPlatform Platform)
 {
 	return !AreInlineSkinningShadersEnabled(Platform) && IsAvailable(Platform);
+}
+
+bool UE::SkinningCache::IsRequiredForInstancedSkinnedMeshes(EShaderPlatform Platform)
+{
+	return IsRequired(Platform) && RHISupportsManualVertexFetch(Platform);
 }
 
 namespace UE::SkinningCache
@@ -203,7 +208,7 @@ namespace UE::SkinningCache
 		ERHIFeatureLevel::Type FeatureLevel)
 	{
 		const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
-		const bool bCacheCanServe = CanServeInstancedRenderData(RenderData) && !bUsesSkeletonBatching;
+		const bool bCacheCanServe = CanServeInstancedRenderData(RenderData) && !bUsesSkeletonBatching && RHISupportsManualVertexFetch(ShaderPlatform);
 
 		if (bCacheCanServe)
 		{
@@ -212,7 +217,7 @@ namespace UE::SkinningCache
 #else
 			const bool bDebugRequired = false;
 #endif
-			if (bDebugRequired || IsRequired(ShaderPlatform))
+			if (bDebugRequired || IsRequiredForInstancedSkinnedMeshes(ShaderPlatform))
 			{
 				return ESkinningCacheMode::Required;
 			}
@@ -225,7 +230,7 @@ namespace UE::SkinningCache
 			return ESkinningCacheMode::Disabled;
 		}
 
-		if (IsRequired(ShaderPlatform))
+		if (IsRequiredForInstancedSkinnedMeshes(ShaderPlatform))
 		{
 			const FString AssetPath = MeshDesc.SkinnedAsset ? MeshDesc.SkinnedAsset->GetPathName() : FString();
 			UE_LOGF(LogSkeletalMesh, Warning, "%ls: the instanced skinning cache cannot serve it (too many LODs or vertices, no unified bone map, or skeleton batching), and this platform has no inline skinning shaders for instanced skinned meshes.",
@@ -241,9 +246,10 @@ namespace UE::SkinningCache
 		ERHIFeatureLevel::Type FeatureLevel,
 		bool bRequiresDeformationInputs)
 	{
+		const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
 		const bool bServesRenderData = !MeshDesc.bRenderStatic
 			&& GetBoneTransformAllocationMode() == EBoneTransformAllocationMode::Scene
-			&& IsAvailable(GetFeatureLevelShaderPlatform(FeatureLevel))
+			&& IsAvailable(ShaderPlatform)
 			&& CanServeRenderData(RenderData);
 
 		if (!bServesRenderData)
@@ -251,15 +257,22 @@ namespace UE::SkinningCache
 			return false;
 		}
 
+		const bool bIsSM5 = IsFeatureLevelSupported(ShaderPlatform, ERHIFeatureLevel::SM5);
+		const bool bServesRecomputedTangents = IsRecomputeTangentsAvailable(ShaderPlatform);
 		const bool bServesDeformationInputs = !bRequiresDeformationInputs
-			|| (IsDeformationInputsActive() && UseGPUMorphTargets(FeatureLevel));
+			|| (bIsSM5 && IsDeformationInputsActive() && UseGPUMorphTargets(FeatureLevel));
 
 		for (int32 LODIndex = 0; LODIndex < RenderData.LODRenderData.Num(); ++LODIndex)
 		{
 			const FSkeletalMeshLODRenderData& LODData = RenderData.LODRenderData[LODIndex];
 			const bool bHasDeformation = LODData.HasClothData() || LODData.MorphTargetVertexInfoBuffers.GetNumMorphs() > 0;
+			const bool bHasRecomputedTangents = LODData.RenderSections.ContainsByPredicate([](const FSkelMeshRenderSection& Section)
+			{
+				return Section.bRecomputeTangent;
+			});
 			const bool bIsServed = !MeshDesc.GetMeshDeformerInstanceForLOD(LODIndex)
-				&& (!bHasDeformation || bServesDeformationInputs);
+				&& (!bHasDeformation || bServesDeformationInputs)
+				&& (!bHasRecomputedTangents || bServesRecomputedTangents);
 
 			if (!bIsServed)
 			{

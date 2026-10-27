@@ -85,7 +85,7 @@ namespace
 static bool RequiresDuplicateVerticesInCook(EShaderPlatform InPlatform, FSkelMeshRenderSection const& RenderSection)
 {
 	// DuplicatedVertices are cooked if we have GPUSkinCache and r.SkinCache.StoreDuplicatedVerticesForRecomputeTangents is set or if the section was marked for bRecomputeTangent.
-	const bool bHasSkinCache = IsGPUSkinCacheAvailable(InPlatform) || UE::SkinningCache::IsAvailable(InPlatform);
+	const bool bHasSkinCache = IsGPUSkinCacheAvailable(InPlatform) || UE::SkinningCache::IsRecomputeTangentsAvailable(InPlatform);
 	return bHasSkinCache && (RenderSection.bRecomputeTangent || GPUSkinCacheStoreDuplicatedVertices());
 }
 

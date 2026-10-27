@@ -229,13 +229,13 @@ void FLocalVertexFactoryShaderParameters::GetElementShaderBindings(
 	FLocalVertexFactory const* LocalVertexFactory = static_cast<FLocalVertexFactory const*>(VertexFactory);
 	if (LocalVertexFactory->IsGPUSkinPassThrough())
 	{
-		const FGPUSkinPassthroughVertexFactory* GPUSkinPassthroughVF = static_cast<const FGPUSkinPassthroughVertexFactory*>(LocalVertexFactory);
+		const FSkinnedGeometryVertexFactory* SkinnedGeometryVF = static_cast<const FSkinnedGeometryVertexFactory*>(LocalVertexFactory);
 		// Bind vertex streams.
-		GPUSkinPassthroughVF->GetOverrideVertexStreams(VertexStreams);
+		SkinnedGeometryVF->GetOverrideVertexStreams(VertexStreams);
 
 		// Bind the vertex factory uniform buffer.
 		ShaderBindings.Add(Shader->GetUniformBufferParameter<FLocalVertexFactoryUniformShaderParameters>(), LocalVertexFactory->GetUniformBuffer());
-		ShaderBindings.Add(Shader->GetUniformBufferParameter<FGPUSkinPassThroughFactoryLooseParameters>(), GPUSkinPassthroughVF->LooseParametersUniformBuffer);
+		ShaderBindings.Add(Shader->GetUniformBufferParameter<FGPUSkinPassThroughFactoryLooseParameters>(), SkinnedGeometryVF->LooseParametersUniformBuffer);
 	}
 	else
 	{
@@ -419,7 +419,8 @@ void FLocalVertexFactory::GetPSOPrecacheVertexFetchElements(EShaderPlatform Shad
 				// Pre skin data
 				if (IsGPUSkinPassThroughSupported(ShaderPlatform))
 				{
-					Elements.Add(FVertexElement(StreamIndex++, 0, VET_Float3, 14, 0, false));
+					Elements.Add(FVertexElement(StreamIndex, 0, VET_Float3, 14, 0, false));
+					Elements.Add(FVertexElement(StreamIndex++, 0, VET_Float3, 12, 0, false));
 				}
 
 				// Light map data
@@ -650,6 +651,7 @@ void FLocalVertexFactory::GetVertexElements(
 			// Fill PreSkinPosition slot for GPUSkinPassThrough vertex factory, or else use a dummy buffer.
 			FVertexStreamComponent NullComponent(&GNullColorVertexBuffer, 0, 0, VET_Float3);
 			Elements.Add(AccessStreamComponent(Data.PreSkinPositionComponent.VertexBuffer ? Data.PreSkinPositionComponent : NullComponent, 14, InOutStreams));
+			Elements.Add(AccessStreamComponent(Data.PreviousPositionComponent.VertexBuffer ? Data.PreviousPositionComponent : NullComponent, 12, InOutStreams));
 		}
 
 		if (IsStaticLightingAllowed())

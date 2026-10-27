@@ -5,7 +5,7 @@
 #include "SkeletalRenderPublic.h"
 #include "SkeletalMeshUpdater.h"
 #include "GPUSkinVertexFactory.h"
-#include "SkinningCacheVertexFactory.h"
+#include "SkinnedGeometryVertexFactory.h"
 #include "Animation/AnimBank.h"
 #include "InstancedSkinnedMeshSceneProxy.h"
 #include "SkinningSceneExtensionProxy.h"
@@ -108,7 +108,7 @@ protected:
 		FSkeletalMeshRenderData* RenderData;
 		FSkinWeightVertexBufferInfo SkinWeights_RenderThread;
 		FLocalVertexFactory	LocalVertexFactory;
-		TUniquePtr<FSkinningCacheVertexFactory> SkinningCacheVertexFactory;
+		TUniquePtr<FSkinnedGeometryVertexFactory> SkinningCacheVertexFactory;
 		TArray<TUniquePtr<FGPUBaseSkinVertexFactory>> VertexFactories;
 		int32 LODIndex;
 		bool bStaticRayTracingGeometryInitialized = false;
@@ -130,7 +130,7 @@ protected:
 		void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 		{
 			CumulativeResourceSize.AddUnknownMemoryBytes(VertexFactories.GetAllocatedSize());
-			CumulativeResourceSize.AddUnknownMemoryBytes(bHasSkinningCacheVertexFactory ? sizeof(FSkinningCacheVertexFactory) : 0);
+			CumulativeResourceSize.AddUnknownMemoryBytes(bHasSkinningCacheVertexFactory ? sizeof(FSkinnedGeometryVertexFactory) : 0);
 		}
 	};
 

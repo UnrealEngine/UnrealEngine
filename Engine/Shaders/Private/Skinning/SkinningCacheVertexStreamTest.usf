@@ -1,0 +1,114 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "../Common.ush"
+#include "/Engine/Shared/SkinningCacheDefinitions.h"
+
+uint EntryAddress;
+uint NumPoseBytes;
+uint NumVertices;
+uint bHasHighPrecisionTangents;
+RWByteAddressBuffer OutVertices;
+
+uint PackTangent(float4 Tangent)
+{
+	const uint4 Bytes = asuint(int4(round(clamp(Tangent, -1.0f, 1.0f) * 127.0f))) & 0xFFu;
+	return Bytes.x | (Bytes.y << 8) | (Bytes.z << 16) | (Bytes.w << 24);
+}
+
+uint2 PackHighPrecisionTangent(float4 Tangent)
+{
+	const uint4 Halves = asuint(int4(round(clamp(Tangent, -1.0f, 1.0f) * 32767.0f))) & 0xFFFFu;
+	return uint2(Halves.x | (Halves.y << 16), Halves.z | (Halves.w << 16));
+}
+
+float3 GetTestPosition(uint Half, uint Vertex)
+{
+	return float3(Half * 100.0f + Vertex, Vertex + 0.5f, -(Half + 1.0f));
+}
+
+float4 GetTestTangentX(uint Half, uint Vertex)
+{
+	return float4(((Vertex + Half) % 3u == 0u) ? 1.0f : -0.75f, 0.25f * Half, -1.0f, 0.0f);
+}
+
+float4 GetTestTangentZ(uint Half, uint Vertex)
+{
+	return float4(0.0f, (Vertex & 1u) ? -1.0f : 1.0f, 0.25f, Half ? -1.0f : 1.0f);
+}
+
+[numthreads(64, 1, 1)]
+void WriteVerticesCS(uint Vertex : SV_DispatchThreadID)
+{
+	if (Vertex >= NumVertices)
+	{
+		return;
+	}
+
+	const bool bHighPrecision = bHasHighPrecisionTangents != 0u;
+	const uint TangentsOffset = GetSkinningCacheTangentsOffset(NumPoseBytes, bHighPrecision);
+	const uint NumTangentBytes = GetSkinningCacheNumTangentBytes(bHighPrecision);
+
+	for (uint Half = 0; Half < 2u; ++Half)
+	{
+		const uint PoseAddress = EntryAddress + Half * NumPoseBytes;
+		OutVertices.Store3(PoseAddress + Vertex * SKINNING_CACHE_NUM_POSITION_BYTES, asuint(GetTestPosition(Half, Vertex)));
+
+		const uint TangentAddress = PoseAddress + TangentsOffset + Vertex * NumTangentBytes;
+		if (bHighPrecision)
+		{
+			OutVertices.Store4(TangentAddress, uint4(PackHighPrecisionTangent(GetTestTangentX(Half, Vertex)), PackHighPrecisionTangent(GetTestTangentZ(Half, Vertex))));
+		}
+		else
+		{
+			OutVertices.Store2(TangentAddress, uint2(PackTangent(GetTestTangentX(Half, Vertex)), PackTangent(GetTestTangentZ(Half, Vertex))));
+		}
+	}
+}
+
+struct FStreamVertex
+{
+	float3 Position : ATTRIBUTE0;
+	float4 TangentX : ATTRIBUTE1;
+	float4 TangentZ : ATTRIBUTE2;
+	float3 PreviousPosition : ATTRIBUTE12;
+};
+
+struct FInterpolants
+{
+	nointerpolation float4 Position : TEXCOORD0;
+	nointerpolation float4 PreviousPosition : TEXCOORD1;
+	nointerpolation float4 TangentX : TEXCOORD2;
+	nointerpolation float4 TangentZ : TEXCOORD3;
+};
+
+void ReadStreamsVS(FStreamVertex Input, uint VertexId : SV_VertexID, out FInterpolants Interpolants, out float4 OutPosition : SV_POSITION)
+{
+	const float2 Corners[3] = { float2(-1.0f, -1.0f), float2(3.0f, -1.0f), float2(-1.0f, 3.0f) };
+	OutPosition = float4(Corners[VertexId % 3u], 0.0f, 1.0f);
+
+	Interpolants.Position = float4(Input.Position, 1.0f);
+	Interpolants.PreviousPosition = float4(Input.PreviousPosition, 1.0f);
+	Interpolants.TangentX = Input.TangentX;
+	Interpolants.TangentZ = Input.TangentZ;
+}
+
+void ReadStreamsPS(FInterpolants Interpolants, out float4 OutPosition : SV_Target0, out float4 OutPreviousPosition : SV_Target1, out float4 OutTangentX : SV_Target2, out float4 OutTangentZ : SV_Target3)
+{
+	OutPosition = Interpolants.Position;
+	OutPreviousPosition = Interpolants.PreviousPosition;
+	OutTangentX = Interpolants.TangentX;
+	OutTangentZ = Interpolants.TangentZ;
+}
+
+uint PixelSpacing;
+Texture2D<float4> Target;
+RWStructuredBuffer<float4> OutPixels;
+
+[numthreads(64, 1, 1)]
+void CopyTargetCS(uint Pixel : SV_DispatchThreadID)
+{
+	if (Pixel < NumVertices)
+	{
+		OutPixels[Pixel] = Target.Load(int3(Pixel * PixelSpacing, 0, 0));
+	}
+}

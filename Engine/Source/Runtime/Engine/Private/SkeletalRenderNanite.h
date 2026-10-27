@@ -18,7 +18,7 @@
 #include "Animation/MeshDeformerGeometry.h"
 #include "NaniteSceneProxy.h"
 #include "InstancedSkeletalMeshObject.h"
-#include "SkinningCacheVertexFactory.h"
+#include "SkinnedGeometryVertexFactory.h"
 
 class FPrimitiveDrawInterface;
 class UMorphTarget;
@@ -172,7 +172,7 @@ private:
 		TArray<TUniquePtr<FGPUBaseSkinVertexFactory>> VertexFactories;
 		TUniquePtr<FGPUSkinPassthroughVertexFactory> PassthroughVertexFactory;
 		TUniquePtr<FUnifiedBoneBuffer> UnifiedBoneBuffer;
-		TUniquePtr<FSkinningCacheVertexFactory> SkinningCacheVertexFactory;
+		TUniquePtr<FSkinnedGeometryVertexFactory> SkinningCacheVertexFactory;
 
 		FSkinWeightVertexBuffer* MeshObjectWeightBuffer = nullptr;
 		FSkinWeightVertexBufferInfo MeshObjectWeightBuffer_RenderThread;

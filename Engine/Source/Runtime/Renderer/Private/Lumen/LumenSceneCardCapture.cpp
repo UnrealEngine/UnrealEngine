@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LumenSceneCardCapture.h"
-#include "SkinningCacheVertexFactory.h"
+#include "SkinnedGeometryVertexFactory.h"
 #include "ScenePrivate.h"
 #include "StaticMeshes/StaticMeshSceneExtension.h"
 #include "SceneUtils.h"
@@ -62,7 +62,7 @@ static bool ShouldExcludeFromMeshCardCapture(const FMeshBatch& MeshBatch)
 {
 	// Instanced skinned meshes drawn from the skinning cache, like their inline GPU skin vertex factories (which do not support mesh cards).
 	const FVertexFactory* VertexFactory = MeshBatch.VertexFactory;
-	return FSkinningCacheVertexFactory::IsSkinningCacheDraw(VertexFactory);
+	return FSkinnedGeometryVertexFactory::IsSkinningCacheDraw(VertexFactory);
 }
 
 // Called at runtime and during cook.

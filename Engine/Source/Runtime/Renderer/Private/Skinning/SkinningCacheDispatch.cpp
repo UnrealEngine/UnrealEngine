@@ -41,6 +41,14 @@ void FSkinningCache::CommitPlan(FRDGBuilder& GraphBuilder, FUpdatePacket& Packet
 {
 	Storage->Update(GraphBuilder, Packet.Capacities.RequiredStorageSize);
 
+	if (VertexStreams)
+	{
+		GraphBuilder.AddCommandListSetupTask([StorageBuffer = Storage->GetBuffer(), &Updates = Packet.StreamSlotUpdates](FRHICommandList& RHICmdList)
+		{
+			UE::SkinningCache::FVertexStreamBinder::UpdateSlots(RHICmdList, StorageBuffer, Updates);
+		}, TArray<UE::Tasks::FTask>{ Packet.PlanTask });
+	}
+
 	Packet.StateUploadTask = Instances.Upload(GraphBuilder, Packet.Capacities.States, Packet.PlanTask);
 
 #if !UE_BUILD_SHIPPING
@@ -109,6 +117,11 @@ void FSkinningCache::Dispatch(FRDGBuilder& GraphBuilder, const UE::SkinningCache
 #if !UE_BUILD_SHIPPING
 	ValidateHistory(GraphBuilder, Packet, StorageBuffer);
 #endif
+
+	if (VertexStreams)
+	{
+		GraphBuilder.UseExternalAccessMode(StorageBuffer, ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask, ERHIPipeline::All);
+	}
 }
 
 #if !UE_BUILD_SHIPPING

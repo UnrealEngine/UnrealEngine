@@ -17,6 +17,7 @@
 #include "Skinning/SkinningCacheStorage.h"
 #include "Skinning/SkinningCacheTypes.h"
 #include "Skinning/SkinningCacheValidation.h"
+#include "Skinning/SkinningCacheVertexStreams.h"
 #include "Skinning/SkinningDynamicMeshBounds.h"
 #include "Skinning/SkinningTransformProvider.h"
 #include "SkinningCacheDefinitions.h"
@@ -163,6 +164,7 @@ namespace UE::SkinningCache
 		FSkinningDynamicMeshBounds::FAllocator DynamicMeshBoundsAllocator;
 		TArray<RecomputeTangents::FGatherDispatch> GatherDispatches;
 		TArray<FRDGBufferRef, SceneRenderingAllocator> BuiltAdjacencies;
+		TArray<FStreamSlotUpdate, SceneRenderingAllocator> StreamSlotUpdates;
 		const FSkinningDeformationInputs* DeformationInputs = nullptr;
 		const RecomputeTangents::FAdjacencyRegistry* Adjacencies = nullptr;
 
@@ -317,12 +319,12 @@ namespace UE::SkinningCache::Private
 
 	struct FPrimitive
 	{
-		bool UsesRaster() const
+		bool IsSkinnedForRaster() const
 		{
 			return EnumHasAnyFlags(Use, EUse::Raster);
 		}
 
-		bool UsesRayTracing() const
+		bool IsSkinnedForRayTracing() const
 		{
 			return EnumHasAnyFlags(Use, EUse::RayTracing);
 		}
@@ -469,7 +471,7 @@ class FSkinningCache final
 #endif
 
 public:
-	FSkinningCache(TSharedRef<FStorage> InStorage, TSharedRef<FSkinningDynamicMeshBounds> InDynamicMeshBounds);
+	FSkinningCache(TSharedRef<FStorage> InStorage, TSharedRef<FSkinningDynamicMeshBounds> InDynamicMeshBounds, bool bUsesVertexStreams);
 	~FSkinningCache();
 
 	// Registration (any scene update, render thread)
@@ -674,6 +676,8 @@ private:
 	void RemoveLODTable(int32 LODTableIndex);
 	void SetRequestedActiveSlots(int32 PrimitiveIndex, const TBitArray<SceneRenderingBitArrayAllocator>& Requested);
 	int32 AddLODTable(FRHICommandListBase& RHICmdList, const FPrimitive& Primitive, int32 LODIndex);
+	bool HasVertexStreams(const FPrimitive& Primitive) const;
+	void AddVertexStreams(int32 LODTableHandle, FSkinnedGeometryVertexFactory::FStreamSlots&& StreamSlots, const FSkeletalMeshLODRenderData& LODData);
 #if RHI_RAYTRACING
 	bool InitLODTableRayTracing(FLODTable& LODTable, const FSkeletalMeshObject& MeshObject) const;
 #endif
@@ -750,6 +754,7 @@ private:
 
 	TSharedRef<FStorage> Storage;
 	TSharedRef<FSkinningDynamicMeshBounds> DynamicMeshBounds;
+	TUniquePtr<UE::SkinningCache::FVertexStreamBinder> VertexStreams;
 	FSkinningCacheInstances Instances;
 	TArray<FPrimitiveLODRange> LODRanges;
 #if !UE_BUILD_SHIPPING

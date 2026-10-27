@@ -591,12 +591,13 @@ void FInstancedStaticMeshVertexFactory::GetVertexElements(
 			AddStaticMeshTextureCoordinateElements(BaseTexCoordAttribute, Data.TextureCoordinates, Elements, Streams);
 		}
 
-		// PreSkinPosition attribute is only used for GPUSkinPassthrough variation of local vertex factory.
+		// PreSkinPosition and PreviousPosition attributes are only used for GPUSkinPassthrough variation of local vertex factory.
 		// It is not used by ISM so fill with dummy buffer.
 		if (IsGPUSkinPassThroughSupported(GShaderPlatformForFeatureLevel[FeatureLevel]))
 		{
 			FVertexStreamComponent NullComponent(&GNullVertexBuffer, 0, 0, VET_Float4);
 			Elements.Add(AccessStreamComponent(NullComponent, 14, Streams));
+			Elements.Add(AccessStreamComponent(NullComponent, 12, Streams));
 		}
 
 		if (IsStaticLightingAllowed())

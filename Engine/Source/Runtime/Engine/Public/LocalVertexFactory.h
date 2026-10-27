@@ -30,6 +30,8 @@ enum class ELocalVertexFactoryFlags : uint32
 {
 	None = 0,
 	GPUSkinPassThrough = 1 << 0,
+	/** Vertex shaders read the skinning cache's positions, tangents and previous positions from vertex streams. */
+	SkinningCacheStreams = 1 << 1,
 	/** Vertex shaders read each instance's positions and tangents from the skinning cache. */
 	SkinningCache = 1 << 2,
 };
@@ -94,6 +96,7 @@ public:
 	struct FDataType : public FStaticMeshDataType
 	{
 		FVertexStreamComponent PreSkinPositionComponent;
+		FVertexStreamComponent PreviousPositionComponent;
 		FRHIShaderResourceView* PreSkinPositionComponentSRV = nullptr;
 	#if WITH_EDITORONLY_DATA
 		const class UStaticMesh* StaticMesh = nullptr;

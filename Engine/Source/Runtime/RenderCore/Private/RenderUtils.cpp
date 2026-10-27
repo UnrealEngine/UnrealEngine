@@ -1881,8 +1881,15 @@ bool UE::SkinningCache::IsAvailable(EShaderPlatform Platform)
 
 	// @todo: Replace the Nintendo check with a platform capability for the 16 storage buffer (SSBO) slot limit.
 	// The instance LOD override bindings push some BuildInstanceDrawCommands permutations past that limit.
-	const bool bIsPlatformCapable = IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM5) && !FDataDrivenShaderPlatformInfo::GetIsLanguageNintendo(Platform);
+	const bool bIsPlatformCapable = IsFeatureLevelSupported(Platform, ERHIFeatureLevel::ES3_1)
+		&& !IsOpenGLPlatform(Platform)
+		&& !FDataDrivenShaderPlatformInfo::GetIsLanguageNintendo(Platform);
 	return bIsPlatformCapable && PerPlatformAllowCVar.Get(Platform) && PerPlatformCompileCVar.Get(Platform) != 0;
+}
+
+bool UE::SkinningCache::IsRecomputeTangentsAvailable(EShaderPlatform Platform)
+{
+	return IsAvailable(Platform) && IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM5);
 }
 
 #if !UE_BUILD_SHIPPING
@@ -1908,6 +1915,27 @@ uint64 UE::SkinningCache::GetMaxTypedViewElements()
 	return MaxElements;
 }
 
+#if !UE_BUILD_SHIPPING
+static bool GSkinnedGeometryDebugForceVertexStreams = false;
+static FAutoConsoleVariableRef CVarSkinnedGeometryDebugForceVertexStreams(
+	TEXT("r.Skinning.Cache.Debug.ForceVertexStreams"),
+	GSkinnedGeometryDebugForceVertexStreams,
+	TEXT("Runs the vertex stream binding (storage usage, per-plan slot updates, external access) on platforms whose vertex shaders load the skinning cache. Draws keep loading: manual vertex fetch is chosen when shaders compile."),
+	ECVF_ReadOnly);
+#endif
+
+UE::SkinnedGeometry::EVertexFetch UE::SkinnedGeometry::GetVertexFetch(EShaderPlatform Platform)
+{
+#if !UE_BUILD_SHIPPING
+	if (GSkinnedGeometryDebugForceVertexStreams)
+	{
+		return EVertexFetch::VertexStream;
+	}
+#endif
+
+	return RHISupportsManualVertexFetch(Platform) ? EVertexFetch::ShaderResource : EVertexFetch::VertexStream;
+}
+
 RENDERCORE_API bool AreMeshDeformersAvailable(EShaderPlatform Platform)
 {
 	// Note that we rely on the IMeshDeformerProvider being loaded before any calls to this function.
@@ -1918,8 +1946,8 @@ RENDERCORE_API bool AreMeshDeformersAvailable(EShaderPlatform Platform)
 
 RENDERCORE_API bool IsGPUSkinPassThroughSupported(EShaderPlatform Platform)
 {
-	// Enable the GPUSkin passthrough path if we might use the GPUSkinCache or MeshDeformers.
-	return IsGPUSkinCacheAvailable(Platform) || AreMeshDeformersAvailable(Platform);
+	// Enable the GPUSkin passthrough path if we might use the GPUSkinCache, MeshDeformers or the skinning cache.
+	return IsGPUSkinCacheAvailable(Platform) || AreMeshDeformersAvailable(Platform) || UE::SkinningCache::IsAvailable(Platform);
 }
 
 RENDERCORE_API bool AreBufferSRVsAlwaysCreatedByDefault(EShaderPlatform ShaderPlatform)
@@ -1928,7 +1956,7 @@ RENDERCORE_API bool AreBufferSRVsAlwaysCreatedByDefault(EShaderPlatform ShaderPl
 	// GPUSkinCache uses GPUSkinPassThrough + Compute shader and thus also needs SRV
 	// Mesh Deformer is not included here because sometimes mesh deformer are only used on specific meshes so
 	// we want to avoid creating SRVs for meshes that never need them.
-	return RHISupportsManualVertexFetch(ShaderPlatform) || IsGPUSkinCacheAvailable(ShaderPlatform) || UE::SkinningCache::IsAvailable(ShaderPlatform);
+	return RHISupportsManualVertexFetch(ShaderPlatform) || IsGPUSkinCacheAvailable(ShaderPlatform);
 }
 
 RENDERCORE_API bool DoesRuntimeSupportOnePassPointLightShadows(EShaderPlatform Platform)

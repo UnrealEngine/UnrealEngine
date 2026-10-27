@@ -183,6 +183,9 @@ public:
 	/** Vertex factory drawing a LOD in its reference pose, or null if the mesh object has none. */
 	virtual const FLocalVertexFactory* GetReferencePoseVertexFactory(int32 LODIndex) const { return nullptr; }
 
+	/** Stream slots of the initialized vertex factory whose draws read the LOD's skinning cache entry; empty if the LOD has none. */
+	virtual FSkinnedGeometryVertexFactory::FStreamSlots GetSkinningCacheStreamSlots(int32 LODIndex) const { return {}; }
+
 	UE_DEPRECATED(5.5, "This method is no longer in use")
 	virtual const FSkinBatchVertexFactoryUserData* GetVertexFactoryUserData(const int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const { return nullptr; }
 

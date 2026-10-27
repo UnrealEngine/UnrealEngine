@@ -23,7 +23,7 @@
 #include "Animation/MeshDeformerGeometry.h"
 #include "SkinnedMeshSceneProxyDesc.h"
 #include "InstancedSkeletalMeshObject.h"
-#include "SkinningCacheVertexFactory.h"
+#include "SkinnedGeometryVertexFactory.h"
 
 enum class EGPUSkinCacheEntryMode;
 class FGPUSkinCache;
@@ -391,6 +391,7 @@ public:
 	virtual void Update(int32 LODIndex, const FSkinnedMeshSceneProxyDynamicData& InSkeletalMeshDynamicData, const FPrimitiveSceneProxy* InSceneProxy, const USkinnedAsset* InSkinnedAsset, const FMorphTargetWeightMap& InActiveMorphTargets, const TArray<float>& InMorphTargetWeights, EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode, const FExternalMorphWeightData& InExternalMorphWeightData) override;
 	virtual const FVertexFactory* GetSkinVertexFactory(const FSceneView* View, int32 LODIndex,int32 ChunkIdx, ESkinVertexFactoryMode VFMode = ESkinVertexFactoryMode::Default) const override;
 	virtual const FVertexFactory* GetStaticSkinVertexFactory(int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const override;
+	virtual FSkinnedGeometryVertexFactory::FStreamSlots GetSkinningCacheStreamSlots(int32 LODIndex) const override;
 	virtual const FLocalVertexFactory* GetStaticShadowVertexFactory(int32 LODIndex) const override;
 	virtual const FLocalVertexFactory* GetReferencePoseVertexFactory(int32 LODIndex) const override;
 	virtual FSkinningSceneExtensionProxy* CreateSceneExtensionProxy(const USkinnedAsset* InSkinnedAsset, bool bAllowScaling) const override;
@@ -564,7 +565,7 @@ private:
 		/** Optional vertex factory used to render as a static mesh in shadow depths  */
 		TUniquePtr<FLocalVertexFactory> StaticVertexFactory;
 
-		TUniquePtr<FSkinningCacheVertexFactory> SkinningCacheVertexFactory;
+		TUniquePtr<FSkinnedGeometryVertexFactory> SkinnedGeometryVertexFactory;
 
 		uint32 NumVertices;
 
@@ -582,6 +583,7 @@ private:
 			ERHIFeatureLevel::Type FeatureLevel,
 			FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags VertexAttributeMask,
 			ESkeletalMeshGPUSkinTechnique GPUSkinTechnique,
+			bool bDrawsDeformerWithSkinnedGeometry,
 			bool bUnifiedBoneMap,
 			bool bRenderShadowStatic,
 			ESkinningCacheEligibility SkinningCacheEligibility);
@@ -594,6 +596,17 @@ private:
 		uint64 GetResourceSize() const
 		{
 			return VertexFactories.GetAllocatedSize();
+		}
+
+		FSkinnedGeometryVertexFactory* GetBuffersVertexFactory() const
+		{
+			const bool bHasBuffersSource = SkinnedGeometryVertexFactory && SkinnedGeometryVertexFactory->GetSource() == FSkinnedGeometryVertexFactory::ESource::Buffers;
+			if (bHasBuffersSource)
+			{
+				return SkinnedGeometryVertexFactory.Get();
+			}
+
+			return PassthroughVertexFactory.Get();
 		}
 
 	private:

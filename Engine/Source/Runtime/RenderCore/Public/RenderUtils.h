@@ -628,8 +628,25 @@ namespace UE::SkinningCache
 	/** The platform can run the skinning cache and its shaders are compiled and allowed (r.Skinning.Cache.CompileShaders, r.Skinning.Cache.Allow). */
 	RENDERCORE_API bool IsAvailable(EShaderPlatform Platform);
 
+	/** The skinning cache is available and can recompute tangents on the platform. */
+	RENDERCORE_API bool IsRecomputeTangentsAvailable(EShaderPlatform Platform);
+
 	/** The most elements the skinning cache's typed buffer views can address on this device. */
 	RENDERCORE_API uint64 GetMaxTypedViewElements();
+}
+
+namespace UE::SkinnedGeometry
+{
+	enum class EVertexFetch : uint8
+	{
+		/** The vertex shader reads the skinned vertices from shader resource views. */
+		ShaderResource,
+		/** The skinned vertices are bound as vertex streams. */
+		VertexStream,
+	};
+
+	/** How vertex shaders on the platform read the skinned vertices of single skeletal meshes. */
+	RENDERCORE_API EVertexFetch GetVertexFetch(EShaderPlatform Platform);
 }
 
 /**

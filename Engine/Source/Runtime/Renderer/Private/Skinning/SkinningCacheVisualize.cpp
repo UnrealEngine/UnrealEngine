@@ -49,7 +49,7 @@ class FSkinningCacheVisualizeVS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5) && UE::SkinningCache::IsAvailable(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -84,7 +84,7 @@ class FSkinningCacheVisualizePS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5) && UE::SkinningCache::IsAvailable(Parameters.Platform);
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -135,7 +135,7 @@ int32 FSkinningCache::GatherVisualization(
 
 		const FSkeletalMeshRenderData& RenderData = Primitive.MeshObject->GetSkeletalMeshRenderData();
 #if RHI_RAYTRACING
-		const bool bIsRayTraced = Primitive.UsesRayTracing();
+		const bool bIsRayTraced = Primitive.IsSkinnedForRayTracing();
 		const bool bSharesRasterEntries = bIsRayTraced && Primitive.RayTracing.bSharesRasterEntries;
 #endif
 

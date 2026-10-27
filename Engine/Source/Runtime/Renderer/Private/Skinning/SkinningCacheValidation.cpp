@@ -2,6 +2,7 @@
 
 #include "Skinning/SkinningCacheValidation.h"
 
+#include "UnifiedBuffer.h"
 #include "Skinning/SkinningCacheAlgorithms.h"
 
 #if !UE_BUILD_SHIPPING
@@ -217,13 +218,13 @@ bool FSkinningCache::FindEntry(int32 PrimitiveIndex, uint32 InstanceIndex, EUse 
 
 	if (Use == EUse::Raster)
 	{
-		const bool bDrawsEntry = Primitive->UsesRaster() && Primitive->Raster.bDrawsReadEntries && Primitive->Raster.IsCachedLOD(Instance.LODIndex);
+		const bool bDrawsEntry = Primitive->IsSkinnedForRaster() && Primitive->Raster.bDrawsReadEntries && Primitive->Raster.IsCachedLOD(Instance.LODIndex);
 		LODTable = bDrawsEntry ? FindLODTable(*Primitive, Instance.LODIndex) : nullptr;
 		Entry = LODTable ? &LODTable->RasterEntries[Slot] : nullptr;
 		bHasPreviousPose = true;
 	}
 #if RHI_RAYTRACING
-	else if (Use == EUse::RayTracing && Primitive->UsesRayTracing() && Primitive->RayTracing.RayTracedSlots.IsValidIndex(int32(Slot)))
+	else if (Use == EUse::RayTracing && Primitive->IsSkinnedForRayTracing() && Primitive->RayTracing.RayTracedSlots.IsValidIndex(int32(Slot)))
 	{
 		const int32 RayTracedLOD = Primitive->RayTracing.RayTracedSlots[Slot].LODIndex;
 		const bool bIsRayTraced = (RayTracedLOD != INDEX_NONE) && IsRayTraceable(GetBLASState(*Primitive, RayTracedLOD, Slot));
@@ -341,11 +342,12 @@ void FSkinningCache::ReadBackPoses(
 		{
 			const uint32 NumCopyBytes = bHasPreviousPose ? 2 * Location.NumPoseBytes : Location.NumPoseBytes;
 			FRDGBufferRef PoseCopy = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateByteAddressDesc(NumCopyBytes), TEXT("SkinningCache.PoseReadbackCopy"));
-			AddCopyBufferPass(GraphBuilder, PoseCopy, 0, StorageBuffer, Location.CurrentPoseOffset, Location.NumPoseBytes);
+			const uint32 NumPoseWords = Location.NumPoseBytes / sizeof(uint32);
+			MemcpyResource(GraphBuilder, PoseCopy, StorageBuffer, { .Count = NumPoseWords, .SrcOffset = Location.CurrentPoseOffset / uint32(sizeof(uint32)), .DstOffset = 0 });
 
 			if (bHasPreviousPose)
 			{
-				AddCopyBufferPass(GraphBuilder, PoseCopy, Location.NumPoseBytes, StorageBuffer, Location.PreviousPoseOffset, Location.NumPoseBytes);
+				MemcpyResource(GraphBuilder, PoseCopy, StorageBuffer, { .Count = NumPoseWords, .SrcOffset = Location.PreviousPoseOffset / uint32(sizeof(uint32)), .DstOffset = NumPoseWords });
 			}
 
 			AddEnqueueCopyPass(GraphBuilder, Pending.PoseReadback.Get(), PoseCopy, NumCopyBytes);

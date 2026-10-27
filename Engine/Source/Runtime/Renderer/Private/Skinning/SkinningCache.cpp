@@ -85,9 +85,10 @@ void UE::SkinningCache::FLODSources::Release(int32 Handle)
 	Entries.RemoveAt(Handle);
 }
 
-FSkinningCache::FSkinningCache(TSharedRef<FStorage> InStorage, TSharedRef<FSkinningDynamicMeshBounds> InDynamicMeshBounds)
+FSkinningCache::FSkinningCache(TSharedRef<FStorage> InStorage, TSharedRef<FSkinningDynamicMeshBounds> InDynamicMeshBounds, bool bUsesVertexStreams)
 	: Storage(MoveTemp(InStorage))
 	, DynamicMeshBounds(MoveTemp(InDynamicMeshBounds))
+	, VertexStreams(bUsesVertexStreams ? MakeUnique<UE::SkinningCache::FVertexStreamBinder>() : nullptr)
 {
 	UE::SkinningCache::Private::AddCacheOnScreenMessage();
 }
@@ -167,6 +168,8 @@ void FSkinningCache::UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc&
 		, .bReportsActiveSlots = Desc.bReportsActiveSlots
 	};
 
+	TArray<FSkinnedGeometryVertexFactory::FStreamSlots, TInlineAllocator<MAX_MESH_LOD_COUNT>> HandOffStreamSlots;
+
 	const auto MatchesRegisteredKey = [&](const TUniquePtr<FPrimitive>& HandOffPrimitive)
 	{
 		if (!CanHandOff(HandOffPrimitive->GetHandOffKey(), RegisteredKey))
@@ -174,6 +177,9 @@ void FSkinningCache::UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc&
 			return false;
 		}
 
+		HandOffStreamSlots.Reset();
+
+		const bool bHasVertexStreams = HasVertexStreams(*HandOffPrimitive);
 		for (const FLODTable& LODTable : EnumerateLODTables(*HandOffPrimitive))
 		{
 			const FSkeletalMeshLODRenderData& LODData = HandOffPrimitive->RenderData->LODRenderData[LODTable.LODIndex];
@@ -183,6 +189,19 @@ void FSkinningCache::UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc&
 			{
 				return false;
 			}
+
+			if (!bHasVertexStreams)
+			{
+				continue;
+			}
+
+			FSkinnedGeometryVertexFactory::FStreamSlots StreamSlots = Desc.MeshObject->GetSkinningCacheStreamSlots(LODTable.LODIndex);
+			if (!StreamSlots.Positions)
+			{
+				return false;
+			}
+
+			HandOffStreamSlots.Add(MoveTemp(StreamSlots));
 		}
 
 		return true;
@@ -204,6 +223,19 @@ void FSkinningCache::UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc&
 		AdoptedPrimitive->Raster.LODMask = Desc.RasterLODMask;
 		AdoptedPrimitive->bAreInstancesDirty = true;
 		AdoptedPrimitive->SelectedPoseRevision.Reset();
+
+		int32 StreamSlotsIndex = 0;
+		for (const FLODTable& LODTable : EnumerateLODTables(*AdoptedPrimitive))
+		{
+			if (!HandOffStreamSlots.IsValidIndex(StreamSlotsIndex))
+			{
+				break;
+			}
+
+			const FSkeletalMeshLODRenderData& LODData = AdoptedPrimitive->RenderData->LODRenderData[LODTable.LODIndex];
+			AddVertexStreams(LODTable.Handle, MoveTemp(HandOffStreamSlots[StreamSlotsIndex]), LODData);
+			++StreamSlotsIndex;
+		}
 
 		AddPrimitiveRecord(PrimitiveIndex, MoveTemp(AdoptedPrimitive));
 		return;
@@ -379,6 +411,11 @@ void FSkinningCache::RemoveLODTable(int32 LODTableIndex)
 	FLODTable& LODTable = *LODTables[LODTableIndex];
 	LODTable.RasterEntries.SetNumSlots(0, *Storage, Releases);
 	LODSources.Release(LODTable.SourceHandle);
+
+	if (VertexStreams)
+	{
+		VertexStreams->RemoveLODTable(LODTableIndex);
+	}
 
 #if RHI_RAYTRACING
 	if (UE::SkinningCache::Private::FRayTracingEntries* RayTracing = LODTable.RayTracing.Get())
@@ -619,7 +656,7 @@ void FSkinningCache::AddDispatchPasses(
 FSkinningRayTracingView FSkinningCache::GetRayTracingView(int32 PrimitiveIndex, const FSkeletalMeshObject* MeshObject) const
 {
 	const FPrimitive* Primitive = FindPrimitive(PrimitiveIndex);
-	if (!Primitive || Primitive->MeshObject != MeshObject || !Primitive->UsesRayTracing())
+	if (!Primitive || Primitive->MeshObject != MeshObject || !Primitive->IsSkinnedForRayTracing())
 	{
 		return {};
 	}

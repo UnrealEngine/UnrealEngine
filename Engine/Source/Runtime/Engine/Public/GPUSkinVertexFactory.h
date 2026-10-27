@@ -15,6 +15,7 @@
 #include "UniformBuffer.h"
 #include "VertexFactory.h"
 #include "LocalVertexFactory.h"
+#include "SkinnedGeometryVertexFactory.h"
 #include "ResourcePool.h"
 #include "Matrix3x4.h"
 #include "SkeletalMeshTypes.h"
@@ -856,114 +857,16 @@ protected:
 	FGPUSkinAPEXClothDataType* ClothDataPtr = nullptr;
 };
 
-BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FGPUSkinPassThroughFactoryLooseParameters, ENGINE_API)
-	SHADER_PARAMETER(uint32, FrameNumber)
-	SHADER_PARAMETER_SRV(Buffer<float>, PositionBuffer)
-	SHADER_PARAMETER_SRV(Buffer<float>, PreviousPositionBuffer)
-	SHADER_PARAMETER_SRV(Buffer<float4>, PreSkinnedTangentBuffer)
-END_GLOBAL_SHADER_PARAMETER_STRUCT()
-
-/**
- * Vertex factory with vertex stream components for GPU-skinned streams.
- * This enables Passthrough mode where vertices have been pre-skinned.
- * Individual vertex attributes can be flagged so that they can be overridden by externally owned buffers.
- */
-class FGPUSkinPassthroughVertexFactory : public FLocalVertexFactory
+/** The legacy GPU skin cache's vertex factory over its output buffers (also deformer outputs with r.GPUSkin.BoneTransformAllocationMode 0). */
+class FGPUSkinPassthroughVertexFactory : public FSkinnedGeometryVertexFactory
 {
 public:
-	/** SRVs that we can provide. */
-	enum EShaderResource
-	{
-		Position,
-		PreviousPosition,
-		Tangent,
-		Color,
-		TexCoord,
-		NumShaderResources
-	};
-
-	/** Vertex attributes that we can override. */
-	enum EVertexAttribute
-	{
-		VertexPosition,
-		VertexTangent,
-		VertexColor,
-		NumAttributes
-	};
-
-	enum class EVertexAttributeFlags : uint8
-	{
-		None = 0,
-		Position = 1 << EVertexAttribute::VertexPosition,
-		Tangent  = 1 << EVertexAttribute::VertexTangent,
-		Color    = 1 << EVertexAttribute::VertexColor,
-	};
-
 	UE_DEPRECATED(5.7, "FGPUSkinPassthroughVertexFactory now requires NumVertices.")
 	FGPUSkinPassthroughVertexFactory(ERHIFeatureLevel::Type InFeatureLevel, EVertexAttributeFlags InVertexAttributeMask)
 		: FGPUSkinPassthroughVertexFactory(InFeatureLevel, InVertexAttributeMask, 0)
 	{}
 
-	FGPUSkinPassthroughVertexFactory(ERHIFeatureLevel::Type InFeatureLevel, EVertexAttributeFlags InVertexAttributeMask, uint32 InNumVertices);
-	
-	/** Structure used for calls to SetVertexAttributes(). */
-	struct FAddVertexAttributeDesc
-	{
-		FAddVertexAttributeDesc() : StreamBuffers(InPlace, nullptr), SRVs(InPlace, nullptr) {}
-
-		/** Frame number at animation update. Used to determine if animation motion is valid and needs to output velocity. */
-		uint32 FrameNumber = ~0U;
-
-		/** Set of stream buffers to override. */
-		TStaticArray<FRHIBuffer*, EVertexAttribute::NumAttributes> StreamBuffers;
-
-		/** SRVs for binding. These are only be used by platforms that support manual vertex fetch. */
-		TStaticArray<FRHIShaderResourceView*, EShaderResource::NumShaderResources> SRVs;
-	};
-	
-	/**
-	 * Reset all added vertex attributes and SRVs.
-	 * This doesn't reset the vertex factory itself. Call SetData() to do that.
-	 */
-	void ResetVertexAttributes(FRHICommandListBase& RHICmdList);
-
-	void SetVertexAttributes(FRHICommandListBase& RHICmdList, FGPUBaseSkinVertexFactory const* InSourceVertexFactory, FAddVertexAttributeDesc const& InDesc);
-
-	// Begin FVertexFactory Interface.
-	bool SupportsPositionOnlyStream() const override { return false; }
-	bool SupportsPositionAndNormalOnlyStream() const override { return false; }
-	// End FVertexFactory Interface.
-
-	void GetOverrideVertexStreams(FVertexInputStreamArray& VertexStreams) const;
-
-	EPixelFormat GetTangentFormat() const { return TangentFormat; }
-
-	uint32 GetNumVertices() const { return NumVertices; }
-
-	static ENGINE_API void GetVertexElements(ERHIFeatureLevel::Type FeatureLevel, EVertexInputStreamType InputStreamType, bool bSupportsManualVertexFetch, FDataType& Data, FVertexDeclarationElementList& Elements);
-
-public:
-	TUniformBufferRef<FGPUSkinPassThroughFactoryLooseParameters> LooseParametersUniformBuffer;
-
-private:
-	void InitRHI(FRHICommandListBase& RHICmdList) override;
-	void ReleaseRHI() override
-	{
-		LooseParametersUniformBuffer.SafeRelease();
-		FLocalVertexFactory::ReleaseRHI();
-	}
-	void UpdateUniformBuffer(FRHICommandListBase& RHICmdList, FGPUBaseSkinVertexFactory const* InSourceVertexFactory);
-	void UpdateLooseUniformBuffer(FRHICommandListBase& RHICmdList, FGPUBaseSkinVertexFactory const* InSourceVertexFactory, uint32 InFrameNumber);
-	
-	TStaticArray<FRHIBuffer*, EVertexAttribute::NumAttributes> SourceStreamBuffers{ InPlace, nullptr };
-	TStaticArray<TRefCountPtr<FRHIStreamSourceSlot>, EVertexAttribute::NumAttributes> StreamSourceSlots;
-	TStaticArray<FRHIShaderResourceView*, EShaderResource::NumShaderResources> SRVs{ InPlace, nullptr };
-	FRHIShaderResourceView* PreSkinnedTangentSRV = nullptr;
-	uint32 UpdatedFrameNumber = ~0u;
-	uint32 NumVertices;
-	EVertexAttributeFlags VertexAttributesRequested;
-	EVertexAttributeFlags VertexAttributesToBind = EVertexAttributeFlags::None;
-	EPixelFormat TangentFormat = PF_Unknown;
+	FGPUSkinPassthroughVertexFactory(ERHIFeatureLevel::Type InFeatureLevel, EVertexAttributeFlags InVertexAttributeMask, uint32 InNumVertices)
+		: FSkinnedGeometryVertexFactory(InFeatureLevel, "FGPUSkinPassthroughVertexFactory", ESource::Buffers, InVertexAttributeMask, InNumVertices)
+	{}
 };
-
-ENUM_CLASS_FLAGS(FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags)

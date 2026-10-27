@@ -99,6 +99,7 @@ struct FVertexFactoryInput
 
 #if SUPPORT_GPUSKIN_PASSTHROUGH && !MANUAL_VERTEX_FETCH
 	float4	PreSkinPosition	: ATTRIBUTE14;
+	float4	PreviousPosition : ATTRIBUTE12;
 #endif
 
 #if NEEDS_LIGHTMAP_COORDINATE && !MANUAL_VERTEX_FETCH
@@ -110,6 +111,7 @@ struct FVertexFactoryInput
 
 // Bits of LocalVF.Flags. Must match ELocalVertexFactoryFlags in LocalVertexFactory.h.
 #define LOCAL_VF_FLAG_GPU_SKIN_PASSTHROUGH					0x1u
+#define LOCAL_VF_FLAG_SKINNING_CACHE_STREAMS				0x2u
 
 bool IsGPUSkinPassThrough()
 {
@@ -1075,15 +1077,24 @@ float3 VertexFactoryGetPreviousInstanceSpacePosition(FVertexFactoryInput Input, 
 #if SUPPORT_GPUSKIN_PASSTHROUGH
 	if (IsGPUSkinPassThrough())
 	{
-		// Duplicates logic in FGPUSkinVertexFactoryShaderParameters::GetElementShaderBindings().
-		if (ResolvedView.FrameCounter == GPUSkinPassThroughVFLooseParameters.FrameNumber && ResolvedView.WorldIsPaused == 0)
+		if (ResolvedView.WorldIsPaused == 0)
 		{
-			uint Offset = Input.VertexId * 3;
-			float3 PreviousPos;
-			PreviousPos.x = GPUSkinPassThroughVFLooseParameters.PreviousPositionBuffer[Offset + 0];
-			PreviousPos.y = GPUSkinPassThroughVFLooseParameters.PreviousPositionBuffer[Offset + 1];
-			PreviousPos.z = GPUSkinPassThroughVFLooseParameters.PreviousPositionBuffer[Offset + 2];
-			PrevLocalPosition = float4(PreviousPos, 1);	
+#if !MANUAL_VERTEX_FETCH
+			if ((LocalVF.Flags & LOCAL_VF_FLAG_SKINNING_CACHE_STREAMS) != 0)
+			{
+				PrevLocalPosition = float4(Input.PreviousPosition.xyz, 1);
+			}
+			else
+#endif
+			if (ResolvedView.FrameCounter == GPUSkinPassThroughVFLooseParameters.FrameNumber)
+			{
+				uint Offset = Input.VertexId * 3;
+				float3 PreviousPos;
+				PreviousPos.x = GPUSkinPassThroughVFLooseParameters.PreviousPositionBuffer[Offset + 0];
+				PreviousPos.y = GPUSkinPassThroughVFLooseParameters.PreviousPositionBuffer[Offset + 1];
+				PreviousPos.z = GPUSkinPassThroughVFLooseParameters.PreviousPositionBuffer[Offset + 2];
+				PrevLocalPosition = float4(PreviousPos, 1);
+			}
 		}
 	}
 	else

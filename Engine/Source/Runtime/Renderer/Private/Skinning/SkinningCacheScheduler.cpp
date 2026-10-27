@@ -5,6 +5,7 @@
 #include "SkinningSceneExtensionInterface.h"
 #include "RayTracingDynamicGeometryUpdateManager.h"
 #include "RenderGraphBuilder.h"
+#include "RenderUtils.h"
 #include "ScenePrimitiveDataRenderer.h"
 #include "ScenePrivate.h"
 #include "Skinning/SkinningCacheAlgorithms.h"
@@ -37,6 +38,14 @@ namespace UE::SkinningCacheScheduler::Private
 
 	static FAutoConsoleVariableSink CVarSkeletalMeshLODBiasSink(FConsoleCommandDelegate::CreateStatic(&MirrorSkeletalMeshLODBias));
 
+	static TSharedRef<FSkinningCache> CreateCache(EShaderPlatform ShaderPlatform, TSharedRef<FSkinningDynamicMeshBounds> DynamicMeshBounds)
+	{
+		const bool bUsesVertexStreams = UE::SkinnedGeometry::GetVertexFetch(ShaderPlatform) == UE::SkinnedGeometry::EVertexFetch::VertexStream;
+		const EBufferUsageFlags StorageUsage = bUsesVertexStreams ? EBufferUsageFlags::VertexBuffer : EBufferUsageFlags::None;
+		TSharedRef<UE::SkinningCache::FStorage> Storage = MakeShared<UE::SkinningCache::FStorage>(UE::SkinningCache::FStorage::DefaultReservedBytes, TEXT("SkinningCache.Vertices"), StorageUsage);
+		return MakeShared<FSkinningCache>(MoveTemp(Storage), MoveTemp(DynamicMeshBounds), bUsesVertexStreams);
+	}
+
 	static UE::SkinningCache::FUpdatePacket* FindPacket(FRDGBuilder& GraphBuilder)
 	{
 		const FSkinningCacheUpdate* Update = GraphBuilder.Blackboard.Get<FSkinningCacheUpdate>();
@@ -55,7 +64,7 @@ FSkinningCacheScheduler::FSkinningCacheScheduler(FScene& InScene, FDescribePrimi
 	, DescribePrimitive(MoveTemp(InDescribePrimitive))
 	, GetSingleMeshPose(MoveTemp(InGetSingleMeshPose))
 	, DynamicMeshBounds(MakeShared<FSkinningDynamicMeshBounds>())
-	, Cache(MakeShared<FSkinningCache>(MakeShared<UE::SkinningCache::FStorage>(), DynamicMeshBounds))
+	, Cache(UE::SkinningCacheScheduler::Private::CreateCache(InScene.GetShaderPlatform(), DynamicMeshBounds))
 	, InstanceLODRanges(InScene.PrimitiveData)
 {
 #if RHI_RAYTRACING
@@ -201,7 +210,8 @@ void FSkinningCacheScheduler::LaunchSelection(FRDGBuilder& GraphBuilder, UE::Ski
 
 				Adjacencies.Update();
 
-				const bool bRecomputesTangents = (Adjacencies.GetConfig().Mode != UE::SkinningCache::RecomputeTangents::EMode::Off);
+				const bool bRecomputesTangents = (Adjacencies.GetConfig().Mode != UE::SkinningCache::RecomputeTangents::EMode::Off)
+					&& UE::SkinningCache::IsRecomputeTangentsAvailable(Scene.GetShaderPlatform());
 				Packet.Adjacencies = bRecomputesTangents ? &Adjacencies : nullptr;
 			}
 

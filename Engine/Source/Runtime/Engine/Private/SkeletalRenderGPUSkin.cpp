@@ -665,6 +665,7 @@ FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectGPUSkin(const FSkinnedMeshScenePr
 	}
 
 	SkinningSceneExtensionPrivateData.bHasSceneDeformationInputs = UE::SkinningCache::IsDeformationInputsActive()
+		&& IsFeatureLevelSupported(GetFeatureLevelShaderPlatform(InFeatureLevel), ERHIFeatureLevel::SM5)
 		&& BoneTransformAllocationMode == EBoneTransformAllocationMode::Scene
 		&& SkinningSceneExtensionPrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::Raster | ESkinningCacheEligibility::RayTracing);
 
@@ -2082,19 +2083,14 @@ const FVertexFactory* FSkeletalMeshObjectGPUSkin::GetSkinVertexFactory(const FSc
 
 	const FSkeletalMeshObjectLOD& LOD = LODs[LODIndex];
 
-	// If a mesh deformer cache was used, return the passthrough vertex factory
 	if (DynamicData->GPUSkinTechnique == ESkeletalMeshGPUSkinTechnique::MeshDeformer)
 	{
-		if (LOD.GPUSkinVertexFactories.PassthroughVertexFactory)
-		{
-			return LOD.GPUSkinVertexFactories.PassthroughVertexFactory.Get();
-		}
-		return nullptr;
+		return LOD.GPUSkinVertexFactories.GetBuffersVertexFactory();
 	}
 
 	if (IsSkinningCacheActive(VFMode, LODIndex))
 	{
-		return LOD.GPUSkinVertexFactories.SkinningCacheVertexFactory.Get();
+		return LOD.GPUSkinVertexFactories.SkinnedGeometryVertexFactory.Get();
 	}
 
 #if RHI_RAYTRACING
@@ -2139,21 +2135,33 @@ const FVertexFactory* FSkeletalMeshObjectGPUSkin::GetStaticSkinVertexFactory(int
 
 	if (IsSkinningCacheActive(VFMode, LODIndex))
 	{
-		return LOD.GPUSkinVertexFactories.SkinningCacheVertexFactory.Get();
+		return LOD.GPUSkinVertexFactories.SkinnedGeometryVertexFactory.Get();
 	}
 
 	if (LOD.GPUSkinTechnique != ESkeletalMeshGPUSkinTechnique::Inline || VFMode == ESkinVertexFactoryMode::RayTracing)
 	{
-		if (LOD.GPUSkinVertexFactories.PassthroughVertexFactory)
-		{
-			return LOD.GPUSkinVertexFactories.PassthroughVertexFactory.Get();
-		}
-		return nullptr;
+		return LOD.GPUSkinVertexFactories.GetBuffersVertexFactory();
 	}
 
 	const FGPUBaseSkinVertexFactory* VertexFactory = LOD.GPUSkinVertexFactories.VertexFactories[ChunkIdx].Get();
 	check(VertexFactory == nullptr || VertexFactory->IsReadyForStaticMeshCaching());
 	return VertexFactory;
+}
+
+FSkinnedGeometryVertexFactory::FStreamSlots FSkeletalMeshObjectGPUSkin::GetSkinningCacheStreamSlots(int32 LODIndex) const
+{
+	if (!LODs.IsValidIndex(LODIndex))
+	{
+		return {};
+	}
+
+	const FSkinnedGeometryVertexFactory* VertexFactory = LODs[LODIndex].GPUSkinVertexFactories.SkinnedGeometryVertexFactory.Get();
+	if (!VertexFactory || !VertexFactory->IsInitialized())
+	{
+		return {};
+	}
+
+	return VertexFactory->GetStreamSlots();
 }
 
 const FLocalVertexFactory* FSkeletalMeshObjectGPUSkin::GetStaticShadowVertexFactory(int32 LODIndex) const
@@ -2668,6 +2676,12 @@ void FSkeletalMeshObjectGPUSkin::GetUsedVertexFactoryData(
 		}
 	}
 
+	const bool bMayDrawSkinningCache = (GPUSkinTechnique == ESkeletalMeshGPUSkinTechnique::Inline) && (::GetBoneTransformAllocationMode() == EBoneTransformAllocationMode::Scene);
+	if (bMayDrawSkinningCache)
+	{
+		FSkinnedGeometryVertexFactory::AddSkinningCachePSOPrecacheData(InFeatureLevel, LODRenderData.StaticVertexBuffers, VertexBuffers.ColorVertexBuffer, VertexFactoryDataList);
+	}
+
 	// Only add GPU skin cache vertex factory if run inline (not GPUSkinCache or MeshDeformer)
 	if (GPUSkinTechnique == ESkeletalMeshGPUSkinTechnique::Inline)
 	{
@@ -2714,6 +2728,7 @@ void FSkeletalMeshObjectGPUSkin::FVertexFactoryData::InitVertexFactories(
 	ERHIFeatureLevel::Type InFeatureLevel,
 	FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags VertexAttributeMask,
 	ESkeletalMeshGPUSkinTechnique GPUSkinTechnique,
+	bool bDrawsDeformerWithSkinnedGeometry,
 	bool bUnifiedBoneBuffer,
 	bool bRenderShadowStatic,
 	ESkinningCacheEligibility SkinningCacheEligibility)
@@ -2729,7 +2744,7 @@ void FSkeletalMeshObjectGPUSkin::FVertexFactoryData::InitVertexFactories(
 
 	// Optionally create passthrough VFs
 	TUniquePtr<FGPUSkinPassthroughVertexFactory>* Passthrough = nullptr;
-	if (bCreatePassthroughVFs)
+	if (bCreatePassthroughVFs && !bDrawsDeformerWithSkinnedGeometry)
 	{
 		PassthroughVertexFactory = nullptr;
 		Passthrough = &PassthroughVertexFactory;
@@ -2761,9 +2776,22 @@ void FSkeletalMeshObjectGPUSkin::FVertexFactoryData::InitVertexFactories(
 		BoneOffset += Section.IsValid() && !bUnifiedBoneBuffer ? Section.BoneMap.Num() : 0;
 	}
 
+	if (bCreatePassthroughVFs && bDrawsDeformerWithSkinnedGeometry)
+	{
+		const TUniquePtr<FGPUBaseSkinVertexFactory>* SourceVertexFactory = VertexFactories.FindByPredicate([](const TUniquePtr<FGPUBaseSkinVertexFactory>& VertexFactory)
+		{
+			return VertexFactory.IsValid();
+		});
+
+		if (SourceVertexFactory)
+		{
+			SkinnedGeometryVertexFactory = FSkinnedGeometryVertexFactory::CreateForBuffers(RHICmdList, InFeatureLevel, VertexAttributeMask, **SourceVertexFactory);
+		}
+	}
+
 	// Meshes the skinning cache ray traces fall back to the reference pose with it when their cached pose is not ray traceable.
 	const bool bSkinningCacheForRayTracing = EnumHasAnyFlags(SkinningCacheEligibility, ESkinningCacheEligibility::RayTracing);
-	const bool bCreatesStaticShadowVertexFactory = bRenderShadowStatic && !PassthroughVertexFactory;
+	const bool bCreatesStaticShadowVertexFactory = bRenderShadowStatic && !GetBuffersVertexFactory();
 	if (bCreatesStaticShadowVertexFactory || bSkinningCacheForRayTracing)
 	{
 		StaticVertexFactory.Reset(CreateStaticVertexFactory(RHICmdList, VertexFactories, InFeatureLevel));
@@ -2772,7 +2800,8 @@ void FSkeletalMeshObjectGPUSkin::FVertexFactoryData::InitVertexFactories(
 	const bool bSkinningCacheForRaster = EnumHasAnyFlags(SkinningCacheEligibility, ESkinningCacheEligibility::Raster);
 	if (bSkinningCacheForRaster || bSkinningCacheForRayTracing)
 	{
-		SkinningCacheVertexFactory = FSkinningCacheVertexFactory::Create(RHICmdList, InFeatureLevel, "FSkeletalMeshObjectGPUSkinLODCached", *VertexBuffers.StaticVertexBuffers, VertexBuffers.ColorVertexBuffer);
+		check(!SkinnedGeometryVertexFactory);
+		SkinnedGeometryVertexFactory = FSkinnedGeometryVertexFactory::CreateForSkinningCache(RHICmdList, InFeatureLevel, "FSkeletalMeshObjectGPUSkinLODCached", *VertexBuffers.StaticVertexBuffers, VertexBuffers.ColorVertexBuffer);
 	}
 }
 
@@ -2796,10 +2825,10 @@ void FSkeletalMeshObjectGPUSkin::FVertexFactoryData::ReleaseVertexFactories()
 		StaticVertexFactory->ReleaseResource();
 	}
 
-	if (SkinningCacheVertexFactory)
+	if (SkinnedGeometryVertexFactory)
 	{
-		SkinningCacheVertexFactory->ReleaseResource();
-		SkinningCacheVertexFactory.Reset();
+		SkinnedGeometryVertexFactory->ReleaseResource();
+		SkinnedGeometryVertexFactory.Reset();
 	}
 }
 
@@ -2844,15 +2873,17 @@ void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::InitResources(
 		UnifiedBoneBuffer = MakeUnique<FUnifiedBoneBuffer>(SkelMeshRenderData->GetUnifiedBoneMap());
 	}
 
+	const bool bDrawsDeformerWithSkinnedGeometry = GPUSkinTechnique == ESkeletalMeshGPUSkinTechnique::MeshDeformer && InBoneTransformAllocationMode == EBoneTransformAllocationMode::Scene;
+
 	ENQUEUE_RENDER_COMMAND(FSkeletalMeshObjectLOD_InitResources)(UE::RenderCommandPipe::SkeletalMesh,
-		[this, InGPUSkinCache, VertexBuffers, &LODData, InFeatureLevel, VertexAttributeMask, bHasUnifiedBoneMap, bRenderShadowStatic, SkinningCacheEligibility](FRHICommandList& RHICmdList)
+		[this, InGPUSkinCache, VertexBuffers, &LODData, InFeatureLevel, VertexAttributeMask, bDrawsDeformerWithSkinnedGeometry, bHasUnifiedBoneMap, bRenderShadowStatic, SkinningCacheEligibility](FRHICommandList& RHICmdList)
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		UE::TScopeLock Lock(LODData.RenderDataMutex);
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				
 		MeshObjectWeightBuffer_RenderThread = GetSkinWeightVertexBufferInfo(VertexBuffers.SkinWeightVertexBuffer);
-		GPUSkinVertexFactories.InitVertexFactories(RHICmdList, VertexBuffers, LODData.RenderSections, InFeatureLevel, VertexAttributeMask, GPUSkinTechnique, bHasUnifiedBoneMap, bRenderShadowStatic, SkinningCacheEligibility);
+		GPUSkinVertexFactories.InitVertexFactories(RHICmdList, VertexBuffers, LODData.RenderSections, InFeatureLevel, VertexAttributeMask, GPUSkinTechnique, bDrawsDeformerWithSkinnedGeometry, bHasUnifiedBoneMap, bRenderShadowStatic, SkinningCacheEligibility);
 
 		if (DynamicBoundsStartOffset == INDEX_NONE && GPUSkinTechnique == ESkeletalMeshGPUSkinTechnique::GPUSkinCache)
 		{

@@ -25,6 +25,9 @@ namespace UE::SkinningCache
 	/** The skinning cache is available on the shader platform and inline skinning shaders are not compiled. */
 	ENGINE_API bool IsRequired(EShaderPlatform Platform);
 
+	/** IsRequired, and the platform's vertex shaders load the skinning cache, which instanced skinned meshes need. */
+	ENGINE_API bool IsRequiredForInstancedSkinnedMeshes(EShaderPlatform Platform);
+
 	/** r.Skinning.InstanceLOD: instances drawn from or ray traced through the skinning cache select their own LOD. */
 	ENGINE_API bool IsInstanceLODActive();
 
