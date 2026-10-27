@@ -204,6 +204,8 @@ void FObjectTrackingSpatialPlotViewExtender::OnBeginSession(const TraceServices:
 	EventTypeVisibility.Empty();
 	HiddenPropertyValues.Empty();
 	MarkerSources.Empty();
+	CurrentPropertyCounts.Empty();
+	++SessionSerial;
 
 	// Per-category render customization is persisted for the local user; load it once and keep it across sessions.
 	if (!bRenderSettingsLoaded)
@@ -226,6 +228,8 @@ void FObjectTrackingSpatialPlotViewExtender::OnEndSession()
 	EventTypeVisibility.Empty();
 	HiddenPropertyValues.Empty();
 	MarkerSources.Empty();
+	CurrentPropertyCounts.Empty();
+	++SessionSerial;
 }
 
 FName FObjectTrackingSpatialPlotViewExtender::GetLayerName() const
@@ -242,6 +246,7 @@ void FObjectTrackingSpatialPlotViewExtender::EnumerateMarkers(TFunctionRef<void(
 {
 	// Reset keeps the allocation, so rebuilding while scrubbing doesn't reallocate.
 	MarkerSources.Reset();
+	CurrentPropertyCounts.Reset();
 
 	if (!ObjectTrackingProvider || !AnalysisSession)
 	{
@@ -267,7 +272,7 @@ void FObjectTrackingSpatialPlotViewExtender::EnumerateMarkers(TFunctionRef<void(
 		// Object position dots (filtered by category).
 		ObjectTrackingProvider->EnumerateObjectsAtTime(WorldId, CurrentTime, [this, WorldId, CurrentTime, &InCallback, &RefLocationsCache](const FTrackedObjectInfo& Info)
 		{
-			if (!IsObjectVisible(WorldId, Info.Id, Info.Category, CurrentTime))
+			if (!IsCategoryVisibleByName(Info.Category))
 			{
 				return;
 			}
@@ -276,6 +281,23 @@ void FObjectTrackingSpatialPlotViewExtender::EnumerateMarkers(TFunctionRef<void(
 			if (!Location.IsSet())
 			{
 				// Present at this time but no position sample yet.
+				return;
+			}
+
+			// One pass counts the properties and applies their filters. Counted regardless, so a hidden value still reports how many
+			// objects it hides.
+			bool bHidden = false;
+			ObjectTrackingProvider->EnumerateObjectPropertiesAtTime(WorldId, Info.Id, CurrentTime,
+				[this, &bHidden](const FTrackedObjectProperty& Property)
+			{
+				FCurrentPropertyKeyCounts& KeyCounts = CurrentPropertyCounts.FindOrAdd(Property.Key);
+				++KeyCounts.ObjectCount;
+				++KeyCounts.ValueObjectCounts.FindOrAdd(Property.Value);
+				bHidden |= IsPropertyHidden(Property);
+			});
+
+			if (bHidden)
+			{
 				return;
 			}
 
@@ -685,58 +707,62 @@ void FObjectTrackingSpatialPlotViewExtender::SetEventTypeVisible(const FString& 
 	FilterChangeSerial++;
 }
 
-void FObjectTrackingSpatialPlotViewExtender::EnumeratePropertyKeys(TFunctionRef<void(const FString&, const TArray<FString>&, bool)> InCallback) const
+void FObjectTrackingSpatialPlotViewExtender::EnumeratePropertyKeys(
+	TFunctionRef<void(const TCHAR*, TConstArrayView<const TCHAR*>, bool)> InCallback) const
 {
 	if (ObjectTrackingProvider && AnalysisSession)
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-		ObjectTrackingProvider->EnumeratePropertyKeys([&InCallback](const TCHAR* Key, TConstArrayView<const TCHAR*> Values, bool bTooManyValues)
-		{
-			TArray<FString> ValueStrings;
-			ValueStrings.Reserve(Values.Num());
-			for (const TCHAR* Value : Values)
-			{
-				ValueStrings.Emplace(Value);
-			}
-			InCallback(FString(Key), ValueStrings, bTooManyValues);
-		});
+		ObjectTrackingProvider->EnumeratePropertyKeys(InCallback);
 	}
 }
 
-bool FObjectTrackingSpatialPlotViewExtender::IsPropertyValueVisible(const FString& InKey, const FString& InValue) const
+bool FObjectTrackingSpatialPlotViewExtender::IsPropertyValueVisible(const FStringView InKey, const FStringView InValue) const
 {
 	return !HiddenPropertyValues.ContainsByPredicate([&InKey, &InValue](const FHiddenPropertyValue& Hidden)
 	{
-		return Hidden.Key.Equals(InKey, ESearchCase::CaseSensitive) && Hidden.Value.Equals(InValue, ESearchCase::CaseSensitive);
+		return InKey.Equals(Hidden.Key, ESearchCase::CaseSensitive) && InValue.Equals(Hidden.Value, ESearchCase::CaseSensitive);
 	});
 }
 
-void FObjectTrackingSpatialPlotViewExtender::SetPropertyValueVisible(const FString& InKey, const FString& InValue, bool bInVisible)
+void FObjectTrackingSpatialPlotViewExtender::SetPropertyValueVisible(const FStringView InKey, const FStringView InValue, bool bInVisible)
 {
 	if (bInVisible)
 	{
 		HiddenPropertyValues.RemoveAllSwap([&InKey, &InValue](const FHiddenPropertyValue& Hidden)
 		{
-			return Hidden.Key.Equals(InKey, ESearchCase::CaseSensitive) && Hidden.Value.Equals(InValue, ESearchCase::CaseSensitive);
+			return InKey.Equals(Hidden.Key, ESearchCase::CaseSensitive) && InValue.Equals(Hidden.Value, ESearchCase::CaseSensitive);
 		});
 	}
 	else if (IsPropertyValueVisible(InKey, InValue))
 	{
-		HiddenPropertyValues.Add(FHiddenPropertyValue{ InKey, InValue });
+		HiddenPropertyValues.Add(FHiddenPropertyValue{ FString(InKey), FString(InValue) });
 	}
 	FilterChangeSerial++;
 }
 
-void FObjectTrackingSpatialPlotViewExtender::SetAllPropertyValuesVisible(const FString& InKey)
+void FObjectTrackingSpatialPlotViewExtender::SetAllPropertyValuesVisible(const FStringView InKey)
 {
 	const int32 NumRemoved = HiddenPropertyValues.RemoveAllSwap([&InKey](const FHiddenPropertyValue& Hidden)
 	{
-		return Hidden.Key.Equals(InKey, ESearchCase::CaseSensitive);
+		return InKey.Equals(Hidden.Key, ESearchCase::CaseSensitive);
 	});
 	if (NumRemoved > 0)
 	{
 		FilterChangeSerial++;
 	}
+}
+
+uint32 FObjectTrackingSpatialPlotViewExtender::GetCurrentPropertyValueObjectCount(const TCHAR* const InKey, const TCHAR* const InValue) const
+{
+	const FCurrentPropertyKeyCounts* const KeyCounts = CurrentPropertyCounts.Find(InKey);
+	return KeyCounts ? KeyCounts->ValueObjectCounts.FindRef(InValue) : 0;
+}
+
+uint32 FObjectTrackingSpatialPlotViewExtender::GetCurrentPropertyKeyObjectCount(const TCHAR* const InKey) const
+{
+	const FCurrentPropertyKeyCounts* const KeyCounts = CurrentPropertyCounts.Find(InKey);
+	return KeyCounts ? KeyCounts->ObjectCount : 0;
 }
 
 bool FObjectTrackingSpatialPlotViewExtender::IsObjectVisible(uint64 InWorldId, uint64 InObjectId, const TCHAR* InCategory, double InTime) const
@@ -755,17 +781,18 @@ bool FObjectTrackingSpatialPlotViewExtender::IsObjectVisible(uint64 InWorldId, u
 	bool bVisible = true;
 	ObjectTrackingProvider->EnumerateObjectPropertiesAtTime(InWorldId, InObjectId, InTime, [this, &bVisible](const FTrackedObjectProperty& Property)
 	{
-		// Compare against the raw session strings to avoid allocating FStrings
-		const bool bHidden = HiddenPropertyValues.ContainsByPredicate([&Property](const FHiddenPropertyValue& Hidden)
-		{
-			return FCString::Strcmp(*Hidden.Key, Property.Key) == 0 && FCString::Strcmp(*Hidden.Value, Property.Value) == 0;
-		});
-		if (bHidden)
-		{
-			bVisible = false;
-		}
+		bVisible &= !IsPropertyHidden(Property);
 	});
 	return bVisible;
+}
+
+bool FObjectTrackingSpatialPlotViewExtender::IsPropertyHidden(const FTrackedObjectProperty& InProperty) const
+{
+	// Compare against the raw session strings to avoid allocating FStrings
+	return HiddenPropertyValues.ContainsByPredicate([&InProperty](const FHiddenPropertyValue& Hidden)
+	{
+		return FCString::Strcmp(*Hidden.Key, InProperty.Key) == 0 && FCString::Strcmp(*Hidden.Value, InProperty.Value) == 0;
+	});
 }
 
 void FObjectTrackingSpatialPlotViewExtender::EnumerateMarkerProperties(uint64 InMarkerId,

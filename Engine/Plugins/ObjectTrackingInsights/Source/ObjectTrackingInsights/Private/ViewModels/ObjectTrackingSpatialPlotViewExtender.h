@@ -47,10 +47,16 @@ public:
 	void SetTrailLengthSeconds(float InSeconds);
 
 	/**
-	 * Serial that changes only when the distinct set of categories / event types grows. The filter panel compares
-	 * this to rebuild its checkbox list on set changes without reacting to per-frame position updates.
+	 * Serial that changes only when the distinct set of categories / event types / property keys or values grows. The filter
+	 * panel compares this to rebuild its checkbox list on set changes without reacting to per-frame position updates.
 	 */
 	uint32 GetFilterSetSerial() const;
+
+	/** Serial that changes when a session begins or ends, after which session strings from EnumeratePropertyKeys are invalid. */
+	uint32 GetSessionSerial() const
+	{
+		return SessionSerial;
+	}
 
 	/** Distinct categories seen in the trace (for building filter checkboxes). */
 	void EnumerateCategories(TFunctionRef<void(const FString&)> InCallback) const;
@@ -66,15 +72,22 @@ public:
 	 * Distinct property keys and their values seen in the trace (for building filter checkboxes). Keys with too many values
 	 * to filter report no values and bTooManyValues.
 	 * Objects whose current value of a key is hidden are not drawn. Objects without that key are unaffected.
-	 * Keys and values are case-sensitive.
+	 * Keys and values are case-sensitive, interned session strings (equal strings share a pointer) valid until the session ends.
 	 */
 	void EnumeratePropertyKeys(
-		TFunctionRef<void(const FString& /*Key*/, const TArray<FString>& /*Values*/, bool /*bTooManyValues*/)> InCallback) const;
-	bool IsPropertyValueVisible(const FString& InKey, const FString& InValue) const;
-	void SetPropertyValueVisible(const FString& InKey, const FString& InValue, bool bInVisible);
+		TFunctionRef<void(const TCHAR* /*Key*/, TConstArrayView<const TCHAR*> /*Values*/, bool /*bTooManyValues*/)> InCallback) const;
+	bool IsPropertyValueVisible(FStringView InKey, FStringView InValue) const;
+	void SetPropertyValueVisible(FStringView InKey, FStringView InValue, bool bInVisible);
 
 	/** Makes every value of this key visible again, e.g. when the key can no longer be filtered. */
-	void SetAllPropertyValuesVisible(const FString& InKey);
+	void SetAllPropertyValuesVisible(FStringView InKey);
+
+	/**
+	 * Objects at the current time in visible categories with this key / key and value, ignoring property filters. Updated by
+	 * EnumerateMarkers. Takes the session strings from EnumeratePropertyKeys.
+	 */
+	uint32 GetCurrentPropertyValueObjectCount(const TCHAR* InKey, const TCHAR* InValue) const;
+	uint32 GetCurrentPropertyKeyObjectCount(const TCHAR* InKey) const;
 
 	/** Per-category render settings. */
 	const FObjectTrackingCategoryRenderSettings& GetCategoryRenderSettings(const FString& InCategory) const;
@@ -97,6 +110,7 @@ private:
 
 	/** Whether an object is drawn at this time: category and property filters. Caller must hold a session read scope. */
 	bool IsObjectVisible(uint64 InWorldId, uint64 InObjectId, const TCHAR* InCategory, double InTime) const;
+	bool IsPropertyHidden(const FTrackedObjectProperty& InProperty) const;
 
 	/** Calls InCallback for each property of the object behind this marker, if it's an object marker. Acquires its own session read scope. */
 	void EnumerateMarkerProperties(uint64 InMarkerId, TFunctionRef<void(const FTrackedObjectProperty&)> InCallback) const;
@@ -156,6 +170,19 @@ private:
 	// Hidden property values; anything else is visible. Usually a handful, checked linearly with a case-sensitive compare
 	// to match how the trace distinguishes keys and values.
 	TArray<FHiddenPropertyValue> HiddenPropertyValues;
+
+	// Keyed by session string address: interned, so equal strings share an address, and the match is case-sensitive like the
+	// filters. (TMap refuses TCHAR* keys to avoid hashing them by address by mistake.)
+	struct FCurrentPropertyKeyCounts
+	{
+		uint32 ObjectCount = 0;
+		TMap<const void*, uint32> ValueObjectCounts;
+	};
+
+	// Per property key, object counts as of the last EnumerateMarkers.
+	TMap<const void*, FCurrentPropertyKeyCounts> CurrentPropertyCounts;
+
+	uint32 SessionSerial = 0;
 
 	struct FMarkerSource
 	{
