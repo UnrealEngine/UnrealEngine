@@ -43,4 +43,5 @@ extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarFullyQualifyModulesInManif
 extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarForceCompileFramework;
 extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarBreakOnVerseRuntimeError;
 extern COREUOBJECT_API TAutoConsoleVariable<int32> CVarTruncatedCallstackMaxDepth;
+extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarPersistenceAcceptAnyVoidValue;
 } // namespace Verse

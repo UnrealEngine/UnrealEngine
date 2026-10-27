@@ -1191,6 +1191,160 @@ assert_semantic_error(3643):
         snippet:
             struct1 := struct {}
 
+# `void` is only persistable as a container element, and `true` not at all. Persisted `void`
+# elements can't be changed to or from `logic`, `tuple()` or arrays, even though the readers
+# accept some of those encodings (see PersistentJsonVoid.versetest).
+# Test changing a `persistable` `[int]void` field to `[int]logic`
+assert_semantic_error(3645):
+    vpackage(P0,/Verse.org/VerseTests/Module, ?Role:=PersistenceCompatConstraint, ?Scope:=InternalUser):
+        snippet:
+            class1 := class<persistable><final>:
+                Property1:[int]void = map{}
+    vpackage(P1,/Verse.org/VerseTests/Module, ?Role:=Source, ?Scope:=InternalUser):
+        snippet:
+            class1 := class<persistable><final>:
+                Property1:[int]logic = map{}
+
+# Test changing a `persistable` `[int]void` field to `[int]tuple()`
+assert_semantic_error(3645):
+    vpackage(P0,/Verse.org/VerseTests/Module, ?Role:=PersistenceCompatConstraint, ?Scope:=InternalUser):
+        snippet:
+            class1 := class<persistable><final>:
+                Property1:[int]void = map{}
+    vpackage(P1,/Verse.org/VerseTests/Module, ?Role:=Source, ?Scope:=InternalUser):
+        snippet:
+            class1 := class<persistable><final>:
+                Property1:[int]tuple() = map{}
+
+# Test changing a `persistable` `[int]void` field to `[int][]int`
+assert_semantic_error(3645):
+    vpackage(P0,/Verse.org/VerseTests/Module, ?Role:=PersistenceCompatConstraint, ?Scope:=InternalUser):
+        snippet:
+            class1 := class<persistable><final>:
+                Property1:[int]void = map{}
+    vpackage(P1,/Verse.org/VerseTests/Module, ?Role:=Source, ?Scope:=InternalUser):
+        snippet:
+            class1 := class<persistable><final>:
+                Property1:[int][]int = map{}
+
+# Test changing a `persistable` `?void` field to `?logic`
+assert_semantic_error(3645):
+    vpackage(P0,/Verse.org/VerseTests/Module, ?Role:=PersistenceCompatConstraint, ?Scope:=InternalUser):
+        snippet:
+            class1 := class<persistable><final>:
+                Property1:?void = false
+    vpackage(P1,/Verse.org/VerseTests/Module, ?Role:=Source, ?Scope:=InternalUser):
+        snippet:
+            class1 := class<persistable><final>:
+                Property1:?logic = false
+
+# Test changing a `persistable` `[]void` field to `[]logic`
+assert_semantic_error(3645):
+    vpackage(P0,/Verse.org/VerseTests/Module, ?Role:=PersistenceCompatConstraint, ?Scope:=InternalUser):
+        snippet:
+            class1 := class<persistable><final>:
+                Property1:[]void = array{}
+    vpackage(P1,/Verse.org/VerseTests/Module, ?Role:=Source, ?Scope:=InternalUser):
+        snippet:
+            class1 := class<persistable><final>:
+                Property1:[]logic = array{}
+
+# Test changing a `persistable` `[int]logic` field to `[int]void`
+assert_semantic_error(3645):
+    vpackage(P0,/Verse.org/VerseTests/Module, ?Role:=PersistenceCompatConstraint, ?Scope:=InternalUser):
+        snippet:
+            class1 := class<persistable><final>:
+                Property1:[int]logic = map{}
+    vpackage(P1,/Verse.org/VerseTests/Module, ?Role:=Source, ?Scope:=InternalUser):
+        snippet:
+            class1 := class<persistable><final>:
+                Property1:[int]void = map{}
+
+# Test changing a `persistable` `[int]tuple()` field to `[int]void`
+assert_semantic_error(3645):
+    vpackage(P0,/Verse.org/VerseTests/Module, ?Role:=PersistenceCompatConstraint, ?Scope:=InternalUser):
+        snippet:
+            class1 := class<persistable><final>:
+                Property1:[int]tuple() = map{}
+    vpackage(P1,/Verse.org/VerseTests/Module, ?Role:=Source, ?Scope:=InternalUser):
+        snippet:
+            class1 := class<persistable><final>:
+                Property1:[int]void = map{}
+
+# Test changing a `persistable` `[int][]int` field to `[int]void`
+assert_semantic_error(3645):
+    vpackage(P0,/Verse.org/VerseTests/Module, ?Role:=PersistenceCompatConstraint, ?Scope:=InternalUser):
+        snippet:
+            class1 := class<persistable><final>:
+                Property1:[int][]int = map{}
+    vpackage(P1,/Verse.org/VerseTests/Module, ?Role:=Source, ?Scope:=InternalUser):
+        snippet:
+            class1 := class<persistable><final>:
+                Property1:[int]void = map{}
+
+# Test changing a `[int]true` field, which is not `persistable`, to `[int]logic`
+assert_semantic_error(3662, 3645):
+    vpackage(P0,/Verse.org/VerseTests/Module, ?Role:=PersistenceCompatConstraint, ?Scope:=InternalUser):
+        snippet:
+            class1 := class<persistable><final>:
+                Property1:[int]true = map{}
+    vpackage(P1,/Verse.org/VerseTests/Module, ?Role:=Source, ?Scope:=InternalUser):
+        snippet:
+            class1 := class<persistable><final>:
+                Property1:[int]logic = map{}
+
+# Test changing a `[int]true` field, which is not `persistable`, to `[int]tuple()`
+assert_semantic_error(3662, 3645):
+    vpackage(P0,/Verse.org/VerseTests/Module, ?Role:=PersistenceCompatConstraint, ?Scope:=InternalUser):
+        snippet:
+            class1 := class<persistable><final>:
+                Property1:[int]true = map{}
+    vpackage(P1,/Verse.org/VerseTests/Module, ?Role:=Source, ?Scope:=InternalUser):
+        snippet:
+            class1 := class<persistable><final>:
+                Property1:[int]tuple() = map{}
+
+# Test changing a `[int]true` field, which is not `persistable`, to `[int][]int`
+assert_semantic_error(3662, 3645):
+    vpackage(P0,/Verse.org/VerseTests/Module, ?Role:=PersistenceCompatConstraint, ?Scope:=InternalUser):
+        snippet:
+            class1 := class<persistable><final>:
+                Property1:[int]true = map{}
+    vpackage(P1,/Verse.org/VerseTests/Module, ?Role:=Source, ?Scope:=InternalUser):
+        snippet:
+            class1 := class<persistable><final>:
+                Property1:[int][]int = map{}
+
+# Test changing a `void` field to `logic`
+assert_semantic_error(3645):
+    vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { c<public> := class{X<public>:void} } }
+    vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { c<public> := class{X<public>:logic} } }
+
+# Test changing a `void` field to `tuple()`
+assert_semantic_error(3645):
+    vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { c<public> := class{X<public>:void} } }
+    vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { c<public> := class{X<public>:tuple()} } }
+
+# Test changing a `void` field to `[]int`
+assert_semantic_error(3645):
+    vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { c<public> := class{X<public>:void} } }
+    vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { c<public> := class{X<public>:[]int} } }
+
+# Test changing a `true` field to `logic`
+assert_semantic_error(3645):
+    vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { c<public> := class{X<public>:true} } }
+    vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { c<public> := class{X<public>:logic} } }
+
+# Test changing a `true` field to `tuple()`
+assert_semantic_error(3645):
+    vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { c<public> := class{X<public>:true} } }
+    vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { c<public> := class{X<public>:tuple()} } }
+
+# Test changing a `true` field to `[]int`
+assert_semantic_error(3645):
+    vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { c<public> := class{X<public>:true} } }
+    vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { c<public> := class{X<public>:[]int} } }
+
 # Test exposing a module with a `persistable` `class`
 assert_valid:
     vpackage(P0,/Verse.org/VerseTests/Module, ?Role:=PersistenceCompatConstraint, ?Scope:=InternalUser):

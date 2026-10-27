@@ -48,4 +48,5 @@ TAutoConsoleVariable<bool> CVarBreakOnVerseRuntimeError(TEXT("verse.Diagnostics.
 
 TAutoConsoleVariable<int32> CVarTruncatedCallstackMaxDepth(TEXT("Verse.Diagnostics.TruncatedCallstackMaxDepth"), 18, TEXT("If we're taking a truncated Callstack, this is the max depth of the callstack."));
 
+TAutoConsoleVariable<bool> CVarPersistenceAcceptAnyVoidValue(TEXT("verse.Persistence.AcceptAnyVoidValue"), true, TEXT("When true, persisted `void` values load from any stored JSON value. VerseVM writes the value that was converted to void (e.g. `false`) and BPVM writes \"EVerseTrue::Value\"; rejecting either fails the player's whole persisted entry."), ECVF_Default);
 } // namespace Verse

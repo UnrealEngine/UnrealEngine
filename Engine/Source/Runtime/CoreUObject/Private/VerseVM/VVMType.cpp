@@ -6,6 +6,7 @@
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMMapInline.h"
 #include "VerseVM/VVMArray.h"
+#include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMEmergentType.h"
 #include "VerseVM/VVMFalse.h"
@@ -103,7 +104,33 @@ DEFINE_PRIMITIVE_TYPE_DEFAULT_JSON(Range)
 DEFINE_PRIMITIVE_TYPE_DEFAULT_JSON(Rational) // TODO: Should we output Persona support rationals as Number?
 DEFINE_PRIMITIVE_TYPE_DEFAULT_JSON(Reference)
 DEFINE_PRIMITIVE_TYPE_DEFAULT_JSON(Persistable)
-DEFINE_PRIMITIVE_TYPE_DEFAULT_JSON(Void)
+
+DEFINE_PRIMITIVE_TYPE(Void)
+TSharedPtr<FJsonValue> VVoidType::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
+{
+	if (Format == EValueJSONFormat::Persona)
+	{
+		return nullptr;
+	}
+	TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
+	Object->SetStringField(TEXT("Type"), TEXT("Void"));
+	return MakeShared<FJsonValueObject>(Object);
+}
+
+VValue VVoidType::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format, FFromJsonCallback Callback)
+{
+	if (VValue Result = Callback(Context, JsonValue, *this))
+	{
+		return Result;
+	}
+	// A void value carries no data, so whatever was stored is accepted: this VM writes the value that was converted to void
+	// (e.g. `false` or `0`) and the BPVM writes "EVerseTrue::Value".
+	if (Format == EValueJSONFormat::Persistence && CVarPersistenceAcceptAnyVoidValue.GetValueOnAnyThread())
+	{
+		return GlobalFalse();
+	}
+	return VValue();
+}
 
 DEFINE_PRIMITIVE_TYPE(Char8)
 TSharedPtr<FJsonValue> VChar8Type::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)

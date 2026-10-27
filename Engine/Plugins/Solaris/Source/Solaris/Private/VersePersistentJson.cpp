@@ -18,7 +18,9 @@
 #include "AutoRTFM.h"
 #include "VerseString.h"
 
+#include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMFalse.h"
+#include "VerseVM/VVMVerseEnum.h"
 #include "VerseVM/Inline/VVMClassInline.h"
 #include "VerseVM/Inline/VVMNativeConstructorWrapperInline.h"
 #include "VerseVM/Inline/VVMObjectInline.h"
@@ -829,12 +831,19 @@ bool FromPersistentJson(
 	}
 	if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
 	{
+		UEnum* Enum = EnumProperty->GetEnum();
+		// `void` is represented as `EVerseTrue`, which has a single value, so whatever was stored is accepted:
+		// this VM writes "EVerseTrue::Value" and the VerseVM writes the value that was converted to void (e.g. `false` or `0`).
+		if (Enum == StaticEnum<EVerseTrue>() && CVarPersistenceAcceptAnyVoidValue.GetValueOnAnyThread())
+		{
+			EnumProperty->GetUnderlyingProperty()->SetIntPropertyValue(Value, static_cast<int64>(EVerseTrue::Value));
+			return true;
+		}
 		FString FullEnumName;
 		if (!JsonValue.TryGetString(FullEnumName))
 		{
 			return false;
 		}
-		UEnum* Enum = EnumProperty->GetEnum();
 		int64 EnumValue = Enum->GetValueByName(*FullEnumName);
 		if (EnumValue == INDEX_NONE)
 		{
