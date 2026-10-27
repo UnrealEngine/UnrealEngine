@@ -19,7 +19,7 @@ TEST_UAF_SYSTEM_ANIMATION_IMPL()
 }
 
 #if WITH_EDITOR
-#if WITH_AUTOMATION_WORKER
+#if WITH_AUTOMATION_WORKER && WITH_DEV_AUTOMATION_TESTS
 
 #include "AnimNextRigVMAssetEditorData.h"
 #include "Entries/AnimNextVariableEntry.h"
