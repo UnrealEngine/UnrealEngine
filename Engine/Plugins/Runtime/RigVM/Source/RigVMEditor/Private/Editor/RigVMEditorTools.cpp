@@ -33,13 +33,16 @@ RIGVMEDITOR_API bool PasteNodes(const FVector2D& PasteLocation
 	TArray<FName> NodeNamesCreated = ImportNodesFromText(PasteLocation, TextToImport, InFocusedController, InFocusedModel, InLocalFunctionLibrary, InGraphFunctionHost, true, bPrintPythonCommands);
 
 	const bool bPastePerformed = NodeNamesCreated.Num() > 0;
-	if (bPastePerformed)
+	if (bSetupUndoRedo)
 	{
-		InFocusedController->CloseUndoBracket();
-	}
-	else
-	{
-		InFocusedController->CancelUndoBracket();
+		if (bPastePerformed)
+		{
+			InFocusedController->CloseUndoBracket();
+		}
+		else
+		{
+			InFocusedController->CancelUndoBracket();
+		}
 	}
 
 	return bPastePerformed;
@@ -111,7 +114,10 @@ RIGVMEDITOR_API TArray<FName> ImportNodesFromText(const FVector2D& PasteLocation
 		}
 
 		InFocusedController->SetNodeSelection(NodesToSelect, bSetupUndoRedo, bPrintPythonCommands);
-		
+	}
+
+	if (bSetupUndoRedo)
+	{
 		if (NodeNames.Num() > 0)
 		{
 			InFocusedController->CloseUndoBracket();
