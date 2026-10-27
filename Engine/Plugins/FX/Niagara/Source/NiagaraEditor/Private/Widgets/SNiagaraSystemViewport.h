@@ -21,6 +21,7 @@ class FAssetEditorToolkit;
 class FNiagaraSystemEditorViewportClient;
 class FNiagaraSystemInstance;
 class UNiagaraEffectType;
+enum class ENiagaraViewportFocusMode : uint8;
 
 /**
  * Niagara Editor Preview viewport widget
@@ -112,8 +113,11 @@ public:
 	float GetFloorOffset() const;
 	void SetFloorOffset(float Offset);
 
+	ENiagaraViewportFocusMode GetFocusMode() const;
+	void SetFocusMode(ENiagaraViewportFocusMode InFocusMode);
+	bool IsFocusModeSelected(ENiagaraViewportFocusMode InFocusMode) const;
+
 	bool IsManualFocusDistanceEnabled() const;
-	void ToggleManualFocusDistance();
 	void SetManualFocusDistance(float Distance);
 	float GetManualFocusDistance() const;
 
@@ -131,6 +135,9 @@ protected:
 private:
 	virtual bool IsVisible() const override;
 	void OnScreenShotCaptured(UTexture2D* ScreenShot);
+
+	/** World space bounds of the particles that currently exist, or an invalid box when the simulation has nothing to frame. Stalls on a GPU readback. */
+	FBox CalculateDynamicFocusBounds();
 
 	/** The parent tab where this viewport resides */
 	TWeakPtr<SDockTab> ParentTab;

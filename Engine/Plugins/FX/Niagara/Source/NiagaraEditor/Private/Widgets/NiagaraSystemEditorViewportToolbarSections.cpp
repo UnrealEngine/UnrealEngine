@@ -5,6 +5,7 @@
 #include "EditorViewportCommands.h"
 #include "NiagaraEditorCommands.h"
 #include "NiagaraEditorStyle.h"
+#include "NiagaraSystemEditorData.h"
 #include "SNiagaraSystemViewport.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
@@ -184,17 +185,41 @@ namespace UE::NiagaraSystemEditor
 
 					FToolMenuSection& UnnamedSection = InMenu->FindOrAddSection(NAME_None);
 
-					UnnamedSection.AddMenuEntry(
-						NAME_None,
-						LOCTEXT("FocusOverrideEnable", "Focus Override Enabled"),
-						LOCTEXT("FocusOverrideEnableToolTip", "When enable we will override the default focus method, which is to use the bounding box."),
-						FSlateIcon(),
-						FUIAction(
-							FExecuteAction::CreateSP(NiagaraSystemViewport.Get(), &SNiagaraSystemViewport::ToggleManualFocusDistance),
-							FCanExecuteAction(),
-							FIsActionChecked::CreateSP(NiagaraSystemViewport.Get(), &SNiagaraSystemViewport::IsManualFocusDistanceEnabled)
-						),
-						EUserInterfaceActionType::ToggleButton
+					auto AddFocusModeEntry = [&UnnamedSection, NiagaraSystemViewport](FName InName, const FText& InLabel, const FText& InToolTip, ENiagaraViewportFocusMode InFocusMode)
+					{
+						UnnamedSection.AddMenuEntry(
+							InName,
+							InLabel,
+							InToolTip,
+							FSlateIcon(),
+							FUIAction(
+								FExecuteAction::CreateSP(NiagaraSystemViewport.Get(), &SNiagaraSystemViewport::SetFocusMode, InFocusMode),
+								FCanExecuteAction(),
+								FIsActionChecked::CreateSP(NiagaraSystemViewport.Get(), &SNiagaraSystemViewport::IsFocusModeSelected, InFocusMode)
+							),
+							EUserInterfaceActionType::RadioButton
+						);
+					};
+
+					AddFocusModeEntry(
+						"FocusModeSystemBounds",
+						LOCTEXT("FocusModeSystemBounds", "System Bounds"),
+						LOCTEXT("FocusModeSystemBoundsToolTip", "Frame the system bounds. GPU emitters require fixed bounds, which are usually sized as a safety margin and so are far larger than the visible effect."),
+						ENiagaraViewportFocusMode::SystemBounds
+					);
+
+					AddFocusModeEntry(
+						"FocusModeFocusDistance",
+						LOCTEXT("FocusModeFocusDistance", "Focus Distance"),
+						LOCTEXT("FocusModeFocusDistanceToolTip", "Frame the distance set below, around the system origin."),
+						ENiagaraViewportFocusMode::FocusDistance
+					);
+
+					AddFocusModeEntry(
+						"FocusModeDynamicBounds",
+						LOCTEXT("FocusModeDynamicBounds", "Dynamic Bounds (Current Particles)"),
+						LOCTEXT("FocusModeDynamicBoundsToolTip", "Frame the particles that currently exist, including the extents their renderers add. Samples the simulation once per focus, which stalls on a GPU readback."),
+						ENiagaraViewportFocusMode::DynamicBounds
 					);
 
 					UnnamedSection.AddEntry(

@@ -123,6 +123,12 @@ void UNiagaraSystemEditorData::PostLoadFromOwner(UObject* InOwner)
 		UpdatePlaybackRangeFromEmitters(*OwningSystem);
 	}
 
+	if (bViewportManualFocusDistanceEnabled_DEPRECATED)
+	{
+		bViewportManualFocusDistanceEnabled_DEPRECATED = false;
+		ViewportFocusMode = ENiagaraViewportFocusMode::FocusDistance;
+	}
+
 	if (SystemOverviewGraph == nullptr)
 	{
 		SystemOverviewGraph = NewObject<UEdGraph>(this, "NiagaraOverview", RF_Transactional);

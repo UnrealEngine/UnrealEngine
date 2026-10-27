@@ -720,7 +720,7 @@ void FNiagaraSystemViewportClient::FocusViewport(FBox FocusBounds, bool bInstant
 	}
 
 	UNiagaraSystemEditorData* SystemEditorData = GetSystemEditorData();
-	if (SystemEditorData && SystemEditorData->GetViewportManualFocusDistanceEnabled())
+	if (SystemEditorData && SystemEditorData->GetViewportFocusMode() == ENiagaraViewportFocusMode::FocusDistance)
 	{
 		const float Distance = SystemEditorData->GetViewportManualFocusDistance();
 		const FVector HDistance = FVector(Distance * 0.5f);
@@ -1021,18 +1021,28 @@ void SNiagaraSystemViewport::SetFloorOffset(float Offset)
 	}
 }
 
-bool SNiagaraSystemViewport::IsManualFocusDistanceEnabled() const
+ENiagaraViewportFocusMode SNiagaraSystemViewport::GetFocusMode() const
 {
 	UNiagaraSystemEditorData* SystemEditorData = SystemViewportClient->GetSystemEditorData();
-	return SystemEditorData ? SystemEditorData->GetViewportManualFocusDistanceEnabled() : false;
+	return SystemEditorData ? SystemEditorData->GetViewportFocusMode() : ENiagaraViewportFocusMode::SystemBounds;
 }
 
-void SNiagaraSystemViewport::ToggleManualFocusDistance()
+void SNiagaraSystemViewport::SetFocusMode(ENiagaraViewportFocusMode InFocusMode)
 {
 	if ( UNiagaraSystemEditorData* SystemEditorData = SystemViewportClient->GetSystemEditorData() )
 	{
-		SystemEditorData->SetViewportManualFocusDistanceEnabled(!SystemEditorData->GetViewportManualFocusDistanceEnabled());
+		SystemEditorData->SetViewportFocusMode(InFocusMode);
 	}
+}
+
+bool SNiagaraSystemViewport::IsFocusModeSelected(ENiagaraViewportFocusMode InFocusMode) const
+{
+	return GetFocusMode() == InFocusMode;
+}
+
+bool SNiagaraSystemViewport::IsManualFocusDistanceEnabled() const
+{
+	return GetFocusMode() == ENiagaraViewportFocusMode::FocusDistance;
 }
 
 void SNiagaraSystemViewport::SetManualFocusDistance(float Distance)
@@ -1269,11 +1279,46 @@ void SNiagaraSystemViewport::OnFocusViewportToSelection()
 			bShouldActivateOrbitAfterTransitioning = SystemViewportClient->ShouldOrbitCamera();
 		}
 
-		SystemViewportClient->FocusViewport(PreviewComponent->Bounds.GetBox(), false);
+		FBox FocusBounds = PreviewComponent->Bounds.GetBox();
+		if (GetFocusMode() == ENiagaraViewportFocusMode::DynamicBounds)
+		{
+			const FBox DynamicBounds = CalculateDynamicFocusBounds();
+			if (DynamicBounds.IsValid)
+			{
+				FocusBounds = DynamicBounds;
+			}
+		}
+
+		SystemViewportClient->FocusViewport(FocusBounds, false);
 
 		// this will reactivate orbit mode after the transition is done, if needed
 		bIsViewTransitioning = true;
 	}
+}
+
+FBox SNiagaraSystemViewport::CalculateDynamicFocusBounds()
+{
+	FNiagaraSystemInstanceControllerPtr SystemInstanceController = PreviewComponent ? PreviewComponent->GetSystemInstanceController() : nullptr;
+	FNiagaraSystemInstance* SystemInstance = SystemInstanceController.IsValid() ? SystemInstanceController->GetSystemInstance_Unsafe() : nullptr;
+	if (SystemInstance == nullptr)
+	{
+		return FBox(ForceInit);
+	}
+
+	// Reads the GPU simulation back and flushes rendering commands, so this must stay on the explicit focus action rather than anything per frame.
+	const FBox LocalBounds = SystemInstance->CalculateDynamicBounds();
+	if (LocalBounds.IsValid == false)
+	{
+		return FBox(ForceInit);
+	}
+
+	// A single particle produces a degenerate box, which focus turns into an unusably extreme zoom.
+	constexpr double MinFocusExtent = 50.0;
+	FBox FocusBounds = LocalBounds.TransformBy(PreviewComponent->GetComponentTransform());
+	const FVector Center = FocusBounds.GetCenter();
+	FocusBounds += Center - FVector(MinFocusExtent);
+	FocusBounds += Center + FVector(MinFocusExtent);
+	return FocusBounds;
 }
 
 void SNiagaraSystemViewport::TogglePreviewGrid()

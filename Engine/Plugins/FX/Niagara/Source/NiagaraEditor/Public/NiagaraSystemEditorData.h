@@ -16,6 +16,18 @@ class UNiagaraSystem;
 class UEdGraph;
 class AActor;
 
+/** How the preview viewport frames the system when focusing on it. */
+UENUM()
+enum class ENiagaraViewportFocusMode : uint8
+{
+	/** Frame the system bounds. GPU emitters require fixed bounds, which are usually sized as a safety margin and so are far larger than the visible effect. */
+	SystemBounds,
+	/** Frame a user specified distance around the system origin. */
+	FocusDistance,
+	/** Frame the particles that currently exist, including the extents their renderers add. Samples the simulation once per focus, which stalls on a GPU readback. */
+	DynamicBounds,
+};
+
 /** Editor only folder data for emitters in a system. */
 UCLASS()
 class UNiagaraSystemEditorFolder : public UObject
@@ -180,8 +192,8 @@ public:
 	NIAGARAEDITOR_API FNiagaraSystemBlueprintPreviewSettings& GetMutableBlueprintPreviewSettings();
 	NIAGARAEDITOR_API void SetBlueprintPreviewSettings(const FNiagaraSystemBlueprintPreviewSettings& InSettings);
 	
-	bool GetViewportManualFocusDistanceEnabled() const { return bViewportManualFocusDistanceEnabled; }
-	void SetViewportManualFocusDistanceEnabled(bool bEnabled) { bViewportManualFocusDistanceEnabled = bEnabled; }
+	ENiagaraViewportFocusMode GetViewportFocusMode() const { return ViewportFocusMode; }
+	void SetViewportFocusMode(ENiagaraViewportFocusMode InFocusMode) { ViewportFocusMode = InFocusMode; }
 
 	float GetViewportManualFocusDistance() const { return ViewportManualFocusDistance; }
 	void SetViewportManualFocusDistance(float Distance) { ViewportManualFocusDistance = FMath::Max(Distance, 1.0f); }
@@ -241,8 +253,12 @@ private:
 	FOnUserParameterScriptVariablesSynced OnUserParameterScriptVariablesSyncedDelegate;
 
 	UPROPERTY()
-	bool bViewportManualFocusDistanceEnabled = false;
+	ENiagaraViewportFocusMode ViewportFocusMode = ENiagaraViewportFocusMode::SystemBounds;
 
 	UPROPERTY()
 	float ViewportManualFocusDistance = 100.0f;
+
+	/** Superseded by ViewportFocusMode, which PostLoadFromOwner converts this into. */
+	UPROPERTY()
+	bool bViewportManualFocusDistanceEnabled_DEPRECATED = false;
 };
