@@ -333,7 +333,7 @@ static bool SampleFace(
 
 	VEUV::FSampleData& Sample = Voxel.Samples.AddDefaulted_GetRef();
 	Sample.Position = P;
-	Sample.Normal = (P1 - P0).cross(P2 - P0).normalized();
+	Sample.Normal = (P2 - P0).cross(P1 - P0).normalized();
 	Sample.Type = Type;
 	
 	Voxel.SampleAverageNormal += Sample.Normal;
