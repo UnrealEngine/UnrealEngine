@@ -22,6 +22,7 @@ DECLARE_LOG_CATEGORY_EXTERN(LogModularBase, Log, All);
 struct FModularVehicleAsyncInput;
 struct FChaosSimModuleManagerAsyncOutput;
 class UClusterUnionComponent;
+class IVehicleSimBaseComponentInterface;
 namespace Chaos
 {
 	class FSimTreeUpdates;
@@ -154,6 +155,18 @@ public:
 
 	// Create sim components in hierarchy from parent component - used by code path that does not rely on cluster union
 	UE_API virtual void CreateIndependentSimComponents(USceneComponent* RootComponent, USceneComponent* AttachedComponent, int ParentIndex, int TransformIndex, Chaos::FSimTreeUpdates& TreeUpdatesOut);
+
+	// Transformless sim components are not in the attachment hierarchy, so gather them from the owning actor
+	UE_API virtual void CreateTransformlessSimComponents(int ParentIndex, int TransformIndex, Chaos::FSimTreeUpdates& TreeUpdatesOut);
+
+	// Build the sim module for a component and splice it into the tree, returning its tree index
+	UE_API int AddSimModuleForComponent(IVehicleSimBaseComponentInterface* ComponentInterface, UActorComponent* OwningComponent, const FTransform& ComponentTransform, int TransformIndex, int ParentIndex, Chaos::FSimTreeUpdates& TreeUpdatesOut);
+
+	// Cluster union path: action the transformless sim components as their own tree update, straight after the part at construction index 0
+	UE_API void ActionTransformlessSimComponentTreeUpdates();
+
+	// Transformless sim components leave with the vehicle rather than a part, so give them the same removal the parts get
+	UE_API void RemoveTransformlessSimComponents();
 
 	UE_API void PreTickGT(float DeltaTime);
 	UE_API void UpdateState(float DeltaTime);
@@ -318,10 +331,10 @@ public:
 
 	/*** Map simulation component to our vehicle setup data */
 	UPROPERTY()
-	TMap<TObjectPtr<USceneComponent>, FVehicleComponentData> ComponentToPhysicsObjects;
+	TMap<TObjectPtr<UActorComponent>, FVehicleComponentData> ComponentToPhysicsObjects;
 
 	/*** Map physics sim GUID to actor component */
-	TMap<int, TWeakObjectPtr<USceneComponent>> PhysicsGuidToComponent;
+	TMap<int, TWeakObjectPtr<UActorComponent>> PhysicsGuidToComponent;
 
 	UClusterUnionComponent* ClusterUnionComponent;
 
@@ -506,6 +519,9 @@ private:
 
 	int32 LastComponentAddIndex = INDEX_NONE;
 	TMap<TObjectKey<USceneComponent>, Chaos::FSimTreeUpdates> PendingTreeUpdates;
+
+	/*** Transform index each cluster union part was built with, so modules that follow a part can be built against the same one */
+	TMap<TObjectKey<USceneComponent>, int32> PartTransformIndices;
 
 	int32 NextConstructionIndex = 0;
 

@@ -3,10 +3,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "UObject/ObjectPtr.h"
+#include "Components/ActorComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
 #include "SimModule/ModuleInput.h"
+#include "UObject/ObjectPtr.h"
 
 #include "VehicleSimBaseComponent.generated.h"
 
@@ -124,6 +125,34 @@ public:
 
 	/** IVehicleSimBaseComponentInterface overrides */
 	virtual TArray<FModuleInputSetup> GetInputConfig() const override { return InputConfig; }
+	/** END IVehicleSimBaseComponentInterface overrides */
+};
+
+/** This is for sim components that need no transform of their own; the vehicle root supplies it. */
+UCLASS(MinimalAPI, BlueprintType, Blueprintable)
+class UVehicleSimActorComponent
+	: public UActorComponent
+	, public IVehicleSimBaseComponentInterface
+{
+	GENERATED_BODY()
+
+public:
+
+	UE_API UVehicleSimActorComponent();
+
+protected:
+
+	UPROPERTY(EditAnywhere, Category = VehicleInput)
+	TArray<FModuleInputSetup> InputConfig;
+
+	int32 TreeIndex = INDEX_NONE;
+
+public:
+
+	/** IVehicleSimBaseComponentInterface overrides */
+	virtual TArray<FModuleInputSetup> GetInputConfig() const override { return InputConfig; }
+	UE_API virtual void SetTreeIndex(const int32 NewValue) override;
+	virtual int32 GetTreeIndex() const override { return TreeIndex; }
 	/** END IVehicleSimBaseComponentInterface overrides */
 };
 

@@ -2,32 +2,32 @@
 
 #include "ChaosModularVehicle/ModularVehicleBaseComponent.h"
 #include "ChaosModularVehicle/ChaosSimModuleManager.h"
-#include "ChaosModularVehicle/VehicleSimBaseComponent.h"
-#include "ChaosModularVehicle/ModularVehicleDefaultAsyncInput.h"
-#include "ChaosModularVehicle/ModularVehicleAnimationInstance.h"
+#include "ChaosModularVehicle/ChaosSimModuleManagerAsyncCallback.h"
 #include "ChaosModularVehicle/InputProducer.h"
-#include "Engine/Engine.h"
+#include "ChaosModularVehicle/ModularVehicleAnimationInstance.h"
+#include "ChaosModularVehicle/ModularVehicleDefaultAsyncInput.h"
+#include "ChaosModularVehicle/VehicleSimBaseComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/Canvas.h"
+#include "Engine/Engine.h"
 #include "Engine/OverlapResult.h"
-#include "PhysicsEngine/PhysicsSettings.h"
-#include "PhysicsEngine/ClusterUnionComponent.h"
-#include "PhysicsEngine/PhysicsObjectExternalInterface.h"
-#include "PhysicsEngine/BodySetup.h"
+#include "GameFramework/Actor.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "GeometryCollection/GeometryCollectionComponent.h"
+#include "Misc/ScopeRWLock.h"
 #include "Net/Core/PushModel/PushModel.h"
 #include "Net/UnrealNetwork.h"
-#include "GameFramework/PlayerController.h"
-#include "GameFramework/Pawn.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "PhysicsEngine/ClusterUnionComponent.h"
+#include "PhysicsEngine/PhysicsObjectExternalInterface.h"
+#include "PhysicsEngine/PhysicsSettings.h"
+#include "PhysicsProxy/ClusterUnionPhysicsProxy.h"
+#include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "SimModule/SimModuleTree.h"
 #include "SimModule/SimulationModuleBase.h"
-#include "PhysicsProxy/SingleParticlePhysicsProxy.h"
-#include "PhysicsProxy/ClusterUnionPhysicsProxy.h"
-#include "GeometryCollection/GeometryCollectionComponent.h"
-#include "Components/StaticMeshComponent.h"
-#include "Components/SkeletalMeshComponent.h"
-#include "Misc/ScopeRWLock.h"
-
-#include "ChaosModularVehicle/ChaosSimModuleManagerAsyncCallback.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ModularVehicleBaseComponent)
 
@@ -292,6 +292,9 @@ void UModularVehicleBaseComponent::OnDestroyPhysicsState()
 		ClusterUnionComponent->OnComponentRemovedNativeEvent.RemoveAll(this);
 	}
 
+	// Before the unbind below, so OnModuleRemoved still reaches each component
+	RemoveTransformlessSimComponents();
+
 	OnModuleAddedNativeEvent.RemoveAll(this);
 	OnModuleRemovedNativeEvent.RemoveAll(this);
 
@@ -537,91 +540,17 @@ void UModularVehicleBaseComponent::CreateAssociatedSimComponents(USceneComponent
 
 		ensure(TransformIndex < ChildParticles.Num());
 
-		if (Chaos::ISimulationModuleBase* NewModule = ComponentInterface->CreateNewCoreModule())
+		const FTransform ClusterUnionComponentTransform = ClusterUnionComponent->GetComponentTransform();
+		const FTransform ComponentTransform = AttachedComponent->GetComponentTransform().GetRelativeTransform(ClusterUnionComponentTransform);
+
+		const int NewTreeIndex = AddSimModuleForComponent(ComponentInterface, AttachedComponent, ComponentTransform, TransformIndex, ParentIndex, TreeUpdatesOut);
+		if (NewTreeIndex != INDEX_NONE)
 		{
-			FTransform ClusterUnionComponentTransform = ClusterUnionComponent->GetComponentTransform();
-			FTransform ComponentTransform = AttachedComponent->GetComponentTransform().GetRelativeTransform(ClusterUnionComponentTransform);
-			int TreeIndex = INDEX_NONE;
-			
-			TUniquePtr<Chaos::FSimModuleTree>& SimModuleTree = VehicleSimulationPT->AccessSimComponentTree();
-
-	#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-			FString DebugString;
-			NewModule->GetDebugString(DebugString);
-			UE_LOGF(LogModularBase, Log, "CreateAssociatedSimComponents Found Sim Component %ls (%ls)", *NewModule->GetDebugName(), *DebugString);
-	#endif
-
-			FVector LocalOffset(0, 0, 0);
-			FVector LocalOffsetCOM(0, 0, 0);
-			FTransform PhysicsTransform = FTransform::Identity;
-
-			FTransform InitialTransform = ChildParticles[TransformIndex].ChildToParent;
-			InitialTransform.SetLocation(InitialTransform.GetLocation());
-			NewModule->SetSimModuleTree(SimModuleTree.Get());
-			TreeIndex = TreeUpdatesOut.AddNodeBelow(ParentIndex, NewModule);
-			NewModule->SetTransformIndex(TransformIndex);
-			NewModule->SetParticleIndex(ChildParticles[TransformIndex].ParticleIdx);
-
-			NewModule->SetIntactTransform(FTransform::Identity);
-			NewModule->SetClusteredTransform(InitialTransform);
-			NewModule->SetClustered(true);
-
-			FVehicleComponentData& ComponentData = ComponentToPhysicsObjects.FindOrAdd(AttachedComponent);
-			ComponentData.Guid = GenerateNewGuid();
-			NewModule->SetGuid(ComponentData.Guid);
-
-			PhysicsGuidToComponent.Add(ComponentData.Guid, AttachedComponent);
-
-			NewModule->SetInitialParticleTransform(InitialTransform);
-			NewModule->SetComponentTransform(ComponentTransform);
-
-			FTransform ClusterredTransform(FQuat::Identity, InitialTransform.GetLocation());
-			NewModule->SetClusteredTransform(ClusterredTransform);
-
-			const bool bIsAnimationEnabled = ComponentInterface->GetAnimationEnabled();
-			const FName ComponentBoneName = ComponentInterface->GetBoneName();
-			// Now always using ModuleAnimationSetups even when there is no bone specified. ModuleAnimationSetups can be used to drive
-			// transforms in components, not just skeletal mesh bones.
-			if (bIsAnimationEnabled)
-			{
-				// if bone already exists then use that (separate wheel and suspension modules can share same bone)
-
-				int FoundIndex = INDEX_NONE;
-				if (ComponentBoneName != NAME_None)
-				{
-					for (int I = 0; I < ModuleAnimationSetups.Num(); I++)
-					{
-						if (ModuleAnimationSetups[I].BoneName == ComponentBoneName)
-						{
-							FoundIndex = I;
-							break;
-						}
-					}
-				}
-
-				const FVector& ComponentAnimationOffset = ComponentInterface->GetAnimationOffset();
-				if (FoundIndex != INDEX_NONE)
-				{
-					NewModule->SetAnimationData(ComponentBoneName, ComponentAnimationOffset, FoundIndex);
-				}
-				else
-				{
-					NewModule->SetAnimationData(ComponentBoneName, ComponentAnimationOffset, ModuleAnimationSetups.Num());
-					FModuleAnimationSetup AnimSetup(NewModule->GetBoneName(), TransformIndex);
-					ModuleAnimationSetups.Add(AnimSetup);
-				}
-			}
-
-			// store the tree index in the original sim component
-			ComponentInterface->SetTreeIndex(TreeIndex);
-			ParentIndex = TreeIndex;
-
-			if (GetPhysicsProxy())
-			{
-				NewModule->OnConstruction_External(RootPhysicsObject);
-			}
+			ParentIndex = NewTreeIndex;
 		}
 	}
+
+	// Sim components without a transform are absent from the attachment hierarchy; ActionTransformlessSimComponentTreeUpdates adds them.
 
 	// get this components children, not all children
 	TArray<USceneComponent*> Children;
@@ -637,6 +566,225 @@ void UModularVehicleBaseComponent::CreateAssociatedSimComponents(USceneComponent
 	}
 
 	UpdatePhysicalProperties();
+}
+
+int UModularVehicleBaseComponent::AddSimModuleForComponent(IVehicleSimBaseComponentInterface* ComponentInterface, UActorComponent* OwningComponent, const FTransform& ComponentTransform, int TransformIndex, int ParentIndex, Chaos::FSimTreeUpdates& TreeUpdatesOut)
+{
+	if (ComponentInterface == nullptr || OwningComponent == nullptr || !VehicleSimulationPT)
+	{
+		return INDEX_NONE;
+	}
+
+	if (RootPhysicsObject == nullptr)
+	{
+		CacheRootPhysicsObject(GetPhysicsProxy());
+	}
+
+	// Only a cluster union part's scene components bind to its child particle; independent-path and transformless modules keep the component transform on the root.
+	FTransform InitialTransform = ComponentTransform;
+	Chaos::FUniqueIdx ParticleIndex;
+	Chaos::FClusterUnionPhysicsProxy* ClusterUnionProxy = (ClusterUnionComponent != nullptr) ? ClusterUnionComponent->GetPhysicsProxy() : nullptr;
+	if (ClusterUnionProxy != nullptr && OwningComponent->IsA<USceneComponent>())
+	{
+		const TArray<Chaos::FClusterUnionChildData>& ChildParticles = ClusterUnionProxy->GetSyncedData_External().ChildParticles;
+		if (!ensure(ChildParticles.IsValidIndex(TransformIndex)))
+		{
+			return INDEX_NONE;
+		}
+
+		InitialTransform = ChildParticles[TransformIndex].ChildToParent;
+		ParticleIndex = ChildParticles[TransformIndex].ParticleIdx;
+	}
+
+	Chaos::ISimulationModuleBase* NewModule = ComponentInterface->CreateNewCoreModule();
+	if (NewModule == nullptr)
+	{
+		return INDEX_NONE;
+	}
+
+	TUniquePtr<Chaos::FSimModuleTree>& SimModuleTree = VehicleSimulationPT->AccessSimComponentTree();
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	FString DebugString;
+	NewModule->GetDebugString(DebugString);
+	UE_LOGF(LogModularBase, Log, "AddSimModuleForComponent Found Sim Component %ls (%ls)", *NewModule->GetDebugName(), *DebugString);
+#endif
+
+	NewModule->SetSimModuleTree(SimModuleTree.Get());
+	const int TreeIndex = TreeUpdatesOut.AddNodeBelow(ParentIndex, NewModule);
+	NewModule->SetTransformIndex(TransformIndex);
+	NewModule->SetParticleIndex(ParticleIndex);
+
+	NewModule->SetIntactTransform(FTransform::Identity);
+	NewModule->SetClusteredTransform(InitialTransform);
+	NewModule->SetClustered(true);
+
+	FVehicleComponentData& ComponentData = ComponentToPhysicsObjects.FindOrAdd(OwningComponent);
+	ComponentData.Guid = GenerateNewGuid();
+	NewModule->SetGuid(ComponentData.Guid);
+
+	PhysicsGuidToComponent.Add(ComponentData.Guid, OwningComponent);
+
+	NewModule->SetInitialParticleTransform(InitialTransform);
+	NewModule->SetComponentTransform(ComponentTransform);
+
+	const FTransform ClusterredTransform(FQuat::Identity, InitialTransform.GetLocation());
+	NewModule->SetClusteredTransform(ClusterredTransform);
+
+	const bool bIsAnimationEnabled = ComponentInterface->GetAnimationEnabled();
+	const FName ComponentBoneName = ComponentInterface->GetBoneName();
+	// Now always using ModuleAnimationSetups even when there is no bone specified. ModuleAnimationSetups can be used to drive
+	// transforms in components, not just skeletal mesh bones.
+	if (bIsAnimationEnabled)
+	{
+		// if bone already exists then use that (separate wheel and suspension modules can share same bone)
+
+		int FoundIndex = INDEX_NONE;
+		if (ComponentBoneName != NAME_None)
+		{
+			for (int I = 0; I < ModuleAnimationSetups.Num(); I++)
+			{
+				if (ModuleAnimationSetups[I].BoneName == ComponentBoneName)
+				{
+					FoundIndex = I;
+					break;
+				}
+			}
+		}
+
+		const FVector& ComponentAnimationOffset = ComponentInterface->GetAnimationOffset();
+		if (FoundIndex != INDEX_NONE)
+		{
+			NewModule->SetAnimationData(ComponentBoneName, ComponentAnimationOffset, FoundIndex);
+		}
+		else
+		{
+			NewModule->SetAnimationData(ComponentBoneName, ComponentAnimationOffset, ModuleAnimationSetups.Num());
+			FModuleAnimationSetup AnimSetup(NewModule->GetBoneName(), TransformIndex);
+			ModuleAnimationSetups.Add(AnimSetup);
+		}
+	}
+
+	// store the tree index in the original sim component
+	ComponentInterface->SetTreeIndex(TreeIndex);
+
+	if (GetPhysicsProxy())
+	{
+		NewModule->OnConstruction_External(RootPhysicsObject);
+	}
+
+	return TreeIndex;
+}
+
+// OwnedComponents has no cross-role order guarantee, and this order sets the networked tree and input indices, so sort by name.
+static void SortTransformlessSimComponents(TArray<UVehicleSimActorComponent*, TInlineAllocator<NumInlinedActorComponents>>& SimComponents)
+{
+	SimComponents.RemoveAll([](const UVehicleSimActorComponent* SimComponent) { return SimComponent == nullptr; });
+	SimComponents.Sort([](const UVehicleSimActorComponent& A, const UVehicleSimActorComponent& B)
+		{
+			const int32 ClassOrder = A.GetClass()->GetFName().Compare(B.GetClass()->GetFName());
+			return (ClassOrder != 0) ? (ClassOrder < 0) : (A.GetFName().Compare(B.GetFName()) < 0);
+		});
+}
+
+void UModularVehicleBaseComponent::CreateTransformlessSimComponents(int ParentIndex, int TransformIndex, Chaos::FSimTreeUpdates& TreeUpdatesOut)
+{
+	AActor* Owner = GetOwner();
+	if (Owner == nullptr)
+	{
+		return;
+	}
+
+	TInlineComponentArray<UVehicleSimActorComponent*> SimComponents(Owner);
+	SortTransformlessSimComponents(SimComponents);
+
+	for (UVehicleSimActorComponent* SimComponent : SimComponents)
+	{
+		if (ComponentToPhysicsObjects.Contains(SimComponent))
+		{
+			continue;
+		}
+
+		// Identity: these modules sit on the vehicle root on every path, never on the part whose TransformIndex they inherit here.
+		AddSimModuleForComponent(SimComponent, SimComponent, FTransform::Identity, TransformIndex, ParentIndex, TreeUpdatesOut);
+	}
+}
+
+void UModularVehicleBaseComponent::ActionTransformlessSimComponentTreeUpdates()
+{
+	// Tree indices are networked, so follow construction index 0 on every role rather than whichever part arrived first here.
+	int32 TransformIndex = 0;
+	for (const FConstructionData& Data : ConstructionDatas)
+	{
+		if (Data.ConstructionIndex == 0)
+		{
+			if (const int32* PartTransformIndex = PartTransformIndices.Find(Data.Component.Get()))
+			{
+				TransformIndex = *PartTransformIndex;
+			}
+			break;
+		}
+	}
+
+	// INDEX_NONE parent: every module in the update becomes a root, as on the independent (skeletal/static mesh) path.
+	Chaos::FSimTreeUpdates TransformlessTreeUpdates;
+	CreateTransformlessSimComponents(INDEX_NONE, TransformIndex, TransformlessTreeUpdates);
+	if (TransformlessTreeUpdates.GetNewModules().Num() > 0)
+	{
+		ActionTreeUpdates(&TransformlessTreeUpdates);
+	}
+}
+
+void UModularVehicleBaseComponent::RemoveTransformlessSimComponents()
+{
+	if (VehicleSimulationPT == nullptr)
+	{
+		return;
+	}
+
+	TUniquePtr<Chaos::FSimModuleTree>& SimModuleTree = VehicleSimulationPT->AccessSimComponentTree();
+	if (SimModuleTree.IsValid() == false)
+	{
+		return;
+	}
+
+	TSet<int32> TransformlessGuids;
+	for (auto It = ComponentToPhysicsObjects.CreateIterator(); It; ++It)
+	{
+		if (Cast<UVehicleSimActorComponent>(It.Key()) != nullptr)
+		{
+			TransformlessGuids.Add(It.Value().Guid);
+			It.RemoveCurrent();
+		}
+	}
+
+	// Mirrors the per-part teardown in RemoveComponentFromSimulationImpl, including its lock; the tree itself is released by DestroyVehicleSim.
+	TArray<Chaos::FCreatedModule> RemovedModules;
+	{
+		UE::TWriteScopeLock TreeConfigLock(VehicleSimulationPT->TreeConfigurationLock);
+
+		for (int Index = 0; Index < SimModuleTree->GetNumNodes() && TransformlessGuids.Num() > 0; Index++)
+		{
+			if (Chaos::ISimulationModuleBase* SimModule = SimModuleTree->GetNode(Index).SimModule)
+			{
+				if (TransformlessGuids.Remove(SimModule->GetGuid()) > 0)
+				{
+					RemovedModules.Emplace(SimModule->GetSimType(), SimModule->GetGuid(), SimModule->GetTreeIndex());
+
+					SimModule->SetAnimationEnabled(false);
+					SimModule->SetStateFlags(Chaos::eSimModuleState::Disabled);
+					SimModule->OnTermination_External();
+				}
+			}
+		}
+	}
+
+	for (const Chaos::FCreatedModule& RemovedModule : RemovedModules)
+	{
+		// Broadcast before the entry is removed: OnModuleRemoved finds the sim component through it.
+		BroadcastModuleRemovedEvent(RemovedModule.SimType, RemovedModule.Guid, RemovedModule.TreeIndex);
+		PhysicsGuidToComponent.Remove(RemovedModule.Guid);
+	}
 }
 
 /**
@@ -998,6 +1146,7 @@ void UModularVehicleBaseComponent::BeginPlay()
 
 						Chaos::FSimTreeUpdates LatestTreeUpdates;
 						CreateIndependentSimComponents(RootBodyComponent, RootBodyComponent, ParentID, NextTransformIndex, LatestTreeUpdates);
+						CreateTransformlessSimComponents(ParentID, NextTransformIndex, LatestTreeUpdates);
 
 						Chaos::FSimTreeUpdates* NextTreeUpdates = &LatestTreeUpdates;
 						ActionTreeUpdates(NextTreeUpdates);
@@ -1168,6 +1317,11 @@ void UModularVehicleBaseComponent::PreTickGT(float DeltaTime)
 		{
 			ActionTreeUpdates(&Updates);
 			LastComponentAddIndex++;
+
+			if (LastComponentAddIndex == 0)
+			{
+				ActionTransformlessSimComponentTreeUpdates();
+			}
 		}
 	}
 
@@ -1409,22 +1563,18 @@ void UModularVehicleBaseComponent::ParallelUpdate(const Chaos::FCreatedModules& 
 						ensureMsgf(Guid != INDEX_NONE, TEXT("Output Module Guid is invalid, have you forgotten to call the base Chaos::FSimOutputData::Lerp in your module's Lerp function"));
 
 						// PhysicsGuidToComponent only applies to traditional actor component setups, not UEFN entity components
-						if (const TWeakObjectPtr<USceneComponent>* Component = PhysicsGuidToComponent.Find(Guid))
+						if (const TWeakObjectPtr<UActorComponent>* Component = PhysicsGuidToComponent.Find(Guid))
 						{
 							if (Component->IsValid())
 							{
-								if (UVehicleSimBaseSceneComponent* BaseSceneComponent = Cast<UVehicleSimBaseSceneComponent>(Component->Get()))
+								if (IVehicleSimBaseComponentInterface* SimComponent = Cast<IVehicleSimBaseComponentInterface>(Component->Get()))
 								{
-									BaseSceneComponent->OnOutputReady(PVehicleOutput->SimTreeOutputData[I]);
-								}
-								else if (UVehicleSimBaseComponent* BaseComponent = Cast<UVehicleSimBaseComponent>(Component->Get()))
-								{
-									BaseComponent->OnOutputReady(PVehicleOutput->SimTreeOutputData[I]);
+									SimComponent->OnOutputReady(PVehicleOutput->SimTreeOutputData[I]);
 								}
 							}
 						}
 					}
-				
+
 					// extract/cache some generally useful values as we go as trying to locate this data later requires a search
 					if (PVehicleOutput->SimTreeOutputData[I]->IsSimType<Chaos::FTransmissionSimModule>())
 					{
@@ -1536,7 +1686,7 @@ void UModularVehicleBaseComponent::UpdateNonSkeletalAnimations()
 		}
 
 		// Find the component data
-		for (TPair<TObjectPtr<USceneComponent>, FVehicleComponentData>& Pair : ComponentToPhysicsObjects)
+		for (TPair<TObjectPtr<UActorComponent>, FVehicleComponentData>& Pair : ComponentToPhysicsObjects)
 		{
 			if (Pair.Value.Guid == ModuleGuid)
 			{
@@ -1602,17 +1752,13 @@ int32 UModularVehicleBaseComponent::FindParentsLastSimComponent(const USceneComp
 
 void UModularVehicleBaseComponent::OnModuleInitialized(const FName& SimType, int Guid, int TreeIndex)
 {
-	if (const TWeakObjectPtr<USceneComponent>* Component = PhysicsGuidToComponent.Find(Guid))
+	if (const TWeakObjectPtr<UActorComponent>* Component = PhysicsGuidToComponent.Find(Guid))
 	{
 		if (Component->IsValid())
 		{
-			if (UVehicleSimBaseSceneComponent* BaseSceneComponent = Cast<UVehicleSimBaseSceneComponent>(Component->Get()))
+			if (IVehicleSimBaseComponentInterface* SimComponent = Cast<IVehicleSimBaseComponentInterface>(Component->Get()))
 			{
-				BaseSceneComponent->OnAdded();
-			}
-			else if (UVehicleSimBaseComponent* BaseComponent = Cast<UVehicleSimBaseComponent>(Component->Get()))
-			{
-				BaseComponent->OnAdded();
+				SimComponent->OnAdded();
 			}
 		}
 	}
@@ -1620,17 +1766,13 @@ void UModularVehicleBaseComponent::OnModuleInitialized(const FName& SimType, int
 
 void UModularVehicleBaseComponent::OnModuleRemoved(const FName& SimType, int Guid, int TreeIndex)
 {
-	if (const TWeakObjectPtr<USceneComponent>* Component = PhysicsGuidToComponent.Find(Guid))
+	if (const TWeakObjectPtr<UActorComponent>* Component = PhysicsGuidToComponent.Find(Guid))
 	{
 		if (Component->IsValid())
 		{
-			if (UVehicleSimBaseSceneComponent* BaseSceneComponent = Cast<UVehicleSimBaseSceneComponent>(Component->Get()))
+			if (IVehicleSimBaseComponentInterface* SimComponent = Cast<IVehicleSimBaseComponentInterface>(Component->Get()))
 			{
-				BaseSceneComponent->OnRemoved();
-			}
-			else if (UVehicleSimBaseComponent* BaseComponent = Cast<UVehicleSimBaseComponent>(Component->Get()))
-			{
-				BaseComponent->OnRemoved();
+				SimComponent->OnRemoved();
 			}
 		}
 	}
@@ -1674,6 +1816,8 @@ void UModularVehicleBaseComponent::AddComponentToSimulationImpl(UPrimitiveCompon
 
 		int ParentID = FindParentsLastSimComponent(InComponent);
 
+		PartTransformIndices.Add(InComponent, NextTransformIndex);
+
 		Chaos::FSimTreeUpdates LatestTreeUpdates;
 		CreateAssociatedSimComponents(nullptr, InComponent, ParentID, NextTransformIndex, LatestTreeUpdates);
 
@@ -1684,6 +1828,11 @@ void UModularVehicleBaseComponent::AddComponentToSimulationImpl(UPrimitiveCompon
 			NextTreeUpdates = &LatestTreeUpdates;
 			LastComponentAddIndex = ComponentAddOrder;
 			ActionTreeUpdates(NextTreeUpdates);
+
+			if (LastComponentAddIndex == 0)
+			{
+				ActionTransformlessSimComponentTreeUpdates();
+			}
 		}
 		else
 		{
@@ -1835,6 +1984,20 @@ void UModularVehicleBaseComponent::AssimilateComponentInputs(TArray<FModuleInput
 				}
 			}
 		}
+
+		// Transformless sim components are absent from the hierarchy walk above; sorted because each input's position is its networked index.
+		TInlineComponentArray<UVehicleSimActorComponent*> SimComponents(Actor);
+		SortTransformlessSimComponents(SimComponents);
+		for (UVehicleSimActorComponent* SimComponent : SimComponents)
+		{
+			for (const FModuleInputSetup& Config : SimComponent->GetInputConfig())
+			{
+				if (OutCombinedInputs.Find(Config) == INDEX_NONE)
+				{
+					OutCombinedInputs.Add(Config);
+				}
+			}
+		}
 	}
 }
 
@@ -1905,6 +2068,9 @@ void UModularVehicleBaseComponent::DestroyVehicleSim()
 				NetworkPhysicsComponent->RemoveDataHistory();
 			}
 
+			ComponentToPhysicsObjects.Reset();
+			PhysicsGuidToComponent.Reset();
+			PartTransformIndices.Reset();
 		}
 	}
 }
@@ -2027,6 +2193,8 @@ void UModularVehicleBaseComponent::AddSimulationComponentsFromOwnedActor()
 					NextTransformIndex++;
 				}
 			}
+
+			CreateTransformlessSimComponents(ParentIndex, TransformIndex, LatestTreeUpdates);
 
 			Chaos::FSimTreeUpdates* NextTreeUpdates = nullptr;
 			NextTreeUpdates = &LatestTreeUpdates;
