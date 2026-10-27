@@ -49,7 +49,8 @@ namespace UE::SceneGraphAPI
 		// Fast path: if every destroyed object is package-private (not RF_Public), no object outside its
 		// package can legally reference it, so restrict the search to those packages instead of every live
 		// object. Any public object (referenceable cross-package) or transient-package object falls back to
-		// the full scan below.
+		// the full scan below. Note that since entities can be externally packaged, we use the package of the
+		// outermost object to avoid only cleaning the externally packaged entity's package.
 		{
 			bool bAllPrivate = true;
 			TSet<UPackage*> DestroyedPackages;
@@ -61,17 +62,26 @@ namespace UE::SceneGraphAPI
 					bAllPrivate = false;
 					break;
 				}
-				DestroyedPackages.Add(Package);
+				DestroyedPackages.Add(DestroyedObject->GetOutermostObject()->GetPackage());
 			}
 
 			if (bAllPrivate)
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(FScopedEntityReferenceCleanup::CollectReferences);
 
+				// The package iteration prunes at every external package, and the outer iteration reroutes to it when
+				// handed a package. Taking the top-level objects from the package and walking outers down from each of
+				// them follows the real outer chain through the external files, so the whole graph is covered like it
+				// was when it sat in a single package
 				TArray<UObject*> ObjectsToSerialize;
 				for (UPackage* Package : DestroyedPackages)
 				{
-					GetObjectsWithPackage(Package, ObjectsToSerialize, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
+					ForEachObjectWithPackage(Package, [&ObjectsToSerialize](UObject* TopLevelObject)
+					{
+						ObjectsToSerialize.Add(TopLevelObject);
+						GetObjectsWithOuter(TopLevelObject, ObjectsToSerialize, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
+						return true;
+					}, EGetObjectsFlags::None, RF_NoFlags, EInternalObjectFlags::Garbage);
 				}
 
 				FScopedEntityReferenceCleanup& Processor = *this;
