@@ -68,6 +68,9 @@ public:
 	/** Maximum workers allowed to be used by build session. */
 	int32 HordeMaxWorkers = 64;
 
+	/** Seconds between demand reports to Horde. Horde sizes pools every 10 s at most, so reporting more often only adds server load. */
+	int32 HordeDemandPeriod = 10;
+
 	/** Maximum number of local CPU cores allowed to be used by build session. By default -1, which indicates to use as many CPU cores as the local machine can provide. */
 	int32 MaxParallelActions = -1;
 

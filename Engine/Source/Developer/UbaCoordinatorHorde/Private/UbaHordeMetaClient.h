@@ -66,7 +66,7 @@ struct FHordeRemoteMachineInfo
 
 struct FHordeClusterInfo
 {
-	FString ClusterId = TEXT("default");
+	FString ClusterId; // Empty unless Horde resolved one
 };
 
 struct FHordeCacheServerInfo
@@ -85,6 +85,7 @@ public:
 	using HordeMachinePromise = TPromise<TTuple<FHttpResponsePtr, FHordeRemoteMachineInfo>>;
 	using HordeClusterPromise = TPromise<TTuple<FHttpResponsePtr, FHordeClusterInfo>>;
 	using HordeCacheServerPromise = TPromise<TTuple<FHttpResponsePtr, FHordeCacheServerInfo>>;
+	using HordeResourceNeedsPromise = TPromise<bool>;
 
 	FUbaHordeMetaClient() = default;
 	~FUbaHordeMetaClient();
@@ -93,9 +94,16 @@ public:
 	// may finish on the HTTP thread after this client has been destroyed.
 	void CancelRequests();
 
+	// Stops allocation, lookup and cache requests; resource needs reports still go
+	void CancelAllocationRequests();
+
 	bool RefreshHttpClient();
 
-	static FString BuildHordeRequestJsonBody(const FString& PoolId, EUbaHordeConnectionMode ConnectionMode, EUbaHordeEncryption Encryption, const TCHAR* ConditionSuffix = nullptr, bool bExclusiveAccess = true, bool bAllowWine = true);
+	// Logs in again only after Horde rejects a token that worked, while allocation runs
+	bool RefreshExpiredHttpClient();
+	bool IsLoginExpired() const { return bHasLoggedIn && RequestState->bClientNeedsRefresh && !RequestState->bStoppingAllocation; }
+
+	static FString BuildHordeRequestJsonBody(const FString& PoolId, EUbaHordeConnectionMode ConnectionMode, EUbaHordeEncryption Encryption, const TCHAR* ConditionSuffix = nullptr, bool bExclusiveAccess = true, bool bAllowWine = true, const TCHAR* RequestId = nullptr);
 
 	TSharedPtr<HordeClusterPromise, ESPMode::ThreadSafe> RequestClusterId(const FString& HordeRequestJsonBody);
 
@@ -111,20 +119,33 @@ public:
 
 	TSharedPtr<HordeCacheServerPromise, ESPMode::ThreadSafe> RequestCacheServer(const TCHAR* ClusterId = nullptr);
 
+	// True once Horde answered a report with 404, so it holds no demand
+	bool IsResourceNeedsUnsupported() const { return RequestState->bResourceNeedsUnsupported.load(); }
+	// Replaces the session's previous declaration; true if Horde accepted it
+	TSharedPtr<HordeResourceNeedsPromise, ESPMode::ThreadSafe> DeclareResourceNeeds(const TCHAR* ClusterId, const FString& JsonBody, FHttpRequestPtr& OutRequest);
+
 private:
 	struct FRequestState
 	{
 		FCriticalSection Lock;
 		TArray<FHttpRequestRef> Requests;
+		TArray<FHttpRequestRef> DemandRequests; // Cancelled only by CancelRequests, so the final zero outlives allocation
 		std::atomic<bool> bStopping{ false };
+		std::atomic<bool> bStoppingAllocation{ false };
 		std::atomic<bool> bClientNeedsRefresh{ true };
+		std::atomic<bool> bResourceNeedsUnsupported{ false };
 	};
 
 	FHttpRequestPtr CreateRequest(const TCHAR* Verb, const TCHAR* Path, FString* OutServerUrl = nullptr);
-	bool ProcessRequest(const FHttpRequestRef& Request);
+	FHttpRequestPtr CreateRequestWithoutLogin(const TCHAR* Verb, const TCHAR* Path);
+	bool ProcessRequest(const FHttpRequestRef& Request, bool bIsDemand = false);
+	// Caller holds RefreshLock
+	bool RefreshHttpClientLocked(bool bTimeLimited = false);
 
 	TSharedRef<FRequestState, ESPMode::ThreadSafe> RequestState = MakeShared<FRequestState, ESPMode::ThreadSafe>();
-	FCriticalSection HttpClientLock;
+	FCriticalSection RefreshLock; // Held for a whole login
+	FCriticalSection HttpClientLock; // Held only to swap or use HttpClient
+	std::atomic<bool> bHasLoggedIn{ false };
 	FString ServerUrl;
 	TUniquePtr<FHordeHttpClient> HttpClient;
 };

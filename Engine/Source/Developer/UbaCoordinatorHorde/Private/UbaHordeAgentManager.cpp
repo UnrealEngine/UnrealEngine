@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaHordeAgentManager.h"
+#include "UbaHordeDemandUtils.h"
 #include "HAL/Event.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
@@ -49,6 +50,9 @@ FUbaHordeAgentManager::FUbaHordeAgentManager(const FString& InWorkingDir, const 
 	,	AgentsInProgress(0)
 	,	bAskForAgents(true)
 	,	bStopping(false)
+	,	SessionId(FGuid::NewGuid().ToString(EGuidFormats::DigitsWithHyphensLower))
+	,	QueuedCoreCount(0)
+	,	ConnectedCoreCount(0)
 {
 }
 
@@ -68,6 +72,11 @@ FUbaHordeAgentManager::~FUbaHordeAgentManager()
 		FGenericPlatformProcess::ReturnSynchEventToPool(Wrapper->ShouldExit);
 	}
 
+	if (LoginThread.IsJoinable())
+	{
+		LoginThread.Join();
+	}
+
 	// Agent callbacks can update the status while their threads are shutting down.
 	// Publish the terminal state after every agent has exited so the trace does not
 	// retain a stale "Running" or "Retrying" message after the build has finished.
@@ -81,6 +90,7 @@ void FUbaHordeAgentManager::Stop()
 	bStopping = true;
 	bAskForAgents = false;
 
+	// Before the final zero, so no helper starts after it
 	{
 		FScopeLock AgentsScopeLock(&AgentsLock);
 		for (TUniquePtr<FHordeAgentWrapper>& Wrapper : Agents)
@@ -91,7 +101,8 @@ void FUbaHordeAgentManager::Stop()
 
 	// Complete HTTP futures after publishing the exit signal so request threads that
 	// observe ShouldExit can unwind even if cancellation runs completion delegates.
-	HordeMetaClient->CancelRequests();
+	// Allocation only, so the final zero below can still be sent.
+	HordeMetaClient->CancelAllocationRequests();
 
 	// Cancel each live agent so any in-progress Poll / ReadResponse / BeginCommunication
 	// returns immediately. Without this, agent threads can sit in Poll draining incoming
@@ -107,6 +118,11 @@ void FUbaHordeAgentManager::Stop()
 			}
 		}
 	}
+
+	// Before CancelRequests, which would cancel the zero
+	ReportFinalDemand();
+
+	HordeMetaClient->CancelRequests();
 }
 
 void FUbaHordeAgentManager::SetTargetCoreCount(uint32 Count)
@@ -138,6 +154,22 @@ void FUbaHordeAgentManager::SetTargetCoreCount(uint32 Count)
 	}
 	const FUbaHordeConfig& Config = FUbaHordeConfig::Get();
 	TargetCoreCount = FMath::Min((uint32)Config.HordeMaxCores, Count);
+	// Reports never log in, so log in again here once Horde rejects the token
+	const double Now = FPlatformTime::Seconds();
+	if (HordeMetaClient->IsLoginExpired() && Now >= NextLoginSeconds && !bLoginThreadRunning.Exchange(true))
+	{
+		NextLoginSeconds = Now + LoginRetrySeconds; // A login can be interactive, so not retried at once
+		if (LoginThread.IsJoinable())
+		{
+			LoginThread.Join(); // Already finished
+		}
+		LoginThread = FThread(TEXT("HordeLogin"), [this]()
+			{
+				HordeMetaClient->RefreshExpiredHttpClient();
+				bLoginThreadRunning = false;
+			});
+	}
+	ReportDemand();
 
 	while (EstimatedCoreCount < TargetCoreCount && GetAgentCount() < Config.HordeMaxWorkers)
 	{
@@ -153,10 +185,134 @@ void FUbaHordeAgentManager::SetTargetCoreCount(uint32 Count)
 	UpdateStatus(nullptr);
 }
 
+void FUbaHordeAgentManager::SetDemandWeights(float ReadyWeight, float RemainingWeight, float QueueThreshold, uint32 HostMaxCoreCount)
+{
+	FScopeLock Lock(&DemandLock);
+	bHasDemandWeights = true;
+	DemandReadyWeight = ReadyWeight;
+	DemandRemainingWeight = RemainingWeight;
+	DemandQueueThreshold = QueueThreshold;
+	DemandHostMaxCores = HostMaxCoreCount;
+}
+
+uba::DemandReport FUbaHordeAgentManager::GetDemandReport()
+{
+	uba::DemandInputs In;
+	In.connectedCores = ConnectedCoreCount.Load();
+	In.startedCores = ActiveCoreCount.Load();
+	In.assignedCores = QueuedCoreCount.Load();
+	In.hasWeights = bHasDemandWeights;
+	In.readyWeight = DemandReadyWeight;
+	In.remainingWeight = DemandRemainingWeight;
+	In.queueThreshold = DemandQueueThreshold;
+	In.targetCoreCount = TargetCoreCount.Load();
+	In.maxCores = (uint32)FUbaHordeConfig::Get().HordeMaxCores;
+	if (DemandHostMaxCores && DemandHostMaxCores < In.maxCores)
+	{
+		In.maxCores = DemandHostMaxCores;
+	}
+	// Assigned or started helpers, as UnrealBuildTool counts them
+	In.atWorkerLimit = int32(AgentsInProgress.Load() + AgentsActive.Load()) >= FUbaHordeConfig::Get().HordeMaxWorkers;
+	return uba::MakeDemandReport(In);
+}
+
+bool FUbaHordeAgentManager::SendDemandNoLock(const uba::DemandReport& Report)
+{
+	const FString Body = UbaHordeDemand::BuildResourceNeedsBody(SessionId, FUbaHordeConfig::Get().GetHordePool(), Report, ++DemandSequence);
+	// Not under BundleRefPathsLock: an agent thread can hold it for a helper's lifetime
+	TSharedPtr<FUbaHordeMetaClient::HordeResourceNeedsPromise, ESPMode::ThreadSafe> Promise = HordeMetaClient->DeclareResourceNeeds(*DemandClusterId, Body, DemandInFlightRequest);
+	if (!Promise)
+	{
+		return false;
+	}
+	DemandInFlight = Promise->GetFuture();
+	Log(ELogVerbosity::Verbose, TEXT("Reporting demand: %u cores needed, %u active, %u queued, %lld remaining"), Report.needed, Report.active, Report.queued, Report.remaining);
+	return true;
+}
+
+void FUbaHordeAgentManager::ReportDemand()
+{
+	FScopeLock Lock(&DemandLock);
+	const double Now = FPlatformTime::Seconds();
+	if (DemandInFlight.IsValid() && !DemandInFlight.IsReady() && Demand.GiveUpIfOverdue(Now, DemandReportTimeoutSeconds))
+	{
+		if (DemandInFlightRequest)
+		{
+			DemandInFlightRequest->CancelRequest();
+		}
+		DemandInFlight = {};
+		DemandInFlightRequest.Reset();
+	}
+	if (DemandInFlight.IsValid() && DemandInFlight.IsReady())
+	{
+		Demand.Complete(DemandInFlight.Get());
+		DemandInFlight = {};
+		DemandInFlightRequest.Reset();
+	}
+	if (DemandClusterId.IsEmpty() || HordeMetaClient->IsResourceNeedsUnsupported())
+	{
+		return;
+	}
+	const uba::DemandReport Report = GetDemandReport();
+	if (Demand.BeginReport(Report, Now, FMath::Max(1, FUbaHordeConfig::Get().HordeDemandPeriod)) && !SendDemandNoLock(Report))
+	{
+		Demand.NotSent();
+	}
+}
+
+void FUbaHordeAgentManager::ReportFinalDemand()
+{
+	if (bFinalDemandReported.Exchange(true))
+	{
+		return; // The destructor calls Stop() again
+	}
+	if (HordeMetaClient->IsResourceNeedsUnsupported())
+	{
+		return;
+	}
+	// One budget, half of it for the report in flight, so Stop() never blocks long and the zero still has time
+	const double Start = FPlatformTime::Seconds();
+	const double InFlightDeadline = Start + FinalDemandBudgetSeconds / 2;
+	const double Deadline = Start + FinalDemandBudgetSeconds;
+	const auto RemainingUntil = [](double Until) { return FTimespan::FromSeconds(FMath::Max(0.0, Until - FPlatformTime::Seconds())); };
+	const auto WithLock = [this](const auto& Func) { FScopeLock Lock(&DemandLock); Func(); };
+	const auto Wait = [&](TFuture<bool>& Future, double Until) { return Future.IsValid() && Future.WaitFor(RemainingUntil(Until)) && Future.Get(); };
+
+	const bool bZeroed = uba::FinishDemand(Demand, FPlatformTime::Seconds(), WithLock,
+		[&]()
+		{
+			TFuture<bool> InFlight;
+			FHttpRequestPtr Request;
+			WithLock([&]() { InFlight = MoveTemp(DemandInFlight); Request = MoveTemp(DemandInFlightRequest); });
+			if (InFlight.IsValid() && !InFlight.WaitFor(RemainingUntil(InFlightDeadline)) && Request)
+			{
+				Request->CancelRequest(); // Horde ignores it if it lands after the zero
+			}
+			return InFlight.IsValid() && InFlight.IsReady() && InFlight.Get();
+		},
+		[&]()
+		{
+			TFuture<bool> Zero;
+			bool bSent = false;
+			WithLock([&]() { bSent = !DemandClusterId.IsEmpty() && SendDemandNoLock(uba::DemandReport{ 0, 0, 0, 0 }); Zero = MoveTemp(DemandInFlight); });
+			return bSent && Wait(Zero, Deadline);
+		});
+	if (!bZeroed)
+	{
+		Log(ELogVerbosity::Warning, TEXT("This session's final zero demand was not accepted or not sent; Horde expires it within 2 minutes"));
+	}
+}
+
 void FUbaHordeAgentManager::SetAddClientCallback(FAddClientCallback* Callback, void* UserData)
 {
 	AddClientCallback = Callback;
 	AddClientUserData = UserData;
+}
+
+void FUbaHordeAgentManager::SetIsAgentConnectedCallback(FIsAgentConnectedCallback* Callback, void* UserData)
+{
+	IsAgentConnectedCallback = Callback;
+	IsAgentConnectedUserData = UserData;
 }
 
 void FUbaHordeAgentManager::SetUpdateStatusCallback(FUpdateStatusCallback* Callback, void* UserData)
@@ -219,6 +375,10 @@ bool FUbaHordeAgentManager::RequestCacheServer(FString& OutCacheEndpoint, FStrin
 		TFuture<TTuple<FHttpResponsePtr, FHordeClusterInfo>> ClusterFuture = ClusterPromise->GetFuture();
 		ClusterFuture.Wait();
 		ClusterInfo = ClusterFuture.Get().Value;
+		if (ClusterInfo.ClusterId.IsEmpty())
+		{
+			ClusterInfo.ClusterId = TEXT("default");
+		}
 	}
 	else
 	{
@@ -548,17 +708,34 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 		// Initialize horde request with connection mode preference and encryption.
 		// Pool ID is superseded by cluster ID, but it still has to be provided if default cluster and direct mode is used.
 		constexpr bool bExclusiveAccess = true;
+		uint32 RequestIndex;
+		{
+			FScopeLock IndicesScopeLock(&RequestIndicesLock);
+			RequestIndex = RequestIndices.Acquire();
+		}
+		bool bRequestServed = false;
+		ON_SCOPE_EXIT
+		{
+			if (!bRequestServed)
+			{
+				FScopeLock IndicesScopeLock(&RequestIndicesLock); // Not AgentsLock: SetTargetCoreCount waits on this thread while holding it
+				RequestIndices.Release(RequestIndex);
+			}
+		};
+		const FString RequestId = FString::Printf(TEXT("%s-agent-%u"), *SessionId, RequestIndex);
 		const FString HordeRequestJsonBody = HordeMetaClient->BuildHordeRequestJsonBody(
 			Config.HordeConnectionMode == EUbaHordeConnectionMode::Direct ? Config.GetHordePool() : TEXT(""),
 			Config.HordeConnectionMode,
 			Config.HordeEncryption,
 			*Config.HordeCondition,
 			bExclusiveAccess,
-			Config.bHordeAllowWine
+			Config.bHordeAllowWine,
+			*RequestId
 		);
 
 		// Resolve cluster ID through Horde if "_auto" was specified
 		FHordeClusterInfo ClusterInfo;
+		bool bClusterResolved = true;
 		if (Config.HordeCluster == FUbaHordeConfig::ClusterAuto)
 		{
 			TSharedPtr<FUbaHordeMetaClient::HordeClusterPromise, ESPMode::ThreadSafe> Promise = HordeMetaClient->RequestClusterId(HordeRequestJsonBody);
@@ -574,12 +751,31 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 				return;
 			}
 			ClusterInfo = Future.Get().Value;
-			UE_CLOGF(!ClusterInfo.ClusterId.IsEmpty(), LogUbaHorde, Verbose, "Received resolved cluster ID from Horde: %ls", *ClusterInfo.ClusterId);
+			bClusterResolved = !ClusterInfo.ClusterId.IsEmpty();
+			if (!bClusterResolved)
+			{
+				// Demand waits for a cluster Horde actually named
+				UE_LOGF(LogUbaHorde, Display, "Failed to resolve Horde cluster ID; requesting a machine from the default cluster");
+				ClusterInfo.ClusterId = TEXT("default");
+			}
+			else
+			{
+				UE_LOGF(LogUbaHorde, Verbose, "Received resolved cluster ID from Horde: %ls", *ClusterInfo.ClusterId);
+			}
 		}
 		else
 		{
 			// Otherwise, just adopt specified cluster identifier
 			ClusterInfo.ClusterId = Config.HordeCluster;
+		}
+
+		if (bClusterResolved && !ClusterInfo.ClusterId.IsEmpty())
+		{
+			FScopeLock Lock(&DemandLock);
+			if (DemandClusterId.IsEmpty())
+			{
+				DemandClusterId = ClusterInfo.ClusterId;
+			}
 		}
 
 		// Request Horde machine for UBA agent
@@ -609,8 +805,10 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 		}
 
 		LastRequestFailTime = 0;
+		bRequestServed = true;
 
 		++AgentsInProgress;
+		QueuedCoreCount += MachineInfo.LogicalCores;
 		bool bAgentInProgress = true;
 		UpdateStatus(nullptr);
 
@@ -619,6 +817,7 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 			if (bAgentInProgress)
 			{
 				--AgentsInProgress;
+				QueuedCoreCount -= MachineInfo.LogicalCores;
 				UpdateStatus(nullptr);
 			}
 		};
@@ -767,6 +966,7 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 
 		MachineCoreCount = MachineInfo.LogicalCores;
 		EstimatedCoreCount += MachineCoreCount;
+		QueuedCoreCount -= MachineInfo.LogicalCores; // First, so no report counts these cores twice
 		ActiveCoreCount += MachineCoreCount;
 		++AgentsActive;
 		--AgentsInProgress;
@@ -777,11 +977,22 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 
 	ON_SCOPE_EXIT{ EstimatedCoreCount -= MachineCoreCount; ActiveCoreCount -= MachineCoreCount; --AgentsActive; UpdateStatus(nullptr); };
 
+	// Active once the host reports the helper connected; without a host to ask, once started
+	bool bCountedConnected = false;
+	ON_SCOPE_EXIT{ if (bCountedConnected) { ConnectedCoreCount -= MachineCoreCount; } };
+	const FString AgentName = FString::Printf(TEXT("Worker%u"), Wrapper.AgentId); // As passed with -Name
+
 	FString Response;
 	bool bConnected = false;
 
 	while (Agent->IsValid() && !ShouldExit.Wait(100))
 	{
+		if (!bCountedConnected && (!IsAgentConnectedCallback || IsAgentConnectedCallback(IsAgentConnectedUserData, StringCast<uba::tchar>(*AgentName).Get())))
+		{
+			ConnectedCoreCount += MachineCoreCount;
+			bCountedConnected = true;
+		}
+
 		bool bReadResponse = (bUseListen && !bConnected);
 		Agent->Poll(bReadResponse || UbaCoordinatorHordeModule::bHordeForwardAgentLogs, bReadResponse ? &Response : nullptr);
 

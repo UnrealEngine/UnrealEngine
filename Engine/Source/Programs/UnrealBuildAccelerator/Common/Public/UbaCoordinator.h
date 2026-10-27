@@ -38,4 +38,11 @@ namespace uba
 	using UbaCreateCoordinatorFunc = Coordinator*(const CoordinatorCreateInfo& info);
 	using UbaDestroyCoordinatorFunc = void(Coordinator* coordinator);
 	using UbaGetCoordinatorStatusLinkFunc = bool(Coordinator* coordinator, tchar* outLink, u32 outLinkCapacity);
+
+	// Optional exports rather than virtuals, so any mix of host and coordinator binaries keeps working
+	using UbaSetCoordinatorDemandWeightsFunc = void(Coordinator* coordinator, float readyWeight, float remainingWeight, float queueThreshold, u32 maxCoreCount);
+
+	// Without it, a started helper counts as connected
+	using UbaIsAgentConnectedCallback = bool(void* userData, const tchar* agentName);
+	using UbaSetCoordinatorIsAgentConnectedFunc = void(Coordinator* coordinator, UbaIsAgentConnectedCallback* callback, void* userData);
 }

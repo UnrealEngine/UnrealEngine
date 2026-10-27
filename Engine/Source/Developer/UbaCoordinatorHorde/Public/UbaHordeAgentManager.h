@@ -1,12 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Async/Future.h"
 #include "Containers/AnsiString.h"
 #include "Containers/Array.h"
 #include "HAL/Thread.h"
 #include "Templates/UniquePtr.h"
 #include "UbaBase.h"
 #include "UbaHordeConfig.h"
+#include "UbaHordeDemand.h"
 
 class FEvent;
 class FUbaHordeAgent;
@@ -21,12 +23,18 @@ public:
 
 	UBACOORDINATORHORDE_API void SetTargetCoreCount(uint32 Count);
 
-	// Stop accepting work and cancel HTTP requests and existing agents without joining
-	// their threads. The destructor waits for them after the update loop has stopped.
+	UBACOORDINATORHORDE_API void SetDemandWeights(float ReadyWeight, float RemainingWeight, float QueueThreshold, uint32 HostMaxCoreCount);
+
+	// Stop asking for agents, cancel them without joining their threads, report zero demand, then cancel the remaining HTTP requests.
+	// The destructor waits for the agent threads after the update loop has stopped.
 	UBACOORDINATORHORDE_API void Stop();
 
 	using FAddClientCallback = bool(void* UserData, const uba::tchar* Ip, uint16 Port, const uba::tchar* Crypto16Characters);
 	UBACOORDINATORHORDE_API void SetAddClientCallback(FAddClientCallback* Callback, void* UserData);
+
+	// Without it, a started helper counts as connected
+	using FIsAgentConnectedCallback = bool(void* UserData, const uba::tchar* AgentName);
+	UBACOORDINATORHORDE_API void SetIsAgentConnectedCallback(FIsAgentConnectedCallback* Callback, void* UserData);
 
 	using FUpdateStatusCallback = void(void* UserData, const TCHAR* Status);
 	UBACOORDINATORHORDE_API void SetUpdateStatusCallback(FUpdateStatusCallback* Callback, void* UserData);
@@ -55,6 +63,10 @@ private:
 	};
 
 	void RequestAgent();
+	void ReportDemand();
+	void ReportFinalDemand();
+	bool SendDemandNoLock(const uba::DemandReport& Report);
+	uba::DemandReport GetDemandReport();
 	void ThreadAgent(FHordeAgentWrapper& Wrapper);
 	void UpdateStatus(const TCHAR* Status);
 	void Log(ELogVerbosity::Type Verbosity, const TCHAR* Fmt, ...);
@@ -64,6 +76,12 @@ private:
 
 	TUniquePtr<FUbaHordeMetaClient> HordeMetaClient;
 	bool bHttpClientInitialized = false; // protected by BundleRefPathsLock
+
+	// Off the update thread, since a login can wait on the user for up to about 30 s
+	FThread LoginThread;
+	TAtomic<bool> bLoginThreadRunning{ false };
+	double NextLoginSeconds = 0; // Update thread only
+	static constexpr double LoginRetrySeconds = 300.0;
 
 	FCriticalSection BundleRefPathsLock;
 	TArray<FString> BundleRefPaths;
@@ -81,10 +99,32 @@ private:
 	TAtomic<uint32> AgentsInProgress;
 	TAtomic<bool> bAskForAgents;
 	TAtomic<bool> bStopping; // Set by Stop(). Once set, ShouldExit no longer means the agent thread has finished
+
+	const FString SessionId;
+	TAtomic<uint32> QueuedCoreCount; // Assigned agents not started yet
+	TAtomic<uint32> ConnectedCoreCount; // A subset of ActiveCoreCount
+	FCriticalSection DemandLock; // Protects the Demand* fields below
+	FString DemandClusterId;
+	bool bHasDemandWeights = false;
+	float DemandReadyWeight = 0;
+	float DemandRemainingWeight = 0;
+	float DemandQueueThreshold = 5;
+	uint32 DemandHostMaxCores = 0; // 0 if the host did not say
+	uba::DemandState Demand;
+	TFuture<bool> DemandInFlight;
+	TSharedPtr<class IHttpRequest, ESPMode::ThreadSafe> DemandInFlightRequest;
+	int64 DemandSequence = 0;
+	FCriticalSection RequestIndicesLock;
+	uba::RequestIndexPool RequestIndices; // protected by RequestIndicesLock
+	static constexpr double DemandReportTimeoutSeconds = 10.0; // A report running longer is given up on
+	static constexpr double FinalDemandBudgetSeconds = 10.0;
+	TAtomic<bool> bFinalDemandReported{ false };
 	uint32 NextAgentId = 0; // protected by AgentsLock
 
 	FAddClientCallback* AddClientCallback = nullptr;
 	void* AddClientUserData = nullptr;
+	FIsAgentConnectedCallback* IsAgentConnectedCallback = nullptr;
+	void* IsAgentConnectedUserData = nullptr;
 
 	FCriticalSection UpdateStatusLock;
 	FString UpdateStatusText;

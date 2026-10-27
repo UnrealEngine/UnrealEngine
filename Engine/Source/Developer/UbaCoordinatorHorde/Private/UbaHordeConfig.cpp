@@ -40,6 +40,7 @@ struct FUbaHordeConfigParser
 	TParameter<FString> SentryUrl;
 	TParameter<int32> MaxCores;
 	TParameter<int32> MaxWorkers;
+	TParameter<int32> DemandPeriod;
 	TParameter<int32> MaxParallelActions;
 	TParameter<bool> bAllowWine;
 	TParameter<FString> ConnectionMode;
@@ -254,6 +255,7 @@ void FUbaHordeConfigParser::ParseConfigFromIniFile()
 	GetUbaConfigString(*Provider.Value, TEXT("LocalHost"), Host);
 	GetUbaConfigInt(*Provider.Value, TEXT("MaxCores"), MaxCores);
 	GetUbaConfigInt(*Provider.Value, TEXT("MaxWorkers"), MaxWorkers);
+	GetUbaConfigInt(*Provider.Value, TEXT("DemandPeriod"), DemandPeriod);
 	GetUbaConfigBool(*Provider.Value, TEXT("AllowWine"), bAllowWine);
 	GetUbaConfigString(*Provider.Value, TEXT("ConnectionMode"), ConnectionMode);
 	GetUbaConfigString(*Provider.Value, TEXT("Encryption"), Encryption);
@@ -270,6 +272,7 @@ void FUbaHordeConfigParser::ParseConfigFromCommandline(const TCHAR* CmdLine)
 	ParseCmdLineBoolean(CmdLine, TEXT("UBAHordeAllowWine"), bAllowWine);
 	ParseCmdLineInt(CmdLine, TEXT("UBAHordeMaxCores="), MaxCores);
 	ParseCmdLineInt(CmdLine, TEXT("UBAHordeMaxWorkers="), MaxWorkers);
+	ParseCmdLineInt(CmdLine, TEXT("UBAHordeDemandPeriod="), DemandPeriod);
 	ParseCmdLineString(CmdLine, TEXT("UBAHordeHost="), Host);
 	ParseCmdLineString(CmdLine, TEXT("UBAHordeCluster="), Cluster);
 	ParseCmdLineString(CmdLine, TEXT("UBAHordeRequirements="), Condition);
@@ -388,6 +391,7 @@ void FUbaHordeConfig::Initialize()
 	ConfigParser.GetConfig(ConfigParser.SentryUrl, UbaSentryUrl);
 	ConfigParser.GetConfig(ConfigParser.MaxCores, HordeMaxCores);
 	ConfigParser.GetConfig(ConfigParser.MaxWorkers, HordeMaxWorkers);
+	ConfigParser.GetConfig(ConfigParser.DemandPeriod, HordeDemandPeriod);
 	ConfigParser.GetConfig(ConfigParser.MaxParallelActions, MaxParallelActions);
 	ConfigParser.GetConfig(ConfigParser.bAllowWine, bHordeAllowWine);
 
@@ -431,6 +435,7 @@ void FUbaHordeConfig::Initialize()
 			"\n  Host:              %ls (%ls)"
 			"\n  MaxCores:          %d (%ls)"
 			"\n  MaxWorkers:        %d (%ls)"
+			"\n  DemandPeriod:      %ds (%ls)"
 			"\n  Allow Wine:        %ls (%ls)"
 			"\n  Mode:              %ls (%ls)"
 			"\n  Encryption:        %ls (%ls)"
@@ -442,6 +447,7 @@ void FUbaHordeConfig::Initialize()
 			, GetConfigValue(*HordeHost), GetConfigSource(ConfigParser.Host.Source)
 			, HordeMaxCores, GetConfigSource(ConfigParser.MaxCores.Source)
 			, HordeMaxWorkers, GetConfigSource(ConfigParser.MaxWorkers.Source)
+			, HordeDemandPeriod, GetConfigSource(ConfigParser.DemandPeriod.Source)
 			, bHordeAllowWine ? TEXT("Yes") : TEXT("No"), GetConfigSource(ConfigParser.bAllowWine.Source)
 			, GetConfigValue(LexToString(HordeConnectionMode)), GetConfigSource(ConfigParser.ConnectionMode.Source)
 			, GetConfigValue(LexToString(HordeEncryption)), GetConfigSource(ConfigParser.Encryption.Source)
