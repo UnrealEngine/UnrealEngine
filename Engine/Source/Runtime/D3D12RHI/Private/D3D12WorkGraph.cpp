@@ -6,6 +6,7 @@
 #include "Containers/DynamicRHIResourceArray.h"
 #include "D3D12ExplicitDescriptorCache.h"
 #include "D3D12RHIPrivate.h"
+#include "D3D12DescriptorRange.h"
 #include "D3D12ResourceCollection.h"
 #include "D3D12Shaders.h"
 #include "D3D12TextureReference.h"
@@ -518,6 +519,21 @@ struct FWorkGraphShaderBundleBinder
 				if (FD3D12Texture* Texture = GetD3D12TextureFromRHITexture(TextureReference))
 				{
 					Context.StateCache.QueueBindlessSRV(Frequency, Texture->GetShaderResourceView());
+				}
+			}
+		}
+	}
+
+	void SetDescriptorRange(FRHIDescriptorRange* DescriptorRange, uint32 Index)
+	{
+		check(bBindlessResources);
+		if (FD3D12DescriptorRange* D3D12DescriptorRange = FD3D12CommandContext::RetrieveObject<FD3D12DescriptorRange>(DescriptorRange, GPUIndex))
+		{
+			for (FD3D12BaseShaderResource* Resource : D3D12DescriptorRange->GetShaderResources())
+			{
+				if (Resource)
+				{
+					BinderOps.AddResidencyResource(Resource->GetResource());
 				}
 			}
 		}

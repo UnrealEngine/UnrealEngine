@@ -60,3 +60,26 @@ void FillFromMixedResources(uint3 GroupID : SV_GroupID)
 	OutputUAV[PairIndex * 2] = Tex.Load(uint3(0, 0, 0)).xyzw;
 	OutputUAV[PairIndex * 2 + 1] = Buf[0];
 }
+
+[numthreads(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y, 1)]
+void FillFromRootAndUniformBuffer(uint3 GroupID : SV_GroupID)
+{
+	uint ResourceIndex = GroupID.x;
+	Texture2D<float4> RootTex = GetDescriptorRangeSRV(FRangeTexture, DescriptorRange, ResourceIndex);
+	Texture2D<float4> UniformBufferTex = GetDescriptorRangeSRV(FRangeTexture, DescriptorRangeTestUB.DescriptorRange, ResourceIndex + DescriptorRangeTestUB.SlotOffset);
+	OutputUAV[ResourceIndex * 2] = RootTex.Load(uint3(0, 0, 0)).xyzw;
+	OutputUAV[ResourceIndex * 2 + 1] = UniformBufferTex.Load(uint3(0, 0, 0)).xyzw;
+}
+
+#if SUPPORTS_BINDLESS_UNIFORM_BUFFER
+uint BindlessUBIndex;
+
+[numthreads(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y, 1)]
+void FillFromBindlessUniformBuffer(uint3 GroupID : SV_GroupID)
+{
+	uint ResourceIndex = GroupID.x;
+	DescriptorRangeBindlessTestUB = GetDescriptorRangeBindlessTestUBConstants(BindlessUBIndex);
+	Texture2D<float4> Tex = GetDescriptorRangeSRV(FRangeTexture, DescriptorRangeBindlessTestUB.DescriptorRange, ResourceIndex + DescriptorRangeBindlessTestUB.SlotOffset);
+	OutputUAV[ResourceIndex] = Tex.Load(uint3(0, 0, 0)).xyzw;
+}
+#endif

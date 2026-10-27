@@ -456,6 +456,28 @@ namespace RHIValidation
 				}
 			}
 
+			void SetDescriptorRange(FRHIDescriptorRange* DescriptorRange, uint8 Index)
+			{
+				for (int32 ResourceIndex = 0; ResourceIndex < DescriptorRange->GetNumResources(); ResourceIndex++)
+				{
+					const FRHIDescriptorResource Resource = DescriptorRange->GetResource(ResourceIndex);
+					if (!Resource.Resource)
+					{
+						continue;
+					}
+
+					const RHIValidation::FViewIdentity Identity(Resource.Resource, Resource.ViewDesc);
+					if (Resource.ViewDesc.IsSRV())
+					{
+						ShaderBindingTable->AddSRV(Identity, WorkerIndex);
+					}
+					else
+					{
+						ShaderBindingTable->AddDescriptorRangeUAV(Identity, WorkerIndex);
+					}
+				}
+			}
+
 			void SetSampler(FRHISamplerState* RHISampler, uint8 Index)
 			{				
 				// nothing to validate
@@ -549,8 +571,14 @@ namespace RHIValidation
 				AddUAV(UAVBinding.UAV, UAVBinding.Slot, 0);
 			}
 
+			for (const FResourceIdentity& ResourceIdentity : WorkerData[WorkerIndex].DescriptorRangeUAVs)
+			{
+				AddDescriptorRangeUAV(ResourceIdentity, 0);
+			}
+
 			WorkerData[WorkerIndex].SRVs.Empty();
 			WorkerData[WorkerIndex].UAVs.Empty();
+			WorkerData[WorkerIndex].DescriptorRangeUAVs.Empty();
 		}
 
 		bIsDirty = false;
@@ -570,6 +598,11 @@ namespace RHIValidation
 		for (const FUAVBinding& UAVBinding : WorkerData[0].UAVs)
 		{
 			Tracker->AssertUAV(UAVBinding.UAV, ERHIAccess::UAVCompute, UAVBinding.Slot);
+		}
+
+		for (const FResourceIdentity& UAV : WorkerData[0].DescriptorRangeUAVs)
+		{
+			Tracker->Assert(UAV, ERHIAccess::UAVCompute);
 		}
 	}
 }
@@ -3527,6 +3560,38 @@ namespace RHIValidation
 #endif
 	}
 
+	void AssertDescriptorRangeAccess(FTracker* Tracker, const FRHIDescriptorRange* DescriptorRange, ERHIAccess SRVAccess, EUAVMode UAVMode, int32 Slot)
+	{
+		if (GRHIValidationEnabled)
+		{
+			RHI_VALIDATION_CHECK(DescriptorRange->IsValid(),
+				TEXT("Descriptor range bound to shader is not valid. Allocation may have failed."));
+		}
+
+		TArray<FResourceIdentity, TInlineAllocator<16>> UAVIdentities;
+
+		for (int32 ResourceIndex = 0; ResourceIndex < DescriptorRange->GetNumResources(); ResourceIndex++)
+		{
+			const FRHIDescriptorResource Resource = DescriptorRange->GetResource(ResourceIndex);
+			if (!Resource.Resource)
+			{
+				continue;
+			}
+
+			const FViewIdentity Identity(Resource.Resource, Resource.ViewDesc);
+			if (Resource.ViewDesc.IsSRV())
+			{
+				Tracker->Assert(Identity, SRVAccess);
+			}
+			else
+			{
+				UAVIdentities.Add(Identity);
+			}
+		}
+
+		Tracker->AssertDescriptorRangeUAVs(UAVIdentities, UAVMode, Slot);
+	}
+
 	/** Validates that the UAV is conform to what the shader expects */
 	void ValidateUnorderedAccessView(const FRHIShader* RHIShaderBase, uint32 BindIndex, const FRHIUnorderedAccessView* UAV)
 	{
@@ -3886,34 +3951,7 @@ void ValidateShaderParameters(FRHIShader* RHIShader, RHIValidation::FTracker* Tr
 		case FRHIShaderParameterResource::EType::DescriptorRange:
 			if (const FRHIDescriptorRange* DescriptorRange = static_cast<const FRHIDescriptorRange*>(Parameter.Resource))
 			{
-				if (GRHIValidationEnabled)
-				{
-					RHI_VALIDATION_CHECK(DescriptorRange->IsValid(),
-						TEXT("Descriptor range bound to shader is not valid. Allocation may have failed."));
-				}
-
-				TArray<RHIValidation::FResourceIdentity, TInlineAllocator<16>> UAVIdentities;
-
-				for (int32 ResourceIndex = 0; ResourceIndex < DescriptorRange->GetNumResources(); ResourceIndex++)
-				{
-					const FRHIDescriptorResource Resource = DescriptorRange->GetResource(ResourceIndex);
-					if (!Resource.Resource)
-					{
-						continue;
-					}
-
-					const RHIValidation::FViewIdentity Identity(Resource.Resource, Resource.ViewDesc);
-					if (Resource.ViewDesc.IsSRV())
-					{
-						Tracker->Assert(Identity, InRequiredAccess);
-					}
-					else
-					{
-						UAVIdentities.Add(Identity);
-					}
-				}
-
-				Tracker->AssertDescriptorRangeUAVs(UAVIdentities, InRequiredUAVMode, Parameter.Index);
+				RHIValidation::AssertDescriptorRangeAccess(Tracker, DescriptorRange, InRequiredAccess, InRequiredUAVMode, Parameter.Index);
 			}
 			break;
 		default:

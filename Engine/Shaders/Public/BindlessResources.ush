@@ -90,14 +90,30 @@
 		UB_RES_SAFE_TYPE(UBName, Name) GetBindlessSampler##UBName##_##Name() { return UB_CB_LOAD_SAMPLER(UBName, Name); } \
 		static const UB_RES_SAFE_TYPE(UBName, Name) UBName##_##Name = GetBindlessSampler##UBName##_##Name()
 
+	// Descriptor ranges are constant data in the uniform buffer, the DescriptorRange_ prefix lets reflection report their use.
+	#define UB_RES_DECL_DESCRIPTOR_RANGE(Type, UniformBufferName, UniformBufferMember) \
+		typedef FDescriptorRange UB_RES_SAFE_TYPE(UniformBufferName, UniformBufferMember)
+
+	#define UB_CB_LOAD_DESCRIPTOR_RANGE(UniformBufferName, UniformBufferMember) \
+		UB_CB_PREFIXED_MEMBER_ACCESS(UniformBufferName, DescriptorRange_, UniformBufferMember)
+
+	#define UB_CBO_LOAD_DESCRIPTOR_RANGE(UniformBufferName, VarName, UniformBufferMember) \
+		VarName##.DescriptorRange_##UniformBufferMember
+
+	#define UB_RESOURCE_MEMBER_DESCRIPTOR_RANGE(Type, UBName, Name) \
+		UB_RES_SAFE_TYPE(UBName, Name) GetDescriptorRange##UBName##_##Name() { return UB_CB_LOAD_DESCRIPTOR_RANGE(UBName, Name); } \
+		static const UB_RES_SAFE_TYPE(UBName, Name) UBName##_##Name = GetDescriptorRange##UBName##_##Name()
+
 #else
 	#define UB_RES_DECL_SRV(Type, UniformBufferName, UniformBufferMember)
 	#define UB_RES_DECL_UAV(Type, UniformBufferName, UniformBufferMember)
 	#define UB_RES_DECL_SAMPLER(Type, UniformBufferName, UniformBufferMember)
+	#define UB_RES_DECL_DESCRIPTOR_RANGE(Type, UniformBufferName, UniformBufferMember)
 
 	#define UB_RESOURCE_MEMBER_SRV(Type, UBName, Name) Type UBName##_##Name
 	#define UB_RESOURCE_MEMBER_UAV(Type, UBName, Name) Type UBName##_##Name
 	#define UB_RESOURCE_MEMBER_SAMPLER(Type, UBName, Name) Type UBName##_##Name
+	#define UB_RESOURCE_MEMBER_DESCRIPTOR_RANGE(Type, UBName, Name)
 #endif
 
 //

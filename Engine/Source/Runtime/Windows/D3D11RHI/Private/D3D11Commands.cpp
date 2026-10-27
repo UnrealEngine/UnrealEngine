@@ -404,6 +404,11 @@ struct FD3D11ResourceBinder
 	{
 		checkNoEntry();
 	}
+
+	void SetDescriptorRange(FRHIDescriptorRange* DescriptorRange, uint32 Index)
+	{
+		checkNoEntry();
+	}
 #endif
 };
 

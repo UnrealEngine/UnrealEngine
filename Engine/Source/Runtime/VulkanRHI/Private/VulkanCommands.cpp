@@ -243,10 +243,17 @@ struct FVulkanResourceBinder
 		SetSRV(VulkanResourceCollection->GetShaderResourceView(), Index);
 	}
 
-	void SetDescriptorRange(FRHIDescriptorRange* DescriptorRange, uint32 Offset)
+	void SetDescriptorRange(FRHIDescriptorRange* DescriptorRange, uint32 Index)
+	{
+		// Nothing to do, only needs constants set
+	}
+
+	void SetDescriptorRangeParameter(FRHIDescriptorRange* DescriptorRange, uint32 Offset)
 	{
 		const FRHIDescriptorRangeShaderData ShaderData = DescriptorRange->GetShaderData();
 		SetParameter(Offset, sizeof(ShaderData), &ShaderData);
+
+		SetDescriptorRange(DescriptorRange, Offset);
 	}
 #endif
 
@@ -366,7 +373,7 @@ static void SetShaderParametersOnBinder(
 			}
 			else if (Parameter.Type == FRHIShaderParameterResource::EType::DescriptorRange)
 			{
-				Binder.SetDescriptorRange(static_cast<FRHIDescriptorRange*>(Resource), Parameter.Index);
+				Binder.SetDescriptorRangeParameter(static_cast<FRHIDescriptorRange*>(Resource), Parameter.Index);
 			}
 			else
 			{

@@ -1123,6 +1123,11 @@ struct FOpenGLResourceBinder
 	{
 		checkNoEntry();
 	}
+
+	void SetDescriptorRange(FRHIDescriptorRange* DescriptorRange, uint32 Index)
+	{
+		checkNoEntry();
+	}
 #endif
 
 	void SetUniformBlock(FRHIShaderResourceView* SRV, uint8 BindIndex)

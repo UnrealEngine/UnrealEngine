@@ -18,6 +18,7 @@
 #include "MetalBindlessDescriptors.h"
 #include "RHIShaderParametersShared.h"
 #include "MetalResourceCollection.h"
+#include "MetalDescriptorRange.h"
 #include "MetalDynamicRHI.h"
 #include "MetalStaticSamplers.h"
 #include "RHIUniformBufferUtilities.h"
@@ -1763,6 +1764,11 @@ void FMetalStateCache::SetResourcesFromTables(ShaderType Shader, CrossCompiler::
 		{
 			FMetalResourceCollection* MetalResourceCollection = ResourceCast(ResourceCollection);
 			SetSRV(MetalResourceCollection->GetShaderResourceView(), Index);
+		}
+
+		void SetDescriptorRange(FRHIDescriptorRange* DescriptorRange, uint8 Index)
+		{
+			static_cast<FMetalDescriptorRange*>(DescriptorRange)->MakeResident(StateCache, Frequency);
 		}
 #endif
 	};

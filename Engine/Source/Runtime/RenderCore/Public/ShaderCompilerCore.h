@@ -147,6 +147,9 @@ struct FShaderCompilerResourceTable
 	/** Mapping of bound respource collections to their location in resource tables. */
 	TArray<uint32> ResourceCollectionMap;
 
+	/** Mapping of bound descriptor ranges to their location in resource tables. */
+	TArray<uint32> DescriptorRangeMap;
+
 	/** Mapping of bound uniform blocks to their location in resource tables. */
 	TArray<uint32> UniformBlockMap;
 

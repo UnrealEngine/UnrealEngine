@@ -660,14 +660,17 @@ struct FMetalShaderBinder
 		SetSRV(MetalResourceCollection->GetShaderResourceView(), Index);
 	}
 
-	void SetDescriptorRange(FRHIDescriptorRange* DescriptorRange, uint32 Offset)
+	void SetDescriptorRange(FRHIDescriptorRange* DescriptorRange, uint32 Index)
 	{
-		FMetalDescriptorRange* MetalDescriptorRange = static_cast<FMetalDescriptorRange*>(DescriptorRange);
+		static_cast<FMetalDescriptorRange*>(DescriptorRange)->MakeResident(StateCache, Stage);
+	}
 
-		const FRHIDescriptorRangeShaderData ShaderData = MetalDescriptorRange->GetShaderData();
+	void SetDescriptorRangeParameter(FRHIDescriptorRange* DescriptorRange, uint32 Offset)
+	{
+		const FRHIDescriptorRangeShaderData ShaderData = DescriptorRange->GetShaderData();
 		ShaderParameters.Set(0, Offset, sizeof(ShaderData), &ShaderData);
 
-		MetalDescriptorRange->MakeResident(StateCache, Stage);
+		SetDescriptorRange(DescriptorRange, Offset);
 	}
 #endif
 };
@@ -722,7 +725,7 @@ static void SetShaderParameters(
 			}
 			else if (Parameter.Type == FRHIShaderParameterResource::EType::DescriptorRange)
 			{
-				Binder.SetDescriptorRange(static_cast<FRHIDescriptorRange*>(Resource), Parameter.Index);
+				Binder.SetDescriptorRangeParameter(static_cast<FRHIDescriptorRange*>(Resource), Parameter.Index);
 			}
 			else
 			{

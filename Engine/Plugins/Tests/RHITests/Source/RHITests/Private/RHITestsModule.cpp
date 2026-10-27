@@ -137,7 +137,9 @@ static bool RunTests_RenderThread(FRHICommandListImmediate& RHICmdList)
 		RUN_TEST(RHIBindlessTests::Test_DescriptorRange_BufferRename(RHICmdList));
 		RUN_TEST(RHIBindlessTests::Test_DescriptorRange_ReplaceRenamedResource(RHICmdList));
 		RUN_TEST(RHIBindlessTests::Test_DescriptorRange_ClearSlot(RHICmdList));
+		RUN_TEST(RHIBindlessTests::Test_DescriptorRange_UniformBuffer(RHICmdList));
 		RUN_TEST(RHIBindlessTests::Test_BindlessAccessibleUniformBuffer(RHICmdList));
+		RUN_TEST(RHIBindlessTests::Test_DescriptorRange_BindlessUniformBuffer(RHICmdList));
 	}
 
 	// ------------------------------------------------

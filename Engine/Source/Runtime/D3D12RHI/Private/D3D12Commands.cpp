@@ -599,18 +599,26 @@ struct FD3D12ResourceBinder
 		}
 	}
 
-	void SetDescriptorRange(FRHIDescriptorRange* DescriptorRange, uint32 Offset)
+	void SetDescriptorRange(FRHIDescriptorRange* DescriptorRange, uint32 Index)
 	{
 		if (bBindlessResources || bBindlessSamplers)
 		{
 			if (FD3D12DescriptorRange* D3D12DescriptorRange = FD3D12CommandContext::RetrieveObject<FD3D12DescriptorRange>(DescriptorRange, GpuIndex))
 			{
-				FRHIDescriptorRangeShaderData ShaderData = D3D12DescriptorRange->GetShaderData();
-				SetParameter(0, Offset, sizeof(ShaderData), reinterpret_cast<const uint8*>(&ShaderData));
-
 				Context.StateCache.QueueDescriptorRange(Frequency, D3D12DescriptorRange);
 			}
 		}
+	}
+
+	void SetDescriptorRangeParameter(FRHIDescriptorRange* DescriptorRange, uint32 Offset)
+	{
+		if (FD3D12DescriptorRange* D3D12DescriptorRange = FD3D12CommandContext::RetrieveObject<FD3D12DescriptorRange>(DescriptorRange, GpuIndex))
+		{
+			const FRHIDescriptorRangeShaderData ShaderData = D3D12DescriptorRange->GetShaderData();
+			SetParameter(0, Offset, sizeof(ShaderData), reinterpret_cast<const uint8*>(&ShaderData));
+		}
+
+		SetDescriptorRange(DescriptorRange, Offset);
 	}
 #endif // PLATFORM_SUPPORTS_BINDLESS_RENDERING
 };
@@ -648,7 +656,7 @@ static void SetShaderParametersOnContext(
 			}
 			else if (Parameter.Type == FRHIShaderParameterResource::EType::DescriptorRange)
 			{
-				Binder.SetDescriptorRange(static_cast<FRHIDescriptorRange*>(Resource), Parameter.Index);
+				Binder.SetDescriptorRangeParameter(static_cast<FRHIDescriptorRange*>(Resource), Parameter.Index);
 			}
 			else
 			{

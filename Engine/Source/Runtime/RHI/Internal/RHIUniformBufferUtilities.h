@@ -10,6 +10,7 @@
 #include "RHIDefinitions.h"
 #include "RHIResources.h"
 #include "RHIResourceCollection.h"
+#include "RHIDescriptorRange.h"
 #include "RHITextureReference.h"
 
 namespace UE::RHI::Private
@@ -51,6 +52,7 @@ template<> struct TResourceTypeStr<FRHITexture> { static constexpr TCHAR String[
 template<> struct TResourceTypeStr<FRHIShaderResourceView> { static constexpr TCHAR String[] = TEXT("Shader Resource View"); };
 template<> struct TResourceTypeStr<FRHIUnorderedAccessView> { static constexpr TCHAR String[] = TEXT("Unordered Access View"); };
 template<> struct TResourceTypeStr<FRHIResourceCollection> { static constexpr TCHAR String[] = TEXT("Resource Collection"); };
+template<> struct TResourceTypeStr<FRHIDescriptorRange> { static constexpr TCHAR String[] = TEXT("Descriptor Range"); };
 
 template<typename TResourceType, typename TCallback>
 inline void EnumerateUniformBufferResources(const FRHIUniformBuffer* RESTRICT Buffer, int32 BufferIndex, const uint32* RESTRICT ResourceMap, TCallback && Callback)
@@ -141,6 +143,9 @@ void SetAllUniformBufferResourcesForBindless(TBinder&& Binder, const FRHIUniform
 				break;
 			case RRT_ResourceCollection:
 				Binder.SetResourceCollection(static_cast<FRHIResourceCollection*>(Resource.GetReference()), 0);
+				break;
+			case RRT_DescriptorRange:
+				Binder.SetDescriptorRange(static_cast<FRHIDescriptorRange*>(Resource.GetReference()), 0);
 				break;
 			case RRT_SamplerState:
 				Binder.SetSampler(static_cast<FRHISamplerState*>(Resource.GetReference()), 0);
@@ -295,6 +300,28 @@ void SetUniformBufferResourcesFromTables(TBinder && Binder, FRHIShader const& Sh
 				// todo: christopher.waters - ResourceCollection validation
 				#endif
 				Binder.SetResourceCollection(ResourceCollection, Index);
+			});
+
+		EnumerateUniformBufferResources<FRHIDescriptorRange>(Buffer, BufferIndex, SRT.DescriptorRangeMap.GetData(),
+			[&](FRHIDescriptorRange* DescriptorRange, uint8 Index)
+			{
+				#if ENABLE_RHI_VALIDATION
+				if (Tracker)
+				{
+					const ERHIAccess SRVAccess = IsComputeShaderFrequency(Shader.GetFrequency())
+					? ERHIAccess::SRVCompute
+					: Shader.GetFrequency() == SF_Pixel
+					? ERHIAccess::SRVGraphicsPixel
+					: ERHIAccess::SRVGraphicsNonPixel;
+
+					const RHIValidation::EUAVMode UAVMode = IsComputeShaderFrequency(Shader.GetFrequency())
+					? RHIValidation::EUAVMode::Compute
+					: RHIValidation::EUAVMode::Graphics;
+
+					RHIValidation::AssertDescriptorRangeAccess(Tracker, DescriptorRange, SRVAccess, UAVMode, Index);
+				}
+				#endif
+				Binder.SetDescriptorRange(DescriptorRange, Index);
 			});
 		#endif // PLATFORM_SUPPORTS_BINDLESS_RENDERING
 

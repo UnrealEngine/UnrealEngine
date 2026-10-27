@@ -827,6 +827,108 @@ bool RHIBindlessTests::Test_DescriptorRange_ClearSlot(FRHICommandListImmediate& 
 	return DispatchAndVerifyDescriptorRange<FDescriptorRangeFillFromTexturesCS>(RHICmdList, DescriptorRange, NumResources, ExpectedColors, TEXT("Descriptor Range Clear Slot"));
 }
 
+BEGIN_UNIFORM_BUFFER_STRUCT(FDescriptorRangeTestUniformBufferParameters, )
+	SHADER_PARAMETER(uint32, SlotOffset)
+	SHADER_PARAMETER_DESCRIPTOR_RANGE(FDescriptorRange, DescriptorRange)
+END_UNIFORM_BUFFER_STRUCT()
+IMPLEMENT_UNIFORM_BUFFER_STRUCT(FDescriptorRangeTestUniformBufferParameters, "DescriptorRangeTestUB");
+
+class FDescriptorRangeFillFromRootAndUniformBufferCS : public FDescriptorRangeTestCS
+{
+	DECLARE_GLOBAL_SHADER(FDescriptorRangeFillFromRootAndUniformBufferCS);
+	SHADER_USE_PARAMETER_STRUCT(FDescriptorRangeFillFromRootAndUniformBufferCS, FDescriptorRangeTestCS);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_UAV(RWBuffer<float4>, OutputUAV)
+		SHADER_PARAMETER_DESCRIPTOR_RANGE(FDescriptorRange, DescriptorRange)
+		SHADER_PARAMETER_STRUCT_REF(FDescriptorRangeTestUniformBufferParameters, DescriptorRangeTestUB)
+	END_SHADER_PARAMETER_STRUCT()
+};
+IMPLEMENT_GLOBAL_SHADER(FDescriptorRangeFillFromRootAndUniformBufferCS, "/Plugin/RHITests/Private/TestDescriptorRange.usf", "FillFromRootAndUniformBuffer", SF_Compute);
+
+// Test a descriptor range held by a uniform buffer, bound alongside a root descriptor range.
+// The ranges hold different colors, so the output shows if either range's shader data overwrote the other.
+bool RHIBindlessTests::Test_DescriptorRange_UniformBuffer(FRHICommandListImmediate& RHICmdList)
+{
+	if (!SupportsDescriptorRangeTests())
+	{
+		return true;
+	}
+
+	const FColor RootColors[] = { FColor::Red, FColor::Green, FColor::Blue };
+	const FColor UniformBufferColors[] = { FColor::Black, FColor::White, FColor::Yellow, FColor::Cyan };
+
+	constexpr int32 NumResources = UE_ARRAY_COUNT(RootColors);
+	constexpr uint32 SlotOffset = 1;
+	static_assert(UE_ARRAY_COUNT(UniformBufferColors) == NumResources + SlotOffset);
+
+	TArray<FTextureRHIRef> Textures;
+	TArray<FRHIDescriptorResource> RootResources;
+	TArray<FRHIDescriptorResource> UniformBufferResources;
+
+	CreateColorTextureResources(RHICmdList, RootColors, Textures, RootResources);
+	CreateColorTextureResources(RHICmdList, UniformBufferColors, Textures, UniformBufferResources);
+
+	FRHIDescriptorRangeDesc RootRangeDesc;
+	RootRangeDesc.Count = RootResources.Num();
+	RootRangeDesc.TypeMask = ERHIDescriptorTypeMask::SRV;
+
+	FRHIDescriptorRangeDesc UniformBufferRangeDesc;
+	UniformBufferRangeDesc.Count = UniformBufferResources.Num();
+	UniformBufferRangeDesc.TypeMask = ERHIDescriptorTypeMask::SRV;
+
+	FDescriptorRangeRHIRef RootRange = RHICmdList.CreateDescriptorRange(RootRangeDesc, RootResources);
+	FDescriptorRangeRHIRef UniformBufferRange = RHICmdList.CreateDescriptorRange(UniformBufferRangeDesc, UniformBufferResources);
+	if (!RootRange || !UniformBufferRange)
+	{
+		UE_LOGF(LogRHIUnitTestCommandlet, Error, "Failed to allocate RHI Descriptor Range.");
+		return false;
+	}
+
+	FDescriptorRangeTestUniformBufferParameters UniformBufferParameters;
+	UniformBufferParameters.SlotOffset = SlotOffset;
+	UniformBufferParameters.DescriptorRange = UniformBufferRange;
+
+	TUniformBufferRef<FDescriptorRangeTestUniformBufferParameters> UniformBuffer =
+		CreateUniformBufferImmediate(UniformBufferParameters, EUniformBufferUsage::UniformBuffer_SingleFrame);
+
+	constexpr int32 NumOutputs = NumResources * 2;
+
+	const FRHIBufferCreateDesc OutputBufferDesc =
+		FRHIBufferCreateDesc::CreateStructured<FLinearColor>(TEXT("OutputUAV"), NumOutputs)
+		.AddUsage(EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::SourceCopy)
+		.SetInitialState(ERHIAccess::UAVCompute);
+	FBufferRHIRef OutputBuffer = RHICmdList.CreateBuffer(OutputBufferDesc);
+
+	FUnorderedAccessViewRHIRef OutputUAV = RHICmdList.CreateUnorderedAccessView(
+		OutputBuffer,
+		FRHIViewDesc::CreateBufferUAV()
+			.SetType(FRHIViewDesc::EBufferType::Structured)
+			.SetStride(OutputBufferDesc.Stride).SetNumElements(NumOutputs)
+	);
+
+	{
+		TShaderMapRef<FDescriptorRangeFillFromRootAndUniformBufferCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+
+		FDescriptorRangeFillFromRootAndUniformBufferCS::FParameters Parameters;
+		Parameters.OutputUAV = OutputUAV;
+		Parameters.DescriptorRange = RootRange;
+		Parameters.DescriptorRangeTestUB = UniformBuffer;
+
+		FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, Parameters, FIntVector(NumResources, 1, 1));
+		RHICmdList.Transition(FRHITransitionInfo(OutputUAV, ERHIAccess::UAVCompute, ERHIAccess::CopySrc));
+	}
+
+	TArray<FLinearColor> ExpectedColors;
+	for (int32 Index = 0; Index < NumResources; Index++)
+	{
+		ExpectedColors.Emplace(FLinearColor(RootColors[Index]));
+		ExpectedColors.Emplace(FLinearColor(UniformBufferColors[Index + SlotOffset]));
+	}
+
+	return ReadbackAndVerifyColors(RHICmdList, OutputBuffer, OutputBufferDesc.Size, NumOutputs, ExpectedColors, TEXT("Descriptor Range Uniform Buffer"));
+}
+
 // Uniform buffer struct used to test BindlessAccessible uniform buffers.
 BEGIN_UNIFORM_BUFFER_STRUCT(FBindlessAccessibleUniformBufferParameters, )
 	SHADER_PARAMETER(FVector4f, Value)
@@ -921,4 +1023,109 @@ bool RHIBindlessTests::Test_BindlessAccessibleUniformBuffer(FRHICommandListImmed
 
 	const TArray<FLinearColor> ExpectedColors = { FLinearColor(TestValue.X, TestValue.Y, TestValue.Z, TestValue.W) };
 	return ReadbackAndVerifyColors(RHICmdList, OutputBuffer, OutputBufferDesc.Size, 1, ExpectedColors, TEXT("Bindless Accessible Uniform Buffer"));
+}
+
+BEGIN_UNIFORM_BUFFER_STRUCT(FDescriptorRangeBindlessTestUniformBufferParameters, )
+	SHADER_PARAMETER(uint32, SlotOffset)
+	SHADER_PARAMETER_DESCRIPTOR_RANGE(FDescriptorRange, DescriptorRange)
+END_UNIFORM_BUFFER_STRUCT()
+IMPLEMENT_UNIFORM_BUFFER_STRUCT_EX(FDescriptorRangeBindlessTestUniformBufferParameters, "DescriptorRangeBindlessTestUB", FShaderParametersMetadata::EUsageFlags::BindlessAccessible);
+
+class FDescriptorRangeFillFromBindlessUniformBufferCS : public FDescriptorRangeTestCS
+{
+	DECLARE_GLOBAL_SHADER(FDescriptorRangeFillFromBindlessUniformBufferCS);
+	SHADER_USE_PARAMETER_STRUCT(FDescriptorRangeFillFromBindlessUniformBufferCS, FDescriptorRangeTestCS);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_UAV(RWBuffer<float4>, OutputUAV)
+		SHADER_PARAMETER_STRUCT_REF(FDescriptorRangeBindlessTestUniformBufferParameters, DescriptorRangeBindlessTestUB)
+		SHADER_PARAMETER(uint32, BindlessUBIndex)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FShaderPermutationParameters& Parameters)
+	{
+		return GEnableBindlessUniformBufferTest && FDescriptorRangeTestCS::ShouldCompilePermutation(Parameters);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FDescriptorRangeTestCS::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("SUPPORTS_BINDLESS_UNIFORM_BUFFER"), 1);
+	}
+};
+IMPLEMENT_GLOBAL_SHADER(FDescriptorRangeFillFromBindlessUniformBufferCS, "/Plugin/RHITests/Private/TestDescriptorRange.usf", "FillFromBindlessUniformBuffer", SF_Compute);
+
+// Test a descriptor range held by a bindless accessible uniform buffer, which has no reflection of the resources the shader uses.
+bool RHIBindlessTests::Test_DescriptorRange_BindlessUniformBuffer(FRHICommandListImmediate& RHICmdList)
+{
+	if (!GEnableBindlessUniformBufferTest || !SupportsDescriptorRangeTests())
+	{
+		return true;
+	}
+
+	const FColor Colors[] = { FColor::Black, FColor::Red, FColor::Green, FColor::Blue };
+
+	constexpr uint32 SlotOffset = 1;
+	constexpr int32 NumOutputs = UE_ARRAY_COUNT(Colors) - SlotOffset;
+
+	TArray<FTextureRHIRef> Textures;
+	TArray<FRHIDescriptorResource> Resources;
+	CreateColorTextureResources(RHICmdList, Colors, Textures, Resources);
+
+	FRHIDescriptorRangeDesc RangeDesc;
+	RangeDesc.Count = Resources.Num();
+	RangeDesc.TypeMask = ERHIDescriptorTypeMask::SRV;
+
+	FDescriptorRangeRHIRef DescriptorRange = RHICmdList.CreateDescriptorRange(RangeDesc, Resources);
+	if (!DescriptorRange)
+	{
+		UE_LOGF(LogRHIUnitTestCommandlet, Error, "Failed to allocate RHI Descriptor Range.");
+		return false;
+	}
+
+	FDescriptorRangeBindlessTestUniformBufferParameters UniformBufferParameters;
+	UniformBufferParameters.SlotOffset = SlotOffset;
+	UniformBufferParameters.DescriptorRange = DescriptorRange;
+
+	TUniformBufferRef<FDescriptorRangeBindlessTestUniformBufferParameters> UniformBuffer =
+		CreateUniformBufferImmediate(UniformBufferParameters, EUniformBufferUsage::UniformBuffer_SingleFrame);
+
+	if (!UniformBuffer || !UniformBuffer->GetBindlessHandle().IsValid())
+	{
+		UE_LOGF(LogRHIUnitTestCommandlet, Error, "Test failed. \"Descriptor Range Bindless Uniform Buffer\": Uniform buffer does not have a valid bindless handle.");
+		return false;
+	}
+
+	const FRHIBufferCreateDesc OutputBufferDesc =
+		FRHIBufferCreateDesc::CreateStructured<FLinearColor>(TEXT("OutputUAV"), NumOutputs)
+		.AddUsage(EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::SourceCopy)
+		.SetInitialState(ERHIAccess::UAVCompute);
+	FBufferRHIRef OutputBuffer = RHICmdList.CreateBuffer(OutputBufferDesc);
+
+	FUnorderedAccessViewRHIRef OutputUAV = RHICmdList.CreateUnorderedAccessView(
+		OutputBuffer,
+		FRHIViewDesc::CreateBufferUAV()
+			.SetType(FRHIViewDesc::EBufferType::Structured)
+			.SetStride(OutputBufferDesc.Stride).SetNumElements(NumOutputs)
+	);
+
+	{
+		TShaderMapRef<FDescriptorRangeFillFromBindlessUniformBufferCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+
+		FDescriptorRangeFillFromBindlessUniformBufferCS::FParameters Parameters;
+		Parameters.OutputUAV = OutputUAV;
+		Parameters.DescriptorRangeBindlessTestUB = UniformBuffer;
+		Parameters.BindlessUBIndex = UniformBuffer->GetBindlessHandle().GetIndex();
+
+		FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, Parameters, FIntVector(NumOutputs, 1, 1));
+		RHICmdList.Transition(FRHITransitionInfo(OutputUAV, ERHIAccess::UAVCompute, ERHIAccess::CopySrc));
+	}
+
+	TArray<FLinearColor> ExpectedColors;
+	for (int32 Index = 0; Index < NumOutputs; Index++)
+	{
+		ExpectedColors.Emplace(FLinearColor(Colors[Index + SlotOffset]));
+	}
+
+	return ReadbackAndVerifyColors(RHICmdList, OutputBuffer, OutputBufferDesc.Size, NumOutputs, ExpectedColors, TEXT("Descriptor Range Bindless Uniform Buffer"));
 }

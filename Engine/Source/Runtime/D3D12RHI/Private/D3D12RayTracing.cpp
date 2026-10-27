@@ -6032,6 +6032,20 @@ struct FD3D12RayTracingGlobalResourceBinder
 		}
 	}
 
+	void SetDescriptorRange(FRHIDescriptorRange* DescriptorRange, uint32 Index)
+	{
+		FD3D12DescriptorRange* D3D12DescriptorRange = FD3D12CommandContext::RetrieveObject<FD3D12DescriptorRange>(DescriptorRange, CommandContext.GetGPUIndex());
+		check(D3D12DescriptorRange != nullptr);
+
+		for (FD3D12BaseShaderResource* Resource : D3D12DescriptorRange->GetShaderResources())
+		{
+			if (Resource && Resource->GetResource())
+			{
+				AddReferencedShaderResource(Resource);
+			}
+		}
+	}
+
 	FD3D12Device* GetDevice()
 	{
 		return CommandContext.GetParentDevice();

@@ -161,6 +161,11 @@ inline EShaderParameterType GetShaderParameterTypeFromMemberResourceType(EUnifor
 		return EShaderParameterType::UAV;
 	}
 
+	if (InMemberType == UBMT_DESCRIPTOR_RANGE)
+	{
+		return EShaderParameterType::DescriptorRange;
+	}
+
 	return EShaderParameterType::SRV;
 }
 
@@ -181,6 +186,11 @@ inline const TCHAR* GetShaderParameterTypeSuffix(EShaderParameterType ParameterT
 		return TEXT("SAMPLER");
 	}
 
+	if (ParameterType == EShaderParameterType::DescriptorRange)
+	{
+		return TEXT("DESCRIPTOR_RANGE");
+	}
+
 	return TEXT("PARAMETER");
 }
 
@@ -199,6 +209,11 @@ inline const TCHAR* GetBindlessPrefix(EUniformBufferBaseType InBaseType)
 	if (InBaseType == UBMT_UAV || InBaseType == UBMT_RDG_TEXTURE_UAV || InBaseType == UBMT_RDG_BUFFER_UAV)
 	{
 		return FShaderParameterParser::kBindlessUAVPrefix;
+	}
+
+	if (InBaseType == UBMT_DESCRIPTOR_RANGE)
+	{
+		return FShaderParameterParser::kDescriptorRangePrefix;
 	}
 
 	return FShaderParameterParser::kBindlessSRVPrefix;
@@ -330,8 +345,11 @@ static void CreateHLSLUniformBufferStructMembersDeclaration(
 		}
 		else if (IsShaderParameterTypeForUniformBufferLayout(Member.GetBaseType()))
 		{
-			// Add the constant buffer entry for bindless resource indices
-			constexpr uint32 HLSLMemberSize = 4;
+			// Add the constant buffer entry for bindless resource indices, or the 8-byte shader data of a descriptor range.
+			const bool bDescriptorRange = (Member.GetBaseType() == UBMT_DESCRIPTOR_RANGE);
+			checkf(!bDescriptorRange || Member.GetNumElements() == 0, TEXT("Descriptor range arrays are not supported in uniform buffers (%s::%s)."), UniformBufferStruct.GetStructTypeName(), Member.GetName());
+
+			const uint32 HLSLMemberSize = bDescriptorRange ? 8 : 4;
 
 			AdjustConstantBufferPadding(Member, PreviousBaseTypeName, HLSLMemberSize);
 
@@ -339,11 +357,12 @@ static void CreateHLSLUniformBufferStructMembersDeclaration(
 
 			// Generate the member declaration.
 			const TCHAR* MemberPrefix = GetBindlessPrefix(Member.GetBaseType());
+			const TCHAR* MemberDimensions = bDescriptorRange ? TEXT("2") : TEXT("");
 
 			FTempParameterStringBuilder GlobalParameterName;
 			GenerateGlobalMemberName(GlobalParameterName, Member);
 
-			Decl.ConstantBufferMembers.Appendf(TEXT("\tUB_UINT() UB_CB_PREFIXED_MEMBER_NAME(%s, %s, %s);\n"), *UniformBufferName, MemberPrefix, *GlobalParameterName);
+			Decl.ConstantBufferMembers.Appendf(TEXT("\tUB_UINT(%s) UB_CB_PREFIXED_MEMBER_NAME(%s, %s, %s);\n"), MemberDimensions, *UniformBufferName, MemberPrefix, *GlobalParameterName);
 		}
 		else
 		{

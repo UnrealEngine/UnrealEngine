@@ -16,11 +16,12 @@ FD3D12DescriptorRange::FD3D12DescriptorRange(FD3D12Device* InParent)
 {
 }
 
-FD3D12DescriptorRange::FD3D12DescriptorRange(FD3D12Device* InParent, const FRHIDescriptorRangeDesc& InDesc, TConstArrayView<FRHIDescriptorResource> InResources, FRHIDescriptorAllocation InAllocation)
+FD3D12DescriptorRange::FD3D12DescriptorRange(FD3D12Device* InParent, const FRHIDescriptorRangeDesc& InDesc, TConstArrayView<FRHIDescriptorResource> InResources, FRHIDescriptorAllocation InAllocation, bool bInFirstLinkedObject)
 	: FRHIDescriptorRange(InDesc, InResources)
 	, FD3D12DeviceChild(InParent)
 	, Allocation(InAllocation)
 	, ScratchDescriptor(InParent->GetOfflineDescriptorManager(ERHIDescriptorHeapType::Standard).AllocateHeapSlot())
+	, bFirstLinkedObject(bInFirstLinkedObject)
 {
 	ShaderResources.SetNumZeroed(InDesc.Count);
 
@@ -46,7 +47,7 @@ FD3D12DescriptorRange::~FD3D12DescriptorRange()
 		GetParentDevice()->GetOfflineDescriptorManager(ERHIDescriptorHeapType::Standard).FreeHeapSlot(ScratchDescriptor);
 	}
 
-	if (Allocation.Count > 0)
+	if (Allocation.Count > 0 && bFirstLinkedObject)
 	{
 		FD3D12DynamicRHI::GetD3DRHI()->DeferredDelete(Allocation, GetDesc().TypeMask, GetParentDevice());
 	}
@@ -183,9 +184,17 @@ FDescriptorRangeRHIRef FD3D12DynamicRHI::RHICreateDescriptorRange(FRHICommandLis
 	FD3D12DescriptorRange* DescriptorRange = GetAdapter().CreateLinkedObject<FD3D12DescriptorRange>(FRHIGPUMask::All(),
 		[&Desc, &InitialResources](FD3D12Device* Device, FRHIDescriptorRange* FirstLinkedObject)
 		{
-			if (TOptional<FRHIDescriptorAllocation> Allocation = Device->GetBindlessDescriptorAllocator().AllocateDescriptors(Desc.TypeMask, Desc.Count))
+			if (FirstLinkedObject)
 			{
-				return new FD3D12DescriptorRange(Device, Desc, InitialResources, *Allocation);
+				const FRHIDescriptorAllocation& SharedAllocation = static_cast<FD3D12DescriptorRange*>(FirstLinkedObject)->Allocation;
+				if (SharedAllocation.Count > 0)
+				{
+					return new FD3D12DescriptorRange(Device, Desc, InitialResources, SharedAllocation, false);
+				}
+			}
+			else if (TOptional<FRHIDescriptorAllocation> Allocation = Device->GetBindlessDescriptorAllocator().AllocateDescriptors(Desc.TypeMask, Desc.Count))
+			{
+				return new FD3D12DescriptorRange(Device, Desc, InitialResources, *Allocation, true);
 			}
 
 			return new FD3D12DescriptorRange(Device);

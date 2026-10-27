@@ -22,6 +22,7 @@ inline constexpr bool GRHIValidationEnabled = false;
 
 #if ENABLE_RHI_VALIDATION
 
+class FRHIDescriptorRange;
 class FRHIShader;
 class FRHIShaderResourceView;
 class FRHIUniformBuffer;
@@ -557,6 +558,11 @@ namespace RHIValidation
 			WorkerData[WorkerIndex].UAVs.Add({ UAV, InSlot });
 		}
 
+		void AddDescriptorRangeUAV(const FResourceIdentity& ResourceIdentity, uint32 WorkerIndex)
+		{
+			WorkerData[WorkerIndex].DescriptorRangeUAVs.Add(ResourceIdentity);
+		}
+
 	private:
 		
 		ERayTracingShaderBindingTableLifetime LifeTime;
@@ -568,6 +574,9 @@ namespace RHIValidation
 		{
 			TSet<FResourceIdentity> SRVs;
 			TSet<FUAVBinding> UAVs;
+
+			// Range UAVs don't occupy UAV slots, so they're tracked by identity alone.
+			TSet<FResourceIdentity> DescriptorRangeUAVs;
 		};
 
 		static constexpr uint32 MaxBindingWorkers = 5; // RHI thread + 4 parallel workers.
@@ -1146,6 +1155,9 @@ namespace RHIValidation
 
 	/** Validates that the UAV conforms to what the shader expects */
 	extern RHI_API void ValidateUnorderedAccessView(const FRHIShader* RHIShaderBase, uint32 BindIndex, const FRHIUnorderedAccessView* SRV);
+
+	/** Asserts the access of every resource in a bound descriptor range. The range's UAVs are tracked under Slot. */
+	extern RHI_API void AssertDescriptorRangeAccess(FTracker* Tracker, const FRHIDescriptorRange* DescriptorRange, ERHIAccess SRVAccess, EUAVMode UAVMode, int32 Slot);
 
 	/** Validates that the UB conforms to what the shader expects */
 	extern RHI_API void ValidateUniformBuffer(const FRHIShader* RHIShaderBase, uint32 BindIndex, FRHIUniformBuffer* SRV);

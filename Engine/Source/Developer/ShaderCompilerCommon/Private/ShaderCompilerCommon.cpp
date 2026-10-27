@@ -202,6 +202,7 @@ int16 GetNumUniformBuffersUsed(const FShaderCompilerResourceTable& InSRT)
 	Num = FMath::Max(Num, (int16)CountLambda(InSRT.TextureMap));
 	Num = FMath::Max(Num, (int16)CountLambda(InSRT.UnorderedAccessViewMap));
 	Num = FMath::Max(Num, (int16)CountLambda(InSRT.ResourceCollectionMap));
+	Num = FMath::Max(Num, (int16)CountLambda(InSRT.DescriptorRangeMap));
 	return Num;
 }
 
@@ -256,6 +257,7 @@ void UE::ShaderCompilerCommon::BuildShaderResourceTable(const FShaderCompilerRes
 	BuildResourceTableTokenStream(GenericSRT.SamplerMap,             GenericSRT.MaxBoundResourceTable, OutSRT.SamplerMap,             bGenerateEmptyTokenStreamIfNoResources);
 	BuildResourceTableTokenStream(GenericSRT.UnorderedAccessViewMap, GenericSRT.MaxBoundResourceTable, OutSRT.UnorderedAccessViewMap, bGenerateEmptyTokenStreamIfNoResources);
 	BuildResourceTableTokenStream(GenericSRT.ResourceCollectionMap,  GenericSRT.MaxBoundResourceTable, OutSRT.ResourceCollectionMap,  bGenerateEmptyTokenStreamIfNoResources);
+	BuildResourceTableTokenStream(GenericSRT.DescriptorRangeMap,     GenericSRT.MaxBoundResourceTable, OutSRT.DescriptorRangeMap,     bGenerateEmptyTokenStreamIfNoResources);
 	BuildResourceTableTokenStream(GenericSRT.UniformBlockMap,        GenericSRT.MaxBoundResourceTable, OutSRT.UniformBlockMap,        bGenerateEmptyTokenStreamIfNoResources);
 }
 
@@ -315,7 +317,7 @@ bool BuildResourceTableMapping(
 			FStringView UniformBufferName = Entry.GetUniformBufferName();
 
 			const EShaderParameterType ParameterType = Allocation->Type;
-			const bool bBindlessParameter = IsParameterBindless(ParameterType);
+			const bool bBindlessParameter = IsParameterBindless(ParameterType) || ParameterType == EShaderParameterType::DescriptorRange;
 
 			// Force bindless "indices" to zero since they're not needed in SetResourcesFromTables
 			const uint16 BaseIndex = bBindlessParameter ? 0 : Allocation->BaseIndex;
@@ -370,6 +372,9 @@ bool BuildResourceTableMapping(
 				break;
 			case UBMT_RESOURCE_COLLECTION:
 				OutSRT.ResourceCollectionMap.Add(ResourceMap);
+				break;
+			case UBMT_DESCRIPTOR_RANGE:
+				OutSRT.DescriptorRangeMap.Add(ResourceMap);
 				break;
 			case UBMT_UAV:
 			case UBMT_RDG_TEXTURE_UAV:

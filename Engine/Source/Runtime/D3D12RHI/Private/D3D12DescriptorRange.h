@@ -17,7 +17,7 @@ class FD3D12DescriptorRange : public FRHIDescriptorRange, public FD3D12DeviceChi
 public:
 	// Constructs an invalid/empty descriptor range. Used as a fallback when allocation fails.
 	FD3D12DescriptorRange(FD3D12Device* InParent);
-	FD3D12DescriptorRange(FD3D12Device* InParent, const FRHIDescriptorRangeDesc& InDesc, TConstArrayView<FRHIDescriptorResource> InResources, FRHIDescriptorAllocation Allocation);
+	FD3D12DescriptorRange(FD3D12Device* InParent, const FRHIDescriptorRangeDesc& InDesc, TConstArrayView<FRHIDescriptorResource> InResources, FRHIDescriptorAllocation Allocation, bool bInFirstLinkedObject);
 	virtual ~FD3D12DescriptorRange();
 
 	FRHIDescriptorRangeShaderData GetShaderData() const override;
@@ -71,6 +71,10 @@ private:
 
 	// Sized to Desc.Count and never resized, since the resources hold pointers to the listeners.
 	TArray<FSlotListener> SlotListeners;
+
+	// Linked objects share the first object's allocation so their shader data matches on every GPU.
+	// Only the first object frees it.
+	bool bFirstLinkedObject = true;
 };
 
 template<>
