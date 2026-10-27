@@ -29,6 +29,7 @@
 #include "StaticMeshAttributes.h"
 #include "StaticMeshBuilder.h"
 #include "StaticMeshCompiler.h"
+#include "Misc/ScopeRWLock.h"
 #endif
 
 // Determinism-diagnostic CRC logging toggle. Mirrors NANITE_LOG_BUILD_CRC in the NaniteBuilder
@@ -842,17 +843,52 @@ void UNaniteDisplacedMesh::Serialize(FArchive& Ar)
 	#if WITH_EDITOR
 		if (Ar.IsCooking())
 		{
-			if (IsCompiling())
+			bool bPublished = false;
+			const FNaniteData* CookedData = nullptr;
 			{
-				FNaniteDisplacedMeshCompilingManager::Get().FinishCompilation({this});
+				FReadScopeLock ReadLock(CookedDataLock);
+				if (const FNaniteData* const* PublishedData = CookedDataByPlatform.Find(Ar.CookingTarget()))
+				{
+					bPublished = true;
+					CookedData = *PublishedData;
+				}
 			}
 
-			FNaniteData& CookedData = CacheDerivedData(Ar.CookingTarget());
-			CookedData.ResourcesPtr->Serialize(Ar, this, /*bCooked*/ true);
+			if (!bPublished && IsInGameThread())
+			{
+				// Nothing is published for objects the cooker never polled, such as objects created during another object's
+				// PreSave. Saves on the game thread build the data synchronously.
+				if (IsCompiling())
+				{
+					FNaniteDisplacedMeshCompilingManager::Get().FinishCompilation({this});
+				}
+				bPublished = true;
+				CookedData = &CacheDerivedData(Ar.CookingTarget());
+			}
 
-			FStaticMeshSectionArray SMSections;
-			SMSections = Nanite::BuildStaticMeshSections(CookedData.MeshSections);
-			Ar << SMSections;
+			if (bPublished)
+			{
+				// Saving resources temporarily changes their bulk data flags, so empty data is local to each save instead of
+				// shared between concurrent saves of different meshes.
+				FNaniteData EmptyData;
+				if (!CookedData)
+				{
+					InitNaniteResources(EmptyData.ResourcesPtr);
+					CookedData = &EmptyData;
+				}
+
+				CookedData->ResourcesPtr->Serialize(Ar, this, /*bCooked*/ true);
+
+				FStaticMeshSectionArray SMSections;
+				SMSections = Nanite::BuildStaticMeshSections(CookedData->MeshSections);
+				Ar << SMSections;
+			}
+			else
+			{
+				UE_LOGF(LogNaniteDisplacedMesh, Error, "Nanite displaced mesh '%ls' (%ls) has no cooked data for %ls; it was saved off the game thread before IsCachedCookedPlatformDataLoaded succeeded.",
+					*GetPathName(), *GetClass()->GetName(), *Ar.CookingTarget()->PlatformName());
+				Ar.SetError();
+			}
 		}
 		else
 	#endif
@@ -985,24 +1021,72 @@ void UNaniteDisplacedMesh::BeginCacheForCookedPlatformData(const ITargetPlatform
 
 bool UNaniteDisplacedMesh::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform)
 {
-	const FIoHash KeyHash = CreateDerivedDataKeyHash(TargetPlatform);
-	if (KeyHash.IsZero())
+	// Starts the build if the inputs changed after BeginCacheForCookedPlatformData, so the data published below is the data
+	// a save would build.
+	const FIoHash KeyHash = BeginCacheDerivedData(TargetPlatform);
+	if (!KeyHash.IsZero())
 	{
-		return true;
-	}
+		if (!PollCacheDerivedData(KeyHash))
+		{
+			return false;
+		}
 
-	if (PollCacheDerivedData(KeyHash))
-	{
 		EndCacheDerivedData(KeyHash);
-		return true;
 	}
 
-	return false;
+	PublishCookedData(TargetPlatform, KeyHash);
+	return true;
+}
+
+void UNaniteDisplacedMesh::PublishCookedData(const ITargetPlatform* TargetPlatform, const FIoHash& KeyHash)
+{
+	// Resolves the key the way CacheDerivedData does. A zero key that is not the main data's key (a platform without
+	// Nanite while the editor built running-platform data) has empty data, published as null.
+	FNaniteData* CookedData = nullptr;
+	if (DataKeyHash == KeyHash)
+	{
+		CookedData = &Data;
+	}
+	else if (const TUniquePtr<FNaniteData>* PlatformData = DataByPlatformKeyHash.Find(KeyHash))
+	{
+		CookedData = PlatformData->Get();
+	}
+
+	if (CookedData)
+	{
+		InitNaniteResources(CookedData->ResourcesPtr);
+	}
+
+	FWriteScopeLock WriteLock(CookedDataLock);
+	if (CookedData || KeyHash.IsZero())
+	{
+		CookedDataByPlatform.Add(TargetPlatform, CookedData);
+	}
+	else
+	{
+		CookedDataByPlatform.Remove(TargetPlatform);
+	}
+}
+
+void UNaniteDisplacedMesh::ClearCachedCookedPlatformData(const ITargetPlatform* TargetPlatform)
+{
+	Super::ClearCachedCookedPlatformData(TargetPlatform);
+
+	{
+		FWriteScopeLock WriteLock(CookedDataLock);
+		CookedDataByPlatform.Remove(TargetPlatform);
+	}
+	RebuildDivertedRunningPlatformData();
 }
 
 void UNaniteDisplacedMesh::ClearAllCachedCookedPlatformData()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UNaniteDisplacedMesh::ClearAllCachedCookedPlatformData);
+
+	{
+		FWriteScopeLock WriteLock(CookedDataLock);
+		CookedDataByPlatform.Empty();
+	}
 
 	// This is not ideal because we must wait for the tasks to finish or be canceled. They might work with an ptr to the FNaniteData contained in the DataByPlatformKeyHash map and we can't safely disarm them at moment. 
 	if (!TryCancelAsyncTasks())
@@ -1018,6 +1102,29 @@ void UNaniteDisplacedMesh::ClearAllCachedCookedPlatformData()
 
 	DataByPlatformKeyHash.Empty();
 	Super::ClearAllCachedCookedPlatformData();
+	RebuildDivertedRunningPlatformData();
+}
+
+void UNaniteDisplacedMesh::RebuildDivertedRunningPlatformData()
+{
+	if (DivertedRunningPlatformKeyHash.IsZero() || CookedDataByPlatform.FindKey(&Data) != nullptr)
+	{
+		return;
+	}
+
+	const FIoHash KeyHash = DivertedRunningPlatformKeyHash;
+	const TUniquePtr<FNaniteData>* RunningPlatformData = DataByPlatformKeyHash.Find(KeyHash);
+	if (RunningPlatformData && CookedDataByPlatform.FindKey(RunningPlatformData->Get()) != nullptr)
+	{
+		// Another platform with the same key still publishes it; retried when that platform is cleared.
+		return;
+	}
+
+	// Only the game thread writes CookedDataByPlatform, so nothing reads Data or the entry now.
+	DivertedRunningPlatformKeyHash = FIoHash();
+	EndCacheDerivedData(KeyHash);
+	DataByPlatformKeyHash.Remove(KeyHash);
+	BeginCacheDerivedData(GetTargetPlatformManagerRef().GetRunningTargetPlatform());
 }
 
 FDelegateHandle UNaniteDisplacedMesh::RegisterOnRenderingDataChanged(const FOnRebuild& Delegate)
@@ -1178,22 +1285,32 @@ FIoHash UNaniteDisplacedMesh::BeginCacheDerivedData(const ITargetPlatform* Targe
 	UNaniteDisplacedMesh* LValueThis = this;
 	FNaniteDisplacedMeshCompilingManager::Get().FinishCompilation(TArrayView<UNaniteDisplacedMesh* const>(&LValueThis, 1));
 
-	// Make sure the GPU is no longer referencing the current Nanite resource data.
-	ReleaseResources();
-	ReleaseResourcesFence.Wait();
-	ClearNaniteResources(Data.ResourcesPtr);
-	Data.MeshSections.Empty();
+	// Published data must not change while cook saves may read it, so a new key builds into its own entry instead.
+	// Only the game thread writes CookedDataByPlatform.
+	const bool bDataPublished = CookedDataByPlatform.FindKey(&Data) != nullptr;
+	if (!bDataPublished)
+	{
+		// Make sure the GPU is no longer referencing the current Nanite resource data.
+		ReleaseResources();
+		ReleaseResourcesFence.Wait();
+		ClearNaniteResources(Data.ResourcesPtr);
+		Data.MeshSections.Empty();
 
-	NotifyOnRenderingDataChanged();
+		NotifyOnRenderingDataChanged();
+	}
 
 	FNaniteData* TargetData = nullptr;
-	if (TargetPlatform->IsRunningPlatform())
+	if (TargetPlatform->IsRunningPlatform() && !bDataPublished)
 	{
 		DataKeyHash = KeyHash;
 		TargetData = &Data;
 	}
 	else
 	{
+		if (TargetPlatform->IsRunningPlatform())
+		{
+			DivertedRunningPlatformKeyHash = KeyHash;
+		}
 		TargetData = DataByPlatformKeyHash.Emplace(KeyHash, MakeUnique<FNaniteData>()).Get();
 	}
 

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "HAL/CriticalSection.h"
 #include "Interfaces/Interface_AsyncCompilation.h"
 #include "IO/IoHash.h"
 #include "RenderCommandFence.h"
@@ -235,6 +236,7 @@ public:
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
 	UE_API virtual bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override;
+	UE_API virtual void ClearCachedCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
 	UE_API virtual void ClearAllCachedCookedPlatformData() override;
 
 	/** Return the FNaniteData for a specific target platform, or nullptr if it hasn't been built.
@@ -321,6 +323,18 @@ private:
 	FIoHash DataKeyHash;
 	TMap<FIoHash, TUniquePtr<FNaniteData>> DataByPlatformKeyHash;
 	TMap<FIoHash, TPimplPtr<FNaniteBuildAsyncCacheTask>> CacheTasksByKeyHash;
+
+	/**
+	 * Cooked data per platform, published on the game thread when IsCachedCookedPlatformDataLoaded succeeds. Cook saves,
+	 * which may run on worker threads, only read it. Published data is never rebuilt or freed until its platform is cleared.
+	 * A null entry is published empty data, which each save creates locally.
+	 */
+	TMap<const ITargetPlatform*, const FNaniteData*> CookedDataByPlatform;
+	FRWLock CookedDataLock;
+	UE_API void PublishCookedData(const ITargetPlatform* TargetPlatform, const FIoHash& KeyHash);
+	/** Key of a running platform build that went into DataByPlatformKeyHash because Data was published, leaving Data stale. */
+	FIoHash DivertedRunningPlatformKeyHash;
+	UE_API void RebuildDivertedRunningPlatformData();
 
 	DECLARE_MULTICAST_DELEGATE(FOnNaniteDisplacedMeshRenderingDataChanged);
 	FOnNaniteDisplacedMeshRenderingDataChanged OnRenderingDataChanged;
