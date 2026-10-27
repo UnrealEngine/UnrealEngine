@@ -7,6 +7,8 @@ public class DeviceProfileEditor : ModuleRules
 {
 	public DeviceProfileEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 		PublicIncludePathModuleNames.AddRange(
 			new string[] {
 				"UnrealEd"
