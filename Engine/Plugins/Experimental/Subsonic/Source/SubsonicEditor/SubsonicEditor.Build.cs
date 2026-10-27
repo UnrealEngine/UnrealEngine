@@ -27,6 +27,7 @@ public class SubsonicEditor : ModuleRules
 				"AudioExtensions",
 				"AudioMixer",
 				"AudioWidgets",
+				"AudioWidgetToolkitCore",
 				"BlueprintGraph",
 				"ComponentVisualizers",
 				"ContentBrowser",

@@ -43,6 +43,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "AudioWidgetToolkit",
+			"Enabled": true
+		},
+		{
 			"Name": "GameplayTagsEditor",
 			"Enabled": true
 		},

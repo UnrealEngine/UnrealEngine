@@ -9,6 +9,8 @@
 #include "ContentBrowserDelegates.h"
 #include "Delegates/Delegate.h"
 #include "DragAndDrop/AssetDragDropOp.h"
+#include "Framework/Commands/UIAction.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "GenericPlatform/ICursor.h"
 #include "Input/DragAndDrop.h"
 #include "Input/Events.h"
@@ -19,6 +21,7 @@
 #include "Layout/Margin.h"
 #include "Layout/SlateRect.h"
 #include "Layout/Visibility.h"
+#include "Math/Color.h"
 #include "Math/UnrealMathUtility.h"
 #include "Math/Vector2D.h"
 #include "MetasoundSource.h"
@@ -27,9 +30,11 @@
 #include "Misc/Optional.h"
 #include "PropertyCustomizationHelpers.h"
 #include "Rendering/DrawElements.h"
+#include "Settings/AudioToolkitFillPainterSettings.h"
+#include "Settings/AudioToolkitKnobWidgetSettings.h"
+#include "Settings/AudioToolkitValueControlSettings.h"
 #include "Sound/SoundWave.h"
 #include "SoundWaveLaneDataCache.h"
-#include "SSubsonicParameterKnob.h"
 #include "StandardActions/SubsonicAction_GeneratorSource.h"
 #include "Styling/AppStyle.h"
 #include "Styling/CoreStyle.h"
@@ -40,6 +45,7 @@
 #include "Styling/WidgetStyle.h"
 #include "SubsonicPlayActionEventViewCustomization.h"
 #include "SWaveformLane.h"
+#include "Textures/SlateIcon.h"
 #include "Types/PaintArgs.h"
 #include "WaveformLaneData.h"
 #include "Widgets/Images/SImage.h"
@@ -49,6 +55,7 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SGridPanel.h"
+#include "Widgets/SAudioToolkitKnobWidget.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SNullWidget.h"
 #include "Widgets/Text/STextBlock.h"
@@ -195,6 +202,59 @@ namespace UE::Subsonic::Editor
 		{
 			const FSubsonicEventAction_GeneratorSourcePlay* Action = FindPlayAction(Context);
 			return Action && PlayActionCardModel::CanAcceptWave(*Action, Context.bIsReadOnly);
+		}
+
+		// The edited color while the knob's field is edited, InUneditedColor otherwise. Re-reads the action each frame.
+		// ColorType is FLinearColor for the painted layers and FSlateColor for the text.
+		template <typename ColorType>
+		TAttribute<ColorType> MakeKnobColorAttribute(const FActionEventViewContext& InContext, PlayActionCardModel::EKnob InKnob, const ColorType& InUneditedColor)
+		{
+			return TAttribute<ColorType>::CreateLambda([InContext, InKnob, InUneditedColor, EditedColor = ColorType(GetColor("SubsonicEditor.Color.Edited").GetSpecifiedColor())]()
+			{
+				const FSubsonicEventAction_GeneratorSourcePlay* const Action = FindPlayAction(InContext);
+
+				return Action && PlayActionCardModel::IsKnobEdited(Action->Parameters, InKnob) ? EditedColor : InUneditedColor;
+			});
+		}
+
+		// The v1.9 mock's knob on a 46 px dial: ticks in the outer 2.5 px, the arc 3 to 5 px in, a 14 px disc with a 1 px rim,
+		// and a pointer from the center to 1 px short of the rim. The caption and the readout sit under the dial. The toolkit
+		// softens every edge with an extra pixel, so the lines are set thinner than the mock's to look as thin.
+		FAudioToolkitKnobWidgetSettings MakeKnobSettings(const FText& InCaption)
+		{
+			return FAudioToolkitKnobWidgetSettings {
+				.BackgroundPadding     = FMargin(0.0f),
+				.TrackBackground       = FAudioToolkitFillPainterSettings(FLinearColor(FColor(0x2A, 0x2A, 0x2A))),
+				.TrackThickness        = 0.67f,
+				.TrackToBodyOffset     = 4.5f,
+				.bShowTicks            = true,
+				.TickLength            = 1.5f,
+				.TickToTrackOffset     = 1.5f,
+				.MajorTickThickness    = 0.5f,
+				.MinorTickThickness    = 0.35f,
+				.MajorTickColor        = FLinearColor(FColor(0x4A, 0x4A, 0x4A)),
+				.MinorTickColor        = FLinearColor(FColor(0x33, 0x33, 0x33)),
+				.Body                  = FAudioToolkitFillPainterSettings(FLinearColor(FColor(0x0F, 0x0F, 0x0F))),
+				.BodySize              = 0.7f,
+				.BodyOutlineColor      = FLinearColor(FColor(0x3A, 0x3A, 0x3A)),
+				.BodyOutlineThickness  = 0.5f,
+				.IndicatorSize         = FVector2D(1.0, 13.0),
+				.IndicatorRadialOffset = 0.325f,
+				.Title                 =
+				{
+					.Title         = InCaption.ToUpper(),
+					.TitlePosition = EAudioToolkitValueControlLabelPosition::Tail,
+					.TitleFont     = FCoreStyle::GetDefaultFontStyle("Bold", 7)
+				},
+				.DesiredSize           = FVector2D(46.0, 46.0),
+				.Behavior              =
+				{
+					.LabelBackgroundColor = FLinearColor::Transparent,
+					.LabelPadding         = FMargin(0.0f),
+					.LabelFont            = FCoreStyle::GetDefaultFontStyle("Mono", 7)
+				},
+				.Interaction           = { .bWheelEnabled = false }
+			};
 		}
 
 		FText FormatWaveInfo(const USoundWave& Wave)
@@ -827,17 +887,19 @@ namespace UE::Subsonic::Editor
 
 		const FKnobSpec Spec = GetKnobSpec(Knob, KnobTimeLimitSeconds);
 
-		return SNew(SSubsonicParameterKnob)
-			.ArcPosition_Lambda([this, Spec]()
+		const FLinearColor AccentColor = GetColor("SubsonicEditor.Color.Accent").GetSpecifiedColor();
+
+		// The knob turns in arc positions (0 at the start of the arc, 1 at its end); the spec maps them to the field.
+		return SNew(UE::Audio::WidgetToolkit::SAudioToolkitKnobWidget)
+			.Settings(MakeKnobSettings(Spec.Caption))
+			.FillColor(MakeKnobColorAttribute(Context, Knob, AccentColor))
+			.IndicatorColor(MakeKnobColorAttribute(Context, Knob, AccentColor))
+			.TitleColor(MakeKnobColorAttribute(Context, Knob, FSlateColor::UseSubduedForeground()))
+			.LabelTextColor(MakeKnobColorAttribute(Context, Knob, FSlateColor::UseForeground()))
+			.Value_Lambda([this, Spec]()
 			{
 				const FSubsonicEventAction_GeneratorSourcePlay* Action = FindPlayAction(Context);
 				return Action ? KnobValueToArcPosition(Spec, ReadKnobValue(Action->Parameters, Spec.Knob)) : 0.0f;
-			})
-			.Caption(Spec.Caption)
-			.IsEdited_Lambda([this, Knob]()
-			{
-				const FSubsonicEventAction_GeneratorSourcePlay* Action = FindPlayAction(Context);
-				return Action && IsKnobEdited(Action->Parameters, Knob);
 			})
 			.IsEnabled_Lambda([this, Knob]()
 			{
@@ -864,11 +926,11 @@ namespace UE::Subsonic::Editor
 				const FSubsonicEventAction_GeneratorSourcePlay* Action = FindPlayAction(Context);
 				return Action ? FormatKnobValue(Spec, ReadKnobValue(Action->Parameters, Spec.Knob)) : FText::GetEmpty();
 			})
-			.OnArcPositionChanged_Lambda([this, Spec](float ArcPosition)
+			.OnValueChanged_Lambda([this, Spec](float ArcPosition)
 			{
 				OnKnobArcPositionChanged(Spec, ArcPosition);
 			})
-			.OnDragEnded_Lambda([this]()
+			.OnMouseCaptureEnd_Lambda([this]()
 			{
 				PendingDragEdit.Reset();
 			})
@@ -876,12 +938,33 @@ namespace UE::Subsonic::Editor
 			{
 				SetKnobValue(Context, Spec, GetKnobDefaultValue(Spec.Knob));
 			})
-			.OnValueTextCommitted_Lambda([this, Spec](const FText& Text, ETextCommit::Type)
+			.OnValueTextCommitted_Lambda([this, Spec](const FText& Text)
 			{
-				if (const TOptional<float> Value = ParseKnobValue(Spec, Text))
+				const TOptional<float> Value = ParseKnobValue(Spec, Text);
+
+				if (Value.IsSet() && CanEditKnob(Context, Spec.Knob))
 				{
 					SetKnobValue(Context, Spec, *Value);
 				}
+			})
+			.OnContextMenuOpening_Lambda([this, Spec]()
+			{
+				FMenuBuilder MenuBuilder(true /*bInShouldCloseWindowAfterMenuSelection*/, nullptr);
+				MenuBuilder.AddMenuEntry(
+					LOCTEXT("ResetKnobToDefault", "Reset to Default"),
+					LOCTEXT("ResetKnobToDefault_Tooltip", "Return this value to its default. Ctrl+click the knob does the same."),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateSPLambda(this, [this, Spec]()
+						{
+							SetKnobValue(Context, Spec, GetKnobDefaultValue(Spec.Knob));
+						}),
+						FCanExecuteAction::CreateSPLambda(this, [this, Spec]()
+						{
+							return CanEditKnob(Context, Spec.Knob);
+						})));
+
+				return TSharedPtr<SWidget>(MenuBuilder.MakeWidget());
 			});
 	}
 
@@ -914,10 +997,15 @@ namespace UE::Subsonic::Editor
 		TSharedRef<SGridPanel> Bank = SNew(SGridPanel);
 		for (const FKnobCell& Cell : Cells)
 		{
+			// The v1.9 mock's 58 px knob column
 			Bank->AddSlot(Cell.Column, Cell.Row)
 			.Padding(2.0f)
 			[
-				BuildKnob(Cell.Knob)
+				SNew(SBox)
+				.WidthOverride(58.0f)
+				[
+					BuildKnob(Cell.Knob)
+				]
 			];
 		}
 
