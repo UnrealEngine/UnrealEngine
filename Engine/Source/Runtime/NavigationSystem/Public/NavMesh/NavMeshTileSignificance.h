@@ -6,6 +6,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/Set.h"
 #include "Math/IntPoint.h"
+#include "Math/UnrealMathUtility.h"
 #include "Misc/AssertionMacros.h"
 #include "NavMesh/RecastNavMesh.h"
 
@@ -18,6 +19,26 @@ struct FNavMeshSignificanceAnchor
 
 	/** 0 ranks the anchor highest. N makes it rank as though it already sat N tiles from an anchor with no penalty. */
 	int32 PenaltyInTiles = 0;
+};
+
+/** How an invoker's distance to the nearest seed location lowers its anchor. GetPenaltyInTiles holds the rule; an invoker with no seed to
+ *  measure against gets no penalty. */
+struct FNavMeshSeedDistancePenalty
+{
+	/** Tiles of seed distance per tile of penalty. 0 disables the penalty. */
+	int32 TilesPerPenalty = 4;
+
+	/** Caps the penalty, so an invoker far from every seed still ranks as though it sat this many tiles from a penalty-free anchor and
+	 *  coverage still grows around it. */
+	int32 MaxPenaltyInTiles = 40;
+
+	bool IsEnabled() const { return TilesPerPenalty > 0; }
+
+	/** The penalty for an invoker this far from its nearest seed: the distance over TilesPerPenalty, floored and capped. 0 when disabled. */
+	int32 GetPenaltyInTiles(double SeedDistanceInTiles) const
+	{
+		return IsEnabled() ? FMath::Min(FMath::FloorToInt32(SeedDistanceInTiles / TilesPerPenalty), FMath::Max(MaxPenaltyInTiles, 0)) : 0;
+	}
 };
 
 /**
@@ -56,8 +77,8 @@ public:
 		int32 MaxSignificance = 60;
 	};
 
-	/** Recomputes the field and the change list. Reallocates whenever the tile-to-cell mapping (cell count, field width,
-	 *  shift or tile origin) or MaxSignificance moves, so a resized grid cannot alias a differently shaped array. */
+	/** Recomputes the field and the change list, ignoring anchors outside Params.TileExtent. Reallocates whenever the tile-to-cell
+	 *  mapping (cell count, field width, shift or tile origin) or MaxSignificance moves, so a resized grid cannot alias another shape. */
 	NAVIGATIONSYSTEM_API void Refresh(const FRefreshParams& Params, TConstArrayView<FNavMeshSignificanceAnchor> Anchors);
 
 	/** How much the tile matters, from MaxSignificance at an anchor down to 0. Returns 0 outside TileExtent and before

@@ -46,6 +46,7 @@ class dtNavMesh;
 class FNavRegenTimeSliceManager;
 struct FNavMeshTileDebugOverview;
 class UNavigationSystemV1;
+struct FNavigationInvokerRaw;
 
 #define MAX_VERTS_PER_POLY	6
 
@@ -967,9 +968,11 @@ protected:
 	 *  rebuilds geometry at runtime (Dynamic), and the grid extent is non-empty. */
 	NAVIGATIONSYSTEM_API bool IsTileSignificanceAllowed() const;
 
-	/** Collects one anchor with no penalty per invoker that supports this navmesh's agent. The only place that decides
-	 *  what makes a tile an anchor. */
-	NAVIGATIONSYSTEM_API void GatherSignificanceAnchors(const UNavigationSystemV1& NavSys, TArray<FNavMeshSignificanceAnchor>& OutAnchors) const;
+	/** Collects one anchor per invoker that supports this navmesh's agent, skipping invokers outside the tile grid. An anchor's penalty grows
+	 *  with its invoker's distance to the nearest seed location under SeedPenalty, so the invokers near the seeds rank highest. The only
+	 *  place that decides what makes a tile an anchor. Game-thread only. */
+	NAVIGATIONSYSTEM_API void GatherSignificanceAnchors(TConstArrayView<FNavigationInvokerRaw> Invokers, TConstArrayView<FVector> SeedLocations
+		, const FNavMeshSeedDistancePenalty& SeedPenalty, TArray<FNavMeshSignificanceAnchor>& OutAnchors) const;
 
 	/** Layers in the mesh plus the tiles queued, running or being built synchronously: the pool slots in use once every build lands.
 	 *  A tile rebuilt in place counts twice. */

@@ -212,7 +212,7 @@ struct FSignificance_DegenerateInputs : FNavigationTestBase
 IMPLEMENT_AI_INSTANT_TEST(FSignificance_DegenerateInputs, "System.Navigation.TileSignificance.DegenerateInputs");
 
 //----------------------------------------------------------------------//
-// Negative origin: tile coords map through TileExtent.Origin, and an anchor outside the extent seeds nothing
+// Negative origin: tile coords map through TileExtent.Origin, and an anchor outside the extent places nothing
 //----------------------------------------------------------------------//
 struct FSignificance_NegativeOriginMapsTiles : FNavigationTestBase
 {
@@ -860,6 +860,36 @@ struct FSignificance_NotBuiltRecountOnReshape : FNavigationTestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FSignificance_NotBuiltRecountOnReshape, "System.Navigation.TileSignificance.NotBuiltRecountOnReshape");
+
+//----------------------------------------------------------------------//
+// The seed distance penalty: distance over TilesPerPenalty, floored, capped at MaxPenaltyInTiles, 0 when TilesPerPenalty is 0
+//----------------------------------------------------------------------//
+struct FSignificance_SeedDistancePenaltyRule : FNavigationTestBase
+{
+	virtual bool InstantTest() override
+	{
+		FNavMeshSeedDistancePenalty Penalty;
+		Penalty.TilesPerPenalty = 1;
+		Penalty.MaxPenaltyInTiles = 40;
+		AITEST_TRUE("A positive scale enables the rule", Penalty.IsEnabled());
+		AITEST_EQUAL("At the seed there is no penalty", Penalty.GetPenaltyInTiles(0.0), 0);
+		AITEST_EQUAL("Two and a half tiles floor to 2", Penalty.GetPenaltyInTiles(2.5), 2);
+		AITEST_EQUAL("Far away the cap holds", Penalty.GetPenaltyInTiles(1000.0), 40);
+
+		Penalty.TilesPerPenalty = 4;
+		AITEST_EQUAL("Four tiles per penalty: 10 tiles cost 2", Penalty.GetPenaltyInTiles(10.0), 2);
+
+		Penalty.MaxPenaltyInTiles = -5;
+		AITEST_EQUAL("A negative cap acts as 0", Penalty.GetPenaltyInTiles(10.0), 0);
+
+		Penalty.MaxPenaltyInTiles = 40;
+		Penalty.TilesPerPenalty = 0;
+		AITEST_FALSE("Scale 0 disables the rule", Penalty.IsEnabled());
+		AITEST_EQUAL("Disabled: no penalty at any distance", Penalty.GetPenaltyInTiles(1000.0), 0);
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FSignificance_SeedDistancePenaltyRule, "System.Navigation.TileSignificance.SeedDistancePenaltyRule");
 
 } // namespace FNavMeshTileSignificanceTest
 

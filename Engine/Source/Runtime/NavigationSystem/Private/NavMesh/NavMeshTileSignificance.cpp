@@ -87,7 +87,7 @@ void FNavMeshTileSignificanceField::Refresh(const FRefreshParams& Params, TConst
 
 	Scratch.Init(MaxStoredDistance, NumCells);
 
-	// Seed. A penalty in tiles becomes a penalty in field cells, then in chamfer units. Min-merge, because a coarse grid
+	// Place the anchors. A penalty in tiles becomes a penalty in field cells, then in chamfer units. Min-merge, because a coarse grid
 	// can land two anchors in one cell and the smaller penalty has to win.
 	for (const FNavMeshSignificanceAnchor& Anchor : Anchors)
 	{
@@ -103,12 +103,12 @@ void FNavMeshTileSignificanceField::Refresh(const FRefreshParams& Params, TConst
 			continue;
 		}
 
-		// A penalty smaller than one field cell still has to cost one, or a coarse grid would silently seed a penalized
+		// A penalty smaller than one field cell still has to cost one, or a coarse grid would silently place a penalized
 		// anchor at the same value as one with no penalty. At a 16-tile field cell, 8 tiles would otherwise truncate to nothing.
 		const int32 ClampedPenaltyInTiles = FMath::Max(Anchor.PenaltyInTiles, 0);
 		const int32 PenaltyInFieldCells = (ClampedPenaltyInTiles > 0) ? FMath::Max(ClampedPenaltyInTiles >> DownsampleShift, 1) : 0;
-		const int32 SeedDistance = FMath::Min(PenaltyInFieldCells * OrthogonalStepCost, static_cast<int32>(MaxStoredDistance));
-		Scratch[Index] = static_cast<uint8>(FMath::Min(static_cast<int32>(Scratch[Index]), SeedDistance));
+		const int32 AnchorDistance = FMath::Min(PenaltyInFieldCells * OrthogonalStepCost, static_cast<int32>(MaxStoredDistance));
+		Scratch[Index] = static_cast<uint8>(FMath::Min(static_cast<int32>(Scratch[Index]), AnchorDistance));
 	}
 
 	SweepForward();

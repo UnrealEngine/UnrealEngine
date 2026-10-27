@@ -895,6 +895,10 @@ public:
 	const TArray<FNavigationInvokerRaw>& GetInvokerLocations() const { return InvokerLocations; }
 	const TArray<FBox>& GetInvokersSeedBounds() const { return InvokersSeedBounds; }
 
+	/** Get seed locations for invokers, @see InvokersMaximumDistanceFromSeed 
+	 *	By default these are the player pawn locations. If a player controller has no pawn assigned, the player's camera location will be used instead. */
+	NAVIGATIONSYSTEM_API virtual void GetInvokerSeedLocations(const UWorld& InWorld, TArray<FVector, TInlineAllocator<32>>& OutSeedLocations);
+
 	/** Seconds between active-tile set updates. Nothing derived from the active tile set can usefully refresh faster
 	 *  than this, so callers with their own periodic work can pace themselves against it. */
 	float GetActiveTilesUpdateInterval() const { return ActiveTilesUpdateInterval; }
@@ -950,10 +954,6 @@ protected:
 
 	/** Searches for all valid navigation bounds in the world and stores them */
 	NAVIGATIONSYSTEM_API virtual void GatherNavigationBounds();
-
-	/** Get seed locations for invokers, @see InvokersMaximumDistanceFromSeed 
-	 *	By default these are the player pawn locations. If a player controller has no pawn assigned, the player's camera location will be used instead. */ 
-	NAVIGATIONSYSTEM_API virtual void GetInvokerSeedLocations(const UWorld& InWorld, TArray<FVector, TInlineAllocator<32>>& OutSeedLocations);
 
 	/** @return pointer to ANavigationData instance of given ID, or NULL if it was not found. Note it looks only through registered navigation data */
 	NAVIGATIONSYSTEM_API ANavigationData* GetNavDataWithID(const uint16 NavDataID) const;

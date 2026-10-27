@@ -162,6 +162,23 @@ namespace UE::NavMesh::Private
 		, TEXT("Experimental. Shortest gap between significance refreshes, in seconds.")
 		, ECVF_Default);
 
+	/** Seed locations are read at each refresh, from UNavigationSystemV1::GetInvokerSeedLocations (the players by default). The invoker
+	 *  anchors they penalize come from the last UpdateInvokers rebuild. */
+	static int32 GTileSignificanceSeedDistanceTilesPerPenalty = 4;
+	static FAutoConsoleVariableRef CVarTileSignificanceSeedDistanceTilesPerPenalty(
+		TEXT("ai.nav.TileSignificance.SeedDistanceTilesPerPenalty")
+		, GTileSignificanceSeedDistanceTilesPerPenalty
+		, TEXT("Experimental. Tiles between an invoker and the nearest seed location (the players by default) per tile of significance penalty ")
+		  TEXT("on that invoker's anchor, so the tiles around the invokers near the players rank first. 0 ranks every invoker alike.")
+		, ECVF_Default);
+
+	static int32 GTileSignificanceSeedDistanceMaxPenaltyInTiles = 40;
+	static FAutoConsoleVariableRef CVarTileSignificanceSeedDistanceMaxPenaltyInTiles(
+		TEXT("ai.nav.TileSignificance.SeedDistanceMaxPenaltyInTiles")
+		, GTileSignificanceSeedDistanceMaxPenaltyInTiles
+		, TEXT("Experimental. Cap on the seed distance penalty, in tiles of distance from a penalty-free anchor.")
+		, ECVF_Default);
+
 	/** Tiles one ANavigationBakingVolume may cover before it is treated as a mis-scaled brush rather than an authored
 	 *  region. 128x128 tiles is about 1.5km per side at a 1200uu tile. */
 	static constexpr int64 MaxBakingVolumeTiles = 128 * 128;
@@ -6378,8 +6395,8 @@ bool FRecastNavMeshGenerator::IsTileSignificanceAllowed() const
 		return false;
 	}
 
-	// Anchors come from InvokerLocations, which UpdateInvokers fills only in invoker mode. Without it every refresh would
-	// sweep an all-zero field.
+	// Invoker mode stays the gate: coverage needs it through UNavigationSystemV1::ShouldPreserveExistingTiles and the bDrawTileSignificance
+	// tooltip promises it. Without it only the dump command and GatherTileOverview could show a field, and nothing would act on one.
 	const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
 	if (NavSys == nullptr || !NavSys->IsActiveTilesGenerationEnabled())
 	{
@@ -6391,16 +6408,20 @@ bool FRecastNavMeshGenerator::IsTileSignificanceAllowed() const
 	return DestNavMesh->GetTileGridExtent().Num() > 0;
 }
 
-void FRecastNavMeshGenerator::GatherSignificanceAnchors(const UNavigationSystemV1& NavSys, TArray<FNavMeshSignificanceAnchor>& OutAnchors) const
+void FRecastNavMeshGenerator::GatherSignificanceAnchors(TConstArrayView<FNavigationInvokerRaw> Invokers, TConstArrayView<FVector> SeedLocations
+	, const FNavMeshSeedDistancePenalty& SeedPenalty, TArray<FNavMeshSignificanceAnchor>& OutAnchors) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRecastNavMeshGenerator::GatherSignificanceAnchors);
 
-	const TArray<FNavigationInvokerRaw>& InvokerLocations = NavSys.GetInvokerLocations();
-	OutAnchors.Reset(InvokerLocations.Num());
+	OutAnchors.Reset(Invokers.Num());
 
-	// Seeding all of ActiveTileSet is the correct behavior, since every tile an invoker covers should report the maximum,
+	const bool bPenalizeSeedDistance = SeedPenalty.IsEnabled() && SeedLocations.Num() > 0;
+	const double TileSizeUU = Config.GetTileSizeUU();
+	int32 HighestPenaltyInTiles = 0;
+
+	// Anchoring every tile in ActiveTileSet is the correct behavior, since every tile an invoker covers should report the maximum,
 	// but that set runs to thousands of coords against one per invoker here. Revisit with a profile of this function.
-	for (const FNavigationInvokerRaw& Invoker : InvokerLocations)
+	for (const FNavigationInvokerRaw& Invoker : Invokers)
 	{
 		// Same agent filter UpdateActiveTiles applies (RecastNavMesh.cpp), so a navmesh only takes invokers that
 		// support its agent.
@@ -6409,13 +6430,31 @@ void FRecastNavMeshGenerator::GatherSignificanceAnchors(const UNavigationSystemV
 			continue;
 		}
 
-		int32 TileX = 0;
-		int32 TileY = 0;
-		if (DestNavMesh->GetNavMeshTileXY(Invoker.Location, TileX, TileY))
+		// Refresh ignores anchors outside the tile grid; testing here too keeps the logged count honest.
+		FIntPoint TileCoord = FIntPoint::ZeroValue;
+		if (!DestNavMesh->GetNavMeshTileXY(Invoker.Location, TileCoord.X, TileCoord.Y) || !DestNavMesh->GetTileGridExtent().Contains(TileCoord))
 		{
-			OutAnchors.Add(FNavMeshSignificanceAnchor{ FIntPoint(TileX, TileY), 0 });
+			continue;
 		}
+
+		int32 PenaltyInTiles = 0;
+		if (bPenalizeSeedDistance)
+		{
+			double NearestSeedDistanceSquared = TNumericLimits<double>::Max();
+			for (const FVector& SeedLocation : SeedLocations)
+			{
+				NearestSeedDistanceSquared = FMath::Min(NearestSeedDistanceSquared, FVector::DistSquared2D(Invoker.Location, SeedLocation));
+			}
+
+			PenaltyInTiles = SeedPenalty.GetPenaltyInTiles(FMath::Sqrt(NearestSeedDistanceSquared) / TileSizeUU);
+			HighestPenaltyInTiles = FMath::Max(HighestPenaltyInTiles, PenaltyInTiles);
+		}
+
+		OutAnchors.Add(FNavMeshSignificanceAnchor{ TileCoord, PenaltyInTiles });
 	}
+
+	UE_LOGF(LogNavigation, Verbose, "%ls: significance anchors - %d from %d invoker location(s), penalized up to %d tile(s) by %d seed location(s)."
+		, *DestNavMesh->GetName(), OutAnchors.Num(), Invokers.Num(), HighestPenaltyInTiles, SeedLocations.Num());
 }
 
 void FRecastNavMeshGenerator::RefreshTileSignificance()
@@ -6444,8 +6483,8 @@ void FRecastNavMeshGenerator::RefreshTileSignificance()
 		return;
 	}
 
-	const UWorld* World = GetWorld();
-	const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	UWorld* World = GetWorld();
+	UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
 	if (NavSys == nullptr)
 	{
 		return;
@@ -6457,13 +6496,24 @@ void FRecastNavMeshGenerator::RefreshTileSignificance()
 		return;
 	}
 
-	// UpdateInvokers rebuilds InvokerLocations on this interval, so a faster refresh re-sweeps the same anchors. The
+	// UpdateInvokers rebuilds InvokerLocations on this interval, so a faster refresh re-sweeps the same anchors with at most new penalties. The
 	// floor keeps a misconfigured 0 from sweeping every tick.
 	NextTileSignificanceRefreshTime = TimeSeconds
 		+ FMath::Max(NavSys->GetActiveTilesUpdateInterval(), GTileSignificanceMinRefreshIntervalSeconds);
 
+	FNavMeshSeedDistancePenalty SeedPenalty;
+	SeedPenalty.TilesPerPenalty = GTileSignificanceSeedDistanceTilesPerPenalty;
+	SeedPenalty.MaxPenaltyInTiles = GTileSignificanceSeedDistanceMaxPenaltyInTiles;
+
+	// Seed locations are the players, plus whatever the game's UNavigationSystemV1::GetInvokerSeedLocations override adds.
+	TArray<FVector, TInlineAllocator<32>> SeedLocations;
+	if (SeedPenalty.IsEnabled())
+	{
+		NavSys->GetInvokerSeedLocations(*World, SeedLocations);
+	}
+
 	TArray<FNavMeshSignificanceAnchor> Anchors;
-	GatherSignificanceAnchors(*NavSys, Anchors);
+	GatherSignificanceAnchors(NavSys->GetInvokerLocations(), SeedLocations, SeedPenalty, Anchors);
 
 	FNavMeshTileSignificanceField::FRefreshParams Params;
 	Params.TileExtent = DestNavMesh->GetTileGridExtent();
@@ -6480,9 +6530,9 @@ void FRecastNavMeshGenerator::RefreshTileSignificance()
 	}
 
 	UE_LOGF(LogNavigation, Verbose
-		, "%ls: tile significance refreshed - %d invoker anchor(s) of %d registered, field %dx%d at 1/%d tiles, max %d, %d cell(s) changed, "
+		, "%ls: tile significance refreshed - %d anchor(s), field %dx%d at 1/%d tiles, max %d, %d cell(s) changed, "
 		  "%d bytes plus %d in the two counters."
-		, *DestNavMesh->GetName(), Anchors.Num(), NavSys->GetInvokerLocations().Num()
+		, *DestNavMesh->GetName(), Anchors.Num()
 		, TileSignificanceField.GetFieldExtent().Width, TileSignificanceField.GetFieldExtent().Height
 		, 1 << TileSignificanceField.GetDownsampleShift(), (int32)TileSignificanceField.GetMaxSignificance()
 		, TileSignificanceField.GetChangedCells().Num(), TileSignificanceField.GetAllocatedSize()
