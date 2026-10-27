@@ -4,8 +4,10 @@
 #include "JsonObjectStructInterface.h"
 #include "JsonObjectWrapper.h"
 #include "JsonVariant.h"
+#include "JsonVersePath.h"
 #include "JsonSchema/JsonSchemaMetadata.h"
 #include "CoreGlobals.h"
+#include "Containers/VersePath.h"
 #include "Internationalization/Culture.h"
 #include "Misc/OutputDevice.h"
 #include "Misc/PackageName.h"
@@ -1427,6 +1429,28 @@ namespace
 					}
 					return false;
 				}
+			}
+			else if (JsonValue->Type == EJson::String && UE::Json::Private::IsVersePathStruct(StructProperty->Struct))
+			{
+				// A JSON string holds only the path, so all of it must parse. The Verse path text import stops at
+				// whitespace instead, because property text can continue after the path with another field.
+				const FString PathString = JsonValue->AsString().TrimStartAndEnd();
+				UE::Core::FVersePath VersePath;
+				FText ErrorMessage;
+				if (!PathString.IsEmpty() && !UE::Core::FVersePath::TryMake(VersePath, PathString, &ErrorMessage))
+				{
+					const FString Reason = FString::Printf(TEXT("Invalid Verse path '%s': %s"), *PathString, *ErrorMessage.ToString());
+					// Escape only line breaks and tabs, so a path cannot add lines to the log.
+					static const TArray<TCHAR> LogEscapedChars = { TEXT('\n'), TEXT('\r'), TEXT('\t') };
+					UE_LOGF(LogJson, Error, "JsonValueToUProperty - Unable to import JSON string into %ls property %ls: %ls", *StructProperty->Struct->GetAuthoredName(), *Property->GetAuthoredName(), *Reason.ReplaceCharWithEscapedChar(&LogEscapedChars));
+					if (OutFailReason)
+					{
+						*OutFailReason = FText::Format(LOCTEXT("FailImportStructFromStringWithReason", "Unable to import JSON string into {0} property {1}: {2}"),
+							FText::AsCultureInvariant(StructProperty->Struct->GetAuthoredName()), FText::AsCultureInvariant(Property->GetAuthoredName()), FText::AsCultureInvariant(Reason));
+					}
+					return false;
+				}
+				*static_cast<UE::Core::FVersePath*>(OutValue) = MoveTemp(VersePath);
 			}
 			else if (JsonValue->Type == EJson::String && StructProperty->Struct->GetCppStructOps() && StructProperty->Struct->GetCppStructOps()->HasImportTextItem())
 			{

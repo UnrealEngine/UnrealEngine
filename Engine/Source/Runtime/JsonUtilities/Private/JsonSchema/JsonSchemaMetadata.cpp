@@ -4,6 +4,7 @@
 
 #include "JsonObjectConverter.h"
 #include "JsonSchema/JsonSchemaGenerator.h"
+#include "JsonVersePath.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
 #include "UObject/Class.h"
@@ -490,6 +491,17 @@ namespace UE::JsonSchema::Metadata
 		}
 	}
 
+	/** @return True for a string, name or text property, or a Verse path, which JSON also reads and writes as a string. */
+	static bool IsStringLikeProperty(const FProperty* Property)
+	{
+		if (Property->IsA<FStrProperty>() || Property->IsA<FNameProperty>() || Property->IsA<FTextProperty>())
+		{
+			return true;
+		}
+		const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
+		return StructProperty && UE::Json::Private::IsVersePathStruct(StructProperty->Struct);
+	}
+
 	void SetFunctionPropertyDefaultInPropertyMetadata(
 		const UFunction* PropertyOwnerFunction, const FProperty* Property,
 		const FJsonSchemaPropertyFilter& PropertyFilter, const TSharedRef<FJsonObject>& OutPropertyMetadata)
@@ -506,9 +518,7 @@ namespace UE::JsonSchema::Metadata
 		const bool bHasDefaultValue = FindFunctionParameterDefaultValue(PropertyOwnerFunction, Property, ParameterDefaultString);
 
 		// A string-like parameter with a declared empty default must remain optional and emit "default": "".
-		const bool bHasEmptyStringDefault =
-			(Property->IsA<FStrProperty>() || Property->IsA<FNameProperty>() || Property->IsA<FTextProperty>()) &&
-			bHasDefaultValue && ParameterDefaultString.IsEmpty();
+		const bool bHasEmptyStringDefault = IsStringLikeProperty(Property) && bHasDefaultValue && ParameterDefaultString.IsEmpty();
 
 		if (!ParameterDefaultString.IsEmpty())
 		{
@@ -581,9 +591,9 @@ namespace UE::JsonSchema::Metadata
 				// Default string will be either 'true' or 'false' only, and needs to become a bool.
 				OutPropertyMetadata->SetBoolField(TEXT("default"), (ParameterDefaultString.Compare(TEXT("true"), ESearchCase::IgnoreCase) == 0));
 			}
-			else if (Property->IsA<FStrProperty>() || Property->IsA<FNameProperty>() || Property->IsA<FTextProperty>())
+			else if (IsStringLikeProperty(Property))
 			{
-				// Default is one of the string properties, and we can use the default as-is.
+				// Default is one of the string properties, or a Verse path, and we can use the default as-is.
 				OutPropertyMetadata->SetStringField(TEXT("default"), ParameterDefaultString);
 			}
 			else if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))

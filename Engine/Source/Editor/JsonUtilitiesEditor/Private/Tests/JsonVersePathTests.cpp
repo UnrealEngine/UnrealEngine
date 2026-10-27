@@ -72,6 +72,43 @@ void FJsonVersePathSpec::Define()
 		}
 	});
 
+	It("gives a Verse path parameter its declared default as a string, keeping it optional when that default is empty", [this]()
+	{
+		const UFunction* Function = UJsonVersePathTestClass::StaticClass()->FindFunctionByName(TEXT("TestFunc"));
+		const TSharedPtr<FJsonObject> Schema = Function ? FJsonSchemaGenerator::UStructToJsonSchemaObject(Function) : nullptr;
+		const TSharedPtr<FJsonObject>* InputSchema = nullptr;
+		const TSharedPtr<FJsonObject>* Properties = nullptr;
+		if (!TestTrue("Schema", Schema.IsValid())
+			|| !TestTrue("Input schema", Schema->TryGetObjectField(TEXT("inputSchema"), InputSchema))
+			|| !TestTrue("Properties", (*InputSchema)->TryGetObjectField(TEXT("properties"), Properties)))
+		{
+			return;
+		}
+
+		TArray<FString> Required;
+		(*InputSchema)->TryGetStringArrayField(TEXT("required"), Required);
+		TestTrue("A Verse path without a default is required", Required.Contains(TEXT("requiredPath")));
+		TestFalse("A Verse path with an empty default is optional", Required.Contains(TEXT("emptyDefaultPath")));
+		TestFalse("A Verse path with a default is optional", Required.Contains(TEXT("defaultPath")));
+
+		auto GetDefault = [Properties](const TCHAR* Name) -> TSharedPtr<FJsonValue>
+		{
+			const TSharedPtr<FJsonObject>* Property = nullptr;
+			return (*Properties)->TryGetObjectField(Name, Property) ? (*Property)->TryGetField(TEXT("default")) : nullptr;
+		};
+		TestFalse("No default without a declared one", GetDefault(TEXT("requiredPath")).IsValid());
+		const TSharedPtr<FJsonValue> EmptyDefault = GetDefault(TEXT("emptyDefaultPath"));
+		if (TestTrue("Empty default", EmptyDefault.IsValid()))
+		{
+			TestEqual("Empty default is an empty string", EmptyDefault->AsString(), FString());
+		}
+		const TSharedPtr<FJsonValue> Default = GetDefault(TEXT("defaultPath"));
+		if (TestTrue("Default", Default.IsValid()))
+		{
+			TestEqual("Default is the Verse path string", Default->AsString(), FString(TEXT("/username@domain.com/MyModule")));
+		}
+	});
+
 	It("writes a Verse path as its string, and one that holds no path as an empty string", [this]()
 	{
 		FJsonVersePathTestStruct In;
@@ -109,9 +146,7 @@ void FJsonVersePathSpec::Define()
 
 	It("fails to read a string that does not follow the grammar, giving the reason", [this]()
 	{
-		AddExpectedMessage(FString::Printf(TEXT("Invalid Verse path '%s'"), *InvalidPath),
-			ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
-		AddExpectedMessage(TEXT("Unable to import JSON string into VersePath property Path"),
+		AddExpectedMessage(FString::Printf(TEXT("Unable to import JSON string into VersePath property Path: Invalid Verse path '%s'"), *InvalidPath),
 			ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 0);
 		AddExpectedMessage(TEXT("Unable to import JSON value into property Path"),
 			ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 0);
@@ -122,6 +157,30 @@ void FJsonVersePathSpec::Define()
 		TestFalse("Converted", FJsonObjectConverter::JsonObjectStringToUStruct(Json, &Out, 0, 0, false, &FailReason));
 		TestTrue("Reason names the invalid path", FailReason.ToString().Contains(FString::Printf(TEXT("Invalid Verse path '%s'"), *InvalidPath)));
 		TestFalse("Nothing imported", Out.Path.IsValid());
+	});
+
+	It("fails to read a string with text after the path, rather than reading the path before the space", [this]()
+	{
+		const FString PathWithSpace = SamplePath + TEXT(" Extra");
+		AddExpectedMessage(FString::Printf(TEXT("Unable to import JSON string into VersePath property Path: Invalid Verse path '%s'"), *PathWithSpace),
+			ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 0);
+		AddExpectedMessage(TEXT("Unable to import JSON value into property Path"),
+			ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 0);
+
+		FJsonVersePathTestStruct Out;
+		FText FailReason;
+		const FString Json = FString::Printf(TEXT(R"({"path": "%s"})"), *PathWithSpace);
+		TestFalse("Converted", FJsonObjectConverter::JsonObjectStringToUStruct(Json, &Out, 0, 0, false, &FailReason));
+		TestTrue("Reason names the whole string", FailReason.ToString().Contains(FString::Printf(TEXT("Invalid Verse path '%s'"), *PathWithSpace)));
+		TestFalse("Nothing imported", Out.Path.IsValid());
+	});
+
+	It("reads a Verse path with whitespace around it", [this]()
+	{
+		FJsonVersePathTestStruct Out;
+		const FString Json = FString::Printf(TEXT(R"({"path": "  %s  "})"), *SamplePath);
+		TestTrue("Converted", FJsonObjectConverter::JsonObjectStringToUStruct(Json, &Out));
+		TestEqual("Path", Out.Path.ToString(), SamplePath);
 	});
 
 	It("round-trips an array holding only an empty Verse path through property text", [this]()

@@ -128,9 +128,6 @@ void FToolsetVersePathJsonSpec::Define()
 
 	It("Rejects a string that does not follow the grammar, giving the reason", [this]()
 	{
-		AddExpectedMessage(TEXT("Invalid Verse path '/username@domain.com/1Module'"),
-			ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
-
 		TObjectPtr<UVersePathJsonTestObject> TestObject = NewObject<UVersePathJsonTestObject>();
 		UE::ToolsetRegistry::FJsonValueOrError Result = UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
 			TestObject, TEXT("TestVersePathParam"),
