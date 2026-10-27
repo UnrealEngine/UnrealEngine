@@ -3,6 +3,8 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/Map.h"
+#include "Containers/Ticker.h"
 #include "Containers/UnrealString.h"
 #include "EditorSubsystem.h"
 #include "ToolsetCore/ToolsetProvider.h"
@@ -11,8 +13,33 @@
 
 #include "ProceduralVegetationEditorSubsystem.generated.h"
 
+class FPackageReloadedEvent;
+class IPCGBaseSubsystem;
+class IPCGGraphExecutionSource;
+class UPCGDefaultExecutionSource;
+class UPCGGraphInterface;
 class UPCGNode;
 class UProceduralVegetationGraph;
+enum class EPCGChangeType : uint32;
+enum class EPCGGenerationStatus : uint8;
+enum class EPackageReloadPhase : uint8;
+
+/** The latest execution of one graph, kept by UProceduralVegetationEditorSubsystem together with its node outputs. */
+USTRUCT()
+struct FPVEGraphExecution
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<UPCGDefaultExecutionSource> ExecutionSource = nullptr;
+
+	/** Set while the execution is in progress; completed and cleared when PCG reports it done. */
+	UPROPERTY()
+	TObjectPtr<UPVEExecutionAsyncResult> PendingResult = nullptr;
+
+	/** Set when the graph changes after the execution started. */
+	bool bIsOutOfDate = false;
+};
 
 /**
  * Scripting and AI entry point for the Procedural Vegetation Editor (PVE).
@@ -34,6 +61,9 @@ public:
 	}
 
 	virtual UObject* ResolveToolDispatchTarget() const override;
+	
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
 
 	/**
 	 * Creates a new PVE asset and returns the graph inside it. Pass that graph to AddNode and to
@@ -146,4 +176,68 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", PythonCallable), Category = "PVE")
 	PROCEDURALVEGETATIONEDITOR_API TArray<FPVEPinConnectionHint> SuggestPinConnections(const UPCGNode* FromNode, const UPCGNode* ToNode) const;
+
+	/**
+	 * Executes (runs) a PVE graph without the PVE editor and returns a result to await. Results change
+	 * only when you call this: editing the graph marks its latest execution out of date (see
+	 * GetExecutionState) instead of executing it again. Only the latest execution of each graph is kept.
+	 * Its node outputs stay in memory until the graph is executed again, the asset is reloaded, a delete
+	 * of the asset starts (even if it's then cancelled), or the editor closes. Starting a delete also
+	 * cancels an execution that's in progress.
+	 *
+	 * Messages come from the nodes that run in this execution. PCG reuses cached results only for nodes
+	 * that reported nothing on the graph, so a problem a node writes only to the log may not be reported
+	 * again when the graph is executed again.
+	 *
+	 * The result completes with an error if GraphOrAsset isn't a PVE asset or PVE graph or is an embedded
+	 * subgraph, if the graph is already executing (wait for it, or call CancelExecution), if the execution
+	 * is cancelled (also when the caller cancels the result, e.g. from an MCP client), or if it stops
+	 * before finishing.
+	 *
+	 * @param GraphOrAsset	A PVE asset or the graph inside one.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Execute", PythonCallable), Category = "PVE")
+	PROCEDURALVEGETATIONEDITOR_API UPVEExecutionAsyncResult* ExecuteGraph(UObject* GraphOrAsset);
+
+	/**
+	 * Cancels the graph's execution if one is in progress; its result completes with a "cancelled" error.
+	 * Returns true if an execution was cancelled, false if none was in progress. Raises an error if
+	 * GraphOrAsset isn't a PVE asset or PVE graph, or is an embedded subgraph.
+	 *
+	 * @param GraphOrAsset	A PVE asset or the graph inside one.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Execute", PythonCallable), Category = "PVE")
+	PROCEDURALVEGETATIONEDITOR_API bool CancelExecution(UObject* GraphOrAsset);
+
+	/**
+	 * Returns whether the graph is executing, whether a finished execution is kept, and whether the graph
+	 * changed after that execution started. Use it to check on an execution after a timed-out call.
+	 * Raises an error if GraphOrAsset isn't a PVE asset or PVE graph, or is an embedded subgraph.
+	 *
+	 * @param GraphOrAsset	A PVE asset or the graph inside one.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", PythonCallable), Category = "PVE")
+	PROCEDURALVEGETATIONEDITOR_API FPVEExecutionState GetExecutionState(UObject* GraphOrAsset) const;
+	
+private:
+	void OnPCGSourceGenerationDone(IPCGBaseSubsystem* PCGSubsystem, IPCGGraphExecutionSource* ExecutionSource, EPCGGenerationStatus Status);
+	void OnExecutedGraphChanged(UPCGGraphInterface* Graph, EPCGChangeType ChangeType);
+	void OnAssetsPreDelete(const TArray<UObject*>& Assets);
+	void OnPackageReloaded(EPackageReloadPhase Phase, FPackageReloadedEvent* Event);
+
+	/** Releases executions whose caller cancelled the result. Returns false once none are in progress, which stops the ticker. */
+	bool ReleaseCancelledExecutions();
+
+	/**
+	 * Forgets the graph's kept execution and stops listening to the graph, then cancels the execution if it's in progress
+	 * and cleans up its execution source.
+	 */
+	void ReleaseExecution(UProceduralVegetationGraph* Graph);
+
+	/** The latest execution of each graph executed through ExecuteGraph. */
+	UPROPERTY(Transient)
+	TMap<TObjectPtr<UProceduralVegetationGraph>, FPVEGraphExecution> GraphExecutions;
+
+	/** Polls pending results for cancellation while any execution is in progress. */
+	FTSTicker::FDelegateHandle CancellationTicker;
 };

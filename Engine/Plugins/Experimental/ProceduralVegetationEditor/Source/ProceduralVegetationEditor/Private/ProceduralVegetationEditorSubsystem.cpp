@@ -7,11 +7,15 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Data/Registry/PCGDataTypeCommon.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
+#include "Editor/IPCGEditorModule.h"
 #include "IAssetTools.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Logging/LogVerbosity.h"
 #include "Misc/PackageName.h"
 #include "Nodes/PVBaseSettings.h"
 #include "PCGCommon.h"
+#include "PCGDefaultExecutionSource.h"
 #include "PCGGraph.h"
 #include "PCGNode.h"
 #include "PCGPin.h"
@@ -19,9 +23,13 @@
 #include "ProceduralVegetation.h"
 #include "ProceduralVegetationFactory.h"
 #include "ScopedTransaction.h"
+#include "Subsystems/IPCGBaseSubsystem.h"
+#include "Subsystems/PCGEngineSubsystem.h"
 #include "UObject/Class.h"
+#include "UObject/PackageReload.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
+#include "Utils/PCGExtraCapture.h"
 
 #define LOCTEXT_NAMESPACE "ProceduralVegetationEditorSubsystem"
 
@@ -211,11 +219,90 @@ namespace UE::ProceduralVegetationEditor::SubsystemPrivate
 #endif
 		return Pin;
 	}
+
+	// Embedded subgraphs only run inside their parent graph, so they can't be executed on their own.
+	static UProceduralVegetationGraph* ResolveExecutableGraph(const TCHAR* FunctionName, UObject* GraphOrAsset, FString& OutError)
+	{
+		UProceduralVegetationGraph* Graph = ResolvePVEGraph(GraphOrAsset);
+		if (!Graph)
+		{
+			OutError = FString::Printf(TEXT("%s: '%s' isn't a PVE graph or PVE asset."), FunctionName, *GetPathNameSafe(GraphOrAsset));
+			return nullptr;
+		}
+
+		if (Graph->IsEmbeddedSubgraph())
+		{
+			OutError = FString::Printf(
+				TEXT("%s: '%s' is an embedded subgraph, which only runs inside its parent graph. Pass the PVE asset that contains it."),
+				FunctionName, *Graph->GetPathName());
+			return nullptr;
+		}
+
+		return Graph;
+	}
+
+	// The same per-node warnings and errors PCG's ExecuteTransientGraphAsync reports.
+	static TArray<FPVEExecutionMessage> GatherExecutionMessages(UPCGDefaultExecutionSource& ExecutionSource, bool& bOutHasErrors)
+	{
+		bOutHasErrors = false;
+		TArray<FPVEExecutionMessage> Messages;
+		for (const TPair<TWeakObjectPtr<const UPCGNode>, TArray<PCGUtils::FCapturedMessage>>& NodeMessages : ExecutionSource.GetExecutionState().GetExtraCapture().GetCapturedMessages())
+		{
+			const UPCGNode* Node = NodeMessages.Key.Get();
+			for (const PCGUtils::FCapturedMessage& CapturedMessage : NodeMessages.Value)
+			{
+				FPVEExecutionMessage& Message = Messages.AddDefaulted_GetRef();
+				Message.NodeName = Node ? Node->GetName() : FString();
+				Message.Severity = ::ToString(CapturedMessage.Verbosity);
+				Message.Message = CapturedMessage.Message;
+				bOutHasErrors |= CapturedMessage.Verbosity == ELogVerbosity::Error;
+			}
+		}
+		return Messages;
+	}
 }
 
 UObject* UProceduralVegetationEditorSubsystem::ResolveToolDispatchTarget() const
 {
 	return GEditor ? GEditor->GetEditorSubsystem<UProceduralVegetationEditorSubsystem>() : nullptr;
+}
+
+void UProceduralVegetationEditorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+
+	// Executions run without a world, so PCG reports them done through its engine subsystem.
+	if (UPCGEngineSubsystem* PCGEngineSubsystem = UPCGEngineSubsystem::Get())
+	{
+		PCGEngineSubsystem->GetOnPCGSourceGenerationDone().AddUObject(this, &UProceduralVegetationEditorSubsystem::OnPCGSourceGenerationDone);
+	}
+	UE::Editor::Assets::OnAssetsPreDelete.AddUObject(this, &UProceduralVegetationEditorSubsystem::OnAssetsPreDelete);
+	FCoreUObjectDelegates::OnPackageReloaded.AddUObject(this, &UProceduralVegetationEditorSubsystem::OnPackageReloaded);
+}
+
+void UProceduralVegetationEditorSubsystem::Deinitialize()
+{
+	TArray<TObjectPtr<UProceduralVegetationGraph>> ExecutedGraphs;
+	GraphExecutions.GetKeys(ExecutedGraphs);
+	for (UProceduralVegetationGraph* Graph : ExecutedGraphs)
+	{
+		ReleaseExecution(Graph);
+	}
+
+	if (CancellationTicker.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(CancellationTicker);
+		CancellationTicker.Reset();
+	}
+
+	FCoreUObjectDelegates::OnPackageReloaded.RemoveAll(this);
+	UE::Editor::Assets::OnAssetsPreDelete.RemoveAll(this);
+	if (UPCGEngineSubsystem* PCGEngineSubsystem = UPCGEngineSubsystem::Get())
+	{
+		PCGEngineSubsystem->GetOnPCGSourceGenerationDone().RemoveAll(this);
+	}
+
+	Super::Deinitialize();
 }
 
 UProceduralVegetationGraph* UProceduralVegetationEditorSubsystem::CreateGraph(const FString& Name, const FString& Path, UObject* Source)
@@ -590,6 +677,298 @@ TArray<FPVEPinConnectionHint> UProceduralVegetationEditorSubsystem::SuggestPinCo
 		}
 	}
 	return Hints;
+}
+
+UPVEExecutionAsyncResult* UProceduralVegetationEditorSubsystem::ExecuteGraph(UObject* GraphOrAsset)
+{
+	using namespace UE::ProceduralVegetationEditor::SubsystemPrivate;
+
+	UPVEExecutionAsyncResult* Result = NewObject<UPVEExecutionAsyncResult>();
+
+	FString Error;
+	UProceduralVegetationGraph* Graph = ResolveExecutableGraph(TEXT("ExecuteGraph"), GraphOrAsset, Error);
+	if (!Graph)
+	{
+		Result->SetError(Error);
+		return Result;
+	}
+
+	if (const FPVEGraphExecution* Existing = GraphExecutions.Find(Graph))
+	{
+		if (Existing->PendingResult)
+		{
+			Result->SetError(FString::Printf(
+				TEXT("ExecuteGraph: '%s' is already executing. Wait for it to finish, or call CancelExecution."), *Graph->GetPathName()));
+			return Result;
+		}
+	}
+
+	ReleaseExecution(Graph);
+
+	UPCGDefaultExecutionSource* ExecutionSource = IPCGBaseSubsystem::CreateExecutionSource<UPCGDefaultExecutionSource>({ .GraphInterface = Graph });
+	if (!ExecutionSource)
+	{
+		Result->SetError(FString::Printf(TEXT("ExecuteGraph: Couldn't start executing '%s'."), *Graph->GetPathName()));
+		return Result;
+	}
+
+	// PCG re-executes a default execution source on every graph change. Here results change only on
+	// ExecuteGraph, and graph changes mark the kept execution out of date instead.
+	Graph->OnGraphChangedDelegate.RemoveAll(ExecutionSource);
+	Graph->OnGraphChangedDelegate.AddUObject(this, &UProceduralVegetationEditorSubsystem::OnExecutedGraphChanged);
+	ExecutionSource->GetExecutionState().GetInspection().EnableInspection();
+
+	// Added before Generate(), which can report a failure to start straight away.
+	FPVEGraphExecution& Execution = GraphExecutions.Add(Graph);
+	Execution.ExecutionSource = ExecutionSource;
+	Execution.PendingResult = Result;
+
+	// Callers such as MCP clients can cancel the result. Its cancellation token has no callback, so it's polled.
+	if (!CancellationTicker.IsValid())
+	{
+		CancellationTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float)
+		{
+			return ReleaseCancelledExecutions();
+		}));
+	}
+
+	ExecutionSource->Generate();
+	return Result;
+}
+
+void UProceduralVegetationEditorSubsystem::ReleaseExecution(UProceduralVegetationGraph* Graph)
+{
+	// Forgotten before cancelling: PCG reports a cancellation during Cancel(), and whoever awaits the result may start
+	// a new execution of the same graph from there. With the entry already gone, the report is ignored and nothing
+	// below can remove that new execution.
+	FPVEGraphExecution Execution;
+	if (!GraphExecutions.RemoveAndCopyValue(Graph, Execution))
+	{
+		return;
+	}
+
+	if (Graph)
+	{
+		Graph->OnGraphChangedDelegate.RemoveAll(this);
+	}
+
+	if (UPCGDefaultExecutionSource* ExecutionSource = Execution.ExecutionSource)
+	{
+		if (Execution.PendingResult)
+		{
+			ExecutionSource->GetExecutionState().Cancel();
+		}
+
+		// The same clean-up PCG does when it drops an execution source, so its per-source editor records don't build
+		// up. The graph is unhooked as the PVE editor does when it closes, so the graph's asset can be deleted.
+		if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
+		{
+			PCGEditorModule->ClearExecutionMetadata(ExecutionSource);
+		}
+		ExecutionSource->SetGraphInterface(nullptr);
+		ExecutionSource->MarkAsGarbage();
+	}
+
+	if (Execution.PendingResult && !Execution.PendingResult->bIsComplete)
+	{
+		Execution.PendingResult->SetError(FString::Printf(TEXT("ExecuteGraph: The execution of '%s' was cancelled."), *GetPathNameSafe(Graph)));
+	}
+}
+
+bool UProceduralVegetationEditorSubsystem::CancelExecution(UObject* GraphOrAsset)
+{
+	using namespace UE::ProceduralVegetationEditor::SubsystemPrivate;
+
+	FString Error;
+	UProceduralVegetationGraph* Graph = ResolveExecutableGraph(TEXT("CancelExecution"), GraphOrAsset, Error);
+	if (!Graph)
+	{
+		UKismetSystemLibrary::RaiseScriptError(Error);
+		return false;
+	}
+
+	const FPVEGraphExecution* Execution = GraphExecutions.Find(Graph);
+	if (!Execution || !Execution->PendingResult)
+	{
+		return false;
+	}
+
+	// A cancelled execution's outputs are incomplete, so it isn't kept.
+	ReleaseExecution(Graph);
+	return true;
+}
+
+FPVEExecutionState UProceduralVegetationEditorSubsystem::GetExecutionState(UObject* GraphOrAsset) const
+{
+	using namespace UE::ProceduralVegetationEditor::SubsystemPrivate;
+
+	FPVEExecutionState State;
+	FString Error;
+	UProceduralVegetationGraph* Graph = ResolveExecutableGraph(TEXT("GetExecutionState"), GraphOrAsset, Error);
+	if (!Graph)
+	{
+		UKismetSystemLibrary::RaiseScriptError(Error);
+		return State;
+	}
+
+	// Only finished or in-progress executions are kept; cancelled and stopped ones are released.
+	if (const FPVEGraphExecution* Execution = GraphExecutions.Find(Graph))
+	{
+		State.bIsRunning = Execution->PendingResult != nullptr;
+		State.bHasResult = !State.bIsRunning;
+		State.bIsOutOfDate = Execution->bIsOutOfDate;
+	}
+	return State;
+}
+
+void UProceduralVegetationEditorSubsystem::OnPCGSourceGenerationDone(IPCGBaseSubsystem* PCGSubsystem, IPCGGraphExecutionSource* ExecutionSource, EPCGGenerationStatus Status)
+{
+	using namespace UE::ProceduralVegetationEditor::SubsystemPrivate;
+
+	// PCG reports every execution in the editor here; only the ones ExecuteGraph started are handled.
+	UPCGDefaultExecutionSource* DefaultExecutionSource = Cast<UPCGDefaultExecutionSource>(ExecutionSource);
+	if (!DefaultExecutionSource)
+	{
+		return;
+	}
+
+	UProceduralVegetationGraph* Graph = nullptr;
+	FPVEGraphExecution* Execution = nullptr;
+	for (TPair<TObjectPtr<UProceduralVegetationGraph>, FPVEGraphExecution>& GraphExecution : GraphExecutions)
+	{
+		if (GraphExecution.Value.ExecutionSource == DefaultExecutionSource)
+		{
+			Graph = GraphExecution.Key;
+			Execution = &GraphExecution.Value;
+			break;
+		}
+	}
+
+	if (!Execution || !Execution->PendingResult)
+	{
+		return;
+	}
+
+	UPVEExecutionAsyncResult* Result = Execution->PendingResult;
+	Execution->PendingResult = nullptr;
+
+	if (Status == EPCGGenerationStatus::Completed)
+	{
+		bool bHasErrors = false;
+		FPVEExecutionResult Value;
+		Value.Messages = GatherExecutionMessages(*DefaultExecutionSource, bHasErrors);
+		Value.bIsOutOfDate = Execution->bIsOutOfDate;
+		if (Value.bIsOutOfDate)
+		{
+			FPVEExecutionMessage& Message = Value.Messages.AddDefaulted_GetRef();
+			Message.Severity = ::ToString(ELogVerbosity::Warning);
+			Message.Message = TEXT("The graph changed while it was executing, so this result is out of date. Execute it again.");
+		}
+		Value.bSucceeded = !bHasErrors && !Value.bIsOutOfDate;
+		Result->SetValue(MoveTemp(Value));
+		return;
+	}
+
+	// Cancellations never get here: ReleaseExecution forgets an execution before cancelling it.
+	bool bHasErrors = false;
+	FString Details;
+	for (const FPVEExecutionMessage& Message : GatherExecutionMessages(*DefaultExecutionSource, bHasErrors))
+	{
+		Details += FString::Printf(TEXT("\n%s %s: %s"), *Message.Severity, *Message.NodeName, *Message.Message);
+	}
+	const FString Error = FString::Printf(TEXT("ExecuteGraph: The execution of '%s' stopped before finishing.%s"), *GetPathNameSafe(Graph), *Details);
+
+	// A stopped execution's outputs are incomplete, so it isn't kept. Released before completing the result,
+	// in case whoever awaits it starts a new execution of the same graph straight away.
+	ReleaseExecution(Graph);
+	Result->SetError(Error);
+}
+
+void UProceduralVegetationEditorSubsystem::OnExecutedGraphChanged(UPCGGraphInterface* Graph, EPCGChangeType ChangeType)
+{
+	// The same changes UPCGDefaultExecutionSource::OnGraphChanged ignores before re-executing.
+	if (ChangeType == EPCGChangeType::None || ChangeType == EPCGChangeType::Cosmetic || ChangeType == EPCGChangeType::GraphCustomization)
+	{
+		return;
+	}
+
+	if (FPVEGraphExecution* Execution = GraphExecutions.Find(Cast<UProceduralVegetationGraph>(Graph)))
+	{
+		Execution->bIsOutOfDate = true;
+	}
+}
+
+void UProceduralVegetationEditorSubsystem::OnAssetsPreDelete(const TArray<UObject*>& Assets)
+{
+	// A kept execution references its graph, which would make the delete dialog report the asset as in use. This
+	// runs before the delete is confirmed, so a cancelled delete also loses the kept result. It has to: the delete
+	// dialog checks for references right after this event.
+	TArray<UProceduralVegetationGraph*> GraphsToRelease;
+	for (const TPair<TObjectPtr<UProceduralVegetationGraph>, FPVEGraphExecution>& GraphExecution : GraphExecutions)
+	{
+		if (GraphExecution.Key && Assets.Contains(GraphExecution.Key->GetOuter()))
+		{
+			GraphsToRelease.Add(GraphExecution.Key);
+		}
+	}
+
+	for (UProceduralVegetationGraph* Graph : GraphsToRelease)
+	{
+		ReleaseExecution(Graph);
+	}
+}
+
+void UProceduralVegetationEditorSubsystem::OnPackageReloaded(EPackageReloadPhase Phase, FPackageReloadedEvent* Event)
+{
+	// Released before fix-up, while the map keys still point at the old graphs: fix-up repoints them in place without
+	// rehashing the map, and the change listeners would stay on the old graphs.
+	if (Phase != EPackageReloadPhase::PrePackageFixup || !Event)
+	{
+		return;
+	}
+
+	TArray<UProceduralVegetationGraph*> GraphsToRelease;
+	for (const TPair<TObjectPtr<UProceduralVegetationGraph>, FPVEGraphExecution>& GraphExecution : GraphExecutions)
+	{
+		if (GraphExecution.Key && GraphExecution.Key->GetPackage() == Event->GetOldPackage())
+		{
+			GraphsToRelease.Add(GraphExecution.Key);
+		}
+	}
+
+	for (UProceduralVegetationGraph* Graph : GraphsToRelease)
+	{
+		ReleaseExecution(Graph);
+	}
+}
+
+bool UProceduralVegetationEditorSubsystem::ReleaseCancelledExecutions()
+{
+	TArray<UProceduralVegetationGraph*> CancelledGraphs;
+	for (const TPair<TObjectPtr<UProceduralVegetationGraph>, FPVEGraphExecution>& GraphExecution : GraphExecutions)
+	{
+		if (GraphExecution.Value.PendingResult && GraphExecution.Value.PendingResult->IsCanceled())
+		{
+			CancelledGraphs.Add(GraphExecution.Key);
+		}
+	}
+
+	for (UProceduralVegetationGraph* Graph : CancelledGraphs)
+	{
+		ReleaseExecution(Graph);
+	}
+
+	// Checked after releasing, since whoever awaits a cancelled result may have started a new execution meanwhile.
+	for (const TPair<TObjectPtr<UProceduralVegetationGraph>, FPVEGraphExecution>& GraphExecution : GraphExecutions)
+	{
+		if (GraphExecution.Value.PendingResult)
+		{
+			return true;
+		}
+	}
+
+	CancellationTicker.Reset();
+	return false;
 }
 
 #undef LOCTEXT_NAMESPACE

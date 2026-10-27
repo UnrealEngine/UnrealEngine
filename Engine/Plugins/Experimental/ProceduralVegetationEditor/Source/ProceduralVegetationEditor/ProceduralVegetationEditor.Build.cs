@@ -9,10 +9,11 @@ public class ProceduralVegetationEditor : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		// Included by the public UProceduralVegetationEditorSubsystem header.
+		// Included by the public UProceduralVegetationEditorSubsystem and ProceduralVegetationEditorTypes headers.
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AsyncFunctionResult",
 				"EditorSubsystem",
 				"ToolsetCore"
 			}

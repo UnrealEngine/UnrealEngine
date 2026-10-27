@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "UObject/ObjectPtr.h"
@@ -127,4 +128,82 @@ struct FPVEAddNodeResult
 
 	UPROPERTY(BlueprintReadOnly, Category = "PVE")
 	FString Title;
+};
+
+/** A warning or error a node reported while a graph executed through UProceduralVegetationEditorSubsystem::ExecuteGraph. */
+USTRUCT(meta = (PythonType))
+struct FPVEExecutionMessage
+{
+	GENERATED_BODY()
+
+	/** Name of the node that reported it; empty for messages about the execution as a whole. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString NodeName;
+
+	/** "Error" or "Warning". */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString Severity;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FString Message;
+};
+
+/** How a finished execution (run) of a graph went. */
+USTRUCT(meta = (PythonType))
+struct FPVEExecutionResult
+{
+	GENERATED_BODY()
+
+	/** True when the execution finished with no node errors and the graph didn't change while it ran. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bSucceeded = false;
+
+	/** True when the graph changed while it was executing, so its outputs don't match the graph. Execute it again. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bIsOutOfDate = false;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FPVEExecutionMessage> Messages;
+};
+
+/** Where a graph's latest execution stands, returned by UProceduralVegetationEditorSubsystem::GetExecutionState. */
+USTRUCT(meta = (PythonType))
+struct FPVEExecutionState
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bIsRunning = false;
+
+	/**
+	 * True when a finished execution is kept. Its node outputs stay in memory until the graph is executed
+	 * again, the asset is reloaded, a delete of the asset starts (even if it's then cancelled), or the
+	 * editor closes.
+	 */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bHasResult = false;
+
+	/** True when the graph changed after the kept execution started. Execute it again for an up-to-date result. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bIsOutOfDate = false;
+};
+
+/**
+ * Completes when an execution started by UProceduralVegetationEditorSubsystem::ExecuteGraph finishes.
+ * Completes with an error when the execution can't start, is cancelled, or stops before finishing.
+ */
+UCLASS(MinimalAPI)
+class UPVEExecutionAsyncResult : public UAsyncFunctionResult
+{
+	GENERATED_BODY()
+
+public:
+	/** The finished execution. Meaningful only after successful completion with no Error. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FPVEExecutionResult Value;
+
+	bool SetValue(FPVEExecutionResult InValue)
+	{
+		return MaybeBroadcastSuccessfulCompletion(MoveTemp(InValue), Value);
+	}
 };
