@@ -19,6 +19,15 @@
 namespace UE::MediaViewer::Private
 {
 
+namespace
+{
+	/**
+	 * Viewports smaller than this are not copied, nor followed by the render target: one resized to a zero size
+	 * has no texture.
+	 */
+	constexpr int32 MinRenderDimension = 3;
+}
+
 FViewportImageViewer::FViewportImageViewer(const FMediaImageViewerInfo& InImageInfo)
 	: FMediaImageViewer(InImageInfo)
 	, RenderState(ERenderState::NotRendered)
@@ -159,8 +168,8 @@ void FViewportImageViewer::RenderViewport(TNotNull<FViewport*> InViewport, TNotN
 	{
 		const FIntPoint ViewportSize = InViewport->GetSizeXY();
 
-		if (ViewportSize.X != InRenderTarget->GetSurfaceWidth()
-			|| ViewportSize.Y != InRenderTarget->GetSurfaceHeight())
+		if (ViewportSize.X >= MinRenderDimension && ViewportSize.Y >= MinRenderDimension
+			&& (ViewportSize.X != InRenderTarget->GetSurfaceWidth() || ViewportSize.Y != InRenderTarget->GetSurfaceHeight()))
 		{
 			InRenderTarget->ResizeTarget(ViewportSize.X, ViewportSize.Y);
 		}
@@ -177,6 +186,13 @@ void FViewportImageViewer::RenderViewport(TNotNull<FViewport*> InViewport, TNotN
 				return;
 			}
 
+			// A viewport has no render thread texture until it is first drawn, and registering a null texture asserts.
+			if (!Viewport->GetRenderTargetTexture().IsValid())
+			{
+				InRenderComplete.ExecuteIfBound(false);
+				return;
+			}
+
 			FRDGBuilder GraphBuilder(InRHICmdList);
 
 			FRDGTexture* InputTexture = Viewport->GetRenderTargetTexture(GraphBuilder);
@@ -187,9 +203,7 @@ void FViewportImageViewer::RenderViewport(TNotNull<FViewport*> InViewport, TNotN
 				return;
 			}
 
-			constexpr int32 MinDimension = 3;
-
-			if (InputTexture->Desc.Extent.X < MinDimension || InputTexture->Desc.Extent.Y < MinDimension)
+			if (InputTexture->Desc.Extent.X < MinRenderDimension || InputTexture->Desc.Extent.Y < MinRenderDimension)
 			{
 				InRenderComplete.ExecuteIfBound(false);
 				return;
@@ -203,7 +217,7 @@ void FViewportImageViewer::RenderViewport(TNotNull<FViewport*> InViewport, TNotN
 				return;
 			}
 
-			if (OutputTexture->Desc.Extent.X < MinDimension || OutputTexture->Desc.Extent.Y < MinDimension)
+			if (OutputTexture->Desc.Extent.X < MinRenderDimension || OutputTexture->Desc.Extent.Y < MinRenderDimension)
 			{
 				InRenderComplete.ExecuteIfBound(false);
 				return;
@@ -249,7 +263,13 @@ void FViewportImageViewer::ConditionallyRequestRender()
 		return;
 	}
 
-	ImageInfo.Size = Viewport->GetSizeXY();
+	const FIntPoint ViewportSize = Viewport->GetSizeXY();
+
+	// Kept in step with the render target, which scale to fit divides by.
+	if (ViewportSize.X >= MinRenderDimension && ViewportSize.Y >= MinRenderDimension)
+	{
+		ImageInfo.Size = ViewportSize;
+	}
 
 	RenderViewport(
 		TNotNull<FViewport*>(Viewport), 
