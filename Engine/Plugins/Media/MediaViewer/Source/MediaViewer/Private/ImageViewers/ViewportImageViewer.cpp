@@ -271,6 +271,13 @@ void FViewportImageViewer::RenderViewport(const TSharedRef<FViewport>& InViewpor
 				return;
 			}
 
+			// A viewport has no render thread texture until it is first drawn, and registering a null texture asserts.
+			if (!Viewport->GetRenderTargetTexture().IsValid())
+			{
+				InRenderComplete.ExecuteIfBound(false);
+				return;
+			}
+
 			FRDGBuilder GraphBuilder(InRHICmdList);
 
 			FRDGTexture* InputTexture = Viewport->GetRenderTargetTexture(GraphBuilder);
