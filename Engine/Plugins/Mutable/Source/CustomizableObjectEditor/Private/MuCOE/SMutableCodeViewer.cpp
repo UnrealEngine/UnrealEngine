@@ -3132,6 +3132,9 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 	const TSharedPtr<UE::Mutable::Private::FSystem> System = MakeShared<UE::Mutable::Private::FSystem>(Settings);
 	const TSharedRef<UE::Mutable::Private::FModelReader> ModelReader = UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableSystem->StreamInterface.ToSharedRef();
 
+	// Game Thread operations, and the Game Thread work of the external resource provider, run in the Customizable Object
+	// System pipe.
+	System->SetTaskGraph(UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableTaskGraph);
 	System->SetStreamingInterface(ModelReader);
 	TSharedRef<UE::Mutable::Private::FLiveInstance> TempLiveInstance = System->NewBuildInstance(MutableModel, PreviewParameters, ExternalResourceProvider);
 

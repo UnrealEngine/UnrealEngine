@@ -3,6 +3,8 @@
 #include "MuR/MutableTaskGraph.h"
 
 #include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTLS.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/Timeout.h"
 #include "MuR/MutableRuntimeModule.h"
 #include "MuR/MutableTrace.h"
@@ -75,10 +77,22 @@ UE::Tasks::FTask FMutableTaskGraph::AddMeshStreamingTask(const TCHAR* DebugName,
 }
 
 
+bool FMutableTaskGraph::IsInsideGameThreadPipe() const
+{
+	return PumpingThreadId.load(std::memory_order_relaxed) == FPlatformTLS::GetCurrentThreadId();
+}
+
+
 void FMutableTaskGraph::Tick()
 {
 	MUTABLE_CPUPROFILER_SCOPE(FMutableTaskGraph::Tick);
 	check(IsInGameThread());
+
+	// FManualPipe is single consumer, a recursive pump would self-deadlock.
+	UE_CLOGF(IsInsideGameThreadPipe(), LogMutableCore, Fatal, "The Mutable Game Thread pipe cannot be pumped from inside one of its tasks.");
+
+	PumpingThreadId.store(FPlatformTLS::GetCurrentThreadId(), std::memory_order_relaxed);
+	ON_SCOPE_EXIT { PumpingThreadId.store(0, std::memory_order_relaxed); };
 
 	// The budget is only checked between tasks, so a task that runs longer than it overshoots it.
 	GameThreadPipe.Pump(UE::FTimeout(CVarGameThreadTaskMaxTime.GetValueOnGameThread()));

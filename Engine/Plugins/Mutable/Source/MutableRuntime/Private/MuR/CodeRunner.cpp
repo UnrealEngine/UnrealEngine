@@ -178,11 +178,11 @@ namespace UE::Mutable::Private
 		const TSharedRef<FLiveInstance>& InLiveInstance,
 		const FSettings& InSettings,
 		const TSharedRef<FSystem>& InSystem,
-		EExecutionStrategy InExecutionStrategy,
-		TConstArrayView<FCacheAddress> Roots)
+		EExecutionStrategy InExecutionStrategy)
 	{
+		// The root runner picks its execution stream in StartRun.
 		return MakeShared<CodeRunner>(InLiveInstance, FPrivateToken {},
-				InSettings, InSystem, InExecutionStrategy, Roots);
+				InSettings, InSystem, InExecutionStrategy, EExecutionStreamId::WorkerThread);
 	}
 
 
@@ -192,9 +192,11 @@ namespace UE::Mutable::Private
 		const FSettings& InSettings,
 		const TSharedRef<FSystem>& InSystem,
 		EExecutionStrategy InExecutionStrategy,
-		TConstArrayView<FCacheAddress> Roots)
+		EExecutionStreamId InExecutionStreamId)
 		: Settings(InSettings)
 		, LiveInstance(InLiveInstance)
+		, TaskGraph(InSystem->GetTaskGraph())
+		, ExecutionStreamId(InExecutionStreamId)
 		, ExecutionStrategy(InExecutionStrategy)
 		, System(InSystem)
 		, Model(*InLiveInstance->Model.Get())
@@ -203,23 +205,6 @@ namespace UE::Mutable::Private
 		, ExternalResourceProvider(InLiveInstance->ExternalResourceProvider)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(CodeRunner_Create)
-
-		check(!Roots.IsEmpty());
-
-		for (int32 RootIndex = 0; RootIndex < Roots.Num(); ++RootIndex)
-		{
-			const FCacheAddress& Root = Roots[RootIndex];
-
-			check(Roots.Num() == 1 || Root.Type == static_cast<uint16>(FScheduledOp::EType::Full));
-
-			// A root added twice would be executed twice, it is pushed without scheduling.
-			checkSlow(!MakeConstArrayView(Roots.GetData(), RootIndex).Contains(Root));
-
-			// We will read this in the end, so make sure we keep it.
-			GetMemory().UpdateHitCount(Root, 1);
-
-			AddOp(FScheduledOp(Root));
-		}
 	}
 
 	const FProgramCache& CodeRunner::GetMemory() const
@@ -235,6 +220,12 @@ namespace UE::Mutable::Private
 	FLiveInstanceLogger& CodeRunner::GetLogger()
     {
 		return *LiveInstance->UpdateLogger;
+	}
+
+	FMutableTaskGraph& CodeRunner::GetTaskGraph()
+	{
+		check(TaskGraph);
+		return *TaskGraph;
 	}
 
 	TTuple<UE::Tasks::FTask, TFunction<void()>> CodeRunner::LoadExternalImageAsync(FExternalResourceId Id, uint8 MipmapsToSkip, TFunction<void(TManagedPtr<FImage>, bool)>& ResultCallback)

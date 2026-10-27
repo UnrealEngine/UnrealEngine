@@ -9,6 +9,8 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 
+#include <atomic>
+
 #define UE_API MUTABLERUNTIME_API
 
 
@@ -33,6 +35,9 @@ public:
 
 	UE_API UE::Tasks::FTask AddMeshStreamingTask(const TCHAR* DebugName, TUniqueFunction<void()>&& TaskBody, const TArray<UE::Tasks::FTask>& Prerequisites = {});
 	
+	/** Returns true if the calling thread is executing a task of the Game Thread pipe. */
+	UE_API bool IsInsideGameThreadPipe() const;
+
 	UE_API void Tick();
 	
 	/** Returns the number of remaining tasks. */
@@ -44,9 +49,39 @@ public:
 	 */
 	UE_API void DrainOnShutdown();
 
+	/** Launch a task in the Game Thread pipe. It only runs when Tick pumps it, so nothing may wait on it. */
+	template<typename TaskBodyType, typename PrerequisitesCollectionType>
+	UE_REWRITE UE::Tasks::FTask GameThreadLaunch(
+			const TCHAR* DebugName,
+			TaskBodyType&& Body,
+			PrerequisitesCollectionType&& Prerequisites,
+			UE::Tasks::ETaskPriority Priority = UE::Tasks::ETaskPriority::Default,
+			UE::Tasks::EExtendedTaskPriority ExtendedPriority = UE::Tasks::EExtendedTaskPriority::None,
+			UE::Tasks::ETaskFlags Flags = UE::Tasks::ETaskFlags::None
+	)
+	{
+		return GameThreadPipe.Launch(DebugName, Forward<TaskBodyType>(Body), Forward<PrerequisitesCollectionType>(Prerequisites), Priority, ExtendedPriority, Flags);
+	}
+
+
+	template<typename TaskBodyType>
+	UE_REWRITE UE::Tasks::FTask GameThreadLaunch(
+			const TCHAR* DebugName,
+			TaskBodyType&& Body,
+			UE::Tasks::ETaskPriority Priority = UE::Tasks::ETaskPriority::Default,
+			UE::Tasks::EExtendedTaskPriority ExtendedPriority = UE::Tasks::EExtendedTaskPriority::None,
+			UE::Tasks::ETaskFlags Flags = UE::Tasks::ETaskFlags::None
+	)
+	{
+		return GameThreadPipe.Launch(DebugName, Forward<TaskBodyType>(Body), Priority, ExtendedPriority, Flags);
+	}
+
 private:
 	/** Game Thread tasks that need to be executed. Pumped from Tick, never picked up by the scheduler workers. */
 	UE::Tasks::FManualPipe GameThreadPipe { TEXT("MutableGameThreadTasks") };
+
+	/** Id of the thread pumping GameThreadPipe in Tick, 0 if none. */
+	std::atomic<uint32> PumpingThreadId { 0 };
 
 	mutable FCriticalSection CriticalSectionLastGenerationTask;
 	mutable FCriticalSection CriticalSectionLastImageStreaming;

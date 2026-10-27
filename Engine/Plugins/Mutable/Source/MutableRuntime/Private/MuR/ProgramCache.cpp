@@ -29,7 +29,7 @@ namespace ProgramCacheInternals
 	struct alignas(2) FAddressStateUpdate
 	{
 		EOpExecDataFlags AddedFlags = EOpExecDataFlags::None;
-		int8 OpHitDifferential = 0; 
+		int8 OpHitDifferential = 0;
 	};
 
 	struct FOpCacheVTable
@@ -197,7 +197,7 @@ namespace ProgramCacheInternals
 
 		UE_NODEBUG void Unlock() const
 		{
-			return this->VPtr->Lock(this->CachePtr);
+			return this->VPtr->Unlock(this->CachePtr);
 		}
 
 		const FOpCacheVTable* VPtr;
@@ -347,6 +347,13 @@ namespace ProgramCacheInternals
 
 				EOpExecDataFlags AddressFlags = Data[Index].Flags;
 
+				// Remove any aborted entry, this will never be a valid cache even if Locked.
+				if (EnumHasAnyFlags(AddressFlags, EOpExecDataFlags::Aborted))
+				{
+					Free(Index);
+					continue;
+				}
+
 				if (EnumHasAnyFlags(AddressFlags, EOpExecDataFlags::IsMarkedToKeep) && 
 				    !EnumHasAnyFlags(ClearFlags, FProgramCache::EClearFlags::ForceClearMarkedToKeep))
 				{
@@ -444,7 +451,10 @@ namespace ProgramCacheInternals
 				Data[FoundIndex].Payload = Payload;
 			}
 
+			// A later run may compute an address a previous run aborted.
+			EnumRemoveFlags(Data[FoundIndex].Flags, EOpExecDataFlags::Aborted);
 			EnumAddFlags(Data[FoundIndex].Flags, EOpExecDataFlags::IsSet);
+
 			return true;
 		}
 
@@ -508,7 +518,7 @@ namespace ProgramCacheInternals
 			EOpExecDataFlags AddressFlags = Data[FoundIndex].Flags;
 
 			const bool bIsLastHit = --Data[FoundIndex].OpHitCount == 0;
-			const bool bCanFree = bIsLastHit & (!EnumHasAnyFlags(AddressFlags, EOpExecDataFlags::IsLocked));
+			const bool bCanFree = bIsLastHit & (!EnumHasAnyFlags(AddressFlags, EOpExecDataFlags::IsLocked | EOpExecDataFlags::IsMarkedToKeep));
 
 			if constexpr (!CIsWeakable<T>)
 			{
@@ -535,7 +545,7 @@ namespace ProgramCacheInternals
 				}
 				else
 				{
-					if (bIsLastHit)
+					if (bIsLastHit & !EnumHasAnyFlags(AddressFlags, EOpExecDataFlags::IsMarkedToKeep))
 					{
 						OutValue = MoveTemp(Data[FoundIndex].Payload);
 						Data[FoundIndex].Payload = {};
@@ -957,7 +967,7 @@ namespace ProgramCacheInternals
 		FMutex Mutex;
 		TArray<Tasks::FTaskEvent> Events;
 
-		Tasks::FTaskEvent& RegisterEvent(const TCHAR* DebugName)
+		Tasks::FTaskEvent RegisterEvent(const TCHAR* DebugName)
 		{
 			TScopeLock<FMutex> LockGuard(Mutex);
 			return Events.Emplace_GetRef(DebugName);
@@ -974,6 +984,7 @@ namespace ProgramCacheInternals
 			Events.Reset();
 		}
 	};
+
 
 	struct FProgramCacheInternals
 	{
@@ -1163,8 +1174,7 @@ namespace ProgramCacheInternals
 		using namespace ProgramCacheInternals;
 		constexpr FAddressStateUpdate Update
 		{
-			.AddedFlags        = EOpExecDataFlags::IsLocked,
-			.OpHitDifferential = 0,
+			.AddedFlags = EOpExecDataFlags::IsLocked,
 		};
 
 		GetTypeErasedCacheForAddress(GetInternals(), Address).UpdateAddressState(Address, Update);
@@ -1175,8 +1185,7 @@ namespace ProgramCacheInternals
 		using namespace ProgramCacheInternals;
 		constexpr FAddressStateUpdate Update
 		{
-			.AddedFlags        = EOpExecDataFlags::IsMarkedToKeep,
-			.OpHitDifferential = 0,
+			.AddedFlags = EOpExecDataFlags::IsMarkedToKeep,
 		};
 
 		GetTypeErasedCacheForAddress(GetInternals(), Address).UpdateAddressState(Address, Update);
@@ -1187,8 +1196,7 @@ namespace ProgramCacheInternals
 		using namespace ProgramCacheInternals;
 		constexpr FAddressStateUpdate Update
 		{
-			.AddedFlags        = EOpExecDataFlags::Aborted | EOpExecDataFlags::IsSet,
-			.OpHitDifferential = 0,
+			.AddedFlags = EOpExecDataFlags::Aborted | EOpExecDataFlags::IsSet,
 		};
 
 		GetTypeErasedCacheForAddress(GetInternals(), Address).UpdateAddressState(Address, Update);
@@ -1199,7 +1207,6 @@ namespace ProgramCacheInternals
 		using namespace ProgramCacheInternals;
 		FAddressStateUpdate Update
 		{
-			.AddedFlags        = EOpExecDataFlags::None,
 			.OpHitDifferential = Differential,
 		};
 
@@ -1848,7 +1855,7 @@ namespace ProgramCacheInternals
 		return Result;
 	}
 
-	Tasks::FTaskEvent& FProgramCache::RegisterWaitEvent(const TCHAR* DebugName)
+	Tasks::FTaskEvent FProgramCache::RegisterWaitEvent(const TCHAR* DebugName)
 	{
 		return GetInternals()->WaitEvents.RegisterEvent(DebugName);
 	}

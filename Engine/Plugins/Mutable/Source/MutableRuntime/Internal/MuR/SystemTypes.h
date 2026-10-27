@@ -19,6 +19,9 @@ namespace UE::Mutable::Private
 		static constexpr int32 NumStageBits = 6;
 		static constexpr int32 MaxNumStages = (1 << NumStageBits) - 1;
 
+		static constexpr int32 NumExecutionStreamIdBits = 1;
+		static_assert(static_cast<int32>(EExecutionStreamId::NumExecutionStreams) <= (1 << NumExecutionStreamIdBits));
+
 		FScheduledOp() = default;
 
 		FScheduledOp(FOperation::ADDRESS InAt, const FScheduledOp& InOpTemplate, uint8 InStage = 0, uint32 InCustomState = 0)
@@ -27,6 +30,7 @@ namespace UE::Mutable::Private
 			, ExecutionOptions(InOpTemplate.ExecutionOptions)
 			, Type(InOpTemplate.Type)
 			, Stage(InStage)
+			, ExecutionStreamId(InOpTemplate.ExecutionStreamId)
 		{
 			check(InStage <= MaxNumStages);
 		}
@@ -42,6 +46,7 @@ namespace UE::Mutable::Private
 			Result.Stage = 0;
 			Result.CustomState = InOpTemplate.CustomState;
 			Result.Type = InOpTemplate.Type;
+			Result.ExecutionStreamId = InOpTemplate.ExecutionStreamId;
 
 			return Result;
 		}
@@ -71,7 +76,13 @@ namespace UE::Mutable::Private
 		//! Internal stage of the operation.
 		//! Stage 0 is usually scheduling of children, and 1 is execution. Some instructions
 		//! may have more steges to schedule children that are optional for execution, etc.
-		uint8 Stage      : NumStageBits = 0;
+		uint8 Stage : NumStageBits = 0;
+
+		/** 
+		 * Execution stream the operation runs in. Resolved from the op type when the operation is scheduled as a
+		 * dependency, later stages inherit it, stream hopping between stages is not allowed for now.
+		 */
+		uint8 ExecutionStreamId : NumExecutionStreamIdBits = static_cast<uint8>(EExecutionStreamId::WorkerThread);
 
 #if MUTABLE_DEBUG_CODERUNNER_TASK_SCHEDULE_CALLSTACK
 		static constexpr uint64 CallstackMaxDepth = 16;

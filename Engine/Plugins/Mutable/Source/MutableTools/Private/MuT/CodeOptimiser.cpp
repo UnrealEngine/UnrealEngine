@@ -463,6 +463,14 @@ namespace UE::Mutable::Private
 						bIsConstantSubgraph = false;
 						break;
 					default:
+
+						// Operations that need GameThread execution cannot be folded into constants.
+						if (GetOpTypeExecutionStreamId(SubgraphType) == EExecutionStreamId::GameThread)
+						{
+							bIsConstantSubgraph = false;
+							break;
+						}
+
 						// Propagate from children
 						SubgraphRoot->ForEachChild([&bIsConstantSubgraph](ASTChild& c)
 							{

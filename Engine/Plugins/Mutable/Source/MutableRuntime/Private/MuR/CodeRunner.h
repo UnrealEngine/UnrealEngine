@@ -4,6 +4,8 @@
 
 #include "Containers/Array.h"
 #include "Containers/ContainerAllocationPolicies.h"
+#include "Containers/SpscQueue.h"
+#include "Misc/Timespan.h"
 #include "MuR/Image.h"
 #include "MuR/Layout.h"
 #include "MuR/Operations.h"
@@ -17,6 +19,7 @@
 #include "Templates/Tuple.h"
 #include "Concepts/SameAs.h"
 
+#include <atomic>
 
 
 namespace  UE::Mutable::Private
@@ -25,6 +28,92 @@ namespace  UE::Mutable::Private
 	class FParameters;
 	class FAnimClass;
 
+	/**
+	 * Per run execution streams. At most one runner is attached to each stream and only it executes the stream
+	 * operations. Operations for another stream are dispatched to it, attaching a new runner if it has none. A runner
+	 * detaches once it has no work left.
+	 */
+	struct FExecutionStreams
+	{
+		struct FExecutionStream
+		{
+			// Number of tasks queued to the runner attached to this stream, 0 if no runner is attached. A runner
+			// detaching sets it to 0, so the next runner dispatching to this stream knows it must attach a new one.
+			std::atomic<int32> NumTasksQueued {0};
+			TSpscQueue<FScheduledOp> DispatchQueue;
+		};
+
+		static_assert(static_cast<int32>(EExecutionStreamId::NumExecutionStreams) == 2,
+			"DispatchQueue is single producer: with two streams only the runner attached to the other stream pushes to it. "
+			"With more streams several runners could push concurrently, use TMpscQueue instead.");
+
+		TArray<FExecutionStream, TInlineAllocator<2>> ExecutionStreams;
+
+		/** Set by any runner of the run, read once the run has completed. */
+		std::atomic<bool> bUnrecoverableError { false };
+
+		void InitStreams(int32 NumStreams)
+		{
+			check(ExecutionStreams.IsEmpty());
+			ExecutionStreams.SetNum(NumStreams);
+
+			for (FExecutionStream& Stream : ExecutionStreams)
+			{
+				// Not shared yet, the streams are published to other runners through the task launches.
+				Stream.NumTasksQueued.store(0, std::memory_order_relaxed);
+			}
+		}
+
+		/** Queues the task to the stream. Returns true if no runner is attached to the stream and the caller must attach a new one. */
+		[[nodiscard]] bool DispatchTask(FScheduledOp Task, EExecutionStreamId ExecutionStreamId)
+		{
+			FExecutionStream& Stream = ExecutionStreams[static_cast<int32>(ExecutionStreamId)];
+
+			// An empty queue does not necessarily mean no runner is attached to this stream, NumTasksQueued tracks that.
+			Stream.DispatchQueue.Enqueue(Task);
+
+			// Release: a detaching runner that reads this count must see the task in the queue.
+			// Acquire: when reading the 0 of a detach, the new runner attached by the caller consumes the queue after
+			// the detached one.
+			const int32 PrevNumTasks = Stream.NumTasksQueued.fetch_add(1, std::memory_order_acq_rel);
+
+			return PrevNumTasks == 0;
+		}
+
+		[[nodiscard]] bool TryDetach(EExecutionStreamId ExecutionStreamId)
+		{
+			FExecutionStream& Stream = ExecutionStreams[static_cast<int32>(ExecutionStreamId)];
+
+			// Acquire: pairs with the dispatch release, any task counted here is visible to the IsEmpty() below.
+			int32 NumExpectedTasks = Stream.NumTasksQueued.load(std::memory_order_acquire);
+
+			// Only the attached runner consumes, a non empty queue stays non empty.
+			if (!Stream.DispatchQueue.IsEmpty())
+			{
+				return false;
+			}
+
+			// A task may have been dispatched after the check. Its dispatch either happened before the exchange, then the
+			// count differs and the exchange fails, or after it, then it reads 0 and the dispatcher attaches a new runner.
+			// Release on success: the queue is handed over to that new runner.
+			return Stream.NumTasksQueued.compare_exchange_strong(NumExpectedTasks, 0, std::memory_order_release, std::memory_order_relaxed);
+		}
+
+		[[nodiscard]] int32 ConsumeDispatchedTasks(TArrayView<FScheduledOp> OutTasks, EExecutionStreamId ExecutionStreamId)
+		{
+			FExecutionStream& Stream = ExecutionStreams[static_cast<int32>(ExecutionStreamId)];
+
+			int32 NumConsumedTasks = 0;
+			while (NumConsumedTasks < OutTasks.Num() && Stream.DispatchQueue.Dequeue(OutTasks[NumConsumedTasks]))
+			{
+				++NumConsumedTasks;
+			}
+
+			return NumConsumedTasks;
+		}
+	};
+
+
     /** Code execution of the mutable virtual machine. */
     class CodeRunner : public TSharedFromThis<CodeRunner>
     {
@@ -32,18 +121,12 @@ namespace  UE::Mutable::Private
 		struct FPrivateToken { explicit FPrivateToken() = default; };
 
 	public:
-		/**
-		 * Creates a runner that computes all Roots in a single run. Each root gets one hit, the caller must load it or
-		 * release the hit once the run has finished, see StartRun.
-		 * Roots must be unique. An ImageDesc run takes a single root, the image desc
-		 * intermediate results are not tracked per root.
-		 */
+		/** Creates a runner, the operations to compute are given to StartRun. */
 		[[nodiscard]] static TSharedRef<CodeRunner> Create(
 				const TSharedRef<FLiveInstance>& InLiveInstance,
 				const FSettings& InSettings,
 				const TSharedRef<FSystem>& InSystem,
-				EExecutionStrategy,
-				TConstArrayView<FCacheAddress> Roots);
+				EExecutionStrategy);
 
     	// Private constructor to prevent stack allocation. In general we can not call AsShared() if the lifetime is
 		// bounded.
@@ -53,7 +136,7 @@ namespace  UE::Mutable::Private
 			const FSettings& InSettings,
 			const TSharedRef<FSystem>& InSystem,
 			EExecutionStrategy,
-			TConstArrayView<FCacheAddress> Roots);
+			EExecutionStreamId);
 
     protected:
 		struct FProfileContext
@@ -138,8 +221,16 @@ namespace  UE::Mutable::Private
     	void RunCode_Material(const FScheduledOp&);
 
     	void RunCodeImageDesc(const FScheduledOp&);
+
+		/** Issue the op as a concurrent task if possible, run it immediately otherwise. */
+		void ExecuteOp(const FScheduledOp& Item, FProfileContext* ProfileContext);
    
-		void LaunchWaitForOthersTask(Tasks::FTaskEvent Event, uint64 ReentryCounter = 0);
+		void LaunchWaitForOthersTask(Tasks::FTaskEvent Event);
+
+		void RescheduleRunner(const TCHAR* DebugName, TArrayView<UE::Tasks::FTask> Prerequisites, TUniquePtr<FProfileContext>&& ProfileContext);
+		void AttachNewRunner(EExecutionStreamId NewStreamId);
+		int32 ConsumeTasksDispatchedToThisExecutionStream();
+
 
 	public:
 		struct FExternalResourceId
@@ -170,6 +261,10 @@ namespace  UE::Mutable::Private
     	
     	/** Instance whose data is being used by this runner.*/
     	const TSharedRef<FLiveInstance> LiveInstance;
+		TSharedPtr<FMutableTaskGraph> TaskGraph;
+
+		TSharedPtr<FExecutionStreams> ExecutionStreams;
+		EExecutionStreamId ExecutionStreamId;
 
 	public:
         /** 
@@ -185,15 +280,13 @@ namespace  UE::Mutable::Private
 		void Run(TUniquePtr<FProfileContext>&& ProfileContext);
 	public:
 
-		/**
-		 * Starts computing the roots. Never blocks, must be called inside a task: whenever the run has to wait it
-		 * reschedules itself in a task nested in the calling one, so the calling task completes once every root is
-		 * computed or aborted. Then, for each root, the caller must load it, or release its hit if it was aborted.
-		 */
-		void StartRun();
+		/** Inits the CodeRunner to compute Roots and starts the run. Must be called inside a task. */
+		void StartRun(TConstArrayView<FCacheAddress> Roots);
 
 		const FProgramCache& GetMemory() const;
 		FProgramCache& GetMemory();
+
+		FMutableTaskGraph& GetTaskGraph();
 
 		FLiveInstanceLogger& GetLogger();
 
@@ -241,7 +334,6 @@ namespace  UE::Mutable::Private
 				return !Event.IsValid() || Event.IsCompleted(); 
 			}
 		};
-    	
 
 		class FLoadMeshRomTask : public CodeRunner::FIssuedTask
 		{
@@ -299,7 +391,7 @@ namespace  UE::Mutable::Private
 		void AddOp(const FScheduledOp& Op, DepsTypes&&... InDeps)
 		{
 			constexpr int32 NumDeps = sizeof...(DepsTypes);
-			
+
 			if constexpr (NumDeps == 0)
 			{
 				OpenTasks.Add(Op);
@@ -309,21 +401,22 @@ namespace  UE::Mutable::Private
 				FScheduledOp DepsStorage[NumDeps] = { Forward<DepsTypes>(InDeps)... };
 
 				ClosedTasks.Add(FTask(Op, TConstArrayView<FScheduledOp>(DepsStorage, NumDeps)));
-				AddChildren(DepsStorage);
+				AddDependenciesAsOpenTasks(DepsStorage);
 			}
 			
 		}
 
 		void AddOp(const FScheduledOp& Op, TArrayView<const FScheduledOp> InDeps)
 		{
-			if (!InDeps.Num())
+			if (InDeps.Num() == 0)
 			{
 				OpenTasks.Add(Op);
 			}
 			else
 			{
 				ClosedTasks.Emplace(Op, InDeps);
-				AddChildren(InDeps);
+
+				AddDependenciesAsOpenTasks(InDeps);
 			}
 		}
     	
@@ -339,6 +432,10 @@ namespace  UE::Mutable::Private
 
 		FString PrintDependencyGraph();
 	protected:
+
+		/** Time a Run() slice may take before rescheduling, per execution stream. Set by StartRun and propagated to attached runners. */
+		FTimespan WorkerThreadMaxTime = FTimespan::FromMilliseconds(2.0);
+		FTimespan GameThreadMaxTime = FTimespan::FromMilliseconds(0.5);
 
 		/** Strategy to choose the order of execution of operations. */
 		EExecutionStrategy ExecutionStrategy = EExecutionStrategy::None;
@@ -643,10 +740,20 @@ namespace  UE::Mutable::Private
 			return Task;
 		}
 
-		/** This flag is turned on when a streaming error or similar happens. Results are not usable.
-		* This should only happen in-editor.
-		*/
-		bool bUnrecoverableError = false;
+		/**
+		 * True if a streaming error or similar happened in any runner of the run, its results are not usable. This should
+		 * only happen in-editor. Only valid once the run has completed.
+		 */
+		bool HasUnrecoverableError() const
+		{
+			// Relaxed: the run completion is a prerequisite of the reader, it orders the writes of every runner.
+			return ExecutionStreams->bUnrecoverableError.load(std::memory_order_relaxed);
+		}
+
+		void SetUnrecoverableError()
+		{
+			ExecutionStreams->bUnrecoverableError.store(true, std::memory_order_relaxed);
+		}
 
 		const TSharedRef<FSystem> System;
 
@@ -674,9 +781,8 @@ namespace  UE::Mutable::Private
 	    {
     		return System->WorkingMemoryManager.EnsureBudgetBelow(AdditionalMemory, LiveInstance);
     	}
-    	
-		void AddChildren(TArrayView<const FScheduledOp> Deps);
-		//void AddChildren(const FScheduledOp& Deps);
+    
+		void AddDependenciesAsOpenTasks(TConstArrayView<FScheduledOp> Tasks);
 
 		/** Try to create a concurrent task for the given op. Return null if not possible. */
 		TSharedPtr<FIssuedTask> IssueOp(FScheduledOp item);

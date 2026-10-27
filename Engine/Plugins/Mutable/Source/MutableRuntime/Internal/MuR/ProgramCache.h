@@ -98,7 +98,7 @@ namespace UE::Mutable::Private
 		bool IsAborted(FCacheAddress Address);
 
 		[[nodiscard]] UE_API bool GetBoolIfSet(FCacheAddress Address, bool& bOutValue);
-		[[nodiscard]] UE_API bool GetMaterialIfSet(FCacheAddress Address, TManagedPtr<const FMaterial>& bOutValue);
+		[[nodiscard]] UE_API bool GetMaterialIfSet(FCacheAddress Address, TManagedPtr<const FMaterial>& OutValue);
 
 		[[nodiscard]] UE_API bool LoadBool(FCacheAddress Address);
 		[[nodiscard]] UE_API float LoadScalar(FCacheAddress Address);
@@ -172,9 +172,10 @@ namespace UE::Mutable::Private
 		[[nodiscard]] SSIZE_T CountBytes() const;
 
 		/**
-		 * Register WaitEvent 
+		 * Register a WaitEvent that will be triggered by the next TriggerWaitEvents(). An event registered after a trigger
+		 * is not signaled by it, so callers must register before checking the condition they wait for.
 		 */
-		Tasks::FTaskEvent& RegisterWaitEvent(const TCHAR* DebugName);
+		Tasks::FTaskEvent RegisterWaitEvent(const TCHAR* DebugName);
 
 		/**
 		 * Trigger registered WaitEvents.

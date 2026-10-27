@@ -693,6 +693,17 @@ namespace UE::Mutable::Private
 		return static_cast<uint32>(OpType);
 	}
 
+	/**
+	 * Where the Code Runner executes an operation. Game Thread operations run in the Mutable task graph Game Thread pipe.
+	 */
+	enum class EExecutionStreamId : uint8
+	{
+		WorkerThread = 0,
+		GameThread   = 1,
+
+		NumExecutionStreams,
+	};
+
 	/** Types of data handled by the Mutable runtime. */
 	enum class EDataType : uint8
 	{
@@ -793,6 +804,27 @@ namespace UE::Mutable::Private
         return static_cast<EDataType>(
                 OpBo | OpNu | OpSc | OpCo | OpLa | OpIm | OpMe | OpIn | OpPr | OpSt | OpEd | OpMa | OpMi | OpIs | OpSk | OpLd | OpAc | OpPe | OpHo | OpSo);
     }
+
+	FORCEINLINE EExecutionStreamId GetOpTypeExecutionStreamId(EOpType OpType)
+	{
+		// Currently we don't have game thread tasks, return directly.
+		return EExecutionStreamId::WorkerThread;
+
+		// A structure like the following can be used once GT tasks are introduced.
+		//switch (OpType)
+		//{
+		//	case EOpType::EXAMPLEOP1_GT:
+		//	case EOpType::EXAMPLEOP2_GT:
+		//	case EOpType::EXAMPLEOP3_GT:
+		//	{
+		//		return EExecutionStreamId::GameThread;
+		//	}
+		//	default:
+		//	{
+		//		return EExecutionStreamId::WorkerThread;
+		//	}
+		//}
+	}
 
 	enum class EMeshBindShapeFlags : uint32
 	{

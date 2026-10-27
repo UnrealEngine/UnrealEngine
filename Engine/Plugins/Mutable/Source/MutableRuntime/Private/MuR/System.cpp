@@ -266,8 +266,8 @@ namespace UE::Mutable::Private
 			UE::Tasks::FTask RunnerTask = UE::Tasks::Launch(DebugName,
 				[Context, System, LiveInstance, Root]()
 				{
-					Context->Runner = CodeRunner::Create(LiveInstance, System->Settings, System, EExecutionStrategy::MinimizeMemory, MakeConstArrayView(&Root, 1));
-					Context->Runner->StartRun();
+					Context->Runner = CodeRunner::Create(LiveInstance, System->Settings, System, EExecutionStrategy::MinimizeMemory);
+					Context->Runner->StartRun(MakeConstArrayView(&Root, 1));
 				},
 				UE::Tasks::Prerequisites(Prerequisite),
 				UE::Tasks::ETaskPriority::Inherit);
@@ -284,7 +284,7 @@ namespace UE::Mutable::Private
 						Cache.UpdateHitCount(Root, -1);
 					}
 
-					const bool bSuccess = bRootComputed && !Context->Runner->bUnrecoverableError;
+					const bool bSuccess = bRootComputed && !Context->Runner->HasUnrecoverableError();
 					return OnCompleted(FCodeRunCompletion{ Cache, Root, bRootComputed, bSuccess });
 				},
 				UE::Tasks::Prerequisites(RunnerTask),
@@ -748,7 +748,7 @@ namespace UE::Mutable::Private
 			UE::Tasks::FTask RunnerTask = UE::Tasks::Launch(TEXT("FSystem::GetParameterRelevancySelectors"),
 				[Visitor, Roots]()
 				{
-					CodeRunner::Create(Visitor->LiveInstance, Visitor->System->Settings, Visitor->System, EExecutionStrategy::MinimizeMemory, Roots)->StartRun();
+					CodeRunner::Create(Visitor->LiveInstance, Visitor->System->Settings, Visitor->System, EExecutionStrategy::MinimizeMemory)->StartRun(Roots);
 				},
 				UE::Tasks::ETaskPriority::Inherit);
 
