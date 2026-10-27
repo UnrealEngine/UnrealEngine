@@ -164,7 +164,8 @@ bool FPropertyReplicationFragment::PollReplicatedState(FReplicationStatePollCont
 		// Since PollPropertyReplicationState always copies the new value we do not need to do anything special
 		// with object references if the EReplicationFragmentPollOption::All flag is set
 		const void* ExternalSourceState = static_cast<void*>(Owner);
-		return SrcReplicationState->PollPropertyReplicationState(ExternalSourceState);
+		const FPropertyReplicationState::FPollParameters Params = {.PropertyPollStats = Context.PropertyPollStats};
+		return SrcReplicationState->PollPropertyReplicationState(ExternalSourceState, Params);
 	}
 	else if (EnumHasAnyFlags(Context.PollFlags, EReplicationFragmentPollFlags::PollDirtyState))
 	{
@@ -176,7 +177,7 @@ bool FPropertyReplicationFragment::PollReplicatedState(FReplicationStatePollCont
 			IRIS_PROFILER_SCOPE_CONDITIONAL(PropertyReplicationFragment_PollDirtyState, bEnableVerboseProfiling);
 
 			const void* ExternalSourceState = static_cast<void*>(Owner);
-			const FPropertyReplicationState::FPollParameters Params = {.bEnableVerboseProfiling = bEnableVerboseProfiling, .bForceRefreshObjectReferences = bForceRefreshObjectReferences, .PushValidationContext = Context.PushValidationContext };
+			const FPropertyReplicationState::FPollParameters Params = {.bEnableVerboseProfiling = bEnableVerboseProfiling, .bForceRefreshObjectReferences = bForceRefreshObjectReferences, .PushValidationContext = Context.PushValidationContext, .PropertyPollStats = Context.PropertyPollStats };
 			bIsDirty = SrcReplicationState->PollPushBasedPropertyReplicationState(ExternalSourceState, Params);
 		}
 	}
@@ -185,7 +186,7 @@ bool FPropertyReplicationFragment::PollReplicatedState(FReplicationStatePollCont
 		IRIS_PROFILER_SCOPE_CONDITIONAL(PropertyReplicationFragment_PollObjectReferences, bEnableVerboseProfiling);
 
 		const void* ExternalSourceState = static_cast<void*>(Owner);
-		return SrcReplicationState->PollObjectReferences(ExternalSourceState);
+		return SrcReplicationState->PollObjectReferences(ExternalSourceState, Context.PropertyPollStats);
 	}
 
 	return bIsDirty;

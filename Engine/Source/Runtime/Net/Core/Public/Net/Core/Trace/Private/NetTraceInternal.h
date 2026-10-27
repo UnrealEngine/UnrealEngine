@@ -317,6 +317,8 @@ struct FNetTrace
 	NETCORE_API static void TraceFrameStatsCounter(uint32 GameInstanceId, UE::Net::FNetDebugNameId CounterNameId,  uint32 StatValue);
 	NETCORE_API static void TraceFrameStatsCounter(uint32 GameInstanceId, const UE::Net::FNetDebugName* CounterNameId,  uint32 StatValue);
 
+	NETCORE_API static void TracePropertyStats(uint32 GameInstanceId, UE::Net::FNetDebugNameId TypeNameId, UE::Net::FNetDebugNameId StateNameId, UE::Net::FNetDebugNameId PropertyNameId, uint64 PollCount);
+
 	/** Trace per-class replication counters for a single frame. The Network Waste view aggregates these in Insights. */
 	NETCORE_API static void TraceTypeStats(uint32 GameInstanceId, uint64 EngineFrameNumber, UE::Net::FNetDebugNameId TypeNameId, const FNetTraceTypeStatsCounters& Counters);
 	
@@ -759,6 +761,11 @@ void FNetTraceCollector::Reset()
 #define UE_NET_TRACE_INTERNAL_TYPE_STATS(GameInstanceId, EngineFrameNumber, TypeName, Counters, Verbosity) \
 	do { if (FNetTrace::GetNetTraceVerbosityEnabled(Verbosity)) { \
 			FNetTrace::TraceTypeStats(GameInstanceId, EngineFrameNumber, FNetTrace::TraceName(TypeName), Counters); \
+	} } while (0)
+
+#define UE_NET_TRACE_INTERNAL_PROPERTY_STATS(GameInstanceId, TypeName, StateName, PropertyName, PollCount, Verbosity) \
+	do { if (FNetTrace::GetNetTraceVerbosityEnabled(Verbosity)) { \
+			FNetTrace::TracePropertyStats(GameInstanceId, FNetTrace::TraceName(TypeName), FNetTrace::TraceName(StateName), FNetTrace::TraceName(PropertyName), PollCount); \
 	} } while (0)
 
 #define UE_NET_TRACE_INTERNAL_END_SESSION(GameInstanceId) FNetTrace::TraceEndSession(GameInstanceId);

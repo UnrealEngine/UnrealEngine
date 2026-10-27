@@ -91,6 +91,15 @@ UE_TRACE_EVENT_BEGIN(NetTrace, FrameStatsCounterEvent, NoSync)
 	UE_TRACE_EVENT_FIELD(uint8, GameInstanceId)
 UE_TRACE_EVENT_END()
 
+UE_TRACE_EVENT_BEGIN(NetTrace, NetPropertyStatsEvent, NoSync)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(uint32, TypeNameId)
+	UE_TRACE_EVENT_FIELD(uint32, StateNameId)
+	UE_TRACE_EVENT_FIELD(uint32, PropertyNameId)
+	UE_TRACE_EVENT_FIELD(uint64, PollCount)
+	UE_TRACE_EVENT_FIELD(uint8, GameInstanceId)
+UE_TRACE_EVENT_END()
+
 // Per-class replication counters, one event per (GameInstance, frame, class)
 UE_TRACE_EVENT_BEGIN(NetTrace, NetTypeStatsEvent, NoSync)
 	UE_TRACE_EVENT_FIELD(uint64, EngineFrameNumber)
@@ -420,6 +429,17 @@ void FNetTraceReporter::ReportFrameStatsCounter(uint32 GameInstanceId, UE::Net::
 		<< FrameStatsCounterEvent.StatsValue(StatValue)
 		<< FrameStatsCounterEvent.NameId(CounterNameId)
 		<< FrameStatsCounterEvent.GameInstanceId((uint8)GameInstanceId);
+}
+
+void FNetTraceReporter::ReportPropertyStats(uint32 GameInstanceId, UE::Net::FNetDebugNameId TypeNameId, UE::Net::FNetDebugNameId StateNameId, UE::Net::FNetDebugNameId PropertyNameId, uint64 PollCount)
+{
+	UE_TRACE_LOG(NetTrace, NetPropertyStatsEvent, NetChannel)
+		<< NetPropertyStatsEvent.Timestamp(FPlatformTime::Cycles64())
+		<< NetPropertyStatsEvent.TypeNameId(TypeNameId)
+		<< NetPropertyStatsEvent.StateNameId(StateNameId)
+		<< NetPropertyStatsEvent.PropertyNameId(PropertyNameId)
+		<< NetPropertyStatsEvent.PollCount(PollCount)
+		<< NetPropertyStatsEvent.GameInstanceId((uint8)GameInstanceId);
 }
 
 void FNetTraceReporter::ReportTypeStats(uint32 GameInstanceId, uint64 EngineFrameNumber, UE::Net::FNetDebugNameId TypeNameId, const FNetTraceTypeStatsCounters& Counters)

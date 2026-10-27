@@ -859,6 +859,14 @@ void FNetTrace::TraceFrameStatsCounter(uint32 GameInstanceId, const UE::Net::FNe
 	}
 }
 
+void FNetTrace::TracePropertyStats(uint32 GameInstanceId, UE::Net::FNetDebugNameId TypeNameId, UE::Net::FNetDebugNameId StateNameId, UE::Net::FNetDebugNameId PropertyNameId, uint64 PollCount)
+{
+	if (GNetTraceRuntimeVerbosity)
+	{
+		FNetTraceInternal::Reporter::ReportPropertyStats(GameInstanceId, TypeNameId, StateNameId, PropertyNameId, PollCount);
+	}
+}
+
 void FNetTrace::TraceTypeStats(uint32 GameInstanceId, uint64 EngineFrameNumber, UE::Net::FNetDebugNameId TypeNameId, const FNetTraceTypeStatsCounters& Counters)
 {
 	if (GNetTraceRuntimeVerbosity)

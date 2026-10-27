@@ -9,6 +9,7 @@ namespace UE::Net
 {
 	class FReplicationStatePushValidationContext;
 	struct FReplicationStateDescriptor;
+	struct FNetPropertyPollStats;
 }
 
 namespace UE::Net
@@ -94,7 +95,12 @@ public:
 		bool bForceRefreshObjectReferences = false;
 		/** When set, push based members that are not marked dirty are validated and polled. */
 		FReplicationStatePushValidationContext* PushValidationContext = nullptr;
+		/** When set, polled members are counted for the Network Waste view in Insights. */
+		FNetPropertyPollStats* PropertyPollStats = nullptr;
 	};
+
+	/** Same as PollPropertyReplicationState above, with additional parameters. */
+	IRISCORE_API bool PollPropertyReplicationState(const void* RESTRICT SrcData, const FPollParameters& PollParameters);
 
 	/**
 	 * Partial poll src data from properties in SrcData based on the state of the inlined per member pollmask
@@ -121,7 +127,7 @@ public:
 	 * Behaves like PollPropertyReplicationState when it comes to dirtiness and such.
 	 * @return True if any state is dirty, false if not.
 	 */
-	IRISCORE_API bool PollObjectReferences(const void* RESTRICT SrcData);
+	IRISCORE_API bool PollObjectReferences(const void* RESTRICT SrcData, FNetPropertyPollStats* PropertyPollStats = nullptr);
 
 	/**
 	 * Copy dirty properties from the other state including changemask
@@ -191,7 +197,7 @@ private:
 	void ConstructStateInternal();
 	void DestructStateInternal();
 	void InjectState(const FReplicationStateDescriptor* Descriptor, uint8* InStateBuffer);
-	void PollPropertyValue(uint32 Index, const void* SrcValue);
+	void PollPropertyValue(uint32 Index, const void* SrcValue, FNetPropertyPollStats* PropertyPollStats = nullptr);
 	void ValidateAndPollUnmarkedMember(uint32 MemberIndex, const void* SrcValue, FReplicationStatePushValidationContext& Context);
 	void PushPropertyValue(uint32 Index, void* DstValue) const;
 

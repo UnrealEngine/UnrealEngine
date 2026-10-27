@@ -201,6 +201,9 @@ public:
 	/** Updated every frame based on the state of the CSVProfiler */
 	bool IsEnabled() const { return bIsEnabled; }
 
+	/** Updated every frame, true if per-property poll counts should be recorded for NetTrace. See net.Iris.Stats.RecordPropertyPollStats. */
+	bool IsRecordingPropertyPollStats() const { return bIsRecordingPropertyPollStats; }
+
 	/** Accumulate stats from context to main context */
 	void Accumulate(FNetStatsContext& Context);
 
@@ -241,6 +244,7 @@ private:
 	FNetRefHandleManager* NetRefHandleManager = nullptr;
 	TArray<FName> TypeStatsNames;
 	bool bIsEnabled = false;
+	bool bIsRecordingPropertyPollStats = false;
 	bool bIsInParallelPhase = false;
 };
 

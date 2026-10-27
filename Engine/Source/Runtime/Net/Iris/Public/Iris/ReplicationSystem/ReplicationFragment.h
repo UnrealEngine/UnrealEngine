@@ -18,6 +18,7 @@ namespace UE::Net
 {
 	class FFragmentRegistrationContext;
 	class FNetSerializationContext;
+	struct FNetPropertyPollStats;
 	struct FReplicationStateDescriptor;
 	namespace Private
 	{
@@ -201,6 +202,9 @@ struct FReplicationStatePollContext
 
 	/** When set, push based members that are not marked dirty are validated and polled, see net.Iris.Poll.ValidatePushModel. */
 	FReplicationStatePushValidationContext* PushValidationContext = nullptr;
+
+	/** When set, polled properties are counted for the Network Waste view in Insights, see net.Iris.Stats.RecordPropertyPollStats. */
+	FNetPropertyPollStats* PropertyPollStats = nullptr;
 };
 
 /** 

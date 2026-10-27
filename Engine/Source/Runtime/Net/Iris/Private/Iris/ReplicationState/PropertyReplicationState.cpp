@@ -13,6 +13,7 @@
 #include "Net/Core/NetBitArray.h"
 #include "Net/Core/PushModel/PushModel.h"
 #include "Net/Core/Trace/NetDebugName.h"
+#include "Net/Core/Trace/NetTraceConfig.h"
 #include "CoreTypes.h"
 #include "UObject/CoreNetTypes.h"
 #include "UObject/UnrealType.h"
@@ -20,6 +21,9 @@
 #include "Containers/StringFwd.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Iris/IrisConfigInternal.h"
+#if UE_NET_TRACE_ENABLED
+#include "Iris/Stats/NetStatsContext.h"
+#endif
 
 DEFINE_LOG_CATEGORY_STATIC(LogIrisRepNotify, Warning, All);
 
@@ -155,9 +159,17 @@ void FPropertyReplicationState::Set(const FPropertyReplicationState& Other)
 	}
 }
 
-void FPropertyReplicationState::PollPropertyValue(uint32 Index, const void* SrcValue)
+void FPropertyReplicationState::PollPropertyValue(uint32 Index, const void* SrcValue, FNetPropertyPollStats* PropertyPollStats)
 {
 	const FReplicationStateDescriptor* Descriptor = ReplicationStateDescriptor;
+
+#if UE_NET_TRACE_ENABLED
+	if (PropertyPollStats && Descriptor->DebugName && Descriptor->MemberDebugDescriptors)
+	{
+		++PropertyPollStats->PollCounts.FindOrAdd({Descriptor->DebugName, Descriptor->MemberDebugDescriptors[Index].DebugName});
+	}
+#endif
+
 	void* DstValue = StateBuffer + Descriptor->MemberDescriptors[Index].ExternalMemberOffset;
 
 	// Special handling for top level arrays with changemask bits for elements
@@ -279,6 +291,11 @@ void FPropertyReplicationState::MarkArrayDirty(uint32 Index)
 
 bool FPropertyReplicationState::PollPropertyReplicationState(const void* RESTRICT SrcStateData)
 {
+	return PollPropertyReplicationState(SrcStateData, FPollParameters());
+}
+
+bool FPropertyReplicationState::PollPropertyReplicationState(const void* RESTRICT SrcStateData, const FPollParameters& PollParameters)
+{
 	if (IsValid())
 	{
 		const FReplicationStateDescriptor* Descriptor = ReplicationStateDescriptor;
@@ -300,7 +317,7 @@ bool FPropertyReplicationState::PollPropertyReplicationState(const void* RESTRIC
 			const FProperty* Property = MemberProperties[MemberIt];
 
 			//$TODO: make special version to avoid unnecessary overhead.
-			PollPropertyValue(MemberIt, SrcBuffer + Property->GetOffset_ForGC() + Property->GetElementSize()*MemberPropertyDescriptor.ArrayIndex);
+			PollPropertyValue(MemberIt, SrcBuffer + Property->GetOffset_ForGC() + Property->GetElementSize()*MemberPropertyDescriptor.ArrayIndex, PollParameters.PropertyPollStats);
 		}
 	}
 
@@ -343,7 +360,7 @@ bool FPropertyReplicationState::PollPushBasedPropertyReplicationState(const void
 				const FProperty* Property = MemberProperties[MemberIt];
 
 				// $TODO: make special version to avoid unnecessary overhead related to looking up same things for every single member.
-				PollPropertyValue(MemberIt, SrcBuffer + Property->GetOffset_ForGC() + Property->GetElementSize()*MemberPropertyDescriptor.ArrayIndex);
+				PollPropertyValue(MemberIt, SrcBuffer + Property->GetOffset_ForGC() + Property->GetElementSize()*MemberPropertyDescriptor.ArrayIndex, PollParameters.PropertyPollStats);
 			}
 #if UE_NET_IRIS_VALIDATE_PUSH_MODEL
 			else if (PushValidationContext != nullptr)
@@ -537,7 +554,7 @@ void FPropertyReplicationState::CopyDirtyProperties(const FPropertyReplicationSt
 	}
 }
 
-bool FPropertyReplicationState::PollObjectReferences(const void* RESTRICT SrcStateData)
+bool FPropertyReplicationState::PollObjectReferences(const void* RESTRICT SrcStateData, FNetPropertyPollStats* PropertyPollStats)
 {
 	if (IsValid())
 	{
@@ -558,7 +575,7 @@ bool FPropertyReplicationState::PollObjectReferences(const void* RESTRICT SrcSta
 				const FReplicationStateMemberPropertyDescriptor& MemberPropertyDescriptor = MemberPropertyDescriptors[MemberIt];
 				const FProperty* Property = MemberProperties[MemberIt];
 
-				PollPropertyValue(MemberIt, SrcBuffer + Property->GetOffset_ForGC() + Property->GetElementSize()*MemberPropertyDescriptor.ArrayIndex);
+				PollPropertyValue(MemberIt, SrcBuffer + Property->GetOffset_ForGC() + Property->GetElementSize()*MemberPropertyDescriptor.ArrayIndex, PropertyPollStats);
 			}
 		}
 	}

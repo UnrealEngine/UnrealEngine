@@ -9,6 +9,25 @@
 #include "Iris/ReplicationSystem/ReplicationProtocol.h"
 #include "Net/Core/Trace/NetTrace.h"
 
+namespace UE::Net
+{
+
+struct FNetPropertyPollStats;
+
+#if UE_NET_TRACE_ENABLED
+/** Poll count per replicated property for the Network Waste view in Insights, see net.Iris.Stats.RecordPropertyPollStats. */
+struct FNetPropertyPollStats
+{
+	/**
+	 * Keyed by (state, property) debug names. Keys must come from CreatePersistentNetDebugName so they remain valid until
+	 * ReportStats resolves them, even if the owning replication state descriptor is released earlier in the frame.
+	 */
+	TMap<TPair<const FNetDebugName*, const FNetDebugName*>, uint64> PollCounts;
+};
+#endif
+
+}
+
 namespace UE::Net::Private
 {
 
@@ -53,9 +72,18 @@ struct FNetTypeStatsData
 		{
 			Values[Index].Accumulate(Other.Values[Index]);
 		}
+#if UE_NET_TRACE_ENABLED
+		for (const TPair<TPair<const FNetDebugName*, const FNetDebugName*>, uint64>& PollCount : Other.PropertyPollStats.PollCounts)
+		{
+			PropertyPollStats.PollCounts.FindOrAdd(PollCount.Key) += PollCount.Value;
+		}
+#endif
 	}
 
 	FStatsValue Values[EStatsIndex::Count];
+#if UE_NET_TRACE_ENABLED
+	FNetPropertyPollStats PropertyPollStats;
+#endif
 };
 
 class FNetStatsContext
@@ -74,6 +102,9 @@ public:
 	static FNetTypeStatsData& GetTypeStatsDataForObject(FNetStatsContext& Context, FInternalNetRefIndex InternalIndex, uint32& OutUpdateCount);
 	static FNetTypeStatsData& GetTypeStatsDataForObject(FNetStatsContext& Context, FInternalNetRefIndex InternalIndex);
 	static FNetTypeStatsData& GetTypeStatsData(FNetStatsContext& Context, const FNetRefHandleManager::FReplicatedObjectData& ObjectData, bool bTreatAsRoot);
+
+	/** Returns the property poll stats for the type of the object, or nullptr if there is no context. Passed to polling through FReplicationStatePollContext. */
+	static FNetPropertyPollStats* GetPropertyPollStatsForObject(FNetStatsContext* Context, FInternalNetRefIndex InternalIndex);
 
 	bool CanAcquire() const
 	{
@@ -147,6 +178,15 @@ inline FNetTypeStatsData& FNetStatsContext::GetTypeStatsDataForObject(FNetStatsC
 	const bool bTreatAsRoot = !Context.bShouldIncludeSubObjectWithRoot || !ObjectData.IsSubObject();
 	OutUpdateCount = bTreatAsRoot ? 1U : 0U;
 	return GetTypeStatsData(Context, ObjectData, bTreatAsRoot);
+}
+
+inline FNetPropertyPollStats* FNetStatsContext::GetPropertyPollStatsForObject(FNetStatsContext* Context, FInternalNetRefIndex InternalIndex)
+{
+#if UE_NET_TRACE_ENABLED
+	return Context ? &GetTypeStatsDataForObject(*Context, InternalIndex).PropertyPollStats : nullptr;
+#else
+	return nullptr;
+#endif
 }
 
 

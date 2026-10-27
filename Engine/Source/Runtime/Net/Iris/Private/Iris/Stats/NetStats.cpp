@@ -21,6 +21,15 @@ static FAutoConsoleVariableRef CShouldIncludeSubObjectWithRoot(
 	TEXT("If enabled SubObjects will reports stats with RootObject, if set to false SubObjects will be treated as separate objects."
 	));
 
+#if UE_NET_TRACE_ENABLED
+static bool bCVarRecordPropertyPollStats = false;
+static FAutoConsoleVariableRef CVarRecordPropertyPollStats(
+	TEXT("net.Iris.Stats.RecordPropertyPollStats"),
+	bCVarRecordPropertyPollStats,
+	TEXT("Record per-property poll counts for the Network Waste view. Requires NetTrace.")
+	TEXT(" Adds overhead to per-type poll timings (Poll and PollWaste, including CSV stats) while enabled, so do not compare those timings with captures where it is disabled."));
+#endif
+
 // Per type stats
 CSV_DEFINE_CATEGORY(IrisPreUpdateMS, WITH_SERVER_CODE);
 CSV_DEFINE_CATEGORY(IrisPreUpdateCount, WITH_SERVER_CODE);
@@ -299,6 +308,7 @@ void FNetTypeStats::Accumulate(FNetStatsContext& Context)
 void FNetTypeStats::ReportStats(uint32 GameInstanceId, uint64 EngineFrameNumber)
 {
 #if UE_NET_IRIS_CSV_STATS || UE_NET_TRACE_ENABLED
+	const bool bWasEnabled = bIsEnabled;
 	bIsEnabled = false;
 #if UE_NET_IRIS_CSV_STATS
 	FCsvProfiler* Profiler = FCsvProfiler::Get();
@@ -308,6 +318,7 @@ void FNetTypeStats::ReportStats(uint32 GameInstanceId, uint64 EngineFrameNumber)
 #if UE_NET_TRACE_ENABLED
 	const bool bTraceEnabled = FNetTrace::IsEnabled();
 	bIsEnabled |= bTraceEnabled;
+	bIsRecordingPropertyPollStats = bTraceEnabled && bCVarRecordPropertyPollStats;
 #endif
 
 	if (bIsEnabled)
@@ -369,12 +380,22 @@ void FNetTypeStats::ReportStats(uint32 GameInstanceId, uint64 EngineFrameNumber)
 				{
 					UE_NET_TRACE_TYPE_STATS(GameInstanceId, EngineFrameNumber, StatsName, Counters, ENetTraceVerbosity::Trace);
 				}
+
+				for (const TPair<TPair<const FNetDebugName*, const FNetDebugName*>, uint64>& PollCount : TypeStatsData.PropertyPollStats.PollCounts)
+				{
+					UE_NET_TRACE_PROPERTY_STATS(GameInstanceId, StatsName, PollCount.Key.Key, PollCount.Key.Value, PollCount.Value, ENetTraceVerbosity::Trace);
+				}
 			}
 #endif
 
 			// Reset
 			TypeStatsData.Reset();
 		}
+	}
+	else if (bWasEnabled)
+	{
+		// Drop stats recorded during the last enabled frame so the next capture does not report them as its own.
+		ResetStats();
 	}
 #endif // UE_NET_IRIS_CSV_STATS || UE_NET_TRACE_ENABLED
 }

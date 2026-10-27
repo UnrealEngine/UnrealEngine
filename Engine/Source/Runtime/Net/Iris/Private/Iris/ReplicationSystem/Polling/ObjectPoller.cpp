@@ -400,7 +400,7 @@ void FObjectPoller::ForcePollObject(FInternalNetRefIndex ObjectIndex, FNetStatsC
 		PollOptions |= CVars::bEnableVerbosePollProfiling ? EReplicationFragmentPollFlags::EnableVerboseProfiling : EReplicationFragmentPollFlags::None;
 		PollOptions |= bIsGCAffectedObject ? EReplicationFragmentPollFlags::ForceRefreshCachedObjectReferencesAfterGC : EReplicationFragmentPollFlags::None;
 
-		FReplicationStatePollContext PollContext{.PollFlags = PollOptions};
+		FReplicationStatePollContext PollContext{.PollFlags = PollOptions, .PropertyPollStats = ReplicationSystemInternal->GetNetTypeStats().IsRecordingPropertyPollStats() ? FNetStatsContext::GetPropertyPollStatsForObject(InNetStatsContext, ObjectIndex) : nullptr};
 		const bool bPollFoundDirty = FReplicationInstanceOperations::PollAndCopyPropertyData(ObjectData.InstanceProtocol, EReplicationFragmentTraits::None, PollContext);
 		const bool bWasAlreadyDirty = !bPollFoundDirty && (AccumulatedDirtyObjects.GetBit(ObjectIndex) || DirtyObjectsThisFrame.GetBit(ObjectIndex));
 		if (bWasAlreadyDirty || bPollFoundDirty)
@@ -479,6 +479,8 @@ void FObjectPoller::PushModelPollObject(FInternalNetRefIndex ObjectIndex, FNetSt
 	const bool bWantsFullPoll = ObjectData.bWantsFullPoll;
 	ObjectData.bWantsFullPoll = 0U;
 
+	FNetPropertyPollStats* PropertyPollStats = ReplicationSystemInternal->GetNetTypeStats().IsRecordingPropertyPollStats() ? FNetStatsContext::GetPropertyPollStatsForObject(InNetStatsContext, ObjectIndex) : nullptr;
+
 #if UE_NET_IRIS_VALIDATE_PUSH_MODEL
 	// Objects that poll all state have nothing to validate.
 	const bool bPollsAllState = bWantsFullPoll || (bIsDirtyObject && !bUsePerPropertyDirtyTracking);
@@ -507,7 +509,7 @@ void FObjectPoller::PushModelPollObject(FInternalNetRefIndex ObjectIndex, FNetSt
 			EReplicationFragmentPollFlags PollOptions = bUsePerPropertyDirtyTracking && !bWantsFullPoll ? EReplicationFragmentPollFlags::PollDirtyState : EReplicationFragmentPollFlags::PollAllState;
 			PollOptions |= CVars::bEnableVerbosePollProfiling ? EReplicationFragmentPollFlags::EnableVerboseProfiling : EReplicationFragmentPollFlags::None;
 			PollOptions |= bIsGCAffectedObject ? EReplicationFragmentPollFlags::ForceRefreshCachedObjectReferencesAfterGC : EReplicationFragmentPollFlags::None;
-			FReplicationStatePollContext PollContext{.PollFlags = PollOptions, .PushValidationContext = PushValidationContext};
+			FReplicationStatePollContext PollContext{.PollFlags = PollOptions, .PushValidationContext = PushValidationContext, .PropertyPollStats = PropertyPollStats};
 			bPollFoundDirty = FReplicationInstanceOperations::PollAndCopyPropertyData(InstanceProtocol, EReplicationFragmentTraits::None, PollContext);
 			++InPollStats.PolledObjectCount;
 
@@ -570,7 +572,7 @@ void FObjectPoller::PushModelPollObject(FInternalNetRefIndex ObjectIndex, FNetSt
 
 		// If the object is not new or dirty at this point we only need to poll non-fully push based fragments as we know that fully pushed based states have not been modified or have already had their 
 		const EReplicationFragmentTraits ExcludeTraits = (bIsDirtyObject || bWantsFullPoll || bIsMultiOwnerInstance) ? EReplicationFragmentTraits::None : EReplicationFragmentTraits::HasFullPushBasedDirtiness;
-		FReplicationStatePollContext PollContext{.PollFlags = PollOptions, .PushValidationContext = PushValidationContext};
+		FReplicationStatePollContext PollContext{.PollFlags = PollOptions, .PushValidationContext = PushValidationContext, .PropertyPollStats = PropertyPollStats};
 		bPollFoundDirty |= FReplicationInstanceOperations::PollAndCopyPropertyData(InstanceProtocol, ExcludeTraits, PollContext);
 		++InPollStats.PolledObjectCount;
 
