@@ -45,7 +45,7 @@ void ReflectionClearTracesCS(
 
 	#if CLEAT_TRACE_MATERIAL_ID
 	{
-		RWTraceMaterialId[ReflectionTracingCoord.CoordFlatten] = PackTraceMaterialId(false, 0);
+		RWTraceMaterialId[ReflectionTracingCoord.CoordFlatten] = PackTraceMaterialId(false /*bNeedsHitLightingPass*/, false /*bFarField*/, 0 /*MaterialShaderIndex*/);
 	}
 	#endif
 

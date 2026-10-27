@@ -140,8 +140,9 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 		}
 		#endif
 		#if RAY_TRACING_PASS == RAY_TRACING_PASS_HIT_LIGHTING
+		const bool bFarFieldHit = UnpackTraceMaterialId(RWTraceMaterialId[ReflectionTracingCoord.CoordFlatten]).bFarField;
 		{
-			if (TraceHitDistance > ClippedNearFieldMaxTraceDistance)
+			if (bFarFieldHit)
 			{
 				TraceMaxDistance = max(TraceMaxDistance, FarFieldMaxTraceDistance);
 			}
@@ -222,11 +223,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 			{
 				FLumenRayHitBookmark RayHitBookmark;
 				RayHitBookmark.PackedData = TraceBookmark[ReflectionTracingCoord.CoordFlatten].xy;
-
-				if (TraceHitDistance > ClippedNearFieldMaxTraceDistance)
-				{
-					Context.bIsFarFieldRay = true;
-				}
+				Context.bIsFarFieldRay = bFarFieldHit;
 
 				Context.bHitLightingDirectLighting = HitLightingDirectLighting != 0;
 				Context.bHitLightingSkylight = HitLightingSkylight != 0;
@@ -405,7 +402,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 
 		#if WRITE_DATA_FOR_HIT_LIGHTING_PASS
 		{
-			RWTraceMaterialId[ReflectionTracingCoord.CoordFlatten] = PackTraceMaterialId(bNeedsHitLightingPass, Result.MaterialShaderIndex);
+			RWTraceMaterialId[ReflectionTracingCoord.CoordFlatten] = PackTraceMaterialId(bNeedsHitLightingPass, Result.bIsFarField, Result.MaterialShaderIndex);
 			RWTraceBookmark[ReflectionTracingCoord.CoordFlatten] = Result.Bookmark.PackedData;
 		}
 		#endif
