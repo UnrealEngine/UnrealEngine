@@ -505,6 +505,94 @@ void FJsonObjectConverterSpec::Define()
 			TestEqual("Value preserved", TargetPayload.Value, 99);
 			TestEqual("Tag preserved", TargetPayload.Tag, FString(TEXT("payload")));
 		});
+
+		It("Import of another _structType replaces a held struct with that type, from its defaults", [this]()
+		{
+			FJsonObjectConverterInstancedStructHolder Target;
+			Target.Instance.InitializeAs<FJsonObjectConverterInstancedPayload>();
+			Target.Instance.GetMutable<FJsonObjectConverterInstancedPayload>().Value = 5;
+
+			TSharedRef<FJsonObject> Instance = MakeShared<FJsonObject>();
+			Instance->SetStringField(TEXT("_structType"), FJsonObjectConverterOtherInstancedPayload::StaticStruct()->GetPathName());
+			Instance->SetStringField(TEXT("label"), TEXT("swapped"));
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetObjectField(TEXT("instance"), Instance);
+
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterInstancedStructHolder::StaticStruct(), &Target));
+			if (!TestTrue("Holds the named type", Target.Instance.GetScriptStruct() == FJsonObjectConverterOtherInstancedPayload::StaticStruct()))
+			{
+				return;
+			}
+			const FJsonObjectConverterOtherInstancedPayload& Swapped = Target.Instance.Get<FJsonObjectConverterOtherInstancedPayload>();
+			TestEqual("Field from the JSON", Swapped.Label, FString(TEXT("swapped")));
+			TestEqual("Field the JSON leaves out keeps the new type's default", Swapped.Count, 7);
+		});
+
+		It("Import naming the held _structType keeps the fields the JSON leaves out", [this]()
+		{
+			FJsonObjectConverterInstancedStructHolder Target;
+			Target.Instance.InitializeAs<FJsonObjectConverterInstancedPayload>();
+			Target.Instance.GetMutable<FJsonObjectConverterInstancedPayload>().Value = 5;
+
+			TSharedRef<FJsonObject> Instance = MakeShared<FJsonObject>();
+			Instance->SetStringField(TEXT("_structType"), FJsonObjectConverterInstancedPayload::StaticStruct()->GetPathName());
+			Instance->SetStringField(TEXT("tag"), TEXT("kept"));
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetObjectField(TEXT("instance"), Instance);
+
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterInstancedStructHolder::StaticStruct(), &Target));
+			const FJsonObjectConverterInstancedPayload& Payload = Target.Instance.Get<FJsonObjectConverterInstancedPayload>();
+			TestEqual("Field from the JSON", Payload.Tag, FString(TEXT("kept")));
+			TestEqual("Field the JSON leaves out", Payload.Value, 5);
+		});
+
+		It("Import of a _structType outside a TInstancedStruct's base fails and leaves the held struct", [this]()
+		{
+			FJsonObjectConverterTypedInstancedStructHolder Target;
+			Target.Typed.InitializeAs<FJsonObjectConverterInstancedDerived>();
+
+			TSharedRef<FJsonObject> Typed = MakeShared<FJsonObject>();
+			Typed->SetStringField(TEXT("_structType"), FJsonObjectConverterInstancedPayload::StaticStruct()->GetPathName());
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetObjectField(TEXT("typed"), Typed);
+
+			AddExpectedError(TEXT("is not a"), EAutomationExpectedErrorFlags::Contains, 0);
+			AddExpectedError(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
+			FText FailReason;
+			TestFalse("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterTypedInstancedStructHolder::StaticStruct(), &Target,
+				0, 0, false, &FailReason));
+			TestTrue(FString::Printf(TEXT("Reason names the base: %s"), *FailReason.ToString()),
+				FailReason.ToString().Contains(FJsonObjectConverterInstancedBase::StaticStruct()->GetAuthoredName()));
+			TestTrue("Held struct unchanged", Target.Typed.GetScriptStruct() == FJsonObjectConverterInstancedDerived::StaticStruct());
+		});
+
+		It("Import of a _structType derived from a TInstancedStruct's base switches to it, in an array element too", [this]()
+		{
+			FJsonObjectConverterTypedInstancedStructHolder Target;
+			Target.Typed.InitializeAs<FJsonObjectConverterInstancedBase>();
+
+			TSharedRef<FJsonObject> Derived = MakeShared<FJsonObject>();
+			Derived->SetStringField(TEXT("_structType"), FJsonObjectConverterInstancedDerived::StaticStruct()->GetPathName());
+			Derived->SetStringField(TEXT("extra"), TEXT("more"));
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetObjectField(TEXT("typed"), Derived);
+			Json->SetArrayField(TEXT("typedArray"), { MakeShared<FJsonValueObject>(Derived) });
+
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterTypedInstancedStructHolder::StaticStruct(), &Target));
+			TestTrue("Holds the derived type", Target.Typed.GetScriptStruct() == FJsonObjectConverterInstancedDerived::StaticStruct());
+			TestEqual("Derived field", Target.Typed.Get<FJsonObjectConverterInstancedDerived>().Extra, FString(TEXT("more")));
+			TestTrue("Element holds the derived type", Target.TypedArray.Num() == 1
+				&& Target.TypedArray[0].GetScriptStruct() == FJsonObjectConverterInstancedDerived::StaticStruct());
+
+			TSharedRef<FJsonObject> Outside = MakeShared<FJsonObject>();
+			Outside->SetStringField(TEXT("_structType"), FJsonObjectConverterInstancedPayload::StaticStruct()->GetPathName());
+			TSharedRef<FJsonObject> ElementJson = MakeShared<FJsonObject>();
+			ElementJson->SetArrayField(TEXT("typedArray"), { MakeShared<FJsonValueObject>(Outside) });
+			AddExpectedError(TEXT("is not a"), EAutomationExpectedErrorFlags::Contains, 0);
+			AddExpectedError(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
+			TestFalse("An element outside the base fails", FJsonObjectConverter::JsonObjectToUStruct(ElementJson,
+				FJsonObjectConverterTypedInstancedStructHolder::StaticStruct(), &Target));
+		});
 	});
 
 	Describe("FInstancedPropertyBag", [this]()
@@ -515,7 +603,8 @@ void FJsonObjectConverterSpec::Define()
 		//      because the bag's UPropertyBag composition isn't designed to be reconstructed from JSON.
 		//   2) Import requires the target bag to be PRE-INITIALIZED with a UPropertyBag. There is no
 		//      discriminator to read, so an invalid bag has no schema for the converter to map JSON
-		//      fields into and the per-property import returns false. Note that the converter does NOT
+		//      fields into and the per-property import returns false, unless the JSON object is empty
+		//      as the invalid bag's own export is. Note that the converter does NOT
 		//      check the bag's schema against the JSON: missing JSON fields leave bag values untouched
 		//      and extra JSON fields are silently ignored, same as for any other UStruct import.
 
@@ -689,6 +778,16 @@ void FJsonObjectConverterSpec::Define()
 			FJsonObjectConverterPropertyBag Target;
 			TestFalse("Import fails", FJsonObjectConverter::JsonObjectToUStruct(Root, FJsonObjectConverterPropertyBag::StaticStruct(), &Target));
 			TestFalse("Target bag is still invalid", Target.Bag.IsValid());
+		});
+
+		It("Import of an empty object into a bag with no schema succeeds and leaves it empty", [this]()
+		{
+			TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetObjectField(TEXT("bag"), MakeShared<FJsonObject>());
+
+			FJsonObjectConverterPropertyBag Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Root, FJsonObjectConverterPropertyBag::StaticStruct(), &Target));
+			TestFalse("Target bag is still empty", Target.Bag.IsValid());
 		});
 
 		It("Missing JSON field for a bag property leaves the existing bag value untouched", [this]()

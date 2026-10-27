@@ -301,7 +301,25 @@ FContainerDiff DiffMap(const FJsonObject& OldObj, const FJsonObject& NewObj)
 	return Result;
 }
 
-// Returns the logical index of the map entry whose serialized key string matches KeyString,
+// The key a map entry has in the map's JSON form, as PropertyToJsonData writes it. It can differ from the key's
+// export text - an FGuid key is written with hyphens, an enum or name key in camelCase - so entries are matched
+// to JSON keys by this rather than by export text.
+FString MapKeyToJsonKey(const FMapProperty* MapProp, const void* KeyPtr)
+{
+	FString KeyString;
+	const TSharedPtr<FJsonValue> KeyJson = ToolsetJson::PropertyToJsonData(MapProp->KeyProp, KeyPtr);
+	if (!KeyJson.IsValid() || !KeyJson->TryGetString(KeyString))
+	{
+		MapProp->KeyProp->ExportTextItem_Direct(KeyString, KeyPtr, nullptr, nullptr, PPF_None);
+	}
+	if (MapProp->KeyProp->IsA<FEnumProperty>() || MapProp->KeyProp->IsA<FNameProperty>())
+	{
+		FJsonObjectConverter::StandardizeCaseInPlace(KeyString);
+	}
+	return KeyString;
+}
+
+// Returns the logical index of the map entry whose JSON key (see MapKeyToJsonKey) matches KeyString,
 // or INDEX_NONE if not found.
 int32 FindMapLogicalIndexByKeyString(
 	const FMapProperty* MapProp, void* MapMemory, const FString& KeyString)
@@ -309,10 +327,7 @@ int32 FindMapLogicalIndexByKeyString(
 	FScriptMapHelper Helper(MapProp, MapMemory);
 	for (FScriptMapHelper::FIterator It(Helper); It; ++It)
 	{
-		FString ThisKey;
-		MapProp->KeyProp->ExportTextItem_Direct(
-			ThisKey, Helper.GetKeyPtr(It), nullptr, nullptr, PPF_None);
-		if (ThisKey == KeyString)
+		if (MapKeyToJsonKey(MapProp, Helper.GetKeyPtr(It)) == KeyString)
 		{
 			return It.GetLogicalIndex();
 		}
@@ -951,9 +966,7 @@ bool HandleMapElementRecursion(
 	bool bAllOk = true;
 	for (FScriptMapHelper::FIterator It(Helper); It; ++It)
 	{
-		FString ThisKey;
-		MapProp->KeyProp->ExportTextItem_Direct(
-			ThisKey, Helper.GetKeyPtr(It), nullptr, nullptr, PPF_None);
+		const FString ThisKey = MapKeyToJsonKey(MapProp, Helper.GetKeyPtr(It));
 
 		const TSharedPtr<FJsonValue> NewValue = NewJsonObj.TryGetField(ThisKey);
 		const TSharedPtr<FJsonValue> OldValue = OldJsonObj.TryGetField(ThisKey);

@@ -187,6 +187,51 @@ struct FJsonObjectConverterInstancedStructHolder
 	FInstancedStruct Instance;
 };
 
+/** A second payload, so an import can name a type other than the one an FInstancedStruct holds. */
+USTRUCT()
+struct FJsonObjectConverterOtherInstancedPayload
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString Label;
+
+	UPROPERTY()
+	int32 Count = 7;
+};
+
+/** The base a TInstancedStruct is restricted to. */
+USTRUCT()
+struct FJsonObjectConverterInstancedBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 BaseValue = 0;
+};
+
+USTRUCT()
+struct FJsonObjectConverterInstancedDerived : public FJsonObjectConverterInstancedBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString Extra;
+};
+
+/** Holder for the TInstancedStruct tests: UHT records the base struct as the property's BaseStruct metadata. */
+USTRUCT()
+struct FJsonObjectConverterTypedInstancedStructHolder
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TInstancedStruct<FJsonObjectConverterInstancedBase> Typed;
+
+	UPROPERTY()
+	TArray<TInstancedStruct<FJsonObjectConverterInstancedBase>> TypedArray;
+};
+
 /**
  * Holder for the FInstancedPropertyBag tests. The converter has a hard-coded special path
  * for FInstancedPropertyBag (a sibling of its FInstancedStruct path), so we need the bag

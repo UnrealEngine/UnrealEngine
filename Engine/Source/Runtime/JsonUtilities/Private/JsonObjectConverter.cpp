@@ -57,6 +57,29 @@ namespace
 	const FName NAME_DateTime("DateTime");
 	const FName NAME_Guid("Guid");
 
+	/**
+	 * The struct a _structType written to an instanced struct property must derive from. With metadata, the struct a
+	 * TInstancedStruct<T> property is restricted to, from the BaseStruct metadata UHT emits on it, or on the container
+	 * holding it for an element; null for an unrestricted FInstancedStruct. Without metadata the property's base is
+	 * unknown, so the type the instance holds stands in for it, as that type is within the base; null when it holds none.
+	 */
+	const UScriptStruct* FindInstancedStructBaseStruct(const FProperty* Property, const FInstancedStruct& InstancedStruct)
+	{
+#if WITH_METADATA
+		static const FName NAME_BaseStruct("BaseStruct");
+		for (const FProperty* MetadataOwner = Property; MetadataOwner; MetadataOwner = MetadataOwner->GetOwner<FProperty>())
+		{
+			if (const FString* BasePath = MetadataOwner->FindMetaData(NAME_BaseStruct); BasePath && !BasePath->IsEmpty())
+			{
+				return UClass::TryFindTypeSlow<UScriptStruct>(*BasePath);
+			}
+		}
+		return nullptr;
+#else
+		return InstancedStruct.GetScriptStruct();
+#endif // WITH_METADATA
+	}
+
 	struct FDefaultsContext;
 	TSharedPtr<FJsonValue> FPropertyToJsonValueWithContainer(FProperty* Property, const void* Value, const UObject* Container, TSet<const UObject*>* ExportedObjects, int64 CheckFlags, int64 SkipFlags, const FJsonObjectConverter::CustomExportCallback* ExportCb, FProperty* OuterProperty, EJsonObjectConversionFlags ConversionFlags, FDefaultsContext* DefaultsCtx);
 	bool UStructToJsonAttributesWithContainer(const UStruct* StructDefinition, const void* Struct, const UObject* Container, TSet<const UObject*>* ExportedObjects, TSharedRef<FJsonObject> OutJsonObject, int64 CheckFlags, int64 SkipFlags, const FJsonObjectConverter::CustomExportCallback* ExportCb, EJsonObjectConversionFlags ConversionFlags, FDefaultsContext* DefaultsCtx);
@@ -1240,29 +1263,44 @@ namespace
 					const UScriptStruct* ScriptStruct = nullptr;
 
 					// FInstancedStruct: applies the JSON fields to the struct type stored in the instance.
-					// If not yet initialized, reads _structType from JSON to create the correct type.
+					// A _structType naming another type replaces the instance with that type's defaults first; one
+					// naming the stored type, or none, keeps the current values the JSON leaves out.
 					if (StructProperty->Struct == FInstancedStruct::StaticStruct())
 					{
 						FInstancedStruct* InstancedStruct = static_cast<FInstancedStruct*>(OutValue);
-						if (!InstancedStruct->IsValid())
+						FString StructTypePath;
+						if (Obj->TryGetStringField(TEXT("_structType"), StructTypePath))
 						{
-							FString StructTypePath;
-							if (Obj->TryGetStringField(TEXT("_structType"), StructTypePath))
+							UScriptStruct* FoundStruct = FindObject<UScriptStruct>(nullptr, *StructTypePath);
+							if (FoundStruct == nullptr)
 							{
-								UScriptStruct* FoundStruct = FindObject<UScriptStruct>(nullptr, *StructTypePath);
-								if (FoundStruct == nullptr)
+								UE_LOGF(LogJson, Error, "JsonValueToUProperty - _structType '%ls' could not be resolved for %ls property %ls",
+									*StructTypePath, *StructProperty->Struct->GetAuthoredName(), *Property->GetAuthoredName());
+								if (OutFailReason)
 								{
-									UE_LOGF(LogJson, Error, "JsonValueToUProperty - _structType '%ls' could not be resolved for %ls property %ls",
-										*StructTypePath, *StructProperty->Struct->GetAuthoredName(), *Property->GetAuthoredName());
-									if (OutFailReason)
-									{
-										*OutFailReason = FText::Format(
-											LOCTEXT("FailImportInstancedStructType", "_structType '{0}' could not be resolved for {1} property {2}"),
-											FText::FromString(StructTypePath), FText::FromString(StructProperty->Struct->GetAuthoredName()),
-											FText::FromString(Property->GetAuthoredName()));
-									}
-									return false;
+									*OutFailReason = FText::Format(
+										LOCTEXT("FailImportInstancedStructType", "_structType '{0}' could not be resolved for {1} property {2}"),
+										FText::FromString(StructTypePath), FText::FromString(StructProperty->Struct->GetAuthoredName()),
+										FText::FromString(Property->GetAuthoredName()));
 								}
+								return false;
+							}
+							if (const UScriptStruct* BaseStruct = FindInstancedStructBaseStruct(Property, *InstancedStruct);
+								BaseStruct && !FoundStruct->IsChildOf(BaseStruct))
+							{
+								UE_LOGF(LogJson, Error, "JsonValueToUProperty - _structType '%ls' is not a %ls, which property %ls holds",
+									*StructTypePath, *BaseStruct->GetAuthoredName(), *Property->GetAuthoredName());
+								if (OutFailReason)
+								{
+									*OutFailReason = FText::Format(
+										LOCTEXT("FailImportInstancedStructBaseType", "_structType '{0}' is not a {1}, which property {2} holds"),
+										FText::FromString(StructTypePath), FText::FromString(BaseStruct->GetAuthoredName()),
+										FText::FromString(Property->GetAuthoredName()));
+								}
+								return false;
+							}
+							if (InstancedStruct->GetScriptStruct() != FoundStruct)
+							{
 								InstancedStruct->InitializeAs(FoundStruct);
 							}
 						}
@@ -1278,6 +1316,7 @@ namespace
 						}
 					}
 					// FInstancedPropertyBag: flat property values; bag must already be initialized with the correct schema.
+					// An empty bag has none, so only the empty object it exports as imports into it.
 					else if (StructProperty->Struct == FInstancedPropertyBag::StaticStruct())
 					{
 						FInstancedPropertyBag* Bag = static_cast<FInstancedPropertyBag*>(OutValue);
@@ -1289,6 +1328,10 @@ namespace
 								ScriptStruct = BagStruct;
 								OutValue = Bag->GetMutableValue().GetMemory();
 							}
+						}
+						if (!ScriptStruct && Obj->Values.IsEmpty())
+						{
+							return true;
 						}
 					}
 					// Traditional UStructs take this path.

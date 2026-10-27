@@ -5547,4 +5547,145 @@ void FToolsetLibraryUndoTransactionSpec::Define()
 
 }
 
+BEGIN_DEFINE_SPEC(FToolsetLibraryNestedValueSpec, "AIAssistant.ToolsetRegistry.ToolsetLibrarySpec.NestedValues",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	TObjectPtr<UToolsetContainerTestObject> Obj;
+END_DEFINE_SPEC(FToolsetLibraryNestedValueSpec)
+
+void FToolsetLibraryNestedValueSpec::Define()
+{
+	using namespace UE::ToolsetRegistry;
+	using namespace UE::ToolsetRegistry::Internal;
+
+	static const FName OpacityName(TEXT("Opacity"));
+	static const FName TintName(TEXT("Tint"));
+
+	BeforeEach([this]
+	{
+		Obj = NewObject<UToolsetContainerTestObject>();
+		Obj->AddToRoot();
+	});
+
+	AfterEach([this]
+	{
+		Obj->RemoveFromRoot();
+		Obj = nullptr;
+	});
+
+	Describe(TEXT("FInstancedStruct"), [this]()
+	{
+		It(TEXT("switches to the type a _structType names, applying the JSON's fields to it."), [this]()
+		{
+			Obj->InstancedStructProp.InitializeAs<FToolsetLibraryTestStruct>();
+			Obj->InstancedStructProp.GetMutable<FToolsetLibraryTestStruct>().Name = TEXT("before");
+
+			const FString Json = FString::Printf(TEXT(R"json({"instancedStructProp": {"_structType": "%s", "name": "after"}})json"),
+				*FToolsetLibraryNestedStruct::StaticStruct()->GetPathName());
+			TestTrue(TEXT("Set reports success"), UToolsetLibrary::SetObjectProperties(Obj, Json));
+			if (!TestTrue(TEXT("Holds the named type"), Obj->InstancedStructProp.GetScriptStruct() == FToolsetLibraryNestedStruct::StaticStruct()))
+			{
+				return;
+			}
+			TestEqual(TEXT("Field written on the new type"), Obj->InstancedStructProp.Get<FToolsetLibraryNestedStruct>().Name, FString(TEXT("after")));
+			TestTrue(TEXT("GetObjectProperties reports the new type"), UToolsetLibrary::GetObjectProperties(Obj, { TEXT("InstancedStructProp") })
+				.Contains(FToolsetLibraryNestedStruct::StaticStruct()->GetPathName()));
+		});
+
+		It(TEXT("fails, leaving the held struct, for a _structType that does not resolve."), [this]()
+		{
+			Obj->InstancedStructProp.InitializeAs<FToolsetLibraryTestStruct>();
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(
+					Obj, TEXT(R"json({"instancedStructProp": {"_structType": "/Script/NoSuchModule.NoSuchStruct"}})json")));
+			});
+			TestTrue(TEXT("Error names the property"), ExceptionHandler.GetException().Contains(TEXT("instancedStructProp")));
+			TestTrue(TEXT("Held struct unchanged"), Obj->InstancedStructProp.GetScriptStruct() == FToolsetLibraryTestStruct::StaticStruct());
+		});
+	});
+
+	Describe(TEXT("FInstancedPropertyBag"), [this]()
+	{
+		It(TEXT("sets the values inside a bag, round-tripping the JSON GetObjectProperties reports."), [this]()
+		{
+			FInstancedPropertyBag& Bag = Obj->PropertyBagProp;
+			Bag.AddProperty(OpacityName, EPropertyBagPropertyType::Float);
+			Bag.AddProperty(TintName, EPropertyBagPropertyType::Struct, TBaseStructure<FLinearColor>::Get());
+			Bag.SetValueFloat(OpacityName, 1.f);
+			Bag.SetValueStruct(TintName, FLinearColor::Red);
+
+			const TSharedPtr<FJsonObject> Read = JsonStringToJsonObject(
+				UToolsetLibrary::GetObjectProperties(Obj, { TEXT("PropertyBagProp") }));
+			const TSharedPtr<FJsonObject>* BagJson = nullptr;
+			if (!TestTrue(TEXT("The bag reads as an object"), Read.IsValid() && Read->TryGetObjectField(TEXT("propertyBagProp"), BagJson)) || !BagJson)
+			{
+				return;
+			}
+			(*BagJson)->SetNumberField(TEXT("opacity"), 0.25);
+			const TSharedPtr<FJsonObject>* TintJson = nullptr;
+			if (!TestTrue(TEXT("The struct value reads as an object"), (*BagJson)->TryGetObjectField(TEXT("tint"), TintJson)) || !TintJson)
+			{
+				return;
+			}
+			(*TintJson)->SetNumberField(TEXT("r"), 0.0);
+			(*TintJson)->SetNumberField(TEXT("b"), 1.0);
+
+			TestTrue(TEXT("Set reports success"), UToolsetLibrary::SetObjectProperties(Obj, JsonToString(Read.ToSharedRef())));
+			TestEqual(TEXT("Float value"), Bag.GetValueFloat(OpacityName).GetValue(), 0.25f);
+			TestTrue(TEXT("Struct value"), Bag.GetValueStruct<FLinearColor>(TintName).GetValue()->Equals(FLinearColor::Blue));
+		});
+
+		It(TEXT("sets a bag's values through a map element's struct field."), [this]()
+		{
+			FInstancedPropertyBag& Bag = Obj->BagHolderMap.Add(TEXT("rule")).Properties;
+			Bag.AddProperty(TintName, EPropertyBagPropertyType::Struct, TBaseStructure<FLinearColor>::Get());
+			Bag.SetValueStruct(TintName, FLinearColor::Red);
+
+			TestTrue(TEXT("Set reports success"), UToolsetLibrary::SetObjectProperties(Obj,
+				TEXT(R"json({"bagHolderMap": {"rule": {"properties": {"tint": {"r": 0, "g": 0, "b": 1, "a": 1}}}}})json")));
+			TestTrue(TEXT("Struct value"), Obj->BagHolderMap.FindChecked(TEXT("rule")).Properties
+				.GetValueStruct<FLinearColor>(TintName).GetValue()->Equals(FLinearColor::Blue));
+		});
+
+		It(TEXT("reports a key that names no property in the bag."), [this]()
+		{
+			Obj->PropertyBagProp.AddProperty(OpacityName, EPropertyBagPropertyType::Float);
+
+			AddExpectedErrorPlain(TEXT("noSuchValue"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(
+					Obj, TEXT(R"json({"propertyBagProp": {"noSuchValue": 2}})json")));
+			});
+			TestTrue(TEXT("Error names the key"), ExceptionHandler.GetException().Contains(TEXT("noSuchValue")));
+		});
+	});
+
+	Describe(TEXT("TMap"), [this]()
+	{
+		It(TEXT("sets a value in a map keyed by FGuid, round-tripping the JSON GetObjectProperties reports."), [this]()
+		{
+			const FGuid Key = FGuid::NewGuid();
+			Obj->GuidKeyedMap.Add(Key).Name = TEXT("before");
+
+			const TSharedPtr<FJsonObject> Read = JsonStringToJsonObject(UToolsetLibrary::GetObjectProperties(Obj, { TEXT("GuidKeyedMap") }));
+			const TSharedPtr<FJsonObject>* MapJson = nullptr;
+			const TSharedPtr<FJsonObject>* EntryJson = nullptr;
+			if (!TestTrue(TEXT("The entry reads under its hyphenated key"), Read.IsValid() && Read->TryGetObjectField(TEXT("guidKeyedMap"), MapJson)
+				&& MapJson && (*MapJson)->TryGetObjectField(Key.ToString(EGuidFormats::DigitsWithHyphens), EntryJson)) || !EntryJson)
+			{
+				return;
+			}
+			(*EntryJson)->SetStringField(TEXT("name"), TEXT("after"));
+
+			TestTrue(TEXT("Set reports success"), UToolsetLibrary::SetObjectProperties(Obj, JsonToString(Read.ToSharedRef())));
+			TestEqual(TEXT("Value written"), Obj->GuidKeyedMap.FindChecked(Key).Name, FString(TEXT("after")));
+		});
+	});
+}
+
 #endif

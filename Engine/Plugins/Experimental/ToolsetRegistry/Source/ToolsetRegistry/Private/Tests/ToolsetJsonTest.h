@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Math/Vector.h"
 #include "StructUtils/InstancedStruct.h"
+#include "StructUtils/PropertyBag.h"
 #include "UObject/UnrealType.h"
 
 #include "AsyncFunctionResult/AsyncFunctionResult.h"
@@ -153,6 +154,16 @@ enum class EToolsetEditCondMode : uint8
 	On,
 };
 
+/** A map value holding a property bag, so a bag can be set through a container element and a struct field. */
+USTRUCT(BlueprintType)
+struct FToolsetLibraryBagHolderStruct
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	FInstancedPropertyBag Properties;
+};
+
 /** Test UObject that records every PostEditChangeChainProperty call for inspection. */
 UCLASS(MinimalAPI)
 class UToolsetContainerTestObject : public UObject
@@ -241,6 +252,17 @@ public:
 	// FObjectProperty is NOT - the ReferenceConverter intercepts all object properties.)
 	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
 	FInstancedStruct InstancedStructProp;
+
+	// FInstancedPropertyBag: the converter writes the bag's own properties, so its values are set by name.
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	FInstancedPropertyBag PropertyBagProp;
+
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	TMap<FString, FToolsetLibraryBagHolderStruct> BagHolderMap;
+
+	// Its keys are written to JSON with hyphens, unlike their export text.
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	TMap<FGuid, FToolsetLibraryTestStruct> GuidKeyedMap;
 
 	TArray<FRecordedChangeEvent> RecordedNotifications;
 
