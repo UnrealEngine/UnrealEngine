@@ -45,6 +45,10 @@ namespace UE::Audio::WidgetToolkit
 			SLATE_ATTRIBUTE(bool, ShowFill)
 		SLATE_END_ARGS()
 
+		// Defined out of line so builds that merge modules into shared DLLs always have them to export: other modules import them, and the implicit versions can be inlined away.
+		SAudioToolkitFillWidget();
+		virtual ~SAudioToolkitFillWidget() override;
+
 		void Construct(const FArguments& InArgs);
 
 		// Pushes the style fields from a settings struct.

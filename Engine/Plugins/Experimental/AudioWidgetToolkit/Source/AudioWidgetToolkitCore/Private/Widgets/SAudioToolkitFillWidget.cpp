@@ -10,6 +10,9 @@
 
 namespace UE::Audio::WidgetToolkit
 {
+	SAudioToolkitFillWidget::SAudioToolkitFillWidget()  = default;
+	SAudioToolkitFillWidget::~SAudioToolkitFillWidget() = default;
+
 	void SAudioToolkitFillWidget::Construct(const FArguments& InArgs)
 	{
 		Settings.FillPainterSettings.bShowFill = InArgs._ShowFill;
