@@ -312,6 +312,15 @@ namespace
 		Property->SetPropertyFlags(CPF_Edit);
 		Property->SetPropertyFlags(CPF_SaveGame);
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		// Generally attribute handlers shouldn't have to care about FVRestValueProperty,
+		// but some asset validators pay attention to this flag on top-level properties.
+		if (FVRestValueProperty* PropertyOwner = Property->GetOwner<FVRestValueProperty>())
+		{
+			PropertyOwner->SetPropertyFlags(CPF_Edit);
+		}
+#endif
+
 		// Expose public vars to Sequencer using the Interp flag
 		if (Definition.Kind == Verse::FDataDefinition::EKind::Variable)
 		{
