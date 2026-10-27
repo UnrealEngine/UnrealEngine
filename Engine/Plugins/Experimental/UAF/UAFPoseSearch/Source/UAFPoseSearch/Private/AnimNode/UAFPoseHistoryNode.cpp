@@ -2,10 +2,16 @@
 
 #include "UAFPoseHistoryNode.h"
 
+#include "Algo/Compare.h"
 #include "Animation/AnimCurveUtils.h"
+#include "Animation/BoneReference.h"
+#include "Animation/TrajectoryTypes.h"
+#include "Containers/ArrayView.h"
 #include "PoseHistoryEvaluation.h"
 #include "PoseSearch/PoseSearchContext.h"
+#include "PoseSearch/PoseSearchDefines.h"
 #include "UAFAssetInstance.h"
+#include "UAF/AbstractSkeleton/AbstractSkeletonLabelBinding.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "UAF/AnimOpCore/UAFAnimOp.h"
 #include "UAF/Attributes/EngineAttributes.h"
@@ -112,8 +118,8 @@ void FUAFHistoryCollectorPostAnimOp::NetSerialize(FArchive& Ar)
 {
 	FUAFAnimOp::NetSerialize(Ar);
 
-	// Only BoneName of each bone reference travels: EvaluateValues resolves the index against the skeleton
-	// it is handed
+	// Only the label reference of each collected bone travels: the required type is fixed by the binding's
+	// constructor and EvaluateValues resolves the bone against the skeleton it is handed
 	Ar << DeltaTime;
 	Ar << bStoreScales;
 	Ar << PoseCount;
@@ -137,9 +143,10 @@ void FUAFHistoryCollectorPostAnimOp::NetSerialize(FArchive& Ar)
 		CollectedBones.SetNum(NumCollectedBones);
 	}
 
-	for (FBoneReference& CollectedBone : CollectedBones)
+	for (FUAFBoneTransformLabelBinding& CollectedBone : CollectedBones)
 	{
-		Ar << CollectedBone.BoneName;
+		Ar << CollectedBone.LabelReference.LabelCollection;
+		Ar << CollectedBone.LabelReference.LabelGuid.Guid;
 	}
 
 	Ar << CollectedCurves;
@@ -182,15 +189,40 @@ void FUAFHistoryCollectorPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Ev
 		PoseHistory->Initialize_AnyThread(PoseCount, SamplingInterval);
 	}
 
+	const TNonNullPtr<const UAbstractSkeletonLabelBinding> SkeletonLabelBinding = AnimOpEvaluationContext.GetLabelBinding();
+	if (bCollectionsChanged || LastLabelBinding != SkeletonLabelBinding.Get() || LastSkeleton != Skeleton)
+	{
+		bCacheBones = true;
+		bCollectionsChanged = false;
+		LastLabelBinding = SkeletonLabelBinding.Get();
+		LastSkeleton = Skeleton;
+	}
+
 	if (bCacheBones)
 	{
 		BoneIndicesWithParents.Add(UE::PoseSearch::RootBoneIndexType);
 
-		for (const FBoneReference& CollectedBone : CollectedBones)
+		for (const FUAFBoneTransformLabelBinding& CollectedBone : CollectedBones)
 		{
-			if (CollectedBone.BoneName != NAME_None)
+			const TOptional<FAbstractSkeleton_LabelBinding> BindingDesc = SkeletonLabelBinding->FindBinding(CollectedBone.LabelReference);
+			if (!BindingDesc.IsSet())
 			{
-				FBoneReference TempCollectedBone = CollectedBone;
+				UE_LOGF(LogPoseSearch, Warning, "FUAFPoseHistoryNode: collected bone label '%ls' (collection '%ls') is not bound in label binding '%ls', skipping it",
+					*CollectedBone.LabelReference.FindName().ToString(), *GetNameSafe(CollectedBone.LabelReference.LabelCollection), *SkeletonLabelBinding->GetName());
+			}
+			else if (CollectedBone.LabelRequiredType != BindingDesc->Label.FindType())
+			{
+				UE_LOGF(LogPoseSearch, Warning, "FUAFPoseHistoryNode: collected bone label '%ls' is of type '%ls', expected '%ls', skipping it",
+					*CollectedBone.LabelReference.FindName().ToString(), *GetNameSafe(BindingDesc->Label.FindType()), *GetNameSafe(CollectedBone.LabelRequiredType));
+			}
+			else if (BindingDesc->AttributeName == NAME_None)
+			{
+				UE_LOGF(LogPoseSearch, Warning, "FUAFPoseHistoryNode: collected bone label '%ls' is bound to no bone in label binding '%ls', skipping it",
+					*CollectedBone.LabelReference.FindName().ToString(), *SkeletonLabelBinding->GetName());
+			}
+			else
+			{
+				FBoneReference TempCollectedBone(BindingDesc->AttributeName);
 				TempCollectedBone.Initialize(Skeleton);
 				if (TempCollectedBone.HasValidSetup())
 				{
@@ -265,7 +297,25 @@ void FUAFHistoryCollectorPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Ev
 	// Pop and discard
 	(void)Evaluator.GetOrCreateStack<FPoseHistoryEvaluationHelper>(POSE_HISTORY_STACK_NAME).Pop();
 }
-	
+
+static bool AreLabelBindingsEqual(TConstArrayView<FUAFBoneTransformLabelBinding> Lhs, TConstArrayView<FUAFBoneTransformLabelBinding> Rhs)
+{
+	if (Lhs.Num() != Rhs.Num())
+	{
+		return false;
+	}
+
+	for (int32 Index = 0; Index < Lhs.Num(); ++Index)
+	{
+		if (Lhs[Index].LabelReference != Rhs[Index].LabelReference || Lhs[Index].LabelRequiredType != Rhs[Index].LabelRequiredType)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
 FUAFPoseHistoryNode::FUAFPoseHistoryNode(FUAFAnimGraphUpdateContext& Context, const FUAFPoseHistoryNodeDesc& InData)
 	: FUAFModifierAnimNode(Context)
 	, Data(&InData)
@@ -279,17 +329,72 @@ FUAFPoseHistoryNode::FUAFPoseHistoryNode(FUAFAnimGraphUpdateContext& Context, co
 	PreAnimOp.SetDebugOwner(this);
 
 	PostAnimOp.PoseHistory = PoseHistory;
-	PostAnimOp.CollectedBones = InData.Settings.CollectedBones;
-	PostAnimOp.CollectedCurves = InData.Settings.CollectedCurves;
-	PostAnimOp.bStoreScales = InData.Settings.bStoreScales;
-	PostAnimOp.PoseCount = InData.Settings.PoseCount;
-	PostAnimOp.SamplingInterval = InData.Settings.SamplingInterval;
 	PostAnimOp.SetDebugOwner(this);
 
-	// Sort collected curves
-	PostAnimOp.CollectedCurves.Sort(FNameFastLess());
+	UpdateAnimOpSettings(Context.GetVariablesOwner());
 
 	InitializeAnimOps();
+}
+
+void FUAFPoseHistoryNode::UpdateAnimOpSettings(FUAFAssetInstance* Instance)
+{
+	PostAnimOp.PoseCount = Data->PoseCount;
+	PostAnimOp.SamplingInterval = Data->SamplingInterval;
+	PostAnimOp.bStoreScales = Data->bStoreScales;
+	PostAnimOp.RootBoneRecoveryTime = Data->RootBoneRecoveryTime;
+	PostAnimOp.RootBoneTranslationRecoveryRatio = Data->RootBoneTranslationRecoveryRatio;
+	PostAnimOp.RootBoneRotationRecoveryRatio = Data->RootBoneRotationRecoveryRatio;
+
+	if (Data->CollectedBones.HasBinding())
+	{
+		TArray<FUAFBoneTransformLabelBinding> CollectedBones;
+		CollectedBones = Data->CollectedBones.GetValue<TArray<FUAFBoneTransformLabelBinding>>(Instance);
+		if (!AreLabelBindingsEqual(CollectedBones, PostAnimOp.CollectedBones))
+		{
+			PostAnimOp.CollectedBones = MoveTemp(CollectedBones);
+			PostAnimOp.bCollectionsChanged = true;
+		}
+	}
+	else if (const TArray<FUAFBoneTransformLabelBinding>* ConstantCollectedBones = Data->CollectedBones.GetConstantValuePtr<TArray<FUAFBoneTransformLabelBinding>>())
+	{
+		if (!AreLabelBindingsEqual(*ConstantCollectedBones, PostAnimOp.CollectedBones))
+		{
+			PostAnimOp.CollectedBones = *ConstantCollectedBones;
+			PostAnimOp.bCollectionsChanged = true;
+		}
+	}
+	else if (!PostAnimOp.CollectedBones.IsEmpty())
+	{
+		PostAnimOp.CollectedBones.Reset();
+		PostAnimOp.bCollectionsChanged = true;
+	}
+
+	// FCurveUtils::BuildSorted expects the names in FNameFastLess order, so the op holds a sorted copy
+	if (Data->CollectedCurves.HasBinding())
+	{
+		TArray<FName> CollectedCurves = Data->CollectedCurves.GetValue<TArray<FName>>(Instance);
+		CollectedCurves.Sort(FNameFastLess());
+		if (CollectedCurves != PostAnimOp.CollectedCurves)
+		{
+			PostAnimOp.CollectedCurves = MoveTemp(CollectedCurves);
+			PostAnimOp.bCollectionsChanged = true;
+		}
+	}
+	else if (const TArray<FName>* ConstantCollectedCurves = Data->CollectedCurves.GetConstantValuePtr<TArray<FName>>())
+	{
+		TArray<FName, TInlineAllocator<32>> SortedConstantCurves(*ConstantCollectedCurves);
+		SortedConstantCurves.Sort(FNameFastLess());
+		if (!Algo::Compare(SortedConstantCurves, PostAnimOp.CollectedCurves))
+		{
+			PostAnimOp.CollectedCurves = SortedConstantCurves;
+			PostAnimOp.bCollectionsChanged = true;
+		}
+	}
+	else if (!PostAnimOp.CollectedCurves.IsEmpty())
+	{
+		PostAnimOp.CollectedCurves.Reset();
+		PostAnimOp.bCollectionsChanged = true;
+	}
 }
 
 void FUAFPoseHistoryNode::InitializeAnimOps()
@@ -312,11 +417,13 @@ void FUAFPoseHistoryNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 
 	if (ensure(Data.IsInitialized()))
 	{
+		FUAFAssetInstance* Instance = Context.GetVariablesOwner();
+
 		if (Data->Trajectory.IsValid())
 		{
 			FTransformTrajectory TransformTrajectory;
 			// probably need a way to get a pointer to trajectory to avoid array copies
-			Context.GetVariablesOwner()->GetVariable(Data->Trajectory, TransformTrajectory);
+			Instance->GetVariable(Data->Trajectory, TransformTrajectory);
 			PoseHistory->SetTrajectory(TransformTrajectory);
 		}
 
@@ -324,8 +431,24 @@ void FUAFPoseHistoryNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 		{
 			FPoseHistoryReference Reference;
 			Reference.PoseHistory = PoseHistory;
-			Data->PoseHistory.SetValue(Context.GetVariablesOwner(), Reference);
+			Data->PoseHistory.SetValue(Instance, Reference);
 		}
+
+		if (Data->PoseHistoryReferenceVariable != NAME_None && Instance != nullptr)
+		{
+			FPoseHistoryReference Reference;
+			Reference.PoseHistory = PoseHistory;
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			const FAnimNextVariableReference Variable(Data->PoseHistoryReferenceVariable);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			if (Instance->SetVariable(Variable, Reference) != EPropertyBagResult::Success
+				&& Instance->SetVariable(Variable, PoseHistory->GetPoseSearchHistory()) != EPropertyBagResult::Success)
+			{
+				UE_LOGF(LogPoseSearch, Error, "FUAFPoseHistoryNode::PreUpdate, failed to set pose history to variable '%ls' (variable must be of type FPoseHistoryReference or FPoseSearchHistory)", *Data->PoseHistoryReferenceVariable.ToString());
+			}
+		}
+
+		UpdateAnimOpSettings(Instance);
 	}
 
 	PostAnimOp.DeltaTime = Context.GetDeltaTime();
