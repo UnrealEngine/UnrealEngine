@@ -2066,9 +2066,11 @@ UNiagaraNodeOutput* UNiagaraGraph::FindEquivalentOutputNode(ENiagaraScriptUsage 
 }
 
 
-void BuildTraversalHelper(TArray<class UNiagaraNode*>& OutNodesTraversed, UNiagaraNode* CurrentNode, bool bEvaluateStaticSwitches)
+// OutNodesInTraversal holds the same nodes as OutNodesTraversed, so that checking whether a node was already traversed
+// does not scan the array, which made traversing a graph quadratic in its number of nodes.
+static void BuildTraversalHelper(TArray<class UNiagaraNode*>& OutNodesTraversed, TSet<const UNiagaraNode*>& OutNodesInTraversal, UNiagaraNode* CurrentNode, bool bEvaluateStaticSwitches)
 {
-	auto VisitPin = [](const UEdGraphPin* Pin, TArray<class UNiagaraNode*>& OutNodesTraversed, bool bEvaluateStaticSwitches) {
+	auto VisitPin = [](const UEdGraphPin* Pin, TArray<class UNiagaraNode*>& OutNodesTraversed, TSet<const UNiagaraNode*>& OutNodesInTraversal, bool bEvaluateStaticSwitches) {
 		if (Pin->Direction == EEdGraphPinDirection::EGPD_Input && Pin->LinkedTo.Num() > 0)
 		{
 			for (UEdGraphPin* LinkedPin : Pin->LinkedTo)
@@ -2082,19 +2084,19 @@ void BuildTraversalHelper(TArray<class UNiagaraNode*>& OutNodesTraversed, UNiaga
 					// Deal with static switches driven by a pin...
 					for (const UNiagaraNode* VisitedNode : NodesVisitedDuringTrace)
 					{
-						if (OutNodesTraversed.Contains(VisitedNode))
+						if (OutNodesInTraversal.Contains(VisitedNode))
 						{
 							continue;
 						}
-						BuildTraversalHelper(OutNodesTraversed, (UNiagaraNode * )VisitedNode, bEvaluateStaticSwitches);
+						BuildTraversalHelper(OutNodesTraversed, OutNodesInTraversal, (UNiagaraNode * )VisitedNode, bEvaluateStaticSwitches);
 					}
 
 					UNiagaraNode* Node = Cast<UNiagaraNode>(TracedPin->GetOwningNode());
-					if (OutNodesTraversed.Contains(Node))
+					if (OutNodesInTraversal.Contains(Node))
 					{
 						continue;
 					}
-					BuildTraversalHelper(OutNodesTraversed, Node, bEvaluateStaticSwitches);
+					BuildTraversalHelper(OutNodesTraversed, OutNodesInTraversal, Node, bEvaluateStaticSwitches);
 				}
 			}
 		}
@@ -2114,7 +2116,7 @@ void BuildTraversalHelper(TArray<class UNiagaraNode*>& OutNodesTraversed, UNiaga
 			// The selector pin is never traversed directly below by the TracedPin route, so we explicitly visit it here.
 			UEdGraphPin* Pin = StaticSwitch->GetSelectorPin();
 			if (Pin)
-				VisitPin(Pin, OutNodesTraversed, bEvaluateStaticSwitches);
+				VisitPin(Pin, OutNodesTraversed, OutNodesInTraversal, bEvaluateStaticSwitches);
 		}
 		else if (StaticSwitch)
 		{
@@ -2124,10 +2126,22 @@ void BuildTraversalHelper(TArray<class UNiagaraNode*>& OutNodesTraversed, UNiaga
 
 	for (UEdGraphPin* Pin : CurrentNode->GetAllPins())
 	{
-		VisitPin(Pin, OutNodesTraversed, bEvaluateStaticSwitches);
+		VisitPin(Pin, OutNodesTraversed, OutNodesInTraversal, bEvaluateStaticSwitches);
 	}
 
 	OutNodesTraversed.Add(CurrentNode);
+	OutNodesInTraversal.Add(CurrentNode);
+}
+
+void BuildTraversalHelper(TArray<class UNiagaraNode*>& OutNodesTraversed, UNiagaraNode* CurrentNode, bool bEvaluateStaticSwitches)
+{
+	TSet<const UNiagaraNode*> NodesInTraversal;
+	NodesInTraversal.Reserve(OutNodesTraversed.Num());
+	for (const UNiagaraNode* Node : OutNodesTraversed)
+	{
+		NodesInTraversal.Add(Node);
+	}
+	BuildTraversalHelper(OutNodesTraversed, NodesInTraversal, CurrentNode, bEvaluateStaticSwitches);
 }
 
 void UNiagaraGraph::BuildTraversal(TArray<class UNiagaraNode*>& OutNodesTraversed, ENiagaraScriptUsage TargetUsage, FGuid TargetUsageId, bool bEvaluateStaticSwitches) const
