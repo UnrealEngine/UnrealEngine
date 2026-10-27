@@ -431,7 +431,8 @@ TArray<FNetRefHandle> FindNetRefHandlesFromArg(UReplicationSystem* RepSystem, co
 //-----------------------------------------------
 FAutoConsoleCommand ObjectBridgePrintDynamicFilterConfig(
 	TEXT("Net.Iris.PrintDynamicFilterClassConfig"), 
-	TEXT("Prints the dynamic filter configured to be assigned to specific classes."), 
+	TEXT("Prints the dynamic filter configured per class and the filters assigned so far to LogIrisFilterConfig.")
+	TEXT(" OptionalParams: RepSystemId=X IssueDetection SkipBPIssueDetection SkipActorChildIssueDetection"),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray< FString >& Args)
 {
 	using namespace UE::Net::Private::ObjectBridgeDebugging;
@@ -568,7 +569,8 @@ void UObjectReplicationBridge::PrintDynamicFilterClassConfig(uint32 ArgTraits)
 				const FString& ClassName = FilterConfig.ClassName.ToString();
 
 				constexpr UObject* ClassOuter = nullptr;
-				UClass* Class = Cast<UClass>(StaticFindObject(UClass::StaticClass(), ClassOuter, ToCStr(ClassName), EFindObjectFlags::ExactClass));
+				// Filter configs can name Blueprint classes, which are UBlueprintGeneratedClass rather than exactly UClass, so don't use ExactClass.
+				UClass* Class = Cast<UClass>(StaticFindObject(UClass::StaticClass(), ClassOuter, ToCStr(ClassName), EFindObjectFlags::None));
 				if (Class)
 				{
 					ClassesWithConfig.Add(Class);
@@ -678,14 +680,15 @@ void UObjectReplicationBridge::PrintDynamicFilterClassConfig(uint32 ArgTraits)
 				}
 			}
 		}
-		UE_LOGF(LogIrisFilterConfig, Display, "### End Dynamic Filter Class Config Issue Dection ###");
+		UE_LOGF(LogIrisFilterConfig, Display, "### End Dynamic Filter Class Config Issue Detection ###");
 	}
 }
 
 //-----------------------------------------------
 FAutoConsoleCommand ObjectBridgePrintReplicatedObjects(
 	TEXT("Net.Iris.PrintReplicatedObjects"), 
-	TEXT("Prints the list of replicated objects registered for replication in Iris"), 
+	TEXT("Prints all objects registered for replication, regardless of filtering or relevancy. Takes no FindBy* params; see Net.Iris.PrintNetInfoOfObject.")
+	TEXT(" OptionalParams: RepSystemId=X WithSubObjects (adds each root object's subobjects) SortByClass|SortByNetRefHandle"),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray< FString >& Args)
 {
 	using namespace UE::Net::Private::ObjectBridgeDebugging;
@@ -743,7 +746,8 @@ void UObjectReplicationBridge::PrintReplicatedObjects(uint32 ArgTraits) const
 //-----------------------------------------------
 FAutoConsoleCommand ObjectBridgePrintRelevantObjects(
 	TEXT("Net.Iris.PrintRelevantObjects"), 
-	TEXT("Prints the list of netobjects currently relevant to any connection"), 
+	TEXT("Prints the objects relevant to at least one connection.")
+	TEXT(" OptionalParams: RepSystemId=X WithSubObjects (adds each root object's subobjects) SortByClass|SortByNetRefHandle"),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray< FString >& Args)
 {
 	using namespace UE::Net::Private::ObjectBridgeDebugging;
@@ -789,7 +793,8 @@ void UObjectReplicationBridge::PrintRelevantObjects(uint32 ArgTraits) const
 //-----------------------------------------------
 FAutoConsoleCommand ObjectBridgePrintAlwaysRelevantObjects(
 	TEXT("Net.Iris.PrintAlwaysRelevantObjects"),
-	TEXT("Prints the list of netobjects always relevant to every connection"),
+	TEXT("Prints the objects that bypass filtering: those with no owner filter, dynamic filter or filter group, plus those assigned an AlwaysRelevantNetObjectFilter.")
+	TEXT(" OptionalParams: RepSystemId=X WithSubObjects (adds each root object's subobjects) SortByClass|SortByNetRefHandle"),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray< FString >& Args)
 {
 	using namespace UE::Net::Private::ObjectBridgeDebugging;
@@ -857,8 +862,8 @@ void UObjectReplicationBridge::PrintAlwaysRelevantObjects(uint32 ArgTraits) cons
 //-----------------------------------------------
 FAutoConsoleCommand ObjectBridgePrintRelevantObjectsToConnection(
 TEXT("Net.Iris.PrintRelevantObjectsToConnection"),
-TEXT("Prints the list of replicated objects relevant to a specific connection.")
-TEXT(" OptionalParams: WithFilter"),
+TEXT("Prints the objects relevant to each connection, and the connection's view positions.")
+TEXT(" OptionalParams: RepSystemId=X ConnectionId=<id list> (default: all) WithFilter (adds each object's filter status) WithSubObjects (adds each root object's subobjects) SortByClass|SortByNetRefHandle"),
 FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray< FString >& Args)
 {
 	using namespace UE::Net;
@@ -963,7 +968,8 @@ void UObjectReplicationBridge::PrintRelevantObjectsForConnections(const TArray<F
 //-----------------------------------------------
 FAutoConsoleCommand ObjectBridgePrintNetCullDistances(
 TEXT("Net.Iris.PrintNetCullDistances"),
-TEXT("Prints the list of replicated objects and their current netculldistance. Add -NumClasses=X to limit the printing to the X classes with the largest net cull distances."),
+TEXT("Prints net cull distances per class, largest first. Only objects in the Spatial dynamic filter use net culling.")
+TEXT(" OptionalParams: RepSystemId=X NumClasses=X (only the X largest) SortByClass"),
 FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray< FString >& Args)
 {
 	using namespace UE::Net;
@@ -1471,16 +1477,9 @@ void UObjectReplicationBridge::PrintPushBasedStatuses() const
 //-----------------------------------------------
 FAutoConsoleCommand ObjectBridgePrintNetInfoOfObject(
 	TEXT("Net.Iris.PrintNetInfoOfObject"),
-	TEXT("Prints all relevant information about replicated objects and their relevancy status for clients in the session."),
-/**
- * Search params
- * FindByName=<object name> : Wildcard match for replicated UObject name.
- * FindByClass=<class name> : Wildcard match the class names (with inheritance).
- * FindById=<id list> : Find the objects via their NetRefHandle Id. ex: '(Id=2010):(RepSystemId=0)' would be 'FindById=2010'
- * 
- * Connection params
- * ConnectionId=<id list> : Filter relevancy status of specific connections
- */
+	TEXT("Prints replication state, filter status and per-connection relevancy for objects matching a search param; prints nothing without one.")
+	TEXT(" SearchParams: FindByName=<name substring> FindByClass=<class path substring, includes super classes> FindById=<NetRefHandle ids, e.g. 2010>")
+	TEXT(" OptionalParams: RepSystemId=X ConnectionId=<ids> (default: all)"),
 FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray< FString >& Args)
 {
 	using namespace UE::Net;
