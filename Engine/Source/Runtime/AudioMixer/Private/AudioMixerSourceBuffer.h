@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AudioDeviceHandle.h"
 #include "AudioMixerBuffer.h"
 #include "AudioMixerSourceManager.h"
 #include "Sound/SoundWave.h"
@@ -61,6 +62,7 @@ namespace Audio
 		bool bIsSeeking = false;
 		bool bForceSyncDecode = false;
 		bool bIsPreviewSound = false;
+		EDeviceRenderMode RenderMode = EDeviceRenderMode::Realtime;
 	};
 
 	/** Class which handles decoding audio for a particular source buffer. */

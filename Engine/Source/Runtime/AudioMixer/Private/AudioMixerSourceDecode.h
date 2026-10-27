@@ -8,6 +8,7 @@
 #include "AudioMixerBuffer.h"
 #include "AudioTrace.h"
 
+class FAudioDevice;
 class USoundWave;
 
 namespace Audio
@@ -73,9 +74,14 @@ namespace Audio
 		// The sound wave object which contains the encoded file
 		USoundWave* SoundWave;
 
+		// Force this header parse to occur synchronously,
+		// regardless of the value of au.ForceSyncAudioDecodes.
+		bool bForceSyncDecode;
+
 		FHeaderParseAudioTaskData()
 			: MixerBuffer(nullptr)
 			, SoundWave(nullptr)
+			, bForceSyncDecode(false)
 		{}
 	};
 
@@ -136,6 +142,10 @@ namespace Audio
 
 	// Creates a task to decode a chunk of audio
 	IAudioTask* CreateAudioTask(Audio::FDeviceId InDeviceId, const FDecodeAudioTaskData& InJobData);
+
+	// Whether sources on this device parse headers and decode synchronously, so that a sound wave starts on the
+	// block it was played in. True for Deterministic devices unless au.Deterministic.SyncDecode is 0.
+	bool ShouldForceSyncDecode(const FAudioDevice& InAudioDevice);
 
 #if ENABLE_AUDIO_DEBUG
 	struct FScopeDecodeTimer

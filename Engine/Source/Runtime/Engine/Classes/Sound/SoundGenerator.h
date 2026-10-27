@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AudioDeviceHandle.h"
 #include "AudioDeviceManager.h"
 #include "CoreMinimal.h"
 #include "Containers/MpscQueue.h"
@@ -27,6 +28,9 @@ struct FSoundGeneratorInitParams
 	bool bIsPreviewSound = false;
 	FString GraphName;
 	float StartTime = 0.0f;
+	// How the owning device renders. On a Deterministic device, a generator should produce audio
+	// from the block it starts in, even if that means doing its setup synchronously.
+	Audio::EDeviceRenderMode RenderMode = Audio::EDeviceRenderMode::Realtime;
 };
 
 class ISoundGenerator

@@ -138,6 +138,7 @@ namespace Audio
 			InitParams.InstanceID = InArgs.InstanceID;
 			InitParams.bIsPreviewSound = InArgs.bIsPreviewSound;
 			InitParams.StartTime = InArgs.StartTime;
+			InitParams.RenderMode = InArgs.RenderMode;
 
 			SoundGenerator = InArgs.SoundWave->CreateSoundGenerator(InitParams, MoveTemp(InDefaultParams));
 

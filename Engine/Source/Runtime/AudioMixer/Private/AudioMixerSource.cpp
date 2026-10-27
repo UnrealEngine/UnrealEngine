@@ -8,6 +8,7 @@
 #include "ActiveSound.h"
 #include "AudioMixerSourceBuffer.h"
 #include "AudioMixerDevice.h"
+#include "AudioMixerSourceDecode.h"
 #include "AudioMixerSourceVoice.h"
 #include "AudioMixerTrace.h"
 #include "ContentStreaming.h"
@@ -1028,6 +1029,8 @@ namespace Audio
 		BufferInitArgs.bIsSeeking = bIsSeeking;
 		BufferInitArgs.bIsPreviewSound = bActiveSoundIsPreviewSound;
 		BufferInitArgs.StartTime = InWaveInstance->StartTime;
+		BufferInitArgs.bForceSyncDecode = ShouldForceSyncDecode(*AudioDevice);
+		BufferInitArgs.RenderMode = AudioDevice->GetRenderMode();
 
 		MixerSourceBuffer = FMixerSourceBuffer::Create(BufferInitArgs, MoveTemp(DefaultParameters));
 		
@@ -1103,8 +1106,9 @@ namespace Audio
 							ICompressedAudioInfo* Decoder = MixerBuffer->GetDecompressionState(false);
 							MixerSourceBuffer->ReadMoreRealtimeData(Decoder, 0, EBufferReadMode::Asynchronous);
 
-							// not ready
-							return false;
+							// A synchronous decode has already finished. Waiting for the next update to notice would
+							// start the sound a block late.
+							return ShouldForceSyncDecode(*AudioDevice) && MixerSourceBuffer->IsAsyncTaskInProgress() && MixerSourceBuffer->IsAsyncTaskDone();
 						}
 					}
 				}
