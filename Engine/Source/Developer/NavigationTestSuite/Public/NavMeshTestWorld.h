@@ -1,0 +1,76 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Misc/AutomationTest.h"
+
+#if WITH_AUTOMATION_TESTS && WITH_RECAST && WITH_EDITOR
+
+#include "NavigationSystem.h"
+#include "NavMesh/RecastNavMesh.h"
+
+namespace UE::Navigation::NavMeshTestUtils
+{
+
+// Creates a blank editor world with floor geometry, obstacles, and a built navmesh.
+// Config changes are reverted when the struct goes out of scope.
+// FloorHalfExtent sizes the default floor and bounds volume, and Setup probes for a walkable point at the origin, just above FloorHalfExtent.Z.
+struct FNavMeshTestEnvironment
+{
+	// Owned by the editor: Setup's CreateNewMap makes World the current editor map, which the editor's world context
+	// references, and NavSys and NavMesh live in it. Valid from a successful Setup until the next map load; the
+	// destructor restores config only.
+	UWorld* World = nullptr;
+	UNavigationSystemV1* NavSys = nullptr;
+	ARecastNavMesh* NavMesh = nullptr;
+	FVector NavMeshOrigin = FVector::ZeroVector;
+	FVector FloorHalfExtent = FVector(2000.f, 2000.f, 10.f);
+
+	/** Optional callback that Setup runs after the geometry hooks and before it builds the navmesh; return false to fail Setup. */
+	TFunction<bool(FNavMeshTestEnvironment&, FAutomationTestBase&)> OnPreBuild;
+
+	NAVIGATIONTESTSUITE_API virtual ~FNavMeshTestEnvironment();
+
+	NAVIGATIONTESTSUITE_API bool Setup(FAutomationTestBase& Test);
+	NAVIGATIONTESTSUITE_API bool IsPointOnNavMesh(const FVector& Point) const;
+
+	/** Advances the frame counter and ticks NavSys once; deferred nav data registration and pending bounds updates run on that tick. */
+	NAVIGATIONTESTSUITE_API void TickNavigationSystem();
+
+	/** Puts NavSys in invoker mode after the full build, the way UNavigationSystemV1 applies it to a registered navmesh,
+	 *  so tiles exist to activate. */
+	NAVIGATIONTESTSUITE_API void EnableInvokerMode();
+
+	/** Ticks NavSys once after moving world time past ActiveTilesUpdateInterval, so UpdateInvokers passes its interval gate. */
+	NAVIGATIONTESTSUITE_API void TickPastActiveTilesUpdateInterval();
+
+protected:
+	NAVIGATIONTESTSUITE_API void SaveAndSetConfig(const FString& Section, const FString& Key, const FString& NewValue);
+
+	// Setup calls the hooks in this order with World and NavSys valid and NavMesh still null, and stops at the first one that returns false.
+	// An override replaces the default geometry and reports its own failure with Test.AddError before returning false.
+
+	/** Spawns the generation volume: a box of twice FloorHalfExtent in X and Y, 400 tall, at the origin. */
+	NAVIGATIONTESTSUITE_API virtual bool SpawnNavMeshBounds(FAutomationTestBase& Test);
+	/** Spawns a flat floor of FloorHalfExtent at the origin. */
+	NAVIGATIONTESTSUITE_API virtual bool SpawnFloor(FAutomationTestBase& Test);
+	/** Spawns five boxes and five capsules at fixed positions near the origin; FloorHalfExtent does not move or scale them. */
+	NAVIGATIONTESTSUITE_API virtual bool SpawnObstacles(FAutomationTestBase& Test);
+
+private:
+	struct FSavedConfigEntry
+	{
+		FString Section;
+		FString Key;
+		FString OldValue;
+		bool bExisted;
+	};
+
+	bool SpawnTestGeometry(FAutomationTestBase& Test);
+
+	TArray<FSavedConfigEntry> SavedConfigValues;
+};
+
+} // namespace UE::Navigation::NavMeshTestUtils
+
+#endif // WITH_AUTOMATION_TESTS && WITH_RECAST && WITH_EDITOR

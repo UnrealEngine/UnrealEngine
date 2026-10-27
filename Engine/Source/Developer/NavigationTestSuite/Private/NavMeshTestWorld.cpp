@@ -46,12 +46,17 @@ void FNavMeshTestEnvironment::SaveAndSetConfig(const FString& Section, const FSt
 
 bool FNavMeshTestEnvironment::SpawnTestGeometry(FAutomationTestBase& Test)
 {
+	return SpawnNavMeshBounds(Test) && SpawnFloor(Test) && SpawnObstacles(Test);
+}
+
+bool FNavMeshTestEnvironment::SpawnNavMeshBounds(FAutomationTestBase& Test)
+{
 	// NavMeshBoundsVolume defines the generation area.
 	UCubeBuilder* CubeBuilder = NewObject<UCubeBuilder>();
 	CubeBuilder->X = static_cast<float>(FloorHalfExtent.X) * 2.f;
 	CubeBuilder->Y = static_cast<float>(FloorHalfExtent.Y) * 2.f;
 	CubeBuilder->Z = 400.f;
-	
+
 	ANavMeshBoundsVolume* BoundsVolume = World->SpawnActor<ANavMeshBoundsVolume>();
 	if (!BoundsVolume)
 	{
@@ -59,7 +64,11 @@ bool FNavMeshTestEnvironment::SpawnTestGeometry(FAutomationTestBase& Test)
 		return false;
 	}
 	UActorFactory::CreateBrushForVolumeActor(BoundsVolume, CubeBuilder);
+	return true;
+}
 
+bool FNavMeshTestEnvironment::SpawnFloor(FAutomationTestBase& Test)
+{
 	// Flat floor.
 	AActor* FloorActor = World->SpawnActor<AActor>();
 	if (!FloorActor)
@@ -67,7 +76,7 @@ bool FNavMeshTestEnvironment::SpawnTestGeometry(FAutomationTestBase& Test)
 		Test.AddError(TEXT("Failed to spawn floor actor"));
 		return false;
 	}
-	
+
 	UBoxComponent* Floor = NewObject<UBoxComponent>(FloorActor, TEXT("FloorBox"));
 	Floor->SetBoxExtent(FloorHalfExtent);
 	Floor->SetWorldLocation(FVector::ZeroVector);
@@ -75,7 +84,11 @@ bool FNavMeshTestEnvironment::SpawnTestGeometry(FAutomationTestBase& Test)
 	Floor->SetMobility(EComponentMobility::Static);
 	FloorActor->SetRootComponent(Floor);
 	Floor->RegisterComponent();
+	return true;
+}
 
+bool FNavMeshTestEnvironment::SpawnObstacles(FAutomationTestBase& Test)
+{
 	// Box obstacles.
 	struct FObstacleDefinition
 	{
@@ -83,7 +96,7 @@ bool FNavMeshTestEnvironment::SpawnTestGeometry(FAutomationTestBase& Test)
 		FRotator Rotation;
 		FVector HalfExtent;
 	};
-	
+
 	const FObstacleDefinition Obstacles[] =
 	{
 		{ FVector( 800.f,  800.f, 80.f), FRotator(0.f, 25.f, 0.f), FVector(200.f, 200.f, 80.f) },
@@ -92,20 +105,23 @@ bool FNavMeshTestEnvironment::SpawnTestGeometry(FAutomationTestBase& Test)
 		{ FVector(-700.f, -600.f, 80.f), FRotator(0.f, 15.f, 0.f), FVector(220.f, 180.f, 80.f) },
 		{ FVector(1200.f,  400.f, 80.f), FRotator(0.f, 40.f, 0.f), FVector(300.f, 120.f, 80.f) },
 	};
-	
+
 	for (const FObstacleDefinition& Definition : Obstacles)
 	{
 		AActor* Actor = World->SpawnActor<AActor>();
-		if (Actor)
+		if (!Actor)
 		{
-			UBoxComponent* Box = NewObject<UBoxComponent>(Actor, NAME_None);
-			Box->SetBoxExtent(Definition.HalfExtent);
-			Box->SetWorldLocationAndRotation(Definition.Location, Definition.Rotation);
-			Box->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
-			Box->SetMobility(EComponentMobility::Static);
-			Actor->SetRootComponent(Box);
-			Box->RegisterComponent();
+			Test.AddError(TEXT("Failed to spawn box obstacle actor"));
+			return false;
 		}
+
+		UBoxComponent* Box = NewObject<UBoxComponent>(Actor, NAME_None);
+		Box->SetBoxExtent(Definition.HalfExtent);
+		Box->SetWorldLocationAndRotation(Definition.Location, Definition.Rotation);
+		Box->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+		Box->SetMobility(EComponentMobility::Static);
+		Actor->SetRootComponent(Box);
+		Box->RegisterComponent();
 	}
 
 	// Capsule obstacles.
@@ -115,7 +131,7 @@ bool FNavMeshTestEnvironment::SpawnTestGeometry(FAutomationTestBase& Test)
 		float Radius;
 		float HalfHeight;
 	};
-	
+
 	const FCylinderDefinition Cylinders[] =
 	{
 		{ FVector( 400.f,  600.f, 100.f), 120.f, 100.f },
@@ -124,20 +140,23 @@ bool FNavMeshTestEnvironment::SpawnTestGeometry(FAutomationTestBase& Test)
 		{ FVector(-1200.f, 300.f,  80.f), 100.f,  80.f },
 		{ FVector( 300.f,-1300.f, 120.f), 150.f, 120.f },
 	};
-	
+
 	for (const FCylinderDefinition& Definition : Cylinders)
 	{
 		AActor* Actor = World->SpawnActor<AActor>();
-		if (Actor)
+		if (!Actor)
 		{
-			UCapsuleComponent* Cap = NewObject<UCapsuleComponent>(Actor, NAME_None);
-			Cap->SetCapsuleSize(Definition.Radius, Definition.HalfHeight);
-			Cap->SetWorldLocation(Definition.Location);
-			Cap->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
-			Cap->SetMobility(EComponentMobility::Static);
-			Actor->SetRootComponent(Cap);
-			Cap->RegisterComponent();
+			Test.AddError(TEXT("Failed to spawn capsule obstacle actor"));
+			return false;
 		}
+
+		UCapsuleComponent* Cap = NewObject<UCapsuleComponent>(Actor, NAME_None);
+		Cap->SetCapsuleSize(Definition.Radius, Definition.HalfHeight);
+		Cap->SetWorldLocation(Definition.Location);
+		Cap->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+		Cap->SetMobility(EComponentMobility::Static);
+		Actor->SetRootComponent(Cap);
+		Cap->RegisterComponent();
 	}
 
 	return true;
