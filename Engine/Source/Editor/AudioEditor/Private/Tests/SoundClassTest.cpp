@@ -5,9 +5,11 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AssetToolsModule.h"
+#include "Editor.h"
 #include "Factories/SoundClassFactory.h"
 #include "Misc/Guid.h"
 #include "ObjectTools.h"
+#include "ScopedTransaction.h"
 #include "Sound/SoundClass.h"
 #include "UObject/UnrealType.h"
 
@@ -36,6 +38,16 @@ BEGIN_DEFINE_SPEC(
 		Parent->ChildClasses = NewChildClasses;
 		FPropertyChangedEvent ChangedEvent(ChildClassesProperty);
 		static_cast<UObject*>(Parent)->PostEditChangeProperty(ChangedEvent);
+	}
+
+	// Python writes the property directly, with no Modify() of its own.
+	void SetParentClassAsScriptWould(USoundClass* Child, USoundClass* NewParent)
+	{
+		FProperty* ParentClassProperty = FindFProperty<FProperty>(USoundClass::StaticClass(), GET_MEMBER_NAME_CHECKED(USoundClass, ParentClass));
+		static_cast<UObject*>(Child)->PreEditChange(ParentClassProperty);
+		Child->ParentClass = NewParent;
+		FPropertyChangedEvent ChangedEvent(ParentClassProperty);
+		static_cast<UObject*>(Child)->PostEditChangeProperty(ChangedEvent);
 	}
 
 END_DEFINE_SPEC(FSoundClassSpec)
@@ -99,6 +111,39 @@ void FSoundClassSpec::Define()
 			TestEqual(TEXT("Parent's child count"), Parent->ChildClasses.Num(), 0);
 			TestNull(TEXT("Unrelated's parent"), Unrelated->ParentClass.Get());
 			TestNull(TEXT("Grandparent's parent"), Grandparent->ParentClass.Get());
+		});
+	});
+
+	Describe(TEXT("Undo"), [this]()
+	{
+		It(TEXT("reverts both sides of a scripted parent change"), [this]()
+		{
+			USoundClass* Child = NewSoundClass();
+			USoundClass* Parent = NewSoundClass();
+			{
+				const FScopedTransaction Transaction(NSLOCTEXT("SoundClassSpec", "SetParent", "Set Parent"));
+				SetParentClassAsScriptWould(Child, Parent);
+			}
+			TestTrue(TEXT("Parent lists the child"), Parent->ChildClasses.Contains(Child));
+
+			TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+			TestNull(TEXT("Child's parent after undo"), Child->ParentClass.Get());
+			TestFalse(TEXT("Parent lists the child after undo"), Parent->ChildClasses.Contains(Child));
+		});
+
+		It(TEXT("reverts both sides of a scripted child list change"), [this]()
+		{
+			USoundClass* Child = NewSoundClass();
+			USoundClass* Parent = NewSoundClass();
+			{
+				const FScopedTransaction Transaction(NSLOCTEXT("SoundClassSpec", "SetChildren", "Set Children"));
+				SetChildClassesAsScriptWould(Parent, { Child });
+			}
+			TestEqual(TEXT("Child's parent"), Child->ParentClass.Get(), Parent);
+
+			TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+			TestNull(TEXT("Child's parent after undo"), Child->ParentClass.Get());
+			TestFalse(TEXT("Parent lists the child after undo"), Parent->ChildClasses.Contains(Child));
 		});
 	});
 }
