@@ -1054,6 +1054,192 @@ namespace FEntityTest
 
 				FEntityAutomationAccess::Shutdown(RootEntity, World);
 			});
+
+			It("ReAddWhileQueuedAddIsBeingProcessed", [this]()
+			{
+				// While the parent processes its pending operations, a queued RemoveEntity runs EndSimulation on the
+				// removed child, whose callback re-adds an entity that is still waiting in the same queue for its AddEntity.
+				// The re-add must be skipped instead of initializing the already simulating entity a second time.
+				FEntityAutomationAccess::NotifyInitialize(Entity, World);
+				FEntityAutomationAccess::NotifyAddedToScene(Entity, World);
+
+				Child = FEntityAutomationAccess::CreateEntity(Entity);
+				ENTITY_TEST_NOT_NULL(TEXT("Expecting the child entity to be created"), Child);
+
+				Child2 = NewObject<verse::entity>(World);
+				ENTITY_TEST_NOT_NULL(TEXT("Expecting the second child entity to be created"), Child2);
+
+				int32 InitializeCount = 0;
+				verse::lambda_test_component* AddedComponent = FEntityAutomationAccess::CreateComponent<verse::lambda_test_component>(Child2);
+				check(AddedComponent);
+				AddedComponent->OnInitializedFunc = [&InitializeCount]()
+				{
+					++InitializeCount;
+				};
+
+				verse::lambda_test_component* RemovedComponent = FEntityAutomationAccess::CreateComponent<verse::lambda_test_component>(Child);
+				check(RemovedComponent);
+				RemovedComponent->OnEndSimulationFunc = [this]()
+				{
+					Entity->AddEntitiesNative({ Child2 });
+				};
+
+				CompLambda = FEntityAutomationAccess::CreateComponent<verse::lambda_test_component>(Entity);
+				check(CompLambda);
+				CompLambda->OnBeginSimulationFunc = [this]()
+				{
+					Child->RemoveFromParentNative();
+					Entity->AddEntitiesNative({ Child2 });
+				};
+
+				FEntityAutomationAccess::NotifyBeginSimulation(Entity);
+
+				AddedComponent->OnInitializedFunc = nullptr;
+				RemovedComponent->OnEndSimulationFunc = nullptr;
+				CompLambda->OnBeginSimulationFunc = nullptr;
+
+				ENTITY_TEST_NULL(TEXT("Expecting the removed child entity to not have a parent"), Child->GetParentNative());
+				ENTITY_TEST_EQUAL(TEXT("Expecting the added entity to be parented to the entity"), Child2->GetParentNative(), Entity);
+				ENTITY_TEST_TRUE(TEXT("Expecting the added entity to be simulating"), FEntityAutomationAccess::GetNotificationState(Child2) == EEntityNotificationState::BeganSimulation);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the added entity to be owned once"), Entity->GetEntities().FilterByPredicate([this](const TNonNullPtr<verse::entity>& Owned) { return Owned == Child2; }).Num(), 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the added entity to be initialized once"), InitializeCount, 1);
+			});
+
+			It("MoveToBusyParentFromOwnBeginSimulation", [this]()
+			{
+				// Mirrors ALevelEntity::AddEntitiesToScene: a simulation entity adds a hierarchy whose child moves itself to the
+				// simulation entity from OnBeginSimulation. The move is deferred until the old parent's begin simulation completes,
+				// and the deferred add runs while the simulation entity is still busy, so the add is queued and the child begins
+				// simulating again, re-entering the same move. That second add must be skipped as already pending.
+				FEntityAutomationAccess::NotifyInitialize(Entity, World);
+				FEntityAutomationAccess::NotifyAddedToScene(Entity, World);
+				FEntityAutomationAccess::NotifyBeginSimulation(Entity);
+
+				Child = NewObject<verse::entity>(World);
+				ENTITY_TEST_NOT_NULL(TEXT("Expecting the old parent entity to be created"), Child);
+
+				SubChild = FEntityAutomationAccess::CreateEntity(Child);
+				ENTITY_TEST_NOT_NULL(TEXT("Expecting the moved entity to be created"), SubChild);
+
+				int32 BeginSimulationCount = 0;
+				CompLambda = FEntityAutomationAccess::CreateComponent<verse::lambda_test_component>(SubChild);
+				check(CompLambda);
+				CompLambda->OnBeginSimulationFunc = [this, &BeginSimulationCount]()
+				{
+					++BeginSimulationCount;
+					Entity->AddEntitiesNative({ SubChild });
+				};
+
+				Entity->AddEntitiesNative({ Child });
+				CompLambda->OnBeginSimulationFunc = nullptr;
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting the old parent entity to be parented to the entity"), Child->GetParentNative(), Entity);
+				ENTITY_TEST_FALSE(TEXT("Expecting the moved entity to no longer be owned by the old parent"), Child->GetEntities().Contains(SubChild));
+				ENTITY_TEST_EQUAL(TEXT("Expecting the moved entity to be parented to the entity"), SubChild->GetParentNative(), Entity);
+				ENTITY_TEST_TRUE(TEXT("Expecting the moved entity to be simulating"), FEntityAutomationAccess::GetNotificationState(SubChild) == EEntityNotificationState::BeganSimulation);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the moved entity to be owned once"), Entity->GetEntities().FilterByPredicate([this](const TNonNullPtr<verse::entity>& Owned) { return Owned == SubChild; }).Num(), 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the moved entity to begin simulating once under each parent"), BeginSimulationCount, 2);
+			});
+
+			It("ReAddAfterQueuedAddAndRemoveWereProcessed", [this]()
+			{
+				// The parent queues an AddEntity and a RemoveEntity for the same entity, followed by a RemoveEntity of another child
+				// whose EndSimulation callback re-adds the first entity. By then the queued AddEntity has already been processed,
+				// so it must not be treated as pending, otherwise the re-add is skipped as already owned and hits the parent checkf.
+				FEntityAutomationAccess::NotifyInitialize(Entity, World);
+				FEntityAutomationAccess::NotifyAddedToScene(Entity, World);
+
+				Child = FEntityAutomationAccess::CreateEntity(Entity);
+				ENTITY_TEST_NOT_NULL(TEXT("Expecting the child entity to be created"), Child);
+
+				Child2 = NewObject<verse::entity>(World);
+				ENTITY_TEST_NOT_NULL(TEXT("Expecting the second child entity to be created"), Child2);
+
+				int32 BeginSimulationCount = 0;
+				verse::lambda_test_component* ReAddedComponent = FEntityAutomationAccess::CreateComponent<verse::lambda_test_component>(Child2);
+				check(ReAddedComponent);
+				ReAddedComponent->OnBeginSimulationFunc = [&BeginSimulationCount]()
+				{
+					++BeginSimulationCount;
+				};
+
+				verse::lambda_test_component* RemovedComponent = FEntityAutomationAccess::CreateComponent<verse::lambda_test_component>(Child);
+				check(RemovedComponent);
+				RemovedComponent->OnEndSimulationFunc = [this]()
+				{
+					Entity->AddEntitiesNative({ Child2 });
+				};
+
+				CompLambda = FEntityAutomationAccess::CreateComponent<verse::lambda_test_component>(Entity);
+				check(CompLambda);
+				CompLambda->OnBeginSimulationFunc = [this]()
+				{
+					Entity->AddEntitiesNative({ Child2 });
+					Child2->RemoveFromParentNative();
+					Child->RemoveFromParentNative();
+				};
+
+				FEntityAutomationAccess::NotifyBeginSimulation(Entity);
+
+				ReAddedComponent->OnBeginSimulationFunc = nullptr;
+				RemovedComponent->OnEndSimulationFunc = nullptr;
+				CompLambda->OnBeginSimulationFunc = nullptr;
+
+				ENTITY_TEST_NULL(TEXT("Expecting the removed child entity to not have a parent"), Child->GetParentNative());
+				ENTITY_TEST_EQUAL(TEXT("Expecting the re-added entity to be parented to the entity"), Child2->GetParentNative(), Entity);
+				ENTITY_TEST_TRUE(TEXT("Expecting the re-added entity to be simulating"), FEntityAutomationAccess::GetNotificationState(Child2) == EEntityNotificationState::BeganSimulation);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the re-added entity to be owned once"), Entity->GetEntities().FilterByPredicate([this](const TNonNullPtr<verse::entity>& Owned) { return Owned == Child2; }).Num(), 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the re-added entity to begin simulating once per add"), BeginSimulationCount, 2);
+			});
+
+			It("FlushAllSkipsOperationsProcessedByEntityScope", [this]()
+			{
+				// The parent's own flush runs a queued lambda and a queued RemoveEntity. The removed child's EndSimulation callback
+				// queues another lambda on the parent while the remove scope is still open, so the parent's list outlives its own flush
+				// and is finished by the flush of all remaining operations. That flush must resume after the already processed operations.
+				FEntityAutomationAccess::NotifyInitialize(Entity, World);
+				FEntityAutomationAccess::NotifyAddedToScene(Entity, World);
+
+				Child = FEntityAutomationAccess::CreateEntity(Entity);
+				ENTITY_TEST_NOT_NULL(TEXT("Expecting the child entity to be created"), Child);
+
+				int32 QueuedLambdaRunCount = 0;
+				int32 LateLambdaRunCount = 0;
+				bool bLateLambdaRanImmediately = true;
+
+				verse::lambda_test_component* RemovedComponent = FEntityAutomationAccess::CreateComponent<verse::lambda_test_component>(Child);
+				check(RemovedComponent);
+				RemovedComponent->OnEndSimulationFunc = [this, &LateLambdaRunCount, &bLateLambdaRanImmediately]()
+				{
+					Entity->RunOrPendOperation([&LateLambdaRunCount, &bLateLambdaRanImmediately](TNotNull<verse::entity*>, const bool bRanImmediately)
+					{
+						++LateLambdaRunCount;
+						bLateLambdaRanImmediately = bRanImmediately;
+					});
+				};
+
+				CompLambda = FEntityAutomationAccess::CreateComponent<verse::lambda_test_component>(Entity);
+				check(CompLambda);
+				CompLambda->OnBeginSimulationFunc = [this, &QueuedLambdaRunCount]()
+				{
+					Entity->RunOrPendOperation([&QueuedLambdaRunCount](TNotNull<verse::entity*>, const bool)
+					{
+						++QueuedLambdaRunCount;
+					});
+					Child->RemoveFromParentNative();
+				};
+
+				FEntityAutomationAccess::NotifyBeginSimulation(Entity);
+
+				RemovedComponent->OnEndSimulationFunc = nullptr;
+				CompLambda->OnBeginSimulationFunc = nullptr;
+
+				ENTITY_TEST_NULL(TEXT("Expecting the removed child entity to not have a parent"), Child->GetParentNative());
+				ENTITY_TEST_FALSE(TEXT("Expecting the entity to no longer own the removed child"), Entity->GetEntities().Contains(TNonNullPtr<verse::entity>(Child)));
+				ENTITY_TEST_EQUAL(TEXT("Expecting the queued lambda to run once"), QueuedLambdaRunCount, 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the lambda queued during the remove to run once"), LateLambdaRunCount, 1);
+				ENTITY_TEST_FALSE(TEXT("Expecting the lambda queued during the remove to be deferred"), bLateLambdaRanImmediately);
+			});
 		});
 
 		Describe("RemoveEntities", [this]()
@@ -1108,6 +1294,50 @@ namespace FEntityTest
 				Component->OnEndSimulationFunc = nullptr;
 				Component->OnRemovingFromSceneFunc = nullptr;
 				Component->OnUninitializingFunc = nullptr;
+
+				FEntityAutomationAccess::NotifyEndSimulation(Entity);
+				FEntityAutomationAccess::NotifyRemovingFromScene(Entity, World);
+				FEntityAutomationAccess::NotifyUninitialize(Entity, World);
+			});
+
+			It("GetEntitiesFromEndSimulationOfQueuedRemove", [this]()
+			{
+				// A child removed while its parent begins simulating is queued and removed by the parent's flush. Its
+				// EndSimulation callback runs while that RemoveEntity is being processed, so the operation must no longer be
+				// considered pending and the child must still be listed by the parent, matching an immediate removal.
+				FEntityAutomationAccess::NotifyInitialize(Entity, World);
+				FEntityAutomationAccess::NotifyAddedToScene(Entity, World);
+
+				Child = FEntityAutomationAccess::CreateEntity(Entity);
+				ENTITY_TEST_NOT_NULL(TEXT("Expecting the child entity to be created"), Child);
+
+				bool bEndSimulationCalled = false;
+				bool bChildListedDuringEndSimulation = false;
+				verse::lambda_test_component* RemovedComponent = FEntityAutomationAccess::CreateComponent<verse::lambda_test_component>(Child);
+				check(RemovedComponent);
+				RemovedComponent->OnEndSimulationFunc = [this, &bEndSimulationCalled, &bChildListedDuringEndSimulation]()
+				{
+					bEndSimulationCalled = true;
+					bChildListedDuringEndSimulation = Entity->GetEntities().Contains(TNonNullPtr<verse::entity>(Child));
+				};
+
+				CompLambda = FEntityAutomationAccess::CreateComponent<verse::lambda_test_component>(Entity);
+				check(CompLambda);
+				CompLambda->OnBeginSimulationFunc = [this]()
+				{
+					Child->RemoveFromParentNative();
+					ENTITY_TEST_EQUAL(TEXT("Expecting the child to keep its parent until the queued remove is processed"), Child->GetParentNative(), Entity);
+				};
+
+				FEntityAutomationAccess::NotifyBeginSimulation(Entity);
+
+				RemovedComponent->OnEndSimulationFunc = nullptr;
+				CompLambda->OnBeginSimulationFunc = nullptr;
+
+				ENTITY_TEST_TRUE(TEXT("Expecting the removed child to end simulation"), bEndSimulationCalled);
+				ENTITY_TEST_TRUE(TEXT("Expecting the child being removed to be listed by its parent from its own EndSimulation"), bChildListedDuringEndSimulation);
+				ENTITY_TEST_NULL(TEXT("Expecting the removed child entity to not have a parent"), Child->GetParentNative());
+				ENTITY_TEST_FALSE(TEXT("Expecting the entity to no longer list the removed child"), Entity->GetEntities().Contains(TNonNullPtr<verse::entity>(Child)));
 
 				FEntityAutomationAccess::NotifyEndSimulation(Entity);
 				FEntityAutomationAccess::NotifyRemovingFromScene(Entity, World);
@@ -1320,6 +1550,47 @@ namespace FEntityTest
 				Component->OnEndSimulationFunc = nullptr;
 				Component->OnRemovingFromSceneFunc = nullptr;
 				Component->OnUninitializingFunc = nullptr;
+
+				FEntityAutomationAccess::NotifyEndSimulation(Entity);
+				FEntityAutomationAccess::NotifyRemovingFromScene(Entity, World);
+				FEntityAutomationAccess::NotifyUninitialize(Entity, World);
+			});
+
+			It("GetComponentFromEndSimulationOfQueuedRemove", [this]()
+			{
+				// A component removed while the entity begins simulating is queued and removed by the entity's flush. Its
+				// EndSimulation callback runs while that RemoveComponent is being processed, so the operation must no longer be
+				// considered pending and the component must still be found, matching an immediate removal.
+				FEntityAutomationAccess::NotifyInitialize(Entity, World);
+				FEntityAutomationAccess::NotifyAddedToScene(Entity, World);
+
+				bool bEndSimulationCalled = false;
+				verse::component* FoundComponentDuringEndSimulation = nullptr;
+				verse::lambda_test_component_2* RemovedComponent = FEntityAutomationAccess::CreateComponent<verse::lambda_test_component_2>(Entity);
+				check(RemovedComponent);
+				RemovedComponent->OnEndSimulationFunc = [this, &bEndSimulationCalled, &FoundComponentDuringEndSimulation]()
+				{
+					bEndSimulationCalled = true;
+					FoundComponentDuringEndSimulation = Entity->GetComponentByType<verse::lambda_test_component_2>();
+				};
+
+				CompLambda = FEntityAutomationAccess::CreateComponent<verse::lambda_test_component>(Entity);
+				check(CompLambda);
+				CompLambda->OnBeginSimulationFunc = [this, RemovedComponent]()
+				{
+					RemovedComponent->RemoveFromEntity();
+					ENTITY_TEST_TRUE(TEXT("Expecting the component to stay in the entity until the queued remove is processed"), RemovedComponent->IsInEntity());
+				};
+
+				FEntityAutomationAccess::NotifyBeginSimulation(Entity);
+
+				RemovedComponent->OnEndSimulationFunc = nullptr;
+				CompLambda->OnBeginSimulationFunc = nullptr;
+
+				ENTITY_TEST_TRUE(TEXT("Expecting the removed component to end simulation"), bEndSimulationCalled);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the component being removed to be found from its own EndSimulation"), FoundComponentDuringEndSimulation, static_cast<verse::component*>(RemovedComponent));
+				ENTITY_TEST_FALSE(TEXT("Expecting the component to no longer be in the entity"), RemovedComponent->IsInEntity());
+				ENTITY_TEST_NULL(TEXT("Expecting the component to no longer be found on the entity"), Entity->GetComponentByType<verse::lambda_test_component_2>());
 
 				FEntityAutomationAccess::NotifyEndSimulation(Entity);
 				FEntityAutomationAccess::NotifyRemovingFromScene(Entity, World);

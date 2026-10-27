@@ -683,7 +683,7 @@ struct FEntityPendingOperation
 	}
 
 	explicit FEntityPendingOperation(TFunction<void(TNotNull<entity*> Entity)>&& InLambda, const EEntityOperationMode InMode = EEntityOperationMode::Single)
-		: Lambda(MoveTemp(InLambda))
+		: Lambda(MakeUnique<TFunction<void(TNotNull<entity*> Entity)>>(MoveTemp(InLambda)))
 		, Type(EEntityOperationType::Lambda)
 		, Mode(InMode)
 	{
@@ -697,7 +697,7 @@ struct FEntityPendingOperation
 	{
 	}
 
-	FEntityPendingOperation(const FEntityPendingOperation& Other) = default;
+	FEntityPendingOperation(const FEntityPendingOperation& Other) = delete;
 	FEntityPendingOperation& operator=(const FEntityPendingOperation& Other) = delete;
 
 	bool operator ==(const FEntityPendingOperation& Other) const
@@ -705,7 +705,7 @@ struct FEntityPendingOperation
 		return Object == Other.Object && Type == Other.Type;
 	}
 
-	TFunction<void(TNotNull<entity*> Entity)> Lambda;
+	TUniquePtr<TFunction<void(TNotNull<entity*> Entity)>> Lambda;
 	UObject* Object = nullptr;
 	EEntityOperationType Type = EEntityOperationType::Unset;
 	EEntityOperationMode Mode = EEntityOperationMode::Single;
@@ -719,6 +719,10 @@ struct FEntityOperationList
 	TNotNull<entity*> Entity;
 	int8 OpenScopeCount = 0;
 	TArray<FEntityPendingOperation> PendingOperations;
+
+	// Index of the first operation that has not started executing
+	int32 CurrOperationIndex = 0;
+
 	void Queue(FEntityPendingOperation&& Operation)
 	{
 		UE_LOGF(LogEntity, Verbose, "Entity '%ls(0x%p)' --> Queuing '%ls'", *GetNameSafe(Entity), (entity*)Entity, LexToString(Operation.Type));
@@ -787,8 +791,18 @@ bool IsOperationPendingForEntity(const entity* Entity, FEntityPendingOperation&&
 		return false;
 	}
 
-	const FEntityOperationList* ExistingOperations = GEntityOperationLists->GetOperationListForEntity(Entity);
-	return ExistingOperations ? ExistingOperations->PendingOperations.Contains(Operation) : false;
+	if (const FEntityOperationList* ExistingOperations = GEntityOperationLists->GetOperationListForEntity(Entity))
+	{
+		for (int32 OperationIndex = ExistingOperations->CurrOperationIndex; OperationIndex < ExistingOperations->PendingOperations.Num(); ++OperationIndex)
+		{
+			if (ExistingOperations->PendingOperations[OperationIndex] == Operation)
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
 }
 
 /**
@@ -805,8 +819,9 @@ bool ForEachEntityOperation(const entity* Entity, TFunctionRef<bool(const FEntit
 	{
 		if (Operations->Entity == Entity)
 		{
-			for (const FEntityPendingOperation& Operation : Operations->PendingOperations)
+			for (int32 OperationIndex = Operations->CurrOperationIndex; OperationIndex < Operations->PendingOperations.Num(); ++OperationIndex)
 			{
+				const FEntityPendingOperation& Operation = Operations->PendingOperations[OperationIndex];
 				if (!Functor(Operation))
 				{
 					return false;
@@ -833,9 +848,10 @@ bool ForEachEntityOperationReverse(const entity* Entity, VisitorType&& Visitor)
 	{
 		if (Operations->Entity == Entity)
 		{
-			for (auto It = Operations->PendingOperations.rbegin(); It != Operations->PendingOperations.rend(); ++It)
+			for (int32 OperationIndex = Operations->PendingOperations.Num() - 1; OperationIndex >= Operations->CurrOperationIndex; --OperationIndex)
 			{
-				if (!Visitor(*It))
+				const FEntityPendingOperation& PendingOperation = Operations->PendingOperations[OperationIndex];
+				if (!Visitor(PendingOperation))
 				{
 					return false;
 				}
@@ -866,10 +882,11 @@ void ProcessEntityPendingOperations(const entity* EntityToProcess, TFunctionRef<
 			Operations->OpenScopeCount++;
 
 			TArray<TNotNull<entity*>> BatchedEntities;
-			// Using iterator as the list of pending operation might continue to grow when processing pending commands
-			for (TArray<FEntityPendingOperation>::TIterator Itr(Operations->PendingOperations); Itr; ++Itr)
+			while (Operations->CurrOperationIndex < Operations->PendingOperations.Num())
 			{
-				Functor(Operations->Entity, *Itr, BatchedEntities);
+				const int32 OperationIndex = Operations->CurrOperationIndex++;
+				const FEntityPendingOperation PendingOperation = MoveTemp(Operations->PendingOperations[OperationIndex]);
+				Functor(Operations->Entity, PendingOperation, BatchedEntities);
 			}
 
 			checkf(Operations->OpenScopeCount == 1, TEXT("Something wrong in the processing of pending operations"));
@@ -891,16 +908,19 @@ void ProcessEntityPendingOperations(const entity* EntityToProcess, TFunctionRef<
 			}
 
 			TArray<TNotNull<entity*>> BatchedEntities;
-			// Making a snapshot of the pending operations array, so that if there are new operations made on the processing entity,
-			// they will be done at a later time when the flush all happens. If we try to process them immediately, we might end up into an
-			// infinite loop as now we might have now sub-entities preventing us to execute an operation immediately.
-			TArray<FEntityPendingOperation> PendingOperationsToProcess(MoveTemp(Operations->PendingOperations));
-			for (TArray<FEntityPendingOperation>::TIterator Itr(PendingOperationsToProcess); Itr; ++Itr)
+			// Iterate on the pending operations within the window CurrOperationIndex to MaxOperationIndex.
+			// As there is a possibility that executing the functor might schedule more pending operations, we
+			// don't want to go in an infinite loop, and just get out after processing till MaxOperationIndex.
+			const int32 MaxOperationIndex = Operations->PendingOperations.Num();
+			while (Operations->CurrOperationIndex < MaxOperationIndex)
 			{
-				Functor(Operations->Entity, *Itr, BatchedEntities);
+				const int32 OperationIndex = Operations->CurrOperationIndex++;
+				const FEntityPendingOperation PendingOperation = MoveTemp(Operations->PendingOperations[OperationIndex]);
+				Functor(Operations->Entity, PendingOperation, BatchedEntities);
 			}
 
-			if (Operations->PendingOperations.IsEmpty())
+			// If new operations have not been scheduled
+			if (Operations->PendingOperations.Num() == MaxOperationIndex)
 			{
 				// Let's cleanup the pending list for this entity
 				verifyf(GEntityOperationLists->RemoveOperationListForEntity(Operations), TEXT("Expecting the removal to always succeed"));
@@ -2567,7 +2587,7 @@ void entity::ProcessPendingOperations(const entity* Entity)
 			EntityToProcess->RemoveComponentInternal(CastChecked<component>(Operation.Object));
 			break;
 		case EEntityOperationType::Lambda:
-			Operation.Lambda(EntityToProcess);
+			(*Operation.Lambda)(EntityToProcess);
 			break;
 		default:
 			break;
