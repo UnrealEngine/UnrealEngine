@@ -448,7 +448,7 @@ void FSkeletalMeshSourceModel::UpdateCachedMeshStatistics(const FMeshDescription
 		
 		TVertexInstanceAttributesConstRef<FVector4f> ColorAttrib = Attributes.GetVertexInstanceColors();
 		const FVertexInstanceArray& VertexInstances = InMeshDescription->VertexInstances();
-		ParallelForWithTaskContext(VertexColorContexts, VertexInstances.GetArraySize(), [&ColorAttrib, VertexInstances](FContext &InOutContext, int32 InIndex)
+		ParallelForWithTaskContext(VertexColorContexts, VertexInstances.GetArraySize(), [&ColorAttrib, &VertexInstances](FContext &InOutContext, int32 InIndex)
 		{
 			const FVertexInstanceID VertexInstanceID(InIndex);
 			if (VertexInstances.IsValid(VertexInstanceID))
