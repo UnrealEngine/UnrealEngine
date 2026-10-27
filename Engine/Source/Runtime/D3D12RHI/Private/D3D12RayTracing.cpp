@@ -224,42 +224,20 @@ inline void UnregisterD3D12RayTracingGeometry(FD3D12RayTracingGeometry* Geometry
 #else
 struct FD3D12RayTracingGeometryTracker
 {
+	// Geometry sizes change after registration (compaction, TakeOwnership / ReleaseOwnership), so dumps read them from the tracked geometries instead of keeping a running total
 	TSet<FD3D12RayTracingGeometry*> Geometries;
-	uint64 TotalBLASSize = 0;
-	uint64 MaxTotalBLASSize = 0;
 	FCriticalSection CS;
-
-	uint64 GetGeometrySize(FD3D12RayTracingGeometry& Geometry)
-	{
-		if (Geometry.AccelerationStructureCompactedSize != 0)
-		{
-			return Geometry.AccelerationStructureCompactedSize;
-		}
-		else
-		{
-			return Geometry.SizeInfo.ResultSize;
-		}
-	}
 
 	void Add(FD3D12RayTracingGeometry* Geometry)
 	{
-		uint64 BLASSize = GetGeometrySize(*Geometry);
-
 		FScopeLock Lock(&CS);
 		Geometries.Add(Geometry);
-		TotalBLASSize += BLASSize;
-
-		MaxTotalBLASSize = FMath::Max(MaxTotalBLASSize, TotalBLASSize);
 	}
 
 	void Remove(FD3D12RayTracingGeometry* Geometry)
 	{
-		uint64 BLASSize = GetGeometrySize(*Geometry);
-
 		FScopeLock Lock(&CS);
 		Geometries.Remove(Geometry);
-
-		TotalBLASSize -= BLASSize;
 	}
 };
 
@@ -4077,8 +4055,6 @@ FString GetGeometryInitializerDebugString(const FRayTracingGeometryInitializer& 
 FD3D12RayTracingGeometry::FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdList, FD3D12Adapter* Adapter, const FRayTracingGeometryInitializer& InInitializer)
 	: FRHIRayTracingGeometry(InInitializer), FD3D12AdapterChild(Adapter)
 {
-	INC_DWORD_STAT(STAT_D3D12RayTracingAllocatedBLAS);
-
 	static const FName NAME_BLAS("BLAS");
 
 	DebugName = !Initializer.DebugName.IsNone() ? Initializer.DebugName : NAME_BLAS;
@@ -4164,6 +4140,9 @@ FD3D12RayTracingGeometry::FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdLi
 		IncrementBLASMemoryStats(PerGPUState.AccelerationStructureBuffer->GetSize(), Initializer.bAllowUpdate);
 	}
 
+	// Geometry stats follow the acceleration structure buffer, which TakeOwnership() moves between objects (see ReleaseOwnership).
+	INC_DWORD_STAT(STAT_D3D12RayTracingAllocatedBLAS);
+
 	switch (Initializer.GeometryType)
 	{
 		case RTGT_Triangles:          INC_DWORD_STAT_BY(STAT_D3D12RayTracingTrianglesBLAS           , Initializer.TotalPrimitiveCount); break;
@@ -4221,23 +4200,34 @@ FD3D12RayTracingGeometry::FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdLi
 	}
 }
 
-void FD3D12RayTracingGeometry::Swap(FD3D12RayTracingGeometry& Other)
+void FD3D12RayTracingGeometry::TakeOwnership(FD3D12RayTracingGeometry& Other)
 {
+	// Clean up any resource this geometry already owns
+	ReleaseOwnership();
+
+	// Transfer ownership of Other's resources to this instance
 	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num())
 	{
-		::Swap(PerGPUData[GPUIndex].AccelerationStructureBuffer, Other.PerGPUData[GPUIndex].AccelerationStructureBuffer);
-		::Swap(PerGPUData[GPUIndex].bIsAccelerationStructureDirty, Other.PerGPUData[GPUIndex].bIsAccelerationStructureDirty);
-	}
-	::Swap(AccelerationStructureCompactedSize, Other.AccelerationStructureCompactedSize);
+		FPerGPUState& OtherGPUState = Other.PerGPUData[GPUIndex];
+		checkf(!OtherGPUState.bHasPendingCompactionRequests, TEXT("Cannot take ownership of ray tracing geometry (%s) with a pending compaction request."), *Other.DebugName.ToString());
 
-	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num())
-	{
-		UnregisterAsRenameListener(GPUIndex);
+		PerGPUData[GPUIndex].AccelerationStructureBuffer = MoveTemp(OtherGPUState.AccelerationStructureBuffer);
+		PerGPUData[GPUIndex].bIsAccelerationStructureDirty = OtherGPUState.bIsAccelerationStructureDirty;
 	}
 
+	AccelerationStructureCompactedSize = Other.AccelerationStructureCompactedSize;
+	SizeInfo = Other.SizeInfo;
+
+	// Like buffers, this geometry keeps its own names
+	const FDebugName InitializerDebugName = Initializer.DebugName;
+	const FName InitializerOwnerName = Initializer.OwnerName;
 	Initializer = Other.Initializer;
+	Initializer.DebugName = InitializerDebugName;
+	Initializer.OwnerName = InitializerOwnerName;
+	Initializer.Type = ERayTracingGeometryInitializerType::Rendering;
 
-	DebugName = !Initializer.DebugName.IsNone() ? Initializer.DebugName : FName("BLAS");
+	// Other no longer owns any memory, so this only unregisters it from the buffers named by its initializer and resets it to an empty placeholder
+	Other.ReleaseOwnership();
 
 	checkf(Initializer.Segments.Num() > 0, TEXT("Ray tracing geometry must be initialized with at least one segment."));
 
@@ -4252,10 +4242,8 @@ void FD3D12RayTracingGeometry::Swap(FD3D12RayTracingGeometry& Other)
 #endif
 }
 
-void FD3D12RayTracingGeometry::ReleaseUnderlyingResource()
+void FD3D12RayTracingGeometry::ReleaseOwnership()
 {
-	UnregisterD3D12RayTracingGeometry(this);
-
 	// Remove compaction request if still pending
 	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num())
 	{
@@ -4288,7 +4276,8 @@ void FD3D12RayTracingGeometry::ReleaseUnderlyingResource()
 		}
 	}
 
-	if (Initializer.Type != ERayTracingGeometryInitializerType::StreamingSource)
+	// Geometry stats follow the acceleration structure buffer, which TakeOwnership() moves between objects
+	if (PerGPUData.Num() > 0 && PerGPUData[0].AccelerationStructureBuffer)
 	{
 		switch (Initializer.GeometryType)
 		{
@@ -4301,13 +4290,27 @@ void FD3D12RayTracingGeometry::ReleaseUnderlyingResource()
 	}
 
 	// Reset members
+	bool bHadHitGroupSystemParameters = false;
 	for (FPerGPUState& GPUState : PerGPUData)
 	{
+		bHadHitGroupSystemParameters = bHadHitGroupSystemParameters || !GPUState.HitGroupSystemParameters.IsEmpty();
+
 		GPUState.AccelerationStructureBuffer.SafeRelease();
 		GPUState.HitGroupSystemParameters.Empty();
 	}
 
-	Initializer = {};
+	// Persistent SBT records hold copies of the released hit group system parameters
+	if (bHadHitGroupSystemParameters)
+	{
+		BindingInvalidationNotifier.Notify();
+	}
+
+	FRayTracingGeometryInitializer PlaceholderInitializer;
+	PlaceholderInitializer.Type = ERayTracingGeometryInitializerType::StreamingDestination;
+	PlaceholderInitializer.DebugName = Initializer.DebugName;
+	PlaceholderInitializer.OwnerName = Initializer.OwnerName;
+	Initializer = MoveTemp(PlaceholderInitializer);
+	SizeInfo = {};
 
 	AccelerationStructureCompactedSize = 0;
 
@@ -4318,7 +4321,9 @@ void FD3D12RayTracingGeometry::ReleaseUnderlyingResource()
 
 FD3D12RayTracingGeometry::~FD3D12RayTracingGeometry()
 {
-	ReleaseUnderlyingResource();
+	UnregisterD3D12RayTracingGeometry(this);
+
+	ReleaseOwnership();
 }
 
 bool FD3D12RayTracingGeometry::AllocateBufferSRVs(uint32 InGPUIndex)

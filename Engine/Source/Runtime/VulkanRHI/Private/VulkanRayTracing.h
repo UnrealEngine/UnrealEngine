@@ -184,13 +184,16 @@ class FVulkanRayTracingGeometry : public FRHIRayTracingGeometry, public FVulkanR
 public:
 	static constexpr uint32 IndicesPerPrimitive = 3; // Only triangle meshes are supported
 
-	FVulkanRayTracingGeometry(ENoInit);
 	FVulkanRayTracingGeometry(FRHICommandListBase& RHICmdList, const FRayTracingGeometryInitializer& Initializer, FVulkanDevice* InDevice);
 	~FVulkanRayTracingGeometry();
 
 	virtual VkDeviceAddress GetDeviceAddress() const { return Address; }
 
-	void Swap(FVulkanRayTracingGeometry& Other);
+	// Moves Other's resources into this geometry (see RHIReplaceResources). Like buffers, this geometry keeps its own names and Other is left as an empty placeholder.
+	void TakeOwnership(FVulkanRayTracingGeometry& Other);
+
+	// Releases owned resources, leaving this as an empty placeholder (ERayTracingGeometryInitializerType::StreamingDestination).
+	void ReleaseOwnership();
 
 	using FRHIRayTracingGeometry::Initializer;
 	using FRHIRayTracingGeometry::SizeInfo;
@@ -219,7 +222,7 @@ public:
 	TArray<FRHIDescriptorHandle> HitGroupSystemVertexViews;  // :todo-jn: use views?
 	FRHIDescriptorHandle HitGroupSystemIndexView;
 
-	// Held by reference so Swap can unregister from buffers the incoming initializer no longer names.
+	// Held by reference so the rename listener can be removed after the initializer no longer names these buffers.
 	TArray<TRefCountPtr<FVulkanBuffer>, TInlineAllocator<2>> RenameListenedBuffers;
 
 	FDebugName DebugName;

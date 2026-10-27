@@ -33,12 +33,16 @@ public:
 	FMetalRayTracingGeometry(FMetalDevice& InDevice, FRHICommandListBase& RHICmdList, const FRayTracingGeometryInitializer& InInitializer);
 	~FMetalRayTracingGeometry();
 
-	void ReleaseUnderlyingResource();
+	// Moves Other's resources into this geometry (see RHIReplaceResources). Like buffers, this geometry keeps its own names and Other is left as an empty placeholder.
+	void TakeOwnership(FMetalRayTracingGeometry& Other);
+
+	// Releases owned resources, leaving this as an empty placeholder (ERayTracingGeometryInitializerType::StreamingDestination).
+	void ReleaseOwnership();
+
 	void ReleaseDescriptors();
 
 	uint64 GetGPUAddress() const;
 	
-	void Swap(FMetalRayTracingGeometry& Other);
 	void RebuildDescriptors();
 
 	void RemoveCompactionRequest();
