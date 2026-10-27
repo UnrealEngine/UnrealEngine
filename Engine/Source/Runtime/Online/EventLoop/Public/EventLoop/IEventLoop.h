@@ -3,13 +3,20 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "EventLoop/EventLoopSignal.h"
 #include "EventLoop/EventLoopTimer.h"
+#include "Misc/AssertionMacros.h"
 #include "Misc/Timespan.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 
 namespace UE::EventLoop {
 
+/**
+ * Work posted to the loop. With the default NUM_TFUNCTION_INLINE_BYTES of 24, captures of up to 16 bytes at
+ * alignment 8 or less stay inside the task; larger or 16-byte-aligned captures heap-allocate when the task is built,
+ * before the loop sees it. The task is relocated bitwise when it moves.
+ */
 using FAsyncTask = TUniqueFunction<void()>;
 using FOnShutdownComplete = TUniqueFunction<void()>;
 
@@ -60,6 +67,7 @@ public:
 
 	/**
 	* Post a task to be run by the event loop. Queues the task to be run and signals the event loop to wake.
+	* The task's captures stay inline up to the budget on FAsyncTask; beyond it the task allocates when it is built.
 	* 
 	* Thread safe.
 	*
@@ -67,9 +75,49 @@ public:
 	*/
 	virtual void PostAsyncTask(FAsyncTask&& Task) = 0;
 
+	/**
+	 * Register a signal. Its callback runs on the loop thread at most once per iteration, after timers and before
+	 * posted tasks, however many times the signal was triggered. After the loop has shut down, registration does
+	 * nothing. A loop that does not support signals leaves the signal unregistered.
+	 *
+	 * Thread safe.
+	 *
+	 * @param Signal The caller-owned signal; it must outlive its registration.
+	 * @param Callback Callback to call when the signal has been triggered.
+	 */
+	virtual void RegisterSignal(FEventLoopSignal& Signal, FSignalCallback&& Callback)
+	{
+		ensureMsgf(false, TEXT("This event loop does not support signals."));
+	}
+
+	/**
+	 * Unregister a signal. On the loop thread a listed signal is unregistered at once and a pending trigger is
+	 * dropped; otherwise, a registration still queued from another thread included, it is unregistered when the
+	 * loop thread next drains its tasks, and the callback may run until then. Shutdown completion detaches every
+	 * signal; an unregistration racing it may not run its completion.
+	 *
+	 * Thread safe.
+	 *
+	 * @param Signal The signal to unregister.
+	 * @param OnUnregistered Callback to be fired once the signal has been unregistered: on the loop thread, or on the
+	 *                       caller's thread when the loop has already shut down or does not support signals. It fires
+	 *                       whether or not the signal was registered with this loop.
+	 */
+	virtual void UnregisterSignal(
+		FEventLoopSignal& Signal,
+		FOnSignalUnregistered&& OnUnregistered = FOnSignalUnregistered())
+	{
+		ensureMsgf(false, TEXT("This event loop does not support signals."));
+		if (OnUnregistered)
+		{
+			OnUnregistered();
+		}
+	}
+
 	/*
 	 * Run the event loop until shutdown is called.
-	 * The event loop will wake up when a timer needs to run or an async task has been posted.
+	 * The event loop will wake up when a timer needs to run, an async task has been posted or a signal has been
+	 * triggered.
 	 * 
 	 * NOT thread safe.
 	 */

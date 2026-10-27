@@ -2,6 +2,7 @@
 
 #include "EventLoop/EventLoop.h"
 #include "EventLoopTestCommon.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 
 #include "TestHarness.h"
@@ -157,7 +158,8 @@ namespace UE::EventLoop
 		{
 		};
 
-		FIOManagerMock(IEventLoop&, FParams&&)
+		FIOManagerMock(IEventLoop& InEventLoop, FParams&&)
+			: EventLoop(InEventLoop)
 		{
 		}
 
@@ -172,6 +174,13 @@ namespace UE::EventLoop
 		virtual void Shutdown() override
 		{
 			bHasShutdown = true;
+
+			// A producer acting while the backend shuts down: after the loop's drain, before its completed flag.
+			if (OnShutdown)
+			{
+				TUniqueFunction<void()> Hook = MoveTemp(OnShutdown);
+				Hook();
+			}
 		}
 
 		virtual void Notify() override
@@ -192,6 +201,13 @@ namespace UE::EventLoop
 		{
 			CHECK(bHasNotified == bExpectedNotify);
 			CHECK(WaitTime == ExpectedWaitTime);
+
+			// A backend callback posting from inside Poll.
+			if (bPostTaskFromPoll)
+			{
+				bPostTaskFromPoll = false;
+				EventLoop.PostAsyncTask([]() { bTaskPostedFromPollRan = true; });
+			}
 		}
 
 		FIOAccess& GetIOAccess()
@@ -210,6 +226,9 @@ namespace UE::EventLoop
 			NotifyCount = 0;
 			bNotifiedBeforeInit = false;
 			bNotifiedAfterShutdown = false;
+			bPostTaskFromPoll = false;
+			bTaskPostedFromPollRan = false;
+			OnShutdown.Reset();
 		}
 
 		static bool bHasInitialized;
@@ -221,8 +240,12 @@ namespace UE::EventLoop
 		static int32 NotifyCount;
 		static bool bNotifiedBeforeInit;
 		static bool bNotifiedAfterShutdown;
+		static bool bPostTaskFromPoll;
+		static bool bTaskPostedFromPollRan;
+		static TUniqueFunction<void()> OnShutdown;
 
 		FIOAccess IOAccess;
+		IEventLoop& EventLoop;
 	};
 
 	bool FIOManagerMock::bHasInitialized = false;
@@ -234,6 +257,9 @@ namespace UE::EventLoop
 	int32 FIOManagerMock::NotifyCount = 0;
 	bool FIOManagerMock::bNotifiedBeforeInit = false;
 	bool FIOManagerMock::bNotifiedAfterShutdown = false;
+	bool FIOManagerMock::bPostTaskFromPoll = false;
+	bool FIOManagerMock::bTaskPostedFromPollRan = false;
+	TUniqueFunction<void()> FIOManagerMock::OnShutdown;
 
 	TEST_CASE("EventLoop", "[Online][EventLoop][Smoke]")
 	{
@@ -388,6 +414,30 @@ namespace UE::EventLoop
 			CHECK(EventLoop.RunOnce(InfiniteWait));
 			CHECK(bFirstTaskRan);
 			CHECK(bSecondTaskRan);
+		}
+
+		SECTION("A producer call between Init and the first Poll adds no Notify")
+		{
+			bool bFirstTaskRan = false;
+			bool bSecondTaskRan = false;
+			EventLoop.PostAsyncTask([&bFirstTaskRan]() { bFirstTaskRan = true; });
+			CHECK(EventLoop.Init());
+			CHECK(FIOManagerMock::NotifyCount == 1);
+
+			// Init's deferred wake has reached the backend; until the first Poll clears it, calls find it pending.
+			EventLoop.PostAsyncTask([&bSecondTaskRan]() { bSecondTaskRan = true; });
+			EventLoop.SetTimer([]() {}, FTimespan::FromSeconds(1));
+			CHECK(FIOManagerMock::NotifyCount == 1);
+
+			FIOManagerMock::bExpectedNotify = true;
+			FIOManagerMock::ExpectedWaitTime = InfiniteWait;
+			CHECK(EventLoop.RunOnce(InfiniteWait));
+			CHECK(bFirstTaskRan);
+			CHECK(bSecondTaskRan);
+
+			// The iteration cleared the wake, so the next call reaches the backend again.
+			EventLoop.PostAsyncTask([]() {});
+			CHECK(FIOManagerMock::NotifyCount == 2);
 		}
 
 		SECTION("Run after a failed backend Init passes the initialized check")
@@ -620,9 +670,8 @@ namespace UE::EventLoop
 
 			SECTION("Call SetTimer - invalid parameters return invalid handle")
 			{
-				// None of these should produce a valid timer. TryNotify is still called
-				// by TEventLoop::SetTimer regardless, but we do not RunOnce so Poll is
-				// never reached and the bHasNotified state does not matter.
+				// None of these produce a valid timer. SetTimer still wakes the loop once; the section never calls
+				// RunOnce, so the mock's Poll check is not reached.
 				FTimerHandle Handle;
 
 				// Null callback.
@@ -681,7 +730,7 @@ namespace UE::EventLoop
 				bool bFirstTimerRan = false;
 				bool bSecondTimerRan = false;
 
-				// Both SetTimer calls notify; bHasNotified ends up true either way.
+				// The first SetTimer notifies and the second finds the wake pending; bHasNotified is true either way.
 				FIOManagerMock::bExpectedNotify = true;
 				FIOManagerMock::ExpectedWaitTime = InfiniteWait;
 				EventLoop.SetTimer([&bFirstTimerRan](){ bFirstTimerRan = true; }, FTimespan::FromSeconds(1));
@@ -849,6 +898,107 @@ namespace UE::EventLoop
 				CHECK(Order[2] == 3);
 			}
 
+			SECTION("N posts between two iterations cause one Notify")
+			{
+				FIOManagerMock::bExpectedNotify = true;
+				FIOManagerMock::ExpectedWaitTime = InfiniteWait;
+				int32 TasksRun = 0;
+				for (int32 Index = 0; Index < 100; ++Index)
+				{
+					EventLoop.PostAsyncTask([&TasksRun]() { ++TasksRun; });
+				}
+				CHECK(FIOManagerMock::NotifyCount == 1);
+				CHECK(EventLoop.RunOnce(InfiniteWait));
+				CHECK(TasksRun == 100);
+			}
+
+			SECTION("N timers between two iterations cause one Notify")
+			{
+				FIOManagerMock::bExpectedNotify = true;
+				FIOManagerMock::ExpectedWaitTime = InfiniteWait;
+				for (int32 Index = 0; Index < 10; ++Index)
+				{
+					EventLoop.SetTimer([]() {}, FTimespan::FromSeconds(1));
+				}
+				CHECK(FIOManagerMock::NotifyCount == 1);
+				CHECK(EventLoop.RunOnce(InfiniteWait)); // activates the timers
+			}
+
+			SECTION("Posts, timers and clears between two iterations cause one Notify")
+			{
+				FIOManagerMock::bExpectedNotify = true;
+				FIOManagerMock::ExpectedWaitTime = InfiniteWait;
+				int32 TasksRun = 0;
+				bool bTimerCleared = false;
+				EventLoop.PostAsyncTask([&TasksRun]() { ++TasksRun; });
+				FTimerHandle Handle = EventLoop.SetTimer([]() {}, FTimespan::FromSeconds(1));
+				EventLoop.ClearTimer(Handle, [&bTimerCleared]() { bTimerCleared = true; });
+				EventLoop.PostAsyncTask([&TasksRun]() { ++TasksRun; });
+				CHECK(FIOManagerMock::NotifyCount == 1);
+				CHECK(EventLoop.RunOnce(InfiniteWait));
+				CHECK(TasksRun == 2);
+				CHECK(bTimerCleared);
+			}
+
+			SECTION("The first producer call after an iteration notifies again")
+			{
+				FIOManagerMock::bExpectedNotify = true;
+				FIOManagerMock::ExpectedWaitTime = InfiniteWait;
+				EventLoop.PostAsyncTask([]() {});
+				CHECK(FIOManagerMock::NotifyCount == 1);
+				CHECK(EventLoop.RunOnce(InfiniteWait));
+
+				FIOManagerMock::bHasNotified = false;
+				EventLoop.PostAsyncTask([]() {});
+				EventLoop.PostAsyncTask([]() {});
+				CHECK(FIOManagerMock::NotifyCount == 2);
+				CHECK(EventLoop.RunOnce(InfiniteWait));
+			}
+
+			SECTION("A post from a backend callback inside Poll notifies and runs in the same iteration")
+			{
+				// Nothing has notified when Poll is entered; the post inside it is the first producer call.
+				FIOManagerMock::bExpectedNotify = false;
+				FIOManagerMock::ExpectedWaitTime = InfiniteWait;
+				FIOManagerMock::bPostTaskFromPoll = true;
+				CHECK(EventLoop.RunOnce(InfiniteWait));
+				CHECK(FIOManagerMock::NotifyCount == 1);
+				CHECK(FIOManagerMock::bTaskPostedFromPollRan);
+			}
+
+			SECTION("A post from a backend callback inside Poll after a post between iterations adds no Notify")
+			{
+				// The earlier post's wake is still pending inside Poll, so the in-Poll post coalesces with it; both
+				// tasks run in this iteration's drain.
+				FIOManagerMock::bExpectedNotify = true;
+				FIOManagerMock::ExpectedWaitTime = InfiniteWait;
+				FIOManagerMock::bPostTaskFromPoll = true;
+				bool bTaskRan = false;
+				EventLoop.PostAsyncTask([&bTaskRan]() { bTaskRan = true; });
+				CHECK(FIOManagerMock::NotifyCount == 1);
+				CHECK(EventLoop.RunOnce(InfiniteWait));
+				CHECK(FIOManagerMock::NotifyCount == 1);
+				CHECK(bTaskRan);
+				CHECK(FIOManagerMock::bTaskPostedFromPollRan);
+			}
+
+			SECTION("RequestShutdown after a post between iterations adds no Notify")
+			{
+				FIOManagerMock::bExpectedNotify = true;
+				FIOManagerMock::ExpectedWaitTime = InfiniteWait;
+				bool bTaskRan = false;
+				bool bShutdownCallbackRan = false;
+				EventLoop.PostAsyncTask([&bTaskRan]() { bTaskRan = true; });
+				CHECK(FIOManagerMock::NotifyCount == 1);
+
+				// The shutdown request finds the wake pending; the loop wakes on it and sees the request after its drain.
+				EventLoop.RequestShutdown([&bShutdownCallbackRan]() { bShutdownCallbackRan = true; });
+				CHECK(FIOManagerMock::NotifyCount == 1);
+				CHECK(!EventLoop.RunOnce(InfiniteWait));
+				CHECK(bTaskRan);
+				CHECK(bShutdownCallbackRan);
+			}
+
 			SECTION("RunOnce from another thread id trips the timer manager's thread check")
 			{
 				FEventLoopMockTraits::CurrentThreadId = 2;
@@ -874,7 +1024,7 @@ namespace UE::EventLoop
 				CHECK(FEventLoopMockTraits::FTimerManagerTraits::FStorageTraits::bCheckIsManagerThreadTriggered);
 			}
 
-			SECTION("Producer calls after shutdown completed still notify the backend")
+			SECTION("Producer calls after shutdown completed wake the backend once")
 			{
 				FIOManagerMock::bExpectedNotify = true;
 				FIOManagerMock::ExpectedWaitTime = InfiniteWait;
@@ -882,22 +1032,24 @@ namespace UE::EventLoop
 				CHECK(!EventLoop.RunOnce(InfiniteWait));
 				REQUIRE(FIOManagerMock::bHasShutdown);
 
+				// The shutdown iteration cleared the pending wake, so the first call notifies and the rest find it
+				// pending.
 				const int32 NotifiesBefore = FIOManagerMock::NotifyCount;
 
 				FTimerHandle Handle = EventLoop.SetTimer([]() {}, FTimespan::FromSeconds(1));
 				CHECK(FIOManagerMock::NotifyCount == NotifiesBefore + 1);
 
 				EventLoop.ClearTimer(Handle);
-				CHECK(FIOManagerMock::NotifyCount == NotifiesBefore + 2);
+				CHECK(FIOManagerMock::NotifyCount == NotifiesBefore + 1);
 
 				EventLoop.PostAsyncTask([]() {});
-				CHECK(FIOManagerMock::NotifyCount == NotifiesBefore + 3);
+				CHECK(FIOManagerMock::NotifyCount == NotifiesBefore + 1);
 
 				// A late shutdown request runs its callback on the caller.
 				bool bLateCallbackRan = false;
 				EventLoop.RequestShutdown([&bLateCallbackRan]() { bLateCallbackRan = true; });
 				CHECK(bLateCallbackRan);
-				CHECK(FIOManagerMock::NotifyCount == NotifiesBefore + 3);
+				CHECK(FIOManagerMock::NotifyCount == NotifiesBefore + 1);
 
 				CHECK(FIOManagerMock::bNotifiedAfterShutdown);
 			}
@@ -919,6 +1071,24 @@ namespace UE::EventLoop
 				// A further iteration returns at once and runs nothing.
 				CHECK(!EventLoop.RunOnce(InfiniteWait));
 				CHECK(!bTaskRan);
+			}
+
+			SECTION("A task posted while the backend shuts down is released when shutdown completes")
+			{
+				// The task holds the flag's only other reference, so uniqueness shows the loop has let the task go.
+				TSharedRef<bool> TaskRanFlag = MakeShared<bool>(false);
+				FIOManagerMock::OnShutdown = [&EventLoop, &TaskRanFlag]()
+				{
+					EventLoop.PostAsyncTask([TaskRanFlag]() { *TaskRanFlag = true; });
+				};
+				bool bCompleted = false;
+				FIOManagerMock::bExpectedNotify = true;
+				FIOManagerMock::ExpectedWaitTime = InfiniteWait;
+				EventLoop.RequestShutdown([&bCompleted]() { bCompleted = true; });
+				CHECK(!EventLoop.RunOnce(InfiniteWait));
+				CHECK(bCompleted);
+				CHECK(!*TaskRanFlag);
+				CHECK(TaskRanFlag.IsUnique());
 			}
 		}
 	}
