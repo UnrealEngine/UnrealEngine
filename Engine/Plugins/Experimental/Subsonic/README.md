@@ -72,7 +72,8 @@ store.
 
 **Subscriber** -- an `ISubsonicEventSubscriberInterface` implementation owning the state actions
 manipulate: audio components, generator sources, pending delayed events. State is keyed by an
-action's `Name` within its `Scope`, so the same pair addresses the same object across events.
+action's `Name` within its executor, so the same name addresses the same object across that
+executor's events and a different object for every other executor.
 
 ## Using the plugin
 
@@ -123,7 +124,7 @@ discovers action types by reflection.
 
 Then:
 
-- Mark identifiers and configuration discriminators (`Name`, `Scope`, `Access`, curve selectors)
+- Mark identifiers and configuration discriminators (`Name`, `Access`, curve selectors)
   `meta = (NoBinding)` and read them directly. Leave value properties unmarked.
 - Read value properties through `ResolveParameter<T>`. See
   [the binding policy](#action-property-binding-policy).
@@ -320,9 +321,6 @@ inserting a test can silently stop an existing one's expectations from matching.
   belongs in a subscriber, where it could support cancellation and deterministic ordering.
 - **Editing a parent collection dirties every loaded descendant**, because their materialized
   inherited values must follow. Expected, but surprising when a save dialog lists unopened assets.
-- **`Global` action scope collides across collections.** Two collections using the same global `Name`
-  address the same object. `Scope` is no longer editable ahead of its deprecation, so new actions
-  run at `Executor`; an action authored as `Global` keeps it.
 - **Pitch shift is sticky.** Once `PitchShift` engages, the resampling path stays on for the
   generator's life even when set back to zero.
 
@@ -337,7 +335,7 @@ Detail lives in the header that owns the feature. Paths relative to `Source/`.
 | Parameter stores, access levels, sanitization, cook-time serialization | `SubsonicCore/Public/SubsonicParameterStore.h` |
 | Binding paths, the resolver, type gates, staleness | `SubsonicCore/Public/SubsonicBindingUtils.h` |
 | The event registry interface and its device-matched fan-out | `SubsonicCore/Public/ISubsonicEventRegistry.h` |
-| Scope-keyed subscriber state | `SubsonicCore/Public/SubsonicSubscriberDataStore.h` |
+| Executor-keyed subscriber state | `SubsonicCore/Public/SubsonicSubscriberDataStore.h` |
 | Validation findings, producers, consumers | `SubsonicCore/Public/SubsonicValidation.h` |
 | Writing an event subscriber | `SubsonicEngine/Public/StandardEventSubscribers/SubsonicEventSubscriberBase.h` |
 | Per-sound parameter surface, MetaSound interface opt-in | `SubsonicEngine/Public/SubsonicGeneratorSourceParameterStore.h` |

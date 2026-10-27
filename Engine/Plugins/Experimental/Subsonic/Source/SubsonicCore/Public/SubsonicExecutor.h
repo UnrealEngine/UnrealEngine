@@ -11,8 +11,7 @@
 #include "Templates/TypeHash.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
-
-#include "SubsonicExecutor.generated.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 
 // Forward Declarations
@@ -20,14 +19,6 @@ struct FSubsonicEvent;
 struct FSubsonicEventCollectionDefinition;
 
 #define UE_API SUBSONICCORE_API
-
-
-UENUM(BlueprintType)
-enum class ESubsonicExecutionScope : uint8
-{
-	Global,
-	Executor
-};
 
 
 namespace UE::Subsonic::Core

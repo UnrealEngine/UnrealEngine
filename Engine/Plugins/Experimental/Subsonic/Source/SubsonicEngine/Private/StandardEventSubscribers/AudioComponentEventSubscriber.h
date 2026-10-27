@@ -41,17 +41,10 @@ namespace UE::Subsonic
 		UE_INTERNAL virtual void OnExecutorRegistered(const Core::FSubsonicExecutor& InExecutor) override;
 		UE_INTERNAL virtual void OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor) override;
 
-		UE_INTERNAL UAudioComponent* AddComponent(UObject* Parent, FName Name, bool bReleaseExisting = true);
 		UE_INTERNAL UAudioComponent* AddComponent(UObject* Parent, const Core::FExecutorScopeKey& InKey, FName Name, bool bReleaseExisting = true);
 
-		UE_INTERNAL UAudioComponent* FindComponent(FName Name);
 		UE_INTERNAL UAudioComponent* FindComponent(const Core::FExecutorScopeKey& InKey, FName Name);
 
-		// Stops and drops every component on this device, including globally scoped ones that outlive
-		// the executor that created them.
-		UE_INTERNAL void RemoveAllComponents();
-
-		UE_INTERNAL void RemoveComponent(FName Name);
 		UE_INTERNAL void RemoveComponent(const Core::FExecutorScopeKey& InKey, FName Name);
 
 	private:

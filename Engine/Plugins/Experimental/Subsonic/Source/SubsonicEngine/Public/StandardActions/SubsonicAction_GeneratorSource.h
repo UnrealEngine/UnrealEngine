@@ -293,14 +293,6 @@ namespace UE::Subsonic
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
 		FName Name;
 
-		// Scope of source accessor.  If set to executor, named source is
-		// accessible only by pool of sibling event actions for a given
-		// executor instance. If set to global, accesses any named source
-		// in the global pool. Shuffle keeps its place per executor or globally to match.
-		// Not editable ahead of its deprecation; an action keeps the scope it was authored with.
-		UPROPERTY(meta = (NoBinding))
-		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Executor;
-
 		// What plays. SourceParametersSoundClass hides the MetaSound store while the sound is a plain wave.
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (SourceParametersSoundClass = "/Script/MetasoundEngine.MetaSoundSource"))
 		FGeneratorSourcePlayContext Context;
@@ -336,14 +328,6 @@ namespace UE::Subsonic
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
 		FName Name;
 
-		// Scope of source accessor.  If set to executor, named source is
-		// accessible only by pool of sibling event actions for a given
-		// executor instance. If set to global, accesses any named source
-		// in the global pool.
-		// Not editable ahead of its deprecation; an action keeps the scope it was authored with.
-		UPROPERTY(meta = (NoBinding))
-		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Executor;
-
 		// Parameters to apply. No Sound is authored here; the parameters resolve against
 		// whichever sound is live on the addressed source.
 		UPROPERTY(EditAnywhere, Category = "Parameters")
@@ -369,14 +353,6 @@ namespace UE::Subsonic
 		// Addressable name of source instance.
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
 		FName Name;
-
-		// Scope of source accessor.  If set to executor, named source is
-		// accessible only by pool of sibling event actions for a given
-		// executor instance. If set to global, accesses any named source
-		// in the global pool.
-		// Not editable ahead of its deprecation; an action keeps the scope it was authored with.
-		UPROPERTY(meta = (NoBinding))
-		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Executor;
 
 		UPROPERTY(EditAnywhere, Category = "Parameters", meta = (InlineEditConditionToggle, NoBinding))
 		bool bOverrideReleaseTime = false;

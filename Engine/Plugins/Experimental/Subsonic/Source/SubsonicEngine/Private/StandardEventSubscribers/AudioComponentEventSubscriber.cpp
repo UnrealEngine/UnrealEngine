@@ -232,52 +232,6 @@ namespace UE::Subsonic
 				RemoveAllComponents();
 			}
 
-			UAudioComponent* AddComponent(UObject& Parent, Audio::FDeviceId DeviceId, FName Name, bool bReleaseExisting)
-			{
-				// Reference into the store, so nothing below may add to or remove from it.
-				FInstanceAudioComponentsPtr& InstanceComponents = ComponentsStore.FindOrAdd(Name);
-				if (!InstanceComponents.IsValid())
-				{
-					InstanceComponents = MakeUnique<FInstanceAudioComponents>();
-				}
-
-				if (bReleaseExisting)
-				{
-					if (InstanceComponents->StopActiveIfPlaybackWouldLeak())
-					{
-						UE_LOGF(LogSubsonic, Warning,
-							"Stopping released global sound with name '%ls': "
-								"Sound is not one shot and continued play would result in leaked playback.",
-							*Name.ToString())
-					}
-
-					InstanceComponents->ReleaseComponent();
-				}
-
-				TObjectPtr<UAudioComponent> ActiveComponent = InstanceComponents->GetActiveComponent();
-				if (!ActiveComponent)
-				{
-					ActiveComponent = CreateComponent(Parent, DeviceId, Name);
-					FDelegateHandle OnFinishedHandle = ActiveComponent->OnAudioFinishedNative.AddLambda([WeakImpl = AsWeak(), Name](UAudioComponent* FinishingComponent)
-					{
-						if (TSharedPtr<FSubscriberImpl> Impl = WeakImpl.Pin())
-						{
-							if (FInstanceAudioComponentsPtr* ComponentsPtr = Impl->ComponentsStore.Find(Name))
-							{
-								(*ComponentsPtr)->OnComponentFinished(FinishingComponent);
-								if ((*ComponentsPtr)->IsEmpty())
-								{
-									Impl->ComponentsStore.Remove(Name);
-								}
-							}
-						}
-					});
-					InstanceComponents->SetActiveComponent(ActiveComponent, MoveTemp(OnFinishedHandle));
-				}
-
-				return ActiveComponent;
-			}
-
 			UAudioComponent* AddComponent(UObject& Parent, Audio::FDeviceId DeviceId, const Core::FExecutorScopeKey& InKey, FName Name, bool bReleaseExisting)
 			{
 				// Reference into the store, so nothing below may add to or remove from it.
@@ -326,17 +280,6 @@ namespace UE::Subsonic
 				return ActiveComponent;
 			}
 
-			UAudioComponent* FindComponent(FName Name) const
-			{
-				const FInstanceAudioComponentsPtr* InstanceComponents = ComponentsStore.Find(Name);
-				if (InstanceComponents && InstanceComponents->IsValid())
-				{
-					return (*InstanceComponents)->GetActiveComponent();
-				}
-
-				return nullptr;
-			}
-
 			UAudioComponent* FindComponent(const Core::FExecutorScopeKey& InKey, FName Name) const
 			{
 				if (const FInstanceAudioComponentsPtr* ComponentsPtr = ComponentsStore.Find(InKey, Name))
@@ -360,16 +303,6 @@ namespace UE::Subsonic
 					ComponentsPtr->StopAll();
 				});
 				ComponentsStore.Remove(Key);
-			}
-
-			void RemoveComponent(FName Name)
-			{
-				if (FInstanceAudioComponentsPtr* ComponentsPtr = ComponentsStore.Find(Name))
-				{
-					check(ComponentsPtr->IsValid());
-					(*ComponentsPtr)->StopAll();
-					ComponentsStore.Remove(Name);
-				}
 			}
 
 			void RemoveComponent(const Core::FExecutorScopeKey& InKey, FName Name)
@@ -396,34 +329,14 @@ namespace UE::Subsonic
 		Super::Deinitialize();
 	}
 
-	UAudioComponent* USubsonicAudioComponentSubscriber::AddComponent(UObject* Parent, FName Name, bool bReleaseExisting)
-	{
-		return Impl->AddComponent(Parent ? *Parent : *this, GetAudioDeviceId(), Name, bReleaseExisting);
-	}
-
 	UAudioComponent* USubsonicAudioComponentSubscriber::AddComponent(UObject* Parent, const Core::FExecutorScopeKey& InKey, FName Name, bool bReleaseExisting)
 	{
 		return Impl->AddComponent(Parent ? *Parent : *this, GetAudioDeviceId(), InKey, Name, bReleaseExisting);
 	}
 
-	UAudioComponent* USubsonicAudioComponentSubscriber::FindComponent(FName Name)
-	{
-		return Impl->FindComponent(Name);
-	}
-
 	UAudioComponent* USubsonicAudioComponentSubscriber::FindComponent(const Core::FExecutorScopeKey& InKey, FName Name)
 	{
 		return Impl->FindComponent(InKey, Name);
-	}
-
-	void USubsonicAudioComponentSubscriber::RemoveAllComponents()
-	{
-		Impl->RemoveAllComponents();
-	}
-
-	void USubsonicAudioComponentSubscriber::RemoveComponent(FName Name)
-	{
-		return Impl->RemoveComponent(Name);
 	}
 
 	void USubsonicAudioComponentSubscriber::RemoveComponent(const Core::FExecutorScopeKey& InKey, FName Name)

@@ -434,7 +434,7 @@ namespace UE::Subsonic
 
 		for (TMap<FWaveShuffleKey, FGeneratorSourceWaveShuffle>::TIterator It = WaveShuffles.CreateIterator(); It; ++It)
 		{
-			if (It.Key().Scope == Key)
+			if (It.Key().Executor == Key)
 			{
 				It.RemoveCurrent();
 			}
@@ -443,13 +443,7 @@ namespace UE::Subsonic
 
 	FGeneratorSourceWaveShuffle& USubsonicGeneratorSourceSubscriber::FindOrAddWaveShuffle(const FExecutorScopeKey& InKey, const Core::FActionHandle& Action)
 	{
-		return WaveShuffles.FindOrAdd(FWaveShuffleKey{ .Scope = InKey, .Action = Action });
-	}
-
-	void USubsonicGeneratorSourceSubscriber::PlaySound(FName Name, USoundWave& Sound, const FGeneratorSourceParameterStore& Params, const FGeneratorSourceTrigger& Trigger)
-	{
-		FInstanceSources& Instances = SourcesDataStore.FindOrAdd(Name);
-		SubscriberPrivate::PlaySoundOnInstance(*this, Name, Sound, Instances, *Relay, Params, Trigger);
+		return WaveShuffles.FindOrAdd(FWaveShuffleKey{ .Executor = InKey, .Action = Action });
 	}
 
 	void USubsonicGeneratorSourceSubscriber::PlaySound(const FExecutorScopeKey& InKey, FName Name, USoundWave& Sound, const FGeneratorSourceParameterStore& Params, const FGeneratorSourceTrigger& Trigger)
@@ -458,28 +452,11 @@ namespace UE::Subsonic
 		SubscriberPrivate::PlaySoundOnInstance(*this, Name, Sound, Instances, *Relay, Params, Trigger);
 	}
 
-	void USubsonicGeneratorSourceSubscriber::StopSound(FName Name, TOptional<float> ReleaseTime)
-	{
-		if (FInstanceSources* Instances = SourcesDataStore.Find(Name))
-		{
-			SubscriberPrivate::StopSoundOnInstance(*Instances, *Relay, ReleaseTime);
-		}
-	}
-
 	void USubsonicGeneratorSourceSubscriber::StopSound(const FExecutorScopeKey& InKey, FName Name, TOptional<float> ReleaseTime)
 	{
 		if (FInstanceSources* Instances = SourcesDataStore.Find(InKey, Name))
 		{
 			SubscriberPrivate::StopSoundOnInstance(*Instances, *Relay, ReleaseTime);
-		}
-	}
-
-	void USubsonicGeneratorSourceSubscriber::SetParameters(FName SourceName, FGeneratorSourceParameterStore Params)
-	{
-		if (FInstanceSources* Instances = SourcesDataStore.Find(SourceName))
-		{
-			Instances->ParameterStore = MoveTemp(Params);
-			Instances->ApplyParameters(*Relay);
 		}
 	}
 
@@ -507,22 +484,7 @@ namespace UE::Subsonic
 			Relay->Tick(*MixerDevice);
 		}
 
-		// Clear stale sounds at global scope.
-		TArray<FName> GlobalNamesToClear;
-		SourcesDataStore.ForEach([&GlobalNamesToClear](FName Name, FInstanceSources& Instances)
-		{
-			if (SubscriberPrivate::ClearStaleSoundsOnInstance(Instances))
-			{
-				GlobalNamesToClear.Add(Name);
-			}
-		});
-
-		for (FName Name : GlobalNamesToClear)
-		{
-			SourcesDataStore.Remove(Name);
-		}
-
-		// Clear stale sounds at executor scope.
+		// Clear stale sounds.
 		TArray<TPair<FExecutorScopeKey, FName>> ToRemove;
 		SourcesDataStore.ForEach([&ToRemove](const FExecutorScopeKey& Key, const FName& Name, FInstanceSources& Instances)
 		{

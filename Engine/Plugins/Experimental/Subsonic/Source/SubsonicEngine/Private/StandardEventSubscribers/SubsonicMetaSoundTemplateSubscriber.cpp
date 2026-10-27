@@ -82,7 +82,7 @@ namespace UE::Subsonic
 			Instance->Builder->SetTemplate(InAction.Template);
 		}
 
-		UAudioComponent* AudioComponent = AccessComponent(InExecutor, ESubsonicAudioComponentAccess::Add, InAction.Scope, InAction.Name);
+		UAudioComponent* AudioComponent = AccessComponent(InExecutor, ESubsonicAudioComponentAccess::Add, InAction.Name);
 		if (!AudioComponent)
 		{
 			return;

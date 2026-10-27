@@ -318,11 +318,9 @@ namespace UE::Subsonic
 			return;
 		}
 
-		// A globally scoped source is shared by every executor, and so is its shuffle.
-		const FExecutorScopeKey ShuffleScopeKey = Scope == ESubsonicExecutionScope::Executor ? ScopeKey : FExecutorScopeKey();
-		const int32 SoundIndex = Context.PickSoundIndex([GeneratorSourceSubscriber, &ShuffleScopeKey, &InHandle]() -> FGeneratorSourceWaveShuffle&
+		const int32 SoundIndex = Context.PickSoundIndex([GeneratorSourceSubscriber, &ScopeKey, &InHandle]() -> FGeneratorSourceWaveShuffle&
 		{
-			return GeneratorSourceSubscriber->FindOrAddWaveShuffle(ShuffleScopeKey, InHandle);
+			return GeneratorSourceSubscriber->FindOrAddWaveShuffle(ScopeKey, InHandle);
 		});
 		if (SoundIndex == INDEX_NONE)
 		{
@@ -361,19 +359,7 @@ namespace UE::Subsonic
 		}
 
 		const FGeneratorSourceTrigger Trigger = FGeneratorSourceTrigger::Make(*Sound, TriggerMode);
-		switch (Scope)
-		{
-		case ESubsonicExecutionScope::Global:
-			GeneratorSourceSubscriber->PlaySound(Name, *Sound, SourceParameters, Trigger);
-			break;
-
-		case ESubsonicExecutionScope::Executor:
-			GeneratorSourceSubscriber->PlaySound(ScopeKey, Name, *Sound, SourceParameters, Trigger);
-			break;
-
-		default:
-			checkNoEntry();
-		}
+		GeneratorSourceSubscriber->PlaySound(ScopeKey, Name, *Sound, SourceParameters, Trigger);
 	}
 
 	FName FSubsonicEventAction_GeneratorSourcePlay::MakeSoundPropertyPath(int32 Index)
@@ -468,19 +454,7 @@ namespace UE::Subsonic
 		const FExecutorScopeKey ScopeKey(InExecutor);
 		if (USubsonicGeneratorSourceSubscriber* GeneratorSourceSubscriber = FindDeviceSubsystem<USubsonicGeneratorSourceSubscriber>(ScopeKey))
 		{
-			switch (Scope)
-			{
-			case ESubsonicExecutionScope::Global:
-				GeneratorSourceSubscriber->SetParameters(Name, MoveTemp(Store));
-				break;
-
-			case ESubsonicExecutionScope::Executor:
-				GeneratorSourceSubscriber->SetParameters(ScopeKey, Name, MoveTemp(Store));
-				break;
-
-			default:
-				checkNoEntry();
-			}
+			GeneratorSourceSubscriber->SetParameters(ScopeKey, Name, MoveTemp(Store));
 		}
 	}
 
@@ -546,19 +520,7 @@ namespace UE::Subsonic
 		const FExecutorScopeKey ScopeKey(InExecutor);
 		if (USubsonicGeneratorSourceSubscriber* GeneratorSourceSubscriber = FindDeviceSubsystem<USubsonicGeneratorSourceSubscriber>(ScopeKey))
 		{
-			switch (Scope)
-			{
-			case ESubsonicExecutionScope::Global:
-				GeneratorSourceSubscriber->StopSound(Name, StopReleaseTime);
-				break;
-
-			case ESubsonicExecutionScope::Executor:
-				GeneratorSourceSubscriber->StopSound(ScopeKey, Name, StopReleaseTime);
-				break;
-
-			default:
-				checkNoEntry();
-			}
+			GeneratorSourceSubscriber->StopSound(ScopeKey, Name, StopReleaseTime);
 		}
 	}
 

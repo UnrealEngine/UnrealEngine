@@ -104,22 +104,15 @@ namespace UE::Subsonic
 
 		// Makes Sound the name's addressable sound. The one it displaces is released if it loops, and otherwise left to play
 		// out. Nothing plays, with a warning, while the name already has Trigger's MaxCount sounds playing.
-		UE_INTERNAL void PlaySound(FName Name, USoundWave& Sound, const FGeneratorSourceParameterStore& Params, const FGeneratorSourceTrigger& Trigger);
 		UE_INTERNAL void PlaySound(const FExecutorScopeKey& InKey, FName Name, USoundWave& Sound, const FGeneratorSourceParameterStore& Params, const FGeneratorSourceTrigger& Trigger);
 
-		UE_INTERNAL UE_API void SetParameters(FName SourceName, FGeneratorSourceParameterStore Params);
 		UE_INTERNAL UE_API void SetParameters(const FExecutorScopeKey& InKey, FName SourceName, FGeneratorSourceParameterStore Params);
 
-		// Stops and destroys every source on the associated audio device, including
-		// those globally scoped that outlive the executor that created them.
-		UE_INTERNAL UE_API void StopAllSounds();
-
 		// A set ReleaseTime replaces the release the source was played with, for this stop only.
-		UE_INTERNAL void StopSound(FName Name, TOptional<float> ReleaseTime = { });
 		UE_INTERNAL void StopSound(const FExecutorScopeKey& InKey, FName Name, TOptional<float> ReleaseTime = { });
 
-		// Where Action's Shuffle stands within the executor scope InKey; a default-constructed key is the global
-		// scope. Dropped when that executor or the action's collection unregisters.
+		// Where Action's Shuffle stands within the executor InKey. Dropped when that executor or the action's
+		// collection unregisters.
 		UE_INTERNAL FGeneratorSourceWaveShuffle& FindOrAddWaveShuffle(const FExecutorScopeKey& InKey, const Core::FActionHandle& Action);
 
 		// FTickableGameObject interface
@@ -128,23 +121,26 @@ namespace UE::Subsonic
 		virtual TStatId GetStatId() const override;
 
 	private:
+		// Stops and destroys every source on the associated audio device.
+		void StopAllSounds();
+
 		TSharedRef<FSubsonicRelay> Relay;
 
 		Core::TSubscriberDataStore<FInstanceSources> SourcesDataStore;
 
 		struct FWaveShuffleKey
 		{
-			FExecutorScopeKey Scope;
+			FExecutorScopeKey Executor;
 			Core::FActionHandle Action;
 
 			friend uint32 GetTypeHash(const FWaveShuffleKey& Key)
 			{
-				return HashCombineFast(GetTypeHash(Key.Scope), GetTypeHash(Key.Action));
+				return HashCombineFast(GetTypeHash(Key.Executor), GetTypeHash(Key.Action));
 			}
 
 			friend bool operator==(const FWaveShuffleKey& A, const FWaveShuffleKey& B)
 			{
-				return A.Scope == B.Scope && A.Action == B.Action;
+				return A.Executor == B.Executor && A.Action == B.Action;
 			}
 		};
 

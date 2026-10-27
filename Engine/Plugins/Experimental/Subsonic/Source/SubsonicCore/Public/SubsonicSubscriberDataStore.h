@@ -10,17 +10,13 @@
 namespace UE::Subsonic::Core
 {
 	/**
-	 * Generalized scope- and executor-keyed data store: a name-to-DataType map at global scope,
-	 * plus one such map per FExecutorScopeKey. Every accessor is overloaded on presence of a key,
-	 * which is the mechanical backing for ESubsonicExecutionScope on actions.
+	 * Executor-keyed data store: one name-to-DataType map per FExecutorScopeKey, so a named object
+	 * is visible only to sibling actions fired through the same executor. Two executors using the
+	 * same name address two different objects.
 	 *
-	 * Executor scope makes a named object visible only to sibling actions fired through the same
-	 * executor, and is the right choice almost always. Global scope is one pool per audio device, so
-	 * two unrelated collections using the same name address the same object.
-	 *
-	 * Remove(Key, Name) prunes the executor's map when its last entry goes, so a closed scope
-	 * leaves no empty bucket. Empty(ReleaseFunc) runs a release function over every value before
-	 * destruction.
+	 * Remove(Key, Name) prunes the executor's map when its last entry goes, so an unregistered
+	 * executor leaves no empty bucket. Empty(ReleaseFunc) runs a release function over every value
+	 * before destruction.
 	 */
 	template <typename DataType>
 	class TSubscriberDataStore
@@ -30,41 +26,25 @@ namespace UE::Subsonic::Core
 		using FNameDataPair = TPair<FName, DataType>;
 		using FKeyDataMapPair = TPair<FExecutorScopeKey, FDataMap>;
 
-		FDataMap GlobalStore;
 		TMap<FExecutorScopeKey, FDataMap> ExecutorDataStore;
 
 	public:
-		// Empties all scoped stores
+		// Empties every executor's map
 		void Empty()
 		{
-			GlobalStore.Empty();
 			ExecutorDataStore.Empty();
 		}
 
-		// Empties all scoped stores, running the provided release function
+		// Empties every executor's map, running the provided release function
 		// on all data values prior to destruction.
 		void Empty(TFunctionRef<void(FName, DataType&)> ReleaseFunc)
 		{
-			ForEach(ReleaseFunc);
-
 			auto IterPairs = [this, &ReleaseFunc](FKeyDataMapPair& Pair)
 			{
 				ForEach(Pair.Key, ReleaseFunc);
 			};
 			Algo::ForEach(ExecutorDataStore, IterPairs);
 			Empty();
-		}
-
-		// Finds associated data with a given global identifier
-		DataType* Find(FName GlobalName)
-		{
-			return GlobalStore.Find(GlobalName);
-		}
-
-		// Finds data associated with a given global identifier
-		const DataType* Find(FName GlobalName) const
-		{
-			return GlobalStore.Find(GlobalName);
 		}
 
 		// Finds data associated with a given executor and name
@@ -89,12 +69,6 @@ namespace UE::Subsonic::Core
 			return nullptr;
 		}
 
-
-		// Finds or adds data associated with a given global identifier
-		DataType& FindOrAdd(FName Name)
-		{
-			return GlobalStore.FindOrAdd(Name);
-		}
 
 		// Finds or adds data associated with a given executor & name.
 		DataType& FindOrAdd(const FExecutorScopeKey& Key, FName Name)
@@ -149,27 +123,7 @@ namespace UE::Subsonic::Core
 			Algo::ForEach(ExecutorDataStore, FuncOnPairs);
 		}
 
-		// Iterate on all values at global scope with all names.
-		void ForEach(TFunctionRef<void(FName, DataType&)> InFunc)
-		{
-			auto FuncOnValues = [&InFunc](FNameDataPair& Pair) { InFunc(Pair.Key, Pair.Value); };
-			Algo::ForEach(GlobalStore, FuncOnValues);
-		}
-
-		// Iterate on all values at global scope with all names.
-		void ForEach(TFunctionRef<void(FName, const DataType&)> InFunc) const
-		{
-			auto FuncOnValues = [&InFunc](const FNameDataPair& Pair) { InFunc(Pair.Key, Pair.Value); };
-			Algo::ForEach(GlobalStore, FuncOnValues);
-		}
-
-		// Removes the named data at the global scope level.
-		int32 Remove(FName Name)
-		{
-			return GlobalStore.Remove(Name);
-		}
-
-		// Removes data associated with the given name at the executor scope level.
+		// Removes data associated with the given executor and name.
 		int32 Remove(const FExecutorScopeKey& Key, FName Name)
 		{
 			int32 NumRemoved = 0;
@@ -185,7 +139,7 @@ namespace UE::Subsonic::Core
 			return NumRemoved;
 		}
 
-		// Removes all named data at the executor scope level.
+		// Removes all named data associated with the given executor.
 		int32 Remove(const FExecutorScopeKey& Key)
 		{
 			return ExecutorDataStore.Remove(Key);

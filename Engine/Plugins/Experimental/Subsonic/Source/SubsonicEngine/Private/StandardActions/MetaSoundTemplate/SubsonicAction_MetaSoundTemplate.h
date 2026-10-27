@@ -46,14 +46,6 @@ namespace UE::Subsonic
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
 		FName Name;
 
-		// Scope of component accessor.  If set to executor, named AudioComponent is
-		// accessible only by pool of sibling event actions for a given
-		// executor instance. If set to global, accesses any named AudioComponent
-		// in the global pool.
-		// Not editable ahead of its deprecation; an action keeps the scope it was authored with.
-		UPROPERTY(meta = (NoBinding))
-		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Executor;
-
 		// Name of the transient MetaSound, e.g. in Audio Insights. Falls back to Name, then to the event name.
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
 		FName SoundName;
@@ -99,11 +91,6 @@ namespace UE::Subsonic
 		// Name of the Play MetaSound Template action to stop.
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
 		FName Name;
-
-		// Scope the Play MetaSound Template action used.
-		// Not editable ahead of its deprecation; an action keeps the scope it was authored with.
-		UPROPERTY(meta = (NoBinding))
-		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Executor;
 	};
 
 	namespace MetaSoundTemplatePrivate

@@ -65,10 +65,6 @@ namespace UE::Subsonic::Editor
 		// device this scene does not have to itself.
 		void ResetAudioState();
 
-		// Drops every subscriber-held component and generator source on the device, so the next audition
-		// does not start against the globally scoped ones the last run left.
-		void ResetSubscriberState();
-
 		void SetAuditioning(bool bInIsAuditioning);
 
 		// Points the device's first listener at the given transform.

@@ -290,7 +290,7 @@ namespace UE::Subsonic
 
 	void FSubsonicEventAction_MetaSoundTemplateStop::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
 	{
-		if (UAudioComponent* AudioComponent = AudioComponentPrivate::FindScopedComponent(Core::FExecutorScopeKey(InExecutor), Scope, Name))
+		if (UAudioComponent* AudioComponent = AudioComponentPrivate::FindComponent(Core::FExecutorScopeKey(InExecutor), Name))
 		{
 			AudioComponent->Stop();
 		}

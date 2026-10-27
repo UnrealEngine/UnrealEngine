@@ -23,7 +23,7 @@ namespace UE::Subsonic
 {
 	void FSubsonicEventAction_AudioComponentModify::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
 	{
-		if (UAudioComponent* AudioComponent = AudioComponentPrivate::AccessComponent(InExecutor, Access, Scope, Name))
+		if (UAudioComponent* AudioComponent = AudioComponentPrivate::AccessComponent(InExecutor, Access, Name))
 		{
 			static const FString ModifiersName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_AudioComponentModify, Modifiers).ToString();
 			for (int32 Index = 0; Index < Modifiers.Num(); ++Index)
@@ -150,7 +150,7 @@ namespace UE::Subsonic
 			GET_MEMBER_NAME_CHECKED(FGeneratorSourceContext, SourceParameters)
 		});
 
-		if (UAudioComponent* AudioComponent = AudioComponentPrivate::AccessComponent(InExecutor, Access, Scope, Name))
+		if (UAudioComponent* AudioComponent = AudioComponentPrivate::AccessComponent(InExecutor, Access, Name))
 		{
 			const TObjectPtr<USoundWave>* ResolvedSound = GetParameter<TObjectPtr<USoundWave>>(InContext, SoundPropName);
 			if (ResolvedSound && *ResolvedSound)
@@ -168,7 +168,7 @@ namespace UE::Subsonic
 	void FSubsonicEventAction_AudioComponentStop::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
 	{
 		const Core::FExecutorScopeKey ScopeKey(InExecutor);
-		if (UAudioComponent* AudioComponent = AudioComponentPrivate::FindScopedComponent(ScopeKey, Scope, Name))
+		if (UAudioComponent* AudioComponent = AudioComponentPrivate::FindComponent(ScopeKey, Name))
 		{
 			AudioComponent->Stop();
 		}

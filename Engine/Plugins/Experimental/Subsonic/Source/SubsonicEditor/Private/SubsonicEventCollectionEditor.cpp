@@ -3107,12 +3107,10 @@ namespace UE::Subsonic::Editor
 		}
 
 		FName SourceName;
-		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Executor;
 		FGeneratorSourceParameterStore SourceParameters;
 		if (const FSubsonicEventAction_GeneratorSourcePlay* PlayAction = ActionDef->GetAction().GetPtr<FSubsonicEventAction_GeneratorSourcePlay>())
 		{
 			SourceName = PlayAction->Name;
-			Scope = PlayAction->Scope;
 
 			// The set the action plays its sound with: the base parameters for a selector's waves or a plain wave,
 			// the store otherwise.
@@ -3132,19 +3130,7 @@ namespace UE::Subsonic::Editor
 			return;
 		}
 
-		switch (Scope)
-		{
-			case ESubsonicExecutionScope::Global:
-				Subscriber->SetParameters(SourceName, MoveTemp(SourceParameters));
-				break;
-
-			case ESubsonicExecutionScope::Executor:
-				Subscriber->SetParameters(ScopeKey, SourceName, MoveTemp(SourceParameters));
-				break;
-
-			default:
-				checkNoEntry();
-		}
+		Subscriber->SetParameters(ScopeKey, SourceName, MoveTemp(SourceParameters));
 	}
 
 	void FEventCollectionEditor::NotifyActionEdited(const FActionHandle& ActionHandle, bool bIsInteractive)
@@ -4282,10 +4268,6 @@ namespace UE::Subsonic::Editor
 		{
 			return;
 		}
-
-		// Unregistering the executor only reclaims executor-scoped state, so the next audition would
-		// otherwise start against whatever globally scoped components and sources the last one left.
-		PreviewScene->ResetSubscriberState();
 
 		PreviewScene->ResetAudioState();
 		PreviewScene->SetAuditioning(false);

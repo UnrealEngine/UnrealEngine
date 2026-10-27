@@ -11,7 +11,6 @@
 #include "GameFramework/WorldSettings.h"
 #include "Sound/SoundSubmix.h"
 #include "SubsonicCoreLog.h"
-#include "SubsonicDeviceUtils.h"
 
 
 namespace UE::Subsonic::Editor
@@ -187,16 +186,6 @@ namespace UE::Subsonic::Editor
 			Device->StopAllSounds(true /* bShouldStopUISounds */);
 			Device->Flush(GetWorld());
 		}
-	}
-
-	void FSubsonicPreviewScene::ResetSubscriberState()
-	{
-		if (!OwnsAudioDevice())
-		{
-			return;
-		}
-
-		ResetDeviceSubscriberState(GetAudioDeviceId());
 	}
 
 	void FSubsonicPreviewScene::SetAuditioning(bool bInIsAuditioning)

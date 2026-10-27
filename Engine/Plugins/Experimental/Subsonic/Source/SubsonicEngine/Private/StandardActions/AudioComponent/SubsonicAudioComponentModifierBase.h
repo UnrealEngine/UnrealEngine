@@ -233,7 +233,7 @@ namespace UE::Subsonic
 		}
 	};
 
-	// Top-level action that resolves the addressed audio component (Name/Scope/Access) and runs
+	// Top-level action that resolves the addressed audio component (Name/Access) and runs
 	// a single embedded modifier against it. An operation's parameters and body are therefore
 	// authored once on the modifier and reuseable. Its Category groups every shell in the Add Action
 	// menu, which reads the nearest one up the hierarchy.
@@ -260,26 +260,18 @@ namespace UE::Subsonic
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
 		FName Name;
 
-		// Scope of component accessor.  If set to executor, named AudioComponent is
-		// accessible only by pool of sibling event actions for a given
-		// executor instance. If set to global, accesses any named AudioComponent
-		// in the global pool.
-		// Not editable ahead of its deprecation; an action keeps the scope it was authored with.
-		UPROPERTY(meta = (NoBinding))
-		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Executor;
-
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
 		ESubsonicAudioComponentAccess Access = ESubsonicAudioComponentAccess::FindOrAdd;
 	};
 
 	namespace AudioComponentPrivate
 	{
-		// Resolves the named, scoped audio component per the requested access mode, creating
+		// Resolves the executor's named audio component per the requested access mode, creating
 		// one when the mode permits. Shared by the top-level access actions and the
 		// modifier-action shell.
-		UAudioComponent* AccessComponent(const Core::FSubsonicExecutor& InExecutor, ESubsonicAudioComponentAccess Access, ESubsonicExecutionScope Scope, FName Name);
+		UAudioComponent* AccessComponent(const Core::FSubsonicExecutor& InExecutor, ESubsonicAudioComponentAccess Access, FName Name);
 
-		// Finds the named, scoped audio component without creating one.
-		UAudioComponent* FindScopedComponent(const Core::FExecutorScopeKey& InKey, ESubsonicExecutionScope Scope, FName Name);
+		// Finds the executor's named audio component without creating one.
+		UAudioComponent* FindComponent(const Core::FExecutorScopeKey& InKey, FName Name);
 	} // namespace AudioComponentPrivate
 } // namespace UE::Subsonic
