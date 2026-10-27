@@ -181,7 +181,8 @@ EThumbnailRenderFrequency USoundWaveThumbnailRenderer::GetThumbnailRenderFrequen
 {
 	if (USoundWave* SoundWave = Cast<USoundWave>(Object))
 	{
-		return SoundWave->CanVisualizeAsset()
+		// Draw reads the whole wave, so redraw only until it clears the flag that import and reimport set
+		return SoundWave->CanVisualizeAsset() && SoundWave->GetRedrawThumbnail()
 			? EThumbnailRenderFrequency::Realtime
 			: EThumbnailRenderFrequency::OnPropertyChange;
 	}
