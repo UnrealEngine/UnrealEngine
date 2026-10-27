@@ -902,9 +902,8 @@ bool FObjectInstancingGraph::ShouldDuplicateCurrentValue(UObject* SubObjectTempl
 		return false;
 	}
 
-	// Assume references within the same authored graph are not foreign aliases. The outermost object rather than the package:
-	// an object stored in an external package still belongs to the graph of the object it is outered to.
-	if (TemplateRoot->GetOutermostObject() == Owner->GetOutermostObject())
+	// Assume same-package references are part of the same authored graph rather than a foreign alias.
+	if (TemplateRoot->GetPackage() == Owner->GetPackage())
 	{
 		return false;
 	}
