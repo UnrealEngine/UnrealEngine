@@ -38,7 +38,7 @@ public:
 	bool bImportRenderMesh = true;
 
 	/** The skeletal mesh LOD to import. */
-	UPROPERTY(EditAnywhere, Category = "Skeletal Mesh Import", Meta = (ClampMin = "0", DisplayName = "LOD Index"))
+	UPROPERTY(EditAnywhere, Category = "Skeletal Mesh Import", Meta = (DataflowInput, ClampMin = "0", DisplayName = "LOD Index"))
 	int32 LODIndex = 0;
 
 	/** Enable single import section mode. */
@@ -46,7 +46,7 @@ public:
 	bool bImportSingleSection = false;
 
 	/** The skeletal mesh LOD section to import. If not enabled, then all sections will be imported. */
-	UPROPERTY(EditAnywhere, Category = "Skeletal Mesh Import", Meta = (ClampMin = "0", EditCondition = "bImportSingleSection"))
+	UPROPERTY(EditAnywhere, Category = "Skeletal Mesh Import", Meta = (DataflowInput, ClampMin = "0", EditCondition = "bImportSingleSection"))
 	int32 SectionIndex = 0;
 
 	/**

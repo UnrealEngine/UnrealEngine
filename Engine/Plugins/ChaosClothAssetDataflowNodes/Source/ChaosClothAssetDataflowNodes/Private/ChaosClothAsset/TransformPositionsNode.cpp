@@ -13,6 +13,21 @@ FChaosClothAssetTransformPositionsNode::FChaosClothAssetTransformPositionsNode(c
 {
 	RegisterInputConnection(&Collection);
 	RegisterOutputConnection(&Collection, &Collection);
+	auto RegisterHiddenInput = [this](const auto* Reference)
+		{
+			RegisterInputConnection(Reference)
+				.SetCanHidePin(true)
+				.SetPinIsHidden(true);
+		};
+	RegisterHiddenInput(&Sim2DScale);
+	RegisterHiddenInput(&Sim2DRotation);
+	RegisterHiddenInput(&Sim2DTranslation);
+	RegisterHiddenInput(&Sim3DScale);
+	RegisterHiddenInput(&Sim3DRotation);
+	RegisterHiddenInput(&Sim3DTranslation);
+	RegisterHiddenInput(&RenderScale);
+	RegisterHiddenInput(&RenderRotation);
+	RegisterHiddenInput(&RenderTranslation);
 }
 
 void FChaosClothAssetTransformPositionsNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
@@ -31,20 +46,23 @@ void FChaosClothAssetTransformPositionsNode::Evaluate(UE::Dataflow::FContext& Co
 		{
 			if (bTransform2DSimPositions)
 			{
-				auto Transform2D = [this](TArrayView<FVector2f>&& SimPositions2D)
+				const FVector2f Scale = GetValue(Context, &Sim2DScale);
+				const float Rotation = GetValue(Context, &Sim2DRotation);
+				const FVector2f Translation = GetValue(Context, &Sim2DTranslation);
+				auto Transform2D = [&Scale, Rotation, &Translation](TArrayView<FVector2f>&& SimPositions2D)
 				{
 					for (FVector2f& SimPosition : SimPositions2D)
 					{
 						// Scale
-						SimPosition = SimPosition * Sim2DScale;
+						SimPosition = SimPosition * Scale;
 						// Rotate
 						float SinAngle, CosAngle;
-						FMath::SinCos(&SinAngle, &CosAngle, FMath::DegreesToRadians(Sim2DRotation));
+						FMath::SinCos(&SinAngle, &CosAngle, FMath::DegreesToRadians(Rotation));
 						SimPosition = FVector2f(
 							SimPosition.X * CosAngle - SimPosition.Y * SinAngle,
 							SimPosition.Y * CosAngle + SimPosition.X * SinAngle);  // Clockwise rotation
 						// Translate
-						SimPosition += FVector2f(Sim2DTranslation.X, Sim2DTranslation.Y);
+						SimPosition += Translation;
 					}
 				};
 
@@ -64,7 +82,10 @@ void FChaosClothAssetTransformPositionsNode::Evaluate(UE::Dataflow::FContext& Co
 			}
 			if (bTransform3DSimPositions)
 			{
-				const FTransform3f Transform(FRotator3f(Sim3DRotation.X, Sim3DRotation.Y, Sim3DRotation.Z), Sim3DTranslation, Sim3DScale);
+				const FVector3f Scale = GetValue(Context, &Sim3DScale);
+				const FVector3f Rotation = GetValue(Context, &Sim3DRotation);
+				const FVector3f Translation = GetValue(Context, &Sim3DTranslation);
+				const FTransform3f Transform(FRotator3f(Rotation.X, Rotation.Y, Rotation.Z), Translation, Scale);
 
 				TArrayView<FVector3f> SimPositions3D = ClothFacade.GetSimPosition3D();
 				for (FVector3f& SimPosition : SimPositions3D)
@@ -74,8 +95,11 @@ void FChaosClothAssetTransformPositionsNode::Evaluate(UE::Dataflow::FContext& Co
 			}
 			if (bTransformRenderPositions)
 			{
-				const FTransform3f Transform(FRotator3f(RenderRotation.X, RenderRotation.Y, RenderRotation.Z), RenderTranslation, RenderScale);
-				auto Transform3D = [this, &Transform](TArrayView<FVector3f>&& RenderPositions)
+				const FVector3f Scale = GetValue(Context, &RenderScale);
+				const FVector3f Rotation = GetValue(Context, &RenderRotation);
+				const FVector3f Translation = GetValue(Context, &RenderTranslation);
+				const FTransform3f Transform(FRotator3f(Rotation.X, Rotation.Y, Rotation.Z), Translation, Scale);
+				auto Transform3D = [&Transform](TArrayView<FVector3f>&& RenderPositions)
 				{
 					for (FVector3f& RenderPosition : RenderPositions)
 					{

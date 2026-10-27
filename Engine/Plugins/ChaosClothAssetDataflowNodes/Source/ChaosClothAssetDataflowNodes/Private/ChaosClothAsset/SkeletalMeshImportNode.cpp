@@ -40,6 +40,8 @@ FChaosClothAssetSkeletalMeshImportNode_v2::FChaosClothAssetSkeletalMeshImportNod
 	: FDataflowNode(InParam, InGuid)
 {
 	RegisterInputConnection(&SkeletalMesh);
+	RegisterInputConnection(&LODIndex).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&SectionIndex).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterOutputConnection(&Collection);
 }
 
@@ -55,14 +57,15 @@ void FChaosClothAssetSkeletalMeshImportNode_v2::Evaluate(UE::Dataflow::FContext&
 
 		if (const USkeletalMesh* const InSkeletalMesh = GetValue(Context, &SkeletalMesh))
 		{
+			const int32 InLODIndex = GetValue(Context, &LODIndex);
 			const FSkeletalMeshModel* ImportedModel = InSkeletalMesh->GetImportedModel();
-			const bool bIsValidLOD = ImportedModel && ImportedModel->LODModels.IsValidIndex(LODIndex);
+			const bool bIsValidLOD = ImportedModel && ImportedModel->LODModels.IsValidIndex(InLODIndex);
 			if (!bIsValidLOD)
 			{
 				Context.Warning(
 					FText::Format(
 						LOCTEXT("InvalidLODDetails", "No valid LOD {0} found for skeletal mesh {1}."),
-						LODIndex,
+						InLODIndex,
 						FText::FromString(InSkeletalMesh->GetName()))
 					, this, Out
 				);
@@ -71,9 +74,10 @@ void FChaosClothAssetSkeletalMeshImportNode_v2::Evaluate(UE::Dataflow::FContext&
 				return;
 			}
 
-			const FSkeletalMeshLODModel& LODModel = ImportedModel->LODModels[LODIndex];
-			const int32 FirstSection = bImportSingleSection ? SectionIndex : 0;
-			const int32 LastSection = bImportSingleSection ? SectionIndex : LODModel.Sections.Num() - 1;
+			const FSkeletalMeshLODModel& LODModel = ImportedModel->LODModels[InLODIndex];
+			const int32 InSectionIndex = GetValue(Context, &SectionIndex);
+			const int32 FirstSection = bImportSingleSection ? InSectionIndex : 0;
+			const int32 LastSection = bImportSingleSection ? InSectionIndex : LODModel.Sections.Num() - 1;
 			constexpr bool bImportSimMeshNormals = true;
 
 			TArray<int32> Sim2DToSKMIndex;
@@ -103,7 +107,7 @@ void FChaosClothAssetSkeletalMeshImportNode_v2::Evaluate(UE::Dataflow::FContext&
 				{
 					const TArray<FSkeletalMaterial>& Materials = InSkeletalMesh->GetMaterials();
 
-					const FSkeletalMeshLODInfo* const SkeletalMeshLODInfo = InSkeletalMesh->GetLODInfo(LODIndex);
+					const FSkeletalMeshLODInfo* const SkeletalMeshLODInfo = InSkeletalMesh->GetLODInfo(InLODIndex);
 					const int32 MaterialIndex =
 						SkeletalMeshLODInfo &&
 						SkeletalMeshLODInfo->LODMaterialMap.IsValidIndex(Section) &&
@@ -142,9 +146,9 @@ void FChaosClothAssetSkeletalMeshImportNode_v2::Evaluate(UE::Dataflow::FContext&
 					const TArray<TObjectPtr<UMorphTarget>>& MorphTargets = InSkeletalMesh->GetMorphTargets();
 					for (const UMorphTarget* const MorphTarget : MorphTargets)
 					{
-						if (MorphTarget && MorphTarget->HasDataForLOD(LODIndex))
+						if (MorphTarget && MorphTarget->HasDataForLOD(InLODIndex))
 						{
-							const FMorphTargetLODModel& MorphTargetLODModel = MorphTarget->GetMorphLODModels()[LODIndex];
+							const FMorphTargetLODModel& MorphTargetLODModel = MorphTarget->GetMorphLODModels()[InLODIndex];
 
 							TArray<int32> MissingIndices;
 							TArray<FVector3f> PositionDelta;
