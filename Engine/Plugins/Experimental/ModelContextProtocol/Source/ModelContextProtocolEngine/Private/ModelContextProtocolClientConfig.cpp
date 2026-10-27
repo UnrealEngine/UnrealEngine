@@ -3,9 +3,9 @@
 #include "ModelContextProtocolClientConfig.h"
 #include "ModelContextProtocol.h"
 
+#include "Containers/Array.h"
 #include "Dom/JsonObject.h"
 #include "HAL/PlatformFileManager.h"
-#include "HAL/PlatformProcess.h"
 #include "Misc/App.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -44,9 +44,49 @@ namespace UE::ModelContextProtocol::Private
 	}
 
 	static constexpr const TCHAR* ServerEntryName = UE::ModelContextProtocol::DefaultServerName;
-	static constexpr const TCHAR* TraceAnalyzerEntryName = TEXT("unreal-insights");
+	using namespace UE::ModelContextProtocol::ClientConfiguration;
 
-	bool WriteJsonClientConfiguration(const FString& FilePath, const FClientConfigDescriptor& Descriptor, const FString& ServerUrl, const FString& TraceAnalyzerExePath)
+	TArray<FServerConfiguration> RegisteredServerConfigurations;
+
+	TArray<FServerConfiguration> BuildServerConfigurations(uint32 Port, const FString& UrlPath)
+	{
+		check(IsInGameThread());
+		TArray<FServerConfiguration> ServerConfigurations = RegisteredServerConfigurations;
+		ServerConfigurations.Insert({ ServerEntryName, FString(), UE::ModelContextProtocol::FormatServerUrl(Port, UrlPath) }, 0);
+		return ServerConfigurations;
+	}
+
+	FString QuoteTomlString(const FString& Value)
+	{
+		FString Quoted = TEXT("\"");
+		for (TCHAR Character : Value)
+		{
+			switch (Character)
+			{
+			case TEXT('"'): Quoted += TEXT("\\\""); break;
+			case TEXT('\\'): Quoted += TEXT("\\\\"); break;
+			case TEXT('\b'): Quoted += TEXT("\\b"); break;
+			case TEXT('\t'): Quoted += TEXT("\\t"); break;
+			case TEXT('\n'): Quoted += TEXT("\\n"); break;
+			case TEXT('\f'): Quoted += TEXT("\\f"); break;
+			case TEXT('\r'): Quoted += TEXT("\\r"); break;
+			default:
+				if (Character < 0x20 || Character == 0x7f)
+				{
+					Quoted += FString::Printf(TEXT("\\u%04X"), static_cast<uint32>(Character));
+				}
+				else
+				{
+					Quoted.AppendChar(Character);
+				}
+				break;
+			}
+		}
+		Quoted += TEXT("\"");
+		return Quoted;
+	}
+
+	bool WriteJsonClientConfiguration(const FString& FilePath, const FClientConfigDescriptor& Descriptor, const TArray<FServerConfiguration>& ServerConfigurations)
 	{
 		// Read existing file if present
 		TSharedPtr<FJsonObject> RootObject;
@@ -79,29 +119,20 @@ namespace UE::ModelContextProtocol::Private
 		}
 
 		// Create the server entry
-		TSharedPtr<FJsonObject> ServerEntry = MakeShared<FJsonObject>();
-		if (Descriptor.bIncludeTypeField)
+		for (const FServerConfiguration& ServerConfiguration : ServerConfigurations)
 		{
-			ServerEntry->SetStringField(TEXT("type"), TEXT("http"));
-		}
-		ServerEntry->SetStringField(Descriptor.UrlFieldName, ServerUrl);
-
-		ServersObject->SetObjectField(ServerEntryName, ServerEntry);
-
-		/** TODO: This is for shipping 43.00. Clean this up quickly with a generic solution. DO NOT copy this pattern! */
-		if (!TraceAnalyzerExePath.IsEmpty())
-		{
-			TSharedPtr<FJsonObject> TraceAnalyzerEntry = MakeShared<FJsonObject>();
+			if (ServerConfiguration.Command.IsEmpty() && ServerConfiguration.Url.IsEmpty())
+			{
+				ServersObject->RemoveField(ServerConfiguration.Name);
+				continue;
+			}
+			TSharedPtr<FJsonObject> ServerEntry = MakeShared<FJsonObject>();
 			if (Descriptor.bIncludeTypeField)
 			{
-				TraceAnalyzerEntry->SetStringField(TEXT("type"), TEXT("stdio"));
+				ServerEntry->SetStringField(TEXT("type"), ServerConfiguration.Url.IsEmpty() ? TEXT("stdio") : TEXT("http"));
 			}
-			TraceAnalyzerEntry->SetStringField(TEXT("command"), TraceAnalyzerExePath);
-			ServersObject->SetObjectField(TraceAnalyzerEntryName, TraceAnalyzerEntry);
-		}
-		else
-		{
-			ServersObject->RemoveField(TraceAnalyzerEntryName);
+			ServerEntry->SetStringField(ServerConfiguration.Url.IsEmpty() ? TEXT("command") : Descriptor.UrlFieldName, ServerConfiguration.Url.IsEmpty() ? ServerConfiguration.Command : ServerConfiguration.Url);
+			ServersObject->SetObjectField(ServerConfiguration.Name, ServerEntry);
 		}
 
 		RootObject->SetObjectField(Descriptor.ServersRootKey, ServersObject);
@@ -124,7 +155,7 @@ namespace UE::ModelContextProtocol::Private
 			return false;
 		}
 
-		if (FFileHelper::SaveStringToFile(OutputString, *FilePath))
+		if (FFileHelper::SaveStringToFile(OutputString, *FilePath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 		{
 			UE_LOGF(LogModelContextProtocol, Display, "MCP client configuration written to: %ls", *FilePath);
 			return true;
@@ -134,11 +165,11 @@ namespace UE::ModelContextProtocol::Private
 		return false;
 	}
 
-	bool WriteTomlClientConfiguration(const FString& FilePath, const FString& ServerUrl, const FString& TraceAnalyzerExePath)
+	bool WriteTomlClientConfiguration(const FString& FilePath, const TArray<FServerConfiguration>& ServerConfigurations)
 	{
 		if (FPlatformFileManager::Get().GetPlatformFile().FileExists(*FilePath))
 		{
-			UE_LOGF(LogModelContextProtocol, Error, "Codex configuration already exists at: %ls. TOML format does not support safe upsert — edit manually to add [mcp_servers.%ls].", *FilePath, ServerEntryName);
+			UE_LOGF(LogModelContextProtocol, Error, "Codex configuration already exists at: %ls. TOML format does not support safe upsert - edit manually to add [mcp_servers.%ls].", *FilePath, ServerEntryName);
 			return false;
 		}
 
@@ -151,15 +182,16 @@ namespace UE::ModelContextProtocol::Private
 		}
 
 		FString TomlContent;
-		TomlContent += FString::Printf(TEXT("[mcp_servers.%s]\n"), ServerEntryName);
-		TomlContent += FString::Printf(TEXT("url = \"%s\"\n"), *ServerUrl);
-		if (!TraceAnalyzerExePath.IsEmpty())
+		for (const FServerConfiguration& ServerConfiguration : ServerConfigurations)
 		{
-			TomlContent += FString::Printf(TEXT("\n[mcp_servers.%s]\n"), TraceAnalyzerEntryName);
-			TomlContent += FString::Printf(TEXT("command = \"%s\"\n"), *TraceAnalyzerExePath);
+			if (!ServerConfiguration.Command.IsEmpty() || !ServerConfiguration.Url.IsEmpty())
+			{
+				TomlContent += FString::Printf(TEXT("[mcp_servers.%s]\n"), *QuoteTomlString(ServerConfiguration.Name));
+				TomlContent += FString::Printf(TEXT("%s = %s\n\n"), ServerConfiguration.Url.IsEmpty() ? TEXT("command") : TEXT("url"), *QuoteTomlString(ServerConfiguration.Url.IsEmpty() ? ServerConfiguration.Command : ServerConfiguration.Url));
+			}
 		}
 
-		if (FFileHelper::SaveStringToFile(TomlContent, *FilePath))
+		if (FFileHelper::SaveStringToFile(TomlContent, *FilePath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 		{
 			UE_LOGF(LogModelContextProtocol, Display, "MCP client configuration written to: %ls", *FilePath);
 			return true;
@@ -167,6 +199,27 @@ namespace UE::ModelContextProtocol::Private
 
 		UE_LOGF(LogModelContextProtocol, Warning, "Failed to write MCP client configuration to: %ls", *FilePath);
 		return false;
+	}
+
+	bool WriteClientConfiguration(EModelContextProtocolClient Client, const FString& BaseDirectory, const TArray<FServerConfiguration>& ServerConfigurations)
+	{
+		const FClientConfigDescriptor Descriptor = GetClientConfigDescriptor(Client);
+		if (Descriptor.RelativeFilePath.IsEmpty())
+		{
+			UE_LOGF(LogModelContextProtocol, Warning, "Unknown MCP client type");
+			return false;
+		}
+
+		const FString FilePath = ClientConfiguration::GetFilePath(Client, BaseDirectory);
+
+		if (Descriptor.bIsToml)
+		{
+			return WriteTomlClientConfiguration(FilePath, ServerConfigurations);
+		}
+		else
+		{
+			return WriteJsonClientConfiguration(FilePath, Descriptor, ServerConfigurations);
+		}
 	}
 }
 
@@ -190,48 +243,42 @@ namespace UE::ModelContextProtocol::ClientConfiguration
 		return RelativePath.IsEmpty() ? FString() : FPaths::Combine(GetRootDirectory(BaseDirectory), RelativePath);
 	}
 
-	/** TODO: This is for shipping 43.00. Clean this up quickly with a generic solution. DO NOT copy this pattern! */
-	FString GetTraceAnalyzerExePath()
+	bool RegisterServerConfiguration(const FServerConfiguration& ServerConfiguration)
 	{
-		const FString PublicExePath = FPaths::EngineDir() / TEXT("Binaries") / FPlatformProcess::GetBinariesSubdirectory() / TEXT("UnrealInsightsMCP") + FPaths::GetExtension(FPlatformProcess::ExecutablePath(), true);
-		if (FPaths::FileExists(PublicExePath))
+		check(IsInGameThread());
+		if (ServerConfiguration.Name.IsEmpty() || ServerConfiguration.Name == Private::ServerEntryName || Private::RegisteredServerConfigurations.ContainsByPredicate([&ServerConfiguration](const FServerConfiguration& RegisteredServerConfiguration) { return RegisteredServerConfiguration.Name == ServerConfiguration.Name; }))
 		{
-			return FPaths::ConvertRelativePathToFull(PublicExePath);
-		}
-
-		const FString InternalExePath = FPaths::ConvertPath(PublicExePath, FPaths::EPathConversion::Engine_NotForLicensees);
-		return FPaths::FileExists(InternalExePath) ? FPaths::ConvertRelativePathToFull(InternalExePath) : FString();
-	}
-
-	bool Write(EModelContextProtocolClient Client, uint32 Port, const FString& UrlPath, const FString& BaseDirectory, const FString& TraceAnalyzerExePath)
-	{
-		const Private::FClientConfigDescriptor Descriptor = Private::GetClientConfigDescriptor(Client);
-		if (Descriptor.RelativeFilePath.IsEmpty())
-		{
-			UE_LOGF(LogModelContextProtocol, Warning, "Unknown MCP client type");
+			UE_LOGF(LogModelContextProtocol, Warning, "Invalid or duplicate MCP server name: '%ls'", *ServerConfiguration.Name);
 			return false;
 		}
-
-		const FString ServerUrl = UE::ModelContextProtocol::FormatServerUrl(Port, UrlPath);
-		const FString FilePath = GetFilePath(Client, BaseDirectory);
-
-		if (Descriptor.bIsToml)
+		if (!ServerConfiguration.Command.IsEmpty() && !ServerConfiguration.Url.IsEmpty())
 		{
-			return Private::WriteTomlClientConfiguration(FilePath, ServerUrl, TraceAnalyzerExePath);
+			UE_LOGF(LogModelContextProtocol, Warning, "MCP server has both Command and Url: '%ls'", *ServerConfiguration.Name);
+			return false;
 		}
-		else
-		{
-			return Private::WriteJsonClientConfiguration(FilePath, Descriptor, ServerUrl, TraceAnalyzerExePath);
-		}
+		Private::RegisteredServerConfigurations.Add(ServerConfiguration);
+		return true;
 	}
 
-	int32 WriteAll(uint32 Port, const FString& UrlPath, const FString& BaseDirectory, const FString& TraceAnalyzerExePath)
+	bool UnregisterServerConfiguration(const FString& Name)
 	{
+		check(IsInGameThread());
+		return Private::RegisteredServerConfigurations.RemoveAll([&Name](const FServerConfiguration& ServerConfiguration) { return ServerConfiguration.Name == Name; }) > 0;
+	}
+
+	bool Write(EModelContextProtocolClient Client, uint32 Port, const FString& UrlPath, const FString& BaseDirectory)
+	{
+		return Private::WriteClientConfiguration(Client, BaseDirectory, Private::BuildServerConfigurations(Port, UrlPath));
+	}
+
+	int32 WriteAll(uint32 Port, const FString& UrlPath, const FString& BaseDirectory)
+	{
+		const TArray<FServerConfiguration> ServerConfigurations = Private::BuildServerConfigurations(Port, UrlPath);
 		int32 SuccessCount = 0;
 
 		for (uint8 Index = 0; Index < static_cast<uint8>(EModelContextProtocolClient::Count); ++Index)
 		{
-			if (Write(static_cast<EModelContextProtocolClient>(Index), Port, UrlPath, BaseDirectory, TraceAnalyzerExePath))
+			if (Private::WriteClientConfiguration(static_cast<EModelContextProtocolClient>(Index), BaseDirectory, ServerConfigurations))
 			{
 				++SuccessCount;
 			}
