@@ -6,6 +6,7 @@
 #include "Harmonix/MusicalTimebase.h"
 #include "HarmonixMidi/MidiSongPos.h"
 #include "HarmonixMidi/SongMaps.h"
+#include "Misc/Optional.h"
 
 struct FMusicClockSettingsBase;
 struct ISongMapEvaluator;
@@ -24,9 +25,12 @@ public:
 
 	UE_API virtual bool CalculateSongPosWithOffset(float MsOffset, ECalibratedMusicTimebase Timebase, FMidiSongPos& OutResult) const;
 
-	// Maps a raw FPlatformTime::Seconds() value to tempo-map seconds, with no clock offset or loop wrap applied.
-	// Anchor-aware overrides interpolate between anchors; the default returns 0.
-	virtual double GetSongTimeAtPlatformTime(double PlatformTimeSeconds) const { return 0.0; }
+	// Maps a raw FPlatformTime::Seconds() value, plus OffsetSeconds, to song seconds on the clock's own ticks.
+	// Anchor-aware overrides interpolate between anchors; unset here, and until the first anchor.
+	virtual TOptional<double> GetSongTimeAtPlatformTime(double PlatformTimeSeconds, double OffsetSeconds = 0.0) const
+	{
+		return {};
+	}
 
 	UE_API double GetWallClockTime() const;
 

@@ -47,9 +47,9 @@ public:
 
 	bool RunPastMusicEnd = false;
 
-	// Anchor-based mapping from platform time to tempo-map seconds.
+	// Anchor-based mapping from platform time to song seconds on the clock's own ticks.
 	// Forwards to the shared implementation on the history, which UMetasoundMusicSource also uses.
-	virtual double GetSongTimeAtPlatformTime(double PlatformTimeSeconds) const override;
+	virtual TOptional<double> GetSongTimeAtPlatformTime(double PlatformTimeSeconds, double OffsetSeconds = 0.0) const override;
 
 protected:
 	void OnGeneratorAttached();

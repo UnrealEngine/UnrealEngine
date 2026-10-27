@@ -116,14 +116,14 @@ void FMusicClockHistoryDebugLog::WriteTraces(const FString& DisplayName, bool bC
 		MeanCorrectionMs, WorstCorrection * 1000.0, NumCorrections);
 
 	// Loud, because every other number above was computed from a trace with holes in it.
-	if (HarvestGapCount > 0 || TornReadCount > 0)
+	if (HarvestGapCount > 0 || LappedReadCount > 0)
 	{
 		UE_LOGF(LogMusicClockHistoryDebug, Warning,
 			"[%ls] Trace for %ls (%ls) [%d] is incomplete: the audio thread lapped the "
-			"harvest %d time(s) costing %u entries, and %d slot(s) were overwritten while "
-			"being read. The clock itself was unaffected - this is the recording, not the clock.",
+			"harvest %d time(s) costing %u entries, and %d slot(s) were overwritten before "
+			"they were read. The clock itself was unaffected - this is the recording, not the clock.",
 			*MusicClockHistoryDebugLog::NowText(), *DisplayName, *NetRole, InstanceId,
-			HarvestGapCount, LostEntryCount, TornReadCount);
+			HarvestGapCount, LostEntryCount, LappedReadCount);
 	}
 
 	TArray<FString> Lines;
@@ -178,6 +178,8 @@ void FMusicClockHistoryDebugLog::Capture(
 	const UObject* WorldContext,
 	const FString& InClockVertex)
 {
+	using HarmonixMetasound::Analysis::FMidiClockSongPosition;
+
 	NetRole = MusicClockHistoryDebugLog::NetRoleName(WorldContext);
 	ClockVertex = InClockVertex;
 
@@ -194,7 +196,7 @@ void FMusicClockHistoryDebugLog::Capture(
 		bHasHarvested = false;
 		HarvestGapCount = 0;
 		LostEntryCount = 0;
-		TornReadCount = 0;
+		LappedReadCount = 0;
 		// Residue is cumulative, so a new trace starts it from zero rather than from where the last one left off.
 		AccumulatedResidue = 0.0;
 		bHavePrevEndBlock = false;
@@ -247,9 +249,10 @@ void FMusicClockHistoryDebugLog::Capture(
 		DebugTime.SampleCountSecondsPlatformTime = 0.0;
 		if (History.SampleRate > 0)
 		{
-			const auto LastEntry = History.Positions.GetEntryUnlocked(History.Positions.GetLastWriteIndex());
-			DebugTime.SampleCountSeconds = (double)LastEntry.Item->SampleCount / (double)History.SampleRate;
-			DebugTime.SampleCountSecondsPlatformTime = LastEntry.Item->DebugPlatformTime - GStartTime;
+			FMidiClockSongPosition LastEntry;
+			History.Positions.CopyLocked(History.Positions.GetLastWriteIndex(), LastEntry);
+			DebugTime.SampleCountSeconds = (double)LastEntry.SampleCount / (double)History.SampleRate;
+			DebugTime.SampleCountSecondsPlatformTime = LastEntry.DebugPlatformTime - GStartTime;
 		}
 
 		const FString& Name = DisplayName;
@@ -273,8 +276,9 @@ void FMusicClockHistoryDebugLog::Capture(
 			// Track the oldest index for the forward sweep.
 			while (SlotsRemaining-- > 0)
 			{
-				const auto Entry = History.Positions.GetEntryUnlocked(Index);
-				if (bHasHarvested && Entry.Serial <= LastHarvestedSerial)
+				FMidiClockSongPosition Entry;
+				const uint32 Serial = History.Positions.CopyLocked(Index, Entry);
+				if (bHasHarvested && Serial <= LastHarvestedSerial)
 				{
 					break;
 				}
@@ -283,15 +287,15 @@ void FMusicClockHistoryDebugLog::Capture(
 					// Past the anchor, walking older.
 					OldestInRangeIndex = Index;
 				}
-				else if (Entry.Item->IsAnchor() && ++AnchorsSeen >= 2)
+				else if (Entry.IsAnchor() && ++AnchorsSeen >= 2)
 				{
 					// The newest anchor is still being refined; this one is final.
-					HarvestMax = Entry.Serial;
+					HarvestMax = Serial;
 					bFoundAnchor = true;
 					OldestInRangeIndex = Index;
 				}
 
-				if (Entry.Item->bDiscontinuous)
+				if (Entry.bDiscontinuous)
 				{
 					// Nothing older belongs to this timeline, so never harvest across it.
 					break;
@@ -305,7 +309,8 @@ void FMusicClockHistoryDebugLog::Capture(
 			{
 				// Start at the oldest entry the sweep reached,
 				// so an early break harvests only what the ring actually still holds.
-				const uint32 OldestSerial = History.Positions.GetEntryUnlocked(OldestInRangeIndex).Serial;
+				FMidiClockSongPosition Oldest;
+				const uint32 OldestSerial = History.Positions.CopyLocked(OldestInRangeIndex, Oldest);
 
 				// The sweep is bounded by the ring, so more writes than that since the last harvest lapped us. Mark it,
 				// or the trace shows a silent jump.
@@ -320,64 +325,52 @@ void FMusicClockHistoryDebugLog::Capture(
 				int32 ForwardIndex = OldestInRangeIndex;
 				for (uint32 SerialToHarvest = OldestSerial; SerialToHarvest <= HarvestMax; ++SerialToHarvest)
 				{
-					const auto Entry = History.Positions.GetEntryUnlocked(ForwardIndex);
-					// Read without the slot's lock, so the writer can overwrite it underneath us.
-					// The serial comes back with the item: a mismatch means the slot moved on.
-					if (Entry.Serial != SerialToHarvest)
+					// Copied under the slot lock. A serial mismatch means the writer lapped us and the slot moved on.
+					FMidiClockSongPosition Entry;
+					if (History.Positions.CopyLocked(ForwardIndex, Entry) != SerialToHarvest)
 					{
-						++TornReadCount;
+						++LappedReadCount;
 						bHavePrevEndBlock = false;
 						bPendingHarvestGap = true;
 						History.Positions.IncrementIndex(ForwardIndex);
 						continue;
 					}
 					FDebugSampleTime DST;
-					DST.SampleCountSeconds = (double)Entry.Item->SampleCount / (double)History.SampleRate;
-					DST.SampleCountSecondsPlatformTime = Entry.Item->DebugPlatformTime - GStartTime;
-					DST.EntryStampSeconds = Entry.Item->DebugEntryStamp - GStartTime;
+					DST.SampleCountSeconds = (double)Entry.SampleCount / (double)History.SampleRate;
+					DST.SampleCountSecondsPlatformTime = Entry.DebugPlatformTime - GStartTime;
+					DST.EntryStampSeconds = Entry.DebugEntryStamp - GStartTime;
 					DST.UpToTickSeconds = (MapChain && MapChain->SongMaps)
-						? (double)MapChain->SongMaps->TickToMs((float)Entry.Item->UpToTick) / 1000.0
+						? (double)MapChain->SongMaps->TickToMs((float)Entry.UpToTick) / 1000.0
 						: 0.0;
-					DST.LastInBlock = Entry.Item->bDebugEndBlock;
+					DST.LastInBlock = Entry.bDebugEndBlock;
 
 					// Residue is reconstructed, a pure function of SampleCount and the corrected stamp.
 					// Uses DebugEntryStamp to match what the analyzer compared.
-					if (Entry.Item->bDiscontinuous)
+					if (Entry.bDiscontinuous)
 					{
 						AccumulatedResidue = 0.0;
 						bHavePrevEndBlock = false;
 					}
-					if (Entry.Item->bDebugEndBlock)
+					if (Entry.bDebugEndBlock)
 					{
 						if (bHavePrevEndBlock)
 						{
-							const double DeltaSampleTime = (double)(Entry.Item->SampleCount - PrevEndBlockSampleCount) / (double)History.SampleRate;
-							AccumulatedResidue += DeltaSampleTime - (Entry.Item->DebugEntryStamp - PrevEndBlockPlatformTime);
+							const double DeltaSampleTime = (double)(Entry.SampleCount - PrevEndBlockSampleCount) / (double)History.SampleRate;
+							AccumulatedResidue += DeltaSampleTime - (Entry.DebugEntryStamp - PrevEndBlockPlatformTime);
 						}
-						PrevEndBlockSampleCount = Entry.Item->SampleCount;
-						PrevEndBlockPlatformTime = Entry.Item->DebugEntryStamp;
+						PrevEndBlockSampleCount = Entry.SampleCount;
+						PrevEndBlockPlatformTime = Entry.DebugEntryStamp;
 						bHavePrevEndBlock = true;
 					}
-					DST.Residue = Entry.Item->bDebugEndBlock ? AccumulatedResidue : 0.0;
-					DST.Anchor = Entry.Item->IsAnchor();
-					DST.AnchorPlatformTime = Entry.Item->IsAnchor() ? Entry.Item->AnchorPlatformTime - GStartTime : 0.0;
-					DST.AnchorSeedTime = Entry.Item->IsAnchor() ? Entry.Item->DebugAnchorSeedTime - GStartTime : 0.0;
-					DST.Discontinuous = Entry.Item->bDiscontinuous;
-					DST.Speed = Entry.Item->CurrentSpeed;
-					DST.Tempo = Entry.Item->DebugTempo;
-					DST.TransportState = Entry.Item->CurrentTransportState;
+					DST.Residue = Entry.bDebugEndBlock ? AccumulatedResidue : 0.0;
+					DST.Anchor = Entry.IsAnchor();
+					DST.AnchorPlatformTime = Entry.IsAnchor() ? Entry.AnchorPlatformTime - GStartTime : 0.0;
+					DST.AnchorSeedTime = Entry.IsAnchor() ? Entry.DebugAnchorSeedTime - GStartTime : 0.0;
+					DST.Discontinuous = Entry.bDiscontinuous;
+					DST.Speed = Entry.CurrentSpeed;
+					DST.Tempo = Entry.DebugTempo;
+					DST.TransportState = Entry.CurrentTransportState;
 					DST.HarvestGap = bPendingHarvestGap;
-
-					// Checked again after the copy, not only before it: the writer can come through while these fields
-					// are being read, leaving DST holding a mix of two entries.
-					if (History.Positions.GetEntryUnlocked(ForwardIndex).Serial != SerialToHarvest)
-					{
-						++TornReadCount;
-						bHavePrevEndBlock = false;
-						bPendingHarvestGap = true;
-						History.Positions.IncrementIndex(ForwardIndex);
-						continue;
-					}
 					bPendingHarvestGap = false;
 					DebugSampleTimes.Add(DST);
 

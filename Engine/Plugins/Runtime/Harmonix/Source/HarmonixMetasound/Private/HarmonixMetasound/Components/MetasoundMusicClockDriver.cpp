@@ -58,7 +58,7 @@ namespace MetasoundMusicClockDriver
 	FAutoConsoleVariableRef CVarUseAnchoredAudioTime(
 		TEXT("au.MusicClockComponent.UseAnchoredAudioTime"),
 		bUseAnchoredAudioTime,
-		TEXT("Drive audio render time by asking the clock history's anchors where the song was at the current platform time, instead of the sample count smoothing loop. 0 restores the old path."),
+		TEXT("Drive audio render time, in the clock driver and UMetasoundMusicSource alike, by asking the clock history's anchors where the song was at the current platform time, instead of the sample count smoothing loop. 0 restores the old smoothing; fixes to the shared clock history remain."),
 		ECVF_Default);
 }
 
@@ -218,15 +218,20 @@ FMidiSongPos FMetasoundMusicClockDriver::CalculateSongPosAtMsForOffsetClock(floa
 	return OutSongPos;
 }
 
-double FMetasoundMusicClockDriver::GetSongTimeAtPlatformTime(double PlatformTimeSeconds) const
+TOptional<double> FMetasoundMusicClockDriver::GetSongTimeAtPlatformTime(double PlatformTimeSeconds, double OffsetSeconds) const
 {
 	if (!ClockHistory || !CurrentMapChain || !CurrentMapChain->SongMaps)
 	{
-		return 0.0;
+		return {};
 	}
-	const TOptional<HarmonixMetasound::Analysis::FAnchoredSongTime> Time =
-		ClockHistory->GetSongTimeAtPlatformTime(*CurrentMapChain->SongMaps, PlatformTimeSeconds);
-	return Time.IsSet() ? Time->TempoMapSeconds : 0.0;
+	// On the clock's own ticks, where it reports its position, as UMetasoundMusicSource answers.
+	const TOptional<HarmonixMetasound::Analysis::FAnchoredSongTime> At =
+		ClockHistory->GetSongTimeAtPlatformTime(*CurrentMapChain->SongMaps, PlatformTimeSeconds, OffsetSeconds);
+	if (!At.IsSet())
+	{
+		return {};
+	}
+	return At->TickShiftedSeconds(*CurrentMapChain->SongMaps, CurrentMapChain->LoopLengthTicks);
 }
 
 bool FMetasoundMusicClockDriver::CheckForSeek(float FirstTick, float NextTick, float CurrentTempo, int32 TicksPerQuarter) const
@@ -622,8 +627,8 @@ bool FMetasoundMusicClockDriver::RefreshCurrentSongPosFromHistory()
 		const double ExperienceOffsetSeconds = FHarmonixModule::Get().GetMeasuredUserExperienceAndReactionToAudioRenderOffsetMs() / 1000.0;
 		const double VideoOffsetSeconds = FHarmonixModule::Get().GetMeasuredVideoToAudioRenderOffsetMs() / 1000.0;
 		const TOptional<FAnchoredSongTime> AudioAt = ClockHistory->GetSongTimeAtPlatformTime(Maps, NowPlatformTimeSeconds);
-		const TOptional<FAnchoredSongTime> ExperiencedAt = ClockHistory->GetSongTimeAtPlatformTime(Maps, NowPlatformTimeSeconds - ExperienceOffsetSeconds);
-		const TOptional<FAnchoredSongTime> VideoAt = ClockHistory->GetSongTimeAtPlatformTime(Maps, NowPlatformTimeSeconds - VideoOffsetSeconds);
+		const TOptional<FAnchoredSongTime> ExperiencedAt = ClockHistory->GetSongTimeAtPlatformTime(Maps, NowPlatformTimeSeconds, -ExperienceOffsetSeconds);
+		const TOptional<FAnchoredSongTime> VideoAt = ClockHistory->GetSongTimeAtPlatformTime(Maps, NowPlatformTimeSeconds, -VideoOffsetSeconds);
 
 		// CheckForSeek sizes its expected tick advance from this, and returning below skips where the
 		// sync loop maintains it. Left at zero it expects no advance, so every frame looks like a seek.
@@ -632,11 +637,11 @@ bool FMetasoundMusicClockDriver::RefreshCurrentSongPosFromHistory()
 		DeltaSecondsBetweenRefreshes = CurrentWallClockSeconds - LastRefreshWallClockTimeSeconds;
 		LastRefreshWallClockTimeSeconds = CurrentWallClockSeconds;
 
-		// Before the first anchor there is no answer, so leave the positions unset, as the old path does while it fills.
+		// Before the first anchor there is no answer, so leave the positions as they are.
 		// Once any anchor exists all three lookups answer, so they become valid together.
 		if (!AudioAt.IsSet() || !ExperiencedAt.IsSet() || !VideoAt.IsSet())
 		{
-			return true;
+			return false;
 		}
 		UpdateCurrentTicksFromAnchors(*AudioAt, *ExperiencedAt, *VideoAt);
 		const FMidiSongPos& AnchoredPos = GetCurrentSmoothedAudioRenderSongPos();
@@ -794,7 +799,7 @@ void FMetasoundMusicClockDriver::UpdateCurrentTicksFromAnchors(const HarmonixMet
 	const HarmonixMetasound::Analysis::FAnchoredSongTime& ExperiencedAt, const HarmonixMetasound::Analysis::FAnchoredSongTime& VideoAt)
 {
 	const ISongMapEvaluator& Maps = *(CurrentMapChain->SongMaps);
-	// Sets one timebase's song position from its anchored lookup, as an offset clock or a looping or monotonic one.
+	// Sets one timebase's song position from its anchored lookup, as a tick shifted, looping or monotonic clock.
 	auto SetTimebaseFromAnchoredTime = [this, &Maps](ECalibratedMusicTimebase Timebase,
 		const HarmonixMetasound::Analysis::FAnchoredSongTime& At, FPerTimebaseSmoothedClockState& State,
 		bool& bSeekDetected, bool& bLoopDetected)
@@ -802,7 +807,7 @@ void FMetasoundMusicClockDriver::UpdateCurrentTicksFromAnchors(const HarmonixMet
 		State.TempoMapMs = (float)(At.TempoMapSeconds * 1000.0);
 		State.TempoMapTick = Maps.MsToTick(State.TempoMapMs);
 		// Decided per lookup from its own anchor, so a timebase looking back keeps the offset that applied then.
-		if (At.TickShift != 0.0f && CurrentMapChain->LoopLengthTicks <= 0)
+		if (At.IsTickShifted(CurrentMapChain->LoopLengthTicks))
 		{
 			const float LocalMs = Maps.TickToMs(State.TempoMapTick + At.TickShift);
 			SetCurrentSongPos(Timebase, CalculateSongPosAtMsForOffsetClock(LocalMs, At.TickShift, State.LocalTick, bSeekDetected));

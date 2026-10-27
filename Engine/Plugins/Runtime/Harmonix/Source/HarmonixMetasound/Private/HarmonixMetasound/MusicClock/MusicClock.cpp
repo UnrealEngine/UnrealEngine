@@ -1,10 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HarmonixMetasound/MusicClock/MusicClock.h"
+#include "HarmonixMetasound/MusicSource/MetasoundMusicSource.h"
 #include "HarmonixMetasound/Subsystems/MidiClockUpdateSubsystem.h"
 #include "HarmonixMidi/MusicTimeRange.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogUMusicClock, Log, All)
+
+// au.MusicClockComponent.UseAnchoredAudioTime lives with the clock driver, so every history consumer switches together.
+namespace MetasoundMusicClockDriver
+{
+	extern bool bUseAnchoredAudioTime;
+}
 
 std::atomic<uint64> UMusicClock::NextTimerId = 1;
 
@@ -283,6 +290,8 @@ void UMusicClock::UpdateForGameFrame()
 	{
 		PrevPos = CurrentPos;
 
+		// TODO anchor-only - flag seeks on the history, and read them at this clock's offset lookup time.
+		// A negative OffsetMs makes this clock jump that long after the seek, but this flag fires at the seek itself.
 		bSeekedThisFrame = SourcePtr->SeekedThisFrame();
 		const TOptional<Harmonix::FMusicTimeRange> SourceLoopRange = SourcePtr->GetLoopRegion();
 		if (SourceLoopRange)
@@ -593,7 +602,25 @@ FMidiSongPos UMusicClock::ComputeOffsetSongPos(const IMusicSource* Source, bool&
 	}
 
 	const float ParentMs = Source->GetCurrentSongPos().SecondsIncludingCountIn * 1000.f;
+	// Old path: OffsetMs is real elapsed time but lands on a song-time position, so at any speed but 1
+	// it is off by OffsetMs times (1 - speed). The anchored path measures the offset in song time instead.
 	float OffsetTimeMs = ParentMs + OffsetMs;
+	// Only a MetaSound source tracks anchors; any other, or one with no answer yet, keeps the old arithmetic.
+	// TODO - put GetSongTimeAtPlatformTime on IMusicSource instead. URuntimeMusicSource could answer it too,
+	// wherever its ITimeSource can relate its own time to platform time.
+	const UMetasoundMusicSource* AnchoredSource = Cast<const UMetasoundMusicSource>(Source);
+	if (MetasoundMusicClockDriver::bUseAnchoredAudioTime && AnchoredSource)
+	{
+		// How far the song moves across that much real time, read off the anchors on the clock's own ticks,
+		// where the source reports its position, so the tempo there is the one measured.
+		const double NowSeconds = FPlatformTime::Seconds();
+		const TOptional<double> SongNowSeconds = AnchoredSource->GetSongTimeAtPlatformTime(NowSeconds);
+		const TOptional<double> SongAtOffsetSeconds = AnchoredSource->GetSongTimeAtPlatformTime(NowSeconds, OffsetMs / 1000.0);
+		if (SongNowSeconds.IsSet() && SongAtOffsetSeconds.IsSet())
+		{
+			OffsetTimeMs = ParentMs + static_cast<float>((*SongAtOffsetSeconds - *SongNowSeconds) * 1000.0);
+		}
+	}
 
 	TOptional<Harmonix::FMusicTimeRange> LoopRange = Source->GetLoopRegion();
 	if (LoopRange)

@@ -9,35 +9,39 @@ namespace HarmonixMetasound::Analysis
 	// Five 50ms anchor windows. Healthy play never reaches it, and a dead stream holds here rather than running away.
 	static constexpr double MaxExtrapolationSeconds = 0.250;
 
-	TOptional<FAnchoredSongTime> FMidiClockSongPositionHistory::GetSongTimeAtPlatformTime(const ISongMapEvaluator& SongMaps, double PlatformTimeSeconds) const
+	TOptional<FAnchoredSongTime> FMidiClockSongPositionHistory::GetSongTimeAtPlatformTime(const ISongMapEvaluator& SongMaps,
+		double PlatformTimeSeconds, double OffsetSeconds) const
 	{
 		if (SampleRate <= 0.0f)
 		{
 			return {};
 		}
+		const double TargetSeconds = PlatformTimeSeconds + OffsetSeconds;
 
-		// Walk back for the two anchors bracketing PlatformTimeSeconds. AfterAnchor keeps being overwritten,
+		// Walk back for the two anchors bracketing TargetSeconds. AfterAnchor keeps being overwritten,
 		// converging on the earliest one above the target.
 		TOptional<FMidiClockSongPosition> BeforeAnchor;
 		TOptional<FMidiClockSongPosition> AfterAnchor;
 		TOptional<FMidiClockSongPosition> OldestBoundary;
+		TOptional<uint32> NewerSerial;
 
 		int32 Index = Positions.GetLastWriteIndex();
 		int32 SlotsRemaining = Positions.NumWrittenSlots();
 		while (SlotsRemaining-- > 0)
 		{
-			const auto Entry = Positions.GetEntryUnlocked(Index);
-			if (Entry.Item->IsAnchor())
+			// Each step back is one write older, so any other serial means the writer lapped us.
+			// Unsigned subtraction, so this holds across serial wrap too.
+			FMidiClockSongPosition Candidate;
+			const uint32 Serial = Positions.CopyLocked(Index, Candidate);
+			if (NewerSerial.IsSet() && Serial != *NewerSerial - 1)
 			{
-				// Copied, not pointed at: the slot carries no lock. If the serial moves while we copy,
-				// the writer lapped us, so stop with what we have.
-				const FMidiClockSongPosition Candidate = *Entry.Item;
-				if (Positions.GetEntryUnlocked(Index).Serial != Entry.Serial)
-				{
-					break;
-				}
+				break;
+			}
+			NewerSerial = Serial;
 
-				if (Candidate.AnchorPlatformTime <= PlatformTimeSeconds)
+			if (Candidate.IsAnchor())
+			{
+				if (Candidate.AnchorPlatformTime <= TargetSeconds)
 				{
 					BeforeAnchor = Candidate;
 					break;
@@ -55,7 +59,7 @@ namespace HarmonixMetasound::Analysis
 			Positions.DecrementIndex(Index);
 		}
 
-		// TempoMapTick, not UpToTick: it neither wraps at a loop nor carries a clock offset. Lerp in song seconds,
+		// TempoMapTick, not UpToTick: it neither wraps at a loop nor carries a tick shift. Lerp in song seconds,
 		// since tick rate depends on tempo too.
 		auto SongTimeFor = [&SongMaps](const FMidiClockSongPosition& Pos) -> double
 		{
@@ -68,7 +72,7 @@ namespace HarmonixMetasound::Analysis
 			const double BeforeSongTime = SongTimeFor(*BeforeAnchor);
 			if (Denom > 0.0)
 			{
-				const double p = (PlatformTimeSeconds - BeforeAnchor->AnchorPlatformTime) / Denom;
+				const double p = (TargetSeconds - BeforeAnchor->AnchorPlatformTime) / Denom;
 				return FAnchoredSongTime{ FMath::Lerp(BeforeSongTime, SongTimeFor(*AfterAnchor), p), *BeforeAnchor };
 			}
 			return FAnchoredSongTime{ BeforeSongTime, *BeforeAnchor };
@@ -82,16 +86,17 @@ namespace HarmonixMetasound::Analysis
 				return FAnchoredSongTime{ SongTimeFor(*BeforeAnchor), *BeforeAnchor };
 			}
 
-			// Extrapolate forward at the anchor's speed, then hold. A dead stream keeps reporting Playing,
-			// so the check above cannot see it, and giving up instead would jump back to the fallback estimate.
-			const double SecondsSinceAnchor = FMath::Min(PlatformTimeSeconds - BeforeAnchor->AnchorPlatformTime, MaxExtrapolationSeconds);
+			// Extrapolate at the anchor's speed. A dead stream still reports Playing, so cap the stretch up to
+			// PlatformTimeSeconds and hold there. The offset then projects from that.
+			const double SecondsSinceAnchor =
+				FMath::Min(PlatformTimeSeconds - BeforeAnchor->AnchorPlatformTime, MaxExtrapolationSeconds) + OffsetSeconds;
 			return FAnchoredSongTime{ SongTimeFor(*BeforeAnchor) + SecondsSinceAnchor * BeforeAnchor->CurrentSpeed, *BeforeAnchor };
 		}
 		if (AfterAnchor.IsSet())
 		{
 			// Older than the ring holds. Extrapolate backward at its speed.
 			return FAnchoredSongTime{ SongTimeFor(*AfterAnchor)
-				- (AfterAnchor->AnchorPlatformTime - PlatformTimeSeconds) * AfterAnchor->CurrentSpeed, *AfterAnchor };
+				- (AfterAnchor->AnchorPlatformTime - TargetSeconds) * AfterAnchor->CurrentSpeed, *AfterAnchor };
 		}
 		if (OldestBoundary.IsSet())
 		{

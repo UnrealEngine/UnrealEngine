@@ -270,17 +270,13 @@ namespace HarmonixMetasound::Analysis
 			return;
 		}
 		bHaveBestObservation = false;
-		if (auto* Anchor = History->GetIfValid(CurrentAnchorPos))
+		// Back project the observation onto the anchor's own sample position, at SampleRate per real second.
+		// Under the slot lock, so no reader sees it half written.
+		History->Positions.ModifyIfValid(CurrentAnchorPos, [this](FMidiClockSongPosition& Anchor)
 		{
-			// Back project the observation onto the anchor's own sample position. No speed term:
-			// sample count advances at SampleRate per real second.
-			const double DeltaSeconds = static_cast<double>(BestObservationSampleCount - Anchor->SampleCount) / History->SampleRate;
-
-			// Written in place, not through std::atomic_ref: an aligned double stores atomically on our targets.
-			// A reader racing this sees either the seed or this value, 0.17ms apart.
-			// TODO anchor-only - publish a new anchor instead of amending a published one and the race goes.
-			Anchor->AnchorPlatformTime = BestObservationStamp - DeltaSeconds;
-		}
+			const double DeltaSeconds = static_cast<double>(BestObservationSampleCount - Anchor.SampleCount) / History->SampleRate;
+			Anchor.AnchorPlatformTime = BestObservationStamp - DeltaSeconds;
+		});
 	}
 
 	bool FMidiSongPosVertexAnalyzer::ProcessAdvance(const MidiClockMessageTypes::FAdvance& Msg, const FMidiClockEvent& Event, int32& InOutBlockFrameAdvance)

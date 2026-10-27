@@ -77,7 +77,7 @@ struct FMusicClockHistoryDebugLog
 	// and the audio thread can lap a stalled game thread. Neither is a clock fault, but both hole the trace.
 	int32 HarvestGapCount = 0;   // times the writer lapped us between harvests
 	uint32 LostEntryCount = 0;   // entries those laps cost
-	int32 TornReadCount = 0;     // slots overwritten while being copied
+	int32 LappedReadCount = 0;   // slots the writer had moved past by the time we copied them
 
 	// Residue reconstruction, carried across harvests so the trace is continuous.
 	double AccumulatedResidue = 0.0;

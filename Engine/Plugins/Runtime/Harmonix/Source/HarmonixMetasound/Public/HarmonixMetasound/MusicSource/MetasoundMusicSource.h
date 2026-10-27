@@ -11,6 +11,8 @@
 
 #include "MetasoundMusicSource.generated.h"
 
+struct FMusicClockHistoryDebugLog;
+
 #define UE_API HARMONIXMETASOUND_API
 
 class UAudioComponent;
@@ -97,15 +99,17 @@ public:
 
 	virtual TOptional<FVector> TryGetAudioSourceLocation() const override;
 
-	// Maps a raw FPlatformTime::Seconds() value to tempo-map seconds, with no clock offset or loop wrap applied.
-	// Forwards to the shared anchor interpolation on the clock history.
-	UE_API double GetSongTimeAtPlatformTime(double PlatformTimeSeconds) const;
-
 	virtual void Update() override;
 
 #if !UE_BUILD_SHIPPING
 	virtual FString GetDisplayName() const override;
 #endif
+
+	// ---- Anchored time ----
+
+	// Song seconds as GetCurrentSongPos reports them, minus the loop wrap, at a real time plus delta OffsetSeconds.
+	// Unset before the first anchor.
+	UE_API TOptional<double> GetSongTimeAtPlatformTime(double PlatformTimeSeconds, double OffsetSeconds = 0.0) const;
 
 private:
 	// ---- Connection State ----
@@ -158,6 +162,9 @@ private:
 
 	/** The audio renderer's position as read from the history ring, before smoothing. */
 	FMidiSongPos RawPos;
+
+	// Created on first use, and only when WITH_MUSIC_CLOCK_HISTORY_DEBUG is on.
+	TSharedPtr<FMusicClockHistoryDebugLog> HistoryDebugLog;
 
 	float CurrentAdvanceRate = 1.f;
 	int32 LastTickSeen = 0;

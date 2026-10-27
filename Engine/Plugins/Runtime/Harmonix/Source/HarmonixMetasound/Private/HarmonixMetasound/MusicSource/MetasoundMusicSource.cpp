@@ -4,6 +4,7 @@
 #include "Components/AudioComponent.h"
 #include "Harmonix.h"
 #include "HarmonixMetasound/Analysis/MidiSongPosVertexAnalyzer.h"
+#include "HarmonixMetasound/Components/MusicClockHistoryDebugLog.h"
 #include "HarmonixMetasound/DataTypes/MidiClock.h"
 #include "HarmonixMidi/MusicTimeRange.h"
 #include "MetasoundGenerator.h"
@@ -20,6 +21,12 @@ namespace MetasoundMusicSourceSmoothing
 	float MaxErrorSecondsBeforeJump = 0.060f;
 	double MinSyncSpeed = 0.98;
 	double MaxSyncSpeed = 1.02;
+}
+
+// au.MusicClockComponent.UseAnchoredAudioTime lives with the clock driver, so both history consumers switch together.
+namespace MetasoundMusicClockDriver
+{
+	extern bool bUseAnchoredAudioTime;
 }
 
 void UMetasoundMusicSource::BeginDestroy()
@@ -152,15 +159,20 @@ void UMetasoundMusicSource::SetLoopRegion(int32 StartBar, int32 NumBars)
 		NumBars, StartBar);
 }
 
-double UMetasoundMusicSource::GetSongTimeAtPlatformTime(double PlatformTimeSeconds) const
+TOptional<double> UMetasoundMusicSource::GetSongTimeAtPlatformTime(double PlatformTimeSeconds, double OffsetSeconds) const
 {
 	if (!ClockHistory || !CurrentMapChain || !CurrentMapChain->SongMaps)
 	{
-		return 0.0;
+		return {};
 	}
-	const TOptional<HarmonixMetasound::Analysis::FAnchoredSongTime> Time =
-		ClockHistory->GetSongTimeAtPlatformTime(*CurrentMapChain->SongMaps, PlatformTimeSeconds);
-	return Time.IsSet() ? Time->TempoMapSeconds : 0.0;
+	const ISongMapEvaluator& Maps = *CurrentMapChain->SongMaps;
+	const TOptional<HarmonixMetasound::Analysis::FAnchoredSongTime> At =
+		ClockHistory->GetSongTimeAtPlatformTime(Maps, PlatformTimeSeconds, OffsetSeconds);
+	if (!At.IsSet())
+	{
+		return {};
+	}
+	return At->TickShiftedSeconds(Maps, CurrentMapChain->LoopLengthTicks);
 }
 
 TOptional<FVector> UMetasoundMusicSource::TryGetAudioSourceLocation() const
@@ -219,6 +231,7 @@ void UMetasoundMusicSource::Update()
 	bool bMetasoundIsPlaying;
 	{
 		auto Entry = ClockHistory->PeekLastWritten();
+		// TODO anchor-only - use HarmonixMetasound::Analysis::IsTransportAdvancing, so Continuing is not stopped.
 		bMetasoundIsPlaying = Entry->CurrentTransportState == HarmonixMetasound::EMusicPlayerTransportState::Playing;
 	}
 
@@ -242,6 +255,23 @@ void UMetasoundMusicSource::Update()
 			RawPos.Reset();
 		}
 	}
+
+#if WITH_MUSIC_CLOCK_HISTORY_DEBUG
+	// This source makes only the raw and the audio render position; its clocks offset the rest downstream.
+	TStaticArray<FMidiSongPos, (int32)ECalibratedMusicTimebase::Count> SongPositions;
+	for (FMidiSongPos& Pos : SongPositions)
+	{
+		Pos = CurrentPos;
+	}
+	SongPositions[(int32)ECalibratedMusicTimebase::RawAudioRenderTime] = RawPos;
+	if (!HistoryDebugLog)
+	{
+		HistoryDebugLog = MakeShared<FMusicClockHistoryDebugLog>();
+	}
+	HistoryDebugLog->Capture(CurrentPos.IsValid(), *ClockHistory, SongPositions, CurrentMapChain.Get(), GetName(),
+		AudioComponentToWatch.Get(), FString::Printf(TEXT("%s@%s"), *MidiSongPosAnalyzerAddress.OutputName.ToString(),
+			*MidiSongPosAnalyzerAddress.NodeID.ToString(EGuidFormats::DigitsLower).Left(8)));
+#endif
 }
 
 // ---- History-Based Position (Smoothed Audio Render Time) ----
@@ -253,7 +283,11 @@ void UMetasoundMusicSource::RefreshFromHistory()
 
 	check(IsInGameThread());
 
-	if (!SmoothedClockHistoryCursor.DataAvailable())
+	// The anchored path reads the history directly and never consumes the old path's cursor, so it must not gate it.
+	const bool bHaveHistory = MetasoundMusicClockDriver::bUseAnchoredAudioTime
+		? ClockHistory->Positions.NumWrittenSlots() > 0
+		: SmoothedClockHistoryCursor.DataAvailable();
+	if (!bHaveHistory)
 	{
 		return;
 	}
@@ -291,6 +325,42 @@ void UMetasoundMusicSource::RefreshFromHistory()
 	// at the renderer's rate (unpaused and undilated) and stay independent of the render position, or the
 	// error below is zero by construction.
 	double CurrentWallClockSeconds = FApp::GetGameTime();
+
+	// The anchors already relate platform time to song position, so this path needs none of the sync loop below.
+	if (MetasoundMusicClockDriver::bUseAnchoredAudioTime && !bClockIsStopped)
+	{
+		// CheckForSeek sizes its expected tick advance from this, and returning below skips where the loop keeps it.
+		// TODO anchor-only - have the analyzer flag seeks on the history, then this and CheckForSeek go.
+		DeltaSecondsBetweenRefreshes = CurrentWallClockSeconds - LastRefreshWallClockTimeSeconds;
+		LastRefreshWallClockTimeSeconds = CurrentWallClockSeconds;
+
+		// FPlatformTime::Seconds() is what the anchors are stamped with. Before the first one there is no answer,
+		// so the position is unset, including one left from a history this source was attached to before.
+		const TOptional<FAnchoredSongTime> At =
+			ClockHistory->GetSongTimeAtPlatformTime(*CurrentMapChain->SongMaps, FPlatformTime::Seconds());
+		if (!At.IsSet())
+		{
+			CurrentPos.Reset();
+			return;
+		}
+
+		const ISongMapEvaluator& Maps = *CurrentMapChain->SongMaps;
+		SmoothedState.TempoMapMs = (float)(At->TempoMapSeconds * 1000.0);
+		SmoothedState.TempoMapTick = Maps.MsToTick(SmoothedState.TempoMapMs);
+		if (At->IsTickShifted(CurrentMapChain->LoopLengthTicks))
+		{
+			const float LocalMs = Maps.TickToMs(SmoothedState.TempoMapTick + At->TickShift);
+			CurrentPos = CalculateSongPosForOffsetClock(LocalMs, At->TickShift, SmoothedState.LocalTick, bSeekDetected);
+		}
+		else
+		{
+			CurrentPos = CalculateSongPosForLoopingOrMonotonic(
+				SmoothedState.TempoMapMs, SmoothedState.LocalTick, bSeekDetected, bLoopDetected);
+		}
+		CurrentAdvanceRate = SpeedAtRawRenderTime;
+		return;
+	}
+
 	// Initialize sync point on first update
 	if (!RenderStartWallClockTimeSeconds.IsSet())
 	{

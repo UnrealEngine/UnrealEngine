@@ -120,19 +120,37 @@ namespace HarmonixMetasound::Analysis
 		return State == EMusicPlayerTransportState::Playing || State == EMusicPlayerTransportState::Continuing;
 	}
 
-	// Song time from the clock history, plus the clock offset in force at the anchor it came from.
+	// Song time from the clock history, plus the tick shift in force at the anchor it came from.
 	struct FAnchoredSongTime
 	{
-		// Takes the clock offset in force at the anchor the seconds were worked out from.
+		// Takes the tick shift in force at the anchor the seconds were worked out from.
 		FAnchoredSongTime(double InTempoMapSeconds, const FMidiClockSongPosition& From)
 			: TempoMapSeconds(InTempoMapSeconds)
 			, TickShift((float)(From.UpToTick - From.TempoMapTick))
 		{}
 
-		// Seconds on TempoMapTick, so it neither wraps at a loop nor carries a clock offset.
+		// Seconds on TempoMapTick, so it neither wraps at a loop nor carries a tick shift.
 		double TempoMapSeconds {0.0};
-		// UpToTick minus TempoMapTick at that anchor. Only an offset clock's means anything, a looping clock's wraps.
+		// UpToTick minus TempoMapTick at that anchor: how far a driven clock's own tick sits from its driver's,
+		// from an offset node or a local speed. Meaningless on a looping clock, whose ticks wrap.
 		float TickShift {0.0f};
+
+		// Decided per anchor, so a change in the shift lands with the anchor that saw it.
+		bool IsTickShifted(int32 LoopLengthTicks) const
+		{
+			return TickShift != 0.0f && LoopLengthTicks <= 0;
+		}
+
+		// Seconds on the clock's own ticks, where it reports its position. Through ticks, as the consumers set it.
+		double TickShiftedSeconds(const ISongMapEvaluator& Maps, int32 LoopLengthTicks) const
+		{
+			if (!IsTickShifted(LoopLengthTicks))
+			{
+				return TempoMapSeconds;
+			}
+			const float TempoMapTick = Maps.MsToTick((float)(TempoMapSeconds * 1000.0));
+			return Maps.TickToMs(TempoMapTick + TickShift) / 1000.0;
+		}
 	};
 
 	struct FMidiClockSongPositionHistory
@@ -169,9 +187,8 @@ namespace HarmonixMetasound::Analysis
 
 		// Look up a previously-written position by ring location.
 		// Null if Pos is invalid or the serial no longer matches (ring wrap or history reset).
-		// Writable, because the producer refines an anchor it already published.
-		// Non const queue, so this picks up the writable twin of GetEntryUnlocked.
-		FMidiClockSongPosition* GetIfValid(FBufferPosition Pos)
+		// Producer only: unlocked, which is safe because it is the only writer.
+		const FMidiClockSongPosition* GetIfValid(FBufferPosition Pos) const
 		{
 			if (!Pos.IsValid())
 			{
@@ -181,9 +198,10 @@ namespace HarmonixMetasound::Analysis
 			return (Entry.Serial == Pos.Serial) ? Entry.Item : nullptr;
 		}
 
-		// Maps a raw FPlatformTime::Seconds() value to song time.
-		// Unset only when there is nothing to answer from, which is before the first anchor is written.
-		HARMONIXMETASOUND_API TOptional<FAnchoredSongTime> GetSongTimeAtPlatformTime(const ISongMapEvaluator& SongMaps, double PlatformTimeSeconds) const;
+		// Song time at real time PlatformTimeSeconds plus delta OffsetSeconds. Split so the dead stream cap applies
+		// to the real time alone, and an offset still projects past it. Unset before the first anchor.
+		HARMONIXMETASOUND_API TOptional<FAnchoredSongTime> GetSongTimeAtPlatformTime(const ISongMapEvaluator& SongMaps,
+			double PlatformTimeSeconds, double OffsetSeconds = 0.0) const;
 
 		TSharedPtr<const FSongMapChain> GetLatestMapsForConsumer()
 		{

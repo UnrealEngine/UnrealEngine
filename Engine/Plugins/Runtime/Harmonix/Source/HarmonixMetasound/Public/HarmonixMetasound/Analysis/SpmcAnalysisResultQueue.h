@@ -357,24 +357,46 @@ namespace HarmonixMetasound::Analysis
 			uint32 Serial{ 0 };
 		};
 
-		// The same slot, writable, for the producer amending something it already published.
-		// Constness of the queue is what gates it: consumers hold a const queue and get the read only twin.
-		struct FUnlockedEntryMutable
-		{
-			T* Item{ nullptr };
-			uint32 Serial{ 0 };
-		};
-
+		// Producer only: it is the only writer, so it reads its own slots without the lock.
+		// It may already hold a slot's lock while it reads another, so a locked read here could deadlock.
 		FUnlockedEntry GetEntryUnlocked(int32 Index) const
 		{
 			const FEntry* TheEntry = GetEntry(Index);
 			return { &TheEntry->Item, TheEntry->SerialNumber };
 		}
 
-		FUnlockedEntryMutable GetEntryUnlocked(int32 Index)
+		// Copies a slot under its lock, so the copy is never torn, and returns its serial.
+		// The producer holds that lock only while it writes, so this waits at most for one write.
+		uint32 CopyLocked(int32 Index, T& OutItem) const
 		{
-			FEntry* TheEntry = GetEntry(Index);
-			return { &TheEntry->Item, TheEntry->SerialNumber };
+			const FEntry* TheEntry = GetEntry(Index);
+			while (TheEntry->Locked.test_and_set(std::memory_order_acquire))
+			{}
+			OutItem = TheEntry->Item;
+			const uint32 Serial = TheEntry->SerialNumber;
+			TheEntry->Locked.clear(std::memory_order_release);
+			return Serial;
+		}
+
+		// Runs Fn on a slot's item under its lock, if the slot still holds the entry Pos was captured from.
+		// For the producer amending something it already published, so no reader sees it half written.
+		template <typename FuncType>
+		bool ModifyIfValid(FBufferPosition Pos, FuncType&& Fn)
+		{
+			if (!Pos.IsValid())
+			{
+				return false;
+			}
+			FEntry* TheEntry = GetEntry(Pos.Index);
+			while (TheEntry->Locked.test_and_set(std::memory_order_acquire))
+			{}
+			const bool bStillThere = TheEntry->SerialNumber == Pos.Serial;
+			if (bStillThere)
+			{
+				Fn(TheEntry->Item);
+			}
+			TheEntry->Locked.clear(std::memory_order_release);
+			return bStillThere;
 		}
 
 		int32 GetLastWriteIndex() const
