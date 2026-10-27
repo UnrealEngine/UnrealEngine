@@ -130,41 +130,46 @@ uLang::Matcher::FASTMatcher2 uLang::Matcher::FASTMatcher2::Bind(const FString& B
 
 uLang::TOptional<FString> uLang::Matcher::GetNodeName(const FMatcherFinder& Finder, CAstNode& AstNode)
 {
+    return GetNodeName(Finder.GetProgram(), AstNode);
+}
+
+uLang::TOptional<FString> uLang::Matcher::GetNodeName(const CSemanticProgram& Program, CAstNode& AstNode)
+{
     if (CExpressionBase* ExprNode = AstNode.AsExpression())
     {
         if (const CExprClassDefinition* ClassDef = CastNode<CExprClassDefinition>(ExprNode))
         {
-            return {ClassDef->_Class.GetName().AsCString()};
+            return {FString(UTF8_TO_TCHAR(ClassDef->_Class.GetName().AsCString()))};
         }
         if (const CExprModuleDefinition* ModuleDef = CastNode<CExprModuleDefinition>(ExprNode))
         {
-            return {ModuleDef->_Name.AsCString()};
+            return {FString(UTF8_TO_TCHAR(ModuleDef->_Name.AsCString()))};
         }
         if (const CExprDataDefinition* DataDef = CastNode<CExprDataDefinition>(ExprNode))
         {
-            return {DataDef->_DataMember->GetName().AsCString()};
+            return {FString(UTF8_TO_TCHAR(DataDef->_DataMember->GetName().AsCString()))};
         }
         if (const CExprFunctionDefinition* FunctionDef = CastNode<CExprFunctionDefinition>(ExprNode))
         {
-            return {FunctionDef->_Function->GetName().AsCString()};
+            return {FString(UTF8_TO_TCHAR(FunctionDef->_Function->GetName().AsCString()))};
         }
         if (const CExprIdentifierFunction* FunctionIdent = CastNode<CExprIdentifierFunction>(ExprNode))
         {
-            return {FunctionIdent->_Function.GetName().AsCString()};
+            return {FString(UTF8_TO_TCHAR(FunctionIdent->_Function.GetName().AsCString()))};
         }
         if (const CExprIdentifierOverloadedFunction* OverloadedFunctionIdent = CastNode<CExprIdentifierOverloadedFunction>(ExprNode))
         {
-            return {OverloadedFunctionIdent->_Symbol.AsCString()};
+            return {FString(UTF8_TO_TCHAR(OverloadedFunctionIdent->_Symbol.AsCString()))};
         }
         if (const CExprIdentifierData* DataIdent = CastNode<CExprIdentifierData>(ExprNode))
         {
-	        return {DataIdent->_DataDefinition.GetName().AsCString()};
+	        return {FString(UTF8_TO_TCHAR(DataIdent->_DataDefinition.GetName().AsCString()))};
         }
         if (const CExprIdentifierClass* ClassIdent = CastNode<CExprIdentifierClass>(ExprNode))
         {
-        	if (const CClass* ClassDef = ClassIdent->GetClass(Finder.GetProgram()))
+        	if (const CClass* ClassDef = ClassIdent->GetClass(Program))
         	{
-        		return {ClassDef->GetName().AsCString()};
+        		return {FString(UTF8_TO_TCHAR(ClassDef->GetName().AsCString()))};
         	}
         }
     }
@@ -214,7 +219,7 @@ uLang::Matcher::FASTMatcher2 uLang::Matcher::HasName(const FString& Name)
 {
     return FASTMatcher2([Name](CAstNode& AstNode, FMatcherFinder& Finder, const FMatch& CurMatch) -> FMatches
         {
-            if (TOptional<FString> NodeName = GetNodeName(Finder, AstNode); NodeName && *NodeName == Name)
+            if (TOptional<FString> NodeName = GetNodeName(Finder, AstNode); NodeName && NodeName->Equals(Name, ESearchCase::CaseSensitive))
             {
                 return {CurMatch};
             }
@@ -238,13 +243,57 @@ uLang::Matcher::FASTMatcher2 uLang::Matcher::IsFinal()
         });
 }
 
+uLang::Matcher::FASTMatcher2 uLang::Matcher::HasAttributeClass(const CClass* AttributeClass)
+{
+    return FASTMatcher2([AttributeClass](CAstNode& AstNode, FMatcherFinder& Finder, const FMatch& CurMatch) -> FMatches
+        {
+            const CAttributable* Attributable = nullptr;
+            if (const CExprClassDefinition* ClassDef = CastNode<CExprClassDefinition>(&AstNode))
+            {
+                Attributable = &ClassDef->_Class.GetAttributes();
+            }
+            else if (const CExprFunctionDefinition* FunctionDef = CastNode<CExprFunctionDefinition>(&AstNode))
+            {
+                Attributable = &FunctionDef->_Function->GetAttributes();
+            }
+            if (AttributeClass && Attributable && Attributable->HasAttributeClass(AttributeClass, Finder.GetProgram()))
+            {
+                return {CurMatch};
+            }
+            return FMatches{};
+        });
+}
+
+uLang::Matcher::FASTMatcher2 uLang::Matcher::HasMappedVstNode()
+{
+    return FASTMatcher2([](CAstNode& AstNode, FMatcherFinder& Finder, const FMatch& CurMatch) -> FMatches
+        {
+            return AstNode.GetMappedVstNode() ? FMatches{CurMatch} : FMatches{};
+        });
+}
+
+uLang::Matcher::FASTMatcher2 uLang::Matcher::HasStringValue(const FString& Value)
+{
+    return FASTMatcher2([Value](CAstNode& AstNode, FMatcherFinder& Finder, const FMatch& CurMatch) -> FMatches
+        {
+            if (const CExprString* StringLiteral = CastNode<CExprString>(&AstNode))
+            {
+                if (FString(UTF8_TO_TCHAR(StringLiteral->_String.AsCString())).Equals(Value, ESearchCase::CaseSensitive))
+                {
+                    return {CurMatch};
+                }
+            }
+            return FMatches{};
+        });
+}
+
 uLang::Matcher::FASTMatcher2 uLang::Matcher::HasVersePath(const FString& Path)
 {
     return FASTMatcher2([Path](CAstNode& AstNode, FMatcherFinder& Finder, const FMatch& CurMatch) -> FMatches
         {
             if (const CAstPackage* PackageNode = CastNode<CAstPackage>(&AstNode))
             {
-                if (Path == FString{PackageNode->_VersePath.AsCString()})
+                if (Path.Equals(FString{PackageNode->_VersePath.AsCString()}, ESearchCase::CaseSensitive))
                     return FMatches{CurMatch};
             }
             return FMatches{};

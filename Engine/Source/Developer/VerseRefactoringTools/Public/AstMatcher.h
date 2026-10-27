@@ -403,16 +403,26 @@ AUTORTFM_DISABLE FASTMatcher2 SuperTypes(ArgTypes&&... InArgs)
 }
 
 
-// Will match if the current node as an attribute that matches the matcher implementation
+// Will match if the current node as an attribute that matches the matcher implementation.
+// Handles class and function definitions.
 template <typename... ArgTypes>
 AUTORTFM_DISABLE FASTMatcher2 Attributes(ArgTypes&&... InArgs)
 {
     return Private::DelegateMatcher([](CAstNode& AstNode, FMatcherFinder& Finder) -> ::TArray<CAstNode*>
         {
+            const CAttributable* Attributable = nullptr;
             if (const CExprClassDefinition* ClassDef = CastNode<CExprClassDefinition>(&AstNode))
             {
+                Attributable = &ClassDef->_Class.GetAttributes();
+            }
+            else if (const CExprFunctionDefinition* FunctionDef = CastNode<CExprFunctionDefinition>(&AstNode))
+            {
+                Attributable = &FunctionDef->_Function->GetAttributes();
+            }
+            if (Attributable)
+            {
                 ::TArray<CAstNode*> Result;
-                for (const SAttribute& Attribute : ClassDef->_Class.GetAttributes()._Attributes)
+                for (const SAttribute& Attribute : Attributable->_Attributes)
                 {
                     Result.Emplace(Attribute._Expression);
                 }
@@ -465,9 +475,19 @@ AUTORTFM_DISABLE FASTMatcher2 AnyOf(ArgTypes&&... InArgs)
 }
 
 AUTORTFM_DISABLE VERSEREFACTORINGTOOLS_API TOptional<FString> GetNodeName(const FMatcherFinder& Finder, CAstNode& AstNode);
+AUTORTFM_DISABLE VERSEREFACTORINGTOOLS_API TOptional<FString> GetNodeName(const CSemanticProgram& Program, CAstNode& AstNode);
 AUTORTFM_DISABLE VERSEREFACTORINGTOOLS_API FASTMatcher2 HasName(const FString& Name);
 
 AUTORTFM_DISABLE VERSEREFACTORINGTOOLS_API FASTMatcher2 IsFinal();
+
+// Matches a class or function definition carrying the given attribute class.
+AUTORTFM_DISABLE VERSEREFACTORINGTOOLS_API FASTMatcher2 HasAttributeClass(const CClass* AttributeClass);
+
+// Matches a node that maps back to a VST node. Nodes the compiler synthesizes do not.
+AUTORTFM_DISABLE VERSEREFACTORINGTOOLS_API FASTMatcher2 HasMappedVstNode();
+
+// Matches a string literal with exactly this value (case-sensitive).
+AUTORTFM_DISABLE VERSEREFACTORINGTOOLS_API FASTMatcher2 HasStringValue(const FString& Value);
 
 
 AUTORTFM_DISABLE VERSEREFACTORINGTOOLS_API FASTMatcher2 HasVersePath(const FString& Path);
@@ -813,7 +833,11 @@ template <StringLikeType StringType>
         {
             if (auto NodeName = Matcher::GetNodeName(*this, **Node))
             {
-                Res.AddUnique(*NodeName);
+                // FString equality ignores case, so dedupe with an explicit case-sensitive comparison.
+                if (!Res.ContainsByPredicate([&NodeName](const FString& Existing) { return Existing.Equals(*NodeName, ESearchCase::CaseSensitive); }))
+                {
+                    Res.Add(*NodeName);
+                }
             }
         }
     }
