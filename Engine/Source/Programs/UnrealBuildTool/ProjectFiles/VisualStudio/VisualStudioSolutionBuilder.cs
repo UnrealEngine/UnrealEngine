@@ -66,7 +66,7 @@ internal abstract class VisualStudioSolutionBuilder<TProjectParams> where TProje
 		Queue<(PrimaryProjectFolder folder, string path)> folders = new();
 
 		AddProjectsAndItems(solution, null, _rootFolder, !forSlnx);
-		foreach (PrimaryProjectFolder folder in _rootFolder.SubFolders)
+		foreach (PrimaryProjectFolder folder in _rootFolder.SubFolders.OrderBy(x => x.FolderName, StringComparer.Ordinal))
 		{
 			folders.Enqueue((folder, $"/{folder.FolderName}/"));
 		}
@@ -84,13 +84,13 @@ internal abstract class VisualStudioSolutionBuilder<TProjectParams> where TProje
 				}
 				else
 				{
-					solutionFolder.Id = VCProjectFileGenerator.MakeMd5Guid($"UE5{path[..^1]}");
+					solutionFolder.Id = VCProjectFileGenerator.MakeSha256Guid($"UE5{path[..^1]}");
 				}
 			}
 
 			AddProjectsAndItems(solution, solutionFolder, folder, !forSlnx);
 
-			foreach (PrimaryProjectFolder childFolder in folder.SubFolders)
+			foreach (PrimaryProjectFolder childFolder in folder.SubFolders.OrderBy(x => x.FolderName, StringComparer.Ordinal))
 			{
 				folders.Enqueue((childFolder, $"{path}{childFolder.FolderName}/"));
 			}
@@ -114,7 +114,7 @@ internal abstract class VisualStudioSolutionBuilder<TProjectParams> where TProje
 
 	private void AddProjectsAndItems(SolutionModel solution, SolutionFolderModel? solutionFolder, PrimaryProjectFolder folder, bool setID)
 	{
-		foreach (ProjectFile projectFile in folder.ChildProjects)
+		foreach (ProjectFile projectFile in folder.ChildProjects.OrderBy(x => x.ProjectFilePath))
 		{
 			// Cast must be valid here, there is a bug further up if not.
 			MSBuildProjectFile msBuildProjectFile = (MSBuildProjectFile)projectFile;

@@ -114,14 +114,14 @@ namespace UnrealBuildTool
 					catch (Exception)
 					{
 						// Failed to find GUID, so just create a new one
-						return VCProjectFileGenerator.MakeMd5Guid(PathNamespaceGuid, ProjectFilePath.FullName);
+						return VCProjectFileGenerator.MakeSha256Guid(PathNamespaceGuid, ProjectFilePath.FullName);
 					}
 				}
 
 				if (projectGuid == Guid.Empty)
 				{
 					// Generate a brand new GUID
-					projectGuid = VCProjectFileGenerator.MakeMd5Guid(PathNamespaceGuid, ProjectFilePath.FullName);
+					projectGuid = VCProjectFileGenerator.MakeSha256Guid(PathNamespaceGuid, ProjectFilePath.FullName);
 				}
 
 				return projectGuid;
@@ -2099,7 +2099,7 @@ namespace UnrealBuildTool
 						// Generate a unique stable GUID for this folder by hashing the LeadingDirectory string
 						// NOTE: When saving generated project files, we ignore differences in GUIDs if every other part of the file
 						//       matches identically with the pre-existing file
-						string filterGUID = VCProjectFileGenerator.MakeMd5Guid(leadingDirectory).ToString("B").ToUpperInvariant();
+						string filterGUID = VCProjectFileGenerator.MakeSha256Guid(leadingDirectory).ToString("B").ToUpperInvariant();
 
 						vcFiltersFileContent.AppendLine("    <Filter Include=\"{0}\">", EscapeFileName(leadingDirectory));
 						vcFiltersFileContent.AppendLine("      <UniqueIdentifier>{0}</UniqueIdentifier>", filterGUID);

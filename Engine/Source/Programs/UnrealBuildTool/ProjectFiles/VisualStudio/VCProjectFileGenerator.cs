@@ -551,37 +551,42 @@ namespace UnrealBuildTool
 			return solutionConfigName;
 		}
 
-		static Guid MakeMd5Guid(byte[] input)
+		/// <summary>
+		/// Creates a name-based UUIDv8 from the SHA-256 of the input, as in RFC 9562 appendix B.2.
+		/// </summary>
+		/// <param name="input">Bytes to hash</param>
+		/// <returns>The generated GUID</returns>
+		static Guid MakeSha256Guid(ReadOnlySpan<byte> input)
 		{
-#pragma warning disable CA5351 // Not used for cryptography, would be disruptive to users to change hash algo
-			byte[] hash = MD5.HashData(input);
-#pragma warning restore CA5351
-			hash[6] = (byte)(0x30 | (hash[6] & 0x0f)); // 0b0011'xxxx Version 3 UUID (MD5)
-			hash[8] = (byte)(0x80 | (hash[8] & 0x3f)); // 0b10xx'xxxx RFC 4122 UUID
-			Array.Reverse(hash, 0, 4);
-			Array.Reverse(hash, 4, 2);
-			Array.Reverse(hash, 6, 2);
-			return new Guid(hash);
+			Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+			SHA256.HashData(input, hash);
+			hash[6] = (byte)(0x80 | (hash[6] & 0x0f)); // 0b1000'xxxx Version 8 UUID
+			hash[8] = (byte)(0x80 | (hash[8] & 0x3f)); // 0b10xx'xxxx RFC 9562 variant
+			return new Guid(hash[..16], bigEndian: true);
 		}
 
-		public static Guid MakeMd5Guid(Guid namespaceGuid, string text)
+		/// <summary>
+		/// Creates a name-based GUID for text within a namespace.
+		/// </summary>
+		/// <param name="namespaceGuid">Namespace the text belongs to</param>
+		/// <param name="text">Name to hash</param>
+		/// <returns>The generated GUID</returns>
+		public static Guid MakeSha256Guid(Guid namespaceGuid, string text)
 		{
 			byte[] input = new byte[16 + Encoding.UTF8.GetByteCount(text)];
-
-			namespaceGuid.TryWriteBytes(input.AsSpan(0, 16));
-			Array.Reverse(input, 0, 4);
-			Array.Reverse(input, 4, 2);
-			Array.Reverse(input, 6, 2);
-
-			Encoding.UTF8.GetBytes(text, 0, text.Length, input, 16);
-			return MakeMd5Guid(input);
+			namespaceGuid.TryWriteBytes(input, bigEndian: true, out _);
+			Encoding.UTF8.GetBytes(text, input.AsSpan(16));
+			return MakeSha256Guid(input);
 		}
 
-		public static Guid MakeMd5Guid(string text)
+		/// <summary>
+		/// Creates a name-based GUID for text.
+		/// </summary>
+		/// <param name="text">Name to hash</param>
+		/// <returns>The generated GUID</returns>
+		public static Guid MakeSha256Guid(string text)
 		{
-			byte[] input = Encoding.UTF8.GetBytes(text);
-
-			return MakeMd5Guid(input);
+			return MakeSha256Guid(Encoding.UTF8.GetBytes(text));
 		}
 
 		private void WriteCommonPropsFile(ILogger logger)
