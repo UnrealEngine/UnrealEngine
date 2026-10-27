@@ -602,7 +602,7 @@ void FPluginToolsetSpec::Define()
 				if (TestTrue(TEXT("Non-empty template descriptions."), !Infos.IsEmpty()))
 				{
 					const FString Result = UPluginToolset::CreatePlugin(
-						TEXT("ToolsetRegistry"), TEXT(""), false, Infos[0], TEXT(""), TEXT(""));
+						TEXT("ToolsetRegistry"), {}, TEXT(""), false, Infos[0], TEXT(""), TEXT(""));
 					TestTrue(TEXT("Empty result"), Result.IsEmpty());
 				}
 			});
@@ -615,7 +615,7 @@ void FPluginToolsetSpec::Define()
 			ExceptionHandler->CaptureErrorsIn([this]()
 			{
 				const FString Result = UPluginToolset::CreatePlugin(
-					TEXT("TestPluginXYZ12345Valid"), TEXT(""), false,
+					TEXT("TestPluginXYZ12345Valid"), {}, TEXT(""), false,
 					FPluginTemplateDescriptionToolsetInfo{}, TEXT(""), TEXT(""));
 				TestTrue(TEXT("Empty result"), Result.IsEmpty());
 			});
@@ -672,7 +672,7 @@ void FPluginToolsetSpec::Define()
 				PluginAbsoluteLocation = UPluginToolset::GeneratePluginFolderPath(*TestTemplate, false) / PluginRelativeLocation;
 				TestTrue(TEXT("Result plugin folder path matches"), FPaths::IsSamePath(ExpectedPluginAbsoluteLocation, PluginAbsoluteLocation));
 
-				PluginPath = UPluginToolset::CreatePlugin(PluginName, PluginRelativeLocation, false, Info, TEXT("Test plugin"), TEXT(""));
+				PluginPath = UPluginToolset::CreatePlugin(PluginName, {}, PluginRelativeLocation, false, Info, TEXT("Test plugin"), TEXT(""));
 				TestTrue(TEXT("Result path matches"),
 					FPaths::IsSamePath(ExpectedPluginPath, PluginPath));
 			});

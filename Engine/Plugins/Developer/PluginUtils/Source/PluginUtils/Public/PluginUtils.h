@@ -4,6 +4,7 @@
 
 #if WITH_EDITOR
 
+#include "Delegates/Delegate.h"
 #include "PluginDescriptor.h"
 #include "ModuleDescriptor.h"
 
@@ -269,6 +270,27 @@ public:
 	 * @note This function can circumvent the standard plugin directory structure, in which case the newly created plugin may also need to be loaded by full path
 	 */
 	static PLUGINUTILS_API TSharedPtr<IPlugin> CreateAndLoadNewPlugin(const FString& PluginFilePath, const FNewPluginParamsWithDescriptor& CreationParams, FLoadPluginParams& LoadParams);
+
+	/**
+	 * Hook run after a new plugin has been created and loaded (and after any post-create Python script).
+	 * Return false and set OutFailReason to fail plugin creation.
+	 */
+	DECLARE_DELEGATE_RetVal_TwoParams(bool, FPostCreatePluginHook, TSharedRef<IPlugin> /*NewPlugin*/, FText& /*OutFailReason*/);
+
+	/** Registers a hook to run after new plugins are created via CreateAndLoadNewPlugin (or when RunPostCreatePluginHooks is called). Returns a handle to unregister it with. */
+	static PLUGINUTILS_API FDelegateHandle RegisterPostCreatePluginHook(FPostCreatePluginHook&& Hook);
+
+	/** Unregisters a hook previously registered with RegisterPostCreatePluginHook. */
+	static PLUGINUTILS_API void UnregisterPostCreatePluginHook(FDelegateHandle Handle);
+
+	/**
+	 * Runs the registered post-create hooks on a newly created plugin, in registration order, stopping at the first failure.
+	 * CreateAndLoadNewPlugin runs these automatically; this is for code that creates plugins by other means (eg, MountNewlyCreatedPlugin).
+	 * @param NewPlugin The newly created (and loaded) plugin
+	 * @param OutFailReason Optional output for the reason a hook failed
+	 * @return Whether all hooks succeeded
+	 */
+	static PLUGINUTILS_API bool RunPostCreatePluginHooks(TSharedRef<IPlugin> NewPlugin, FText* OutFailReason = nullptr);
 
 	/**
 	 * Load/mount the specified plugin

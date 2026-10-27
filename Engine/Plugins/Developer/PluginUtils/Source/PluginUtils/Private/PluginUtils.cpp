@@ -46,6 +46,12 @@ namespace PluginUtils
 	// The text macro to replace with the actual plugin name when copying files
 	const FString PLUGIN_NAME = TEXT("PLUGIN_NAME");
 
+	TArray<FPluginUtils::FPostCreatePluginHook>& GetPostCreatePluginHooks()
+	{
+		static TArray<FPluginUtils::FPostCreatePluginHook> PostCreatePluginHooks;
+		return PostCreatePluginHooks;
+	}
+
 	FString ConstructPackageName(const FString& RootPath, const TCHAR* Filename)
 	{
 		FString PackageName;
@@ -893,6 +899,27 @@ namespace PluginUtils
 				break;
 			}
 
+			// A template's own .uplugin replaces the descriptor saved above, so re-apply the requested Verse path before the plugin is mounted
+			if (!CreationParams.Descriptor.VersePath.IsEmpty())
+			{
+				FPluginDescriptor FinalDescriptor;
+				if (!FinalDescriptor.Load(PluginFilePath, LoadParams.OutFailReason))
+				{
+					bSucceeded = false;
+					break;
+				}
+
+				if (!FinalDescriptor.VersePath.Equals(CreationParams.Descriptor.VersePath, ESearchCase::CaseSensitive))
+				{
+					FinalDescriptor.VersePath = CreationParams.Descriptor.VersePath;
+					if (!FinalDescriptor.UpdatePluginFile(PluginFilePath, LoadParams.OutFailReason))
+					{
+						bSucceeded = false;
+						break;
+					}
+				}
+			}
+
 			if (!CoreRedirectList.IsEmpty())
 			{
 				// The package redirectors need to be in place before loading any content in the generated plugin.
@@ -1006,6 +1033,11 @@ namespace PluginUtils
 			}
 		}
 
+		if (bSucceeded && NewPlugin)
+		{
+			bSucceeded = FPluginUtils::RunPostCreatePluginHooks(NewPlugin.ToSharedRef(), LoadParams.OutFailReason);
+		}
+
 		if (!bSucceeded)
 		{
 			// Delete the plugin folder is something goes wrong during the plugin creation.
@@ -1095,6 +1127,53 @@ namespace PluginUtils
 
 		return true;
 	}
+}
+
+FDelegateHandle FPluginUtils::RegisterPostCreatePluginHook(FPostCreatePluginHook&& Hook)
+{
+	check(IsInGameThread());
+	const FDelegateHandle Handle = Hook.GetHandle();
+	PluginUtils::GetPostCreatePluginHooks().Add(MoveTemp(Hook));
+	return Handle;
+}
+
+void FPluginUtils::UnregisterPostCreatePluginHook(FDelegateHandle Handle)
+{
+	check(IsInGameThread());
+	// Also prune any hooks whose bound object has gone away
+	PluginUtils::GetPostCreatePluginHooks().RemoveAll([Handle](const FPostCreatePluginHook& Hook)
+	{
+		return Hook.GetHandle() == Handle || !Hook.IsBound();
+	});
+}
+
+bool FPluginUtils::RunPostCreatePluginHooks(TSharedRef<IPlugin> NewPlugin, FText* OutFailReason)
+{
+	check(IsInGameThread());
+
+	// Prune any hooks whose bound object has gone away
+	TArray<FPostCreatePluginHook>& RegisteredPostCreatePluginHooks = PluginUtils::GetPostCreatePluginHooks();
+	RegisteredPostCreatePluginHooks.RemoveAll([](const FPostCreatePluginHook& Hook)
+	{
+		return !Hook.IsBound();
+	});
+
+	// Iterate a copy so hooks can unregister themselves
+	const TArray<FPostCreatePluginHook> PostCreatePluginHooks = RegisteredPostCreatePluginHooks;
+	for (const FPostCreatePluginHook& PostCreatePluginHook : PostCreatePluginHooks)
+	{
+		FText HookFailReason;
+		if (PostCreatePluginHook.IsBound() && !PostCreatePluginHook.Execute(NewPlugin, HookFailReason))
+		{
+			if (OutFailReason)
+			{
+				*OutFailReason = HookFailReason;
+			}
+			return false;
+		}
+	}
+
+	return true;
 }
 
 FString FPluginUtils::GetPluginFolder(const FString& PluginLocation, const FString& PluginName, bool bFullPath)

@@ -2,6 +2,7 @@
 
 #include "PluginToolset.h"
 
+#include "Containers/VersePath.h"
 #include "Features/IPluginsEditorFeature.h"
 #include "Features/EditorFeatures.h"
 #include "Features/IModularFeatures.h"
@@ -432,6 +433,7 @@ bool UPluginToolset::ValidateNewPluginNameAndLocation(
 
 FString UPluginToolset::CreatePlugin(
 	const FString& PluginName,
+	const TOptional<UE::Core::FVersePath>& PluginVersePath,
 	const FString& RelativePluginLocation,
 	const bool bPlaceInEngine,
 	const FPluginTemplateDescriptionToolsetInfo& TemplateInfo,
@@ -467,6 +469,35 @@ FString UPluginToolset::CreatePlugin(
 	CreationParams.PostCreatePythonScriptPath = Template->PostCreatePythonScriptPath;
 	CreationParams.PostCreatePythonScriptArguments = Template->PostCreatePythonScriptArguments;
 	CreationParams.PostCreatePythonScriptAdditionalArguments = PythonScriptAdditionalArgs;
+
+	// An explicit Verse path (including an empty one) overrides the default, which (matching the New Plugin wizard) is the root Verse path
+	// for the plugin's location (engine or project) followed by the plugin name, when that location has a root Verse path
+	FString NewVersePath;
+	if (PluginVersePath.IsSet())
+	{
+		NewVersePath = PluginVersePath->ToString();
+	}
+	else
+	{
+		FString RootVersePath;
+		GConfig->GetString(TEXT("PluginDescriptorSettings"), bPlaceInEngine ? TEXT("EngineRootVersePath") : TEXT("ProjectRootVersePath"), RootVersePath, GEditorIni);
+		if (!RootVersePath.IsEmpty())
+		{
+			NewVersePath = RootVersePath / PluginName;
+		}
+	}
+
+	if (!NewVersePath.IsEmpty())
+	{
+		FText VersePathError;
+		if (!UE::Core::FVersePath::IsValidFullPath(*NewVersePath, &VersePathError))
+		{
+			UE::PluginToolset::Private::RaiseError(FString::Printf(TEXT("Invalid Verse path '%s': %s"), *NewVersePath, *VersePathError.ToString()));
+			return FString();
+		}
+
+		CreationParams.Descriptor.VersePath = NewVersePath;
+	}
 
 	Template->CustomizeDescriptorBeforeCreation(CreationParams.Descriptor);
 

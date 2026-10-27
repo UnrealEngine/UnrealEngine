@@ -39,6 +39,13 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "SourceCodeNavigation.h"
 #include "SPrimaryButton.h"
+#include "Containers/VersePath.h"
+#include "DetailCategoryBuilder.h"
+#include "DetailLayoutBuilder.h"
+#include "DetailWidgetRow.h"
+#include "IDetailCustomization.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Widgets/Input/SEditableTextBox.h"
 
 DEFINE_LOG_CATEGORY(LogPluginWizard);
 
@@ -50,11 +57,31 @@ static bool IsContentOnlyProject()
 	return CurrentProject == nullptr || CurrentProject->Modules.Num() == 0 || !FGameProjectGenerationModule::Get().ProjectHasCodeFiles();
 }
 
+/** Forwards the customization of the wizard's descriptor data details view to the wizard */
+class FNewPluginDescriptorDataDetails : public IDetailCustomization
+{
+public:
+	explicit FNewPluginDescriptorDataDetails(TFunction<void(IDetailLayoutBuilder&)> InCustomizeDetails)
+		: CustomizeDetailsFunc(MoveTemp(InCustomizeDetails))
+	{
+	}
+
+	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override
+	{
+		CustomizeDetailsFunc(DetailBuilder);
+	}
+
+private:
+	TFunction<void(IDetailLayoutBuilder&)> CustomizeDetailsFunc;
+};
+
 SNewPluginWizard::SNewPluginWizard()
 	: bIsPluginPathValid(false)
 	, bIsPluginNameValid(false)
 	, bIsSelectedPathInEngine(false)
 	, bIsWaitingForAssetDiscoveryToFinish(false)
+	, bHasUserEditedVersePath(false)
+	, bIsVersePathValid(true)
 {
 	AbsoluteGamePluginPath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*FPaths::ProjectPluginsDir());
 	FPaths::MakePlatformFilename(AbsoluteGamePluginPath);
@@ -106,6 +133,9 @@ void SNewPluginWizard::Construct(const FArguments& Args, TSharedPtr<SDockTab> In
 	LastBrowsePath = AbsoluteGamePluginPath;
 	PluginFolderPath = AbsoluteGamePluginPath;
 	bIsPluginPathValid = true;
+
+	GConfig->GetString(TEXT("PluginDescriptorSettings"), TEXT("EngineRootVersePath"), EngineRootVersePath, GEditorIni);
+	GConfig->GetString(TEXT("PluginDescriptorSettings"), TEXT("ProjectRootVersePath"), ProjectRootVersePath, GEditorIni);
 
 	// Create the list view and ensure that it exists
 	GenerateListViewWidget();
@@ -173,6 +203,23 @@ void SNewPluginWizard::Construct(const FArguments& Args, TSharedPtr<SDockTab> In
 	// Add the descriptor data object if it exists
 	if (DescriptorData.IsValid() && DescriptorDetailView.IsValid())
 	{
+		// The Verse Path field is only visible when the selected plugin location (engine or project) has a root Verse path
+		if (!EngineRootVersePath.IsEmpty() || !ProjectRootVersePath.IsEmpty())
+		{
+			// The Verse path is owned by the wizard rather than the descriptor data, as its default tracks the plugin name and template
+			DescriptorDetailView->RegisterInstancedCustomPropertyLayout(UNewPluginDescriptorData::StaticClass(), FOnGetDetailCustomizationInstance::CreateLambda(
+				[WeakThis = TWeakPtr<SNewPluginWizard>(SharedThis(this))]()
+				{
+					return MakeShared<FNewPluginDescriptorDataDetails>([WeakThis](IDetailLayoutBuilder& DetailBuilder)
+					{
+						if (TSharedPtr<SNewPluginWizard> This = WeakThis.Pin())
+						{
+							This->CustomizeDescriptorDataDetails(DetailBuilder);
+						}
+					});
+				}));
+		}
+
 		DescriptorDetailView->SetObject(DescriptorData.Get());
 
 		MainContent->AddSlot()
@@ -486,6 +533,7 @@ void SNewPluginWizard::OnTemplateSelectionChanged(TSharedPtr<FPluginTemplateDesc
 	}
 
 	ValidateFullPluginPath();
+	UpdateVersePath();
 }
 
 void SNewPluginWizard::OnFolderPathTextChanged(const FText& InText)
@@ -493,12 +541,16 @@ void SNewPluginWizard::OnFolderPathTextChanged(const FText& InText)
 	PluginFolderPath = InText.ToString();
 	FPaths::MakePlatformFilename(PluginFolderPath);
 	ValidateFullPluginPath();
+
+	// Moving between the engine and project changes the root Verse path
+	UpdateVersePath();
 }
 
 void SNewPluginWizard::OnPluginNameTextChanged(const FText& InText)
 {
 	PluginNameText = InText;
 	ValidateFullPluginPath();
+	UpdateVersePath();
 }
 
 FReply SNewPluginWizard::OnBrowseButtonClicked()
@@ -606,7 +658,7 @@ void SNewPluginWizard::ValidateFullPluginPath()
 
 bool SNewPluginWizard::CanCreatePlugin() const
 {
-	return bIsPluginPathValid && bIsPluginNameValid && PluginWizardDefinition->HasValidTemplateSelection() && !bIsWaitingForAssetDiscoveryToFinish;
+	return bIsPluginPathValid && bIsPluginNameValid && bIsVersePathValid && PluginWizardDefinition->HasValidTemplateSelection() && !bIsWaitingForAssetDiscoveryToFinish;
 }
 
 FText SNewPluginWizard::GetPluginDestinationPath() const
@@ -638,6 +690,98 @@ FString SNewPluginWizard::GetExpandedPluginName() const
 	return GetCurrentPluginName().ToString();
 }
 
+const FString& SNewPluginWizard::GetRootVersePath() const
+{
+	return bIsSelectedPathInEngine ? EngineRootVersePath : ProjectRootVersePath;
+}
+
+bool SNewPluginWizard::IsVersePathEnabled() const
+{
+	return !GetRootVersePath().IsEmpty();
+}
+
+EVisibility SNewPluginWizard::GetVersePathVisibility() const
+{
+	return IsVersePathEnabled() ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+void SNewPluginWizard::CustomizeDescriptorDataDetails(IDetailLayoutBuilder& DetailBuilder)
+{
+	IDetailCategoryBuilder& DescriptorDataCategory = DetailBuilder.EditCategory(TEXT("Descriptor Data"));
+
+	// Add the simple properties explicitly so that the Verse path follows them, rather than preceding them
+	DescriptorDataCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UNewPluginDescriptorData, CreatedBy));
+	DescriptorDataCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UNewPluginDescriptorData, Description));
+
+	const FText VersePathLabel = LOCTEXT("VersePathLabel", "Verse Path");
+	const FText VersePathToolTip = LOCTEXT("VersePathToolTip", "The Verse path of the plugin's content. Defaults to the root Verse path for the plugin's location (engine or project) followed by the plugin name. Leave empty to use the template's Verse path, if it has one.");
+
+	DescriptorDataCategory.AddCustomRow(VersePathLabel)
+	.Visibility(TAttribute<EVisibility>::CreateSP(this, &SNewPluginWizard::GetVersePathVisibility))
+	.NameContent()
+	[
+		SNew(STextBlock)
+		.Text(VersePathLabel)
+		.ToolTipText(VersePathToolTip)
+		.Font(IDetailLayoutBuilder::GetDetailFont())
+	]
+	.ValueContent()
+	.MinDesiredWidth(250.0f)
+	[
+		SAssignNew(VersePathTextBox, SEditableTextBox)
+		.Text(this, &SNewPluginWizard::GetVersePathText)
+		.HintText(LOCTEXT("VersePathTextHint", "Verse Path (optional)"))
+		.ToolTipText(VersePathToolTip)
+		.Font(IDetailLayoutBuilder::GetDetailFont())
+		.OnTextChanged(this, &SNewPluginWizard::OnVersePathTextChanged)
+	];
+
+	// The textbox is recreated whenever the details view refreshes, so reapply any current error to it
+	ValidateVersePath();
+}
+
+FText SNewPluginWizard::GetVersePathText() const
+{
+	return FText::FromString(VersePath);
+}
+
+void SNewPluginWizard::OnVersePathTextChanged(const FText& InText)
+{
+	VersePath = InText.ToString();
+	bHasUserEditedVersePath = !VersePath.Equals(MakeDefaultVersePath(), ESearchCase::CaseSensitive);
+	ValidateVersePath();
+}
+
+FString SNewPluginWizard::MakeDefaultVersePath() const
+{
+	if (!IsVersePathEnabled() || GetCurrentPluginName().IsEmpty())
+	{
+		return FString();
+	}
+
+	return GetRootVersePath() / GetExpandedPluginName();
+}
+
+void SNewPluginWizard::UpdateVersePath()
+{
+	if (!bHasUserEditedVersePath)
+	{
+		VersePath = MakeDefaultVersePath();
+	}
+	ValidateVersePath();
+}
+
+void SNewPluginWizard::ValidateVersePath()
+{
+	FText VersePathError;
+	bIsVersePathValid = !IsVersePathEnabled() || VersePath.IsEmpty() || UE::Core::FVersePath::IsValidFullPath(*VersePath, &VersePathError);
+
+	if (VersePathTextBox.IsValid())
+	{
+		VersePathTextBox->SetError(VersePathError);
+	}
+}
+
 ECheckBoxState SNewPluginWizard::IsEnginePlugin() const
 {
 	return bIsSelectedPathInEngine ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
@@ -659,6 +803,9 @@ void SNewPluginWizard::OnEnginePluginCheckboxChanged(ECheckBoxState NewCheckedSt
 		}
 
 		ValidateFullPluginPath();
+
+		// Moving between the engine and project changes the root Verse path
+		UpdateVersePath();
 	}
 }
 
@@ -709,6 +856,11 @@ FReply SNewPluginWizard::OnCreatePluginClicked()
 		CreationParams.Descriptor.CreatedByURL = DescriptorData->CreatedByURL;
 		CreationParams.Descriptor.Description = DescriptorData->Description;
 		CreationParams.Descriptor.bIsBetaVersion = DescriptorData->bIsBetaVersion;
+	}
+
+	if (IsVersePathEnabled())
+	{
+		CreationParams.Descriptor.VersePath = VersePath;
 	}
 	
 	CreationParams.PostCreatePythonScriptPath = Template->PostCreatePythonScriptPath;

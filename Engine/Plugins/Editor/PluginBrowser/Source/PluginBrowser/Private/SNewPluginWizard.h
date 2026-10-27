@@ -11,7 +11,9 @@ class UNewPluginPythonOptionsData;
 namespace ESelectInfo { enum Type : int; }
 struct FPluginTemplateDescription;
 
+class IDetailLayoutBuilder;
 class ITableRow;
+class SEditableTextBox;
 class SFilePathBlock;
 class STableViewBase;
 enum class ECheckBoxState : uint8;
@@ -101,6 +103,36 @@ private:
 	 */
 	FString GetExpandedPluginName() const;
 
+	/** Get the root Verse path for the selected plugin location: EngineRootVersePath for engine plugins, otherwise ProjectRootVersePath */
+	const FString& GetRootVersePath() const;
+
+	/** Whether a root Verse path is configured for the selected plugin location, which enables the Verse Path field */
+	bool IsVersePathEnabled() const;
+
+	/** Get the visibility of the Verse Path field, which is only shown when it's enabled */
+	EVisibility GetVersePathVisibility() const;
+
+	/** Customizes the descriptor data details view to add the Verse Path field to its Descriptor Data category */
+	void CustomizeDescriptorDataDetails(IDetailLayoutBuilder& DetailBuilder);
+
+	/** Get the Verse path to display in the Verse Path textbox */
+	FText GetVersePathText() const;
+
+	/**
+	 * Called when Verse Path textbox changes value
+	 * @param InText The new Verse path text
+	 */
+	void OnVersePathTextChanged(const FText& InText);
+
+	/** Get the default Verse path for the plugin: the root Verse path for its location followed by the expanded plugin name */
+	FString MakeDefaultVersePath() const;
+
+	/** Refresh the Verse path from its default (unless the user has overridden it) and validate it */
+	void UpdateVersePath();
+
+	/** Validate the current Verse path, updating the error displayed on the Verse Path textbox */
+	void ValidateVersePath();
+
 	/**
 	 * Whether we will create a plugin in the engine directory
 	 */
@@ -178,6 +210,24 @@ private:
 
 	/** Whether the asset discovery dialog is open and the user needs to wait on it */
 	bool bIsWaitingForAssetDiscoveryToFinish;
+
+	/** Root Verse path for new engine plugins, from [PluginDescriptorSettings] EngineRootVersePath in the editor config. Empty disables the Verse Path field for engine plugins. */
+	FString EngineRootVersePath;
+
+	/** Root Verse path for new project plugins, from [PluginDescriptorSettings] ProjectRootVersePath in the editor config. Empty disables the Verse Path field for project plugins. */
+	FString ProjectRootVersePath;
+
+	/** Verse path to apply to the new plugin */
+	FString VersePath;
+
+	/** Text box the user can override the Verse path with */
+	TSharedPtr<SEditableTextBox> VersePathTextBox;
+
+	/** Whether the user has typed a Verse path that differs from the default, so it should no longer follow the plugin name */
+	bool bHasUserEditedVersePath;
+
+	/** Whether the Verse path entered is currently valid */
+	bool bIsVersePathValid;
 
 	/** Tab that owns this wizard so that we can ask to close after completion */
 	TWeakPtr<SDockTab> OwnerTab;

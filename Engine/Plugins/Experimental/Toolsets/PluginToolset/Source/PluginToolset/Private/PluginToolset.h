@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/VersePath.h"
 #include "PluginUtils.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 
@@ -273,6 +274,10 @@ public:
 	 * Creates a new plugin from a template and loads it into the editor.
 	 * Use GetPluginTemplateDescriptions to obtain a valid TemplateInfo.
 	 * @param PluginName Name for the new plugin.
+	 * @param PluginVersePath Optional Verse path for the new plugin (eg, /Example.com/MyPlugin), or an empty Verse path to not assign one
+	 *     (the template's own Verse path, if any, still applies). If unset, defaults to the root Verse path for the plugin's
+	 *     location (engine or project) followed by the plugin name, if that location has a root Verse path.
+	 *     This should be unset unless the user explicitly requested a Verse path.
 	 * @param RelativePluginLocation Parent directory for the new plugin relative to template's default location.
 	 *     This should be empty unless you wish to specify a subdirectory.
 	 * @param bPlaceInEngine Use Engine Plugins directory rather than Game Plugins directory location.
@@ -286,6 +291,7 @@ public:
 	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "PluginToolset")
 	static FString CreatePlugin(
 		const FString& PluginName,
+		const TOptional<UE::Core::FVersePath>& PluginVersePath,
 		const FString& RelativePluginLocation,
 		const bool bPlaceInEngine,
 		const FPluginTemplateDescriptionToolsetInfo& TemplateInfo,
