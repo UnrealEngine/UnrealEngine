@@ -1305,6 +1305,8 @@ public:
 			case uLang::EAstNodeType::Identifier_TypeAlias:
 			case uLang::EAstNodeType::Identifier_TypeVariable:
 			case uLang::EAstNodeType::Identifier_Self:
+			case uLang::EAstNodeType::Identifier_Module:
+			case uLang::EAstNodeType::Identifier_ModuleAlias:
 				return false;
 
 			case uLang::EAstNodeType::Identifier_Data:
@@ -1578,8 +1580,6 @@ public:
 			case uLang::EAstNodeType::Flow_Iteration:
 			case uLang::EAstNodeType::Literal_Path:
 			case uLang::EAstNodeType::Identifier_Unresolved:
-			case uLang::EAstNodeType::Identifier_Module:
-			case uLang::EAstNodeType::Identifier_ModuleAlias:
 			case uLang::EAstNodeType::Concurrent_SyncIterated:
 			case uLang::EAstNodeType::Concurrent_RushIterated:
 			case uLang::EAstNodeType::Concurrent_RaceIterated:
