@@ -8,6 +8,7 @@
 
 #include "Iris/IrisConstants.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
+#include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
 #include "Iris/ReplicationSystem/Filtering/NetObjectFilter.h"
 #include "Iris/ReplicationSystem/Filtering/NetObjectFilterDefinitions.h"
 #include "Iris/ReplicationSystem/Filtering/ReplicationFilteringConfig.h"
@@ -3052,6 +3053,210 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, CreationDependentObjectInHysteresisFi
 		UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(Child->NetRefHandle));
 	}
 }
+
+class FTestRandomCreationDependencyFixture : public FTestFilteringFixture
+{
+protected:
+	// Randomly changes the scope of objects and the creation dependencies between them, and compares each connection's scope with one computed from scratch.
+	void TestRandomScopeAndCreationDependencyChanges(const char* HysteresisProfileName)
+	{
+		constexpr int32 ClientCount = 3;
+		constexpr int32 ObjectCount = 20;
+		constexpr int32 RootObjectCount = 6;
+		constexpr int32 FrameCount = 300;
+
+		UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+		UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+
+		TArray<FReplicationSystemTestClient*> TestClients;
+		for (int32 ClientIt = 0; ClientIt < ClientCount; ++ClientIt)
+		{
+			TestClients.Add(CreateClient());
+		}
+
+		struct FTestObject
+		{
+			UReplicatedTestObject* ServerObject = nullptr;
+			FNetObjectGroupHandle ExclusionGroup;
+			FNetObjectGroupHandle InclusionGroup;
+			uint32 ExcludedClientsMask = 0;
+			uint32 IncludedClientsMask = 0;
+			// Parents always have a lower index in the test object array, which prevents dependency cycles.
+			TArray<int32> Parents;
+		};
+
+		FRandomStream Random(0xC4EA7E);
+
+		// Shuffled so internal indices don't follow the dependency order.
+		TArray<UReplicatedTestObject*> ServerObjects;
+		for (int32 ObjectIt = 0; ObjectIt < ObjectCount; ++ObjectIt)
+		{
+			ServerObjects.Add(Server->CreateObject());
+		}
+		for (int32 ObjectIt = ObjectCount - 1; ObjectIt > 0; --ObjectIt)
+		{
+			ServerObjects.Swap(ObjectIt, Random.RandRange(0, ObjectIt));
+		}
+
+		TArray<FTestObject> Objects;
+		Objects.SetNum(ObjectCount);
+		for (int32 ObjectIt = 0; ObjectIt < ObjectCount; ++ObjectIt)
+		{
+			FTestObject& Object = Objects[ObjectIt];
+			Object.ServerObject = ServerObjects[ObjectIt];
+			ReplicationSystem->SetFilter(Object.ServerObject->NetRefHandle, NotRoutedFilterHandle, HysteresisProfileName);
+
+			Object.ExclusionGroup = ReplicationSystem->CreateGroup(NAME_None);
+			ReplicationSystem->AddToGroup(Object.ExclusionGroup, Object.ServerObject->NetRefHandle);
+			ReplicationSystem->AddExclusionFilterGroup(Object.ExclusionGroup);
+			ReplicationSystem->SetGroupFilterStatus(Object.ExclusionGroup, ENetFilterStatus::Allow);
+
+			Object.InclusionGroup = ReplicationSystem->CreateGroup(NAME_None);
+			ReplicationSystem->AddToGroup(Object.InclusionGroup, Object.ServerObject->NetRefHandle);
+			ReplicationSystem->AddInclusionFilterGroup(Object.InclusionGroup);
+
+			if (ObjectIt >= RootObjectCount)
+			{
+				const int32 ParentIt = Random.RandRange(0, ObjectIt - 1);
+				Object.Parents.Add(ParentIt);
+				Bridge->AddCreationDependencyLink(Objects[ParentIt].ServerObject->NetRefHandle, Object.ServerObject->NetRefHandle);
+			}
+		}
+
+		const FReplicationFiltering& Filtering = ReplicationSystem->GetReplicationSystemInternal()->GetFiltering();
+		const FNetRefHandleManager& NetRefHandleManager = ReplicationSystem->GetReplicationSystemInternal()->GetNetRefHandleManager();
+
+		struct FScopeComparison
+		{
+			int32 MissingObjectIt = INDEX_NONE;
+			int32 MissingClientIt = INDEX_NONE;
+			int32 ExtraObjectCount = 0;
+		};
+
+		auto CompareScopes = [&]()
+		{
+			FScopeComparison Comparison;
+			for (int32 ClientIt = 0; ClientIt < ClientCount; ++ClientIt)
+			{
+				const uint32 ClientMask = 1U << ClientIt;
+				const FNetBitArrayView ObjectsInScope = Filtering.GetRelevantObjectsInScope(TestClients[ClientIt]->ConnectionIdOnServer);
+
+				TArray<bool, TInlineAllocator<ObjectCount>> ExpectedInScope;
+				for (int32 ObjectIt = 0; ObjectIt < ObjectCount; ++ObjectIt)
+				{
+					const FTestObject& Object = Objects[ObjectIt];
+					bool bIsExpectedInScope = (Object.IncludedClientsMask & ClientMask) != 0 && (Object.ExcludedClientsMask & ClientMask) == 0;
+					for (const int32 ParentIt : Object.Parents)
+					{
+						bIsExpectedInScope &= ExpectedInScope[ParentIt];
+					}
+					ExpectedInScope.Add(bIsExpectedInScope);
+
+					const bool bIsInScope = ObjectsInScope.GetBit(NetRefHandleManager.GetInternalIndex(Object.ServerObject->NetRefHandle));
+					if (bIsExpectedInScope && !bIsInScope && Comparison.MissingObjectIt == INDEX_NONE)
+					{
+						Comparison.MissingObjectIt = ObjectIt;
+						Comparison.MissingClientIt = ClientIt;
+					}
+					else if (!bIsExpectedInScope && bIsInScope)
+					{
+						++Comparison.ExtraObjectCount;
+					}
+				}
+			}
+
+			return Comparison;
+		};
+
+		// Hysteresis only delays objects leaving scope, so the scope must contain the expected one and match it once every hysteresis timed out.
+		const uint32 HysteresisFrameCount = GetHysteresisFrameCount(HysteresisProfileName);
+		constexpr int32 SettleInterval = 25;
+		int32 FramesWithObjectsInHysteresis = 0;
+
+		for (int32 FrameIt = 0; FrameIt < FrameCount; ++FrameIt)
+		{
+			for (int32 ChangeIt = 0, ChangeCount = Random.RandRange(1, 4); ChangeIt < ChangeCount; ++ChangeIt)
+			{
+				const int32 ObjectIt = Random.RandRange(0, ObjectCount - 1);
+				FTestObject& Object = Objects[ObjectIt];
+				const int32 ClientIt = Random.RandRange(0, ClientCount - 1);
+				const uint32 ClientMask = 1U << ClientIt;
+				const uint32 ConnectionId = TestClients[ClientIt]->ConnectionIdOnServer;
+
+				switch (Random.RandRange(0, 3))
+				{
+					case 0:
+					{
+						Object.ExcludedClientsMask ^= ClientMask;
+						ReplicationSystem->SetGroupFilterStatus(Object.ExclusionGroup, ConnectionId, (Object.ExcludedClientsMask & ClientMask) ? ENetFilterStatus::Disallow : ENetFilterStatus::Allow);
+						break;
+					}
+
+					case 1:
+					{
+						Object.IncludedClientsMask ^= ClientMask;
+						ReplicationSystem->SetGroupFilterStatus(Object.InclusionGroup, ConnectionId, (Object.IncludedClientsMask & ClientMask) ? ENetFilterStatus::Allow : ENetFilterStatus::Disallow);
+						break;
+					}
+
+					case 2:
+					{
+						const int32 ParentIt = ObjectIt > 0 ? Random.RandRange(0, ObjectIt - 1) : INDEX_NONE;
+						if (ParentIt != INDEX_NONE && !Object.Parents.Contains(ParentIt))
+						{
+							Object.Parents.Add(ParentIt);
+							Bridge->AddCreationDependencyLink(Objects[ParentIt].ServerObject->NetRefHandle, Object.ServerObject->NetRefHandle);
+						}
+						break;
+					}
+
+					default:
+					{
+						if (!Object.Parents.IsEmpty())
+						{
+							const int32 ParentIt = Object.Parents[Random.RandRange(0, Object.Parents.Num() - 1)];
+							Object.Parents.Remove(ParentIt);
+							Bridge->RemoveCreationDependencyLink(Objects[ParentIt].ServerObject->NetRefHandle, Object.ServerObject->NetRefHandle);
+						}
+						break;
+					}
+				}
+			}
+
+			Server->UpdateAndSend(TestClients);
+
+			FScopeComparison Comparison = CompareScopes();
+			UE_NET_ASSERT_EQ_MSG(Comparison.MissingObjectIt, INDEX_NONE, "Frame " << FrameIt << ", client " << Comparison.MissingClientIt << ": object expected in scope is filtered out");
+			if (HysteresisFrameCount == 0)
+			{
+				UE_NET_ASSERT_EQ_MSG(Comparison.ExtraObjectCount, 0, "Frame " << FrameIt << ": objects expected to be filtered out are in scope");
+			}
+			else
+			{
+				FramesWithObjectsInHysteresis += Comparison.ExtraObjectCount > 0 ? 1 : 0;
+				if (FrameIt % SettleInterval == SettleInterval - 1)
+				{
+					// Creation dependents leave scope with their parents, so one hysteresis period is enough.
+					for (uint32 SettleIt = 0, SettleCount = HysteresisFrameCount + 1U; SettleIt < SettleCount && Comparison.ExtraObjectCount > 0; ++SettleIt)
+					{
+						Server->UpdateAndSend(TestClients);
+						Comparison = CompareScopes();
+						UE_NET_ASSERT_EQ_MSG(Comparison.MissingObjectIt, INDEX_NONE, "Frame " << FrameIt << ", settle frame " << SettleIt << ", client " << Comparison.MissingClientIt << ": object expected in scope is filtered out");
+					}
+					UE_NET_ASSERT_EQ_MSG(Comparison.ExtraObjectCount, 0, "Frame " << FrameIt << ": objects are still in scope after every hysteresis timed out");
+				}
+			}
+		}
+
+		if (HysteresisFrameCount > 0)
+		{
+			UE_NET_ASSERT_GT_MSG(FramesWithObjectsInHysteresis, 0, "Hysteresis must keep objects in scope after they are filtered out");
+		}
+	}
+};
+
+UE_NET_TEST_FIXTURE(FTestRandomCreationDependencyFixture, RandomScopeAndCreationDependencyChanges) { TestRandomScopeAndCreationDependencyChanges("ZeroFrames"); }
+UE_NET_TEST_FIXTURE(FTestRandomCreationDependencyFixture, RandomScopeAndCreationDependencyChangesWithHysteresis) { TestRandomScopeAndCreationDependencyChanges("FiveFrames"); }
 
 UE_NET_TEST_FIXTURE(FTestFilteringFixture, OwningConnectionIsSetProperly)
 {
