@@ -2330,7 +2330,10 @@ namespace JobDriver.Execution
 			environment[HordeEnvKeys.Region] = _awsEc2Region;
 		}
 
-		async Task<int> ExecuteCommandAsync(JobStepInfo step, DirectoryReference workspaceDir, string fileName, string arguments, TelemetrySpan buildGraphSpan, ILogger jobLogger, CancellationToken cancellationToken)
+		/// <summary>
+		/// Executes a command for a job step.
+		/// </summary>
+		protected async Task<int> ExecuteCommandAsync(JobStepInfo step, DirectoryReference workspaceDir, string fileName, string arguments, TelemetrySpan buildGraphSpan, ILogger jobLogger, CancellationToken cancellationToken)
 		{
 			DirectoryReference unrealRootDir = GetUnrealRootDirectoryFromWorkspace(workspaceDir);
 

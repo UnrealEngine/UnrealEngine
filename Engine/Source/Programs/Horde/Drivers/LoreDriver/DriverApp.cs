@@ -34,6 +34,7 @@ namespace LoreDriver
 			// Register Lore-specific services
 			services.AddSingleton<IWorkspaceMaterializerFactory, LoreMaterializerFactory>();
 			services.AddSingleton<IJobExecutorFactory, LoreExecutorFactory>();
+			services.AddSingleton<IJobExecutorFactory, ScriptExecutorFactory>();
 
 			int exitCode;
 			await using (ServiceProvider serviceProvider = services.BuildServiceProvider())
