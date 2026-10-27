@@ -1159,16 +1159,32 @@ TOptional<UE::UnifiedError::FError> FOnDemandContentInstaller::FRequest::Consume
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-FOnDemandContentInstaller::FRequest::FInstall::FInstall(
-	UPTRINT InstallerRequest, 
-	FOnDemandInstallArgs&& InArgs, 
-	FOnDemandInstallCompleted&& InOnCompleted, 
+FOnDemandContentInstaller::FRequest::FInstall::FDownload::FDownload(
+	UPTRINT InstallerRequest,
+	FOnDemandInstallCompleted&& InOnCompleted,
 	FOnDemandInstallProgressed&& InOnProgress)
-	: Args(MoveTemp(InArgs))
-	, OnCompleted(MoveTemp(InOnCompleted))
+	: OnCompleted(MoveTemp(InOnCompleted))
 	, Request(MakeShared<FOnDemandInternalInstallRequest, ESPMode::ThreadSafe>(InstallerRequest))
 {
 	Request->OnProgress = MoveTemp(InOnProgress);
+}
+
+FOnDemandContentInstaller::FRequest::FInstall::FInstall(
+	UPTRINT InstallerRequest,
+	FOnDemandInstallArgs&& InArgs,
+	FOnDemandInstallCompleted&& InOnCompleted,
+	FOnDemandInstallProgressed&& InOnProgress)
+	: Args(MoveTemp(InArgs))
+	, Mode(TInPlaceType<FDownload>(), InstallerRequest, MoveTemp(InOnCompleted), MoveTemp(InOnProgress))
+{
+}
+
+FOnDemandContentInstaller::FRequest::FInstall::FInstall(
+	FOnDemandInstallArgs&& InArgs,
+	FOnDemandDryRunCompleted&& InOnCompleted)
+	: Args(MoveTemp(InArgs))
+	, Mode(TInPlaceType<FDryRun>(), MoveTemp(InOnCompleted))
+{
 }
 
 FOnDemandContentInstaller::FRequest::FInstall::~FInstall() = default;
@@ -1240,7 +1256,7 @@ FSharedInternalInstallRequest FOnDemandContentInstaller::EnqueueInstallRequest(
 
 	new(Request) FRequest(MoveTemp(Args), MoveTemp(OnCompleted), MoveTemp(OnProgress));
 	FRequest::FInstall& InstallData = Request->AsInstall();
-	FSharedInternalInstallRequest SharedData = InstallData.Request;
+	FSharedInternalInstallRequest SharedData = InstallData.AsDownload().Request;
 	SharedData->IoStore = IoStore.AsWeak();
 
 	if (IoStore.IsInstallCacheEnabled() == false)
@@ -1263,6 +1279,43 @@ FSharedInternalInstallRequest FOnDemandContentInstaller::EnqueueInstallRequest(
 		[this, Request] { ProcessInstallRequest(*Request); });
 
 	return SharedData;
+}
+
+void FOnDemandContentInstaller::EnqueueDryRunRequest(FOnDemandInstallArgs&& Args, FOnDemandDryRunCompleted&& OnCompleted)
+{
+	check(IoStore.IsInstallCacheEnabled());
+
+	FRequest* Request = nullptr;
+	{
+		TUniqueLock Lock(Mutex);
+		Request = AllocRequest();
+	}
+
+	if (bShuttingDown.load(std::memory_order_seq_cst))
+	{
+		UE_LOGF(LogIoStoreOnDemand, Warning, "Dry run request enqueued while the content installer is shutting down");
+
+		// NOTE: Completion callback is not called during shutdown
+		TUniqueLock Lock(Mutex);
+		FreeRequest(Request);
+		return;
+	}
+
+	// ExecuteDryRunRequest counts identical chunks once regardless, the options just say what a dry run does
+	Args.Options |= EOnDemandInstallOptions::DoNotDownload | EOnDemandInstallOptions::CountIdenticalChunksOnce;
+
+	// RequestSortPredicate orders installs by priority but installs against purges and resizes by sequence number, which
+	// isn't transitive, so a dry run that outranks a queued install can surface ahead of a purge or resize queued before
+	// it. At the lowest priority the dry run sorts after every install and after every earlier purge or resize, so it
+	// always runs after the requests submitted before it. Installs queued with it are dequeued in the same pass.
+	Args.Priority = MIN_int32;
+	new(Request) FRequest(MoveTemp(Args), MoveTemp(OnCompleted));
+	FRequest::FInstall& InstallData	= Request->AsInstall();
+	InstallData.CacheHandle			= IoStore.GetInstallCacheForWrite()->BeginInstall();
+
+	InstallerThread->SubmitWork(
+		TEXT("ProcessIoStoreOnDemandDryRunRequest"),
+		[this, Request] { ProcessInstallRequest(*Request); });
 }
 
 template<typename ResultType, typename CompletedType, typename... ArgTypes>
@@ -1382,7 +1435,7 @@ void FOnDemandContentInstaller::CancelInstallRequest(FSharedInternalInstallReque
 				FRequest* Request = reinterpret_cast<FRequest*>(InstallRequest->InstallerRequest);
 				FRequest::FInstall& Install = Request->AsInstall();
 
-				if (Install.bHttpRequestsIssued)
+				if (Install.AsDownload().bHttpRequestsIssued)
 				{
 					if (Request->TryCancel() == false)
 					{
@@ -1463,13 +1516,13 @@ void FOnDemandContentInstaller::UpdateInstallRequestPriority(FSharedInternalInst
 			UE_LOGF(LogIoStoreOnDemand, VeryVerbose, "Updating install request priority, SeqNo=%u, Priority=%d, NewPriority=%d, ContentHandle=(%ls)",
 				Request.SeqNo, Request.Priority, NewPriority, *LexToString(Install.Args.ContentHandle));
 
-			if (Install.bHttpRequestsIssued)
+			if (Install.AsDownload().bHttpRequestsIssued)
 			{
 				// The request has definitely left the RequestQueue 
 
 				Request.Priority = NewPriority;
 
-				for (FChunkHttpRequestHandle& PendingHttpRequest : Install.HttpRequestHandles)
+				for (FChunkHttpRequestHandle& PendingHttpRequest : Install.AsDownload().HttpRequestHandles)
 				{
 					const FOnDemandChunkInfoList& Container = Install.ResolvedChunks[PendingHttpRequest.ContainerIndex];
 					const FOnDemandChunkHash& ChunkHash = Container.Hash(PendingHttpRequest.EntryIndex);
@@ -1739,8 +1792,8 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 	FRequest::FInstall& InstallRequest	= Request.AsInstall();
 	Request.Priority					= InstallRequest.Args.Priority;
 
-	UE_LOGF(LogIoStoreOnDemand, Verbose, "Processing install request, SeqNo=%u, Priority=%d, ContentHandle=(%ls)",
-		Request.SeqNo, Request.Priority, *LexToString(InstallRequest.Args.ContentHandle));
+	UE_LOGF(LogIoStoreOnDemand, Verbose, "Processing install request%ls, SeqNo=%u, Priority=%d, ContentHandle=(%ls)",
+		InstallRequest.IsDryRun() ? TEXT(" (dry run)") : TEXT(""), Request.SeqNo, Request.Priority, *LexToString(InstallRequest.Args.ContentHandle));
 
 	if (bShuttingDown.load(std::memory_order_relaxed))
 	{
@@ -1748,7 +1801,8 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 		return CompleteInstallRequest(Request);
 	}
 
-	if (ShouldReject(Request))
+	// A dry run downloads nothing, so install pressure doesn't apply to it
+	if (InstallRequest.IsDryRun() == false && ShouldReject(Request))
 	{
 		Request.Result = MakeError(UE::IoStore::OnDemand::InstallPressureRejectedError());
 		return CompleteInstallRequest(Request);
@@ -1779,11 +1833,11 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 	}
 
 #if !UE_BUILD_SHIPPING	
-	if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
+	if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get(); Recorder && InstallRequest.IsDryRun() == false)
 	{
 		const FOnDemandInstallArgs& Args = InstallRequest.Args;
 		Recorder->RecordInstall(
-			InstallRequest.Request->InstallerRequest,
+			InstallRequest.AsDownload().Request->InstallerRequest,
 			ContentHandle->HandleId(),
 			Args.MountId,
 			Args.TagSets,
@@ -1957,7 +2011,10 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 	bool bExecuteRequest = false;
 	{
 		TUniqueLock Lock(Mutex);
-		if (CanExecuteRequest(Request))
+		// An install may run alongside the installs already running even while a purge or resize waits in the queue. A dry
+		// run must see the result of every request submitted before it, so it queues behind them instead.
+		const bool bMustQueue = InstallRequest.IsDryRun() && RequestQueue.IsEmpty() == false;
+		if (bMustQueue == false && CanExecuteRequest(Request))
 		{
 			if (bShouldComplete = bShuttingDown.load(std::memory_order_relaxed); !bShouldComplete)
 			{
@@ -1990,7 +2047,8 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 		CountedChunks.Reserve(InstallRequest.ResolvedChunks.ChunkCount());
 	}
 
-	// Pin any already cached chunks while waiting for execution
+	// Pin any already cached chunks while waiting for execution. A dry run pins too, so that a purge queued ahead of it
+	// treats its cached content the way it would for the install it predicts.
 	PinCachedChunks(
 		InstallRequest, 
 		[&InstallRequest, &TotalContentSize, &TotalInstallSize, &CountedChunks, bCountIdenticalChunksOnce](const int32 ContainerIndex, const int32 EntryIndex, const bool bCached)
@@ -2032,7 +2090,8 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 			TotalInstallSize);
 	}
 
-	if (TotalInstallSize == 0)
+	// A dry run completes with its estimate once it executes, even when nothing needs downloading
+	if (TotalInstallSize == 0 && InstallRequest.IsDryRun() == false)
 	{
 		if (!IoStore.GetInstallCacheForWrite()->IsEagerDefragRequired(*InstallRequest.CacheHandle))
 		{
@@ -2069,15 +2128,20 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::ExecuteInstallRequest);
 
 	FRequest::FInstall& InstallRequest = Request.AsInstall();
-	check(InstallRequest.HttpRequestHandles.IsEmpty());
-
-	UE_LOGF(LogIoStoreOnDemand, Verbose, "Executing install request, SeqNo=%u, Priority=%d, ContentHandle=(%ls)",
-		Request.SeqNo, Request.Priority, *LexToString(InstallRequest.Args.ContentHandle));
+	UE_LOGF(LogIoStoreOnDemand, Verbose, "Executing install request%ls, SeqNo=%u, Priority=%d, ContentHandle=(%ls)",
+		InstallRequest.IsDryRun() ? TEXT(" (dry run)") : TEXT(""), Request.SeqNo, Request.Priority, *LexToString(InstallRequest.Args.ContentHandle));
 
 	if (Request.IsCancelled())
 	{
 		return CompleteInstallRequest(Request);
 	}
+
+	if (InstallRequest.IsDryRun())
+	{
+		return ExecuteDryRunRequest(Request);
+	}
+
+	check(InstallRequest.AsDownload().HttpRequestHandles.IsEmpty());
 
 	uint64 TotalContentSize = 0;
 	uint64 TotalInstallSize	= 0;
@@ -2110,7 +2174,7 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 				return;
 			}
 
-			InstallRequest.HttpRequestHandles.Add(FChunkHttpRequestHandle
+			InstallRequest.AsDownload().HttpRequestHandles.Add(FChunkHttpRequestHandle
 			{
 				.OwnerRequest	= &Request,
 				.ContainerIndex = ContainerIndex,
@@ -2132,10 +2196,10 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 			InstallRequest.ResolvedChunks.ChunkCount(),
 			TotalContentSize,
 			TotalInstallSize,
-			InstallRequest.HttpRequestHandles.Num());
+			InstallRequest.AsDownload().HttpRequestHandles.Num());
 	}
 
-	if (InstallRequest.HttpRequestHandles.IsEmpty())
+	if (InstallRequest.AsDownload().HttpRequestHandles.IsEmpty())
 	{
 		IoStore.GetInstallCacheForWrite()->EagerDefrag(*InstallRequest.CacheHandle);
 		return CompleteInstallRequest(Request);
@@ -2157,7 +2221,7 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 	FIoHttpBatch Batch = FHttpIoDispatcher::NewBatch();
 
 	constexpr const int32 HttpRetryCount = 2;
-	for (FChunkHttpRequestHandle& HttpRequest : InstallRequest.HttpRequestHandles)
+	for (FChunkHttpRequestHandle& HttpRequest : InstallRequest.AsDownload().HttpRequestHandles)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::IssueRequest);
 		FOnDemandChunkInfoList& ChunkInfo		= InstallRequest.ResolvedChunks[HttpRequest.ContainerIndex];
@@ -2225,7 +2289,7 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 
 	UpdateInstallerPressure();
 
-	InstallRequest.bHttpRequestsIssued = true;
+	InstallRequest.AsDownload().bHttpRequestsIssued = true;
 
 	IoStore.GetInstallCacheForWrite()->EagerDefrag(*InstallRequest.CacheHandle);
 }
@@ -2312,6 +2376,11 @@ void FOnDemandContentInstaller::ExecuteResizeRequest(FRequest& Request)
 	CompleteResizeRequest(Request);
 }
 
+EOnDemandInstallCasType FOnDemandContentInstaller::GetCasType(const FOnDemandChunkInfoList& ContainerChunks, int32 EntryIndex) const
+{
+	return GetCasType(ContainerChunks.Id(EntryIndex).GetChunkType(), *ContainerChunks.SharedContainer);
+}
+
 EOnDemandInstallCasType FOnDemandContentInstaller::GetCasType(EIoChunkType ChunkType, const FOnDemandContainer& Container) const
 {
 	if (Container.HasAnyFlags(EOnDemandContainerFlags::Encrypted))
@@ -2347,6 +2416,104 @@ static uint8 GetCasTypeTieBreakRank(EOnDemandInstallCasType CasType)
 
 	return MAX_uint8;
 	static_assert(EOnDemandInstallCasType::Count == 4); // Does not include 'None'
+}
+
+void FOnDemandContentInstaller::ExecuteDryRunRequest(FRequest& Request)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::ExecuteDryRunRequest);
+
+	FRequest::FInstall& InstallRequest = Request.AsInstall();
+	check(InstallRequest.IsDryRun());
+
+	struct FUncachedChunk
+	{
+		uint64					DiskSize = 0;
+		EOnDemandInstallCasType	CasType = EOnDemandInstallCasType::None;
+	};
+
+	// An install downloads each chunk once and writes it to the best ranked CAS of the containers it was resolved from,
+	// see ProcessDownloadedChunk
+	TMap<FOnDemandChunkHash, FUncachedChunk> UncachedChunks;
+	TSet<FOnDemandChunkHash> CountedChunks;
+	uint64 TotalContentSize = 0;
+
+	PinCachedChunks(
+		InstallRequest,
+		[this, &InstallRequest, &TotalContentSize, &UncachedChunks, &CountedChunks](const int32 ContainerIndex, const int32 EntryIndex, const bool bCached)
+		{
+			const FOnDemandChunkInfoList& ContainerChunks = InstallRequest.ResolvedChunks[ContainerIndex];
+			const uint32 DiskSize = ContainerChunks.DiskSize(EntryIndex);
+
+			bool bAlreadyCounted = false;
+			CountedChunks.Add(ContainerChunks.Hash(EntryIndex), &bAlreadyCounted);
+			if (bAlreadyCounted == false)
+			{
+				TotalContentSize += DiskSize;
+			}
+
+			if (bCached)
+			{
+				return;
+			}
+
+			const EOnDemandInstallCasType CasType = GetCasType(ContainerChunks, EntryIndex);
+			FUncachedChunk& Chunk = UncachedChunks.FindOrAdd(ContainerChunks.Hash(EntryIndex));
+			if (GetCasTypeTieBreakRank(CasType) < GetCasTypeTieBreakRank(Chunk.CasType))
+			{
+				Chunk.DiskSize	= DiskSize;
+				Chunk.CasType	= CasType;
+			}
+		}
+	);
+
+	uint64 TotalInstallSize = 0;
+	TStaticArray<uint64, EOnDemandInstallCasType::Count> DownloadSizeByCasType(InPlace, 0);
+	for (const TPair<FOnDemandChunkHash, FUncachedChunk>& Kv : UncachedChunks)
+	{
+		// GetCasType never returns None, this matches the fallback ProcessDownloadedChunk uses when writing
+		const EOnDemandInstallCasType CasType = ensure(Kv.Value.CasType != EOnDemandInstallCasType::None) ? Kv.Value.CasType : EOnDemandInstallCasType::General;
+		TotalInstallSize += Kv.Value.DiskSize;
+		DownloadSizeByCasType[CasType] += Kv.Value.DiskSize;
+	}
+
+	// Chunks other requests are downloading will be written as well. The ones this request needs are counted above,
+	// in this request's best ranked CAS. The real write picks the best ranked CAS of every request waiting on the
+	// download, which only differs if the other request resolved the chunk from a different container, e.g. one that
+	// was mounted or unmounted in between. Not worth handling given the timing that needs.
+	TStaticArray<uint64, EOnDemandInstallCasType::Count> InFlightSizeByCasType(InPlace, 0);
+	for (const TPair<FOnDemandChunkHash, FChunkDownloadRequest>& Kv : PendingChunkDownloads)
+	{
+		if (Kv.Value.bChunkCanceled || UncachedChunks.Contains(Kv.Key))
+		{
+			continue;
+		}
+
+		uint64 DiskSize = 0;
+		EOnDemandInstallCasType CasType = EOnDemandInstallCasType::None;
+		for (const FChunkHttpRequestHandle& ChunkRequestHandle : Kv.Value.ChunkRequestHttpHandles)
+		{
+			const FOnDemandChunkInfoList& ContainerChunks	= ChunkRequestHandle.OwnerRequest->AsInstall().ResolvedChunks[ChunkRequestHandle.ContainerIndex];
+			const EOnDemandInstallCasType WaiterCasType		= GetCasType(ContainerChunks, ChunkRequestHandle.EntryIndex);
+			if (GetCasTypeTieBreakRank(WaiterCasType) < GetCasTypeTieBreakRank(CasType))
+			{
+				CasType		= WaiterCasType;
+				DiskSize	= ContainerChunks.DiskSize(ChunkRequestHandle.EntryIndex);
+			}
+		}
+
+		if (CasType != EOnDemandInstallCasType::None)
+		{
+			InFlightSizeByCasType[CasType] += DiskSize;
+		}
+	}
+
+	InstallRequest.Progress.TotalContentSize = TotalContentSize;
+	InstallRequest.Progress.TotalInstallSize = TotalInstallSize;
+
+	// The cached part of the content stays pinned until the request completes, so the estimate keeps it
+	InstallRequest.AsDryRun().CacheEstimates = IoStore.GetInstallCacheForWrite()->EstimateInstall(DownloadSizeByCasType, InFlightSizeByCasType);
+
+	CompleteInstallRequest(Request);
 }
 
 void FOnDemandContentInstaller::ProcessDownloadedChunk(
@@ -2620,7 +2787,7 @@ void FOnDemandContentInstaller::OnProcessDownloadedChunkNotifyRequest(
 	}
 
 	IoStore.GetInstallCacheForWrite()->PostPutChunk(*InstallRequest.CacheHandle, CasType);
-	const bool bCompleted = ++InstallRequest.DownloadedChunkCount >= InstallRequest.HttpRequestHandles.Num();
+	const bool bCompleted = ++InstallRequest.AsDownload().DownloadedChunkCount >= InstallRequest.AsDownload().HttpRequestHandles.Num();
 	if (bCompleted)
 	{
 		CompleteInstallRequest(Request);
@@ -2649,7 +2816,7 @@ void FOnDemandContentInstaller::TryCancelHttpRequestsForInstallRequest(FRequest:
 		return;
 	}
 
-	for (FChunkHttpRequestHandle& PendingHttpRequest : InstallRequest.HttpRequestHandles)
+	for (FChunkHttpRequestHandle& PendingHttpRequest : InstallRequest.AsDownload().HttpRequestHandles)
 	{
 		const FOnDemandChunkInfoList& PendingContainer = InstallRequest.ResolvedChunks[PendingHttpRequest.ContainerIndex];
 		const FOnDemandChunkHash& PendingChunkHash = PendingContainer.Hash(PendingHttpRequest.EntryIndex);
@@ -2699,7 +2866,8 @@ void FOnDemandContentInstaller::NotifyInstallProgress(FRequest& Request)
 	ensure(Request.IsInstall());
 
 	FRequest::FInstall& InstallRequest = Request.AsInstall();
-	FOnDemandInternalInstallRequest& SharedRequestState = *InstallRequest.Request;
+	FRequest::FInstall::FDownload& Download = InstallRequest.AsDownload();
+	FOnDemandInternalInstallRequest& SharedRequestState = *Download.Request;
 
 	// Do not notify progress when shutting down
 	if (!SharedRequestState.OnProgress || bShuttingDown.load(std::memory_order_relaxed))
@@ -2708,12 +2876,12 @@ void FOnDemandContentInstaller::NotifyInstallProgress(FRequest& Request)
 	}
 
 	const uint64 Cycles = FPlatformTime::Cycles64();
-	const double SecondsSinceLastProgress = FPlatformTime::ToSeconds64(Cycles - InstallRequest.LastProgressCycles);
+	const double SecondsSinceLastProgress = FPlatformTime::ToSeconds64(Cycles - Download.LastProgressCycles);
 	if (SharedRequestState.bNotifyingProgressOnGameThread.load(std::memory_order_seq_cst) || SecondsSinceLastProgress < .25)
 	{
 		return;
 	}
-	InstallRequest.LastProgressCycles = Cycles;
+	Download.LastProgressCycles = Cycles;
 
 	//TODO: Remove support for notifying progress on the game thread
 	FOnDemandInstallProgress Progress = InstallRequest.Progress;
@@ -2722,7 +2890,7 @@ void FOnDemandContentInstaller::NotifyInstallProgress(FRequest& Request)
 		SharedRequestState.bNotifyingProgressOnGameThread = true;
 		ExecuteOnGameThread(
 			UE_SOURCE_LOCATION,
-			[SharedState = InstallRequest.Request, Progress]()
+			[SharedState = Download.Request, Progress]()
 			{
 				if (SharedState->Status.load(std::memory_order_seq_cst) == FOnDemandInstallRequest::EStatus::Pending)
 				{
@@ -2767,7 +2935,7 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 	// This must be called in CompleteInstallRequest so it gets called 
 	// even if a reqeust doesn't queue up any downloads because some chunks may still be
 	// in the pending buffer.
-	if (Request.IsOk() && InstallRequest.CacheHandle.IsValid())
+	if (Request.IsOk() && InstallRequest.CacheHandle.IsValid() && InstallRequest.IsDryRun() == false)
 	{
 		Request.Result = IoStore.GetInstallCacheForWrite()->ConditionallyFlushInstall(*InstallRequest.CacheHandle);
 	}
@@ -2784,11 +2952,20 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 	// 1) Mark all downloaded chunks as referenced which increments the chunk entry ref count.
 	// 2) Append the resolved chunk entries from the install request to the content handles
 	// list of resolved chunks.
+	// A dry run downloaded nothing, so only the chunks it found cached (and pinned) go to the content handle.
+	// Referencing the rest would make them count as installed before they are.
 	if (Request.IsOk())
 	{
 		for (FOnDemandChunkInfoList& Indices : InstallRequest.ResolvedChunks)
 		{
-			Indices.AddRefs();
+			if (InstallRequest.IsDryRun())
+			{
+				Indices.RemoveUnreferenced();
+			}
+			else
+			{
+				Indices.AddRefs();
+			}
 #if !UE_BUILD_SHIPPING
 			Indices.ForEachChunkEntry([&DebugInfo](const FIoChunkId& ChunkId, const FOnDemandChunkEntry& Entry)
 			{
@@ -2831,18 +3008,21 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 #if !UE_BUILD_SHIPPING
 	UE_LOGF(LogIoStoreOnDemand, Verbose, "ContentHandle=(%ls), ResolvedChunks(%ls)", *LexToString(InstallRequest.Args.ContentHandle), DebugInfo.ToString());
 #endif
-	UE_LOGF(LogIoStoreOnDemand, Verbose, "Install request completed, Result='%ls', SeqNo=%u, Priority=%d, ContentHandle=(%ls), ContentSize=%.2lf MiB, InstallSize=%.2lf MiB, CacheHitRatio=%d%%, Duration=%dms",
-		*Request.GetErrorString(), Request.SeqNo, Request.Priority, *LexToString(InstallRequest.Args.ContentHandle), double(InstallRequest.Progress.TotalContentSize) / 1024.0 / 1024.0,
+	UE_LOGF(LogIoStoreOnDemand, Verbose, "Install request completed%ls, Result='%ls', SeqNo=%u, Priority=%d, ContentHandle=(%ls), ContentSize=%.2lf MiB, InstallSize=%.2lf MiB, CacheHitRatio=%d%%, Duration=%dms",
+		InstallRequest.IsDryRun() ? TEXT(" (dry run)") : TEXT(""), *Request.GetErrorString(), Request.SeqNo, Request.Priority, *LexToString(InstallRequest.Args.ContentHandle), double(InstallRequest.Progress.TotalContentSize) / 1024.0 / 1024.0,
 		double(InstallRequest.Progress.TotalInstallSize) / 1024.0 / 1024.0, int32(CacheHitRatio * 100), Private::SecondsToMillicseconds(DurationInSeconds));
 
-	FOnDemandContentInstallerStats::OnRequestCompleted(
-		Request.Result,
-		ResolvedChunkCount,
-		InstallRequest.Progress.TotalContentSize,
-		static_cast<uint64>(InstallRequest.HttpRequestHandles.Num()),
-		InstallRequest.Progress.CurrentInstallSize,
-		CacheHitRatio,
-		DurationCycles);
+	if (InstallRequest.IsDryRun() == false)
+	{
+		FOnDemandContentInstallerStats::OnRequestCompleted(
+			Request.Result,
+			ResolvedChunkCount,
+			InstallRequest.Progress.TotalContentSize,
+			static_cast<uint64>(InstallRequest.AsDownload().HttpRequestHandles.Num()),
+			InstallRequest.Progress.CurrentInstallSize,
+			CacheHitRatio,
+			DurationCycles);
+	}
 
 	FOnDemandInstallResult InstallResult;
 	InstallResult.Progress			= InstallRequest.Progress;
@@ -2850,16 +3030,19 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 	InstallResult.Error				= Request.ConsumeError();
 
 #if !UE_BUILD_SHIPPING	
-	if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
+	if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get(); Recorder && InstallRequest.IsDryRun() == false)
 	{
-		Recorder->RecordInstallDestroyed(InstallRequest.Request->InstallerRequest);
+		Recorder->RecordInstallDestroyed(InstallRequest.AsDownload().Request->InstallerRequest);
 	}
 #endif // !UE_BUILD_SHIPPING
 
 	{
 		TUniqueLock Lock(Mutex);
 
-		InstallRequest.Request->InstallerRequest = 0;
+		if (InstallRequest.IsDryRun() == false)
+		{
+			InstallRequest.AsDownload().Request->InstallerRequest = 0;
+		}
 		RunningRequests.RemoveSingleSwap(&Request);
 	}
 
@@ -2872,9 +3055,41 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 			: FOnDemandInstallRequest::EStatus::Ok;
 
 	// Move state out of the request so it can be destroyed before the callback runs, even if it's deferred to the game thread
-	const bool bCallbackOnGameThread					= EnumHasAnyFlags(InstallRequest.Args.Options, EOnDemandInstallOptions::CallbackOnGameThread);
-	FOnDemandInstallCompleted OnCompleted				= MoveTemp(InstallRequest.OnCompleted);
-	FSharedInternalInstallRequest SharedRequestState	= MoveTemp(InstallRequest.Request);
+	const bool bCallbackOnGameThread = EnumHasAnyFlags(InstallRequest.Args.Options, EOnDemandInstallOptions::CallbackOnGameThread);
+
+	// A dry run has no request handle or progress callback to settle, it only calls back with its estimate
+	if (InstallRequest.IsDryRun())
+	{
+		FRequest::FInstall::FDryRun& DryRun = InstallRequest.AsDryRun();
+
+		FOnDemandDryRunResult DryRunResult;
+		DryRunResult.DurationInSeconds				= InstallResult.DurationInSeconds;
+		DryRunResult.Progress						= InstallResult.Progress;
+		DryRunResult.InstallCaches					= DryRun.CacheEstimates;
+		DryRunResult.Error							= MoveTemp(InstallResult.Error);
+		FOnDemandDryRunCompleted OnDryRunCompleted	= MoveTemp(DryRun.OnCompleted);
+
+		DestroyRequest(Request);
+
+		if (bCallbackOnGameThread)
+		{
+			ExecuteOnGameThread(
+				UE_SOURCE_LOCATION,
+				[OnDryRunCompleted = MoveTemp(OnDryRunCompleted), DryRunResult = MoveTemp(DryRunResult)]() mutable
+				{
+					OnDryRunCompleted(MoveTemp(DryRunResult));
+				});
+		}
+		else
+		{
+			OnDryRunCompleted(MoveTemp(DryRunResult));
+		}
+		return;
+	}
+
+	FRequest::FInstall::FDownload& Download				= InstallRequest.AsDownload();
+	FOnDemandInstallCompleted OnCompleted				= MoveTemp(Download.OnCompleted);
+	FSharedInternalInstallRequest SharedRequestState	= MoveTemp(Download.Request);
 
 	if (!OnCompleted)
 	{
@@ -3196,14 +3411,14 @@ void FOnDemandContentInstaller::Shutdown()
 			TUniqueLock Lock(Mutex);
 			for (FRequest* Request : RunningRequests)
 			{
-				if (Request->IsInstall() == false)
+				if (Request->IsInstall() == false || Request->AsInstall().IsDryRun())
 				{
 					continue;
 				}
 
 				FRequest::FInstall& Install = Request->AsInstall();
 
-				if (Install.bHttpRequestsIssued)
+				if (Install.AsDownload().bHttpRequestsIssued)
 				{
 					int32 NumCancelled = 0;
 					TryCancelHttpRequestsForInstallRequest(Install, NumCancelled);

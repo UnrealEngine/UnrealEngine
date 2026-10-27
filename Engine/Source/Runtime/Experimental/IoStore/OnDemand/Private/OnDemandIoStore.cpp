@@ -837,6 +837,38 @@ void FOnDemandIoStore::Resize(FOnDemandResizeArgs&& Args, FOnDemandResizeComplet
 	Installer->EnqueueResizeRequest(MoveTemp(Args), MoveTemp(OnCompleted));
 }
 
+void FOnDemandIoStore::DryRunInstall(FOnDemandInstallArgs&& Args, FOnDemandDryRunCompleted&& OnCompleted)
+{
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
+	if (!OnCompleted)
+	{
+		return;
+	}
+
+	if (!Installer.IsValid())
+	{
+		UE_LOGF(LogIoStoreOnDemand, Warning, "FOnDemandIoStore::DryRunInstall called before Installer was initialized; ignoring.");
+		FOnDemandDryRunResult Result;
+		Result.Error = OnDemand::InstallCacheNotInitializedError();
+		OnCompleted(MoveTemp(Result));
+		return;
+	}
+
+	if (IsInstallCacheEnabled() == false)
+	{
+		CompleteDisabledOnGameThread<FOnDemandDryRunResult>(MoveTemp(OnCompleted));
+		return;
+	}
+
+	// Without a handle from the caller the cached content stays pinned only until the request completes
+	if (Args.ContentHandle.IsValid() == false)
+	{
+		Args.ContentHandle = FOnDemandContentHandle::Create(UE::FSharedString(TEXT("DryRun")));
+	}
+
+	Installer->EnqueueDryRunRequest(MoveTemp(Args), MoveTemp(OnCompleted));
+}
+
 void FOnDemandIoStore::Verify(FOnDemandVerifyCacheCompleted&& OnCompleted)
 {
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));

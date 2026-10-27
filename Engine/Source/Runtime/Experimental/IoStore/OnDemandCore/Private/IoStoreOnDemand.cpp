@@ -580,6 +580,87 @@ static void InstallTags(const TArray<FString>& Args)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+static void DryRunInstall(const TArray<FString>& Args)
+{
+	UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore();
+	if (IoStore == nullptr)
+	{
+		UE_LOGF(LogIoStoreOnDemand, Error, "Failed to load I/O store on-demand module.");
+		return;
+	}
+
+	FOnDemandInstallArgs InstallArgs;
+	bool bKeepPinned = false;
+	for (const FString& Arg : Args)
+	{
+		const FString Value = Arg.TrimQuotes();
+		if (FString MountId; FParse::Value(*Value, TEXT("MountId="), MountId))
+		{
+			InstallArgs.MountId = MoveTemp(MountId);
+		}
+		else if (Value == TEXT("-KeepPinned"))
+		{
+			bKeepPinned = true;
+		}
+		else if (Value.StartsWith(TEXT("/")))
+		{
+			if (FPackageName::IsValidLongPackageName(Value) == false)
+			{
+				UE_LOGF(LogIoStoreOnDemand, Error, "Invalid package name '%ls'", *Value);
+				return;
+			}
+			InstallArgs.PackageIds.Add(FPackageId::FromName(FName(*Value)));
+		}
+		else
+		{
+			InstallArgs.TagSets.Add(Value);
+		}
+	}
+
+	if (InstallArgs.TagSets.IsEmpty() && InstallArgs.PackageIds.IsEmpty())
+	{
+		UE_LOGF(LogIoStoreOnDemand, Error, "Usage: iostore.DryRunInstall [MountId=<MountId>] [-KeepPinned] <Tag | /Package/Name> [...]");
+		return;
+	}
+
+	// With -KeepPinned the cached part of the content stays pinned by this handle, as it would for a caller that dry
+	// runs and installs with the same handle
+	if (bKeepPinned)
+	{
+		static FOnDemandContentHandle KeepPinnedHandle = FOnDemandContentHandle::Create(UE::FSharedString(TEXT("DryRunConsoleCommand")));
+		InstallArgs.ContentHandle = KeepPinnedHandle;
+	}
+
+	InstallArgs.Options = EOnDemandInstallOptions::InstallSoftReferences | EOnDemandInstallOptions::CallbackOnGameThread;
+
+	IoStore->DryRunInstall(
+		MoveTemp(InstallArgs),
+		[Content = FString::Join(Args, TEXT(" "))](FOnDemandDryRunResult Result)
+		{
+			if (Result.IsOk() == false)
+			{
+				UE_LOGF(LogIoStoreOnDemand, Error, "Dry run install of '%ls' failed, reason '%ls'", *Content, *LexToString(Result.Error.GetValue()));
+				return;
+			}
+
+			UE_LOGF(LogIoStoreOnDemand, Display, "Dry run install of '%ls': ContentSize=%.2lf MiB, DownloadSize=%.2lf MiB",
+				*Content, double(Result.Progress.TotalContentSize) / 1024.0 / 1024.0, double(Result.Progress.TotalInstallSize) / 1024.0 / 1024.0);
+
+			for (const FOnDemandInstallCacheEstimate& Estimate : Result.InstallCaches)
+			{
+				if (Estimate.CasType != EOnDemandInstallCasType::None)
+				{
+					UE_LOGF(LogIoStoreOnDemand, Display, "  CAS=%ls, DownloadSize=%.2lf MiB, EvictSize=%.2lf MiB, WouldFail=%ls",
+						LexToString(Estimate.CasType),
+						double(Estimate.DownloadSize) / 1024.0 / 1024.0,
+						double(Estimate.EvictSize) / 1024.0 / 1024.0,
+						Estimate.bWouldFail ? TEXT("True") : TEXT("False"));
+				}
+			}
+		});
+}
+
+////////////////////////////////////////////////////////////////////////////////
 static void VerifyCache()
 {
 	UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore();
@@ -653,6 +734,11 @@ static FAutoConsoleCommand InstallTagsCommand(
 	TEXT("iostore.InstallTags"),
 	TEXT("[MountId=<MountId>] [-CountIdenticalChunksOnce] <Tag> [Tag...] - Install the packages in these tag sets of the mounted containers, or of the containers mounted with MountId"),
 	FConsoleCommandWithArgsDelegate::CreateStatic(InstallTags));
+
+static FAutoConsoleCommand DryRunInstallCommand(
+	TEXT("iostore.DryRunInstall"),
+	TEXT("[MountId=<MountId>] [-KeepPinned] <Tag | /Package/Name> [...] - Log what installing the content would download into each install cache, evict, and whether it would fail. -KeepPinned keeps the cached part pinned by a console handle"),
+	FConsoleCommandWithArgsDelegate::CreateStatic(DryRunInstall));
 
 static FAutoConsoleCommand VerifyCacheCommand(
 	TEXT("iostore.VerifyCache"),

@@ -76,6 +76,14 @@ public:
 	virtual FResult								SetDiskQuota(EOnDemandInstallCasType CasType, TOptional<uint64> DiskQuota, uint64& OutOldDiskQuota, uint64& OutNewDiskQuota) = 0;
 	/** The disk quota in effect, or unset if the CAS is not configured. */
 	virtual TOptional<uint64>					GetDiskQuota(EOnDemandInstallCasType CasType) const = 0;
+	/**
+	 * Estimate what downloading DownloadSizeByCasType would do to each cache, while InFlightSizeByCasType is being
+	 * downloaded for other requests. Both are indexed by EOnDemandInstallCasType. Content that must be kept, such as the
+	 * cached part of the content being estimated, must be referenced when this is called.
+	 */
+	virtual TStaticArray<FOnDemandInstallCacheEstimate, EOnDemandInstallCasType::Count> EstimateInstall(
+		const TStaticArray<uint64, EOnDemandInstallCasType::Count>& DownloadSizeByCasType,
+		const TStaticArray<uint64, EOnDemandInstallCasType::Count>& InFlightSizeByCasType) = 0;
 	virtual FResult								EagerDefrag(FInstallCacheHandle& Handle) = 0;
 	virtual bool								IsEagerDefragRequired(FInstallCacheHandle& Handle) = 0;
 	virtual FResult								ConditionallyFlushInstall(FInstallCacheHandle& Handle) = 0;

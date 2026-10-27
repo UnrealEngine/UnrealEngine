@@ -582,6 +582,18 @@ struct TOnDemandChunkInfoList : public FOnDemandChunkInfoListBase
 		}
 	}
 
+	/** Drop the entries that hold no reference, so only the chunks that were pinned remain. */
+	void RemoveUnreferenced()
+	{
+		for (auto It = Indices.CreateIterator(); It; ++It)
+		{
+			if (It->IsReferenced() == false)
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
+
 	void AddRefsFrom(TOnDemandChunkInfoList&& Other)
 	{
 		// Append entries from the other list and update the container ref counts accordingly
@@ -751,6 +763,7 @@ public:
 	virtual void						Purge(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted) override;
 	virtual void						Defrag(FOnDemandDefragArgs&& Args, FOnDemandDefragCompleted&& OnCompleted) override;
 	virtual void						Resize(FOnDemandResizeArgs&& Args, FOnDemandResizeCompleted&& OnCompleted) override;
+	virtual void						DryRunInstall(FOnDemandInstallArgs&& Args, FOnDemandDryRunCompleted&& OnCompleted) override;
 	virtual void						Verify(FOnDemandVerifyCacheCompleted&& OnCompleted) override;	
 	virtual FIoStatus					Unmount(FStringView MountId) override;
 	virtual TIoStatusOr<FOnDemandInstallSizeResult> GetInstallSize(const FOnDemandGetInstallSizeArgs& Args) const override;

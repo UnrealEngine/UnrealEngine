@@ -124,24 +124,48 @@ class FOnDemandContentInstaller
 	{
 		struct FInstall
 		{
+			/** Downloads the content and calls back with the install result. */
+			struct FDownload
+			{
+				FDownload(UPTRINT InstallerRequest, FOnDemandInstallCompleted&& InOnCompleted, FOnDemandInstallProgressed&& InOnProgress);
+
+				FOnDemandInstallCompleted					OnCompleted;
+				FSharedInternalInstallRequest				Request;
+				TArray<FChunkHttpRequestHandle>				HttpRequestHandles;
+				uint64										DownloadedChunkCount = 0;
+				uint64										LastProgressCycles = 0;
+				bool										bHttpRequestsIssued = false;
+			};
+
+			/** Downloads nothing and calls back with what the install would do to each install cache. */
+			struct FDryRun
+			{
+				explicit FDryRun(FOnDemandDryRunCompleted&& InOnCompleted) : OnCompleted(MoveTemp(InOnCompleted)) { }
+
+				FOnDemandDryRunCompleted	OnCompleted;
+				TStaticArray<FOnDemandInstallCacheEstimate, EOnDemandInstallCasType::Count> CacheEstimates;
+			};
+
 			FInstall(
 				UPTRINT InstallerRequest,
 				FOnDemandInstallArgs&& InArgs,
 				FOnDemandInstallCompleted&& InOnCompleted,
 				FOnDemandInstallProgressed&& InOnProgress);
+			FInstall(
+				FOnDemandInstallArgs&& InArgs,
+				FOnDemandDryRunCompleted&& InOnCompleted);
 
 			~FInstall();
 
+			bool										IsDryRun() const	{ return Mode.IsType<FDryRun>(); }
+			FDownload&									AsDownload()		{ return Mode.Get<FDownload>(); }
+			FDryRun&									AsDryRun()			{ return Mode.Get<FDryRun>(); }
+
 			FOnDemandInstallArgs						Args;
-			FOnDemandInstallCompleted					OnCompleted;
-			FSharedInternalInstallRequest				Request;
-			TArray<FChunkHttpRequestHandle>				HttpRequestHandles;
+			TVariant<FDownload, FDryRun>				Mode;
 			FOnDemandResolvedChunkEntries				ResolvedChunks;
 			FOnDemandInstallProgress					Progress;
-			uint64										DownloadedChunkCount = 0;
-			uint64										LastProgressCycles = 0;
 			TUniquePtr<FInstallCacheHandle>				CacheHandle;
-			bool										bHttpRequestsIssued = false;
 		};
 
 		struct FPurge
@@ -189,6 +213,11 @@ class FOnDemandContentInstaller
 		FRequest(FOnDemandInstallArgs&& Args, FOnDemandInstallCompleted&& OnCompleted, FOnDemandInstallProgressed&& OnProgress)
 		{
 			Variant.Emplace<FInstall>(UPTRINT(this), MoveTemp(Args), MoveTemp(OnCompleted), MoveTemp(OnProgress));
+		}
+
+		FRequest(FOnDemandInstallArgs&& Args, FOnDemandDryRunCompleted&& OnCompleted)
+		{
+			Variant.Emplace<FInstall>(MoveTemp(Args), MoveTemp(OnCompleted));
 		}
 
 		FRequest(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted)
@@ -284,6 +313,7 @@ public:
 										FOnDemandInstallArgs&& Args,
 										FOnDemandInstallCompleted&& OnCompleted,
 										FOnDemandInstallProgressed&& OnProgress);
+	void							EnqueueDryRunRequest(FOnDemandInstallArgs&& Args, FOnDemandDryRunCompleted&& OnCompleted);
 	void							EnqueuePurgeRequest(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted);
 	void							EnqueueDefragRequest(FOnDemandDefragArgs&& Args, FOnDemandDefragCompleted&& OnCompleted);
 	void							EnqueueVerifyRequest(FOnDemandVerifyCacheCompleted&& OnCompleted);
@@ -307,6 +337,7 @@ private:
 										TFunctionRef<void(int32, int32, bool)> OnChunkFound) const;
 	void							ProcessInstallRequest(FRequest& Request);
 	void							ExecuteInstallRequest(FRequest& Request);
+	void							ExecuteDryRunRequest(FRequest& Request);
 	void							ExecutePurgeRequest(FRequest& Request);
 	void							ExecuteDefragRequest(FRequest& Request);
 	void							ExecuteVerifyRequest(FRequest& Request);
@@ -319,6 +350,7 @@ private:
 										FIoBuffer&& Chunk);
 	void							OnProcessDownloadedChunkNotifyRequest(const FChunkHttpRequestHandle& HttpRequest, EOnDemandInstallCasType CasType, const FResult& ChunkDownloadResult, EDownloadedChunkFlags Flags);
 	EOnDemandInstallCasType			GetCasType(EIoChunkType ChunkType, const FOnDemandContainer& Container) const;
+	EOnDemandInstallCasType			GetCasType(const FOnDemandChunkInfoList& ContainerChunks, int32 EntryIndex) const;
 	void							TryCancelHttpRequestsForInstallRequest(FRequest::FInstall& InstallRequest, int32& OutNumCancelled);
 	void							NotifyInstallProgress(FRequest& Request);
 	FRequest*						AllocRequest();

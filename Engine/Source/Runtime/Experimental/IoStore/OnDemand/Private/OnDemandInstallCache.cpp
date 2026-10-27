@@ -384,8 +384,10 @@ struct FCasBlockInfo
 	uint64	UsedSize = 0;
 	// Size of data reffed by content handles (<= UsedSize)
 	uint64	RefSize = 0;
-	
+
 	int64	CreationTime = 0;
+	// The block has open file or mapped handles. An MMap CAS block can't be deleted or defragmented while it does.
+	bool	bHasOpenHandles = false;
 };
 
 using FCasBlockInfoMap = TMap<FCasBlockId, FCasBlockInfo>;
@@ -2432,7 +2434,8 @@ uint64 FCas::GetBlockInfo(FCasBlockInfoMap& OutBlockInfo) const
 			OutBlockInfo.Add(BlockId, FCasBlockInfo
 			{
 				.FileSize = uint64(FileSize),
-				.CreationTime = CreationUtcTicks
+				.CreationTime = CreationUtcTicks,
+				.bHasOpenHandles = Kv.Value.HandleCount > 0
 			});
 
 			TotalSize += uint64(FileSize);
@@ -3063,6 +3066,9 @@ public:
 	virtual FResult								DefragAll(EOnDemandInstallCasType CasType, const uint64* BytesToFree = nullptr) override;
 	virtual FResult								SetDiskQuota(EOnDemandInstallCasType CasType, TOptional<uint64> DiskQuota, uint64& OutOldDiskQuota, uint64& OutNewDiskQuota) override;
 	virtual TOptional<uint64>					GetDiskQuota(EOnDemandInstallCasType CasType) const override;
+	virtual TStaticArray<FOnDemandInstallCacheEstimate, EOnDemandInstallCasType::Count> EstimateInstall(
+													const TStaticArray<uint64, EOnDemandInstallCasType::Count>& DownloadSizeByCasType,
+													const TStaticArray<uint64, EOnDemandInstallCasType::Count>& InFlightSizeByCasType) override;
 	virtual FResult								EagerDefrag(FInstallCacheHandle& Handle) override;
 	virtual bool								IsEagerDefragRequired(FInstallCacheHandle& Handle) override;
 	virtual FResult								ConditionallyFlushInstall(FInstallCacheHandle& Handle) override;
@@ -4617,6 +4623,84 @@ FResult FOnDemandInstallCache::SetDiskQuota(EOnDemandInstallCasType CasType, TOp
 		LexToString(CasType), ToMiB(OutOldDiskQuota), ToMiB(OutNewDiskQuota), ToMiB(CacheState->GetMaxCacheSize()));
 
 	return PurgeResult;
+}
+
+/**
+ * What downloading DownloadSize bytes into a cache would do. KeptCacheSize is the part of the cache that can't be
+ * evicted, such as referenced chunks. Pending bytes are kept too, and include anything that will be written before the
+ * download, such as other requests' downloads. Everything else in the cache can be evicted.
+ */
+static FOnDemandInstallCacheEstimate EstimateCacheInstall(uint64 MaxCacheSize, uint64 CacheSize, uint64 PendingSize, uint64 KeptCacheSize, uint64 DownloadSize)
+{
+	const uint64 RequiredSize	= CacheSize + PendingSize + DownloadSize;
+	const uint64 KeptSize		= KeptCacheSize + PendingSize;
+
+	FOnDemandInstallCacheEstimate Estimate;
+	Estimate.DownloadSize	= DownloadSize;
+	Estimate.EvictSize		= DownloadSize > 0 && RequiredSize > MaxCacheSize ? RequiredSize - MaxCacheSize : 0;
+	Estimate.bWouldFail		= DownloadSize > 0 && (KeptSize > MaxCacheSize || DownloadSize > MaxCacheSize - KeptSize);
+	return Estimate;
+}
+
+TStaticArray<FOnDemandInstallCacheEstimate, EOnDemandInstallCasType::Count> FOnDemandInstallCache::EstimateInstall(
+	const TStaticArray<uint64, EOnDemandInstallCasType::Count>& DownloadSizeByCasType,
+	const TStaticArray<uint64, EOnDemandInstallCasType::Count>& InFlightSizeByCasType)
+{
+	TArray<FSharedOnDemandContainer>	Containers;
+	TArray<TBitArray<>>					ChunkEntryIndices;
+	IoStore.GetReferencedContent(Containers, ChunkEntryIndices);
+	check(Containers.Num() == ChunkEntryIndices.Num());
+
+	TStaticArray<FOnDemandInstallCacheEstimate, EOnDemandInstallCasType::Count> Estimates;
+	for (EOnDemandInstallCasType CasType : TEnumRange<EOnDemandInstallCasType>())
+	{
+		FCacheState* CacheState = GetCacheState(CasType);
+		if (CacheState == nullptr)
+		{
+			continue;
+		}
+
+		FCasBlockInfoMap	BlockInfo;
+		const uint64		CacheSize = CacheState->Cas.GetBlockInfo(BlockInfo);
+		uint64				ReferencedSize = 0;
+		AddReferencesToBlocks(*CacheState, Containers, ChunkEntryIndices, BlockInfo, ReferencedSize);
+
+		// What an install can't evict: referenced chunks, whole referenced blocks without defrag (only whole
+		// unreferenced blocks are purged then), the current block when it has references (purge only deletes
+		// unreferenced blocks and defrag never rewrites the current block), and MMap CAS blocks with open mapped
+		// handles, which can neither be deleted nor defragmented until the handles close (see PurgeInternal and
+		// SetPendingDefrag)
+		const bool bDefrag				= CVars::GIoStoreOnDemandEnableDefrag;
+		const bool bKeepOpenBlocks		= CasType == EOnDemandInstallCasType::MMap;
+		const FCasBlockId CurrentBlock	= CacheState->CurrentBlock;
+		uint64 KeptSize = 0;
+		for (const TPair<FCasBlockId, FCasBlockInfo>& Kv : BlockInfo)
+		{
+			const FCasBlockInfo& Info = Kv.Value;
+			const bool bWholeBlockKept =
+				(bKeepOpenBlocks && Info.bHasOpenHandles) ||
+				(Info.RefSize > 0 && (bDefrag == false || Kv.Key == CurrentBlock));
+			if (bWholeBlockKept)
+			{
+				KeptSize += Info.FileSize;
+			}
+			else
+			{
+				KeptSize += Info.RefSize;
+			}
+		}
+
+		uint64 PendingSize = InFlightSizeByCasType[CasType];
+		{
+			TSharedLock Lock(CacheState->PendingChunks.SharedMutex);
+			PendingSize += CacheState->PendingChunks.TotalSize;
+		}
+
+		Estimates[CasType]			= EstimateCacheInstall(CacheState->GetMaxCacheSize(), CacheSize, PendingSize, KeptSize, DownloadSizeByCasType[CasType]);
+		Estimates[CasType].CasType	= CasType;
+	}
+
+	return Estimates;
 }
 
 TOptional<uint64> FOnDemandInstallCache::GetDiskQuota(EOnDemandInstallCasType CasType) const
@@ -8309,6 +8393,50 @@ TEST_CASE("IoStore::OnDemand::InstallCache::DiskQuota", "[IoStoreOnDemand][Insta
 
 		FScopedInstallCache Cache = OpenCache();
 		CHECK(GetUsage(*Cache).DiskQuota == ConfiguredDiskQuota);
+	}
+}
+
+TEST_CASE("IoStore::OnDemand::InstallCache::EstimateInstall", "[IoStoreOnDemand][InstallCache]")
+{
+	constexpr uint64 MaxCacheSize	= 100;
+	constexpr uint64 CacheSize		= 40;
+	constexpr uint64 PendingSize	= 10;
+	constexpr uint64 ReferencedSize	= 20;
+
+	SECTION("FitsInFreeSpace")
+	{
+		const FOnDemandInstallCacheEstimate Estimate = EstimateCacheInstall(MaxCacheSize, CacheSize, PendingSize, ReferencedSize, 50);
+		CHECK(Estimate.DownloadSize == 50);
+		CHECK(Estimate.EvictSize == 0);
+		CHECK_FALSE(Estimate.bWouldFail);
+	}
+
+	SECTION("EvictsWhatDoesNotFit")
+	{
+		// Everything but the referenced and pending bytes can be evicted
+		const FOnDemandInstallCacheEstimate Estimate = EstimateCacheInstall(MaxCacheSize, CacheSize, PendingSize, ReferencedSize, 70);
+		CHECK(Estimate.EvictSize == 20);
+		CHECK_FALSE(Estimate.bWouldFail);
+	}
+
+	SECTION("FailsWhenKeptContentLeavesTooLittleRoom")
+	{
+		const FOnDemandInstallCacheEstimate Estimate = EstimateCacheInstall(MaxCacheSize, CacheSize, PendingSize, ReferencedSize, 71);
+		CHECK(Estimate.EvictSize == 21);
+		CHECK(Estimate.bWouldFail);
+	}
+
+	SECTION("CacheAlreadyFull")
+	{
+		const FOnDemandInstallCacheEstimate Estimate = EstimateCacheInstall(MaxCacheSize, MaxCacheSize, PendingSize, ReferencedSize, 10);
+		CHECK(Estimate.EvictSize == 20);
+		CHECK_FALSE(Estimate.bWouldFail);
+	}
+
+	SECTION("NothingToDownloadNeverFails")
+	{
+		CHECK_FALSE(EstimateCacheInstall(MaxCacheSize, MaxCacheSize, PendingSize, 95, 0).bWouldFail);
+		CHECK(EstimateCacheInstall(MaxCacheSize, MaxCacheSize, PendingSize, 95, 1).bWouldFail);
 	}
 }
 

@@ -346,6 +346,44 @@ struct FOnDemandInstallResult
 /** Install completion callback. */
 using FOnDemandInstallCompleted = TUniqueFunction<void(FOnDemandInstallResult)>;
 
+/** What an install would do to one install cache, see IOnDemandIoStore::DryRunInstall. */
+struct FOnDemandInstallCacheEstimate
+{
+	EOnDemandInstallCasType CasType = EOnDemandInstallCasType::None;
+	/** Bytes the install would download into this cache. */
+	uint64 DownloadSize = 0;
+	/**
+	 * Cached bytes the install would evict to make room. Growing the cache's disk quota by this much avoids the
+	 * eviction. Eviction removes whole blocks, so the actual amount can differ by up to a block, and downloads in
+	 * progress for other requests count as growth although their own evictions make room for some of them.
+	 */
+	uint64 EvictSize = 0;
+	/** True if the content would not fit even after evicting everything that can be evicted, i.e. isn't referenced or otherwise held. */
+	bool bWouldFail = false;
+};
+
+/** Holds information about a dry run install request. */
+struct FOnDemandDryRunResult
+{
+	/** Returns True if the request succeeded. */
+	bool IsOk() const { return Error.IsSet() == false; }
+	/** Duration in seconds. */
+	double DurationInSeconds = 0.0;
+	/**
+	 * Size of the requested content, and of the part that isn't cached yet, counting each chunk once, so GetCachedSize()
+	 * is the part the content handle now pins. CurrentInstallSize is always 0. Unset when Error is set, apart from what
+	 * was counted before the request failed.
+	 */
+	FOnDemandInstallProgress Progress;
+	/** The estimate for each install cache, indexed by EOnDemandInstallCasType. Caches that aren't configured have CasType None. Unset when Error is set. */
+	TStaticArray<FOnDemandInstallCacheEstimate, EOnDemandInstallCasType::Count> InstallCaches;
+	/** Error information about the request. */
+	TOptional<UE::UnifiedError::FError> Error;
+};
+
+/** Dry run install completion callback. */
+using FOnDemandDryRunCompleted = TUniqueFunction<void(FOnDemandDryRunResult)>;
+
 /** A single-ownership handle to an install request. */
 class FOnDemandInstallRequest final
 	: public FOnDemandRequest
@@ -831,6 +869,20 @@ public:
 			FOnDemandInstallArgs&& Args,
 			FOnDemandInstallCompleted&& OnCompleted,
 			FOnDemandInstallProgressed&& OnProgress = nullptr) = 0;
+	/**
+	 * Estimate what installing content would do without downloading anything: how much it would download into each
+	 * install cache, how much cached content that would evict, and whether it would fit at all. The request runs after
+	 * every request submitted before it, so it sees the caches as they are after earlier purges and resizes, and may run
+	 * alongside installs. Priority is ignored: the request runs after any install queued with it, which is what keeps it
+	 * behind earlier purges and resizes. While it waits it pins its cached content like a
+	 * queued install does, so a purge ahead of it keeps that content as it would for the install. Referenced content,
+	 * including the cached part of the requested content, is kept, and downloads already in progress for other requests
+	 * take up room too. The cached part of the content is pinned by the content handle, like an install, so installing
+	 * with the same handle later finds it still cached. Without a handle it is pinned only until the request completes.
+	 * @param	Args			The install arguments. DoNotDownload and CountIdenticalChunksOnce are implied. The content handle is optional.
+	 * @param	OnCompleted		Completion callback.
+	 */
+	virtual void DryRunInstall(FOnDemandInstallArgs&& Args, FOnDemandDryRunCompleted&& OnCompleted) = 0;
 	/**
 	 * Purge the cache.
 	 * @param	Args		The purge arguments.
