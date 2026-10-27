@@ -372,7 +372,7 @@ namespace Audio
 		// Only update long term loudness if flag is set. 
 		if (bInUpdateIntegratedLoudness)
 		{
-			const int32 LongTermLoudnessStartIndex = InOffset + FMath::Max(0, (NumEnergyHistory - NumIntegratedHistoryResults * InStride));
+			const int32 LongTermLoudnessStartIndex = InOffset + FMath::Max(0, (NumEnergyHistory - NumIntegratedHistoryResults) * InStride);
 
 			float IntegratedEnergy = LKFSAnalyzerPrivate::CalculateAverageFromHistory(InHistory, LongTermLoudnessStartIndex, EndIndex, InStride);
 			OutStats.IntegratedLoudness = FLoudnessAnalyzer::ConvertPerceptualEnergyToLKFS(IntegratedEnergy);
