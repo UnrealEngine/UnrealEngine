@@ -17,6 +17,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Input/Events.h"
 #include "InputCoreTypes.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Layout/Clipping.h"
 #include "Layout/WidgetPath.h"
 #include "Logging/StructuredLog.h"
@@ -159,6 +160,13 @@ FString EscapeJsonString(const FString& Input)
 		}
 	}
 	return Result;
+}
+
+/** Fail a tool call: the reason reaches a script or tool caller as a script error, and the log as a warning. */
+void RaiseToolError(const FString& Message)
+{
+	UE_LOGFMT(LogSlateInspectorToolset, Warning, "SlateInspectorToolset: {Message}", Message);
+	UKismetSystemLibrary::RaiseScriptError(Message);
 }
 
 /** Short human-readable identification of a widget for log messages. Text block text is truncated. */
@@ -412,7 +420,52 @@ TMap<int32, FVector2D> GActiveTouchPositions;
 /** Buttons MouseDown pressed and nothing has released yet; kept apart from Slate's pressed set so a button the user is physically holding is never released. */
 TSet<FKey> GHeldMouseButtons;
 
-/** Time of the last tool call that pressed, moved or released a button or finger, which the hold watchdog measures from. */
+/** A key KeyDown pressed and nothing has released yet, with the device, Slate user and prefix modifiers its release is stamped with. */
+struct FHeldKey
+{
+	FKey Key;
+	FInputDeviceId DeviceId;
+	int32 SlateUserIndex = INDEX_NONE;
+	FModifierKeysState ModifierKeys;
+};
+
+/** Keys KeyDown holds, in press order, at most one per key and Slate user. The modifier keys among them are down for every later key event of that user, as a keyboard reports them. */
+TArray<FHeldKey> GHeldKeys;
+
+/** Whether KeyDown holds Key for the given Slate user. */
+bool IsKeyHeldByUser(const FKey& Key, int32 SlateUserIndex)
+{
+	return GHeldKeys.ContainsByPredicate([&Key, SlateUserIndex](const FHeldKey& HeldKey)
+	{
+		return HeldKey.Key == Key && HeldKey.SlateUserIndex == SlateUserIndex;
+	});
+}
+
+/** ModifierKeys with the modifier keys KeyDown holds for the given Slate user added. */
+FModifierKeysState WithHeldModifierKeys(const FModifierKeysState& ModifierKeys, int32 SlateUserIndex)
+{
+	return FModifierKeysState(
+		ModifierKeys.IsLeftShiftDown() || IsKeyHeldByUser(EKeys::LeftShift, SlateUserIndex),
+		ModifierKeys.IsRightShiftDown() || IsKeyHeldByUser(EKeys::RightShift, SlateUserIndex),
+		ModifierKeys.IsLeftControlDown() || IsKeyHeldByUser(EKeys::LeftControl, SlateUserIndex),
+		ModifierKeys.IsRightControlDown() || IsKeyHeldByUser(EKeys::RightControl, SlateUserIndex),
+		ModifierKeys.IsLeftAltDown() || IsKeyHeldByUser(EKeys::LeftAlt, SlateUserIndex),
+		ModifierKeys.IsRightAltDown() || IsKeyHeldByUser(EKeys::RightAlt, SlateUserIndex),
+		ModifierKeys.IsLeftCommandDown() || IsKeyHeldByUser(EKeys::LeftCommand, SlateUserIndex),
+		ModifierKeys.IsRightCommandDown() || IsKeyHeldByUser(EKeys::RightCommand, SlateUserIndex),
+		ModifierKeys.AreCapsLocked());
+}
+
+/** Forget the hold KeyDown has on Key for the given Slate user, if any. */
+void ForgetHeldKey(const FKey& Key, int32 SlateUserIndex)
+{
+	GHeldKeys.RemoveAll([&Key, SlateUserIndex](const FHeldKey& HeldKey)
+	{
+		return HeldKey.Key == Key && HeldKey.SlateUserIndex == SlateUserIndex;
+	});
+}
+
+/** Time of the last tool call that pressed, moved or released a button or finger, or pressed or released a held key, which the hold watchdog measures from. */
 double GLastHeldInputTime = 0.0;
 
 FTSTicker::FDelegateHandle GHeldInputWatchdogHandle;
@@ -422,8 +475,14 @@ float GHeldInputTimeoutSeconds = 100.0f;
 FAutoConsoleVariableRef CVarHeldInputTimeoutSeconds(
 	TEXT("SlateInspectorToolset.HeldInputTimeoutSeconds"),
 	GHeldInputTimeoutSeconds,
-	TEXT("Seconds a button or finger held by MouseDown or TouchStart may go without another pointer or touch tool call before it is released automatically. 0 disables the release."),
+	TEXT("Seconds a button, finger or key held by MouseDown, TouchStart or KeyDown may go without another pointer, touch, KeyDown or KeyUp call before it is released automatically. 0 disables the release."),
 	ECVF_Default);
+
+/** Whether MouseDown, TouchStart or KeyDown holds anything the hold watchdog would release. */
+bool IsAnyInputHeld()
+{
+	return !GHeldMouseButtons.IsEmpty() || !GActiveTouchPositions.IsEmpty() || !GHeldKeys.IsEmpty();
+}
 
 } // namespace UE::SlateInspectorToolset::Private
 
@@ -836,47 +895,72 @@ FToolsetImage USlateInspectorToolset::Screenshot(const FString& Ref)
 
 	if (!FSlateApplication::IsInitialized())
 	{
-		UE_LOGFMT(LogSlateInspectorToolset, Warning, "SlateInspectorToolset: Screenshot requires Slate; none is running");
+		UE::SlateInspectorToolset::Private::RaiseToolError(TEXT("Screenshot requires Slate; none is running."));
 		return Result;
 	}
 
 	TSharedPtr<SWidget> Widget;
 	if (!Ref.IsEmpty())
 	{
-		Widget = ResolveRefOrWarn(Ref);
+		Widget = FSlateInspectorToolsetRefCache::Get().ResolveRef(Ref);
+		if (!Widget.IsValid())
+		{
+			UE::SlateInspectorToolset::Private::RaiseToolError(FString::Printf(
+				TEXT("Screenshot could not resolve ref '%s'. Call Snapshot for current refs, or Windows('list') for window refs."), *Ref));
+			return Result;
+		}
 	}
 	else
 	{
 		Widget = UE::SlateInspectorToolset::Private::ResolveDefaultScreenshotWindow();
-	}
-
-	if (!Widget.IsValid())
-	{
-		UE_LOGFMT(LogSlateInspectorToolset, Warning,
-			"SlateInspectorToolset: Screenshot found nothing to capture (ref '{Ref}'). Call Windows('list') and pass a window ref.", Ref);
-		return Result;
+		if (!Widget.IsValid())
+		{
+			UE::SlateInspectorToolset::Private::RaiseToolError(TEXT("Screenshot found no visible window to capture. Call Windows('list') and pass a window ref."));
+			return Result;
+		}
 	}
 
 	// TakeScreenshot asserts on a widget that is not reachable from a live window, so check first.
+	const FString WidgetDescription = UE::SlateInspectorToolset::Private::DescribeWidget(Widget.ToSharedRef());
 	FWidgetPath WidgetPath;
 	if (!FSlateApplication::Get().FindPathToWidget(Widget.ToSharedRef(), WidgetPath))
 	{
-		UE_LOGFMT(LogSlateInspectorToolset, Warning,
-			"SlateInspectorToolset: Screenshot target {Widget} is no longer in any visible window (ref '{Ref}')",
-			UE::SlateInspectorToolset::Private::DescribeWidget(Widget.ToSharedRef()), Ref);
+		UE::SlateInspectorToolset::Private::RaiseToolError(FString::Printf(
+			TEXT("Screenshot target %s (ref '%s') is not in any visible window."), *WidgetDescription, *Ref));
+		return Result;
+	}
+
+	// The renderer reads back only the window's own pixels and fails the whole capture for a rect reaching past them,
+	// so the capture is cropped to the part of the widget inside its window. TakeScreenshot offsets the area by the
+	// widget's unrounded layout position in the window, ignoring any render transform, and truncates; the window-side
+	// edges are rounded up so they land on the window's edges after that truncation.
+	const TSharedRef<SWindow> Window = WidgetPath.GetWindow();
+	const FGeometry Geometry = WidgetPath.FindArrangedWidget(Widget.ToSharedRef()).Get(FArrangedWidget::GetNullWidget()).Geometry;
+	const FVector2f WidgetSize = Geometry.GetDrawSize();
+	const FVector2f WidgetOffset = FVector2f(Geometry.GetAccumulatedLayoutTransform().GetTranslation()) - FVector2f(Window->GetPositionInScreen());
+	const FVector2f WindowSize = FVector2f(Window->GetViewportSize());
+	const FIntRect CaptureArea(
+		FMath::Max(0, FMath::CeilToInt32(-WidgetOffset.X)),
+		FMath::Max(0, FMath::CeilToInt32(-WidgetOffset.Y)),
+		FMath::Min(FMath::FloorToInt32(WidgetSize.X), FMath::CeilToInt32(WindowSize.X - WidgetOffset.X)),
+		FMath::Min(FMath::FloorToInt32(WidgetSize.Y), FMath::CeilToInt32(WindowSize.Y - WidgetOffset.Y)));
+	if (CaptureArea.Width() <= 0 || CaptureArea.Height() <= 0)
+	{
+		UE::SlateInspectorToolset::Private::RaiseToolError(FString::Printf(
+			TEXT("Screenshot target %s (ref '%s') has no visible pixels in window '%s': it is %gx%g at (%g, %g) in a %gx%g window."),
+			*WidgetDescription, *Ref, *Window->GetTitle().ToString(),
+			WidgetSize.X, WidgetSize.Y, WidgetOffset.X, WidgetOffset.Y, WindowSize.X, WindowSize.Y));
 		return Result;
 	}
 
 	constexpr bool bForceOpaque = true;
 	TArray<FColor> ColorData;
 	FIntVector Size = FIntVector::ZeroValue;
-	if (!FSlateApplication::Get().TakeScreenshot(Widget.ToSharedRef(), ColorData, Size))
+	if (!FSlateApplication::Get().TakeScreenshot(Widget.ToSharedRef(), CaptureArea, ColorData, Size))
 	{
-		// TakeScreenshot also returns false for an empty capture, e.g. a widget arranged to zero size.
-		UE_LOGFMT(LogSlateInspectorToolset, Warning,
-			"SlateInspectorToolset: Slate declined to capture {Widget} in window '{Window}' ({Width}x{Height}, {Pixels} pixels)",
-			UE::SlateInspectorToolset::Private::DescribeWidget(Widget.ToSharedRef()),
-			WidgetPath.GetWindow()->GetTitle().ToString(), Size.X, Size.Y, ColorData.Num());
+		UE::SlateInspectorToolset::Private::RaiseToolError(FString::Printf(
+			TEXT("Slate declined to capture %s (ref '%s') in window '%s' (%dx%d requested, %d pixels read back)."),
+			*WidgetDescription, *Ref, *Window->GetTitle().ToString(), Size.X, Size.Y, ColorData.Num()));
 		return Result;
 	}
 
@@ -1137,7 +1221,7 @@ void USlateInspectorToolset::NoteHeldInputActivity()
 	GLastHeldInputTime = FApp::GetCurrentTime();
 
 	// The ticker unregisters itself once nothing is held, so it only needs starting when a hold begins.
-	if ((!GHeldMouseButtons.IsEmpty() || !GActiveTouchPositions.IsEmpty()) && !GHeldInputWatchdogHandle.IsValid())
+	if (IsAnyInputHeld() && !GHeldInputWatchdogHandle.IsValid())
 	{
 		GHeldInputWatchdogHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&USlateInspectorToolset::TickHeldInputWatchdog));
 	}
@@ -1147,7 +1231,7 @@ bool USlateInspectorToolset::TickHeldInputWatchdog(float DeltaTime)
 {
 	using namespace UE::SlateInspectorToolset::Private;
 
-	if (GHeldMouseButtons.IsEmpty() && GActiveTouchPositions.IsEmpty())
+	if (!IsAnyInputHeld())
 	{
 		GHeldInputWatchdogHandle.Reset();
 		return false;
@@ -1159,8 +1243,8 @@ bool USlateInspectorToolset::TickHeldInputWatchdog(float DeltaTime)
 	}
 
 	UE_LOGFMT(LogSlateInspectorToolset, Warning,
-		"SlateInspectorToolset: {ButtonCount} mouse button(s) and {FingerCount} finger(s) held for over {Seconds}s without a tool call; releasing them",
-		GHeldMouseButtons.Num(), GActiveTouchPositions.Num(), GHeldInputTimeoutSeconds);
+		"SlateInspectorToolset: {ButtonCount} mouse button(s), {FingerCount} finger(s) and {KeyCount} key(s) held for over {Seconds}s without a tool call; releasing them",
+		GHeldMouseButtons.Num(), GActiveTouchPositions.Num(), GHeldKeys.Num(), GHeldInputTimeoutSeconds);
 	ReleaseHeldInput();
 	return false;
 }
@@ -1320,6 +1404,19 @@ int32 USlateInspectorToolset::ReleaseHeldInput()
 		{
 			++ReleasedCount;
 		}
+	}
+
+	// Latest press first, so each release reports the modifiers pressed before it as still down.
+	while (!GHeldKeys.IsEmpty())
+	{
+		const FHeldKey HeldKey = GHeldKeys.Pop();
+		FResolvedKeyInput Input;
+		Input.Key = HeldKey.Key;
+		Input.DeviceId = HeldKey.DeviceId;
+		Input.SlateUserIndex = HeldKey.SlateUserIndex;
+		Input.ModifierKeys = HeldKey.ModifierKeys;
+		SendKeyEvent(Input, /*bDown*/ false, /*bRepeat*/ false);
+		++ReleasedCount;
 	}
 
 	// Unconditionally, unlike the release path: a press the hardware ended for us leaves parked capture nothing else would drain.
@@ -1672,7 +1769,8 @@ bool USlateInspectorToolset::ResolveKeySpec(const FString& KeySpec, int32 UserIn
 
 void USlateInspectorToolset::SendKeyEvent(const FResolvedKeyInput& Input, bool bDown, bool bRepeat)
 {
-	FKeyEvent KeyEvent(Input.Key, Input.ModifierKeys, Input.DeviceId, bRepeat, 0, 0, Input.SlateUserIndex);
+	const FModifierKeysState ModifierKeys = UE::SlateInspectorToolset::Private::WithHeldModifierKeys(Input.ModifierKeys, Input.SlateUserIndex);
+	FKeyEvent KeyEvent(Input.Key, ModifierKeys, Input.DeviceId, bRepeat, 0, 0, Input.SlateUserIndex);
 
 	if (!bDown)
 	{
@@ -1687,7 +1785,6 @@ void USlateInspectorToolset::SendKeyEvent(const FResolvedKeyInput& Input, bool b
 	// into WM_CHAR, but since we bypass the OS message loop we must send
 	// the character event ourselves. Only send for unmodified keys (Ctrl/Alt
 	// combos are handled purely via OnKeyDown).
-	const FModifierKeysState& ModifierKeys = Input.ModifierKeys;
 	if (!ModifierKeys.IsControlDown() && !ModifierKeys.IsAltDown() && !ModifierKeys.IsCommandDown())
 	{
 		static const TMap<FKey, TCHAR> KeyToCharacter = {
@@ -1731,8 +1828,10 @@ bool USlateInspectorToolset::PressKey(const FString& Key, int32 UserIndex, int32
 	{
 		SendKeyEvent(Input, /*bDown*/ true, /*bRepeat*/ true);
 	}
-	SendKeyEvent(Input, /*bDown*/ false, /*bRepeat*/ false);
 
+	// Releasing the key ends any hold KeyDown has on it for this user, as releasing a held key on a keyboard does.
+	UE::SlateInspectorToolset::Private::ForgetHeldKey(Input.Key, Input.SlateUserIndex);
+	SendKeyEvent(Input, /*bDown*/ false, /*bRepeat*/ false);
 	return true;
 }
 
@@ -1749,7 +1848,14 @@ bool USlateInspectorToolset::KeyDown(const FString& Key, int32 UserIndex)
 		return false;
 	}
 
+	// Recorded before the press is routed, so a modifier's own press reports it down as a keyboard's does.
+	using namespace UE::SlateInspectorToolset::Private;
+	if (!IsKeyHeldByUser(Input.Key, Input.SlateUserIndex))
+	{
+		GHeldKeys.Add(FHeldKey{ Input.Key, Input.DeviceId, Input.SlateUserIndex, Input.ModifierKeys });
+	}
 	SendKeyEvent(Input, /*bDown*/ true, /*bRepeat*/ false);
+	NoteHeldInputActivity();
 	return true;
 }
 
@@ -1766,7 +1872,10 @@ bool USlateInspectorToolset::KeyUp(const FString& Key, int32 UserIndex)
 		return false;
 	}
 
+	using namespace UE::SlateInspectorToolset::Private;
+	ForgetHeldKey(Input.Key, Input.SlateUserIndex);
 	SendKeyEvent(Input, /*bDown*/ false, /*bRepeat*/ false);
+	NoteHeldInputActivity();
 	return true;
 }
 

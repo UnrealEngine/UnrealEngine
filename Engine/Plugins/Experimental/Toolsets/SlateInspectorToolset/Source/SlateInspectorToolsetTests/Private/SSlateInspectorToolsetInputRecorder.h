@@ -44,6 +44,7 @@ struct FSlateInspectorToolsetRecordedInput
 	int32 KeyUpCount = 0;
 	bool bLastKeyDownWasRepeat = false;
 	FModifierKeysState LastKeyDownModifiers;
+	FModifierKeysState LastKeyUpModifiers;
 	int32 LastKeyUserIndex = INDEX_NONE;
 
 	// Analog

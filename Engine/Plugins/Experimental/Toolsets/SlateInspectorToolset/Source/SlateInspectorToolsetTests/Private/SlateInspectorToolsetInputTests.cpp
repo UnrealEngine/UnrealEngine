@@ -125,6 +125,9 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 		}
 		HeldTouchIndices.Reset();
 
+		// Keys a failed test left held by KeyDown would otherwise be down for the next test's key events.
+		USlateInspectorToolset::ReleaseHeldInput();
+
 		GetHeldInputTimeoutVariable()->Set(SavedHeldInputTimeoutSeconds, ECVF_SetByCode);
 
 		// Clean up any observers created during the test (except the root observer).
@@ -973,6 +976,175 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 				const bool bPressed = USlateInspectorToolset::PressKey(TEXT("A"), -1, 1001);
 				ASSERT_THAT(IsTrue(!bPressed));
 				ASSERT_THAT(IsTrue(TestPanel->GetInputRecorder()->GetRecorded().KeyDownCount == 0));
+			});
+	}
+
+	TEST_METHOD(PressKey_HeldModifierApplied)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				const FString RecorderRef = FocusInputRecorder();
+				ASSERT_THAT(IsTrue(!RecorderRef.IsEmpty()));
+
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::KeyDown(TEXT("LeftControl"))));
+				const FSlateInspectorToolsetRecordedInput& Recorded = TestPanel->GetInputRecorder()->GetRecorded();
+				ASSERT_THAT(IsTrue(Recorded.LastKeyDownModifiers.IsLeftControlDown()));
+
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::PressKey(TEXT("C"))));
+				ASSERT_THAT(IsTrue(Recorded.LastKeyDown == EKeys::C));
+				ASSERT_THAT(IsTrue(Recorded.LastKeyDownModifiers.IsLeftControlDown()));
+				ASSERT_THAT(IsTrue(!Recorded.LastKeyDownModifiers.IsShiftDown()));
+
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::KeyUp(TEXT("LeftControl"))));
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::PressKey(TEXT("C"))));
+				ASSERT_THAT(IsTrue(!Recorded.LastKeyDownModifiers.IsControlDown()));
+			});
+	}
+
+	TEST_METHOD(ReleaseHeldInput_ReleasesHeldKeys)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				const FString RecorderRef = FocusInputRecorder();
+				ASSERT_THAT(IsTrue(!RecorderRef.IsEmpty()));
+
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::KeyDown(TEXT("LeftShift"))));
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::KeyDown(TEXT("A"))));
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::ReleaseHeldInput() == 2));
+
+				const FSlateInspectorToolsetRecordedInput& Recorded = TestPanel->GetInputRecorder()->GetRecorded();
+				ASSERT_THAT(IsTrue(Recorded.KeyUpCount == 2));
+				ASSERT_THAT(IsTrue(Recorded.LastKeyUp == EKeys::LeftShift));
+
+				// Released, so a later press reports no Shift.
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::PressKey(TEXT("B"))));
+				ASSERT_THAT(IsTrue(!Recorded.LastKeyDownModifiers.IsShiftDown()));
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::ReleaseHeldInput() == 0));
+			});
+	}
+
+	TEST_METHOD(KeyUp_ReleasesOnlyThatUsersHold)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				const FString RecorderRef = FocusInputRecorder();
+				ASSERT_THAT(IsTrue(!RecorderRef.IsEmpty()));
+
+				FScopedSlateUser SecondUser(SecondaryUserIndex);
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::Focus(RecorderRef, SecondaryUserIndex)));
+
+				constexpr int32 PrimaryUserIndex = 0;
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::KeyDown(TEXT("Gamepad_FaceButton_Bottom"), PrimaryUserIndex)));
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::KeyDown(TEXT("Gamepad_FaceButton_Bottom"), SecondaryUserIndex)));
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::KeyUp(TEXT("Gamepad_FaceButton_Bottom"), PrimaryUserIndex)));
+
+				const FSlateInspectorToolsetRecordedInput& Recorded = TestPanel->GetInputRecorder()->GetRecorded();
+				ASSERT_THAT(IsTrue(Recorded.KeyUpCount == 1));
+				ASSERT_THAT(IsTrue(Recorded.LastKeyUserIndex == PrimaryUserIndex));
+
+				// The second user's hold outlives the first user's release, so the sweep still releases it, for that user.
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::ReleaseHeldInput() == 1));
+				ASSERT_THAT(IsTrue(Recorded.KeyUpCount == 2));
+				ASSERT_THAT(IsTrue(Recorded.LastKeyUp == EKeys::Gamepad_FaceButton_Bottom));
+				ASSERT_THAT(IsTrue(Recorded.LastKeyUserIndex == SecondaryUserIndex));
+			});
+	}
+
+	TEST_METHOD(HeldInputWatchdog_ReleasesHeldKeyAfterTimeout)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				ASSERT_THAT(IsTrue(!FocusInputRecorder().IsEmpty()));
+
+				GetHeldInputTimeoutVariable()->Set(0.01f, ECVF_SetByCode);
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::KeyDown(TEXT("LeftControl"))));
+				ASSERT_THAT(IsTrue(TestPanel->GetInputRecorder()->GetRecorded().KeyUpCount == 0));
+			})
+			// The watchdog polls once per frame, so the release lands a frame or two after the shortened timeout elapses.
+			.Until([this]() { return TestPanel->GetInputRecorder()->GetRecorded().KeyUpCount == 1; })
+			.Then([this]()
+			{
+				const FSlateInspectorToolsetRecordedInput& Recorded = TestPanel->GetInputRecorder()->GetRecorded();
+				ASSERT_THAT(IsTrue(Recorded.LastKeyUp == EKeys::LeftControl));
+
+				// Released, so a later press reports no Control.
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::PressKey(TEXT("C"))));
+				ASSERT_THAT(IsTrue(!Recorded.LastKeyDownModifiers.IsControlDown()));
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::ReleaseHeldInput() == 0));
+			});
+	}
+
+	TEST_METHOD(PressKey_ReleasesKeyHeldByKeyDown)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				ASSERT_THAT(IsTrue(!FocusInputRecorder().IsEmpty()));
+
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::KeyDown(TEXT("LeftControl"))));
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::PressKey(TEXT("LeftControl"))));
+
+				// The press's release ended the hold, so a later press reports no Control and nothing is left to release.
+				const FSlateInspectorToolsetRecordedInput& Recorded = TestPanel->GetInputRecorder()->GetRecorded();
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::PressKey(TEXT("C"))));
+				ASSERT_THAT(IsTrue(Recorded.LastKeyDown == EKeys::C));
+				ASSERT_THAT(IsTrue(!Recorded.LastKeyDownModifiers.IsControlDown()));
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::ReleaseHeldInput() == 0));
+			});
+	}
+
+	TEST_METHOD(KeyDown_HeldModifierAppliesOnlyToThatUser)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				const FString RecorderRef = FocusInputRecorder();
+				ASSERT_THAT(IsTrue(!RecorderRef.IsEmpty()));
+
+				FScopedSlateUser SecondUser(SecondaryUserIndex);
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::Focus(RecorderRef, SecondaryUserIndex)));
+
+				constexpr int32 PrimaryUserIndex = 0;
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::KeyDown(TEXT("LeftControl"), PrimaryUserIndex)));
+
+				const FSlateInspectorToolsetRecordedInput& Recorded = TestPanel->GetInputRecorder()->GetRecorded();
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::PressKey(TEXT("C"), SecondaryUserIndex)));
+				ASSERT_THAT(IsTrue(Recorded.LastKeyUserIndex == SecondaryUserIndex));
+				ASSERT_THAT(IsTrue(!Recorded.LastKeyDownModifiers.IsControlDown()));
+
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::PressKey(TEXT("C"), PrimaryUserIndex)));
+				ASSERT_THAT(IsTrue(Recorded.LastKeyUserIndex == PrimaryUserIndex));
+				ASSERT_THAT(IsTrue(Recorded.LastKeyDownModifiers.IsControlDown()));
+
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::KeyUp(TEXT("LeftControl"), PrimaryUserIndex)));
+			});
+	}
+
+	TEST_METHOD(ReleaseHeldInput_SendsHeldKeysPrefixModifiers)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				ASSERT_THAT(IsTrue(!FocusInputRecorder().IsEmpty()));
+
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::KeyDown(TEXT("Ctrl+A"))));
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::ReleaseHeldInput() == 1));
+
+				// Released as KeyUp("Ctrl+A") would release it.
+				const FSlateInspectorToolsetRecordedInput& Recorded = TestPanel->GetInputRecorder()->GetRecorded();
+				ASSERT_THAT(IsTrue(Recorded.LastKeyUp == EKeys::A));
+				ASSERT_THAT(IsTrue(Recorded.LastKeyUpModifiers.IsControlDown()));
 			});
 	}
 

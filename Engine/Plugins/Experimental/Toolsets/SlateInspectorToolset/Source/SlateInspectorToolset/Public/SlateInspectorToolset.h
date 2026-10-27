@@ -176,7 +176,8 @@ public:
 	 * SceneTools.take_screenshot for Editor UI; use SceneTools only for 3D viewport.
 	 * Pass a window ref from Windows("list") to capture a specific window; with no ref
 	 * it captures the active window, falling back to the main editor window when nothing
-	 * is active. An empty image means the capture failed; the log names the reason.
+	 * is active. A widget partly outside its window is cropped to the part inside it. Fails with an error naming the
+	 * reason when there is nothing to capture: an unknown ref, a widget in no visible window, or one entirely outside it.
 	 * @param Ref  Slate widget or window ref. Empty = active window, else main window. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SlateInspectorToolset")
 	static SLATEINSPECTORTOOLSET_API FToolsetImage Screenshot(const FString& Ref);
@@ -247,7 +248,7 @@ public:
 	static SLATEINSPECTORTOOLSET_API bool MouseMoveTo(const FString& Ref, double OffsetX = 0.0, double OffsetY = 0.0, const FSlateInspectorToolsetModifierKeys& Modifiers = FSlateInspectorToolsetModifierKeys());
 
 	/** Press a mouse button at a widget's center and leave it held; idempotent for a button this widget already holds.
-	 * MouseUp or ReleaseHeldInput releases it, as does the hold watchdog after SlateInspectorToolset.HeldInputTimeoutSeconds without a pointer or touch tool call.
+	 * MouseUp or ReleaseHeldInput releases it, as does the hold watchdog after SlateInspectorToolset.HeldInputTimeoutSeconds without a pointer, touch, KeyDown or KeyUp call.
 	 * @param Ref        Slate widget ref.
 	 * @param Button     "left", "right", or "middle" (default "left").
 	 * @param Modifiers  Modifier keys held during the press; none by default. */
@@ -260,13 +261,13 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Execute"), Category = "SlateInspectorToolset")
 	static SLATEINSPECTORTOOLSET_API bool MouseUp(const FString& Button = TEXT("left"), const FSlateInspectorToolsetModifierKeys& Modifiers = FSlateInspectorToolsetModifierKeys());
 
-	/** Release every button MouseDown still holds and lift every finger TouchStart still holds, returning how many; buttons the user holds are left alone.
-	 * Also run by the hold watchdog after SlateInspectorToolset.HeldInputTimeoutSeconds (default 100) without a pointer or touch tool call, at PIE end and at shutdown. */
+	/** Release every button MouseDown still holds, lift every finger TouchStart still holds and release every key KeyDown still holds, returning how many; buttons the user holds are left alone.
+	 * Also run by the hold watchdog after SlateInspectorToolset.HeldInputTimeoutSeconds (default 100) without a pointer, touch, KeyDown or KeyUp call, at PIE end and at shutdown. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Execute"), Category = "SlateInspectorToolset")
 	static SLATEINSPECTORTOOLSET_API int32 ReleaseHeldInput();
 
 	/** Put a finger down and leave it there; it shares the left mouse button with the cursor, so do not mix it with a held MouseDown.
-	 * TouchEnd or ReleaseHeldInput lifts it, as does the hold watchdog after SlateInspectorToolset.HeldInputTimeoutSeconds without a pointer or touch tool call.
+	 * TouchEnd or ReleaseHeldInput lifts it, as does the hold watchdog after SlateInspectorToolset.HeldInputTimeoutSeconds without a pointer, touch, KeyDown or KeyUp call.
 	 * @param Ref         Slate widget ref; empty to touch an absolute screen position.
 	 * @param X           Offset in screen pixels from the widget center, or the absolute screen X when Ref is empty (default 0).
 	 * @param Y           Offset in screen pixels from the widget center, or the absolute screen Y when Ref is empty (default 0).
@@ -296,6 +297,7 @@ public:
 	static SLATEINSPECTORTOOLSET_API bool Type(const FString& Ref, const FString& Text, bool Submit = false);
 
 	/** Press and release a key on the focused Slate widget; gamepad keys route as controller input for the target user.
+	 * Modifier keys held by KeyDown are down for the press, as with "Ctrl+" prefixes.
 	 * @param Key          FKey name with optional "Shift+", "Ctrl+", "Alt+", "Cmd+" prefixes, e.g. "Enter", "Ctrl+A", "Gamepad_DPad_Up".
 	 * @param UserIndex    Slate user to send to (default -1 = default controller or keyboard user); an explicit index must exist.
 	 * @param RepeatCount  Extra auto-repeat presses between the press and the release, 0..1000 (default 0). */
@@ -303,12 +305,17 @@ public:
 	static SLATEINSPECTORTOOLSET_API bool PressKey(const FString& Key, int32 UserIndex = -1, int32 RepeatCount = 0);
 
 	/** Press a key and leave it held; pair with KeyUp. Same key specs and gamepad routing as PressKey.
+	 * A held modifier key (LeftShift, RightControl, LeftAlt, LeftCommand, ...) is down for every later key event of the same
+	 * Slate user until released, by KeyUp or by a PressKey of the same key. It does not apply to pointer tools, which take
+	 * their own Modifiers, nor to the platform modifier state FSlateApplication::GetModifierKeys reports.
+	 * KeyUp or ReleaseHeldInput releases it, as does the hold watchdog after SlateInspectorToolset.HeldInputTimeoutSeconds without a pointer, touch, KeyDown or KeyUp call.
+	 * Returns true once the press is sent, whether or not a widget handled it, as a held modifier is normally unhandled.
 	 * @param Key        Key spec with optional modifier prefixes, e.g. "LeftShift", "Ctrl+A", "Gamepad_LeftShoulder".
 	 * @param UserIndex  Slate user to send to (default -1 = default controller or keyboard user); an explicit index must exist. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Execute"), Category = "SlateInspectorToolset")
 	static SLATEINSPECTORTOOLSET_API bool KeyDown(const FString& Key, int32 UserIndex = -1);
 
-	/** Release a key held by an earlier KeyDown. Same key specs and gamepad routing as PressKey.
+	/** Release a key held by an earlier KeyDown for the same Slate user. Same key specs and gamepad routing as PressKey.
 	 * @param Key        Key spec with optional modifier prefixes, matching the KeyDown call.
 	 * @param UserIndex  Slate user to send to (default -1 = default controller or keyboard user); an explicit index must exist. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Execute"), Category = "SlateInspectorToolset")
@@ -475,13 +482,16 @@ private:
 	/** Route one touch event as the platform touch path does, moving the cursor first; PlatformWindow is used by Start only. */
 	static void SimulateTouch(ETouchPhase Phase, const FResolvedTouchInput& Input, int32 TouchIndex, const FVector2D& ScreenPosition, const FVector2D& LastScreenPosition, const TSharedPtr<FGenericWindow>& PlatformWindow = nullptr);
 
-	/** Restart the hold watchdog's inactivity clock, starting the watchdog when a button or finger is held and it is not yet running. */
+	/** Restart the hold watchdog's inactivity clock, starting the watchdog when a button, finger or key is held and it is not yet running. */
 	static void NoteHeldInputActivity();
 
 	/** Core ticker callback: releases held input once the inactivity timeout passes; false stops the ticker once nothing is held. */
 	static bool TickHeldInputWatchdog(float DeltaTime);
 
-	/** Route one key press or release; BackSpace, Tab, Enter and Escape presses also send the char event the OS would. */
+	/**
+	 * Route one key press or release, with the modifier keys KeyDown holds down; BackSpace, Tab, Enter and Escape presses
+	 * also send the char event the OS would.
+	 */
 	static void SendKeyEvent(const FResolvedKeyInput& Input, bool bDown, bool bRepeat);
 
 	bool bToolsetRegistered = false;

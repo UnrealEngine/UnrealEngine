@@ -112,6 +112,7 @@ FReply SSlateInspectorToolsetInputRecorder::OnKeyDown(const FGeometry& MyGeometr
 FReply SSlateInspectorToolsetInputRecorder::OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
 	Recorded.LastKeyUp = InKeyEvent.GetKey();
+	Recorded.LastKeyUpModifiers = InKeyEvent.GetModifierKeys();
 	Recorded.LastKeyUserIndex = InKeyEvent.GetUserIndex();
 	++Recorded.KeyUpCount;
 	return FReply::Handled();

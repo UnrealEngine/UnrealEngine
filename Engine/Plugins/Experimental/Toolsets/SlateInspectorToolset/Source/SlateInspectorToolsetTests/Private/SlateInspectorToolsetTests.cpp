@@ -12,6 +12,8 @@
 #include "SlateInspectorToolset.h"
 #include "SlateInspectorToolsetUMGResolver.h"
 #include "UObject/StrongObjectPtr.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/SCanvas.h"
 #include "Widgets/SWindow.h"
 
 TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolset")
@@ -565,6 +567,79 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 			});
 	}
 
+	// -- Screenshot tests --------------------------------------------
+
+	TEST_METHOD(Screenshot_CapturesWidget)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				const FString ButtonRef = FindRefByRole(SnapshotTestWindow(), TEXT("button"), TEXT("Test Button"));
+				ASSERT_THAT(IsTrue(!ButtonRef.IsEmpty()));
+
+				const FToolsetImage Image = USlateInspectorToolset::Screenshot(ButtonRef);
+				ASSERT_THAT(IsTrue(!Image.MimeType.IsEmpty() && !Image.Data.IsEmpty()));
+			});
+	}
+
+	TEST_METHOD(Screenshot_CropsWidgetReachingPastItsWindow)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				// Starts above and left of the window and ends past its right and bottom edges.
+				TSharedPtr<SButton> OverflowButton;
+				const TSharedRef<SWindow> SmallWindow = AddCanvasWindow(FVector2D(-40.0, -40.0), FVector2D(300.0, 300.0), OverflowButton);
+				ON_SCOPE_EXIT { SmallWindow->RequestDestroyWindow(); };
+
+				const FString ButtonRef = FSlateInspectorToolsetRefCache::Get().GetOrAssignRef(OverflowButton.ToSharedRef(), TEXT("b"));
+				const FToolsetImage Image = USlateInspectorToolset::Screenshot(ButtonRef);
+				ASSERT_THAT(IsTrue(!Image.MimeType.IsEmpty() && !Image.Data.IsEmpty()));
+			});
+	}
+
+	TEST_METHOD(Screenshot_CropsByLayoutPositionUnderRenderTransform)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				// Laid out above and left of the window, but translated into it when rendered: the crop must follow the
+				// layout position TakeScreenshot offsets by, not where the button is drawn.
+				TSharedPtr<SButton> TransformedButton;
+				const TSharedRef<SWindow> SmallWindow = AddCanvasWindow(FVector2D(-40.0, -40.0), FVector2D(60.0, 60.0), TransformedButton);
+				ON_SCOPE_EXIT { SmallWindow->RequestDestroyWindow(); };
+				TransformedButton->SetRenderTransform(FSlateRenderTransform(FVector2f(50.0f, 50.0f)));
+				FSlateApplication::Get().Tick();
+
+				const FString ButtonRef = FSlateInspectorToolsetRefCache::Get().GetOrAssignRef(TransformedButton.ToSharedRef(), TEXT("b"));
+				const FToolsetImage Image = USlateInspectorToolset::Screenshot(ButtonRef);
+				ASSERT_THAT(IsTrue(!Image.MimeType.IsEmpty() && !Image.Data.IsEmpty()));
+			});
+	}
+
+	TEST_METHOD(Screenshot_WidgetOutsideItsWindowReturnsNoImage)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				TSharedPtr<SButton> OutsideButton;
+				const TSharedRef<SWindow> SmallWindow = AddCanvasWindow(FVector2D(500.0, 500.0), FVector2D(50.0, 50.0), OutsideButton);
+				ON_SCOPE_EXIT { SmallWindow->RequestDestroyWindow(); };
+
+				const FString ButtonRef = FSlateInspectorToolsetRefCache::Get().GetOrAssignRef(OutsideButton.ToSharedRef(), TEXT("b"));
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::Screenshot(ButtonRef).Data.IsEmpty()));
+			});
+	}
+
+	TEST_METHOD(Screenshot_UnknownRefReturnsNoImage)
+	{
+		ASSERT_THAT(IsTrue(USlateInspectorToolset::Screenshot(TEXT("b999999")).Data.IsEmpty()));
+	}
+
 	// -- Hover tests -------------------------------------------------
 
 	TEST_METHOD(Hover_ReturnsTrue)
@@ -961,5 +1036,29 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 			}
 		}
 		return Refs;
+	}
+
+	/** Show a 100x100 window holding one button placed on a canvas at Position with Size, laid out and painted once. */
+	TSharedRef<SWindow> AddCanvasWindow(const FVector2D& Position, const FVector2D& Size, TSharedPtr<SButton>& OutButton)
+	{
+		const TSharedRef<SWindow> Window = SNew(SWindow)
+			.Title(FText::FromString(TEXT("SlateInspectorToolset Screenshot Window")))
+			.ClientSize(FVector2D(100.0, 100.0))
+			.SupportsMaximize(false)
+			.SupportsMinimize(false)
+			[
+				SNew(SCanvas)
+				+ SCanvas::Slot()
+				.Position(Position)
+				.Size(Size)
+				[
+					SAssignNew(OutButton, SButton)
+					.Text(FText::FromString(TEXT("Canvas Button")))
+				]
+			];
+		FSlateApplication::Get().AddWindow(Window);
+		Window->MoveWindowTo(FVector2D(150.0, 150.0));
+		FSlateApplication::Get().Tick();
+		return Window;
 	}
 };
