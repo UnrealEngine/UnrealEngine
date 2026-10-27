@@ -82,6 +82,13 @@ namespace HordeServer.Tests.Storage
 			Assert.AreEqual(3.0, Sum(recorder, "horde.gc.queue.removed"));
 			Assert.AreEqual(123.0, Sum(recorder, "horde.gc.bytes.freed"));
 			Assert.AreEqual("completed", recorder.Get("horde.gc.sweep.duration").Single().GetTag("outcome"));
+
+			// Rare-event series start at zero, so a later first event has a baseline
+			Assert.AreEqual(0.0, Sum(recorder, "horde.gc.sweep.errors", ("namespace", NamespaceId.ToString())));
+			Assert.AreEqual(1, recorder.Get("horde.gc.sweep.errors").Count);
+			Assert.AreEqual(0.0, Sum(recorder, "horde.gc.object.delete.failures", ("namespace", NamespaceId.ToString())));
+			CollectionAssert.AreEquivalent(new[] { "publish", "defer", "requeue", "child_cascade", "post_commit_handoff" }, recorder.Get("horde.gc.enqueue.failures").Select(x => x.GetTag("operation")).ToArray());
+			CollectionAssert.AreEquivalent(new[] { "Queue", "TotalRate", "Capacity" }, recorder.Get("horde.gc.repair.admission.throttled").Select(x => x.GetTag("reason")).ToArray());
 		}
 
 		static double Sum(MetricRecorder recorder, string name, params (string Key, string Value)[] tags)

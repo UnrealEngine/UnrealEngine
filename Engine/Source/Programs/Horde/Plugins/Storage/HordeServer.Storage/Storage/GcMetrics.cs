@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
 using EpicGames.Core;
 using EpicGames.Horde.Storage;
@@ -40,7 +41,11 @@ namespace HordeServer.Storage
 		/// </summary>
 		public static TimeSpan SnapshotLifetime { get; } = TimeSpan.FromSeconds(90.0);
 
+		static readonly string[] s_enqueueOperations = ["publish", "defer", "requeue", "child_cascade", "post_commit_handoff"];
+		static readonly string[] s_repairThrottleReasons = ["Queue", "TotalRate", "Capacity"];
+
 		readonly IClock _clock;
+		readonly ConcurrentDictionary<NamespaceId, bool> _initializedNamespaces = new ConcurrentDictionary<NamespaceId, bool>();
 		GcMetricsSnapshot? _snapshot;
 
 		readonly Counter<long> _blobsDeleted;
@@ -82,7 +87,7 @@ namespace HordeServer.Storage
 			_queuePublished = meter.CreateCounter<long>("horde.gc.queue.published", description: "Entries published to a GC queue, by source and kind (new or republished).");
 			_queueChecked = meter.CreateCounter<long>("horde.gc.queue.checked", description: "Completed reachability checks, by result.");
 			_queueRemoved = meter.CreateCounter<long>("horde.gc.queue.removed", description: "Entries removed from a GC queue after their check.");
-			_sweepErrors = meter.CreateCounter<long>("horde.gc.sweep.errors", description: "Failed GC sweeps, by exception type.");
+			_sweepErrors = meter.CreateCounter<long>("horde.gc.sweep.errors", description: "Failed GC sweeps.");
 			_reachabilityCheckDuration = meter.CreateHistogram<double>("horde.gc.reachability.check.duration", unit: "ms", description: "Reachability check duration. Batches are divided evenly between entries.");
 			_batchPhaseDuration = meter.CreateHistogram<double>("horde.gc.batch.phase.duration", unit: "s", description: "Duration of each phase of a GC batch.");
 			_sweepDuration = meter.CreateHistogram<double>("horde.gc.sweep.duration", unit: "s", description: "GC sweep duration, by outcome.");
@@ -98,6 +103,9 @@ namespace HordeServer.Storage
 			meter.CreateObservableGauge("horde.gc.repair.queue_ceiling", () => Observe(x => x.RepairQueueCeiling), description: "Queue depth above which the active GC repair run is throttled.");
 			meter.CreateObservableGauge("horde.gc.repair.progress", () => Observe(x => x.RepairProgress), description: "Estimated fraction of its range the current GC repair run has scanned.");
 			meter.CreateObservableGauge("horde.gc.repair.status", ObserveRepairStatus, description: "1 for the current GC repair run's status, 0 for the others.");
+
+			_repairPages.Add(0, Tag("outcome", "failed"));
+			_repairPages.Add(0, Tag("outcome", "stale"));
 		}
 
 		static KeyValuePair<string, object?> Tag(string key, object value)
@@ -105,6 +113,30 @@ namespace HordeServer.Storage
 
 		static KeyValuePair<string, object?> NamespaceTag(NamespaceId namespaceId)
 			=> Tag("namespace", namespaceId);
+
+		/// <summary>
+		/// Records zero for the series of rare events, so they exist from the start. A consumer computing rates or deltas from cumulative
+		/// values needs an earlier point; without one, it loses the first event of a series that appears later in the process's life.
+		/// </summary>
+		public void InitializeNamespaces(IEnumerable<NamespaceId> namespaceIds)
+		{
+			foreach (NamespaceId namespaceId in namespaceIds)
+			{
+				if (_initializedNamespaces.TryAdd(namespaceId, true))
+				{
+					_objectDeleteFailures.Add(0, NamespaceTag(namespaceId));
+					_sweepErrors.Add(0, NamespaceTag(namespaceId));
+					foreach (string operation in s_enqueueOperations)
+					{
+						_enqueueFailures.Add(0, NamespaceTag(namespaceId), Tag("operation", operation));
+					}
+					foreach (string reason in s_repairThrottleReasons)
+					{
+						_repairThrottled.Add(0, NamespaceTag(namespaceId), Tag("reason", reason));
+					}
+				}
+			}
+		}
 
 		public void RecordDeleted(NamespaceId namespaceId, long count, long bytes)
 		{
@@ -118,7 +150,7 @@ namespace HordeServer.Storage
 		public void RecordThrottleEvent(NamespaceId namespaceId) => _tickThrottleEvents.Add(1, NamespaceTag(namespaceId));
 		public void RecordIngestionBlockedTime(NamespaceId namespaceId, TimeSpan time) => _ingestionBlockedTime.Add(time.TotalSeconds, NamespaceTag(namespaceId));
 		public void RecordSweep(NamespaceId namespaceId, string outcome, TimeSpan duration) => _sweepDuration.Record(duration.TotalSeconds, NamespaceTag(namespaceId), Tag("outcome", outcome));
-		public void RecordSweepError(NamespaceId namespaceId, Exception exception) => _sweepErrors.Add(1, NamespaceTag(namespaceId), Tag("error_type", exception.GetType().Name));
+		public void RecordSweepError(NamespaceId namespaceId) => _sweepErrors.Add(1, NamespaceTag(namespaceId));
 		public void RecordBatchPhase(NamespaceId namespaceId, string phase, TimeSpan duration) => _batchPhaseDuration.Record(duration.TotalSeconds, NamespaceTag(namespaceId), Tag("phase", phase));
 		public void RecordRepairThrottled(NamespaceId namespaceId, object reason) => _repairThrottled.Add(1, NamespaceTag(namespaceId), Tag("reason", reason));
 		public void RecordRepairPage(string outcome) => _repairPages.Add(1, Tag("outcome", outcome));

@@ -1564,6 +1564,7 @@ namespace HordeServer.Storage
 		internal async ValueTask TickGcAsync(CancellationToken cancellationToken)
 		{
 			HashSet<NamespaceId> ranNamespaceIds = new HashSet<NamespaceId>();
+			_gcMetrics.InitializeNamespaces(_storageConfig.CurrentValue.Namespaces.Select(x => x.Id));
 
 			DateTime utcNow = _clock.UtcNow;
 			for (; ; )
@@ -1740,10 +1741,10 @@ namespace HordeServer.Storage
 					outcome = "cancelled";
 					throw;
 				}
-				catch (Exception ex)
+				catch (Exception)
 				{
 					// Includes timeouts surfacing as cancellation without the sweep being cancelled.
-					_gcMetrics.RecordSweepError(namespaceInfo.Id, ex);
+					_gcMetrics.RecordSweepError(namespaceInfo.Id);
 					throw;
 				}
 				finally
