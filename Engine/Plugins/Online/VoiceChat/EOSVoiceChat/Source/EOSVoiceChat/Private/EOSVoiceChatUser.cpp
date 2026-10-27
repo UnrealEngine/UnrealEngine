@@ -30,6 +30,10 @@
 
 namespace
 {
+	// RTC audio notifications are dispatched from the SDK audio thread, so they use the threaded wrapper.
+	using FAudioBeforeSendCallback = TEOSGlobalThreadedCallback<EOS_RTCAudio_OnAudioBeforeSendCallback, EOS_RTCAudio_AudioBeforeSendCallbackInfo, FEOSVoiceChatUser>;
+	using FAudioBeforeRenderCallback = TEOSGlobalThreadedCallback<EOS_RTCAudio_OnAudioBeforeRenderCallback, EOS_RTCAudio_AudioBeforeRenderCallbackInfo, FEOSVoiceChatUser>;
+
 	template<class TDelegate, class... TArgs>
 	void TriggerCompletionDelegate(TDelegate& InOutDelegate, const TArgs&... Args)
 	{
@@ -80,7 +84,6 @@ namespace
 		}
 	}
 
-	using FAudioBeforeSendCallback = TEOSGlobalCallback<EOS_RTCAudio_OnAudioBeforeSendCallback, EOS_RTCAudio_AudioBeforeSendCallbackInfo, FEOSVoiceChatUser>;
 	using FUpdateSendingAudioCallback = TEOSCallback<EOS_RTCAudio_OnUpdateSendingCallback, EOS_RTCAudio_UpdateSendingCallbackInfo, FEOSVoiceChatUser>;
 }
 
@@ -103,8 +106,10 @@ FEOSVoiceChatUser::FEOSVoiceChatUser(FEOSVoiceChat& InEOSVoiceChat)
 
 FEOSVoiceChatUser::~FEOSVoiceChatUser()
 {
-	bInDestructor = true;
-	ClearLoginSession();
+	// ScheduleReleaseUser and ~FEOSVoiceChat clear the session on the game thread while they still hold a reference. Unbinding
+	// here instead would run from whichever thread dropped the last reference, including the SDK audio thread.
+	ensureMsgf(LoginSession.State == ELoginState::LoggedOut && LoginSession.ChannelSessions.IsEmpty(),
+		TEXT("FEOSVoiceChatUser destroyed with a live login session, it was not released through ReleaseUser or Uninitialize"));
 }
 
 #pragma region IVoiceChatUser
@@ -1400,10 +1405,9 @@ void FEOSVoiceChatUser::BindChannelCallbacks(FChannelSession& ChannelSession)
 		AudioBeforeSendOptions.LocalUserId = LoginSession.LocalUserProductUserId;
 		AudioBeforeSendOptions.RoomName = Utf8RoomName.Get();
 
-		// Protect against callbacks occurring after this object is destroyed, by wrapping in a TEOSGlobalCallback. This can occur when LeaveRoom during Logout fails.
+		// The SDK dispatches this from its audio thread and can still do so after RemoveNotify, so wrap it in a TEOSGlobalThreadedCallback.
 		TUniquePtr<FAudioBeforeSendCallback> Callback = MakeUnique<FAudioBeforeSendCallback>(AsWeak());
 		Callback->CallbackLambda = [this](const EOS_RTCAudio_AudioBeforeSendCallbackInfo* Data) { OnChannelAudioBeforeSend(Data); };
-		Callback->bIsGameThreadCallback = false;
 
 		ChannelSession.OnAudioBeforeSendNotificationId = EOS_RTCAudio_AddNotifyAudioBeforeSend(EOS_RTC_GetAudioInterface(GetRtcInterface()), &AudioBeforeSendOptions, Callback.Get(), Callback->GetCallbackPtr());
 		if (ChannelSession.OnAudioBeforeSendNotificationId == EOS_INVALID_NOTIFICATIONID)
@@ -1424,10 +1428,19 @@ void FEOSVoiceChatUser::BindChannelCallbacks(FChannelSession& ChannelSession)
 		AudioBeforeRenderOptions.LocalUserId = LoginSession.LocalUserProductUserId;
 		AudioBeforeRenderOptions.RoomName = Utf8RoomName.Get();
 		AudioBeforeRenderOptions.bUnmixedAudio = false;
-		ChannelSession.OnMixedAudioBeforeRenderNotificationId = EOS_RTCAudio_AddNotifyAudioBeforeRender(EOS_RTC_GetAudioInterface(GetRtcInterface()), &AudioBeforeRenderOptions, this, &FEOSVoiceChatUser::OnChannelMixedAudioBeforeRenderStatic);
+
+		// Dispatched from the SDK audio thread, see the AudioBeforeSend callback above.
+		TUniquePtr<FAudioBeforeRenderCallback> Callback = MakeUnique<FAudioBeforeRenderCallback>(AsWeak());
+		Callback->CallbackLambda = [this](const EOS_RTCAudio_AudioBeforeRenderCallbackInfo* Data) { OnChannelMixedAudioBeforeRender(Data); };
+
+		ChannelSession.OnMixedAudioBeforeRenderNotificationId = EOS_RTCAudio_AddNotifyAudioBeforeRender(EOS_RTC_GetAudioInterface(GetRtcInterface()), &AudioBeforeRenderOptions, Callback.Get(), Callback->GetCallbackPtr());
 		if (ChannelSession.OnMixedAudioBeforeRenderNotificationId == EOS_INVALID_NOTIFICATIONID)
 		{
 			EOSVOICECHATUSER_LOGF(Warning, "BindChannelCallbacks EOS_RTCAudio_AddNotifyAudioBeforeRender (Mixed) failed");
+		}
+		else
+		{
+			ChannelSession.MixedAudioBeforeRenderCallback = MoveTemp(Callback);
 		}
 	}
 	
@@ -1439,10 +1452,18 @@ void FEOSVoiceChatUser::BindChannelCallbacks(FChannelSession& ChannelSession)
 		AudioBeforeRenderOptions.LocalUserId = LoginSession.LocalUserProductUserId;
 		AudioBeforeRenderOptions.RoomName = Utf8RoomName.Get();
 		AudioBeforeRenderOptions.bUnmixedAudio = true;
-		ChannelSession.OnUnmixedAudioBeforeRenderNotificationId = EOS_RTCAudio_AddNotifyAudioBeforeRender(EOS_RTC_GetAudioInterface(GetRtcInterface()), &AudioBeforeRenderOptions, this, &FEOSVoiceChatUser::OnChannelUnmixedAudioBeforeRenderStatic);
+
+		TUniquePtr<FAudioBeforeRenderCallback> Callback = MakeUnique<FAudioBeforeRenderCallback>(AsWeak());
+		Callback->CallbackLambda = [this](const EOS_RTCAudio_AudioBeforeRenderCallbackInfo* Data) { OnChannelUnmixedAudioBeforeRender(Data); };
+
+		ChannelSession.OnUnmixedAudioBeforeRenderNotificationId = EOS_RTCAudio_AddNotifyAudioBeforeRender(EOS_RTC_GetAudioInterface(GetRtcInterface()), &AudioBeforeRenderOptions, Callback.Get(), Callback->GetCallbackPtr());
 		if (ChannelSession.OnUnmixedAudioBeforeRenderNotificationId == EOS_INVALID_NOTIFICATIONID)
 		{
 			EOSVOICECHATUSER_LOGF(Warning, "BindChannelCallbacks EOS_RTCAudio_AddNotifyAudioBeforeRender (Unmixed) failed");
+		}
+		else
+		{
+			ChannelSession.UnmixedAudioBeforeRenderCallback = MoveTemp(Callback);
 		}
 	}
 
@@ -1463,6 +1484,7 @@ void FEOSVoiceChatUser::BindChannelCallbacks(FChannelSession& ChannelSession)
 
 void FEOSVoiceChatUser::UnbindChannelCallbacks(FChannelSession& ChannelSession)
 {
+	check(IsInGameThread());
 	EOSVOICECHATUSER_LOGF(Log, "UnbindChannelCallbacks ChannelName=[%ls]", *ChannelSession.ChannelName);
 
 	if (ChannelSession.OnChannelDisconnectedNotificationId != EOS_INVALID_NOTIFICATIONID)
@@ -1490,15 +1512,11 @@ void FEOSVoiceChatUser::UnbindChannelCallbacks(FChannelSession& ChannelSession)
 
 		if (ChannelSession.AudioBeforeSendCallback)
 		{
-			if (bInDestructor)
-			{
-				// After an OnLeaveRoom callback, it is guaranteed this callback will no longer be fired. This method is in almost all cases called
-				// in response to an OnLeaveRoom callback, so it's safe to release it here. The one exception, is if we are being destroyed. In that
-				// case, the callback may be fired even after unbinding, so we move ownership of the callback to EOSShared so it can outlive this,
-				// and be cleaned up eventually after EOS_Shutdown.
-				EOSVoiceChat.SDKManager.AddCallbackObject(MoveTemp(ChannelSession.AudioBeforeSendCallback));
-			}
-			ChannelSession.AudioBeforeSendCallback.Reset();
+			// RemoveNotify does not wait for a dispatch in flight on the audio thread. Disable blocks until any such dispatch has
+			// returned and stops later ones reaching this object; the callback storage is then parked until EOS_Shutdown so a
+			// late dispatch still reads live memory.
+			static_cast<FAudioBeforeSendCallback*>(ChannelSession.AudioBeforeSendCallback.Get())->Disable();
+			EOSVoiceChat.SDKManager.AddCallbackObject(MoveTemp(ChannelSession.AudioBeforeSendCallback));
 		}
 	}
 
@@ -1506,12 +1524,24 @@ void FEOSVoiceChatUser::UnbindChannelCallbacks(FChannelSession& ChannelSession)
 	{
 		EOS_RTCAudio_RemoveNotifyAudioBeforeRender(EOS_RTC_GetAudioInterface(GetRtcInterface()), ChannelSession.OnMixedAudioBeforeRenderNotificationId);
 		ChannelSession.OnMixedAudioBeforeRenderNotificationId = EOS_INVALID_NOTIFICATIONID;
+
+		if (ChannelSession.MixedAudioBeforeRenderCallback)
+		{
+			static_cast<FAudioBeforeRenderCallback*>(ChannelSession.MixedAudioBeforeRenderCallback.Get())->Disable();
+			EOSVoiceChat.SDKManager.AddCallbackObject(MoveTemp(ChannelSession.MixedAudioBeforeRenderCallback));
+		}
 	}
 	
 	if (ChannelSession.OnUnmixedAudioBeforeRenderNotificationId != EOS_INVALID_NOTIFICATIONID)
 	{
 		EOS_RTCAudio_RemoveNotifyAudioBeforeRender(EOS_RTC_GetAudioInterface(GetRtcInterface()), ChannelSession.OnUnmixedAudioBeforeRenderNotificationId);
 		ChannelSession.OnUnmixedAudioBeforeRenderNotificationId = EOS_INVALID_NOTIFICATIONID;
+
+		if (ChannelSession.UnmixedAudioBeforeRenderCallback)
+		{
+			static_cast<FAudioBeforeRenderCallback*>(ChannelSession.UnmixedAudioBeforeRenderCallback.Get())->Disable();
+			EOSVoiceChat.SDKManager.AddCallbackObject(MoveTemp(ChannelSession.UnmixedAudioBeforeRenderCallback));
+		}
 	}
 
 	if (ChannelSession.OnAudioInputStateNotificationId != EOS_INVALID_NOTIFICATIONID)
@@ -1542,6 +1572,7 @@ void FEOSVoiceChatUser::LeaveChannelInternal(const FString& ChannelName, const F
 
 void FEOSVoiceChatUser::LogoutInternal(const FOnVoiceChatLogoutCompleteDelegate& Delegate)
 {
+	check(IsInGameThread());
 	if (ensure(LoginSession.State == ELoginState::LoggedIn || LoginSession.State == ELoginState::LoggingOut))
 	{
 		if(LoginSession.State == ELoginState::LoggingOut)
@@ -1656,6 +1687,7 @@ void FEOSVoiceChatUser::LogoutInternal(const FOnVoiceChatLogoutCompleteDelegate&
 
 void FEOSVoiceChatUser::ClearLoginSession()
 {
+	check(IsInGameThread());
 	for (TPair<FString, FChannelSession>& Pair : LoginSession.ChannelSessions)
 	{
 		UnbindChannelCallbacks(Pair.Value);
@@ -2283,44 +2315,6 @@ void FEOSVoiceChatUser::OnChannelAudioBeforeSend(const EOS_RTCAudio_AudioBeforeS
 	else
 	{
 		EOSVOICECHATUSER_LOGF(Warning, "OnChannelAudioBeforeRender Error Buffer=nullptr");
-	}
-}
-
-void EOS_CALL FEOSVoiceChatUser::OnChannelMixedAudioBeforeRenderStatic(const EOS_RTCAudio_AudioBeforeRenderCallbackInfo* CallbackInfo)
-{
-	if (CallbackInfo)
-	{
-		if (FEOSVoiceChatUser* EosVoiceChatPtr = static_cast<FEOSVoiceChatUser*>(CallbackInfo->ClientData))
-		{
-			EosVoiceChatPtr->OnChannelMixedAudioBeforeRender(CallbackInfo);
-		}
-		else
-		{
-			UE_LOGF(LogEOSVoiceChat, Warning, "OnChannelMixedAudioBeforeRenderStatic Error EosVoiceChatPtr=nullptr");
-		}
-	}
-	else
-	{
-		UE_LOGF(LogEOSVoiceChat, Warning, "OnChannelMixedAudioBeforeRenderStatic Error CallbackInfo=nullptr");
-	}
-}
-
-void EOS_CALL FEOSVoiceChatUser::OnChannelUnmixedAudioBeforeRenderStatic(const EOS_RTCAudio_AudioBeforeRenderCallbackInfo* CallbackInfo)
-{
-	if (CallbackInfo)
-	{
-		if (FEOSVoiceChatUser* EosVoiceChatPtr = static_cast<FEOSVoiceChatUser*>(CallbackInfo->ClientData))
-		{
-			EosVoiceChatPtr->OnChannelUnmixedAudioBeforeRender(CallbackInfo);
-		}
-		else
-		{
-			UE_LOGF(LogEOSVoiceChat, Warning, "OnChannelUnmixedAudioBeforeRenderStatic Error EosVoiceChatPtr=nullptr");
-		}
-	}
-	else
-	{
-		UE_LOGF(LogEOSVoiceChat, Warning, "OnChannelUnmixedAudioBeforeRenderStatic Error CallbackInfo=nullptr");
 	}
 }
 

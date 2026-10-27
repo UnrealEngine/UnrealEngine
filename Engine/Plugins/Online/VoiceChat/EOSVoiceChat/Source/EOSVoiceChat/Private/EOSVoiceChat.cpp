@@ -80,6 +80,20 @@ FEOSVoiceChat::FEOSVoiceChat(IEOSSDKManager& InSDKManager)
 
 FEOSVoiceChat::~FEOSVoiceChat()
 {
+	// Users that never went through ReleaseUser still hold their RTC callbacks. Clear them here, on the game thread and while
+	// the arrays still hold the references, so the last reference is never dropped from an SDK audio thread dispatch.
+	for (const FEOSVoiceChatUserRef& VoiceChatUser : VoiceChatUsers)
+	{
+		UE_LOGF(LogEOSVoiceChat, Log, "Destructor clearing unreleased User=[%p] State=[%ls]",
+			&VoiceChatUser.Get(), LexToString(VoiceChatUser->LoginSession.State));
+		VoiceChatUser->ClearLoginSession();
+	}
+	for (const FEOSVoiceChatUserRef& VoiceChatUser : ReleasedVoiceChatUsers)
+	{
+		UE_LOGF(LogEOSVoiceChat, Log, "Destructor clearing released User=[%p] State=[%ls]",
+			&VoiceChatUser.Get(), LexToString(VoiceChatUser->LoginSession.State));
+		VoiceChatUser->ClearLoginSession();
+	}
 }
 
 #pragma region IVoiceChat
@@ -974,8 +988,14 @@ void FEOSVoiceChat::ScheduleReleaseUser(IVoiceChatUser* User)
 
 		while (ReleasedVoiceChatUsers.Num() > 0)
 		{
-			UE_LOGF(LogEOSVoiceChat, Log, "Releasing User=[%p]", &ReleasedVoiceChatUsers[0].Get());
+			FEOSVoiceChatUserRef VoiceChatUser = ReleasedVoiceChatUsers[0];
 			ReleasedVoiceChatUsers.RemoveAtSwap(0);
+
+			UE_LOGF(LogEOSVoiceChat, Log, "Releasing User=[%p]", &VoiceChatUser.Get());
+
+			// Unbind while this reference is still held, so the audio callbacks are disabled before the user can be destroyed
+			// and the destructor never runs from a pin taken on the SDK audio thread.
+			VoiceChatUser->ClearLoginSession();
 		}
 	});
 }

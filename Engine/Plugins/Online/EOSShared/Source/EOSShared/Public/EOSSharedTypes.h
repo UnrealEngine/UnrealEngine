@@ -5,6 +5,8 @@
 #include "Async/Future.h"
 #include "CoreGlobals.h"
 #include "EOSShared.h"
+#include "HAL/CriticalSection.h"
+#include "Misc/ScopeRWLock.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 
@@ -49,7 +51,7 @@ public:
 		return &CallbackImpl;
 	}
 
-	/** Is this callback intended for the game thread */
+	/** Is this callback intended for the game thread. Notifications the SDK dispatches from its own threads should use TEOSGlobalThreadedCallback. */
 	bool bIsGameThreadCallback = true;
 
 private:
@@ -81,6 +83,80 @@ private:
 			}
 		}
 		
+		if constexpr (!std::is_void<CallbackReturnType>::value)
+		{
+			// we need to return _something_ to compile.
+			return CallbackReturnType{};
+		}
+	}
+};
+
+/**
+ * Wrapper for EOS notifications the SDK dispatches from its own threads (e.g. RTC audio), where RemoveNotify gives no guarantee
+ * that a dispatch already in flight has returned.
+ *
+ * Dispatch pins the owner and runs the lambda under a read lock. Disable() takes the write lock, so it returns only once no
+ * dispatch is in flight and no later one can reach the owner. Teardown order on the game thread: RemoveNotify, Disable(), then
+ * park the object with IEOSSDKManager::AddCallbackObject until EOS_Shutdown, all while still holding a strong owner reference.
+ *
+ * The lambda, and anything it broadcasts to, runs under the read lock: locks taken inside nest below DispatchLock and it must
+ * never block on game thread work, or a concurrent Disable() deadlocks. OwningType must use ESPMode::ThreadSafe ownership.
+ */
+template<typename CallbackFuncType, typename CallbackParamType, typename OwningType, typename CallbackReturnType = void, typename... CallbackExtraParams>
+class TEOSGlobalThreadedCallback :
+	public FCallbackBase
+{
+public:
+	TFunction<CallbackReturnType(const CallbackParamType*, CallbackExtraParams... ExtraParams)> CallbackLambda;
+
+	TEOSGlobalThreadedCallback(TWeakPtr<OwningType, ESPMode::ThreadSafe> InOwner)
+		: FCallbackBase()
+		, Owner(InOwner)
+	{
+	}
+	virtual ~TEOSGlobalThreadedCallback() = default;
+
+	CallbackFuncType GetCallbackPtr()
+	{
+		return &CallbackImpl;
+	}
+
+	/** Waits for any dispatch in flight and stops later ones reaching the owner. Game thread only, never from the lambda. */
+	void Disable()
+	{
+		check(IsInGameThread());
+		FWriteScopeLock ScopeLock(DispatchLock);
+		Owner.Reset();
+	}
+
+private:
+	/** Held for reading across a dispatch and for writing by Disable, so Disable returns only once no dispatch is in flight. */
+	FRWLock DispatchLock;
+	/** The object that needs to be checked for lifetime before calling the callback. Reset by Disable. */
+	TWeakPtr<OwningType, ESPMode::ThreadSafe> Owner;
+
+	static CallbackReturnType EOS_CALL CallbackImpl(const CallbackParamType* Data, CallbackExtraParams... ExtraParams)
+	{
+		TEOSGlobalThreadedCallback* CallbackThis = (TEOSGlobalThreadedCallback*)Data->ClientData;
+		check(CallbackThis);
+
+		// Pinned is declared after the lock so it is released first: once Disable() returns, no SDK thread still holds the owner
+		FReadScopeLock ScopeLock(CallbackThis->DispatchLock);
+		TSharedPtr<OwningType, ESPMode::ThreadSafe> Pinned = CallbackThis->Owner.Pin();
+		if (Pinned.IsValid())
+		{
+			check(CallbackThis->CallbackLambda);
+
+			if constexpr (std::is_void<CallbackReturnType>::value)
+			{
+				CallbackThis->CallbackLambda(Data, ExtraParams...);
+			}
+			else
+			{
+				return CallbackThis->CallbackLambda(Data, ExtraParams...);
+			}
+		}
+
 		if constexpr (!std::is_void<CallbackReturnType>::value)
 		{
 			// we need to return _something_ to compile.

@@ -1648,7 +1648,17 @@ void FEOSSDKManager::LogConnectInfo(const EOS_HPlatform Platform, const EOS_Prod
 
 void FEOSSDKManager::AddCallbackObject(TUniquePtr<FCallbackBase> CallbackObj)
 {
-	CallbackObjects.Emplace(MoveTemp(CallbackObj));
+	// All teardown paths that park callback objects run on the game thread, as does Shutdown, so no synchronization is needed.
+	check(IsInGameThread());
+	// Keep callbacks until EOS_Shutdown completes, then let incoming objects be destroyed.
+	if (bInitialized)
+	{
+		CallbackObjects.Emplace(MoveTemp(CallbackObj));
+	}
+	else
+	{
+		UE_LOGF(LogEOSShared, Verbose, "%s SDK not initialized, destroying callback object immediately", __FUNCTION__);
+	}
 }
 
 TSharedRef<IEOSFastTickLock> FEOSSDKManager::GetFastTickLock()

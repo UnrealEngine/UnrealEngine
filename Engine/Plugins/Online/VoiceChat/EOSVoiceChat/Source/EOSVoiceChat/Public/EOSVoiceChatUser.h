@@ -199,6 +199,8 @@ protected:
 		EOS_NotificationId OnAudioInputStateNotificationId = EOS_INVALID_NOTIFICATIONID;
 
 		TUniquePtr<class FCallbackBase> AudioBeforeSendCallback;
+		TUniquePtr<class FCallbackBase> MixedAudioBeforeRenderCallback;
+		TUniquePtr<class FCallbackBase> UnmixedAudioBeforeRenderCallback;
 	};
 
 	enum class ELoginState
@@ -306,7 +308,6 @@ protected:
 	FEOSVoiceChat& EOSVoiceChat;
 
 	bool bFakeAudioInput = false;
-	bool bInDestructor = false;
 
 	// Helper methods
 	EOSVOICECHAT_API bool IsInitialized();
@@ -364,9 +365,7 @@ protected:
 	static EOSVOICECHAT_API void EOS_CALL OnChannelParticipantAudioUpdatedStatic(const EOS_RTCAudio_ParticipantUpdatedCallbackInfo* CallbackInfo);
 	EOSVOICECHAT_API void OnChannelParticipantAudioUpdated(const EOS_RTCAudio_ParticipantUpdatedCallbackInfo* CallbackInfo);
 	EOSVOICECHAT_API void OnChannelAudioBeforeSend(const EOS_RTCAudio_AudioBeforeSendCallbackInfo* CallbackInfo);
-	static EOSVOICECHAT_API void EOS_CALL OnChannelMixedAudioBeforeRenderStatic(const EOS_RTCAudio_AudioBeforeRenderCallbackInfo* CallbackInfo);
 	EOSVOICECHAT_API void OnChannelMixedAudioBeforeRender(const EOS_RTCAudio_AudioBeforeRenderCallbackInfo* CallbackInfo);
-	static EOSVOICECHAT_API void EOS_CALL OnChannelUnmixedAudioBeforeRenderStatic(const EOS_RTCAudio_AudioBeforeRenderCallbackInfo* CallbackInfo);
 	EOSVOICECHAT_API void OnChannelUnmixedAudioBeforeRender(const EOS_RTCAudio_AudioBeforeRenderCallbackInfo* CallbackInfo);
 	static EOSVOICECHAT_API void EOS_CALL OnChannelAudioInputStateStatic(const EOS_RTCAudio_AudioInputStateCallbackInfo* CallbackInfo);
 	EOSVOICECHAT_API virtual void OnChannelAudioInputState(const EOS_RTCAudio_AudioInputStateCallbackInfo* CallbackInfo);
