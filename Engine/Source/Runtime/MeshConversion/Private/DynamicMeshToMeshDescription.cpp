@@ -895,6 +895,17 @@ void FDynamicMeshToMeshDescription::Convert_NoSharedInstances(const FDynamicMesh
 		}
 	}
 
+	// always copy when we are baking new mesh? should this be a config option?
+	bool bCopyInstanceColors = (ColorOverlay != nullptr); 
+
+	// disable indexing during the full build of the mesh
+	Builder.SuspendMeshDescriptionIndexing();
+
+	// Convert the vertices and construct a mapping table between the dynamic mesh and the MeshDescription, optionally applying
+	// an undoing conversion for the non-manifold fixes applied when converting from a MeshDescription to dynamic mesh.
+	TArray<FVertexID> MapV;
+	DynamicMeshToMeshDescriptionConversionHelper::ConvertVertices(*MeshIn, Builder, ConversionOptions.bConvertBackToNonManifold, MapV);
+
 	TMap<FName, FSkinWeightsVertexAttributesRef> VertexBoneWeightsMap;
 	if (bHasSkinWeightsAttributes)
 	{
@@ -932,17 +943,6 @@ void FDynamicMeshToMeshDescription::Convert_NoSharedInstances(const FDynamicMesh
 			MorphTargetsMap.Add(MorphTargetName, MeshOutAttributes.GetVertexMorphPositionDelta(MorphTargetName));
 		}
 	}
-
-	// always copy when we are baking new mesh? should this be a config option?
-	bool bCopyInstanceColors = (ColorOverlay != nullptr); 
-
-	// disable indexing during the full build of the mesh
-	Builder.SuspendMeshDescriptionIndexing();
-
-	// Convert the vertices and construct a mapping table between the dynamic mesh and the MeshDescription, optionally applying
-	// an undoing conversion for the non-manifold fixes applied when converting from a MeshDescription to dynamic mesh.
-	TArray<FVertexID> MapV;
-	DynamicMeshToMeshDescriptionConversionHelper::ConvertVertices(*MeshIn, Builder, ConversionOptions.bConvertBackToNonManifold, MapV);
 
 	// create UV vertex buffer in MeshDescription
 	Builder.SetNumUVLayers(NumUVLayers);
