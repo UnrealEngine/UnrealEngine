@@ -142,6 +142,11 @@ TestPhysicsHook<epic_internal> := module:
         Test_Mass_NoCollision
         Test_NoPhysicsBody_UntilDynamic
         Test_NoPhysicsBody_UntilCollidable
+        Test_SameFrameAddVisibleToOverlapQuery
+        Test_SameFrameAddVisibleToSweepQuery
+        Test_SameFrameRemoveVisibleToOverlapQuery
+        Test_SameFrameRemoveVisibleToSweepQuery
+        Test_SameFrameAddedChildVisibleToOverlapQuery
 
     # These names key the CVD recording, so they have to stay stable and match the spelling the automation spec uses.
     @available{MinUploadedAtFNVersion := 4100}
@@ -216,6 +221,11 @@ TestPhysicsHook<epic_internal> := module:
             physics_test.Test_Mass_NoCollision => "Test_Mass_NoCollision"
             physics_test.Test_NoPhysicsBody_UntilDynamic => "Test_NoPhysicsBody_UntilDynamic"
             physics_test.Test_NoPhysicsBody_UntilCollidable => "Test_NoPhysicsBody_UntilCollidable"
+            physics_test.Test_SameFrameAddVisibleToOverlapQuery => "Test_SameFrameAddVisibleToOverlapQuery"
+            physics_test.Test_SameFrameAddVisibleToSweepQuery => "Test_SameFrameAddVisibleToSweepQuery"
+            physics_test.Test_SameFrameRemoveVisibleToOverlapQuery => "Test_SameFrameRemoveVisibleToOverlapQuery"
+            physics_test.Test_SameFrameRemoveVisibleToSweepQuery => "Test_SameFrameRemoveVisibleToSweepQuery"
+            physics_test.Test_SameFrameAddedChildVisibleToOverlapQuery => "Test_SameFrameAddedChildVisibleToOverlapQuery"
         if:
             String := Mapping[In]
         then:
@@ -730,6 +740,16 @@ TestPhysicsHook<epic_internal> := module:
                     set Result = Test_NoPhysicsBody_UntilDynamic()
                 physics_test.Test_NoPhysicsBody_UntilCollidable =>
                     set Result = Test_NoPhysicsBody_UntilCollidable()
+                physics_test.Test_SameFrameAddVisibleToOverlapQuery =>
+                    set Result = Test_SameFrameAddVisibleToOverlapQuery()
+                physics_test.Test_SameFrameAddVisibleToSweepQuery =>
+                    set Result = Test_SameFrameAddVisibleToSweepQuery()
+                physics_test.Test_SameFrameRemoveVisibleToOverlapQuery =>
+                    set Result = Test_SameFrameRemoveVisibleToOverlapQuery()
+                physics_test.Test_SameFrameRemoveVisibleToSweepQuery =>
+                    set Result = Test_SameFrameRemoveVisibleToSweepQuery()
+                physics_test.Test_SameFrameAddedChildVisibleToOverlapQuery =>
+                    set Result = Test_SameFrameAddedChildVisibleToOverlapQuery()
                 _ =>
                     Print("physics_test wasn't added to RunTest. Cannot be tested in real time.")
 
@@ -1966,6 +1986,215 @@ TestPhysicsHook<epic_internal> := module:
                 MovingMesh.Entity.SetGlobalTransform(transform{Translation:=AwayPos})
                 set MovingHits = for (Hit : QueryMesh.Entity.FindSweepHits(SweepDelta), Hit.TargetComponent = MovingMesh) {Hit}
                 if (MovingHits.Length > 0) then return Fail("A sphere moved off the sweep path is still hit in the same frame")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # ----------------------------------------------------------------------
+        # UE-398248: same-frame query visibility of added and removed entities
+        # The spawn and removal twins of the Test_SameFrameMove* testcases above. Those place both spheres a frame
+        # ahead because a mesh added mid-frame registers its transform push node for placement at the next frame
+        # start, so a same-frame move of a just-added entity is not pushed ahead of a query. Nothing here sleeps
+        # between an add or a removal and the query that has to see it.
+        # ----------------------------------------------------------------------
+
+        @experimental
+        Test_SameFrameAddVisibleToOverlapQuery<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # The Sphere asset has a 50 unit radius: centers 60 apart overlap, 500 apart do not
+                QueryPos:vector3 = vector3{Left:=0.0, Up:=150.0, Forward:=0.0} + LocationOffset
+                OverlapPos:vector3 = QueryPos + vector3{Left:=60.0}
+                AwayPos:vector3 = QueryPos + vector3{Left:=500.0}
+                OtherAwayPos:vector3 = QueryPos + vector3{Left:=-500.0}
+                QueryMesh := Init_Sphere(Sim, QueryPos)
+                QueryMesh.Body.SetGravityEnabled(false)
+                # Only the query sphere gets a frame to place; every sphere below is queried in the frame that added it
+                Sleep(0.0)
+                # Add onto the query sphere, query in the same frame
+                AddedMesh := Init_Sphere(Sim, OverlapPos)
+                AddedMesh.Body.SetGravityEnabled(false)
+                var AddedHits:[]overlap_hit = array{}
+                set AddedHits = for (Hit : QueryMesh.Entity.FindOverlapHits(), Hit.TargetComponent = AddedMesh) {Hit}
+                if (AddedHits.Length = 0) then return Fail("A sphere added onto the query sphere is not overlapped in the frame it was added")
+                # Move away, query in the same frame: a push node that is not placed yet leaves the body at its spawn pose
+                AddedMesh.Entity.SetGlobalTransform(transform{Translation:=AwayPos})
+                set AddedHits = for (Hit : QueryMesh.Entity.FindOverlapHits(), Hit.TargetComponent = AddedMesh) {Hit}
+                if (AddedHits.Length > 0) then return Fail("A sphere added and moved away in the same frame is still overlapped at its spawn pose")
+                # The other direction: add away, move onto the query sphere, query in the same frame
+                MovedInMesh := Init_Sphere(Sim, OtherAwayPos)
+                MovedInMesh.Body.SetGravityEnabled(false)
+                MovedInMesh.Entity.SetGlobalTransform(transform{Translation:=OverlapPos})
+                var MovedInHits:[]overlap_hit = array{}
+                set MovedInHits = for (Hit : QueryMesh.Entity.FindOverlapHits(), Hit.TargetComponent = MovedInMesh) {Hit}
+                if (MovedInHits.Length = 0) then return Fail("A sphere added away and moved onto the query sphere in the same frame is not overlapped")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        @experimental
+        Test_SameFrameAddVisibleToSweepQuery<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # The sweep travels 400 up from the query sphere; a sphere 300 up sits on the path, one 500 left does not
+                QueryPos:vector3 = vector3{Left:=0.0, Up:=150.0, Forward:=0.0} + LocationOffset
+                OnPathPos:vector3 = QueryPos + vector3{Up:=300.0}
+                AwayPos:vector3 = QueryPos + vector3{Left:=500.0}
+                OtherAwayPos:vector3 = QueryPos + vector3{Left:=-500.0}
+                SweepDelta:vector3 = vector3{Up:=400.0}
+                QueryMesh := Init_Sphere(Sim, QueryPos)
+                QueryMesh.Body.SetGravityEnabled(false)
+                # Only the query sphere gets a frame to place; every sphere below is swept in the frame that added it
+                Sleep(0.0)
+                # Add onto the path, sweep in the same frame
+                AddedMesh := Init_Sphere(Sim, OnPathPos)
+                AddedMesh.Body.SetGravityEnabled(false)
+                var AddedHits:[]sweep_hit = array{}
+                set AddedHits = for (Hit : QueryMesh.Entity.FindSweepHits(SweepDelta), Hit.TargetComponent = AddedMesh) {Hit}
+                if (AddedHits.Length = 0) then return Fail("A sphere added onto the sweep path is not hit in the frame it was added")
+                # Move off the path, sweep in the same frame: a push node that is not placed yet leaves the body at its spawn pose
+                AddedMesh.Entity.SetGlobalTransform(transform{Translation:=AwayPos})
+                set AddedHits = for (Hit : QueryMesh.Entity.FindSweepHits(SweepDelta), Hit.TargetComponent = AddedMesh) {Hit}
+                if (AddedHits.Length > 0) then return Fail("A sphere added and moved off the sweep path in the same frame is still hit at its spawn pose")
+                # The other direction: add away, move onto the path, sweep in the same frame
+                MovedInMesh := Init_Sphere(Sim, OtherAwayPos)
+                MovedInMesh.Body.SetGravityEnabled(false)
+                MovedInMesh.Entity.SetGlobalTransform(transform{Translation:=OnPathPos})
+                var MovedInHits:[]sweep_hit = array{}
+                set MovedInHits = for (Hit : QueryMesh.Entity.FindSweepHits(SweepDelta), Hit.TargetComponent = MovedInMesh) {Hit}
+                if (MovedInHits.Length = 0) then return Fail("A sphere added away and moved onto the sweep path in the same frame is not hit")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # The spawn-then-teleport shape of a prefab: the sphere sits on a child entity and the parent is the one moved,
+        # so the child's pose has to follow a parent moved in the frame that added them both.
+        @experimental
+        Test_SameFrameAddedChildVisibleToOverlapQuery<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # The Sphere asset has a 50 unit radius: centers 60 apart overlap, 500 apart do not
+                QueryPos:vector3 = vector3{Left:=0.0, Up:=150.0, Forward:=0.0} + LocationOffset
+                OverlapPos:vector3 = QueryPos + vector3{Left:=60.0}
+                AwayPos:vector3 = QueryPos + vector3{Left:=500.0}
+                QueryMesh := Init_Sphere(Sim, QueryPos)
+                QueryMesh.Body.SetGravityEnabled(false)
+                # Only the query sphere gets a frame to place
+                Sleep(0.0)
+                # A parent without a mesh, carrying the sphere on a child at its own origin, added away from the query sphere
+                ParentEntity:entity = entity{}
+                ParentEntity.SetLocalTransform(transform{Translation:=AwayPos})
+                ChildEntity:entity = entity{}
+                ChildMesh:test_physics_sphere_mesh_component = test_physics_sphere_mesh_component{Entity := ChildEntity}
+                ChildEntity.AddComponents(array{ChildMesh})
+                ParentEntity.AddEntities(array{ChildEntity})
+                Sim.AddEntities(array{ParentEntity})
+                set TestEntities += array{ParentEntity}
+                ChildMesh.Body.SetGravityEnabled(false)
+                var ChildHits:[]overlap_hit = array{}
+                set ChildHits = for (Hit : QueryMesh.Entity.FindOverlapHits(), Hit.TargetComponent = ChildMesh) {Hit}
+                if (ChildHits.Length > 0) then return Fail("Setup: the child sphere is overlapped at its spawn pose, away from the query sphere")
+                # Move the parent onto the query sphere, query in the same frame
+                ParentEntity.SetGlobalTransform(transform{Translation:=OverlapPos})
+                set ChildHits = for (Hit : QueryMesh.Entity.FindOverlapHits(), Hit.TargetComponent = ChildMesh) {Hit}
+                if (ChildHits.Length = 0) then return Fail("A child sphere whose parent was added and moved onto the query sphere in the same frame is not overlapped")
+                # Move the parent away again, query in the same frame
+                ParentEntity.SetGlobalTransform(transform{Translation:=AwayPos})
+                set ChildHits = for (Hit : QueryMesh.Entity.FindOverlapHits(), Hit.TargetComponent = ChildMesh) {Hit}
+                if (ChildHits.Length > 0) then return Fail("A child sphere whose parent was moved away in the same frame is still overlapped")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # Three removals: a placed sphere, a sphere added in the same frame, and a placed dynamic sphere. Simulated
+        # bodies are the ones with evidence of lingering, since Test_FindSweepHits_DynamicMeshParts has to wait for a
+        # removed dynamic cube to drop out of its sweep.
+        # The query source is a non-collidable volume (the Test_FindOverlapHits_DynamicMeshPart_* shape) rather than
+        # a sphere, so the dynamic sphere is not pushed out of it before it is removed.
+        @experimental
+        Test_SameFrameRemoveVisibleToOverlapQuery<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # A 300 unit cube around VolumePos; a 100 unit sphere at its center is well inside it
+                VolumePos:vector3 = vector3{Left:=0.0, Up:=150.0, Forward:=0.0} + LocationOffset
+                Volume := Init_Ground(Sim, ?Translation:=VolumePos, ?Scale:=vector3{Left:=3.0, Up:=3.0, Forward:=3.0})
+                Volume.Body.SetCollidable(false)
+                # A placed sphere: its body has been in the scene for a frame when it is removed
+                PlacedMesh := Init_Sphere(Sim, VolumePos)
+                PlacedMesh.Body.SetGravityEnabled(false)
+                PlacedMesh.Body.SetCollidable(true)
+                Sleep(0.0)
+                var PlacedHits:[]overlap_hit = array{}
+                set PlacedHits = for (Hit : Volume.Entity.FindOverlapHits(), Hit.TargetComponent = PlacedMesh) {Hit}
+                if (PlacedHits.Length = 0) then return Fail("Setup: the placed sphere is not overlapped before being removed")
+                PlacedMesh.Entity.RemoveFromParent()
+                set PlacedHits = for (Hit : Volume.Entity.FindOverlapHits(), Hit.TargetComponent = PlacedMesh) {Hit}
+                if (PlacedHits.Length > 0) then return Fail("A placed sphere removed this frame is still overlapped")
+                # Added and removed in the same frame: the body never gets a frame in the scene
+                TransientMesh := Init_Sphere(Sim, VolumePos)
+                TransientMesh.Body.SetGravityEnabled(false)
+                TransientMesh.Body.SetCollidable(true)
+                TransientMesh.Entity.RemoveFromParent()
+                var TransientHits:[]overlap_hit = array{}
+                set TransientHits = for (Hit : Volume.Entity.FindOverlapHits(), Hit.TargetComponent = TransientMesh) {Hit}
+                if (TransientHits.Length > 0) then return Fail("A sphere added and removed in the same frame is still overlapped")
+                # A placed dynamic sphere, floating in the volume with gravity off
+                DynamicMesh := Init_Sphere(Sim, VolumePos)
+                DynamicMesh.Body.SetGravityEnabled(false)
+                DynamicMesh.Body.SetCollidable(true)
+                DynamicMesh.Body.SetDynamic(true)
+                Sleep(0.0)
+                if (not DynamicMesh.Body.GetDynamic()?) then return Fail("Setup: SetDynamic(true) on the dynamic sphere did not take")
+                var DynamicHits:[]overlap_hit = array{}
+                set DynamicHits = for (Hit : Volume.Entity.FindOverlapHits(), Hit.TargetComponent = DynamicMesh) {Hit}
+                if (DynamicHits.Length = 0) then return Fail("Setup: the placed dynamic sphere is not overlapped before being removed")
+                DynamicMesh.Entity.RemoveFromParent()
+                set DynamicHits = for (Hit : Volume.Entity.FindOverlapHits(), Hit.TargetComponent = DynamicMesh) {Hit}
+                if (DynamicHits.Length > 0) then return Fail("A placed dynamic sphere removed this frame is still overlapped")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        @experimental
+        Test_SameFrameRemoveVisibleToSweepQuery<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # The sweep travels 400 up from the query sphere; a sphere 300 up sits on the path, clear of the query sphere
+                QueryPos:vector3 = vector3{Left:=0.0, Up:=150.0, Forward:=0.0} + LocationOffset
+                OnPathPos:vector3 = QueryPos + vector3{Up:=300.0}
+                SweepDelta:vector3 = vector3{Up:=400.0}
+                QueryMesh := Init_Sphere(Sim, QueryPos)
+                QueryMesh.Body.SetGravityEnabled(false)
+                # A placed sphere: its body has been in the scene for a frame when it is removed
+                PlacedMesh := Init_Sphere(Sim, OnPathPos)
+                PlacedMesh.Body.SetGravityEnabled(false)
+                Sleep(0.0)
+                var PlacedHits:[]sweep_hit = array{}
+                set PlacedHits = for (Hit : QueryMesh.Entity.FindSweepHits(SweepDelta), Hit.TargetComponent = PlacedMesh) {Hit}
+                if (PlacedHits.Length = 0) then return Fail("Setup: the placed sphere is not hit before being removed")
+                PlacedMesh.Entity.RemoveFromParent()
+                set PlacedHits = for (Hit : QueryMesh.Entity.FindSweepHits(SweepDelta), Hit.TargetComponent = PlacedMesh) {Hit}
+                if (PlacedHits.Length > 0) then return Fail("A placed sphere removed this frame is still hit")
+                # Added and removed in the same frame: the body never gets a frame in the scene
+                TransientMesh := Init_Sphere(Sim, OnPathPos)
+                TransientMesh.Body.SetGravityEnabled(false)
+                TransientMesh.Entity.RemoveFromParent()
+                var TransientHits:[]sweep_hit = array{}
+                set TransientHits = for (Hit : QueryMesh.Entity.FindSweepHits(SweepDelta), Hit.TargetComponent = TransientMesh) {Hit}
+                if (TransientHits.Length > 0) then return Fail("A sphere added and removed in the same frame is still hit")
+                # A placed dynamic sphere, floating on the path with gravity off
+                DynamicMesh := Init_Sphere(Sim, OnPathPos)
+                DynamicMesh.Body.SetGravityEnabled(false)
+                DynamicMesh.Body.SetCollidable(true)
+                DynamicMesh.Body.SetDynamic(true)
+                Sleep(0.0)
+                if (not DynamicMesh.Body.GetDynamic()?) then return Fail("Setup: SetDynamic(true) on the dynamic sphere did not take")
+                var DynamicHits:[]sweep_hit = array{}
+                set DynamicHits = for (Hit : QueryMesh.Entity.FindSweepHits(SweepDelta), Hit.TargetComponent = DynamicMesh) {Hit}
+                if (DynamicHits.Length = 0) then return Fail("Setup: the placed dynamic sphere is not hit before being removed")
+                DynamicMesh.Entity.RemoveFromParent()
+                set DynamicHits = for (Hit : QueryMesh.Entity.FindSweepHits(SweepDelta), Hit.TargetComponent = DynamicMesh) {Hit}
+                if (DynamicHits.Length > 0) then return Fail("A placed dynamic sphere removed this frame is still hit")
                 return Succeed()
             return Fail("Failed to find simulation entity")
 

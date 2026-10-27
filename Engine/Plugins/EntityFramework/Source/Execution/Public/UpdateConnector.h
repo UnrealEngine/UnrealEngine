@@ -7,6 +7,13 @@
 struct FUpdateNodeBase;
 namespace verse{ class execution_subscription; }
 
+/**
+ * The handle to a node registered with the execution manager, returned by its Register* calls.
+ * The owner uses it to signal or unregister the node, and other registrations name it in their dependencies
+ * (RunAfter, RunBefore, SignaledBy). It stamps the node's pool-slot generation at creation, so a handle kept past
+ * the node's release reads as inactive (IsActive) rather than pointing at a recycled slot.
+ * A connected handle must be unregistered, or Reset, before it is destroyed: the destructor ensures otherwise.
+ */
 struct FUpdateConnector
 {
 	FUpdateConnector() = default;
@@ -99,6 +106,10 @@ protected:
 	uint32						SerialNumber = 0;
 };
 
+/**
+ * A non-owning copy of a connector, for bookkeeping that may outlive the node: the same handle, but its destructor
+ * resets silently instead of ensuring. Check IsActive before acting on one.
+ */
 struct FUpdateConnectorWeak : public FUpdateConnector
 {	
 	~FUpdateConnectorWeak()

@@ -1625,6 +1625,46 @@ namespace FEntityTest
 						TEST_PHYS_TASK(Task, 4.0f);
 					});
 
+				It("SameFrameAddVisibleToOverlapQuery", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_SameFrameAddVisibleToOverlapQuery, /*bDoCleanup=*/ false, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 4.0f);
+					});
+
+				It("SameFrameAddVisibleToSweepQuery", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_SameFrameAddVisibleToSweepQuery, /*bDoCleanup=*/ false, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 4.0f);
+					});
+
+				It("SameFrameAddedChildVisibleToOverlapQuery", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_SameFrameAddedChildVisibleToOverlapQuery, /*bDoCleanup=*/ false, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 4.0f);
+					});
+
+				It("SameFrameRemoveVisibleToOverlapQuery", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_SameFrameRemoveVisibleToOverlapQuery, /*bDoCleanup=*/ false, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 4.0f);
+					});
+
+				It("SameFrameRemoveVisibleToSweepQuery", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_SameFrameRemoveVisibleToSweepQuery, /*bDoCleanup=*/ false, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 4.0f);
+					});
+
 				It("StationaryListenerIgnoresSameFrameAddedAndMovedMover", [this]()
 					{
 						SERVER_SCOPE();

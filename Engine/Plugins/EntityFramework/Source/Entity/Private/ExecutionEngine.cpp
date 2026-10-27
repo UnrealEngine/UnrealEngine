@@ -138,6 +138,7 @@ void UWorldExecutionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 			if (InWorld == GetWorld())
 			{
 				EndFrame->Continue(InDeltaSeconds);
+				PrunePlacedPhysicsTransformPushes();
 			}
 		});
 	}
@@ -148,6 +149,7 @@ void UWorldExecutionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 			if (InWorld == GetWorld())
 			{
 				EndFrame->Continue(InWorld->GetDeltaSeconds());
+				PrunePlacedPhysicsTransformPushes();
 			}
 		});
 	}
@@ -180,6 +182,7 @@ void UWorldExecutionSubsystem::BeginDestroy()
 void UWorldExecutionSubsystem::ReleasePhases(FExecutionManager& Manager)
 {
 	UnregisterEndFrameDelegate();
+	PendingPhysicsTransformPushes.Reset();
 
 	// Links first, a dependent link before its anchor: they target the stand alone continuations and anchor into the other windows
 	Manager.Unregister(PhysicsTransformUpdateLink);
@@ -260,6 +263,76 @@ void UWorldExecutionSubsystem::FlushPhysicsTransforms(const UWorld* World)
 	if (Subsystem->PhysicsTransformUpdate)
 	{
 		Subsystem->PhysicsTransformUpdate->Run(DeltaSeconds);
+	}
+	Subsystem->RunPendingPhysicsTransformPushes();
+}
+
+void UWorldExecutionSubsystem::AddPendingPhysicsTransformPush(const UWorld* World, const FUpdateConnector& Connector, TFunction<void()>&& Push)
+{
+	UWorldExecutionSubsystem* Subsystem = World ? World->GetSubsystem<UWorldExecutionSubsystem>() : nullptr;
+	// A deinitialized subsystem has no manager left to ask about placement, so it takes no new pushes
+	if (Subsystem == nullptr || Subsystem->ExecutionSystem == nullptr || !Connector.IsConnected())
+	{
+		return;
+	}
+
+	// One push per node: a second hand-over for the same connector replaces the first
+	Subsystem->PendingPhysicsTransformPushes.RemoveAllSwap([&Connector](const FPendingPhysicsTransformPush& Pending)
+		{
+			return Pending.Connector == Connector;
+		});
+	Subsystem->PendingPhysicsTransformPushes.Add({ FUpdateConnectorWeak(Connector), MoveTemp(Push) });
+}
+
+void UWorldExecutionSubsystem::RemovePendingPhysicsTransformPush(const UWorld* World, const FUpdateConnector& Connector)
+{
+	UWorldExecutionSubsystem* Subsystem = World ? World->GetSubsystem<UWorldExecutionSubsystem>() : nullptr;
+	if (Subsystem == nullptr)
+	{
+		return;
+	}
+
+	Subsystem->PendingPhysicsTransformPushes.RemoveAllSwap([&Connector](const FPendingPhysicsTransformPush& Pending)
+		{
+			return Pending.Connector == Connector;
+		});
+}
+
+void UWorldExecutionSubsystem::PrunePlacedPhysicsTransformPushes()
+{
+	if (PendingPhysicsTransformPushes.IsEmpty())
+	{
+		return;
+	}
+
+	// No manager (the subsystem is deinitialized) means no node can be awaiting placement any more
+	const FExecutionManager* Manager = ExecutionSystem ? ExecutionSystem->TryGetManager() : nullptr;
+	if (Manager == nullptr)
+	{
+		PendingPhysicsTransformPushes.Reset();
+		return;
+	}
+
+	// A placed node is the graph's from now on; a stale connector has no node left to push for
+	PendingPhysicsTransformPushes.RemoveAllSwap([Manager](const FPendingPhysicsTransformPush& Pending)
+		{
+			return !Manager->IsAwaitingPlacement(Pending.Connector);
+		});
+}
+
+void UWorldExecutionSubsystem::RunPendingPhysicsTransformPushes()
+{
+	PrunePlacedPhysicsTransformPushes();
+	if (PendingPhysicsTransformPushes.IsEmpty())
+	{
+		return;
+	}
+
+	// Run from a copy: a push is free to add or remove entries
+	TArray<FPendingPhysicsTransformPush, TInlineAllocator<8>> Pushes(PendingPhysicsTransformPushes);
+	for (const FPendingPhysicsTransformPush& Pending : Pushes)
+	{
+		Pending.Push();
 	}
 }
 

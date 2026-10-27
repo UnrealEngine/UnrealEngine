@@ -1805,6 +1805,19 @@ bool FExecutionManager::NeedsUpdate(const FUpdateConnector& Connector, uint64 La
 	return SignalSerial != LastSignalSerial;
 }
 
+bool FExecutionManager::IsAwaitingPlacement(const FUpdateConnector& Connector) const
+{
+	// IsActive rejects a stale copy of a connector whose pool slot was recycled; a null check alone would read that slot as a fresh unplaced node
+	if (!Connector.IsActive() || Connector.UpdateNode->bPendingRemove)
+	{
+		return false;
+	}
+
+	// The same reading of "awaiting placement" as the deferred signal validation in Continue
+	const FUpdateNodeBase* UpdateNode = Connector.UpdateNode;
+	return UpdateNode->bPendingFinishRegister || !UpdateNode->SubGraph || UpdateNode->SubGraph->bStaging;
+}
+
 void FExecutionManager::ObjectUpdateNodeModified(FUObjectUpdateNode& Node)
 {
 	const uint64 OldHash = Node.Hash;

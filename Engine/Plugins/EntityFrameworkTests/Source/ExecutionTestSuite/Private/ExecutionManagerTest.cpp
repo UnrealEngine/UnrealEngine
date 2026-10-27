@@ -4324,6 +4324,61 @@ static int32 GetCVarInt(const TCHAR* Name)
 				ExecutionManager->Unregister(Continuation);
 			});
 
+			It("IsAwaitingPlacementUntilTheNextExecute", [this]()
+			{
+				// A node registered between two Executes, or from a running node, waits for the next Execute's drain.
+				// IsAwaitingPlacement is how a caller that cannot wait for that drain knows to act on its own meanwhile.
+				FScopedCVar<int32> IncrementalInsertsCVar(TEXT("EntityFrameWork.Execution.IncrementalNodeInserts"), 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the scope to turn incremental inserts on"), GetCVarInt(TEXT("EntityFrameWork.Execution.IncrementalNodeInserts")), 1);
+
+				EXECUTION_MANAGER_TEST_HARNESS
+				FUpdateDependencies Deps;
+
+				FUpdateConnector Disconnected;
+				ENTITY_TEST_FALSE(TEXT("A disconnected connector awaits nothing"), ExecutionManager->IsAwaitingPlacement(Disconnected));
+
+				FUpdateConnector Connector1 = ExecutionManager->RegisterFunction([](float DT) {}, Deps);
+				ENTITY_TEST_TRUE(TEXT("A node registered between Executes awaits placement"), ExecutionManager->IsAwaitingPlacement(Connector1));
+
+				ExecutionManager->Execute();
+				ENTITY_TEST_FALSE(TEXT("The Execute drain places the node"), ExecutionManager->IsAwaitingPlacement(Connector1));
+
+				// Registered from a running node: queued for the next drain, so unplaced for the rest of that Execute
+				FUpdateConnector Connector2;
+				bool bAwaitingInTheRegisteringFrame = false;
+				bool bAwaitingInTheNextFrame = true;
+				FUpdateConnector Registrar = ExecutionManager->RegisterFunction([ExecutionManager, &Connector2, &bAwaitingInTheRegisteringFrame, &bAwaitingInTheNextFrame](float DT)
+				{
+					if (!Connector2.IsConnected())
+					{
+						Connector2 = ExecutionManager->RegisterFunction([](float DT) {}, FUpdateDependencies());
+						bAwaitingInTheRegisteringFrame = ExecutionManager->IsAwaitingPlacement(Connector2);
+					}
+					else
+					{
+						bAwaitingInTheNextFrame = ExecutionManager->IsAwaitingPlacement(Connector2);
+					}
+				}, Deps);
+
+				ExecutionManager->Execute();
+				ENTITY_TEST_TRUE(TEXT("A node registered from a running node awaits placement for the rest of the frame"), bAwaitingInTheRegisteringFrame);
+				ENTITY_TEST_TRUE(TEXT("It still awaits placement once that Execute returns"), ExecutionManager->IsAwaitingPlacement(Connector2));
+
+				ExecutionManager->Execute();
+				ENTITY_TEST_FALSE(TEXT("The next Execute places it ahead of the registering node's run"), bAwaitingInTheNextFrame);
+
+				// A copy kept past the node's release points at a recycled pool slot: stale, so it awaits nothing either
+				FUpdateConnectorWeak StaleCopy(Connector2);
+				ExecutionManager->Unregister(Registrar);
+				ExecutionManager->Unregister(Connector2);
+				ENTITY_TEST_FALSE(TEXT("An unregistered connector awaits nothing"), ExecutionManager->IsAwaitingPlacement(Connector2));
+
+				ExecutionManager->Execute();
+				ENTITY_TEST_FALSE(TEXT("A stale copy of a released connector awaits nothing"), ExecutionManager->IsAwaitingPlacement(StaleCopy));
+
+				ExecutionManager->Unregister(Connector1);
+			});
+
 			It("EdgeToPendingNodeDuringWindowInsert", [this]()
 			{
 				// Registration wires edges from placed nodes to nodes whose structural insert is

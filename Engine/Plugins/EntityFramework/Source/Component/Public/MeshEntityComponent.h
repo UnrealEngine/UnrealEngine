@@ -132,10 +132,13 @@ namespace verse {
 		UE_API virtual UBodySetup* GetBodySetup();
 
 		/**
-		 * Pushes the finalized entity transform onto the physics body.
-		 * Registered in the world's PhysicsTransformUpdate stand-alone graph so physics queries can run it on demand.
+		 * The PhysicsTransformUpdate graph node: pushes the finalized entity transform onto the physics body.
+		 * Registered in the world's stand-alone PhysicsTransformUpdate graph so physics queries can run it on demand.
 		 */
 		UE_API void UpdatePhysicsTransform(float DeltaTime);
+
+		/** Writes the entity transform onto the physics body. The graph node above and the push a query runs while that node awaits placement both end here. */
+		void PushPhysicsTransform();
 
 		UE_API void Enable();
 		UE_API void Disable();

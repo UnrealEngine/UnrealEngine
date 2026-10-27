@@ -509,6 +509,16 @@ public:
 	UE_API bool NeedsUpdate(const FUpdateConnector& Connector, uint64 LastSignalSerial = 0, uint64* OutSignalSerial = nullptr) const;
 
 	/**
+	 * Whether the node still waits for an Execute to place it in its graph: registered between two Executes or
+	 * from a running node and not drained yet, or staged in a subgraph that is not materialized. Until then
+	 * neither Run nor Continue reaches it, so a caller that must act on the node this frame has to do so itself.
+	 * False for a disconnected connector, for a stale copy of a released one, and for a node pending removal.
+	 *
+	 * @param Connector The node whose placement state is queried.
+	 */
+	UE_API bool IsAwaitingPlacement(const FUpdateConnector& Connector) const;
+
+	/**
 	 * Returns the serial of the last signal event delivered to a node, 0 if it was never signaled
 	 * (or the connector is disconnected). The serial moves on every Signal() reaching the node,
 	 * directly or through propagation, including signals on an already-signaled node, and is

@@ -5,7 +5,9 @@
 #include "CompositeExecutionPhase.h"
 #include "Entity.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "Templates/Function.h"
 #include "TickEvents.h"
+#include "UpdateConnector.h"
 
 #include "ExecutionEngine.generated.h"
 
@@ -137,12 +139,32 @@ public:
 	 * Runs any pending transform propagation and physics-body transform pushes immediately,
 	 * so a physics query issued between a gameplay move and the end of the PrePhysics tick sees the moved bodies.
 	 * Signal-gated: a no-op when nothing changed since the last run.
-	 * Runs the graphs without delivering the frame's deferred signals, so a node registered this frame keeps its signal for the next Execute.
+	 * Runs the graphs without delivering the frame's deferred signals, so a node registered this frame keeps its signal for the next Execute;
+	 * the pushes handed over through AddPendingPhysicsTransformPush stand in for those nodes until they are placed.
 	 * Transactional: inside a Verse transaction (server AutoRTFM builds) the flush runs closed, so a failing
 	 * context rolls its pushes back together with the moves that caused them.
 	 * SceneGraph.FlushPhysicsTransformsOnQuery=0 makes it a no-op, restoring the pre-flush query behavior.
 	 */
 	static UE_API void FlushPhysicsTransforms(const UWorld* World);
+
+	/**
+	 * Hands FlushPhysicsTransforms a push to run for as long as Connector's node awaits placement.
+	 * A push writes one mesh's transform onto its physics body; the flush is the on-demand run, triggered by a query,
+	 * that pushes every mesh moved this frame: through the graphs for placed nodes, through these pushes for the rest.
+	 * A mesh added mid-frame registers its push node for the next Execute's drain, and a flush before that cannot
+	 * reach the node through the PhysicsTransformUpdate graph: the push covers that gap, so a query sees a mesh
+	 * added and moved in the same frame at its moved pose. Dropped once the node is placed, or by
+	 * RemovePendingPhysicsTransformPush; a second hand-over for the same connector replaces the first.
+	 * A no-op when World has no execution subsystem, or its subsystem is deinitialized.
+	 *
+	 * @param World The world whose flushes run the push
+	 * @param Connector The push node, registered in the PhysicsTransformUpdate graph
+	 * @param Push The push to run; bind it weakly, it may outlive its owner until removed
+	 */
+	static UE_API void AddPendingPhysicsTransformPush(const UWorld* World, const FUpdateConnector& Connector, TFunction<void()>&& Push);
+
+	/** Drops the push handed over for Connector, if it is still pending; call it before unregistering the node. */
+	static UE_API void RemovePendingPhysicsTransformPush(const UWorld* World, const FUpdateConnector& Connector);
 
 protected:
 
@@ -182,6 +204,23 @@ protected:
 	 * Released before the TransformComputation link it is ordered after, the phase, and the window it anchors to.
 	 */
 	FUpdateConnector PhysicsTransformUpdateLink;
+	/** A push standing in for a PhysicsTransformUpdate node until that node is placed; see AddPendingPhysicsTransformPush. */
+	struct FPendingPhysicsTransformPush
+	{
+		/** The push node's handle, weak so the entry may outlive the node without tripping the connected-at-destruction ensure. */
+		FUpdateConnectorWeak Connector;
+		TFunction<void()> Push;
+	};
+	/**
+	 * Pruned of placed nodes on every flush and at the end of every frame, so it holds at most the meshes added since
+	 * the last Execute, whether or not a query ran and whether or not the on-query flush is enabled.
+	 */
+	TArray<FPendingPhysicsTransformPush> PendingPhysicsTransformPushes;
+
+	/** Drops the pending pushes whose node the graph has taken over, or whose connector went stale; clears everything once the subsystem has no manager. */
+	void PrunePlacedPhysicsTransformPushes();
+	/** Prunes, then runs the pushes whose node still awaits placement. */
+	void RunPendingPhysicsTransformPushes();
 	FWorldExecutionPhase StartPhysics;
 	FWorldExecutionPhase DuringPhysics;
 	FWorldExecutionPhase EndPhysics;

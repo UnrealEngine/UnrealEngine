@@ -242,6 +242,15 @@ namespace verse {
 		FUpdateDependencies Deps;
 		Deps.SignaledBy.Add(TransformComponent->GetTransformChangedConnector());
 		UpdatePhysicsTransformConnector = UWorldExecutionSubsystem::GetPhysicsTransformUpdateOrGlobal(GetWorld()).RegisterObject(this, &mesh_component::UpdatePhysicsTransform, Deps);
+		// The node is placed only at the next Execute: until then a query's flush cannot reach it, so the flush runs the push itself
+		UWorldExecutionSubsystem::AddPendingPhysicsTransformPush(GetWorld(), UpdatePhysicsTransformConnector,
+			[WeakThis = MakeWeakObjectPtr(this)]()
+			{
+				if (mesh_component* This = WeakThis.Get())
+				{
+					This->PushPhysicsTransform();
+				}
+			});
 
 		if (Impl)
 		{
@@ -268,6 +277,7 @@ namespace verse {
 	{
 		if (UpdatePhysicsTransformConnector.IsConnected())
 		{
+			UWorldExecutionSubsystem::RemovePendingPhysicsTransformPush(GetWorld(), UpdatePhysicsTransformConnector);
 			FExecutionManager::Get().Unregister(UpdatePhysicsTransformConnector);
 		}
 
@@ -618,6 +628,11 @@ namespace verse {
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(mesh_component::UpdatePhysicsTransform);
 
+		PushPhysicsTransform();
+	}
+
+	void mesh_component::PushPhysicsTransform()
+	{
 		if (IsValid(RigidBodyImpl))
 		{
 			RigidBodyImpl->SetTransform(GetTransform());
