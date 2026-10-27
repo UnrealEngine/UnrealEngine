@@ -517,6 +517,7 @@ namespace CSVStats
 			{
 				metaData = new CsvMetadata(sourceCsvStats.metaData);
 			}
+			CroppedFrameOffset = sourceCsvStats.CroppedFrameOffset;
 		}
 		public StatSamples GetStat(string name)
 		{
@@ -1082,6 +1083,7 @@ namespace CSVStats
 			ComputeAveragesAndTotal();
 
 			Events = newEvents;
+			CroppedFrameOffset += Math.Max(minFrame, 0);
 		}
 
 		static string[] ReadLinesFromFile(string filename)
@@ -2683,6 +2685,8 @@ namespace CSVStats
         public Dictionary<string, StatSamples> Stats;
         public List<CsvEvent> Events;
         public CsvMetadata metaData;
+        // Number of frames CropStats removed from the start, i.e. the original CSV frame of sample 0
+        public int CroppedFrameOffset = 0;
     };
 
 

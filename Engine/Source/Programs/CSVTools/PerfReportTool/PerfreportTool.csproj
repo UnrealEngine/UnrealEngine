@@ -31,4 +31,8 @@
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </None>
   </ItemGroup>
+  <ItemGroup>
+    <!-- Written into reports by the map summary (MapOverlaySummary) -->
+    <EmbeddedResource Include="Summaries\MapOverlayScrubber.js" LogicalName="PerfReportTool.MapOverlayScrubber.js" />
+  </ItemGroup>
 </Project>

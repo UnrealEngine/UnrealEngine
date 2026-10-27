@@ -10,6 +10,7 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.Versioning;
+using System.Text.Json;
 using System.Xml.Linq;
 
 namespace PerfSummaries
@@ -126,6 +127,7 @@ namespace PerfSummaries
 			framesPerLineSegment = element.GetSafeAttribute<int>(vars, "framesPerLineSegment", 5);
 			lineSplitDistanceThreshold = element.GetSafeAttribute<float>(vars, "lineSplitDistanceThreshold", float.MaxValue);
 			createCroppedImage = element.GetSafeAttribute<bool>(vars, "createCroppedImage", false);
+			bScrubber = element.GetSafeAttribute<bool>(vars, "scrubber", false);
 
 			foreach (XElement overlayEl in element.Elements("overlay"))
 			{
@@ -309,10 +311,18 @@ namespace PerfSummaries
 					CopyAndResizeImage(sourceImagePath, outputMapFilename, (int)imageWidth, (int)imageHeight);
 				}
 
-				htmlSection = new HtmlSection(title, bStartCollapsed, MakeSectionId(title));
+				string sectionId = MakeSectionId(title);
+				htmlSection = new HtmlSection(title, bStartCollapsed, sectionId);
 				Rectangle imageRegion = new Rectangle(0, 0, (int)imageWidth, (int)imageHeight);
 
-				GenerateImageSection(csvStats, htmlSection, imageRegion, destImageFilename);
+				// Ids and regions of the generated map images, so the scrubber can drive a marker on each
+				List<(string Id, Rectangle Region)> mapSvgs = new List<(string Id, Rectangle Region)>();
+				string mapSvgId = bScrubber ? sectionId + "_map0" : null;
+				GenerateImageSection(csvStats, htmlSection, imageRegion, destImageFilename, mapSvgId);
+				if (bScrubber)
+				{
+					mapSvgs.Add((mapSvgId, imageRegion));
+				}
 
 				if (createCroppedImage)
 				{
@@ -353,8 +363,27 @@ namespace PerfSummaries
 
 						if (bHasCroppedImage)
 						{
-							GenerateImageSection(csvStats, htmlSection, subRegion, croppedImageName);
+							string croppedSvgId = bScrubber ? sectionId + "_map1" : null;
+							GenerateImageSection(csvStats, htmlSection, subRegion, croppedImageName, croppedSvgId);
+							if (bScrubber)
+							{
+								mapSvgs.Add((croppedSvgId, subRegion));
+							}
 						}
+					}
+				}
+
+				if (bScrubber)
+				{
+					// The scrubber is optional, so a problem with it must never stop the report being written.
+					// It uses the unstripped stats so its frame numbers line up with the graphs, which aren't stripped.
+					try
+					{
+						WriteScrubber(csvStatsUnstripped, htmlSection, sectionId + "_scrubber", mapSvgs);
+					}
+					catch (Exception e)
+					{
+						Console.WriteLine("[Warning] Map scrubber omitted: " + e.Message);
 					}
 				}
 			}
@@ -366,57 +395,72 @@ namespace PerfSummaries
 			return htmlSection;
 		}
 
-		private void GenerateImageSection(CsvStats csvStats, HtmlSection htmlSection, Rectangle imageRegion, string imageName)
+		// If start events are specified, the overlay starts at the first frame one occurs on (which may be frame 0)
+		private static int GetOverlayStartFrame(MapOverlay overlay, CsvStats csvStats)
+		{
+			foreach (CsvEvent ev in csvStats.Events)
+			{
+				foreach (MapOverlayEvent startEv in overlay.startEvents)
+				{
+					if (CsvStats.DoesSearchStringMatch(ev.Name, startEv.name))
+					{
+						return ev.Frame;
+					}
+				}
+			}
+			return 0;
+		}
+
+		// The overlay's events from its start frame on, in configured event order, as (CSV event, map event) pairs
+		private static List<KeyValuePair<CsvEvent, MapOverlayEvent>> GetOverlayEvents(MapOverlay overlay, CsvStats csvStats, int startFrame)
+		{
+			List<KeyValuePair<CsvEvent, MapOverlayEvent>> overlayEvents = new List<KeyValuePair<CsvEvent, MapOverlayEvent>>();
+			foreach (MapOverlayEvent mapEvent in overlay.events)
+			{
+				foreach (CsvEvent ev in csvStats.GetEventsMatchingString(mapEvent.name))
+				{
+					if (ev.Frame >= startFrame)
+					{
+						overlayEvents.Add(new KeyValuePair<CsvEvent, MapOverlayEvent>(ev, mapEvent));
+					}
+				}
+			}
+			return overlayEvents;
+		}
+
+		private static string GetEventLabel(CsvEvent ev, MapOverlayEvent mapEvent)
+		{
+			return mapEvent.shortName != null ? mapEvent.shortName : ev.Name;
+		}
+
+		// Overlays without both position stats aren't drawn
+		private static bool TryGetPositionStats(MapOverlay overlay, CsvStats csvStats, out StatSamples xStat, out StatSamples yStat)
+		{
+			xStat = csvStats.GetStat(overlay.positionStatNames[0]);
+			yStat = csvStats.GetStat(overlay.positionStatNames[1]);
+			return xStat != null && yStat != null;
+		}
+
+		private void GenerateImageSection(CsvStats csvStats, HtmlSection htmlSection, Rectangle imageRegion, string imageName, string svgId)
 		{
 			// Check if the file exists in the output directory
-			htmlSection.WriteLine("<svg version='1.1' xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='" + imageWidth + "' height='" + imageHeight + "'>");
+			string idAttribute = svgId != null ? " id='" + svgId + "'" : "";
+			htmlSection.WriteLine("<svg" + idAttribute + " version='1.1' xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='" + imageWidth + "' height='" + imageHeight + "'>");
 			htmlSection.WriteLine("<image href='" + imageName + "' width='" + imageWidth + "' height='" + imageHeight + "' />");
 
 			// Draw the overlays
 			foreach (MapOverlay overlay in overlays)
 			{
-				StatSamples xStat = csvStats.GetStat(overlay.positionStatNames[0]);
-				StatSamples yStat = csvStats.GetStat(overlay.positionStatNames[1]);
-
-				if (xStat == null || yStat == null)
+				if (!TryGetPositionStats(overlay, csvStats, out StatSamples xStat, out StatSamples yStat))
 				{
 					continue;
 				}
 
-				// If a startevent is specified, update the start frame
-				int startFrame = 0;
-				if (overlay.startEvents.Count != 0)
-				{
-					foreach (CsvEvent ev in csvStats.Events)
-					{
-						foreach (MapOverlayEvent startEv in overlay.startEvents)
-						{
-							if (CsvStats.DoesSearchStringMatch(ev.Name, startEv.name))
-							{
-								startFrame = ev.Frame;
-								break;
-							}
-						}
-
-						if (startFrame != 0)
-						{
-							break;
-						}
-					}
-				}
+				int startFrame = GetOverlayStartFrame(overlay, csvStats);
+				List<KeyValuePair<CsvEvent, MapOverlayEvent>> overlayEvents = GetOverlayEvents(overlay, csvStats, startFrame);
 
 				// Make a mapping from frame to map indices
-				List<KeyValuePair<int, MapOverlayEvent>> frameEvents = new List<KeyValuePair<int, MapOverlayEvent>>();
-				foreach (MapOverlayEvent mapEvent in overlay.events)
-				{
-					foreach (CsvEvent ev in csvStats.Events)
-					{
-						if (ev.Frame >= startFrame && CsvStats.DoesSearchStringMatch(ev.Name, mapEvent.name))
-						{
-							frameEvents.Add(new KeyValuePair<int, MapOverlayEvent>(ev.Frame, mapEvent));
-						}
-					}
-				}
+				List<KeyValuePair<int, MapOverlayEvent>> frameEvents = overlayEvents.Select(pair => new KeyValuePair<int, MapOverlayEvent>(pair.Key.Frame, pair.Value)).ToList();
 				frameEvents.Sort((pair0, pair1) => pair0.Key.CompareTo(pair1.Key));
 				int eventIndex = 0;
 
@@ -482,26 +526,225 @@ namespace PerfSummaries
 				// Plot the events 
 				float circleRadius = 3;
 				string eventColourString = "#ffffff";
-				foreach (MapOverlayEvent mapEvent in overlay.events)
+				foreach (KeyValuePair<CsvEvent, MapOverlayEvent> pair in overlayEvents)
 				{
-					foreach (CsvEvent ev in csvStats.Events)
+					CsvEvent ev = pair.Key;
+					string eventText = GetEventLabel(ev, pair.Value);
+					float x = xStat.samples[ev.Frame];
+					float y = yStat.samples[ev.Frame];
+					SVGPosition svgPos = toSVGLocation(x, y, imageRegion);
+					htmlSection.Write("<circle cx='" + svgPos.X + "' cy='" + svgPos.Y + "' r='" + circleRadius + "' fill='" + eventColourString + "' fill-opacity='1.0'/>");
+					htmlSection.WriteLine("<text x='" + (svgPos.X + 5) + "' y='" + svgPos.Y + "' text-anchor='left' style='font-family: Verdana;fill: #ffffff; font-size: " + 9 + "px;'>" + eventText + "</text>");
+				}
+			}
+
+			// Scrubber position markers, drawn last so they sit on top of every overlay. Positioned by the scrubber script.
+			if (svgId != null)
+			{
+				for (int overlayIndex = 0; overlayIndex < overlays.Count; overlayIndex++)
+				{
+					MapOverlay overlay = overlays[overlayIndex];
+					if (!TryGetPositionStats(overlay, csvStats, out _, out _))
 					{
-						if (ev.Frame >= startFrame && CsvStats.DoesSearchStringMatch(ev.Name, mapEvent.name))
-						{
-							string eventText = mapEvent.shortName != null ? mapEvent.shortName : ev.Name;
-							float x = xStat.samples[ev.Frame];
-							float y = yStat.samples[ev.Frame];
-							SVGPosition svgPos = toSVGLocation(x, y, imageRegion);
-							htmlSection.Write("<circle cx='" + svgPos.X + "' cy='" + svgPos.Y + "' r='" + circleRadius + "' fill='" + eventColourString + "' fill-opacity='1.0'/>");
-							htmlSection.WriteLine("<text x='" + (svgPos.X + 5) + "' y='" + svgPos.Y + "' text-anchor='left' style='font-family: Verdana;fill: #ffffff; font-size: " + 9 + "px;'>" + eventText + "</text>");
-						}
+						continue;
 					}
+					htmlSection.WriteLine("<g id='" + svgId + "_marker" + overlayIndex + "' visibility='hidden' pointer-events='none'>" +
+						"<circle r='8' fill='none' stroke='" + overlay.lineColor + "' stroke-width='2.5'/>" +
+						"<circle r='4' fill='#ffffff' stroke='#000000' stroke-width='1.5'/></g>");
 				}
 			}
 
 			//htmlSection.WriteLine("<text x='50%' y='" + (imageHeight * 0.05) + "' text-anchor='middle' style='font-family: Verdana;fill: #FFFFFF; stroke: #C0C0C0;  font-size: " + 20 + "px;'>" + title + "</text>");
 			htmlSection.WriteLine("</svg>");
 		}
+
+		// Per-frame values change little between frames, so the scrubber data stores each value as the difference from
+		// the previous one, which keeps the numbers short. The scrubber script decodes them with a running sum.
+		private static long[] DeltaEncode(long[] values)
+		{
+			long[] deltas = new long[values.Length];
+			long previous = 0;
+			for (int i = 0; i < values.Length; i++)
+			{
+				deltas[i] = values[i] - previous;
+				previous = values[i];
+			}
+			return deltas;
+		}
+
+		// Positions far outside any map are treated as bad samples
+		const float MaxPositionMagnitude = 1.0e9f;
+
+		// The samples, with non-finite or out of range ones replaced by the previous good value. JSON can't carry
+		// non-finite values, and huge ones would overflow the delta encoding and shift every later position.
+		private static float[] CleanSamples(StatSamples stat)
+		{
+			float[] values = new float[stat.samples.Count];
+			float previous = 0.0f;
+			for (int i = 0; i < values.Length; i++)
+			{
+				float value = stat.samples[i];
+				if (float.IsFinite(value) && Math.Abs(value) <= MaxPositionMagnitude)
+				{
+					previous = value;
+				}
+				values[i] = previous;
+			}
+			return values;
+		}
+
+		private static long[] RoundSamples(float[] values)
+		{
+			return values.Select(value => (long)Math.Round(value)).ToArray();
+		}
+
+		// Writes a timeline scrubber that moves a marker along the player path on each map image, and with Sync graphs on
+		// drives every interactive graph in the report to the same CSV frame (CsvToSvg's frame sync)
+		private void WriteScrubber(CsvStats csvStats, HtmlSection htmlSection, string scrubberId, List<(string Id, Rectangle Region)> mapSvgs)
+		{
+			int frameCount = 0;
+			List<object> overlayData = new List<object>();
+			List<(float[] X, float[] Y)> overlayPositions = new List<(float[] X, float[] Y)>();
+			List<KeyValuePair<int, string>> frameEvents = new List<KeyValuePair<int, string>>();
+			for (int overlayIndex = 0; overlayIndex < overlays.Count; overlayIndex++)
+			{
+				MapOverlay overlay = overlays[overlayIndex];
+				if (!TryGetPositionStats(overlay, csvStats, out StatSamples xStat, out StatSamples yStat))
+				{
+					continue;
+				}
+				StatSamples zStat = overlay.positionStatNames[2] != null ? csvStats.GetStat(overlay.positionStatNames[2]) : null;
+
+				int startFrame = GetOverlayStartFrame(overlay, csvStats);
+				frameCount = Math.Max(frameCount, Math.Min(xStat.samples.Count, yStat.samples.Count));
+				float[] x = CleanSamples(xStat), y = CleanSamples(yStat);
+				overlayPositions.Add((x, y));
+				// World positions, for the readout
+				overlayData.Add(new
+				{
+					index = overlayIndex,
+					startFrame = startFrame,
+					statNames = overlay.positionStatNames.Take(zStat != null ? 3 : 2),
+					x = DeltaEncode(RoundSamples(x)),
+					y = DeltaEncode(RoundSamples(y)),
+					z = zStat != null ? DeltaEncode(RoundSamples(CleanSamples(zStat))) : null
+				});
+
+				// The same events that are plotted on the map
+				foreach (KeyValuePair<CsvEvent, MapOverlayEvent> pair in GetOverlayEvents(overlay, csvStats, startFrame))
+				{
+					frameEvents.Add(new KeyValuePair<int, string>(pair.Key.Frame, GetEventLabel(pair.Key, pair.Value)));
+				}
+			}
+
+			if (overlayData.Count == 0 || frameCount == 0)
+			{
+				return;
+			}
+
+			// Elapsed time per frame, for real-time playback. A bad frame time (non-finite, zero or negative) counts as the
+			// previous good one, so the clock never stalls; with no good frame times at all, playback uses a fixed rate.
+			long[] timeMs = null;
+			StatSamples frameTimeStat = csvStats.GetStat("frametime");
+			Predicate<float> isGoodFrameTime = frameTime => float.IsFinite(frameTime) && frameTime > 0.0f;
+			int firstGoodFrame = frameTimeStat != null && frameTimeStat.samples.Count >= frameCount ? frameTimeStat.samples.FindIndex(0, frameCount, isGoodFrameTime) : -1;
+			if (firstGoodFrame >= 0)
+			{
+				timeMs = new long[frameCount];
+				double elapsedMs = 0.0;
+				float frameTime = frameTimeStat.samples[firstGoodFrame];
+				for (int i = 0; i < frameCount; i++)
+				{
+					timeMs[i] = (long)Math.Round(elapsedMs);
+					if (isGoodFrameTime(frameTimeStat.samples[i]))
+					{
+						frameTime = frameTimeStat.samples[i];
+					}
+					elapsedMs += frameTime;
+				}
+			}
+
+			// Each overlay's position per frame on each map image, from the toSVGLocation that draws the path, so the marker
+			// sits on it. Consecutive frames are mostly the same pixel, so the deltas are small.
+			var svgData = mapSvgs.Select(svg => new
+			{
+				id = svg.Id,
+				positions = overlayPositions.Select(overlay =>
+				{
+					long[] svgX = new long[overlay.X.Length], svgY = new long[overlay.X.Length];
+					for (int i = 0; i < overlay.X.Length; i++)
+					{
+						SVGPosition position = toSVGLocation(overlay.X[i], overlay.Y[i], svg.Region);
+						svgX[i] = position.X;
+						svgY[i] = position.Y;
+					}
+					return new { x = DeltaEncode(svgX), y = DeltaEncode(svgY) };
+				}).ToList()
+			}).ToList();
+
+			var scrubberData = new
+			{
+				id = scrubberId,
+				frameCount = frameCount,
+				// Original CSV frame of sample 0, if the stats were cropped (-minx/-beginEvent); graphs use original frames
+				frameOffset = csvStats.CroppedFrameOffset,
+				timeMs = timeMs != null ? DeltaEncode(timeMs) : null,
+				clickRadius = imageWidth * 0.05f,
+				svgs = svgData,
+				overlays = overlayData,
+				events = frameEvents.Distinct().OrderBy(ev => ev.Key).Select(ev => new { frame = ev.Key, name = ev.Value })
+			};
+
+			// The default encoder escapes '<', '>' and '&', so event names can't close the script element
+			string scrubberJson = JsonSerializer.Serialize(scrubberData);
+
+			htmlSection.WriteLine("<style type='text/css'>");
+			// Translucent greys and an inherited text colour, so the panel reads on both the plain report and PRS's dark theme
+			htmlSection.WriteLine("  .mapScrubber { box-sizing: border-box; margin: 6px 0px 12px 0px; padding: 8px 10px; color: inherit; background-color: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.45); font-family: 'Verdana', Times, serif; font-size: 12px }");
+			htmlSection.WriteLine("  .mapScrubberRow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px }");
+			htmlSection.WriteLine("  .mapScrubberRow input[type=range] { flex: 1; min-width: 150px }");
+			htmlSection.WriteLine("  .mapScrubberRow input[type=number] { width: 70px }");
+			htmlSection.WriteLine("  .mapScrubberReadout { font-variant-numeric: tabular-nums; overflow-wrap: anywhere }");
+			htmlSection.WriteLine("  .mapScrubberHelp { color: #808080; font-size: 10px; margin-top: 4px }");
+			htmlSection.WriteLine("</style>");
+
+			// Hidden until the script runs, so it doesn't show as dead controls where scripts are disabled (e.g. emails)
+			htmlSection.WriteLine("<div id='" + scrubberId + "' class='mapScrubber' style='display:none; width:" + imageWidth + "px'>");
+			htmlSection.WriteLine("  <div class='mapScrubberRow'>");
+			htmlSection.WriteLine("    <button type='button' data-role='play'>&#9654; Play</button>");
+			htmlSection.WriteLine("    <select data-role='speed' title='Playback speed' autocomplete='off'><option value='0.5'>0.5x</option><option value='1' selected>1x</option><option value='2'>2x</option><option value='4'>4x</option><option value='8'>8x</option></select>");
+			htmlSection.WriteLine("    <input type='range' data-role='slider' min='0' max='" + (frameCount - 1) + "' value='0' step='1' title='CSV frame' autocomplete='off'>");
+			htmlSection.WriteLine("  </div>");
+			htmlSection.WriteLine("  <div class='mapScrubberRow'>");
+			int firstCsvFrame = csvStats.CroppedFrameOffset;
+			htmlSection.WriteLine("    <label>CSV frame <input type='number' data-role='frame' min='" + firstCsvFrame + "' max='" + (firstCsvFrame + frameCount - 1) + "' value='" + firstCsvFrame + "' autocomplete='off'></label>");
+			htmlSection.WriteLine("    <select data-role='events' autocomplete='off'><option value=''>Jump to event...</option></select>");
+			htmlSection.WriteLine("    <label title='Show every graph in this report at the scrubbed CSV frame, and scrub by dragging in a graph'><input type='checkbox' data-role='sync' autocomplete='off'> Sync graphs</label>");
+			htmlSection.WriteLine("  </div>");
+			htmlSection.WriteLine("  <div class='mapScrubberReadout' data-role='readout'></div>");
+			htmlSection.WriteLine("  <div class='mapScrubberHelp'>Drag the timeline, enter a CSV frame or click near the path to move the marker. " +
+				"With Sync graphs on, every graph shows its line and values at the same frame instead of following the mouse; press or drag in a graph to move the marker.</div>");
+			htmlSection.WriteLine("</div>");
+			htmlSection.WriteLine("<script>");
+			htmlSection.WriteLine(ScrubberScript.Value + "(" + scrubberJson + ");");
+			htmlSection.WriteLine("</script>");
+		}
+
+		// The scrubber's script, embedded from MapOverlayScrubber.js
+		static readonly Lazy<string> ScrubberScript = new Lazy<string>(() =>
+		{
+			using (Stream stream = typeof(MapOverlaySummary).Assembly.GetManifestResourceStream("PerfReportTool.MapOverlayScrubber.js"))
+			{
+				if (stream == null)
+				{
+					throw new Exception("MapOverlayScrubber.js is not embedded in the PerfReportTool assembly");
+				}
+				using (StreamReader reader = new StreamReader(stream))
+				{
+					return reader.ReadToEnd().TrimEnd();
+				}
+			}
+		});
 
 		public override void PostInit(ReportTypeInfo reportTypeInfo, CsvStats csvStats)
 		{
@@ -526,6 +769,7 @@ namespace PerfSummaries
 		float lineSplitDistanceThreshold;
 		int framesPerLineSegment;
 		bool createCroppedImage = false;
+		bool bScrubber = false;
 
 		List<MapOverlay> overlays = new List<MapOverlay>();
 		MapEventDimensions eventDimensions = new MapEventDimensions();

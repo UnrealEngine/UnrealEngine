@@ -15,7 +15,7 @@ namespace CSVTools
 
 	public class CsvToSvgLibVersion
 	{
-		private static string VersionString = "3.71";
+		private static string VersionString = "3.72";
 
 		public static string Get() { return VersionString; }
 	};
@@ -1335,6 +1335,10 @@ namespace CSVTools
 			if (interactive)
 			{
 				svg.Write(" onmousemove='OnGraphAreaClicked<UNIQUE>(evt)'");
+				// Scrubbing while the page syncs the graphs to a frame. Cancelling touchstart then stops touch drags being
+				// taken over for scrolling the wide graphs.
+				svg.Write(" id='graphHoverArea<UNIQUE>' onpointerdown='OnGraphAreaPointer<UNIQUE>(evt)' onpointermove='OnGraphAreaPointer<UNIQUE>(evt)'");
+				svg.Write(" ontouchstart='if (syncFrame<UNIQUE> !== null) evt.preventDefault()'");
 				//svg.Write(" onmousewheel='OnGraphAreaWheeled<UNIQUE>(evt)'");
 			}
 			svg.Write("/>");
@@ -2476,12 +2480,23 @@ namespace CSVTools
 
 			svg.WriteLine("function OnGraphAreaClicked<UNIQUE>(evt)");
 			svg.WriteLine("{");
-			svg.WriteLine("  graphX = GetGraphX<UNIQUE>(evt.offsetX); ");
+			// While the page syncs the graphs to a frame, the mouse doesn't move the line
+			svg.WriteLine("  if (syncFrame<UNIQUE> !== null) return;");
+			// Snap to an interesting frame (the max value under the pixel)
+			svg.WriteLine("  ShowGraphFrame<UNIQUE>( FindInterestingFrame<UNIQUE>( GetFrameAt<UNIQUE>(evt), " + onePixelFrameCount + " ) );");
+			svg.WriteLine("}");
+
+			// The frame under the pointer
+			svg.WriteLine("function GetFrameAt<UNIQUE>(evt)");
+			svg.WriteLine("{");
+			svg.WriteLine("  return Math.round( GetGraphX<UNIQUE>(evt.offsetX) + 0.5 );");
+			svg.WriteLine("}");
+
+			// Shows the line and the values at a frame, or the legend if the frame is outside the graph
+			svg.WriteLine("function ShowGraphFrame<UNIQUE>(frameNum)");
+			svg.WriteLine("{");
 			svg.WriteLine("  var interactivePanel = document.getElementById('interactivePanel<UNIQUE>');");
 			svg.WriteLine("  var legendPanel = document.getElementById('LegendPanel<UNIQUE>');");
-			// Snap to an interesting frame (the max value under the pixel)
-
-			svg.WriteLine("  var frameNum = FindInterestingFrame<UNIQUE>( Math.round(graphX+0.5), " + onePixelFrameCount + " );");
 			svg.WriteLine("  if (frameNum >= " + range.MinX + " && frameNum < " + range.MaxX + ")");
 			svg.WriteLine("  {");
 			svg.WriteLine("    var xOffset = 0;");
@@ -2632,6 +2647,73 @@ namespace CSVTools
 			svg.WriteLine("    interactivePanel.setAttribute('visibility','hidden')");
 			svg.WriteLine("    legendPanel.setAttribute('visibility','visible')");
 			svg.WriteLine("  }");
+			svg.WriteLine("}");
+
+			// Frame sync, so another script in the page (e.g. the PerfReportTool map scrubber) can drive every graph's line:
+			//   window.csvGraphSyncFrame        the CSV frame the graphs are synced to, or null. Read by graphs as they load.
+			//   'csvgraphsync' document event   detail.frame: show the line at this frame, or null to go back to hovering
+			//   'csvgraphscrub' document event  sent by a graph with detail.frame when it's pressed or dragged while synced
+			// While synced, hovering doesn't move the line; pressing anywhere in the graph and dragging scrubs instead.
+			svg.WriteLine("var syncFrame<UNIQUE> = null;");
+			svg.WriteLine("var syncShownFrame<UNIQUE> = null;");
+			svg.WriteLine("var graphOnScreen<UNIQUE> = true;");
+			// Pages can have dozens of graphs, and redrawing them all on every scrub step is slow, so only graphs on (or near)
+			// the screen follow the sync as it changes; the others catch up when they're scrolled to.
+			svg.WriteLine("function ShowSyncFrame<UNIQUE>()");
+			svg.WriteLine("{");
+			svg.WriteLine("  if (syncShownFrame<UNIQUE> === syncFrame<UNIQUE>) return;");
+			svg.WriteLine("  syncShownFrame<UNIQUE> = syncFrame<UNIQUE>;");
+			// No frame is outside the graph, which shows the legend
+			svg.WriteLine("  ShowGraphFrame<UNIQUE>(syncFrame<UNIQUE> === null ? NaN : syncFrame<UNIQUE>);");
+			svg.WriteLine("}");
+			svg.WriteLine("function SetSyncFrame<UNIQUE>(frame)");
+			svg.WriteLine("{");
+			// The cursor only changes when syncing starts or stops, not on every frame
+			svg.WriteLine("  var hoverArea = document.getElementById('graphHoverArea<UNIQUE>');");
+			svg.WriteLine("  if (hoverArea && (frame === null) !== (syncFrame<UNIQUE> === null)) hoverArea.style.cursor = frame === null ? '' : 'ew-resize';");
+			svg.WriteLine("  syncFrame<UNIQUE> = frame;");
+			svg.WriteLine("  if (graphOnScreen<UNIQUE>) ShowSyncFrame<UNIQUE>();");
+			svg.WriteLine("}");
+			svg.WriteLine("document.addEventListener('csvgraphsync', function (evt) { SetSyncFrame<UNIQUE>(evt.detail.frame); });");
+			// Once the rest of the graph exists: track whether it's on screen, and join in at the current frame if it was
+			// fetched after the page set one. The hover rect is written after this script, so in a page that's still being
+			// parsed wait for the parse to finish; a fetched graph is inserted whole.
+			svg.WriteLine("function InitGraphSync<UNIQUE>()");
+			svg.WriteLine("{");
+			svg.WriteLine("  var hoverArea = document.getElementById('graphHoverArea<UNIQUE>');");
+			svg.WriteLine("  if (window.IntersectionObserver && hoverArea)");
+			svg.WriteLine("  {");
+			svg.WriteLine("    new IntersectionObserver(function (entries)");
+			svg.WriteLine("    {");
+			svg.WriteLine("      graphOnScreen<UNIQUE> = entries[entries.length - 1].isIntersecting;");
+			svg.WriteLine("      if (graphOnScreen<UNIQUE>) ShowSyncFrame<UNIQUE>();");
+			svg.WriteLine("    }, { rootMargin: '200px' }).observe(hoverArea);");
+			svg.WriteLine("  }");
+			svg.WriteLine("  if (window.csvGraphSyncFrame != null) SetSyncFrame<UNIQUE>(window.csvGraphSyncFrame);");
+			svg.WriteLine("}");
+			svg.WriteLine("if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', InitGraphSync<UNIQUE>);");
+			svg.WriteLine("else setTimeout(InitGraphSync<UNIQUE>, 0);");
+			svg.WriteLine("function OnGraphAreaPointer<UNIQUE>(evt)");
+			svg.WriteLine("{");
+			svg.WriteLine("  if (syncFrame<UNIQUE> === null) return;");
+			svg.WriteLine("  if (evt.type === 'pointerdown')");
+			svg.WriteLine("  {");
+			svg.WriteLine("    if (evt.button !== 0) return;");
+			// Keep receiving moves while pressed, even outside the graph; released when the press ends. Throws if the pointer
+			// is no longer active, which leaves just the press.
+			svg.WriteLine("    try { evt.target.setPointerCapture(evt.pointerId); } catch (e) {}");
+			svg.WriteLine("    evt.preventDefault();");
+			svg.WriteLine("  }");
+			svg.WriteLine("  else if (!evt.target.hasPointerCapture(evt.pointerId)) return;");
+			// The frame under the pointer, picked as hovering does but without the snap, and kept inside the graph.
+			// A graph with no frames (no data) has nothing to scrub to.
+			int firstFrame = (int)Math.Ceiling(range.MinX);
+			int lastFrame = (int)Math.Ceiling(range.MaxX) - 1;
+			if (lastFrame >= firstFrame)
+			{
+				svg.WriteLine("  var frame = Math.min( Math.max( GetFrameAt<UNIQUE>(evt), " + firstFrame + " ), " + lastFrame + " );");
+				svg.WriteLine("  document.dispatchEvent(new CustomEvent('csvgraphscrub', { detail: { frame: frame } }));");
+			}
 			svg.WriteLine("}");
 			svg.WriteLine("]]> </script>");
 
