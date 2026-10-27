@@ -44,10 +44,10 @@ void FBlueprintProcessor::PrepareAssetForSlowPathRender(UObject* Asset) const
 {
 	// FAssetCompilingManager does not drive Blueprint compilation; without this an uncompiled BP
 	// renders as a generic placeholder when we ask the thumbnail tool to draw it.
-	if (UBlueprint* Blueprint = Cast<UBlueprint>(Asset))
-	{
-		FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::SkipGarbageCollection);
-	}
+	// if (UBlueprint* Blueprint = Cast<UBlueprint>(Asset))
+	// {
+	// 	FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::SkipGarbageCollection);
+	// }
 }
 
 bool FBlueprintProcessor::CanLoadAsset(const FAssetData& InAsset, FString& OutError) const
