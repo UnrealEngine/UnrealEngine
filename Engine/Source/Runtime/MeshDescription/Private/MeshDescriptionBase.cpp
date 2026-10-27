@@ -11,10 +11,12 @@
 void UMeshDescriptionBase::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
-
+	
 	Super::Serialize(Ar);
 
-	if (!Ar.IsObjectReferenceCollector())
+	// Meshes contain no object references and are considered bulk data. The skip-bulk-data flag is invariably set
+	// when doing serialization for object references and not serialization to/from disk.
+	if (!Ar.IsObjectReferenceCollector() && !Ar.ShouldSkipBulkData())
 	{
 		if (!Ar.IsLoading() || Ar.CustomVer(FUE5MainStreamObjectVersion::GUID) >= FUE5MainStreamObjectVersion::SerializeMeshDescriptionBase)
 		{
