@@ -54,7 +54,7 @@ public:
 
 		UCascadeConvScriptContext* SubUVScript = Args.EmitterContext->AddUniqueModuleScript(
 			TEXT("SubUVMovie"),
-			FCascadeConvCreateScriptContextArgs(CreateAssetData(TEXT("/CascadeNiagaraConverterV2/Modules/SubImageIndexModule.SubImageIndexModule"))),
+			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_SubImageIndex)),
 			ECascadeConvScriptExecutionCategory::ParticleUpdate
 		);
 

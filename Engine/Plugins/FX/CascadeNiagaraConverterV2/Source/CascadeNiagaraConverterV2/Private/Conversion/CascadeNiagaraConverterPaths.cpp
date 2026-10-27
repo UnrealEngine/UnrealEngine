@@ -103,6 +103,7 @@ namespace CascadeConvPaths
 	const TCHAR* const Script_SpawnRate = TEXT("/Niagara/Modules/Emitter/SpawnRate.SpawnRate");
 	const TCHAR* const Script_SpriteFacingAndAlignment = TEXT("/Niagara/Modules/Update/Renderers/Sprite/SpriteFacingAndAlignment.SpriteFacingAndAlignment");
 	const TCHAR* const Script_SpriteRotationRate = TEXT("/Niagara/Modules/Update/Orientation/SpriteRotationRate.SpriteRotationRate");
+	const TCHAR* const Script_SubImageIndex = TEXT("/CascadeNiagaraConverterV2/Modules/SubImageIndexModule.SubImageIndexModule");
 	const TCHAR* const Script_SubUVAnimationV2 = TEXT("/Niagara/Modules/Update/SubUV/V2/SubUVAnimation.SubUVAnimation");
 	const TCHAR* const Script_UpdateBeam = TEXT("/Niagara/Modules/Beams/UpdateBeam.UpdateBeam");
 	const TCHAR* const Script_UpdateMeshOrientation = TEXT("/Niagara/Modules/Update/Orientation/V2/UpdateMeshOrientation.UpdateMeshOrientation");

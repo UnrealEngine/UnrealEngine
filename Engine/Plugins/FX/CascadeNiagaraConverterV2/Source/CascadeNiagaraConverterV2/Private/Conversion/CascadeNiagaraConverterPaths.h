@@ -110,6 +110,7 @@ namespace CascadeConvPaths
 	extern const TCHAR* const Script_SpawnRate;
 	extern const TCHAR* const Script_SpriteFacingAndAlignment;
 	extern const TCHAR* const Script_SpriteRotationRate;
+	extern const TCHAR* const Script_SubImageIndex;
 	extern const TCHAR* const Script_SubUVAnimationV2;
 	extern const TCHAR* const Script_UpdateBeam;
 	extern const TCHAR* const Script_UpdateMeshOrientation;
