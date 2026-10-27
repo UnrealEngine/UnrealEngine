@@ -119,6 +119,7 @@ static FText GetFriendlyNameFromRHINameMac(FName InRHIName)
 		FriendlyRHIName = LOCTEXT("D3DSM5", "Direct3D 11+ (SM5)");
 		break;
 	case SP_PCD3D_ES3_1:
+	case SP_PCD3D_ES3_1_DXC:
 		FriendlyRHIName = LOCTEXT("D3DESMobile", "Direct3D (Mobile Preview)");
 		break;
 	case SP_OPENGL_PCES3_1:
