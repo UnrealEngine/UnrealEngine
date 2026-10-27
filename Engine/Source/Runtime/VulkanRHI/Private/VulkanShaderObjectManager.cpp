@@ -85,6 +85,15 @@ static FAutoConsoleVariableRef CVarVulkanShaderObjectCachePruneStaleFiles(
 	ECVF_ReadOnly
 );
 
+static int32 GVulkanShaderObjectFreeComputeSource = 1;
+static FAutoConsoleVariableRef CVarVulkanShaderObjectFreeComputeSource(
+	TEXT("r.Vulkan.ShaderObject.FreeComputeSource"),
+	GVulkanShaderObjectFreeComputeSource,
+	TEXT("Free the SPIRV from compute shaders after the shader object is created (ignored when GPU crash debugging is enabled)."),
+	ECVF_ReadOnly
+);
+
+
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("ShaderObject Cache Hits"), STAT_VulkanShaderObjectCacheHits, STATGROUP_VulkanPSO);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("ShaderObject Cache Misses"), STAT_VulkanShaderObjectCacheMisses, STATGROUP_VulkanPSO);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("ShaderObject Cache Evictions"), STAT_VulkanShaderObjectCacheEvictions, STATGROUP_VulkanPSO);
@@ -879,6 +888,13 @@ void FVulkanShaderObjectManager::InternalCreateShaderObject(FVulkanShader& Vulka
 	else
 	{
 		CreateSpecializedShaderObjects(ShaderCreateInfo, VulkanShader);
+	}
+
+	// Graphics stages still need their SPIR-V for linked shader objects, but compute source isn't needed anymore.
+	// NOTE: GPU crash debugging keeps it so crash dumps can be associated with the shaders.
+	if (GVulkanShaderObjectFreeComputeSource && (VulkanShader.Frequency == SF_Compute) && !UE::RHI::UseGPUCrashDebugging())
+	{
+		VulkanShader.FreeSpirvCode();
 	}
 
 	{

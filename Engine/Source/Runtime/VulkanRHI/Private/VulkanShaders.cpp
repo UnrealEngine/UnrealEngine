@@ -244,6 +244,7 @@ FArchive& operator<<(FArchive& Ar, FVulkanShader::FSpirvContainer& SpirvContaine
 	check(SpirvCodeSizeInBytes);
 	check(Ar.IsLoading());
 
+	SpirvContainer.SizeBytes = SpirvCodeSizeInBytes;
 	TArray<uint8>& SpirvCode = SpirvContainer.SpirvCode;
 
 	if (!GVulkanCompressSPIRV)
@@ -265,7 +266,7 @@ FArchive& operator<<(FArchive& Ar, FVulkanShader::FSpirvContainer& SpirvContaine
 		int32 CompressedSizeBytes = CompressedUpperBound;
 		if (FCompression::CompressMemory(NAME_Oodle, SpirvCode.GetData(), CompressedSizeBytes, UncompressedSpirv.GetData(), UncompressedSpirv.GetTypeSize() * UncompressedSpirv.Num(), ECompressionFlags::COMPRESS_BiasSpeed))
 		{
-			SpirvContainer.UncompressedSizeBytes = SpirvCodeSizeInBytes;
+			SpirvContainer.bCompressed = true;
 			SpirvCode.SetNumUninitialized(CompressedSizeBytes);
 		}
 		else

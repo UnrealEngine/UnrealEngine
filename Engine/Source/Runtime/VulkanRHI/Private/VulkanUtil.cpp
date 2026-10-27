@@ -52,7 +52,8 @@ struct FShaderPair
 template<typename T>
 void ConditionallyAddShader(const T* Value, TArray<FShaderPair>& Shaders, TSet<const FRHIShader*>& ShaderSet)
 {
-	if (Value && !ShaderSet.Contains(Value))
+	// Shaders that only live as shader objects may have freed their SPIR-V
+	if (Value && Value->HasSpirvCode() && !ShaderSet.Contains(Value))
 	{
 		Shaders.Add(FShaderPair {
 			static_cast<const FRHIShader*>(Value),

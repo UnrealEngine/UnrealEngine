@@ -192,7 +192,14 @@ public:
 
 	inline FSpirvCode GetSpirvCode() const
 	{
+		checkf(HasSpirvCode(), TEXT("SPIR-V of %s was freed after its shader object was created"), *CodeHeader.DebugName);
 		return GetSpirvCode(SpirvContainer);
+	}
+
+	// False once FreeSpirvCode was called, the shader can then only be used through its shader objects
+	bool HasSpirvCode() const
+	{
+		return SpirvContainer.HasCode();
 	}
 	
 	FSpirvCode GetPatchedSpirvCode(const FGfxPipelineDesc& Desc);
@@ -248,10 +255,13 @@ protected:
 	{
 		friend class FVulkanShader;
 		TArray<uint8>	SpirvCode;
-		int32 UncompressedSizeBytes = -1;
+		int32 SizeBytes = 0;
+		bool bCompressed = false;
 	public:
-		bool IsCompressed() const {	return UncompressedSizeBytes != -1;	}
-		int32 GetSizeBytes() const { return UncompressedSizeBytes >= 0 ? UncompressedSizeBytes : SpirvCode.Num(); }
+		bool IsCompressed() const { return bCompressed; }
+		bool HasCode() const { return !SpirvCode.IsEmpty(); }
+		// Uncompressed size, still valid once the code is freed since the entry point name is built from it
+		int32 GetSizeBytes() const { return SizeBytes; }
 		friend FArchive& operator<<(FArchive& Ar, class FVulkanShader::FSpirvContainer& SpirvContainer);
 	} SpirvContainer;
 
@@ -259,6 +269,12 @@ protected:
 	static FSpirvCode PatchSpirvInputAttachments(FSpirvCode& SpirvCode);
 
 	static FSpirvCode GetSpirvCode(const FSpirvContainer& Container);
+
+	// Only safe once nothing will create shader modules, pipelines or shader objects from this shader anymore
+	void FreeSpirvCode()
+	{
+		SpirvContainer.SpirvCode.Empty();
+	}
 
 
 	TRefCountPtr<FVulkanShaderModule> CreateHandle(const FVulkanLayout* Layout, uint32 LayoutHash);
