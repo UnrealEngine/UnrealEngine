@@ -3990,33 +3990,9 @@ void FMVVMViewBlueprintCompiler::PreCompileEvents(UWidgetBlueprintGeneratedClass
 
 		//todo ? this doesn't support long path?
 
-		FName SourceName;
-		switch (EventPtr->GetEventPath().GetSource(WidgetBlueprintCompilerContext.WidgetBlueprint()))
-		{
-		case EMVVMBlueprintFieldPathSource::SelfContext:
-			SourceName = WidgetBlueprintCompilerContext.WidgetBlueprint()->GetFName();
-			break;
-		case EMVVMBlueprintFieldPathSource::Widget:
-		{
-			FName WidgetName = EventPtr->GetEventPath().GetWidgetName();
-			checkf(!WidgetName.IsNone(), TEXT("The destination should have been checked and set bAreSourceContextsValid."));
-			const bool bSourceIsUserWidget = WidgetName == Class->ClassGeneratedBy->GetFName();
-			ensure(!bSourceIsUserWidget);
-			
-			SourceName = WidgetName;
-			break;
-		}
-		case EMVVMBlueprintFieldPathSource::ViewModel:
-		{
-			const FMVVMBlueprintViewModelContext* SourceViewModelContext = BlueprintView->FindViewModelInHierarchy(EventPtr->GetEventPath().GetViewModelId());
-			check(SourceViewModelContext);
-			FName ViewModelName = SourceViewModelContext->GetViewModelName();
-			SourceName = ViewModelName;
-			break;
-		}
-		default:
-			ensureAlwaysMsgf(false, TEXT("An EMVVMBlueprintFieldPathSource case was not checked."));
-		}
+		// A "self.viewmodel.event" path belongs to the viewmodel source, so it rebinds when the viewmodel is set.
+		const TSharedPtr<FCompilerBindingSource>& EventSource = EventPathResult.GetValue().OptionalSource;
+		const FName SourceName = EventSource ? EventSource->Name : FName();
 
 		// No need to add the generated function to the field compiler.
 		//They are in the BP generated code.
@@ -5165,4 +5141,4 @@ void FMVVMViewBlueprintCompiler::TestGenerateSetter(const UBlueprint* Context, F
 
 } //namespace
 
-#undef LOCTEXT_NAMESPACE
+#undef LOCTEXT_NAMESPACE
