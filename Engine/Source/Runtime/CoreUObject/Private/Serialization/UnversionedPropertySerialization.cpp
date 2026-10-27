@@ -523,11 +523,16 @@ struct FUnversionedStructSchema
 			(void)StructAsClass->ClassWithin.Get();
 		}
 		FBlake3 ScratchHashBuilder;
-		for (FProperty* Property = Struct->PropertyLink; Property; Property = Property->PropertyLinkNext)
+		// The property walk of a native struct only reads native objects (property classes, structs and enums), which the
+		// package build dependency tracker drops, so replaying it records nothing.
+		if (!Struct->IsNative())
 		{
-			if (!bSkipEditorOnly || !Property->IsEditorOnlyProperty())
+			for (FProperty* Property = Struct->PropertyLink; Property; Property = Property->PropertyLinkNext)
 			{
-				Property->AppendSchemaHash(ScratchHashBuilder, bSkipEditorOnly);
+				if (!bSkipEditorOnly || !Property->IsEditorOnlyProperty())
+				{
+					Property->AppendSchemaHash(ScratchHashBuilder, bSkipEditorOnly);
+				}
 			}
 		}
 		if (StructAsClass)
