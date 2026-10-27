@@ -5,6 +5,7 @@
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "DynamicMesh/DynamicVertexSkinWeightsAttribute.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
+#include "Rendering/SkinWeightVertexBuffer.h"
 #include "SkeletalMeshAttributes.h"
 #include "DynamicMesh/DynamicBoneAttribute.h"
 #include "ReferenceSkeleton.h"
@@ -222,17 +223,37 @@ bool FSkeletalMeshLODRenderDataToDynamicMesh::Convert(
 	}
 
 	// copy skin weights
-	if (Adapter.HasSkinWeights() && Options.bWantSkinWeights)
+	const FSkinWeightVertexBuffer& SkinWeightBuffer = SkeletalMeshResources->SkinWeightVertexBuffer;
+	const bool bHasSkinWeights = SkinWeightBuffer.GetNeedsCPUAccess() && SkinWeightBuffer.GetDataVertexBuffer()->GetWeightData() && SkinWeightBuffer.GetNumVertices() == static_cast<uint32>(SrcVertexCount);
+	if (bHasSkinWeights && Options.bWantSkinWeights)
 	{
-		auto CopyPerVertexSkinWeights = [&ToSrcVID, &OutputMesh, &Adapter](FDynamicMeshVertexSkinWeightsAttribute* Overlay)
+		// Skin weights per source vertex, with section bone indices mapped to skeleton bones
+		TArray<UE::AnimationCore::FBoneWeights> SrcWeights;
+		SrcWeights.SetNum(SrcVertexCount);
+		for (const FSkelMeshRenderSection& Section : SkeletalMeshResources->RenderSections)
+		{
+			const int32 EndVID = FMath::Min(static_cast<int32>(Section.BaseVertexIndex + Section.NumVertices), SrcVertexCount);
+			for (int32 SrcVID = static_cast<int32>(Section.BaseVertexIndex); SrcVID < EndVID; ++SrcVID)
+			{
+				FSkinWeightInfo WeightInfo = SkinWeightBuffer.GetVertexSkinWeights(SrcVID);
+				for (int32 Idx = 0; Idx < MAX_TOTAL_INFLUENCES; ++Idx)
+				{
+					const int32 SectionBoneIdx = static_cast<int32>(WeightInfo.InfluenceBones[Idx]);
+					if (ensure(SectionBoneIdx < Section.BoneMap.Num()))
+					{
+						WeightInfo.InfluenceBones[Idx] = Section.BoneMap[SectionBoneIdx];
+					}
+				}
+				SrcWeights[SrcVID] = UE::AnimationCore::FBoneWeights::Create(WeightInfo.InfluenceBones, WeightInfo.InfluenceWeights);
+			}
+		}
+
+		auto CopyPerVertexSkinWeights = [&ToSrcVID, &SrcWeights](FDynamicMeshVertexSkinWeightsAttribute* Overlay)
 		{
 			const int32 DstVertexCount = ToSrcVID.Num();
 			for (int32 DstVertID = 0; DstVertID < DstVertexCount; ++DstVertID)
 			{
-				const int32 SrcVID = ToSrcVID[DstVertID];
-				const FSkinWeightInfo WeightInfo = Adapter.GetSkinWeightInfo(SrcVID);;
-				const UE::AnimationCore::FBoneWeights Weights = UE::AnimationCore::FBoneWeights::Create(WeightInfo.InfluenceBones, WeightInfo.InfluenceWeights);
-				Overlay->SetValue(DstVertID, Weights);
+				Overlay->SetValue(DstVertID, SrcWeights[ToSrcVID[DstVertID]]);
 			}
 		};
 
