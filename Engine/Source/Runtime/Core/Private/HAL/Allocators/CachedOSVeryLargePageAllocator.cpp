@@ -240,35 +240,32 @@ FCachedOSVeryLargePageAllocator::FLargePage* FCachedOSVeryLargePageAllocator::Al
 	{
 		LargePage->AllocationHint = AllocationHint;
 		LargePage->Unlink();
+		// Reserve the page against GMaxCommittedPageCount before the mutex may be released for the commit
+		CommittedLargePagesCount[AllocationHint] += 1;
+		bool bCommitted;
 		{
 #if UE_ALLOW_OSMEMORYLOCKFREE
 			UE::TScopeUnlock ScopeUnlock(Mutex);
 #endif
 			LLM_PLATFORM_SCOPE(ELLMTag::FMalloc);
-			if (!Block.Commit(LargePage->BaseAddress - AddressSpaceReserved, SizeOfLargePage, false))
+			bCommitted = Block.Commit(LargePage->BaseAddress - AddressSpaceReserved, SizeOfLargePage, false);
+			if (bCommitted)
 			{
-#if UE_ALLOW_OSMEMORYLOCKFREE
-				if (Mutex != nullptr)
-				{
-					UE::TUniqueLock Lock(*Mutex);
-					LargePage->LinkHead(FreeLargePagesHead[AllocationHint]);
-				}
-				else
-#endif
-				{
-					LargePage->LinkHead(FreeLargePagesHead[AllocationHint]);
-				}
-				bOutCommitFailure = true;
-				return nullptr;
+				LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, (void*)LargePage->BaseAddress, SizeOfLargePage));
 			}
-			LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, (void*)LargePage->BaseAddress, SizeOfLargePage));
-			// A new large page has been created. Add it to CachedFree counter
-			CachedFree += SizeOfLargePage;
-			CommittedLargePagesCount[AllocationHint] += 1;
-#if CSV_PROFILER_STATS
-			GLargePageAllocatorCommitCount.fetch_add(1, std::memory_order_relaxed);
-#endif
 		}
+		if (!bCommitted)
+		{
+			CommittedLargePagesCount[AllocationHint] -= 1;
+			LargePage->LinkHead(FreeLargePagesHead[AllocationHint]);
+			bOutCommitFailure = true;
+			return nullptr;
+		}
+		// A new large page has been created. Add it to CachedFree counter
+		CachedFree += SizeOfLargePage;
+#if CSV_PROFILER_STATS
+		GLargePageAllocatorCommitCount.fetch_add(1, std::memory_order_relaxed);
+#endif
 	}
 	return LargePage;
 }
