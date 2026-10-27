@@ -1913,6 +1913,69 @@ private:
 	TArray<FChangedFile> ChangedFiles;
 };
 
+/**
+ * Operation used to compare two revisions (eg, as returned by FGetWorkspaceRevision) to know which one is older.
+ * Revisions are opaque strings, so only the provider knows how to order them.
+ * The operation fails if either revision isn't one that the provider understands. Any given files are ignored.
+ */
+class FCompareRevisions : public FSourceControlOperationBase
+{
+public:
+	/** How the first revision compares to the other revision */
+	enum class EOrder : uint8
+	{
+		Older,
+		Same,
+		Newer,
+	};
+
+	// ISourceControlOperation interface
+	virtual FName GetName() const override
+	{
+		return "CompareRevisions";
+	}
+
+	virtual FText GetInProgressString() const override
+	{
+		return LOCTEXT("SourceControl_CompareRevisions", "Comparing revisions in Revision Control...");
+	}
+
+	void SetRevisions(FString InRevision, FString InOtherRevision)
+	{
+		Revision = MoveTemp(InRevision);
+		OtherRevision = MoveTemp(InOtherRevision);
+	}
+
+	const FString& GetRevision() const
+	{
+		return Revision;
+	}
+
+	const FString& GetOtherRevision() const
+	{
+		return OtherRevision;
+	}
+
+	EOrder GetOrder() const
+	{
+		return Order;
+	}
+
+	/**
+	 * Do not call outside of source control implementations. Used to add the results
+	 * so that the caller can get access to it.
+	 */
+	void InternalSetOrder(EOrder InOrder)
+	{
+		Order = InOrder;
+	}
+
+private:
+	FString Revision;
+	FString OtherRevision;
+	EOrder Order = EOrder::Same;
+};
+
 /** 
  * Operation used to create a new workspace if the source control system supports this functionality.
  */
