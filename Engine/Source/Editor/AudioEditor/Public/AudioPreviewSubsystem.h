@@ -1,0 +1,92 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/Ticker.h"
+#include "EditorSubsystem.h"
+
+#include "AudioPreviewSubsystem.generated.h"
+
+#define UE_API AUDIOEDITOR_API
+
+class UAsyncFunctionResultVoid;
+class UAudioComponent;
+class USoundBase;
+class USoundCue;
+class USoundNode;
+struct FAudioParameter;
+
+USTRUCT()
+struct FAudioPreviewWait
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<UAsyncFunctionResultVoid> Result;
+
+	TWeakObjectPtr<UAudioComponent> PreviewComponent;
+	double Deadline = 0.0;
+};
+
+/** Scriptable editor audio preview. Shares the editor's single preview voice, so scripted and Content Browser previews replace each other. Parameter names are checked against the playing sound, except for Sound Cues, which do not declare them. */
+UCLASS(MinimalAPI)
+class UAudioPreviewSubsystem : public UEditorSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	UE_API virtual void Deinitialize() override;
+
+	/** Returns true if the editor can play preview audio (false when audio is disabled, e.g. -nosound). */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Preview")
+	UE_API bool IsPreviewAvailable() const;
+
+	/** Plays Sound on the editor preview voice from StartTime seconds, replacing any current preview. Raises if editor audio is unavailable or StartTime is negative or past the end of the sound. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Preview")
+	UE_API void PreviewSound(USoundBase* Sound, float StartTime = 0.0f);
+
+	/** Plays a single node of a Sound Cue, and everything under it, on the editor preview voice from StartTime seconds. Raises if editor audio is unavailable or StartTime is negative. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Preview")
+	UE_API void PreviewSoundCueNode(USoundCue* SoundCue, USoundNode* Node, float StartTime = 0.0f);
+
+	/** Stops the current preview, if any. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Preview")
+	UE_API void StopPreview();
+
+	/** Returns true while a preview is playing. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Preview")
+	UE_API bool IsPreviewing() const;
+
+	/** Completes when the current preview finishes, is stopped or is replaced by another preview; completes at once if nothing is previewing. Fails after TimeoutSeconds, which must be positive. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Preview")
+	UE_API UAsyncFunctionResultVoid* WaitForPreviewToFinishAsync(double TimeoutSeconds = 30.0);
+
+	/** Sets a float parameter (for example a MetaSound input) on the playing preview. Raises if the playing sound has no such float parameter. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Preview")
+	UE_API void SetPreviewFloatParameter(FName ParameterName, float Value);
+
+	/** Sets an int parameter on the playing preview. Raises if the playing sound has no such int parameter. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Preview")
+	UE_API void SetPreviewIntParameter(FName ParameterName, int32 Value);
+
+	/** Sets a bool parameter on the playing preview. Raises if the playing sound has no such bool parameter. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Preview")
+	UE_API void SetPreviewBoolParameter(FName ParameterName, bool bValue);
+
+	/** Fires a trigger parameter on the playing preview. Raises if the playing sound has no such trigger parameter. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Preview")
+	UE_API void SetPreviewTriggerParameter(FName ParameterName);
+
+private:
+	void StartPreview(const TCHAR* FunctionName, USoundBase* Sound, USoundNode* Node, float StartTime, const FString& PreviewDescription);
+	UAudioComponent* GetPreviewComponentAcceptingParameter(const TCHAR* FunctionName, const FAudioParameter& Parameter, const TCHAR* ParameterTypeName) const;
+	bool ValidatePreviewAvailable(const TCHAR* FunctionName) const;
+	bool TickPendingWaits(float DeltaTime);
+
+	UPROPERTY(Transient)
+	TArray<FAudioPreviewWait> PendingWaits;
+
+	FTSTicker::FDelegateHandle WaitTickerHandle;
+};
+
+#undef UE_API

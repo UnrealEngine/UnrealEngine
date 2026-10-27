@@ -11,6 +11,7 @@ public class AudioEditor : ModuleRules
 		(
 			new string[]
 			{
+				"AsyncFunctionResult",
 				"AudioExtensions",
 				"AudioLinkEngine",
 				"BlueprintGraph",
