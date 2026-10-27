@@ -8,6 +8,7 @@
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnNavigationChanged, const EMainSectionMenu);
 DECLARE_MULTICAST_DELEGATE(FOnGettingStartedProjectRequested);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnOpenLink, FString);
+DECLARE_MULTICAST_DELEGATE(FOnPageReady);
 
 UCLASS()
 class UHomeScreenWeb : public UObject
@@ -27,9 +28,14 @@ public:
 	void OpenWebPage(const FString& InURL) const;
 	FOnOpenLink& OnOpenLink() { return OnOpenLinkDelegate; }
 
+	UFUNCTION()
+	void NotifyPageReady();
+	FOnPageReady& OnPageReady() { return OnPageReadyDelegate; }
+
 private:
 	FOnNavigationChanged OnNavigationChangedDelegate;
 	FOnGettingStartedProjectRequested OnTutorialProjectRequestedDelegate;
 	FOnOpenLink OnOpenLinkDelegate;
+	FOnPageReady OnPageReadyDelegate;
 	EMainSectionMenu SectionToNavigate = EMainSectionMenu::None;
 };

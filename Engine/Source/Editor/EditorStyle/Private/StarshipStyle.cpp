@@ -8681,8 +8681,8 @@ void FStarshipEditorStyle::FStyle::SetupHomeScreenStyles()
 
 	Set("HomeScreen.RecentProjects.Background", new FSlateRoundedBoxBrush(COLOR("#FFFFFF0D"), 16.f, FStyleColors::White25, 1.f));
 
-	Set("HomeScreen.NoInternet.Border", new FSlateRoundedBoxBrush(COLOR("#FFFFFF0D"), 8.f, COLOR("#FFFFFF59"), 1.f));
-	Set("HomeScreen.NoInternet.Icon", new IMAGE_BRUSH_SVG("Starship/HomeScreen/NoInternet", FVector2D(24.f, 24.f)));
+	Set("HomeScreen.NoInternet.Border", new FSlateRoundedBoxBrush(FStyleColors::Panel, 8.f, FStyleColors::InputOutline, 1.f));
+	Set("HomeScreen.NoInternet.Icon", new IMAGE_BRUSH_SVG("Starship/HomeScreen/NoInternet", FVector2D(24.f, 20.f)));
 
 	FSlateFontInfo NewAndCreateProjectButtonFont = DEFAULT_FONT("Regular", 11);
     Set("HomeScreen.Font.NewAndCreateButton", NewAndCreateProjectButtonFont);

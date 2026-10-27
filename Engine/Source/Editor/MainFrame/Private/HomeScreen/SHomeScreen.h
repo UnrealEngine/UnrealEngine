@@ -1,12 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
-#include "Engine/TimerHandle.h"
-#include "Settings/HomeScreenCommon.h"
+#include "Containers/Ticker.h"
 #include "HomeScreenAnalyticsUtils.h"
 #include "HomeScreenWeb.h"
-#include "HttpRetrySystem.h"
 #include "Input/Reply.h"
+#include "Settings/HomeScreenCommon.h"
 #include "Styling/SlateColor.h"
 #include "Styling/SlateTypes.h"
 #include "Widgets/SCompoundWidget.h"
@@ -17,11 +16,11 @@ class SBox;
 class SButton;
 class SCheckBox;
 class SComboButton;
-class SDockTab;
 class SVerticalBox;
 class SWebBrowser;
 class UHomeScreenWeb;
 template <typename ItemType> class STileView;
+
 
 class SHomeScreen : public SCompoundWidget
 {
@@ -47,14 +46,24 @@ public:
 	/** Constructs the HomeScreen widget */
 	void Construct(const FArguments& InArgs);
 
-	/** Used when the HomeScreen tab becomes visible to start the internet connection check or to stop it when it goes in the background */
-	void OnTabForegrounded(TSharedPtr<SDockTab> NewForegroundTab, TSharedPtr<SDockTab> BackgroundTab);
-
 	//~ Begin SWidget
 	virtual void Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	//~ End SWidget
 
 private:
+	/** Connection state derived from the web page loads and the page ready check */
+	enum class EConnectionState : uint8
+	{
+		/** Successfully connected */
+		Connected,
+		/** Automatic reload */
+		Retrying,
+		/** Manual reload */
+		Reconnecting,
+		/** Failed to connect */
+		Disconnected
+	};
+
 	/** Opens the Create Project dialog */
 	FReply OnCreateProjectDialog(bool bInAllowProjectOpening, bool bInAllowProjectCreation);
 
@@ -103,11 +112,38 @@ private:
 	/** Creates the webbrowser widget if not initialized yet */
 	void CreateWebBrowserWidgetIfNeeded();
 
+	/** Creates the card shown instead of the web browser while not connected */
+	TSharedRef<SWidget> CreateConnectionCardWidget();
+
 	/** Creates the content widget for the combo button menu */
 	TSharedRef<SWidget> CreateComboButtonMenuContentWidget();
 
-	/** Checks the internet connection */
-	void CheckInternetConnection();
+	/** Reloads the current section in InReloadState and waits for its load result to decide the connection state */
+	void ReloadCurrentSection(EConnectionState InReloadState);
+
+	/** Loads the selected section URL, starting the page load timeout */
+	void LoadCurrentSection();
+
+	/** Runs the page ready check, since the Chromium error page also completes */
+	void OnPageLoadCompleted();
+
+	/** Marks the HomeScreen as connected once a page from the section links host answers the page ready check */
+	void OnPageReady();
+
+	/** Shows the No Internet banner, retrying once automatically when it was connected */
+	void OnPageLoadFailed();
+
+	/** Restarts the page load timeout, using the longer reload timeout while retrying or reconnecting */
+	void StartPageLoadTimeout();
+
+	/** Stops the page load timeout if running */
+	void StopPageLoadTimeout();
+
+	/** Whether the HomeScreen is on screen, Slate only ticks it while it is drawn */
+	bool IsOnScreen() const;
+
+	/** Whether InURL is on the host of one of the section links */
+	bool IsSectionLinkURL(const FString& InURL) const;
 
 	/** Returns whether the system is connected to the internet */
 	bool IsConnectedToInternet() const;
@@ -115,8 +151,14 @@ private:
 	/** Returns whether the main section is enabled */
 	bool IsMainSectionEnabled(EMainSectionMenu InHomeSection) const;
 
-	/** Gets the index of the SWidgetSwitcher for the no internet icon, either NoInternet or Loading when retrying */
-	int32 GetNoInternetIconIndex() const;
+	/** Whether the last retry started less than ReconnectCooldownSeconds ago */
+	bool IsReconnectCoolingDown() const;
+
+	/** Whether a retry is running or ended less than ReconnectCooldownSeconds ago, the card then shows the throbber */
+	bool IsRetrying() const;
+
+	/** Whether the Reconnect button can start a retry */
+	bool CanReconnect() const;
 
 	/** Handles navigation to a section from a web request */
 	void OnNavigateToSection(EMainSectionMenu InSectionToNavigate);
@@ -132,12 +174,6 @@ private:
 
 	/** Whether the current user already created project with this Engine version */
 	bool HasAlreadyLatestEngineProject() const;
-
-	/** Create and bind a function to check for internet connection from the TimerManager */
-	void StartInternetConnectionTickCheck();
-
-	/** Unbind the function to check for internet connection from the TimerManager */
-	void StopInternetConnectionTickCheck();
 
 	/** Register an analytic event when the HomeScreen is destroyed */
 	void RegisterOnDestructedAnalyticEvent();
@@ -156,12 +192,8 @@ private:
 	TSharedPtr<SCheckBox> GettingStartedCheckBox;
 	TSharedPtr<SCheckBox> SampleProjectsCheckBox;
 
-	/** Handle holding the OnTabForegrounded callback */
-	FDelegateHandle OnTabForegroundedHandle;
-
-	/** Http retry system used to check Internet connection */
-	TSharedPtr<FHttpRetrySystem::FManager> HttpRetryManager;
-	TSharedPtr<FHttpRetrySystem::FRequest> HttpRetryRequest;
+	/** Fired when the current page load takes longer than its timeout */
+	FTSTicker::FDelegateHandle PageLoadTimeoutHandle;
 
 	/** Combo box for autoload project selection */
 	TSharedPtr<SComboButton> AutoLoadProjectComboBox;
@@ -172,29 +204,32 @@ private:
 	/** VerticalBox holding the ResourceAndCommunity buttons */
 	TSharedPtr<SVerticalBox> ResourceAndCommunityVerticalBox;
 
-	/** Timer handle for checking internet connection */
-	FTimerHandle CheckInternetConnectionTimerHandle;
-
 	/** Path of the currently selected project */
 	FString CurrentSelectedProjectPath;
 
-	/** Whether the system is connected to the internet */
-	bool bIsConnected = true;
+	/** Current connection state */
+	EConnectionState ConnectionState = EConnectionState::Connected;
 
-	/** Whether the last request has finished */
-	bool bIsRequestFinished = true;
+	/** Time the last retry started */
+	double LastReconnectSeconds = 0.0;
+
+	/** The card keeps the throbber instead of the Reconnect button this long after a retry starts */
+	const float ReconnectCooldownSeconds = 5.f;
+
+	/** Engine frame of the last Tick, 0 until the HomeScreen is first drawn */
+	uint64 LastTickFrame = 0;
+
+	/** Frames without a Tick before the HomeScreen counts as off screen */
+	const uint64 OnScreenFrameTolerance = 2;
+
+	/** Timeout of a page load not started by a reload */
+	const float FirstPageLoadTimeoutSeconds = 10.f;
+
+	/** Timeout of a reload, longer to absorb a slow load or a stalled editor */
+	const float RetryPageLoadTimeoutSeconds = 20.f;
 
 	/** Whether the current user has projects on their machine */
 	bool bHasProjectsOnMachine = false;
-
-	/** How many times we executed the function without being connected */
-	int32 TimerManagerCountOnceDisconnected = 0;
-
-	/** Max TimerManager function execution before retrying once disconnected */
-	int32 MaxTimerManagerCountOnceDisconnectedBeforeRetry = 5;
-
-	/** Whether to force a retry on the connection */
-	bool bForceRetry = false;
 
 	/** Selection for autoload project combo box */
 	EAutoLoadProject AutoLoadProjectComboBoxSelection;

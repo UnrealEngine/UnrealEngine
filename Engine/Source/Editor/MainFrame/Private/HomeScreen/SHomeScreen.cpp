@@ -2,6 +2,7 @@
 
 #include "SHomeScreen.h"
 
+#include "CoreGlobals.h"
 #include "DesktopPlatformModule.h"
 #include "Dialogs/SOutputLogDialog.h"
 #include "Editor.h"
@@ -11,25 +12,23 @@
 #include "Frame/RootWindowLocation.h"
 #include "GameProjectGenerationModule.h"
 #include "GameProjectUtils.h"
+#include "HAL/PlatformTime.h"
 #include "HomeScreenMenuContext.h"
 #include "Settings/HomeScreenSettings.h"
 #include "HomeScreenWeb.h"
-#include "HttpModule.h"
-#include "HttpRetrySystem.h"
 #include "IWebBrowserSingleton.h"
 #include "IWebBrowserWindow.h"
 #include "MainFrameModule.h"
+#include "PlatformHttp.h"
 #include "ProjectDescriptor.h"
 #include "Settings/EditorSettings.h"
 #include "Styling/AppStyle.h"
 #include "Styling/StyleColors.h"
 #include "SWebBrowser.h"
-#include "TimerManager.h"
 #include "ToolMenus.h"
 #include "UnrealEdGlobals.h"
 #include "WebBrowserModule.h"
 #include "Internationalization/Culture.h"
-#include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Images/SThrobber.h"
 #include "Widgets/Input/SButton.h"
@@ -45,26 +44,28 @@
 
 #define LOCTEXT_NAMESPACE "SHomeScreen"
 
+namespace UE::HomeScreen::Private
+{
+	// Asks the page to answer through the bridge, skipping the Chromium error page (neterror class), OnPageReady then checks the browser URL host
+	const TCHAR* PageReadyCheckScript = TEXT(
+		"(function() {"
+		" var Bridge = window.ue && window.ue.uebridge;"
+		" var NotifyPageReady = Bridge && (Bridge.notifypageready || Bridge.NotifyPageReady);"
+		" if (NotifyPageReady && document.body && !document.body.classList.contains('neterror')) { NotifyPageReady.call(Bridge); }"
+		" })();");
+}
+
 SHomeScreen::~SHomeScreen()
 {
-	StopInternetConnectionTickCheck();
+	StopPageLoadTimeout();
 
 	if (WebObject.IsValid())
 	{
 		WebObject->OnNavigationChanged().RemoveAll(this);
 		WebObject->OnTutorialProjectRequested().RemoveAll(this);
 		WebObject->OnOpenLink().RemoveAll(this);
+		WebObject->OnPageReady().RemoveAll(this);
 	}
-
-	if (HttpRetryRequest.IsValid())
-	{
-		HttpRetryRequest->OnProcessRequestComplete().Unbind();
-		HttpRetryRequest.Reset();
-	}
-
-	FGlobalTabmanager::Get()->OnTabForegrounded_Unsubscribe(OnTabForegroundedHandle);
-
-	HttpRetryManager.Reset();
 
 	// Register a Destroyed event for the analytics
 	RegisterOnDestructedAnalyticEvent();
@@ -74,15 +75,6 @@ void SHomeScreen::Construct(const FArguments& InArgs)
 {
 	SectionLinks = InArgs._SectionLinks;
 	OnGetStartupSettingDelegate = InArgs._OnGetStartupSetting;
-
-	HttpRetryManager = MakeShared<FHttpRetrySystem::FManager>(
-		FHttpRetrySystem::FRetryLimitCountSetting(3),
-		FHttpRetrySystem::FRetryTimeoutRelativeSecondsSetting(3));
-
-	OnTabForegroundedHandle = FGlobalTabmanager::Get()->OnTabForegrounded_Subscribe(FOnActiveTabChanged::FDelegate::CreateSP(this, &SHomeScreen::OnTabForegrounded));
-
-	// Automatically start the internet connection check as if the HomeScreen is not a tab it won't ever start
-	StartInternetConnectionTickCheck();
 
 	AutoLoadProjectComboBoxSelection = EAutoLoadProject::HomeScreen;
 	if (OnGetStartupSettingDelegate.IsBound())
@@ -291,76 +283,6 @@ void SHomeScreen::Construct(const FArguments& InArgs)
 						SNew(SVerticalBox)
 
 						+ SVerticalBox::Slot()
-						.Padding(16.f, 0.f, 16.f, 16.f)
-						[
-							SNew(SBorder)
-							.Clipping(EWidgetClipping::ClipToBounds)
-							.BorderImage(FAppStyle::GetBrush("HomeScreen.NoInternet.Border"))
-							.Padding(16.f)
-							.Visibility_Lambda([this]()
-							{
-								return bIsConnected ? EVisibility::Collapsed : EVisibility::Visible;
-							})
-							[
-								SNew(SVerticalBox)
-
-								+ SVerticalBox::Slot()
-								.AutoHeight()
-								.Padding(0.f, 0.f, 0.f, 16.f)
-								.HAlign(HAlign_Left)
-								[
-									SNew(SBox)
-									.WidthOverride(24.f)
-									.HeightOverride(24.f)
-									[
-										SNew(SWidgetSwitcher)
-										.WidgetIndex(this, &SHomeScreen::GetNoInternetIconIndex)
-
-										+ SWidgetSwitcher::Slot()
-										[
-											SNew(SImage)
-											.Image(FAppStyle::GetBrush("HomeScreen.NoInternet.Icon"))
-										]
-
-										+ SWidgetSwitcher::Slot()
-										[
-											SNew(SCircularThrobber)
-											.NumPieces(8)
-											.Period(1.2f)
-											.Radius(12.f)
-										]
-									]
-								]
-
-								+ SVerticalBox::Slot()
-								.FillHeight(0.5f)
-								.Padding(0.f, 0.f, 0.f, 16.f)
-								[
-									SNew(STextBlock)
-									.Font(FAppStyle::GetFontStyle("HomeScreen.Font.DefaultBoldSize"))
-									.Text(LOCTEXT("HomeScreenNoInternet", "No Internet Connection"))
-									.ColorAndOpacity(FStyleColors::White)
-								]
-
-								+ SVerticalBox::Slot()
-								.FillHeight(1.f)
-								[
-									SNew(SButton)
-									.HAlign(HAlign_Center)
-									.ButtonStyle(FAppStyle::Get(), "HomeScreen.MyFolderButton")
-									.OnClicked(this, &SHomeScreen::OnInternetConnectionRetried)
-									.HAlign(HAlign_Center)
-									.VAlign(VAlign_Center)
-									[
-										SNew(STextBlock)
-										.Font(FAppStyle::GetFontStyle("HomeScreen.Font.DefaultSize"))
-										.Text(LOCTEXT("HomeScreenReconnect", "Reconnect"))
-									]
-								]
-							]
-						]
-
-						+ SVerticalBox::Slot()
 						.AutoHeight()
 						.Padding(16.f, 0.f)
 						.HAlign(HAlign_Left)
@@ -567,30 +489,19 @@ void SHomeScreen::Construct(const FArguments& InArgs)
 
 void SHomeScreen::Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
+	const bool bWasDrawnBefore = LastTickFrame != 0;
+	const bool bWasOnScreen = IsOnScreen();
+	LastTickFrame = GFrameCounter;
+
 	CreateWebBrowserWidgetIfNeeded();
 
+	// Coming back on screen while disconnected retries
+	if (bWasDrawnBefore && !bWasOnScreen && ConnectionState == EConnectionState::Disconnected)
+	{
+		ReloadCurrentSection(EConnectionState::Retrying);
+	}
+
 	SCompoundWidget::Tick(InAllottedGeometry, InCurrentTime, InDeltaTime);
-}
-
-void SHomeScreen::OnTabForegrounded(TSharedPtr<SDockTab> NewForegroundTab, TSharedPtr<SDockTab> BackgroundTab)
-{
-	// Stop the internet connection check if the foreground tab is not valid and return early
-	if (!NewForegroundTab.IsValid())
-	{
-		StopInternetConnectionTickCheck();
-		return;
-	}
-
-	// If the foreground tab contain this widget start its internet connection timer
-	// If it goes to the background then stop the internet connection
-	if (NewForegroundTab->GetContent() == AsShared())
-	{
-		StartInternetConnectionTickCheck();
-	}
-	else
-	{
-		StopInternetConnectionTickCheck();
-	}
 }
 
 FReply SHomeScreen::OnCreateProjectDialog(bool bInAllowProjectOpening, bool bInAllowProjectCreation)
@@ -669,7 +580,23 @@ void SHomeScreen::OnMainHomeSectionChanged(ECheckBoxState InCheckBoxState, EMain
 		FHomeScreenInteractionAnalyticsUtils::RegisterInteractionUserAnalytics(AnalyticsParam);
 	}
 
-	const FHomeScreenSectionLink& CurrentRequestedLink = SectionLinks[InMainHomeSelection];
+	if (ConnectionState != EConnectionState::Connected)
+	{
+		ReloadCurrentSection(EConnectionState::Reconnecting);
+		return;
+	}
+
+	LoadCurrentSection();
+}
+
+void SHomeScreen::LoadCurrentSection()
+{
+	if (!SectionLinks.Contains(MainHomeSelection))
+	{
+		return;
+	}
+
+	const FHomeScreenSectionLink& CurrentRequestedLink = SectionLinks[MainHomeSelection];
 	const FString BaseURL = CurrentRequestedLink.BeforeLocaleURL;
 
 	// Use the Editor Language for the WebPage language.
@@ -685,6 +612,7 @@ void SHomeScreen::OnMainHomeSectionChanged(ECheckBoxState InCheckBoxState, EMain
 
 	if (WebBrowser.IsValid())
 	{
+		StartPageLoadTimeout();
 		WebBrowser->LoadURL(FinalURL);
 	}
 }
@@ -842,6 +770,7 @@ void SHomeScreen::CreateWebBrowserWidgetIfNeeded()
 	WebObject->OnNavigationChanged().AddSP(this, &SHomeScreen::OnNavigateToSection);
 	WebObject->OnTutorialProjectRequested().AddSP(this, &SHomeScreen::OnOpenGettingStartedProject);
 	WebObject->OnOpenLink().AddSP(this, &SHomeScreen::OnWebLinkClicked);
+	WebObject->OnPageReady().AddSP(this, &SHomeScreen::OnPageReady);
 
 	IWebBrowserModule& WebBrowserModule = IWebBrowserModule::Get();
 	if (!IWebBrowserModule::IsAvailable() || !WebBrowserModule.IsWebModuleAvailable())
@@ -859,6 +788,8 @@ void SHomeScreen::CreateWebBrowserWidgetIfNeeded()
 
 	FCreateBrowserWindowSettings WindowSettings;
 	WindowSettings.bUseTransparency = true;
+	WindowSettings.bShowErrorMessage = false;
+
 	TSharedPtr<IWebBrowserWindow> WebBrowserWindow = WebBrowserSingleton->CreateBrowserWindow(WindowSettings);
 	if (!WebBrowserWindow.IsValid())
 	{
@@ -902,13 +833,28 @@ void SHomeScreen::CreateWebBrowserWidgetIfNeeded()
 
 	SAssignNew(WebBrowser, SWebBrowser, WebBrowserWindow)
 		.OnLoadStarted(FSimpleDelegate::CreateSPLambda(this, [this]() { WebBrowser->ShowThrobber(); }))
-		.OnLoadError(FSimpleDelegate::CreateSPLambda(this, [this]() { WebBrowser->HideThrobber(); }))
-		.OnLoadCompleted(FSimpleDelegate::CreateSPLambda(this, [this]() { WebBrowser->HideThrobber(); }))
+		.OnLoadError(FSimpleDelegate::CreateSP(this, &SHomeScreen::OnPageLoadFailed))
+		.OnLoadCompleted(FSimpleDelegate::CreateSP(this, &SHomeScreen::OnPageLoadCompleted))
 		.ShowControls(false)
 		.SupportsTransparency(true)
 		.ShowAddressBar(false);
 
-	WebBrowserContainer->SetContent(WebBrowser.ToSharedRef());
+	WebBrowserContainer->SetContent(
+		SNew(SWidgetSwitcher)
+		.WidgetIndex_Lambda([this]()
+		{
+			return IsConnectedToInternet() ? 0 : 1;
+		})
+
+		+ SWidgetSwitcher::Slot()
+		[
+			WebBrowser.ToSharedRef()
+		]
+
+		+ SWidgetSwitcher::Slot()
+		[
+			CreateConnectionCardWidget()
+		]);
 
 	constexpr bool bIsPermanent = true;
 	WebBrowser->BindUObject(TEXT("uebridge"), WebObject.Get(), bIsPermanent);
@@ -916,6 +862,120 @@ void SHomeScreen::CreateWebBrowserWidgetIfNeeded()
 	// Skip the analytics when selecting the first section during the construction of the widget
 	constexpr bool bSkipAnalytics = true;
 	OnMainHomeSectionChanged(ECheckBoxState::Checked, MainHomeSelection, bSkipAnalytics);
+}
+
+TSharedRef<SWidget> SHomeScreen::CreateConnectionCardWidget()
+{
+	return SNew(SBorder)
+		.BorderImage(FAppStyle::GetBrush("Brushes.Background"))
+		.Padding(8.f)
+		[
+			SNew(SBox)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			.MaxDesiredWidth(800.f)
+			[
+				SNew(SBorder)
+				.Clipping(EWidgetClipping::ClipToBounds)
+				.BorderImage(FAppStyle::GetBrush("HomeScreen.NoInternet.Border"))
+				.Padding(18.f)
+				[
+					SNew(SBox)
+					.MinDesiredWidth(332.f)
+					[
+						SNew(SVerticalBox)
+
+						// Disconnected icon
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.Padding(0.f, 0.f, 0.f, 18.f)
+						.HAlign(HAlign_Center)
+						[
+							SNew(SBox)
+							.WidthOverride(48.f)
+							.HeightOverride(40.f)
+							[
+								SNew(SImage)
+								.Image(FAppStyle::GetBrush("HomeScreen.NoInternet.Icon"))
+							]
+						]
+
+						// Disconnected title
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.Padding(0.f, 0.f, 0.f, 8.f)
+						[
+							SNew(STextBlock)
+							.Font(FAppStyle::GetFontStyle("HomeScreen.Font.DefaultSize"))
+							.Text(LOCTEXT("HomeScreenConnectionTitle", "Home Panel content is unavailable"))
+							.ColorAndOpacity(FStyleColors::White)
+							.AutoWrapText(true)
+							.Justification(ETextJustify::Center)
+						]
+
+						// Disconnected message
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.Padding(0.f, 0.f, 0.f, 16.f)
+						[
+							SNew(STextBlock)
+							.Font(FAppStyle::GetFontStyle("NormalFont"))
+							.Text_Lambda([this]()
+							{
+								return IsRetrying()
+									? LOCTEXT("HomeScreenConnectionReconnecting", "Please wait while we attempt to reconnect...")
+									: LOCTEXT("HomeScreenConnectionUnavailable", "Unable to connect. Please check your internet connection and try again.");
+							})
+							.ColorAndOpacity(FStyleColors::Foreground)
+							.AutoWrapText(true)
+							.Justification(ETextJustify::Center)
+						]
+
+						// Button or throbber based on the state
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.HAlign(HAlign_Fill)
+						[
+							SNew(SBox)
+							.HeightOverride(32.f)
+							[
+								SNew(SWidgetSwitcher)
+								.WidgetIndex_Lambda([this]()
+								{
+									return IsRetrying() ? 1 : 0;
+								})
+
+								+ SWidgetSwitcher::Slot()
+								[
+									SNew(SButton)
+									.HAlign(HAlign_Center)
+									.VAlign(VAlign_Center)
+									.ContentPadding(FMargin(16.f, 8.f))
+									.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
+									.OnClicked(this, &SHomeScreen::OnInternetConnectionRetried)
+									[
+										SNew(STextBlock)
+										.Font(FAppStyle::GetFontStyle("NormalFont"))
+										.Text(LOCTEXT("HomeScreenReconnect", "Reconnect"))
+										.ColorAndOpacity(FStyleColors::White)
+									]
+								]
+
+								+ SWidgetSwitcher::Slot()
+								.HAlign(HAlign_Center)
+								.VAlign(VAlign_Center)
+								[
+									SNew(SCircularThrobber)
+									.NumPieces(8)
+									.Period(0.9f)
+									.Radius(10.f)
+								]
+							]
+						]
+					]
+				]
+			]
+		];
 }
 
 TSharedRef<SWidget> SHomeScreen::CreateComboButtonMenuContentWidget()
@@ -936,39 +996,105 @@ TSharedRef<SWidget> SHomeScreen::CreateComboButtonMenuContentWidget()
 	return SNullWidget::NullWidget;
 }
 
-void SHomeScreen::CheckInternetConnection()
+void SHomeScreen::ReloadCurrentSection(EConnectionState InReloadState)
 {
-	// Fire another request only if the previous one finished
-	if (HttpRetryRequest.IsValid())
+	if (!WebBrowser.IsValid() || !SectionLinks.Contains(MainHomeSelection))
+	{
+		ConnectionState = EConnectionState::Connected;
+		return;
+	}
+
+	ConnectionState = InReloadState;
+	LastReconnectSeconds = FPlatformTime::Seconds();
+
+	LoadCurrentSection();
+}
+
+void SHomeScreen::StartPageLoadTimeout()
+{
+	const bool bIsReload = ConnectionState == EConnectionState::Retrying || ConnectionState == EConnectionState::Reconnecting;
+
+	StopPageLoadTimeout();
+	PageLoadTimeoutHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSPLambda(this, [this](float InDeltaTime)
+		{
+			PageLoadTimeoutHandle.Reset();
+			OnPageLoadFailed();
+			return false;
+		}),
+		bIsReload ? RetryPageLoadTimeoutSeconds : FirstPageLoadTimeoutSeconds);
+}
+
+void SHomeScreen::OnPageLoadCompleted()
+{
+	WebBrowser->HideThrobber();
+
+	// The Chromium error page completes too, so only the page answering the check counts as connected
+	WebBrowser->ExecuteJavascript(UE::HomeScreen::Private::PageReadyCheckScript);
+}
+
+void SHomeScreen::OnPageReady()
+{
+	// Checks the URL reported by the browser
+	if (!IsSectionLinkURL(WebBrowser->GetUrl()))
 	{
 		return;
 	}
 
-	bIsRequestFinished = false;
+	StopPageLoadTimeout();
+	ConnectionState = EConnectionState::Connected;
+}
 
-	HttpRetryRequest = HttpRetryManager->CreateRequest(
-		FHttpRetrySystem::FRetryLimitCountSetting(3),
-		FHttpRetrySystem::FRetryTimeoutRelativeSecondsSetting(3),
-		FHttpRetrySystem::FRetryResponseCodes(),
-		FHttpRetrySystem::FRetryVerbs(),
-		FHttpRetrySystem::FRetryDomainsPtr());
+void SHomeScreen::OnPageLoadFailed()
+{
+	WebBrowser->HideThrobber();
+	StopPageLoadTimeout();
 
-	HttpRetryRequest->SetURL(TEXT("https://www.google.com/generate_204"));
-	HttpRetryRequest->SetVerb("GET");
+	// Retry once automatically, a failed retry leaves it disconnected
+	if (ConnectionState == EConnectionState::Connected && IsOnScreen())
+	{
+		ReloadCurrentSection(EConnectionState::Retrying);
+	}
+	else
+	{
+		ConnectionState = EConnectionState::Disconnected;
+	}
+}
 
-	HttpRetryRequest->OnProcessRequestComplete().BindLambda([this](FHttpRequestPtr Request, FHttpResponsePtr Response, bool bWasSuccessful)
+void SHomeScreen::StopPageLoadTimeout()
+{
+	if (PageLoadTimeoutHandle.IsValid())
+	{
+		FTSTicker::RemoveTicker(PageLoadTimeoutHandle);
+		PageLoadTimeoutHandle.Reset();
+	}
+}
+
+bool SHomeScreen::IsOnScreen() const
+{
+	return LastTickFrame != 0 && GFrameCounter - LastTickFrame <= OnScreenFrameTolerance;
+}
+
+bool SHomeScreen::IsSectionLinkURL(const FString& InURL) const
+{
+	const FString Domain = FPlatformHttp::GetUrlDomain(InURL);
+	if (Domain.IsEmpty())
+	{
+		return false;
+	}
+
+	for (const TPair<EMainSectionMenu, FHomeScreenSectionLink>& SectionLink : SectionLinks)
+	{
+		if (FPlatformHttp::GetUrlDomain(SectionLink.Value.BeforeLocaleURL) == Domain)
 		{
-			bIsRequestFinished = true;
-			bIsConnected = bWasSuccessful;
-			HttpRetryRequest.Reset();
-		});
-
-	HttpRetryRequest->ProcessRequest();
+			return true;
+		}
+	}
+	return false;
 }
 
 bool SHomeScreen::IsConnectedToInternet() const
 {
-	return bIsConnected;
+	return ConnectionState == EConnectionState::Connected;
 }
 
 bool SHomeScreen::IsMainSectionEnabled(EMainSectionMenu InHomeSection) const
@@ -976,9 +1102,20 @@ bool SHomeScreen::IsMainSectionEnabled(EMainSectionMenu InHomeSection) const
 	return IsConnectedToInternet() || InHomeSection == EMainSectionMenu::Home;
 }
 
-int32 SHomeScreen::GetNoInternetIconIndex() const
+bool SHomeScreen::IsReconnectCoolingDown() const
 {
-	return bIsRequestFinished? 0 /** No Internet */ : 1 /** Retrying */;
+	// No cooldown before the first retry
+	return LastReconnectSeconds > 0.0 && FPlatformTime::Seconds() - LastReconnectSeconds < ReconnectCooldownSeconds;
+}
+
+bool SHomeScreen::IsRetrying() const
+{
+	return ConnectionState == EConnectionState::Retrying || ConnectionState == EConnectionState::Reconnecting || IsReconnectCoolingDown();
+}
+
+bool SHomeScreen::CanReconnect() const
+{
+	return ConnectionState == EConnectionState::Disconnected && !IsRetrying();
 }
 
 void SHomeScreen::OnNavigateToSection(EMainSectionMenu InSectionToNavigate)
@@ -1099,7 +1236,10 @@ FText SHomeScreen::GetAutoLoadProjectComboBoxLabelText() const
 
 FReply SHomeScreen::OnInternetConnectionRetried()
 {
-	CheckInternetConnection();
+	if (CanReconnect())
+	{
+		ReloadCurrentSection(EConnectionState::Reconnecting);
+	}
 	return FReply::Handled();
 }
 
@@ -1166,47 +1306,6 @@ bool SHomeScreen::HasAlreadyLatestEngineProject() const
 	}
 
 	return false;
-}
-
-void SHomeScreen::StartInternetConnectionTickCheck()
-{
-	if (GEditor && GEditor->IsTimerManagerValid() && !CheckInternetConnectionTimerHandle.IsValid())
-	{
-		constexpr float TimerManagerCallRate = 5.f;
-		constexpr bool bLoop = true;
-
-		GEditor->GetTimerManager()->SetTimer(
-			CheckInternetConnectionTimerHandle,
-			FTimerDelegate::CreateSPLambda(this, [this]()
-				{
-					if (bIsRequestFinished)
-					{
-						if (bIsConnected || bForceRetry)
-						{
-							bForceRetry = false;
-							TimerManagerCountOnceDisconnected = 0;
-							CheckInternetConnection();
-						}
-						else
-						{
-							// When disconnected retry connection less times than when you are connected
-							TimerManagerCountOnceDisconnected += 1;
-							bForceRetry = TimerManagerCountOnceDisconnected == MaxTimerManagerCountOnceDisconnectedBeforeRetry;
-						}
-					}
-				}),
-				TimerManagerCallRate,
-				bLoop);
-	}
-}
-
-void SHomeScreen::StopInternetConnectionTickCheck()
-{
-	if (GEditor && GEditor->IsTimerManagerValid() && CheckInternetConnectionTimerHandle.IsValid())
-	{
-		GEditor->GetTimerManager()->ClearTimer(CheckInternetConnectionTimerHandle);
-		CheckInternetConnectionTimerHandle.Invalidate();
-	}
 }
 
 void SHomeScreen::RegisterOnDestructedAnalyticEvent()

@@ -35,4 +35,9 @@ void UHomeScreenWeb::OpenWebPage(const FString& InURL) const
 	}
 }
 
+void UHomeScreenWeb::NotifyPageReady()
+{
+	OnPageReadyDelegate.Broadcast();
+}
+
 #undef LOCTEXT_NAMESPACE
