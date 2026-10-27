@@ -776,12 +776,14 @@ public:
 	/**
 	 * Begin an area where a menu appears with a right click
 	 *
+	 * @param Params Additional parameters for the menu
+	 *
 	 * @return Whether the menu is open
 	 */
-	UFUNCTION(BlueprintCallable, Category = "SlateIM|Menu")
-	static bool BeginContextMenuAnchor()
+	UFUNCTION(BlueprintCallable, Category = "SlateIM|Menu", meta = (AutoCreateRefTerm = "Params"))
+	static bool BeginContextMenuAnchor(const FSlateIMMenuParams& Params)
 	{
-		return SlateIM::BeginContextMenuAnchor();
+		return SlateIM::BeginContextMenuAnchor(Params);
 	}
 
 	UFUNCTION(BlueprintCallable, Category = "SlateIM|Menu")
@@ -812,11 +814,14 @@ public:
 
 	/**
 	 * Adds a menu to the menu entry with the given name.
+	 *
+	 * @param InMenuName The label of the menu bar entry
+	 * @param Params Additional parameters for the menu
 	 */
-	UFUNCTION(BlueprintCallable, Category = "SlateIM|Menu")
-	static void AddMenuBarEntry(const FString& InMenuName)
+	UFUNCTION(BlueprintCallable, Category = "SlateIM|Menu", meta = (AutoCreateRefTerm = "Params"))
+	static void AddMenuBarEntry(const FString& InMenuName, const FSlateIMMenuParams& Params)
 	{
-		SlateIM::AddMenuBarEntry(InMenuName);
+		SlateIM::AddMenuBarEntry(InMenuName, Params);
 	}
 
 	/**

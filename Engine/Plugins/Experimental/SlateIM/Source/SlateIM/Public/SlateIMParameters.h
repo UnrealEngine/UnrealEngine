@@ -213,7 +213,14 @@ namespace SlateIM
 		/** Whether the item can be clicked. A disabled item is still shown, greyed out. */
 		bool bIsEnabled = true;
 	};
-	
+
+	// Sync with FSlateIMMenuParams
+	struct FMenuParams
+	{
+		/** Whether clicking a menu item closes the menu. Set to false to toggle several check buttons without reopening the menu. */
+		bool bCloseOnSelection = true;
+	};
+
 	// Sync with FSlateIMCollapsiblePanelParams
 	struct FCollapsiblePanelParams
 	{
@@ -704,6 +711,21 @@ struct FSlateIMMenuButtonParams
 	operator SlateIM::FMenuButtonParams() const
 	{
 		return { ToolTipText, bIsEnabled };
+	}
+};
+
+USTRUCT(BlueprintType)
+struct FSlateIMMenuParams
+{
+	GENERATED_BODY()
+
+	/** Whether clicking a menu item closes the menu. Set to false to toggle several check buttons without reopening the menu. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "SlateIM")
+	bool bCloseOnSelection = true;
+
+	operator SlateIM::FMenuParams() const
+	{
+		return { bCloseOnSelection };
 	}
 };
 

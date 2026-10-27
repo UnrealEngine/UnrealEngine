@@ -108,6 +108,12 @@ void FSlateIMTestWidget::Draw()
 	SlateIM::BeginMenuBar();
 	SlateIM::AddMenuBarEntry(TEXT("Test"));
 	SlateIM::AddMenuButton(TEXT("Option 1"));
+	// the menu stays open so that several options can be toggled in a row
+	SlateIM::AddMenuBarEntry(TEXT("Multi Select"), {.bCloseOnSelection = false});
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(MenuMultiSelectStates); ++Index)
+	{
+		SlateIM::AddMenuCheckButton(FString::Printf(TEXT("Option %d"), Index + 1), MenuMultiSelectStates[Index]);
+	}
 	SlateIM::EndMenuBar();
 
 	SlateIM::BeginBorder(FAppStyle::GetBrush("ToolPanel.GroupBorder"), {.bAbsorbMouse = bAbsorbMouse});

@@ -43,6 +43,7 @@ private:
 	bool bCollapsibleSecondExpanded = false;
 	bool MenuCheckState = true;
 	bool MenuToggleState = true;
+	bool MenuMultiSelectStates[3] = { true, false, true };
 	TOptional<EAppReturnType::Type> DialogResult;
 	int32 NumItems = 10;
 	int32 LiveNumItems = NumItems;

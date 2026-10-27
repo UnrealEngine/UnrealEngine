@@ -28,6 +28,7 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
+	virtual ~SImContextMenuAnchor() override;
 
 	virtual int32 GetNumChildren() override;
 	virtual FSlateIMChild GetChild(int32 Index) override;
@@ -51,6 +52,7 @@ public:
 	void AddMenuSection(const FStringView& SectionText);
 	void BeginSubMenu(const FStringView& SectionText);
 	void EndSubMenu();
+	void SetCloseOnSelection(const bool bInCloseOnSelection);
 	void OpenMenu(const FVector2D& InScreenPosition, const FWidgetPath* InWidgetPath = nullptr);
 	bool IsMenuOpen() const { return OpenedMenu.IsValid();  }
 	TSharedRef<SWidget> GetMenuContent() const;
@@ -61,6 +63,8 @@ private:
 	bool AddMenuInternal(const FStringView& RowText, const FStringView& ToolTipText, bool& InOutCurrentState, const EMenuType MenuType, const bool bIsEnabled);
 	void OnMenuItemExecuted(int32 MenuIndex, bool bIsCheck);
 	bool OnCanExecuteMenuItem(const int32 MenuIndex) const;
+	void OnOpenedMenuDismissed(TSharedRef<IMenu> DismissedMenu);
+	void RestoreThrottle();
 	ECheckBoxState OnGetMenuItemCheckState(int32 MenuIndex);
 	//void OnGetSubMenuContent(FMenuBuilder& MenuBuilder, int32 SubMenuIndex);
 	TSharedRef<SWidget> OnGetSubMenuContent(int32 SubMenuIndex);
@@ -90,4 +94,7 @@ private:
 	int32 CurrentMenuIndex = 0;
 	int32 CurrentSubMenuLevel = 0;
 	bool bIsDirty = false;
+	bool bCloseOnSelection = true;
+	/** Whether Slate throttling is disabled while the menu is open (see OpenMenu) */
+	bool bThrottleDisabled = false;
 };

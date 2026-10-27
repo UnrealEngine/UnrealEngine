@@ -1194,9 +1194,11 @@ namespace SlateIM
 	/**
 	 * Begin an area where a menu appears with a right click
 	 *
+	 * @param Params (optional) Additional parameters for the menu
+	 *
 	 * @return Whether the menu is open
 	 */
-	SLATEIM_API bool BeginContextMenuAnchor();
+	SLATEIM_API bool BeginContextMenuAnchor(const FMenuParams& Params = FMenuParams());
 
 	SLATEIM_API void EndContextMenuAnchor();
 
@@ -1212,10 +1214,13 @@ namespace SlateIM
 	 */
 	SLATEIM_API void EndMenuBar();
 
-	/** 
+	/**
 	 * Adds a menu to the menu entry with the given name.
+	 *
+	 * @param InMenuName The label of the menu bar entry
+	 * @param Params (optional) Additional parameters for the menu
 	 */
-	SLATEIM_API void AddMenuBarEntry(const FStringView& InMenuName);
+	SLATEIM_API void AddMenuBarEntry(const FStringView& InMenuName, const FMenuParams& Params = FMenuParams());
 
 	/**
 	 * Ends a menu bar entry 

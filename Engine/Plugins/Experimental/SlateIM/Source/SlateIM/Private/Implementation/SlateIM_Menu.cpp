@@ -15,7 +15,7 @@ namespace SlateIM
 		const FLazyName MenuBoxTag = "MenuBox";
 	}
 
-	bool BeginContextMenuAnchor()
+	bool BeginContextMenuAnchor(const FMenuParams& Params)
 	{
 		TSharedPtr<SImContextMenuAnchor> ContainerWidget;
 
@@ -39,6 +39,9 @@ namespace SlateIM
 
 		FSlateIMManager::Get().PushContainer(FContainerNode(ContainerWidget));
 		FSlateIMManager::Get().PushMenuRoot(ContainerWidget);
+
+		// after PushMenuRoot, which resets the anchor for this frame
+		ContainerWidget->SetCloseOnSelection(Params.bCloseOnSelection);
 
 		return bMenuOpened;
 	}
@@ -85,7 +88,7 @@ namespace SlateIM
 		EndHorizontalStack();
 	}
 
-	void AddMenuBarEntry(const FStringView& InMenuName)
+	void AddMenuBarEntry(const FStringView& InMenuName, const FMenuParams& Params)
 	{
 		// Pop past open menu if it isn't closed.
 		if (TSharedPtr<SImContextMenuAnchor> MenuAnchor = FSlateIMManager::Get().GetCurrentContainer<SImContextMenuAnchor>())
@@ -101,7 +104,7 @@ namespace SlateIM
 		}
 
 		SlateIM::Padding(0);
-		BeginContextMenuAnchor();
+		BeginContextMenuAnchor(Params);
 
 		SlateIM::Padding(0);
 

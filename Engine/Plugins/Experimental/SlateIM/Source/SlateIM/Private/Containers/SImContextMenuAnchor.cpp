@@ -2,6 +2,7 @@
 
 #include "SImContextMenuAnchor.h"
 
+#include "Application/ThrottleManager.h"
 #include "Framework/Application/MenuStack.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -17,6 +18,11 @@ void SImContextMenuAnchor::PrivateRegisterAttributes(FSlateAttributeInitializer&
 
 void SImContextMenuAnchor::Construct(const FArguments& InArgs)
 {
+}
+
+SImContextMenuAnchor::~SImContextMenuAnchor()
+{
+	RestoreThrottle();
 }
 
 int32 SImContextMenuAnchor::GetNumChildren()
@@ -155,6 +161,16 @@ void SImContextMenuAnchor::EndSubMenu()
 	checkf(CurrentSubMenuLevel >= 0, TEXT("Too many calls to EndSubMenu. This means you called EndSubMenu more than BeginSubMenu"));
 }
 
+void SImContextMenuAnchor::SetCloseOnSelection(const bool bInCloseOnSelection)
+{
+	if (bCloseOnSelection != bInCloseOnSelection)
+	{
+		bCloseOnSelection = bInCloseOnSelection;
+		// the flag is baked in the menu widget, rebuild it at the end of the frame
+		bIsDirty = true;
+	}
+}
+
 void SImContextMenuAnchor::OpenMenu(const FVector2D& InScreenPosition, const FWidgetPath* InWidgetPath)
 {
 	if (IsMenuOpen())
@@ -162,13 +178,37 @@ void SImContextMenuAnchor::OpenMenu(const FVector2D& InScreenPosition, const FWi
 		return;
 	}
 
-	OpenedMenu = FSlateApplication::Get().PushMenu(
-		AsShared(), 
-		InWidgetPath ? *InWidgetPath : FWidgetPath(), 
-		MenuWidget.ToSharedRef(), 
-		InScreenPosition, 
+	TSharedPtr<IMenu> Menu = FSlateApplication::Get().PushMenu(
+		AsShared(),
+		InWidgetPath ? *InWidgetPath : FWidgetPath(),
+		MenuWidget.ToSharedRef(),
+		InScreenPosition,
 		FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu)
 	);
+	OpenedMenu = Menu;
+
+	// The menu stack throttles the engine while a menu is open, which stops the world ticks. A menu that stays open
+	// is used to change things while watching them, so keep the world ticking until the menu is dismissed.
+	if (Menu.IsValid() && !bCloseOnSelection && !bThrottleDisabled)
+	{
+		FSlateThrottleManager::Get().DisableThrottle(true);
+		bThrottleDisabled = true;
+		Menu->GetOnMenuDismissed().AddSP(this, &SImContextMenuAnchor::OnOpenedMenuDismissed);
+	}
+}
+
+void SImContextMenuAnchor::OnOpenedMenuDismissed(TSharedRef<IMenu> DismissedMenu)
+{
+	RestoreThrottle();
+}
+
+void SImContextMenuAnchor::RestoreThrottle()
+{
+	if (bThrottleDisabled)
+	{
+		FSlateThrottleManager::Get().DisableThrottle(false);
+		bThrottleDisabled = false;
+	}
 }
 
 TSharedRef<SWidget> SImContextMenuAnchor::GetMenuContent() const
@@ -311,7 +351,7 @@ TSharedRef<SWidget> SImContextMenuAnchor::BuildMenu_Recursive(int32& InOutMenuIn
 {
 	int32 NumMenuItems = CurrentMenuIndex;
 
-	FMenuBuilder MenuBuilder(true, nullptr, nullptr, false, &FCoreStyle::Get(), false);
+	FMenuBuilder MenuBuilder(bCloseOnSelection, nullptr, nullptr, false, &FCoreStyle::Get(), false);
 
 	bool bHasCurrentSection = false;
 

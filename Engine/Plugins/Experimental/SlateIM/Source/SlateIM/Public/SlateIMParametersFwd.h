@@ -39,6 +39,7 @@ struct FSlateIMProgressBarParams;
 struct FSlateIMComboBoxParams;
 struct FSlateIMSelectionListParams;
 struct FSlateIMMenuButtonParams;
+struct FSlateIMMenuParams;
 struct FSlateIMCollapsiblePanelParams;
 struct FSlateIMIcon;
 struct FSlateIMTabStackParams;
@@ -95,6 +96,7 @@ namespace SlateIM
 	struct FComboBoxParams;
 	struct FSelectionListParams;
 	struct FMenuButtonParams;
+	struct FMenuParams;
 	struct FTabParams;
 	struct FModalDialogParams;
 } // SlateIM
