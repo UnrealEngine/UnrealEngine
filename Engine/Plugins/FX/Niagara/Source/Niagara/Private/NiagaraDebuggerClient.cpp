@@ -3,6 +3,8 @@
 #include "NiagaraDebuggerClient.h"
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
+#include "Misc/App.h"
+#include "Misc/Parse.h"
 #include "MessageEndpoint.h"
 #include "MessageEndpointBuilder.h"
 #include "IMessageContext.h"
@@ -27,6 +29,58 @@ DEFINE_LOG_CATEGORY(LogNiagaraDebuggerClient);
 
 namespace NiagaraDebuggerClientLocal
 {
+	/** Every command the debugger UI is able to send. Arguments are unconstrained, the command itself has to match. */
+	static const TCHAR* AllowedRemoteCommands[] =
+	{
+		TEXT("fx.Niagara.Debug.KillSpawned"),
+		TEXT("fx.Niagara.Debug.SpawnComponent"),
+		TEXT("fx.Niagara.SystemSimulation.AllowASync"),
+		TEXT("fx.ParticlePerfStats.RunTest"),
+		TEXT("stat NiagaraBaselines"),
+		TEXT("stat particleperf"),
+	};
+
+	static bool IsAllowedCommand(const FString& Command)
+	{
+		for (const TCHAR* AllowedCommand : AllowedRemoteCommands)
+		{
+			if (!Command.StartsWith(AllowedCommand, ESearchCase::IgnoreCase))
+			{
+				continue;
+			}
+
+			// Anything beyond the command name has to be an argument, otherwise KillSpawnedSomethingElse would match KillSpawned.
+			const int32 AllowedCommandLength = FCString::Strlen(AllowedCommand);
+			if (Command.Len() == AllowedCommandLength || FChar::IsWhitespace(Command[AllowedCommandLength]))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	static bool IsRemoteCommandAllowed(const FString& Command)
+	{
+		const TCHAR* Cursor = *Command;
+		FString SubCommand;
+		bool bFoundAny = false;
+		while (FParse::Line(&Cursor, SubCommand))
+		{
+			SubCommand.TrimStartAndEndInline();
+			if (SubCommand.IsEmpty())
+			{
+				continue;
+			}
+
+			bFoundAny = true;
+			if (!IsAllowedCommand(SubCommand))
+			{
+				return false;
+			}
+		}
+		return bFoundAny;
+	}
+
 	/** Copies the state that belongs to the simulation rather than to whatever is hosting it. */
 	void FillOutlinerInstanceData(FNiagaraOutlinerSystemInstanceData& InstData, FNiagaraSystemInstance& Inst)
 	{
@@ -354,11 +408,21 @@ void FNiagaraDebuggerClient::SimCacheCaptureRequest(const FNiagaraSystemSimCache
 
 void FNiagaraDebuggerClient::HandleExecConsoleCommandMessage(const FNiagaraDebuggerExecuteConsoleCommand& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
-	if (ensure(Context->GetSender() == Connection))
+	// A plain check rather than an ensure: a mismatch here is a hostile or stale sender, not a programming error.
+	if (Context->GetSender() != Connection)
 	{
-		UE_LOGF(LogNiagaraDebuggerClient, Log, "Executing console command. %ls | Session: %ls | Instance: %ls (%ls).", *Message.Command, *SessionId.ToString(), *InstanceId.ToString(), *InstanceName);
-		ExecConsoleCommand(Message);
+		UE_LOGF(LogNiagaraDebuggerClient, Warning, "Dropping console command from an unconnected sender. | Session: %ls | Instance: %ls (%ls).", *SessionId.ToString(), *InstanceId.ToString(), *InstanceName);
+		return;
 	}
+
+	if (!NiagaraDebuggerClientLocal::IsRemoteCommandAllowed(Message.Command))
+	{
+		UE_LOGF(LogNiagaraDebuggerClient, Warning, "Dropping console command that is not a Niagara debugger command. %ls | Session: %ls | Instance: %ls (%ls).", *Message.Command, *SessionId.ToString(), *InstanceId.ToString(), *InstanceName);
+		return;
+	}
+
+	UE_LOGF(LogNiagaraDebuggerClient, Log, "Executing console command. %ls | Session: %ls | Instance: %ls (%ls).", *Message.Command, *SessionId.ToString(), *InstanceId.ToString(), *InstanceName);
+	ExecConsoleCommand(Message);
 }
 
 void FNiagaraDebuggerClient::HandleDebugHUDSettingsMessage(const FNiagaraDebugHUDSettingsData& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
