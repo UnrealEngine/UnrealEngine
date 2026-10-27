@@ -69,7 +69,7 @@ namespace EpicGames.UHT.Types
 				case UhtResolvePhase.Final:
 					PropertyFlags |= ResolveAndReturnNewFlags(ValueProperty, phase);
 					MetaData.Add(ValueProperty.MetaData);
-					ValueProperty.PropertyFlags = PropertyFlags & EPropertyFlags.PropagateToArrayInner;
+					ValueProperty.PropertyFlags = (ValueProperty.PropertyFlags & EPropertyFlags.PropagateKeepInInner) | (PropertyFlags & EPropertyFlags.PropagateToArrayInner);
 					ValueProperty.MetaData.Clear();
 					PropagateFlagsFromInnerAndHandlePersistentInstanceMetadata(this, MetaData, ValueProperty);
 					UpdateCaps();
