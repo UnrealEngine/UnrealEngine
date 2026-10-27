@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "VVMSocketUtil.h"
+#include "VVMSocket.h"
 
 #include "Async/Mutex.h"
 #include "Misc/Timespan.h"
@@ -73,21 +73,21 @@ private:
 
 	TArray<uint8> PreSharedKey;
 
-	friend class FTlsConnection;
+	friend class FTlsSocket;
 };
 
 // TLS over a client socket.  OpenSSL never touches the socket.  It reads and writes ciphertext through memory BIOs,
 // and this class moves ciphertext between them and the socket.  That keeps the socket I/O, which can block, out
 // from under the locks guarding the `SSL` object, which OpenSSL doesn't allow to be used from several threads at
 // once.  See `SslMutex` and `SendMutex`.
-class FTlsConnection final : public FConnection
+class FTlsSocket final : public ISocket
 {
 public:
 	// Performs the server side of the handshake on `Socket`.  Returns null on failure, including when the handshake
 	// takes longer than `Timeout`.
-	static TUniquePtr<FTlsConnection> Accept(const TSharedRef<FTlsContext>& Context, FUniqueSocket Socket, FTimespan Timeout);
+	static TUniquePtr<FTlsSocket> Accept(const TSharedRef<FTlsContext>& Context, FUniqueSocket Socket, FTimespan Timeout);
 
-	~FTlsConnection() override;
+	~FTlsSocket() override;
 
 	bool Recv(uint8* Data, int32 Num, int32& BytesRead) override;
 
@@ -96,7 +96,7 @@ public:
 	void Close() override;
 
 private:
-	FTlsConnection(TSharedRef<FTlsContext> Context, FUniqueSocket Socket, FUniqueSsl Ssl);
+	FTlsSocket(TSharedRef<FTlsContext> Context, FUniqueSocket Socket, FUniqueSsl Ssl);
 
 #if WITH_SSL
 	bool Handshake(FTimespan Timeout);

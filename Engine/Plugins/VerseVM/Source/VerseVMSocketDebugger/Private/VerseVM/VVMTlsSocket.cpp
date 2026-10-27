@@ -2,7 +2,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
-#include "VVMTlsConnection.h"
+#include "VVMTlsSocket.h"
 #include "VVMSocketDebuggerLog.h"
 
 #include "Async/UniqueLock.h"
@@ -161,7 +161,7 @@ FTlsContext::~FTlsContext()
 	OPENSSL_cleanse(PreSharedKey.GetData(), PreSharedKey.Num());
 }
 
-TUniquePtr<FTlsConnection> FTlsConnection::Accept(const TSharedRef<FTlsContext>& Context, FUniqueSocket Socket, FTimespan Timeout)
+TUniquePtr<FTlsSocket> FTlsSocket::Accept(const TSharedRef<FTlsContext>& Context, FUniqueSocket Socket, FTimespan Timeout)
 {
 	FUniqueSsl Ssl{SSL_new(Context->SslContext.Get())};
 	if (!Ssl)
@@ -181,7 +181,7 @@ TUniquePtr<FTlsConnection> FTlsConnection::Accept(const TSharedRef<FTlsContext>&
 	}
 	SSL_set0_wbio(Ssl.Get(), OutBio.Release());
 	SSL_set_accept_state(Ssl.Get());
-	TUniquePtr<FTlsConnection> Result{new FTlsConnection(Context, ::MoveTemp(Socket), ::MoveTemp(Ssl))};
+	TUniquePtr<FTlsSocket> Result{new FTlsSocket(Context, ::MoveTemp(Socket), ::MoveTemp(Ssl))};
 	if (!Result->Handshake(Timeout))
 	{
 		return nullptr;
@@ -189,7 +189,7 @@ TUniquePtr<FTlsConnection> FTlsConnection::Accept(const TSharedRef<FTlsContext>&
 	return Result;
 }
 
-bool FTlsConnection::Handshake(FTimespan Timeout)
+bool FTlsSocket::Handshake(FTimespan Timeout)
 {
 	double Deadline = FPlatformTime::Seconds() + Timeout.GetTotalSeconds();
 	for (;;)
@@ -197,14 +197,14 @@ bool FTlsConnection::Handshake(FTimespan Timeout)
 		int Error;
 		bool bNeedsFlush;
 		{
-			UE::TUniqueLock SslLock{SslMutex};
+			UE::TUniqueLock Lock{SslMutex};
 			ERR_clear_error();
 			Error = SSL_get_error(Ssl.Get(), SSL_do_handshake(Ssl.Get()));
 			bNeedsFlush = NeedsFlush();
 		}
 		if (bNeedsFlush)
 		{
-			UE::TUniqueLock SendLock{SendMutex};
+			UE::TUniqueLock Lock{SendMutex};
 			if (!Flush())
 			{
 				return false;
@@ -235,7 +235,7 @@ bool FTlsConnection::Handshake(FTimespan Timeout)
 	}
 }
 
-bool FTlsConnection::Recv(uint8* Data, int32 Num, int32& BytesRead)
+bool FTlsSocket::Recv(uint8* Data, int32 Num, int32& BytesRead)
 {
 	for (;;)
 	{
@@ -243,7 +243,7 @@ bool FTlsConnection::Recv(uint8* Data, int32 Num, int32& BytesRead)
 		int Error;
 		bool bNeedsFlush;
 		{
-			UE::TUniqueLock SslLock{SslMutex};
+			UE::TUniqueLock Lock{SslMutex};
 			ERR_clear_error();
 			Result = SSL_read(Ssl.Get(), Data, Num);
 			Error = SSL_get_error(Ssl.Get(), Result);
@@ -251,7 +251,7 @@ bool FTlsConnection::Recv(uint8* Data, int32 Num, int32& BytesRead)
 		}
 		if (bNeedsFlush)
 		{
-			UE::TUniqueLock SendLock{SendMutex};
+			UE::TUniqueLock Lock{SendMutex};
 			if (!Flush())
 			{
 				return false;
@@ -287,7 +287,7 @@ bool FTlsConnection::Recv(uint8* Data, int32 Num, int32& BytesRead)
 	}
 }
 
-bool FTlsConnection::Send(const uint8* Data, int32 Num, int32& BytesSent)
+bool FTlsSocket::Send(const uint8* Data, int32 Num, int32& BytesSent)
 {
 	UE::TUniqueLock SendLock{SendMutex};
 	{
@@ -305,7 +305,7 @@ bool FTlsConnection::Send(const uint8* Data, int32 Num, int32& BytesSent)
 	return Flush();
 }
 
-FTlsConnection::EFillResult FTlsConnection::Fill()
+FTlsSocket::EFillResult FTlsSocket::Fill()
 {
 	uint8 Buffer[16 * 1024];
 	int32 BytesRead;
@@ -317,7 +317,7 @@ FTlsConnection::EFillResult FTlsConnection::Fill()
 	{
 		return EFillResult::EndOfStream;
 	}
-	UE::TUniqueLock SslLock{SslMutex};
+	UE::TUniqueLock Lock{SslMutex};
 	if (BIO_write(SSL_get_rbio(Ssl.Get()), Buffer, BytesRead) != BytesRead)
 	{
 		return EFillResult::Error;
@@ -325,16 +325,16 @@ FTlsConnection::EFillResult FTlsConnection::Fill()
 	return EFillResult::Filled;
 }
 
-bool FTlsConnection::NeedsFlush() const
+bool FTlsSocket::NeedsFlush() const
 {
 	return BIO_ctrl_pending(SSL_get_wbio(Ssl.Get())) != 0;
 }
 
-bool FTlsConnection::Flush()
+bool FTlsSocket::Flush()
 {
 	TArray<uint8> Buffer;
 	{
-		UE::TUniqueLock SslLock{SslMutex};
+		UE::TUniqueLock Lock{SslMutex};
 		auto Pending = BIO_ctrl_pending(SSL_get_wbio(Ssl.Get()));
 		if (Pending == 0)
 		{
@@ -391,34 +391,34 @@ FTlsContext::FTlsContext(FUniqueSslContext SslContext, TArray<uint8> PreSharedKe
 
 FTlsContext::~FTlsContext() = default;
 
-TUniquePtr<FTlsConnection> FTlsConnection::Accept(const TSharedRef<FTlsContext>&, FUniqueSocket, FTimespan)
+TUniquePtr<FTlsSocket> FTlsSocket::Accept(const TSharedRef<FTlsContext>&, FUniqueSocket, FTimespan)
 {
 	return nullptr;
 }
 
-bool FTlsConnection::Recv(uint8*, int32, int32&)
+bool FTlsSocket::Recv(uint8*, int32, int32&)
 {
 	return false;
 }
 
-bool FTlsConnection::Send(const uint8*, int32, int32&)
+bool FTlsSocket::Send(const uint8*, int32, int32&)
 {
 	return false;
 }
 #endif
 
-FTlsConnection::FTlsConnection(TSharedRef<FTlsContext> Context, FUniqueSocket Socket, FUniqueSsl Ssl)
+FTlsSocket::FTlsSocket(TSharedRef<FTlsContext> Context, FUniqueSocket Socket, FUniqueSsl Ssl)
 	: Context{::MoveTemp(Context)}
 	, Socket{::MoveTemp(Socket)}
 	, Ssl{::MoveTemp(Ssl)}
 {
 }
 
-FTlsConnection::~FTlsConnection() = default;
+FTlsSocket::~FTlsSocket() = default;
 
-void FTlsConnection::Close()
+void FTlsSocket::Close()
 {
-	// As with `FSocketConnection`, closing the socket unblocks a `Recv` waiting on it.  `Ssl` is left alone, since
+	// As with `FSocket`, closing the socket unblocks a `Recv` waiting on it.  `Ssl` is left alone, since
 	// other threads may still be using it.
 	(void)Socket->Close();
 }

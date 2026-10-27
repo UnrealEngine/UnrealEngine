@@ -6,9 +6,10 @@
 #include "VVMClient.h"
 #include "VVMServer.h"
 #include "VVMSocketDebuggerLog.h"
-#include "VVMTlsConnection.h"
+#include "VVMTlsSocket.h"
 
 #include "Async/Mutex.h"
+#include "Async/UniqueLock.h"
 
 #include "Experimental/Async/ConditionVariable.h"
 
@@ -47,27 +48,19 @@ struct AUTORTFM_DISABLE VSocketDebugger final : VCell
 	DECLARE_DERIVED_VCPPCLASSINFO(, VCell);
 	static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	VSocketDebugger(
-		FAllocationContext Context,
-		FUniqueSocket ServerSocket,
-		TUniquePtr<FConnection> ClientSocket,
-		TSharedPtr<FTlsContext> TlsContext)
+	// With `bWaitForAttach`, returns only once a debug adapter has attached and configured its first breakpoints.
+	VSocketDebugger(FAllocationContext Context, FUniqueSocket ServerSocket, TSharedPtr<FTlsContext> TlsContext, bool bWaitForAttach)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 		, StopMutex{UE::AcquireLock}
-		, Client{::MoveTemp(ServerSocket), ::MoveTemp(ClientSocket), ::MoveTemp(TlsContext), StopMutex, StopConditionVariable}
-		, Thread{FForkProcessHelper::CreateForkableThread(&Client, TEXT("Verse VM Debugger Client"))}
-		, Debugger{this}
-	{
-		Wait(StopConditionVariable, StopMutex);
-		StopMutex.Unlock();
-	}
-
-	VSocketDebugger(FAllocationContext Context, FUniqueSocket ServerSocket, TSharedPtr<FTlsContext> TlsContext)
-		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 		, Client{::MoveTemp(ServerSocket), ::MoveTemp(TlsContext), StopMutex, StopConditionVariable}
 		, Thread{FForkProcessHelper::CreateForkableThread(&Client, TEXT("Verse VM Debugger Client"))}
 		, Debugger{this}
 	{
+		if (bWaitForAttach)
+		{
+			Wait(StopConditionVariable, StopMutex);
+		}
+		StopMutex.Unlock();
 	}
 
 	VSocketDebugger(const VSocketDebugger&) = delete;
@@ -120,11 +113,6 @@ struct AUTORTFM_DISABLE VSocketDebugger final : VCell
 		Client.AddLocation(Context, FilePath, Location);
 	}
 
-	void AddTask(FAccessContext Context, VTask& Task)
-	{
-		Client.AddTask(Context, Task);
-	}
-
 	void Destroy()
 	{
 		// `Close` the `Client` before waiting for the thread to die.  If the
@@ -140,8 +128,6 @@ struct AUTORTFM_DISABLE VSocketDebugger final : VCell
 	}
 
 private:
-	void ConductCensusImpl();
-
 	void StopIfBreakpoint(FRunningContext Context, const FOp& PC, VFrame& Frame, VTask& Task)
 	{
 		VProcedure& Procedure = *Frame.Procedure;
@@ -159,8 +145,7 @@ private:
 		{
 			return;
 		}
-		TWriteBarrier<VUniqueString> SourcePath{Context, GetSourcePath(Context, *FilePath)};
-		if (TOptional<FHitBreakpoint> HitBreakpoint = Client.FindBreakpoint(SourcePath, *Location))
+		if (TOptional<FHitBreakpoint> HitBreakpoint = Client.FindBreakpoint(*FilePath, *Location))
 		{
 			Stop(Context, PC, Frame, Task, *HitBreakpoint);
 		}
@@ -199,8 +184,7 @@ private:
 		{
 			return;
 		}
-		TWriteBarrier<VUniqueString> SourcePath{Context, GetSourcePath(Context, *FilePath)};
-		if (TOptional<FHitBreakpoint> HitBreakpoint = Client.FindBreakpoint(SourcePath, *Location))
+		if (TOptional<FHitBreakpoint> HitBreakpoint = Client.FindBreakpoint(*FilePath, *Location))
 		{
 			Stop(Context, PC, Frame, Task, *HitBreakpoint);
 		}
@@ -249,8 +233,7 @@ private:
 		{
 			return;
 		}
-		TWriteBarrier<VUniqueString> SourcePath{Context, GetSourcePath(Context, *FilePath)};
-		if (TOptional<FHitBreakpoint> HitBreakpoint = Client.FindBreakpoint(SourcePath, *Location))
+		if (TOptional<FHitBreakpoint> HitBreakpoint = Client.FindBreakpoint(*FilePath, *Location))
 		{
 			Stop(Context, PC, Frame, Task, *HitBreakpoint);
 		}
@@ -266,11 +249,14 @@ private:
 	void Stop(FRunningContext Context, const FOp& PC, VFrame& Frame, VTask& Task, TReason&& Reason)
 	{
 		LastStoppedFrame.Set(Context, &Frame);
-		Client.SetStackTrace(Context, PC, Frame, Task);
-		StopMutex.Lock();
-		(void)Client.SendStoppedEvent(Context, ::Forward<TReason>(Reason));
+		UE::TUniqueLock Lock{StopMutex};
+		// The debug adapter may have been detached since deciding to stop, in which case nothing would resume.
+		if (!Client.IsAttached())
+		{
+			return;
+		}
+		(void)Client.SendStoppedEvent(Context, PC, Frame, Task, ::Forward<TReason>(Reason));
 		Wait(StopConditionVariable, StopMutex);
-		StopMutex.Unlock();
 	}
 
 	bool IsAncestorOf(const VFrame& Left, const VFrame& Right)
@@ -324,8 +310,8 @@ private:
 	TWriteBarrier<VUniqueString> PrevFilePath;
 	FLocation PrevLocation{0};
 
-	// Largely a duplicate of `FClient::CurrentFrame` that is only acccessed
-	// from the interpreter thread.
+	// The frame the interpreter last stopped in.  Only accessed from the
+	// interpreter thread.
 	TWriteBarrier<VFrame> LastStoppedFrame;
 
 	struct FDebugger : Verse::FDebugger
@@ -345,14 +331,9 @@ private:
 			Outer->AddLocation(Context, FilePath, Location);
 		}
 
-		void AddTask(FAccessContext Context, VTask& Task)
+		bool IsAttached() override
 		{
-			Outer->AddTask(Context, Task);
-		}
-
-		virtual bool HasConnectedClient()
-		{
-			return Outer->Client.GetState() != FClient::EState::Disconnect;
+			return Outer->Client.IsAttached();
 		}
 
 		VSocketDebugger* Outer;
@@ -370,11 +351,6 @@ void VSocketDebugger::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(Client, TEXT("Client"));
 	Visitor.Visit(PrevFrame, TEXT("PrevFrame"));
 	Visitor.Visit(PrevFilePath, TEXT("PrevFilePath"));
-}
-
-void VSocketDebugger::ConductCensusImpl()
-{
-	Client.ConductCensus();
 }
 
 TGlobalHeapPtr<VSocketDebugger> Debugger;
@@ -402,10 +378,11 @@ bool SetListening(
 	OutPort = ServerSocket->GetPortNo();
 #if WITH_VERSE_VM
 	FAllocationContext Context{FRunningContextPromise{}};
-	Debugger.Set(Context, new (Context.Allocate(FHeap::DestructorAndCensusSpace, sizeof(VSocketDebugger))) VSocketDebugger{
+	Debugger.Set(Context, new (Context.Allocate(FHeap::DestructorSpace, sizeof(VSocketDebugger))) VSocketDebugger{
 							  Context,
 							  ::MoveTemp(ServerSocket),
-							  ::MoveTemp(TlsContext)});
+							  ::MoveTemp(TlsContext),
+							  false});
 	SetDebugger(&Debugger->AsDebugger());
 #endif
 	return true;
@@ -432,31 +409,13 @@ bool SetAttached(int32 Port, TSharedPtr<FTlsContext> TlsContext)
 	{
 		return false;
 	}
-	FUniqueSocket Socket{Server::Accept(*SocketSubsystem, *ServerSocket)};
-	if (!Socket)
-	{
-		return false;
-	}
 #if WITH_VERSE_VM
-	TUniquePtr<FConnection> ClientSocket;
-	if (TlsContext)
-	{
-		ClientSocket = FTlsConnection::Accept(TlsContext.ToSharedRef(), ::MoveTemp(Socket), FTimespan::FromSeconds(TlsHandshakeTimeoutSeconds));
-		if (!ClientSocket)
-		{
-			return false;
-		}
-	}
-	else
-	{
-		ClientSocket = ::MakeUnique<FSocketConnection>(::MoveTemp(Socket));
-	}
 	FAllocationContext Context{FRunningContextPromise{}};
 	Debugger.Set(Context, new (Context.Allocate(FHeap::DestructorSpace, sizeof(VSocketDebugger))) VSocketDebugger{
 							  Context,
 							  ::MoveTemp(ServerSocket),
-							  ::MoveTemp(ClientSocket),
-							  ::MoveTemp(TlsContext)});
+							  ::MoveTemp(TlsContext),
+							  true});
 	SetDebugger(&Debugger->AsDebugger());
 #endif
 	return true;

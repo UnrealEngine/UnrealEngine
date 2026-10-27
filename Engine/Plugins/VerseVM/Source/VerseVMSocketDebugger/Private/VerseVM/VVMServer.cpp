@@ -52,12 +52,12 @@ FUniqueSocket Server::Listen(ISocketSubsystem& SocketSubsystem, const FInternetA
 	return Socket;
 }
 
-FUniqueSocket Server::Accept(ISocketSubsystem& SocketSubsystem, FSocket& Socket)
+FUniqueSocket Server::Accept(ISocketSubsystem& SocketSubsystem, ::FSocket& Socket)
 {
 	return FUniqueSocket{Socket.Accept("Verse VM Debugger Client"), &SocketSubsystem};
 }
 
-FUniqueSocket Server::Accept(FSocket& Socket)
+FUniqueSocket Server::Accept(::FSocket& Socket)
 {
 	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get();
 	if (!SocketSubsystem)

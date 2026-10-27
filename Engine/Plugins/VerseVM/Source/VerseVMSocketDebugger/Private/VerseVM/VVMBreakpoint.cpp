@@ -76,51 +76,47 @@ TOptional<SocketDebugger::FBreakpoints> SocketDebugger::ToFirstBreakpoints(FRunn
 		const TSharedPtr<FJsonObject>* Object;
 		if (!Element->TryGetObject(Object))
 		{
-			return {};
+			continue;
 		}
 		VUniqueString* SourcePath = TryGetSourcePath(Context, **Object);
 		if (!SourcePath)
 		{
-			return {};
+			continue;
 		}
 		// The first set of breakpoints come from VerseDebugSession with id's
 		// already assigned.
 		uint32 Id;
 		if (!(*Object)->TryGetNumberField(TEXT("id"), Id))
 		{
-			return {};
+			continue;
 		}
 		uint32 Line;
 		if (!(*Object)->TryGetNumberField(TEXT("line"), Line))
 		{
-			return {};
+			continue;
 		}
 		FirstBreakpoints.FindOrAdd(TWriteBarrier{Context, *SourcePath}).Emplace(Id, FLocation{Line});
 	}
 	return FirstBreakpoints;
 }
 
-TOptional<SocketDebugger::FBreakpoint> SocketDebugger::ToBreakpoint(uint64& NumBreakpoints, const FJsonValue& Value)
+TOptional<SocketDebugger::FBreakpoint> SocketDebugger::ToBreakpoint(const FJsonValue& Value)
 {
 	const TSharedPtr<FJsonObject>* Object;
 	if (!Value.TryGetObject(Object))
 	{
 		return {};
 	}
-	// New breakpoints added via "setBreakpoints" after attach must be assigned
-	// a unique id.
-	uint32 Id = NumBreakpoints++;
 	uint32 Line;
 	if (!(*Object)->TryGetNumberField(TEXT("line"), Line))
 	{
 		return {};
 	}
-	return FBreakpoint{Id, FLocation{Line}};
+	return FBreakpoint{0, FLocation{Line}};
 }
 
 TOptional<TTuple<TWriteBarrier<VUniqueString>, SocketDebugger::FSourcePathBreakpoints>> SocketDebugger::ToBreakpoints(
 	FRunningContext Context,
-	uint64& NumBreakpoints,
 	const FJsonObject& Object)
 {
 	VUniqueString* SourcePath = TryGetSourcePath(Context, Object);
@@ -136,7 +132,7 @@ TOptional<TTuple<TWriteBarrier<VUniqueString>, SocketDebugger::FSourcePathBreakp
 	TArray<FBreakpoint> Breakpoints;
 	for (const TSharedPtr<FJsonValue>& SourceBreakpoint : *SourceBreakpoints)
 	{
-		TOptional<FBreakpoint> Breakpoint = ToBreakpoint(NumBreakpoints, *SourceBreakpoint);
+		TOptional<FBreakpoint> Breakpoint = ToBreakpoint(*SourceBreakpoint);
 		if (!Breakpoint)
 		{
 			return {};

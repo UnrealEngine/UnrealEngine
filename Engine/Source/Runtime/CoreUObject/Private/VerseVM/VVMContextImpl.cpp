@@ -169,7 +169,7 @@ FContextImpl* FContextImpl::ClaimOrAllocateContext(EContextHeapRole HeapRole)
 	FContextImpl* Result;
 	Result = CurrentThreadContext.Get();
 	auto ApplyDebuggingBits = [](FContextImpl* Context) {
-		if (GetDebugger() && GetDebugger()->HasConnectedClient())
+		if (GetDebugger() && GetDebugger()->IsAttached())
 		{
 			Context->State |= HasDebuggerBit;
 		}

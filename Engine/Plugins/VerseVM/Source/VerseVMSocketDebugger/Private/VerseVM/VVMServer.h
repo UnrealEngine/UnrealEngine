@@ -13,7 +13,7 @@ TSharedPtr<FInternetAddr> GetAddress(ISocketSubsystem&, const FString& Host, int
 
 FUniqueSocket Listen(ISocketSubsystem&, const FInternetAddr&);
 
-FUniqueSocket Accept(ISocketSubsystem&, FSocket&);
+FUniqueSocket Accept(ISocketSubsystem&, ::FSocket&);
 
-FUniqueSocket Accept(FSocket&);
+FUniqueSocket Accept(::FSocket&);
 } // namespace Verse::SocketDebugger::Server

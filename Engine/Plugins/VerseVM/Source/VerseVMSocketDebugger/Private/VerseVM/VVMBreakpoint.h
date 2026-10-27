@@ -36,9 +36,11 @@ VUniqueString& GetSourcePath(FAllocationContext, VUniqueString& FilePath);
 
 TOptional<FBreakpoints> ToFirstBreakpoints(FRunningContext, const FJsonValue&);
 
-TOptional<FBreakpoint> ToBreakpoint(uint64& NumBreakpoints, const FJsonValue&);
+// The breakpoint's `Id` is left for the caller to assign.
+TOptional<FBreakpoint> ToBreakpoint(const FJsonValue&);
 
-TOptional<TTuple<TWriteBarrier<VUniqueString>, FSourcePathBreakpoints>> ToBreakpoints(FRunningContext, uint64& NumBreakpoints, const FJsonObject&);
+// The breakpoints' `Id`s are left for the caller to assign.
+TOptional<TTuple<TWriteBarrier<VUniqueString>, FSourcePathBreakpoints>> ToBreakpoints(FRunningContext, const FJsonObject&);
 
 TSharedRef<FJsonObject> ToJsonObject(const FBreakpoint&);
 

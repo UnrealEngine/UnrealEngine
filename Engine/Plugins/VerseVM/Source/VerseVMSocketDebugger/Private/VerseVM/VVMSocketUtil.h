@@ -2,62 +2,27 @@
 
 #pragma once
 
-#include "Dom/JsonValue.h"
+#include "VVMSocket.h"
 
-#include "SocketSubsystem.h"
-#include "Sockets.h"
+#include "Dom/JsonValue.h"
 
 namespace Verse::SocketDebugger
 {
-struct FConnection
-{
-	virtual ~FConnection() = default;
+TOptional<uint32> RecvUint32BE(ISocket&);
 
-	virtual bool Recv(uint8* Data, int32 Num, int32& BytesRead) = 0;
+bool SendUint32BE(ISocket&, uint32);
 
-	virtual bool Send(const uint8* Data, int32 Num, int32& BytesSent) = 0;
+TUniquePtr<char[]> RecvCharArray(ISocket&, uint32);
 
-	// Unblocks a `Recv` or `Send` in progress on another thread.
-	virtual void Close() = 0;
-};
+TOptional<FString> RecvString(ISocket&);
 
-struct FSocketConnection final : FConnection
-{
-	explicit FSocketConnection(FUniqueSocket Socket)
-		: Socket{::MoveTemp(Socket)}
-	{
-	}
+// Callers must keep other sends from interleaving with this one.
+bool SendString(ISocket&, const FString&);
 
-	bool Recv(uint8* Data, int32 Num, int32& BytesRead) override
-	{
-		return Socket->Recv(Data, Num, BytesRead);
-	}
+// Unset if the connection failed or the message is too large to accept, after which nothing more can be read.  Null
+// if the message isn't JSON.
+TOptional<TSharedPtr<FJsonValue>> RecvJsonValue(ISocket&);
 
-	bool Send(const uint8* Data, int32 Num, int32& BytesSent) override
-	{
-		return Socket->Send(Data, Num, BytesSent);
-	}
-
-	void Close() override
-	{
-		(void)Socket->Close();
-	}
-
-private:
-	FUniqueSocket Socket;
-};
-
-TOptional<uint32> RecvUint32BE(FConnection&);
-
-bool SendUint32BE(FConnection&, uint32);
-
-TUniquePtr<char[]> RecvCharArray(FConnection&, uint32);
-
-TOptional<FString> RecvString(FConnection&);
-
-bool SendString(FCriticalSection*, FConnection&, const FString&);
-
-TSharedPtr<FJsonValue> RecvJsonValue(FConnection&);
-
-bool SendJsonObject(FCriticalSection*, FConnection&, const TSharedRef<FJsonObject>&);
+// Callers must keep other sends from interleaving with this one.
+bool SendJsonObject(ISocket&, const TSharedRef<FJsonObject>&);
 } // namespace Verse::SocketDebugger

@@ -96,12 +96,7 @@ struct AUTORTFM_DISABLE VTask : VValueObject
 	{
 		VEmergentType& TaskEmergentType = *EmergentType;
 		uint64 NumIndexedFields = TaskEmergentType.Shape->NumIndexedFields;
-		VTask& Result = *new (AllocateCell(Context, StaticCppClassInfo, NumIndexedFields)) VTask(Context, TaskEmergentType, YieldPC, YieldFrame, YieldTask, Parent, InRootFrame);
-		if (FDebugger* Debugger = GetDebugger())
-		{
-			Debugger->AddTask(Context, Result);
-		}
-		return Result;
+		return *new (AllocateCell(Context, StaticCppClassInfo, NumIndexedFields)) VTask(Context, TaskEmergentType, YieldPC, YieldFrame, YieldTask, Parent, InRootFrame);
 	}
 
 	COREUOBJECT_API void AddToTaskGroup(FAllocationContext Context);

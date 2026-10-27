@@ -3,6 +3,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "VVMSocketUtil.h"
+#include "VVMSocketDebuggerLog.h"
 
 #include "Dom/JsonValue.h"
 #include "Serialization/JsonReader.h"
@@ -12,7 +13,13 @@
 
 namespace Verse
 {
-TOptional<uint32> SocketDebugger::RecvUint32BE(FConnection& Connection)
+namespace
+{
+// Far larger than any request, so that only a broken or hostile peer exceeds it.
+constexpr uint32 MaxMessageSize = 64 * 1024 * 1024;
+} // namespace
+
+TOptional<uint32> SocketDebugger::RecvUint32BE(ISocket& Connection)
 {
 	uint8 Data[sizeof(uint32)];
 	for (int32 Read = 0; Read != sizeof(uint32);)
@@ -36,7 +43,7 @@ TOptional<uint32> SocketDebugger::RecvUint32BE(FConnection& Connection)
 	return Result;
 }
 
-bool SocketDebugger::SendUint32BE(FConnection& Connection, uint32 Arg)
+bool SocketDebugger::SendUint32BE(ISocket& Connection, uint32 Arg)
 {
 	uint8 Data[sizeof(uint32)];
 	Data[0] = Arg >> 24;
@@ -55,7 +62,7 @@ bool SocketDebugger::SendUint32BE(FConnection& Connection, uint32 Arg)
 	return true;
 }
 
-TUniquePtr<char[]> SocketDebugger::RecvCharArray(FConnection& Connection, uint32 Num)
+TUniquePtr<char[]> SocketDebugger::RecvCharArray(ISocket& Connection, uint32 Num)
 {
 	TUniquePtr<char[]> Result = ::MakeUnique<char[]>(Num);
 	for (uint32 Read = 0; Read != Num;)
@@ -74,7 +81,7 @@ TUniquePtr<char[]> SocketDebugger::RecvCharArray(FConnection& Connection, uint32
 	return Result;
 }
 
-TOptional<FString> SocketDebugger::RecvString(FConnection& Connection)
+TOptional<FString> SocketDebugger::RecvString(ISocket& Connection)
 {
 	TOptional<uint32> Num = RecvUint32BE(Connection);
 	if (!Num)
@@ -89,11 +96,10 @@ TOptional<FString> SocketDebugger::RecvString(FConnection& Connection)
 	return FString::ConstructFromPtrSize(CharArray.Get(), *Num);
 }
 
-bool SocketDebugger::SendString(FCriticalSection* CriticalSection, FConnection& Connection, const FString& Arg)
+bool SocketDebugger::SendString(ISocket& Connection, const FString& Arg)
 {
 	auto Utf8String = ::StringCast<UTF8CHAR>(*Arg);
 	int32 Len = FCStringUtf8::Strlen(Utf8String.Get());
-	FScopeLock Lock{CriticalSection};
 	if (!SendUint32BE(Connection, static_cast<uint32>(Len)))
 	{
 		return false;
@@ -110,29 +116,35 @@ bool SocketDebugger::SendString(FCriticalSection* CriticalSection, FConnection& 
 	return true;
 }
 
-TSharedPtr<FJsonValue> SocketDebugger::RecvJsonValue(FConnection& Connection)
+TOptional<TSharedPtr<FJsonValue>> SocketDebugger::RecvJsonValue(ISocket& Connection)
 {
 	TOptional<uint32> Num = RecvUint32BE(Connection);
 	if (!Num)
 	{
-		return nullptr;
+		return {};
+	}
+	if (*Num > MaxMessageSize)
+	{
+		UE_LOGF(LogVerseVMSocketDebugger, Warning, "Verse VM debugger message of %u bytes exceeds the maximum of %u.", *Num, MaxMessageSize);
+		return {};
 	}
 	TUniquePtr<char[]> Array = RecvCharArray(Connection, *Num);
 	if (!Array)
 	{
-		return nullptr;
+		return {};
 	}
-	TStringView<char> StringView{Array.Get(), *Num};
+	TStringView<char> StringView{Array.Get(), static_cast<int32>(*Num)};
 	TSharedRef<TJsonStringViewReader<char>> Reader = TJsonStringViewReader<char>::Create(StringView);
 	TSharedPtr<FJsonValue> Value;
 	if (!FJsonSerializer::Deserialize(*Reader, Value))
 	{
-		return nullptr;
+		UE_LOGF(LogVerseVMSocketDebugger, Warning, "Verse VM debugger message isn't JSON.");
+		return TSharedPtr<FJsonValue>{};
 	}
 	return Value;
 }
 
-bool SocketDebugger::SendJsonObject(FCriticalSection* CriticalSection, FConnection& Connection, const TSharedRef<FJsonObject>& Object)
+bool SocketDebugger::SendJsonObject(ISocket& Connection, const TSharedRef<FJsonObject>& Object)
 {
 	FString String;
 	// The result is not TSharedRef<TJsonWriter<>>, but some other instantiation.
@@ -141,7 +153,7 @@ bool SocketDebugger::SendJsonObject(FCriticalSection* CriticalSection, FConnecti
 	{
 		return false;
 	}
-	if (!SendString(CriticalSection, Connection, String))
+	if (!SendString(Connection, String))
 	{
 		return false;
 	}

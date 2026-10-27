@@ -6,8 +6,9 @@
 
 #include "VVMBreakpoint.h"
 #include "VVMSocketUtil.h"
-#include "VVMTlsConnection.h"
+#include "VVMTlsSocket.h"
 
+#include "Async/UniqueLock.h"
 #include "HAL/Runnable.h"
 
 #include "Dom/JsonValue.h"
@@ -19,6 +20,8 @@
 #include "VerseVM/VVMFrame.h"
 #include "VerseVM/VVMTask.h"
 #include "VerseVM/VVMUniqueString.h"
+
+#include <atomic>
 
 namespace Verse::SocketDebugger
 {
@@ -51,23 +54,6 @@ struct FThread
 
 struct FClient final : FRunnable
 {
-	// Debug adapters must connect with TLS if `TlsContext` is non-null, which
-	// `ClientSocket` must already have done.
-	FClient(
-		FUniqueSocket ServerSocket,
-		TUniquePtr<FConnection> ClientSocket,
-		TSharedPtr<FTlsContext> TlsContext,
-		UE::FMutex& StopMutex,
-		UE::FConditionVariable& StopConditionVariable)
-		: ServerSocket{::MoveTemp(ServerSocket)}
-		, TlsContext{::MoveTemp(TlsContext)}
-		, StopMutex{StopMutex}
-		, StopConditionVariable{StopConditionVariable}
-		, State{EState::Continue}
-	{
-		SetClientSocket(::MoveTemp(ClientSocket));
-	}
-
 	// Debug adapters must connect with TLS if `TlsContext` is non-null.
 	FClient(
 		FUniqueSocket ServerSocket,
@@ -86,15 +72,11 @@ struct FClient final : FRunnable
 
 	void AddLocation(FAllocationContext, VUniqueString& FilePath, const FLocation&);
 
-	bool SendStoppedEvent(FAccessContext, uint32 HitBreakpointId);
+	bool SendStoppedEvent(FAccessContext, const FOp&, VFrame&, VTask&, uint32 HitBreakpointId);
 
-	bool SendStoppedEvent(FAccessContext, const FString& Reason);
+	bool SendStoppedEvent(FAccessContext, const FOp&, VFrame&, VTask&, const FString& Reason);
 
-	TOptional<FHitBreakpoint> FindBreakpoint(const TWriteBarrier<VUniqueString>& FilePath, const FLocation&);
-
-	void SetStackTrace(FAccessContext, const FOp&, VFrame&, VTask&);
-
-	void AddTask(FAccessContext, VTask&);
+	TOptional<FHitBreakpoint> FindBreakpoint(VUniqueString& FilePath, const FLocation&);
 
 	enum class EState
 	{
@@ -106,7 +88,18 @@ struct FClient final : FRunnable
 		Disconnect
 	};
 
-	EState GetState();
+	EState GetState() const
+	{
+		return State;
+	}
+
+	// Whether a debug adapter has connected and configured its first breakpoints, without having since been detached.
+	// Changes before contexts are marked as having a debugger or not, and before notifying `StopConditionVariable`.
+	// Becomes false only while holding `StopMutex`.
+	bool IsAttached() const
+	{
+		return State != EState::Disconnect;
+	}
 
 	int32 AllocateValue(FAccessContext, VValue);
 	int32 AllocateCell(FAccessContext, VCell&);
@@ -115,40 +108,43 @@ struct FClient final : FRunnable
 	template <typename TVisitor>
 	friend void Visit(TVisitor&, FClient& Value);
 
-	void ConductCensus();
-
 	void Close();
 
 	void Destroy();
 
 private:
-	bool Initialize(FIOContext);
-
+	// Waits for a debug adapter to connect and configure its first breakpoints.  False once `Close`d.
 	bool Connect(FIOContext);
 
-	bool Configure(FIOContext);
+	bool Configure(FIOContext, ISocket&);
 
-	bool Configure(FRunningContext);
+	// Answers requests until the debug adapter disconnects or its connection fails.
+	void Serve(FIOContext);
+
+	// Forgets the debug adapter, resuming the interpreter if it is stopped.
+	void Detach();
 
 	bool SendBreakpointChangedEvent(const FBreakpoint& Breakpoint);
 
-	bool SetBreakpointsResponse(FRunningContext Context, const FJsonObject& Arg);
+	bool SendResponse(const FString& Type, uint32 Seq, uint32 RequestSeq, TSharedPtr<FJsonObject> Body = nullptr);
+
+	bool SendErrorResponse(const FString& Type, uint32 Seq, uint32 RequestSeq, const FString& Message);
+
+	bool SetBreakpointsResponse(FRunningContext, uint32 Seq, uint32 RequestSeq, const FJsonObject& Request);
 
 	void VerifyLocations(const TWriteBarrier<VUniqueString>& SourcePath, TArray<FBreakpoint>& SourcePathBreakpoints);
 
-	bool ContinueResponse(const FJsonObject&, EState NewState, const FString& NewStateName);
+	bool ContinueResponse(uint32 Seq, uint32 RequestSeq, EState NewState, const FString& NewStateName);
 
-	bool PauseResponse(const FJsonObject&);
+	bool PauseResponse(uint32 Seq, uint32 RequestSeq);
 
-	bool ThreadsResponse(FRunningContext, const FJsonObject&);
+	bool ThreadsResponse(FRunningContext, uint32 Seq, uint32 RequestSeq);
 
-	bool IsCurrentThread(const VTask&);
-
-	TOptional<int32> FillThreads(FAccessContext);
+	int32 FillThreads(FAccessContext, const FOp&, VFrame&, VTask&);
 
 	TArray<TSharedPtr<FJsonValue>> GetThreads();
 
-	bool StackTraceResponse(FRunningContext, const FJsonObject&);
+	bool StackTraceResponse(FRunningContext, uint32 Seq, uint32 RequestSeq, const FJsonObject& Request);
 
 	TArray<TSharedPtr<FJsonValue>> ToStackFrames(
 		FRunningContext,
@@ -165,11 +161,9 @@ private:
 		const FNativeFrame*,
 		TArray<TSharedPtr<FJsonValue>>& Result);
 
-	bool ScopesResponse(FAccessContext, const FJsonObject&);
+	bool ScopesResponse(FAccessContext, uint32 Seq, uint32 RequestSeq, const FJsonObject& Request);
 
-	bool VariablesResponse(FRunningContext, const FJsonObject&);
-
-	bool DisconnectResponse(FIOContext Context, const FJsonObject& Arg);
+	bool VariablesResponse(FRunningContext, uint32 Seq, uint32 RequestSeq, const FJsonObject& Request);
 
 	int32 AllocateThread(
 		FAccessContext,
@@ -199,44 +193,33 @@ private:
 
 	bool SendJsonObject(const TSharedRef<FJsonObject>&);
 
-	// Sets/Nulls `ClientSocket` and updates FContext's appropriately
-	void SetClientSocket(TUniquePtr<FConnection>&& Connection);
-	void NullifyClientSocket();
+	TUniquePtr<ISocket> MakeSocket(FUniqueSocket Socket);
 
 	FUniqueSocket ServerSocket;
 
 	TSharedPtr<FTlsContext> TlsContext;
 
-	// Sending to `ClientSocket` is guarded with a lock, though `FConnection`
+	// Sending to `ClientSocket` is guarded with a lock, though `ISocket`
 	// allows concurrent `Send`s.  `send`s of the header (size) and body must
 	// not have interleaved `send`s.  Note that `recv`s need not be similarly
-	// guarded, as `recv`s only occur on the debugger client thread.
+	// guarded, as `recv`s only occur on the debugger client thread.  Also
+	// guards `bClosed`.
 	FCriticalSection ClientSocketCriticalSection;
-	TUniquePtr<FConnection> ClientSocket;
+	TUniquePtr<ISocket> ClientSocket;
+
+	// Set by `Close`, after which `Connect` stops accepting.
+	bool bClosed{false};
 
 	UE::FMutex& StopMutex;
 	UE::FConditionVariable& StopConditionVariable;
 
-	FCriticalSection LocationsCriticalSection;
-	FLocations Locations;
-
+	// Also guards `Locations`.
 	FCriticalSection BreakpointsCriticalSection;
 	uint64 NumBreakpoints{0};
 	FBreakpoints Breakpoints;
+	FLocations Locations;
 
-	FCriticalSection StateCriticalSection;
-	EState State;
-
-	FCriticalSection StackTraceCriticalSection;
-	const FOp* CurrentPC{nullptr};
-	TWriteBarrier<VFrame> CurrentFrame;
-	TWriteBarrier<VTask> CurrentTask;
-	const FNativeFrame* CurrentNativeFrame;
-
-	FCriticalSection TasksCriticalSection;
-	// Set of all tasks ever passed to `Notify`.  Cancelled tasks are removed on
-	// access.
-	TSet<VTask*> WeakTasks;
+	std::atomic<EState> State;
 
 	FCriticalSection VariablesReferencesCriticalSection;
 	// `VTask`s referenced while the interpreter is suspended and cleared when
@@ -253,29 +236,16 @@ private:
 template <typename TVisitor>
 inline void Visit(TVisitor& Visitor, FClient& Value)
 {
-	Visitor.Visit(Value.CurrentFrame, TEXT("CurrentFrame"));
-	Visitor.Visit(Value.CurrentTask, TEXT("CurrentTask"));
 	{
-		FScopeLock Lock{&Value.BreakpointsCriticalSection};
+		UE::TUniqueLock Lock{Value.BreakpointsCriticalSection};
 		Visitor.Visit(Value.Breakpoints, TEXT("Breakpoints"));
+		Visitor.Visit(Value.Locations, TEXT("Locations"));
 	}
 	{
-		FScopeLock Lock{&Value.VariablesReferencesCriticalSection};
+		UE::TUniqueLock Lock{Value.VariablesReferencesCriticalSection};
 		Visitor.Visit(Value.Threads, TEXT("Threads"));
 		Visitor.Visit(Value.Frames, TEXT("Frames"));
 		Visitor.Visit(Value.Values, TEXT("Values"));
-	}
-}
-
-inline void FClient::ConductCensus()
-{
-	FScopeLock Lock{&TasksCriticalSection};
-	for (auto I = WeakTasks.CreateIterator(); I; ++I)
-	{
-		if (!FHeap::IsMarked(*I))
-		{
-			I.RemoveCurrent();
-		}
 	}
 }
 } // namespace Verse::SocketDebugger
