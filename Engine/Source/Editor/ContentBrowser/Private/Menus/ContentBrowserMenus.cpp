@@ -320,6 +320,8 @@ FDelayedAutoRegisterHelper SContentBrowser::ToolBarMenuRegistration(
 
 							PathBoxEntry.WidgetData.StyleParams.SizeRule = FSizeParam::SizeRule_StretchContent;
 							PathBoxEntry.WidgetData.StyleParams.FillSize = 1.0f;
+							// Without a min size the wrap follows the breadcrumb length, moving the history buttons between rows
+							PathBoxEntry.WidgetData.StyleParams.MinimumSize = 200.0f;
 							PathBoxEntry.WidgetData.StyleParams.DesiredHeightOverride = 24.0f; // Match the height of the other widgets
 						}
 					}
