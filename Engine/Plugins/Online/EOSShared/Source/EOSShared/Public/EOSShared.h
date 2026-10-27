@@ -52,6 +52,7 @@
 EOS_ENUM_FORWARD_DECL(EOS_EApplicationStatus);
 EOS_ENUM_FORWARD_DECL(EOS_EAuthScopeFlags);
 EOS_ENUM_FORWARD_DECL(EOS_EAuthTokenType);
+EOS_ENUM_FORWARD_DECL(EOS_EConnectionClosedReason);
 EOS_ENUM_FORWARD_DECL(EOS_EDesktopCrossplayStatus);
 EOS_ENUM_FORWARD_DECL(EOS_EFriendsStatus);
 EOS_ENUM_FORWARD_DECL(EOS_ELoginCredentialType);
@@ -90,6 +91,7 @@ EOSSHARED_API void LexFromString(EOS_EpicAccountId& AccountId, const TCHAR* Stri
 
 EOSSHARED_API const TCHAR* LexToString(const EOS_EApplicationStatus ApplicationStatus);
 EOSSHARED_API const TCHAR* LexToString(const EOS_EAuthTokenType AuthTokenType);
+EOSSHARED_API const TCHAR* LexToString(const EOS_EConnectionClosedReason ConnectionClosedReason);
 EOSSHARED_API const TCHAR* LexToString(const EOS_EDesktopCrossplayStatus DesktopCrossplayStatus);
 EOSSHARED_API const TCHAR* LexToString(const EOS_EExternalAccountType ExternalAccountType);
 EOSSHARED_API const TCHAR* LexToString(const EOS_EFriendsStatus FriendStatus);

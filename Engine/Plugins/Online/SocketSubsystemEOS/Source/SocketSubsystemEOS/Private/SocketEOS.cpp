@@ -13,6 +13,8 @@ FSocketEOS::FSocketEOS(FSocketSubsystemEOS& InSocketSubsystem, const FString& In
 	: FSocket(ESocketType::SOCKTYPE_Datagram, InSocketDescription, NAME_None)
 	, SocketSubsystem(InSocketSubsystem)
 	, bIsListening(false)
+	, bIsClosed(false)
+	, bBoundSocketName(false)
 #if WITH_EOS_P2P
 	, ConnectNotifyCallback(nullptr)
 	, ConnectNotifyId(EOS_INVALID_NOTIFICATIONID)
@@ -44,7 +46,6 @@ FSocketEOS::~FSocketEOS()
 {
 	Close();
 
-	SocketSubsystem.UnbindSocketName(SocketName);
 	LocalAddress = FInternetAddrEOS();
 	CallbackAliveTracker = nullptr;
 
@@ -90,6 +91,20 @@ bool FSocketEOS::Close()
 {
 	check(IsInGameThread() && "p2p does not support multithreading");
 
+	if (bIsClosed)
+	{
+		return true;
+	}
+
+	bIsClosed = true;
+	bIsListening = false;
+
+	if (bBoundSocketName)
+	{
+		SocketSubsystem.UnbindSocketName(SocketName);
+		bBoundSocketName = false;
+	}
+
 #if WITH_EOS_P2P
 	if (ConnectNotifyId != EOS_INVALID_NOTIFICATIONID)
 	{
@@ -128,6 +143,13 @@ bool FSocketEOS::Bind(const FInternetAddr& Addr)
 {
 	check(IsInGameThread() && "p2p does not support multithreading");
 
+	if (bIsClosed)
+	{
+		UE_LOGF(LogSocketSubsystemEOS, Warning, "Attempted to bind closed socket (%ls)", *SocketName);
+		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_ENOTSOCK);
+		return false;
+	}
+
 	if (!Addr.IsValid())
 	{
 		UE_LOGF(LogSocketSubsystemEOS, Warning, "Attempted to bind to invalid address. Address = (%ls)", *Addr.ToString(true));
@@ -141,6 +163,8 @@ bool FSocketEOS::Bind(const FInternetAddr& Addr)
 		// BindPort sets our LastSocketError
 		return false;
 	}
+
+	bBoundSocketName = true;
 
 	UE_LOGF(LogSocketSubsystemEOS, Verbose, "Successfully bound socket (%ls) to address (%ls)", *SocketName, *Addr.ToString(true));
 	return true;
@@ -156,6 +180,14 @@ bool FSocketEOS::Connect(const FInternetAddr& Addr)
 bool FSocketEOS::Listen(int32)
 {
 	check(IsInGameThread() && "p2p does not support multithreading");
+
+	// Close() runs once, so anything registered after it would never be removed
+	if (bIsClosed)
+	{
+		UE_LOGF(LogSocketSubsystemEOS, Warning, "Attempted to listen on closed socket (%ls)", *SocketName);
+		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_ENOTSOCK);
+		return false;
+	}
 
 #if WITH_EOS_P2P
 	// Add listener for inbound connections
@@ -183,7 +215,7 @@ bool FSocketEOS::Listen(int32)
 
 		if (Info->LocalUserId == SocketSubsystem.GetLocalUserId() && FCStringAnsi::Stricmp(Info->SocketId->SocketName, TCHAR_TO_UTF8(*SocketName)) == 0)
 		{
-			// In case they disconnected and then reconnected, remove them from our closed list
+			// In case we closed them and they reconnected, remove them from our closed list
 			FInternetAddrEOS RemoteAddress(Info->RemoteUserId);
 			ClosedRemotes.Remove(RemoteAddress);
 
@@ -232,6 +264,13 @@ bool FSocketEOS::HasPendingData(uint32& PendingDataSize)
 
 	PendingDataSize = 0;
 
+	// A closed socket must not read packets meant for a newer socket with the same name
+	if (bIsClosed)
+	{
+		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_EWOULDBLOCK);
+		return false;
+	}
+
 #if WITH_EOS_P2P
 	EOS_P2P_GetNextReceivedPacketSizeOptions Options = { };
 	Options.ApiVersion = 2;
@@ -279,6 +318,13 @@ bool FSocketEOS::SendTo(const uint8* Data, int32 Count, int32& OutBytesSent, con
 	check(IsInGameThread() && "p2p does not support multithreading");
 
 	OutBytesSent = 0;
+
+	// Sending would re-register notifications and could reopen a connection under a name a newer socket now owns
+	if (bIsClosed)
+	{
+		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_ENOTSOCK);
+		return false;
+	}
 
 	if (!SocketSubsystem.GetSocketSubsystemEOSUtils()->IsLoggedIn())
 	{
@@ -333,7 +379,7 @@ bool FSocketEOS::SendTo(const uint8* Data, int32 Count, int32& OutBytesSent, con
 	}
 
 #if WITH_EOS_P2P
-	// Need to handle closures if we are a client and the server closes down on us
+	// Logs remote closures if we are a client and the server closes down on us
 	RegisterClosedNotification();
 
 	EOS_P2P_SocketId SocketId = { };
@@ -383,6 +429,13 @@ bool FSocketEOS::RecvFrom(uint8* Data, int32 BufferSize, int32& BytesRead, FInte
 {
 	check(IsInGameThread() && "p2p does not support multithreading");
 	BytesRead = 0;
+
+	// A closed socket must not read packets meant for a newer socket with the same name; SE_EWOULDBLOCK so receive loops exit
+	if (bIsClosed)
+	{
+		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_EWOULDBLOCK);
+		return false;
+	}
 
 	if (!SocketSubsystem.GetSocketSubsystemEOSUtils()->IsLoggedIn())
 	{
@@ -583,6 +636,11 @@ bool FSocketEOS::Close(const FInternetAddrEOS& RemoteAddress)
 {
 	check(IsInGameThread() && "p2p does not support multithreading");
 
+	if (bIsClosed)
+	{
+		return true;
+	}
+
 	if (!RemoteAddress.IsValid())
 	{
 		UE_LOGF(LogSocketSubsystemEOS, Error, "Unable to close socket with RemoteAddress=[%ls] as it is invalid", *RemoteAddress.ToString(true));
@@ -647,9 +705,9 @@ void FSocketEOS::RegisterClosedNotification()
 	ClosedNotifyCallback = new FClosedNotifyCallback(CallbackAliveTracker);
 	ClosedNotifyCallback->CallbackLambda = [this](const EOS_P2P_OnRemoteConnectionClosedInfo* Info)
 	{
-		// Add this connection to the list of closed ones
-		FInternetAddrEOS RemoteAddress(Info->RemoteUserId);
-		ClosedRemotes.Add(RemoteAddress);
+		// Sends stay allowed: the peer may be restarting its listener (e.g. hard server travel), and sending is what reopens the connection
+		UE_LOGF(LogSocketSubsystemEOS, Log, "Remote connection closed. RemoteAddress=[%ls] SocketName=[%ls] Reason=[%ls]",
+			*FInternetAddrEOS(Info->RemoteUserId).ToString(true), *SocketName, LexToString(Info->Reason));
 	};
 	ClosedNotifyId = EOS_P2P_AddNotifyPeerConnectionClosed(SocketSubsystem.GetP2PHandle(), &Options, ClosedNotifyCallback, ClosedNotifyCallback->GetCallbackPtr());
 #endif

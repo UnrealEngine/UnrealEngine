@@ -92,6 +92,12 @@ private:
 	/** Are we currently listening? */
 	bool bIsListening;
 
+	/** Set by the first Close(); a socket kept alive past its NetDriver must not close connections owned by a newer socket with the same name */
+	bool bIsClosed;
+
+	/** Whether this socket bound SocketName, and so is the one allowed to unbind it */
+	bool bBoundSocketName;
+
 	TArray<FInternetAddrEOS> ClosedRemotes;
 
 #if WITH_EOS_P2P

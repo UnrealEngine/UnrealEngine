@@ -124,6 +124,26 @@ const TCHAR* LexToString(const EOS_EAuthTokenType AuthTokenType)
 	}
 }
 
+const TCHAR* LexToString(const EOS_EConnectionClosedReason ConnectionClosedReason)
+{
+	switch (ConnectionClosedReason)
+	{
+		case EOS_EConnectionClosedReason::EOS_CCR_Unknown:				return TEXT("Unknown");
+		case EOS_EConnectionClosedReason::EOS_CCR_ClosedByLocalUser:	return TEXT("ClosedByLocalUser");
+		case EOS_EConnectionClosedReason::EOS_CCR_ClosedByPeer:			return TEXT("ClosedByPeer");
+		case EOS_EConnectionClosedReason::EOS_CCR_TimedOut:				return TEXT("TimedOut");
+		case EOS_EConnectionClosedReason::EOS_CCR_TooManyConnections:	return TEXT("TooManyConnections");
+		case EOS_EConnectionClosedReason::EOS_CCR_InvalidMessage:		return TEXT("InvalidMessage");
+		case EOS_EConnectionClosedReason::EOS_CCR_InvalidData:			return TEXT("InvalidData");
+		case EOS_EConnectionClosedReason::EOS_CCR_ConnectionFailed:		return TEXT("ConnectionFailed");
+		case EOS_EConnectionClosedReason::EOS_CCR_ConnectionClosed:		return TEXT("ConnectionClosed");
+		case EOS_EConnectionClosedReason::EOS_CCR_NegotiationFailed:	return TEXT("NegotiationFailed");
+		case EOS_EConnectionClosedReason::EOS_CCR_UnexpectedError:		return TEXT("UnexpectedError");
+		case EOS_EConnectionClosedReason::EOS_CCR_ConnectionIgnored:	return TEXT("ConnectionIgnored");
+		default: checkNoEntry();										return TEXT("Unknown");
+	}
+}
+
 const TCHAR* LexToString(const EOS_EDesktopCrossplayStatus DesktopCrossplayStatus)
 {
 	switch (DesktopCrossplayStatus)
