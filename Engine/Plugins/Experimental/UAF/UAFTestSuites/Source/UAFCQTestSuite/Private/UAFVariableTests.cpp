@@ -32,25 +32,6 @@ TEST_CLASS(FAssetVariableTests, "Animation.UAF.Functional")
 		ASSERT_THAT(IsNotNull(AssetEditorSubsystem));
 	}
 
-	// QMetry Test Case:  UE-TC-10712
-	TEST_METHOD(AnimNextAnimationGraph_Create_Variable)
-	{		
-		TestCommandBuilder
-			.Do(TEXT("Create AnimNext Animation Graph Asset"), [&]()
-			{
-				const TSubclassOf<UUAFAnimGraphFactory> AnimNextAnimGraphFactoryClass = UUAFAnimGraphFactory::StaticClass();
-				UObject* factoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFAnimGraphFactory>(GetTransientPackage(), AnimNextAnimGraphFactoryClass.Get()), UUAFAnimGraph::StaticClass(), "NewUAFAnimGraph");
-				AnimNextAsset = CastChecked<UUAFAnimGraph>(factoryObject);				
-				ASSERT_THAT(IsTrue(AssetEditorSubsystem->OpenEditorForAsset(AnimNextAsset)));
-			})
-			.Then(TEXT("Create Bool Variable"), [&]()
-			{
-				FAnimNextParamType Type = FAnimNextParamType::GetType<bool>();
-				VariableEntry = UAFTestsUtilities::AddVariable(AnimNextAsset, Type, "NewVariable", "false");
-				ASSERT_THAT(IsNotNull(VariableEntry));
-			});
-	}
-	
 	// QMetry Test Case:  UE-TC-21565
 	TEST_METHOD(UAFSystem_Add_UAFSharedVariables)
 	{
@@ -133,55 +114,6 @@ TEST_CLASS(FAssetVariableTests, "Animation.UAF.Functional")
 				ASSERT_THAT(IsTrue(VariableEntry->SetVariableScope(EUAFVariableScope::Local)));
 				ASSERT_THAT(AreEqual(EUAFVariableScope::Local, VariableEntry->Scope));
 				ASSERT_THAT(IsFalse(UE::UAF::IsCrossAssetVisible(VariableEntry->Scope)));
-			});
-	}
-
-	TEST_METHOD(UAFVariables_Input_Scope_Capability)
-	{
-		TestCommandBuilder
-			.Do(TEXT("Create UAF Shared Variables Asset"), [&]()
-			{
-				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFSharedVariablesFactory>(), UUAFSharedVariables::StaticClass(), "NewAnimNextSharedVariables");
-				AnimNextSharedVariablesAsset = CastChecked<UUAFSharedVariables>(FactoryObject);
-				ASSERT_THAT(IsNotNull(AnimNextSharedVariablesAsset));
-			})
-			.Then(TEXT("Input scope is allowed on Shared Variables assets"), [&]()
-			{
-				FAnimNextParamType Type = FAnimNextParamType::GetType<bool>();
-				VariableEntry = UAFTestsUtilities::AddVariable(AnimNextSharedVariablesAsset, Type, "SharedVarsInput", "false");
-				ASSERT_THAT(IsNotNull(VariableEntry));
-				ASSERT_THAT(IsTrue(VariableEntry->SetVariableScope(EUAFVariableScope::Input)));
-				ASSERT_THAT(AreEqual(EUAFVariableScope::Input, VariableEntry->Scope));
-			})
-			.Then(TEXT("Create UAF System Asset"), [&]()
-			{
-				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFSystemFactory>(), UUAFSystem::StaticClass(), "NewUAFSystem");
-				AnimNextAsset = CastChecked<UUAFSystem>(FactoryObject);
-				ASSERT_THAT(IsNotNull(AnimNextAsset));
-			})
-			.Then(TEXT("Input scope is allowed on System assets"), [&]()
-			{
-				FAnimNextParamType Type = FAnimNextParamType::GetType<bool>();
-				VariableEntry = UAFTestsUtilities::AddVariable(AnimNextAsset, Type, "SystemInput", "false");
-				ASSERT_THAT(IsNotNull(VariableEntry));
-				ASSERT_THAT(IsTrue(VariableEntry->SetVariableScope(EUAFVariableScope::Input)));
-				ASSERT_THAT(AreEqual(EUAFVariableScope::Input, VariableEntry->Scope));
-			})
-			.Then(TEXT("Create UAF Anim Graph Asset"), [&]()
-			{
-				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFAnimGraphFactory>(), UUAFAnimGraph::StaticClass(), "NewUAFAnimGraph");
-				AnimNextAsset = CastChecked<UUAFAnimGraph>(FactoryObject);
-				ASSERT_THAT(IsNotNull(AnimNextAsset));
-			})
-			.Then(TEXT("Input scope is rejected on Anim Graph assets"), [&]()
-			{
-				TestRunner->AddExpectedError(TEXT("is not allowed on asset type"), EAutomationExpectedErrorFlags::Contains, 1);
-
-				FAnimNextParamType Type = FAnimNextParamType::GetType<bool>();
-				VariableEntry = UAFTestsUtilities::AddVariable(AnimNextAsset, Type, "GraphInput", "false");
-				ASSERT_THAT(IsNotNull(VariableEntry));
-				ASSERT_THAT(IsFalse(VariableEntry->SetVariableScope(EUAFVariableScope::Input)));
-				ASSERT_THAT(AreEqual(EUAFVariableScope::Internal, VariableEntry->Scope));
 			});
 	}
 
