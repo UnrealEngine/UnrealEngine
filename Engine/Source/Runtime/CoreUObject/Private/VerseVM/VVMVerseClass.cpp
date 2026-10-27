@@ -813,6 +813,7 @@ void UVerseClass::SerializeDefaultObject(UObject* Object, FStructuredArchive::FS
 
 	TrackDefaultInitializedProperties(Object);
 }
+#endif // WITH_EDITORONLY_DATA
 
 static void MaybeSetHasTransientSubobjectsTrait(UObject* CDO, const FProperty* Property, const UObject* Subobject)
 {
@@ -860,6 +861,31 @@ static void MaybeSetHasTransientSubobjectsTrait(UObject* CDO, const FProperty* P
 	}
 }
 
+void UVerseClass::ComputeTransientSubobjectsTrait(UObject* InCDO)
+{
+	// `PropertiesWrittenByInitCDO` does not contain the properties initialized by super classes
+	// so walk the hierarchy upwards. The trait is always set on InCDO's own class.
+	for (const UVerseClass* VerseClass = this; VerseClass; VerseClass = Cast<UVerseClass>(VerseClass->GetSuperClass()))
+	{
+		for (const TFieldPath<FProperty>& FieldPath : VerseClass->PropertiesWrittenByInitCDO)
+		{
+			FProperty* Property = FieldPath.Get();
+			if (!Property)
+			{
+				continue;
+			}
+			VerseClassPrivate::TraverseSubobjectsInternal(
+				InCDO, InCDO, Property, /*Prefix*/ FString(), [InCDO, Property](UObject* Subobject, const FString& CanonicalSubobjectName) {
+					MaybeSetHasTransientSubobjectsTrait(InCDO, Property, Subobject);
+				},
+				VerseClassPrivate::ETraverseSubobjectsFlag::NoNameGeneration);
+		}
+	}
+
+	SetNeedsSubobjectInstancingForLoadedInstances(HasTransientSubobjects());
+}
+
+#if WITH_EDITORONLY_DATA
 struct FInitializedPropertyVisitor
 {
 	// Keep track of visited property values to avoid referencing cycles.

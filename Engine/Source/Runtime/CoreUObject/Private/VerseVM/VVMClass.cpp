@@ -1366,6 +1366,13 @@ FOpResult VClass::ConstructNativeDefaultObject(FRunningContext Context)
 
 	UVerseClass::RenameDefaultSubobjects(CDO);
 
+	// Runtime-created classes are only linked via StaticLink's non-loading archive, never the
+	// `Ar.IsLoading()` path of `UVerseClass::Link` that applies the serialized transient-subobjects
+	// trait for cooked classes, so compute the trait here once the CDO is fully constructed.
+	// Without it, loaded instances of this class skip post-load subobject instancing and keep
+	// referencing the CDO's default subobjects instead of per-instance copies
+	VerseClass->ComputeTransientSubobjectsTrait(CDO);
+
 	return {FOpResult::Return};
 }
 
