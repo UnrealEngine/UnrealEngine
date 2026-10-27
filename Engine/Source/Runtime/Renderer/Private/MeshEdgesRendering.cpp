@@ -425,6 +425,7 @@ void RenderMeshEdges(FSceneViewFamily& ViewFamily)
 		//WireframeShowFlags.SetTranslucency(false);
 		WireframeShowFlags.SetPathTracing(false);
 		WireframeShowFlags.SetRayTracingDebug(false);
+		WireframeShowFlags.SetVisualizeGPUSkinCache(false);
 	}
 
 	// A separate pass is needed for backface edges: 
