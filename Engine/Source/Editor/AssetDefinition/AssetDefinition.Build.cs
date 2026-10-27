@@ -21,6 +21,7 @@ public class AssetDefinition : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange([
 			"SourceControl",
+			"AssetStatusContributor"
 		]);
 	}
 }

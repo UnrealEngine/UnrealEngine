@@ -8,6 +8,8 @@
 #include "ISourceControlModule.h"
 #include "ISourceControlProvider.h"
 #include "ISourceControlState.h"
+#include "IAssetStatusContributorModule.h"
+#include "IAssetStatusContributor.h"
 #include "Misc/AssetFilterData.h"
 #include "EditorFramework/AssetImportData.h"
 
@@ -139,6 +141,96 @@ namespace UE::AssetDefinition::Status
 			}
 		}
 		return SourceControlDescription.IsEmpty() ? SourceControlDescriptionEmpty : SourceControlDescription;
+	}
+
+	const FSlateBrush* GetAssetStatusContributorBrush(const TSharedPtr<IAssetStatusInfoProvider> InAssetStatusInfoProvider)
+	{
+		const FSlateBrush* AssetStatusBrush = FAppStyle::GetNoBrush();
+		if (!InAssetStatusInfoProvider.IsValid())
+		{
+			return AssetStatusBrush;
+		}
+
+		if (IAssetStatusContributorModule::Get().IsEnabled() && IAssetStatusContributorModule::Get().GetContributor().IsValid())
+		{
+			const FString FileName = InAssetStatusInfoProvider->TryGetFilename();
+			if (TOptional<FContributorAssetStatusInfo> AssetStatusState = IAssetStatusContributorModule::Get().GetContributor().GetState(FileName))
+			{
+				FSlateIcon ASIcon = AssetStatusState.GetValue().Icon;
+				if (ASIcon.IsSet())
+				{
+					AssetStatusBrush = ASIcon.GetIcon();
+				}
+			}
+		}
+		return AssetStatusBrush;
+	}
+	
+	const FSlateBrush* GetAssetStatusContributorOverlayBrush(const TSharedPtr<IAssetStatusInfoProvider> InAssetStatusInfoProvider)
+	{
+		const FSlateBrush* StatusOverlay = FAppStyle::GetNoBrush();
+		if (!InAssetStatusInfoProvider.IsValid())
+		{
+			return StatusOverlay;
+		}
+
+		if (IAssetStatusContributorModule::Get().IsEnabled() && IAssetStatusContributorModule::Get().GetContributor().IsValid())
+		{
+			const FString FileName = InAssetStatusInfoProvider->TryGetFilename();
+			if (TOptional<FContributorAssetStatusInfo> AssetStatusState = IAssetStatusContributorModule::Get().GetContributor().GetState(FileName))
+			{
+				FSlateIcon ASIcon = AssetStatusState.GetValue().Icon;
+				if (ASIcon.IsSet())
+				{
+					StatusOverlay = ASIcon.GetOverlayIcon();
+				}
+			}
+		}
+		return StatusOverlay;
+	}
+
+	EVisibility GetAssetStatusContributorVisibility(const TSharedPtr<IAssetStatusInfoProvider> InAssetStatusInfoProvider)
+	{
+		EVisibility AssetStatusVisibility = EVisibility::Collapsed;
+		if (!InAssetStatusInfoProvider.IsValid())
+		{
+			return AssetStatusVisibility;
+		}
+
+		if (IAssetStatusContributorModule::Get().IsEnabled() && IAssetStatusContributorModule::Get().GetContributor().IsValid())
+		{
+			const FString FileName = InAssetStatusInfoProvider->TryGetFilename();
+			if (TOptional<FContributorAssetStatusInfo> AssetStatusState = IAssetStatusContributorModule::Get().GetContributor().GetState(FileName))
+			{
+				FSlateIcon ASIcon = AssetStatusState.GetValue().Icon;
+				if (ASIcon.IsSet())
+				{
+					AssetStatusVisibility = EVisibility::Visible;
+				}
+			}
+		}
+		return AssetStatusVisibility;
+	}
+
+	FText GetAssetStatusContributorDescription(const TSharedPtr<IAssetStatusInfoProvider> InAssetStatusInfoProvider)
+	{
+		const FText AssetStatusContributorDescriptionEmpty = LOCTEXT("NoContributorStatus", "Couldn't retrieve status from asset status contributor");
+		FText AssetStatusContributorDescription = FText::GetEmpty();
+		if (!InAssetStatusInfoProvider.IsValid())
+		{
+			return AssetStatusContributorDescriptionEmpty;
+		}
+
+		if (IAssetStatusContributorModule::Get().IsEnabled() && IAssetStatusContributorModule::Get().GetContributor().IsValid())
+		{
+			const FString FileName = InAssetStatusInfoProvider->TryGetFilename();
+			if (TOptional<FContributorAssetStatusInfo> AssetStatusState = IAssetStatusContributorModule::Get().GetContributor().GetState(FileName))
+			{
+				// Tooltip covers every state; GetStatusText does not.
+				AssetStatusContributorDescription = AssetStatusState.GetValue().Tooltip;
+			}
+		}
+		return AssetStatusContributorDescription.IsEmpty() ? AssetStatusContributorDescriptionEmpty : AssetStatusContributorDescription;
 	}
 }
 
@@ -298,6 +390,14 @@ void UAssetDefinition::GetAssetStatusInfo(const TSharedPtr<IAssetStatusInfoProvi
 	SCCStatus.IsVisible = TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateStatic(&UE::AssetDefinition::Status::GetSourceControlStatusVisibility, InAssetStatusInfoProvider));
 	SCCStatus.StatusDescription = TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateStatic(&UE::AssetDefinition::Status::GetSourceControlStatusDescription, InAssetStatusInfoProvider));
 	OutStatusInfo.Add(SCCStatus);
+
+	FAssetDisplayInfo AssetContributorStatus;
+	AssetContributorStatus.Priority = FAssetStatusPriority(EStatusSeverity::Info, 0);
+	AssetContributorStatus.StatusIcon = TAttribute<const FSlateBrush*>::Create(TAttribute<const FSlateBrush*>::FGetter::CreateStatic(&UE::AssetDefinition::Status::GetAssetStatusContributorBrush, InAssetStatusInfoProvider));
+	AssetContributorStatus.StatusIconOverlay = TAttribute<const FSlateBrush*>::Create(TAttribute<const FSlateBrush*>::FGetter::CreateStatic(&UE::AssetDefinition::Status::GetAssetStatusContributorOverlayBrush, InAssetStatusInfoProvider));
+	AssetContributorStatus.IsVisible = TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateStatic(&UE::AssetDefinition::Status::GetAssetStatusContributorVisibility, InAssetStatusInfoProvider));
+	AssetContributorStatus.StatusDescription = TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateStatic(&UE::AssetDefinition::Status::GetAssetStatusContributorDescription, InAssetStatusInfoProvider));
+	OutStatusInfo.Add(AssetContributorStatus);
 }
 
 bool UAssetDefinition::CanRegisterStatically() const
