@@ -57,8 +57,9 @@ struct FRetargetAutoPoseGenerator
 	// if the skeleton has no bone with that name, the pose is left alone and a script error is raised
 	void SnapToGround(const FName BoneToPutOnGround, const ERetargetSourceOrTarget SourceOrTarget) const;
 
-	// true if the retargeter can be initialized with its source and target meshes, which aligning bones needs
-	bool CanAlignBones() const;
+	// true if the retargeter can be initialized with its source and target meshes and at least one bone on SourceOrTarget (other than the pelvis)
+	// is in a mapped retarget chain, which aligning bones needs. Otherwise OutReason says why not.
+	bool CanAlignBones(const ERetargetSourceOrTarget SourceOrTarget, FString& OutReason) const;
 
 private:
 	

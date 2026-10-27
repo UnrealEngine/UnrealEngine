@@ -142,6 +142,28 @@ namespace UE::IKRigEditor::Tests
 		}
 	};
 
+	// A retargeter whose characters both have a Spine chain and a Leg chain, mapped by the default op stack, so that it can auto align bones.
+	// The two characters are the same, so a fully aligned pose has no rotation offsets.
+	struct FAlignableRetargeter : FTestRetargeter
+	{
+		FAlignableRetargeter()
+		{
+			for (FTestCharacter* Character : { &Source, &Target })
+			{
+				if (Character->RigController)
+				{
+					Character->RigController->AddRetargetChain(TEXT("Spine"), TEXT("Spine"), TEXT("Head"), NAME_None);
+					Character->RigController->AddRetargetChain(TEXT("Leg"), TEXT("Thigh"), TEXT("Foot"), NAME_None);
+				}
+			}
+
+			if (Controller)
+			{
+				Controller->AddDefaultOps();
+			}
+		}
+	};
+
 	inline UAnimSequence* MakeSequence(USkeleton* Skeleton)
 	{
 		UAnimSequence* Sequence = NewObject<UAnimSequence>(GetTransientPackage(), NAME_None, RF_Transient);

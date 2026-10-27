@@ -437,7 +437,7 @@ public:
 	UE_API FVector GetRootOffsetInRetargetPose(const ERetargetSourceOrTarget SourceOrTarget) const;
 
 	/** Automatically align all bones in mapped chains and store in the current retarget pose.
-	 * Raises a script error, and leaves the current retarget pose unchanged, if the retargeter cannot be initialized with its source and target meshes.
+	 * Raises a script error, and leaves the current retarget pose unchanged, if the retargeter cannot be initialized with its source and target meshes or has no mapped chains.
 	 * @param SourceOrTarget Specifies whether to align bones in the source or target skeleton
 	 * @param Method The method to use for automatic alignment (defaults to ChainToChain) */
 	UFUNCTION(BlueprintCallable, Category="IK Retarget")

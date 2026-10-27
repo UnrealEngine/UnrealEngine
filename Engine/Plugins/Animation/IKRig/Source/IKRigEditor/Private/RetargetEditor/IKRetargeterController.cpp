@@ -8,6 +8,7 @@
 #include "Retargeter/IKRetargeter.h"
 #include "RigEditor/IKRigController.h"
 #include "IKRigEditor.h"
+#include "IKRigLogger.h"
 #include "PropertyBagDetails.h"
 #include "RetargetEditor/IKRetargeterPoseGenerator.h"
 #include "Retargeter/IKRetargetOps.h"
@@ -1358,6 +1359,9 @@ void UIKRetargeterController::ResetRetargetPose(
 			}
 		}
 	}
+
+	// the offsets were edited directly, so bump the version like the pose's own setters do (anything that loaded the pose only reloads it when the version changes)
+	PoseToEdit.IncrementVersion();
 }
 
 FName UIKRetargeterController::GetCurrentRetargetPoseName(const ERetargetSourceOrTarget SourceOrTarget) const
@@ -1464,11 +1468,18 @@ FVector UIKRetargeterController::GetRootOffsetInRetargetPose(
 
 void UIKRetargeterController::AutoAlignAllBones(ERetargetSourceOrTarget SourceOrTarget, const ERetargetAutoAlignMethod Method) const
 {
-	// the pose is reset before aligning, so make sure the retargeter can align at all first (otherwise the reset is all that would happen)
-	if (!AutoPoseGenerator.Get()->CanAlignBones())
+	// the pose is reset before aligning, so make sure the retargeter can align at least one bone first (otherwise the reset is all that would happen)
+	FString CannotAlignReason;
+	if (!AutoPoseGenerator.Get()->CanAlignBones(SourceOrTarget, CannotAlignReason))
 	{
-		UE_LOGF(LogIKRigEditor, Warning, "Cannot auto align bones. The IK Retargeter could not be initialized with its source and target meshes. The retarget pose was left unchanged.");
-		UKismetSystemLibrary::RaiseScriptError(TEXT("AutoAlignAllBones: The IK Retargeter could not be initialized with its source and target meshes. The retarget pose was left unchanged."));
+		const FString Message = FString::Printf(TEXT("%s The retarget pose was left unchanged."), *CannotAlignReason);
+		UE_LOGF(LogIKRigEditor, Warning, "Cannot auto align bones. %ls", *Message);
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("AutoAlignAllBones: %s"), *Message));
+
+		// also tell the user in the retarget editor's own log, since the button is where most of these calls come from
+		FIKRigLogger EditorLog;
+		EditorLog.SetLogTarget(Asset);
+		EditorLog.LogWarning(FText::Format(LOCTEXT("CannotAutoAlignAllBones", "Cannot auto align bones. {0}"), FText::FromString(Message)));
 		return;
 	}
 

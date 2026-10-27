@@ -165,7 +165,7 @@ bool FIKRigAutoAlignAllBonesTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Aligning with nothing to align with raises a script error"), Raised.Contains(TEXT("AutoAlignAllBones")));
 	}
 
-	// with meshes and IK Rigs it can align, which starts from a reset pose (this one has no mapped chains, so nothing is added back)
+	// with meshes and IK Rigs but no mapped chains it initializes, but there is still no bone it could align
 	{
 		FTestRetargeter Fixture;
 		if (!TestNotNull(TEXT("Retargeter controller"), Fixture.Controller))
@@ -175,9 +175,86 @@ bool FIKRigAutoAlignAllBonesTest::RunTest(const FString& Parameters)
 
 		Fixture.Controller->SetRotationOffsetForRetargetPoseBone(TEXT("Spine"), BoneOffset, Side);
 		const FString Raised = CaptureScriptErrors([&]() { Fixture.Controller->AutoAlignAllBones(Side); });
-		TestTrue(TEXT("The pose is reset first when the retargeter can align"), Fixture.Controller->GetRotationOffsetForRetargetPoseBone(TEXT("Spine"), Side).Equals(FQuat::Identity));
-		TestRaisedNothing(*this, TEXT("Aligning raises nothing when the retargeter can align"), Raised);
+		TestTrue(TEXT("The bone offset survives when no chains are mapped"), Fixture.Controller->GetRotationOffsetForRetargetPoseBone(TEXT("Spine"), Side).Equals(BoneOffset));
+		TestTrue(TEXT("Aligning with no mapped chains raises a script error"), Raised.Contains(TEXT("AutoAlignAllBones")));
 	}
+
+	// clearing the source IK Rig keeps the source preview mesh, so the retargeter still initializes, but nothing is mapped any more
+	{
+		FAlignableRetargeter Fixture;
+		if (!TestNotNull(TEXT("Retargeter controller"), Fixture.Controller))
+		{
+			return false;
+		}
+
+		Fixture.Controller->SetIKRig(ERetargetSourceOrTarget::Source, nullptr);
+		Fixture.Controller->SetRotationOffsetForRetargetPoseBone(TEXT("Spine"), BoneOffset, Side);
+		const FString Raised = CaptureScriptErrors([&]() { Fixture.Controller->AutoAlignAllBones(Side); });
+		TestTrue(TEXT("The bone offset survives when the source IK Rig is cleared"), Fixture.Controller->GetRotationOffsetForRetargetPoseBone(TEXT("Spine"), Side).Equals(BoneOffset));
+		TestTrue(TEXT("Aligning with the source IK Rig cleared raises a script error"), Raised.Contains(TEXT("AutoAlignAllBones")));
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRigAutoAlignAllBonesFromResetPoseTest, "Animation.IKRig.Scripting.RetargetPose.AutoAlignAllBonesStartsFromTheResetPose", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FIKRigAutoAlignAllBonesFromResetPoseTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	ExpectRefusalWarnings(*this);
+
+	const ERetargetSourceOrTarget Side = ERetargetSourceOrTarget::Target;
+	const TArray<FName> AlignedBones = { TEXT("Pelvis"), TEXT("Spine"), TEXT("Thigh") };
+
+	FAlignableRetargeter Fixture;
+	if (!TestNotNull(TEXT("Retargeter controller"), Fixture.Controller))
+	{
+		return false;
+	}
+
+	// the characters are the same, so aligning everything must undo a spine rotation however the pose got there,
+	// and the rotation the reset removes must not leak into the bones aligned first (aligning a second time used to fix them)
+	Fixture.Controller->SetRotationOffsetForRetargetPoseBone(TEXT("Spine"), FQuat(FVector::YAxisVector, 0.5), Side);
+	for (int32 Pass = 1; Pass <= 2; ++Pass)
+	{
+		const FString Raised = CaptureScriptErrors([&]() { Fixture.Controller->AutoAlignAllBones(Side); });
+		TestRaisedNothing(*this, TEXT("Aligning raises nothing when the retargeter can align"), Raised);
+		for (const FName Bone : AlignedBones)
+		{
+			const FQuat Offset = Fixture.Controller->GetRotationOffsetForRetargetPoseBone(Bone, Side);
+			TestTrue(FString::Printf(TEXT("Pass %d leaves %s with no rotation offset (it has %s)"), Pass, *Bone.ToString(), *Offset.ToString()), Offset.Equals(FQuat::Identity, 1.e-4f));
+		}
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRigResetRetargetPoseVersionTest, "Animation.IKRig.Scripting.RetargetPose.ResetRetargetPoseChangesThePoseVersion", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FIKRigResetRetargetPoseVersionTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	ExpectRefusalWarnings(*this);
+
+	const ERetargetSourceOrTarget Side = ERetargetSourceOrTarget::Target;
+	FTestRetargeter Fixture;
+	if (!TestNotNull(TEXT("Retargeter controller"), Fixture.Controller))
+	{
+		return false;
+	}
+
+	// anything that has loaded the pose (an auto align, a retargeter preview) only reloads it when its version changes
+	const FName PoseName = Fixture.Controller->GetCurrentRetargetPoseName(Side);
+	Fixture.Controller->SetRotationOffsetForRetargetPoseBone(TEXT("Spine"), FQuat(FVector::YAxisVector, 0.5), Side);
+	const int32 VersionBeforeReset = Fixture.Controller->GetCurrentRetargetPose(Side).GetVersion();
+	Fixture.Controller->ResetRetargetPose(PoseName, TArray<FName>(), Side);
+	TestNotEqual(TEXT("Resetting the whole pose changes its version"), Fixture.Controller->GetCurrentRetargetPose(Side).GetVersion(), VersionBeforeReset);
+
+	Fixture.Controller->SetRotationOffsetForRetargetPoseBone(TEXT("Spine"), FQuat(FVector::YAxisVector, 0.5), Side);
+	const int32 VersionBeforeBoneReset = Fixture.Controller->GetCurrentRetargetPose(Side).GetVersion();
+	Fixture.Controller->ResetRetargetPose(PoseName, { TEXT("Spine") }, Side);
+	TestNotEqual(TEXT("Resetting some bones changes the pose version"), Fixture.Controller->GetCurrentRetargetPose(Side).GetVersion(), VersionBeforeBoneReset);
 
 	return true;
 }

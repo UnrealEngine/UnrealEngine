@@ -639,9 +639,27 @@ bool FRetargetAutoPoseGenerator::IsARetargetLeaf(
 	return true;
 }
 
-bool FRetargetAutoPoseGenerator::CanAlignBones() const
+bool FRetargetAutoPoseGenerator::CanAlignBones(const ERetargetSourceOrTarget SourceOrTarget, FString& OutReason) const
 {
-	return CheckReadyToAlignBones();
+	if (!CheckReadyToAlignBones())
+	{
+		OutReason = TEXT("The IK Retargeter could not be initialized with its source and target meshes.");
+		return false;
+	}
+
+	// the processor initializes without IK Rigs (clearing an IK Rig keeps its preview mesh), so also look for a bone that is in a mapped chain
+	// NOTE: the pelvis does not count, it is aligned from the Spine chains, so it needs mapped chains too
+	const FName PelvisBone = Processor->GetPelvisBone(SourceOrTarget, ERetargetOpsToSearch::AssetOps);
+	for (const FName BoneName : Processor->GetSkeleton(SourceOrTarget).BoneNames)
+	{
+		if (BoneName != PelvisBone && Processor->IsBoneMapped(BoneName, SourceOrTarget))
+		{
+			return true;
+		}
+	}
+
+	OutReason = TEXT("No bones other than the pelvis are in a mapped retarget chain.");
+	return false;
 }
 
 bool FRetargetAutoPoseGenerator::CheckReadyToAlignBones() const
