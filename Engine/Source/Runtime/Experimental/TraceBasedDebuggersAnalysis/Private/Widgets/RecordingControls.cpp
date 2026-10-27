@@ -441,13 +441,15 @@ void FRecordingControls::ExecuteAsyncConnectionAttemptTaskWithRetry(
 	FGuid SessionID
 	, const int32 RemainingRetries
 	, const TFunction<bool()>& InRecordingStartAttemptCallback
-	, const TFunction<void()>& InRecordingFailedCallback)
+	, const TFunction<void()>& InRecordingFailedCallback
+	, const TFunction<void()>& InRecordingAbandonedCallback)
 {
 	const TSharedPtr<FAsyncConnectionAttemptTask> ConnectionAttemptRequest = MakeShared<FAsyncConnectionAttemptTask>(
 		SessionID
 		, LogCategory
 		, InRecordingStartAttemptCallback
 		, InRecordingFailedCallback
+		, InRecordingAbandonedCallback
 		, StaticCastWeakPtr<FRecordingControls>(AsWeak()));
 
 	ConnectionAttemptRequest->Start(RemainingRetries, IntervalBetweenAutoplayConnectionAttemptsSeconds);
@@ -467,10 +469,7 @@ void FRecordingControls::FAsyncConnectionAttemptTask::HandleFailure()
 {
 	State = EState::Failed;
 
-	if (RecordingFailedCallback)
-	{
-		RecordingFailedCallback();
-	}
+	NotifyAbandoned();
 
 	if (const TSharedPtr<FRecordingControls> OwnerPtr = Owner.Pin())
 	{
@@ -556,16 +555,43 @@ FRecordingControls::FAsyncConnectionAttemptTask::~FAsyncConnectionAttemptTask()
 
 void FRecordingControls::FAsyncConnectionAttemptTask::Cancel()
 {
+	constexpr bool bNotifyAbandoned = true;
+	CancelInternal(bNotifyAbandoned);
+}
+
+void FRecordingControls::FAsyncConnectionAttemptTask::Supersede()
+{
+	// A newer attempt for the same session owns the target and the editor-side session, so neither callback runs.
+	constexpr bool bNotifyAbandoned = false;
+	CancelInternal(bNotifyAbandoned);
+}
+
+void FRecordingControls::FAsyncConnectionAttemptTask::CancelInternal(const bool bNotifyAbandoned)
+{
 	State = EState::Canceled;
 
-	if (RecordingFailedCallback)
+	if (bNotifyAbandoned)
 	{
-		RecordingFailedCallback();
+		NotifyAbandoned();
 	}
 
 	if (const TSharedPtr<FRecordingControls> OwnerPtr = Owner.Pin())
 	{
 		OwnerPtr->HandleConnectionAttemptResult(SessionID, ELiveConnectionAttemptResult::Canceled, ProgressNotification);
+	}
+}
+
+void FRecordingControls::FAsyncConnectionAttemptTask::NotifyAbandoned()
+{
+	// The target was told to start, so it must be told to stop before the editor side forgets the session
+	if (RecordingAbandonedCallback)
+	{
+		RecordingAbandonedCallback();
+	}
+
+	if (RecordingFailedCallback)
+	{
+		RecordingFailedCallback();
 	}
 }
 
@@ -616,8 +642,10 @@ void FRecordingControls::FAsyncConnectionAttemptTask::Start(const int32 InMaxRet
 
 	if (const TSharedPtr<FAsyncConnectionAttemptTask>* ExistingRequestInFlight = OwnerPtr->InFlightAsyncConnectionRequests.Find(SessionID))
 	{
-		UE_LOGF_REF(LogCategory, Warning, "[%s] There is a connection attempt in fight for this session. attempting to cancel it | Session ID [%ls]", __func__, *SessionID.ToString());
-		(*ExistingRequestInFlight)->Cancel();
+		UE_LOGF_REF(LogCategory, Warning, "[%s] There is a connection attempt in flight for this session. Superseding it | Session ID [%ls]", __func__, *SessionID.ToString());
+		// Superseding removes the task from the map, which may hold its last reference
+		const TSharedPtr<FAsyncConnectionAttemptTask> ExistingRequest = *ExistingRequestInFlight;
+		ExistingRequest->Supersede();
 	}
 
 	OwnerPtr->InFlightAsyncConnectionRequests.Add(SessionID, AsShared());
@@ -702,6 +730,14 @@ bool FRecordingControls::SetSessionRecordingState(const bool bIsRecording, const
 
 	if (bIsRecording)
 	{
+		// The target rejects a start while it records for us, and the running attempt already owns the editor-side session
+		if (HasConnectionAttemptInFlight(*SessionInfoRef))
+		{
+			UE_LOGF_REF(LogCategory, Log, "[%s] A connection attempt is already in flight for session [%ls] | ignoring the start request"
+				, __func__, *SessionInfoRef->SessionName);
+			return false;
+		}
+
 		const int32 RemainingRetries = GetMaxConnectionRetriesInternal();
 
 		const ETraceTransportMode TransportMode = ResolveTransportModeForSession(SessionInfoRef);
@@ -746,6 +782,16 @@ bool FRecordingControls::SetSessionRecordingState(const bool bIsRecording, const
 				}
 			};
 
+		// Once the start command is out, giving up on the attempt must also stop the target.
+		auto StopTargetCallback =
+			[TargetAddress = SessionInfoRef->Address, WeakThis = AsWeak()]()
+			{
+				if (const TSharedPtr<FRecordingControls> Controls = WeakThis.Pin())
+				{
+					Controls->SendStopRecordingCommandInternal(TargetAddress);
+				}
+			};
+
 		TNotNull<TUniquePtr<FStartRecordingCommandMessage>> RecordingParams = BuildStartRecordingParamsInternal();
 		RecordingParams->InstanceId = FApp::GetInstanceId();
 		RecordingParams->RecordingMode = ERecordingMode::Live;
@@ -786,7 +832,7 @@ bool FRecordingControls::SetSessionRecordingState(const bool bIsRecording, const
 					// In Direct trace mode we if we get connection details from the remote instance, we can assume the connection succeeded.
 					return SessionInfoPtr->GetTraceConnectionDetails().IsValid();
 
-				}, RecordingAttemptFailedCallback);
+				}, RecordingAttemptFailedCallback, StopTargetCallback);
 
 			return true;
 		}
@@ -853,7 +899,7 @@ bool FRecordingControls::SetSessionRecordingState(const bool bIsRecording, const
 						// There was a connection attempt, but it failed. Abandoning the retry attempt as they will not succeed
 						return false;
 					}
-				}, RecordingAttemptFailedCallback);
+				}, RecordingAttemptFailedCallback, StopTargetCallback);
 
 			return true;
 		}
@@ -864,13 +910,37 @@ bool FRecordingControls::SetSessionRecordingState(const bool bIsRecording, const
 	}
 	else
 	{
+		// A cancelled attempt stops the target through its abandoned callback, so only an established recording needs the explicit stop
+		const bool bAttemptInFlight = HasConnectionAttemptInFlight(*SessionInfoRef);
 		CancelInFlightConnectionAttempt(SessionInfoRef.ToSharedPtr());
-		SendStopRecordingCommandInternal(SessionInfoRef->Address);
+		if (!bAttemptInFlight)
+		{
+			SendStopRecordingCommandInternal(SessionInfoRef->Address);
+		}
+
 		return true;
 	}
 #else
 	return false;
 #endif // WITH_TRACE_BASED_DEBUGGERS
+}
+
+bool FRecordingControls::HasConnectionAttemptInFlight(const FSessionInfo& InSessionInfo) const
+{
+	using namespace UE::TraceBasedDebuggers;
+	if (!EnumHasAnyFlags(InSessionInfo.GetSessionTypeAttributes(), ERemoteSessionAttributes::IsMultiSessionWrapper))
+	{
+		return InFlightAsyncConnectionRequests.Contains(InSessionInfo.InstanceId);
+	}
+
+	bool bAnyAttemptInFlight = false;
+	static_cast<const FMultiSessionInfo&>(InSessionInfo).EnumerateInnerSessions([this, &bAnyAttemptInFlight](const TSharedRef<FSessionInfo>& InInnerSessionRef)
+		{
+			bAnyAttemptInFlight = InFlightAsyncConnectionRequests.Contains(InInnerSessionRef->InstanceId);
+			return !bAnyAttemptInFlight;
+		});
+
+	return bAnyAttemptInFlight;
 }
 
 bool FRecordingControls::ToggleRecordingState(const TSharedPtr<FSessionInfo>& InSessionInfo)
@@ -893,6 +963,12 @@ bool FRecordingControls::IsRecordingPossibleForSession(const TSharedPtr<FSession
 	}
 
 	if (!InSessionInfo)
+	{
+		return false;
+	}
+
+	// The running attempt owns the session until it reports back
+	if (HasConnectionAttemptInFlight(*InSessionInfo))
 	{
 		return false;
 	}

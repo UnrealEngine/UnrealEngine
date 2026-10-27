@@ -193,6 +193,9 @@ protected:
 	UE_API bool SetSessionRecordingState(bool bIsRecording, const TSharedRef<FSessionInfo>& SessionInfoRef);
 	UE_API bool IsRecording() const;
 	UE_API bool IsRecordingPossibleForSession(const TSharedPtr<FSessionInfo>& InSessionInfo) const;
+
+	/** @return Whether a live connection attempt is still running for the session, or for any inner session of a multi-session wrapper */
+	UE_API bool HasConnectionAttemptInFlight(const FSessionInfo& InSessionInfo) const;
 	bool IsRecordingToggleButtonEnabled() const
 	{
 		return IsRecordingPossibleForSession(GetCurrentSessionInfo());
@@ -220,10 +223,12 @@ private:
 			, const FLogCategoryBase& LogCategory
 			, const TFunction<bool()>& InRecordingStartAttemptCallback
 			, const TFunction<void()>& InRecordingFailedCallback
+			, const TFunction<void()>& InRecordingAbandonedCallback
 			, const TWeakPtr<FRecordingControls>& RequestOwner
 		)
 			: RecordingStartAttemptCallback(InRecordingStartAttemptCallback),
 			RecordingFailedCallback(InRecordingFailedCallback),
+			RecordingAbandonedCallback(InRecordingAbandonedCallback),
 			Owner(RequestOwner),
 			SessionID(InSessionID),
 			LogCategory(LogCategory)
@@ -241,7 +246,14 @@ private:
 			Failed
 		};
 
+		/** Drops the attempt: the abandoned callback stops the target, then the failure callback closes the editor-side session it opened */
 		void Cancel();
+
+		/**
+		 * Drops the attempt without touching the target or the editor-side session, which a newer attempt for the same session now owns.
+		 * Backstop only: the recording controls reject a start while an attempt is in flight, so a second attempt should never reach this.
+		 */
+		void Supersede();
 
 		void Start(int32 InMaxRetriesAttempts, float InIntervalBetweenAttemptsSeconds);
 		void ScheduleRetry();
@@ -253,10 +265,13 @@ private:
 		bool CanExecute() const;
 
 		void Execute();
+		void CancelInternal(bool bNotifyAbandoned);
+		void NotifyAbandoned();
 
 		TFunction<bool()> RecordingStartAttemptCallback;
 		TSharedPtr<SNotificationItem> ProgressNotification;
 		const TFunction<void()> RecordingFailedCallback;
+		const TFunction<void()> RecordingAbandonedCallback;
 		FTSTicker::FDelegateHandle RetryDelegateHandle;
 		TWeakPtr<FRecordingControls> Owner;
 		FGuid SessionID;
@@ -282,7 +297,16 @@ private:
 	void HandleRecordingStop(const TSharedPtr<FSessionInfo>& InSessionInfo);
 	void HandleRecordingStart(const TSharedPtr<FSessionInfo>& InSessionInfo);
 
-	void ExecuteAsyncConnectionAttemptTaskWithRetry(FGuid SessionID, int32 RemainingRetries, const TFunction<bool()>& InRecordingStartAttemptCallback, const TFunction<void()>& InRecordingFailedCallback);
+	/**
+	 * Polls InRecordingStartAttemptCallback until it succeeds or the retries run out.
+	 * When the attempt is abandoned after the start command went out (retries exhausted or user cancel), InRecordingAbandonedCallback runs first,
+	 * then InRecordingFailedCallback cleans up the editor side.
+	 */
+	void ExecuteAsyncConnectionAttemptTaskWithRetry(FGuid SessionID
+		, int32 RemainingRetries
+		, const TFunction<bool()>& InRecordingStartAttemptCallback
+		, const TFunction<void()>& InRecordingFailedCallback
+		, const TFunction<void()>& InRecordingAbandonedCallback);
 
 	static EVisibility IsRecordingToggleButtonVisible();
 

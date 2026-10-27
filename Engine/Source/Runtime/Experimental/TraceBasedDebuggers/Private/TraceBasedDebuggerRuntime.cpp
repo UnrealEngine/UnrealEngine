@@ -4,6 +4,7 @@
 
 #if WITH_TRACE_BASED_DEBUGGERS
 
+#include "Containers/Ticker.h"
 #include "Misc/CommandLine.h"
 #include "RelayTraceDataWriter.h"
 #include "RemoteSessionsManager.h"
@@ -216,6 +217,29 @@ void FRuntimeModule::StartRecording(const FStartRecordingCommandMessage& InRecor
 	// Allow derived classes to perform additional actions before we start the traces
 	OnRecordingStartingInternal();
 
+	AccumulatedRecordingTime = 0.0f;
+
+	// The trace worker thread promotes the connection and broadcasts OnConnection on its own cadence, so it can fire before Start returns.
+	// Everything HandleTraceConnectionEstablished reads must be in place, and the handler bound, before the trace is started.
+	// IsRecording() is therefore true from here until the failure rollback below or StopRecording, before the trace exists.
+	CurrentTransportMode = InRecordingStartCommand.TransportMode;
+
+	if (ensureMsgf(InRecordingStartCommand.InstanceId.IsValid()
+		, TEXT("FStartRecordingCommandMessage sent without a valid InstanceId, using local instance Id as a fallback."
+		" Make sure all code paths properly set 'InstanceId'.")))
+	{
+		ActiveRecordingRequesterId = InRecordingStartCommand.InstanceId;
+	}
+	else
+	{
+		ActiveRecordingRequesterId = FApp::GetInstanceId();
+	}
+
+	if (ensureMsgf(!OnConnectionDelegateHandle.IsValid(), TEXT("Starting a trace while we are waiting for a pending connection")))
+	{
+		OnConnectionDelegateHandle = FTraceAuxiliary::OnConnection.AddRaw(this, &FRuntimeModule::HandleTraceConnectionEstablished);
+	}
+
 	FTraceAuxiliary::FOptions TracingOptions;
 	TracingOptions.bExcludeTail = true;
 
@@ -289,17 +313,8 @@ void FRuntimeModule::StartRecording(const FStartRecordingCommandMessage& InRecor
 	}
 #endif
 
-	AccumulatedRecordingTime = 0.0f;
-
 	if (ensureMsgf(bIsRecording, TEXT("Failed to start recording | Reason [%s]"), *FailureReason.ToString()))
 	{
-		CurrentTransportMode = InRecordingStartCommand.TransportMode;
-
-		if (ensureMsgf(!OnConnectionDelegateHandle.IsValid(), TEXT("Starting a trace while we are waiting for a pending connection")))
-		{
-			OnConnectionDelegateHandle = FTraceAuxiliary::OnConnection.AddRaw(this, &FRuntimeModule::HandleTraceConnectionEstablished);
-		}
-
 		// Start Listening for Trace Stopped events, in case Trace is stopped outside our control so we can gracefully stop recording and log a warning
 		if (ensureMsgf(!OnTraceStoppedDelegateHandle.IsValid(), TEXT("Starting a trace while we are waiting for a trace session to stop.")))
 		{
@@ -308,26 +323,13 @@ void FRuntimeModule::StartRecording(const FStartRecordingCommandMessage& InRecor
 	}
 	else
 	{
-		RelayWriter = nullptr;
-		ReportRecordingStartFailure(FailureReason);
-	}
-
-	if (bIsRecording)
-	{
-		if (ensureMsgf(InRecordingStartCommand.InstanceId.IsValid()
-			, TEXT("FStartRecordingCommandMessage sent without a valid InstanceId, using local instance Id as a fallback."
-			" Make sure all code paths properly set 'InstanceId'.")))
-		{
-			ActiveRecordingRequesterId = InRecordingStartCommand.InstanceId;
-		}
-		else
-		{
-			ActiveRecordingRequesterId = FApp::GetInstanceId();
-		}
-	}
-	else
-	{
+		FTraceAuxiliary::OnConnection.RemoveAll(this);
+		OnConnectionDelegateHandle = FDelegateHandle();
+		CurrentTransportMode = ETraceTransportMode::Invalid;
 		ActiveRecordingRequesterId = FGuid{};
+		RelayWriter = nullptr;
+		RestoreTraceChannelsToPreRecordingState();
+		ReportRecordingStartFailure(FailureReason);
 	}
 }
 
@@ -609,6 +611,19 @@ void FRuntimeModule::HandleTraceConnectionEstablished()
 	RecordingTimerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FRuntimeModule::RecordingTimerTick));
 }
 
+#if WITH_EDITOR
+// Recording commands run inside a MessageBus dispatch task on the game thread, under the task graph's ProcessUntilTasksComplete.
+// A modal opened there pumps the same task queue and trips its recursion guard, so the dialog waits for the next core ticker tick.
+static void OpenErrorDialogDeferred(const FText& InMessage)
+{
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Message = InMessage](float DeltaTime)
+		{
+			FMessageDialog::Open(EAppMsgType::Ok, Message);
+			return false;
+		}));
+}
+#endif
+
 void FRuntimeModule::HandleTraceStopRequest(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination)
 {
 	if (IsRecording())
@@ -618,7 +633,8 @@ void FRuntimeModule::HandleTraceStopRequest(FTraceAuxiliary::EConnectionType Tra
 			UE_LOGF_REF(LogCategory, Warning, "Trace Recording has been stopped unexpectedly");
 
 #if WITH_EDITOR
-			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("UnexpectedStopMessage", "Trace recording has been stopped unexpectedly. Debugger cannot continue with the recording session... "));
+			OpenErrorDialogDeferred(LOCTEXT("UnexpectedStopMessage",
+				"Trace recording has been stopped unexpectedly. Debugger cannot continue with the recording session... "));
 #endif
 		}
 
@@ -633,7 +649,7 @@ void FRuntimeModule::ReportRecordingStartFailure(const FText& InFailureReason)
 	UE_LOGF_REF(LogCategory, Error, "[%s] Failed to start recording | Reason: [%ls]", __func__, *InFailureReason.ToString());
 
 #if WITH_EDITOR
-	FMessageDialog::Open(EAppMsgType::Ok, FText::FormatOrdered(LOCTEXT("StartRecordingFailedMessage", "Failed to start recording. \n\n{0}"), InFailureReason));
+	OpenErrorDialogDeferred(FText::FormatOrdered(LOCTEXT("StartRecordingFailedMessage", "Failed to start recording. \n\n{0}"), InFailureReason));
 #endif
 
 	// Allow derived classes to perform additional actions on failure

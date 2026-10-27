@@ -68,7 +68,10 @@ public:
 	/* Stops an active recording */
 	UE_API void StopRecording();
 
-	/** Returns true if we are currently recording trace data for the current debugger */
+	/**
+	 * Returns true from the moment a start request is accepted until StopRecording or a failed start rolls it back.
+	 * The trace may not be connected yet while this is true.
+	 */
 	bool IsRecording() const
 	{
 		return ActiveRecordingRequesterId.IsValid();
