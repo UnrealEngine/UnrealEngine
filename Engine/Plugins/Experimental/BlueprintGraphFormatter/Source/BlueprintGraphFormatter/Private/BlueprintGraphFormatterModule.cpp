@@ -113,7 +113,7 @@ FKey FBlueprintGraphFormatterModule::FormatKey() const
 			return Chord->Key;
 		}
 	}
-	return EKeys::F;
+	return EKeys::G;
 }
 
 FString FBlueprintGraphFormatterModule::FormatKeyName() const

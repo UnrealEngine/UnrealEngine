@@ -15,7 +15,7 @@ FText UBlueprintGraphFormatterSettings::GetSectionText() const
 
 FText UBlueprintGraphFormatterSettings::GetSectionDescription() const
 {
-	return LOCTEXT("SettingsDescription", "Spacing and feature switches for the Format Graph command (F by default; rebind it under Keyboard Shortcuts). Changes apply on the next format.");
+	return LOCTEXT("SettingsDescription", "Spacing and feature switches for the Format Graph command (G by default; rebind it under Keyboard Shortcuts). Changes apply on the next format.");
 }
 
 #undef LOCTEXT_NAMESPACE

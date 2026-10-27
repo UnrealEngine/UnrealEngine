@@ -3,7 +3,7 @@
 	"Version": 1,
 	"VersionName": "0.1",
 	"FriendlyName": "Blueprint Graph Formatter",
-	"Description": "Formats Blueprint graphs to the team coding standard: left-to-right execution, straight wires, placed inputs, fitted comment boxes, stacked event blocks. Press F in a graph (rebind under Keyboard Shortcuts).",
+	"Description": "Formats Blueprint graphs to the team coding standard: left-to-right execution, straight wires, placed inputs, fitted comment boxes, stacked event blocks. Press G in a graph (rebind under Keyboard Shortcuts).",
 	"Category": "Experimental",
 	"CreatedBy": "Epic Games, Inc.",
 	"CreatedByURL": "https://epicgames.com",

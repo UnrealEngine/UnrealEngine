@@ -13,6 +13,6 @@ public:
 
 	virtual void RegisterCommands() override;
 
-	/** Format the selected execution paths, or the whole focused graph when nothing is selected. Default key: F. */
+	/** Format the selected execution paths, or the whole focused graph when nothing is selected. Default key: G. */
 	TSharedPtr<FUICommandInfo> FormatGraph;
 };
