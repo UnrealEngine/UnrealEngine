@@ -132,8 +132,12 @@ ADisplayClusterRootActor* FDisplayClusterScenePreviewProxyManager::CreateRootAct
 	PreviewWorld->GetCurrentLevel()->AddLoadedActor(RootActorProxy);
 
 	// Draw the geometry map for the proxy stage actor immediately to avoid a race condition where the geometry map could render
-	// before the actor location changes propagate to its component proxies, resulting in an inaccurate proxy geometry map
-	RootActorProxy->GetStageGeometryComponent()->Invalidate(true);
+	// before the actor location changes propagate to its component proxies, resulting in an inaccurate proxy geometry map.
+	// The component can be missing when the proxied root actor was brought back by Multi-User after a local delete.
+	if (UDisplayClusterStageGeometryComponent* ProxyStageGeometryComponent = RootActorProxy->GetStageGeometryComponent())
+	{
+		ProxyStageGeometryComponent->Invalidate(true);
+	}
 
 	// Spawned actor will take the transform values from the template, so manually reset them to zero here
 	RootActorProxy->SetActorLocation(FVector::ZeroVector);

@@ -18,6 +18,7 @@ public class DisplayClusterTests : ModuleRules
 				"OpenColorIO",
 				"SubobjectDataInterface",
 				"UnrealEd",
+				"UMG",
 				"SlateCore"
 			});
 		

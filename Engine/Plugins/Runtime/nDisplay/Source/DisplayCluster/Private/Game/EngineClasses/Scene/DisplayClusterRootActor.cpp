@@ -37,6 +37,7 @@
 #include "HAL/IConsoleManager.h"
 
 #include "Misc/DisplayClusterAppExit.h"
+#include "Misc/DisplayClusterDefaultSubobjectUtils.h"
 #include "Misc/DisplayClusterGlobals.h"
 #include "Misc/DisplayClusterHelpers.h"
 #include "Misc/DisplayClusterLog.h"
@@ -883,7 +884,15 @@ void ADisplayClusterRootActor::InitializeRootActor()
 		UpdateConfigDataInstance(GetDefaultConfigDataFromAsset());
 	}
 
-	StageGeometryComponent->Invalidate();
+	if (IsValid(StageGeometryComponent))
+	{
+		StageGeometryComponent->Invalidate();
+	}
+	else
+	{
+		// Multi-User reruns the construction script of a root actor it brings back after a local delete before the components are restored.
+		UE_LOGF(LogDisplayClusterGame, Verbose, "%ls: StageGeometryComponent is missing, the stage geometry map was not invalidated.", *GetPathName());
+	}
 
 	if (CurrentConfigData)
 	{
@@ -1064,7 +1073,14 @@ void ADisplayClusterRootActor::SetLightCardOwnership()
 
 bool ADisplayClusterRootActor::GetFlushPositionAndNormal(const FVector& WorldPosition, FVector& OutPosition, FVector& OutNormal)
 {
-	const FVector StagePosition = GetCommonViewPoint()->GetComponentLocation();
+	// Both can be missing on a root actor that Multi-User brought back after a local delete.
+	const USceneComponent* ViewPoint = GetCommonViewPoint();
+	if (!IsValid(ViewPoint) || !IsValid(StageGeometryComponent))
+	{
+		return false;
+	}
+
+	const FVector StagePosition = ViewPoint->GetComponentLocation();
 	const FVector Direction = (WorldPosition - StagePosition).GetSafeNormal();
 
 	float Distance;
@@ -1072,7 +1088,7 @@ bool ADisplayClusterRootActor::GetFlushPositionAndNormal(const FVector& WorldPos
 
 	if (StageGeometryComponent->GetStageDistanceAndNormal(Direction, Distance, Normal))
 	{
-		OutPosition = Distance * Direction + GetCommonViewPoint()->GetComponentLocation();
+		OutPosition = Distance * Direction + StagePosition;
 
 		// Normal is returned in the local "radial basis", meaning that the x axis of the basis points radially inwards.
 		// Convert this to world coordinates using the radial basis made from the world direction (no need to account
@@ -1089,7 +1105,7 @@ bool ADisplayClusterRootActor::MakeStageActorFlushToWall(const TScriptInterface<
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(DCRootActor_MakeStageActorFlushToWall);
 
-	if (StageActor.GetObject() && !StageActor->IsUVActor())
+	if (IsValid(StageActor.GetObject()) && !StageActor->IsUVActor() && IsValid(StageGeometryComponent))
 	{
 		FVector Position;
 		FVector Normal;
@@ -1117,7 +1133,8 @@ bool ADisplayClusterRootActor::GetDistanceToStageGeometry(const FVector& WorldPo
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ADisplayClusterRootActor::GetDistanceToStageGeometry);
 
-	if (StageGeometryComponent->IsGeometryMapValid())
+	// Both can be missing on a root actor that Multi-User brought back after a local delete.
+	if (IsValid(StageGeometryComponent) && IsValid(StageIsosphereComponent) && StageGeometryComponent->IsGeometryMapValid())
 	{
 		FHitResult HitResult;
 
@@ -1339,7 +1356,7 @@ void ADisplayClusterRootActor::TickPreviewRenderer()
 #if WITH_EDITOR
 	// The StageIsosphereComponent can only be seen if DCRA preview is enabled.
 	const bool bShowStageIsosphere = NewPreviewSettings.bPreviewEnable && bPreviewStageGeometryMesh;
-	if (StageIsosphereComponent && StageIsosphereComponent->GetVisibleFlag() != bShowStageIsosphere)
+	if (IsValid(StageIsosphereComponent) && StageIsosphereComponent->GetVisibleFlag() != bShowStageIsosphere)
 	{
 		StageIsosphereComponent->SetVisibility(bShowStageIsosphere);
 	}
@@ -1412,6 +1429,11 @@ void ADisplayClusterRootActor::PostLoad()
 	Super::PostLoad();
 
 #if WITH_EDITOR
+	// Re-link null references to native components before anything uses them. The engine only repairs such references
+	// for Blueprint classes and skips transient properties, so this is what restores e.g. LineBatcherComponent
+	// (transient and non-transactional) on a root actor saved in a half-restored state.
+	UE::DisplayCluster::DefaultSubobjectUtils::RelinkNullDefaultSubobjectReferences(this);
+
 	PostLoad_Editor();
 #endif
 
@@ -1474,7 +1496,7 @@ FName ADisplayClusterRootActor::GetInternalDisplayDeviceName() const
 
 UDisplayClusterDisplayDeviceBaseComponent* ADisplayClusterRootActor::GetDefaultDisplayDevice() const
 {
-	if (DefaultDisplayDeviceComponent)
+	if (IsValid(DefaultDisplayDeviceComponent))
 	{
 		// Check already assigned/created
 		if (DefaultDisplayDeviceComponent->GetFName() == DefaultDisplayDeviceName)
@@ -1490,14 +1512,14 @@ UDisplayClusterDisplayDeviceBaseComponent* ADisplayClusterRootActor::GetDefaultD
 	{
 		DefaultDisplayDeviceComponent = GetComponentByName<UDisplayClusterDisplayDeviceBaseComponent>(DefaultDisplayDeviceName.ToString());
 
-		if (!DefaultDisplayDeviceComponent)
+		if (!IsValid(DefaultDisplayDeviceComponent))
 		{
 			UE_LOGF(LogDisplayClusterGame, Warning, "Invalid default display device. Using internal nDisplay default device.");
 		}
 	}
 
 	// Fallback to our internal default
-	if (!DefaultDisplayDeviceComponent)
+	if (!IsValid(DefaultDisplayDeviceComponent))
 	{
 		DefaultDisplayDeviceComponent = BasicDisplayDeviceComponent;
 	}

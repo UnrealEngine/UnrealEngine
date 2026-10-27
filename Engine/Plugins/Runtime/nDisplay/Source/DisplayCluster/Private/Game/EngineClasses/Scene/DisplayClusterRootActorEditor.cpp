@@ -16,6 +16,7 @@
 #include "DisplayClusterPlayerInput.h"
 #include "DisplayClusterProjectionStrings.h"
 #include "IDisplayClusterConfiguration.h"
+#include "Misc/DisplayClusterDefaultSubobjectUtils.h"
 #include "Misc/DisplayClusterGlobals.h"
 #include "Misc/DisplayClusterHelpers.h"
 #include "Misc/DisplayClusterLog.h"
@@ -668,6 +669,12 @@ void ADisplayClusterRootActor::PostEditChangeChainProperty(FPropertyChangedChain
 
 void ADisplayClusterRootActor::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
+	// Multi-User and local undo restore the actor through PostEditUndo (or PostEditChange for Multi-User snapshots), which ends up here.
+	// The transaction data cannot restore every native component reference: LineBatcherComponent is transient and non-transactional,
+	// and Multi-User may have brought this actor back after a local delete with every component reference cleared by GC.
+	// Re-link them before the interactive-editing early-out and before the components are reregistered.
+	UE::DisplayCluster::DefaultSubobjectUtils::RelinkNullDefaultSubobjectReferences(this);
+
 	const FName PropertyName = (PropertyChangedEvent.Property != nullptr) ? PropertyChangedEvent.Property->GetFName() : NAME_None;
 
 	if (bIsInteractiveEditingSubobject)
@@ -820,7 +827,7 @@ void ADisplayClusterRootActor::OnEndObjectMovement(UObject& InObject)
 			const bool bIsScreen = SceneComponent->IsA<UDisplayClusterScreenComponent>();
 			const bool bIsViewPoint = SceneComponent->IsA<UDisplayClusterCameraComponent>();
 
-			if (bIsProjectionMesh || bIsScreen || bIsViewPoint)
+			if ((bIsProjectionMesh || bIsScreen || bIsViewPoint) && IsValid(StageGeometryComponent))
 			{
 				StageGeometryComponent->Invalidate();
 			}
