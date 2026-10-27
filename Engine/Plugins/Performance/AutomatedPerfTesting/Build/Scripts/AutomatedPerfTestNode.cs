@@ -851,16 +851,22 @@ namespace AutomatedPerfTest
 				return true;
 			}
 
+			DirectoryInfo SummaryTableDir = new DirectoryInfo(Path.Combine(Unreal.RootDirectory.FullName, "GauntletTemp", "PerfReportTelemetry"));
+			if (SummaryTableDir.Exists)
+			{
+				SummaryTableDir.Delete(recursive: true);
+			}
+
 			string[] CsvGenerationArgs = new[]
 			{
 				 $"-csvdir \"{NewestDir}\"",
+				 $"-o \"{SummaryTableDir.FullName}\"",
 				 $"-reportType \"{ReportType}\"",
 				 $"-summaryTable {SummaryTable}",
+				 $"-summaryTableXmlAppend {string.Join(",", PerfReportTelemetry.RequiredSummaryTableColumns)}",
 				 $"-metadatafilter platform=\"{PlatformNameFilter}\"",
 				 "-nodetailedreports",
-				 "-csvTable",
-				 "-summaryTableDataToTelemetry",
-				 $"-telemetryTestIdentity \"{TestIdentity}\""
+				 "-summaryTableOutputFormats json"
 			};
 
 			string PerfReportToolArgs = string.Join(' ', CsvGenerationArgs);
@@ -872,7 +878,12 @@ namespace AutomatedPerfTest
 				return false;
 			}
 
-			return true;
+			PerfReportTelemetry Telemetry = new PerfReportTelemetry(TestIdentity);
+			bool bUploaded = Telemetry.UploadSummaryTable(Path.Combine(SummaryTableDir.FullName, "SummaryTable.json"), SummaryTable, bCollated: false);
+
+			SummaryTableDir.Delete(recursive: true);
+
+			return bUploaded;
 		}
 
 		private void CopyPerfFilesToOutputDir(string FromArtifactPath, string ToOutputDir = null)
