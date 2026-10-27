@@ -171,8 +171,11 @@ uint32 FGenericPlatformIoDispatcher::OnIoThreadEntry()
 			{
 				if (bWaitingForMemory)
 				{
-					TRACE_CPUPROFILER_EVENT_SCOPE(WaitingForMemory);
-					WakeUpEvent->Wait();
+					if (ShouldWaitOnFileBlockMemory())
+					{
+						TRACE_CPUPROFILER_EVENT_SCOPE(WaitingForMemory);
+						WakeUpEvent->Wait();
+					}
 				}
 				else
 				{

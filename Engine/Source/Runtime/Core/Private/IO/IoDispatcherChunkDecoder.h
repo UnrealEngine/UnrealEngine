@@ -36,6 +36,7 @@ public:
 
 	// IIoChunkBlockDecoder
 	virtual void				Enqueue(FIoChunkBlockDecodeRequest&& DecodeRequest) override;
+	virtual bool				TryExecuteDecodeRequest() override;
 
 	void						Initialize(int32 MaxWorkerCount, int32 MaxConsecutiveDecodeJobs, UE::Tasks::ETaskPriority TaskPriority);
 	void						ExecuteDecodeRequestsWhileOversubscribed();
@@ -43,7 +44,6 @@ public:
 
 private:
 	bool						IsOversubscribed() const;
-	bool						TryExecuteDecodeRequest();
 	bool						TryDequeueDecodeRequest(FIoChunkBlockDecodeRequest& OutDecodeRequest);
 	static void					ProcessDecodeRequest(FIoChunkBlockDecodeRequest&& DecodeRequest);
 	void						LaunchWorker();

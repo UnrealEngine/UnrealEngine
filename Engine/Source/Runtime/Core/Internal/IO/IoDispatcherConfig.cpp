@@ -140,6 +140,14 @@ static FAutoConsoleVariableRef CVar_IoDispatcherChunkBlockPoolMultiplier(
 	TEXT("Values above 1 let more blocks be queued for decoding than there are decompression workers. Read when the platform I/O dispatcher is initialized.")
 );
 
+bool GIoDispatcherServiceThreadDecodeOnIdle = true;
+static FAutoConsoleVariableRef CVar_IoDispatcherServiceThreadDecodeOnIdle(
+	TEXT("s.IoDispatcherServiceThreadDecodeOnIdle"),
+	GIoDispatcherServiceThreadDecodeOnIdle,
+	TEXT("If true, the platform I/O dispatcher threads decode queued chunk blocks themselves instead of only waiting: ")
+	TEXT("the I/O thread while it waits for file block memory, and the support thread when it has nothing else to do and all decode buffers are in use.")
+);
+
 uint32 GetIoDispatcherChunkBlockPoolSize()
 {
 	// The chunk block decoder clamps its worker count to [1, 16], so don't size the pool for workers that will never run

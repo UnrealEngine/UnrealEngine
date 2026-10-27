@@ -151,6 +151,7 @@ class IIoChunkBlockDecoder
 public:
 	virtual			~IIoChunkBlockDecoder() = default;
 	virtual void	Enqueue(FIoChunkBlockDecodeRequest&& DecodeRequest) = 0;
+	virtual bool	TryExecuteDecodeRequest() = 0;
 };
 
 /** Provides access to the chunk block decoder. */

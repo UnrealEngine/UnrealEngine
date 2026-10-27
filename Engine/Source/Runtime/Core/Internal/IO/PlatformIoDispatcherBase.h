@@ -335,6 +335,7 @@ public:
 	void*			Alloc(FIoBufferHandle& OutHandle);
 	bool			Free(FIoBufferHandle& Handle);
 	void			AddRef(FIoBufferHandle Handle);
+	bool			HasFreeBlock();
 
 private:
 
@@ -519,6 +520,7 @@ protected:
 	void								ScatterDecodedBlock(FIoEncodedBlockRequest& EncodedBlockRequest);
 	void								CompleteDecodedBlock(FIoEncodedBlockRequest& EncodedBlockRequest, FIoPlatformReadRequestList& OutCompletedReadRequests);
 	void								ReadFileBlockFromFile(FIoFileBlockRequest& FileBlockRequest, IPlatformFile& PlatformFile, const FString& Filename, TUniquePtr<IFileHandle>& InOutFileHandle, int64& InOutFileSize, bool bIsWriteable);
+	bool								ShouldWaitOnFileBlockMemory();
 	static int64						TryGetFileSize(IPlatformFile& PlatformFile, const FString& Filename);
 
 	bool								ProcessCompletedFileBlocks();

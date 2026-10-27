@@ -378,6 +378,12 @@ void FIoFileBlockMemoryPool::AddRef(FIoBufferHandle Handle)
 	Block.RefCount++;
 }
 
+bool FIoFileBlockMemoryPool::HasFreeBlock()
+{
+	TUniqueLock Lock(Mutex);
+	return FreeBlock != nullptr;
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 FIoChunkBlockMemoryPool::FIoChunkBlockMemoryPool()
 {
@@ -1395,6 +1401,22 @@ void FPlatformIoDispatcherBase::ReadFileBlockFromFile(
 	EnqueueCompletedFileBlock(FileBlockRequest);
 }
 
+bool FPlatformIoDispatcherBase::ShouldWaitOnFileBlockMemory()
+{
+	if (GIoDispatcherServiceThreadDecodeOnIdle == false)
+	{
+		return true;
+	}
+
+	bool bWaitOnMemory = FileBlockMemoryPool.HasFreeBlock() == false;
+	while (bWaitOnMemory && FIoChunkBlockDecoder::Get().TryExecuteDecodeRequest())
+	{
+		bWaitOnMemory = FileBlockMemoryPool.HasFreeBlock() == false;
+	}
+
+	return bWaitOnMemory;
+}
+
 int64 FPlatformIoDispatcherBase::TryGetFileSize(IPlatformFile& PlatformFile, const FString& Filename)
 {
 	int64 FileSize = PlatformFile.FileSize(*Filename);
@@ -1844,6 +1866,11 @@ bool FPlatformIoDispatcherBase::ProcessBlocks()
 	bDidSomething |= ProcessCompletedFileBlocks();
 	bDidSomething |= ProcessBlocksToComplete();
 	bDidSomething |= ProcessBlocksToDecode();
+
+	if (bDidSomething == false && GIoDispatcherServiceThreadDecodeOnIdle && ChunkBlockMemoryPool.IsEmpty() && bMultithreaded)
+	{
+		bDidSomething = FIoChunkBlockDecoder::Get().TryExecuteDecodeRequest();
+	}
 
 	return bDidSomething;
 }

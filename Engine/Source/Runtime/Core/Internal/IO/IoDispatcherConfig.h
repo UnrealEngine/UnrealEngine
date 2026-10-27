@@ -22,6 +22,7 @@ CORE_API extern int32 GIoDispatcherMaxConsecutiveDecompressionJobs;
 CORE_API extern int32 GIoDispatcherMaxResolveBatchSize;
 CORE_API extern float GIoDispatcherDecoderShutdownTimeoutSeconds;
 CORE_API extern float GIoDispatcherChunkBlockPoolMultiplier;
+CORE_API extern bool GIoDispatcherServiceThreadDecodeOnIdle;
 
 CORE_API uint32 GetIoDispatcherChunkBlockPoolSize();
 CORE_API bool IsPlatformIoDispatcherEnabled();
