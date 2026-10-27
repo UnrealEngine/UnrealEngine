@@ -27,6 +27,8 @@
 #include "RenderCaptureInterface.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
+#include "SceneInterface.h"
+#include "StateStream/StateStreamGameInterface.h"
 #include "SystemTextures.h"
 #include "Engine/World.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
@@ -189,7 +191,8 @@ namespace PCGGenerateLandscapeTextures
 		TUniquePtr<TPromise<FPCGGPUTimingData>> TimingPromise = InData.Context->CreateGPUTimingPromise();
 #endif // HAS_GPU_STATS && PCG_PROFILING_ENABLED
 
-		ENQUEUE_RENDER_COMMAND(PCGGenerateLandscapeTextures)(
+		FSceneInterface* Scene = InData.LandscapeComponents[0]->GetScene();
+		ENQUEUE_SCENE_UPDATE(PCGGenerateLandscapeTextures, Scene)(
 			[ContextHandle = InData.Context->GetOrCreateHandle()
 			, LandscapeComponentExtent = InData.Context->LandscapeComponentExtent
 			, LandscapeTileCoords = MoveTemp(InData.LandscapeTileCoords)
