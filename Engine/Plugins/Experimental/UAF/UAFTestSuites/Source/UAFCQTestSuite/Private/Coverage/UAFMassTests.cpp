@@ -364,7 +364,7 @@ TEST_CLASS(FUAFMassTests, "Animation.UAF.Coverage.Mass")
 		// The archetype must list the const shared fragment type for the processor's query to match it
 		// (CreateEntity(FragmentInstances, SharedValues) builds a composition without the shared types)
 		const FMassArchetypeHandle Archetype = EntityManager->CreateArchetype(FMassArchetypeCompositionDescriptor(Fragments,
-			FMassTagBitSet(), FMassChunkFragmentBitSet(), FMassSharedFragmentBitSet(), FMassConstSharedFragmentBitSet(*SetupStruct)));
+			FMassTagBitSet(), FMassChunkFragmentBitSet(), FMassSharedFragmentBitSet(), FMassConstSharedFragmentBitSet(SetupStruct)));
 		ASSERT_THAT(IsTrue(Archetype.IsValid()));
 		const FMassEntityHandle Entity = EntityManager->CreateEntity(Archetype, SharedValues);
 		ASSERT_THAT(IsTrue(EntityManager->IsEntityValid(Entity)));
