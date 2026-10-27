@@ -48,6 +48,7 @@
 #include "LevelEntity.h"
 #include "SceneGraphUtil.h"
 #include "MeshEntityComponent.h"
+#include "Misc/PackageName.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "UnrealEdGlobals.h" //GUnrealEd
 #include "UObject/Linker.h"
@@ -256,6 +257,18 @@ FText UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(FName ClassFName, c
 FText UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(const UClass* Class)
 {
 	return Class ? GetVerseClassDisplayNameText(Class->GetFName(), Class) : FText::GetEmpty();
+}
+
+FText UE::SceneGraphEditorUtil::GetLevelEntityDisplayNameText(TNotNull<const verse::level_entity*> LevelEntity)
+{
+	const ULevel* Level = LevelEntity->GetLevel();
+	const UPackage* Package = Level ? Level->GetPackage() : nullptr;
+	if (!Package)
+	{
+		return LOCTEXT("LevelEntityFallbackDisplayName", "Level");
+	}
+
+	return FText::FromString(FPackageName::GetShortName(Package));
 }
 
 verse::entity* UE::SceneGraphEditorUtil::GetEntityFromTEDSRowHandle(const UE::Editor::DataStorage::ICoreProvider* Storage, UE::Editor::DataStorage::RowHandle RowHandle)

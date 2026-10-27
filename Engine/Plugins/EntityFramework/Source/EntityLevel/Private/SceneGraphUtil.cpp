@@ -789,6 +789,11 @@ bool UE::SceneGraphUtil::CanRenameEntity(TNotNull<const verse::entity*> Entity)
 		return false;
 	}
 
+	if (Entity->IsA<verse::level_entity>())
+	{
+		return false;
+	}
+
 	// Disallow renaming entities that belong to a prefab for now.
 	const UObject* Archetype = Entity->GetArchetype();
 	checkf(Archetype != nullptr, TEXT("Expected a valid Archetype."));

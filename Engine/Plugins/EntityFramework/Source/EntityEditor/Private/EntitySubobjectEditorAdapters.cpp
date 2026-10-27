@@ -29,6 +29,7 @@
 #include "Components/AssetComponentHelpers.h"
 #include "Factories/TedsEditorHierarchyFactory.h"
 #include "IVerseAccessSpecifierProvider.h"
+#include "LevelEntity.h"
 
 #define LOCTEXT_NAMESPACE "EntitySubobjectEditorAdapters"
 
@@ -828,6 +829,11 @@ FString FEntitySubobjectDataAdapter::GetDisplayString(const FSubobjectData& Data
 
 			if (EntityRows.Num() == 1 && CoreProvider->IsRowAvailable(EntityRows[0]))
 			{
+				if (const verse::level_entity* LevelEntity = Cast<verse::level_entity>(UE::SceneGraphEditorUtil::GetEntityFromTEDSRowHandle(CoreProvider, EntityRows[0])))
+				{
+					return UE::SceneGraphEditorUtil::GetLevelEntityDisplayNameText(LevelEntity).ToString();
+				}
+
 				if (const FTypedElementLabelColumn* LabelColumn = CoreProvider->GetColumn<FTypedElementLabelColumn>(EntityRows[0]))
 				{
 					return UE::EntityNameHelpers::GetEntityNameWithoutGuid(FName(*LabelColumn->Label)).ToString();
@@ -1030,6 +1036,13 @@ FText FEntitySubobjectDataAdapter::GetSecondaryDisplayText(const FSubobjectData&
 		&& UE::SceneGraphEditorUtil::RepresentsSceneGraphEntity(*CoreProvider, *RowData))
 	{
 		const UClass* Class = UE::SceneGraphEditorUtil::GetRepresentedClass(*CoreProvider, *RowData);
+
+		// level_entity is not a creator-facing type
+		if (Class == verse::level_entity::StaticClass())
+		{
+			Class = verse::entity::StaticClass();
+		}
+
 		return Class ? FText::FromString(EntitySubobjectEditorAdapterLocals::GetClassDisplayName(Class)) : FText::GetEmpty();
 	}
 	return Super::GetSecondaryDisplayText(Data);
@@ -1261,9 +1274,13 @@ FText FEntitySubobjectDataAdapter::GetActorDisplayText(const FSubobjectData& Dat
 				check(Collection->Rows.Num() == 1);
 				if (const FTypedElementUObjectColumn* EntityObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(Collection->Rows[0]))
 				{
-					UObject* Object = EntityObjectColumn->Object.Get();
-					const FName FullName = Object ? Object->GetFName() : FName();
-					return FText::FromString(FullName.ToString());
+					const UObject* Object = EntityObjectColumn->Object.Get();
+					if (const verse::level_entity* LevelEntity = Cast<verse::level_entity>(Object))
+					{
+						return UE::SceneGraphEditorUtil::GetLevelEntityDisplayNameText(LevelEntity);
+					}
+
+					return FText::FromName(Object ? Object->GetFName() : FName());
 				}
 			}
 		}

@@ -210,6 +210,11 @@ namespace EntityEditorModuleLocals
 
 		virtual FText GetObjectDisplayName(UObject* Object) const override
 		{
+			if (const verse::level_entity* const LevelEntity = Cast<verse::level_entity>(Object))
+			{
+				return UE::SceneGraphEditorUtil::GetLevelEntityDisplayNameText(LevelEntity);
+			}
+
 			if (const verse::entity* const Entity = Cast<verse::entity>(Object))
 			{
 				const FName FullName = Entity->GetFName();
@@ -259,6 +264,11 @@ namespace EntityEditorModuleLocals
 
 		virtual FText GetObjectNameTooltip(UObject* Object) const override
 		{
+			if (const verse::level_entity* const LevelEntity = Cast<verse::level_entity>(Object))
+			{
+				return UE::SceneGraphEditorUtil::GetLevelEntityDisplayNameText(LevelEntity);
+			}
+
 			if (const verse::entity* const Entity = Cast<verse::entity>(Object))
 			{
 				const FName FullName = Entity->GetFName();
@@ -271,7 +281,7 @@ namespace EntityEditorModuleLocals
 		{
 			if (const verse::entity* const Entity = Cast<verse::entity>(Object))
 			{
-				return true;
+				return !Entity->IsA<verse::level_entity>();
 			}
 
 			return false;

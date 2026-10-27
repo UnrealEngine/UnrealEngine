@@ -24,6 +24,7 @@ class UTypedElementCommonActions;
 namespace verse
 {
 	class entity;
+	class level_entity;
 	class mesh_component;
 }
 
@@ -55,6 +56,9 @@ namespace UE::SceneGraphEditorUtil
 	 * Convenience overload that pulls the FName from the class. Returns FText::GetEmpty() when Class is null.
 	 */
 	ENTITYEDITOR_API FText GetVerseClassDisplayNameText(const UClass* Class);
+
+	/** Level entities are internal objects with a fixed name, so creators should see the level's name instead. */
+	ENTITYEDITOR_API FText GetLevelEntityDisplayNameText(TNotNull<const verse::level_entity*> LevelEntity);
 
 	/**
 	 * Given a TEDS row handle, gives back an entity, or nullptr if the handle is invalid or doesn't correspond
