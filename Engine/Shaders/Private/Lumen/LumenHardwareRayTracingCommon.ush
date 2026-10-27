@@ -712,6 +712,8 @@ bool TraceDeferredMaterialRay(
 	return DeferredMaterialPayload.IsHit();
 }
 
+#if !RT_SIMPLIFIED_MATERIAL_PAYLOAD
+
 float3 CalculateDirectLighting(
 	in RaytracingAccelerationStructure TLAS,
 	in RaytracingAccelerationStructure FarFieldTLAS,
@@ -1195,6 +1197,7 @@ FRayTracedLightingResult TraceAndCalculateRayTracedLighting(
 	return TraceAndCalculateRayTracedLighting(TLAS, FarFieldTLAS, Ray, Context, Bookmark);
 }
 
+#endif // !RT_SIMPLIFIED_MATERIAL_PAYLOAD
 #endif // !COMPUTESHADER
 
 #if LUMEN_HARDWARE_INLINE_RAYTRACING

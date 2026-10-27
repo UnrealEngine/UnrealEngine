@@ -162,17 +162,21 @@ public:
 			return false;
 		}
 
+		// Simplified material mode is mostly used for LumenWorldCache and can skip RayCone, static lighting and AHS
+		const bool bSimplifiedMaterial = IsRayTracingSimplifiedMaterialPlatform(Parameters.Platform);
+
 		static FShaderPlatformCachedIniValue<int32> CVarCompileMaterialAHS(TEXT("r.RayTracing.CompileMaterialAHS"));
-		const bool bWantAnyHitShader = CVarCompileMaterialAHS.Get(Parameters.Platform) != 0 && RTNeedsAnyHitShader(Parameters.MaterialParameters.BlendMode);
+		const bool bWantAnyHitShader = !bSimplifiedMaterial && CVarCompileMaterialAHS.Get(Parameters.Platform) != 0 && RTNeedsAnyHitShader(Parameters.MaterialParameters.BlendMode);
 		const bool bSupportProceduralPrimitive = Parameters.VertexFactoryType->SupportsRayTracingProceduralPrimitive() && FDataDrivenShaderPlatformInfo::GetSupportsRayTracingProceduralPrimitive(Parameters.Platform);
 
 		static const auto CVarRayTracingUseTextureLod = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.UseTextureLod"));
-		const bool bRayTracingUseTextureLod = CVarRayTracingUseTextureLod && CVarRayTracingUseTextureLod->GetValueOnAnyThread() != 0;
+		const bool bRayTracingUseTextureLod = !bSimplifiedMaterial && CVarRayTracingUseTextureLod && CVarRayTracingUseTextureLod->GetValueOnAnyThread() != 0;
 
 		return IsSupportedVertexFactoryType(Parameters.VertexFactoryType)
 			&& (bWantAnyHitShader == UseAnyHitShader)
+			&& (!bSimplifiedMaterial || std::is_same_v<LightMapPolicyType, TUniformLightMapPolicy<LMP_NO_LIGHTMAP>>)
 			&& LightMapPolicyType::ShouldCompilePermutation(Parameters)
-			&& ShouldCompileRayTracingShadersForProject(Parameters.Platform)
+			&& ShouldCompileRayTracingShadersForProject(Parameters.Platform, /*bSupportsSimplifiedMaterial*/ true)
 			&& bRayTracingUseTextureLod == UseRayConeTextureLod
 			&& (UseIntersectionShader == bSupportProceduralPrimitive);
 	}
@@ -246,7 +250,7 @@ public:
 		}
 
 		return IsSupportedVertexFactoryType(Parameters.VertexFactoryType)
-			&& ShouldCompileRayTracingShadersForProject(Parameters.Platform);
+			&& ShouldCompileRayTracingShadersForProject(Parameters.Platform, /*bSupportsSimplifiedMaterial*/ true);
 	}
 
 	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -342,7 +346,7 @@ inline void GetMaterialHitShader_AnyHit_Intersection_TextureLOD(FMaterialShaderT
 }
 
 template<typename LightMapPolicyType>
-static bool GetMaterialHitShader(const FMaterial& RESTRICT MaterialResource, const FVertexFactory* VertexFactory, bool UseTextureLod, EShaderPlatform Platform, TShaderRef<FMaterialCHS>& OutShader)
+static bool GetMaterialHitShader(const FMaterial& RESTRICT MaterialResource, const FVertexFactory* VertexFactory, bool UseTextureLod, bool bSimplifiedMaterialMode, EShaderPlatform Platform, TShaderRef<FMaterialCHS>& OutShader)
 {
 	const bool bMaterialsCompiled = AreRayTracingMaterialsCompiled(Platform);
 	checkf(bMaterialsCompiled, TEXT("Material hit shaders are requested but they were not compiled for current platform [%s]"), *LexToString(Platform));
@@ -350,7 +354,7 @@ static bool GetMaterialHitShader(const FMaterial& RESTRICT MaterialResource, con
 	FMaterialShaderTypes ShaderTypes;
 	const FVertexFactoryType* VFType = VertexFactory->GetType();
 	const bool bUseIntersectionShader = VFType->HasFlags(EVertexFactoryFlags::SupportsRayTracingProceduralPrimitive) && FDataDrivenShaderPlatformInfo::GetSupportsRayTracingProceduralPrimitive(GMaxRHIShaderPlatform);
-	const bool UseAnyHitShader = (MaterialResource.IsMasked() || RTNeedsAnyHitShader(MaterialResource.GetBlendMode())) && GCompileRayTracingMaterialAHS;
+	const bool UseAnyHitShader = (MaterialResource.IsMasked() || RTNeedsAnyHitShader(MaterialResource.GetBlendMode())) && GCompileRayTracingMaterialAHS && !bSimplifiedMaterialMode;
 
 	GetMaterialHitShader_AnyHit_Intersection_TextureLOD<LightMapPolicyType>(ShaderTypes, UseAnyHitShader, bUseIntersectionShader, UseTextureLod);
 
@@ -369,6 +373,7 @@ static bool GetRayTracingMeshProcessorShaders(
 	const FVertexFactory* VertexFactory,
 	const FMaterial& RESTRICT MaterialResource,
 	EShaderPlatform Platform,
+	bool bSimplifiedMaterialMode,
 	TShaderRef<FMaterialCHS>& OutRayHitGroupShader)
 {
 	check(GRHISupportsRayTracingShaders);
@@ -378,36 +383,36 @@ static bool GetRayTracingMeshProcessorShaders(
 	if (bMaterialsCompiled)
 	{
 		static const auto CVarRayTracingUseTextureLod = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.UseTextureLod"));
-		const bool bUseTextureLOD = CVarRayTracingUseTextureLod && CVarRayTracingUseTextureLod->GetValueOnAnyThread() != 0;
+		const bool bUseTextureLOD = CVarRayTracingUseTextureLod && CVarRayTracingUseTextureLod->GetValueOnAnyThread() != 0 && !bSimplifiedMaterialMode;
 
 		switch (LightMapPolicy.GetIndirectPolicy())
 		{
 		case LMP_PRECOMPUTED_IRRADIANCE_VOLUME_INDIRECT_LIGHTING:
-			if (!GetMaterialHitShader<TUniformLightMapPolicy<LMP_PRECOMPUTED_IRRADIANCE_VOLUME_INDIRECT_LIGHTING>>(MaterialResource, VertexFactory, bUseTextureLOD, Platform, OutRayHitGroupShader))
+			if (!GetMaterialHitShader<TUniformLightMapPolicy<LMP_PRECOMPUTED_IRRADIANCE_VOLUME_INDIRECT_LIGHTING>>(MaterialResource, VertexFactory, bUseTextureLOD, bSimplifiedMaterialMode, Platform, OutRayHitGroupShader))
 			{
 				return false;
 			}
 			break;
 		case LMP_LQ_LIGHTMAP:
-			if (!GetMaterialHitShader<TUniformLightMapPolicy<LMP_LQ_LIGHTMAP>>(MaterialResource, VertexFactory, bUseTextureLOD, Platform, OutRayHitGroupShader))
+			if (!GetMaterialHitShader<TUniformLightMapPolicy<LMP_LQ_LIGHTMAP>>(MaterialResource, VertexFactory, bUseTextureLOD, bSimplifiedMaterialMode, Platform, OutRayHitGroupShader))
 			{
 				return false;
 			}
 			break;
 		case LMP_HQ_LIGHTMAP:
-			if (!GetMaterialHitShader<TUniformLightMapPolicy<LMP_HQ_LIGHTMAP>>(MaterialResource, VertexFactory, bUseTextureLOD, Platform, OutRayHitGroupShader))
+			if (!GetMaterialHitShader<TUniformLightMapPolicy<LMP_HQ_LIGHTMAP>>(MaterialResource, VertexFactory, bUseTextureLOD, bSimplifiedMaterialMode, Platform, OutRayHitGroupShader))
 			{
 				return false;
 			}
 			break;
 		case LMP_DISTANCE_FIELD_SHADOWS_AND_HQ_LIGHTMAP:
-			if (!GetMaterialHitShader<TUniformLightMapPolicy<LMP_DISTANCE_FIELD_SHADOWS_AND_HQ_LIGHTMAP>>(MaterialResource, VertexFactory, bUseTextureLOD, Platform, OutRayHitGroupShader))
+			if (!GetMaterialHitShader<TUniformLightMapPolicy<LMP_DISTANCE_FIELD_SHADOWS_AND_HQ_LIGHTMAP>>(MaterialResource, VertexFactory, bUseTextureLOD, bSimplifiedMaterialMode, Platform, OutRayHitGroupShader))
 			{
 				return false;
 			}
 			break;
 		case LMP_NO_LIGHTMAP:
-			if (!GetMaterialHitShader<TUniformLightMapPolicy<LMP_NO_LIGHTMAP>>(MaterialResource, VertexFactory, bUseTextureLOD, Platform, OutRayHitGroupShader))
+			if (!GetMaterialHitShader<TUniformLightMapPolicy<LMP_NO_LIGHTMAP>>(MaterialResource, VertexFactory, bUseTextureLOD, bSimplifiedMaterialMode, Platform, OutRayHitGroupShader))
 			{
 				return false;
 			}
@@ -439,9 +444,11 @@ FRayTracingMeshProcessor::FRayTracingMeshProcessor(FRayTracingMeshCommandContext
 	Scene(InScene),
 	ViewIfDynamicMeshCommand(InViewIfDynamicMeshCommand),
 	FeatureLevel(InScene ? InScene->GetFeatureLevel() : GMaxRHIFeatureLevel),
-	RayTracingType(InRayTracingType),
-	bPlatformCompileRayTracingShaders(ShouldCompileRayTracingShadersForProject(InScene ? InScene->GetShaderPlatform() : GMaxRHIShaderPlatform))
+	RayTracingType(InRayTracingType)
 {
+	const EShaderPlatform ShaderPlatform = InScene ? InScene->GetShaderPlatform() : GMaxRHIShaderPlatform;
+	bPlatformCompileRayTracingShaders = ShouldCompileRayTracingShadersForProject(ShaderPlatform, /*bSupportsSimplifiedMaterial*/ true);
+	bSimplifiedMaterialMode = IsRayTracingSimplifiedMaterialPlatform(ShaderPlatform);
 }
 
 FRayTracingMeshProcessor::~FRayTracingMeshProcessor() = default;
@@ -457,7 +464,7 @@ bool FRayTracingMeshProcessor::Process(
 	TShaderRef<FMaterialCHS> RayTracingShader;
 	if (GRHISupportsRayTracingShaders && bPlatformCompileRayTracingShaders)
 	{
-		if (!GetRayTracingMeshProcessorShaders(LightMapPolicy, MeshBatch.VertexFactory, MaterialResource, Scene->GetShaderPlatform(), RayTracingShader))
+		if (!GetRayTracingMeshProcessorShaders(LightMapPolicy, MeshBatch.VertexFactory, MaterialResource, Scene->GetShaderPlatform(), bSimplifiedMaterialMode, RayTracingShader))
 		{
 			return false;
 		}
@@ -518,6 +525,17 @@ bool FRayTracingMeshProcessor::TryAddMeshBatch(
 		{
 			// Path Tracer has its own process call so that it can attach its own material permutation
 			return ProcessPathTracing(MeshBatch, BatchElementMask, PrimitiveSceneProxy, MaterialRenderProxy, Material);
+		}
+
+		if (bSimplifiedMaterialMode)
+		{
+			return Process(
+				MeshBatch,
+				BatchElementMask,
+				PrimitiveSceneProxy,
+				MaterialRenderProxy,
+				Material,
+				FUniformLightMapPolicy(LMP_NO_LIGHTMAP));
 		}
 
 		// Check for a cached light-map.

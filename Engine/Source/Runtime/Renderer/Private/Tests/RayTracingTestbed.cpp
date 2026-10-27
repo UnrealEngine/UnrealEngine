@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "RHI.h"
 #include "RHIResourceUtils.h"
+#include "RenderUtils.h"
 #include "Misc/AutomationTest.h"
 #include "Math/DoubleFloat.h"
 #include "RenderUtils.h"
@@ -19,7 +20,7 @@ public:
 
 	virtual bool CanRunInEnvironment(const FString& TestParams, FString* OutReason, bool* OutWarn) const override
 	{
-		if (!GRHISupportsRayTracing || !GRHISupportsRayTracingShaders)
+		if (!GRHISupportsRayTracing || !CanUseRayTracingShaders(GMaxRHIShaderPlatform))
 		{
 			if (OutReason)
 			{
@@ -1166,7 +1167,7 @@ IMPLEMENT_GLOBAL_SHADER(FTestRaygenShader, "/Engine/Private/RayTracing/RayTracin
 bool FRayTracingTestbed::RunTest(const FString& Parameters)
 {
 	// The ray tracing testbed currently requires full ray tracing pipeline support.
-	if (!GRHISupportsRayTracing || !GRHISupportsRayTracingShaders)
+	if (!GRHISupportsRayTracing || !CanUseRayTracingShaders(GMaxRHIShaderPlatform))
 	{
 		// Return true so the test passes in DX11, until the testing framework allows to skip tests depending on defined preconditions
 		return true;

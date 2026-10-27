@@ -38,6 +38,7 @@ private:
 	ERHIFeatureLevel::Type FeatureLevel;
 	ERayTracingType RayTracingType;
 	bool bPlatformCompileRayTracingShaders;
+	bool bSimplifiedMaterialMode;
 
 	bool Process(
 		const FMeshBatch& RESTRICT MeshBatch,
@@ -126,7 +127,7 @@ class FHiddenMaterialHitGroup : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileRayTracingShadersForProject(Parameters.Platform);
+		return ShouldCompileRayTracingShadersForProject(Parameters.Platform, /*bSupportsSimplifiedMaterial*/ true);
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
@@ -149,7 +150,7 @@ class FOpaqueShadowHitGroup : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileRayTracingShadersForProject(Parameters.Platform);
+		return ShouldCompileRayTracingShadersForProject(Parameters.Platform, /*bSupportsSimplifiedMaterial*/ true);
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)

@@ -70,6 +70,7 @@
 #include "GlobalRenderResources.h"
 #include "ShaderCore.h"
 #include "StereoRenderUtils.h"
+#include "RenderUtils.h"
 
 #if WITH_EDITOR
 #include "Editor/IEditorConfigProvider.h"
@@ -4722,7 +4723,7 @@ void UGameViewportClient::SetViewMode(EViewModeIndex ViewMode, FOutputDevice* Ou
 		ViewModeIndex = VMI_Lit;
 	}
 
-	if (!GRHISupportsRayTracing || !GRHISupportsRayTracingShaders)
+	if (!GRHISupportsRayTracing || !CanUseRayTracingShaders(GMaxRHIShaderPlatform))
 	{
 		if (ViewModeIndex == VMI_PathTracing)
 		{

@@ -946,6 +946,7 @@ void FMaterial::BuildShaderMapIdOverride(const FBuildShaderMapIdArgs& Args) cons
 		// TODO: MIR does not implement FProxyMaterialCompiler overrides, so falling back to legacy for those EMaterialShaderMapUsage cases.
 		OutId.bUsingNewHLSLGenerator = IsUsingNewHLSLGenerator() && OutId.Usage == EMaterialShaderMapUsage::Default;
 		OutId.PreferredShaderCodeFormat = FDataDrivenShaderPlatformInfo::GetPreferredShaderCodeFormat(Args.Platform);
+		OutId.bSimplifiedRayTracingMaterial = IsRayTracingSimplifiedMaterialPlatform(Args.Platform);
 		OutId.BaseMaterialId = GetMaterialId();
 		OutId.QualityLevel = GetQualityLevel();
 		OutId.FeatureLevel = GetFeatureLevel();

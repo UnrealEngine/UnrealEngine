@@ -458,6 +458,7 @@ void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingVisualize(cons
 
 	if (Lumen::UseHardwareRayTracing(*View.Family)
 		&& Lumen::ShouldVisualizeScene(View.Family->EngineShowFlags)
+		&& LumenHardwareRayTracing::IsRayGenSupported(View.GetShaderPlatform())
 		&& (LumenVisualize::UseHitLighting(View, DiffuseIndirectMethod) || LumenVisualize::UseFarField(*View.Family) || LumenReflections::UseHitLighting(View, DiffuseIndirectMethod) || LumenReflections::UseFarField(*View.Family)))
 	{
 		for (int32 HairOcclusion = 0; HairOcclusion < 2; HairOcclusion++)

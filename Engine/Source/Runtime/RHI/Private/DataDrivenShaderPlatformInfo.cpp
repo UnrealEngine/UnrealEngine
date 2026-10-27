@@ -705,6 +705,11 @@ void FGenericDataDrivenShaderPlatformInfo::ParseSectionPreviewRayTracingMode(con
 			PreviewRayTracingMode = ERayTracingRuntimeMode::Inline;
 			bHasPreviewRayTracingModeOverride = true;
 		}
+		else if (Value.Equals(TEXT("SimplifiedMaterial"), ESearchCase::IgnoreCase))
+		{
+			PreviewRayTracingMode = ERayTracingRuntimeMode::SimplifiedMaterial;
+			bHasPreviewRayTracingModeOverride = true;
+		}
 		else if (Value.Equals(TEXT("Full"), ESearchCase::IgnoreCase))
 		{
 			PreviewRayTracingMode = ERayTracingRuntimeMode::Full;

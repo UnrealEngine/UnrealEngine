@@ -1347,6 +1347,7 @@ void FMaterialShaderMapId::Serialize(FArchive& Ar, bool bLoadingCooked, uint64 I
 		{
 			Ar << bUsingNewHLSLGenerator;
 			Ar << PreferredShaderCodeFormat;
+			Ar << bSimplifiedRayTracingMaterial;
 			Ar << ExternalCodeReferencesHash;
 			Ar << BaseMaterialPathHash;
 		}
@@ -1354,6 +1355,7 @@ void FMaterialShaderMapId::Serialize(FArchive& Ar, bool bLoadingCooked, uint64 I
 		{
 			bUsingNewHLSLGenerator = false;
 			PreferredShaderCodeFormat = NAME_None;
+			bSimplifiedRayTracingMaterial = false;
 			ExternalCodeReferencesHash = 0u;
 			BaseMaterialPathHash = 0u;
 		}
@@ -1472,6 +1474,8 @@ uint64 FMaterialShaderMapId::GetMaterialHash(bool bWithStaticParameters) const
 
 	HashState.Update((const uint8*)&bUsingNewHLSLGenerator, sizeof(bUsingNewHLSLGenerator));
 
+	HashState.Update((const uint8*)&bSimplifiedRayTracingMaterial, sizeof(bSimplifiedRayTracingMaterial));
+
 	if (PreferredShaderCodeFormat != NAME_None)
 	{
 		const FString PreferredShaderCodeFormatString = PreferredShaderCodeFormat.ToString();
@@ -1509,6 +1513,11 @@ bool FMaterialShaderMapId::Equals(const FMaterialShaderMapId& ReferenceSet, bool
 	}
 
 	if (PreferredShaderCodeFormat != ReferenceSet.PreferredShaderCodeFormat)
+	{
+		return false;
+	}
+
+	if (bSimplifiedRayTracingMaterial != ReferenceSet.bSimplifiedRayTracingMaterial)
 	{
 		return false;
 	}
@@ -1871,6 +1880,7 @@ void FMaterialShaderMapId::RecordAndEmit(FMaterialKeyGeneratorContext& Context)
 	}
 
 	Context.RecordAndEmit("bUsingNewHLSLGenerator", bUsingNewHLSLGenerator);
+	Context.RecordAndEmit("bSimplifiedRayTracingMaterial", bSimplifiedRayTracingMaterial);
 
 	if (PreferredShaderCodeFormat != NAME_None)
 	{
@@ -4136,7 +4146,7 @@ bool FMaterialShaderMap::Serialize(FShaderSerializeContext& Ctx)
 	uint64 CookedShaderMapContentHash = 0;
 	bool bSerialized = Super::Serialize(Ctx, &CookedShaderMapContentHash);
 	ShaderMapId.Serialize(Ar, Ctx.bLoadingCooked, CookedShaderMapContentHash);
-	
+
 	if (Ar.IsLoading() && bSerialized)
 	{
 		// Build runtime hash from ShaderMap Content hash + Shader Bytecode hash

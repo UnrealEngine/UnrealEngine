@@ -4809,6 +4809,34 @@ void RecompileGlobalShaders()
 #endif // WITH_EDITOR
 }
 
+#if WITH_EDITOR
+void ReloadGlobalShaders();
+
+static void OnRayTracingSimplifiedMaterialOverrideChanged()
+{
+	if (!GIsEditor || IsRunningCommandlet() || !FApp::CanEverRender() || !GIsRHIInitialized || !ApplyRayTracingSimplifiedMaterialOverride())
+	{
+		return;
+	}
+
+	const bool bSimplifiedMaterial = IsRayTracingSimplifiedMaterialPlatform(GMaxRHIShaderPlatform);
+	UE_LOGF(LogShaderCompilers, Display, "Ray tracing mode switched to %ls, recompiling global and material shaders.", bSimplifiedMaterial ? TEXT("SimplifiedMaterial") : TEXT("Full"));
+
+	FGlobalComponentRecreateRenderStateContext RecreateRenderState;
+
+	RetireMaterialShaderMapLayouts();
+
+	ReloadGlobalShaders();
+	FinishRecompileGlobalShaders();
+
+	const bool bCacheAllRemainingShaders = false;
+	UMaterial::AllMaterialsCacheResourceShadersForRendering(true, bCacheAllRemainingShaders);
+	UMaterialInstance::AllMaterialsCacheResourceShadersForRendering(true, bCacheAllRemainingShaders);
+}
+
+static FAutoConsoleVariableSink CVarRayTracingSimplifiedMaterialOverrideSink(FConsoleCommandDelegate::CreateStatic(&OnRayTracingSimplifiedMaterialOverrideChanged));
+#endif // WITH_EDITOR
+
 void GetOutdatedShaderTypes(TArray<const FShaderType*>& OutdatedShaderTypes, TArray<const FShaderPipelineType*>& OutdatedShaderPipelineTypes, TArray<const FVertexFactoryType*>& OutdatedFactoryTypes)
 {
 #if WITH_EDITOR

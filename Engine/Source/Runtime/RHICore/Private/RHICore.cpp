@@ -98,13 +98,9 @@ bool AreRayTracingShadersEnabled()
 			FString ModeString;
 			GConfig->GetString(FPlatformProperties::GetRuntimeSettingsClassName(), TEXT("RayTracingMode"), ModeString, GEngineIni);
 
-			if (ModeString.Equals(TEXT("Inline"), ESearchCase::IgnoreCase))
+			if (ModeString.Equals(TEXT("Inline"), ESearchCase::IgnoreCase) || ModeString.Equals(TEXT("Disabled"), ESearchCase::IgnoreCase))
 			{
 				bEnableRayTracingShaders = false;
-			}
-			else if (ModeString.Equals(TEXT("Full"), ESearchCase::IgnoreCase))
-			{
-				bEnableRayTracingShaders = true;
 			}
 		}
 

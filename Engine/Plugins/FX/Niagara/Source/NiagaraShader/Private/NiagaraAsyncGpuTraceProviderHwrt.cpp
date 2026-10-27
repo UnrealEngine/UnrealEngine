@@ -390,7 +390,7 @@ void FNiagaraAsyncGpuTraceProviderHwrt::PostRenderOpaque(FRHICommandList& RHICmd
 	{
 		ViewUniformBuffer = ReferenceView.ViewUniformBuffer;
 
-		if (!SupportsNiagaraAsyncGpuTraceHwrtInline() && GRHISupportsRayTracingShaders)
+		if (!SupportsNiagaraAsyncGpuTraceHwrtInline() && CanUseRayTracingShaders(ShaderPlatform))
 		{
 			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(ShaderPlatform);
 			auto RayGenShader = FNiagaraCollisionRayTraceRG::GetRayTracingShader(ShaderMap, CollisionGroupHash != nullptr);
@@ -492,7 +492,7 @@ void FNiagaraAsyncGpuTraceProviderHwrt::IssueTraces(FRHICommandList& RHICmdList,
 
 		UnsetShaderUAVs(RHICmdList, Shader, ShaderRHI);
 	}
-	else if (GRHISupportsRayTracingShaders)
+	else if (CanUseRayTracingShaders(ShaderPlatform))
 	{
 		check(RayTracingPipelineState);
 

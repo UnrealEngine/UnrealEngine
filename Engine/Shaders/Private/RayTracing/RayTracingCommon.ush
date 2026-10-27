@@ -24,6 +24,10 @@
 #include "/Engine/Shared/RayTracingPayloadType.h"
 #include "RayTracingRayCone.ush"
 
+#ifndef RT_SIMPLIFIED_MATERIAL_PAYLOAD
+#define RT_SIMPLIFIED_MATERIAL_PAYLOAD 0
+#endif
+
 #if SUBSTRATE_ENABLED && MATERIAL_IS_SUBSTRATE
 #define SUBSTRATE_INLINE_SHADING 1
 #endif
@@ -625,7 +629,49 @@ uint TranslateRayTracingPlatformInstanceFlags(uint InPlatformFlags)
 
 #if !COMPUTESHADER || PLATFORM_SUPPORTS_INLINE_RAY_TRACING
 
-#if SUBSTRATE_GBUFFER_FORMAT==1
+#if RT_SIMPLIFIED_MATERIAL_PAYLOAD
+
+// Simplified material CHS with only normal, emissive and albedo
+struct FPackedMaterialClosestHitPayload : FMinimalPayload
+{
+	// float FMinimalPayload::HitT	// 4 bytes
+	uint PackedAlbedoAndFlags;		// 4 bytes - 8 bit RAY_TRACING_PAYLOAD_INPUT_FLAG_ / RAY_TRACING_PAYLOAD_OUTPUT_FLAG_, 24 bit gamma 2 RGB8 albedo
+	uint PackedRadiance;			// 4 bytes - R11G11B10F pre-exposed emissive
+	uint PackedNormals;				// 4 bytes - 8:8 octahedral world normal, 8:8 octahedral geometry normal
+									// 16 bytes total - must be in sync with GetRaytracingMaterialPayloadSizeFullySimplified()
+
+	void SetLumenPayload()					{ PackedAlbedoAndFlags |= RAY_TRACING_PAYLOAD_INPUT_FLAG_LUMEN_PAYLOAD; }
+	bool IsLumenPayload()					{ return (PackedAlbedoAndFlags & RAY_TRACING_PAYLOAD_INPUT_FLAG_LUMEN_PAYLOAD) != 0; }
+
+	void SetIgnoreTranslucentMaterials()	{ PackedAlbedoAndFlags |= RAY_TRACING_PAYLOAD_INPUT_FLAG_IGNORE_TRANSLUCENT; }
+	bool IsIgnoreTranslucentMaterials()		{ return (PackedAlbedoAndFlags & RAY_TRACING_PAYLOAD_INPUT_FLAG_IGNORE_TRANSLUCENT) != 0; }
+
+	void SetIndirectLightingRay()			{ PackedAlbedoAndFlags |= RAY_TRACING_PAYLOAD_INPUT_FLAG_INDIRECT_LIGHTING_RAY; }
+	bool IsIndirectLightingRay()			{ return (PackedAlbedoAndFlags & RAY_TRACING_PAYLOAD_INPUT_FLAG_INDIRECT_LIGHTING_RAY) != 0; }
+
+	void SetRandom(float E)					{ }
+
+	uint GetFlags()							{ return BitFieldExtractU32(PackedAlbedoAndFlags, 8, 0); }
+	bool IsTwoSided()						{ return (GetFlags() & RAY_TRACING_PAYLOAD_OUTPUT_FLAG_TWO_SIDED) != 0; }
+	bool IsFrontFace()						{ return (GetFlags() & RAY_TRACING_PAYLOAD_OUTPUT_FLAG_FRONT_FACE) != 0; }
+
+	void SetAlbedoAndFlags(float3 Albedo, uint Flags)
+	{
+		PackedAlbedoAndFlags = Flags;
+		BitFieldSetU32(PackedAlbedoAndFlags, PackRGBA8Rounded(float4(sqrt(saturate(Albedo)), 0.0f)), 24, 8);
+	}
+	float3 GetAlbedo()						{ return Pow2(UnpackRGBA8(BitFieldExtractU32(PackedAlbedoAndFlags, 24, 8)).rgb); }
+
+	void SetRadiance(float3 Radiance)		{ PackedRadiance = PackR11G11B10F(max(Radiance * View.PreExposure, 0.0f)); }
+	float3 GetRadiance()					{ return UnpackR11G11B10F(PackedRadiance) * View.OneOverPreExposure; }
+
+	void SetWorldNormal(float3 WorldNormal)			{ BitFieldSetU32(PackedNormals, PackNormalToUInt16(WorldNormal), 16, 16); }
+	float3 GetWorldNormal()							{ return UnpackNormalFromUInt16(BitFieldExtractU32(PackedNormals, 16, 16)); }
+	void SetGeometryNormal(float3 GeometryNormal)	{ BitFieldSetU32(PackedNormals, PackNormalToUInt16(GeometryNormal), 16, 0); }
+	float3 GetGeometryNormal()						{ return UnpackNormalFromUInt16(BitFieldExtractU32(PackedNormals, 16, 0)); }
+};
+
+#elif SUBSTRATE_GBUFFER_FORMAT==1
 
 struct FMaterialClosestHitPayload : FMinimalPayload
 {
@@ -1040,7 +1086,7 @@ FMaterialClosestHitPayload UnpackRayTracingPayload(FPackedMaterialClosestHitPayl
 	return Output;
 }
 
-#endif // SUBSTRATE_GBUFFER_FORMAT==1
+#endif // RT_SIMPLIFIED_MATERIAL_PAYLOAD
 
 #if IS_PAYLOAD_ENABLED(RT_PAYLOAD_TYPE_RAYTRACING_MATERIAL)
 CHECK_RT_PAYLOAD_SIZE(FPackedMaterialClosestHitPayload)
@@ -1136,6 +1182,8 @@ FDecalShaderPayload InitDecalShaderPayload(float3 TranslatedWorldPos)
 #if COMPUTESHADER
 #include "TraceRayInline.ush"
 #endif // COMPUTESHADER
+
+#if !RT_SIMPLIFIED_MATERIAL_PAYLOAD
 
 void TraceVisibilityRayPacked(
 	inout FPackedMaterialClosestHitPayload PackedPayload,
@@ -1365,6 +1413,8 @@ FMaterialClosestHitPayload TraceMaterialRay(
 }
 
 #endif // !COMPUTESHADER
+
+#endif // !RT_SIMPLIFIED_MATERIAL_PAYLOAD
 
 #endif // !COMPUTESHADER || PLATFORM_SUPPORTS_INLINE_RAY_TRACING
 

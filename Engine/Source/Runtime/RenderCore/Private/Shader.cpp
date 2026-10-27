@@ -605,6 +605,11 @@ void FShaderType::ModifyCompilationEnvironment(const FShaderPermutationParameter
 			// Smaller payload means faster performance and for some tracing this will be enough, e.g. reflected materials, lightmass diffuse interactions.
 			OutEnvironment.SetDefine(TEXT("SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL"), 1);
 		}
+
+		if (uint32(RayTracingPayloadType) & uint32(ERayTracingPayloadType::RayTracingMaterial))
+		{
+			OutEnvironment.SetDefine(TEXT("RT_SIMPLIFIED_MATERIAL_PAYLOAD"), IsRayTracingSimplifiedMaterialPlatform(Parameters.Platform) ? 1 : 0);
+		}
 	}
 #endif
 }
@@ -2940,7 +2945,7 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		              TEXT("SSBL-RT") : TEXT("SSBL"));
 	}
 
-	if (ShouldCompileRayTracingShadersForProject(Platform))
+	if (ShouldCompileRayTracingShadersForProject(Platform, /*bSupportsSimplifiedMaterial*/ true))
 	{
 		static FShaderPlatformCachedIniValue<int32> CVarCompileRayTracingMaterialCHS(TEXT("r.RayTracing.CompileMaterialCHS"));
 		static FShaderPlatformCachedIniValue<int32> CVarCompileRayTracingMaterialAHS(TEXT("r.RayTracing.CompileMaterialAHS"));
@@ -2955,6 +2960,8 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		KeyGen.AppendBoolInt(CVarCompileRayTracingMaterialAHS.Get(Platform) != 0);
 		KeyGen.AppendDebugText(TEXT("LOD"));
 		KeyGen.AppendBoolInt(CVarTextureLod && CVarTextureLod->GetBool());
+		KeyGen.AppendDebugText(TEXT("SMPMAT"));
+		KeyGen.AppendBoolInt(IsRayTracingSimplifiedMaterialPlatform(Platform));
 	}
 
 	if (DoesPlatformSupportHeterogeneousVolumes(Platform))

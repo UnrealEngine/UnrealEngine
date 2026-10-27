@@ -40,7 +40,7 @@ namespace LumenHardwareRayTracing
 	};
 
 	bool IsInlineSupported(EShaderPlatform ShaderPlatform);
-	bool IsRayGenSupported(EShaderPlatform ShaderPlatform);
+	bool IsRayGenSupported(EShaderPlatform ShaderPlatform, bool bSupportsSimplifiedMaterialMode = false);
 	float GetFarFieldBias();
 	EAvoidSelfIntersectionsMode GetAvoidSelfIntersectionsMode();
 
@@ -138,7 +138,7 @@ public:
 
 	static Lumen::EThreadGroupShape GetThreadGroupShape() { return Lumen::EThreadGroupShape::Linear; }
 
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType);
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType, bool bSupportsSimplifiedMaterialMode = false);
 
 	static bool ShouldPrecacheBasePermutation(const FBasePermutationDomain& BasePermutationVector, EShaderPlatform ShaderPlatform);
 
