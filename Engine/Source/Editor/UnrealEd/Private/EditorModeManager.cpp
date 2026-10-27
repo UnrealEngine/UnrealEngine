@@ -12,6 +12,7 @@
 #include "EditorModes.h"
 #include "EditorSupportDelegates.h"
 #include "EdMode.h"
+#include "UnrealWidget.h"
 #include "Rendering/PositionVertexBuffer.h"
 #include "SceneView.h"
 #include "StaticMeshResources.h"
@@ -1645,8 +1646,30 @@ bool FEditorModeTools::InputKey(FEditorViewportClient* InViewportClient, FViewpo
 {
 	const bool bHadOngoingTransform = bHasOngoingTransform;
 
+	// The legacy transform widget is dragged by the viewport's mouse tracker, not the ITF input router,
+	// so while a tool is active a press on a widget axis must bypass the tools context or the tool could
+	// capture it. The widget is only drawn when the active tool (if any) allows the editor gizmos, so if
+	// the press lands on an axis the widget should win. The new TRS gizmos arbitrate this inside the
+	// router (but TranslateRotateZ and 2D modes draw the legacy widget even when they are enabled, so
+     // gate on UsesViewportITF.) Left mouse drags the widget; middle mouse drags the pivot.
+	bool bDeferMousePressToLegacyWidget = false;
+	if (bRouteToToolsContext
+		&& (Key == EKeys::LeftMouseButton || Key == EKeys::MiddleMouseButton)
+		&& (Event == IE_Pressed || Event == IE_DoubleClick)
+		&& Viewport != nullptr
+		&& !UsesViewportITF()
+		&& !InteractiveToolsContext->InputRouter->HasActiveMouseCapture()
+		&& GetShowWidget())
+	{
+		const HHitProxy* HitProxy = Viewport->GetHitProxy(Viewport->GetMouseX(), Viewport->GetMouseY());
+		if (HitProxy != nullptr && HitProxy->IsA(HWidgetAxis::StaticGetType()))
+		{
+			bDeferMousePressToLegacyWidget = !static_cast<const HWidgetAxis*>(HitProxy)->bDisabled;
+		}
+	}
+
 	bool bWasHandledByToolsContext = false;
-	if (bRouteToToolsContext)
+	if (bRouteToToolsContext && !bDeferMousePressToLegacyWidget)
 	{
 		bWasHandledByToolsContext = InteractiveToolsContext->InputKey(InViewportClient, Viewport, Key, Event);
 	}
