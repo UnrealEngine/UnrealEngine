@@ -8216,6 +8216,13 @@
         <member name="M:EpicGames.Horde.Storage.Nodes.DirectoryNodeZipStream.ReadAsync(System.Memory{System.Byte},System.Threading.CancellationToken)">
             <inheritdoc/>
         </member>
+        <member name="M:EpicGames.Horde.Storage.Nodes.DirectoryNodeZipStream.GetEntryTime(EpicGames.Horde.Storage.Nodes.FileEntry)">
+            <summary>
+            Gets the timestamp to record for a file. Entries otherwise default to the current time, which would make
+            two zips of the same tree differ. Zip timestamps cannot represent anything outside 1980-2107, so file
+            times are clamped to that range, and files without a time get the earliest one.
+            </summary>
+        </member>
         <member name="M:EpicGames.Horde.Storage.Nodes.DirectoryNodeZipStream.Flush">
             <inheritdoc/>
         </member>
@@ -14539,7 +14546,7 @@
             </summary>
             <param name="endDate">End date for the range</param>
             <param name="range">Number of hours to return</param>
-            <param name="tzOffset">Timezone offset</param>
+            <param name="timeZoneOffset">Timezone offset</param>
             <param name="cancellationToken">Cancellation token for the operation</param>
         </member>
         <member name="M:EpicGames.Horde.HordeHttpClient.GetToolsAsync(System.Threading.CancellationToken)">
