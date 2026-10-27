@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DataDrivenShaderPlatformInfo.h"
+
+#include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
 #include "Misc/CommandLine.h"
@@ -652,7 +654,8 @@ void FGenericDataDrivenShaderPlatformInfo::UpdatePreviewPlatforms()
 
 FText FGenericDataDrivenShaderPlatformInfo::GetFriendlyName(EShaderPlatform Platform, FName DeviceProfileName)
 {
-	if (IsRunningCommandlet() || GUsingNullRHI)
+	// A headless host may defer RHI creation entirely, so GUsingNullRHI alone does not cover an unresolved shader platform.
+	if (IsRunningCommandlet() || !FApp::CanEverRender())
 	{
 		return FText();
 	}
