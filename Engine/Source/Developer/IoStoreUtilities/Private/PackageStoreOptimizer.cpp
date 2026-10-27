@@ -61,7 +61,7 @@ FPackageStorePackage* FPackageStoreOptimizer::CreatePackageFromCookedHeader(cons
 		VersioningInfo.CustomVersions = CookedHeaderData.Summary.GetCustomVersionContainer();
 	}
 	Package->PackageFlags = CookedHeaderData.Summary.GetPackageFlags();
-	Package->CookedHeaderSize = CookedHeaderData.Summary.TotalHeaderSize;
+	Package->SourceHeaderSize = CookedHeaderData.Summary.TotalHeaderSize;
 	for (int32 I = 0; I < CookedHeaderData.Summary.NamesReferencedFromExportDataCount; ++I)
 	{
 		Package->NameMapBuilder.AddName(CookedHeaderData.SummaryNames[I]);
@@ -592,8 +592,8 @@ void FPackageStoreOptimizer::ProcessExports(const FCookedHeaderData& CookedHeade
 		FPackageStorePackage::FUnresolvedExport& UnresolvedExport = UnresolvedExports[ExportIndex];
 		Export.ObjectName = ObjectExport.ObjectName;
 		Export.ObjectFlags = ObjectExport.ObjectFlags;
-		check(ObjectExport.SerialOffset >= Package->CookedHeaderSize);
-		Export.SerialOffset = ObjectExport.SerialOffset - Package->CookedHeaderSize;
+		check(ObjectExport.SerialOffset >= Package->SourceHeaderSize);
+		Export.SerialOffset = ObjectExport.SerialOffset - Package->SourceHeaderSize;
 		Export.SerialSize = ObjectExport.SerialSize;
 		Export.bNotForClient = ObjectExport.bNotForClient;
 		Export.bNotForServer = ObjectExport.bNotForServer;
@@ -637,8 +637,8 @@ void FPackageStoreOptimizer::ProcessExports(const FCookedHeaderData& CookedHeade
 
 		FPackageStorePackage::FCellExport& Export = Package->CellExports[CellExportIndex];
 		FPackageStorePackage::FUnresolvedExport& UnresolvedExport = UnresolvedCellExports[CellExportIndex];
-		check(CellExport.SerialOffset >= Package->CookedHeaderSize);
-		Export.SerialOffset = CellExport.SerialOffset - Package->CookedHeaderSize;
+		check(CellExport.SerialOffset >= Package->SourceHeaderSize);
+		Export.SerialOffset = CellExport.SerialOffset - Package->SourceHeaderSize;
 		Export.SerialLayoutSize = CellExport.SerialLayoutSize;
 		Export.SerialSize = CellExport.SerialSize;
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
@@ -1145,9 +1145,9 @@ void FPackageStoreOptimizer::FinalizePackageHeader(FPackageStorePackage* Package
 		+ GraphDataSize
 		+ ImportedPackagesSize;
 
-	// NOTE: The CookedHeaderSize has been unused since EUnrealEngineObjectUE5Version::DATA_RESOURCES that added the bulk/data resource table.
-	//       It should ultimately be removed, until then freeze the FPackageFileSummary baseline impact on serialized CookedHeaderSize at
-	//       EUnrealEngineObjectUE5Version::OS_SUB_OBJECT_SHADOW_SERIALIZATION.
+	// NOTE: FZenPackageSummary::_Unused (was CookedHeaderSize) has been unused since EUnrealEngineObjectUE5Version::DATA_RESOURCES that added
+	//       the bulk/data resource table. It should ultimately be removed, until then freeze the FPackageFileSummary baseline impact on the
+	//       SourceHeaderSize value it serializes at EUnrealEngineObjectUE5Version::OS_SUB_OBJECT_SHADOW_SERIALIZATION.
 	// NOTE: EUnrealEngineObjectUE5Version::IMPORT_TYPE_HIERARCHIES adds two int32 fields to FPackageFileSummary. This increases the total header size by 8 bytes.
 	// NOTE: operator<<(FStructuredArchive::FSlot Slot, FObjectImport& I) added unversioned cooked serialization of I.PackageName, i.e. two int32 fields for every import entry.
 #if WITH_EDITORONLY_DATA
@@ -1156,9 +1156,9 @@ void FPackageStoreOptimizer::FinalizePackageHeader(FPackageStorePackage* Package
 	constexpr size_t ExpectedPackageFileSummarySize = 344;
 #endif
 	static_assert(sizeof(FPackageFileSummary) == ExpectedPackageFileSummarySize, "Any change to FPackageFileSummary serialization requires adjusting the offset below, transient changes can just update the size in this assert.");
-	constexpr uint32 CookedHeaderSizeForImportTypeHierarchies = 8; // sizeof(ImportTypeHierarchiesCount) + sizeof(ImportTypeHierarchiesOffset) = 8
-	const uint32 CookedHeaderSizeForImportPackageNames = 8 * Package->Imports.Num(); // sizeof(NameIndex) + sizeof(NameNumber) = 8
-	const uint32 CookedHeaderSizeOffsetToMinimizePatchSize = CookedHeaderSizeForImportTypeHierarchies + CookedHeaderSizeForImportPackageNames;
+	constexpr uint32 SourceHeaderSizeForImportTypeHierarchies = 8; // sizeof(ImportTypeHierarchiesCount) + sizeof(ImportTypeHierarchiesOffset) = 8
+	const uint32 SourceHeaderSizeForImportPackageNames = 8 * Package->Imports.Num(); // sizeof(NameIndex) + sizeof(NameNumber) = 8
+	const uint32 SourceHeaderSizeOffsetToMinimizePatchSize = SourceHeaderSizeForImportTypeHierarchies + SourceHeaderSizeForImportPackageNames;
 
 	Package->HeaderBuffer = FIoBuffer(HeaderSize);
 	uint8* HeaderData = Package->HeaderBuffer.Data();
@@ -1167,7 +1167,7 @@ void FPackageStoreOptimizer::FinalizePackageHeader(FPackageStorePackage* Package
 	PackageSummary->HeaderSize = HeaderSize;
 	PackageSummary->Name = MappedPackageName;
 	PackageSummary->PackageFlags = Package->PackageFlags;
-	PackageSummary->_Unused = Package->CookedHeaderSize - CookedHeaderSizeOffsetToMinimizePatchSize; // Was CookedHeaderSize
+	PackageSummary->_Unused = Package->SourceHeaderSize - SourceHeaderSizeOffsetToMinimizePatchSize; // Was CookedHeaderSize
 	FBufferWriter HeaderArchive(HeaderData, HeaderSize);
 	HeaderArchive.Seek(sizeof(FZenPackageSummary));
 

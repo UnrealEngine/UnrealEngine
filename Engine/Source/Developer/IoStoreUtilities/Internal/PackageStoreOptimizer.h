@@ -215,7 +215,7 @@ private:
 	FIoBuffer HeaderBuffer;
 
 	uint32 PackageFlags = 0;
-	uint32 CookedHeaderSize = 0;
+	uint32 SourceHeaderSize = 0;
 	
 	friend class FPackageStoreOptimizer;
 };
