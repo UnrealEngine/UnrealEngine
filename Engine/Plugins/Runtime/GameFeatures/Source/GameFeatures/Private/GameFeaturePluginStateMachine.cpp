@@ -178,12 +178,12 @@ namespace UE::GameFeatures
 
 	// when true GfpRequiredOnly installs also request per-plugin IAD tag sets, ForceEntireGFPDownload is only enabled when EnableBuiltinGFPStreaming is enabled
 	static TAutoConsoleVariable<bool> CVarEnableBuiltinGFPStreaming(TEXT("GameFeaturePlugin.EnableBuiltinGFPStreaming"),
-		false,
-		TEXT("Enable downloading through streamable manager requests for gfp installs for built in content."));
+		true,
+		TEXT("When true, GfpRequiredOnly asset dependency installs also request the plugin's own on-demand tag set (<Plugin> or <Plugin>_GFD, see ForceEntireGFPDownload) in addition to 'required'. Mounts without that tag set are unaffected."));
 
 	static TAutoConsoleVariable<bool> CVarForceEntireGFPDownload(TEXT("GameFeaturePlugin.ForceEntireGFPDownload"),
 		true,
-		TEXT("Force entire gfp to be downloaded on mount only used if EnabledBuiltinGFPStreaming."));
+		TEXT("Force entire gfp to be downloaded on mount only used if EnableBuiltinGFPStreaming."));
 
 	static TAutoConsoleVariable<bool> CVarForceGFPIADDownload(TEXT("GameFeaturePlugin.ForceGFPIADDownload"),
 		false,
