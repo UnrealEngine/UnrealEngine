@@ -90,6 +90,12 @@ public:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& InPropertyChangedEvent) override;
 	virtual void OnPropertyChanged(FProperty* Property, EPropertyChangeType::Type ChangeType);
+
+	// Deactivates this mix on the audio devices its editor buttons activated it on.
+	UE_API void DeactivateIfActivatedInEditor();
+
+	// Stops tracking an editor button activation on the given audio device when this mix is activated there from elsewhere.
+	void OnActivatedOnDevice(Audio::FDeviceId InDeviceId) const;
 #endif // WITH_EDITOR
 
 	/* Array of stages controlled by mix. */

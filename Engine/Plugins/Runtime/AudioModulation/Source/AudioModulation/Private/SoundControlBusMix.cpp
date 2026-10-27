@@ -19,6 +19,47 @@
 
 #define LOCTEXT_NAMESPACE "AudioModulation"
 
+#if WITH_EDITOR
+namespace AudioModulation
+{
+	namespace SoundControlBusMixPrivate
+	{
+		// Per mix, the audio devices its editor buttons activated it on while inactive, deactivated when no details panel shows it.
+		TMap<TWeakObjectPtr<const USoundControlBusMix>, TSet<Audio::FDeviceId>> EditorActivatedMixes;
+
+		// True while a mix's editor buttons are activating it.
+		bool bIsEditorButtonActivation = false;
+
+		void IterateModulationManagersWithDeviceId(TFunctionRef<void(Audio::FDeviceId, FAudioModulationManager&)> InFunction)
+		{
+			if (FAudioDeviceManager* const DeviceManager = FAudioDeviceManager::Get())
+			{
+				DeviceManager->IterateOverAllDevices([&InFunction](Audio::FDeviceId InDeviceId, FAudioDevice* InAudioDevice)
+				{
+					if (InAudioDevice && InAudioDevice->IsModulationPluginEnabled() && InAudioDevice->ModulationInterface.IsValid())
+					{
+						InFunction(InDeviceId, *static_cast<FAudioModulationManager*>(InAudioDevice->ModulationInterface.Get()));
+					}
+				});
+			}
+		}
+
+		TSet<Audio::FDeviceId> GetInactiveDevices(const USoundControlBusMix& InMix)
+		{
+			TSet<Audio::FDeviceId> InactiveDevices;
+			IterateModulationManagersWithDeviceId([&InMix, &InactiveDevices](Audio::FDeviceId InDeviceId, FAudioModulationManager& OutModulation)
+			{
+				if (!OutModulation.IsBusMixActive(InMix))
+				{
+					InactiveDevices.Add(InDeviceId);
+				}
+			});
+
+			return InactiveDevices;
+		}
+	} // namespace SoundControlBusMixPrivate
+} // namespace AudioModulation
+#endif // WITH_EDITOR
 
 FSoundControlBusMixStage::FSoundControlBusMixStage()
 	: Bus(nullptr)
@@ -39,6 +80,10 @@ USoundControlBusMix::USoundControlBusMix(const FObjectInitializer& ObjectInitial
 void USoundControlBusMix::BeginDestroy()
 {
 	using namespace AudioModulation;
+
+#if WITH_EDITOR
+	SoundControlBusMixPrivate::EditorActivatedMixes.Remove(this);
+#endif // WITH_EDITOR
 
 	if (FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get())
 	{
@@ -62,6 +107,16 @@ void USoundControlBusMix::BeginDestroy()
 
 void USoundControlBusMix::ActivateMix()
 {
+#if WITH_EDITOR
+	TSet<Audio::FDeviceId> InactiveDevices = AudioModulation::SoundControlBusMixPrivate::GetInactiveDevices(*this);
+	if (!InactiveDevices.IsEmpty())
+	{
+		AudioModulation::SoundControlBusMixPrivate::EditorActivatedMixes.FindOrAdd(this).Append(MoveTemp(InactiveDevices));
+	}
+
+	TGuardValue<bool> EditorButtonActivationGuard(AudioModulation::SoundControlBusMixPrivate::bIsEditorButtonActivation, true);
+#endif // WITH_EDITOR
+
 	AudioModulation::IterateModulationManagers([this](AudioModulation::FAudioModulationManager& OutModulation)
 	{
 		OutModulation.ActivateBusMix(*this);
@@ -70,6 +125,10 @@ void USoundControlBusMix::ActivateMix()
 
 void USoundControlBusMix::DeactivateMix()
 {
+#if WITH_EDITOR
+	AudioModulation::SoundControlBusMixPrivate::EditorActivatedMixes.Remove(this);
+#endif // WITH_EDITOR
+
 	AudioModulation::IterateModulationManagers([this](AudioModulation::FAudioModulationManager& OutModulation)
 	{
 		OutModulation.DeactivateBusMix(*this);
@@ -78,6 +137,10 @@ void USoundControlBusMix::DeactivateMix()
 
 void USoundControlBusMix::DeactivateAllMixes()
 {
+#if WITH_EDITOR
+	AudioModulation::SoundControlBusMixPrivate::EditorActivatedMixes.Reset();
+#endif // WITH_EDITOR
+
 	AudioModulation::IterateModulationManagers([this](AudioModulation::FAudioModulationManager& OutModulation)
 	{
 		OutModulation.DeactivateAllBusMixes();
@@ -164,6 +227,39 @@ void USoundControlBusMix::OnPropertyChanged(FProperty* Property, EPropertyChange
 		OutModulation.UpdateMix(*this);
 	});
 }
+
+void USoundControlBusMix::DeactivateIfActivatedInEditor()
+{
+	TSet<Audio::FDeviceId> EditorActivatedDevices;
+	if (AudioModulation::SoundControlBusMixPrivate::EditorActivatedMixes.RemoveAndCopyValue(this, EditorActivatedDevices))
+	{
+		AudioModulation::SoundControlBusMixPrivate::IterateModulationManagersWithDeviceId([this, &EditorActivatedDevices](Audio::FDeviceId InDeviceId, AudioModulation::FAudioModulationManager& OutModulation)
+		{
+			if (EditorActivatedDevices.Contains(InDeviceId))
+			{
+				OutModulation.DeactivateBusMix(*this);
+			}
+		});
+	}
+}
+
+void USoundControlBusMix::OnActivatedOnDevice(Audio::FDeviceId InDeviceId) const
+{
+	if (AudioModulation::SoundControlBusMixPrivate::bIsEditorButtonActivation)
+	{
+		return;
+	}
+
+	TSet<Audio::FDeviceId>* const EditorActivatedDevices = AudioModulation::SoundControlBusMixPrivate::EditorActivatedMixes.Find(this);
+	if (EditorActivatedDevices)
+	{
+		EditorActivatedDevices->Remove(InDeviceId);
+		if (EditorActivatedDevices->IsEmpty())
+		{
+			AudioModulation::SoundControlBusMixPrivate::EditorActivatedMixes.Remove(this);
+		}
+	}
+}
 #endif // WITH_EDITOR
 
 void USoundControlBusMix::SaveMixToProfile()
@@ -187,6 +283,17 @@ void USoundControlBusMix::SaveMixToProfile()
 
 void USoundControlBusMix::SoloMix()
 {
+#if WITH_EDITOR
+	// Soloing stops every other mix, so only this mix can remain tracked.
+	TSet<Audio::FDeviceId> EditorActivatedDevices = AudioModulation::SoundControlBusMixPrivate::EditorActivatedMixes.FindRef(this);
+	EditorActivatedDevices.Append(AudioModulation::SoundControlBusMixPrivate::GetInactiveDevices(*this));
+	AudioModulation::SoundControlBusMixPrivate::EditorActivatedMixes.Reset();
+	if (!EditorActivatedDevices.IsEmpty())
+	{
+		AudioModulation::SoundControlBusMixPrivate::EditorActivatedMixes.Add(this, MoveTemp(EditorActivatedDevices));
+	}
+#endif // WITH_EDITOR
+
 	AudioModulation::IterateModulationManagers([this](AudioModulation::FAudioModulationManager& OutModulation)
 	{
 		OutModulation.SoloBusMix(*this);

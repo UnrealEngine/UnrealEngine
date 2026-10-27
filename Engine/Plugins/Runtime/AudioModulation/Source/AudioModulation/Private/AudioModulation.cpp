@@ -76,6 +76,10 @@ namespace AudioModulation
 
 	void FAudioModulationManager::ActivateBusMix(const USoundControlBusMix& InBusMix)
 	{
+#if WITH_EDITOR
+		InBusMix.OnActivatedOnDevice(ModSystem->GetAudioDeviceId());
+#endif // WITH_EDITOR
+
 		ModSystem->ActivateBusMix(InBusMix);
 	}
 

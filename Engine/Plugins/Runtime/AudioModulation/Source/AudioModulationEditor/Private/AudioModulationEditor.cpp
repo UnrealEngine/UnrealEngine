@@ -11,6 +11,7 @@
 #include "IAudioModulation.h"
 #include "ICurveEditorModule.h"
 #include "Internationalization/Internationalization.h"
+#include "Layouts/SoundControlBusMixLayout.h"
 #include "Layouts/SoundControlBusMixStageLayout.h"
 #include "Layouts/SoundControlModulationPatchLayout.h"
 #include "Layouts/SoundModulationParameterSettingsLayout.h"
@@ -171,6 +172,9 @@ void FAudioModulationEditorModule::RegisterCustomPropertyLayouts()
 	PropertyModule.RegisterCustomPropertyTypeLayout("SoundControlBusMixStage",
 		FOnGetPropertyTypeCustomizationInstance::CreateStatic(
 			&FSoundControlBusMixStageLayoutCustomization::MakeInstance));
+	PropertyModule.RegisterCustomClassLayout("SoundControlBusMix",
+		FOnGetDetailCustomizationInstance::CreateStatic(
+			&FSoundControlBusMixLayoutCustomization::MakeInstance));
 }
 
 void FAudioModulationEditorModule::ShutdownModule()
@@ -194,6 +198,11 @@ void FAudioModulationEditorModule::ShutdownModule()
 	}
 
 	FModPatchCurveEditorModel::ModPatchViewId = ECurveEditorViewID::Invalid;
+
+	if (FPropertyEditorModule* const PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
+	{
+		PropertyModule->UnregisterCustomClassLayout("SoundControlBusMix");
+	}
 
 	FSlateStyleRegistry::UnRegisterSlateStyle(*StyleSet.Get());
 

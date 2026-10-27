@@ -1012,14 +1012,25 @@ namespace AudioModulation
 
 	void FAudioModulationSystem::SoloBusMix(const USoundControlBusMix& InBusMix)
 	{
-		RunCommandOnProcessingThread([this, BusMixSettings = FModulatorBusMixSettings(InBusMix)]() mutable
+		FModulatorBusMixSettings Settings(InBusMix);
+		ActiveBusMixIds.Reset();
+		ActiveBusMixIds.Add(Settings.GetId());
+
+		RunCommandOnProcessingThread([this, BusMixSettings = MoveTemp(Settings)]() mutable
 		{
+			const FBusMixId SoloMixId = BusMixSettings.GetId();
 			bool bMixActive = false;
 			for (TPair<FBusMixId, FModulatorBusMixProxy>& Pair : RefProxies.BusMixes)
 			{
-				if (Pair.Key == BusMixSettings.GetId())
+				if (Pair.Key == SoloMixId)
 				{
 					bMixActive = true;
+
+					// Re-enable the mix if it is stopping or stopped.
+					if (Pair.Value.GetStatus() != FModulatorBusMixProxy::EStatus::Enabled)
+					{
+						Pair.Value.SetMixDataAndEnable(MoveTemp(BusMixSettings));
+					}
 				}
 				else
 				{
@@ -1029,7 +1040,8 @@ namespace AudioModulation
 
 			if (!bMixActive)
 			{
-				ActivateBusMix(MoveTemp(BusMixSettings));
+				FBusMixHandle BusMixHandle = FBusMixHandle::Create(MoveTemp(BusMixSettings), RefProxies.BusMixes, *this);
+				ManuallyActivatedBusMixes.Add(MoveTemp(BusMixHandle));
 			}
 		});
 	}
