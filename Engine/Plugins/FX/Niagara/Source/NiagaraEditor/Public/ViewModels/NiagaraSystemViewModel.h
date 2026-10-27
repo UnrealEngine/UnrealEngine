@@ -121,7 +121,11 @@ struct FNiagaraStackModuleData
 	FGuid EmitterHandleId;
 };
 
-/** A view model for viewing and editing a UNiagaraSystem. */
+/**
+ * Asset editor adapter for Niagara system and emitter assets, providing access to asset data and editing operations
+ * alongside editor selection, preview simulation, timeline, and related view models. Emitter assets are represented
+ * through a transient placeholder system.
+ */
 class FNiagaraSystemViewModel 
 	: public TSharedFromThis<FNiagaraSystemViewModel>
 	, public FGCObject
