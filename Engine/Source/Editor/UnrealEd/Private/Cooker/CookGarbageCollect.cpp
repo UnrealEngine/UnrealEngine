@@ -369,6 +369,24 @@ void ConstructSoftGCPackageToObjectList(TArray<UObject*>& PackageToObjectListBuf
 	}
 }
 
+/**
+ * Returns FPlatformMemory::GetStats, reusing a result from the last 50 ms. GetStats makes several system queries (and a job
+ * object query when running in a container), and PumpHasExceededMaxMemory calls this after every pump of loads and saves.
+ */
+static const FPlatformMemoryStats& GetRecentMemoryStats()
+{
+	static FPlatformMemoryStats CachedMemStats;
+	static double CachedMemStatsTime = -1.0;
+	constexpr double MemStatsMaxAgeSeconds = 0.05;
+	const double CurrentTime = FPlatformTime::Seconds();
+	if (CachedMemStatsTime < 0.0 || CurrentTime - CachedMemStatsTime > MemStatsMaxAgeSeconds)
+	{
+		CachedMemStats = FPlatformMemory::GetStats();
+		CachedMemStatsTime = CurrentTime;
+	}
+	return CachedMemStats;
+}
+
 } // namespace UE::Cook
 
 
@@ -422,7 +440,7 @@ bool UCookOnTheFlyServer::PumpHasExceededMaxMemory(uint32& OutResultFlags)
 	}
 
 	TStringBuilder<256> TriggerMessages;
-	const FPlatformMemoryStats MemStats = FPlatformMemory::GetStats();
+	const FPlatformMemoryStats& MemStats = UE::Cook::GetRecentMemoryStats();
 	
 	bool bMinFreeTriggered = false;
 	if (MemoryMinFreeVirtual > 0 || MemoryMinFreePhysical > 0)
