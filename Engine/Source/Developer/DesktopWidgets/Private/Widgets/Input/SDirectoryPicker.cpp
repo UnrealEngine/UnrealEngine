@@ -2,6 +2,7 @@
 
 #include "Widgets/Input/SDirectoryPicker.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Misc/Paths.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SButton.h"
@@ -51,11 +52,13 @@ void SDirectoryPicker::Construct( const FArguments& InArgs )
 void SDirectoryPicker::OnDirectoryTextChanged(const FText& InDirectoryPath)
 {
 	Directory = InDirectoryPath.ToString();
+	FPaths::NormalizeFilename(Directory);
 }
 
 void SDirectoryPicker::OnDirectoryTextCommited(const FText& InText, ETextCommit::Type InCommitType)
 {
 	Directory = InText.ToString();
+	FPaths::NormalizeFilename(Directory);
 
 	OnDirectoryChanged.ExecuteIfBound(Directory);
 }
@@ -67,7 +70,9 @@ FString SDirectoryPicker::GetFilePath() const
 
 FText SDirectoryPicker::GetFilePathText() const
 {
-	return FText::FromString(GetFilePath());
+	FString FilePath = GetFilePath();
+	FPaths::MakePlatformFilename(FilePath);
+	return FText::AsCultureInvariant(MoveTemp(FilePath));
 }
 
 bool SDirectoryPicker::OpenPlatformDirectoryPicker(FString& OutDirectory, const FString& DefaultPath)

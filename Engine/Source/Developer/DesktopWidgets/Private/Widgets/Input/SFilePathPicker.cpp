@@ -2,8 +2,9 @@
 
 #include "Widgets/Input/SFilePathPicker.h"
 #include "DesktopPlatformModule.h"
-#include "Widgets/SBoxPanel.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Misc/Paths.h"
+#include "Widgets/SBoxPanel.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SButton.h"
@@ -112,13 +113,17 @@ FReply SFilePathPicker::HandleBrowseButtonClicked()
 
 FText SFilePathPicker::HandleTextBoxText() const
 {
-	return FText::FromString(FilePath.Get());
+	FString Value = FilePath.Get();
+	FPaths::MakePlatformFilename(Value);
+	return FText::AsCultureInvariant(MoveTemp(Value));
 }
 
 
 void SFilePathPicker::HandleTextBoxTextCommitted( const FText& NewText, ETextCommit::Type CommitInfo )
 {
-	OnPathPicked.ExecuteIfBound(NewText.ToString());
+	FString Value = NewText.ToString();
+	FPaths::NormalizeFilename(Value);
+	OnPathPicked.ExecuteIfBound(Value);
 }
 
 
