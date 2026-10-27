@@ -120,6 +120,8 @@ namespace UnrealBuildTool
 			(string Wio, string? Source, bool bHeaderCheck)[] units,
 			(string Module, string? PCHUsage, string? PrivatePCH, string? SharedPCH, string? UsesSharedPCH, string? PCHVariant, string? PrivatePCHDependencies, string? SharedPCHDependencies, string? PCHDependenciesConfiguration)[] pch,
 			Action<int, string> log);
+		delegate int[] OrderByDurationEntry(string historyFile, string?[] actionKeys, Action<int, string> log);
+		delegate void RecordDurationsEntry(string historyFile, (string Key, double Milliseconds, string? ExecutingHost, bool bSucceeded)[] rows, Action<int, string> log);
 
 		static ReadWioEntry s_boundReadWio = null!;
 		static ReadWioWithoutReasonsEntry? s_boundReadWioWithoutReasons;
@@ -141,11 +143,36 @@ namespace UnrealBuildTool
 		static WriteManifestEntry s_boundWriteManifest = null!;
 		static WriteManifestWithPchEntry? s_boundWriteManifestWithPch;
 		static WriteManifestWithPchDependenciesEntry? s_boundWriteManifestWithPchDependencies;
+		static OrderByDurationEntry? s_boundOrderByDuration;
+		static RecordDurationsEntry? s_boundRecordDurations;
 
 		/// <summary>
 		/// Whether the manifest can carry the modules' precompiled header decisions
 		/// </summary>
 		public static bool WritesPch => s_boundWriteManifestWithPch != null || s_boundWriteManifestWithPchDependencies != null;
+
+		/// <summary>
+		/// Whether the dll can order actions by their past durations and record them
+		/// </summary>
+		public static bool OrdersByDuration => s_boundOrderByDuration != null && s_boundRecordDurations != null;
+
+		/// <summary>
+		/// The run order of actions by past local duration (Foreman's: known-long first, then the unmeasured, then the rest longest first),
+		/// as indexes into actionKeys. A key is the action's .wio, null for an action without one. Needs OrdersByDuration.
+		/// </summary>
+		public static int[] OrderByDuration(string historyFile, string?[] actionKeys, Action<int, string> log)
+		{
+			return s_boundOrderByDuration!(historyFile, actionKeys, log);
+		}
+
+		/// <summary>
+		/// Folds a build's action timings into the history: local ones are averaged, the longest untimed remote one is seeded. Needs
+		/// OrdersByDuration.
+		/// </summary>
+		public static void RecordDurations(string historyFile, (string Key, double Milliseconds, string? ExecutingHost, bool bSucceeded)[] rows, Action<int, string> log)
+		{
+			s_boundRecordDurations!(historyFile, rows, log);
+		}
 
 		/// <summary>
 		/// The condition lines every chain starts with, outermost first; empty when there is no chain or one is unconditional
@@ -405,6 +432,8 @@ namespace UnrealBuildTool
 			s_boundWriteManifest = writeManifestMethod!;
 			s_boundWriteManifestWithPch = writeManifestWithPchMethod;
 			s_boundWriteManifestWithPchDependencies = writeManifestWithPchDependenciesMethod;
+			s_boundOrderByDuration = BindOptional<OrderByDurationEntry>(entryType, "OrderByDuration", ref error);
+			s_boundRecordDurations = BindOptional<RecordDurationsEntry>(entryType, "RecordDurations", ref error);
 			return null;
 		}
 

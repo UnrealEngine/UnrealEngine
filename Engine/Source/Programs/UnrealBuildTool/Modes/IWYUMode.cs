@@ -10,6 +10,8 @@ using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using OpenTelemetry.Trace;
 using UnrealBuildBase;
+using UnrealBuildTool.Actions.ResultStore;
+using UnrealBuildTool.Storage.Impl;
 
 // IWYUMode is a mode that can be used to clean up includes in source code. It uses the clang based tool WhyInclude (Engine/Binaries/<HostPlatform>/WhyInclude/WhyInclude)
 // to figure out what is needed in each .h/.cpp file and then cleans up accordingly. This mode can be used to clean up unreal as well as plugins and projects on top of unreal.
@@ -508,6 +510,21 @@ namespace UnrealBuildTool
 		public int WhyIncludeNotifyTimeout = 120;
 
 		/// <summary>
+		/// Runs the IWYU actions longest first, by the timings earlier runs recorded (Foreman's policy, kept by WhyInclude.Ubt.dll), and
+		/// records this run's timings. On by default, -NoWhyIncludeOrderByDuration keeps BuildAsync's order. Needs a WhyInclude.Ubt.dll that
+		/// has the duration entries.
+		/// </summary>
+		[CommandLine("-WhyIncludeOrderByDuration")]
+		[CommandLine("-NoWhyIncludeOrderByDuration", Value = "false")]
+		public bool WhyIncludeOrderByDuration = true;
+
+		/// <summary>
+		/// The timings file -WhyIncludeOrderByDuration reads and updates, by default Engine/Saved/UnrealBuildTool/WhyIncludeDurations.json
+		/// </summary>
+		[CommandLine("-WhyIncludeDurationHistory=")]
+		public FileReference? WhyIncludeDurationHistory = null;
+
+		/// <summary>
 		/// Tells the WhyIncludeService serving <paramref name="manifest"/>, if one listens, which .wio files changed, and waits until it answers from them
 		/// </summary>
 		async Task NotifyWhyIncludeServiceAsync(FileReference manifest, IReadOnlyCollection<string> changedWio, bool manifestChanged, ILogger logger)
@@ -879,14 +896,34 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// The timings file to order the actions by and record them in, null under -NoWhyIncludeOrderByDuration or when the loaded
+		/// WhyInclude.Ubt.dll can't do it
+		/// </summary>
+		string? GetDurationHistory(ILogger logger)
+		{
+			if (!WhyIncludeOrderByDuration)
+			{
+				return null;
+			}
+			if (!WhyIncludeLibrary.OrdersByDuration)
+			{
+				logger.LogDebug("Not ordering actions by duration: this WhyInclude.Ubt.dll can't");
+				return null;
+			}
+			return (WhyIncludeDurationHistory ?? FileReference.Combine(Unreal.EngineDirectory, "Saved", "UnrealBuildTool", "WhyIncludeDurations.json")).FullName;
+		}
+
+		/// <summary>
 		/// Passed to BuildMode.BuildAsync as its executor: records the .wio files of the actions the build hands to the executor, which are
 		/// exactly the outdated ones (BuildAsync deleted their outputs before executing them), then runs them on the executor BuildAsync would
 		/// have picked itself. Also times the execution, so the up-to-date check and the execution can be told apart.
+		/// With a duration history (-WhyIncludeOrderByDuration) it also runs the actions longest first and records how long they took.
 		/// </summary>
 		sealed class RecordingExecutor : ActionExecutor
 		{
 			readonly BuildConfiguration _buildConfiguration;
 			readonly List<TargetDescriptor> _targetDescriptors;
+			readonly string? _durationHistory;
 			readonly ILogger _logger;
 			ActionExecutor? _inner;
 
@@ -901,12 +938,14 @@ namespace UnrealBuildTool
 			/// <param name="targetDescriptors">The targets being built</param>
 			/// <param name="precreated">An executor created ahead of the build so its startup overlaps the makefile, as BuildMode does; owned and
 			/// disposed by this one. Without it the executor is picked when there are actions to run.</param>
+			/// <param name="durationHistory">The timings file to order the actions by and record them in, null to leave the order alone</param>
 			/// <param name="logger">Logger for output</param>
-			public RecordingExecutor(BuildConfiguration buildConfiguration, List<TargetDescriptor> targetDescriptors, ActionExecutor? precreated, ILogger logger)
+			public RecordingExecutor(BuildConfiguration buildConfiguration, List<TargetDescriptor> targetDescriptors, ActionExecutor? precreated, string? durationHistory, ILogger logger)
 				: base(logger)
 			{
 				_buildConfiguration = buildConfiguration;
 				_targetDescriptors = targetDescriptors;
+				_durationHistory = durationHistory;
 				_logger = logger;
 				_inner = precreated;
 			}
@@ -944,13 +983,146 @@ namespace UnrealBuildTool
 						}
 						_inner = Executors.ExecutorFactory.Instance.GetExecutor(_buildConfiguration, actions.Count, _targetDescriptors, _logger);
 					}
-					// A precreated executor also gets an empty list, which stops its startup (eg. UBA's Horde connect) as in a plain build
-					return await _inner.ExecuteActionsAsync(actions, logger);
+					if (_durationHistory == null || actions.Count == 0)
+					{
+						// A precreated executor also gets an empty list, which stops its startup (eg. UBA's Horde connect) as in a plain build
+						return await _inner.ExecuteActionsAsync(actions, logger);
+					}
+
+					(actions, string?[] wio) = OrderByDuration(actions, [.. actions.Select(GetWio)], _durationHistory, _logger);
+					bool success = await _inner.ExecuteActionsAsync(actions, logger);
+					await RecordDurationsAsync(actions, wio, _durationHistory, _logger);
+					return success;
 				}
 				finally
 				{
 					EndTimestamp = Stopwatch.GetTimestamp();
 				}
+			}
+
+			/// <summary>
+			/// Returns <paramref name="actions"/> and their <paramref name="wio"/> longest first: each action is ranked by its place in
+			/// WhyInclude's duration order (long head, unmeasured, the rest longest first), raised to its prerequisites' so no action sorts
+			/// before one it waits for, ties keeping BuildAsync's order. UBA registers the actions in list order (their SortIndex is the
+			/// position it gives them) and runs the ready ones in that order, so this is the priority it gives them; it overrides
+			/// HighPriority, which the duration order mostly agrees with for header units.
+			/// </summary>
+			static (List<LinkedAction>, string?[]) OrderByDuration(List<LinkedAction> actions, string?[] wio, string durationHistory, ILogger logger)
+			{
+				int[] order;
+				try
+				{
+					order = WhyIncludeLibrary.OrderByDuration(durationHistory, wio, WhyIncludeLog(logger));
+				}
+				catch (Exception ex)
+				{
+					logger.LogWarning("Not ordering actions by duration: {Message}", ex.Message);
+					return (actions, wio);
+				}
+				if (order.Length != actions.Count)
+				{
+					logger.LogWarning("Not ordering actions by duration: WhyInclude.Ubt.dll returned {Count} places for {ActionCount} actions", order.Length, actions.Count);
+					return (actions, wio);
+				}
+
+				int[] place = new int[actions.Count];
+				for (int index = 0; index < order.Length; ++index)
+				{
+					place[order[index]] = index;
+				}
+				Dictionary<LinkedAction, int> indexOf = new(actions.Count, ReferenceEqualityComparer.Instance);
+				for (int index = 0; index < actions.Count; ++index)
+				{
+					indexOf[actions[index]] = index;
+				}
+
+				// An action's rank is the latest place among it and the prerequisites being executed with it (up-to-date ones don't wait)
+				int[] rank = new int[actions.Count];
+				Array.Fill(rank, -1);
+				int Rank(int index)
+				{
+					if (rank[index] < 0)
+					{
+						int value = place[index];
+						foreach (LinkedAction prerequisite in actions[index].PrerequisiteActions)
+						{
+							if (indexOf.TryGetValue(prerequisite, out int prerequisiteIndex))
+							{
+								value = Math.Max(value, Rank(prerequisiteIndex));
+							}
+						}
+						rank[index] = value;
+					}
+					return rank[index];
+				}
+
+				// OrderBy is stable, so equal ranks keep BuildAsync's order
+				int[] sorted = [.. Enumerable.Range(0, actions.Count).OrderBy(Rank)];
+				return ([.. sorted.Select(index => actions[index])], [.. sorted.Select(index => wio[index])]);
+			}
+
+			/// <summary>
+			/// Hands WhyInclude.Ubt.dll how long each action with a .wio took this run, and where it ran, from the results UBA stored. Only an
+			/// action whose .wio exists ran: BuildAsync deleted the outputs of every action it handed over, so the result of one the build
+			/// stopped before is an earlier run's and is not read. Cache hits carry no time; a remote run is told by its
+			/// "[RemoteExecutor: host]" description.
+			/// </summary>
+			static async Task RecordDurationsAsync(List<LinkedAction> actions, string?[] wio, string durationHistory, ILogger logger)
+			{
+				try
+				{
+					(string Key, double Milliseconds, string? ExecutingHost, bool bSucceeded)?[] rows = new (string, double, string?, bool)?[actions.Count];
+					await using ContentAddressableActionResultStore resultStore = new(new FileSystemStorageProvider(), logger);
+					await Parallel.ForAsync(0, actions.Count, async (index, cancellationToken) =>
+					{
+						string? key = wio[index];
+						if (key == null || !File.Exists(key))
+						{
+							return;
+						}
+						ActionResult? result = null;
+						try
+						{
+							result = await resultStore.LoadResultAsync(actions[index], cancellationToken);
+						}
+						catch (Exception ex) when (ex is not OperationCanceledException)
+						{
+						}
+						if (result != null && result.Metrics.ExecutionTime > TimeSpan.Zero)
+						{
+							rows[index] = (key, result.Metrics.ExecutionTime.TotalMilliseconds, GetExecutingHost(result.Description), result.Success);
+						}
+					});
+					WhyIncludeLibrary.RecordDurations(durationHistory, [.. rows.OfType<(string, double, string?, bool)>()], WhyIncludeLog(logger));
+				}
+				catch (Exception ex) when (ex is not OperationCanceledException)
+				{
+					logger.LogWarning("Not recording action durations: {Message}", ex.Message);
+				}
+			}
+
+			/// <summary>
+			/// The .wio an action produces, which keys its timings, null when it produces none
+			/// </summary>
+			static string? GetWio(LinkedAction action)
+			{
+				return action.ProducedItems.FirstOrDefault(x => x.Name.EndsWith(".wio", StringComparison.Ordinal))?.AbsolutePath;
+			}
+
+			/// <summary>
+			/// The remote host UBA's "[RemoteExecutor: host]" description suffix names, null for an action that ran on this machine
+			/// </summary>
+			static string? GetExecutingHost(string description)
+			{
+				const string Prefix = "[RemoteExecutor: ";
+				int start = description.LastIndexOf(Prefix, StringComparison.Ordinal);
+				if (start < 0)
+				{
+					return null;
+				}
+				start += Prefix.Length;
+				int end = description.IndexOf(']', start);
+				return end < 0 ? null : description[start..end];
 			}
 
 			/// <inheritdoc/>
@@ -1459,8 +1631,10 @@ namespace UnrealBuildTool
 					// With WhyInclude the executor records the .wio files of the actions that run: BuildAsync hands it exactly the outdated
 					// actions, after deleting their outputs, so those are the .wio a WhyIncludeService must re-read (even when an action fails)
 					bool whyInclude = manifestTarget != null || deferTarget;
-					using RecordingExecutor? recorder = whyInclude && dependencyCache != null && WriteActionsYaml == null
-						? new(buildConfiguration, targetDescriptors, Executors.ExecutorFactory.Instance.PrecreateExecutor(buildConfiguration, targetDescriptors, logger), logger) : null;
+					bool canRecord = dependencyCache != null && WriteActionsYaml == null;
+					string? durationHistory = canRecord ? GetDurationHistory(logger) : null;
+					using RecordingExecutor? recorder = canRecord && (whyInclude || durationHistory != null)
+						? new(buildConfiguration, targetDescriptors, Executors.ExecutorFactory.Instance.PrecreateExecutor(buildConfiguration, targetDescriptors, logger), durationHistory, logger) : null;
 
 					TargetMakefile makefile;
 					try
