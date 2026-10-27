@@ -338,3 +338,72 @@ class UDerivedFunctionOnlyPartialObject : public UFunctionOnlyPartialObject
 {
 	GENERATED_BODY()
 };
+
+// Default subobject that the owners create in their constructors and store in their partials
+UCLASS()
+class UPartialDefaultSubobject : public UObject
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY()
+	int32 SubobjectValue = 5;
+};
+
+// Owner of FConstructedPartial, whose constructor runs after the partial's and reads and writes it like a member.
+// Defined in UPartialTestOutlinedFunctions.cpp
+UCLASS(Partial)
+class UConstructedPartialObject : public UObject
+{
+	GENERATED_BODY()
+public:
+	UConstructedPartialObject();
+
+	int32 OwnerCtorValue = 1;
+	int32 SeenPartialNativeValue = 0;
+};
+
+// The lifecycle steps of the owners and partials below in the order they ran
+inline TArray<FString>& GetPartialLifecycleEvents()
+{
+	static TArray<FString> Events;
+	return Events;
+}
+
+// Owner of FLifecyclePartial. Its constructor sets up the partial, which is constructed before it. Defined in UPartialTestOutlinedFunctions.cpp
+UCLASS(Partial)
+class ULifecyclePartialObject : public UObject
+{
+	GENERATED_BODY()
+public:
+	ULifecyclePartialObject();
+
+	virtual void PostInitProperties() override
+	{
+		Super::PostInitProperties();
+		GetPartialLifecycleEvents().Add(TEXT("Owner.PostInitProperties"));
+	}
+
+	virtual void PostLoad() override
+	{
+		Super::PostLoad();
+		GetPartialLifecycleEvents().Add(TEXT("Owner.PostLoad"));
+	}
+
+	virtual void BeginDestroy() override
+	{
+		GetPartialLifecycleEvents().Add(TEXT("Owner.BeginDestroy"));
+		Super::BeginDestroy();
+	}
+
+	int32 OwnerCtorValue = 1;
+};
+
+// Overrides FLifecyclePartial with FLifecycleOverridingPartial and adds FDerivedLifecyclePartial. Its constructor overrides
+// what the base class constructor wrote to the partial, like it would for an inherited member. Defined in UPartialTestOutlinedFunctions.cpp
+UCLASS(Partial)
+class UDerivedLifecyclePartialObject : public ULifecyclePartialObject
+{
+	GENERATED_BODY()
+public:
+	UDerivedLifecyclePartialObject();
+};

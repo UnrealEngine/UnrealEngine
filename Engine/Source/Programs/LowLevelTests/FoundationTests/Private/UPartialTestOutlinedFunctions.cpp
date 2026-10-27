@@ -32,3 +32,42 @@ void UPartialFunctionKindsObject::PostInitProperties()
 	Super::PostInitProperties();
 	GetPartial<FFunctionKindsPartial>().bPostInitPropertiesForwarded = true;
 }
+
+UConstructedPartialObject::UConstructedPartialObject()
+{
+	OwnerCtorValue = 2;
+
+	// The partial is already constructed, like a member would be
+	FConstructedPartial& Partial = GetPartial<FConstructedPartial>();
+	SeenPartialNativeValue = Partial.NativeValue;
+	Partial.OwnerWrittenValue = 4;
+	// Partials can't create default subobjects, the owner creates them for it
+	Partial.Subobject = CreateDefaultSubobject<UPartialDefaultSubobject>(TEXT("PartialSubobject"));
+}
+
+FConstructedPartial::FConstructedPartial()
+	: NativeValue(3)
+{
+}
+
+void FConstructedPartial::PostInitProperties()
+{
+	SeenOwnerCtorValue = GetOwner().OwnerCtorValue;
+}
+
+ULifecyclePartialObject::ULifecyclePartialObject()
+{
+	OwnerCtorValue = 7;
+	GetPartialLifecycleEvents().Add(TEXT("Owner.Constructor"));
+
+	FLifecyclePartial& Partial = GetPartial<FLifecyclePartial>();
+	Partial.OwnerWrittenValue = OwnerCtorValue;
+	Partial.Subobject = CreateDefaultSubobject<UPartialDefaultSubobject>(TEXT("LifecycleSubobject"));
+	Partial.Subobject->SubobjectValue = OwnerCtorValue;
+}
+
+UDerivedLifecyclePartialObject::UDerivedLifecyclePartialObject()
+{
+	GetPartialLifecycleEvents().Add(TEXT("DerivedOwner.Constructor"));
+	GetPartial<FLifecyclePartial>().OwnerWrittenValue = 8;
+}

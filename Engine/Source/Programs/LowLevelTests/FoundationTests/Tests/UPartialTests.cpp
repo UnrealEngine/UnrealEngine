@@ -2343,3 +2343,169 @@ TEST_CASE("Partials LateRegistration", "[CoreUObject][Partials]")
 
 	CollectGarbage(RF_NoFlags);
 }
+
+// Live coding registers unchanged partials again after their class was constructed. They take over the layout of the partial the
+// class was constructed with instead of failing like a late registration
+TEST_CASE("Partials RelinkUnchanged", "[CoreUObject][Partials]")
+{
+	UClass* Class = UNativeOnlyPartialObject::StaticClass();
+	REQUIRE(Class->HasAnyClassFlags(CLASS_Constructed));
+	const int32 StartOffsetBefore = Class->GetPropertiesStartOffset();
+
+	int32 ReloadedPartialOffset = MAX_int32;
+	UE::CoreUObject::Private::FPartialClass ReloadedPartial;
+	ReloadedPartial.Name = TEXT("FNativeOnlyPartial");
+	ReloadedPartial.PartialOffsetPtr = &ReloadedPartialOffset;
+
+	SECTION("Same name")
+	{
+		const UE::CoreUObject::Private::FPartialClass* LinkedPartial = Class->Partials;
+		while (LinkedPartial && FCString::Strcmp(LinkedPartial->Name, ReloadedPartial.Name) != 0)
+		{
+			LinkedPartial = LinkedPartial->NextPartial;
+		}
+		REQUIRE(LinkedPartial != nullptr);
+
+		CHECK(ReloadedPartial.RelinkUnchanged(*Class));
+		CHECK(ReloadedPartial.PartialOffset == LinkedPartial->PartialOffset);
+		CHECK(ReloadedPartialOffset == FNativeOnlyPartial::PartialOffset);
+
+		// The class keeps the partials it was constructed with
+		CHECK(ReloadedPartial.NextPartial == nullptr);
+		CHECK(Class->Partials != &ReloadedPartial);
+	}
+
+	SECTION("Unknown name")
+	{
+		ReloadedPartial.Name = TEXT("FUnknownPartial");
+		CHECK(!ReloadedPartial.RelinkUnchanged(*Class));
+		CHECK(ReloadedPartial.PartialOffset == MAX_int32);
+		CHECK(ReloadedPartialOffset == MAX_int32);
+	}
+
+	CHECK(Class->GetPropertiesStartOffset() == StartOffsetBefore);
+}
+
+// The partials are constructed before the owner's constructor, like members would be, so the owner's constructor can read and write them
+// and create default subobjects for them. They read the owner in PostInitProperties
+TEST_CASE("Partials Constructor", "[CoreUObject][Partials]")
+{
+	CollectGarbage(RF_NoFlags);
+
+	const UConstructedPartialObject* CDO = GetDefault<UConstructedPartialObject>();
+	const FConstructedPartial& CDOPartial = CDO->GetPartial<FConstructedPartial>();
+	CHECK(CDOPartial.SeenOwnerCtorValue == 2);
+	CHECK(CDOPartial.OwnerWrittenValue == 4);
+	CHECK(CDOPartial.NativeValue == 3);
+	CHECK(CDO->SeenPartialNativeValue == 3);
+	REQUIRE(CDOPartial.Subobject != nullptr);
+	CHECK(CDOPartial.Subobject->GetOuter() == CDO);
+
+	UConstructedPartialObject* Obj = NewObject<UConstructedPartialObject>();
+	const FConstructedPartial& Partial = Obj->GetPartial<FConstructedPartial>();
+	CHECK(Partial.SeenOwnerCtorValue == 2);
+	CHECK(Partial.OwnerWrittenValue == 4);
+	CHECK(Partial.NativeValue == 3);
+	CHECK(Obj->SeenPartialNativeValue == 3);
+	REQUIRE(Partial.Subobject != nullptr);
+	CHECK(Partial.Subobject != CDOPartial.Subobject);
+	CHECK(Partial.Subobject->GetOuter() == Obj);
+	CHECK(Partial.Subobject->GetFName() == TEXT("PartialSubobject"));
+	CHECK(Partial.Subobject->SubobjectValue == 5);
+
+	// The subobject is only referenced from the partial
+	TWeakObjectPtr<UPartialDefaultSubobject> WeakSubobject = Partial.Subobject;
+	Obj->AddToRoot();
+	CollectGarbage(RF_NoFlags);
+	CHECK(WeakSubobject.IsValid());
+	Obj->RemoveFromRoot();
+
+	CollectGarbage(RF_NoFlags);
+}
+
+// A partial constructor taking the FObjectInitializer gets the one of its owner. The owner's constructor creates the partial's default
+// subobject, and a subclass constructor overrides what the base class constructor wrote to the partial
+TEST_CASE("Partials ObjectInitializer Constructor", "[CoreUObject][Partials]")
+{
+	CollectGarbage(RF_NoFlags);
+
+	const ULifecyclePartialObject* CDO = GetDefault<ULifecyclePartialObject>();
+	const FLifecyclePartial& CDOPartial = CDO->GetPartial<FLifecyclePartial>();
+	CHECK(CDOPartial.OwnerWrittenValue == 7);
+	CHECK(CDOPartial.bInitializerIsForOwner);
+	REQUIRE(CDOPartial.Subobject != nullptr);
+	CHECK(CDOPartial.Subobject->GetOuter() == CDO);
+	CHECK(CDOPartial.Subobject->IsDefaultSubobject());
+
+	ULifecyclePartialObject* Obj = NewObject<ULifecyclePartialObject>();
+	const FLifecyclePartial& Partial = Obj->GetPartial<FLifecyclePartial>();
+	CHECK(Partial.OwnerWrittenValue == 7);
+	CHECK(Partial.bInitializerIsForOwner);
+	REQUIRE(Partial.Subobject != nullptr);
+	CHECK(Partial.Subobject != CDOPartial.Subobject);
+	CHECK(Partial.Subobject->GetOuter() == Obj);
+	CHECK(Partial.Subobject->GetFName() == TEXT("LifecycleSubobject"));
+	CHECK(Partial.Subobject->IsDefaultSubobject());
+	CHECK(Partial.Subobject->GetArchetype() == CDOPartial.Subobject);
+	CHECK(Partial.Subobject->SubobjectValue == 7);
+
+	// The subobject is only referenced from the partial
+	TWeakObjectPtr<UPartialDefaultSubobject> WeakSubobject = Partial.Subobject;
+	Obj->AddToRoot();
+	CollectGarbage(RF_NoFlags);
+	CHECK(WeakSubobject.IsValid());
+	Obj->RemoveFromRoot();
+
+	// The override is constructed with the constructor it inherits, in place of the base partial
+	CHECK(GetDefault<UDerivedLifecyclePartialObject>()->GetPartial<FLifecyclePartial>().OwnerWrittenValue == 8);
+	UDerivedLifecyclePartialObject* DerivedObj = NewObject<UDerivedLifecyclePartialObject>();
+	const FLifecyclePartial& OverridingPartial = DerivedObj->GetPartial<FLifecyclePartial>();
+	CHECK(OverridingPartial.OwnerWrittenValue == 8);
+	CHECK(OverridingPartial.bInitializerIsForOwner);
+	REQUIRE(OverridingPartial.Subobject != nullptr);
+	CHECK(OverridingPartial.Subobject->GetOuter() == DerivedObj);
+	CHECK(OverridingPartial.Subobject->GetArchetype() == GetDefault<UDerivedLifecyclePartialObject>()->GetPartial<FLifecyclePartial>().Subobject);
+
+	CollectGarbage(RF_NoFlags);
+}
+
+// The partials are constructed before their owner, like members. The other lifecycle steps run as if they were a subclass of their owner:
+// right after the owner on the way up and right before it on the way down. Partials of base classes run first on the way up and last on the way down
+TEST_CASE("Partials Lifecycle Order", "[CoreUObject][Partials]")
+{
+	CollectGarbage(RF_NoFlags);
+	GetDefault<ULifecyclePartialObject>();
+	GetDefault<UDerivedLifecyclePartialObject>();
+	TArray<FString>& Events = GetPartialLifecycleEvents();
+
+	Events.Reset();
+	ULifecyclePartialObject* Obj = NewObject<ULifecyclePartialObject>();
+	CHECK(Events == TArray<FString>{ TEXT("Partial.Constructor"), TEXT("Owner.Constructor"), TEXT("Owner.PostInitProperties"), TEXT("Partial.PostInitProperties") });
+
+	Events.Reset();
+	Obj->SetFlags(RF_NeedPostLoad);
+	Obj->ConditionalPostLoad();
+	CHECK(Events == TArray<FString>{ TEXT("Owner.PostLoad"), TEXT("Partial.PostLoad") });
+
+	Events.Reset();
+	Obj->MarkAsGarbage();
+	CollectGarbage(RF_NoFlags);
+	CHECK(Events == TArray<FString>{ TEXT("Partial.BeginDestroy"), TEXT("Owner.BeginDestroy") });
+
+	Events.Reset();
+	UDerivedLifecyclePartialObject* DerivedObj = NewObject<UDerivedLifecyclePartialObject>();
+	CHECK(Events == TArray<FString>{
+		TEXT("Partial.Constructor"), TEXT("DerivedPartial.Constructor"), TEXT("Owner.Constructor"), TEXT("DerivedOwner.Constructor"),
+		TEXT("Owner.PostInitProperties"), TEXT("Partial.PostInitProperties"), TEXT("DerivedPartial.PostInitProperties") });
+
+	Events.Reset();
+	DerivedObj->SetFlags(RF_NeedPostLoad);
+	DerivedObj->ConditionalPostLoad();
+	CHECK(Events == TArray<FString>{ TEXT("Owner.PostLoad"), TEXT("Partial.PostLoad"), TEXT("DerivedPartial.PostLoad") });
+
+	Events.Reset();
+	DerivedObj->MarkAsGarbage();
+	CollectGarbage(RF_NoFlags);
+	CHECK(Events == TArray<FString>{ TEXT("DerivedPartial.BeginDestroy"), TEXT("Partial.BeginDestroy"), TEXT("Owner.BeginDestroy") });
+	Events.Empty();
+}

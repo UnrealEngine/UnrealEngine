@@ -7160,7 +7160,9 @@ void UClass::AssembleReferenceTokenStreamInternal(bool bForce)
 		// @todo Investigate if CLASS_CompiledFromBlueprint is better to avoid reference eliminating non-native non-blueprint properties
 		EOrigin Origin = GetClass()->HasAnyClassFlags(CLASS_NeedsDeferredDependencyLoading) ? EOrigin::Blueprint : EOrigin::Other;
 
-		bool bReuseSuper = Schema.NumMembers() == NumSuperMembers && NumSuperMembers > 0 && GetARO(this) == GetARO(GetSuperClass());
+		// The super schema has offsets relative to the start of the super class's properties, so it can't be reused when partials
+		// of this class moved the start of the properties further in front of the object
+		bool bReuseSuper = Schema.NumMembers() == NumSuperMembers && NumSuperMembers > 0 && GetARO(this) == GetARO(GetSuperClass()) && GetPropertiesStartOffset() == GetSuperClass()->GetPropertiesStartOffset();
 		FSchemaView View(bReuseSuper ? SuperSchema : Schema.Build(GetARO(this)), Origin);
 		ReferenceSchema.Set(View);
 		

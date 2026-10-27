@@ -281,6 +281,14 @@ bool UE::GC::Private::FUObjectCleanup::ConditionalBeginDestroy(UObjectBase* Obj)
 #if PROFILE_ConditionalBeginDestroy
 	const double StartTime = FPlatformTime::Seconds();
 #endif
+	// Partials begin destroying before the owner, like a subclass would. Aborted construction rolled back partial initialization,
+	// even when the constructor completed, so those partials have nothing to tear down. The flags are read from the object array because
+	// the object can still be a UObjectBase then
+	const UClass* Class = Obj->GetClass();
+	if (Class->HasPartials() && !GUObjectArray.IndexToObject(Obj->InternalIndex)->HasAnyFlags(EInternalObjectFlags::AutoRTFMConstructionAborted))
+	{
+		UE::CoreUObject::Private::BeginDestroyPartials(*Class, (UObject*)Obj);
+	}
 	Obj->BeginDestroy();
 #if PROFILE_ConditionalBeginDestroy
 	const float ThisTime = float(FPlatformTime::Seconds() - StartTime);
@@ -1186,7 +1194,15 @@ void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedO
 		for (const FPartialDeferredRegistry::FRegistrant& Registrant : PartialRegistry.GetRegistrations())
 		{
 			UE::CoreUObject::Private::FPartialClass* Params = Registrant.RegisterFn(ETypeConstructPhase::Outer);
-			Params->LinkToClass(*Params->Class(ETypeConstructPhase::Inner));
+			UClass& PartialClass = *Params->Class(ETypeConstructPhase::Inner);
+#if WITH_RELOAD
+			// Live coding registers unchanged partials again, they keep the layout of their class
+			if (!Registrant.bHasChanged && Params->RelinkUnchanged(PartialClass))
+			{
+				continue;
+			}
+#endif
+			Params->LinkToClass(PartialClass);
 		}
 		PartialRegistry.EmptyRegistrations();
 

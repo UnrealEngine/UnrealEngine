@@ -66,6 +66,30 @@ namespace EpicGames.UHT.Types
 		public bool HasGetLifetimeReplicatedPropsInHierarchy => HasGetLifetimeReplicatedProps || (BasePartial != null && BasePartial.HasGetLifetimeReplicatedPropsInHierarchy);
 
 		/// <summary>
+		/// True if the partial declares PostInitProperties
+		/// </summary>
+		[JsonIgnore]
+		public bool HasPostInitProperties => TryGetDeclaration("PostInitProperties", out _);
+
+		/// <summary>
+		/// True if the partial or one of the partials it derives from declares PostInitProperties
+		/// </summary>
+		[JsonIgnore]
+		public bool HasPostInitPropertiesInHierarchy => HasPostInitProperties || (BasePartial != null && BasePartial.HasPostInitPropertiesInHierarchy);
+
+		/// <summary>
+		/// True if the partial declares PostLoad
+		/// </summary>
+		[JsonIgnore]
+		public bool HasPostLoad => TryGetDeclaration("PostLoad", out _);
+
+		/// <summary>
+		/// True if the partial or one of the partials it derives from declares PostLoad
+		/// </summary>
+		[JsonIgnore]
+		public bool HasPostLoadInHierarchy => HasPostLoad || (BasePartial != null && BasePartial.HasPostLoadInHierarchy);
+
+		/// <summary>
 		/// Replicated properties of the partial, which are replicated as part of the owner class
 		/// </summary>
 		[JsonIgnore]
@@ -111,6 +135,12 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		[UhtElement]
 		public bool HasBeginDestroy { get; set; }
+
+		/// <summary>
+		/// The partial struct is exported with an API macro, so its members must not be exported one by one
+		/// </summary>
+		[UhtElement]
+		public bool IsRequiredApi { get; set; }
 
 		///<inheritdoc/>
 		[JsonIgnore]
@@ -424,6 +454,8 @@ namespace EpicGames.UHT.Types
 			if (OwnerClass != null)
 			{
 				ValidateProperties();
+				ValidateConstructors();
+				ValidateLifecycleFunctions();
 				ValidateOwnerVirtuals();
 				if (BasePartial != null)
 				{
@@ -467,7 +499,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		private static readonly HashSet<string> s_allowedOwnerVirtuals = new(StringComparer.Ordinal)
 		{
-			"BeginDestroy", "GetLifetimeReplicatedProps", "GetWorld",
+			"BeginDestroy", "GetLifetimeReplicatedProps", "GetWorld", "PostInitProperties", "PostLoad",
 		};
 
 		/// <summary>
@@ -542,6 +574,155 @@ namespace EpicGames.UHT.Types
 			}
 		}
 
+		private enum ObjectInitializerParameter
+		{
+			None,
+			ConstReference,
+			Unsupported,
+		}
+
+		/// <summary>
+		/// How the argument list of the constructor takes an FObjectInitializer. The generated ConstructPartial can only pass the owner's initializer
+		/// when the first parameter is a const reference to it and the others have default arguments. Only the argument list is checked, inline
+		/// constructors record their body too
+		/// </summary>
+		private static ObjectInitializerParameter GetObjectInitializerParameter(UhtDeclaration declaration)
+		{
+			int objectInitializerIndex = -1;
+			bool isConst = false;
+			bool isReference = false;
+			bool isPointer = false;
+			int parameterIndex = 0;
+			int requiredParameterCount = 0;
+			int nestingLevel = 0;
+			// Commas in template arguments don't separate parameters. The tokenizer doesn't merge >> so every > closes one level
+			int templateNestingLevel = 0;
+			for (int index = declaration.ArgumentListStart; index < declaration.Tokens.Length; ++index)
+			{
+				UhtToken token = declaration.Tokens[index];
+				if (token.IsSymbol('('))
+				{
+					++nestingLevel;
+				}
+				else if (token.IsSymbol(')'))
+				{
+					if (--nestingLevel == 0)
+					{
+						requiredParameterCount = parameterIndex + 1;
+						break;
+					}
+				}
+				else if (token.IsSymbol('<'))
+				{
+					++templateNestingLevel;
+				}
+				else if (token.IsSymbol('>'))
+				{
+					templateNestingLevel = Math.Max(templateNestingLevel - 1, 0);
+				}
+				else if (token.IsSymbol('=') && nestingLevel == 1 && templateNestingLevel == 0)
+				{
+					// This parameter and the ones after it have default arguments, which can hold any expression
+					requiredParameterCount = parameterIndex;
+					break;
+				}
+				else if (token.IsSymbol(',') && nestingLevel == 1 && templateNestingLevel == 0)
+				{
+					++parameterIndex;
+				}
+				else if (token.IsIdentifier("FObjectInitializer"))
+				{
+					// Later parameters can be FObjectInitializer too, the first one decides how the initializer is passed
+					if (objectInitializerIndex < 0)
+					{
+						objectInitializerIndex = parameterIndex;
+					}
+				}
+				else if (parameterIndex == 0)
+				{
+					isConst |= token.IsIdentifier("const");
+					isReference |= token.IsSymbol('&');
+					isPointer |= token.IsSymbol('*');
+				}
+			}
+
+			if (objectInitializerIndex < 0)
+			{
+				return ObjectInitializerParameter.None;
+			}
+			return objectInitializerIndex == 0 && requiredParameterCount <= 1 && isConst && isReference && !isPointer ? ObjectInitializerParameter.ConstReference : ObjectInitializerParameter.Unsupported;
+		}
+
+		private bool IsConstructor(UhtDeclaration declaration)
+		{
+			return declaration.ArgumentListStart > 0 && declaration.FunctionName.Equals(SourceName, StringComparison.Ordinal);
+		}
+
+		/// <summary>
+		/// The generated ConstructPartial passes the owner's initializer as a const reference. Any other way of taking it either wouldn't compile or
+		/// would silently fall back to the default constructor, even when there is one, so a constructor that takes an FObjectInitializer must accept it
+		/// </summary>
+		private void ValidateConstructors()
+		{
+			if (Declarations == null)
+			{
+				return;
+			}
+
+			foreach (UhtDeclaration declaration in Declarations)
+			{
+				if (IsConstructor(declaration) && GetObjectInitializerParameter(declaration) == ObjectInitializerParameter.Unsupported)
+				{
+					this.LogError(declaration.Tokens[0].InputLine, $"Partial '{SourceName}' constructor must take 'const FObjectInitializer&' as its first parameter, with default arguments for any others, to be passed the initializer of its owner");
+				}
+			}
+		}
+
+		/// <summary>
+		/// Lifecycle functions that the generated wrappers call without arguments
+		/// </summary>
+		private static readonly string[] s_lifecycleFunctions = ["BeginDestroy", "PostInitProperties", "PostLoad"];
+
+		/// <summary>
+		/// The lifecycle functions are found by name, so a partial that only declares them with parameters would fail to compile in the generated wrappers
+		/// </summary>
+		private void ValidateLifecycleFunctions()
+		{
+			if (Declarations == null)
+			{
+				return;
+			}
+
+			foreach (string name in s_lifecycleFunctions)
+			{
+				int lineWithParameters = -1;
+				bool hasDeclarationWithoutParameters = false;
+				foreach (UhtDeclaration declaration in Declarations)
+				{
+					if (declaration.ArgumentListStart > 0 && declaration.FunctionName.Equals(name, StringComparison.Ordinal))
+					{
+						int index = declaration.ArgumentListStart + 1;
+						if (index < declaration.Tokens.Length && declaration.Tokens[index].IsIdentifier("void"))
+						{
+							++index;
+						}
+						if (index < declaration.Tokens.Length && declaration.Tokens[index].IsSymbol(')'))
+						{
+							hasDeclarationWithoutParameters = true;
+						}
+						else if (lineWithParameters < 0)
+						{
+							lineWithParameters = declaration.Tokens[0].InputLine;
+						}
+					}
+				}
+				if (lineWithParameters >= 0 && !hasDeclarationWithoutParameters)
+				{
+					this.LogError(lineWithParameters,$"Partial '{SourceName}' {name} must not take parameters, it is called by its owner's {name}");
+				}
+			}
+		}
+
 		private static bool IsVirtualDeclaration(UhtDeclaration declaration)
 		{
 			return declaration.IsVirtual || declaration.Tokens.Any(x => x.IsIdentifier("override"));
@@ -549,7 +730,7 @@ namespace EpicGames.UHT.Types
 
 		/// <summary>
 		/// Partials are plain structs, so a function with the name of a virtual function of the owner doesn't override it. The runtime only
-		/// calls BeginDestroy and GetLifetimeReplicatedProps of partials; the owner has to override anything else and forward to the partial.
+		/// calls PostInitProperties, PostLoad, BeginDestroy and GetLifetimeReplicatedProps of partials; the owner has to override anything else and forward to the partial.
 		/// </summary>
 		private void ValidateOwnerVirtuals()
 		{

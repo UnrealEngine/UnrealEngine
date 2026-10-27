@@ -77,6 +77,12 @@ namespace EpicGames.UHT.Parsers
 			topScope.TokenReader.TryOptionalAPIMacro(out UhtToken apiMacroToken);
 			partial.SourceName = topScope.TokenReader.GetIdentifier().Value.ToString();
 
+			// Record that this partial is RequiredAPI if the CORE_API style macro was present
+			if (apiMacroToken)
+			{
+				partial.IsRequiredApi = true;
+			}
+
 			topScope.AddModuleRelativePathToMetaData();
 
 			// Strip the name (partials must start with F)

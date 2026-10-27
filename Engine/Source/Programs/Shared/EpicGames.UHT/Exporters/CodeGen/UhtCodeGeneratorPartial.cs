@@ -26,8 +26,9 @@ static class UhtCodeGeneratorPartial
 				builder.Append($"\tfriend struct ::{partial.StaticsName}; \\\r\n");
 				if (partial.BasePartial == null)
 				{
-					// Overriding partials inherit the PartialOffset of the partial they override since they share its memory
-					builder.Append('\t').Append(module.Api).Append("static int32 PartialOffset; \\\r\n");
+					// Overriding partials inherit the PartialOffset of the partial they override since they share its memory.
+					// Members of an exported struct can't be exported themselves (C2487)
+					builder.Append('\t').Append(partial.IsRequiredApi ? "" : module.Api).Append("static int32 PartialOffset; \\\r\n");
 				}
 				builder.Append('\t').Append(partial.OwnerClassName).Append("& GetOwner() {");
 				builder.Append(" return *reinterpret_cast<").Append(partial.OwnerClassName).Append("*>((uint8*)this - PartialOffset); } \\\r\n");
@@ -35,6 +36,14 @@ static class UhtCodeGeneratorPartial
 				builder.Append(" return *reinterpret_cast<const ").Append(partial.OwnerClassName).Append("*>((const uint8*)this - PartialOffset); } \\\r\n");
 				// Hook wrappers are members of the partial declaring the hook, so they can call it when it's private and overriding partials
 				// inherit them. The partial overriding this one starts at the same address, since it has no interfaces or data of its own.
+				if (partial.HasPostInitProperties)
+				{
+					builder.Append("\tstatic void PostInitPropertiesPartial(void* Memory) { static_cast<").Append(partial.SourceName).Append("*>(Memory)->PostInitProperties(); } \\\r\n");
+				}
+				if (partial.HasPostLoad)
+				{
+					builder.Append("\tstatic void PostLoadPartial(void* Memory) { static_cast<").Append(partial.SourceName).Append("*>(Memory)->PostLoad(); } \\\r\n");
+				}
 				if (partial.HasBeginDestroy)
 				{
 					builder.Append("\tstatic void BeginDestroyPartial(void* Memory) { static_cast<").Append(partial.SourceName).Append("*>(Memory)->BeginDestroy(); } \\\r\n");
@@ -122,11 +131,19 @@ static class UhtCodeGeneratorPartial
 			}
 
 			// Lifetime wrappers live in the statics struct, which the partial befriends, so they can reach a non-public constructor or destructor.
-			// The BeginDestroy and GetLifetimeReplicatedProps wrappers are declared in GENERATED_BODY instead, see AppendPartialDecl.
+			// The PostInitProperties, PostLoad, BeginDestroy and GetLifetimeReplicatedProps wrappers are declared in GENERATED_BODY instead, see AppendPartialDecl.
+			// Partials may take the FObjectInitializer of the owner in their constructor, like a subclass would. The compiler picks the constructor, so
+			// inherited constructors work too; the check is in a template so it is done with the access of the statics struct instead of failing to compile.
 			// The memory always holds exactly the partial, so the destructor call is qualified, which keeps clang from warning about partials with virtual functions.
 			string partialFullName = $"{partial.Namespace.FullSourceName}{partial.SourceName}";
-			builder.Append($"\tstatic void ConstructPartial(void* Memory) {{ new(Memory) {partialFullName}(); }}\r\n");
+			builder.Append($"\tstatic void ConstructPartial(void* Memory, const FObjectInitializer& ObjectInitializer) {{ ConstructPartialAs<{partialFullName}>(Memory, ObjectInitializer); }}\r\n");
+			builder.Append("\ttemplate <typename T> static void ConstructPartialAs(void* Memory, const FObjectInitializer& ObjectInitializer)\r\n");
+			builder.Append("\t{\r\n");
+			builder.Append("\t\tif constexpr (requires(const FObjectInitializer& Initializer) { T(Initializer); }) { new(Memory) T(ObjectInitializer); } else { new(Memory) T(); }\r\n");
+			builder.Append("\t}\r\n");
 			builder.Append($"\tstatic void DestructPartial(void* Memory) {{ (({partialFullName}*)Memory)->{partialFullName}::~{partial.SourceName}(); }}\r\n");
+			bool hasPostInitProperties = partial.HasPostInitPropertiesInHierarchy;
+			bool hasPostLoad = partial.HasPostLoadInHierarchy;
 			bool hasBeginDestroy = partial.HasBeginDestroyInHierarchy;
 			bool hasGetLifetimeReplicatedProps = partial.HasGetLifetimeReplicatedPropsInHierarchy;
 
@@ -272,6 +289,8 @@ static class UhtCodeGeneratorPartial
 				builder.Append("\t.bOverridesBasePartial = true,\r\n");
 			}
 			builder.Append("\t.Constructor = &UHT_STATICS::ConstructPartial,\r\n");
+			builder.Append($"\t.PostInitProperties = {(hasPostInitProperties ? $"&{partialFullName}::PostInitPropertiesPartial" : "nullptr")},\r\n");
+			builder.Append($"\t.PostLoad = {(hasPostLoad ? $"&{partialFullName}::PostLoadPartial" : "nullptr")},\r\n");
 			builder.Append($"\t.BeginDestroy = {(hasBeginDestroy ? $"&{partialFullName}::BeginDestroyPartial" : "nullptr")},\r\n");
 			builder.Append($"\t.Destructor = std::is_trivially_destructible_v<{partialFullName}> ? nullptr : &UHT_STATICS::DestructPartial,\r\n");
 			builder.Append($"\t.GetLifetimeReplicatedProps = {(hasGetLifetimeReplicatedProps ? $"&{partialFullName}::GetLifetimeReplicatedPropsPartial" : "nullptr")},\r\n");

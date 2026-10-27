@@ -1185,14 +1185,6 @@ void UObject::BeginDestroy()
 			);
 	}
 
-	// Aborted construction rolled back partial initialization, even when the constructor completed.
-	// The UObject vtable persists in open memory, so GC can still dispatch here on the aborted object.
-	const UClass* Class = GetClass();
-	if (Class->HasPartials() && !HasAnyInternalFlags(EInternalObjectFlags::AutoRTFMConstructionAborted))
-	{
-		UE::CoreUObject::Private::BeginDestroyPartials(*Class, this);
-	}
-
 	// Remove from linker's export table before unhashing the object.
 	SetLinker(nullptr, INDEX_NONE);
 
@@ -1372,6 +1364,12 @@ void UObject::ConditionalPostLoad()
 				PostLoad();
 
 				LLM_PUSH_STATS_FOR_ASSET_TAGS();
+			}
+
+			const UClass* Class = GetClass();
+			if (Class->HasPartials())
+			{
+				UE::CoreUObject::Private::PostLoadPartials(*Class, this);
 			}
 		}
 

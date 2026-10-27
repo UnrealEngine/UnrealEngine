@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UPartialTestClasses.h"
+#include "Net/Core/PushModel/PushModelPartials.h"
 #include "UPartialTestPartials.generated.h"
 
 UPARTIAL(UTestPartialObject)
@@ -622,6 +623,26 @@ struct FReplicatedPartial
 	UFUNCTION()
 	void OnRep_PartialNotifiedValue() { ++OnRepCount; }
 
+	// Only compiled, since FoundationTests doesn't link NetCore. Checks that the macros find the owner's net fields of partial properties
+	void SetPartialReplicatedValue(int32 NewValue)
+	{
+		PartialReplicatedValue = NewValue;
+		MARK_PARTIAL_PROPERTY_DIRTY(PartialReplicatedValue);
+	}
+
+	void SetPartialReplicatedArray(int32 Index, int32 NewValue)
+	{
+		check(Index >= 0 && Index < UE_ARRAY_COUNT(PartialReplicatedArray));
+		PartialReplicatedArray[Index] = NewValue;
+		MARK_PARTIAL_PROPERTY_DIRTY_STATIC_ARRAY_INDEX(PartialReplicatedArray, Index);
+	}
+
+	void ResetPartialReplicatedArray()
+	{
+		PartialReplicatedArray[0] = PartialReplicatedArray[1] = 0;
+		MARK_PARTIAL_PROPERTY_DIRTY_STATIC_ARRAY(PartialReplicatedArray);
+	}
+
 	UFUNCTION(Server, Reliable, WithValidation)
 	void ServerSetValue(int32 NewValue);
 	void ServerSetValue_Implementation(int32 NewValue) { PartialReplicatedValue = NewValue; }
@@ -755,4 +776,104 @@ struct FFunctionOnlyPartial
 	// Counted across all instances, since GC frees the partial before the test can look at it
 	static inline int32 BeginDestroyCount = 0;
 	static inline int32 DestructCount = 0;
+};
+
+// Constructed by an outlined default constructor before the constructor of its owner, which writes to it and creates its default subobject.
+// Reads the owner in PostInitProperties. Exported as a whole, so UHT must not export its members (C2487)
+UPARTIAL(UConstructedPartialObject)
+struct FOUNDATIONTESTS_API FConstructedPartial
+{
+	GENERATED_BODY()
+
+	FConstructedPartial();
+
+	void PostInitProperties();
+
+	UPROPERTY()
+	int32 SeenOwnerCtorValue = 0;
+
+	UPROPERTY()
+	int32 OwnerWrittenValue = 0;
+
+	int32 NativeValue = 1;
+
+	UPROPERTY()
+	TObjectPtr<UPartialDefaultSubobject> Subobject;
+};
+
+// Constructed with the FObjectInitializer of its owner before the owner's constructor, which creates its default subobject.
+// The other lifecycle steps run right after the owner's, or right before it on destruction
+UPARTIAL(ULifecyclePartialObject)
+struct FLifecyclePartial
+{
+	GENERATED_BODY()
+
+	// Parameters after the initializer can be taken when they have default arguments. UnusedTemplateParameter checks that UHT doesn't read the
+	// commas in template arguments as more parameters
+	FLifecyclePartial(const FObjectInitializer& ObjectInitializer, const TMap<int32, TPair<int32, int32>>* UnusedTemplateParameter = nullptr,
+		const TCHAR* ConstructorEvent = TEXT("Partial.Constructor"))
+		: bInitializerIsForOwner(ObjectInitializer.GetObj() == &GetOwner())
+	{
+		GetPartialLifecycleEvents().Add(ConstructorEvent);
+	}
+
+	void PostInitProperties()
+	{
+		GetPartialLifecycleEvents().Add(TEXT("Partial.PostInitProperties"));
+	}
+
+	void PostLoad()
+	{
+		GetPartialLifecycleEvents().Add(TEXT("Partial.PostLoad"));
+	}
+
+	void BeginDestroy()
+	{
+		GetPartialLifecycleEvents().Add(TEXT("Partial.BeginDestroy"));
+	}
+
+	UPROPERTY()
+	TObjectPtr<UPartialDefaultSubobject> Subobject;
+
+	// Written by the owner's constructors
+	UPROPERTY()
+	int32 OwnerWrittenValue = 0;
+
+	bool bInitializerIsForOwner = false;
+};
+
+// Constructed in place of FLifecyclePartial with the constructor it inherits, and inherits its lifecycle functions
+UPARTIAL(UDerivedLifecyclePartialObject)
+struct FLifecycleOverridingPartial : public FLifecyclePartial
+{
+	GENERATED_BODY()
+
+	using FLifecyclePartial::FLifecyclePartial;
+};
+
+// Partial of the subclass, which runs after the partials of the base class on the way up and before them on the way down
+UPARTIAL(UDerivedLifecyclePartialObject)
+struct FDerivedLifecyclePartial
+{
+	GENERATED_BODY()
+
+	FDerivedLifecyclePartial()
+	{
+		GetPartialLifecycleEvents().Add(TEXT("DerivedPartial.Constructor"));
+	}
+
+	void PostInitProperties()
+	{
+		GetPartialLifecycleEvents().Add(TEXT("DerivedPartial.PostInitProperties"));
+	}
+
+	void PostLoad()
+	{
+		GetPartialLifecycleEvents().Add(TEXT("DerivedPartial.PostLoad"));
+	}
+
+	void BeginDestroy()
+	{
+		GetPartialLifecycleEvents().Add(TEXT("DerivedPartial.BeginDestroy"));
+	}
 };

@@ -13,7 +13,9 @@ namespace UE::CoreUObject::Private
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 // Function pointer types for partial lifecycle
-using FPartialConstructorFunc = void(void* PartialMemory);
+using FPartialConstructorFunc = void(void* PartialMemory, const FObjectInitializer& ObjectInitializer);
+using FPartialPostInitPropertiesFunc = void(void* PartialMemory);
+using FPartialPostLoadFunc = void(void* PartialMemory);
 using FPartialDestructorFunc = void(void* PartialMemory);
 using FPartialBeginDestroyFunc = void(void* PartialMemory);
 using FPartialGetLifetimeReplicatedPropsFunc = void(void* PartialMemory, TArray<FLifetimeProperty>& OutLifetimeProps);
@@ -58,6 +60,8 @@ struct FPartialClass
 	bool bOverridesBasePartial = false;
 
 	FPartialConstructorFunc* Constructor = nullptr;
+	FPartialPostInitPropertiesFunc* PostInitProperties = nullptr; // Null for partials that don't declare PostInitProperties
+	FPartialPostLoadFunc* PostLoad = nullptr; // Null for partials that don't declare PostLoad
 	FPartialBeginDestroyFunc* BeginDestroy = nullptr;
 	FPartialDestructorFunc* Destructor = nullptr; // Null for trivially destructible partials
 	FPartialGetLifetimeReplicatedPropsFunc* GetLifetimeReplicatedProps = nullptr;
@@ -77,14 +81,29 @@ struct FPartialClass
 
 	// This call will link in the partial into the class (sorted by alignment/name)
 	void LinkToClass(UClass& PartialClass);
+
+	// A reload registers unchanged partials again for classes that are already constructed with them. Takes over the layout of the
+	// partial linked to the class under the same name and returns true, or returns false if there's none
+	bool RelinkUnchanged(const UClass& PartialClass);
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-// Run the constructors for partial classes associated with this object/class.
+// The partials of an object are constructed before the constructors of its class, like members of the class would be. The other lifecycle
+// steps run as if the partials were a subclass of its class: right after the owner on the way up (PostInitProperties, PostLoad) and right
+// before it on the way down (BeginDestroy, destruction). Partials of base classes are constructed first and torn down last.
+// Callers check Class.HasPartials() first so that classes without partials don't pay for the call, the functions don't check it again.
+
+// Runs the constructors of the partials from the UObject constructor, before the constructors of the classes derived from UObject.
+// The owner is only constructed as far as UObject, so anything that reads the owner's own state belongs in the partial's PostInitProperties.
+// Partials must not create default subobjects (fatal outside shipping), the owner's constructors create them and can write to their partials
 // Does not do anything with properties added by the partials as those are in the list owned by the extended class
-// Callers check Class.HasPartials() first so that classes without partials don't pay for the call
-void ConstructPartials(const UClass& Class, UObject* Obj);
+void ConstructPartials(const UClass& Class, UObject* Obj, const FObjectInitializer& ObjectInitializer);
+// Calls PostInitProperties of the partials after the owner's PostInitProperties
+void PostInitPropertiesPartials(const UClass& Class, UObject* Obj);
+// Calls PostLoad of the partials after the owner's PostLoad
+void PostLoadPartials(const UClass& Class, UObject* Obj);
+// Calls BeginDestroy of the partials before the owner's BeginDestroy
 void BeginDestroyPartials(const UClass& Class, UObject* Obj);
 // UNIMPLEMENTED: IsReadyForFinishDestroy/FinishDestroy
 void DestructPartials(const UClass& Class, UObject* Obj);

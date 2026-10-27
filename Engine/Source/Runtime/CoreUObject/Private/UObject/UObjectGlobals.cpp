@@ -3983,6 +3983,22 @@ UObject::UObject()
 	UE_CLOGF(ObjectInitializer.Obj != nullptr && ObjectInitializer.Obj != this, LogUObjectGlobals, Fatal, "UObject() constructor called but it's not the object that's currently being constructed with NewObject. Maybe you are trying to construct it on the stack, which is not supported.");
 	const_cast<FObjectInitializer&>(ObjectInitializer).Obj = this;
 	const_cast<FObjectInitializer&>(ObjectInitializer).FinalizeSubobjectClassInitialization();
+
+	// Partials are constructed here, before the constructors of the classes derived from UObject, like members of the owner would be.
+	// The owner's constructors can write to their partials, and what the partials' constructors write is treated like what the owner's
+	// constructor writes. Partials must not create default subobjects: a subobject initializes right away, and its PostInitProperties
+	// can reach into the owner (components register with their actor), whose members aren't constructed yet. The owner's constructor
+	// creates them instead and can store them in the partial
+	if (GetClass()->HasPartials())
+	{
+#if !UE_BUILD_SHIPPING
+		const int32 NumSubobjects = ObjectInitializer.ConstructedSubobjects.Num();
+#endif
+		UE::CoreUObject::Private::ConstructPartials(*GetClass(), this, ObjectInitializer);
+#if !UE_BUILD_SHIPPING
+		UE_CLOGF(ObjectInitializer.ConstructedSubobjects.Num() != NumSubobjects, LogUObjectGlobals, Fatal, "A partial of %ls created the default subobject %ls in its constructor. Create it in the owner's constructor and store it in the partial instead.", *GetClass()->GetName(), *ObjectInitializer.ConstructedSubobjects.Last().ToString());
+#endif
+	}
 }
 
 // Construct the UObject in the open with AutoRTFM sanitizer disabled as UObjects can be 
@@ -3998,6 +4014,18 @@ UObject::UObject(const FObjectInitializer& ObjectInitializer)
 	UE_CLOGF(ObjectInitializer.Obj != nullptr && ObjectInitializer.Obj != this, LogUObjectGlobals, Fatal, "UObject(const FObjectInitializer&) constructor called but it's not the object that's currently being constructed with NewObject. Maybe you are trying to construct it on the stack, which is not supported.");
 	const_cast<FObjectInitializer&>(ObjectInitializer).Obj = this;
 	const_cast<FObjectInitializer&>(ObjectInitializer).FinalizeSubobjectClassInitialization();
+
+	// Same as UObject()
+	if (GetClass()->HasPartials())
+	{
+#if !UE_BUILD_SHIPPING
+		const int32 NumSubobjects = ObjectInitializer.ConstructedSubobjects.Num();
+#endif
+		UE::CoreUObject::Private::ConstructPartials(*GetClass(), this, ObjectInitializer);
+#if !UE_BUILD_SHIPPING
+		UE_CLOGF(ObjectInitializer.ConstructedSubobjects.Num() != NumSubobjects, LogUObjectGlobals, Fatal, "A partial of %ls created the default subobject %ls in its constructor. Create it in the owner's constructor and store it in the partial instead.", *GetClass()->GetName(), *ObjectInitializer.ConstructedSubobjects.Last().ToString());
+#endif
+	}
 }
 
 
@@ -4325,11 +4353,6 @@ void FObjectInitializer::PostConstructInit()
 	}
 #endif
 
-	if (Class->HasPartials())
-	{
-		UE::CoreUObject::Private::ConstructPartials(*Class, Obj);
-	}
-
 	if (bShouldInitializePropsFromArchetype)
 	{
 		UClass* BaseClass = (bIsCDO && !GIsDuplicatingClassForReinstancing) ? SuperClass : Class;
@@ -4418,6 +4441,12 @@ void FObjectInitializer::PostConstructInit()
 	{
 		SCOPE_CYCLE_COUNTER(STAT_PostInitProperties);
 		Obj->PostInitProperties();
+
+		const UClass* ObjClass = Obj->GetClass();
+		if (ObjClass->HasPartials())
+		{
+			UE::CoreUObject::Private::PostInitPropertiesPartials(*ObjClass, Obj);
+		}
 	}
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)

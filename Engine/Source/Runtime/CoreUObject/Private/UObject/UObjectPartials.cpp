@@ -2,6 +2,7 @@
 
 #include "UObject/UObjectPartials.h"
 #include "Algo/Sort.h"
+#include "AutoRTFM.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/Class.h"
 #include "UObject/UnrealType.h"
@@ -247,6 +248,31 @@ namespace UE::CoreUObject::Private
 		}
 	}
 
+	bool FPartialClass::RelinkUnchanged(const UClass& PartialClass)
+	{
+		if (!PartialClass.HasAnyClassFlags(CLASS_Constructed))
+		{
+			return false;
+		}
+
+		// The class keeps the partial it was constructed with, the registration only needs the offset for GetPartial<>()
+		for (const FPartialClass* It = PartialClass.Partials; It; It = It->NextPartial)
+		{
+			if (FCString::Strcmp(Name, It->Name) == 0)
+			{
+				PartialOffset = It->PartialOffset;
+				OverriddenPartial = It->OverriddenPartial;
+				bIsOverridden = It->bIsOverridden;
+				if (PartialOffsetPtr)
+				{
+					*PartialOffsetPtr = It->PartialOffset;
+				}
+				return true;
+			}
+		}
+		return false;
+	}
+
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	void AddPartialInterfaces(UClass& Class)
@@ -291,95 +317,114 @@ namespace UE::CoreUObject::Private
 
 	// The walks below stop at the first base class without partials. Classes derived at runtime from a partial class
 	// (e.g. Blueprint generated classes) have no partials of their own but inherit the partial memory, so they are walked through.
-	static void ConstructPartials(const UClass& ObjectClass, const UClass& Class, UObject* Obj)
+	// Class must have partials, the public functions leave that check to their callers.
+
+	// Calls Func(Partial, PartialMemory) for the partials of Class and its base classes, base classes first.
+	// Overriding partials are called in place of the partial they override.
+	template<typename FuncType>
+	static void ForEachPartialBaseFirst(const UClass& ObjectClass, const UClass& Class, UObject* Obj, const FuncType& Func)
 	{
-		if (Class.HasPartials())
+		const UClass& SuperClass = *Class.GetSuperClass();
+		if (SuperClass.HasPartials())
 		{
-			ConstructPartials(ObjectClass, *Class.GetSuperClass(), Obj);
-			for (const FPartialClass* It = Class.Partials; It; It = It->NextPartial)
+			ForEachPartialBaseFirst(ObjectClass, SuperClass, Obj, Func);
+		}
+		for (const FPartialClass* It = Class.Partials; It; It = It->NextPartial)
+		{
+			if (!It->bOverridesBasePartial)
 			{
-				// Overriding partials are constructed in place of the partial they override
-				if (!It->bOverridesBasePartial)
-				{
-					check(It->PartialOffset != MAX_int32);
-					FindMostDerivedOverride(ObjectClass, Class, *It).Constructor((uint8*)Obj + It->PartialOffset); // Call partial constructor to initialize C++ objects
-				}
+				Func(FindMostDerivedOverride(ObjectClass, Class, *It), (uint8*)Obj + It->PartialOffset);
 			}
 		}
 	}
 
-	void ConstructPartials(const UClass& Class, UObject* Obj)
+	// Calls Func(Partial, PartialMemory) for the partials of ObjectClass and its base classes, base classes last.
+	template<typename FuncType>
+	static void ForEachPartialDerivedFirst(const UClass& ObjectClass, UObject* Obj, const FuncType& Func)
 	{
-		ConstructPartials(Class, Class, Obj);
-	}
-
-	static void BeginDestroyPartials(const UClass& ObjectClass, const UClass& Class, UObject* Obj)
-	{
-		if (Class.HasPartials())
+		const UClass* Class = &ObjectClass;
+		do
 		{
-			for (const FPartialClass* It = Class.Partials; It; It = It->NextPartial)
+			for (const FPartialClass* It = Class->Partials; It; It = It->NextPartial)
 			{
 				if (!It->bOverridesBasePartial)
 				{
-					if (FPartialBeginDestroyFunc* BeginDestroy = FindMostDerivedOverride(ObjectClass, Class, *It).BeginDestroy)
-					{
-						BeginDestroy((uint8*)Obj + It->PartialOffset);
-					}
+					Func(FindMostDerivedOverride(ObjectClass, *Class, *It), (uint8*)Obj + It->PartialOffset);
 				}
 			}
-			BeginDestroyPartials(ObjectClass, *Class.GetSuperClass(), Obj);
+			Class = Class->GetSuperClass();
 		}
+		while (Class->HasPartials());
+	}
+
+	void ConstructPartials(const UClass& Class, UObject* Obj, const FObjectInitializer& ObjectInitializer)
+	{
+		// The UObject constructors run open, but the partials are constructed closed like the owner's constructors, so an aborted
+		// transaction rolls them back. Destruction skips the partials of aborted objects. The open caller has nothing to undo and
+		// continues the abort when it returns, so the status can be ignored
+		(void)AutoRTFM::CloseIfTransactional([&Class, Obj, &ObjectInitializer]
+		{
+			ForEachPartialBaseFirst(Class, Class, Obj, [&ObjectInitializer](const FPartialClass& Partial, uint8* Memory)
+			{
+				check(Partial.PartialOffset != MAX_int32);
+				Partial.Constructor(Memory, ObjectInitializer);
+			});
+		});
+	}
+
+	void PostInitPropertiesPartials(const UClass& Class, UObject* Obj)
+	{
+		ForEachPartialBaseFirst(Class, Class, Obj, [](const FPartialClass& Partial, uint8* Memory)
+		{
+			if (Partial.PostInitProperties)
+			{
+				Partial.PostInitProperties(Memory);
+			}
+		});
+	}
+
+	void PostLoadPartials(const UClass& Class, UObject* Obj)
+	{
+		ForEachPartialBaseFirst(Class, Class, Obj, [](const FPartialClass& Partial, uint8* Memory)
+		{
+			if (Partial.PostLoad)
+			{
+				Partial.PostLoad(Memory);
+			}
+		});
 	}
 
 	void BeginDestroyPartials(const UClass& Class, UObject* Obj)
 	{
-		BeginDestroyPartials(Class, Class, Obj);
-	}
-
-	static void DestructPartials(const UClass& ObjectClass, const UClass& Class, UObject* Obj)
-	{
-		if (Class.HasPartials())
+		ForEachPartialDerivedFirst(Class, Obj, [](const FPartialClass& Partial, uint8* Memory)
 		{
-			for (const FPartialClass* It = Class.Partials; It; It = It->NextPartial)
+			if (Partial.BeginDestroy)
 			{
-				if (!It->bOverridesBasePartial)
-				{
-					if (FPartialDestructorFunc* Destructor = FindMostDerivedOverride(ObjectClass, Class, *It).Destructor)
-					{
-						Destructor((uint8*)Obj + It->PartialOffset);
-					}
-				}
+				Partial.BeginDestroy(Memory);
 			}
-			DestructPartials(ObjectClass, *Class.GetSuperClass(), Obj);
-		}
+		});
 	}
 
 	void DestructPartials(const UClass& Class, UObject* Obj)
 	{
-		DestructPartials(Class, Class, Obj);
-	}
-
-	static void CallPartialsGetLifetimeReplicatedProps(const UClass& ObjectClass, const UClass& Class, UObject* Obj, TArray<FLifetimeProperty>& OutLifetimeProps)
-	{
-		if (Class.HasPartials())
+		ForEachPartialDerivedFirst(Class, Obj, [](const FPartialClass& Partial, uint8* Memory)
 		{
-			CallPartialsGetLifetimeReplicatedProps(ObjectClass, *Class.GetSuperClass(), Obj, OutLifetimeProps);
-			for (const FPartialClass* It = Class.Partials; It; It = It->NextPartial)
+			if (Partial.Destructor)
 			{
-				if (!It->bOverridesBasePartial)
-				{
-					if (FPartialGetLifetimeReplicatedPropsFunc* GetLifetimeReplicatedProps = FindMostDerivedOverride(ObjectClass, Class, *It).GetLifetimeReplicatedProps)
-					{
-						GetLifetimeReplicatedProps((uint8*)Obj + It->PartialOffset, OutLifetimeProps);
-					}
-				}
+				Partial.Destructor(Memory);
 			}
-		}
+		});
 	}
 
 	void CallPartialsGetLifetimeReplicatedProps(const UClass& Class, UObject* Obj, TArray<FLifetimeProperty>& OutLifetimeProps)
 	{
-		CallPartialsGetLifetimeReplicatedProps(Class, Class, Obj, OutLifetimeProps);
+		ForEachPartialBaseFirst(Class, Class, Obj, [&OutLifetimeProps](const FPartialClass& Partial, uint8* Memory)
+		{
+			if (Partial.GetLifetimeReplicatedProps)
+			{
+				Partial.GetLifetimeReplicatedProps(Memory, OutLifetimeProps);
+			}
+		});
 	}
 
 } // UE::CoreUObject::Private
