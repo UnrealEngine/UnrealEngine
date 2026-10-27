@@ -161,21 +161,40 @@ half4 UnpackSkinningCacheHighPrecisionTangent(uint2 Packed)
 	return half4(max(float4(Signed) * (1.0f / 32767.0f), -1.0f));
 }
 
-void LoadSkinningCacheTangents(ByteAddressBuffer PoseBuffer, uint TangentAddress, bool bHasHighPrecisionTangents, out half3 TangentX, out half4 TangentZ)
+// Words holds 4 uints for high precision tangents and 2 otherwise.
+void UnpackSkinningCacheTangents(uint4 Words, bool bHasHighPrecisionTangents, out half3 TangentX, out half4 TangentZ)
 {
-	BRANCH
 	if (bHasHighPrecisionTangents)
 	{
-		const uint4 Words = PoseBuffer.Load4(TangentAddress);
 		TangentX = UnpackSkinningCacheHighPrecisionTangent(Words.xy).xyz;
 		TangentZ = UnpackSkinningCacheHighPrecisionTangent(Words.zw);
 	}
 	else
 	{
-		const uint2 Words = PoseBuffer.Load2(TangentAddress);
 		TangentX = UnpackSkinningCacheTangent(Words.x).xyz;
 		TangentZ = UnpackSkinningCacheTangent(Words.y);
 	}
+}
+
+// A macro so it accepts any buffer type with Load2/Load4, including platform-specific hit group system buffers.
+#define LOAD_SKINNING_CACHE_TANGENTS(PoseBuffer, TangentAddress, bHasHighPrecisionTangents, TangentX, TangentZ) \
+	{ \
+		uint4 TangentWords = 0; \
+		BRANCH \
+		if (bHasHighPrecisionTangents) \
+		{ \
+			TangentWords = PoseBuffer.Load4(TangentAddress); \
+		} \
+		else \
+		{ \
+			TangentWords.xy = PoseBuffer.Load2(TangentAddress); \
+		} \
+		UnpackSkinningCacheTangents(TangentWords, bHasHighPrecisionTangents, TangentX, TangentZ); \
+	}
+
+void LoadSkinningCacheTangents(ByteAddressBuffer PoseBuffer, uint TangentAddress, bool bHasHighPrecisionTangents, out half3 TangentX, out half4 TangentZ)
+{
+	LOAD_SKINNING_CACHE_TANGENTS(PoseBuffer, TangentAddress, bHasHighPrecisionTangents, TangentX, TangentZ);
 }
 
 bool UsesSkinningCache(uint VertexFactoryFlags)

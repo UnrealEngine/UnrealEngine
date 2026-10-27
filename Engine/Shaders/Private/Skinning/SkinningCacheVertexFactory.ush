@@ -142,6 +142,6 @@ void GetSkinningCacheHitGroupTangents(uint VertexFactoryFlags, uint VertexId, ou
 {
 	const bool bHasHighPrecisionTangents = HasSkinningCacheHighPrecisionTangents(VertexFactoryFlags);
 	const uint TangentAddress = GetSkinningCacheTangentAddress(0u, UnpackSkinningCacheNumPoseBytes(VertexFactoryFlags), bHasHighPrecisionTangents, VertexId);
-	LoadSkinningCacheTangents(HitGroupSystemVertexBuffer, TangentAddress, bHasHighPrecisionTangents, TangentX, TangentZ);
+	LOAD_SKINNING_CACHE_TANGENTS(HitGroupSystemVertexBuffer, TangentAddress, bHasHighPrecisionTangents, TangentX, TangentZ);
 }
 #endif
