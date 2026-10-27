@@ -1791,6 +1791,18 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			resourcesBuildPhase.AddResource(new FileReference(assetsPath));
 			storyboardPath = _unrealData.FindFile(storyboardPaths, Platform, false);
 
+			// Only use the engine icon with the engine catalog, preserving project app icons.
+			// AppIcon must match ASSETCATALOG_COMPILER_APPICON_NAME.
+			string iconComposerSubPath = $"{assetsSubPath.Substring(0, assetsSubPath.LastIndexOf('/'))}/AppIcon.icon";
+			string iconComposerAltSubPath = $"{assetsAltSubPath.Substring(0, assetsAltSubPath.LastIndexOf('/'))}/AppIcon.icon";
+			string iconComposerPath = _unrealData.ProjectOrEnginePath(iconComposerSubPath, false, iconComposerAltSubPath);
+			bool isEngineIcon = iconComposerPath == Path.Combine(Unreal.EngineDirectory.FullName, iconComposerSubPath);
+			bool isEngineCatalog = assetsPath == Path.Combine(Unreal.EngineDirectory.FullName, assetsSubPath);
+			if (Directory.Exists(iconComposerPath) && (!isEngineIcon || isEngineCatalog))
+			{
+				resourcesBuildPhase.AddResource(new FileReference(iconComposerPath));
+			}
+
 			if (storyboardPath != null)
 			{
 				resourcesBuildPhase.AddResource(new FileReference(storyboardPath));

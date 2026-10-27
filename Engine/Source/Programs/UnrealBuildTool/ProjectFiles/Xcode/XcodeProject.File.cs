@@ -114,6 +114,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		static readonly string[] s_resourceExtensions =
 		[
 			".xcassets",
+			".icon",
 			".storyboardc",
 			".storyboard",
 			".xcframework",
@@ -158,6 +159,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			{ ".png", "image.png" },
 			{ ".icns", "image.icns" },
 			{ ".xcassets", "folder.assetcatalog" },
+			{ ".icon", "folder.iconcomposer.icon" },
 			{ ".storyboardc", "wrapper.storyboardc" },
 			{ ".storyboard", "file.storyboard" },
 			{ ".xcframework", "wrapper.xcframework" },
