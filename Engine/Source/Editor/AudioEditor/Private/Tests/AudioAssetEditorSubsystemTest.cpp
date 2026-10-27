@@ -22,6 +22,7 @@
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/SourceLocation.h"
 #include "ObjectTools.h"
 #include "Sound/AudioSettings.h"
 #include "Sound/SoundSubmix.h"
@@ -401,7 +402,17 @@ void FAudioAssetEditorSubsystemSpec::Define()
 			TempFiles.Reset();
 		});
 
-		It(TEXT("keeps settings when reimporting the changed source file"), [this]()
+		// A reimport asks every reimport handler, and Datasmith's loads TechSoft with RTLD_DEEPBIND, which ASan aborts on.
+		const auto ItReimports = [this](const FString& InDescription, TFunction<void()>&& DoWork, UE::FSourceLocation Location = UE::FSourceLocation::Current())
+		{
+#if USING_ADDRESS_SANITISER
+			xIt(InDescription, MoveTemp(DoWork));
+#else
+			It(InDescription, MoveTemp(DoWork), Location);
+#endif
+		};
+
+		ItReimports(TEXT("keeps settings when reimporting the changed source file"), [this]()
 		{
 			const FString File = WriteWaveFile(OriginalFrames);
 			USoundWave* Wave = ImportWave(File);
@@ -416,7 +427,7 @@ void FAudioAssetEditorSubsystemSpec::Define()
 			ExpectReplacementKeepingVolume(*Wave);
 		});
 
-		It(TEXT("switches to a new source file"), [this]()
+		ItReimports(TEXT("switches to a new source file"), [this]()
 		{
 			USoundWave* Wave = ImportWave(WriteWaveFile(OriginalFrames));
 			if (!Wave)
@@ -453,7 +464,7 @@ void FAudioAssetEditorSubsystemSpec::Define()
 			TestEqual(TEXT("Source file"), Wave->AssetImportData->GetFirstFilename(), File);
 		});
 
-		It(TEXT("restores the old source when a file with another extension fails to import"), [this]()
+		ItReimports(TEXT("restores the old source when a file with another extension fails to import"), [this]()
 		{
 			const FString File = WriteWaveFile(OriginalFrames);
 			USoundWave* Wave = ImportWave(File);
