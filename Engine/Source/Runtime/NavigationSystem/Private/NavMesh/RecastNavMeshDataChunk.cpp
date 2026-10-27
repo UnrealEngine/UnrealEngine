@@ -348,17 +348,6 @@ TArray<FNavTileRef> URecastNavMeshDataChunk::AttachTiles(ARecastNavMesh& NavMesh
 				Result.Add(FNavTileRef(TileRef));
 			}
 		}
-
-#if WITH_NAVMESH_SEGMENT_LINKS
-		// Create segment link connections now that all the tiles have been loaded.
-		if (const FPImplRecastNavMesh* const NavMeshImpl = NavMesh.GetRecastNavMeshImpl())
-		{
-			for (int32 Index = 0; Index < Result.Num(); ++Index)
-			{
-				NavMeshImpl->ProcessSegmentLinksForTile(Result[Index]);
-			}
-		}
-#endif // WITH_NAVMESH_SEGMENT_LINKS		
 	}
 
 	UE_LOGF(LogNavigation, Verbose, "Attached %d tiles to NavMesh - %ls", Result.Num(), *NavigationDataName.ToString());

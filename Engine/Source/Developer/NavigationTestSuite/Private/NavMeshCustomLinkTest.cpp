@@ -6,6 +6,8 @@
 #if WITH_AUTOMATION_TESTS && WITH_RECAST && WITH_EDITOR
 
 #include "Components/BoxComponent.h"
+#include "Detour/DetourCommon.h"
+#include "Detour/DetourNavMesh.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/World.h"
 #include "NavLinkCustomComponent.h"
@@ -29,10 +31,40 @@ constexpr double SegmentHalfWidth = 200.;
 constexpr double QueryLeftX = 1300.;
 constexpr double QueryRightX = 1900.;
 
+/** Positions of the wall, of the link and of the path queries. */
+struct FLinkLayout
+{
+	double WallX = UE::Navigation::NavMeshCustomLinkTest::WallX;
+	double LinkLeftX = UE::Navigation::NavMeshCustomLinkTest::LinkLeftX;
+	double LinkRightX = UE::Navigation::NavMeshCustomLinkTest::LinkRightX;
+	double LinkY = UE::Navigation::NavMeshCustomLinkTest::LinkY;
+	double SegmentHalfWidth = UE::Navigation::NavMeshCustomLinkTest::SegmentHalfWidth;
+	double QueryLeftX = UE::Navigation::NavMeshCustomLinkTest::QueryLeftX;
+	double QueryRightX = UE::Navigation::NavMeshCustomLinkTest::QueryRightX;
+};
+
+/** Layout centered on the world origin, which is a corner of the navmesh tile grid: the segment link spans the 4 tiles around it.
+ *  No default test obstacle is close to the origin. */
+inline FLinkLayout MakeTileCornerLayout()
+{
+	FLinkLayout Layout;
+	Layout.WallX = 0.;
+	Layout.LinkLeftX = -150.;
+	Layout.LinkRightX = 150.;
+	Layout.LinkY = 0.;
+	Layout.SegmentHalfWidth = 150.;
+	Layout.QueryLeftX = -300.;
+	Layout.QueryRightX = 300.;
+	return Layout;
+}
+
 struct FCustomLinkTestEnvironment : UE::Navigation::NavMeshTestUtils::FNavMeshTestEnvironment
 {
 	UNavLinkCustomComponent* Link = nullptr;
 	bool bUseSegmentLink = false;
+
+	/** Can be changed before Setup. */
+	FLinkLayout Layout;
 
 	bool Setup(FAutomationTestBase& Test, const bool bInUseSegmentLink)
 	{
@@ -56,7 +88,7 @@ struct FCustomLinkTestEnvironment : UE::Navigation::NavMeshTestUtils::FNavMeshTe
 
 		UBoxComponent* Wall = NewObject<UBoxComponent>(WallActor, TEXT("WallBox"));
 		Wall->SetBoxExtent(FVector(WallHalfThickness, FloorHalfExtent.Y + 100., WallHalfHeight));
-		Wall->SetWorldLocation(FVector(WallX, 0., FloorHalfExtent.Z + WallHalfHeight));
+		Wall->SetWorldLocation(FVector(Layout.WallX, 0., FloorHalfExtent.Z + WallHalfHeight));
 		Wall->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
 		Wall->SetMobility(EComponentMobility::Static);
 		WallActor->SetRootComponent(Wall);
@@ -70,28 +102,71 @@ struct FCustomLinkTestEnvironment : UE::Navigation::NavMeshTestUtils::FNavMeshTe
 		}
 
 		Link = NewObject<UNavLinkCustomComponent>(LinkActor, TEXT("CustomLink"));
-		const double LinkZ = FloorHalfExtent.Z + 10.;
 		if (bUseSegmentLink)
 		{
-			Link->SetSegmentLinkData(
-				FVector(LinkLeftX, LinkY - SegmentHalfWidth, LinkZ), FVector(LinkLeftX, LinkY + SegmentHalfWidth, LinkZ),
-				FVector(LinkRightX, LinkY - SegmentHalfWidth, LinkZ), FVector(LinkRightX, LinkY + SegmentHalfWidth, LinkZ),
-				ENavLinkDirection::BothWays);
+			SetSegmentLinkData(ENavLinkDirection::BothWays);
 		}
 		else
 		{
-			Link->SetLinkData(FVector(LinkLeftX, LinkY, LinkZ), FVector(LinkRightX, LinkY, LinkZ), ENavLinkDirection::BothWays);
+			const double LinkZ = FloorHalfExtent.Z + 10.;
+			Link->SetLinkData(FVector(Layout.LinkLeftX, Layout.LinkY, LinkZ), FVector(Layout.LinkRightX, Layout.LinkY, LinkZ), ENavLinkDirection::BothWays);
 		}
 		Link->RegisterComponent();
 
 		return true;
 	}
 
-	FPathFindingResult FindPathAcrossWall(const double Y) const
+	/** Sets the segment link geometry of the layout: the left segment at LinkLeftX goes to the right segment at LinkRightX. */
+	void SetSegmentLinkData(const ENavLinkDirection::Type Direction)
 	{
-		const FVector Start(QueryLeftX, Y, NavMeshOrigin.Z);
-		const FVector End(QueryRightX, Y, NavMeshOrigin.Z);
-		FPathFindingQuery Query(nullptr, *NavMesh, Start, End);
+		const double LinkZ = FloorHalfExtent.Z + 10.;
+		const double MinY = Layout.LinkY - Layout.SegmentHalfWidth;
+		const double MaxY = Layout.LinkY + Layout.SegmentHalfWidth;
+		Link->SetSegmentLinkData(
+			FVector(Layout.LinkLeftX, MinY, LinkZ), FVector(Layout.LinkLeftX, MaxY, LinkZ),
+			FVector(Layout.LinkRightX, MinY, LinkZ), FVector(Layout.LinkRightX, MaxY, LinkZ),
+			Direction);
+	}
+
+	/** Returns the navmesh tiles under the 4 points of the segment link. */
+	TSet<FIntPoint> GetSegmentLinkTiles() const
+	{
+		const FVector LinkPoints[] =
+		{
+			Link->GetStartPoint(),
+			Link->GetStartSegmentEndPoint(),
+			Link->GetEndPoint(),
+			Link->GetEndSegmentEndPoint(),
+		};
+
+		TSet<FIntPoint> LinkTiles;
+		for (const FVector& LinkPoint : LinkPoints)
+		{
+			int32 TileX = 0, TileY = 0;
+			if (NavMesh->GetNavMeshTileXY(LinkPoint, TileX, TileY))
+			{
+				LinkTiles.Add(FIntPoint(TileX, TileY));
+			}
+		}
+		return LinkTiles;
+	}
+
+	/** Changes the direction of the segment link and rebuilds the navmesh. */
+	void SetSegmentLinkDirectionAndRebuild(const ENavLinkDirection::Type Direction)
+	{
+		SetSegmentLinkData(Direction);
+
+		// The tick applies the pending navigation octree update before rebuilding the navmesh.
+		TickNavigationSystem();
+		NavSys->Build();
+	}
+
+	/** Finds a path from the left side of the wall to the right side, or from the right side to the left side when bRightToLeft is set. */
+	FPathFindingResult FindPathAcrossWall(const double Y, const bool bRightToLeft = false) const
+	{
+		const FVector Left(Layout.QueryLeftX, Y, NavMeshOrigin.Z);
+		const FVector Right(Layout.QueryRightX, Y, NavMeshOrigin.Z);
+		FPathFindingQuery Query(nullptr, *NavMesh, bRightToLeft ? Right : Left, bRightToLeft ? Left : Right);
 		return NavSys->FindPathSync(Query);
 	}
 
@@ -107,6 +182,128 @@ struct FCustomLinkTestEnvironment : UE::Navigation::NavMeshTestUtils::FNavMeshTe
 				return PathPoint.CustomNavLinkId == Link->GetId();
 			});
 	}
+
+#if WITH_NAVMESH_SEGMENT_LINKS
+	/** Connected part of the segment link, defined by its range on the left segment, relative to the segment length. */
+	struct FSegmentLinkPart
+	{
+		int32 TileIndex = INDEX_NONE;
+		double StartT = 0.;
+		double EndT = 0.;
+	};
+
+	/** Gathers the connected parts of the segment link from all the navmesh tiles. */
+	TArray<FSegmentLinkPart> GatherSegmentLinkParts() const
+	{
+		TArray<FSegmentLinkPart> Parts;
+		const dtNavMesh* DetourMesh = NavMesh->GetRecastMesh();
+		if (!DetourMesh)
+		{
+			return Parts;
+		}
+
+		for (int32 TileIndex = 0; TileIndex < DetourMesh->getMaxTiles(); ++TileIndex)
+		{
+			const dtMeshTile* Tile = DetourMesh->getTile(TileIndex);
+			if (!Tile || !Tile->header)
+			{
+				continue;
+			}
+
+			for (int32 SegIndex = 0; SegIndex < Tile->header->offMeshSegConCount; ++SegIndex)
+			{
+				const dtOffMeshSegmentConnection& Con = Tile->offMeshSeg[SegIndex];
+				if (Con.userId != Link->GetId().GetId())
+				{
+					continue;
+				}
+
+				dtReal SegmentDir[3];
+				dtVsub(SegmentDir, Con.endA, Con.startA);
+				const dtReal SegmentLengthSq = dtVdot(SegmentDir, SegmentDir);
+
+				for (int32 PartIndex = 0; PartIndex < DT_MAX_OFFMESH_SEGMENT_PARTS; ++PartIndex)
+				{
+					const dtPoly& Poly = Tile->polys[Tile->header->offMeshSegPolyBase + SegIndex * DT_MAX_OFFMESH_SEGMENT_PARTS + PartIndex];
+					if (Poly.vertCount == 0 || Poly.firstLink == DT_NULL_LINK)
+					{
+						continue;
+					}
+
+					// The first two vertices of a part are its start and end on the left segment.
+					dtReal PartPoints[2][3];
+					double PartT[2];
+					for (int32 PointIndex = 0; PointIndex < 2; ++PointIndex)
+					{
+						Tile->verts[Poly.verts[PointIndex]].toWorld(Tile->header->bmin, PartPoints[PointIndex]);
+						dtReal ToPoint[3];
+						dtVsub(ToPoint, PartPoints[PointIndex], Con.startA);
+						PartT[PointIndex] = SegmentLengthSq > 0. ? dtVdot(ToPoint, SegmentDir) / SegmentLengthSq : 0.;
+					}
+
+					Parts.Add({ TileIndex, FMath::Min(PartT[0], PartT[1]), FMath::Max(PartT[0], PartT[1]) });
+				}
+			}
+		}
+
+		return Parts;
+	}
+
+	/** Tests that the segment link has connected parts and that no part is duplicated or overlaps another one. */
+	void TestSegmentLinkParts(FAutomationTestBase& Test, const TArray<FSegmentLinkPart>& Parts) const
+	{
+		Test.TestTrue(TEXT("Segment link should have connected parts"), Parts.Num() > 0);
+
+		TArray<FSegmentLinkPart> SortedParts = Parts;
+		SortedParts.Sort([](const FSegmentLinkPart& A, const FSegmentLinkPart& B) { return A.StartT < B.StartT; });
+		for (int32 Index = 1; Index < SortedParts.Num(); ++Index)
+		{
+			const FSegmentLinkPart& Previous = SortedParts[Index - 1];
+			const FSegmentLinkPart& Current = SortedParts[Index];
+			Test.TestTrue(*FString::Printf(TEXT("Segment link part [%.3f, %.3f] (tile %d) should not overlap part [%.3f, %.3f] (tile %d)"),
+				Current.StartT, Current.EndT, Current.TileIndex, Previous.StartT, Previous.EndT, Previous.TileIndex),
+				Current.StartT >= Previous.EndT - UE_KINDA_SMALL_NUMBER);
+		}
+	}
+
+	/** Moves the segment link so that its segments are centered on the navmesh tile border at Y = -TileSize, then rebuilds the navmesh.
+	 *  The segments are shorter than a tile so that the segment link spans 2 tiles. */
+	bool MoveSegmentLinkAcrossTileBorder(FAutomationTestBase& Test, double& OutMinY, double& OutMaxY)
+	{
+		const double TileSize = NavMesh->GetTileSizeUU();
+
+		// The segments must stay on the test floor and away from the test obstacles (Y < 0 around the wall).
+		const double MaxTileSize = (FloorHalfExtent.Y - 100.) / 1.45;
+		if (!Test.TestTrue(*FString::Printf(TEXT("Navmesh tile size (%.0f) should be at most %.0f for the segment link to cross a tile border on the test floor"), TileSize, MaxTileSize),
+			TileSize <= MaxTileSize))
+		{
+			return false;
+		}
+
+		const double LinkZ = FloorHalfExtent.Z + 10.;
+		const double BorderY = -TileSize;
+		OutMinY = BorderY - TileSize * 0.45;
+		OutMaxY = BorderY + TileSize * 0.45;
+
+		int32 MinTileX = 0, MinTileY = 0, MaxTileX = 0, MaxTileY = 0;
+		NavMesh->GetNavMeshTileXY(FVector(Layout.LinkLeftX, OutMinY, LinkZ), MinTileX, MinTileY);
+		NavMesh->GetNavMeshTileXY(FVector(Layout.LinkLeftX, OutMaxY, LinkZ), MaxTileX, MaxTileY);
+		if (!Test.TestNotEqual(TEXT("Segment link should cross a navmesh tile border"), MinTileY, MaxTileY))
+		{
+			return false;
+		}
+
+		Link->SetSegmentLinkData(
+			FVector(Layout.LinkLeftX, OutMinY, LinkZ), FVector(Layout.LinkLeftX, OutMaxY, LinkZ),
+			FVector(Layout.LinkRightX, OutMinY, LinkZ), FVector(Layout.LinkRightX, OutMaxY, LinkZ),
+			ENavLinkDirection::BothWays);
+
+		// The tick applies the pending navigation octree update before rebuilding the navmesh.
+		TickNavigationSystem();
+		NavSys->Build();
+		return true;
+	}
+#endif // WITH_NAVMESH_SEGMENT_LINKS
 };
 
 } // namespace UE::Navigation::NavMeshCustomLinkTest
@@ -291,6 +488,270 @@ bool FNavMeshCustomLink_SegmentBounds::RunTest(const FString& Parameters)
 	for (const FVector& SegmentPoint : SegmentPoints)
 	{
 		TestTrue(*FString::Printf(TEXT("Custom link bounds should contain %s"), *SegmentPoint.ToString()), LinkBounds.IsInsideOrOn(SegmentPoint));
+	}
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshCustomLink_SegmentOneWay,
+	"System.Navigation.NavMesh.CustomLink.Segment.OneWay",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavMeshCustomLink_SegmentOneWay::RunTest(const FString& Parameters)
+{
+	using namespace UE::Navigation::NavMeshCustomLinkTest;
+
+	FCustomLinkTestEnvironment Environment;
+	if (!Environment.Setup(*this, /*bUseSegmentLink*/ true))
+	{
+		return false;
+	}
+
+	struct FDirectionCase
+	{
+		ENavLinkDirection::Type Direction;
+		const TCHAR* Name;
+		bool bLeftToRightAllowed;
+	};
+	const FDirectionCase DirectionCases[] =
+	{
+		{ ENavLinkDirection::LeftToRight, TEXT("LeftToRight"), true },
+		{ ENavLinkDirection::RightToLeft, TEXT("RightToLeft"), false },
+	};
+
+	for (const FDirectionCase& DirectionCase : DirectionCases)
+	{
+		Environment.SetSegmentLinkDirectionAndRebuild(DirectionCase.Direction);
+
+		const FPathFindingResult LeftToRightResult = Environment.FindPathAcrossWall(LinkY, /*bRightToLeft*/ false);
+		const FPathFindingResult RightToLeftResult = Environment.FindPathAcrossWall(LinkY, /*bRightToLeft*/ true);
+		const FPathFindingResult& AllowedResult = DirectionCase.bLeftToRightAllowed ? LeftToRightResult : RightToLeftResult;
+		const FPathFindingResult& ForbiddenResult = DirectionCase.bLeftToRightAllowed ? RightToLeftResult : LeftToRightResult;
+
+		TestTrue(*FString::Printf(TEXT("%s segment link: path in the link direction should be complete"), DirectionCase.Name),
+			Environment.IsCompletePath(AllowedResult));
+		if (AllowedResult.Path.IsValid())
+		{
+			TestTrue(*FString::Printf(TEXT("%s segment link: path in the link direction should contain the custom link id"), DirectionCase.Name),
+				AllowedResult.Path->ContainsCustomLink(Environment.Link->GetId()));
+		}
+
+		TestFalse(*FString::Printf(TEXT("%s segment link: path against the link direction should not be complete"), DirectionCase.Name),
+			Environment.IsCompletePath(ForbiddenResult));
+	}
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshCustomLink_SegmentConnectedOnTileAdd,
+	"System.Navigation.NavMesh.CustomLink.Segment.ConnectedOnTileAdd",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavMeshCustomLink_SegmentConnectedOnTileAdd::RunTest(const FString& Parameters)
+{
+	using namespace UE::Navigation::NavMeshCustomLinkTest;
+
+	FCustomLinkTestEnvironment Environment;
+	if (!Environment.Setup(*this, /*bUseSegmentLink*/ true))
+	{
+		return false;
+	}
+
+	const int32 NumPartsBefore = Environment.GatherSegmentLinkParts().Num();
+
+	// Remove the tiles under the segment link and add them back directly in Detour, without the navmesh generator.
+	dtNavMesh* DetourMesh = Environment.NavMesh->GetRecastMesh();
+	if (!TestNotNull(TEXT("Detour navmesh should exist"), DetourMesh))
+	{
+		return false;
+	}
+
+	for (const FIntPoint& LinkTile : Environment.GetSegmentLinkTiles())
+	{
+		const dtMeshTile* Tile = DetourMesh->getTileAt(LinkTile.X, LinkTile.Y, 0);
+		if (!TestNotNull(*FString::Printf(TEXT("Navmesh tile (%d, %d) should exist"), LinkTile.X, LinkTile.Y), Tile))
+		{
+			return false;
+		}
+
+		const dtTileRef TileRef = DetourMesh->getTileRef(Tile);
+		const int TileFlags = Tile->flags;
+		unsigned char* TileData = nullptr;
+		int TileDataSize = 0;
+		TestTrue(*FString::Printf(TEXT("Navmesh tile (%d, %d) should be removed"), LinkTile.X, LinkTile.Y),
+			dtStatusSucceed(DetourMesh->removeTile(TileRef, &TileData, &TileDataSize)));
+		TestTrue(*FString::Printf(TEXT("Navmesh tile (%d, %d) should be added back"), LinkTile.X, LinkTile.Y),
+			dtStatusSucceed(DetourMesh->addTile(TileData, TileDataSize, TileFlags, TileRef, nullptr)));
+	}
+
+	const TArray<FCustomLinkTestEnvironment::FSegmentLinkPart> Parts = Environment.GatherSegmentLinkParts();
+	Environment.TestSegmentLinkParts(*this, Parts);
+	TestEqual(TEXT("Segment link should have the same number of parts after adding the tiles back"), Parts.Num(), NumPartsBefore);
+
+	const FPathFindingResult Result = Environment.FindPathAcrossWall(LinkY);
+	TestTrue(TEXT("Path across the wall should be complete after adding the tiles back"), Environment.IsCompletePath(Result));
+	if (Result.Path.IsValid())
+	{
+		TestTrue(TEXT("Path should contain the custom link id"), Result.Path->ContainsCustomLink(Environment.Link->GetId()));
+	}
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshCustomLink_SegmentInsideTile,
+	"System.Navigation.NavMesh.CustomLink.Segment.InsideTile",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavMeshCustomLink_SegmentInsideTile::RunTest(const FString& Parameters)
+{
+	using namespace UE::Navigation::NavMeshCustomLinkTest;
+
+	FCustomLinkTestEnvironment Environment;
+	if (!Environment.Setup(*this, /*bUseSegmentLink*/ true))
+	{
+		return false;
+	}
+
+	// The default layout is expected to fit in a single tile, the other segment link tests rely on it to cover this case.
+	if (!TestEqual(TEXT("Segment link of the default layout should be inside a single navmesh tile"), Environment.GetSegmentLinkTiles().Num(), 1))
+	{
+		return false;
+	}
+
+	Environment.TestSegmentLinkParts(*this, Environment.GatherSegmentLinkParts());
+
+	const FPathFindingResult Result = Environment.FindPathAcrossWall(LinkY);
+	TestTrue(TEXT("Path across the wall should be complete"), Environment.IsCompletePath(Result));
+	if (Result.Path.IsValid())
+	{
+		TestTrue(TEXT("Path should contain the custom link id"), Result.Path->ContainsCustomLink(Environment.Link->GetId()));
+	}
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshCustomLink_SegmentSpansTileCorner,
+	"System.Navigation.NavMesh.CustomLink.Segment.SpansTileCorner",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavMeshCustomLink_SegmentSpansTileCorner::RunTest(const FString& Parameters)
+{
+	using namespace UE::Navigation::NavMeshCustomLinkTest;
+
+	FCustomLinkTestEnvironment Environment;
+	Environment.Layout = MakeTileCornerLayout();
+	if (!Environment.Setup(*this, /*bUseSegmentLink*/ true))
+	{
+		return false;
+	}
+
+	// Each segment crosses the tile border along X and the segments are on both sides of the border along Y.
+	if (!TestEqual(TEXT("Segment link centered on the origin should span the 4 navmesh tiles of a 2x2 block"), Environment.GetSegmentLinkTiles().Num(), 4))
+	{
+		return false;
+	}
+
+	// Each part must be created by a single tile, even if the 4 tiles store the segment link.
+	Environment.TestSegmentLinkParts(*this, Environment.GatherSegmentLinkParts());
+
+	// Paths crossing near both ends of the segments cross the link in each tile.
+	const FLinkLayout& Layout = Environment.Layout;
+	const double QueryYs[] = { Layout.LinkY - Layout.SegmentHalfWidth + 50., Layout.LinkY + Layout.SegmentHalfWidth - 50. };
+	for (const double QueryY : QueryYs)
+	{
+		const FPathFindingResult Result = Environment.FindPathAcrossWall(QueryY);
+		TestTrue(*FString::Printf(TEXT("Path across the wall at Y=%.0f should be complete"), QueryY), Environment.IsCompletePath(Result));
+		if (Result.Path.IsValid())
+		{
+			TestTrue(*FString::Printf(TEXT("Path across the wall at Y=%.0f should contain the custom link id"), QueryY),
+				Result.Path->ContainsCustomLink(Environment.Link->GetId()));
+		}
+	}
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshCustomLink_SegmentSpansTiles,
+	"System.Navigation.NavMesh.CustomLink.Segment.SpansTiles",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavMeshCustomLink_SegmentSpansTiles::RunTest(const FString& Parameters)
+{
+	using namespace UE::Navigation::NavMeshCustomLinkTest;
+
+	FCustomLinkTestEnvironment Environment;
+	if (!Environment.Setup(*this, /*bUseSegmentLink*/ true))
+	{
+		return false;
+	}
+
+	double MinY = 0., MaxY = 0.;
+	if (!Environment.MoveSegmentLinkAcrossTileBorder(*this, MinY, MaxY))
+	{
+		return false;
+	}
+
+	// Each part must be created by a single tile, even if both tiles store the segment link.
+	Environment.TestSegmentLinkParts(*this, Environment.GatherSegmentLinkParts());
+
+	// Paths crossing near both ends of the segments cross the link in each tile.
+	const double QueryYs[] = { MinY + 50., MaxY - 50. };
+	for (const double QueryY : QueryYs)
+	{
+		const FPathFindingResult Result = Environment.FindPathAcrossWall(QueryY);
+		TestTrue(*FString::Printf(TEXT("Path across the wall at Y=%.0f should be complete"), QueryY), Environment.IsCompletePath(Result));
+		if (Result.Path.IsValid())
+		{
+			TestTrue(*FString::Printf(TEXT("Path across the wall at Y=%.0f should contain the custom link id"), QueryY),
+				Result.Path->ContainsCustomLink(Environment.Link->GetId()));
+		}
+	}
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshCustomLink_SegmentNeighborTileRebuilt,
+	"System.Navigation.NavMesh.CustomLink.Segment.NeighborTileRebuilt",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavMeshCustomLink_SegmentNeighborTileRebuilt::RunTest(const FString& Parameters)
+{
+	using namespace UE::Navigation::NavMeshCustomLinkTest;
+
+	FCustomLinkTestEnvironment Environment;
+	if (!Environment.Setup(*this, /*bUseSegmentLink*/ true))
+	{
+		return false;
+	}
+
+	double MinY = 0., MaxY = 0.;
+	if (!Environment.MoveSegmentLinkAcrossTileBorder(*this, MinY, MaxY))
+	{
+		return false;
+	}
+
+	const int32 NumPartsBefore = Environment.GatherSegmentLinkParts().Num();
+
+	// Rebuild only the tile under one end of the segments, the other tile keeps its parts and must reconnect the ones linked to the rebuilt tile.
+	int32 TileX = 0, TileY = 0;
+	Environment.NavMesh->GetNavMeshTileXY(FVector(LinkRightX, MaxY, Environment.NavMeshOrigin.Z), TileX, TileY);
+	Environment.NavMesh->RebuildTile({ FNavMeshDirtyTileElement{ FIntPoint(TileX, TileY), TNumericLimits<FVector::FReal>::Max(), ENavigationInvokerPriority::Default } });
+	Environment.NavMesh->EnsureBuildCompletion();
+
+	const TArray<FCustomLinkTestEnvironment::FSegmentLinkPart> Parts = Environment.GatherSegmentLinkParts();
+	Environment.TestSegmentLinkParts(*this, Parts);
+	TestEqual(TEXT("Segment link should have the same number of parts after rebuilding a tile"), Parts.Num(), NumPartsBefore);
+
+	const double QueryYs[] = { MinY + 50., MaxY - 50. };
+	for (const double QueryY : QueryYs)
+	{
+		const FPathFindingResult Result = Environment.FindPathAcrossWall(QueryY);
+		TestTrue(*FString::Printf(TEXT("Path across the wall at Y=%.0f should be complete after rebuilding a tile"), QueryY), Environment.IsCompletePath(Result));
+		if (Result.Path.IsValid())
+		{
+			TestTrue(*FString::Printf(TEXT("Path across the wall at Y=%.0f should contain the custom link id after rebuilding a tile"), QueryY),
+				Result.Path->ContainsCustomLink(Environment.Link->GetId()));
+		}
 	}
 
 	return !HasAnyErrors();

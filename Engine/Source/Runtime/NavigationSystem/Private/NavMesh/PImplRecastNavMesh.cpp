@@ -719,13 +719,6 @@ void FPImplRecastNavMesh::Serialize( FArchive& Ar, int32 NavMeshVersion )
 			// m_areaCostOrder hasn't been initialized yet.
 			DetourNavMesh->setDeferOffMeshLinking(true);
 
-#if WITH_NAVMESH_SEGMENT_LINKS			
-			// Store the tileRefs when iterating over the tile list.
-			// These will be processed again to add the segment link connections.
-			TArray<dtTileRef> AddedTiles;
-			AddedTiles.Reserve(NumTiles);
-#endif // WITH_NAVMESH_SEGMENT_LINKS			
-
 			for (int i = 0; i < NumTiles; ++i)
 			{
 				dtTileRef TileRef = MAX_uint64;
@@ -743,10 +736,6 @@ void FPImplRecastNavMesh::Serialize( FArchive& Ar, int32 NavMeshVersion )
 
 				if (TileData != NULL)
 				{
-#if WITH_NAVMESH_SEGMENT_LINKS					
-					AddedTiles.Add(TileRef);
-#endif
-
 					dtMeshHeader* const TileHeader = (dtMeshHeader*)TileData;
 					Status = DetourNavMesh->addTile(TileData, TileDataSize, DT_TILE_FREE_DATA, TileRef, NULL);
 					if (dtStatusDetail(Status, DT_OUT_OF_MEMORY))
@@ -768,14 +757,6 @@ void FPImplRecastNavMesh::Serialize( FArchive& Ar, int32 NavMeshVersion )
 					}
 				}
 			}
-
-#if WITH_NAVMESH_SEGMENT_LINKS
-			// Create segment link connections now that all the tiles have been loaded.
-			for (int i = 0; i < AddedTiles.Num(); ++i)
-			{
-				ProcessSegmentLinksForTile(FNavTileRef(AddedTiles[i]));
-			}
-#endif // WITH_NAVMESH_SEGMENT_LINKS
 		}
 	}
 	else if (Ar.IsSaving())
@@ -2379,20 +2360,6 @@ void FPImplRecastNavMesh::UpdateSegmentLinkArea(FNavLinkId UserId, uint8 AreaTyp
 	if (DetourNavMesh)
 	{
 		DetourNavMesh->updateOffMeshSegmentConnectionByUserId(UserId.GetId(), AreaType, PolyFlags);
-	}
-}
-
-void FPImplRecastNavMesh::ProcessSegmentLinksForTile(FNavTileRef TileRef) const
-{
-	uint32 NumSkippedNeighborTiles;
-	ProcessSegmentLinksForTile(TileRef, 0 /*MaxSkippedNeigborTiles*/, nullptr /*OutSkippedNeigborTiles*/, NumSkippedNeighborTiles);
-}
-
-void FPImplRecastNavMesh::ProcessSegmentLinksForTile(FNavTileRef TileRef, uint32 MaxSkippedNeigborTiles, dtTileRef* OutSkippedNeigborTiles, uint32& OutNumSkippedNeigborTiles) const
-{
-	if (DetourNavMesh)
-	{
-		DetourNavMesh->processSegmentLinksForTile(static_cast<dtTileRef>(TileRef), MaxSkippedNeigborTiles, OutSkippedNeigborTiles, OutNumSkippedNeigborTiles);
 	}
 }
 #endif // WITH_NAVMESH_SEGMENT_LINKS

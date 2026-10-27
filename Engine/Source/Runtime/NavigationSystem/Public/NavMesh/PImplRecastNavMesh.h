@@ -175,11 +175,11 @@ public:
 	/** Updates area on polygons creating segment-to-segment connection with given UserId */
 	NAVIGATIONSYSTEM_API void UpdateSegmentLinkArea(FNavLinkId UserId, uint8 AreaType, uint16 PolyFlags) const;
 
-	/** Creates segment link connections for the give tile */
-	NAVIGATIONSYSTEM_API void ProcessSegmentLinksForTile(FNavTileRef TileRef) const;
+	UE_DEPRECATED(6.0, "Segment links are now connected when tiles are added to the navmesh, this function has no effect.")
+	void ProcessSegmentLinksForTile(FNavTileRef TileRef) const {}
 
-	/** Creates segment link connections for the give tile and stores the list of indices skipped to avoid generating duplicate links */
-	NAVIGATIONSYSTEM_API void ProcessSegmentLinksForTile(FNavTileRef TileRef, uint32 MaxSkippedNeigborTiles, dtTileRef* OutSkippedNeigborTiles, uint32& OutNumSkippedNeigborTiles) const;
+	UE_DEPRECATED(6.0, "Segment links are now connected when tiles are added to the navmesh, this function has no effect.")
+	void ProcessSegmentLinksForTile(FNavTileRef TileRef, uint32 MaxSkippedNeigborTiles, dtTileRef* OutSkippedNeigborTiles, uint32& OutNumSkippedNeigborTiles) const { OutNumSkippedNeigborTiles = 0; }
 #endif // WITH_NAVMESH_SEGMENT_LINKS
 
 	/** Retrieves center of the specified polygon. Returns false on error. */

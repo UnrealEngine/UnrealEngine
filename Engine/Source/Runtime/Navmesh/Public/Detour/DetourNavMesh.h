@@ -583,15 +583,6 @@ public:
 	/// @return The status flags for the operation.
 	NAVMESH_API dtStatus addTile(unsigned char* data, int dataSize, int flags, dtTileRef lastRef, dtTileRef* result);
 
-#if WITH_NAVMESH_SEGMENT_LINKS
-	/// Create segment link connections within a tile.
-	///  @param[in]		tileRef						The tileRef of the tile owning the segment link connections.
-	///  @param[in]		maxSkippedNeighborTiles		The max number of neighbor indices that can be held in skippedNeighborTiles.
-	///  @param[out]	skippedNeighborTiles		Array containing the indices of the neighbor tiles processed.
-	///  @param[out]	numSkippedNeighborTiles		The number of neighbor tiles skipped during link connection.
-	NAVMESH_API void processSegmentLinksForTile(dtTileRef tileRef, unsigned int maxSkippedNeighborTiles, dtTileRef* skippedNeighborTiles, unsigned int& numSkippedNeighborTiles);
-#endif // WITH_NAVMESH_SEGMENT_LINKS
-	
 	/// Removes the specified tile from the navigation mesh.
 	///  @param[in]		ref			The reference of the tile to remove.
 	///  @param[out]	data		Data associated with deleted tile.
@@ -1027,8 +1018,26 @@ private:
 	
 	/// Removes external links at specified side.
 	NAVMESH_API void unconnectExtLinks(dtMeshTile* tile, dtMeshTile* target);
-	
+
 	//@UE BEGIN
+#if WITH_NAVMESH_SEGMENT_LINKS
+	/// Returns the 2x2 tiles block [blockX, blockX+1] x [blockY, blockY+1] the segment link can connect to, starting at the tile of its min corner.
+	/// Returns false when the segment link spans more tiles, its connections are then clamped to this block.
+	bool getSegmentLinkTileBlock(const dtOffMeshSegmentConnection& con, int& blockX, int& blockY) const;
+
+	/// Returns true for the tile logging the warnings about a segment link, among all the tiles storing it.
+	bool isSegmentLinkLoggingTile(const dtMeshTile* tile, const dtOffMeshSegmentConnection& con) const;
+
+	/// Creates the parts of a segment link owned by the tile, from its intersections with the ground polys of the tiles of its block.
+	void connectSegmentLink(dtMeshTile* tile, int segIdx);
+
+	/// Removes the parts of a segment link of the tile and their links, including the links back from the ground polys.
+	void unconnectSegmentLink(dtMeshTile* tile, int segIdx);
+
+	/// Connects the segment links of a tile being added and reconnects the segment links of the neighbour tiles it adds intersections to.
+	void connectSegmentLinksForAddedTile(dtMeshTile* tile);
+#endif // WITH_NAVMESH_SEGMENT_LINKS
+
 #if WITH_NAVMESH_CLUSTER_LINKS
 	/// Try to connect clusters
 	NAVMESH_API void connectClusterLink(dtMeshTile* tile0, unsigned int cluster0,
