@@ -74,6 +74,7 @@
 #include "Sections/MovieScene3DTransformSection.h"
 #include "Tracks/MovieScene3DTransformTrack.h"
 #include "Math/Abstraction/KeyBlendingAbstraction.h"
+#include "Math/Abstraction/KeyBlendingAbstraction.h"
 #include "Tools/EvaluateSequencerTools.h"
 #include "Sequencer/AnimLayers/AnimLayers.h"
 #include "Sequencer/SelectionSets/SelectionSets.h"
@@ -1107,6 +1108,7 @@ static bool BlendSingle(
 	default: ensure(false); return false;
 	}
 }
+
 
 /** The tween function for operations blended through the edit mode's tween models rather than TControlRigTweenModel. */
 static TOptional<TweeningUtilsEditor::EBlendFunction> GetEditorTweenModelFunction(EAnimToolBlendOperation InOperation)
