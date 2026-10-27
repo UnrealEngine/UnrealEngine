@@ -41,11 +41,17 @@ private:
 	/** Callback for picking a file in the file path picker. */
 	void HandleFilePathPickerPathPicked( const FString& PickedPath );
 
+	/** Computes whether there is a single directory the file path is relative to, or multiple directories. Returns false if neither. */
+	bool GetRelativeToDirectories(FString& OutSingleValue, TArray<FString>& OutMultipleValues) const;
+
 private:
 	/** Pointer to the string that will be seet when changing the path */
 	TSharedPtr<IPropertyHandle> PathStringProperty;
-	bool bLongPackageName;
+	bool bLongPackageName = false;
 	
 	/** Whether the output file path tries to be relative to the project directory */
-	bool bRelativeToGameDir;
+	bool bRelativeToGameDir = false;
+
+	/** Name of the function returning the directory the output file path tries to be relative to, which takes precedence over RelativeToGameDir */
+	FString GetRelativeToFunctionName;
 };

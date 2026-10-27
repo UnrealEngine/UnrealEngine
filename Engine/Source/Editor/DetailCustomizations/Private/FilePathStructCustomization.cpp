@@ -2,6 +2,8 @@
 
 #include "FilePathStructCustomization.h"
 
+#include "Algo/AllOf.h"
+#include "Delegates/Delegate.h"
 #include "DetailWidgetRow.h"
 #include "EditorDirectories.h"
 #include "HAL/Platform.h"
@@ -15,6 +17,8 @@
 #include "Misc/Paths.h"
 #include "PropertyHandle.h"
 #include "Styling/AppStyle.h"
+#include "UObject/Class.h"
+#include "UObject/UObjectGlobals.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Input/SFilePathPicker.h"
 
@@ -42,7 +46,11 @@ void FFilePathStructCustomization::CustomizeHeader( TSharedRef<IPropertyHandle> 
 
 
 	bLongPackageName = StructPropertyHandle->HasMetaData(TEXT("LongPackageName"));
-	bRelativeToGameDir = StructPropertyHandle->HasMetaData(TEXT("RelativeToGameDir"));
+	if (!bLongPackageName)
+	{
+		bRelativeToGameDir = StructPropertyHandle->HasMetaData(TEXT("RelativeToGameDir"));
+		GetRelativeToFunctionName = StructPropertyHandle->GetMetaData(TEXT("GetRelativeTo"));
+	}
 
 	if (MetaData.IsEmpty())
 	{
@@ -97,57 +105,173 @@ FString FFilePathStructCustomization::HandleFilePathPickerFilePath( ) const
 
 void FFilePathStructCustomization::HandleFilePathPickerPathPicked( const FString& PickedPath )
 {
-	FString FinalPath = PickedPath;
+	if (PickedPath.IsEmpty())
+	{
+		PathStringProperty->SetValue(PickedPath);
+		return;
+	}
+	else
+	{
+		FEditorDirectories::Get().SetLastDirectory(ELastDirectory::GENERIC_OPEN, FPaths::GetPath(PickedPath));
+	}
+
 	if (bLongPackageName)
 	{
 		FString LongPackageName;
 		FString StringFailureReason;
-
-		// Don't try to convert empty string
-		if (PickedPath.Len() > 0)
+		if (FPackageName::TryConvertFilenameToLongPackageName(PickedPath, LongPackageName, &StringFailureReason) == false)
 		{
-			if (FPackageName::TryConvertFilenameToLongPackageName(PickedPath, LongPackageName, &StringFailureReason) == false)
-			{
-				FMessageDialog::Open(EAppMsgType::Ok, FText::FromString(StringFailureReason));
-			}
+			FMessageDialog::Open(EAppMsgType::Ok, FText::FromString(StringFailureReason));
 		}
-		FinalPath = LongPackageName;
+
+		PathStringProperty->SetValue(LongPackageName);
+		return;
 	}
-	else if (bRelativeToGameDir && !PickedPath.IsEmpty())
+
+	FString SingleValue;
+	TArray<FString> MultipleValues;
+	if (GetRelativeToDirectories(SingleValue, MultipleValues))
 	{
-		//A filepath under the project directory will be made relative to the project directory
+		//A filepath under the relative-to directory will be made relative to the directory
 		//Otherwise, the absolute path will be returned unless it doesn't exist, the current path will
-		//be kept. This can happen if it's already relative to project dir (tabbing when selected)
+		//be kept. This can happen if it's already relative to the directory (tabbing when selected)
 
-		const FString ProjectDir = FPaths::ProjectDir();
-		const FString AbsoluteProjectDir = FPaths::ConvertRelativePathToFull(ProjectDir);
-		const FString AbsolutePickedPath = FPaths::ConvertRelativePathToFull(PickedPath);
-
-		//Verify if absolute path to file exists. If it was already relative to content directory
-		//the absolute will be to binaries and will possibly be garbage
-		if (FPaths::FileExists(AbsolutePickedPath))
+		auto GetFinalPath = [&PickedPath](const FString& RelativeTo)
 		{
-			//If file is part of the project dir, chop the project dir part
-			//Otherwise, use the absolute path
-			if (AbsolutePickedPath.StartsWith(AbsoluteProjectDir))
+			if (RelativeTo.IsEmpty())
 			{
-				FinalPath = AbsolutePickedPath.RightChop(AbsoluteProjectDir.Len());
+				return PickedPath;
+			}
+
+			FString AbsolutePickedPath = FPaths::ConvertRelativePathToFull(PickedPath);
+
+			//Verify if absolute path to file exists. If it was already relative to the directory
+			//the absolute will be to binaries and will possibly be garbage
+			if (FPaths::FileExists(AbsolutePickedPath))
+			{
+				//If file is under the relative-to directory, chop off the directory part
+				//Otherwise, use the absolute path
+				if (FPaths::IsUnderDirectory(AbsolutePickedPath, RelativeTo))
+				{
+					FPaths::MakePathRelativeTo(AbsolutePickedPath, *RelativeTo);
+				}
+				return AbsolutePickedPath;
 			}
 			else
 			{
-				FinalPath = AbsolutePickedPath;
+				//If absolute file doesn't exist, it might already be relative to the directory
+				//If not, then it might be a manual entry, so keep it untouched either way
+				return PickedPath;
 			}
+		};
+
+		if (!MultipleValues.IsEmpty())
+		{
+			for (FString& Value : MultipleValues)
+			{
+				Value = GetFinalPath(Value);
+			}
+			PathStringProperty->SetPerObjectValues(MultipleValues);
 		}
 		else
 		{
-			//If absolute file doesn't exist, it might already be relative to project dir
-			//If not, then it might be a manual entry, so keep it untouched either way
-			FinalPath = PickedPath;
+			PathStringProperty->SetValue(GetFinalPath(SingleValue));
+		}
+	}
+	else
+	{
+		PathStringProperty->SetValue(PickedPath);
+	}
+}
+
+
+bool FFilePathStructCustomization::GetRelativeToDirectories(FString& OutSingleValue, TArray<FString>& OutMultipleValues) const
+{
+	OutSingleValue.Reset();
+	OutMultipleValues.Reset();
+
+	DECLARE_DELEGATE_RetVal(FString, FGetRelativeTo);
+
+	auto EnsureTrailingDirectorySeparator = [](FString RelativeTo)
+	{
+		if (!RelativeTo.IsEmpty() && RelativeTo[RelativeTo.Len() - 1] != TEXT('/') && RelativeTo[RelativeTo.Len() - 1] != TEXT('\\'))
+		{
+			RelativeTo += TEXT("/");
+		}
+
+		return RelativeTo;
+	};
+
+	// A fully qualified path, e.g. /Script/ModuleName.ClassName:FunctionName, is a static library function, otherwise it's a function on each object
+	if (GetRelativeToFunctionName.Contains(TEXT(".")))
+	{
+		const UFunction* GetRelativeToFunction = FindObject<UFunction>(nullptr, *GetRelativeToFunctionName, EFindObjectFlags::ExactClass);
+		if (ensureMsgf(GetRelativeToFunction && GetRelativeToFunction->HasAnyFunctionFlags(EFunctionFlags::FUNC_Static), TEXT("Invalid GetRelativeTo: %s"), *GetRelativeToFunctionName))
+		{
+			UObject* GetRelativeToFunctionCDO = GetRelativeToFunction->GetOwnerClass()->GetDefaultObject();
+			const FString RelativeTo = FGetRelativeTo::CreateUFunction(GetRelativeToFunctionCDO, GetRelativeToFunction->GetFName()).Execute();
+			if (!RelativeTo.IsEmpty())
+			{
+				OutSingleValue = EnsureTrailingDirectorySeparator(FPaths::ConvertRelativePathToFull(RelativeTo));
+				return true;
+			}
+		}
+	}
+	else if (!GetRelativeToFunctionName.IsEmpty())
+	{
+		TArray<UObject*> OuterObjects;
+		PathStringProperty->GetOuterObjects(OuterObjects);
+
+		if (!OuterObjects.IsEmpty())
+		{
+			bool bRelativeToAny = false;
+			OutMultipleValues.Reserve(OuterObjects.Num());
+
+			for (UObject* Object : OuterObjects)
+			{
+				if (const UFunction* GetRelativeToFunction = Object ? Object->FindFunction(*GetRelativeToFunctionName) : nullptr)
+				{
+					const FString RelativeTo = FGetRelativeTo::CreateUFunction(Object, GetRelativeToFunction->GetFName()).Execute();
+					if (!RelativeTo.IsEmpty())
+					{
+						bRelativeToAny = true;
+						OutMultipleValues.Add(EnsureTrailingDirectorySeparator(FPaths::ConvertRelativePathToFull(RelativeTo)));
+						continue;
+					}
+				}
+
+				if (bRelativeToGameDir)
+				{
+					bRelativeToAny = true;
+					OutMultipleValues.Add(EnsureTrailingDirectorySeparator(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir())));
+					continue;
+				}
+
+				OutMultipleValues.Emplace();
+			}
+
+			if (!bRelativeToAny)
+			{
+				OutMultipleValues.Reset();
+			}
+			else if (OutMultipleValues.Num() == 1 ||
+				Algo::AllOf(TArrayView<FString>(OutMultipleValues.GetData() + 1, OutMultipleValues.Num() - 1), [&OutMultipleValues](const FString& Value) { return FPaths::IsSamePath(Value, OutMultipleValues[0]); }))
+			{
+				OutSingleValue = MoveTemp(OutMultipleValues[0]);
+				OutMultipleValues.Reset();
+			}
+
+			return bRelativeToAny;
 		}
 	}
 
-	PathStringProperty->SetValue(FinalPath);
-	FEditorDirectories::Get().SetLastDirectory(ELastDirectory::GENERIC_OPEN, FPaths::GetPath(PickedPath));
+	if (bRelativeToGameDir)
+	{
+		OutSingleValue = EnsureTrailingDirectorySeparator(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()));
+		return true;
+	}
+
+	return false;
 }
 
 
