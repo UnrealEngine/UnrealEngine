@@ -282,6 +282,12 @@ bool FPyWrapperArray::ValidateInternalState(FPyWrapperArray* InSelf)
 		return false;
 	}
 
+	if (!PyUtil::IsWrappedValueMemoryValid((PyObject*)InSelf))
+	{
+		PyUtil::SetPythonError(PyExc_Exception, Py_TYPE(InSelf), TEXT("Array is no longer valid as the object that owns it has been destroyed"));
+		return false;
+	}
+
 	return true;
 }
 
@@ -289,6 +295,11 @@ FPyWrapperArray* FPyWrapperArray::CastPyObject(PyObject* InPyObject, FPyConversi
 {
 	if (PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperArrayType) == 1)
 	{
+		if (!ValidateInternalState((FPyWrapperArray*)InPyObject))
+		{
+			return nullptr;
+		}
+
 		Py_INCREF(InPyObject);
 		return (FPyWrapperArray*)InPyObject;
 	}

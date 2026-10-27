@@ -915,6 +915,77 @@ PyObject* GetPropertyValue(const UStruct* InStruct, const void* InStructData, co
 	Py_RETURN_NONE;
 }
 
+/** Get the owner context of the given wrapped value (a struct, container or delegate), or null if it isn't one, along with whether it's a copy (it owns its memory) */
+static FPyWrapperOwnerContext* GetWrappedValueOwnerContext(PyObject* InPyObj, bool& bOutIsCopy)
+{
+	FPyWrapperOwnerContext* OwnerContext = nullptr;
+	if (PyObject_TypeCheck(InPyObj, &PyWrapperStructType))
+	{
+		OwnerContext = &((FPyWrapperStruct*)InPyObj)->OwnerContext;
+	}
+	else if (PyObject_TypeCheck(InPyObj, &PyWrapperArrayType))
+	{
+		OwnerContext = &((FPyWrapperArray*)InPyObj)->OwnerContext;
+	}
+	else if (PyObject_TypeCheck(InPyObj, &PyWrapperFixedArrayType))
+	{
+		OwnerContext = &((FPyWrapperFixedArray*)InPyObj)->OwnerContext;
+	}
+	else if (PyObject_TypeCheck(InPyObj, &PyWrapperSetType))
+	{
+		OwnerContext = &((FPyWrapperSet*)InPyObj)->OwnerContext;
+	}
+	else if (PyObject_TypeCheck(InPyObj, &PyWrapperMapType))
+	{
+		OwnerContext = &((FPyWrapperMap*)InPyObj)->OwnerContext;
+	}
+	else if (PyObject_TypeCheck(InPyObj, &PyWrapperDelegateType))
+	{
+		// Delegate copies are held in the internal instance
+		FPyWrapperDelegate* PyDelegate = (FPyWrapperDelegate*)InPyObj;
+		bOutIsCopy = PyDelegate->DelegateInstance == &PyDelegate->InternalDelegateInstance;
+		return &PyDelegate->OwnerContext;
+	}
+	else if (PyObject_TypeCheck(InPyObj, &PyWrapperMulticastDelegateType))
+	{
+		FPyWrapperMulticastDelegate* PyDelegate = (FPyWrapperMulticastDelegate*)InPyObj;
+		bOutIsCopy = PyDelegate->DelegateInstance == &PyDelegate->InternalDelegateInstance;
+		return &PyDelegate->OwnerContext;
+	}
+
+	// Structs and containers only reference memory (rather than owning it) when they have an owner
+	bOutIsCopy = OwnerContext && !OwnerContext->HasOwner();
+	return OwnerContext;
+}
+
+bool IsWrappedCopy(PyObject* InPyObj)
+{
+	bool bIsCopy = false;
+	return GetWrappedValueOwnerContext(InPyObj, bIsCopy) && bIsCopy;
+}
+
+bool IsWrappedValueMemoryValid(PyObject* InPyObj)
+{
+	for (PyObject* PyObj = InPyObj; PyObj;)
+	{
+		if (PyObject_TypeCheck(PyObj, &PyWrapperObjectType))
+		{
+			// GC clears the instance of a wrapped object once it's destroyed
+			return ((FPyWrapperObject*)PyObj)->ObjectInstance != nullptr;
+		}
+
+		bool bIsCopy = false;
+		const FPyWrapperOwnerContext* OwnerContext = GetWrappedValueOwnerContext(PyObj, bIsCopy);
+		if (!OwnerContext || bIsCopy)
+		{
+			break;
+		}
+		PyObj = OwnerContext->GetOwnerObject();
+	}
+
+	return true;
+}
+
 int SetPropertyValue(const UStruct* InStruct, void* InStructData, PyObject* InValue, const FProperty* InProp, const char *InAttributeName, const FPropertyAccessChangeNotify* InChangeNotify, const uint64 InReadOnlyFlags, const bool InOwnerIsTemplate, const TCHAR* InErrorCtxt, const TConstArrayView<void*>& InArchetypeInstStructData)
 {
 	if (!InValue)

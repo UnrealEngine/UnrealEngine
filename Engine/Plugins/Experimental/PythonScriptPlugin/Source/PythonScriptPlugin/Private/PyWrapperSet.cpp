@@ -330,6 +330,12 @@ bool FPyWrapperSet::ValidateInternalState(FPyWrapperSet* InSelf)
 		return false;
 	}
 
+	if (!PyUtil::IsWrappedValueMemoryValid((PyObject*)InSelf))
+	{
+		PyUtil::SetPythonError(PyExc_Exception, Py_TYPE(InSelf), TEXT("Set is no longer valid as the object that owns it has been destroyed"));
+		return false;
+	}
+
 	return true;
 }
 
@@ -339,6 +345,11 @@ FPyWrapperSet* FPyWrapperSet::CastPyObject(PyObject* InPyObject, FPyConversionRe
 
 	if (PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperSetType) == 1)
 	{
+		if (!ValidateInternalState((FPyWrapperSet*)InPyObject))
+		{
+			return nullptr;
+		}
+
 		SetOptionalPyConversionResult(FPyConversionResult::Success(), OutCastResult);
 
 		Py_INCREF(InPyObject);

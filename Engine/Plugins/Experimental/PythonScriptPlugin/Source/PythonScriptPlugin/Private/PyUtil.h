@@ -82,7 +82,7 @@ namespace PyUtil
 			(InOp == Py_LT && InLHS < InRHS)  ||
 			(InOp == Py_GT && InLHS > InRHS)  ||
 			(InOp == Py_LE && InLHS <= InRHS) ||
-			(InOp == Py_GE && InLHS > InRHS);
+			(InOp == Py_GE && InLHS >= InRHS);
 		return PyBool_FromLong(bResult);
 	}
 
@@ -449,6 +449,15 @@ namespace PyUtil
 	 * @return The owner Unreal object, or null.
 	 */
 	UObject* GetOwnerObject(PyObject* InPyObj);
+
+	/** Whether the given Python object is a wrapped copy (a struct, container or delegate that owns its memory, rather than referencing memory belonging to its owner) */
+	bool IsWrappedCopy(PyObject* InPyObj);
+
+	/**
+	 * Whether the memory referenced by the given Python object is still valid to access.
+	 * A wrapped reference's owner chain only keeps the owner wrappers alive, so once the Unreal object at the root of the chain is destroyed, the memory it referenced is freed.
+	 */
+	bool IsWrappedValueMemoryValid(PyObject* InPyObj);
 
 	/** Get the current value of the given property from the given struct */
 	PyObject* GetPropertyValue(const UStruct* InStruct, const void* InStructData, const FProperty* InProp, const char *InAttributeName, PyObject* InOwnerPyObject, const TCHAR* InErrorCtxt);

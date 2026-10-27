@@ -364,6 +364,12 @@ struct TPyWrapperDelegateImpl
 			return false;
 		}
 
+		if (!PyUtil::IsWrappedValueMemoryValid((PyObject*)InSelf))
+		{
+			PyUtil::SetPythonError(PyExc_Exception, Py_TYPE(InSelf), TEXT("Delegate is no longer valid as the object that owns it has been destroyed"));
+			return false;
+		}
+
 		return true;
 	}
 
@@ -459,6 +465,11 @@ FPyWrapperDelegate* FPyWrapperDelegate::CastPyObject(PyObject* InPyObject, FPyCo
 
 	if (PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperDelegateType) == 1)
 	{
+		if (!ValidateInternalState((FPyWrapperDelegate*)InPyObject))
+		{
+			return nullptr;
+		}
+
 		SetOptionalPyConversionResult(FPyConversionResult::Success(), OutCastResult);
 
 		Py_INCREF(InPyObject);
@@ -474,6 +485,11 @@ FPyWrapperDelegate* FPyWrapperDelegate::CastPyObject(PyObject* InPyObject, PyTyp
 
 	if (PyObject_IsInstance(InPyObject, (PyObject*)InType) == 1 && (InType == &PyWrapperDelegateType || PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperDelegateType) == 1))
 	{
+		if (!ValidateInternalState((FPyWrapperDelegate*)InPyObject))
+		{
+			return nullptr;
+		}
+
 		SetOptionalPyConversionResult(Py_TYPE(InPyObject) == InType ? FPyConversionResult::Success() : FPyConversionResult::SuccessWithCoercion(), OutCastResult);
 
 		Py_INCREF(InPyObject);
@@ -528,6 +544,11 @@ FPyWrapperMulticastDelegate* FPyWrapperMulticastDelegate::CastPyObject(PyObject*
 
 	if (PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperMulticastDelegateType) == 1)
 	{
+		if (!ValidateInternalState((FPyWrapperMulticastDelegate*)InPyObject))
+		{
+			return nullptr;
+		}
+
 		SetOptionalPyConversionResult(FPyConversionResult::Success(), OutCastResult);
 
 		Py_INCREF(InPyObject);
@@ -543,6 +564,11 @@ FPyWrapperMulticastDelegate* FPyWrapperMulticastDelegate::CastPyObject(PyObject*
 
 	if (PyObject_IsInstance(InPyObject, (PyObject*)InType) == 1 && (InType == &PyWrapperMulticastDelegateType || PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperMulticastDelegateType) == 1))
 	{
+		if (!ValidateInternalState((FPyWrapperMulticastDelegate*)InPyObject))
+		{
+			return nullptr;
+		}
+
 		SetOptionalPyConversionResult(Py_TYPE(InPyObject) == InType ? FPyConversionResult::Success() : FPyConversionResult::SuccessWithCoercion(), OutCastResult);
 
 		Py_INCREF(InPyObject);
@@ -1249,7 +1275,7 @@ PyTypeObject PyWrapperMulticastDelegateType = InitializePyWrapperMulticastDelega
 void FPyWrapperDelegateMetaData::AddInstanceReferencedObjects(FPyWrapperBase* Instance, FReferenceCollector& Collector)
 {
 	FPyWrapperDelegate* Self = static_cast<FPyWrapperDelegate*>(Instance);
-	if (Self->DelegateInstance)
+	if (Self->DelegateInstance && PyUtil::IsWrappedValueMemoryValid((PyObject*)Self))
 	{
 		FPyReferenceCollector::AddReferencedObjectsFromDelegate(Collector, *Self->DelegateInstance);
 	}
@@ -1258,7 +1284,7 @@ void FPyWrapperDelegateMetaData::AddInstanceReferencedObjects(FPyWrapperBase* In
 void FPyWrapperMulticastDelegateMetaData::AddInstanceReferencedObjects(FPyWrapperBase* Instance, FReferenceCollector& Collector)
 {
 	FPyWrapperMulticastDelegate* Self = static_cast<FPyWrapperMulticastDelegate*>(Instance);
-	if (Self->DelegateInstance)
+	if (Self->DelegateInstance && PyUtil::IsWrappedValueMemoryValid((PyObject*)Self))
 	{
 		FPyReferenceCollector::AddReferencedObjectsFromMulticastDelegate(Collector, *Self->DelegateInstance);
 	}
