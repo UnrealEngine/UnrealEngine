@@ -308,7 +308,7 @@ namespace
 		// Ribbon/beam/anim-trail have no stateless renderer path yet, so they keep the template's default sprite renderer.
 		if (TypeData == nullptr || TypeData->IsA<UParticleModuleTypeDataGpu>())
 		{
-			NewRenderer = CascadeConvRenderers::BuildSpriteRendererProperties(Required, StatelessEmitter, CustomSortBinding, Log);
+			NewRenderer = CascadeConvRenderers::BuildSpriteRendererProperties(TypeData, Required, StatelessEmitter, CustomSortBinding, Log);
 		}
 		else if (UParticleModuleTypeDataMesh* MeshTypeData = Cast<UParticleModuleTypeDataMesh>(TypeData))
 		{

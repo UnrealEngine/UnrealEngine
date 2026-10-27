@@ -14,10 +14,10 @@ public:
 	virtual UClass* GetInputTypeDataClass() const override { return UParticleModuleTypeDataGpu::StaticClass(); }
 	virtual const TCHAR* GetConverterName() const override { return TEXT("CascadeGPUTypeDataConverter"); }
 
-	virtual void Convert(UParticleModuleTypeDataBase* /*TypeDataModule*/, UParticleModuleRequired* Required, UCascadeConvEmitterContext* EmitterContext) override
+	virtual void Convert(UParticleModuleTypeDataBase* TypeDataModule, UParticleModuleRequired* Required, UCascadeConvEmitterContext* EmitterContext) override
 	{
 		EmitterContext->SetSimTarget(ENiagaraSimTarget::GPUComputeSim);
-		CascadeConvRenderers::BuildSpriteRenderer(Required, EmitterContext);
+		CascadeConvRenderers::BuildSpriteRenderer(TypeDataModule, Required, EmitterContext);
 	}
 };
 

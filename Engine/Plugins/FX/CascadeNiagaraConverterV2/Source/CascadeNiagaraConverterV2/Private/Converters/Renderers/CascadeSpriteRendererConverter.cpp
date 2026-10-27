@@ -9,9 +9,10 @@
 #include "NiagaraRendererProperties.h"
 #include "NiagaraSpriteRendererProperties.h"
 #include "Particles/ParticleModuleRequired.h"
+#include "Particles/TypeData/ParticleModuleTypeDataGpu.h"
 
 // Build sprite renderer properties, independent of any emitter (shared by the stateful and stateless paths).
-UNiagaraSpriteRendererProperties* CascadeConvRenderers::BuildSpriteRendererProperties(UParticleModuleRequired* Required, UObject* InOuter, FName& OutCustomSortBinding, TFunctionRef<void(const FString&, ENiagaraMessageSeverity)> LogFunc)
+UNiagaraSpriteRendererProperties* CascadeConvRenderers::BuildSpriteRendererProperties(UParticleModuleTypeDataBase* TypeDataModule, UParticleModuleRequired* Required, UObject* InOuter, FName& OutCustomSortBinding, TFunctionRef<void(const FString&, ENiagaraMessageSeverity)> LogFunc)
 {
 	OutCustomSortBinding = NAME_None;
 
@@ -47,29 +48,46 @@ UNiagaraSpriteRendererProperties* CascadeConvRenderers::BuildSpriteRendererPrope
 	Props->MinFacingCameraBlendDistance = Required->MinFacingCameraBlendDistance;
 	Props->MaxFacingCameraBlendDistance = Required->MaxFacingCameraBlendDistance;
 
-	if (Required->CutoutTexture != nullptr)
-	{
-		Props->CutoutTexture = Required->CutoutTexture;
-	}
+	// Cascade GPU sprites ignore both the cutout geometry and EmitterNormalsMode.
+	const bool bGpuSprites = TypeDataModule != nullptr && TypeDataModule->IsA<UParticleModuleTypeDataGpu>();
 
 	Props->BoundingMode = Required->BoundingMode;
 	Props->OpacitySourceMode = Required->OpacitySourceMode;
 	Props->AlphaThreshold = Required->AlphaThreshold;
-
-	if (Required->EmitterNormalsMode != ENM_CameraFacing)
+	if (Required->CutoutTexture != nullptr && !bGpuSprites)
 	{
-		LogFunc(TEXT("Failed to copy sprite renderer \"Emitter Normal Mode\": Niagara sprite renderer does not support this."), ENiagaraMessageSeverity::Error);
+		Props->CutoutMode = ENiagaraSpriteCutoutMode::Texture;
+		Props->CutoutTexture = Required->CutoutTexture;
+
+		// Build the cutout geometry; the Lightweight path adds these props directly rather than via a duplicating paste.
+		Props->CacheDerivedData();
+	}
+
+	if (!bGpuSprites)
+	{
+		switch (Required->EmitterNormalsMode)
+		{
+			case ENM_Spherical:		Props->NormalsMode = ENiagaraSpriteNormalsMode::Spherical; break;
+			case ENM_Cylindrical:	Props->NormalsMode = ENiagaraSpriteNormalsMode::Cylindrical; break;
+			default:				Props->NormalsMode = ENiagaraSpriteNormalsMode::CameraFacing; break;
+		}
+		Props->NormalsCenter = FVector3f(Required->NormalsSphereCenter);
+		Props->NormalsCylinderDirection = FVector3f(Required->NormalsCylinderDirection);
+	}
+	else if (Required->EmitterNormalsMode != ENM_CameraFacing)
+	{
+		LogFunc(TEXT("Emitter Normals Mode is ignored by Cascade GPU sprites, so the Niagara sprite renderer keeps Camera Facing normals to match."), ENiagaraMessageSeverity::Info);
 	}
 
 	return Props;
 }
 
 // The default sprite renderer (nullptr typedata).
-void CascadeConvRenderers::BuildSpriteRenderer(UParticleModuleRequired* Required, UCascadeConvEmitterContext* EmitterContext)
+void CascadeConvRenderers::BuildSpriteRenderer(UParticleModuleTypeDataBase* TypeDataModule, UParticleModuleRequired* Required, UCascadeConvEmitterContext* EmitterContext)
 {
 	FName CustomSortBinding;
 	auto Log = [EmitterContext](const FString& Message, ENiagaraMessageSeverity Severity) { EmitterContext->Log(Message, Severity); };
-	UNiagaraSpriteRendererProperties* Props = BuildSpriteRendererProperties(Required, EmitterContext, CustomSortBinding, Log);
+	UNiagaraSpriteRendererProperties* Props = BuildSpriteRendererProperties(TypeDataModule, Required, EmitterContext, CustomSortBinding, Log);
 
 	if (CustomSortBinding != NAME_None)
 	{
@@ -88,7 +106,7 @@ public:
 
 	virtual void Convert(UParticleModuleTypeDataBase* /*TypeDataModule*/, UParticleModuleRequired* Required, UCascadeConvEmitterContext* EmitterContext) override
 	{
-		CascadeConvRenderers::BuildSpriteRenderer(Required, EmitterContext);
+		CascadeConvRenderers::BuildSpriteRenderer(nullptr, Required, EmitterContext);
 	}
 };
 

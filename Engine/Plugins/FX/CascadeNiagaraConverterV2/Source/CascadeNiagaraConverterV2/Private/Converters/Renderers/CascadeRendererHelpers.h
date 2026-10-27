@@ -20,11 +20,13 @@ namespace CascadeConvRenderers
 	 * Props are outer'd to InOuter; warnings are routed to LogFunc. When the sort mode needs a custom sorting binding the
 	 * variable name is returned in OutCustomSortBinding (NAME_None otherwise) — applying it needs an emitter source, so the
 	 * caller does that. Shared by the stateful stack renderer converter and the stateless emitter builder.
+	 * TypeDataModule is null for CPU sprites; GPU sprite emitters must pass their UParticleModuleTypeDataGpu, which disables
+	 * the cutout and EmitterNormalsMode copies (Cascade GPU sprites ignore both).
 	 */
-	UNiagaraSpriteRendererProperties* BuildSpriteRendererProperties(UParticleModuleRequired* Required, UObject* InOuter, FName& OutCustomSortBinding, TFunctionRef<void(const FString&, ENiagaraMessageSeverity)> LogFunc);
+	UNiagaraSpriteRendererProperties* BuildSpriteRendererProperties(UParticleModuleTypeDataBase* TypeDataModule, UParticleModuleRequired* Required, UObject* InOuter, FName& OutCustomSortBinding, TFunctionRef<void(const FString&, ENiagaraMessageSeverity)> LogFunc);
 
 	/** Build a Niagara sprite renderer from the Cascade required module and add it to the emitter. */
-	void BuildSpriteRenderer(UParticleModuleRequired* Required, UCascadeConvEmitterContext* EmitterContext);
+	void BuildSpriteRenderer(UParticleModuleTypeDataBase* TypeDataModule, UParticleModuleRequired* Required, UCascadeConvEmitterContext* EmitterContext);
 
 	/**
 	 * Build mesh renderer properties from the Cascade mesh type data + required module (mesh, override material, facing,
