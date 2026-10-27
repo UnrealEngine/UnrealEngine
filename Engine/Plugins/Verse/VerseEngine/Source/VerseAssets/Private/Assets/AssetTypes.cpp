@@ -819,6 +819,8 @@ void verse::material::PostSetAssetPath()
 		if (CVar_VerseMaterial_SkipAsyncLoadCallbackIfLoaded && AssetForEditor.Get() != nullptr)
 		{
 			// If already loaded just call InitializeMID directly. LoadAsync always delays by a frame.
+			// Get() caches the resolved object for the non-loading queries, with Load's disregard-for-GC rooting.
+			Get();
 			InitializeMID();
 		}
 		else
@@ -1140,6 +1142,51 @@ UMaterialInterface* verse::material::GetMaterialInterface()
 	return Get<UMaterialInterface>();
 }
 
+UMaterialInterface* verse::material::GetBackingMaterial() const
+{
+	if (MID)
+	{
+		return MID;
+	}
+	return Cast<UMaterialInterface>(Object);
+}
+
+UMaterialInterface* verse::material::GetSourceAsset()
+{
+	return Cast<UMaterialInterface>(Object);
+}
+
+const UMaterialInterface* verse::material::GetSourceAsset() const
+{
+	return Cast<UMaterialInterface>(Object);
+}
+
+FMaterialRenderProxy* verse::material::GetRenderProxy() const
+{
+	UMaterialInterface* RenderMaterial = GetBackingMaterial();
+	return RenderMaterial ? RenderMaterial->GetRenderProxy() : nullptr;
+}
+
+TSharedPtr<const FMaterialCachedTexturesSamplingInfo> verse::material::GetCachedTexturesSamplingInfo() const
+{
+	UMaterialInterface* RenderMaterial = GetBackingMaterial();
+	return RenderMaterial ? RenderMaterial->GetCachedTexturesSamplingInfo() : TSharedPtr<const FMaterialCachedTexturesSamplingInfo>();
+}
+
+void verse::material::GetUsedTextures(TArray<UTexture*>& OutTextures, TOptional<EMaterialQualityLevel::Type> InSpecificQualityLevel, TOptional<EShaderPlatform> InSpecificShaderPlatform) const
+{
+	if (UMaterialInterface* RenderMaterial = GetBackingMaterial())
+	{
+		RenderMaterial->GetUsedTextures(OutTextures, InSpecificQualityLevel, InSpecificShaderPlatform);
+	}
+}
+
+float verse::material::GetTextureDensity(FName TextureName, const FMeshUVChannelInfo& UVChannelData) const
+{
+	UMaterialInterface* RenderMaterial = GetBackingMaterial();
+	return RenderMaterial ? RenderMaterial->GetTextureDensity(TextureName, UVChannelData) : 0.0f;
+}
+
 void verse::material::InitializeMID()
 {
 	if (CVar_VerseMaterial_InitMIDOnServer || FApp::CanEverRender())
@@ -1333,9 +1380,11 @@ void verse::material::HandleObjectsReInstantiated(const TMap<UObject*, UObject*>
 		// Mark dirty any primitives using the old material
 		if (material* OldVerseMaterial = Cast<material>(ReplacedPair.Key))
 		{
-			if (UMaterialInterface* OldMaterialInterface = GetMaterialInterface(OldVerseMaterial))
+			// Used-material lists are asset-keyed; holders of the internal MID are still matched,
+			// since the affected-by walk includes instances of the asset.
+			if (UMaterialInterface* OldMaterialAsset = OldVerseMaterial->GetSourceAsset())
 			{
-				for (IPrimitiveComponent* PrimitiveComponent : ObjectCacheScope.GetContext().GetPrimitivesAffectedByMaterial(OldMaterialInterface))
+				for (IPrimitiveComponent* PrimitiveComponent : ObjectCacheScope.GetContext().GetPrimitivesAffectedByMaterial(OldMaterialAsset))
 				{
 					PrimitiveComponent->MarkRenderStateDirty();
 				}

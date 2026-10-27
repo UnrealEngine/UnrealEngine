@@ -7,6 +7,7 @@
 #include "Engine/StreamableManager.h"
 #include "Engine/WorldInitializationValues.h"
 #include "Net/Core/GroupedRepNotify.h"
+#include "Materials/IMaterial.h"
 #include "Net/Iris/ReplicationSystem/NetRootObjectAdapter.h"
 #include "Net/Iris/ReplicationSystem/NetRootObjectFactory.h"
 #include "UObject/SoftObjectPtr.h"
@@ -314,7 +315,7 @@ private:
 	UE_API virtual UClass* GetAssetStaticClass() const override;
 };
 
-class material : public asset, public material_like
+class material : public asset, public material_like, public IMaterial
 {
 	MATERIAL_DEF()
 
@@ -356,6 +357,18 @@ public:
 	UE_API UMaterialInterface* GetMaterialInterface();
 	UE_API void InitializeMID();
 
+	//~ Begin IMaterial Interface. These queries never load or mutate: loading and MID
+	//~ initialization belong to the lifecycle paths (PostSetAssetPath / InitializeMID).
+	virtual UObject* GetUObject() override { return this; }
+	virtual const UObject* GetUObject() const override { return this; }
+	UE_API virtual UMaterialInterface* GetSourceAsset() override;
+	UE_API virtual const UMaterialInterface* GetSourceAsset() const override;
+	UE_API virtual FMaterialRenderProxy* GetRenderProxy() const override;
+	UE_API virtual TSharedPtr<const FMaterialCachedTexturesSamplingInfo> GetCachedTexturesSamplingInfo() const override;
+	UE_API virtual void GetUsedTextures(TArray<UTexture*>& OutTextures, TOptional<EMaterialQualityLevel::Type> InSpecificQualityLevel = TOptional<EMaterialQualityLevel::Type>(), TOptional<EShaderPlatform> InSpecificShaderPlatform = TOptional<EShaderPlatform>()) const override;
+	UE_API virtual float GetTextureDensity(FName TextureName, const FMeshUVChannelInfo& UVChannelData) const override;
+	//~ End IMaterial Interface
+
 	/** Materials are replicated autnomously when Verse.Assets.RootObjectReplication is true */
 	UE_API static bool IsRootObjectReplicationEnabled();
 	
@@ -386,6 +399,10 @@ private:
 	void RefreshNestedMaterialLink(const FProperty* Property);
 
 	TMap<FName, TWeakObjectPtr<material>> NestedMaterialLinks;
+
+	// The UMaterialInterface backing the IMaterial queries: the internal MID when the class is
+	// parameterized, else the source asset if resolved. Never loads or mutates.
+	UMaterialInterface* GetBackingMaterial() const;
 
 	TObjectPtr<UVerseMaterialInstanceDynamic> MID;
 

@@ -49,7 +49,10 @@ public:
 	virtual UMaterialInterface* GetSourceAsset() = 0;
 	virtual const UMaterialInterface* GetSourceAsset() const = 0;
 
-	/** Render-thread callable, re-queried per draw. */
+	/**
+	 * Render-thread callable, re-queried per draw. Null is legal - an implementation whose asset has
+	 * not resolved cannot render yet - and callers fall back the same way they do for a null material.
+	 */
 	virtual FMaterialRenderProxy* GetRenderProxy() const = 0;
 
 	/** Textures this material samples and at what density; depends on its texture parameter values. */
