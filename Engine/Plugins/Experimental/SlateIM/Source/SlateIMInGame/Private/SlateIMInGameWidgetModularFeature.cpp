@@ -7,6 +7,7 @@
 #include "Features/IModularFeatures.h"
 #include "GameFramework/CheatManager.h"
 #include "SlateIMInGameWidgetBase.h"
+#include "SlateIMInGameNomadTab.h"
 #include "SlateIMInGameWidgetCheatManager.h"
 
 const FLazyName SlateIMInGameWidget::ModularFeatureName = TEXT("SlateIMInGameWidgets");
@@ -16,6 +17,13 @@ FSlateIMInGameWidgetModularFeature::FSlateIMInGameWidgetModularFeature(const FSt
 	, WidgetClass(InWidgetClass.Get())
 	, WidgetCommand(*FString::Printf(TEXT("SlateIM.ToggleInGameWidget.%s"), *InPath), TEXT(""), FConsoleCommandWithWorldDelegate::CreateRaw(this, &FSlateIMInGameWidgetModularFeature::ToggleWidget))
 {
+}
+
+FSlateIMInGameWidgetModularFeature::~FSlateIMInGameWidgetModularFeature() = default;
+
+void FSlateIMInGameWidgetModularFeature::InitDockTab(const TSubclassOf<ASlateIMInGameNomadTab>& InWidgetClass, const FSlateIMInGameDockTabArgs& InDockTabArgs)
+{
+	DockTab = FSlateIMInGameDockTab::Create(InWidgetClass, InDockTabArgs);
 }
 
 TSoftClassPtr<ASlateIMInGameWidgetBase> FSlateIMInGameWidgetModularFeature::FindWidgetClass(const FName Type, const FString& InPath)

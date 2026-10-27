@@ -3,6 +3,7 @@
 #include "SlateIMInGameNomadTab.h"
 
 #include "SlateIM.h"
+#include "SlateIMInGameDockTab.h"
 #include "Framework/Docking/TabManager.h"
 #include "Widgets/Docking/SDockTab.h"
 
@@ -17,6 +18,13 @@ void ASlateIMInGameNomadTab::Init(const FName& InTabName, const FStringView& InT
 
 void ASlateIMInGameNomadTab::OnWidgetStarted()
 {
+	if (FSlateIMInGameDockTab* const DockTab = FSlateIMInGameDockTab::FindForWidget(*this))
+	{
+		bHostedByDockTab = true;
+		DockTab->RegisterLiveWidget(*this);
+		return;
+	}
+
 	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(TabName, FOnSpawnTab::CreateLambda([this](const FSpawnTabArgs&)
 	{
 		return SNew(SDockTab)
@@ -33,6 +41,16 @@ void ASlateIMInGameNomadTab::OnWidgetStarted()
 
 void ASlateIMInGameNomadTab::OnWidgetStopped()
 {
+	if (bHostedByDockTab)
+	{
+		bHostedByDockTab = false;
+		if (FSlateIMInGameDockTab* const DockTab = FSlateIMInGameDockTab::FindForWidget(*this))
+		{
+			DockTab->UnregisterLiveWidget(*this);
+		}
+		return;
+	}
+
 	if (TSharedPtr<SDockTab> RootTabPin = RootTab.Pin())
 	{
 		RootTabPin->SetOnTabActivated(SDockTab::FOnTabActivatedCallback());
@@ -47,7 +65,7 @@ void ASlateIMInGameNomadTab::OnWidgetStopped()
 
 void ASlateIMInGameNomadTab::DrawWidget(const float DeltaTime)
 {
-	if (!SlateIM::CanUpdateSlateIM())
+	if (bHostedByDockTab || !SlateIM::CanUpdateSlateIM())
 	{
 		return;
 	}
@@ -89,9 +107,22 @@ void ASlateIMInGameNomadTab::OnTabActivated()
 void ASlateIMInGameNomadTab::OnTabDeactivated()
 {
 	TabContent.Reset();
+	RequestDestroy();
+}
+
+void ASlateIMInGameNomadTab::RequestDestroy()
+{
 	if (!bDestroyRequested)
 	{
 		bDestroyRequested = true;
-		Server_Destroy();
+		// A widget spawned locally (not replicated) has authority on a client, where the RPC would go to a server that never saw it.
+		if (HasAuthority())
+		{
+			Destroy();
+		}
+		else
+		{
+			Server_Destroy();
+		}
 	}
 }

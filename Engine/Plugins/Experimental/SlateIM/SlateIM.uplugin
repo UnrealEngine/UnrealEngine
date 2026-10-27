@@ -32,6 +32,11 @@
 			"LoadingPhase": "Default"
 		},
 		{
+			"Name": "SlateIMInGameEditor",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "SlateIMBlueprint",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
