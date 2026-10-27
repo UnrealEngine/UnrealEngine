@@ -2866,24 +2866,15 @@ void FNiagaraEditorUtilities::UserParameters::ReplaceUserParameterReferences(TSh
 		AttributeBindingInfo.Binding->SetValue(NewUserParameter.GetName(), AttributeBindingInfo.OwningEmitter, AttributeBindingInfo.SourceDataMode);
 	}
 	
-	for(UNiagaraNodeParameterMapGet* MapGet : GetParameterMapGetNodesWithUserParameter(SystemViewModel, OldUserParameter, Config))
+	TArray<UNiagaraGraph*> GraphsToRename;
+	for (UNiagaraNodeParameterMapGet* MapGet : GetParameterMapGetNodesWithUserParameter(SystemViewModel, OldUserParameter, Config))
 	{
-		TArray<UEdGraphPin*> OutputPins;
-		MapGet->GetOutputPins(OutputPins);
+		GraphsToRename.AddUnique(MapGet->GetNiagaraGraph());
+	}
 
-		for(UEdGraphPin* GraphPin : OutputPins)
-		{
-			if(GraphPin->PinType.PinSubCategory == UNiagaraNodeParameterMapBase::ParameterPinSubCategory && GraphPin->bOrphanedPin == false)
-			{
-				FNiagaraVariable RepresentingVariable = UEdGraphSchema_Niagara::PinToNiagaraVariable(GraphPin);
-
-				if(RepresentingVariable == OldUserParameter)
-				{
-					GraphPin->Modify();
-					GraphPin->PinName = NewUserParameter.GetName();
-				}
-			}
-		}
+	for (UNiagaraGraph* Graph : GraphsToRename)
+	{
+		Graph->RenameParameter(OldUserParameter, NewUserParameter.GetName());
 	}
 }
 
