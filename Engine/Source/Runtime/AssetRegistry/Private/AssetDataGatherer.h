@@ -132,12 +132,21 @@ struct FResults
 	TRingBuffer<FString> CookedPackageNamesWithoutAssetData;
 	TRingBuffer<FName> VerseFiles;
 	TArray<FString> BlockedFiles;
+	/**
+	 * Directory index (long package path -> package names) of the packages in Assets, AssetsForGameThread, Dependencies
+	 * and DependenciesForGameThread, so that a scoped ScanPathsSynchronous can find its pending results without visiting
+	 * every pending result. Every package added to those maps must be indexed using the Add/Append helpers below or call
+	 * IndexPackage explicitly. The index may also hold names of packages that have since been removed from the maps, in 
+	 * which case lookups ignore those, and TrimPackageIndex discards them.
+	 */
+	TDirectoryTree<TArray<FName>> PackagesByDirectory;
+	int32 NumIndexedPackages = 0;
 
 	SIZE_T GetAllocatedSize() const
 	{
 		return Assets.GetAllocatedSize() + AssetsForGameThread.GetAllocatedSize() + Paths.GetAllocatedSize() + Dependencies.GetAllocatedSize() +
 			DependenciesForGameThread.GetAllocatedSize() + CookedPackageNamesWithoutAssetData.GetAllocatedSize() + VerseFiles.GetAllocatedSize() +
-			BlockedFiles.GetAllocatedSize();
+			BlockedFiles.GetAllocatedSize() + PackagesByDirectory.GetAllocatedSize();
 	}
 	void Shrink()
 	{
@@ -149,8 +158,40 @@ struct FResults
 		CookedPackageNamesWithoutAssetData.Trim();
 		VerseFiles.Trim();
 		BlockedFiles.Shrink();
+		PackagesByDirectory.Shrink();
 	}
 	void Append(FResults&& Results);
+
+	/** Number of entries in Assets, AssetsForGameThread, Dependencies and DependenciesForGameThread. */
+	int32 NumPackageResults() const
+	{
+		return Assets.Num() + AssetsForGameThread.Num() + Dependencies.Num() + DependenciesForGameThread.Num();
+	}
+	/** Records PackageName in PackagesByDirectory under its parent directory. */
+	void IndexPackage(FName PackageName);
+	/** Records PackageNames in PackagesByDirectory under Directory, which must be their parent directory. */
+	void IndexPackages(FStringView Directory, TConstArrayView<FName> PackageNames);
+	/** Adds to AssetsForGameThread (or Assets) and indexes the package. */
+	void AddAsset(FName PackageName, TUniquePtr<FAssetData>&& AssetData, bool bForGameThread);
+	/** Adds to DependenciesForGameThread (or Dependencies) and indexes the package. */
+	void AddDependency(FName PackageName, FPackageDependencyData&& DependencyData, bool bForGameThread);
+	/** Moves all of InAssets into AssetsForGameThread (or Assets) and indexes their packages. */
+	void AppendAssets(TMultiMap<FName, TUniquePtr<FAssetData>>&& InAssets, bool bForGameThread);
+	/** Moves all of InDependencies into DependenciesForGameThread (or Dependencies) and indexes their packages. */
+	void AppendDependencies(TMultiMap<FName, FPackageDependencyData>&& InDependencies, bool bForGameThread);
+	/**
+	 * Moves every result of PackageName from this into OutResults (indexing it there).
+	 * Returns the number of results moved.
+	 */
+	int32 MovePackageResults(FName PackageName, FResults& OutResults);
+	/**
+	 * Moves the results of every package indexed directly under Directory (not its subdirectories) into
+	 * OutResults, and removes Directory from PackagesByDirectory.
+	 * Returns the number of results moved.
+	 */
+	int32 MoveDirectoryResults(FStringView Directory, FResults& OutResults);
+	/** Empties the index if the indexed maps are empty, and rebuilds it if it is mostly stale entries. */
+	void TrimPackageIndex();
 };
 
 /**

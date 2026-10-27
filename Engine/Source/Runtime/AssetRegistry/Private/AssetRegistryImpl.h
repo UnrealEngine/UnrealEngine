@@ -598,6 +598,13 @@ private:
 
 	void UpdateMaxSecondsPerFrame();
 
+	/**
+	 * Returns true if the initial search is waiting only on work that the game thread has to do.
+	 * If AssetRegistry.FlushGameThreadOnlyResultsSeconds > 0, the game thread Tick flushes them
+	 * using that budget rather than MaxSecondsPerFrame.
+	 */
+	bool ShouldFlushGameThreadOnlyResults() const;
+
 	/** Free slack memory accumulated by the asset registry. */
 	void Shrink();
 private:
@@ -954,6 +961,11 @@ public:
 	bool bHadAssetsToProcess = false;
 	bool bIsInGameThread = false;
 	bool bWaitingForCompletion = false;
+	/**
+	 * Set by the game thread Tick. When ShouldFlushGameThreadOnlyResults, TickGatherer replaces its time-sliced budget
+	 * with AssetRegistry.FlushGameThreadOnlyResultsSeconds.
+	 */
+	bool bAllowFlushGameThreadOnlyResults = false;
 };
 
 } // namespace Impl within namespace UE::AssetRegistry

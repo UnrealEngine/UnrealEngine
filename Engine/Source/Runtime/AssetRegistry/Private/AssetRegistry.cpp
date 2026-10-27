@@ -198,6 +198,19 @@ namespace UE::AssetRegistry::Impl
 		UE::AssetRegistry::Impl::MaxSecondsPerFrame,
 		TEXT("Maximum amount of time allowed for Asset Registry processing, in seconds"));
 
+	/**
+	 * During the initial search, once the only remaining work is what only the game thread can do (gathered results that
+	 * only the game thread can process, and completing the initial search), the game thread flushes in a single Tick with this
+	 * budget instead of MaxSecondsPerFrame. Otherwise it is done in MaxSecondsPerFrame time-slices and completing the initial
+	 * search waits on many (possibly long) frames.
+	 */
+	float FlushGameThreadOnlyResultsSeconds = 10.f;
+	static FAutoConsoleVariableRef CVarAssetRegistryFlushGameThreadOnlyResultsSeconds(
+		TEXT("AssetRegistry.FlushGameThreadOnlyResultsSeconds"),
+		UE::AssetRegistry::Impl::FlushGameThreadOnlyResultsSeconds,
+		TEXT("Time budget, in seconds, for one Tick to process the gathered results that only the game thread can process and complete ")
+		TEXT("the initial search, once only game thread work is all that is left of it. <= 0 disables this and uses AssetRegistry.MaxSecondsPerFrame time-slices."));
+
 	/** The max number of gathered asset/dependency results ready for processing in BackgroundResults when no GathererScope is provided. */
 	int32 MaxBackgroundResultsToConsumePerTick = 16*1024;
 	static FAutoConsoleVariableRef CVarAssetRegistryMaxBackgroundResultsToConsumePerTick(
@@ -4999,6 +5012,7 @@ void UAssetRegistryImpl::Tick(float DeltaTime)
 				TickContext.InterruptionContext.SetLimitedTickTime(TickStartTime, LocalMaxSecondsPerFrame);
 				TickContext.bHandleCompletion = true;
 				TickContext.bHandleDeferred = true;
+				TickContext.bAllowFlushGameThreadOnlyResults = true;
 				Status = GuardedData.TickGatherer(TickContext);
 				bInterruptedOrShouldProcessDeferredEvents = TickContext.InterruptionContext.WasInterrupted();
 			}
@@ -5144,10 +5158,28 @@ void FAssetRegistryImpl::UpdateMaxSecondsPerFrame()
 	MaxSecondsPerFrame = NewMaxSecondsPerFrame;
 }
 
+bool FAssetRegistryImpl::ShouldFlushGameThreadOnlyResults() const
+{
+	if (UE::AssetRegistry::Impl::FlushGameThreadOnlyResultsSeconds <= 0.f || !GlobalGatherer.IsValid()
+		|| !bInitialSearchStarted || IsInitialSearchCompleted())
+	{
+		return false;
+	}
+	// Results the background thread could process are still pending so keep the normal budget
+	if (!BackgroundResults.Assets.IsEmpty() || !BackgroundResults.Dependencies.IsEmpty())
+	{
+		return false;
+	}
+	// The only results that remain (if any) are for the game thread only
+	return GlobalGatherer->IsComplete();
+}
+
 namespace
 {
 /**
  * Moves the asset and dependency results whose package is in the GatherScope from InResults into OutResults.
+ * Uses InResults.PackagesByDirectory so that only the packages under the requested directories are visited, rather
+ * than every pending result.
  * For results not tracked per package, we move all pending data unilaterally as they are fast to process
  * and must be completed with the current GatherScope to ensure correctness.
 */
@@ -5156,79 +5188,33 @@ void MoveScopedResults(UE::AssetDataGather::FResults& InResults, const UE::Asset
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MoveScopedResults);
 
-	TSet<FName> ScopePackages;
-	ScopePackages.Reserve(GatherScope.Packages.Num());
+	InResults.TrimPackageIndex();
+
 	for (FName Package : GatherScope.Packages)
 	{
-		ScopePackages.Add(Package);
+		InResults.MovePackageResults(Package, OutResults);
 	}
 
-	// The source maps can hold many thousands of pending results, and this is called for every synchronous scan, so
-	// avoid converting each package name to a string unless directories were requested, and remember the answer per
-	// package since the asset and dependency maps hold mostly the same packages.
-	const bool bHasRecursiveDirectories = !GatherScope.RecursiveDirectories.IsEmpty();
-	TMap<FName, bool> PackageInDirectoriesCache;
-	auto IsPackageInScope = [&GatherScope, &ScopePackages, bHasRecursiveDirectories, &PackageInDirectoriesCache](FName PackageName) -> bool
+	if (InResults.NumPackageResults() > 0 && !GatherScope.RecursiveDirectories.IsEmpty())
+	{
+		TStringBuilder<256> PathBuilder;
+		for (const FString& ScopeDirectory : GatherScope.RecursiveDirectories)
 		{
-			if (ScopePackages.Contains(PackageName))
+			InResults.MoveDirectoryResults(ScopeDirectory, OutResults);
+			TArray<FString> RelativeChildren;
+			if (InResults.PackagesByDirectory.TryGetChildren(ScopeDirectory, RelativeChildren,
+				EDirectoryTreeGetFlags::Recursive | EDirectoryTreeGetFlags::ImpliedParent))
 			{
-				return true;
-			}
-			if (!bHasRecursiveDirectories)
-			{
-				return false;
-			}
-			if (const bool* bCachedInDirectories = PackageInDirectoriesCache.Find(PackageName))
-			{
-				return *bCachedInDirectories;
-			}
-			bool bInDirectories = false;
-			TStringBuilder<NAME_SIZE> PackageNameStr;
-			PackageName.ToString(PackageNameStr);
-			FStringView PackageNameView = PackageNameStr.ToView();
-			for (const FString& RequestedDir : GatherScope.RecursiveDirectories)
-			{
-				if (FPathViews::IsParentPathOf(RequestedDir, PackageNameView))
+				for (const FString& RelativeChild : RelativeChildren)
 				{
-					bInDirectories = true;
-					break;
+					PathBuilder.Reset();
+					PathBuilder << ScopeDirectory;
+					FPathViews::AppendPath(PathBuilder, RelativeChild);
+					InResults.MoveDirectoryResults(PathBuilder.ToView(), OutResults);
 				}
 			}
-			PackageInDirectoriesCache.Add(PackageName, bInDirectories);
-			return bInDirectories;
-		};
-	auto MoveScopedMap = [&IsPackageInScope, &ScopePackages, bHasRecursiveDirectories](auto& SourceMap, auto& DestMap)
-		{
-			if (!bHasRecursiveDirectories)
-			{
-				// Only specific packages were requested; skip iterating the whole map when none of them are in it.
-				bool bAnyInMap = false;
-				for (FName Package : ScopePackages)
-				{
-					if (SourceMap.Contains(Package))
-					{
-						bAnyInMap = true;
-						break;
-					}
-				}
-				if (!bAnyInMap)
-				{
-					return;
-				}
-			}
-			for (auto It = SourceMap.CreateIterator(); It; ++It)
-			{
-				if (IsPackageInScope(It->Key))
-				{
-					DestMap.Add(It->Key, MoveTemp(It->Value));
-					It.RemoveCurrent();
-				}
-			}
-		};
-	MoveScopedMap(InResults.Assets, OutResults.Assets);
-	MoveScopedMap(InResults.AssetsForGameThread, OutResults.AssetsForGameThread);
-	MoveScopedMap(InResults.Dependencies, OutResults.Dependencies);
-	MoveScopedMap(InResults.DependenciesForGameThread, OutResults.DependenciesForGameThread);
+		}
+	}
 
 	auto MoveRingBuffer = [](auto& SourceBuffer, auto& DestBuffer)
 		{
@@ -5281,6 +5267,7 @@ Impl::EGatherStatus FAssetRegistryImpl::TickGatherer(Impl::FTickContext& TickCon
 		{
 			BackgroundResults.Append(MoveTemp(PriorityResultsToProcess));
 		}
+		BackgroundResults.TrimPackageIndex();
 	};
 
 	// When we ScanPathsSynchronous, prioritize processing data that is specifically being requested for
@@ -5302,6 +5289,16 @@ Impl::EGatherStatus FAssetRegistryImpl::TickGatherer(Impl::FTickContext& TickCon
 		GlobalGatherer->GetAndTrimSearchResults(BackgroundResults, TickContext.ResultContext, nullptr, TickContext.bWaitingForCompletion ? -1 : MaxResultsToConsume);
 		ResultToProcess = &BackgroundResults;
 		UnscopedGatherRemainingResults = TickContext.ResultContext.NumResultsToProcess;
+	}
+
+	if (TickContext.bAllowFlushGameThreadOnlyResults && TickContext.InterruptionContext.IsTimeSlicingEnabled() && ShouldFlushGameThreadOnlyResults())
+	{
+		// Flush GameThread-only results with a fresh budget as we typically don't have many GameThread-only assets, and flushing them all
+		// with a configurable budget can prevent us from time-slicing the remaining work too aggressively. Time-slicing too aggressively postpones search completion.
+		// Time already spent in the caller's Tick (e.g. broadcasting the events of what the background thread processed) should not count against
+		// the flush budget. A flush that runs out of time leaves the caller's Tick over its own budget, so Tick ends rather than starting another flush.
+		TickContext.InterruptionContext.SetLimitedTickTime(FPlatformTime::Seconds(),
+			UE::AssetRegistry::Impl::FlushGameThreadOnlyResultsSeconds);
 	}
 
 	TickContext.SetNumGatherFromDiskPendingDirty(); // Invalidate cache if used in an earlier TickGatherer call
@@ -5479,10 +5476,10 @@ Impl::EGatherStatus FAssetRegistryImpl::TickGatherer(Impl::FTickContext& TickCon
 							// This will cause us to return UnableToProgress status
 							break;
 						}
-						ResultToProcess->Assets.Append(MoveTemp(DeferredAssets));
-						ResultToProcess->AssetsForGameThread.Append(MoveTemp(DeferredAssetsForGameThread));
-						ResultToProcess->Dependencies.Append(MoveTemp(DeferredDependencies));
-						ResultToProcess->DependenciesForGameThread.Append(MoveTemp(DeferredDependenciesForGameThread));
+						ResultToProcess->AppendAssets(MoveTemp(DeferredAssets), false /* bForGameThread */);
+						ResultToProcess->AppendAssets(MoveTemp(DeferredAssetsForGameThread), true /* bForGameThread */);
+						ResultToProcess->AppendDependencies(MoveTemp(DeferredDependencies), false /* bForGameThread */);
+						ResultToProcess->AppendDependencies(MoveTemp(DeferredDependenciesForGameThread), true /* bForGameThread */);
 					}
 				}
 			}
@@ -6278,7 +6275,7 @@ Could not execute PostLoadAssetRegistryTags. We will try again later. Until then
 			// to find it when we reprocess the DeferredAssetsForGameThread after clearing the rest of the results queue.
 			for (FPackageDependencyData& Data : PackageDependencyDatas)
 			{
-				BackgroundResults.DependenciesForGameThread.Add(PackageFName, Data);
+				BackgroundResults.AddDependency(PackageFName, MoveTemp(Data), true /* bForGameThread */);
 			}
 			PackageDependencyDatas.Empty();
 		}
@@ -8059,7 +8056,7 @@ void FAssetRegistryImpl::AssetSearchDataGathered(Impl::FEventContext& EventConte
 		{
 			if (RequestedGameThreadClass.IsValid() && DeferFlag == EDeferFlag::QueueToGameThread)
 			{
-				BackgroundResults.AssetsForGameThread.Add(BackgroundAssetPackageName, MoveTemp(BackgroundResult));
+				BackgroundResults.AddAsset(BackgroundAssetPackageName, MoveTemp(BackgroundResult), true /* bForGameThread */);
 				RequestGameThreadProcessClass(RequestedGameThreadClass);
 			}
 			else

@@ -4214,6 +4214,7 @@ namespace UE::AssetDataGather
 {
 void FResults::Append(FResults&& Results)
 {
+	const int32 NumAppendedPackageResults = Results.NumPackageResults();
 	Assets.Append(MoveTemp(Results.Assets));
 	AssetsForGameThread.Append(MoveTemp(Results.AssetsForGameThread));
 
@@ -4233,6 +4234,166 @@ void FResults::Append(FResults&& Results)
 	Results.VerseFiles.Reset();
 
 	BlockedFiles.Append(MoveTemp(Results.BlockedFiles));
+
+	// Most of Results was moved above so only carry over its index if it indexed anything we now hold. 
+	if (NumAppendedPackageResults > 0)
+	{
+		for (TDirectoryTree<TArray<FName>>::FIterator It = Results.PackagesByDirectory.CreateIterator(); It; ++It)
+		{
+			IndexPackages((*It).Key, (*It).Value);
+		}
+	}
+	Results.PackagesByDirectory.Empty();
+	Results.NumIndexedPackages = 0;
+}
+
+void FResults::IndexPackage(FName PackageName)
+{
+	TStringBuilder<256> PackageNameStr;
+	PackageName.AppendString(PackageNameStr);
+
+	// Add PackageName to our Directory->Packages map. Duplicates in the Packages array are fine 
+	// as we consume all data per package per directory so any duplicate will simply 
+	// equate to something already consumed
+	PackagesByDirectory.FindOrAdd(FPathViews::GetPath(PackageNameStr.ToView())).Add(PackageName);
+	NumIndexedPackages++;
+}
+
+void FResults::IndexPackages(FStringView Directory, TConstArrayView<FName> PackageNames)
+{
+	if (PackageNames.IsEmpty())
+	{
+		return;
+	}
+	// Add PackageName to our Directory->Packages map. Duplicates in the Packages array are fine 
+	// as we consume all data per package per directory so any duplicate will simply 
+	// equate to something already consumed
+	PackagesByDirectory.FindOrAdd(Directory).Append(PackageNames);
+	NumIndexedPackages += PackageNames.Num();
+}
+
+void FResults::AddAsset(FName PackageName, TUniquePtr<FAssetData>&& AssetData, bool bForGameThread)
+{
+	(bForGameThread ? AssetsForGameThread : Assets).Add(PackageName, MoveTemp(AssetData));
+	IndexPackage(PackageName);
+}
+
+void FResults::AddDependency(FName PackageName, FPackageDependencyData&& DependencyData, bool bForGameThread)
+{
+	(bForGameThread ? DependenciesForGameThread : Dependencies).Add(PackageName, MoveTemp(DependencyData));
+	IndexPackage(PackageName);
+}
+
+void FResults::AppendAssets(TMultiMap<FName, TUniquePtr<FAssetData>>&& InAssets, bool bForGameThread)
+{
+	FName PreviousPackageName;
+	for (TPair<FName, TUniquePtr<FAssetData>>& Pair : InAssets)
+	{
+		if (Pair.Key != PreviousPackageName)
+		{
+			IndexPackage(Pair.Key);
+			PreviousPackageName = Pair.Key;
+		}
+	}
+	(bForGameThread ? AssetsForGameThread : Assets).Append(MoveTemp(InAssets));
+}
+
+void FResults::AppendDependencies(TMultiMap<FName, FPackageDependencyData>&& InDependencies, bool bForGameThread)
+{
+	FName PreviousPackageName;
+	for (TPair<FName, FPackageDependencyData>& Pair : InDependencies)
+	{
+		if (Pair.Key != PreviousPackageName)
+		{
+			IndexPackage(Pair.Key);
+			PreviousPackageName = Pair.Key;
+		}
+	}
+	(bForGameThread ? DependenciesForGameThread : Dependencies).Append(MoveTemp(InDependencies));
+}
+
+int32 FResults::MovePackageResults(FName PackageName, FResults& OutResults)
+{
+	int32 NumMoved = 0;
+	auto MoveFromMap = [PackageName, &NumMoved](auto& SourceMap, auto& DestMap)
+	{
+		for (auto It = SourceMap.CreateKeyIterator(PackageName); It; ++It)
+		{
+			DestMap.Add(PackageName, MoveTemp(It.Value()));
+			It.RemoveCurrent();
+			++NumMoved;
+		}
+	};
+	MoveFromMap(Assets, OutResults.Assets);
+	MoveFromMap(AssetsForGameThread, OutResults.AssetsForGameThread);
+	MoveFromMap(Dependencies, OutResults.Dependencies);
+	MoveFromMap(DependenciesForGameThread, OutResults.DependenciesForGameThread);
+	if (NumMoved > 0)
+	{
+		OutResults.IndexPackage(PackageName);
+	}
+	return NumMoved;
+}
+
+int32 FResults::MoveDirectoryResults(FStringView Directory, FResults& OutResults)
+{
+	check(&OutResults != this);
+	const TArray<FName>* PackageNames = PackagesByDirectory.Find(Directory);
+	if (!PackageNames)
+	{
+		return 0;
+	}
+	int32 NumMoved = 0;
+	for (FName PackageName : *PackageNames)
+	{
+		NumMoved += MovePackageResults(PackageName, OutResults);
+	}
+	NumIndexedPackages -= PackageNames->Num();
+	PackagesByDirectory.Remove(Directory);
+	return NumMoved;
+}
+
+void FResults::TrimPackageIndex()
+{
+	const int32 NumResults = NumPackageResults();
+	if (NumResults == 0)
+	{
+		if (NumIndexedPackages > 0)
+		{
+			PackagesByDirectory.Empty();
+			NumIndexedPackages = 0;
+		}
+		return;
+	}
+
+	// Entries for removed packages are left behind as results are processed. Rebuild once they dominate the index so
+	// its size, and the cost of scoped lookups, stays proportional to the number of pending results.
+	constexpr int32 StaleIndexFactor = 4;
+	constexpr int32 MinIndexSizeToRebuild = 1024;
+	if (NumIndexedPackages <= StaleIndexFactor * NumResults + MinIndexSizeToRebuild)
+	{
+		return;
+	}
+	PackagesByDirectory.Empty();
+	NumIndexedPackages = 0;
+	TSet<FName> IndexedPackages;
+	IndexedPackages.Reserve(NumResults);
+	auto IndexKeys = [this, &IndexedPackages](const auto& Map)
+	{
+		for (const auto& Pair : Map)
+		{
+			bool bAlreadyIndexed = false;
+			IndexedPackages.Add(Pair.Key, &bAlreadyIndexed);
+			if (!bAlreadyIndexed)
+			{
+				IndexPackage(Pair.Key);
+			}
+		}
+	};
+	IndexKeys(Assets);
+	IndexKeys(AssetsForGameThread);
+	IndexKeys(Dependencies);
+	IndexKeys(DependenciesForGameThread);
 }
 } // namespace UE::AssetDataGather
 
@@ -5636,30 +5797,46 @@ int32 FAssetDataGatherer::GetPackageResults(UE::AssetDataGather::FResults& InOut
 
 	FGathererScopeLock ResultsScopeLock(&ResultsLock);
 
-	auto GatherDirectoryResults = [&InOutResults](FDirectoryResults& DirectoryResults)
+	TArray<FName, TInlineAllocator<64>> DirectoryPackageNames;
+	auto AddDirectoryPackageName = [&DirectoryPackageNames](FName PackageName)
 	{
+		// Results of the same package are contiguous so skipping consecutive duplicates keeps the index small
+		if (DirectoryPackageNames.IsEmpty() || DirectoryPackageNames.Last() != PackageName)
+		{
+			DirectoryPackageNames.Add(PackageName);
+		}
+	};
+	auto GatherDirectoryResults = [&InOutResults, &DirectoryPackageNames, &AddDirectoryPackageName](FStringView Directory,
+		FDirectoryResults& DirectoryResults)
+	{
+		DirectoryPackageNames.Reset();
 		for (TUniquePtr<FAssetData>& AssetData : DirectoryResults.AssetResults)
 		{
+			AddDirectoryPackageName(AssetData->PackageName);
 			InOutResults.Assets.Add(AssetData->PackageName, MoveTemp(AssetData));
 		}
 		for (TUniquePtr<FAssetData>& AssetData : DirectoryResults.AssetResultsForGameThread)
 		{
+			AddDirectoryPackageName(AssetData->PackageName);
 			InOutResults.AssetsForGameThread.Add(AssetData->PackageName, MoveTemp(AssetData));
 		}
 		for (FPackageDependencyData& DependencyData : DirectoryResults.DependencyResults)
 		{
 			FName PackageName = DependencyData.PackageName;
+			AddDirectoryPackageName(PackageName);
 			InOutResults.Dependencies.Add(PackageName, MoveTemp(DependencyData));
 		}
 		for (FPackageDependencyData& DependencyData : DirectoryResults.DependencyResultsForGameThread)
 		{
 			FName PackageName = DependencyData.PackageName;
+			AddDirectoryPackageName(PackageName);
 			InOutResults.DependenciesForGameThread.Add(PackageName, MoveTemp(DependencyData));
 		}
 		DirectoryResults.AssetResults.Reset();
 		DirectoryResults.AssetResultsForGameThread.Reset();
 		DirectoryResults.DependencyResults.Reset();
 		DirectoryResults.DependencyResultsForGameThread.Reset();
+		InOutResults.IndexPackages(Directory, DirectoryPackageNames);
 	};
 
 	if (!GatherScope)
@@ -5670,7 +5847,7 @@ int32 FAssetDataGatherer::GetPackageResults(UE::AssetDataGather::FResults& InOut
 			const int32 NumConsumed = NumResultsByDirectory;
 			for (TDirectoryTree<FDirectoryResults>::FIterator It = PackageResultsByDirectory.CreateIterator(); It; ++It)
 			{
-				GatherDirectoryResults((*It).Value);
+				GatherDirectoryResults((*It).Key, (*It).Value);
 			}
 			PackageResultsByDirectory.Empty();
 			NumResultsByDirectory = 0;
@@ -5685,7 +5862,7 @@ int32 FAssetDataGatherer::GetPackageResults(UE::AssetDataGather::FResults& InOut
 		{
 			FDirectoryResults& DirectoryResults = (*It).Value;
 			NumConsumed += DirectoryResults.Num();
-			GatherDirectoryResults(DirectoryResults);
+			GatherDirectoryResults((*It).Key, DirectoryResults);
 			DirsToRemove.Emplace((*It).Key);
 		}
 		for (const FString& Directory : DirsToRemove)
@@ -5707,7 +5884,7 @@ int32 FAssetDataGatherer::GetPackageResults(UE::AssetDataGather::FResults& InOut
 			const int32 DirectoryResultsNum = DirectoryResults->Num();
 			NumResultsByDirectory -= DirectoryResultsNum;
 			NumConsumed += DirectoryResultsNum;
-			GatherDirectoryResults(*DirectoryResults);
+			GatherDirectoryResults(ScopeDirectory, *DirectoryResults);
 			DirsToRemove.Emplace(ScopeDirectory);
 		}
 		TArray<FString> RelativeChildren;
@@ -5725,7 +5902,7 @@ int32 FAssetDataGatherer::GetPackageResults(UE::AssetDataGather::FResults& InOut
 					const int32 DirectoryResultsNum = DirectoryResults->Num();
 					NumResultsByDirectory -= DirectoryResultsNum;
 					NumConsumed += DirectoryResultsNum;
-					GatherDirectoryResults(*DirectoryResults);
+					GatherDirectoryResults(ChildPath, *DirectoryResults);
 					DirsToRemove.Emplace(ChildPath);
 				}
 			}
@@ -5772,6 +5949,10 @@ int32 FAssetDataGatherer::GetPackageResults(UE::AssetDataGather::FResults& InOut
 		MoveMatchingDeps(DirectoryResults->DependencyResults, InOutResults.Dependencies);
 		MoveMatchingDeps(DirectoryResults->DependencyResultsForGameThread, InOutResults.DependenciesForGameThread);
 		const int32 NumPackagesConsumed = NumBeforeConsume - DirectoryResults->Num();
+		if (NumPackagesConsumed > 0)
+		{
+			InOutResults.IndexPackages(DirView, MakeArrayView(&PackageName, 1));
+		}
 		NumResultsByDirectory -= NumPackagesConsumed;
 		NumConsumed += NumPackagesConsumed;
 		if (DirectoryResults->IsEmpty())
@@ -7660,6 +7841,91 @@ bool FCacheShardCountTest::RunTest(const FString& Parameters)
 	Buckets[0] = CharsPerShard * 3;
 	TestEqual(TEXT("Indivisible bucket keeps the count"), FGatherSettings::GrowCacheShardCountForBuckets(2, Buckets, MaxShard), 2);
 	TestEqual(TEXT("Indivisible bucket weight"), MaxShard, CharsPerShard * 3);
+
+	return true;
+}
+
+// The per-directory package index that FResults keeps for scoped (ScanPathsSynchronous) lookups.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGathererResultsPackageIndexTest,
+	"System.AssetRegistry.Gatherer.ResultsPackageIndex",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::EngineFilter);
+
+bool FGathererResultsPackageIndexTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::AssetDataGather;
+
+	const FTopLevelAssetPath TestClassPath(TEXT("/Script/AssetRegistryGathererTests"), TEXT("GathererTestType"));
+	const FName PackageA1(TEXT("/Test/A/P1"));
+	const FName PackageAB2(TEXT("/Test/A/B/P2"));
+	auto MakeAsset = [&TestClassPath](FName PackageName)
+	{
+		TStringBuilder<256> PackageNameStr;
+		PackageName.AppendString(PackageNameStr);
+		return MakeUnique<FAssetData>(PackageName, FName(FPathViews::GetPath(PackageNameStr.ToView())), FName(TEXT("Asset")),
+			TestClassPath, FAssetDataTagMap());
+	};
+	auto MakeDependency = [](FName PackageName)
+	{
+		FPackageDependencyData DependencyData;
+		DependencyData.PackageName = PackageName;
+		return DependencyData;
+	};
+	auto IndexContains = [](const FResults& Results, const TCHAR* Directory, FName PackageName)
+	{
+		const TArray<FName>* PackageNames = Results.PackagesByDirectory.Find(Directory);
+		return PackageNames && PackageNames->Contains(PackageName);
+	};
+
+	// The Add and Append helpers index packages under their parent directory
+	FResults Results;
+	Results.AddAsset(PackageA1, MakeAsset(PackageA1), false /* bForGameThread */);
+	Results.AddDependency(PackageA1, MakeDependency(PackageA1), false /* bForGameThread */);
+	{
+		TMultiMap<FName, TUniquePtr<FAssetData>> GameThreadAssets;
+		GameThreadAssets.Add(PackageAB2, MakeAsset(PackageAB2));
+		Results.AppendAssets(MoveTemp(GameThreadAssets), true /* bForGameThread */);
+	}
+	TestTrue(TEXT("Add: packages are indexed by directory"), IndexContains(Results, TEXT("/Test/A"), PackageA1)
+		&& IndexContains(Results, TEXT("/Test/A/B"), PackageAB2));
+	TestEqual(TEXT("Append: AppendAssets uses the requested map"), Results.AssetsForGameThread.Num(), 1);
+
+	// MovePackageResults moves every result of a package and indexes it in the destination
+	FResults Moved;
+	TestEqual(TEXT("Move: the package's asset and dependency are moved"), Results.MovePackageResults(PackageA1, Moved), 2);
+	TestFalse(TEXT("Move: the source no longer has the package"), Results.Assets.Contains(PackageA1)
+		|| Results.Dependencies.Contains(PackageA1));
+	TestTrue(TEXT("Move: the destination indexes the package"), IndexContains(Moved, TEXT("/Test/A"), PackageA1));
+	TestEqual(TEXT("Move: moving a package that is not present moves nothing"), Results.MovePackageResults(PackageA1, Moved), 0);
+
+	// Append carries the index over with the results
+	FResults Appended;
+	Appended.Append(MoveTemp(Moved));
+	TestTrue(TEXT("Append: the appended package is indexed"), IndexContains(Appended, TEXT("/Test/A"), PackageA1));
+	TestEqual(TEXT("Append: the source index is emptied"), Moved.NumIndexedPackages, 0);
+
+	// MoveDirectoryResults moves the packages indexed under a directory and removes the directory from the index
+	FResults MovedDirectory;
+	const int32 NumIndexedBeforeMoveDirectory = Results.NumIndexedPackages;
+	TestEqual(TEXT("MoveDirectory: a directory with no index entry moves nothing"),
+		Results.MoveDirectoryResults(TEXT("/Test"), MovedDirectory), 0);
+	TestEqual(TEXT("MoveDirectory: the directory's package is moved"),
+		Results.MoveDirectoryResults(TEXT("/Test/A/B"), MovedDirectory), 1);
+	TestEqual(TEXT("MoveDirectory: the destination keeps the requested map"), MovedDirectory.AssetsForGameThread.Num(), 1);
+	TestTrue(TEXT("MoveDirectory: the destination indexes the package"), IndexContains(MovedDirectory, TEXT("/Test/A/B"), PackageAB2));
+	TestTrue(TEXT("MoveDirectory: the directory is removed from the source index"),
+		Results.PackagesByDirectory.Find(TEXT("/Test/A/B")) == nullptr);
+	TestEqual(TEXT("MoveDirectory: the source index count is decremented"), Results.NumIndexedPackages,
+		NumIndexedBeforeMoveDirectory - 1);
+	TestEqual(TEXT("MoveDirectory: moving a directory again moves nothing"),
+		Results.MoveDirectoryResults(TEXT("/Test/A/B"), MovedDirectory), 0);
+
+	// Results now only has stale entries left in its index (PackageA1, indexed once for its asset and once for its
+	// dependency, was moved out above). The index is discarded once the results it describes are gone.
+	TestEqual(TEXT("Trim: the source has no results left"), Results.NumPackageResults(), 0);
+	TestTrue(TEXT("Trim: the source index still holds stale entries"), Results.NumIndexedPackages > 0);
+	Results.TrimPackageIndex();
+	TestEqual(TEXT("Trim: the index is emptied with the results"), Results.NumIndexedPackages, 0);
+	TestTrue(TEXT("Trim: the index tree is emptied with the results"), Results.PackagesByDirectory.IsEmpty());
 
 	return true;
 }
