@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "HAL/Event.h"
 #include "HAL/RunnableThread.h"
 #include "HAL/Runnable.h"
 #include "Containers/Ticker.h"
@@ -42,7 +43,7 @@ private:
 	private:
 
 		FCaptureTimerManager* Owner;
-		std::atomic_bool bShouldRun = true;
+		FEventRef StopEvent{ EEventMode::ManualReset };
 		const float IdealTimeResolution;
 	};
 

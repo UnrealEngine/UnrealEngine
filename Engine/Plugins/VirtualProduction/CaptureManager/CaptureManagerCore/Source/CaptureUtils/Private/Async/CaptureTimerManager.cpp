@@ -52,15 +52,16 @@ FCaptureTimerManager::FTimerManagerRunnable::FTimerManagerRunnable(FCaptureTimer
 uint32 FCaptureTimerManager::FTimerManagerRunnable::Run()
 {
 	double LastTime = FPlatformTime::Seconds();
+	float WaitSeconds = 0.0f;
 
-	while (bShouldRun.load())
+	while (!StopEvent->Wait(FTimespan::FromSeconds(WaitSeconds)))
 	{
 		const double CurrentTime = FPlatformTime::Seconds();
 		const double DeltaTime = CurrentTime - LastTime;
 
 		Owner->Ticker.Tick(DeltaTime);
 
-		FPlatformProcess::Sleep(FMath::Max<float>(0.0f, IdealTimeResolution - (FPlatformTime::Seconds() - LastTime)));
+		WaitSeconds = FMath::Max<float>(0.0f, IdealTimeResolution - (FPlatformTime::Seconds() - LastTime));
 
 		LastTime = CurrentTime;
 	}
@@ -72,7 +73,7 @@ uint32 FCaptureTimerManager::FTimerManagerRunnable::Run()
 
 void FCaptureTimerManager::FTimerManagerRunnable::Stop()
 {
-	bShouldRun.store(false);
+	StopEvent->Trigger();
 }
 
 }
