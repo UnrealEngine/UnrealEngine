@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 #include "BindableValue/UAFBindableTypes.h"
+#include "Module/UAFMeshTransformComponent.h"
+#include "UAF/AnimNodeCore/IUAFNodeComponentCache.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
 #include "UAF/AnimNodeCore/UAFOverlayModifierAnimNode.h"
 #include "UAF/AnimOps/UAFSteeringAnimOp.h"
@@ -21,9 +23,6 @@ struct FUAFSteeringNodeDesc : public FUAFOverlayModifierWeightDesc
 
 	UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 	FBindableQuat TargetOrientation;
-
-	UPROPERTY(EditAnywhere, Category = Properties)
-	FBindableTransform RootBoneTransform;
 
 	// The number of seconds in the future before we should reach the TargetOrientation when play animations with no root motion rotation
 	UPROPERTY(EditAnywhere, Category = Properties)
@@ -56,7 +55,7 @@ struct FUAFSteeringNodeDesc : public FUAFOverlayModifierWeightDesc
 	virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 };
 
-class FUAFSteeringNode : public FUAFModifierAnimNode
+class FUAFSteeringNode : public FUAFModifierAnimNode, public IUAFNodeComponentCaches<FUAFMeshTransformComponent>
 {
 public:
 	UE_API FUAFSteeringNode(FUAFAnimGraphUpdateContext& Context, const FUAFSteeringNodeDesc& InData, const FUAFAnimNodePtr& Child = nullptr);

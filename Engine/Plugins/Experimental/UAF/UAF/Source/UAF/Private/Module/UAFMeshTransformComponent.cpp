@@ -10,6 +10,7 @@
 void FUAFMeshTransformComponent::SetMeshTransform(const FTransform& InMeshTransform)
 {
 	MeshTransform = InMeshTransform;
+	bHasMeshTransform = true;
 	if (WorldTransformDataSource)
 	{
 		WorldTransformDataSource->SetWorldTransform(MeshTransform);

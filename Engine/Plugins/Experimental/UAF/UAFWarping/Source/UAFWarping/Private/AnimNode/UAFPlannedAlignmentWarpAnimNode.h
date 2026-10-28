@@ -4,6 +4,7 @@
 
 #include "BindableValue/UAFBindableTypes.h"
 #include "Kismet/KismetMathLibrary.h"
+#include "Module/UAFMeshTransformComponent.h"
 #include "UAF/AbstractSkeleton/LabelBinding.h"
 #include "UAF/AnimNodeCore/IUAFNodeComponentCache.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
@@ -85,10 +86,6 @@ USTRUCT()
 struct FUAFPlannedAlignmentWarpSettings
 {
 	GENERATED_BODY()
-
-	// Actor-space root transform this frame, before root motion is applied. Used to place the plan in the world.
-	UPROPERTY(EditAnywhere, Category = TargetTransform)
-	FBindableTransform RootBoneTransform;
 
 	// World transform to align to. Read once, when the alignment path is planned.
 	UPROPERTY(EditAnywhere, Category = TargetTransform)
@@ -217,11 +214,11 @@ struct FUAFPlannedAlignmentWarpAnimNodeDesc : public FUAFModifierAnimNodeDesc
  */
 struct FUAFPlannedAlignmentWarpAnimNode
 	: FUAFModifierAnimNode
-	, IUAFNodeComponentCaches<FUAFPoseAttributeRequestComponent>
+	, IUAFNodeComponentCaches<FUAFPoseAttributeRequestComponent, FUAFMeshTransformComponent>
 {
 	using DescType = FUAFPlannedAlignmentWarpAnimNodeDesc;
 
-	FUAFPlannedAlignmentWarpAnimNode(FUAFAnimGraphUpdateContext& Context, const FUAFPlannedAlignmentWarpAnimNodeDesc& InData);
+	FUAFPlannedAlignmentWarpAnimNode(FUAFAnimGraphUpdateContext& Context, const FUAFPlannedAlignmentWarpAnimNodeDesc& InData, const FUAFAnimNodePtr& Child = nullptr);
 
 	virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
 

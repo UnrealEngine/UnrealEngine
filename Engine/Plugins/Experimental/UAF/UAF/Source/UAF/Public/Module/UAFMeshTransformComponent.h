@@ -22,12 +22,18 @@ struct FUAFMeshTransformComponent : public FUAFModuleInstanceComponent
 	UE_API void SetMeshTransform(const FTransform& InMeshTransform);
 	const FTransform& GetMeshTransform() const { return MeshTransform; }
 
+	/** Returns true once a host has set the mesh transform. */
+	bool HasMeshTransform() const { return bHasMeshTransform; }
+
 	// Lazily allocates a data source mirroring MeshTransform.
 	UE_API URigVMWorldTransformDataSource* GetWorldTransformDataSource();
 
 private:
 	UPROPERTY(Transient)
 	FTransform MeshTransform = FTransform::Identity;
+
+	UPROPERTY(Transient)
+	bool bHasMeshTransform = false;
 
 	UPROPERTY(Transient)
 	TObjectPtr<URigVMWorldTransformDataSource> WorldTransformDataSource = nullptr;

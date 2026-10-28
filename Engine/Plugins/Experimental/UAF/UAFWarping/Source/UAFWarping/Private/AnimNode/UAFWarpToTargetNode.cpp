@@ -3,8 +3,10 @@
 #include "UAFWarpToTargetNode.h"
 #include "Animation/AnimRootMotionProvider.h"
 #include "AnimNextWarpingLog.h"
+#include "Module/UAFMeshTransformComponent.h"
 #include "TwoBoneIK.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
+#include "UAF/AnimNodes/UAFRootTransform.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "UAF/ValueRuntime/Transformers/BoneSpace.h"
 #include "VisualLogger/VisualLogger.h"
@@ -89,7 +91,7 @@ FUAFWarpToTargetNode::FUAFWarpToTargetNode(FUAFAnimGraphUpdateContext& Context, 
 
 void FUAFWarpToTargetNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 {
-	PostAnimOp.RootBoneTransform = Data.RootBoneTransform.GetValue(Context.GetVariablesOwner());
+	PostAnimOp.RootBoneTransform = GetRootTransformWorld(Context, GetCachedComponent<FUAFMeshTransformComponent>());
 	PostAnimOp.TargetRootBoneTransform = Data.TargetRootBoneTransform.GetValue(Context.GetVariablesOwner());
 }
 

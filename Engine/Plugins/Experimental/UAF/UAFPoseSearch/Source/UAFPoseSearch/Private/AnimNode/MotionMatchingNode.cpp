@@ -8,10 +8,8 @@
 #include "Animation/BlendSpace.h"
 #include "AnimNode/IUAFAnimNodePoseHistory.h"
 #include "AnimNodes/UAFMirrorNode.h"
-#include "Component/AnimNextComponent.h"
-#include "Components/SkeletalMeshComponent.h"
-#include "GameFramework/Actor.h"
 #include "IObjectChooser.h"
+#include "Module/UAFMeshTransformComponent.h"
 #include "PoseSearch/MultiAnimAsset.h"
 #include "PoseSearch/PoseSearchContext.h"
 #include "PoseSearch/PoseSearchDatabase.h"
@@ -28,6 +26,7 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodes/UAFBlendSpacePlayerNode.h"
 #include "UAF/AnimNodes/UAFCompositePlayerNode.h"
+#include "UAF/AnimNodes/UAFRootTransform.h"
 #include "UAF/AnimNodes/UAFScalePlayRateNode.h"
 #include "UAF/AnimNodes/UAFSequencePlayerNode.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
@@ -146,6 +145,7 @@ void FUAFMotionMatchingWarpAnimOp::NetSerialize(FArchive& Ar)
 	Ar << bEnabled;
 	Private::SerializeSearchResult(Ar, SearchResult);
 	Ar << ComponentTransform;
+	Ar << RootTransform;
 	Ar << CurrentResultRoleIndex;
 	Ar << bWarpUsingRootBone;
 	Ar << WarpingRotationRatio;
@@ -166,6 +166,7 @@ void FUAFMotionMatchingWarpAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Eval
 	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "WarpingTranslationCurveName", WarpingTranslationCurveName);
 	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "CurrentResultRoleIndex", CurrentResultRoleIndex);
 	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "ComponentTransform", FStructView::Make(ComponentTransform));
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "RootTransform", FStructView::Make(RootTransform));
 
 	if (!bEnabled || CurrentResultRoleIndex == INDEX_NONE)
 	{
@@ -250,9 +251,8 @@ void FUAFMotionMatchingWarpAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Eval
 
 	CalculateFullAlignedTransforms(SearchResult, SearchResult.SelectedTime, 0.f, bWarpUsingRootBone, FullAlignedTransforms);
 
-	// @todo: implement this properly once we have UE::AnimationWarping::FRootOffsetProvider
 	const FTransform& MeshWithoutOffset = ComponentTransform;
-	const FTransform& MeshWithOffset = MeshWithoutOffset;
+	const FTransform& MeshWithOffset = RootTransform;
 
 	// Note: keep in mind DeltaAlignment is relative to the previous execution frame so we still need to extract and apply the
 	// current animation root motion transform to get to the current frame full aligned transform.
@@ -657,23 +657,16 @@ void FMotionMatchingNode::UpdateSearch(FUAFAnimGraphUpdateContext& Context)
 			const int32 CurrentResultRoleIndex = GetRoleIndex(MultiAnimAsset, MotionMatchingState.SearchResult.Role);
 			if (CurrentResultRoleIndex != INDEX_NONE)
 			{
-				// @todo: WIP hacky, non thread safe (unless proper tick dependencies are in place) way to retrieve the mesh transform until we find a better way
-				if (const UUAFComponent* AnimNextComponent = Cast<UUAFComponent>(AnimContext))
-				{
-					if (const AActor* Actor = AnimNextComponent->GetOwner())
-					{
-						if (const USkeletalMeshComponent* SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>())
-						{
-							WarpAnimOp.bEnabled = true;
-							WarpAnimOp.SearchResult = MotionMatchingState.SearchResult;
-							WarpAnimOp.ComponentTransform = SkeletalMeshComponent->GetComponentTransform();
-							WarpAnimOp.CurrentResultRoleIndex = CurrentResultRoleIndex;
+				// A host that never set a mesh transform would align the warp against the world origin.
+				const FUAFMeshTransformComponent* MeshTransform = GetCachedComponent<FUAFMeshTransformComponent>();
+				WarpAnimOp.bEnabled = MeshTransform != nullptr && MeshTransform->HasMeshTransform();
+				WarpAnimOp.SearchResult = MotionMatchingState.SearchResult;
+				WarpAnimOp.ComponentTransform = GetMeshTransformWorld(MeshTransform);
+				WarpAnimOp.RootTransform = GetRootTransformWorld(Context, MeshTransform);
+				WarpAnimOp.CurrentResultRoleIndex = CurrentResultRoleIndex;
 #if ENABLE_ANIM_DEBUG && WITH_EDITORONLY_DATA
-							WarpAnimOp.HostObject = AnimContext;
+				WarpAnimOp.HostObject = AnimContext;
 #endif // ENABLE_ANIM_DEBUG && WITH_EDITORONLY_DATA
-						}
-					}
-				}
 			}
 		}
 	}

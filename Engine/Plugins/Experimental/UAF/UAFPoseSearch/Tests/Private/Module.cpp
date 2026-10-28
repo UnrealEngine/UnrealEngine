@@ -8,6 +8,15 @@
 
 class FUAFPoseSearchTestsModule : public IModuleInterface
 {
+	virtual void StartupModule() override
+	{
+		FModuleManager::Get().LoadModule("UAF");
+	}
+
+	virtual void ShutdownModule() override
+	{
+		FModuleManager::Get().UnloadModule("UAF");
+	}
 };
 IMPLEMENT_MODULE(FUAFPoseSearchTestsModule, UAFPoseSearchTests)
 

@@ -10,6 +10,7 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeDescContainer.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
+#include "UAF/AnimNodes/UAFRootTransform.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "UAF/PoseAttribute/UAFPoseAttributeRequest.h"
 #include "UAF/ValueRuntime/PoseValueBundle.h"
@@ -480,14 +481,14 @@ void FUAFPlannedAlignmentWarpPostAnimOp::VLogTrajectories(const UObject* VLogObj
 
 ///////////////////////////////////////////////////////////
 // FUAFPlannedAlignmentWarpAnimNode
-FUAFPlannedAlignmentWarpAnimNode::FUAFPlannedAlignmentWarpAnimNode(FUAFAnimGraphUpdateContext& Context, const FUAFPlannedAlignmentWarpAnimNodeDesc& InData)
+FUAFPlannedAlignmentWarpAnimNode::FUAFPlannedAlignmentWarpAnimNode(FUAFAnimGraphUpdateContext& Context, const FUAFPlannedAlignmentWarpAnimNodeDesc& InData, const FUAFAnimNodePtr& Child)
 	: FUAFModifierAnimNode(Context)
 	, Data(InData)
 {
 	using namespace PlannedAlignmentPrivate;
 
 	InitializeAs<FUAFPlannedAlignmentWarpAnimNode>(Context);
-	InitializeModifier(Context, InData);
+	InitializeModifier(Context, InData, Child);
 
 	PostAnimOp.SetDebugOwner(this);
 	SetPostAnimOp(&PostAnimOp);
@@ -572,7 +573,7 @@ void FUAFPlannedAlignmentWarpAnimNode::PostUpdate(FUAFAnimGraphUpdateContext& Co
 
 	PostAnimOp.CurrentTime = TimelineState.CurrentTime;
 	PostAnimOp.DeltaTime = Context.GetUpdateDeltaTime();
-	PostAnimOp.RootBoneTransform = Settings.RootBoneTransform.GetValue(VariablesOwner);
+	PostAnimOp.RootBoneTransform = GetRootTransformWorld(Context, GetCachedComponent<FUAFMeshTransformComponent>());
 
 	if (bFirstUpdate)
 	{
