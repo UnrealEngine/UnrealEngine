@@ -149,7 +149,7 @@ private:
 
 		if (!HasEnabledModule(Lod, UParticleModuleSize::StaticClass()))
 		{
-			const UParticleModuleTypeDataBase* TypeData = Lod != nullptr ? Lod->TypeDataModule : nullptr;
+			const UParticleModuleTypeDataBase* TypeData = Lod != nullptr ? Lod->TypeDataModule.Get() : nullptr;
 			if (TypeData != nullptr && TypeData->IsA<UParticleModuleTypeDataMesh>())
 			{
 				InitializeScript->SetParameter(TEXT("Mesh Scale Mode"), CreateScriptInputEnum(CascadeConvPaths::Enum_SizeScaleMode, TEXT("Non-Uniform")));
