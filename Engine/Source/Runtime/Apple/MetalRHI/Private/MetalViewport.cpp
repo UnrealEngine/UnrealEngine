@@ -108,8 +108,17 @@ static FAutoConsoleVariableRef CVarMetalNonBlockingPresent(
 				return;
 			}
 
-			TSharedPtr<SWindow> Window = MetalViewport->GetBackingSlateWindow();
-			
+			TSharedPtr<SWindow> Window;
+			{
+				// The viewport can be destroyed while this block is queued; it unregisters under this lock.
+				FScopeLock Lock(&FMetalViewport::ViewportsMutex);
+				if (!FMetalViewport::Viewports.Contains(MetalViewport))
+				{
+					return;
+				}
+				Window = MetalViewport->GetBackingSlateWindow();
+			}
+
 			if(Window.IsValid())
 			{
 				FHittestGrid& HittestGrid = Window->GetHittestGrid();
@@ -143,6 +152,14 @@ static FAutoConsoleVariableRef CVarMetalNonBlockingPresent(
 }
 
 @end
+
+// Balances the alloc in CreateNewMetalView.
+static void ReleaseMetalViewOnMainThread(FMetalView* View)
+{
+	MainThreadCall(^{
+		[View release];
+	}, false);
+}
 
 #endif
 
@@ -239,6 +256,8 @@ FMetalViewport::~FMetalViewport()
 	FCoreDelegates::ApplicationReceivedScreenOrientationChangedNotificationDelegate.Remove(OrientationChangedHandle);
 #endif
 
+	ReleaseDrawable();
+
 #if WITH_MULTI_VIEW_SLATE_WINDOW_SUPPORT
 	for(TPair<int32, DrawLayer>& DrawLayer : DrawLayers)
 	{
@@ -246,12 +265,18 @@ FMetalViewport::~FMetalViewport()
 		DrawLayer.Value.BackBuffer[1].SafeRelease();
 		check(!IsValidRef(DrawLayer.Value.BackBuffer[0]));
 		check(!IsValidRef(DrawLayer.Value.BackBuffer[1]));
+		ReleaseMetalViewOnMainThread(DrawLayer.Value.View);
+		DrawLayer.Value.View = nil;
 	}
 #else
 	BackBuffer[0].SafeRelease();	// when the rest of the engine releases it, its framebuffers will be released too (those the engine knows about)
 	BackBuffer[1].SafeRelease();
 	check(!IsValidRef(BackBuffer[0]));
 	check(!IsValidRef(BackBuffer[1]));
+#if PLATFORM_MAC
+	ReleaseMetalViewOnMainThread(View);
+	View = nil;
+#endif
 #endif
 
 	for (TPair<int32, MTLResidencySetPtr>& LayerResidencySet : LayerResidencySets)
@@ -328,12 +353,17 @@ void FMetalViewport::DeleteNativeLayer(int32 OldNativeLayer)
 		[Viewport = this, OldNativeLayer](FRHICommandListImmediate& RHICmdList)
 		{
 			GRHICommandList.GetImmediateCommandList().SubmitAndBlockUntilGPUIdle();
+			{
+				FScopeLock Lock(&Viewport->Mutex);
+				Viewport->ReleaseDrawable(OldNativeLayer);
+			}
 			UE_CLANG_SUPPRESS dispatch_sync(dispatch_get_main_queue(), ^
 		    {
 				FScopeLock Lock(&Viewport->Mutex);
-				
+
 				[Viewport->DrawLayers[OldNativeLayer].View removeFromSuperview];
-				
+				[Viewport->DrawLayers[OldNativeLayer].View release];
+
 				Viewport->DrawLayers[OldNativeLayer].BackBuffer[0].SafeRelease();
 				Viewport->DrawLayers[OldNativeLayer].BackBuffer[1].SafeRelease();
 				
