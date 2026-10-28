@@ -6842,7 +6842,12 @@ UObject* FLinkerLoad::CreateImport( int32 Index )
 		}
 
 #if WITH_EDITOR
-		if (Import.XObject == nullptr && Import.ClassName == NAME_VerseClass && UE::Private::GIsVerseUObjectBindingActive)
+		if (Import.XObject == nullptr && Import.ClassName == NAME_VerseClass && UE::Private::GIsVerseUObjectBindingActive
+			// The placeholder is built from the import's type hierarchy, which a package saved before IMPORT_TYPE_HIERARCHIES
+			// doesn't record; TryCreatePlaceholderClassImport could only warn about it.
+			&& UEVer() >= EUnrealEngineObjectUE5Version::IMPORT_TYPE_HIERARCHIES
+			// A class a ClassRedirect marks Removed is meant to stay missing: FixupExportMap has already dropped its instances.
+			&& !FCoreRedirects::IsKnownMissing(ECoreRedirectFlags::Type_Class | ECoreRedirectFlags::Category_InstanceOnly, FCoreRedirectObjectName(GetImportPathName(Index))))
 		{
 			// A Verse class no build has generated yet. Stand a placeholder in so pins and properties typed with it keep
 			// their class, as CreateExport does for an export's class or superclass; the next Verse build reinstances onto it.
