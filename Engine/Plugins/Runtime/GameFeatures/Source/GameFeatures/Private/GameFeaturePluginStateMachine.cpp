@@ -5864,6 +5864,10 @@ UE::GameFeatures::FResult FGameFeaturePluginStateMachineProperties::ValidateProt
 
 		return MakeValue();
 	}
+	else if (GetPluginProtocol() == EGameFeaturePluginProtocol::File)
+	{
+		return MakeValue();
+	}
 
 	if (NewProtocolOptions.HasSubtype<FNull>())
 	{
