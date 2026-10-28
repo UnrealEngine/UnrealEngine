@@ -1834,6 +1834,10 @@ bool FWaveModInfo::ReadWaveInfo( const uint8* WaveData, int32 WaveDataSize, FStr
 	FRiffWaveHeaderChunk* RiffHdr = (FRiffWaveHeaderChunk*)WaveData;
 	WaveDataEnd = WaveData + WaveDataSize;
 
+	// Only set once the whole header has parsed.
+	ChannelMask.Reset();
+	TOptional<uint32> ParsedChannelMask;
+
 	if (WaveDataSize == 0)
 	{
 		return false;
@@ -1959,6 +1963,13 @@ bool FWaveModInfo::ReadWaveInfo( const uint8* WaveData, int32 WaveDataSize, FStr
 
 		// Set the format tag pointer to the subformat GUID.
 		pFormatTag = reinterpret_cast<uint16*>(&FmtChunkEx->SubFormat.Data1);
+
+		// The mask is never swapped in place above, so it's still in file (little-endian) order. Zero means unset.
+		const uint32 Mask = INTEL_ORDER32(FmtChunkEx->dwChannelMask);
+		if (Mask != 0)
+		{
+			ParsedChannelMask = Mask;
+		}
 	}
 
 
@@ -2293,6 +2304,7 @@ bool FWaveModInfo::ReadWaveInfo( const uint8* WaveData, int32 WaveDataSize, FStr
 		}
 	}
 
+	ChannelMask = ParsedChannelMask;
 	return true;
 }
 

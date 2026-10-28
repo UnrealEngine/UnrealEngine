@@ -987,6 +987,12 @@ public:
 	uint32  SampleDataSize;
 	const uint8*  WaveDataEnd;
 
+	// The WAVE_FORMAT_EXTENSIBLE dwChannelMask, as stored: the speakers the interleaved channels are for, in bit order.
+	// Its bit count can differ from *pChannels (the format allows extra or missing bits), so consumers must check.
+	// Unset when the header isn't extensible or the mask is zero (the file doesn't say). Reset by every
+	// ReadWaveInfo call and only set when it returns true.
+	TOptional<uint32> ChannelMask;
+
 	uint32  NewDataSize;
 
 	// List of cues parsed from the wave file
