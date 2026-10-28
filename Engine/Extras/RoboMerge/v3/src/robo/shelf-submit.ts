@@ -1,0 +1,102 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+import { DescribeResult } from '../common/perforce'
+import { FailureKind } from './status-types'
+
+// submit_shelf: a person or an automated resolver integrates a blocked change, resolves it and
+// shelves the result; RoboMerge checks the shelf against the blockage and submits it as the
+// merge. These are the checks that need no Perforce access, so they can be unit tested.
+
+// Only a merge conflict can be resolved by a shelf: approvals, syntax errors and exclusive
+// check-outs have nothing for a resolver to merge.
+export function checkShelfSubmitBlockage(args: {
+	cl: number, target: string, blocked: boolean, blockageCl?: number, conflictKind?: FailureKind
+}): string | null {
+	if (!args.blocked) {
+		return `${args.target} is not blocked, nothing to resolve`
+	}
+	if (args.blockageCl !== args.cl) {
+		return `Requested change CL "${args.cl}" does not match blockage change CL "${args.blockageCl}"`
+	}
+	if (args.conflictKind !== 'Merge conflict') {
+		return `CL ${args.cl} to ${args.target} is blocked by ${args.conflictKind ? `a '${args.conflictKind}'` : 'something other than a merge conflict'}; only merge conflicts can be resolved with a shelf`
+	}
+	return null
+}
+
+// The shelf itself, before it is unshelved: pending, has shelved files, every file in the target
+// branch. Whether it is a resolve of the blocked CL is checked once unshelved (checkUnshelvedShelf).
+export function checkShelfDescription(shelf: DescribeResult | null, shelfCl: number, targetRoot: string): string | null {
+	if (!shelf) {
+		return `Shelf CL ${shelfCl} does not exist (a shelf made on an edge server must be promoted)`
+	}
+	if (shelf.status !== 'pending') {
+		return `CL ${shelfCl} is not a pending changelist`
+	}
+	if (shelf.entries.length === 0) {
+		return `CL ${shelfCl} has no shelved files`
+	}
+	// Case-insensitive, as servers may be. The paths aren't named: the shelf could be anyone's,
+	// in a depot the caller can't see.
+	const prefix = (targetRoot.endsWith('...') ? targetRoot.slice(0, -3) : targetRoot).toLowerCase()
+	const outside = shelf.entries.filter(entry => !entry.depotFile.toLowerCase().startsWith(prefix)).length
+	if (outside > 0) {
+		return `Shelf CL ${shelfCl} has ${outside} file(s) outside ${targetRoot}`
+	}
+	return null
+}
+
+function actionClass(action: string) {
+	if (action === 'add' || action === 'branch' || action === 'move/add' || action === 'import') {
+		return 'add'
+	}
+	if (action === 'delete' || action === 'move/delete' || action === 'purge' || action === 'archive') {
+		return 'delete'
+	}
+	return 'edit'
+}
+
+// fstat of a file opened from the shelf
+export type UnshelvedFile = { depotFile: string, action: string, haveRev?: number, headRev?: number, headAction?: string }
+
+// The shelf was resolved against the revision it was opened at; a later target revision would be
+// overwritten by it. An add is out of date if the file now exists at head.
+export function outOfDate(file: UnshelvedFile) {
+	if (actionClass(file.action) === 'add') {
+		return !!file.headRev && !!file.headAction && actionClass(file.headAction) !== 'delete'
+	}
+	return !!file.headRev && file.haveRev !== file.headRev
+}
+
+const MAX_LISTED_PATHS = 20
+
+// The refusal is persisted in the conflict and DM'd, so a huge merge mustn't list every file
+export function listPaths(paths: string[]) {
+	return paths.length <= MAX_LISTED_PATHS ? paths.join(', ')
+		: `${paths.slice(0, MAX_LISTED_PATHS).join(', ')} and ${paths.length - MAX_LISTED_PATHS} more`
+}
+
+// Checks the shelf once it is unshelved into RoboMerge's own changelist. notIntegrated: files a
+// preview integrate of the CL would still open, i.e. files the shelf has no integration record
+// for (a file the resolution drops still needs one, as a null merge).
+// shelvedCount: files in the shelf, so any the workspace view left out (e.g. a path in a different
+// case on a case-sensitive server) are noticed rather than silently not submitted.
+export function checkUnshelvedShelf(args: { cl: number, shelfCl: number, notIntegrated: string[], unresolved: string[], files: UnshelvedFile[],
+	shelvedCount: number }): string | null {
+	const problems: string[] = []
+	if (args.files.length < args.shelvedCount) {
+		problems.push(`${args.shelvedCount - args.files.length} file(s) in shelf CL ${args.shelfCl} could not be unshelved into the target workspace`)
+	}
+	if (args.notIntegrated.length > 0) {
+		problems.push(`Shelf CL ${args.shelfCl} does not integrate all of CL ${args.cl}; still to integrate (null merge any the resolution drops): ${listPaths(args.notIntegrated)}`)
+	}
+	if (args.unresolved.length > 0) {
+		problems.push(`Shelf CL ${args.shelfCl} has files still to resolve: ${listPaths(args.unresolved)}`)
+	}
+	const stale = args.files.filter(outOfDate)
+		.map(file => actionClass(file.action) === 'add' ? `${file.depotFile} (now exists at #${file.headRev})` : `${file.depotFile} (shelved at #${file.haveRev}, target at #${file.headRev})`)
+	if (stale.length > 0) {
+		problems.push(`Shelf CL ${args.shelfCl} is out of date, the target has changed since it was shelved: ${listPaths(stale)}`)
+	}
+	return problems.length > 0 ? problems.join('\n') : null
+}

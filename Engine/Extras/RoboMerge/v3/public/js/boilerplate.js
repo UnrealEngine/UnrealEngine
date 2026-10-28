@@ -1757,6 +1757,7 @@ function renderActionsCell_Common(actionCell, data, operationFunction, operation
 
 	// collect actions that should be added to a drop-down, if any
 	const dropdownEntries = []
+	let submitShelfOption = null
 	if (data.is_blocked) {
 		// If this object has a conflict, report it
 		if (conflict) {
@@ -1805,6 +1806,34 @@ function renderActionsCell_Common(actionCell, data, operationFunction, operation
 					window.location.href = approveRequest;
 				}, `Approve ${conflict.cl} and submit it to ${conflict.target}`)
 				dropdownEntries.push(approveOption)
+			}
+
+			// Submit Shelf: submit someone's shelf that resolves this merge conflict, credited to the
+			// author. Queued like a reconsider; a failure is DM'd to the requester. Listed last before the divider.
+			if (ops.submitShelf) {
+				submitShelfOption = createActionOption('Submit Shelf resolving ' + conflict.cl + toTargetText, function() {
+					promptForAsync({ shelfCl: { prompt: 'Shelf CL' } },
+						`Submits your shelf resolving the conflicts in CL ${conflict.cl} into ${conflict.target}. Submitted as the orignal author, with you recorded as #ROBOMERGE-OWNER.`,
+						'', 'Submit Shelf', `Submit a shelf resolving ${conflict.cl}`
+					).then(data => {
+						if (!data) {
+							return
+						}
+						const shelfCl = data.shelfCl.trim()
+						if (!/^\d+$/.test(shelfCl)) {
+							displayErrorMessage(`"${shelfCl}" is not a changelist number. Enter the CL of your shelf.`)
+							return
+						}
+						nodeAPIOp(botname, branchNameForAPI, '/submit_shelf?' + toQuery({ cl: conflict.cl, target: conflict.target, shelfCl }),
+							function() {
+								displaySuccessfulMessage(`Shelf ${shelfCl} is queued to submit ${conflict.cl} to ${conflict.target}. You'll get a DM if it fails.`)
+							})
+					}).catch(err => {
+						if (err) {
+							console.error('Error in submit shelf prompt:', err)
+						}
+					})
+				}, `Submit a shelf that resolves ${conflict.cl} to ${conflict.target}, credited to its author`)
 			}
 
 			if (!ops.shelf) {
@@ -1871,7 +1900,11 @@ function renderActionsCell_Common(actionCell, data, operationFunction, operation
 			})
 		},  `Resume Robomerge monitoring of ${dataDisplayName} and retry ${data.blockage.change}`)
 		dropdownEntries.push(retryOption)
-		
+
+		if (submitShelfOption) {
+			dropdownEntries.push(submitShelfOption)
+		}
+
 		dropdownEntries.push('<div class="dropdown-divider">')
 	}
 

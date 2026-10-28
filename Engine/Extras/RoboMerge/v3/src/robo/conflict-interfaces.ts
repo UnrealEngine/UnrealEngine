@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-import { FailureKind } from "./status-types";
+import { FailureKind, ShelfSubmitStatus } from "./status-types";
 
 export enum Resolution {
 	RESOLVED = 'resolved',
@@ -22,6 +22,8 @@ export interface PersistentConflict {
 
 	kind: FailureKind
 	approverConfigured?: boolean
+	shelfSubmitConfigured?: boolean
+	shelfSubmit?: ShelfSubmitStatus
 	disableStompReason?: string
 	time: Date
 

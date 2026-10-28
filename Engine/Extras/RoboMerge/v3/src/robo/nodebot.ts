@@ -5,12 +5,12 @@ import * as p4util from '../common/p4util';
 import { _nextTick, allSettledOrThrow } from '../common/helper';
 import { ContextualLogger, sanitizeError } from '../common/logger';
 import { Mailer, MailParams, Recipients } from '../common/mailer';
-import { Change, ConflictedResolveNFile, EdgeServer, ExclusiveFileDetails, PerforceContext, RoboWorkspace, coercePerforceWorkspace } from '../common/perforce';
+import { Change, ConflictedResolveNFile, DescribeResult, EdgeServer, ExclusiveFileDetails, PerforceContext, RoboWorkspace, coercePerforceWorkspace } from '../common/perforce';
 import { IPCControls, NodeBotInterface, QueuedChange, ReconsiderArgs } from './bot-interfaces';
 import { ApprovalOptions, BotConfig, EdgeOptions, NodeOptions } from './branchdefs'
 import { BlockagePauseInfo, BranchStatus, computeBlockageOps, FailureKind } from './status-types';
 import { AlreadyIntegrated, Blockage, Branch, BranchArg, BranchGraphInterface, ChangeInfo, EditableBranch, EndIntegratingToGateEvent, Failure } from './branch-interfaces';
-import { GetStompVerificationResult, MergeConflictAdditionalInformation, MergeAction, OperationResult, PendingChange }  from './branch-interfaces';
+import { GetStompVerificationResult, MergeConflictAdditionalInformation, MergeAction, OperationResult, PendingChange, ShelfSubmitResult }  from './branch-interfaces';
 import { resolveBranchArg, ResolveResultAdditionalInfo, StompedRevision, StompVerification, StompVerificationFile, UnlockVerification }  from './branch-interfaces';
 import { Conflicts, normalizeForFingerprint } from './conflicts';
 import { EdgeBot, EdgeMergeResults } from './edgebot';
@@ -25,7 +25,8 @@ import { Context } from './settings';
 import { SlackMessage, SlackMessageField, SlackMessageStyles } from './slack';
 import { PauseState } from './state-interfaces';
 import { newTickJournal, TickJournal } from './tick-journal';
-import { changelistFilters, combineMacros, computeTargets, descriptionParsers, ignoreUnknownTargetsFor, Membership, parseDescription, processOtherBotTargets, getIntegrationOwner, getNodeBotFullName, getNodeBotFullNameForLogging } from './targets';
+import { changelistFilters, combineMacros, computeTargets, descriptionParsers, filterMembership, FilterContext, ignoreUnknownTargetsFor, Membership, parseDescription, processOtherBotTargets, getIntegrationOwner, getNodeBotFullName, getNodeBotFullNameForLogging } from './targets';
+import { checkShelfDescription, checkShelfSubmitBlockage } from './shelf-submit';
 import { GraphAPI } from './graph';
 
 /**********************************
@@ -59,6 +60,9 @@ function isStompableNonBinary(filename: string) {
 
 
 type InfoResult = { info?: ChangeInfo, errors: any[], defer?: boolean, syntaxError?: boolean }
+
+// notified: the requester has already been told why it failed
+export type QueuedChangeOutcome = { mergeResult?: EdgeMergeResults, error?: string, notified?: boolean }
 
 // One record from `p4 -ztag -Mj filelog` (one file per record). All values are
 // strings in JSON output; some keys are dynamic (`rev0`, `change0`, `file0`,
@@ -137,7 +141,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		private readonly eventTriggers: BotEventTriggers,
 		settings: Context,
 		private readonly ubergraph: GraphAPI,
-		private onRequestQueued: () => void
+		// starts the request; the promise is its outcome, undefined if the bot isn't running to start it
+		private onRequestQueued: (request: QueuedChange) => Promise<QueuedChangeOutcome> | undefined
 	) {
 		// Node initial CL used when creating new (sub-)graph: should be able to set initial CL of source node and have that apply to edges
 		super(settings, reason => this.unblock(reason), branchDef.config.initialCL)
@@ -155,7 +160,10 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		this.mailer = mailer
 
 		const settingsQueuedCls = this.settings.get('queuedCls')
-		this.queuedChanges = Array.isArray(settingsQueuedCls) ? settingsQueuedCls : []
+		// a submit_shelf caller was told it was queued; after a restart the shelf may have changed,
+		// so it is not run unattended: it is dropped, and its status says so (below)
+		const queuedAtStart: QueuedChange[] = Array.isArray(settingsQueuedCls) ? settingsQueuedCls : []
+		this.queuedChanges = queuedAtStart.filter(q => !q.shelfCl)
 
 		const settingsQueuedUnblocks = this.settings.get('edgesQueuedToUnblock')
 		this.edgesQueuedToUnblock = new Set(Array.isArray(settingsQueuedUnblocks) ? settingsQueuedUnblocks : [])
@@ -168,6 +176,21 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		}
 		
 		this.conflicts = new Conflicts(branchDef.upperName, eventTriggers, this.settings, externalUrl, this.branchGraph.config.reportToBuildHealth, this.nodeBotLogger)
+		const dropped = queuedAtStart.filter(q => q.shelfCl)
+		if (dropped.length > 0) {
+			// after every field persistQueuedChanges reads is set
+			this.persistQueuedChanges()
+		}
+		for (const request of dropped.filter(q => q.targetBranchName)) {
+			const message = 'RoboMerge restarted before the shelf was submitted; request it again'
+			this.conflicts.setShelfSubmitStatus(request.cl, request.targetBranchName!, { shelfCl: request.shelfCl!, by: request.resolvedBy || request.who,
+				...(request.resolvedBy ? { requestedBy: request.who } : {}), state: 'refused', message })
+			if (previewMode) {
+				continue
+			}
+			this.sendErrorNotificationToUser(request.who, request.cl, `Shelf ${request.shelfCl} was not submitted for CL ${request.cl}`,
+				`Shelf ${request.shelfCl} was not submitted to resolve CL ${request.cl} in ${request.targetBranchName}: ${message}`)
+		}
 
 		this.eventTriggers.onChangeParsed((info: ChangeInfo) => this.onGlobalChange(info))
 
@@ -515,10 +538,11 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		this.edgesQueuedToUnblock.add(targetUpperName)
 	}
 
-	async processQueuedChange(fromQueue: QueuedChange) {
+	// The merge result, or why the request did not get as far as merging
+	async processQueuedChange(fromQueue: QueuedChange): Promise<QueuedChangeOutcome> {
 		if (this.previewMode) {
 			this._log_action(`(PREVIEW MODE) - Skipping manually queued change ${fromQueue.cl} on ${this.fullName}, requested by ${fromQueue.who}`)
-			return
+			return { error: 'RoboMerge is in preview mode' }
 		}
 		let logMessage = `Processing manually queued change ${fromQueue.cl} on ${this.fullName}, requested by ${fromQueue.who}`
 		if (fromQueue.workspace) {
@@ -540,7 +564,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 					`Manually queued change ${fromQueue.cl} on ${this.fullName}, requested by ${fromQueue.who}, ` +
 						`specifies non-existant branch ${fromQueue.targetBranchName}. Aborting reconsider.`
 				)
-				return
+				return { error: `Branch "${fromQueue.targetBranchName}" does not exist`, notified: true }
 			}
 			else if (specifiedTargetBranch === this.branch) {
 				await this.sendErrorNotificationToUser(
@@ -550,7 +574,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 					`Manually queued change ${fromQueue.cl} on ${this.fullName}, requested by ${fromQueue.who}, ` +
 						`specifies integration from branch ${fromQueue.targetBranchName} into itself. Aborting reconsider.`
 				)
-				return
+				return { error: `Cannot merge ${fromQueue.targetBranchName} into itself`, notified: true }
 			}
 
 			logMessage += `, targeted specifically at ${specifiedTargetBranch.name}`
@@ -587,7 +611,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			this.nodeBotLogger.error(`${this.fullName} - Error while querying P4 for change ${fromQueue.cl}: ${changeResult}`)
 			// @todo email admin page user when users have to log in
 			// any way to show error without blocking page?
-			return
+			return { error: reconsiderSubject, notified: true }
 		}
 
 		// prep the change
@@ -613,7 +637,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 					)
 
 					this.nodeBotLogger.warn(`${this.fullName} - Reconsider request for CL ${fromQueue.cl} rejected: ${fileCount} files exceeds limit of ${RoboArgs.maxReconsiderFiles}`)
-					return
+					return { error: `CL ${fromQueue.cl} has ${fileCount} files, more than the ${RoboArgs.maxReconsiderFiles} allowed for a request`, notified: true }
 				}
 			}
 			catch (err) {
@@ -629,7 +653,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				)
 
 				this.nodeBotLogger.error(`${this.fullName} - Failed to check file count for CL ${fromQueue.cl}: ${err}`)
-				return
+				return { error: `Unable to check the file count of CL ${fromQueue.cl}`, notified: true }
 			}
 		}
 
@@ -657,19 +681,27 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		if (additionalFlags.indexOf('approved') !== -1) {
 			change.forceApproved = true
 		}
+		// submit_shelf: the resolver's shelf is the merge
+		if (additionalFlags.indexOf('submitshelf') !== -1 && fromQueue.shelfCl) {
+			change.resolverShelf = { cl: fromQueue.shelfCl, resolvedBy: fromQueue.resolvedBy || fromQueue.who }
+		}
 		change.additionalDescriptionText = fromQueue.description
 		if (fromQueue.commandOverride) {
 			change.commandOverride = fromQueue.commandOverride
 		}
 		// regular reconsiders, make sure edge target is included
-		else if (specifiedTargetBranch && !change.forceCreateAShelf && !change.forceStompChanges) {
+		else if (specifiedTargetBranch && !change.forceCreateAShelf && !change.forceStompChanges && !change.resolverShelf) {
 			// new behaviour: make target explicit
 			change.commandOverride = `#robomerge[${this.branchGraph.botname}] ${specifiedTargetBranch.upperName}`
 			change.accumulateCommandOverride = true
 		}
 
+		// A person who submits a shelf owns the merge, as with a stomp. An automated resolver
+		// (named by resolvedBy) doesn't, so later blockages downstream still go to a person.
+		const ownerOverride = fromQueue.resolvedBy ? undefined : fromQueue.who
+
 		// process just this change
-		const mergeResult = await this._processAndMergeCl(new Map<string, EdgeBot>(this.edges), change, true, fromQueue.who, fromQueue.workspace, specifiedTargetBranch)
+		const mergeResult = await this._processAndMergeCl(new Map<string, EdgeBot>(this.edges), change, true, ownerOverride, fromQueue.workspace, specifiedTargetBranch)
 
 		// mergeResult.errors only carries pre-dispatch failures — "Nothing to do
 		// for CL X" (no targets resolved) and the workspace-override-multi-target
@@ -701,7 +733,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				)
 			}
 		}
-		return
+		return { mergeResult, notified: mergeResult.errors.length > 0 }
 	}
 
 	get displayName() {
@@ -789,6 +821,16 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 	// callerReportsDuplicate: the caller tells the requester about a duplicate itself, so no DM
 	reconsider(instigator: string, changenum: number, additionalArgs?: Partial<ReconsiderArgs>, callerReportsDuplicate = false) {
+		const queued = this.queueRequest(instigator, changenum, additionalArgs, callerReportsDuplicate)
+		if (typeof queued === 'string') {
+			return queued
+		}
+		this.onRequestQueued(queued)
+		return null
+	}
+
+	// The queued request, or for a duplicate, who asked first
+	private queueRequest(instigator: string, changenum: number, additionalArgs: Partial<ReconsiderArgs> | undefined, callerReportsDuplicate: boolean): QueuedChange | string {
 		const targetBranchName = additionalArgs && additionalArgs.targetBranchName
 		// manually queue
 		let logMessage = `Queueing reconsider of CL ${changenum} on ${this.fullName}, requested by ${instigator}`
@@ -813,6 +855,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			&& q.targetBranchName === targetBranchName
 			&& q.workspace === additionalArgs?.workspace
 			&& q.commandOverride === additionalArgs?.commandOverride
+			&& q.shelfCl === additionalArgs?.shelfCl
 			&& flagKey(q.additionalFlags) === flagKey(additionalArgs?.additionalFlags))
 		if (duplicate) {
 			const firstRequester = duplicate.who || 'someone else'
@@ -832,10 +875,10 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			return firstRequester
 		}
 
-		this.queuedChanges.push({cl: changenum, who: instigator, timestamp: Date.now(), ...(additionalArgs || {})});
+		const request: QueuedChange = {cl: changenum, who: instigator, timestamp: Date.now(), ...(additionalArgs || {})}
+		this.queuedChanges.push(request);
 		this.persistQueuedChanges();
-		this.onRequestQueued()
-		return null
+		return request
 	}
 
 	// A request already merged the CL this edge is blocked on; the edge unblocks once the
@@ -1614,51 +1657,208 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		return { membership: decision, description }
 	}
 
+	// submit_shelf: someone (a person, or an automated resolver naming itself in resolvedBy)
+	// integrated the CL this edge is blocked on, resolved it and shelved the result. Checks the
+	// request, then queues a reconsider carrying the 'submitshelf' flag and returns: the edge
+	// unshelves the shelf as its merge, checks it and submits through the normal submit path
+	// (changelist filters), attributed to the change's author. Like a stomp, it skips the
+	// reconsider-only asset block and the backout-stomp restore pass.
+	async submitShelf(who: string, changeCl: number, targetBranchName: string, shelfCl: number, whoEmail?: string, userTags?: string[], resolvedBy?: string): Promise<ShelfSubmitResult> {
+		const result = await this.submitShelfRequest(who, changeCl, targetBranchName, shelfCl, whoEmail, userTags, resolvedBy)
+		// a queued request is logged once it finishes
+		if (!result.success) {
+			const behalf = resolvedBy ? ` for ${resolvedBy}` : ''
+			this.nodeBotLogger.info(sanitizeError(`submit_shelf by ${who}${behalf}: CL ${changeCl} to ${targetBranchName}, shelf ${shelfCl}, refused: ${result.message}`))
+		}
+		return result
+	}
+
+	private async submitShelfRequest(who: string, changeCl: number, targetBranchName: string, shelfCl: number, whoEmail?: string, userTags?: string[], resolvedBy?: string): Promise<ShelfSubmitResult> {
+		if (!who || !changeCl || !targetBranchName || !shelfCl) {
+			return { success: false, message: 'Missing parameters for submit_shelf node operation' }
+		}
+		// goes into the CL description, so keep it to a plain name
+		if (resolvedBy !== undefined && !/^(?=.*\w)[\w .()-]{1,64}$/.test(resolvedBy)) {
+			return { success: false, message: 'resolvedBy must be 1-64 letters, digits, spaces or . _ - ( )' }
+		}
+
+		const targetBranch = this._getBranch(targetBranchName)
+		if (!targetBranch) {
+			return { success: false, message: `Unknown target branch ${targetBranchName}` }
+		}
+
+		// No shelfSubmit option: the edge has not opted in, so nobody may submit a shelf to it
+		const edgeProperties = this.branch.edgeProperties.get(targetBranch.upperName)
+		const shelfSubmit = edgeProperties && edgeProperties.shelfSubmit
+		if (!shelfSubmit) {
+			return { success: false, message: `${targetBranch.name} is not configured for shelf submit` }
+		}
+		if (targetBranch.config.streamServer !== this.branch.config.streamServer) {
+			return { success: false, message: `Shelf submit is not supported across servers (${this.branch.name} -> ${targetBranch.name})` }
+		}
+		// The approval gate would shelve the resolved merge for an approval nobody can act on,
+		// as the edge stays blocked on the merge conflict
+		if (edgeProperties!.approval) {
+			return { success: false, message: `Shelf submit is not supported on ${targetBranch.name}, which has an approval gate` }
+		}
+
+		const edge = this.getImmediateEdge(targetBranchName)
+		if (!edge) {
+			return { success: false, message: `${this.fullName} has no edge to ${targetBranch.name}` }
+		}
+		const blockageInfo = edge.isBlocked ? edge.pauseState.blockagePauseInfo as BlockagePauseInfo : undefined
+		const conflict = blockageInfo ? this.conflicts.getConflictByChangeCl(changeCl, targetBranchName) : undefined
+		const blockageError = checkShelfSubmitBlockage({ cl: changeCl, target: targetBranch.name, blocked: edge.isBlocked,
+			blockageCl: blockageInfo && blockageInfo.change, conflictKind: conflict ? conflict.kind : undefined })
+		if (blockageError) {
+			return { success: false, message: blockageError }
+		}
+		const alreadyMerged = this.blockageAlreadyMerged(edge, changeCl, targetBranch)
+		if (alreadyMerged) {
+			return { success: false, message: alreadyMerged }
+		}
+
+		// A caller with an email is mapped to their P4 user, as the filters are P4-name based. An
+		// Okta token's user name can itself be an email.
+		let resolver = who
+		const email = whoEmail || (who.includes('@') ? who : undefined)
+		if (email) {
+			const resolved = await this.p4.getUserByEmail(email)
+			if (!resolved) {
+				return { success: false, message: `Could not resolve ${who} (${email}) to a Perforce user`, code: 'forbidden' }
+			}
+			resolver = resolved
+		}
+
+		// Authorization denial is the only 403 case. Only a definite 'member' may submit.
+		if (await filterMembership(resolver, shelfSubmit.submitterFilter, () => this.filterContext(resolver, targetBranch, userTags),
+			this.nodeBotLogger, 'Shelf submitter') !== 'member') {
+			return { success: false, message: `${resolver} is not authorized to submit shelves to ${targetBranch.name}`, code: 'forbidden' }
+		}
+
+		let shelf: DescribeResult | null = null
+		try {
+			shelf = await this.p4.describe(shelfCl, { summaryOnly: true, includeShelved: true })
+		}
+		catch (err) {
+			if (!/unknown|no such changelist/i.test(String(err))) {
+				// not the p4 error: the CL could be anyone's
+				this.nodeBotLogger.warn(sanitizeError(`submit_shelf could not describe shelf CL ${shelfCl}: ${err}`))
+				return { success: false, message: `Could not read shelf CL ${shelfCl}` }
+			}
+		}
+		const shelfError = checkShelfDescription(shelf, shelfCl, targetBranch.rootPath)
+		if (shelfError) {
+			return { success: false, message: shelfError }
+		}
+
+		// again after the awaits above: another request may have merged the CL meanwhile
+		const mergedMeanwhile = this.blockageAlreadyMerged(edge, changeCl, targetBranch)
+		if (mergedMeanwhile) {
+			return { success: false, message: mergedMeanwhile }
+		}
+
+		const queued = this.queueRequest(resolver, changeCl, { additionalFlags: ['submitshelf'], targetBranchName, shelfCl, resolvedBy }, true)
+		if (typeof queued === 'string') {
+			return sameUser(queued, resolver)
+				? { success: true, message: `Your submit of shelf ${shelfCl} for CL ${changeCl} to ${targetBranch.name} is already queued` }
+				: { success: false, message: `${queued} already requested a submit of shelf ${shelfCl} for CL ${changeCl} to ${targetBranch.name}` }
+		}
+		const running = this.onRequestQueued(queued)
+		if (!running) {
+			this.removeQueuedRequest(queued)
+			this.persistQueuedChanges()
+			return { success: false, message: `${this.graphBotName} is not running, try again later` }
+		}
+
+		// Like a reconsider, the caller doesn't wait for the merge: the outcome goes on the conflict
+		// for status and polling callers, and the requester is told by DM if it fails
+		// a named automated resolver gets the credit, but who actually asked is always recorded
+		const request = { shelfCl, by: resolvedBy || resolver, ...(resolvedBy ? { requestedBy: resolver } : {}) }
+		this.conflicts.setShelfSubmitStatus(changeCl, targetBranch, { ...request, state: 'queued' })
+		running.then(outcome => this.finishShelfSubmit(outcome, changeCl, targetBranch, request))
+		return { success: true, message: `Shelf ${shelfCl} is queued to submit CL ${changeCl} to ${targetBranch.name}` }
+	}
+
+	// requester: told by DM (or email) if it failed, even when an automated resolver is named,
+	// since the identity behind the request may still be able to receive it
+	private async finishShelfSubmit(outcome: QueuedChangeOutcome, changeCl: number, targetBranch: Branch,
+		request: { shelfCl: number, by: string, requestedBy?: string }) {
+		const shelfCl = request.shelfCl
+		const credit = request.requestedBy ? `${request.by} (requested by ${request.requestedBy})` : request.by
+		try {
+			const result = this.shelfSubmitOutcome(outcome, changeCl, targetBranch, shelfCl, credit)
+			this.conflicts.setShelfSubmitStatus(changeCl, targetBranch, result.success
+				? { ...request, state: 'submitted', submittedCl: result.submittedCl }
+				: { ...request, state: 'refused', message: result.message })
+			this.nodeBotLogger.info(sanitizeError(`submit_shelf by ${credit}: CL ${changeCl} to ${targetBranch.name}, shelf ${shelfCl}, ` +
+				(result.success ? `submitted as CL ${result.submittedCl}` : `refused: ${result.message}`)))
+			if (!result.success && !outcome.notified) {
+				await this.sendErrorNotificationToUser(request.requestedBy || request.by, changeCl, `Shelf ${shelfCl} was not submitted for CL ${changeCl}`,
+					`Shelf ${shelfCl} was not submitted to resolve CL ${changeCl} in ${targetBranch.name}:\n${result.message}`)
+			}
+		}
+		catch (err) {
+			this.nodeBotLogger.printException(err, `Failed to finish shelf submit of ${shelfCl} for CL ${changeCl}`)
+		}
+	}
+
+	private shelfSubmitOutcome(outcome: QueuedChangeOutcome, changeCl: number, targetBranch: Branch, shelfCl: number, resolvedBy: string): ShelfSubmitResult {
+		const edgeResult = outcome.mergeResult && outcome.mergeResult.edges.get(targetBranch.upperName)
+		if (!edgeResult) {
+			const errors = outcome.error ? [outcome.error] : (outcome.mergeResult ? outcome.mergeResult.errors : [])
+			return { success: false, message: errors.length > 0 ? errors.join('\n') : `RoboMerge did not merge CL ${changeCl} to ${targetBranch.name}` }
+		}
+		switch (edgeResult.result) {
+			case 'ok':
+				break
+			case 'error':
+				return { success: false, message: edgeResult.message }
+			case 'shelved':
+				return { success: false, message: `The merge to ${targetBranch.name} needs approval; RoboMerge shelved it as CL ${edgeResult.cl}` }
+			case 'nothing to do':
+				return { success: false, message: edgeResult.message || `CL ${changeCl} has nothing to merge to ${targetBranch.name}` }
+			default:
+				return { success: false, message: `RoboMerge did not merge CL ${changeCl} to ${targetBranch.name} (${edgeResult.result}), try again` }
+		}
+
+		const message = `CL ${changeCl} resolved by ${resolvedBy} (shelf ${shelfCl}), submitted as CL ${edgeResult.cl}`
+		if (this.slackMessages) {
+			this.slackMessages.postReplyToAll(changeCl, targetBranch, {
+				text: `:white_check_mark: ${message}`,
+				style: SlackMessageStyles.GOOD,
+				channel: this.branchGraph.config.slackChannel,
+				mrkdwn: true
+			}).catch(err => this.nodeBotLogger.warn(sanitizeError(`Shelf submit thread reply failed for CL ${changeCl}: ${err}`)))
+		}
+		return { success: true, message, submittedCl: edgeResult.cl }
+	}
+
 	// Tri-state authorization for an approver. 'member' = authorized; 'nonmember' = definitely
 	// not; 'unknown' = couldn't decide (e.g. a tag filter with no tags supplied - the Slack path
 	// has no session). With no approverFilter the edge has not opted in to Approve & Submit, so
 	// nobody is authorized. Calls the filter's edge-independent isMember directly. userTags is
 	// the caller's RoboMerge tags threaded from the web request (undefined = none supplied, which
 	// is distinct from an empty set). Fails closed (nonmember) on any error.
-	private async isApprover(who: string, approval: ApprovalOptions, targetBranch: Branch, userTags?: string[]): Promise<Membership> {
-		const approverFilter = approval.approverFilter
-		if (!approverFilter) {
-			return 'nonmember'
-		}
+	private isApprover(who: string, approval: ApprovalOptions, targetBranch: Branch, userTags?: string[]): Promise<Membership> {
+		return filterMembership(who, approval.approverFilter, () => this.filterContext(who, targetBranch, userTags), this.nodeBotLogger, 'Approver')
+	}
 
-		// Constrain the filter name to a safe module name before the dynamic import
-		// (config is trusted, but this keeps a stray value from probing arbitrary paths).
-		if (!/^[a-z0-9_]+$/i.test(approverFilter.name)) {
-			this.nodeBotLogger.warn(`Invalid approver filter name '${approverFilter.name}'; denying approval by ${who}`)
-			return 'nonmember'
+	private filterContext(who: string, targetBranch: Branch, userTags?: string[]): FilterContext {
+		const p4 = PerforceContext.getServerContext(this.nodeBotLogger, targetBranch.config.streamServer)
+		// Preserve "not supplied" (undefined) vs "supplied but empty" ([]) so a tag filter can
+		// tell "can't check" (Slack) apart from "web user with no matching tag".
+		let tags: Set<string> | undefined
+		if (userTags !== undefined) {
+			tags = new Set(userTags)
+			Session.cacheUserTags(who, tags)
 		}
-
-		try {
-			await import(`./changelistfilters/${approverFilter.name}.js`)
-			const filter = changelistFilters.get(approverFilter.name)
-			if (!filter) {
-				this.nodeBotLogger.warn(`Approver filter '${approverFilter.name}' not found; denying approval by ${who}`)
-				return 'nonmember'
-			}
-			const p4 = PerforceContext.getServerContext(this.nodeBotLogger, targetBranch.config.streamServer)
-			// Preserve "not supplied" (undefined) vs "supplied but empty" ([]) so a tag filter can
-			// tell "can't check" (Slack) apart from "web user with no matching tag".
-			let tags: Set<string> | undefined
-			if (userTags !== undefined) {
-				tags = new Set(userTags)
-				Session.cacheUserTags(who, tags)
-			}
-			else {
-				// Slack call (no tags supplied): fall back to tags cached from a prior web visit.
-				// A miss stays undefined -> the filter reports 'unknown' -> web fallback.
-				tags = Session.getCachedTags(who)
-			}
-			return await filter.isMember(who, approverFilter.parameters, { p4, logger: this.nodeBotLogger, userTags: tags })
+		else {
+			// Slack call (no tags supplied): fall back to tags cached from a prior web visit.
+			// A miss stays undefined -> the filter reports 'unknown' -> web fallback.
+			tags = Session.getCachedTags(who)
 		}
-		catch (err) {
-			this.nodeBotLogger.warn(`Approver filter '${approverFilter.name}' error; denying approval by ${who}: ${err}`)
-			return 'nonmember'
-		}
+		return { p4, logger: this.nodeBotLogger, userTags: tags }
 	}
 
 	async verifyUnlock(changeCl: number, targetBranchName: string) : Promise<UnlockVerification> {
@@ -2439,7 +2639,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		const manualTargets = targets.filter(t => t.mergeMode === 'manual')
 		const numManualTargets = manualTargets.length
 		const isManualChange = numManualTargets > 0
-		if (change.forceCreateAShelf || (change.isUserRequest && !change.forceStompChanges) || isManualChange) {
+		if (change.forceCreateAShelf || (change.isUserRequest && !change.forceStompChanges && !change.resolverShelf) || isManualChange) {
 			let anchorTarget: MergeAction | undefined
 			if (numManualTargets === 1) {
 				anchorTarget = manualTargets[0]
@@ -2554,7 +2754,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 							const edge = availableEdges.get(action.branch.upperName)
 							if (edge) {
 								const autoFlow = (blockType == 'all' && info.cl > edge.lastCl)
-								if (autoFlow || (info.userRequest && (blockType == 'all' || (!info.forceStompChanges && !info.forceCreateAShelf)))) {
+								if (autoFlow || (info.userRequest && (blockType == 'all' || (!info.forceStompChanges && !info.forceCreateAShelf && !info.resolverShelf)))) {
 									blockAssetEdges.push([edge, action])
 								}
 							}
@@ -2798,6 +2998,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			forceCreateAShelf, skipAfterShelf, sendNoShelfNotification,
 
 			forceStompChanges, forceApproved, additionalDescriptionText,
+			resolverShelf: change.resolverShelf,
 			overriddenCommand: commandOverride,
 			macros: parsedLines.expandedMacros
 		}

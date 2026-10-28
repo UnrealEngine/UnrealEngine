@@ -13,6 +13,7 @@ import { runTests as graph_runTests } from './graph';
 import { runTests as mcp_runTests } from './mcp-tests';
 import { runTests as nodeRename_runTests } from './node-rename-tests';
 import { runTests as sharedArgs_runTests } from './shared-args-tests';
+import { runTests as shelfSubmit_runTests } from './shelf-submit-tests';
 import { runTests as notifications_runTests } from './notifications';
 import { runTests as macro_runTests } from './macro-tests';
 import { runTests as sourceTags_runTests } from './source-tags-tests';
@@ -39,6 +40,7 @@ const tests = [
 	backout_restore_runTests,
 	backout_runTests,
 	blockage_ops_runTests,
+	shelfSubmit_runTests,
 	mcp_runTests,
 	tweakables_runTests,
 	integrationCollisionLog_runTests,

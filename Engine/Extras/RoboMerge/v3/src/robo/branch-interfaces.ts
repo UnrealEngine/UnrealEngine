@@ -66,6 +66,13 @@ export interface OperationResult {
 	code?: 'forbidden'
 }
 
+export interface ShelfSubmitResult extends OperationResult {
+	submittedCl?: number
+}
+
+// submit_shelf: the resolver's shelf to submit as this merge, and who to credit for the resolve
+export type ResolverShelf = { cl: number, resolvedBy: string }
+
 export interface StompedRevision {
 	changelist: string
 	author: string
@@ -215,6 +222,7 @@ export interface TargetInfo {
 
 	forceStompChanges: boolean
 	forceApproved?: boolean
+	resolverShelf?: ResolverShelf
 	additionalDescriptionText?: string
 }
 

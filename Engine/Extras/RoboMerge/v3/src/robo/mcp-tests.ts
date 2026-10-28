@@ -45,14 +45,14 @@ export async function runTests(parentLogger: ContextualLogger) {
 
 	// ---- registry ----
 	testName = 'registry contents'
-	assert(MCP_TOOLS.length === 19, `expected 19 tools, got ${MCP_TOOLS.length}`)
+	assert(MCP_TOOLS.length === 20, `expected 20 tools, got ${MCP_TOOLS.length}`)
 
 	const expectedNames = [
 		'get_branches', 'get_branch', 'trace_route', 'track_change', 'preview',
 		'is_running', 'whoami', 'list_log_sources', 'get_logs', 'get_workspaces', 'verify_backout',
 		'verify_stomp', 'verify_unlock',
 		'node_op', 'edge_op', 'execute_backout',
-		'execute_stomp', 'execute_unlock', 'create_shelf'
+		'execute_stomp', 'execute_unlock', 'create_shelf', 'submit_shelf'
 	]
 	for (const name of expectedNames) {
 		assert(!!findTool(name), `registry missing tool "${name}"`)
@@ -71,7 +71,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 
 	testName = 'registry annotations'
 	const writeTools = [
-		'node_op', 'edge_op', 'execute_backout', 'execute_stomp', 'execute_unlock', 'create_shelf'
+		'node_op', 'edge_op', 'execute_backout', 'execute_stomp', 'execute_unlock', 'create_shelf', 'submit_shelf'
 	]
 	for (const tool of MCP_TOOLS) {
 		const expectWrite = writeTools.includes(tool.name)
@@ -122,6 +122,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 	assert(required('get_workspaces').join(',') === 'serverId', 'get_workspaces requires serverId')
 	assert(required('node_op').join(',') === 'bot,node,operation', 'node_op requires bot, node and operation')
 	assert(required('edge_op').join(',') === 'bot,node,edge,operation', 'edge_op requires bot, node, edge and operation')
+	assert(required('submit_shelf').join(',') === 'bot,node,edge,cl,shelfCl', 'submit_shelf requires bot, node, edge, cl and shelfCl')
 
 	// ---- mode ----
 	testName = 'mode parsing and ordering'
@@ -406,6 +407,25 @@ export async function runTests(parentLogger: ContextualLogger) {
 	assert(!('skipAfterShelf' in lastCall!.args[3]),
 		'an omitted skipAfterShelf stays out of the query, which doOperation reads as false')
 
+	// The tool names the target "edge", but doOperation reads it from query.target
+	await dispatch('submit_shelf', {bot: 'UE5', node: 'Main', edge: 'Dev', cl: 7, shelfCl: 9}, ctx())
+	assert(lastCall!.msg === 'doNodeOp', `submit_shelf -> ${lastCall!.msg}`)
+	assert(lastCall!.args[0] === 'UE5' && lastCall!.args[1] === 'Main' && lastCall!.args[2] === 'submit_shelf',
+		'submit_shelf args are (bot, node, operation, query)')
+	const shelfQuery = lastCall!.args[3]
+	assert(shelfQuery.target === 'Dev' && !('edge' in shelfQuery), 'submit_shelf sends the edge as target')
+	assert(shelfQuery.cl === '7' && shelfQuery.shelfCl === '9', 'submit_shelf query carries cl and shelfCl')
+	assert(shelfQuery.who === 'test.user' && shelfQuery.tags === 'fte', 'submit_shelf query carries the server-derived identity')
+	assert(!('resolvedBy' in shelfQuery), 'an omitted resolvedBy stays out of the query')
+	await dispatch('submit_shelf', {bot: 'UE5', node: 'Main', edge: 'Dev', cl: 7, shelfCl: 9, resolvedBy: 'ART'}, ctx())
+	assert(lastCall!.args[3].resolvedBy === 'ART', 'submit_shelf forwards resolvedBy')
+
+	lastCall = null
+	const noShelf = await dispatch('submit_shelf', {bot: 'UE5', node: 'Main', edge: 'Dev', cl: 7}, ctx())
+	assert(noShelf.statusCode === 400 && lastCall === null, 'submit_shelf without shelfCl is refused before reaching IPC')
+	const spoofEmail = await dispatch('submit_shelf', {bot: 'UE5', node: 'Main', edge: 'Dev', cl: 7, shelfCl: 9, whoEmail: 'a@b'}, ctx())
+	assert(spoofEmail.statusCode === 400 && lastCall === null, 'a caller cannot pass the email its identity is mapped from')
+
 	await dispatch('execute_backout', {cl: 42, serverId: 'p4-main'}, ctx())
 	assert(lastCall!.msg === 'executeBackout', `execute_backout -> ${lastCall!.msg}`)
 	assert(lastCall!.args[0].cl === '42', 'backout query carries the cl as a string')
@@ -526,7 +546,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 	const list = await handleJsonRpc(
 		JSON.stringify({jsonrpc: '2.0', id: 2, method: 'tools/list', params: {}}), ctx(), 'full')
 	const listBody = JSON.parse(list.body)
-	assert(listBody.result.tools.length === 19, `tools/list returned ${listBody.result.tools.length} tools`)
+	assert(listBody.result.tools.length === 20, `tools/list returned ${listBody.result.tools.length} tools`)
 	assert(listBody.result.tools.every((t: any) => t.name && t.description && t.inputSchema),
 		'every listed tool carries name, description and inputSchema')
 
@@ -648,6 +668,11 @@ export async function runTests(parentLogger: ContextualLogger) {
 	assert(roCallBody.result.isError === true, 'a write under readOnly is an error result')
 	assert(lastCall === null, 'a refused write must not reach IPC')
 
+	const roShelf = await handleJsonRpc(
+		JSON.stringify({jsonrpc: '2.0', id: 8, method: 'tools/call',
+			params: {name: 'submit_shelf', arguments: {bot: 'UE5', node: 'Main', edge: 'Dev', cl: 7, shelfCl: 9}}}), ctx(), 'readOnly')
+	assert(JSON.parse(roShelf.body).result.isError === true && lastCall === null, 'submit_shelf is only served in full mode')
+
 	testName = 'readOnly still serves reads'
 	const roRead = await handleJsonRpc(
 		JSON.stringify({jsonrpc: '2.0', id: 9, method: 'tools/call',
@@ -694,7 +719,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 		'an opted-out instance answers 404 before inspecting the content type')
 
 	const served = await serveMcpRequest('full', json, listReq, ctx())
-	assert(JSON.parse(served.message!).result.tools.length === 19, 'the body is parsed and dispatched')
+	assert(JSON.parse(served.message!).result.tools.length === 20, 'the body is parsed and dispatched')
 	assert(JSON.parse((await serveMcpRequest('full', json, '', ctx())).message!).error.code === -32700,
 		'an empty body is a parse error')
 

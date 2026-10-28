@@ -139,6 +139,25 @@ export class BranchState {
 		return conflict.nagCount
 	}
 
+	// Which resolution operations the conflict to this target offers (acknowledge, shelf, stomp, ...)
+	getConflictOps(targetBranchName: string): {[op: string]: boolean} {
+		return this.getConflict(targetBranchName).ops || {}
+	}
+
+	// How the latest submit_shelf request for the conflict to this target went, if any
+	getShelfSubmitStatus(targetBranchName: string): {state: string, message?: string, submittedCl?: number} | undefined {
+		return this.getConflict(targetBranchName).shelfSubmit
+	}
+
+	private getConflict(targetBranchName: string): any {
+		const conflict = (this.rawBranchData.conflicts || []).find((c: any) =>
+			c.target && c.target.toUpperCase() === targetBranchName.toUpperCase())
+		if (!conflict) {
+			throw new Error(`No conflict for ${this.name} -> ${targetBranchName}`)
+		}
+		return conflict
+	}
+
 	getEdgeState(targetBranchName: string): EdgeState {
 		const edgeJson = this.rawBranchData.edges[targetBranchName.toUpperCase()]
 

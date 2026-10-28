@@ -189,7 +189,7 @@
 				author: 'user.two',
 				owner: 'user.two',
 				slackLinks: ['https://example.slack.com/archives/C123/p1700000000000000'],
-				ops: { acknowledge: true, shelf: true, stomp: true, skip: true, unlock: false }
+				ops: { acknowledge: true, shelf: true, stomp: true, skip: true, unlock: false, submitShelf: true }
 			}],
 			tick_count: 500,
 			edges: {

@@ -6,6 +6,8 @@ type ReconsiderArgs = {
 	targetBranchName: string
 	description: string
 	commandOverride: string
+	shelfCl: number
+	resolvedBy: string
 }
 
 type QueuedChange = Partial<ReconsiderArgs> & {
@@ -37,6 +39,7 @@ export interface BlockageOps {
 	skip: boolean
 	unlock: boolean
 	approve: boolean
+	submitShelf: boolean
 }
 
 // Kinds for which re-running the merge to produce a shelf is meaningful (a
@@ -53,7 +56,8 @@ export function computeBlockageOps(args: {
 	kind: FailureKind,
 	hasAction: boolean,       // is there an integration target (a MergeAction)?
 	disallowSkip?: boolean,
-	approverConfigured?: boolean, 
+	approverConfigured?: boolean,
+	shelfSubmitConfigured?: boolean,
 }): BlockageOps {
 	const { kind, hasAction } = args
 	return {
@@ -63,6 +67,7 @@ export function computeBlockageOps(args: {
 		skip: hasAction && !args.disallowSkip,
 		unlock: hasAction && kind === 'Exclusive check-out',
 		approve: hasAction && kind === 'Approval required' && !!args.approverConfigured,
+		submitShelf: hasAction && kind === 'Merge conflict' && !!args.shelfSubmitConfigured,
 	}
 }
 
@@ -228,6 +233,17 @@ export type ConflictStatusFields = {
 	slackLinks: string[]
 	ops?: BlockageOps
 	nagCount: number
+	shelfSubmit?: ShelfSubmitStatus
+}
+
+// submit_shelf: the latest request to submit a shelf for a conflict, and how it went
+export type ShelfSubmitStatus = {
+	shelfCl: number
+	by: string
+	requestedBy?: string // who actually asked, when an automated resolver is named in by
+	state: 'queued' | 'submitted' | 'refused'
+	message?: string
+	submittedCl?: number
 }
 
 type GraphBotError = {

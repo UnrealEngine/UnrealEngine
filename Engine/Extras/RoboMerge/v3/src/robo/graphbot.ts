@@ -15,7 +15,7 @@ import { BotConfig, BranchDefs, BranchGraphDefinition } from './branchdefs';
 import { BranchGraph } from './branchgraph';
 import { PersistentConflict } from './conflict-interfaces';
 import { BotEventHandler, BotEventTriggers, UserNotificationEvent } from './events';
-import { NodeBot } from './nodebot';
+import { NodeBot, QueuedChangeOutcome } from './nodebot';
 import { bindBotNotifications, BotNotifications, postMessageToChannel, postToRobomergeAlerts, SlackMessages } from './notifications';
 import { PersistedSlackMessages } from './persistedmessages';
 import { roboAnalytics } from './roboanalytics';
@@ -372,7 +372,7 @@ export class GraphBot implements BotEventHandler {
 			if (branch.enabled) {
 				const persistence = this.settings.getContext(branch.upperName)
 				branch.bot = new NodeBot(branch, previewMode, this.mailer, this.slackMessages, this.externalUrl, this.eventTriggers, persistence, ubergraph,
-					() => this.dispatchQueuedRequests()
+					request => this.dispatchQueuedRequests().get(request)
 				)
 
 				if (branch.bot.getNumConflicts() > 0) {
@@ -464,9 +464,11 @@ export class GraphBot implements BotEventHandler {
 	// Queued requests (reconsider, stomp, shelf, approve) start as soon as they are queued rather
 	// than waiting for the tick loop. One user's requests run one at a time in the order they were
 	// queued; EdgeBot.withExclusiveClient keeps any two operations off the same edge client.
+	// Returns the outcome of each request it started
 	private dispatchQueuedRequests() {
+		const started = new Map<QueuedChange, Promise<QueuedChangeOutcome>>()
 		if (!this._runningBots || this._shutdownCb) {
-			return
+			return started
 		}
 		const toStart: [NodeBot, QueuedChange][] = []
 		for (const branch of this.branchGraph.branches) {
@@ -487,6 +489,7 @@ export class GraphBot implements BotEventHandler {
 			const task = (this.requestsByUser.get(user) || Promise.resolve()).then(() => this.runQueuedRequest(node, request))
 			this.requestsByUser.set(user, task)
 			this.runningRequests.add(task)
+			started.set(request, task)
 			task.finally(() => {
 				this.runningRequests.delete(task)
 				if (this.requestsByUser.get(user) === task) {
@@ -494,18 +497,25 @@ export class GraphBot implements BotEventHandler {
 				}
 			})
 		}
+		return started
 	}
 
 	// Never rejects, so one failure can't break the user's chain
-	private async runQueuedRequest(node: NodeBot, request: QueuedChange) {
+	private async runQueuedRequest(node: NodeBot, request: QueuedChange): Promise<QueuedChangeOutcome> {
 		try {
 			// Stopped or stopping: leave it queued for the next start
 			if (!this._runningBots || this._shutdownCb || !node.queuedRequests.includes(request)) {
-				return
+				// a submit_shelf caller is told it failed, so it must not run later
+				if (request.shelfCl) {
+					node.removeQueuedRequest(request)
+					node.persistQueuedChanges()
+				}
+				return { error: 'RoboMerge stopped before the request ran' }
 			}
 			let error: Error | null = null
+			let outcome: QueuedChangeOutcome = {}
 			try {
-				await node.processQueuedChange(request)
+				outcome = await node.processQueuedChange(request)
 			}
 			catch (err) {
 				error = err as Error
@@ -513,12 +523,16 @@ export class GraphBot implements BotEventHandler {
 			node.removeQueuedRequest(request)
 			if (error) {
 				this.handleNodebotError(node, error)
+				// the exception is logged by handleNodebotError; the outcome can end up in a status anyone reads
+				outcome = { error: 'RoboMerge failed while running the request (see the RoboMerge log)' }
 			}
 			// also on error, so a request that crashed the bot does not run again after a restart
 			node.persistQueuedChanges()
+			return outcome
 		}
 		catch (err) {
 			this.botLogger.printException(err, `Failed to finish queued request for CL ${request.cl}`)
+			return { error: 'RoboMerge failed to finish the request (see the RoboMerge log)' }
 		}
 		finally {
 			this.dispatchedRequests.delete(request)
@@ -878,8 +892,8 @@ export class GraphBot implements BotEventHandler {
 	private reloadPending = false
 	private shuttingDown = false
 	private dispatchedRequests = new Set<QueuedChange>()
-	private requestsByUser = new Map<string, Promise<void>>()
-	private runningRequests = new Set<Promise<void>>()
+	private requestsByUser = new Map<string, Promise<QueuedChangeOutcome>>()
+	private runningRequests = new Set<Promise<QueuedChangeOutcome>>()
 	private lastError?: {nodeBot: string, error: string}
 	private timeout: ReturnType<typeof setTimeout> | null = null
 	private _shutdownCb: Function | null = null

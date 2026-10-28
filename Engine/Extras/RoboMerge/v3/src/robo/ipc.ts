@@ -791,7 +791,7 @@ export class IPC {
 	/** Operations that act on one conflict, which is what a moved button or link names. */
 	private static isConflictOperation(operation: string, query: Query) {
 		return ['acknowledge', 'unacknowledge', 'create_shelf', 'verifystomp', 'stompchanges', 'verifyunlock',
-			'unlockchanges', 'approve', 'approveinfo'].indexOf(operation) >= 0
+			'unlockchanges', 'approve', 'approveinfo', 'submit_shelf'].indexOf(operation) >= 0
 			|| (operation === 'set_last_cl' && query.isSkip === 'true')
 	}
 
@@ -1177,6 +1177,30 @@ export class IPC {
 				return { statusCode: 200, message: operationResult.message }
 			}
 			return { statusCode: operationResult.code === 'forbidden' ? 403 : 400, message: operationResult.message }
+
+		// Requires: cl, target, shelfCl; optional resolvedBy (an automated resolver's name). Queues
+		// a shelf resolving the merge conflict on cl; the outcome is the conflict's shelfSubmit status.
+		case 'submit_shelf': {
+			// whole numbers only: a typo like "12 34" must not submit (and delete) shelf 12
+			const wholeNumber = (value: string | undefined) => /^\s*\d+\s*$/.test(value || '') ? parseInt(value!) : NaN
+			cl = wholeNumber(query.cl)
+			const shelfCl = wholeNumber(query.shelfCl)
+			if (isNaN(cl) || isNaN(shelfCl)) {
+				return { statusCode: 400, message: `Invalid CL parameter: cl=${query.cl}, shelfCl=${query.shelfCl}` }
+			}
+
+			target = query.target
+			if (!target) {
+				return { statusCode: 400, message: 'Target parameter is required' }
+			}
+
+			const shelfResult = await bot.submitShelf(query.who, cl, target, shelfCl, query.whoEmail,
+				query.tags !== undefined ? query.tags.split(',').filter(Boolean) : undefined, query.resolvedBy || undefined)
+			if (shelfResult.success) {
+				return { statusCode: 200, message: shelfResult.message }
+			}
+			return { statusCode: shelfResult.code === 'forbidden' ? 403 : 400, message: shelfResult.message }
+		}
 
 		// Read-only: who may approve this edge, for the approve page to show up front.
 		case 'approveinfo':
