@@ -70,7 +70,7 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "ToolPresetAsset", meta = (EditorConfig) )
 	TMap<FString, FInteractiveToolPresetStore > PerToolPresets;
 
-	UPROPERTY(EditAnywhere, Category = "ToolPresetAsset", meta = (EditorConfig))
+	UPROPERTY(EditAnywhere, Category = "ToolPresetAsset")
 	FText CollectionLabel;
 };
 
