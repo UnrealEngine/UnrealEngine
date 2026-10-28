@@ -914,9 +914,17 @@ void UShallowWaterRiverComponent::Rebuild()
 			TArray<AActor*> ActorsToExcludeArray;
 			for (const TSoftObjectPtr<AWaterBody>& WaterBody : AllWaterBodies)
 			{
-				if (AActor* WaterActor = WaterBody.Get())
+				if (AWaterBody* WaterActor = WaterBody.Get())
 				{
 					ActorsToExcludeArray.Add(WaterActor);
+
+					// The water surface is drawn by the zone's water mesh, not by the water body actor. Left in, the
+					// capture records the surface as bottom contour, and with a live sim that feeds back every frame.
+					const UWaterBodyComponent* WaterBodyComponent = WaterActor->GetWaterBodyComponent();
+					if (AWaterZone* WaterZone = WaterBodyComponent ? WaterBodyComponent->GetWaterZone() : nullptr)
+					{
+						ActorsToExcludeArray.AddUnique(WaterZone);
+					}
 				}
 			}
 			for (const TSoftObjectPtr<AActor>& LandscapeActor : BottomContourLandscapeActors)
