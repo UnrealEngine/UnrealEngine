@@ -231,7 +231,7 @@ public:
 		{
 			return false;
 		}
-		return GetDefault() == FMovieSceneObjectBindingID();
+		return GetDefault() != FMovieSceneObjectBindingID();
 	}
 
 	/**
