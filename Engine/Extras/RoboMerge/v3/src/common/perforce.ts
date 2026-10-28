@@ -1773,7 +1773,7 @@ export class PerforceContext {
 			}
 			else if (out.startsWith('No files to submit.')) {
 				this.logger.info(sanitizeError(`=== SUBMIT FAIL === \nERR:${err}\nOUT:${out}`));
-				await this.deleteCl(roboWorkspace, changelist)
+				await this.deleteCl(roboWorkspace, changelist, edgeServerAddress)
 				return 0
 			}
 			else if (out.startsWith('Submit validation failed')) {
