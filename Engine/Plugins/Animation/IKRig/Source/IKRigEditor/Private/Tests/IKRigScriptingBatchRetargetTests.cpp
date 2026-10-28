@@ -129,7 +129,11 @@ bool FIKRigBatchRetargetEmptyBeforeBlockerTest::RunTest(const FString& Parameter
 
 	// an Animation Blueprint needs no retargeter that can run, and an empty sequence: the sequence is what stops the batch, so the script error
 	// names it instead of blaming the retargeter
-	TStrongObjectPtr<UAnimBlueprint> Blueprint(NewObject<UAnimBlueprint>(GetTransientPackage(), NAME_None, RF_Transient));
+	TStrongObjectPtr<UAnimBlueprint> Blueprint(MakeAnimBlueprint(Fixture.Source.Skeleton.Get()));
+	if (!TestNotNull(TEXT("A compiled Animation Blueprint"), Blueprint.Get()) || !TestNotNull(TEXT("It has a generated class"), Blueprint->GetAnimBlueprintGeneratedClass()))
+	{
+		return false;
+	}
 	TStrongObjectPtr<UAnimSequence> NoFrames(MakeSequenceWithNoFrames(Fixture.Source.Skeleton.Get()));
 
 	FIKRetargetBatchOperationInputs Inputs;

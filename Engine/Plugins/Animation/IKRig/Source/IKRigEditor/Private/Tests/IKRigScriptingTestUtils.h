@@ -4,11 +4,15 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Animation/AnimBlueprint.h"
+#include "Animation/AnimBlueprintGeneratedClass.h"
 #include "Animation/AnimData/IAnimationDataController.h"
+#include "Animation/AnimInstance.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/Skeleton.h"
 #include "Blueprint/ScriptExceptionCapture.h"
 #include "Engine/SkeletalMesh.h"
+#include "Factories/AnimBlueprintFactory.h"
 #include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
@@ -163,6 +167,24 @@ namespace UE::IKRigEditor::Tests
 			}
 		}
 	};
+
+	// An Animation Blueprint for the skeleton, made the way the editor makes one, so it is compiled and has a generated class
+	// (the batch retarget skips an Animation Blueprint that has none, such as a bare NewObject<UAnimBlueprint>).
+	// It is not standalone, so it goes away with the last reference to it.
+	inline UAnimBlueprint* MakeAnimBlueprint(USkeleton* Skeleton)
+	{
+		UAnimBlueprintFactory* Factory = NewObject<UAnimBlueprintFactory>();
+		Factory->ParentClass = UAnimInstance::StaticClass();
+		Factory->TargetSkeleton = Skeleton;
+		const FName Name = MakeUniqueObjectName(GetTransientPackage(), UAnimBlueprint::StaticClass(), TEXT("IKRigTestAnimBlueprint"));
+		UAnimBlueprint* Blueprint = Cast<UAnimBlueprint>(Factory->FactoryCreateNew(UAnimBlueprint::StaticClass(), GetTransientPackage(), Name, RF_Transient, nullptr, GWarn));
+		if (Blueprint)
+		{
+			Blueprint->ClearFlags(RF_Standalone);
+			Blueprint->SetFlags(RF_Transient);
+		}
+		return Blueprint;
+	}
 
 	inline UAnimSequence* MakeSequence(USkeleton* Skeleton)
 	{

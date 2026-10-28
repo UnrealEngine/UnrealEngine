@@ -421,8 +421,12 @@ bool FIKRigBatchRetargetAnimBlueprintTest::RunTest(const FString& Parameters)
 	// a retargeter that cannot run, since it has no ops, and no target IK Rig to take a mesh from
 	Fixture.Controller->SetIKRig(ERetargetSourceOrTarget::Target, nullptr);
 
-	// an Animation Blueprint only needs its skeleton swapped, and a bare one is enough for the batch to find it
-	TStrongObjectPtr<UAnimBlueprint> Blueprint(NewObject<UAnimBlueprint>(GetTransientPackage(), NAME_None, RF_Transient));
+	// an Animation Blueprint only needs its skeleton swapped (it has to be compiled, or the batch skips it)
+	TStrongObjectPtr<UAnimBlueprint> Blueprint(MakeAnimBlueprint(Fixture.Source.Skeleton.Get()));
+	if (!TestNotNull(TEXT("A compiled Animation Blueprint"), Blueprint.Get()) || !TestNotNull(TEXT("It has a generated class"), Blueprint->GetAnimBlueprintGeneratedClass()))
+	{
+		return false;
+	}
 	TStrongObjectPtr<UAnimSequence> Sequence(MakeSequence(Fixture.Source.Skeleton.Get()));
 
 	// with no target mesh a run that is not refused stops before it duplicates anything, so the test cannot write assets,
