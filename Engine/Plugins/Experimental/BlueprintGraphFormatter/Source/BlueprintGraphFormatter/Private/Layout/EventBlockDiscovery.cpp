@@ -111,15 +111,15 @@ namespace Private
 					bool bDropped = false;
 					while (S.Node(S.Pin(Upstream).OwnerNode).Kind == EFormatNodeKind::Knot)
 					{
-						const int32 Knot = S.Pin(Upstream).OwnerNode;
-						if (!S.IsMovable(Knot) || Visited.Contains(Knot))
+						const int32 KnotNode = S.Pin(Upstream).OwnerNode;
+						if (!S.IsMovable(KnotNode) || Visited.Contains(KnotNode))
 						{
 							bDropped = true;
 							break;
 						}
-						Visited.Add(Knot);
-						Knots.Insert(Knot, 0);
-						const int32 KnotIn = FindKnotPin(S, Knot, false);
+						Visited.Add(KnotNode);
+						Knots.Insert(KnotNode, 0);
+						const int32 KnotIn = FindKnotPin(S, KnotNode, false);
 						if (KnotIn == INDEX_NONE || S.Pin(KnotIn).LinkedTo.IsEmpty())
 						{
 							bDropped = true;
