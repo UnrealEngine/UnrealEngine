@@ -61,6 +61,21 @@ namespace UE::TransformUtils
 	static const FName LocalTransformPropertyName = TEXT("__verse_0x272F15E7_LocalTransformInternal");
 	static uint16 LocalTransformRepIndex = UINT16_MAX;
 
+	// Null when unset or garbage; callers then follow the parent
+	static UObject* GetValidOriginObject(const TOptional<TInterfaceInstance<verse::origin>>& Origin)
+	{
+		UObject* Object = Origin.IsSet() ? Origin.GetValue().GetObject().Get() : nullptr;
+		return IsValid(Object) ? Object : nullptr;
+	}
+
+#if WITH_EDITOR
+	static FName GetOriginPropertyName()
+	{
+		static const FName Name = ::Verse::Names::VersePropToUEFName(TEXT("OriginInternal"));
+		return Name;
+	}
+#endif // WITH_EDITOR
+
 	// The local transform changes often, so mark it by its cached RepIndex instead of EntityReplicationUtil::MarkPropertyDirty's lookup.
 	static void MarkLocalTransformDirty(const verse::transform_component* Component)
 	{
@@ -320,11 +335,22 @@ void transform_component::SetOriginInternal(TInterfaceInstance<origin> NewOrigin
 
 	Modify(/*bAlwaysMarkDirty*/false);
 
-	
 	const bool bIsEntitySet = Entity.Get().IsInitialized();
-	ensureMsgf(bIsEntitySet, TEXT("Expecting the entity to be set at this point"));
+	if (!ensureMsgf(bIsEntitySet, TEXT("Expecting the entity to be set at this point")))
+	{
+		return;
+	}
 
-	const bool bIsReplicating = bIsEntitySet && IsInitialized();
+	OriginInternal.Set(TInterfaceInstance<origin>(NewOrigin), this);
+	UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &OriginInternal);
+	OnOriginChanged();
+}
+
+void transform_component::OnOriginChanged()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(transform_component::OnOriginChanged);
+
+	const bool bIsReplicating = IsInitialized().IsSet();
 
 	// Stop replicating the previous origin when initialized
 	if (bIsReplicating)
@@ -332,10 +358,22 @@ void transform_component::SetOriginInternal(TInterfaceInstance<origin> NewOrigin
 		RemoveOriginFromReplication();
 	}
 
-	OriginProxyInternal.Set(TInterfaceInstance<origin>(GetOrCreateOriginProxy(NewOrigin, Entity, this)), this);
-	OriginInternal.Set(TInterfaceInstance<origin>(NewOrigin), this);
+	if (OriginInternal.Get().IsSet() && !UE::TransformUtils::GetValidOriginObject(OriginInternal.Get()))
+	{
+		UE_LOGF(LogEntity, Warning, "Ignoring an invalid origin, following the parent instead. %ls(0x%p)", *GetName(), this);
+		OriginInternal.Set(TOptional<TInterfaceInstance<origin>>(), this);
+		UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &OriginInternal);
+	}
+
+	if (OriginInternal.Get().IsSet())
+	{
+		OriginProxyInternal.Set(TInterfaceInstance<origin>(GetOrCreateOriginProxy(OriginInternal.Get().GetValue(), Entity, this)), this);
+	}
+	else
+	{
+		OriginProxyInternal.Set(TOptional<TInterfaceInstance<origin>>(), this);
+	}
 	UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &OriginProxyInternal);
-	UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &OriginInternal);
 
 	if (bIsReplicating)
 	{
@@ -347,14 +385,15 @@ void transform_component::SetOriginInternal(TInterfaceInstance<origin> NewOrigin
 
 void transform_component::AddOriginToReplication()
 {
-	if (const TOptional<TInterfaceInstance<origin>>& CurrentOrigin = OriginProxyInternal.Get(); CurrentOrigin.IsSet())
+	if (UObject* ProxyObject = UE::TransformUtils::GetValidOriginObject(OriginProxyInternal.Get()))
 	{
-		UE::Net::FSceneGraphNetAPI::AddReplicatedSubObject(this, CurrentOrigin.GetValue().GetObject());
+		UE::Net::FSceneGraphNetAPI::AddReplicatedSubObject(this, ProxyObject);
 	}
 }
 
 void transform_component::RemoveOriginFromReplication()
 {
+	// Also removes a proxy that became garbage after it was added
 	if (const TOptional<TInterfaceInstance<origin>>& CurrentOrigin = OriginProxyInternal.Get(); CurrentOrigin.IsSet())
 	{
 		UE::Net::FSceneGraphNetAPI::RemoveReplicatedSubObject(this, CurrentOrigin.GetValue().GetObject());
@@ -370,9 +409,9 @@ const entity* transform_component::GetOriginParentEntity(const entity* Child)
 {
 	if (const transform_component* ChildTransform = Child->GetComponentByType<transform_component>())
 	{
-		if (const TOptional<TInterfaceInstance<origin>> ChildOrigin = ChildTransform->OriginProxyInternal.Get(); ChildOrigin.IsSet())
+		if (const UObject* ChildOriginObject = UE::TransformUtils::GetValidOriginObject(ChildTransform->OriginProxyInternal.Get()))
 		{
-			const origin_proxy* ChildOriginProxy = Cast<const origin_proxy>(ChildOrigin.GetValue().GetObject().Get());
+			const origin_proxy* ChildOriginProxy = Cast<const origin_proxy>(ChildOriginObject);
 			return ChildOriginProxy ? ChildOriginProxy->GetEntity() : nullptr;
 		}
 	}
@@ -398,15 +437,9 @@ void transform_component::ResetOrigin()
 
 	if (OriginInternal.Get().IsSet() || OriginProxyInternal.Get().IsSet())
 	{
-		if (IsInitialized())
-		{
-			RemoveOriginFromReplication();
-		}
 		OriginInternal.Set(TOptional<TInterfaceInstance<origin>>(), this);
-		OriginProxyInternal.Set(TOptional<TInterfaceInstance<origin>>(), this);
 		UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &OriginInternal);
-		UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &OriginProxyInternal);
-		ReevaluateOriginAndUpdateTransform(ETransformChangedSignal::Signal);
+		OnOriginChanged();
 	}
 }
 
@@ -420,9 +453,9 @@ bool transform_component::IsOriginForEntity(const entity* Target, EIncludeParent
 	}
 	if (const transform_component* TargetTransform = Target->GetComponentByType<transform_component>())
 	{
-		if (const TOptional<TInterfaceInstance<origin>> TargetOrigin = TargetTransform->OriginProxyInternal.Get(); TargetOrigin.IsSet())
+		if (const UObject* TargetOriginObject = UE::TransformUtils::GetValidOriginObject(TargetTransform->OriginProxyInternal.Get()))
 		{
-			const verse::origin_proxy* TargetOriginProxy = Cast<const origin_proxy>(TargetOrigin.GetValue().GetObject().Get());
+			const verse::origin_proxy* TargetOriginProxy = Cast<const origin_proxy>(TargetOriginObject);
 			if (TargetOriginProxy && TargetOriginProxy->GetEntity() == OwningEntity)
 			{
 				return true;
@@ -695,10 +728,18 @@ void transform_component::InitializeTransformDependency()
 		{
 			// If the origin was authored in editor and serialized directly into OriginInternal, it bypasses SetOriginInternal()
 			// This ensures OriginProxyInternal is properly initialized
-			if (CurrentOrigin.IsSet() && !OriginProxyInternal.Get().IsSet())
+			// A garbage proxy (bad data) is rebuilt as well
+			if (CurrentOrigin.IsSet() && !UE::TransformUtils::GetValidOriginObject(OriginProxyInternal.Get()))
 			{
-				OriginProxyInternal.Set(TInterfaceInstance<origin>(GetOrCreateOriginProxy(CurrentOrigin.GetValue(), Entity, this)), this);
-				UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &OriginProxyInternal);
+				if (!UE::TransformUtils::GetValidOriginObject(CurrentOrigin))
+				{
+					UE_LOGF(LogEntity, Warning, "Ignoring an invalid origin, following the parent instead. %ls(0x%p)", *GetName(), this);
+				}
+				else
+				{
+					OriginProxyInternal.Set(TInterfaceInstance<origin>(GetOrCreateOriginProxy(CurrentOrigin.GetValue(), Entity, this)), this);
+					UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &OriginProxyInternal);
+				}
 			}
 
 			AddOriginToReplication();
@@ -930,6 +971,13 @@ void transform_component::GetDependentInformation(FTransform& OutDependentTransf
 		*OutDependentTag = 0;
 	}
 
+	// A client can run rep notifies before the component is bound to its entity
+	if (!Entity.Get().IsInitialized())
+	{
+		OutDependentTransform = FTransform::Identity;
+		return;
+	}
+
 	auto GetDependantHash = [](const UObject* Object, const uint32 Hash) -> uint32
 	{
 		uint32 Result = Hash;
@@ -941,9 +989,9 @@ void transform_component::GetDependentInformation(FTransform& OutDependentTransf
 		return Result;
 	};
 
-	if (OriginProxyInternal.Get().IsSet())
+	if (UObject* OriginProxyObject = UE::TransformUtils::GetValidOriginObject(OriginProxyInternal.Get()))
 	{
-		if (origin_proxy* OriginProxy = Cast<origin_proxy>(OriginProxyInternal.Get().GetValue().GetObject().Get()))
+		if (origin_proxy* OriginProxy = Cast<origin_proxy>(OriginProxyObject))
 		{
 			uint32 DependentSourceHash = OriginProxy->GetDependentTagSeed();
 			entity* DependentEntity = OriginProxy->GetEntity();
@@ -994,7 +1042,7 @@ void transform_component::GetDependentInformation(FTransform& OutDependentTransf
 			return;
 		}
 
-		if (actor_origin* OriginActor = Cast<actor_origin>(OriginProxyInternal.Get().GetValue().GetObject().Get()))
+		if (actor_origin* OriginActor = Cast<actor_origin>(OriginProxyObject))
 		{
 			if (const AActor* DependentActor = OriginActor->GetActorNative())
 			{
@@ -1020,13 +1068,13 @@ void transform_component::GetDependentInformation(FTransform& OutDependentTransf
 		}
 
 		// Handle derived origin type which can't be resolved within the Entity module
-		if (const FUpdateConnector* RegisteredConnector = FOriginConnectorRegistry::TryGetConnector(OriginProxyInternal.Get().GetValue().GetObject().Get()))
+		if (const FUpdateConnector* RegisteredConnector = FOriginConnectorRegistry::TryGetConnector(OriginProxyObject))
 		{
 			if (OutDependentTag)
 			{
 				// Seed is supplied per-type at FOriginConnectorRegistry::Register() time so that
 				// swapping between two registered origin types produces a distinct dependent tag.
-				UObject* RegisteredOriginObject = OriginProxyInternal.Get().GetValue().GetObject().Get();
+				UObject* RegisteredOriginObject = OriginProxyObject;
 				const uint32 DependentSourceHash = FOriginConnectorRegistry::GetDependentTagSeed(RegisteredOriginObject);
 				*OutDependentTag = GetDependantHash(RegisteredOriginObject, DependentSourceHash);
 			}
@@ -1125,6 +1173,15 @@ void transform_component::OnTearDownForReInstantiation(TNotNull<UWorld*> InWorld
 
 void transform_component::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
 {
+	// Handle Details panel edits (reset/paste), which bypass SetOrigin(). Rebuilds the origin proxy from the new origin
+	// before Super::PostEditChangeChainProperty() re-adds the entity, so the transaction records a consistent pair for undo/redo
+	const bool bIsOriginEdit = PropertyChangedEvent.GetMemberPropertyName() == UE::TransformUtils::GetOriginPropertyName();
+	if (bIsOriginEdit && IsValid(this) && Entity.Get().IsInitialized())
+	{
+		verse::FScopeSuspendAutomaticPropertyEvents Scope;
+		OnOriginChanged();
+	}
+
 	Super::PostEditChangeChainProperty(PropertyChangedEvent);
 
 	// For non-interactive changes, descendant transforms are updated during entity reinitialization. However if this
@@ -1520,8 +1577,7 @@ void UE::SceneGraphAPI::SetOriginOnTransformComponent(TNotNull<verse::transform_
 	// We should not need to do this in PIE
 	if (SceneGraphUtil::IsAuthoringEntityData(TransformComp))
 	{
-		FName UEVerseOriginName = ::Verse::Names::VersePropToUEFName(TEXT("OriginInternal"));
-		FProperty* OriginProperty = verse::transform_component::StaticClass()->FindPropertyByName(UEVerseOriginName);
+		FProperty* OriginProperty = verse::transform_component::StaticClass()->FindPropertyByName(UE::TransformUtils::GetOriginPropertyName());
 		checkf(OriginProperty , TEXT("Expecting to have a Origin property"));
 
 		FEditPropertyChain Chain;

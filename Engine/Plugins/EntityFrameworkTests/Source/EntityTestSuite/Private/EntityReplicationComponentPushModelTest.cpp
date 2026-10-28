@@ -384,6 +384,28 @@ void FEntityReplication_ComponentPushModel::Define()
 			});
 			ENTITY_TEST_TRUE(TEXT("Client global transform stops following the origin"), bGlobalTransformReset);
 		});
+
+		It("Unregisters an origin proxy that became garbage", [this]()
+		{
+			CreateWorlds();
+
+			verse::transform_component* ServerTargetTransform = Cast<verse::transform_component>(SpawnComponent(verse::transform_component::StaticClass()));
+			verse::transform_component* ServerTransform = Cast<verse::transform_component>(SpawnComponent(verse::transform_component::StaticClass()));
+			ENTITY_TEST_NOT_NULL(TEXT("Server target transform component"), ServerTargetTransform);
+			ENTITY_TEST_NOT_NULL(TEXT("Server transform component"), ServerTransform);
+			const verse::replication_component* RepComp = ServerTransform->GetEntity()->GetComponentByType<verse::replication_component>();
+			ENTITY_TEST_NOT_NULL(TEXT("Server replication component"), RepComp);
+
+			// An origin owned by the entity is its own proxy
+			verse::entity_origin* ServerOrigin = NewObject<verse::entity_origin>(ServerTransform->GetEntity());
+			ServerOrigin->SetEntityNative(ServerTargetTransform->GetEntity());
+			ServerTransform->SetOrigin(ServerOrigin);
+			ENTITY_TEST_TRUE(TEXT("Origin proxy registered"), RepComp->GetReplicatedSubObjects().IsRegistered(ServerOrigin));
+
+			ServerOrigin->MarkAsGarbage();
+			ServerTransform->ResetOrigin();
+			ENTITY_TEST_FALSE(TEXT("Garbage origin proxy unregistered"), RepComp->GetReplicatedSubObjects().IsRegistered(ServerOrigin));
+		});
 	});
 
 	Describe("Mesh", [this]()

@@ -170,6 +170,8 @@ private:
 	void UninitializeTransformDependency();
 	void UpdateTransforms(float);
 	void SetOriginInternal(TInterfaceInstance<origin> NewOrigin);
+	/** Rebuilds the derived OriginProxyInternal from OriginInternal, swaps its replication and reevaluates the transform */
+	void OnOriginChanged();
 
 	void AddOriginToReplication();
 	void RemoveOriginFromReplication();

@@ -8,6 +8,12 @@
 #include "Misc/AutomationTest.h"
 #include "TransformEntityComponent.h"
 
+#if WITH_EDITOR
+#include "Editor.h"
+#include "UObject/PropertyOptional.h"
+#include "VerseVM/VVMNames.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "EntityTest"
 
 #if WITH_AUTOMATION_WORKER
@@ -482,6 +488,207 @@ namespace FCoreComponentTest
 			});
 		});
 	}
+
+#if WITH_EDITOR
+	BEGIN_DEFINE_SPEC(FTransformOriginAuthoringTestFixture, "SceneGraph.Entity.Component.TransformOriginAuthoring", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+		FEntityTestHelpers::FEntityTestContext* TestContext = nullptr;
+		FExecutionManager* ExecutionManager = nullptr;
+		verse::entity* Root = nullptr;
+		verse::entity* Cube = nullptr;
+		verse::entity* Cone = nullptr;
+		verse::entity* Sphere = nullptr;
+		verse::entity* Other = nullptr;
+
+		static FProperty* FindTransformProperty(const TCHAR* VerseName)
+		{
+			FProperty* Property = verse::transform_component::StaticClass()->FindPropertyByName(::Verse::Names::VersePropToUEFName(VerseName));
+			check(Property);
+			return Property;
+		}
+
+		static void WriteOriginProperty(verse::transform_component* TransComp, FProperty* Property, const TOptional<TInterfaceInstance<verse::origin>>& Value)
+		{
+			*Property->ContainerPtrToValuePtr<TOptional<TInterfaceInstance<verse::origin>>>(TransComp) = Value;
+		}
+
+		static UObject* ReadOriginObject(verse::transform_component* TransComp, FProperty* Property)
+		{
+			const TOptional<TInterfaceInstance<verse::origin>>& Value = *Property->ContainerPtrToValuePtr<TOptional<TInterfaceInstance<verse::origin>>>(TransComp);
+			return Value.IsSet() ? Value.GetValue().GetObject().Get() : nullptr;
+		}
+
+		// Mimics a Details panel edit: writes OriginInternal directly, bypassing SetOrigin(). An inner value edit is reported
+		// with the optional's value property as the member and OriginInternal as the chain's active member node.
+		void EditOriginProperty(const TOptional<TInterfaceInstance<verse::origin>>& NewOrigin, bool bEditInnerValue = false)
+		{
+			verse::transform_component* TransComp = Sphere->GetComponentByType<verse::transform_component>();
+			FProperty* OriginProperty = FindTransformProperty(TEXT("OriginInternal"));
+			FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(OriginProperty);
+			check(TransComp && (!bEditInnerValue || OptionalProperty));
+			FProperty* EditedProperty = bEditInnerValue ? OptionalProperty->GetValueProperty() : OriginProperty;
+
+			FEditPropertyChain Chain;
+			Chain.AddTail(OriginProperty);
+			if (bEditInnerValue)
+			{
+				Chain.AddTail(EditedProperty);
+				Chain.SetActiveMemberPropertyNode(OriginProperty);
+			}
+			TransComp->PreEditChange(Chain);
+			WriteOriginProperty(TransComp, OriginProperty, NewOrigin);
+			FPropertyChangedEvent Event(EditedProperty);
+			FPropertyChangedChainEvent ChainEvent(Chain, Event);
+			TransComp->PostEditChangeChainProperty(ChainEvent);
+			FExecutionManager::Get().Execute();
+		}
+
+		TInterfaceInstance<verse::origin> MakeOrigin(verse::entity* Target)
+		{
+			verse::entity_origin* Origin = NewObject<verse::entity_origin>(Sphere);
+			Origin->SetEntityNative(Target);
+			return TInterfaceInstance<verse::origin>(Origin);
+		}
+
+		// Authoring moves remove and re-add the moved entity's subtree
+		bool DoesSphereFollow(verse::entity* Moved)
+		{
+			const FVector SphereStart = UE::SceneGraphAPI::GetGlobalFTransform(Sphere).GetLocation();
+			const FVector Offset(10.0, 20.0, 30.0);
+			UE::SceneGraphAPI::SetGlobalFTransform(Moved, FTransform(UE::SceneGraphAPI::GetGlobalFTransform(Moved).GetLocation() + Offset));
+			FExecutionManager::Get().Execute();
+			return UE::SceneGraphAPI::GetGlobalFTransform(Sphere).GetLocation().Equals(SphereStart + Offset);
+		}
+	END_DEFINE_SPEC(FTransformOriginAuthoringTestFixture)
+
+	void FTransformOriginAuthoringTestFixture::Define()
+	{
+		BeforeEach([this]()
+		{
+			UE::SceneGraphUtil::SetIsTestingRuntimeFlow(false);
+			ExecutionManager = new FExecutionManager();
+			UExecutionSubsystem::Get()->Override(*ExecutionManager);
+
+			TestContext = new FEntityTestHelpers::FEntityTestContext(EWorldType::Editor);
+			UWorld* World = TestContext->TestWorld;
+			Root = NewObject<verse::entity>(World, NAME_None, RF_Transactional);
+			Cube = FEntityAutomationAccess::CreateEntity(Root);
+			Cone = FEntityAutomationAccess::CreateEntity(Cube);
+			Sphere = FEntityAutomationAccess::CreateEntity(Cone);
+			Other = FEntityAutomationAccess::CreateEntity(Root);
+			for (verse::entity* Entity : { Cube, Cone, Sphere, Other })
+			{
+				UE::SceneGraphAPI::SetGlobalFTransform(Entity, FTransform::Identity);
+			}
+			FEntityAutomationAccess::NotifyInitialize(Root, World);
+
+			// A raw entity origin gets a new proxy object on every rebuild, unlike an in-entity entity_origin
+			UE::SceneGraphAPI::SetTransformOrigin(Sphere, TInterfaceInstance<verse::origin>(Cube));
+			FExecutionManager::Get().Execute();
+		});
+
+		AfterEach([this]()
+		{
+			GEditor->ResetTransaction(FText::FromString(TEXT("TransformOriginAuthoring teardown")));
+			FEntityAutomationAccess::Shutdown(Root, TestContext->TestWorld);
+			Root = Cube = Cone = Sphere = Other = nullptr;
+			delete TestContext;
+			TestContext = nullptr;
+
+			UExecutionSubsystem::Get()->Reset();
+			delete ExecutionManager;
+			ExecutionManager = nullptr;
+		});
+
+		It("Changing the origin property rebinds the origin", [this]()
+		{
+			EditOriginProperty(MakeOrigin(Cone));
+			ENTITY_TEST_TRUE(TEXT("Expecting the sphere to follow its new origin"), DoesSphereFollow(Cone));
+		});
+
+		// The optional's inner value property shares OriginInternal's name, so a member name check covers both nodes
+		It("Changing the origin's inner value rebinds the origin", [this]()
+		{
+			EditOriginProperty(MakeOrigin(Cone), /*bEditInnerValue*/true);
+			ENTITY_TEST_TRUE(TEXT("Expecting the sphere to follow its new origin"), DoesSphereFollow(Cone));
+		});
+
+		It("Clearing the origin property falls back to the parent", [this]()
+		{
+			EditOriginProperty(TOptional<TInterfaceInstance<verse::origin>>());
+			ENTITY_TEST_TRUE(TEXT("Expecting the sphere to follow its parent"), DoesSphereFollow(Cone));
+		});
+
+		It("Reinitializing keeps the origin and the local transform", [this]()
+		{
+			const FTransform LocalTransform(FVector(1.0, 2.0, 3.0));
+			UE::SceneGraphAPI::SetLocalFTransform(Sphere, LocalTransform);
+			FExecutionManager::Get().Execute();
+			ENTITY_TEST_TRUE(TEXT("Expecting the sphere to keep its edited local transform"), UE::SceneGraphAPI::GetLocalFTransform(Sphere).Equals(LocalTransform));
+			ENTITY_TEST_TRUE(TEXT("Expecting the sphere to follow its origin"), DoesSphereFollow(Cube));
+			ENTITY_TEST_TRUE(TEXT("Expecting the sphere to keep its local transform"), UE::SceneGraphAPI::GetLocalFTransform(Sphere).Equals(LocalTransform));
+		});
+
+		Describe("Undo", [this]()
+		{
+			BeforeEach([this]()
+			{
+				GEditor->BeginTransaction(FText::FromString(TEXT("EditOrigin")));
+				EditOriginProperty(MakeOrigin(Other));
+				GEditor->EndTransaction();
+				ENTITY_TEST_TRUE(TEXT("Expecting the undo to succeed"), GEditor->UndoTransaction());
+				FExecutionManager::Get().Execute();
+			});
+
+			// Checks redo before moving anything: authoring moves are transactions and would clear the redo buffer
+			It("Redo rebinds the edited origin", [this]()
+			{
+				ENTITY_TEST_TRUE(TEXT("Expecting the redo to succeed"), GEditor->RedoTransaction());
+				FExecutionManager::Get().Execute();
+				ENTITY_TEST_TRUE(TEXT("Expecting the sphere to follow the redone origin"), DoesSphereFollow(Other));
+			});
+
+			It("Undo rebinds the previous origin", [this]()
+			{
+				ENTITY_TEST_FALSE(TEXT("Expecting the sphere to ignore the undone origin"), DoesSphereFollow(Other));
+				ENTITY_TEST_FALSE(TEXT("Expecting the sphere to ignore its parent"), DoesSphereFollow(Cone));
+				ENTITY_TEST_TRUE(TEXT("Expecting the sphere to follow the restored origin"), DoesSphereFollow(Cube));
+			});
+		});
+
+		Describe("Invalid data", [this]()
+		{
+			It("A garbage origin proxy is rebuilt on initialization", [this]()
+			{
+				verse::transform_component* TransComp = Sphere->GetComponentByType<verse::transform_component>();
+				FProperty* ProxyProperty = FindTransformProperty(TEXT("OriginProxyInternal"));
+				UObject* OldProxy = ReadOriginObject(TransComp, ProxyProperty);
+				ENTITY_TEST_NOT_NULL(TEXT("Expecting an origin proxy"), OldProxy);
+				OldProxy->MarkAsGarbage();
+
+				// Any authoring edit reinitializes the entity
+				UE::SceneGraphAPI::SetLocalFTransform(Sphere, FTransform(FVector(1.0, 2.0, 3.0)));
+				FExecutionManager::Get().Execute();
+				UObject* NewProxy = ReadOriginObject(TransComp, ProxyProperty);
+				ENTITY_TEST_TRUE(TEXT("Expecting a valid rebuilt proxy"), IsValid(NewProxy) && NewProxy != OldProxy);
+				ENTITY_TEST_TRUE(TEXT("Expecting the sphere to follow its origin"), DoesSphereFollow(Cube));
+			});
+
+			// Iris can run rep notifies before the component is bound to its entity
+			It("Rep notifies on a component without an entity do not crash", [this]()
+			{
+				verse::transform_component* Unbound = NewObject<verse::transform_component>(TestContext->TestWorld);
+				for (const TCHAR* VerseName : { TEXT("OriginProxyInternal"), TEXT("LocalTransformInternal") })
+				{
+					UFunction* RepNotify = Unbound->FindFunction(FindTransformProperty(VerseName)->RepNotifyFunc);
+					ENTITY_TEST_NOT_NULL(TEXT("Expecting a rep notify"), RepNotify);
+					TArray<uint8> Parms;
+					Parms.SetNumZeroed(RepNotify->ParmsSize);
+					Unbound->ProcessEvent(RepNotify, Parms.GetData());
+				}
+			});
+		});
+	}
+#endif // WITH_EDITOR
 }
 
 #endif // WITH_AUTOMATION_WORKER
