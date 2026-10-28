@@ -117,7 +117,7 @@ public:
 	void ResumeGeneration();
 
 	/** Whether any generation pause requests remain outstanding. */
-	bool IsGenerationPaused() const;
+	PCG_API bool IsGenerationPaused() const;
 
 	/** Queries the status of the runtime generation scheduler. */
 	PCG_API EPCGRuntimeGenerationStatus GetStatus() const;

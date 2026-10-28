@@ -1250,6 +1250,12 @@ FString UPCGEditorSubsystem::GetNodeDataView(
 			}
 
 			Subsystem->RefreshRuntimeGenExecutionSource(Source, EPCGChangeType::Node);
+
+			const FPCGRuntimeGenScheduler* Scheduler = Subsystem->GetRuntimeGenScheduler();
+			if (Scheduler && Scheduler->IsGenerationPaused())
+			{
+				return Json::ToJsonString(MakeStatus(TEXT("unavailable"), TEXT("Runtime generation is paused.")));
+			}
 		}
 		else
 		{
@@ -1271,6 +1277,12 @@ FString UPCGEditorSubsystem::GetNodeDataView(
 	{
 		const UPCGSubsystem* Subsystem = Cast<UPCGSubsystem>(ExecutionState.GetSubsystem());
 		const FPCGRuntimeGenScheduler* Scheduler = Subsystem ? Subsystem->GetRuntimeGenScheduler() : nullptr;
+
+		if (Scheduler && Scheduler->IsGenerationPaused())
+		{
+			return Json::ToJsonString(MakeStatus(TEXT("unavailable"), TEXT("Runtime generation is paused.")));
+		}
+
 		if (Scheduler && Scheduler->IsGenerationPending(Source))
 		{
 			return Json::ToJsonString(MakeStatus(TEXT("pending"), TEXT("capture")));
