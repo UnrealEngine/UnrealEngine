@@ -156,6 +156,17 @@
 bool FControlRigParameterTrackEditor::bControlRigEditModeWasOpen = false;
 TArray <TPair<FControlRigAssetStrongReference, TArray<FName>>> FControlRigParameterTrackEditor::PreviousSelectedControlRigs;
 
+// Used instead of PreviousSelectedControlRigs: this outlives the editor and is invisible to GC, so the rig
+// assets must be held weakly or a recompiled/unloaded rig class leaves a dangling pointer behind.
+static TArray<TPair<TWeakObjectPtr<UObject>, TArray<FName>>> PreviousSelectedControlRigAssets;
+
+// Native rigs other than FK rigs have no asset reference, so they are matched by class instead.
+static UObject* GetPreviousSelectionKey(const UControlRig* InControlRig)
+{
+	UObject* Asset = InControlRig->GetAssetReference().Get();
+	return Asset ? Asset : InControlRig->GetClass();
+}
+
 TAutoConsoleVariable<bool> CVarAutoGenerateControlRigTrack(TEXT("ControlRig.Sequencer.AutoGenerateTrack"), true, TEXT("When true automatically create control rig tracks in Sequencer when a control rig is added to a level."));
 
 TAutoConsoleVariable<bool>	
@@ -749,7 +760,7 @@ void FControlRigParameterTrackEditor::OnRelease()
 	ConstraintHandlesToClear.Reset();
 
 	FControlRigEditMode* ControlRigEditMode = GetEditMode();
-	PreviousSelectedControlRigs.Reset();
+	PreviousSelectedControlRigAssets.Reset();
 	TSharedPtr<ISequencer> Sequencer = GetSequencer();
 	
 	if (ControlRigEditMode)
@@ -759,10 +770,10 @@ void FControlRigParameterTrackEditor::OnRelease()
 		{
 			if (ControlRig.Key.IsValid())
 			{
-				TPair<FControlRigAssetStrongReference, TArray<FName>> ClassAndName;
-				ClassAndName.Key = ControlRig.Key->GetAssetReference();
-				ClassAndName.Value = ControlRig.Key->CurrentControlSelection();
-				PreviousSelectedControlRigs.Add(ClassAndName);
+				TPair<TWeakObjectPtr<UObject>, TArray<FName>> AssetAndNames;
+				AssetAndNames.Key = GetPreviousSelectionKey(ControlRig.Key.Get());
+				AssetAndNames.Value = ControlRig.Key->CurrentControlSelection();
+				PreviousSelectedControlRigAssets.Add(AssetAndNames);
 			}
 		}
 		ControlRigEditMode->Exit(); //deactive mode below doesn't exit for some reason so need to make sure things are cleaned up
@@ -3658,15 +3669,16 @@ void FControlRigParameterTrackEditor::OnActivateSequenceChanged(FMovieSceneSeque
 								ControlRigEditMode->AddControlRigObject(Rig, Sequencer);
 								bSequencerSet = true;
 
-								for (int32 Index = 0; Index < PreviousSelectedControlRigs.Num(); ++Index)
+								const UObject* RigKey = GetPreviousSelectionKey(Rig);
+								for (int32 Index = 0; Index < PreviousSelectedControlRigAssets.Num(); ++Index)
 								{
-									if (Rig->GetAssetReference() == PreviousSelectedControlRigs[Index].Key)
+									if (RigKey == PreviousSelectedControlRigAssets[Index].Key.Get())
 									{
-										for (const FName& ControlName : PreviousSelectedControlRigs[Index].Value)
+										for (const FName& ControlName : PreviousSelectedControlRigAssets[Index].Value)
 										{
 											Rig->SelectControl(ControlName, true);
 										}
-										PreviousSelectedControlRigs.RemoveAt(Index);
+										PreviousSelectedControlRigAssets.RemoveAt(Index);
 										break;
 									}
 								}
@@ -3678,7 +3690,7 @@ void FControlRigParameterTrackEditor::OnActivateSequenceChanged(FMovieSceneSeque
 							ControlRigEditMode->SetSequencer(Sequencer);
 						}
 					}
-					PreviousSelectedControlRigs.Reset();
+					PreviousSelectedControlRigAssets.Reset();
 						
 					SharedThis->ActivateModeHandle.Invalidate();
 				});
