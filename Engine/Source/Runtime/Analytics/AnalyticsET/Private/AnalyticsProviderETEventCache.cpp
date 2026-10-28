@@ -570,7 +570,7 @@ bool FAnalyticsProviderETEventCacheTest::RunTest(const FString& Parameters)
 		FAnalyticsProviderETEventCache cache;
 		cache.AddToCache(TheTestName, MakeAnalyticsEventAttributeArray
 		(
-			TEXT("NullAttr"), FJsonNull(),
+			TEXT("NullAttr"), UE::Analytics::FJsonNull(),
 			TEXT("FragmentAttr"), FJsonFragment(TEXT("{\"Key\":\"Value\",\"Key2\":\"Value2\"}"))
 		));
 

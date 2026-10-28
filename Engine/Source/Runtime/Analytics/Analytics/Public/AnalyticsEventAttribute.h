@@ -7,14 +7,19 @@
 
 #include <type_traits>
 
-struct FJsonNull
+namespace UE::Analytics
 {
-};
+	struct FJsonNull
+	{
+	};
 
-inline const TCHAR* LexToString(FJsonNull)
-{
-	return TEXT("null");
+	inline const TCHAR* LexToString(FJsonNull)
+	{
+		return TEXT("null");
+	}
 }
+
+using FJsonNull UE_DEPRECATED(6.0, "FJsonNull has been moved into the UE::Analytics namespace. Use UE::Analytics::FJsonNull instead.") = UE::Analytics::FJsonNull;
 
 struct FJsonFragment
 {
@@ -28,14 +33,14 @@ struct FJsonFragment
 inline const TCHAR* LexToString(const FJsonFragment& Fragment)
 {
 	if (Fragment.FragmentString.IsEmpty())
-		return LexToString(FJsonNull{});
+		return LexToString(UE::Analytics::FJsonNull{});
 	return *Fragment.FragmentString;
 }
 
 inline FString LexToString(FJsonFragment&& Fragment)
 {
 	if (Fragment.FragmentString.IsEmpty())
-		return LexToString(FJsonNull{});
+		return LexToString(UE::Analytics::FJsonNull{});
 	return MoveTemp(Fragment.FragmentString);
 }
 
@@ -160,7 +165,7 @@ inline FAnalyticsEventAttribute::FAnalyticsEventAttribute(FString InName, ValueT
 , AttrValueString(AnalyticsConversionToString(Forward<ValueType>(InValue)))
 , AttrValueNumber(0)
 , AttrValueBool(false)
-, AttrType(std::is_arithmetic_v<typename TDecay<ValueType>::Type> || std::is_same_v<typename TDecay<ValueType>::Type, FJsonNull> || std::is_same_v<typename TDecay<ValueType>::Type, FJsonFragment> ? AttrTypeEnum::JsonFragment : AttrTypeEnum::String)
+, AttrType(std::is_arithmetic_v<typename TDecay<ValueType>::Type> || std::is_same_v<typename TDecay<ValueType>::Type, UE::Analytics::FJsonNull> || std::is_same_v<typename TDecay<ValueType>::Type, FJsonFragment> ? AttrTypeEnum::JsonFragment : AttrTypeEnum::String)
 {
 
 }
@@ -237,7 +242,7 @@ template<typename ValueType>
 inline void FAnalyticsEventAttribute::SetValue(ValueType&& InValue)
 {
 	const_cast<FString&>(AttrValueString) = AnalyticsConversionToString(Forward<ValueType>(InValue));
-	const_cast<AttrTypeEnum&>(AttrType) = std::is_arithmetic_v<typename TDecay<ValueType>::Type> || std::is_same_v<typename TDecay<ValueType>::Type, FJsonNull> || std::is_same_v<typename TDecay<ValueType>::Type, FJsonFragment> ? AttrTypeEnum::JsonFragment : AttrTypeEnum::String;
+	const_cast<AttrTypeEnum&>(AttrType) = std::is_arithmetic_v<typename TDecay<ValueType>::Type> || std::is_same_v<typename TDecay<ValueType>::Type, UE::Analytics::FJsonNull> || std::is_same_v<typename TDecay<ValueType>::Type, FJsonFragment> ? AttrTypeEnum::JsonFragment : AttrTypeEnum::String;
 }
 
 inline void FAnalyticsEventAttribute::SwitchToJsonFragment()

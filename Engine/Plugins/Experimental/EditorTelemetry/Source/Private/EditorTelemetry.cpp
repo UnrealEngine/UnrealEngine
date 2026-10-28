@@ -991,7 +991,7 @@ void FEditorTelemetry::StartSession()
 		using namespace UE::Telemetry::ContentBrowser;
 		Router.OnTelemetry<FBackendFilterTelemetry>([this](const FBackendFilterTelemetry& Data)
 		{
-			FString DataFilterText = LexToString(FJsonNull{});
+			FString DataFilterText = LexToString(UE::Analytics::FJsonNull{});
 			if (Data.DataFilter)
 			{
 				Private::FAnalyticsJsonWriter J(&DataFilterText);
@@ -1028,7 +1028,7 @@ void FEditorTelemetry::StartSession()
 
 		Router.OnTelemetry<FFrontendFilterTelemetry>([this](const FFrontendFilterTelemetry& Data)
 		{
-			FString FilterText = LexToString(FJsonNull{});
+			FString FilterText = LexToString(UE::Analytics::FJsonNull{});
 			if (Data.FrontendFilters.IsValid() && Data.FrontendFilters->Num())
 			{
 				Private::FAnalyticsJsonWriter J(&FilterText);
