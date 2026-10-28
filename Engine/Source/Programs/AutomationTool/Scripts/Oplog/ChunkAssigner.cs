@@ -42,6 +42,13 @@ namespace AutomationScripts.Oplog
 		public virtual bool SkipChunkAssignerCommandlet { get; set; } = false;
 
 		/// <summary>
+		/// Allows certain chunk assigners to specify if the config files they generate (<see cref="GetGeneratedIniFiles"/>)
+		/// are deleted before the config they get in <see cref="Configure"/> is read. Those files are the output of an earlier
+		/// run, of this assigner or of another one, so reading them back makes the result depend on what ran before.
+		/// </summary>
+		public virtual bool ClearGeneratedIniFiles { get; set; } = true;
+
+		/// <summary>
 		/// Directory chunk_assignments.json is written to (the platform's Metadata/ChunkManifest dir when run from
 		/// staging). Set before <see cref="AssignChunks"/> so an assigner can place its own report artifacts next
 		/// to it; null when the caller supplies none.
@@ -99,10 +106,40 @@ namespace AutomationScripts.Oplog
 		public virtual void WriteGameFeatureVersePaths(TargetReceipt receipt, UnrealTargetPlatform targetPlatform, FileReference? jsonPath, FileReference? binPath) { }
 
 		/// <summary>
-		/// Called by <see cref="CreateFromConfig"/> after instantiation to supply the project file and
-		/// game config. Override to receive either or both
+		/// The config files this assigner writes for the given build (e.g. a Generated&lt;Platform&gt;Engine.ini layer) and so
+		/// owns. When <see cref="ClearGeneratedIniFiles"/> is set, <see cref="OplogChunkAssigner"/> deletes them
+		/// (<see cref="DeleteGeneratedIniFiles"/>) before it reads the config for <see cref="Configure"/>. Called before
+		/// <see cref="Configure"/>, so an override may only use its arguments. The default is none.
+		/// </summary>
+		public virtual IReadOnlyList<FileReference> GetGeneratedIniFiles(FileReference projectFile, UnrealTargetPlatform targetPlatform, TargetReceipt? receipt)
+		{
+			return [];
+		}
+
+		/// <summary>
+		/// Deletes the files of <see cref="GetGeneratedIniFiles"/> that exist, read-only ones included, and returns them.
+		/// The caller invalidates <see cref="ConfigCache"/> before it reads the config again.
+		/// </summary>
+		public IReadOnlyList<FileReference> DeleteGeneratedIniFiles(FileReference projectFile, UnrealTargetPlatform targetPlatform, TargetReceipt? receipt)
+		{
+			List<FileReference> deleted = [];
+			foreach (FileReference file in GetGeneratedIniFiles(projectFile, targetPlatform, receipt))
+			{
+				if (FileReference.Exists(file))
+				{
+					FileUtils.ForceDeleteFile(file);
+					deleted.Add(file);
+				}
+			}
+			return deleted;
+		}
+
+		/// <summary>
+		/// Called after instantiation (see <see cref="CreateFromConfig(FileReference, ConfigHierarchy, ConfigHierarchy)"/>)
+		/// to supply the project file and game config. Override to receive either or both
 		/// (e.g. <see cref="PrimaryAssetChunkAssigner"/> needs <paramref name="gameIni"/>;
-		/// a custom game-side assigner may need both).
+		/// a custom game-side assigner may need both). <see cref="OplogChunkAssigner"/> reads that config after
+		/// deleting the files of <see cref="GetGeneratedIniFiles"/> when <see cref="ClearGeneratedIniFiles"/> is set.
 		/// The default implementation is a no-op.
 		/// </summary>
 		public virtual void Configure(FileReference projectFile, ConfigHierarchy engineIni, ConfigHierarchy gameIni) { }
@@ -143,27 +180,57 @@ namespace AutomationScripts.Oplog
 		/// </summary>
 		public static ChunkAssigner CreateFromConfig(FileReference projectFile, ConfigHierarchy engineIni, ConfigHierarchy gameIni)
 		{
+			return CreateFromConfig(projectFile, gameIni, _ => (engineIni, gameIni));
+		}
+
+		/// <summary>
+		/// <see cref="CreateFromConfig(FileReference, ConfigHierarchy, ConfigHierarchy)"/>, configuring the named assigner with
+		/// the config <paramref name="readConfig"/> returns for it rather than with config read before the assigner was
+		/// known, so the caller can prepare that config for the assigner first (see <see cref="ClearGeneratedIniFiles"/>).
+		/// An exception from <paramref name="readConfig"/> is not caught; when the named assigner cannot be created or
+		/// configured, the result falls back to <see cref="DefaultChunkAssigner"/>.
+		/// </summary>
+		public static ChunkAssigner CreateFromConfig(FileReference projectFile, ConfigHierarchy gameIni, Func<ChunkAssigner, (ConfigHierarchy EngineIni, ConfigHierarchy GameIni)> readConfig)
+		{
 			gameIni.GetString("/Script/UnrealEd.ProjectPackagingSettings", "ChunkAssigner", out string? assignerName);
 			if (!string.IsNullOrEmpty(assignerName))
 			{
 				Log.Logger.LogInformation("Using custom chunk assigner: {Name}", assignerName);
+				ChunkAssigner? namedAssigner = null;
 				try
 				{
-					ChunkAssigner namedAssigner = Create(assignerName!);
-					namedAssigner.Configure(projectFile, engineIni, gameIni);
-					return namedAssigner;
+					namedAssigner = Create(assignerName!);
 				}
 				catch (Exception ex)
 				{
-					Log.Logger.LogWarning(
-						"Failed to create custom chunk assigner '{Name}': {Message}. " +
-						"Falling back to DefaultChunkAssigner.",
-						assignerName, ex.Message);
+					LogCreateFailure(assignerName!, ex);
+				}
+
+				if (namedAssigner != null)
+				{
+					(ConfigHierarchy assignerEngineIni, ConfigHierarchy assignerGameIni) = readConfig(namedAssigner);
+					try
+					{
+						namedAssigner.Configure(projectFile, assignerEngineIni, assignerGameIni);
+						return namedAssigner;
+					}
+					catch (Exception ex)
+					{
+						LogCreateFailure(assignerName!, ex);
+					}
 				}
 			}
 
 			Log.Logger.LogInformation("Using default chunk assigner");
 			return new DefaultChunkAssigner();
+		}
+
+		private static void LogCreateFailure(string assignerName, Exception ex)
+		{
+			Log.Logger.LogWarning(
+				"Failed to create custom chunk assigner '{Name}': {Message}. " +
+				"Falling back to DefaultChunkAssigner.",
+				assignerName, ex.Message);
 		}
 
 		// ---- Registry (built once, lazily) ----

@@ -186,29 +186,48 @@ namespace AutomationScripts.Oplog
 			// Apply any -ini: config overrides the caller forwarded (e.g. ContentWorker forwards its per-plugin
 			// EnableIAS switch) so the assigner's Configure() can read them from the config hierarchy.
 			string[]? CustomConfigArgs = (configOverrides != null && configOverrides.Count > 0) ? configOverrides.ToArray() : null;
-			ConfigHierarchy engineIni = ConfigCache.ReadHierarchy(
-				ConfigHierarchyType.Engine,
+			ConfigHierarchy ReadConfig(ConfigHierarchyType Type) => ConfigCache.ReadHierarchy(
+				Type,
 				ProjectFile.Directory,
 				TargetPlatform,
 				customArgs: CustomConfigArgs,
 				includePluginsForTargetType: Receipt?.TargetType);
-			ConfigHierarchy gameIni = ConfigCache.ReadHierarchy(
-				ConfigHierarchyType.Game,
-				ProjectFile.Directory,
-				TargetPlatform,
-				customArgs: CustomConfigArgs,
-				includePluginsForTargetType: Receipt?.TargetType);
+			ConfigHierarchy engineIni = ReadConfig(ConfigHierarchyType.Engine);
+			ConfigHierarchy gameIni = ReadConfig(ConfigHierarchyType.Game);
 
 			// ---- Create the chunk assigner ----
+			// The assigner is selected from the config as read so far (no assigner writes the ChunkAssigner key). Before it is
+			// configured, the config files it generates are deleted (ClearGeneratedIniFiles) and the config is read again, so
+			// it never reads an earlier run's output back as input.
+			(ConfigHierarchy EngineIni, ConfigHierarchy GameIni) ReadAssignerConfig(ChunkAssigner newAssigner)
+			{
+				if (newAssigner.ClearGeneratedIniFiles)
+				{
+					IReadOnlyList<FileReference> clearedFiles = newAssigner.DeleteGeneratedIniFiles(ProjectFile, TargetPlatform, Receipt);
+					foreach (FileReference clearedFile in clearedFiles)
+					{
+						Logger.LogInformation("OplogChunkAssigner: cleared generated config {File} before reading config", clearedFile);
+					}
+					if (clearedFiles.Count > 0)
+					{
+						ConfigCache.InvalidateCaches();
+						engineIni = ReadConfig(ConfigHierarchyType.Engine);
+						gameIni = ReadConfig(ConfigHierarchyType.Game);
+					}
+				}
+				return (engineIni, gameIni);
+			}
+
 			ChunkAssigner assigner;
 			if (!string.IsNullOrEmpty(chunkAssignerName))
 			{
 				assigner = ChunkAssigner.Create(chunkAssignerName);
+				(engineIni, gameIni) = ReadAssignerConfig(assigner);
 				assigner.Configure(ProjectFile, engineIni, gameIni);
 			}
 			else
 			{
-				assigner = ChunkAssigner.CreateFromConfig(ProjectFile, engineIni, gameIni);
+				assigner = ChunkAssigner.CreateFromConfig(ProjectFile, gameIni, ReadAssignerConfig);
 			}
 
 			ArgumentNullException.ThrowIfNull(assigner, "Invalid chunk assigner");
