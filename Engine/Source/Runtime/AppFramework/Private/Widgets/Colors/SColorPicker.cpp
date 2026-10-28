@@ -98,6 +98,7 @@ void SColorPicker::Construct( const FArguments& InArgs )
 
 		GConfig->GetBool(TEXT("ColorPickerUI"), TEXT("bWheelMode"), WheelMode, GEditorPerProjectIni);
 		GConfig->GetBool(TEXT("ColorPickerUI"), TEXT("bSRGBEnabled"), bUseSRGB, GEditorPerProjectIni);
+		GConfig->GetBool(TEXT("ColorPickerUI"), TEXT("bAutoSetAlphaWithColorWidget"), bAutoSetAlphaWithColorWidget, GEditorPerProjectIni);
 		GConfig->GetBool(TEXT("ColorPickerUI"), TEXT("bHexSRGB"), bHexSRGB, GEditorPerProjectIni);
 		GConfig->GetBool(TEXT("ColorPickerUI"), TEXT("bIsThemePanelVisible"), bIsThemePanelVisible, GEditorPerProjectIni);
 		
@@ -238,6 +239,22 @@ void SColorPicker::GenerateDefaultColorPickerContent( bool bAdvancedSectionExpan
 									[
 										SNew(STextBlock)
 											.Text(LOCTEXT("SRGBCheckboxLabel", "sRGB Preview"))
+									]
+							]
+
+						+ SVerticalBox::Slot()
+							.AutoHeight()
+							.Padding(0.0f, 8.0f, 0.0f, 0.0f)
+							[
+								// AutoSetAlphaWithColorWidget check box
+								SNew(SCheckBox)
+									.ToolTipText(LOCTEXT("AutoSetAlphaWithColorWidgetCheckboxToolTip", "When enabled, the Alpha value (when set to 0) will automatically be set to 1 when using the color wheel or spectrum."))
+									.Visibility(this, &SColorPicker::GetAutoSetAlphaWithColorWidgetVisibility)
+									.IsChecked(this, &SColorPicker::IsAutoSetAlphaWithColorWidgetChecked)
+									.OnCheckStateChanged(this, &SColorPicker::HandleAutoSetAlphaWithColorWidgetCheckStateChanged)
+									[
+										SNew(STextBlock)
+											.Text(LOCTEXT("AutoSetAlphaWithColorWidgetCheckboxLabel", "Auto-set Alpha"))
 									]
 							]
 
@@ -1061,6 +1078,16 @@ FLinearColor SColorPicker::HandleColorSliderStartColor( EColorPickerChannels Cha
 }
 
 
+FLinearColor SColorPicker::AutoAdjustAlphaValueForColorWidget(const FLinearColor& NewValue)
+{
+	FLinearColor FinalColor = NewValue;
+	if (!bUseAlpha.Get() || (bAutoSetAlphaWithColorWidget && FMath::IsNearlyZero(NewValue.A)))
+	{
+		FinalColor.A = 1.0f;
+	}
+	return FinalColor;
+}
+
 void SColorPicker::HandleColorWheelValueChanged(FLinearColor NewValue)
 {
 	// In this color, R = H, G = S, B = V
@@ -1068,16 +1095,14 @@ void SColorPicker::HandleColorWheelValueChanged(FLinearColor NewValue)
 	{
 		NewValue.B = 1.0f;
 	}
-	if (!bUseAlpha.Get() || FMath::IsNearlyZero(NewValue.A))
-	{
-		NewValue.A = 1.0f;
-	}
+	NewValue = AutoAdjustAlphaValueForColorWidget(NewValue);
 	SetNewTargetColor(NewValue, ESetNewTargetColorFlags::ColorSpaceHSV);
 }
 
 
 void SColorPicker::HandleColorSpectrumValueChanged(FLinearColor NewValue)
 {
+	NewValue = AutoAdjustAlphaValueForColorWidget(NewValue);
 	SetNewTargetColor(NewValue, ESetNewTargetColorFlags::ColorSpaceHSV);
 }
 
@@ -1456,6 +1481,28 @@ void SColorPicker::HandleSRGBCheckBoxCheckStateChanged( ECheckBoxState InIsCheck
 ECheckBoxState SColorPicker::HandleSRGBCheckBoxIsChecked() const
 {
 	return bUseSRGB ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
+
+
+EVisibility SColorPicker::GetAutoSetAlphaWithColorWidgetVisibility() const
+{
+	return bUseAlpha.Get() ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+ECheckBoxState SColorPicker::IsAutoSetAlphaWithColorWidgetChecked() const
+{
+	return bAutoSetAlphaWithColorWidget ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
+
+
+void SColorPicker::HandleAutoSetAlphaWithColorWidgetCheckStateChanged(ECheckBoxState InIsChecked)
+{
+	bAutoSetAlphaWithColorWidget = (InIsChecked == ECheckBoxState::Checked);
+
+	if (FPaths::FileExists(GEditorPerProjectIni))
+	{
+		GConfig->SetBool(TEXT("ColorPickerUI"), TEXT("bAutoSetAlphaWithColorWidget"), bAutoSetAlphaWithColorWidget, GEditorPerProjectIni);
+	}
 }
 
 

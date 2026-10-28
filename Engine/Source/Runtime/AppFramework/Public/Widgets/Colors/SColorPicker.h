@@ -325,133 +325,145 @@ private:
 	void BeginInteractiveChange();
 
 	// Callback for getting the end color of a color spin box gradient.
-	APPFRAMEWORK_API FLinearColor GetGradientEndColor(EColorPickerChannels Channel) const;
+	FLinearColor GetGradientEndColor(EColorPickerChannels Channel) const;
 
 	// Callback for getting the start color of a color spin box gradient.
-	APPFRAMEWORK_API FLinearColor GetGradientStartColor(EColorPickerChannels Channel) const;
+	FLinearColor GetGradientStartColor(EColorPickerChannels Channel) const;
 
 	// Callback for getting the array of colors for a color spin box gradient.
-	APPFRAMEWORK_API TArray<FLinearColor> GetGradientColors(EColorPickerChannels Channel) const;
+	TArray<FLinearColor> GetGradientColors(EColorPickerChannels Channel) const;
 
 	// Callback for getting the alpha display mode of the color preview swatches.
-	APPFRAMEWORK_API EColorBlockAlphaDisplayMode HandleColorPreviewAlphaMode() const;
+	EColorBlockAlphaDisplayMode HandleColorPreviewAlphaMode() const;
 
 	// Callback for clicking the Cancel button.
-	APPFRAMEWORK_API FReply HandleCancelButtonClicked();
+	FReply HandleCancelButtonClicked();
 
 	// Callback for pressing a mouse button in the color area.
-	APPFRAMEWORK_API FReply HandleColorAreaMouseDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+	FReply HandleColorAreaMouseDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 
 	// Callback for clicking the color picker mode button.
-	APPFRAMEWORK_API FReply HandleColorPickerModeButtonClicked();
+	FReply HandleColorPickerModeButtonClicked();
 
 	// Callback for getting the visibility of the given color picker mode.
-	APPFRAMEWORK_API EVisibility HandleColorPickerModeVisibility(EColorPickerModes Mode) const;
+	EVisibility HandleColorPickerModeVisibility(EColorPickerModes Mode) const;
 
 	// Callback for setting the visibility of the themes panel.
-	APPFRAMEWORK_API FReply ToggleThemePanelVisibility();
+	FReply ToggleThemePanelVisibility();
 
 	// Callback for getting the icon to display on the Show/Hide themes panel button.
-	APPFRAMEWORK_API const FSlateBrush* HandleThemePanelButtonImageBrush() const;
+	const FSlateBrush* HandleThemePanelButtonImageBrush() const;
 
 	// Callback for getting the visibility of the themes panel.
-	APPFRAMEWORK_API EVisibility HandleThemesPanelVisibility() const;
+	EVisibility HandleThemesPanelVisibility() const;
 
 	// Callback for getting the tooltip for the color theme panel
-	APPFRAMEWORK_API FText GetColorThemePanelToolTipText() const;
+	FText GetColorThemePanelToolTipText() const;
 
 	// Callback for getting the end color of a color slider.
-	APPFRAMEWORK_API FLinearColor HandleColorSliderEndColor(EColorPickerChannels Channel) const;
+	FLinearColor HandleColorSliderEndColor(EColorPickerChannels Channel) const;
 
 	// Callback for getting the start color of a color slider.
-	APPFRAMEWORK_API FLinearColor HandleColorSliderStartColor(EColorPickerChannels Channel) const;
+	FLinearColor HandleColorSliderStartColor(EColorPickerChannels Channel) const;
 
 	// Callback for value changes in the color wheel picker.
-	APPFRAMEWORK_API void HandleColorWheelValueChanged(FLinearColor NewValue);
+	void HandleColorWheelValueChanged(FLinearColor NewValue);
 
 	// Callback for value changes in the color spectrum picker.
-	APPFRAMEWORK_API void HandleColorSpectrumValueChanged(FLinearColor NewValue);
+	void HandleColorSpectrumValueChanged(FLinearColor NewValue);
 
 	// Callback for getting the value of a color spin box.
-	APPFRAMEWORK_API float HandleColorSpinBoxValue(EColorPickerChannels Channel) const;
+	float HandleColorSpinBoxValue(EColorPickerChannels Channel) const;
 
 	// Callback for value changes in a color spin box.
-	APPFRAMEWORK_API void HandleColorSpinBoxValueChanged(float NewValue, EColorPickerChannels Channel);
+	void HandleColorSpinBoxValueChanged(float NewValue, EColorPickerChannels Channel);
 
 	// Callback for start of eye dropper interactions.
-	APPFRAMEWORK_API void HandleEyeDropperButtonBegin();
+	void HandleEyeDropperButtonBegin();
 
 	// Callback for completed eye dropper interactions.
-	APPFRAMEWORK_API void HandleEyeDropperButtonComplete(bool bCancelled);
+	void HandleEyeDropperButtonComplete(bool bCancelled);
 
 	// Callback for getting the text in the hex linear box.
-	APPFRAMEWORK_API FText HandleHexBoxText() const;
+	FText HandleHexBoxText() const;
 
 	// Callback for committed text in the hex input box (sRGB gamma).
-	APPFRAMEWORK_API void HandleHexInputTextCommitted(const FText& Text, ETextCommit::Type CommitType);
+	void HandleHexInputTextCommitted(const FText& Text, ETextCommit::Type CommitType);
 
 	// Callback for changing the HSV value of the current color.
-	APPFRAMEWORK_API void HandleHSVColorChanged(FLinearColor NewValue);
+	void HandleHSVColorChanged(FLinearColor NewValue);
 
 	// Callback for when interactive user input begins.
-	APPFRAMEWORK_API void HandleInteractiveChangeBegin();
+	void HandleInteractiveChangeBegin();
 
 	// Callback for when interactive user input ends.
-	APPFRAMEWORK_API void HandleInteractiveChangeEnd();
+	void HandleInteractiveChangeEnd();
 
 	// Callback for when interactive user input ends.
-	APPFRAMEWORK_API void HandleInteractiveChangeEnd(float NewValue);
+	void HandleInteractiveChangeEnd(float NewValue);
 
 	// Callback for clicking the new color preview block.
-	APPFRAMEWORK_API FReply HandleNewColorPreviewClicked();
+	FReply HandleNewColorPreviewClicked();
 
 	// Callback for clicking the old color preview block.
-	APPFRAMEWORK_API FReply HandleOldColorPreviewClicked();
+	FReply HandleOldColorPreviewClicked();
 
 	// Callback for getting the visibility of the old/new color buttons
-	APPFRAMEWORK_API EVisibility HandleColorPreviewButtonVisibility() const;
+	EVisibility HandleColorPreviewButtonVisibility() const;
 
 	// Callback for setting the visibility of the new color preview button image
-	APPFRAMEWORK_API void SetNewColorPreviewImageVisibility(EVisibility InButtonVisibility);
+	void SetNewColorPreviewImageVisibility(EVisibility InButtonVisibility);
 
 	// Callback for setting the visibility of the old color preview button image
-	APPFRAMEWORK_API void SetOldColorPreviewImageVisibility(EVisibility InButtonVisibility);
+	void SetOldColorPreviewImageVisibility(EVisibility InButtonVisibility);
 
 	// Callback for getting the visibility of the new color preview button image
-	APPFRAMEWORK_API EVisibility GetNewColorPreviewImageVisibility() const;
+	EVisibility GetNewColorPreviewImageVisibility() const;
 
 	// Callback for getting the visibility of the old color preview button image
-	APPFRAMEWORK_API EVisibility GetOldColorPreviewImageVisibility() const;
+	EVisibility GetOldColorPreviewImageVisibility() const;
 
 	// Callback for clicking the OK button.
-	APPFRAMEWORK_API FReply HandleOkButtonClicked();
+	FReply HandleOkButtonClicked();
 
 	// Callback for checking whether sRGB colors should be rendered.
-	APPFRAMEWORK_API bool HandleColorPickerUseSRGB() const;
+	bool HandleColorPickerUseSRGB() const;
 
 	// Callback for when the parent window has been closed.
-	APPFRAMEWORK_API void HandleParentWindowClosed(const TSharedRef<SWindow>& Window);
+	void HandleParentWindowClosed(const TSharedRef<SWindow>& Window);
 
 	// Callback for changing the RGB value of the current color.
-	APPFRAMEWORK_API void HandleRGBColorChanged(FLinearColor NewValue);
+	void HandleRGBColorChanged(FLinearColor NewValue);
 
 	// Callback for changing the checked state of the sRGB check box.
-	APPFRAMEWORK_API void HandleSRGBCheckBoxCheckStateChanged(ECheckBoxState InIsChecked);
+	void HandleSRGBCheckBoxCheckStateChanged(ECheckBoxState InIsChecked);
 
 	// Callback for determining whether the sRGB check box should be checked.
-	APPFRAMEWORK_API ECheckBoxState HandleSRGBCheckBoxIsChecked() const;
+	ECheckBoxState HandleSRGBCheckBoxIsChecked() const;
+
+	// Callback for querying the visibility of the AutoSetAlphaWithColorWidget check box.
+	EVisibility GetAutoSetAlphaWithColorWidgetVisibility() const;
+
+	// Callback for determining whether the AutoSetAlphaWithColorWidget check box should be checked.
+	ECheckBoxState IsAutoSetAlphaWithColorWidgetChecked() const;
+
+	// Callback for changing the checked state of the AutoSetAlphaWithColorWidget check box.
+	void HandleAutoSetAlphaWithColorWidgetCheckStateChanged(ECheckBoxState InIsChecked);
 
 	// Callback for selecting a color in the color theme bar.
-	APPFRAMEWORK_API void HandleThemeBarColorSelected(FLinearColor NewValue);
+	void HandleThemeBarColorSelected(FLinearColor NewValue);
 
 	// Build the menu widget for selecting the hexadecimal text mode
-	APPFRAMEWORK_API TSharedRef<SWidget> MakeHexModeMenu();
+	TSharedRef<SWidget> MakeHexModeMenu();
 
 	// Get the text to display on the hexadecimal text mode button
-	APPFRAMEWORK_API FText HandleHexModeButtonText() const;
+	FText HandleHexModeButtonText() const;
 
 	// Callback for when the hexadecimal text mode changes
-	APPFRAMEWORK_API void OnHexModeSelected(EColorPickerHexMode InHexMode);
+	void OnHexModeSelected(EColorPickerHexMode InHexMode);
+
+	// Corrects the alpha of the input color if needed
+	FLinearColor AutoAdjustAlphaValueForColorWidget(const FLinearColor& NewValue);
 
 private:
 	
@@ -487,6 +499,9 @@ private:
 
 	/** Whether or not to display color as sRGB */
 	bool bUseSRGB = false;
+
+	/** Whether or not the alpha should be automatically set to 1 (when it's initially set to 0) while using the color wheel/spectrum */
+	bool bAutoSetAlphaWithColorWidget = true;
 
 	/** Prevents immediate refresh for performance reasons. */
 	bool bOnlyRefreshOnMouseUp;
