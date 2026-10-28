@@ -65,6 +65,7 @@ class UAudioComponent;
 class UBrushBuilder;
 class UFoliageType;
 class UFbxImportUI;
+class UFont;
 class UGameViewportClient;
 class ULevelEditorPlaySettings;
 class ULocalPlayer;
@@ -73,6 +74,7 @@ class UPrimitiveComponent;
 class USkeleton;
 class USoundBase;
 class USoundNode;
+class UTexture2D;
 class UTextureRenderTarget2D;
 class UTransactor;
 class FTransactionObjectEvent;
@@ -447,13 +449,25 @@ public:
 	UPROPERTY()
 	TObjectPtr<class UTransactor> Trans;
 
-	// Textures.
-	UPROPERTY()
+	UE_DEPRECATED(6.0, "Bad is no longer loaded and is always null. Use UEditorEngine::GetBadTexture, which loads it on first use.")
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use UEditorEngine::GetBadTexture"))
 	TObjectPtr<class UTexture2D> Bad;
 
-	// Font used by Canvas-based editors
-	UPROPERTY()
+	UE_DEPRECATED(6.0, "EditorFont is no longer loaded and is always null. Use UEditorEngine::GetEditorFont, which loads it on first use.")
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use UEditorEngine::GetEditorFont"))
 	TObjectPtr<class UFont> EditorFont;
+
+	/**
+	 * Texture that editor previews draw in place of an invalid texture, loaded on first use. Game thread only.
+	 * Returns null on dedicated servers and when the texture can't be loaded.
+	 */
+	static UNREALED_API UTexture2D* GetBadTexture();
+
+	/**
+	 * Font used by Canvas-based editors, loaded on first use. Game thread only.
+	 * Returns null on dedicated servers and when the font can't be loaded.
+	 */
+	static UNREALED_API UFont* GetEditorFont();
 
 	// Audio
 	UPROPERTY(transient)
@@ -462,17 +476,20 @@ public:
 	UPROPERTY(transient)
 	TObjectPtr<class UAudioComponent> PreviewAudioComponent;
 
-	// Used in UnrealEd for showing materials
-	UPROPERTY()
+	UE_DEPRECATED(6.0, "EditorCube is no longer loaded and is always null. Use UThumbnailManager::EditorCube.")
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use UThumbnailManager::EditorCube"))
 	TObjectPtr<class UStaticMesh> EditorCube;
 
-	UPROPERTY()
+	UE_DEPRECATED(6.0, "EditorSphere is no longer loaded and is always null. Use UThumbnailManager::EditorSphere.")
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use UThumbnailManager::EditorSphere"))
 	TObjectPtr<class UStaticMesh> EditorSphere;
 
-	UPROPERTY()
+	UE_DEPRECATED(6.0, "EditorPlane is no longer loaded and is always null. Use UThumbnailManager::EditorPlane.")
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use UThumbnailManager::EditorPlane"))
 	TObjectPtr<class UStaticMesh> EditorPlane;
 
-	UPROPERTY()
+	UE_DEPRECATED(6.0, "EditorCylinder is no longer loaded and is always null. Use UThumbnailManager::EditorCylinder.")
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use UThumbnailManager::EditorCylinder"))
 	TObjectPtr<class UStaticMesh> EditorCylinder;
 
 	// Toggles.
@@ -666,6 +683,17 @@ protected:
 private:
 	/** Cached state of whether or not we have locked items in the selection*/
 	bool bHasSelectedMovementLockedItems = false;
+
+	/** Caches for GetBadTexture and GetEditorFont, held on the class default object so they stay referenced */
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> LoadedBadTexture;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UFont> LoadedEditorFont;
+
+	/** Set once a load has been tried, so a missing asset isn't looked up again on every call */
+	bool bTriedLoadingBadTexture = false;
+	bool bTriedLoadingEditorFont = false;
 
 	// Don't use these handles directly. Prefer the getters in case the queries are moved
 	//  out to a shared location.

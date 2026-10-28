@@ -20,7 +20,6 @@
 #include "UObject/LinkerLoad.h"
 #include "UObject/MetaData.h"
 #include "UObject/ObjectSaveContext.h"
-#include "UObject/ConstructorHelpers.h"
 #include "UObject/SavePackage.h"
 #include "Application/ThrottleManager.h"
 #include "Framework/Application/SlateApplication.h"
@@ -606,37 +605,6 @@ UEditorEngine* GEditor = nullptr;
 UEditorEngine::UEditorEngine(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	if (!IsRunningCommandlet() && !IsRunningDedicatedServer())
-	{
-		// Structure to hold one-time initialization
-		struct FConstructorStatics
-		{
-			ConstructorHelpers::FObjectFinder<UTexture2D> BadTexture;
-			ConstructorHelpers::FObjectFinder<UStaticMesh> EditorCubeMesh;
-			ConstructorHelpers::FObjectFinder<UStaticMesh> EditorSphereMesh;
-			ConstructorHelpers::FObjectFinder<UStaticMesh> EditorPlaneMesh;
-			ConstructorHelpers::FObjectFinder<UStaticMesh> EditorCylinderMesh;
-			ConstructorHelpers::FObjectFinder<UFont> SmallFont;
-			FConstructorStatics()
-				: BadTexture(TEXT("/Engine/EditorResources/Bad"))
-				, EditorCubeMesh(TEXT("/Engine/EditorMeshes/EditorCube"))
-				, EditorSphereMesh(TEXT("/Engine/EditorMeshes/EditorSphere"))
-				, EditorPlaneMesh(TEXT("/Engine/EditorMeshes/EditorPlane"))
-				, EditorCylinderMesh(TEXT("/Engine/EditorMeshes/EditorCylinder"))
-				, SmallFont(TEXT("/Engine/EngineFonts/Roboto"))
-			{
-			}
-		};
-		static FConstructorStatics ConstructorStatics;
-
-		Bad = ConstructorStatics.BadTexture.Object;
-		EditorCube = ConstructorStatics.EditorCubeMesh.Object;
-		EditorSphere = ConstructorStatics.EditorSphereMesh.Object;
-		EditorPlane = ConstructorStatics.EditorPlaneMesh.Object;
-		EditorCylinder = ConstructorStatics.EditorCylinderMesh.Object;
-		EditorFont = ConstructorStatics.SmallFont.Object;
-	}
-
 	DetailMode = DM_MAX;
 	CurrentPlayWorldDestination = -1;
 	bIsRebuildingAlteredBSP = false;
@@ -755,6 +723,37 @@ UEditorEngine::UEditorEngine(const FObjectInitializer& ObjectInitializer)
 		}
 	}
 #endif
+}
+
+namespace UE::EditorEngine::Private
+{
+	template <typename AssetType>
+	AssetType* LoadOnFirstUse(TObjectPtr<AssetType>& LoadedAsset, bool& bTriedLoading, const TCHAR* AssetPath)
+	{
+		if (!ensureMsgf(IsInGameThread(), TEXT("%s must be loaded on the game thread"), AssetPath))
+		{
+			return LoadedAsset;
+		}
+
+		if (!bTriedLoading && !IsRunningDedicatedServer())
+		{
+			bTriedLoading = true;
+			LoadedAsset = LoadObject<AssetType>(nullptr, AssetPath);
+		}
+		return LoadedAsset;
+	}
+}
+
+UTexture2D* UEditorEngine::GetBadTexture()
+{
+	UEditorEngine* DefaultEditorEngine = GetMutableDefault<UEditorEngine>();
+	return UE::EditorEngine::Private::LoadOnFirstUse(DefaultEditorEngine->LoadedBadTexture, DefaultEditorEngine->bTriedLoadingBadTexture, TEXT("/Engine/EditorResources/Bad.Bad"));
+}
+
+UFont* UEditorEngine::GetEditorFont()
+{
+	UEditorEngine* DefaultEditorEngine = GetMutableDefault<UEditorEngine>();
+	return UE::EditorEngine::Private::LoadOnFirstUse(DefaultEditorEngine->LoadedEditorFont, DefaultEditorEngine->bTriedLoadingEditorFont, TEXT("/Engine/EngineFonts/Roboto.Roboto"));
 }
 
 

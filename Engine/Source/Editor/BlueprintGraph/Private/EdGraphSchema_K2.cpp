@@ -7062,7 +7062,7 @@ float UEdGraphSchema_K2::EstimateNodeWidth( const UEdGraphNode* Node )
 
 		FString NodeTitle = Node->GetNodeTitle( ENodeTitleType::FullTitle ).ToString();
 
-		if ( const UFont* Font = GetDefault<UEditorEngine>()->EditorFont )
+		if ( const UFont* Font = UEditorEngine::GetEditorFont() )
 		{
 			WidthEstimate = FMath::Max( BaseNodeWidth, (float)Font->GetStringSize( *NodeTitle ) );
 		}
