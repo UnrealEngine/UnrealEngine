@@ -16,6 +16,34 @@ float DisplayGamma;
 /** Depth between one primitive and the next. */
 float PrimitiveDepthStep;
 
+#if DOODLE_ERASE_MASK
+/** Erase mask, the size of the target. It holds the distance to the edge of the hidden area. It goes from 0 at 2 pixels inside to 1 at 2 pixels outside. */
+Texture2D<float> EraseMaskTexture;
+SamplerState EraseMaskSampler;
+
+/** One over the size of the erase mask, in pixels */
+float2 EraseMaskInvExtent;
+
+/** Gets the mask of the pixel's samples that the erase mask doesn't hide */
+uint GetEraseMaskCoverage(float2 InPixelPosition)
+{
+	uint Coverage = 0;
+	const uint SampleCount = max(EraseSampleCount, 1u);
+
+	LOOP
+	for (uint SampleIndex = 0; SampleIndex < SampleCount; ++SampleIndex)
+	{
+		const float2 SamplePosition = InPixelPosition + GetSampleOffset(SampleCount, SampleIndex);
+		if (EraseMaskTexture.SampleLevel(EraseMaskSampler, SamplePosition * EraseMaskInvExtent, 0) >= 0.5f)
+		{
+			Coverage |= 1u << SampleIndex;
+		}
+	}
+
+	return Coverage;
+}
+#endif
+
 void MainVS(in float2 InPosition : ATTRIBUTE0, in float4 InColor : ATTRIBUTE1
 	, in uint InPrimitiveIndex : ATTRIBUTE2
 	, out float4 OutColor : TEXCOORD0
@@ -37,8 +65,9 @@ void MainVS(in float2 InPosition : ATTRIBUTE0, in float4 InColor : ATTRIBUTE1
 void MainPS(in float4 InColor : TEXCOORD0
 	, in float2 InLocalPosition : TEXCOORD1
 	, in nointerpolation uint InPrimitiveIndex : TEXCOORD2
+	, in float4 SvPosition : SV_POSITION
 	, out float4 OutColor : SV_Target0
-#if DOODLE_ERASE
+#if DOODLE_ERASE || DOODLE_ERASE_MASK
 	, out uint OutCoverage : SV_Coverage
 #endif
 	)
@@ -49,8 +78,17 @@ void MainPS(in float4 InColor : TEXCOORD0
 	OutColor = InColor;
 #endif
 
+#if DOODLE_ERASE || DOODLE_ERASE_MASK
+	OutCoverage = 0xFFFFFFFFu;
+#endif
+
 #if DOODLE_ERASE
 	OutCoverage = GetUnerasedCoverage(InPrimitiveIndex, InLocalPosition, ddx(InLocalPosition), ddy(InLocalPosition));
+#endif
+
+#if DOODLE_ERASE_MASK
+	// As in erasing, the hidden part drops samples. Stacked primitives then lose the same samples.
+	OutCoverage &= GetEraseMaskCoverage(SvPosition.xy);
 #endif
 
 	if (DisplayGamma != 1.0f)

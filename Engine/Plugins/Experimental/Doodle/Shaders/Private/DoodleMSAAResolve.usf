@@ -6,10 +6,31 @@
 	#define DOODLE_MSAA_SAMPLE_COUNT 1
 #endif
 
+#ifndef DOODLE_ERASE_MASK
+	#define DOODLE_ERASE_MASK 0
+#endif
+
 Texture2DMS<float4, DOODLE_MSAA_SAMPLE_COUNT> ColorTextureMS;
 Texture2DMS<float, DOODLE_MSAA_SAMPLE_COUNT> MaskTextureMS;
 Texture2D ColorTexture;
 float Opacity;
+
+#if DOODLE_ERASE_MASK
+/** Erase mask, the size of the output. It holds the distance to the edge of the hidden area. It goes from 0 at 2 pixels inside to 1 at 2 pixels outside. */
+Texture2D<float> EraseMaskTexture;
+#endif
+
+/** Gets how much of the pixel the erase mask leaves shown */
+float GetEraseMaskVisibility(int2 InPixelPos)
+{
+#if DOODLE_ERASE_MASK
+	// Back to the distance in pixels, as EncodeEraseMaskDistance in DoodleEraseMask.usf stores it. A pixel on the edge is half shown.
+	const float Distance = (EraseMaskTexture.Load(int3(InPixelPos, 0)) - 0.5f) * 4.0f;
+	return saturate(Distance + 0.5f);
+#else
+	return 1.0f;
+#endif
+}
 
 void ResolveColorPS(in noperspective float4 InUVAndScreenPos : TEXCOORD0, in float4 SvPos : SV_POSITION, out float4 OutColor : SV_Target0)
 {
@@ -22,12 +43,12 @@ void ResolveColorPS(in noperspective float4 InUVAndScreenPos : TEXCOORD0, in flo
 		Sum += ColorTextureMS.Load(PixelPos, SampleIndex);
 	}
 
-	OutColor = (Sum / DOODLE_MSAA_SAMPLE_COUNT) * Opacity;
+	OutColor = (Sum / DOODLE_MSAA_SAMPLE_COUNT) * (Opacity * GetEraseMaskVisibility(PixelPos));
 }
 
 void CompositeColorPS(in noperspective float4 InUVAndScreenPos : TEXCOORD0, in float4 SvPos : SV_POSITION, out float4 OutColor : SV_Target0)
 {
-	OutColor = ColorTexture.Load(int3(SvPos.xy, 0)) * Opacity;
+	OutColor = ColorTexture.Load(int3(SvPos.xy, 0)) * (Opacity * GetEraseMaskVisibility(int2(SvPos.xy)));
 }
 
 void ResolveMaskPS(in noperspective float4 InUVAndScreenPos : TEXCOORD0, in float4 SvPos : SV_POSITION, out float4 OutColor : SV_Target0)

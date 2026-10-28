@@ -6,6 +6,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DoodleLog.h"
 #include "DoodleSlateCanvasDrawerFunctions.h"
+#include "DoodleSlateEraseMask.h"
 #include "DoodleViewFunctions.h"
 #include "Geometry/DoodleGeo.h"
 #include "Geometry/DoodleGeoScene.h"
@@ -70,6 +71,11 @@ void FSlateCanvasDrawer::ReleaseSceneCache_RenderThread()
 	SceneCache.SafeRelease();
 }
 
+void FSlateCanvasDrawer::SetEraseMask_RenderThread(TSharedPtr<FSlateEraseMask> InEraseMask)
+{
+	EraseMask = MoveTemp(InEraseMask);
+}
+
 void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FDrawPassInputs& InInputs)
 {
 	if (!InInputs.OutputTexture || DrawParams.CanvasRect.Area() <= 0 || GeometryScene->Vertices.IsEmpty())
@@ -109,6 +115,10 @@ void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FD
 	{
 		SceneColorTexture = CreateSceneColor(InGraphBuilder, SceneTexture, MSAASampleCount);
 	}
+
+	FRDGTexture* const EraseMaskTexture = EraseMask.IsValid()
+		? EraseMask->GetTexture_RenderThread(InGraphBuilder, InInputs.OutputTexture->Desc.Extent)
+		: nullptr;
 
 	if (bDrawScene)
 	{
@@ -160,15 +170,19 @@ void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FD
 	if (bDrawScene && bUseMSAA)
 	{
 		const float Opacity = bSceneHasOwnTexture ? 1.f : DrawParams.GlobalOpacity;
-		AddMSAACompositePass_RenderThread(InGraphBuilder, SceneColorTexture, SceneTexture, DrawParams, Opacity);
+
+		// The erase mask is only applied when compositing into the output, not to the cache
+		FRDGTexture* const EraseMaskMSAA = bSceneHasOwnTexture ? nullptr : EraseMaskTexture;
+
+		AddMSAACompositePass_RenderThread(InGraphBuilder, SceneColorTexture, SceneTexture, DrawParams, Opacity, EraseMaskMSAA);
 	}
 
 	if (bSceneHasOwnTexture)
 	{
-		AddCompositePass_RenderThread(InGraphBuilder, SceneTexture, InInputs.OutputTexture, DrawParams, DrawParams.GlobalOpacity);
+		AddCompositePass_RenderThread(InGraphBuilder, SceneTexture, InInputs.OutputTexture, DrawParams, DrawParams.GlobalOpacity, EraseMaskTexture);
 	}
 
-	AddSelectionOutlinePass_RenderThread(InGraphBuilder, InInputs.OutputTexture, bUseMSAA ? MSAASampleCount : 1, InInputs.DisplayGamma);
+	AddSelectionOutlinePass_RenderThread(InGraphBuilder, InInputs.OutputTexture, EraseMaskTexture, bUseMSAA ? MSAASampleCount : 1, InInputs.DisplayGamma);
 }
 
 FRDGTexture* FSlateCanvasDrawer::GetSceneCache_RenderThread(FRDGBuilder& InGraphBuilder, const FDrawPassInputs& InInputs, uint16 InSampleCount, bool& bOutDrawScene)
@@ -205,7 +219,7 @@ FRDGTexture* FSlateCanvasDrawer::GetSceneCache_RenderThread(FRDGBuilder& InGraph
 	return SceneCacheTexture;
 }
 
-void FSlateCanvasDrawer::AddSelectionOutlinePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InOutputTexture, uint16 InMSAASampleCount, float InDisplayGamma)
+void FSlateCanvasDrawer::AddSelectionOutlinePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InOutputTexture, FRDGTexture* InEraseMask, uint16 InMSAASampleCount, float InDisplayGamma)
 {
 	if (SelectedPrimitives.IsEmpty() || !DrawParams.bDrawSelectionOutline)
 	{
@@ -239,6 +253,7 @@ void FSlateCanvasDrawer::AddSelectionOutlinePass_RenderThread(FRDGBuilder& InGra
 		Draw.Buffers = GetGeometrySceneBuffers_RenderThread(InGraphBuilder.RHICmdList);
 		Draw.PrimitiveTransforms = GetPrimitiveTransformsBuffer_RenderThread(InGraphBuilder.RHICmdList);
 		Draw.EraseBuffers = GetGeometryEraseBuffers_RenderThread(InGraphBuilder.RHICmdList);
+		Draw.EraseMask = InEraseMask;
 		Draw.Ranges = MakePrimitiveIndexRanges(InGraphBuilder, GeometrySceneRef, SelectedPrimitives);
 		Draw.bSolidColor = true;
 

@@ -6,6 +6,7 @@
 #include "DoodleScene.h"
 #include "DoodleSceneFunctions.h"
 #include "DoodleSlateCanvasDrawer.h"
+#include "DoodleSlateEraseMask.h"
 #include "DoodleSlatePreviewCanvasDrawer.h"
 #include "DoodleView.h"
 #include "DoodleViewFunctions.h"
@@ -222,6 +223,11 @@ bool PaintSceneInstance(FSlateWindowElementList& OutDrawElements
 
 	if (bGeometryRebuilt)
 	{
+		// The erasers move with the transform. A primitive whose geometry doesn't move keeps its cache entry, so its erase data is built again.
+		if (bGeometryTransformChanged)
+		{
+			ResetGeometryCacheErase(Instance.GeometryCache);
+		}
 		RebuildSceneGeometry(Instance, InSourceScene, GeometryTransform, InOptions, bGeometryChanged);
 	}
 	else
@@ -303,6 +309,37 @@ void ReleaseCanvasDrawer(TSharedPtr<FSlateCanvasDrawerBase>&& InCanvasDrawer)
 		});
 }
 
+void ReleaseEraseMask(TSharedPtr<FSlateEraseMask>&& InEraseMask)
+{
+	if (!InEraseMask.IsValid())
+	{
+		return;
+	}
+
+	ENQUEUE_RENDER_COMMAND(DoodleSlateEraseMaskRelease)(
+		[EraseMask=MoveTemp(InEraseMask)](FRHICommandListImmediate& RHICmdList) mutable
+		{
+			EraseMask.Reset();
+		});
+}
+
+void SetSceneEraseMask(const FSlateSceneInstance& Instance, TSharedPtr<FSlateEraseMask> InEraseMask)
+{
+	if (!Instance.CanvasDrawer.IsValid())
+	{
+		return;
+	}
+
+	ENQUEUE_RENDER_COMMAND(DoodleSlateSceneEraseMaskUpdate)(
+		[CanvasDrawerWeak=Instance.CanvasDrawer->AsWeak(), EraseMask=MoveTemp(InEraseMask)](FRHICommandListImmediate& RHICmdList) mutable
+		{
+			if (TSharedPtr<FSlateCanvasDrawerBase> Drawer = CanvasDrawerWeak.Pin())
+			{
+				Drawer->SetEraseMask_RenderThread(MoveTemp(EraseMask));
+			}
+		});
+}
+
 } // Anonymous namespace
 } // Private
 
@@ -333,11 +370,13 @@ SSlateCanvasImpl::~SSlateCanvasImpl()
 		Private::ReleaseCanvasDrawer(MoveTemp(SceneEntry.Instance.CanvasDrawer));
 	}
 	Private::ReleaseCanvasDrawer(MoveTemp(PreviewInstance.CanvasDrawer));
+	Private::ReleaseEraseMask(MoveTemp(EraseMask));
 }
 
 void SSlateCanvasImpl::Construct(const FArguments& InArgs)
 {
 	PreviewInstance.CanvasDrawer = MakeShared<FSlatePreviewCanvasDrawer>();
+	EraseMask = MakeShared<FSlateEraseMask>();
 
 	VisitScenesDelegate  = InArgs._VisitScenes;
 	OnModifyScenes       = InArgs._OnModifyScenes;
@@ -580,6 +619,40 @@ void SSlateCanvasImpl::EndMoveSelection()
 	OnEndMoveSelection.ExecuteIfBound();
 }
 
+void SSlateCanvasImpl::UpdateEraseMaskPath(int32 InFirstChangedPoint, TConstArrayView<FVector2f> InPoints, TConstArrayView<float> InRadii)
+{
+	if (!ensureMsgf(InRadii.Num() == InPoints.Num(), TEXT("Tried to hide a path of %d points with %d radii"), InPoints.Num(), InRadii.Num()))
+	{
+		return;
+	}
+
+	TArray<FSlateEraseMaskPoint> Points;
+	Points.Reserve(InPoints.Num());
+	for (int32 PointIndex = 0; PointIndex < InPoints.Num(); ++PointIndex)
+	{
+		Points.Add(FSlateEraseMaskPoint
+			{
+				.Position = InPoints[PointIndex],
+				.Radius = InRadii[PointIndex],
+			});
+	}
+
+	ENQUEUE_RENDER_COMMAND(DoodleSlateEraseMaskUpdate)(
+		[EraseMask=EraseMask, InFirstChangedPoint, Points=MoveTemp(Points)](FRHICommandListImmediate& RHICmdList)
+		{
+			EraseMask->UpdatePath_RenderThread(InFirstChangedPoint, Points);
+		});
+}
+
+void SSlateCanvasImpl::ClearEraseMask()
+{
+	ENQUEUE_RENDER_COMMAND(DoodleSlateEraseMaskClear)(
+		[EraseMask=EraseMask](FRHICommandListImmediate& RHICmdList)
+		{
+			EraseMask->Clear_RenderThread();
+		});
+}
+
 void SSlateCanvasImpl::Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
 	Super::Tick(InAllottedGeometry, InCurrentTime, InDeltaTime);
@@ -597,6 +670,8 @@ int32 SSlateCanvasImpl::OnPaint(const FPaintArgs& InArgs
 {
 	const FSlateSceneDrawParams DrawParams = MakeDrawParams(InAllottedGeometry, InCullingRect);
 	const FDoodleViewBox ViewBox = GetViewBox();
+
+	PlaceEraseMask(InAllottedGeometry, DrawParams);
 
 	for (FSlateCanvasSceneEntry& SceneEntry : SceneEntries)
 	{
@@ -622,6 +697,13 @@ int32 SSlateCanvasImpl::OnPaint(const FPaintArgs& InArgs
 		{
 			// The selection indexes into the geometry scene and is bounded by its placement, so it only stays valid for those it was taken against
 			Private::UpdateSelectedPrimitives(SceneEntry.Instance, SelectedIds);
+		}
+
+		// Erasing only changes the active scenes, so only they are hidden by the erase mask
+		if (SceneEntry.bActive != SceneEntry.bHasEraseMask)
+		{
+			SceneEntry.bHasEraseMask = SceneEntry.bActive;
+			Private::SetSceneEraseMask(SceneEntry.Instance, SceneEntry.bActive ? EraseMask : TSharedPtr<FSlateEraseMask>());
 		}
 	}
 
@@ -899,6 +981,32 @@ FSlateSceneDrawParams SSlateCanvasImpl::MakeDrawParams(const FGeometry& InGeomet
 	DrawParams.SelectionOutlineThickness = 1;
 	DrawParams.bDrawSelectionOutline = !bCinematicMode;
 	return DrawParams;
+}
+
+void SSlateCanvasImpl::PlaceEraseMask(const FGeometry& InAllottedGeometry, const FSlateSceneDrawParams& InDrawParams) const
+{
+	const FViewTransform ViewTransform = MakeViewTransform(InAllottedGeometry);
+	const FVector2f LocalOrigin = ViewTransform.TransformPoint(FVector2f::ZeroVector);
+
+	const FSlateEraseMaskPlacement Placement
+		{
+			.PointScale = (ViewTransform.TransformPoint(FVector2f::UnitVector) - LocalOrigin) * InDrawParams.DPIScale,
+			.PointOffset = FVector2f(InDrawParams.CanvasRect.Min) + LocalOrigin * InDrawParams.DPIScale,
+			.RadiusScale = ViewTransform.TransformScalar(1.f) * InDrawParams.DPIScale,
+		};
+
+	if (EraseMaskPlacement.IsSet() && *EraseMaskPlacement == Placement)
+	{
+		return;
+	}
+
+	EraseMaskPlacement = Placement;
+
+	ENQUEUE_RENDER_COMMAND(DoodleSlateEraseMaskPlacementUpdate)(
+		[EraseMask=EraseMask, Placement](FRHICommandListImmediate& RHICmdList)
+		{
+			EraseMask->SetPlacement_RenderThread(Placement);
+		});
 }
 
 void SSlateCanvasImpl::ResetPreviewScene()

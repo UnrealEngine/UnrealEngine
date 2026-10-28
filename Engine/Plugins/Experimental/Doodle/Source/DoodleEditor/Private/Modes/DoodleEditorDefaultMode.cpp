@@ -277,34 +277,6 @@ void FDefaultMode::InitializeToolbox()
 
 	ToolboxCategories->SetCategories(
 	{
-		// Eraser Tools
-		{
-			.ParentSectionName = ToolsSectionName,
-			.CategoryName = EraserToolsSectionName,
-			.ToolSection =
-				{
-					.Name = EraserToolsSectionName,
-					.Info = Commands.EraserToolsCategory,
-					.Commands =
-					{
-						Commands.ToolEraser,
-					},
-				},
-			.OtherSections =
-				{
-					{
-						.Name = EraserSizesSectionName,
-						.Info = Commands.EraserSizesCategory,
-						.Commands =
-						{
-							Commands.EraserSmall,
-							Commands.EraserMedium,
-							Commands.EraserLarge,
-						},
-					},
-				},
-			.CurrentToolIndex = 0,
-		},
 		// Free Draw Tools
 		{
 			.ParentSectionName = ToolsSectionName,
@@ -393,6 +365,34 @@ void FDefaultMode::InitializeToolbox()
 						},
 					},
 					BrushSizeSection,
+				},
+			.CurrentToolIndex = 0,
+		},
+		// Eraser Tools
+		{
+			.ParentSectionName = ToolsSectionName,
+			.CategoryName = EraserToolsSectionName,
+			.ToolSection =
+				{
+					.Name = EraserToolsSectionName,
+					.Info = Commands.EraserToolsCategory,
+					.Commands =
+					{
+						Commands.ToolEraser,
+					},
+				},
+			.OtherSections =
+				{
+					{
+						.Name = EraserSizesSectionName,
+						.Info = Commands.EraserSizesCategory,
+						.Commands =
+						{
+							Commands.EraserSmall,
+							Commands.EraserMedium,
+							Commands.EraserLarge,
+						},
+					},
 				},
 			.CurrentToolIndex = 0,
 		},

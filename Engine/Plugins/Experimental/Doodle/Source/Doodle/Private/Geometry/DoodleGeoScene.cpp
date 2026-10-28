@@ -3,6 +3,7 @@
 #include "Geometry/DoodleGeoScene.h"
 #include "Algo/Sort.h"
 #include "Async/ParallelFor.h"
+#include "Containers/BitArray.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/Map.h"
 #include "DoodleScene.h"
@@ -16,10 +17,8 @@
 #include "Geometry/DoodleGeoLine.h"
 #include "Geometry/DoodleGeoRectangle.h"
 #include "Geometry/DoodleGeoTriangle.h"
-#include "HAL/UnrealMemory.h"
 #include "Intersection/IntrTriangle2AxisAlignedBox2.h"
 #include "Math/Box2D.h"
-#include "Math/Interval.h"
 #include "Math/NumericLimits.h"
 #include "Misc/Zip.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -183,144 +182,105 @@ EGeometryEraseState CombineEraseStates(EGeometryEraseState InA, EGeometryEraseSt
 	return InB == EGeometryEraseState::None ? InA : EGeometryEraseState::Any;
 }
 
-/** Gets the tile slots of the erase field of the primitive at the given index */
-TConstArrayView<int32> GetTileSlots(const FGeometrySceneErase& InErase, int32 InPrimitiveIndex)
+/** Gets the erase data of the primitive at the given index, or null when no eraser reaches it */
+const FGeometryPrimitiveErase* GetPrimitiveErase(const FGeometrySceneErase& InErase, int32 InPrimitiveIndex)
 {
-	return GetSlicedViewSafe(TConstArrayView<int32>(InErase.TileSlots), InErase.PrimitiveTileStarts, InPrimitiveIndex);
+	return InErase.Primitives.IsValidIndex(InPrimitiveIndex) ? InErase.Primitives[InPrimitiveIndex].Get() : nullptr;
 }
 
-/** Returns whether the primitive at the given index has an erase field. A primitive nothing erases has none. */
-bool HasEraseField(const FGeometrySceneErase& InErase, int32 InPrimitiveIndex)
-{
-	if (!InErase.PrimitiveFields.IsValidIndex(InPrimitiveIndex))
-	{
-		return false;
-	}
-
-	const FGeometryEraseField& Field = InErase.PrimitiveFields[InPrimitiveIndex];
-	return Field.Width > 0 && GetTileSlots(InErase, InPrimitiveIndex).Num() == Field.Width * Field.Height;
-}
-
-/** Gets the values of the tile in the given slot. The slot must have values. */
-TConstArrayView<int8> GetTileValues(const FGeometrySceneErase& InErase, int32 InSlot)
-{
-	return TConstArrayView<int8>(InErase.TileValues).Slice(InSlot * FGeometryEraseField::TileValueCount, FGeometryEraseField::TileValueCount);
-}
-
-/**
- * Gets the erase field value at the given point of the primitive at the given index, in its own space. It is negative where the point is erased.
- * DoodleErase.ush must give the same sign.
- */
-float SampleEraseField(const FGeometrySceneErase& InErase, int32 InPrimitiveIndex, FVector2f InPoint)
-{
-	constexpr float NotErased = static_cast<float>(FGeometryEraseField::MaxValue);
-	if (!HasEraseField(InErase, InPrimitiveIndex))
-	{
-		return NotErased;
-	}
-
-	constexpr int32 TileSize = FGeometryEraseField::TileSize;
-	constexpr int32 RowLength = TileSize + 1;
-	const FGeometryEraseField& Field = InErase.PrimitiveFields[InPrimitiveIndex];
-
-	// A sample on the geometry's edge can land just outside the field, for example through the rasterizer's snapping. It reads the edge instead.
-	const FVector2f FieldPosition = (InPoint - Field.Origin) / Field.Spacing;
-	const FVector2f LatticePosition(FMath::Clamp(FieldPosition.X, 0.f, static_cast<float>(Field.Width * TileSize))
-		, FMath::Clamp(FieldPosition.Y, 0.f, static_cast<float>(Field.Height * TileSize)));
-
-	const int32 TileX = FMath::Min(FMath::FloorToInt(LatticePosition.X / TileSize), Field.Width - 1);
-	const int32 TileY = FMath::Min(FMath::FloorToInt(LatticePosition.Y / TileSize), Field.Height - 1);
-	const int32 Slot = GetTileSlots(InErase, InPrimitiveIndex)[TileY * Field.Width + TileX];
-	if (Slot == FGeometryEraseField::ShownTile)
-	{
-		return NotErased;
-	}
-	if (Slot == FGeometryEraseField::ErasedTile)
-	{
-		return -NotErased;
-	}
-
-	const FVector2f InTile = LatticePosition - FVector2f(static_cast<float>(TileX), static_cast<float>(TileY)) * TileSize;
-	const int32 CellX = FMath::Min(FMath::FloorToInt(InTile.X), TileSize - 1);
-	const int32 CellY = FMath::Min(FMath::FloorToInt(InTile.Y), TileSize - 1);
-	const float BlendX = InTile.X - static_cast<float>(CellX);
-	const float BlendY = InTile.Y - static_cast<float>(CellY);
-
-	const TConstArrayView<int8> Values = GetTileValues(InErase, Slot);
-	const int32 Corner = CellY * RowLength + CellX;
-	return FMath::Lerp(FMath::Lerp<float>(Values[Corner], Values[Corner + 1], BlendX)
-		, FMath::Lerp<float>(Values[Corner + RowLength], Values[Corner + RowLength + 1], BlendX)
-		, BlendY);
-}
-
-/** Returns whether the given convex polygon covers some area, rather than being a point or a line. The polygon is in units of the field's spacing. */
+/** Returns whether the convex polygon covers some area, rather than being a point or a line */
 bool HasArea(const FConvexPolygon& InPolygon)
 {
-	// Measured from the first vertex, so the precision depends on the polygon's size, not on where it is
-	float TwiceArea = 0.f;
-	for (int32 Index = 2; Index < InPolygon.Num(); ++Index)
+	float DoubleArea = 0.f;
+	FBox2f Bounds(ForceInit);
+	for (int32 Index = 0; Index < InPolygon.Num(); ++Index)
 	{
-		TwiceArea += FVector2f::CrossProduct(InPolygon[Index - 1] - InPolygon[0], InPolygon[Index] - InPolygon[0]);
+		Bounds += InPolygon[Index];
+		if (Index >= 2)
+		{
+			DoubleArea += FVector2f::CrossProduct(InPolygon[Index - 1] - InPolygon[0], InPolygon[Index] - InPolygon[0]);
+		}
 	}
-	return FMath::Abs(TwiceArea) > UE_KINDA_SMALL_NUMBER;
+	return Bounds.bIsValid && FMath::Abs(DoubleArea) > 1e-6f * FMath::Square(Bounds.GetSize().GetMax());
+}
+
+/** Returns whether the cell at the given index can have erased parts */
+bool CanCellHaveErasedParts(const FGeometryPrimitiveErase& InErase, int32 InCellIndex)
+{
+	return InErase.IsCellErased(InCellIndex) || !InErase.GetCellEntries(InCellIndex).IsEmpty();
+}
+
+/** Gets the erase states among the wanted ones that aren't found yet */
+EGeometryEraseState GetMissingEraseState(EGeometryEraseState InWanted, EGeometryEraseState InFound)
+{
+	if (InFound == EGeometryEraseState::None)
+	{
+		return InWanted;
+	}
+	if (InWanted == EGeometryEraseState::Any && InFound != EGeometryEraseState::Any)
+	{
+		return InFound == EGeometryEraseState::Shown ? EGeometryEraseState::Erased : EGeometryEraseState::Shown;
+	}
+	return HasEraseState(InFound, InWanted) ? EGeometryEraseState::None : InWanted;
 }
 
 /**
- * Gets the lowest and highest blend of the given corner values over the given convex polygon.
- * The polygon is in the square's own coordinates, from 0 to 1. The corners are in the order (0, 0), (1, 0), (0, 1), (1, 1).
+ * Calls the given function with the index of each cell the convex polygon covers, the part of the polygon in that cell's row, and the cell's corner.
+ * The polygon is in units of a cell's size, and so are the part and the corner. Stops when the function returns true.
  */
-FFloatInterval GetBlendRange(const float (&InCorners)[4], const FConvexPolygon& InPolygon)
+void ForEachCoveredCell(const FGeometryPrimitiveErase& InErase, const FConvexPolygon& InPolygon, TFunctionRef<bool(int32 InCellIndex, const FConvexPolygon& InRowPiece, FVector2f InCellMin)> InFunc)
 {
-	// The blend A + B x + C y + D x y has no peak or dip inside the polygon, so its lowest and highest values are on the edges.
-	// Along an edge the blend is a quadratic, so each edge needs its two ends and at most one point in between.
-	const float A = InCorners[0];
-	const float B = InCorners[1] - InCorners[0];
-	const float C = InCorners[2] - InCorners[0];
-	const float D = InCorners[0] - InCorners[1] - InCorners[2] + InCorners[3];
-
-	auto Blend = [A, B, C, D](const FVector2f& InPoint)
-		{
-			return A + B * InPoint.X + C * InPoint.Y + D * InPoint.X * InPoint.Y;
-		};
-
-	FFloatInterval Range;
-	for (int32 Index = 0; Index < InPolygon.Num(); ++Index)
+	FBox2f Bounds(ForceInit);
+	for (const FVector2f& Vertex : InPolygon)
 	{
-		const FVector2f& Start = InPolygon[Index];
-		const FVector2f Edge = InPolygon[Index + 1 < InPolygon.Num() ? Index + 1 : 0] - Start;
-		Range.Include(Blend(Start));
+		Bounds += Vertex;
+	}
 
-		const float Quadratic = D * Edge.X * Edge.Y;
-		if (Quadratic != 0.f)
+	if (!Bounds.bIsValid)
+	{
+		return;
+	}
+
+	// A row or a column the polygon only touches holds none of its area
+	const int32 MinCellY = FMath::Clamp(FMath::FloorToInt(Bounds.Min.Y), 0, InErase.Height - 1);
+	const int32 MaxCellY = FMath::Clamp(FMath::CeilToInt(Bounds.Max.Y) - 1, 0, InErase.Height - 1);
+	for (int32 CellY = MinCellY; CellY <= MaxCellY; ++CellY)
+	{
+		// Only the cells the polygon covers in this row, not all of its bounds. This matters for a long diagonal triangle.
+		const float RowY = static_cast<float>(CellY);
+		const FConvexPolygon RowPiece = ClipToBox(InPolygon, FBox2f(FVector2f(Bounds.Min.X, RowY), FVector2f(Bounds.Max.X, RowY + 1.f)));
+		if (!HasArea(RowPiece))
 		{
-			const float Linear = B * Edge.X + C * Edge.Y + D * (Start.X * Edge.Y + Start.Y * Edge.X);
-			const float Along = -Linear / (2.f * Quadratic);
-			if (Along > 0.f && Along < 1.f)
+			continue;
+		}
+
+		float RowMinX = TNumericLimits<float>::Max();
+		float RowMaxX = TNumericLimits<float>::Lowest();
+		for (const FVector2f& Vertex : RowPiece)
+		{
+			RowMinX = FMath::Min(RowMinX, Vertex.X);
+			RowMaxX = FMath::Max(RowMaxX, Vertex.X);
+		}
+
+		const int32 MinCellX = FMath::Clamp(FMath::FloorToInt(RowMinX), 0, InErase.Width - 1);
+		const int32 MaxCellX = FMath::Clamp(FMath::CeilToInt(RowMaxX) - 1, 0, InErase.Width - 1);
+		for (int32 CellX = MinCellX; CellX <= MaxCellX; ++CellX)
+		{
+			if (InFunc(CellY * InErase.Width + CellX, RowPiece, FVector2f(static_cast<float>(CellX), RowY)))
 			{
-				Range.Include(Blend(Start + Edge * Along));
+				return;
 			}
 		}
 	}
-	return Range;
 }
 
 /**
- * Finds whether the given convex polygon of the primitive at the given index has shown parts, erased parts, or both, as drawn.
- * Only looks for the wanted state, and stops once it has found all of it. The polygon is in the primitive's own space.
+ * Finds whether the part of a primitive's convex polygon in the given cell has shown parts, erased parts, or both, among the wanted states.
+ * Shown parts are found exactly. A part in a cell that lists segments counts as having erased parts.
+ * The row piece is the part of the polygon in the cell's row. It and the cell's corner are in units of a cell's size.
  */
-EGeometryEraseState FindPolygonEraseState(const FGeometrySceneErase& InErase, int32 InPrimitiveIndex, const FConvexPolygon& InPolygon, EGeometryEraseState InWanted)
+EGeometryEraseState FindCellEraseState(const FGeometryPrimitiveErase& InErase, int32 InCellIndex, const FConvexPolygon& InRowPiece, FVector2f InCellMin, EGeometryEraseState InWanted)
 {
-	if (!HasEraseField(InErase, InPrimitiveIndex))
-	{
-		// All of a primitive nothing erases is shown
-		return HasEraseState(InWanted, EGeometryEraseState::Shown) ? EGeometryEraseState::Shown : EGeometryEraseState::None;
-	}
-
-	constexpr int32 TileSize = FGeometryEraseField::TileSize;
-	constexpr int32 RowLength = TileSize + 1;
-	const FGeometryEraseField& Field = InErase.PrimitiveFields[InPrimitiveIndex];
-	const TConstArrayView<int32> TileSlots = GetTileSlots(InErase, InPrimitiveIndex);
-
 	EGeometryEraseState Found = EGeometryEraseState::None;
 
 	// Returns whether all of the wanted state is found
@@ -333,228 +293,104 @@ EGeometryEraseState FindPolygonEraseState(const FGeometrySceneErase& InErase, in
 			return Found == InWanted;
 		};
 
-	auto IsStillWanted = [InWanted, &Found](EGeometryEraseState InState)
-		{
-			return HasEraseState(InWanted, InState) && !HasEraseState(Found, InState);
-		};
-
-	// In units of the spacing, so each square is 1 wide
-	FConvexPolygon Polygon;
-	FBox2f Bounds(ForceInit);
-	for (const FVector2f& Vertex : InPolygon)
+	if (InErase.IsCellErased(InCellIndex))
 	{
-		Bounds += Polygon.Add_GetRef((Vertex - Field.Origin) / Field.Spacing);
+		AddFound(EGeometryEraseState::Erased);
+		return Found;
 	}
 
-	if (!Bounds.bIsValid)
+	if (!CanCellHaveErasedParts(InErase, InCellIndex))
+	{
+		AddFound(EGeometryEraseState::Shown);
+		return Found;
+	}
+
+	const FConvexPolygon Piece = ClipToBox(InRowPiece, FBox2f(InCellMin, InCellMin + FVector2f(1.f)));
+	if (!HasArea(Piece))
 	{
 		return Found;
 	}
 
-	const int32 MinTileX = FMath::Clamp(FMath::FloorToInt(Bounds.Min.X / TileSize), 0, Field.Width - 1);
-	const int32 MinTileY = FMath::Clamp(FMath::FloorToInt(Bounds.Min.Y / TileSize), 0, Field.Height - 1);
-	const int32 MaxTileX = FMath::Clamp(FMath::FloorToInt(Bounds.Max.X / TileSize), 0, Field.Width - 1);
-	const int32 MaxTileY = FMath::Clamp(FMath::FloorToInt(Bounds.Max.Y / TileSize), 0, Field.Height - 1);
-
-	for (int32 TileY = MinTileY; TileY <= MaxTileY; ++TileY)
+	// The cell lists segments, so the piece can have erased parts. That is enough, as it only decides whether drawing and hit tests check the erase data.
+	if (AddFound(EGeometryEraseState::Erased))
 	{
-		for (int32 TileX = MinTileX; TileX <= MaxTileX; ++TileX)
-		{
-			const FVector2f TileMin = FVector2f(static_cast<float>(TileX), static_cast<float>(TileY)) * TileSize;
-			const FConvexPolygon TilePiece = ClipToBox(Polygon, FBox2f(TileMin, TileMin + FVector2f(static_cast<float>(TileSize))));
-			if (!HasArea(TilePiece))
-			{
-				continue;
-			}
+		return Found;
+	}
 
-			const int32 Slot = TileSlots[TileY * Field.Width + TileX];
-			if (Slot == FGeometryEraseField::ShownTile || Slot == FGeometryEraseField::ErasedTile)
-			{
-				if (AddFound(Slot == FGeometryEraseField::ShownTile ? EGeometryEraseState::Shown : EGeometryEraseState::Erased))
-				{
-					return Found;
-				}
-				continue;
-			}
+	// Back in the primitive's own space
+	FConvexPolygon LocalPiece;
+	for (const FVector2f& Vertex : Piece)
+	{
+		LocalPiece.Add(InErase.Origin + Vertex * InErase.CellSize);
+	}
 
-			float PieceMinY = TNumericLimits<float>::Max();
-			float PieceMaxY = TNumericLimits<float>::Lowest();
-			for (const FVector2f& Vertex : TilePiece)
-			{
-				PieceMinY = FMath::Min(PieceMinY, Vertex.Y - TileMin.Y);
-				PieceMaxY = FMath::Max(PieceMaxY, Vertex.Y - TileMin.Y);
-			}
-
-			const int32 MinCellY = FMath::Clamp(FMath::FloorToInt(PieceMinY), 0, TileSize - 1);
-			const int32 MaxCellY = FMath::Clamp(FMath::FloorToInt(PieceMaxY), 0, TileSize - 1);
-			const TConstArrayView<int8> Values = GetTileValues(InErase, Slot);
-
-			for (int32 CellY = MinCellY; CellY <= MaxCellY; ++CellY)
-			{
-				// Only the squares the piece covers in this row, not its whole bounds. This matters for a long diagonal triangle.
-				const float RowY = TileMin.Y + static_cast<float>(CellY);
-				const FConvexPolygon RowPiece = ClipToBox(TilePiece, FBox2f(FVector2f(TileMin.X, RowY), FVector2f(TileMin.X + TileSize, RowY + 1.f)));
-				if (!HasArea(RowPiece))
-				{
-					continue;
-				}
-
-				float RowMinX = TNumericLimits<float>::Max();
-				float RowMaxX = TNumericLimits<float>::Lowest();
-				for (const FVector2f& Vertex : RowPiece)
-				{
-					RowMinX = FMath::Min(RowMinX, Vertex.X - TileMin.X);
-					RowMaxX = FMath::Max(RowMaxX, Vertex.X - TileMin.X);
-				}
-
-				const int32 MinCellX = FMath::Clamp(FMath::FloorToInt(RowMinX), 0, TileSize - 1);
-				const int32 MaxCellX = FMath::Clamp(FMath::FloorToInt(RowMaxX), 0, TileSize - 1);
-
-				for (int32 CellX = MinCellX; CellX <= MaxCellX; ++CellX)
-				{
-					const int32 Corner = CellY * RowLength + CellX;
-					const float Corners[4] =
-					{
-						static_cast<float>(Values[Corner]),
-						static_cast<float>(Values[Corner + 1]),
-						static_cast<float>(Values[Corner + RowLength]),
-						static_cast<float>(Values[Corner + RowLength + 1]),
-					};
-					const float Lowest = FMath::Min(FMath::Min(Corners[0], Corners[1]), FMath::Min(Corners[2], Corners[3]));
-					const float Highest = FMath::Max(FMath::Max(Corners[0], Corners[1]), FMath::Max(Corners[2], Corners[3]));
-
-					// A blend stays between the lowest and highest corner. So the piece is only clipped when the square can have a state that is still missing.
-					if (!(Highest >= 0.f && IsStillWanted(EGeometryEraseState::Shown)) && !(Lowest < 0.f && IsStillWanted(EGeometryEraseState::Erased)))
-					{
-						continue;
-					}
-
-					const FVector2f CellMin = TileMin + FVector2f(static_cast<float>(CellX), static_cast<float>(CellY));
-					FConvexPolygon CellPiece = ClipToBox(RowPiece, FBox2f(CellMin, CellMin + FVector2f(1.f)));
-					if (!HasArea(CellPiece))
-					{
-						continue;
-					}
-
-					FFloatInterval Range(Lowest, Highest);
-					if (Lowest < 0.f && Highest >= 0.f)
-					{
-						for (FVector2f& Vertex : CellPiece)
-						{
-							Vertex -= CellMin;
-						}
-						Range = GetBlendRange(Corners, CellPiece);
-					}
-
-					if (Range.Max >= 0.f && AddFound(EGeometryEraseState::Shown))
-					{
-						return Found;
-					}
-					if (Range.Min < 0.f && AddFound(EGeometryEraseState::Erased))
-					{
-						return Found;
-					}
-				}
-			}
-		}
+	if (!IsPolygonErased(InErase, InCellIndex, LocalPiece))
+	{
+		AddFound(EGeometryEraseState::Shown);
 	}
 	return Found;
 }
 
 /**
- * Returns whether the erase field of the primitive at the given index has some of the wanted state inside the given box, whether or not there is geometry there.
+ * Finds whether the convex polygon of a primitive has shown parts, erased parts, or both, among the wanted states. The polygon is in the primitive's own space.
+ * Shown parts are found exactly. A part in a cell that lists segments counts as having erased parts.
+ */
+EGeometryEraseState FindPolygonEraseState(const FGeometryPrimitiveErase* InErase, const FConvexPolygon& InPolygon, EGeometryEraseState InWanted)
+{
+	if (!InErase)
+	{
+		// All of a primitive no eraser reaches is shown
+		return HasEraseState(InWanted, EGeometryEraseState::Shown) ? EGeometryEraseState::Shown : EGeometryEraseState::None;
+	}
+
+	// In units of a cell's size, so each cell is 1 wide
+	FConvexPolygon Polygon;
+	for (const FVector2f& Vertex : InPolygon)
+	{
+		Polygon.Add((Vertex - InErase->Origin) / InErase->CellSize);
+	}
+
+	EGeometryEraseState Found = EGeometryEraseState::None;
+	ForEachCoveredCell(*InErase, Polygon, [InErase, InWanted, &Found](int32 InCellIndex, const FConvexPolygon& InRowPiece, FVector2f InCellMin)
+		{
+			Found = CombineEraseStates(Found, FindCellEraseState(*InErase, InCellIndex, InRowPiece, InCellMin, GetMissingEraseState(InWanted, Found)));
+			return Found == InWanted;
+		});
+	return Found;
+}
+
+/**
+ * Returns whether the primitive at the given index can have some of the wanted state inside the box, with or without geometry there.
  * The box is in the primitive's own space. The wanted state must be shown or erased.
+ * False is exact. True only means it can't be ruled out.
  */
 bool DoesBoxHaveEraseState(const FGeometrySceneErase& InErase, int32 InPrimitiveIndex, const FBox2f& InBox, EGeometryEraseState InWanted)
 {
 	const bool bWantsShown = InWanted == EGeometryEraseState::Shown;
-	if (!HasEraseField(InErase, InPrimitiveIndex))
+	const FGeometryPrimitiveErase* const Erase = GetPrimitiveErase(InErase, InPrimitiveIndex);
+	if (!Erase)
 	{
 		return bWantsShown;
 	}
 
-	constexpr int32 TileSize = FGeometryEraseField::TileSize;
-	constexpr int32 RowLength = TileSize + 1;
-	const FGeometryEraseField& Field = InErase.PrimitiveFields[InPrimitiveIndex];
-	const TConstArrayView<int32> TileSlots = GetTileSlots(InErase, InPrimitiveIndex);
+	// In units of a cell's size. A box past the grid reads its last cells, as drawing and the hit tests do.
+	const FVector2f BoxMin = (InBox.Min - Erase->Origin) / Erase->CellSize;
+	const FVector2f BoxMax = (InBox.Max - Erase->Origin) / Erase->CellSize;
 
-	// In units of the spacing, and only where the field is. No geometry lies outside it.
-	const FBox2f FieldBox(FVector2f::ZeroVector, FVector2f(static_cast<float>(Field.Width * TileSize), static_cast<float>(Field.Height * TileSize)));
-	const FBox2f Box = FieldBox.Overlap(FBox2f((InBox.Min - Field.Origin) / Field.Spacing, (InBox.Max - Field.Origin) / Field.Spacing));
-	if (!Box.bIsValid)
+	const int32 MinCellX = FMath::Clamp(FMath::FloorToInt(BoxMin.X), 0, Erase->Width - 1);
+	const int32 MinCellY = FMath::Clamp(FMath::FloorToInt(BoxMin.Y), 0, Erase->Height - 1);
+	const int32 MaxCellX = FMath::Clamp(FMath::FloorToInt(BoxMax.X), 0, Erase->Width - 1);
+	const int32 MaxCellY = FMath::Clamp(FMath::FloorToInt(BoxMax.Y), 0, Erase->Height - 1);
+
+	for (int32 CellY = MinCellY; CellY <= MaxCellY; ++CellY)
 	{
-		return false;
-	}
-
-	const int32 MinTileX = FMath::Clamp(FMath::FloorToInt(Box.Min.X / TileSize), 0, Field.Width - 1);
-	const int32 MinTileY = FMath::Clamp(FMath::FloorToInt(Box.Min.Y / TileSize), 0, Field.Height - 1);
-	const int32 MaxTileX = FMath::Clamp(FMath::FloorToInt(Box.Max.X / TileSize), 0, Field.Width - 1);
-	const int32 MaxTileY = FMath::Clamp(FMath::FloorToInt(Box.Max.Y / TileSize), 0, Field.Height - 1);
-
-	for (int32 TileY = MinTileY; TileY <= MaxTileY; ++TileY)
-	{
-		for (int32 TileX = MinTileX; TileX <= MaxTileX; ++TileX)
+		for (int32 CellX = MinCellX; CellX <= MaxCellX; ++CellX)
 		{
-			// The part of the box over the tile, in the tile's own coordinates. A tile the box only touches is skipped.
-			const FVector2f TileMin = FVector2f(static_cast<float>(TileX), static_cast<float>(TileY)) * TileSize;
-			const FVector2f PartMin = FVector2f::Max(Box.Min - TileMin, FVector2f::ZeroVector);
-			const FVector2f PartMax = FVector2f::Min(Box.Max - TileMin, FVector2f(static_cast<float>(TileSize)));
-			if (PartMax.X <= PartMin.X || PartMax.Y <= PartMin.Y)
+			// An erased cell shows nothing. A cell that lists segments can have both states.
+			const int32 CellIndex = CellY * Erase->Width + CellX;
+			if (bWantsShown ? !Erase->IsCellErased(CellIndex) : CanCellHaveErasedParts(*Erase, CellIndex))
 			{
-				continue;
-			}
-
-			const int32 Slot = TileSlots[TileY * Field.Width + TileX];
-			if (Slot == FGeometryEraseField::ShownTile || Slot == FGeometryEraseField::ErasedTile)
-			{
-				if ((Slot == FGeometryEraseField::ShownTile) == bWantsShown)
-				{
-					return true;
-				}
-				continue;
-			}
-
-			const int32 MinCellX = FMath::Clamp(FMath::FloorToInt(PartMin.X), 0, TileSize - 1);
-			const int32 MinCellY = FMath::Clamp(FMath::FloorToInt(PartMin.Y), 0, TileSize - 1);
-			const int32 MaxCellX = FMath::Clamp(FMath::CeilToInt(PartMax.X) - 1, 0, TileSize - 1);
-			const int32 MaxCellY = FMath::Clamp(FMath::CeilToInt(PartMax.Y) - 1, 0, TileSize - 1);
-			const TConstArrayView<int8> Values = GetTileValues(InErase, Slot);
-
-			for (int32 CellY = MinCellY; CellY <= MaxCellY; ++CellY)
-			{
-				for (int32 CellX = MinCellX; CellX <= MaxCellX; ++CellX)
-				{
-					const int32 Corner = CellY * RowLength + CellX;
-					const float Corners[4] =
-					{
-						static_cast<float>(Values[Corner]),
-						static_cast<float>(Values[Corner + 1]),
-						static_cast<float>(Values[Corner + RowLength]),
-						static_cast<float>(Values[Corner + RowLength + 1]),
-					};
-					const float Lowest = FMath::Min(FMath::Min(Corners[0], Corners[1]), FMath::Min(Corners[2], Corners[3]));
-					const float Highest = FMath::Max(FMath::Max(Corners[0], Corners[1]), FMath::Max(Corners[2], Corners[3]));
-
-					if (bWantsShown ? Highest < 0.f : Lowest >= 0.f)
-					{
-						continue;
-					}
-					if (bWantsShown ? Lowest >= 0.f : Highest < 0.f)
-					{
-						return true;
-					}
-
-					// The blend over a box is highest and lowest at the box's corners
-					const FVector2f CellMin(static_cast<float>(CellX), static_cast<float>(CellY));
-					const FVector2f SquareMin = FVector2f::Max(PartMin - CellMin, FVector2f::ZeroVector);
-					const FVector2f SquareMax = FVector2f::Min(PartMax - CellMin, FVector2f(1.f));
-					const FConvexPolygon SquarePart = { SquareMin, FVector2f(SquareMax.X, SquareMin.Y), SquareMax, FVector2f(SquareMin.X, SquareMax.Y) };
-					const FFloatInterval Range = GetBlendRange(Corners, SquarePart);
-					if (bWantsShown ? Range.Max >= 0.f : Range.Min < 0.f)
-					{
-						return true;
-					}
-				}
+				return true;
 			}
 		}
 	}
@@ -562,15 +398,11 @@ bool DoesBoxHaveEraseState(const FGeometrySceneErase& InErase, int32 InPrimitive
 }
 
 /**
- * Returns whether the primitive at the given index has geometry in the given erase state where the given box overlaps the given triangle of the primitive.
- * The box and the triangle are in the space the primitive is placed in, which the inverse transform maps into the primitive's own space.
+ * Returns whether the primitive at the given index has geometry in the given erase state where the box overlaps the given triangle.
+ * The box and the triangle are in the space the primitive is placed in. The inverse transform maps them into its own space.
+ * Shown is exact. For erased, true only means it can't be ruled out.
  */
-bool DoesTriangleHaveEraseState(const FGeometrySceneErase& InErase
-	, int32 InPrimitiveIndex
-	, const UE::Geometry::FTriangle2f& InTriangle
-	, const FBox2f& InBox
-	, const FTransform2f& InInverseTransform
-	, EGeometryEraseState InEraseState)
+bool DoesTriangleHaveEraseState(const FGeometrySceneErase& InErase, int32 InPrimitiveIndex, const UE::Geometry::FTriangle2f& InTriangle, const FBox2f& InBox, const FTransform2f& InInverseTransform, EGeometryEraseState InEraseState)
 {
 	// Any matches all of the geometry, and none matches nothing
 	if (InEraseState == EGeometryEraseState::Any || InEraseState == EGeometryEraseState::None)
@@ -578,35 +410,102 @@ bool DoesTriangleHaveEraseState(const FGeometrySceneErase& InErase
 		return InEraseState == EGeometryEraseState::Any;
 	}
 
-	// The overlap goes into the primitive's own space, where its erase field is
+	// The overlap goes into the primitive's own space, where its erase data is
 	FConvexPolygon Overlap = ClipToBox({ InTriangle.V[0], InTriangle.V[1], InTriangle.V[2] }, InBox);
 	for (FVector2f& Vertex : Overlap)
 	{
 		Vertex = InInverseTransform.TransformPoint(Vertex);
 	}
-	return FindPolygonEraseState(InErase, InPrimitiveIndex, Overlap, InEraseState) != EGeometryEraseState::None;
+	return FindPolygonEraseState(GetPrimitiveErase(InErase, InPrimitiveIndex), Overlap, InEraseState) != EGeometryEraseState::None;
 }
 
-/** Finds the erase state of all of the geometry of the primitive at the given index, from its cache entry */
-EGeometryEraseState FindPrimitiveEraseState(const FGeometrySceneErase& InErase, int32 InPrimitiveIndex, const FGeometryPrimitiveCache& InEntry)
+/** Updates the erase states of the entry's cells and of all of its geometry. The cell states must be those of the given earlier erase data, if any. */
+void UpdateEraseStates(FGeometryPrimitiveCache& InOutEntry, const FGeometryPrimitiveErase* InEarlier)
 {
-	if (!HasEraseField(InErase, InPrimitiveIndex))
+	const FGeometryPrimitiveErase* const Erase = InOutEntry.Erase.Get();
+	if (!Erase)
 	{
-		return EGeometryEraseState::Shown;
+		InOutEntry.CellEraseStates.Empty();
+		InOutEntry.EraseState = EGeometryEraseState::Shown;
+		return;
 	}
 
-	// The cached geometry is in the primitive's own space, where its erase field is
-	EGeometryEraseState State = EGeometryEraseState::None;
-	for (const FGeometryScene::FTriangle& Triangle : InEntry.Triangles)
+	const int32 CellCount = Erase->Width * Erase->Height;
+	TArray<EGeometryEraseState>& CellStates = InOutEntry.CellEraseStates;
+
+	// The earlier states only hold for the same cells
+	const bool bSameCells = InEarlier
+		&& CellStates.Num() == CellCount
+		&& InEarlier->Origin == Erase->Origin
+		&& InEarlier->CellSize == Erase->CellSize
+		&& InEarlier->Width == Erase->Width
+		&& InEarlier->Height == Erase->Height;
+
+	// In units of a cell's size
+	TBitArray<> IsCellChanged(!bSameCells, CellCount);
+	FBox2f ChangedBounds(ForceInit);
+	if (bSameCells)
 	{
-		const FConvexPolygon Polygon = { InEntry.Vertices[Triangle.A], InEntry.Vertices[Triangle.B], InEntry.Vertices[Triangle.C] };
-		State = CombineEraseStates(State, FindPolygonEraseState(InErase, InPrimitiveIndex, Polygon, EGeometryEraseState::Any));
+		for (int32 CellIndex = 0; CellIndex < CellCount; ++CellIndex)
+		{
+			if (Erase->IsCellErased(CellIndex) != InEarlier->IsCellErased(CellIndex) || Erase->GetCellEntries(CellIndex).Num() != InEarlier->GetCellEntries(CellIndex).Num())
+			{
+				IsCellChanged[CellIndex] = true;
+				CellStates[CellIndex] = EGeometryEraseState::None;
+
+				const FVector2f CellMin(static_cast<float>(CellIndex % Erase->Width), static_cast<float>(CellIndex / Erase->Width));
+				ChangedBounds += CellMin;
+				ChangedBounds += CellMin + FVector2f(1.f);
+			}
+		}
+	}
+	else
+	{
+		CellStates.Init(EGeometryEraseState::None, CellCount);
+		ChangedBounds = FBox2f(FVector2f::ZeroVector, FVector2f(static_cast<float>(Erase->Width), static_cast<float>(Erase->Height)));
+	}
+
+	if (ChangedBounds.bIsValid)
+	{
+		// The cached geometry is in the primitive's own space, where its erase data is
+		for (const FGeometryScene::FTriangle& Triangle : InOutEntry.Triangles)
+		{
+			FConvexPolygon Polygon;
+			for (const int32 VertexIndex : { Triangle.A, Triangle.B, Triangle.C })
+			{
+				Polygon.Add((InOutEntry.Vertices[VertexIndex] - Erase->Origin) / Erase->CellSize);
+			}
+
+			// The changed cells are whole, so clipping to their bounds keeps all of the triangle in them
+			const FConvexPolygon ChangedPart = ClipToBox(Polygon, ChangedBounds);
+			if (!HasArea(ChangedPart))
+			{
+				continue;
+			}
+
+			ForEachCoveredCell(*Erase, ChangedPart, [Erase, &CellStates, &IsCellChanged](int32 InCellIndex, const FConvexPolygon& InRowPiece, FVector2f InCellMin)
+				{
+					EGeometryEraseState& CellState = CellStates[InCellIndex];
+					if (IsCellChanged[InCellIndex] && CellState != EGeometryEraseState::Any)
+					{
+						CellState = CombineEraseStates(CellState, FindCellEraseState(*Erase, InCellIndex, InRowPiece, InCellMin, GetMissingEraseState(EGeometryEraseState::Any, CellState)));
+					}
+					return false;
+				});
+		}
+	}
+
+	// All of the geometry has the states of all of its cells
+	EGeometryEraseState State = EGeometryEraseState::None;
+	for (const EGeometryEraseState CellState : CellStates)
+	{
+		State = CombineEraseStates(State, CellState);
 		if (State == EGeometryEraseState::Any)
 		{
 			break;
 		}
 	}
-	return State != EGeometryEraseState::None ? State : EGeometryEraseState::Shown;
+	InOutEntry.EraseState = State != EGeometryEraseState::None ? State : EGeometryEraseState::Shown;
 }
 
 /**
@@ -967,99 +866,80 @@ void BuildGeometrySceneErase(FGeometrySceneErase& OutErase, FGeometryCache& InOu
 			return GetSlicedViewSafe(TConstArrayView<int32>(GroupedEraserIndices), PrimitiveEraserStarts, InPrimitiveIndex);
 		};
 
-	TArray<uint32> EraseHashes;
-	EraseHashes.Reserve(PrimitiveCount);
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(UE::Doodle::HashGeometrySceneErase);
-
-		for (int32 PrimitiveIndex = 0; PrimitiveIndex < PrimitiveCount; ++PrimitiveIndex)
-		{
-			EraseHashes.Add(HashErasers(InScene.Erasers, GetEraserIndices(PrimitiveIndex)));
-		}
-	}
-
-	// An entry whose geometry was rebuilt starts without erase data, so it is built again too
+	// A primitive's erasers are only added or removed at the end, and each stroke has its own id.
+	// So their number and the last one's id tell whether they changed. A rebuilt entry has no erase data, so it is built again too.
+	const TConstArrayView<FGuid> EraserIds = InScene.Erasers.GetIds();
 	TArray<int32> RebuildIndices;
 	RebuildIndices.Reserve(PrimitiveCount);
 	for (int32 PrimitiveIndex = 0; PrimitiveIndex < PrimitiveCount; ++PrimitiveIndex)
 	{
-		if (InOutCache.Entries[PrimitiveIndex].EraseHash != EraseHashes[PrimitiveIndex])
+		const TConstArrayView<int32> EraserIndices = GetEraserIndices(PrimitiveIndex);
+		const FGuid LastEraserId = EraserIndices.IsEmpty() ? FGuid() : EraserIds[EraserIndices.Last()];
+		const FGeometryPrimitiveCache& Entry = InOutCache.Entries[PrimitiveIndex];
+		if (Entry.EraseEraserCount != EraserIndices.Num() || Entry.EraseLastEraserId != LastEraserId)
 		{
 			RebuildIndices.Add(PrimitiveIndex);
 		}
 	}
 
 	ParallelFor(TEXT("UE::Doodle::BuildGeometrySceneErase"), RebuildIndices.Num(), /*MinBatchSize*/1,
-		[&InOutCache, &RebuildIndices, &InScene, &GetEraserIndices, &EraseHashes](int32 InRebuildIndex)
-		{
-			const int32 PrimitiveIndex = RebuildIndices[InRebuildIndex];
-			BuildPrimitiveErase(InOutCache.Entries[PrimitiveIndex], InScene.Erasers, GetEraserIndices(PrimitiveIndex), EraseHashes[PrimitiveIndex]);
-		}
-		, EParallelForFlags::Unbalanced);
-
-	// Where each primitive's tiles and values go, so all primitives can be copied in parallel
-	TArray<int32> PrimitiveValueTileStarts;
-	PrimitiveValueTileStarts.SetNum(PrimitiveCount);
-	OutErase.PrimitiveTileStarts.SetNum(PrimitiveCount);
-
-	int32 TileCount = 0;
-	int32 ValueTileCount = 0;
-	for (int32 PrimitiveIndex = 0; PrimitiveIndex < PrimitiveCount; ++PrimitiveIndex)
-	{
-		const FGeometryPrimitiveCache& Entry = InOutCache.Entries[PrimitiveIndex];
-		OutErase.PrimitiveTileStarts[PrimitiveIndex] = TileCount;
-		PrimitiveValueTileStarts[PrimitiveIndex] = ValueTileCount;
-		TileCount += Entry.EraseTileSlots.Num();
-		ValueTileCount += Entry.EraseTileValues.Num() / FGeometryEraseField::TileValueCount;
-	}
-
-	OutErase.PrimitiveFields.SetNum(PrimitiveCount);
-	OutErase.PrimitiveEraseStates.SetNum(PrimitiveCount);
-	OutErase.TileSlots.SetNum(TileCount);
-	OutErase.TileValues.SetNum(ValueTileCount * FGeometryEraseField::TileValueCount);
-
-	ParallelFor(TEXT("UE::Doodle::CopyGeometrySceneErase"), PrimitiveCount, /*MinBatchSize*/64,
-		[&OutErase, &InOutCache, &PrimitiveValueTileStarts](int32 InPrimitiveIndex)
-		{
-			const FGeometryPrimitiveCache& Entry = InOutCache.Entries[InPrimitiveIndex];
-			OutErase.PrimitiveFields[InPrimitiveIndex] = Entry.EraseField;
-			OutErase.PrimitiveEraseStates[InPrimitiveIndex] = Entry.EraseState;
-
-			if (Entry.EraseTileSlots.IsEmpty())
-			{
-				return;
-			}
-
-			// Points each tile that has values at where its values go
-			const int32 TileStart = OutErase.PrimitiveTileStarts[InPrimitiveIndex];
-			const int32 ValueTileStart = PrimitiveValueTileStarts[InPrimitiveIndex];
-			for (int32 TileIndex = 0; TileIndex < Entry.EraseTileSlots.Num(); ++TileIndex)
-			{
-				const int32 Slot = Entry.EraseTileSlots[TileIndex];
-				OutErase.TileSlots[TileStart + TileIndex] = Slot >= 0 ? ValueTileStart + Slot : Slot;
-			}
-
-			if (!Entry.EraseTileValues.IsEmpty())
-			{
-				FMemory::Memcpy(OutErase.TileValues.GetData() + ValueTileStart * FGeometryEraseField::TileValueCount, Entry.EraseTileValues.GetData(), Entry.EraseTileValues.NumBytes());
-			}
-		});
-
-	// Tested on the copied erase data, which the overlap tests read
-	ParallelFor(TEXT("UE::Doodle::FindGeometrySceneEraseStates"), RebuildIndices.Num(), /*MinBatchSize*/1,
-		[&OutErase, &InOutCache, &RebuildIndices](int32 InRebuildIndex)
+		[&InOutCache, &RebuildIndices, &InScene, &EraserIds, &GetEraserIndices](int32 InRebuildIndex)
 		{
 			const int32 PrimitiveIndex = RebuildIndices[InRebuildIndex];
 			FGeometryPrimitiveCache& Entry = InOutCache.Entries[PrimitiveIndex];
-			Entry.EraseState = Private::FindPrimitiveEraseState(OutErase, PrimitiveIndex, Entry);
-			OutErase.PrimitiveEraseStates[PrimitiveIndex] = Entry.EraseState;
+			const TConstArrayView<int32> EraserIndices = GetEraserIndices(PrimitiveIndex);
+
+			// When the last eraser of the erase data is still in place, erasers were only added. Then only the new ones are added to the data.
+			const int32 EarlierEraserCount = Entry.EraseEraserCount;
+			const bool bOnlyAdded = EarlierEraserCount > 0
+				&& EarlierEraserCount < EraserIndices.Num()
+				&& EraserIds[EraserIndices[EarlierEraserCount - 1]] == Entry.EraseLastEraserId;
+
+			Entry.EraseEraserCount = EraserIndices.Num();
+			Entry.EraseLastEraserId = EraserIndices.IsEmpty() ? FGuid() : EraserIds[EraserIndices.Last()];
+
+			FBox2f Bounds(ForceInit);
+			for (const FVector2f& Vertex : Entry.Vertices)
+			{
+				Bounds += Vertex;
+			}
+
+			// Built as new data, as drawing may still read the old data
+			const TSharedPtr<const FGeometryPrimitiveErase> Earlier = bOnlyAdded ? Entry.Erase : nullptr;
+			Entry.Erase = BuildPrimitiveErase(Bounds, InScene.Erasers, EraserIndices, Earlier, bOnlyAdded ? EarlierEraserCount : 0);
+
+			// Adding erasers only erases more, so geometry that was all erased stays so
+			const bool bSameState = bOnlyAdded && (Entry.Erase == Earlier || Entry.EraseState == EGeometryEraseState::Erased);
+			if (!bSameState)
+			{
+				Private::UpdateEraseStates(Entry, Earlier.Get());
+			}
 		}
 		, EParallelForFlags::Unbalanced);
+
+	// The primitives share their erase data with the cache, so no data is copied
+	OutErase.Primitives.Reserve(PrimitiveCount);
+	OutErase.PrimitiveEraseStates.Reserve(PrimitiveCount);
+	for (const FGeometryPrimitiveCache& Entry : InOutCache.Entries)
+	{
+		OutErase.Primitives.Add(Entry.Erase);
+		OutErase.PrimitiveEraseStates.Add(Entry.EraseState);
+	}
+}
+
+void ResetGeometryCacheErase(FGeometryCache& InOutCache)
+{
+	for (FGeometryPrimitiveCache& Entry : InOutCache.Entries)
+	{
+		// No eraser count matches this, so every entry is built again
+		Entry.EraseEraserCount = INDEX_NONE;
+	}
 }
 
 bool IsErased(const FGeometrySceneErase& InErase, int32 InPrimitiveIndex, FVector2f InPoint)
 {
-	return Private::SampleEraseField(InErase, InPrimitiveIndex, InPoint) < 0.f;
+	const FGeometryPrimitiveErase* const Erase = Private::GetPrimitiveErase(InErase, InPrimitiveIndex);
+	return Erase && IsPointErased(*Erase, InPoint);
 }
 
 void PlaceGeometryScenePrimitives(FGeometryScenePlacement& OutPlacement, const FGeometryScene& InGeometryScene, const FGeometryPrimitives& InPrimitives, const FDoodleScene& InScene)
@@ -1150,7 +1030,7 @@ void ForEachOverlappingPrimitive(const FGeometryScene& InGeometryScene, const FG
 		const FTransform2f InverseTransform = Transform.Inverse();
 		const FBox2f LocalBox = Private::TransformBox(InverseTransform, InBox);
 
-		// The erase field under the box can show that nothing there is in the asked state. Then no triangle needs testing.
+		// The erase data under the box can show that nothing there is in the asked state. Then no triangle needs testing.
 		if (TriangleState != EGeometryEraseState::Any && !Private::DoesBoxHaveEraseState(InErase, PrimitiveIndex, LocalBox, TriangleState))
 		{
 			continue;

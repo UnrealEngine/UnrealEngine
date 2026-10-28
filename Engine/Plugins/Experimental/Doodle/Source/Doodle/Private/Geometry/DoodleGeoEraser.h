@@ -3,21 +3,30 @@
 #pragma once
 
 #include "Containers/ArrayView.h"
+#include "Math/MathFwd.h"
+#include "Templates/SharedPointer.h"
 
 namespace UE::Doodle
 {
 
 struct FDoodleErasers;
-struct FGeometryPrimitiveCache;
-
-/** Hashes everything BuildPrimitiveErase reads of the erasers at the given indices. Returns 0 only when there are none. */
-uint32 HashErasers(const FDoodleErasers& InErasers, TConstArrayView<int32> InEraserIndices);
+struct FGeometryPrimitiveErase;
 
 /**
- * Builds the erase field of one primitive into its cache entry, from the erasers at the given indices.
- * The erasers must all erase that primitive, in the order they were made. The entry's geometry must already be built.
- * The hash must be HashErasers of all the given erasers.
+ * Builds the erase data of one primitive.
+ * Returns null when no eraser reaches the primitive. Returns the earlier data when the new erasers change nothing.
+ * @param InBounds Bounds of the primitive's geometry, in its own space
+ * @param InErasers Erasers of the scene
+ * @param InEraserIndices Indices of the primitive's erasers, in the order they were made
+ * @param InEarlier Previous erase build data over the same bounds, or null if no previous erase build data exists.
+ * @param InFirstNewEraser Index in InEraserIndices of the first eraser the earlier data doesn't have. Zero builds from all of them.
  */
-void BuildPrimitiveErase(FGeometryPrimitiveCache& InOutEntry, const FDoodleErasers& InErasers, TConstArrayView<int32> InEraserIndices, uint32 InEraseHash);
+TSharedPtr<const FGeometryPrimitiveErase> BuildPrimitiveErase(const FBox2f& InBounds, const FDoodleErasers& InErasers, TConstArrayView<int32> InEraserIndices, const TSharedPtr<const FGeometryPrimitiveErase>& InEarlier = nullptr, int32 InFirstNewEraser = 0);
+
+/** Returns whether the given point of a primitive is erased. The point is in the primitive's own space. Agrees with the drawing. */
+bool IsPointErased(const FGeometryPrimitiveErase& InErase, FVector2f InPoint);
+
+/** Returns whether all of the given convex polygon is erased. The polygon is in the primitive's own space, inside the cell at the given index. */
+bool IsPolygonErased(const FGeometryPrimitiveErase& InErase, int32 InCellIndex, TConstArrayView<FVector2f> InPolygon);
 
 } // UE::Doodle

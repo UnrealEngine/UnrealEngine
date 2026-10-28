@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "DoodleSlateEraseMask.h"
 #include "DoodleSlateSceneDrawParams.h"
 #include "Geometry/DoodleGeoScene.h"
 #include "Input/DoodleSlateStylusStrokeProcessor.h"
@@ -74,6 +75,9 @@ struct FSlateCanvasSceneEntry
 
 	/** Whether the scene was drawn in the last paint */
 	bool bDrawn = false;
+
+	/** Whether the erase mask was last handed to the scene's drawer */
+	bool bHasEraseMask = false;
 };
 
 /** Implementation of the SSlateCanvas */
@@ -111,6 +115,8 @@ public:
 	virtual FViewTransform GetViewTransform() const override;
 	virtual void BeginMoveSelection() override;
 	virtual void EndMoveSelection() override;
+	virtual void UpdateEraseMaskPath(int32 InFirstChangedPoint, TConstArrayView<FVector2f> InPoints, TConstArrayView<float> InRadii) override;
+	virtual void ClearEraseMask() override;
 	//~ End ISlateToolContextCanvas
 
 protected:
@@ -163,6 +169,9 @@ private:
 	/** Returns the scene draw params based on the given geometry and culling rect. */
 	FSlateSceneDrawParams MakeDrawParams(const FGeometry& InGeometry, const FSlateRect& InCullingRect) const;
 
+	/** Updates how the erase mask's path maps to the pixels of the output, if that changed */
+	void PlaceEraseMask(const FGeometry& InAllottedGeometry, const FSlateSceneDrawParams& InDrawParams) const;
+
 	/** Resets the preview primitives data */
 	void ResetPreviewScene();
 
@@ -195,6 +204,12 @@ private:
 
 	/** Contains the data to draw the preview scene (cached geometry, etc.) */
 	mutable FSlateSceneInstance PreviewInstance;
+
+	/** Hides parts of the active scenes when they are drawn. It is shared with their drawers and used only on the render thread. */
+	TSharedPtr<FSlateEraseMask> EraseMask;
+
+	/** How the erase mask's path maps to the pixels of the output, as last handed to it */
+	mutable TOptional<FSlateEraseMaskPlacement> EraseMaskPlacement;
 
 	/** Brush properties to use (size, color, etc.) */
 	FBrushStyle BrushStyle;

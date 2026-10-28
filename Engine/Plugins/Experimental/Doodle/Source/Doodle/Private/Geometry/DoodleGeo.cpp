@@ -2,6 +2,7 @@
 
 #include "Geometry/DoodleGeo.h"
 #include "Containers/ArrayView.h"
+#include "Hash/xxhash.h"
 #include "Math/Color.h"
 #include "Math/UnrealMathUtility.h"
 #include "Math/Vector2D.h"
@@ -61,12 +62,7 @@ FViewTransform MakeGeometryTransform(const FViewTransform& InViewTransform)
 
 uint32 HashPoints(TConstArrayView<FVector2f> InPoints)
 {
-	uint32 Hash = GetTypeHash(InPoints.Num());
-	for (const FVector2f& Point : InPoints)
-	{
-		Hash = HashCombineFast(Hash, GetTypeHash(Point));
-	}
-	return Hash;
+	return GetTypeHash(FXxHash64::HashBuffer(InPoints.GetData(), InPoints.NumBytes()).Hash);
 }
 
 uint32 HashBrushGeometry(const FDoodleBrushStyles& InBrushStyles, int32 InIndex)
@@ -76,12 +72,7 @@ uint32 HashBrushGeometry(const FDoodleBrushStyles& InBrushStyles, int32 InIndex)
 
 uint32 HashStrokeScales(TConstArrayView<float> InStrokeScales)
 {
-	uint32 Hash = GetTypeHash(InStrokeScales.Num());
-	for (const float StrokeScale : InStrokeScales)
-	{
-		Hash = HashCombineFast(Hash, GetTypeHash(StrokeScale));
-	}
-	return Hash;
+	return GetTypeHash(FXxHash64::HashBuffer(InStrokeScales.GetData(), InStrokeScales.NumBytes()).Hash);
 }
 
 void FGeometrySize::Accumulate(const FGeometrySize& InOther)

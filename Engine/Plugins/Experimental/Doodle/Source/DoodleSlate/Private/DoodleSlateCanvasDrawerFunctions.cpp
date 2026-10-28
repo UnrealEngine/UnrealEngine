@@ -6,11 +6,13 @@
 #include "CanvasTypes.h"
 #include "CommonRenderResources.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "DoodleSlateEraseMask.h"
 #include "DoodleSlateSceneDrawParams.h"
 #include "DynamicRHI.h"
 #include "Geometry/DoodleGeoScene.h"
 #include "GlobalShader.h"
 #include "HAL/IConsoleManager.h"
+#include "Math/IntVector.h"
 #include "Math/Vector2D.h"
 #include "Math/Vector4.h"
 #include "MeshPassProcessor.h"
@@ -59,10 +61,12 @@ public:
 	SHADER_USE_PARAMETER_STRUCT(FDoodleMSAAResolveColorPS, FGlobalShader);
 
 	class FSampleCount : SHADER_PERMUTATION_SPARSE_INT("DOODLE_MSAA_SAMPLE_COUNT", 2, 4, 8);
-	using FPermutationDomain = TShaderPermutationDomain<FSampleCount>;
+	class FEraseMask : SHADER_PERMUTATION_BOOL("DOODLE_ERASE_MASK");
+	using FPermutationDomain = TShaderPermutationDomain<FSampleCount, FEraseMask>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters,)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DMS<float4>, ColorTextureMS)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, EraseMaskTexture)
 		SHADER_PARAMETER(float, Opacity)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
@@ -80,8 +84,12 @@ public:
 	DECLARE_GLOBAL_SHADER(FDoodleCompositeColorPS);
 	SHADER_USE_PARAMETER_STRUCT(FDoodleCompositeColorPS, FGlobalShader);
 
+	class FEraseMask : SHADER_PERMUTATION_BOOL("DOODLE_ERASE_MASK");
+	using FPermutationDomain = TShaderPermutationDomain<FEraseMask>;
+
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters,)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ColorTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, EraseMaskTexture)
 		SHADER_PARAMETER(float, Opacity)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
@@ -114,6 +122,43 @@ public:
 };
 IMPLEMENT_GLOBAL_SHADER(FDoodleMSAAResolveMaskPS, "/Plugin/Doodle/Private/DoodleMSAAResolve.usf", "ResolveMaskPS", SF_Pixel);
 
+BEGIN_SHADER_PARAMETER_STRUCT(FDoodleEraseMaskParameters,)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FEraseMaskPoint>, Points)
+	SHADER_PARAMETER(FVector2f, PointScale)
+	SHADER_PARAMETER(FVector2f, PointOffset)
+	SHADER_PARAMETER(float, RadiusScale)
+	SHADER_PARAMETER(FVector2f, InvExtent)
+	RENDER_TARGET_BINDING_SLOTS()
+END_SHADER_PARAMETER_STRUCT()
+
+class FDoodleEraseMaskVS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FDoodleEraseMaskVS);
+	using FParameters = FDoodleEraseMaskParameters;
+	SHADER_USE_PARAMETER_STRUCT(FDoodleEraseMaskVS, FGlobalShader);
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return ShouldCompileShader(Parameters);
+	}
+};
+IMPLEMENT_GLOBAL_SHADER(FDoodleEraseMaskVS, "/Plugin/Doodle/Private/DoodleEraseMask.usf", "MainVS", SF_Vertex);
+
+class FDoodleEraseMaskPS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FDoodleEraseMaskPS);
+	using FParameters = FDoodleEraseMaskParameters;
+	SHADER_USE_PARAMETER_STRUCT(FDoodleEraseMaskPS, FGlobalShader);
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return ShouldCompileShader(Parameters);
+	}
+};
+IMPLEMENT_GLOBAL_SHADER(FDoodleEraseMaskPS, "/Plugin/Doodle/Private/DoodleEraseMask.usf", "MainPS", SF_Pixel);
+
 BEGIN_SHADER_PARAMETER_STRUCT(FDoodleGeometryParameters,)
 	SHADER_PARAMETER(FMatrix44f, CanvasTransform)
 	SHADER_PARAMETER_SRV(Buffer<float2>, PrimitiveTransforms)
@@ -121,10 +166,14 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDoodleGeometryParameters,)
 	SHADER_PARAMETER(float, PrimitiveDepthStep)
 	SHADER_PARAMETER(uint32, EraseSampleCount)
 	SHADER_PARAMETER(uint32, ErasePrimitiveCount)
-	SHADER_PARAMETER_SRV(Buffer<float4>, PrimitiveEraseFields)
-	SHADER_PARAMETER_SRV(Buffer<uint>, PrimitiveEraseTileStarts)
-	SHADER_PARAMETER_SRV(Buffer<int>, EraseTileSlots)
-	SHADER_PARAMETER_SRV(Buffer<int>, EraseTileValues)
+	SHADER_PARAMETER_SRV(Buffer<float4>, EraseGrids)
+	SHADER_PARAMETER_SRV(Buffer<uint4>, EraseGridCells)
+	SHADER_PARAMETER_SRV(StructuredBuffer<uint>, EraseCellStarts)
+	SHADER_PARAMETER_SRV(StructuredBuffer<uint>, EraseEntries)
+	SHADER_PARAMETER_SRV(StructuredBuffer<FErasePoint>, ErasePoints)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, EraseMaskTexture)
+	SHADER_PARAMETER_SAMPLER(SamplerState, EraseMaskSampler)
+	SHADER_PARAMETER(FVector2f, EraseMaskInvExtent)
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
@@ -155,17 +204,14 @@ public:
 	/** Whether the draw ignores the vertex colors for solid white */
 	class FSolidColor : SHADER_PERMUTATION_BOOL("DOODLE_SOLID_COLOR");
 
-	using FPermutationDomain = TShaderPermutationDomain<FErase, FSolidColor>;
+	/** Whether an erase mask hides parts of the primitives */
+	class FEraseMask : SHADER_PERMUTATION_BOOL("DOODLE_ERASE_MASK");
+
+	using FPermutationDomain = TShaderPermutationDomain<FErase, FSolidColor, FEraseMask>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		return ShouldCompileShader(Parameters);
-	}
-
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("DOODLE_ERASE_TILE_SIZE"), FGeometryEraseField::TileSize);
 	}
 };
 IMPLEMENT_GLOBAL_SHADER(FDoodleGeometryPS, "/Plugin/Doodle/Private/DoodleGeometry.usf", "MainPS", SF_Pixel);
@@ -184,17 +230,22 @@ FShaderResourceViewRHIRef CreateTypedBufferView(FRHICommandListBase& InRHICmdLis
 			.SetFormat(InFormat));
 }
 
-/** Copies the given range starts, followed by the given end */
-TArray<uint32> MakeShaderRangeStarts(TConstArrayView<int32> InStarts, int32 InEnd)
+/** Uploads the given array into a structured buffer for shaders to read */
+template<typename InElementType>
+FShaderResourceViewRHIRef CreateStructuredBufferView(FRHICommandListBase& InRHICmdList, const TCHAR* InName, TConstArrayView<InElementType> InElements)
 {
-	TArray<uint32> Starts;
-	Starts.Reserve(InStarts.Num() + 1);
-	for (const int32 Start : InStarts)
-	{
-		Starts.Add(static_cast<uint32>(Start));
-	}
-	Starts.Add(static_cast<uint32>(InEnd));
-	return Starts;
+	constexpr EBufferUsageFlags BufferUsage = EBufferUsageFlags::StructuredBuffer | EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource;
+
+	// A buffer can't be empty
+	static const InElementType EmptyElement = InElementType();
+	const TConstArrayView<InElementType> Elements = InElements.IsEmpty() ? MakeConstArrayView(&EmptyElement, 1) : InElements;
+
+	const FBufferRHIRef Buffer = RHIResourceUtils::CreateBufferFromArray(InRHICmdList, InName, BufferUsage, Elements);
+
+	return InRHICmdList.CreateShaderResourceView(Buffer
+		, FRHIViewDesc::CreateBufferSRV()
+			.SetType(FRHIViewDesc::EBufferType::Structured)
+			.SetStride(sizeof(InElementType)));
 }
 
 class FGeometryVertexDeclaration : public FRenderResource
@@ -381,10 +432,11 @@ void AddBatchedElementsPass_RenderThread(FRDGBuilder& InGraphBuilder
 		});
 }
 
-void AddMSAACompositePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColorMSAA, FRDGTexture* InOutputTexture, const FSlateSceneDrawParams& InDrawParams, float InOpacity)
+void AddMSAACompositePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColorMSAA, FRDGTexture* InOutputTexture, const FSlateSceneDrawParams& InDrawParams, float InOpacity, FRDGTexture* InEraseMask)
 {
 	Private::FDoodleMSAAResolveColorPS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<Private::FDoodleMSAAResolveColorPS::FSampleCount>(InSceneColorMSAA->Desc.NumSamples);
+	PermutationVector.Set<Private::FDoodleMSAAResolveColorPS::FEraseMask>(InEraseMask != nullptr);
 
 	FGlobalShaderMap* const GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
@@ -393,6 +445,7 @@ void AddMSAACompositePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture*
 
 	Private::FDoodleMSAAResolveColorPS::FParameters* const Parameters = InGraphBuilder.AllocParameters<Private::FDoodleMSAAResolveColorPS::FParameters>();
 	Parameters->ColorTextureMS = InSceneColorMSAA;
+	Parameters->EraseMaskTexture = InEraseMask;
 	Parameters->Opacity = InOpacity;
 	Parameters->RenderTargets[0] = FRenderTargetBinding(InOutputTexture, ERenderTargetLoadAction::ELoad);
 
@@ -412,15 +465,19 @@ void AddMSAACompositePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture*
 		, Parameters);
 }
 
-void AddCompositePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColor, FRDGTexture* InOutputTexture, const FSlateSceneDrawParams& InDrawParams, float InOpacity)
+void AddCompositePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColor, FRDGTexture* InOutputTexture, const FSlateSceneDrawParams& InDrawParams, float InOpacity, FRDGTexture* InEraseMask)
 {
+	Private::FDoodleCompositeColorPS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<Private::FDoodleCompositeColorPS::FEraseMask>(InEraseMask != nullptr);
+
 	FGlobalShaderMap* const GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 	TShaderMapRef<FScreenPassVS> VertexShader(GlobalShaderMap);
-	TShaderMapRef<Private::FDoodleCompositeColorPS> PixelShader(GlobalShaderMap);
+	TShaderMapRef<Private::FDoodleCompositeColorPS> PixelShader(GlobalShaderMap, PermutationVector);
 
 	Private::FDoodleCompositeColorPS::FParameters* const Parameters = InGraphBuilder.AllocParameters<Private::FDoodleCompositeColorPS::FParameters>();
 	Parameters->ColorTexture = InSceneColor;
+	Parameters->EraseMaskTexture = InEraseMask;
 	Parameters->Opacity = InOpacity;
 	Parameters->RenderTargets[0] = FRenderTargetBinding(InOutputTexture, ERenderTargetLoadAction::ELoad);
 
@@ -476,6 +533,66 @@ FRDGTexture* AddMSAAMaskResolvePass_RenderThread(FRDGBuilder& InGraphBuilder, FR
 		, Parameters);
 
 	return MaskResolve;
+}
+
+void AddEraseMaskPass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InMaskTexture, TConstArrayView<FSlateEraseMaskPoint> InPath, const FSlateEraseMaskPlacement& InPlacement)
+{
+	if (InPath.IsEmpty())
+	{
+		return;
+	}
+
+	static_assert(sizeof(FSlateEraseMaskPoint) == 3 * sizeof(float), "FSlateEraseMaskPoint has to be laid out as DoodleEraseMask.usf reads it");
+
+	FRDGBuffer* const PointBuffer = CreateStructuredBuffer(InGraphBuilder
+		, TEXT("DoodleEraseMaskPoints")
+		, sizeof(FSlateEraseMaskPoint)
+		, InPath.Num()
+		, InPath.GetData()
+		, InPath.NumBytes());
+
+	const FIntPoint Extent = InMaskTexture->Desc.Extent;
+
+	FGlobalShaderMap* const GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
+
+	const TShaderMapRef<Private::FDoodleEraseMaskVS> VertexShader(GlobalShaderMap);
+	const TShaderMapRef<Private::FDoodleEraseMaskPS> PixelShader(GlobalShaderMap);
+
+	Private::FDoodleEraseMaskParameters* const PassParams = InGraphBuilder.AllocParameters<Private::FDoodleEraseMaskParameters>();
+	PassParams->Points = InGraphBuilder.CreateSRV(PointBuffer);
+	PassParams->PointScale = InPlacement.PointScale;
+	PassParams->PointOffset = InPlacement.PointOffset;
+	PassParams->RadiusScale = InPlacement.RadiusScale;
+	PassParams->InvExtent = FVector2f::UnitVector / FVector2f(Extent);
+	PassParams->RenderTargets[0] = FRenderTargetBinding(InMaskTexture, ERenderTargetLoadAction::EClear);
+
+	const uint32 PointCount = static_cast<uint32>(InPath.Num());
+
+	InGraphBuilder.AddPass(RDG_EVENT_NAME("DoodleEraseMask"), PassParams, ERDGPassFlags::Raster,
+		[PassParams, VertexShader, PixelShader, Extent, PointCount](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		{
+			RHICmdList.SetViewport(0.f, 0.f, 0.f, static_cast<float>(Extent.X), static_cast<float>(Extent.Y), 1.f);
+
+			FGraphicsPipelineStateInitializer PSOInit;
+			RHICmdList.ApplyCachedRenderTargets(PSOInit);
+
+			// Where segments overlap, the distance to the closest edge wins
+			PSOInit.BlendState = TStaticBlendState<CW_RED, BO_Min, BF_One, BF_One>::GetRHI();
+			PSOInit.DepthStencilState = TStaticDepthStencilState</*DepthWrite*/false, CF_Always>::GetRHI();
+			PSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
+			PSOInit.PrimitiveType = PT_TriangleList;
+			PSOInit.BoundShaderState.VertexDeclarationRHI = GEmptyVertexDeclaration.VertexDeclarationRHI;
+			PSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+			PSOInit.BoundShaderState.PixelShaderRHI  = PixelShader.GetPixelShader();
+
+			SetGraphicsPipelineState(RHICmdList, PSOInit, /*StencilRef*/0);
+
+			SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), *PassParams);
+			SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *PassParams);
+
+			// Two triangles around the segment that ends at each point
+			RHICmdList.DrawPrimitive(/*BaseVertexIndex*/0, /*NumPrimitives*/2, /*NumInstances*/PointCount);
+		});
 }
 
 void AddPrimitivesWireframe_RenderThread(FBatchedElements* InBatchedElements, const FGeometryScene& InGeometryScene, TConstArrayView<FTransform2f> InPrimitiveTransforms, const FSlateSceneDrawParams& InDrawParams)
@@ -536,31 +653,81 @@ FGeometryEraseBuffers CreateGeometryEraseBuffers(FRHICommandListBase& InRHICmdLi
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UE::Doodle::CreateGeometryEraseBuffers);
 
-	if (InGeometryErase.TileSlots.IsEmpty())
+	const TConstArrayView<TSharedPtr<const FGeometryPrimitiveErase>> Primitives = InGeometryErase.Primitives;
+	int32 CellStartCount = 0;
+	int32 EntryCount = 0;
+	int32 PointCount = 0;
+	for (const TSharedPtr<const FGeometryPrimitiveErase>& Erase : Primitives)
+	{
+		if (Erase.IsValid())
+		{
+			CellStartCount += Erase->CellStarts.Num();
+			EntryCount += Erase->Entries.Num();
+			PointCount += Erase->Points.Num();
+		}
+	}
+
+	// Without erase data, nothing is erased
+	if (CellStartCount == 0)
 	{
 		return {};
 	}
 
-	// Erase field of each primitive. xy is the point at the corner of the first tile, z is one over the spacing, and w is the width in tiles.
-	TArray<FVector4f> PrimitiveFields;
-	PrimitiveFields.Reserve(InGeometryErase.PrimitiveFields.Num());
-	for (const FGeometryEraseField& Field : InGeometryErase.PrimitiveFields)
+	// The layout must match DoodleErase.ush. Each primitive has its grid, where its data starts, its size in cells and its flag.
+	static_assert(sizeof(FGeometryErasePoint) == 3 * sizeof(float), "DoodleErase.ush reads FGeometryErasePoint as three floats");
+	constexpr int32 MaxGridSize = 0xFFF;
+	constexpr uint32 GridHeightShift = 12;
+	constexpr uint32 TestsCoverage = 1u << 24;
+
+	TArray<FVector4f> Grids;
+	TArray<FUintVector4> GridCells;
+	TArray<uint32> CellStarts;
+	TArray<uint32> Entries;
+	TArray<FGeometryErasePoint> Points;
+
+	Grids.Reserve(Primitives.Num());
+	GridCells.Reserve(Primitives.Num());
+	CellStarts.Reserve(CellStartCount);
+	Entries.Reserve(EntryCount);
+	Points.Reserve(PointCount);
+
+	for (int32 PrimitiveIndex = 0; PrimitiveIndex < Primitives.Num(); ++PrimitiveIndex)
 	{
-		PrimitiveFields.Emplace(Field.Origin.X, Field.Origin.Y, Field.Spacing > 0.f ? 1.f / Field.Spacing : 0.f, static_cast<float>(Field.Width));
+		const FGeometryPrimitiveErase* const Erase = Primitives[PrimitiveIndex].Get();
+		if (!Erase || !ensureMsgf(Erase->Width <= MaxGridSize && Erase->Height <= MaxGridSize, TEXT("Erase grid of %d by %d cells is too large to upload"), Erase->Width, Erase->Height))
+		{
+			Grids.Add(FVector4f::Zero());
+			GridCells.Add(FUintVector4(0u, 0u, 0u, 0u));
+			continue;
+		}
+
+		// Only geometry with erased parts needs the test at each sample
+		const EGeometryEraseState PrimitiveState = InGeometryErase.PrimitiveEraseStates.IsValidIndex(PrimitiveIndex)
+			? InGeometryErase.PrimitiveEraseStates[PrimitiveIndex]
+			: EGeometryEraseState::Any;
+
+		const uint32 Flags = PrimitiveState != EGeometryEraseState::Shown ? TestsCoverage : 0u;
+		Grids.Emplace(Erase->Origin.X, Erase->Origin.Y, 1.f / Erase->CellSize, 0.f);
+
+		// The low 12 bits of w hold the width in cells. The next 12 bits hold the height. The EraseTestsCoverage flag is above them.
+		GridCells.Emplace(CellStarts.Num(), Entries.Num(), Points.Num(), static_cast<uint32>(Erase->Width) | (static_cast<uint32>(Erase->Height) << GridHeightShift) | Flags);
+
+		// Cell starts and entries count from the primitive's own first entry and point, so they are copied as they are
+		CellStarts.Append(Erase->CellStarts);
+		for (const int32 Entry : Erase->Entries)
+		{
+			Entries.Add(static_cast<uint32>(Entry));
+		}
+		Points.Append(Erase->Points);
 	}
 
-	// A buffer can't be empty. There are no values when every tile is fully erased.
-	constexpr int8 NoTileValue = 0;
-	const TConstArrayView<int8> TileValues = InGeometryErase.TileValues.IsEmpty() ? MakeConstArrayView(&NoTileValue, 1) : MakeConstArrayView(InGeometryErase.TileValues);
-
-	const TArray<uint32> PrimitiveTileStarts = Private::MakeShaderRangeStarts(InGeometryErase.PrimitiveTileStarts, InGeometryErase.TileSlots.Num());
-
 	FGeometryEraseBuffers Buffers;
-	Buffers.PrimitiveFields = Private::CreateTypedBufferView(InRHICmdList, TEXT("DoodlePrimitiveEraseFields"), MakeConstArrayView(PrimitiveFields), PF_A32B32G32R32F);
-	Buffers.PrimitiveTileStarts = Private::CreateTypedBufferView(InRHICmdList, TEXT("DoodlePrimitiveEraseTileStarts"), MakeConstArrayView(PrimitiveTileStarts), PF_R32_UINT);
-	Buffers.TileSlots = Private::CreateTypedBufferView(InRHICmdList, TEXT("DoodleEraseTileSlots"), MakeConstArrayView(InGeometryErase.TileSlots), PF_R32_SINT);
-	Buffers.TileValues = Private::CreateTypedBufferView(InRHICmdList, TEXT("DoodleEraseTileValues"), TileValues, PF_R8_SINT);
-	Buffers.PrimitiveCount = static_cast<uint32>(InGeometryErase.PrimitiveFields.Num());
+	Buffers.Grids = Private::CreateTypedBufferView(InRHICmdList, TEXT("DoodleEraseGrids"), MakeConstArrayView(Grids), PF_A32B32G32R32F);
+	Buffers.GridCells = Private::CreateTypedBufferView(InRHICmdList, TEXT("DoodleEraseGridCells"), MakeConstArrayView(GridCells), PF_R32G32B32A32_UINT);
+	Buffers.CellStarts = Private::CreateStructuredBufferView(InRHICmdList, TEXT("DoodleEraseCellStarts"), MakeConstArrayView(CellStarts));
+	Buffers.Entries = Private::CreateStructuredBufferView(InRHICmdList, TEXT("DoodleEraseEntries"), MakeConstArrayView(Entries));
+	Buffers.Points = Private::CreateStructuredBufferView(InRHICmdList, TEXT("DoodleErasePoints"), MakeConstArrayView(Points));
+	Buffers.PrimitiveCount = static_cast<uint32>(Primitives.Num());
 	return Buffers;
 }
 
@@ -684,6 +851,7 @@ void AddGeometryPass_RenderThread(FRDGBuilder& InGraphBuilder
 	Private::FDoodleGeometryPS::FPermutationDomain PixelShaderPermutation;
 	PixelShaderPermutation.Set<Private::FDoodleGeometryPS::FErase>(InDraw.EraseBuffers.IsValid());
 	PixelShaderPermutation.Set<Private::FDoodleGeometryPS::FSolidColor>(InDraw.bSolidColor);
+	PixelShaderPermutation.Set<Private::FDoodleGeometryPS::FEraseMask>(InDraw.EraseMask != nullptr);
 
 	const TShaderMapRef<Private::FDoodleGeometryVS> VertexShader(GlobalShaderMap);
 	const TShaderMapRef<Private::FDoodleGeometryPS> PixelShader(GlobalShaderMap, PixelShaderPermutation);
@@ -699,10 +867,16 @@ void AddGeometryPass_RenderThread(FRDGBuilder& InGraphBuilder
 	const FGeometryEraseBuffers& EraseBuffers = InDraw.EraseBuffers;
 	PassParams->EraseSampleCount = InTargetTexture->Desc.NumSamples;
 	PassParams->ErasePrimitiveCount = EraseBuffers.PrimitiveCount;
-	PassParams->PrimitiveEraseFields = EraseBuffers.PrimitiveFields.GetReference();
-	PassParams->PrimitiveEraseTileStarts = EraseBuffers.PrimitiveTileStarts.GetReference();
-	PassParams->EraseTileSlots = EraseBuffers.TileSlots.GetReference();
-	PassParams->EraseTileValues = EraseBuffers.TileValues.GetReference();
+	PassParams->EraseGrids = EraseBuffers.Grids.GetReference();
+	PassParams->EraseGridCells = EraseBuffers.GridCells.GetReference();
+	PassParams->EraseCellStarts = EraseBuffers.CellStarts.GetReference();
+	PassParams->EraseEntries = EraseBuffers.Entries.GetReference();
+	PassParams->ErasePoints = EraseBuffers.Points.GetReference();
+
+	// Null for draws without an erase mask, whose pixel shader permutation doesn't read it
+	PassParams->EraseMaskTexture = InDraw.EraseMask;
+	PassParams->EraseMaskSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp>::GetRHI();
+	PassParams->EraseMaskInvExtent = InDraw.EraseMask ? FVector2f::UnitVector / FVector2f(InDraw.EraseMask->Desc.Extent) : FVector2f::ZeroVector;
 
 	if (InDepthStencilTexture)
 	{

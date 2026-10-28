@@ -10,9 +10,10 @@ namespace UE::Doodle
 
 uint32 HashGeometry(const FDoodleRectangles& InRectangles, int32 InRectangleIndex)
 {
+	const FVector2f Values[] = { InRectangles.GetPoints()[InRectangleIndex], InRectangles.GetSizes()[InRectangleIndex] };
+
 	uint32 Hash = HashBrushGeometry(InRectangles.GetBrushStyles(), InRectangleIndex);
-	Hash = HashCombineFast(Hash, GetTypeHash(InRectangles.GetPoints()[InRectangleIndex]));
-	Hash = HashCombineFast(Hash, GetTypeHash(InRectangles.GetSizes()[InRectangleIndex]));
+	Hash = HashCombineFast(Hash, HashPoints(Values));
 
 	const bool bHasFillOpacity = InRectangles.GetFillOpacities()[InRectangleIndex] > 0.f;
 	Hash = HashCombineFast(Hash, GetTypeHash(bHasFillOpacity));

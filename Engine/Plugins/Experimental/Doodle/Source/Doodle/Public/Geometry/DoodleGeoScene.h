@@ -5,12 +5,15 @@
 #include "DoodleGeo.h"
 #include "DoodleGeoOverlap.h"
 #include "DoodleScene.h"
+#include "Containers/ArrayView.h"
 #include "Containers/StaticArray.h"
 #include "Math/Box2D.h"
 #include "Math/Color.h"
 #include "Math/MathFwd.h"
 #include "Math/TransformCalculus2D.h"
+#include "Math/UnrealMathUtility.h"
 #include "Misc/Guid.h"
+#include "Templates/SharedPointer.h"
 #include "Primitives/DoodleSceneTransform.h"
 
 #define UE_API DOODLE_API
@@ -113,39 +116,61 @@ struct FGeometryPrimitives
 	TFunctionTable<FGetVertexColors> GetVertexColorsFunctions{};
 };
 
-/**
- * Grid of points over a primitive, in its own space. Each point stores how far it is from the erased area. The value is negative inside the erased area.
- * The grid is split into square tiles. A spot between points blends the 4 points around it.
- */
-struct FGeometryEraseField
+/** One point of an eraser's path, in its primitive's own space */
+struct FGeometryErasePoint
 {
-	/** Squares along each side of a tile. A square lies between 4 neighboring points. Neighboring tiles share their border points, so a tile holds (TileSize + 1)^2 values. */
-	static constexpr int32 TileSize = 16;
+	FVector2f Position = FVector2f::ZeroVector;
 
-	/** Number of values a tile holds */
-	static constexpr int32 TileValueCount = (TileSize + 1) * (TileSize + 1);
+	/** Half the width of the eraser at the point */
+	float Radius = 0.f;
+};
 
-	/** Assigned to a tile slot when nothing erases it */
-	static constexpr int32 ShownTile = INDEX_NONE;
+/** Erase data of one primitive. It holds the paths of its erasers, and a grid of cells over its geometry that lists the segments reaching each cell. */
+struct FGeometryPrimitiveErase
+{
+	/** Marks a cell that is erased all over, by one segment or by several together. Such a cell lists no segments. */
+	static constexpr uint32 ErasedCell = 1u << 31;
 
-	/** Assigned to a tile slot when it is fully erased */
-	static constexpr int32 ErasedTile = -2;
+	/** Points of the paths of the primitive's erasers, near its geometry */
+	TArray<FGeometryErasePoint> Points;
 
-	/** Largest value. Points at least ClampSpacings spacings away from the erased area store it. */
-	static constexpr int32 MaxValue = 127;
-
-	/** Values stop growing this many spacings away from the erased area */
-	static constexpr float ClampSpacings = 2.f;
-
-	/** Point at the corner of the first tile */
+	/** Corner of the first cell */
 	FVector2f Origin = FVector2f::ZeroVector;
 
-	/** Distance between neighboring points */
-	float Spacing = 0.f;
+	/** Length of a cell's side */
+	float CellSize = 1.f;
 
-	/** Number of tiles along each axis. Zero when nothing erases the primitive. */
+	/** Number of cells along each axis */
 	int32 Width = 0;
 	int32 Height = 0;
+
+	/** First entry of each cell, row by row. ErasedCell marks a cell that is erased all over. One extra start ends the last cell. */
+	TArray<uint32> CellStarts;
+
+	/** Segments each cell lists, as the index in Points of their start. A segment ends at the next point. */
+	TArray<int32> Entries;
+
+	/** Gets the index of the cell at the given point, in the primitive's own space. A point past the grid gets the closest cell. */
+	int32 GetCellIndex(FVector2f InPoint) const
+	{
+		const int32 CellX = FMath::Clamp(FMath::FloorToInt((InPoint.X - Origin.X) / CellSize), 0, Width - 1);
+		const int32 CellY = FMath::Clamp(FMath::FloorToInt((InPoint.Y - Origin.Y) / CellSize), 0, Height - 1);
+		return CellY * Width + CellX;
+	}
+
+	/** Returns whether the cell at the given index is erased all over */
+	bool IsCellErased(int32 InCellIndex) const
+	{
+		return (CellStarts[InCellIndex] & ErasedCell) != 0;
+	}
+
+	/** Gets the segments that reach the cell at the given index, as the index in Points of their start */
+	TConstArrayView<int32> GetCellEntries(int32 InCellIndex) const
+	{
+		const int32 First = static_cast<int32>(CellStarts[InCellIndex] & ~ErasedCell);
+		const int32 End = static_cast<int32>(CellStarts[InCellIndex + 1] & ~ErasedCell);
+		return TConstArrayView<int32>(Entries).Slice(First, End - First);
+	}
 };
 
 /** Geometry of every primitive of a scene. */
@@ -185,20 +210,11 @@ struct FGeometryScene
 /** Erase data of every primitive in a geometry scene. Drawing and hit tests use it to know which parts of each primitive are erased. */
 struct FGeometrySceneErase
 {
-	/** Erase field of each primitive, parallel to the primitives of the geometry scene */
-	TArray<FGeometryEraseField> PrimitiveFields;
+	/** Erase data of each primitive, parallel to the primitives of the geometry scene. Null for a primitive that no eraser reaches. */
+	TArray<TSharedPtr<const FGeometryPrimitiveErase>> Primitives;
 
-	/** Erase state of each primitive's geometry, parallel to the primitives of the geometry scene */
+	/** Erase state of each primitive's geometry. A primitive with shown geometry close to an eraser can be Any even if none of it is erased. */
 	TArray<EGeometryEraseState> PrimitiveEraseStates;
-
-	/** Index of each primitive's first tile in TileSlots. A primitive's tiles end where the next primitive's start. The tiles of a field go row by row. */
-	TArray<int32> PrimitiveTileStarts;
-
-	/** One slot per tile. For a tile with values, it is the number of its block in TileValues. Otherwise it is ShownTile or ErasedTile. */
-	TArray<int32> TileSlots;
-
-	/** Values of the tiles that have them, TileValueCount per tile, row by row. A value is the distance from the erased area in steps of ClampSpacings * Spacing / MaxValue. */
-	TArray<int8> TileValues;
 };
 
 /** Places the primitives of a geometry scene. Updated on its own when only the scene transforms of the primitives change. */
@@ -229,26 +245,20 @@ struct FGeometryPrimitiveCache
 	/** All the triangles of a primitive */
 	TArray<FGeometryScene::FTriangle> Triangles;
 
-	/** Hash of the erasers the erase data below was built with, or 0 for a primitive without erasers */
-	uint32 EraseHash = 0;
-
 	/** Number of erasers the erase data below was built with. They are the primitive's first erasers. */
 	int32 EraseEraserCount = 0;
 
-	/** Smallest radius of those erasers. It sets the spacing of the erase field. */
-	float EraseMinRadius = 0.f;
+	/** Id of the last of those erasers */
+	FGuid EraseLastEraserId;
 
 	/** Erase state of the primitive's geometry */
 	EGeometryEraseState EraseState = EGeometryEraseState::Shown;
 
-	/** Erase field of the primitive, over its geometry */
-	FGeometryEraseField EraseField;
+	/** Erase state of the geometry in each cell of the erase data, row by row */
+	TArray<EGeometryEraseState> CellEraseStates;
 
-	/** One slot per tile of the erase field, row by row. For a tile with values, it is the number of its block in EraseTileValues. Otherwise it is ShownTile or ErasedTile. */
-	TArray<int32> EraseTileSlots;
-
-	/** Values of the erase field's tiles that have them, TileValueCount per tile */
-	TArray<int8> EraseTileValues;
+	/** Erase data built from those erasers, or null when no eraser reaches the primitive */
+	TSharedPtr<const FGeometryPrimitiveErase> Erase;
 };
 
 /** Holds a cache of the primitives that have been built to re-use the generated geometry of primitives whose geometry properties have not changed. */
@@ -283,10 +293,10 @@ UE_API void BuildGeometryScene(FGeometryScene& OutGeometryScene, FGeometryCache&
  */
 UE_API void BuildGeometrySceneErase(FGeometrySceneErase& OutErase, FGeometryCache& InOutCache, const FGeometryPrimitives& InPrimitives, const FDoodleScene& InScene);
 
-/**
- * Returns whether the given point of the primitive at the given index is erased, in the primitive's own space.
- * Matches what the drawing erases.
- */
+/** Makes the next build of the erase data build every primitive's erase data from scratch */
+UE_API void ResetGeometryCacheErase(FGeometryCache& InOutCache);
+
+/** Returns whether the given point of the primitive at the given index is erased. The point is in the primitive's own space. */
 UE_API bool IsErased(const FGeometrySceneErase& InErase, int32 InPrimitiveIndex, FVector2f InPoint);
 
 /** Places the primitives of the geometry scene through the scene transforms of the scene the geometry was built from. */

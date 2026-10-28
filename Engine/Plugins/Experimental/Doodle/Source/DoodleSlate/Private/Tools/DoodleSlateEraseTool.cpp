@@ -20,16 +20,6 @@
 
 namespace UE::Doodle
 {
-namespace Private
-{
-namespace
-{
-
-/** Light fill of the path shown while dragging the eraser, and of its cursor */
-const FLinearColor ErasePreviewFillColor(1.f, 1.f, 1.f, 0.6f);
-
-} // Anonymous namespace
-} // Private
 
 FSlateEraseTool::FSlateEraseTool(FSlateEraseToolOptions InOptions)
 	: Options(InOptions)
@@ -45,24 +35,7 @@ void FSlateEraseTool::OnStart(const FSlateToolContext& InContext)
 
 	EraserId = FGuid::NewGuid();
 
-	constexpr float BorderPixelWidth = 1.5f;
-	PreviewBorderWidth = InContext.Canvas.GetViewTransform().InverseTransformScalar(BorderPixelWidth);
-
-	FDoodleScene& PreviewScene = InContext.Canvas.GetPreviewScene();
-
-	auto AddPreviewLine = [this, &InContext, &PreviewScene](const FLinearColor& InColor)
-		{
-			return PreviewScene.FreeLines.AddFreeLine({
-				.Stroke = { .Points = TArray<FVector2f>(Stroke.GetPoints()) },
-				.BrushStyle = { .Size = Stroke.GetBrushSize(), .Color = InColor },
-				.Desc = InContext.Canvas.CreatePrimitiveDesc(),
-			});
-		};
-
-	PreviewBorderIndex = AddPreviewLine(FLinearColor(0.25f, 0.25f, 0.25f, 0.8f)); // Dark border, so that the light fill still shows on light backgrounds
-	PreviewFillIndex = AddPreviewLine(Private::ErasePreviewFillColor);
-
-	UpdatePreview(InContext);
+	UpdateEraseMask(InContext, /*InFirstChangedPointIndex*/0);
 }
 
 void FSlateEraseTool::OnUpdate(const FSlateToolContext& InContext)
@@ -81,22 +54,30 @@ void FSlateEraseTool::OnCommit(const FSlateToolContext& InContext)
 	AddContextPoints(InContext);
 	Erase(InContext);
 
-	// Remove the preview free lines
-	ResetPrimitives(InContext.Canvas.GetPreviewScene());
+	// The scenes are erased now, so they no longer need hiding
+	InContext.Canvas.ClearEraseMask();
+	bMaskingPath = false;
 }
 
 void FSlateEraseTool::OnEnd(const FSlateToolContext& InContext)
 {
+	// A drag that ends without a commit erases nothing
+	if (bMaskingPath)
+	{
+		InContext.Canvas.ClearEraseMask();
+		bMaskingPath = false;
+	}
+
 	EraserId.Invalidate();
 	Stroke.Reset();
-	PreviewBorderIndex = INDEX_NONE;
-	PreviewFillIndex = INDEX_NONE;
 }
 
 int32 FSlateEraseTool::OnPaint(const FSlateToolPaintArgs& InArgs) const
 {
+	constexpr FLinearColor CursorColor(1.f, 1.f, 1.f, 0.6f);
+
 	// Only an eraser being dragged shows its pressure width
-	return PaintBrushCursor(InArgs, EraserId.IsValid() ? TipWidth : Options.Size, Private::ErasePreviewFillColor);
+	return PaintBrushCursor(InArgs, EraserId.IsValid() ? TipWidth : Options.Size, CursorColor);
 }
 
 EMouseCursor::Type FSlateEraseTool::OnCursorQuery() const
@@ -111,46 +92,35 @@ void FSlateEraseTool::AddContextPoints(const FSlateToolContext& InContext)
 		return;
 	}
 
-	if (Stroke.AddContextPoints(InContext) != INDEX_NONE)
+	const int32 FirstChangedPointIndex = Stroke.AddContextPoints(InContext);
+	if (FirstChangedPointIndex != INDEX_NONE)
 	{
-		UpdatePreview(InContext);
+		UpdateEraseMask(InContext, FirstChangedPointIndex);
 	}
 }
 
-void FSlateEraseTool::UpdatePreview(const FSlateToolContext& InContext)
+void FSlateEraseTool::UpdateEraseMask(const FSlateToolContext& InContext, int32 InFirstChangedPointIndex)
 {
-	const float BrushSize = Stroke.GetBrushSize();
-
-	// The border is as wide as the eraser, so that its outer edge is the edge of what gets erased. The fill is narrower by the border on each side.
-	const float BorderScale = BrushSize > 0.f ? 2.f * PreviewBorderWidth / BrushSize : 0.f;
-
-	TArray<float> BorderScales;
-	TArray<float> FillScales;
-	BorderScales.Reserve(Stroke.GetPressures().Num());
-	FillScales.Reserve(Stroke.GetPressures().Num());
-
-	for (const float Pressure : Stroke.GetPressures())
+	const TConstArrayView<FVector2f> Points = Stroke.GetPoints();
+	const TConstArrayView<float> Pressures = Stroke.GetPressures();
+	if (Points.IsEmpty())
 	{
-		const float StrokeScale = Stroke.GetStrokeScale(Pressure);
-		BorderScales.Add(StrokeScale);
-		FillScales.Add(FMath::Max(StrokeScale - BorderScale, 0.f));
+		return;
 	}
 
-	TipWidth = BrushSize * (BorderScales.IsEmpty() ? 1.f : BorderScales.Last());
+	const float BrushRadius = Stroke.GetBrushSize() * 0.5f;
 
-	FDoodleScene& PreviewScene = InContext.Canvas.GetPreviewScene();
-
-	if (PreviewScene.FreeLines.GetPrimitiveIds().IsValidIndex(PreviewBorderIndex))
+	TArray<float> Radii;
+	Radii.Reserve(Points.Num() - InFirstChangedPointIndex);
+	for (const float Pressure : Pressures.RightChop(InFirstChangedPointIndex))
 	{
-		PreviewScene.FreeLines.SetPoints(PreviewBorderIndex, Stroke.GetPoints(), BorderScales);
+		Radii.Add(BrushRadius * Stroke.GetStrokeScale(Pressure));
 	}
 
-	if (PreviewScene.FreeLines.GetPrimitiveIds().IsValidIndex(PreviewFillIndex))
-	{
-		PreviewScene.FreeLines.SetPoints(PreviewFillIndex, Stroke.GetPoints(), FillScales);
-	}
+	InContext.Canvas.UpdateEraseMaskPath(InFirstChangedPointIndex, Points.RightChop(InFirstChangedPointIndex), Radii);
+	bMaskingPath = true;
 
-	PreviewScene.MarkDirty();
+	TipWidth = Stroke.GetBrushSize() * Stroke.GetStrokeScale(Pressures.Last());
 }
 
 TArray<TArray<FGuid>> FSlateEraseTool::HitTestSegments(const FSlateToolContext& InContext) const

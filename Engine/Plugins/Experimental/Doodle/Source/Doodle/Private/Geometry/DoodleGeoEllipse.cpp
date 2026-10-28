@@ -32,9 +32,10 @@ int32 GetEllipseSegmentCount(FVector2f InRadius)
 
 uint32 HashGeometry(const FDoodleEllipses& InEllipses, int32 InEllipseIndex)
 {
+	const FVector2f Values[] = { InEllipses.GetCenters()[InEllipseIndex], InEllipses.GetRadii()[InEllipseIndex] };
+
 	uint32 Hash = HashBrushGeometry(InEllipses.GetBrushStyles(), InEllipseIndex);
-	Hash = HashCombineFast(Hash, GetTypeHash(InEllipses.GetCenters()[InEllipseIndex]));
-	Hash = HashCombineFast(Hash, GetTypeHash(InEllipses.GetRadii()[InEllipseIndex]));
+	Hash = HashCombineFast(Hash, HashPoints(Values));
 
 	const bool bHasFillOpacity = InEllipses.GetFillOpacities()[InEllipseIndex] > 0.f;
 	Hash = HashCombineFast(Hash, GetTypeHash(bHasFillOpacity));

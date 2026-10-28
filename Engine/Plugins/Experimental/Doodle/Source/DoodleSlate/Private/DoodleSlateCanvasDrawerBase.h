@@ -14,6 +14,8 @@ class FRHICommandListBase;
 namespace UE::Doodle
 {
 
+class FSlateEraseMask;
+
 /** Scene and draw parameters shared by the canvas drawers, so a caller can hold any drawer through this class rather than be templated on it. */
 class FSlateCanvasDrawerBase : public ICustomSlateElement, public TSharedFromThis<FSlateCanvasDrawerBase>
 {
@@ -45,6 +47,11 @@ public:
 
 	/** Releases the scene as last drawn, if the drawer keeps it. */
 	virtual void ReleaseSceneCache_RenderThread()
+	{
+	}
+
+	/** Sets the erase mask that hides parts of the primitives, or null for none. Ignored by drawers that don't support it. */
+	virtual void SetEraseMask_RenderThread(TSharedPtr<FSlateEraseMask> InEraseMask)
 	{
 	}
 

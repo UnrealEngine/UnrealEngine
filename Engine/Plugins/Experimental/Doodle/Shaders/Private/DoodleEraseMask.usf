@@ -1,0 +1,89 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+
+/** One point of the path the mask hides. It must match FSlateEraseMaskPoint. */
+struct FEraseMaskPoint
+{
+	float2 Position;
+	float Radius;
+};
+
+/** Points of the path. Each instance draws one point. */
+StructuredBuffer<FEraseMaskPoint> Points;
+
+/** Scale of the points on each axis. PointOffset is added after it to get mask pixels. */
+float2 PointScale;
+
+/** Offset of the points, in mask pixels */
+float2 PointOffset;
+
+/** Scale from the radii to mask pixels */
+float RadiusScale;
+
+/** One over the size of the mask, in pixels */
+float2 InvExtent;
+
+/** How far from the edge of the hidden area the mask stores the distance, in pixels, on each side */
+static const float EraseMaskDistanceRange = 2.0f;
+
+/** Turns a distance to the edge of the hidden area into 0 to 1. The distance is negative inside. */
+float EncodeEraseMaskDistance(float InDistance)
+{
+	return saturate(InDistance / (2.0f * EraseMaskDistanceRange) + 0.5f);
+}
+
+/** Corners of the two triangles around a segment. x goes along the segment, and y goes across it. */
+static const float2 SegmentBoxCorners[6] =
+{
+	float2(0.0f, 0.0f), float2(1.0f, 0.0f), float2(0.0f, 1.0f),
+	float2(1.0f, 0.0f), float2(1.0f, 1.0f), float2(0.0f, 1.0f)
+};
+
+void MainVS(in uint InVertexId : SV_VertexID
+	, in uint InInstanceId : SV_InstanceID
+	, nointerpolation out float4 OutSegmentPoints : TEXCOORD0
+	, nointerpolation out float2 OutSegmentRadii : TEXCOORD1
+	, out float4 OutPosition : SV_POSITION)
+{
+	// Each point draws the segment from the point before. The path's first point draws a disk.
+	const FEraseMaskPoint EndPoint = Points[InInstanceId];
+	const FEraseMaskPoint StartPoint = Points[InInstanceId > 0 ? InInstanceId - 1 : 0];
+
+	const float2 Start = StartPoint.Position * PointScale + PointOffset;
+	const float2 End = EndPoint.Position * PointScale + PointOffset;
+	const float2 Radii = float2(StartPoint.Radius, EndPoint.Radius) * RadiusScale;
+
+	const float2 Delta = End - Start;
+	const float Length = length(Delta);
+	const float2 Direction = Length > 0.0f ? Delta / Length : float2(1.0f, 0.0f);
+	const float2 Normal = float2(-Direction.y, Direction.x);
+
+	// Reaches past the segment on every side by the wider radius plus the stored range, so every stored distance is exact
+	const float Reach = max(Radii.x, Radii.y) + EraseMaskDistanceRange;
+
+	const float2 Corner = SegmentBoxCorners[InVertexId];
+	const float2 Position = lerp(Start - Direction * Reach, End + Direction * Reach, Corner.x) + Normal * (Reach * (Corner.y * 2.0f - 1.0f));
+
+	OutPosition = float4(Position * InvExtent * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f), 0.0f, 1.0f);
+	OutSegmentPoints = float4(Start, End);
+	OutSegmentRadii = Radii;
+}
+
+void MainPS(in nointerpolation float4 InSegmentPoints : TEXCOORD0
+	, in nointerpolation float2 InSegmentRadii : TEXCOORD1
+	, in float4 SvPosition : SV_POSITION
+	, out float4 OutColor : SV_Target0)
+{
+	const float2 Start = InSegmentPoints.xy;
+	const float2 Delta = InSegmentPoints.zw - Start;
+	const float LengthSquared = dot(Delta, Delta);
+	const float Alpha = LengthSquared > 0.0f ? saturate(dot(SvPosition.xy - Start, Delta) / LengthSquared) : 0.0f;
+
+	// Uses the radius at the closest point, like committed erasing
+	const float Distance = length(SvPosition.xy - (Start + Delta * Alpha));
+	const float Radius = lerp(InSegmentRadii.x, InSegmentRadii.y, Alpha);
+
+	// The mask's one channel holds the distance to the edge of the hidden area
+	OutColor = float4(EncodeEraseMaskDistance(Distance - Radius), 0.0f, 0.0f, 0.0f);
+}

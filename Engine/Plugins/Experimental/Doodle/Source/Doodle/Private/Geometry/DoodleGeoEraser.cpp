@@ -1,17 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Geometry/DoodleGeoEraser.h"
+#include "Algo/AllOf.h"
 #include "Algo/AnyOf.h"
-#include "Algo/Count.h"
 #include "Containers/Array.h"
 #include "Containers/BitArray.h"
-#include "Geometry/DoodleGeo.h"
+#include "Containers/ContainerAllocationPolicies.h"
 #include "Geometry/DoodleGeoScene.h"
 #include "Math/Box2D.h"
-#include "Math/NumericLimits.h"
 #include "Math/UnrealMathUtility.h"
 #include "Primitives/DoodleEraser.h"
-#include "Templates/TypeHash.h"
 
 namespace UE::Doodle
 {
@@ -20,17 +18,8 @@ namespace Private
 namespace
 {
 
-/** A point of an eraser's path, in the space of its primitive's built geometry */
-struct FErasePoint
-{
-	FVector2f Position = FVector2f::ZeroVector;
-
-	/** Half the width of the eraser at the point */
-	float Radius = 0.f;
-};
-
 /** Appends the points of the paths of the erasers at the given indices near the given bounds, and the index of the start point of each segment. The erasers must all erase one primitive. */
-void AddEraseSegments(TArray<FErasePoint>& OutPoints, TArray<int32>& OutSegments, const FDoodleErasers& InErasers, TConstArrayView<int32> InEraserIndices, const FBox2f& InPrimitiveBounds)
+void AddEraseSegments(TArray<FGeometryErasePoint>& OutPoints, TArray<int32>& OutStarts, const FDoodleErasers& InErasers, TConstArrayView<int32> InEraserIndices, const FBox2f& InPrimitiveBounds)
 {
 	if (!InPrimitiveBounds.bIsValid)
 	{
@@ -50,26 +39,28 @@ void AddEraseSegments(TArray<FErasePoint>& OutPoints, TArray<int32>& OutSegments
 
 		auto MakePoint = [&Points, &StrokeScales, BrushRadius](int32 InPointIndex)
 			{
-				return FErasePoint
+				const float StrokeScale = StrokeScales.IsValidIndex(InPointIndex) ? StrokeScales[InPointIndex] : 1.f;
+				return FGeometryErasePoint
 					{
 						.Position = Points[InPointIndex],
-						.Radius = BrushRadius * (StrokeScales.IsValidIndex(InPointIndex) ? StrokeScales[InPointIndex] : 1.f),
+						.Radius = BrushRadius * StrokeScale,
 					};
 			};
 
 		// Index into Points of the last point added, so that a segment going on from the one before shares its start
 		int32 LastAddedPointIndex = INDEX_NONE;
 
-		auto AddSegmentNearPrimitive = [&OutPoints, &OutSegments, &InPrimitiveBounds, &MakePoint, &LastAddedPointIndex](int32 InStartIndex, int32 InEndIndex)
+		auto AddSegmentNearPrimitive = [&OutPoints, &OutStarts, &InPrimitiveBounds, &MakePoint, &LastAddedPointIndex](int32 InStartIndex, int32 InEndIndex)
 			{
-				const FErasePoint Start = MakePoint(InStartIndex);
-				const FErasePoint End = MakePoint(InEndIndex);
+				const FGeometryErasePoint Start = MakePoint(InStartIndex);
+				const FGeometryErasePoint End = MakePoint(InEndIndex);
 
 				FBox2f SegmentBounds(ForceInit);
 				SegmentBounds += Start.Position;
 				SegmentBounds += End.Position;
+				SegmentBounds = SegmentBounds.ExpandBy(FMath::Max(Start.Radius, End.Radius));
 
-				if (!SegmentBounds.ExpandBy(FMath::Max(Start.Radius, End.Radius)).Intersect(InPrimitiveBounds))
+				if (!SegmentBounds.Intersect(InPrimitiveBounds))
 				{
 					return;
 				}
@@ -78,7 +69,8 @@ void AddEraseSegments(TArray<FErasePoint>& OutPoints, TArray<int32>& OutSegments
 				{
 					OutPoints.Add(Start);
 				}
-				OutSegments.Add(OutPoints.Num() - 1);
+
+				OutStarts.Add(OutPoints.Num() - 1);
 				OutPoints.Add(End);
 				LastAddedPointIndex = InEndIndex;
 			};
@@ -97,8 +89,15 @@ void AddEraseSegments(TArray<FErasePoint>& OutPoints, TArray<int32>& OutSegments
 	}
 }
 
-/** Gets how far the given point is from the area the given segment erases. Negative inside that area. */
-float GetEraseSegmentDistance(const FErasePoint& InStart, const FErasePoint& InEnd, FVector2f InPoint)
+/** Distance from a point to a segment's path, and the segment's radius at the closest point */
+struct FEraseSegmentProjection
+{
+	float Distance = 0.f;
+	float Radius = 0.f;
+};
+
+/** Projects the given point on the path of the segment between the given points */
+FEraseSegmentProjection ProjectOnEraseSegment(const FGeometryErasePoint& InStart, const FGeometryErasePoint& InEnd, FVector2f InPoint)
 {
 	const FVector2f Segment = InEnd.Position - InStart.Position;
 	const float SegmentLengthSquared = Segment.SizeSquared();
@@ -112,28 +111,68 @@ float GetEraseSegmentDistance(const FErasePoint& InStart, const FErasePoint& InE
 	}
 
 	// Uses the radius at the closest point. A stroke's width changes slowly, so this is close enough.
-	return FVector2f::Distance(InPoint, InStart.Position + Segment * ProjectionAlpha) - FMath::Lerp(InStart.Radius, InEnd.Radius, ProjectionAlpha);
+	return FEraseSegmentProjection
+		{
+			.Distance = FVector2f::Distance(InPoint, InStart.Position + Segment * ProjectionAlpha),
+			.Radius = FMath::Lerp(InStart.Radius, InEnd.Radius, ProjectionAlpha),
+		};
+}
+
+/** Returns whether the segment between the given points erases the point. DoodleErase.ush must test samples the same way. */
+bool DoesSegmentErase(const FGeometryErasePoint& InStart, const FGeometryErasePoint& InEnd, FVector2f InPoint)
+{
+	const FEraseSegmentProjection Projection = ProjectOnEraseSegment(InStart, InEnd, InPoint);
+	return Projection.Distance <= Projection.Radius;
+}
+
+/** Returns whether the segment between the given points erases all of the convex polygon */
+bool DoesSegmentEraseWholePolygon(const FGeometryErasePoint& InStart, const FGeometryErasePoint& InEnd, TConstArrayView<FVector2f> InPolygon)
+{
+	// Before the segment's start, between its ends and past its end, the distance to the path less the radius is convex.
+	// So it is highest at a corner of the polygon, or where an edge goes from one of those parts into another.
+	const FVector2f Segment = InEnd.Position - InStart.Position;
+	const float LengthSquared = Segment.SizeSquared();
+	for (int32 Index = 0; Index < InPolygon.Num(); ++Index)
+	{
+		const FVector2f& Start = InPolygon[Index];
+		const FVector2f& End = InPolygon[Index + 1 < InPolygon.Num() ? Index + 1 : 0];
+		if (!DoesSegmentErase(InStart, InEnd, Start))
+		{
+			return false;
+		}
+
+		// How far along the segment the edge's ends are, times its length. The segment starts at zero and ends at its length squared.
+		const float StartAlong = FVector2f::DotProduct(Start - InStart.Position, Segment);
+		const float EndAlong = FVector2f::DotProduct(End - InStart.Position, Segment);
+		for (const float Line : { 0.f, LengthSquared })
+		{
+			const bool bStartBefore = StartAlong < Line;
+			const bool bEndBefore = EndAlong < Line;
+			if (bStartBefore != bEndBefore)
+			{
+				const FVector2f Crossing = FMath::Lerp(Start, End, (StartAlong - Line) / (StartAlong - EndAlong));
+				if (!DoesSegmentErase(InStart, InEnd, Crossing))
+				{
+					return false;
+				}
+			}
+		}
+	}
+	return true;
 }
 
 /** Segments of some erasers of one primitive, near its geometry */
 struct FEraseSegments
 {
-	TArray<FErasePoint> Points;
+	/** Points of the erasers' paths, one path after the other. Two segments that follow each other share a point. */
+	TArray<FGeometryErasePoint> Points;
 
 	/** Index of each segment's start in Points. A segment ends at the next point. */
 	TArray<int32> Starts;
-
-	/** For each eraser, the index in Starts just past its last segment */
-	TArray<int32> EraserEnds;
-
-	/** Smallest radius of the points. The largest float when no point has a radius. */
-	float MinRadius = TNumericLimits<float>::Max();
 };
-
 /** Gathers the segments of the erasers at the given indices near the given bounds. The erasers must all erase one primitive. */
 FEraseSegments GatherEraseSegments(const FDoodleErasers& InErasers, TConstArrayView<int32> InEraserIndices, const FBox2f& InPrimitiveBounds)
 {
-	// An eraser adds no more segments than its points, and at most one point more than its points
 	int32 PointCount = 0;
 	for (const int32 EraserIndex : InEraserIndices)
 	{
@@ -143,358 +182,382 @@ FEraseSegments GatherEraseSegments(const FDoodleErasers& InErasers, TConstArrayV
 	FEraseSegments Segments;
 	Segments.Points.Reserve(PointCount + InEraserIndices.Num());
 	Segments.Starts.Reserve(PointCount);
-	Segments.EraserEnds.Reserve(InEraserIndices.Num());
 
-	for (const int32& EraserIndex : InEraserIndices)
-	{
-		AddEraseSegments(Segments.Points, Segments.Starts, InErasers, MakeArrayView(&EraserIndex, 1), InPrimitiveBounds);
-		Segments.EraserEnds.Add(Segments.Starts.Num());
-	}
-
-	for (const FErasePoint& Point : Segments.Points)
-	{
-		if (Point.Radius > 0.f)
-		{
-			Segments.MinRadius = FMath::Min(Segments.MinRadius, Point.Radius);
-		}
-	}
+	AddEraseSegments(Segments.Points, Segments.Starts, InErasers, InEraserIndices, InPrimitiveBounds);
 	return Segments;
 }
 
-/** Gets the spacing of an erase field from the smallest radius of its erasers and the size of its primitive */
-float GetEraseFieldSpacing(float InMinRadius, const FVector2f& InExtent)
+struct FErasePolygon
 {
-	// Points closer than the smallest radius keep the round ends of the thinnest eraser, down to a lower limit
-	constexpr float MinSpacing = 0.5f;
-	constexpr int32 MaxTilesAlongAxis = 256;
-	return FMath::Max3(InMinRadius * 0.5f, MinSpacing, InExtent.GetMax() / (MaxTilesAlongAxis * FGeometryEraseField::TileSize));
+	/** Corners of the polygon, in order around it */
+	TArray<FVector2f, TInlineAllocator<8>> Vertices;
+};
+/** Returns the part of the convex polygon where the dot product with the given direction is at most the given limit */
+FErasePolygon ClipToHalfPlane(TConstArrayView<FVector2f> InPolygon, FVector2f InDirection, float InLimit)
+{
+	FErasePolygon Clipped;
+	for (int32 Index = 0; Index < InPolygon.Num(); ++Index)
+	{
+		const FVector2f& Start = InPolygon[Index];
+		const FVector2f& End = InPolygon[Index + 1 < InPolygon.Num() ? Index + 1 : 0];
+
+		const float StartSide = FVector2f::DotProduct(Start, InDirection) - InLimit;
+		const float EndSide = FVector2f::DotProduct(End, InDirection) - InLimit;
+		const bool bStartInside = StartSide <= 0.f;
+		const bool bEndInside = EndSide <= 0.f;
+
+		if (bStartInside)
+		{
+			Clipped.Vertices.Add(Start);
+		}
+
+		if (bStartInside != bEndInside)
+		{
+			Clipped.Vertices.Add(FMath::Lerp(Start, End, StartSide / (StartSide - EndSide)));
+		}
+	}
+	return Clipped;
+}
+
+/** Gets double the polygon's area. It is negative when the vertices turn clockwise. */
+float GetDoubleArea(TConstArrayView<FVector2f> InPolygon)
+{
+	float DoubleArea = 0.f;
+	for (int32 Index = 2; Index < InPolygon.Num(); ++Index)
+	{
+		DoubleArea += FVector2f::CrossProduct(InPolygon[Index - 1] - InPolygon[0], InPolygon[Index] - InPolygon[0]);
+	}
+	return DoubleArea;
+}
+
+/** Returns whether the segments starting at the given points erase all of the convex polygon. Gaps narrower than about three times the given size can be missed. */
+bool IsPolygonErasedBySegments(TConstArrayView<FGeometryErasePoint> InPoints, TConstArrayView<int32> InStarts, TConstArrayView<FVector2f> InPolygon, float InMinPartSize)
+{
+	FBox2f Bounds(ForceInit);
+	FVector2f Middle = FVector2f::ZeroVector;
+	for (const FVector2f& Vertex : InPolygon)
+	{
+		Bounds += Vertex;
+		Middle += Vertex / static_cast<float>(InPolygon.Num());
+	}
+	const FVector2f Center = Bounds.GetCenter();
+	const float HalfDiagonal = Bounds.GetExtent().Size();
+
+	TArray<int32, TInlineAllocator<32>> ReachingStarts;
+	for (const int32 Start : InStarts)
+	{
+		const FGeometryErasePoint& StartPoint = InPoints[Start];
+		const FGeometryErasePoint& EndPoint = InPoints[Start + 1];
+		if (ProjectOnEraseSegment(StartPoint, EndPoint, Center).Distance > FMath::Max(StartPoint.Radius, EndPoint.Radius) + HalfDiagonal)
+		{
+			continue;
+		}
+
+		if (DoesSegmentEraseWholePolygon(StartPoint, EndPoint, InPolygon))
+		{
+			return true;
+		}
+
+		ReachingStarts.Add(Start);
+	}
+
+	// A corner or the middle that no segment erases is shown
+	auto IsErased = [&InPoints, &ReachingStarts](const FVector2f& InPoint)
+		{
+			return Algo::AnyOf(ReachingStarts,
+				[&InPoints, &InPoint](int32 InStart)
+				{
+					return DoesSegmentErase(InPoints[InStart], InPoints[InStart + 1], InPoint);
+				});
+		};
+
+	if (!IsErased(Middle) || !Algo::AllOf(InPolygon, IsErased))
+	{
+		return false;
+	}
+
+	// No one segment erases all of the polygon, so its parts are tested. A part this small is taken as erased.
+	if (Bounds.GetSize().GetMax() <= InMinPartSize)
+	{
+		return true;
+	}
+
+	for (int32 Quarter = 0; Quarter < 4; ++Quarter)
+	{
+		// The low or the high half along each axis
+		const float SideX = (Quarter & 1) ? -1.f : 1.f;
+		const float SideY = (Quarter & 2) ? -1.f : 1.f;
+		const FErasePolygon Part = ClipToHalfPlane(ClipToHalfPlane(InPolygon, FVector2f(SideX, 0.f), SideX * Center.X).Vertices, FVector2f(0.f, SideY), SideY * Center.Y);
+
+		// A part too small to hold a gap is skipped
+		if (FMath::Abs(GetDoubleArea(Part.Vertices)) > FMath::Square(InMinPartSize) && !IsPolygonErasedBySegments(InPoints, ReachingStarts, Part.Vertices, InMinPartSize))
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 } // Anonymous namespace
 } // Private
 
-uint32 HashErasers(const FDoodleErasers& InErasers, TConstArrayView<int32> InEraserIndices)
+TSharedPtr<const FGeometryPrimitiveErase> BuildPrimitiveErase(const FBox2f& InBounds, const FDoodleErasers& InErasers, TConstArrayView<int32> InEraserIndices, const TSharedPtr<const FGeometryPrimitiveErase>& InEarlier, int32 InFirstNewEraser)
 {
-	uint32 Hash = 0;
-	for (const int32 EraserIndex : InEraserIndices)
+	if (!InBounds.bIsValid)
 	{
-		Hash = HashCombineFast(Hash, HashPoints(InErasers.GetPoints(EraserIndex)));
-		Hash = HashCombineFast(Hash, GetTypeHash(InErasers.GetBrushSizes()[EraserIndex]));
+		return nullptr;
+	}
 
-		for (const float StrokeScale : InErasers.GetStrokeScales(EraserIndex))
+	// Cells are about TargetCellSize wide, so a pixel tests few segments. There are at most MaxCellsAlongAxis along each side.
+	constexpr float TargetCellSize = 4.f;
+	constexpr int32 MaxCellsAlongAxis = 256;
+	const FVector2f Extent = InBounds.GetSize();
+
+	const TSharedRef<FGeometryPrimitiveErase> Erase = MakeShared<FGeometryPrimitiveErase>();
+	Erase->Origin = InBounds.Min;
+	Erase->CellSize = FMath::Max(TargetCellSize, Extent.GetMax() / MaxCellsAlongAxis);
+	Erase->Width = FMath::Max(FMath::CeilToInt(Extent.X / Erase->CellSize), 1);
+	Erase->Height = FMath::Max(FMath::CeilToInt(Extent.Y / Erase->CellSize), 1);
+
+	const int32 CellCount = Erase->Width * Erase->Height;
+	const float HalfDiagonal = UE_HALF_SQRT_2 * Erase->CellSize;
+
+	// Earlier data over other cells can't be added to, so every eraser is read again
+	const FGeometryPrimitiveErase* Earlier = InEarlier.Get();
+	int32 FirstNewEraser = FMath::Clamp(InFirstNewEraser, 0, InEraserIndices.Num());
+	if (Earlier && (Earlier->Origin != Erase->Origin || Earlier->CellSize != Erase->CellSize || Earlier->Width != Erase->Width || Earlier->Height != Erase->Height))
+	{
+		Earlier = nullptr;
+		FirstNewEraser = 0;
+	}
+
+	const Private::FEraseSegments Gathered = Private::GatherEraseSegments(InErasers, InEraserIndices.RightChop(FirstNewEraser), InBounds);
+	if (Gathered.Starts.IsEmpty())
+	{
+		return Earlier ? InEarlier : nullptr;
+	}
+
+	// The earlier cells keep their lists, and the new segments go after them
+	TArray<int32> CellCounts;
+	CellCounts.SetNumZeroed(CellCount);
+	TBitArray<> IsCellErased(false, CellCount);
+	if (Earlier)
+	{
+		for (int32 Cell = 0; Cell < CellCount; ++Cell)
 		{
-			Hash = HashCombineFast(Hash, GetTypeHash(StrokeScale));
+			if (Earlier->IsCellErased(Cell))
+			{
+				IsCellErased[Cell] = true;
+			}
+			else
+			{
+				CellCounts[Cell] = Earlier->GetCellEntries(Cell).Num();
+			}
 		}
 	}
 
-	// 0 is kept for a primitive with no erased portions
-	return Hash == 0 && !InEraserIndices.IsEmpty() ? 1 : Hash;
+	// The cells each new segment reaches, so they are only found once
+	TArray<int32> ReachedCells;
+	TArray<int32> ReachedCellEnds;
+	ReachedCellEnds.Reserve(Gathered.Starts.Num());
+	bool bChangesCells = false;
+	for (const int32 Start : Gathered.Starts)
+	{
+		const FGeometryErasePoint& StartPoint = Gathered.Points[Start];
+		const FGeometryErasePoint& EndPoint = Gathered.Points[Start + 1];
+
+		const float MaxRadius = FMath::Max(StartPoint.Radius, EndPoint.Radius);
+		const float MinRadius = FMath::Min(StartPoint.Radius, EndPoint.Radius);
+
+		const FVector2f ReachMin = (FVector2f::Min(StartPoint.Position, EndPoint.Position) - MaxRadius - Erase->Origin) / Erase->CellSize;
+		const FVector2f ReachMax = (FVector2f::Max(StartPoint.Position, EndPoint.Position) + MaxRadius - Erase->Origin) / Erase->CellSize;
+
+		const int32 MinX = FMath::Max(FMath::FloorToInt(ReachMin.X), 0);
+		const int32 MinY = FMath::Max(FMath::FloorToInt(ReachMin.Y), 0);
+
+		const int32 MaxX = FMath::Min(FMath::FloorToInt(ReachMax.X), Erase->Width - 1);
+		const int32 MaxY = FMath::Min(FMath::FloorToInt(ReachMax.Y), Erase->Height - 1);
+
+		for (int32 Y = MinY; Y <= MaxY; ++Y)
+		{
+			for (int32 X = MinX; X <= MaxX; ++X)
+			{
+				// Every point of a cell is within half its diagonal of its center.
+				// The segment can be wider near some points than near the center, so the wider end's radius is used.
+				const FVector2f Center = Erase->Origin + (FVector2f(static_cast<float>(X), static_cast<float>(Y)) + 0.5f) * Erase->CellSize;
+				const float Distance = Private::ProjectOnEraseSegment(StartPoint, EndPoint, Center).Distance;
+				if (Distance > MaxRadius + HalfDiagonal)
+				{
+					continue;
+				}
+
+				// Reaching a cell that is already erased changes nothing
+				const int32 Cell = Y * Erase->Width + X;
+				bChangesCells |= !IsCellErased[Cell];
+				ReachedCells.Add(Cell);
+				++CellCounts[Cell];
+
+				// A cell within the narrower radius is erased all over
+				if (Distance + HalfDiagonal <= MinRadius)
+				{
+					IsCellErased[Cell] = true;
+				}
+			}
+		}
+		ReachedCellEnds.Add(ReachedCells.Num());
+	}
+
+	if (!bChangesCells)
+	{
+		return Earlier ? InEarlier : nullptr;
+	}
+
+	// The new points go after the earlier ones
+	TArray<FGeometryErasePoint>& Points = Erase->Points;
+	const int32 FirstNewPoint = Earlier ? Earlier->Points.Num() : 0;
+	Points.Reserve(FirstNewPoint + Gathered.Points.Num());
+	if (Earlier)
+	{
+		Points.Append(Earlier->Points);
+	}
+	Points.Append(Gathered.Points);
+
+	// An erased cell needs no list
+	Erase->CellStarts.SetNum(CellCount + 1);
+	TArray<int32> NextEntries;
+	NextEntries.SetNum(CellCount);
+	int32 EntryCount = 0;
+	for (int32 Cell = 0; Cell < CellCount; ++Cell)
+	{
+		const bool bErased = IsCellErased[Cell];
+		Erase->CellStarts[Cell] = static_cast<uint32>(EntryCount) | (bErased ? FGeometryPrimitiveErase::ErasedCell : 0u);
+		NextEntries[Cell] = EntryCount;
+		EntryCount += bErased ? 0 : CellCounts[Cell];
+	}
+	Erase->CellStarts[CellCount] = static_cast<uint32>(EntryCount);
+
+	Erase->Entries.SetNum(EntryCount);
+	if (Earlier)
+	{
+		for (int32 Cell = 0; Cell < CellCount; ++Cell)
+		{
+			if (!IsCellErased[Cell])
+			{
+				for (const int32 Entry : Earlier->GetCellEntries(Cell))
+				{
+					Erase->Entries[NextEntries[Cell]++] = Entry;
+				}
+			}
+		}
+	}
+
+	int32 FirstReachedCell = 0;
+	for (int32 SegmentIndex = 0; SegmentIndex < Gathered.Starts.Num(); ++SegmentIndex)
+	{
+		const int32 Start = FirstNewPoint + Gathered.Starts[SegmentIndex];
+		for (const int32 Cell : TConstArrayView<int32>(ReachedCells).Slice(FirstReachedCell, ReachedCellEnds[SegmentIndex] - FirstReachedCell))
+		{
+			if (!IsCellErased[Cell])
+			{
+				Erase->Entries[NextEntries[Cell]++] = Start;
+			}
+		}
+		FirstReachedCell = ReachedCellEnds[SegmentIndex];
+	}
+
+	// A cell that its segments cover together is erased too, and needs no list. Only the cells the new segments reach can have changed.
+	TBitArray<> IsCellChecked(false, CellCount);
+	bool bErasedTogether = false;
+	for (const int32 Cell : ReachedCells)
+	{
+		if (!IsCellChecked[Cell] && !IsCellErased[Cell])
+		{
+			IsCellChecked[Cell] = true;
+			const FVector2f CellMin = Erase->Origin + FVector2f(static_cast<float>(Cell % Erase->Width), static_cast<float>(Cell / Erase->Width)) * Erase->CellSize;
+			const FVector2f Corners[4] = { CellMin, CellMin + FVector2f(Erase->CellSize, 0.f), CellMin + FVector2f(Erase->CellSize), CellMin + FVector2f(0.f, Erase->CellSize) };
+			if (IsPolygonErased(*Erase, Cell, Corners))
+			{
+				IsCellErased[Cell] = true;
+				bErasedTogether = true;
+			}
+		}
+	}
+
+	// Moves the remaining lists down over the dropped ones
+	if (bErasedTogether)
+	{
+		int32 FirstEntry = 0;
+		int32 NextEntry = 0;
+		for (int32 Cell = 0; Cell < CellCount; ++Cell)
+		{
+			const int32 EndEntry = static_cast<int32>(Erase->CellStarts[Cell + 1] & ~FGeometryPrimitiveErase::ErasedCell);
+			Erase->CellStarts[Cell] = static_cast<uint32>(NextEntry) | (IsCellErased[Cell] ? FGeometryPrimitiveErase::ErasedCell : 0u);
+			for (int32 Entry = FirstEntry; Entry < EndEntry && !IsCellErased[Cell]; ++Entry)
+			{
+				Erase->Entries[NextEntry++] = Erase->Entries[Entry];
+			}
+			FirstEntry = EndEntry;
+		}
+		Erase->CellStarts[CellCount] = static_cast<uint32>(NextEntry);
+		Erase->Entries.SetNum(NextEntry);
+	}
+
+	// Points that no cell lists a segment of are dropped. The ends of a listed segment stay next to each other.
+	TBitArray<> IsPointListed(false, Points.Num());
+	for (const int32 Start : Erase->Entries)
+	{
+		IsPointListed[Start] = true;
+		IsPointListed[Start + 1] = true;
+	}
+
+	TArray<int32> ListedPointIndices;
+	ListedPointIndices.SetNum(Points.Num());
+	int32 ListedPointCount = 0;
+	for (int32 PointIndex = 0; PointIndex < Points.Num(); ++PointIndex)
+	{
+		ListedPointIndices[PointIndex] = ListedPointCount;
+		if (IsPointListed[PointIndex])
+		{
+			Points[ListedPointCount++] = Points[PointIndex];
+		}
+	}
+	Points.SetNum(ListedPointCount);
+
+	for (int32& Entry : Erase->Entries)
+	{
+		Entry = ListedPointIndices[Entry];
+	}
+	return Erase;
 }
 
-void BuildPrimitiveErase(FGeometryPrimitiveCache& InOutEntry, const FDoodleErasers& InErasers, TConstArrayView<int32> InEraserIndices, uint32 InEraseHash)
+bool IsPointErased(const FGeometryPrimitiveErase& InErase, FVector2f InPoint)
 {
-	FBox2f Bounds(ForceInit);
-	for (const FVector2f& Vertex : InOutEntry.Vertices)
+	const int32 CellIndex = InErase.GetCellIndex(InPoint);
+	if (InErase.IsCellErased(CellIndex))
 	{
-		Bounds += Vertex;
+		return true;
 	}
 
-	const FVector2f Extent = Bounds.GetSize();
-	FGeometryEraseField& Field = InOutEntry.EraseField;
-	TArray<int32>& TileSlots = InOutEntry.EraseTileSlots;
-	TArray<int8>& TileValues = InOutEntry.EraseTileValues;
-
-	// Erasers are only added or removed at the end of the list. So if the field was built from the first of the given erasers, only the rest need adding.
-	const int32 BuiltCount = InOutEntry.EraseEraserCount;
-	bool bAddsToField = BuiltCount <= InEraserIndices.Num() && HashErasers(InErasers, InEraserIndices.Left(BuiltCount)) == InOutEntry.EraseHash;
-
-	Private::FEraseSegments Segments = Private::GatherEraseSegments(InErasers, InEraserIndices.RightChop(bAddsToField ? BuiltCount : 0), Bounds);
-	float MinRadius = bAddsToField && BuiltCount > 0 ? FMath::Min(InOutEntry.EraseMinRadius, Segments.MinRadius) : Segments.MinRadius;
-
-	// A thinner eraser than before needs closer points, so all erasers are added again
-	if (bAddsToField && Field.Width > 0 && Private::GetEraseFieldSpacing(MinRadius, Extent) != Field.Spacing)
+	for (const int32 Start : InErase.GetCellEntries(CellIndex))
 	{
-		bAddsToField = false;
-		Segments = Private::GatherEraseSegments(InErasers, InEraserIndices, Bounds);
-		MinRadius = Segments.MinRadius;
-	}
-
-	// Only a field that erases something is kept
-	const bool bErasedBefore = bAddsToField && Field.Width > 0;
-
-	if (!bAddsToField)
-	{
-		Field = FGeometryEraseField();
-		TileSlots.Reset();
-		TileValues.Reset();
-	}
-
-	InOutEntry.EraseEraserCount = InEraserIndices.Num();
-	InOutEntry.EraseHash = InEraseHash;
-	InOutEntry.EraseMinRadius = MinRadius;
-
-	if (Segments.Starts.IsEmpty() || MinRadius == TNumericLimits<float>::Max())
-	{
-		return;
-	}
-
-	constexpr int32 TileSize = FGeometryEraseField::TileSize;
-	constexpr int32 RowLength = TileSize + 1;
-	constexpr int32 TileValueCount = FGeometryEraseField::TileValueCount;
-	constexpr int32 MaxValue = FGeometryEraseField::MaxValue;
-
-	if (Field.Width <= 0)
-	{
-		Field.Origin = Bounds.Min;
-		Field.Spacing = Private::GetEraseFieldSpacing(MinRadius, Extent);
-		Field.Width = FMath::Max(FMath::CeilToInt(Extent.X / (Field.Spacing * TileSize)), 1);
-		Field.Height = FMath::Max(FMath::CeilToInt(Extent.Y / (Field.Spacing * TileSize)), 1);
-		TileSlots.Init(FGeometryEraseField::ShownTile, Field.Width * Field.Height);
-		TileValues.Reset();
-	}
-
-	// An eraser thinner than the grid could slip between its points and erase nothing. A radius of 3/4 of the spacing always reaches one.
-	const float MinGridRadius = 0.75f * Field.Spacing;
-	for (Private::FErasePoint& Point : Segments.Points)
-	{
-		Point.Radius = FMath::Max(Point.Radius, MinGridRadius);
-	}
-
-	const float ClampDistance = FGeometryEraseField::ClampSpacings * Field.Spacing;
-	const float ValueScale = MaxValue / ClampDistance;
-	const float TileLength = TileSize * Field.Spacing;
-
-	// The last tiles reach past the geometry. LastX and LastY are the last points over it.
-	const int32 LastX = FMath::Min(FMath::CeilToInt(Extent.X / Field.Spacing), Field.Width * TileSize);
-	const int32 LastY = FMath::Min(FMath::CeilToInt(Extent.Y / Field.Spacing), Field.Height * TileSize);
-
-	// Tiles changed by all the erasers added, and by the one being added now
-	TArray<int32> TouchedTiles;
-	TBitArray<> IsTouched(false, TileSlots.Num());
-	TArray<int32> EraserTiles;
-	TArray<int32> TileEraserStamps;
-	TileEraserStamps.Init(INDEX_NONE, TileSlots.Num());
-
-	// Lowers the points near the given segment, in each tile. The stamp tells which of the added erasers the segment is from.
-	auto AddSegment = [&Field, &TileSlots, &TileValues, &TouchedTiles, &IsTouched, &EraserTiles, &TileEraserStamps, ClampDistance, ValueScale, TileLength, LastX, LastY]
-		(const Private::FErasePoint& InStart, const Private::FErasePoint& InEnd, int32 InEraserStamp)
+		if (Private::DoesSegmentErase(InErase.Points[Start], InErase.Points[Start + 1], InPoint))
 		{
-			// Points farther from the segment's area than the clamp distance keep the largest value
-			const float Reach = FMath::Max(InStart.Radius, InEnd.Radius) + ClampDistance;
-			const FVector2f ReachMin = (FVector2f::Min(InStart.Position, InEnd.Position) - Reach - Field.Origin) / Field.Spacing;
-			const FVector2f ReachMax = (FVector2f::Max(InStart.Position, InEnd.Position) + Reach - Field.Origin) / Field.Spacing;
-
-			const int32 MinX = FMath::Max(FMath::CeilToInt(ReachMin.X), 0);
-			const int32 MinY = FMath::Max(FMath::CeilToInt(ReachMin.Y), 0);
-			const int32 MaxX = FMath::Min(FMath::FloorToInt(ReachMax.X), LastX);
-			const int32 MaxY = FMath::Min(FMath::FloorToInt(ReachMax.Y), LastY);
-			if (MinX > MaxX || MinY > MaxY)
-			{
-				return;
-			}
-
-			// A tile's last point is also the next tile's first point
-			const int32 MinTileX = FMath::Max(FMath::DivideAndRoundUp(MinX, TileSize) - 1, 0);
-			const int32 MinTileY = FMath::Max(FMath::DivideAndRoundUp(MinY, TileSize) - 1, 0);
-			const int32 MaxTileX = FMath::Min(MaxX / TileSize, Field.Width - 1);
-			const int32 MaxTileY = FMath::Min(MaxY / TileSize, Field.Height - 1);
-
-			// Every point this far inside the segment's narrowest part gets the lowest value
-			const float DeepRadius = FMath::Min(InStart.Radius, InEnd.Radius) - ClampDistance;
-			const Private::FErasePoint DeepStart{ .Position = InStart.Position, .Radius = DeepRadius };
-			const Private::FErasePoint DeepEnd{ .Position = InEnd.Position, .Radius = DeepRadius };
-
-			for (int32 TileY = MinTileY; TileY <= MaxTileY; ++TileY)
-			{
-				for (int32 TileX = MinTileX; TileX <= MaxTileX; ++TileX)
-				{
-					const int32 TileIndex = TileY * Field.Width + TileX;
-					int32& Slot = TileSlots[TileIndex];
-					if (Slot == FGeometryEraseField::ErasedTile)
-					{
-						continue;
-					}
-
-					// That area has no dents, so when a tile's 4 corners are inside it, the whole tile is
-					const FVector2f TileOrigin = Field.Origin + FVector2f(static_cast<float>(TileX), static_cast<float>(TileY)) * TileLength;
-					if (DeepRadius > 0.f
-						&& Private::GetEraseSegmentDistance(DeepStart, DeepEnd, TileOrigin) <= 0.f
-						&& Private::GetEraseSegmentDistance(DeepStart, DeepEnd, TileOrigin + FVector2f(TileLength, 0.f)) <= 0.f
-						&& Private::GetEraseSegmentDistance(DeepStart, DeepEnd, TileOrigin + FVector2f(0.f, TileLength)) <= 0.f
-						&& Private::GetEraseSegmentDistance(DeepStart, DeepEnd, TileOrigin + FVector2f(TileLength)) <= 0.f)
-					{
-						Slot = FGeometryEraseField::ErasedTile;
-						continue;
-					}
-
-					if (Slot == FGeometryEraseField::ShownTile)
-					{
-						Slot = TileValues.Num() / TileValueCount;
-						TileValues.SetNum(TileValues.Num() + TileValueCount);
-						for (int32 ValueIndex = Slot * TileValueCount; ValueIndex < TileValues.Num(); ++ValueIndex)
-						{
-							TileValues[ValueIndex] = static_cast<int8>(MaxValue);
-						}
-					}
-
-					if (TileEraserStamps[TileIndex] != InEraserStamp)
-					{
-						TileEraserStamps[TileIndex] = InEraserStamp;
-						EraserTiles.Add(TileIndex);
-					}
-					if (!IsTouched[TileIndex])
-					{
-						IsTouched[TileIndex] = true;
-						TouchedTiles.Add(TileIndex);
-					}
-
-					const TArrayView<int8> Values = TArrayView<int8>(TileValues).Slice(Slot * TileValueCount, TileValueCount);
-					const int32 FirstX = FMath::Max(MinX - TileX * TileSize, 0);
-					const int32 FirstY = FMath::Max(MinY - TileY * TileSize, 0);
-					const int32 EndX = FMath::Min(MaxX - TileX * TileSize, TileSize);
-					const int32 EndY = FMath::Min(MaxY - TileY * TileSize, TileSize);
-
-					for (int32 Y = FirstY; Y <= EndY; ++Y)
-					{
-						for (int32 X = FirstX; X <= EndX; ++X)
-						{
-							const FVector2f LatticePoint = TileOrigin + FVector2f(static_cast<float>(X), static_cast<float>(Y)) * Field.Spacing;
-							const int32 Value = FMath::Clamp(FMath::RoundToInt(Private::GetEraseSegmentDistance(InStart, InEnd, LatticePoint) * ValueScale), -MaxValue, MaxValue);
-							int8& StoredValue = Values[Y * RowLength + X];
-							StoredValue = FMath::Min(StoredValue, static_cast<int8>(Value));
-						}
-					}
-				}
-			}
-		};
-
-	// Finds whether the tile's points over the geometry are all erased, whether some are, and whether all still have the largest value
-	auto ClassifyTile = [&Field, &TileValues, LastX, LastY](int32 InTileIndex, int32 InSlot, bool& bOutAllErased, bool& bOutAnyErased, bool& bOutUntouched)
-		{
-			const int32 LocalLastX = FMath::Min(LastX - InTileIndex % Field.Width * TileSize, TileSize);
-			const int32 LocalLastY = FMath::Min(LastY - InTileIndex / Field.Width * TileSize, TileSize);
-			const TConstArrayView<int8> Values = TConstArrayView<int8>(TileValues).Slice(InSlot * TileValueCount, TileValueCount);
-
-			bOutAllErased = true;
-			bOutAnyErased = false;
-			bOutUntouched = true;
-			for (int32 Y = 0; Y <= LocalLastY; ++Y)
-			{
-				for (int32 X = 0; X <= LocalLastX; ++X)
-				{
-					const int8 Value = Values[Y * RowLength + X];
-					bOutAllErased &= Value < 0;
-					bOutAnyErased |= Value < 0;
-					bOutUntouched &= Value == MaxValue;
-				}
-			}
-		};
-
-	int32 SegmentIndex = 0;
-	for (int32 EraserStamp = 0; EraserStamp < Segments.EraserEnds.Num(); ++EraserStamp)
-	{
-		EraserTiles.Reset();
-		for (; SegmentIndex < Segments.EraserEnds[EraserStamp]; ++SegmentIndex)
-		{
-			const int32 StartPoint = Segments.Starts[SegmentIndex];
-			AddSegment(Segments.Points[StartPoint], Segments.Points[StartPoint + 1], EraserStamp);
-		}
-
-		// Later erasers skip a tile this eraser fully erased. This keeps erasing over erased areas cheap.
-		for (const int32 TileIndex : EraserTiles)
-		{
-			int32& Slot = TileSlots[TileIndex];
-			if (Slot < 0)
-			{
-				continue;
-			}
-
-			bool bAllErased = false;
-			bool bAnyErased = false;
-			bool bUntouched = false;
-			ClassifyTile(TileIndex, Slot, bAllErased, bAnyErased, bUntouched);
-			if (bAllErased)
-			{
-				Slot = FGeometryEraseField::ErasedTile;
-			}
+			return true;
 		}
 	}
+	return false;
+}
 
-	bool bErasesAnything = bErasedBefore || Algo::AnyOf(TileSlots,
-		[](int32 InSlot)
-		{
-			return InSlot == FGeometryEraseField::ErasedTile;
-		});
-
-	// A tile no eraser came near needs no values. A tile near an eraser but not erased keeps them, as adding an eraser later needs them to match a full rebuild.
-	for (const int32 TileIndex : TouchedTiles)
+bool IsPolygonErased(const FGeometryPrimitiveErase& InErase, int32 InCellIndex, TConstArrayView<FVector2f> InPolygon)
+{
+	if (InErase.IsCellErased(InCellIndex))
 	{
-		int32& Slot = TileSlots[TileIndex];
-		if (Slot < 0)
-		{
-			continue;
-		}
-
-		bool bAllErased = false;
-		bool bAnyErased = false;
-		bool bUntouched = false;
-
-		ClassifyTile(TileIndex, Slot, bAllErased, bAnyErased, bUntouched);
-		bErasesAnything |= bAnyErased;
-
-		if (bAllErased || bUntouched)
-		{
-			Slot = bAllErased ? FGeometryEraseField::ErasedTile : FGeometryEraseField::ShownTile;
-			continue;
-		}
-
-		// Points past the geometry copy the values at its edge. A sample on the edge can land just past it, for example through the rasterizer's snapping.
-		const int32 LocalLastX = FMath::Min(LastX - TileIndex % Field.Width * TileSize, TileSize);
-		const int32 LocalLastY = FMath::Min(LastY - TileIndex / Field.Width * TileSize, TileSize);
-		if (LocalLastX < TileSize || LocalLastY < TileSize)
-		{
-			const TArrayView<int8> Values = TArrayView<int8>(TileValues).Slice(Slot * TileValueCount, TileValueCount);
-			for (int32 Y = 0; Y <= TileSize; ++Y)
-			{
-				for (int32 X = 0; X <= TileSize; ++X)
-				{
-					Values[Y * RowLength + X] = Values[FMath::Min(Y, LocalLastY) * RowLength + FMath::Min(X, LocalLastX)];
-				}
-			}
-		}
+		return true;
 	}
 
-	// A field that erases nothing is dropped, so hit tests and drawing skip the primitive.
-	// Adding an eraser later would need its values near the erasers, so the next build adds all erasers again.
-	if (!bErasesAnything)
-	{
-		Field = FGeometryEraseField();
-		TileSlots.Reset();
-		TileValues.Reset();
-		InOutEntry.EraseEraserCount = 0;
-		return;
-	}
-
-	// Packs the values of the tiles that still have them, in tile order
-	TArray<int8> KeptTileValues;
-	KeptTileValues.Reserve(Algo::CountIf(TileSlots,
-		[](int32 InSlot)
-		{
-			return InSlot >= 0;
-		})
-		* TileValueCount);
-
-	for (int32& Slot : TileSlots)
-	{
-		if (Slot >= 0)
-		{
-			const int32 PreviousSlot = Slot;
-			Slot = KeptTileValues.Num() / TileValueCount;
-			KeptTileValues.Append(TConstArrayView<int8>(TileValues).Slice(PreviousSlot * TileValueCount, TileValueCount));
-		}
-	}
-
-	TileValues = MoveTemp(KeptTileValues);
+	// Gaps narrower than about three times this can be missed. It is a tiny part of a cell.
+	const float MinPartSize = InErase.CellSize * 0.0005f;
+	return Private::IsPolygonErasedBySegments(InErase.Points, InErase.GetCellEntries(InCellIndex), InPolygon, MinPartSize);
 }
 
 } // UE::Doodle

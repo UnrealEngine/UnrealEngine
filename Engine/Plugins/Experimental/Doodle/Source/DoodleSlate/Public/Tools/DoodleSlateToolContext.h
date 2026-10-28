@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/ContainersFwd.h"
 #include "DoodleView.h"
 #include "GenericPlatform/GenericApplication.h"
@@ -66,6 +67,15 @@ public:
 
 	/** Notifies that the selection stopped being moved */
 	virtual void EndMoveSelection() = 0;
+
+	/**
+	 * Replaces the points of the path the erase mask hides in the active scenes, starting from the given index. The mask hides one path until it is cleared.
+	 * The points are in the scene's view box space, with one radius per point.
+	 */
+	virtual void UpdateEraseMaskPath(int32 InFirstChangedPoint, TConstArrayView<FVector2f> InPoints, TConstArrayView<float> InRadii) = 0;
+
+	/** Shows again everything the erase mask hides */
+	virtual void ClearEraseMask() = 0;
 };
 
 /** What a tool acts on for a single step of an interaction */

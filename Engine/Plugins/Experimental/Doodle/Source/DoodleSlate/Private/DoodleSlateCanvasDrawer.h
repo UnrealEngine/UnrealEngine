@@ -20,6 +20,7 @@ public:
 	//~ Begin FSlateCanvasDrawerBase
 	virtual void SetSelectedPrimitives_RenderThread(TArray<int32> InSelectedPrimitives) override;
 	virtual void ReleaseSceneCache_RenderThread() override;
+	virtual void SetEraseMask_RenderThread(TSharedPtr<FSlateEraseMask> InEraseMask) override;
 	//~ End FSlateCanvasDrawerBase
 
 	//~ Begin ICustomSlateElement
@@ -40,8 +41,8 @@ private:
 	/** Gets the cache texture the scene draws into, the size of the output. Sets bOutDrawScene to whether the cache was cleared and the scene has to draw into it again. */
 	FRDGTexture* GetSceneCache_RenderThread(FRDGBuilder& InGraphBuilder, const FDrawPassInputs& InInputs, uint16 InSampleCount, bool& bOutDrawScene);
 
-	/** Adds the render passes to draw an outline on the selected primitives */
-	void AddSelectionOutlinePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InOutputTexture, uint16 InMSAASampleCount, float InDisplayGamma);
+	/** Adds the passes that outline the selected primitives. Leaves out what the erase mask hides, if one is given. */
+	void AddSelectionOutlinePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InOutputTexture, FRDGTexture* InEraseMask, uint16 InMSAASampleCount, float InDisplayGamma);
 
 	/** Render thread copy of the selected geometry primitive indices */
 	TArray<int32> SelectedPrimitives;
@@ -51,6 +52,9 @@ private:
 
 	/** What the scene in SceneCache was drawn with */
 	FSceneCacheKey SceneCacheKey;
+
+	/** Hides parts of the scene where it is composited, or null */
+	TSharedPtr<FSlateEraseMask> EraseMask;
 };
 
 } // UE::Doodle

@@ -29,6 +29,8 @@ namespace UE::Doodle
 
 struct FGeometryScene;
 struct FGeometrySceneErase;
+struct FSlateEraseMaskPlacement;
+struct FSlateEraseMaskPoint;
 struct FSlateSceneDrawParams;
 
 /** GPU copy of a geometry scene, uploaded once and drawn from until the scene is replaced. */
@@ -60,15 +62,16 @@ struct FGeometryEraseBuffers
 {
 	bool IsValid() const
 	{
-		return PrimitiveFields.IsValid() && PrimitiveTileStarts.IsValid() && TileSlots.IsValid() && TileValues.IsValid();
+		return Grids.IsValid() && GridCells.IsValid() && CellStarts.IsValid() && Entries.IsValid() && Points.IsValid();
 	}
 
-	FShaderResourceViewRHIRef PrimitiveFields;
-	FShaderResourceViewRHIRef PrimitiveTileStarts;
-	FShaderResourceViewRHIRef TileSlots;
-	FShaderResourceViewRHIRef TileValues;
+	FShaderResourceViewRHIRef Grids;
+	FShaderResourceViewRHIRef GridCells;
+	FShaderResourceViewRHIRef CellStarts;
+	FShaderResourceViewRHIRef Entries;
+	FShaderResourceViewRHIRef Points;
 
-	/** Number of primitives the fields cover */
+	/** Number of primitives the grids cover */
 	uint32 PrimitiveCount = 0;
 };
 
@@ -93,6 +96,9 @@ struct FGeometryDraw
 
 	/** Erase data of the scene, or invalid to draw every primitive whole */
 	FGeometryEraseBuffers EraseBuffers;
+
+	/** Erase mask the size of the target that hides parts of the primitives, or null for none */
+	FRDGTexture* EraseMask = nullptr;
 
 	/** Triangle ranges to draw. Has to outlive the render pass, so is expected to be allocated by the graph. */
 	TConstArrayView<FGeometryIndexRange> Ranges;
@@ -148,14 +154,17 @@ void AddBatchedElementsPass_RenderThread(FRDGBuilder& InGraphBuilder
 	, const FSlateSceneDrawParams& InDrawParams
 	, float InDisplayGamma);
 
-/** Resolves the multisampled scene color in a pixel shader and composites it over the given output texture, faded by the opacity, in a single pass. */
-void AddMSAACompositePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColorMSAA, FRDGTexture* InOutputTexture, const FSlateSceneDrawParams& InDrawParams, float InOpacity);
+/** Resolves the multisampled scene color in a pixel shader and composites it over the given output texture, faded by the opacity, in a single pass. The erase mask, if given, hides parts of the scene. */
+void AddMSAACompositePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColorMSAA, FRDGTexture* InOutputTexture, const FSlateSceneDrawParams& InDrawParams, float InOpacity, FRDGTexture* InEraseMask = nullptr);
 
-/** Composites the scene color over the given output texture, faded by the opacity. */
-void AddCompositePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColor, FRDGTexture* InOutputTexture, const FSlateSceneDrawParams& InDrawParams, float InOpacity);
+/** Composites the scene color over the given output texture, faded by the opacity. The erase mask, if given, hides parts of the scene. */
+void AddCompositePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColor, FRDGTexture* InOutputTexture, const FSlateSceneDrawParams& InDrawParams, float InOpacity, FRDGTexture* InEraseMask = nullptr);
 
 /** Resolves a multisampled single channel mask in a pixel shader, returning the single sampled texture to read it from. */
 FRDGTexture* AddMSAAMaskResolvePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InMaskMSAA, const FSlateSceneDrawParams& InDrawParams);
+
+/** Adds a pass that clears the erase mask and draws the area around the path into it */
+void AddEraseMaskPass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InMaskTexture, TConstArrayView<FSlateEraseMaskPoint> InPath, const FSlateEraseMaskPlacement& InPlacement);
 
 /** Adds the triangles of the geometry scene as lines (wireframe) into the given batched elements, each primitive placed by its transform */
 void AddPrimitivesWireframe_RenderThread(FBatchedElements* InBatchedElements, const FGeometryScene& InGeometryScene, TConstArrayView<FTransform2f> InPrimitiveTransforms, const FSlateSceneDrawParams& InDrawParams);

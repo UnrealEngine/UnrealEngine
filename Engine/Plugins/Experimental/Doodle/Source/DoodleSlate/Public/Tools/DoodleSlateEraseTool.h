@@ -34,11 +34,11 @@ struct FSlateEraseTool
 	UE_API EMouseCursor::Type OnCursorQuery() const;
 
 private:
-	/** Appends the context's intermediate points and then its point to the path, and shows the path */
+	/** Adds the context's points to the path, and hides what the path covers */
 	void AddContextPoints(const FSlateToolContext& InContext);
 
-	/** Shows the path at the eraser's width at each point */
-	void UpdatePreview(const FSlateToolContext& InContext);
+	/** Hides what the path covers from the given changed point on */
+	void UpdateEraseMask(const FSlateToolContext& InContext, int32 InFirstChangedPointIndex);
 
 	/** Returns the ids of the primitives under each segment of the path. The segment at an index ends at the point at that index, so the first is the first point on its own. */
 	TArray<TArray<FGuid>> HitTestSegments(const FSlateToolContext& InContext) const;
@@ -54,17 +54,11 @@ private:
 	/** Path the eraser is dragged along and the pressure at each of its points */
 	FSlateStrokeCapture Stroke;
 
-	/** Width of the border of the shown path, in view box space */
-	float PreviewBorderWidth = 0.f;
-
 	/** Width of the eraser at the last point of the path, under the cursor */
 	float TipWidth = 0.f;
 
-	/** Index of the free line in the preview scene that shows the border of the path, under the one that fills it, or INDEX_NONE */
-	int32 PreviewBorderIndex = INDEX_NONE;
-
-	/** Index of the free line in the preview scene that fills the path, or INDEX_NONE */
-	int32 PreviewFillIndex = INDEX_NONE;
+	/** Whether the canvas' erase mask hides the path */
+	bool bMaskingPath = false;
 };
 
 } // UE::Doodle
