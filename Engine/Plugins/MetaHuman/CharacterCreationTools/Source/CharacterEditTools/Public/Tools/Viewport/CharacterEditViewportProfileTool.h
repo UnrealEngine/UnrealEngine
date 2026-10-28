@@ -2,8 +2,10 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Tools/CharacterEditToolBase.h"
+#include "Tools/Viewport/CharacterViewportDebugSettings.h"
 #include "Tools/Viewport/CharacterViewportProfileConfig.h"
 #include "UObject/ObjectPtr.h"
 #include "ViewportProfiles/CharacterEditViewportProfileState.h"
@@ -93,6 +95,29 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Viewport Profile")
 	UE_API void SetState(const FCharacterEditViewportProfileState& InState);
 
+	/** Config targets copied at initialization; unaffected by profile changes or undo. */
+	UE_API TConstArrayView<FCharacterViewportDebugPartDefinition> GetDebugParts() const;
+
+	/** Is a configured target currently available through the attached viewport? */
+	UFUNCTION(BlueprintPure, Category = "CharacterEdit|Viewport Debug")
+	UE_API bool IsDebugPartAvailable(FName InPart) const;
+
+	/** Does the attached viewport's global Bones flag override selective bone drawing? */
+	UFUNCTION(BlueprintPure, Category = "CharacterEdit|Viewport Debug")
+	UE_API bool AreGlobalBonesEnabled() const;
+
+	/** Current transient debug settings; these are not saved to character state or config. */
+	UFUNCTION(BlueprintPure, Category = "CharacterEdit|Viewport Debug")
+	UE_API const FCharacterViewportDebugSettings& GetDebugSettings() const;
+
+	/** Update a configured target with undo support. Unknown names are rejected. */
+	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Viewport Debug")
+	UE_API bool SetDebugPartSettings(FName InPart, const FCharacterViewportDebugPartSettings& InSettings);
+
+	/** Restore each target's initialization defaults. */
+	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Viewport Debug")
+	UE_API void ResetDebugSettings();
+
 	/** Has the viewport changed from the selected profile's defaults? */
 	UFUNCTION(BlueprintPure, Category = "CharacterEdit|Viewport Profile")
 	UE_API bool HasViewportProfileChanges() const;
@@ -149,10 +174,19 @@ private:
 	void ApplyPostProcessSettings();
 	void ApplyShowFlagSettings();
 	void RestoreAuthoredPreviewSettings();
+	void ApplyDebugSettings();
+	static FCharacterViewportDebugPartSettings SanitizeDebugPartSettings(const FCharacterViewportDebugPartSettings& InSettings);
 
 	/** Transactional preview edits; only post processing is exposed in the details UI. */
 	UPROPERTY(EditAnywhere, Transient, Category = "State", meta = (ShowOnlyInnerProperties))
 	FCharacterEditViewportProfileWorkingState WorkingState;
+
+	/** Transient debug overrides; not saved on the character or profile config. */
+	UPROPERTY(VisibleAnywhere, Transient, Category = "State")
+	FCharacterViewportDebugSettings DebugSettings;
+
+	UPROPERTY(Transient, NonTransactional)
+	TArray<FCharacterViewportDebugPartDefinition> DebugParts;
 
 	UPROPERTY(Transient, NonTransactional)
 	FName AppliedProfileName;

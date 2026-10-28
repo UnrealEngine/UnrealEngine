@@ -115,6 +115,25 @@ bool UCharacterEditViewportProfileTool::Initialize(const FCharacterEditViewportP
 		return false;
 	}
 
+	TSet<FName> DebugPartNames;
+	for (const FCharacterViewportDebugPartDefinition& Part : InParams.Config->DebugParts)
+	{
+		if (Part.Name.IsNone() || DebugPartNames.Contains(Part.Name))
+		{
+			UE_LOGF(LogCharacterEditTools, Warning,
+				"Viewport profile tool: empty or duplicate debug target name '%ls'", *Part.Name.ToString());
+			return false;
+		}
+		DebugPartNames.Add(Part.Name);
+	}
+
+	DebugParts = InParams.Config->DebugParts;
+	for (FCharacterViewportDebugPartDefinition& Part : DebugParts)
+	{
+		Part.DefaultSettings = SanitizeDebugPartSettings(Part.DefaultSettings);
+		DebugSettings.Parts.Add(Part.Name, Part.DefaultSettings);
+	}
+
 	Config = InParams.Config;
 	ToolName = InParams.ToolName;
 	State = InParams.InitialState;
@@ -128,13 +147,14 @@ bool UCharacterEditViewportProfileTool::Initialize(const FCharacterEditViewportP
 
 void UCharacterEditViewportProfileTool::SetViewportController(ICharacterViewportProfileController* InController)
 {
-	if (ViewportController == InController || (!bInitialized && InController))
+	if (bShutDown || ViewportController == InController || (!bInitialized && InController))
 	{
 		return;
 	}
 	if (ViewportController)
 	{
 		ViewportController->SetShowFlagOverrideChangedCallback(TFunction<void(const FString&, bool)>());
+		ViewportController->RestoreDebugSettings();
 		ViewportController->RestoreViewportSettings();
 	}
 	ViewportController = InController;
@@ -233,6 +253,96 @@ int32 UCharacterEditViewportProfileTool::GetTextureStreamingBoost() const
 const FCharacterEditViewportProfileState& UCharacterEditViewportProfileTool::GetState() const
 {
 	return State;
+}
+
+TConstArrayView<FCharacterViewportDebugPartDefinition> UCharacterEditViewportProfileTool::GetDebugParts() const
+{
+	return MakeArrayView(DebugParts);
+}
+
+bool UCharacterEditViewportProfileTool::IsDebugPartAvailable(FName InPart) const
+{
+	return bInitialized && !bShutDown && ViewportController && DebugSettings.Parts.Contains(InPart)
+		&& ViewportController->IsDebugPartAvailable(InPart);
+}
+
+bool UCharacterEditViewportProfileTool::AreGlobalBonesEnabled() const
+{
+	return bInitialized && !bShutDown && ViewportController && ViewportController->AreGlobalBonesEnabled();
+}
+
+const FCharacterViewportDebugSettings& UCharacterEditViewportProfileTool::GetDebugSettings() const
+{
+	return DebugSettings;
+}
+
+bool UCharacterEditViewportProfileTool::SetDebugPartSettings(
+	FName InPart, const FCharacterViewportDebugPartSettings& InSettings)
+{
+	if (!bInitialized || bShutDown)
+	{
+		return false;
+	}
+
+	FCharacterViewportDebugPartSettings* PartSettings = DebugSettings.Parts.Find(InPart);
+	if (!PartSettings)
+	{
+		return false;
+	}
+
+	const FCharacterViewportDebugPartSettings SanitizedSettings = SanitizeDebugPartSettings(InSettings);
+	if (FCharacterViewportDebugPartSettings::StaticStruct()->CompareScriptStruct(
+			PartSettings, &SanitizedSettings, PPF_None))
+	{
+		return true;
+	}
+
+	{
+#if WITH_EDITOR
+		FScopedTransaction Transaction(LOCTEXT("EditViewportDebugSettings", "Edit Viewport Debug Settings"), !bSuppressCommit);
+		if (!bSuppressCommit)
+		{
+			Modify();
+		}
+#endif
+		*PartSettings = SanitizedSettings;
+	}
+
+	ApplyDebugSettings();
+	NotifyChanged();
+	return true;
+}
+
+void UCharacterEditViewportProfileTool::ResetDebugSettings()
+{
+	if (!bInitialized || bShutDown)
+	{
+		return;
+	}
+
+	FCharacterViewportDebugSettings DefaultSettings;
+	for (const FCharacterViewportDebugPartDefinition& Part : DebugParts)
+	{
+		DefaultSettings.Parts.Add(Part.Name, Part.DefaultSettings);
+	}
+	if (FCharacterViewportDebugSettings::StaticStruct()->CompareScriptStruct(&DebugSettings, &DefaultSettings, PPF_None))
+	{
+		return;
+	}
+
+	{
+#if WITH_EDITOR
+		FScopedTransaction Transaction(LOCTEXT("ResetViewportDebugSettings", "Reset Viewport Debug Settings"), !bSuppressCommit);
+		if (!bSuppressCommit)
+		{
+			Modify();
+		}
+#endif
+		DebugSettings = DefaultSettings;
+	}
+
+	ApplyDebugSettings();
+	NotifyChanged();
 }
 
 void UCharacterEditViewportProfileTool::SetState(const FCharacterEditViewportProfileState& InState)
@@ -467,6 +577,7 @@ void UCharacterEditViewportProfileTool::Shutdown()
 	if (ViewportController)
 	{
 		ViewportController->SetShowFlagOverrideChangedCallback(TFunction<void(const FString&, bool)>());
+		ViewportController->RestoreDebugSettings();
 		ViewportController->RestoreViewportSettings();
 		ViewportController = nullptr;
 	}
@@ -497,9 +608,11 @@ void UCharacterEditViewportProfileTool::PostEditUndo()
 	{
 		Super::PostEditUndo();
 	}
-	else if (bInitialized)
+	else if (bInitialized && !bShutDown)
 	{
+		// Debug and post-process edits are preview-only; do not emit the base tool's commit notification.
 		UObject::PostEditUndo();
+		ApplyDebugSettings();
 		ApplyPostProcessSettings();
 		ApplyShowFlagSettings();
 		NotifyChanged();
@@ -544,6 +657,58 @@ void UCharacterEditViewportProfileTool::RestoreAuthoredPreviewSettings()
 	}
 }
 
+void UCharacterEditViewportProfileTool::ApplyDebugSettings()
+{
+	if (bInitialized && !bShutDown && ViewportController)
+	{
+		ViewportController->ApplyDebugSettings(DebugSettings);
+	}
+}
+
+FCharacterViewportDebugPartSettings UCharacterEditViewportProfileTool::SanitizeDebugPartSettings(
+	const FCharacterViewportDebugPartSettings& InSettings)
+{
+	FCharacterViewportDebugPartSettings Result = InSettings;
+	const FCharacterViewportDebugPartSettings Defaults;
+	auto SanitizeRange = [](
+		float InValue,
+		float InDefault,
+		float MinValue,
+		float MaxValue)
+	{
+		return FMath::IsFinite(InValue) ? FMath::Clamp(InValue, MinValue, MaxValue) : InDefault;
+	};
+
+	// Ranges come from the ClampMin/ClampMax metadata so the menu sliders and sanitization share one definition.
+	for (TFieldIterator<FFloatProperty> It(FCharacterViewportDebugPartSettings::StaticStruct()); It; ++It)
+	{
+		const FFloatProperty* Property = *It;
+		float MinValue = TNumericLimits<float>::Lowest();
+		float MaxValue = TNumericLimits<float>::Max();
+#if WITH_METADATA
+		if (Property->HasMetaData(TEXT("ClampMin")))
+		{
+			MinValue = Property->GetFloatMetaData(TEXT("ClampMin"));
+		}
+		if (Property->HasMetaData(TEXT("ClampMax")))
+		{
+			MaxValue = Property->GetFloatMetaData(TEXT("ClampMax"));
+		}
+#endif
+		Property->SetPropertyValue_InContainer(&Result, SanitizeRange(
+			Property->GetPropertyValue_InContainer(&InSettings),
+			Property->GetPropertyValue_InContainer(&Defaults),
+			MinValue,
+			MaxValue));
+	}
+
+	Result.BoneColor.R = SanitizeRange(InSettings.BoneColor.R, Defaults.BoneColor.R, 0.0f, 1.0f);
+	Result.BoneColor.G = SanitizeRange(InSettings.BoneColor.G, Defaults.BoneColor.G, 0.0f, 1.0f);
+	Result.BoneColor.B = SanitizeRange(InSettings.BoneColor.B, Defaults.BoneColor.B, 0.0f, 1.0f);
+	Result.BoneColor.A = 1.0f;
+	return Result;
+}
+
 void UCharacterEditViewportProfileTool::ApplyPostProcessSettings()
 {
 	if (bInitialized && ViewportController && GetActiveProfile())
@@ -563,8 +728,13 @@ void UCharacterEditViewportProfileTool::ApplyShowFlagSettings()
 void UCharacterEditViewportProfileTool::ApplyToViewport()
 {
 	AppliedProfileName = GetActiveProfileName();
-	if (!ViewportController || !bInitialized || !IsValid(Config))
+	if (!ViewportController || !bInitialized)
 	{
+		return;
+	}
+	if (!IsValid(Config))
+	{
+		ApplyDebugSettings();
 		return;
 	}
 	if (const FCharacterEditViewportProfile* Profile = GetActiveProfile())
@@ -581,6 +751,7 @@ void UCharacterEditViewportProfileTool::ApplyToViewport()
 		ViewportController->RestoreViewportSettings();
 		ViewportController->SetTextureStreamingBoost(GetTextureStreamingBoost());
 	}
+	ApplyDebugSettings();
 }
 
 #undef LOCTEXT_NAMESPACE

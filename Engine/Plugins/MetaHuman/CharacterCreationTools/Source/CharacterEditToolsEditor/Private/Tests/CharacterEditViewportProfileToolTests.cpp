@@ -121,6 +121,24 @@ namespace UE::Character::Private
 			ShowFlagOverrideChangedCallback = MoveTemp(InCallback);
 		}
 
+		virtual void ApplyDebugSettings(const FCharacterViewportDebugSettings&) override
+		{
+		}
+
+		virtual void RestoreDebugSettings() override
+		{
+		}
+
+		virtual bool IsDebugPartAvailable(FName) const override
+		{
+			return false;
+		}
+
+		virtual bool AreGlobalBonesEnabled() const override
+		{
+			return false;
+		}
+
 		virtual void SetPostProcessSettings(const FPostProcessSettings& InSettings) override
 		{
 			LastProfile.PostProcessSettings = InSettings;

@@ -6,6 +6,7 @@
 #include "Misc/NotNull.h"
 #include "UObject/NameTypes.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/WeakObjectPtr.h"
 
 #define UE_API CHARACTEREDITTOOLSEDITOR_API
 
@@ -36,6 +37,9 @@ namespace UE::CharacterEdit::Viewport
 
 	/** Add configured profiles in picker order. */
 	UE_API void PopulateViewportProfileMenu(UToolMenu* InMenu, TNotNull<UCharacterEditViewportProfileTool*> InTool);
+
+	/** Create a generic per-part viewport debug menu. The menu does not own the tool. */
+	UE_API FToolMenuEntry CreateViewportDebugSubmenu(TWeakObjectPtr<UCharacterEditViewportProfileTool> InTool);
 }
 
 #undef UE_API

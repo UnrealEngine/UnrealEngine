@@ -6,8 +6,10 @@
 #include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
 #include "Templates/Function.h"
+#include "UObject/NameTypes.h"
 
 struct FCharacterEditViewportProfile;
+struct FCharacterViewportDebugSettings;
 struct FEngineShowFlagsSetting;
 struct FPostProcessSettings;
 
@@ -35,6 +37,18 @@ public:
 
 	/** Native toolbar toggle callback used to mirror user changes into transient tool state. */
 	virtual void SetShowFlagOverrideChangedCallback(TFunction<void(const FString&, bool)> InCallback) = 0;
+
+	/** Apply transient debug overrides without changing viewport profile settings. */
+	virtual void ApplyDebugSettings(const FCharacterViewportDebugSettings& InSettings) = 0;
+
+	/** Restore the viewport's prior debug overrides. */
+	virtual void RestoreDebugSettings() = 0;
+
+	/** Does this named target currently have a skeletal mesh available for debug drawing? */
+	virtual bool IsDebugPartAvailable(FName InPart) const = 0;
+
+	/** Does the global Bones show flag currently override selective bone drawing? */
+	virtual bool AreGlobalBonesEnabled() const = 0;
 
 	/** Does the viewport differ from the profile and streaming boost? */
 	virtual bool HasViewportProfileChanges(const FCharacterEditViewportProfile& InProfile, int32 InTextureStreamingBoost) const = 0;

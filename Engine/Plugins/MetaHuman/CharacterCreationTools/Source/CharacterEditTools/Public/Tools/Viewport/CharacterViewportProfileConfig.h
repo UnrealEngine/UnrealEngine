@@ -7,6 +7,7 @@
 #include "Engine/DataAsset.h"
 #include "Engine/Scene.h"
 #include "Internationalization/Text.h"
+#include "Tools/Viewport/CharacterViewportDebugSettings.h"
 #include "UObject/NameTypes.h"
 
 #include "CharacterViewportProfileConfig.generated.h"
@@ -63,6 +64,10 @@ public:
 	/** Must name a profile in Profiles. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport Profile", meta = (GetOptions = "GetProfileNames"))
 	FName DefaultProfileName;
+
+	/** Debug targets in menu order, shared across profiles. Empty disables per-part debug controls; names must be unique and nonempty. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport Debug", meta = (TitleProperty = "Name"))
+	TArray<FCharacterViewportDebugPartDefinition> DebugParts;
 
 	/** Shared streaming boost. Higher values request sharper textures. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport", meta = (ClampMin = "1", ClampMax = "5"))
