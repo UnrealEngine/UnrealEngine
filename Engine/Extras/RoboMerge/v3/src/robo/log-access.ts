@@ -3,8 +3,8 @@
 // Who may read which log lines. A bot's log buffer is readable by exactly the
 // callers who can see the bot (the same bot-level visibility the dashboard and
 // IPC use). Lines not tied to any bot belong to the "server" source, which only
-// the tags in `nonBotLogTags` can read; admin is always one of them. P4 Tasks lists
-// commands with no bot to everyone.
+// the tags in `nonBotLogTags` can read; admin is always one of them. P4 Tasks follows
+// the same rules.
 
 import { ContextualLogger, isNpmLogLevel, NpmLogLevelValues } from '../common/logger'
 import { LogEntry, LogFields, LogStore } from '../common/log-store'
@@ -328,13 +328,14 @@ export interface P4TaskView {
 	start: Date
 }
 
-// Running Perforce commands: a bot's are listed if the caller can see the bot, ones with no bot
-// (trackchange, preview, shelf requests...) to everyone, and paths are masked by `redact`.
+// Running Perforce commands, under the same rules as log lines: a command is listed if the
+// caller may read its bot's log (or the server log, for one with no bot), and paths are masked by `redact`.
 export async function listP4Tasks(
 	commands: Iterable<RunningCommand>, bots: Iterable<LogBot>, tags: Set<string>,
 	redact: Redactor): Promise<P4TaskView[]> {
 
 	const botList = [...bots]
+	const serverAllowed = canSeeServerLogs(tags)
 	type TaskLine = Omit<P4TaskView, 'cmd'> & { message: string }
 	const lines: TaskLine[] = []
 	for (const command of commands) {
@@ -352,6 +353,9 @@ export async function listP4Tasks(
 			line.bot = bot.branchGraph.botname
 			if (fields.node) line.node = fields.node
 			if (fields.edge) line.edge = fields.edge
+		}
+		else if (!serverAllowed) {
+			continue
 		}
 		lines.push(line)
 	}
