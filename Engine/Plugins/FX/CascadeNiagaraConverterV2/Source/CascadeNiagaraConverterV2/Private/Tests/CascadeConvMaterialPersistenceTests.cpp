@@ -19,6 +19,7 @@
 #include "NiagaraEmitterHandle.h"
 #include "NiagaraSpriteRendererProperties.h"
 #include "NiagaraSystem.h"
+#include "NiagaraSystemFactoryNew.h"
 #include "ObjectTools.h"
 #include "PackageTools.h"
 #include "Particles/ParticleLODLevel.h"
@@ -264,6 +265,7 @@ bool FCascadeConvMaterialBatchSaveRollbackTest::RunTest(const FString& Parameter
 	UMaterialInstanceConstant* Copy = NewObject<UMaterialInstanceConstant>(CreatePackage(*(Folder / TEXT("Copy"))), TEXT("Copy"), RF_Public | RF_Standalone);
 	const FString CopyFile = FPackageName::LongPackageNameToFilename(Copy->GetOutermost()->GetName(), FPackageName::GetAssetPackageExtension());
 	UNiagaraSystem* System = NewObject<UNiagaraSystem>(CreatePackage(*(Folder / TEXT("System"))), TEXT("System"), RF_Public | RF_Standalone);
+	UNiagaraSystemFactoryNew::InitializeSystem(System, false);
 	const FString SystemFile = FPackageName::LongPackageNameToFilename(System->GetOutermost()->GetName(), FPackageName::GetAssetPackageExtension());
 	FCascadeConvConversionReport Report;
 	Report.ModifiedMaterialPackages = { Material->GetOutermost()->GetName(), Copy->GetOutermost()->GetName() };
@@ -306,12 +308,15 @@ bool FCascadeConvMaterialBatchSaveRollbackTest::RunTest(const FString& Parameter
 	TestFalse(TEXT("Unattempted material keeps clean state"), Copy->GetOutermost()->IsDirty());
 	TestFalse(TEXT("Unattempted system keeps clean state"), System->GetOutermost()->IsDirty());
 
-	const FString OriginalSystemContents = TEXT("original system");
-	if (!TestTrue(TEXT("Existing system file created"), FFileHelper::SaveStringToFile(OriginalSystemContents, *SystemFile)))
+	// A real package: rollback reads the existing file, and plain text there logs load errors that fail the test
+	TArray<uint8> OriginalSystemBytes;
+	if (!TestTrue(TEXT("Existing system file created"), UPackage::SavePackage(System->GetOutermost(), System, *SystemFile, SaveArgs))
+		|| !TestTrue(TEXT("Existing system bytes read"), FFileHelper::LoadFileToArray(OriginalSystemBytes, *SystemFile)))
 	{
 		CascadeConvMaterialTests::CleanupAssets(Folder);
 		return false;
 	}
+	System->GetOutermost()->SetDirtyFlag(false);
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	for (bool bReadOnlySystem : { false, true })
 	{
@@ -332,9 +337,9 @@ bool FCascadeConvMaterialBatchSaveRollbackTest::RunTest(const FString& Parameter
 		TestEqual(TEXT("System read-only state restored"), IFileManager::Get().IsReadOnly(*SystemFile), bReadOnlySystem);
 		TestTrue(TEXT("Material bytes readable after read-only failure"), FFileHelper::LoadFileToArray(RestoredBytes, *MaterialFile));
 		TestTrue(TEXT("Material bytes restored after read-only failure"), RestoredBytes == OriginalBytes);
-		FString RestoredSystemContents;
-		TestTrue(TEXT("System bytes readable after read-only failure"), FFileHelper::LoadFileToString(RestoredSystemContents, *SystemFile));
-		TestEqual(TEXT("System bytes restored after read-only failure"), RestoredSystemContents, OriginalSystemContents);
+		TArray<uint8> RestoredSystemBytes;
+		TestTrue(TEXT("System bytes readable after read-only failure"), FFileHelper::LoadFileToArray(RestoredSystemBytes, *SystemFile));
+		TestTrue(TEXT("System bytes restored after read-only failure"), RestoredSystemBytes == OriginalSystemBytes);
 		TestFalse(TEXT("New dependency absent after read-only failure"), IFileManager::Get().FileExists(*CopyFile));
 		TestEqual(TEXT("No rollback errors"), Report.SaveErrors.Num(), 1);
 		TestTrue(TEXT("Material made writable for fixture cleanup"), PlatformFile.SetReadOnly(*MaterialFile, false));
