@@ -258,7 +258,7 @@ class IProcessSentinel
 {
 public:
 	/** Query for existence of a sentinel file (usually from another process than created it) */	
-	static bool CORE_API DoesSentinelFileExist(const TCHAR* Name, FString* OptionalOutContents=nullptr);
+	static bool CORE_API DoesSentinelFileExist(const TCHAR* Name, FString* OptionalOutContents = nullptr);
 	
 	/**
 	 * Create the sentinel file, if possible 
@@ -274,7 +274,7 @@ protected:
 	 * The actual implementation to determine if the sentinel file is exists and is valid (due to a process dying,
 	 * the file may actually exist on disk, but isn't a valid file anymore, so a simple FileExists may not be good enough
 	 */
-	virtual bool DoesSentinelFileExistImpl(const TCHAR* Name, FString* OptionalOutContents=nullptr) = 0;
+	virtual bool DoesSentinelFileExistImpl(const TCHAR* Name, FString* OptionalOutContents = nullptr) = 0;
 };
 
 /**
@@ -332,17 +332,17 @@ struct FGenericPlatformProcess
 		};
 
 		/** Name of the region */
-		TCHAR			Name[MaxSemaphoreName];
+		TCHAR Name[MaxSemaphoreName];
 	};
 
 	/** Load a DLL. **/
-	static CORE_API void* GetDllHandle( const TCHAR* Filename );
+	static CORE_API void* GetDllHandle(const TCHAR* Filename);
 
 	/** Free a DLL. **/
-	static CORE_API void FreeDllHandle( void* DllHandle );
+	static CORE_API void FreeDllHandle(void* DllHandle);
 
 	/** Lookup the address of a DLL function. **/
-	static CORE_API void* GetDllExport( void* DllHandle, const TCHAR* ProcName );
+	static CORE_API void* GetDllExport(void* DllHandle, const TCHAR* ProcName);
 
 	/**
 	 * Observational hook. The caller must populate State with per-caller 
@@ -370,28 +370,16 @@ struct FGenericPlatformProcess
 	static CORE_API int32 UnhookDllAllocators(void* DllHandle, FPlatformMemoryHooks& State);
 
 	/** Adds a directory to search in when resolving implicitly loaded or filename-only DLLs. **/
-	UE_FORCEINLINE_HINT static void AddDllDirectory(const TCHAR* Directory)
-	{
-
-	}
+	UE_FORCEINLINE_HINT static void AddDllDirectory(const TCHAR* Directory) { }
 
 	/** Set a directory to look for DLL files. NEEDS to have a Pop call when complete */
-	UE_FORCEINLINE_HINT static void PushDllDirectory(const TCHAR* Directory)
-	{
-	
-	}
+	UE_FORCEINLINE_HINT static void PushDllDirectory(const TCHAR* Directory) { }
 
 	/** Unsets a directory to look for DLL files. The same directory must be passed in as the Push call to validate */
-	UE_FORCEINLINE_HINT static void PopDllDirectory(const TCHAR* Directory)
-	{
-
-	}
+	UE_FORCEINLINE_HINT static void PopDllDirectory(const TCHAR* Directory) { }
 
 	/** Get the list of registered directories to search in when resolving implicitly loaded or filename-only DLLs. **/
-	UE_FORCEINLINE_HINT static void GetDllDirectories(TArray<FString>& OutDllDirectories)
-	{
-
-	}
+	UE_FORCEINLINE_HINT static void GetDllDirectories(TArray<FString>& OutDllDirectories) { }
 
 	/**
 	 * Retrieves the ProcessId of this process.
@@ -412,45 +400,39 @@ struct FGenericPlatformProcess
 	 *
 	 * @return the current hardware core.
 	 */
-	static bool GetPerFrameProcessorUsage(uint32 ProcessId, float& ProcessUsageFraction, float& IdleUsageFraction) {return false;}
+	static bool GetPerFrameProcessorUsage(uint32 ProcessId, float& ProcessUsageFraction, float& IdleUsageFraction) { return false; }
 
 	/**	 
 	 * Change the thread processor affinity
 	 *
 	 * @param AffinityMask A bitfield indicating what processors the thread is allowed to run on.
 	 */
-	static CORE_API void SetThreadAffinityMask( uint64 AffinityMask );
+	static CORE_API void SetThreadAffinityMask(uint64 AffinityMask);
 
 	/**
 	 * Change the thread processor priority
 	 *
 	 * @param NewPriority an EThreadPriority indicating what priority the thread is to run at.
 	 */
-	static CORE_API void SetThreadPriority( EThreadPriority NewPriority );
+	static CORE_API void SetThreadPriority(EThreadPriority NewPriority);
 
 	/**
 	 * Helper function to set thread name of the current thread.
 	 * @param ThreadName   Name to set
 	 */
-	static void SetThreadName( const TCHAR* ThreadName ) { }
+	static void SetThreadName(const TCHAR* ThreadName) { }
 
 	/** Get the active stack size for the currently running thread **/
 	static CORE_API uint32 GetStackSize();
 
 	/** Get Default Thread Stack Size in bytes, 0 means to use the platform OS default size **/
-	static uint32 GetDefaultThreadStackSize()
-	{
-		return 0;
-	}
+	static uint32 GetDefaultThreadStackSize() { return 0; }
 
 	/** Get Default Pool Thread Stack Size in bytes **/
-	static uint32 GetDefaultPoolThreadStackSize()
-	{
-		return 128 * 1024;
-	}
+	static uint32 GetDefaultPoolThreadStackSize() { return 128 * 1024; }
 
 	/** Output information about the currently active thread **/
-	static void DumpThreadInfo( const TCHAR* MarkerName ) { }
+	static void DumpThreadInfo(const TCHAR* MarkerName) { }
 
 	/** Allow the platform to do anything it needs for game thread */
 	static void SetupGameThread() { }
@@ -525,10 +507,7 @@ struct FGenericPlatformProcess
 	 * @param Limit the maximum amount of the resource (for some OS, this means both hard and soft limits).
 	 * @return true on success, false otherwise.
 	 */
-	static bool SetProcessLimits(EProcessResource::Type Resource, uint64 Limit)
-	{
-		return true;	// return fake success by default, that way the game won't early quit on platforms that don't implement this
-	}
+	static bool SetProcessLimits(EProcessResource::Type Resource, uint64 Limit) { return true; }	// return fake success by default, that way the game won't early quit on platforms that don't implement this
 
 	/**
 	 * Get the shader working directory.
@@ -566,7 +545,7 @@ struct FGenericPlatformProcess
 	 * @param BuildConfiguration The build configuration of the game.
 	 * @return The generated application path.
 	 */
-	static CORE_API FString GenerateApplicationPath( const FString& AppName, EBuildConfiguration BuildConfiguration);
+	static CORE_API FString GenerateApplicationPath(const FString& AppName, EBuildConfiguration BuildConfiguration);
 
 	/**
 	 * Get the architecture suffix, if any
@@ -619,7 +598,7 @@ struct FGenericPlatformProcess
 	 * task. The URL param must already be a valid URL. If you're looking for code 
 	 * to properly escape a URL fragment, use FGenericPlatformHttp::UrlEncode.
 	 */
-	static CORE_API void LaunchURL( const TCHAR* URL, const TCHAR* Parms, FString* Error );
+	static CORE_API void LaunchURL(const TCHAR* URL, const TCHAR* Parms, FString* Error);
 
 	/**
 	 * Launch a uniform resource locator (i.e. http://www.epicgames.com/unreal).
@@ -660,7 +639,7 @@ struct FGenericPlatformProcess
 	 * @param PipeReadChild			Optional HANDLE to pipe for redirecting input
 	 * @return	The process handle for use in other process functions
 	 */
-	static CORE_API FProcHandle CreateProc( const TCHAR* URL, const TCHAR* Parms, bool bLaunchDetached, bool bLaunchHidden, bool bLaunchReallyHidden, uint32* OutProcessID, int32 PriorityModifier, const TCHAR* OptionalWorkingDirectory, void* PipeWriteChild, void* PipeReadChild = nullptr);
+	static CORE_API FProcHandle CreateProc(const TCHAR* URL, const TCHAR* Parms, bool bLaunchDetached, bool bLaunchHidden, bool bLaunchReallyHidden, uint32* OutProcessID, int32 PriorityModifier, const TCHAR* OptionalWorkingDirectory, void* PipeWriteChild, void* PipeReadChild = nullptr);
 	
 	/**
 	 * Creates a new process and its primary thread, with separate std pipes. The new process runs the
@@ -678,7 +657,7 @@ struct FGenericPlatformProcess
 	 * @param PipeStdErrChild		Optional HANDLE to pipe for redirecting stderr
 	 * @return	The process handle for use in other process functions
 	 */
-	static CORE_API FProcHandle CreateProc( const TCHAR* URL, const TCHAR* Parms, bool bLaunchDetached, bool bLaunchHidden, bool bLaunchReallyHidden, uint32* OutProcessID, int32 PriorityModifier, const TCHAR* OptionalWorkingDirectory, void* PipeWriteChild, void* PipeReadChild, void* PipeStdErrChild);
+	static CORE_API FProcHandle CreateProc(const TCHAR* URL, const TCHAR* Parms, bool bLaunchDetached, bool bLaunchHidden, bool bLaunchReallyHidden, uint32* OutProcessID, int32 PriorityModifier, const TCHAR* OptionalWorkingDirectory, void* PipeWriteChild, void* PipeReadChild, void* PipeStdErrChild);
 
 	/**
 	 * Creates a new process using StartInfo. The new process runs the specified executable file in the security context of the calling process.
@@ -701,14 +680,14 @@ struct FGenericPlatformProcess
 	 * @param ProcessHandle handle returned from FPlatformProcess::CreateProc
 	 * @return true if the process is still running
 	 */
-	static CORE_API bool IsProcRunning( FProcHandle & ProcessHandle );
+	static CORE_API bool IsProcRunning(FProcHandle & ProcessHandle);
 	
 	/**
 	 * Waits for a process to stop
 	 *
 	 * @param ProcessHandle handle returned from FPlatformProcess::CreateProc
 	 */
-	static CORE_API void WaitForProc( FProcHandle & ProcessHandle );
+	static CORE_API void WaitForProc(FProcHandle & ProcessHandle);
 
 	/**
 	 * Waits for a process to stop via polling and sleeps; gives up after a timeout.
@@ -725,14 +704,14 @@ struct FGenericPlatformProcess
 	 *
 	 * @param ProcessHandle handle returned from FPlatformProcess::CreateProc.
 	 */
-	static CORE_API void CloseProc( FProcHandle & ProcessHandle );
+	static CORE_API void CloseProc(FProcHandle & ProcessHandle);
 
 	/** Terminates a process
 	 *
 	 * @param ProcessHandle handle returned from FPlatformProcess::CreateProc
 	 * @param KillTree Whether the entire process tree should be terminated.
 	 */
-	static CORE_API void TerminateProc( FProcHandle & ProcessHandle, bool KillTree = false );
+	static CORE_API void TerminateProc(FProcHandle & ProcessHandle, bool KillTree = false);
 
 	/** Terminates a process tree
 	 *
@@ -740,9 +719,7 @@ struct FGenericPlatformProcess
 	 * @param Predicate that returns true if the process identified by ProcessId and ApplicationName
 	 *        should be terminated with its children, else that process and its children will be kept alive
 	 */
-	static CORE_API void TerminateProcTreeWithPredicate(
-			FProcHandle& ProcessHandle,
-			TFunctionRef<bool(uint32 ProcessId, const TCHAR* ApplicationName)> Predicate);
+	static CORE_API void TerminateProcTreeWithPredicate(FProcHandle& ProcessHandle, TFunctionRef<bool(uint32 ProcessId, const TCHAR* ApplicationName)> Predicate);
 
 	enum class EWaitAndForkResult : uint8
 	{
@@ -762,16 +739,16 @@ struct FGenericPlatformProcess
 	static CORE_API EWaitAndForkResult WaitAndFork();
 
 	/** Retrieves the termination status of the specified process. **/
-	static CORE_API bool GetProcReturnCode( FProcHandle & ProcHandle, int32* ReturnCode );
+	static CORE_API bool GetProcReturnCode(FProcHandle & ProcHandle, int32* ReturnCode);
 
 	/** Returns true if the specified application is running */
-	static CORE_API bool IsApplicationRunning( uint32 ProcessId );
+	static CORE_API bool IsApplicationRunning(uint32 ProcessId);
 
 	/** Returns true if the specified application is running */
-	static CORE_API bool IsApplicationRunning( const TCHAR* ProcName );
+	static CORE_API bool IsApplicationRunning(const TCHAR* ProcName);
 
 	/** Returns the Name of process given by the PID.  Returns Empty string "" if PID not found. */
-	static CORE_API FString GetApplicationName( uint32 ProcessId );
+	static CORE_API FString GetApplicationName(uint32 ProcessId);
 
 	/** Outputs the virtual memory usage, of the process with the specified PID */
 	static CORE_API bool GetApplicationMemoryUsage(uint32 ProcessId, SIZE_T* OutMemoryUsage);
@@ -803,21 +780,21 @@ struct FGenericPlatformProcess
 	 * @param	Verb		Optional verb to use when opening the file, if it applies for the platform.
 	 * @return true if the file is launched successfully, false otherwise.
 	 */
-	static CORE_API bool LaunchFileInDefaultExternalApplication( const TCHAR* FileName, const TCHAR* Parms = NULL, ELaunchVerb::Type Verb = ELaunchVerb::Open, bool bPromptToOpenOnFailure = true );
+	static CORE_API bool LaunchFileInDefaultExternalApplication(const TCHAR* FileName, const TCHAR* Parms = NULL, ELaunchVerb::Type Verb = ELaunchVerb::Open, bool bPromptToOpenOnFailure = true);
 
 	/**
 	 * Attempt to "explore" the folder specified by the provided file path
 	 *
 	 * @param	FilePath	File path specifying a folder to explore
 	 */
-	static CORE_API void ExploreFolder( const TCHAR* FilePath );
+	static CORE_API void ExploreFolder(const TCHAR* FilePath);
 
 #if PLATFORM_HAS_BSD_TIME 
 
 	/** Sleep this thread for Seconds.  0.0 means release the current time slice to let other threads get some attention. Uses stats.*/
-	static CORE_API void Sleep( float Seconds );
+	static CORE_API void Sleep(float Seconds);
 	/** Sleep this thread for Seconds.  0.0 means release the current time slice to let other threads get some attention. */
-	static CORE_API void SleepNoStats( float Seconds );
+	static CORE_API void SleepNoStats(float Seconds);
 	/** Sleep this thread infinitely. */
 	[[noreturn]] static CORE_API void SleepInfinite();
 	/** Yield this thread so another may run for a while. */
@@ -881,7 +858,7 @@ struct FGenericPlatformProcess
 	 * @param WritePipe The handle to the write end of the pipe.
 	 * @see CreatePipe, ReadPipe
 	 */
-	static CORE_API void ClosePipe( void* ReadPipe, void* WritePipe );
+	static CORE_API void ClosePipe(void* ReadPipe, void* WritePipe);
 
 	/**
 	 * Creates a writable anonymous pipe.
@@ -904,7 +881,7 @@ struct FGenericPlatformProcess
 	 * @return A string containing the read data.
 	 * @see ClosePipe, CreatePipe
 	 */
-	static CORE_API FString ReadPipe( void* ReadPipe );
+	static CORE_API FString ReadPipe(void* ReadPipe);
 
 	/**
 	 * Reads all pending data from an anonymous pipe, such as STDOUT or STDERROR of a process.
@@ -1014,7 +991,7 @@ struct FGenericPlatformProcess
 	/**
 	 * allows a platform to override the threading configuration for reference collection
 	 */
-	static CORE_API void ModifyThreadAssignmentForUObjectReferenceCollector( int32& NumThreads, int32& NumBackgroundThreads, ENamedThreads::Type& NormalThreadName, ENamedThreads::Type& BackgroundThreadName );
+	static CORE_API void ModifyThreadAssignmentForUObjectReferenceCollector(int32& NumThreads, int32& NumBackgroundThreads, ENamedThreads::Type& NormalThreadName, ENamedThreads::Type& BackgroundThreadName);
 
 	/** 
 	 * Create a GenericProcessSentinel, or a subclass, object
