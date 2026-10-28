@@ -345,11 +345,16 @@ protected:
 	 */
 	bool bSourceHasLooped = false;
 
+	// An anchored offset clock's seek count at its own lookup, so a lagged clock flags a seek when it reaches it.
+	TOptional<uint32> LastOffsetSeekGeneration;
+
 	/**
 	 * Apply OffsetMs (with loop wrapping) to the source's current position.
 	 * Sets bOutLooped if the offset position crossed a loop boundary this frame.
+	 * AnchoredOffsetSeconds, when set, is how far the song moves across OffsetMs, read off the anchors.
 	 */
-	UE_API FMidiSongPos ComputeOffsetSongPos(const IMusicSource* Source, bool& bOutLooped) const;
+	UE_API FMidiSongPos ComputeOffsetSongPos(const IMusicSource* Source, TOptional<double> AnchoredOffsetSeconds,
+		bool& bOutLooped) const;
 
 	/** Update cached tempo, time signature, and derived rates when the song position changes. */
 	UE_API void UpdatePlaybackRate(const FMidiSongPos& SongPos, float InClockAdvanceRate);

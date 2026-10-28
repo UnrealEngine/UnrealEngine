@@ -57,12 +57,6 @@ namespace HarmonixMetasound::Analysis
 		TWeakPtr<const FMidiClock, ESPMode::NotThreadSafe> LastClock;
 		FMidiClockSongPositionWriteRef LastMidiClockSongPos;
 		TSharedPtr<FMidiClockSongPositionHistory> History;
-		// TODO anchor-only - delete this.
-		// Its only job is letting the next handler set MarkerType = FirstPositionAfterSeekLoop,
-		// and that value has five writers and no readers anywhere in the plugin, Engine/Source or FortniteGame/Source.
-		// bDiscontinuous already carries the same fact and more, since it also fires on a transport start,
-		// and the forced anchor at a seek now lands it on the very entry this marker would have labelled.
-		bool LastPosWasSeekOrLoop {false};
 		float SampleRate {0.0f};
 		int32 BlockSize {0};
 		Metasound::FSampleCount SampleCount {0};
@@ -88,7 +82,9 @@ namespace HarmonixMetasound::Analysis
 		FBufferPosition CurrentAnchorPos;      // the anchor the current window is gathering for
 		double LastEndBlockResidue{0.0};       // running drift, end of block to end of block
 		bool bNextAnchorDiscontinuous{true};   // the first anchor has nothing before it
+		uint32 SeekGeneration{0};              // stamped on every entry, bumped after each seek
 		bool bForceAnchorHere{false};          // set by a speed or transport change, consumed at the write
+		bool bEndsTimeline{false};             // set by a seek or loop on its pre-jump entry, consumed at the write
 		EMusicPlayerTransportState LastTransportState{EMusicPlayerTransportState::Invalid};
 
 		// The least delayed end-of-block of the current window,

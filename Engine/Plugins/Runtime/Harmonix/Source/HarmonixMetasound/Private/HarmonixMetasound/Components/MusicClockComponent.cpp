@@ -590,8 +590,12 @@ TOptional<double> UMusicClockComponent::GetSongTimeAtPlatformTime(double Platfor
 {
 	if (bUsingMusicSourceBackend)
 	{
-		const UMetasoundMusicSource* MetasoundSource = Cast<UMetasoundMusicSource>(MusicSource.GetObject());
-		return MetasoundSource ? MetasoundSource->GetSongTimeAtPlatformTime(PlatformTimeSeconds, OffsetSeconds) : TOptional<double>();
+		if (const UMetasoundMusicSource* MetasoundSource = Cast<UMetasoundMusicSource>(MusicSource.GetObject()))
+		{
+			const TOptional<FMetasoundMusicSourceTime> Time = MetasoundSource->GetSongTimeAtPlatformTime(PlatformTimeSeconds, OffsetSeconds);
+			return Time.IsSet() ? TOptional<double>(Time->SongSeconds) : TOptional<double>();
+		}
+		return {};
 	}
 
 	return ClockDriver ? ClockDriver->GetSongTimeAtPlatformTime(PlatformTimeSeconds, OffsetSeconds) : TOptional<double>();

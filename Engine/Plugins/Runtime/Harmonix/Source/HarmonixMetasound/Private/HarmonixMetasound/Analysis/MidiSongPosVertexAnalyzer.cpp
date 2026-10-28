@@ -123,9 +123,6 @@ namespace HarmonixMetasound::Analysis
 				[&](const FSeek& Msg)                { return ProcessSeek(Msg, Event, BlockFrameAdvance); }
 			), Event.Msg);
 
-			// The handlers above read this as "was the previous position a seek or loop", so update it now, afterwards.
-			LastPosWasSeekOrLoop = Event.Msg.IsType<FSeek>() || Event.Msg.IsType<FLoop>();
-
 			if (bWriteIntoHistory)
 			{
 				const bool bLastInBlock = (&Event == &Events.Last());
@@ -143,6 +140,7 @@ namespace HarmonixMetasound::Analysis
 #endif
 				LastMidiClockSongPos->AnchorPlatformTime = 0;
 				LastMidiClockSongPos->bDiscontinuous = false;
+				LastMidiClockSongPos->SeekGeneration = SeekGeneration;
 
 				// Drift of audio time against the wall clock, accumulated end of block to end of block.
 				// Restarts at zero when there is no previous, or the ring wrapped.
@@ -160,10 +158,11 @@ namespace HarmonixMetasound::Analysis
 				// Where this entry will land, so an anchor can name itself before it is written.
 				const FBufferPosition ThisPos = History->Positions.GetNextWritePosition();
 
-				if (LastMidiClockSongPos->MarkerType == FMidiClockSongPosition::EMarkerType::LastPositionBeforeSeekLoop)
+				if (bEndsTimeline)
 				{
 					// Last entry of the old timeline: cancel the window, and arm the NEXT entry to anchor.
 					// The else defers it, so this entry cannot take the discontinuity.
+					bEndsTimeline = false;
 					bForceAnchorHere = true;
 				}
 				else if (bForceAnchorHere)
@@ -204,6 +203,12 @@ namespace HarmonixMetasound::Analysis
 					FMidiClockSongPositionHistory::FScopedItemWriteRef Slot = History->Positions.GetNextAtomicWriteSlot();
 					*Slot = *LastMidiClockSongPos.Get();
 				}
+			}
+
+			// After this event's write, so a seek's pre-jump entry keeps the old count and what follows takes the new.
+			if (Event.Msg.IsType<FSeek>())
+			{
+				++SeekGeneration;
 			}
 		}
 		SampleCount += BlockSize;
@@ -296,7 +301,6 @@ namespace HarmonixMetasound::Analysis
 			LastMidiClockSongPos->UpToTick = LastTickProcessed;
 			LastMidiClockSongPos->TempoMapTick = LastTempoMapTickProcessed;
 			LastMidiClockSongPos->SampleCount = SampleCount + Event.BlockFrameIndex + InOutBlockFrameAdvance;
-			LastMidiClockSongPos->MarkerType = (LastPosWasSeekOrLoop) ? FMidiClockSongPosition::EMarkerType::FirstPositionAfterSeekLoop : FMidiClockSongPosition::EMarkerType::None;
 		}
 
 		InOutBlockFrameAdvance += FMath::FloorToInt32(Msg.NumberOfTicksToProcess * CurrentFramesPerTick);
@@ -321,7 +325,6 @@ namespace HarmonixMetasound::Analysis
 			LastMidiClockSongPos->UpToTick = LastTickProcessed;
 			LastMidiClockSongPos->TempoMapTick = LastTempoMapTickProcessed;
 			LastMidiClockSongPos->SampleCount = SampleCount + Event.BlockFrameIndex + BlockFrameAdvance;
-			LastMidiClockSongPos->MarkerType = (LastPosWasSeekOrLoop) ? FMidiClockSongPosition::EMarkerType::FirstPositionAfterSeekLoop : FMidiClockSongPosition::EMarkerType::None;
 			return true;
 		}
 
@@ -339,7 +342,6 @@ namespace HarmonixMetasound::Analysis
 			LastMidiClockSongPos->UpToTick = LastTickProcessed;
 			LastMidiClockSongPos->TempoMapTick = LastTempoMapTickProcessed;
 			LastMidiClockSongPos->SampleCount = SampleCount + Event.BlockFrameIndex + BlockFrameAdvance;
-			LastMidiClockSongPos->MarkerType = (LastPosWasSeekOrLoop) ? FMidiClockSongPosition::EMarkerType::FirstPositionAfterSeekLoop : FMidiClockSongPosition::EMarkerType::None;
 			return true;
 		}
 		return false;
@@ -362,7 +364,6 @@ namespace HarmonixMetasound::Analysis
 			// Anchor the rate change itself so no lerp spans the knee.
 			bForceAnchorHere = true;
 			LastMidiClockSongPos->SampleCount = SampleCount + Event.BlockFrameIndex + BlockFrameAdvance;
-			LastMidiClockSongPos->MarkerType = (LastPosWasSeekOrLoop) ? FMidiClockSongPosition::EMarkerType::FirstPositionAfterSeekLoop : FMidiClockSongPosition::EMarkerType::None;
 			StampTicksAfterAdvance();
 			return true;
 		}
@@ -391,7 +392,6 @@ namespace HarmonixMetasound::Analysis
 				bForceAnchorHere = true;
 			}
 			LastMidiClockSongPos->SampleCount = SampleCount + Event.BlockFrameIndex + BlockFrameAdvance;
-			LastMidiClockSongPos->MarkerType = (LastPosWasSeekOrLoop) ? FMidiClockSongPosition::EMarkerType::FirstPositionAfterSeekLoop : FMidiClockSongPosition::EMarkerType::None;
 			StampTicksAfterAdvance();
 			return true;
 		}
@@ -417,12 +417,12 @@ namespace HarmonixMetasound::Analysis
 			// LastTickProcessed instead would make the next advance look like a repeat and drop its entry.
 			LastTempoMapTickProcessed = DestinationTempoMapTick;
 			LastMidiClockSongPos->SampleCount = SampleCount + Event.BlockFrameIndex + BlockFrameAdvance;
-			LastMidiClockSongPos->MarkerType = FMidiClockSongPosition::EMarkerType::LastPositionBeforeSeekLoop;
+			bEndsTimeline = true;
 			LastAdvanceUpToTick = -1;
 			return true;
 		}
 
-		// No entry to mark, so arm the anchor from here. Execute does it off the marker when there is one.
+		// No pre-jump entry to write, so arm the anchor from here. Execute does it off bEndsTimeline when there is one.
 		bForceAnchorHere = true;
 		return false;
 	}

@@ -39,7 +39,7 @@ namespace HarmonixMetasoundTests::MidiSongPosVertexAnalyzer
 		return Builder.BuildGenerator(SampleRate, NumSamplesPerBlock);
 	}
 
-	void ResetAndStartClock(const HarmonixMetasound::FMidiClockWriteRef& ClockInput)
+	void ResetAndStartClock(const HarmonixMetasound::FMidiClockWriteRef& ClockInput, bool bWithLoop = true)
 	{
 		const TSharedPtr<FSongMaps> SongMaps = MakeShared<FSongMaps>(240.3f, 4, 4);
 		check(SongMaps);
@@ -52,9 +52,12 @@ namespace HarmonixMetasoundTests::MidiSongPosVertexAnalyzer
 		ClockInput->SeekTo(0,0,0);
 		ClockInput->SetSpeed(0, 1.0f);
 		ClockInput->SetTransportState(0, HarmonixMetasound::EMusicPlayerTransportState::Playing);
-		int32 Bar1Tick = SongMaps->BarBeatTickIncludingCountInToTick(1, 1, 0);
-		int32 Bar7Tick = SongMaps->BarBeatTickIncludingCountInToTick(7, 1, 0);
-		ClockInput->SetupPersistentLoop(Bar1Tick, Bar7Tick - Bar1Tick);
+		if (bWithLoop)
+		{
+			int32 Bar1Tick = SongMaps->BarBeatTickIncludingCountInToTick(1, 1, 0);
+			int32 Bar7Tick = SongMaps->BarBeatTickIncludingCountInToTick(7, 1, 0);
+			ClockInput->SetupPersistentLoop(Bar1Tick, Bar7Tick - Bar1Tick);
+		}
 	}
 	
 	void AdvanceClock(
@@ -150,7 +153,6 @@ namespace HarmonixMetasoundTests::MidiSongPosVertexAnalyzer
 
 		FMidiSongPos NewSongPos;
 		FMidiSongPos PreviousSongPos;
-		HarmonixMetasound::Analysis::FMidiClockSongPosition::EMarkerType PreviousMarkerType = HarmonixMetasound::Analysis::FMidiClockSongPosition::EMarkerType::None;
 
 		auto LogSongPos = [](const FMidiSongPos& Pos)
 			{
@@ -197,21 +199,157 @@ namespace HarmonixMetasoundTests::MidiSongPosVertexAnalyzer
 				LogSongPos(NewSongPos);
 
 				UE_LOGF(LogMIDI, VeryVerbose, "LERP POSITION:");
-				if (PreviousMarkerType == HarmonixMetasound::Analysis::FMidiClockSongPosition::EMarkerType::LastPositionBeforeSeekLoop)
-				{
-					UE_LOGF(LogMIDI, VeryVerbose, "\t<none>");
-				}
-				else
-				{
-
-					LogSongPos(FMidiSongPos::Lerp(PreviousSongPos, NewSongPos, 0.5));
-				}
+				LogSongPos(FMidiSongPos::Lerp(PreviousSongPos, NewSongPos, 0.5));
 				PreviousSongPos = NewSongPos;
-				PreviousMarkerType = Pos.MarkerType;
 			}
 			ReceivedPositions.Reset();
 		}
 
+		return true;
+	}
+
+	// Renders a pass-through graph with the song position analyzer on its clock, a block at a time.
+	// Seek(Block) returns a tick to seek to before that block's advance, or INDEX_NONE for none.
+	bool RenderWithSeeks(FAutomationTestBase& Test, bool bWithLoop, int32 NumBlocks, TFunctionRef<int32(int32)> Seek,
+		TArray<HarmonixMetasound::Analysis::FMidiClockSongPosition>& OutEntries, TArray<int32>& OutFirstEntryOfBlock)
+	{
+		const FName InputName = "MidiClockIn";
+		const FName OutputName = "MidiClockOut";
+		constexpr Metasound::FSampleRate SampleRate = 48000;
+		constexpr int32 NumSamplesPerBlock = 480;
+
+		FGuid OutputGuid;
+		const TUniquePtr<Metasound::FMetasoundGenerator> Generator = BuildPassthroughGraph<HarmonixMetasound::FMidiClock>(
+			Test, InputName, OutputName, SampleRate, NumSamplesPerBlock, OutputGuid);
+		if (!Test.TestTrue("Generator is valid", Generator.IsValid()))
+		{
+			return false;
+		}
+
+		Metasound::Frontend::FAnalyzerAddress AnalyzerAddress;
+		AnalyzerAddress.DataType = Metasound::GetMetasoundDataTypeName<HarmonixMetasound::FMidiClock>();
+		AnalyzerAddress.InstanceID = 1234;
+		AnalyzerAddress.OutputName = OutputName;
+		AnalyzerAddress.AnalyzerName = HarmonixMetasound::Analysis::FMidiSongPosVertexAnalyzer::GetAnalyzerName();
+		AnalyzerAddress.AnalyzerInstanceID = FGuid::NewGuid();
+		AnalyzerAddress.AnalyzerMemberName = HarmonixMetasound::Analysis::FMidiSongPosVertexAnalyzer::SongPosition.Name;
+		AnalyzerAddress.NodeID = OutputGuid;
+		Generator->AddOutputVertexAnalyzer(AnalyzerAddress);
+
+		UMidiClockUpdateSubsystem::FClockHistoryPtr ClockHistory = UMidiClockUpdateSubsystem::GetOrCreateClockHistory(AnalyzerAddress);
+		auto Cursor = ClockHistory->CreateReadCursor();
+
+		const TOptional<HarmonixMetasound::FMidiClockWriteRef> ClockRef =
+			Generator->GetInputWriteReference<HarmonixMetasound::FMidiClock>(InputName);
+		if (!Test.TestTrue("Got clock", ClockRef.IsSet()))
+		{
+			return false;
+		}
+		ResetAndStartClock(*ClockRef, bWithLoop);
+
+		TArray<float> Buffer;
+		Buffer.SetNumUninitialized(NumSamplesPerBlock);
+		for (int32 Block = 0; Block < NumBlocks; ++Block)
+		{
+			if (Block != 0)
+			{
+				(*ClockRef)->PrepareBlock();
+			}
+			const int32 SeekTick = Seek(Block);
+			if (SeekTick != INDEX_NONE)
+			{
+				(*ClockRef)->SeekTo(0, SeekTick, SeekTick);
+			}
+			(*ClockRef)->Advance(0, NumSamplesPerBlock);
+			Generator->OnGenerateAudio(Buffer.GetData(), Buffer.Num());
+
+			OutFirstEntryOfBlock.Add(OutEntries.Num());
+			while (auto PosRef = Cursor.ConsumeNext())
+			{
+				OutEntries.Add(*PosRef);
+			}
+		}
+		return Test.TestTrue("Analyzer wrote entries", OutEntries.Num() > 0);
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMidiSongPosVertexAnalyzerTestSeekGeneration,
+		"Harmonix.Metasound.Analysis.MidiSongPosVertexAnalyzer.SeekGeneration",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMidiSongPosVertexAnalyzerTestSeekGeneration::RunTest(const FString&)
+	{
+		using HarmonixMetasound::Analysis::FMidiClockSongPosition;
+
+		// A long jump forward, then back, half a second apart.
+		constexpr int32 FirstSeekBlock = 50;
+		constexpr int32 FirstSeekTick = 20000;
+		constexpr int32 SecondSeekBlock = 100;
+		constexpr int32 SecondSeekTick = 1000;
+		TArray<FMidiClockSongPosition> Entries;
+		TArray<int32> FirstEntryOfBlock;
+		const bool bRendered = RenderWithSeeks(*this, false, 150,
+			[](int32 Block)
+			{
+				return Block == FirstSeekBlock ? FirstSeekTick : Block == SecondSeekBlock ? SecondSeekTick : INDEX_NONE;
+			},
+			Entries, FirstEntryOfBlock);
+		UTEST_TRUE("Rendered", bRendered);
+
+		const uint32 Base = Entries[0].SeekGeneration;
+		int32 FirstAfterSeek = INDEX_NONE;
+		int32 SecondAfterSeek = INDEX_NONE;
+		for (int32 Index = 0; Index < Entries.Num(); ++Index)
+		{
+			const uint32 Generation = Entries[Index].SeekGeneration;
+			UTEST_TRUE("Generation never steps back or skips", Index == 0 || Generation - Entries[Index - 1].SeekGeneration <= 1);
+			if (Generation == Base + 1 && FirstAfterSeek == INDEX_NONE)
+			{
+				FirstAfterSeek = Index;
+			}
+			if (Generation == Base + 2 && SecondAfterSeek == INDEX_NONE)
+			{
+				SecondAfterSeek = Index;
+			}
+		}
+		UTEST_TRUE("Ends two seeks on", Entries.Last().SeekGeneration == Base + 2);
+
+		// Each seek's first entry is in its own block, is the discontinuous anchor, and sits at the destination.
+		UTEST_TRUE("First seek counted", FirstAfterSeek != INDEX_NONE);
+		UTEST_TRUE("Not before the first seek", FirstAfterSeek >= FirstEntryOfBlock[FirstSeekBlock]);
+		UTEST_TRUE("Not after the first seek's block", FirstAfterSeek < FirstEntryOfBlock[FirstSeekBlock + 1]);
+		UTEST_TRUE("First seek lands an anchor", Entries[FirstAfterSeek].IsAnchor());
+		UTEST_TRUE("First seek's anchor is discontinuous", Entries[FirstAfterSeek].bDiscontinuous);
+		UTEST_TRUE("First seek's anchor is at the destination", Entries[FirstAfterSeek].UpToTick >= FirstSeekTick);
+
+		UTEST_TRUE("Second seek counted", SecondAfterSeek != INDEX_NONE);
+		UTEST_TRUE("Not before the second seek", SecondAfterSeek >= FirstEntryOfBlock[SecondSeekBlock]);
+		UTEST_TRUE("Not after the second seek's block", SecondAfterSeek < FirstEntryOfBlock[SecondSeekBlock + 1]);
+		UTEST_TRUE("Second seek lands an anchor", Entries[SecondAfterSeek].IsAnchor());
+		UTEST_TRUE("Second seek's anchor is discontinuous", Entries[SecondAfterSeek].bDiscontinuous);
+		UTEST_TRUE("Second seek's anchor is at the destination",
+			Entries[SecondAfterSeek].UpToTick >= SecondSeekTick && Entries[SecondAfterSeek].UpToTick < FirstSeekTick);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMidiSongPosVertexAnalyzerTestLoopIsNotASeek,
+		"Harmonix.Metasound.Analysis.MidiSongPosVertexAnalyzer.LoopIsNotASeek",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMidiSongPosVertexAnalyzerTestLoopIsNotASeek::RunTest(const FString&)
+	{
+		// Long enough to go round the six bar loop more than once.
+		TArray<HarmonixMetasound::Analysis::FMidiClockSongPosition> Entries;
+		TArray<int32> FirstEntryOfBlock;
+		const bool bRendered = RenderWithSeeks(*this, true, 1500, [](int32) { return INDEX_NONE; }, Entries, FirstEntryOfBlock);
+		UTEST_TRUE("Rendered", bRendered);
+
+		bool bLooped = false;
+		for (int32 Index = 1; Index < Entries.Num(); ++Index)
+		{
+			bLooped |= Entries[Index].UpToTick < Entries[Index - 1].UpToTick;
+			UTEST_TRUE("A loop leaves the generation alone", Entries[Index].SeekGeneration == Entries[0].SeekGeneration);
+		}
+		UTEST_TRUE("The clock looped", bLooped);
 		return true;
 	}
 }

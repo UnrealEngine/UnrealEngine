@@ -13,6 +13,13 @@
 
 struct FMusicClockHistoryDebugLog;
 
+// Song seconds as UMetasoundMusicSource reports them, plus the seek count of the timeline they lie on.
+struct FMetasoundMusicSourceTime
+{
+	double SongSeconds = 0.0;
+	uint32 SeekGeneration = 0;
+};
+
 #define UE_API HARMONIXMETASOUND_API
 
 class UAudioComponent;
@@ -109,7 +116,7 @@ public:
 
 	// Song seconds as GetCurrentSongPos reports them, minus the loop wrap, at a real time plus delta OffsetSeconds.
 	// Unset before the first anchor.
-	UE_API TOptional<double> GetSongTimeAtPlatformTime(double PlatformTimeSeconds, double OffsetSeconds = 0.0) const;
+	UE_API TOptional<FMetasoundMusicSourceTime> GetSongTimeAtPlatformTime(double PlatformTimeSeconds, double OffsetSeconds = 0.0) const;
 
 private:
 	// ---- Connection State ----
@@ -174,6 +181,8 @@ private:
 
 	bool bSeekDetected = false;
 	bool bLoopDetected = false;
+	// The history's seek count at the last anchored refresh. Unset until one is read, so attaching is not a seek.
+	TOptional<uint32> LastSeekGeneration;
 
 	// ---- Internal Methods ----
 
@@ -201,11 +210,13 @@ private:
 	/** Apply the smoothed tick to CurrentPos for offset clock playback (clock tick != tempo map tick). */
 	UE_API void UpdateSmoothedPositionForOffsetClock(float SmoothedTick, float SmoothedTempoMapTick);
 
-	/** Calculate song position with loop wrapping or monotonic advancement. */
-	UE_API FMidiSongPos CalculateSongPosForLoopingOrMonotonic(float AbsoluteMs, float& InOutPositionTick, bool& OutSeekDetected, bool& OutLoopDetected) const;
+	/** Calculate song position with loop wrapping or monotonic advancement. bInferSeek false skips seek detection. */
+	UE_API FMidiSongPos CalculateSongPosForLoopingOrMonotonic(float AbsoluteMs, float& InOutPositionTick, bool& OutSeekDetected, bool& OutLoopDetected,
+		bool bInferSeek = true) const;
 
-	/** Calculate song position for an offset clock with a tick delta from the tempo map. */
-	UE_API FMidiSongPos CalculateSongPosForOffsetClock(float PositionMs, float ClockTickOffset, float& InOutPositionTick, bool& OutSeekDetected) const;
+	/** Song position for an offset clock, ticks shifted from the tempo map. bInferSeek false skips seek detection. */
+	UE_API FMidiSongPos CalculateSongPosForOffsetClock(float PositionMs, float ClockTickOffset, float& InOutPositionTick, bool& OutSeekDetected,
+		bool bInferSeek = true) const;
 
 	/** Detect a seek by comparing actual tick delta to expected delta based on tempo and frame time. */
 	UE_API bool CheckForSeek(float FirstTick, float NextTick, float CurrentTempo, int32 TicksPerQuarter) const;
