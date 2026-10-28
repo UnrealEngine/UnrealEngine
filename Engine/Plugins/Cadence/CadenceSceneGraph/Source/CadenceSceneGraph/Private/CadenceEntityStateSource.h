@@ -87,9 +87,21 @@ public:
 		return Depth;
 	}
 
+	/** Resolved on each call: a pawn that adds its possessable after its first predicted tick was tracked without one, and tracking is never re-offered. */
 	virtual const APlayerState* GetDrivingPlayer_GameThread() const override
 	{
-		return UE::CadenceSceneGraph::ResolvePossessingPlayer(Possessable.Get());
+		return UE::CadenceSceneGraph::ResolvePossessingPlayer(FindPossessable());
+	}
+
+	const verse::possessable_component* FindPossessable() const
+	{
+		if (const verse::possessable_component* Captured = Possessable.Get())
+		{
+			return Captured;
+		}
+		const verse::transform_component* TransformComponent = Transform.Get();
+		const verse::entity* Entity = TransformComponent ? TransformComponent->GetEntity() : nullptr;
+		return Entity ? Entity->GetComponentByType<verse::possessable_component>() : nullptr;
 	}
 
 	virtual bool GetVisualTransform_GameThread(FTransform& OutWorld) const override
