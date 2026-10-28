@@ -2,9 +2,11 @@
 
 #include "BindableValue/UAFBindableValueCustomization.h"
 #include "BindableValue/UAFBindableCustomizationUtils.h"
+#include "BindableValue/UAFFunctionCallCustomization.h"
 
 #include "DetailWidgetRow.h"
 #include "HAL/IConsoleManager.h"
+#include "Logging/TokenizedMessage.h"
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
 #include "Framework/Application/SlateApplication.h"
@@ -30,6 +32,7 @@
 #include "Param/ParamType.h"
 
 #include "BindableValue/UAFBindableTypes.h"
+#include "BindableValue/UAFFunctionCall.h"
 #include "BindableValue/UAFPropertyBinding.h"
 #include "BindableValue/SBindableValueDropTarget.h"
 #include "PropertyBindingPath.h"
@@ -37,6 +40,7 @@
 #include "Settings/UAFEditorUserSettings.h"
 #include "SEnumCombo.h"
 #include "IDetailChildrenBuilder.h"
+#include "IDetailPropertyRow.h"
 #include "DetailLayoutBuilder.h"
 #include "InstancedStructDetails.h"
 #include "PropertyBagDetails.h"
@@ -46,6 +50,8 @@
 #include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
+#include "Widgets/SCompoundWidget.h"
+#include "Rendering/DrawElements.h"
 #include "PropertyCustomizationHelpers.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Param/ParamCompatibility.h"
@@ -74,6 +80,130 @@ namespace
 
 // Below this the picker is arranged narrower than its own chrome and the dropdown caret lands on the type lozenge.
 constexpr float BindingPickerMinWidth = 72.f;
+
+// How far the details panel indents the name column for each nested level.
+constexpr float DetailIndentWidth = 16.f;
+
+// The padding the details panel puts in front of every value, from DetailWidgetConstants::RightRowPadding.
+constexpr float DetailValuePadding = 12.f;
+
+// Every concrete bindable names its constant this.
+const FName NAME_ConstantValue("ConstantValue");
+
+// Makes the struct held by InHandle's FInstancedStruct its only child, and returns the handles to that struct's members.
+// Those members have no handles until then.
+TArray<TSharedPtr<IPropertyHandle>> AddHeldStructChildren(const TSharedRef<IPropertyHandle>& InHandle)
+{
+	InHandle->RemoveChildren();
+	return InHandle->AddChildStructure(MakeShared<FInstancedStructProvider>(InHandle));
+}
+
+// The handle in InHandles to the member called InName, or null when there is none.
+TSharedPtr<IPropertyHandle> FindMemberHandle(TConstArrayView<TSharedPtr<IPropertyHandle>> InHandles, FName InName)
+{
+	const TSharedPtr<IPropertyHandle>* MemberHandle = InHandles.FindByPredicate([InName](const TSharedPtr<IPropertyHandle>& InHandle)
+	{
+		const FProperty* Property = InHandle.IsValid() ? InHandle->GetProperty() : nullptr;
+		return Property != nullptr && Property->GetFName() == InName;
+	});
+	return MemberHandle != nullptr ? *MemberHandle : TSharedPtr<IPropertyHandle>();
+}
+
+// How many function arguments InHandle is nested in, counting itself when it is one.
+int32 GetFunctionArgumentDepth(const TSharedRef<IPropertyHandle>& InHandle)
+{
+	int32 Depth = 0;
+	for (TSharedPtr<IPropertyHandle> Handle = InHandle; Handle.IsValid(); Handle = Handle->GetParentHandle())
+	{
+		const FStructProperty* StructProperty = CastField<FStructProperty>(Handle->GetProperty());
+		if (StructProperty != nullptr && StructProperty->Struct == FUAFFunctionArgument::StaticStruct())
+		{
+			++Depth;
+		}
+	}
+	return Depth;
+}
+
+// The default value of the function input that InArgumentHandle's argument supplies.
+// Empty when the argument names none of the function's inputs, or the function can't be found.
+TInstancedStruct<FBindableValueBase> FindDefaultArgumentValue(const TSharedRef<IPropertyHandle>& InArgumentHandle)
+{
+	// The argument's call is two levels up, past its Arguments array.
+	const TSharedPtr<IPropertyHandle> ArgumentsHandle = InArgumentHandle->GetParentHandle();
+	const TSharedPtr<IPropertyHandle> CallHandle = ArgumentsHandle.IsValid() ? ArgumentsHandle->GetParentHandle() : nullptr;
+	const FStructProperty* CallProperty = CallHandle.IsValid() ? CastField<FStructProperty>(CallHandle->GetProperty()) : nullptr;
+	if (CallProperty == nullptr || CallProperty->Struct != FUAFFunctionCall::StaticStruct())
+	{
+		return TInstancedStruct<FBindableValueBase>();
+	}
+
+	// The details panel only lists the arguments of calls that are the same in every selected object, so the first one will do.
+	const FUAFFunctionCall* Call = nullptr;
+	CallHandle->EnumerateConstRawData([&Call](const void* InRawData, const int32, const int32)
+	{
+		Call = static_cast<const FUAFFunctionCall*>(InRawData);
+		return false;
+	});
+	const FUAFFunctionArgument* Argument = nullptr;
+	InArgumentHandle->EnumerateConstRawData([&Argument](const void* InRawData, const int32, const int32)
+	{
+		Argument = static_cast<const FUAFFunctionArgument*>(InRawData);
+		return false;
+	});
+	if (Call == nullptr || Argument == nullptr)
+	{
+		return TInstancedStruct<FBindableValueBase>();
+	}
+
+	const FRigVMGraphFunctionHeader Header = UE::UAF::UncookedOnly::FUtils::ResolveFunctionHeader(Call->GetFunction());
+	const FRigVMGraphFunctionArgument* Input = Header.Arguments.FindByPredicate([Argument](const FRigVMGraphFunctionArgument& InInput)
+	{
+		return UE::UAF::UncookedOnly::BindingPropertyUtils::IsCallerSuppliedInput(InInput) && InInput.Name == Argument->GetName();
+	});
+	return Input != nullptr ? UE::UAF::UncookedOnly::BindingPropertyUtils::MakeDefaultArgumentValue(*Input) : TInstancedStruct<FBindableValueBase>();
+}
+
+// Indents a function argument's value by one level for each call the argument is nested in.
+// The deepest level gets the same drop shadow as the details panel's name column indent.
+class SFunctionArgumentIndent : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SFunctionArgumentIndent) {}
+		SLATE_DEFAULT_SLOT(FArguments, Content)
+	SLATE_END_ARGS()
+
+	// InDepth comes from GetFunctionArgumentDepth.
+	void Construct(const FArguments& InArgs, int32 InDepth)
+	{
+		Depth = InDepth;
+
+		ChildSlot
+		.Padding(FMargin(DetailIndentWidth * Depth, 0.f, 0.f, 0.f))
+		.VAlign(VAlign_Center)
+		[
+			InArgs._Content.Widget
+		];
+	}
+
+	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override
+	{
+		// The indent starts at the edge of the value column, in the details panel's padding in front of this widget.
+		// The shadow is shifted by that padding, so the value keeps the same padding as in any other row.
+		if (Depth > 0)
+		{
+			FSlateDrawElement::MakeBox(
+				OutDrawElements,
+				LayerId,
+				AllottedGeometry.ToPaintGeometry(FVector2f(DetailIndentWidth, AllottedGeometry.GetLocalSize().Y), FSlateLayoutTransform(FVector2f(DetailIndentWidth * (Depth - 1) - DetailValuePadding, 0.f))),
+				FAppStyle::GetBrush("DetailsView.ArrayDropShadow"));
+		}
+
+		return SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+	}
+
+private:
+	int32 Depth = 0;
+};
 
 /**
  * Resolves the allowed element type from a meta tag on InPropertyHandle. For an array element the
@@ -131,6 +261,71 @@ private:
 
 namespace UE::UAF::Editor
 {
+
+FBindablePropertyHandle::FBindablePropertyHandle(const TSharedPtr<IPropertyHandle>& InHandle)
+	: Handle(InHandle)
+{
+	bIsInstancedStructBindable = GetPropertyStruct() == TBaseStructure<FInstancedStruct>::Get();
+}
+
+const UScriptStruct* FBindablePropertyHandle::GetPropertyStruct() const
+{
+	const FStructProperty* StructProperty = Handle.IsValid() ? CastField<FStructProperty>(Handle->GetProperty()) : nullptr;
+	return StructProperty != nullptr ? StructProperty->Struct : nullptr;
+}
+
+const UScriptStruct* FBindablePropertyHandle::GetBindableStruct() const
+{
+	if (!bIsInstancedStructBindable)
+	{
+		return GetPropertyStruct();
+	}
+
+	const UScriptStruct* HeldStruct = nullptr;
+	Handle->EnumerateConstRawData([this, &HeldStruct](const void* RawData, const int32, const int32) -> bool
+	{
+		HeldStruct = GetRawBindableStruct(RawData);
+		return false;
+	});
+	return HeldStruct;
+}
+
+const UScriptStruct* FBindablePropertyHandle::GetRawBindableStruct(const void* InRawData) const
+{
+	if (!bIsInstancedStructBindable)
+	{
+		return GetPropertyStruct();
+	}
+
+	return InRawData != nullptr ? static_cast<const FInstancedStruct*>(InRawData)->GetScriptStruct() : nullptr;
+}
+
+bool FBindablePropertyHandle::FirstHasBinding() const
+{
+	bool bResult = false;
+	ForEachConst([&bResult](const FBindableValueBase& Bindable) -> bool
+	{
+		bResult = Bindable.HasBinding();
+		return false;
+	});
+	return bResult;
+}
+
+FString FBindablePropertyHandle::ExportText(TNotNull<const UScriptStruct*> InBindableStruct, TNotNull<const uint8*> InBindableMemory) const
+{
+	FString TextValue;
+	if (bIsInstancedStructBindable)
+	{
+		FInstancedStruct Wrapper;
+		Wrapper.InitializeAs(InBindableStruct, InBindableMemory);
+		FInstancedStruct::StaticStruct()->ExportText(TextValue, &Wrapper, &Wrapper, nullptr, 0, nullptr, /*bAllowNativeOverride=*/true);
+		return TextValue;
+	}
+
+	// Passing the value as its own defaults writes every member, including an empty binding.
+	InBindableStruct->ExportText(TextValue, InBindableMemory, InBindableMemory, nullptr, 0, nullptr, /*bAllowNativeOverride=*/true);
+	return TextValue;
+}
 
 const FName FBindableValueCustomization::BindableStructTypeMetaKey(TEXT("BindableStructType"));
 const FName FBindableValueCustomization::BindableObjectTypeMetaKey(TEXT("BindableObjectType"));
@@ -270,9 +465,12 @@ FText FBindableValueCustomization::BuildBindingTooltip(const FUAFPropertyBinding
 	return FText::FromString(Builder.ToString());
 }
 
-void FBindableValueCustomization::ApplyBinding(const FUAFPropertyBinding& InBinding, UEnum* InEnumClass)
+void FBindableValueCustomization::ApplyBinding(FUAFPropertyBinding InBinding, UEnum* InEnumClass)
 {
 	const FScopedTransaction Transaction(LOCTEXT("SetBindingTransaction", "Set Binding"));
+
+	// A function binding needs an argument for each of the function's inputs, which start at the inputs' pin defaults.
+	UncookedOnly::BindingPropertyUtils::RegenerateFunctionArguments(InBinding.FunctionCall);
 
 	// Any cross-asset variable source needs promotion, not only shared-variables assets:
 	// a Local variable of a module/system picked (or dropped) here would otherwise bind
@@ -313,7 +511,7 @@ void FBindableValueCustomization::ApplyBinding(const FUAFPropertyBinding& InBind
 const FBindableValueBase* FBindableValueCustomization::GetFirstBindable() const
 {
 	const FBindableValueBase* Result = nullptr;
-	ForEachConstBindableValue(PropertyHandle, [&Result](const FBindableValueBase& Bindable) -> bool
+	BindableHandle.ForEachConst([&Result](const FBindableValueBase& Bindable) -> bool
 	{
 		Result = &Bindable;
 		return false;
@@ -401,6 +599,11 @@ bool FBindableValueCustomization::IsBindingCoerced() const
 
 const FSlateBrush* FBindableValueCustomization::GetBindingIndicatorBrush() const
 {
+	if (UncookedOnly::BindingPropertyUtils::Validation::GetSeverity(CachedValidationResult) == EMessageSeverity::Error)
+	{
+		return FAppStyle::GetBrush(TEXT("Icons.Error"));
+	}
+
 	// Invalid underlying struct type on FBindableStruct
 	if ((IsBindableA<FBindableStruct>() && !HasValidBindableStructType()) || CachedValidationResult != UncookedOnly::EBindingValidationResult::Valid)
 	{
@@ -422,6 +625,11 @@ const FSlateBrush* FBindableValueCustomization::GetBindingIndicatorBrush() const
 
 FSlateColor FBindableValueCustomization::GetBindingIndicatorColor() const
 {
+	if (UncookedOnly::BindingPropertyUtils::Validation::GetSeverity(CachedValidationResult) == EMessageSeverity::Error)
+	{
+		return FSlateColor(FStyleColors::Error);
+	}
+
 	if ((IsBindableA<FBindableStruct>() && !HasValidBindableStructType()) || CachedValidationResult != UncookedOnly::EBindingValidationResult::Valid)
 	{
 		return FSlateColor(FStyleColors::Warning);
@@ -505,7 +713,7 @@ void FBindableValueCustomization::RecomputeBindingDisplay()
 	}
 
 	bMultipleValues = false;
-	ForEachConstBindableValue(PropertyHandle, [this, FirstBinding](const FBindableValueBase& Base) -> bool
+	BindableHandle.ForEachConst([this, FirstBinding](const FBindableValueBase& Base) -> bool
 	{
 		const FUAFPropertyBinding* Binding = Base.GetBinding();
 		const bool bDivergent = (Binding == nullptr) != (FirstBinding == nullptr) || (Binding != nullptr && *Binding != *FirstBinding);
@@ -563,6 +771,15 @@ void FBindableValueCustomization::HandleGraphModified(ERigVMGraphNotifType InNot
 {
 	switch (InNotifType)
 	{
+	case ERigVMGraphNotifType::PinAdded:
+	case ERigVMGraphNotifType::PinRemoved:
+	case ERigVMGraphNotifType::PinRenamed:
+	case ERigVMGraphNotifType::PinDirectionChanged:
+	case ERigVMGraphNotifType::PinTypeChanged:
+	case ERigVMGraphNotifType::PinIndexChanged:
+		RecomputeBindingDisplay();
+		RefreshDetailsView();
+		break;
 	case ERigVMGraphNotifType::NodeRemoved:
 	case ERigVMGraphNotifType::NodeAdded:
 	case ERigVMGraphNotifType::NodeRenamed:
@@ -647,8 +864,7 @@ void FBindableValueCustomization::HandleGoToBinding() const
 
 const UScriptStruct* FBindableValueCustomization::GetBindableValueScriptStruct() const
 {
-	const FStructProperty* StructProperty = PropertyHandle.IsValid() ? CastField<FStructProperty>(PropertyHandle->GetProperty()) : nullptr;
-	return StructProperty != nullptr ? StructProperty->Struct : nullptr;
+	return BindableHandle.GetBindableStruct();
 }
 
 const UScriptStruct* FBindableValueCustomization::GetBindableStructType() const
@@ -859,7 +1075,7 @@ void FBindableValueCustomization::SubscribeToRigVMAssetChanges()
 	};
 
 	SubscribeToModified(CurrentRigVMAsset.Get());
-	ForEachConstBindableValue(PropertyHandle, [&SubscribeToModified](const FBindableValueBase& Bindable) -> bool
+	BindableHandle.ForEachConst([&SubscribeToModified](const FBindableValueBase& Bindable) -> bool
 	{
 		if (const FUAFPropertyBinding* Binding = Bindable.GetBinding())
 		{
@@ -873,6 +1089,7 @@ void FBindableValueCustomization::SubscribeToRigVMAssetChanges()
 void FBindableValueCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> InPropertyHandle, FDetailWidgetRow& InHeaderRow, IPropertyTypeCustomizationUtils& InCustomizationUtils)
 {
 	PropertyHandle = InPropertyHandle;
+	BindableHandle = FBindablePropertyHandle(PropertyHandle);
 	PropertyUtilities = InCustomizationUtils.GetPropertyUtilities();
 	ResolveCurrentRigVMAsset();
 
@@ -980,7 +1197,20 @@ void FBindableValueCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> In
 
 	// Generate the widget representing the ConstantValue part of a FBindableValue type
 	TSharedRef<SWidget> ConstantWidget = SNullWidget::NullWidget;
-	ConstantValueHandle = PropertyHandle->GetChildHandle(FName("ConstantValue"));
+	const FName BindingMemberName = GET_MEMBER_NAME_CHECKED(FBindableValueBase, Binding);
+	if (BindableHandle.IsInstancedStructBindable())
+	{
+		// A function argument holds its bindable in an FInstancedStruct.
+		const TArray<TSharedPtr<IPropertyHandle>> MemberHandles = AddHeldStructChildren(PropertyHandle.ToSharedRef());
+		ConstantValueHandle = FindMemberHandle(MemberHandles, NAME_ConstantValue);
+		BindingHandle = FindMemberHandle(MemberHandles, BindingMemberName);
+	}
+	else
+	{
+		ConstantValueHandle = PropertyHandle->GetChildHandle(NAME_ConstantValue);
+		BindingHandle = PropertyHandle->GetChildHandle(BindingMemberName, /*bRecurse=*/false);
+	}
+
 	if (ConstantValueHandle.IsValid())
 	{
 		// Forwards any UProperty and runtime metadata to the constant value handle
@@ -1161,6 +1391,34 @@ void FBindableValueCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> In
 								return GetBindingDisplayName();
 							})
 						]
+						// Repair button, shown when a function binding's arguments no longer match the function's inputs
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(4.f, 0.f, 0.f, 0.f)
+						[
+							SNew(SButton)
+							// SimpleButton's hover colour is the same as the binding picker's, so it wouldn't show.
+							.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
+							.ContentPadding(FMargin(2.f, 1.f))
+							.IsFocusable(false)
+							.ToolTipText(LOCTEXT("UpdateArgumentsTooltip", "Update arguments to match the current function's signature. Existing values are kept where possible."))
+							.Visibility_Lambda([this]() -> EVisibility
+							{
+								const bool bArgumentsOutOfDate = !bMultipleValues && IsBindingFunction() && CachedValidationResult == UncookedOnly::EBindingValidationResult::FunctionArgumentsInvalid;
+								return bArgumentsOutOfDate ? EVisibility::Visible : EVisibility::Collapsed;
+							})
+							.OnClicked_Lambda([this]() -> FReply
+							{
+								HandleUpdateArguments();
+								return FReply::Handled();
+							})
+							[
+								SNew(SImage)
+								.Image(FAppStyle::GetBrush("MessageLog.Fix"))
+								.ColorAndOpacity(FSlateColor::UseForeground())
+							]
+						]
 						// Slot for type/warning/coercion iconography
 						+ SHorizontalBox::Slot()
 						.AutoWidth()
@@ -1313,8 +1571,56 @@ void FBindableValueCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> In
 	}
 }
 
+void FBindableValueCustomization::BuildFunctionArgumentRows(IDetailChildrenBuilder& ChildBuilder)
+{
+	const FUAFPropertyBinding* Binding = GetFirstBinding();
+	if (bMultipleValues || !BindingHandle.IsValid() || Binding == nullptr || Binding->SourceType != EUAFBindingSourceType::Function || Binding->FunctionCall.GetArguments().IsEmpty())
+	{
+		return;
+	}
+
+	// The binding is held in an FInstancedStruct.
+	const TSharedPtr<IPropertyHandle> FunctionCallHandle = FindMemberHandle(AddHeldStructChildren(BindingHandle.ToSharedRef()), GET_MEMBER_NAME_CHECKED(FUAFPropertyBinding, FunctionCall));
+	if (!FunctionCallHandle.IsValid())
+	{
+		return;
+	}
+
+	// Editing an argument can change whether the binding is valid, for example by binding it to a function.
+	FunctionCallHandle->SetOnChildPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FBindableValueCustomization::RecomputeBindingDisplay));
+	const bool bArgumentsOutOfDate = CachedValidationResult == UncookedOnly::EBindingValidationResult::FunctionArgumentsInvalid;
+	FUAFFunctionCallCustomization::AddArgumentRows(FunctionCallHandle.ToSharedRef(), Binding->FunctionCall, !bArgumentsOutOfDate, ChildBuilder);
+}
+
+void FBindableValueCustomization::HandleUpdateArguments()
+{
+	const FScopedTransaction Transaction(LOCTEXT("UpdateArgumentsTransaction", "Update Binding Arguments"));
+	ApplyBindableViaFormattedString<FBindableValueBase>([](FBindableValueBase* Bindable) -> bool
+	{
+		const FUAFPropertyBinding* ExistingBinding = Bindable->GetBinding();
+		if (ExistingBinding == nullptr)
+		{
+			return false;
+		}
+
+		FUAFPropertyBinding Binding = *ExistingBinding;
+		if (!UncookedOnly::BindingPropertyUtils::RegenerateFunctionArguments(Binding.FunctionCall))
+		{
+			return false;
+		}
+
+		Bindable->SetBinding(MoveTemp(Binding));
+		return true;
+	});
+
+	RecomputeBindingDisplay();
+	RefreshDetailsView();
+}
+
 void FBindableValueCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils)
 {
+	BuildFunctionArgumentRows(ChildBuilder);
+
 	// When binding is mandatory (or there is no valid property handle), there are no constant-value children to expose.
 	if (bHasRequiredBindingMetadataTag || !ConstantValueHandle.IsValid())
 	{
@@ -1325,9 +1631,9 @@ void FBindableValueCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> 
 	if (IsBindableA<FBindableStruct>() && HasValidBindableStructType())
 	{
 		const TSharedRef<FInstancedStructProvider> StructProvider = MakeShared<FInstancedStructProvider>(ConstantValueHandle);
-		const TAttribute<bool> IsConstantEnabled = TAttribute<bool>::CreateLambda([Handle = PropertyHandle]()
+		const TAttribute<bool> IsConstantEnabled = TAttribute<bool>::CreateLambda([Handle = BindableHandle]()
 			{
-				return !FirstBindableHasBinding(Handle);
+				return !Handle.FirstHasBinding();
 			});
 
 		
@@ -1381,7 +1687,7 @@ void FBindableValueCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> 
 			if (ChildHandle.IsValid())
 			{
 				ChildBuilder.AddProperty(ChildHandle.ToSharedRef())
-					.IsEnabled(TAttribute<bool>::CreateLambda([Handle = PropertyHandle]() { return !FirstBindableHasBinding(Handle); }));
+					.IsEnabled(TAttribute<bool>::CreateLambda([Handle = BindableHandle]() { return !Handle.FirstHasBinding(); }));
 			}
 		}
 	}
@@ -1394,13 +1700,103 @@ void FBindableValueCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> 
 		Params.PropUtils = PropertyUtilities;
 		Params.ChildRowFeatures = EPropertyBagChildRowFeatures::Fixed;
 		ChildBuilder.AddCustomBuilder(MakeShared<FBindableContainerValueDetails>(Params,
-			TAttribute<bool>::CreateLambda([Handle = PropertyHandle]()
+			TAttribute<bool>::CreateLambda([Handle = BindableHandle]()
 			{
-				return !FirstBindableHasBinding(Handle);
+				return !Handle.FirstHasBinding();
 			})));
 	}
 
 	// All other types: intentionally empty, which hides the ConstantValue child row.
+}
+
+FUAFFunctionArgumentCustomization::FUAFFunctionArgumentCustomization(TWeakPtr<UE::Workspace::IWorkspaceEditor> InWorkspaceEditor)
+	: WeakWorkspaceEditor(MoveTemp(InWorkspaceEditor))
+{
+}
+
+void FUAFFunctionArgumentCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> InPropertyHandle, FDetailWidgetRow& InHeaderRow, IPropertyTypeCustomizationUtils& InCustomizationUtils)
+{
+	ValueHandle = InPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FUAFFunctionArgument, Value));
+	if (!ValueHandle.IsValid())
+	{
+		return;
+	}
+
+	PropertyUtilities = InCustomizationUtils.GetPropertyUtilities();
+	DefaultValue = FindDefaultArgumentValue(InPropertyHandle);
+
+	ValueCustomization = MakeShared<FBindableValueCustomization>(WeakWorkspaceEditor);
+	ValueCustomization->CustomizeHeader(ValueHandle.ToSharedRef(), InHeaderRow, InCustomizationUtils);
+
+	// The row's own reset would reset the whole argument, which clears its name.
+	InHeaderRow.OverrideResetToDefault(FResetToDefaultOverride::Create(
+		FIsResetToDefaultVisible::CreateSP(this, &FUAFFunctionArgumentCustomization::IsResetToDefaultVisible),
+		FResetToDefaultHandler::CreateSP(this, &FUAFFunctionArgumentCustomization::ResetToDefault)));
+
+	// The bindable would otherwise name the row after the FInstancedStruct it lives in.
+	InHeaderRow.NameContent()
+	[
+		SNew(STextBlock)
+		.Font(IDetailLayoutBuilder::GetDetailFont())
+		.Text(InPropertyHandle->GetPropertyDisplayName())
+	];
+
+	// The details panel only indents the name column.
+	// Indenting the value as well, with the name column's drop shadow, shows which binding the argument belongs to.
+	// The indent fills the row's height so that it joins up with the rows above and below.
+	if (InHeaderRow.HasValueContent())
+	{
+		const TSharedRef<SWidget> ValueWidget = InHeaderRow.ValueContent().Widget;
+		InHeaderRow.ValueContent()
+		.VAlign(VAlign_Fill)
+		[
+			SNew(SFunctionArgumentIndent, GetFunctionArgumentDepth(InPropertyHandle))
+			[
+				ValueWidget
+			]
+		];
+	}
+}
+
+void FUAFFunctionArgumentCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils)
+{
+	if (ValueCustomization.IsValid() && ValueHandle.IsValid())
+	{
+		ValueCustomization->CustomizeChildren(ValueHandle.ToSharedRef(), ChildBuilder, CustomizationUtils);
+	}
+}
+
+bool FUAFFunctionArgumentCustomization::IsResetToDefaultVisible(TSharedPtr<IPropertyHandle> /*InPropertyHandle*/) const
+{
+	bool bDiffersFromDefault = false;
+	if (DefaultValue.IsValid() && ValueHandle.IsValid())
+	{
+		ValueHandle->EnumerateConstRawData([this, &bDiffersFromDefault](const void* InRawData, const int32, const int32)
+		{
+			const TInstancedStruct<FBindableValueBase>* Value = static_cast<const TInstancedStruct<FBindableValueBase>*>(InRawData);
+			bDiffersFromDefault = Value != nullptr && *Value != DefaultValue;
+			return !bDiffersFromDefault;
+		});
+	}
+	return bDiffersFromDefault;
+}
+
+void FUAFFunctionArgumentCustomization::ResetToDefault(TSharedPtr<IPropertyHandle> /*InPropertyHandle*/)
+{
+	if (!DefaultValue.IsValid() || !ValueHandle.IsValid())
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("ResetArgumentTransaction", "Reset Argument to Default"));
+	const FBindablePropertyHandle BindableHandle(ValueHandle);
+	ValueHandle->SetValueFromFormattedString(BindableHandle.ExportText(DefaultValue.GetScriptStruct(), DefaultValue.GetMemory()));
+
+	// The rows under the argument show its binding, which the reset may have removed.
+	if (PropertyUtilities.IsValid())
+	{
+		PropertyUtilities->RequestForceRefresh();
+	}
 }
 
 } // namespace UE::UAF::Editor

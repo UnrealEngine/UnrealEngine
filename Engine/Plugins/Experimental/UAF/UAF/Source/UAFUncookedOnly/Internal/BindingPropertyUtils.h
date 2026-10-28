@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/ArrayView.h"
 #include "Misc/Optional.h"
 #include "Templates/Function.h"
 #include "HAL/Platform.h"
@@ -23,11 +24,15 @@ struct FAnimNextParamType;
 struct FBindableValueBase;
 struct FBindableOutputBase;
 struct FUAFOutputPropertyBinding;
+struct FRigVMGraphFunctionArgument;
 struct FRigVMGraphFunctionHeader;
+struct FUAFFunctionArgument;
+struct FUAFFunctionCall;
 struct FUAFPropertyBinding;
 struct FInstancedStruct;
 enum class EUAFBindingSourceType : uint8;
 enum class EAnimNextExportedVariableFlags : uint32;
+namespace EMessageSeverity { enum Type : int; }
 
 // Type-driven editor traversal of an asset's binding properties.
 namespace UE::UAF::UncookedOnly
@@ -37,6 +42,8 @@ namespace UE::UAF::UncookedOnly
 		Valid,
 		FunctionNotFound,
 		FunctionIncompatible,
+		FunctionArgumentsInvalid,
+		FunctionNestingTooDeep,
 		FunctionNotCallableCrossAsset,
 		VariableNotFound,
 		VariableIncompatible,
@@ -135,19 +142,42 @@ namespace UE::UAF::UncookedOnly
 		static UAFUNCOOKEDONLY_API int32 ReStampStaleFunctionReferences(UObject& InObject);
 		static UAFUNCOOKEDONLY_API int32 ReStampStaleFunctionReferences(const UStruct* InStructType, void* InStructMemory);
 
+		// Rebuilds InOutCall's arguments to match its function's inputs, in declaration order.
+		// An input keeps the old argument with its name.
+		// An input with no such argument keeps the old argument at its position, if no input has that argument's name.
+		// A kept argument must still have the input's type, otherwise the input gets its pin default.
+		// A call with no function loses its arguments, and a call whose function can't be found keeps them.
+		// Returns whether the arguments changed.
+		static UAFUNCOOKEDONLY_API bool RegenerateFunctionArguments(FUAFFunctionCall& InOutCall);
+
+		// Whether the caller has to supply a value for InArgument, as opposed to an output, an execute context pin, or a variable the function reads for itself.
+		// This decides which inputs get an FUAFFunctionArgument, so anything that shows a function's arguments must use it too.
+		static UAFUNCOOKEDONLY_API bool IsCallerSuppliedInput(const FRigVMGraphFunctionArgument& InArgument);
+
+		// The value a new argument for InInput starts with, which is InInput's pin default in a bindable of InInput's type.
+		// Empty when InInput's type has no bindable.
+		static UAFUNCOOKEDONLY_API TInstancedStruct<FBindableValueBase> MakeDefaultArgumentValue(const FRigVMGraphFunctionArgument& InInput);
+
 		struct Validation
 		{
 			// Validates whether the function exists and is valid to call from InUsingObject,
 			static UE_API EBindingValidationResult ValidateFunctionReference(const FAnimNextFunctionReference& InFunction, const UObject* InUsingAsset, FName* OutResolvedFunctionName = nullptr);
 
-			// Validates whether the function has a single output signature, the output matches the required target-type and is valid to call from InUsingAsset. Sets OutSourceType to resolved source value type (the function return type)
-			static UE_API EBindingValidationResult ValidateFunctionBinding(const FAnimNextFunctionReference& InFunction, const FAnimNextParamType& InTargetType, const UObject* InUsingAsset, FName* OutResolvedFunctionName = nullptr, FAnimNextParamType* OutSourceType = nullptr);
+			// Validates whether InCall's function exists, its arguments match its inputs and don't nest too deeply, and it is valid to call from InUsingAsset.
+			// The function's outputs are not checked, so this suits calls that discard them.
+			static UE_API EBindingValidationResult ValidateFunctionCall(const FUAFFunctionCall& InCall, const UObject* InUsingAsset, FName* OutResolvedFunctionName = nullptr);
+
+			// Validates whether the function has a single output signature, the output matches the required target-type, InCall's arguments match its inputs and don't nest too deeply, and it is valid to call from InUsingAsset. Sets OutSourceType to resolved source value type (the function return type)
+			static UE_API EBindingValidationResult ValidateFunctionBinding(const FUAFFunctionCall& InCall, const FAnimNextParamType& InTargetType, const UObject* InUsingAsset, FName* OutResolvedFunctionName = nullptr, FAnimNextParamType* OutSourceType = nullptr);
 
 			// Validates whether a property binding (variable / sub-property / function source) is resolvable from within InUsingAsset. Sets OutSourceType to resolved source value type (binding type return type).
 			static UE_API EBindingValidationResult ValidatePropertyBinding(const FUAFPropertyBinding& InBinding, const FAnimNextParamType& InTargetType, const UObject* InUsingAsset, FName* OutResolvedFunctionName = nullptr, FAnimNextParamType* OutSourceType = nullptr);
 
 			// Whether the function has a single output signature and return type matches (or coerces to) InTargetType.
 			static UE_API bool CanFunctionBindToType(const FRigVMGraphFunctionHeader& InHeader, const FAnimNextParamType& InTargetType);
+
+			// Whether InArguments has exactly one argument for each of the function's inputs, matched by name and exact value type, and no other arguments.
+			static UE_API bool AreFunctionArgumentsValid(const FRigVMGraphFunctionHeader& InHeader, TConstArrayView<FUAFFunctionArgument> InArguments);
 
 			// Returns the underlying value type a bindable function provides (currently type of its single output value)
 			static UE_API FAnimNextParamType GetFunctionReturnType(const FRigVMGraphFunctionHeader& InHeader);
@@ -159,6 +189,10 @@ namespace UE::UAF::UncookedOnly
 			static UE_API FAnimNextParamType GetBindingValueType(const FUAFOutputPropertyBinding& InBinding);
 
 			static UE_API FText ResultToText(EBindingValidationResult InResult);
+
+			// How InResult is reported when the asset compiles. An error stops the asset compiling.
+			static UE_API EMessageSeverity::Type GetSeverity(EBindingValidationResult InResult);
+
 			static UE_API EBindingValidationResult ValidateOutputPropertyBinding(
 				const FUAFOutputPropertyBinding& InBinding,
 				const FAnimNextParamType& InValueType,

@@ -308,6 +308,11 @@ void FAnimNextEditorModule::StartupModule()
 		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FUAFLabelBindingCustomization>(); }));
 
 	PropertyModule.RegisterCustomPropertyTypeLayout(
+		"UAFFunctionArgument",
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda(
+			[] { return MakeShared<UE::UAF::Editor::FUAFFunctionArgumentCustomization>(); }));
+
+	PropertyModule.RegisterCustomPropertyTypeLayout(
 		"UAFFunctionCall",
 		FOnGetPropertyTypeCustomizationInstance::CreateLambda(
 			[] { return MakeShared<UE::UAF::Editor::FUAFFunctionCallCustomization>(); }));
@@ -684,6 +689,12 @@ void FAnimNextEditorModule::StartupModule()
 					return MakeShared<UE::UAF::Editor::FBindableOutputCustomization>(InWorkspaceEditor);
 				}));
 			}
+
+			// An argument's value is a bindable too, so it also navigates within this workspace editor.
+			InDetailsView->RegisterInstancedCustomPropertyTypeLayout("UAFFunctionArgument", FOnGetPropertyTypeCustomizationInstance::CreateLambda([InWorkspaceEditor]()
+			{
+				return MakeShared<UE::UAF::Editor::FUAFFunctionArgumentCustomization>(InWorkspaceEditor);
+			}));
 		});
 
 	UE::UniversalObjectLocator::IUniversalObjectLocatorEditorModule& UolEditorModule = FModuleManager::LoadModuleChecked<UE::UniversalObjectLocator::IUniversalObjectLocatorEditorModule>("UniversalObjectLocatorEditor");
@@ -776,6 +787,7 @@ void FAnimNextEditorModule::ShutdownModule()
 		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFTransformLabelBinding");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFQuaternionLabelBinding");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFBoneTransformLabelBinding");
+		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFFunctionArgument");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFFunctionCall");
 		PropertyModule.UnregisterCustomClassLayout("AnimNextVariableEntry");
 		PropertyModule.UnregisterCustomClassLayout("UAFSharedVariablesEntry");

@@ -22,6 +22,7 @@ namespace UE::UAF
 
 namespace UE::UAF::Editor
 {
+	class FUAFFunctionArgumentCustomization;
 	class FUAFFunctionCallCustomization;
 }
 
@@ -48,12 +49,15 @@ struct FUAFFunctionArgument
 #endif
 
 private:
+	friend class UE::UAF::Editor::FUAFFunctionArgumentCustomization;
+
 	// The name of the function input this argument supplies.
 	UPROPERTY()
 	FName Name;
 
 	// A bindable, so the value can be a constant or come from a variable or another function call.
-	UPROPERTY()
+	// The input's type decides the bindable's type, so the details panel must not offer to change it.
+	UPROPERTY(EditAnywhere, Category = "Function", meta = (StructTypeConst))
 	TInstancedStruct<FBindableValueBase> Value;
 };
 
@@ -102,7 +106,7 @@ private:
 	FAnimNextFunctionReference Function;
 
 	// The values for the function's inputs, matched to them by name.
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, EditFixedSize, Category = "Function", meta = (EditFixedOrder))
 	TArray<FUAFFunctionArgument> Arguments;
 };
 

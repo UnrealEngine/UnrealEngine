@@ -15,6 +15,11 @@
 struct FUAFAssetInstance;
 struct FAnimNextParamType;
 
+namespace UE::UAF::Editor
+{
+	class FBindableValueCustomization;
+}
+
 /**
  * Base struct for all strongly-typed bindable value wrappers.
  *
@@ -33,6 +38,7 @@ struct FBindableValueBase
 	GENERATED_BODY()
 
 	bool HasBinding() const { return Binding.IsValid(); }
+
 	const FUAFPropertyBinding* GetBinding() const
 	{
 		return Binding.GetPtr();
@@ -72,6 +78,19 @@ struct FBindableValueBase
 	// Retrieve bindable value underlying type from its UStruct, and instanced FBindableValueBase for any enum/struct/object variants
 	static UAF_API FAnimNextParamType GetBindableValueType(const UScriptStruct* InBindableStruct, const FBindableValueBase* InBindableInstance);
 
+	static UAF_API FAnimNextParamType GetBindableValueType(const TInstancedStruct<FBindableValueBase>& InBindable);
+
+#if WITH_EDITOR
+	// The bindable that holds a value of InType, or null when no bindable can, such as for strings, sets and maps.
+	// This is the inverse of GetBindableValueType.
+	static UAF_API UScriptStruct* GetBindableStructForType(const FAnimNextParamType& InType);
+
+	// A bindable that holds InType, with no binding.
+	// Its constant is InPinDefaultValue, the text of a RigVM pin default, or InType's default when that text is empty or does not import.
+	// Empty when GetBindableStructForType has no bindable for InType.
+	[[nodiscard]] static UAF_API TInstancedStruct<FBindableValueBase> MakeBindableForType(const FAnimNextParamType& InType, const FString& InPinDefaultValue = FString());
+#endif
+
 	/**
 	 * Serialize(FArchive&) reads the legacy binary binding, which older data stores before the tagged properties.
 	 * ImportTextItem also reads the legacy __Binding=(...) text field.
@@ -82,11 +101,13 @@ struct FBindableValueBase
 		UObject* Parent, FOutputDevice* ErrorText);
 
 protected:
+	friend class UE::UAF::Editor::FBindableValueCustomization;
+
 	/** Shared text import helper for the concrete subclasses. InStruct is the concrete type of this bindable. */
 	bool ImportBindableText(TNonNullPtr<const UScriptStruct> InStruct, const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText);
 
 	/** Optional binding. Empty = no binding; set = GetValue() resolves from the binding source at runtime. */
-	UPROPERTY(meta = (Hidden))
+	UPROPERTY(EditAnywhere, Category = "Binding", meta = (Hidden))
 	TInstancedStruct<FUAFPropertyBinding> Binding;
 };
 

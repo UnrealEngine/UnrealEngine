@@ -33,6 +33,7 @@ namespace UnrealBuildTool.Rules
 						"UAFAnimNodeEditor",
 						"ControlRig",
 						"RigVM",
+						"RigVMDeveloper",
 						"UAFControlRig",
 					}
 				);

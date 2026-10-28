@@ -1423,20 +1423,24 @@ void UUAFRigVMAssetEditorData::ValidateBindings(const FAnimNextRigVMAssetCompile
 
 	const UObject* ThisAsset = FUtils::GetAsset<UUAFRigVMAsset>(this);
 
-	auto ReportBindingDiagnostic = [&InContext, this](const FUAFBindingSite& InSite, const FText& InMessageText)
+	auto ReportBindingDiagnostic = [&InContext, this](const FUAFBindingSite& InSite, const FText& InMessageText, EMessageSeverity::Type InSeverity = EMessageSeverity::Warning)
 	{
 		const TInstancedStruct<FWorkspaceNavigationRequest> Navigation = InSite.BuildNavigationRequest ? InSite.BuildNavigationRequest() : FWorkspaceNavigationRequest::MakeForDetails(InSite.GetOwningObject(), InSite.PropertyPath);
 		UObject* NavigationObject = Navigation.IsValid() ? Navigation.Get<FWorkspaceNavigationRequest>().NavigationObject.Get() : nullptr;
 		if (NavigationObject != nullptr)
 		{
-			const TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(EMessageSeverity::Warning);
+			const TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(InSeverity);
 			Message->AddToken(FTextToken::Create(InMessageText));
 			Message->AddToken(FUAFNavigationToken::Create(NavigationObject, Navigation, FText::FromString(InSite.GetBindablePath())));
 			HandleMessageFromCompiler(Message, true);
 		}
+		else if (InSeverity == EMessageSeverity::Error)
+		{
+			InContext.Error(const_cast<UObject*>(InSite.GetOwningObject()), LOCTEXT("BindingInvalidFallback", "{0} {1} @@"), InMessageText, FText::FromString(InSite.GetBindablePath()));
+		}
 		else
 		{
-			InContext.Warning(const_cast<UObject*>(InSite.GetOwningObject()), LOCTEXT("BindingInvalidFallback", "{0} @@"), InMessageText);
+			InContext.Warning(const_cast<UObject*>(InSite.GetOwningObject()), LOCTEXT("BindingInvalidFallback", "{0} {1} @@"), InMessageText, FText::FromString(InSite.GetBindablePath()));
 		}
 	};
 
@@ -1446,7 +1450,7 @@ void UUAFRigVMAssetEditorData::ValidateBindings(const FAnimNextRigVMAssetCompile
 		const EBindingValidationResult Result = BindingPropertyUtils::Validation::ValidateOutputPropertyBinding(Binding, Type, ThisAsset);
 		if (Result != EBindingValidationResult::Valid)
 		{
-			const FText MessageText = FText::Format(LOCTEXT("InvalidOutputBinding", "Invalid write binding on {0}: {1}"), FText::FromString(Site.GetBindablePath()), BindingPropertyUtils::Validation::ResultToText(Result));
+			const FText MessageText = FText::Format(LOCTEXT("InvalidOutputBinding", "Invalid write binding: {0}"), BindingPropertyUtils::Validation::ResultToText(Result));
 			ReportBindingDiagnostic(Site, MessageText);
 		}
 	});
@@ -1467,8 +1471,8 @@ void UUAFRigVMAssetEditorData::ValidateBindings(const FAnimNextRigVMAssetCompile
 		{
 			// Prefer the resolved name if available otherwise fall back to the binding's stored (bind-time) label
 			const FString SourceLabel = ResolvedFunctionName.IsNone() ? Binding->GetSourceLabel() : ResolvedFunctionName.ToString();
-			const FText MessageText = FText::Format(LOCTEXT("BindingInvalid", "Binding '{0}' on {1}: {2}"), FText::FromString(SourceLabel), FText::FromString(InSite.GetBindablePath()), BindingPropertyUtils::Validation::ResultToText(ValidationResult));
-			ReportBindingDiagnostic(InSite, MessageText);
+			const FText MessageText = FText::Format(LOCTEXT("BindingInvalid", "Binding '{0}': {1}"), FText::FromString(SourceLabel), BindingPropertyUtils::Validation::ResultToText(ValidationResult));
+			ReportBindingDiagnostic(InSite, MessageText, BindingPropertyUtils::Validation::GetSeverity(ValidationResult));
 		}
 	});
 
@@ -1484,12 +1488,12 @@ void UUAFRigVMAssetEditorData::ValidateBindings(const FAnimNextRigVMAssetCompile
 		}
 
 		FName ResolvedFunctionName;
-		const EBindingValidationResult ValidationResult = BindingPropertyUtils::Validation::ValidateFunctionReference(InCall.GetFunction(), ThisAsset, &ResolvedFunctionName);
+		const EBindingValidationResult ValidationResult = BindingPropertyUtils::Validation::ValidateFunctionCall(InCall, ThisAsset, &ResolvedFunctionName);
 		if (ValidationResult != EBindingValidationResult::Valid)
 		{
 			const FString SourceLabel = ResolvedFunctionName.IsNone() ? InCall.GetDebugName() : ResolvedFunctionName.ToString();
-			const FText MessageText = FText::Format(LOCTEXT("FunctionCallInvalid", "Function call '{0}' on {1}: {2}"), FText::FromString(SourceLabel), FText::FromString(InSite.GetBindablePath()), BindingPropertyUtils::Validation::ResultToText(ValidationResult));
-			ReportBindingDiagnostic(InSite, MessageText);
+			const FText MessageText = FText::Format(LOCTEXT("FunctionCallInvalid", "Function call '{0}': {1}"), FText::FromString(SourceLabel), BindingPropertyUtils::Validation::ResultToText(ValidationResult));
+			ReportBindingDiagnostic(InSite, MessageText, BindingPropertyUtils::Validation::GetSeverity(ValidationResult));
 		}
 	});
 
@@ -1510,7 +1514,7 @@ void UUAFRigVMAssetEditorData::ValidateBindings(const FAnimNextRigVMAssetCompile
 		{
 			// Prefer the resolved current name; fall back to the reference's stored bind-time debug name when unresolved.
 			const FString SourceLabel = ResolvedFunctionName.IsNone() ? InReference.GetDebugName() : ResolvedFunctionName.ToString();
-			const FText MessageText = FText::Format(LOCTEXT("BindingInvalid", "Binding '{0}' on {1}: {2}"), FText::FromString(SourceLabel), FText::FromString(InSite.GetBindablePath()), BindingPropertyUtils::Validation::ResultToText(ValidationResult));
+			const FText MessageText = FText::Format(LOCTEXT("BindingInvalid", "Binding '{0}': {1}"), FText::FromString(SourceLabel), BindingPropertyUtils::Validation::ResultToText(ValidationResult));
 			ReportBindingDiagnostic(InSite, MessageText);
 		}
 	});
@@ -1529,7 +1533,7 @@ void UUAFRigVMAssetEditorData::ValidateBindings(const FAnimNextRigVMAssetCompile
 				return;
 			}
 
-			const FText MessageText = FText::Format(LOCTEXT("BindableStructUnresolvedType", "Bindable struct '{0}' has no struct type — set its StructClass where the property is declared, or add meta=(BindableStructType=\"...\")"), FText::FromString(InSite.GetBindablePath()));
+			const FText MessageText = LOCTEXT("BindableStructUnresolvedType", "Bindable struct has no struct type. Set its StructClass where the property is declared, or add meta=(BindableStructType=\"...\").");
 			ReportBindingDiagnostic(InSite, MessageText);
 		}
 	});
@@ -1539,7 +1543,7 @@ void UUAFRigVMAssetEditorData::ValidateBindings(const FAnimNextRigVMAssetCompile
 	{
 		if (InBindable.GetEnumClass() == nullptr && InBindable.GetBinding() == nullptr)
 		{
-			const FText MessageText = FText::Format(LOCTEXT("BindableEnumUnresolvedType", "Bindable enum '{0}' has no enum type — set its EnumClass where the property is declared"), FText::FromString(InSite.GetBindablePath()));
+			const FText MessageText = LOCTEXT("BindableEnumUnresolvedType", "Bindable enum has no enum type. Set its EnumClass where the property is declared.");
 			ReportBindingDiagnostic(InSite, MessageText);
 		}
 	});

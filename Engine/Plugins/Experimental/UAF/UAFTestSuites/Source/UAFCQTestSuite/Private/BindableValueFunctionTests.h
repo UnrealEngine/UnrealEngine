@@ -4,8 +4,10 @@
 
 #include "CoreTypes.h"
 #include "AnimNextFunctionReference.h"
+#include "BindableValue/UAFBindableTypes.h"
 #include "BindableValue/UAFPropertyBinding.h"
 #include "Containers/UnrealString.h"
+#include "UObject/Object.h"
 
 #include "BindableValueFunctionTests.generated.h"
 
@@ -33,4 +35,15 @@ struct FUAFLegacyFunctionBindingTestStruct
 
 	UPROPERTY()
 	EUAFBindingSourceType SourceType = EUAFBindingSourceType::Variable;
+};
+
+// An object holding one bindable, so a details panel can edit it for several objects at once.
+UCLASS()
+class UUAFBindableFunctionTestObject : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, Category = "Test")
+	FBindableInt32 Value;
 };
