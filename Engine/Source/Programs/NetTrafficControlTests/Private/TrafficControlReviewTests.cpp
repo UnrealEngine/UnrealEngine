@@ -150,6 +150,7 @@ TEST_CASE("Net::TrafficControl::Review::CongestionNotificationEmptyFlight", "[Ne
 		CHECK_FALSE(Util::IsInRecovery(Controller));
 		CHECK(Util::Window(Controller) == WindowBefore);
 
+		Util::PrimeLossRound(Controller); // a loss already this round, so this one is congestion
 		Controller.OnNak(FPacketId(BurstPackets + 1), NextTick);
 		REQUIRE(Util::IsInRecovery(Controller));
 		// Nothing measured yet, so the reduction is from the initial window rather than the nine in flight.
@@ -207,6 +208,7 @@ TEST_CASE("Net::TrafficControl::Review::TickQuantizedRoundTrips", "[Net][Traffic
 
 		Util::PeerProcessingCongestion(Controller) = Now;
 		Controller.OnSend(FPacketId(1), SegmentBytes, /*bContainsData*/ true, Now);
+		Util::PrimeLossRound(Controller); // a loss already this round, so this one is congestion
 		Controller.OnNak(FPacketId(1), Now + 0.001);
 		CHECK(Util::Window(Controller)
 			== static_cast<uint32>(static_cast<double>(FlightSegments * SegmentBytes) * Util::NonCongestiveBeta));
@@ -349,12 +351,14 @@ TEST_CASE("Net::TrafficControl::Review::RecoveryReentry", "[Net][TrafficControl]
 {
 	SECTION("Losing a packet sent during the recovery period is a new congestion event")
 	{
-		// RFC 9002 Appendix B: only losses of packets sent before the period began are ignored (InCongestionRecovery(sent_time)).
+		// RFC 9002 Appendix B: only losses of packets sent before the period began are ignored (InCongestionRecovery(sent_time)). The loss round is
+		// primed and never closes, so each NAK here is congestion; a lone loss of a packet sent in the period is otherwise judged like any other.
 		FCongestionController Controller = Util::MakeFlowInCongestionAvoidance(20, TOptional<uint32>(0u));
 		for (uint64 Id = 1; Id <= 20; ++Id)
 		{
 			Controller.OnSend(FPacketId(Id), SegmentBytes, /*bContainsData*/ true, StartSeconds);
 		}
+		Util::PrimeLossRound(Controller); // a loss already this round, so this one is congestion
 		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
 		REQUIRE(Util::IsInRecovery(Controller));
 		const uint32 FirstReduction = Util::Window(Controller); // 13619
@@ -576,6 +580,7 @@ TEST_CASE("Net::TrafficControl::Review::RecoveryInvariant", "[Net][TrafficContro
 		{
 			Controller.OnSend(FPacketId(Id), SegmentBytes, /*bContainsData*/ true, StartSeconds);
 		}
+		Util::PrimeLossRound(Controller); // a loss already this round, so this one is congestion
 		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
 		REQUIRE(Util::IsInRecovery(Controller));
 		CHECK(Util::Window(Controller) == Util::SlowStartThreshold(Controller));

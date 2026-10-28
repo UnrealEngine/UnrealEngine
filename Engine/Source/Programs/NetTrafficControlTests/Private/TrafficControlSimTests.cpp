@@ -632,6 +632,13 @@ TEST_CASE("Net::TrafficControl::Simulation", "[Net][TrafficControl][Sim]")
 			{
 				CHECK(R.QueueP99Ms <= Pipe.BufferBytes / Pipe.RateBytesPerSecond * 1000.0 + 1.0);
 			}
+			// On the random-loss pipe a capped controller keeps most of the link: a lone loss per round is below the threshold and tolerated. A loose
+			// bound; the row's throughput is what to read.
+			if (Pipe.RandomLoss > 0.0 && bDemandExceedsLink && Sender.bController && Sender.CruiseGain > 0.0f)
+			{
+				REQUIRE(OracleThroughput > 0.0);
+				CHECK(R.ThroughputBytesPerSecond >= 0.6 * OracleThroughput);
+			}
 		}
 		std::printf("\n");
 	}
@@ -677,8 +684,8 @@ TEST_CASE("Net::TrafficControl::SimulationJoin", "[Net][TrafficControl][Sim]")
 		CHECK(R.bStartupAtBurst);
 		CHECK(R.BurstDrainSeconds <= 1.3 * Uncontrolled.BurstDrainSeconds);
 
-		// One stray loss in the quiet phase collapses the window, which CUBIC regrows on its own schedule, but it must not end startup: once the
-		// window passes the cap again the cap doubles past the cruise cap of 1.2 x BDP within the burst. Ended by the loss, it crawls to about the BDP.
+		// One stray loss in the quiet phase is a lone loss on a quiet path, tolerated: startup stays in force and the cap doubles past the cruise
+		// cap of 1.2 x BDP within the burst. Ended by the loss, it would crawl to about the BDP.
 		const FResult Lossy = Run(Capped, StrayLoss, "one stray loss");
 		CHECK(Lossy.bStartupAtBurst);
 		CHECK(Lossy.CapMaxBytes >= 1.3 * Pipe.RateBytesPerSecond * 2.0 * Pipe.OneWayDelaySeconds);

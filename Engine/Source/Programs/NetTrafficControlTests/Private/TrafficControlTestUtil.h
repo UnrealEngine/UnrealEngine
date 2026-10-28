@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "Net/TrafficControl.h"
 
+#include <limits>
+
 namespace UE::Net
 {
 
@@ -94,6 +96,17 @@ struct FCongestionControllerTestUtil
 	static bool& ProbingBandwidth(FCongestionController& C) { return C.bProbingBandwidth; }
 	static bool& ProbeSentLastInterval(FCongestionController& C) { return C.bProbeSentLastInterval; }
 	static bool& InStartup(FCongestionController& C) { return C.bInStartup; }
+	static uint32 LossRoundLost(const FCongestionController& C) { return C.LossRoundLostPackets; }
+	static uint32 LossRoundFlight(const FCongestionController& C) { return C.LossRoundFlightPackets; }
+	static uint32 ToleratedLosses(const FCongestionController& C) { return C.ToleratedLosses; }
+	static uint32 DataPacketsInFlight(const FCongestionController& C) { return C.DataPacketsInFlight; }
+	// A loss already seen this round, so the next makes a rate: for tests about the reduction rather than the gate.
+	static void PrimeLossRound(FCongestionController& C)
+	{
+		C.LossRoundLastPacketId = FPacketId(std::numeric_limits<uint64>::max());
+		C.LossRoundFlightPackets = 2;
+		C.LossRoundLostPackets = 1;
+	}
 	static double& NextBandwidthProbe(FCongestionController& C) { return C.NextBandwidthProbeBoundSeconds; }
 	static void StartSlowStart(FCongestionController& C, double Now) { C.StartSlowStartPeriod(Now); }
 

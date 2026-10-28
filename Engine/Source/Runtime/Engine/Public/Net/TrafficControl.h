@@ -481,8 +481,8 @@ namespace UE::Net
 	 * - RFC 9937, Proportional Rate Reduction: sends in proportion to delivery during recovery instead of stalling until the flight size drains.
 	 * - RFC 7661, Updating TCP to Support Rate-Limited Traffic: pipeACK kept across quiet periods.
 	 * - draft-ietf-ccwg-bbr, BBR Congestion Control: the in-flight bound from the bandwidth-delay product, Startup's gain and its two exit tests,
-	 *   ProbeBW_UP's probe, and § 5.5.9's extra_acked, acknowledgement batching added to the bound. Without the pacer, so the bound is a window
-	 *   rather than a rate, and without ProbeBW's cadence.
+	 *   § 5.5.10.2's loss threshold, ProbeBW_UP's probe, and § 5.5.9's extra_acked, acknowledgement batching added to the bound. Without the
+	 *   pacer, so the bound is a window rather than a rate, and without ProbeBW's cadence.
 	 * - draft-ietf-ccwg-ratelimited-increase, Increase of the Congestion Window when the Sender Is Rate-Limited.
 	 * - RFC 8511, TCP Alternative Backoff with ECN: smaller reduction when loss is receive-side overload rather than path congestion.
 	 * - RFC 6928, Increasing TCP's Initial Window: ten-segment initial window.
@@ -499,6 +499,9 @@ namespace UE::Net
 	 * - RFC 8511 § 4 does not recommend ABE while cwnd <= ssthresh. The reduced decrease applies from any state: 8511's caution concerns a CE mark on
 	 *   a path not yet probed, whereas this signal says the receiver could not keep up.
 	 * - RFC 9438 § 4.6 floors the ECN-triggered reduction at 1 SMSS; this floors at 2, RFC 9002 § 7.2's minimum window.
+	 * - RFC 9438 § 4.6 reduces on every loss event. Here a round must lose more than the threshold (draft-ietf-ccwg-bbr § 5.5.10.2, two losses
+	 *   at least) or a queue must stand (§ 3.2's in-flight above the BDP, read as delay), and the same test ends startup. The draft still steps
+	 *   its short-term bound on every loss round (§ 5.5.10.3); here a sub-threshold loss changes nothing.
 	 * - Slow start is RFC 9002 § 7.3.1's rather than HyStart++ (RFC 9438 § 4.10): the BDP cap bounds slow start's overshoot.
 	 * - RFC 9002 § 7.6.2 establishes persistent congestion from the send times of the lost packets. Here it is two consecutive losses with no
 	 *   acknowledgement for 3 probe timeouts of data sent since the last one, net of this end's own overrunning frames.
@@ -632,6 +635,7 @@ namespace UE::Net
 			uint32 FlightBytes = 0; // Zero for ACK-only packets.
 			double SendTimeSeconds = 0.0;
 			double LocalOverrunExcessAtSendSeconds = 0.0; // LocalOverrunExcessTotalSeconds when sent.
+			uint32 DataPacketsRetiredAtSend = 0;          // DataPacketsRetired when sent.
 		};
 
 		// One round-trip sample per tick, from the largest packet the tick acknowledged. RFC 9002 § 5.1.
@@ -705,6 +709,7 @@ namespace UE::Net
 		[[nodiscard]] static float GetCruiseGain(); // net.CongestionControl.CruiseGain
 		[[nodiscard]] static float GetProbeGain(); // net.CongestionControl.ProbeGain
 		[[nodiscard]] static bool IsReceiverPauseDetectionEnabled(); // net.CongestionControl.ReceiverPauseDetection
+		[[nodiscard]] static float GetLossThresholdPercent(); // net.CongestionControl.LossThresholdPercent
 
 		static const FTimespan PipeACKSamplingPeriodFloor; // Raised above RFC 7661 § 4.2's 1 second; see the definition.
 		[[nodiscard]] FTimespan GetPipeACKSamplingPeriod() const; // Max(3*RTT, floor). RFC 7661 § 4.2.
@@ -743,18 +748,19 @@ namespace UE::Net
 
 		// The period ends when this is acknowledged; losing it or a later packet is a new congestion event. RFC 9002 § 7.3.2, § B.6.
 		TOptional<FPacketId> FirstPacketIdDuringRecoveryPeriod;
-		// What the last period sent, [first, last]: its loss is reported in the same batch as the acknowledgement that ended the period, or later.
-		TOptional<TPair<FPacketId, FPacketId>> LastRecoveryPeriodSends;
 		TOptional<FPacketId> LastSentPacketId;
-		// Data packets sent in the current and the last period, and losses among them, for startup's loss-rate exit. Data only on both sides: a
-		// packet that carried nothing was never in flight, and its loss is not counted either.
-		uint32 RecoveryPeriodDataSends = 0;
-		uint32 LastRecoveryPeriodDataSends = 0;
-		uint32 RecoveryPeriodLostPackets = 0;
-		uint32 LastRecoveryPeriodLostPackets = 0;
-		static constexpr uint32 StartupLossThresholdPercent = 2; // BBR.LossThresh, draft-ietf-ccwg-bbr § 2.7.
-		static constexpr uint32 StartupLossMinimumPackets = 2;   // One loss is not a rate. The draft's count is six, for rounds of thousands.
-		void JudgeStartupLoss(const FPacketId PacketId);
+		// Loss round, draft-ietf-ccwg-bbr § 5.5.10.2's NoteLoss(): the data in flight since its first lost packet was sent, whether acknowledged
+		// since or still outstanding; closed by a later packet's ack or loss.
+		TOptional<FPacketId> LossRoundLastPacketId;
+		uint32 LossRoundFlightPackets = 0;
+		uint32 LossRoundLostPackets = 0;
+		uint32 DataPacketsInFlight = 0; // Outstanding packets that carried data, FSentPacket::FlightBytes > 0.
+		uint32 DataPacketsRetired = 0;  // Data packets acknowledged or lost, cumulative.
+		uint32 ToleratedLosses = 0;     // Judged non-congestive; cumulative, for the trace.
+		static constexpr uint32 LossMinimumPackets = 2; // One loss is not a rate. The draft's count is six, for rounds of thousands.
+		// Whether a loss is congestion: the round's loss rate above the threshold, or a queue standing. Opens or extends the round.
+		[[nodiscard]] bool JudgeLoss(const FPacketId PacketId, const FSentPacket& Packet);
+		void CloseLossRoundIfPassed(const FPacketId PacketId);
 
 		FProportionalRateReduction ProportionalRateReduction; // RFC 9937.
 
@@ -772,7 +778,7 @@ namespace UE::Net
 		double RateBeforeProbeBytesPerSecond = 0.0;
 
 		// Startup doubles the cap with the rate each round trip, and ends after three cap-bound intervals without a quarter's growth, or when
-		// a recovery round loses 2% of its sends, two at least, or on persistent congestion. Growth is not judged while the window binds or the cap sits at the
+		// a loss round's losses exceed the threshold, two at least, or on persistent congestion. Growth is not judged while the window binds or the cap sits at the
 		// initial window floor. It begins again when a held estimate expires. draft-ietf-ccwg-bbr's Startup, with its cwnd gain, full_bw_count
 		// and loss exit.
 		static constexpr float StartupGain = 2.0f;

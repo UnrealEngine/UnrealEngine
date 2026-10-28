@@ -297,6 +297,19 @@ namespace UE::Net
 		return CVarReceiverPauseDetection.GetValueOnAnyThread();
 	}
 
+	// Per-round loss rate that counts as congestion; zero reduces on every loss, as CUBIC does. The default matches BBR.LossThresh's 2%,
+	// draft-ietf-ccwg-bbr § 2.8.
+	static TAutoConsoleVariable<float> CVarLossThresholdPercent(
+		TEXT("net.CongestionControl.LossThresholdPercent"),
+		2.0f,
+		TEXT("Loss rate over a round trip, in percent, from which loss is congestion and reduces the window."));
+
+	/* static */ float FCongestionController::GetLossThresholdPercent()
+	{
+		const float Threshold = CVarLossThresholdPercent.GetValueOnAnyThread();
+		return Threshold > 0.0f ? Threshold : 0.0f; // NaN lands here too.
+	}
+
 	// Above RFC 7661 § 4.2's 1 second, so a single hitch cannot empty the window and define the measured capacity.
 	/* static */ const FTimespan FCongestionController::PipeACKSamplingPeriodFloor = FTimespan::FromSeconds(3);
 	/* static */ const FTimespan FCongestionController::NonValidatedPhaseLimit = FTimespan::FromMinutes(5);
@@ -618,10 +631,11 @@ namespace UE::Net
 		// Tracked and timed, but not in flight. RFC 9002 § B.2.
 		const uint32 FlightBytes = bContainsData ? NumBytes : 0;
 		const int32 MapSize = Packets.Num();
-		Packets.Emplace(PacketId, FSentPacket{FlightBytes, Now, LocalOverrunExcessTotalSeconds});
+		Packets.Emplace(PacketId, FSentPacket{FlightBytes, Now, LocalOverrunExcessTotalSeconds, DataPacketsRetired});
 		ensure(Packets.Num() == MapSize + 1);
 		const bool bHadBytesInFlight = BytesInFlight > 0;
 		BytesInFlight += FlightBytes;
+		DataPacketsInFlight += FlightBytes > 0 ? 1 : 0;
 		LastSentPacketId = PacketId;
 		RateLimitedIncrease.OnFlightSizeUpdated(BytesInFlight);
 
@@ -644,7 +658,6 @@ namespace UE::Net
 			if (FlightBytes > 0) // Only a transmission clears the SafeACK bound.
 			{
 				ProportionalRateReduction.OnSend(FlightBytes); // RFC 9937 § 6.3
-				++RecoveryPeriodDataSends;
 			}
 		}
 
@@ -693,6 +706,7 @@ namespace UE::Net
 			return;
 		}
 		const uint32 NumBytes = Packet.FlightBytes;
+		CloseLossRoundIfPassed(PacketId);
 
 		const bool bLossAcrossGap = NumLossesSinceLastAck >= 2; // RFC 9002 § 7.6.2.
 		NumLossesSinceLastAck = 0;
@@ -752,12 +766,18 @@ namespace UE::Net
 		if (ensure(NumBytes <= BytesInFlight))
 		{
 			BytesInFlight -= NumBytes;
+			if (NumBytes > 0)
+			{
+				DataPacketsInFlight = DataPacketsInFlight > 0 ? DataPacketsInFlight - 1 : 0;
+				++DataPacketsRetired;
+			}
 		}
 		else
 		{
 			// Unexpected, but at least try to reset to a consistent state.
 			Packets.Reset();
 			BytesInFlight = 0;
+			DataPacketsInFlight = 0;
 		}
 
 		RateLimitedIncrease.OnFlightSizeUpdated(BytesInFlight);
@@ -915,6 +935,8 @@ namespace UE::Net
 			ExtraAckedFilter.Get().Get(0u), ENetTraceVerbosity::Verbose);
 		UE_NET_TRACE_PACKET_STATSCOUNTER(NetTraceId, TraceConnectionId, CongestionControl.PTOCount,
 			PTOCount, ENetTraceVerbosity::Verbose);
+		UE_NET_TRACE_PACKET_STATSCOUNTER(NetTraceId, TraceConnectionId, CongestionControl.ToleratedLosses,
+			ToleratedLosses, ENetTraceVerbosity::Verbose);
 #endif
 	}
 
@@ -998,6 +1020,7 @@ namespace UE::Net
 		}
 
 		UpdateProbeTimeout(/*bIsSending*/false, Now);
+		CloseLossRoundIfPassed(PacketId); // A lost keep-alive sent after the round closes it as an acknowledged one would.
 
 		if (!bWasInFlight)
 		{
@@ -1007,17 +1030,33 @@ namespace UE::Net
 		if (ensure(NumBytes <= BytesInFlight))
 		{
 			BytesInFlight -= NumBytes;
+			DataPacketsInFlight = DataPacketsInFlight > 0 ? DataPacketsInFlight - 1 : 0;
+			++DataPacketsRetired;
 		}
 		else
 		{
 			// Unlikely, but try to remain consistent.
 			Packets.Reset();
 			BytesInFlight = 0;
+			DataPacketsInFlight = 0;
 		}
 
 		RateLimitedIncrease.OnFlightSizeUpdated(BytesInFlight);
 
-		JudgeStartupLoss(PacketId);
+		if (!JudgeLoss(PacketId, Packet))
+		{
+			// Nothing to adjust; an open recovery period keeps RFC 9937 § 6.2's bound.
+			++ToleratedLosses;
+			if (IsInRecoveryPeriod())
+			{
+				ProportionalRateReduction.OnLoss();
+			}
+			LOG_CONGESTION_CONTROL(Verbose, "Loss tolerated; LossRound=%" PRIu32 "/%" PRIu32, LossRoundLostPackets, LossRoundFlightPackets);
+			UpdateBoundedness(/*bIsSendOpportunity*/ false, Now);
+			return;
+		}
+
+		bInStartup = false; // draft-ietf-ccwg-bbr § 5.3.1.3's loss exit, on the same test.
 
 		if (!IsInRecoveryPeriod())
 		{
@@ -1043,40 +1082,39 @@ namespace UE::Net
 		PeerProcessingCongestionSeconds = Now;
 	}
 
-	void FCongestionController::JudgeStartupLoss(const FPacketId PacketId)
+	void FCongestionController::CloseLossRoundIfPassed(const FPacketId PacketId)
 	{
-		// draft-ietf-ccwg-bbr § 5.3.1.3: a full round in recovery, and the loss rate over that round above BBR.LossThresh. The round is the recovery
-		// period's own sends, whether the loss is reported during the period or after the acknowledgement that ended it, since acknowledgements
-		// and losses arrive in packet order. At 3 packets a tick and 200 ms a round carries about 18 packets, so two losses are 11% and the exit is in
-		// practice two losses in the recovery round; the 256-packet acknowledgement window bounds a round at 256, where 2% is six. The draft's third
-		// criterion, six discontiguous lost ranges in the round, is for rounds of thousands of packets; two stands in for it, since one loss is not a
-		// rate. A lone loss keeps the gain.
-		if (!bInStartup)
+		// A packet sent after the round opened was acknowledged or lost: a round trip has passed. draft-ietf-ccwg-bbr § 5.5.10.3's loss_round_start.
+		if (LossRoundLastPacketId.IsSet() && PacketId > LossRoundLastPacketId.GetValue())
 		{
-			return;
+			LossRoundLastPacketId.Reset();
+			LossRoundFlightPackets = 0;
+			LossRoundLostPackets = 0;
 		}
+	}
 
-		uint64 SentPackets = 0;
-		uint32 LostPackets = 0;
-		if (FirstPacketIdDuringRecoveryPeriod.IsSet() && PacketId >= FirstPacketIdDuringRecoveryPeriod.GetValue())
+	bool FCongestionController::JudgeLoss(const FPacketId PacketId, const FSentPacket& Packet)
+	{
+		// draft-ietf-ccwg-bbr § 5.5.10.2's IsInflightTooHigh() over the round, whose flight is everything in flight since the lost packet was sent:
+		// outstanding now, plus retired since, the lost packet itself included. Two losses at least, since one is not a rate. A standing queue makes
+		// any loss congestion; before the first round-trip sample the rate alone decides. Startup keeps the cruise gain's allowance, so a loss into
+		// its own overshoot queue is congestion.
+		CloseLossRoundIfPassed(PacketId);
+		if (!LossRoundLastPacketId.IsSet())
 		{
-			SentPackets = RecoveryPeriodDataSends;
-			LostPackets = ++RecoveryPeriodLostPackets;
+			LossRoundLastPacketId = LastSentPacketId;
+			LossRoundFlightPackets = DataPacketsInFlight + (DataPacketsRetired - Packet.DataPacketsRetiredAtSend);
+			LossRoundLostPackets = 0;
 		}
-		else if (LastRecoveryPeriodSends.IsSet() && PacketId >= LastRecoveryPeriodSends->Key && PacketId <= LastRecoveryPeriodSends->Value)
-		{
-			SentPackets = LastRecoveryPeriodDataSends;
-			LostPackets = ++LastRecoveryPeriodLostPackets;
-		}
-		else
-		{
-			return; // Not a recovery round's packet: a first loss.
-		}
+		++LossRoundLostPackets;
 
-		if (LostPackets >= StartupLossMinimumPackets && static_cast<uint64>(LostPackets) * 100 >= SentPackets * StartupLossThresholdPercent)
+		const float ThresholdPercent = GetLossThresholdPercent();
+		if (ThresholdPercent <= 0.0f || (RTTTracker.HasFirstSample() && !IsPathQueueingLow()))
 		{
-			bInStartup = false;
+			return true;
 		}
+		return LossRoundLostPackets >= LossMinimumPackets
+			&& static_cast<double>(LossRoundLostPackets) * 100.0 > static_cast<double>(LossRoundFlightPackets) * ThresholdPercent;
 	}
 
 	void FCongestionController::UpdateExtraAcked(const uint32 AckedBytes, const double Now)
@@ -1147,12 +1185,6 @@ namespace UE::Net
 		{
 			CloseDeliveryInterval(Now); // The acknowledgement ending the period may also end the first interval; its raise-only sample is taken first.
 		}
-		if (FirstPacketIdDuringRecoveryPeriod.IsSet() && LastSentPacketId.IsSet())
-		{
-			LastRecoveryPeriodSends.Emplace(FirstPacketIdDuringRecoveryPeriod.GetValue(), LastSentPacketId.GetValue());
-			LastRecoveryPeriodDataSends = RecoveryPeriodDataSends;
-			LastRecoveryPeriodLostPackets = RecoveryPeriodLostPackets;
-		}
 		FirstPacketIdDuringRecoveryPeriod.Reset();
 
 		if (bReducedFromPipeACK)
@@ -1176,6 +1208,9 @@ namespace UE::Net
 		RenoWindowEstimateBytes = SlowStartWindowSize;
 		WindowMaxBytes = SlowStartWindowSize; // A full reset, watermarks included.
 		WindowPriorBytes = SlowStartWindowSize;
+		LossRoundLastPacketId.Reset(); // The collapse answered whatever the round had to say.
+		LossRoundFlightPackets = 0;
+		LossRoundLostPackets = 0;
 		TimeEpochSeconds = Now;
 	}
 
@@ -1211,8 +1246,6 @@ namespace UE::Net
 
 		State = EState::RecoveryPeriod;
 		FirstPacketIdDuringRecoveryPeriod.Reset();
-		RecoveryPeriodDataSends = 0;
-		RecoveryPeriodLostPackets = 0;
 
 		// Loss is evidence that the retained capacity may no longer exist.
 		bIsRetainingPipeACK = false;

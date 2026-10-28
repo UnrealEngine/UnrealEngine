@@ -420,7 +420,7 @@ TEST_CASE("Net::TrafficControl::PersistentCongestion", "[Net][TrafficControl]")
 		CHECK(Util::Window(Controller) == static_cast<uint32>(31.0 * SegmentBytes * Util::NonCongestiveBeta));
 	}
 
-	SECTION("One loss across the silence is an ordinary recovery, not persistent congestion")
+	SECTION("A congestive loss across the silence is an ordinary recovery, not persistent congestion")
 	{
 		// RFC 9002 § 7.6.2 needs two losses; one with deliveries around it says nothing about the span between.
 		FCongestionController Controller = Util::Make();
@@ -435,6 +435,7 @@ TEST_CASE("Net::TrafficControl::PersistentCongestion", "[Net][TrafficControl]")
 		const double AfterStall = StartSeconds + 0.2 + Threshold + 1.0;
 		Controller.OnSend(FPacketId(2), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.21); // outstanding across the silence
 		Controller.OnSend(FPacketId(3), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.21);
+		Util::PrimeLossRound(Controller); // a loss already this round, so this one is congestion
 		Controller.OnNak(FPacketId(2), AfterStall);
 		Controller.OnAck(FPacketId(3), AfterStall);
 
@@ -842,6 +843,7 @@ TEST_CASE("Net::TrafficControl::PipeAckRetention", "[Net][TrafficControl]")
 		REQUIRE(Util::IsRetainingPipeACK(Controller));
 
 		Controller.OnSend(FPacketId(1), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.2);
+		Util::PrimeLossRound(Controller); // a loss already this round, so this one is congestion
 		Controller.OnNak(FPacketId(1), StartSeconds + 0.201);
 
 		CHECK_FALSE(Util::IsRetainingPipeACK(Controller));
@@ -1102,6 +1104,7 @@ TEST_CASE("Net::TrafficControl::PipeAck", "[Net][TrafficControl]")
 		REQUIRE_FALSE(Util::IsWindowValidated(Controller));
 
 		Controller.OnSend(FPacketId(1), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.1);
+		Util::PrimeLossRound(Controller); // a loss already this round, so this one is congestion
 		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
 
 		// A flight size of one segment would have floored ssthresh.
@@ -1175,6 +1178,7 @@ TEST_CASE("Net::TrafficControl::PipeAck", "[Net][TrafficControl]")
 		REQUIRE_FALSE(Util::IsWindowValidated(Controller));
 
 		Controller.OnSend(FPacketId(1), SegmentBytes, /*bContainsData*/ true, StartSeconds);
+		Util::PrimeLossRound(Controller); // a loss already this round, so this one is congestion
 		Controller.OnNak(FPacketId(1), StartSeconds + 0.001);
 		REQUIRE(Util::State(Controller) == Util::EState::RecoveryPeriod);
 		REQUIRE(Rate.GetBytesDeliveredPerRTT().IsSet());
@@ -1237,6 +1241,7 @@ TEST_CASE("Net::TrafficControl::PipeAck", "[Net][TrafficControl]")
 		REQUIRE_FALSE(Util::IsWindowValidated(Controller));
 
 		Controller.OnSend(FPacketId(2), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.2);
+		Util::PrimeLossRound(Controller); // a loss already this round, so this one is congestion
 		Controller.OnNak(FPacketId(2), StartSeconds + 0.3);
 		REQUIRE(Util::State(Controller) == Util::EState::RecoveryPeriod);
 		REQUIRE(Rate.GetBytesDeliveredPerRTT().IsSet());
@@ -1284,6 +1289,7 @@ TEST_CASE("Net::TrafficControl::PipeAck", "[Net][TrafficControl]")
 		REQUIRE(Util::IsWindowValidated(Controller));
 
 		Controller.OnSend(FPacketId(1), SegmentBytes, /*bContainsData*/ true, StartSeconds);
+		Util::PrimeLossRound(Controller); // a loss already this round, so this one is congestion
 		Controller.OnNak(FPacketId(1), StartSeconds + 0.001);
 		REQUIRE(Util::State(Controller) == Util::EState::RecoveryPeriod);
 
@@ -1473,6 +1479,7 @@ TEST_CASE("Net::TrafficControl::NonCongestiveLoss", "[Net][TrafficControl]")
 	auto DriveLoss = [](FCongestionController& Controller, uint64 PacketId, double Now)
 	{
 		Controller.OnSend(FPacketId(PacketId), SegmentBytes, /*bContainsData*/ true, Now);
+		Util::PrimeLossRound(Controller); // a loss already this round, so this one is congestion
 		Controller.OnNak(FPacketId(PacketId), Now + 0.001);
 	};
 
@@ -1621,6 +1628,7 @@ TEST_CASE("Net::TrafficControl::WindowReductionInvariants", "[Net][TrafficContro
 		FCongestionController Controller = Util::Make();
 		REQUIRE_FALSE(Util::DeliveryRate(Controller).GetBytesDeliveredPerRTT().IsSet());
 		Controller.OnSend(FPacketId(1), SegmentBytes, /*bContainsData*/ true, StartSeconds);
+		Util::PrimeLossRound(Controller); // a loss already this round, so this one is congestion
 		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
 
 		const uint32 Expected = static_cast<uint32>(static_cast<double>(Util::InitialWindow) * Util::Beta);
@@ -1638,6 +1646,7 @@ TEST_CASE("Net::TrafficControl::WindowReductionInvariants", "[Net][TrafficContro
 		{
 			Controller.OnSend(FPacketId(Id), SegmentBytes, /*bContainsData*/ true, StartSeconds); // the whole initial window
 		}
+		Util::PrimeLossRound(Controller); // a loss already this round, so this one is congestion
 		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
 		const uint32 FirstReduction = static_cast<uint32>(static_cast<double>(9 * SegmentBytes) * Util::Beta); // from the nine still in flight
 		CHECK(Util::Window(Controller) == FirstReduction);
@@ -1652,6 +1661,7 @@ TEST_CASE("Net::TrafficControl::WindowReductionInvariants", "[Net][TrafficContro
 		{
 			Controller.OnSend(FPacketId(Id), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.25); // the reduced window, in use again
 		}
+		Util::PrimeLossRound(Controller); // a loss already this round, so this one is congestion
 		Controller.OnNak(FPacketId(11), StartSeconds + 0.45);
 		REQUIRE_FALSE(Util::DeliveryRate(Controller).GetBytesDeliveredPerRTT().IsSet());
 		REQUIRE(Util::BytesInFlight(Controller) == 5 * SegmentBytes);
@@ -1666,6 +1676,7 @@ TEST_CASE("Net::TrafficControl::WindowReductionInvariants", "[Net][TrafficContro
 		Util::DeliveryRate(Controller).OnSamplePeriodEnd(FTimespan::FromSeconds(3.0), StartSeconds);
 		REQUIRE_FALSE(Util::IsWindowValidated(Controller));
 		Controller.OnSend(FPacketId(1), SegmentBytes, /*bContainsData*/ true, StartSeconds);
+		Util::PrimeLossRound(Controller); // a loss already this round, so this one is congestion
 		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
 
 		CHECK(Util::Window(Controller) == static_cast<uint32>(static_cast<double>(Util::InitialWindow) * Util::Beta));
@@ -1678,6 +1689,7 @@ TEST_CASE("Net::TrafficControl::WindowReductionInvariants", "[Net][TrafficContro
 		Util::DeliveryRate(Controller).OnSamplePeriodEnd(FTimespan::FromSeconds(3.0), StartSeconds);
 		REQUIRE(Util::IsWindowValidated(Controller));
 		Controller.OnSend(FPacketId(1), SegmentBytes, /*bContainsData*/ true, StartSeconds);
+		Util::PrimeLossRound(Controller); // a loss already this round, so this one is congestion
 		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
 
 		CHECK(Util::Window(Controller) == 2 * SegmentBytes); // the flight of one, at the two-segment floor
@@ -1741,6 +1753,7 @@ TEST_CASE("Net::TrafficControl::WindowReductionInvariants", "[Net][TrafficContro
 		REQUIRE_FALSE(Util::IsWindowValidated(Controller));
 
 		Controller.OnSend(FPacketId(1), SegmentBytes, /*bContainsData*/ true, StartSeconds);
+		Util::PrimeLossRound(Controller); // a loss already this round, so this one is congestion
 		Controller.OnNak(FPacketId(1), StartSeconds + 0.1);
 
 		CHECK(Util::Window(Controller) == 4 * SegmentBytes);
@@ -1757,6 +1770,7 @@ TEST_CASE("Net::TrafficControl::WindowReductionInvariants", "[Net][TrafficContro
 
 		const uint32 WindowBefore = Util::Window(Controller);
 		Controller.OnSend(FPacketId(1), SegmentBytes, /*bContainsData*/ true, StartSeconds);
+		Util::PrimeLossRound(Controller); // a loss already this round, so this one is congestion
 		Controller.OnNak(FPacketId(1), StartSeconds + 0.001);
 		REQUIRE(Util::State(Controller) == Util::EState::RecoveryPeriod);
 		CHECK(Util::Window(Controller) <= WindowBefore);
@@ -2006,6 +2020,7 @@ TEST_CASE("Net::TrafficControl::ProportionalRateReduction", "[Net][TrafficContro
 		Util::BytesInFlight(Controller) = 30 * SegmentBytes;
 
 		Controller.OnSend(FPacketId(1), SegmentBytes, /*bContainsData*/ true, StartSeconds);
+		Util::PrimeLossRound(Controller); // a loss already this round, so this one is congestion
 		Controller.OnNak(FPacketId(1), StartSeconds + 0.001);
 		REQUIRE(Util::State(Controller) == Util::EState::RecoveryPeriod);
 
@@ -2245,6 +2260,167 @@ TEST_CASE("Net::TrafficControl::RateLimitedIncrease", "[Net][TrafficControl]")
 	}
 }
 
+TEST_CASE("Net::TrafficControl::LossTolerance", "[Net][TrafficControl]")
+{
+	// draft-ietf-ccwg-bbr § 5.5.10.2: the loss round's rate against the threshold decides whether loss is congestion, and § 3.2's queue pressure,
+	// read here as delay, decides it too. Below both, the window stands and the loss is left to retransmission.
+
+	const FTimespan MinRTT = FTimespan::FromMilliseconds(200);
+
+	// A validated flow whose flight is real packets, so the round counts them.
+	auto MakeFlow = [&](const uint32 WindowSegments, const uint32 FlightPackets) -> FCongestionController
+	{
+		FCongestionController Controller = Util::MakeFlowInCongestionAvoidance(WindowSegments, 0u, MinRTT);
+		Util::DeliveryRate(Controller).AddBytes(WindowSegments * SegmentBytes);
+		Util::DeliveryRate(Controller).OnSamplePeriodEnd(FTimespan::FromSeconds(3.0), StartSeconds);
+		for (uint64 Id = 1; Id <= FlightPackets; ++Id)
+		{
+			Controller.OnSend(FPacketId(Id), SegmentBytes, /*bContainsData*/ true, StartSeconds);
+		}
+		REQUIRE(Util::IsPathQueueingLow(Controller));
+		return Controller;
+	};
+
+	auto Reduced = [](const uint32 FromBytes, const float Beta)
+	{
+		return static_cast<uint32>(static_cast<double>(FromBytes) * Beta);
+	};
+
+	SECTION("A lone loss on a quiet path leaves the window and the state alone")
+	{
+		FCongestionController Controller = MakeFlow(20, 10);
+		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
+
+		CHECK(Util::State(Controller) == Util::EState::CongestionAvoidance);
+		CHECK(Util::Window(Controller) == 20 * SegmentBytes);
+		CHECK(Util::ToleratedLosses(Controller) == 1);
+		CHECK(Util::LossRoundLost(Controller) == 1);
+		CHECK(Util::LossRoundFlight(Controller) == 10);
+		CHECK(Util::DataPacketsInFlight(Controller) == 9);
+	}
+
+	SECTION("A second loss in the round is congestion and reduces from the flight")
+	{
+		FCongestionController Controller = MakeFlow(20, 10);
+		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
+		Controller.OnNak(FPacketId(2), StartSeconds + 0.2); // 2 of 10
+
+		CHECK(Util::IsInRecovery(Controller));
+		CHECK(Util::Window(Controller) == Reduced(8 * SegmentBytes, Util::Beta)); // RFC 9438 § 4.6, from the eight still in flight
+		CHECK(Util::ToleratedLosses(Controller) == 1);
+	}
+
+	SECTION("Below the threshold a second loss is tolerated too")
+	{
+		// 2 of 101 is 1.98%; 3 is 2.97%.
+		FCongestionController Controller = MakeFlow(120, 101);
+		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
+		Controller.OnNak(FPacketId(2), StartSeconds + 0.2);
+		CHECK_FALSE(Util::IsInRecovery(Controller));
+		CHECK(Util::ToleratedLosses(Controller) == 2);
+		Controller.OnNak(FPacketId(3), StartSeconds + 0.2);
+		CHECK(Util::IsInRecovery(Controller));
+	}
+
+	SECTION("Packets acknowledged before the loss was reported still count in the flight")
+	{
+		// A flight of 101 with 99 acknowledged first: the two losses are 1.98% of it, not 2 of the 2 still outstanding.
+		FCongestionController Controller = MakeFlow(120, 101);
+		for (uint64 Id = 1; Id <= 99; ++Id)
+		{
+			Controller.OnAck(FPacketId(Id), StartSeconds + 0.2);
+		}
+		Controller.OnNak(FPacketId(100), StartSeconds + 0.2);
+		Controller.OnNak(FPacketId(101), StartSeconds + 0.2);
+		CHECK(Util::LossRoundFlight(Controller) == 101);
+		CHECK_FALSE(Util::IsInRecovery(Controller));
+		CHECK(Util::ToleratedLosses(Controller) == 2);
+	}
+
+	SECTION("A standing queue makes a lone loss congestion")
+	{
+		FCongestionController Controller = MakeFlow(20, 10);
+		for (int32 Index = 0; Index < 40; ++Index)
+		{
+			Util::RTT(Controller).AddSample(MinRTT * 6, /*bIsCleanSample*/ false, StartSeconds);
+		}
+		REQUIRE_FALSE(Util::IsPathQueueingLow(Controller));
+
+		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
+		CHECK(Util::IsInRecovery(Controller));
+		CHECK(Util::ToleratedLosses(Controller) == 0);
+	}
+
+	SECTION("The round closes when a packet sent after it is acknowledged")
+	{
+		FCongestionController Controller = MakeFlow(20, 10);
+		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
+		Controller.OnSend(FPacketId(11), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.2);
+		Controller.OnAck(FPacketId(11), StartSeconds + 0.4);
+		REQUIRE(Util::LossRoundLost(Controller) == 0);
+
+		Controller.OnNak(FPacketId(2), StartSeconds + 0.4); // a first loss again
+		CHECK_FALSE(Util::IsInRecovery(Controller));
+		CHECK(Util::ToleratedLosses(Controller) == 2);
+	}
+
+	SECTION("A lone loss of a packet sent during recovery does not reduce again")
+	{
+		// RFC 9002 § B.6 makes it a new congestion event; here it is a new round, judged like any other.
+		FCongestionController Controller = MakeFlow(20, 10);
+		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
+		Controller.OnNak(FPacketId(2), StartSeconds + 0.2);
+		REQUIRE(Util::IsInRecovery(Controller));
+		const uint32 Reduced1 = Util::Window(Controller);
+
+		Controller.OnSend(FPacketId(11), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.2);
+		Controller.OnSend(FPacketId(12), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.2);
+		Controller.OnNak(FPacketId(11), StartSeconds + 0.4);
+		CHECK(Util::IsInRecovery(Controller));
+		CHECK(Util::Window(Controller) == Reduced1);
+		CHECK(Util::ToleratedLosses(Controller) == 2);
+	}
+
+	SECTION("With the threshold at zero every loss is congestion")
+	{
+		IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(TEXT("net.CongestionControl.LossThresholdPercent"));
+		REQUIRE(Var != nullptr);
+		const float Previous = Var->GetFloat();
+		Var->Set(0.0f, ECVF_SetByCode);
+		ON_SCOPE_EXIT { Var->Set(Previous, ECVF_SetByCode); };
+
+		FCongestionController Controller = MakeFlow(20, 10);
+		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
+		CHECK(Util::IsInRecovery(Controller));
+		CHECK(Util::Window(Controller) == Reduced(9 * SegmentBytes, Util::Beta));
+	}
+
+	SECTION("A lost keep-alive opens no round")
+	{
+		FCongestionController Controller = MakeFlow(20, 10);
+		Controller.OnSend(FPacketId(11), 41, /*bContainsData*/ false, StartSeconds);
+		Controller.OnNak(FPacketId(11), StartSeconds + 0.2);
+		CHECK(Util::LossRoundLost(Controller) == 0);
+		CHECK(Util::ToleratedLosses(Controller) == 0);
+		CHECK(Util::DataPacketsInFlight(Controller) == 10);
+	}
+
+	SECTION("Before the first round-trip sample the rate alone decides")
+	{
+		// No queue to read yet; a connection's first loss, reported before its first acknowledgement, keeps the window and startup.
+		FCongestionController Controller = Util::Make();
+		for (uint64 Id = 1; Id <= 3; ++Id)
+		{
+			Controller.OnSend(FPacketId(Id), SegmentBytes, /*bContainsData*/ true, StartSeconds);
+		}
+		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
+		CHECK_FALSE(Util::IsInRecovery(Controller));
+		CHECK(Util::InStartup(Controller));
+		Controller.OnNak(FPacketId(2), StartSeconds + 0.2); // 2 of 3
+		CHECK(Util::IsInRecovery(Controller));
+	}
+}
+
 TEST_CASE("Net::TrafficControl::RecoveryOutput", "[Net][TrafficControl]")
 {
 	// What the controller lets out during a recovery period: RFC 9937's allowance over RFC 9002 § 7.3.2's period.
@@ -2269,6 +2445,7 @@ TEST_CASE("Net::TrafficControl::RecoveryOutput", "[Net][TrafficControl]")
 		}
 		for (uint64 Id = 1; Id <= 4; ++Id)
 		{
+			Util::PrimeLossRound(Controller); // a loss already this round, so this one is congestion
 			Controller.OnNak(FPacketId(Id), StartSeconds + 0.2); // flight 6S, under the 0.7 x 9S target
 		}
 		REQUIRE(Util::IsInRecovery(Controller));
@@ -2967,6 +3144,7 @@ TEST_CASE("Net::TrafficControl::RateCruise", "[Net][TrafficControl]")
 		Controller.OnSend(FPacketId(1), SegmentBytes, /*bContainsData*/ true, StartSeconds);
 		Controller.OnSend(FPacketId(2), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.01);
 		REQUIRE(Util::IntervalEndPacket(Controller) == FPacketId(1));
+		Util::PrimeLossRound(Controller); // a loss already this round, so this one is congestion
 		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
 		REQUIRE(Util::IsInRecovery(Controller));
 		REQUIRE_FALSE(Util::IntervalEndPacket(Controller).IsSet());
@@ -3239,124 +3417,120 @@ TEST_CASE("Net::TrafficControl::RateCruise", "[Net][TrafficControl]")
 		CHECK_FALSE(Util::InStartup(Controller));
 	}
 
-	SECTION("A first loss keeps startup; loss persisting into the recovery round ends it")
+	SECTION("A lone loss keeps startup and the window; a second in the round ends it")
 	{
-		// draft-ietf-ccwg-bbr § 5.3.1.3: one lost burst is noise; loss a round trip later says the bottleneck was full.
+		// draft-ietf-ccwg-bbr § 5.3.1.3: one lost burst is noise; losses above the threshold in a round say the bottleneck was full. JudgeLoss()
+		// counts the round from the flight at its first loss.
 		FCongestionController Controller = Util::Make();
 		Util::RTT(Controller).AddSample(MinRTT, /*bIsCleanSample*/ true, StartSeconds);
 		Util::SeedDelivery(Controller, 25000, StartSeconds); // 125 kB/s
 		REQUIRE(Util::InStartup(Controller));
 		REQUIRE(FMath::IsNearlyEqual(static_cast<double>(Util::BDPCap(Controller).Get(0)), 50000.0, 2.0)); // at startup's gain
+		const uint32 WindowBefore = Util::Window(Controller);
 
+		for (uint64 Id = 1; Id <= 4; ++Id)
+		{
+			Controller.OnSend(FPacketId(Id), SegmentBytes, /*bContainsData*/ true, StartSeconds);
+		}
+		Controller.OnNak(FPacketId(1), StartSeconds + 0.2); // one of four: not a rate
+		CHECK_FALSE(Util::IsInRecovery(Controller));
+		CHECK(Util::InStartup(Controller));
+		CHECK(Util::Window(Controller) == WindowBefore);
+		CHECK(Util::ToleratedLosses(Controller) == 1);
+
+		Controller.OnNak(FPacketId(2), StartSeconds + 0.2); // two of four
+		CHECK_FALSE(Util::InStartup(Controller));
+		CHECK(Util::IsInRecovery(Controller));
+		CHECK(FMath::IsNearlyEqual(static_cast<double>(Util::BDPCap(Controller).Get(0)), 30000.0, 2.0)); // the cruise gain
+	}
+
+	SECTION("A loss a round later is a first loss again")
+	{
+		// The round closes with the loss or acknowledgement of a packet sent after it opened.
+		FCongestionController Controller = Util::Make();
+		Util::RTT(Controller).AddSample(MinRTT, /*bIsCleanSample*/ true, StartSeconds);
 		Controller.OnSend(FPacketId(1), SegmentBytes, /*bContainsData*/ true, StartSeconds);
 		Controller.OnSend(FPacketId(2), SegmentBytes, /*bContainsData*/ true, StartSeconds);
-		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
-		REQUIRE(Util::IsInRecovery(Controller));
-		CHECK(Util::InStartup(Controller));
-
-		Controller.OnSend(FPacketId(3), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.2); // the recovery period's first packet
-		Controller.OnSend(FPacketId(4), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.2);
-		Controller.OnNak(FPacketId(2), StartSeconds + 0.21);                                      // sent before it began: the same event
-		CHECK(Util::InStartup(Controller));
-
-		Controller.OnNak(FPacketId(3), StartSeconds + 0.4); // one of the round's two: not yet a rate
-		CHECK(Util::InStartup(Controller));
-		Controller.OnNak(FPacketId(4), StartSeconds + 0.4);
-		CHECK_FALSE(Util::InStartup(Controller));
-		CHECK(FMath::IsNearlyEqual(static_cast<double>(Util::BDPCap(Controller).Get(0)), 30000.0, 2.0)); // the cruise gain
-		CHECK(Util::IsInRecovery(Controller));
-		CHECK(Util::TimeEpoch(Controller) == StartSeconds + 0.4); // a new period, as RFC 9002 § B.6 has it
-	}
-
-	SECTION("A recovery-round loss reported after the period ended still ends startup")
-	{
-		// Acknowledgements and losses arrive in packet order: the acknowledgement of packet 3 ends the period before packet 4's loss is reported.
-		FCongestionController Controller = Util::Make();
-		Util::RTT(Controller).AddSample(MinRTT, /*bIsCleanSample*/ true, StartSeconds);
-		Controller.OnSend(FPacketId(1), SegmentBytes, /*bContainsData*/ true, StartSeconds);
-		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
-		Controller.OnSend(FPacketId(3), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.2);
-		Controller.OnSend(FPacketId(4), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.2);
-		Controller.OnSend(FPacketId(5), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.2);
-		Controller.OnAck(FPacketId(3), StartSeconds + 0.4);
-		REQUIRE_FALSE(Util::IsInRecovery(Controller));
+		Controller.OnNak(FPacketId(1), StartSeconds + 0.2); // opens a round over the flight of two
 		REQUIRE(Util::InStartup(Controller));
 
-		Controller.OnNak(FPacketId(4), StartSeconds + 0.4); // one of the round's three
+		Controller.OnSend(FPacketId(3), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.2); // sent after the round opened
+		Controller.OnSend(FPacketId(4), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.2);
+		Controller.OnNak(FPacketId(3), StartSeconds + 0.4); // closes that round and opens the next: one of three
 		CHECK(Util::InStartup(Controller));
-		CHECK(Util::IsInRecovery(Controller));
-		Controller.OnNak(FPacketId(5), StartSeconds + 0.4); // two: sent in the last period, reported in the new one
+		CHECK_FALSE(Util::IsInRecovery(Controller));
+		CHECK(Util::LossRoundLost(Controller) == 1);
+		CHECK(Util::LossRoundFlight(Controller) == 3);
+		Controller.OnNak(FPacketId(4), StartSeconds + 0.4); // two of three
 		CHECK_FALSE(Util::InStartup(Controller));
-	}
-
-	SECTION("A loss after the period ended, of a packet sent after it, is a first loss again")
-	{
-		FCongestionController Controller = Util::Make();
-		Util::RTT(Controller).AddSample(MinRTT, /*bIsCleanSample*/ true, StartSeconds);
-		Controller.OnSend(FPacketId(1), SegmentBytes, /*bContainsData*/ true, StartSeconds);
-		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
-		Controller.OnSend(FPacketId(2), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.2);
-		Controller.OnAck(FPacketId(2), StartSeconds + 0.4);
-		REQUIRE_FALSE(Util::IsInRecovery(Controller));
-
-		Controller.OnSend(FPacketId(3), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.4);
-		Controller.OnNak(FPacketId(3), StartSeconds + 0.6);
-		CHECK(Util::InStartup(Controller));
 		CHECK(Util::IsInRecovery(Controller));
 	}
 
-	SECTION("Below the 2% loss rate, a recovery-round loss keeps startup")
+	SECTION("Below the 2% loss rate, a second loss keeps startup")
 	{
-		// A round of a hundred packets: one loss is 1%, two are the threshold. draft-ietf-ccwg-bbr § 5.3.1.3's BBR.LossThresh.
+		// A flight of a hundred and one: two losses are 1.98%, three are 2.97%, against the 2% threshold.
 		FCongestionController Controller = Util::Make();
 		Util::RTT(Controller).AddSample(MinRTT, /*bIsCleanSample*/ true, StartSeconds);
 		Util::Window(Controller) = 400 * SegmentBytes;
-		Controller.OnSend(FPacketId(1), SegmentBytes, /*bContainsData*/ true, StartSeconds);
-		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
-		for (uint64 Id = 2; Id <= 101; ++Id)
+		for (uint64 Id = 1; Id <= 101; ++Id)
 		{
-			Controller.OnSend(FPacketId(Id), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.2);
+			Controller.OnSend(FPacketId(Id), SegmentBytes, /*bContainsData*/ true, StartSeconds);
 		}
-
-		Controller.OnNak(FPacketId(2), StartSeconds + 0.4); // 1 of 100: a new period, startup kept
+		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
+		Controller.OnNak(FPacketId(2), StartSeconds + 0.2);
 		CHECK(Util::InStartup(Controller));
+		CHECK_FALSE(Util::IsInRecovery(Controller));
+		Controller.OnNak(FPacketId(3), StartSeconds + 0.2);
+		CHECK_FALSE(Util::InStartup(Controller));
 		CHECK(Util::IsInRecovery(Controller));
-		Controller.OnNak(FPacketId(3), StartSeconds + 0.4); // sent in the last period: 2 of 100
-		CHECK_FALSE(Util::InStartup(Controller));
 	}
 
-	SECTION("Keep-alives in the recovery round do not dilute its loss rate")
+	SECTION("Keep-alives in the flight do not dilute the loss rate")
 	{
-		// Two data packets and two hundred keep-alives sent in the period, both data packets lost: 2 of 2, not 2 of 202.
+		// Two data packets and two hundred keep-alives outstanding, both data packets lost: 2 of 2, not 2 of 202.
 		FCongestionController Controller = Util::Make();
 		Util::RTT(Controller).AddSample(MinRTT, /*bIsCleanSample*/ true, StartSeconds);
 		Controller.OnSend(FPacketId(1), SegmentBytes, /*bContainsData*/ true, StartSeconds);
-		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
-		REQUIRE(Util::IsInRecovery(Controller));
-		Controller.OnSend(FPacketId(2), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.2);
-		Controller.OnSend(FPacketId(3), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.2);
-		for (uint64 Id = 4; Id <= 203; ++Id)
+		Controller.OnSend(FPacketId(2), SegmentBytes, /*bContainsData*/ true, StartSeconds);
+		for (uint64 Id = 3; Id <= 202; ++Id)
 		{
-			Controller.OnSend(FPacketId(Id), 41, /*bContainsData*/ false, StartSeconds + 0.2);
+			Controller.OnSend(FPacketId(Id), 41, /*bContainsData*/ false, StartSeconds);
 		}
-
-		Controller.OnNak(FPacketId(2), StartSeconds + 0.4);
+		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
 		CHECK(Util::InStartup(Controller));
-		Controller.OnNak(FPacketId(3), StartSeconds + 0.4);
+		CHECK(Util::LossRoundFlight(Controller) == 2);
+		Controller.OnNak(FPacketId(2), StartSeconds + 0.2);
 		CHECK_FALSE(Util::InStartup(Controller));
 	}
 
-	SECTION("A lost keep-alive in the recovery round does not end startup")
+	SECTION("A lost keep-alive is not a loss")
 	{
 		FCongestionController Controller = Util::Make();
 		Util::RTT(Controller).AddSample(MinRTT, /*bIsCleanSample*/ true, StartSeconds);
 		Controller.OnSend(FPacketId(1), SegmentBytes, /*bContainsData*/ true, StartSeconds);
-		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
-		REQUIRE(Util::IsInRecovery(Controller));
-
-		Controller.OnSend(FPacketId(2), 41, /*bContainsData*/ false, StartSeconds + 0.2);
-		Controller.OnNak(FPacketId(2), StartSeconds + 0.4);
+		Controller.OnSend(FPacketId(2), 41, /*bContainsData*/ false, StartSeconds);
+		Controller.OnNak(FPacketId(2), StartSeconds + 0.2);
+		CHECK(Util::LossRoundLost(Controller) == 0);
+		Controller.OnNak(FPacketId(1), StartSeconds + 0.2); // one of one
 		CHECK(Util::InStartup(Controller));
+		CHECK_FALSE(Util::IsInRecovery(Controller));
+	}
+
+	SECTION("A lone loss with a queue standing ends startup")
+	{
+		// Startup's own overshoot may stand the queue; a loss into it is congestion whatever the count.
+		FCongestionController Controller = Util::Make();
+		Util::RTT(Controller).AddSample(MinRTT, /*bIsCleanSample*/ true, StartSeconds);
+		for (int32 Index = 0; Index < 40; ++Index)
+		{
+			Util::RTT(Controller).AddSample(MinRTT * 6, /*bIsCleanSample*/ false, StartSeconds);
+		}
+		REQUIRE_FALSE(Util::IsPathQueueingLow(Controller));
+		Controller.OnSend(FPacketId(1), SegmentBytes, /*bContainsData*/ true, StartSeconds);
+		Controller.OnSend(FPacketId(2), SegmentBytes, /*bContainsData*/ true, StartSeconds);
+		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
+		CHECK_FALSE(Util::InStartup(Controller));
+		CHECK(Util::IsInRecovery(Controller));
 	}
 
 	SECTION("The loss exit leaves the next probe a full period out")
@@ -3364,17 +3538,13 @@ TEST_CASE("Net::TrafficControl::RateCruise", "[Net][TrafficControl]")
 		FCongestionController Controller = Util::Make();
 		Util::RTT(Controller).AddSample(MinRTT, /*bIsCleanSample*/ true, StartSeconds);
 		Controller.OnSend(FPacketId(1), SegmentBytes, /*bContainsData*/ true, StartSeconds);
+		Controller.OnSend(FPacketId(2), SegmentBytes, /*bContainsData*/ true, StartSeconds);
 		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
-		REQUIRE(Util::InStartup(Controller)); // the first loss: startup stays, the probe machinery is reset as before
+		Controller.OnNak(FPacketId(2), StartSeconds + 0.2);
+		REQUIRE_FALSE(Util::InStartup(Controller));
 		CHECK_FALSE(Util::ProbingBandwidth(Controller));
 		CHECK_FALSE(Util::ProbeSentLastInterval(Controller));
 		CHECK(Util::NextBandwidthProbe(Controller) > Util::BoundClock(Controller, StartSeconds + 0.2));
-
-		Controller.OnSend(FPacketId(2), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.2);
-		Controller.OnSend(FPacketId(3), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.2);
-		Controller.OnNak(FPacketId(2), StartSeconds + 0.4);
-		Controller.OnNak(FPacketId(3), StartSeconds + 0.4);
-		REQUIRE_FALSE(Util::InStartup(Controller));
 
 		Util::EndPipeACKSamplePeriod(Controller, StartSeconds + 0.6);
 		CHECK_FALSE(Util::ProbingBandwidth(Controller));
