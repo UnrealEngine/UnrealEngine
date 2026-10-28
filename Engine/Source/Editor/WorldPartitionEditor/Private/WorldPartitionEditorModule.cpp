@@ -322,7 +322,7 @@ void FWorldPartitionEditorModule::StartupModule()
 	PropertyEditor.RegisterCustomClassLayout("WorldPartitionEditorPerProjectUserSettings", FOnGetDetailCustomizationInstance::CreateStatic(&FWorldPartitionEditorPerProjectUserSettingsCustomization::MakeInstance));
 	PropertyEditor.RegisterCustomPropertyTypeLayout("ExternalDataLayerUID", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FExternalDataLayerUIDStructCustomization::MakeInstance));
 
-	FWorldPartitionClassDescRegistry().Get().Initialize();
+	FWorldPartitionClassDescRegistry::Get().Initialize();
 
 	EditorInitializedHandle = FEditorDelegates::OnEditorInitialized.AddLambda([this](double TimeToInitializeEditor)
 	{
@@ -401,8 +401,8 @@ void FWorldPartitionEditorModule::ShutdownModule()
 		FWorldCookPackageSplitter::UnregisterCookPackageSubSplitterFactory(UWorldPartition::StaticClass());
 	}
 
-	FWorldPartitionClassDescRegistry().Get().Uninitialize();
-	FWorldPartitionClassDescRegistry().Get().TearDown();
+	FWorldPartitionClassDescRegistry::Get().Uninitialize();
+	FWorldPartitionClassDescRegistry::TearDown();
 
 	if (FSceneOutlinerModule* SceneOutlinerModule = FModuleManager::GetModulePtr<FSceneOutlinerModule>("SceneOutliner"))
 	{

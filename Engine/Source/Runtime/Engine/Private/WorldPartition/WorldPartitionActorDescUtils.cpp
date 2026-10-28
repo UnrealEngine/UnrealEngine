@@ -251,9 +251,15 @@ void FWorldPartitionActorDescUtils::UpdateActorDescriptorFromActor(const AActor*
 
 void FWorldPartitionActorDescUtils::UpdateActorDescriptorFromActorDescriptor(TUniquePtr<FWorldPartitionActorDesc>& InActorDesc, TUniquePtr<FWorldPartitionActorDesc>& OutActorDesc)
 {
+	ReplaceActorDescriptorFromActorDescriptor(InActorDesc, OutActorDesc);
+}
+
+TUniquePtr<FWorldPartitionActorDesc> FWorldPartitionActorDescUtils::ReplaceActorDescriptorFromActorDescriptor(TUniquePtr<FWorldPartitionActorDesc>& InActorDesc, TUniquePtr<FWorldPartitionActorDesc>& OutActorDesc)
+{
 	InActorDesc->TransferFrom(OutActorDesc.Get());
 	InActorDesc->UpdateActorToWorld();
-	OutActorDesc = MoveTemp(InActorDesc);
+	Swap(InActorDesc, OutActorDesc);
+	return MoveTemp(InActorDesc);
 }
 
 void FWorldPartitionActorDescUtils::ReplaceActorDescriptorPointerFromActor(const AActor* InOldActor, AActor* InNewActor, FWorldPartitionActorDescInstance* InActorDescInstance)

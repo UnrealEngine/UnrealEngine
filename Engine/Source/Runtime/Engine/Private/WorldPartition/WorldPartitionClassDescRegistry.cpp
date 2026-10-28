@@ -134,6 +134,7 @@ void FWorldPartitionClassDescRegistry::Initialize()
 
 	FCoreUObjectDelegates::OnObjectPreSave.AddRaw(this, &FWorldPartitionClassDescRegistry::OnObjectPreSave);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &FWorldPartitionClassDescRegistry::OnObjectPropertyChanged);
+	FCoreUObjectDelegates::GetGarbageCollectStartedDelegate().AddRaw(this, &FWorldPartitionClassDescRegistry::OnGarbageCollectStarted);
 
 	IPluginManager& PluginManager = IPluginManager::Get();
 	ELoadingPhase::Type LoadingPhase = PluginManager.GetLastCompletedLoadingPhase();
@@ -151,11 +152,14 @@ void FWorldPartitionClassDescRegistry::Initialize()
 
 void FWorldPartitionClassDescRegistry::Uninitialize()
 {
+	UE::TScopeLock Lock(ClassDescLock);
+
 	check(IsInitialized());
 	FActorDescList::Empty();
 
 	FCoreUObjectDelegates::OnObjectPreSave.RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
+	FCoreUObjectDelegates::GetGarbageCollectStartedDelegate().RemoveAll(this);
 	
 	if (!IsEngineExitRequested())
 	{
@@ -166,6 +170,8 @@ void FWorldPartitionClassDescRegistry::Uninitialize()
 
 	ClassByPath.Empty();
 	ParentClassMap.Empty();
+	RedirectClassMap.Empty();
+	RetiredClassDescs.Empty();
 
 	check(!IsInitialized());
 }
@@ -607,6 +613,14 @@ void FWorldPartitionClassDescRegistry::OnObjectPropertyChanged(UObject* InObject
 	}
 }
 
+void FWorldPartitionClassDescRegistry::OnGarbageCollectStarted()
+{
+	// GC holds its lock here, and save workers hold it from before they gather asset registry tags until they finish writing,
+	// so no save is still delta-serializing against a retired descriptor
+	UE::TScopeLock Lock(ClassDescLock);
+	RetiredClassDescs.Empty();
+}
+
 void FWorldPartitionClassDescRegistry::OnPluginLoadingPhaseComplete(ELoadingPhase::Type InLoadingPhase, bool bInPhaseSuccessful)
 {
 	if (InLoadingPhase == ELoadingPhase::PostEngineInit)
@@ -721,6 +735,13 @@ void FWorldPartitionClassDescRegistry::RegisterClasses()
 	ValidateInternalState();
 }
 
+void FWorldPartitionClassDescRegistry::ReplaceClassDescriptor(TUniquePtr<FWorldPartitionActorDesc>& InOutClassDesc, TUniquePtr<FWorldPartitionActorDesc>&& InNewClassDesc)
+{
+	// Readers get the existing descriptor under ClassDescLock but may still use it after releasing the lock, for example save workers
+	// delta-serializing against it, so retire it instead of freeing it
+	RetiredClassDescs.Add(FWorldPartitionActorDescUtils::ReplaceActorDescriptorFromActorDescriptor(InNewClassDesc, InOutClassDesc));
+}
+
 const FWorldPartitionActorDesc* FWorldPartitionClassDescRegistry::UpdateClassDescriptor(UObject* InObject, bool bOnlyIfExists)
 {
 	check(IsInitialized());
@@ -751,7 +772,7 @@ const FWorldPartitionActorDesc* FWorldPartitionClassDescRegistry::UpdateClassDes
 		}
 		else
 		{
-			FWorldPartitionActorDescUtils::UpdateActorDescriptorFromActor(ActorCDO, **ExistingClassDesc);
+			ReplaceClassDescriptor(**ExistingClassDesc, ActorCDO->CreateActorDesc());
 
 			const FTopLevelAssetPath PreviousParentClassPath = ParentClassMap.FindChecked(ClassPath);
 			if (PreviousParentClassPath != CurrentParentClassPath)

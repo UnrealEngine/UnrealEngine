@@ -113,6 +113,14 @@ struct FWorldPartitionActorDescUtils
 	 */
 	static ENGINE_API void UpdateActorDescriptorFromActorDescriptor(TUniquePtr<FWorldPartitionActorDesc>& InActorDesc, TUniquePtr<FWorldPartitionActorDesc>& OutActorDesc);
 
+	/**
+	 * Same as UpdateActorDescriptorFromActorDescriptor, but returns the replaced actor descriptor instead of freeing it.
+	 * @param InActorDesc	The actor descriptor to update from.
+	 * @param OutActorDesc	Actor descriptor unique pointer that will get updated with the new actor descriptor.
+	 * @return The actor descriptor OutActorDesc held before the update.
+	 */
+	static ENGINE_API TUniquePtr<FWorldPartitionActorDesc> ReplaceActorDescriptorFromActorDescriptor(TUniquePtr<FWorldPartitionActorDesc>& InActorDesc, TUniquePtr<FWorldPartitionActorDesc>& OutActorDesc);
+
 	/** 
 	 * Replaces the actor descriptor's actor pointer with the provided new actor pointer.
 	 * @param InOldActor	The old actor that the provided actor descriptor was representing.

@@ -46,6 +46,7 @@ private:
 
 	friend class FActorDescArchive;
 	friend class UActorDescContainer;
+	friend struct FWorldPartitionClassDescRegistryTestAccessor;
 
 public:
 	ENGINE_API const FWorldPartitionActorDesc* GetClassDescDefault(const FTopLevelAssetPath& InClassPath) const;
@@ -59,6 +60,8 @@ private:
 	ENGINE_API void OnObjectPreSave(UObject* InObject, FObjectPreSaveContext InSaveContext);
 	ENGINE_API void OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);
 
+	ENGINE_API void OnGarbageCollectStarted();
+
 	ENGINE_API void OnPluginLoadingPhaseComplete(ELoadingPhase::Type InLoadingPhase, bool bInPhaseSuccessful);
 
 	ENGINE_API void OnAssetRemoved(const FAssetData& InAssetData);
@@ -70,6 +73,9 @@ private:
 	// Returns the updated descriptor if one was modified (for deferred broadcast outside the lock), or nullptr.
 	ENGINE_API const FWorldPartitionActorDesc* UpdateClassDescriptor(UObject* InObject, bool bOnlyIfExists);
 
+	// Replaces a registered descriptor, keeping the old one alive in RetiredClassDescs. Assumes ClassDescLock is held.
+	ENGINE_API void ReplaceClassDescriptor(TUniquePtr<FWorldPartitionActorDesc>& InOutClassDesc, TUniquePtr<FWorldPartitionActorDesc>&& InNewClassDesc);
+
 	ENGINE_API void ValidateInternalState();
 
 	ENGINE_API FTopLevelAssetPath RedirectClassPath(const FTopLevelAssetPath& InClassPath) const;
@@ -79,8 +85,15 @@ private:
 	FTopLevelAssetPath RedirectClassPathInternal(const FTopLevelAssetPath& InClassPath) const;
 	void PrefetchClassDescsInternal(const TArray<FTopLevelAssetPath>& InClassPaths);
 
-	// Protects ClassByPath, ParentClassMap, and RedirectClassMap from concurrent access
+	// Protects ClassByPath, ParentClassMap, RedirectClassMap and RetiredClassDescs from concurrent access.
+	// OnGarbageCollectStarted takes it on the game thread while GC holds the GC lock, so never wait for the GC lock or the game thread while holding it
+	// on another thread.
 	mutable FTransactionallySafeCriticalSection ClassDescLock;
+
+	// Replaced class descriptors. Readers get a descriptor under ClassDescLock but use it after releasing the lock, for example save workers
+	// delta-serializing against it, so a replaced descriptor is kept alive until the next garbage collection or Uninitialize instead of being freed.
+	// Readers on another thread than the game thread must hold the GC lock, as save workers do, or block the game thread while using it.
+	TArray<TUniquePtr<FWorldPartitionActorDesc>> RetiredClassDescs;
 
 	FNameClassDescMap ClassByPath;
 	FParentClassMap ParentClassMap;
