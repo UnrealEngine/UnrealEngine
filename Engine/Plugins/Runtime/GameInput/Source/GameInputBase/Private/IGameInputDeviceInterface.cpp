@@ -448,7 +448,7 @@ bool IGameInputDeviceInterface::BindDeviceStatusCallbacks()
 		return false;
 	}
 
-	GameInput->RegisterDeviceCallback(nullptr, RegisterInputKindMask, DeviceStatusMask, GameInputBlockingEnumeration, this, DeviceCallbackFn, &ConnectionChangeCallbackToken);
+	GameInput->RegisterDeviceCallback(nullptr, RegisterInputKindMask, DeviceStatusMask, GameInputAsyncEnumeration, this, DeviceCallbackFn, &ConnectionChangeCallbackToken);
 
 	// get notified when the app is constrained & unconstrained
 	FCoreDelegates::ApplicationWillDeactivateDelegate.AddRaw(this, &IGameInputDeviceInterface::OnAppConstrained);
