@@ -1576,7 +1576,12 @@ void FRayTracingGeometryManager::CheckIntegrity() const
 			check(Metadata.CurrentFirstLODIdx == RegisteredGroup.CurrentFirstLODIdx);
 		}
 
-		if (!bIsRayTracingEnabled)
+		if (bHasRayTracingEnableChanged)
+		{
+			// Tick() calls CheckIntegrity() before EvictAllGeometries()/MakeResidentAllGeometries() handle the toggle,
+			// so residency only matches the new state from the next frame
+		}
+		else if (!bIsRayTracingEnabled)
 		{
 			// check that everything is evicted
 			for (const FRegisteredGeometry& RegisteredGeometry : RegisteredGeometries)
