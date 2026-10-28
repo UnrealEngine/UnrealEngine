@@ -184,12 +184,14 @@ struct FCustomLinkTestEnvironment : UE::Navigation::NavMeshTestUtils::FNavMeshTe
 	}
 
 #if WITH_NAVMESH_SEGMENT_LINKS
-	/** Connected part of the segment link, defined by its range on the left segment, relative to the segment length. */
+	/** Connected part of the segment link, defined by its ranges on the left and right segments, relative to the segment lengths. */
 	struct FSegmentLinkPart
 	{
 		int32 TileIndex = INDEX_NONE;
 		double StartT = 0.;
 		double EndT = 0.;
+		double StartTB = 0.;
+		double EndTB = 0.;
 	};
 
 	/** Gathers the connected parts of the segment link from all the navmesh tiles. */
@@ -218,9 +220,15 @@ struct FCustomLinkTestEnvironment : UE::Navigation::NavMeshTestUtils::FNavMeshTe
 					continue;
 				}
 
-				dtReal SegmentDir[3];
-				dtVsub(SegmentDir, Con.endA, Con.startA);
-				const dtReal SegmentLengthSq = dtVdot(SegmentDir, SegmentDir);
+				const dtReal* SegmentStarts[2] = { Con.startA, Con.startB };
+				dtReal SegmentDirs[2][3];
+				dtReal SegmentLengthSqs[2];
+				dtVsub(SegmentDirs[0], Con.endA, Con.startA);
+				dtVsub(SegmentDirs[1], Con.endB, Con.startB);
+				for (int32 Side = 0; Side < 2; ++Side)
+				{
+					SegmentLengthSqs[Side] = dtVdot(SegmentDirs[Side], SegmentDirs[Side]);
+				}
 
 				for (int32 PartIndex = 0; PartIndex < DT_MAX_OFFMESH_SEGMENT_PARTS; ++PartIndex)
 				{
@@ -230,18 +238,19 @@ struct FCustomLinkTestEnvironment : UE::Navigation::NavMeshTestUtils::FNavMeshTe
 						continue;
 					}
 
-					// The first two vertices of a part are its start and end on the left segment.
-					dtReal PartPoints[2][3];
-					double PartT[2];
-					for (int32 PointIndex = 0; PointIndex < 2; ++PointIndex)
+					// The vertices of a part are its start and end on the left segment, then its start and end on the right segment.
+					double PartT[4];
+					for (int32 PointIndex = 0; PointIndex < 4; ++PointIndex)
 					{
-						Tile->verts[Poly.verts[PointIndex]].toWorld(Tile->header->bmin, PartPoints[PointIndex]);
+						const int32 Side = PointIndex / 2;
+						dtReal PartPoint[3];
+						Tile->verts[Poly.verts[PointIndex]].toWorld(Tile->header->bmin, PartPoint);
 						dtReal ToPoint[3];
-						dtVsub(ToPoint, PartPoints[PointIndex], Con.startA);
-						PartT[PointIndex] = SegmentLengthSq > 0. ? dtVdot(ToPoint, SegmentDir) / SegmentLengthSq : 0.;
+						dtVsub(ToPoint, PartPoint, SegmentStarts[Side]);
+						PartT[PointIndex] = SegmentLengthSqs[Side] > 0. ? dtVdot(ToPoint, SegmentDirs[Side]) / SegmentLengthSqs[Side] : 0.;
 					}
 
-					Parts.Add({ TileIndex, FMath::Min(PartT[0], PartT[1]), FMath::Max(PartT[0], PartT[1]) });
+					Parts.Add({ TileIndex, FMath::Min(PartT[0], PartT[1]), FMath::Max(PartT[0], PartT[1]), FMath::Min(PartT[2], PartT[3]), FMath::Max(PartT[2], PartT[3]) });
 				}
 			}
 		}
@@ -249,20 +258,28 @@ struct FCustomLinkTestEnvironment : UE::Navigation::NavMeshTestUtils::FNavMeshTe
 		return Parts;
 	}
 
-	/** Tests that the segment link has connected parts and that no part is duplicated or overlaps another one. */
+	/** Tests that the segment link has connected parts and that no part is duplicated or overlaps another one.
+	 *  Parts can share a range on one segment (e.g. one ground poly on the left side facing several ground polys on the right side),
+	 *  so two parts only overlap if their ranges overlap on both segments. */
 	void TestSegmentLinkParts(FAutomationTestBase& Test, const TArray<FSegmentLinkPart>& Parts) const
 	{
 		Test.TestTrue(TEXT("Segment link should have connected parts"), Parts.Num() > 0);
 
-		TArray<FSegmentLinkPart> SortedParts = Parts;
-		SortedParts.Sort([](const FSegmentLinkPart& A, const FSegmentLinkPart& B) { return A.StartT < B.StartT; });
-		for (int32 Index = 1; Index < SortedParts.Num(); ++Index)
+		auto RangesOverlap = [](double StartA, double EndA, double StartB, double EndB)
+			{
+				return StartA < EndB - UE_KINDA_SMALL_NUMBER && StartB < EndA - UE_KINDA_SMALL_NUMBER;
+			};
+
+		for (int32 Index = 0; Index < Parts.Num(); ++Index)
 		{
-			const FSegmentLinkPart& Previous = SortedParts[Index - 1];
-			const FSegmentLinkPart& Current = SortedParts[Index];
-			Test.TestTrue(*FString::Printf(TEXT("Segment link part [%.3f, %.3f] (tile %d) should not overlap part [%.3f, %.3f] (tile %d)"),
-				Current.StartT, Current.EndT, Current.TileIndex, Previous.StartT, Previous.EndT, Previous.TileIndex),
-				Current.StartT >= Previous.EndT - UE_KINDA_SMALL_NUMBER);
+			for (int32 OtherIndex = Index + 1; OtherIndex < Parts.Num(); ++OtherIndex)
+			{
+				const FSegmentLinkPart& Part = Parts[Index];
+				const FSegmentLinkPart& Other = Parts[OtherIndex];
+				Test.TestFalse(*FString::Printf(TEXT("Segment link part [%.3f, %.3f]-[%.3f, %.3f] (tile %d) should not overlap part [%.3f, %.3f]-[%.3f, %.3f] (tile %d)"),
+					Part.StartT, Part.EndT, Part.StartTB, Part.EndTB, Part.TileIndex, Other.StartT, Other.EndT, Other.StartTB, Other.EndTB, Other.TileIndex),
+					RangesOverlap(Part.StartT, Part.EndT, Other.StartT, Other.EndT) && RangesOverlap(Part.StartTB, Part.EndTB, Other.StartTB, Other.EndTB));
+			}
 		}
 	}
 
