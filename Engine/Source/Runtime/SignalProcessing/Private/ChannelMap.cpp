@@ -2,209 +2,281 @@
 
 #include "DSP/ChannelMap.h"
 #include "AudioDefines.h"
+#include "Misc/AssertionMacros.h"
 
 namespace Audio
 {
 	namespace ChannelMapPrivate
 	{
-		// Tables based on Ac-3 down-mixing
-		// Rows: output speaker configuration
-		// Cols: input channels
-
-		static constexpr float ToMonoMatrix[ChannelMapMaxNumChannels * 1] =
+		// Input speakers a channel map mixes from. A generic input's channel index is its speaker.
+		enum class ESpeaker : uint8
 		{
-			// FrontLeft	FrontRight	Center		LowFrequency	SideLeft	SideRight	BackLeft	BackRight  
-			0.707f,			0.707f,		1.0f,		0.0f,			0.5f,		0.5f,		0.5f,		0.5f,		// FrontLeft
+			FrontLeft,
+			FrontRight,
+			FrontCenter,
+			LowFrequency,
+			SideLeft,
+			SideRight,
+			BackLeft,
+			BackRight,
 		};
 
-		static constexpr float VorbisToMonoMatrix[ChannelMapVorbisNumChannels * 1] =
+		static_assert(static_cast<uint32>(ESpeaker::BackRight) + 1 == ChannelMapMaxNumChannels);
+
+		// How much of each input speaker an output position plays.
+		struct FInputGains
 		{
-			// FrontLeft	Center		FrontRight	SideLeft		SideRight	LowFrequency		
-			0.707f,			1.0f,		0.707f,		0.5f,			0.5f,		0.0f,		// FrontLeft
+			float FrontLeft = 0.0f;
+			float FrontRight = 0.0f;
+			float FrontCenter = 0.0f;
+			float LowFrequency = 0.0f;
+			float SideLeft = 0.0f;
+			float SideRight = 0.0f;
+			float BackLeft = 0.0f;
+			float BackRight = 0.0f;
+
+			constexpr float& operator[](ESpeaker Speaker)
+			{
+				switch (Speaker)
+				{
+				case ESpeaker::FrontLeft:		return FrontLeft;
+				case ESpeaker::FrontRight:		return FrontRight;
+				case ESpeaker::FrontCenter:		return FrontCenter;
+				case ESpeaker::LowFrequency:	return LowFrequency;
+				case ESpeaker::SideLeft:		return SideLeft;
+				case ESpeaker::SideRight:		return SideRight;
+				case ESpeaker::BackLeft:		return BackLeft;
+				case ESpeaker::BackRight:		return BackRight;
+				}
+				checkNoEntry();
+				return BackRight;
+			}
+
+			constexpr float operator[](ESpeaker Speaker) const
+			{
+				switch (Speaker)
+				{
+				case ESpeaker::FrontLeft:		return FrontLeft;
+				case ESpeaker::FrontRight:		return FrontRight;
+				case ESpeaker::FrontCenter:		return FrontCenter;
+				case ESpeaker::LowFrequency:	return LowFrequency;
+				case ESpeaker::SideLeft:		return SideLeft;
+				case ESpeaker::SideRight:		return SideRight;
+				case ESpeaker::BackLeft:		return BackLeft;
+				case ESpeaker::BackRight:		return BackRight;
+				}
+				checkNoEntry();
+				return BackRight;
+			}
 		};
 
-		static constexpr float ToStereoMatrix[ChannelMapMaxNumChannels * 2] =
+		static_assert(sizeof(FInputGains) == ChannelMapMaxNumChannels * sizeof(float));
+
+		// An output position that plays one input speaker at full gain.
+		constexpr FInputGains PlaysOnly(ESpeaker Speaker)
 		{
-			// FrontLeft	FrontRight	Center		LowFrequency	SideLeft	SideRight	BackLeft	BackRight  
-			1.0f,			0.0f,		0.707f,		0.0f,			0.707f,		0.0f,		0.707f,		0.0f,		// FrontLeft
-			0.0f,			1.0f,		0.707f,		0.0f,			0.0f,		0.707f,		0.0f,		0.707f,		// FrontRight
+			FInputGains Gains;
+			Gains[Speaker] = 1.0f;
+			return Gains;
+		}
+
+		// Tables based on AC-3 down-mixing, one per output channel count. Rows are output positions in the order the platform's
+		// device takes them, so they aren't labelled with output speakers.
+
+		static constexpr FInputGains ToMonoMatrix[] =
+		{
+			{ .FrontLeft = 0.707f, .FrontRight = 0.707f, .FrontCenter = 1.0f, .SideLeft = 0.5f, .SideRight = 0.5f, .BackLeft = 0.5f, .BackRight = 0.5f },
 		};
 
-		static constexpr float VorbisToStereoMatrix[ChannelMapVorbisNumChannels * 2] =
+		static constexpr FInputGains ToStereoMatrix[] =
 		{
-			// FrontLeft	Center		FrontRight	SideLeft		SideRight	LowFrequency		
-			1.0f,			0.707f,		0.0f,		0.707f,			0.0f,		0.0f,		// FrontLeft
-			0.0f,			0.707f,		1.0f,		0.0f,			0.707f,		0.0f,		// FrontRight
+			{ .FrontLeft = 1.0f, .FrontCenter = 0.707f, .SideLeft = 0.707f, .BackLeft = 0.707f },
+			{ .FrontRight = 1.0f, .FrontCenter = 0.707f, .SideRight = 0.707f, .BackRight = 0.707f },
 		};
 
-		static constexpr float ToTriMatrix[ChannelMapMaxNumChannels * 3] =
+		// Experimental
+		static constexpr FInputGains ToTriMatrix[] =
 		{
-			// FrontLeft	FrontRight	Center		LowFrequency	SideLeft	SideRight	BackLeft	BackRight  
-			1.0f,			0.0f,		0.0f,		0.0f,			0.707f,		0.0f,		0.707f,		0.0f,		// FrontLeft
-			0.0f,			1.0f,		0.0f,		0.0f,			0.0f,		0.707f,		0.0f,		0.707f,		// FrontRight
-			0.0f,			0.0f,		1.0f,		0.0f,			0.0f,		0.0f,		0.0f,		0.0f,		// Center
+			{ .FrontLeft = 1.0f, .SideLeft = 0.707f, .BackLeft = 0.707f },
+			{ .FrontRight = 1.0f, .SideRight = 0.707f, .BackRight = 0.707f },
+			PlaysOnly(ESpeaker::FrontCenter),
 		};
 
-		static constexpr float VorbisToTriMatrix[ChannelMapVorbisNumChannels * 3] =
+		static constexpr FInputGains ToQuadMatrix[] =
 		{
-			// FrontLeft	Center		FrontRight	SideLeft		SideRight	LowFrequency		
-			1.0f,			0.0f,		0.0f,		0.707f,			0.0f,		0.0f,		// FrontLeft
-			0.0f,			0.0f,		1.0f,		0.0f,			0.707f,		0.0f,		// FrontRight
-			0.0f,			1.0f,		0.0f,		0.0f,			0.0f,		0.0f,		// Center
+			{ .FrontLeft = 1.0f, .FrontCenter = 0.707f },
+			{ .FrontRight = 1.0f, .FrontCenter = 0.707f },
+			{ .SideLeft = 1.0f, .BackLeft = 1.0f },
+			{ .SideRight = 1.0f, .BackRight = 1.0f },
 		};
 
-		static constexpr float ToQuadMatrix[ChannelMapMaxNumChannels * 4] =
+		// Experimental
+		static constexpr FInputGains To5Matrix[] =
 		{
-			// FrontLeft	FrontRight	Center		LowFrequency	SideLeft	SideRight	BackLeft	BackRight	
-			1.0f,			0.0f,		0.707f,		0.0f,			0.0f,		0.0f,		0.0f,		0.0f,		// FrontLeft
-			0.0f,			1.0f,		0.707f,		0.0f,			0.0f,		0.0f,		0.0f,		0.0f,		// FrontRight
-			0.0f,			0.0f,		0.0f,		0.0f,			1.0f,		0.0f,		1.0f,		0.0f,		// SideLeft
-			0.0f,			0.0f,		0.0f,		0.0f,			0.0f,		1.0f,		0.0f,		1.0f,		// SideRight
+			PlaysOnly(ESpeaker::FrontLeft),
+			PlaysOnly(ESpeaker::FrontRight),
+			PlaysOnly(ESpeaker::FrontCenter),
+			{ .SideLeft = 1.0f, .BackLeft = 1.0f },
+			{ .SideRight = 1.0f, .BackRight = 1.0f },
 		};
 
-		static constexpr float VorbisToQuadMatrix[ChannelMapVorbisNumChannels * 4] =
+		static constexpr FInputGains To5Point1Matrix[] =
 		{
-			// FrontLeft	Center		FrontRight	SideLeft		SideRight	LowFrequency		
-			1.0f,			0.707f,		0.0f,		0.0f,			0.0f,		0.0f,		// FrontLeft
-			0.0f,			0.707f,		1.0f,		0.0f,			0.0f,		0.0f,		// FrontRight
-			0.0f,			0.0f,		0.0f,		1.0f,			0.0f,		0.0f,		// SideLeft
-			0.0f,			0.0f,		0.0f,		0.0f,			1.0f,		0.0f,		// SideRight
+			PlaysOnly(ESpeaker::FrontLeft),
+			PlaysOnly(ESpeaker::FrontRight),
+			PlaysOnly(ESpeaker::FrontCenter),
+			PlaysOnly(ESpeaker::LowFrequency),
+			{ .SideLeft = 1.0f, .BackLeft = 1.0f },
+			{ .SideRight = 1.0f, .BackRight = 1.0f },
 		};
 
-		static constexpr float To5Matrix[ChannelMapMaxNumChannels * 5] =
+		// Experimental
+		static constexpr FInputGains ToHexMatrix[] =
 		{
-			// FrontLeft	FrontRight	Center		LowFrequency	SideLeft	SideRight	BackLeft	BackRight	
-			1.0f,			0.0f,		0.0f,		0.0f,			0.0f,		0.0f,		0.0f,		0.0f,		// FrontLeft
-			0.0f,			1.0f,		0.0f,		0.0f,			0.0f,		0.0f,		0.0f,		0.0f,		// FrontRight
-			0.0f,			0.0f,		1.0f,		0.0f,			0.0f,		0.0f,		0.0f,		0.0f,		// Center
-			0.0f,			0.0f,		0.0f,		0.0f,			1.0f,		0.0f,		1.0f,		0.0f,		// SideLeft
-			0.0f,			0.0f,		0.0f,		0.0f,			0.0f,		1.0f,		0.0f,		1.0f,		// SideRight
-		};
-
-		static constexpr float VorbisTo5Matrix[ChannelMapVorbisNumChannels * 5] =
-		{
-			// FrontLeft	Center		FrontRight	SideLeft		SideRight	LowFrequency		
-			1.0f,			0.0f,		0.0f,		0.0f,			0.0f,		0.0f,		// FrontLeft
-			0.0f,			0.0f,		1.0f,		0.0f,			0.0f,		0.0f,		// FrontRight
-			0.0f,			1.0f,		0.0f,		0.0f,			0.0f,		0.0f,		// Center
-			0.0f,			0.0f,		0.0f,		1.0f,			0.0f,		0.0f,		// SideLeft
-			0.0f,			0.0f,		0.0f,		0.0f,			1.0f,		0.0f,		// SideRight
-		};
-
-		static constexpr float To5Point1Matrix[ChannelMapMaxNumChannels * 6] =
-		{
-			// FrontLeft	FrontRight	Center		LowFrequency	SideLeft	SideRight	BackLeft	BackRight	
-			1.0f,			0.0f,		0.0f,		0.0f,			0.0f,		0.0f,		0.0f,		0.0f,		// FrontLeft
-			0.0f,			1.0f,		0.0f,		0.0f,			0.0f,		0.0f,		0.0f,		0.0f,		// FrontRight
-			0.0f,			0.0f,		1.0f,		0.0f,			0.0f,		0.0f,		0.0f,		0.0f,		// Center
-			0.0f,			0.0f,		0.0f,		1.0f,			0.0f,		0.0f,		0.0f,		0.0f,		// LowFrequency
-			0.0f,			0.0f,		0.0f,		0.0f,			1.0f,		0.0f,		1.0f,		0.0f,		// SideLeft
-			0.0f,			0.0f,		0.0f,		0.0f,			0.0f,		1.0f,		0.0f,		1.0f,		// SideRight
-		};
-
-		static constexpr float VorbisTo5Point1Matrix[ChannelMapVorbisNumChannels * 6] =
-		{
-			// FrontLeft	Center		FrontRight	SideLeft		SideRight	LowFrequency	
-			1.0f,			0.0f,		0.0f,		0.0f,			0.0f,		0.0f,		// FrontLeft
-			0.0f,			0.0f,		1.0f,		0.0f,			0.0f,		0.0f,		// FrontRight
-			0.0f,			1.0f,		0.0f,		0.0f,			0.0f,		0.0f,		// Center
-			0.0f,			0.0f,		0.0f,		0.0f,			0.0f,		1.0f,		// LowFrequency
-			0.0f,			0.0f,		0.0f,		1.0f,			0.0f,		0.0f,		// SideLeft
-			0.0f,			0.0f,		0.0f,		0.0f,			1.0f,		0.0f,		// SideRight
-		};
-
-		static constexpr float ToHexMatrix[ChannelMapMaxNumChannels * 7] =
-		{
-			// FrontLeft	FrontRight	Center		LowFrequency	SideLeft	SideRight	BackLeft	BackRight	
-			1.0f,			0.0f,		0.707f,		0.0f,			0.0f,		0.0f,		0.0f,		0.0f,		// FrontLeft
-			0.0f,			1.0f,		0.707f,		0.0f,			0.0f,		0.0f,		0.0f,		0.0f,		// FrontRight
-			0.0f,			0.0f,		0.0f,		0.0f,			0.0f,		0.0f,		1.0f,		0.0f,		// BackLeft
-			0.0f,			0.0f,		0.0f,		1.0f,			0.0f,		0.0f,		0.0f,		0.0f,		// LFE
-			0.0f,			0.0f,		0.0f,		0.0f,			0.0f,		0.0f,		0.0f,		1.0f,		// BackRight
-			0.0f,			0.0f,		0.0f,		0.0f,			1.0f,		0.0f,		0.0f,		0.0f,		// SideLeft
-			0.0f,			0.0f,		0.0f,		0.0f,			0.0f,		1.0f,		0.0f,		0.0f,		// SideRight
-		};
-
-		static constexpr float VorbisToHexMatrix[ChannelMapVorbisNumChannels * 7] =
-		{
-			// FrontLeft	Center		FrontRight	SideLeft		SideRight	LowFrequency	
-			1.0f,			0.707f,		0.0f,		0.0f,			0.0f,		0.0f,		// FrontLeft
-			0.0f,			0.707f,		1.0f,		0.0f,			0.0f,		0.0f,		// FrontRight
-			0.0f,			0.0f,		0.0f,		0.0f,			0.0f,		0.0f,		// BackLeft
-			0.0f,			0.0f,		0.0f,		0.0f,			0.0f,		1.0f,		// LFE
-			0.0f,			0.0f,		0.0f,		0.0f,			0.0f,		0.0f,		// BackRight
-			0.0f,			0.0f,		0.0f,		1.0f,			0.0f,		0.0f,		// SideLeft
-			0.0f,			0.0f,		0.0f,		0.0f,			1.0f,		0.0f,		// SideRight
+			{ .FrontLeft = 1.0f, .FrontCenter = 0.707f },
+			{ .FrontRight = 1.0f, .FrontCenter = 0.707f },
+			PlaysOnly(ESpeaker::BackLeft),
+			PlaysOnly(ESpeaker::LowFrequency),
+			PlaysOnly(ESpeaker::BackRight),
+			PlaysOnly(ESpeaker::SideLeft),
+			PlaysOnly(ESpeaker::SideRight),
 		};
 
 #if PLATFORM_MICROSOFT
 
-		static constexpr float To7Point1Matrix[ChannelMapMaxNumChannels * 8] =
+		static constexpr FInputGains To7Point1Matrix[] =
 		{
-			// FrontLeft	FrontRight	Center		LowFrequency	SideLeft	SideRight	BackLeft	BackRight
-			1.0f,			0.0f,		0.0f,		0.0f,			0.0f,		0.0f,		0.0f,		0.0f,		// FrontLeft
-			0.0f,			1.0f,		0.0f,		0.0f,			0.0f,		0.0f,		0.0f,		0.0f,		// FrontRight
-			0.0f,			0.0f,		1.0f,		0.0f,			0.0f,		0.0f,		0.0f,		0.0f,		// FrontCenter
-			0.0f,			0.0f,		0.0f,		1.0f,			0.0f,		0.0f,		0.0f,		0.0f,		// LowFrequency
-			0.0f,			0.0f,		0.0f,		0.0f,			1.0f,		0.0f,		0.0f,		0.0f,		// SideLeft
-			0.0f,			0.0f,		0.0f,		0.0f,			0.0f,		1.0f,		0.0f,		0.0f,		// SideRight
-			0.0f,			0.0f,		0.0f,		0.0f,			0.0f,		0.0f,		1.0f,		0.0f,		// BackLeft
-			0.0f,			0.0f,		0.0f,		0.0f,			0.0f,		0.0f,		0.0f,		1.0f,		// BackRight
+			PlaysOnly(ESpeaker::FrontLeft),
+			PlaysOnly(ESpeaker::FrontRight),
+			PlaysOnly(ESpeaker::FrontCenter),
+			PlaysOnly(ESpeaker::LowFrequency),
+			PlaysOnly(ESpeaker::SideLeft),
+			PlaysOnly(ESpeaker::SideRight),
+			PlaysOnly(ESpeaker::BackLeft),
+			PlaysOnly(ESpeaker::BackRight),
 		};
 
 #else //PLATFORM_MICROSOFT
 
 		// NOTE: the BackLeft/BackRight and SideLeft/SideRight are reversed than they should be since our 7.1 importer code has it backward
-		static constexpr float To7Point1Matrix[ChannelMapMaxNumChannels * 8] =
+		static constexpr FInputGains To7Point1Matrix[] =
 		{
-			// FrontLeft	FrontRight	Center		LowFrequency	SideLeft	SideRight	BackLeft	BackRight
-			1.0f,			0.0f,		0.0f,		0.0f,			0.0f,		0.0f,		0.0f,		0.0f,		// FrontLeft
-			0.0f,			1.0f,		0.0f,		0.0f,			0.0f,		0.0f,		0.0f,		0.0f,		// FrontRight
-			0.0f,			0.0f,		1.0f,		0.0f,			0.0f,		0.0f,		0.0f,		0.0f,		// FrontCenter
-			0.0f,			0.0f,		0.0f,		1.0f,			0.0f,		0.0f,		0.0f,		0.0f,		// LowFrequency
-			0.0f,			0.0f,		0.0f,		0.0f,			0.0f,		0.0f,		1.0f,		0.0f,		// BackLeft
-			0.0f,			0.0f,		0.0f,		0.0f,			0.0f,		0.0f,		0.0f,		1.0f,		// BackRight
-			0.0f,			0.0f,		0.0f,		0.0f,			1.0f,		0.0f,		0.0f,		0.0f,		// SideLeft
-			0.0f,			0.0f,		0.0f,		0.0f,			0.0f,		1.0f,		0.0f,		0.0f,		// SideRight
+			PlaysOnly(ESpeaker::FrontLeft),
+			PlaysOnly(ESpeaker::FrontRight),
+			PlaysOnly(ESpeaker::FrontCenter),
+			PlaysOnly(ESpeaker::LowFrequency),
+			PlaysOnly(ESpeaker::BackLeft),
+			PlaysOnly(ESpeaker::BackRight),
+			PlaysOnly(ESpeaker::SideLeft),
+			PlaysOnly(ESpeaker::SideRight),
 		};
 
 #endif//PLATFORM_MICROSOFT
 
-		static constexpr float VorbisTo7Point1Matrix[ChannelMapVorbisNumChannels * 8] =
+		// 5.1 Vorbis files have a different channel order than normal.
+		static constexpr ESpeaker VorbisInputSpeakers[ChannelMapVorbisNumChannels] =
 		{
-			// FrontLeft	Center		FrontRight	SideLeft		SideRight	LowFrequency		
-			1.0f,			0.0f,		0.0f,		0.0f,			0.0f,		0.0f,		// FrontLeft
-			0.0f,			0.0f,		1.0f,		0.0f,			0.0f,		0.0f,		// FrontRight
-			0.0f,			1.0f,		0.0f,		0.0f,			0.0f,		0.0f,		// FrontCenter
-			0.0f,			0.0f,		0.0f,		0.0f,			0.0f,		1.0f,		// LowFrequency
-			0.0f,			0.0f,		0.0f,		0.0f,			0.0f,		0.0f,		// SideLeft
-			0.0f,			0.0f,		0.0f,		0.0f,			0.0f,		0.0f,		// SideRight
-			0.0f,			0.0f,		0.0f,		1.0f,			0.0f,		0.0f,		// BackLeft
-			0.0f,			0.0f,		0.0f,		0.0f,			1.0f,		0.0f,		// BackRight
+			ESpeaker::FrontLeft,
+			ESpeaker::FrontCenter,
+			ESpeaker::FrontRight,
+			ESpeaker::SideLeft,
+			ESpeaker::SideRight,
+			ESpeaker::LowFrequency,
 		};
 
-		static float const * const OutputChannelMaps[ChannelMapMaxNumChannels] =
+		static constexpr FInputGains VorbisToMonoMatrix[] =
+		{
+			{ .FrontLeft = 0.707f, .FrontRight = 0.707f, .FrontCenter = 1.0f, .SideLeft = 0.5f, .SideRight = 0.5f },
+		};
+
+		static constexpr FInputGains VorbisToStereoMatrix[] =
+		{
+			{ .FrontLeft = 1.0f, .FrontCenter = 0.707f, .SideLeft = 0.707f },
+			{ .FrontRight = 1.0f, .FrontCenter = 0.707f, .SideRight = 0.707f },
+		};
+
+		// Experimental
+		static constexpr FInputGains VorbisToTriMatrix[] =
+		{
+			{ .FrontLeft = 1.0f, .SideLeft = 0.707f },
+			{ .FrontRight = 1.0f, .SideRight = 0.707f },
+			PlaysOnly(ESpeaker::FrontCenter),
+		};
+
+		static constexpr FInputGains VorbisToQuadMatrix[] =
+		{
+			{ .FrontLeft = 1.0f, .FrontCenter = 0.707f },
+			{ .FrontRight = 1.0f, .FrontCenter = 0.707f },
+			PlaysOnly(ESpeaker::SideLeft),
+			PlaysOnly(ESpeaker::SideRight),
+		};
+
+		// Experimental
+		static constexpr FInputGains VorbisTo5Matrix[] =
+		{
+			PlaysOnly(ESpeaker::FrontLeft),
+			PlaysOnly(ESpeaker::FrontRight),
+			PlaysOnly(ESpeaker::FrontCenter),
+			PlaysOnly(ESpeaker::SideLeft),
+			PlaysOnly(ESpeaker::SideRight),
+		};
+
+		static constexpr FInputGains VorbisTo5Point1Matrix[] =
+		{
+			PlaysOnly(ESpeaker::FrontLeft),
+			PlaysOnly(ESpeaker::FrontRight),
+			PlaysOnly(ESpeaker::FrontCenter),
+			PlaysOnly(ESpeaker::LowFrequency),
+			PlaysOnly(ESpeaker::SideLeft),
+			PlaysOnly(ESpeaker::SideRight),
+		};
+
+		// Experimental
+		static constexpr FInputGains VorbisToHexMatrix[] =
+		{
+			{ .FrontLeft = 1.0f, .FrontCenter = 0.707f },
+			{ .FrontRight = 1.0f, .FrontCenter = 0.707f },
+			{},
+			PlaysOnly(ESpeaker::LowFrequency),
+			{},
+			PlaysOnly(ESpeaker::SideLeft),
+			PlaysOnly(ESpeaker::SideRight),
+		};
+
+		// Vorbis surrounds play from output positions 6 and 7 on every platform.
+		static constexpr FInputGains VorbisTo7Point1Matrix[] =
+		{
+			PlaysOnly(ESpeaker::FrontLeft),
+			PlaysOnly(ESpeaker::FrontRight),
+			PlaysOnly(ESpeaker::FrontCenter),
+			PlaysOnly(ESpeaker::LowFrequency),
+			{},
+			{},
+			PlaysOnly(ESpeaker::SideLeft),
+			PlaysOnly(ESpeaker::SideRight),
+		};
+
+		static constexpr const FInputGains* OutputChannelMaps[ChannelMapMaxNumChannels] =
 		{
 			ToMonoMatrix,
 			ToStereoMatrix,
-			ToTriMatrix,	// Experimental
+			ToTriMatrix,
 			ToQuadMatrix,
-			To5Matrix,		// Experimental
+			To5Matrix,
 			To5Point1Matrix,
-			ToHexMatrix,	// Experimental
+			ToHexMatrix,
 			To7Point1Matrix
 		};
 
-		// 5.1 Vorbis files have a different channel order than normal
-		static float const * const VorbisChannelMaps[ChannelMapMaxNumChannels] =
+		static constexpr const FInputGains* VorbisChannelMaps[ChannelMapMaxNumChannels] =
 		{
 			VorbisToMonoMatrix,
 			VorbisToStereoMatrix,
-			VorbisToTriMatrix,	// Experimental
+			VorbisToTriMatrix,
 			VorbisToQuadMatrix,
-			VorbisTo5Matrix,		// Experimental
+			VorbisTo5Matrix,
 			VorbisTo5Point1Matrix,
-			VorbisToHexMatrix,	// Experimental
+			VorbisToHexMatrix,
 			VorbisTo7Point1Matrix
 		};
 
@@ -222,15 +294,15 @@ namespace Audio
 			check(OutputChannelMapIndex >= 0);
 			check(OutputChannelMapIndex < ChannelMapMaxNumChannels);
 
-			const float* RESTRICT Matrix = OutputChannelMaps[OutputChannelMapIndex];
+			const FInputGains* Matrix = OutputChannelMaps[OutputChannelMapIndex];
 			check(Matrix != nullptr);
 
 			for (int32 InputChannel = 0; InputChannel < InNumInputChannels; ++InputChannel)
 			{
+				const ESpeaker InputSpeaker = static_cast<ESpeaker>(InputChannel);
 				for (int32 OutputChannel = 0; OutputChannel < InNumOutputChannels; ++OutputChannel)
 				{
-					const int32 Index = OutputChannel * ChannelMapMaxNumChannels + InputChannel;
-					OutChannelMap.Add(Matrix[Index]);
+					OutChannelMap.Add(Matrix[OutputChannel][InputSpeaker]);
 				}
 			}
 
@@ -296,13 +368,13 @@ namespace Audio
 							break;
 					}
 
-					const float* RESTRICT Matrix = OutputChannelMaps[OutputChannelMapIndex];
+					const FInputGains* Matrix = OutputChannelMaps[OutputChannelMapIndex];
 					check(Matrix != nullptr);
 
+					// Past the front pair, mono is mixed as if it were front-left.
 					for (int32 OutputChannel = 2; OutputChannel < InNumOutputChannels; ++OutputChannel)
 					{
-						const int32 Index = OutputChannel * ChannelMapMaxNumChannels;
-						OutChannelMap.Add(Matrix[Index]);
+						OutChannelMap.Add(Matrix[OutputChannel][ESpeaker::FrontLeft]);
 					}
 				}
 			}
@@ -323,36 +395,17 @@ namespace Audio
 			check(OutputChannelMapIndex >= 0);
 			check(OutputChannelMapIndex < ChannelMapMaxNumChannels);
 
-			const float* RESTRICT Matrix = OutputChannelMaps[OutputChannelMapIndex];
+			const FInputGains* Matrix = OutputChannelMaps[OutputChannelMapIndex];
 			check(Matrix != nullptr);
 
-			// Quad has a special-case to map input channels 0 1 2 3 to 0 1 4 5: 
-			const int32 FrontLeftChannel = 0;
-			for (int32 OutputChannel = 0; OutputChannel < InNumOutputChannels; ++OutputChannel)
+			// Quad inputs are the front and side pairs, not the first four generic slots.
+			static constexpr ESpeaker QuadInputSpeakers[] = { ESpeaker::FrontLeft, ESpeaker::FrontRight, ESpeaker::SideLeft, ESpeaker::SideRight };
+			for (const ESpeaker InputSpeaker : QuadInputSpeakers)
 			{
-				const int32 Index = OutputChannel * ChannelMapMaxNumChannels + FrontLeftChannel;
-				OutChannelMap.Add(Matrix[Index]);
-			}
-
-			const int32 FrontRightChannel = 1;
-			for (int32 OutputChannel = 0; OutputChannel < InNumOutputChannels; ++OutputChannel)
-			{
-				const int32 Index = OutputChannel * ChannelMapMaxNumChannels + FrontRightChannel;
-				OutChannelMap.Add(Matrix[Index]);
-			}
-
-			const int32 SurroundLeftChannel = 4;
-			for (int32 OutputChannel = 0; OutputChannel < InNumOutputChannels; ++OutputChannel)
-			{
-				const int32 Index = OutputChannel * ChannelMapMaxNumChannels + SurroundLeftChannel;
-				OutChannelMap.Add(Matrix[Index]);
-			}
-
-			const int32 SurroundRightChannel = 5;
-			for (int32 OutputChannel = 0; OutputChannel < InNumOutputChannels; ++OutputChannel)
-			{
-				const int32 Index = OutputChannel * ChannelMapMaxNumChannels + SurroundRightChannel;
-				OutChannelMap.Add(Matrix[Index]);
+				for (int32 OutputChannel = 0; OutputChannel < InNumOutputChannels; ++OutputChannel)
+				{
+					OutChannelMap.Add(Matrix[OutputChannel][InputSpeaker]);
+				}
 			}
 
 			return true;
@@ -443,16 +496,14 @@ namespace Audio
 
 		// Get the matrix for the channel map index
 		const int32 OutputChannelMapIndex = InNumOutputChannels - 1;
-		const float* VorbisMatrix = VorbisChannelMaps[OutputChannelMapIndex];
+		const FInputGains* VorbisMatrix = VorbisChannelMaps[OutputChannelMapIndex];
 		check(nullptr != VorbisMatrix);
 
-		// Build it by looping over the vorbis ordered 5.1 input channels
-		for (int32 InputChannel = 0; InputChannel < ChannelMapVorbisNumChannels; ++InputChannel)
+		for (const ESpeaker InputSpeaker : VorbisInputSpeakers)
 		{
 			for (int32 OutputChannel = 0; OutputChannel < InNumOutputChannels; ++OutputChannel)
 			{
-				const int32 Index = OutputChannel * ChannelMapVorbisNumChannels + InputChannel;
-				OutVorbisChannelMap.Add(VorbisMatrix[Index]);
+				OutVorbisChannelMap.Add(VorbisMatrix[OutputChannel][InputSpeaker]);
 			}
 		}
 
