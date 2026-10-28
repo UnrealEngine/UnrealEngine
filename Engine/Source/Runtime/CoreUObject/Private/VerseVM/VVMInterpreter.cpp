@@ -2367,17 +2367,6 @@ class AUTORTFM_DISABLE FInterpreter
 		});
 	}
 
-	// Call after adding a new key to Map. Awaiting tasks normally depend on individual elements through
-	// transparent refs: VRefs that replace an element's value in its slot when an awaiting task reads it,
-	// and that wake those tasks when the element is set. A key that did not exist when the task read the
-	// map has no slot, so no such ref, and adding it would wake no one. Tasks that depend on which keys
-	// exist (by freezing the map, or by a lookup that missed) are parked on the map's KeyAddedSignal instead.
-	bool SignalKeySetAwaiters(VMutableMap& Map, VValue IncomingEffectToken, VBatchedRefs* CurrentBatchedRefs)
-	{
-		VRef* KeyAddedSignal = Map.GetKeyAddedSignal();
-		return !KeyAddedSignal || SignalAwaiters(*KeyAddedSignal, IncomingEffectToken, CurrentBatchedRefs);
-	}
-
 	FOpResult RefSetImpl(
 		VRef& Ref,
 		VValue Value,
@@ -2503,11 +2492,6 @@ class AUTORTFM_DISABLE FInterpreter
 
 			if (ExistingValue.IsUninitialized())
 			{
-				if (!SignalKeySetAwaiters(*PMap, IncomingEffectToken, CurrentBatchedRefs))
-				{
-					RUNTIME_ERROR();
-				}
-
 				VFunction& Function = GlobalProgram->GetUpdatePersistentWeakMapPlayer();
 				VRestValue* Dest = nullptr;
 				TArray<TWriteBarrier<VValue>> ArgumentArray = {TWriteBarrier<VValue>(Context, *PMap), TWriteBarrier<VValue>(Context, Argument)};
@@ -2530,16 +2514,11 @@ class AUTORTFM_DISABLE FInterpreter
 		if (VMutableMap* Map = Container.DynamicCast<VMutableMap>())
 		{
 			REQUIRE_CONCRETE(IncomingEffectToken);
-			VValue ExistingValue = Map->Find(Context, Argument);
-			if (VRef* Ref = ExistingValue.ExtractTransparentRef())
+			if (VRef* Ref = Map->Find(Context, Argument).ExtractTransparentRef())
 			{
 				return RefSetImpl(*Ref, ValueToSet, IncomingEffectToken, CurrentBatchedRefs, CurrentLiveTask);
 			}
 			Map->AddTransactionally(Context, Argument, ValueToSet);
-			if (ExistingValue.IsUninitialized() && !SignalKeySetAwaiters(*Map, IncomingEffectToken, CurrentBatchedRefs))
-			{
-				RUNTIME_ERROR();
-			}
 			return {FOpResult::Return};
 		}
 		V_DIE("Unsupported container type passed!");
@@ -2798,10 +2777,6 @@ class AUTORTFM_DISABLE FInterpreter
 			VValue WrappedValue = MutableMap->FindWithSlot(Context, Argument, &Slot);
 			if (!WrappedValue)
 			{
-				if (Task->AwaitPC)
-				{
-					MutableMap->AddKeySetAwaitTask(Context, *Task);
-				}
 				FAIL();
 			}
 			VValue Value = UnwrapTransparentRef(Context, WrappedValue, Task, [&](VValue Value) {

@@ -19,7 +19,6 @@
 namespace Verse
 {
 struct FOp;
-struct VRef;
 struct VTask;
 
 /*
@@ -239,28 +238,7 @@ struct AUTORTFM_DISABLE VMutableMap : VMapBase
 
 	FOpResult FreezeImpl(FAllocationContext Context, VTask* Task);
 
-	/**
-	 * Parks Task on this map's set of keys, so that it resumes when a key is added. Call when an awaiting
-	 * task depends on which keys exist: when it freezes the map, or when its lookup of a key misses.
-	 *
-	 * Existing elements are awaited through transparent refs: VRefs that replace an element's value in its
-	 * slot when an awaiting task reads it, and that wake those tasks when the element is set. A key that
-	 * does not exist yet has no slot and so no ref, which is why adding one needs this separate dependency.
-	 */
-	void AddKeySetAwaitTask(FAllocationContext Context, VTask& Task);
-
-	/** The ref tasks awaiting this map's set of keys are parked on, or null if no task has awaited it. */
-	VRef* GetKeyAddedSignal() const
-	{
-		return KeyAddedSignal.Get();
-	}
-
 	static void SerializeLayout(FAllocationContext Context, VMutableMap*& This, FStructuredArchiveVisitor& Visitor) { SerializeLayoutImpl<VMutableMap>(Context, This, Visitor); }
-
-private:
-	// Runtime-only await state; not serialized, and not carried over when the map is frozen or melted.
-	// This Ref represents the set of keys in the map, rather than any particular value. Used when adding a new key value.
-	TWriteBarrier<VRef> KeyAddedSignal;
 };
 
 struct AUTORTFM_DISABLE VPersistentMap : VMutableMap
