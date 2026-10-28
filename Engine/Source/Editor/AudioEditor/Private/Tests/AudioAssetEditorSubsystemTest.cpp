@@ -16,6 +16,7 @@
 #include "Factories/SoundSubmixFactory.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
+#include "IAudioEndpoint.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/NamePermissionList.h"
@@ -61,6 +62,21 @@ namespace AudioAssetEditorSubsystemSpecPrivate
 
 	private:
 		int32 Count = 0;
+	};
+
+	// Gives the editor a non-default endpoint type, which a stock Win64 editor doesn't have.
+	class FSpecEndpointFactory : public IAudioEndpointFactory
+	{
+	public:
+		static FName GetTypeName()
+		{
+			return FName(TEXT("AudioAssetEditorSubsystemSpecEndpoint"));
+		}
+
+		virtual FName GetEndpointTypeName() override
+		{
+			return GetTypeName();
+		}
 	};
 }
 
@@ -202,6 +218,29 @@ BEGIN_DEFINE_SPEC(
 		TestTrue(FString::Printf(TEXT("'%s' contains '%s'"), *Raised, *Expected), Raised.Contains(Expected));
 	}
 
+	AudioAssetEditorSubsystemSpecPrivate::FSpecEndpointFactory SpecEndpointFactory;
+
+	FString CallSetEndpointType(UEndpointSubmix* Submix, FName EndpointType)
+	{
+		return CaptureErrors([this, Submix, EndpointType]()
+		{
+			Subsystem->SetSubmixEndpointType(Submix, EndpointType);
+		});
+	}
+
+	void SetEndpointType(UEndpointSubmix* Submix, FName EndpointType)
+	{
+		TestEqual(TEXT("Raised error"), CallSetEndpointType(Submix, EndpointType), FString());
+	}
+
+	FString ExpectEndpointTypeRaise(UEndpointSubmix* Submix, FName EndpointType, const FString& Expected)
+	{
+		AddExpectedMessagePlain(Expected, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		const FString Raised = CallSetEndpointType(Submix, EndpointType);
+		TestTrue(FString::Printf(TEXT("'%s' contains '%s'"), *Raised, *Expected), Raised.Contains(Expected));
+		return Raised;
+	}
+
 END_DEFINE_SPEC(FAudioAssetEditorSubsystemSpec)
 
 void FAudioAssetEditorSubsystemSpec::Define()
@@ -320,6 +359,80 @@ void FAudioAssetEditorSubsystemSpec::Define()
 			IsDynamic->SetPropertyValue_InContainer(Dynamic, true);
 			ExpectRaise(Dynamic, NewSoundSubmix(), TEXT("is dynamic"));
 			TestNull(TEXT("Parent"), Dynamic->ParentSubmix.Get());
+		});
+	});
+
+	Describe(TEXT("Endpoint types"), [this]()
+	{
+		BeforeEach([this]()
+		{
+			IAudioEndpointFactory::RegisterEndpointType(&SpecEndpointFactory);
+		});
+
+		AfterEach([this]()
+		{
+			IAudioEndpointFactory::UnregisterEndpointType(&SpecEndpointFactory);
+		});
+
+		It(TEXT("lists the default and registered endpoint types"), [this]()
+		{
+			const TArray<FName> Types = Subsystem->GetAvailableEndpointTypes();
+			TestTrue(TEXT("Lists the default endpoint"), Types.Contains(IAudioEndpointFactory::GetTypeNameForDefaultEndpoint()));
+			TestTrue(TEXT("Lists the registered endpoint"), Types.Contains(SpecEndpointFactory.GetTypeName()));
+		});
+
+		It(TEXT("sets an available endpoint type"), [this]()
+		{
+			UEndpointSubmix* Endpoint = NewSubmix<UEndpointSubmix, UEndpointSubmixFactory>();
+			SetEndpointType(Endpoint, SpecEndpointFactory.GetTypeName());
+			TestEqual(TEXT("Endpoint type"), Endpoint->EndpointType, SpecEndpointFactory.GetTypeName());
+		});
+
+		It(TEXT("stores the registered spelling of the endpoint type"), [this]()
+		{
+			UEndpointSubmix* Endpoint = NewSubmix<UEndpointSubmix, UEndpointSubmixFactory>();
+			SetEndpointType(Endpoint, FName(*SpecEndpointFactory.GetTypeName().ToString().ToLower()));
+			TestEqual(TEXT("Endpoint type spelling"), Endpoint->EndpointType.ToString(), SpecEndpointFactory.GetTypeName().ToString());
+		});
+
+		It(TEXT("can be undone"), [this]()
+		{
+			UEndpointSubmix* Endpoint = NewSubmix<UEndpointSubmix, UEndpointSubmixFactory>();
+			const FName OriginalType = Endpoint->EndpointType;
+			SetEndpointType(Endpoint, SpecEndpointFactory.GetTypeName());
+			TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+			TestEqual(TEXT("Endpoint type after undo"), Endpoint->EndpointType, OriginalType);
+		});
+
+		It(TEXT("rejects an unknown endpoint type and lists the available ones"), [this]()
+		{
+			UEndpointSubmix* Endpoint = NewSubmix<UEndpointSubmix, UEndpointSubmixFactory>();
+			const FName OriginalType = Endpoint->EndpointType;
+			const FString Raised = ExpectEndpointTypeRaise(Endpoint, FName(TEXT("NotAnEndpoint")), TEXT("'NotAnEndpoint' is not an available endpoint type"));
+			TestTrue(TEXT("Lists the registered endpoint"), Raised.Contains(SpecEndpointFactory.GetTypeName().ToString()));
+			TestEqual(TEXT("Endpoint type"), Endpoint->EndpointType, OriginalType);
+		});
+
+		It(TEXT("rejects a null submix"), [this]()
+		{
+			ExpectEndpointTypeRaise(nullptr, SpecEndpointFactory.GetTypeName(), TEXT("Submix must not be None"));
+		});
+
+		It(TEXT("rejects a read-only submix"), [this]()
+		{
+			UEndpointSubmix* Endpoint = NewSubmix<UEndpointSubmix, UEndpointSubmixFactory>();
+			const FName OriginalType = Endpoint->EndpointType;
+
+			const FName Owner(TEXT("AudioAssetEditorSubsystemSpec"));
+			TSharedRef<FPathPermissionList>& WritableFolders = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get().GetWritableFolderPermissionList();
+			WritableFolders->AddDenyListItem(Owner, TEXT("/Game/AudioAssetEditorSubsystemSpec"));
+			ON_SCOPE_EXIT
+			{
+				WritableFolders->UnregisterOwner(Owner);
+			};
+
+			ExpectEndpointTypeRaise(Endpoint, SpecEndpointFactory.GetTypeName(), TEXT("is read-only"));
+			TestEqual(TEXT("Endpoint type"), Endpoint->EndpointType, OriginalType);
 		});
 	});
 

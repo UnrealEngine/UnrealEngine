@@ -2,13 +2,16 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "EditorSubsystem.h"
+#include "UObject/NameTypes.h"
 
 #include "AudioAssetEditorSubsystem.generated.h"
 
 #define UE_API AUDIOEDITOR_API
 
+class UEndpointSubmix;
 class USoundSubmixBase;
 class USoundWave;
 
@@ -26,6 +29,20 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|Submix")
 	UE_API void SetSubmixParent(USoundSubmixBase* Submix, USoundSubmixBase* NewParent);
+
+	/**
+	 * Returns the endpoint types an Endpoint Submix can send to, as the Submix details panel lists them. A type whose
+	 * endpoint isn't implemented on this platform is still listed; a submix set to it sends nothing.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Submix")
+	UE_API TArray<FName> GetAvailableEndpointTypes() const;
+
+	/**
+	 * Sets the endpoint type Submix sends to. Names match case-insensitively.
+	 * Raises if EndpointType isn't one of GetAvailableEndpointTypes().
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Submix")
+	UE_API void SetSubmixEndpointType(UEndpointSubmix* Submix, FName EndpointType);
 
 	/**
 	 * Saves the audio project settings (unreal.AudioSettings) to the project's DefaultEngine.ini, checking it out first.

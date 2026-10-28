@@ -6,6 +6,7 @@
 #include "EditorReimportHandler.h"
 #include "EditorFramework/AssetImportData.h"
 #include "HAL/FileManager.h"
+#include "IAudioEndpoint.h"
 #include "Misc/Paths.h"
 #include "ScopedTransaction.h"
 #include "Sound/AudioSettings.h"
@@ -91,6 +92,57 @@ void UAudioAssetEditorSubsystem::SetSubmixParent(USoundSubmixBase* Submix, USoun
 	static_cast<UObject*>(SubmixWithParent)->PostEditChangeProperty(ChangedEvent);
 
 	SubmixUtils::RefreshEditorForSubmix(Submix);
+}
+
+TArray<FName> UAudioAssetEditorSubsystem::GetAvailableEndpointTypes() const
+{
+	return IAudioEndpointFactory::GetAvailableEndpointTypes();
+}
+
+void UAudioAssetEditorSubsystem::SetSubmixEndpointType(UEndpointSubmix* Submix, FName EndpointType)
+{
+	using namespace UE::Audio::EditorScripting;
+
+	const TCHAR* FunctionName = TEXT("SetSubmixEndpointType");
+	if (!Submix)
+	{
+		RaiseError(FunctionName, TEXT("Submix must not be None"));
+		return;
+	}
+
+	// Store the registered spelling, since FName comparison ignores case but keeps whichever spelling the caller passed.
+	const TArray<FName> AvailableTypes = GetAvailableEndpointTypes();
+	const FName* AvailableType = AvailableTypes.FindByKey(EndpointType);
+	if (!AvailableType)
+	{
+		const FString AvailableList = FString::JoinBy(AvailableTypes, TEXT(", "), [](const FName& Type) { return Type.ToString(); });
+		RaiseError(FunctionName, FString::Printf(TEXT("'%s' is not an available endpoint type for '%s'; available types are: %s"),
+			*EndpointType.ToString(), *ToDisplayPath(Submix), *AvailableList));
+		return;
+	}
+
+	if (Submix->EndpointType.IsEqual(*AvailableType, ENameCase::CaseSensitive))
+	{
+		return;
+	}
+
+	if (!CheckCanWriteAsset(FunctionName, Submix))
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("SetSubmixEndpointType", "Set Submix Endpoint Type"));
+
+	// The submix PreEditChange override doesn't call Modify, so record the undo state here.
+	Submix->Modify();
+
+	// The change notification is what re-registers the submix with running audio devices. PreEditChange is protected
+	// on the submix classes, so dispatch through UObject.
+	FProperty* EndpointTypeProperty = FindFProperty<FProperty>(UEndpointSubmix::StaticClass(), GET_MEMBER_NAME_CHECKED(UEndpointSubmix, EndpointType));
+	static_cast<UObject*>(Submix)->PreEditChange(EndpointTypeProperty);
+	Submix->EndpointType = *AvailableType;
+	FPropertyChangedEvent ChangedEvent(EndpointTypeProperty, EPropertyChangeType::ValueSet);
+	Submix->PostEditChangeProperty(ChangedEvent);
 }
 
 void UAudioAssetEditorSubsystem::SaveAudioSettings()
