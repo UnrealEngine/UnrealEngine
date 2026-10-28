@@ -392,6 +392,13 @@ namespace P4VUtils
 					FolderDefList.AppendChild(ToolDef);
 				}
 
+				// Do not write out a folder if it has no menu options.
+				if (!FolderDefList.HasChildNodes)
+				{
+					Logger.LogInformation("Skipping {FolderName} as it has no commands to install", FolderName);
+					return;
+				}
+
 				FolderDefinition.AppendChild(FolderDefList);
 
 				Root.AppendChild(FolderDefinition);
