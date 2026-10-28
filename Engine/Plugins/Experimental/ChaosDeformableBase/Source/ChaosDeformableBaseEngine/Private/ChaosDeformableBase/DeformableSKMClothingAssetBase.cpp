@@ -186,13 +186,12 @@ bool UDeformableSKMClothingAssetBase::IsValid() const
 	return false;
 }
 
-TArray<FString> UDeformableSKMClothingAssetBase::GetSimulationModelIds() const
+TArray<FString> UDeformableSKMClothingAssetBase::GetAssetModelSimulationModelIds(int32 AssetModelIndex) const
 {
 	using namespace UE::Chaos::Deformable::Private;
 
-	// Union of every asset model's simulation model ids. A picked id is validated per asset model against its own asset.
 	TArray<FString> SimulationModelIds;
-	for (int32 AssetModelIndex = 0; AssetModelIndex < AssetModels.Num(); ++AssetModelIndex)
+	if (AssetModels.IsValidIndex(AssetModelIndex))
 	{
 		const UChaosDeformableAssetBase* const Asset = AssetModels[AssetModelIndex].Asset;
 		const int32 NumSimulationModels = GetNumSimulationModels(Asset);
@@ -204,6 +203,20 @@ TArray<FString> UDeformableSKMClothingAssetBase::GetSimulationModelIds() const
 					GetSimulationModelNameForIndex(Asset, ModelIndex),
 					GetSimulationModelGuidForIndex(Asset, ModelIndex)));
 			}
+		}
+	}
+	return SimulationModelIds;
+}
+
+TArray<FString> UDeformableSKMClothingAssetBase::GetSimulationModelIds() const
+{
+	// Union of every asset model's simulation model ids
+	TArray<FString> SimulationModelIds;
+	for (int32 AssetModelIndex = 0; AssetModelIndex < AssetModels.Num(); ++AssetModelIndex)
+	{
+		for (const FString& SimulationModelId : GetAssetModelSimulationModelIds(AssetModelIndex))
+		{
+			SimulationModelIds.AddUnique(SimulationModelId);
 		}
 	}
 	return SimulationModelIds;
