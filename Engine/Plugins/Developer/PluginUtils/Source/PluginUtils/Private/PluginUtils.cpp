@@ -814,21 +814,15 @@ namespace PluginUtils
 			return nullptr;
 		}
 
-		// Validate and normalize (eg, lowercase the domain of) any requested Verse path before creating anything
-		FString VersePath;
-		if (!CreationParams.Descriptor.VersePath.IsEmpty())
+		// Validate any requested Verse path before creating anything
+		if (FText VersePathError;
+			!CreationParams.Descriptor.VersePath.IsEmpty() && !UE::Core::FVersePath::IsValidFullPath(*CreationParams.Descriptor.VersePath, CreationParams.Descriptor.VersePath.Len(), &VersePathError))
 		{
-			UE::Core::FVersePath NormalizedVersePath;
-			FText VersePathError;
-			if (!UE::Core::FVersePath::TryMake(NormalizedVersePath, CreationParams.Descriptor.VersePath, &VersePathError))
+			if (LoadParams.OutFailReason)
 			{
-				if (LoadParams.OutFailReason)
-				{
-					*LoadParams.OutFailReason = FText::Format(LOCTEXT("CreateNewPluginParam_InvalidVersePath", "Invalid Verse path '{0}'\n{1}"), FText::FromString(CreationParams.Descriptor.VersePath), VersePathError);
-				}
-				return nullptr;
+				*LoadParams.OutFailReason = FText::Format(LOCTEXT("CreateNewPluginParam_InvalidVersePath", "Invalid Verse path '{0}'\n{1}"), FText::FromString(CreationParams.Descriptor.VersePath), VersePathError);
 			}
-			VersePath = MoveTemp(NormalizedVersePath).ToString();
+			return nullptr;
 		}
 
 		const FString PluginFolder = FPluginUtils::GetPluginFolder(PluginFilePath, /*bFullPath*/ true);
@@ -868,10 +862,8 @@ namespace PluginUtils
 				}
 			}
 
-			// Write the uplugin file, using the normalized Verse path
-			FPluginDescriptor Descriptor = CreationParams.Descriptor;
-			Descriptor.VersePath = VersePath;
-			if (!Descriptor.Save(PluginFilePath, LoadParams.OutFailReason))
+			// Write the uplugin file
+			if (!CreationParams.Descriptor.Save(PluginFilePath, LoadParams.OutFailReason))
 			{
 				bSucceeded = false;
 				break;
@@ -920,7 +912,7 @@ namespace PluginUtils
 			}
 
 			// A template's own .uplugin replaces the descriptor saved above, so re-apply the requested Verse path before the plugin is mounted
-			if (!VersePath.IsEmpty())
+			if (!CreationParams.Descriptor.VersePath.IsEmpty())
 			{
 				FPluginDescriptor FinalDescriptor;
 				if (!FinalDescriptor.Load(PluginFilePath, LoadParams.OutFailReason))
@@ -929,9 +921,9 @@ namespace PluginUtils
 					break;
 				}
 
-				if (!FinalDescriptor.VersePath.Equals(VersePath, ESearchCase::CaseSensitive))
+				if (!FinalDescriptor.VersePath.Equals(CreationParams.Descriptor.VersePath, ESearchCase::CaseSensitive))
 				{
-					FinalDescriptor.VersePath = VersePath;
+					FinalDescriptor.VersePath = CreationParams.Descriptor.VersePath;
 					if (!FinalDescriptor.UpdatePluginFile(PluginFilePath, LoadParams.OutFailReason))
 					{
 						bSucceeded = false;
