@@ -606,6 +606,31 @@ namespace UE::AIAssistant
 		}
 	}
 
+	void FWebApplication::ScheduleAgentEnvironmentUpdate()
+	{
+		UE::TUniqueLock StateLock(StateMutex);
+		// Defer serialization until the next tick to combine registrations in the same frame.
+		// Registration invalidates the environment already in flight, so its completion must not release waiting messages.
+		ConversationReadyExecutor->NotifyAgentEnvironmentReconfiguring();
+		++AgentEnvironmentUpdateGeneration;
+		if (AgentEnvironmentUpdateTickerHandle.IsValid())
+		{
+			return;
+		}
+		UE_LOGF(LogAIAssistant, Display, "New toolset detected, reloading environment");
+		AgentEnvironmentUpdateTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+			[WeakThis = SharedThis(this).ToWeakPtr()](float) -> bool
+			{
+				if (const TSharedPtr<FWebApplication> This = WeakThis.Pin())
+				{
+					UE::TUniqueLock StateLock(This->StateMutex);
+					This->AgentEnvironmentUpdateTickerHandle.Reset();
+					This->TryUpdateAgentEnvironment(This->bRequestedAgentEnvironmentIsUefn, true);
+				}
+				return false;
+			}));
+	}
+
 	UE::ToolsetRegistry::FToolsetRegistry& FWebApplication::GetToolsetRegistry()
 	{
 		if (HostServices.ToolsetRegistry.IsValid())
@@ -1356,14 +1381,10 @@ namespace UE::AIAssistant
 				Delegate,
 				Delegate.AddLambda([WeakThis = SharedThis(this).ToWeakPtr()]()
 				{
-					auto This = WeakThis.Pin();
-					if (!This) return;
-
-					UE_LOGF(
-						LogAIAssistant, Display,
-						"New toolset detected, reloading environment");
-					This->TryUpdateAgentEnvironment(
-						This->bRequestedAgentEnvironmentIsUefn, true);
+					if (const TSharedPtr<FWebApplication> This = WeakThis.Pin())
+					{
+						This->ScheduleAgentEnvironmentUpdate();
+					}
 				}));
 		}
 	}
@@ -1756,6 +1777,8 @@ namespace UE::AIAssistant
 		UE::TUniqueLock StateLock(StateMutex);
 		ResetPageState();
 		OnToolsetRegisteredCallbackHandle.Reset();
+		FTSTicker::GetCoreTicker().RemoveTicker(AgentEnvironmentUpdateTickerHandle);
+		AgentEnvironmentUpdateTickerHandle.Reset();
 		if (NewLoadState.IsSet()) LoadState = NewLoadState.GetValue();
 	}
 

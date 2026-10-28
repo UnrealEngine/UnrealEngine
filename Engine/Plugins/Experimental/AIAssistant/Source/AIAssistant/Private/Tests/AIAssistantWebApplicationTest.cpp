@@ -3504,9 +3504,11 @@ namespace UE::AIAssistant
 		if (!FakeWebApi) return false;
 		FakeWebApi->ExecutedAsyncFunctions.Empty();
 
-		// register toolsets to trigger overlapping environment updates
+		// Separate ticks send two updates whose acknowledgements can arrive out of order.
 		Setup.Registry->RegisterToolset(MakeShared<FFakeToolset>(TEXT("First")));
+		FTSTicker::GetCoreTicker().Tick(0.0f);
 		Setup.Registry->RegisterToolset(MakeShared<FFakeToolset>(TEXT("Second")));
+		FTSTicker::GetCoreTicker().Tick(0.0f);
 
 		auto AddCalls = FakeWebApi->FindExecutedAsyncFunctions(
 			nullptr, TEXT("addAgentEnvironment"));
@@ -3525,6 +3527,78 @@ namespace UE::AIAssistant
 		(void)TestEqual(TEXT("MessageSentAfterLatest"),
 			FakeWebApi->FindExecutedAsyncFunctions(nullptr, TEXT("addMessageToConversation")).Num(), 1);
 
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAIAssistantWebApplicationTestInFlightEnvironmentIgnoredAfterRegistration,
+		"AIAssistant.Assistant.WebApplication.InFlightEnvironmentIgnoredAfterRegistration",
+		AIAssistantTest::Flags);
+
+	bool FAIAssistantWebApplicationTestInFlightEnvironmentIgnoredAfterRegistration::RunTest(
+		const FString& UnusedParameters)
+	{
+		FInitializedSpyWebApplication Setup(*this);
+		if (!Setup.EnsureInitialized()) return false;
+
+		const TSharedPtr<FFakeWebApi> FakeWebApi = Setup.Tracker.GetWebApi();
+		if (!FakeWebApi) return false;
+		FakeWebApi->ExecutedAsyncFunctions.Empty();
+
+		Setup.Registry->RegisterToolset(MakeShared<FFakeToolset>(TEXT("First")));
+		FTSTicker::GetCoreTicker().Tick(0.0f);
+		Setup.Registry->RegisterToolset(MakeShared<FFakeToolset>(TEXT("Second")));
+		Setup.WebApplication->AddUserMessageToConversation(CreateUserMessage());
+
+		auto AddCalls = FakeWebApi->FindExecutedAsyncFunctions(nullptr, TEXT("addAgentEnvironment"));
+		if (!TestEqual(TEXT("OneEnvironmentInFlight"), AddCalls.Num(), 1)) return false;
+
+		FakeWebApi->CompleteAsyncFunction(AddCalls[0], *FAgentEnvironmentHandle().ToJson(false), false);
+		(void)TestEqual(TEXT("MessageBlockedUntilNewEnvironment"),
+			FakeWebApi->FindExecutedAsyncFunctions(nullptr, TEXT("addMessageToConversation")).Num(), 0);
+
+		// CompleteAsyncFunction removes the completed call from the fake's pending calls.
+		FTSTicker::GetCoreTicker().Tick(0.0f);
+		AddCalls = FakeWebApi->FindExecutedAsyncFunctions(nullptr, TEXT("addAgentEnvironment"));
+		if (!TestEqual(TEXT("NewEnvironmentSent"), AddCalls.Num(), 1)) return false;
+		FakeWebApi->CompleteAsyncFunction(AddCalls[0], *FAgentEnvironmentHandle().ToJson(false), false);
+		(void)TestEqual(TEXT("MessageSentAfterNewEnvironment"),
+			FakeWebApi->FindExecutedAsyncFunctions(nullptr, TEXT("addMessageToConversation")).Num(), 1);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAIAssistantWebApplicationTestToolsetBurstSendsOneEnvironment,
+		"AIAssistant.Assistant.WebApplication.ToolsetBurstSendsOneEnvironment",
+		AIAssistantTest::Flags);
+
+	bool FAIAssistantWebApplicationTestToolsetBurstSendsOneEnvironment::RunTest(
+		const FString& UnusedParameters)
+	{
+		FInitializedSpyWebApplication Setup(*this);
+		if (!Setup.EnsureInitialized()) return false;
+
+		const TSharedPtr<FFakeWebApi> FakeWebApi = Setup.Tracker.GetWebApi();
+		if (!FakeWebApi) return false;
+		FakeWebApi->ExecutedAsyncFunctions.Empty();
+
+		for (const TCHAR* Name : { TEXT("First"), TEXT("Second"), TEXT("Third") })
+		{
+			Setup.Registry->RegisterToolset(MakeShared<FFakeToolset>(Name));
+		}
+		Setup.WebApplication->AddUserMessageToConversation(CreateUserMessage());
+		(void)TestEqual(TEXT("NoEnvironmentBeforeTick"),
+			FakeWebApi->FindExecutedAsyncFunctions(nullptr, TEXT("addAgentEnvironment")).Num(), 0);
+		(void)TestEqual(TEXT("MessageBlockedBeforeTick"),
+			FakeWebApi->FindExecutedAsyncFunctions(nullptr, TEXT("addMessageToConversation")).Num(), 0);
+
+		FTSTicker::GetCoreTicker().Tick(0.0f);
+		auto AddCalls = FakeWebApi->FindExecutedAsyncFunctions(nullptr, TEXT("addAgentEnvironment"));
+		if (!TestEqual(TEXT("OneEnvironmentForThreeToolsets"), AddCalls.Num(), 1)) return false;
+
+		FakeWebApi->CompleteAsyncFunction(AddCalls[0], *FAgentEnvironmentHandle().ToJson(false), false);
+		(void)TestEqual(TEXT("MessageSentAfterEnvironment"),
+			FakeWebApi->FindExecutedAsyncFunctions(nullptr, TEXT("addMessageToConversation")).Num(), 1);
 		return true;
 	}
 

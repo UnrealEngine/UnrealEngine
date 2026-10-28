@@ -8,6 +8,7 @@
 #include "Async/Mutex.h"
 #include "Async/RecursiveMutex.h"
 #include "Containers/Set.h"
+#include "Containers/Ticker.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
 #include "IWebBrowserWindow.h"
@@ -217,6 +218,7 @@ namespace UE::AIAssistant
 		FWebApplication(TFunction<TSharedPtr<FWebApi>()>&& WebApiFactory, const FString& DevOptionsRawJson, FWebHostServices HostServices);
 		static TSharedPtr<FWebApplication> Create(TFunction<TSharedPtr<FWebApi>()>&& WebApiFactory, const FString& DevOptionsRawJson, FWebHostServices HostServices);
 		TUniquePtr<FAgentEnvironment> GetAgentEnvironment(bool bUseUefnMode);
+		void ScheduleAgentEnvironmentUpdate();
 		static TFunction<TSharedPtr<FWebApi>()> CreateWebApiFactory(IWebJavaScriptExecutor& JavaScriptExecutor, IWebJavaScriptDelegateBinder& JavaScriptDelegateBinder, FSimpleMulticastDelegate& UnbindDelegate);
 		friend class ::SAIAssistantWebBrowser;
 		friend class FSpyWebApplication;
@@ -483,9 +485,10 @@ namespace UE::AIAssistant
 		ELoadState LoadState = ELoadState::NotLoaded;
 
 		UE::ToolsetRegistry::FDelegateHandleRaii OnToolsetRegisteredCallbackHandle;
+		FTSTicker::FDelegateHandle AgentEnvironmentUpdateTickerHandle;
 
-		// Generation counter for environment updates. Incremented each time an update starts;
-		// only the latest generation's completion unblocks EDA responses.
+		// Registration and sending an environment each advance the generation.
+		// Only the matching generation's completion can release waiting messages.
 		std::atomic<uint32> AgentEnvironmentUpdateGeneration = 0;
 
 		// Owns all staging orchestration: per-conversation change tracking, tool-call
