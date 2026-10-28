@@ -2933,6 +2933,7 @@ TSharedRef<SDockTab> FEntityPrefabToolkit::SpawnTab_ClassSettings(const FSpawnTa
 									[
 										SNew(STextBlock)
 										.Text(LOCTEXT("PrefabEditor_ReadAccessLabel", "Access"))
+										.ToolTipText(LOCTEXT("PrefabEditor_ReadAccess_ToolTip", "Controls who can see and use this class. PUBLIC: Anyone can access it, including code and content outside this module. INTERNAL: Only code and content in the same module can access it. SCOPED: Works like Internal and also grants access to the Verse paths listed."))
 										.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
 									]
 								]
@@ -3025,6 +3026,7 @@ TSharedRef<SDockTab> FEntityPrefabToolkit::SpawnTab_ClassSettings(const FSpawnTa
 									[
 										SNew(STextBlock)
 										.Text(LOCTEXT("PrefabEditor_ConstructAccessLabel", "Construct Access"))
+										.ToolTipText(LOCTEXT("PrefabEditor_ConstructAccess_ToolTip", "Controls who can create new instances of this class, such as placing it in a level or adding it as a component. Restricted by Access, where code that can't access the class can't construct it, even if Construct Access is broader."))
 										.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
 									]
 								]

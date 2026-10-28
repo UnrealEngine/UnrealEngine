@@ -63,8 +63,19 @@ namespace UE::EntityEditor::AccessSpecifier
 		const TArray<FFieldAccessTarget>& Targets,
 		EFieldAccessVerb Verb,
 		const FText& Label,
+		const FText& ToolTip,
 		bool bEditable)
 	{
+		const FText InheritedToolTip = LOCTEXT("InheritedFieldAccess_Tooltip", "This field is inherited. It can only be changed in the class/object that declares the field.");
+
+		FText RowToolTip = ToolTip;
+		if (!bEditable)
+		{
+			RowToolTip = ToolTip.IsEmpty()
+				? InheritedToolTip
+				: FText::Format(LOCTEXT("FieldAccessWithInherited_Tooltip", "{0}\n\n{1}"), ToolTip, InheritedToolTip);
+		}
+
 		Category.AddCustomRow(Label)
 		.IsValueEnabled(bEditable)
 		.NameContent()
@@ -72,9 +83,7 @@ namespace UE::EntityEditor::AccessSpecifier
 			SNew(STextBlock)
 			.Text(Label)
 			.Font(IDetailLayoutBuilder::GetDetailFont())
-			.ToolTipText(bEditable
-				? FText::GetEmpty()
-				: LOCTEXT("InheritedFieldAccess_Tooltip", "This field is inherited. It can only be changed in the class/object that declares the field."))
+			.ToolTipText(RowToolTip)
 		]
 		.ValueContent()
 		[
@@ -127,13 +136,15 @@ namespace UE::EntityEditor::AccessSpecifier
 
 		IDetailCategoryBuilder& Category = Layout.EditCategory(
 			AccessSpecifiersCategoryName,
-			LOCTEXT("VerseAccessCategory", "Field Access"),
+			LOCTEXT("VerseAccessCategory", "Field Attributes"),
 			ECategoryPriority::Important);
 
 		const bool bEditable = AllTargetsDeclaredHere(*Storage, Targets);
 
 		AddComboRow(Category, *Storage, Targets, EFieldAccessVerb::Read,
-			LOCTEXT("AccessLabel", "access"), bEditable);
+			LOCTEXT("AccessLabel", "Access"),
+			LOCTEXT("AccessLabel_Tooltip", "Controls who can see and use this field. PUBLIC: Anyone can access it, including code and content outside this module. INTERNAL: Only code and content in the same module can access it. PRIVATE: Can only be accessed within the class that declares it."),
+			bEditable);
 
 		// Write access only applies to var-bound fields (Verse: the write specifier rides the
 		// `var` keyword). Nothing sets FVerseIsVarTag yet, so this row is dormant until var-ness
@@ -141,7 +152,7 @@ namespace UE::EntityEditor::AccessSpecifier
 		if (AllTargetsAreVar(*Storage, Targets))
 		{
 			AddComboRow(Category, *Storage, Targets, EFieldAccessVerb::Write,
-				LOCTEXT("WriteAccessLabel", "write access"), bEditable);
+				LOCTEXT("WriteAccessLabel", "write access"), FText::GetEmpty(), bEditable);
 		}
 	}
 }
