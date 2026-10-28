@@ -8,7 +8,7 @@
 
 #include "Algo/BinarySearch.h"
 #include "Algo/Sort.h"
-#include "Async/SharedRecursiveMutex.h"
+#include "Async/SharedLock.h"
 #include "Async/UniqueLock.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
@@ -28,6 +28,7 @@
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
+#include "Misc/ScopeRWLock.h"
 #include "Misc/StringBuilder.h"
 #include "Misc/VarArgs.h"
 #include "Templates/Atomic.h"
@@ -1042,9 +1043,9 @@ bool FLowLevelMemTracker::TryEnterEnabled(UE::LLMPrivate::FEnableStateScopeLock&
 namespace UE::LLMPrivate
 {
 
-FSharedRecursiveMutex& GetEnableStateLock()
+FRWLock& GetEnableStateLock()
 {
-	static FSharedRecursiveMutex Lock;
+	static FRWLock Lock;
 	return Lock;
 }
 
@@ -2491,7 +2492,7 @@ void FLLMGlobals::ProcessCommandLineInner(const TCHAR* CmdLine)
 			// EnabledState is sufficient; this will cause us to wait until threads already in OnLowLevelAlloc exit the
 			// function and clear their readlock, and will cause new calls to those functions to block while we're waiting
 			// and call IsEnabled again after we release the lock.
-			TUniqueLock EnableStateLock(GetEnableStateLock());
+			FWriteScopeLock EnableStateLock(GetEnableStateLock());
 #endif
 
 			EnabledState = EEnabled::Disabled;
@@ -2562,7 +2563,7 @@ void FLLMGlobals::ProcessCommandLineInner(const TCHAR* CmdLine)
 		// OnLowLevelAlloc exit the function and clear their readlock, and will cause new calls to
 		// those functions to block while we're modifying IsEnabled and ActiveSets
 		// and call IsEnabled again after we release the lock.
-		TUniqueLock EnableStateLock(GetEnableStateLock());
+		FWriteScopeLock EnableStateLock(GetEnableStateLock());
 #endif
 		EnabledState = EEnabled::Enabled;
 		FMemory::Memcpy(ActiveSets, LocalActiveSets, sizeof(ActiveSets));
