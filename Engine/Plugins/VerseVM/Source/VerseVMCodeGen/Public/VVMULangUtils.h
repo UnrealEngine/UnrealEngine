@@ -9,6 +9,7 @@ class UStruct;
 
 namespace uLang
 {
+class CClass;
 class CDataDefinition;
 class CDefinition;
 class CDiagnostics;
@@ -94,6 +95,12 @@ VERSEVMCODEGEN_API bool ShouldUseInstancedReferenceSemantics(
 VERSEVMCODEGEN_API bool IsHybridNativeDefinition(
 	const uLang::CSemanticProgram* Program,
 	const uLang::CDefinition* Definition);
+
+/** Returns true if the class or a superclass overrides the Scene Graph component.OnReceive method. */
+VERSEVMCODEGEN_API bool DoesClassOverrideSceneEventOnReceive(const uLang::CClass& Class);
+
+/** Returns true if the effective Scene Graph OnReceive is native, Epic-scope, <predicts>, or the default no-op; false outside the component hierarchy. */
+VERSEVMCODEGEN_API bool IsSceneEventOnReceiveClientRunnable(const uLang::CClass& Class);
 } // namespace uLangUtils
 
 namespace Private

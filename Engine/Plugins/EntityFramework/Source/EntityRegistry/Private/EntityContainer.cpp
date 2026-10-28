@@ -7,20 +7,21 @@
 #include "Entity.h"
 #include "EntityRegistryLogging.h"
 #include "HAL/IConsoleManager.h"
+#include "VerseVM/VVMVerseClass.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EntityContainer)
 
 namespace EntityContainer
 {
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-	// TODO(SOL-10182): Consider whether the new VM would benefit from re-enabling this.
-	static bool bCacheOnReceiveState = false;
-#else
 	static bool bCacheOnReceiveState = true;
-#endif
 	static FAutoConsoleVariableRef CVarCacheOnReceiveState(
 		TEXT("EntityContainer.CacheOnReceiveState"), bCacheOnReceiveState,
-		TEXT("Whether to cache component/entity OnReceive status."));
+		TEXT("Whether scene event dispatch skips components/entities without an OnReceive override."));
+
+	inline bool DoesComponentOverrideOnReceiveImpl(TNotNull<const verse::component*> Component)
+	{
+		return CastChecked<UVerseClass>(Component->GetClass())->OverridesSceneEventOnReceive();
+	}
 
 	template<class BaseClass>
 	void GetObjectClassHierarchySet(TNotNull<BaseClass*> Object, TSet<TNotNull<UClass*>>& OutClasses)
@@ -68,7 +69,6 @@ void UEntityContainer::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize
 	Super::GetResourceSizeEx(CumulativeResourceSize);
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(EntityTypeToEntitiesMap.GetAllocatedSize() + 
 		ComponentTypeToEntitiesMap.GetAllocatedSize() + 
-		ComponentClassesOverrideOnReceive.GetAllocatedSize() +
 		EntityToOnReceiveComponentCount.GetAllocatedSize());
 }
 
@@ -101,7 +101,10 @@ void UEntityContainer::UnregisterEntity(TNotNull<verse::entity*> Entity)
 		}
 	}
 
-	EntityToOnReceiveComponentCount.Remove(Entity);
+	if (EntityContainer::bCacheOnReceiveState)
+	{
+		EntityToOnReceiveComponentCount.Remove(Entity);
+	}
 }
 
 void UEntityContainer::RegisterComponentForEntity(TNotNull<verse::component*> Component, TNotNull<verse::entity*> Entity)
@@ -114,41 +117,9 @@ void UEntityContainer::RegisterComponentForEntity(TNotNull<verse::component*> Co
 		ComponentTypeToEntitiesMap.FindOrAdd(Class).AddEntity(Entity);
 	}
 
-	// Cache OnReceive override state
 	if (EntityContainer::bCacheOnReceiveState)
 	{
-		if (!ComponentClassesOverrideOnReceive.Contains(Component->GetClass()))
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(RegisterComponentForEntity_OnReceiveCache);
-
-			const FName OnReceiveUEName = verse::component::GetOnReceiveFunctionName();
-
-			// If OnReceive can't be resolved we can't tell which components override it, so assume they
-			// all do rather than silently stop delivering scene events.
-			bool bOverridesOnReceive = OnReceiveUEName.IsNone();
-
-			if (!bOverridesOnReceive)
-			{
-				for (const UClass* Class : ComponentClasses)
-				{
-					if (Class != verse::component::StaticClass())
-					{
-						const UVerseClass* VerseClass = StaticCast<const UVerseClass*>(Class);
-						const UFunction* OnReceiveFunction = VerseClass->FindFunctionByName(OnReceiveUEName, EIncludeSuperFlag::ExcludeSuper);
-
-						if (OnReceiveFunction)
-						{
-							bOverridesOnReceive = true;
-							break;
-						}
-					}
-				}
-			}
-
-			ComponentClassesOverrideOnReceive.Add(Component->GetClass(), bOverridesOnReceive);
-		}
-
-		if (ComponentClassesOverrideOnReceive.FindChecked(Component->GetClass()))
+		if (EntityContainer::DoesComponentOverrideOnReceiveImpl(Component))
 		{
 			EntityToOnReceiveComponentCount.FindOrAdd(Entity, 0) += 1;
 		}
@@ -159,7 +130,7 @@ void UEntityContainer::UnregisterComponentForEntity(TNotNull<verse::component*> 
 {
 	TSet<TNotNull<UClass*>> ComponentClasses;
 	EntityContainer::GetObjectClassHierarchySet<verse::component>(Component, ComponentClasses);
-	const bool bDidComponentImplementOnReceive = EntityContainer::bCacheOnReceiveState && DoesComponentOverrideOnReceive(Component);
+	const bool bDidComponentImplementOnReceive = EntityContainer::DoesComponentOverrideOnReceiveImpl(Component);
 
 	for (UClass* Class : ComponentClasses)
 	{
@@ -170,25 +141,27 @@ void UEntityContainer::UnregisterComponentForEntity(TNotNull<verse::component*> 
 			if (ResultElement->IsEmpty())
 			{
 				ComponentTypeToEntitiesMap.Remove(Class);
-				ComponentClassesOverrideOnReceive.Remove(Class);
 			}
 		}
 	}
 
-	if (bDidComponentImplementOnReceive)
+	if (EntityContainer::bCacheOnReceiveState)
 	{
-		if (const int* CountResult = EntityToOnReceiveComponentCount.Find(Entity))
+		if (bDidComponentImplementOnReceive)
 		{
-			const int NewCount = (*CountResult) - 1;
-			ensure(NewCount >= 0); // If this fires, check the increment logic in RegisterComponentForEntity to ensure we are adding/removing symmetrically.
-
-			if (NewCount > 0)
+			if (const int* CountResult = EntityToOnReceiveComponentCount.Find(Entity))
 			{
-				EntityToOnReceiveComponentCount[Entity] = NewCount;
-			}
-			else
-			{
-				EntityToOnReceiveComponentCount.Remove(Entity);
+				const int NewCount = (*CountResult) - 1;
+				ensure(NewCount >= 0); // If this fires, check the increment logic in RegisterComponentForEntity to ensure we are adding/removing symmetrically.
+	
+				if (NewCount > 0)
+				{
+					EntityToOnReceiveComponentCount[Entity] = NewCount;
+				}
+				else
+				{
+					EntityToOnReceiveComponentCount.Remove(Entity);
+				}
 			}
 		}
 	}
@@ -262,7 +235,5 @@ bool UEntityContainer::DoesComponentOverrideOnReceive(const TNotNull<const verse
 		return true;
 	}
 
-	const bool* Overrides = ComponentClassesOverrideOnReceive.Find(Component->GetClass());
-	// If we don't have results, we should just say yes because we can't reason about this component. This means it is from a different registry most likely.
-	return !Overrides || *Overrides;
+	return EntityContainer::DoesComponentOverrideOnReceiveImpl(Component);
 }

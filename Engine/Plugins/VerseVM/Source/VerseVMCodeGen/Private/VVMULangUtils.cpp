@@ -25,6 +25,7 @@
 #include "uLang/Diagnostics/Diagnostics.h"
 #include "uLang/Diagnostics/Glitch.h"
 #include "uLang/Semantics/SemanticClass.h"
+#include "uLang/Semantics/SemanticFunction.h"
 #include "uLang/Semantics/SemanticProgram.h"
 
 namespace Verse
@@ -378,6 +379,43 @@ bool IsHybridNativeDefinition(const uLang::CSemanticProgram* Program, const uLan
 		return true;
 	}
 	return false;
+}
+
+template <typename PredicateType>
+static const uLang::CFunction* FindSceneEventOnReceive(const uLang::CClass& Class, PredicateType&& Predicate)
+{
+	for (const uLang::CClass* CurrentClass = &Class; CurrentClass; CurrentClass = CurrentClass->_Superclass)
+	{
+		for (const uLang::TSRef<uLang::CDefinition>& Definition : CurrentClass->GetDefinitions())
+		{
+			const uLang::CFunction* Function = Definition->AsNullable<uLang::CFunction>();
+			if (Function && Predicate(*Function))
+			{
+				const uLang::CFunction* BaseFunction = Function->GetBaseOverriddenDefinition().GetPrototypeDefinition();
+				if (uLang::GetQualifiedNameString(*BaseFunction) == "(/Verse.org/SceneGraph/component:)OnReceive")
+				{
+					return Function->GetPrototypeDefinition();
+				}
+			}
+		}
+	}
+	return nullptr;
+}
+
+bool DoesClassOverrideSceneEventOnReceive(const uLang::CClass& Class)
+{
+	return FindSceneEventOnReceive(Class, [](const uLang::CFunction& Function) {
+		return Function.GetOverriddenDefinition() != nullptr;
+	}) != nullptr;
+}
+
+bool IsSceneEventOnReceiveClientRunnable(const uLang::CClass& Class)
+{
+	// Find the most derived implementation of OnReceive, if one exists.
+	const uLang::CFunction* Function = FindSceneEventOnReceive(Class, [](const uLang::CFunction&) {
+		return true;
+	});
+	return Function && (Function->IsNative() || Function->_EnclosingScope.CanAccessEpicInternal() || Function->CanBeCalledFromPredicts());
 }
 
 } // namespace uLangUtils

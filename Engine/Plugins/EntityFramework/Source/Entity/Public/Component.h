@@ -189,12 +189,6 @@ public:
 	ENTITY_API bool IsInEntity() const;
 
 	/**
-	 * The UFunction name that component.OnReceive is exposed under, for use with FindFunctionByName,
-	 * or NAME_None if it could not be resolved. Resolved once and cached.
-	 */
-	ENTITY_API static FName GetOnReceiveFunctionName();
-
-	/**
 	 * Checks if the OnReceive for the provided ComponentClass is runnable. True for native implementations
 	 * (they execute no Verse bytecode), Epic-scope Verse, and <predicts> overrides. Will also return true
 	 * if no valid OnReceive function is found on the provided class. Game thread only. */
@@ -258,11 +252,6 @@ public:
 	virtual void SetHiddenInEditor(bool bHidden) { }
 	virtual void SetRenderAsSelected(bool bSelected) { }
 
-	/** Subscribes the IsOnReceiveClientRunnable cache to class reinstantiation. Editor only. */
-	static void RegisterClassHandlers();
-	static void UnregisterClassHandlers();
-
-	static FDelegateHandle ObjectsReInstantiatedHandle;
 #endif
 
 private:

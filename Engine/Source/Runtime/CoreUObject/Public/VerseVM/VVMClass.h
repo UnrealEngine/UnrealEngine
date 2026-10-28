@@ -202,7 +202,9 @@ struct AUTORTFM_DISABLE VClass : VNamedType
 		CustomAttribute = 1 << 10,
 		Unique = 1 << 11,
 		EmulateCaseInsensitiveOverrides = 1 << 12,
+		OverridesSceneEventOnReceive = 1 << 13,
 		Deprecated = 1 << 14,
+		SceneEventOnReceiveClientRunnable = 1 << 15,
 	};
 
 	AUTORTFM_ENABLE EKind GetKind() const { return Kind; }

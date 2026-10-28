@@ -924,6 +924,8 @@ void VClass::Prepare(FAllocationContext Context, FInitOrValidateUVerseClass& Ini
 	InitOrValidate.ForceVerseClassFlags(VCLASS_EpicInternal, EnumHasAllFlags(Flags, EFlags::EpicInternal));
 	InitOrValidate.ForceVerseClassFlags(VCLASS_Deprecated, EnumHasAllFlags(Flags, EFlags::Deprecated));
 	InitOrValidate.ForceVerseClassFlags(VCLASS_PersonaConstructible, EnumHasAllFlags(Flags, EFlags::PersonaConstructible));
+	InitOrValidate.ForceVerseClassFlags(VCLASS_OverridesSceneEventOnReceive, EnumHasAllFlags(Flags, EFlags::OverridesSceneEventOnReceive));
+	InitOrValidate.ForceVerseClassFlags(VCLASS_SceneEventOnReceiveClientRunnable, EnumHasAllFlags(Flags, EFlags::SceneEventOnReceiveClientRunnable));
 
 	if (GetKind() == VClass::EKind::Class)
 	{

@@ -5024,6 +5024,14 @@ public:
 		{
 			EnumAddFlags(Flags, VClass::EFlags::ExplicitlyCastable);
 		}
+		if (uLangUtils::DoesClassOverrideSceneEventOnReceive(Class))
+		{
+			EnumAddFlags(Flags, VClass::EFlags::OverridesSceneEventOnReceive);
+		}
+		if (uLangUtils::IsSceneEventOnReceiveClientRunnable(Class))
+		{
+			EnumAddFlags(Flags, VClass::EFlags::SceneEventOnReceiveClientRunnable);
+		}
 
 		TypeVariableSubstitutions = &Class._TypeVariableSubstitutions;
 		Scope = &Class;

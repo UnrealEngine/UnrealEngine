@@ -28,7 +28,6 @@
 #include "VerseStmLibrary.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMVerseClass.h"
-#include "VerseVM/VVMVerseFunction.h"
 
 
 #if WITH_EDITORONLY_DATA
@@ -70,17 +69,6 @@ namespace ComponentPrivate
 		TEXT("EntityFramework.SkipUserOnReceiveWhereVerseDisallowed"), bSkipUserOnReceiveWhereVerseDisallowed,
 		TEXT("Whether scene event dispatch skips components whose OnReceive is creator-authored Verse when such code may not run (clients)"));
 
-	/**
-	 * Cache of component class -> whether its effective OnReceive may run on a client.  Game-thread only.
-	 */
-	static TMap<TObjectKey<UClass>, bool> GOnReceiveClientRunnableCache;
-
-#if WITH_EDITOR
-	static void ResetOnReceiveClientRunnableCache(const TMap<UObject*, UObject*>&)
-	{
-		GOnReceiveClientRunnableCache.Reset();
-	}
-#endif
 }
 
 namespace verse
@@ -151,22 +139,8 @@ bool component::IsInEntity() const
 	return false;
 }
 
-FName component::GetOnReceiveFunctionName()
-{
-	static const FName OnReceiveName = []() -> FName
-	{
-		const UVerseClass* ComponentBaseClass = Cast<UVerseClass>(component::StaticClass());
-		const FName* FoundName = ComponentBaseClass ? ComponentBaseClass->DisplayNameToUENameFunctionMap.Find(TEXT("OnReceive")) : nullptr;
-		ensureMsgf(FoundName, TEXT("Cannot detect the presence of OnReceive in a UVerseClass. Scene events will be delivered without filtering."));
-		return FoundName ? *FoundName : FName();
-	}();
-	return OnReceiveName;
-}
-
 bool component::IsOnReceiveClientRunnable(TNotNull<UClass*> ComponentClass)
 {
-	using namespace ComponentPrivate;
-
 	check(IsInGameThread());
 
 	// if we're not worried about skipping then we'll just assume it's runnable
@@ -175,74 +149,8 @@ bool component::IsOnReceiveClientRunnable(TNotNull<UClass*> ComponentClass)
 		return true;
 	}
 
-	const TObjectKey<UClass> CacheKey(ComponentClass);
-	if (const bool* CachedResult = GOnReceiveClientRunnableCache.Find(CacheKey))
-	{
-		return *CachedResult;
-	}
-
-	const bool bClientRunnable = [ComponentClass]() -> bool
-	{
-		const FName OnReceiveName = component::GetOnReceiveFunctionName();
-		if (OnReceiveName.IsNone())
-		{
-			return true;
-		}
-
-		// Dispatch invokes the most-derived override, so that override's origin is what decides this.
-		// Walk up from the concrete class in order, and stop before component itself: its `= false`
-		// body is the declared default rather than an override, and is Epic-authored either way.
-		for (UClass* Class = ComponentClass; Class && Class != component::StaticClass(); Class = Class->GetSuperClass())
-		{
-			UFunction* OnReceiveFunction = Class->FindFunctionByName(OnReceiveName, EIncludeSuperFlag::ExcludeSuper);
-			if (!OnReceiveFunction)
-			{
-				continue;
-			}
-
-			UVerseFunction* OnReceiveVerseFunction = Cast<UVerseFunction>(OnReceiveFunction);
-			if (!OnReceiveVerseFunction || OnReceiveVerseFunction->IsUHTNative())
-			{
-				// Native implementations execute no Verse bytecode, so they never reach StmEnabled.
-				return true;
-			}
-
-			if (OnReceiveVerseFunction->CanAccessEpicInternal())
-			{
-				return true;
-			}
-
-			// Creator code, so only reachable on a client if it was declared <predicts>. Ask the class
-			// that declares the body dispatch will run: the predicts set is populated per declaring
-			// class, and the lookup walks up from there, so it only needs asking once.
-			UVerseClass* VerseClass = Cast<UVerseClass>(Class);
-			return !VerseClass || VerseClass->CanMemberFunctionBeCalledFromPredicts(OnReceiveFunction->GetFName());
-		}
-
-		return true;
-	}();
-
-	// Logged from here rather than from the dispatch sites so it reports once per class instead of once
-	// per delivery: a single SendDown can reach the same class hundreds of times per tick.
-	UE_CLOGF(!bClientRunnable, LogEntity, Display, "Scene events will not be delivered to '%ls' here: its OnReceive is creator-authored Verse and is not <predicts>.", *ComponentClass->GetName());
-
-	GOnReceiveClientRunnableCache.Add(CacheKey, bClientRunnable);
-	return bClientRunnable;
+	return CastChecked<UVerseClass>(ComponentClass)->IsSceneEventOnReceiveClientRunnable();
 }
-
-#if WITH_EDITOR
-FDelegateHandle component::ObjectsReInstantiatedHandle;
-
-void component::RegisterClassHandlers()
-{
-	ObjectsReInstantiatedHandle = FCoreUObjectDelegates::OnObjectsReinstanced.AddStatic(&ComponentPrivate::ResetOnReceiveClientRunnableCache);
-}
-
-void component::UnregisterClassHandlers()
-{
-	FCoreUObjectDelegates::OnObjectsReinstanced.Remove(ObjectsReInstantiatedHandle);
-}
-#endif // WITH_EDITOR
 
 bool component::ShouldSkipUserOnReceive()
 {

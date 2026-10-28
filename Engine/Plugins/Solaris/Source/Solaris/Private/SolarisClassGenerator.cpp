@@ -907,6 +907,8 @@ void FSolClassGenerator::Prepare(const Verse::FInitOrValidateUVerseClass& InitOr
 
 		if constexpr (FQuery::bIsClass)
 		{
+			InitOrValidate.ForceVerseClassFlags(VCLASS_OverridesSceneEventOnReceive, Verse::uLangUtils::DoesClassOverrideSceneEventOnReceive(*SemanticType));
+			InitOrValidate.ForceVerseClassFlags(VCLASS_SceneEventOnReceiveClientRunnable, Verse::uLangUtils::IsSceneEventOnReceiveClientRunnable(*SemanticType));
 			const bool bIsConstructorEpicInternal = GetConstructorAccessibilityScope(*SemanticType).IsEpicInternal();
 			InitOrValidate.ForceVerseClassFlags(VCLASS_EpicInternalConstructor, bIsConstructorEpicInternal || !bIsPublicScope);
 			InitOrValidate.ForceValue(VerseClass->ConstructorEffects, MakeEffectSet(SemanticType->_ConstructorEffects));

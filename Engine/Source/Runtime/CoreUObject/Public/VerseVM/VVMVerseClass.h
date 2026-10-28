@@ -145,6 +145,19 @@ struct FVerseCallableThunk
 };
 #endif
 
+/**
+ * Verse-defined classes and UHT-native Verse classes use UVerseClass in both VMs.
+ * Other Verse-visible UObjects can have UBlueprintGeneratedClass (prefabs) or plain
+ * UClass (manually @import_as-imported native classes), with no VerseClassFlags.
+ * Their VVM mappings resolve to VClass/VShape, not a hidden UVerseClass.
+ * A runtime UVerseClass must be fully prepared; VCLASS_Err_Incomplete is invalid.
+ *
+ * Unreal reflection class generated/prepared just in time from current Verse source.
+ * UHT-native classes provide compiled-in skeletons that the Verse compiler prepares.
+ * Base-build Verse classes are always recooked with the runtime that ships them, so
+ * compiler-generated metadata is populated unconditionally from source in both VMs.
+ * New metadata does not need compatibility defaults for older cooked class data.
+ */
 UCLASS(MinimalAPI, within = Package, Config = Engine)
 class UVerseClass : public UClass
 {
@@ -455,12 +468,21 @@ public:
 	bool IsFinalSuper() const { return (SolClassFlags & VCLASS_FinalSuper) != VCLASS_None; }
 	bool IsExplicitlyCastable() const { return (SolClassFlags & VCLASS_Castable) != VCLASS_None; }
 	bool IsConstructorEpicInternal() const { return (SolClassFlags & VCLASS_EpicInternalConstructor) != VCLASS_None; }
+#if WITH_VERSE_BPVM
+	// Supporting this in the new VM is trivial, but it does not currently populate VCLASS_Persistable.
+	// Compile the accessor out there to prevent dependencies until the flag is supported.
 	bool IsPersistable() const { return (SolClassFlags & VCLASS_Persistable) != VCLASS_None; }
-	bool IsParametric() const { return (SolClassFlags & VCLASS_Parametric) != VCLASS_None; }
+#endif
+	bool IsParametric() const
+	{
+		return (SolClassFlags & VCLASS_Parametric) != VCLASS_None;
+	}
 	bool IsPersonaConstructible() const { return (SolClassFlags & VCLASS_PersonaConstructible) != VCLASS_None; }
 	bool IsErrIncomplete() const { return (SolClassFlags & VCLASS_Err_Incomplete) != VCLASS_None; }
 	bool IsDeprecated() const { return (SolClassFlags & VCLASS_Deprecated) != VCLASS_None; }
 	bool IsBPVerseDialect() const { return (SolClassFlags & VCLASS_BPVerseDialect) != VCLASS_None; }
+	bool OverridesSceneEventOnReceive() const { return (SolClassFlags & VCLASS_OverridesSceneEventOnReceive) != VCLASS_None; }
+	bool IsSceneEventOnReceiveClientRunnable() const { return (SolClassFlags & VCLASS_SceneEventOnReceiveClientRunnable) != VCLASS_None; }
 
 	void SetNativeBound() { SolClassFlags |= VCLASS_NativeBound; }
 	void SetHasTransientSubobjects() { SolClassFlags |= VCLASS_HasTransientSubobjects; }
@@ -644,8 +666,9 @@ public:
 		TArray<TKeyValuePair<FName, TObjectPtr<UField>>> Children;
 	};
 
-	// Reset the contents of the UHT class and return the reset information so it can be restored if the compiled failed.
-	// Being able to restore will probably not be needed once BPVM is removed
+	// Reset generated functions on a UHT-native class, preserving them for failed BPVM compilation rollback.
+	// Native semantic class flags and override relationships are fixed by the base build;
+	// they are not mutable rollback state. User Verse classes are replaced with new class objects.
 	AUTORTFM_DISABLE COREUOBJECT_API FStaleClassInfo ResetUHTNative();
 
 	// Strip verse generated functions from the function list and place into the output container for later restoring

@@ -87,9 +87,6 @@ private:
 	TMap<TClassKey<verse::entity>, FEntityContainerElement> EntityTypeToEntitiesMap;
 	TMap<TClassKey<verse::component>, FEntityContainerElement> ComponentTypeToEntitiesMap;
 
-	// The instance types of components that override OnReceive somewhere in their hierarchy.
-	TMap<TClassKey<verse::component>, bool> ComponentClassesOverrideOnReceive;
-
 	// Count of components on an entity that override OnReceive
 	TMap<verse::entity*, int> EntityToOnReceiveComponentCount;
 };
