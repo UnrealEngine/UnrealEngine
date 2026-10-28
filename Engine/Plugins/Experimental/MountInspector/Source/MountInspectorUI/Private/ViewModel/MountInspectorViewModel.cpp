@@ -163,8 +163,22 @@ bool FMountInspectorViewModel::HandleAction(EMountInspectorAction Action)
 		OnCloseRequested.ExecuteIfBound();
 		return true;
 
+	case EMountInspectorAction::ShowInContainers:
+		return ShowSelectionInContainers();
+
 	default:
-		return ActiveTab == EMountInspectorTab::Bundles ? BundlesView.HandleAction(Action) : ContainersView.HandleAction(Action);
+		if (ActiveTab != EMountInspectorTab::Bundles)
+		{
+			return ContainersView.HandleAction(Action);
+		}
+
+		// A container row has nothing to expand, so activating it goes to the container in the flat list.
+		if (Action == EMountInspectorAction::Activate && BundlesView.GetSelectedContainer() != nullptr)
+		{
+			return ShowSelectionInContainers();
+		}
+
+		return BundlesView.HandleAction(Action);
 	}
 }
 
@@ -191,7 +205,7 @@ bool FMountInspectorViewModel::IsTabAvailable(EMountInspectorTab Tab) const
 	case EMountInspectorTab::Containers:
 		return true;
 	case EMountInspectorTab::Bundles:
-		return Model.GetSnapshot().bBundleManagerAvailable;
+		return Model.GetSnapshot().IsBundleManagerAvailable();
 	default:
 		return false;
 	}
@@ -200,6 +214,32 @@ bool FMountInspectorViewModel::IsTabAvailable(EMountInspectorTab Tab) const
 FMountInspectorContainersViewModel& FMountInspectorViewModel::GetContainersView()
 {
 	return ContainersView;
+}
+
+bool FMountInspectorViewModel::ShowSelectionInContainers()
+{
+	SyncViews();
+
+	if (ActiveTab != EMountInspectorTab::Bundles)
+	{
+		return false;
+	}
+
+	if (const FMountInspectorContainer* Container = BundlesView.GetSelectedContainer())
+	{
+		ContainersView.ShowContainer(Container->Name, Container->Directory);
+	}
+	else if (BundlesView.IsUnbundledGroupSelected())
+	{
+		ContainersView.ShowStateFilter(EMountInspectorStateFilter::NoBundle);
+	}
+	else
+	{
+		return false;
+	}
+
+	SetActiveTab(EMountInspectorTab::Containers);
+	return true;
 }
 
 FMountInspectorBundlesViewModel& FMountInspectorViewModel::GetBundlesView()

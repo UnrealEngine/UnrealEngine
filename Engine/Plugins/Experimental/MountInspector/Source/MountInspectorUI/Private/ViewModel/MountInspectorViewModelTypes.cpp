@@ -35,7 +35,7 @@ bool HasProblem(const FMountInspectorContainer& Container)
 	return HasFileInState(Container, &IsProblemState);
 }
 
-bool PassesStateFilter(const FMountInspectorContainer& Container, EMountInspectorStateFilter StateFilter)
+bool PassesStateFilter(const FMountInspectorSnapshot& Snapshot, const FMountInspectorContainer& Container, EMountInspectorStateFilter StateFilter)
 {
 	switch (StateFilter)
 	{
@@ -55,9 +55,29 @@ bool PassesStateFilter(const FMountInspectorContainer& Container, EMountInspecto
 			});
 	case EMountInspectorStateFilter::Problems:
 		return HasProblem(Container);
+	case EMountInspectorStateFilter::NoBundle:
+		// Every file looks unbundled until ownership is known.
+		return Snapshot.BundleOwnership == EMountInspectorBundleOwnership::Known && GetUnbundledFileTypeMask(Container) != 0;
+	case EMountInspectorStateFilter::BundleWarnings:
+		return Container.BundleWarnings != EMountInspectorBundleWarnings::None;
 	default:
 		return true;
 	}
+}
+
+uint8 GetUnbundledFileTypeMask(const FMountInspectorContainer& Container)
+{
+	uint8 FileTypeMask = 0;
+	for (uint8 FileTypeIndex = 0; FileTypeIndex < static_cast<uint8>(EMountInspectorFileType::Num); ++FileTypeIndex)
+	{
+		const TOptional<FMountInspectorFileEntry>& File = Container.Files[FileTypeIndex];
+		if (File.IsSet() && File->OwningBundle.IsNone())
+		{
+			FileTypeMask |= static_cast<uint8>(1 << FileTypeIndex);
+		}
+	}
+
+	return FileTypeMask;
 }
 
 FString MakeDisplayDirectory(const FString& Directory, bool bFullPaths)
@@ -98,6 +118,10 @@ const TCHAR* LexToString(EMountInspectorStateFilter Filter)
 		return TEXT("Missing");
 	case EMountInspectorStateFilter::Problems:
 		return TEXT("Problems");
+	case EMountInspectorStateFilter::NoBundle:
+		return TEXT("No bundle");
+	case EMountInspectorStateFilter::BundleWarnings:
+		return TEXT("Bundle warnings");
 	default:
 		return TEXT("Unknown");
 	}

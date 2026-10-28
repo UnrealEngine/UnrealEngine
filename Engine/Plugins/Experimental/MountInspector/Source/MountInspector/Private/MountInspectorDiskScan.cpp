@@ -51,7 +51,9 @@ void FMountInspectorDiskScan::Scan(TConstArrayView<FString> Folders, TArray<FStr
 				const FStringView Extension = FPathViews::GetExtension(FilenameOrDirectory);
 				if (Extension.Equals(TEXT("pak"), ESearchCase::IgnoreCase)
 					|| Extension.Equals(TEXT("utoc"), ESearchCase::IgnoreCase)
-					|| Extension.Equals(TEXT("uondemandtoc"), ESearchCase::IgnoreCase))
+					|| Extension.Equals(TEXT("uondemandtoc"), ESearchCase::IgnoreCase)
+					|| Extension.Equals(TEXT("ucas"), ESearchCase::IgnoreCase)
+					|| Extension.Equals(TEXT("sig"), ESearchCase::IgnoreCase))
 				{
 					FString FullPath = FPaths::ConvertRelativePathToFull(FilenameOrDirectory);
 					FPaths::NormalizeFilename(FullPath);

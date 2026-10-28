@@ -57,6 +57,43 @@ FString GetOwningBundlesText(const FMountInspectorContainer& Container)
 	return FString(Text);
 }
 
+FString GetBundleWarningsText(const FMountInspectorContainer& Container)
+{
+	if (Container.BundleWarnings == EMountInspectorBundleWarnings::None)
+	{
+		return FString(TEXT("None"));
+	}
+
+	TStringBuilder<64> Text;
+	AppendBundleWarnings(Container.BundleWarnings, Text);
+	return FString(Text);
+}
+
+/** Logs which bundle's subset excluded each file of the container that a subset excluded. */
+void LogSubsetExcludedFiles(const FMountInspectorContainer& Container)
+{
+	if (!EnumHasAnyFlags(Container.BundleWarnings, EMountInspectorBundleWarnings::SubsetExcluded))
+	{
+		return;
+	}
+
+	for (const TOptional<FMountInspectorFileEntry>& File : Container.Files)
+	{
+		if (File.IsSet() && !File->SubsetExcludedBundle.IsNone())
+		{
+			UE_LOGF(LogMountInspector, Display, "    %ls is excluded by the selected subset of %ls", *File->Path, *File->SubsetExcludedBundle.ToString());
+		}
+	}
+
+	for (const FMountInspectorCompanionFile& CompanionFile : Container.CompanionFiles)
+	{
+		if (!CompanionFile.SubsetExcludedBundle.IsNone())
+		{
+			UE_LOGF(LogMountInspector, Display, "    %ls is excluded by the selected subset of %ls", *CompanionFile.Path, *CompanionFile.SubsetExcludedBundle.ToString());
+		}
+	}
+}
+
 /**
  * Appends Label and Value, then pads with spaces to Width and adds one separating space, so the next column starts at the same
  * place on every line. Padded here because UE_LOGF ignores the '-' flag when the width is passed with '*', so %-*ls right-aligns.
@@ -73,7 +110,7 @@ void AppendColumn(FStringBuilderBase& Line, FStringView Label, FStringView Value
 
 void DumpBundles(const FMountInspectorSnapshot& Snapshot)
 {
-	if (!Snapshot.bBundleManagerAvailable)
+	if (!Snapshot.IsBundleManagerAvailable())
 	{
 		UE_LOGF(LogMountInspector, Display, "No install bundle manager");
 		return;
@@ -119,6 +156,7 @@ struct FContainerDumpLine
 	FString FileStates[static_cast<uint8>(EMountInspectorFileType::Num)];
 	FString Order;
 	FString OwningBundles;
+	FString BundleWarnings;
 };
 
 void DumpSnapshot(const TArray<FString>& Args)
@@ -154,8 +192,16 @@ void DumpSnapshot(const TArray<FString>& Args)
 	int32 FileStateWidths[static_cast<uint8>(EMountInspectorFileType::Num)] = {};
 	int32 OrderWidth = 0;
 	int32 OwningBundlesWidth = 0;
+	int32 BundleWarningsWidth = 0;
+	int32 NumWithBundleWarnings = 0;
 	for (const FMountInspectorContainer& Container : Snapshot.Containers)
 	{
+		// Counted before the filter, so it covers the same containers as the total it is logged with.
+		if (Container.BundleWarnings != EMountInspectorBundleWarnings::None)
+		{
+			++NumWithBundleWarnings;
+		}
+
 		if (!Filter.IsEmpty() && !Container.Name.Contains(Filter))
 		{
 			continue;
@@ -170,10 +216,12 @@ void DumpSnapshot(const TArray<FString>& Args)
 		}
 		Line.Order = GetOrderText(Container);
 		Line.OwningBundles = GetOwningBundlesText(Container);
+		Line.BundleWarnings = GetBundleWarningsText(Container);
 
 		NameWidth = FMath::Max(NameWidth, Container.Name.Len());
 		OrderWidth = FMath::Max(OrderWidth, Line.Order.Len());
 		OwningBundlesWidth = FMath::Max(OwningBundlesWidth, Line.OwningBundles.Len());
+		BundleWarningsWidth = FMath::Max(BundleWarningsWidth, Line.BundleWarnings.Len());
 	}
 
 	TStringBuilder<1024> Text;
@@ -189,11 +237,13 @@ void DumpSnapshot(const TArray<FString>& Args)
 		}
 		AppendColumn(Text, TEXTVIEW("order="), Line.Order, OrderWidth);
 		AppendColumn(Text, TEXTVIEW("bundles="), Line.OwningBundles, OwningBundlesWidth);
+		AppendColumn(Text, TEXTVIEW("warnings="), Line.BundleWarnings, BundleWarningsWidth);
 		Text << TEXT("dir=") << Line.Container->Directory;
 		UE_LOGF(LogMountInspector, Display, "%ls", *Text);
+		LogSubsetExcludedFiles(*Line.Container);
 	}
 
-	UE_LOGF(LogMountInspector, Display, "MountInspector listed %d of %d containers", Lines.Num(), Snapshot.Containers.Num());
+	UE_LOGF(LogMountInspector, Display, "MountInspector listed %d of %d containers. %d of all containers have bundle warnings", Lines.Num(), Snapshot.Containers.Num(), NumWithBundleWarnings);
 }
 
 static IConsoleObject* GDumpCommand = nullptr;

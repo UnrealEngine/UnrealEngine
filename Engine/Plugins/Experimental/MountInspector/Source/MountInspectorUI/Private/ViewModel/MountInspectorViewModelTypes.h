@@ -10,6 +10,7 @@
 #include "HAL/Platform.h"
 
 struct FMountInspectorContainer;
+struct FMountInspectorSnapshot;
 
 /** What the user asked for, independent of the device and of the renderer that is drawing the panel. */
 enum class EMountInspectorAction : uint8
@@ -32,6 +33,8 @@ enum class EMountInspectorAction : uint8
 	OpenOptions,
 	/** Cancels a pending action, closes a menu, or closes the panel when nothing else is open. */
 	Cancel,
+	/** On the Install Bundles tab, shows the selected container, or the containers of the unbundled group, on the Containers tab. */
+	ShowInContainers,
 };
 
 enum class EMountInspectorStateFilter : uint8
@@ -45,6 +48,10 @@ enum class EMountInspectorStateFilter : uint8
 	Missing,
 	/** At least one file is pending or failed to mount. */
 	Problems,
+	/** At least one file has no owning bundle. Matches nothing without a bundle manager, or while files are still being matched to bundles. */
+	NoBundle,
+	/** The install bundle config gives the container at least one EMountInspectorBundleWarnings. */
+	BundleWarnings,
 	Num,
 };
 
@@ -56,7 +63,11 @@ namespace UE::MountInspector::Private
 /** At least one file is pending or failed to mount. */
 bool HasProblem(const FMountInspectorContainer& Container);
 
-bool PassesStateFilter(const FMountInspectorContainer& Container, EMountInspectorStateFilter StateFilter);
+/** Snapshot is the one that holds Container. It decides whether bundle ownership is known yet. */
+bool PassesStateFilter(const FMountInspectorSnapshot& Snapshot, const FMountInspectorContainer& Container, EMountInspectorStateFilter StateFilter);
+
+/** One bit per EMountInspectorFileType that the container has and that no bundle owns. Companion files are not included. */
+uint8 GetUnbundledFileTypeMask(const FMountInspectorContainer& Container);
 
 /** Directory text for a row, relative to the root directory (the one that holds the Engine and game folders) unless bFullPaths. */
 FString MakeDisplayDirectory(const FString& Directory, bool bFullPaths);

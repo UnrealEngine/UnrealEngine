@@ -43,8 +43,14 @@ constexpr float ProgressColumnWidth = 120.0f;
 /** The last column fills the rest of the table. This only stops short text wrapping in it. */
 constexpr float FilesColumnMinWidth = 320.0f;
 
-/** The toolbar summary text wraps for the same reason, and holds up to "104 of 104 bundles - 43 mounted - matching files to bundles...". */
-constexpr float SummaryMinWidth = 480.0f;
+/**
+ * The toolbar summary text wraps for the same reason, and holds up to
+ * "152 of 152 containers - 97 mounted - 3 problems - 12 bundle warnings - matching files to bundles...".
+ */
+constexpr float SummaryMinWidth = 640.0f;
+
+/** Name of the Install Bundles tab row that groups the containers with files no bundle owns. */
+constexpr FStringView UnbundledGroupName = TEXTVIEW("(Not in any bundle)");
 
 /** How far containers are indented under their bundle on the Bundles tab. Also the room left for the expand button. */
 constexpr float TreeIndentWidth = 32.0f;
@@ -115,10 +121,38 @@ static void DescribeFile(const FMountInspectorContainer& Container, EMountInspec
 		OutDescription << TEXT(" bundle=") << File->OwningBundle;
 	}
 
+	if (!File->SubsetExcludedBundle.IsNone())
+	{
+		OutDescription << TEXT(" excludedBySubsetOf=") << File->SubsetExcludedBundle;
+	}
+
 	for (const TPair<FString, FString>& Detail : File->Details)
 	{
 		OutDescription.Appendf(TEXT(" %s=%s"), *Detail.Key, *Detail.Value);
 	}
+}
+
+/** Appends a one line description of the container's .ucas and .sig files, or nothing if it has none. */
+static void DescribeCompanionFiles(const FMountInspectorContainer& Container, FStringBuilderBase& OutDescription)
+{
+	for (const FMountInspectorCompanionFile& CompanionFile : Container.CompanionFiles)
+	{
+		OutDescription << (OutDescription.Len() > 0 ? TEXT("    ") : TEXT("companions: ")) << CompanionFile.Path;
+		if (!CompanionFile.OwningBundle.IsNone())
+		{
+			OutDescription << TEXT(" bundle=") << CompanionFile.OwningBundle;
+		}
+
+		if (!CompanionFile.SubsetExcludedBundle.IsNone())
+		{
+			OutDescription << TEXT(" excludedBySubsetOf=") << CompanionFile.SubsetExcludedBundle;
+		}
+	}
+}
+
+static FSlateColor GetWarningColor()
+{
+	return FSlateColor(FLinearColor(1.0f, 0.6f, 0.2f));
 }
 
 /** The distinct owning bundles of the container's files, comma separated, or "-" if none. */
@@ -310,7 +344,7 @@ void FMountInspectorSlateIMRenderer::DrawToolbar()
 		ViewModel->HandleAction(EMountInspectorAction::OpenOptions);
 	}
 
-	const TCHAR* PendingText = ViewModel->GetSnapshot().bBundleOwnershipPending ? TEXT(" - matching files to bundles...") : TEXT("");
+	const TCHAR* PendingText = ViewModel->GetSnapshot().BundleOwnership == EMountInspectorBundleOwnership::Matching ? TEXT(" - matching files to bundles...") : TEXT("");
 	if (ViewModel->GetActiveTab() == EMountInspectorTab::Bundles)
 	{
 		FMountInspectorBundlesViewModel& BundlesView = ViewModel->GetBundlesView();
@@ -331,6 +365,12 @@ void FMountInspectorSlateIMRenderer::DrawToolbar()
 			BundlesView.SetShowEmptyBundles(bShowEmptyBundles);
 		}
 
+		const bool bCanShowInContainers = BundlesView.GetSelectedContainer() != nullptr || BundlesView.IsUnbundledGroupSelected();
+		if (SlateIM::Button(TEXTVIEW("Show in Containers"), bCanShowInContainers))
+		{
+			ViewModel->ShowSelectionInContainers();
+		}
+
 		const FMountInspectorBundlesSummary& Summary = BundlesView.GetSummary();
 		SlateIM::VAlign(VAlign_Center);
 		SlateIM::MinWidth(UE::MountInspector::Private::SummaryMinWidth);
@@ -339,11 +379,21 @@ void FMountInspectorSlateIMRenderer::DrawToolbar()
 	}
 	else
 	{
-		const FMountInspectorContainersSummary& Summary = ViewModel->GetContainersView().GetSummary();
+		const FMountInspectorContainersViewModel& ContainersView = ViewModel->GetContainersView();
+		const bool bBundleManagerAvailable = ViewModel->GetSnapshot().IsBundleManagerAvailable();
+
+		const FMountInspectorContainersSummary& Summary = ContainersView.GetSummary();
+		TStringBuilder<128> SummaryText;
+		SummaryText.Appendf(TEXT("%d of %d containers - %d mounted - %d problems"), Summary.NumShown, Summary.NumContainers, Summary.NumMounted, Summary.NumProblems);
+		if (bBundleManagerAvailable)
+		{
+			SummaryText.Appendf(TEXT(" - %d bundle warnings"), Summary.NumBundleWarnings);
+		}
+		SummaryText << PendingText;
+
 		SlateIM::VAlign(VAlign_Center);
 		SlateIM::MinWidth(UE::MountInspector::Private::SummaryMinWidth);
-		SlateIM::Text(FString::Printf(TEXT("%d of %d containers - %d mounted - %d problems%s"),
-			Summary.NumShown, Summary.NumContainers, Summary.NumMounted, Summary.NumProblems, PendingText));
+		SlateIM::Text(SummaryText.ToView());
 	}
 
 	SlateIM::EndHorizontalStack();
@@ -371,7 +421,7 @@ void FMountInspectorSlateIMRenderer::DrawContainerTable()
 	SlateIM::AddTableColumn("Order", {.Label = TEXTVIEW("Order")});
 
 	// Changes the column set at most once, when a bundle manager appears or goes away.
-	const bool bShowBundles = Snapshot.bBundleManagerAvailable;
+	const bool bShowBundles = Snapshot.IsBundleManagerAvailable();
 	if (bShowBundles)
 	{
 		SlateIM::InitialTableColumnWidth(UE::MountInspector::Private::BundleColumnWidth);
@@ -434,7 +484,15 @@ void FMountInspectorSlateIMRenderer::DrawContainerTable()
 		{
 			TStringBuilder<256> OwningBundles;
 			UE::MountInspector::Private::DescribeOwningBundles(Container, OwningBundles);
-			UE::MountInspector::Private::DrawCellText(OwningBundles.ToView(), UE::MountInspector::Private::BundleColumnWidth);
+			const bool bHasWarnings = Container.BundleWarnings != EMountInspectorBundleWarnings::None;
+			if (bHasWarnings)
+			{
+				OwningBundles << TEXT(" [");
+				AppendBundleWarnings(Container.BundleWarnings, OwningBundles);
+				OwningBundles << TEXT(']');
+			}
+			UE::MountInspector::Private::DrawCellText(OwningBundles.ToView(), UE::MountInspector::Private::BundleColumnWidth,
+				bHasWarnings ? UE::MountInspector::Private::GetWarningColor() : FSlateColor::UseForeground());
 		}
 
 		if (SlateIM::NextTableCell())
@@ -485,7 +543,7 @@ void FMountInspectorSlateIMRenderer::DrawBundleTable()
 	for (int32 RowIndex = 0; RowIndex < Rows.Num(); ++RowIndex)
 	{
 		const FMountInspectorBundleRow& Row = Rows[RowIndex];
-		const bool bBundleRow = Row.Kind == EMountInspectorBundleRowKind::Bundle;
+		const bool bHeaderRow = Row.Kind != EMountInspectorBundleRowKind::Container;
 
 		bool bSelected = RowIndex == SelectedRow;
 		bool bPressed = false;
@@ -500,7 +558,7 @@ void FMountInspectorSlateIMRenderer::DrawBundleTable()
 		if (bContentsRequired)
 		{
 			SlateIM::BeginHorizontalStack();
-			if (bBundleRow)
+			if (bHeaderRow)
 			{
 				SlateIM::VAlign(VAlign_Center);
 				if (SlateIM::Button(Row.bExpanded ? TEXTVIEW("v") : TEXTVIEW(">"), /*bEnabled*/ !Row.bExpansionForced))
@@ -511,7 +569,16 @@ void FMountInspectorSlateIMRenderer::DrawBundleTable()
 				SlateIM::VAlign(VAlign_Center);
 				// Stack slots size to their content, so the name has to fill the rest of the row to follow the column width.
 				SlateIM::Fill();
-				UE::MountInspector::Private::DrawCellText(Snapshot.Bundles[Row.BundleIndex].Name.ToString(), UE::MountInspector::Private::ContainerColumnWidth - UE::MountInspector::Private::TreeIndentWidth);
+				Text.Reset();
+				if (Row.Kind == EMountInspectorBundleRowKind::Bundle)
+				{
+					Text << Snapshot.Bundles[Row.BundleIndex].Name;
+				}
+				else
+				{
+					Text << UE::MountInspector::Private::UnbundledGroupName;
+				}
+				UE::MountInspector::Private::DrawCellText(Text.ToView(), UE::MountInspector::Private::ContainerColumnWidth - UE::MountInspector::Private::TreeIndentWidth);
 			}
 			else
 			{
@@ -528,7 +595,24 @@ void FMountInspectorSlateIMRenderer::DrawBundleTable()
 			BundlesView.SelectRow(RowIndex);
 		}
 
-		if (bBundleRow)
+		if (Row.Kind == EMountInspectorBundleRowKind::UnbundledGroup)
+		{
+			for (int32 EmptyCellIndex = 0; EmptyCellIndex < 4; ++EmptyCellIndex)
+			{
+				if (SlateIM::NextTableCell())
+				{
+					UE::MountInspector::Private::DrawCellText(TEXTVIEW("-"), UE::MountInspector::Private::FlagColumnWidth, DimColor);
+				}
+			}
+
+			if (SlateIM::NextTableCell())
+			{
+				const bool bAnyMounted = BundlesView.GetSummary().NumUnbundledMounted > 0;
+				UE::MountInspector::Private::DrawCellText(BundlesView.GetUnbundledGroupSummary(), UE::MountInspector::Private::FilesColumnMinWidth,
+					bAnyMounted ? UE::MountInspector::Private::GetWarningColor() : FSlateColor::UseForeground());
+			}
+		}
+		else if (Row.Kind == EMountInspectorBundleRowKind::Bundle)
 		{
 			const FMountInspectorBundle& Bundle = Snapshot.Bundles[Row.BundleIndex];
 
@@ -570,7 +654,8 @@ void FMountInspectorSlateIMRenderer::DrawBundleTable()
 		{
 			const FMountInspectorContainer& Container = Snapshot.Containers[Row.ContainerIndex];
 
-			// Only the files this bundle owns. The container's other files can belong to another bundle.
+			// Only the files this bundle owns, or under the unbundled group, the files no bundle owns. The container's other files
+			// can belong to another bundle.
 			if (SlateIM::NextTableCell())
 			{
 				Text.Reset();
@@ -582,7 +667,16 @@ void FMountInspectorSlateIMRenderer::DrawBundleTable()
 						Text.Appendf(TEXT("%s%s %s"), Text.Len() > 0 ? TEXT(", ") : TEXT(""), LexToString(FileType), LexToString(File->State));
 					}
 				}
-				UE::MountInspector::Private::DrawCellText(Text.ToView(), UE::MountInspector::Private::BundleStateColumnWidth);
+
+				const bool bHasWarnings = Container.BundleWarnings != EMountInspectorBundleWarnings::None;
+				if (bHasWarnings)
+				{
+					Text << TEXT(" [");
+					AppendBundleWarnings(Container.BundleWarnings, Text);
+					Text << TEXT(']');
+				}
+				UE::MountInspector::Private::DrawCellText(Text.ToView(), UE::MountInspector::Private::BundleStateColumnWidth,
+					bHasWarnings ? UE::MountInspector::Private::GetWarningColor() : FSlateColor::UseForeground());
 			}
 
 			for (int32 EmptyCellIndex = 0; EmptyCellIndex < 3; ++EmptyCellIndex)
@@ -650,15 +744,25 @@ void FMountInspectorSlateIMRenderer::DrawDetails()
 	const bool bBundlesTab = ViewModel->GetActiveTab() == EMountInspectorTab::Bundles;
 	const FMountInspectorContainer* Container = bBundlesTab ? ViewModel->GetBundlesView().GetSelectedContainer() : ViewModel->GetContainersView().GetSelectedContainer();
 	const FMountInspectorBundle* Bundle = bBundlesTab ? ViewModel->GetBundlesView().GetSelectedBundle() : nullptr;
+	const bool bUnbundledGroup = bBundlesTab && ViewModel->GetBundlesView().IsUnbundledGroupSelected();
 
 	TStringBuilder<512> Line;
 	if (Container != nullptr)
 	{
 		Line << Container->Name;
+		if (Container->BundleWarnings != EMountInspectorBundleWarnings::None)
+		{
+			Line << TEXT("    bundle warnings: ");
+			AppendBundleWarnings(Container->BundleWarnings, Line);
+		}
 	}
 	else if (Bundle != nullptr)
 	{
 		Line << Bundle->Name;
+	}
+	else if (bUnbundledGroup)
+	{
+		Line << UE::MountInspector::Private::UnbundledGroupName;
 	}
 	else
 	{
@@ -670,17 +774,29 @@ void FMountInspectorSlateIMRenderer::DrawDetails()
 	SlateIM::MinWidth(UE::MountInspector::Private::ContainerColumnWidth);
 	SlateIM::Text(Line.ToView());
 
-	// One line per file type, always emitted, so the call sequence is the same whatever is selected. A bundle uses the first line.
-	for (uint8 FileTypeIndex = 0; FileTypeIndex < static_cast<uint8>(EMountInspectorFileType::Num); ++FileTypeIndex)
+	// One line per file type and one for the companion files, always emitted, so the call sequence is the same whatever is
+	// selected. A bundle or the unbundled group uses the first line.
+	for (uint8 LineIndex = 0; LineIndex <= static_cast<uint8>(EMountInspectorFileType::Num); ++LineIndex)
 	{
 		Line.Reset();
 		if (Container != nullptr)
 		{
-			UE::MountInspector::Private::DescribeFile(*Container, static_cast<EMountInspectorFileType>(FileTypeIndex), Line);
+			if (LineIndex < static_cast<uint8>(EMountInspectorFileType::Num))
+			{
+				UE::MountInspector::Private::DescribeFile(*Container, static_cast<EMountInspectorFileType>(LineIndex), Line);
+			}
+			else
+			{
+				UE::MountInspector::Private::DescribeCompanionFiles(*Container, Line);
+			}
 		}
-		else if (Bundle != nullptr && FileTypeIndex == 0)
+		else if (Bundle != nullptr && LineIndex == 0)
 		{
 			UE::MountInspector::Private::DescribeBundle(*Bundle, Line);
+		}
+		else if (bUnbundledGroup && LineIndex == 0)
+		{
+			Line << TEXTVIEW("Files no bundle owns, because no FileRegex matches them or because a bundle's selected subset excludes them. Sources without FileRegex patterns, such as Valkyrie or platform chunks, can still deliver them.");
 		}
 
 		SlateIM::AutoSize();
@@ -690,7 +806,7 @@ void FMountInspectorSlateIMRenderer::DrawDetails()
 
 	SlateIM::AutoSize();
 	SlateIM::HAlign(HAlign_Fill);
-	SlateIM::Text(TEXTVIEW("F5 / Y: refresh    F2 / X: state filter    Ctrl+Tab / RB, LB: tab    Left / Right: collapse, expand    View: options    Up / Down: select    Esc / B: close"));
+	SlateIM::Text(TEXTVIEW("F5 / Y: refresh    F2 / X: state filter    Ctrl+Tab / RB, LB: tab    Left / Right: collapse, expand    Ctrl+Enter / R3: show in Containers    View: options    Up / Down: select    Esc / B: close"));
 }
 
 #endif // UE_WITH_IODISPATCHER_DEBUG_INFO

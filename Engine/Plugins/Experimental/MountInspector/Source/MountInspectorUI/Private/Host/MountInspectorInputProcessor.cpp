@@ -70,6 +70,10 @@ static bool TryGetGamepadAction(const FKey& Key, EMountInspectorAction& OutActio
 	{
 		OutAction = EMountInspectorAction::OpenOptions;
 	}
+	else if (Key == EKeys::Gamepad_RightThumbstick)
+	{
+		OutAction = EMountInspectorAction::ShowInContainers;
+	}
 	else
 	{
 		return false;
@@ -140,6 +144,10 @@ static bool TryGetKeyboardAction(const FKeyEvent& KeyEvent, EMountInspectorActio
 	else if (Key == EKeys::Tab && KeyEvent.IsControlDown())
 	{
 		OutAction = KeyEvent.IsShiftDown() ? EMountInspectorAction::PrevTab : EMountInspectorAction::NextTab;
+	}
+	else if (Key == EKeys::Enter && KeyEvent.IsControlDown())
+	{
+		OutAction = EMountInspectorAction::ShowInContainers;
 	}
 	else if (Key == EKeys::Enter)
 	{

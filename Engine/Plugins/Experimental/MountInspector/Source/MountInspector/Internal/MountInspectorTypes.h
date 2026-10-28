@@ -7,7 +7,9 @@
 #if UE_WITH_IODISPATCHER_DEBUG_INFO
 
 #include "Containers/Array.h"
+#include "Containers/StringFwd.h"
 #include "Containers/UnrealString.h"
+#include "Misc/EnumClassFlags.h"
 #include "Misc/Optional.h"
 #include "Templates/Tuple.h"
 #include "UObject/NameTypes.h"
@@ -60,7 +62,44 @@ struct FMountInspectorFileEntry
 	 * bundle by Order that matches owns the file, so a file has at most one owner.
 	 */
 	FName OwningBundle;
+	/**
+	 * Set when a bundle's FileRegex matches this file but the subset that bundle selected does not. The file then has no owner,
+	 * because like the bulk bundle source, no later bundle is tried.
+	 */
+	FName SubsetExcludedBundle;
 };
+
+/**
+ * A .ucas or .sig file next to a container's .utoc or .pak. Companions get no column, and are only kept to check that the
+ * same bundle supplies every file a mount needs.
+ */
+struct FMountInspectorCompanionFile
+{
+	/** Full, normalized path. */
+	FString Path;
+	FName OwningBundle;
+	FName SubsetExcludedBundle;
+	/** Belongs to the editor optional <Name>.o.utoc, so the .pak and .utoc don't need it to mount. */
+	bool bEditorOptional = false;
+};
+
+/** Issues that can be found with install bundle configurations. */
+enum class EMountInspectorBundleWarnings : uint8
+{
+	None			= 0,
+	/** The .pak, .utoc, .ucas and .sig files don't all have the same owner, so installing one bundle doesn't give a mountable container. */
+	SplitPair		= 1 << 0,
+	/** Some files have an owning bundle and others have none. This can be intended, for example for a .uondemandtoc. */
+	Partial			= 1 << 1,
+	/** A bundle's FileRegex matches a file but the subset it selected excludes it. See FMountInspectorFileEntry::SubsetExcludedBundle. */
+	SubsetExcluded	= 1 << 2,
+};
+ENUM_CLASS_FLAGS(EMountInspectorBundleWarnings);
+
+UE_API const TCHAR* LexToString(EMountInspectorBundleWarnings Warning);
+
+/** Appends the names of every flag set in Warnings, comma separated, or nothing if none are set. */
+UE_API void AppendBundleWarnings(EMountInspectorBundleWarnings Warnings, FStringBuilderBase& OutText);
 
 /** The .pak, .utoc and .uondemandtoc files that share a directory and base filename. */
 struct FMountInspectorContainer
@@ -70,6 +109,9 @@ struct FMountInspectorContainer
 	/** Full, normalized directory. */
 	FString Directory;
 	TOptional<FMountInspectorFileEntry> Files[static_cast<uint8>(EMountInspectorFileType::Num)];
+	/** Only found by the disk scan. */
+	TArray<FMountInspectorCompanionFile, TInlineAllocator<2>> CompanionFiles;
+	EMountInspectorBundleWarnings BundleWarnings = EMountInspectorBundleWarnings::None;
 
 	const TOptional<FMountInspectorFileEntry>& GetFile(EMountInspectorFileType FileType) const
 	{
@@ -122,6 +164,19 @@ struct FMountInspectorBundle
 	TArray<FMountInspectorBundleFileRef> Files;
 };
 
+/** How far the snapshot got with matching files to their install bundles. */
+enum class EMountInspectorBundleOwnership : uint8
+{
+	/** No bundle manager, or it is the null interface. */
+	NoBundleManager = 0,
+	/**  Waiting on the bundle manager to finish initializing. */
+	WaitingForRules,
+	/** Files are being matched in the background task */
+	Matching,
+	/** Every file is matched. A file with no OwningBundle is not in any bundle. */
+	Known,
+};
+
 struct FMountInspectorSnapshot
 {
 	/** Sorted by name, then directory. */
@@ -129,17 +184,17 @@ struct FMountInspectorSnapshot
 	TArray<FMountInspectorProviderInfo> Providers;
 	/** Sorted by name. Empty when there is no bundle manager, or when it is the null interface. */
 	TArray<FMountInspectorBundle> Bundles;
-	/** False when there is no bundle manager, or when it is the null interface. Tools hide their bundle views then. */
-	bool bBundleManagerAvailable = false;
-	/**
-	 * True while some files are still being matched to bundles on a background task. Those files have no OwningBundle yet.
-	 * FMountInspectorModel::UpdateBackgroundWork rebuilds the snapshot when the task finishes.
-	 */
-	bool bBundleOwnershipPending = false;
+	/** Tracks where in the snapshot we are. */
+	EMountInspectorBundleOwnership BundleOwnership = EMountInspectorBundleOwnership::NoBundleManager;
 	/** Folders the last disk scan covered. Empty if the disk hasn't been scanned. */
 	TArray<FString> ScannedFolders;
 	/** FPlatformTime::Seconds() when the snapshot was built. */
 	double TimeStamp = 0.0;
+
+	bool IsBundleManagerAvailable() const
+	{
+		return BundleOwnership != EMountInspectorBundleOwnership::NoBundleManager;
+	}
 };
 
 #undef UE_API

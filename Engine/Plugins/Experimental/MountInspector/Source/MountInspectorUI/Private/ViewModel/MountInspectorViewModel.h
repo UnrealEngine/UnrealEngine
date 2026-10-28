@@ -72,6 +72,12 @@ public:
 	/** The active tab, for the controls every tab shares: the name filter, the state filter and the selection. */
 	FMountInspectorListViewModel& GetActiveView();
 
+	/**
+	 * On the Install Bundles tab, switches to the Containers tab showing the selected container, or the containers of the unbundled
+	 * group. Returns false for a bundle row, whose containers are already listed under it, and when nothing is selected.
+	 */
+	bool ShowSelectionInContainers();
+
 	bool GetOptionValue(EMountInspectorOption Option) const;
 	void SetOptionValue(EMountInspectorOption Option, bool bValue);
 

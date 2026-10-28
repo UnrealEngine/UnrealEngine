@@ -11,6 +11,30 @@ bool FMountInspectorContainersViewModel::HandleAction(EMountInspectorAction Acti
 	return HandleListAction(Action);
 }
 
+void FMountInspectorContainersViewModel::ShowStateFilter(EMountInspectorStateFilter Filter)
+{
+	FilterText.Reset();
+	StateFilter = Filter;
+	Rebuild(bFullPaths);
+	RequestScrollSelectionIntoView();
+}
+
+void FMountInspectorContainersViewModel::ShowContainer(const FString& Name, const FString& Directory)
+{
+	SelectedName = Name;
+	SelectedDirectory = Directory;
+	Rebuild(bFullPaths);
+
+	if (SelectedRow == INDEX_NONE)
+	{
+		FilterText.Reset();
+		StateFilter = EMountInspectorStateFilter::All;
+		Rebuild(bFullPaths);
+	}
+
+	RequestScrollSelectionIntoView();
+}
+
 TConstArrayView<FMountInspectorContainerRow> FMountInspectorContainersViewModel::GetRows() const
 {
 	return Rows;
@@ -53,6 +77,11 @@ void FMountInspectorContainersViewModel::RebuildRows()
 		if (UE::MountInspector::Private::HasProblem(Container))
 		{
 			++Summary.NumProblems;
+		}
+
+		if (Container.BundleWarnings != EMountInspectorBundleWarnings::None)
+		{
+			++Summary.NumBundleWarnings;
 		}
 
 		if (!PassesFilters(Container))
@@ -99,7 +128,7 @@ bool FMountInspectorContainersViewModel::PassesFilters(const FMountInspectorCont
 		return false;
 	}
 
-	return UE::MountInspector::Private::PassesStateFilter(Container, StateFilter);
+	return UE::MountInspector::Private::PassesStateFilter(GetSnapshot(), Container, StateFilter);
 }
 
 #endif // UE_WITH_IODISPATCHER_DEBUG_INFO

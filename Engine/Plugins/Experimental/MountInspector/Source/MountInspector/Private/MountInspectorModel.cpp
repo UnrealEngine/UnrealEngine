@@ -49,7 +49,7 @@ void FMountInspectorModel::WaitForBackgroundWork()
 	 * A task launched by an earlier refresh doesn't cover the paths that refresh hadn't seen, so its rebuild can launch
 	 * another. Each pass launches at most one task covering every unmatched path, so this ends.
 	 */
-	while (Snapshot.bBundleOwnershipPending)
+	while (Snapshot.BundleOwnership == EMountInspectorBundleOwnership::Matching)
 	{
 		BundleGatherer->WaitForOwnership();
 		Rebuild();

@@ -4,6 +4,9 @@
 
 #if UE_WITH_IODISPATCHER_DEBUG_INFO
 
+#include "Misc/EnumRange.h"
+#include "Misc/StringBuilder.h"
+
 const TCHAR* LexToString(EMountInspectorEntryState State)
 {
 	switch (State)
@@ -55,6 +58,36 @@ const TCHAR* LexToString(EMountInspectorBundleState State)
 	case EMountInspectorBundleState::Unknown:
 	default:
 		return TEXT("Unknown");
+	}
+}
+
+const TCHAR* LexToString(EMountInspectorBundleWarnings Warning)
+{
+	switch (Warning)
+	{
+	case EMountInspectorBundleWarnings::SplitPair:
+		return TEXT("SplitPair");
+	case EMountInspectorBundleWarnings::Partial:
+		return TEXT("Partial");
+	case EMountInspectorBundleWarnings::SubsetExcluded:
+		return TEXT("SubsetExcluded");
+	default:
+		return TEXT("Unknown");
+	}
+}
+
+void AppendBundleWarnings(EMountInspectorBundleWarnings Warnings, FStringBuilderBase& OutText)
+{
+	bool bFirst = true;
+	for (const EMountInspectorBundleWarnings Warning : MakeFlagsRange(Warnings))
+	{
+		if (!bFirst)
+		{
+			OutText << TEXT(", ");
+		}
+
+		OutText << LexToString(Warning);
+		bFirst = false;
 	}
 }
 

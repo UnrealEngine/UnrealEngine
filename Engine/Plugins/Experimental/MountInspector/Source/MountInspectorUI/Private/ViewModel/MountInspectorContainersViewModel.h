@@ -28,6 +28,7 @@ struct FMountInspectorContainersSummary
 	int32 NumShown = 0;
 	int32 NumMounted = 0;
 	int32 NumProblems = 0;
+	int32 NumBundleWarnings = 0;
 };
 
 /** The Containers tab: a flat list of every container. The selection is kept across rebuilds by container name and directory. */
@@ -38,6 +39,12 @@ public:
 
 	/** Returns true if the action did something. */
 	bool HandleAction(EMountInspectorAction Action);
+
+	/** Clears the name filter and sets the state filter. */
+	void ShowStateFilter(EMountInspectorStateFilter Filter);
+
+	/** Selects the container and scrolls to it. Clears the filters if they hide it. */
+	void ShowContainer(const FString& Name, const FString& Directory);
 
 	TConstArrayView<FMountInspectorContainerRow> GetRows() const;
 	const FMountInspectorContainersSummary& GetSummary() const;

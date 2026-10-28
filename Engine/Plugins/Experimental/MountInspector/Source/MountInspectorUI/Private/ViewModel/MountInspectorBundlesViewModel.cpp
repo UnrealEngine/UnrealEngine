@@ -4,8 +4,6 @@
 
 #if UE_WITH_IODISPATCHER_DEBUG_INFO
 
-#include "Templates/Tuple.h"
-
 bool FMountInspectorBundlesViewModel::HandleAction(EMountInspectorAction Action)
 {
 	switch (Action)
@@ -26,30 +24,27 @@ bool FMountInspectorBundlesViewModel::HandleAction(EMountInspectorAction Action)
 
 bool FMountInspectorBundlesViewModel::ToggleExpanded(int32 RowIndex)
 {
-	if (!Rows.IsValidIndex(RowIndex) || Rows[RowIndex].Kind != EMountInspectorBundleRowKind::Bundle || Rows[RowIndex].bExpansionForced)
+	if (!Rows.IsValidIndex(RowIndex) || Rows[RowIndex].Kind == EMountInspectorBundleRowKind::Container || Rows[RowIndex].bExpansionForced)
 	{
 		return false;
 	}
 
-	const FName BundleName = GetSnapshot().Bundles[Rows[RowIndex].BundleIndex].Name;
-	bool bSelectionMovedToBundle = false;
-	if (ExpandedBundles.Remove(BundleName) > 0)
+	const FMountInspectorBundleRow& Row = Rows[RowIndex];
+	const bool bCollapsing = Row.bExpanded;
+
+	// A container under the collapsed row would lose the selection, so the row takes it instead.
+	bool bSelectionMovedToHeader = false;
+	if (bCollapsing && IsSelectionUnder(Row.Kind, Row.BundleIndex) && !SelectedName.IsEmpty())
 	{
-		// A container under the collapsed bundle would lose the selection, so the bundle takes it instead.
-		if (SelectedBundle == BundleName && !SelectedName.IsEmpty())
-		{
-			SelectedName.Reset();
-			SelectedDirectory.Reset();
-			bSelectionMovedToBundle = true;
-		}
-	}
-	else
-	{
-		ExpandedBundles.Add(BundleName);
+		SelectedName.Reset();
+		SelectedDirectory.Reset();
+		bSelectionMovedToHeader = true;
 	}
 
+	SetUserExpanded(Row.Kind, Row.BundleIndex, !bCollapsing);
+
 	Rebuild(bFullPaths);
-	if (bSelectionMovedToBundle)
+	if (bSelectionMovedToHeader)
 	{
 		RequestScrollSelectionIntoView();
 	}
@@ -71,6 +66,7 @@ void FMountInspectorBundlesViewModel::SetAllExpanded(bool bExpanded)
 		SelectedName.Reset();
 		SelectedDirectory.Reset();
 	}
+	bUnbundledGroupExpanded = bExpanded;
 
 	Rebuild(bFullPaths);
 	RequestScrollSelectionIntoView();
@@ -108,6 +104,11 @@ const FString& FMountInspectorBundlesViewModel::GetBundleSummary(int32 BundleInd
 	return BundleSummaries.IsValidIndex(BundleIndex) ? BundleSummaries[BundleIndex] : NoSummary;
 }
 
+const FString& FMountInspectorBundlesViewModel::GetUnbundledGroupSummary() const
+{
+	return UnbundledGroupSummary;
+}
+
 const FMountInspectorBundle* FMountInspectorBundlesViewModel::GetSelectedBundle() const
 {
 	if (!Rows.IsValidIndex(SelectedRow) || Rows[SelectedRow].Kind != EMountInspectorBundleRowKind::Bundle)
@@ -130,6 +131,11 @@ const FMountInspectorContainer* FMountInspectorBundlesViewModel::GetSelectedCont
 	const TArray<FMountInspectorContainer>& Containers = GetSnapshot().Containers;
 	const int32 ContainerIndex = Rows[SelectedRow].ContainerIndex;
 	return Containers.IsValidIndex(ContainerIndex) ? &Containers[ContainerIndex] : nullptr;
+}
+
+bool FMountInspectorBundlesViewModel::IsUnbundledGroupSelected() const
+{
+	return Rows.IsValidIndex(SelectedRow) && Rows[SelectedRow].Kind == EMountInspectorBundleRowKind::UnbundledGroup;
 }
 
 void FMountInspectorBundlesViewModel::RebuildRows()
@@ -167,7 +173,7 @@ void FMountInspectorBundlesViewModel::RebuildRows()
 			if (BundleContainers.IsEmpty() || BundleContainers.Last().Key != FileRef.ContainerIndex)
 			{
 				const FMountInspectorContainer& Container = Snapshot.Containers[FileRef.ContainerIndex];
-				const bool bContainerPasses = UE::MountInspector::Private::PassesStateFilter(Container, StateFilter)
+				const bool bContainerPasses = UE::MountInspector::Private::PassesStateFilter(Snapshot, Container, StateFilter)
 					&& (bBundleNameMatches || Container.Name.Contains(FilterText));
 				if (!bContainerPasses)
 				{
@@ -188,43 +194,11 @@ void FMountInspectorBundlesViewModel::RebuildRows()
 			continue;
 		}
 
-		if (SelectedBundle == Bundle.Name && SelectedName.IsEmpty())
-		{
-			SelectedRow = Rows.Num();
-		}
-
-		// A bundle shown only because of its containers' names is held open, or nothing would show why it matched.
-		const bool bExpanded = !bBundleNameMatches || ExpandedBundles.Contains(Bundle.Name);
-		FMountInspectorBundleRow& BundleRow = Rows.AddDefaulted_GetRef();
-		BundleRow.Kind = EMountInspectorBundleRowKind::Bundle;
-		BundleRow.BundleIndex = BundleIndex;
-		BundleRow.bExpanded = bExpanded;
-		BundleRow.bExpansionForced = !bBundleNameMatches;
+		AddHeaderRows(EMountInspectorBundleRowKind::Bundle, BundleIndex, bBundleNameMatches, ExpandedBundles.Contains(Bundle.Name), BundleContainers);
 		++Summary.NumShown;
-
-		if (!bExpanded)
-		{
-			continue;
-		}
-
-		for (const TPair<int32, uint8>& BundleContainer : BundleContainers)
-		{
-			const FMountInspectorContainer& Container = Snapshot.Containers[BundleContainer.Key];
-			if (SelectedBundle == Bundle.Name
-				&& Container.Name.Equals(SelectedName, ESearchCase::IgnoreCase)
-				&& Container.Directory.Equals(SelectedDirectory, ESearchCase::IgnoreCase))
-			{
-				SelectedRow = Rows.Num();
-			}
-
-			FMountInspectorBundleRow& ContainerRow = Rows.AddDefaulted_GetRef();
-			ContainerRow.Kind = EMountInspectorBundleRowKind::Container;
-			ContainerRow.BundleIndex = BundleIndex;
-			ContainerRow.ContainerIndex = BundleContainer.Key;
-			ContainerRow.FileTypeMask = BundleContainer.Value;
-			ContainerRow.Directory = UE::MountInspector::Private::MakeDisplayDirectory(Container.Directory, bFullPaths);
-		}
 	}
+
+	AddUnbundledGroupRows();
 }
 
 int32 FMountInspectorBundlesViewModel::GetNumRows() const
@@ -235,6 +209,7 @@ int32 FMountInspectorBundlesViewModel::GetNumRows() const
 void FMountInspectorBundlesViewModel::UpdateSelectionKey()
 {
 	SelectedBundle = FName();
+	bSelectionInUnbundledGroup = false;
 	SelectedName.Reset();
 	SelectedDirectory.Reset();
 
@@ -245,7 +220,14 @@ void FMountInspectorBundlesViewModel::UpdateSelectionKey()
 
 	const FMountInspectorBundleRow& Row = Rows[SelectedRow];
 	const FMountInspectorSnapshot& Snapshot = GetSnapshot();
-	SelectedBundle = Snapshot.Bundles[Row.BundleIndex].Name;
+	if (Row.BundleIndex == INDEX_NONE)
+	{
+		bSelectionInUnbundledGroup = true;
+	}
+	else
+	{
+		SelectedBundle = Snapshot.Bundles[Row.BundleIndex].Name;
+	}
 
 	if (Row.Kind == EMountInspectorBundleRowKind::Container)
 	{
@@ -292,6 +274,126 @@ void FMountInspectorBundlesViewModel::RebuildBundleSummaries()
 	}
 }
 
+void FMountInspectorBundlesViewModel::AddUnbundledGroupRows()
+{
+	const FMountInspectorSnapshot& Snapshot = GetSnapshot();
+
+	UnbundledGroupSummary.Reset();
+
+	// Until ownership is known, every file would be listed as unbundled.
+	if (Snapshot.BundleOwnership != EMountInspectorBundleOwnership::Known)
+	{
+		return;
+	}
+
+	// The containers with files no bundle owns, with one bit per unowned file type.
+	TArray<TPair<int32, uint8>> GroupContainers;
+
+	for (int32 ContainerIndex = 0; ContainerIndex < Snapshot.Containers.Num(); ++ContainerIndex)
+	{
+		const FMountInspectorContainer& Container = Snapshot.Containers[ContainerIndex];
+		const uint8 FileTypeMask = UE::MountInspector::Private::GetUnbundledFileTypeMask(Container);
+		if (FileTypeMask == 0)
+		{
+			continue;
+		}
+
+		++Summary.NumUnbundledContainers;
+		for (uint8 FileTypeIndex = 0; FileTypeIndex < static_cast<uint8>(EMountInspectorFileType::Num); ++FileTypeIndex)
+		{
+			if ((FileTypeMask & (1 << FileTypeIndex)) != 0 && Container.Files[FileTypeIndex]->State == EMountInspectorEntryState::Mounted)
+			{
+				++Summary.NumUnbundledMounted;
+				break;
+			}
+		}
+
+		if (UE::MountInspector::Private::PassesStateFilter(Snapshot, Container, StateFilter) && (FilterText.IsEmpty() || Container.Name.Contains(FilterText)))
+		{
+			GroupContainers.Emplace(ContainerIndex, FileTypeMask);
+		}
+	}
+
+	UnbundledGroupSummary = FString::Printf(TEXT("%d %s - %d mounted"),
+		Summary.NumUnbundledContainers, Summary.NumUnbundledContainers == 1 ? TEXT("container") : TEXT("containers"), Summary.NumUnbundledMounted);
+
+	if (!GroupContainers.IsEmpty())
+	{
+		AddHeaderRows(EMountInspectorBundleRowKind::UnbundledGroup, INDEX_NONE, FilterText.IsEmpty(), bUnbundledGroupExpanded, GroupContainers);
+	}
+}
+
+void FMountInspectorBundlesViewModel::AddHeaderRows(EMountInspectorBundleRowKind Kind, int32 BundleIndex, bool bNameMatches, bool bUserExpanded, TConstArrayView<TPair<int32, uint8>> Containers)
+{
+	const FMountInspectorSnapshot& Snapshot = GetSnapshot();
+	const bool bSelectionUnder = IsSelectionUnder(Kind, BundleIndex);
+
+	if (bSelectionUnder && SelectedName.IsEmpty())
+	{
+		SelectedRow = Rows.Num();
+	}
+
+	// A row shown only because of its containers' names is held open, or nothing would show why it matched.
+	const bool bExpanded = !bNameMatches || bUserExpanded;
+	FMountInspectorBundleRow& HeaderRow = Rows.AddDefaulted_GetRef();
+	HeaderRow.Kind = Kind;
+	HeaderRow.BundleIndex = BundleIndex;
+	HeaderRow.bExpanded = bExpanded;
+	HeaderRow.bExpansionForced = !bNameMatches;
+
+	if (!bExpanded)
+	{
+		return;
+	}
+
+	for (const TPair<int32, uint8>& HeaderContainer : Containers)
+	{
+		const FMountInspectorContainer& Container = Snapshot.Containers[HeaderContainer.Key];
+		if (bSelectionUnder
+			&& Container.Name.Equals(SelectedName, ESearchCase::IgnoreCase)
+			&& Container.Directory.Equals(SelectedDirectory, ESearchCase::IgnoreCase))
+		{
+			SelectedRow = Rows.Num();
+		}
+
+		FMountInspectorBundleRow& ContainerRow = Rows.AddDefaulted_GetRef();
+		ContainerRow.Kind = EMountInspectorBundleRowKind::Container;
+		ContainerRow.BundleIndex = BundleIndex;
+		ContainerRow.ContainerIndex = HeaderContainer.Key;
+		ContainerRow.FileTypeMask = HeaderContainer.Value;
+		ContainerRow.Directory = UE::MountInspector::Private::MakeDisplayDirectory(Container.Directory, bFullPaths);
+	}
+}
+
+bool FMountInspectorBundlesViewModel::IsSelectionUnder(EMountInspectorBundleRowKind Kind, int32 BundleIndex) const
+{
+	if (Kind == EMountInspectorBundleRowKind::UnbundledGroup)
+	{
+		return bSelectionInUnbundledGroup;
+	}
+
+	return !bSelectionInUnbundledGroup && GetSnapshot().Bundles.IsValidIndex(BundleIndex) && SelectedBundle == GetSnapshot().Bundles[BundleIndex].Name;
+}
+
+void FMountInspectorBundlesViewModel::SetUserExpanded(EMountInspectorBundleRowKind Kind, int32 BundleIndex, bool bExpanded)
+{
+	if (Kind == EMountInspectorBundleRowKind::UnbundledGroup)
+	{
+		bUnbundledGroupExpanded = bExpanded;
+		return;
+	}
+
+	const FName BundleName = GetSnapshot().Bundles[BundleIndex].Name;
+	if (bExpanded)
+	{
+		ExpandedBundles.Add(BundleName);
+	}
+	else
+	{
+		ExpandedBundles.Remove(BundleName);
+	}
+}
+
 bool FMountInspectorBundlesViewModel::SetSelectedExpanded(bool bExpanded)
 {
 	if (!Rows.IsValidIndex(SelectedRow))
@@ -300,7 +402,7 @@ bool FMountInspectorBundlesViewModel::SetSelectedExpanded(bool bExpanded)
 	}
 
 	const FMountInspectorBundleRow& Row = Rows[SelectedRow];
-	if (Row.Kind == EMountInspectorBundleRowKind::Bundle)
+	if (Row.Kind != EMountInspectorBundleRowKind::Container)
 	{
 		if (Row.bExpanded == bExpanded)
 		{
@@ -310,24 +412,23 @@ bool FMountInspectorBundlesViewModel::SetSelectedExpanded(bool bExpanded)
 		return ToggleExpanded(SelectedRow);
 	}
 
-	// Collapsing from a container goes to its bundle, as in a tree view. A bundle held open by the filter stays open, so its
-	// stored expansion is left alone and the bundle keeps it once the filter is cleared.
+	// Collapsing from a container goes to the row above it, as in a tree view. A row held open by the filter stays open, so its
+	// stored expansion is left alone and the row keeps it once the filter is cleared.
 	if (!bExpanded)
 	{
-		bool bBundleHeldOpen = false;
 		for (int32 RowIndex = SelectedRow - 1; RowIndex >= 0; --RowIndex)
 		{
-			if (Rows[RowIndex].Kind == EMountInspectorBundleRowKind::Bundle)
+			const FMountInspectorBundleRow& HeaderRow = Rows[RowIndex];
+			if (HeaderRow.Kind != EMountInspectorBundleRowKind::Container)
 			{
-				bBundleHeldOpen = Rows[RowIndex].bExpansionForced;
+				if (!HeaderRow.bExpansionForced)
+				{
+					SetUserExpanded(HeaderRow.Kind, HeaderRow.BundleIndex, false);
+				}
 				break;
 			}
 		}
 
-		if (!bBundleHeldOpen)
-		{
-			ExpandedBundles.Remove(GetSnapshot().Bundles[Row.BundleIndex].Name);
-		}
 		SelectedName.Reset();
 		SelectedDirectory.Reset();
 		Rebuild(bFullPaths);

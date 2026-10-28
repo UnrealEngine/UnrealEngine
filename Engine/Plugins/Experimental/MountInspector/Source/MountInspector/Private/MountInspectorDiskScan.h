@@ -14,7 +14,7 @@ class FMountInspectorDiskScan
 {
 public:
 	/**
-	 * Recursively lists the .pak, .utoc and .uondemandtoc files under Folders. Appends full, normalized paths to OutFiles.
+	 * Recursively lists the .pak, .utoc, .uondemandtoc, .ucas and .sig files under Folders. Appends full, normalized paths to OutFiles.
 	 * Iterates the platform file directly below FPakPlatformFile, the layer its startup pak search uses, so sandbox or network
 	 * layers are respected. Falls back to the physical platform file when there is no pak layer. FPakPlatformFile itself is not
 	 * used because it also lists the files inside mounted paks.

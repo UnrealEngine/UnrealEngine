@@ -34,6 +34,14 @@ public:
 		TOptional<TArray<FRegexPattern>> SubsetPatterns;
 	};
 
+	/** The result of matching one file against the rules. */
+	struct FFileOwnership
+	{
+		FName OwningBundle;
+		/** The bundle whose FileRegex matched while its selected subset didn't. NAME_None otherwise. */
+		FName SubsetExcludedBundle;
+	};
+
 	/** Waits for the ownership task, so it can't still be running after the module that holds its code unloads. */
 	~FMountInspectorBundleGatherer();
 
@@ -41,10 +49,11 @@ public:
 	void Gather();
 
 	/**
-	 * Sets FMountInspectorFileEntry::OwningBundle on every file in Snapshot and fills Snapshot.Bundles from the last Gather.
-	 * Must be called after the containers are sorted, because the bundles refer to them by index.
+	 * Sets the owning bundle of every file and companion file in Snapshot, fills Snapshot.Bundles from the last Gather, and sets
+	 * each container's BundleWarnings. Must be called after the containers are sorted, because the bundles refer to them by index.
 	 * Files not seen before are matched on a background task, which takes a second or two the first time. Until it
-	 * finishes, those files have no owner and Snapshot.bBundleOwnershipPending is set.
+	 * finishes, those files have no owner, no container has warnings, and Snapshot.BundleOwnership is Matching. It is Known once
+	 * every file is matched.
 	 */
 	void ApplyToSnapshot(FMountInspectorSnapshot& Snapshot);
 
@@ -61,7 +70,7 @@ private:
 	 */
 	void LoadRules();
 
-	/** Adds the results of a finished ownership task to OwningBundleByPath. */
+	/** Adds the results of a finished ownership task to OwnershipByPath. */
 	void CollectOwnership();
 
 	TArray<FMountInspectorBundle> Bundles;
@@ -70,8 +79,8 @@ private:
 	/** Sorted by Order, as in the config, because the first match owns the file. Shared with the ownership task, and never changed once loaded. */
 	TSharedPtr<const TArray<FBundleRule>> Rules;
 	/** Keyed by full, normalized path. Cached because the patterns are slow to evaluate. */
-	TMap<FString, FName> OwningBundleByPath;
-	UE::Tasks::TTask<TArray<TPair<FString, FName>>> OwnershipTask;
+	TMap<FString, FFileOwnership> OwnershipByPath;
+	UE::Tasks::TTask<TArray<TPair<FString, FFileOwnership>>> OwnershipTask;
 };
 
 #endif // UE_WITH_IODISPATCHER_DEBUG_INFO

@@ -32,8 +32,9 @@ bool MatchesAnyPattern(TConstArrayView<FRegexPattern> Patterns, const FString& P
  * iteration returns and the launcher source a manifest relative path. Unanchored patterns give the same result either way,
  * but an anchored pattern with a leading lookahead, such as ^(?!.*ondemand-).*chunk0, sees a different prefix.
  */
-FName FindOwningBundle(TConstArrayView<FMountInspectorBundleGatherer::FBundleRule> Rules, const FString& FullPath)
+FMountInspectorBundleGatherer::FFileOwnership FindOwnership(TConstArrayView<FMountInspectorBundleGatherer::FBundleRule> Rules, const FString& FullPath)
 {
+	FMountInspectorBundleGatherer::FFileOwnership Ownership;
 	for (const FMountInspectorBundleGatherer::FBundleRule& Rule : Rules)
 	{
 		if (!MatchesAnyPattern(Rule.FilePatterns, FullPath))
@@ -43,12 +44,74 @@ FName FindOwningBundle(TConstArrayView<FMountInspectorBundleGatherer::FBundleRul
 
 		if (!Rule.SubsetPatterns.IsSet() || MatchesAnyPattern(*Rule.SubsetPatterns, FullPath))
 		{
-			return Rule.BundleName;
+			Ownership.OwningBundle = Rule.BundleName;
+		}
+		else
+		{
+			Ownership.SubsetExcludedBundle = Rule.BundleName;
 		}
 		break;
 	}
 
-	return FName();
+	return Ownership;
+}
+
+/** Every file needs its owner set first. */
+EMountInspectorBundleWarnings GetBundleWarnings(const FMountInspectorContainer& Container)
+{
+	EMountInspectorBundleWarnings Warnings = EMountInspectorBundleWarnings::None;
+	bool bAnyOwned = false;
+	bool bAnyUnowned = false;
+	// The owner shared by the files a mount needs: the .pak, .utoc and their companions. NAME_None counts as an owner, so a
+	// bundled .pak with an unbundled .utoc is split.
+	TOptional<FName> MountFilesOwner;
+
+	auto AddFile = [&Warnings, &bAnyOwned, &bAnyUnowned, &MountFilesOwner](FName OwningBundle, FName SubsetExcludedBundle, bool bNeededForMount)
+		{
+			bAnyOwned |= !OwningBundle.IsNone();
+			bAnyUnowned |= OwningBundle.IsNone();
+
+			if (!SubsetExcludedBundle.IsNone())
+			{
+				Warnings |= EMountInspectorBundleWarnings::SubsetExcluded;
+			}
+
+			if (!bNeededForMount)
+			{
+				return;
+			}
+
+			if (!MountFilesOwner.IsSet())
+			{
+				MountFilesOwner = OwningBundle;
+			}
+			else if (*MountFilesOwner != OwningBundle)
+			{
+				Warnings |= EMountInspectorBundleWarnings::SplitPair;
+			}
+		};
+
+	for (uint8 FileTypeIndex = 0; FileTypeIndex < static_cast<uint8>(EMountInspectorFileType::Num); ++FileTypeIndex)
+	{
+		const TOptional<FMountInspectorFileEntry>& File = Container.Files[FileTypeIndex];
+		if (File.IsSet())
+		{
+			const EMountInspectorFileType FileType = static_cast<EMountInspectorFileType>(FileTypeIndex);
+			AddFile(File->OwningBundle, File->SubsetExcludedBundle, FileType == EMountInspectorFileType::Pak || FileType == EMountInspectorFileType::Utoc);
+		}
+	}
+
+	for (const FMountInspectorCompanionFile& CompanionFile : Container.CompanionFiles)
+	{
+		AddFile(CompanionFile.OwningBundle, CompanionFile.SubsetExcludedBundle, /*bNeededForMount*/ !CompanionFile.bEditorOptional);
+	}
+
+	if (bAnyOwned && bAnyUnowned)
+	{
+		Warnings |= EMountInspectorBundleWarnings::Partial;
+	}
+
+	return Warnings;
 }
 
 } // namespace UE::MountInspector::Private
@@ -154,17 +217,22 @@ void FMountInspectorBundleGatherer::Gather()
 
 void FMountInspectorBundleGatherer::ApplyToSnapshot(FMountInspectorSnapshot& Snapshot)
 {
-	Snapshot.bBundleManagerAvailable = bBundleManagerAvailable;
 	Snapshot.Bundles = Bundles;
-	Snapshot.bBundleOwnershipPending = false;
 
-	// Collected before the early return, or a task that finishes after the manager went away stays ready forever and
+	// Collected before the early returns, or a task that finishes after the manager went away stays ready forever and
 	// UpdateBackgroundWork would rebuild on every call.
 	CollectOwnership();
 
 	// Rules stay loaded if the manager later goes away, but without a manager the snapshot has no bundle information.
-	if (!bBundleManagerAvailable || !Rules.IsValid())
+	if (!bBundleManagerAvailable)
 	{
+		Snapshot.BundleOwnership = EMountInspectorBundleOwnership::NoBundleManager;
+		return;
+	}
+
+	if (!Rules.IsValid())
+	{
+		Snapshot.BundleOwnership = EMountInspectorBundleOwnership::WaitingForRules;
 		return;
 	}
 
@@ -178,35 +246,56 @@ void FMountInspectorBundleGatherer::ApplyToSnapshot(FMountInspectorSnapshot& Sna
 	TArray<FString> UnmatchedPaths;
 	for (int32 ContainerIndex = 0; ContainerIndex < Snapshot.Containers.Num(); ++ContainerIndex)
 	{
+		FMountInspectorContainer& Container = Snapshot.Containers[ContainerIndex];
 		for (uint8 FileTypeIndex = 0; FileTypeIndex < static_cast<uint8>(EMountInspectorFileType::Num); ++FileTypeIndex)
 		{
-			TOptional<FMountInspectorFileEntry>& File = Snapshot.Containers[ContainerIndex].Files[FileTypeIndex];
+			TOptional<FMountInspectorFileEntry>& File = Container.Files[FileTypeIndex];
 			if (!File.IsSet())
 			{
 				continue;
 			}
 
-			const FName* OwningBundle = OwningBundleByPath.Find(File->Path);
-			if (OwningBundle == nullptr)
+			const FFileOwnership* Ownership = OwnershipByPath.Find(File->Path);
+			if (Ownership == nullptr)
 			{
 				UnmatchedPaths.Add(File->Path);
 				continue;
 			}
 
-			File->OwningBundle = *OwningBundle;
+			File->OwningBundle = Ownership->OwningBundle;
+			File->SubsetExcludedBundle = Ownership->SubsetExcludedBundle;
 			if (const int32* BundleIndex = BundleIndexByName.Find(File->OwningBundle))
 			{
 				Snapshot.Bundles[*BundleIndex].Files.Add({ ContainerIndex, static_cast<EMountInspectorFileType>(FileTypeIndex) });
 			}
 		}
+
+		for (FMountInspectorCompanionFile& CompanionFile : Container.CompanionFiles)
+		{
+			const FFileOwnership* Ownership = OwnershipByPath.Find(CompanionFile.Path);
+			if (Ownership == nullptr)
+			{
+				UnmatchedPaths.Add(CompanionFile.Path);
+				continue;
+			}
+
+			CompanionFile.OwningBundle = Ownership->OwningBundle;
+			CompanionFile.SubsetExcludedBundle = Ownership->SubsetExcludedBundle;
+		}
 	}
 
 	if (UnmatchedPaths.IsEmpty())
 	{
+		// Only now, because a file still waiting for its owner would look unbundled.
+		for (FMountInspectorContainer& Container : Snapshot.Containers)
+		{
+			Container.BundleWarnings = UE::MountInspector::Private::GetBundleWarnings(Container);
+		}
+		Snapshot.BundleOwnership = EMountInspectorBundleOwnership::Known;
 		return;
 	}
 
-	Snapshot.bBundleOwnershipPending = true;
+	Snapshot.BundleOwnership = EMountInspectorBundleOwnership::Matching;
 
 	// Paths that turn up while a task is running are picked up by the next snapshot after it finishes.
 	if (!OwnershipTask.IsValid())
@@ -214,13 +303,13 @@ void FMountInspectorBundleGatherer::ApplyToSnapshot(FMountInspectorSnapshot& Sna
 		OwnershipTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
 			[TaskRules = Rules, Paths = MoveTemp(UnmatchedPaths)]()
 			{
-				TArray<TPair<FString, FName>> OwningBundles;
-				OwningBundles.Reserve(Paths.Num());
+				TArray<TPair<FString, FFileOwnership>> Ownerships;
+				Ownerships.Reserve(Paths.Num());
 				for (const FString& Path : Paths)
 				{
-					OwningBundles.Emplace(Path, UE::MountInspector::Private::FindOwningBundle(*TaskRules, Path));
+					Ownerships.Emplace(Path, UE::MountInspector::Private::FindOwnership(*TaskRules, Path));
 				}
-				return OwningBundles;
+				return Ownerships;
 			},
 			LowLevelTasks::ETaskPriority::BackgroundNormal);
 	}
@@ -246,11 +335,11 @@ void FMountInspectorBundleGatherer::CollectOwnership()
 		return;
 	}
 
-	for (TPair<FString, FName>& OwningBundle : OwnershipTask.GetResult())
+	for (TPair<FString, FFileOwnership>& Ownership : OwnershipTask.GetResult())
 	{
-		OwningBundleByPath.Add(MoveTemp(OwningBundle.Key), OwningBundle.Value);
+		OwnershipByPath.Add(MoveTemp(Ownership.Key), Ownership.Value);
 	}
-	OwnershipTask = UE::Tasks::TTask<TArray<TPair<FString, FName>>>();
+	OwnershipTask = UE::Tasks::TTask<TArray<TPair<FString, FFileOwnership>>>();
 }
 
 void FMountInspectorBundleGatherer::LoadRules()

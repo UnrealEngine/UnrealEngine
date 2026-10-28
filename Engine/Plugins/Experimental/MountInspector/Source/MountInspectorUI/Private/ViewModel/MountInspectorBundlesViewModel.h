@@ -11,13 +11,16 @@
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "MountInspectorTypes.h"
+#include "Templates/Tuple.h"
 #include "UObject/NameTypes.h"
 #include "ViewModel/MountInspectorListViewModel.h"
 
 enum class EMountInspectorBundleRowKind : uint8
 {
 	Bundle = 0,
-	/** A container listed under the bundle above it. */
+	/** The containers with files that no bundle owns. Always after the bundles. */
+	UnbundledGroup,
+	/** A container listed under the Bundle or UnbundledGroup row above it. */
 	Container,
 };
 
@@ -25,17 +28,17 @@ enum class EMountInspectorBundleRowKind : uint8
 struct FMountInspectorBundleRow
 {
 	EMountInspectorBundleRowKind Kind = EMountInspectorBundleRowKind::Bundle;
-	/** Index into FMountInspectorSnapshot::Bundles. For a Container row, the bundle it is listed under. */
+	/** Index into FMountInspectorSnapshot::Bundles. For a Container row, the bundle it is listed under. INDEX_NONE for the UnbundledGroup row and the containers under it. */
 	int32 BundleIndex = INDEX_NONE;
 	/** Container rows only. Index into FMountInspectorSnapshot::Containers. */
 	int32 ContainerIndex = INDEX_NONE;
-	/** Container rows only. One bit per EMountInspectorFileType that the bundle owns. */
+	/** Container rows only. One bit per EMountInspectorFileType that the bundle owns, or under the UnbundledGroup row, that no bundle owns. */
 	uint8 FileTypeMask = 0;
 	/** Container rows only. Follows the FullPaths option. */
 	FString Directory;
-	/** Bundle rows only. */
+	/** Bundle and UnbundledGroup rows only. */
 	bool bExpanded = false;
-	/** Bundle rows shown only because a container name matches the filter. They stay expanded and can't be collapsed. */
+	/** Bundle and UnbundledGroup rows shown only because a container name matches the filter. They stay expanded and can't be collapsed. */
 	bool bExpansionForced = false;
 
 	bool IsFileFromBundle(EMountInspectorFileType FileType) const
@@ -44,18 +47,25 @@ struct FMountInspectorBundleRow
 	}
 };
 
-/** Counts for the header line. NumShown counts the bundle rows that pass the filters. The other counts cover the whole snapshot. */
+/**
+ * Counts for the header line. NumShown counts the bundle rows that pass the filters. The other counts cover the whole snapshot.
+ * The unbundled counts stay 0 while files are still being matched to bundles.
+ */
 struct FMountInspectorBundlesSummary
 {
 	int32 NumBundles = 0;
 	int32 NumShown = 0;
 	int32 NumMounted = 0;
+	/** Containers with at least one file that no bundle owns. */
+	int32 NumUnbundledContainers = 0;
+	/** Of those, the ones where a file that no bundle owns is mounted. Content mounted outside the bundle manager is usually what the group is there to show. */
+	int32 NumUnbundledMounted = 0;
 };
 
 /**
- * The Install Bundles tab: each bundle, expandable to the containers it owns files in. The name filter matches a bundle name, or
- * a container name, which holds the bundle open. The state filter applies to the containers. The selection is kept across
- * rebuilds by bundle name, and container name and directory.
+ * The Install Bundles tab: each bundle, expandable to the containers it owns files in, then a group of the containers with files
+ * that no bundle owns. The name filter matches a bundle name, or a container name, which holds the bundle open. The state filter
+ * applies to the containers. The selection is kept across rebuilds by bundle name or group, and container name and directory.
  */
 class FMountInspectorBundlesViewModel final : public FMountInspectorListViewModel
 {
@@ -65,7 +75,10 @@ public:
 	/** Handles the list actions, plus Expand, Collapse and Activate. Returns true if the action did something. */
 	bool HandleAction(EMountInspectorAction Action);
 
-	/** RowIndex is an index into GetRows(). Returns false and does nothing unless it is a Bundle row that isn't held open by the filter. */
+	/**
+	 * RowIndex is an index into GetRows(). Returns false and does nothing unless it is a Bundle or UnbundledGroup row that isn't
+	 * held open by the filter.
+	 */
 	bool ToggleExpanded(int32 RowIndex);
 
 	void SetAllExpanded(bool bExpanded);
@@ -83,11 +96,17 @@ public:
 	/** A short description of what the bundle owns, such as "2 containers - pak utoc". BundleIndex is into FMountInspectorSnapshot::Bundles. */
 	const FString& GetBundleSummary(int32 BundleIndex) const;
 
-	/** The bundle of the selected Bundle row. Null for a Container row. */
+	/** A short description of the UnbundledGroup row, such as "12 containers - 9 mounted". */
+	const FString& GetUnbundledGroupSummary() const;
+
+	/** The bundle of the selected Bundle row. Null for any other row. */
 	const FMountInspectorBundle* GetSelectedBundle() const;
 
-	/** The container of the selected Container row. Null for a Bundle row. */
+	/** The container of the selected Container row. Null for any other row. */
 	const FMountInspectorContainer* GetSelectedContainer() const;
+
+	/** True if the selected row is the UnbundledGroup row itself, not a container under it. */
+	bool IsUnbundledGroupSelected() const;
 
 private:
 	virtual void RebuildRows() override;
@@ -95,17 +114,32 @@ private:
 	virtual void UpdateSelectionKey() override;
 
 	void RebuildBundleSummaries();
+	void AddUnbundledGroupRows();
+
+	/**
+	 * Adds a Bundle or UnbundledGroup row, then its containers if it is expanded. Containers holds a container index and a
+	 * FileTypeMask per container. bNameMatches is false when the row is only shown because a container name matches the filter.
+	 */
+	void AddHeaderRows(EMountInspectorBundleRowKind Kind, int32 BundleIndex, bool bNameMatches, bool bUserExpanded, TConstArrayView<TPair<int32, uint8>> Containers);
+
+	/** True if the selection key is this Bundle or UnbundledGroup row, or a container under it. */
+	bool IsSelectionUnder(EMountInspectorBundleRowKind Kind, int32 BundleIndex) const;
+	void SetUserExpanded(EMountInspectorBundleRowKind Kind, int32 BundleIndex, bool bExpanded);
 	bool SetSelectedExpanded(bool bExpanded);
 
 	TArray<FMountInspectorBundleRow> Rows;
 	/** Parallel to FMountInspectorSnapshot::Bundles. */
 	TArray<FString> BundleSummaries;
+	FString UnbundledGroupSummary;
 	FMountInspectorBundlesSummary Summary;
 	TSet<FName> ExpandedBundles;
+	bool bUnbundledGroupExpanded = false;
 	bool bShowEmptyBundles = false;
 
+	/** The selection key. Nothing is selected when SelectedBundle is NAME_None and bSelectionInUnbundledGroup is false. */
 	FName SelectedBundle;
-	/** Empty when the selected row is a Bundle row. */
+	bool bSelectionInUnbundledGroup = false;
+	/** Empty when the selected row is a Bundle or UnbundledGroup row. */
 	FString SelectedName;
 	FString SelectedDirectory;
 };

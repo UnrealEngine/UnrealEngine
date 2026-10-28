@@ -6,6 +6,7 @@
 
 #include "Containers/Map.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/Char.h"
 #include "Misc/PathViews.h"
 #include "Misc/Paths.h"
 
@@ -36,6 +37,37 @@ TOptional<EMountInspectorFileType> GetFileType(FStringView Path)
 	}
 
 	return {};
+}
+
+bool IsCompanionFile(FStringView Path)
+{
+	const FStringView Extension = FPathViews::GetExtension(Path);
+	return Extension.Equals(TEXT("ucas"), ESearchCase::IgnoreCase) || Extension.Equals(TEXT("sig"), ESearchCase::IgnoreCase);
+}
+
+/**
+ * The IoStore writer names every .ucas partition after the first <Name>_s<Index>.ucas, while the .utoc stays <Name>.utoc.
+ * Removes the _s<Index> from InOutContainerPath when Path is such a partition.
+ */
+void RemovePartitionSuffix(FStringView Path, FStringView& InOutContainerPath)
+{
+	if (!FPathViews::GetExtension(Path).Equals(TEXT("ucas"), ESearchCase::IgnoreCase))
+	{
+		return;
+	}
+
+	int32 NumDigits = 0;
+	while (NumDigits < InOutContainerPath.Len() && FChar::IsDigit(InOutContainerPath[InOutContainerPath.Len() - 1 - NumDigits]))
+	{
+		++NumDigits;
+	}
+
+	constexpr FStringView PartitionPrefix = TEXTVIEW("_s");
+	const FStringView WithoutDigits = InOutContainerPath.LeftChop(NumDigits);
+	if (NumDigits > 0 && WithoutDigits.EndsWith(PartitionPrefix, ESearchCase::IgnoreCase))
+	{
+		InOutContainerPath = WithoutDigits.LeftChop(PartitionPrefix.Len());
+	}
 }
 
 EMountInspectorEntryState GetEntryState(const UE::IoDispatcherDebug::FMountFileRecord& Record, bool bOnDisk)
@@ -100,9 +132,7 @@ public:
 			ContainerPath.LeftChopInline(EditorOptionalSuffix.Len());
 		}
 
-		const FString Key = FString(ContainerPath).ToLower();
-
-		int32& ContainerIndex = IndexByKey.FindOrAdd(Key, INDEX_NONE);
+		int32& ContainerIndex = IndexByKey.FindOrAdd(MakeKey(ContainerPath), INDEX_NONE);
 		if (ContainerIndex == INDEX_NONE)
 		{
 			ContainerIndex = Containers.Num();
@@ -120,7 +150,19 @@ public:
 		return *File;
 	}
 
+	/** ContainerPath is a full, normalized path without the extension. Returns null if no file of that container was added. */
+	FMountInspectorContainer* FindContainer(FStringView ContainerPath)
+	{
+		const int32* ContainerIndex = IndexByKey.Find(MakeKey(ContainerPath));
+		return ContainerIndex != nullptr ? &Containers[*ContainerIndex] : nullptr;
+	}
+
 private:
+	static FString MakeKey(FStringView ContainerPath)
+	{
+		return FString(ContainerPath).ToLower();
+	}
+
 	TArray<FMountInspectorContainer>& Containers;
 	TMap<FString, int32> IndexByKey;
 };
@@ -189,6 +231,32 @@ void FMountInspectorSnapshotBuilder::Build(
 			}
 
 			File.Details.Append(Record.Details);
+		}
+	}
+
+	// After the provider records, so a container that only a provider reported still gets its companions.
+	for (const FString& DiskFile : DiskFiles)
+	{
+		if (!IsCompanionFile(DiskFile))
+		{
+			continue;
+		}
+
+		FStringView ContainerPath = FPathViews::GetBaseFilenameWithPath(DiskFile);
+		RemovePartitionSuffix(DiskFile, ContainerPath);
+
+		// <Name>.o.ucas belongs to <Name>.o.utoc, which is grouped under <Name>.
+		const bool bEditorOptional = ContainerPath.EndsWith(EditorOptionalSuffix, ESearchCase::IgnoreCase);
+		if (bEditorOptional)
+		{
+			ContainerPath.LeftChopInline(EditorOptionalSuffix.Len());
+		}
+
+		if (FMountInspectorContainer* Container = ContainerMap.FindContainer(ContainerPath))
+		{
+			FMountInspectorCompanionFile& CompanionFile = Container->CompanionFiles.AddDefaulted_GetRef();
+			CompanionFile.Path = DiskFile;
+			CompanionFile.bEditorOptional = bEditorOptional;
 		}
 	}
 
