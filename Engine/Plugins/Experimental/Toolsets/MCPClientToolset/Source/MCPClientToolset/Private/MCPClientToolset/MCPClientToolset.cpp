@@ -737,6 +737,11 @@ FString FMCPClientToolset::GetToolsetDescription() const
 	return BuildToolsetDescription(Config.Description, Config.Name, ServerInstructions);
 }
 
+TSharedPtr<const FJsonObject> FMCPClientToolset::GetServerMetadata() const
+{
+	return ServerMetadata;
+}
+
 UE::ToolsetRegistry::FToolsetJsonSchema FMCPClientToolset::GetJsonSchemaInternal() const
 {
 	return CachedSchema;
@@ -1151,6 +1156,8 @@ void FMCPClientToolset::DispatchSSEEvent(const FString& EventType, const FString
 						}
 						// UE-387783: also capture the server's cross-tool instructions preamble (sibling of serverInfo under result).
 						(*ResultObj)->TryGetStringField(TEXT("instructions"), StrongThis->ServerInstructions);
+						const TSharedPtr<FJsonObject>* MetadataObj = nullptr;
+						StrongThis->ServerMetadata = (*ResultObj)->TryGetObjectField(TEXT("_meta"), MetadataObj) && MetadataObj ? *MetadataObj : TSharedPtr<FJsonObject>();
 					}
 				}
 
@@ -1792,6 +1799,8 @@ void FMCPClientToolset::StartStreamableHTTPHandshake()
 					}
 					// UE-387783: also capture the server's cross-tool instructions preamble (sibling of serverInfo under result).
 					(*ResultObj)->TryGetStringField(TEXT("instructions"), StrongThis->ServerInstructions);
+					const TSharedPtr<FJsonObject>* MetadataObj = nullptr;
+					StrongThis->ServerMetadata = (*ResultObj)->TryGetObjectField(TEXT("_meta"), MetadataObj) && MetadataObj ? *MetadataObj : TSharedPtr<FJsonObject>();
 				}
 			}
 
@@ -2298,6 +2307,10 @@ void FMCPClientToolset::BeginSessionReinitIfNeeded()
 			StrongThis->CompleteSessionReinit(false);
 			return;
 		}
+		// A restarted server is a new process, so its metadata replaces the previous session's.
+		const TSharedPtr<FJsonObject>* ResultObj = nullptr;
+		const TSharedPtr<FJsonObject>* MetadataObj = nullptr;
+		StrongThis->ServerMetadata = InitResponse->TryGetObjectField(TEXT("result"), ResultObj) && ResultObj && (*ResultObj)->TryGetObjectField(TEXT("_meta"), MetadataObj) && MetadataObj ? *MetadataObj : TSharedPtr<FJsonObject>();
 		StrongThis->SendStreamableHTTPInitialized().Next([WeakThis](bool bInitialized)
 		{
 			const TSharedPtr<FMCPClientToolset> Toolset = WeakThis.Pin();
@@ -2530,6 +2543,8 @@ void FMCPClientToolset::StartStdioHandshake()
 					}
 					// UE-387783: also capture the server's cross-tool instructions preamble (sibling of serverInfo under result).
 					(*ResultObj)->TryGetStringField(TEXT("instructions"), StrongThis->ServerInstructions);
+					const TSharedPtr<FJsonObject>* MetadataObj = nullptr;
+					StrongThis->ServerMetadata = (*ResultObj)->TryGetObjectField(TEXT("_meta"), MetadataObj) && MetadataObj ? *MetadataObj : TSharedPtr<FJsonObject>();
 				}
 			}
 

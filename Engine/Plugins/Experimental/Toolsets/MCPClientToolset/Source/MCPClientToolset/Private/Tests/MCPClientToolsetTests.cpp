@@ -41,6 +41,8 @@ struct FMCPRecoveryTestServer : TSharedFromThis<FMCPRecoveryTestServer>
 	bool bSessionless = false;
 	bool bCaseOnlyReplacement = false;
 	bool bDoubleRecovery = false;
+	// JSON object returned as the initialize result's _meta. Omitted when empty.
+	FString InitializeMetadata;
 	FHttpResultCallback HeldCatalogCallback;
 	int32 HeldCatalogId = 0;
 	int32 TokenRefreshCount = 0;
@@ -127,7 +129,8 @@ struct FMCPRecoveryTestServer : TSharedFromThis<FMCPRecoveryTestServer>
 				}
 				else
 				{
-					Respond(Callback, Server->bFailInitialize ? EHttpServerResponseCodes::ServiceUnavail : EHttpServerResponseCodes::Ok, FString::Printf(TEXT("{\"jsonrpc\":\"2.0\",\"id\":%d,\"result\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{},\"serverInfo\":{\"name\":\"test\",\"version\":\"1\"}}}"), Id), Server->SessionId);
+					const FString Metadata = Server->InitializeMetadata.IsEmpty() ? FString() : TEXT(",\"_meta\":") + Server->InitializeMetadata;
+					Respond(Callback, Server->bFailInitialize ? EHttpServerResponseCodes::ServiceUnavail : EHttpServerResponseCodes::Ok, FString::Printf(TEXT("{\"jsonrpc\":\"2.0\",\"id\":%d,\"result\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{},\"serverInfo\":{\"name\":\"test\",\"version\":\"1\"}%s}}"), Id, *Metadata), Server->SessionId);
 				}
 			}
 			else if (Method == TEXT("notifications/initialized"))
@@ -396,6 +399,7 @@ void FMCPClientToolsetSpec::Define()
 				if (Scenario == 0)
 				{
 					Server->Catalog = TEXT("{\"tools\":[{\"name\":\"invalid\"},{\"name\":\"updated\",\"inputSchema\":{\"type\":\"object\"}}]}");
+					Server->InitializeMetadata = TEXT("{\"com.example/instance\":{\"instanceId\":\"first\"}}");
 					AddExpectedError(TEXT("skipping an invalid tool"), EAutomationExpectedErrorFlags::Contains, 1);
 				}
 				else if (Scenario == 1)
@@ -437,6 +441,9 @@ void FMCPClientToolsetSpec::Define()
 						if (Result.HasValue())
 						{
 							TestEqual(TEXT("only valid tool counted"), Result.GetValue()->LastKnownToolCount, 1);
+							const TSharedPtr<const FJsonObject> Metadata = Result.GetValue()->GetServerMetadata();
+							const TSharedPtr<FJsonObject>* Instance = nullptr;
+							TestTrue(TEXT("initialize metadata is kept"), Metadata.IsValid() && Metadata->TryGetObjectField(TEXT("com.example/instance"), Instance) && (*Instance)->GetStringField(TEXT("instanceId")) == TEXT("first"));
 						}
 					}
 					Server->Stop();
@@ -530,6 +537,10 @@ void FMCPClientToolsetSpec::Define()
 				Server->bRejectInitializeOnce = Scenario == 8;
 				Server->bFailInitialized = Scenario == 5;
 				Server->bFailInitialize = Scenario == 6;
+				if (Scenario == 0)
+				{
+					Server->InitializeMetadata = TEXT("{\"com.example/instance\":{\"instanceId\":\"second\"}}");
+				}
 				if ((Scenario == 5 || Scenario == 6))
 				{
 					AddExpectedError(TEXT("session reinit failed"), EAutomationExpectedErrorFlags::Contains, 1);
@@ -581,6 +592,7 @@ void FMCPClientToolsetSpec::Define()
 				Config.OnMidSessionSchemaRefreshed = [CallbackCount, WentToZero](bool bWentToZero) { ++*CallbackCount; *WentToZero = bWentToZero; };
 				const TSharedRef<FMCP> Toolset = MakeShared<FMCP>(FMCP::FPrivateToken{}, Config);
 				Toolset->StreamableSessionId = TEXT("session-a");
+				Toolset->ServerMetadata = ParseObject(TEXT("{\"com.example/instance\":{\"instanceId\":\"first\"}}"));
 				if (Scenario == 8)
 				{
 					Toolset->AccessToken = TEXT("expired-token");
@@ -628,6 +640,12 @@ void FMCPClientToolsetSpec::Define()
 						TestFalse(TEXT("reinitialization completes"), Toolset->bSessionReinitInFlight);
 						TestEqual(TEXT("owner reconnect requested after recovery failure"), *ReconnectCount, (Scenario == 5 || Scenario == 6) ? 1 : 0);
 						TestEqual(TEXT("recovery queue drained"), Toolset->PendingRecoveryRetries.Num(), 0);
+						if (Scenario == 0 || Scenario == 9)
+						{
+							const TSharedPtr<FJsonObject>* Instance = nullptr;
+							const bool bHasInstance = Toolset->ServerMetadata.IsValid() && Toolset->ServerMetadata->TryGetObjectField(TEXT("com.example/instance"), Instance);
+							TestTrue(TEXT("reinitialization replaces the initialize metadata"), Scenario == 0 ? bHasInstance && (*Instance)->GetStringField(TEXT("instanceId")) == TEXT("second") : !Toolset->ServerMetadata.IsValid());
+						}
 						if (Scenario == 0 || Scenario == 3 || Scenario == 7 || Scenario == 8 || Scenario == 9 || Scenario == 10)
 						{
 							TestTrue(TEXT("catalog schema replaced"), Toolset->CachedSchema.GetJsonObject() != OriginalSchema);

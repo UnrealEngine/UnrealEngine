@@ -136,6 +136,13 @@ public:
 	UE_API virtual FString GetToolsetVersion() const override;
 	UE_API virtual FString GetToolsetDescription() const override;
 
+	/** The _meta object of the server's most recent initialize result, or null when the server sent none. */
+	UE_API TSharedPtr<const FJsonObject> GetServerMetadata() const;
+
+protected:
+	// The _meta object of the most recent initialize result. Replaced on each session reinitialization.
+	TSharedPtr<const FJsonObject> ServerMetadata;
+
 private:
 	// ---- SSE connection ----
 	void StartSSEConnection();
