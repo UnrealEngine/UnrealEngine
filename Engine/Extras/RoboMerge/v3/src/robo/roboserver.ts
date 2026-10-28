@@ -283,6 +283,7 @@ export class RoboServer {
 class RoboWebApp implements AppInterface {
 	private readonly webAppLogger: ContextualLogger
 	private authData: AuthData | null = null
+	private renewedAuthToken: string | null = null
 
 	// could put access to various parts of request in an App base class?
 	constructor(
@@ -794,7 +795,7 @@ class RoboWebApp implements AppInterface {
 			resolvedTags: [...tags]
 		})
 
-		const authToken = Session.authDataToToken({ user, displayName, tags, p4Groups: Session.p4GroupsOf(groups) })
+		const authToken = Session.authDataToToken({ user, displayName, tags, p4Groups: Session.p4GroupsOf(groups) }, 'okta')
 
 		const authCookie = this.buildAuthCookie(authToken)
 
@@ -1311,6 +1312,7 @@ class RoboWebApp implements AppInterface {
 		const authToken = getCookie(this.getCookies(), 'auth')
 		if (authToken) {
 			this.authData = Session.tokenToAuthData(authToken)
+			this.renewedAuthToken = Session.renewToken(authToken)
 		}
 
 		// No RoboMerge auth cookie: let a programmatic client authenticate with an
@@ -1482,7 +1484,13 @@ class RoboWebApp implements AppInterface {
 	// Secure is conditional on the server actually running TLS so dev-mode
 	// HTTP doesn't strip the cookie at the browser.
 	private buildAuthCookie(token: string): string {
-		return `auth=${token}; Path=/; HttpOnly; SameSite=Lax${this.secure ? '; Secure' : ''}`
+		const maxAge = Session.cookieMaxAgeSeconds(token)
+		return `auth=${token}; Path=/;${maxAge === null ? '' : ` Max-Age=${maxAge};`} HttpOnly; SameSite=Lax${this.secure ? '; Secure' : ''}`
+	}
+
+	// no-store keeps a shared cache from handing the renewed cookie to someone else.
+	extraResponseHeaders(): [string, string][] {
+		return this.renewedAuthToken ? [['Set-Cookie', this.buildAuthCookie(this.renewedAuthToken)], ['Cache-Control', 'no-store']] : []
 	}
 
 	private buildClearAuthCookie(): string {
@@ -1651,6 +1659,19 @@ export function __logAppForTest(authData: AuthData, url: string, sendMessage: (m
 		getLogs: (): Promise<any> => app.getLogs(),
 		getLogSources: (): Promise<any> => app.getLogSources(),
 		getQueryFromSecure: (): {[key: string]: string} => app.getQueryFromSecure()
+	}
+}
+
+// Test hook: resolves a request's auth cookie the way secure handlers do.
+export async function __cookieAuthForTest(cookies: string) {
+	const app: any = new RoboWebApp({url: new URL('https://robomerge.test/api/test'), cookies} as any, true,
+		{} as any, 'https://robomerge.test', new ContextualLogger('CookieAuthTest'))
+	const result = await app.resolveCookieOrBearerAuth()
+	return {
+		extraResponseHeaders: (): [string, string][] => app.extraResponseHeaders(),
+		result: result as {statusCode: number} | null,
+		authData: app.authData as AuthData | null,
+		authCookie: (token: string): string => app.buildAuthCookie(token)
 	}
 }
 
