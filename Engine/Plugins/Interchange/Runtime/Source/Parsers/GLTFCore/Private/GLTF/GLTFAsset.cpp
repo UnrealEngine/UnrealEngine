@@ -199,6 +199,8 @@ namespace GLTF
 
 	void FAsset::Clear(uint32 BinBufferKBytes, uint32 ExtraBinBufferKBytes)
 	{
+		Name.Empty();
+
 		Buffers.Empty();
 		BufferViews.Empty();
 		Accessors.Empty();
@@ -208,22 +210,36 @@ namespace GLTF
 		Nodes.Empty();
 		Cameras.Empty();
 		Lights.Empty();
+		LightsIES.Empty();
 		Skins.Empty();
+		Animations.Empty();
 
 		Images.Empty();
 		Samplers.Empty();
 		Textures.Empty();
 		Materials.Empty();
 
+		Variants.Empty();
+
 		ProcessedExtensions.Empty((int)EExtension::Count);
+		ExtensionsUsed.Empty();
 		ExtensionsRequired.Empty();
 		Metadata.GeneratorName.Empty();
 		Metadata.Extras.Empty();
 
+		HasAbnormalInverseBindMatrices = false;
+
 		if (BinData.Num() > 0)
+		{
 			BinData.Empty(BinBufferKBytes * 1024);
+		}
+
 		if (ExtraBinData.Num() > 0)
+		{
 			ExtraBinData.Empty(ExtraBinBufferKBytes * 1024);
+		}
+
+		UncompressedDracoBinData.Empty();
 	}
 
 	void FAsset::GenerateNames()

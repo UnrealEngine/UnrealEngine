@@ -125,7 +125,7 @@ public:
 	mutable FRWLock PrimPathToVariantToStageLock;
 	TMap<FString, TMap<FString, UE::FUsdStage>> PrimPathToVariantToStage;
 
-	// On UInterchangeUSDTranslator::Translate we set this up based on our TranslatorSettings, and then
+	// On UInterchangeUSDTranslator::DoTranslate we set this up based on our TranslatorSettings, and then
 	// we can reuse it (otherwise we have to keep converting the FNames into Tokens all the time)
 	UsdToUnreal::FUsdMeshConversionOptions CachedMeshConversionOptions;
 
@@ -148,7 +148,7 @@ public:
 	TMap<UE::FSdfPath, UE::Interchange::USD::FHandlerAccumulatedInfo> HandledPrimInfo;
 
 	// Parsed view of UInterchangeUsdTranslatorSettings::PrimsToImport, populated at the top of
-	// UInterchangeUSDTranslator::Translate(). The translator's TranslatePrimSubtree consults
+	// UInterchangeUSDTranslator::DoTranslate(). The translator's TranslatePrimSubtree consults
 	// this to skip out-of-scope subtrees, and schema handlers driving traversal directly may
 	// want to honor it as well. Empty means "no filter" (the fast path); the full-stage default
 	// of {"/"} also resolves to empty here.

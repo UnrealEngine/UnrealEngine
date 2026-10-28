@@ -169,7 +169,7 @@ public:
 
 UCLASS(BlueprintType)
 class UInterchangeUSDTranslator
-	: public UInterchangeTranslatorBase
+	: public UInterchangeCancellableTranslator
 	, public IInterchangeMeshPayloadInterface
 	, public IInterchangeTexturePayloadInterface
 	, public IInterchangeBlockedTexturePayloadInterface
@@ -188,12 +188,15 @@ public:
 	virtual EInterchangeTranslatorType GetTranslatorType() const override;
 	virtual EInterchangeTranslatorAssetType GetSupportedAssetTypes() const override;
 	virtual TArray<FString> GetSupportedFormats() const override;
-	virtual bool Translate(UInterchangeBaseNodeContainer& BaseNodeContainer) const override;
 	virtual void ReleaseSource() override;
 	virtual void ImportFinish() override;
 	virtual UInterchangeTranslatorSettings* GetSettings() const override;
 	virtual void SetSettings(const UInterchangeTranslatorSettings* InterchangeTranslatorSettings) override;
 	/** End UInterchangeTranslatorBase API*/
+
+	/** Begin UInterchangeCancellableTranslator API*/
+	virtual bool DoTranslate(UInterchangeBaseNodeContainer& BaseNodeContainer) const override;
+	/** End UInterchangeCancellableTranslator API*/
 
 #if USE_USD_SDK
 	/**

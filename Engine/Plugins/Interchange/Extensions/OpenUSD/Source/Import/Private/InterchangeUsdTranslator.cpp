@@ -320,7 +320,7 @@ TOptional<UE::Interchange::USD::FHandlerAccumulatedInfo> UInterchangeUSDTranslat
 	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeUSDTranslator::TranslatePrim)
 
 	UInterchangeUSDTranslatorImpl* ImplPtr = Impl.Get();
-	if (!ImplPtr || !UsdContext)
+	if (!ImplPtr || !UsdContext || IsCancelRequested())
 	{
 		return {};
 	}
@@ -391,7 +391,7 @@ void UInterchangeUSDTranslator::TranslatePrimSubtree(const UE::FUsdPrim& Prim, c
 	using namespace UE::Interchange::USD;
 	using namespace UE::InterchangeUsdTranslator::Private;
 
-	if (!UsdContext)
+	if (!UsdContext || IsCancelRequested())
 	{
 		return;
 	}
@@ -465,7 +465,7 @@ const TArray<TSharedRef<UE::Interchange::USD::FSchemaHandler>>& UInterchangeUSDT
 }
 #endif	  // USE_USD_SDK
 
-bool UInterchangeUSDTranslator::Translate(UInterchangeBaseNodeContainer& NodeContainer) const
+bool UInterchangeUSDTranslator::DoTranslate(UInterchangeBaseNodeContainer& NodeContainer) const
 {
 #if USE_USD_SDK
 	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeUSDTranslator::Translate)
@@ -656,6 +656,11 @@ bool UInterchangeUSDTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 		TranslatePrimSubtree(StageToImport.GetPseudoRoot(), Info);
 	}
 
+	if (IsCancelRequested())
+	{
+		return false;
+	}
+
 	AddAnalytics(AnalyticsHandler, Context);
 
 	return true;
@@ -688,7 +693,7 @@ void UInterchangeUSDTranslator::ImportFinish()
 {
 	Super::ImportFinish();
 
-	// These objects are only set by Translate so they are released here instead of ReleaseSource
+	// These objects are only set by DoTranslate so they are released here instead of ReleaseSource
 	if (TranslatorSettings)
 	{
 		TranslatorSettings->ClearFlags(RF_Standalone);

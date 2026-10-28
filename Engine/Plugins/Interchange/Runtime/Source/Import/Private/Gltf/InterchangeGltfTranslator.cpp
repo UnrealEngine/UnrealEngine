@@ -55,6 +55,13 @@
 
 #define LOCTEXT_NAMESPACE "InterchangeGLTFTranslator"
 
+#define CHECK_CANCELED() \
+if (IsCancelRequested()) \
+{ \
+	AddAnalytics(TranslationResult::INTERRUPTED, AnalyticsHandler, GltfAsset); \
+	return false; \
+}
+
 static const TArray<FString> ImporterSupportedExtensions = {
 	/* Lights */
 	GLTF::ToString(GLTF::EExtension::KHR_LightsPunctual),
@@ -160,6 +167,7 @@ namespace UE::Interchange::Gltf::Private
 		SUCCESSFULL = 0,
 		INPUT_FILE_NOTFOUND,
 		GLTFREADER_FAILED,
+		INTERRUPTED,
 		NOTSUPPORTED_EXTENSION_FOUND
 	};
 	void AddAnalytics(const TranslationResult& TranslationResult,
@@ -220,6 +228,9 @@ namespace UE::Interchange::Gltf::Private
 		case GLTFREADER_FAILED:
 			GLTFAnalytics.Add(FAnalyticsEventAttribute(TEXT("TranslationStatus"), "[Failed] Parsing error."));
 			break;
+		case INTERRUPTED:
+			GLTFAnalytics.Add(FAnalyticsEventAttribute(TEXT("TranslationStatus"), "Interrupted."));
+			break;
 		case NOTSUPPORTED_EXTENSION_FOUND:
 			GLTFAnalytics.Add(FAnalyticsEventAttribute(TEXT("TranslationStatus"), "[Failed] Unsupported Extension Found."));
 			break;
@@ -236,6 +247,11 @@ void UInterchangeGLTFTranslator::HandleGltfNode( UInterchangeBaseNodeContainer& 
 	const TMap<int32, FTransform>& T0Transforms, const FString& SceneNodeUid) const
 {
 	using namespace UE::Interchange::Gltf::Private;
+
+	if (IsCancelRequested())
+	{
+		return;
+	}
 
 	const FString NodeUid = ParentNodeUid + TEXT("\\") + GltfNode.UniqueId;
 
@@ -542,7 +558,7 @@ TArray<FString> UInterchangeGLTFTranslator::GetSupportedFormats() const
 	return GltfExtensions;
 }
 
-bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeContainer ) const
+bool UInterchangeGLTFTranslator::DoTranslate( UInterchangeBaseNodeContainer& NodeContainer ) const
 {
 	using namespace UE::Interchange::Gltf::Private;
 
@@ -558,6 +574,8 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 	const bool bLoadImageData = false;
 	const bool bLoadMetaData = true;
 	GltfFileReader.ReadFile( FilePath, bLoadImageData, bLoadMetaData, const_cast< UInterchangeGLTFTranslator* >( this )->GltfAsset );
+
+	CHECK_CANCELED()
 
 	UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::FindOrCreateUniqueInstance(&NodeContainer);
 
@@ -595,6 +613,8 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 	}
 	for (const GLTF::FMetadata::FExtraData& Extra : GltfAsset.Metadata.Extras)
 	{
+		CHECK_CANCELED()
+
 		SourceNode->SetExtraInformation(Extra.Name, Extra.Value);
 	}
 
@@ -690,6 +710,8 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 		int32 TextureIndex = 0;
 		for ( const GLTF::FTexture& GltfTexture : GltfAsset.Textures )
 		{
+			CHECK_CANCELED()
+
 			// The glTF reader enforces the spec on the image format for buffers, URIs and file paths
 			// Skip the texture is the glTF reader has not recognized the format
 			if (GltfTexture.Source.Format == GLTF::FImage::EFormat::Unknown)
@@ -748,6 +770,8 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 	{
 		for (const GLTF::FLightIES& LightIES : GltfAsset.LightsIES)
 		{
+			CHECK_CANCELED()
+
 			UInterchangeTextureLightProfileNode* TextureLightProfileNode = NewObject< UInterchangeTextureLightProfileNode>(&NodeContainer, UInterchangeTextureLightProfileNode::StaticClass());
 
 			FString LightIESUid = TEXT("\\LightIES\\") + LightIES.UniqueId;
@@ -765,12 +789,16 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 		int32 MeshIndex = 0;
 		for (const GLTF::FMesh& GltfMesh : GltfAsset.Meshes)
 		{
+			CHECK_CANCELED()
+
 			UnusedGltfMeshIndices.Add(MeshIndex++);
 
 			if (GltfMesh.HasColors())
 			{
 				for (int32 PrimitiveCounter = 0; PrimitiveCounter < GltfMesh.Primitives.Num(); PrimitiveCounter++)
 				{
+					CHECK_CANCELED()
+
 					const GLTF::FPrimitive& Primitive = GltfMesh.Primitives[PrimitiveCounter];
 
 					if (GltfAsset.Materials.IsValidIndex(Primitive.MaterialIndex))
@@ -788,6 +816,8 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 		int32 MaterialIndex = 0;
 		for ( const GLTF::FMaterial& GltfMaterial : GltfAsset.Materials )
 		{
+			CHECK_CANCELED()
+
 			//Based on the gltf specification the basecolor and emissive and specular textures have SRGB colors:
 			SetTextureSRGB(NodeContainer, GltfMaterial.BaseColor, true);
 			SetTextureSRGB(NodeContainer, GltfMaterial.Emissive, true);
@@ -826,6 +856,8 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 		int32 CameraIndex = 0;
 		for ( const GLTF::FCamera& GltfCamera : GltfAsset.Cameras )
 		{
+			CHECK_CANCELED()
+
 			UInterchangeStandardCameraNode* CameraNode = NewObject< UInterchangeStandardCameraNode >(&NodeContainer);
 			FString CameraNodeUid = TEXT("\\Camera\\") + GltfCamera.UniqueId;
 
@@ -858,6 +890,8 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 		int32 LightIndex = 0;
 		for ( const GLTF::FLight& GltfLight : GltfAsset.Lights )
 		{
+			CHECK_CANCELED()
+
 			FString LightNodeUid = TEXT("\\Light\\") + GltfLight.UniqueId;
 
 			switch (GltfLight.Type)
@@ -917,6 +951,8 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 		TMap<int32, FTransform> T0Transforms;
 		if (GltfAsset.Animations.Num() > 0)
 		{
+			CHECK_CANCELED()
+
 			const GLTF::FAnimation& Animation = GltfAsset.Animations[0];
 
 			//Only Skeletal Animations (no Morph Animations as those do not produce FTransforms)
@@ -943,6 +979,8 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 		int32 SceneIndex = 0;
 		for ( const GLTF::FScene& GltfScene : GltfAsset.Scenes )
 		{
+			CHECK_CANCELED()
+
 			UInterchangeSceneNode* SceneNode = NewObject< UInterchangeSceneNode >( &NodeContainer );
 
 			FString SceneName = GltfScene.Name;
@@ -962,6 +1000,8 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 			TArray<int32> SkinnedMeshNodes;
 			for ( const int32 NodeIndex : GltfScene.Nodes )
 			{
+				CHECK_CANCELED()
+
 				if ( GltfAsset.Nodes.IsValidIndex( NodeIndex ) )
 				{
 					HandleGltfNode( NodeContainer, GltfAsset.Nodes[ NodeIndex ], SceneNodeUid, NodeIndex, bHasVariants, SkinnedMeshNodes, UnusedGltfMeshIndices, T0Transforms, SceneNodeUid);
@@ -985,9 +1025,13 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 		HandleGltfVariants(NodeContainer, FileName);
 	}
 
+	CHECK_CANCELED()
+
 	// Add glTF errors and warnings to the Interchange results
 	for ( const GLTF::FLogMessage& LogMessage : GltfFileReader.GetLogMessages() )
 	{
+		CHECK_CANCELED()
+
 		UInterchangeResult* Result = nullptr;
 
 		switch ( LogMessage.Get<0>() )
@@ -1023,6 +1067,8 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 		}
 	}
 
+	CHECK_CANCELED()
+
 	// Create any Mesh Nodes for meshes that have not been used and just in the gltf as an asset:
 	// Each is translated in its own right. ResolveSharedMeshGeometry leaves a mesh no node instantiates out of every
 	// shared geometry group, there being no instancing node to carry the per-instance material override sharing
@@ -1030,6 +1076,8 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 	TSet<int> UnusedMeshIndices = UnusedGltfMeshIndices;
 	for (int UnusedMeshIndex : UnusedMeshIndices)
 	{
+		CHECK_CANCELED()
+
 		HandleGltfMesh(NodeContainer, UnusedMeshIndex, UnusedMeshIndex, UnusedGltfMeshIndices);
 	}
 
@@ -1037,6 +1085,8 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 	{
 		UE_LOGF(LogInterchangeImport, Warning, "glTF Mesh Import Warning: glTF mesh usage expectations are not met.");
 	}
+
+	CHECK_CANCELED()
 
 	AddAnalytics(TranslationResult::SUCCESSFULL, AnalyticsHandler, GltfAsset);
 	return true;
@@ -1910,5 +1960,7 @@ TOptional<UE::Interchange::FImportLightProfile> UInterchangeGLTFTranslator::GetL
 
 	return bUseBuffer ? TextureTranslator->GetLightProfilePayloadData(GltfAsset.LightsIES[IndexLightIES].Data, GltfAsset.LightsIES[IndexLightIES].DataByteLength) : TextureTranslator->GetLightProfilePayloadData(FilePath, AlternateTexturePath);
 }
+
+#undef CHECK_CANCELED
 
 #undef LOCTEXT_NAMESPACE

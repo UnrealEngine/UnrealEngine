@@ -24,7 +24,7 @@ class UInterchangeSceneNode;
 
 /* glTF translator class support import of texture, material, static mesh, skeletal mesh, */
 UCLASS(BlueprintType)
-class UInterchangeGLTFTranslator : public UInterchangeTranslatorBase
+class UInterchangeGLTFTranslator : public UInterchangeCancellableTranslator
 	, public IInterchangeMeshPayloadInterface
 	, public IInterchangeTexturePayloadInterface
 	, public IInterchangeAnimationPayloadInterface
@@ -40,8 +40,25 @@ public:
 	virtual EInterchangeTranslatorType GetTranslatorType() const override;
 	virtual EInterchangeTranslatorAssetType GetSupportedAssetTypes() const override;
 	virtual TArray<FString> GetSupportedFormats() const override;
-	virtual bool Translate( UInterchangeBaseNodeContainer& BaseNodeContainer ) const override;
+	virtual void ReleaseSource() override
+	{
+		Super::ReleaseSource();
+	}
+
+	// NodeUidMap and GltfAsset are only set by DoTranslate and are still read by the payload getters
+	// below, so they are released here instead of ReleaseSource.
+	virtual void ImportFinish() override
+	{
+		Super::ImportFinish();
+
+		NodeUidMap.Empty();
+		GltfAsset.Clear(0,0);
+	}
 	/** End UInterchangeTranslatorBase API*/
+
+	/** Begin UInterchangeCancellableTranslator API*/
+	virtual bool DoTranslate(UInterchangeBaseNodeContainer& BaseNodeContainer) const override;
+	/** End UInterchangeCancellableTranslator API*/
 
 	/* IInterchangeStaticMeshPayloadInterface Begin */
 	UE_DEPRECATED_OVERRIDE(5.6, "Deprecated. Use GetMeshPayloadData(const FInterchangeMeshPayLoadKey&) instead.")
