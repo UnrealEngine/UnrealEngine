@@ -2,6 +2,7 @@
 
 #include "Tools/CascadeConvLWEClassifier.h"
 
+#include "Particles/Lifetime/ParticleModuleLifetime.h"
 #include "Particles/ParticleEmitter.h"
 #include "Particles/ParticleLODLevel.h"
 #include "Particles/ParticleModule.h"
@@ -127,14 +128,23 @@ namespace CascadeConvLWE
 		// Lod->Modules covers the stack (incl. SpawnPerUnit, the spawn-related blocker). The standard rate/burst
 		// SpawnModule is always LWE-eligible (maps to stateless spawn info), so it's not scanned here.
 		TArray<UParticleModule*> Modules = Lod->Modules;
+		bool bHasLifetime = false;
 		for (UParticleModule* Module : Modules)
 		{
 			if (Module == nullptr || !Module->bEnabled) { continue; }
+			bHasLifetime |= Module->IsA<UParticleModuleLifetime>();
 			FModuleResult MR;
 			MR.ModuleName = Module->GetClass()->GetName();
 			MR.Verdict = ClassifyModule(MR.ModuleName, MR.Reason);
 			Result.Verdict = Worse(Result.Verdict, MR.Verdict);
 			Result.Modules.Add(MoveTemp(MR));
+		}
+
+		// Without a Lifetime module Cascade particles never die, which stateless emitters cannot represent.
+		if (!bHasLifetime)
+		{
+			Result.Verdict = Worse(Result.Verdict, EVerdict::Blocked);
+			Result.Modules.Add({ TEXT("[Lifetime] none"), EVerdict::Blocked, TEXT("particles are immortal without a Lifetime module; stateless needs a finite lifetime") });
 		}
 		return Result;
 	}

@@ -23,6 +23,7 @@
 #include "Misc/ScopeExit.h"
 #include "UObject/StrongObjectPtr.h"
 #include "StaticMeshResources.h"
+#include "Particles/Lifetime/ParticleModuleLifetime.h"
 #include "Particles/ParticleLODLevel.h"
 #include "Particles/ParticleModuleRequired.h"
 #include "Particles/ParticleSpriteEmitter.h"
@@ -82,6 +83,8 @@ bool FCascadeConvMaterialBothEmitterPathsTest::RunTest(const FString& Parameters
 	UParticleLODLevel* LOD = Emitter->GetLODLevel(0);
 	LOD->RequiredModule->Material = Material;
 	LOD->RequiredModule->bUseLocalSpace = true;
+	// Lightweight eligibility needs a finite lifetime
+	LOD->Modules.Add(NewObject<UParticleModuleLifetime>(Source));
 	Source->Emitters.Add(Emitter);
 
 	FCascadeConvOptions StatefulOptions;
@@ -267,6 +270,8 @@ bool FCascadeConvMaterialDisabledEmitterTest::RunTest(const FString& Parameters)
 	LOD->bEnabled = false;
 	LOD->RequiredModule->Material = Material;
 	LOD->RequiredModule->bUseLocalSpace = true;
+	// Lightweight eligibility needs a finite lifetime
+	LOD->Modules.Add(NewObject<UParticleModuleLifetime>(Source));
 	Source->Emitters.Add(Emitter);
 
 	TArray<UObject*> CreatedAssets;
@@ -416,6 +421,8 @@ bool FCascadeConvMaterialLightweightFailureWithoutReportTest::RunTest(const FStr
 	Emitter->CreateLODLevel(0);
 	Emitter->GetLODLevel(0)->RequiredModule->Material = Material;
 	Emitter->GetLODLevel(0)->RequiredModule->bUseLocalSpace = true;
+	// Lightweight eligibility needs a finite lifetime
+	Emitter->GetLODLevel(0)->Modules.Add(NewObject<UParticleModuleLifetime>(Source));
 	Source->Emitters.Add(Emitter);
 
 	FCascadeConvOptions Options;

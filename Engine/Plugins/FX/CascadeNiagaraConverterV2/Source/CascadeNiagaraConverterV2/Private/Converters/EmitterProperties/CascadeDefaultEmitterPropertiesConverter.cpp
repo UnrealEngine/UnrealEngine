@@ -7,8 +7,25 @@
 #include "Conversion/CascadeNiagaraScriptInputs.h"
 #include "Core/CascadeNiagaraConversionContexts.h"
 
+#include "Particles/Color/ParticleModuleColor.h"
+#include "Particles/Color/ParticleModuleColorOverLife.h"
+#include "Particles/Lifetime/ParticleModuleLifetime.h"
 #include "Particles/ParticleEmitter.h"
+#include "Particles/ParticleLODLevel.h"
 #include "Particles/ParticleModuleRequired.h"
+#include "Particles/Size/ParticleModuleSize.h"
+#include "Particles/TypeData/ParticleModuleTypeDataAnimTrail.h"
+#include "Particles/TypeData/ParticleModuleTypeDataBeam2.h"
+#include "Particles/TypeData/ParticleModuleTypeDataMesh.h"
+#include "Particles/TypeData/ParticleModuleTypeDataRibbon.h"
+
+namespace CascadeDefaultEmitterPropertiesConverterPrivate
+{
+	bool HasEnabledModule(const UParticleLODLevel* Lod, const UClass* ModuleClass)
+	{
+		return Lod != nullptr && Lod->Modules.ContainsByPredicate([ModuleClass](const UParticleModule* Module) { return Module != nullptr && Module->bEnabled && Module->IsA(ModuleClass); });
+	}
+}
 
 class FCascadeDefaultEmitterPropertiesConverter : public IFXEmitterPropertiesConverter
 {
@@ -113,10 +130,59 @@ public:
 		}
 
 		// Particle state.
-		Emitter->FindOrAddModuleScript(
+		UCascadeConvScriptContext* ParticleStateScript = Emitter->FindOrAddModuleScript(
 			TEXT("ParticleState"),
 			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_ParticleState), FCascadeConvScriptVersion(1, 2)),
 			ECascadeConvScriptExecutionCategory::ParticleUpdate);
+
+		ApplyCascadeParticleDefaults(CascadeEmitter, Required, Emitter, InitializeScript, ParticleStateScript);
+	}
+
+private:
+	// Cascade zero-initialises particles (FParticleEmitterInstance::PreSpawn), so attributes no module sets start at zero.
+	void ApplyCascadeParticleDefaults(UParticleEmitter* CascadeEmitter, UParticleModuleRequired* Required, UCascadeConvEmitterContext* Emitter, UCascadeConvScriptContext* InitializeScript, UCascadeConvScriptContext* ParticleStateScript)
+	{
+		using namespace CascadeConv;
+		using namespace CascadeDefaultEmitterPropertiesConverterPrivate;
+
+		const UParticleLODLevel* Lod = CascadeEmitter->GetLODLevel(0);
+
+		if (!HasEnabledModule(Lod, UParticleModuleSize::StaticClass()))
+		{
+			const UParticleModuleTypeDataBase* TypeData = Lod != nullptr ? Lod->TypeDataModule : nullptr;
+			if (TypeData != nullptr && TypeData->IsA<UParticleModuleTypeDataMesh>())
+			{
+				InitializeScript->SetParameter(TEXT("Mesh Scale Mode"), CreateScriptInputEnum(CascadeConvPaths::Enum_SizeScaleMode, TEXT("Non-Uniform")));
+				InitializeScript->SetParameter(TEXT("Mesh Scale"), CreateScriptInputVector(FVector::ZeroVector));
+			}
+			else if (TypeData != nullptr && (TypeData->IsA<UParticleModuleTypeDataRibbon>() || TypeData->IsA<UParticleModuleTypeDataBeam2>() || TypeData->IsA<UParticleModuleTypeDataAnimTrail>()))
+			{
+				InitializeScript->SetParameter(TEXT("Ribbon Width Mode"), CreateScriptInputEnum(CascadeConvPaths::Enum_UnsetDirectSet, TEXT("Direct Set")));
+				InitializeScript->SetParameter(TEXT("Ribbon Width"), CreateScriptInputFloat(0.0f));
+			}
+			else
+			{
+				InitializeScript->SetParameter(TEXT("Sprite Size Mode"), CreateScriptInputEnum(CascadeConvPaths::Enum_SizeScaleMode, TEXT("Non-Uniform")));
+				InitializeScript->SetParameter(TEXT("Sprite Size"), CreateScriptInputVec2(FVector2D::ZeroVector));
+			}
+		}
+
+		if (!HasEnabledModule(Lod, UParticleModuleColor::StaticClass()) && !HasEnabledModule(Lod, UParticleModuleColorOverLife::StaticClass()))
+		{
+			UCascadeConvScriptContext* ColorScript = Emitter->FindOrAddModuleScript(
+				TEXT("InitialColor"),
+				FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_Color)),
+				ECascadeConvScriptExecutionCategory::ParticleSpawn
+			);
+			ColorScript->SetParameter(TEXT("Color"), CreateScriptInputLinearColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.0f)));
+		}
+
+		// Without a Lifetime module Cascade particles never age, so they live until the emitter is killed.
+		if (!HasEnabledModule(Lod, UParticleModuleLifetime::StaticClass()))
+		{
+			ParticleStateScript->SetParameter(TEXT("Kill Particles When Lifetime Has Elapsed"), CreateScriptInputBool(false));
+			ParticleStateScript->SetParameter(TEXT("Let Infinitely Lived Particles Die When Emitter Deactivates"), CreateScriptInputBool(Required->bKillOnDeactivate));
+		}
 	}
 };
 

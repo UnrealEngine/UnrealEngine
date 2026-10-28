@@ -365,12 +365,17 @@ namespace
 			return;
 		}
 
+		bool bHasSize = false;
+		bool bHasColor = false;
 		for (UParticleModule* Module : Lod->Modules)
 		{
 			if (Module == nullptr || !Module->bEnabled)
 			{
 				continue;
 			}
+
+			bHasSize |= Module->IsA<UParticleModuleSize>();
+			bHasColor |= Module->IsA<UParticleModuleColor>() || Module->IsA<UParticleModuleColorOverLife>();
 
 			if (UParticleModuleLifetime* Lifetime = Cast<UParticleModuleLifetime>(Module))
 			{
@@ -416,6 +421,17 @@ namespace
 
 				CascadeConvStateless::FlattenToRangeVector3Uniform(Size->StartSize.Distribution, InitModule->MeshScaleDistribution);
 			}
+		}
+
+		// Cascade zero-initialises particles, so without a module setting them size and colour stay zero.
+		if (!bHasSize)
+		{
+			InitModule->SpriteSizeDistribution.InitConstant(FVector2f::ZeroVector);
+			InitModule->MeshScaleDistribution.InitConstant(FVector3f::ZeroVector);
+		}
+		if (!bHasColor)
+		{
+			InitModule->ColorDistribution.InitConstant(FLinearColor(0.0f, 0.0f, 0.0f, 0.0f));
 		}
 	}
 
