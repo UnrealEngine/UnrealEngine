@@ -4966,6 +4966,16 @@ void AInstancedFoliageActor::RemoveBaseComponentOnFoliageTypeInstances(UFoliageT
 
 void AInstancedFoliageActor::AddInstances(UObject* WorldContextObject, UFoliageType* InFoliageType, const TArray<FTransform>& InTransforms)
 {
+	AddInstancesInternal(WorldContextObject, InFoliageType, InTransforms, /*bInWaitForTreeBuild*/false);
+}
+
+void AInstancedFoliageActor::AddInstancesAndWait(UObject* WorldContextObject, UFoliageType* InFoliageType, const TArray<FTransform>& InTransforms)
+{
+	AddInstancesInternal(WorldContextObject, InFoliageType, InTransforms, /*bInWaitForTreeBuild*/true);
+}
+
+void AInstancedFoliageActor::AddInstancesInternal(UObject* WorldContextObject, UFoliageType* InFoliageType, const TArray<FTransform>& InTransforms, bool bInWaitForTreeBuild)
+{
 	UWorld* World = GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::LogAndReturnNull);
 	if (World)
 	{
@@ -4991,6 +5001,9 @@ void AInstancedFoliageActor::AddInstances(UObject* WorldContextObject, UFoliageT
 			if (UFoliageType* FoliageType = Pair.Key->AddFoliageType(InFoliageType, &TypeInfo))
 			{
 				TypeInfo->AddInstances(FoliageType, Pair.Value);
+				// FFoliageInfo::AddInstances turns off automatic tree rebuilds for the update and leaves the rebuild to the caller,
+				// and the new instances do not render until the tree is rebuilt
+				TypeInfo->Refresh(/*Async*/!bInWaitForTreeBuild, /*Force*/false);
 			}
 		}
 	}
