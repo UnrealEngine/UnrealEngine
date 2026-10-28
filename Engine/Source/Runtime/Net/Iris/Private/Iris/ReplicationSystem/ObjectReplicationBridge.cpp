@@ -2701,7 +2701,8 @@ bool UObjectReplicationBridge::GetClassPollFrequency(const UClass* Class, float&
 		return false;
 	}
 
-	const FName ClassName = Class->GetFName();
+	// Poll configs name classes by path, as every other class config does.
+	const FName ClassName(Class->GetPathName());
 	if (const FPollInfo* PollInfo = ClassesWithPollPeriodOverride.Find(ClassName))
 	{
 		OutPollFrequency = PollInfo->PollFrequency;
@@ -2761,7 +2762,8 @@ bool UObjectReplicationBridge::FindOrCachePollFrequency(const UClass* Class, flo
 		return false;
 	}
 
-	const FName ClassName = Class->GetFName();
+	// Poll configs name classes by path, as every other class config does.
+	const FName ClassName = GetConfigClassPathName(Class);
 	if (const FPollInfo* PollInfo = ClassesWithPollPeriodOverride.Find(ClassName))
 	{
 		OutPollFrequency = PollInfo->PollFrequency;
@@ -2825,11 +2827,15 @@ bool UObjectReplicationBridge::FindOrCachePollFrequency(const UClass* Class, flo
 		 */
 		SuperclassPollInfo.Class.Reset();
 
-		// Add the class hiearchy to our set of classes with overrides.
+		// Add the class hierarchy up to the configured class to our set of classes with overrides. Classes above it
+		// must not inherit the override.
 		for (const UClass* ClassToAdd = Class; ClassToAdd != nullptr; ClassToAdd = ClassToAdd->GetSuperClass())
 		{
-			const FName ClassToAddName = ClassToAdd->GetFName();
-			ClassesWithPollPeriodOverride.FindOrAdd(ClassToAddName, SuperclassPollInfo);
+			ClassesWithPollPeriodOverride.FindOrAdd(GetConfigClassPathName(ClassToAdd), SuperclassPollInfo);
+			if (ClassToAdd == SuperclassWithPollInfo)
+			{
+				break;
+			}
 		}
 
 		OutPollFrequency = SuperclassPollInfo.PollFrequency;
@@ -2842,7 +2848,7 @@ bool UObjectReplicationBridge::FindOrCachePollFrequency(const UClass* Class, flo
 		{
 			// We avoid adding classes that are in the exact match container, even though it's not strictly necessary.
 			// It makes it easier to reason about things as a class will only be found in exactly one exact cast container.
-			const FName ClassToAddName = ClassToAdd->GetFName();
+			const FName ClassToAddName = GetConfigClassPathName(ClassToAdd);
 			if (ClassesWithPollPeriodOverride.Contains(ClassToAddName))
 			{
 				continue;
@@ -3189,7 +3195,8 @@ void UObjectReplicationBridge::LoadConfig()
 	
 	// These classes are forbidden to override due to being too generic and could cause memory and performance issues.
 	// If there's need for a global poll period override it should be implemented separately and not via class overrides.
-	const FName ForbiddenNames[] = {NAME_Object, NAME_Actor};
+	// Config entries name classes by path, so match the paths as well as the short names.
+	const FName ForbiddenNames[] = {NAME_Object, NAME_Actor, FName(TEXT("/Script/CoreUObject.Object")), FName(TEXT("/Script/Engine.Actor"))};
 	const TConstArrayView<FName> ForbiddenNamesArray = MakeArrayView(ForbiddenNames);
 
 	for (const FObjectReplicationBridgePollConfig& PollOverride : BridgeConfig->GetPollConfigs())
@@ -3303,8 +3310,10 @@ void UObjectReplicationBridge::FindClassesInPollPeriodOverrides()
 		FPollInfo& PollInfo = ClassNameAndPollInfo.Value;
 		if (!PollInfo.Class.IsValid())
 		{
+			// Not ExactClass: configs can name Blueprint classes, which are UBlueprintGeneratedClass. A class that is not
+			// loaded yet is not found; it is looked up again the next time an unknown class is checked.
 			constexpr UObject* ClassOuter = nullptr;
-			const UClass* Class = CastChecked<UClass>(StaticFindObject(UClass::StaticClass(), ClassOuter, ToCStr(ClassNameAndPollInfo.Key.ToString()), EFindObjectFlags::ExactClass));
+			const UClass* Class = Cast<UClass>(StaticFindObject(UClass::StaticClass(), ClassOuter, ToCStr(ClassNameAndPollInfo.Key.ToString()), EFindObjectFlags::None));
 			bFailedToFindClass |= (Class == nullptr);
 			PollInfo.Class = Class;
 		}
