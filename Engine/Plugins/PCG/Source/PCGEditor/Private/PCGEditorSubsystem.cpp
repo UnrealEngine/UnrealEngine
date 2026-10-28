@@ -942,6 +942,48 @@ void UPCGEditorSubsystem::RemoveNode(UPCGGraph* Graph, UPCGNode* Node)
 	return;
 }
 
+bool UPCGEditorSubsystem::ValidateEdge(const UPCGNode* From, const FName& FromPinLabel, const UPCGNode* To, const FName& ToPinLabel) const
+{
+	const UPCGGraph* Graph = From ? From->GetGraph() : nullptr;
+	if (!Graph)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("The source node must belong to a PCG graph."));
+		return false;
+	}
+
+	FText Reason;
+	const EPCGGraphConnectionResult Result = Graph->ValidateEdge(From, FromPinLabel, To, ToPinLabel, Reason);
+	if (Result == EPCGGraphConnectionResult::InvalidNode || Result == EPCGGraphConnectionResult::InvalidPin)
+	{
+		UKismetSystemLibrary::RaiseScriptError(Reason.ToString());
+		return false;
+	}
+
+	return Result == EPCGGraphConnectionResult::Success;
+}
+
+bool UPCGEditorSubsystem::TryAddEdge(UPCGNode* From, const FName& FromPinLabel, UPCGNode* To, const FName& ToPinLabel)
+{
+	UPCGGraph* Graph = From ? From->GetGraph() : nullptr;
+	if (!Graph)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("The source node must belong to a PCG graph."));
+		return false;
+	}
+
+	FScopedTransaction Transaction(INVTEXT("Add PCG Graph Edge"));
+	FText Reason;
+	if (Graph->TryAddEdge(From, FromPinLabel, To, ToPinLabel, Reason) != EPCGGraphConnectionResult::Success)
+	{
+		Transaction.Cancel();
+		UKismetSystemLibrary::RaiseScriptError(Reason.ToString());
+		return false;
+	}
+
+	Graph->ForceNotificationForEditor(EPCGChangeType::ExternalModification);
+	return true;
+}
+
 TArray<UPCGNode*> UPCGEditorSubsystem::ConnectNodePins(UPCGNode* FromNode, const FString& FromPinLabel, UPCGNode* ToNode, const FString& ToPinLabel)
 {
 	using namespace PCGEditorScripting;

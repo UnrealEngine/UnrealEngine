@@ -504,11 +504,11 @@ public:
 	UE_API UPCGNode* AddEdge(UPCGNode* From, const FName& FromPinLabel, UPCGNode* To, const FName& ToPinLabel);
 
 	/** Validates node ownership, pin labels, cycles and types without modifying the graph. */
-	UFUNCTION(BlueprintCallable, Category = Graph)
+	UFUNCTION(BlueprintCallable, Category = Graph, meta = (ScriptNoExport))
 	UE_API EPCGGraphConnectionResult ValidateEdge(const UPCGNode* From, const FName& FromPinLabel, const UPCGNode* To, const FName& ToPinLabel, FText& OutReason) const;
 
 	/** Adds a direct edge, or reports why it cannot be added. Rejection leaves existing edges unchanged; an existing connection succeeds without changes. */
-	UFUNCTION(BlueprintCallable, Category = Graph)
+	UFUNCTION(BlueprintCallable, Category = Graph, meta = (ScriptNoExport))
 	UE_API EPCGGraphConnectionResult TryAddEdge(UPCGNode* From, const FName& FromPinLabel, UPCGNode* To, const FName& ToPinLabel, FText& OutReason);
 
 	/** Removes an edge in the graph. Returns true if an edge was removed. */

@@ -290,6 +290,14 @@ public:
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "PCG|Nodes")
 	PCGEDITOR_API void RemoveNode(UPCGGraph* Graph, UPCGNode* Node);
 
+	/** Returns whether the pins can connect directly without modifying the graph. Invalid nodes or pin labels raise a script error. */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "PCG|Nodes")
+	PCGEDITOR_API bool ValidateEdge(const UPCGNode* From, const FName& FromPinLabel, const UPCGNode* To, const FName& ToPinLabel) const;
+
+	/** Adds a direct edge and returns true, including for an existing connection. Rejection raises a script error and preserves existing edges. */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "PCG|Nodes")
+	PCGEDITOR_API bool TryAddEdge(UPCGNode* From, const FName& FromPinLabel, UPCGNode* To, const FName& ToPinLabel);
+
 	/**
 	 * Add an edge between two nodes connected to the specified pins. 
 	 *
