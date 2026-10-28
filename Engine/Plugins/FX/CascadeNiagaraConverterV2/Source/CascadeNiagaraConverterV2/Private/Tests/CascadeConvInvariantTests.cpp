@@ -1,0 +1,210 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Conversion/CascadeNiagaraConverterPaths.h"
+#include "Converters/FFXConverterRegistry.h"
+
+#include "Misc/AutomationTest.h"
+#include "NiagaraScript.h"
+#include "Particles/ParticleModule.h"
+#include "Particles/TypeData/ParticleModuleTypeDataBase.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectIterator.h"
+
+namespace CascadeConvInvariantTestsPrivate
+{
+	// Cascade classes that deliberately have no converter. Add to this list when a module is knowingly left unconverted.
+	const TCHAR* const UnconvertedModuleClasses[] =
+	{
+		TEXT("ParticleModuleAccelerationDragScaleOverLife"),
+		TEXT("ParticleModuleBeamModifier"),
+		TEXT("ParticleModuleEventGenerator"),
+		TEXT("ParticleModuleEventReceiverKillParticles"),
+		TEXT("ParticleModuleEventReceiverSpawn"),
+		TEXT("ParticleModuleLocationEmitterDirect"),
+		TEXT("ParticleModuleLocationPrimitiveBase"),
+		TEXT("ParticleModuleLocationPrimitiveTriangle"),
+		TEXT("ParticleModuleRequired"),
+		TEXT("ParticleModuleVectorFieldGlobal"),
+		TEXT("ParticleModuleVectorFieldRotation"),
+		TEXT("ParticleModuleVectorFieldRotationRate"),
+	};
+
+	const TCHAR* const UnconvertedTypeDataClasses[] =
+	{
+		TEXT("ParticleModuleTypeDataAnimTrail"),
+	};
+
+	bool IsListed(const UClass* Class, TConstArrayView<const TCHAR*> List)
+	{
+		const FString ClassName = Class->GetName();
+		return List.ContainsByPredicate([&ClassName](const TCHAR* Name) { return ClassName == Name; });
+	}
+
+	// Concrete classes derived from BaseClass that ship in CascadeRuntime, so project or game modules don't affect the result.
+	TArray<UClass*> GetConcreteCascadeClasses(const UClass* BaseClass)
+	{
+		TArray<UClass*> Result;
+		for (TObjectIterator<UClass> It; It; ++It)
+		{
+			UClass* Class = *It;
+			if (Class->IsChildOf(BaseClass) && !Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists) && Class->GetOutermost()->GetName() == TEXT("/Script/CascadeRuntime"))
+			{
+				Result.Add(Class);
+			}
+		}
+		Result.Sort([](const UClass& A, const UClass& B) { return A.GetName() < B.GetName(); });
+		return Result;
+	}
+
+	// Paths may be package-only ("/Path/Asset"); expand to an object path ("/Path/Asset.Asset") for loading.
+	FString ToObjectPath(const FString& Path)
+	{
+		if (Path.Contains(TEXT(".")))
+		{
+			return Path;
+		}
+		return Path + TEXT(".") + FPaths::GetBaseFilename(Path);
+	}
+
+	void CheckScripts(FAutomationTestBase& Test, TConstArrayView<const TCHAR*> Paths, ENiagaraScriptUsage ExpectedUsage, const TCHAR* Kind)
+	{
+		for (const TCHAR* Path : Paths)
+		{
+			const UNiagaraScript* Script = LoadObject<UNiagaraScript>(nullptr, *ToObjectPath(Path));
+			if (Script == nullptr)
+			{
+				Test.AddError(FString::Printf(TEXT("%s does not load as a Niagara script: %s"), Kind, Path));
+			}
+			else if (Script->GetUsage() != ExpectedUsage)
+			{
+				Test.AddError(FString::Printf(TEXT("%s has unexpected script usage: %s"), Kind, Path));
+			}
+		}
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvModuleCoverageTest, "CascadeConvV2.Invariants.ModuleCoverage",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvModuleCoverageTest::RunTest(const FString& Parameters)
+{
+	using namespace CascadeConvInvariantTestsPrivate;
+
+	const FFXConverterRegistry& Registry = FFXConverterRegistry::Get();
+	TArray<UClass*> ModuleClasses = GetConcreteCascadeClasses(UParticleModule::StaticClass());
+	TestTrue(TEXT("Found Cascade module classes"), ModuleClasses.Num() > 0);
+
+	for (UClass* Class : ModuleClasses)
+	{
+		if (Class->IsChildOf(UParticleModuleTypeDataBase::StaticClass()))
+		{
+			continue;
+		}
+
+		const bool bHasConverter = Registry.FindModuleConverter(Class) != nullptr;
+		const bool bListed = IsListed(Class, UnconvertedModuleClasses);
+		if (!bHasConverter && !bListed)
+		{
+			AddError(FString::Printf(TEXT("%s has no converter; add one or list it in UnconvertedModuleClasses."), *Class->GetName()));
+		}
+		else if (bHasConverter && bListed)
+		{
+			AddError(FString::Printf(TEXT("%s now has a converter; remove it from UnconvertedModuleClasses."), *Class->GetName()));
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvRendererCoverageTest, "CascadeConvV2.Invariants.RendererCoverage",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvRendererCoverageTest::RunTest(const FString& Parameters)
+{
+	using namespace CascadeConvInvariantTestsPrivate;
+
+	const FFXConverterRegistry& Registry = FFXConverterRegistry::Get();
+	TestNotNull(TEXT("Default sprite (null type data) has a renderer converter"), Registry.FindRendererConverter(nullptr));
+	TestNotNull(TEXT("Emitter properties converter is registered"), Registry.GetEmitterPropertiesConverter());
+
+	for (UClass* Class : GetConcreteCascadeClasses(UParticleModuleTypeDataBase::StaticClass()))
+	{
+		const bool bHasConverter = Registry.FindRendererConverter(Class) != nullptr;
+		const bool bListed = IsListed(Class, UnconvertedTypeDataClasses);
+		if (!bHasConverter && !bListed)
+		{
+			AddError(FString::Printf(TEXT("%s has no renderer converter; add one or list it in UnconvertedTypeDataClasses."), *Class->GetName()));
+		}
+		else if (bHasConverter && bListed)
+		{
+			AddError(FString::Printf(TEXT("%s now has a renderer converter; remove it from UnconvertedTypeDataClasses."), *Class->GetName()));
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvAssetPathsTest, "CascadeConvV2.Invariants.AssetPaths",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvAssetPathsTest::RunTest(const FString& Parameters)
+{
+	using namespace CascadeConvInvariantTestsPrivate;
+	using namespace CascadeConvPaths;
+
+	const TCHAR* const ModuleScripts[] =
+	{
+		Script_AccelerationForce, Script_AddVelocity, Script_AddVelocityFromPoint, Script_ApplyVectorField, Script_BeamEmitterSetup,
+		Script_CameraOffset, Script_Collision, Script_Color, Script_Drag, Script_DynamicMaterialParameters, Script_EmitterState,
+		Script_GenerateLocationEvent, Script_InheritParentVelocity, Script_InitialMeshOrientation, Script_InitializeParticle,
+		Script_KillParticles, Script_KillParticlesInVolume, Script_LightProperties, Script_LineAttractor, Script_LocationShape,
+		Script_MeshCameraFacingOption, Script_Orbit, Script_ParticleState, Script_PointAttractor, Script_ReceiveLocationEvent,
+		Script_SampleVectorField, Script_ScaleColor, Script_ScaleMeshSize, Script_ScaleMeshSizeBySpeed, Script_ScaleRibbonWidth,
+		Script_ScaleSpriteSize, Script_ScaleSpriteSizeBySpeed, Script_ScaleVelocity, Script_SkeletalMeshLocation,
+		Script_SolveForcesAndVelocity, Script_SolveOrbit, Script_SourceMovement, Script_SpawnBeam, Script_SpawnBurst,
+		Script_SpawnPerUnit, Script_SpawnRate, Script_SpriteFacingAndAlignment, Script_SpriteRotationRate, Script_SubImageIndex,
+		Script_SubUVAnimationV2, Script_UpdateBeam, Script_UpdateMeshOrientation,
+	};
+
+	const TCHAR* const DynamicInputs[] =
+	{
+		DI_AddFloats, DI_AddVector, DI_AddVectorToPosition, DI_AngleConversion, DI_BreakVec2, DI_BreakVector, DI_ClampFloat,
+		DI_ColorFromCurve, DI_ColorFromVecAndFloat, DI_DivideFloat, DI_FloatFromCurve, DI_FloatFromInt, DI_FloatFromVec2,
+		DI_FloatFromVector, DI_IntFromFloat, DI_LerpFloat, DI_LerpVec2, DI_LerpVector, DI_MakeQuaternion, DI_MakeVector,
+		DI_MakeVector2D, DI_MakeVector4FromVectorAndFloat, DI_MultiplyFloat, DI_MultiplyInt, DI_MultiplyLinearColor,
+		DI_MultiplyQuaternions, DI_MultiplyVec2, DI_MultiplyVector,
+		DI_MultiplyVectorByFloat, DI_ModuloInt, DI_NormalizedAngleToDegrees, DI_PosToVec, DI_QuaternionFromAxisAngle,
+		DI_RandomRangeFloat, DI_RandomRangeInt, DI_RandomRangeVec2, DI_RandomRangeVector, DI_RotateVectorByQuaternion,
+		DI_SelectVectorFromArray, DI_SetBoolByFloatComparison, DI_SplitVector, DI_SubtractVector, DI_TransformPosition,
+		DI_TransformVector, DI_Vec2FromCurve, DI_Vec2FromFloat, DI_VecToPos, DI_VectorFromCurve, DI_VectorFromFloat,
+		DI_VectorLengthSafe,
+	};
+
+	const TCHAR* const Enums[] =
+	{
+		Enum_AngleInput, Enum_ArraySamplingMode, Enum_AttributeSamplingApplyOutput, Enum_BoneSamplingMode, Enum_BooleanLogicOps,
+		Enum_CascadeNiagaraTwoVecChannels, Enum_CoordinateSpace, Enum_DynamicMaterialParametersInputMode, Enum_EmitterLifeCycleMode,
+		Enum_EmitterStateOptions, Enum_FPSPlayrate, Enum_GPUCollisionType, Enum_InactiveMode, Enum_InfiniteLoopDuration,
+		Enum_IntegerConversionMode, Enum_KillVolumeOptions, Enum_LWCConvertPosToVec, Enum_MeshOrientationOptions, Enum_OffsetMode,
+		Enum_OrbitChainMode, Enum_OrientationAxis, Enum_PositionInitializationMode, Enum_RandomnessEvaluation, Enum_RotationMode,
+		Enum_ScaleSpriteSize, Enum_ShapePrimitive, Enum_SizeScaleMode, Enum_SkelSamplingModeFull, Enum_SocketSamplingMode,
+		Enum_SpriteRotationMode, Enum_SubUVLookupModeV2, Enum_UnsetDirectSet, Enum_Vec3Channel, Enum_VelocityMode,
+		Enum_Vector3Channels, Enum_WrapClamp,
+	};
+
+	CheckScripts(*this, ModuleScripts, ENiagaraScriptUsage::Module, TEXT("Module script"));
+	CheckScripts(*this, DynamicInputs, ENiagaraScriptUsage::DynamicInput, TEXT("Dynamic input"));
+
+	for (const TCHAR* Path : Enums)
+	{
+		if (LoadObject<UEnum>(nullptr, *ToObjectPath(Path)) == nullptr)
+		{
+			AddError(FString::Printf(TEXT("Enum does not load: %s"), Path));
+		}
+	}
+
+	TestNotNull(TEXT("Empty emitter template loads"), LoadObject<UObject>(nullptr, *ToObjectPath(Template_CompletelyEmpty)));
+	return true;
+}
+
+#endif
