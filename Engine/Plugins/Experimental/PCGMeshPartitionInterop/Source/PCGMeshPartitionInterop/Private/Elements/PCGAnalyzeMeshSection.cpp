@@ -16,6 +16,7 @@
 #include "Utils/PCGLogErrors.h"
 
 #include "GameFramework/Actor.h"
+#include "Math/Vector.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RenderingThread.h"
@@ -148,8 +149,8 @@ bool FPCGAnalyzeMeshSectionElement::ExecuteInternal(FPCGContext* InContext) cons
 
 		// Matches GetComponentBoundsMin/Max() in custom HLSL kernels.
 		const FBox SourceBounds = Context->ExecutionSource->GetExecutionState().GetBounds();
-		const FVector2f BoundsMin(static_cast<float>(SourceBounds.Min.X), static_cast<float>(SourceBounds.Min.Y));
-		const FVector2f BoundsMax(static_cast<float>(SourceBounds.Max.X), static_cast<float>(SourceBounds.Max.Y));
+		const FVector3f BoundsMin(SourceBounds.Min);
+		const FVector3f BoundsMax(SourceBounds.Max);
 		const FMatrix44f LocalToWorld = FMatrix44f(SectionActor->GetActorTransform().ToMatrixWithScale());
 
 		// Tolerance: approximate world-space texel size of the position texture from the section's footprint.

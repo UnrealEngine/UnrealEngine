@@ -3,6 +3,7 @@
 #include "PCGPositionMask.h"
 
 #include "GlobalShader.h"
+#include "Math/Vector.h"
 #include "PixelShaderUtils.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
@@ -21,8 +22,8 @@ namespace UE::MeshPartition::PCGPositionMask
 			SHADER_PARAMETER_RDG_TEXTURE(Texture2D, PositionTexture)
 			SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, OutputMask)
 			SHADER_PARAMETER(FMatrix44f, LocalToWorld)
-			SHADER_PARAMETER(FVector2f, BoundsMin)
-			SHADER_PARAMETER(FVector2f, BoundsMax)
+			SHADER_PARAMETER(FVector3f, BoundsMin)
+			SHADER_PARAMETER(FVector3f, BoundsMax)
 			SHADER_PARAMETER(float, TexelSize)
 			SHADER_PARAMETER(FIntPoint, Resolution)
 			SHADER_PARAMETER(FIntPoint, PositionResolution)
@@ -45,8 +46,8 @@ namespace UE::MeshPartition::PCGPositionMask
 		FRDGTextureRef PositionTexture,
 		FRDGTextureRef OutputMaskTexture,
 		const FMatrix44f& LocalToWorld,
-		const FVector2f& BoundsMin,
-		const FVector2f& BoundsMax,
+		const FVector3f& BoundsMin,
+		const FVector3f& BoundsMax,
 		float TexelSize)
 	{
 		if (!PositionTexture)
