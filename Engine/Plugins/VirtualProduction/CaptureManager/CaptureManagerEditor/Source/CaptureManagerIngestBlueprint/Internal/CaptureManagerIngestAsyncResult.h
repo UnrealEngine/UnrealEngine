@@ -98,9 +98,6 @@ private:
 	/** Stops polling, releases the root and returns true on the first call; false once already settled. */
 	bool Settle();
 
-	/** Replaces UCaptureManagerIngestBlueprintLibrary::CancelIngest in tests. */
-	static TFunction<bool(int32)>& GetCancelIngestOverride();
-
 	/** Callbacks for a different ingest type are ignored; with bPending this gives first-completion-wins. */
 	ECaptureManagerIngestType ExpectedIngestType = ECaptureManagerIngestType::MonoVideo;
 

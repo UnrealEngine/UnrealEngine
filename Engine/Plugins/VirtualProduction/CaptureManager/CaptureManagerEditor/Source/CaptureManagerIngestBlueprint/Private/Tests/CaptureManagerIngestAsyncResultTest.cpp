@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CaptureManagerIngestAsyncResult.h"
+#include "CaptureManagerIngestUtils.h"
 
 #include "AsyncFunctionResult/AsyncFunctionResultContext.h"
 #include "CaptureData.h"
@@ -35,7 +36,7 @@ struct FAccess
 
 	static TFunction<bool(int32)>& CancelIngestOverride()
 	{
-		return UCaptureManagerIngestAsyncResult::GetCancelIngestOverride();
+		return UE::CaptureManager::Ingest::Private::GetCancelIngestOverride();
 	}
 };
 

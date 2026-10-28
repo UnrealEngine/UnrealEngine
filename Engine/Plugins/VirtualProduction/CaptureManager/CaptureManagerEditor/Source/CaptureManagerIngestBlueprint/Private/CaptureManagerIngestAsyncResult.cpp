@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CaptureManagerIngestAsyncResult.h"
+#include "CaptureManagerIngestUtils.h"
 
 #include "CaptureData.h"
 #include "UObject/StrongObjectPtr.h"
@@ -13,12 +14,6 @@ namespace UE::CaptureManager::Ingest::Private
 {
 	static const TCHAR* CanceledLabel = TEXT("Canceled");
 	static const TCHAR* IngestFailedLabel = TEXT("IngestFailed");
-}
-
-TFunction<bool(int32)>& UCaptureManagerIngestAsyncResult::GetCancelIngestOverride()
-{
-	static TFunction<bool(int32)> Override;
-	return Override;
 }
 
 void UCaptureManagerIngestAsyncResult::Start(
@@ -92,7 +87,7 @@ void UCaptureManagerIngestAsyncResult::DispatchCancelIfReady()
 		Toast->SetTitle(FText::Format(LOCTEXT("IngestCanceling", "Canceling: {0}"), ToastTitle));
 	}
 
-	if (const TFunction<bool(int32)>& Override = GetCancelIngestOverride())
+	if (const TFunction<bool(int32)>& Override = UE::CaptureManager::Ingest::Private::GetCancelIngestOverride())
 	{
 		Override(IngestId);
 	}
