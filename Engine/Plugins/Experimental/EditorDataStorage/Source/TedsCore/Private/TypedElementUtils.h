@@ -22,12 +22,12 @@ namespace UE::Editor::DataStorage
 {
 	FMassEntityHandle RowToMassEntityConversion(RowHandle Row)
 	{
-		return FMassEntityHandle::FromNumber(Row);
+		return FMassEntityHandle::FromNumber(Row.AsNumber());
 	}
 
 	RowHandle MassEntityToRowConversion(FMassEntityHandle Entity)
 	{
-		return Entity.AsNumber();
+		return FTedsRowHandle{ Entity.AsNumber() };
 	}
 
 	TConstArrayView<FMassEntityHandle> RowsToMassEntitiesConversion(TConstArrayView<RowHandle> Rows)

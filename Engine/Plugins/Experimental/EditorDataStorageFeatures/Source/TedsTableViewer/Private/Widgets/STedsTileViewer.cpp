@@ -149,14 +149,14 @@ namespace UE::Editor::DataStorage
 
 	void STedsTileViewer::SetSelection(RowHandle Row, bool bSelected, const ESelectInfo::Type SelectInfo) const
 	{
-		FTedsRowHandle TedsRowHandle{ .RowHandle = Row };
+		FTedsRowHandle TedsRowHandle = Row;
 		TileView->SetItemSelection(TedsRowHandle, bSelected, SelectInfo);
 
 	}
 
 	void STedsTileViewer::ScrollIntoView(RowHandle Row) const
 	{
-		FTedsRowHandle TedsRowHandle{ .RowHandle = Row };
+		FTedsRowHandle TedsRowHandle = Row;
 		TileView->RequestScrollIntoView(TedsRowHandle);
 	}
 
@@ -172,7 +172,7 @@ namespace UE::Editor::DataStorage
 
 	bool STedsTileViewer::IsSelected(RowHandle InRow) const
 	{
-		FTedsRowHandle TedsRowHandle{ .RowHandle = InRow };
+		FTedsRowHandle TedsRowHandle = InRow;
 		return TileView->IsItemSelected(TedsRowHandle);
 	}
 
@@ -214,7 +214,7 @@ namespace UE::Editor::DataStorage
 	                                                      const TSharedRef<STableViewBase>& OwnerTable) const
 	{
 		TSharedPtr<SWidget> RowWidget = SNullWidget::NullWidget;
-		const bool bHasRowToolTip = bGenerateRowToolTip && InItem.RowHandle != InvalidRowHandle;
+		const bool bHasRowToolTip = bGenerateRowToolTip && InItem != InvalidRowHandle;
 
 		if (TSharedPtr<FTedsTableViewerColumn> Column = Model->GetColumn("TileView"))
 		{
@@ -223,8 +223,8 @@ namespace UE::Editor::DataStorage
 				{
 					FHierarchyHandle WidgetHierarchy = DataStorage.FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName());
 					DataStorage.SetParentRow(WidgetHierarchy, WidgetRow, GetWidgetRowHandle());
-					DataStorage.AddColumn(WidgetRow, FExternalWidgetSelectionColumn{ .IsSelected = MakeShared<FIsSelected>(FIsSelected::CreateSP(this, &STedsTileViewer::IsSelected, InItem.RowHandle)) });
-					DataStorage.AddColumn(WidgetRow, FExternalWidgetExclusiveSelectionColumn{ .IsSelectedExclusively = MakeShared<FIsSelected>(FIsSelected::CreateSP(this, &STedsTileViewer::IsSelectedExclusively, InItem.RowHandle)) });
+					DataStorage.AddColumn(WidgetRow, FExternalWidgetSelectionColumn{ .IsSelected = MakeShared<FIsSelected>(FIsSelected::CreateSP(this, &STedsTileViewer::IsSelected, InItem)) });
+					DataStorage.AddColumn(WidgetRow, FExternalWidgetExclusiveSelectionColumn{ .IsSelectedExclusively = MakeShared<FIsSelected>(FIsSelected::CreateSP(this, &STedsTileViewer::IsSelectedExclusively, InItem)) });
 
 					if (bHasRowToolTip)
 					{
@@ -243,7 +243,7 @@ namespace UE::Editor::DataStorage
 
 		if (bHasRowToolTip)
 		{
-			TableViewerUtils::AssignRowToolTip(TableRow, InItem.RowHandle, GetWidgetRowHandle());
+			TableViewerUtils::AssignRowToolTip(TableRow, InItem, GetWidgetRowHandle());
 		}
 
 		return TableRow;

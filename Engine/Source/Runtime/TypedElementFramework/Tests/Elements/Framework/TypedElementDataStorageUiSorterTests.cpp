@@ -35,7 +35,7 @@ namespace UE::Editor::DataStorage::Tests
 			{
 				Data.Add(FData
 					{
-						.Prefix = CalculatePrefix(Storage, Index, ByteIndex).Prefix,
+						.Prefix = CalculatePrefix(Storage, FTedsRowHandle{ static_cast<uint64>(Index) }, ByteIndex).Prefix,
 						.Value = MoveTemp(Values[Index])
 					});
 			}
@@ -53,7 +53,7 @@ namespace UE::Editor::DataStorage::Tests
 		{
 			for (int32 Index = 0; Index < Values.Num() - 1; ++Index)
 			{
-				if (Compare(Storage, Index, Index + 1) > 0)
+				if (Compare(Storage, FTedsRowHandle{ static_cast<uint64>(Index) }, FTedsRowHandle{ static_cast<uint64>(Index + 1) }) > 0)
 				{
 					return false;
 				}
@@ -66,19 +66,19 @@ namespace UE::Editor::DataStorage::Tests
 	protected:
 		virtual int32 OnCompare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override
 		{
-			if (Values[static_cast<int32>(Left)] == Values[static_cast<int32>(Right)])
+			if (Values[static_cast<int32>(Left.AsNumber())] == Values[static_cast<int32>(Right.AsNumber())])
 			{
 				return 0;
 			}
 			else
 			{
-				return Values[static_cast<int32>(Left)] < Values[static_cast<int32>(Right)] ? -1 : 1;
+				return Values[static_cast<int32>(Left.AsNumber())] < Values[static_cast<int32>(Right.AsNumber())] ? -1 : 1;
 			}
 		}
 
 		virtual FPrefixInfo OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override
 		{
-			return CreateSortPrefix(ByteIndex, Values[static_cast<int32>(Row)]);
+			return CreateSortPrefix(ByteIndex, Values[static_cast<int32>(Row.AsNumber())]);
 		}
 	};
 
@@ -126,7 +126,7 @@ namespace UE::Editor::DataStorage::Tests
 		{
 			for (int32 Index = 0; Index < Values.Num() - 1; ++Index)
 			{
-				if (Compare(Storage, Index, Index + 1) > 0)
+				if (Compare(Storage, FTedsRowHandle{ static_cast<uint64>(Index) }, FTedsRowHandle{ static_cast<uint64>(Index + 1) }) > 0)
 				{
 					return false;
 				}
@@ -139,19 +139,19 @@ namespace UE::Editor::DataStorage::Tests
 	protected:
 		virtual int32 OnCompare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override
 		{
-			if (Values[static_cast<int32>(Left)] == Values[static_cast<int32>(Right)])
+			if (Values[static_cast<int32>(Left.AsNumber())] == Values[static_cast<int32>(Right.AsNumber())])
 			{
 				return 0;
 			}
 			else
 			{
-				return Values[static_cast<int32>(Left)] < Values[static_cast<int32>(Right)] ? -1 : 1;
+				return Values[static_cast<int32>(Left.AsNumber())] < Values[static_cast<int32>(Right.AsNumber())] ? -1 : 1;
 			}
 		}
 
 		virtual FPrefixInfo OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override
 		{
-			return Values[static_cast<int32>(Row)].ApplyAfter([this, ByteIndex](auto&&... TupleValues)
+			return Values[static_cast<int32>(Row.AsNumber())].ApplyAfter([this, ByteIndex](auto&&... TupleValues)
 				{
 					return CreateSortPrefix(ByteIndex, TupleValues...);
 				});
@@ -303,7 +303,7 @@ namespace UE::Editor::DataStorage::Tests
 					});
 
 				FPrefixInfo Result;
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 0);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 0);
 				CHECK(Result.Prefix == 0x1122334400000000);
 				CHECK(Result.bHasRemainingBytes == false);
 			}
@@ -317,7 +317,7 @@ namespace UE::Editor::DataStorage::Tests
 					});
 
 				FPrefixInfo Result;
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 0);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 0);
 				CHECK(Result.Prefix == 0x1122334455000000);
 				CHECK(Result.bHasRemainingBytes == false);
 			}
@@ -332,7 +332,7 @@ namespace UE::Editor::DataStorage::Tests
 					});
 
 				FPrefixInfo Result;
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 0);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 0);
 				CHECK(Result.Prefix == 0x1122334455667700);
 				CHECK(Result.bHasRemainingBytes == false);
 			}
@@ -348,11 +348,11 @@ namespace UE::Editor::DataStorage::Tests
 					});
 
 				FPrefixInfo Result;
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 0);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 0);
 				CHECK(Result.Prefix == 0x1122334455667788);
 				CHECK(Result.bHasRemainingBytes == true);
 
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 8);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 8);
 				CHECK(Result.Prefix == 0x99aabb0000000000);
 				CHECK(Result.bHasRemainingBytes == false);
 			}
@@ -369,15 +369,15 @@ namespace UE::Editor::DataStorage::Tests
 					});
 
 				FPrefixInfo Result;
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 0);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 0);
 				CHECK(Result.Prefix == 0x1122334455667788);
 				CHECK(Result.bHasRemainingBytes == true);
 
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 8);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 8);
 				CHECK(Result.Prefix == 0x99aabbccddeeff11);
 				CHECK(Result.bHasRemainingBytes == true);
 
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 16);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 16);
 				CHECK(Result.Prefix == 0x2233440000000000);
 				CHECK(Result.bHasRemainingBytes == false);
 			}
@@ -395,15 +395,15 @@ namespace UE::Editor::DataStorage::Tests
 					});
 
 				FPrefixInfo Result;
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 0);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 0);
 				CHECK(Result.Prefix == 0x1122334455667788);
 				CHECK(Result.bHasRemainingBytes == true);
 
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 8);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 8);
 				CHECK(Result.Prefix == 0x99aabbccddeeff11);
 				CHECK(Result.bHasRemainingBytes == true);
 
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 16);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 16);
 				CHECK(Result.Prefix == 0x2233445566000000);
 				CHECK(Result.bHasRemainingBytes == false);
 			}
@@ -422,15 +422,15 @@ namespace UE::Editor::DataStorage::Tests
 					});
 
 				FPrefixInfo Result;
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 0);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 0);
 				CHECK(Result.Prefix == 0x1122334455667788);
 				CHECK(Result.bHasRemainingBytes == true);
 
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 8);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 8);
 				CHECK(Result.Prefix == 0x99aabbccddeeff11);
 				CHECK(Result.bHasRemainingBytes == true);
 
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 16);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 16);
 				CHECK(Result.Prefix == 0x2233445566770000);
 				CHECK(Result.bHasRemainingBytes == false);
 			}
@@ -450,15 +450,15 @@ namespace UE::Editor::DataStorage::Tests
 					});
 
 				FPrefixInfo Result;
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 0);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 0);
 				CHECK(Result.Prefix == 0x1122334455667788);
 				CHECK(Result.bHasRemainingBytes == true);
 
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 8);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 8);
 				CHECK(Result.Prefix == 0x99aabbccddeeff11);
 				CHECK(Result.bHasRemainingBytes == true);
 
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 16);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 16);
 				CHECK(Result.Prefix == 0x2233445566778899);
 				CHECK(Result.bHasRemainingBytes == false);
 			}
@@ -476,7 +476,7 @@ namespace UE::Editor::DataStorage::Tests
 			{
 				FWideString String = TEXT("a");
 				Sorter.Values.Add(SortStringView(String));
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 0);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 0);
 				CHECK(Result.Prefix == 0x0061000000000000);
 				CHECK(Result.bHasRemainingBytes == false);
 				Sorter.Values.Empty();
@@ -484,7 +484,7 @@ namespace UE::Editor::DataStorage::Tests
 			{
 				FWideString String = TEXT("aa");
 				Sorter.Values.Add(SortStringView(String));
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 0);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 0);
 				CHECK(Result.Prefix == 0x0061006100000000);
 				CHECK(Result.bHasRemainingBytes == false);
 				Sorter.Values.Empty();
@@ -492,7 +492,7 @@ namespace UE::Editor::DataStorage::Tests
 			{
 				FWideString String = TEXT("aaa");
 				Sorter.Values.Add(SortStringView(String));
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 0);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 0);
 				CHECK(Result.Prefix == 0x0061006100610000);
 				CHECK(Result.bHasRemainingBytes == false);
 				Sorter.Values.Empty();
@@ -500,7 +500,7 @@ namespace UE::Editor::DataStorage::Tests
 			{
 				FWideString String = TEXT("aaaa");
 				Sorter.Values.Add(SortStringView(String));
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 0);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 0);
 				CHECK(Result.Prefix == 0x0061006100610061);
 				CHECK(Result.bHasRemainingBytes == false);
 				Sorter.Values.Empty();
@@ -508,10 +508,10 @@ namespace UE::Editor::DataStorage::Tests
 			{
 				FWideString String = TEXT("aaaab");
 				Sorter.Values.Add(SortStringView(String));
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 0);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 0);
 				CHECK(Result.Prefix == 0x0061006100610061);
 				CHECK(Result.bHasRemainingBytes == true);
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 8);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 8);
 				CHECK(Result.Prefix == 0x0062000000000000);
 				CHECK(Result.bHasRemainingBytes == false);
 				Sorter.Values.Empty();
@@ -519,10 +519,10 @@ namespace UE::Editor::DataStorage::Tests
 			{
 				FWideString String = TEXT("aaaabb");
 				Sorter.Values.Add(SortStringView(String));
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 0);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 0);
 				CHECK(Result.Prefix == 0x0061006100610061);
 				CHECK(Result.bHasRemainingBytes == true);
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 8);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 8);
 				CHECK(Result.Prefix == 0x0062006200000000);
 				CHECK(Result.bHasRemainingBytes == false);
 				Sorter.Values.Empty();
@@ -541,7 +541,7 @@ namespace UE::Editor::DataStorage::Tests
 			{
 				FWideString String = TEXT("a");
 				Sorter.Values.Add({ static_cast<uint16>(0xaaaa), 0xbbbbcccc, SortStringView(String) });
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 0);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 0);
 				CHECK(Result.Prefix == 0xaaaabbbbcccc0061);
 				CHECK(Result.bHasRemainingBytes == false);
 				Sorter.Values.Empty();
@@ -549,10 +549,10 @@ namespace UE::Editor::DataStorage::Tests
 			{
 				FWideString String = TEXT("ab");
 				Sorter.Values.Add({ static_cast<uint16>(0xaaaa), 0xbbbbcccc, SortStringView(String) });
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 0);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 0);
 				CHECK(Result.Prefix == 0xaaaabbbbcccc0061);
 				CHECK(Result.bHasRemainingBytes == true);
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 8);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 8);
 				CHECK(Result.Prefix == 0x0062000000000000);
 				CHECK(Result.bHasRemainingBytes == false);
 				Sorter.Values.Empty();
@@ -560,10 +560,10 @@ namespace UE::Editor::DataStorage::Tests
 			{
 				FWideString String = TEXT("abc");
 				Sorter.Values.Add({ static_cast<uint16>(0xaaaa), 0xbbbbcccc, SortStringView(String) });
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 0);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 0);
 				CHECK(Result.Prefix == 0xaaaabbbbcccc0061);
 				CHECK(Result.bHasRemainingBytes == true);
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 8);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 8);
 				CHECK(Result.Prefix == 0x0062006300000000);
 				CHECK(Result.bHasRemainingBytes == false);
 				Sorter.Values.Empty();
@@ -571,10 +571,10 @@ namespace UE::Editor::DataStorage::Tests
 			{
 				FWideString String = TEXT("abcd");
 				Sorter.Values.Add({ static_cast<uint16>(0xaaaa), 0xbbbbcccc, SortStringView(String) });
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 0);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 0);
 				CHECK(Result.Prefix == 0xaaaabbbbcccc0061);
 				CHECK(Result.bHasRemainingBytes == true);
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 8);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 8);
 				CHECK(Result.Prefix == 0x0062006300640000);
 				CHECK(Result.bHasRemainingBytes == false);
 				Sorter.Values.Empty();
@@ -582,10 +582,10 @@ namespace UE::Editor::DataStorage::Tests
 			{
 				FWideString String = TEXT("abcde");
 				Sorter.Values.Add({ static_cast<uint16>(0xaaaa), 0xbbbbcccc, SortStringView(String) });
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 0);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 0);
 				CHECK(Result.Prefix == 0xaaaabbbbcccc0061);
 				CHECK(Result.bHasRemainingBytes == true);
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 8);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 8);
 				CHECK(Result.Prefix == 0x0062006300640065);
 				CHECK(Result.bHasRemainingBytes == false);
 				Sorter.Values.Empty();
@@ -593,13 +593,13 @@ namespace UE::Editor::DataStorage::Tests
 			{
 				FWideString String = TEXT("abcdef");
 				Sorter.Values.Add({ static_cast<uint16>(0xaaaa), 0xbbbbcccc, SortStringView(String) });
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 0);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 0);
 				CHECK(Result.Prefix == 0xaaaabbbbcccc0061);
 				CHECK(Result.bHasRemainingBytes == true);
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 8);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 8);
 				CHECK(Result.Prefix == 0x0062006300640065);
 				CHECK(Result.bHasRemainingBytes == true);
-				Result = Sorter.CalculatePrefix(*DataStorage, 0, 16);
+				Result = Sorter.CalculatePrefix(*DataStorage, FTedsRowHandle{}, 16);
 				CHECK(Result.Prefix == 0x0066000000000000);
 				CHECK(Result.bHasRemainingBytes == false);
 				Sorter.Values.Empty();

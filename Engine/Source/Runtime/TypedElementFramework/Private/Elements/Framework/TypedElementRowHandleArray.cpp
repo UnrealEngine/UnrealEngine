@@ -244,9 +244,9 @@ namespace UE::Editor::DataStorage
 
 	void FRowHandleArray::ReduceToDuplicates()
 	{
-		static_assert(InvalidRowHandle != std::numeric_limits<RowHandle>::max(), 
+		static_assert(InvalidRowHandle != FTedsRowHandle{ std::numeric_limits<uint64>::max() }, 
 			"FRowHandleArray::ReduceToDuplicates() needs an unused value for the row handle and currently uses the max value of a RowHandle. "
-			"If InvalidRowHandle is ever changed to be this value, the unused value needs to be set to another value.");
+			"If the InvalidRowHandle is ever changed to be this value, the unused value needs to be set to another value.");
 
 		if (!bIsUnique && Rows.Num() > 1)
 		{
@@ -256,9 +256,9 @@ namespace UE::Editor::DataStorage
 			RowHandle* Front = Rows.GetData();
 			RowHandle* Next = Rows.GetData() + 1;
 			RowHandle* End = Insert + Rows.Num();
-			// Can't use InvalidRowHandle as that might be a value in the array, so pick the largest row handle value as it's highly
+			// Can't use the InvalidRowHandle as that might be a value in the array, so pick the largest row handle value as it's highly
 			// unlikely that it'll be used.
-			RowHandle LastInsert = std::numeric_limits<RowHandle>::max();
+			RowHandle LastInsert = FTedsRowHandle{ std::numeric_limits<uint64>::max() };
 
 			for (; Next != End; ++Next, ++Front)
 			{
@@ -470,6 +470,10 @@ namespace UE::Editor::DataStorage
 
 	void FRowHandleArray::SortedMergeInternal(FRowHandleArrayView AddedRows)
 	{
+		// The merge loops work on the raw 64-bit values. For a struct RowHandle, clang schedules the unrolled loops
+		// differently and measurably slower than for uint64; through uint64 pointers it emits the same code.
+		static_assert(sizeof(FTedsRowHandle) == sizeof(uint64) && alignof(FTedsRowHandle) == alignof(uint64));
+
 		// There are two paths, one is an in-place addition if the added rows fit within the existing array
 		// and one to create a new array and merge-copy the values over. The latter is done to avoid an additional copy
 		// that would happen during a resize.
@@ -479,12 +483,12 @@ namespace UE::Editor::DataStorage
 		{
 			TArray<RowHandle> NewArray;
 			NewArray.AddUninitialized(NewSize);
-			RowHandle* RowsInsert = NewArray.GetData();
+			uint64* RowsInsert = reinterpret_cast<uint64*>(NewArray.GetData());
 
-			const RowHandle* AddedRowsIt = AddedRows.GetData();
-			const RowHandle* AddedRowsEnd = AddedRows.GetData() + AddedRows.Num();
-			const RowHandle* RowsIt = Rows.GetData();
-			const RowHandle* RowsEnd = Rows.GetData() + Rows.Num();
+			const uint64* AddedRowsIt = reinterpret_cast<const uint64*>(AddedRows.GetData());
+			const uint64* AddedRowsEnd = reinterpret_cast<const uint64*>(AddedRows.GetData() + AddedRows.Num());
+			const uint64* RowsIt = reinterpret_cast<const uint64*>(Rows.GetData());
+			const uint64* RowsEnd = reinterpret_cast<const uint64*>(Rows.GetData() + Rows.Num());
 
 			// Experimented with a few different ranges and landed on 8. 4 and 8 were pretty close, but
 			// 8 edging out just a lit bit. 16 was slightly worse than 4. This will be hardware specific though.
@@ -518,13 +522,13 @@ namespace UE::Editor::DataStorage
 		}
 		else
 		{
-			const RowHandle* AddedRowsIt = AddedRows.GetData() + AddedRows.Num() - 1;
-			const RowHandle* AddedRowsEnd = AddedRows.GetData() - 1;
-			const RowHandle* RowsIt = Rows.GetData() + Rows.Num() - 1;
-			const RowHandle* RowsEnd = Rows.GetData() - 1;
+			const uint64* AddedRowsIt = reinterpret_cast<const uint64*>(AddedRows.GetData() + AddedRows.Num() - 1);
+			const uint64* AddedRowsEnd = reinterpret_cast<const uint64*>(AddedRows.GetData() - 1);
+			const uint64* RowsIt = reinterpret_cast<const uint64*>(Rows.GetData() + Rows.Num() - 1);
+			const uint64* RowsEnd = reinterpret_cast<const uint64*>(Rows.GetData() - 1);
 
 			Rows.AddUninitialized(AddedRows.Num());
-			RowHandle* RowsInsert = Rows.GetData() + Rows.Num() - 1;
+			uint64* RowsInsert = reinterpret_cast<uint64*>(Rows.GetData() + Rows.Num() - 1);
 
 			// Experimented with a few different ranges and landed on 8. 4 and 8 were pretty close, but
 			// 8 edging out just a lit bit. 16 was slightly worse than 4. This will be very hardware specific though.

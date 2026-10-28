@@ -632,7 +632,7 @@ namespace UE::Editor::DataStorage::Tests
 								TestNotEqual("Expecting valid row", RowHandle, InvalidRowHandle);
 							};
 										
-							RowHandle RowHandle = TedsInterface->BatchAddRow(TestTableHandleA, RowCount, RowInitializeCallback);
+							TestTrue(TEXT("Expect BatchAddRow to succeed"), TedsInterface->BatchAddRow(TestTableHandleA, RowCount, RowInitializeCallback));
 										
 							TestEqual("Unexpected number of created rows", CreatedRows.Num(), RowCount);
 						});
@@ -739,7 +739,7 @@ namespace UE::Editor::DataStorage::Tests
 									CreatedRows.Add(RowHandle);
 								};
 															
-								RowHandle RowHandle = TedsInterface->BatchAddRow(TestTableHandleA, RowCount, RowInitializeCallback);
+								TestTrue(TEXT("Expect BatchAddRow to succeed"), TedsInterface->BatchAddRow(TestTableHandleA, RowCount, RowInitializeCallback));
 							
 								TestEqual(TEXT("Expect observer to be called correct number of times"), DataColumnA_AddObserverCallCount, PreviousQueryCallCount + RowCount);
 							});

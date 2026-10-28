@@ -38,7 +38,7 @@ namespace UE::Editor::DataStorage::Testing
 		{
 			return FPrefixInfo
 			{
-				.Prefix = Row,
+				.Prefix = Row.AsNumber(),
 				.bHasRemainingBytes = false
 			};
 		}
@@ -55,7 +55,7 @@ namespace UE::Editor::DataStorage::Testing
 		{
 			return FPrefixInfo
 			{
-				.Prefix = static_cast<uint8>(Row >> (56 - ByteIndex)),
+				.Prefix = static_cast<uint8>(Row.AsNumber() >> (56 - ByteIndex)),
 				.bHasRemainingBytes = (ByteIndex < 56)
 			};
 		}
@@ -70,10 +70,10 @@ namespace UE::Editor::DataStorage::Testing
 	protected:
 		virtual FPrefixInfo OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override
 		{
-			bool bHasRemainingBytes = ByteIndex < static_cast<uint8>(Row & 255);
+			bool bHasRemainingBytes = ByteIndex < static_cast<uint8>(Row.AsNumber() & 255);
 			return FPrefixInfo
 			{
-				.Prefix = bHasRemainingBytes ? (Row >> 8) : 0,
+				.Prefix = bHasRemainingBytes ? (Row.AsNumber() >> 8) : 0,
 				.bHasRemainingBytes = bHasRemainingBytes
 			};
 		}
@@ -90,12 +90,12 @@ namespace UE::Editor::DataStorage::Testing
 	protected:
 		virtual int32 OnCompare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override
 		{
-			return Strings[static_cast<int32>(Left)].Compare(Strings[static_cast<int32>(Right)]);
+			return Strings[static_cast<int32>(Left.AsNumber())].Compare(Strings[static_cast<int32>(Right.AsNumber())]);
 		}
 
 		virtual FPrefixInfo OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override
 		{
-			return CreateSortPrefix(ByteIndex, TSortStringView(FSortCaseInsensitive{}, Strings[static_cast<int32>(Row)]));
+			return CreateSortPrefix(ByteIndex, TSortStringView(FSortCaseInsensitive{}, Strings[static_cast<int32>(Row.AsNumber())]));
 		}
 	};
 
@@ -111,12 +111,12 @@ namespace UE::Editor::DataStorage::Testing
 	protected:
 		virtual int32 OnCompare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override
 		{
-			return TSortNameView(SortByType{}, Names[static_cast<int32>(Left)]).Compare(Names[static_cast<int32>(Right)]);
+			return TSortNameView(SortByType{}, Names[static_cast<int32>(Left.AsNumber())]).Compare(Names[static_cast<int32>(Right.AsNumber())]);
 		}
 
 		virtual FPrefixInfo OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override
 		{
-			return CreateSortPrefix(ByteIndex, TSortNameView(SortByType{}, Names[static_cast<int32>(Row)]));
+			return CreateSortPrefix(ByteIndex, TSortNameView(SortByType{}, Names[static_cast<int32>(Row.AsNumber())]));
 		}
 	};
 
@@ -142,7 +142,7 @@ namespace UE::Editor::DataStorage::Testing
 	 */
 	FString MakeSortKey(UE::Editor::DataStorage::RowHandle Row)
 	{
-		return FString::Printf(TEXT("%03i_Key"), static_cast<int32>(Row));
+		return FString::Printf(TEXT("%03i_Key"), static_cast<int32>(Row.AsNumber()));
 	}
 
 	void CacheTestScratch(FScratchObservations& Observations, UE::Editor::DataStorage::RowHandle Row,
@@ -229,7 +229,7 @@ namespace UE::Editor::DataStorage::Testing
 		virtual void OnCacheScratch(const ICoreProvider& Storage, RowHandle Row,
 			FScratchArrayTestLifetime& OutScratch) const override
 		{
-			OutScratch.Value = static_cast<int32>(Row);
+			OutScratch.Value = static_cast<int32>(Row.AsNumber());
 		}
 
 		virtual FPrefixInfo OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row,
@@ -271,7 +271,7 @@ namespace UE::Editor::DataStorage::Testing
 			HookCalls.fetch_add(1, std::memory_order_relaxed);
 			return FPrefixInfo
 			{
-				.Prefix = Row,
+				.Prefix = Row.AsNumber(),
 				.bHasRemainingBytes = false
 			};
 		}
@@ -293,7 +293,7 @@ namespace UE::Editor::DataStorage::Testing
 		{
 			return FPrefixInfo
 			{
-				.Prefix = static_cast<uint64>(static_cast<uint8>(Row >> (56 - ByteIndex))),
+				.Prefix = static_cast<uint64>(static_cast<uint8>(Row.AsNumber() >> (56 - ByteIndex))),
 				.bHasRemainingBytes = ByteIndex < 56
 			};
 		}
@@ -315,7 +315,7 @@ namespace UE::Editor::DataStorage::Testing
 		{
 			return FPrefixInfo
 			{
-				.Prefix = static_cast<uint64>(Row),
+				.Prefix = Row.AsNumber(),
 				.bHasRemainingBytes = false
 			};
 		}
@@ -344,7 +344,7 @@ namespace UE::Editor::DataStorage::Testing
 			ValidateCachedScratch(Observations, ExpectedRowCount, Row, Scratch);
 			return FPrefixInfo
 			{
-				.Prefix = static_cast<uint64>(static_cast<uint8>(Scratch.CachedRow >> (56 - ByteIndex))),
+				.Prefix = static_cast<uint64>(static_cast<uint8>(Scratch.CachedRow.AsNumber() >> (56 - ByteIndex))),
 				.bHasRemainingBytes = ByteIndex < 56
 			};
 		}
@@ -602,7 +602,7 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_SortTasks_Tests, "Editor::DataStorag
 	{
 		SECTION("Radix sort")
 		{
-			TArray<RowHandle> Array = { 1, 3, 5, 2, 4, 6 };
+			TArray<RowHandle> Array = { { 1 }, { 3 }, { 5 }, { 2 }, { 4 }, { 6 } };
 			
 			TArray<FPrefix> Prefixes;
 			Prefixes.AddUninitialized(Array.Num());
@@ -615,7 +615,7 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_SortTasks_Tests, "Editor::DataStorag
 			Tasks.CopyPrefixesToRowHandleArray(Array, Prefixes);
 			RunTasks(Tasks, false);
 
-			CHECK_MESSAGE(TEXT("Sorted array didn't match expectation."), CompareRows(Array, { 1, 2, 3, 4, 5, 6 }));
+			CHECK_MESSAGE(TEXT("Sorted array didn't match expectation."), CompareRows(Array, { { 1 }, { 2 }, { 3 }, { 4 }, { 5 }, { 6 } }));
 		}
 
 		SECTION("Comparative sort")
@@ -627,13 +627,13 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_SortTasks_Tests, "Editor::DataStorag
 			StringSorter->Strings.Emplace(TEXT("D"));
 			StringSorter->Strings.Emplace(TEXT("BDE"));
 			StringSorter->Strings.Emplace(TEXT("ABBA"));
-			TArray<RowHandle> Array = { 0, 1, 2, 3, 4, 5 };
+			TArray<RowHandle> Array = { { 0 }, { 1 }, { 2 }, { 3 }, { 4 }, { 5 } };
 
 			FSortTasks Tasks;
 			Tasks.ComparativeSortRanges(Array, FStructArrayView(), *Storage, StringSorter, 6);
 			RunTasks(Tasks, false);
 
-			CHECK_MESSAGE(TEXT("Sorted array didn't match expectation."), CompareRows(Array, { 0, 1, 5, 4, 2, 3 }));
+			CHECK_MESSAGE(TEXT("Sorted array didn't match expectation."), CompareRows(Array, { { 0 }, { 1 }, { 5 }, { 4 }, { 2 }, { 3 } }));
 		}
 
 		SECTION("Comparative sort with empty strings")
@@ -659,14 +659,14 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_SortTasks_Tests, "Editor::DataStorag
 			/* 16 */ StringSorter->Strings.Emplace(TEXT(""));
 			/* 17 */ StringSorter->Strings.Emplace(TEXT(""));
 
-			TArray<RowHandle> Array = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 };
+			TArray<RowHandle> Array = { { 0 }, { 1 }, { 2 }, { 3 }, { 4 }, { 5 }, { 6 }, { 7 }, { 8 }, { 9 }, { 10 }, { 11 }, { 12 }, { 13 }, { 14 }, { 15 }, { 16 }, { 17 } };
 
 			FSortTasks Tasks;
 			Tasks.ComparativeSortRanges(Array, FStructArrayView(), *Storage, StringSorter, 2500);
 			RunTasks(Tasks, false);
 
 			CHECK_MESSAGE(TEXT("Sorted array didn't match expectation."), 
-				CompareRows(Array, { 0, 1, 3, 4, 6, 8, 9, 11, 14, 16, 17, 13, 7, 12, 15, 10, 5, 2 }));
+				CompareRows(Array, { { 0 }, { 1 }, { 3 }, { 4 }, { 6 }, { 8 }, { 9 }, { 11 }, { 14 }, { 16 }, { 17 }, { 13 }, { 7 }, { 12 }, { 15 }, { 10 }, { 5 }, { 2 } }));
 		}
 
 		SECTION("Comparative sort with empty names")
@@ -692,14 +692,14 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_SortTasks_Tests, "Editor::DataStorag
 			/* 16 */ NameSorter->Names.Emplace(TEXT(""));
 			/* 17 */ NameSorter->Names.Emplace(TEXT(""));
 
-			TArray<RowHandle> Array = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 };
+			TArray<RowHandle> Array = { { 0 }, { 1 }, { 2 }, { 3 }, { 4 }, { 5 }, { 6 }, { 7 }, { 8 }, { 9 }, { 10 }, { 11 }, { 12 }, { 13 }, { 14 }, { 15 }, { 16 }, { 17 } };
 
 			FSortTasks Tasks;
 			Tasks.ComparativeSortRanges(Array, FStructArrayView(), *Storage, NameSorter, 2500);
 			RunTasks(Tasks, false);
 
 			CHECK_MESSAGE(TEXT("Sorted array didn't match expectation."),
-				CompareRows(Array, { 0, 1, 3, 4, 6, 8, 9, 11, 14, 16, 17, 13, 7, 12, 15, 10, 5, 2 }));
+				CompareRows(Array, { { 0 }, { 1 }, { 3 }, { 4 }, { 6 }, { 8 }, { 9 }, { 11 }, { 14 }, { 16 }, { 17 }, { 13 }, { 7 }, { 12 }, { 15 }, { 10 }, { 5 }, { 2 } }));
 		}
 
 		SECTION("Comparative sort with empty names with none")
@@ -726,19 +726,19 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_SortTasks_Tests, "Editor::DataStorag
 			/* 16 */ NameSorter->Names.Emplace(TEXT(""));
 			/* 17 */ NameSorter->Names.Emplace(TEXT(""));
 
-			TArray<RowHandle> Array = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 };
+			TArray<RowHandle> Array = { { 0 }, { 1 }, { 2 }, { 3 }, { 4 }, { 5 }, { 6 }, { 7 }, { 8 }, { 9 }, { 10 }, { 11 }, { 12 }, { 13 }, { 14 }, { 15 }, { 16 }, { 17 } };
 
 			FSortTasks Tasks;
 			Tasks.ComparativeSortRanges(Array, FStructArrayView(), *Storage, NameSorter, 2500);
 			RunTasks(Tasks, false);
 
 			CHECK_MESSAGE(TEXT("Sorted array didn't match expectation."),
-				CompareRows(Array, { 13, 7, 12, 15, 0, 1, 3, 4, 6, 8, 9, 11, 14, 16, 17, 10, 5, 2 }));
+				CompareRows(Array, { { 13 }, { 7 }, { 12 }, { 15 }, { 0 }, { 1 }, { 3 }, { 4 }, { 6 }, { 8 }, { 9 }, { 11 }, { 14 }, { 16 }, { 17 }, { 10 }, { 5 }, { 2 } }));
 		}
 
 		SECTION("Merge sort - Equal range")
 		{
-			TArray<RowHandle> Array = { 1, 3, 5, 2, 4, 6 };
+			TArray<RowHandle> Array = { { 1 }, { 3 }, { 5 }, { 2 }, { 4 }, { 6 } };
 			TArray<RowHandle> Scratch;
 			Scratch.AddUninitialized(6);
 
@@ -746,12 +746,12 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_SortTasks_Tests, "Editor::DataStorag
 			Tasks.MergeSortedAdjacentRanges(Array, Scratch, FStructArrayView(), *Storage, SimpleSorter, 3);
 			RunTasks(Tasks, false);
 
-			CHECK_MESSAGE(TEXT("Sorted array didn't match expectation."), CompareRows(Array, { 1, 2, 3, 4, 5, 6 }));
+			CHECK_MESSAGE(TEXT("Sorted array didn't match expectation."), CompareRows(Array, { { 1 }, { 2 }, { 3 }, { 4 }, { 5 }, { 6 } }));
 		}
 
 		SECTION("Merge sort - Right fits in single left slot")
 		{
-			TArray<RowHandle> Array = { 1, 7, 9, 2, 4, 6 };
+			TArray<RowHandle> Array = { { 1 }, { 7 }, { 9 }, { 2 }, { 4 }, { 6 } };
 			TArray<RowHandle> Scratch;
 			Scratch.AddUninitialized(6);
 
@@ -759,12 +759,12 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_SortTasks_Tests, "Editor::DataStorag
 			Tasks.MergeSortedAdjacentRanges(Array, Scratch, FStructArrayView(), *Storage, SimpleSorter, 3);
 			RunTasks(Tasks, false);
 
-			CHECK_MESSAGE(TEXT("Sorted array didn't match expectation."), CompareRows(Array, { 1, 2, 4, 6, 7, 9 }));
+			CHECK_MESSAGE(TEXT("Sorted array didn't match expectation."), CompareRows(Array, { { 1 }, { 2 }, { 4 }, { 6 }, { 7 }, { 9 } }));
 		}
 
 		SECTION("Merge sort - Uneven split")
 		{
-			TArray<RowHandle> Array = { 1, 3, 5, 7, 2, 4};
+			TArray<RowHandle> Array = { { 1 }, { 3 }, { 5 }, { 7 }, { 2 }, { 4 } };
 			TArray<RowHandle> Scratch;
 			Scratch.AddUninitialized(6);
 
@@ -772,19 +772,19 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_SortTasks_Tests, "Editor::DataStorag
 			Tasks.MergeSortedAdjacentRanges(Array, Scratch, FStructArrayView(), *Storage, SimpleSorter, 4);
 			RunTasks(Tasks, false);
 
-			CHECK_MESSAGE(TEXT("Sorted array didn't match expectation."), CompareRows(Array, { 1, 2, 3, 4, 5, 7 }));
+			CHECK_MESSAGE(TEXT("Sorted array didn't match expectation."), CompareRows(Array, { { 1 }, { 2 }, { 3 }, { 4 }, { 5 }, { 7 } }));
 		}
 
 		SECTION("Bucketize Range - Single prefix")
 		{
 			TArray<RowHandle> Array = 
 			{ 
-				0x0101, 
-				0x0203, 
-				0x0105, 
-				0x0107, 
-				0x0202, 
-				0x0104
+				{				0x0101 }, 
+				{ 0x0203 }, 
+				{ 0x0105 }, 
+				{ 0x0107 }, 
+				{ 0x0202 }, 
+				{ 0x0104 }
 			};
 			TArray<FPrefix> Prefixes;
 			TArray<FPrefix> PrefixesShadow;
@@ -799,12 +799,12 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_SortTasks_Tests, "Editor::DataStorag
 
 			CHECK_MESSAGE(TEXT("Sorted array didn't match expectation."), CompareRows(Array, 
 				{ 
-					0x0101,
-					0x0104,
-					0x0105,
-					0x0107,
-					0x0202,
-					0x0203
+					{					0x0101 },
+					{ 0x0104 },
+					{ 0x0105 },
+					{ 0x0107 },
+					{ 0x0202 },
+					{ 0x0203 }
 				}));
 		}
 
@@ -812,12 +812,12 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_SortTasks_Tests, "Editor::DataStorag
 		{
 			TArray<RowHandle> Array =
 			{
-				0x0101,
-				0x0203,
-				0x0105,
-				0x0107,
-				0x0202,
-				0x0104
+				{				0x0101 },
+				{ 0x0203 },
+				{ 0x0105 },
+				{ 0x0107 },
+				{ 0x0202 },
+				{ 0x0104 }
 			};
 			TArray<FPrefix> Prefixes;
 			TArray<FPrefix> PrefixesShadow;
@@ -833,12 +833,12 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_SortTasks_Tests, "Editor::DataStorag
 
 			CHECK_MESSAGE(TEXT("Sorted array didn't match expectation."), CompareRows(Array,
 				{
-					0x0101,
-					0x0104,
-					0x0105,
-					0x0107,
-					0x0202,
-					0x0203
+					{					0x0101 },
+					{ 0x0104 },
+					{ 0x0105 },
+					{ 0x0107 },
+					{ 0x0202 },
+					{ 0x0203 }
 				}));
 		}
 
@@ -846,12 +846,12 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_SortTasks_Tests, "Editor::DataStorag
 		{
 			TArray<RowHandle> Array =
 			{
-				0x1108,
-				0x2218,
-				0x1118,
-				0x1128,
-				0x2210,
-				0x1120
+				{				0x1108 },
+				{ 0x2218 },
+				{ 0x1118 },
+				{ 0x1128 },
+				{ 0x2210 },
+				{ 0x1120 }
 			};
 			TArray<FPrefix> Prefixes;
 			TArray<FPrefix> PrefixesShadow;
@@ -867,12 +867,12 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_SortTasks_Tests, "Editor::DataStorag
 
 			CHECK_MESSAGE(TEXT("Sorted array didn't match expectation."), CompareRows(Array,
 				{
-					0x1108,
-					0x1118,
-					0x1120,
-					0x1128,
-					0x2210,
-					0x2218
+					{					0x1108 },
+					{ 0x1118 },
+					{ 0x1120 },
+					{ 0x1128 },
+					{ 0x2210 },
+					{ 0x2218 }
 				}));
 		}
 
@@ -885,7 +885,7 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_SortTasks_Tests, "Editor::DataStorag
 
 				for (int32 Random = 0; Random < Count; ++Random)
 				{
-					Array.Add(FMath::Rand32());
+					Array.Add(FTedsRowHandle{ static_cast<uint64>(FMath::Rand32()) });
 				}
 
 				TArray<RowHandle> Compare = Array;
@@ -961,7 +961,7 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_SortNode_Integration_Tests, "Editor:
 			/* 17 */ StringSorter->Strings.Emplace(TEXT(""));
 
 			FRowHandleArray Array(FRowHandleArrayView(
-				{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 },
+				{				{ 0 }, { 1 }, { 2 }, { 3 }, { 4 }, { 5 }, { 6 }, { 7 }, { 8 }, { 9 }, { 10 }, { 11 }, { 12 }, { 13 }, { 14 }, { 15 }, { 16 }, { 17 } },
 				FRowHandleArrayView::EFlags::IsUnique));
 			
 			TSharedPtr<FRowArrayNode> ArrayNode = MakeShared<FRowArrayNode>(Array);
@@ -971,7 +971,7 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_SortNode_Integration_Tests, "Editor:
 			UpdateNode(*Storage, SortNode);
 			
 			CHECK_MESSAGE(TEXT("Sorted array didn't match expectation."),
-				CompareRows(SortNode->GetRows(), {0, 1, 3, 4, 6, 8, 9, 11, 14, 16, 17, 13, 7, 12, 15, 10, 5, 2}));
+				CompareRows(SortNode->GetRows(), { { 0 }, { 1 }, { 3 }, { 4 }, { 6 }, { 8 }, { 9 }, { 11 }, { 14 }, { 16 }, { 17 }, { 13 }, { 7 }, { 12 }, { 15 }, { 10 }, { 5 }, { 2 } }));
 		}
 
 		SECTION("Full sort single names")
@@ -998,7 +998,7 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_SortNode_Integration_Tests, "Editor:
 			/* 17 */ NameSorter->Names.Emplace(TEXT(""));
 
 			FRowHandleArray Array(FRowHandleArrayView(
-				{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 },
+				{				{ 0 }, { 1 }, { 2 }, { 3 }, { 4 }, { 5 }, { 6 }, { 7 }, { 8 }, { 9 }, { 10 }, { 11 }, { 12 }, { 13 }, { 14 }, { 15 }, { 16 }, { 17 } },
 				FRowHandleArrayView::EFlags::IsUnique));
 
 			TSharedPtr<FRowArrayNode> ArrayNode = MakeShared<FRowArrayNode>(Array);
@@ -1008,7 +1008,7 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_SortNode_Integration_Tests, "Editor:
 			UpdateNode(*Storage, SortNode);
 
 			CHECK_MESSAGE(TEXT("Sorted array didn't match expectation."),
-				CompareRows(SortNode->GetRows(), { 0, 1, 3, 4, 6, 8, 9, 11, 14, 16, 17, 13, 7, 12, 15, 10, 5, 2 }));
+				CompareRows(SortNode->GetRows(), { { 0 }, { 1 }, { 3 }, { 4 }, { 6 }, { 8 }, { 9 }, { 11 }, { 14 }, { 16 }, { 17 }, { 13 }, { 7 }, { 12 }, { 15 }, { 10 }, { 5 }, { 2 } }));
 		}
 
 		SECTION("Full sort single names with none")
@@ -1036,7 +1036,7 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_SortNode_Integration_Tests, "Editor:
 			/* 17 */ NameSorter->Names.Emplace(TEXT(""));
 
 			FRowHandleArray Array(FRowHandleArrayView(
-				{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 },
+				{				{ 0 }, { 1 }, { 2 }, { 3 }, { 4 }, { 5 }, { 6 }, { 7 }, { 8 }, { 9 }, { 10 }, { 11 }, { 12 }, { 13 }, { 14 }, { 15 }, { 16 }, { 17 } },
 				FRowHandleArrayView::EFlags::IsUnique));
 
 			TSharedPtr<FRowArrayNode> ArrayNode = MakeShared<FRowArrayNode>(Array);
@@ -1046,7 +1046,7 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_SortNode_Integration_Tests, "Editor:
 			UpdateNode(*Storage, SortNode);
 
 			CHECK_MESSAGE(TEXT("Sorted array didn't match expectation."),
-				CompareRows(SortNode->GetRows(), { 13, 7, 12, 15, 0, 1, 3, 4, 6, 8, 9, 11, 14, 16, 17, 10, 5, 2 }));
+				CompareRows(SortNode->GetRows(), { { 13 }, { 7 }, { 12 }, { 15 }, { 0 }, { 1 }, { 3 }, { 4 }, { 6 }, { 8 }, { 9 }, { 11 }, { 14 }, { 16 }, { 17 }, { 10 }, { 5 }, { 2 } }));
 		}
 	}
 }
@@ -1112,7 +1112,7 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_Scratch_Tests, "Editor::DataStorage:
 		{
 			// A map from row handle to slot would have collapsed these into one instance, which is the reason the slot travels
 			// inside the element being sorted instead. FRowHandleArray doesn't guarantee uniqueness, so this is reachable.
-			TArray<RowHandle> Rows = { 5, 5, 5, 2, 5 };
+			TArray<RowHandle> Rows = { { 5 }, { 5 }, { 5 }, { 2 }, { 5 } };
 			TSharedPtr<FCachingTestSorter> Sorter = MakeShared<FCachingTestSorter>();
 			Sorter->ExpectedRowCount = Rows.Num();
 
@@ -1450,7 +1450,7 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_ComparativeSort_Tests,
 			// sorted. Nothing enforces that: it holds only because the comparative sort ahead of it built runs of exactly that
 			// size, so the two have to be given the same value.
 			constexpr int32 SplitPosition = 4;
-			TArray<RowHandle> Rows = { 0, 2, 4, 6, 1, 3, 5, 7 };
+			TArray<RowHandle> Rows = { { 0 }, { 2 }, { 4 }, { 6 }, { 1 }, { 3 }, { 5 }, { 7 } };
 			TSharedPtr<FCachingComparativeTestSorter> Sorter = MakeShared<FCachingComparativeTestSorter>();
 			Sorter->ExpectedRowCount = Rows.Num();
 

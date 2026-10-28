@@ -86,7 +86,7 @@ namespace UE::Editor::DataStorage::NavigationContext::Tests
 			TArray<RowHandle> Result;
 			if (const FNavigationViewScopeColumn* Scope = DataStorage->GetColumn<FNavigationViewScopeColumn>(ViewScopeRow))
 			{
-				Algo::Transform(Scope->Targets, Result, [](const FTedsRowHandle& Handle) { return Handle.RowHandle; });
+				Algo::Transform(Scope->Targets, Result, [](const FTedsRowHandle& Handle) { return Handle; });
 			}
 			return Result;
 		}
@@ -94,7 +94,7 @@ namespace UE::Editor::DataStorage::NavigationContext::Tests
 		RowHandle GetCurrentTarget(RowHandle ViewScopeRow) const
 		{
 			const FNavigationViewScopeColumn* Scope = DataStorage->GetColumn<FNavigationViewScopeColumn>(ViewScopeRow);
-			return Scope ? Scope->CurrentTarget.RowHandle : InvalidRowHandle;
+			return Scope ? Scope->CurrentTarget : InvalidRowHandle;
 		}
 
 		int32 GetHistoryLength() const
@@ -182,7 +182,7 @@ namespace UE::Editor::DataStorage::NavigationContext::Tests
 				const FNavigationHistoryColumn* History = Controller->GetHistory();
 				if (TestNotNull(TEXT("History column"), History))
 				{
-					TestEqual(TEXT("Current view scope"), History->Current.RowHandle, InvalidRowHandle);
+					TestEqual(TEXT("Current view scope"), History->Current, InvalidRowHandle);
 					TestEqual(TEXT("History length"), History->HistoryLength, 0);
 				}
 			});
@@ -349,10 +349,10 @@ namespace UE::Editor::DataStorage::NavigationContext::Tests
 
 				if (TestNotNull(TEXT("First link column"), FirstLink) && TestNotNull(TEXT("Second link column"), SecondLink))
 				{
-					TestEqual(TEXT("First has no previous"), FirstLink->Previous.RowHandle, InvalidRowHandle);
-					TestEqual(TEXT("First points at second"), FirstLink->Next.RowHandle, Second);
-					TestEqual(TEXT("Second points back at first"), SecondLink->Previous.RowHandle, First);
-					TestEqual(TEXT("Second has no next"), SecondLink->Next.RowHandle, InvalidRowHandle);
+					TestEqual(TEXT("First has no previous"), FirstLink->Previous, InvalidRowHandle);
+					TestEqual(TEXT("First points at second"), FirstLink->Next, Second);
+					TestEqual(TEXT("Second points back at first"), SecondLink->Previous, First);
+					TestEqual(TEXT("Second has no next"), SecondLink->Next, InvalidRowHandle);
 				}
 			});
 
@@ -684,7 +684,7 @@ namespace UE::Editor::DataStorage::NavigationContext::Tests
 				TestEqual(TEXT("Current view scope row"), Detached.GetCurrentViewScopeRow(), InvalidRowHandle);
 				TestFalse(TEXT("Can go back"), Detached.CanGoBack());
 				TestFalse(TEXT("Can go forward"), Detached.CanGoForward());
-				TestEqual(TEXT("Navigate to"), Detached.NavigateTo({ .TargetRow = 1 }), InvalidRowHandle);
+				TestEqual(TEXT("Navigate to"), Detached.NavigateTo({ .TargetRow = { 1 } }), InvalidRowHandle);
 				TestEqual(TEXT("Go back"), Detached.GoBack(), InvalidRowHandle);
 				TestEqual(TEXT("Go forward"), Detached.GoForward(), InvalidRowHandle);
 			});

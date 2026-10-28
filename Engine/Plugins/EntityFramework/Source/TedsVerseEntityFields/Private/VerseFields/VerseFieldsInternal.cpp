@@ -79,12 +79,12 @@ namespace UE::EntityEditor::VerseFields
 		}
 
 		// Guard against double-registration for the same NewRow key.
-		const RowHandle ExistingFieldRow = Storage.LookupMappedRow(VerseFieldPendingDomain, FMapKeyView(NewRow));
+		const RowHandle ExistingFieldRow = Storage.LookupMappedRow(VerseFieldPendingDomain, FMapKeyView(NewRow.AsNumber()));
 		if (ExistingFieldRow != InvalidRowHandle && ExistingFieldRow != FieldRow)
 		{
 			// A different Field row was already pending for this new row. Retire the stale one.
-			UE_LOGF(LogTemp, Warning, "[VerseFields] Double-registration for pending NewRow %llu; retiring stale FieldRow %llu.", (uint64)NewRow, (uint64)ExistingFieldRow);
-			Storage.RemoveRowMapping(VerseFieldPendingDomain, FMapKeyView(NewRow));
+			UE_LOGF(LogTemp, Warning, "[VerseFields] Double-registration for pending NewRow %llu; retiring stale FieldRow %llu.", NewRow.AsNumber(), ExistingFieldRow.AsNumber());
+			Storage.RemoveRowMapping(VerseFieldPendingDomain, FMapKeyView(NewRow.AsNumber()));
 			DestroyFieldRowAndItsRelations(Storage, ExistingFieldRow);
 		}
 		else if (ExistingFieldRow == FieldRow)
@@ -94,7 +94,7 @@ namespace UE::EntityEditor::VerseFields
 		}
 
 		// Register pending entry.
-		Storage.MapRow(VerseFieldPendingDomain, FMapKey(NewRow), FieldRow);
+		Storage.MapRow(VerseFieldPendingDomain, FMapKey(NewRow.AsNumber()), FieldRow);
 		Storage.AddColumn(FieldRow, FVerseFieldPendingReinstancingColumn{ .NewRow = FTedsRowHandle(NewRow) });
 	}
 
@@ -106,13 +106,13 @@ namespace UE::EntityEditor::VerseFields
 			return InvalidRowHandle;
 		}
 
-		const RowHandle FieldRow = Storage.LookupMappedRow(VerseFieldPendingDomain, FMapKeyView(NewRow));
+		const RowHandle FieldRow = Storage.LookupMappedRow(VerseFieldPendingDomain, FMapKeyView(NewRow.AsNumber()));
 		if (FieldRow == InvalidRowHandle)
 		{
 			return InvalidRowHandle;
 		}
 
-		Storage.RemoveRowMapping(VerseFieldPendingDomain, FMapKeyView(NewRow));
+		Storage.RemoveRowMapping(VerseFieldPendingDomain, FMapKeyView(NewRow.AsNumber()));
 		Storage.RemoveColumn(FieldRow, FVerseFieldPendingReinstancingColumn::StaticStruct());
 		return FieldRow;
 	}

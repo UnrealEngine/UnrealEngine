@@ -761,9 +761,9 @@ void component::NotifyEditorCreated()
 				CoreProvider->SetParentRow(HierarchyHandle, ComponentRow, EntityRow);
 				UE_LOGF(LogEntity, VeryVerbose, "Component %ls(0x%p) initializing TEDS Row (%llu). Entity: %ls(0x%p) with row (%llu)",
 					*GetNameSafe(this), this,
-					ComponentRow,
+					ComponentRow.AsNumber(),
 					*GetNameSafe(Entity), (entity*)Entity,
-					EntityRow);
+					EntityRow.AsNumber());
 			}
 		}
 	}

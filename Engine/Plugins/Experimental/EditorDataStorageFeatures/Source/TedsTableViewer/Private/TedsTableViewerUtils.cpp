@@ -199,14 +199,9 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 
 	}
 
-	void CreateRowMappingKey(const FName& InHierarchyIdentifier, const TableViewerItemPtr InItem, FMapKey& OutMapKey)
-	{
-		CreateRowMappingKey(InHierarchyIdentifier, InItem.RowHandle, OutMapKey);
-	}
-	
 	void CreateRowMappingKey(const FName& InHierarchyIdentifier, const RowHandle InItem, FMapKey& OutMapKey)
 	{
-		OutMapKey = FMapKey(FString::Printf(TEXT("%s.%llu"), *InHierarchyIdentifier.ToString(), InItem));
+		OutMapKey = FMapKey(FString::Printf(TEXT("%s.%llu"), *InHierarchyIdentifier.ToString(), InItem.AsNumber()));
 	}
 	
 	RowHandle GetTableViewerRowUiRow(const ICoreProvider* DataStorage, const RowHandle ChildWidgetRow)

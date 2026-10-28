@@ -27,7 +27,7 @@ int32 ForEachLinkedRow(RowHandle StartRow, const FLinkResolver& Resolver, const 
 	TOptional<FNavigationHistoryLinkColumn> StartLink = Resolver(StartRow);
 	if (!StartLink.IsSet())
 	{
-		UE_LOGF(LogTedsNavigationContext, Error, "Could not find a FNavigationHistoryLinkColumn on %llu", StartRow);
+		UE_LOGF(LogTedsNavigationContext, Error, "Could not find a FNavigationHistoryLinkColumn on %llu", StartRow.AsNumber());
 		return 0;
 	}
 
@@ -54,7 +54,7 @@ int32 ForEachLinkedRow(RowHandle StartRow, const FLinkResolver& Resolver, const 
 			Visitor(Row);
 			++VisitCount;
 
-			Row = bFollowNext ? Link->Next.RowHandle : Link->Previous.RowHandle;
+			Row = bFollowNext ? Link->Next : Link->Previous;
 		}
 	};
 
@@ -94,7 +94,7 @@ int32 RemoveLinkedRows(ICoreProvider& DataStorage, RowHandle StartRow, const FLi
 		},
 		[&DataStorage](RowHandle Row)
 		{
-			UE_LOGF(LogTedsNavigationContext, VeryVerbose, "Removing linked view scope %llu", Row);
+			UE_LOGF(LogTedsNavigationContext, VeryVerbose, "Removing linked view scope %llu", Row.AsNumber());
 			DataStorage.RemoveRow(Row);
 		},
 		Options
@@ -110,7 +110,7 @@ RowHandle GetLinkedRow(ICoreProvider& DataStorage, RowHandle Row, ELinkDirection
 
 	if (const FNavigationHistoryLinkColumn* Link = DataStorage.GetColumn<FNavigationHistoryLinkColumn>(Row))
 	{
-		const RowHandle Result = Direction == ELinkDirection::Previous ? Link->Previous.RowHandle : Link->Next.RowHandle;
+		const RowHandle Result = Direction == ELinkDirection::Previous ? Link->Previous : Link->Next;
 		if (DataStorage.IsRowAvailable(Result))
 		{
 			return Result;

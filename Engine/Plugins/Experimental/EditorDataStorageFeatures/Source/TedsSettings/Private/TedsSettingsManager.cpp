@@ -467,7 +467,7 @@ void FTedsSettingsManager::UpdateSettingsCategory(TSharedPtr<ISettingsCategory> 
 	check(DataStorageCompatibility);
 
 	const FSettingsNameColumn* ContainerNameColumn = DataStorage->GetColumn<FSettingsNameColumn>(ContainerRow);
-	checkf(ContainerNameColumn, TEXT("FSettingsNameColumn must exist on ContainerRow: %llu"), ContainerRow);
+	checkf(ContainerNameColumn, TEXT("FSettingsNameColumn must exist on ContainerRow: %llu"), ContainerRow.AsNumber());
 
 	const FName ContainerName = ContainerNameColumn->Name;
 	const FName CategoryName = SettingsCategory->GetName();

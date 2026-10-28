@@ -296,12 +296,12 @@ namespace UE::Editor::DataStorage::Legacy
 
 	bool FCommandBuffer::Execute_IsRowAvailable(const FMassEntityManager& MassEntityManager, RowHandle Row)
 	{
-		return MassEntityManager.IsEntityValid(FMassEntityHandle::FromNumber(Row));
+		return MassEntityManager.IsEntityValid(FMassEntityHandle::FromNumber(Row.AsNumber()));
 	}
 
 	bool FCommandBuffer::Execute_IsRowAssigned(const FMassEntityManager& MassEntityManager, RowHandle Row)
 	{
-		return MassEntityManager.IsEntityActive(FMassEntityHandle::FromNumber(Row));
+		return MassEntityManager.IsEntityActive(FMassEntityHandle::FromNumber(Row.AsNumber()));
 	}
 
 	void FCommandBuffer::Execute_AddColumnCommand(FMassEntityManager& MassEntityManager, RowHandle Row,
@@ -323,7 +323,7 @@ namespace UE::Editor::DataStorage::Legacy
 			checkf(UE::Mass::IsA<FMassFragment>(ColumnType),
 				TEXT("Trying to create a data column for '%s' from a deferred command that isn't a data column."), *ColumnType->GetName());
 
-			FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
+			FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row.AsNumber());
 			FStructView Column = MassEntityManager.GetFragmentDataStruct(Entity, ColumnType);
 			// Only add if not already added to avoid asserts from Mass.
 			if (!Column.IsValid())
@@ -346,7 +346,7 @@ namespace UE::Editor::DataStorage::Legacy
 	{
 		if (SharedColumn.IsValid() && Execute_IsRowAssigned(MassEntityManager, Row))
 		{
-			FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
+			FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row.AsNumber());
 			MassEntityManager.AddConstSharedFragmentToEntity(Entity, SharedColumn);
 		}
 	}
@@ -356,7 +356,7 @@ namespace UE::Editor::DataStorage::Legacy
 	{
 		if (ColumnType.IsChildOf(FTedsSharedColumn::StaticStruct()) && Execute_IsRowAssigned(MassEntityManager, Row))
 		{
-			FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
+			FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row.AsNumber());
 			MassEntityManager.RemoveConstSharedFragmentFromEntity(Entity, &ColumnType);
 		}
 	}

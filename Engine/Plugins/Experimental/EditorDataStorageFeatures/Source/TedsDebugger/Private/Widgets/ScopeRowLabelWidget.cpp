@@ -20,7 +20,7 @@ TSharedPtr<SWidget> FScopeRowLabelWidgetConstructor::CreateWidget(
 {
 	using namespace UE::Editor::DataStorage;
 
-	const FString RowHandleString = LexToString(TargetRow);
+	const FString RowHandleString = LexToString(TargetRow.AsNumber());
 
 	return SNew(STextBlock)
 		.Text_Lambda([DataStorage, TargetRow, RowHandleString]()

@@ -207,7 +207,7 @@ namespace UE::EntityEditor::AccessSpecifier
 			{
 				UE_LOGF(LogFieldAccessUtil, Warning,
 					"ApplyAccess: Field row %" UINT64_FMT " (%ls) does not declare its Verse field; refusing to author an access specifier on it.",
-					Target.FieldRow, *GetPathNameSafe(Object));
+					Target.FieldRow.AsNumber(), *GetPathNameSafe(Object));
 				continue;
 			}
 

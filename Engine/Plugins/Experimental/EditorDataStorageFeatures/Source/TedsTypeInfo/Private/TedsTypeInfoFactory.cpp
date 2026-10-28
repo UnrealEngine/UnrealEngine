@@ -388,7 +388,7 @@ bool UTypeInfoFactory::TryAddTypeInfo(UE::Editor::DataStorage::ICoreProvider& Da
 	{
 		const UVerseClass* VerseClassInfo = Cast<UVerseClass>(ClassInfo);
 
-		if (RowHandle TypeRowHandle = Compatibility->AddCompatibleObject(const_cast<UStruct*>(InTypeInfo)))
+		if (RowHandle TypeRowHandle = Compatibility->AddCompatibleObject(const_cast<UStruct*>(InTypeInfo)); TypeRowHandle != FTedsRowHandle{})
 		{
 			// The row is only reserved at this point, so every separate column change would queue its own deferred command.
 			Queries::FBuilderScope Scope = DataStorage.CreateBuilderScope(TypeRowHandle);
@@ -414,7 +414,7 @@ bool UTypeInfoFactory::TryAddTypeInfo(UE::Editor::DataStorage::ICoreProvider& Da
 	const UScriptStruct* StructData = Cast<UScriptStruct>(InTypeInfo);
 	if (StructData && FilterStructInfo(StructData))
 	{
-		if (RowHandle TypeRowHandle = Compatibility->AddCompatibleObject(const_cast<UStruct*>(InTypeInfo)))
+		if (RowHandle TypeRowHandle = Compatibility->AddCompatibleObject(const_cast<UStruct*>(InTypeInfo)); TypeRowHandle != FTedsRowHandle{})
 		{
 			Queries::FBuilderScope Scope = DataStorage.CreateBuilderScope(TypeRowHandle);
 			AddCommonColumns(DataStorage, Scope, StructData);

@@ -89,7 +89,7 @@ TEST_CASE_NAMED(FRowHandleArray_Tests, "Editor::DataStorage::Row Handle Array (F
 	SECTION("Add first row")
 	{
 		FRowHandleArray Array;
-		Array.Add(1);
+		Array.Add(FTedsRowHandle{ 1 });
 		CHECK_MESSAGE(TEXT("Array still empty after adding row."), !Array.GetRows().IsEmpty());
 		CHECK_MESSAGE(TEXT("Arrays with one element should be considered sorted."), Array.IsSorted());
 	}
@@ -97,8 +97,8 @@ TEST_CASE_NAMED(FRowHandleArray_Tests, "Editor::DataStorage::Row Handle Array (F
 	SECTION("Add second row with higher number")
 	{
 		FRowHandleArray Array;
-		Array.Add(1);
-		Array.Add(2);
+		Array.Add(FTedsRowHandle{ 1 });
+		Array.Add(FTedsRowHandle{ 2 });
 
 		CHECK_MESSAGE(TEXT("Array still empty after adding row."), !Array.GetRows().IsEmpty());
 		CHECK_MESSAGE(TEXT("Arrays should be sorted."), Array.IsSorted());
@@ -107,8 +107,8 @@ TEST_CASE_NAMED(FRowHandleArray_Tests, "Editor::DataStorage::Row Handle Array (F
 	SECTION("Add second row with lower number")
 	{
 		FRowHandleArray Array;
-		Array.Add(2);
-		Array.Add(1);
+		Array.Add(FTedsRowHandle{ 2 });
+		Array.Add(FTedsRowHandle{ 1 });
 
 		CHECK_MESSAGE(TEXT("Array still empty after adding row."), !Array.GetRows().IsEmpty());
 		CHECK_MESSAGE(TEXT("Arrays should not be sorted."), !Array.IsSorted());
@@ -116,17 +116,17 @@ TEST_CASE_NAMED(FRowHandleArray_Tests, "Editor::DataStorage::Row Handle Array (F
 
 	SECTION("Append sorted list with unique higher values")
 	{
-		RowHandle ArrayData0[] = { 1, 2, 3 };
+		RowHandle ArrayData0[] = { { 1 }, { 2 }, { 3 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData0, 
 			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 
-		RowHandle ArrayData1[] = { 4, 5, 6 };
+		RowHandle ArrayData1[] = { { 4 }, { 5 }, { 6 } };
 		FRowHandleArrayView NewValues(ArrayData1,
 			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
 
 		Array.Append(NewValues);
 		
-		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { 1, 2, 3, 4, 5, 6 }));
+		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { { 1 }, { 2 }, { 3 }, { 4 }, { 5 }, { 6 } }));
 		CHECK_MESSAGE(TEXT("Arrays should be sorted."), Array.IsSorted());
 		CHECK_MESSAGE(TEXT("Arrays should be unique."), Array.IsUnique());
 	}
@@ -135,117 +135,117 @@ TEST_CASE_NAMED(FRowHandleArray_Tests, "Editor::DataStorage::Row Handle Array (F
 	{
 		using namespace UE::Editor::DataStorage::Tests::Private;
 
-		RowHandle ArrayData0[] = { 1, 2, 3 };
+		RowHandle ArrayData0[] = { { 1 }, { 2 }, { 3 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData0,
 			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 
-		RowHandle ArrayData1[] = { 3, 4, 5 };
+		RowHandle ArrayData1[] = { { 3 }, { 4 }, { 5 } };
 		FRowHandleArrayView NewValues(ArrayData1,
 			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
 
 		Array.Append(NewValues);
 
-		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { 1, 2, 3, 3, 4, 5 }));
+		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { { 1 }, { 2 }, { 3 }, { 3 }, { 4 }, { 5 } }));
 		CHECK_MESSAGE(TEXT("Arrays should be sorted."), Array.IsSorted());
 		CHECK_MESSAGE(TEXT("Arrays should not be unique."), !Array.IsUnique());
 	}
 
 	SECTION("Append sorted list with unsorted higher values")
 	{
-		RowHandle ArrayData0[] = { 1, 2, 3 };
+		RowHandle ArrayData0[] = { { 1 }, { 2 }, { 3 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData0,
 			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 
-		RowHandle ArrayData1[] = { 5, 7, 6};
+		RowHandle ArrayData1[] = { { 5 }, { 7 }, { 6 } };
 		FRowHandleArrayView NewValues(ArrayData1, FRowHandleArrayView::EFlags::IsUnique);
 
 		Array.Append(NewValues);
 
-		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { 1, 2, 3, 5, 7, 6 }));
+		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { { 1 }, { 2 }, { 3 }, { 5 }, { 7 }, { 6 } }));
 		CHECK_MESSAGE(TEXT("Arrays should not be sorted."), !Array.IsSorted());
 		CHECK_MESSAGE(TEXT("Arrays should not be unique."), !Array.IsUnique());
 	}
 
 	SECTION("Remove row from sorted array.")
 	{
-		RowHandle ArrayData[] = { 1, 2, 3, 4, 5 };
+		RowHandle ArrayData[] = { { 1 }, { 2 }, { 3 }, { 4 }, { 5 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData,
 			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 
-		Array.Remove(4);
+		Array.Remove(FTedsRowHandle{ 4 });
 
 		CHECK_MESSAGE(TEXT("Not the expected number of rows."), Array.Num() == 4);
-		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { 1, 2, 3, 5 }));
+		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { { 1 }, { 2 }, { 3 }, { 5 } }));
 	}
 
 	SECTION("Remove row from unsorted array.")
 	{
-		RowHandle ArrayData[] = { 3, 1, 5, 2, 4 };
+		RowHandle ArrayData[] = { { 3 }, { 1 }, { 5 }, { 2 }, { 4 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsUnique));
 
-		Array.Remove(2);
+		Array.Remove(FTedsRowHandle{ 2 });
 
 		CHECK_MESSAGE(TEXT("Not the expected number of rows."), Array.Num() == 4);
-		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { 3, 1, 5, 4 }));
+		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { { 3 }, { 1 }, { 5 }, { 4 } }));
 	}
 
 	SECTION("Remove rows from sorted array.")
 	{
-		RowHandle ArrayData[] = { 1, 2, 3, 4, 5 };
+		RowHandle ArrayData[] = { { 1 }, { 2 }, { 3 }, { 4 }, { 5 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData,
 			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 
-		Array.Remove({2, 6, 5});
+		Array.Remove({ { 2 }, { 6 }, { 5 } });
 
 		CHECK_MESSAGE(TEXT("Not the expected number of rows."), Array.Num() == 3);
-		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { 1, 3, 4 }));
+		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { { 1 }, { 3 }, { 4 } }));
 	}
 
 	SECTION("Remove rows from unsorted array.")
 	{
-		RowHandle ArrayData[] = { 3, 1, 5, 2, 4 };
+		RowHandle ArrayData[] = { { 3 }, { 1 }, { 5 }, { 2 }, { 4 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsUnique));
 
-		Array.Remove({ 1, 6, 4 });
+		Array.Remove({ { 1 }, { 6 }, { 4 } });
 
 		CHECK_MESSAGE(TEXT("Not the expected number of rows."), Array.Num() == 3);
 		Array.Sort(); // Sort because the order of the rows will be jumbled after the call to remove.
-		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { 2, 3, 5 }));
+		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { { 2 }, { 3 }, { 5 } }));
 	}
 
 	SECTION("Remove rows from sorted array with a sorted list.")
 	{
-		RowHandle ArrayData[] = { 1, 2, 3, 4, 5 };
+		RowHandle ArrayData[] = { { 1 }, { 2 }, { 3 }, { 4 }, { 5 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData,
 			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 
-		RowHandle RemoveRows[] = { 2, 5 };
+		RowHandle RemoveRows[] = { { 2 }, { 5 } };
 		FRowHandleArrayView RemoveRowsView(RemoveRows, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
 
 		Array.Remove(RemoveRowsView);
 
 		CHECK_MESSAGE(TEXT("Not the expected number of rows."), Array.Num() == 3);
-		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { 1, 3, 4 }));
+		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { { 1 }, { 3 }, { 4 } }));
 	}
 
 	SECTION("Remove rows from sorted array with a sorted list and additional row.")
 	{
-		RowHandle ArrayData[] = { 1, 2, 3, 4, 5 };
+		RowHandle ArrayData[] = { { 1 }, { 2 }, { 3 }, { 4 }, { 5 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData,
 			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 
-		RowHandle RemoveRows[] = { 2, 5, 6 };
+		RowHandle RemoveRows[] = { { 2 }, { 5 }, { 6 } };
 		FRowHandleArrayView RemoveRowsView (RemoveRows, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
 
 		Array.Remove(RemoveRowsView);
 
 		CHECK_MESSAGE(TEXT("Not the expected number of rows."), Array.Num() == 3);
-		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { 1, 3, 4 }));
+		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { { 1 }, { 3 }, { 4 } }));
 	}
 
 	SECTION("Remove rows from sorted array with an empty list.")
 	{
-		RowHandle ArrayData[] = { 1, 2, 3, 4, 5 };
+		RowHandle ArrayData[] = { { 1 }, { 2 }, { 3 }, { 4 }, { 5 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData,
 			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 
@@ -255,112 +255,112 @@ TEST_CASE_NAMED(FRowHandleArray_Tests, "Editor::DataStorage::Row Handle Array (F
 		Array.Remove(RemoveRowsView);
 
 		CHECK_MESSAGE(TEXT("Not the expected number of rows."), Array.Num() == 5);
-		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { 1, 2, 3, 4, 5 }));
+		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { { 1 }, { 2 }, { 3 }, { 4 }, { 5 } }));
 	}
 
 	SECTION("Remove rows from sorted array with a sorted list and duplicates.")
 	{
-		RowHandle ArrayData[] = { 1, 2, 3, 4, 5 };
+		RowHandle ArrayData[] = { { 1 }, { 2 }, { 3 }, { 4 }, { 5 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData,
 			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 
-		RowHandle RemoveRows[] = { 2, 2, 3, 5, 5, 5 };
+		RowHandle RemoveRows[] = { { 2 }, { 2 }, { 3 }, { 5 }, { 5 }, { 5 } };
 		FRowHandleArrayView RemoveRowsView(RemoveRows, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
 
 		Array.Remove(RemoveRowsView);
 
 		CHECK_MESSAGE(TEXT("Not the expected number of rows."), Array.Num() == 2);
-		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { 1, 4 }));
+		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { { 1 }, { 4 } }));
 	}
 
 	SECTION("Remove rows from sorted array with a sorted list without any matching entries.")
 	{
-		RowHandle ArrayData[] = { 1, 2, 3, 4, 5 };
+		RowHandle ArrayData[] = { { 1 }, { 2 }, { 3 }, { 4 }, { 5 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData,
 			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 
-		RowHandle RemoveRows[] = { 6, 7, 8, 9 };
+		RowHandle RemoveRows[] = { { 6 }, { 7 }, { 8 }, { 9 } };
 		FRowHandleArrayView RemoveRowsView(RemoveRows, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
 
 		Array.Remove(RemoveRowsView);
 
 		CHECK_MESSAGE(TEXT("Not the expected number of rows."), Array.Num() == 5);
-		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { 1, 2, 3, 4, 5 }));
+		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { { 1 }, { 2 }, { 3 }, { 4 }, { 5 } }));
 	}
 
 	SECTION("Remove rows from sorted array with a sorted list whose last row is the first match.")
 	{
-		RowHandle ArrayData[] = { 1, 2 };
+		RowHandle ArrayData[] = { { 1 }, { 2 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData,
 			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 
 		// The view only covers the first row, so the row after it in memory must not be treated as a row to remove.
-		RowHandle RemoveRows[] = { 1, 2 };
+		RowHandle RemoveRows[] = { { 1 }, { 2 } };
 		FRowHandleArrayView RemoveRowsView(RemoveRows, 1, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
 
 		Array.Remove(RemoveRowsView);
 
 		CHECK_MESSAGE(TEXT("Not the expected number of rows."), Array.Num() == 1);
-		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { 2 }));
+		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { { 2 } }));
 	}
 
 	SECTION("Remove rows from sorted array with a sorted list whose remaining rows are all lower than the next row.")
 	{
-		RowHandle ArrayData[] = { 1, 5, 9 };
+		RowHandle ArrayData[] = { { 1 }, { 5 }, { 9 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData,
 			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 
 		// The view only covers the first two rows, so the rows after it in memory must not be treated as rows to remove.
-		RowHandle RemoveRows[] = { 1, 2, 3, 9 };
+		RowHandle RemoveRows[] = { { 1 }, { 2 }, { 3 }, { 9 } };
 		FRowHandleArrayView RemoveRowsView(RemoveRows, 2, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
 
 		Array.Remove(RemoveRowsView);
 
 		CHECK_MESSAGE(TEXT("Not the expected number of rows."), Array.Num() == 2);
-		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { 5, 9 }));
+		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { { 5 }, { 9 } }));
 	}
 
 	SECTION("Contains row sorted")
 	{
-		RowHandle ArrayData[] = { 1, 2, 3 };
+		RowHandle ArrayData[] = { { 1 }, { 2 }, { 3 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData,
 			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 
-		CHECK_MESSAGE(TEXT("Failed to find row."), Array.Contains(2));
+		CHECK_MESSAGE(TEXT("Failed to find row."), Array.Contains(FTedsRowHandle{ 2 }));
 	}
 
 	SECTION("Contains row unsorted")
 	{
-		RowHandle ArrayData[] = { 3, 1, 2 };
+		RowHandle ArrayData[] = { { 3 }, { 1 }, { 2 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsUnique));
 
-		CHECK_MESSAGE(TEXT("Failed to find row."), Array.Contains(1));
+		CHECK_MESSAGE(TEXT("Failed to find row."), Array.Contains(FTedsRowHandle{ 1 }));
 	}
 
 	SECTION("No contains row")
 	{
-		RowHandle ArrayData[] = { 3, 1, 2 };
+		RowHandle ArrayData[] = { { 3 }, { 1 }, { 2 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsUnique));
 
-		CHECK_MESSAGE(TEXT("Found a non-existing row."), !Array.Contains(4));
+		CHECK_MESSAGE(TEXT("Found a non-existing row."), !Array.Contains(FTedsRowHandle{ 4 }));
 	}
 
 	SECTION("Sort array low bits")
 	{
-		FRowHandleArray Array(FRowHandleArrayView({ 3, 1, 2 }, FRowHandleArrayView::EFlags::IsUnique));
+		FRowHandleArray Array(FRowHandleArrayView({ { 3 }, { 1 }, { 2 } }, FRowHandleArrayView::EFlags::IsUnique));
 
 		Array.Sort();
 
-		CHECK_MESSAGE(TEXT("List incorrectly sorted."), Compare(Array, {1, 2, 3}));
+		CHECK_MESSAGE(TEXT("List incorrectly sorted."), Compare(Array, { { 1 }, { 2 }, { 3 } }));
 	}
 
 	SECTION("Sort array high bits")
 	{
 		RowHandle ArrayData[] = 
 		{
-			0xaabbccdd00112233,
-			0xeeff998800112233,
-			0x9988776600112233
+			{			0xaabbccdd00112233 },
+			{ 0xeeff998800112233 },
+			{ 0x9988776600112233 }
 		};
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsUnique));
 
@@ -368,9 +368,9 @@ TEST_CASE_NAMED(FRowHandleArray_Tests, "Editor::DataStorage::Row Handle Array (F
 
 		CHECK_MESSAGE(TEXT("List incorrectly sorted."), Compare(Array, 
 			{
-				0x9988776600112233,
-				0xaabbccdd00112233,
-				0xeeff998800112233
+				{				0x9988776600112233 },
+				{ 0xaabbccdd00112233 },
+				{ 0xeeff998800112233 }
 			}));
 	}
 
@@ -378,9 +378,9 @@ TEST_CASE_NAMED(FRowHandleArray_Tests, "Editor::DataStorage::Row Handle Array (F
 	{
 		RowHandle ArrayData[] =
 		{
-				0xaabbccdd00112233,
-				0xeeff998800887766,
-				0x9988776600443322
+				{				0xaabbccdd00112233 },
+				{ 0xeeff998800887766 },
+				{ 0x9988776600443322 }
 		};
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsUnique));
 
@@ -388,9 +388,9 @@ TEST_CASE_NAMED(FRowHandleArray_Tests, "Editor::DataStorage::Row Handle Array (F
 
 		CHECK_MESSAGE(TEXT("List incorrectly sorted."), Compare(Array,
 			{
-				0x9988776600443322,
-				0xaabbccdd00112233,
-				0xeeff998800887766
+				{				0x9988776600443322 },
+				{ 0xaabbccdd00112233 },
+				{ 0xeeff998800887766 }
 			}));
 	}
 
@@ -403,47 +403,47 @@ TEST_CASE_NAMED(FRowHandleArray_Tests, "Editor::DataStorage::Row Handle Array (F
 
 	SECTION("Make unique for array with single value.")
 	{
-		RowHandle ArrayData[] = { 1 };
+		RowHandle ArrayData[] = { { 1 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 		Array.MakeUnique();
 		CHECK_MESSAGE(TEXT("Array expected to be unique."), Array.IsUnique());
-		CHECK_MESSAGE(TEXT("Unique array isn't matching expected results."), Compare(Array, { 1 }));
+		CHECK_MESSAGE(TEXT("Unique array isn't matching expected results."), Compare(Array, { { 1 } }));
 	}
 
 	SECTION("Make unique for array with single duplicated value.")
 	{
-		RowHandle ArrayData[] = { 1, 1 };
+		RowHandle ArrayData[] = { { 1 }, { 1 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsSorted));
 		Array.MakeUnique();
 		CHECK_MESSAGE(TEXT("Array expected to be unique."), Array.IsUnique());
-		CHECK_MESSAGE(TEXT("Unique array isn't matching expected results."), Compare(Array, { 1 }));
+		CHECK_MESSAGE(TEXT("Unique array isn't matching expected results."), Compare(Array, { { 1 } }));
 	}
 
 	SECTION("Make unique for array with no duplicates.")
 	{
-		RowHandle ArrayData[] = { 1, 2, 3 };
+		RowHandle ArrayData[] = { { 1 }, { 2 }, { 3 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 		Array.MakeUnique();
 		CHECK_MESSAGE(TEXT("Array expected to be unique."), Array.IsUnique());
-		CHECK_MESSAGE(TEXT("Unique array isn't matching expected results."), Compare(Array, { 1, 2, 3 }));
+		CHECK_MESSAGE(TEXT("Unique array isn't matching expected results."), Compare(Array, { { 1 }, { 2 }, { 3 } }));
 	}
 
 	SECTION("Make unique for array with 1 duplicate.")
 	{
-		RowHandle ArrayData[] = { 1, 2, 2, 3 };
+		RowHandle ArrayData[] = { { 1 }, { 2 }, { 2 }, { 3 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsSorted));
 		Array.MakeUnique();
 		CHECK_MESSAGE(TEXT("Array expected to be unique."), Array.IsUnique());
-		CHECK_MESSAGE(TEXT("Unique array isn't matching expected results."), Compare(Array, { 1, 2, 3 }));
+		CHECK_MESSAGE(TEXT("Unique array isn't matching expected results."), Compare(Array, { { 1 }, { 2 }, { 3 } }));
 	}
 
 	SECTION("Make unique for array with multiple duplicates.")
 	{
-		RowHandle ArrayData[] = { 1, 1, 1, 2, 2, 3, 3, 3, 4, 5, 6, 6, 6 };
+		RowHandle ArrayData[] = { { 1 }, { 1 }, { 1 }, { 2 }, { 2 }, { 3 }, { 3 }, { 3 }, { 4 }, { 5 }, { 6 }, { 6 }, { 6 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsSorted));
 		Array.MakeUnique();
 		CHECK_MESSAGE(TEXT("Array expected to be unique."), Array.IsUnique());
-		CHECK_MESSAGE(TEXT("Unique array isn't matching expected results."), Compare(Array, { 1, 2, 3, 4, 5, 6 }));
+		CHECK_MESSAGE(TEXT("Unique array isn't matching expected results."), Compare(Array, { { 1 }, { 2 }, { 3 }, { 4 }, { 5 }, { 6 } }));
 	}
 
 	SECTION("Make unique for array with large random values.")
@@ -454,7 +454,7 @@ TEST_CASE_NAMED(FRowHandleArray_Tests, "Editor::DataStorage::Row Handle Array (F
 		Array.Reserve(Count);
 		for (SIZE_T Counter = 0; Counter < Count; ++Counter)
 		{
-			Array.Add(static_cast<RowHandle>(Rand.RandRange(0, 2048)) << 32 | Rand.RandRange(0, 2048));
+			Array.Add(FTedsRowHandle{ static_cast<uint64>(Rand.RandRange(0, 2048)) << 32 | static_cast<uint64>(Rand.RandRange(0, 2048)) });
 		}
 
 		Array.Sort();
@@ -474,7 +474,7 @@ TEST_CASE_NAMED(FRowHandleArray_Tests, "Editor::DataStorage::Row Handle Array (F
 
 	SECTION("Reduce to duplicates for array with one value.")
 	{
-		RowHandle ArrayData[] = { 1 };
+		RowHandle ArrayData[] = { { 1 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsSorted));
 		Array.ReduceToDuplicates();
 		CHECK_MESSAGE(TEXT("Array expected to be unique."), Array.IsUnique());
@@ -483,16 +483,16 @@ TEST_CASE_NAMED(FRowHandleArray_Tests, "Editor::DataStorage::Row Handle Array (F
 
 	SECTION("Reduce to duplicates for array with only a single duplicated value.")
 	{
-		RowHandle ArrayData[] = { 1, 1 };
+		RowHandle ArrayData[] = { { 1 }, { 1 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsSorted));
 		Array.ReduceToDuplicates();
 		CHECK_MESSAGE(TEXT("Array expected to be unique."), Array.IsUnique());
-		CHECK_MESSAGE(TEXT("Unique array isn't matching expected results."), Compare(Array, { 1 }));
+		CHECK_MESSAGE(TEXT("Unique array isn't matching expected results."), Compare(Array, { { 1 } }));
 	}
 
 	SECTION("Reduce to duplicates for array with two unique values.")
 	{
-		RowHandle ArrayData[] = { 1, 2 };
+		RowHandle ArrayData[] = { { 1 }, { 2 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsSorted));
 		Array.ReduceToDuplicates();
 		CHECK_MESSAGE(TEXT("Array expected to be unique."), Array.IsUnique());
@@ -501,230 +501,230 @@ TEST_CASE_NAMED(FRowHandleArray_Tests, "Editor::DataStorage::Row Handle Array (F
 
 	SECTION("Reduce to duplicates for array with one duplicate at the start.")
 	{
-		RowHandle ArrayData[] = { 1, 1, 2, 3 };
+		RowHandle ArrayData[] = { { 1 }, { 1 }, { 2 }, { 3 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsSorted));
 		Array.ReduceToDuplicates();
 		CHECK_MESSAGE(TEXT("Array expected to be unique."), Array.IsUnique());
-		CHECK_MESSAGE(TEXT("Unique array isn't matching expected results."), Compare(Array, { 1 }));
+		CHECK_MESSAGE(TEXT("Unique array isn't matching expected results."), Compare(Array, { { 1 } }));
 	}
 
 	SECTION("Reduce to duplicates for array with one duplicate at the end value.")
 	{
-		RowHandle ArrayData[] = { 1, 2, 3, 3 };
+		RowHandle ArrayData[] = { { 1 }, { 2 }, { 3 }, { 3 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsSorted));
 		Array.ReduceToDuplicates();
 		CHECK_MESSAGE(TEXT("Array expected to be unique."), Array.IsUnique());
-		CHECK_MESSAGE(TEXT("Unique array isn't matching expected results."), Compare(Array, { 3 }));
+		CHECK_MESSAGE(TEXT("Unique array isn't matching expected results."), Compare(Array, { { 3 } }));
 	}
 
 	SECTION("Reduce to duplicates for array with several double and unique values.")
 	{
-		RowHandle ArrayData[] = { 1, 2, 2, 3, 4, 4, 5 };
+		RowHandle ArrayData[] = { { 1 }, { 2 }, { 2 }, { 3 }, { 4 }, { 4 }, { 5 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsSorted));
 		Array.ReduceToDuplicates();
 		CHECK_MESSAGE(TEXT("Array expected to be unique."), Array.IsUnique());
-		CHECK_MESSAGE(TEXT("Unique array isn't matching expected results."), Compare(Array, { 2, 4 }));
+		CHECK_MESSAGE(TEXT("Unique array isn't matching expected results."), Compare(Array, { { 2 }, { 4 } }));
 	}
 
 
 	SECTION("Reduce to duplicates for array with several double and unique values at the start and end.")
 	{
-		RowHandle ArrayData[] = { 1, 1, 2, 3, 3, 4, 5, 5 };
+		RowHandle ArrayData[] = { { 1 }, { 1 }, { 2 }, { 3 }, { 3 }, { 4 }, { 5 }, { 5 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsSorted));
 		Array.ReduceToDuplicates();
 		CHECK_MESSAGE(TEXT("Array expected to be unique."), Array.IsUnique());
-		CHECK_MESSAGE(TEXT("Unique array isn't matching expected results."), Compare(Array, { 1, 3, 5 }));
+		CHECK_MESSAGE(TEXT("Unique array isn't matching expected results."), Compare(Array, { { 1 }, { 3 }, { 5 } }));
 	}
 
 	SECTION("Reduce to duplicates for array with the same value more than twice.")
 	{
-		RowHandle ArrayData[] = { 1, 2, 2, 2, 2, 3 };
+		RowHandle ArrayData[] = { { 1 }, { 2 }, { 2 }, { 2 }, { 2 }, { 3 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsSorted));
 		Array.ReduceToDuplicates();
 		CHECK_MESSAGE(TEXT("Array expected to be unique."), Array.IsUnique());
-		CHECK_MESSAGE(TEXT("Unique array isn't matching expected results."), Compare(Array, { 2 }));
+		CHECK_MESSAGE(TEXT("Unique array isn't matching expected results."), Compare(Array, { { 2 } }));
 	}
 
 	SECTION("Reduce to duplicates for array with the same value more than twice at the start.")
 	{
-		RowHandle ArrayData[] = { 1, 1, 1, 1, 2, 3 };
+		RowHandle ArrayData[] = { { 1 }, { 1 }, { 1 }, { 1 }, { 2 }, { 3 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsSorted));
 		Array.ReduceToDuplicates();
 		CHECK_MESSAGE(TEXT("Array expected to be unique."), Array.IsUnique());
-		CHECK_MESSAGE(TEXT("Unique array isn't matching expected results."), Compare(Array, { 1 }));
+		CHECK_MESSAGE(TEXT("Unique array isn't matching expected results."), Compare(Array, { { 1 } }));
 	}
 
 	SECTION("Reduce to duplicates for array with the same value more than twice at the end.")
 	{
-		RowHandle ArrayData[] = { 1, 2, 3, 3, 3, 3 };
+		RowHandle ArrayData[] = { { 1 }, { 2 }, { 3 }, { 3 }, { 3 }, { 3 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsSorted));
 		Array.ReduceToDuplicates();
 		CHECK_MESSAGE(TEXT("Array expected to be unique."), Array.IsUnique());
-		CHECK_MESSAGE(TEXT("Unique array isn't matching expected results."), Compare(Array, { 3 }));
+		CHECK_MESSAGE(TEXT("Unique array isn't matching expected results."), Compare(Array, { { 3 } }));
 	}
 
 	SECTION("Reduce to duplicates for array with several values that appear more than twice at the start and end.")
 	{
-		RowHandle ArrayData[] = { 1, 1, 1, 1, 2, 3, 3, 4, 5, 5, 5, 5, 5 };
+		RowHandle ArrayData[] = { { 1 }, { 1 }, { 1 }, { 1 }, { 2 }, { 3 }, { 3 }, { 4 }, { 5 }, { 5 }, { 5 }, { 5 }, { 5 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsSorted));
 		Array.ReduceToDuplicates();
 		CHECK_MESSAGE(TEXT("Array expected to be unique."), Array.IsUnique());
-		CHECK_MESSAGE(TEXT("Unique array isn't matching expected results."), Compare(Array, { 1, 3, 5 }));
+		CHECK_MESSAGE(TEXT("Unique array isn't matching expected results."), Compare(Array, { { 1 }, { 3 }, { 5 } }));
 	}
 
 	SECTION("Sorted merge, no duplicates, addition fully merged, without space")
 	{
-		RowHandle ArrayData0[] = { 2, 4, 6 };
-		RowHandle ArrayData1[] = { 1, 3, 5, 7 };
+		RowHandle ArrayData0[] = { { 2 }, { 4 }, { 6 } };
+		RowHandle ArrayData1[] = { { 1 }, { 3 }, { 5 }, { 7 } };
 
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData0, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 		Array.Shrink();
 		Array.SortedMerge(FRowHandleArrayView(ArrayData1, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
-		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { 1, 2, 3, 4, 5, 6, 7 }));
+		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { { 1 }, { 2 }, { 3 }, { 4 }, { 5 }, { 6 }, { 7 } }));
 	}
 
 	SECTION("Sorted merge, no duplicates, addition fully merged, with space")
 	{
-		RowHandle ArrayData0[] = { 1, 3, 5 };
-		RowHandle ArrayData1[] = { 2, 4, 6, 7 };
+		RowHandle ArrayData0[] = { { 1 }, { 3 }, { 5 } };
+		RowHandle ArrayData1[] = { { 2 }, { 4 }, { 6 }, { 7 } };
 
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData0, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 		Array.Reserve(7);
 		Array.SortedMerge(FRowHandleArrayView(ArrayData1, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
-		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { 1, 2, 3, 4, 5, 6, 7 }));
+		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { { 1 }, { 2 }, { 3 }, { 4 }, { 5 }, { 6 }, { 7 } }));
 	}
 	
 	SECTION("Sorted merge, no duplicates, addition remaining, without space")
 	{
-		RowHandle ArrayData0[] = { 1, 3, 5 };
-		RowHandle ArrayData1[] = { 2, 4, 6, 7 };
+		RowHandle ArrayData0[] = { { 1 }, { 3 }, { 5 } };
+		RowHandle ArrayData1[] = { { 2 }, { 4 }, { 6 }, { 7 } };
 
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData0, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 		Array.Shrink();
 		Array.SortedMerge(FRowHandleArrayView(ArrayData1, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
-		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { 1, 2, 3, 4, 5, 6, 7 }));
+		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { { 1 }, { 2 }, { 3 }, { 4 }, { 5 }, { 6 }, { 7 } }));
 	}
 
 	SECTION("Sorted merge, no duplicates, addition remaining, with space")
 	{
-		RowHandle ArrayData0[] = { 1, 3, 5 };
-		RowHandle ArrayData1[] = { 2, 4, 6, 7 };
+		RowHandle ArrayData0[] = { { 1 }, { 3 }, { 5 } };
+		RowHandle ArrayData1[] = { { 2 }, { 4 }, { 6 }, { 7 } };
 
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData0, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 		Array.Reserve(7);
 		Array.SortedMerge(FRowHandleArrayView(ArrayData1, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
-		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { 1, 2, 3, 4, 5, 6, 7 }));
+		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { { 1 }, { 2 }, { 3 }, { 4 }, { 5 }, { 6 }, { 7 } }));
 	}
 
 	SECTION("Sorted merge, with duplicate, without space")
 	{
-		RowHandle ArrayData0[] = { 2, 4, 6 };
-		RowHandle ArrayData1[] = { 1, 4, 5, 7 };
+		RowHandle ArrayData0[] = { { 2 }, { 4 }, { 6 } };
+		RowHandle ArrayData1[] = { { 1 }, { 4 }, { 5 }, { 7 } };
 
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData0, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 		Array.Shrink();
 		Array.SortedMerge(FRowHandleArrayView(ArrayData1, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
-		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { 1, 2, 4, 4, 5, 6, 7 }));
+		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { { 1 }, { 2 }, { 4 }, { 4 }, { 5 }, { 6 }, { 7 } }));
 	}
 
 	SECTION("Sorted merge, with duplicate, with space")
 	{
-		RowHandle ArrayData0[] = { 2, 4, 6 };
-		RowHandle ArrayData1[] = { 1, 4, 5, 7 };
+		RowHandle ArrayData0[] = { { 2 }, { 4 }, { 6 } };
+		RowHandle ArrayData1[] = { { 1 }, { 4 }, { 5 }, { 7 } };
 
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData0, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 		Array.Reserve(7);
 		Array.SortedMerge(FRowHandleArrayView(ArrayData1, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
-		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { 1, 2, 4, 4, 5, 6, 7 }));
+		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { { 1 }, { 2 }, { 4 }, { 4 }, { 5 }, { 6 }, { 7 } }));
 	}
 
 	SECTION("Sorted merge, with duplicates on source, without space")
 	{
-		RowHandle ArrayData0[] = { 2, 4, 4, 6 };
-		RowHandle ArrayData1[] = { 1, 4, 5, 7 };
+		RowHandle ArrayData0[] = { { 2 }, { 4 }, { 4 }, { 6 } };
+		RowHandle ArrayData1[] = { { 1 }, { 4 }, { 5 }, { 7 } };
 
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData0, FRowHandleArrayView::EFlags::IsSorted));
 		Array.Shrink();
 		Array.SortedMerge(FRowHandleArrayView(ArrayData1, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
-		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { 1, 2, 4, 4, 4, 5, 6, 7 }));
+		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { { 1 }, { 2 }, { 4 }, { 4 }, { 4 }, { 5 }, { 6 }, { 7 } }));
 	}
 
 	SECTION("Sorted merge, with duplicates in source, with space")
 	{
-		RowHandle ArrayData0[] = { 2, 4, 4, 6 };
-		RowHandle ArrayData1[] = { 1, 4, 5, 7 };
+		RowHandle ArrayData0[] = { { 2 }, { 4 }, { 4 }, { 6 } };
+		RowHandle ArrayData1[] = { { 1 }, { 4 }, { 5 }, { 7 } };
 
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData0, FRowHandleArrayView::EFlags::IsSorted));
 		Array.Reserve(7);
 		Array.SortedMerge(FRowHandleArrayView(ArrayData1, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
-		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { 1, 2, 4, 4, 4, 5, 6, 7 }));
+		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { { 1 }, { 2 }, { 4 }, { 4 }, { 4 }, { 5 }, { 6 }, { 7 } }));
 	}
 
 	SECTION("Sorted merge, with duplicates on merge, without space")
 	{
-		RowHandle ArrayData0[] = { 2, 4, 6 };
-		RowHandle ArrayData1[] = { 1, 4, 4, 5, 7 };
+		RowHandle ArrayData0[] = { { 2 }, { 4 }, { 6 } };
+		RowHandle ArrayData1[] = { { 1 }, { 4 }, { 4 }, { 5 }, { 7 } };
 
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData0, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 		Array.Shrink();
 		Array.SortedMerge(FRowHandleArrayView(ArrayData1, FRowHandleArrayView::EFlags::IsSorted));
-		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { 1, 2, 4, 4, 4, 5, 6, 7 }));
+		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { { 1 }, { 2 }, { 4 }, { 4 }, { 4 }, { 5 }, { 6 }, { 7 } }));
 	}
 
 	SECTION("Sorted merge, with duplicates in merge, with space")
 	{
-		RowHandle ArrayData0[] = { 2, 4, 6 };
-		RowHandle ArrayData1[] = { 1, 4, 4, 5, 7 };
+		RowHandle ArrayData0[] = { { 2 }, { 4 }, { 6 } };
+		RowHandle ArrayData1[] = { { 1 }, { 4 }, { 4 }, { 5 }, { 7 } };
 
 
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData0, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 		Array.Reserve(7);
 		Array.SortedMerge(FRowHandleArrayView(ArrayData1, FRowHandleArrayView::EFlags::IsSorted));
-		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { 1, 2, 4, 4, 4, 5, 6, 7 }));
+		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { { 1 }, { 2 }, { 4 }, { 4 }, { 4 }, { 5 }, { 6 }, { 7 } }));
 	}
 
 	SECTION("Sorted merge, with duplicates in both, without space")
 	{
-		RowHandle ArrayData0[] = { 2, 4, 4, 6 };
-		RowHandle ArrayData1[] = { 1, 4, 4, 5, 7 };
+		RowHandle ArrayData0[] = { { 2 }, { 4 }, { 4 }, { 6 } };
+		RowHandle ArrayData1[] = { { 1 }, { 4 }, { 4 }, { 5 }, { 7 } };
 
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData0, FRowHandleArrayView::EFlags::IsSorted));
 		Array.Shrink();
 		Array.SortedMerge(FRowHandleArrayView(ArrayData1, FRowHandleArrayView::EFlags::IsSorted));
-		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { 1, 2, 4, 4, 4, 4, 5, 6, 7 }));
+		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { { 1 }, { 2 }, { 4 }, { 4 }, { 4 }, { 4 }, { 5 }, { 6 }, { 7 } }));
 	}
 
 	SECTION("Sorted merge, with duplicates in both, with space")
 	{
-		RowHandle ArrayData0[] = { 2, 4, 4, 6 };
-		RowHandle ArrayData1[] = { 1, 4, 4, 5, 7 };
+		RowHandle ArrayData0[] = { { 2 }, { 4 }, { 4 }, { 6 } };
+		RowHandle ArrayData1[] = { { 1 }, { 4 }, { 4 }, { 5 }, { 7 } };
 
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData0, FRowHandleArrayView::EFlags::IsSorted));
 		Array.Reserve(7);
 		Array.SortedMerge(FRowHandleArrayView(ArrayData1, FRowHandleArrayView::EFlags::IsSorted));
-		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { 1, 2, 4, 4, 4, 4, 5, 6, 7 }));
+		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { { 1 }, { 2 }, { 4 }, { 4 }, { 4 }, { 4 }, { 5 }, { 6 }, { 7 } }));
 	}
 
 	SECTION("Sorted merge, all duplicates, without space")
 	{
-		RowHandle ArrayData0[] = { 2, 4, 6 };
-		RowHandle ArrayData1[] = { 2, 4, 6 };
+		RowHandle ArrayData0[] = { { 2 }, { 4 }, { 6 } };
+		RowHandle ArrayData1[] = { { 2 }, { 4 }, { 6 } };
 		
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData0, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 		Array.Shrink();
 		Array.SortedMerge(FRowHandleArrayView(ArrayData1, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
-		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { 2, 2, 4, 4, 6, 6 }));
+		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { { 2 }, { 2 }, { 4 }, { 4 }, { 6 }, { 6 } }));
 	}
 
 	SECTION("Sorted merge, all duplicates, with space")
 	{
-		RowHandle ArrayData0[] = { 2, 4, 6 };
-		RowHandle ArrayData1[] = { 2, 4, 6 };
+		RowHandle ArrayData0[] = { { 2 }, { 4 }, { 6 } };
+		RowHandle ArrayData1[] = { { 2 }, { 4 }, { 6 } };
 
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData0, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 		Array.Reserve(6);
 		Array.SortedMerge(FRowHandleArrayView(ArrayData1, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
-		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { 2, 2, 4, 4, 6, 6 }));
+		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, { { 2 }, { 2 }, { 4 }, { 4 }, { 6 }, { 6 } }));
 	}
 
 	SECTION("Sorted merge, random range, without space")
@@ -735,7 +735,7 @@ TEST_CASE_NAMED(FRowHandleArray_Tests, "Editor::DataStorage::Row Handle Array (F
 		TestRange.Reserve(Count);
 		for (SIZE_T Counter = 0; Counter < Count; ++Counter)
 		{
-			TestRange.Add(Rand.GetUnsignedInt());
+			TestRange.Add(FTedsRowHandle{ Rand.GetUnsignedInt() });
 		}
 		
 		TConstArrayView<RowHandle> Source(TestRange.GetData(), 52);
@@ -761,7 +761,7 @@ TEST_CASE_NAMED(FRowHandleArray_Tests, "Editor::DataStorage::Row Handle Array (F
 		TestRange.Reserve(Count);
 		for (SIZE_T Counter = 0; Counter < Count; ++Counter)
 		{
-			TestRange.Add(Rand.GetUnsignedInt());
+			TestRange.Add(FTedsRowHandle{ Rand.GetUnsignedInt() });
 		}
 		
 		TConstArrayView<RowHandle> Source(TestRange.GetData(), 52);
@@ -781,34 +781,34 @@ TEST_CASE_NAMED(FRowHandleArray_Tests, "Editor::DataStorage::Row Handle Array (F
 
 	SECTION("Invert order")
 	{
-		RowHandle ArrayData[] = { 1, 2, 3, 4, 5 };
+		RowHandle ArrayData[] = { { 1 }, { 2 }, { 3 }, { 4 }, { 5 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 
 		Array.InvertOrder();
 
 		FRowHandleArrayView View = Array.GetRows();
-		CHECK_MESSAGE(TEXT("First row doesn't have the expected value."),  View[0] == 5);
-		CHECK_MESSAGE(TEXT("Second row doesn't have the expected value."), View[1] == 4);
-		CHECK_MESSAGE(TEXT("Third row doesn't have the expected value."),  View[2] == 3);
-		CHECK_MESSAGE(TEXT("Fourth row doesn't have the expected value."), View[3] == 2);
-		CHECK_MESSAGE(TEXT("Fifth row doesn't have the expected value."),  View[4] == 1);
+		CHECK_MESSAGE(TEXT("First row doesn't have the expected value."),  View[0].AsNumber() == 5);
+		CHECK_MESSAGE(TEXT("Second row doesn't have the expected value."), View[1].AsNumber() == 4);
+		CHECK_MESSAGE(TEXT("Third row doesn't have the expected value."),  View[2].AsNumber() == 3);
+		CHECK_MESSAGE(TEXT("Fourth row doesn't have the expected value."), View[3].AsNumber() == 2);
+		CHECK_MESSAGE(TEXT("Fifth row doesn't have the expected value."),  View[4].AsNumber() == 1);
 		CHECK_MESSAGE(TEXT("Array still marked as sorted."), !Array.IsSorted());
 	}
 
 	SECTION("Invert order with even count")
 	{
-		RowHandle ArrayData[] = { 1, 2, 3, 4, 5, 6 };
+		RowHandle ArrayData[] = { { 1 }, { 2 }, { 3 }, { 4 }, { 5 }, { 6 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 
 		Array.InvertOrder();
 
 		FRowHandleArrayView View = Array.GetRows();
-		CHECK_MESSAGE(TEXT("First row doesn't have the expected value."),  View[0] == 6);
-		CHECK_MESSAGE(TEXT("Second row doesn't have the expected value."), View[1] == 5);
-		CHECK_MESSAGE(TEXT("Third row doesn't have the expected value."),  View[2] == 4);
-		CHECK_MESSAGE(TEXT("Fourth row doesn't have the expected value."), View[3] == 3);
-		CHECK_MESSAGE(TEXT("Fifth row doesn't have the expected value."),  View[4] == 2);
-		CHECK_MESSAGE(TEXT("Sixth row doesn't have the expected value."),  View[5] == 1);
+		CHECK_MESSAGE(TEXT("First row doesn't have the expected value."),  View[0].AsNumber() == 6);
+		CHECK_MESSAGE(TEXT("Second row doesn't have the expected value."), View[1].AsNumber() == 5);
+		CHECK_MESSAGE(TEXT("Third row doesn't have the expected value."),  View[2].AsNumber() == 4);
+		CHECK_MESSAGE(TEXT("Fourth row doesn't have the expected value."), View[3].AsNumber() == 3);
+		CHECK_MESSAGE(TEXT("Fifth row doesn't have the expected value."),  View[4].AsNumber() == 2);
+		CHECK_MESSAGE(TEXT("Sixth row doesn't have the expected value."),  View[5].AsNumber() == 1);
 		CHECK_MESSAGE(TEXT("Array still marked as sorted."), !Array.IsSorted());
 	}
 
@@ -823,16 +823,16 @@ TEST_CASE_NAMED(FRowHandleArray_Tests, "Editor::DataStorage::Row Handle Array (F
 
 	SECTION("Invert order, called twice")
 	{
-		RowHandle ArrayData[] = { 1, 2, 3 };
+		RowHandle ArrayData[] = { { 1 }, { 2 }, { 3 } };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 
 		Array.InvertOrder();
 		Array.InvertOrder();
 
 		FRowHandleArrayView View = Array.GetRows();
-		CHECK_MESSAGE(TEXT("First row doesn't have the expected value."),  View[0] == 1);
-		CHECK_MESSAGE(TEXT("Second row doesn't have the expected value."), View[1] == 2);
-		CHECK_MESSAGE(TEXT("Third row doesn't have the expected value."),  View[2] == 3);
+		CHECK_MESSAGE(TEXT("First row doesn't have the expected value."),  View[0].AsNumber() == 1);
+		CHECK_MESSAGE(TEXT("Second row doesn't have the expected value."), View[1].AsNumber() == 2);
+		CHECK_MESSAGE(TEXT("Third row doesn't have the expected value."),  View[2].AsNumber() == 3);
 		CHECK_MESSAGE(TEXT("Array still marked as sorted."), !Array.IsSorted()); // Array should still be unsorted.
 	}
 }

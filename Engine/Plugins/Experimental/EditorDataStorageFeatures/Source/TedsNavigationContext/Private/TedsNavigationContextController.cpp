@@ -186,7 +186,7 @@ RowHandle FindNavigationContext(ICoreProvider* DataStorage, const TSharedRef<SWi
 	return FindTedsMetadata(*DataStorage, SourceWidget, [DataStorage, RelationHandle](RowHandle WidgetRow)
 	{
 		const RowHandle ScopeRow = DataStorage->GetRelationObject(RelationHandle, WidgetRow);
-		UE_LOGF(LogTedsNavigationContext, Log, "Found scope: %llu", ScopeRow);
+		UE_LOGF(LogTedsNavigationContext, Log, "Found scope: %llu", ScopeRow.AsNumber());
 		if (DataStorage->HasColumns<FNavigationHistoryColumn>(ScopeRow))
 		{
 			return ScopeRow;
@@ -274,7 +274,7 @@ RowHandle FNavigationController::NavigateTo(const FNavigateArgs& Args)
 			return InvalidRowHandle;
 		}
 
-		UE_LOGF(LogTedsNavigationContext, Verbose, "Found %llu for \"%ls\"", TargetRow, *Args.TargetPath);
+		UE_LOGF(LogTedsNavigationContext, Verbose, "Found %llu for \"%ls\"", TargetRow.AsNumber(), *Args.TargetPath);
 	}
 	
 	if (!DataStorage->IsRowAvailable(TargetRow))
@@ -290,7 +290,7 @@ RowHandle FNavigationController::NavigateTo(const FNavigateArgs& Args)
 		return InvalidRowHandle;
 	}
 	
-	UE_LOGF(LogTedsNavigationContext, Verbose, "Navigating to target: %llu", TargetRow);
+	UE_LOGF(LogTedsNavigationContext, Verbose, "Navigating to target: %llu", TargetRow.AsNumber());
 	
 	const FNavigationViewScopeColumn* CurrentScope = GetCurrentViewScope();
 	
@@ -322,7 +322,7 @@ RowHandle FNavigationController::NavigateTo(const FNavigateArgs& Args)
 			const FTedsRowHandle RelativeTarget = [&Args, CurrentScope]
 			{
 				FTedsRowHandle RelativeHandle = { Args.RelativeTo };
-				if (RelativeHandle.IsValid() && CurrentScope->Targets.Contains(RelativeHandle))
+				if (RelativeHandle != FTedsRowHandle{} && CurrentScope->Targets.Contains(RelativeHandle))
 				{
 					return RelativeHandle;
 				}
@@ -378,7 +378,7 @@ RowHandle FNavigationController::NavigateTo(const FNavigateArgs& Args)
 	{
 		*ViewScope = NextScope.GetValue();
 		
-		UE_LOGF(LogTedsNavigationContext, VeryVerbose, "Creating view scope %llu. Current: %llu", NewViewScopeRow, ViewScope->CurrentTarget.RowHandle);
+		UE_LOGF(LogTedsNavigationContext, VeryVerbose, "Creating view scope %llu. Current: %llu", NewViewScopeRow.AsNumber(), ViewScope->CurrentTarget.AsNumber());
 	}
 	
 	const RowHandle PreviousViewScopeRow = History->Current;

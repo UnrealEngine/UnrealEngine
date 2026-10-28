@@ -414,7 +414,7 @@ void UEditorDataStorage::BatchReserveRows(int32 Count, TFunctionRef<void(UE::Edi
 
 		for (FMassEntityHandle ReservedEntity : ReservedEntities)
 		{
-			ReservationCallback(ReservedEntity.AsNumber());
+			ReservationCallback(FTedsRowHandle{ ReservedEntity.AsNumber() });
 		}
 	}
 }
@@ -442,7 +442,7 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorage::AddRow(UE::Editor::DataSt
 		TEXT("Attempting to add a row to a relation table. Use CreateRelation or BatchCreateRelations instead."));
 #endif
 	FActiveCallScope Scope(*this);
-	return ActiveEditorEntityManager->CreateEntity(Environment->GetTableManager().GetArchetype(Table)).AsNumber();
+	return FTedsRowHandle{ ActiveEditorEntityManager->CreateEntity(Environment->GetTableManager().GetArchetype(Table)).AsNumber() };
 	
 
 }
@@ -469,8 +469,8 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorage::AddRow(UE::Editor::DataSt
 		ActiveEditorEntityManager->BatchCreateEntities(Environment->GetTableManager().GetArchetype(Table), 1, Entity);
 
 	checkf(!Entity.IsEmpty(), TEXT("Add row tried to create a new row but none were provided by the backend."));
-	RowHandle Result = Entity[0].AsNumber();
-	OnCreated(Entity[0].AsNumber());
+	RowHandle Result{ Entity[0].AsNumber() };
+	OnCreated(FTedsRowHandle{ Entity[0].AsNumber() });
 	return Result;
 }
 
@@ -490,7 +490,7 @@ bool UEditorDataStorage::AddRow(UE::Editor::DataStorage::RowHandle ReservedRow, 
 
 	FActiveCallScope Scope(*this);
 	ActiveEditorEntityManager->BuildEntity(
-		FMassEntityHandle::FromNumber(ReservedRow), 
+		FMassEntityHandle::FromNumber(ReservedRow.AsNumber()), 
 		Environment->GetTableManager().GetArchetype(Table));
 		
 	return true;
@@ -514,7 +514,7 @@ bool UEditorDataStorage::AddRow(UE::Editor::DataStorage::RowHandle ReservedRow, 
 	TSharedRef<FMassEntityManager::FEntityCreationContext> Context =
 		ActiveEditorEntityManager->BatchCreateReservedEntities(
 			Environment->GetTableManager().GetArchetype(Table), 
-			{ FMassEntityHandle::FromNumber(ReservedRow) });
+			{ FMassEntityHandle::FromNumber(ReservedRow.AsNumber()) });
 
 	OnCreated(ReservedRow);
 	return true;
@@ -543,7 +543,7 @@ bool UEditorDataStorage::BatchAddRow(
 		
 	for (FMassEntityHandle Entity : Entities)
 	{
-		OnCreated(Entity.AsNumber());
+		OnCreated(FTedsRowHandle{ Entity.AsNumber() });
 	}
 
 	return true;
@@ -734,7 +734,7 @@ void UEditorDataStorage::AddColumnData(UE::Editor::DataStorage::RowHandle Row, c
 
 const void* UEditorDataStorage::GetColumnData(UE::Editor::DataStorage::RowHandle Row, const UScriptStruct* ColumnType) const
 {
-	FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
+	FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row.AsNumber());
 	if (ActiveEditorEntityManager && UE::Mass::IsA<FMassFragment>(ColumnType))
 	{
 		if (ActiveEditorEntityManager->IsEntityActive(Entity))
@@ -764,7 +764,7 @@ void UEditorDataStorage::AddColumn(UE::Editor::DataStorage::RowHandle Row, const
 	{
 		const FConstSharedStruct SharedStruct = Environment->GenerateValueTag(Tag, InValue);
 
-		FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
+		FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row.AsNumber());
 		if (ActiveEditorEntityManager->IsEntityActive(Entity))
 		{
 			FActiveCallScope Scope(*this);
@@ -778,7 +778,7 @@ void UEditorDataStorage::RemoveColumn(UE::Editor::DataStorage::RowHandle Row, co
 	if (ActiveEditorEntityManager)
 	{
 		const UScriptStruct* ValueTagType = Environment->GenerateColumnType(Tag);
-		FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
+		FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row.AsNumber());
 		if (ActiveEditorEntityManager->IsEntityActive(Entity))
 		{
 			FActiveCallScope Scope(*this);
@@ -803,7 +803,7 @@ bool UEditorDataStorage::HasColumns(UE::Editor::DataStorage::RowHandle Row, TCon
 {
 	if (ActiveEditorEntityManager)
 	{
-		FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
+		FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row.AsNumber());
 		if (ActiveEditorEntityManager->IsEntityActive(Entity))
 		{
 			bool bHasAllColumns = true;
@@ -843,7 +843,7 @@ bool UEditorDataStorage::HasColumns(UE::Editor::DataStorage::RowHandle Row, TCon
 {
 	if (ActiveEditorEntityManager)
 	{
-		FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
+		FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row.AsNumber());
 		if (ActiveEditorEntityManager->IsEntityActive(Entity))
 		{
 			bool bHasAllColumns = true;
@@ -889,7 +889,7 @@ void UEditorDataStorage::ListColumns(UE::Editor::DataStorage::RowHandle Row, UE:
 {
 	if (ActiveEditorEntityManager)
 	{
-		FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
+		FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row.AsNumber());
 		if (ActiveEditorEntityManager->IsEntityActive(Entity))
 		{
 			FMassArchetypeHandle Archetype = ActiveEditorEntityManager->GetArchetypeForEntity(Entity);
@@ -916,7 +916,7 @@ void UEditorDataStorage::ListColumns(UE::Editor::DataStorage::RowHandle Row, UE:
 {
 	if (ActiveEditorEntityManager)
 	{
-		FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
+		FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row.AsNumber());
 		if (ActiveEditorEntityManager->IsEntityActive(Entity))
 		{
 			FMassArchetypeHandle Archetype = ActiveEditorEntityManager->GetArchetypeForEntity(Entity);
@@ -1298,9 +1298,9 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorage::CreateRelation(
 
 	// Delegate to Mass
 	const FMassEntityHandle MassRelationEntity = ActiveEditorEntityManager->GetRelationManager()
-		.CreateRelationInstance(MassHandle, FMassEntityHandle::FromNumber(Subject), FMassEntityHandle::FromNumber(Object));
+		.CreateRelationInstance(MassHandle, FMassEntityHandle::FromNumber(Subject.AsNumber()), FMassEntityHandle::FromNumber(Object.AsNumber()));
 
-	const RowHandle RelationRow = MassRelationEntity.AsNumber();
+	const RowHandle RelationRow{ MassRelationEntity.AsNumber() };
 
 	// If this is a hierarchical relation, add the appropriate metadata column and initialize it.
 	// Note: AddColumn causes a per-entity archetype migration. This is acceptable because:
@@ -1363,11 +1363,11 @@ void UEditorDataStorage::BatchCreateRelations(
 
 	for (RowHandle Row : Subjects)
 	{
-		MassSubjects.Add(FMassEntityHandle::FromNumber(Row));
+		MassSubjects.Add(FMassEntityHandle::FromNumber(Row.AsNumber()));
 	}
 	for (RowHandle Row : Objects)
 	{
-		MassObjects.Add(FMassEntityHandle::FromNumber(Row));
+		MassObjects.Add(FMassEntityHandle::FromNumber(Row.AsNumber()));
 	}
 
 	// Ensure Mass's RelationsDataMap is populated (see CreateRelation for explanation)
@@ -1407,7 +1407,7 @@ void UEditorDataStorage::BatchCreateRelations(
 
 	for (int32 Index = 0; Index < MassRelationEntities.Num(); ++Index)
 	{
-		const RowHandle RelationRow = MassRelationEntities[Index].AsNumber();
+		const RowHandle RelationRow{ MassRelationEntities[Index].AsNumber() };
 		if (OutRelationRows)
 		{
 			OutRelationRows->Add(RelationRow);
@@ -1416,8 +1416,8 @@ void UEditorDataStorage::BatchCreateRelations(
 		if (bIsHierarchical)
 		{
 			AddColumn(RelationRow, MetadataStruct);
-			const RowHandle SubjectRow = MassSubjects[bBroadcastSubjects ? 0 : Index].AsNumber();
-			const RowHandle ObjectRow = MassObjects[bBroadcastObjects ? 0 : Index].AsNumber();
+			const RowHandle SubjectRow{ MassSubjects[bBroadcastSubjects ? 0 : Index].AsNumber() };
+			const RowHandle ObjectRow{ MassObjects[bBroadcastObjects ? 0 : Index].AsNumber() };
 			Environment->GetHierarchicalRelationManager().InitializeHierarchyMetadata(*this, Type, RelationRow, SubjectRow, ObjectRow);
 		}
 	}
@@ -1442,7 +1442,7 @@ bool UEditorDataStorage::DestroyRelation(
 	}
 
 	const bool bDestroyed = ActiveEditorEntityManager->GetRelationManager().DestroyRelationInstance(
-		MassHandle, FMassEntityHandle::FromNumber(Subject), FMassEntityHandle::FromNumber(Object));
+		MassHandle, FMassEntityHandle::FromNumber(Subject.AsNumber()), FMassEntityHandle::FromNumber(Object.AsNumber()));
 
 	// Stamp change-notification columns on participant rows if the relation was actually destroyed.
 	if (bDestroyed)
@@ -1491,7 +1491,7 @@ bool UEditorDataStorage::HasRelation(
 	}
 	const UE::Mass::FTypeHandle MassHandle = Environment->GetRelationAdapter().GetMassHandle(Type);
 	return ActiveEditorEntityManager->GetRelationManager().IsSubjectOfRelation(
-		MassHandle, FMassEntityHandle::FromNumber(Subject), FMassEntityHandle::FromNumber(Object));
+		MassHandle, FMassEntityHandle::FromNumber(Subject.AsNumber()), FMassEntityHandle::FromNumber(Object.AsNumber()));
 }
 
 UE::Editor::DataStorage::RowHandle UEditorDataStorage::FindRelation(
@@ -1522,16 +1522,16 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorage::FindRelation(
 	}
 	
 	FRelationData& RelationData = ActiveEditorEntityManager->GetRelationManager().GetRelationDataChecked(RelationAdapter.GetMassHandle(Type));
-	if (FRelationData::FRelationInstanceData* SubjectData = RelationData.RoleMap.Find(FMassEntityHandle::FromNumber(Subject)))
+	if (FRelationData::FRelationInstanceData* SubjectData = RelationData.RoleMap.Find(FMassEntityHandle::FromNumber(Subject.AsNumber())))
 	{
-		const FMassEntityHandle MassObject = FMassEntityHandle::FromNumber(Object);
+		const FMassEntityHandle MassObject = FMassEntityHandle::FromNumber(Object.AsNumber());
 	
 		for (const FMassRelationRoleInstanceHandle& RelationInstanceHandle : (*SubjectData)[ERelationRole::Object])
 		{
 			if (RelationInstanceHandle.GetRoleEntityHandle(*ActiveEditorEntityManager) == MassObject)
 			{
 				const FMassEntityHandle MassRelation = RelationInstanceHandle.GetRelationEntityHandle(*ActiveEditorEntityManager);
-				return MassRelation.AsNumber();
+				return FTedsRowHandle{ MassRelation.AsNumber() };
 			}
 		}
 	}
@@ -1550,10 +1550,10 @@ UE::Editor::DataStorage::FResolvedRelationResult UEditorDataStorage::ResolveRela
 		return {};
 	}
 	
-	if (const FMassRelationFragment* Relation = ActiveEditorEntityManager->GetFragmentDataPtr<FMassRelationFragment>(FMassEntityHandle::FromNumber(RelationRow)))
+	if (const FMassRelationFragment* Relation = ActiveEditorEntityManager->GetFragmentDataPtr<FMassRelationFragment>(FMassEntityHandle::FromNumber(RelationRow.AsNumber())))
 	{
-		const RowHandle Subject = Relation->Subject.AsNumber();
-		const RowHandle Object = Relation->Object.AsNumber();
+		const RowHandle Subject{ Relation->Subject.AsNumber() };
+		const RowHandle Object{ Relation->Object.AsNumber() };
 		
 		if (IsRowAvailable(Subject) && IsRowAvailable(Object))
 		{
@@ -1586,13 +1586,13 @@ void UEditorDataStorage::ForEachRelationBySubject(
 	}
 	
 	FRelationData& RelationData = ActiveEditorEntityManager->GetRelationManager().GetRelationDataChecked(RelationAdapter.GetMassHandle(Type));
-	if (FRelationData::FRelationInstanceData* SubjectData = RelationData.RoleMap.Find(FMassEntityHandle::FromNumber(Subject)))
+	if (FRelationData::FRelationInstanceData* SubjectData = RelationData.RoleMap.Find(FMassEntityHandle::FromNumber(Subject.AsNumber())))
 	{
 		for (const FMassRelationRoleInstanceHandle& RelationInstanceHandle : (*SubjectData)[ERelationRole::Object])
 		{
 			const FMassEntityHandle MassRelation = RelationInstanceHandle.GetRelationEntityHandle(*ActiveEditorEntityManager);
 			const FMassEntityHandle MassObject = RelationInstanceHandle.GetRoleEntityHandle(*ActiveEditorEntityManager);
-			Callback(MassRelation.AsNumber(), MassObject.AsNumber());
+			Callback(FTedsRowHandle{ MassRelation.AsNumber() }, FTedsRowHandle{ MassObject.AsNumber() });
 		}
 	}
 }
@@ -1617,13 +1617,13 @@ void UEditorDataStorage::ForEachRelationByObject(
 	}
 	
 	FRelationData& RelationData = ActiveEditorEntityManager->GetRelationManager().GetRelationDataChecked(RelationAdapter.GetMassHandle(Type));
-	if (FRelationData::FRelationInstanceData* ObjectData = RelationData.RoleMap.Find(FMassEntityHandle::FromNumber(Object)))
+	if (FRelationData::FRelationInstanceData* ObjectData = RelationData.RoleMap.Find(FMassEntityHandle::FromNumber(Object.AsNumber())))
 	{
 		for (const FMassRelationRoleInstanceHandle& RelationInstanceHandle : (*ObjectData)[ERelationRole::Subject])
 		{
 			const FMassEntityHandle MassRelation = RelationInstanceHandle.GetRelationEntityHandle(*ActiveEditorEntityManager);
 			const FMassEntityHandle MassSubject = RelationInstanceHandle.GetRoleEntityHandle(*ActiveEditorEntityManager);
-			Callback(MassRelation.AsNumber(), MassSubject.AsNumber());
+			Callback(FTedsRowHandle{ MassRelation.AsNumber() }, FTedsRowHandle{ MassSubject.AsNumber() });
 		}
 	}
 }
@@ -1639,7 +1639,7 @@ bool UEditorDataStorage::HasRelationObject(
 	}
 	const UE::Mass::FTypeHandle MassHandle = Environment->GetRelationAdapter().GetMassHandle(Type);
 	return ActiveEditorEntityManager->GetRelationManager().HasRelationObjects(
-		MassHandle, FMassEntityHandle::FromNumber(Subject));
+		MassHandle, FMassEntityHandle::FromNumber(Subject.AsNumber()));
 }
 
 bool UEditorDataStorage::HasRelationSubject(
@@ -1653,7 +1653,7 @@ bool UEditorDataStorage::HasRelationSubject(
 	}
 	const UE::Mass::FTypeHandle MassHandle = Environment->GetRelationAdapter().GetMassHandle(Type);
 	return ActiveEditorEntityManager->GetRelationManager().HasRelationSubjects(
-		MassHandle, FMassEntityHandle::FromNumber(Object));
+		MassHandle, FMassEntityHandle::FromNumber(Object.AsNumber()));
 }
 
 void UEditorDataStorage::GetRelationObjects(
@@ -1675,12 +1675,12 @@ void UEditorDataStorage::GetRelationObjects(
 	}
 	const UE::Mass::FTypeHandle MassHandle = Environment->GetRelationAdapter().GetMassHandle(Type);
 	TArray<FMassEntityHandle> MassObjects = ActiveEditorEntityManager->GetRelationManager().GetRelationObjects(
-		MassHandle, FMassEntityHandle::FromNumber(Subject));
+		MassHandle, FMassEntityHandle::FromNumber(Subject.AsNumber()));
 
 	OutObjects.Reserve(MassObjects.Num());
 	for (const FMassEntityHandle& Handle : MassObjects)
 	{
-		OutObjects.Add(Handle.AsNumber());
+		OutObjects.Add(FTedsRowHandle{ Handle.AsNumber() });
 	}
 }
 
@@ -1703,12 +1703,12 @@ void UEditorDataStorage::GetRelationSubjects(
 	}
 	const UE::Mass::FTypeHandle MassHandle = Environment->GetRelationAdapter().GetMassHandle(Type);
 	TArray<FMassEntityHandle> MassSubjects = ActiveEditorEntityManager->GetRelationManager().GetRelationSubjects(
-		MassHandle, FMassEntityHandle::FromNumber(Object));
+		MassHandle, FMassEntityHandle::FromNumber(Object.AsNumber()));
 
 	OutSubjects.Reserve(MassSubjects.Num());
 	for (const FMassEntityHandle& Handle : MassSubjects)
 	{
-		OutSubjects.Add(Handle.AsNumber());
+		OutSubjects.Add(FTedsRowHandle{ Handle.AsNumber() });
 	}
 }
 
@@ -1843,10 +1843,10 @@ void UEditorDataStorage::ForEachRelationObject(
 
 	const UE::Mass::FTypeHandle MassHandle = Environment->GetRelationAdapter().GetMassHandle(Type);
 	ActiveEditorEntityManager->GetRelationManager().ForEachRelationObject(
-		MassHandle, FMassEntityHandle::FromNumber(Subject),
+		MassHandle, FMassEntityHandle::FromNumber(Subject.AsNumber()),
 		[&Callback](FMassEntityHandle MassHandle)
 		{
-			Callback(MassHandle.AsNumber());
+			Callback(FTedsRowHandle{ MassHandle.AsNumber() });
 		});
 }
 
@@ -1869,10 +1869,10 @@ void UEditorDataStorage::ForEachRelationSubject(
 
 	const UE::Mass::FTypeHandle MassHandle = Environment->GetRelationAdapter().GetMassHandle(Type);
 	ActiveEditorEntityManager->GetRelationManager().ForEachRelationSubject(
-		MassHandle, FMassEntityHandle::FromNumber(Object),
+		MassHandle, FMassEntityHandle::FromNumber(Object.AsNumber()),
 		[&Callback](FMassEntityHandle MassHandle)
 		{
-			Callback(MassHandle.AsNumber());
+			Callback(FTedsRowHandle{ MassHandle.AsNumber() });
 		});
 }
 
@@ -1923,7 +1923,7 @@ bool UEditorDataStorage::HasRelationSubjects(
 
 	const UE::Mass::FTypeHandle MassHandle = Environment->GetRelationAdapter().GetMassHandle(Type);
 	return ActiveEditorEntityManager->GetRelationManager().HasRelationSubjects(
-		MassHandle, FMassEntityHandle::FromNumber(Object));
+		MassHandle, FMassEntityHandle::FromNumber(Object.AsNumber()));
 }
 
 void UEditorDataStorage::RegisterTickGroup(

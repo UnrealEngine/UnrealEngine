@@ -50,9 +50,6 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 	TEDSTABLEVIEWER_API const FSlateBrush* GetIconForRow(ICoreProvider* DataStorage, RowHandle Row);
 
 	// Creates the default Row Map Key for the Table Row UI Rows
-	TEDSTABLEVIEWER_API void CreateRowMappingKey(const FName& InHierarchyIdentifier, const TableViewerItemPtr InItem, FMapKey& OutMapKey);
-	
-	// Creates the default Row Map Key for the Table Row UI Rows from the RowHandle directly
 	TEDSTABLEVIEWER_API void CreateRowMappingKey(const FName& InHierarchyIdentifier, const RowHandle InItem, FMapKey& OutMapKey);
 
 	// Walks up the UI Widget Hierarchy until finding the row with the FTableViewerRowTag

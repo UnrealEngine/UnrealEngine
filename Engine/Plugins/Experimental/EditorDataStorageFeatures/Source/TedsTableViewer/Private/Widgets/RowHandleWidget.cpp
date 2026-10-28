@@ -18,7 +18,7 @@ namespace UE::Editor::DataStorage
 
 	FPrefixInfo FRowHandleSorter::OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const
 	{
-		return CreateSortPrefix(ByteIndex, Row);
+		return CreateSortPrefix(ByteIndex, Row.AsNumber());
 	}
 
 	FText FRowHandleSorter::GetShortName() const
@@ -94,7 +94,7 @@ bool FRowHandleWidgetConstructor::FinalizeWidget(UE::Editor::DataStorage::ICoreP
 	
 	FNumberFormattingOptions NumberFormattingOptions;
 	NumberFormattingOptions.SetUseGrouping(false);
-	const FText Text = FText::AsNumber(TargetRowHandle, &NumberFormattingOptions);
+	const FText Text = FText::AsNumber(TargetRowHandle.AsNumber(), &NumberFormattingOptions);
 
 	BoxWidget->SetContent(
 			SNew(STextBlock)

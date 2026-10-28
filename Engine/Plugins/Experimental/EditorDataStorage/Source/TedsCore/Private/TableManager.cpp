@@ -148,7 +148,7 @@ namespace UE::Editor::DataStorage
 
 	TableHandle FTableManager::Find(RowHandle Row) const
 	{
-		return Find(MassEntityManager.GetArchetypeForEntity(FMassEntityHandle::FromNumber(Row)));
+		return Find(MassEntityManager.GetArchetypeForEntity(FMassEntityHandle::FromNumber(Row.AsNumber())));
 	}
 
 	void FTableManager::List(TFunctionRef<void(TableHandle)> Callback) const

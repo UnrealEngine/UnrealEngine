@@ -106,7 +106,7 @@ void FSceneOutlinerRowHandleColumn::PopulateSearchStrings(const ISceneOutlinerTr
 {
 	if (const UE::Editor::Outliner::FTedsOutlinerTreeItem* OutlinerTreeItem = Item.CastTo<UE::Editor::Outliner::FTedsOutlinerTreeItem>())
 	{
-		OutSearchStrings.Add(LexToString<FString>(OutlinerTreeItem->GetRowHandle()));
+		OutSearchStrings.Add(LexToString<FString>(OutlinerTreeItem->GetRowHandle().AsNumber()));
 	}
 
 }

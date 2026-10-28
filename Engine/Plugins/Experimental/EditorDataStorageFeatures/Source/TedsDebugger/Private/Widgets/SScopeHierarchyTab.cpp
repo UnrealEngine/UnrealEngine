@@ -286,7 +286,7 @@ TSharedRef<ITableRow> SScopeHierarchyTab::MakeColumnListRow(
 
 				const FText Tooltip = RowItem->bInherited
 					? FText::Format(LOCTEXT("InheritedTooltip", "Inherited from row {0}"),
-						FText::FromString(LexToString(RowItem->OwnerRow)))
+						FText::FromString(LexToString(RowItem->OwnerRow.AsNumber())))
 					: LOCTEXT("OwnTooltip", "Owned by this row");
 
 				return SNew(SBox)

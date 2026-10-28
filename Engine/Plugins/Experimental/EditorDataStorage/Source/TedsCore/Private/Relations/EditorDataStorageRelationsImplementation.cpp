@@ -708,7 +708,7 @@ bool FTedsHierarchicalRelationManager::IsDescendantOf(
 		// Read FIntervalEncodedHierarchyMetadata via Mass fragment access (no ICoreProvider needed)
 		auto ReadMetadataFromMass = [&EntityManager](RowHandle RelationRow) -> const FIntervalEncodedHierarchyMetadata*
 		{
-			const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(RelationRow);
+			const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(RelationRow.AsNumber());
 			if (!EntityManager.IsEntityActive(Entity))
 			{
 				return nullptr;
@@ -736,10 +736,10 @@ bool FTedsHierarchicalRelationManager::IsDescendantOf(
 	return WalkObjectsToAncestor(Descendant, Ancestor, bExclusiveObject,
 		[&EntityManager, MassHandle](RowHandle Subject, TFunctionRef<void(RowHandle)> Callback)
 		{
-			EntityManager.GetRelationManager().ForEachRelationObject(MassHandle, FMassEntityHandle::FromNumber(Subject),
+			EntityManager.GetRelationManager().ForEachRelationObject(MassHandle, FMassEntityHandle::FromNumber(Subject.AsNumber()),
 				[&Callback](FMassEntityHandle Object)
 				{
-					Callback(Object.AsNumber());
+					Callback(FTedsRowHandle{ Object.AsNumber() });
 				});
 		});
 }

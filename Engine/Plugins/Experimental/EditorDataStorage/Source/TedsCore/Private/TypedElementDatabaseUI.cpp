@@ -273,7 +273,7 @@ bool UEditorDataStorageUi::RegisterWidgetFactory(UE::Editor::DataStorage::RowHan
 			{
 				UE_LOGF(LogEditorDataStorageUI, Warning,
 				"Unable to register widget factory '%ls' as purpose '%llu' requires at least one column for matching.", 
-				*Constructor->GetName(), PurposeRow);
+				*Constructor->GetName(), PurposeRow.AsNumber());
 				return false;
 			}
 		default:
@@ -285,7 +285,7 @@ bool UEditorDataStorageUi::RegisterWidgetFactory(UE::Editor::DataStorage::RowHan
 	}
 	
 	UE_LOGF(LogEditorDataStorageUI, Warning, 
-				"Unable to register widget factory '%ls' as purpose '%llu' isn't registered.", *Constructor->GetName(), PurposeRow);
+				"Unable to register widget factory '%ls' as purpose '%llu' isn't registered.", *Constructor->GetName(), PurposeRow.AsNumber());
 	return false;
 }
 
@@ -338,7 +338,7 @@ bool UEditorDataStorageUi::RegisterWidgetFactory(UE::Editor::DataStorage::RowHan
 		}
 		
 		UE_LOGF(LogEditorDataStorageUI, Warning,
-				"Unable to register widget factory '%ls' as purpose '%llu' isn't registered.", *Constructor->GetName(), PurposeRow);
+				"Unable to register widget factory '%ls' as purpose '%llu' isn't registered.", *Constructor->GetName(), PurposeRow.AsNumber());
 		return false;
 	}
 	else
@@ -422,7 +422,7 @@ bool UEditorDataStorageUi::RegisterDecoratorWidgetFactory(UE::Editor::DataStorag
 	else
 	{
 		UE_LOGF(LogEditorDataStorageUI, Warning, 
-			"Unable to register decorator widget factory '%ls' as purpose '%llu' isn't registered.", *Constructor->GetName(), PurposeRow);
+			"Unable to register decorator widget factory '%ls' as purpose '%llu' isn't registered.", *Constructor->GetName(), PurposeRow.AsNumber());
 		return false;
 	}
 

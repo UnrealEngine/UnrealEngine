@@ -153,7 +153,7 @@ namespace UE::Editor::DataStorage::Debug
 		if (SearchMode == ESearchMode::RowHandle)
 		{
 			FRowHandleArray Rows;
-			LexFromString(SearchedRowHandle, *SearchString);
+			LexFromString(SearchedRowHandle.RowHandle, *SearchString);
 			if(Storage->IsRowAvailable(SearchedRowHandle))
 			{
 				Rows.Add(SearchedRowHandle);

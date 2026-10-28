@@ -59,8 +59,8 @@ namespace UE::Editor::DataStorage
 						if (!RelationAdapter.HasMassRelationData(Condition.RelationType) ||
 								!EntityManager.GetRelationManager().IsSubjectOfRelation(
 									RelationAdapter.GetMassHandle(Condition.RelationType),
-									FMassEntityHandle::FromNumber(Row),
-									FMassEntityHandle::FromNumber(Condition.TargetRow)))
+									FMassEntityHandle::FromNumber(Row.AsNumber()),
+									FMassEntityHandle::FromNumber(Condition.TargetRow.AsNumber())))
 						{
 							return false;
 						}
@@ -71,7 +71,7 @@ namespace UE::Editor::DataStorage
 						if (!RelationAdapter.HasMassRelationData(Condition.RelationType) ||
 							!EntityManager.GetRelationManager().HasRelationObjects(
 								RelationAdapter.GetMassHandle(Condition.RelationType),
-								FMassEntityHandle::FromNumber(Row)))
+								FMassEntityHandle::FromNumber(Row.AsNumber())))
 						{
 							return false;
 						}
@@ -85,8 +85,8 @@ namespace UE::Editor::DataStorage
 						if (!RelationAdapter.HasMassRelationData(Condition.RelationType) ||
 								!EntityManager.GetRelationManager().IsSubjectOfRelation(
 									RelationAdapter.GetMassHandle(Condition.RelationType),
-									FMassEntityHandle::FromNumber(Condition.TargetRow),
-									FMassEntityHandle::FromNumber(Row)))
+									FMassEntityHandle::FromNumber(Condition.TargetRow.AsNumber()),
+									FMassEntityHandle::FromNumber(Row.AsNumber())))
 						{
 							return false;
 						}
@@ -97,7 +97,7 @@ namespace UE::Editor::DataStorage
 						if (!RelationAdapter.HasMassRelationData(Condition.RelationType) ||
 							!EntityManager.GetRelationManager().HasRelationSubjects(
 								RelationAdapter.GetMassHandle(Condition.RelationType),
-								FMassEntityHandle::FromNumber(Row)))
+								FMassEntityHandle::FromNumber(Row.AsNumber())))
 						{
 							return false;
 						}
@@ -181,7 +181,7 @@ namespace UE::Editor::DataStorage
 			for (int32 i = 0; i < Num; ++i)
 			{
 				Passes[i] = PassesRelationConditions(
-					Entities[i].AsNumber(), Description, EntityManager, RelationAdapter, HierarchyManager);
+					FTedsRowHandle{					Entities[i].AsNumber() }, Description, EntityManager, RelationAdapter, HierarchyManager);
 			}
 
 			int32 RangeStart = INDEX_NONE;
@@ -393,7 +393,7 @@ namespace UE::Editor::DataStorage
 
 			bool HasColumn(RowHandle Row, const UScriptStruct* ColumnType) const
 			{
-				FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
+				FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row.AsNumber());
 				FMassEntityManager& Manager = Context.GetEntityManagerChecked();
 				FMassArchetypeHandle Archetype = Manager.GetArchetypeForEntity(Entity);
 				// Entity was invalid (either never was or was destroyed).  Invalid entities have no columns
@@ -506,12 +506,12 @@ namespace UE::Editor::DataStorage
 
 			bool IsRowAvailable(RowHandle Row) const
 			{
-				return Environment.GetMassEntityManager().IsEntityValid(FMassEntityHandle::FromNumber(Row));
+				return Environment.GetMassEntityManager().IsEntityValid(FMassEntityHandle::FromNumber(Row.AsNumber()));
 			}
 
 			bool IsRowAssigned(RowHandle Row) const
 			{
-				return Environment.GetMassEntityManager().IsEntityActive(FMassEntityHandle::FromNumber(Row));
+				return Environment.GetMassEntityManager().IsEntityActive(FMassEntityHandle::FromNumber(Row.AsNumber()));
 			}
 	
 			void ActivateQueries(FName ActivationName)
@@ -539,7 +539,7 @@ namespace UE::Editor::DataStorage
 				FScratchBuffer& ScratchBuffer = Environment.GetScratchBuffer();
 				void* ColumnData = ScratchBuffer.ReserveStruct(*ObjectType);
 				FAddValueColumn* AddedColumn =
-					ScratchBuffer.Emplace<FAddValueColumn>(Relocator, ObjectType, FMassEntityHandle::FromNumber(Row), ColumnData);
+					ScratchBuffer.Emplace<FAddValueColumn>(Relocator, ObjectType, FMassEntityHandle::FromNumber(Row.AsNumber()), ColumnData);
 
 				this->Context.Defer().template PushCommand<FMassDeferredAddCommand>(
 					[AddedColumn](FMassEntityManager& System)
@@ -582,7 +582,7 @@ namespace UE::Editor::DataStorage
 				// DynamicColumn types are derivations from their template that add no new members.  The size and alignment will be the same
 				void* ColumnData = ScratchBuffer.ReserveStruct(*Description.TemplateType);
 				FAddDynamicColumn* AddedColumn =
-					ScratchBuffer.Emplace<FAddDynamicColumn>(Relocator, Description, FMassEntityHandle::FromNumber(Row), ColumnData);
+					ScratchBuffer.Emplace<FAddDynamicColumn>(Relocator, Description, FMassEntityHandle::FromNumber(Row.AsNumber()), ColumnData);
 		
 				this->Context.Defer().template PushCommand<FMassDeferredAddCommand>(
 					[AddedColumn, PtrToEnvironment = &Environment](FMassEntityManager& System)
@@ -631,7 +631,7 @@ namespace UE::Editor::DataStorage
 						System.BuildEntity(EntityHandle, Archetype, SharedFragmentValues);
 					});
 
-				const RowHandle TedsRowHandle = EntityHandle.AsNumber();
+				const RowHandle TedsRowHandle{ EntityHandle.AsNumber() };
 				return TedsRowHandle;
 			}
 
@@ -1461,7 +1461,7 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 	FQueryResult Result;
 	Result.Completed = FQueryResult::ECompletion::Fully;
 
-	FMassEntityHandle NativeEntity = FMassEntityHandle::FromNumber(RowHandle);
+	FMassEntityHandle NativeEntity = FMassEntityHandle::FromNumber(RowHandle.AsNumber());
 	if (EntityManager.IsEntityActive(NativeEntity))
 	{
 		checkf(Description.Callback.ExecutionMode != EExecutionMode::ThreadedChunks,

@@ -883,7 +883,7 @@ namespace UE::Editor::DataStorage
 		if (ColumnData != nullptr)
 		{
 			const FEditorDataHierarchyData_Template* Column = static_cast<const FEditorDataHierarchyData_Template*>(ColumnData);
-			return Column->Parent.RowHandle;
+			return Column->Parent;
 		}
 		return InvalidRowHandle;
 	}
@@ -894,7 +894,7 @@ namespace UE::Editor::DataStorage
 		{
 			check(ColumnType == GetHierarchyDataColumnType());
 			const FEditorDataHierarchyData_Template* HierarchyDataColumn = static_cast<const FEditorDataHierarchyData_Template*>(ColumnData);
-			return HierarchyDataColumn->Parent.RowHandle;
+			return HierarchyDataColumn->Parent;
 		};
 	}
 

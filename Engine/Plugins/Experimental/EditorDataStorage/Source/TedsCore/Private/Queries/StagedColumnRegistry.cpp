@@ -141,7 +141,7 @@ namespace UE::Editor::DataStorage::Queries
 		// overloads because those register it as shared, and a batch scope hands several rows the same secured value.
 		auto QueueReservedRow = [&DeferredCommands](FStagedColumnEntry& Entry)
 		{
-			const RowHandle Row = Entry.Entity.AsNumber();
+			const RowHandle Row{ Entry.Entity.AsNumber() };
 			if (!Entry.DataColumns.IsEmpty())
 			{
 				// The data column types are added through the data columns, which leaves the zero-initialized ones.
@@ -185,7 +185,7 @@ namespace UE::Editor::DataStorage::Queries
 			{
 				if (EntityManager.IsEntityActive(Entry.Entity))
 				{
-					FColumnManagementContextCapability::ApplyColumnOps(EntityManager, Entry.Entity.AsNumber(),
+					FColumnManagementContextCapability::ApplyColumnOps(EntityManager, FTedsRowHandle{ Entry.Entity.AsNumber() },
 						Entry.DataColumns, MoveTemp(Entry.ElementsToAdd), MoveTemp(Entry.ElementsToRemove));
 				}
 				else if (EntityManager.IsEntityValid(Entry.Entity))
@@ -445,7 +445,7 @@ namespace UE::Editor::DataStorage::Queries
 					FStagedColumnEntry& Entry = Entries[EntryIndex];
 					const int32 RunStart = RunStarts[EntryIndex];
 					const TConstArrayView<FRowRecord> Run(RowRecords.GetData() + RunStart, RunStarts[EntryIndex + 1] - RunStart);
-					Entry.Entity = FMassEntityHandle::FromNumber(Run[0].Row);
+					Entry.Entity = FMassEntityHandle::FromNumber(Run[0].Row.AsNumber());
 					for (const FRowRecord& RowRecord : Run)
 					{
 						const FStagedRecord& Record = *RowRecord.Record;

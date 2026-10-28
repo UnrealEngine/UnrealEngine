@@ -475,15 +475,16 @@ namespace UE::Editor::DataStorage::Queries
 		constexpr bool IsValidColumnType()
 		{
 			// Do not combine these two into a single statement as that would also allow invalid arguments like "MyColumn*&"
+			// RowHandle is a reflected struct as well, but a row handle argument receives the rows rather than a column.
 			if constexpr (std::is_reference_v<Column>)
 			{
 				using BaseType = typename std::remove_const_t<std::remove_reference_t<Column>>;
-				return HasStaticStructMethod<BaseType>;
+				return HasStaticStructMethod<BaseType> && !std::is_same_v<BaseType, FTedsRowHandle>;
 			}
 			else if constexpr (std::is_pointer_v<Column>)
 			{
 				using BaseType = typename std::remove_const_t<std::remove_pointer_t<Column>>;
-				return HasStaticStructMethod<BaseType>;
+				return HasStaticStructMethod<BaseType> && !std::is_same_v<BaseType, FTedsRowHandle>;
 			}
 			else
 			{

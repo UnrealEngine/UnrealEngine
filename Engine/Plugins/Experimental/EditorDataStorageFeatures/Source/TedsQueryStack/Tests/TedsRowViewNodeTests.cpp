@@ -13,16 +13,16 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowViewNode_Tests, "Editor::DataStorage::QuerySt
 	SECTION("View with a few row handles")
 	{
 		FRowHandleArray RowHandles;
-		RowHandles.Append({ 1, 2, 3 }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
+		RowHandles.Append({ { 1 }, { 2 }, { 3 } }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
 		FRowViewNode View(RowHandles);
 		CHECK_EQUALS(TEXT("Revision"), View.GetRevision(), 1);
 		
 		FRowHandleArrayView Rows = View.GetRows();
 		CHECK_MESSAGE(TEXT("Expected rows to be sorted."), Rows.IsSorted());
 		CHECK_EQUALS(TEXT("Size"), Rows.Num(), 3);
-		CHECK_EQUALS(TEXT("Rows[0]"), Rows[0], 1llu);
-		CHECK_EQUALS(TEXT("Rows[1]"), Rows[1], 2llu);
-		CHECK_EQUALS(TEXT("Rows[2]"), Rows[2], 3llu);
+		CHECK_EQUALS(TEXT("Rows[0]"), Rows[0].AsNumber(), 1llu);
+		CHECK_EQUALS(TEXT("Rows[1]"), Rows[1].AsNumber(), 2llu);
+		CHECK_EQUALS(TEXT("Rows[2]"), Rows[2].AsNumber(), 3llu);
 	} 
 
 	SECTION("Mark dirty")

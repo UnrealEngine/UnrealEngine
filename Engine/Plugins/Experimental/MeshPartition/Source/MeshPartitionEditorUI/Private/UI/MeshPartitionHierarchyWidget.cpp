@@ -71,7 +71,7 @@ void SHierarchyWidget::Construct(const FArguments& InArgs, const RowHandle& InTa
 		FMegaMeshRowParentColumn* HierarchyColumn = DataStorage->GetColumn<FMegaMeshRowParentColumn>(TargetRow);
 		if (HierarchyColumn)
 		{
-			ParentString = FText::AsNumber(HierarchyColumn->Parent, &Options);
+			ParentString = FText::AsNumber(HierarchyColumn->Parent.AsNumber(), &Options);
 		}
 	}
 
@@ -118,7 +118,7 @@ void SHierarchyWidget::Tick(const FGeometry& AllottedGeometry, const double InCu
 		{
 			for (TTuple<RowHandle, int32> Child : HierarchyColumn->ChildrenSet)
 			{
-				ChildrenLabels.Add(MakeShared<FText>(FText::AsNumber(Child.Key, &Options)));
+				ChildrenLabels.Add(MakeShared<FText>(FText::AsNumber(Child.Key.AsNumber(), &Options)));
 			}
 		}
 	}

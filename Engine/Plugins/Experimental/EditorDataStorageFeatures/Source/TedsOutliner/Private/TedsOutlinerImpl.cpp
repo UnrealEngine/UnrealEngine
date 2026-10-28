@@ -1074,7 +1074,7 @@ void FTedsOutlinerImpl::CreateItemsFromQuery(TArray<FSceneOutlinerTreeItemPtr>& 
 			{
 				--MaxIterations;
 				if (!ensureMsgf(MaxIterations > 0,
-					TEXT("Reached max iterations walking parents for ForceShownParentRows, row %llu"), Row))
+					TEXT("Reached max iterations walking parents for ForceShownParentRows, row %llu"), Row.AsNumber()))
 				{
 					break;
 				}
@@ -1195,7 +1195,7 @@ DataStorage::RowHandle FTedsOutlinerImpl::GetParentRow(DataStorage::RowHandle In
 	do
 	{
 		--MaxIterations;
-		if (!ensureMsgf(MaxIterations > 0, TEXT("Reached max iterations when looking for parent of row %llu"), InRowHandle))
+		if (!ensureMsgf(MaxIterations > 0, TEXT("Reached max iterations when looking for parent of row %llu"), InRowHandle.AsNumber()))
 		{
 			ParentRowHandle = InvalidRowHandle;
 			break;

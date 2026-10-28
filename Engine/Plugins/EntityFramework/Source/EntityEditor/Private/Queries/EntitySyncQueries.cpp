@@ -1592,7 +1592,7 @@ void UEntitySyncQueries::SetupQueries_CleanupStalePendingVerseFields(UE::Editor:
 				const RowHandle NewRow = RowHandle(Pending.NewRow);
 				if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 				{
-					Storage->RemoveRowMapping(UE::EntityEditor::VerseFields::VerseFieldPendingDomain, FMapKeyView(NewRow));
+					Storage->RemoveRowMapping(UE::EntityEditor::VerseFields::VerseFieldPendingDomain, FMapKeyView(NewRow.AsNumber()));
 				}
 				Context.RemoveRow(FieldRow);
 			})

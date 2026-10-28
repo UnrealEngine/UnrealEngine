@@ -87,7 +87,7 @@ namespace UE::Editor::DataStorage
 				continue;
 			}
 
-			if (TableViewerItemPtr Parent = OnGetParent.Execute(Item); Parent.IsValid() && Parent != Item)
+			if (TableViewerItemPtr Parent = OnGetParent.Execute(Item); Parent != FTedsRowHandle{} && Parent != Item)
 			{
 				TreeMap.FindOrAdd(Parent).Add(Item);
 			}

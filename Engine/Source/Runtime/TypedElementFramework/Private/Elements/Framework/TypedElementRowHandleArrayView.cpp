@@ -37,7 +37,7 @@ namespace UE::Editor::DataStorage
 		return Rows + RowCount;
 	}
 
-	RowHandle FRowHandleArrayView::operator[](uint32 Index) const
+	const	RowHandle& FRowHandleArrayView::operator[](uint32 Index) const
 	{
 		checkf(static_cast<int32>(Index) < RowCount && RowCount > 0, TEXT("Index (%u) out of bounds (%i)."), Index, RowCount);
 		return Rows[Index];

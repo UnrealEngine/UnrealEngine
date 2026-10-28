@@ -58,7 +58,7 @@ namespace UE::Editor::DataStorage
 		
 		for(const RowHandle RowHandle : Rows)
 		{
-			FTedsRowHandle TedsRowHandle{ .RowHandle = RowHandle };
+			FTedsRowHandle TedsRowHandle = RowHandle;
 			Items.Add(TedsRowHandle);
 		}
 

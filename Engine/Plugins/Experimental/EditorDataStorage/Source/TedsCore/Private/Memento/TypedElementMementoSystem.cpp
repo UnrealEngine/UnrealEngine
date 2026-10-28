@@ -73,7 +73,7 @@ namespace UE::Editor::DataStorage
 					&ColumnUtils::CopyConstructColumn);
 
 				UE_LOGF(LogEditorDataStorage, VeryVerbose,
-					"Column->Memento: %llu -> %llu", SourceRow, MementoRow);
+					"Column->Memento: %llu -> %llu", SourceRow.AsNumber(), MementoRow.AsNumber());
 			}
 		}
 	}
@@ -102,7 +102,7 @@ namespace UE::Editor::DataStorage
 				}
 
 				UE_LOGF(LogEditorDataStorage, VeryVerbose, 
-					"Memento->Column: %llu -> %llu", MementoRow, TargetRow);
+					"Memento->Column: %llu -> %llu", MementoRow.AsNumber(), TargetRow.AsNumber());
 			}
 		}
 	}
@@ -115,7 +115,7 @@ namespace UE::Editor::DataStorage
 		const bool bHasTag = bAvailable && DataStorage.HasColumns<FTypedElementMementoTag>(MementoRow);
 		if (!ensureMsgf(bAvailable && bHasTag,
 			TEXT("DestroyMemento: row %llu is %s%s."),
-			MementoRow,
+			MementoRow.AsNumber(),
 			bAvailable ? TEXT("available") : TEXT("NOT available"),
 			bAvailable && !bHasTag ? TEXT(", missing FTypedElementMementoTag") : TEXT("")))
 		{
@@ -128,7 +128,7 @@ namespace UE::Editor::DataStorage
 					ColumnList += Column.GetName();
 				});
 				UE_LOGF(LogEditorDataStorage, Warning,
-					"DestroyMemento: row %llu columns: [%ls]", MementoRow, *ColumnList);
+					"DestroyMemento: row %llu columns: [%ls]", MementoRow.AsNumber(), *ColumnList);
 			}
 			return;
 		}

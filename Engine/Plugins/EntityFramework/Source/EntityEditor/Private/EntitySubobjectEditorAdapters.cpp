@@ -1212,7 +1212,7 @@ FText FEntitySubobjectDataAdapter::GetComponentAddSourceToolTipText(const FSubob
 	TOptional<FText> CommonSource;
 	for (const FTedsRowHandle& RowRef : Collection->Rows)
 	{
-		if (!RowRef.IsValid())
+		if (RowRef == FTedsRowHandle{})
 		{
 			continue;
 		}

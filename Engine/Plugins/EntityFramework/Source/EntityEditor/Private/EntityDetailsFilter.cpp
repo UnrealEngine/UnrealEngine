@@ -80,7 +80,7 @@ TArray<FDetailsViewObjectRoot> FEntityDetailsViewObjectFilter::FilterObjects(con
 		using namespace UE::Editor::DataStorage;
 		ICoreProvider* CoreProvider = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 		const RowHandle EditingScopeRow = Scope::GetCurrentScope();
-		if (CoreProvider && UE::SceneGraphEditorUtil::AreAccessSpecifiersEnforced(*CoreProvider, FTedsRowHandle{ .RowHandle = EditingScopeRow }))
+		if (CoreProvider && UE::SceneGraphEditorUtil::AreAccessSpecifiersEnforced(*CoreProvider, EditingScopeRow))
 		{
 			const UClass* CommonVisibleClass = nullptr;
 			bool bAllResolved = true;

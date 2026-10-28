@@ -115,7 +115,7 @@ TSharedPtr<SWidget> FRowReferenceWidgetConstructor::CreateWidget(UE::Editor::Dat
 	TSharedRef<SHyperlink> HyperLinkWidget = SNew(SHyperlink)
 		.Text(Binder.BindData(&FTypedElementRowReferenceColumn::Row, [NumberFormattingOptions](const RowHandle& Row)
 			{
-				return FText::AsNumber(Row, &NumberFormattingOptions);
+				return FText::AsNumber(Row.AsNumber(), &NumberFormattingOptions);
 			}))
 		.Style(FAppStyle::Get(), "Common.GotoBlueprintHyperlink")
 		.ToolTipText(Binder.BindData(&FTypedElementRowReferenceColumn::Row, [DataStorage](const RowHandle& Row)

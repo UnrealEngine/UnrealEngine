@@ -357,7 +357,7 @@ namespace
 					RunningPath += Seg ? Seg->NameSegment.ToString() : TEXT("?");
 
 					UE_LOGF(LogTedsVersePathRegistry, Log, "  row=%-20llu  %-50ls  %ls",
-						R, *RunningPath, *FormatVersePathRowColumns(*Storage, R));
+						R.AsNumber(), *RunningPath, *FormatVersePathRowColumns(*Storage, R));
 				}
 			})
 	);

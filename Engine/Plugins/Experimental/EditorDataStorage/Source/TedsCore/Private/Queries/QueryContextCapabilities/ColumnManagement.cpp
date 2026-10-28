@@ -30,7 +30,7 @@ namespace UE::Editor::DataStorage::Queries
 
 		UEditorDataStorage::FActiveCallScope ActiveScope(*Environment.DirectContext);
 		FMassEntityManager& EntityManager = Environment.Environment->GetMassEntityManager();
-		const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
+		const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row.AsNumber());
 		if (EntityManager.IsEntityActive(Entity))
 		{
 			ExecuteAddColumns(EntityManager, Row, MoveTemp(Elements));
@@ -46,7 +46,7 @@ namespace UE::Editor::DataStorage::Queries
 	{
 		UEditorDataStorage::FActiveCallScope ActiveScope(*Environment.DirectContext);
 		FMassEntityManager& EntityManager = Environment.Environment->GetMassEntityManager();
-		const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
+		const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row.AsNumber());
 		if (EntityManager.IsEntityActive(Entity))
 		{
 			ExecuteAddColumnsWithData(EntityManager, Row, DataColumns, {});
@@ -64,7 +64,7 @@ namespace UE::Editor::DataStorage::Queries
 		FMassEntityManager& EntityManager = Environment.Environment->GetMassEntityManager();
 		FMassElementBitSet Elements;
 		ColumnsToBitSets(Elements, ZeroInitializedColumns);
-		const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
+		const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row.AsNumber());
 		if (EntityManager.IsEntityActive(Entity))
 		{
 			ExecuteAddColumnsWithData(EntityManager, Row, DataColumns, MoveTemp(Elements));
@@ -158,7 +158,7 @@ namespace UE::Editor::DataStorage::Queries
 
 		UEditorDataStorage::FActiveCallScope ActiveScope(*Environment.DirectContext);
 		FMassEntityManager& EntityManager = Environment.Environment->GetMassEntityManager();
-		const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
+		const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row.AsNumber());
 		if (EntityManager.IsEntityActive(Entity))
 		{
 			ExecuteRemoveColumns(EntityManager, Row, MoveTemp(Elements));
@@ -207,7 +207,7 @@ namespace UE::Editor::DataStorage::Queries
 
 		UEditorDataStorage::FActiveCallScope ActiveScope(*Environment.DirectContext);
 		FMassEntityManager& EntityManager = Environment.Environment->GetMassEntityManager();
-		const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
+		const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row.AsNumber());
 		if (EntityManager.IsEntityActive(Entity))
 		{
 			ExecuteAddRemoveColumns(EntityManager, Row, MoveTemp(ElementsToAdd), MoveTemp(ElementsToRemove));
@@ -226,7 +226,7 @@ namespace UE::Editor::DataStorage::Queries
 		FMassEntityManager& EntityManager = Environment.Environment->GetMassEntityManager();
 		FMassElementBitSet ElementsToRemove;
 		ColumnsToBitSets(ElementsToRemove, ColumnsToRemove);
-		const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
+		const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row.AsNumber());
 		if (EntityManager.IsEntityActive(Entity))
 		{
 			ExecuteAddRemoveColumnsWithData(EntityManager, Row, DataColumnsToAdd, {}, MoveTemp(ElementsToRemove));
@@ -252,7 +252,7 @@ namespace UE::Editor::DataStorage::Queries
 		FMassElementBitSet ElementsToRemove;
 		ColumnsToBitSets(ZeroInitElements, ZeroInitializedColumnsToAdd);
 		ColumnsToBitSets(ElementsToRemove, ColumnsToRemove);
-		const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
+		const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row.AsNumber());
 		if (EntityManager.IsEntityActive(Entity))
 		{
 			ExecuteAddRemoveColumnsWithData(EntityManager, Row, DataColumnsToAdd, MoveTemp(ZeroInitElements), MoveTemp(ElementsToRemove));
@@ -369,7 +369,7 @@ namespace UE::Editor::DataStorage::Queries
 		Environment.MassContext.Defer().PushCommand<FMassDeferredChangeCompositionCommand>(
 			[StorageEnvironment, Row, ScratchColumns, ZeroInit = MoveTemp(ZeroInit)](FMassEntityManager& Manager) mutable
 			{
-				const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
+				const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row.AsNumber());
 				if (Manager.IsEntityActive(Entity))
 				{
 					ExecuteAddColumnsWithData(Manager, Row, ScratchColumns, MoveTemp(ZeroInit));
@@ -438,7 +438,7 @@ namespace UE::Editor::DataStorage::Queries
 			[StorageEnvironment, Row, ScratchColumns, ZeroInit = MoveTemp(ZeroInit), ElementsToRemove = MoveTemp(ElementsToRemove)]
 			(FMassEntityManager& Manager) mutable
 			{
-				const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
+				const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row.AsNumber());
 				if (Manager.IsEntityActive(Entity))
 				{
 					ExecuteAddRemoveColumnsWithData(Manager, Row, ScratchColumns, MoveTemp(ZeroInit), MoveTemp(ElementsToRemove));
@@ -509,7 +509,7 @@ namespace UE::Editor::DataStorage::Queries
 			Environment.MassContext.Defer().PushCommand<FMassDeferredAddCommand>(
 				[StorageEnvironment, Row, Elements = MoveTemp(Elements)](FMassEntityManager& Manager) mutable
 				{
-					const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
+					const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row.AsNumber());
 					if (Manager.IsEntityActive(Entity))
 					{
 						ExecuteAddColumns(Manager, Row, MoveTemp(Elements));
@@ -560,7 +560,7 @@ namespace UE::Editor::DataStorage::Queries
 			Environment.MassContext.Defer().PushCommand<FMassDeferredRemoveCommand>(
 				[StorageEnvironment, Row, Elements = MoveTemp(Elements)](FMassEntityManager& Manager) mutable
 				{
-					const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
+					const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row.AsNumber());
 					if (Manager.IsEntityActive(Entity))
 					{
 						ExecuteRemoveColumns(Manager, Row, MoveTemp(Elements));
@@ -614,7 +614,7 @@ namespace UE::Editor::DataStorage::Queries
 				[StorageEnvironment, Row, ElementsToAdd = MoveTemp(ElementsToAdd), ElementsToRemove = MoveTemp(ElementsToRemove)]
 				(FMassEntityManager& Manager) mutable
 				{
-					const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
+					const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row.AsNumber());
 					if (Manager.IsEntityActive(Entity))
 					{
 						ExecuteAddRemoveColumns(Manager, Row, MoveTemp(ElementsToAdd), MoveTemp(ElementsToRemove));

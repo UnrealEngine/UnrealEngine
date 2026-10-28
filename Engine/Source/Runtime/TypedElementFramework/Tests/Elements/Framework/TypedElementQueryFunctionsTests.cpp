@@ -102,9 +102,9 @@ namespace UE::Editor::DataStorage::Queries::Tests
 			CHECK_MESSAGE(TEXT("Row count was not set in test."), InRowCount > 0);
 			FakeRows.Reset();
 			FakeRows.Reserve(InRowCount);
-			for (RowHandle Row = 0; Row < InRowCount; ++Row)
+			for (uint64 Row = 0; Row < static_cast<uint64>(InRowCount); ++Row)
 			{
-				FakeRows.Add(Row);
+				FakeRows.Add(FTedsRowHandle{ Row });
 			}
 		}
 
@@ -319,7 +319,7 @@ namespace UE::Editor::DataStorage::Queries::Tests
 				});
 
 			static constexpr uint32 RowCount = 2;
-			TStaticArray<RowHandle, 2> Rows = { 0, 1 };
+			TStaticArray<RowHandle, 2> Rows = { FTedsRowHandle{ 0 }, FTedsRowHandle{ 1 } };
 			FRowHandleArrayView RowsView(Rows.GetData(), Rows.Num(), 
 				FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
 
@@ -361,7 +361,7 @@ namespace UE::Editor::DataStorage::Queries::Tests
 				[&bGetCurrentRowCalled]()
 				{
 					bGetCurrentRowCalled = true;
-					return 0;
+					return FTedsRowHandle{};
 				});
 
 			bool bCurrentTableHasColumnsCalled = false;
@@ -408,7 +408,7 @@ namespace UE::Editor::DataStorage::Queries::Tests
 			CHECK_MESSAGE(TEXT("Not all Rows were added."), RowCheck.Num() == CheckRange);
 			for (int32 FakeRow = 0; FakeRow < CheckRange; ++FakeRow)
 			{
-				CHECK_MESSAGE(TEXT("One of the rows wasn't called or calle with the wrong row handle."), RowCheck[FakeRow] == FakeRow);
+				CHECK_MESSAGE(TEXT("One of the rows wasn't called or calle with the wrong row handle."), RowCheck[FakeRow].AsNumber() == static_cast<uint64>(FakeRow));
 			}
 		}
 
@@ -465,7 +465,7 @@ namespace UE::Editor::DataStorage::Queries::Tests
 				});
 
 			static constexpr int32 RowCount = 4;
-			TStaticArray<RowHandle, 4> Rows = { 0, 1, 2, 3 };
+			TStaticArray<RowHandle, 4> Rows = { FTedsRowHandle{ 0 }, FTedsRowHandle{ 1 }, FTedsRowHandle{ 2 }, FTedsRowHandle{ 3 } };
 			FRowHandleArrayView RowsView(Rows.GetData(), Rows.Num(),
 				FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
 
@@ -538,7 +538,7 @@ namespace UE::Editor::DataStorage::Queries::Tests
 				[&bCurrentRowCalled]()
 				{
 					bCurrentRowCalled = true;
-					return 1;
+					return FTedsRowHandle{ 1 };
 				});
 			Environment.Assign_GetCurrentTable_Const(
 				[&bCurrentTableCalled]()

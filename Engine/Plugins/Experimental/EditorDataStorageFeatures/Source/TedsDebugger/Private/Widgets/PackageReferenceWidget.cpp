@@ -51,7 +51,7 @@ TSharedPtr<SWidget> FPackageReferenceWidgetConstructor::CreateWidget(UE::Editor:
 	TAttribute<FText> TextAttribute = Binder.BindData(&FTypedElementPackageReference::Row,
 		[NumberFormattingOptions](const RowHandle& Row)
 		{
-			return FText::AsNumber(Row, &NumberFormattingOptions);
+			return FText::AsNumber(Row.AsNumber(), &NumberFormattingOptions);
 		});
 
 	TAttribute<FText> TooltipAttribute = Binder.BindData(&FTypedElementPackageReference::Row,

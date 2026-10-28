@@ -97,7 +97,7 @@ namespace
 		}
 		if (Builder.Len() == 0)
 		{
-			Builder.Appendf(TEXT("<row %llu>"), Row);
+			Builder.Appendf(TEXT("<row %llu>"), Row.AsNumber());
 		}
 		return FString(Builder);
 	}
@@ -623,7 +623,7 @@ UTedsVersePathRegistryFactory::FAccessProviderImpl::FindFieldAccessSource(
 		{
 			UE_LOGF(LogTedsVerseAccess, Warning,
 				"FindFieldAccessSource: archetype chain from Field row %" UINT64_FMT " exceeded %d links; treating the field as undeclared.",
-				FieldRow, VersePathMaxAncestorDepth);
+				FieldRow.AsNumber(), VersePathMaxAncestorDepth);
 			return FFieldAccessSource{};
 		}
 
@@ -726,13 +726,13 @@ UE::Editor::DataStorage::EAccessResult UTedsVersePathRegistryFactory::FAccessPro
 		{
 			UE_LOGF(LogTedsVerseAccess, Log,
 				"CheckFieldAccess: Field row %" UINT64_FMT " resolves to declaration row %" UINT64_FMT ", field access level %ls.",
-				FieldRow, Source.Row, *LexToString(FieldVerseAccessLevel));
+				FieldRow.AsNumber(), Source.Row.AsNumber(), *LexToString(FieldVerseAccessLevel));
 		}
 		else
 		{
 			UE_LOGF(LogTedsVerseAccess, Log,
 				"CheckFieldAccess: Field row %" UINT64_FMT " resolves to unregistered declaration %ls, field access level %ls.",
-				FieldRow, *GetPathNameSafe(Source.Object), *LexToString(FieldVerseAccessLevel));
+				FieldRow.AsNumber(), *GetPathNameSafe(Source.Object), *LexToString(FieldVerseAccessLevel));
 		}
 	}
 
@@ -865,14 +865,14 @@ UE::Editor::DataStorage::RowHandle UTedsVersePathRegistryFactory::FAccessProvide
 	{
 		UE_LOGF(LogTedsVerseAccess, Warning,
 			"%ls: TypeInfo row %" UINT64_FMT " is missing FTypeInfoVersePathColumn; type-composition will only attempt ancestor walk.",
-			DebugContext, TypeInfoRow);
+			DebugContext, TypeInfoRow.AsNumber());
 		return InvalidRowHandle;
 	}
 	if (VersePathColumn->VersePath.IsEmpty())
 	{
 		UE_LOGF(LogTedsVerseAccess, Warning,
 			"%ls: TypeInfo row %" UINT64_FMT " has empty FTypeInfoVersePathColumn; type-composition will only attempt ancestor walk.",
-			DebugContext, TypeInfoRow);
+			DebugContext, TypeInfoRow.AsNumber());
 		return InvalidRowHandle;
 	}
 	const FString& VersePathStr = VersePathColumn->VersePath.ToString();
@@ -998,7 +998,7 @@ UE::Editor::DataStorage::FVerseAccessResult UTedsVersePathRegistryFactory::FAcce
 			UE_LOGF(LogTedsVerseAccess, Warning,
 				"CheckTypeComposed: %ls row %" UINT64_FMT " (verse path '%ls') is missing the verb-specific FVersePath*AccessColumn; access check will fail open at this row.",
 				RowDescriptor,
-				Row,
+				Row.AsNumber(),
 				*DebugGetVersePathForRow(Storage, Row, VersePathChildOfRelation));
 		}
 	};
@@ -1050,7 +1050,7 @@ UE::Editor::DataStorage::FVerseAccessResult UTedsVersePathRegistryFactory::FAcce
 		{
 			UE_LOGF(LogTedsVerseAccess, Warning,
 				"CheckTypeComposed: ancestor TypeInfo row %" UINT64_FMT " is missing FTypeInfoVersePathColumn or has an empty path; cannot resolve VersePath row for ancestor check.",
-				Ancestor);
+				Ancestor.AsNumber());
 			continue;
 		}
 		const FString& AncestorVersePathStr = AncestorVersePathColumn->VersePath.ToString();
@@ -1097,9 +1097,9 @@ UE::Editor::DataStorage::FVerseAccessResult UTedsVersePathRegistryFactory::FAcce
 			"Dispatch verb=%ls scope='%ls' (row=%" UINT64_FMT ") target='%ls' (row=%" UINT64_FMT ")",
 			VerbStr,
 			*DebugGetVersePathForRow(Storage, ScopeVersePathRow, VersePathChildOfRelation),
-			ScopeVersePathRow,
+			ScopeVersePathRow.AsNumber(),
 			*DebugGetVersePathForRow(Storage, TargetRow, VersePathChildOfRelation),
-			TargetRow);
+			TargetRow.AsNumber());
 	}
 	
 	// Branch 1: entity/component field rows.

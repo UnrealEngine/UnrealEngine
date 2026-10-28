@@ -7,7 +7,7 @@ namespace UE::Editor::DataStorage::Queries
 	{
 		for (RowHandle Row : Rows)
 		{
-			const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
+			const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row.AsNumber());
 			if (EntityManager.IsEntityActive(Entity))
 			{
 				ActiveRows.Add(Row);

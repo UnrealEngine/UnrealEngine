@@ -152,7 +152,7 @@ namespace UE::Editor::DataStorage
 		SeenRoots.Reserve(Rows.Num());
 		for(const RowHandle RowHandle : Rows)
 		{
-			FTedsRowHandle TedsRowHandle{ .RowHandle = RowHandle };
+			FTedsRowHandle TedsRowHandle = RowHandle;
 			bool bAlreadySeen = false;
 			SeenRoots.Add(TedsRowHandle, &bAlreadySeen);
 			if (!bAlreadySeen)
@@ -204,7 +204,7 @@ namespace UE::Editor::DataStorage
 	{
 		for (RowHandle Row : Rows)
 		{
-			FTedsRowHandle TedsRowHandle{ .RowHandle = Row };
+			FTedsRowHandle TedsRowHandle = Row;
 			if (TreeView->IsItemExpanded(TedsRowHandle) == bExpanded)
 			{
 				// Slate has no expansion entry for rows it hasn't seen (ungenerated or filtered out), so drive the UI row directly.
@@ -339,7 +339,7 @@ namespace UE::Editor::DataStorage
 		if (ICoreProvider* Storage = Model->GetDataStorageInterface())
 		{
 			FMapKey MappingKey;
-			GetTableViewerRowMapping(TableViewerIdentifier, Item.RowHandle, MappingKey);
+			GetTableViewerRowMapping(TableViewerIdentifier, Item, MappingKey);
 			if (const RowHandle UIRow = Storage->LookupMappedRow(TableViewerUIRowMappingDomain, MappingKey); Storage->IsRowAvailable(UIRow))
 			{
 				if (bExpanded)
@@ -359,7 +359,7 @@ namespace UE::Editor::DataStorage
 		if (const ICoreProvider* Storage = Model->GetDataStorageInterface(); Storage != nullptr && HierarchyInterface.IsValid())
 		{
 			TArray<RowHandle> ChildRowsToSet;
-			HierarchyInterface->WalkDepthFirst(*Storage, Item.RowHandle,
+			HierarchyInterface->WalkDepthFirst(*Storage, Item,
 			[&ChildRowsToSet](const ICoreProvider&, RowHandle, const RowHandle Target)
 			{
 				ChildRowsToSet.Add(Target);
@@ -464,13 +464,13 @@ namespace UE::Editor::DataStorage
 
 	void SHierarchyViewer::SetSelection(RowHandle Row, bool bSelected, const ESelectInfo::Type SelectInfo) const
 	{
-		FTedsRowHandle TedsRowHandle{ .RowHandle = Row };
+		FTedsRowHandle TedsRowHandle = Row;
 		TreeView->SetItemSelection(TedsRowHandle, bSelected, SelectInfo);
 	}
 
 	void SHierarchyViewer::ScrollIntoView(RowHandle Row) const
 	{
-		FTedsRowHandle TedsRowHandle{ .RowHandle = Row };
+		FTedsRowHandle TedsRowHandle = Row;
 		TreeView->RequestScrollIntoView(TedsRowHandle);
 	}
 
@@ -486,7 +486,7 @@ namespace UE::Editor::DataStorage
 
 	bool SHierarchyViewer::IsSelected(RowHandle InRow) const
 	{
-		FTedsRowHandle TedsRowHandle{ .RowHandle = InRow };
+		FTedsRowHandle TedsRowHandle = InRow;
 		return TreeView->IsItemSelected(TedsRowHandle);
 	}
 
@@ -523,11 +523,11 @@ namespace UE::Editor::DataStorage
 
 	void SHierarchyViewer::ExpandWithParents(RowHandle Row)
 	{
-		FTedsRowHandle TedsRowHandle{ .RowHandle = Row };
+		FTedsRowHandle TedsRowHandle = Row;
 		int32 SanityCheckCount = 0;
 		constexpr int32 SANITY_CHECK_LIMIT = 1000;
 
-		while (TedsRowHandle.IsValid() && ensure(SanityCheckCount++ < SANITY_CHECK_LIMIT))
+		while (TedsRowHandle != FTedsRowHandle{} && ensure(SanityCheckCount++ < SANITY_CHECK_LIMIT))
 		{
 			TreeView->SetItemExpansion(TedsRowHandle, true);
 			TedsRowHandle = GetParentRow(TedsRowHandle);
@@ -562,7 +562,7 @@ namespace UE::Editor::DataStorage
 		if (ICoreProvider* Storage = Model->GetDataStorageInterface())
 		{
 			FMapKey MappingKey;
-			GetTableViewerRowMapping(TableViewerIdentifier, InItem.RowHandle, MappingKey);
+			GetTableViewerRowMapping(TableViewerIdentifier, InItem, MappingKey);
 			RowHandle UiRow = InvalidRowHandle;
 			
 			// If the row already existed but was removed from TreeView's SparseItemInfos (Searching, Filters, etc.), re-expand it

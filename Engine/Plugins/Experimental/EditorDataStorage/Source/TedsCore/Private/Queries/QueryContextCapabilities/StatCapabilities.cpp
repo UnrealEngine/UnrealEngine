@@ -72,7 +72,7 @@ namespace UE::Editor::DataStorage::Queries
 			else
 			{
 				UE_LOGF(LogEditorDataStorage, Warning,
-					"Statistic '%ls' was added without a parent, as parent row %llu isn't assigned.", *StatName.ToString(), Parent);
+					"Statistic '%ls' was added without a parent, as parent row %llu isn't assigned.", *StatName.ToString(), Parent.AsNumber());
 			}
 		}
 
@@ -238,7 +238,7 @@ namespace UE::Editor::DataStorage::Queries
 		RowHandle ReservedRow, RowHandle Parent, const FName& StatName, const FText& Description)
 	{
 		const FMassEntityManager& EntityManager = Environment.Environment.GetMassEntityManager();
-		const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(ReservedRow);
+		const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(ReservedRow.AsNumber());
 		// A row only gets built while commands are flushed on the game thread, so this is safe to read from a worker.
 		return ensureMsgf(EntityManager.IsEntityValid(Entity) && !EntityManager.IsEntityBuilt(Entity),
 				TEXT("AddStat below a parent from a query callback needs a row reserved with ReserveRow that has no table yet."))
@@ -250,7 +250,7 @@ namespace UE::Editor::DataStorage::Queries
 		RowHandle ReservedRow, const FName& Group, const FName& StatName, const FText& Description)
 	{
 		const FMassEntityManager& EntityManager = Environment.Environment.GetMassEntityManager();
-		const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(ReservedRow);
+		const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(ReservedRow.AsNumber());
 		// A row only gets built while commands are flushed on the game thread, so this is safe to read from a worker.
 		return ensureMsgf(EntityManager.IsEntityValid(Entity) && !EntityManager.IsEntityBuilt(Entity),
 				TEXT("AddStat below a group from a query callback needs a row reserved with ReserveRow that has no table yet."))
@@ -313,7 +313,7 @@ namespace UE::Editor::DataStorage::Queries
 		if (ensureMsgf(Parent != InvalidRowHandle || !Group.IsNone(), TEXT("AddStat needs a parent row or a group name.")))
 		{
 			Entity = ReservedRow != InvalidRowHandle
-				? FMassEntityHandle::FromNumber(ReservedRow)
+				? FMassEntityHandle::FromNumber(ReservedRow.AsNumber())
 				: Environment.Environment.GetMassEntityManager().ReserveEntity();
 		}
 		// A missing target is reported above and a failed reservation by Mass, so an unset entity needs no further report.
@@ -326,7 +326,7 @@ namespace UE::Editor::DataStorage::Queries
 		FMassEntityHandle Entity, RowHandle Parent, const FName& Group, const FName& StatName, const FText& Description)
 	{
 		FEnvironment& TedsEnvironment = Environment.Environment;
-		const RowHandle Stat = Entity.AsNumber();
+		const RowHandle Stat{ Entity.AsNumber() };
 		const FMassArchetypeHandle Archetype =
 			TedsEnvironment.GetTableManager().GetArchetype(TedsEnvironment.GetTableManager().Find(UTedsStatsFactory::StatsTableName));
 		checkf(Archetype.IsValid(), TEXT("Statistics can't be added from a query callback before the statistics table is registered."));

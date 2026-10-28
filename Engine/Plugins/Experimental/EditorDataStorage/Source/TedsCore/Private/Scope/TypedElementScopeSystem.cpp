@@ -50,7 +50,7 @@ RowHandle FScopeSystem::AddScopeRow(FStringView Label)
 		SourceInfo.Callstack, FScopeRowSourceInfo::MaxCallstackDepth);
 	DataStorage.SetScopeData<FScopeRowSourceInfo>(Row, MoveTemp(SourceInfo));
 
-	const FString LabelString = Label.IsEmpty() ? LexToString(Row) : FString(Label);
+	const FString LabelString = Label.IsEmpty() ? LexToString(Row.AsNumber()) : FString(Label);
 	SetScopeData(Row, FTypedElementLabelColumn::StaticStruct(),
 		[&LabelString](void* ColumnData, const UScriptStruct&)
 		{

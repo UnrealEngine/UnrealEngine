@@ -605,7 +605,7 @@ bool UEntityPrefabEditorMode::PushPrefabScope()
 		}
 	}
 
-	if (!PrefabEntry.RootRow.IsValid())
+	if (PrefabEntry.RootRow == FTedsRowHandle{})
 	{
 		UE_LOGF(LogEntityPrefabEditorMode, Warning,
 			"Prefab archetype has no data storage row, so edits inside it will be gated by the enclosing scope instead of the prefab.");

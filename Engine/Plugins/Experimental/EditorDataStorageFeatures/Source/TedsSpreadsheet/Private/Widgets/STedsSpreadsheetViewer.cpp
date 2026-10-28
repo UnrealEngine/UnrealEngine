@@ -48,7 +48,7 @@ namespace UE::Editor::DataStorage
 		const TSharedPtr<FTedsTableViewerColumn> Column = TableViewerModel->GetColumn(ColumnName);
 		if (Column && PinnedViewer)
 		{
-			const bool bSelected = PinnedViewer->IsCellSelected(FCellKey{ Item.RowHandle, ColumnName });
+			const bool bSelected = PinnedViewer->IsCellSelected(FCellKey{ Item, ColumnName });
 		
 			RowHandle CreatedWidgetRowHandle = InvalidRowHandle;
 			auto WidgetRowSetupDelegate = [this, ColumnName, &CreatedWidgetRowHandle](ICoreProvider& InStorage, const RowHandle& InUIRowHandle)
@@ -107,7 +107,7 @@ namespace UE::Editor::DataStorage
 				continue;
 			}
 
-			SetCellSelectionVisual(ColumnName, InSelectedCells.Contains(FCellKey{ Item.RowHandle, ColumnName }));
+			SetCellSelectionVisual(ColumnName, InSelectedCells.Contains(FCellKey{ Item, ColumnName }));
 		}
 	}
 
@@ -140,7 +140,7 @@ namespace UE::Editor::DataStorage
 	{
 		if (const TSharedPtr<STedsSpreadsheetViewer> PinnedViewer = Viewer.Pin())
 		{
-			const FCellKey Cell{ Item.RowHandle, ColumnName };
+			const FCellKey Cell{ Item, ColumnName };
 
 			if (MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
 			{
@@ -322,7 +322,7 @@ namespace UE::Editor::DataStorage
 	{
 		if (ListView)
 		{
-			if (const TSharedPtr<ITableRow> TableRow = ListView->WidgetFromItem(TableViewerItemPtr{ .RowHandle = Row }))
+			if (const TSharedPtr<ITableRow> TableRow = ListView->WidgetFromItem(Row))
 			{
 				return StaticCastSharedRef<STedsSpreadsheetViewerRow>(TableRow->AsWidget());
 			}
@@ -484,7 +484,7 @@ namespace UE::Editor::DataStorage
 
 				for (int32 RowIndex = RowMin; RowIndex <= RowMax; ++RowIndex)
 				{
-					SelectedCells.Add(FCellKey{ Items[RowIndex].RowHandle, ColumnName });
+					SelectedCells.Add(FCellKey{ Items[RowIndex], ColumnName });
 				}
 			}
 
@@ -514,7 +514,7 @@ namespace UE::Editor::DataStorage
 
 				for (const TableViewerItemPtr& Item : Items)
 				{
-					SelectedCells.Add(FCellKey{ Item.RowHandle, ColumnName });
+					SelectedCells.Add(FCellKey{ Item, ColumnName });
 				}
 			}
 
@@ -522,8 +522,8 @@ namespace UE::Editor::DataStorage
 			const int32 LastColumn = FindSelectableColumn(ColumnCount - 1, -1);
 			if (!Items.IsEmpty() && FirstColumn != INDEX_NONE && LastColumn != INDEX_NONE)
 			{
-				AnchorCell = FCellKey{ Items[0].RowHandle, Model->GetColumnName(FirstColumn) };
-				FocusedCell = FCellKey{ Items.Last().RowHandle, Model->GetColumnName(LastColumn) };
+				AnchorCell = FCellKey{ Items[0], Model->GetColumnName(FirstColumn) };
+				FocusedCell = FCellKey{ Items.Last(), Model->GetColumnName(LastColumn) };
 
 				SetSelectionBounds(0, Items.Num() - 1, FirstColumn, LastColumn);
 			}
@@ -605,7 +605,7 @@ namespace UE::Editor::DataStorage
 				ListView->ClearSelection();
 				if (FocusedCell.IsValid())
 				{
-					ListView->SetItemSelection(TableViewerItemPtr{ .RowHandle = FocusedCell.Row }, true, SelectInfo);
+					ListView->SetItemSelection(FocusedCell.Row, true, SelectInfo);
 				}
 			}
 			else
@@ -621,7 +621,7 @@ namespace UE::Editor::DataStorage
 				Items.Reserve(Rows.Num());
 				for (const RowHandle Row : Rows)
 				{
-					Items.Add(TableViewerItemPtr{ .RowHandle = Row });
+					Items.Add(Row);
 				}
 
 				// Cleared and set in one pass rather than row by row, so listeners see one selection change
@@ -719,7 +719,7 @@ namespace UE::Editor::DataStorage
 			NextColumn = Found;
 		}
 
-		const FCellKey NextCell{ Items[NextRow].RowHandle, Model->GetColumnName(NextColumn) };
+		const FCellKey NextCell{ Items[NextRow], Model->GetColumnName(NextColumn) };
 
 		const TSet<FCellKey> OldSelection = MoveTemp(SelectedCells);
 
@@ -908,7 +908,7 @@ namespace UE::Editor::DataStorage
 					Text += ColumnDelimiter;
 				}
 
-				const FCellKey Cell{ Items[RowIndex].RowHandle, Model->GetColumnName(ColumnIndex) };
+				const FCellKey Cell{ Items[RowIndex], Model->GetColumnName(ColumnIndex) };
 				if (SelectedCells.Contains(Cell))
 				{
 					Text += GetCellText(Cell);
@@ -1005,7 +1005,7 @@ namespace UE::Editor::DataStorage
 					}
 
 					bWroteAnything |= SetCellText(
-						FCellKey{ Items[TargetRow].RowHandle, TargetColumnName }, Values[ValueIndex]);
+						FCellKey{ Items[TargetRow], TargetColumnName }, Values[ValueIndex]);
 				}
 			}
 		}

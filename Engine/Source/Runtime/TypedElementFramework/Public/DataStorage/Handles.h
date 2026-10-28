@@ -4,6 +4,11 @@
 
 #include "Math/NumericLimits.h"
 #include "Templates/TypeHash.h"
+#include "Templates/UnrealTypeTraits.h"
+#include "UObject/StructOpsTypeTraits.h"
+
+#include <type_traits>
+
 #include "DataStorage/RowHandle.h"
 #include "DataStorage/QueryHandle.h"
 
@@ -30,43 +35,6 @@ namespace UE::Editor::DataStorage
 		}
 	};
 } // namespace UE::Editor::DataStorage
-
-/*
- * FTedsRowHandle is a strongly typed wrapper around UE::Editor::DataStorage::RowHandle and should only be used in cases where you need the extra info.
- * E.g for reflection/UHT or for template specializing something that needs to know the semantics of the row handle.
- * For all other cases, you should use the regular UE::Editor::DataStorage::RowHandle
- */
-USTRUCT()
-struct FTedsRowHandle
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	uint64 RowHandle = UE::Editor::DataStorage::InvalidRowHandle;
-
-	operator UE::Editor::DataStorage::RowHandle () const
-	{
-		return RowHandle;
-	}
-
-	FTedsRowHandle& operator=(UE::Editor::DataStorage::RowHandle InRowHandle)
-	{
-		RowHandle = InRowHandle;
-		return *this;
-	}
-
-	bool IsValid() const
-	{
-		return RowHandle != UE::Editor::DataStorage::InvalidRowHandle;
-	}
-		
-	friend uint32 GetTypeHash(const FTedsRowHandle& Key)
-	{
-		return GetTypeHash(Key.RowHandle);
-	}
-};
-
-static_assert(sizeof(FTedsRowHandle::RowHandle) == sizeof(UE::Editor::DataStorage::RowHandle), "RowHandle and RowHandle wrapper sizes should match");
 
 /*
  * FTedsTableHandle is a strongly typed wrapper around UE::Editor::DataStorage::TableHandle and should only be used in cases where you need the extra info.
@@ -97,6 +65,8 @@ struct FTedsTableHandle
 		return TableHandle != UE::Editor::DataStorage::InvalidTableHandle;
 	}
 
+	bool operator==(const FTedsTableHandle&) const = default;
+
 	friend uint32 GetTypeHash(const FTedsTableHandle& Key)
 	{
 		return GetTypeHash(Key.TableHandle);
@@ -104,3 +74,16 @@ struct FTedsTableHandle
 };
 
 static_assert(sizeof(FTedsTableHandle::TableHandle) == sizeof(UE::Editor::DataStorage::TableHandle), "TableHandle and TableHandle wrapper sizes should match");
+static_assert(std::is_aggregate_v<FTedsTableHandle> && std::is_trivially_copyable_v<FTedsTableHandle>, "FTedsTableHandle must stay a trivially copyable aggregate to be as cheap as a uint64 TableHandle");
+
+// No TIsZeroConstructType or WithZeroConstructor: InvalidTableHandle is all ones, so a zeroed FTedsTableHandle isn't invalid.
+template<> struct TTypeTraits<FTedsTableHandle> : public TTypeTraitsBase<FTedsTableHandle> { enum { IsBytewiseComparable = true }; };
+
+template<>
+struct TStructOpsTypeTraits<FTedsTableHandle> : public TStructOpsTypeTraitsBase2<FTedsTableHandle>
+{
+	enum
+	{
+		WithIdenticalViaEquality = true,
+	};
+};

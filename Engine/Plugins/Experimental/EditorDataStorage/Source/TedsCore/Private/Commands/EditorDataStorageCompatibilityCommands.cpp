@@ -728,7 +728,7 @@ namespace UE::Editor::DataStorage
 	{
 		CommandDescriptions.Append(TEXT("    FAddCompatibleUObject: '"));
 		Command.Object->AppendName(CommandDescriptions);
-		CommandDescriptions.Appendf(TEXT("' row %llu, table %llu\n"), Command.Row, Command.Table);
+		CommandDescriptions.Appendf(TEXT("' row %llu, table %llu\n"), Command.Row.AsNumber(), Command.Table);
 	}
 
 	void FRecordCommands::operator()(const FBatchAddCompatibleUObject& Command)
@@ -738,7 +738,7 @@ namespace UE::Editor::DataStorage
 		{
 			CommandDescriptions.Append(TEXT("        '"));
 			Command.ObjectArray[Index]->AppendName(CommandDescriptions);
-			CommandDescriptions.Appendf(TEXT("`row %llu\n"), Command.RowArray[Index]);
+			CommandDescriptions.Appendf(TEXT("`row %llu\n"), Command.RowArray[Index].AsNumber());
 		}
 	}
 
@@ -746,7 +746,7 @@ namespace UE::Editor::DataStorage
 	{
 		CommandDescriptions.Append(TEXT("    FAddCompatibleExternalObject: '"));
 		Command.TypeInfo->AppendName(CommandDescriptions);
-		CommandDescriptions.Appendf(TEXT("' row %llu, table %llu\n"), Command.Row, Command.Table);
+		CommandDescriptions.Appendf(TEXT("' row %llu, table %llu\n"), Command.Row.AsNumber(), Command.Table);
 	}
 
 	void FRecordCommands::operator()(const FBatchAddCompatibleExternalObject& Command)
@@ -756,44 +756,44 @@ namespace UE::Editor::DataStorage
 
 	void FRecordCommands::operator()(const FCreateMemento& Command)
 	{
-		CommandDescriptions.Appendf(TEXT("    FCreateMemento: row %llu, memento row %llu\n"), Command.TargetRow, Command.ReservedMementoRow);
+		CommandDescriptions.Appendf(TEXT("    FCreateMemento: row %llu, memento row %llu\n"), Command.TargetRow.AsNumber(), Command.ReservedMementoRow.AsNumber());
 	}
 
 	void FRecordCommands::operator()(const FRestoreMemento& Command)
 	{
-		CommandDescriptions.Appendf(TEXT("    FRestoreMemento: row %llu, memento row %llu\n"), Command.TargetRow, Command.MementoRow);
+		CommandDescriptions.Appendf(TEXT("    FRestoreMemento: row %llu, memento row %llu\n"), Command.TargetRow.AsNumber(), Command.MementoRow.AsNumber());
 	}
 
 	void FRecordCommands::operator()(const FDestroyMemento& Command)
 	{
-		CommandDescriptions.Appendf(TEXT("    FDestroyMemento: memento row %llu\n"), Command.MementoRow);
+		CommandDescriptions.Appendf(TEXT("    FDestroyMemento: memento row %llu\n"), Command.MementoRow.AsNumber());
 	}
 
 	void FRecordCommands::operator()(const FRemoveCompatibleUObject& Command)
 	{
 		CommandDescriptions.Append(TEXT("    FRemoveCompatibleUObject: '"));
 		Command.Object->AppendName(CommandDescriptions);
-		CommandDescriptions.Appendf(TEXT("' row %llu\n"), Command.ObjectRow);
+		CommandDescriptions.Appendf(TEXT("' row %llu\n"), Command.ObjectRow.AsNumber());
 	}
 
 	void FRecordCommands::operator()(const FRemoveCompatibleExternalObject& Command)
 	{
-		CommandDescriptions.Appendf(TEXT("    FRemoveCompatibleExternalObject: row %llu\n"), Command.ObjectRow);
+		CommandDescriptions.Appendf(TEXT("    FRemoveCompatibleExternalObject: row %llu\n"), Command.ObjectRow.AsNumber());
 	}
 
 	void FRecordCommands::operator()(const FAddInteractiveSyncFromWorldTag& Command)
 	{
-		CommandDescriptions.Appendf(TEXT("    FAddInteractiveSyncFromWorldTag: row %llu\n"), Command.Row);
+		CommandDescriptions.Appendf(TEXT("    FAddInteractiveSyncFromWorldTag: row %llu\n"), Command.Row.AsNumber());
 	}
 
 	void FRecordCommands::operator()(const FRemoveInteractiveSyncFromWorldTag& Command)
 	{
-		CommandDescriptions.Appendf(TEXT("    FRemoveInteractiveSyncFromWorldTag: row %llu\n"), Command.Row);
+		CommandDescriptions.Appendf(TEXT("    FRemoveInteractiveSyncFromWorldTag: row %llu\n"), Command.Row.AsNumber());
 	}
 
 	void FRecordCommands::operator()(const FAddSyncFromWorldTag& Command)
 	{
-		CommandDescriptions.Appendf(TEXT("    FAddSyncFromWorldTag: row %llu\n"), Command.Row);
+		CommandDescriptions.Appendf(TEXT("    FAddSyncFromWorldTag: row %llu\n"), Command.Row.AsNumber());
 	}
 
 	FString FRecordCommands::PrintToString(CompatibilityCommandBuffer::FCollection& Commands, bool bIncludeNops)

@@ -43,7 +43,7 @@ namespace UE::Editor::DataStorage
 		TYPEDELEMENTFRAMEWORK_API const RowHandle* end() const;
 
 		/** Retrieves the row handle at the provided index or asserts if the index is out of bounds. */
-		TYPEDELEMENTFRAMEWORK_API RowHandle operator[](uint32 Index) const;
+		TYPEDELEMENTFRAMEWORK_API const RowHandle& operator[](uint32 Index) const;
 		/** Returns the address of row handles in memory.*/
 		TYPEDELEMENTFRAMEWORK_API const RowHandle* GetData() const;
 		/**

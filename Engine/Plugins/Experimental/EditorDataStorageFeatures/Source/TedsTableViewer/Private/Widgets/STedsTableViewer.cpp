@@ -417,13 +417,13 @@ namespace UE::Editor::DataStorage
 
 	void STedsTableViewer::SetSelection(RowHandle Row, bool bSelected, const ESelectInfo::Type SelectInfo) const
 	{
-		FTedsRowHandle TedsRowHandle{ .RowHandle = Row };
+		FTedsRowHandle TedsRowHandle = Row;
 		ListView->SetItemSelection(TedsRowHandle, bSelected, SelectInfo);
 	}
 
 	void STedsTableViewer::ScrollIntoView(RowHandle Row) const
 	{
-		FTedsRowHandle TedsRowHandle{ .RowHandle = Row };
+		FTedsRowHandle TedsRowHandle = Row;
 		ListView->RequestScrollIntoView(TedsRowHandle);
 	}
 
@@ -439,7 +439,7 @@ namespace UE::Editor::DataStorage
 
 	bool STedsTableViewer::IsSelected(RowHandle InRow) const
 	{
-		FTedsRowHandle TedsRowHandle{ .RowHandle = InRow };
+		FTedsRowHandle TedsRowHandle = InRow;
 		return ListView->IsItemSelected(TedsRowHandle);
 	}
 
@@ -471,7 +471,7 @@ namespace UE::Editor::DataStorage
 		if (ICoreProvider* Storage = Model->GetDataStorageInterface())
 		{
 			FMapKey MappingKey;
-			GetTableViewerRowMapping(TableViewerIdentifier, InItem.RowHandle, MappingKey);
+			GetTableViewerRowMapping(TableViewerIdentifier, InItem, MappingKey);
 			// If the row already existed but was removed from TreeView's SparseItemInfos (Searching, Filters, etc.), re-expand it
 			if (const RowHandle ExistingRow = Storage->LookupMappedRow(TableViewerUIRowMappingDomain, MappingKey); Storage->IsRowAvailable(ExistingRow))
 			{

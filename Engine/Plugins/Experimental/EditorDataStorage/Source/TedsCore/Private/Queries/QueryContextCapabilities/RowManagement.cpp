@@ -15,7 +15,7 @@ namespace UE::Editor::DataStorage::Queries
 {
 	RowHandle FRowManagementContextCapability::ReserveRow(IContextEnvironment& Environment)
 	{
-		return Environment.GetEnvironment()->GetMassEntityManager().ReserveEntity().AsNumber();
+		return FTedsRowHandle{ Environment.GetEnvironment()->GetMassEntityManager().ReserveEntity().AsNumber() };
 	}
 
 	void FRowManagementContextCapability::RemoveRow(FDirectContextEnvironment& Environment, RowHandle Row)
@@ -24,7 +24,7 @@ namespace UE::Editor::DataStorage::Queries
 		if (FEnvironment* TedsEnvironment = Environment.GetEnvironment())
 		{
 			FMassEntityManager& EntityManager = TedsEnvironment->GetMassEntityManager();
-			const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
+			const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row.AsNumber());
 			if (EntityManager.IsEntityValid(Entity))
 			{
 				if (EntityManager.IsEntityBuilt(Entity))
@@ -43,7 +43,7 @@ namespace UE::Editor::DataStorage::Queries
 
 	void FRowManagementContextCapability::RemoveRow(FProcessorContextEnvironment& Environment, RowHandle Row)
 	{
-		Environment.MassContext.Defer().DestroyEntity(FMassEntityHandle::FromNumber(Row));
+		Environment.MassContext.Defer().DestroyEntity(FMassEntityHandle::FromNumber(Row.AsNumber()));
 		Environment.Environment.GetMappingTable().MarkDirty();
 	}
 } // namespace UE::Editor::DataStorage::Queries

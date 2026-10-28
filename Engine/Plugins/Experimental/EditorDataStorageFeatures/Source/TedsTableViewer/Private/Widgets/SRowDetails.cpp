@@ -252,7 +252,7 @@ namespace UE::Editor::DataStorage
 			{
 				const RowHandle RelatedRow = Item->RelatedRow;
 				return SNew(SButton)
-					.Text(FText::FromString(FString::Printf(TEXT("Row %llu"), RelatedRow)))
+					.Text(FText::FromString(FString::Printf(TEXT("Row %llu"), RelatedRow.AsNumber())))
 					.OnClicked_Lambda([RowDetails, RelatedRow]()
 					{
 						RowDetails->NotifyRelatedRowSelected(RelatedRow);

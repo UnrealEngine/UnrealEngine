@@ -359,7 +359,7 @@ namespace UE::SceneGraphEditorUtil
 	 */
 	UE_INTERNAL ENTITYEDITOR_API bool AreAccessSpecifiersEnforced(
 		UE::Editor::DataStorage::ICoreProvider& Storage,
-		FTedsRowHandle ScopeRow = FTedsRowHandle{ .RowHandle = UE::Editor::DataStorage::Scope::GetCurrentScope() });
+		FTedsRowHandle ScopeRow = UE::Editor::DataStorage::Scope::GetCurrentScope());
 
 	/**
 	 * Recomputes enforcement from the CVar and the current Verse project and publishes it on the TEDS root scope as

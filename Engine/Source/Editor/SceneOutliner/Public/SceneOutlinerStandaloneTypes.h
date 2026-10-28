@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DataStorage/Handles.h"
 #include "Misc/Paths.h"
 #include "UObject/ObjectKey.h"
 #include "Templates/MaxSizeof.h"
@@ -73,6 +74,11 @@ public:
 		new (Data) FUniqueID(CustomID);
 		CachedHash = CalculateTypeHash();
 	}
+
+	/** ID representing a TEDS row */
+	FSceneOutlinerTreeItemID(FTedsRowHandle InRow)
+		: FSceneOutlinerTreeItemID(InRow.AsNumber())
+	{}
 
 	explicit FSceneOutlinerTreeItemID(const FGuid& InGuid) : Type(EType::Guid)
 	{

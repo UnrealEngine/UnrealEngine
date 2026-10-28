@@ -390,7 +390,7 @@ private:
 	 */
 	void InitializeRow(
 		UE::Editor::DataStorage::ICoreProvider& DataStorage,
-		UE::Editor::DataStorage::TableHandle Row,
+		FTedsRowHandle Row,
 		const WatchKey& Key,
 		EWatchType WatchType) const;
 
@@ -400,11 +400,11 @@ private:
 	struct FDataSource
 	{
 		FDataSource() = default;
-		explicit FDataSource(UE::Editor::DataStorage::TableHandle InRow)
+		explicit FDataSource(FTedsRowHandle InRow)
 			: Row(InRow)
 		{}
 		
-		UE::Editor::DataStorage::TableHandle Row = UE::Editor::DataStorage::InvalidRowHandle;
+		FTedsRowHandle Row = UE::Editor::DataStorage::InvalidRowHandle;
 		/**
 		 * Track number of watches for a given watch type.
 		 * Allow clients to register for the same watch without duplicating work in
@@ -465,7 +465,7 @@ UE::Editor::DataStorage::TableHandle FPropertyStateChangeMonitor::Implementation
 
 void FPropertyStateChangeMonitor::Implementation::InitializeRow(
 	UE::Editor::DataStorage::ICoreProvider& DataStorage,
-	UE::Editor::DataStorage::TableHandle Row,
+	FTedsRowHandle Row,
 	const WatchKey& Key,
 	EWatchType WatchType) const
 {

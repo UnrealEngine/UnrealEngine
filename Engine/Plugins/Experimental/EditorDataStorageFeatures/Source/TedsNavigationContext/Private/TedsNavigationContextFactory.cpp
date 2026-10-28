@@ -87,13 +87,13 @@ void UTedsNavigationContextFactory::RegisterQueries(UE::Editor::DataStorage::ICo
 					},
 					[&Context](RowHandle Row)
 					{
-						UE_LOGF(LogTedsNavigationContext, VeryVerbose, "Removing linked view scope %llu", Row);
+						UE_LOGF(LogTedsNavigationContext, VeryVerbose, "Removing linked view scope %llu", Row.AsNumber());
 						Context.RemoveRow(Row);
 					}
 				);
 
 				UE_LOGF(LogTedsNavigationContext, Verbose, "Removing %i of the %i view scope(s) owned by history %llu",
-					RemovedCount, History.HistoryLength, Row);
+					RemovedCount, History.HistoryLength, Row.AsNumber());
 			}
 		)
 		.DependsOn()

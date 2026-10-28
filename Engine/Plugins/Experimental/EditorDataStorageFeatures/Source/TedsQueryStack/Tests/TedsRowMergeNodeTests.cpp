@@ -28,8 +28,8 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowMergeNode_Tests, "Editor::DataStorage::QueryS
 	{
 		FRowHandleArray Values0;
 		FRowHandleArray Values1;
-		Values0.Append({ 1, 2, 3 }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
-		Values1.Append({ 1, 2, 3 }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
+		Values0.Append({ { 1 }, { 2 }, { 3 } }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
+		Values1.Append({ { 1 }, { 2 }, { 3 } }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
 		
 		TSharedPtr<IRowNode> View0 = MakeShared<FRowViewNode>(Values0);
 		TSharedPtr<IRowNode> View1 = MakeShared<FRowViewNode>(Values1);
@@ -39,20 +39,20 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowMergeNode_Tests, "Editor::DataStorage::QueryS
 		FRowHandleArrayView Rows = Node.GetRows();
 		CHECK_MESSAGE(TEXT("Expected rows to not be sorted."), !Rows.IsSorted());
 		CHECK_EQUALS(TEXT("Size"), Rows.Num(), 6);
-		CHECK_EQUALS(TEXT("Rows[0]"), Rows[0], 1llu);
-		CHECK_EQUALS(TEXT("Rows[1]"), Rows[1], 2llu);
-		CHECK_EQUALS(TEXT("Rows[2]"), Rows[2], 3llu);
-		CHECK_EQUALS(TEXT("Rows[3]"), Rows[3], 1llu);
-		CHECK_EQUALS(TEXT("Rows[4]"), Rows[4], 2llu);
-		CHECK_EQUALS(TEXT("Rows[5]"), Rows[5], 3llu);
+		CHECK_EQUALS(TEXT("Rows[0]"), Rows[0].AsNumber(), 1llu);
+		CHECK_EQUALS(TEXT("Rows[1]"), Rows[1].AsNumber(), 2llu);
+		CHECK_EQUALS(TEXT("Rows[2]"), Rows[2].AsNumber(), 3llu);
+		CHECK_EQUALS(TEXT("Rows[3]"), Rows[3].AsNumber(), 1llu);
+		CHECK_EQUALS(TEXT("Rows[4]"), Rows[4].AsNumber(), 2llu);
+		CHECK_EQUALS(TEXT("Rows[5]"), Rows[5].AsNumber(), 3llu);
 	}
 
 	SECTION("Merge two nodes sorted")
 	{
 		FRowHandleArray Values0;
 		FRowHandleArray Values1;
-		Values0.Append({ 1, 2, 3 }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
-		Values1.Append({ 1, 2, 3 }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
+		Values0.Append({ { 1 }, { 2 }, { 3 } }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
+		Values1.Append({ { 1 }, { 2 }, { 3 } }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
 
 		TSharedPtr<IRowNode> View0 = MakeShared<FRowViewNode>(Values0);
 		TSharedPtr<IRowNode> View1 = MakeShared<FRowViewNode>(Values1);
@@ -62,20 +62,20 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowMergeNode_Tests, "Editor::DataStorage::QueryS
 		FRowHandleArrayView Rows = Node.GetRows();
 		CHECK_MESSAGE(TEXT("Expected rows to be sorted."), Rows.IsSorted());
 		CHECK_EQUALS(TEXT("Size"), Rows.Num(), 6);
-		CHECK_EQUALS(TEXT("Rows[0]"), Rows[0], 1llu);
-		CHECK_EQUALS(TEXT("Rows[1]"), Rows[1], 1llu);
-		CHECK_EQUALS(TEXT("Rows[2]"), Rows[2], 2llu);
-		CHECK_EQUALS(TEXT("Rows[3]"), Rows[3], 2llu);
-		CHECK_EQUALS(TEXT("Rows[4]"), Rows[4], 3llu);
-		CHECK_EQUALS(TEXT("Rows[5]"), Rows[5], 3llu);
+		CHECK_EQUALS(TEXT("Rows[0]"), Rows[0].AsNumber(), 1llu);
+		CHECK_EQUALS(TEXT("Rows[1]"), Rows[1].AsNumber(), 1llu);
+		CHECK_EQUALS(TEXT("Rows[2]"), Rows[2].AsNumber(), 2llu);
+		CHECK_EQUALS(TEXT("Rows[3]"), Rows[3].AsNumber(), 2llu);
+		CHECK_EQUALS(TEXT("Rows[4]"), Rows[4].AsNumber(), 3llu);
+		CHECK_EQUALS(TEXT("Rows[5]"), Rows[5].AsNumber(), 3llu);
 	}
 
 	SECTION("Uniquely merge two nodes")
 	{
 		FRowHandleArray Values0;
 		FRowHandleArray Values1;
-		Values0.Append({ 1, 2, 3 }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
-		Values1.Append({ 1, 2, 3 }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
+		Values0.Append({ { 1 }, { 2 }, { 3 } }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
+		Values1.Append({ { 1 }, { 2 }, { 3 } }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
 
 		TSharedPtr<IRowNode> View0 = MakeShared<FRowViewNode>(Values0);
 		TSharedPtr<IRowNode> View1 = MakeShared<FRowViewNode>(Values1);
@@ -85,17 +85,17 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowMergeNode_Tests, "Editor::DataStorage::QueryS
 		FRowHandleArrayView Rows = Node.GetRows();
 		CHECK_MESSAGE(TEXT("Expected rows to be sorted."), Rows.IsSorted());
 		CHECK_EQUALS(TEXT("Size"), Rows.Num(), 3);
-		CHECK_EQUALS(TEXT("Rows[0]"), Rows[0], 1llu);
-		CHECK_EQUALS(TEXT("Rows[1]"), Rows[1], 2llu);
-		CHECK_EQUALS(TEXT("Rows[2]"), Rows[2], 3llu);
+		CHECK_EQUALS(TEXT("Rows[0]"), Rows[0].AsNumber(), 1llu);
+		CHECK_EQUALS(TEXT("Rows[1]"), Rows[1].AsNumber(), 2llu);
+		CHECK_EQUALS(TEXT("Rows[2]"), Rows[2].AsNumber(), 3llu);
 	}
 
 	SECTION("Repeating of data in two nodes")
 	{
 		FRowHandleArray Values0;
 		FRowHandleArray Values1;
-		Values0.Append({ 1, 2, 3 }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
-		Values1.Append({ 2, 3, 4 }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
+		Values0.Append({ { 1 }, { 2 }, { 3 } }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
+		Values1.Append({ { 2 }, { 3 }, { 4 } }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
 
 		TSharedPtr<IRowNode> View0 = MakeShared<FRowViewNode>(Values0);
 		TSharedPtr<IRowNode> View1 = MakeShared<FRowViewNode>(Values1);
@@ -105,8 +105,8 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowMergeNode_Tests, "Editor::DataStorage::QueryS
 		FRowHandleArrayView Rows = Node.GetRows();
 		CHECK_MESSAGE(TEXT("Expected rows to be sorted."), Rows.IsSorted());
 		CHECK_EQUALS(TEXT("Size"), Rows.Num(), 2);
-		CHECK_EQUALS(TEXT("Rows[0]"), Rows[0], 2llu);
-		CHECK_EQUALS(TEXT("Rows[1]"), Rows[1], 3llu);
+		CHECK_EQUALS(TEXT("Rows[0]"), Rows[0].AsNumber(), 2llu);
+		CHECK_EQUALS(TEXT("Rows[1]"), Rows[1].AsNumber(), 3llu);
 	}
 
 	SECTION("Repeating of data in three nodes")
@@ -114,9 +114,9 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowMergeNode_Tests, "Editor::DataStorage::QueryS
 		FRowHandleArray Values0;
 		FRowHandleArray Values1;
 		FRowHandleArray Values2;
-		Values0.Append({ 1, 2, 3 }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
-		Values1.Append({ 1, 2, 3 }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
-		Values2.Append({ 1, 3 }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
+		Values0.Append({ { 1 }, { 2 }, { 3 } }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
+		Values1.Append({ { 1 }, { 2 }, { 3 } }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
+		Values2.Append({ { 1 }, { 3 } }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
 
 		TSharedPtr<IRowNode> View0 = MakeShared<FRowViewNode>(Values0);
 		TSharedPtr<IRowNode> View1 = MakeShared<FRowViewNode>(Values1);
@@ -127,9 +127,9 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowMergeNode_Tests, "Editor::DataStorage::QueryS
 		FRowHandleArrayView Rows = Node.GetRows();
 		CHECK_MESSAGE(TEXT("Expected rows to be sorted."), Rows.IsSorted());
 		CHECK_EQUALS(TEXT("Size"), Rows.Num(), 3);
-		CHECK_EQUALS(TEXT("Rows[0]"), Rows[0], 1llu);
-		CHECK_EQUALS(TEXT("Rows[1]"), Rows[1], 2llu);
-		CHECK_EQUALS(TEXT("Rows[2]"), Rows[2], 3llu);
+		CHECK_EQUALS(TEXT("Rows[0]"), Rows[0].AsNumber(), 1llu);
+		CHECK_EQUALS(TEXT("Rows[1]"), Rows[1].AsNumber(), 2llu);
+		CHECK_EQUALS(TEXT("Rows[2]"), Rows[2].AsNumber(), 3llu);
 	}
 }
 

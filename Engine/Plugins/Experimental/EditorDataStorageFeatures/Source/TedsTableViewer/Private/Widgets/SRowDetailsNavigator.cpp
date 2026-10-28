@@ -24,7 +24,7 @@ void SRowDetailsNavigator::Construct(const FArguments& InArgs)
 				{
 					return SNew(STextBlock)
 						.TextStyle(TextStyle)
-						.Text(FText::FromString(FString::Printf(TEXT("Row %llu"), Row)));
+						.Text(FText::FromString(FString::Printf(TEXT("Row %llu"), Row.AsNumber())));
 				})
 		]
 		+SVerticalBox::Slot()
@@ -56,7 +56,7 @@ void SRowDetailsNavigator::NavigateTo(RowHandle Row)
 	PanelSwitcher->SetActiveWidgetIndex(NewIndex);
 
 	Panel->SetRow(Row);
-	Breadcrumbs->PushCrumb(FText::FromString(FString::Printf(TEXT("Row %llu"), Row)), Row);
+	Breadcrumbs->PushCrumb(FText::FromString(FString::Printf(TEXT("Row %llu"), Row.AsNumber())), Row);
 }
 
 void SRowDetailsNavigator::OnBreadcrumbClicked(const RowHandle& Row)

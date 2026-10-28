@@ -391,7 +391,7 @@ TSharedRef<SWidget> SNavigationContent::GetContentForCurrentScope()
 	}
 	
 	FMetaData ConstructorMetaData;
-	ConstructorMetaData.AddImmutableData(FMetadataKeys::ViewRow, ViewRow);
+	ConstructorMetaData.AddImmutableData(FMetadataKeys::ViewRow, ViewRow.AsNumber());
 	
 	TSharedPtr<SWidget> NewWidget = DataStorageUi->ConstructWidget(
 		TargetPurpose.Row,
@@ -402,7 +402,7 @@ TSharedRef<SWidget> SNavigationContent::GetContentForCurrentScope()
 	
 	if (!NewWidget)
 	{
-		UE_LOGF(LogTedsNavigationContext, Error, "Could not create a widget for %llu with purpose: %ls", TargetRow, *TargetPurpose.Id.ToString());
+		UE_LOGF(LogTedsNavigationContext, Error, "Could not create a widget for %llu with purpose: %ls", TargetRow.AsNumber(), *TargetPurpose.Id.ToString());
 		return SNullWidget::NullWidget;
 	}
 	

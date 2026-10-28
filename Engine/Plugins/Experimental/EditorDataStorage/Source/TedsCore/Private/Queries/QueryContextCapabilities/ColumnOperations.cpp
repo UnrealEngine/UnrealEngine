@@ -39,7 +39,7 @@ namespace UE::Editor::DataStorage::Queries
 			EntityArchetypeLookup LookupTable;
 			for (RowHandle EntityId : Rows)
 			{
-				FMassEntityHandle Entity = FMassEntityHandle::FromNumber(EntityId);
+				FMassEntityHandle Entity = FMassEntityHandle::FromNumber(EntityId.AsNumber());
 				if (EntityManager.IsEntityActive(Entity))
 				{
 					LookupTable.FindOrAdd(EntityManager.GetArchetypeForEntity(Entity)).Add(Entity);
@@ -86,7 +86,7 @@ namespace UE::Editor::DataStorage::Queries
 			int32 FirstActiveIndex = Rows.Num();
 			for (int32 Index = 0; Index < Rows.Num(); ++Index)
 			{
-				FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Rows[Index]);
+				FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Rows[Index].AsNumber());
 				if (IsRowAlive(EntityManager, Entity, TEXTVIEW("InitializeDataColumnsFromColumnData")))
 				{
 					FirstActiveIndex = Index;
@@ -98,7 +98,7 @@ namespace UE::Editor::DataStorage::Queries
 				return;
 			}
 
-			FMassEntityHandle FirstEntity = FMassEntityHandle::FromNumber(Rows[FirstActiveIndex]);
+			FMassEntityHandle FirstEntity = FMassEntityHandle::FromNumber(Rows[FirstActiveIndex].AsNumber());
 			const bool bMayConsume = Ownership == EDataColumnOwnership::MayConsume;
 
 			// Pairs each surviving column with the first row's fragment the remaining rows copy from. Entries the
@@ -132,7 +132,7 @@ namespace UE::Editor::DataStorage::Queries
 			const TConstArrayView<RowHandle> CopyRowRange(Rows.GetData() + FirstActiveIndex + 1, Rows.Num() - FirstActiveIndex - 1);
 			for (RowHandle Row : CopyRowRange)
 			{
-				FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
+				FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row.AsNumber());
 				if (!IsRowAlive(EntityManager, Entity, TEXTVIEW("InitializeDataColumnsFromColumnData")))
 				{
 					continue;
@@ -267,13 +267,13 @@ namespace UE::Editor::DataStorage::Queries
 
 	void ExecuteAddColumns(FMassEntityManager& EntityManager, RowHandle Row, FMassElementBitSet ElementsToAdd)
 	{
-		FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
+		FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row.AsNumber());
 		if (!Private::IsRowAlive(EntityManager, Entity, TEXT("ExecuteAddColumns")))
 		{
 			return;
 		}
 		FMassArchetypeCompositionDescriptor AddComposition(MoveTemp(ElementsToAdd));
-		EntityManager.AddCompositionToEntity_GetDelta(FMassEntityHandle::FromNumber(Row), AddComposition);
+		EntityManager.AddCompositionToEntity_GetDelta(FMassEntityHandle::FromNumber(Row.AsNumber()), AddComposition);
 	}
 
 	void ExecuteAddColumns(FMassEntityManager& EntityManager, FRowHandleArrayView Rows, FMassElementBitSet ElementsToAdd)
@@ -287,7 +287,7 @@ namespace UE::Editor::DataStorage::Queries
 	{
 		// No composition-change API takes a per-fragment initializer, so each fragment is written after
 		// the transition. AddFragmentToEntity takes one but handles a single fragment, so it would cost a move per column.
-		FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
+		FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row.AsNumber());
 		if (!Private::IsRowAlive(EntityManager, Entity, TEXT("ExecuteAddColumnsWithData")))
 		{
 			return;
@@ -337,7 +337,7 @@ namespace UE::Editor::DataStorage::Queries
 
 	void ExecuteRemoveColumns(FMassEntityManager& EntityManager, RowHandle Row, FMassElementBitSet ElementsToRemove)
 	{
-		FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
+		FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row.AsNumber());
 		if (!Private::IsRowAlive(EntityManager, Entity, TEXT("ExecuteRemoveColumns")))
 		{
 			return;
@@ -356,7 +356,7 @@ namespace UE::Editor::DataStorage::Queries
 		FMassElementBitSet ElementsToAdd, FMassElementBitSet ElementsToRemove)
 	{
 		// Mass has no single-entity combined add+remove, so this goes through the batch composition API.
-		FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
+		FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row.AsNumber());
 		if (!Private::IsRowAlive(EntityManager, Entity, TEXT("ExecuteAddRemoveColumns")))
 		{
 			return;
@@ -381,7 +381,7 @@ namespace UE::Editor::DataStorage::Queries
 		FMassElementBitSet ZeroInitializedElements, FMassElementBitSet ElementsToRemove)
 	{
 		// No composition-change API takes a per-fragment initializer, so each fragment is written after the transition.
-		FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
+		FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row.AsNumber());
 		if (!Private::IsRowAlive(EntityManager, Entity, TEXT("ExecuteAddRemoveColumnsWithData")))
 		{
 			return;

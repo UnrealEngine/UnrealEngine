@@ -2833,7 +2833,7 @@ void FEditorModeTools::InitializeModelessToolsContext()
 				if (!CurrentSet.Contains(It->Key))
 				{
 					UE_LOGF(LogEditorModes, Verbose, "ReconcilePropertySetRows: -row  set=%ls  row=%llu",
-						*GetNameSafe(It->Key.Get()), (uint64)It->Value);
+						*GetNameSafe(It->Key.Get()), It->Value.AsNumber());
 					Storage->RemoveRow(It->Value);
 					It.RemoveCurrent();
 					++NumRemoved;
@@ -2859,7 +2859,7 @@ void FEditorModeTools::InitializeModelessToolsContext()
 				UE::ModelessTools::PopulatePropertySetRow(*Storage, Row, PropertySet, Tool);
 				ToolPropertySetRows->Add(PropertySet, Row);
 				UE_LOGF(LogEditorModes, Verbose, "ReconcilePropertySetRows: +row  set=%ls  class=%ls  row=%llu",
-					*GetNameSafe(PropertySet), *GetNameSafe(PropertySet->GetClass()), (uint64)Row);
+					*GetNameSafe(PropertySet), *GetNameSafe(PropertySet->GetClass()), Row.AsNumber());
 				++NumAdded;
 			}
 

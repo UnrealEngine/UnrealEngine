@@ -95,7 +95,7 @@ namespace UE::EntityEditor::Private
 
 		bool IsAccessEnforced() const
 		{
-			return UE::SceneGraphEditorUtil::AreAccessSpecifiersEnforced(Storage, FTedsRowHandle{ .RowHandle = Storage.GetRootScope() });
+			return UE::SceneGraphEditorUtil::AreAccessSpecifiersEnforced(Storage, Storage.GetRootScope());
 		}
 
 		void StartWatchingAccessEnforcement()

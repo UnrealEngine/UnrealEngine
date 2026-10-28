@@ -1303,7 +1303,7 @@ bool UE::SceneGraphEditorUtil::CanReachValueFieldFromScope(
 {
 	using namespace UE::Editor::DataStorage;
 
-	if (!AreAccessSpecifiersEnforced(Storage, FTedsRowHandle{ .RowHandle = EditingContextRow }))
+	if (!AreAccessSpecifiersEnforced(Storage, EditingContextRow))
 	{
 		return true;
 	}

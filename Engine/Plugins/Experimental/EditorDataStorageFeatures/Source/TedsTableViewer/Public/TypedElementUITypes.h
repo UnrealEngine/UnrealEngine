@@ -40,8 +40,7 @@ struct TListTypeTraits<FTedsRowHandle>
 
 	static FTedsRowHandle MakeNullPtr()
 	{
-		static FTedsRowHandle InvalidRowHandle{ .RowHandle = UE::Editor::DataStorage::InvalidRowHandle };
-		return InvalidRowHandle;
+		return FTedsRowHandle{};
 	}
 
 	static FTedsRowHandle NullableItemTypeConvertToItemType(const FTedsRowHandle& InPtr)
@@ -51,7 +50,7 @@ struct TListTypeTraits<FTedsRowHandle>
 
 	static FString DebugDump(FTedsRowHandle InPtr)
 	{
-		return FString::Printf(TEXT("%llu"), InPtr.RowHandle);
+		return FString::Printf(TEXT("%llu"), InPtr.AsNumber());
 	}
 
 	class SerializerType {};

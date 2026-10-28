@@ -42,7 +42,8 @@ struct FWidgetFactoryColumn : public FEditorDataStorageColumn
 	GENERATED_BODY()
 
 	/** Row handle of the purpose the widget factory belongs to */
-	UE::Editor::DataStorage::RowHandle PurposeRowHandle;
+	UPROPERTY()
+	FTedsRowHandle PurposeRowHandle;
 };
 
 /** Column used to store the widget constructor used by a widget factory by its TypeInfo */

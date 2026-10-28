@@ -60,7 +60,7 @@ TSharedRef<SWidget> FEntityPrefabViewportLayout::FactoryViewport(FName InTypeNam
 		{
 			PurposeRow = StorageUi->FindPurpose(UE::EntityPrefabEditor::GetViewportPurposeID());
 		}
-		check(PurposeRow);
+		check(PurposeRow != FTedsRowHandle{});
 
 		StorageUi->CreateWidgetConstructors(PurposeRow, FMetaDataView(), TakeFirstConstructor);
 

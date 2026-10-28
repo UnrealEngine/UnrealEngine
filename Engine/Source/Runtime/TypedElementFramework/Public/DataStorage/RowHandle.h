@@ -3,9 +3,77 @@
 #pragma once
 
 #include "HAL/Platform.h"
+#include "Misc/UEOps.h"
+#include "Templates/TypeHash.h"
+#include "Templates/UnrealTypeTraits.h"
+#include "UObject/StructOpsTypeTraits.h"
+
+#include <type_traits>
+
+#include "RowHandle.generated.h"
+
+/*
+ * FTedsRowHandle is a strongly typed wrapper around UE::Editor::DataStorage::RowHandle and should only be used in cases where you need the extra info.
+ * E.g for reflection/UHT or for template specializing something that needs to know the semantics of the row handle.
+ * For all other cases, you should use the regular UE::Editor::DataStorage::RowHandle
+ */
+USTRUCT()
+struct FTedsRowHandle
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	uint64 RowHandle = 0;
+
+	constexpr uint64 AsNumber() const
+	{
+		return RowHandle;
+	}
+
+	constexpr explicit operator uint64() const
+	{
+		return RowHandle;
+	}
+
+	bool operator==(const FTedsRowHandle&) const = default;
+
+	// UEOps synthesizes <, <=, > and >= from this; a defaulted operator<=> needs <compare>, which not every platform SDK has.
+	[[nodiscard]] constexpr bool UEOpLessThan(const FTedsRowHandle& Other) const
+	{
+		return RowHandle < Other.RowHandle;
+	}
+
+	friend uint32 GetTypeHash(const FTedsRowHandle& Key)
+	{
+		return GetTypeHash(Key.RowHandle);
+	}
+};
+
+static_assert(sizeof(FTedsRowHandle) == sizeof(uint64), "FTedsRowHandle must stay the size of the uint64 it wraps");
+// The MSVC x64 ABI, which clang-cl also follows, returns a struct in RAX only while it stays an aggregate. A constructor,
+// a private member or a base class makes every by-value return go through a hidden pointer instead.
+static_assert(std::is_aggregate_v<FTedsRowHandle> && std::is_trivially_copyable_v<FTedsRowHandle>, "FTedsRowHandle must stay a trivially copyable aggregate to be as cheap as a uint64");
+// FRowHandleArray reads FTedsRowHandle arrays through uint64 pointers, which is only defined while the struct is standard-layout.
+static_assert(std::is_standard_layout_v<FTedsRowHandle>, "FTedsRowHandle must stay standard-layout so a pointer to it can be cast to a pointer to its uint64");
+static_assert(FTedsRowHandle{}.AsNumber() == 0, "TIsZeroConstructType<FTedsRowHandle> relies on the empty handle being all zeroes");
+
+template<> struct TIsZeroConstructType<FTedsRowHandle> { enum { Value = true }; };
+template<> struct TTypeTraits<FTedsRowHandle> : public TTypeTraitsBase<FTedsRowHandle> { enum { IsBytewiseComparable = true }; };
+
+template<>
+struct TStructOpsTypeTraits<FTedsRowHandle> : public TStructOpsTypeTraitsBase2<FTedsRowHandle>
+{
+	enum
+	{
+		WithZeroConstructor = true,
+		WithIdenticalViaEquality = true,
+	};
+};
 
 namespace UE::Editor::DataStorage
 {
-	using RowHandle = uint64;
-	inline constexpr RowHandle InvalidRowHandle = 0;
+	// Temporary aliases so code still written against RowHandle and InvalidRowHandle compiles after this merges to Main. Use
+	// FTedsRowHandle and FTedsRowHandle{} in new code; the aliases are removed once Main is moved over.
+	using RowHandle = FTedsRowHandle;
+	inline constexpr RowHandle InvalidRowHandle{};
 } // namespace UE::Editor::DataStorage

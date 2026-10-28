@@ -133,7 +133,7 @@ static FAutoConsoleCommand CVarCreateRow(
 
 		const RowHandle RowHandle = DataStorage->AddRow(Table);
 
-		UE_LOGF(LogEditorDataStorage, Warning, "Added Row %llu", static_cast<uint64>(RowHandle));
+		UE_LOGF(LogEditorDataStorage, Warning, "Added Row %llu", RowHandle.AsNumber());
 	}));
 
 static FAutoConsoleCommand CVarAddDynamicColumnTag(
@@ -151,7 +151,7 @@ static FAutoConsoleCommand CVarAddDynamicColumnTag(
 		}
 
 		const uint64 RowAsU64 = FCString::Strtoui64(*Args[0], nullptr, 10);
-		const RowHandle Row = RowAsU64;
+		const RowHandle Row{ RowAsU64 };
 		const FName Identifier = FName(*Args[1]);
 
 		DataStorage->AddColumn<FTestDynamicTag>(Row, Identifier);
@@ -174,7 +174,7 @@ static FAutoConsoleCommand CVarAddDynamicColumn(
 		}
 
 		const uint64 RowAsU64 = FCString::Strtoui64(*Args[0], nullptr, 10);
-		const RowHandle Row = RowAsU64;
+		const RowHandle Row{ RowAsU64 };
 		const FName Identifier = FName(*Args[1]);
 		
 		bool bUseDefaultApi = false;
@@ -206,7 +206,7 @@ static FAutoConsoleCommand CVarRemoveDynamicColumn(
 		}
 
 		const uint64 RowAsU64 = FCString::Strtoui64(*Args[0], nullptr, 10);
-		const RowHandle Row = RowAsU64;
+		const RowHandle Row{ RowAsU64 };
 		const FName Identifier = FName(*Args[1]);
 		
 		DataStorage->RemoveColumn<FTestDynamicColumn>(Row, Identifier);
@@ -229,7 +229,7 @@ static FAutoConsoleCommand CVarAddToDynamicColumn(
 		}
 
 		const uint64 RowAsU64 = FCString::Strtoui64(*Args[0], nullptr, 10);
-		const RowHandle Row = RowAsU64;
+		const RowHandle Row{ RowAsU64 };
 		const FName TagId = FName(*Args[1]);
 		const int32 Value = FCString::Strtoi(*Args[2], nullptr, 10);
 		const uint64 MethodId = Args.Num() >= 4 ? FCString::Strtoui64(*Args[3], nullptr, 10) : 0;
@@ -281,7 +281,7 @@ static FAutoConsoleCommand CVarPrintDynamicColumn(
 			return;
 		}
 		const uint64 RowAsU64 = FCString::Strtoui64(*Args[0], nullptr, 10);
-		const RowHandle Row = RowAsU64;
+		const RowHandle Row{ RowAsU64 };
 		const FName TagId = FName(*Args[1]);
 
 		FTestDynamicColumn* Column = DataStorage->GetColumn<FTestDynamicColumn>(Row, TagId);
@@ -350,7 +350,7 @@ static FAutoConsoleCommand CVarPrintDynamicColumnWithQuery(
 				
 				for (int32 Index = 0, End = RowView.Num(); Index < End; ++Index)
 				{
-					StringBuilder.Appendf(TEXT("%llu: {"), static_cast<uint64>(RowView[Index]));
+					StringBuilder.Appendf(TEXT("%llu: {"), RowView[Index].AsNumber());
 					const FTestDynamicColumn& DynamicColumn = DynamicColumnView[Index];
 					if (!DynamicColumn.IntArray.IsEmpty())
 					{
@@ -452,7 +452,7 @@ static FAutoConsoleCommand CVarRegisterListDynamicColumnQuery(
 					auto RowView = MakeConstArrayView(Rows, Context.GetRowCount());
 					for (RowHandle Row : RowView)
 					{
-						UE_LOGF(LogEditorDataStorage, Log, "- '%llu'\n", Row);
+						UE_LOGF(LogEditorDataStorage, Log, "- '%llu'\n", Row.AsNumber());
 					}
 				})
 			.Where(TColumn<FTestDynamicTag>(Identifier))
@@ -519,7 +519,7 @@ static FAutoConsoleCommand CVarAddValueTag(
 		}
 		
 		const uint64 RowAsU64 = FCString::Strtoui64(*Args[0], nullptr, 10);
-		const RowHandle Row = RowAsU64;
+		const RowHandle Row{ RowAsU64 };
 
 		
 		const FName Value(*Args[2]);
@@ -554,7 +554,7 @@ static FAutoConsoleCommand CVarRemoveValueTag(
 		}
 		
 		const uint64 RowAsU64 = FCString::Strtoui64(*Args[0], nullptr, 10);
-		const UE::Editor::DataStorage::RowHandle Row = RowAsU64;
+		const UE::Editor::DataStorage::RowHandle Row{ RowAsU64 };
 		
 		constexpr bool bUseTemplateSugar = true;
 		if constexpr (bUseTemplateSugar)
@@ -640,7 +640,7 @@ static FAutoConsoleCommand CVarAddValueTagFromEnum(
 		}
 		
 		const uint64 RowAsU64 = FCString::Strtoui64(*Args[0], nullptr, 10);
-		const RowHandle Row = RowAsU64;
+		const RowHandle Row{ RowAsU64 };
 
 		if (Args.Num() == 1)
 		{
@@ -678,7 +678,7 @@ static FAutoConsoleCommand CVarRemoveValueTagFromEnum(
 		}
 		
 		const uint64 RowAsU64 = FCString::Strtoui64(*Args[0], nullptr, 10);
-		const RowHandle Row = RowAsU64;
+		const RowHandle Row{ RowAsU64 };
 		
 		DataStorage->RemoveColumn<ETedsDebugEnum>(Row);
 	}),

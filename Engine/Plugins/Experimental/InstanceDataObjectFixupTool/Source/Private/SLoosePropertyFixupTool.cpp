@@ -427,7 +427,7 @@ void SLoosePropertyFixupTool::OnListSelectionChanged(UE::Editor::DataStorage::Ro
 {
 	using namespace UE::Editor::DataStorage;
 
-	if (RowHandle == 0)
+	if (RowHandle == FTedsRowHandle{})
 	{
 		*SelectedClassPath = nullptr;
 

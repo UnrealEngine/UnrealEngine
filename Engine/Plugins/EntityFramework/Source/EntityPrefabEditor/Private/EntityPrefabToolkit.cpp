@@ -3210,7 +3210,7 @@ void FEntityPrefabToolkit::Tick(float DeltaTime)
 		{
 			LastAccessEnforcementVersion = AccessEnforcementVersion;
 			// The version moves on any scope data write to the row that holds the column, so only refresh when the value flips
-			const bool bAccessEnforced = UE::SceneGraphEditorUtil::AreAccessSpecifiersEnforced(*DataStorage, FTedsRowHandle{ .RowHandle = PrefabEditorScopeRow });
+			const bool bAccessEnforced = UE::SceneGraphEditorUtil::AreAccessSpecifiersEnforced(*DataStorage, PrefabEditorScopeRow);
 			if (!LastAccessEnforced.IsSet() || LastAccessEnforced.GetValue() != bAccessEnforced)
 			{
 				LastAccessEnforced = bAccessEnforced;

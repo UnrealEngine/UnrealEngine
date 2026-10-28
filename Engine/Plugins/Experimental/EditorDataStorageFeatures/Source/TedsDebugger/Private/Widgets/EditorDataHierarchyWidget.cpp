@@ -33,7 +33,7 @@ namespace UE::Editor::DataStorage::Debug::Private
 
 		FNumberFormattingOptions NumberFormattingOptions;
 		NumberFormattingOptions.SetUseGrouping(false);
-		return FText::AsNumber(Handle, &NumberFormattingOptions);
+		return FText::AsNumber(Handle.AsNumber(), &NumberFormattingOptions);
 	}
 
 	static TAttribute<FText> MakeLabelTooltipAttribute(ICoreProvider* DataStorage, RowHandle TargetRow)
