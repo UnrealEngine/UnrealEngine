@@ -458,7 +458,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracingSkyLight(
 		PassParameters->TLAS = View.GetRayTracingSceneLayerViewChecked(ERayTracingSceneLayer::Base);
 		PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 		PassParameters->Scene = GetSceneUniformBufferRef(GraphBuilder);
-		PassParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
+		PassParameters->NaniteRayTracing = Nanite::GetRayTracingUniformBuffer(GraphBuilder);
 		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 
 		const bool bUseHairLighting = 

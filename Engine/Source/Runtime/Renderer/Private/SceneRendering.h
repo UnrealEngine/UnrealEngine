@@ -2192,6 +2192,27 @@ public:
 	FSceneExtensionsRenderers& GetSceneExtensionsRenderers() { return SceneExtensionsRenderers; }
 	const FSceneExtensionsRenderers& GetSceneExtensionsRenderers() const { return SceneExtensionsRenderers; }
 
+	template <typename TRenderer>
+	TRenderer& GetSceneExtensionRenderer()
+	{
+		return SceneExtensionsRenderers.GetRenderer<TRenderer>();
+	}
+	template <typename TRenderer>
+	const TRenderer& GetSceneExtensionRenderer() const
+	{
+		return SceneExtensionsRenderers.GetRenderer<TRenderer>();
+	}
+	template <typename TRenderer>
+	TRenderer* GetSceneExtensionRendererPtr()
+	{
+		return SceneExtensionsRenderers.GetRendererPtr<TRenderer>();
+	}
+	template <typename TRenderer>
+	const TRenderer* GetSceneExtensionRendererPtr() const
+	{
+		return SceneExtensionsRenderers.GetRendererPtr<TRenderer>();
+	}
+
 	/** The views being rendered. */
 	TArray<FViewInfo> Views;
 

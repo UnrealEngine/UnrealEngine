@@ -207,7 +207,7 @@ void PCGRayTrace::RenderPCGRayTraceInline(FRDGBuilder& GraphBuilder, const FPCGR
 	ShaderParameters->InPreViewTranslation = FVector3f(InParams.View->ViewMatrices.GetPreViewTranslation());
 	ShaderParameters->InNumRays = InParams.NumRays;
 	ShaderParameters->InTexCoordsChannelIndex = InParams.TexCoordsChannelIndex;
-	ShaderParameters->NaniteRayTracing = Nanite::GetPublicGlobalRayTracingUniformBuffer();
+	ShaderParameters->NaniteRayTracing = Nanite::GetPublicRayTracingUniformBuffer(GraphBuilder);
 	ShaderParameters->Scene = SceneUniformBufferRDG;
 	ShaderParameters->View = InParams.View->ViewUniformBuffer;
 	ShaderParameters->GPUSceneParameters = RenderScene->GPUScene.GetShaderParameters(GraphBuilder);

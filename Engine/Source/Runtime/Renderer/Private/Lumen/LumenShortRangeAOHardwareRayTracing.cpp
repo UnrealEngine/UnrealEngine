@@ -184,7 +184,7 @@ void RenderHardwareRayTracingShortRangeAO(
 		PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
 		PassParameters->SceneTextures = SceneTextureParameters;
 		PassParameters->Scene = GetSceneUniformBufferRef(GraphBuilder, View);
-		PassParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
+		PassParameters->NaniteRayTracing = Nanite::GetRayTracingUniformBuffer(GraphBuilder);
 		PassParameters->BlueNoise = CreateUniformBufferImmediate(BlueNoise, EUniformBufferUsage::UniformBuffer_SingleDraw);
 		PassParameters->ScreenProbeGatherStateFrameIndex = LumenScreenProbeGather::GetStateFrameIndex(View.ViewState);
 		PassParameters->ShortRangeAOViewMin = BentNormalParameters.ShortRangeAOViewMin;

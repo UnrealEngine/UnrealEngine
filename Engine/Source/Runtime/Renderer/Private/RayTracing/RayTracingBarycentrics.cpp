@@ -201,7 +201,7 @@ void RenderRayTracingBarycentricsRGS(FRDGBuilder& GraphBuilder, const FScene& Sc
 	RayGenParameters->TLAS = View.GetRayTracingSceneLayerViewChecked(LayerToTrace);
 	RayGenParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 	RayGenParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
-	RayGenParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
+	RayGenParameters->NaniteRayTracing = Nanite::GetRayTracingUniformBuffer(GraphBuilder);
 	RayGenParameters->Output = GraphBuilder.CreateUAV(SceneColor);
 
 	RayGenParameters->TimingScale = GetRayTracingDebugTimingScale();
