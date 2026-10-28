@@ -11,8 +11,10 @@ namespace UE::Insights::Automation::TestNames
 		return FString(UnitTests) + TEXT("NetworkingInsights.");
 	}
 
-	inline FString GetNetworkingInsightsTraceTestName()
+	// Tests that check whichever network trace the user has open. Kept out of the UnrealInsights.Trace and
+	// UnrealInsights.Analysis prefixes selected by the Insights viewer automation, which opens its own fixed trace.
+	inline FString GetNetworkingInsightsManualTestName()
 	{
-		return FString(ViewerStaticTraceTests) + TEXT("NetworkingInsights.");
+		return TEXT("UnrealInsights.Manual.NetworkingInsights.");
 	}
 } // namespace UE::Insights::Automation::TestNames

@@ -12,7 +12,7 @@
 namespace UE::Insights::NetworkingProfiler
 {
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPacketMultiConnectionTest, UE::Insights::Automation::TestNames::GetNetworkingInsightsTraceTestName() + TEXT("PacketMultiConnection"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPacketMultiConnectionTest, UE::Insights::Automation::TestNames::GetNetworkingInsightsManualTestName() + TEXT("PacketMultiConnection"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 
 bool FPacketMultiConnectionTest::RunTest(const FString& Parameters)
 {

@@ -232,7 +232,7 @@ bool FNetReplicationPayloadTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNetReplicationHotspotsTraceTest, UE::Insights::Automation::TestNames::GetNetworkingInsightsTraceTestName() + TEXT("ReplicationMembers"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNetReplicationHotspotsTraceTest, UE::Insights::Automation::TestNames::GetNetworkingInsightsManualTestName() + TEXT("ReplicationMembers"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 
 bool FNetReplicationHotspotsTraceTest::RunTest(const FString& Parameters)
 {
