@@ -5,6 +5,7 @@ import type { TestDataState } from "./testData";
 export type IssueNavInfo = { issueKey?: string, selectedKeys?: string[] };
 export type IssueFilterState = { values: Map<string, Set<string>>, text: Map<string, string>, showResolved?: boolean };
 export type PhaseNavInfo = { key: string, testId: string };
+export type HubTeamListOptions = { showNoResult?: boolean };
 
 export enum StorageType {
     Transient,
@@ -30,6 +31,10 @@ export const StoreKey = {
     IssueFilterState: key<IssueFilterState | undefined>("issueFilterState", StorageType.Transient),
     // top-bar and team filters including the stream, reapplied when the hub opens
     HubFilterState: key<TestDataState | undefined>("hubFilterState", StorageType.Local),
+    // lowercase categories expanded in the sidebar team list
+    HubTeamGroupsExpanded: key<string[] | undefined>("hubTeamGroupsExpanded", StorageType.Local),
+    // sidebar team list options
+    HubTeamListOptions: key<HubTeamListOptions | undefined>("hubTeamListOptions", StorageType.Local),
     PhaseNavInfo: key<PhaseNavInfo | undefined>("phaseNavInfo", StorageType.Transient),
     IssueDetailsHeight: (suffix: string) => key<number | undefined>(`issueDetailsHeight-${suffix}`, StorageType.Transient)
 };

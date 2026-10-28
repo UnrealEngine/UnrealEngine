@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { getJobStepTestDataV2, GetPhaseResponse, getStreamTestsV2, getTestAuditsV2, getTestDataV2, getTestIssue, getTestIssues, GetTestIssuesResponse, GetTestMetadataResponse, GetTestNameResponse, getTestMetadataV2, getTestNamesV2, getTestPhaseOutcomesCrossStream, GetTestPhaseSessionResponse, getTestPhaseSessionsV2, getTestPhasesV2, getTestRecipesV2, GetTestSessionResponse, getTestSessionsV2, GetTestTagResponse, JobStepTestDataItem, patchTestIssueLink, PatchTestIssueRequest, patchTestIssueUnlink, PhaseSessionDetailsResponse, postTestAuditV2, TestAuditPost, TestAuditResponse, TestData, TestOutcome, TestRecipeResponse, TestSessionDetailsResponse } from "./api";
+import { AddTestTeamRequest, deleteTestTeamV2, getJobStepTestDataV2, GetPhaseResponse, getStreamTestsV2, getTestAuditsV2, getTestDataV2, getTestIssue, getTestIssues, GetTestIssuesResponse, GetTestMetadataResponse, GetTestNameResponse, getTestMetadataV2, getTestNamesV2, getTestPhaseOutcomesCrossStream, GetTestPhaseSessionResponse, getTestPhaseSessionsV2, getTestPhasesV2, getTestRecipesV2, GetTestSessionResponse, getTestSessionsV2, GetTestTagResponse, getTestTeamsV2, GetTestTeamResponse, JobStepTestDataItem, patchTestIssueLink, PatchTestIssueRequest, patchTestIssueUnlink, PhaseSessionDetailsResponse, postTestAuditV2, postTestTeamV2, TestAuditPost, TestAuditResponse, TestData, TestOutcome, TestRecipeResponse, TestSessionDetailsResponse } from "./api";
 import { TestStreamRef, TestStatus, TestSessionResult, TestNameRef, MetadataRef, TestTagRef, PhaseSessionResult, TestPhaseRef, TestMetaStatus, TestSessionDetails, TestPhaseStatus, DeviceRef, TestVersionFetcher, TestRecipeRef, TestAudit, TestAuditRecords } from "./testData"
 import { ITestIssueData, TestIssue, TestIssueProxy, TestPhaseOutcomeChain } from "./testIssue"
+import { ITestTeamData, TestTeam, TestTeamProxy } from "./testTeam"
 import { EventEntry } from "./testEventsModel";
 import { action, makeObservable, observable, when } from "mobx";
 
@@ -227,6 +228,73 @@ class TestIssueProxyV2 extends TestIssueProxy {
         }
     }
 
+}
+
+// bare status texts, a server message passes through as is
+const describeTeamError = (reason: unknown): string => {
+    switch (String(reason ?? "")) {
+        case "Conflict": return "Name or alias already used by another team.";
+        case "Forbidden": return "Only owners and admins can change this team.";
+        case "Bad Request": return "Rejected by the server, check the name, owners and color.";
+        case "Not Found": return "Team not found, it may have been unregistered.";
+        case "": return "Request failed.";
+        default: return String(reason);
+    }
+};
+
+class TestTeamProxyV2 extends TestTeamProxy {
+    get version() { return version }
+
+    async post(entry: TestTeam): Promise<boolean> {
+        const request = TestTeamProxyV2.toRequest(entry, this._item.id);
+        try {
+            const response = await postTestTeamV2(request);
+            this._item = TestDataV2.createTestTeam(response);
+        } catch (reason) {
+            console.debug(`Failed to post test team: ${reason}`);
+            this.lastError = describeTeamError(reason);
+            return false;
+        }
+
+        this.lastError = undefined;
+        this.indexToStorage();
+        this.setUpdated();
+        return true;
+    }
+
+    async delete(): Promise<boolean> {
+        if (!this._item.id) {
+            console.error("Test team has no id");
+            return false;
+        }
+        try {
+            await deleteTestTeamV2(this._item.id);
+        } catch (reason) {
+            console.debug(`Failed to delete test team: ${reason}`);
+            this.lastError = describeTeamError(reason);
+            return false;
+        }
+
+        this.lastError = undefined;
+        this.unindexFromStorage();
+        this.setUpdated();
+        return true;
+    }
+
+    private static toRequest(entry: TestTeam, id?: string): AddTestTeamRequest {
+        return {
+            id: id,
+            name: entry.name,
+            aliases: entry.aliases,
+            category: entry.category,
+            channel: entry.channel,
+            notificationChannel: entry.notificationChannel,
+            owners: entry.owners,
+            members: entry.members,
+            workflows: entry.workflows ? Object.fromEntries(entry.workflows.entries()) : undefined,
+            color: entry.color
+        };
+    }
 }
 
 export class TestDataV2 implements TestVersionFetcher {
@@ -540,6 +608,30 @@ export class TestDataV2 implements TestVersionFetcher {
         return item;
     }
 
+    async fetchTestTeams(storage: ITestTeamData) {
+        const responses = await getTestTeamsV2();
+        responses.forEach(teamData => {
+            const item = TestDataV2.createTestTeam(teamData);
+            // reuse the known proxy so views keep pointing at a live object
+            const known = storage.getTestTeam(teamData.id);
+            if (known) {
+                known.reload(item);
+                known.indexToStorage(storage);
+                return;
+            }
+            new TestTeamProxyV2(item).indexToStorage(storage);
+        });
+    }
+
+    async postNewTestTeam(storage: ITestTeamData, team: TestTeam): Promise<TestTeamProxy> {
+        if (!!team.id) {
+            console.error(`Test team is not new, an id was already set: ${team.id}`);
+        }
+        const proxy = new TestTeamProxyV2(team, storage);
+        await proxy.post(team);
+        return proxy;
+    }
+
     async fetchPhaseLatestOutcomes(streamId: string, phase: TestPhaseRef, weeks: number) {
 
         const minQueryDate = new Date(new Date().valueOf() - (minuteInWeek * weeks * millisecondsInMinute))
@@ -639,6 +731,19 @@ export class TestDataV2 implements TestVersionFetcher {
         audit.notes = item.notes;
 
         return audit;
+    }
+
+    static createTestTeam(item: GetTestTeamResponse): TestTeam {
+        const team = new TestTeam(item.name, item.id);
+        team.aliases = item.aliases?.length ? item.aliases : undefined;
+        team.category = item.category || undefined;
+        team.channel = item.channel || undefined;
+        team.notificationChannel = item.notificationChannel || undefined;
+        team.owners = item.owners?.length ? item.owners : undefined;
+        team.members = item.members?.length ? item.members : undefined;
+        team.workflows = item.workflows ? new Map(Object.entries(item.workflows)) : undefined;
+        team.color = item.color || undefined;
+        return team;
     }
 
     private createTestSession(test: GetTestSessionResponse): TestSessionResult {

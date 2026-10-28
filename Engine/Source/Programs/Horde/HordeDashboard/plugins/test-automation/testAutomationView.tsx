@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { Stack, FontIcon, IComboBoxOption, IContextualMenuItem, IContextualMenuProps, Text, Spinner, SpinnerSize, Label, DefaultButton, ITag, TagPicker, IPickerItemProps, PrimaryButton, Modal, IconButton, TooltipHost, DirectionalHint, PivotItem, Pivot } from "@fluentui/react";
+import { Stack, FontIcon, IComboBoxOption, IContextualMenuItem, IContextualMenuProps, Text, Spinner, SpinnerSize, Label, DefaultButton, ITag, TagPicker, IPickerItemProps, PrimaryButton, Modal, IconButton, TooltipHost, DirectionalHint, PivotItem, Pivot, mergeStyles } from "@fluentui/react";
 import { Breadcrumbs } from "horde/components/Breadcrumbs";
 import { TopNav } from "horde/components/TopNav";
 import { getHordeStyling } from "horde/styles/Styles";
@@ -19,6 +19,11 @@ import { TestDataV2 } from "./testDataV2Fetcher";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { TestAutomationHealth } from "./testAutomationHealth";
 import { TestPhasesGridView } from "./testAutomationPhaseGridView";
+import { TestTeamItem, testTeamHandler, TestTeamProxy } from "./testTeam";
+import { ellipsis, teamColorBorder, TestTeamDetailsModal } from "./testAutomationTeam";
+import { HubTeamListOptions, StoreKey, userStorage } from "./testAutomationUserStorage";
+import { ConfirmationDialog } from "horde/components/ConfirmationDialog";
+import { errorDialogStore } from "horde/components/error/ErrorStore";
 
 const handler = new TestDataHandler();
 
@@ -299,71 +304,276 @@ const MetaValueChooser: React.FC<{ metakey: string, onRemove: (key: string) => v
         </TooltipHost>
 });
 
+type TeamEntry = { key: string, label: string, team?: TestTeamProxy, variants: string[], inStream: boolean };
+type TeamGroup = { key: string, label: string, entries: TeamEntry[] };
+
+const NO_TEAM_KEY = "none";
+const teamButtonStyles = { rootHovered: { backgroundColor: "rgba(128, 128, 128, 0.3)" }, rootChecked: { backgroundColor: "rgba(128, 128, 128, 0.5)" }, rootCheckedHovered: { backgroundColor: "rgba(128, 128, 128, 0.55)" } };
+// edit icon on hover or keyboard focus only
+const teamRowClass = mergeStyles({ position: 'relative', selectors: { ':hover .team-edit, .team-edit:focus-visible': { opacity: 1 } } });
+// group count on hover only
+const teamGroupClass = mergeStyles({ selectors: { ':hover .team-count': { opacity: 1 } } });
+
 const TestAutomationSidebarLeft: React.FC = observer(() => {
 
     handler.subscribeToSearch();
     handler.subscribeToFilter();
+    testTeamHandler.subscribeToIndexUpdate();
 
     const view = (handler.getSearchParam("view") as string | undefined) ?? TestViewType.Summary;
-    const { hordeClasses } = getHordeStyling();
+    const { hordeClasses, modeColors } = getHordeStyling();
     const theme = getHordeTheme();
 
-    const teams = [...new Map(handler.getAllStreamTestMetaValues(TEAM_META_KEY).map(t => [t.toLowerCase(), t])).values()];
-    const selectedTeams = handler.filterState.testmeta?.get(TEAM_META_KEY) ?? [];
+    const [teamDialog, setTeamDialog] = useState<{ item?: TestTeamItem, registerText?: string }>({});
+    const [expanded, setExpanded] = useState<Set<string>>(() => new Set(userStorage.getItem(StoreKey.HubTeamGroupsExpanded) ?? []));
+    const [teamOptions, setTeamOptions] = useState<HubTeamListOptions>(() => userStorage.getItem(StoreKey.HubTeamListOptions) ?? {});
+    const setTeamOption = (patch: HubTeamListOptions) => {
+        const next = { ...teamOptions, ...patch };
+        setTeamOptions(next);
+        userStorage.setItem(StoreKey.HubTeamListOptions, next);
+    };
+    const showNoResult = !!teamOptions.showNoResult;
 
+    const selectedTeams = handler.filterState.testmeta?.get(TEAM_META_KEY) ?? [];
+    const selectedLower = new Set(selectedTeams.map(t => t.toLowerCase()));
     const hasNoTeamTests = handler.streamHasTestsMissingMeta(TEAM_META_KEY);
-    const lowerTeams = new Set(teams.map(t => t.toLowerCase()));
     const isNone = (t: string) => t.toLowerCase() === NoMetaValue;
-    const missingTeams = selectedTeams.filter(t => isNone(t) ? !hasNoTeamTests : !lowerTeams.has(t.toLowerCase()));
-    const isMissing = (team: string) => missingTeams.some(t => t.toLowerCase() === team.toLowerCase());
-    const findSelected = (team: string) => selectedTeams.find(t => t.toLowerCase() === team.toLowerCase());
+
+    // raw texts of one registered team merge into its entry
+    const entries: TeamEntry[] = [];
+    const entriesByKey = new Map<string, TeamEntry>();
+    const addEntry = (text: string, inStream: boolean) => {
+        const team = testTeamHandler.resolve(text);
+        const key = team ? `id:${team.id}` : `loose:${text.toLowerCase()}`;
+        let entry = entriesByKey.get(key);
+        if (!entry) {
+            entry = { key, label: team?.name ?? text, team, variants: [], inStream };
+            entriesByKey.set(key, entry);
+            entries.push(entry);
+        }
+        if (!entry.variants.some(v => v.toLowerCase() === text.toLowerCase())) {
+            entry.variants.push(text);
+        }
+    };
+    handler.getAllStreamTestMetaValues(TEAM_META_KEY).forEach(text => addEntry(text, true));
+    testTeamHandler.all.forEach(team => { if (!entriesByKey.has(`id:${team.id}`)) addEntry(team.name, false); });
+    selectedTeams.filter(t => !isNone(t)).forEach(text => addEntry(text, false));
+    if (hasNoTeamTests || selectedTeams.some(isNone)) {
+        entries.push({ key: NO_TEAM_KEY, label: "No team", variants: [NoMetaValue], inStream: hasNoTeamTests });
+    }
+
+    const isSelected = (e: TeamEntry) => e.variants.some(v => selectedLower.has(v.toLowerCase()));
+    // only a loose selection can be missing
+    const isMissing = (e: TeamEntry) => isSelected(e) && !e.inStream && !e.team;
     // missing teams first, teams without results in this stream last
     const noResultTeams = handler.streamTeamsWithoutResults;
-    const isDemoted = (t: string) => !isMissing(t) && noResultTeams.has(t.toLowerCase());
-    const rank = (t: string) => isMissing(t) ? 0 : isDemoted(t) ? 2 : 1;
-    const allTeams = teams.concat(missingTeams.filter(t => !isNone(t))).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
-    if (hasNoTeamTests || selectedTeams.some(isNone)) {
-        const noTeamRank = isMissing(NoMetaValue) ? 0 : 1;
-        const index = allTeams.findIndex(t => rank(t) > noTeamRank);
-        allTeams.splice(index < 0 ? allTeams.length : index, 0, NoMetaValue);
-    }
-    const teamLabel = (team: string) => team === NoMetaValue ? "No team" : team;
+    const isDemoted = (e: TeamEntry) => e.key !== NO_TEAM_KEY && !isMissing(e) && (!e.inStream || e.variants.every(v => noResultTeams.has(v.toLowerCase())));
+    // "No team" sits between results and no results
+    const rank = (e: TeamEntry) => e.key === NO_TEAM_KEY ? (isMissing(e) ? 0.5 : 1.5) : isMissing(e) ? 0 : isDemoted(e) ? 2 : 1;
+    const compare = (a: TeamEntry, b: TeamEntry) => rank(a) - rank(b) || a.label.localeCompare(b.label);
+    // teams without results hide unless selected or the option is on
+    const isVisible = (e: TeamEntry) => showNoResult || isSelected(e) || !isDemoted(e);
 
-    // "No team" is exclusive with real teams
-    const toggleTeam = (team: string) => {
-        const selected = findSelected(team);
-        if (selected) {
-            handler.removeTestMeta(TEAM_META_KEY, selected);
+    // categories are case-insensitive, teams without one stay flat
+    const groupsByKey = new Map<string, TeamGroup>();
+    const flat: TeamEntry[] = [];
+    entries.filter(isVisible).forEach(e => {
+        const category = e.team?.category?.trim();
+        if (!category) {
+            flat.push(e);
             return;
         }
-        if (selectedTeams.length && (team === NoMetaValue || selectedTeams.some(isNone))) {
+        const key = category.toLowerCase();
+        let group = groupsByKey.get(key);
+        if (!group) {
+            group = { key, label: category, entries: [] };
+            groupsByKey.set(key, group);
+        }
+        group.entries.push(e);
+    });
+    groupsByKey.forEach(g => {
+        // spelling of the first team by name
+        g.label = g.entries.slice().sort((a, b) => a.label.localeCompare(b.label))[0].team!.category!.trim();
+        g.entries.sort(compare);
+    });
+    const groups = Array.from(groupsByKey.values()).sort((a, b) => a.label.localeCompare(b.label));
+    flat.sort(compare);
+
+    // "No team" is exclusive with real teams
+    const select = (list: TeamEntry[]) => {
+        const clearing = selectedTeams.length > 0 && (list.some(e => e.key === NO_TEAM_KEY) || selectedTeams.some(isNone));
+        if (clearing) {
             handler.removeTestMeta(TEAM_META_KEY);
         }
-        handler.addTestMeta(TEAM_META_KEY, team);
+        list.filter(e => clearing || !isSelected(e)).forEach(e => e.variants.forEach(v => handler.addTestMeta(TEAM_META_KEY, v)));
     };
-
-    // double click selects only that team
-    const selectOnlyTeam = (team: string) => {
+    const deselect = (list: TeamEntry[]) => {
+        const lower = new Set(list.flatMap(e => e.variants.map(v => v.toLowerCase())));
+        selectedTeams.filter(t => lower.has(t.toLowerCase())).forEach(t => handler.removeTestMeta(TEAM_META_KEY, t));
+    };
+    const toggle = (e: TeamEntry) => isSelected(e) ? deselect([e]) : select([e]);
+    // double click selects only that entry or group
+    const selectOnly = (list: TeamEntry[]) => {
         if (handler.filterState.testmeta?.has(TEAM_META_KEY)) {
             handler.removeTestMeta(TEAM_META_KEY);
         }
-        handler.addTestMeta(TEAM_META_KEY, team);
+        list.forEach(e => e.variants.forEach(v => handler.addTestMeta(TEAM_META_KEY, v)));
+    };
+
+    const persistExpanded = (next: Set<string>) => {
+        setExpanded(next);
+        userStorage.setItem(StoreKey.HubTeamGroupsExpanded, Array.from(next));
+    };
+    const toggleExpanded = (key: string) => {
+        const next = new Set(expanded);
+        if (!next.delete(key)) {
+            next.add(key);
+        }
+        persistExpanded(next);
+    };
+    const expand = (keys: string[]) => {
+        const collapsed = keys.filter(k => !expanded.has(k));
+        if (collapsed.length) {
+            persistExpanded(new Set([...expanded, ...collapsed]));
+        }
+    };
+
+    // expand on selection change or teams load, a manual collapse holds otherwise
+    const selectionKey = Array.from(selectedLower).sort().join(",");
+    const teamsQueried = testTeamHandler.queried;
+    useEffect(() => {
+        expand(groups.filter(g => g.entries.some(isSelected)).map(g => g.key));
+    }, [selectionKey, teamsQueried]);
+
+    const groupAllSelected = (g: TeamGroup) => g.entries.every(isSelected);
+    // a second click on a fully selected group deselects it
+    const toggleGroup = (g: TeamGroup) => {
+        expand([g.key]);
+        if (groupAllSelected(g)) {
+            deselect(g.entries);
+        } else {
+            select(g.entries);
+        }
+    };
+
+    const openTeam = (e: TeamEntry) => {
+        if (e.team) {
+            setTeamDialog({ item: new TestTeamItem(e.team) });
+        } else {
+            setTeamDialog({ registerText: e.variants[0] });
+        }
+    };
+
+    // a new team is selected so it shows, "No team" is exclusive
+    const selectTeamText = (text: string) => {
+        if (handler.filterState.testmeta?.get(TEAM_META_KEY)?.some(isNone)) {
+            handler.removeTestMeta(TEAM_META_KEY);
+        }
+        handler.addTestMeta(TEAM_META_KEY, text);
+    };
+
+    // same commit path as the +
+    const registerLoose = async (text: string) => {
+        setTeamDialog({});
+        const item = new TestTeamItem();
+        item.name = text;
+        if (await item.commitTransaction()) {
+            selectTeamText(item.proxy?.name ?? text);
+            setTeamDialog({ item });
+        } else {
+            errorDialogStore.set({ title: "Failed to register team", message: item.lastError ?? "Request failed." }, true);
+        }
+    };
+
+    const activeStyle = { color: modeColors.text };
+    const teamHeaderButtonStyles = {
+        root: { height: 30, borderRadius: 6 },
+        rootHovered: activeStyle, rootPressed: activeStyle, rootExpanded: activeStyle, rootChecked: activeStyle,
+        icon: activeStyle, iconHovered: activeStyle, iconPressed: activeStyle, iconExpanded: activeStyle
+    };
+    const failureColor = getStatusColors().get(StatusColor.Failure);
+
+    const renderEntry = (e: TeamEntry, indent?: boolean) => {
+        const none = e.key === NO_TEAM_KEY;
+        const missing = isMissing(e);
+        const demoted = isDemoted(e);
+        const selected = isSelected(e);
+        // team color faded until selected, loose teams use the theme color
+        const borderLeft = missing ? `4px solid ${failureColor}`
+            : none ? `4px solid ${getStatusColors().get(StatusColor.Warnings)}`
+            : e.team?.color ? teamColorBorder(e.team.color, !selected)
+            : selected ? `4px solid ${theme.palette.themePrimary}` : teamColorBorder();
+        return <div key={`team_${e.key}`} className={teamRowClass} style={{ paddingLeft: indent ? 16 : 0 }}>
+            <TooltipHost content={missing ? "meta key or value(s) missing in this stream" : !e.inStream ? "no tests in this stream" : undefined} directionalHint={DirectionalHint.rightCenter}>
+                <DefaultButton text={e.label} title={missing ? undefined : e.label}
+                    onRenderText={() => <Stack horizontal verticalAlign="center" tokens={{ childrenGap: 6 }} style={{ width: '100%', minWidth: 0 }}>
+                        <span style={{ ...ellipsis, flexGrow: 1, textAlign: 'left' }}>{e.label}</span>
+                        {(missing || none) && <FontIcon iconName="Warning" style={{ fontSize: 11, color: getStatusColors().get(missing ? StatusColor.Failure : StatusColor.Warnings) }} />}
+                    </Stack>}
+                    styles={{ ...teamButtonStyles, label: { margin: 0, minWidth: 0, width: '100%' }, root: { width: '100%', textAlign: 'left', backgroundColor: 'transparent', borderRadius: 6, paddingRight: none ? undefined : 28, opacity: demoted ? 0.55 : undefined, color: demoted ? theme.palette.neutralTertiary : undefined, border: missing ? `1px solid ${failureColor}` : 'none', borderLeft } }}
+                    checked={selected} onClick={() => toggle(e)} onDoubleClick={() => selectOnly([e])} />
+            </TooltipHost>
+            {!none &&
+                <IconButton className="team-edit" iconProps={{ iconName: "Edit", style: { fontSize: 12 } }} title={e.team ? "Edit team" : "Register team"} ariaLabel={e.team ? "Edit team" : "Register team"}
+                    styles={{ root: { position: 'absolute', right: 2, top: 4, width: 24, height: 24, borderRadius: 6, opacity: 0 } }}
+                    onClick={(ev) => { ev.stopPropagation(); (document.activeElement as HTMLElement | null)?.blur(); openTeam(e); }} onDoubleClick={(ev) => ev.stopPropagation()} />
+            }
+        </div>;
+    };
+
+    const renderGroup = (g: TeamGroup) => {
+        const open = expanded.has(g.key);
+        const all = groupAllSelected(g);
+        return <Stack key={`group_${g.key}`}>
+            <Stack horizontal verticalAlign="center" className={teamGroupClass}>
+                <DefaultButton text={g.label} title={`${g.label}: ${g.entries.length} team${g.entries.length > 1 ? "s" : ""}`}
+                    onRenderText={() => <Stack horizontal verticalAlign="center" style={{ width: '100%', minWidth: 0 }}>
+                        <span style={{ ...ellipsis, flexGrow: 1, textAlign: 'left', fontWeight: 600 }}>{g.label}</span>
+                        <span className="team-count" style={{ fontSize: 11, color: theme.palette.neutralTertiary, paddingLeft: 6, opacity: 0 }}>{g.entries.length}</span>
+                    </Stack>}
+                    styles={{ ...teamButtonStyles, label: { margin: 0, minWidth: 0, width: '100%' }, root: { flexGrow: 1, minWidth: 0, textAlign: 'left', backgroundColor: 'transparent', borderRadius: 6, border: 'none', borderLeft: all ? `4px solid ${theme.palette.themePrimary}` : teamColorBorder() } }}
+                    checked={all} onClick={() => toggleGroup(g)} onDoubleClick={() => { expand([g.key]); selectOnly(g.entries); }} />
+                <IconButton iconProps={{ iconName: open ? "ChevronDown" : "ChevronRight", style: { fontSize: 10 } }} title={open ? "collapse" : "expand"} ariaLabel={open ? "collapse" : "expand"}
+                    styles={{ root: { width: 24, height: 32, borderRadius: 6 } }}
+                    onClick={(ev) => { ev.stopPropagation(); toggleExpanded(g.key); }} onDoubleClick={(ev) => ev.stopPropagation()} />
+            </Stack>
+            {open && g.entries.map(e => renderEntry(e, true))}
+        </Stack>;
     };
 
     return <Stack style={{ width: 250, flexShrink: 0, marginRight: 18, minHeight: 0, maxHeight: "100%", overflow: "hidden" }} className={hordeClasses.modal}>
+            {!!teamDialog.registerText &&
+                <ConfirmationDialog isOpen={true} title="Register team" subText={`Register '${teamDialog.registerText}' as a team? You become an owner.`}
+                    confirmText="Register" cancelText="Cancel"
+                    onConfirm={() => { registerLoose(teamDialog.registerText!); }} onCancel={() => setTeamDialog({})} />
+            }
+            {!!teamDialog.item && <TestTeamDetailsModal item={teamDialog.item} onDismiss={() => setTeamDialog({})} onRegistered={(team) => selectTeamText(team.name)} />}
             <Pivot styles={{ root: { height: 32 }, link: { height: 32, lineHeight: 32 }, linkIsSelected: { height: 32, lineHeight: 32 } }} selectedKey={view} onLinkClick={(item) => {handler.setSearchParam("view", item?.props?.itemKey ?? TestViewType.Summary)}}>
                 <PivotItem headerText="Latest Status" itemKey={TestViewType.Summary} itemIcon={testViewIcons.get(TestViewType.Summary)} />
                 <PivotItem headerText="Health" itemKey={TestViewType.Health} itemIcon={testViewIcons.get(TestViewType.Health)} />
             </Pivot>
-            {!!allTeams.length && <Stack grow style={{ paddingTop: 12, minHeight: 0 }}>
-                <Label>Teams</Label>
+            {!!handler.stream && <Stack grow style={{ paddingTop: 12, minHeight: 0 }}>
+                <Stack horizontal verticalAlign="center" horizontalAlign="space-between">
+                    <Label>Teams</Label>
+                    <Stack horizontal verticalAlign="center">
+                        <IconButton title="Register a team" ariaLabel="Register a team" iconProps={{ iconName: "AddTo" }}
+                            styles={teamHeaderButtonStyles}
+                            onClick={() => setTeamDialog({ item: new TestTeamItem() })} />
+                        <IconButton title="Team list options" ariaLabel="Team list options" iconProps={{ iconName: "MoreVertical" }} menuIconProps={{ style: { display: "none" } }}
+                            styles={{ ...teamHeaderButtonStyles, root: { ...teamHeaderButtonStyles.root, opacity: 0.75 }, rootHovered: { ...activeStyle, opacity: 1 }, rootExpanded: { ...activeStyle, opacity: 1 } }}
+                            menuProps={{
+                                // canCheck shows nothing when off
+                                items: [
+                                    { key: "showNoResult", text: "Show teams with no result", iconProps: { iconName: showNoResult ? "CheckboxComposite" : "Checkbox" }, onClick: () => setTeamOption({ showNoResult: !showNoResult }) }
+                                ],
+                                directionalHint: DirectionalHint.rightTopEdge,
+                                calloutProps: { styles: { root: { border: "1px solid rgba(128, 128, 128, 0.35)", borderRadius: 4 } } }
+                            }} />
+                    </Stack>
+                </Stack>
                 <Stack grow style={{ minHeight: 0, overflowY: "auto" }}>
-                {allTeams.map(team => <TooltipHost key={`team_${team}`} content={isMissing(team) ? "meta key or value(s) missing in this stream" : undefined} directionalHint={DirectionalHint.rightCenter}>
-                    <DefaultButton text={teamLabel(team)} title={isMissing(team) ? undefined : teamLabel(team)}
-                    onRenderText={isMissing(team) || team === NoMetaValue ? (props) => <Stack horizontal verticalAlign="center" horizontalAlign="space-between" style={{ width: "100%" }}><span>{props?.text}</span><FontIcon iconName="Warning" style={{ fontSize: 11, color: getStatusColors().get(isMissing(team) ? StatusColor.Failure : StatusColor.Warnings) }} /></Stack> : undefined}
-                    styles={{ root: { width: "100%", textAlign: "left", backgroundColor: "transparent", borderRadius: 6, opacity: isDemoted(team) ? 0.55 : undefined, color: isDemoted(team) ? theme.palette.neutralTertiary : undefined, border: isMissing(team) ? `1px solid ${getStatusColors().get(StatusColor.Failure)}` : "none", borderLeft: team === NoMetaValue && !isMissing(team) ? `4px solid ${getStatusColors().get(StatusColor.Warnings)}` : !!findSelected(team) && !isMissing(team) ? `4px solid ${theme.palette.themePrimary}` : undefined }, rootHovered: { backgroundColor: "rgba(128, 128, 128, 0.3)" }, rootChecked: { backgroundColor: "rgba(128, 128, 128, 0.5)" }, rootCheckedHovered: { backgroundColor: "rgba(128, 128, 128, 0.55)" } }}
-                    checked={!!findSelected(team)} onClick={() => toggleTeam(team)} onDoubleClick={() => selectOnlyTeam(team)} />
-                </TooltipHost>)}
+                    {groups.map(renderGroup)}
+                    {flat.map(e => renderEntry(e))}
                 </Stack>
             </Stack>}
         </Stack>
@@ -530,6 +740,7 @@ export const TestAutomationView: React.FC = () => {
     const stepId = searchParams.get('step');
 
     useEffect(() => {
+        testTeamHandler.query();
         handler.initialize(searchParams.toString(), (search: string, replace?: boolean) => {setSearchParams(search, {replace: replace})}).then(() => {setInitialized(true)});
         return () => {
             handler.clear();

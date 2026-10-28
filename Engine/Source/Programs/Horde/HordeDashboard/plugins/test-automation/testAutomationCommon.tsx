@@ -1210,7 +1210,8 @@ export const EditableTextField: React.FC<{ label?: string, onChange: (value: str
             </Stack>    
 }
 
-export const UserPickerModal: React.FC<{ defaultUser?: GetUserResponse, onSelect: (userId?: string) => void, onClose: () => void }> = ({ defaultUser, onSelect, onClose }) => {
+// validate returns why a user can't be picked, the modal stays open with it
+export const UserPickerModal: React.FC<{ defaultUser?: GetUserResponse, onSelect: (userId?: string) => void, onClose: () => void, validate?: (userId: string) => string | undefined }> = ({ defaultUser, onSelect, onClose, validate }) => {
 
     const [state, setState] = useState<{ error?: string, userId?: string }>({});
 
@@ -1222,6 +1223,12 @@ export const UserPickerModal: React.FC<{ defaultUser?: GetUserResponse, onSelect
         if (userId && userId === defaultUser?.id) {
             state.error = `Already selected this user`;
             setState({ ...state });
+            return;
+        }
+
+        const refused = userId ? validate?.(userId) : undefined;
+        if (refused) {
+            setState({ ...state, error: refused });
             return;
         }
 
@@ -1251,15 +1258,15 @@ export const UserPickerModal: React.FC<{ defaultUser?: GetUserResponse, onSelect
                 <Stack grow>
                     <Stack tokens={{ childrenGap: 4 }}>
                     <UserSelect autoFocus handleSelection={(id => {
-                        setState({ ...state, userId: id })
+                        setState({ userId: id })
                     })} userIdHints={defaultUser? [defaultUser.id] : undefined} defaultUser={defaultUser} noResultsFoundText="No users found" />
-                    <Text variant="small" style={{ paddingTop: 4 }}>Leave blank to unassign</Text>
+                    {!validate && <Text variant="small" style={{ paddingTop: 4 }}>Leave blank to unassign</Text>}
                     </Stack>
                 </Stack>
                 
                 <Stack horizontal tokens={{ childrenGap: 16 }} styles={{ root: { paddingTop: 24, paddingLeft: 8, paddingBottom: 8 } }}>
                     <Stack grow />
-                    <PrimaryButton text="Select" onClick={() => { onValidate(); }} />
+                    <PrimaryButton text="Select" disabled={!!validate && !state.userId} onClick={() => { onValidate(); }} />
                     <DefaultButton text="Cancel" onClick={() => { onClose(); }} />
                 </Stack>
             </Stack>

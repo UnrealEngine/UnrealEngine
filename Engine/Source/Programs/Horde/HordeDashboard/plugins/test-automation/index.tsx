@@ -3,6 +3,7 @@
 import { registerHordePlugin, MountType } from "..";
 import { TestAuditLogView } from "./testAuditLog";
 import { TestIssueLogView } from "./testIssueLog";
+import { TestTeamLogView } from "./testTeamLog";
 import { TestAutomationView } from "./testAutomationView";
 
 registerHordePlugin({
@@ -10,7 +11,8 @@ registerHordePlugin({
    routes: [
       { path: "test-automation", element: <TestAutomationView /> },
       { path: "test-automation/log/:testId", element: <TestAuditLogView /> },
-      { path: "test-automation/issue/:issueId", element: <TestIssueLogView /> }
+      { path: "test-automation/issue/:issueId", element: <TestIssueLogView /> },
+      { path: "test-automation/team/:teamId", element: <TestTeamLogView /> }
    ],
    mount: {
       type: MountType.TopNav,

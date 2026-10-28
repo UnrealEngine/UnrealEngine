@@ -9,6 +9,7 @@ import { GetArtifactResponse } from 'horde/backend/Api';
 import { EventEntry } from './testEventsModel';
 import { IPhaseFilter } from './testAutomationCommon';
 import { ITestIssueData, TestIssue, TestIssueProxy, TestPhaseOutcomeChain } from './testIssue';
+import type { ITestTeamData, TestTeam, TestTeamProxy } from './testTeam';
 import { StoreKey, userStorage } from './testAutomationUserStorage';
 
 export const defaultQueryWeeks = 2;
@@ -74,6 +75,12 @@ export interface TestVersionFetcher {
 
     /// post a new test issue
     postNewTestIssue(storage: ITestIssueData, issue: TestIssue): Promise<TestIssueProxy | undefined>;
+
+    /// fetch the registered test teams and index them
+    fetchTestTeams(storage: ITestTeamData): Promise<void>;
+
+    /// register a test team, the proxy comes back either way: id on success, lastError on failure
+    postNewTestTeam(storage: ITestTeamData, team: TestTeam): Promise<TestTeamProxy>;
 
     /// fetch phase latest outcomes
     fetchPhaseLatestOutcomes(streamId: string, phase: TestPhaseRef, weeks: number): Promise<TestPhaseOutcomeChain[]>;

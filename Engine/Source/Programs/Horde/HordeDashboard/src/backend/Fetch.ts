@@ -74,6 +74,17 @@ function handleError(
     }
 }
 
+const defaultStatusText = (status: number): string => {
+    switch (status) {
+        case 400: return "Bad Request";
+        case 401: return "Unauthorized";
+        case 403: return "Forbidden";
+        case 404: return "Not Found";
+        case 409: return "Conflict";
+        default: return `HTTP ${status}`;
+    }
+};
+
 /** Fetch convenience wrapper */
 export class Fetch {
 
@@ -416,7 +427,8 @@ export class Fetch {
 
         if (!response.ok) {
 
-            let message = response.statusText;
+            // HTTP/2 carries no reason phrase
+            let message = response.statusText || defaultStatusText(response.status);
 
             if (response.url?.indexOf("AccessDenied") !== -1) {
 
@@ -438,9 +450,11 @@ export class Fetch {
                     }
 
                     let json: any = undefined;
+                    let text: string | undefined = undefined;
 
                     try {
-                        json = await response.json();
+                        text = await response.text();
+                        json = JSON.parse(text);
                     } catch {
 
                     }
@@ -452,6 +466,12 @@ export class Fetch {
                         if (json.id) {
                             message = `(Error ${json.id}) - ${message}`;
                         }
+                    } else if (typeof json === "string" && json.length > 0) {
+                        // BadRequest(string) as a json string
+                        message = json;
+                    } else if (json === undefined && !!text && text.length <= 512 && !text.trimStart().startsWith("<")) {
+                        // or as plain text
+                        message = text;
                     }
 
                     handleError(errorInfo);

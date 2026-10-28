@@ -19,11 +19,15 @@ import { downloadCsv } from "horde/base/utilities/csvDownload";
 import { TestIssuesSplitPanel } from "./testAutomationIssue";
 import { testIssueColor } from "./testAutomationIssueList";
 import { testIssueHandler } from "./testIssue";
+import { testTeamHandler } from "./testTeam";
+import { teamColorBorder, TeamPicker, teamPickValue } from "./testAutomationTeam";
 
 /// Colors
 const profileColors = new DomainNameColors();
 
 const teamColors = new DomainNameColors();
+// an alias shows and sorts as the registered name
+const teamLabel = (text?: string) => text ? (testTeamHandler.resolve(text)?.name ?? text) : undefined;
 
 const harnessColors = new DomainNameColors();
 
@@ -307,13 +311,13 @@ const getHealthColumns = (items: TestHealthItem[], columns: TestHealthColumn[], 
             isSorted: false,
             isSortedDescending: true,
             onRender: (item: TestHealthItem) => {
-                const team = !!item.team ? item.team : "N/A";
-                return <Stack style={{...healthStyles.badge, backgroundColor: teamColors.get(item.team)}} horizontalAlign="center" horizontal>
+                const team = teamLabel(item.team) ?? "N/A";
+                return <Stack style={{...healthStyles.badge, paddingLeft: 8, backgroundColor: healthBadgeBackground(), borderLeft: teamColorBorder(testTeamHandler.colorOf(item.team) ?? teamColors.get(item.team))}} horizontalAlign="center" horizontal>
                             <Text title={team} style={{textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap'}}>{team}</Text>
                         </Stack>
             },
             onColumnClick: (_, column) => onClickColumn(column),
-            compare: (a: TestHealthItem, b: TestHealthItem) => a.team?.localeCompare(b.team ?? "") ?? -1
+            compare: (a: TestHealthItem, b: TestHealthItem) => (teamLabel(a.team) ?? "").localeCompare(teamLabel(b.team) ?? "")
         },
         {
             key: 'owner',
@@ -674,6 +678,7 @@ const ToolsMenu: React.FC<{items: TestHealthItem[]}> = ({items}) => {
 }
 
 export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataHandler, onUpdateItem: (item: TestHealthItem) => void }> = observer(({ test, handler, onUpdateItem }) => {
+    testTeamHandler.subscribeToIndexUpdate();
     const [streams, setStreams] = useState<{current: string, toCompare?: string}>(
         {
             current: handler.stream!,
@@ -682,6 +687,7 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
     const [testHealthToCompare, setTestHealthToCompare] = useState<TestHealthItem | undefined>(getTestHealthItems(handler, streams.toCompare, test.nameRef).at(0));
     const [userPicker, setUserPicker] = useState<{target?: UserType, defaultUser?: GetUserResponse}>({});
     const [deepLinkState, setDeepLinkState] = useState<DeepLinkState>({directMessage: {}, notification: {}});
+    const [, setUsersTick] = useState(0);
 
     const view = (handler.getSearchParam("subview") as string | undefined) ?? TestHealthDetailsType.Trends;
 
@@ -703,7 +709,8 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
             userIds = userIds.concat(test.customers);
         }
         if (userIds.length > 0) {
-            usersInfoCache.fetchUsersInfo(userIds).then((fetchedUsers) => { if (fetchedUsers.length > 0) { test.setUpdated(); if (fetchedUsers.some(u => !!u && !!test.owners?.includes(u.id))) onUpdateItem(test); } });
+            // a list refresh may have replaced the item
+            usersInfoCache.fetchUsersInfo(userIds).then((fetchedUsers) => { if (fetchedUsers.length > 0) { setUsersTick(t => t + 1); if (fetchedUsers.some(u => !!u && !!test.owners?.includes(u.id))) onUpdateItem(test); } });
         }
         // reset deep link direct message state when users info changes
         setDeepLinkState(prev => ({...prev, directMessage: {}}));
@@ -765,7 +772,6 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
     }, []);
 
     const profileOptions: IComboBoxOption[] = profileColors.getDomain().map(p => ({key: p.toLowerCase(), text: p, styles: {optionText: {backgroundColor: profileColors.get(p), padding: 3, borderRadius: 4, minWidth: 72}}}));
-    const teamOptions: IComboBoxOption[] = teamColors.getDomain().map(p => ({key: p.toLowerCase(), text: p, styles: {optionText: {backgroundColor: teamColors.get(p), padding: 3, borderRadius: 4, minWidth: 72}}}));
     const harnessOptions: IComboBoxOption[] = harnessColors.getDomain().map(p => ({key: p.toLowerCase(), text: p}));
     const notificationOptions: IComboBoxOption[] | undefined = projectStore.streamById(test.stream)?.workflows?.filter(w => !!w.reportChannel).map(w => ({key: w.id, text: w.id, data: w.id}));
     if (!!notificationOptions) {
@@ -897,15 +903,12 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
                                         text={test.profile}
                                         onChange={(_1, _2, _3, value) => { const lowerValue = value?.toLowerCase(); test.profile = profileOptions.find(o => o.key === lowerValue)?.text ?? value; onUpdateItem(test); }}
                                     />
-                                    <ComboBox
+                                    <TeamPicker
                                         key={`team-${test.updated}`}
-                                        styles={{input: {backgroundColor: teamColors.get(test.team)}, root: {backgroundColor: teamColors.get(test.team), width: 170, height: 24}}}
-                                        placeholder="Team"
-                                        allowFreeform
-                                        autoComplete="off"
-                                        options={teamOptions}
-                                        text={test.team}
-                                        onChange={(_1, _2, _3, value) => { const lowerValue = value?.toLowerCase(); test.team = teamOptions.find(o => o.key === lowerValue)?.text ?? value; onUpdateItem(test); }}
+                                        value={test.team}
+                                        looseValues={teamColors.getDomain()}
+                                        looseColor={(text) => teamColors.get(text)}
+                                        onChange={(pick) => { test.team = teamPickValue(pick); onUpdateItem(test); }}
                                     />
                                     <ComboBox
                                         key={`harness-${test.updated}`}
@@ -1257,6 +1260,7 @@ const onRenderDetailsHeader: IRenderFunction<IDetailsHeaderProps> = (props, defa
 };
 
 export const TestAutomationHealth: React.FC<{ handler: TestDataHandler}> = observer(({ handler }) => {
+    testTeamHandler.subscribeToIndexUpdate();
     const [healthDetailsState, setHealthDetailsState] = useState<{test?: TestHealthItem}>({});
     const [healthListState, setHealthListState] = useState<TestHealthListState>({items: [], columns: []});
     const [listQueryLoading, setListQueryLoading] = useState(false);
@@ -1264,14 +1268,22 @@ export const TestAutomationHealth: React.FC<{ handler: TestDataHandler}> = obser
     const stateRef = useRef(healthListState);
     stateRef.current = healthListState;
 
+    // stream-wide values, the pickers list them all and colors hold across filters
     const updateColorDomains = useCallback((items: TestHealthItem[]) => {
-        const profiles = new Set(items.map(i => i.profile).filter(i => i) as string[]);
-        const teams = new Set(items.map(i => i.team).filter(i => i) as string[]);
-        const harnesses = new Set(items.map(i => i.harness).filter(i => i) as string[]);
-        profileColors.setDomain(Array.from(profiles).sort());
-        teamColors.setDomain(Array.from(teams).sort());
-        harnessColors.setDomain(Array.from(harnesses).sort())
-    }, []);
+        const collect = (key: 'profile' | 'team' | 'harness') => {
+            const values = new Map(handler.getAllStreamTestMetaValues(key).map(v => [v.toLowerCase(), v]));
+            items.forEach(i => {
+                const value = i[key];
+                if (value && !values.has(value.toLowerCase())) {
+                    values.set(value.toLowerCase(), value);
+                }
+            });
+            return Array.from(values.values()).sort((a, b) => a.localeCompare(b));
+        };
+        profileColors.setDomain(collect('profile'));
+        teamColors.setDomain(collect('team'));
+        harnessColors.setDomain(collect('harness'));
+    }, [handler]);
 
     const initHealthListData = useCallback(() => {
         const initItems = getTestHealthItems(handler, handler.stream);

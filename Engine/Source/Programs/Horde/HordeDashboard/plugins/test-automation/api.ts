@@ -576,6 +576,47 @@ export type TestAuditResponse = TestAuditPost & {
     userInputDate: string,
 }
 
+/// A registered test team
+export type GetTestTeamResponse = {
+
+    /// The team id
+    id: string,
+
+    /// The team name
+    name: string,
+
+    /// The other names resolving to the team
+    aliases?: string[],
+
+    /// The team category
+    category?: string,
+
+    /// The team channel
+    channel?: string,
+
+    /// The team notification channel
+    notificationChannel?: string,
+
+    /// The owner user ids
+    owners?: string[],
+
+    /// The member user ids
+    members?: string[],
+
+    /// The notification workflows as stream/workflow pair
+    workflows?: Record<string, string>,
+
+    /// The team color as #rrggbb
+    color?: string
+}
+
+/// Register a test team, or update it when the id is set
+export type AddTestTeamRequest = Omit<GetTestTeamResponse, 'id'> & {
+
+    /// The team id, update when set
+    id?: string
+}
+
 export type IssuePhaseOccurrenceEntry = {
 
     /// The related test id
@@ -851,6 +892,45 @@ export async function getTestAuditsV2(testIds: string[], minCreateTime?: string)
 export async function getTestAuditLogHistoryV2(id: string, query: AuditLogQuery): Promise<AuditLogEntry[]> {
     return new Promise<AuditLogEntry[]>((resolve, reject) => {
         backend.fetch.get(`/api/v3/testdata/audit/log/${encodeURIComponent(id)}`, { params: query }).then((response) => {
+            const history = (response.data?.entries ?? []) as AuditLogEntry[];
+            resolve(history);
+        }).catch(reason => { reject(reason); });
+    });
+}
+
+export async function getTestTeamsV2(): Promise<GetTestTeamResponse[]> {
+    return new Promise<GetTestTeamResponse[]>((resolve, reject) => {
+        backend.fetch.get(`/api/v3/testdata/teams`).then((value) => {
+            resolve(value.data as GetTestTeamResponse[]);
+        }).catch((reason) => {
+            reject(reason);
+        });
+    });
+}
+
+export async function postTestTeamV2(request: AddTestTeamRequest): Promise<GetTestTeamResponse> {
+    return new Promise<GetTestTeamResponse>((resolve, reject) => {
+        backend.fetch.post(`/api/v3/testdata/teams`, request).then((value) => {
+            resolve(value.data as GetTestTeamResponse);
+        }).catch((reason) => {
+            reject(reason);
+        });
+    });
+}
+
+export async function deleteTestTeamV2(id: string): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+        backend.fetch.delete(`/api/v3/testdata/teams/${encodeURIComponent(id)}`).then(() => {
+            resolve();
+        }).catch((reason) => {
+            reject(reason);
+        });
+    });
+}
+
+export async function getTestTeamLogHistoryV2(teamId: string, query: AuditLogQuery): Promise<AuditLogEntry[]> {
+    return new Promise<AuditLogEntry[]>((resolve, reject) => {
+        backend.fetch.get(`/api/v3/testdata/team/log/${encodeURIComponent(teamId)}`, { params: query }).then((response) => {
             const history = (response.data?.entries ?? []) as AuditLogEntry[];
             resolve(history);
         }).catch(reason => { reject(reason); });
