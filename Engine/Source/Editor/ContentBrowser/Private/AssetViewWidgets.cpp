@@ -823,6 +823,14 @@ TSharedRef<SWidget> SAssetViewItem::GenerateExtraStateTooltipWidget() const
 
 				if (Generator.bUseIconInTooltip && ensure(Generator.IconGenerator.IsBound()))
 				{
+					// The icon runs first because some generators pair the two calls
+					const TSharedRef<SWidget> IconWidget = Generator.IconGenerator.Execute(ItemAssetData);
+					const TSharedRef<SWidget> ToolTipWidget = Generator.ToolTipGenerator.Execute(ItemAssetData);
+					if (ToolTipWidget == SNullWidget::NullWidget)
+					{
+						continue;
+					}
+
 					Content->AddSlot()
 						.Padding(FMargin(0, 2.0F))
 						.AutoHeight()
@@ -834,23 +842,29 @@ TSharedRef<SWidget> SAssetViewItem::GenerateExtraStateTooltipWidget() const
 							.VAlign(VAlign_Center)
 							.Padding(FMargin(0, 0, 2.0f, 0))
 							[
-								Generator.IconGenerator.Execute(ItemAssetData)
+								IconWidget
 							]
 
 							+SHorizontalBox::Slot()
 							.VAlign(VAlign_Center)
 							[
-								Generator.ToolTipGenerator.Execute(ItemAssetData)
+								ToolTipWidget
 							]
 						];
 				}
 				else
 				{
+					const TSharedRef<SWidget> ToolTipWidget = Generator.ToolTipGenerator.Execute(ItemAssetData);
+					if (ToolTipWidget == SNullWidget::NullWidget)
+					{
+						continue;
+					}
+
 					Content->AddSlot()
 						.Padding(FMargin(0, 2.0F))
 						.AutoHeight()
 						[
-							Generator.ToolTipGenerator.Execute(ItemAssetData)
+							ToolTipWidget
 						];
 				}
 			}
