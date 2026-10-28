@@ -2693,7 +2693,8 @@ void FRigVMClient::HandleGraphModifiedEvent(ERigVMGraphNotifType InNotifType, UR
 					{
 						if (FunctionStore && FunctionHost)
 						{
-							FunctionStore->RemoveFunction(FRigVMGraphFunctionIdentifier (FunctionHost.GetObject(), CollapseNode->GetPathName()));
+							// Store entries match on the identity Guid.
+							FunctionStore->RemoveFunction(CollapseNode->GetFunctionIdentifier());
 						}
 					}
 				}
