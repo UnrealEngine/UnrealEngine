@@ -9,6 +9,7 @@
 #include "Cooker/CookDependencyContext.h"
 #include "Cooker/CookEvents.h"
 #include "CustomizableObjectProjectSettings.h"
+#include "Engine/TextureLODSettings.h"
 #include "ISettingsModule.h"
 #include "ISettingsSection.h"
 #include "MessageLogModule.h"
@@ -1649,6 +1650,32 @@ static void HashMutableChildObjectsForCook(FCbFieldViewIterator Args, UE::Cook::
 UE_COOK_DEPENDENCY_FUNCTION(HashMutableChildObjectsForCook, HashMutableChildObjectsForCook);
 
 
+static void AddSettingsCookDependencies(const ITargetPlatform& TargetPlatform, UE::Cook::FCookEventContext& CookContext)
+{
+	using UE::Cook::FCookDependency;
+
+	// Skeletal mesh nodes
+	CookContext.AddLoadBuildDependency(FCookDependency::Config(TEXT("Mutable"), TEXT("Features"), TEXT("CustomizableObjectNumBoneInfluences")));
+	CookContext.AddLoadBuildDependency(FCookDependency::Config(TEXT("Mutable"), TEXT("Features"), TEXT("bExtraBoneInfluencesEnabled")));
+	CookContext.AddLoadBuildDependency(FCookDependency::ConsoleVariable(TEXT("r.GPUSkin.UnlimitedBoneInfluences"), &TargetPlatform, true));
+	CookContext.AddLoadBuildDependency(FCookDependency::ConsoleVariable(TEXT("r.GPUSkin.UnlimitedBoneInfluencesThreshold"), &TargetPlatform, true));
+	CookContext.AddLoadBuildDependency(FCookDependency::ConsoleVariable(TEXT("r.SkeletalMesh.MinLodQualityLevel"), &TargetPlatform, true));
+	CookContext.AddLoadBuildDependency(FCookDependency::Config(TEXT("Engine"), TEXT("/Script/Engine.Engine"), TEXT("UseSkeletalMeshMinLODPerQualityLevels")));
+
+	// Texture LODs and compression settings
+	CookContext.AddLoadBuildDependency(FCookDependency::SettingsObject(&TargetPlatform.GetTextureLODSettings()));
+	CookContext.AddLoadBuildDependency(FCookDependency::ConsoleVariable(TEXT("mutable.ForceFastTextureCompression")));
+
+	// Image transform nodes
+	CookContext.AddLoadBuildDependency(FCookDependency::ConsoleVariable(TEXT("mutable.GlobalImageTransformLodBias")));
+	CookContext.AddLoadBuildDependency(FCookDependency::ConsoleVariable(TEXT("mutable.UseImageTransformVectorImpl")));
+	CookContext.AddLoadBuildDependency(FCookDependency::ConsoleVariable(TEXT("mutable.ForceProjectionMode")));
+	CookContext.AddLoadBuildDependency(FCookDependency::ConsoleVariable(TEXT("mutable.GlobalProjectionLodBias")));
+
+	// Mesh Clip With Mesh nodes
+	CookContext.AddLoadBuildDependency(FCookDependency::ConsoleVariable(TEXT("mutable.UseASTOpMaskToPerformClipMeshWithMesh")));
+}
+
 void FCustomizableObjectEditorModule::AddCookCompileDependencies(UCustomizableObject& Object, UE::Cook::FCookEventContext& CookContext)
 {
 	const ITargetPlatform* TargetPlatform = CookContext.GetTargetPlatform();
@@ -1688,6 +1715,8 @@ void FCustomizableObjectEditorModule::AddCookCompileDependencies(UCustomizableOb
 		CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::Function(
 			UE_COOK_DEPENDENCY_FUNCTION_CALL(HashMutableChildObjectsForCook), Writer.Save()));
 	}
+
+	AddSettingsCookDependencies(*TargetPlatform, CookContext);
 }
 
 
