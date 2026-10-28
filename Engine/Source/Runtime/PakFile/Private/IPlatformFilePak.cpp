@@ -90,7 +90,23 @@ bool FPakPlatformFile::bMountFailOnMissingUtoc = true;
 #define MOUNT_STARTUP_PAKS_WILDCARD ALL_PAKS_WILDCARD
 #endif
 
+// '+' separated wildcards. Paks matching any of them are left out of every directory scan mount and of the bulk install bundle source
+// -SkipStartupPaksWildCard= overrides the list.
+// They can still be mounted explicitly by path, e.g. by another install bundle source.
+#ifndef SKIP_STARTUP_PAKS_WILDCARD
+#define SKIP_STARTUP_PAKS_WILDCARD ""
+#endif
+
 static FString GMountStartupPaksWildCard = TEXT(MOUNT_STARTUP_PAKS_WILDCARD);
+static FString GSkipStartupPaksWildCard = TEXT(SKIP_STARTUP_PAKS_WILDCARD);
+
+// GSkipStartupPaksWildCard split on '+', so per-file checks don't reparse it
+static TArray<FString> GSkipStartupPaksWildCards = []()
+{
+	TArray<FString> WildCards;
+	GSkipStartupPaksWildCard.ParseIntoArray(WildCards, TEXT("+"), true);
+	return WildCards;
+}();
 
 bool ShouldCheckPak()
 {
@@ -5742,7 +5758,6 @@ void FPakPlatformFile::FindPakFilesInDirectory(IPlatformFile* LowLevelFile, cons
 		TArray<FString>& FoundPakFiles;
 		const FString& WildCard;
 
-		FString SkipPaksWildCard;
 		bool bSkipOptionalPakFiles;
 		bool bSkipOnDemandPakFiles;
 
@@ -5753,8 +5768,6 @@ void FPakPlatformFile::FindPakFilesInDirectory(IPlatformFile* LowLevelFile, cons
 		{
 			bSkipOptionalPakFiles = FParse::Param(FCommandLine::Get(), TEXT("SkipOptionalPakFiles"));
 			bSkipOnDemandPakFiles = FParse::Param(FCommandLine::Get(), TEXT("SkipOnDemandPakFiles"));
-
-			FParse::Value(FCommandLine::Get(), TEXT("-SkipStartupPaksWildCard="), SkipPaksWildCard);
 		}
 
 		virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory)
@@ -5779,12 +5792,13 @@ void FPakPlatformFile::FindPakFilesInDirectory(IPlatformFile* LowLevelFile, cons
 					{
 						return true;
 					}
+#endif
 
-					if (!SkipPaksWildCard.IsEmpty() && Filename.MatchesWildcard(SkipPaksWildCard))
+					if (FPakPlatformFile::IsSkippedStartupPakFile(Filename))
 					{
+						UE_LOGF(LogPakFile, Display, "Skipping pak file %ls, it matches the skip wildcard %ls.", *Filename, *GSkipStartupPaksWildCard);
 						return true;
 					}
-#endif
 
 					FoundPakFiles.Add(Filename);
 				}
@@ -5910,6 +5924,12 @@ bool FDefaultPakPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdL
 	FString StartupPaksWildcard = GMountStartupPaksWildCard;
 #if !UE_BUILD_SHIPPING
 	FParse::Value(FCommandLine::Get(), TEXT("StartupPaksWildcard="), StartupPaksWildcard);
+
+	FString SkipStartupPaksWildCard;
+	if (FParse::Value(FCommandLine::Get(), TEXT("SkipStartupPaksWildCard="), SkipStartupPaksWildCard))
+	{
+		SetSkipStartupPaksWildCard(SkipStartupPaksWildCard);
+	}
 
 	// initialize the bLookLooseFirst setting
 	bLookLooseFirst = FParse::Param(FCommandLine::Get(), TEXT("LookLooseFirst"));
@@ -7113,6 +7133,30 @@ const TCHAR* FPakPlatformFile::GetMountStartupPaksWildCard()
 void FPakPlatformFile::SetMountStartupPaksWildCard(const FString& WildCard)
 {
 	GMountStartupPaksWildCard = WildCard;
+}
+
+const TCHAR* FPakPlatformFile::GetSkipStartupPaksWildCard()
+{
+	return *GSkipStartupPaksWildCard;
+}
+
+void FPakPlatformFile::SetSkipStartupPaksWildCard(const FString& WildCard)
+{
+	GSkipStartupPaksWildCard = WildCard;
+	GSkipStartupPaksWildCards.Reset();
+	GSkipStartupPaksWildCard.ParseIntoArray(GSkipStartupPaksWildCards, TEXT("+"), true);
+}
+
+bool FPakPlatformFile::IsSkippedStartupPakFile(const FString& PakFilename)
+{
+	for (const FString& WildCard : GSkipStartupPaksWildCards)
+	{
+		if (PakFilename.MatchesWildcard(WildCard))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 

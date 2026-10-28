@@ -330,11 +330,17 @@ void FInstallBundleSourceBulk::AsyncInit_MakeBundlesForBulkBuild()
 		// bool bDidLoadAllFilesFromMetadata = bHasAnyFilesToParse ? TryLoadBulkBuildBundleMetadata(*FoundFiles, BulkBuildBundles) : false;
 		bool bDidLoadAllFilesFromMetadata = false;
 
-		// Prune out any remaining paks that were mounted at startup
+		// Prune out any remaining paks that were mounted at startup, and the skipped paks. Skipped paks are not mounted at
+		// startup and must not be mounted by this source either, so they are kept out of every bundle.
 		for (int i = 0; i < FoundFiles->Num();)
 		{
 			const FString& File = (*FoundFiles)[i];
-			if (File.MatchesWildcard(FPakPlatformFile::GetMountStartupPaksWildCard()))
+			if (FPakPlatformFile::IsSkippedStartupPakFile(File))
+			{
+				LOG_SOURCE_BULK(Display, "Skipping %ls, it matches the skip wildcard %ls", *File, FPakPlatformFile::GetSkipStartupPaksWildCard());
+				FoundFiles->RemoveAtSwap(i);
+			}
+			else if (File.MatchesWildcard(FPakPlatformFile::GetMountStartupPaksWildCard()))
 			{
 				FoundFiles->RemoveAtSwap(i);
 			}
