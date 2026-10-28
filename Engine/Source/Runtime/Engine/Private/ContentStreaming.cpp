@@ -1232,7 +1232,8 @@ void FStreamingManagerCollection::OnAudioStreamingParamsChanged()
 
 	// Finally, reinitialize the streaming manager.
 	FCachedAudioStreamingManagerParams Params = FPlatformCompressionUtilities::BuildCachedStreamingManagerParams();
-	AddStreamingManager(new FCachedAudioStreamingManager(Params));
+	AudioStreamingManager = new FCachedAudioStreamingManager(Params);
+	AddStreamingManager(AudioStreamingManager);
 }
 #endif
 
