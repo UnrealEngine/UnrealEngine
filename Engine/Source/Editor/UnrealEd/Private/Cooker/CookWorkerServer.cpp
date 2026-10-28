@@ -1312,11 +1312,15 @@ void FCookWorkerServer::QueueDiscoveredPackage(FDiscoveredPackageReplication&& D
 		DiscoveredPackage.NormalizedFileName);
 
 	TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>> BufferPlatforms;
+	// TargetAll rather than TargetCooked: IsReachableAllPlatformsAllReachability below uses EnumHasAllFlags, so the
+	// "the Director already knows about it" early-out only fires when the package already has BOTH target bits.
+	// Without that, a package that is already TargetCooked on the Director would swallow the CookWorker's
+	// report and its target-reachability would never be propagated. See UCookOnTheFlyServer::QueueDiscoveredPackage.
 	EReachability DiscoveredReachability =
-		Instigator.Category == EInstigator::BuildDependency ? EReachability::Build : EReachability::TargetCooked;
+		Instigator.Category == EInstigator::BuildDependency ? EReachability::Build : EReachability::TargetAll;
 	TConstArrayView<const ITargetPlatform*> DiscoveredPlatforms
 		= Platforms.GetPlatformsAny(COTFS, &Instigator, OrderedSessionAndSpecialPlatforms,
-		DiscoveredReachability, BufferPlatforms);
+			DiscoveredReachability, BufferPlatforms);
 
 	if (Instigator.Category != EInstigator::ForceExplorableSaveTimeSoftDependency &&
 		PackageData.IsReachableAllPlatformsAllReachability(DiscoveredReachability, DiscoveredPlatforms))

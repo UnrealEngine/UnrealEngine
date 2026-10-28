@@ -284,6 +284,15 @@ private:
 	bool CheckForCyclesInner(TSet<FEDLNodeID>& Visited, TSet<FEDLNodeID>& Stack, const FEDLNodeID& Visit, FEDLNodeID& FailNode);
 	void AddDependency(FEDLNodeID SourceID, FEDLNodeID TargetID);
 	bool IsPackageAvailableAtRuntimeFromAnotherCook(UCookOnTheFlyServer& COTFS, FName PackageName) const;
+	/**
+	 * Whether the given package will be present at runtime. At ERequiredReachability::TargetPlatform a package can
+	 * be cooked without being staged: an unsatisfied import reported by a package that does not ship is not a
+	 * problem, and an export in a package that does not ship does not satisfy anyone else's import. Always true at
+	 * the other reachabilities, which stage everything they cook.
+	 */
+	bool IsPackageStaged(UCookOnTheFlyServer& COTFS, FName PackageName) const;
+	/** Whether any of the packages importing the node is staged; @see IsPackageStaged. */
+	bool IsImportedByAnyStagedPackage(UCookOnTheFlyServer& COTFS, const FEDLNodeData& NodeData) const;
 	static void UniquifyNodePrereqsEdgeList(TArray<FEDLNodeID>& EdgeList);
 
 	/**

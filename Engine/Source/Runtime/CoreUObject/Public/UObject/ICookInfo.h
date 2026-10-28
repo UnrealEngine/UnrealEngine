@@ -97,6 +97,7 @@ namespace UE::Cook
 	CallbackMacro(LegacyIterativeCook, true) \
 	CallbackMacro(PreviousAssetRegistry, true) \
 	CallbackMacro(RequestPackageFunction, true) \
+	CallbackMacro(CoreRedirect, false) \
 	CallbackMacro(Dependency, false) \
 	CallbackMacro(HardDependency, false) \
 	CallbackMacro(HardEditorOnlyDependency, false) \

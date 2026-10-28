@@ -1336,7 +1336,7 @@ void FPackageData::AddCompletionCallback(TConstArrayView<const ITargetPlatform*>
 	for (const ITargetPlatform* TargetPlatform : TargetPlatforms)
 	{
 		FPackagePlatformData* PlatformData = FindPlatformData(TargetPlatform);
-		// Adding a completion callback is only allowed after marking the requested platforms as runtime reachable
+		// Adding a completion callback is only allowed after marking the requested platforms as target reachable
 		check(PlatformData);
 		check(PlatformData->IsReachableAny(EReachability::TargetAll));
 		// Adding a completion callback is only allowed after putting the PackageData in progress.

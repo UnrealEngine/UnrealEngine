@@ -789,6 +789,41 @@ bool FEDLCookChecker::IsPackageAvailableAtRuntimeFromAnotherCook(UCookOnTheFlySe
 	return false;
 }
 
+bool FEDLCookChecker::IsPackageStaged(UCookOnTheFlyServer& COTFS, FName PackageName) const
+{
+	using namespace UE::Cook;
+
+	if (COTFS.RequiredReachability != ERequiredReachability::TargetPlatform)
+	{
+		// The other reachabilities stage every package they cook.
+		return true;
+	}
+
+	const FPackageData* PackageData = COTFS.PackageDatas->FindPackageDataByPackageName(PackageName);
+	const FPackagePlatformData* PackagePlatformData =
+		PackageData ? PackageData->FindPlatformData(TargetPlatform) : nullptr;
+	if (!PackagePlatformData)
+	{
+		// We have no record of the package, so we cannot tell; assume it ships. For an importing package that
+		// reports rather than silently dropping the check, and for a target package it avoids inventing a
+		// missing-content report about a package we know nothing about.
+		return true;
+	}
+	return PackagePlatformData->IsReachable(EReachability::TargetStaged);
+}
+
+bool FEDLCookChecker::IsImportedByAnyStagedPackage(UCookOnTheFlyServer& COTFS, const FEDLNodeData& NodeData) const
+{
+	for (const FEDLNodeImportData& ImportData : NodeData.ImportingPackagesSorted)
+	{
+		if (IsPackageStaged(COTFS, ImportData.PackageName))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 TSet<FName> FEDLCookChecker::GetReferencedUncookedPackages(UCookOnTheFlyServer& COTFS,
 	const ITargetPlatform* InTargetPlatform) const
 {
@@ -804,12 +839,6 @@ TSet<FName> FEDLCookChecker::GetReferencedUncookedPackages(UCookOnTheFlyServer& 
 
 	for (const FEDLNodeData& NodeData : Nodes)
 	{
-		if (NodeData.bIsExport)
-		{
-			// The node was cooked; references to it are valid
-			continue;
-		}
-
 		// If nothing is importing the node then we do not have a reference to an uncooked package.
 		if (NodeData.ImportingPackagesSorted.IsEmpty())
 		{
@@ -818,6 +847,14 @@ TSet<FName> FEDLCookChecker::GetReferencedUncookedPackages(UCookOnTheFlyServer& 
 
 		const FEDLNodeData* NodeDataOfExportPackage = NodeData.GetPackageNode(*this);
 		FName TargetPackageName = NodeDataOfExportPackage->Name;
+		bool bTargetPackageStaged = IsPackageStaged(COTFS, TargetPackageName);
+
+		if (NodeData.bIsExport && bTargetPackageStaged)
+		{
+			// The node was cooked and staged; references to it are valid
+			continue;
+		}
+
 		if (IsPackageAvailableAtRuntimeFromAnotherCook(COTFS, TargetPackageName))
 		{
 			// The node is in a package that was cooked elsewhere, e.g. in the base game. We know the package will be
@@ -825,10 +862,16 @@ TSet<FName> FEDLCookChecker::GetReferencedUncookedPackages(UCookOnTheFlyServer& 
 			continue;
 		}
 
-		if (NodeDataOfExportPackage->bIsExport)
+		if (NodeDataOfExportPackage->bIsExport && bTargetPackageStaged)
 		{
-			// The package was cooked and only the object inside it is missing. Do not report this as an uncooked
-			// package.
+			// The package was cooked and staged and only the object inside it is missing. Do not report
+			// this as an uncooked package.
+			continue;
+		}
+
+		if (!IsImportedByAnyStagedPackage(COTFS, NodeData))
+		{
+			// Every package importing the node was cooked but not staged, so nothing that ships refers to it.
 			continue;
 		}
 
@@ -851,12 +894,6 @@ TMultiMap<FName, FName> FEDLCookChecker::GetReferencesOfUncookedPackages(UCookOn
 
 	for (const FEDLNodeData& NodeData : Nodes)
 	{
-		if (NodeData.bIsExport)
-		{
-			// The node was cooked; references to it are valid
-			continue;
-		}
-
 		// If nothing is importing the node then we do not have a reference to an uncooked package.
 		if (NodeData.ImportingPackagesSorted.IsEmpty())
 		{
@@ -865,6 +902,14 @@ TMultiMap<FName, FName> FEDLCookChecker::GetReferencesOfUncookedPackages(UCookOn
 
 		const FEDLNodeData* NodeDataOfExportPackage = NodeData.GetPackageNode(*this);
 		FName TargetPackageName = NodeDataOfExportPackage->Name;
+		bool bTargetPackageStaged = IsPackageStaged(COTFS, TargetPackageName);
+
+		if (NodeData.bIsExport && bTargetPackageStaged)
+		{
+			// The node was cooked and staged; references to it are valid
+			continue;
+		}
+
 		if (IsPackageAvailableAtRuntimeFromAnotherCook(COTFS, TargetPackageName))
 		{
 			// The node is in a package that was cooked elsewhere, e.g. in the base game. We know the package will be
@@ -872,10 +917,11 @@ TMultiMap<FName, FName> FEDLCookChecker::GetReferencesOfUncookedPackages(UCookOn
 			continue;
 		}
 
-		if (NodeDataOfExportPackage->bIsExport)
+		if (NodeDataOfExportPackage->bIsExport && bTargetPackageStaged)
 		{
-			// The package was cooked and only the object inside it is missing. Currently we only record SoftObject
-			// imports of packages, so this can only be reached from a hard import, which we do not report here.
+			// The package was cooked and staged and only the object inside it is missing. Currently we only
+			// record SoftObject imports of packages, so this can only be reached from a hard import, which we do not
+			// report here.
 			continue;
 		}
 
@@ -888,6 +934,11 @@ TMultiMap<FName, FName> FEDLCookChecker::GetReferencesOfUncookedPackages(UCookOn
 			{
 				// Hard references to uncooked packages are cook errors rather than known-missing references;
 				// Verify reports them and we do not record them in the artifact.
+				continue;
+			}
+			if (!IsPackageStaged(COTFS, ImportData.PackageName))
+			{
+				// The referencing package was cooked but not staged, so this is not a reference that ships.
 				continue;
 			}
 			// Multiple nodes (e.g. the Create and Serialize events of the same object) can map onto the same
@@ -937,12 +988,6 @@ void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* 
 		// imports to things that are not exports...
 		for (const FEDLNodeData& NodeData : Nodes)
 		{
-			if (NodeData.bIsExport)
-			{
-				// The node is an export; imports of it are valid
-				continue;
-			}
-
 			// If nothing is importing the node then we do not have an error.
 			if (NodeData.ImportingPackagesSorted.IsEmpty())
 			{
@@ -951,6 +996,14 @@ void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* 
 
 			const FEDLNodeData* NodeDataOfExportPackage = NodeData.GetPackageNode(*this);
 			FName TargetPackageName = NodeDataOfExportPackage->Name;
+			bool bTargetPackageStaged = IsPackageStaged(COTFS, TargetPackageName);
+
+			if (NodeData.bIsExport && bTargetPackageStaged)
+			{
+				// The node was cooked and staged; imports of it are valid
+				continue;
+			}
+
 			if (IsPackageAvailableAtRuntimeFromAnotherCook(COTFS, TargetPackageName))
 			{
 				// The node is in a package that was cooked elsewhere, e.g. in the base game. We know the package will be
@@ -958,14 +1011,27 @@ void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* 
 				continue;
 			}
 
+			// Only imports from packages that will ship need to be satisfied; see IsPackageStaged.
 			bool bHasHardImport = false;
+			bool bHasStagedImport = false;
 			for (const FEDLNodeImportData& ImportData : NodeData.ImportingPackagesSorted)
 			{
+				if (!IsPackageStaged(COTFS, ImportData.PackageName))
+				{
+					continue;
+				}
+				bHasStagedImport = true;
 				if (ImportData.bHard)
 				{
 					bHasHardImport = true;
 					break;
 				}
+			}
+			if (!bHasStagedImport)
+			{
+				// Every package importing the node was cooked but not staged, so this is not a case of content missing
+				// from (staged) cook.
+				continue;
 			}
 			if (!bHasHardImport && MissingSoftContentSeverity == ELogVerbosity::NoLogging)
 			{
@@ -1007,7 +1073,9 @@ void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* 
 			const TCHAR* ReasonExportIsMissing = TEXT("");
 			if (NodeDataOfExportPackage->bIsExport)
 			{
-				ReasonExportIsMissing = TEXT("the object was stripped out of the target package when saved");
+				ReasonExportIsMissing = bTargetPackageStaged
+					? TEXT("the object was stripped out of the target package when saved")
+					: TEXT("the target package was cooked but was not staged for the target platform");
 				// Currently we only record SoftObject imports of package.
 				bCouldBeDueToMissingDeclarationOfRequiresInstanceData = false;
 			}
@@ -1073,6 +1141,10 @@ void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* 
 			{
 				ELogVerbosity::Type Verbosity = ImportData.bHard ? MissingContentSeverity : MissingSoftContentSeverity;
 				if (Verbosity == ELogVerbosity::NoLogging)
+				{
+					continue;
+				}
+				if (!IsPackageStaged(COTFS, ImportData.PackageName))
 				{
 					continue;
 				}

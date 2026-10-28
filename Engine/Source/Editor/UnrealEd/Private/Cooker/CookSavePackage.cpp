@@ -1007,8 +1007,10 @@ void FSaveCookedPackageContext::FinishPackage()
 			TConstArrayView<const ITargetPlatform*> ReachablePlatforms(&CurrentPlatform, 1);
 			for (FPackageData* BuildDependency : PlatformDependencies[LocalIndex].BuildDependencies)
 			{
+				// Queue as Cooked because Staged references do not apply to build dependencies.
 				COTFS.QueueDiscoveredPackage(*BuildDependency,
-					FInstigator(EInstigator::BuildDependency, PackageFName), FDiscoveredPlatformSet(ReachablePlatforms));
+					FInstigator(EInstigator::BuildDependency, PackageFName), FDiscoveredPlatformSet(ReachablePlatforms),
+					EDiscoveredEdgeType::Cooked);
 			}
 		}
 	}

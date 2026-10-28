@@ -228,6 +228,7 @@ namespace UE::Cook
 	class IWorkerRequests;
 	enum class ECachedCookedPlatformDataEvent : uint8;
 	enum class ECookPhase : uint8;
+	enum class EDiscoveredEdgeType : uint8;
 	enum class EPackageState : uint8;
 	enum class EPollStatus : uint8;
 	enum class EReachability : uint8;
@@ -612,13 +613,15 @@ private:
 	/**
 	 * Inspect the given package and queue it for saving if necessary.
 	 *
-	 * @param PackageData			The PackageData to be considered for saving.
+	 * @param PackageData	The PackageData to be considered for saving.
+	 * @param EdgeType		Is the reference a guessed edge from e.g. AssetRegistry or a confirmed edge from e.g.
+	 *                      SavePackage? @see UE::Cook::EDiscoveredEdgeType.
 	 */
-	void QueueDiscoveredPackage(UE::Cook::FPackageData& PackageData, UE::Cook::FInstigator&& Instigator, 
-		UE::Cook::FDiscoveredPlatformSet&& ReachablePlatforms, UE::Cook::EUrgency Urgency,
-		UE::Cook::FGenerationHelper* ParentGenerationHelper = nullptr);
 	void QueueDiscoveredPackage(UE::Cook::FPackageData& PackageData, UE::Cook::FInstigator&& Instigator,
-		UE::Cook::FDiscoveredPlatformSet&& ReachablePlatforms);
+		UE::Cook::FDiscoveredPlatformSet&& ReachablePlatforms, UE::Cook::EDiscoveredEdgeType EdgeType,
+		UE::Cook::EUrgency Urgency, UE::Cook::FGenerationHelper* ParentGenerationHelper = nullptr);
+	void QueueDiscoveredPackage(UE::Cook::FPackageData& PackageData, UE::Cook::FInstigator&& Instigator,
+		UE::Cook::FDiscoveredPlatformSet&& ReachablePlatforms, UE::Cook::EDiscoveredEdgeType EdgeType);
 	void QueueDiscoveredPackageOnDirector(UE::Cook::FPackageData& PackageData, UE::Cook::FInstigator&& Instigator,
 		UE::Cook::FDiscoveredPlatformSet&& ReachablePlatforms, UE::Cook::EUrgency Urgency);
 
@@ -1641,6 +1644,12 @@ private:
 	 */
 	TSet<FName> HiddenDependenciesClassPathFilterList;
 
+	// Diagnostics for ERequiredReachability::TargetPlatform cooks
+	int32 RuntimeDependencyCacheUsedNum = 0;
+	int32 RuntimeDependencyCacheUsedFromCacheNum = 0;
+	int32 RuntimeDependencyCacheUsedFromOplogNum = 0;
+	int32 RuntimeDependencyCacheUsedMissingNum = 0;
+
 	/** Registration handle for TObjectPtr's OnRead delegate. */
 #if UE_WITH_OBJECT_HANDLE_TRACKING
 	UE::CoreUObject::FObjectHandleTrackingCallbackId ObjectHandleReadHandle;
@@ -1693,11 +1702,6 @@ private:
 	 * cook incrementally afterwards.
 	 */
 	bool bDependencyTrackingEnabled = true;
-	// Diagnostics for use of the RuntimeDependencyCache in ERequiredReachability::TargetPlatform cooks
-	int32 RuntimeDependencyCacheUsedNum = 0;
-	int32 RuntimeDependencyCacheUsedFromCacheNum = 0;
-	int32 RuntimeDependencyCacheUsedFromOplogNum = 0;
-	int32 RuntimeDependencyCacheUsedMissingNum = 0;
 	bool bCookIncrementalAllowAllClasses = false;
 	bool bHiddenDependenciesDebug = false;
 	bool bIncrementallyModifiedDiagnostics = false;

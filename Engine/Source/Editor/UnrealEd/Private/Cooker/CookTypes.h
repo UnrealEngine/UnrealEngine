@@ -267,6 +267,31 @@ namespace UE::Cook
 	};
 	const TCHAR* LexToString(UE::Cook::ESaveSubState State);
 
+	/**
+	 * Which of the cooker's two runtime dependency searches a discovered package is an edge of. Every
+	 * QueueDiscoveredPackage caller states this explicitly to guarantee that we avoid adding packages to staged
+	 * packages in a TargetPlatform cook when the dependency is just a guessed dependency from e.g. an unsolicited
+	 * package load. The edgetype is only used when the cooker is running in RequiredReachability mode TargetPlatform;
+	 * the other modes use the same edges for both what should be cooked and what should be staged.
+	 */
+	enum class EDiscoveredEdgeType : uint8
+	{
+		/**
+		 * The package is referenced by the cooked output of its referencer, or is otherwise required by the runtime.
+		 * It is queued, and so enters the TargetStaged search and the referenced set.
+		 */
+		Staged,
+		/**
+		 * The package may need to be cooked, but the report is not evidence that anything references it at runtime:
+		 * a load event, an editor-side list, or a builddependency. ERequiredReachability::TargetPlatform ignore edges
+		 * of this type in both the cooked and staged graph search. It ignores them even in the cooked graph search,
+		 * because it stops executing the cooked graph search after the initial kick-off cluster that gives it a
+		 * big enough batch of work to do. After that seeding cluster it only wants to bother cooking packages that it
+		 * plans to stage.
+		 */
+		Cooked,
+	};
+
 	/** How quickly we should push a PackageData through the cook, compared to other PackageDatas. */
 	enum class EUrgency : uint8
 	{

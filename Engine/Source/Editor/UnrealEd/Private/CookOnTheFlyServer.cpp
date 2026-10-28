@@ -2797,6 +2797,9 @@ bool UCookOnTheFlyServer::TryCreateRequestCluster(UE::Cook::FPackageData& Packag
 {
 	check(PackageData.IsInProgress()); // This should only be called from Pump functions, and only on in-progress Packages
 	using namespace UE::Cook;
+	// Test DesiredReachability=TargetCooked rather than TargetAll; packages can be visited for TargetStaged
+	// even while in another state; we only need to demote and restart if we are missing a visit to TargetCooked
+	// or Build reachability.
 	const EReachability DesiredReachability = GetCookPhase() == ECookPhase::Cook
 		? EReachability::TargetCooked : EReachability::Build;
 	if (!PackageData.AreAllReachablePlatformsVisitedByCluster(DesiredReachability))
@@ -2857,8 +2860,8 @@ void UCookOnTheFlyServer::PumpRequests(UE::Cook::FTickStackData& StackData, int3
 				{
 					DemoteToIdle(*Pair.Key, ESendFlags::QueueAdd, Pair.Value);
 				}
-				RequestClusters.PopFront();
 				OnRequestClusterCompleted(RequestCluster);
+				RequestClusters.PopFront(); // RequestCluster reference is now invalidated
 			}
 		}
 		else if (!RestartedRequests.IsEmpty())
@@ -2873,6 +2876,10 @@ void UCookOnTheFlyServer::PumpRequests(UE::Cook::FTickStackData& StackData, int3
 		{
 			if (GetCookPhase() == ECookPhase::Cook)
 			{
+				// In ERequiredReachability::TargetPlatform we only queue discovered TargetStaged dependencies, to
+				// avoid wasting time cooking TargetCooked dependencies that turn out not to be needed. These
+				// TargetStaged dependencies come from SavePackage and a few other special cases. In other
+				// reachabilities TargetStaged is unused and we queue TargetCooked dependencies.
 				TUniquePtr<FRequestCluster> Cluster =
 					RequiredReachability == ERequiredReachability::TargetPlatform
 					? MakeUnique<FRequestCluster>(*this, FRequestCluster::TargetStagedQueue, DiscoveryQueue)
@@ -3291,9 +3298,12 @@ void UCookOnTheFlyServer::LoadPackageInQueue(UE::Cook::FPackageData& PackageData
 			FPackageData& OtherPackageData = PackageDatas->AddPackageDataByPackageNameChecked(LoadedPackage->GetFName());
 			UE_LOGF(LogCook, Verbose, "Request for %ls received going to save %ls", *PackageFileName.ToString(),
 				*OtherPackageData.GetFileName().ToString());
+			// Queue as a Staged edge: this is the package the original request resolves to, so it inherits the
+			// original's claim on being cooked and staged. It cannot arrive through the initial RequestCluster
+			// because only the pre-redirect name is in the FFilePlatformRequests.
 			QueueDiscoveredPackage(OtherPackageData,
-				FInstigator(EInstigator::ForceExplorableSaveTimeSoftDependency, PackageData.GetPackageName()),
-				EDiscoveredPlatformSet::CopyFromInstigator);
+				FInstigator(EInstigator::CoreRedirect, PackageData.GetPackageName()),
+				EDiscoveredPlatformSet::CopyFromInstigator, EDiscoveredEdgeType::Staged);
 
 			PackageData.SetPlatformsCooked(PlatformManager->GetSessionPlatforms(), ECookResult::Succeeded);
 			RejectPackageToLoad(PackageData, TEXT("is redirected to another filename"), ESuppressCookReason::Redirected);
@@ -3596,21 +3606,26 @@ EDataValidationResult UCookOnTheFlyServer::ValidateSourcePackage(UE::Cook::FPack
 }
 
 void UCookOnTheFlyServer::QueueDiscoveredPackage(UE::Cook::FPackageData& PackageData,
-	UE::Cook::FInstigator&& Instigator, UE::Cook::FDiscoveredPlatformSet&& ReachablePlatforms)
+	UE::Cook::FInstigator&& Instigator, UE::Cook::FDiscoveredPlatformSet&& ReachablePlatforms,
+	UE::Cook::EDiscoveredEdgeType EdgeType)
 {
-	QueueDiscoveredPackage(PackageData, MoveTemp(Instigator), MoveTemp(ReachablePlatforms),
+	QueueDiscoveredPackage(PackageData, MoveTemp(Instigator), MoveTemp(ReachablePlatforms), EdgeType,
 		UE::Cook::EUrgency::Normal, nullptr /* ParentGenerationHelper */);
 }
 
 void UCookOnTheFlyServer::QueueDiscoveredPackage(UE::Cook::FPackageData& PackageData,
 	UE::Cook::FInstigator&& Instigator, UE::Cook::FDiscoveredPlatformSet&& ReachablePlatforms,
-	UE::Cook::EUrgency Urgency, UE::Cook::FGenerationHelper* ParentGenerationHelper)
+	UE::Cook::EDiscoveredEdgeType EdgeType, UE::Cook::EUrgency Urgency,
+	UE::Cook::FGenerationHelper* ParentGenerationHelper)
 {
 	using namespace UE::Cook;
 
 	TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>> BufferPlatforms;
+	// In ERequiredReachability::TargetPlatform we only QueueForDiscovery on discovered TargetStaged
+	// dependencies, from SavePackage and a few other special cases. In other reachabilities TargetStaged
+	// is unused and we queue and search TargetCooked. TargetAll handles both of those cases.
 	EReachability DiscoveredReachability =
-		Instigator.Category == EInstigator::BuildDependency ? EReachability::Build : EReachability::TargetCooked;
+		Instigator.Category == EInstigator::BuildDependency ? EReachability::Build : EReachability::TargetAll;
 	TConstArrayView<const ITargetPlatform*> DiscoveredPlatforms = ReachablePlatforms.GetPlatformsAny(*this,
 		&Instigator, TConstArrayView<const ITargetPlatform*>(), DiscoveredReachability, BufferPlatforms);
 	if (Instigator.Category != EInstigator::ForceExplorableSaveTimeSoftDependency &&
@@ -3637,6 +3652,18 @@ void UCookOnTheFlyServer::QueueDiscoveredPackage(UE::Cook::FPackageData& Package
 	{
 		OnDiscoveredPackageDebug(PackageData.GetPackageName(), Instigator);
 	}
+
+	if (RequiredReachability == ERequiredReachability::TargetPlatform
+		&& EdgeType == EDiscoveredEdgeType::Cooked
+		// BuildDependency discoveries drive the Build search, which this reachability does not change.
+		&& EnumHasAnyFlags(DiscoveredReachability, EReachability::TargetAll))
+	{
+		// In TargetPlatform reachability, we only queue for discovery TargetStaged references - references that are
+		// made from the output of SavePackage and so should be staged - but the caller has specified this is merely
+		// a TargetCooked reference, from e.g. AssetRegistry dependencies. Ignore the reference.
+		return;
+	}
+
 	WorkerRequests->QueueDiscoveredPackage(*this, PackageData, MoveTemp(Instigator), MoveTemp(ReachablePlatforms),
 		Urgency, ParentGenerationHelper);
 }
@@ -3659,11 +3686,19 @@ void UCookOnTheFlyServer::QueueDiscoveredPackageOnDirector(UE::Cook::FPackageDat
 		}
 	}
 
-	if (!CookByTheBookOptions->bSkipHardReferences ||
-		(Instigator.Category == EInstigator::GeneratedPackage))
+	if (CookByTheBookOptions->bSkipHardReferences &&
+		(Instigator.Category != EInstigator::GeneratedPackage))
 	{
-		PackageData.QueueAsDiscovered(MoveTemp(Instigator), MoveTemp(ReachablePlatforms), Urgency);
+		// -cooksinglepackage: the cook is deliberately not allowed to grow, with the exception of generated
+		// packages, they are effectively part of the requested package.
+		return;
 	}
+
+	// Whether a discovery belongs in the TargetStaged search is decided by the EDiscoveredEdgeType its caller
+	// passed to QueueDiscoveredPackage, which drops it there if it does not. Anything that reaches this point has
+	// already passed that test, including reports relayed from a CookWorker, which the worker filtered before
+	// sending.
+	PackageData.QueueAsDiscovered(MoveTemp(Instigator), MoveTemp(ReachablePlatforms), Urgency);
 }
 
 void UCookOnTheFlyServer::OnRemoveSessionPlatform(const ITargetPlatform* TargetPlatform, int32 RemovedIndex)
@@ -3762,9 +3797,13 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::QueueGeneratedPackages(UE::Cook::FGen
 			// quickly, so that we release the memory used by their generator for them.
 			EUrgency Urgency = PackageData.GetUrgency() > EUrgency::High ? PackageData.GetUrgency() : EUrgency::High;
 
-			// Queue the package for cooking
-			QueueDiscoveredPackage(*ChildPackageData, FInstigator(ChildPackageData->GetInstigatorAny(GeneratorTargetReachability)),
-				EDiscoveredPlatformSet::CopyFromInstigator, Urgency, &GenerationHelper);
+			// Queue the package for cooking. Use a Staged edge because a generated package is not a reference the
+			// generator happens to make, it is part of the generator's own cook output, and the generator's cook
+			// is incomplete without it.
+			QueueDiscoveredPackage(*ChildPackageData,
+				FInstigator(ChildPackageData->GetInstigatorAny(GeneratorTargetReachability)),
+				EDiscoveredPlatformSet::CopyFromInstigator, EDiscoveredEdgeType::Staged, Urgency,
+				&GenerationHelper);
 		}
 		GenerationHelper.EndQueueGeneratedPackages(*this);
 	}
@@ -4942,7 +4981,9 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 			// skipped during CookRequestCluster traversal.
 			if (RequiredReachability == ERequiredReachability::Editor)
 			{
-				QueueDiscoveredPackage(*PackageData, FInstigator(Instigator), EDiscoveredPlatformSet::CopyFromInstigator);
+				// Queue as a Cooked edge, because an editor-only load is not referenced by the cooked output.
+				QueueDiscoveredPackage(*PackageData, FInstigator(Instigator),
+					EDiscoveredPlatformSet::CopyFromInstigator, EDiscoveredEdgeType::Cooked);
 				AddToOutDiscovered(PackageData, Instigator);
 			}
 			continue;
@@ -4962,7 +5003,7 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 				Instigator.Category != EInstigator::StartupSoftObjectPath)
 			{
 #if !NO_LOGGING
-				if (!LogCook.IsSuppressed(UnexpectedLoadWarningSeverity))
+				if (!LogCook.IsSuppressed(UnexpectedLoadWarningSeverity) && RequiredReachability != ERequiredReachability::TargetPlatform)
 				{
 					UE::Logging::DynamicLog(__FILE__, __LINE__, LogCook, UnexpectedLoadWarningSeverity, /*ProgramCounter*/ nullptr,
 						"UnexpectedLoad: Package %ls was loaded outside of any cook operation on a referencer package; we don't know why it was loaded. "
@@ -4971,7 +5012,29 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 				}
 #endif
 			}
-			QueueDiscoveredPackage(*PackageData, FInstigator(Instigator), EDiscoveredPlatformSet::CopyFromInstigator);
+
+			if (Instigator.Category == EInstigator::StartupPackage ||
+				Instigator.Category == EInstigator::StartupPackageCookLoadScope)
+			{
+				// Queue as a Staged edge because Startup packages count as one of the inputs of the staged graph search.
+				QueueDiscoveredPackage(*PackageData, FInstigator(Instigator),
+					EDiscoveredPlatformSet::CopyFromInstigator, EDiscoveredEdgeType::Staged);
+			}
+			else
+			{
+				// Queue as a Cooked edge because a StartupSoftObjectPath, or a load with no referencer, is a load event,
+				// not a reference from any cooked package.
+				QueueDiscoveredPackage(*PackageData, FInstigator(Instigator),
+					EDiscoveredPlatformSet::CopyFromInstigator, EDiscoveredEdgeType::Cooked);
+			}
+
+			continue;
+		}
+
+		if (RequiredReachability == ERequiredReachability::TargetPlatform)
+		{
+			// Packages loaded from another package are ignored in TargetPlatform reachability. We only report
+			// packages for cooking and staging that are reported by SavePackage.
 			continue;
 		}
 
@@ -5039,8 +5102,12 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 #endif
 		}
 
+		// Queue as a Cooked edge, because a package loaded during another package's cook is a load event, not
+		// evidence that the cooked bytes reference it. If it really is referenced, SavePackage reports it and it
+		// arrives as a Staged edge through ReportCookedRuntimeReferencesOnDirector instead.
 		Referencer->AddDiscoveredDependency(EDiscoveredPlatformSet::CopyFromInstigator, PackageData, Instigator.Category);
-		QueueDiscoveredPackage(*PackageData, MoveTemp(Instigator), EDiscoveredPlatformSet::CopyFromInstigator);
+		QueueDiscoveredPackage(*PackageData, MoveTemp(Instigator), EDiscoveredPlatformSet::CopyFromInstigator,
+			EDiscoveredEdgeType::Cooked);
 	}
 }
 
@@ -5631,22 +5698,28 @@ void UCookOnTheFlyServer::PostLoadPackageFixup(UE::Cook::FPackageData& PackageDa
 		}
 	}
 
+	// Collect world composition tile packages to cook. Called even in RequiredReachability::TargetPlatform in
+	// case some map needs this function called to cook correctly.
 	TArray<FString> NewPackagesToCook;
-
-	// Collect world composition tile packages to cook
 	if (World->WorldComposition)
 	{
 		World->WorldComposition->CollectTilesToCook(NewPackagesToCook);
 	}
 
-	FName OwnerName = Package->GetFName();
-	for (const FString& PackageName : NewPackagesToCook)
+	if (RequiredReachability != UE::Cook::ERequiredReachability::TargetPlatform)
 	{
-		UE::Cook::FPackageData* NewPackageData = PackageDatas->TryAddPackageDataByPackageName(FName(*PackageName));
-		if (NewPackageData)
+		FName OwnerName = Package->GetFName();
+		for (const FString& PackageName : NewPackagesToCook)
 		{
-			QueueDiscoveredPackage(*NewPackageData, UE::Cook::FInstigator(UE::Cook::EInstigator::Dependency, OwnerName),
-				UE::Cook::EDiscoveredPlatformSet::CopyFromInstigator);
+			UE::Cook::FPackageData* NewPackageData = PackageDatas->TryAddPackageDataByPackageName(FName(*PackageName));
+			if (NewPackageData)
+			{
+				// Queue as a Cooked reference because an editor-side tile list is not a reference reported from the
+				// world's cooked output.
+				QueueDiscoveredPackage(*NewPackageData, UE::Cook::FInstigator(UE::Cook::EInstigator::Dependency, OwnerName),
+					UE::Cook::EDiscoveredPlatformSet::CopyFromInstigator,
+					UE::Cook::EDiscoveredEdgeType::Cooked);
+			}
 		}
 	}
 }
@@ -5886,9 +5959,13 @@ void UCookOnTheFlyServer::MarkPackageDirtyForCookerFromSchedulerThread(const FNa
 		}
 		else if (IsCookByTheBookMode() && IsInSession() && bHadCookedPlatforms)
 		{
+			// Queue as a Staged reference: the package was already cooked for this session and has now been edited.
+			// Reporting it as merely a Cooked reference would recook it but silently drop it from the referenced set.
+			// This promotes to Staged even if previously cooked-only; that is acceptable for this rare workflow.
 			QueueDiscoveredPackage(*PackageData,
 				UE::Cook::FInstigator(UE::Cook::EInstigator::Unspecified, GInstigatorMarkPackageDirty),
-				UE::Cook::EDiscoveredPlatformSet::CopyFromInstigator);
+				UE::Cook::EDiscoveredPlatformSet::CopyFromInstigator,
+				UE::Cook::EDiscoveredEdgeType::Staged);
 		}
 
 		if ( IsCookOnTheFlyMode() && FileModifiedDelegate.IsBound())
@@ -7008,6 +7085,7 @@ TArray<UE::Cook::FInstigator> UCookOnTheFlyServer::GetInstigatorChain(FName Pack
 			case EInstigator::ForceExplorableSaveTimeSoftDependency: bGetNext = true; break;
 			case EInstigator::GeneratedPackage: bGetNext = true; break;
 			case EInstigator::BuildDependency: bGetNext = true; break;
+			case EInstigator::CoreRedirect: bGetNext = true; break;
 			default: break;
 		}
 		if (!bGetNext)
@@ -8120,8 +8198,10 @@ void UCookOnTheFlyServer::ReportCookedRuntimeReferencesOnDirector(UE::Cook::FPac
 		TConstArrayView<const ITargetPlatform*> ReachablePlatforms(&TargetPlatform, 1);
 		for (const TPair<FPackageData*, EInstigator>& Reference : RuntimeReferences)
 		{
+			// Queue as a Staged reference, because these are the runtime references SavePackage reported for the
+			// referencer, which are the defining edges of the TargetStaged search.
 			QueueDiscoveredPackage(*Reference.Key, FInstigator(Reference.Value, Referencer.GetPackageName()),
-				FDiscoveredPlatformSet(ReachablePlatforms));
+				FDiscoveredPlatformSet(ReachablePlatforms), EDiscoveredEdgeType::Staged);
 		}
 	}
 }
@@ -9965,6 +10045,36 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 
 			PackageDatas->GetCommittedPackagesForPlatform(TargetPlatform, CookedPackageDatas, IgnorePackageDatas);
 
+			const int32 NumCookSucceeded = CookedPackageDatas.Num();
+			if (RequiredReachability == ERequiredReachability::TargetPlatform)
+			{
+				// The TargetCooked search decided what to cook; only the TargetStaged search decides what is
+				// referenced. Move everything the target search never reached over to IgnorePackageDatas, which is
+				// reported below as EPackageReferenceType::Cook: the package keeps its oplog entry and a refreshed
+				// last-reference date, so the next cook can still reuse its incremental results and its
+				// DiscoveredDependencies, but it is left out of staging, the AssetRegistry and the manifests.
+				for (TArray<FPackageData*>::TIterator Iter(CookedPackageDatas); Iter; ++Iter)
+				{
+					FPackageData* PackageData = *Iter;
+					const FPackagePlatformData* PackagePlatformData = PackageData->FindPlatformData(TargetPlatform);
+					if (!PackagePlatformData || !PackagePlatformData->IsReachable(EReachability::TargetStaged))
+					{
+						Iter.RemoveCurrentSwap();
+						IgnorePackageDatas.Add(PackageData);
+					}
+				}
+			}
+			if (RequiredReachability == ERequiredReachability::UsedInGame ||
+				RequiredReachability == ERequiredReachability::TargetPlatform)
+			{
+				// Logged in RequiredReachability UsedInGame+ modes so that we can easily compare what gets staged
+				// between the modes.
+				UE_LOGF(LogCook, Display,
+					"TargetPlatformReachability: %ls: %d cook-succeeded, %d in the referenced set, %d demoted to cook-only.",
+					*TargetPlatform->PlatformName(), NumCookSucceeded, CookedPackageDatas.Num(),
+					NumCookSucceeded - CookedPackageDatas.Num());
+			}
+
 			if (IsCookingDLC())
 			{
 				// We need to add the packages cooked (or incrementally skipped) in this session into the new
@@ -10038,6 +10148,17 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 			RuntimeDependencyCache->GetPeakNum(), RuntimeDependencyCache->Num(),
 			RuntimeDependencyCache->IsKeepingEntries()
 				? " (-Cook.KeepRuntimeDependencyCache: eviction disabled)" : "");
+		// Report diagnostics about staged edges that were encountered (or failed to correctly be encountered) only
+		// after the package was originally saved. Resolved must equal cache + oplog + missing, and missing must be
+		// zero - any missing is an invariant violation that silently drops part of the referenced set.
+		UE_CLOGF(RuntimeDependencyCacheUsedMissingNum > 0, LogCook, Error,
+			"TargetPlatformReachability: %d committed packages could not supply their runtime dependencies to the "
+			"TargetStaged search. The referenced set is incomplete.", RuntimeDependencyCacheUsedMissingNum);
+		UE_LOGF(LogCook, Display,
+			"TargetPlatformReachability: retroactive target edges: %d resolved (%d from the cache, %d from the oplog, "
+			"%d missing).",
+			RuntimeDependencyCacheUsedNum, RuntimeDependencyCacheUsedFromCacheNum,
+			RuntimeDependencyCacheUsedFromOplogNum, RuntimeDependencyCacheUsedMissingNum);
 	}
 
 	// Trigger the ShaderLibrary to prune the ShaderFormats used by each platform, now that we have reported
@@ -13850,6 +13971,7 @@ void UCookOnTheFlyServer::OnDiscoveredPackageDebug(FName PackageName, const UE::
 	case EInstigator::GeneratedPackage: [[fallthrough]];
 	case EInstigator::ForceExplorableSaveTimeSoftDependency:
 	case EInstigator::BuildDependency:
+	case EInstigator::CoreRedirect:
 		// Not a Hidden dependency
 		return;
 	default:
