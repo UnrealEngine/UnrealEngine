@@ -7,7 +7,7 @@
 #include "NessInternalFormat.h"
 #include <type_traits>
 
-namespace UE::Ness
+namespace Ness
 {
 	
 inline FUnpackedLeafType	GetType(FLeafRangeView Range)		{ return { Range.Type, Range.Width }; }
@@ -147,4 +147,4 @@ auto GetEnd(T&& Container)
 }
 
 
-} // namespace UE::Ness
+} // namespace Ness

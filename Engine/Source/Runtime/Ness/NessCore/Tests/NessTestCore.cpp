@@ -28,7 +28,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogNessTests, Log, All);
 
-namespace UE::Ness
+namespace Ness
 {
 	
 static bool operator==(FScopeId A, FNestedScopeId B) { return A == FScopeId(B); }
@@ -186,7 +186,7 @@ private:
 FDeclId FTestBatchBuilder::DeclareStruct(FType Type, std::initializer_list<const char*> MemberNames, TConstArrayView<FMemberSpec> MemberTypes,  EMemberPresence Occupancy, FOptionalDeclId Super)
 {
 	FDeclId Id = IndexDeclId(Type);
-	StructDeclarations.Emplace(Id, UE::Ness::Declare({Id, Super, /* v */ 0, Occupancy, NameMembers(MemberNames), MemberTypes}));
+	StructDeclarations.Emplace(Id, Ness::Declare({Id, Super, /* v */ 0, Occupancy, NameMembers(MemberNames), MemberTypes}));
 	return Id;
 }
 
@@ -431,7 +431,7 @@ public:
 
 	void RoundtripText(ERoundtripFormat Format)
 	{
-		UE::Ness::RoundtripText(BatchIds.GetValue(), Objects, Format);
+		Ness::RoundtripText(BatchIds.GetValue(), Objects, Format);
 	}
 
 	~FTestBatchReader()
@@ -1865,5 +1865,5 @@ TEST_CASE_NAMED(FNessLoadSaveTest, "System::Core::Serialization::Ness::LoadSave"
 	{}
 }
 
-} // namespace UE::Ness
+} // namespace Ness
 #endif // WITH_TESTS

@@ -14,7 +14,7 @@
 #include "Templates/UniquePtr.h"
 #include "Hash/xxhash.h"
 
-namespace UE::Ness
+namespace Ness
 {
 
 class FScratchAllocator;
@@ -214,4 +214,4 @@ private:
 	int64											ObjectsIdx = -1;
 };
 
-} // namespace UE::Ness
+} // namespace Ness

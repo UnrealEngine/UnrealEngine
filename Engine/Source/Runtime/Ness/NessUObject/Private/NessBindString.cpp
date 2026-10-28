@@ -6,7 +6,7 @@
 #include "UObject/UnrealType.h"
 #include "VerseVM/VVMNativeString.h"
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 void FVerseStringBinding::SaveLeaves(const void* Range, FLeafRangeAllocator& Out) const
@@ -90,4 +90,4 @@ const ILeafRangeBinding& GetVerseStringLeafBinding()
 	return GUE.Factories->Strings.VerseInstance;
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE

@@ -11,7 +11,7 @@
 
 #define UE_API NESSCORE_API
 
-namespace UE::Ness
+namespace Ness
 {
 
 enum class EMemberKind : uint8 { Leaf, Struct, Range };
@@ -544,6 +544,6 @@ private:
 	const FIds& Ids;
 };
 
-} // namespace UE::Ness
+} // namespace Ness
 
 #undef UE_API

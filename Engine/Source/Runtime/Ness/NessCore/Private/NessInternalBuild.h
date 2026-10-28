@@ -6,7 +6,7 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 
-namespace UE::Ness
+namespace Ness
 {
 
 struct FBuiltStruct
@@ -33,4 +33,4 @@ struct FBuiltRange
 };
 
 
-} // namespace UE::Ness
+} // namespace Ness

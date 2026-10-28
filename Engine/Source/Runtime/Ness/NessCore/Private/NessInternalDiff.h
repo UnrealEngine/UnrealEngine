@@ -8,7 +8,7 @@
 #include "Math/PreciseFP.h"
 #include "Misc/StdBeginEnd.h"
 
-namespace UE::Ness 
+namespace Ness 
 {
 
 inline const uint8* At(const void* Ptr, SIZE_T Offset)
@@ -17,13 +17,13 @@ inline const uint8* At(const void* Ptr, SIZE_T Offset)
 }
 
 //  Works with FBoolRangeView, which lack GetData(), TRangeView, TArrayView, std::initializer_list and T[]
-template<UE::CIterable RangeTypeA, UE::CIterable RangeTypeB>
+template<::UE::CIterable RangeTypeA, ::UE::CIterable RangeTypeB>
 bool DiffItems(RangeTypeA&& A, RangeTypeB&& B, uint64& OutIdx)
 {
 	uint64 NumA = IntCastChecked<uint64>(GetNum(A));
 	uint64 NumB = IntCastChecked<uint64>(GetNum(B));
 	OutIdx = 0;
-	auto BIt = UE::Begin(B);
+	auto BIt = ::UE::Begin(B);
 	for (auto bA : A)
 	{
 		if (OutIdx >= NumB)
@@ -178,4 +178,4 @@ bool DiffItemRange(const void* RangeA, const void* RangeB, const IItemRangeBindi
 	return false;
 }
 
-} // namespace UE::Ness
+} // namespace Ness

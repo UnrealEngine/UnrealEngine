@@ -8,7 +8,7 @@
 
 #define UE_API NESSCORE_API
 
-namespace UE::Ness 
+namespace Ness 
 {
 
 enum ESpecBool { SpecBool };
@@ -124,6 +124,6 @@ struct FSoleMemberSpec
 };
 
 
-} // namespace UE::Ness
+} // namespace Ness
 
 #undef UE_API

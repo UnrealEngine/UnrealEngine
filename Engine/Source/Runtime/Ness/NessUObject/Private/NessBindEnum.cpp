@@ -5,7 +5,7 @@
 #include "NessUObjectRuntime.h"
 #include "Algo/Find.h"
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -106,4 +106,4 @@ bool DeclareEnum(FEnumId Id, const UEnum* Enum)
 	return true;
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE

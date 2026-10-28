@@ -22,18 +22,18 @@ NESS_REFLECT_ENUM(FNiagaraTypeDefinition, FUnderlyingType, UT_None, UT_Class, UT
 // leaving them out will cause a runtime assert if this is not the case.
 NESS_REFLECT_ENUM(FNiagaraTypeDefinition, FTypeFlags, TF_None, TF_Static);
 
-namespace UE::Ness
+namespace Ness
 {
-inline FScopeId GetUEModule(TTypename<FNiagaraTypeDefinition::FUnderlyingType>)		{ return FUEIds::IndexNested(FNiagaraTypeDefinition::StaticStruct()); }
-inline FScopeId GetUEModule(TTypename<FNiagaraTypeDefinition::FTypeFlags>)			{ return FUEIds::IndexNested(FNiagaraTypeDefinition::StaticStruct()); }
+inline FScopeId GetUEModule(TTypename<FNiagaraTypeDefinition::FUnderlyingType>)		{ return Ness::UE::FUEIds::IndexNested(FNiagaraTypeDefinition::StaticStruct()); }
+inline FScopeId GetUEModule(TTypename<FNiagaraTypeDefinition::FTypeFlags>)			{ return Ness::UE::FUEIds::IndexNested(FNiagaraTypeDefinition::StaticStruct()); }
 
 template<> struct TOccupancyOf<FNiagaraTypeDefinition> : FRequireAll {};
 template<> struct TOccupancyOf<FNiagaraTypeDefinitionHandle> : FRequireAll {};
-} // namespace UE::Ness
+} // namespace Ness
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-namespace UE::Ness::Niagara
+namespace Ness::UE::Niagara
 {
 
 // Custom bind FNiagaraTypeDefinition to modify the property values on Save and Load,
@@ -119,11 +119,11 @@ struct FNiagaraTypeDefinitionHandleBinding : ICustomBinding
 	inline static bool Diff(FNiagaraTypeDefinitionHandle A, FNiagaraTypeDefinitionHandle B, const FBindContext&) { return A != B; }
 };
 
-} // namespace UE::Ness::Niagara
+} // namespace Ness::UE::Niagara
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-namespace UE::Ness
+namespace Ness::UE
 {
 void PreCustomBindNiagaraTypes()
 {
@@ -138,4 +138,4 @@ void CustomBindNiagaraTypes(EBindMode Mode)
 	new TScopedDefaultUStructBinding<FNiagaraTypeDefinition, Niagara::FNiagaraTypeDefinitionBinding>();
 	new TScopedDefaultUStructBinding<FNiagaraTypeDefinitionHandle, Niagara::FNiagaraTypeDefinitionHandleBinding>();
 }
-} // namespace UE::Ness
+} // namespace Ness::UE

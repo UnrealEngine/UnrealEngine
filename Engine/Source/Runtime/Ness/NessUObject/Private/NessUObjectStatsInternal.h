@@ -12,7 +12,7 @@
 
 class UObject;
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 // Load diagnostics for the on-screen message and the roundtrip report. Packages load async, hence the atomics.
@@ -64,4 +64,4 @@ struct FUObjectPacketReport
 	int32								NumPropertyLessObjects = 0;
 };
 
-} // namespace UE::Ness
+} // namespace Ness::UE

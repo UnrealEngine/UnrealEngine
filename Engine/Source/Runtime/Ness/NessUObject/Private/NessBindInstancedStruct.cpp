@@ -5,7 +5,7 @@
 #include "StructUtils/InstancedStructContainer.h"
 #include "Templates/Casts.h"
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -237,4 +237,4 @@ void FInstancedStructContainerBinding::MakeItems(FLoadRangeContext& Ctx) const
 	}
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE

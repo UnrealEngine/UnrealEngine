@@ -10,7 +10,7 @@
 #include "UObject/OverriddenPropertySet.h"
 #include "UObject/UnrealType.h"
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 // Todo: This should be moved to an appropriate context that we can pass around.
@@ -255,4 +255,4 @@ FOverriddenPropertySet* GetRestoreOverrides()
 	return TlsRestoreOverrides;
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE

@@ -7,7 +7,7 @@
 
 #define UE_API NESSCORE_API
 
-namespace UE::Ness 
+namespace Ness 
 {
 
 class FNestedRangeLoadIterator;
@@ -251,6 +251,6 @@ void LoadSole<bool>(void* Dst, FStructLoadView Src)
 	*static_cast<bool*>(Dst) = Bits.GrabNext(Src.Values);
 }
 
-} // namespace UE::Ness
+} // namespace Ness
 
 #undef UE_API

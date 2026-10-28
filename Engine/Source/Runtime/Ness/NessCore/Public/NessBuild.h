@@ -12,7 +12,7 @@
 
 #define UE_API NESSCORE_API
 
-namespace UE::Ness
+namespace Ness
 {
 
 struct FBuiltMember;
@@ -342,15 +342,15 @@ private:
 	FMemberDeclaration Member;
 };
 
-} // namespace UE::Ness
+} // namespace Ness
 
 
-inline void* operator new(std::size_t Size, UE::Ness::FScratchAllocator& Scratch)
+inline void* operator new(std::size_t Size, Ness::FScratchAllocator& Scratch)
 {
 	return Scratch.Allocate(Size, MIN_ALIGNMENT);
 }
 
-inline void* operator new(std::size_t Size, std::align_val_t Align, UE::Ness::FScratchAllocator& Scratch)
+inline void* operator new(std::size_t Size, std::align_val_t Align, Ness::FScratchAllocator& Scratch)
 {
 	return Scratch.Allocate(Size, static_cast<uint32>(Align));
 }

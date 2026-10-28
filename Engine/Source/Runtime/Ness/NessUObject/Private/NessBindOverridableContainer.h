@@ -10,7 +10,7 @@
 
 class FArrayProperty;
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 class FOverridableArrayBindings
@@ -241,7 +241,7 @@ struct TOverridableMapBinding : TMapPropertyCustomBinding<KeyKind, ValueKind>
 		FMemberId Members[] = { GUEIds.Members.Assign, GUEIds.Members.Remove, GUEIds.Members.Insert, GUEIds.Members.Modify };
 		FMemberSpec KeysSpec = KeyRange.SpecMember();
 		FMemberSpec PairsSpec = PairRange.SpecMember();
-		return UE::Ness::Declare({ Id, NoId, 0, EMemberPresence::AllowSparse, Members, {PairsSpec, KeysSpec, PairsSpec, PairsSpec} });
+		return Ness::Declare({ Id, NoId, 0, EMemberPresence::AllowSparse, Members, {PairsSpec, KeysSpec, PairsSpec, PairsSpec} });
 	}
 
 	inline void SaveOverrides(FMemberBuilder& Dst, const FScriptMap& Map, const FScriptMap& Default,
@@ -419,4 +419,4 @@ struct TOverridableMapBinding : TMapPropertyCustomBinding<KeyKind, ValueKind>
 	}
 };
 
-} // namespace UE::Ness
+} // namespace Ness::UE

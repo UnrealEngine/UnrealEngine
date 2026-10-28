@@ -12,7 +12,7 @@
 #include "Containers/StringView.h"
 #include <tuple>
 
-namespace UE::Ness
+namespace Ness
 {
 
 // Works around C++'s lack of templated nullary constructors
@@ -512,4 +512,4 @@ TStaticArray<FAuxMember, Ctti::NumVars> BindAuxMembers()
 	return Out;
 }
 
-} // namespace UE::Ness
+} // namespace Ness

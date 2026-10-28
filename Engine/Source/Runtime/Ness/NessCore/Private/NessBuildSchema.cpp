@@ -11,7 +11,7 @@
 #include "Misc/Optional.h"
 #include "Misc/StringBuilder.h"
 
-namespace UE::Ness
+namespace Ness
 {
 
 static FString PrintMemberDeclaration(const FIds& Ids, FMemberDeclaration Member)
@@ -502,4 +502,4 @@ TArray<FStructId>	ExtractRuntimeIds(const FBuiltSchemas& In)
 	return Out;
 }
 
-} // namespace UE::Ness
+} // namespace Ness

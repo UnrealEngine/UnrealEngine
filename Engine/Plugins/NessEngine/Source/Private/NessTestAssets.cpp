@@ -31,7 +31,7 @@
 #include "UserDefinedStructure/UserDefinedStructEditorData.h"
 #endif
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 static FString GetTestMountpoint()
@@ -416,7 +416,7 @@ TArray<UObject*> CreateTestAssets()
 			return Instance;
 		};
 
-		// Not-modified: default UDS values — exercises the UE::Ness UDS binding path with no overrides.
+		// Not-modified: default UDS values — exercises the Ness::UE UDS binding path with no overrides.
 		Assets.Add(CreateBPGCInstance(TEXT("NessUDSTestNotModified")));
 
 		// Modified: non-default field values and one array entry with bool set.
@@ -478,11 +478,11 @@ TArray<UObject*> CreateTestAssets()
 	return Assets;
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE
 
 #else
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 TArray<UObject*> CreateTestAssets()

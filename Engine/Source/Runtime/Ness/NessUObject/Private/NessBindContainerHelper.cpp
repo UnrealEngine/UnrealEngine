@@ -12,7 +12,7 @@ UE_DEFINE_PRIVATE_MEMBER_PTR(void(void*) const, GInitPropertyValue, FProperty, I
 UE_DEFINE_PRIVATE_MEMBER_PTR(void(void*) const, GDestroyPropertyValue, FProperty, DestroyValueInternal);
 UE_DEFINE_PRIVATE_MEMBER_PTR(uint32(const void*) const, GHashPropertyValue, FProperty, GetValueTypeHashInternal);
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 TUniquePtr<FProperty> DuplicateProperty(const FProperty* In)
@@ -36,4 +36,4 @@ FMemberSpec ToSpec(FMemberBinding Binding)
 	return Out;
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE

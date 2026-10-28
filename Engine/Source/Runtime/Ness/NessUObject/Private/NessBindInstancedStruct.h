@@ -8,7 +8,7 @@ class UScriptStruct;
 struct FInstancedStruct;
 struct FInstancedStructContainer;
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 struct FInstancedStructBinding : ICustomBinding
@@ -63,8 +63,10 @@ struct FInstancedStructContainerItemBinding : ICustomBinding
 	static bool		Diff(const Type& A, const Type& B, const FBindContext& Ctx);
 };
 
-template<> struct TCustomBind<FInstancedStruct> { using Type = FInstancedStructBinding; };
-template<> struct TCustomBind<FInstancedStructContainer> { using Type = FInstancedStructContainerBinding; };
-template<> struct TTypename<FInstancedStructContainerItem> { inline static constexpr std::string_view DeclName = "InstancedStructContainerItem"; };
-
-} // namespace UE::Ness
+} // namespace Ness::UE
+namespace Ness
+{
+template<> struct TCustomBind<FInstancedStruct> { using Type = Ness::UE::FInstancedStructBinding; };
+template<> struct TCustomBind<FInstancedStructContainer> { using Type = Ness::UE::FInstancedStructContainerBinding; };
+template<> struct TTypename<Ness::UE::FInstancedStructContainerItem> { inline static constexpr std::string_view DeclName = "InstancedStructContainerItem"; };
+} // namespace Ness

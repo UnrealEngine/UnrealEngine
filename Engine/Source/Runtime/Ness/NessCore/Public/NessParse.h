@@ -7,7 +7,7 @@
 
 #define UE_API NESSCORE_API
 
-namespace UE::Ness
+namespace Ness
 {
 
 template<typename T> TOptional<T> Parse(FUtf8StringView String)
@@ -50,6 +50,6 @@ template<> UE_API TOptional<uint64>				ParseHex(FUtf8StringView String);
 void UE_API ParseYamlBatch(TArray64<uint8>& OutBinary, FUtf8StringView Yaml);
 void UE_API ParseJsonBatch(TArray64<uint8>& OutBinary, FUtf8StringView Json);
 
-} // namespace UE::Ness
+} // namespace Ness
 
 #undef UE_API

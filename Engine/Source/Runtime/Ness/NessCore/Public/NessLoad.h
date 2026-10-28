@@ -9,7 +9,7 @@
 
 #define UE_API NESSCORE_API
 
-namespace UE::Ness 
+namespace Ness 
 {
 	
 struct FBindings;
@@ -28,6 +28,6 @@ UE_API bool							HasLoadPlan(FStructSchemaId LoadId, const FLoadBatch& Batch);
 UE_API void							LoadStruct(void* Dst, FByteReader Src, FStructSchemaId LoadId, const FLoadBatch& Batch);
 UE_API void							ConstructAndLoadStruct(void* Dst, FByteReader Src, FStructSchemaId LoadId, const FLoadBatch& Batch);
 
-} // namespace UE::Ness
+} // namespace Ness
 
 #undef UE_API

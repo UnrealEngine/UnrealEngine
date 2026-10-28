@@ -12,7 +12,7 @@
 #include "UObject/ObjectVersion.h"
 #include "UObject/PackageOffsetTable.h"
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -484,4 +484,4 @@ FMemoryView FUObjectPacketToc::Find(FMagic Magic, FMemoryView Data) const
 	return Data.Mid(Location.Offset, Location.Size);
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE

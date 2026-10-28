@@ -30,10 +30,10 @@ NESS_DEFINE_PRIVATE_MEMBER_PTR(FAttributeCurve,			Keys,						TArray<FAttributeKe
 NESS_DEFINE_PRIVATE_MEMBER_PTR(FAttributeCurve,			ScriptStructPath,			FSoftObjectPath);
 NESS_DEFINE_PRIVATE_MEMBER_PTR(FAttributeCurve,			ScriptStruct,				TObjectPtr<UScriptStruct>);
 NESS_DEFINE_PRIVATE_MEMBER_PTR(FAttributeCurve,			bShouldInterpolate,			bool);
-NESS_DEFINE_PRIVATE_MEMBER_PTR(FAttributeCurve,			Operator,					const UE::Anim::IAttributeBlendOperator*);
+NESS_DEFINE_PRIVATE_MEMBER_PTR(FAttributeCurve,			Operator,					const ::UE::Anim::IAttributeBlendOperator*);
 NESS_DEFINE_PRIVATE_MEMBER_NAMESPACE_END()
 
-namespace UE::Ness::Animation
+namespace Ness::UE::Animation
 {
 
 static FScopeId GetAnimationScope()
@@ -218,11 +218,11 @@ struct FAttributeCurveBinding : ICustomBinding
 	}
 };
 
-} // namespace UE::Ness::Animation
+} // namespace Ness::UE::Animation
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-namespace UE::Ness
+namespace Ness::UE
 {
 void CustomBindAnimationTypes(EBindMode Mode)
 {
@@ -231,13 +231,13 @@ void CustomBindAnimationTypes(EBindMode Mode)
 	new TScopedDefaultUStructBinding<FAnimationAttributeIdentifier, FAnimationAttributeIdentifierBinding>();
 	new TScopedDefaultUStructBinding<FAttributeCurve, FAttributeCurveBinding>();
 }
-} // namespace UE::Ness
+} // namespace Ness::UE
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-namespace UE::Ness
+namespace Ness
 {
 template<> struct TOccupancyOf<FAnimationAttributeIdentifier> : FRequireAll {};
 template<> struct TOccupancyOf<FAttributeKey> : FRequireAll {};
 template<> struct TOccupancyOf<FAttributeCurve> : FRequireAll {};
-}  // namespace UE::Ness
+}  // namespace Ness

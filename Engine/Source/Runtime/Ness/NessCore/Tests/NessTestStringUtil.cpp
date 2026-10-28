@@ -2,7 +2,7 @@
 
 #include "NessStringUtil.h"
 
-namespace UE::Ness::Private
+namespace Ness::Private
 {
 	using namespace std::literals;
 

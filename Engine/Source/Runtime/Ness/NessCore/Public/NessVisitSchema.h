@@ -6,7 +6,7 @@
 
 #define UE_API NESSCORE_API
 
-namespace UE::Ness
+namespace Ness
 {
 
 struct FMemberSchema
@@ -86,6 +86,6 @@ private:
 	const FMemberId*		GetMemberNames() const;
 };
 
-} // namespace UE::Ness
+} // namespace Ness
 
 #undef UE_API

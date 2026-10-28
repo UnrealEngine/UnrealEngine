@@ -4,7 +4,7 @@
 #include "NessInternalRead.h"
 #include "Misc/Optional.h"
 
-namespace UE::Ness
+namespace Ness
 {
 
 static_assert(sizeof(FMemberType) == 1);
@@ -64,7 +64,7 @@ FMemberReader::FMemberReader(const FStructSchema& Schema, FByteReader Values, FS
 : Footer(Schema.Footer)
 , Batch(InBatch)
 , IsSparse(!Schema.IsDense)
-, UsesSuper(UE::Ness::UsesSuper(Schema.Inheritance))
+, UsesSuper(Ness::UsesSuper(Schema.Inheritance))
 , NumMembers(Schema.NumMembers)
 , NumRangeTypes(Schema.NumRangeTypes)
 , InnerSchemaIdx(SkipDeclaredSuperSchema(Schema.Inheritance))
@@ -306,4 +306,4 @@ FFlatMemberReader::FFlatMemberReader(FStructView Struct)
 	It = &Lineage.Last();
 }
 
-} // namespace UE::Ness
+} // namespace Ness

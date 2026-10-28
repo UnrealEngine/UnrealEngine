@@ -16,7 +16,7 @@
 #include "Containers/BitArray.h"
 #include <type_traits>
 
-namespace UE::Ness
+namespace Ness
 {
 
 static_assert(sizeof(FLooseType) == sizeof(uint64), "AsInt() requirement");
@@ -5064,4 +5064,4 @@ void FChronicles::CommitVersion(IOps* InOps)
 	History.CommitQueue.Emplace(Ops);
 }
 
-}} // namespace UE::Ness::Upgrade
+}} // namespace Ness::Upgrade

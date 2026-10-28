@@ -17,7 +17,7 @@ using namespace ::UE::Verse;
 
 DEFINE_LOG_CATEGORY_STATIC(LogVerseNess, Log, All);
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -676,4 +676,4 @@ bool FDynamicallyTypedValueBinding::Diff(const ::UE::FDynamicallyTypedValue& A, 
 	return !FRuntimeTypeDynamic::Get().AreIdentical(&A, &B);
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE

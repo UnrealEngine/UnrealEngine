@@ -12,11 +12,17 @@ enum class EOverriddenPropertyOperation : uint8;
 struct FOverriddenPropertyNode;
 struct FOverriddenPropertySet;
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 struct FStructMetadata;
+} // namespace Ness::UE
+namespace Ness
+{
 struct FStructView;
+} // namespace Ness
+namespace Ness::UE
+{
 
 struct FRestoreContext : FBindContext
 {
@@ -40,4 +46,4 @@ private:
 
 FOverriddenPropertySet* GetRestoreOverrides();
 
-} // namespace UE::Ness
+} // namespace Ness::UE

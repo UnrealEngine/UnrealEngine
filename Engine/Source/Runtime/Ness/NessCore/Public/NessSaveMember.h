@@ -11,7 +11,7 @@
 
 #define UE_API NESSCORE_API
 
-namespace UE::Ness 
+namespace Ness 
 {
 
 inline bool Track(bool bDiff, const FBindContext&, FMemberBindType, FMemberId, FDiffMetadata, const void*, const void*)
@@ -499,6 +499,6 @@ UE_API void							SaveMember(FMemberBuilder& Out, const void* Struct, FMemberId 
 
 [[nodiscard]] UE_API FMemberDeclaration	CreateRangeDeclaration(FScratchAllocator& Scratch, FRangeMemberBinding Member);
 
-} // namespace UE::Ness
+} // namespace Ness
 
 #undef UE_API

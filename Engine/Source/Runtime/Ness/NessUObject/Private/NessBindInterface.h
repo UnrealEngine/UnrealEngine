@@ -9,7 +9,7 @@
 
 class FInterfaceProperty;
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 struct FRefCountedCustomBinding;
@@ -30,4 +30,4 @@ public:
 	void Unbind(FBindId Id);
 };
 
-} // namespace UE::Ness
+} // namespace Ness::UE

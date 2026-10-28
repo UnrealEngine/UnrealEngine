@@ -6,7 +6,7 @@
 #include "Containers/ContainersFwd.h"
 #include "Memory/MemoryFwd.h"
 
-namespace UE::Ness
+namespace Ness
 {
 
 class FSchemaBatchId;
@@ -15,4 +15,4 @@ struct FStructView;
 [[nodiscard]] FSchemaBatchId ParseYamlBatch(TArray64<uint8>& OutData, TArray<FStructView>& OutObjects, FUtf8StringView YamlView);
 [[nodiscard]] FSchemaBatchId ParseJsonBatch(TArray64<uint8>& OutData, TArray<FStructView>& OutObjects, FUtf8StringView JsonView);
 
-} // namespace UE::Ness
+} // namespace Ness

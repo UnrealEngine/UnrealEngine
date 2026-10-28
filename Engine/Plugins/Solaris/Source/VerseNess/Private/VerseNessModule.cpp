@@ -9,7 +9,7 @@
 
 IMPLEMENT_MODULE(FVerseNessModule, VerseNess);
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 template<Arithmetic T>
@@ -114,13 +114,13 @@ struct FVerseNessBindingScope
 	TScopedStructBinding<FReferencePropertyValue, FDefaultRuntime> ReferencePropertyValue;
 };
 
-} // namespace UE::Ness
+} // namespace Ness::UE
 
-static TUniquePtr<UE::Ness::FVerseNessBindingScope> VerseBindingScope = nullptr;
+static TUniquePtr<Ness::UE::FVerseNessBindingScope> VerseBindingScope = nullptr;
 
 void FVerseNessModule::StartupModule()
 {
-	VerseBindingScope = MakeUnique<UE::Ness::FVerseNessBindingScope>();
+	VerseBindingScope = MakeUnique<Ness::UE::FVerseNessBindingScope>();
 }
 
 void FVerseNessModule::ShutdownModule()

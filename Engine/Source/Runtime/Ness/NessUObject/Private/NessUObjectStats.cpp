@@ -7,11 +7,11 @@
 #include "Logging/StructuredLog.h"
 #include "UObject/Object.h"
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 ////////////////////////////////////////////////////////////////////////////////
-// {,,UnrealEditor-NessUObject.dll}UE::Ness::GUObjectLoadStats
+// {,,UnrealEditor-NessUObject.dll}Ness::UE::GUObjectLoadStats
 static FUObjectLoadStats GUObjectLoadStats;
 
 FUObjectLoadStats& GetUObjectLoadStats()
@@ -91,4 +91,4 @@ void FUObjectPacketReport::Print() const
 		NumIncompleteObjects, UnsupportedStructObjectCounts.Num());
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE

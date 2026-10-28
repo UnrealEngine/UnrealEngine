@@ -4,7 +4,7 @@
 #include "NessInternalFormat.h"
 #include "NessInternalMemberUtil.h"
 
-namespace UE::Ness
+namespace Ness
 {
 
 FSchemaVisitor::FSchemaVisitor(FStructSchemaHandle Schema) : FSchemaVisitor(Schema.Resolve(), Schema.Batch) { }
@@ -15,7 +15,7 @@ FSchemaVisitor::FSchemaVisitor(const FStructSchema& Schema, FSchemaBatchId InBat
 , Struct(Schema.Type)
 , bIsDense(Schema.IsDense)
 , bHasSuper(Schema.Inheritance != ESuper::No)
-, bUsesSuper(UE::Ness::UsesSuper(Schema.Inheritance))
+, bUsesSuper(UsesSuper(Schema.Inheritance))
 , Version(Schema.Version)
 , NumMembers(Schema.NumMembers)
 , NumRangeTypes(Schema.NumRangeTypes)
@@ -152,4 +152,4 @@ const FMemberId* FSchemaVisitor::GetMemberNames() const
 	return FStructSchema::GetMemberNames(Footer, NumMembers, NumRangeTypes);
 }
 
-} // namespace UE::Ness
+} // namespace Ness

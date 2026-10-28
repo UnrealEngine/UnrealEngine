@@ -31,8 +31,9 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogNessUeCoreTests, Log, All);
 
-namespace UE::Ness::Test
+namespace Ness::Test
 {
+using Ness::UE::FSensitiveName;
 
 static TIdIndexer<FSensitiveName>	GNames;
 static FDebugIds					GDebug(GNames);
@@ -92,7 +93,7 @@ struct FNameBinding final : ICustomBinding
 
 	FStructDeclarationPtr Declare() const
 	{
-		return UE::Ness::Declare({Id, NoId, 0, EMemberPresence::RequireAll, {IdxName}, {Specify<int32>()}});
+		return Ness::Declare({Id, NoId, 0, EMemberPresence::RequireAll, {IdxName}, {Specify<int32>()}});
 	}
 
 	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline, const FSaveContext& Ctx) override
@@ -263,7 +264,7 @@ public:
 	FTranslationBatchIds(FSchemaBatchId Batch, FIdBinding&& InBinding) : FBatchIds(Batch), Binding(InBinding) {}
 
 	virtual uint32				NumNames() const override												{ return GNames.NumNames(); }
-	virtual void				AppendString(FUtf8Builder& Out, FNameId Name) const override			{ UE::Ness::AppendString(Out, GNames.ResolveName(Name)); }
+	virtual void				AppendString(FUtf8Builder& Out, FNameId Name) const override			{ Ness::AppendString(Out, GNames.ResolveName(Name)); }
 	virtual void				AppendString(FUtf8Builder& Out, FTypenameId Typename) const override	{ GNames.AppendString(Out, Typename); }
 	virtual void				AppendString(FUtf8Builder& Out, FScopeId Scope) const override			{ GNames.AppendString(Out, Scope); }
 
@@ -535,7 +536,7 @@ static void Run(void (*Save)(FBatchSaver&), void (*Load)(FBatchLoader&), const F
 //};
 
 struct FInt { int32 X; };
-NESS_REFLECT_STRUCT(UE::Ness::Test, FInt, void, X);
+NESS_REFLECT_STRUCT(Ness::Test, FInt, void, X);
 static bool operator==(FInt A, FInt B) { return A.X == B.X; }
 inline uint32 GetTypeHash(FInt I) { return ::GetTypeHash(I.X); }
 
@@ -543,10 +544,10 @@ enum class EFlat1 : int8 { A = -1, B = 3 };
 enum class EFlat2 : uint8 { A, B };
 enum class EFlag1 : uint8 { A = 2, B = 8, AB = 10 };
 enum class EFlag2 : uint8 { A = 1, B = 2, AB = 3 };
-NESS_REFLECT_ENUM(UE::Ness::Test, EFlat1, A, B);
-NESS_REFLECT_ENUM(UE::Ness::Test, EFlat2, A, B);
-NESS_REFLECT_ENUM(UE::Ness::Test, EFlag1, A, B);
-NESS_REFLECT_ENUM(UE::Ness::Test, EFlag2, A, B);
+NESS_REFLECT_ENUM(Ness::Test, EFlat1, A, B);
+NESS_REFLECT_ENUM(Ness::Test, EFlat2, A, B);
+NESS_REFLECT_ENUM(Ness::Test, EFlag1, A, B);
+NESS_REFLECT_ENUM(Ness::Test, EFlag2, A, B);
 
 struct FEnums
 {
@@ -557,12 +558,12 @@ struct FEnums
 
 	friend bool operator==(FEnums, FEnums) = default;
 };
-NESS_REFLECT_STRUCT(UE::Ness::Test, FEnums, void, Flat1, Flat2, Flag1, Flag2);
+NESS_REFLECT_STRUCT(Ness::Test, FEnums, void, Flat1, Flat2, Flag1, Flag2);
 
 enum EByteFlat : int32 { EByteFlat_A = 1, EByteFlat_B = 3 };
 enum EByteFlag : uint8 { EByteFlag_A = 2, EByteFlag_B = 8, EByteFlag_AB = 10 };
-NESS_REFLECT_ENUM(UE::Ness::Test, EByteFlat, EByteFlat_A, EByteFlat_B);
-NESS_REFLECT_ENUM(UE::Ness::Test, EByteFlag, EByteFlag_A, EByteFlag_B);
+NESS_REFLECT_ENUM(Ness::Test, EByteFlat, EByteFlat_A, EByteFlat_B);
+NESS_REFLECT_ENUM(Ness::Test, EByteFlag, EByteFlag_A, EByteFlag_B);
 
 struct FEnumAsBytes
 {
@@ -573,7 +574,7 @@ struct FEnumAsBytes
 
 	friend bool operator==(FEnumAsBytes, FEnumAsBytes) = default;
 };
-NESS_REFLECT_STRUCT(UE::Ness::Test, FEnumAsBytes, void, Flat, Flag, FlatAsByte, FlagAsByte);
+NESS_REFLECT_STRUCT(Ness::Test, FEnumAsBytes, void, Flat, Flag, FlatAsByte, FlagAsByte);
 
 struct FLeafArrays
 {
@@ -582,7 +583,7 @@ struct FLeafArrays
 
 	bool operator==(const FLeafArrays&) const = default;
 };
-NESS_REFLECT_STRUCT(UE::Ness::Test, FLeafArrays, void, Bits, Bobs);
+NESS_REFLECT_STRUCT(Ness::Test, FLeafArrays, void, Bits, Bobs);
 
 struct FComplexArrays
 {
@@ -593,7 +594,7 @@ struct FComplexArrays
 
 	bool operator==(const FComplexArrays&) const = default;
 };
-NESS_REFLECT_STRUCT(UE::Ness::Test, FComplexArrays, void, Str, Enums, Misc, Nested);
+NESS_REFLECT_STRUCT(Ness::Test, FComplexArrays, void, Str, Enums, Misc, Nested);
 
 struct FNames
 {
@@ -602,7 +603,7 @@ struct FNames
 
 	bool operator==(const FNames&) const = default;
 };
-NESS_REFLECT_STRUCT(UE::Ness::Test, FNames, void, Name, Names);
+NESS_REFLECT_STRUCT(Ness::Test, FNames, void, Name, Names);
 
 struct FSensitive
 {
@@ -614,7 +615,7 @@ struct FSensitive
 	int32 x_1;
 	bool operator==(const FSensitive&) const = default;
 };
-NESS_REFLECT_STRUCT(UE::Ness::Test, FSensitive, void, X, X_0, X_1, x, x_0, x_1);
+NESS_REFLECT_STRUCT(Ness::Test, FSensitive, void, X, X_0, X_1, x, x_0, x_1);
 
 struct FSensitiveReversed
 {
@@ -626,13 +627,13 @@ struct FSensitiveReversed
 	int32 X;
 	bool operator==(const FSensitiveReversed&) const = default;
 };
-NESS_REFLECT_STRUCT(UE::Ness::Test, FSensitiveReversed, void, x_1, x_0, x, X_1, X_0, X);
+NESS_REFLECT_STRUCT(Ness::Test, FSensitiveReversed, void, x_1, x_0, x, X_1, X_0, X);
 
 struct FStr
 {
 	FString S;
 };
-NESS_REFLECT_STRUCT(UE::Ness::Test, FStr, void, S);
+NESS_REFLECT_STRUCT(Ness::Test, FStr, void, S);
 
 struct FNDC
 {
@@ -640,7 +641,7 @@ struct FNDC
 	explicit FNDC(int I) : X(I) {}
 	friend bool operator==(FNDC A, FNDC B) = default;
 };
-NESS_REFLECT_STRUCT(UE::Ness::Test, FNDC, void, X);
+NESS_REFLECT_STRUCT(Ness::Test, FNDC, void, X);
 
 struct FNDCBinding : ICustomBinding
 {
@@ -678,9 +679,9 @@ struct FNDCBinding : ICustomBinding
 	}
 };
 
-} namespace UE::Ness {
+} namespace Ness {
 template<> struct TCustomBind<Test::FNDC> {	using Type = Test::FNDCBinding; };
-} namespace UE::Ness::Test {
+} namespace Ness::Test {
 
 struct FSets
 {
@@ -689,7 +690,7 @@ struct FSets
 	TSet<FInt> Structs;
 	TSet<FString> Strings; // ILeafRangeBinding
 };
-NESS_REFLECT_STRUCT(UE::Ness::Test, FSets, void, Leaves, Ranges, Structs, Strings);
+NESS_REFLECT_STRUCT(Ness::Test, FSets, void, Leaves, Ranges, Structs, Strings);
 
 struct FStaticArrays
 {
@@ -697,7 +698,7 @@ struct FStaticArrays
 	FInt Structs[3];
 	bool operator==(const FStaticArrays&) const = default;
 };
-NESS_REFLECT_STRUCT(UE::Ness::Test, FStaticArrays, void, Bools, Structs);
+NESS_REFLECT_STRUCT(Ness::Test, FStaticArrays, void, Bools, Structs);
 
 template<typename T>
 bool ContainsElem(const TSet<T>& Set, const T& Elem)
@@ -746,7 +747,7 @@ struct FMaps
 	TMap<FInt, FNDC> Structs;
 	TMap<FString, FString> Strings; // ILeafRangeBinding
 };
-NESS_REFLECT_STRUCT(UE::Ness::Test, FMaps, void, Leaves, Ranges, Structs, Strings);
+NESS_REFLECT_STRUCT(Ness::Test, FMaps, void, Leaves, Ranges, Structs, Strings);
 
 template<ECompare Cmp>
 bool Same(const FMaps& A, const FMaps& B)
@@ -774,9 +775,9 @@ struct FSame2
 };
 
 
-NESS_REFLECT_STRUCT(UE::Ness::Test, FIntAlias, void, X);
-NESS_REFLECT_STRUCT(UE::Ness::Test, FSame1, void, X);
-NESS_REFLECT_STRUCT(UE::Ness::Test, FSame2, void, X);
+NESS_REFLECT_STRUCT(Ness::Test, FIntAlias, void, X);
+NESS_REFLECT_STRUCT(Ness::Test, FSame1, void, X);
+NESS_REFLECT_STRUCT(Ness::Test, FSame2, void, X);
 
 struct FVariants
 {
@@ -787,9 +788,9 @@ struct FVariants
 	TVariant<int32, TVariant<int32, FNDC>> IntVariantNDC;
 };
 
-NESS_REFLECT_STRUCT(UE::Ness::Test, FVariants, void, BoolFloat, FloatInt, NDC, FloatIntArray, IntVariantNDC);
+NESS_REFLECT_STRUCT(Ness::Test, FVariants, void, BoolFloat, FloatInt, NDC, FloatIntArray, IntVariantNDC);
 
-} namespace UE::Ness {
+} namespace Ness {
 
 template <> struct TTypename<Test::FIntAlias>
 {
@@ -807,7 +808,7 @@ template <> struct TTypename<Test::FSame2>
 	inline static constexpr std::string_view BindName = "Same2";
 };
 
-} namespace UE::Ness::Test {
+} namespace Ness::Test {
 
 struct FTypeErasure
 {
@@ -818,7 +819,7 @@ struct FTypeErasure
 	TPair<TArray<char>, TArray<char, TInlineAllocator<8>>> E;
 	bool operator==(const FTypeErasure&) const = default;
 };
-NESS_REFLECT_STRUCT(UE::Ness::Test, FTypeErasure, void, A, B, C, D, E); 
+NESS_REFLECT_STRUCT(Ness::Test, FTypeErasure, void, A, B, C, D, E); 
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -829,7 +830,7 @@ struct FUniquePtrs
 	TUniquePtr<TUniquePtr<int>> IntPtr;
 	TArray<TUniquePtr<double>> Doubles;
 };
-NESS_REFLECT_STRUCT(UE::Ness::Test, FUniquePtrs, void, Bit, Struct, IntPtr, Doubles);
+NESS_REFLECT_STRUCT(Ness::Test, FUniquePtrs, void, Bit, Struct, IntPtr, Doubles);
 
 template<typename T>
 bool SameValue(const TUniquePtr<T>& A, const TUniquePtr<T>& B)
@@ -870,7 +871,7 @@ struct FNDCIntrusive : FNDC
 	friend bool operator==(FNDCIntrusive, FNDCIntrusive) = default;
 	bool operator==(FIntrusiveUnsetOptionalState) const { return X == -1;}
 };
-NESS_REFLECT_STRUCT(UE::Ness::Test, FNDCIntrusive, void, X);
+NESS_REFLECT_STRUCT(Ness::Test, FNDCIntrusive, void, X);
 
 struct FOpts
 {
@@ -880,7 +881,7 @@ struct FOpts
 
 	friend bool operator==(const FOpts&, const FOpts&) = default;
 };
-NESS_REFLECT_STRUCT(UE::Ness::Test, FOpts, void, Bit, NDC, NDCI);
+NESS_REFLECT_STRUCT(Ness::Test, FOpts, void, Bit, NDC, NDCI);
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -894,7 +895,7 @@ struct FDelta
 
 	friend bool operator==(const FDelta& A, const FDelta& B) = default;
 };
-NESS_REFLECT_STRUCT(UE::Ness::Test, FDelta, void, A, B, C, D, E);
+NESS_REFLECT_STRUCT(Ness::Test, FDelta, void, A, B, C, D, E);
 
 struct FDenseDelta
 {
@@ -903,11 +904,11 @@ struct FDenseDelta
 	friend bool operator==(const FDenseDelta& A, const FDenseDelta& B) = default;
 };
 
-NESS_REFLECT_STRUCT(UE::Ness::Test, FDenseDelta, void, X, Y);
+NESS_REFLECT_STRUCT(Ness::Test, FDenseDelta, void, X, Y);
 
-} namespace UE::Ness {
+} namespace Ness {
 template<> struct TOccupancyOf<Test::FDenseDelta> : FRequireAll {};
-} namespace UE::Ness::Test {
+} namespace Ness::Test {
 
 //////////////////////////////////////////////////////////////////////////
 //
@@ -949,27 +950,27 @@ template<> struct TOccupancyOf<Test::FDenseDelta> : FRequireAll {};
 //	}
 //}
 //
-//NESS_REFLECT_STRUCT(UE::Ness::Test, FObject, void, Rtti, Sibling);
+//NESS_REFLECT_STRUCT(Ness::Test, FObject, void, Rtti, Sibling);
 //
 //struct FObjectX : public FObject
 //{
 //	FObjectX() { Rtti = 'x'; }
 //	FObject* Sibling = nullptr;
 //};
-//NESS_REFLECT_STRUCT(UE::Ness::Test, FObjectX, FObject, X);
+//NESS_REFLECT_STRUCT(Ness::Test, FObjectX, FObject, X);
 //
 //struct FObjectY : public FObject
 //{
 //	FObjectY() { Rtti = 'y'; }
 //	FObject* Sibling = nullptr;
 //};
-//NESS_REFLECT_STRUCT(UE::Ness::Test, FObjectY, FObject, X);
+//NESS_REFLECT_STRUCT(Ness::Test, FObjectY, FObject, X);
 //
 //struct FOwner
 //{
 //	TArray<TUniquePtr<FObject>> Objects;
 //};
-//NESS_REFLECT_STRUCT(UE::Ness::Test, FOwner, void, Objects);
+//NESS_REFLECT_STRUCT(Ness::Test, FOwner, void, Objects);
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -985,7 +986,7 @@ TArray<T, TInlineAllocator<N>> MakeInlArray(const T* Str)
 	return TArray<T, TInlineAllocator<N>>(Str, TCString<T>::Strlen(Str));
 }
 
-TEST_CASE_NAMED(FNessUeCoreTest, "System::Core::Serialization::UE::Ness::Core", "[Core][Ness][SmokeFilter]")
+TEST_CASE_NAMED(FNessUeCoreTest, "System::Core::Serialization::Ness::Core", "[Core][Ness][SmokeFilter]")
 {
 	DbgVis::FIdScope _(GNames, "SensName");
 
@@ -1458,6 +1459,6 @@ TEST_CASE_NAMED(FNessUeCoreTest, "System::Core::Serialization::UE::Ness::Core", 
 	}
 }
 
-} // namespace UE::Ness::Test
+} // namespace Ness::Test
 
 #endif // WITH_TESTS

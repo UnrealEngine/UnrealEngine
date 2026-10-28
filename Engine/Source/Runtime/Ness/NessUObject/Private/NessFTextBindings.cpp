@@ -16,7 +16,7 @@
 NESS_REFLECT_ENUM(, ERoundingMode, HalfToEven, HalfFromZero, HalfToZero, FromZero, ToZero, ToNegativeInfinity, ToPositiveInfinity);
 NESS_REFLECT_STRUCT(, FNumberFormattingOptions, void, AlwaysSign, UseGrouping, IndicateNearlyInteger, RoundingMode, MinimumIntegralDigits, MaximumIntegralDigits, MinimumFractionalDigits, MaximumFractionalDigits);
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 struct FFormatArgumentValueBinding;
@@ -24,20 +24,32 @@ struct FTextFormatBinding;
 struct FTextIdBinding;
 struct FTextKeyBinding;
 
-inline FScopeId GetUEModule(TTypename<ERoundingMode>)				{ return GUEIds.Scopes.CoreUObject; }
-inline FScopeId GetUEModule(TTypename<FNumberFormattingOptions>)	{ return GUEIds.Scopes.CoreUObject; }
+} // namespace Ness::UE
+namespace Ness
+{
+inline FScopeId GetUEModule(TTypename<ERoundingMode>)				{ return Ness::UE::GUEIds.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<FNumberFormattingOptions>)	{ return Ness::UE::GUEIds.Scopes.CoreUObject; }
+} // namespace Ness
+namespace Ness::UE
+{
 
 inline FStructId NameStruct(TUEId<FTextId>)					{ return FUEIds::IndexStruct(GUEIds.Scopes.CoreUObject, "TextId"); }
 inline FStructId NameStruct(TUEId<FTextFormat>)				{ return FUEIds::IndexStruct(GUEIds.Scopes.CoreUObject, "TextFormat"); }
 inline FStructId NameStruct(TUEId<FFormatArgumentValue>)	{ return FUEIds::IndexStruct(GUEIds.Scopes.CoreUObject, "FormatArgumentValue"); }
 
-template<> struct TRangeBind<FTextKey> { using Type = FTextKeyBinding; };
-template<> struct TCustomBind<FTextId> { using Type = FTextIdBinding; };
-template<> struct TCustomBind<FTextFormat> { using Type = FTextFormatBinding; };
-template<> struct TCustomBind<FFormatArgumentValue> { using Type = FFormatArgumentValueBinding; };
+} // namespace Ness::UE
+namespace Ness
+{
+template<> struct TRangeBind<FTextKey> { using Type = Ness::UE::FTextKeyBinding; };
+template<> struct TCustomBind<FTextId> { using Type = Ness::UE::FTextIdBinding; };
+template<> struct TCustomBind<FTextFormat> { using Type = Ness::UE::FTextFormatBinding; };
+template<> struct TCustomBind<FFormatArgumentValue> { using Type = Ness::UE::FFormatArgumentValueBinding; };
 
 template<> struct TOccupancyOf<FTextId> : FRequireAll {};
 template<> struct TOccupancyOf<FTextFormat> : FRequireAll {};
+} // namespace Ness
+namespace Ness::UE
+{
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -781,4 +793,4 @@ TPimplPtr<FTextBindings> BindTextTypes()
 	return MakePimpl<FTextBindings>();
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE

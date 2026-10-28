@@ -37,7 +37,7 @@
 
 DEFINE_LOG_CATEGORY(LogNessUObject);
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 void			SetEngineHooks(EHookMode Mode);
@@ -588,11 +588,11 @@ void ShutdownUObject()
 	DebugIdScopePtr.Reset();
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE
 
 class FNessUObjectModule final : public IModuleInterface
 {
-	virtual void StartupModule() override { UE::Ness::StartupUObject(); }
-	virtual void ShutdownModule() override { UE::Ness::ShutdownUObject(); }
+	virtual void StartupModule() override { Ness::UE::StartupUObject(); }
+	virtual void ShutdownModule() override { Ness::UE::ShutdownUObject(); }
 };
 IMPLEMENT_MODULE(FNessUObjectModule, NessUObject);

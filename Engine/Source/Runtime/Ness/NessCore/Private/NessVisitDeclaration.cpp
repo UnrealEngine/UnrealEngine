@@ -5,7 +5,7 @@
 #include "NessDeclareMember.h"
 #include "NessInternalMemberUtil.h"
 
-namespace UE::Ness
+namespace Ness
 {
 
 FDeclarationVisitor::FDeclarationVisitor(const FStructDeclaration& Declaration)
@@ -36,4 +36,4 @@ FMemberDeclaration FDeclarationVisitor::GrabMember()
 	return { Type, InnerRangeType, NumInnerRanges, InnerId, NestedRangeTypes };
 }
 
-} // namespace UE::Ness
+} // namespace Ness

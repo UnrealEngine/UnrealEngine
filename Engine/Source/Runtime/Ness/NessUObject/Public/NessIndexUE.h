@@ -14,7 +14,7 @@
 struct FPropertyBagPropertyDesc;
 template <typename T> struct TObjectPtr;
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 struct FCommonScopeIds
@@ -281,7 +281,7 @@ namespace Private
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Todo: Profile code bloat vs indexing perf for these caches
 
-template<CUEnum E>
+template<::UE::CUEnum E>
 FEnumId	NameEnum(TUEId<E>)
 {
 	static FEnumId Cache = Private::IndexUEnum(StaticEnum<E>());
@@ -295,7 +295,7 @@ FStructId NameStruct(TUEId<TEnumAsByte<E>>)
 	return Cache;
 }
 
-template<CUScriptStruct T>
+template<::UE::CUScriptStruct T>
 requires (requires { T::StaticStruct(); }) // Note that NoExportTypes are explicitly named below
 FStructId NameStruct(TUEId<T>)
 {
@@ -304,7 +304,7 @@ FStructId NameStruct(TUEId<T>)
 	return Cache;
 }
 
-template<CUObject T>
+template<::UE::CUObject T>
 requires (requires { T::StaticClass(); })
 FStructId NameStruct(TUEId<T>)
 {
@@ -316,7 +316,7 @@ FStructId NameStruct(TUEId<T>)
 // Name Core types in UE id space, set /Script/CoreUObject scope and avoid literal indexing
 
 template<typename T>
-UE::Ness::FStructId NameStruct(TUEId<TObjectPtr<T>>)
+Ness::FStructId NameStruct(TUEId<TObjectPtr<T>>)
 {
 	static_assert(!sizeof(T), "Unsupported TObjectPtr type");
 	return {};
@@ -346,12 +346,14 @@ inline TType<K, V> NameStruct(TUEId<TMap<K, V>>)				{ return { GUEIds.Scopes.Cor
 template <typename T>
 inline TType<T> NameStruct(TUEId<TSet<T>>)						{ return { GUEIds.Scopes.CoreUObject, FTypenameId(GUEIds.Templates.Set) }; }
 
+} // namespace Ness::UE
+namespace Ness
+{
 template <typename T, typename F, typename A>
-inline FScopeId GetUEModule(TTypename<TSet<T, F, A>>)			{ return GUEIds.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<TSet<T, F, A>>)			{ return Ness::UE::GUEIds.Scopes.CoreUObject; }
 
 template <typename K, typename V, typename A, typename F>
-inline FScopeId GetUEModule(TTypename<TMap<K, V, A, F>>)		{ return GUEIds.Scopes.CoreUObject; }
-
-} // namespace UE::Ness
+inline FScopeId GetUEModule(TTypename<TMap<K, V, A, F>>)		{ return Ness::UE::GUEIds.Scopes.CoreUObject; }
+} // namespace Ness
 
 #undef UE_API

@@ -6,7 +6,7 @@
 
 #define UE_API NESSCORE_API
 
-namespace UE::Ness 
+namespace Ness 
 {
 
 struct FBuiltStruct;
@@ -82,6 +82,6 @@ inline FBaseline FBaseline::Super() const
 	return *this;
 }
 
-} // namespace UE::Ness
+} // namespace Ness
 
 #undef UE_API

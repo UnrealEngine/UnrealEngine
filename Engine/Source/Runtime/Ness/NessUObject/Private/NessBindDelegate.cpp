@@ -13,7 +13,7 @@ using FMulticastInvocationView = TConstArrayView<FUnicastScriptDelegate>;
 using FDelegateBase = TDelegateAccessHandlerBase<FNotThreadSafeDelegateMode>;
 
 // Temp hacks. Long-term either add FProperty getters for ctor/dtor/hash function pointers
-// and delegate APIs for non-intrusive serialization or integrate UE::Ness into Core/CoreUObject
+// and delegate APIs for non-intrusive serialization or integrate Ness::UE into Core/CoreUObject
 UE_DEFINE_PRIVATE_MEMBER_PTR(TArray<FName>, GFieldPathPath, FFieldPath, Path);
 UE_DEFINE_PRIVATE_MEMBER_PTR(TWeakObjectPtr<UStruct>, GFieldPathOwner, FFieldPath, ResolvedOwner);
 UE_DEFINE_PRIVATE_MEMBER_PTR(FWeakObjectPtr, GDelegateObject, FScriptDelegate, Object);
@@ -44,7 +44,7 @@ struct FDelegateAccess
 };
 #endif // UE_DETECT_DELEGATES_RACE_CONDITIONS
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -390,4 +390,4 @@ void FSparseDelegateBindings::Unbind(FBindId Id)
 	}
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE

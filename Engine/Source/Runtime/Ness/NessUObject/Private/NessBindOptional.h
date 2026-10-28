@@ -6,7 +6,7 @@
 
 class FProperty;
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 template<uint32 ItemSize>
@@ -41,4 +41,4 @@ public:
 	void Unbind(FRangeMemberBinding Member, FProperty* Inner);
 };
 
-} // namespace UE::Ness
+} // namespace Ness::UE

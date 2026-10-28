@@ -7,7 +7,7 @@
 #include "HAL/Platform.h" // uint32 etc
 #include "Misc/AsciiSet.h"
 
-namespace UE::Ness::Private
+namespace Ness::Private
 {
 
 consteval void Append(char*& ToIt, std::string_view From)
@@ -123,9 +123,9 @@ inline constexpr std::array<std::string_view, N> ParseTokensImpl(std::string_vie
 template <const std::string_view& Str>
 inline constexpr auto ParseArgs = ParseTokensImpl<Private::CountTokens(Str, ',')>(Str, ',');
 
-} // namespace UE::Ness::Private
+} // namespace Ness::Private
 
-namespace UE::Ness
+namespace Ness
 {
 
 template <const std::string_view&... Strs>
@@ -137,4 +137,4 @@ inline constexpr std::string_view HexString = Private::THexString<N>::Get();
 template <uint64 N>
 inline constexpr std::string_view DecimalString = Private::TDecimalString<N>::Get();
 
-} // namespace UE::Ness
+} // namespace Ness

@@ -14,7 +14,7 @@ namespace UE
 	struct FDynamicallyTypedValue;
 }
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 struct FVerseFunctionBinding : ICustomBinding
@@ -94,11 +94,11 @@ struct FVerseRationalBinding : ICustomBinding
 	static bool		Diff(const Type& A, const Type& B, const FBindContext&);
 };
 
-} // namespace UE::Ness
+} // namespace Ness::UE
 
-namespace UE::Ness
+namespace Ness
 {
-template<> struct TCustomBind<FVerseFunction>				{ using Type = FVerseFunctionBinding; };
-template<> struct TCustomBind<FReferencePropertyValue>		{ using Type = FReferencePropertyBinding; };
-template<> struct TCustomBind<FVerseRational>				{ using Type = FVerseRationalBinding; };
-} // namespace UE::Ness
+template<> struct TCustomBind<FVerseFunction>				{ using Type = Ness::UE::FVerseFunctionBinding; };
+template<> struct TCustomBind<FReferencePropertyValue>		{ using Type = Ness::UE::FReferencePropertyBinding; };
+template<> struct TCustomBind<FVerseRational>				{ using Type = Ness::UE::FVerseRationalBinding; };
+} // namespace Ness

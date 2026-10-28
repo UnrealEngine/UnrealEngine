@@ -11,13 +11,13 @@
 #include "UObject/UnrealType.h"
 
 // Temp hacks. Long-term either add FProperty getters for ctor/dtor/hash function pointers
-// and delegate APIs for non-intrusive serialization or integrate UE::Ness into Core/CoreUObject.
+// and delegate APIs for non-intrusive serialization or integrate Ness::UE into Core/CoreUObject.
 // Defined once, at global scope, in NessBindContainerHelper.cpp via UE_DEFINE_PRIVATE_MEMBER_PTR.
 extern void	 (FProperty::* GInitPropertyValue)(void*) const;
 extern void	 (FProperty::* GDestroyPropertyValue)(void*) const;
 extern uint32 (FProperty::* GHashPropertyValue)(const void*) const;
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -845,4 +845,4 @@ bool DiffMap(const BindingType& Binding, const ScriptType& A, const ScriptType& 
 	return VerifyDebugDiff(false);
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE

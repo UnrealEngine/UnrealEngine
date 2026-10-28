@@ -20,12 +20,14 @@ struct FSoftObjectPath;
 struct FSoftObjectPtr;
 struct FWeakObjectPtr;
 
-namespace UE::Ness
+namespace Ness
 {
-
 class FMemberBuilder;
 struct FSaveContext;
 struct FStructLoadView;
+} // namespace Ness
+namespace Ness::UE
+{
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -110,4 +112,4 @@ struct FLinkerPropertyBindings : TCustomPropertyBindings<FLinkerPropertyBatch>
 	using TCustomPropertyBindings<FLinkerPropertyBatch>::TCustomPropertyBindings;
 };
 
-} // namespace UE::Ness
+} // namespace Ness::UE

@@ -8,7 +8,7 @@
 
 #define UE_API NESSCORE_API
 
-namespace UE::Ness
+namespace Ness
 {
 
 class FScratchAllocator;
@@ -107,6 +107,6 @@ inline FMemberDeclaration MakeDynamicStructRangeDeclaration(ESizeType SizeType)
 
 UE_API FMemberDeclaration MakeNestedRangeDeclaration(FScratchAllocator& Scratch, ESizeType SizeType, FMemberDeclaration InnerRangeMember);
 
-} // namespace UE::Ness
+} // namespace Ness
 
 #undef UE_API

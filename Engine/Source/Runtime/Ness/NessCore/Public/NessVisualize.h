@@ -9,7 +9,7 @@
 
 #define UE_API NESSCORE_API
 
-namespace UE::Ness
+namespace Ness
 {
 
 // Mirror publically exposed forward-declared internal structs for full visualizer support in the context of other modules.
@@ -135,6 +135,6 @@ void AssignReadSchemasDebuggingState(FSchemaBatch** Slots);
 
 } // namespace DbgVis
 
-} // namespace UE::Ness
+} // namespace Ness
 
 #undef UE_API

@@ -7,7 +7,7 @@
 
 #define UE_API NESSCORE_API
 
-namespace UE::Ness
+namespace Ness
 {
 
 class FBatchIds;
@@ -69,6 +69,6 @@ UE_API void PrintDiff(FUtf8Builder& Out, const FIds& Ids, const FDiffPath& Diff)
 UE_API void PrintDiff(FUtf8Builder& Out, const FBatchIds& Ids, const FReadDiffPath& Diff);
 UE_API void PrintDiffs(FUtf8Builder& Out, const FIds& Ids, TConstArrayView<FDiffPath> Diffs);
 
-} // namespace UE::Ness
+} // namespace Ness
 
 #undef UE_API

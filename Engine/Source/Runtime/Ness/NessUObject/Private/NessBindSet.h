@@ -8,12 +8,18 @@
 
 class FSetProperty;
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 enum class EPropertyKind : uint8;
+} // namespace Ness::UE
+namespace Ness
+{
 struct FSplitStructId;
 struct FMemberBinding;
+} // namespace Ness
+namespace Ness::UE
+{
 struct FRefCountedCustomBinding;
 
 class FSetBindings
@@ -33,4 +39,4 @@ public:
 	void	Unbind(FBindId Id, FSetProperty* Property);
 };
 
-} // namespace UE::Ness
+} // namespace Ness::UE

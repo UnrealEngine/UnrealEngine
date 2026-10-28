@@ -4,7 +4,7 @@
 #include "NessBind.h"
 #include "StateTreeInstanceData.h"
 
-namespace UE::Ness::StateTree
+namespace Ness::UE::StateTree
 {
 
 struct FStateTreeInstanceDataBinding : ICustomBinding
@@ -40,11 +40,11 @@ struct FStateTreeInstanceDataBinding : ICustomBinding
 	}
 };
 
-} // namespace UE::Ness::StateTree
+} // namespace Ness::UE::StateTree
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 enum class EBindMode : uint8;
@@ -54,11 +54,11 @@ void CustomBindStateTreeTypes(EBindMode Mode)
 	new TScopedDefaultUStructBinding<FStateTreeInstanceData, StateTree::FStateTreeInstanceDataBinding>();
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-namespace UE::Ness
+namespace Ness
 {
 template<> struct TOccupancyOf<FStateTreeInstanceData> : FRequireAll {};
-} // namespace UE::Ness
+} // namespace Ness

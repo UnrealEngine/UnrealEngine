@@ -8,7 +8,7 @@
 #include "NessInternalFormat.h"
 #include "NessInternalRead.h"
 
-namespace UE::Ness
+namespace Ness
 {
 
 int32 FDiffContext::AddDiff(FDiffNode&& Node)
@@ -655,4 +655,4 @@ uint32 GetTypeHash(const FDiffPath& Path)
 	return Hash;
 }
 
-} // namespace UE::Ness
+} // namespace Ness

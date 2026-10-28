@@ -8,13 +8,15 @@ struct FOverriddenPropertyNode;
 struct FOverriddenPropertyNodeID;
 struct FOverriddenPropertySet;
 
-namespace UE::Ness
+namespace Ness
 {
-
 class FBaseline;
 struct FBindId;
 struct FBuiltStruct;
 struct FSaveContext;
+} // namespace Ness
+namespace Ness::UE
+{
 
 FName GetOverrideIdPropertyName(const FOverriddenPropertyNodeID& Id);
 const UObject* GetOverrideIdObject(const FOverriddenPropertyNodeID& Id);
@@ -25,4 +27,4 @@ const FOverriddenPropertySet* GetSaveOverrides();
 
 bool IsExternalizedArray(const FOverriddenPropertyNode* Node);
 
-} // namespace UE::Ness
+} // namespace Ness::UE

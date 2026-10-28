@@ -10,7 +10,7 @@
 class FText;
 enum class ETextPersistenceKind : uint8;
 
-namespace UE::Ness
+namespace Ness::UE
 {
 class FTextKindIds;
 
@@ -32,10 +32,16 @@ struct FTextBinding : FTextBindingBase
 	void Save(FMemberBuilder& Dst, const FText& Src, const FText* Default, const FSaveContext& Ctx) const;
 	void Load(FText& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
 };
-template<> struct TCustomBind<FText> { using Type = FTextBinding; };
+} // namespace Ness::UE
+namespace Ness
+{
+template<> struct TCustomBind<FText> { using Type = Ness::UE::FTextBinding; };
 template<> struct TOccupancyOf<FText> : FRequireAll {};
+} // namespace Ness
+namespace Ness::UE
+{
 
 // Binds FText and internal types
 [[nodiscard]] TPimplPtr<struct FTextBindings> BindTextTypes();
 
-} // namespace UE::Ness
+} // namespace Ness::UE

@@ -7,7 +7,7 @@
 class UEnum;
 class UStruct;
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 // Register and drop the ids of runtime typed enums and structs in the global dynamic ids,
@@ -21,4 +21,4 @@ FDualStructId	DropDynamicStruct(const UStruct* Struct);
 // The global dynamic ids, exists only to be wrapped as the inner of internal IDynamicIds sub classes
 const IDynamicIds& GetUEDynamicIds();
 
-} // namespace UE::Ness
+} // namespace Ness::UE

@@ -8,7 +8,7 @@
 
 #define UE_API NESSCORE_API
 
-namespace UE::Ness
+namespace Ness
 {
 
 class FNestedScopeIndexer
@@ -151,10 +151,10 @@ public:
 protected:
 	TSet<NameT>									Names;
 
-	virtual void	AppendString(FUtf8Builder& Out, FNameId Id) const override final	{ UE::Ness::AppendString(Out, ResolveName(Id));}
+	virtual void	AppendString(FUtf8Builder& Out, FNameId Id) const override final	{ Ness::AppendString(Out, ResolveName(Id));}
 	virtual FNameId	IndexLiteral(FAnsiStringView Name) override final					{ return MakeName(NameT(Name)); }
 };
 
-} // namespace UE::Ness
+} // namespace Ness
 
 #undef UE_API

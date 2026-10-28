@@ -5,7 +5,7 @@
 #include "NessTypes.h"
 #include "Containers/StringView.h"
 
-namespace UE::Ness
+namespace Ness
 {
 
 struct FLiterals
@@ -56,4 +56,4 @@ struct FLiterals
 };
 extern const FLiterals GLiterals;
 
-} // namespace UE::Ness
+} // namespace Ness

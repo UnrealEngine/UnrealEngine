@@ -17,7 +17,7 @@ class UPackage;
 class UStruct;
 struct FSavePackageArgs;
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 struct FDiffObjectContext;

@@ -5,7 +5,7 @@
 #include "NessPropertyBindingFactories.h"
 #include "UObject/UnrealType.h"
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -363,4 +363,4 @@ void FSetBindings::Unbind(FBindId Id, FSetProperty*)
 	}
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE

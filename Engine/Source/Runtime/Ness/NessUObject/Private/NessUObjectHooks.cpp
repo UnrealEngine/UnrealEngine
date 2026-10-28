@@ -23,7 +23,7 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectThreadContext.h"
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -184,7 +184,7 @@ bool ShouldUseHooks(FArchive& Archive, const UObject* Object)
 	// data was saved against. Skip them for now.
 	// Todo: handle placeholders in a better way so that we don't look at unrelated schemas (we might need
 	// to do some impersonation as well).
-	if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(Object))
+	if (::UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(Object))
 	{
 		return false;
 	}
@@ -392,6 +392,6 @@ void SetEngineHooks(EHookMode Mode)
 #endif // WITH_EDITOR
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE
 
 #endif // UE_WITH_NESS

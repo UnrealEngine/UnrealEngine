@@ -24,7 +24,7 @@
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectGlobals.h"
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 // Property bag descriptors dedupe globally, unique member names ensure
@@ -901,6 +901,6 @@ TEST_CASE_NAMED(FNessUObjectLargeStaticArrayLifetimeTest, "System::Core::Seriali
 	CHECK(Stats.NumFreedBindings.load() == NumFreedBefore + 2);
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE
 
 #endif // WITH_TESTS

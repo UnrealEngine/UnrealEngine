@@ -14,7 +14,7 @@
 class FArchive;
 class UObject;
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 class FLoadingHooks
@@ -52,6 +52,6 @@ struct FLoadingHooks::FState
 	TPair<FSensitiveName, FSensitiveName>	NameRemap;
 };
 
-} // namespace UE::Ness
+} // namespace Ness::UE
 
 #endif // UE_WITH_NESS

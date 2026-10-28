@@ -19,7 +19,7 @@
 using namespace ::UE::Verse;
 using FDynamicallyTypedValue = ::UE::FDynamicallyTypedValue;
 
-namespace UE::Ness::Test
+namespace Ness::UE::Test
 {
 
 struct FObjectHandleBinding final : ICustomBinding
@@ -196,7 +196,7 @@ static FBindContext MakeTestDiffContext()
 }
 
 TEST_CASE_NAMED(FVerseNessDynamicTypeTest,
-	"System::Core::Serialization::Ness::Verse::DynamicallyTypedValue",
+	"System::Core::Serialization::Ness::UE::DynamicallyTypedValue",
 	"[Core][Ness][SmokeFilter]")
 {
 	SECTION("Diff_Null_vs_Null")
@@ -518,6 +518,6 @@ TEST_CASE_NAMED(FVerseNessDynamicTypeTest,
 	}
 }
 
-} // namespace UE::Ness::Test
+} // namespace Ness::UE::Test
 
 #endif // WITH_TESTS && !defined(PLATFORM_COMPILER_IWYU)

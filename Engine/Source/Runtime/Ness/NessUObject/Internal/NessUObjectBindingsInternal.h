@@ -14,11 +14,9 @@
 
 class UField;
 class UStruct;
-
-namespace UE::Ness
+namespace Ness { struct ILeafRangeBinding; }
+namespace Ness::UE
 {
-
-struct ILeafRangeBinding;
 
 UE_API void		BindStruct(FBindId Id, const UStruct* Struct); // Bind both Schema & Defaults
 UE_API FType 	IndexType(const UField* Field);
@@ -26,6 +24,6 @@ UE_API FType 	IndexType(const UField* Field);
 UE_INTERNAL UE_API const ILeafRangeBinding& GetVerseStringLeafBinding();
 UE_INTERNAL UE_API void BindUObjectModuleOnce();
 
-} // namespace UE::Ness
+} // namespace Ness::UE
 
 #undef UE_API

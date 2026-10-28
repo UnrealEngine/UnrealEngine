@@ -11,7 +11,7 @@
 #include "Containers/Set.h"
 #include "Containers/StaticArray.h"
 
-namespace UE::Ness::Upgrade
+namespace Ness::Upgrade
 {
 
 class FEnumLoosener;
@@ -631,4 +631,4 @@ private:
 	const FEnumDecomposition*			Link(FEnumId Id, TConstArrayView<FMidDecomposedTarget> Decomp, const FOps& Ops);
 };
 
-} // namespace UE::Ness::Upgrade
+} // namespace Ness::Upgrade

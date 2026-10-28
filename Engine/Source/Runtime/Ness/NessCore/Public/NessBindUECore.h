@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Algo/Find.h"
+#include "Containers/Array.h"
 #include "Containers/Set.h"
 #include "Math/IntPoint.h"
 #include "Math/Quat.h"
@@ -16,6 +17,7 @@
 #include "NessLoadMember.h"
 #include "NessSaveMember.h"
 #include "NessStringUtil.h"
+#include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 
 #define UE_API NESSCORE_API
@@ -35,12 +37,12 @@ NESS_REFLECT_STRUCT(, FIntPoint, void, X, Y);
 }
 
 template <typename T>
-struct TIsContiguousContainer<UE::Ness::TRangeView<T>>
+struct TIsContiguousContainer<Ness::TRangeView<T>>
 {
 	static inline constexpr bool Value = true;
 };
 
-namespace UE::Ness {
+namespace Ness::UE {
 
 class FSensitiveName
 {
@@ -135,88 +137,10 @@ FNameEntryId FSensitiveName::InitDisplayId(FName Name)
 #endif
 #endif
 
-
-//class FReflection
-//{
-//	TIdIndexer<FName>	Names;
-//	FRuntime			Types;
-//
-//public:
-//	TIdIndexer<FName>&		GetIds() { return Names; }
-
-	//template<typename Ctti>
-	//FStructSchemaId			BindStruct();
-
-	//template<typename Ctti>
-	//FStructSchemaId			BindStructInterlaced(TConstArrayView<FMemberBinding> NonCttiMembers);
-	//FStructSchemaId			BindStruct(FStructSchemaId Id, const ICustomBinding& Custom);
-	//FStructSchemaId			BindStruct(FType Type, FOptionalSchemaId Super, TConstArrayView<FNamedMemberBinding> Members, EMemberPresence Occupancy);
-	//void					DropStruct(FStructSchemaId Id) { Types.DropStruct(Id); }
-
-	//template<typename Ctti>
-	//FEnumSchemaId			BindEnum();
-	//FEnumSchemaId			BindEnum(FType Type, EEnumMode Mode, ELeafWidth Width, TConstArrayView<FEnumerator> Enumerators);
-	//void					DropEnum(FEnumSchemaId Id) { Types.DropEnum(Id); }
-//};
-//
-//UE_API FReflection GReflection;
-//
-//struct FIds
-//{
-//	static FMemberId		IndexMember(FAnsiStringView Name)			{ return GReflection.GetIds().NameMember(FName(Name)); }
-//	static FTypenameId		IndexTypename(FAnsiStringView Name)			{ return GReflection.GetIds().MakeTypename(FName(Name)); }
-//	static FScopeId			IndexCurrentModule()						{ return GReflection.GetIds().MakeScope(FName(UE_MODULE_NAME)); }
-//	static FType			IndexNativeType(FAnsiStringView Typename)	{ return {IndexCurrentModule(), IndexTypename(Typename)}; }
-//	static FEnumSchemaId	IndexEnum(FType Name)						;
-//	static FEnumSchemaId	IndexEnum(FAnsiStringView Name)				;
-//	static FStructSchemaId	IndexStruct(FType Name)					;
-//	static FStructSchemaId	IndexStruct(FAnsiStringView Name)			;
-//	
-//};
-
-// todo: use generic cached instance template?
-//template<class Ids>
-//FScopeId GetModuleScope()
-//{
-//	static FScopeId Id = Ids::IndexScope(UE_MODULE_NAME);
-//	return Id;
-//}
-
-//template<class Ctti>
-//class TBindRtti
-//{
-//	FSchemaId Id;
-//public:
-//	TBindRtti() : Id(BindRtti<Ctti, FIds>(GReflection.GetTypes()))
-//	{}
-//
-//	~TBindRtti()
-//	{
-//		if constexpr (std::is_enum_v<Ctti::Type>)
-//		{
-//			GReflection.DropEnum(static_cast<FEnumSchemaId>(Id));
-//		}
-//		else
-//		{
-//			GReflection.DropStruct(static_cast<FStructSchemaId>(Id));
-//		}
-//	}
-//};
-
-} // namespace UE::Ness
-
-//#define UEPP_BIND_STRUCT(T) 
-	
 //////////////////////////////////////////////////////////////////////////
 // Below container bindings should be moved to some suitable header
 //////////////////////////////////////////////////////////////////////////
 
-#include "Containers/Array.h"
-#include "Containers/Set.h"
-#include "Templates/UniquePtr.h"
-
-namespace UE::Ness
-{
 
 template <typename T, class Allocator>
 struct TArrayBinding : IItemRangeBinding
@@ -1159,9 +1083,9 @@ struct TVariantBinding : ICustomBinding
 
 UE_API FEnumId DeclarePixelFormat();
 
-} // namespace UE::Ness
+} // namespace Ness::UE
 
-namespace UE::Ness
+namespace Ness
 {
 
 template <> struct TTypename<FName>					{ inline static constexpr std::string_view DeclName = "Name"; };
@@ -1262,47 +1186,47 @@ struct TTypename<TMap<K, V, SetAllocator, KeyFuncs>>
 };
 
 template<>
-UE_API void AppendString(FUtf8StringBuilderBase& Out, const FSensitiveName& Name);
+UE_API void AppendString(FUtf8StringBuilderBase& Out, const Ness::UE::FSensitiveName& Name);
 
 template<typename T, typename Allocator>
 struct TRangeBind<TArray<T, Allocator>>
 {
-	using Type = TArrayBinding<T, Allocator>;
+	using Type = Ness::UE::TArrayBinding<T, Allocator>;
 };
 
-template<> struct TRangeBind<FString> { using Type = TStringBinding<FString>; };
-template<> struct TRangeBind<FAnsiString> {	using Type = TStringBinding<FAnsiString>; };
-template<> struct TRangeBind<FUtf8String> {	using Type = TStringBinding<FUtf8String>; };
-template<> struct TRangeBind<FVerseString> { using Type = TStringBinding<FVerseString>; };
+template<> struct TRangeBind<FString> { using Type = Ness::UE::TStringBinding<FString>; };
+template<> struct TRangeBind<FAnsiString> {	using Type = Ness::UE::TStringBinding<FAnsiString>; };
+template<> struct TRangeBind<FUtf8String> {	using Type = Ness::UE::TStringBinding<FUtf8String>; };
+template<> struct TRangeBind<FVerseString> { using Type = Ness::UE::TStringBinding<FVerseString>; };
 
 template<typename T>
 struct TRangeBind<TUniquePtr<T>>
 {
-	using Type = TUniquePtrBinding<T>;
+	using Type = Ness::UE::TUniquePtrBinding<T>;
 };
 
 template <typename T, typename KeyFuncs, typename SetAllocator>
 struct TCustomBind<TSet<T, KeyFuncs, SetAllocator>>
 {
-	using Type = TSetDeltaBinding<T, KeyFuncs, SetAllocator>;
+	using Type = Ness::UE::TSetDeltaBinding<T, KeyFuncs, SetAllocator>;
 };
 
 template <typename K, typename V, typename SetAllocator, typename KeyFuncs>
 struct TCustomBind<TMap<K, V, SetAllocator, KeyFuncs>>
 {
-	using Type = TMapDeltaBinding<K, V, SetAllocator, KeyFuncs>;
+	using Type = Ness::UE::TMapDeltaBinding<K, V, SetAllocator, KeyFuncs>;
 };
 
 template <typename T, typename F = DefaultKeyFuncs<T>, typename A = FDefaultSetAllocator>
-using TSetRangeSerializer = TRangeSerializer<TSet<T,F,A>, TSetBinding<T,F,A>>;
+using TSetRangeSerializer = TRangeSerializer<TSet<T,F,A>, Ness::UE::TSetBinding<T,F,A>>;
 
 template <typename K, typename V, typename A = FDefaultSetAllocator, typename F = TDefaultMapHashableKeyFuncs<K,V,false>>
-using TMapRangeSerializer = TRangeSerializer<TMap<K,V,A,F>, TMapBinding<K,V,A,F>>;
+using TMapRangeSerializer = TRangeSerializer<TMap<K,V,A,F>, Ness::UE::TMapBinding<K,V,A,F>>;
 
 template<typename T>
 struct TRangeBind<TOptional<T>>
 {
-	using Type = TOptionalBinding<T>;
+	using Type = Ness::UE::TOptionalBinding<T>;
 };
 
 template<> struct TOccupancyOf<FQuat> : FRequireAll {};
@@ -1312,10 +1236,10 @@ template<> struct TOccupancyOf<FGuid> : FRequireAll {};
 template<> struct TOccupancyOf<FColor> : FRequireAll {};
 template<> struct TOccupancyOf<FLinearColor> : FRequireAll {};
 
-template<> struct TCustomBind<FTransform> {	using Type = FTransformBinding; };
-template<> struct TCustomBind<FGuid> { using Type = FGuidBinding; };
-template<> struct TCustomBind<FColor> { using Type = FColorBinding; };
-template<> struct TCustomBind<FLinearColor> { using Type = FLinearColorBinding; };
+template<> struct TCustomBind<FTransform> {	using Type = Ness::UE::FTransformBinding; };
+template<> struct TCustomBind<FGuid> { using Type = Ness::UE::FGuidBinding; };
+template<> struct TCustomBind<FColor> { using Type = Ness::UE::FColorBinding; };
+template<> struct TCustomBind<FLinearColor> { using Type = Ness::UE::FLinearColorBinding; };
 
 
 template<typename K, typename V>
@@ -1324,7 +1248,7 @@ struct TOccupancyOf<TPair<K, V>> : FRequireAll {};
 template<typename K, typename V> requires (!std::is_default_constructible_v<TPair<K,V>>)
 struct TCustomBind<TPair<K, V>>
 {
-	using Type = TPairBinding<K, V>;
+	using Type = Ness::UE::TPairBinding<K, V>;
 };
 
 template<Enumeration E>
@@ -1333,15 +1257,15 @@ struct TOccupancyOf<TEnumAsByte<E>> : FRequireAll {};
 template<Enumeration E> requires (requires { CttiOfPtr((E*)nullptr); })
 struct TCustomBind<TEnumAsByte<E>>
 {
-	using Type = TAuxEnumAsByteBinding<E>;
+	using Type = Ness::UE::TAuxEnumAsByteBinding<E>;
 };
 
 template<typename... Ts>
 struct TCustomBind<TVariant<Ts...>>
 {
-	using Type = TVariantBinding<Ts...>;
+	using Type = Ness::UE::TVariantBinding<Ts...>;
 };
 
-} // namespace UE::Ness
+} // namespace Ness
 
 #undef UE_API

@@ -13,7 +13,7 @@
 
 #define UE_API NESSCORE_API
 
-namespace UE::Ness 
+namespace Ness 
 {
 
 class FBaseline;
@@ -752,6 +752,6 @@ struct FIdTranslator : FIdTranslatorBase
 UE_API FSchemaBatch*	CreateTranslatedSchemas(const FSchemaBatch& Schemas, FIdBinding NewIds);
 UE_API void				DestroyTranslatedSchemas(const FSchemaBatch* Schemas);
 
-} // namespace UE::Ness
+} // namespace Ness
 
 #undef UE_API

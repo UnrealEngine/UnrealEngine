@@ -4,7 +4,7 @@
 #include "NessUObjectRuntime.h"
 #include "RigVMCore/RigVMPropertyBag.h"
 
-namespace UE::Ness::RigVM
+namespace Ness::UE::RigVM
 {
 
 // Custom binding for FRigVMPropertyBag that delegates all serialization to its
@@ -15,7 +15,7 @@ struct FRigVMPropertyBagBinding : ICustomBinding
 {
 	FStructDeclarationPtr Declare(FBindId Id)
 	{
-		return UE::Ness::Declare(FStructSpec{ LowerCast(Id), GUEIds.Structs.InstancedPropertyBag, 0, EMemberPresence::AllowSparse, TConstArrayView<FMemberId>{}, TConstArrayView<FMemberSpec>{} });
+		return Ness::Declare(FStructSpec{ LowerCast(Id), GUEIds.Structs.InstancedPropertyBag, 0, EMemberPresence::AllowSparse, TConstArrayView<FMemberId>{}, TConstArrayView<FMemberSpec>{} });
 	}
 
 	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx) override
@@ -37,11 +37,11 @@ struct FRigVMPropertyBagBinding : ICustomBinding
 	}
 };
 
-} // namespace UE::Ness::RigVM
+} // namespace Ness::UE::RigVM
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 enum class EBindMode : uint8;
@@ -57,5 +57,5 @@ void CustomBindRigVMTypes(EBindMode Mode)
 	FDefaultRuntime::GetCustoms().BindStruct(Id, *Leak, Leak->Declare(Id), {});
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE
 

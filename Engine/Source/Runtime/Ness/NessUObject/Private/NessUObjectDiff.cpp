@@ -32,7 +32,7 @@ NESS_DEFINE_PRIVATE_MEMBER_NAMESPACE_BEGIN(FMulticastDelegate_Private)
 NESS_DEFINE_PRIVATE_MEMBER_PTR(FMulticastScriptDelegate, InvocationList, FMulticastScriptDelegate::InvocationListType);
 NESS_DEFINE_PRIVATE_MEMBER_NAMESPACE_END()
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 template<uint64 Mask>
@@ -1358,4 +1358,4 @@ void PrintDiff(FUtf8StringBuilderBase& Out, const FDiffObjectContext& Ctx)
 	}
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE

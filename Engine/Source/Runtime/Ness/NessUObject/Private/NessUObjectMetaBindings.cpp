@@ -18,7 +18,7 @@
 #endif
 
 // Temp hacks. Long-term either add FProperty getters for ctor/dtor/hash function pointers 
-// and delegate APIs for non-intrusive serialization or integrate UE::Ness into Core/CoreUObject
+// and delegate APIs for non-intrusive serialization or integrate Ness::UE into Core/CoreUObject
 
 UE_DEFINE_PRIVATE_MEMBER_PTR(TObjectPtr<UStruct>, GSuperStruct, UStruct, SuperStruct);
 
@@ -74,7 +74,7 @@ COREUOBJECT_API void UnhashObject(UObjectBase* Object);
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 static constexpr uint64 ParametricMask = CASTCLASS_FEnumProperty |
@@ -1444,6 +1444,6 @@ void CacheParametricProperties(const UStruct* Struct)
 	}
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

@@ -10,7 +10,7 @@
 #include "Containers/Map.h"
 #include "Misc/ScopeExit.h"
 
-namespace UE::Ness
+namespace Ness
 {
 
 // Maps declared / built ids to write ids
@@ -849,4 +849,4 @@ FStructSchemaId FWriter::WriteMembers(TArray64<uint8>& Out, FStructId BuiltId, c
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-} // namespace UE::Ness
+} // namespace Ness

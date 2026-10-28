@@ -6,7 +6,7 @@
 #include "Containers/Array.h"
 #include "Templates/UniquePtr.h"
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 // Delete Queue for bindings that release while there are active read schemas
@@ -31,4 +31,4 @@ private:
 	TArray<TUniquePtr<FRefCountedItemRangeBinding>>		Ranges;
 };
 
-} // namespace UE::Ness
+} // namespace Ness::UE

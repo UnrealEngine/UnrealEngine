@@ -23,7 +23,7 @@
 #include "UObject/NameBatchSerialization.h"
 #include "UObject/OverridableManager.h"
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -513,4 +513,4 @@ const FStructView* FLinkerBatchLoader::GetDefaultInstanceView(int32 ObjectIndex)
 	return DefaultInstanceViews.Find(static_cast<int32>(ObjectMap[ObjectIndex]));
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE

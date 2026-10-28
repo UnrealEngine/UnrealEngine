@@ -8,7 +8,7 @@
 #include "StructUtils/UserDefinedStruct.h"
 #include "UObject/Class.h"
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 struct FDefaultStruct
@@ -305,4 +305,4 @@ TConstArrayView<EPropertyFlags> FStructMetadata::GetMemberFlags(FBindId Id) cons
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-} // namespace UE::Ness
+} // namespace Ness::UE

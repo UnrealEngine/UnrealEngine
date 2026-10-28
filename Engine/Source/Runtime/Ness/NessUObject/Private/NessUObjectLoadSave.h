@@ -22,7 +22,7 @@ class UPropertyBag;
 class UStruct;
 struct FOverriddenPropertySet;
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 class FSensitiveName;
@@ -30,7 +30,13 @@ struct FUnsupportedStructIds;
 class FUObjectPacket;
 class FUObjectPacketBuilder;
 struct FUObjectPacketReport;
+} // namespace Ness::UE
+namespace Ness
+{
 class FWriter;
+} // namespace Ness
+namespace Ness::UE
+{
 struct FLinkerPropertyBindings;
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -210,4 +216,4 @@ private:
 	FLoadBatchPtr									Plans;
 };
 
-} // namespace UE::Ness
+} // namespace Ness::UE

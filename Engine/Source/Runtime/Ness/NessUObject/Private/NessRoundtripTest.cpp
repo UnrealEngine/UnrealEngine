@@ -43,7 +43,7 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -461,7 +461,7 @@ bool ShouldUseHooks(FArchive&, const UObject*);
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-// Similar to UE::Ness FMemoryBatch but for storing FArchive property serialization results
+// Similar to Ness::UE FMemoryBatch but for storing FArchive property serialization results
 struct FArchivedProperties
 {
 	TArray<uint8>			Data;
@@ -1140,7 +1140,7 @@ bool FLinkerSandbox::LoadObject(const FSerializeOverrideContext& Context)
 	if (Linker == nullptr)
 	{
 		// InstanceDataObject objects are transient and have no linker of their own.
-		checkf(UE::FPropertyBagRepository::Get().FindInstanceForDataObject(Object) != nullptr,
+		checkf(::UE::FPropertyBagRepository::Get().FindInstanceForDataObject(Object) != nullptr,
 			TEXT("Object '%s' has no linker and is not an InstanceDataObject"), *Object->GetFullName());
 		return false;
 	}
@@ -1177,7 +1177,7 @@ bool FLinkerSandbox::LoadProperties(const FSerializeOverrideContext& Context)
 	if (Linker == nullptr)
 	{
 		// InstanceDataObject objects are transient and have no linker of their own.
-		checkf(UE::FPropertyBagRepository::Get().FindInstanceForDataObject(Object) != nullptr,
+		checkf(::UE::FPropertyBagRepository::Get().FindInstanceForDataObject(Object) != nullptr,
 			TEXT("Object '%s' has no linker and is not an InstanceDataObject"), *Object->GetFullName());
 		return false;
 	}
@@ -1356,7 +1356,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 	FMemoryPropertyBatchBindings Customs(GUE.Customs);
 
 	// We want to ignore diffs that happen during TPS serialization when comparing the
-	// results of UE::Ness serialization. For this reason we start with TPS. Such
+	// results of Ness::UE serialization. For this reason we start with TPS. Such
 	// differences could be a result of the way objects are instantiated in the test.
 	FArchivedProperties Tps;
 	if (EnumHasAnyFlags(RoundtripFlags, ERoundtrip::TPS))
@@ -1383,7 +1383,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 
 	// Map: OriginalInstance -> Diff Paths, that we use as an ignore list.
 	// When a diff happens during the original vs TPS comparison we want to
-	// exclude it during the original vs UE::Ness comparison.
+	// exclude it during the original vs Ness::UE comparison.
 	TMap<UObject*, FDiffSet> IgnoreDiffMap;
 
 	if (EnumHasAnyFlags(RoundtripFlags, ERoundtrip::TPS))
@@ -1461,7 +1461,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 		FMemoryBatchLoader Batch(Customs.Overlay, Plain.Packet, Plain.RuntimeIds);
 		LoadNess(Batch, Instances);
 
-		// Diff original vs UE::Ness
+		// Diff original vs Ness::UE
 		UE_LOGFMT(LogNessUObject, Display, "Diffing UObjects roundtripped via Ness...");
 		FDiffContext DiffCtx = { FDefaultRuntime::MakeBindContext(Customs.Overlay), GatherMode };
 		TUtf8StringBuilder<256> NessDiffPaths;
@@ -2260,4 +2260,4 @@ int32 ResavePackages(TConstArrayView<UObject*> Objects, TConstArrayView<FName> S
 	return 0;
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE

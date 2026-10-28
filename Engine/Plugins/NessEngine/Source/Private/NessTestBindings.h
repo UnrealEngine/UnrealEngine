@@ -4,11 +4,11 @@
 
 #include "HAL/Platform.h"
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 enum class EBindMode : uint8;
 
 void CustomBindTestTypes(EBindMode Mode);
 
-} // namespace UE::Ness
+} // namespace Ness::UE

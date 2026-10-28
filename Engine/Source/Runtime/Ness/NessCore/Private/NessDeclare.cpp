@@ -6,7 +6,7 @@
 #include "Containers/Set.h"
 #include "Templates/RefCounting.h"
 
-namespace UE::Ness
+namespace Ness
 {
 
 // Note: For automated upgrade purposes it could be better to not strip out enum flag aliases,
@@ -261,4 +261,4 @@ const FStructDeclaration& IDeclarations::Get(FStructId Id) const
 	return *Out;
 }
 
-} // namespace UE::Ness
+} // namespace Ness

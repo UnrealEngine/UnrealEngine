@@ -5,7 +5,7 @@
 #include "NessBind.h"
 #include "NessVisitMember.h"
 
-namespace UE::Ness 
+namespace Ness 
 {
 
 struct FMemberBinderBase
@@ -87,4 +87,4 @@ struct FInnerIds
 	TConstArrayView<FEnumId>		GetEnumIds(uint32 NumEnums) const					{ return MakeArrayView(reinterpret_cast<const FEnumId*>(Ids.GetData() + Ids.Num() - NumEnums), NumEnums); }
 };
 
-} // namespace UE::Ness
+} // namespace Ness

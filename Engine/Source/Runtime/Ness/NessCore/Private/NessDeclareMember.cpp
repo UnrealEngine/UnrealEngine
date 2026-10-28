@@ -3,7 +3,7 @@
 #include "NessDeclareMember.h"
 #include "NessBuild.h"
 
-namespace UE::Ness
+namespace Ness
 {
 
 FMemberType& FMemberDeclaration::EditInnermostType(FScratchAllocator& Scratch)
@@ -30,4 +30,4 @@ FMemberDeclaration MakeNestedRangeDeclaration(FScratchAllocator& Scratch, ESizeT
 	return { FMemberType(SizeType), InnerRangeMember.Type, NumInnerRanges, InnerRangeMember.InnermostId, InnerRangeTypes };
 }
 
-} // namespace UE::Ness
+} // namespace Ness

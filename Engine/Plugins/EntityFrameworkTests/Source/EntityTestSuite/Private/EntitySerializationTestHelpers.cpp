@@ -200,21 +200,21 @@ UObject* FEntitySerializationTestHelpers::LoadObjectFromNormalDuplication(const 
 }
 
 #if ENTITY_SERIALIZATION_TEST_ENABLE_NESS
-// Same as SaveObjectToPackage but saves through UE::Ness::SaveTestPackage
+// Same as SaveObjectToPackage but saves through Ness::UE::SaveTestPackage
 FString FEntitySerializationTestHelpers::SaveObjectToNessPackage(UObject& ObjectToSave)
 {
 	const EntitySerializationTestHelpers::FPackageToSave ToSave = EntitySerializationTestHelpers::PreparePackageToSave(ObjectToSave);
-	const bool bIsSuccessful = UE::Ness::SaveTestPackage(ToSave.Package, ToSave.Root, ToSave.Filename, ToSave.SaveArgs);
+	const bool bIsSuccessful = Ness::UE::SaveTestPackage(ToSave.Package, ToSave.Root, ToSave.Filename, ToSave.SaveArgs);
 	return bIsSuccessful && IFileManager::Get().FileExists(*ToSave.Filename) ? ToSave.Filename : FString();
 }
 
-// Loads through UE::Ness::LoadTestPackage into a new package, like FCommonTestHelpers::LoadObjectFromNessPackage
+// Loads through Ness::UE::LoadTestPackage into a new package, like FCommonTestHelpers::LoadObjectFromNessPackage
 UObject* FEntitySerializationTestHelpers::LoadObjectFromNessPackage(const FString& Filename, const FString& NewObjectName)
 {
 	UPackage* ReloadedPackage = CreatePackage(*EntitySerializationTestHelpers::GetUniquePackageName(NewObjectName));
 	checkf(ReloadedPackage, TEXT("Expected the package to be created"));
 
-	if (UE::Ness::LoadTestPackage(ReloadedPackage, Filename, LOAD_Quiet) != ReloadedPackage)
+	if (Ness::UE::LoadTestPackage(ReloadedPackage, Filename, LOAD_Quiet) != ReloadedPackage)
 	{
 		return nullptr;
 	}

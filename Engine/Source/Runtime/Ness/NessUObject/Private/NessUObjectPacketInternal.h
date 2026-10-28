@@ -10,7 +10,7 @@ class FLinkerLoad;
 class FLinkerSave;
 class FPackageOffsetTable;
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 class FUObjectPacket;
@@ -145,4 +145,4 @@ private:
 	FUObjectPacketToc	Toc;
 };
 
-} // namespace UE::Ness
+} // namespace Ness::UE

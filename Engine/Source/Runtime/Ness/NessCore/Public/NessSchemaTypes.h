@@ -6,7 +6,7 @@
 
 #define UE_API NESSCORE_API
 
-namespace UE::Ness
+namespace Ness
 {
 
 struct FStructSchema;
@@ -84,6 +84,6 @@ struct FRangeSchema
 	const FMemberType*		NestedItemTypes;	// For nested ranges, can be out-of-bounds otherwise
 };
 
-} // namespace UE::Ness
+} // namespace Ness
 
 #undef UE_API

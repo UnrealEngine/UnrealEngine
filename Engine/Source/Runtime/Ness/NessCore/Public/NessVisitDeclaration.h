@@ -7,7 +7,7 @@
 
 #define UE_API NESSCORE_API
 
-namespace UE::Ness
+namespace Ness
 {
 
 struct FMemberDeclaration;
@@ -34,6 +34,6 @@ private:
 	uint16							InnerIdIdx = 0;
 };
 
-} // namespace UE::Ness
+} // namespace Ness
 
 #undef UE_API

@@ -12,7 +12,7 @@
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 static EMemberPresence GetOccupancy(const UStruct* Struct)
@@ -365,4 +365,4 @@ void SetPropertyBindMode(EBindMode Mode)
 	GDontBind = GetPropertiesToSkip(Mode);
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE

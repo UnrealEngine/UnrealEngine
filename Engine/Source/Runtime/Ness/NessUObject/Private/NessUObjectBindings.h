@@ -12,14 +12,16 @@ DECLARE_LOG_CATEGORY_EXTERN(LogNessUObject, Log, All);
 class FField;
 class FProperty;
 
-namespace UE::Ness
+namespace Ness
 {
-
 enum class EMemberPresence : uint8;
 struct FSaveContext;
 struct FSchemaBinding;
 struct FStructDeclaration;
 struct FStructSchemaHandle;
+} // namespace Ness
+namespace Ness::UE
+{
 
 template<uint64 Mask>
 static bool HasAny(uint64 Flags)
@@ -83,4 +85,4 @@ void			BindMembers(FBindId Id, EMemberPresence Occupancy, FOptionalDeclId SuperI
 
 void			UnbindMembers(const FSchemaBinding& Schema, const FStructDeclaration& Decl, const UStruct* Struct);
 
-} // namespace UE::Ness
+} // namespace Ness::UE

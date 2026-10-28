@@ -6,7 +6,7 @@
 
 #define UE_API NESSCORE_API
 
-namespace UE::Ness 
+namespace Ness 
 {
 
 union FDiffMetadata
@@ -99,6 +99,6 @@ struct FDiffPath : public TArray<FDiffNode>
 
 UE_API bool operator==(const FDiffPath& A, const FDiffPath& B);
 
-} // namespace UE::Ness
+} // namespace Ness
 
 #undef UE_API

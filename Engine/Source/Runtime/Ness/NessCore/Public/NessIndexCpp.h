@@ -12,7 +12,7 @@
 #include <array>
 #include <tuple>
 
-namespace UE::Ness
+namespace Ness
 {
 
 // Struct named via Ids' type tag
@@ -495,4 +495,4 @@ FEnumId GetEnumId() requires (TaggedEnum<Ids, E>)
 	return Private::IndexEnum<Ids>(NameEnum(typename Ids::template Tag<E>{}));
 }
 
-} // namespace UE::Ness
+} // namespace Ness

@@ -10,7 +10,7 @@
 #include "Algo/Find.h"
 #include <type_traits>
 
-namespace UE::Ness
+namespace Ness
 {
 
 FBaseline::FBaseline(FDefaultLink* Chain UE_LIFETIMEBOUND, int32 Num)
@@ -774,4 +774,4 @@ FRangeSaverBase::FRangeSaverBase(FScratchAllocator& Scratch, uint64 Num, SIZE_T 
 #endif
 {}
 
-} // namespace UE::Ness
+} // namespace Ness

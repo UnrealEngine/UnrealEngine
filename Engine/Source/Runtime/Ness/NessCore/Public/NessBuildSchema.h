@@ -10,7 +10,7 @@
 
 #define UE_API NESSCORE_API
 
-namespace UE::Ness
+namespace Ness
 {
 
 struct FMemberDeclaration;
@@ -77,6 +77,6 @@ private:
 // Extract runtime ids to side-channel for loading to avoid reindexing with IndexRuntimeIds()
 [[nodiscard]] UE_API TArray<FStructId> ExtractRuntimeIds(const FBuiltSchemas& In);
 
-} // namespace UE::Ness
+} // namespace Ness
 
 #undef UE_API

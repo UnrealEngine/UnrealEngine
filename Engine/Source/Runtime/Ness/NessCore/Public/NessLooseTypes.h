@@ -6,7 +6,7 @@
 #include "Memory/MemoryFwd.h"
 #include "Misc/Optional.h"
 
-namespace UE::Ness
+namespace Ness
 {
 class FLooseMember;
 struct FLooseNestedRange;
@@ -312,4 +312,4 @@ protected:
 	FLooseValue			Value;
 };
 
-} // namespace UE::Ness
+} // namespace Ness

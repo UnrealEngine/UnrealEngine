@@ -22,7 +22,7 @@
 class FField;
 class FProperty;
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 struct FInnerPropertyId;
@@ -135,4 +135,4 @@ struct FPropertyBindingFactories
 	FFieldBindings						Fields;
 };
 
-} // namespace UE::Ness
+} // namespace Ness::UE

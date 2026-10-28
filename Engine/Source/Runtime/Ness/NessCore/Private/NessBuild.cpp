@@ -9,7 +9,7 @@
 #include "Templates/TypeCompatibleBytes.h"
 #include "Hash/xxhash.h"
 
-namespace UE::Ness
+namespace Ness
 {
 
 uint8* FScratchAllocator::AllocateInNewPage(SIZE_T Size, uint32 Alignment)
@@ -296,4 +296,4 @@ FTypedRange FNestedRangeBuilder::BuildAndReset(FScratchAllocator& Scratch, ESize
 	return { MakeNestedRangeDeclaration(Scratch, SizeType, Member), Out };
 }
 
-} // namespace UE::Ness
+} // namespace Ness

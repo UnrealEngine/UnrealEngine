@@ -7,7 +7,7 @@
 
 #define UE_API NESSCORE_API
 
-namespace UE::Ness
+namespace Ness
 {
 
 struct FEnumSchema;
@@ -86,6 +86,6 @@ public:
 	UE_API virtual FParametricTypeView	Resolve(FParametricTypeId Id) const override final;
 };
 
-} // namespace UE::Ness
+} // namespace Ness
 
 #undef UE_API

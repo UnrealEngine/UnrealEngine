@@ -4,7 +4,7 @@
 #include "NessUObjectBindings.h"
 #include "UObject/Class.h"
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 FGlobalIds::FGlobalIds()
@@ -271,4 +271,4 @@ namespace Private
 
 } // namespace Private
 
-} // namespace UE::Ness
+} // namespace Ness::UE

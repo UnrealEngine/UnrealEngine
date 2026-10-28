@@ -34,14 +34,9 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #endif
 
-namespace UE::Ness
-{
+namespace Ness::UE { struct FDiffObjectContext; }
 
-struct FDiffObjectContext;
-
-} // namespace UE::Ness
-
-static bool DiffStateTreeInstanceData(const void* A, const void* B, const FStructProperty*, UE::Ness::FDiffObjectContext& Ctx)
+static bool DiffStateTreeInstanceData(const void* A, const void* B, const FStructProperty*, Ness::UE::FDiffObjectContext& Ctx)
 {
 	if (A == B)
 	{
@@ -53,7 +48,7 @@ static bool DiffStateTreeInstanceData(const void* A, const void* B, const FStruc
 		return true;
 	}
 
-	return UE::Ness::DiffStructs(
+	return Ness::UE::DiffStructs(
 		&static_cast<const FStateTreeInstanceData*>(A)->GetStorage(),
 		&static_cast<const FStateTreeInstanceData*>(B)->GetStorage(),
 		FStateTreeInstanceStorage::StaticStruct(), Ctx);
@@ -62,9 +57,9 @@ static bool DiffStateTreeInstanceData(const void* A, const void* B, const FStruc
 // Temporary maintained filter to ignore diffs reported by RoundtripViaLinkerBatch
 // that currently relies on IsIdentical property comparisons of loaded objects.
 // This will be replaced with a more robust and scalable approach that also captures custom bound data.
-static const UE::Ness::FLinkerDiffSettings& GetLinkerDiffSettings()
+static const Ness::UE::FLinkerDiffSettings& GetLinkerDiffSettings()
 {
-	static UE::Ness::FLinkerDiffSettings Settings
+	static Ness::UE::FLinkerDiffSettings Settings
 	{
 		.BypassNativeIdenticalStructs
 		{
@@ -159,7 +154,7 @@ static void LoadObjectsFile(TArray<UObject*>& Out, FStringView FileString)
 
 static void LoadObjectsTest(TArray<UObject*>& Out)
 {
-	using namespace UE::Ness;
+	using namespace Ness::UE;
 	Out.Append(CreateTestAssets());
 }
 
@@ -413,9 +408,9 @@ static TArray<FName> ParseSkipAssets(FStringView Params)
 	return SkipPackages;
 }
 
-static UE::Ness::ESandboxMode ParseSandboxMode(FStringView Params)
+static Ness::UE::ESandboxMode ParseSandboxMode(FStringView Params)
 {
-	using namespace UE::Ness;
+	using namespace Ness::UE;
 
 	constexpr FStringView SandboxSwitch = TEXTVIEW("-sb=");
 	const int32 Index = Params.Find(SandboxSwitch);
@@ -441,9 +436,9 @@ static UE::Ness::ESandboxMode ParseSandboxMode(FStringView Params)
 	return ESandboxMode::Wipe;
 }
 
-static UE::Ness::EPrint ParsePrintFlags(FStringView Params)
+static Ness::UE::EPrint ParsePrintFlags(FStringView Params)
 {
-	using namespace UE::Ness;
+	using namespace Ness::UE;
 	EPrint PrintFlags = EPrint::None;
 	if (Params.Find(TEXT("-text")) != INDEX_NONE)
 	{
@@ -639,7 +634,7 @@ UNessMemoryRoundtripCommandlet::UNessMemoryRoundtripCommandlet(const FObjectInit
 
 int32 UNessMemoryRoundtripCommandlet::Main(const FString& Params)
 {
-	using namespace UE::Ness;
+	using namespace Ness::UE;
 
 	TArray<UObject*> Objects = LoadObjects(Params);
 	TArray<FName> SkipPackages = ParseSkipAssets(Params);
@@ -665,7 +660,7 @@ UNessLinkerRoundtripCommandlet::UNessLinkerRoundtripCommandlet(const FObjectInit
 
 int32 UNessLinkerRoundtripCommandlet::Main(const FString& Params)
 {
-	using namespace UE::Ness;
+	using namespace Ness::UE;
 
 	TArray<UObject*> Objects = LoadObjects(Params);
 	TArray<FName> SkipPackages = ParseSkipAssets(Params);
@@ -706,7 +701,7 @@ UNessResaveCommandlet::UNessResaveCommandlet(const FObjectInitializer& Init)
 ////////////////////////////////////////////////////////////////////////////////
 int32 UNessResaveCommandlet::Main(const FString& Params)
 {
-	using namespace UE::Ness;
+	using namespace Ness::UE;
 
 	InitWorlds();
 

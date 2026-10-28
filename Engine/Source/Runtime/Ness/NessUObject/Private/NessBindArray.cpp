@@ -6,7 +6,7 @@
 #include "NessUObjectBindings.h"
 #include "UObject/UnrealType.h"
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -354,4 +354,4 @@ FDualStructId FArrayPropertyBindings::BindStaticArray(FMemberBinding Element, ui
 	return StaticArrayId;
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE

@@ -6,9 +6,9 @@
 
 class UObject;
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 TArray<UObject*> CreateTestAssets();
 
-} // namespace UE::Ness
+} // namespace Ness::UE

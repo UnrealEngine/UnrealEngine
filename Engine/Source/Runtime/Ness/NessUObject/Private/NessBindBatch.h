@@ -17,13 +17,15 @@
 
 class UScriptStruct;
 
-namespace UE::Ness
+namespace Ness
 {
-
 class FMemberBuilder;
 struct FMemcpyLoadPlan;
 struct FSaveContext;
 struct FStructLoadView;
+} // namespace Ness
+namespace Ness::UE
+{
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -153,4 +155,4 @@ private:
 	TOptionalCustomPropertyBinding<FLazyObjectPtr, BatchType>						LazyObjectPtr;
 };
 
-} // namespace UE::Ness
+} // namespace Ness::UE

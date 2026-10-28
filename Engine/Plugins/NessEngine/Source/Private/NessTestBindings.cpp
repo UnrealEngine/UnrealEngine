@@ -7,14 +7,14 @@
 #include "NessTestTypes.h"
 #include "NessUObjectRuntime.h"
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 namespace NessTestWithCustomBinding
 {
 
 /** 
- *  Custom UE::Ness binding for FNessInstancedStructTestCustomBound — serializes members explicitly by name.
+ *  Custom Ness::UE binding for FNessInstancedStructTestCustomBound — serializes members explicitly by name.
  *  Used to exercise the FInstancedStruct binding when the inner struct itself has a custom binding. 
  * 
  *  todo: once custom binding can forward to schema simplify this implementation to avoid having to keep it in sync to avoid diffs. 
@@ -61,17 +61,17 @@ void CustomBindTestTypes(EBindMode Mode)
 	new TScopedDefaultUStructBinding<FNessInstancedStructTestCustomBound, NessTestWithCustomBinding::FCustomBinding>();
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE
 
 #else
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 void CustomBindTestTypes(EBindMode)
 {
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE
 
 #endif // WITH_TESTS && !defined(PLATFORM_COMPILER_IWYU)

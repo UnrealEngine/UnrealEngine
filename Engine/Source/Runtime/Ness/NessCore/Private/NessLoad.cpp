@@ -14,7 +14,7 @@
 #include "Misc/Optional.h"
 #include <type_traits>
 
-namespace UE::Ness
+namespace Ness
 {
 
 // Duplicated runtime FSchemaBinding with FStructSchemaId load ids instead of runtime FInnerId
@@ -1225,14 +1225,14 @@ public:
 		{
 			for (uint8* It = Items.Data; It != End; It += ItemSize)
 			{
-				UE::Ness::ConstructAndLoadStruct(It, FByteReader(ByteIt.GrabSkippableSlice()), Id, Batch);
+				Ness::ConstructAndLoadStruct(It, FByteReader(ByteIt.GrabSkippableSlice()), Id, Batch);
 			}
 		}
 		else
 		{
 			for (uint8* It = Items.Data; It != End; It += ItemSize)
 			{
-				UE::Ness::LoadStruct(It, FByteReader(ByteIt.GrabSkippableSlice()), Id, Batch);
+				Ness::LoadStruct(It, FByteReader(ByteIt.GrabSkippableSlice()), Id, Batch);
 			}
 		}
 	}
@@ -1362,7 +1362,7 @@ private:
 
 	void LoadMemberStruct(uint8* Member, FStructSchemaId Id)
 	{
-		UE::Ness::LoadStruct(Member, FByteReader(ByteIt.GrabSkippableSlice()), Id, Batch);
+		Ness::LoadStruct(Member, FByteReader(ByteIt.GrabSkippableSlice()), Id, Batch);
 	}
 
 	void LoadMemberRange(uint8* Member, const FLoadRangePlan& Plan)
@@ -1567,4 +1567,4 @@ void LoadSoleStruct(void* Dst, FStructLoadView Src)
 	//FLoadStructPlan Plan = Src.Schema.Batch[Src.Schema.LoadId];
 }
 
-} // namespace UE::Ness
+} // namespace Ness

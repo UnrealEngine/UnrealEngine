@@ -8,7 +8,7 @@
 class FArrayProperty;
 class FProperty;
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 
@@ -102,4 +102,4 @@ public:
 	void		 					UnbindStaticArray(FBindId StaticArrayId, uint32 ArrayDim, uint32 ElementSize);
 };
 
-} // namespace UE::Ness
+} // namespace Ness::UE

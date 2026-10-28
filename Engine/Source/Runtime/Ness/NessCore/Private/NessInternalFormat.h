@@ -5,7 +5,7 @@
 #include "NessInternalMemberUtil.h"
 #include "NessSchemaTypes.h"
 
-namespace UE::Ness
+namespace Ness
 {
 
 struct FSchemaBatchIterator;
@@ -159,4 +159,4 @@ inline constexpr uint64 GetLeafRangeSize(uint64 Num, FUnpackedLeafType Leaf)
 
 //////////////////////////////////////////////////////////////////////////
 
-} // namespace UE::Ness
+} // namespace Ness

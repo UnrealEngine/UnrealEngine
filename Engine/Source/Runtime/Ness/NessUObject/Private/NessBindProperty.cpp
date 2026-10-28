@@ -16,7 +16,7 @@
 #include "UObject/VerseValueProperty.h"
 #endif
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -354,7 +354,7 @@ void FPropertyBinder::BindMember(FProperty* Property)
 
 FStructDeclarationPtr FPropertyBinder::Declare() const
 {
-	return UE::Ness::Declare({LowerCast(Owner), Super, 0, Occupancy, Names, {Specs}});
+	return Ness::Declare({LowerCast(Owner), Super, 0, Occupancy, Names, {Specs}});
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -601,4 +601,4 @@ void UnbindMembers(const FSchemaBinding& Schema, const FStructDeclaration& Decl,
 	}
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE

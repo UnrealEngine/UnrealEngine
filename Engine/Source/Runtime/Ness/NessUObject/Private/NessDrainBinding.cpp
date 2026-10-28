@@ -6,7 +6,7 @@
 #include "NessUObjectStatsInternal.h"
 #include "Logging/StructuredLog.h"
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 void FBindingDrainQueue::Push(TUniquePtr<FRefCountedCustomBinding>&& Binding)
@@ -75,4 +75,4 @@ void FBindingDrainQueue::NotePark()
 	}
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE

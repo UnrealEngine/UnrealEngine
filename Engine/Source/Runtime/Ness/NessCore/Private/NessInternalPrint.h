@@ -10,7 +10,7 @@
 
 #define UE_API NESSCORE_API
 
-namespace UE::Ness
+namespace Ness
 {
 
 class FMarkupBuilder;
@@ -59,6 +59,6 @@ private:
 
 ///////////////////////////////////////////////////////////////////////////////
 
-} // namespace UE::Ness
+} // namespace Ness
 
 #undef UE_API

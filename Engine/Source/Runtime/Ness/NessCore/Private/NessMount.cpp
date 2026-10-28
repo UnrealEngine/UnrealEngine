@@ -6,7 +6,7 @@
 
 #include <atomic>
 
-namespace UE::Ness
+namespace Ness
 {
 
 const FStructSchema& FStructSchemaHandle::Resolve() const
@@ -168,4 +168,4 @@ uint32 FStableBatchIds::NumParametricTypes() const { return Schemas.NumParametri
 FNestedScope FStableBatchIds::Resolve(FNestedScopeId Id) const { return ResolveNestedScope(Schemas, Id); }
 FParametricTypeView FStableBatchIds::Resolve(FParametricTypeId Id) const { return ResolveParametricType(Schemas, Id); }
 
-} // namespace UE::Ness
+} // namespace Ness

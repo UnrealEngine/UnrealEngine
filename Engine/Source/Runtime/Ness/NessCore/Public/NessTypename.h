@@ -5,7 +5,7 @@
 #include "NessTypes.h"
 #include <string_view>
 
-namespace UE::Ness 
+namespace Ness 
 {
 
 // Trait that defines DeclName, BindName and template Parameters that's part of the typename
@@ -90,4 +90,4 @@ struct TDecimalTypename : FDecimalTypename { static constexpr uint64 Value = N; 
 template<typename T>
 concept DecimalTypename = std::is_base_of_v<FDecimalTypename, T>;
 
-} // namespace UE::Ness
+} // namespace Ness

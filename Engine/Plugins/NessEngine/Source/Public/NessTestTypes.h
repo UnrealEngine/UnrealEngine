@@ -80,7 +80,7 @@ class UNessTestEmptyDataAsset : public UDataAsset
 	GENERATED_BODY()
 };
 
-/** Test asset for exercising FInstancedStruct serialization through the UE::Ness custom binding. */
+/** Test asset for exercising FInstancedStruct serialization through the Ness::UE custom binding. */
 UCLASS()
 class UNessInstancedStructTestAsset : public UDataAsset
 {
@@ -140,7 +140,7 @@ public:
 	FInstancedStructContainer StructContainer;
 };
 
-/** Test asset for exercising FInstancedPropertyBag serialization through the UE::Ness custom binding. */
+/** Test asset for exercising FInstancedPropertyBag serialization through the Ness::UE custom binding. */
 UCLASS()
 class UNessPropertyBagTestAsset : public UDataAsset
 {
@@ -178,7 +178,7 @@ public:
 	FInstancedPropertyBag EmptyBag;
 };
 
-/** Test asset for exercising FText serialization through the UE::Ness custom bindings. One property
+/** Test asset for exercising FText serialization through the Ness::UE custom bindings. One property
  *  per supported text kind; each is set to a non-default value on the modified instance so the saved
  *  delta carries it, and left empty on the not-modified instance. */
 UCLASS()

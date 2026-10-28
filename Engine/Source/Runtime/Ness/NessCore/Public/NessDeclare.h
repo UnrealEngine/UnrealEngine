@@ -12,7 +12,7 @@
 
 template<typename T> class TRefCountPtr;
 
-namespace UE::Ness
+namespace Ness
 {
 struct FStructSpec;
 
@@ -116,6 +116,6 @@ struct IDeclarations
 	UE_API const FStructDeclaration&	Get(FStructId Id) const;
 };
 
-} // namespace UE::Ness
+} // namespace Ness
 
 #undef UE_API

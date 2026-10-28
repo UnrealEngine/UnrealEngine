@@ -11,7 +11,7 @@
 #include "NessSpecify.h"
 #include "Templates/RefCounting.h"
 
-namespace UE::Ness
+namespace Ness
 {
 
 static_assert(sizeof(ELeafBindType) == 1);
@@ -938,4 +938,4 @@ void DestroyTranslatedSchemas(const FSchemaBatch* Schemas)
 	FMemory::Free(const_cast<FSchemaBatch*>(Schemas));
 }
 
-} // namespace UE::Ness
+} // namespace Ness

@@ -14,7 +14,7 @@ NESS_DEFINE_PRIVATE_MEMBER_FUNCTION_PTR(FOverriddenPropertyNodeID, GetObject, co
 NESS_DEFINE_PRIVATE_MEMBER_FUNCTION_PTR(FOverriddenPropertyNodeID, GetPropertyName, FName() const);
 NESS_DEFINE_PRIVATE_MEMBER_NAMESPACE_END()
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 // Todo: This should be moved to an appropriate context that we can pass around.
@@ -235,4 +235,4 @@ bool IsExternalizedArray(const FOverriddenPropertyNode* ArrayNode)
 	return false;
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE

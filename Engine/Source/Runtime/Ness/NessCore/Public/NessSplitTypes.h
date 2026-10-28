@@ -5,7 +5,7 @@
 #include "NessTypes.h"
 #include <tuple>
 
-namespace UE::Ness
+namespace Ness
 {
 
 // Both the declared name and bind name of a struct
@@ -67,4 +67,4 @@ struct TSplitType : FSplitType
 	using Parameters = std::tuple<Ts...>;
 };
 
-} // namespace UE::Ness
+} // namespace Ness

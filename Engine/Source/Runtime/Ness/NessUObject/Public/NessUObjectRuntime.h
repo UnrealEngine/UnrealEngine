@@ -17,7 +17,7 @@
 
 struct FFieldPath;
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 struct FDefaultInstance { uint64 Ptr; };
@@ -166,8 +166,6 @@ struct TUEnumAsByteBinding : ICustomBinding
 	static void Plan(FMemcpyLoadPlan& Out) { Out.Size = sizeof(Type); }
 	static bool Diff(TEnumAsByte<E> A, TEnumAsByte<E> B, const FBindContext&) { return A != B; }
 };
-template<Enumeration E>
-struct TCustomBind<TEnumAsByte<E>> { using Type = TUEnumAsByteBinding<E>; };
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -182,7 +180,6 @@ struct FFieldPathBinding : ICustomBinding
 	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
 	static bool		Diff(const Type& A, const Type& B, const FBindContext&);
 };
-template<> struct TCustomBind<FFieldPath> { using Type = FFieldPathBinding; };
 
 struct FDelegateBinding : ICustomBinding
 {
@@ -195,7 +192,6 @@ struct FDelegateBinding : ICustomBinding
 	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
 	static bool		Diff(const Type& A, const Type& B, const FBindContext&);
 };
-template<> struct TCustomBind<FScriptDelegate> { using Type = FDelegateBinding; };
 
 struct FMulticastInlineDelegateBinding : ICustomBinding
 {
@@ -208,16 +204,20 @@ struct FMulticastInlineDelegateBinding : ICustomBinding
 	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
 	static bool		Diff(const Type& A, const Type& B, const FBindContext&);
 };
-template<> struct TCustomBind<FMulticastScriptDelegate> { using Type = FMulticastInlineDelegateBinding; };
+} // namespace Ness::UE
+namespace Ness
+{
+template<Enumeration E>
+struct TCustomBind<TEnumAsByte<E>> { using Type = Ness::UE::TUEnumAsByteBinding<E>; };
+template<> struct TCustomBind<FFieldPath> { using Type = Ness::UE::FFieldPathBinding; };
+template<> struct TCustomBind<FScriptDelegate> { using Type = Ness::UE::FDelegateBinding; };
+template<> struct TCustomBind<FMulticastScriptDelegate> { using Type = Ness::UE::FMulticastInlineDelegateBinding; };
 
-//////////////////////////////////////////////////////////////////////////
-
-template<> struct TExternallyBound<FColor, FDefaultRuntime> : std::true_type {};
-template<> struct TExternallyBound<FGuid, FDefaultRuntime> : std::true_type {};
-template<> struct TExternallyBound<FLinearColor, FDefaultRuntime> : std::true_type {};
-template<> struct TExternallyBound<FText, FDefaultRuntime> : std::true_type {};
-template<> struct TExternallyBound<FTransform, FDefaultRuntime> : std::true_type {};
-
-}
+template<> struct TExternallyBound<FColor, Ness::UE::FDefaultRuntime> : std::true_type {};
+template<> struct TExternallyBound<FGuid, Ness::UE::FDefaultRuntime> : std::true_type {};
+template<> struct TExternallyBound<FLinearColor, Ness::UE::FDefaultRuntime> : std::true_type {};
+template<> struct TExternallyBound<FText, Ness::UE::FDefaultRuntime> : std::true_type {};
+template<> struct TExternallyBound<FTransform, Ness::UE::FDefaultRuntime> : std::true_type {};
+} // namespace Ness
 
 #undef UE_API

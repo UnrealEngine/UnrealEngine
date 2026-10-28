@@ -3,7 +3,7 @@
 #include "NessIndex.h"
 #include "Hash/xxhash.h"
 
-namespace UE::Ness
+namespace Ness
 {
 
 FNestedScopeId FNestedScopeIndexer::Index(FNestedScope Scope)
@@ -206,4 +206,4 @@ FNumeralSequence FLiteralIndexerBase::IndexMemberNumerals(uint32 N)
 	return MakeArrayView(Numerals.GetData(), int32(N));
 }
 
-} // namespace UE::Ness
+} // namespace Ness

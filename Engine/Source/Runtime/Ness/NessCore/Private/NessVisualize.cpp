@@ -23,7 +23,7 @@
 	static_assert((uint64)Enum::Constant == (uint64)DbgVis::Enum::Constant);
 
 
-namespace UE::Ness
+namespace Ness
 {
 
 // Verify layouts for duplicated debug types for InternalBuild.h
@@ -111,4 +111,4 @@ void AssignReadSchemasDebuggingState(FSchemaBatch** Slots)
 
 } // namespace DbgVis
 
-} // namespace UE::Ness
+} // namespace Ness

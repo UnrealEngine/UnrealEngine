@@ -16,7 +16,7 @@
 #include "Misc/StringBuilder.h"
 #include <charconv>
 
-namespace UE::Ness
+namespace Ness
 {
 
 static constexpr bool PrintWithComments = true;
@@ -1773,4 +1773,4 @@ void PrintDiff(FUtf8Builder& Out, const FBatchIds& Ids, const FReadDiffPath& Dif
 	}
 }
 
-} // namespace UE::Ness
+} // namespace Ness

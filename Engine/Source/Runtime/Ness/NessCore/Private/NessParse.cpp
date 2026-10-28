@@ -17,7 +17,7 @@
 #include "NessWrite.h"
 #include <charconv>
 
-namespace UE::Ness
+namespace Ness
 {
 
 // specialization used by FTextIndexer/TIdIndexer<FSensitiveUtf8View>
@@ -2582,4 +2582,4 @@ void ParseYamlBatch(TArray64<uint8>& OutBinary, FUtf8StringView Yaml)
 	BatchParser.Parse(OutBinary);
 }
 
-} // namespace UE::Ness
+} // namespace Ness

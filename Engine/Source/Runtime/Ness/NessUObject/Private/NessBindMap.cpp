@@ -5,7 +5,7 @@
 #include "NessPropertyBindingFactories.h"
 #include "UObject/UnrealType.h"
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 FMapBindings::~FMapBindings() = default;
@@ -189,4 +189,4 @@ void FPairBindings::Unbind(FBindId Id)
 	}
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE

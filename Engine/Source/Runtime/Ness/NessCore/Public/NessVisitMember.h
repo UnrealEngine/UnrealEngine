@@ -6,7 +6,7 @@
 
 #define UE_API NESSCORE_API
 
-namespace UE::Ness 
+namespace Ness 
 {
 
 // Iterates over member bindings
@@ -45,6 +45,6 @@ protected: // for unit tests
 	FEnumId					GrabEnumSchema()		{ return GrabInnerId().AsEnum(); }
 };
 
-} // namespace UE::Ness
+} // namespace Ness
 
 #undef UE_API

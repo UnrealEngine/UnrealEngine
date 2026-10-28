@@ -5,7 +5,7 @@
 
 DECLARE_LOG_CATEGORY_EXTERN(LogNessEngine, Log, All);
 
-namespace UE::Ness
+namespace Ness::UE
 {
 	enum class EBindMode : uint8;
 
@@ -16,4 +16,4 @@ namespace UE::Ness
 	void CustomBindStateTreeTypes(EBindMode Mode);
 	void CustomBindRigVMTypes(EBindMode Mode);
 
-} // namespace UE::Ness
+} // namespace Ness::UE

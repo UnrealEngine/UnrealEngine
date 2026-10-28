@@ -6,7 +6,7 @@
 #include "NessUObjectBindingsInternal.h"
 #include "UObject/UObjectGlobals.h"
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -63,7 +63,7 @@ static void BindEngine(FName Name, ECompiledInUObjectsRegisteredStatus Status)
 	}
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -72,7 +72,7 @@ class FNessEngineModule final : public IModuleInterface
 	virtual void StartupModule() override
 	{
 		FModuleManager::Get().LoadModuleChecked<IModuleInterface>(TEXT("NessUObject"));
-		UE::Ness::GBindEngineHandle = FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.AddStatic(UE::Ness::BindEngine);
+		Ness::UE::GBindEngineHandle = FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.AddStatic(Ness::UE::BindEngine);
 	}
 };
 IMPLEMENT_MODULE(FNessEngineModule, NessEngine);

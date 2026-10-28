@@ -29,7 +29,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogNessUpgradeTests, Log, All);
 
-namespace UE::Ness::Upgrade::Test
+namespace Ness::Upgrade::Test
 {
 
 static TIdIndexer<FAnsiString>	GIds;
@@ -83,7 +83,7 @@ public:
 	const FStructDeclaration&				Declare(const char* Scope, const char* Name, std::initializer_list<const char*> MemberNames, TConstArrayView<FMemberSpec> MemberTypes, EMemberPresence Occupancy, FOptionalDeclId Super = NoId)
 	{
 		FDeclId Id = GIds.IndexDeclId(GIds.MakeType(Scope, Name));
-		return *Structs.Emplace(Id, UE::Ness::Declare({Id, Super, /* v */ 0, Occupancy, NameMembers(MemberNames), MemberTypes}));	
+		return *Structs.Emplace(Id, Ness::Declare({Id, Super, /* v */ 0, Occupancy, NameMembers(MemberNames), MemberTypes}));	
 	}
 
 private:
@@ -502,12 +502,12 @@ enum class ERename0 : uint8 {Same, OldA, OldB1, OldB2};
 enum class ERename : uint8 {Same, NewA, NewB};
 enum class EFlagify : uint8 {A, B};
 enum class EFlatten : uint8 {None, A, B, AB};
-NESS_REFLECT_ENUM(UE::Ness::Upgrade::Test, ERename0, Same, OldA, OldB1, OldB2);
-NESS_REFLECT_ENUM(UE::Ness::Upgrade::Test, ERename, Same, NewA, NewB);
-NESS_REFLECT_ENUM(UE::Ness::Upgrade::Test, EFlagify, A, B);
-NESS_REFLECT_ENUM(UE::Ness::Upgrade::Test, EFlatten, A, B, AB);
+NESS_REFLECT_ENUM(Ness::Upgrade::Test, ERename0, Same, OldA, OldB1, OldB2);
+NESS_REFLECT_ENUM(Ness::Upgrade::Test, ERename, Same, NewA, NewB);
+NESS_REFLECT_ENUM(Ness::Upgrade::Test, EFlagify, A, B);
+NESS_REFLECT_ENUM(Ness::Upgrade::Test, EFlatten, A, B, AB);
 //
-//template<> UE::Ness::Upgrade::Chronicle<ERename>(FHistory& Out)
+//template<> Ness::Upgrade::Chronicle<ERename>(FHistory& Out)
 //{
 //	FEnumChronicle Rename(Out, "", "ERename");
 //
@@ -516,7 +516,7 @@ NESS_REFLECT_ENUM(UE::Ness::Upgrade::Test, EFlatten, A, B, AB);
 //	//Rename<R0>.Rename("OldB2", "NewB");
 //}
 //
-//template<> UE::Ness::Upgrade::Chronicle<EFlagify>(FHistory& Out)
+//template<> Ness::Upgrade::Chronicle<EFlagify>(FHistory& Out)
 //{
 //	FEnumChronicle Flagify(Out, "", "EFlagify");
 //	Flagify.Record<R0>([](FEnumChronicle& Out)
@@ -527,7 +527,7 @@ NESS_REFLECT_ENUM(UE::Ness::Upgrade::Test, EFlatten, A, B, AB);
 //	//Flagify<R0>.Flagify("AB", {"A", "B"});
 //}
 //
-//template<> UE::Ness::Upgrade::Chronicle<EFlatten>(FHistory& Out)
+//template<> Ness::Upgrade::Chronicle<EFlatten>(FHistory& Out)
 //{
 //	FEnumChronicle Flatten(Out, "", "EFlatten");
 //	//Flatten<R0>.Flatten({}, "None");
@@ -537,10 +537,10 @@ NESS_REFLECT_ENUM(UE::Ness::Upgrade::Test, EFlatten, A, B, AB);
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 enum class EFlag : uint8 {None = 0, A = 8, B = 32, AB = 40};
-NESS_REFLECT_ENUM(UE::Ness::Upgrade::Test, EFlag, A, B);
+NESS_REFLECT_ENUM(Ness::Upgrade::Test, EFlag, A, B);
 
 struct FPoint { float X, Y; };
-NESS_REFLECT_STRUCT(UE::Ness::Upgrade::Test, FPoint, void, X, Y); 
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FPoint, void, X, Y); 
 inline bool operator==(FPoint A, FPoint B) { return A.X == B.X && A.Y == B.Y; }
 
 struct FBasicOld
@@ -556,7 +556,7 @@ struct FBasicOld
 	float		PointY;
 	FGuid		Guid; // Renamed to GuidRenamed to test struct renaming
 };
-NESS_REFLECT_STRUCT(UE::Ness::Upgrade::Test, FBasicOld, void, Widen, Rename, Reorder, Drop, Unchanged, FlagA, FlagB, PointX, PointY, Guid); 
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FBasicOld, void, Widen, Rename, Reorder, Drop, Unchanged, FlagA, FlagB, PointX, PointY, Guid); 
 
 struct FBasic
 {
@@ -571,13 +571,13 @@ struct FBasic
 
 	bool operator==(const FBasic&) const = default;
 };
-NESS_REFLECT_STRUCT(UE::Ness::Upgrade::Test, FBasic, void, Widen, Reorder, Renamed, Unchanged, Flags, Point, GuidAB, GuidCD);
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FBasic, void, Widen, Reorder, Renamed, Unchanged, Flags, Point, GuidAB, GuidCD);
 
 
 // Sugar-free API
 void Record(TChroniclesOf<FBasic> Out)
 {
-	FChronicler BasicOld(Out, "UE::Ness::Upgrade::Test", "FBasicOld");
+	FChronicler BasicOld(Out, "Ness::Upgrade::Test", "FBasicOld");
 
 	BasicOld.In<R1>([](IOps& Out)
 	{	
@@ -595,7 +595,7 @@ void Record(TChroniclesOf<FBasic> Out)
 		
 		// Partial declaration of the members / enumerators that will be accessed
 		// Note a chronicle might need multiple declarations for a type if it changed during chronicle
-		FEnumeratorList AB = Out.ListFlags(FTypename{"UE::Ness::Upgrade::Test", "EFlag"}, "A", "B");
+		FEnumeratorList AB = Out.ListFlags(FTypename{"Ness::Upgrade::Test", "EFlag"}, "A", "B");
 
 		// Executed last if only FlagA or FlagB was sparsely saved
 		Out.Add({~"FlagA"_B1, ~"FlagB"_B1}, {"Flags"_Enum(AB)}, [](FIns In, FOuts Out, FContext)
@@ -606,14 +606,14 @@ void Record(TChroniclesOf<FBasic> Out)
 			});
 	});
 	
-	FChronicler Basic(Out, "UE::Ness::Upgrade::Test", "FBasic");
+	FChronicler Basic(Out, "Ness::Upgrade::Test", "FBasic");
 	BasicOld.Rename<R1>(Basic.GetName());
 	Basic.In<R1>([](IOps& Out)
 	{
 		// Partial declaration of the members / enumerators that will be accessed
 		// Note a chronicle might need multiple declarations for a type if it changed during chronicle
 		
-		FMemberList XY = Out.ListMembers(FTypename{"UE::Ness::Upgrade::Test", "FPoint"}, "X"_F32, "Y"_F32);
+		FMemberList XY = Out.ListMembers(FTypename{"Ness::Upgrade::Test", "FPoint"}, "X"_F32, "Y"_F32);
 		Out.Add({ ~"PointX"_F32, ~"PointY"_F32 }, { "Point"_Struct(XY) }, [](FIns In, FOuts Out, FContext)
 			{
 				FOutMembers Point = Out[0].StructMembers();
@@ -646,22 +646,22 @@ void Record(TChroniclesOf<FBasic> Out)
 // Sugar / template sorcery (up to a few members) for type-safety & usability
 //void Record(TChroniclesOf<FBasic> Out)
 //{
-//	FChronicler BasicOld(Out, "UE::Ness::Upgrade::Test", "FBasicOld");	
+//	FChronicler BasicOld(Out, "Ness::Upgrade::Test", "FBasicOld");	
 //	BasicOld.In<R1>([](IOps& Out)
 //	{
 //		Out.Convert<uint32>("Widen"_U64);
 //		Out.Rename("Rename"_S32, "Renamed");
 //		Out.Drop("Drop"_F64);
 //
-//		FEnumFlagNames Flag = Out.NameFlags({"UE::Ness::Upgrade::Test", "EFlag"}, {"A", "B"});
+//		FEnumFlagNames Flag = Out.NameFlags({"Ness::Upgrade::Test", "EFlag"}, {"A", "B"});
 //		Out.Enumify({~"FlagA"_B1, ~"FlagB"_B1}, "Flags"_Enum(Flag));
 //	});
 //	
-//	FChronicler Basic(Out, "UE::Ness::Upgrade::Test", "FBasic");
+//	FChronicler Basic(Out, "Ness::Upgrade::Test", "FBasic");
 //	BasicOld.Rename<R1>(Basic.GetName());
 //	Basic.In<R1>([](IOps& Out)
 //	{
-//		FMemberList XY = Out.NameMembers({"UE::Ness::Upgrade::Test", "FPoint"}, {"X"_F32, "Y"_F32});
+//		FMemberList XY = Out.NameMembers({"Ness::Upgrade::Test", "FPoint"}, {"X"_F32, "Y"_F32});
 //		Out.Structify({ ~"PointX"_F32, ~"PointY"_F32 }, "Point"_Struct(XY));
 //		
 //		FStructId GuidId = Out.NameStruct({/*"/Script/CoreUObject"*/ "", "Guid"});
@@ -684,7 +684,7 @@ void Record(TChroniclesOf<FBasic> Out)
 //
 //void Record(TChroniclesOf<FBasic> Out)
 //{
-//	FChronicler BasicOld(Out, "UE::Ness::Upgrade::Test", "FBasicOld");
+//	FChronicler BasicOld(Out, "Ness::Upgrade::Test", "FBasicOld");
 //
 //	BasicOld.In<R1>([](IOps& Out)
 //	{	
@@ -700,7 +700,7 @@ void Record(TChroniclesOf<FBasic> Out)
 //
 //		Out.AddTypechecked({"Drop"_F64}, {}, [](double Drop, FOuts, FContext) {});
 //		
-//		FEnumFlagNames AB = Out.NameFlags({"UE::Ness::Upgrade::Test", "EFlag"}, {"A", "B"});
+//		FEnumFlagNames AB = Out.NameFlags({"Ness::Upgrade::Test", "EFlag"}, {"A", "B"});
 //		Out.AddTypechecked({~"FlagA"_B1, ~"FlagB"_B1}, {"Flags"_Enum(AB)}, 
 //			[](TOptional<bool> FlagA, TOptional<bool> FlagB, FOuts Out, FContext)
 //			{
@@ -710,14 +710,14 @@ void Record(TChroniclesOf<FBasic> Out)
 //			});
 //	});
 //	
-//	FChronicler Basic(Out, "UE::Ness::Upgrade::Test", "FBasic");
+//	FChronicler Basic(Out, "Ness::Upgrade::Test", "FBasic");
 //	BasicOld.Rename<R1>(Basic.GetName());
 //	Basic.In<R1>([](IOps& Out)
 //	{
 //		// Partial declaration of the members / enumerators that will be accessed
 //		// Note a chronicle might need multiple declarations for a type if it changed during chronicle
 //		
-//		FMemberList XY = Out.NameMembers({"UE::Ness::Upgrade::Test", "FPoint"}, {"X"_F32, "Y"_F32});
+//		FMemberList XY = Out.NameMembers({"Ness::Upgrade::Test", "FPoint"}, {"X"_F32, "Y"_F32});
 //		Out.AddTypechecked({ ~"PointX"_F32, ~"PointY"_F32 }, { "Point"_Struct(XY) },
 //			[](TOptional<float> PointX, TOptional<float> PointY, FOuts Out, FContext)
 //			{
@@ -749,14 +749,14 @@ void Record(TChroniclesOf<FBasic> Out)
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 enum class EFlat : uint8 {A=3, B=9, C=0};
-NESS_REFLECT_ENUM(UE::Ness::Upgrade::Test, EFlat, A, B, C);
+NESS_REFLECT_ENUM(Ness::Upgrade::Test, EFlat, A, B, C);
 
 struct FStr
 {
 	TArray<char8_t> Data;
 	bool operator==(const FStr&) const = default;
 };
-NESS_REFLECT_STRUCT(UE::Ness::Upgrade::Test, FStr, void, Data);
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FStr, void, Data);
 
 struct FPoints
 {
@@ -764,7 +764,7 @@ struct FPoints
 	TArray<float> Ys;
 	bool operator==(const FPoints&) const = default;
 };
-NESS_REFLECT_STRUCT(UE::Ness::Upgrade::Test, FPoints, void, Xs, Ys); 
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FPoints, void, Xs, Ys); 
 
 // Test convert FRangesA into FRangesB and vice versa
 struct FRangesA
@@ -778,7 +778,7 @@ struct FRangesA
 	TArray<EFlat>			Enums;	// A->B, B->C, C->A
 	TArray<bool>			Bools;	// Negate
 };
-NESS_REFLECT_STRUCT(UE::Ness::Upgrade::Test, FRangesA, void, Leaves, String, Points, Series, Unterminated, Sorted, Enums, Bools); 
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FRangesA, void, Leaves, String, Points, Series, Unterminated, Sorted, Enums, Bools); 
 
 struct FRangesB
 {
@@ -793,15 +793,15 @@ struct FRangesB
 	TArray<bool>			Negated;
 	bool operator==(const FRangesB&) const = default;
 };
-NESS_REFLECT_STRUCT(UE::Ness::Upgrade::Test, FRangesB, void, Leaves, String, Points, Series, SeriesStarts, Terminated, Reversed, Cycled, Negated);
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FRangesB, void, Leaves, String, Points, Series, SeriesStarts, Terminated, Reversed, Cycled, Negated);
 
 void Record(TChroniclesOf<FRangesB> Out)
 {
-	FChronicler RangesA(Out, "UE::Ness::Upgrade::Test", "FRangesA"); // ~ registers chronicle once we've collected all member names
+	FChronicler RangesA(Out, "Ness::Upgrade::Test", "FRangesA"); // ~ registers chronicle once we've collected all member names
 	
 	RangesA.In<R0>([](IOps& Out)
 	{
-		FEnumeratorList AB = Out.ListFlags(FTypename{"UE::Ness::Upgrade::Test", "EFlag"}, "A", "B");
+		FEnumeratorList AB = Out.ListFlags(FTypename{"Ness::Upgrade::Test", "EFlag"}, "A", "B");
 		Out.Add({"Leaves"_U8s}, {"Leaves"_Enums(AB)}, [](FIns In, FOuts Out, FContext Ctx)
 		{
 			TInItems<uint8> Ints = In[0].U8s().Items();
@@ -812,14 +812,14 @@ void Record(TChroniclesOf<FRangesB> Out)
 			}
 		});
 		
-		FMemberList Data = Out.ListMembers(FTypename{"UE::Ness::Upgrade::Test", "FStr"}, "Data"_Str);
+		FMemberList Data = Out.ListMembers(FTypename{"Ness::Upgrade::Test", "FStr"}, "Data"_Str);
 		Out.Add({"String"_Str}, {"String"_Struct(Data)}, [](FIns In, FOuts Out, FContext Ctx)
 		{
 			Out[/* String */ 0].StructMembers()[/* Data */ 0].Str() = In[/* String */ 0].Str();
 		});
 		
-		FMemberList XY = Out.ListMembers(FTypename{"UE::Ness::Upgrade::Test", "FPoint"}, "X"_F32, "Y"_F32);
-		FMemberList XsYs = Out.ListMembers(FTypename{"UE::Ness::Upgrade::Test", "FPoints"}, "Xs"_F32s, "Ys"_F32s);
+		FMemberList XY = Out.ListMembers(FTypename{"Ness::Upgrade::Test", "FPoint"}, "X"_F32, "Y"_F32);
+		FMemberList XsYs = Out.ListMembers(FTypename{"Ness::Upgrade::Test", "FPoints"}, "Xs"_F32s, "Ys"_F32s);
 		Out.Add({"Points"_Structs(XY)}, {"Points"_Struct(XsYs)}, [](FIns In, FOuts Out, FContext Ctx)
 		{
 			TInItems<FInMembers> InPoints = In[0].StructsMembers(2).Items();
@@ -833,7 +833,7 @@ void Record(TChroniclesOf<FRangesB> Out)
 			}
 		});
 
-		FStructId Point = Out.NameStruct({"UE::Ness::Upgrade::Test", "FPoint"});
+		FStructId Point = Out.NameStruct({"Ness::Upgrade::Test", "FPoint"});
 		Out.Add({"Series"_Structs(Point).Range()}, {"Series"_Structs(Point), "SeriesStarts"_S32s}, [](FIns In, FOuts Out, FContext Ctx)
 		{
 			TInItems<FInStruct, 2> InSeries = In[0].Range<FInStruct, 2>().Items();
@@ -859,7 +859,7 @@ void Record(TChroniclesOf<FRangesB> Out)
 			Terminated << Unterminated << '\0';
 		});
 
-		FOpaqueEnum Flat = Out.NameFlatEnum({"UE::Ness::Upgrade::Test", "EFlat"});
+		FOpaqueEnum Flat = Out.NameFlatEnum({"Ness::Upgrade::Test", "EFlat"});
 		Out.Add({"Sorted"_Enums(Flat)}, {"Reversed"_Enums(Flat)}, [](FIns In, FOuts Out, FContext Ctx)
 		{
 			TInItems<FInEnum> Sorted = In[0].Enums().Items();
@@ -870,7 +870,7 @@ void Record(TChroniclesOf<FRangesB> Out)
 			}
 		});
 
-		FEnumeratorList ABC = Out.ListEnumerators(FTypename{"UE::Ness::Upgrade::Test", "EFlat"}, "A","B","C");
+		FEnumeratorList ABC = Out.ListEnumerators(FTypename{"Ness::Upgrade::Test", "EFlat"}, "A","B","C");
 		Out.Add({"Enums"_Enums(ABC)}, {"Cycled"_Enums(ABC)}, [](FIns In, FOuts Out, FContext Ctx)
 		{
 			TInItems<FInEnumerator> Enums = In[0].Enumerators(3).Items();
@@ -891,7 +891,7 @@ void Record(TChroniclesOf<FRangesB> Out)
 			}
 		});
 	});
-	RangesA.Rename<R0>({"UE::Ness::Upgrade::Test", "FRangesB"});
+	RangesA.Rename<R0>({"Ness::Upgrade::Test", "FRangesB"});
 }
 		//Out.Transform("Leaves"_U8, "Leaves"_Enum(Flag)), [](uint8 In, FOutEnumFlag Out)
 		//{
@@ -899,10 +899,10 @@ void Record(TChroniclesOf<FRangesB> Out)
 		//	Out[/* B */ 1] = In & 2;
 		//});
 
-		//TEnum<2, R0> Flag(Out, "UE::Ness::Upgrade::Test", "EFlag", {"A", "B"});
-		//TStruct<2, R0> Point(Out, "UE::Ness::Upgrade::Test", "FPoint", {"X", "Y"});
-		//TStruct<2, R0> Points(Out, "UE::Ness::Upgrade::Test", "FPoints", {"Xs", "Ys"});
-		//TStruct<2, R0> Str(Out, "UE::Ness::Upgrade::Test", "FStr", {"Data"});
+		//TEnum<2, R0> Flag(Out, "Ness::Upgrade::Test", "EFlag", {"A", "B"});
+		//TStruct<2, R0> Point(Out, "Ness::Upgrade::Test", "FPoint", {"X", "Y"});
+		//TStruct<2, R0> Points(Out, "Ness::Upgrade::Test", "FPoints", {"Xs", "Ys"});
+		//TStruct<2, R0> Str(Out, "Ness::Upgrade::Test", "FStr", {"Data"});
 
 
 	//		RangesA.Transform("Leaves"_U8, "Leaves"_Enum(Flag)),
@@ -949,7 +949,7 @@ void Record(TChroniclesOf<FRangesB> Out)
 	//});
 
 //// Sugar (move down)
-//template<> UE::Ness::Upgrade::Chronicle<FRangesB>(FUpgrades& Out)
+//template<> Ness::Upgrade::Chronicle<FRangesB>(FUpgrades& Out)
 //{
 //	TEnum<2, R0> Flag(Out, "", "EFlag", {"A", "B"});
 //	TStruct<2, R0> Point(Out, "", "FPoint", {"X", "Y"});
@@ -1014,7 +1014,7 @@ struct FOne
 	int I;
 	bool operator==(const FOne&) const = default;
 };
-NESS_REFLECT_STRUCT(UE::Ness::Upgrade::Test, FOne, void, I); 
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FOne, void, I); 
 
 struct FTwo
 {
@@ -1022,7 +1022,7 @@ struct FTwo
 	int B = 0;
 	bool operator==(const FTwo&) const = default;
 };
-NESS_REFLECT_STRUCT(UE::Ness::Upgrade::Test, FTwo, void, A, B);
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FTwo, void, A, B);
 
 struct FThree
 {
@@ -1031,7 +1031,7 @@ struct FThree
 	int E;
 	bool operator==(const FThree&) const = default;
 };
-NESS_REFLECT_STRUCT(UE::Ness::Upgrade::Test, FThree, void, C, D, E);
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FThree, void, C, D, E);
 
 struct FTwoTwo
 {
@@ -1039,7 +1039,7 @@ struct FTwoTwo
 	FTwo Y;
 	bool operator==(const FTwoTwo&) const = default;
 };
-NESS_REFLECT_STRUCT(UE::Ness::Upgrade::Test, FTwoTwo, void, X, Y); 
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FTwoTwo, void, X, Y); 
 
 struct FExtractA
 {
@@ -1049,7 +1049,7 @@ struct FExtractA
 	TArray<FTwo>	AoS;
 	FThree			Pieces;
 };
-NESS_REFLECT_STRUCT(UE::Ness::Upgrade::Test, FExtractA, void, One, Split, Nested, AoS, Pieces); 
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FExtractA, void, One, Split, Nested, AoS, Pieces); 
 
 struct FExtractB
 {
@@ -1065,22 +1065,22 @@ struct FExtractB
 
 	bool operator==(const FExtractB&) const = default;
 };
-NESS_REFLECT_STRUCT(UE::Ness::Upgrade::Test, FExtractB, void, One, Ten, Split, SplitB, NestedXBYA, NestedXAYB, AoS, PiecesCD, PiecesE); 
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FExtractB, void, One, Ten, Split, SplitB, NestedXBYA, NestedXAYB, AoS, PiecesCD, PiecesE); 
 
 void Record(TChroniclesOf<FExtractB> Out)
 {
-	FChronicler ExtractA(Out, "UE::Ness::Upgrade::Test", "FExtractA"); // ~ registers chronicle once we've collected all member names
+	FChronicler ExtractA(Out, "Ness::Upgrade::Test", "FExtractA"); // ~ registers chronicle once we've collected all member names
 	
 	ExtractA.In<R0>([](IOps& Out)
 	{
-		FMemberList I = Out.ListSomeMembers(FTypename{"UE::Ness::Upgrade::Test", "FOne"}, "I"_S32);
-		FMemberList A = Out.ListSomeMembers(FTypename{"UE::Ness::Upgrade::Test", "FTwo"}, "A"_S32);
-		FMemberList B = Out.ListSomeMembers(FTypename{"UE::Ness::Upgrade::Test", "FTwo"}, "B"_S32);
-		FMemberList AB = Out.ListMembers(FTypename{"UE::Ness::Upgrade::Test", "FTwo"}, "A"_S32, "B"_S32);
-		FMemberList C = Out.ListSomeMembers(FTypename{"UE::Ness::Upgrade::Test", "FThree"}, "C"_S32);
-		FMemberList D = Out.ListSomeMembers(FTypename{"UE::Ness::Upgrade::Test", "FThree"}, "D"_S32);
-		FMemberList E = Out.ListMembers(FTypename{"UE::Ness::Upgrade::Test", "FThree"}, "E"_S32);
-		FStructId TwoTwo = Out.NameStruct({"UE::Ness::Upgrade::Test", "FTwoTwo"});
+		FMemberList I = Out.ListSomeMembers(FTypename{"Ness::Upgrade::Test", "FOne"}, "I"_S32);
+		FMemberList A = Out.ListSomeMembers(FTypename{"Ness::Upgrade::Test", "FTwo"}, "A"_S32);
+		FMemberList B = Out.ListSomeMembers(FTypename{"Ness::Upgrade::Test", "FTwo"}, "B"_S32);
+		FMemberList AB = Out.ListMembers(FTypename{"Ness::Upgrade::Test", "FTwo"}, "A"_S32, "B"_S32);
+		FMemberList C = Out.ListSomeMembers(FTypename{"Ness::Upgrade::Test", "FThree"}, "C"_S32);
+		FMemberList D = Out.ListSomeMembers(FTypename{"Ness::Upgrade::Test", "FThree"}, "D"_S32);
+		FMemberList E = Out.ListMembers(FTypename{"Ness::Upgrade::Test", "FThree"}, "E"_S32);
+		FStructId TwoTwo = Out.NameStruct({"Ness::Upgrade::Test", "FTwoTwo"});
 		FMemberList XAYB = Out.ListSomeMembers(TwoTwo, "X"_Struct(A), "Y"_Struct(B));
 
 		Out.Add({"One"_Struct(I)}, {"OneTmp"_S32}, [](FIns In, FOuts Out, FContext Ctx)
@@ -1127,7 +1127,7 @@ void Record(TChroniclesOf<FExtractB> Out)
 			Out[/*E*/0].S32() = In[/*Pieces*/0].StructMembers()[/*E*/0].S32();
 		});
 	});
-	ExtractA.Rename<R0>({"UE::Ness::Upgrade::Test", "FExtractB"});
+	ExtractA.Rename<R0>({"Ness::Upgrade::Test", "FExtractB"});
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1137,18 +1137,18 @@ struct FBools
 	bool A;
 	bool B;
 };
-NESS_REFLECT_STRUCT(UE::Ness::Upgrade::Test, FBools, void, A, B);
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FBools, void, A, B);
 
 struct FBits
 {
 	uint32 Bits;
 	bool operator==(const FBits&) const = default;
 };
-NESS_REFLECT_STRUCT(UE::Ness::Upgrade::Test, FBits, void, Bits);
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FBits, void, Bits);
 
 void Record(TChroniclesOf<FBits> Out)
 {
-	FChronicler Bools(Out, "UE::Ness::Upgrade::Test", "FBools");
+	FChronicler Bools(Out, "Ness::Upgrade::Test", "FBools");
 	Bools.In<R0>([](IOps& Out)
 	{
 		// Must flush after FInjectA's injection of C and D
@@ -1161,7 +1161,7 @@ void Record(TChroniclesOf<FBits> Out)
 			Out[/*Bits*/0].U32() = (A << 3) | (B << 2) | (C << 1 ) | D;
 		});
 	});
-	Bools.Rename<R0>({"UE::Ness::Upgrade::Test", "FBits"});
+	Bools.Rename<R0>({"Ness::Upgrade::Test", "FBits"});
 }
 
 struct FInjectA
@@ -1170,21 +1170,21 @@ struct FInjectA
 	bool C;			// Injected into AB
 	bool D;			// Injected into AB
 };
-NESS_REFLECT_STRUCT(UE::Ness::Upgrade::Test, FInjectA, void, Inner, C, D); 
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FInjectA, void, Inner, C, D); 
 
 struct FInjectB
 {
 	FBits Inner;
 };
-NESS_REFLECT_STRUCT(UE::Ness::Upgrade::Test, FInjectB, void, Inner); 
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FInjectB, void, Inner); 
 
 void Record(TChroniclesOf<FInjectB> Out)
 {
-	FChronicler FInjectA(Out, "UE::Ness::Upgrade::Test", "FInjectA");
+	FChronicler FInjectA(Out, "Ness::Upgrade::Test", "FInjectA");
 	FInjectA.In<R0>([](IOps& Out)
 	{
 		// Must flush before FBools fusing ABCD into Bits
-		FMemberList CD = Out.ListSomeMembers(FTypename{"UE::Ness::Upgrade::Test", "FBools"}, ~"C"_Bool, ~"D"_Bool);
+		FMemberList CD = Out.ListSomeMembers(FTypename{"Ness::Upgrade::Test", "FBools"}, ~"C"_Bool, ~"D"_Bool);
 		Out.Add({~"C"_Bool, ~"D"_Bool}, {"Inner"_Struct(CD)}, [](FIns In, FOuts Out, FContext Ctx)
 		{
 			FOutMembers Bools = Out[0].StructMembers();
@@ -1192,7 +1192,7 @@ void Record(TChroniclesOf<FInjectB> Out)
 			Bools[/*D*/1].Bool() = In[/*D*/1].OptBool();
 		});
 	});
-	FInjectA.Rename<R0>({"UE::Ness::Upgrade::Test", "FInjectB"});
+	FInjectA.Rename<R0>({"Ness::Upgrade::Test", "FInjectB"});
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1201,18 +1201,18 @@ struct FOrderInner1
 {
 	bool A;
 };
-NESS_REFLECT_STRUCT(UE::Ness::Upgrade::Test, FOrderInner1, void, A);
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FOrderInner1, void, A);
 
 struct FOrderInner2
 {
 	uint8 ABCD;
 	bool operator==(const FOrderInner2&) const = default;
 };
-NESS_REFLECT_STRUCT(UE::Ness::Upgrade::Test, FOrderInner2, void, ABCD);
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FOrderInner2, void, ABCD);
 
 void Record(TChroniclesOf<FOrderInner2> Out)
 {
-	FChronicler OrderInner1(Out, "UE::Ness::Upgrade::Test", "FOrderInner1");
+	FChronicler OrderInner1(Out, "Ness::Upgrade::Test", "FOrderInner1");
 	OrderInner1.In<R0>([](IOps& Out)
 	{
 		// Shouldn't flush this op before the outer op that injects B 
@@ -1231,7 +1231,7 @@ void Record(TChroniclesOf<FOrderInner2> Out)
 			Out[/*ABCD*/0].U8() = static_cast<uint8>((AB << 2) | CD);
 		});
 	});
-	OrderInner1.Rename<R0>({"UE::Ness::Upgrade::Test", "FOrderInner2"});
+	OrderInner1.Rename<R0>({"Ness::Upgrade::Test", "FOrderInner2"});
 }
 
 struct FOrder1
@@ -1239,21 +1239,21 @@ struct FOrder1
 	FOrderInner1 X, Y;
 	bool XB, YB;
 };
-NESS_REFLECT_STRUCT(UE::Ness::Upgrade::Test, FOrder1, void, X, Y, XB, YB); 
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FOrder1, void, X, Y, XB, YB); 
 
 struct FOrder2
 {
 	FOrderInner2 X, Y;
 	bool operator==(const FOrder2&) const = default;
 };
-NESS_REFLECT_STRUCT(UE::Ness::Upgrade::Test, FOrder2, void, X, Y); 
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FOrder2, void, X, Y); 
 
 void Record(TChroniclesOf<FOrder2> Out)
 {
-	FChronicler FOrder1(Out, "UE::Ness::Upgrade::Test", "FOrder1");
+	FChronicler FOrder1(Out, "Ness::Upgrade::Test", "FOrder1");
 	FOrder1.In<R0>([](IOps& Out)
 	{
-		FMemberList B = Out.ListSomeMembers(FTypename{"UE::Ness::Upgrade::Test", "FOrderInner1"}, "B"_Bool);
+		FMemberList B = Out.ListSomeMembers(FTypename{"Ness::Upgrade::Test", "FOrderInner1"}, "B"_Bool);
 		// NEVER parameter guarantees these two op are blocked
 		// They should be the first two flushed
 		Out.Add({~"YB"_Bool, ~"NEVER"_Bool}, {"Y"_Struct(B)}, [](FIns In, FOuts Out, FContext Ctx)
@@ -1266,14 +1266,14 @@ void Record(TChroniclesOf<FOrder2> Out)
 		});
 		
 		// This should run after Y's A,B -> AB
-		FMemberList AB = Out.ListSomeMembers(FTypename{"UE::Ness::Upgrade::Test", "FOrderInner1"}, "AB"_U8);
-		FMemberList CD = Out.ListSomeMembers(FTypename{"UE::Ness::Upgrade::Test", "FOrderInner1"}, "CD"_U8);
+		FMemberList AB = Out.ListSomeMembers(FTypename{"Ness::Upgrade::Test", "FOrderInner1"}, "AB"_U8);
+		FMemberList CD = Out.ListSomeMembers(FTypename{"Ness::Upgrade::Test", "FOrderInner1"}, "CD"_U8);
 		Out.Add({"X"_Struct(AB)}, {"Y"_Struct(CD)}, [](FIns In, FOuts Out, FContext Ctx)
 		{
 			Out[/*X*/0].StructMembers()[/*CD*/0].U8() = static_cast<uint8>(In[/*Y*/0].StructMembers()[/*AB*/0].U8());
 		});
 	});
-	FOrder1.Rename<R0>({"UE::Ness::Upgrade::Test", "FOrder2"});
+	FOrder1.Rename<R0>({"Ness::Upgrade::Test", "FOrder2"});
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1559,5 +1559,5 @@ TEST_CASE_NAMED(FNessUpgradeTest, "System::Ness::Upgrade", "[Ness][SmokeFilter]"
 	}
 }
 
-} // namespace UE::Ness::Upgrade::Test
+} // namespace Ness::Upgrade::Test
 #endif // WITH_TESTS

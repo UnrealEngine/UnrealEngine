@@ -10,7 +10,7 @@
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -543,4 +543,4 @@ void FOverridableArrayBindings::Unbind(FBindId Id, FArrayProperty*)
 	}
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE

@@ -14,7 +14,7 @@ UE_DEFINE_PRIVATE_MEMBER_PTR(FNameEntryId, GDisplayIndexInternal, FName, Display
 UE_DEFINE_PRIVATE_MEMBER_PTR(FNameEntryId, GComparisonIndexInternal, FName, ComparisonIndex);
 #endif
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 #if UE_FNAME_OUTLINE_NUMBER // dll exported FSensitiveName::InitXXX functions that rely on accessing private members of FName
@@ -199,14 +199,14 @@ void FLinearColorBinding::Save(FMemberBuilder& Dst, const FLinearColor& Src, con
 	static_assert(offsetof(FLinearColor, A) == 12);
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE
 
 //////////////////////////////////////////////////////////////////////////
-namespace UE::Ness
+namespace Ness
 {
 	
 template<>
-void AppendString(FUtf8StringBuilderBase& Out, const FSensitiveName& Name)
+void AppendString(FUtf8StringBuilderBase& Out, const Ness::UE::FSensitiveName& Name)
 {
 	Name.AppendString(Out);
 }

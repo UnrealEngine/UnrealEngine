@@ -18,7 +18,7 @@ class FStructProperty;
 class UClass;
 class UObject;
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 enum class EDiffObjectNodeType : uint8

@@ -6,7 +6,7 @@
 
 class FMapProperty;
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -146,7 +146,7 @@ struct TMapPropertyCustomBinding : TMapPropertyItemBinding<KeyKind, ValueKind>, 
 		FMemberId Members[] = { GUEIds.Members.Assign, GUEIds.Members.Remove, GUEIds.Members.Insert };
 		FMemberSpec KeysSpec = KeyRange.SpecMember();
 		FMemberSpec PairsSpec = PairRange.SpecMember();
-		return UE::Ness::Declare({Id, NoId, 0, EMemberPresence::AllowSparse, Members, {PairsSpec, KeysSpec, PairsSpec}});
+		return Ness::Declare({Id, NoId, 0, EMemberPresence::AllowSparse, Members, {PairsSpec, KeysSpec, PairsSpec}});
 	}
 
 	inline const void* GetValue(const void* Pair) const
@@ -392,4 +392,4 @@ public:
 	void Unbind(FBindId Id);
 };
 
-} // namespace UE::Ness
+} // namespace Ness::UE

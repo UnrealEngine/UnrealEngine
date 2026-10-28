@@ -5,7 +5,7 @@
 #include "VerseNessBindings.h"
 #include "VerseRuntimeType.h"
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 // IDs for the per-kind (FRuntimeType::EKind) Verse runtime type descriptors, generated from the
@@ -94,4 +94,4 @@ struct FVerseRuntimeTypeBindingScope
 	~FVerseRuntimeTypeBindingScope();
 };
 
-} // namespace UE::Ness
+} // namespace Ness::UE

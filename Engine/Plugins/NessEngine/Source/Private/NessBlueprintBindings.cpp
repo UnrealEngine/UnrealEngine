@@ -34,7 +34,7 @@ ENGINE_API void ResolveReferencesToPin(UEdGraphPin* Pin);
 } // namespace UE::Private::EdGraphPinHelpers
 
 
-namespace UE::Ness
+namespace Ness::UE
 {
 inline FDualStructId IndexBlueprintStruct(FAnsiStringView Name) { return FDualStructId(FUEIds::IndexStruct(GUEIds.Scopes.Engine, Name)); }
 inline FDualStructId NameStruct(TUEId<UEdGraphPin>)	{ return IndexBlueprintStruct("EdGraphPin"); }
@@ -42,7 +42,7 @@ inline FDualStructId IndexSchemaEdGraphPin() { return IndexBlueprintStruct("EdGr
 inline FDualStructId IndexSchemaEdGraphNode() { return IndexBlueprintStruct("EdGraphNode.Schema");}
 }
 
-namespace UE::Ness::Blueprint
+namespace Ness::UE::Blueprint
 {
 
 // Todo: Remove this duplicate of the forward-declared but private EPinResolveType found in EdGraphPin.h/cpp
@@ -344,11 +344,11 @@ void UK2Node_EditablePinBaseBinding::Load(UK2Node_EditablePinBase& Dst, FStructL
 
 #endif // WITH_EDITOR
 
-} // namespace UE::Ness::Blueprint
+} // namespace Ness::UE::Blueprint
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-namespace UE::Ness
+namespace Ness::UE
 {
 void CustomBindBlueprintTypes(EBindMode Mode)
 {
@@ -371,6 +371,6 @@ void CustomBindBlueprintTypes(EBindMode Mode)
 	new TScopedDefaultUClassBinding<UK2Node_EditablePinBase, UK2Node_EditablePinBaseBinding>();
 #endif
 }
-} // namespace UE::Ness
+} // namespace Ness::UE
 
 

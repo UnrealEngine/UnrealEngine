@@ -7,7 +7,7 @@
 #include "HAL/PlatformMath.h"
 #include <tuple>
 
-namespace UE::Ness 
+namespace Ness 
 {
 
 template<typename T> struct TCttiOf { using Type = decltype(CttiOfPtr((T*)nullptr)); };
@@ -67,7 +67,7 @@ constexpr bool ValidateEnumFlags()
 		using Type = NS :: T; \
 		using enum NS :: T; \
 		inline static constexpr std::string_view AllNames = S; \
-		inline static constexpr auto Names = ::UE::Ness::Private::ParseArgs<AllNames>; \
+		inline static constexpr auto Names = ::Ness::Private::ParseArgs<AllNames>; \
 		static constexpr NS :: T Constants[] = { __VA_ARGS__ }; \
 		static constexpr ::uint32 NumEnumerators = sizeof(Constants)/sizeof(NS :: T); \
 		static_assert(NumEnumerators == static_cast<::uint32>(Names.size())); \
@@ -80,7 +80,7 @@ constexpr bool ValidateEnumFlags()
 //////////////////////////////////////////////////////////////////////////
 
 #define NESS_REFLECT_ENUM(NS, T, ...)						_NESS_REFLECT_ENUM_INNER(NS, T, #__VA_ARGS__, __VA_ARGS__)
-#define NESS_REFLECT_FLAG_ENUM(NS, T, ...)				_NESS_REFLECT_ENUM_INNER(NS, T, #__VA_ARGS__, __VA_ARGS__); static_assert(::UE::Ness::Private::ValidateEnumFlags<T##_Ctti>(), "Flag enum " #T " must use one bit per enumerator")
+#define NESS_REFLECT_FLAG_ENUM(NS, T, ...)				_NESS_REFLECT_ENUM_INNER(NS, T, #__VA_ARGS__, __VA_ARGS__); static_assert(::Ness::Private::ValidateEnumFlags<T##_Ctti>(), "Flag enum " #T " must use one bit per enumerator")
 #define NESS_REFLECT_STRUCT(NS, T, S, ...)				_NESS_REFLECT_STRUCT(_NESS_NUM_ARGS(__VA_ARGS__), NS, T, S, __VA_ARGS__)
 #define NESS_REFLECT_STRUCT_TEMPLATE(NS, T, S, ...)		_NESS_REFLECT_STRUCT_TEMPLATE(_NESS_NUM_ARGS(__VA_ARGS__), NS, T, S, __VA_ARGS__)
 
@@ -189,4 +189,4 @@ static constexpr void ForEachVar(Fn&& Visitor)
     if constexpr (N > 15) Visitor.template operator()<typename Ctti::template Var<15>>();
 }
 
-} // namespace UE::Ness
+} // namespace Ness

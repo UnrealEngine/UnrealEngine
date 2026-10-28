@@ -13,7 +13,7 @@
 
 #define UE_API NESSCORE_API
 
-namespace UE::Ness
+namespace Ness
 {
 
 class FLeafRangeLoadView;
@@ -389,7 +389,7 @@ private:
 };
 
 //  Works with FBoolRangeView, which lack GetData(), TRangeView, TArrayView, std::intializer_list and T[]
-template<UE::CIterable RangeTypeA, UE::CIterable RangeTypeB>
+template<::UE::CIterable RangeTypeA, ::UE::CIterable RangeTypeB>
 bool EqualItems(RangeTypeA&& A, RangeTypeB&& B)
 {
 	if (static_cast<uint64>(GetNum(A)) != static_cast<uint64>(GetNum(B)))
@@ -397,7 +397,7 @@ bool EqualItems(RangeTypeA&& A, RangeTypeB&& B)
 		return false;
 	}
 
-	auto BIt = UE::Begin(B);
+	auto BIt = ::UE::Begin(B);
 	for (auto bA : A)
 	{
 		if (bA != *BIt++)
@@ -721,6 +721,6 @@ private:
 	}
 };
 
-} // namespace UE::Ness
+} // namespace Ness
 
 #undef UE_API

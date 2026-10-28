@@ -50,13 +50,13 @@ static bool DiffMip(const FTexture2DMipMap* A, const FTexture2DMipMap* B)
 }
 
 // In :: since Algo::Compare calls UE::Core::Private:: instead of ::UE::Core::Private::,
-// which fails to handle nested the UE::Ness namespace
+// which fails to handle nested the Ness::UE namespace
 static bool DiffMips(const TIndirectArray<FTexture2DMipMap>& A, const TIndirectArray<FTexture2DMipMap>& B)
 {
 	return !Algo::Compare(A, B, DiffMip);
 }
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 static FEnumId			IndexEnum(FScopeId Scope, FAnsiStringView Name)			{ return GUEIds.Indexer.IndexEnum({Scope, GUEIds.Indexer.MakeTypename(Name)}); }
@@ -318,9 +318,9 @@ void CustomBindEngineTypes(EBindMode Mode)
 	}
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE
 
-namespace UE::Ness
+namespace Ness
 {
 template<> struct TOccupancyOf<FGameplayEffectVersion> : FRequireAll {};
-} // namespace UE::Ness
+} // namespace Ness

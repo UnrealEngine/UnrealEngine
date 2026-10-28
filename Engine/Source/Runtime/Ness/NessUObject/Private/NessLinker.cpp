@@ -19,7 +19,7 @@ COREUOBJECT_API UObject* ResolveResource(FLinkerLoad&, FPackageIndex);
 
 }
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 FLinkerPropertyBatch::FLinkerPropertyBatch(const FLinkerSave& InLinkerSave)
@@ -250,4 +250,4 @@ void FLinkerPropertyBatch::Load(FLazyObjectPtr& Out, FStructLoadView In)
 	LoadSoleStruct(&Out.GetUniqueID(), In);
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE

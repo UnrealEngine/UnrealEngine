@@ -5,7 +5,7 @@
 #include "NessDeclare.h"
 #include <type_traits>
 
-namespace UE::Ness
+namespace Ness
 {
 
 // Binds T as a range via an IItemRangeBinding or ILeafRangeBinding
@@ -45,4 +45,4 @@ struct TStaticArrayBind<T[N]>
     static constexpr std::size_t Extent = N;
 };
 
-} // namespace UE::Ness
+} // namespace Ness

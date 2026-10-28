@@ -14,7 +14,7 @@
 #define UE_API NESSCORE_API
 
 
-namespace UE::Ness
+namespace Ness
 {
 struct FBuiltStruct;
 class FCustomBindings;
@@ -1201,6 +1201,6 @@ private:
 	TArray<const FStructDeclaration*>			Declarations;
 };
 
-}} // namespace UE::Ness::Upgrade
+}} // namespace Ness::Upgrade
 
 #undef UE_API

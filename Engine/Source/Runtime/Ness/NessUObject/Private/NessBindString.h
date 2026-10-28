@@ -9,7 +9,7 @@
 
 #define UE_API NESSUOBJECT_API
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 // Temporary unsafe helper for Verse::FNativeString that uses a FUtf8String wrapped in a TSharedPtr
@@ -43,6 +43,6 @@ public:
 	FMemberBinding Bind(FProperty* Property, uint64 CastFlags) const;
 };
 
-} // namespace UE::Ness
+} // namespace Ness::UE
 
 #undef UE_API

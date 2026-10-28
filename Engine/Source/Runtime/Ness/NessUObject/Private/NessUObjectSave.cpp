@@ -20,7 +20,7 @@
 #include "UObject/NameBatchSerialization.h"
 #include "UObject/OverridableManager.h"
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 FBuiltStruct* SaveStructOverrides(const FOverriddenPropertySet&, FBaseline, FBindId, const FSaveContext&);
@@ -491,4 +491,4 @@ FUObjectPacket SaveUObjectPacket(const FLinkerSave& LinkerSave, FUObjectPacketRe
 	return Ret;
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE

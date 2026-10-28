@@ -6,7 +6,7 @@
 #include "Containers/ArrayView.h"
 
 // FMemberType helpers shared by in-memory declarations and persisted schemas
-namespace UE::Ness
+namespace Ness
 {
 
 inline bool IsEnum(FMemberType Type)
@@ -41,4 +41,4 @@ TConstArrayView<MemberType> GrabInnerRangeTypes(TConstArrayView<MemberType> Inne
 	return MakeArrayView(&InnerRangeTypes[StartIdx], Idx - StartIdx);
 }
 
-} // namespace UE::Ness
+} // namespace Ness

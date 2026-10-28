@@ -6,7 +6,7 @@
 #include "NessUObjectBindings.h"
 #include "UObject/UnrealType.h"
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -89,4 +89,4 @@ void FInterfaceBindings::Unbind(FBindId Id)
 	}
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE

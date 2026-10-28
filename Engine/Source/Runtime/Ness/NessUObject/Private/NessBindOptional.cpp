@@ -6,7 +6,7 @@
 #include "NessStringUtil.h"
 #include "UObject/UnrealType.h"
 
-namespace UE::Ness
+namespace Ness::UE
 {
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -227,4 +227,4 @@ void FOptionalBindings::Unbind(FRangeMemberBinding Member, FProperty* Inner)
 	}
 }
 
-} // namespace UE::Ness
+} // namespace Ness::UE

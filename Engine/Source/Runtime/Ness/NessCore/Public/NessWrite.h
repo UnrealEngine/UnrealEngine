@@ -10,7 +10,7 @@
 
 #define UE_API NESSCORE_API
 
-namespace UE::Ness
+namespace Ness
 {
 
 struct FBuiltSchemas;
@@ -74,6 +74,6 @@ inline void WriteInt(TArray64<uint8>& Out, T Number) requires (std::is_integral_
 UE_API uint64 WriteSkippableSlice(TArray64<uint8>& Out, TConstArrayView64<uint8> Slice);
 
 
-} // namespace UE::Ness
+} // namespace Ness
 
 #undef UE_API
