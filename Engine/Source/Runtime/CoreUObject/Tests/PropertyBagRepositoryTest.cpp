@@ -9,6 +9,7 @@
 #include "Tests/TestHarnessAdapter.h"
 
 #include "Logging/LogScopedVerbosityOverride.h"
+#include "Misc/ScopedCVar.h"
 #include "Tests/EnsureScope.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
@@ -89,7 +90,8 @@ TEST_CASE_NAMED(FPropertyBagRepositoryFindOrCreatePlaceholderTypeNeverReplacesNo
 	// it ensures but it should still return the existing type unmodified.
 	UStruct* Result = nullptr;
 	{
-		FEnsureScopeNoBreak EnsureScope; // Swallow the ensure if it fires (once per process so it won't fire on a repeat run).
+		FScopedCVar<bool> EnsureBreakDisabled(TEXT("core.EnsureBreakEnabled"), false, TEXT("PropertyBagRepositoryTest"));
+		FEnsureScope EnsureScope; // Swallow the ensure if it fires (once per process so it won't fire on a repeat run).
 		Result = FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderType(TestPackage.Package, UClass::StaticClass(), TypeName, RF_NoFlags, UObject::StaticClass());
 	}
 
