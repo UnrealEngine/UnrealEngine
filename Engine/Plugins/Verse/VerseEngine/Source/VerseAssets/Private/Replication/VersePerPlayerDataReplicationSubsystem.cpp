@@ -18,8 +18,8 @@ DEFINE_LOG_CATEGORY_STATIC(LogVersePerPlayerDataReplication, Log, All);
 
 TAutoConsoleVariable<bool> CVarVersePerPlayerDataKeepForReturningPlayers(
 	TEXT("verse.PerPlayerData.KeepForReturningPlayers"),
-	true,
-	TEXT("When a player leaves, detach and keep their per-player replication actor (Verse player UI, replicated properties and materials) and hand it back if the same account rejoins this session, instead of destroying it with the player controller. FORT-1124160."));
+	false,
+	TEXT("When a player leaves, detach and keep their per-player replication actor (Verse player UI, replicated properties and materials) and hand it back if the same account rejoins this session, instead of destroying it with the player controller. Off by default: islands that build their HUD again when a player rejoins would show the kept widgets as well as the new ones. Turn it on to give a returning player their previous Verse UI back."));
 
 TAutoConsoleVariable<float> CVarVersePerPlayerDataReturningPlayerKeepAliveSeconds(
 	TEXT("verse.PerPlayerData.ReturningPlayerKeepAliveSeconds"),
