@@ -28,7 +28,7 @@ namespace UE::VerseAssetsEditor
 {
 	namespace Private
 	{
-		static int32 GShowVerseAssetParamsInline = 1;
+		static int32 GShowVerseAssetParamsInline = 0;
 		static FAutoConsoleVariableRef CVarShowVerseAssetParamsInline(
 			TEXT("Verse.UI.ShowVerseAssetParamsInline"),
 			GShowVerseAssetParamsInline,
