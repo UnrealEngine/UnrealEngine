@@ -296,6 +296,8 @@ interface ExecOpts {
 	numRetries?: number
 	trace?: boolean
 	serverAddress?: string
+	// Kill the p4 process if it runs longer than this
+	timeoutMs?: number
 }
 
 interface ExecZtagOpts extends ExecOpts {
@@ -2067,6 +2069,24 @@ export class PerforceContext {
 		return null
 	}
 
+	// Like getUser, but null only means there is no such user; any other failure throws.
+	// Includes service and operator users.
+	async getUserStrict(username: string, numRetries?: number) {
+		try {
+			return (await this.execAndParse(null, ['users', '-a', username], {quiet:true, timeoutMs: 10 * 1000, numRetries}))[0] || null
+		}
+		catch (reason) {
+			if (!isExecP4Error(reason)) {
+				throw reason
+			}
+			const [, output] = reason
+			if (output.toLowerCase().includes('no such user')) {
+				return null
+			}
+			throw new Error(`Cannot look up P4 user: ${output.trim()}`)
+		}
+	}
+
 	// get the email (according to P4) for a specific user
 	async getEmail(username: string) {
 		const user = await this.getUser(username)
@@ -2087,39 +2107,57 @@ export class PerforceContext {
 			return null
 		}
 		const CACHE_MS = 10 * 60 * 1000
+		// A failed listing is retried soon, not after the full cache time
+		const FAILURE_CACHE_MS = 30 * 1000
 		let cache = PerforceContext.usersByEmailCache.get(this.serverID)
-		if (!cache || (Date.now() - cache.at) > CACHE_MS) {
-			let map: Map<string, string> | null = new Map<string, string>()
-			try {
-				const rows = await this.execAndParse(null, ['users', '-a'], {quiet: true})
-				for (const row of rows) {
-					if (row.Email && row.User) {
-						map.set((row.Email as string).toLowerCase(), row.User as string)
-					}
-				}
+		if (!cache || (Date.now() - cache.at) > (cache.map ? CACHE_MS : FAILURE_CACHE_MS)) {
+			// concurrent callers share one listing
+			let loading = PerforceContext.usersByEmailLoading.get(this.serverID)
+			if (!loading) {
+				loading = this.loadUsersByEmail()
+				PerforceContext.usersByEmailLoading.set(this.serverID, loading)
+				const done = () => PerforceContext.usersByEmailLoading.delete(this.serverID)
+				loading.then(done, done)
 			}
-			catch (reason) {
-				const output = isExecP4Error(reason) ? reason[1] : `${reason}`
-				this.logger.warn(sanitizeError(`Cannot map email to P4 user (users -a failed): ${output.trim()}`))
-				map = null
-			}
-			cache = { at: Date.now(), map }
-			PerforceContext.usersByEmailCache.set(this.serverID, cache)
+			cache = await loading
 		}
 		return cache.map ? (cache.map.get(emailLower) || null) : undefined
 	}
 
+	private static usersByEmailLoading = new Map<string, Promise<{ at: number, map: Map<string, string> | null }>>()
+
+	private async loadUsersByEmail() {
+		let map: Map<string, string> | null = new Map<string, string>()
+		try {
+			const rows = await this.execAndParse(null, ['users', '-a'], {quiet: true})
+			for (const row of rows) {
+				if (row.Email && row.User) {
+					map.set((row.Email as string).toLowerCase(), row.User as string)
+				}
+			}
+		}
+		catch (reason) {
+			const output = isExecP4Error(reason) ? reason[1] : `${reason}`
+			this.logger.warn(sanitizeError(`Cannot map email to P4 user (users -a failed): ${output.trim()}`))
+			map = null
+		}
+		const cache = { at: Date.now(), map }
+		PerforceContext.usersByEmailCache.set(this.serverID, cache)
+		return cache
+	}
+
 	// A user's own maximum access level on a path ('none', 'read', 'write', ...), as
-	// `p4 protects -M -u`. Needs admin on the service account. Does NOT check the user
+	// `p4 protects -M -u`. Needs super on the service account (or admin with
+	// dm.protects.allow.admin). Does NOT check the user
 	// exists: an unknown name still matches `user *` protections, so check that first.
 	// Returns null when the level could not be read at all, so an authorization caller can
 	// fall back instead of reading a failure as a denial.
-	async maxProtectionLevel(user: string, path: string): Promise<string | null> {
+	async maxProtectionLevel(user: string, path: string, numRetries?: number): Promise<string | null> {
 		if (!user || !path) {
 			return null
 		}
 		try {
-			const rows = await this.execAndParse(null, ['protects', '-M', '-u', user, path], {quiet: true})
+			const rows = await this.execAndParse(null, ['protects', '-M', '-u', user, path], {quiet: true, timeoutMs: 10 * 1000, numRetries})
 			const level = rows.length > 0 ? rows[0].permMax : undefined
 			return typeof level === 'string' ? level : null
 		}
@@ -2131,6 +2169,27 @@ export class PerforceContext {
 			}
 			return null
 		}
+	}
+
+	// Same as maxProtectionLevel, for a group: lines naming the group, its parent groups and
+	// `group *`, but not `user *` lines. A group that does not exist still matches
+	// `group *` protections, so check groupExists first.
+	async maxGroupProtectionLevel(group: string, path: string, numRetries?: number): Promise<string | null> {
+		try {
+			const rows = await this.execAndParse(null, ['protects', '-M', '-g', group, path], {quiet: true, timeoutMs: 10 * 1000, numRetries})
+			const level = rows.length > 0 ? rows[0].permMax : undefined
+			return typeof level === 'string' ? level : null
+		}
+		catch {
+			return null
+		}
+	}
+
+	// A group with no members is reported as missing. Without -v, groups lists the groups that
+	// contain the name instead of the group itself.
+	async groupExists(group: string, numRetries?: number): Promise<boolean> {
+		const rows = await this.execAndParse(null, ['groups', '-v', '-m', '1', group], {quiet: true, timeoutMs: 10 * 1000, numRetries})
+		return rows.some(row => typeof row.group === 'string' && row.group.toLowerCase() === group.toLowerCase())
 	}
 
 	/** Check out a file into a specific changelist ** ASYNC ** */
@@ -2489,6 +2548,9 @@ export class PerforceContext {
 
 		// we need to run within the workspace directory so p4 selects the correct AltRoot
 		let options: ExecFileOptions = { maxBuffer: 500 * 1024 * 1024 };
+		if (opts.timeoutMs) {
+			options.timeout = opts.timeoutMs;
+		}
 		if (workspace && workspace.directory && !opts.noCwd) {
 			if (!fs.existsSync(workspace.directory)) {
 				fs.mkdirSync(workspace.directory, {recursive: true});

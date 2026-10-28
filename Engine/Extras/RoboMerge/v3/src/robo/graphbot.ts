@@ -45,6 +45,8 @@ export class GraphBot implements BotEventHandler {
 	static allBots: () => GraphBot[] = () => []
 
 	private botLogger!: ContextualLogger;
+	// For reads about other bots: their names must not land in this bot's viewable log.
+	private crossBotLogger!: ContextualLogger;
 	private slackMessages?: SlackMessages
 
 	// separate off into class that only exists while bots are running?
@@ -62,7 +64,8 @@ export class GraphBot implements BotEventHandler {
 			throw new Error('Data directory must be set before creating a BranchGraph')
 		}
 
-		graphBot.botLogger = new ContextualLogger(botname.toUpperCase())
+		graphBot.botLogger = new ContextualLogger(botname.toUpperCase(), undefined, { bot: botname })
+		graphBot.crossBotLogger = new ContextualLogger(botname.toUpperCase())
 		graphBot.p4 = PerforceContext.getServerContext(graphBot.botLogger)
 
 		graphBot.branchGraph = new BranchGraph(botname)
@@ -174,7 +177,7 @@ export class GraphBot implements BotEventHandler {
 		if (RoboArgs.useMongo) {
 			const others = GraphBot.allBots().filter(bot => bot !== this && bot.settings).map(bot => bot.asMigrationBot())
 			const mine = this.asMigrationBot(newGraph)
-			const unloaded = await loadUnloadedBots(unloadedSourcesOf([mine], others), this.botLogger)
+			const unloaded = await loadUnloadedBots(unloadedSourcesOf([mine], others), this.crossBotLogger)
 			for (const [name, records] of unloaded) {
 				if (!records) {
 					result.retry.push(`the persisted state of bot ${name} could not be read`)
@@ -247,7 +250,7 @@ export class GraphBot implements BotEventHandler {
 			branchmaps = await readOtherBranchmaps()
 		}
 		catch (err) {
-			this.botLogger.printException(err, 'Could not read the other branchmaps to check for claims on this bot')
+			this.crossBotLogger.printException(err, 'Could not read the other branchmaps to check for claims on this bot')
 			result.retry.push(`the other bots' branchmaps could not be read to check whether one claims what this change drops (${droppedList})`)
 			return
 		}
@@ -259,7 +262,7 @@ export class GraphBot implements BotEventHandler {
 				continue
 			}
 			const botname = file.substring(0, file.length - '.branchmap.json'.length).toUpperCase()
-			const otherGraph = await GraphBot.buildForClaims(botname, text, this.botLogger)
+			const otherGraph = await GraphBot.buildForClaims(botname, text, this.crossBotLogger)
 			if (!otherGraph) {
 				// its name is not given: this bot's audience may not be allowed to see it
 				result.refuse.push(`another bot's branchmap declares previousBot but could not be built, so it may claim ` +
@@ -269,10 +272,10 @@ export class GraphBot implements BotEventHandler {
 			const loaded = GraphBot.allBots().find(bot => bot.branchGraph.botname.toUpperCase() === botname && bot.settings)
 			let records: { [key: string]: any }
 			try {
-				records = loaded ? loaded.settings.object : (await Settings.LoadRecordsOnly(botname, this.botLogger)).object
+				records = loaded ? loaded.settings.object : (await Settings.LoadRecordsOnly(botname, this.crossBotLogger)).object
 			}
 			catch (err) {
-				this.botLogger.printException(err, 'Could not read the persisted state of a bot that declares previousBot')
+				this.crossBotLogger.printException(err, 'Could not read the persisted state of a bot that declares previousBot')
 				result.retry.push(`the persisted state of a bot that may claim what this change drops could not be read (${droppedList})`)
 				continue
 			}

@@ -28,6 +28,9 @@ export interface AuthData {
 	user: string,
 	displayName: string,
 	tags: Set<string> // tags to specify (e.g. fte, admin) or look up access
+	// The user's groups that have default Perforce accounts configured (absent in older sessions).
+	// Names only: the accounts are read from the current config each time they are used.
+	p4Groups?: string[]
 }
 
 export function getSentryUser(authData : AuthData) : Sentry.User {
@@ -93,19 +96,132 @@ export class Session {
 	}
 
 	private static async _loadLdapConfig(logger: ContextualLogger) {
-		const ldapConfig = JSON.parse(await loadConfigFile('ldap.cfg.json', logger))
+		Session.applyLdapConfig(JSON.parse(await loadConfigFile('ldap.cfg.json', logger)), logger)
+	}
 
-		Session.LDAP_CONFIG = ldapConfig['server-config']
+	// Builds the whole config before touching live state, so a bad file changes nothing.
+	private static applyLdapConfig(ldapConfig: any, logger: ContextualLogger) {
+		if (!ldapConfig || typeof ldapConfig !== 'object' || Array.isArray(ldapConfig)) {
+			throw new Error('ldap.cfg.json must hold an object')
+		}
+		const serverConfig = ldapConfig['server-config']
 		if (Session.ldapAdminPassword !== undefined) {
-			Session.LDAP_CONFIG.adminPassword = Session.ldapAdminPassword
+			if (!serverConfig || typeof serverConfig !== 'object') {
+				throw new Error('ldap.cfg.json has no server-config')
+			}
+			serverConfig.adminPassword = Session.ldapAdminPassword
+		}
+		const botGroups = ldapConfig['bot-groups']
+		if (botGroups !== undefined && !Array.isArray(botGroups)) {
+			throw new Error('ldap.cfg.json bot-groups must be a list')
 		}
 
-		const botGroups = ldapConfig['bot-groups']
-		if (botGroups) {
-			for (const botGroup of botGroups) {
-				Session.BOT_GROUPS.set(botGroup.group, botGroup.tags)
+		const tagsByGroup = new Map<string, string[]>()
+		const standIns = new Map<string, Map<string, string>>()
+		for (const botGroup of botGroups || []) {
+			if (!botGroup || typeof botGroup !== 'object' || typeof botGroup.group !== 'string') {
+				logger.warn('Ignoring a bot-groups entry without a group name')
+				continue
+			}
+			const unknown = Object.keys(botGroup).filter(key => !['group', 'tags', 'p4Protections'].includes(key))
+			if (unknown.length > 0) {
+				logger.warn(`Ignoring unknown keys in bot-groups entry "${botGroup.group}": ${unknown.join(', ')}`)
+			}
+			if (tagsByGroup.has(botGroup.group)) {
+				logger.warn(`bot-groups lists "${botGroup.group}" more than once; the last entry wins`)
+				standIns.delete(botGroup.group)
+			}
+			const tags = botGroup.tags === undefined ? [] : botGroup.tags
+			if (!Array.isArray(tags) || !tags.every((tag: any) => typeof tag === 'string')) {
+				logger.warn(`Ignoring the tags of bot-groups entry "${botGroup.group}": expected a list of tag names`)
+				tagsByGroup.set(botGroup.group, [])
+			}
+			else {
+				tagsByGroup.set(botGroup.group, tags)
+			}
+			// Optional "p4Protections": {"<perforce server id>": {"user": "<name>"} or {"group": "<name>"}}.
+			// That Perforce user's or group's protections stand in for a log viewer with no account
+			// of their own on that server, but only for members of this group. It is never shared
+			// through a tag, so a group that shares a tag with this one does not get it. The
+			// default server is "default".
+			if (botGroup.p4Protections !== undefined) {
+				const accounts = new Map<string, string>()
+				const raw = botGroup.p4Protections
+				if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+					logger.warn(`Ignoring p4Protections for group "${botGroup.group}": expected an object of server id to {"user": name} or {"group": name}`)
+				}
+				else {
+					for (const [server, value] of Object.entries(raw)) {
+						const subject = Session.protectionSubject(value)
+						if (!Session.isPlainName(server) || !subject) {
+							logger.warn(`Ignoring p4Protections entry "${server}" for group "${botGroup.group}": expected a server id and {"user": name} or {"group": name}`)
+							continue
+						}
+						accounts.set(server, subject)
+					}
+				}
+				standIns.set(botGroup.group, accounts)
 			}
 		}
+
+		Session.LDAP_CONFIG = serverConfig
+		Session.BOT_GROUPS = tagsByGroup
+		Session.GROUP_P4_USERS = standIns
+	}
+
+	// Test hook: loads a config as if it had been read from ldap.cfg.json.
+	static __setLdapConfigForTest(ldapConfig: any, logger: ContextualLogger) {
+		Session.applyLdapConfig(ldapConfig, logger)
+		Session.ldapConfigPromise = Promise.resolve()
+	}
+
+	// "user:<name>" or "group:<name>", or null when the value is not exactly one plain name.
+	private static protectionSubject(value: any): string | null {
+		if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 1) {
+			return null
+		}
+		const kind = Object.keys(value)[0]
+		const name = value[kind]
+		if ((kind !== 'user' && kind !== 'group') || typeof name !== 'string' || !Session.isPlainName(name.trim())) {
+			return null
+		}
+		return `${kind}:${name.trim()}`
+	}
+
+	private static isPlainName(name: string) {
+		return /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(name) && !name.includes('..')
+	}
+
+	// The groups in this list that ldap.cfg.json names, so a stand-in added to one (and loaded
+	// at the next restart) applies to members who are already signed in.
+	static p4GroupsOf(groups: Iterable<string>): string[] {
+		return [...new Set([...groups].filter(group => Session.BOT_GROUPS.has(group)))]
+	}
+
+	// The stand-in Perforce users and groups the config now gives the groups in this list, as
+	// "server=user:name" or "server=group:name" entries without repeats.
+	static groupsToP4Users(groups: Iterable<string>): string[] {
+		const found = new Set<string>()
+		for (const group of groups) {
+			for (const [server, account] of Session.GROUP_P4_USERS.get(group) || []) {
+				found.add(`${server}=${account}`)
+			}
+		}
+		return [...found]
+	}
+
+	// Server id -> accounts, from the entries made by groupsToP4Users.
+	static p4UsersByServer(entries: string[]): Map<string, string[]> {
+		const byServer = new Map<string, string[]>()
+		for (const entry of entries) {
+			const split = entry.indexOf('=')
+			if (split <= 0) {
+				continue
+			}
+			const server = entry.slice(0, split)
+			byServer.set(server, [...(byServer.get(server) || []), entry.slice(split + 1)])
+		}
+		return byServer
 	}
 
 	static async login(creds: Credentials, logger: ContextualLogger): Promise<string | null> {
@@ -148,6 +264,7 @@ export class Session {
 				}
 
 				let tags = new Set<string>()
+				const groupNames: string[] = []
 
 				if (userData._groups) {
 					for (const groupInfo of userData._groups) {
@@ -155,6 +272,7 @@ export class Session {
 						if (!groupNameMatch) {
 							continue
 						}
+						groupNames.push(groupNameMatch[1])
 						const tagsForGroup = Session.BOT_GROUPS.get(groupNameMatch[1])
 						if (tagsForGroup) {
 							tags = new Set<string>([...tagsForGroup, ...tags])
@@ -167,7 +285,10 @@ export class Session {
 					tags.add("admin")
 				}
 
-				const authData = {user: creds.user, displayName: userData.displayName || creds.user, tags}
+				const authData: AuthData = {
+					user: creds.user, displayName: userData.displayName || creds.user, tags,
+					p4Groups: Session.p4GroupsOf(groupNames)
+				}
 				done(Session.authDataToToken(authData))
 
 				if (Session.onLoginAttempt) {
@@ -260,6 +381,7 @@ export class Session {
 			return null
 		}
 		obj.tags = new Set([...obj.tags])
+		obj.p4Groups = Array.isArray(obj.p4Groups) ? obj.p4Groups.filter((g: any) => typeof g === 'string') : []
 		return obj as AuthData
 	}
 
@@ -288,6 +410,7 @@ export class Session {
 	private static ldapConfigPromise: Promise<void> | null = null
 
 	private static BOT_GROUPS = new Map<string, string[]>()
+	private static GROUP_P4_USERS = new Map<string, Map<string, string>>()
 
 ////////////////////////////
 // ALL CODE BELOW IS TESTS

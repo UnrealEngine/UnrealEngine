@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import { Marked, Parser, Renderer, RendererObject, Tokens } from 'marked';
 import * as querystring from 'querystring';
 import { Arg, readProcessArgs } from '../common/args';
-import { ContextualLogger } from '../common/logger';
+import { ContextualLogger, sanitizeError } from '../common/logger';
 import { PerforceContext } from '../common/perforce';
 import { AppInterface, ensureRegExp, getCookie, Handler, RequestOpts, WebRequest, WebServer } from '../common/webserver';
 import { OperationReturnType } from './ipc';
@@ -522,14 +522,71 @@ class RoboWebApp implements AppInterface {
 		}
 	}
 
-	@SecureHandler('GET', '/api/logs', {requiredTags: ['fte']})
-	getLogs() {
+	@SecureHandler('GET', '/logs', {filetype: 'text/html'})
+	logsPage() {
+		return readUtf8File('public/logs.html')
+	}
+
+	// Bots, nodes and edges the caller may read logs for, and whether the caller may also read
+	// the server (non-bot) log. The bot process decides, from the caller's tags.
+	@SecureHandler('GET', '/api/logs/sources', {headers: [['Cache-Control', 'no-store']]})
+	async getLogSources() {
+		const result = await this.sendMessage('getLogSources', [await this.getLogQuery()])
+		return RoboWebApp.noStore(result)
+	}
+
+	// Per-bot log lines, filtered by bot/node/edge/level and paged with a cursor. Open to anyone
+	// who can see the bot; server lines need the nonBotLogTags tweakable (admin always can).
+	@SecureHandler('GET', '/api/logs', {headers: [['Cache-Control', 'no-store']]})
+	async getLogs() {
+		const result = await this.sendMessage('getLogs', [await this.getLogQuery()])
+		return RoboWebApp.noStore(result)
+	}
+
+	// The stand-ins of the caller's groups, looked up in the loaded ldap.cfg.json on each request
+	// rather than kept in the session, so a stand-in changed in the config (and loaded at the next
+	// restart) applies to people who are already signed in. Empty (every depot path hidden) when
+	// the config could not be loaded.
+	private async currentP4Users(): Promise<string[]> {
+		try {
+			await Session.ensureLdapConfig(this.webAppLogger)
+		}
+		catch (err) {
+			this.webAppLogger.warn(sanitizeError(`Could not load ldap.cfg.json, so log viewers get no stand-ins: ${err}`))
+			return []
+		}
+		return Session.groupsToP4Users(this.authData ? this.authData.p4Groups || [] : [])
+	}
+
+	private async getLogQuery() {
+		const query = this.getQueryFromSecure()
+		query.p4Users = (await this.currentP4Users()).join(',')
+		return query
+	}
+
+	// The bot process is absent, paused or restarting, so there is no log to read.
+	private static readonly botProcessUnavailable = { statusCode: 503, message: 'RoboMerge is not running or is restarting; try again shortly' }
+
+	// The reply differs per viewer, so no cache may keep it for someone else. A success is
+	// returned as its bare data, because the web server sends the whole wrapper when a result
+	// carries data; no-store comes from the route options. An error sets its own header.
+	private static noStore(result: any) {
+		const reply = result || RoboWebApp.botProcessUnavailable
+		if (reply.statusCode === 200 && reply.data) {
+			return reply.data
+		}
+		return { ...reply, headers: [['Cache-Control', 'no-store']] }
+	}
+
+	// The unfiltered tail of the watchdog's output: every bot's lines, unredacted.
+	@SecureHandler('GET', '/api/logs/raw', {requiredTags: ['admin']})
+	getRawLogs() {
 		// logs are only available in IPC mode
 		const raw = this.functions.getLogTail ? this.functions.getLogTail() : '<logs not available>'
 		return this.wantsHtml() ? this.wrapApiHtml(raw, 'Logs') : raw
 	}
 
-	@SecureHandler('GET', '/api/last_crash')
+	@SecureHandler('GET', '/api/last_crash', {requiredTags: ['admin']})
 	getLastCrash() {
 		const raw = (this.functions.getLastCrash && this.functions.getLastCrash()) || 'No crashes (yay!).'
 		return this.wantsHtml() ? this.wrapApiHtml(raw, 'Last Crash') : raw
@@ -721,7 +778,7 @@ class RoboWebApp implements AppInterface {
 			return {statusCode: 400, message: 'Okta sign-in failed: id_token verification failed'}
 		}
 
-		const groups = claims.groups ?? []
+		const groups: string[] = Array.isArray(claims.groups) ? claims.groups : []
 
 		const user = claims.preferred_username || claims.sub
 		const displayName = claims.name || user
@@ -737,7 +794,7 @@ class RoboWebApp implements AppInterface {
 			resolvedTags: [...tags]
 		})
 
-		const authToken = Session.authDataToToken({ user, displayName, tags })
+		const authToken = Session.authDataToToken({ user, displayName, tags, p4Groups: Session.p4GroupsOf(groups) })
 
 		const authCookie = this.buildAuthCookie(authToken)
 
@@ -856,6 +913,7 @@ class RoboWebApp implements AppInterface {
 			user: this.authData.user,
 			displayName: this.authData.displayName,
 			tags: this.authData.tags,
+			p4Users: await this.currentP4Users(),
 			knownKeys: Session.getBotGroupKeys(this.authData.tags),
 			sendMessage: (msg: string, args?: any[]) => this.sendMessage(msg, args)
 		}
@@ -1355,13 +1413,13 @@ class RoboWebApp implements AppInterface {
 		// bot-group -> tag mapping lives in the LDAP config; make sure it's loaded
 		await Session.ensureLdapConfig(this.webAppLogger)
 
-		let groups = claims.groups ?? []
+		let groups: string[] = Array.isArray(claims.groups) ? claims.groups : []
 		if (groups.length === 0) {
 			groups = await this.bearerGroupsForUser(cfg, token, user)
 		}
 		const tags = Session.groupsToTags(groups)
 
-		this.authData = {user, displayName, tags}
+		this.authData = {user, displayName, tags, p4Groups: Session.p4GroupsOf(groups)}
 
 		lastLoginDiagByUser.set(user, {
 			at: new Date().toISOString(),
@@ -1471,6 +1529,8 @@ class RoboWebApp implements AppInterface {
 		// bot process (separate process) so tag-based approver filters can authorize the web
 		// user. Overwrite after the loop so a client can't inject its own tags.
 		queryObj.tags = [...this.authData.tags].join(',')
+		// Same for the default Perforce accounts; only the log handlers fill them in (getLogQuery).
+		queryObj.p4Users = ''
 		// whoEmail is a trusted, server-derived value only (set by the Slack dispatcher to
 		// map a Slack user to a P4 identity). A web client must never supply it, or it could
 		// approve as another user - strip anything that came in on the query string.
@@ -1582,6 +1642,18 @@ export class OperationUrlHelper {
 // Test hook: the decorated method carries the verb and route the webserver reads
 // at registration time, plus the `secure` marker SecureHandler sets. Exported so
 // mcp-tests.ts can pin the security contract of POST /mcp without a socket.
+// Test hook: a web app whose bot process is a stub, signed in as the given user.
+export function __logAppForTest(authData: AuthData, url: string, sendMessage: (msg: string, args?: any[]) => any) {
+	const app: any = new RoboWebApp({url: new URL(url), cookies: ''} as any, true,
+		{sendMessage} as any, 'https://robomerge.test', new ContextualLogger('LogAppTest'))
+	app.authData = authData
+	return {
+		getLogs: (): Promise<any> => app.getLogs(),
+		getLogSources: (): Promise<any> => app.getLogSources(),
+		getQueryFromSecure: (): {[key: string]: string} => app.getQueryFromSecure()
+	}
+}
+
 export const __mcpRouteForTest: {verb: string, route: RegExp, secure: boolean} = {
 	verb: (RoboWebApp.prototype as any).mcp.verb,
 	route: (RoboWebApp.prototype as any).mcp.route,

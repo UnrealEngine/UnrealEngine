@@ -90,6 +90,12 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 		dflt: JSON.stringify(DEFAULT_SOURCE_TAGS)
 	},
 
+	nonBotLogTags: {
+		match: /^-nonBotLogTags=(.*)$/,
+		env: 'ROBO_NON_BOT_LOG_TAGS',
+		dflt: 'admin'
+	},
+
 	branchSpecsWorkspace: {
 		match: /^-bs_workspace=(.+)$/,
 		env: 'ROBO_BRANCHSPECS_WORKSPACE',
@@ -448,7 +454,8 @@ async function _onBranchSpecReloaded(graphBot: GraphBot, logger: ContextualLogge
 			robo.graph.reset(graph)
 		}
 		catch (err) {
-			logger.printException(err, 'Caught error regenerating ubergraph')
+			// not the reloaded bot's logger: the error can name other bots
+			roboStartupLogger.printException(err, 'Caught error regenerating ubergraph')
 		}
 	}
 

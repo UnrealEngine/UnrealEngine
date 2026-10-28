@@ -145,7 +145,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		this.branch = branchDef
 		this.branchGraph = branchDef.parent
 		this.graphBotName = this.branchGraph.botname
-		this.nodeBotLogger = new ContextualLogger(this.fullNameForLogging)
+		this.nodeBotLogger = new ContextualLogger(this.fullNameForLogging, undefined, { bot: this.graphBotName, node: this.branch.name })
 		this.slackMessages = slackMessages
 
 		this.externalRobomergeUrl = externalUrl

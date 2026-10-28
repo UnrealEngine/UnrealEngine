@@ -8,7 +8,7 @@ import { clampMode, MCP_MODES, modeRank, parseBootMode, parseMCPMode, resolveMod
 import { OperationReturnType } from './ipc'
 import { dispatchTool, MCPContext } from './mcp-dispatch'
 import { handleJsonRpc, MCP_PROTOCOL_VERSION, mcpJsonResult, mcpOffResult, serveMcpRequest } from './mcp-jsonrpc'
-import { __mcpRouteForTest } from './roboserver'
+import { __logAppForTest, __mcpRouteForTest } from './roboserver'
 import { Session } from './session'
 
 const colors = require('colors')
@@ -44,11 +44,11 @@ export async function runTests(parentLogger: ContextualLogger) {
 
 	// ---- registry ----
 	testName = 'registry contents'
-	assert(MCP_TOOLS.length === 17, `expected 17 tools, got ${MCP_TOOLS.length}`)
+	assert(MCP_TOOLS.length === 19, `expected 19 tools, got ${MCP_TOOLS.length}`)
 
 	const expectedNames = [
 		'get_branches', 'get_branch', 'trace_route', 'track_change', 'preview',
-		'is_running', 'whoami', 'get_workspaces', 'verify_backout',
+		'is_running', 'whoami', 'list_log_sources', 'get_logs', 'get_workspaces', 'verify_backout',
 		'verify_stomp', 'verify_unlock',
 		'node_op', 'edge_op', 'execute_backout',
 		'execute_stomp', 'execute_unlock', 'create_shelf'
@@ -199,10 +199,11 @@ export async function runTests(parentLogger: ContextualLogger) {
 	})
 
 	let lastCall: any = null
-	const ctxFor = (tags: string[]): MCPContext => ({
+	const ctxFor = (tags: string[], p4Users: string[] = []): MCPContext => ({
 		user: 'test.user',
 		displayName: 'Test User',
 		tags: new Set(tags),
+		p4Users,
 		knownKeys: ['fte', 'admin'],
 		sendMessage: async (msg: string, args?: any[]) => {
 			lastCall = {msg, args: args ?? []}
@@ -312,6 +313,44 @@ export async function runTests(parentLogger: ContextualLogger) {
 		'an omitted optional argument stays out of the query — sending "undefined" is a 400 downstream')
 	assert(lastCall!.args[0].cl === '9', 'verifyBackout query carries the cl')
 
+	testName = 'log tools carry caller identity and only the arguments they declare'
+	await dispatch('list_log_sources', {}, ctxFor(['fte', 'admin']))
+	assert(lastCall!.msg === 'getLogSources', `list_log_sources -> ${lastCall!.msg}`)
+	assert(lastCall!.args[0].who === 'test.user' && lastCall!.args[0].tags === 'fte,admin',
+		'getLogSources must carry the server-derived identity, or ipc refuses it')
+
+	await dispatch('get_logs', {bot: 'UE5', node: 'Main', edge: 'Dev', minLevel: 'warn', since: 12, epoch: 3, limit: 50}, ctx())
+	assert(lastCall!.msg === 'getLogs', `get_logs -> ${lastCall!.msg}`)
+	const logQuery = lastCall!.args[0]
+	assert(logQuery.bot === 'UE5' && logQuery.node === 'Main' && logQuery.edge === 'Dev', 'bot, node and edge are forwarded')
+	assert(logQuery.minLevel === 'warn' && logQuery.since === '12' && logQuery.epoch === '3' && logQuery.limit === '50',
+		'level and paging arguments are forwarded')
+	assert(logQuery.tags === 'fte' && logQuery.who === 'test.user', 'getLogs must carry the caller identity')
+
+	await dispatch('get_logs', {bot: 'UE5'}, ctx())
+	assert(lastCall!.args[0].limit === '200', 'an omitted limit gets a modest default')
+	await dispatch('get_logs', {server: true}, ctx())
+	assert(lastCall!.args[0].server === 'true' && !('bot' in lastCall!.args[0]), 'the server log is asked for with server=true')
+
+	lastCall = null
+	const tooMany = await dispatch('get_logs', {bot: 'UE5', limit: 100000}, ctx())
+	assert(tooMany.statusCode === 400 && lastCall === null, 'a limit above the maximum is refused before reaching IPC')
+	const spoof = await dispatch('get_logs', {bot: 'UE5', tags: 'admin'}, ctx())
+	assert(spoof.statusCode === 400 && lastCall === null, 'a caller cannot pass its own tags')
+
+	await dispatch('get_logs', {bot: 'UE5'}, ctxFor(['fte'], ['conUser', 'other']))
+	assert(lastCall!.args[0].p4Users === 'conUser,other', 'get_logs carries the default accounts of the caller groups')
+	await dispatch('list_log_sources', {}, ctxFor(['fte'], ['conUser']))
+	assert(lastCall!.args[0].p4Users === 'conUser', 'list_log_sources carries them too')
+	await dispatch('get_logs', {bot: 'UE5'}, ctx())
+	assert(lastCall!.args[0].p4Users === '', 'a caller in no group with an account carries none')
+	lastCall = null
+	const spoofAccounts = await dispatch('get_logs', {bot: 'UE5', p4Users: 'admin'}, ctx())
+	assert(spoofAccounts.statusCode === 400 && lastCall === null, 'a caller cannot pass its own default accounts')
+	const badLevel = await dispatch('get_logs', {bot: 'UE5', minLevel: 'loud'}, ctx())
+	assert(badLevel.statusCode === 400 && lastCall === null, 'an unknown level is refused before reaching IPC')
+
+	testName = 'dispatch maps tools to IPC operations'
 	await dispatch('get_workspaces', {serverId: 'p4-main'}, ctx())
 	assert(lastCall!.msg === 'getWorkspaces', `get_workspaces -> ${lastCall!.msg}`)
 	assert(lastCall!.args[0] === 'test.user', 'getWorkspaces user comes from the session, not the arguments')
@@ -486,7 +525,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 	const list = await handleJsonRpc(
 		JSON.stringify({jsonrpc: '2.0', id: 2, method: 'tools/list', params: {}}), ctx(), 'full')
 	const listBody = JSON.parse(list.body)
-	assert(listBody.result.tools.length === 17, `tools/list returned ${listBody.result.tools.length} tools`)
+	assert(listBody.result.tools.length === 19, `tools/list returned ${listBody.result.tools.length} tools`)
 	assert(listBody.result.tools.every((t: any) => t.name && t.description && t.inputSchema),
 		'every listed tool carries name, description and inputSchema')
 
@@ -586,13 +625,16 @@ export async function runTests(parentLogger: ContextualLogger) {
 	const roList = await handleJsonRpc(
 		JSON.stringify({jsonrpc: '2.0', id: 7, method: 'tools/list', params: {}}), ctx(), 'readOnly')
 	const roNames: string[] = JSON.parse(roList.body).result.tools.map((t: any) => t.name)
-	assert(roNames.length === 11, `readOnly listed ${roNames.length} tools, expected 11`)
+	assert(roNames.length === 13, `readOnly listed ${roNames.length} tools, expected 13`)
 	for (const write of writeTools) {
 		assert(!roNames.includes(write), `readOnly must not advertise ${write}`)
 	}
 	// The point of splitting the pairs: containing an abusive client must still leave
 	// an operator able to diagnose a conflict, just not to resolve it destructively.
 	for (const read of ['verify_backout', 'verify_stomp', 'verify_unlock']) {
+		assert(roNames.includes(read), `${read} is a read and must survive readOnly`)
+	}
+	for (const read of ['list_log_sources', 'get_logs']) {
 		assert(roNames.includes(read), `${read} is a read and must survive readOnly`)
 	}
 
@@ -651,7 +693,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 		'an opted-out instance answers 404 before inspecting the content type')
 
 	const served = await serveMcpRequest('full', json, listReq, ctx())
-	assert(JSON.parse(served.message!).result.tools.length === 17, 'the body is parsed and dispatched')
+	assert(JSON.parse(served.message!).result.tools.length === 19, 'the body is parsed and dispatched')
 	assert(JSON.parse((await serveMcpRequest('full', json, '', ctx())).message!).error.code === -32700,
 		'an empty body is a parse error')
 
@@ -809,6 +851,87 @@ export async function runTests(parentLogger: ContextualLogger) {
 	const noRetention = resolveMode('full', null)
 	assert(noRetention.mode === 'full' && !!noRetention.warning,
 		'with nothing retained an unreadable mode falls back to the deployed value')
+
+	// ---- default Perforce accounts for log viewers: config, token, and the query that leaves the web server
+	testName = 'log viewer default accounts'
+	Session.initCookieKey(logger)
+	const groupConfig = (extra: any[]) => ({
+		'server-config': {},
+		'bot-groups': [
+			{ group: 'GA', tags: ['fte'], p4Protections: { default: { user: 'acctA' }, ServerB: { group: 'grpB' }, 'bad name': { user: 'x' },
+				C: { user: 'a b' }, D: { user: 7 }, E: 'acctE', F: { user: 'u', group: 'g' }, G: { owner: 'x' } } },
+			{ group: 'GB', tags: ['fte'], p4Protections: { default: { user: 'acctB2' } } },
+			{ group: 'GC', tags: ['fte'] },
+			{ group: 'GD', tags: ['fte'], p4Protections: 'oops' },
+			{ group: 'GE', tags: ['fte'], p4Protections: {} },
+			...extra
+		]
+	})
+	Session.__setLdapConfigForTest(groupConfig([]), logger)
+
+	assert(Session.p4GroupsOf(['GA', 'GC', 'GX', 'GA']).join() === 'GA,GC', 'the configured groups are kept once each, with or without stand-ins')
+	assert(Session.groupsToP4Users(['GA']).slice().sort().join() === 'ServerB=group:grpB,default=user:acctA',
+		'a group gives its stand-ins per server, and drops bad server names, bad names and anything but one user or group')
+	assert(Session.groupsToP4Users(['GC']).length === 0, 'a group sharing a tag but with no accounts gives none')
+	assert(Session.groupsToP4Users(['GD', 'GE']).length === 0, 'a malformed or empty p4Protections gives none')
+	assert(Session.groupsToP4Users(['GA', 'GB']).slice().sort().join() === 'ServerB=group:grpB,default=user:acctA,default=user:acctB2',
+		'a viewer in two groups gets the accounts of both')
+	assert(Session.groupsToP4Users(['NotAGroup']).length === 0, 'an unknown group gives none')
+
+	const base = { user: 'ann', displayName: 'Ann', tags: new Set(['fte']) }
+	const roundTrip = Session.tokenToAuthData(Session.authDataToToken({ ...base, p4Groups: ['GA'] }))
+	assert(!!roundTrip && roundTrip.p4Groups!.join() === 'GA', 'the group names survive the signed token')
+	const oldToken = Session.tokenToAuthData(Session.authDataToToken(base))
+	assert(!!oldToken && Array.isArray(oldToken.p4Groups) && oldToken.p4Groups.length === 0, 'a token without them decodes to none')
+
+	const sent: any[] = []
+	const stub = (reply: any) => (msg: string, args?: any[]) => { sent.push({ msg, query: args![0] }); return reply }
+	const hostile = 'https://robomerge.test/api/logs?p4Users=default%3Dadmin&who=root&tags=admin'
+
+	const signedIn = { ...base, p4Groups: ['GA'] }
+	const ok = await __logAppForTest(signedIn, hostile, stub({ statusCode: 200, data: { lines: [1] } })).getLogs()
+	assert(sent[0].msg === 'getLogs' && sent[0].query.p4Users.split(',').sort().join() === 'ServerB=group:grpB,default=user:acctA',
+		`the query carries the session's accounts, not the client's: ${sent[0].query.p4Users}`)
+	assert(sent[0].query.who === 'ann' && sent[0].query.tags === 'fte', 'and who and tags are the session\'s')
+	assert(JSON.stringify(ok) === '{"lines":[1]}', 'a success is returned as its bare data, not wrapped')
+
+	Session.__setLdapConfigForTest({ 'server-config': {}, 'bot-groups': [{ group: 'GA', tags: ['fte'], p4Protections: { default: { user: 'acctA2' } } }] }, logger)
+	await __logAppForTest(signedIn, hostile, stub({ statusCode: 200, data: {} })).getLogSources()
+	assert(sent[1].msg === 'getLogSources' && sent[1].query.p4Users === 'default=user:acctA2', 'a changed account applies to a signed-in viewer at once')
+
+	Session.__setLdapConfigForTest({ 'server-config': {}, 'bot-groups': [{ group: 'GA', tags: ['fte'] }] }, logger)
+	await __logAppForTest(signedIn, hostile, stub({ statusCode: 200, data: {} })).getLogs()
+	assert(sent[2].query.p4Users === '', 'a removed account applies at once, and nothing client-supplied stands in')
+
+	await __logAppForTest(base, hostile, stub({ statusCode: 200, data: {} })).getLogs()
+	assert(sent[3].query.p4Users === '', 'an old session with no group names gets no accounts')
+
+	const other = __logAppForTest(signedIn, hostile, stub(null))
+	assert(other.getQueryFromSecure().p4Users === '', 'other handlers never carry accounts, whatever the client sent')
+
+	const down: any = await other.getLogs()
+	assert(down.statusCode === 503 && JSON.stringify(down.headers) === '[["Cache-Control","no-store"]]', 'an absent bot process is a 503 marked no-store')
+
+	testName = 'a bad ldap.cfg.json changes nothing'
+	{
+		const good = { 'server-config': {}, 'bot-groups': [{ group: 'GA', tags: ['fte'], p4Protections: { default: { user: 'acctA' } } }] }
+		const tryApply = (config: any) => {
+			Session.__setLdapConfigForTest(good, logger)
+			try {
+				Session.__setLdapConfigForTest(config, logger)
+			}
+			catch {
+			}
+			return Session.groupsToP4Users(['GA']).join()
+		}
+		assert(tryApply({ 'bot-groups': { group: 'GA' } }) === 'default=user:acctA', 'bot-groups that is not a list is refused whole')
+		assert(tryApply(null) === 'default=user:acctA', 'a file that is not an object is refused whole')
+		assert(tryApply({ 'server-config': {}, 'bot-groups': [null, { group: 'GA', tags: ['fte'], p4Protections: { default: { user: 'acctN' } } }] }) === 'default=user:acctN',
+			'a null entry is skipped, the rest applies')
+		Session.__setLdapConfigForTest({ 'server-config': {}, 'bot-groups': [{ group: 'GT', tags: 5 }, { group: 'GS', tags: 'admin' }, { group: 'GO', tags: ['fte'] }] }, logger)
+		assert(Session.groupsToTags(['GT', 'GS']).size === 0 && Session.groupsToTags(['GO']).has('fte'), 'tags that are not a list of names give nothing, without breaking sign-in')
+		Session.__setLdapConfigForTest(good, logger)
+	}
 
 	if (fails === 0) {
 		logger.info(`MCP tests passed (${assertions} assertions)`)

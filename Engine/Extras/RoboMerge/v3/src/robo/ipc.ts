@@ -22,6 +22,9 @@ import * as p4util from '../common/p4util';
 import { applyTweakable, getTweakableView } from './tweakables';
 import { getBackoutRestoreLog } from './backout-restore-log';
 import { getIntegrationCollisionLog } from './integration-collision-log';
+import { allowedRoots, listLogSources, queryLogs } from './log-access';
+import { createPathGate, perforceProtectionSource } from './log-protects';
+import { makeRedactor } from './log-redact';
 import { postMessageToChannel } from './notifications';
 
 // Reminder that RoboMerge variable is null in this file! ${RoboMerge}
@@ -54,6 +57,8 @@ const OPERATION_SUCCESS: OperationReturnType = {
 
 export class IPC {
 	private readonly ipcLogger: ContextualLogger = new ContextualLogger('IPC')
+	// For the log viewer's own Perforce calls: still printed, but never fed back to the viewer.
+	private readonly logGateLogger: ContextualLogger = new ContextualLogger('IPC', undefined, { unstored: true })
 
 	constructor(private robo: RoboMerge) {
 	}
@@ -90,6 +95,8 @@ export class IPC {
 				msg.args![0] as string,
 				msg.args![1],
 				msg.args![2] as string)
+			case 'getLogSources': return this.getLogSources(msg.args![0] as (Query | undefined))
+			case 'getLogs': return this.getLogs(msg.args![0] as (Query | undefined))
 			case 'getBackoutRestoreLog': return { ...OPERATION_SUCCESS, data: getBackoutRestoreLog() }
 			case 'getIntegrationCollisionLog': return { ...OPERATION_SUCCESS, data: getIntegrationCollisionLog() }
 
@@ -114,6 +121,11 @@ export class IPC {
 
 	private static tagsFromQuery(query: Query): Set<string> {
 		return new Set((query.tags || '').split(',').filter(Boolean))
+	}
+
+	// The Perforce accounts of the groups the caller belongs to (see Session.groupsToP4Users).
+	private static p4UsersFromQuery(query: Query): Map<string, string[]> {
+		return Session.p4UsersByServer((query.p4Users || '').split(',').filter(Boolean))
 	}
 
 	private static requireIdentity(query?: Query): OperationReturnType | null {
@@ -548,6 +560,30 @@ export class IPC {
 		}
 
 		return { ...OPERATION_SUCCESS, data: graphBot.isRunningBots() } 
+	}
+
+	private getLogSources(query?: Query): OperationReturnType {
+		const noIdentity = IPC.requireIdentity(query)
+		if (noIdentity) {
+			return noIdentity
+		}
+		return { ...OPERATION_SUCCESS,
+			data: listLogSources(this.robo.graphBots.values(), IPC.tagsFromQuery(query!)) }
+	}
+
+	private async getLogs(query?: Query): Promise<OperationReturnType> {
+		const noIdentity = IPC.requireIdentity(query)
+		if (noIdentity) {
+			return noIdentity
+		}
+		const tags = IPC.tagsFromQuery(query!)
+		const bots = [...this.robo.graphBots.values()]
+		const redact = makeRedactor(allowedRoots(bots, tags),
+			createPathGate(perforceProtectionSource(this.logGateLogger), query!.who, IPC.p4UsersFromQuery(query!)))
+		const outcome = await queryLogs(ContextualLogger.store, bots, tags, query!, redact)
+		return outcome.ok
+			? { ...OPERATION_SUCCESS, data: outcome.result }
+			: { statusCode: outcome.statusCode, message: outcome.message }
 	}
 
 	private restartBot(botname: string, who: string): OperationReturnType {

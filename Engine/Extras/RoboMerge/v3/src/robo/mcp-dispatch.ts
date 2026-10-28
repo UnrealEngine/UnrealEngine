@@ -7,10 +7,13 @@ import { Status } from './status'
 
 const dispatchLogger = new ContextualLogger('MCPDispatch')
 
+const DEFAULT_MCP_LOG_LINES = 200
+
 export interface MCPContext {
 	user: string
 	displayName: string
 	tags: Set<string>
+	p4Users?: string[]
 	knownKeys?: string[]
 	sendMessage: (msg: string, args?: any[]) => PromiseLike<OperationReturnType | null | undefined> | OperationReturnType | null | undefined
 }
@@ -26,7 +29,8 @@ function badRequest(message: string): OperationReturnType {
 function baseQuery(ctx: MCPContext): Query {
 	return {
 		who: ctx.user,
-		tags: [...ctx.tags].join(',')
+		tags: [...ctx.tags].join(','),
+		p4Users: (ctx.p4Users || []).join(',')
 	}
 }
 
@@ -201,6 +205,17 @@ export async function dispatchTool(
 					knownKeys: ctx.knownKeys
 				}
 			}
+
+		case 'list_log_sources':
+			return await ctx.sendMessage('getLogSources', [baseQuery(ctx)])
+
+		case 'get_logs': {
+			const query = withArgs(baseQuery(ctx), args, ['bot', 'server', 'node', 'edge', 'minLevel', 'since', 'epoch', 'limit'])
+			if (query.limit === undefined) {
+				query.limit = String(DEFAULT_MCP_LOG_LINES)
+			}
+			return await ctx.sendMessage('getLogs', [query])
+		}
 
 		case 'get_workspaces':
 			return await ctx.sendMessage('getWorkspaces', [ctx.user, args.serverId])

@@ -136,6 +136,31 @@ export const MCP_TOOLS: MCPTool[] = [
 		annotations: READ
 	},
 	{
+		name: 'list_log_sources',
+		description: 'List the RoboMerge logs the calling user may read: each visible bot with its nodes and the edges leaving each node, plus whether the server log (lines not tied to any bot) is readable. Use these names with get_logs.',
+		inputSchema: {type: 'object', properties: {}, additionalProperties: false},
+		annotations: READ
+	},
+	{
+		name: 'get_logs',
+		description: 'Read RoboMerge log lines: every bot the caller can see together (the default), one bot (optionally narrowed to a node, or one of its edges), or the server log alone. Only logs the caller may read are returned, and paths the caller has no Perforce access to are masked. Without since, returns the newest lines, and more=true means older lines were left out. Pass the returned nextSince and epoch back as since and epoch to read only what was logged after that; then more=true means more lines are waiting after nextSince, and gap=true means some lines after your cursor were dropped from the buffer before you read them.',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				bot: {type: 'string', description: 'Bot name, from list_log_sources. Omit to read all visible bots together.'},
+				server: {type: 'boolean', description: 'Read only the server log (lines not tied to any bot). Only when list_log_sources says server is true.'},
+				node: {type: 'string', description: 'Only lines for this node and the edges leaving it.'},
+				edge: {type: 'string', description: 'Only lines for this edge. Needs node.'},
+				minLevel: {type: 'string', enum: ['error', 'warn', 'info', 'troubleshoot', 'verbose', 'debug', 'silly'], description: 'Least severe level to include. Default: everything.'},
+				since: {type: 'integer', minimum: 0, description: 'The nextSince from a previous call.'},
+				epoch: {type: 'integer', minimum: 0, description: 'The epoch from a previous call, so a server restart is noticed.'},
+				limit: {type: 'integer', minimum: 1, maximum: 500, description: 'Most lines to return (default 200).'}
+			},
+			additionalProperties: false
+		},
+		annotations: READ
+	},
+	{
 		name: 'get_workspaces',
 		description: 'List the calling user\'s Perforce workspaces on a given server. The serverId identifies the PERFORCE SERVER to enumerate, not a user — the user is taken from the authenticated session.',
 		inputSchema: {

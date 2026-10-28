@@ -121,6 +121,12 @@ export class RoboArgs {
 		return !!this.effective('stompBackoutRestoreGloballyDisabled', this._args.stompBackoutRestoreGloballyDisabled)
 	}
 
+	// Tags allowed to read log lines that belong to no bot (the admin tag always can).
+	// Tolerates being read before Init so unit tests need no args.
+	static get nonBotLogTagsRaw(): string {
+		return this.effective('nonBotLogTags', this._args ? this._args.nonBotLogTags || '' : '')
+	}
+
 	static get mcpMode(): MCPMode {
 		const ceiling = (parseMCPMode(this._args.mcpMode) ?? 'off')
 		return clampMode(parseMCPMode(this.effective('mcpMode', ceiling)) ?? ceiling, ceiling)

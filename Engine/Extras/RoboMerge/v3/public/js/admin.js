@@ -55,6 +55,12 @@ function buildEditor(t) {
 		$control = $input;
 		readValue = () => $input.val();
 	}
+	else if (t.type === 'string') {
+		$input = $('<input type="text" class="form-control form-control-sm">')
+			.val(t.effectiveValue);
+		$control = $input;
+		readValue = () => $input.val();
+	}
 	else { // int
 		$input = $('<input type="number" class="form-control form-control-sm">')
 			.val(t.effectiveValue);
