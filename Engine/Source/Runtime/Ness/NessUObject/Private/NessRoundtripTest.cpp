@@ -152,11 +152,6 @@ NESSUOBJECT_API EBindMode GetBindModeFromCommandLine()
 	return Mode;
 }
 
-EBatchType GetBatchTypeFromCommandLine()
-{
-	return IsRunningMemoryRoundtripCommandlet() ? EBatchType::Plain : EBatchType::Linker;
-}
-
 ////////////////////////////////////////////////////////////////////////////////
 
 enum class EMarkupFormat { Yaml, Json };

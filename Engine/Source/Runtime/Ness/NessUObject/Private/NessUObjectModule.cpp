@@ -42,7 +42,6 @@ namespace UE::Ness
 
 void			SetEngineHooks(EHookMode Mode);
 void			SetPropertyBindMode(EBindMode Mode);
-EBatchType		GetBatchTypeFromCommandLine();
 EBindMode		GetBindModeFromCommandLine();
 EHookMode		GetNessHookModeFromCommandLine();
 bool			IsNessCommandlineEnabled();
@@ -562,17 +561,15 @@ static void BindUObject(FName Name, ECompiledInUObjectsRegisteredStatus Status)
 static void StartupUObject()
 {
 	EBindMode BindMode = GetBindModeFromCommandLine();
-	EBatchType BatchType = GetBatchTypeFromCommandLine();
 
 	if (BindMode == EBindMode::None)
 	{
-		UE_LOGFMT(LogNessUObject, Log, "Ness is disabled (BindMode={BindMode}, BatchType={BatchType}).", uint8(BindMode), uint8(BatchType));
+		UE_LOGFMT(LogNessUObject, Log, "Ness is disabled.");
 		return;
 	}
 
 	UE_LOGFMT(LogNessUObject, Display,
-		"Ness is enabled with automatic binding registration on module loads (BindMode={BindMode}, BatchType={BatchType}).",
-		uint8(BindMode), uint8(BatchType));
+		"Ness is enabled with automatic binding registration on module loads (BindMode={BindMode}).", uint8(BindMode));
 	
 	DebugIdScopePtr = MakeUnique<DbgVis::FIdScope>(GUEIds.Indexer, "SensName");
 	GBindUObjectHandle = FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.AddStatic(BindUObject);
