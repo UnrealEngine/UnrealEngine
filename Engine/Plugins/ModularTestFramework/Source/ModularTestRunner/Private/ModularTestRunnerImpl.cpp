@@ -1335,8 +1335,9 @@ static int32 ComputeSuiteEnvRank(UModularTestSuite* Suite)
 		return 0;
 	}
 
+	// Effective topology, not DeclareTopology alone: a script-declared map must rank with the other map-pinning suites or its pool travel is never batched.
 	FMTFEnvBuilder Builder;
-	E2ESuite->DeclareTopology(Builder);
+	E2ESuite->BuildEffectiveTopology(Builder);
 
 	for (const FMTFRoleSpec& Role : Builder.GetRoles())
 	{

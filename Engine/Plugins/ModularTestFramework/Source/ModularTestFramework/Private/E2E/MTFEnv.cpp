@@ -113,6 +113,78 @@ void FMTFEnvBuilder::RequireClients(int32 Count)
 	}
 }
 
+void FMTFEnvBuilder::RequireClientsAtLeast(int32 Count)
+{
+	// Script feeds this and the runner reaches it during scheduling, so a garbage count would hang the whole run before any test starts.
+	static constexpr int32 MaxDeclaredClients = 64;
+
+	const int32 ClampedCount = FMath::Min(Count, MaxDeclaredClients);
+	if (Count > MaxDeclaredClients)
+	{
+		UE_LOGF(LogModularTest, Warning, "FMTFEnvBuilder::RequireClientsAtLeast: declared client count %d exceeds the %d cap; clamping.", Count, MaxDeclaredClients);
+	}
+
+	for (int32 ClientIndex = ClientCount; ClientIndex < ClampedCount; ++ClientIndex)
+	{
+		RequireClient();
+	}
+}
+
+void FMTFEnvBuilder::RequireClientRendering(int32 ClientIndex)
+{
+	int32 SeenClients = 0;
+
+	for (FMTFRoleSpec& Spec : Roles)
+	{
+		if (Spec.bIsServer)
+		{
+			continue;
+		}
+
+		if (SeenClients == ClientIndex)
+		{
+			Spec.WithRendering();
+			return;
+		}
+
+		++SeenClients;
+	}
+}
+
+void FMTFEnvBuilder::RequireServerMapWhereUnset(const FString& Map)
+{
+	if (Map.IsEmpty())
+	{
+		return;
+	}
+
+	for (FMTFRoleSpec& Spec : Roles)
+	{
+		if (Spec.bIsServer && Spec.InitialMap.IsEmpty())
+		{
+			Spec.WithMap(Map);
+			return;
+		}
+	}
+}
+
+void FMTFEnvBuilder::RequireServerGameModeWhereUnset(TSubclassOf<AGameModeBase> GameModeClass)
+{
+	if (GameModeClass == nullptr || GameModeClass->HasAnyClassFlags(CLASS_Abstract))
+	{
+		return;
+	}
+
+	for (FMTFRoleSpec& Spec : Roles)
+	{
+		if (Spec.bIsServer && Spec.GameModeClass == nullptr)
+		{
+			Spec.WithGameMode(GameModeClass);
+			return;
+		}
+	}
+}
+
 FMTFEnvBuilder& FMTFEnvBuilder::RequireBackend(EMTFBackend Backend)
 {
 	checkf(Backend != EMTFBackend::Unknown, TEXT("FMTFEnvBuilder::RequireBackend: backend must not be Unknown"));

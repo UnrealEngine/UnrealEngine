@@ -116,6 +116,7 @@ struct FMTFContentDefaults
 	TOptional<FSoftClassPath> GameMode;
 };
 
+class FMTFEnvBuilder;
 class FMTFRoleSpec;
 class UModularTestFrameworkProjectSettings;
 class UModularTestSuite;
@@ -146,6 +147,9 @@ namespace UE::MTF::E2E
 	MODULARTESTFRAMEWORK_API bool HostAllowsWorkerRendering();
 
 	MODULARTESTFRAMEWORK_API bool DoesSuiteRequireRendering(const UModularTestSuite* Suite);
+
+	// For a caller that already built the suite's effective topology; rebuilding it would run the suite's declarations a second time.
+	MODULARTESTFRAMEWORK_API bool DoesTopologyRequireRendering(const FMTFEnvBuilder& Builder);
 }
 
 struct FMTFRoleSetupOp
@@ -333,6 +337,18 @@ public:
 	// Adds N clients with default config. Returns void: each client gets the same default
 	// because chaining .WithMap on a returned ref would only configure the last of N.
 	MODULARTESTFRAMEWORK_API void RequireClients(int32 Count);
+
+	// Tops the client count up to Count; never removes a client the suite already declared.
+	MODULARTESTFRAMEWORK_API void RequireClientsAtLeast(int32 Count);
+
+	// Marks one client rendering by client index, not role index. An index with no client is ignored.
+	MODULARTESTFRAMEWORK_API void RequireClientRendering(int32 ClientIndex);
+
+	// Fills the server's initial map when it has none. Server-only because only the server's map travels the pool; a client map just costs a wasted boot load.
+	MODULARTESTFRAMEWORK_API void RequireServerMapWhereUnset(const FString& Map);
+
+	// Fills the server's game mode when it has none. Ignores an abstract class rather than asserting, because this carries script input.
+	MODULARTESTFRAMEWORK_API void RequireServerGameModeWhereUnset(TSubclassOf<AGameModeBase> GameModeClass);
 
 	// Suite setup fails fast when the runner-resolved backend differs.
 	MODULARTESTFRAMEWORK_API FMTFEnvBuilder& RequireBackend(EMTFBackend Backend);
