@@ -20,7 +20,7 @@
 #include "DesktopPlatformPrivate.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/ScopedSlowTask.h"
-#include "Misc/SecureHash.h"
+#include "IO/IoHash.h"
 #include "String/RemoveFrom.h"
 
 #define LOCTEXT_NAMESPACE "DesktopPlatform"
@@ -797,14 +797,8 @@ bool FDesktopPlatformBase::IsUnrealBuildToolRunning()
 					{
 						EntryFullPath.ToUpperInline();
 						const auto Utf8String = StringCast<UTF8CHAR>(*EntryFullPath);
-						FMD5Hash Hash;
-						LexFromString(Hash, Delim + 1);
-
-						FMD5 Md5Gen;
-						Md5Gen.Update(reinterpret_cast<const uint8*>(Utf8String.Get()), Utf8String.Length());
-						FMD5Hash TestHash;
-						TestHash.Set(Md5Gen);
-						if (Hash == TestHash)
+						FIoHash Hash;
+						if (TryLexFromString(Hash, FStringView(Delim + 1)) && Hash == FIoHash::HashBuffer(Utf8String.Get(), Utf8String.Length()))
 						{
 							bDeleteFile = false;
 							bIsRunning = true;

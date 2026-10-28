@@ -395,7 +395,7 @@ namespace UnrealBuildTool
 					{
 						moduleFileName = Path.GetFullPath(moduleFileName);
 					}
-					FileReference runFileTemp = FileReference.Combine(runsDir, $"{Environment.ProcessId}_{ContentHash.MD5(Encoding.UTF8.GetBytes(moduleFileName.ToUpperInvariant()))}");
+					FileReference runFileTemp = FileReference.Combine(runsDir, $"{Environment.ProcessId}_{IoHash.Compute(Encoding.UTF8.GetBytes(moduleFileName.ToUpperInvariant()))}");
 					File.WriteAllLines(runFileTemp.FullName, [moduleFileName]);
 					runFile = runFileTemp;
 				}
