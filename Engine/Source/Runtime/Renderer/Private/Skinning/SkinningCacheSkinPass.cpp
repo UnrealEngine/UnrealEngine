@@ -22,6 +22,9 @@ public:
 
 	static constexpr uint32 ThreadGroupSize = UE::SkinningCache::SkinThreadGroupSize;
 
+	class FClothDim : SHADER_PERMUTATION_BOOL("SKINNING_CACHE_CLOTH");
+	using FPermutationDomain = TShaderPermutationDomain<FClothDim>;
+
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_SRV(ByteAddressBuffer, SkinningHeaders)
 		SHADER_PARAMETER_COMPRESSED_BONE_TRANSFORM_SRV(BoneTransforms)
@@ -80,16 +83,17 @@ END_SHADER_PARAMETER_STRUCT()
 bool UE::SkinningCache::FLODSource::Init(FRHICommandListBase& RHICmdList, const FSkeletalMeshLODRenderData& LODData, const FSkinWeightVertexBufferInfo& SkinWeights)
 {
 	FRHIShaderResourceView* WeightView = SkinWeights.InputWeightStreamSRV.GetReference();
-	FRHIBuffer* WeightBuffer = WeightView ? WeightView->GetBuffer() : nullptr;
 	FRHIShaderResourceView* SourcePositions = LODData.StaticVertexBuffers.PositionVertexBuffer.GetSRV();
 	FShaderResourceViewRHIRef SourceTangents = LODData.StaticVertexBuffers.StaticMeshVertexBuffer.GetOrCreateTangentsSRV(RHICmdList);
 	const bool bVariable = (SkinWeights.BoneInfluenceType == GPUSkinBoneInfluenceType::UnlimitedBoneInfluence);
 	FRHIShaderResourceView* Lookup = bVariable ? SkinWeights.InputWeightLookupStreamSRV.GetReference() : nullptr;
 
-	if (!WeightBuffer || !SourcePositions || !SourceTangents || (bVariable && !Lookup))
+	if (!WeightView || !SourcePositions || !SourceTangents || (bVariable && !Lookup))
 	{
 		return false;
 	}
+
+	checkf(bVariable || (SkinWeights.MaxBoneInfluences % 4) == 0, TEXT("Constant influence skin weights store influences in groups of four (%u influences)."), SkinWeights.MaxBoneInfluences);
 
 	Positions = SourcePositions;
 	Tangents = SourceTangents;
@@ -102,9 +106,8 @@ bool UE::SkinningCache::FLODSource::Init(FRHICommandListBase& RHICmdList, const 
 	WeightIndexSize = SkinWeights.InputWeightIndexSize & 0xFF;
 	WeightSize = SkinWeights.InputWeightIndexSize >> 8;
 
-	// A byte view lets one shader path decode both constant and variable influence layouts.
-	Weights = RHICmdList.CreateShaderResourceView(WeightBuffer, FRHIViewDesc::CreateBufferSRV().SetType(FRHIViewDesc::EBufferType::Typed).SetFormat(PF_R8_UINT));
-	WeightLookup = Lookup ? Lookup : Weights.GetReference();
+	Weights = WeightView;
+	WeightLookup = Lookup ? Lookup : WeightView;
 	ClothMapping = LODData.ClothVertexBuffer.GetSRV();
 	return true;
 }
@@ -139,13 +142,20 @@ FRDGBufferRef UE::SkinningCache::AddSkinPass(
 	PassParameters->OutVertices = GraphBuilder.CreateUAV(Output);
 	PassParameters->OutDynamicMeshBounds = GraphBuilder.CreateUAV(DynamicMeshBounds);
 
-	TShaderMapRef<FSkinningCacheSkinCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
+
+	const FSkinningCacheSkinCS::FPermutationDomain BonesAndMorphPermutation;
+	FSkinningCacheSkinCS::FPermutationDomain ClothPermutation;
+	ClothPermutation.Set<FSkinningCacheSkinCS::FClothDim>(true);
+
+	const TShaderMapRef<FSkinningCacheSkinCS> BonesAndMorphShader(ShaderMap, BonesAndMorphPermutation);
+	const TShaderMapRef<FSkinningCacheSkinCS> ClothShader(ShaderMap, ClothPermutation);
 
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("Skin"),
 		PassParameters,
 		PassFlags,
-		[PassParameters, ComputeShader, &SlotWriteDispatches, &SkinSpans](FRHIComputeCommandList& RHICmdList)
+		[PassParameters, BonesAndMorphShader, ClothShader, &SlotWriteDispatches, &SkinSpans](FRHIComputeCommandList& RHICmdList)
 	{
 		if (SlotWriteDispatches.IsEmpty())
 		{
@@ -167,12 +177,13 @@ FRDGBufferRef UE::SkinningCache::AddSkinPass(
 		for (const UE::SkinningCache::FSlotWriteDispatch& SlotWriteDispatch : SlotWriteDispatches)
 		{
 			const UE::SkinningCache::FLODSource& Source = SlotWriteDispatch.Source;
+			const TShaderMapRef<FSkinningCacheSkinCS>& ComputeShader = Source.ClothMapping ? ClothShader : BonesAndMorphShader;
 
 			Parameters.SourcePositions = Source.Positions;
 			Parameters.SourceTangents = Source.Tangents;
 			Parameters.Weights = Source.Weights;
 			Parameters.WeightLookup = Source.WeightLookup;
-			Parameters.ClothMapping = Source.ClothMapping ? Source.ClothMapping.GetReference() : Source.Tangents.GetReference();
+			Parameters.ClothMapping = Source.ClothMapping;
 			Parameters.NumPoseBytes = Source.NumPoseBytes;
 			Parameters.bHasHighPrecisionTangents = Source.bHasHighPrecisionTangents ? 1 : 0;
 			Parameters.WeightStride = Source.WeightStride;

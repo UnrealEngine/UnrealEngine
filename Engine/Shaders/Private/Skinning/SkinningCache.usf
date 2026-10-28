@@ -18,7 +18,8 @@ Buffer<float2> ClothPoses;
 StructuredBuffer<FClothSectionHeader> ClothSections;
 Buffer<float4> ClothMapping;
 
-// Byte view of the skin weight data. WeightLookup is only read for variable influence meshes.
+// Constant influence meshes view their weights as dwords, variable influence meshes as bytes.
+// WeightLookup is only read for variable influence meshes.
 Buffer<uint> Weights;
 Buffer<uint> WeightLookup;
 
@@ -48,18 +49,68 @@ uint LoadWeightValue(uint ByteOffset, uint ByteSize)
 	return Value;
 }
 
-float3x4 LoadBlendMatrix(uint TransformOffset, uint VertexIndex)
+float3x4 LoadBoneTransform(uint TransformOffset, uint BoneIndex)
 {
-	uint StreamOffset = VertexIndex * WeightStride;
-	uint NumInfluences = MaxInfluences;
+	return LoadCompressedBoneTransformTransposed(BoneTransforms, 0, TransformOffset + BoneOffset + BoneIndex);
+}
 
-	if (bVariableInfluences)
+float3x4 LoadConstantInfluencesBlendMatrix(uint TransformOffset, uint VertexIndex)
+{
+	const uint NumGroups = MaxInfluences / 4;
+	const uint FirstIndexWord = VertexIndex * (WeightStride / 4);
+	const uint FirstWeightWord = FirstIndexWord + NumGroups * WeightIndexSize;
+
+	float3x4 BlendMatrix = (float3x4)0;
+
+	for (uint Group = 0; Group < NumGroups; ++Group)
 	{
-		const uint OffsetAndCount = WeightLookup[VertexIndex];
-		StreamOffset = OffsetAndCount >> 8;
-		NumInfluences = OffsetAndCount & 0xFF;
+		uint4 BoneIndices;
+		if (WeightIndexSize > 1)
+		{
+			const uint IndexWord = FirstIndexWord + Group * 2;
+			const uint2 Words = uint2(Weights[IndexWord], Weights[IndexWord + 1]);
+			BoneIndices = uint4(Words.x & 0xFFFFu, Words.x >> 16, Words.y & 0xFFFFu, Words.y >> 16);
+		}
+		else
+		{
+			const uint Word = Weights[FirstIndexWord + Group];
+			BoneIndices = uint4(Word & 0xFFu, (Word >> 8) & 0xFFu, (Word >> 16) & 0xFFu, Word >> 24);
+		}
+
+		float4 BoneWeights;
+		if (WeightSize > 1)
+		{
+			const uint WeightWord = FirstWeightWord + Group * 2;
+			const uint2 Words = uint2(Weights[WeightWord], Weights[WeightWord + 1]);
+			BoneWeights = float4(Words.x & 0xFFFFu, Words.x >> 16, Words.y & 0xFFFFu, Words.y >> 16) * (1.0f / 65535.0f);
+		}
+		else
+		{
+			const uint Word = Weights[FirstWeightWord + Group];
+			BoneWeights = float4(Word & 0xFFu, (Word >> 8) & 0xFFu, (Word >> 16) & 0xFFu, Word >> 24) * (1.0f / 255.0f);
+		}
+
+		UNROLL
+		for (uint Influence = 0; Influence < 4; ++Influence)
+		{
+			BlendMatrix += BoneWeights[Influence] * LoadBoneTransform(TransformOffset, BoneIndices[Influence]);
+		}
 	}
 
+	return BlendMatrix;
+}
+
+float3x4 LoadBlendMatrix(uint TransformOffset, uint VertexIndex)
+{
+	BRANCH
+	if (bVariableInfluences == 0u)
+	{
+		return LoadConstantInfluencesBlendMatrix(TransformOffset, VertexIndex);
+	}
+
+	const uint OffsetAndCount = WeightLookup[VertexIndex];
+	const uint StreamOffset = OffsetAndCount >> 8;
+	const uint NumInfluences = OffsetAndCount & 0xFF;
 	const uint WeightsOffset = StreamOffset + NumInfluences * WeightIndexSize;
 	const float WeightScale = WeightSize > 1 ? (1.0f / 65535.0f) : (1.0f / 255.0f);
 
@@ -72,7 +123,7 @@ float3x4 LoadBlendMatrix(uint TransformOffset, uint VertexIndex)
 		if (Weight != 0)
 		{
 			const uint BoneIndex = LoadWeightValue(StreamOffset + InfluenceIndex * WeightIndexSize, WeightIndexSize);
-			BlendMatrix += (Weight * WeightScale) * LoadCompressedBoneTransformTransposed(BoneTransforms, 0, TransformOffset + BoneOffset + BoneIndex);
+			BlendMatrix += (Weight * WeightScale) * LoadBoneTransform(TransformOffset, BoneIndex);
 		}
 	}
 
@@ -366,7 +417,12 @@ void SkinningCacheSkinCS(uint3 GroupId : SV_GroupID, uint3 DispatchThreadId : SV
 	}
 
 	const FSkinningHeader Header = LoadSkinningHeader(SlotWrite.PrimitiveIndex);
-	const uint ClothSectionIndex = (SlotWrite.ClothSections != 0u) ? FindClothSection(SlotWrite.ClothSections, VertexIndex) : ~0u;
+	uint ClothSectionIndex = ~0u;
+	if (SKINNING_CACHE_CLOTH && SlotWrite.ClothSections != 0u)
+	{
+		ClothSectionIndex = FindClothSection(SlotWrite.ClothSections, VertexIndex);
+	}
+
 	const bool bIsClothVertex = ClothSectionIndex != ~0u;
 	const uint MorphDeltaOffset = bIsClothVertex ? SKINNING_CACHE_NO_MORPH_DELTAS : SlotWrite.MorphDeltaOffset;
 	const bool bSkinsFromSceneTransforms = (SlotWrite.BoneTransformOffset == SKINNING_CACHE_SCENE_BONE_TRANSFORMS);
