@@ -20,6 +20,7 @@
 #include "ChooserParameters.h"
 #include "UAFChooserOutputParameters.h"
 #include "Features/IModularFeatures.h"
+#include "Algo/AnyOf.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "AssetRegistry/AssetData.h"
 #include "BindingPropertyUtils.h"
@@ -306,6 +307,12 @@ namespace UE::UAF::ChooserEditor
 		for (FRigVMGraphFunctionHeader& Header : Exports.Headers)
 		{
 			if (!FValidation::CanFunctionBindToType(Header, TargetType))
+			{
+				continue;
+			}
+
+			// These menus can't edit a function's arguments, so they only offer functions without inputs.
+			if (Algo::AnyOf(Header.Arguments, &UncookedOnly::BindingPropertyUtils::IsCallerSuppliedInput))
 			{
 				continue;
 			}

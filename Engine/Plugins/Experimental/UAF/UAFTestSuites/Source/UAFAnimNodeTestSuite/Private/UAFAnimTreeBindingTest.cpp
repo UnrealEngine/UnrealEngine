@@ -5,17 +5,23 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "AnimNextFunctionReference.h"
+#include "AnimNextRigVMAsset.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "AnimNode/UAFAnimTreeEdGraph.h"
 #include "AnimNode/UAFAnimTreeEdGraphNode.h"
 #include "AnimNode/UAFAnimTreeEdGraphOutputNode.h"
 #include "AnimNode/UAFAnimTree_EditorData.h"
 #include "BindableValue/UAFBindableTypes.h"
+#include "BindableValue/UAFFunctionCall.h"
 #include "BindableValue/UAFPropertyBinding.h"
 #include "BindingPropertyUtils.h"
 #include "Compilation/AnimNextRigVMAssetCompileContext.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "Logging/TokenizedMessage.h"
+#include "RigVMCore/RigVMGraphFunctionDefinition.h"
+#include "RigVMModel/RigVMClient.h"
+#include "RigVMModel/RigVMController.h"
+#include "RigVMModel/Nodes/RigVMLibraryNode.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
@@ -76,6 +82,29 @@ namespace UE::UAF::Tests
 		{
 			const FAnimNextRigVMAssetCompileContext CompileContext(&InEditorData);
 			InEditorData.ValidateBindings(CompileContext);
+		}
+
+		// Adds a function called InFunctionName with an int32 input called Input and a float output called ReturnValue.
+		// Returns a reference to it, or an empty reference when the function can't be built.
+		static FAnimNextFunctionReference AddFunctionWithInput(UUAFRigVMAssetEditorData& InEditorData, FName InFunctionName)
+		{
+			URigVMLibraryNode* FunctionNode = InEditorData.AddFunction(InFunctionName, /*bInMutable*/ false, /*bInSetupUndoRedo*/ false, /*bPrintPythonCommand*/ false);
+			if (FunctionNode == nullptr)
+			{
+				return FAnimNextFunctionReference();
+			}
+
+			IRigVMClientHost* ClientHost = CastChecked<IRigVMClientHost>(&InEditorData);
+			URigVMController* Controller = ClientHost->GetController(FunctionNode->GetContainedGraph());
+			Controller->AddExposedPin(TEXT("Input"), ERigVMPinDirection::Input, TEXT("int32"), NAME_None, TEXT("3"), /*bSetupUndoRedo*/ false);
+			Controller->AddExposedPin(TEXT("ReturnValue"), ERigVMPinDirection::Output, TEXT("float"), NAME_None, TEXT("1.0"), /*bSetupUndoRedo*/ false);
+
+			// Validation reads the function's header from the function store, so it must hold the new pins
+			ClientHost->GetRigVMClient()->UpdateGraphFunctionData(FunctionNode);
+
+			const FRigVMGraphFunctionData* FunctionData = InEditorData.GraphFunctionStore.FindFunctionByName(InFunctionName);
+			const UUAFRigVMAsset* Asset = UE::UAF::UncookedOnly::FUtils::GetAsset<UUAFRigVMAsset>(&InEditorData);
+			return FunctionData != nullptr ? FAnimNextFunctionReference::FromHeader(FunctionData->Header, Asset) : FAnimNextFunctionReference();
 		}
 	};
 }
@@ -153,6 +182,22 @@ namespace UE::UAF::AnimNode::Tests
 
 			return Reported;
 		}
+
+		// Runs the compiler's binding validation on InTree in its own compile scope.
+		// Returns the number of messages of InSeverity that contain InText.
+		int32 ValidateAndCountMessages(const FTestAnimTreeWithEditorData& InTree, const TCHAR* InText, EMessageSeverity::Type InSeverity)
+		{
+			// The scope owns the per-asset compile log and clears it when it ends
+			UE::UAF::UncookedOnly::FCompilationScope Scope(FText::FromString(TEXT("ValidateAndCountMessages")));
+			FBindingFixture::ValidateBindings(InTree.AsBase());
+
+			int32 NumMessages = 0;
+			for (const TSharedRef<FTokenizedMessage>& Message : UE::UAF::UncookedOnly::FCompilationScope::GetLogForObject(InTree.Asset).Messages)
+			{
+				NumMessages += Message->GetSeverity() == InSeverity && Message->ToText().ToString().Contains(InText) ? 1 : 0;
+			}
+			return NumMessages;
+		}
 	}
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimTreeBinding_GraphNodeBindingsAreReported, "Animation.AnimNext.Editor.AnimTree.Bindings.GraphNodes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -218,6 +263,88 @@ namespace UE::UAF::AnimNode::Tests
 		// The reference inside the call must not be validated again as a standalone reference
 		TestEqual(TEXT("The invalid call is reported once"), NumFunctionCallMessages, 1);
 		TestEqual(TEXT("The call's reference is not reported as a binding"), NumBindingMessages, 0);
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimTreeBinding_FunctionCallArgumentsStopTheCompile, "Animation.AnimNext.Editor.AnimTree.Bindings.FunctionCallArguments", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimTreeBinding_FunctionCallArgumentsStopTheCompile::RunTest(const FString& InParameters)
+	{
+		FTestAnimTreeWithEditorData Tree(/*bCreateGraph*/ true, TEXT("Speed"));
+		UUAFAnimTreeEdGraph* Graph = Tree.EditorData->GetGraph();
+		if (!TestNotNull(TEXT("Editor data created a graph"), Graph))
+		{
+			return false;
+		}
+
+		const FAnimNextFunctionReference Function = FBindingFixture::AddFunctionWithInput(*Tree.EditorData, TEXT("GetSpeed"));
+		if (!TestFalse(TEXT("The function was built"), Function.IsNone()))
+		{
+			return false;
+		}
+
+		// A call node made before its function had an input passes no arguments
+		FUAFCallFunctionNodeDesc Desc;
+		Desc.FunctionCall = FUAFFunctionCall(Function);
+		UUAFAnimTreeEdGraphNode* Node = AddNode(*Graph, Desc);
+		if (!TestNotNull(TEXT("The call node was added"), Node))
+		{
+			return false;
+		}
+
+		AddExpectedMessagePlain(TEXT("Function call '"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+		TestEqual(TEXT("A call with no argument for an input is a compile error"), ValidateAndCountMessages(Tree, TEXT("Function call '"), EMessageSeverity::Error), 1);
+
+		FUAFCallFunctionNodeDesc& StoredDesc = Node->NodeData.GetMutable<FUAFCallFunctionNodeDesc>();
+		TestTrue(TEXT("Regenerating adds the missing argument"), UE::UAF::UncookedOnly::BindingPropertyUtils::RegenerateFunctionArguments(StoredDesc.FunctionCall));
+		TestEqual(TEXT("A call with an argument for each input compiles"), ValidateAndCountMessages(Tree, TEXT("Function call '"), EMessageSeverity::Error), 0);
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimTreeBinding_FunctionBindingArgumentsStopTheCompile, "Animation.AnimNext.Editor.AnimTree.Bindings.FunctionBindingArguments", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimTreeBinding_FunctionBindingArgumentsStopTheCompile::RunTest(const FString& InParameters)
+	{
+		FTestAnimTreeWithEditorData Tree(/*bCreateGraph*/ true, TEXT("Speed"));
+		UUAFAnimTreeEdGraph* Graph = Tree.EditorData->GetGraph();
+		if (!TestNotNull(TEXT("Editor data created a graph"), Graph))
+		{
+			return false;
+		}
+
+		const FAnimNextFunctionReference Function = FBindingFixture::AddFunctionWithInput(*Tree.EditorData, TEXT("GetSpeed"));
+		if (!TestFalse(TEXT("The function was built"), Function.IsNone()))
+		{
+			return false;
+		}
+
+		// A binding made before its function had an input passes no arguments
+		FUAFPropertyBinding Binding;
+		Binding.SourceType = EUAFBindingSourceType::Function;
+		Binding.FunctionCall = FUAFFunctionCall(Function);
+		FUAFScalePlayRateNodeDesc Desc;
+		Desc.PlayRateMultiplier.SetBinding(Binding);
+		UUAFAnimTreeEdGraphNode* Node = AddNode(*Graph, Desc);
+		if (!TestNotNull(TEXT("The play rate node was added"), Node))
+		{
+			return false;
+		}
+
+		AddExpectedMessagePlain(TEXT("Binding '"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+		TestEqual(TEXT("A binding with no argument for an input is a compile error"), ValidateAndCountMessages(Tree, TEXT("Binding '"), EMessageSeverity::Error), 1);
+
+		FBindableFloat& StoredPlayRate = Node->NodeData.GetMutable<FUAFScalePlayRateNodeDesc>().PlayRateMultiplier;
+		const FUAFPropertyBinding* StoredBinding = StoredPlayRate.GetBinding();
+		if (!TestNotNull(TEXT("The node keeps its binding"), StoredBinding))
+		{
+			return false;
+		}
+		FUAFPropertyBinding RegeneratedBinding = *StoredBinding;
+		TestTrue(TEXT("Regenerating adds the missing argument"), UE::UAF::UncookedOnly::BindingPropertyUtils::RegenerateFunctionArguments(RegeneratedBinding.FunctionCall));
+		StoredPlayRate.SetBinding(MoveTemp(RegeneratedBinding));
+		TestEqual(TEXT("A binding with an argument for each input compiles"), ValidateAndCountMessages(Tree, TEXT("Binding '"), EMessageSeverity::Error), 0);
 
 		return true;
 	}

@@ -2,11 +2,16 @@
 
 #include "BindingPropertyUtils.h"
 
+#include "Algo/Compare.h"
+#include "Algo/NoneOf.h"
 #include "AnimNextFunctionReference.h"
 #include "AnimNextRigVMAsset.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "BindableValue/UAFBindableTypes.h"
 #include "BindableValue/UAFBindableOutputTypes.h"
+#include "BindableValue/UAFFunctionCall.h"
+#include "EngineLogs.h"
+#include "Logging/TokenizedMessage.h"
 #include "PropertyBindingDataView.h"
 #include "BindableValue/UAFPropertyBinding.h"
 #include "Param/ParamCompatibility.h"
@@ -28,51 +33,37 @@ namespace UE::UAF::UncookedOnly
 {
 FBindableValueBase* BindingPropertyUtils::ResolvePathToBindable(void* InContainerMemory, const UStruct* InContainerStruct, const FString& InPropertyPath)
 {
-	TArray<FString> Segments;
-	InPropertyPath.ParseIntoArray(Segments, TEXT("."));
-	if (Segments.IsEmpty() || InContainerMemory == nullptr || InContainerStruct == nullptr)
+	if (InPropertyPath.IsEmpty() || InContainerMemory == nullptr || InContainerStruct == nullptr)
 	{
 		return nullptr;
 	}
 
-	void* Current = InContainerMemory;
-	const UStruct* CurrentStruct = InContainerStruct;
-
-	for (int32 SegmentIndex = 0; SegmentIndex < Segments.Num(); ++SegmentIndex)
+	FPropertyBindingPath Path;
+	TArray<FPropertyBindingPathIndirection> Indirections;
+	if (!Path.FromString(InPropertyPath)
+		|| !Path.ResolveIndirectionsWithValue(FPropertyBindingDataView(InContainerStruct, InContainerMemory), Indirections)
+		|| Indirections.IsEmpty())
 	{
-		FProperty* Property = FindFProperty<FProperty>(CurrentStruct, *Segments[SegmentIndex]);
-		const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
-		if (StructProperty == nullptr)
-		{
-			return nullptr;
-		}
-
-		void* PropData = StructProperty->ContainerPtrToValuePtr<void>(Current);
-		if (SegmentIndex == Segments.Num() - 1)
-		{
-			return StructProperty->Struct->IsChildOf(FBindableValueBase::StaticStruct()) ? static_cast<FBindableValueBase*>(PropData) : nullptr;
-		}
-
-		// An instanced struct wraps a dynamically-typed value; step into that value rather than reflecting on
-		// FInstancedStruct itself (whose reflection has no member for the next path segment).
-		if (StructProperty->Struct == TBaseStructure<FInstancedStruct>::Get())
-		{
-			FInstancedStruct* Instanced = static_cast<FInstancedStruct*>(PropData);
-			Current = Instanced->GetMutableMemory();
-			CurrentStruct = Instanced->GetScriptStruct();
-			if (Current == nullptr || CurrentStruct == nullptr)
-			{
-				return nullptr;
-			}
-		}
-		else
-		{
-			Current = PropData;
-			CurrentStruct = StructProperty->Struct;
-		}
+		return nullptr;
 	}
 
-	return nullptr;
+	const FStructProperty* Leaf = CastField<FStructProperty>(Indirections.Last().GetProperty());
+	if (Leaf == nullptr)
+	{
+		return nullptr;
+	}
+
+	void* LeafMemory = Indirections.Last().GetMutablePropertyAddress();
+	const UStruct* LeafStruct = Leaf->Struct;
+	// A function argument holds its bindable in an FInstancedStruct, which the path resolves to but does not step into.
+	if (LeafStruct == TBaseStructure<FInstancedStruct>::Get())
+	{
+		FInstancedStruct* Instanced = static_cast<FInstancedStruct*>(LeafMemory);
+		LeafMemory = Instanced->GetMutableMemory();
+		LeafStruct = Instanced->GetScriptStruct();
+	}
+
+	return LeafStruct != nullptr && LeafStruct->IsChildOf(FBindableValueBase::StaticStruct()) ? static_cast<FBindableValueBase*>(LeafMemory) : nullptr;
 }
 
 FBindableOutputBase* BindingPropertyUtils::ResolvePathToOutputBindable(
@@ -134,7 +125,8 @@ FString FUAFBindingSite::GetBindablePath() const
 namespace
 {
 	// Guards cyclic data.
-	constexpr int32 MaxVisitDepth = 16;
+	// Each nested function call adds five path entries: Binding, FunctionCall, Arguments, the argument index and Value.
+	constexpr int32 MaxVisitDepth = 16 + FUAFFunctionCall::MaxCallDepth * 5;
 
 	// UPROPERTY metadata used to exclude it from the visitor walk/pattern.
 	const FName NAME_SkipBindingTraversal(TEXT("SkipBindingTraversal"));
@@ -433,11 +425,31 @@ int32 BindingPropertyUtils::ReStampStaleFunctionReferences(const UStruct* InStru
 	return NumReStamped;
 }
 
+bool BindingPropertyUtils::IsCallerSuppliedInput(const FRigVMGraphFunctionArgument& InArgument)
+{
+	return !InArgument.IsExecuteContext() && !InArgument.bIsInputVariable && InArgument.Direction == ERigVMPinDirection::Input;
+}
+
 namespace
 {
+// The value type of one of a function's arguments, as the binding system sees it.
+FAnimNextParamType GetFunctionArgumentType(const FRigVMGraphFunctionArgument& InArgument)
+{
+	const FRigVMTemplateArgumentType RigVMArgType(InArgument.CPPType, InArgument.CPPTypeObject.Get());
+	return FAnimNextParamType::FromRigVMTemplateArgument(RigVMArgType);
+}
+
+// Whether an argument can supply each of the function's inputs.
+bool AreInputsBindable(const FRigVMGraphFunctionHeader& InHeader)
+{
+	return Algo::NoneOf(InHeader.Arguments, [](const FRigVMGraphFunctionArgument& InArgument)
+	{
+		return BindingPropertyUtils::IsCallerSuppliedInput(InArgument) && FBindableValueBase::GetBindableStructForType(GetFunctionArgumentType(InArgument)) == nullptr;
+	});
+}
+
 bool IsFunctionBindable(const FRigVMGraphFunctionHeader& InHeader)
 {
-	int32 InputCount = 0;
 	int32 OutputCount = 0;
 	for (const FRigVMGraphFunctionArgument& Arg : InHeader.Arguments)
 	{
@@ -445,9 +457,9 @@ bool IsFunctionBindable(const FRigVMGraphFunctionHeader& InHeader)
 		{
 			continue;
 		}
-		if (Arg.Direction == ERigVMPinDirection::Input)
+		if (Arg.Direction == ERigVMPinDirection::IO)
 		{
-			InputCount++;
+			return false;
 		}
 		if (Arg.Direction == ERigVMPinDirection::Output)
 		{
@@ -455,7 +467,51 @@ bool IsFunctionBindable(const FRigVMGraphFunctionHeader& InHeader)
 		}
 	}
 
-	return InputCount == 0 && OutputCount == 1;
+	return OutputCount == 1 && AreInputsBindable(InHeader);
+}
+
+// How many function calls evaluate at once when InCall runs, counting InCall itself as InDepth.
+// Counting stops past FUAFFunctionCall::MaxCallDepth, since only going past it matters.
+int32 GetFunctionNestingDepth(const FUAFFunctionCall& InCall, int32 InDepth = 1)
+{
+	if (InDepth > FUAFFunctionCall::MaxCallDepth)
+	{
+		return InDepth;
+	}
+
+	int32 MaxDepth = InDepth;
+	for (const FUAFFunctionArgument& Argument : InCall.GetArguments())
+	{
+		const FBindableValueBase* Bindable = Argument.GetValue().GetPtr();
+		const FUAFPropertyBinding* Binding = Bindable != nullptr ? Bindable->GetBinding() : nullptr;
+		if (Binding != nullptr && Binding->SourceType == EUAFBindingSourceType::Function)
+		{
+			MaxDepth = FMath::Max(MaxDepth, GetFunctionNestingDepth(Binding->FunctionCall, InDepth + 1));
+		}
+	}
+	return MaxDepth;
+}
+
+// Validates InCall's arguments against InHeader, the header of its function.
+EBindingValidationResult ValidateFunctionCallArguments(const FRigVMGraphFunctionHeader& InHeader, const FUAFFunctionCall& InCall)
+{
+	if (!AreInputsBindable(InHeader))
+	{
+		return EBindingValidationResult::FunctionIncompatible;
+	}
+
+	if (!BindingPropertyUtils::Validation::AreFunctionArgumentsValid(InHeader, InCall.GetArguments()))
+	{
+		return EBindingValidationResult::FunctionArgumentsInvalid;
+	}
+
+	// Past the limit the runtime fails every enclosing call, so no level can produce a value.
+	if (GetFunctionNestingDepth(InCall) > FUAFFunctionCall::MaxCallDepth)
+	{
+		return EBindingValidationResult::FunctionNestingTooDeep;
+	}
+
+	return EBindingValidationResult::Valid;
 }
 }
 
@@ -473,6 +529,117 @@ bool BindingPropertyUtils::Validation::CanFunctionBindToType(const FRigVMGraphFu
 
 	const FAnimNextParamType ReturnType = GetFunctionReturnType(InHeader);
 	return ReturnType.IsValid() && FParamUtils::GetCompatibility(InTargetType, ReturnType).IsCompatibleWithDataLoss();
+}
+
+TInstancedStruct<FBindableValueBase> BindingPropertyUtils::MakeDefaultArgumentValue(const FRigVMGraphFunctionArgument& InInput)
+{
+	return FBindableValueBase::MakeBindableForType(GetFunctionArgumentType(InInput), InInput.DefaultValue);
+}
+
+bool BindingPropertyUtils::RegenerateFunctionArguments(FUAFFunctionCall& InOutCall)
+{
+	const TConstArrayView<FUAFFunctionArgument> OldArguments = InOutCall.GetArguments();
+	if (InOutCall.IsNone())
+	{
+		if (OldArguments.IsEmpty())
+		{
+			return false;
+		}
+
+		InOutCall = FUAFFunctionCall(InOutCall.GetFunction());
+		return true;
+	}
+
+	const FRigVMGraphFunctionHeader Header = FUtils::ResolveFunctionHeader(InOutCall.GetFunction());
+	if (!Header.IsValid())
+	{
+		UE_LOGF(LogAnimation, Warning, "BindingPropertyUtils::RegenerateFunctionArguments: could not find '%ls', so its arguments are left as they are.", *InOutCall.GetFunction().GetDisplayName());
+		return false;
+	}
+
+	TArray<const FRigVMGraphFunctionArgument*, TInlineAllocator<8>> Inputs;
+	for (const FRigVMGraphFunctionArgument& Argument : Header.Arguments)
+	{
+		if (IsCallerSuppliedInput(Argument))
+		{
+			Inputs.Add(&Argument);
+		}
+	}
+
+	auto IsInputName = [&Inputs](FName InName)
+	{
+		return Inputs.ContainsByPredicate([InName](const FRigVMGraphFunctionArgument* InInput)
+		{
+			return InInput->Name == InName;
+		});
+	};
+
+	TArray<FUAFFunctionArgument> NewArguments;
+	NewArguments.Reserve(Inputs.Num());
+	for (int32 InputIndex = 0; InputIndex < Inputs.Num(); ++InputIndex)
+	{
+		const FRigVMGraphFunctionArgument& Input = *Inputs[InputIndex];
+		const FAnimNextParamType InputType = GetFunctionArgumentType(Input);
+
+		// A renamed input has no argument with its name, so it takes the argument at its position, unless another input still has that argument's name.
+		const FUAFFunctionArgument* ExistingArgument = OldArguments.FindByPredicate([&Input](const FUAFFunctionArgument& InArgument)
+		{
+			return InArgument.GetName() == Input.Name;
+		});
+		if (ExistingArgument == nullptr && OldArguments.IsValidIndex(InputIndex) && !IsInputName(OldArguments[InputIndex].GetName()))
+		{
+			ExistingArgument = &OldArguments[InputIndex];
+		}
+
+		if (ExistingArgument != nullptr && FBindableValueBase::GetBindableValueType(ExistingArgument->GetValue()) == InputType)
+		{
+			NewArguments.Emplace(Input.Name, ExistingArgument->GetValue());
+			continue;
+		}
+
+		NewArguments.Emplace(Input.Name, MakeDefaultArgumentValue(Input));
+	}
+
+	if (Algo::Compare(NewArguments, OldArguments))
+	{
+		return false;
+	}
+
+	InOutCall = FUAFFunctionCall(InOutCall.GetFunction(), MoveTemp(NewArguments));
+	return true;
+}
+
+bool BindingPropertyUtils::Validation::AreFunctionArgumentsValid(const FRigVMGraphFunctionHeader& InHeader, TConstArrayView<FUAFFunctionArgument> InArguments)
+{
+	int32 NumInputs = 0;
+	for (const FRigVMGraphFunctionArgument& Input : InHeader.Arguments)
+	{
+		if (!IsCallerSuppliedInput(Input))
+		{
+			continue;
+		}
+
+		++NumInputs;
+
+		const FUAFFunctionArgument* Argument = InArguments.FindByPredicate([&Input](const FUAFFunctionArgument& InArgument)
+		{
+			return InArgument.GetName() == Input.Name;
+		});
+		if (Argument == nullptr)
+		{
+			return false;
+		}
+
+		const FAnimNextParamType ArgumentType = FBindableValueBase::GetBindableValueType(Argument->GetValue());
+		if (!ArgumentType.IsValid() || ArgumentType != GetFunctionArgumentType(Input))
+		{
+			return false;
+		}
+	}
+
+	// Input names are unique, so each input found a different argument.
+	// Any further argument is a duplicate or names no input.
+	return InArguments.Num() == NumInputs;
 }
 
 FAnimNextParamType BindingPropertyUtils::Validation::GetFunctionReturnType(const FRigVMGraphFunctionHeader& InHeader)
@@ -570,22 +737,51 @@ EBindingValidationResult BindingPropertyUtils::Validation::ValidateFunctionRefer
 	return ValidateFunctionAccessibility(InFunction, Header, InUsingAsset);
 }
 
-EBindingValidationResult BindingPropertyUtils::Validation::ValidateFunctionBinding(const FAnimNextFunctionReference& InFunction, const FAnimNextParamType& InTargetType, const UObject* InUsingAsset, FName* OutResolvedFunctionName, FAnimNextParamType* OutSourceType)
+EBindingValidationResult BindingPropertyUtils::Validation::ValidateFunctionCall(const FUAFFunctionCall& InCall, const UObject* InUsingAsset, FName* OutResolvedFunctionName)
 {
-	const FRigVMGraphFunctionHeader Header = FUtils::ResolveFunctionHeader(InFunction);
+	const FAnimNextFunctionReference& Function = InCall.GetFunction();
+	const FRigVMGraphFunctionHeader Header = FUtils::ResolveFunctionHeader(Function);
 	if (!Header.IsValid())
 	{
 		return EBindingValidationResult::FunctionNotFound;
 	}
 
-	// Set last known function name from header, to handle deleted bindings which were renamed after original bind 
+	if (OutResolvedFunctionName != nullptr)
+	{
+		*OutResolvedFunctionName = Header.Name;
+	}
+
+	if (!FUtils::DoesFunctionExistInLiveLibrary(Function))
+	{
+		return EBindingValidationResult::FunctionNotFound;
+	}
+
+	const EBindingValidationResult ArgumentsResult = ValidateFunctionCallArguments(Header, InCall);
+	if (ArgumentsResult != EBindingValidationResult::Valid)
+	{
+		return ArgumentsResult;
+	}
+
+	return ValidateFunctionAccessibility(Function, Header, InUsingAsset);
+}
+
+EBindingValidationResult BindingPropertyUtils::Validation::ValidateFunctionBinding(const FUAFFunctionCall& InCall, const FAnimNextParamType& InTargetType, const UObject* InUsingAsset, FName* OutResolvedFunctionName, FAnimNextParamType* OutSourceType)
+{
+	const FAnimNextFunctionReference& Function = InCall.GetFunction();
+	const FRigVMGraphFunctionHeader Header = FUtils::ResolveFunctionHeader(Function);
+	if (!Header.IsValid())
+	{
+		return EBindingValidationResult::FunctionNotFound;
+	}
+
+	// Set last known function name from header, to handle deleted bindings which were renamed after original bind
 	if (OutResolvedFunctionName != nullptr)
 	{
 		*OutResolvedFunctionName = Header.Name;
 	}
 
 	// ResolveFunctionHeader can match against a stale GraphFunctionStore in between compiles so confirm the function actually still exists
-	if (!FUtils::DoesFunctionExistInLiveLibrary(InFunction))
+	if (!FUtils::DoesFunctionExistInLiveLibrary(Function))
 	{
 		return EBindingValidationResult::FunctionNotFound;
 	}
@@ -595,13 +791,19 @@ EBindingValidationResult BindingPropertyUtils::Validation::ValidateFunctionBindi
 		*OutSourceType = GetFunctionReturnType(Header);
 	}
 
-	// As a value source the function must be bindable-shaped (no caller inputs, single output) with a fitting return type.
+	// As a value source the function must be bindable-shaped (single output, a bindable type for each input) with a fitting return type.
 	if (!CanFunctionBindToType(Header, InTargetType))
 	{
 		return EBindingValidationResult::FunctionIncompatible;
 	}
 
-	return ValidateFunctionAccessibility(InFunction, Header, InUsingAsset);
+	const EBindingValidationResult ArgumentsResult = ValidateFunctionCallArguments(Header, InCall);
+	if (ArgumentsResult != EBindingValidationResult::Valid)
+	{
+		return ArgumentsResult;
+	}
+
+	return ValidateFunctionAccessibility(Function, Header, InUsingAsset);
 }
 
 EBindingValidationResult BindingPropertyUtils::Validation::ValidateVariableDependency(const FAnimNextVariableReference& InVariable, const UObject* InUsingAsset)
@@ -780,7 +982,7 @@ EBindingValidationResult BindingPropertyUtils::Validation::ValidatePropertyBindi
 	    }
 	case EUAFBindingSourceType::Function:
 	    {
-		    return ValidateFunctionBinding(InBinding.FunctionCall.GetFunction(), InTargetType, InUsingAsset, OutResolvedFunctionName, OutSourceType);
+		    return ValidateFunctionBinding(InBinding.FunctionCall, InTargetType, InUsingAsset, OutResolvedFunctionName, OutSourceType);
 	    }
 	}
 
@@ -798,6 +1000,14 @@ FText BindingPropertyUtils::Validation::ResultToText(EBindingValidationResult In
 	case EBindingValidationResult::FunctionIncompatible:
 	    {
 		    return LOCTEXT("StatusFunctionIncompatible", "Bound function signature/return type is incompatible");
+	    }
+	case EBindingValidationResult::FunctionArgumentsInvalid:
+	    {
+		    return LOCTEXT("StatusFunctionArgumentsInvalid", "The arguments stored for this function no longer match its input pins. Use Update Arguments to rebuild them.");
+	    }
+	case EBindingValidationResult::FunctionNestingTooDeep:
+	    {
+		    return FText::Format(LOCTEXT("StatusFunctionNestingTooDeep", "Bound function nests function calls more than {0} deep."), FText::AsNumber(FUAFFunctionCall::MaxCallDepth));
 	    }
 	case EBindingValidationResult::FunctionNotCallableCrossAsset:
 	    {
@@ -834,6 +1044,38 @@ FText BindingPropertyUtils::Validation::ResultToText(EBindingValidationResult In
 	}
 
 	return FText::GetEmpty();
+}
+
+EMessageSeverity::Type BindingPropertyUtils::Validation::GetSeverity(EBindingValidationResult InResult)
+{
+	switch (InResult)
+	{
+	case EBindingValidationResult::Valid:
+		{
+			return EMessageSeverity::Info;
+		}
+	// A function call whose arguments don't match its function's inputs, or that nests past the runtime limit, can't run as authored.
+	case EBindingValidationResult::FunctionArgumentsInvalid:
+	case EBindingValidationResult::FunctionNestingTooDeep:
+		{
+			return EMessageSeverity::Error;
+		}
+	case EBindingValidationResult::FunctionNotFound:
+	case EBindingValidationResult::FunctionIncompatible:
+	case EBindingValidationResult::FunctionNotCallableCrossAsset:
+	case EBindingValidationResult::VariableNotFound:
+	case EBindingValidationResult::VariableIncompatible:
+	case EBindingValidationResult::VariableNotVisibleCrossAsset:
+	case EBindingValidationResult::SubPropertyNotFound:
+	case EBindingValidationResult::VariableNotWritable:
+	case EBindingValidationResult::MissingSharedVariableDependency:
+	case EBindingValidationResult::CircularSharedVariableDependency:
+		{
+			return EMessageSeverity::Warning;
+		}
+	}
+
+	return EMessageSeverity::Warning;
 }
 
 #undef LOCTEXT_NAMESPACE

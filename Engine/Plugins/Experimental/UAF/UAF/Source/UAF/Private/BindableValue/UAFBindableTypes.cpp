@@ -840,6 +840,165 @@ FAnimNextParamType FBindableValueBase::GetBindableValueType(const UScriptStruct*
 	return FAnimNextParamType();
 }
 
+FAnimNextParamType FBindableValueBase::GetBindableValueType(const TInstancedStruct<FBindableValueBase>& InBindable)
+{
+	return GetBindableValueType(InBindable.GetScriptStruct(), InBindable.GetPtr());
+}
+
+#if WITH_EDITOR
+UScriptStruct* FBindableValueBase::GetBindableStructForType(const FAnimNextParamType& InType)
+{
+	using EValueType = EPropertyBagPropertyType;
+	using EContainerType = EPropertyBagContainerType;
+
+	if (!InType.IsValid())
+	{
+		return nullptr;
+	}
+
+	// FBindableContainer only supports arrays so far.
+	if (InType.GetContainerType() != EContainerType::None)
+	{
+		return InType.GetContainerType() == EContainerType::Array ? FBindableContainer::StaticStruct() : nullptr;
+	}
+
+	switch (InType.GetValueType())
+	{
+	case EValueType::Bool:		return FBindableBool::StaticStruct();
+	case EValueType::Float:		return FBindableFloat::StaticStruct();
+	case EValueType::Double:	return FBindableDouble::StaticStruct();
+	case EValueType::Int32:		return FBindableInt32::StaticStruct();
+	case EValueType::Int64:		return FBindableInt64::StaticStruct();
+	case EValueType::Byte:		return FBindableByte::StaticStruct();
+	case EValueType::Name:		return FBindableName::StaticStruct();
+	case EValueType::Enum:		return FBindableEnum::StaticStruct();
+	case EValueType::Object:	return FBindableObject::StaticStruct();
+	case EValueType::Struct:
+		{
+			const UObject* ValueTypeObject = InType.GetValueTypeObject();
+			if (ValueTypeObject == TBaseStructure<FVector>::Get())
+			{
+				return FBindableVector::StaticStruct();
+			}
+			if (ValueTypeObject == TBaseStructure<FQuat>::Get())
+			{
+				return FBindableQuat::StaticStruct();
+			}
+			if (ValueTypeObject == TBaseStructure<FTransform>::Get())
+			{
+				return FBindableTransform::StaticStruct();
+			}
+			return FBindableStruct::StaticStruct();
+		}
+	default:
+		return nullptr;
+	}
+}
+
+namespace UE::UAF::Private
+{
+	// Sets InOutBindable's constant from InText, the text of a RigVM pin default.
+	// Leaves the constant unchanged when the text does not import.
+	static void ImportPinDefaultValue(TInstancedStruct<FBindableValueBase>& InOutBindable, const FString& InText)
+	{
+		if (InText.IsEmpty() || !InOutBindable.IsValid())
+		{
+			return;
+		}
+
+		// An enum pin's default is the entry name, which will not import into FBindableEnum's int32 constant.
+		if (FBindableEnum* EnumBindable = InOutBindable.GetMutablePtr<FBindableEnum>())
+		{
+			if (const UEnum* EnumClass = EnumBindable->GetEnumClass())
+			{
+				const int64 EnumValue = EnumClass->GetValueByNameString(InText);
+				if (EnumValue != INDEX_NONE)
+				{
+					EnumBindable->SetConstantValue(static_cast<int32>(EnumValue));
+				}
+			}
+			return;
+		}
+
+		if (FBindableStruct* StructBindable = InOutBindable.GetMutablePtr<FBindableStruct>())
+		{
+			FInstancedStruct ConstantValue = StructBindable->GetConstantValue();
+			if (ConstantValue.IsValid() && ConstantValue.GetScriptStruct()->ImportText(*InText,
+				ConstantValue.GetMutableMemory(), nullptr, PPF_None, GLog, TEXT("FunctionArgument")) != nullptr)
+			{
+				StructBindable->SetConstantValue(MoveTemp(ConstantValue));
+			}
+			return;
+		}
+
+		if (FBindableContainer* ContainerBindable = InOutBindable.GetMutablePtr<FBindableContainer>())
+		{
+			// Imports into a copy, because a failed import can leave the constant half written.
+			FBindableContainer ImportedContainer = *ContainerBindable;
+			const FProperty* ValueProperty = ImportedContainer.GetValueProperty();
+			if (ValueProperty != nullptr && ValueProperty->ImportText_Direct(*InText, ImportedContainer.GetMutableConstantValueMemory(), nullptr, PPF_None) != nullptr)
+			{
+				*ContainerBindable = MoveTemp(ImportedContainer);
+			}
+			return;
+		}
+
+		const UScriptStruct* BindableStruct = InOutBindable.GetScriptStruct();
+		const FProperty* ConstantValueProperty = BindableStruct == FBindableObject::StaticStruct()
+			? GetConstantValueProperty<FBindableObject>()
+			: FindSimpleValueProperty(BindableStruct);
+		if (ConstantValueProperty == nullptr)
+		{
+			return;
+		}
+
+		// Imports into a copy, because a failed import can leave the constant half written.
+		TInstancedStruct<FBindableValueBase> ImportedValue = InOutBindable;
+		if (ConstantValueProperty->ImportText_Direct(*InText,
+			ConstantValueProperty->ContainerPtrToValuePtr<void>(ImportedValue.GetMutableMemory()), nullptr, PPF_None) != nullptr)
+		{
+			InOutBindable = MoveTemp(ImportedValue);
+		}
+	}
+}
+
+TInstancedStruct<FBindableValueBase> FBindableValueBase::MakeBindableForType(const FAnimNextParamType& InType, const FString& InPinDefaultValue)
+{
+	UScriptStruct* BindableStruct = GetBindableStructForType(InType);
+	if (BindableStruct == nullptr)
+	{
+		return TInstancedStruct<FBindableValueBase>();
+	}
+
+	TInstancedStruct<FBindableValueBase> Bindable;
+	if (BindableStruct == FBindableContainer::StaticStruct())
+	{
+		Bindable = TInstancedStruct<FBindableValueBase>::Make<FBindableContainer>(InType);
+	}
+	else
+	{
+		Bindable.InitializeAsScriptStruct(BindableStruct);
+
+		UObject* ValueTypeObject = const_cast<UObject*>(InType.GetValueTypeObject());
+		if (BindableStruct == FBindableEnum::StaticStruct())
+		{
+			Bindable.GetMutable<FBindableEnum>().SetEnumClass(Cast<UEnum>(ValueTypeObject));
+		}
+		else if (BindableStruct == FBindableObject::StaticStruct())
+		{
+			Bindable.GetMutable<FBindableObject>().SetObjectClass(Cast<UClass>(ValueTypeObject));
+		}
+		else if (BindableStruct == FBindableStruct::StaticStruct())
+		{
+			Bindable.GetMutable<FBindableStruct>().SetStructClass(Cast<UScriptStruct>(ValueTypeObject));
+		}
+	}
+
+	UE::UAF::Private::ImportPinDefaultValue(Bindable, InPinDefaultValue);
+	return Bindable;
+}
+#endif
+
 //------------------------------------------------------------------------------
 // FBindableValueBase — custom serialization
 //------------------------------------------------------------------------------

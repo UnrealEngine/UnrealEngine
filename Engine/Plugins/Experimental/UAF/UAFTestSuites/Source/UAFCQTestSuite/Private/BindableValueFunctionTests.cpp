@@ -12,7 +12,14 @@
 #include "AnimNextFunctionReference.h"
 #include "AnimNextRigVMAsset.h"
 #include "BindingPropertyUtils.h"
+#include "Editor.h"
+#include "IDetailTreeNode.h"
+#include "IPropertyRowGenerator.h"
+#include "Modules/ModuleManager.h"
+#include "PropertyEditorModule.h"
+#include "PropertyHandle.h"
 #include "StructUtils/InstancedStruct.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimNodes/UAFCallFunctionNode.h"
 #include "UAF/AnimNodes/UAFTwoWayBlendNode.h"
@@ -28,6 +35,7 @@
 #include "RigVMModel/Nodes/RigVMUnitNode.h"
 #include "RigVMModel/Nodes/RigVMVariableNode.h"
 #include "BindableValue/UAFBindableTypes.h"
+#include "BindableValue/UAFBindableValueCustomization.h"
 #include "BindableValue/UAFFunctionCall.h"
 #include "BindableValue/UAFPropertyBinding.h"
 #include "Graph/AnimNextAnimationGraph.h"
@@ -412,6 +420,28 @@ FUAFPropertyBinding MakeVariableSourceBinding(EUAFBindingSourceType InSourceType
 		Binding.SubPropertyPath.FromString(InSubPropertyPath);
 	}
 	return Binding;
+}
+
+/** Finds the handle of UUAFBindableFunctionTestObject::Value among a property row generator's rows. */
+TSharedPtr<IPropertyHandle> FindTestValueHandle(const TArray<TSharedRef<IDetailTreeNode>>& InNodes)
+{
+	for (const TSharedRef<IDetailTreeNode>& Node : InNodes)
+	{
+		const TSharedPtr<IPropertyHandle> Handle = Node->CreatePropertyHandle();
+		if (Handle.IsValid() && Handle->GetProperty() != nullptr
+			&& Handle->GetProperty()->GetOwnerStruct() == UUAFBindableFunctionTestObject::StaticClass())
+		{
+			return Handle;
+		}
+
+		TArray<TSharedRef<IDetailTreeNode>> Children;
+		Node->GetChildren(Children);
+		if (const TSharedPtr<IPropertyHandle> Found = FindTestValueHandle(Children))
+		{
+			return Found;
+		}
+	}
+	return nullptr;
 }
 
 /** Stable, always-loaded objects to fill object arrays with (class objects resolve by path on load). */
@@ -1692,6 +1722,606 @@ TEST_CLASS(FBindableValueFunctionTests, "Animation.UAF.Functional")
 			ASSERT_THAT(IsNotNull(Bindable.GetBinding()));
 			ASSERT_THAT(IsTrue(Bindable.GetBinding()->SourceType == EUAFBindingSourceType::Function));
 			ASSERT_THAT(IsTrue(Bindable.GetBinding()->FunctionCall.GetFunction() == Reference));
+		});
+	}
+};
+
+// The compile-time checks of a function call's arguments, and the regeneration that keeps them in step with the function's inputs.
+// The arguments are built in code, so none of these tests need the details panel.
+TEST_CLASS(FFunctionArgumentValidationTests, "Animation.UAF.Functional")
+{
+	using FBindingUtils = UE::UAF::UncookedOnly::BindingPropertyUtils;
+	using FValidation = UE::UAF::UncookedOnly::BindingPropertyUtils::Validation;
+	using EValidation = UE::UAF::UncookedOnly::EBindingValidationResult;
+
+	TEST_METHOD(FunctionWithInputs_CanBind)
+	{
+		TestCommandBuilder.Do(TEXT("A function whose inputs all have a bindable type can be bound, and one with an IO pin or an unbindable input can't"), [this]()
+		{
+			UUAFSystem* Asset = CreateAssetWithMeetsLODFunction();
+			ASSERT_THAT(IsNotNull(Asset));
+			ASSERT_THAT(IsTrue(FValidation::CanFunctionBindToType(ResolveHeaderByName("MeetsLOD", Asset), FAnimNextParamType::GetType<bool>())));
+
+			auto MakeHeaderWithInput = [](FName InCPPType, ERigVMPinDirection InDirection)
+			{
+				FRigVMGraphFunctionHeader Header;
+				Header.Name = TEXT("TestFunc");
+
+				FRigVMGraphFunctionArgument Output;
+				Output.Name = TEXT("ReturnValue");
+				Output.CPPType = TEXT("bool");
+				Output.Direction = ERigVMPinDirection::Output;
+				Header.Arguments.Add(Output);
+
+				FRigVMGraphFunctionArgument Input;
+				Input.Name = TEXT("Input");
+				Input.CPPType = InCPPType;
+				Input.Direction = InDirection;
+				Header.Arguments.Add(Input);
+				return Header;
+			};
+
+			ASSERT_THAT(IsTrue(FValidation::CanFunctionBindToType(MakeHeaderWithInput("int32", ERigVMPinDirection::Input), FAnimNextParamType::GetType<bool>())));
+			ASSERT_THAT(IsTrue(FValidation::CanFunctionBindToType(MakeHeaderWithInput("TArray<float>", ERigVMPinDirection::Input), FAnimNextParamType::GetType<bool>())));
+			ASSERT_THAT(IsFalse(FValidation::CanFunctionBindToType(MakeHeaderWithInput("int32", ERigVMPinDirection::IO), FAnimNextParamType::GetType<bool>())));
+			ASSERT_THAT(IsFalse(FValidation::CanFunctionBindToType(MakeHeaderWithInput("FString", ERigVMPinDirection::Input), FAnimNextParamType::GetType<bool>())));
+		});
+	}
+
+	TEST_METHOD(BindableStructForType_IsTheInverseOfGetBindableValueType)
+	{
+		TestCommandBuilder.Do(TEXT("Each bindable value type maps back to its bindable, and a type no bindable holds maps to nothing"), [this]()
+		{
+			const UEnum* Enum = StaticEnum<EAnimNextModuleInitMethod>();
+			const TArray<FAnimNextParamType> BindableTypes = {
+				FAnimNextParamType::GetType<bool>(),
+				FAnimNextParamType::GetType<float>(),
+				FAnimNextParamType::GetType<double>(),
+				FAnimNextParamType::GetType<int32>(),
+				FAnimNextParamType::GetType<int64>(),
+				FAnimNextParamType::GetType<uint8>(),
+				FAnimNextParamType::GetType<FName>(),
+				FAnimNextParamType::GetType<FVector>(),
+				FAnimNextParamType::GetType<FQuat>(),
+				FAnimNextParamType::GetType<FTransform>(),
+				FAnimNextParamType::GetType<FUAFBindableArgumentTestStruct>(),
+				FAnimNextParamType(EPropertyBagPropertyType::Enum, EPropertyBagContainerType::None, Enum),
+				FAnimNextParamType(EPropertyBagPropertyType::Object, EPropertyBagContainerType::None, UUAFSystem::StaticClass()),
+				FAnimNextParamType::GetType<TArray<double>>(),
+			};
+
+			for (const FAnimNextParamType& Type : BindableTypes)
+			{
+				const TInstancedStruct<FBindableValueBase> Bindable = FBindableValueBase::MakeBindableForType(Type);
+				ASSERT_THAT(IsTrue(Bindable.IsValid(), FString::Printf(TEXT("%s has a bindable"), *Type.ToString())));
+				ASSERT_THAT(IsTrue(FBindableValueBase::GetBindableValueType(Bindable) == Type, FString::Printf(TEXT("%s round trips"), *Type.ToString())));
+			}
+
+			ASSERT_THAT(IsNull(FBindableValueBase::GetBindableStructForType(FAnimNextParamType::GetType<FString>())));
+			ASSERT_THAT(IsNull(FBindableValueBase::GetBindableStructForType(FAnimNextParamType(EPropertyBagPropertyType::Class, EPropertyBagContainerType::None, UObject::StaticClass()))));
+			ASSERT_THAT(IsNull(FBindableValueBase::GetBindableStructForType(FAnimNextParamType(EPropertyBagPropertyType::Float, EPropertyBagContainerType::Set, nullptr))));
+		});
+	}
+
+	TEST_METHOD(RegenerateFunctionArguments_MatchesSignature)
+	{
+		TestCommandBuilder.Do(TEXT("Regenerating gives each input an argument holding its pin default, and a second pass changes nothing"), [this]()
+		{
+			UUAFSystem* Asset = CreateAssetWithMeetsLODFunction();
+			ASSERT_THAT(IsNotNull(Asset));
+
+			FUAFPropertyBinding Binding = MakeFunctionBinding("MeetsLOD", Asset);
+			ASSERT_THAT(IsTrue(FBindingUtils::RegenerateFunctionArguments(Binding.FunctionCall)));
+
+			const TConstArrayView<FUAFFunctionArgument> Arguments = Binding.FunctionCall.GetArguments();
+			ASSERT_THAT(AreEqual(1, Arguments.Num()));
+			ASSERT_THAT(IsTrue(Arguments[0].GetName() == "LODThreshold"));
+			const FBindableInt32* Value = Arguments[0].GetValue().GetPtr<FBindableInt32>();
+			ASSERT_THAT(IsNotNull(Value));
+			ASSERT_THAT(AreEqual(3, Value->GetConstantValue()));
+			ASSERT_THAT(IsFalse(Value->HasBinding()));
+
+			ASSERT_THAT(IsFalse(FBindingUtils::RegenerateFunctionArguments(Binding.FunctionCall)));
+			ASSERT_THAT(IsTrue(FValidation::ValidatePropertyBinding(Binding, FAnimNextParamType::GetType<bool>(), Asset) == EValidation::Valid));
+		});
+	}
+
+	TEST_METHOD(RegenerateFunctionArguments_ImportsEachKindOfPinDefault)
+	{
+		TestCommandBuilder.Do(TEXT("A struct, enum, object and array input each start at their pin default"), [this]()
+		{
+			{
+				UUAFSystem* Asset = CreateAssetWithIdentityFunction(TEXT("FUAFBindableArgumentTestStruct"), TEXT("(Text=\"pin default\",Number=23)"), FUAFBindableArgumentTestStruct::StaticStruct());
+				ASSERT_THAT(IsNotNull(Asset));
+				FUAFFunctionCall Call = MakeFunctionBinding("Identity", Asset).FunctionCall;
+				ASSERT_THAT(IsTrue(FBindingUtils::RegenerateFunctionArguments(Call)));
+				const FBindableStruct* Value = Call.GetArguments()[0].GetValue().GetPtr<FBindableStruct>();
+				ASSERT_THAT(IsNotNull(Value));
+				ASSERT_THAT(IsTrue(Value->GetStructClass() == FUAFBindableArgumentTestStruct::StaticStruct()));
+				ASSERT_THAT(AreEqual(FString(TEXT("pin default")), Value->GetConstantValue().Get<FUAFBindableArgumentTestStruct>().Text));
+				ASSERT_THAT(AreEqual(23, Value->GetConstantValue().Get<FUAFBindableArgumentTestStruct>().Number));
+			}
+
+			{
+				const UEnum* Enum = StaticEnum<EAnimNextModuleInitMethod>();
+				UUAFSystem* Asset = CreateAssetWithIdentityFunction(RigVMTypeUtils::CPPTypeFromEnum(Enum), TEXT("InitializeAndRun"), Enum);
+				ASSERT_THAT(IsNotNull(Asset));
+				FUAFFunctionCall Call = MakeFunctionBinding("Identity", Asset).FunctionCall;
+				ASSERT_THAT(IsTrue(FBindingUtils::RegenerateFunctionArguments(Call)));
+				const FBindableEnum* Value = Call.GetArguments()[0].GetValue().GetPtr<FBindableEnum>();
+				ASSERT_THAT(IsNotNull(Value));
+				ASSERT_THAT(IsTrue(Value->GetEnumClass() == Enum));
+				ASSERT_THAT(IsTrue(Value->GetConstantValue<EAnimNextModuleInitMethod>() == EAnimNextModuleInitMethod::InitializeAndRun));
+			}
+
+			{
+				UUAFSystem* Asset = CreateAssetWithIdentityFunction(TEXT("TObjectPtr<UUAFSystem>"), FString(), UUAFSystem::StaticClass());
+				ASSERT_THAT(IsNotNull(Asset));
+				FUAFFunctionCall Call = MakeFunctionBinding("Identity", Asset).FunctionCall;
+				ASSERT_THAT(IsTrue(FBindingUtils::RegenerateFunctionArguments(Call)));
+				const FBindableObject* Value = Call.GetArguments()[0].GetValue().GetPtr<FBindableObject>();
+				ASSERT_THAT(IsNotNull(Value));
+				ASSERT_THAT(IsTrue(Value->GetObjectClass() == UUAFSystem::StaticClass()));
+				ASSERT_THAT(IsNull(Value->GetConstantValue()));
+			}
+
+			{
+				UUAFSystem* Asset = CreateAssetWithIdentityFunction(TEXT("TArray<double>"), TEXT("(1.000000,2.000000)"));
+				ASSERT_THAT(IsNotNull(Asset));
+				FUAFFunctionCall Call = MakeFunctionBinding("Identity", Asset).FunctionCall;
+				ASSERT_THAT(IsTrue(FBindingUtils::RegenerateFunctionArguments(Call)));
+				const FBindableContainer* Value = Call.GetArguments()[0].GetValue().GetPtr<FBindableContainer>();
+				ASSERT_THAT(IsNotNull(Value));
+				const TArray<double>* Constant = Value->GetConstantValuePtr<TArray<double>>();
+				ASSERT_THAT(IsNotNull(Constant));
+				ASSERT_THAT(IsTrue(*Constant == TArray<double>{ 1.0, 2.0 }));
+				ASSERT_THAT(IsTrue(FValidation::ValidateFunctionCall(Call, Asset) == EValidation::Valid));
+			}
+		});
+	}
+
+	TEST_METHOD(MissingArguments_FailValidation)
+	{
+		TestCommandBuilder.Do(TEXT("A binding to a function with inputs fails validation until it has an argument for each input"), [this]()
+		{
+			UUAFSystem* Asset = CreateAssetWithMeetsLODFunction();
+			ASSERT_THAT(IsNotNull(Asset));
+
+			const FRigVMGraphFunctionHeader Header = ResolveHeaderByName("MeetsLOD", Asset);
+			ASSERT_THAT(IsTrue(Header.IsValid()));
+			ASSERT_THAT(IsFalse(FValidation::AreFunctionArgumentsValid(Header, {})));
+
+			FUAFPropertyBinding Binding = MakeFunctionBinding("MeetsLOD", Asset);
+			ASSERT_THAT(IsTrue(FValidation::ValidatePropertyBinding(Binding, FAnimNextParamType::GetType<bool>(), Asset) == EValidation::FunctionArgumentsInvalid));
+
+			FBindingUtils::RegenerateFunctionArguments(Binding.FunctionCall);
+			ASSERT_THAT(IsTrue(FValidation::AreFunctionArgumentsValid(Header, Binding.FunctionCall.GetArguments())));
+			ASSERT_THAT(IsTrue(FValidation::ValidatePropertyBinding(Binding, FAnimNextParamType::GetType<bool>(), Asset) == EValidation::Valid));
+		});
+	}
+
+	TEST_METHOD(DuplicateExtraOrMistypedArguments_FailValidation)
+	{
+		TestCommandBuilder.Do(TEXT("Each input needs exactly one argument of its own type, and no argument may name anything else"), [this]()
+		{
+			UUAFSystem* Asset = CreateAssetWithTwoInputFunction();
+			ASSERT_THAT(IsNotNull(Asset));
+			const FRigVMGraphFunctionHeader Header = ResolveHeaderByName("GetInput", Asset);
+			ASSERT_THAT(IsTrue(Header.IsValid()));
+
+			// Arguments match their inputs by name, so their order doesn't matter
+			const TArray<FUAFFunctionArgument> Arguments = { MakeArgument("Second", FBindableInt32(11)), MakeArgument("First", FBindableInt32(7)) };
+			ASSERT_THAT(IsTrue(FValidation::AreFunctionArgumentsValid(Header, Arguments)));
+
+			const TArray<FUAFFunctionArgument> Duplicate = { MakeArgument("First", FBindableInt32(7)), MakeArgument("First", FBindableInt32(11)) };
+			ASSERT_THAT(IsFalse(FValidation::AreFunctionArgumentsValid(Header, Duplicate)));
+
+			TArray<FUAFFunctionArgument> Extra = Arguments;
+			Extra.Add(MakeArgument("Third", FBindableInt32(13)));
+			ASSERT_THAT(IsFalse(FValidation::AreFunctionArgumentsValid(Header, Extra)));
+
+			// The runtime would convert a float to int32, but a mistyped argument is stale data that regeneration should replace
+			const TArray<FUAFFunctionArgument> Mistyped = { MakeArgument("First", FBindableFloat(7.0f)), MakeArgument("Second", FBindableInt32(11)) };
+			ASSERT_THAT(IsFalse(FValidation::AreFunctionArgumentsValid(Header, Mistyped)));
+
+			const TArray<FUAFFunctionArgument> Empty = { FUAFFunctionArgument("First", TInstancedStruct<FBindableValueBase>()), MakeArgument("Second", FBindableInt32(11)) };
+			ASSERT_THAT(IsFalse(FValidation::AreFunctionArgumentsValid(Header, Empty)));
+		});
+	}
+
+	TEST_METHOD(ReorderedInputs_MatchByName)
+	{
+		TestCommandBuilder.Do(TEXT("Reordering inputs keeps the arguments valid, and regenerating moves them into the new order with their values"), [this]()
+		{
+			UUAFSystem* Asset = CreateAssetWithTwoInputFunction();
+			ASSERT_THAT(IsNotNull(Asset));
+			URigVMLibraryNode* FunctionNode = ResolveHeaderByName("GetInput", Asset).LibraryPointer.ResolveLibraryNode<URigVMLibraryNode>(true);
+			ASSERT_THAT(IsNotNull(FunctionNode));
+			URigVMController* Controller = UUAFTestBlueprintLibrary::GetController(Asset, FunctionNode->GetContainedGraph());
+			ASSERT_THAT(IsNotNull(Controller));
+
+			FBindableInt32 Nested(11);
+			Nested.SetBinding(MakeFunctionBinding("GetInput", Asset, { MakeArgument("First", FBindableInt32(0)), MakeArgument("Second", FBindableInt32(23)) }));
+			FUAFPropertyBinding Binding = MakeFunctionBinding("GetInput", Asset, { MakeArgument("First", FBindableInt32(7)), MakeArgument("Second", Nested) });
+
+			ASSERT_THAT(IsTrue(Controller->SetExposedPinIndex("Second", FunctionNode->FindPin(TEXT("First"))->GetPinIndex())));
+			UUAFTestBlueprintLibrary::RecompileVM(Asset);
+			ASSERT_THAT(IsTrue(FValidation::AreFunctionArgumentsValid(ResolveHeaderByName("GetInput", Asset), Binding.FunctionCall.GetArguments())));
+
+			FUAFAssetInstance Instance;
+			FFixture::InitInstanceFromAsset(Instance, Asset);
+			FBindableInt32 Field(-1);
+			Field.SetBinding(Binding);
+			ASSERT_THAT(AreEqual(23, Field.GetValue(&Instance)));
+
+			ASSERT_THAT(IsTrue(FBindingUtils::RegenerateFunctionArguments(Binding.FunctionCall)));
+			const TConstArrayView<FUAFFunctionArgument> Arguments = Binding.FunctionCall.GetArguments();
+			ASSERT_THAT(IsTrue(Arguments[0].GetName() == "Second"));
+			ASSERT_THAT(AreEqual(11, Arguments[0].GetValue().Get<FBindableInt32>().GetConstantValue()));
+			ASSERT_THAT(IsNotNull(Arguments[0].GetValue().Get<FBindableInt32>().GetBinding()));
+			ASSERT_THAT(IsTrue(Arguments[1].GetName() == "First"));
+			ASSERT_THAT(AreEqual(7, Arguments[1].GetValue().Get<FBindableInt32>().GetConstantValue()));
+
+			Field.SetBinding(MoveTemp(Binding));
+			ASSERT_THAT(AreEqual(23, Field.GetValue(&Instance)));
+		});
+	}
+
+	TEST_METHOD(RenamedInput_KeepsValueByPosition)
+	{
+		TestCommandBuilder.Do(TEXT("A renamed input fails validation until its arguments are regenerated, which keeps its value"), [this]()
+		{
+			UUAFSystem* Asset = CreateAssetWithTwoInputFunction();
+			ASSERT_THAT(IsNotNull(Asset));
+			URigVMLibraryNode* FunctionNode = ResolveHeaderByName("GetInput", Asset).LibraryPointer.ResolveLibraryNode<URigVMLibraryNode>(true);
+			ASSERT_THAT(IsNotNull(FunctionNode));
+			URigVMController* Controller = UUAFTestBlueprintLibrary::GetController(Asset, FunctionNode->GetContainedGraph());
+			ASSERT_THAT(IsNotNull(Controller));
+
+			FUAFPropertyBinding Binding = MakeFunctionBinding("GetInput", Asset, { MakeArgument("First", FBindableInt32(7)), MakeArgument("Second", FBindableInt32(11)) });
+
+			ASSERT_THAT(IsTrue(Controller->RenameExposedPin("Second", "Renamed")));
+			UUAFTestBlueprintLibrary::RecompileVM(Asset);
+			ASSERT_THAT(IsTrue(FValidation::ValidatePropertyBinding(Binding, FAnimNextParamType::GetType<int32>(), Asset) == EValidation::FunctionArgumentsInvalid));
+
+			ASSERT_THAT(IsTrue(FBindingUtils::RegenerateFunctionArguments(Binding.FunctionCall)));
+			const TConstArrayView<FUAFFunctionArgument> Arguments = Binding.FunctionCall.GetArguments();
+			ASSERT_THAT(IsTrue(Arguments[0].GetName() == "First"));
+			ASSERT_THAT(AreEqual(7, Arguments[0].GetValue().Get<FBindableInt32>().GetConstantValue()));
+			ASSERT_THAT(IsTrue(Arguments[1].GetName() == "Renamed"));
+			ASSERT_THAT(AreEqual(11, Arguments[1].GetValue().Get<FBindableInt32>().GetConstantValue()));
+			ASSERT_THAT(IsTrue(FValidation::ValidatePropertyBinding(Binding, FAnimNextParamType::GetType<int32>(), Asset) == EValidation::Valid));
+
+			FUAFAssetInstance Instance;
+			FFixture::InitInstanceFromAsset(Instance, Asset);
+			FBindableInt32 Field(-1);
+			Field.SetBinding(MoveTemp(Binding));
+			ASSERT_THAT(AreEqual(11, Field.GetValue(&Instance)));
+		});
+	}
+
+	TEST_METHOD(RegenerateFunctionArguments_MatchesNameBeforePosition)
+	{
+		TestCommandBuilder.Do(TEXT("A position is only reused when no input has that argument's name, and never for the wrong type"), [this]()
+		{
+			UUAFSystem* Asset = CreateAssetWithTwoInputFunction();
+			ASSERT_THAT(IsNotNull(Asset));
+
+			// Second still names an input, so First does not take it from position 0 and gets its pin default
+			FUAFFunctionCall Call = MakeFunctionBinding("GetInput", Asset, { MakeArgument("Second", FBindableInt32(11)), MakeArgument("Removed", FBindableInt32(13)) }).FunctionCall;
+			ASSERT_THAT(IsTrue(FBindingUtils::RegenerateFunctionArguments(Call)));
+			ASSERT_THAT(AreEqual(2, Call.GetArguments().Num()));
+			ASSERT_THAT(IsTrue(Call.GetArguments()[0].GetName() == "First"));
+			ASSERT_THAT(AreEqual(3, Call.GetArguments()[0].GetValue().Get<FBindableInt32>().GetConstantValue()));
+			ASSERT_THAT(IsTrue(Call.GetArguments()[1].GetName() == "Second"));
+			ASSERT_THAT(AreEqual(11, Call.GetArguments()[1].GetValue().Get<FBindableInt32>().GetConstantValue()));
+
+			FUAFFunctionCall WrongType = MakeFunctionBinding("GetInput", Asset, { MakeArgument("Old", FBindableFloat(17.0f)), MakeArgument("Second", FBindableFloat(19.0f)) }).FunctionCall;
+			ASSERT_THAT(IsTrue(FBindingUtils::RegenerateFunctionArguments(WrongType)));
+			ASSERT_THAT(AreEqual(3, WrongType.GetArguments()[0].GetValue().Get<FBindableInt32>().GetConstantValue()));
+			ASSERT_THAT(AreEqual(5, WrongType.GetArguments()[1].GetValue().Get<FBindableInt32>().GetConstantValue()));
+		});
+	}
+
+	TEST_METHOD(ChangedInputType_FailsValidationUntilRegenerated)
+	{
+		TestCommandBuilder.Do(TEXT("Changing an input's type invalidates its argument, and regenerating replaces it with one of the new type"), [this]()
+		{
+			UUAFSystem* Asset = CreateAssetWithIdentityFunction(TEXT("int32"), TEXT("0"));
+			ASSERT_THAT(IsNotNull(Asset));
+			URigVMLibraryNode* FunctionNode = ResolveHeaderByName("Identity", Asset).LibraryPointer.ResolveLibraryNode<URigVMLibraryNode>(true);
+			ASSERT_THAT(IsNotNull(FunctionNode));
+			URigVMController* Controller = UUAFTestBlueprintLibrary::GetController(Asset, FunctionNode->GetContainedGraph());
+			ASSERT_THAT(IsNotNull(Controller));
+
+			FUAFFunctionCall Call = MakeFunctionBinding("Identity", Asset, { MakeArgument("Input", FBindableInt32(7)) }).FunctionCall;
+			ASSERT_THAT(IsTrue(FValidation::ValidateFunctionCall(Call, Asset) == EValidation::Valid));
+
+			// The int32 return value can't stay linked to a float input
+			ASSERT_THAT(IsTrue(Controller->BreakAllLinks(FunctionNode->GetEntryNode()->FindPin(TEXT("Input"))->GetPinPath(), /*bAsInput*/ false)));
+			bool bSetupUndoRedo = false;
+			ASSERT_THAT(IsTrue(Controller->ChangeExposedPinType("Input", TEXT("float"), NAME_None, bSetupUndoRedo)));
+			UUAFTestBlueprintLibrary::RecompileVM(Asset);
+			ASSERT_THAT(IsTrue(FValidation::ValidateFunctionCall(Call, Asset) == EValidation::FunctionArgumentsInvalid));
+
+			ASSERT_THAT(IsTrue(FBindingUtils::RegenerateFunctionArguments(Call)));
+			ASSERT_THAT(IsNotNull(Call.GetArguments()[0].GetValue().GetPtr<FBindableFloat>()));
+			ASSERT_THAT(IsTrue(FValidation::ValidateFunctionCall(Call, Asset) == EValidation::Valid));
+		});
+	}
+
+	TEST_METHOD(AddedInput_FailsValidationOfAnExistingBinding)
+	{
+		TestCommandBuilder.Do(TEXT("Adding an input to a bound function makes its binding fail validation until it is regenerated"), [this]()
+		{
+			UUAFSystem* Asset = CreateAssetWithParameterlessFunction(TEXT("GetBool"), TEXT("bool"), TEXT("true"));
+			ASSERT_THAT(IsNotNull(Asset));
+			FUAFPropertyBinding Binding = MakeFunctionBinding("GetBool", Asset);
+			ASSERT_THAT(IsTrue(FValidation::ValidatePropertyBinding(Binding, FAnimNextParamType::GetType<bool>(), Asset) == EValidation::Valid));
+
+			URigVMLibraryNode* FunctionNode = ResolveHeaderByName("GetBool", Asset).LibraryPointer.ResolveLibraryNode<URigVMLibraryNode>(true);
+			ASSERT_THAT(IsNotNull(FunctionNode));
+			UAFTestsUtilities::AddPin(Asset, FunctionNode, ERigVMPinDirection::Input, TEXT("NewInput"), TEXT("int32"), NAME_None, TEXT("3"));
+			UUAFTestBlueprintLibrary::RecompileVM(Asset);
+			ASSERT_THAT(IsTrue(FValidation::ValidatePropertyBinding(Binding, FAnimNextParamType::GetType<bool>(), Asset) == EValidation::FunctionArgumentsInvalid));
+
+			ASSERT_THAT(IsTrue(FBindingUtils::RegenerateFunctionArguments(Binding.FunctionCall)));
+			ASSERT_THAT(IsTrue(FValidation::ValidatePropertyBinding(Binding, FAnimNextParamType::GetType<bool>(), Asset) == EValidation::Valid));
+		});
+	}
+
+	TEST_METHOD(NestingPastLimit_FailsValidation)
+	{
+		TestCommandBuilder.Do(TEXT("Nesting function calls up to the runtime limit validates, and one more call fails"), [this]()
+		{
+			UUAFSystem* Asset = CreateAssetWithIdentityFunction(TEXT("int32"), TEXT("0"));
+			ASSERT_THAT(IsNotNull(Asset));
+
+			FBindableInt32 Value(17);
+			for (int32 Depth = 1; Depth <= FUAFFunctionCall::MaxCallDepth + 1; ++Depth)
+			{
+				const FUAFPropertyBinding Binding = MakeFunctionBinding("Identity", Asset, { MakeArgument("Input", Value) });
+				const EValidation Expected = Depth <= FUAFFunctionCall::MaxCallDepth ? EValidation::Valid : EValidation::FunctionNestingTooDeep;
+				ASSERT_THAT(IsTrue(FValidation::ValidatePropertyBinding(Binding, FAnimNextParamType::GetType<int32>(), Asset) == Expected, FString::Printf(TEXT("Binding at depth %d"), Depth)));
+				ASSERT_THAT(IsTrue(FValidation::ValidateFunctionCall(Binding.FunctionCall, Asset) == Expected, FString::Printf(TEXT("Call at depth %d"), Depth)));
+
+				FBindableInt32 Outer(-Depth);
+				Outer.SetBinding(Binding);
+				Value = MoveTemp(Outer);
+			}
+		});
+	}
+
+	TEST_METHOD(FunctionCall_ValidatesArgumentsOutsideABinding)
+	{
+		TestCommandBuilder.Do(TEXT("A call outside a binding needs arguments that match the function's inputs, and a call with no function has none"), [this]()
+		{
+			UUAFSystem* Asset = CreateAssetWithMeetsLODFunction();
+			ASSERT_THAT(IsNotNull(Asset));
+
+			FUAFFunctionCall Call = MakeFunctionBinding("MeetsLOD", Asset).FunctionCall;
+			ASSERT_THAT(IsTrue(FValidation::ValidateFunctionCall(Call, Asset) == EValidation::FunctionArgumentsInvalid));
+			ASSERT_THAT(IsTrue(FBindingUtils::RegenerateFunctionArguments(Call)));
+			ASSERT_THAT(IsTrue(FValidation::ValidateFunctionCall(Call, Asset) == EValidation::Valid));
+
+			UUAFSystem* StringAsset = CreateAssetWithIdentityFunction(TEXT("FString"), FString());
+			ASSERT_THAT(IsNotNull(StringAsset));
+			const FUAFFunctionCall StringCall = MakeFunctionBinding("Identity", StringAsset).FunctionCall;
+			ASSERT_THAT(IsTrue(FValidation::ValidateFunctionCall(StringCall, StringAsset) == EValidation::FunctionIncompatible));
+
+			FUAFFunctionCall NoFunction(FAnimNextFunctionReference(), { MakeArgument("LODThreshold", FBindableInt32(7)) });
+			ASSERT_THAT(IsTrue(FBindingUtils::RegenerateFunctionArguments(NoFunction)));
+			ASSERT_THAT(IsTrue(NoFunction.GetArguments().IsEmpty()));
+			ASSERT_THAT(IsFalse(FBindingUtils::RegenerateFunctionArguments(NoFunction)));
+		});
+	}
+
+	TEST_METHOD(RegenerateFunctionArguments_KeepsArgumentsOfAMissingFunction)
+	{
+		TestCommandBuilder.Do(TEXT("A call whose function can't be found keeps its arguments, so a function that is only missing for now loses nothing"), [this]()
+		{
+			FUAFFunctionCall Call(MakeUncalledFunctionReference(), { MakeArgument("Input", FBindableInt32(7)) });
+			TestRunner->AddExpectedMessagePlain(TEXT("so its arguments are left as they are"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+			ASSERT_THAT(IsFalse(FBindingUtils::RegenerateFunctionArguments(Call)));
+			ASSERT_THAT(AreEqual(1, Call.GetArguments().Num()));
+			ASSERT_THAT(AreEqual(7, Call.GetArguments()[0].GetValue().Get<FBindableInt32>().GetConstantValue()));
+		});
+	}
+
+	TEST_METHOD(NestedArgumentPaths_ResolveToTheirBindables)
+	{
+		TestCommandBuilder.Do(TEXT("Every bindable inside nested arguments is visited, and its path resolves back to it"), [this]()
+		{
+			FBindableInt32 Leaf(7);
+			Leaf.SetBinding(FUAFPropertyBinding());
+			FBindableInt32 Middle;
+			Middle.SetBinding(MakeFunctionBinding(FAnimNextFunctionReference(), { MakeArgument("Leaf", Leaf) }));
+			FInstancedStruct Root = FInstancedStruct::Make<FBindableBool>();
+			Root.GetMutable<FBindableBool>().SetBinding(MakeFunctionBinding(FAnimNextFunctionReference(), { MakeArgument("Middle", Middle), MakeArgument("Leaf", Leaf) }));
+
+			// The root, the middle argument and both leaves
+			int32 NumBindables = 0;
+			FBindingUtils::Visit(Root, FBindableValueBase::StaticStruct(),
+				[this, &Root, &NumBindables](const void* InBindable, const UE::UAF::UncookedOnly::FUAFBindingSite& InSite)
+				{
+					++NumBindables;
+
+					// The walk starts at Root, which has no path to resolve.
+					if (InSite.PropertyPath.IsEmpty())
+					{
+						ASSERT_THAT(IsTrue(InBindable == Root.GetMemory()));
+						return;
+					}
+
+					const FBindableValueBase* Resolved = FBindingUtils::ResolvePathToBindable(Root.GetMutableMemory(), Root.GetScriptStruct(), InSite.PropertyPath);
+					ASSERT_THAT(IsTrue(Resolved == InBindable, InSite.PropertyPath));
+					ASSERT_THAT(IsTrue(Resolved == InSite.GetOwningBindable(), InSite.PropertyPath));
+				});
+			ASSERT_THAT(AreEqual(4, NumBindables));
+
+			FBindableValueBase* ResolvedLeaf = FBindingUtils::ResolvePathToBindable(Root.GetMutableMemory(), Root.GetScriptStruct(),
+				TEXT("Binding.FunctionCall.Arguments[0].Value.Binding.FunctionCall.Arguments[0].Value"));
+			ASSERT_THAT(IsNotNull(ResolvedLeaf));
+			ResolvedLeaf->ClearBinding();
+
+			const FBindableInt32& StoredMiddle = Root.Get<FBindableBool>().GetBinding()->FunctionCall.GetArguments()[0].GetValue().Get<FBindableInt32>();
+			const FBindableInt32& StoredLeaf = StoredMiddle.GetBinding()->FunctionCall.GetArguments()[0].GetValue().Get<FBindableInt32>();
+			ASSERT_THAT(IsFalse(StoredLeaf.HasBinding()));
+
+			ASSERT_THAT(IsNull(FBindingUtils::ResolvePathToBindable(Root.GetMutableMemory(), Root.GetScriptStruct(), TEXT("Binding.FunctionCall.Arguments[99].Value"))));
+			ASSERT_THAT(IsNull(FBindingUtils::ResolvePathToBindable(Root.GetMutableMemory(), Root.GetScriptStruct(), TEXT("Binding.FunctionCall.Arguments[-1].Value"))));
+		});
+	}
+
+	TEST_METHOD(DetailsPanel_EditsNestedArgumentsOnEveryObjectWithUndo)
+	{
+		TestCommandBuilder.Do(TEXT("The details panel edits a nested argument on several objects at once, and the edit undoes and redoes"), [this]()
+		{
+			TStrongObjectPtr<UUAFSystem> Asset(CreateAssetWithIdentityFunction(TEXT("int32"), TEXT("0")));
+			ASSERT_THAT(IsNotNull(Asset.Get()));
+			TStrongObjectPtr<UUAFBindableFunctionTestObject> First(NewObject<UUAFBindableFunctionTestObject>(Asset.Get(), NAME_None, RF_Transactional));
+			TStrongObjectPtr<UUAFBindableFunctionTestObject> Second(NewObject<UUAFBindableFunctionTestObject>(Asset.Get(), NAME_None, RF_Transactional));
+			const TArray<UObject*> Objects = { First.Get(), Second.Get() };
+
+			// Identity(Identity(7)) on both objects.
+			// Inside an instanced struct the property editor only lists an array's elements when the array is the same in every selected object.
+			// So the arguments match, and only each object's own constant differs.
+			FBindableInt32 Middle(17);
+			Middle.SetBinding(MakeFunctionBinding("Identity", Asset.Get(), { MakeArgument("Input", FBindableInt32(7)) }));
+			const FUAFPropertyBinding Binding = MakeFunctionBinding("Identity", Asset.Get(), { MakeArgument("Input", Middle) });
+			First->Value.SetConstantValue(100);
+			First->Value.SetBinding(Binding);
+			Second->Value.SetConstantValue(200);
+			Second->Value.SetBinding(Binding);
+
+			FPropertyEditorModule& PropertyEditor = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+			const TSharedRef<IPropertyRowGenerator> Generator = PropertyEditor.CreatePropertyRowGenerator(FPropertyRowGeneratorArgs());
+			Generator->SetObjects(Objects);
+			TSharedPtr<IPropertyHandle> Handle = FindTestValueHandle(Generator->GetRootTreeNodes());
+			ASSERT_THAT(IsNotNull(Handle.Get()));
+
+			// Value.Binding.FunctionCall.Arguments[0].Value, twice
+			for (int32 Depth = 0; Depth < 2; ++Depth)
+			{
+				const TSharedPtr<IPropertyHandle> FunctionCall = Handle->GetChildHandle("FunctionCall");
+				ASSERT_THAT(IsNotNull(FunctionCall.Get()));
+				const TSharedPtr<IPropertyHandle> Arguments = FunctionCall->GetChildHandle("Arguments");
+				ASSERT_THAT(IsNotNull(Arguments.Get()));
+				const TSharedPtr<IPropertyHandle> Argument = Arguments->GetChildHandle(0);
+				ASSERT_THAT(IsNotNull(Argument.Get()));
+				Handle = Argument->GetChildHandle("Value");
+				ASSERT_THAT(IsNotNull(Handle.Get()));
+			}
+
+			const TSharedPtr<IPropertyHandle> Constant = Handle->GetChildHandle("ConstantValue");
+			ASSERT_THAT(IsNotNull(Constant.Get()));
+			int32 LeafValue = 0;
+			ASSERT_THAT(IsTrue(Constant->GetValue(LeafValue) == FPropertyAccess::Success));
+			ASSERT_THAT(AreEqual(7, LeafValue));
+			ASSERT_THAT(IsTrue(Constant->SetValue(55) == FPropertyAccess::Success));
+
+			auto GetMiddle = [](const UUAFBindableFunctionTestObject& InObject) -> const FBindableInt32&
+			{
+				return InObject.Value.GetBinding()->FunctionCall.GetArguments()[0].GetValue().Get<FBindableInt32>();
+			};
+			auto GetLeafValue = [&GetMiddle](const UUAFBindableFunctionTestObject& InObject)
+			{
+				return GetMiddle(InObject).GetBinding()->FunctionCall.GetArguments()[0].GetValue().Get<FBindableInt32>().GetConstantValue();
+			};
+
+			ASSERT_THAT(AreEqual(55, GetLeafValue(*First)));
+			ASSERT_THAT(AreEqual(55, GetLeafValue(*Second)));
+			ASSERT_THAT(AreEqual(17, GetMiddle(*First).GetConstantValue()));
+			ASSERT_THAT(AreEqual(17, GetMiddle(*Second).GetConstantValue()));
+			ASSERT_THAT(AreEqual(100, First->Value.GetConstantValue()));
+			ASSERT_THAT(AreEqual(200, Second->Value.GetConstantValue()));
+
+			ASSERT_THAT(IsTrue(GEditor->UndoTransaction()));
+			ASSERT_THAT(AreEqual(7, GetLeafValue(*First)));
+			ASSERT_THAT(AreEqual(7, GetLeafValue(*Second)));
+			ASSERT_THAT(IsTrue(GEditor->RedoTransaction()));
+			ASSERT_THAT(AreEqual(55, GetLeafValue(*First)));
+			ASSERT_THAT(AreEqual(55, GetLeafValue(*Second)));
+			ASSERT_THAT(AreEqual(100, First->Value.GetConstantValue()));
+			ASSERT_THAT(AreEqual(200, Second->Value.GetConstantValue()));
+
+			// Rebuilding after undo and redo must not trip over the replaced argument memory
+			Generator->SetObjects(Objects);
+			ASSERT_THAT(IsNotNull(FindTestValueHandle(Generator->GetRootTreeNodes()).Get()));
+		});
+	}
+
+	TEST_METHOD(DetailsPanel_WritesEachObjectsArgumentAsText)
+	{
+		TestCommandBuilder.Do(TEXT("An argument's bindable written as text gives each object its own value and clears its binding, and the write undoes and redoes"), [this]()
+		{
+			TStrongObjectPtr<UUAFSystem> Asset(CreateAssetWithIdentityFunction(TEXT("int32"), TEXT("0")));
+			ASSERT_THAT(IsNotNull(Asset.Get()));
+			TStrongObjectPtr<UUAFBindableFunctionTestObject> First(NewObject<UUAFBindableFunctionTestObject>(Asset.Get(), NAME_None, RF_Transactional));
+			TStrongObjectPtr<UUAFBindableFunctionTestObject> Second(NewObject<UUAFBindableFunctionTestObject>(Asset.Get(), NAME_None, RF_Transactional));
+			const TArray<UObject*> Objects = { First.Get(), Second.Get() };
+
+			// Identity(Identity(7)) on both objects, so the property editor lists the argument.
+			FBindableInt32 Middle(17);
+			Middle.SetBinding(MakeFunctionBinding("Identity", Asset.Get(), { MakeArgument("Input", FBindableInt32(7)) }));
+			const FUAFPropertyBinding Binding = MakeFunctionBinding("Identity", Asset.Get(), { MakeArgument("Input", Middle) });
+			First->Value.SetConstantValue(100);
+			First->Value.SetBinding(Binding);
+			Second->Value.SetConstantValue(200);
+			Second->Value.SetBinding(Binding);
+
+			FPropertyEditorModule& PropertyEditor = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+			const TSharedRef<IPropertyRowGenerator> Generator = PropertyEditor.CreatePropertyRowGenerator(FPropertyRowGeneratorArgs());
+			Generator->SetObjects(Objects);
+			const TSharedPtr<IPropertyHandle> Handle = FindTestValueHandle(Generator->GetRootTreeNodes());
+			ASSERT_THAT(IsNotNull(Handle.Get()));
+
+			// Value.Binding.FunctionCall.Arguments[0].Value, the TInstancedStruct holding Middle
+			const TSharedPtr<IPropertyHandle> FunctionCall = Handle->GetChildHandle("FunctionCall");
+			ASSERT_THAT(IsNotNull(FunctionCall.Get()));
+			const TSharedPtr<IPropertyHandle> Arguments = FunctionCall->GetChildHandle("Arguments");
+			ASSERT_THAT(IsNotNull(Arguments.Get()));
+			const TSharedPtr<IPropertyHandle> Argument = Arguments->GetChildHandle(0);
+			ASSERT_THAT(IsNotNull(Argument.Get()));
+			const TSharedPtr<IPropertyHandle> ArgumentValue = Argument->GetChildHandle("Value");
+			ASSERT_THAT(IsNotNull(ArgumentValue.Get()));
+
+			const UE::UAF::Editor::FBindablePropertyHandle BindableHandle(ArgumentValue);
+			ASSERT_THAT(IsTrue(BindableHandle.IsInstancedStructBindable()));
+
+			// What Clear Binding writes on an argument row, with a different constant for each object.
+			const FBindableInt32 FirstMiddle(1);
+			const FBindableInt32 SecondMiddle(2);
+			const TArray<FString> PerObjectValues =
+			{
+				BindableHandle.ExportText(FBindableInt32::StaticStruct(), reinterpret_cast<const uint8*>(&FirstMiddle)),
+				BindableHandle.ExportText(FBindableInt32::StaticStruct(), reinterpret_cast<const uint8*>(&SecondMiddle))
+			};
+			ASSERT_THAT(IsTrue(ArgumentValue->SetPerObjectValues(PerObjectValues) == FPropertyAccess::Success));
+
+			auto GetMiddle = [](const UUAFBindableFunctionTestObject& InObject) -> const FBindableInt32&
+			{
+				return InObject.Value.GetBinding()->FunctionCall.GetArguments()[0].GetValue().Get<FBindableInt32>();
+			};
+
+			ASSERT_THAT(IsFalse(GetMiddle(*First).HasBinding()));
+			ASSERT_THAT(IsFalse(GetMiddle(*Second).HasBinding()));
+			ASSERT_THAT(AreEqual(1, GetMiddle(*First).GetConstantValue()));
+			ASSERT_THAT(AreEqual(2, GetMiddle(*Second).GetConstantValue()));
+			ASSERT_THAT(AreEqual(100, First->Value.GetConstantValue()));
+			ASSERT_THAT(AreEqual(200, Second->Value.GetConstantValue()));
+
+			ASSERT_THAT(IsTrue(GEditor->UndoTransaction()));
+			ASSERT_THAT(IsTrue(GetMiddle(*First).HasBinding()));
+			ASSERT_THAT(IsTrue(GetMiddle(*Second).HasBinding()));
+			ASSERT_THAT(AreEqual(17, GetMiddle(*First).GetConstantValue()));
+			ASSERT_THAT(AreEqual(17, GetMiddle(*Second).GetConstantValue()));
+
+			ASSERT_THAT(IsTrue(GEditor->RedoTransaction()));
+			ASSERT_THAT(IsFalse(GetMiddle(*First).HasBinding()));
+			ASSERT_THAT(IsFalse(GetMiddle(*Second).HasBinding()));
+			ASSERT_THAT(AreEqual(1, GetMiddle(*First).GetConstantValue()));
+			ASSERT_THAT(AreEqual(2, GetMiddle(*Second).GetConstantValue()));
 		});
 	}
 };
