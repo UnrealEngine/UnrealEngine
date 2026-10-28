@@ -238,7 +238,8 @@ public:
 	}
 
 	/**
-	 * Gets the Zen store project id for the current project file path.
+	 * Gets the Zen store project id for the current project file path: the project name and a hash of the path, or the
+	 * project named by -ZenStoreProject= on the command line. A subproject follows the project name in both cases.
 	 *
 	 * @param SubProject An optional subproject identifier (used for DLC).
 	 * @return Zen store project id.

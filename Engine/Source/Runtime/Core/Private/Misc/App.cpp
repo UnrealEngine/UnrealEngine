@@ -446,6 +446,12 @@ FString FApp::GetZenStoreProjectId(FStringView SubProject)
 	FString ProjectId;
 	if (FParse::Value(FCommandLine::Get(), TEXT("-ZenStoreProject="), ProjectId))
 	{
+		// A sub-project (a DLC cook) files as '<project>.<subproject>' so its oplogs stay distinct from its parent's, as
+		// they do under the default id.
+		if (!SubProject.IsEmpty())
+		{
+			ProjectId = FString::Printf(TEXT("%s.%.*s"), *ProjectId, SubProject.Len(), SubProject.GetData());
+		}
 		return ProjectId;
 	}
 

@@ -1396,17 +1396,22 @@ bool FStorageServerPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* C
 			}
 		}
 	
-		if (FParse::Value(CmdLine, TEXT("-ZenStoreProject="), ServerProject))
+		// In the cook commandlet these switches describe what the cook writes (FZenStoreWriter derives a DLC cook's project from
+		// -ZenStoreProject=), and the ue.projectstore it wrote is what its own reads must follow.
+		if (!IsCookCommandletCommandLine(CmdLine))
 		{
-			UE_LOGF(LogStorageServerPlatformFile, Display, "Using settings from command line: -ZenStoreProject='%ls'", *ServerProject);
-		}
-		if (FParse::Value(CmdLine, TEXT("-ZenStorePlatform="), ServerPlatform))
-		{
-			UE_LOGF(LogStorageServerPlatformFile, Display, "Using settings from command line: -ZenStorePlatform='%ls'", *ServerPlatform);
-		}
-		if (FParse::Value(CmdLine, TEXT("-ZenStoreBaseURI="), BaseURI))
-		{
-			UE_LOGF(LogStorageServerPlatformFile, Display, "Using settings from command line: -ZenStoreBaseURI='%ls'", *BaseURI);
+			if (FParse::Value(CmdLine, TEXT("-ZenStoreProject="), ServerProject))
+			{
+				UE_LOGF(LogStorageServerPlatformFile, Display, "Using settings from command line: -ZenStoreProject='%ls'", *ServerProject);
+			}
+			if (FParse::Value(CmdLine, TEXT("-ZenStorePlatform="), ServerPlatform))
+			{
+				UE_LOGF(LogStorageServerPlatformFile, Display, "Using settings from command line: -ZenStorePlatform='%ls'", *ServerPlatform);
+			}
+			if (FParse::Value(CmdLine, TEXT("-ZenStoreBaseURI="), BaseURI))
+			{
+				UE_LOGF(LogStorageServerPlatformFile, Display, "Using settings from command line: -ZenStoreBaseURI='%ls'", *BaseURI);
+			}
 		}
 		if (FParse::Value(CmdLine, TEXT("-ZenWorkspaceSharePath="), WorkspaceSharePath))
 		{
