@@ -2759,17 +2759,20 @@ export class PerforceContext {
 			startIndex = endIndex + 2
 		}
 
-		let error = result
-						.filter((r) => Object.hasOwn(r,'data') && (Object.hasOwn(r,'generic') && Object.hasOwn(r,'severity')) || (Object.hasOwn(r,'level')))
-						.map((r) => r.data)
-						.join('')
-
-		if (error.length > 0) {
+		// Untagged info lines at level 0 are failures (e.g. "can't add existing file"); deeper
+		// levels are continuations of the line above (e.g. "also opened by") and are not.
+		// Continuations stay in the error text (they name who holds a lock) but are never returned.
+		const failed = result.some((r) => Object.hasOwn(r,'data') && ((Object.hasOwn(r,'generic') && Object.hasOwn(r,'severity')) || r.level === 0))
+		if (failed) {
+			const error = result
+							.filter((r) => Object.hasOwn(r,'data') && ((Object.hasOwn(r,'generic') && Object.hasOwn(r,'severity')) || Object.hasOwn(r,'level')))
+							.map((r) => r.data)
+							.join('')
 			const cmd = `p4 ${PerforceContext._getP4Cmd(roboWorkspace, args, execOptions).join(' ')}`
 			throw [new Error(`P4 Error: ${cmd}\n${error}`), error.replace(newline_rex, '\n')]
 		}
 
-		return result
+		return result.filter((r) => !Object.hasOwn(r,'level'))
 	}
 
 	async execAndParse(roboWorkspace: RoboWorkspace, args: string[], execOptions?: ExecOpts, parseOptions?: ParseOptions) {
