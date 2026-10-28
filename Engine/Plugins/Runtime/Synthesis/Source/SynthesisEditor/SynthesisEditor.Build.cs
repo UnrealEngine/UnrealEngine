@@ -14,6 +14,7 @@ namespace UnrealBuildTool.Rules
 					"CoreUObject",
 					"Engine",
 					"EditorFramework",
+					"EditorSubsystem",
 					"UnrealEd",
 					"AudioEditor",
 					"Synthesis",
