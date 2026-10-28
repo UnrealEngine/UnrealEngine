@@ -14,6 +14,7 @@
 #include "PropertyCustomizationHelpers.h"
 #include "Sections/MovieSceneVerseEventSection.h"
 #include "ScopedTransaction.h"
+#include "VerseEventEndpoints.h"
 #include "VerseVM/VVMVerseClass.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SComboButton.h"
@@ -100,17 +101,9 @@ TSharedRef<SWidget> FMovieSceneVerseEventCustomization::GetEndpointMenuContent()
 	GetEditSections(EditObjects);
 
 	TArray<UClass*> BoundObjectClasses;
-	UMovieScene* MovieScene = Sequence->GetMovieScene();
 	for (UMovieSceneVerseEventSection* Obj : EditObjects)
 	{
-		FGuid ObjectBindingID;
-		UMovieSceneTrack* CurTrack = Obj ? Obj->GetTypedOuter<UMovieSceneTrack>() : nullptr;
-		if (CurTrack)
-		{
-			MovieScene->FindTrackBinding(*CurTrack, ObjectBindingID);
-		}
-
-		BoundObjectClasses.Add(const_cast<UClass*>(MovieSceneHelpers::GetBoundObjectClass(Sequence, ObjectBindingID)));
+		BoundObjectClasses.Add(Obj ? UE::EntitySequencerEditor::GetBoundObjectClass(*Obj) : nullptr);
 	}
 
 	FMenuBuilder MenuBuilder(true, nullptr, nullptr, true);
@@ -131,24 +124,21 @@ TSharedRef<SWidget> FMovieSceneVerseEventCustomization::GetEndpointMenuContent()
 	{
 		MenuBuilder.BeginSection(NAME_None, VerseClass->GetDisplayNameText());
 
-		VerseClass->ForEachVerseFunction(
-				[this, VerseClass, &MenuBuilder](FVerseFunctionDescriptor FuncDesc)
+		UE::EntitySequencerEditor::ForEachVerseEventEndpoint(*VerseClass,
+				[this, &MenuBuilder](const FVerseFunctionDescriptor& FuncDesc)
 				{
-					if (ShouldShowVerseEndpoint(VerseClass, FuncDesc))
-					{
-						MenuBuilder.AddMenuEntry(
-								FText::FromName(FuncDesc.DisplayName),
-								FText::Format(
-									LOCTEXT("BindToEndpointTooltip", "Bind to this Verse function (mangled name: {0})"),
-									FText::FromName(FuncDesc.UEName)),
-								FSlateIcon(),
-								FUIAction(
-									FExecuteAction::CreateSP(
-										this, 
-										&FMovieSceneVerseEventCustomization::ExecuteBindToEndpoint,
-										FuncDesc))
-								);
-					}
+					MenuBuilder.AddMenuEntry(
+							FText::FromName(FuncDesc.DisplayName),
+							FText::Format(
+								LOCTEXT("BindToEndpointTooltip", "Bind to this Verse function (mangled name: {0})"),
+								FText::FromName(FuncDesc.UEName)),
+							FSlateIcon(),
+							FUIAction(
+								FExecuteAction::CreateSP(
+									this,
+									&FMovieSceneVerseEventCustomization::ExecuteBindToEndpoint,
+									FuncDesc))
+							);
 					return true;
 				});
 
@@ -205,14 +195,12 @@ void FMovieSceneVerseEventCustomization::ExecuteBindToEndpoint(FVerseFunctionDes
 	PropertyHandle->NotifyPreChange();
 
 	// Set the endpoint names.
+	const FMovieSceneVerseEventPayload NewPayload = UE::EntitySequencerEditor::MakeVerseEventPayload(FuncDesc);
 	TArray<void*> RawData;
 	PropertyHandle->AccessRawData(RawData);
 	for (int32 Index = 0; Index < RawData.Num(); ++Index)
 	{
-		FMovieSceneVerseEventPayload* EventPayload = static_cast<FMovieSceneVerseEventPayload*>(RawData[Index]);
-		EventPayload->EventDisplayName = FuncDesc.DisplayName;
-		EventPayload->EventMangledName = FuncDesc.UEName;
-		EventPayload->EventOwnerClass = FuncDesc.Function ? FuncDesc.Function->GetTypedOuter<UVerseClass>() : nullptr;
+		*static_cast<FMovieSceneVerseEventPayload*>(RawData[Index]) = NewPayload;
 	}
 
 	PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
@@ -284,15 +272,6 @@ FMovieSceneVerseEventCustomization::GetCommonEventPayload(FMovieSceneVerseEventP
 		}
 	}
 	return ECommonPayloadResult::Success;
-}
-
-bool FMovieSceneVerseEventCustomization::ShouldShowVerseEndpoint(UVerseClass* VerseClass, const FVerseFunctionDescriptor& FuncDesc) const
-{
-	if (ensure(VerseClass))
-	{
-		return VerseClass->CanMemberFunctionBeCalledFromGameplaySystems(FuncDesc.DisplayName);
-	}
-	return false;
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -40,8 +40,6 @@ private:
 	enum ECommonPayloadResult { None, Success, MultipleValues };
 	ECommonPayloadResult GetCommonEventPayload(FMovieSceneVerseEventPayload& OutPayload) const;
 
-	bool ShouldShowVerseEndpoint(UVerseClass* VerseClass, const FVerseFunctionDescriptor& FuncDesc) const;
-
 private:
 
 	struct FSequenceData
