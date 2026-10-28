@@ -405,11 +405,9 @@ void FVerseAssetCustomizationBase::CustomizeHeader(const TSharedRef<IPropertyHan
 		.ValueContent()
 		[
 			SNew(SObjectPropertyEntryBox)
-			// With PropertyHandle the widget is capable of reading the content of the property and display it
-			// But the list of assets returned is really small
-			.PropertyHandle(AssetPropertyHandle)
-			// With AllowedClass we get the full list of assets
-			// But if we don't pass PropertyHandle then it can't read the current value so it displays None
+			// No PropertyHandle: AssetForEditor is read-only and hidden from the details panel, which would disable the picker.
+			// The current value comes from ObjectPath and the candidate list from AllowedClass narrowed by OnShouldFilterAsset.
+			.AllowedClass(UObject::StaticClass())
 			.OnShouldFilterAsset_Lambda([FilterVerseAssetClasses = MoveTemp(FilterVerseAssetClasses)](const FAssetData& AssetData)
 			{
 				// Check if the AssetData is supported by any of the accepted verse asset types

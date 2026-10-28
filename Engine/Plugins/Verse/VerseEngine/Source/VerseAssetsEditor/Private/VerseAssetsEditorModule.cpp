@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "HAL/IConsoleManager.h"
 #include "KismetCompiler.h"
 #include "Kismet2/KismetReinstanceUtilities.h"
 #include "Modules/ModuleInterface.h"
@@ -37,6 +38,57 @@ public:
 	}
 };
 
+namespace UE::VerseAssetsEditor::Private
+{
+	static bool bLegacyVerseAssetCustomizationsAllowed = false;
+	static bool bLegacyVerseAssetCustomizationsRegistered = false;
+	static bool bUseNewVerseAssetPicker = false;
+
+	// Registers or unregisters the legacy Verse asset customizations to match the cvar, then rebuilds open details panels.
+	static void SyncLegacyVerseAssetCustomizations()
+	{
+		const bool bShouldRegister = bLegacyVerseAssetCustomizationsAllowed && !bUseNewVerseAssetPicker;
+		if (bShouldRegister == bLegacyVerseAssetCustomizationsRegistered)
+		{
+			return;
+		}
+
+		FPropertyEditorModule* PropertyEditorModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor");
+		if (!PropertyEditorModule)
+		{
+			return;
+		}
+
+		if (bShouldRegister)
+		{
+			PropertyEditorModule->RegisterCustomPropertyTypeLayout(FName("Assets_material"), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FVerseMaterialLikeCustomization::MakeInstance));
+			PropertyEditorModule->RegisterCustomPropertyTypeLayout(FName("Assets_texture"), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FVerseMaterialLikeCustomization::MakeInstance));
+			PropertyEditorModule->RegisterCustomPropertyTypeLayout(FName("Assets_asset"), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FVerseAssetCustomization::MakeInstance));
+		}
+		else
+		{
+			PropertyEditorModule->UnregisterCustomPropertyTypeLayout(FName("Assets_material"));
+			PropertyEditorModule->UnregisterCustomPropertyTypeLayout(FName("Assets_texture"));
+			PropertyEditorModule->UnregisterCustomPropertyTypeLayout(FName("Assets_asset"));
+		}
+		bLegacyVerseAssetCustomizationsRegistered = bShouldRegister;
+
+		if (!IsEngineExitRequested())
+		{
+			PropertyEditorModule->NotifyCustomizationModuleChanged();
+		}
+	}
+
+	static FAutoConsoleVariableRef CVarUseNewVerseAssetPicker(
+		TEXT("Verse.UI.UseNewVerseAssetPicker"),
+		bUseNewVerseAssetPicker,
+		TEXT("Use the TEDS Verse asset property widget for Verse asset properties (requires TEDS.UI.PropertyEditorOverride). When disabled, the legacy details customizations handle them."),
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
+		{
+			SyncLegacyVerseAssetCustomizations();
+		}));
+}
+
 class FVerseAssetsEditorModule : public IModuleInterface
 {
 public:
@@ -54,10 +106,9 @@ void FVerseAssetsEditorModule::StartupModule()
 
 	if (GIsEditor && !IsRunningCommandlet())
 	{
-		FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-		PropertyEditorModule.RegisterCustomPropertyTypeLayout(FName("Assets_material"), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FVerseMaterialLikeCustomization::MakeInstance));
-		PropertyEditorModule.RegisterCustomPropertyTypeLayout(FName("Assets_texture"), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FVerseMaterialLikeCustomization::MakeInstance));
-		PropertyEditorModule.RegisterCustomPropertyTypeLayout(FName("Assets_asset"), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FVerseAssetCustomization::MakeInstance));
+		FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		UE::VerseAssetsEditor::Private::bLegacyVerseAssetCustomizationsAllowed = true;
+		UE::VerseAssetsEditor::Private::SyncLegacyVerseAssetCustomizations();
 
 		FVerseCompileToolbar::Register();
 	}
@@ -76,14 +127,8 @@ void FVerseAssetsEditorModule::ShutdownModule()
 
 	FVerseCompileToolbar::Unregister();
 
-	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
-	{
-		// StaticClass can fail here for verse classes
-		FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
-		PropertyEditorModule.UnregisterCustomPropertyTypeLayout(FName("Assets_material"));
-		PropertyEditorModule.UnregisterCustomPropertyTypeLayout(FName("Assets_texture"));
-		PropertyEditorModule.UnregisterCustomPropertyTypeLayout(FName("Assets_asset"));
-	}
+	UE::VerseAssetsEditor::Private::bLegacyVerseAssetCustomizationsAllowed = false;
+	UE::VerseAssetsEditor::Private::SyncLegacyVerseAssetCustomizations();
 }
 
 IMPLEMENT_MODULE(FVerseAssetsEditorModule, VerseAssetsEditor)

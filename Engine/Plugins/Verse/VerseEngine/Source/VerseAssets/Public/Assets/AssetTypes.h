@@ -95,9 +95,9 @@ public:
 	/**
 	 * The asset, and the only path that is saved: every other path member is derived from it. Saves, copies and prefab
 	 * instancing under overridable serialization carry only overridden properties, so a second saved copy of the path could
-	 * not stay in step with it.
+	 * not stay in step with it. Hidden from the details panel.
 	 */
-	UPROPERTY(EditAnywhere, SaveGame, Category = Asset)
+	UPROPERTY(EditAnywhere, SaveGame, Category = Asset, meta = (EditCondition = "false", EditConditionHides))
 	TSoftObjectPtr<UObject> AssetForEditor;
 
 #if WITH_EDITOR
