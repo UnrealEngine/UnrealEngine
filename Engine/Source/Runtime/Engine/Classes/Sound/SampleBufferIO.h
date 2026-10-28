@@ -143,6 +143,12 @@ namespace Audio
 	// This is the default chunk size, in bytes that FSoundWavePCMWriter writes to the disk at once.
 	static const int32 WriterDefaultChunkSize = 8192;
 
+	// Whether a wav file named FileName under FilePath would land inside the /Saved/BouncedWavFiles folder. Check this before
+	// writing a file whose name or path came from Blueprint, script or content. FilePath must be relative with no ".." segments,
+	// and FileName must be a plain name: no separators, control characters or characters reserved by file systems.
+	// Logs a warning and returns false otherwise.
+	[[nodiscard]] ENGINE_API bool CanWriteBouncedWavFile(const FString& FileName, const FString& FilePath);
+
 
 	/************************************************************************/
 	/* FSoundWavePCMWriter                                                  */
@@ -174,6 +180,7 @@ namespace Audio
 		// This writes out the InSampleBuffer as a wav file at the path specified by FilePath and FileName.
 		// If FilePath is a relative path, it will be relative to the /Saved/BouncedWavFiles folder, otherwise specified absolute path will be used.
 		// FileName should not contain the extension. This can be used in non-editor builds.
+		// Names or paths that don't come from engine code should be checked with CanWriteBouncedWavFile first.
 		ENGINE_API bool BeginWriteToWavFile(const TSampleBuffer<>& InSampleBuffer, const FString& FileName, const FString& FilePath, TFunction<void()> OnSuccess = []() {});
 
 		// This is a blocking call that will return the SoundWave generated from InSampleBuffer.

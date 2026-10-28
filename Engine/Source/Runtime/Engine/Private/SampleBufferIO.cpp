@@ -6,7 +6,9 @@
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Misc/CString.h"
 #include "Misc/PackageName.h"
+#include "Misc/Paths.h"
 #include "AudioDevice.h"
 #include "Async/Async.h"
 #include "UObject/Package.h"
@@ -251,8 +253,133 @@ namespace Audio
 		return true;
 	}
 
+	namespace SampleBufferIOPrivate
+	{
+		FString GetBounceDirectory()
+		{
+			return FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("BouncedWavFiles"));
+		}
+
+		// Checks all Len() characters, including embedded NULs.
+		bool HasControlCharacter(const FString& Text)
+		{
+			for (const TCHAR Character : Text)
+			{
+				if (Character < TEXT(' ') || Character == 0x7F)
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		bool HasReservedCharacter(const FString& Text, const TCHAR* ReservedCharacters)
+		{
+			for (const TCHAR Character : Text)
+			{
+				// Strchr matches the terminator when given NUL.
+				if (Character != TEXT('\0') && FCString::Strchr(ReservedCharacters, Character))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		// Windows opens these devices instead of a file, even with an extension.
+		bool IsReservedDeviceName(const FString& FileName)
+		{
+			FString Stem;
+			FileName.Split(TEXT("."), &Stem, nullptr);
+			Stem = (Stem.IsEmpty() ? FileName : Stem).TrimEnd();
+
+			static const TCHAR* const DeviceNames[] =
+			{
+				TEXT("CON"), TEXT("PRN"), TEXT("AUX"), TEXT("NUL"), TEXT("CONIN$"), TEXT("CONOUT$"),
+				TEXT("COM1"), TEXT("COM2"), TEXT("COM3"), TEXT("COM4"), TEXT("COM5"), TEXT("COM6"), TEXT("COM7"), TEXT("COM8"), TEXT("COM9"),
+				TEXT("LPT1"), TEXT("LPT2"), TEXT("LPT3"), TEXT("LPT4"), TEXT("LPT5"), TEXT("LPT6"), TEXT("LPT7"), TEXT("LPT8"), TEXT("LPT9"),
+				TEXT("COM\u00B9"), TEXT("COM\u00B2"), TEXT("COM\u00B3"), TEXT("LPT\u00B9"), TEXT("LPT\u00B2"), TEXT("LPT\u00B3"),
+			};
+			for (const TCHAR* DeviceName : DeviceNames)
+			{
+				if (Stem.Equals(DeviceName, ESearchCase::IgnoreCase))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		// Windows trims trailing dots and spaces from folder names.
+		bool HasUnsafeFolderName(const FString& Path)
+		{
+			TArray<FString> Segments;
+			Path.Replace(TEXT("\\"), TEXT("/")).ParseIntoArray(Segments, TEXT("/"), true);
+			for (const FString& Segment : Segments)
+			{
+				if (Segment == TEXT("..") || (Segment != TEXT(".") && (Segment.EndsWith(TEXT(".")) || Segment.EndsWith(TEXT(" ")))))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+	}
+
+	bool CanWriteBouncedWavFile(const FString& FileName, const FString& FilePath)
+	{
+		using namespace SampleBufferIOPrivate;
+
+		const TCHAR* Reason = nullptr;
+		if (FileName.IsEmpty())
+		{
+			Reason = TEXT("the file name is empty");
+		}
+		else if (HasControlCharacter(FileName) || HasControlCharacter(FilePath))
+		{
+			Reason = TEXT("it contains a control character");
+		}
+		else if (HasReservedCharacter(FileName, TEXT("/\\:*?\"<>|")) || FileName == TEXT(".") || FileName == TEXT("..") || IsReservedDeviceName(FileName))
+		{
+			Reason = TEXT("the file name must be a plain name, without a path or reserved characters");
+		}
+		else if (!FPaths::IsRelative(FilePath) || HasReservedCharacter(FilePath, TEXT(":*?\"<>|")))
+		{
+			Reason = TEXT("the path must be relative to the bounce folder");
+		}
+		else if (HasUnsafeFolderName(FilePath))
+		{
+			Reason = TEXT("the path must not contain \"..\" or folder names ending in a dot or space");
+		}
+		else
+		{
+			// The checks above should make this redundant; it guards against whatever they miss.
+			const FString BounceDirectory = GetBounceDirectory();
+			FString FullPath = FPaths::ConvertRelativePathToFull(BounceDirectory / FilePath / (FileName + TEXT(".wav")));
+			FPaths::NormalizeFilename(FullPath);
+			FPaths::CollapseRelativeDirectories(FullPath);
+			if (!FPaths::IsUnderDirectory(FullPath, BounceDirectory))
+			{
+				Reason = TEXT("it resolves outside the bounce folder");
+			}
+		}
+
+		if (Reason)
+		{
+			UE_LOGF(LogAudio, Warning, "Refusing to write wav file '%ls' in '%ls': %ls. Pass a name and a path relative to %ls.", *FileName, *FilePath, Reason, *SampleBufferIOPrivate::GetBounceDirectory());
+			return false;
+		}
+		return true;
+	}
+
 	bool FSoundWavePCMWriter::PrepWavFileOutput(const TSampleBuffer<>& InSampleBuffer, const FString& FileName, const FString& FilePath)
 	{
+		if (SampleBufferIOPrivate::HasControlCharacter(FileName) || SampleBufferIOPrivate::HasControlCharacter(FilePath))
+		{
+			UE_LOGF(LogAudio, Error, "Write to Wav File failed: the file name or path contains a control character.");
+			return false;
+		}
+
 		const bool bIsRelativePath = FPaths::IsRelative(FilePath);
 		if (bIsRelativePath)
 		{

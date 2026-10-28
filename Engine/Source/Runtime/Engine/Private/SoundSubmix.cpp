@@ -121,6 +121,15 @@ void USoundSubmix::StopRecordingOutput(const UObject* WorldContextObject, EAudio
 {
 	if (FAudioDevice* AudioDevice = GetAudioDeviceFrom(WorldContextObject))
 	{
+		// Name and Path come from Blueprint, so the file has to stay in the bounce folder.
+		if (ExportType == EAudioRecordingExportType::WavFile && !Audio::CanWriteBouncedWavFile(Name, Path))
+		{
+			float SampleRate = 0.0f;
+			float ChannelCount = 0.0f;
+			AudioDevice->StopRecording(this, ChannelCount, SampleRate);
+			return;
+		}
+
 		StopRecordingOutput(AudioDevice, ExportType, Name, Path, ExistingSoundWaveToOverwrite);
 	}
 }

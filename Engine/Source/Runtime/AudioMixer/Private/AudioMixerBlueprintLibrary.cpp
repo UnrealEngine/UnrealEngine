@@ -17,6 +17,7 @@
 #include "DSP/SpectrumAnalyzer.h"
 #include "Engine/World.h"
 #include "Quartz/AudioMixerClockHandle.h"
+#include "Sound/SampleBufferIO.h"
 #include "Sound/SoundEffectPreset.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AudioMixerBlueprintLibrary)
@@ -276,6 +277,23 @@ void UAudioMixerBlueprintLibrary::StartRecordingOutput(const UObject* WorldConte
 }
 
 USoundWave* UAudioMixerBlueprintLibrary::StopRecordingOutput(const UObject* WorldContextObject, EAudioRecordingExportType ExportType, const FString& Name, FString Path, USoundSubmix* SubmixToRecord, USoundWave* ExistingSoundWaveToOverwrite)
+{
+	// Name and Path come from Blueprint, so the file has to stay in the bounce folder.
+	if (ExportType == EAudioRecordingExportType::WavFile && !Audio::CanWriteBouncedWavFile(Name, Path))
+	{
+		if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
+		{
+			float SampleRate = 0.0f;
+			float ChannelCount = 0.0f;
+			MixerDevice->StopRecording(SubmixToRecord, ChannelCount, SampleRate);
+		}
+		return nullptr;
+	}
+
+	return StopRecordingOutputToAnyPath(WorldContextObject, ExportType, Name, Path, SubmixToRecord, ExistingSoundWaveToOverwrite);
+}
+
+USoundWave* UAudioMixerBlueprintLibrary::StopRecordingOutputToAnyPath(const UObject* WorldContextObject, EAudioRecordingExportType ExportType, const FString& Name, const FString& Path, USoundSubmix* SubmixToRecord, USoundWave* ExistingSoundWaveToOverwrite)
 {
 	if (RecordingData.IsValid())
 	{

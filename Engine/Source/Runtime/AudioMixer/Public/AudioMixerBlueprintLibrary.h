@@ -282,9 +282,17 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|Recording", meta = (WorldContext = "WorldContextObject", AdvancedDisplay = 1))
 	static AUDIOMIXER_API void StartRecordingOutput(const UObject* WorldContextObject, float ExpectedDuration, USoundSubmix* SubmixToRecord = nullptr);
 	
-	/** Stop recording audio. For a WAV file, Path can be absolute, or relative (to the /Saved/BouncedWavFiles folder). For a Sound Wave, Path is a long package path (such as /Game/Recordings) or a path relative to the Content folder. By leaving the Submix To Record field blank, you can record the master output of the game.  */
+	/**
+	 * Stop recording audio. A wav file is written inside the /Saved/BouncedWavFiles folder: Path is relative to it and Name is a
+	 * plain file name, and the recording is dropped if they would point anywhere else. For a Sound Wave, Path is a long package path
+	 * (such as /Game/Recordings) or a path relative to the Content folder. By leaving the Submix To Record field blank, you can
+	 * record the master output of the game.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Recording", meta = (WorldContext = "WorldContextObject", DisplayName = "Finish Recording Output", AdvancedDisplay = 4))
 	static AUDIOMIXER_API USoundWave* StopRecordingOutput(const UObject* WorldContextObject, EAudioRecordingExportType ExportType, const FString& Name, FString Path, USoundSubmix* SubmixToRecord = nullptr, UPARAM(DisplayName = "Existing Sound Wave (Deprecated, Unused)") USoundWave* ExistingSoundWaveToOverwrite = nullptr);
+
+	/** As StopRecordingOutput, but a wav file may go to any Path, absolute or relative to /Saved/BouncedWavFiles. Only for C++ callers that choose the path themselves. */
+	static AUDIOMIXER_API USoundWave* StopRecordingOutputToAnyPath(const UObject* WorldContextObject, EAudioRecordingExportType ExportType, const FString& Name, const FString& Path, USoundSubmix* SubmixToRecord = nullptr, USoundWave* ExistingSoundWaveToOverwrite = nullptr);
 
 	/** Pause recording audio, without finalizing the recording to disk. By leaving the Submix To Record field blank, you can record the master output of the game. */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Recording", meta = (WorldContext = "WorldContextObject", AdvancedDisplay = 1))
