@@ -22,6 +22,7 @@ StructuredBuffer<FGridSampleGrassBinInfo> BinTable;
 RWByteAddressBuffer InstanceData;
 RWBuffer<uint> BinCounts;
 int2 GridOriginCell;
+int2 SeedOriginOffset;
 int4 DispatchRect;	// xy: first texel, zw: texels dispatched
 // Channel layouts live on FGridSampleGrassExpandCS::FParameters.
 uint4 GridParams;
@@ -299,7 +300,9 @@ void ExpandMainCS(uint3 ThreadId : SV_DispatchThreadID)
 	}
 #endif
 
-	const half4 Seed = half4(SeedTexture.Load(int3(Texel, 0)));
+	const int2 SeedTexel = Texel + SeedOriginOffset;
+	const int2 WrappedSeedTexel = int2(SeedTexel.x < int(GridRes) ? SeedTexel.x : SeedTexel.x - int(GridRes), SeedTexel.y < int(GridRes) ? SeedTexel.y : SeedTexel.y - int(GridRes));
+	const half4 Seed = half4(SeedTexture.Load(int3(WrappedSeedTexel, 0)));
 	// High half of BinParams.z; already clamped to the type count on the CPU.
 	const uint ForcedType = BinParams.z >> 16u;
 	const uint TypeId = (ForcedType != 0xffffu) ? ForcedType : min((uint)round(Seed.x * half(255.0)), GridParams.w - 1u);

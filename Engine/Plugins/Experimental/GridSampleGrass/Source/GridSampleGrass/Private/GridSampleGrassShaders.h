@@ -20,6 +20,8 @@ public:
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, SeedTexture)
+		SHADER_PARAMETER(FIntVector4, SeedUpdateRect)
+		SHADER_PARAMETER(FIntPoint, SeedOriginOffset)
 		SHADER_PARAMETER(FIntPoint, GridOriginCell)
 		SHADER_PARAMETER(int32, GridResolution)
 		SHADER_PARAMETER(uint32, PlacementSeed)
@@ -201,6 +203,7 @@ public:
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, InstanceData)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, BinCounts)
 		SHADER_PARAMETER(FIntPoint, GridOriginCell)
+		SHADER_PARAMETER(FIntPoint, SeedOriginOffset)
 		SHADER_PARAMETER(FIntVector4, DispatchRect)		// xy: first texel, zw: texels dispatched
 		SHADER_PARAMETER(FUintVector4, GridParams)		// x: grid resolution, y: slots per cell axis, z: placement seed, w: num types
 		SHADER_PARAMETER(FUintVector4, BinParams)		// x: rings in use, y: azimuths, z: forced ring low 16 + forced type high 16 (0xffff = off each), w: flag bits
@@ -299,6 +302,7 @@ public:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DebugTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, DebugSampler)
+		SHADER_PARAMETER(FVector2f, DebugUVOffset)
 		SHADER_PARAMETER(uint32, DebugChannelMode)
 	END_SHADER_PARAMETER_STRUCT()
 };

@@ -6,6 +6,7 @@
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
 #include "Misc/Crc.h"
+#include "Math/Box2D.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -27,6 +28,9 @@
 #include "PipelineStateCache.h"
 #include "RHIStaticStates.h"
 #include "ShaderCore.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
+
+DECLARE_GPU_STAT_NAMED(GridSampleGrassCompute, TEXT("Grid Sample Grass Compute"));
 
 // Deterministic rand for laying out blades when a clump mesh is built.
 namespace GridSampleGrass
@@ -779,14 +783,21 @@ uint32 FGridSampleGrassSceneProxy::GetMemoryFootprint() const
 	return sizeof(*this) + GetAllocatedSize();
 }
 
-TRefCountPtr<IPooledRenderTarget> FGridSampleGrassSceneProxy::GetDebugTexture(EGridSampleGrassDebugTexture DebugTexture, const FSceneView& View) const
+TRefCountPtr<IPooledRenderTarget> FGridSampleGrassSceneProxy::GetDebugTexture(EGridSampleGrassDebugTexture DebugTexture, const FSceneView& View, FVector2f& OutUVOffset) const
 {
+	OutUVOffset = FVector2f::ZeroVector;
 	static const FGridSampleGrassGridmapState NoGridmap;
 	const FGridSampleGrassView* GrassView = GrassViews.FindForDraw(View);
 	const FGridSampleGrassGridmapState& GridmapState = GrassView ? GrassView->GridmapState : NoGridmap;
 	switch (DebugTexture)
 	{
 	case EGridSampleGrassDebugTexture::Seed:
+		if (GridmapState.SeedRT.IsValid())
+		{
+			// Unwrap the seed window so it lines up with coverage and deformation.
+			const FIntPoint Extent = GridmapState.SeedRT->GetDesc().Extent;
+			OutUVOffset = FVector2f((float)FMath::WrapExclusive(GridmapState.OriginCell.X, 0, Extent.X) / Extent.X, (float)FMath::WrapExclusive(GridmapState.OriginCell.Y, 0, Extent.Y) / Extent.Y);
+		}
 		return GridmapState.SeedRT;
 	case EGridSampleGrassDebugTexture::Deformation:
 		return GridmapState.DeformationRT[GridmapState.DeformationWriteIndex];
@@ -1239,6 +1250,7 @@ void FGridSampleGrassSceneProxy::UpdateLandscapeLodTable(const FSceneView& View,
 
 void FGridSampleGrassSceneProxy::AddComputePasses_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, TConstArrayView<FGridSampleGrassInteractor> Interactors, float DeltaSeconds)
 {
+	RDG_RHI_EVENT_SCOPE_STAT(GraphBuilder, GridSampleGrassCompute, GridSampleGrassCompute);
 	// Zero-range setups have no instance storage to expand into.
 	if (TotalInstanceCapacity == 0)
 	{
@@ -1771,6 +1783,7 @@ FUpdateOutputs AddUpdatePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassGridma
 
 		FGridSampleGrassSeedCS::FParameters* Parameters = GraphBuilder.AllocParameters<FGridSampleGrassSeedCS::FParameters>();
 		Parameters->SeedTexture = GraphBuilder.CreateUAV(SeedTexture);
+		Parameters->SeedOriginOffset = FIntPoint(FMath::WrapExclusive(Args.NewOriginCell.X, 0, Args.GridResolution), FMath::WrapExclusive(Args.NewOriginCell.Y, 0, Args.GridResolution));
 		Parameters->GridOriginCell = Args.NewOriginCell;
 		Parameters->GridResolution = Args.GridResolution;
 		Parameters->PlacementSeed = Args.PlacementSeed;
@@ -1921,7 +1934,29 @@ FUpdateOutputs AddUpdatePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassGridma
 		Permutation.Set<FGridSampleGrassSeedCS::FInclusion>(Args.Chunks != nullptr);
 
 		TShaderMapRef<FGridSampleGrassSeedCS> Shader(GetGlobalShaderMap(Args.ShaderPlatform), Permutation);
-		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("GridSampleGrass.Seed %dx%d", Extent.X, Extent.Y), ERDGPassFlags::Compute, Shader, Parameters, FComputeShaderUtils::GetGroupCount(Extent, (int32)FGridSampleGrassSeedCS::ThreadGroupSize));
+		const auto AddSeedRect = [&GraphBuilder, Shader, Parameters](const FIntVector4& Rect)
+		{
+			if (Rect.Z <= 0 || Rect.W <= 0)
+			{
+				return;
+			}
+			FGridSampleGrassSeedCS::FParameters* RectParameters = GraphBuilder.AllocParameters<FGridSampleGrassSeedCS::FParameters>();
+			*RectParameters = *Parameters;
+			RectParameters->SeedUpdateRect = Rect;
+			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("GridSampleGrass.Seed %dx%d", Rect.Z, Rect.W), ERDGPassFlags::Compute, Shader, RectParameters, FComputeShaderUtils::GetGroupCount(FIntPoint(Rect.Z, Rect.W), (int32)FGridSampleGrassSeedCS::ThreadGroupSize));
+		};
+		const int32 DeltaX = FMath::Abs(OriginDelta.X);
+		const int32 DeltaY = FMath::Abs(OriginDelta.Y);
+		if (bCreate || Args.bForceSeedRegen || bCoverage || DeltaX >= Extent.X || DeltaY >= Extent.Y)
+		{
+			AddSeedRect(FIntVector4(0, 0, Extent.X, Extent.Y));
+		}
+		else
+		{
+			// Seeds stay at their wrapped world-cell address, so only newly exposed cells need writes.
+			AddSeedRect(FIntVector4(OriginDelta.X > 0 ? Extent.X - DeltaX : 0, 0, DeltaX, Extent.Y));
+			AddSeedRect(FIntVector4(OriginDelta.X < 0 ? DeltaX : 0, OriginDelta.Y > 0 ? Extent.Y - DeltaY : 0, Extent.X - DeltaX, DeltaY));
+		}
 	}
 	else if (State.bCoverageValid && State.CoverageRT[State.CoverageWriteIndex].IsValid())
 	{
@@ -2080,6 +2115,7 @@ FOutputs AddExpansionPasses(FRDGBuilder& GraphBuilder, FRDGTextureRef SeedTextur
 		Parameters->InstanceData = GraphBuilder.CreateUAV(InstanceBuffer);
 		Parameters->BinCounts = BinCountsUAV;
 		Parameters->GridOriginCell = Config.GridOriginCell;
+		Parameters->SeedOriginOffset = FIntPoint(FMath::WrapExclusive(Config.GridOriginCell.X, 0, Config.GridResolution), FMath::WrapExclusive(Config.GridOriginCell.Y, 0, Config.GridResolution));
 		// Clamped to the rings that exist, so forcing a card ring pre-capture is not a black screen.
 		const uint32 ForcedRing = (Config.ForceRing >= 0) ? (uint32)FMath::Min(Config.ForceRing, (int32)Config.NumTotalRings - 1) : 0xffffu;
 		const uint32 ForcedType = (Config.ForceType >= 0) ? (uint32)FMath::Min(Config.ForceType, (int32)Config.NumTypes - 1) : 0xffffu;
@@ -2145,9 +2181,51 @@ FOutputs AddExpansionPasses(FRDGBuilder& GraphBuilder, FRDGTextureRef SeedTextur
 		const double ReachCm = Parameters->RingParams.Z;
 		const FVector2D RectMinCm = FVector2D(Config.PlaneCenterCm) - FVector2D(Config.PlaneHalfExtentCm) - CellHalfCm;
 		const FVector2D RectMaxCm = FVector2D(Config.PlaneCenterCm) + FVector2D(Config.PlaneHalfExtentCm) + CellHalfCm;
-		FIntVector4 DispatchRect;
-		TexelSpan(FMath::Max(RectMinCm.X, Config.ViewPositionCm.X - ReachCm), FMath::Min(RectMaxCm.X, Config.ViewPositionCm.X + ReachCm), Config.GridOriginCell.X, DispatchRect.X, DispatchRect.Z);
-		TexelSpan(FMath::Max(RectMinCm.Y, Config.ViewPositionCm.Y - ReachCm), FMath::Min(RectMaxCm.Y, Config.ViewPositionCm.Y + ReachCm), Config.GridOriginCell.Y, DispatchRect.Y, DispatchRect.W);
+		FBox2D DispatchBounds(
+			FVector2D(FMath::Max(RectMinCm.X, Config.ViewPositionCm.X - ReachCm), FMath::Max(RectMinCm.Y, Config.ViewPositionCm.Y - ReachCm)),
+			FVector2D(FMath::Min(RectMaxCm.X, Config.ViewPositionCm.X + ReachCm), FMath::Min(RectMaxCm.Y, Config.ViewPositionCm.Y + ReachCm)));
+		if (!Config.bUseHeight && !bChunkPlanes && Config.NumFrustumPlanes > 0 && DispatchBounds.Min.X <= DispatchBounds.Max.X && DispatchBounds.Min.Y <= DispatchBounds.Max.Y)
+		{
+			// Avoid launching cells the shader would reject, including blade reach and the cell's full footprint.
+			TArray<FVector2D, TInlineAllocator<8>> Polygon;
+			Polygon.Append({DispatchBounds.Min, FVector2D(DispatchBounds.Max.X, DispatchBounds.Min.Y), DispatchBounds.Max, FVector2D(DispatchBounds.Min.X, DispatchBounds.Max.Y)});
+			const double MaxX = FMath::Max(FMath::Abs(DispatchBounds.Min.X), FMath::Abs(DispatchBounds.Max.X));
+			const double MaxY = FMath::Max(FMath::Abs(DispatchBounds.Min.Y), FMath::Abs(DispatchBounds.Max.Y));
+			for (uint32 PlaneIndex = 0; PlaneIndex < FMath::Min(Config.NumFrustumPlanes, 4u) && !Polygon.IsEmpty(); ++PlaneIndex)
+			{
+				const FVector4f Plane = Parameters->FrustumPlanes[PlaneIndex];
+				const double SupportCm = CellHalfCm * (FMath::Abs((double)Plane.X) + FMath::Abs((double)Plane.Y));
+				// Allow for float rounding so the CPU does not skip cells the shader could keep.
+				const double RoundoffCm = 1.e-6 * (FMath::Abs(Plane.X) * MaxX + FMath::Abs(Plane.Y) * MaxY + FMath::Abs((double)Plane.Z * Config.PlaneZCm) + FMath::Abs(Plane.W) + Config.MaxBladeRadiusCm + SupportCm + 1.0);
+				const double LimitCm = Plane.W - (double)Plane.Z * Config.PlaneZCm + Config.MaxBladeRadiusCm + SupportCm + RoundoffCm;
+				const auto Distance = [&Plane, LimitCm](const FVector2D& Point) { return Plane.X * Point.X + Plane.Y * Point.Y - LimitCm; };
+				TArray<FVector2D, TInlineAllocator<8>> Clipped;
+				FVector2D Previous = Polygon.Last();
+				double PreviousDistance = Distance(Previous);
+				for (const FVector2D& Point : Polygon)
+				{
+					const double PointDistance = Distance(Point);
+					if ((PointDistance <= 0.0) != (PreviousDistance <= 0.0))
+					{
+						Clipped.Add(FMath::Lerp(Previous, Point, PreviousDistance / (PreviousDistance - PointDistance)));
+					}
+					if (PointDistance <= 0.0)
+					{
+						Clipped.Add(Point);
+					}
+					Previous = Point;
+					PreviousDistance = PointDistance;
+				}
+				Polygon = MoveTemp(Clipped);
+			}
+			DispatchBounds = FBox2D(Polygon.GetData(), Polygon.Num());
+		}
+		FIntVector4 DispatchRect(0, 0, 0, 0);
+		if (DispatchBounds.bIsValid)
+		{
+			TexelSpan(DispatchBounds.Min.X, DispatchBounds.Max.X, Config.GridOriginCell.X, DispatchRect.X, DispatchRect.Z);
+			TexelSpan(DispatchBounds.Min.Y, DispatchBounds.Max.Y, Config.GridOriginCell.Y, DispatchRect.Y, DispatchRect.W);
+		}
 		Parameters->DispatchRect = DispatchRect;
 
 		// 2D, or GridResolution 512 alone passes GRHIMaxDispatchThreadGroupsPerDimension on one axis.

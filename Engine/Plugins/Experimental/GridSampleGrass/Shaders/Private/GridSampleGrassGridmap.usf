@@ -4,6 +4,8 @@
 #include "/Plugin/GridSampleGrass/Private/GridSampleGrassCommon.ush"
 
 RWTexture2D<float4> SeedTexture;
+int4 SeedUpdateRect;
+int2 SeedOriginOffset;
 int2 GridOriginCell;
 int GridResolution;
 uint PlacementSeed;
@@ -169,12 +171,13 @@ float GridSampleGrassInclusionDistance(float2 PositionCm, uint2 Tile, out uint O
 [numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
 void SeedMainCS(uint3 ThreadId : SV_DispatchThreadID)
 {
-	if (any(ThreadId.xy >= uint2(GridResolution, GridResolution)))
+	if (any(ThreadId.xy >= uint2(SeedUpdateRect.zw)))
 	{
 		return;
 	}
 
-	const int2 Cell = GridOriginCell + int2(ThreadId.xy);
+	const int2 Texel = int2(ThreadId.xy) + SeedUpdateRect.xy;
+	const int2 Cell = GridOriginCell + Texel;
 
 	const float TypeRand = GridSampleGrassSlotRand(Cell, 0u, PlacementSeed, 201u);
 	float CumWeights[8] = { TypeCumWeights0.x, TypeCumWeights0.y, TypeCumWeights0.z, TypeCumWeights0.w, TypeCumWeights1.x, TypeCumWeights1.y, TypeCumWeights1.z, TypeCumWeights1.w };
@@ -198,19 +201,22 @@ void SeedMainCS(uint3 ThreadId : SV_DispatchThreadID)
 	const float HeightScale = saturate(0.55 + 0.3 * (0.5 * PatchLarge + 0.5 * PatchSmall) + 0.15 * GridSampleGrassSlotRand(Cell, 0u, PlacementSeed, 223u));
 	const float ColorVar = saturate(0.15 + 0.7 * PatchColor + 0.15 * GridSampleGrassSlotRand(Cell, 0u, PlacementSeed, 227u));
 
-	SeedTexture[ThreadId.xy] = float4((float)TypeId / 255.0, Density, HeightScale, ColorVar);
+	// Keep overlapping world cells in place when the camera's grid window moves.
+	const int2 SeedTexel = Texel + SeedOriginOffset;
+	const int2 Wrapped = int2(SeedTexel.x < GridResolution ? SeedTexel.x : SeedTexel.x - GridResolution, SeedTexel.y < GridResolution ? SeedTexel.y : SeedTexel.y - GridResolution);
+	SeedTexture[Wrapped] = float4((float)TypeId / 255.0, Density, HeightScale, ColorVar);
 #if GRIDSAMPLEGRASS_COVERAGE || GRIDSAMPLEGRASS_INCLUSION
 	// Cells still inside the last window keep their coverage, so a move only tests shapes for newly exposed cells.
 	// Any actor or exclusion change turns reuse off on the CPU, so a kept cell never points at an old actor list.
-	const int2 PrevTexel = int2(ThreadId.xy) + CoverageOriginDelta;
+	const int2 PrevTexel = Texel + CoverageOriginDelta;
 	if (bReusePrevCoverage != 0u && all(PrevTexel >= 0) && all(PrevTexel < GridResolution))
 	{
-		CoverageTexture[ThreadId.xy] = PrevCoverageTexture[PrevTexel];
+		CoverageTexture[Texel] = PrevCoverageTexture[PrevTexel];
 	}
 	else
 	{
 		const float2 CellCenterCm = (float2(Cell) + 0.5) * CoverageCellSizeCm;
-		const uint2 Tile = ThreadId.xy / THREADGROUP_SIZE;
+		const uint2 Tile = uint2(Texel) / THREADGROUP_SIZE;
 #if GRIDSAMPLEGRASS_COVERAGE
 		float DistanceCm = GridSampleGrassExclusionDistance(CellCenterCm, Tile);
 #else
@@ -222,9 +228,9 @@ void SeedMainCS(uint3 ThreadId : SV_DispatchThreadID)
 		DistanceCm = min(DistanceCm, InclusionCm);
 		const float Coverage = saturate(0.5 + 0.5 * DistanceCm * CoverageInvRangeCm);
 		// Green and blue hold the owning actor's index, low byte first. Alpha ignores exclusions, so outline fades don't thin grass around props.
-		CoverageTexture[ThreadId.xy] = float4(Coverage, (float)(Chunk & 255u) / 255.0, (float)(Chunk >> 8u) / 255.0, saturate(0.5 + 0.5 * InclusionCm * CoverageInvRangeCm));
+		CoverageTexture[Texel] = float4(Coverage, (float)(Chunk & 255u) / 255.0, (float)(Chunk >> 8u) / 255.0, saturate(0.5 + 0.5 * InclusionCm * CoverageInvRangeCm));
 #else
-		CoverageTexture[ThreadId.xy] = saturate(0.5 + 0.5 * DistanceCm * CoverageInvRangeCm).xxxx;
+		CoverageTexture[Texel] = saturate(0.5 + 0.5 * DistanceCm * CoverageInvRangeCm).xxxx;
 #endif
 	}
 #endif

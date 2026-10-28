@@ -160,7 +160,8 @@ void FGridSampleGrassSceneRegistry::AddDebugOverlay_RenderThread(FRDGBuilder& Gr
 		int32 SlotIndex = 0;
 		for (const EGridSampleGrassDebugTexture DebugTexture : OverlayTextures)
 		{
-			TRefCountPtr<IPooledRenderTarget> Pooled = Proxy->GetDebugTexture(DebugTexture, View);
+			FVector2f UVOffset;
+			TRefCountPtr<IPooledRenderTarget> Pooled = Proxy->GetDebugTexture(DebugTexture, View, UVOffset);
 			if (!Pooled.IsValid())
 			{
 				continue;
@@ -170,7 +171,8 @@ void FGridSampleGrassSceneRegistry::AddDebugOverlay_RenderThread(FRDGBuilder& Gr
 
 			FGridSampleGrassDebugOverlayParameters* Parameters = GraphBuilder.AllocParameters<FGridSampleGrassDebugOverlayParameters>();
 			Parameters->PS.DebugTexture = GraphBuilder.RegisterExternalTexture(Pooled, TEXT("GridSampleGrass.DebugSource"));
-			Parameters->PS.DebugSampler = TStaticSamplerState<SF_Point>::GetRHI();
+			Parameters->PS.DebugSampler = DebugTexture == EGridSampleGrassDebugTexture::Seed ? TStaticSamplerState<SF_Point, AM_Wrap, AM_Wrap>::GetRHI() : TStaticSamplerState<SF_Point>::GetRHI();
+			Parameters->PS.DebugUVOffset = UVOffset;
 			Parameters->PS.DebugChannelMode = (DebugTexture == EGridSampleGrassDebugTexture::Coverage) ? 1u : (DebugTexture == EGridSampleGrassDebugTexture::Height) ? 2u : 0u;
 			Parameters->RenderTargets[0] = FRenderTargetBinding(SceneColor, ERenderTargetLoadAction::ELoad);
 			const FGridSampleGrassDebugBlitPS::FParameters PSParameters = Parameters->PS;

@@ -389,8 +389,8 @@ public:
 	/** Swaps a preset field's outlines without rebuilding the proxy. */
 	void SetChunkShapes_GameThread(const FGridSampleGrassChunkShapes& Shapes);
 
-	/** Textures behind the grass drawn in this view. */
-	TRefCountPtr<IPooledRenderTarget> GetDebugTexture(EGridSampleGrassDebugTexture DebugTexture, const FSceneView& View) const;
+	/** Texture and UV offset for the grass drawn in this view. */
+	TRefCountPtr<IPooledRenderTarget> GetDebugTexture(EGridSampleGrassDebugTexture DebugTexture, const FSceneView& View, FVector2f& OutUVOffset) const;
 	/** Matched by r.GridSampleGrass.DebugField, see UGridSampleGrassComponent::GetDebugFieldName. */
 	const FString& GetDebugName() const { return DebugName; }
 
