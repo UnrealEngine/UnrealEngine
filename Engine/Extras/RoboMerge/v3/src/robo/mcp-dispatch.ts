@@ -13,6 +13,10 @@ export interface MCPContext {
 	user: string
 	displayName: string
 	tags: Set<string>
+	// The caller's own access is read-only: they get only the read tools whatever the instance's mode.
+	readOnly?: boolean
+	// The tags write tools carry, when they differ from tags (see Session.writeTags).
+	writeTags?: Set<string>
 	p4Users?: string[]
 	knownKeys?: string[]
 	sendMessage: (msg: string, args?: any[]) => PromiseLike<OperationReturnType | null | undefined> | OperationReturnType | null | undefined
@@ -148,7 +152,9 @@ export async function dispatchTool(
 
 	switch (name) {
 		case 'get_branches': {
-			const raw = await ctx.sendMessage('getBranches', [baseQuery(ctx)])
+			// The bot process caches the write tags for Slack actions, as for the web's getBranches.
+			const query = {...baseQuery(ctx), writeTags: [...(ctx.writeTags || ctx.tags)].join(',')}
+			const raw = await ctx.sendMessage('getBranches', [query])
 			const filtered = filterStatusForUser(raw, ctx)
 			if (!filtered) {
 				return raw && raw.statusCode !== 200
@@ -202,6 +208,7 @@ export async function dispatchTool(
 					user: ctx.user,
 					displayName: ctx.displayName,
 					tags: [...ctx.tags],
+					readOnly: ctx.readOnly === true,
 					knownKeys: ctx.knownKeys
 				}
 			}

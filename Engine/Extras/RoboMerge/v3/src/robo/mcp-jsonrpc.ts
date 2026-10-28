@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { dispatchTool, MCPContext } from './mcp-dispatch'
-import { MCPMode, writesAllowed } from './mcp-mode'
+import { clampMode, MCPMode, READ_ONLY_CALLER_MESSAGE, writesAllowed } from './mcp-mode'
 import { findTool, MCP_TOOLS, MCPTool } from './mcp-tools'
 
 export const MCP_PROTOCOL_VERSION = '2025-11-25'
@@ -93,6 +93,8 @@ export async function handleJsonRpc(body: string, ctx: MCPContext, mode: MCPMode
 		return error(null, INVALID_REQUEST, `Method "${request.method}" requires an id`)
 	}
 
+	// A read-only caller is served as if the instance were readOnly.
+	const callerMode = ctx.readOnly ? clampMode(mode, 'readOnly') : mode
 	switch (request.method) {
 		case 'initialize':
 			return result(request.id, {
@@ -103,7 +105,7 @@ export async function handleJsonRpc(body: string, ctx: MCPContext, mode: MCPMode
 
 		case 'tools/list':
 			return result(request.id, {
-				tools: toolsForMode(mode).map(t => ({
+				tools: toolsForMode(callerMode).map(t => ({
 					name: t.name,
 					description: t.description,
 					inputSchema: t.inputSchema,
@@ -121,14 +123,18 @@ export async function handleJsonRpc(body: string, ctx: MCPContext, mode: MCPMode
 				return result(request.id, toolResult('This RoboMerge instance does not serve MCP.', true))
 			}
 			const requested = findTool(params.name)
-			if (requested && !requested.annotations.readOnlyHint && !writesAllowed(mode)) {
+			if (requested && !requested.annotations.readOnlyHint && !writesAllowed(callerMode)) {
+				const reason = writesAllowed(mode)
+					? READ_ONLY_CALLER_MESSAGE
+					: `MCP write operations are disabled on this RoboMerge instance (mode: ${mode})`
 				return result(request.id, toolResult(
-					`MCP write operations are disabled on this RoboMerge instance (mode: ${mode}). "${params.name}" is a write. Read tools remain available.`,
+					`${reason}. "${params.name}" is a write. Read tools remain available.`,
 					true))
 			}
 
 			const args = params.arguments && typeof params.arguments === 'object' ? params.arguments : {}
-			const op = await dispatchTool(params.name, args, ctx)
+			const isWrite = requested && !requested.annotations.readOnlyHint
+			const op = await dispatchTool(params.name, args, isWrite && ctx.writeTags ? {...ctx, tags: ctx.writeTags} : ctx)
 			if (!op || op.statusCode !== 200) {
 				return result(request.id, toolResult(op ? op.message : 'RoboMerge returned no result', true))
 			}

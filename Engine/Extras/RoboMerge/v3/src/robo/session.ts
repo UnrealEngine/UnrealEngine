@@ -42,8 +42,8 @@ export interface AuthData {
 	user: string,
 	displayName: string,
 	tags: Set<string> // tags to specify (e.g. fte, admin) or look up access
-	// The user's groups that have default Perforce accounts configured (absent in older sessions).
-	// Names only: the accounts are read from the current config each time they are used.
+	// The user's groups that ldap.cfg.json names (absent in older sessions). Names only: their
+	// Perforce accounts and readOnly flag are read from the current config each time they are used.
 	p4Groups?: string[]
 }
 
@@ -132,18 +132,28 @@ export class Session {
 
 		const tagsByGroup = new Map<string, string[]>()
 		const standIns = new Map<string, Map<string, string>>()
+		const readOnlyGroups = new Set<string>()
 		for (const botGroup of botGroups || []) {
 			if (!botGroup || typeof botGroup !== 'object' || typeof botGroup.group !== 'string') {
 				logger.warn('Ignoring a bot-groups entry without a group name')
 				continue
 			}
-			const unknown = Object.keys(botGroup).filter(key => !['group', 'tags', 'p4Protections'].includes(key))
+			const unknown = Object.keys(botGroup).filter(key => !['group', 'tags', 'p4Protections', 'readOnly'].includes(key))
 			if (unknown.length > 0) {
 				logger.warn(`Ignoring unknown keys in bot-groups entry "${botGroup.group}": ${unknown.join(', ')}`)
 			}
 			if (tagsByGroup.has(botGroup.group)) {
 				logger.warn(`bot-groups lists "${botGroup.group}" more than once; the last entry wins`)
 				standIns.delete(botGroup.group)
+				readOnlyGroups.delete(botGroup.group)
+			}
+			// Optional "readOnly": true. Members get no write access unless another of their groups gives it.
+			if (botGroup.readOnly === true) {
+				readOnlyGroups.add(botGroup.group)
+			}
+			else if (botGroup.readOnly !== undefined && botGroup.readOnly !== false) {
+				logger.warn(`bot-groups entry "${botGroup.group}" has a readOnly that is not true or false; treating it as read-only`)
+				readOnlyGroups.add(botGroup.group)
 			}
 			const tags = botGroup.tags === undefined ? [] : botGroup.tags
 			if (!Array.isArray(tags) || !tags.every((tag: any) => typeof tag === 'string')) {
@@ -181,6 +191,7 @@ export class Session {
 		Session.LDAP_CONFIG = serverConfig
 		Session.BOT_GROUPS = tagsByGroup
 		Session.GROUP_P4_USERS = standIns
+		Session.READ_ONLY_GROUPS = readOnlyGroups
 	}
 
 	// Test hook: loads a config as if it had been read from ldap.cfg.json.
@@ -210,6 +221,23 @@ export class Session {
 	// at the next restart) applies to members who are already signed in.
 	static p4GroupsOf(groups: Iterable<string>): string[] {
 		return [...new Set([...groups].filter(group => Session.BOT_GROUPS.has(group)))]
+	}
+
+	// True when every configured group in this list is readOnly: a writable group always wins.
+	// Read from the current config, like the stand-ins below. No configured groups means not read-only.
+	static isReadOnly(groups: Iterable<string>): boolean {
+		const configured = Session.p4GroupsOf(groups)
+		return configured.length > 0 && configured.every(group => Session.READ_ONLY_GROUPS.has(group))
+	}
+
+	// The tags a caller may write with: a readOnly group's tags widen what they can see, never what
+	// they can change. A caller in no readOnly group keeps the tags they signed in with.
+	static writeTags(groups: Iterable<string>, tags: Set<string>): Set<string> {
+		const configured = Session.p4GroupsOf(groups)
+		if (!configured.some(group => Session.READ_ONLY_GROUPS.has(group))) {
+			return tags
+		}
+		return Session.groupsToTags(configured.filter(group => !Session.READ_ONLY_GROUPS.has(group)))
 	}
 
 	// The stand-in Perforce users and groups the config now gives the groups in this list, as
@@ -467,6 +495,7 @@ export class Session {
 
 	private static BOT_GROUPS = new Map<string, string[]>()
 	private static GROUP_P4_USERS = new Map<string, Map<string, string>>()
+	private static READ_ONLY_GROUPS = new Set<string>()
 
 ////////////////////////////
 // ALL CODE BELOW IS TESTS
