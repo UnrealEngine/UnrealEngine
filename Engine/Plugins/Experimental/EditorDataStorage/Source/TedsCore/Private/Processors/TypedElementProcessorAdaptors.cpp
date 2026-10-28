@@ -635,12 +635,6 @@ namespace UE::Editor::DataStorage
 				return TedsRowHandle;
 			}
 
-			void RemoveRow(RowHandle Row)
-			{
-				this->Context.Defer().DestroyEntity(FMassEntityHandle::FromNumber(Row));
-				Environment.GetMappingTable().MarkDirty();
-			}
-
 			void RemoveRows(TConstArrayView<RowHandle> Rows)
 			{
 				this->Context.Defer().DestroyEntities(RowsToMassEntitiesConversion(Rows));
@@ -760,8 +754,10 @@ namespace UE::Editor::DataStorage
 			Queries::FProcessorContextEnvironment,
 			ISubqueryContext,
 			Queries::FTableInfoContextCapability,
+			Queries::FRowManagementContextCapability,
 			Queries::FColumnManagementContextCapability,
-			Queries::FDynamicColumnInfoContextCapability>;
+			Queries::FDynamicColumnInfoContextCapability,
+			Queries::FStatsContextCapability>;
 		struct FMassSubqueryContextForwarder : FMassSubqueryContextForwarderBase
 		{
 			FMassSubqueryContextForwarder(FMassExecutionContext& InContext, FEnvironment& InEnvironment, FQueryDescription& Description)
@@ -790,7 +786,6 @@ namespace UE::Editor::DataStorage
 			bool IsRowAssigned(RowHandle Row) const override { return Implementation.IsRowAssigned(Row); }
 			void ActivateQueries(FName ActivationName) override  { return Implementation.ActivateQueries(ActivationName); }
 			RowHandle AddRow(TableHandle Table) override  { return Implementation.AddRow(Table); }
-			void RemoveRow(RowHandle Row) override { return Implementation.RemoveRow(Row); }
 			void RemoveRows(TConstArrayView<RowHandle> Rows) override  { return Implementation.RemoveRows(Rows); }
 			void* AddColumnUninitialized(RowHandle Row, const UScriptStruct* ColumnType) override  { return Implementation.AddColumnUninitialized(Row, ColumnType); }
 			void* AddColumnUninitialized(RowHandle Row, const UScriptStruct* ObjectType, ObjectCopyOrMove Relocator) override { return Implementation.AddColumnUninitialized(Row, ObjectType, Relocator); }
@@ -920,8 +915,10 @@ namespace UE::Editor::DataStorage
 			Queries::FProcessorContextEnvironment,
 			IQueryContext,
 			Queries::FTableInfoContextCapability,
+			Queries::FRowManagementContextCapability,
 			Queries::FColumnManagementContextCapability,
-			Queries::FDynamicColumnInfoContextCapability>;
+			Queries::FDynamicColumnInfoContextCapability,
+			Queries::FStatsContextCapability>;
 		struct FMassContextForwarder final : FMassContextForwarderBase
 		{
 			FMassContextForwarder(
@@ -947,7 +944,6 @@ namespace UE::Editor::DataStorage
 			bool IsRowAssigned(RowHandle Row) const override { return Implementation.IsRowAssigned(Row); }
 			void ActivateQueries(FName ActivationName) override  { return Implementation.ActivateQueries(ActivationName); }
 			RowHandle AddRow(TableHandle Table) override  { return Implementation.AddRow(Table); }
-			void RemoveRow(RowHandle Row) override { return Implementation.RemoveRow(Row); }
 			void RemoveRows(TConstArrayView<RowHandle> Rows) override  { return Implementation.RemoveRows(Rows); }
 			void* AddColumnUninitialized(RowHandle Row, const UScriptStruct* ColumnType) override  { return Implementation.AddColumnUninitialized(Row, ColumnType); }
 			void* AddColumnUninitialized(RowHandle Row, const UScriptStruct* ObjectType, ObjectCopyOrMove Relocator) override { return Implementation.AddColumnUninitialized(Row, ObjectType, Relocator); }

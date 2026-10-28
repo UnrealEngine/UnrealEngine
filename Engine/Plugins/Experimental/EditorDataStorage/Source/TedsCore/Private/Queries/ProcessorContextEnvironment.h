@@ -7,6 +7,8 @@
 #include "TypedElementDatabaseEnvironment.h"
 #include "Queries/QueryContextCapabilities/ColumnManagement.h"
 #include "Queries/QueryContextCapabilities/EditorDataStorageDynamicColumnInfo.h"
+#include "Queries/QueryContextCapabilities/RowManagement.h"
+#include "Queries/QueryContextCapabilities/StatCapabilities.h"
 #include "Queries/QueryContextCapabilities/TableCapabilities.h"
 #include "Queries/QueryContextCapabilities/RowBatch.h"
 #include "Queries/QueryContextCapabilities/SingleRow.h"
@@ -62,6 +64,7 @@ namespace UE::Editor::DataStorage::Queries
 	};
 
 	using QueryContext_ProcessorApi = TQueryContextImpl<false, FProcessorContextEnvironment,
+		FRowManagementContextCapability,
 		FColumnManagementContextCapability,
 		FCurrentRowColumnManagementContextCapability,
 		FCurrentBatchColumnManagementContextCapability,
@@ -69,12 +72,14 @@ namespace UE::Editor::DataStorage::Queries
 		FTableInfoContextCapability,
 		FCurrentRowInfoContextCapability,
 		FCurrentBatchInfoContextCapability,
-		FDynamicColumnInfoContextCapability>;
-	
+		FDynamicColumnInfoContextCapability,
+		FStatsContextCapability>;
+
 	using QueryContext_ConstProcessorApi = TQueryContextImpl<true, FConstProcessorContextEnvironment,
 		FCurrentTableInfoContextCapability,
 		FTableInfoContextCapability,
 		FCurrentRowInfoContextCapability,
 		FCurrentBatchInfoContextCapability,
-		FDynamicColumnInfoContextCapability>;
+		FDynamicColumnInfoContextCapability,
+		FStatsContextCapability>;
 } // namespace UE::Editor::DataStorage::Queries

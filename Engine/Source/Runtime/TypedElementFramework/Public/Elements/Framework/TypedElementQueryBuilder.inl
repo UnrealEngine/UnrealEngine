@@ -294,6 +294,48 @@ namespace UE::Editor::DataStorage::Queries
 		return ParentContext.CreateStagedBuilderScope(Rows);
 	}
 
+	RowHandle FQueryContextForwarder::ReserveRow()
+	{
+		return ParentContext.ReserveRow();
+	}
+
+	RowHandle FQueryContextForwarder::FindStatGroup(const FName& Group) const
+	{
+		return ParentContext.FindStatGroup(Group);
+	}
+
+	FBuilderScope FQueryContextForwarder::AddStat(RowHandle Parent, const FName& StatName, const FText& StatDescription)
+	{
+		return ParentContext.AddStat(Parent, StatName, StatDescription);
+	}
+
+	FBuilderScope FQueryContextForwarder::AddStat(const FName& Group, const FName& StatName, const FText& StatDescription)
+	{
+		return ParentContext.AddStat(Group, StatName, StatDescription);
+	}
+
+	FBuilderScope FQueryContextForwarder::AddStat(
+		RowHandle ReservedRow, RowHandle Parent, const FName& StatName, const FText& StatDescription)
+	{
+		return ParentContext.AddStat(ReservedRow, Parent, StatName, StatDescription);
+	}
+
+	FBuilderScope FQueryContextForwarder::AddStat(
+		RowHandle ReservedRow, const FName& Group, const FName& StatName, const FText& StatDescription)
+	{
+		return ParentContext.AddStat(ReservedRow, Group, StatName, StatDescription);
+	}
+
+	void FQueryContextForwarder::RemoveStat(RowHandle Stat)
+	{
+		ParentContext.RemoveStat(Stat);
+	}
+
+	FHierarchyHandle FQueryContextForwarder::GetStatHierarchy() const
+	{
+		return ParentContext.GetStatHierarchy();
+	}
+
 	FQueryResult FQueryContextForwarder::RunQuery(QueryHandle Query)
 	{
 		return ParentContext.RunQuery(Query);

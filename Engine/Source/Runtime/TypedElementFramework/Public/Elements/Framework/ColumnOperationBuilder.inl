@@ -451,6 +451,13 @@ namespace UE::Editor::DataStorage::Queries
 	}
 
 	template<typename TTarget>
+	bool TBuilderScopeImpl<TTarget>::IsValid() const
+	{
+		// ContextPtr is set and cleared together with DispatchFn, so either identifies a valid scope.
+		return DispatchFn != nullptr;
+	}
+
+	template<typename TTarget>
 	FColumnOperationState& TBuilderScopeImpl<TTarget>::GetSharedState()
 	{
 		checkf(DispatchFn != nullptr, TEXT("Attempting to use a default-constructed or moved-from TBuilderScopeImpl."));

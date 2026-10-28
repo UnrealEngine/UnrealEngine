@@ -475,6 +475,19 @@ namespace UE::Editor::DataStorage::Queries
 		inline FBuilderScope CreateStagedBuilderScope(RowHandle Row) override;
 		inline FBatchBuilderScope CreateStagedBuilderScope(FRowHandleArrayView Rows) override;
 
+		inline RowHandle ReserveRow() override;
+
+		// Keeps the templated AddStat overloads visible next to the overrides below.
+		using IQueryContext::AddStat;
+		inline RowHandle FindStatGroup(const FName& Group) const override;
+		inline FBuilderScope AddStat(RowHandle Parent, const FName& StatName, const FText& StatDescription) override;
+		inline FBuilderScope AddStat(const FName& Group, const FName& StatName, const FText& StatDescription) override;
+		inline FBuilderScope AddStat(RowHandle ReservedRow, RowHandle Parent, const FName& StatName, const FText& StatDescription) override;
+		inline FBuilderScope AddStat(
+			RowHandle ReservedRow, const FName& Group, const FName& StatName, const FText& StatDescription) override;
+		inline void RemoveStat(RowHandle Stat) override;
+		inline FHierarchyHandle GetStatHierarchy() const override;
+
 		inline void PushCommand(void(* CommandFunction)(void*), void* CommandData) override;
 
 		inline FQueryResult RunQuery(QueryHandle Query) override;

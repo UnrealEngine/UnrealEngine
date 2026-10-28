@@ -186,6 +186,23 @@ CapabilityStart(TableManagement, EContextCapabilityFlags::SupportsSingle | ECont
 CapabilityEnd(TableManagement)
 
 /**
+ * Capability to manage rows.
+ */
+CapabilityStart(RowManagement, EContextCapabilityFlags::SupportsSingle | EContextCapabilityFlags::SupportsBatch)
+	/**
+	 * Reserves a row to be assigned to a table later. Columns added before the row is assigned are applied once it is. If the row
+	 * is no longer needed before it's been assigned to a table, it should still be released with RemoveRow.
+	 */
+	Function0(RowManagement, RowHandle, ReserveRow)
+	/**
+	 * Removes a row that was added, or releases one that was only reserved. From the direct API this happens immediately, and an
+	 * invalid or already removed row is ignored. From a query callback the removal is queued and applied when the callback's phase is
+	 * flushed, where an invalid or already removed row is skipped.
+	 */
+	Function1(RowManagement, void, RemoveRow, (RowHandle, Row))
+CapabilityEnd(RowManagement)
+
+/**
  * Capability to add and remove columns on rows.
  */
 CapabilityStart(ColumnManagement, EContextCapabilityFlags::SupportsSingle | EContextCapabilityFlags::SupportsBatch)
@@ -730,3 +747,122 @@ CapabilityStart(DynamicColumnInfo, EContextCapabilityFlags::SupportsSingle | ECo
 	}
 #endif
 CapabilityEnd(DynamicColumnInfo)
+
+/**
+ * Capability to create and remove groups of statistics and to look statistics up. A group is a root row that statistics are added
+ * below, and it can be found by its name alone.
+ */
+CapabilityStart(StatManagement, EContextCapabilityFlags::SupportsSingle | EContextCapabilityFlags::SupportsBatch)
+	/**
+	 * Returns the root of the group with the provided name, adding the group first if it doesn't exist yet. The description is only
+	 * used when the group is added.
+	 */
+	Function2(StatManagement, RowHandle, FindOrAddStatGroup, (const FName&, Group), (const FText&, Description))
+	/** Removes the root of the group, every statistic below it and the name the group was found by. */
+	Function1(StatManagement, void, RemoveStatGroup, (const FName&, Group))
+	/** Returns the statistic with the provided name directly below Parent, or InvalidRowHandle if there's none. */
+	ConstFunction2(StatManagement, RowHandle, FindStat, (RowHandle, Parent), (const FName&, StatName))
+	/** Calls the callback for every statistic directly below Parent. */
+	ConstFunction2(StatManagement, void, ListStats, (RowHandle, Parent), (TFunctionRef<void(RowHandle)>, Callback))
+CapabilityEnd(StatManagement)
+
+/**
+ * Capability to publish statistics. A statistic is a row with a name and optionally a description. Any other columns on
+ * the row are its value, chosen by whoever publishes the statistic and written to directly. A statistic is added below the root of a
+ * group, or below another statistic that it breaks down further.
+ */
+CapabilityStart(Stats, EContextCapabilityFlags::SupportsSingle | EContextCapabilityFlags::SupportsBatch)
+	/** Returns the root of the group with the provided name, or InvalidRowHandle if the group hasn't been added. */
+	ConstFunction1(Stats, RowHandle, FindStatGroup, (const FName&, Group))
+	/**
+	 * Adds a statistic below Parent, which is the root of a group or another statistic. Names have to be unique below a parent, so a
+	 * statistic has to be removed before its replacement is added. A duplicate is reported where it can be detected and only once per
+	 * session, but statistics queued in the same flush, still waiting for their group, or added from the direct API while their scope
+	 * is still alive aren't checked. The returned scope targets the statistic's row, and the columns that make up its value are added
+	 * to it through ChangeColumns, together with the name in one change. The caller is responsible for the scope, and every
+	 * ChangeColumns chain on it has to end with Commit(). From the direct API the row is added and attached immediately, and the
+	 * columns on the scope are applied when the scope is destroyed. From a query callback all of it is applied when the callback's
+	 * phase is flushed, but the row handle can already be used, for instance as the parent of another statistic. If Parent is
+	 * InvalidRowHandle, nothing is added and the returned scope isn't valid.
+	 */
+	Function3(Stats, FBuilderScope, AddStat, (RowHandle, Parent), (const FName&, StatName), (const FText&, Description))
+	/**
+	 * Adds a statistic below the root of the provided group. Names have to be unique below the group, so a statistic has to be
+	 * removed before its replacement is added. A duplicate is reported where it can be detected and only once per session, but
+	 * statistics queued in the same flush, still waiting for their group, or added from the direct API while their scope is still
+	 * alive aren't checked. If the group hasn't been added yet, the statistic is attached to it during the first update after it is.
+	 * The caller is responsible for the returned scope, the same as for the overload that takes a parent row. If Group is NAME_None,
+	 * nothing is added and the returned scope isn't valid.
+	 */
+	Function3(Stats, FBuilderScope, AddStat, (const FName&, Group), (const FName&, StatName), (const FText&, Description))
+	/**
+	 * Adds a statistic below Parent in a row reserved through ReserveRow, so the row is known before the statistic is added. The
+	 * row can't be assigned to a table yet and Parent has to be valid, otherwise nothing is added and the returned scope isn't valid.
+	 * The caller is responsible for the returned scope, the same as for the overload without a reserved row.
+	 */
+	Function4(Stats, FBuilderScope, AddStat, \
+		(RowHandle, ReservedRow), (RowHandle, Parent), (const FName&, StatName), (const FText&, Description))
+	/**
+	 * Adds a statistic below the root of the provided group in a row reserved through ReserveRow. The row can't be assigned to a
+	 * table yet and Group has to have a name, otherwise nothing is added and the returned scope isn't valid. The caller is
+	 * responsible for the returned scope, the same as for the overload without a reserved row.
+	 */
+	Function4(Stats, FBuilderScope, AddStat, \
+		(RowHandle, ReservedRow), (const FName&, Group), (const FName&, StatName), (const FText&, Description))
+	/**
+	 * Removes the statistic and everything below it. Use RemoveStatGroup for the root of a group, so its name is released as well.
+	 * RemoveStatGroup is only available through ICoreProvider.
+	 */
+	Function1(Stats, void, RemoveStat, (RowHandle, Stat))
+	/** Returns the hierarchy that attaches statistics to their group or to the statistic they break down. */
+	ConstFunction0(Stats, FHierarchyHandle, GetStatHierarchy)
+
+#if defined(WithWrappers)
+	/**
+	 * Adds a statistic below Parent, which is the root of a group or another statistic, with the provided columns as its value, and
+	 * returns its row, or InvalidRowHandle if the statistic wasn't added, for instance because Parent is invalid. The row is reserved
+	 * first and released again if the statistic isn't added. Requires the RowManagement and ColumnManagement capabilities to be
+	 * nested inside Stats.
+	 */
+	template<typename... ValueColumnTypes>
+		requires (sizeof...(ValueColumnTypes) > 0 && (TDataColumnType<std::decay_t<ValueColumnTypes>> && ...))
+	RowHandle AddStat(RowHandle Parent, const FName& StatName, const FText& Description, ValueColumnTypes&&... Values)
+	{
+		RowHandle Stat = this->ReserveRow();
+		FBuilderScope Scope = this->AddStat(Stat, Parent, StatName, Description);
+		if (Scope.IsValid())
+		{
+			this->ChangeColumns(Scope).AddData(Forward<ValueColumnTypes>(Values)...).Commit();
+		}
+		else
+		{
+			this->RemoveRow(Stat);
+			Stat = InvalidRowHandle;
+		}
+		return Stat;
+	}
+
+	/**
+	 * Adds a statistic below the root of the provided group, with the provided columns as its value, and returns its row, or
+	 * InvalidRowHandle if the statistic wasn't added, for instance because Group is NAME_None. The row is reserved first and released
+	 * again if the statistic isn't added. Requires the RowManagement and ColumnManagement capabilities to be nested inside Stats.
+	 */
+	template<typename... ValueColumnTypes>
+		requires (sizeof...(ValueColumnTypes) > 0 && (TDataColumnType<std::decay_t<ValueColumnTypes>> && ...))
+	RowHandle AddStat(const FName& Group, const FName& StatName, const FText& Description, ValueColumnTypes&&... Values)
+	{
+		RowHandle Stat = this->ReserveRow();
+		FBuilderScope Scope = this->AddStat(Stat, Group, StatName, Description);
+		if (Scope.IsValid())
+		{
+			this->ChangeColumns(Scope).AddData(Forward<ValueColumnTypes>(Values)...).Commit();
+		}
+		else
+		{
+			this->RemoveRow(Stat);
+			Stat = InvalidRowHandle;
+		}
+		return Stat;
+	}
+#endif
+CapabilityEnd(Stats)

@@ -179,7 +179,8 @@ namespace UE::Editor::DataStorage
 		virtual void* EmplaceObjectInScratch(const FEmplaceObjectParams& Params) = 0;
 	};
 
-	struct ICommonQueryWithEnvironmentContext : public Queries::IColumnManagement<ICommonQueryContext>
+	struct ICommonQueryWithEnvironmentContext
+		: public Queries::IStats<Queries::IRowManagement<Queries::IColumnManagement<ICommonQueryContext>>>
 	{
 		using ObjectCopyOrMove = void (*)(const UScriptStruct& TypeInfo, void* Destination, void* Source);
 
@@ -245,12 +246,7 @@ namespace UE::Editor::DataStorage
 		 * Adds a row to the given table.
 		 */
 		virtual RowHandle AddRow(TableHandle Table) = 0;
-		
-		/**
-		 * Removes the row with the provided row handle. The removal will not be immediately done but delayed until the end of the tick
-		 * group.
-		 */
-		virtual void RemoveRow(RowHandle Row) = 0;
+
 		/**
 		 * Removes rows with the provided row handles. The removal will not be immediately done but delayed until the end of the tick
 		 * group.

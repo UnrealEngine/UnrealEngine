@@ -405,13 +405,6 @@ TSharedPtr<const FMassEntityManager> UEditorDataStorage::GetActiveEditorEntityMa
 
 
 
-UE::Editor::DataStorage::RowHandle UEditorDataStorage::ReserveRow()
-{
-	return ActiveEditorEntityManager 
-		? ActiveEditorEntityManager->ReserveEntity().AsNumber()
-		: UE::Editor::DataStorage::InvalidRowHandle;
-}
-
 void UEditorDataStorage::BatchReserveRows(int32 Count, TFunctionRef<void(UE::Editor::DataStorage::RowHandle)> ReservationCallback)
 {
 	if (ActiveEditorEntityManager)
@@ -585,24 +578,6 @@ bool UEditorDataStorage::BatchAddRow(UE::Editor::DataStorage::TableHandle Table,
 	return true;
 }
 
-
-void UEditorDataStorage::RemoveRow(UE::Editor::DataStorage::RowHandle Row)
-{
-	FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
-	if (ActiveEditorEntityManager && ActiveEditorEntityManager->IsEntityValid(Entity))
-	{
-		if (ActiveEditorEntityManager->IsEntityBuilt(FMassEntityHandle::FromNumber(Row)))
-		{
-			FActiveCallScope Scope(*this);
-			ActiveEditorEntityManager->DestroyEntity(FMassEntityHandle::FromNumber(Row));
-		}
-		else
-		{
-			ActiveEditorEntityManager->ReleaseReservedEntity(FMassEntityHandle::FromNumber(Row));
-		}
-		Environment->GetMappingTable().MarkDirty();
-	}
-}
 
 void UEditorDataStorage::BatchRemoveRows(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows)
 {

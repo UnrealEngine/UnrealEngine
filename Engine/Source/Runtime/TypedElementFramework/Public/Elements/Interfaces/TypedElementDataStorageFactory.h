@@ -43,7 +43,12 @@ public:
 	virtual void RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::ICompatibilityProvider& DataStorageCompatibility) {}
 	virtual void RegisterTickGroups(UE::Editor::DataStorage::ICoreProvider& DataStorage) const {}
 	virtual void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) {}
-	
+	/**
+	 * Gives a factory one place to add the statistics it publishes. Called right before this factory's RegisterQueries, once every
+	 * factory has registered its tables and hierarchies. Statistics can still be added at any later point.
+	 */
+	virtual void RegisterStats(UE::Editor::DataStorage::ICoreProvider& DataStorage) {}
+
 	virtual void RegisterHierarchies(UE::Editor::DataStorage::ICoreProvider& DataStorage) {}
 
 	virtual void RegisterRegistrationFilters(UE::Editor::DataStorage::ICompatibilityProvider& DataStorageCompatibility) const {}

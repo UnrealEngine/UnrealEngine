@@ -157,6 +157,7 @@ void FEditorDataStorageModule::StartupModule()
 				{
 					UEditorDataStorageFactory* Factory = *Iterator;
 					
+					Factory->RegisterStats(*DataStorage);
 					Factory->RegisterQueries(*DataStorage);
 					Factory->RegisterWidgetConstructors(*DataStorage, *DataStorageUi);
 				}

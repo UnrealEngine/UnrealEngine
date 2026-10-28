@@ -168,9 +168,12 @@ struct FRelationRegistrationParams
  *  When the capability chain changes, update only this alias. */
 using CoreProviderCapabilities = Queries::ITableInfo<
 	Queries::ITableManagement<
+	Queries::IStatManagement<
+	Queries::IStats<
+	Queries::IRowManagement<
 	Queries::IColumnManagement<
 	Queries::IDynamicColumnInfo<
-	IModularFeature>>>>;
+	IModularFeature>>>>>>>;
 
 /**
  * The two sides of a relation.
@@ -209,11 +212,6 @@ public:
 	template<typename FactoryT>
 	FactoryT* FindFactory();
 
-	/** 
-	 * Reserves a row to be assigned to a table at a later point. If the row is no longer needed before it's been assigned
-	 * to a table, it should still be released with RemoveRow.
-	 */
-	virtual RowHandle ReserveRow() = 0;
 	/**
 	 * Reserve multiple rows at once to be assigned to a table at a later point. If multiple rows are needed, the batch version will
 	 * generally have better performance. If a row is no longer needed before it's been assigned to a table, it should still be released 
@@ -255,9 +253,6 @@ public:
 	 * released.
 	 */
 	virtual bool BatchAddRow(TableHandle Table, TConstArrayView<RowHandle> ReservedHandles, RowCreationCallbackRef OnCreated) = 0;
-
-	/** Removes a previously reserved or added row. If the row handle is invalid or already removed, nothing happens */
-	virtual void RemoveRow(RowHandle Row) = 0;
 
 	/** Removes multiple rows at one. If any of the rows are invalid or already removed, nothing happens. */
 	virtual void BatchRemoveRows(TConstArrayView<RowHandle> Rows) = 0;

@@ -163,6 +163,9 @@ namespace UE::Editor::DataStorage::Queries
 		TBuilderScopeImpl& operator=(const TBuilderScopeImpl&) = delete;
 		TBuilderScopeImpl& operator=(TBuilderScopeImpl&&) = delete;
 
+		/** Returns false for a default-constructed or moved-from scope, which targets no row and can't be used with ChangeColumns. */
+		bool IsValid() const;
+
 	private:
 		/**
 		 * Type of the dispatch function stored at construction by Context.CreateBuilderScope().

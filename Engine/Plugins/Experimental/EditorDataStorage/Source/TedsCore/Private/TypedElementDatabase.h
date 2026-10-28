@@ -12,6 +12,8 @@
 #include "UObject/ObjectMacros.h"
 #include "Queries/QueryContextCapabilities/ColumnManagement.h"
 #include "Queries/QueryContextCapabilities/EditorDataStorageDynamicColumnInfo.h"
+#include "Queries/QueryContextCapabilities/RowManagement.h"
+#include "Queries/QueryContextCapabilities/StatCapabilities.h"
 #include "Queries/QueryContextCapabilities/TableCapabilities.h"
 #include "Queries/DirectContextEnvironment.h"
 
@@ -35,8 +37,11 @@ using ImplementationForwarder = UE::Editor::DataStorage::Queries::Private::TImpl
 	UE::Editor::DataStorage::ICoreProvider,
 	UE::Editor::DataStorage::Queries::FTableInfoContextCapability,
 	UE::Editor::DataStorage::Queries::FTableManagementContextCapability,
+	UE::Editor::DataStorage::Queries::FRowManagementContextCapability,
 	UE::Editor::DataStorage::Queries::FColumnManagementContextCapability,
-	UE::Editor::DataStorage::Queries::FDynamicColumnInfoContextCapability>;
+	UE::Editor::DataStorage::Queries::FDynamicColumnInfoContextCapability,
+	UE::Editor::DataStorage::Queries::FStatManagementContextCapability,
+	UE::Editor::DataStorage::Queries::FStatsContextCapability>;
 
 UCLASS(MinimalAPI)
 class UEditorDataStorage final
@@ -99,7 +104,6 @@ public:
 	UE_API TSharedPtr<const FMassEntityManager> GetActiveEditorEntityManager() const;
 
 
-	UE_API virtual UE::Editor::DataStorage::RowHandle ReserveRow() override;
 	UE_API virtual void BatchReserveRows(int32 Count, TFunctionRef<void(UE::Editor::DataStorage::RowHandle)> ReservationCallback) override;
 	UE_API virtual void BatchReserveRows(TArrayView<UE::Editor::DataStorage::RowHandle> ReservedRows) override;
 	UE_API virtual UE::Editor::DataStorage::RowHandle AddRow(UE::Editor::DataStorage::TableHandle Table, 
@@ -112,7 +116,6 @@ public:
 		UE::Editor::DataStorage::RowCreationCallbackRef OnCreated) override;
 	UE_API virtual bool BatchAddRow(UE::Editor::DataStorage::TableHandle Table, TConstArrayView<UE::Editor::DataStorage::RowHandle> ReservedHandles,
 		UE::Editor::DataStorage::RowCreationCallbackRef OnCreated) override;
-	UE_API virtual void RemoveRow(UE::Editor::DataStorage::RowHandle Row) override;
 	UE_API virtual void BatchRemoveRows(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows) override;
 	UE_API virtual void RemoveAllRowsWithColumns(TConstArrayView<const UScriptStruct*> Columns) override;
 	UE_API virtual bool IsRowAvailable(UE::Editor::DataStorage::RowHandle Row) const override;
