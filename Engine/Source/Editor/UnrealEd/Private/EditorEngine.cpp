@@ -41,6 +41,8 @@
 #include "ActorFactories/ActorFactoryCylinderVolume.h"
 #include "ActorFactories/ActorFactorySphereVolume.h"
 #include "Engine/Font.h"
+#include "EngineFontServices.h"
+#include "Templates/Function.h"
 #include "Engine/GameViewportClient.h"
 #include "WorldTickDriver.h"
 #include "Engine/BrushBuilder.h"
@@ -727,15 +729,21 @@ UEditorEngine::UEditorEngine(const FObjectInitializer& ObjectInitializer)
 
 namespace UE::EditorEngine::Private
 {
+	/** Returns null while the asset can't be used, rather than handing out something that would fail when used */
 	template <typename AssetType>
-	AssetType* LoadOnFirstUse(TObjectPtr<AssetType>& LoadedAsset, bool& bTriedLoading, const TCHAR* AssetPath)
+	AssetType* LoadOnFirstUse(TObjectPtr<AssetType>& LoadedAsset, bool& bTriedLoading, const TCHAR* AssetPath, TFunctionRef<bool()> CanBeUsed)
 	{
 		if (!ensureMsgf(IsInGameThread(), TEXT("%s must be loaded on the game thread"), AssetPath))
 		{
-			return LoadedAsset;
+			return nullptr;
 		}
 
-		if (!bTriedLoading && !IsRunningDedicatedServer())
+		if (!CanBeUsed())
+		{
+			return nullptr;
+		}
+
+		if (!bTriedLoading)
 		{
 			bTriedLoading = true;
 			LoadedAsset = LoadObject<AssetType>(nullptr, AssetPath);
@@ -747,13 +755,23 @@ namespace UE::EditorEngine::Private
 UTexture2D* UEditorEngine::GetBadTexture()
 {
 	UEditorEngine* DefaultEditorEngine = GetMutableDefault<UEditorEngine>();
-	return UE::EditorEngine::Private::LoadOnFirstUse(DefaultEditorEngine->LoadedBadTexture, DefaultEditorEngine->bTriedLoadingBadTexture, TEXT("/Engine/EditorResources/Bad.Bad"));
+	return UE::EditorEngine::Private::LoadOnFirstUse(DefaultEditorEngine->LoadedBadTexture, DefaultEditorEngine->bTriedLoadingBadTexture, TEXT("/Engine/EditorResources/Bad.Bad"),
+		[]()
+		{
+			return FApp::CanEverRender();
+		});
 }
 
 UFont* UEditorEngine::GetEditorFont()
 {
 	UEditorEngine* DefaultEditorEngine = GetMutableDefault<UEditorEngine>();
-	return UE::EditorEngine::Private::LoadOnFirstUse(DefaultEditorEngine->LoadedEditorFont, DefaultEditorEngine->bTriedLoadingEditorFont, TEXT("/Engine/EngineFonts/Roboto.Roboto"));
+	// The font is runtime-cached, so measuring or drawing it needs the Slate font cache. Commandlets and the
+	// UnrealConsole host have no Slate renderer, so there it would measure as zero width or fail outright.
+	return UE::EditorEngine::Private::LoadOnFirstUse(DefaultEditorEngine->LoadedEditorFont, DefaultEditorEngine->bTriedLoadingEditorFont, TEXT("/Engine/EngineFonts/Roboto.Roboto"),
+		[]()
+		{
+			return FEngineFontServices::IsInitialized() && FEngineFontServices::Get().GetFontCache().IsValid();
+		});
 }
 
 

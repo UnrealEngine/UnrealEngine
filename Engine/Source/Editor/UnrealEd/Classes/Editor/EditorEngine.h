@@ -459,13 +459,14 @@ public:
 
 	/**
 	 * Texture that editor previews draw in place of an invalid texture, loaded on first use. Game thread only.
-	 * Returns null on dedicated servers and when the texture can't be loaded.
+	 * Returns null while the process can't render (FApp::CanEverRender) and when the texture can't be loaded.
 	 */
 	static UNREALED_API UTexture2D* GetBadTexture();
 
 	/**
 	 * Font used by Canvas-based editors, loaded on first use. Game thread only.
-	 * Returns null on dedicated servers and when the font can't be loaded.
+	 * Returns null while there is no Slate font cache to measure or draw it with (commandlets, hosts without a Slate
+	 * renderer) and when the font can't be loaded. Callers should fall back to an estimate when it's null.
 	 */
 	static UNREALED_API UFont* GetEditorFont();
 
