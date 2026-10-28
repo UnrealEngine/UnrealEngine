@@ -270,7 +270,8 @@ namespace UnrealBuildTool
 					)
 				{
 					PrintUsage();
-					return options.GetHelp ? (int)CompilationResult.Succeeded : (int)CompilationResult.Canceled;
+					s_applicationResult = options.GetHelp ? CompilationResult.Succeeded : CompilationResult.Canceled;
+					return (int)s_applicationResult;
 				}
 
 				try
@@ -556,6 +557,9 @@ namespace UnrealBuildTool
 					{
 					}
 				}
+
+				// Report the final result to the terminal
+				ProgressWriter.ReportProgramStatus(s_applicationResult);
 
 				// Dispose of the mutex. Must be done last to ensure that another process does not startup and start trying to write to the same log file.
 				mutex?.Dispose();

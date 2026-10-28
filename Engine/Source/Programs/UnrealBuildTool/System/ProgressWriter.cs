@@ -16,6 +16,11 @@ namespace UnrealBuildTool
 		internal static bool s_writeMarkup = false;
 
 		/// <summary>
+		/// Program status reported to the terminal
+		/// </summary>
+		static readonly ProgramStatus s_programStatus = new();
+
+		/// <summary>
 		/// Logger for output
 		/// </summary>
 		readonly ILogger _logger;
@@ -36,6 +41,14 @@ namespace UnrealBuildTool
 		int _currentProgressValue = -1;
 
 		private readonly Lock _lockObject = new();
+
+		/// <summary>
+		/// Reports the working state to the terminal
+		/// </summary>
+		static ProgressWriter()
+		{
+			s_programStatus.Report(ProgramStatusState.Working);
+		}
 
 		/// <summary>
 		/// Constructor
@@ -90,8 +103,18 @@ namespace UnrealBuildTool
 						_logger.LogInformation("@progress '{Message}' {ProgressString}", _message, progressString);
 					}
 					_status?.SetProgress(progressString);
+					s_programStatus.Report(ProgramStatusState.Working, progressValue, _message);
 				}
 			}
+		}
+
+		/// <summary>
+		/// Reports the final result of the run to the terminal
+		/// </summary>
+		/// <param name="result">Result of the run</param>
+		internal static void ReportProgramStatus(CompilationResult result)
+		{
+			s_programStatus.ReportResult(result);
 		}
 	}
 }
