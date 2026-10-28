@@ -368,8 +368,23 @@ VValue VMapBase::MeltImpl(FAllocationContext Context)
 	});
 }
 
+void VMutableMap::AddKeySetAwaitTask(FAllocationContext Context, VTask& Task)
+{
+	if (!KeyAddedSignal)
+	{
+		AUTORTFM_SANITIZER_DISABLE_SCOPE();
+		KeyAddedSignal.Set(Context, VRef::New(Context));
+	}
+	KeyAddedSignal->AddAwaitTask(Context, Task);
+}
+
 FOpResult VMutableMap::FreezeImpl(FAllocationContext Context, VTask* Task)
 {
+	if (Task && Task->AwaitPC)
+	{
+		AddKeySetAwaitTask(Context, *Task);
+	}
+
 	VValue Result = TraverseImpl<VMap>(Context, [&](PairType& Pair) {
 		VValue Key = Pair.Key.Get();
 		VValue Value = Pair.Value.Get();
@@ -476,8 +491,13 @@ DEFINE_TRIVIAL_VISIT_REFERENCES(VMap);
 TGlobalTrivialEmergentTypePtr<&VMap::StaticCppClassInfo> VMap::GlobalTrivialEmergentType;
 
 DEFINE_DERIVED_VCPPCLASSINFO(VMutableMap);
-DEFINE_TRIVIAL_VISIT_REFERENCES(VMutableMap);
 TGlobalTrivialEmergentTypePtr<&VMutableMap::StaticCppClassInfo> VMutableMap::GlobalTrivialEmergentType;
+
+template <typename TVisitor>
+void VMutableMap::VisitReferencesImpl(TVisitor& Visitor)
+{
+	Visitor.Visit(KeyAddedSignal, TEXT("KeyAddedSignal"));
+}
 
 DEFINE_DERIVED_VCPPCLASSINFO(VPersistentMap);
 TGlobalTrivialEmergentTypePtr<&VPersistentMap::StaticCppClassInfo> VPersistentMap::GlobalTrivialEmergentType;
