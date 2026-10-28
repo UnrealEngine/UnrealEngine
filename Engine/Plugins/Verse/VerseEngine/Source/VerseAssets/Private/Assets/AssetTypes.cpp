@@ -1594,7 +1594,12 @@ UClass* verse::input_action::GetAssetStaticClass() const
 
 void verse::input_action::OnInputActionConstructed()
 {
-	SetAssetPath(FString(*Path));
+	// The class block runs after the archetype's AssetForEditor is copied in (prefab instancing, duplication), so an
+	// empty Path must not clear it; SetAssetPath would, now that AssetForEditor is the only saved path.
+	if (!Path.Get().IsEmpty())
+	{
+		SetAssetPath(VerseStringToFString(Path.Get()));
+	}
 }
 
 bool verse::input_action::IsInGlobalReplicationList() const

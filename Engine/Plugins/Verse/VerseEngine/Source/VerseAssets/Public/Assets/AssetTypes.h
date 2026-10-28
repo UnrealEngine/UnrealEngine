@@ -298,6 +298,12 @@ class input_action : public asset
 
 public:
 	UE_API virtual UClass* GetAssetStaticClass() const override;
+
+	/**
+	 * Class-block entry: assigns Path as the asset path when it is set. An empty Path (the base class default; the
+	 * editor picker never sets it) leaves AssetForEditor alone, so a wrapper instanced from an archetype keeps the
+	 * archetype's asset.
+	 */
 	UE_API void OnInputActionConstructed();
 	UE_API bool IsInGlobalReplicationList() const;
 	
