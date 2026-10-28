@@ -106,6 +106,9 @@ function shelfVerify() {
                 console.log(`Selecting user workspaces for stream ${optTargetStreamName} (or in depot "${depotPath}")`)
                 var exactMatches = []
                 var inexactMatches = []
+                // Pre-selected: the most recently used exact match
+                var preselectedClient
+                var preselectedAccess = -1
                 $.each(userWorkspaces, function(_, workspace) {
                     if (!workspace.Stream) {
                         return
@@ -117,6 +120,11 @@ function shelfVerify() {
                         foundWorkspaces = true
 
                         exactMatches.push(workspace.client)
+                        const access = Number(workspace.Access) || 0
+                        if (access > preselectedAccess) {
+                            preselectedClient = workspace.client
+                            preselectedAccess = access
+                        }
                     }
                     // Check for workspaces with similar depots
                     else if (workspace.Stream.startsWith(depotPath)) {
@@ -220,6 +228,11 @@ function shelfVerify() {
                         $('#inexactWorkspaceWarning').addClass('initiallyHidden')
                     }
                 })
+
+                if (preselectedClient) {
+                    $('.workspaceRadio').filter(function() { return this.value === preselectedClient }).prop('checked', true)
+                    workspaceForm.change()
+                }
 
                 createShelfButton.click(function() {
                     // Grab values BEFORE locking form
