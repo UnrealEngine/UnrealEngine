@@ -14,7 +14,6 @@
 #include "RHIResources.h"
 #include "PostProcess/PostProcessing.h"
 #include "RayTracing/RaytracingOptions.h"
-#include "RayTracing/RayTracingLighting.h"
 #include "RayTracing/RayTracing.h"
 #include "Nanite/NaniteRayTracing.h"
 

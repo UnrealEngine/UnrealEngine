@@ -16,11 +16,13 @@ BEGIN_SHADER_PARAMETER_STRUCT(FPathTracingSkylight, )
 END_SHADER_PARAMETER_STRUCT()
 
 class FRDGBuilder;
+class FRHICommandList;
 class FScene;
 class FViewInfo;
 class FSceneViewFamily;
 class FRHIRayTracingShader;
 class FGlobalShaderMap;
+class FPathTracingLightFunctionMap;
 
 bool PrepareSkyTexture(FRDGBuilder& GraphBuilder, FScene* Scene, const FViewInfo& View, bool SkylightEnabled, bool UseMISCompensation, FPathTracingSkylight* SkylightParameters);
 RENDERER_API FRHIRayTracingShader* GetPathTracingDefaultMissShader(const FGlobalShaderMap* ShaderMap);
@@ -32,8 +34,15 @@ RENDERER_API FRHIRayTracingShader* GetGPULightmassDefaultOpaqueHitShader(const F
 RENDERER_API FRHIRayTracingShader* GetGPULightmassDefaultHiddenHitShader(const FGlobalShaderMap* ShaderMap);
 
 void PreparePathTracingRTPSO();
-void PreparePathTracingCloudMaterial(FRDGBuilder& GraphBuilder, FScene* Scene, TArrayView<FViewInfo> Views);
+void PreparePathTracingCallableAndMissShaders(FRDGBuilder& GraphBuilder, FScene* Scene, const FSceneViewFamily& ViewFamily, TArrayView<FViewInfo> Views);
 void PreparePathTracingHeterogeneousVolumes(FRDGBuilder& GraphBuilder, FScene* Scene, const TArrayView<FViewInfo>& Views);
+
+const FPathTracingLightFunctionMap* GetPathTracingLightFunctionMap(FRDGBuilder& GraphBuilder);
+void BindLightFunctionShadersPathTracing(
+	FRHICommandList& RHICmdList,
+	const FScene* Scene,
+	const FPathTracingLightFunctionMap* PathTracingLightFunctionMap,
+	const class FViewInfo& View);
 
 namespace PathTracing
 {

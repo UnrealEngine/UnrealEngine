@@ -20,7 +20,6 @@
 
 #if RHI_RAYTRACING
 #include "RayTracing/RaytracingOptions.h"
-#include "RayTracing/RayTracingLighting.h"
 #endif // RHI_RAYTRACING
 
 static TAutoConsoleVariable<int32> CVarLumenVisualizeHardwareRayTracingDeferredMaterial(

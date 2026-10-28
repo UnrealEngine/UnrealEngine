@@ -16,7 +16,6 @@
 #include "RayTracingInstance.h"
 #include "BuiltInRayTracingShaders.h"
 #include "RaytracingOptions.h"
-#include "RayTracingLighting.h"
 #include "RayTracingDecals.h"
 #include "PathTracing.h"
 #include "RayTracing.h"

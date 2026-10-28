@@ -27,6 +27,7 @@ namespace RayTracing
 	{
 		bool bTranslucentGeometry = true;
 		bool bIncludeSky = true;
+		bool bIncludeDecals = true;
 		bool bLightingChannelsUsingAHS = true;
 
 		FSceneOptions(

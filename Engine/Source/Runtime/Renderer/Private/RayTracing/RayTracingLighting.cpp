@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RayTracingLighting.h"
 #include "RHIDefinitions.h"
 #include "DeferredShadingRenderer.h"
 

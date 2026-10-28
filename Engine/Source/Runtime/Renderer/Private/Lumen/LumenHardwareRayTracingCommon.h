@@ -6,9 +6,9 @@
 #include "GlobalShader.h"
 #include "Lumen/LumenTracingUtils.h"
 #include "Lumen/LumenWorldCache.h"
-#include "RayTracing/RayTracingLighting.h"
 #include "RayTracing/RayTracing.h"
 #include "RayTracingPayloadType.h"
+#include "SceneRendering.h"
 #include "SceneTextureParameters.h"
 #include "Substrate/Substrate.h" 
 

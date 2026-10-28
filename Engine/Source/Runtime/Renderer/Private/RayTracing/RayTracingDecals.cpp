@@ -13,6 +13,7 @@
 #include "SceneProxies/DeferredDecalProxy.h"
 #include <limits>
 #include "ScenePrivate.h"
+#include "PathTracing.h"
 
 TAutoConsoleVariable<int32> CVarDecalGridResolution(
 	TEXT("r.RayTracing.DecalGrid.Resolution"),
@@ -127,7 +128,7 @@ class FRayTracingBuildDecalGridCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileRayTracingShadersForProject(Parameters.Platform);
+		return PathTracing::ShouldCompilePathTracingShadersForProject(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -167,14 +168,13 @@ public:
 
 	static bool ShouldCompilePermutation(const FMaterialShaderPermutationParameters& Parameters)
 	{
-		if (!ShouldCompileRayTracingCallableShadersForProject(Parameters.Platform))
-		{
-			// is raytracing enabled at all?
-			return false;
-		}
-		if (!FDataDrivenShaderPlatformInfo::GetSupportsPathTracing(Parameters.Platform))
+		if (!PathTracing::ShouldCompilePathTracingShadersForProject(Parameters.Platform))
 		{
 			// this shader is currently only used by the path tracer
+			return false;
+		}
+		if (!RHISupportsRayTracingCallableShaders(Parameters.Platform))
+		{
 			return false;
 		}
 		if (Parameters.MaterialParameters.MaterialDomain != MD_DeferredDecal)
@@ -269,12 +269,7 @@ public:
 
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
-		if (!ShouldCompileRayTracingShadersForProject(Parameters.Platform))
-		{
-			// is raytracing enabled at all?
-			return false;
-		}
-		if (!FDataDrivenShaderPlatformInfo::GetSupportsPathTracing(Parameters.Platform))
+		if (!PathTracing::ShouldCompilePathTracingShadersForProject(Parameters.Platform))
 		{
 			// this shader is currently only used by the path tracer
 			return false;
@@ -367,7 +362,7 @@ class FDefaultOpaqueMeshDecalHitGroup : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileRayTracingShadersForProject(Parameters.Platform);
+		return PathTracing::ShouldCompilePathTracingShadersForProject(Parameters.Platform);
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
@@ -392,7 +387,7 @@ class FDefaultHiddenMeshDecalHitGroup : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileRayTracingShadersForProject(Parameters.Platform);
+		return PathTracing::ShouldCompilePathTracingShadersForProject(Parameters.Platform);
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)

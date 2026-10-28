@@ -16,7 +16,6 @@
 #include "RayTracingVisualizationData.h"
 #include "RaytracingDebugDefinitions.h"
 #include "RayTracingDebugTypes.h"
-#include "RayTracing/RayTracingLighting.h"
 #include "RayTracing/RayTracing.h"
 #include "RayTracing/RaytracingOptions.h"
 #include "RayTracing/RayTracingTraversalStatistics.h"

@@ -112,7 +112,6 @@
 #include "ProfilingDebugging/TagTrace.h"
 #include "RayTracing/RayTracing.h"
 #include "RayTracing/RayTracingDecals.h"
-#include "RayTracing/RayTracingLighting.h"
 #include "RayTracing/RayTracingMaterialHitShaders.h"
 #include "RayTracing/RaytracingOptions.h"
 #include "RayTracing/RayTracingScene.h"
@@ -706,21 +705,6 @@ static void RenderOpaqueFX(
 
 #if RHI_RAYTRACING
 
-static bool ShouldPrepareRayTracingDecals(const FScene& Scene, const FSceneViewFamily& ViewFamily)
-{
-	if (!IsRayTracingEnabled() || !RHISupportsRayTracingCallableShaders(ViewFamily.GetShaderPlatform()))
-	{
-		return false;
-	}
-
-	if (Scene.Decals.Num() == 0 || RayTracing::ShouldExcludeDecals())
-	{
-		return false;
-	}
-
-	return ViewFamily.EngineShowFlags.PathTracing && PathTracing::UsesDecals(ViewFamily);
-}
-
 static void DeduplicateRayGenerationShaders(TArray< FRHIRayTracingShader*>& RayGenShaders)
 {
 	TSet<FRHIRayTracingShader*> UniqueRayGenShaders;
@@ -1137,9 +1121,9 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 		PassParams->Scene = GetSceneUniformBufferRef(GraphBuilder);
 		PassParams->LumenHardwareRayTracingUniformBuffer = View.LumenHardwareRayTracingUniformBuffer;
 
-		const FRayTracingLightFunctionMap* RayTracingLightFunctionMap = GraphBuilder.Blackboard.Get<FRayTracingLightFunctionMap>();
+		const FPathTracingLightFunctionMap* PathTracingLightFunctionMap = bIsPathTracing ? GetPathTracingLightFunctionMap(GraphBuilder) : nullptr;
 		View.RayTracingBindingsPass = GraphBuilder.AddPass(RDG_EVENT_NAME("SetRayTracingBindings"), PassParams, ERDGPassFlags::Copy | ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
-			[this, PassParams, bIsPathTracing, &View, RayTracingLightFunctionMap](FRDGAsyncTask, FRHICommandList& RHICmdList)
+			[this, PassParams, bIsPathTracing, &View, PathTracingLightFunctionMap](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(SetRayTracingBindings);
 
@@ -1152,8 +1136,7 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 					if (bIsPathTracing)
 					{
 						SetupPathTracingDefaultMissShader(RHICmdList, View);
-
-						BindLightFunctionShadersPathTracing(RHICmdList, Scene, RayTracingLightFunctionMap, View);
+						BindLightFunctionShadersPathTracing(RHICmdList, Scene, PathTracingLightFunctionMap, View);
 					}
 					else
 					{
@@ -2069,49 +2052,8 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 #if RHI_RAYTRACING
 		if (ViewFamily.EngineShowFlags.PathTracing)
 		{
-			if (ShouldPrepareRayTracingDecals(*Scene, ViewFamily))
-			{
-				// Calculate decal grid for ray tracing per view since decal fade is view dependent
-				// TODO: investigate reusing the same grid for all views (ie: different callable shader SBT entries for each view so fade alpha is still correct for each view)
-
-				for (FViewInfo& View : Views)
-				{
-					View.RayTracingDecalUniformBuffer = CreateRayTracingDecalData(GraphBuilder, *Scene, View, RayTracingSBT.NumCallableShaderSlots);
-					View.bHasRayTracingDecals = true;
-					RayTracingSBT.NumCallableShaderSlots += Scene->Decals.Num();
-				}
-			}
-			else
-			{
-				TRDGUniformBufferRef<FRayTracingDecals> NullRayTracingDecalUniformBuffer = CreateNullRayTracingDecalsUniformBuffer(GraphBuilder);
-
-				for (FViewInfo& View : Views)
-				{
-					View.RayTracingDecalUniformBuffer = NullRayTracingDecalUniformBuffer;
-					View.bHasRayTracingDecals = false;
-				}
-			}
-
-			// If we might be path tracing the clouds -- call the path tracer's method for cloud callable shader setup
-			// this will skip work if cloud rendering is not being used
-			PreparePathTracingCloudMaterial(GraphBuilder, Scene, Views);
-		}
-
-		if (IsRayTracingEnabled(ViewFamily.GetShaderPlatform()) 
-			&& GRHISupportsRayTracingShaders
-			&& ShouldCompileRayTracingShadersForProject(ViewFamily.GetShaderPlatform())
-			&& ViewFamily.EngineShowFlags.LightFunctions
-			&& ViewFamily.EngineShowFlags.PathTracing)
-		{
-			// gather all the light functions that may be used (and also count how many miss shaders we will need)
-			FRayTracingLightFunctionMap RayTracingLightFunctionMap = GatherLightFunctionLightsPathTracing(Scene, ViewFamily.EngineShowFlags, FeatureLevel);
-			
-			if (!RayTracingLightFunctionMap.IsEmpty())
-			{
-				// If we got some light functions in our map, store them in the RDG blackboard so downstream functions can use them.
-				// The map itself will be strictly read-only from this point on.
-				GraphBuilder.Blackboard.Create<FRayTracingLightFunctionMap>(MoveTemp(RayTracingLightFunctionMap));
-			}
+			// Initialize Callable and Miss shader based features. Must be prepared before the SBT is built
+			PreparePathTracingCallableAndMissShaders(GraphBuilder, Scene, ViewFamily, Views);
 		}
 #endif // RHI_RAYTRACING
 

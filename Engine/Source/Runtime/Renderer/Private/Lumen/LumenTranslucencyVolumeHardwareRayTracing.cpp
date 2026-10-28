@@ -17,7 +17,6 @@
 #if RHI_RAYTRACING
 
 #include "RayTracing/RaytracingOptions.h"
-#include "RayTracing/RayTracingLighting.h"
 #include "LumenHardwareRayTracingCommon.h"
 
 #endif // RHI_RAYTRACING

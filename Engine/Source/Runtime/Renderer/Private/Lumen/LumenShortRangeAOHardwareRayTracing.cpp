@@ -16,7 +16,6 @@
 #if RHI_RAYTRACING
 
 #include "RayTracing/RaytracingOptions.h"
-#include "RayTracing/RayTracingLighting.h"
 #include "RayTracing/RayTracingMaterialHitShaders.h"
 #include "Nanite/NaniteRayTracing.h"
 

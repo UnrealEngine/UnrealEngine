@@ -73,7 +73,6 @@ TAutoConsoleVariable<int32> CVarPathTracing(
 #include "PrimitiveUniformShaderParameters.h"
 #include "RayTracing/RayTracingDecals.h"
 #include "RayTracing/RayTracingInstanceMask.h"
-#include "RayTracing/RayTracingLighting.h"
 #include "RayTracing/RayTracingMaterialHitShaders.h"
 #include "RayTracing/RaytracingOptions.h"
 #include "RayTracing/RayTracingScene.h"
@@ -1174,7 +1173,7 @@ static void PreparePathTracingData(const FScene* Scene, const FViewInfo& View, F
 
 	PathTracingData.EnableDBuffer = CVarPathTracingUseDBuffer.GetValueOnRenderThread();
 
-	PathTracingData.DecalRoughnessCutoff = PathTracing::UsesDecals(*View.Family) && View.bHasRayTracingDecals ? CVarPathTracingDecalRoughnessCutoff.GetValueOnRenderThread() : -1.0f;
+	PathTracingData.DecalRoughnessCutoff = View.bHasRayTracingDecals ? CVarPathTracingDecalRoughnessCutoff.GetValueOnRenderThread() : -1.0f;
 
 	PathTracingData.MeshDecalRoughnessCutoff = PathTracing::UsesDecals(*View.Family) && Scene->RayTracingScene.GetNumTLASInstances(ERayTracingSceneLayer::Decals, View.GetRayTracingSceneViewHandle()) > 0 ? CVarPathTracingMeshDecalRoughnessCutoff.GetValueOnRenderThread() : -1.0f;
 	PathTracingData.MeshDecalBias = CVarPathTracingMeshDecalBias.GetValueOnRenderThread();
@@ -1841,8 +1840,34 @@ class FPathTracingBuildAtmosphereOpticalDepthLUTCS : public FGlobalShader
 };
 IMPLEMENT_SHADER_TYPE(, FPathTracingBuildAtmosphereOpticalDepthLUTCS, TEXT("/Engine/Private/PathTracing/PathTracingBuildAtmosphereLUT.usf"), TEXT("PathTracingBuildAtmosphereOpticalDepthLUTCS"), SF_Compute);
 
+static void PreparePathTracingDecalActors(FRDGBuilder& GraphBuilder, FScene* Scene, const FSceneViewFamily& ViewFamily, TArrayView<FViewInfo> Views)
+{
+	const bool bSupportsCallableShaders = RHISupportsRayTracingCallableShaders(ViewFamily.GetShaderPlatform());
+	if (bSupportsCallableShaders && PathTracing::UsesDecals(ViewFamily) && Scene->Decals.Num() > 0)
+	{
+		// Calculate decal grid for ray tracing per view since decal fade is view dependent
+		// TODO: investigate reusing the same grid for all views (ie: different callable shader SBT entries for each view so fade alpha is still correct for each view)
 
-FPathTracingCloudParameters PrepareCloudParameters(const FScene* Scene, const FViewInfo& View, const int CloudAccelerationMapResolution)
+		for (FViewInfo& View : Views)
+		{
+			View.RayTracingDecalUniformBuffer = CreateRayTracingDecalData(GraphBuilder, *Scene, View, Scene->RayTracingSBT.NumCallableShaderSlots);
+			View.bHasRayTracingDecals = true;
+			Scene->RayTracingSBT.NumCallableShaderSlots += Scene->Decals.Num();
+		}
+	}
+	else
+	{
+		TRDGUniformBufferRef<FRayTracingDecals> NullRayTracingDecalUniformBuffer = CreateNullRayTracingDecalsUniformBuffer(GraphBuilder);
+
+		for (FViewInfo& View : Views)
+		{
+			View.RayTracingDecalUniformBuffer = NullRayTracingDecalUniformBuffer;
+			View.bHasRayTracingDecals = false;
+		}
+	}
+}
+
+static FPathTracingCloudParameters PrepareCloudParameters(const FScene* Scene, const FViewInfo& View, const int CloudAccelerationMapResolution)
 {
 	check(Scene != nullptr);;
 	check(Scene->GetVolumetricCloudSceneInfo() != nullptr);
@@ -2200,7 +2225,7 @@ private:
 IMPLEMENT_SHADER_TYPE(, FPathTracingVolumetricCloudMaterialVisualize, TEXT("/Engine/Private/PathTracing/PathTracingVolumetricCloudMaterialShader.usf"), TEXT("PathTracingVolumetricCloudMaterialShader"), SF_RayCallable);
 
 
-void PreparePathTracingCloudMaterial(FRDGBuilder& GraphBuilder, FScene* Scene, TArrayView<FViewInfo> Views)
+static void PreparePathTracingCloudMaterial(FRDGBuilder& GraphBuilder, FScene* Scene, TArrayView<FViewInfo> Views)
 {
 	// make sure all views have an invalid callable shader index (unless proven otherwise below)
 	for (FViewInfo& View : Views)
@@ -2208,7 +2233,7 @@ void PreparePathTracingCloudMaterial(FRDGBuilder& GraphBuilder, FScene* Scene, T
 		View.PathTracingVolumetricCloudCallableShaderIndex = -1;
 	}
 
-	if (!GRHISupportsRayTracingShaders || !ShouldCompileRayTracingCallableShadersForProject(Scene->GetShaderPlatform()))
+	if (!ShouldCompileRayTracingCallableShadersForProject(Scene->GetShaderPlatform()))
 	{
 		return;
 	}
@@ -2581,6 +2606,27 @@ void PreparePathTracingHeterogeneousVolumes(
 	}
 }
 
+static void GatherLightFunctionLightsPathTracing(FRDGBuilder& GraphBuilder, FScene* Scene, const FEngineShowFlags EngineShowFlags, ERHIFeatureLevel::Type InFeatureLevel);
+
+void PreparePathTracingCallableAndMissShaders(FRDGBuilder& GraphBuilder, FScene* Scene, const FSceneViewFamily& ViewFamily, TArrayView<FViewInfo> Views)
+{
+	if (!IsRayTracingEnabled() || !GRHISupportsRayTracingShaders || !PathTracing::ShouldCompilePathTracingShadersForProject(ViewFamily.GetShaderPlatform()))
+	{
+		// sanity check - in case path tracing is not possible/not enabled
+		return;
+	}
+
+	// These features require callable shaders
+	PreparePathTracingDecalActors(GraphBuilder, Scene, ViewFamily, Views);
+	PreparePathTracingCloudMaterial(GraphBuilder, Scene, Views);
+
+	if (ViewFamily.EngineShowFlags.LightFunctions)
+	{
+		// gather all the light functions that may be used (and also count how many miss shaders we will need)
+		GatherLightFunctionLightsPathTracing(GraphBuilder, Scene, ViewFamily.EngineShowFlags, ViewFamily.GetFeatureLevel());
+	}
+}
+
 class FPathTracingBuildAdaptiveErrorTextureCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FPathTracingBuildAdaptiveErrorTextureCS)
@@ -2849,17 +2895,24 @@ static void BindLightFunction(
 	ShaderBindings.SetRayTracingShaderBindingsForMissShader(RHICmdList, SBT, Index, Pipeline, MissShaderPipelineIndex);
 }
 
+// Wrap TMap so that it can be forward-declared outside this file without leaking the actual definition
+class FPathTracingLightFunctionMap
+{
+public:
+	TMap<const FLightSceneInfo*, int32> Map;
+};
+
 void BindLightFunctionShadersPathTracing(
 	FRHICommandList& RHICmdList,
 	const FScene* Scene,
-	const FRayTracingLightFunctionMap* RayTracingLightFunctionMap,
+	const FPathTracingLightFunctionMap* PathTracingLightFunctionMap,
 	const class FViewInfo& View)
 {
-	if (RayTracingLightFunctionMap == nullptr)
+	if (PathTracingLightFunctionMap == nullptr)
 	{
 		return;
 	}
-	for (const FRayTracingLightFunctionMap::ElementType& LightAndIndex : *RayTracingLightFunctionMap)
+	for (const auto& LightAndIndex : PathTracingLightFunctionMap->Map)
 	{
 		const FLightSceneInfo* LightSceneInfo = LightAndIndex.Key;
 
@@ -2880,11 +2933,18 @@ void BindLightFunctionShadersPathTracing(
 	}
 }
 
+// Register this in the graph builder so we can easily move it around and access it from both the main rendering thread and RDG passes
+RDG_REGISTER_BLACKBOARD_STRUCT(FPathTracingLightFunctionMap)
 
-FRayTracingLightFunctionMap GatherLightFunctionLightsPathTracing(FScene* Scene, const FEngineShowFlags EngineShowFlags, ERHIFeatureLevel::Type InFeatureLevel)
+const FPathTracingLightFunctionMap* GetPathTracingLightFunctionMap(FRDGBuilder& GraphBuilder)
+{
+	return GraphBuilder.Blackboard.Get<FPathTracingLightFunctionMap>();
+}
+
+static void GatherLightFunctionLightsPathTracing(FRDGBuilder& GraphBuilder, FScene* Scene, const FEngineShowFlags EngineShowFlags, ERHIFeatureLevel::Type InFeatureLevel)
 {
 	checkf(EngineShowFlags.LightFunctions, TEXT("This function should not be called if light functions are disabled"));
-	FRayTracingLightFunctionMap RayTracingLightFunctionMap;
+	FPathTracingLightFunctionMap PathTracingLightFunctionMap;
 	auto LightSceneInfosCompact = Scene->LightSceneData.LightSceneInfoCompact.GetReadView();
 	for (const FLightSceneInfoCompact& Light : LightSceneInfosCompact)
 	{
@@ -2902,11 +2962,16 @@ FRayTracingLightFunctionMap GatherLightFunctionLightsPathTracing(FScene* Scene, 
 
 				int32 Index = Scene->RayTracingSBT.NumMissShaderSlots;
 				Scene->RayTracingSBT.NumMissShaderSlots++;
-				RayTracingLightFunctionMap.Add(LightSceneInfo, Index);
+				PathTracingLightFunctionMap.Map.Add(LightSceneInfo, Index);
 			}
 		}
 	}
-	return RayTracingLightFunctionMap;
+	if (!PathTracingLightFunctionMap.Map.IsEmpty())
+	{
+		// If we got some light functions in our map, store them in the RDG blackboard so downstream functions can use them.
+		// The map itself will be strictly read-only from this point on.
+		GraphBuilder.Blackboard.Create<FPathTracingLightFunctionMap>(MoveTemp(PathTracingLightFunctionMap));
+	}
 }
 
 static bool NeedsAnyHitShader(EBlendMode BlendMode)
@@ -3578,7 +3643,7 @@ void SetLightParameters(
 		}
 	}
 
-	const FRayTracingLightFunctionMap* RayTracingLightFunctionMap = GraphBuilder.Blackboard.Get<FRayTracingLightFunctionMap>();
+	const FPathTracingLightFunctionMap* PathTracingLightFunctionMap = GraphBuilder.Blackboard.Get<FPathTracingLightFunctionMap>();
 
 	auto LightSceneInfosCompact = Scene->LightSceneData.LightSceneInfoCompact.GetReadView();
 
@@ -3615,9 +3680,9 @@ void SetLightParameters(
 			DestLight.MissShaderIndex = 0;
 			DestLight.CameraColorScale = FVector3f(Light.LightSceneInfo->Proxy->GetAtmosphereSunDiskColorScale());
 
-			if (RayTracingLightFunctionMap)
+			if (PathTracingLightFunctionMap)
 			{
-				const int32* LightFunctionIndex = RayTracingLightFunctionMap->Find(Light.LightSceneInfo);
+				const int32* LightFunctionIndex = PathTracingLightFunctionMap->Map.Find(Light.LightSceneInfo);
 				if (LightFunctionIndex)
 				{
 					DestLight.MissShaderIndex = *LightFunctionIndex;
@@ -3716,9 +3781,9 @@ void SetLightParameters(
 
 		DestLight.CameraColorScale = FVector3f(1, 1, 1);
 
-		if (RayTracingLightFunctionMap)
+		if (PathTracingLightFunctionMap)
 		{
-			const int32* LightFunctionIndex = RayTracingLightFunctionMap->Find(Light.LightSceneInfo);
+			const int32* LightFunctionIndex = PathTracingLightFunctionMap->Map.Find(Light.LightSceneInfo);
 			if (LightFunctionIndex)
 			{
 				DestLight.MissShaderIndex = *LightFunctionIndex;
@@ -4060,13 +4125,6 @@ DECLARE_GPU_STAT_NAMED(PathTracingPost, TEXT("Path Tracing Post"));
 DECLARE_GPU_STAT_NAMED(PathTracingCopy, TEXT("Path Tracing Copy"));
 #endif
 
-TAutoConsoleVariable<int32> CVarPathTracingVolumeIndex(
-	TEXT("r.PathTracing.VolumeIndex"),
-	0,
-	TEXT("Heterogeneous volume index for rendering"),
-	ECVF_RenderThreadSafe
-);
-
 BEGIN_SHADER_PARAMETER_STRUCT(FHeterogeneousVolumesCallableShadersParameters, )
 	RDG_BUFFER_ACCESS(IntersectShaderIds, ERHIAccess::CopyDest)
 	RDG_BUFFER_ACCESS(GetDensityBoundsShaderIds, ERHIAccess::CopyDest)
@@ -4234,7 +4292,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
                     // decal parameters
                     PassParameters->DecalParameters = View.RayTracingDecalUniformBuffer;
                     PassParameters->DecalTLAS = Scene->RayTracingScene.GetLayerView(ERayTracingSceneLayer::Decals, View.GetRayTracingSceneViewHandle());
-                    PassParameters->DecalRoughnessCutoff = PathTracing::UsesDecals(ViewFamily) && View.bHasRayTracingDecals ? CVarPathTracingDecalRoughnessCutoff.GetValueOnRenderThread() : -1;
+                    PassParameters->DecalRoughnessCutoff = View.bHasRayTracingDecals ? CVarPathTracingDecalRoughnessCutoff.GetValueOnRenderThread() : -1;
                     PassParameters->MeshDecalRoughnessCutoff = PathTracing::UsesDecals(ViewFamily) && Scene->RayTracingScene.GetNumTLASInstances(ERayTracingSceneLayer::Decals, View.GetRayTracingSceneViewHandle()) > 0 ? CVarPathTracingMeshDecalRoughnessCutoff.GetValueOnRenderThread() : -1;
                     PassParameters->MeshDecalBias = CVarPathTracingMeshDecalBias.GetValueOnRenderThread();
 					PassParameters->EnableDBuffer = CVarPathTracingUseDBuffer.GetValueOnRenderThread();

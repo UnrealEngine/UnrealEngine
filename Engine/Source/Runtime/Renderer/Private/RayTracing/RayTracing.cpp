@@ -36,6 +36,7 @@
 #include "Misc/LargeWorldCoordinates.h"
 #include "MultiGPU.h"
 #include "Nanite/NaniteRayTracing.h"
+#include "PathTracing.h"
 #include "PrimitiveSceneInfo.h"
 #include "PrimitiveSceneProxy.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -156,7 +157,7 @@ static int32 GRayTracingExcludeDecals = 0;
 static FAutoConsoleVariableRef CRayTracingExcludeDecals(
 	TEXT("r.RayTracing.ExcludeDecals"),
 	GRayTracingExcludeDecals,
-	TEXT("A toggle that modifies the inclusion of decals in the ray tracing BVH.\n")
+	TEXT("A toggle that modifies the inclusion of decal meshes in the ray tracing BVH.\n")
 	TEXT(" 0: Decals included in the ray tracing BVH (default)\n")
 	TEXT(" 1: Decals excluded from the ray tracing BVH"),
 	ECVF_RenderThreadSafe);
@@ -305,7 +306,15 @@ namespace RayTracing
 		{
             // When path tracing, always include translucent geometry
 			bTranslucentGeometry = true;
+			// Include decals if they are relevant
+			bIncludeDecals = !ShouldExcludeDecals() && PathTracing::UsesDecals(ViewFamily);
 		}
+		else
+		{
+			// When not path tracing, never include decals
+			bIncludeDecals = false;
+		}
+		
 
 		bIncludeSky = GRayTracingExcludeSky == 0 || ViewFamily.EngineShowFlags.PathTracing;
 
@@ -521,6 +530,7 @@ namespace RayTracing
 
 		const bool bTrackReferencedGeometry;
 		bool bAnyViewRequiresTranslucentGeometry;
+		bool bAnyViewRequiresDecals;
 
 		FRHICommandList* RHICmdList;
 		FGlobalDynamicVertexBuffer DynamicVertexBuffer;
@@ -874,6 +884,7 @@ namespace RayTracing
 		);
 
 		bAnyViewRequiresTranslucentGeometry = false;
+		bAnyViewRequiresDecals = false;
 
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 		{
@@ -882,6 +893,7 @@ namespace RayTracing
 			RayTracingInstanceCollector.AddViewMeshArrays(&View, &View.RayTracingDynamicPrimitiveCollector);
 
 			bAnyViewRequiresTranslucentGeometry |= ViewSceneOptions[ViewIndex]->bTranslucentGeometry;
+			bAnyViewRequiresDecals |= ViewSceneOptions[ViewIndex]->bIncludeDecals;
 		}
 	}
 
@@ -1230,9 +1242,9 @@ namespace RayTracing
 					// one containing non-decal segments and the other with decal segments
 					// masking of segments is done using "hidden" hitgroups
 					// TODO: Debug Visualization to highlight primitives using this?
-					const bool bNeedDecalInstance = WorkItem.CommandFlags.bAnySegmentsDecal && !ShouldExcludeDecals();
+					const bool bNeedDecalInstance = WorkItem.CommandFlags.bAnySegmentsDecal && bAnyViewRequiresDecals;
 
-					if (ShouldExcludeDecals() && WorkItem.CommandFlags.bAllSegmentsDecal)
+					if (!bAnyViewRequiresDecals && WorkItem.CommandFlags.bAllSegmentsDecal)
 					{
 						continue;
 					}
@@ -1589,7 +1601,7 @@ namespace RayTracing
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(GatherRayTracingRelevantStaticPrimitives);
 
-		const bool bExcludeDecals = ShouldExcludeDecals();
+		const bool bExcludeDecals = !TaskData.SceneOptions.bIncludeDecals;
 
 		struct FRelevantStaticPrimitivesContext
 		{
@@ -1930,6 +1942,7 @@ namespace RayTracing
 		VisibleShaderBindingData.Reserve(VisibleShaderBindingData.Num() + VisibleShaderBindingData.Num());
 
 		const bool bAutoInstance = CVarRayTracingAutoInstance.GetValueOnRenderThread() != 0;
+		const bool bExcludeDecals = !SceneOptions.bIncludeDecals;
 
 		// Instance batches by FAutoInstanceKey
 		Experimental::TSherwoodMap<FAutoInstanceKey, FAutoInstanceBatch> InstanceBatches;
@@ -1954,7 +1967,7 @@ namespace RayTracing
 			// one containing non-decal segments and the other with decal segments
 			// masking of segments is done using "hidden" hitgroups
 			// TODO: Debug Visualization to highlight primitives using this?
-			const bool bNeedDecalInstance = RelevantPrimitive.CachedMeshCommandFlags.bAnySegmentsDecal && !ShouldExcludeDecals();
+			const bool bNeedDecalInstance = RelevantPrimitive.CachedMeshCommandFlags.bAnySegmentsDecal && !bExcludeDecals;
 
 			// skip if not needed for main or decal - default values for bAllSegmentsDecal is true because it's updated with & op for added cached segments
 			// but if there are no cached command indices then default value of true is kept but bAnySegmentsDecal will false as well then.
@@ -1963,7 +1976,7 @@ namespace RayTracing
 				continue;
 			}
 
-			if (ShouldExcludeDecals() && RelevantPrimitive.CachedMeshCommandFlags.bAllSegmentsDecal)
+			if (bExcludeDecals && RelevantPrimitive.CachedMeshCommandFlags.bAllSegmentsDecal)
 			{
 				continue;
 			}

@@ -13,7 +13,6 @@
 #include "LumenRadianceCache.h"
 #include "LumenRadianceCacheInternal.h"
 #include "RayTracing/RaytracingOptions.h"
-#include "RayTracing/RayTracingLighting.h"
 #include "LumenHardwareRayTracingCommon.h"
 #include "LumenScreenProbeGather.h"
 #include "DeferredShadingRenderer.h"
