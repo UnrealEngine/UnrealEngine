@@ -317,6 +317,20 @@ public:
 	FSceneGraphEntityInfo BreakPrefabInstance(UBaseEntity* Entity);
 
 	/**
+	 * Replace a placed entity with a fresh instance of another entity class or prefab under the same parent, keeping its world transform.
+	 * A delete followed by an add: the replacement is a new entity with a new name, the old entity's children, components and
+	 * overrides are discarded, and anything that referenced it, a derived prefab included, must be re-pointed at the replacement.
+	 *
+	 * @param Entity The entity to replace, placed in a level. Roots the engine owns, a prefab's own contents, and entities inherited
+	 *        from a prefab instance are refused.
+	 * @param NewClass The entity class to instantiate in its place (a verse::entity subclass).
+	 *        Classes the editor does not offer are refused.
+	 * @return The replacement entity. The passed entity is destroyed, so this handle supersedes it.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
+	FSceneGraphEntityInfo ReplaceEntity(UBaseEntity* Entity, TSubclassOf<UBaseEntity> NewClass);
+
+	/**
 	 * List a placed prefab instance's local changes: what differs between it and its prefab, as the details panel
 	 * shows them. A change recorded on an outer prefab rather than on the instance itself is not reported, and
 	 * neither is serialization bookkeeping (SubObjectsShadowing, Externalized). An entry names the changed property

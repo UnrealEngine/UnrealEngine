@@ -10,6 +10,7 @@
 #include "Settings/LevelEditorMiscSettings.h"
 #include "Templates/Function.h" // TFunctionRef
 #include "Templates/SubclassOf.h"
+#include "Templates/ValueOrError.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/PropertyVisitor.h"
 
@@ -524,9 +525,9 @@ namespace UE::SceneGraphEditorUtil
 	 * Supports transactions, but does not start a transaction scope on its own.
 	 * @param Entity The entity to replace. Must have a parent.
 	 * @param NewClass The entity class (plain entity or prefab) to instantiate in its place.
-	 * @returns The new entity if the operation succeeds, otherwise nullptr.
+	 * @returns The new entity, or the reason the entity cannot be replaced.
 	 */
-	ENTITYEDITOR_API verse::entity* ReplaceEntity(TNotNull<verse::entity*> Entity, TNotNull<TSubclassOf<verse::entity>> NewClass);
+	ENTITYEDITOR_API TValueOrError<TNotNull<verse::entity*>, FText> ReplaceEntity(TNotNull<verse::entity*> Entity, TNotNull<TSubclassOf<verse::entity>> NewClass);
 
 	/**
 	 * Creates a child entity of the given class under Parent, named after the class (without the blueprint "_C" suffix)

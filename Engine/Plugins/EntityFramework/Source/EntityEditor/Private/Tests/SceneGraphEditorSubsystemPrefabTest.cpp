@@ -1087,6 +1087,225 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 		});
 	});
 
+	Describe(TEXT("ReplaceEntity"), [this]()
+	{
+		It(TEXT("Replaces a placed entity with a prefab instance in the same parent slot, keeping its world location"), [this]()
+		{
+			const FSceneGraphPrefabInfo Prefab = CreateScratchPrefab();
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Prefab.Prefab); };
+			ExpectNoException();
+			if (!Prefab.Prefab || !Prefab.GeneratedClass)
+			{
+				return;
+			}
+			UBaseEntity* Parent = PlaceScratchEntity(verse::entity::StaticClass());
+			ON_SCOPE_EXIT { DeleteScratchEntity(Parent); };
+			UBaseEntity* Entity = PlaceScratchEntity(verse::entity::StaticClass(), Parent);
+			ExpectNoException();
+			if (!Parent || !Entity)
+			{
+				return;
+			}
+			const FTransform Target(FRotator::ZeroRotator, FVector(100.0, 200.0, 300.0));
+			RaisedErrors->CaptureErrorsIn([this, Entity, &Target]() { Subsystem->SetEntityTransform(Entity, Target); });
+			ExpectNoException();
+
+			FSceneGraphEntityInfo Replacement;
+			FTransform ReplacementTransform;
+			FSceneGraphEntityList Children;
+			RaisedErrors->CaptureErrorsIn([this, &Replacement, &ReplacementTransform, &Children, Entity, Parent, &Prefab]()
+			{
+				Replacement = Subsystem->ReplaceEntity(Entity, Prefab.GeneratedClass);
+				if (Replacement.Entity)
+				{
+					ReplacementTransform = Subsystem->GetEntityTransform(Replacement.Entity);
+					Children = Subsystem->ListEntities(Parent, TEXT(""), nullptr, /*bRecursive=*/ false, /*MaxResults=*/ -1);
+				}
+			});
+			ExpectNoException();
+			if (!TestNotNull(TEXT("A replacement entity is returned"), Replacement.Entity.Get()))
+			{
+				return;
+			}
+			TestNotSamePtr(TEXT("The replacement is a new entity"), Replacement.Entity.Get(), Entity);
+			TestSamePtr(TEXT("The replacement is of the prefab's class"), Replacement.EntityClass.Get(), Prefab.GeneratedClass.Get());
+			TestTrue(TEXT("The world location is kept"), ReplacementTransform.GetLocation().Equals(Target.GetLocation()));
+			TestEqual(TEXT("The parent has one child"), Children.Entities.Num(), 1);
+			if (Children.Entities.Num() == 1)
+			{
+				TestSamePtr(TEXT("The replacement took the old entity's slot"),
+					Children.Entities[0].Entity.Get(), Replacement.Entity.Get());
+			}
+
+			FSceneGraphPrefabInfo Owner;
+			RaisedErrors->CaptureErrorsIn([this, &Owner, &Replacement]() { Owner = Subsystem->GetPrefabForEntity(Replacement.Entity); });
+			ExpectNoException();
+			TestSamePtr(TEXT("The replacement is an instance of the prefab"), Owner.Prefab.Get(), Prefab.Prefab.Get());
+		});
+
+		It(TEXT("Replaces a prefab instance with a plain entity"), [this]()
+		{
+			const FSceneGraphPrefabInfo Prefab = CreateScratchPrefab();
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Prefab.Prefab); };
+			ExpectNoException();
+			if (!Prefab.Prefab || !Prefab.GeneratedClass)
+			{
+				return;
+			}
+			UBaseEntity* Instance = PlaceScratchEntity(Prefab.GeneratedClass);
+			ExpectNoException();
+			if (!Instance)
+			{
+				return;
+			}
+
+			// A successful replace destroys the instance, so the replacement is what gets cleaned up.
+			FSceneGraphEntityInfo Replacement;
+			ON_SCOPE_EXIT { DeleteScratchEntity(Replacement.Entity ? Replacement.Entity.Get() : Instance); };
+			RaisedErrors->CaptureErrorsIn([this, &Replacement, Instance]()
+			{
+				Replacement = Subsystem->ReplaceEntity(Instance, verse::entity::StaticClass());
+			});
+			ExpectNoException();
+			if (!TestNotNull(TEXT("A replacement entity is returned"), Replacement.Entity.Get()))
+			{
+				return;
+			}
+			TestSamePtr(TEXT("The replacement is a plain entity"), Replacement.EntityClass.Get(), verse::entity::StaticClass());
+			ExpectRaise(TEXT("does not come from a prefab"), [this, &Replacement]() { Subsystem->GetPrefabForEntity(Replacement.Entity); });
+		});
+
+		It(TEXT("Raises on a null entity"), [this]()
+		{
+			ExpectRaise(TEXT("No entity was provided"), [this]() { Subsystem->ReplaceEntity(nullptr, verse::entity::StaticClass()); });
+		});
+
+		It(TEXT("Raises on a null entity class"), [this]()
+		{
+			UBaseEntity* Entity = PlaceScratchEntity(verse::entity::StaticClass());
+			ON_SCOPE_EXIT { DeleteScratchEntity(Entity); };
+			ExpectNoException();
+			if (!Entity)
+			{
+				return;
+			}
+			ExpectRaise(TEXT("No entity class was provided"), [this, Entity]() { Subsystem->ReplaceEntity(Entity, nullptr); });
+		});
+
+		It(TEXT("Raises on an engine-internal entity class"), [this]()
+		{
+			UBaseEntity* Entity = PlaceScratchEntity(verse::entity::StaticClass());
+			ON_SCOPE_EXIT { DeleteScratchEntity(Entity); };
+			ExpectNoException();
+			if (!Entity)
+			{
+				return;
+			}
+			ExpectRaise(TEXT("engine-internal entity class"), [this, Entity]()
+			{
+				Subsystem->ReplaceEntity(Entity, verse::level_entity::StaticClass());
+			});
+		});
+
+		It(TEXT("Raises on the level's root entity"), [this]()
+		{
+			FSceneGraphWorldTree World;
+			RaisedErrors->CaptureErrorsIn([this, &World]()
+			{
+				World = Subsystem->DescribeWorld(/*RootEntity=*/ nullptr, /*MaxDepth=*/ -1, /*MaxEntities=*/ 0);
+			});
+			ExpectNoException();
+			if (!TestTrue(TEXT("The editor world has a level root"), World.Levels.Num() > 0 && World.Levels[0].Root.Entity != nullptr))
+			{
+				return;
+			}
+			ExpectRaise(TEXT("root entity the engine created"), [this, &World]()
+			{
+				Subsystem->ReplaceEntity(World.Levels[0].Root.Entity, verse::entity::StaticClass());
+			});
+		});
+
+		It(TEXT("Raises on a prefab's own contents rather than a placed entity"), [this]()
+		{
+			const FSceneGraphPrefabInfo Prefab = CreateScratchPrefab();
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Prefab.Prefab); };
+			ExpectNoException();
+			if (!Prefab.RootEntity)
+			{
+				return;
+			}
+			ExpectRaise(TEXT("is a prefab's root entity"), [this, &Prefab]()
+			{
+				Subsystem->ReplaceEntity(Prefab.RootEntity, verse::entity::StaticClass());
+			});
+
+			FSceneGraphEntityInfo TemplateChild;
+			RaisedErrors->CaptureErrorsIn([this, &TemplateChild, &Prefab]()
+			{
+				TemplateChild = Subsystem->CreateEntity(
+					verse::entity::StaticClass(), FTransform::Identity, TEXT("TemplateChild"), Prefab.RootEntity);
+			});
+			ExpectNoException();
+			if (!TemplateChild.Entity)
+			{
+				return;
+			}
+			ExpectRaise(TEXT("is a prefab's own contents"), [this, &TemplateChild]()
+			{
+				Subsystem->ReplaceEntity(TemplateChild.Entity, verse::entity::StaticClass());
+			});
+		});
+
+		It(TEXT("Raises on an entity inherited from a prefab instance"), [this]()
+		{
+			const FSceneGraphPrefabInfo Prefab = CreateScratchPrefab();
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Prefab.Prefab); };
+			ExpectNoException();
+			if (!Prefab.Prefab || !Prefab.RootEntity)
+			{
+				return;
+			}
+
+			// The child lives in the prefab's contents, so the class is recompiled before placing an instance that inherits it.
+			FSceneGraphEntityInfo TemplateChild;
+			FSceneGraphPrefabInfo Compiled;
+			RaisedErrors->CaptureErrorsIn([this, &TemplateChild, &Compiled, &Prefab]()
+			{
+				TemplateChild = Subsystem->CreateEntity(
+					verse::entity::StaticClass(), FTransform::Identity, TEXT("InheritedChild"), Prefab.RootEntity);
+				Subsystem->ApplyPrefabEdits(Prefab.Prefab);
+				Compiled = Subsystem->GetPrefab(Prefab.Prefab);
+			});
+			ExpectNoException();
+			if (!TemplateChild.Entity || !Compiled.GeneratedClass)
+			{
+				return;
+			}
+			UBaseEntity* Instance = PlaceScratchEntity(Compiled.GeneratedClass);
+			ON_SCOPE_EXIT { DeleteScratchEntity(Instance); };
+			ExpectNoException();
+			if (!Instance)
+			{
+				return;
+			}
+
+			FSceneGraphEntityList Children;
+			RaisedErrors->CaptureErrorsIn([this, &Children, Instance]()
+			{
+				Children = Subsystem->ListEntities(Instance, TEXT(""), nullptr, /*bRecursive=*/ false, /*MaxResults=*/ -1);
+			});
+			ExpectNoException();
+			if (!TestEqual(TEXT("The instance inherits the child"), Children.Entities.Num(), 1))
+			{
+				return;
+			}
+			ExpectRaise(TEXT("belongs to a prefab instance"), [this, &Children]()
+			{
+				Subsystem->ReplaceEntity(Children.Entities[0].Entity, verse::entity::StaticClass());
+			});
+		});
+	});
+
 	Describe(TEXT("GetPrefabOverrides"), [this]()
 	{
 		It(TEXT("Reports well-formed changes for a placed prefab instance"), [this]()

@@ -65,6 +65,7 @@ Every write transacts and participates in undo, except `CreatePrefab`, `CreatePr
 | `ApplyPrefabEdits` | Recompiles a prefab so edits to its contents reach placed instances. Not undoable, does not save. |
 | `ResetPrefabInstance` | Discards a placed instance's local changes, removing added entities and components and restoring removed ones. |
 | `BreakPrefabInstance` | Detaches a placed instance from its prefab, leaving a plain entity with the same contents. The returned `FSceneGraphEntityInfo` supersedes the passed handle, since the entity is recreated. |
+| `ReplaceEntity` | Replaces a placed entity with a fresh instance of another class or prefab under the same parent, keeping its world transform. A delete followed by an add: the replacement has a new name, and the old entity's children, components, overrides and references to it are not carried over. Same refusals as `DeleteEntity`, plus a prefab's own contents; the returned handle supersedes the passed one. |
 
 ## Testing
 

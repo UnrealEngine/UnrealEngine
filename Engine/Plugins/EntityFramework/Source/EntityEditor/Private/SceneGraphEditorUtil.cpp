@@ -2037,23 +2037,29 @@ verse::entity* UE::SceneGraphEditorUtil::BreakPrefab(TNotNull<verse::entity*> Ol
 	return NewInstance;
 }
 
-verse::entity* UE::SceneGraphEditorUtil::ReplaceEntity(TNotNull<verse::entity*> Entity, TNotNull<TSubclassOf<verse::entity>> NewClass)
+TValueOrError<TNotNull<verse::entity*>, FText> UE::SceneGraphEditorUtil::ReplaceEntity(TNotNull<verse::entity*> Entity, TNotNull<TSubclassOf<verse::entity>> NewClass)
 {
 	using namespace UE::SceneGraphEditorUtilLocals;
 
 	verse::entity* Parent = Entity->GetParentNative();
 	ALevelEntity* LevelEntityActor = ALevelEntity::GetLevelEntityActor(Entity);
-	if (!Parent || !LevelEntityActor)
-	{
-		UE_LOGF(LogSceneGraph, Error, "Failed to replace entity '%ls': Entity has no parent or no level entity.", *Entity->GetName());
-		return nullptr;
-	}
-
 	FText Error;
-	if (!SceneGraphUtil::CanParentInstance(Parent, NewClass, &Error))
+	if (!Parent)
+	{
+		Error = FText::FromString(TEXT("Entity has no parent entity to be replaced under."));
+	}
+	else if (!LevelEntityActor)
+	{
+		Error = FText::FromString(TEXT("Entity is not in a level with a LevelEntity actor."));
+	}
+	else
+	{
+		SceneGraphUtil::CanParentInstance(Parent, NewClass, &Error);
+	}
+	if (!Error.IsEmpty())
 	{
 		UE_LOGF(LogSceneGraph, Error, "Failed to replace entity '%ls' with an instance of '%ls': %ls", *Entity->GetName(), *NewClass->GetName(), *Error.ToString());
-		return nullptr;
+		return MakeError(MoveTemp(Error));
 	}
 
 	const FTransform OldGlobalTransform = SceneGraphAPI::GetGlobalFTransform(Entity);
@@ -2093,7 +2099,7 @@ verse::entity* UE::SceneGraphEditorUtil::ReplaceEntity(TNotNull<verse::entity*> 
 	}
 
 	RefreshEditor(NewEntity);
-	return NewEntity;
+	return MakeValue(NewEntity);
 }
 
 TNotNull<verse::entity*> UE::SceneGraphEditorUtil::CreateChildEntityOfClass(TNotNull<verse::entity*> Parent, TNotNull<TSubclassOf<verse::entity>> EntityClass)

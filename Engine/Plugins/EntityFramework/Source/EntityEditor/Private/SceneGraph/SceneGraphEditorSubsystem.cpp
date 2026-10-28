@@ -1673,6 +1673,66 @@ FSceneGraphEntityInfo USceneGraphEditorSubsystem::BreakPrefabInstance(UBaseEntit
 	return MakeEntityInfo(Broken);
 }
 
+FSceneGraphEntityInfo USceneGraphEditorSubsystem::ReplaceEntity(UBaseEntity* Entity, TSubclassOf<UBaseEntity> NewClass)
+{
+	using namespace UE::SceneGraphEditorSubsystem::Private;
+
+	FSceneGraphEntityInfo Out;
+	verse::entity* VerseEntity = ResolveEditableEntity(Entity);
+	if (!VerseEntity)
+	{
+		return Out;
+	}
+	const TSubclassOf<verse::entity> VerseEntityClass = ResolveClass<verse::entity>(NewClass.Get(), TEXT("entity"), EClassUse::New);
+	if (!VerseEntityClass)
+	{
+		return Out;
+	}
+
+	// A replacement destroys the entity first, so it refuses exactly what DeleteEntity refuses.
+	if (IsEngineOwnedRoot(VerseEntity))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("'%s' is a root entity the engine created and owns; it cannot be replaced."), *VerseEntity->GetPathName()));
+		return Out;
+	}
+	if (VerseEntity->HasAnyFlags(RF_ClassDefaultObject))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Cannot replace '%s': it is a prefab's root entity."), *VerseEntity->GetPathName()));
+		return Out;
+	}
+	if (IsInheritedPrefabMember(VerseEntity))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Entity '%s' belongs to a prefab instance and can't be replaced on its own; replace the prefab-instance root instead."),
+			*VerseEntity->GetPathName()));
+		return Out;
+	}
+	// The editor's replace path destroys through the level entity actor, which a prefab's contents do not have.
+	if (IsVersePrefabTemplate(VerseEntity))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("'%s' is a prefab's own contents; replacing is available for entities placed in a level."), *VerseEntity->GetPathName()));
+		return Out;
+	}
+
+	// ReplaceEntity destroys the entity, so the path is read while it is still valid.
+	const FString EntityPath = VerseEntity->GetPathName();
+
+	// ReplaceEntity does not transact; the editor's own Replace With Prefab action wraps it the same way.
+	FScopedTransaction Transaction(LOCTEXT("ReplaceEntity", "Replace Entity"));
+	const TValueOrError<TNotNull<verse::entity*>, FText> Result = UE::SceneGraphEditorUtil::ReplaceEntity(TNotNull<verse::entity*>(VerseEntity), VerseEntityClass);
+	if (Result.HasError())
+	{
+		Transaction.Cancel();
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Cannot replace entity '%s' with an instance of '%s': %s"), *EntityPath, *VerseEntityClass->GetPathName(), *Result.GetError().ToString()));
+		return Out;
+	}
+	return MakeEntityInfo(Result.GetValue());
+}
+
 FSceneGraphOverrideList USceneGraphEditorSubsystem::GetPrefabOverrides(UBaseEntity* Entity, int32 MaxResults) const
 {
 	using namespace UE::SceneGraphEditorSubsystem::Private;
