@@ -8,6 +8,7 @@
 
 #include "RetargetEditor/IKRetargeterController.h"
 #include "Retargeter/IKRetargeter.h"
+#include "Retargeter/IKRetargetProfile.h"
 #include "Retargeter/RetargetOps/CurveRemapOp.h"
 #include "Retargeter/RetargetOps/FKChainsOp.h"
 #include "Retargeter/RetargetOps/IKChainsOp.h"
@@ -700,6 +701,227 @@ bool FIKRetargeterControllerVariablesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("SetVariableDefaultValue raises for an unknown variable"), Raised.Contains(TEXT("SetVariableDefaultValue")) && Raised.Contains(TEXT("does not exist")));
 	Raised = CaptureScriptErrors([&]() { TestFalse(TEXT("SetVariableValueType returns false for an unknown variable"), Controller->SetVariableValueType(TEXT("Mix"), EPropertyBagPropertyType::Bool)); });
 	TestTrue(TEXT("SetVariableValueType raises for an unknown variable"), Raised.Contains(TEXT("SetVariableValueType")) && Raised.Contains(TEXT("does not exist")));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRetargeterControllerValidateTest, "Animation.IKRig.Scripting.Retargeter.ValidateReportsWhetherTheRetargeterCanRun", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FIKRetargeterControllerValidateTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	ExpectRefusalWarnings(*this);
+	ExpectRetargeterControllerWarnings(*this);
+
+	auto HasLine = [](const TArray<FString>& Lines, const TCHAR* Text)
+	{
+		return Lines.ContainsByPredicate([Text](const FString& Line) { return Line.Contains(Text); });
+	};
+
+	// a retargeter between two rigs with matching chains and the default ops can run, on the IK Rigs' meshes
+	FRetargeterWithChains Fixture;
+	UIKRetargeterController* Controller = Fixture.Controller;
+	if (!TestNotNull(TEXT("Retargeter controller"), Controller))
+	{
+		return false;
+	}
+	const FName FKChainsOp = Fixture.FindOpOfType(FIKRetargetFKChainsOp::StaticStruct());
+
+	FIKRetargeterValidationReport Report;
+	FString Raised = CaptureScriptErrors([&]() { Report = Controller->ValidateRetargeter(); });
+	TestRaisedNothing(*this, TEXT("Validating a retargeter raises nothing"), Raised);
+	TestTrue(TEXT("A retargeter with mapped chains is ready"), Report.bIsReady);
+	TestTrue(TEXT("It was checked against the source rig's mesh"), Report.SourceSkeletalMesh == Fixture.Source.Mesh.Get());
+	TestTrue(TEXT("It was checked against the target rig's mesh"), Report.TargetSkeletalMesh == Fixture.Target.Mesh.Get());
+	TestFalse(TEXT("The FK chains op can run"), Report.OpsThatCannotRun.Contains(FKChainsOp));
+
+	// with every op disabled, it is not ready
+	for (int32 OpIndex = 0; OpIndex < Controller->GetNumRetargetOps(); ++OpIndex)
+	{
+		Controller->SetRetargetOpEnabled(OpIndex, false);
+	}
+	Report = Controller->ValidateRetargeter();
+	TestFalse(TEXT("A retargeter with no enabled ops is not ready"), Report.bIsReady);
+	TestTrue(TEXT("No enabled ops is an error"), HasLine(Report.Errors, TEXT("has no enabled ops")));
+	TestTrue(TEXT("Disabled ops are not listed as unable to run"), Report.OpsThatCannotRun.IsEmpty());
+
+	// an empty stack is not ready either
+	FTestRetargeter EmptyStack;
+	Report = EmptyStack.Controller->ValidateRetargeter();
+	TestFalse(TEXT("An empty stack is not ready"), Report.bIsReady);
+	TestTrue(TEXT("An empty stack has no enabled ops"), HasLine(Report.Errors, TEXT("has no enabled ops")));
+
+	// an op that needs mapped chains cannot run between rigs that have none: it is listed, and the retargeter is not ready
+	FTestRetargeter NoChains;
+	const FName LoneChainsOp = NoChains.Controller->GetOpName(NoChains.Controller->AddRetargetOp(FIKRetargetFKChainsOp::StaticStruct()));
+	Report = NoChains.Controller->ValidateRetargeter();
+	TestFalse(TEXT("A retargeter whose only op cannot run is not ready"), Report.bIsReady);
+	TestTrue(TEXT("The op that cannot run is listed"), Report.OpsThatCannotRun.Contains(LoneChainsOp));
+	TestTrue(TEXT("No op that can run is an error"), HasLine(Report.Errors, TEXT("None of the enabled ops")));
+
+	// an op that needs no IK Rig makes it ready, and the op that still cannot run stays listed
+	TestTrue(TEXT("A pin bone op was added"), NoChains.Controller->AddRetargetOp(FIKRetargetPinBoneOp::StaticStruct()) != INDEX_NONE);
+	Report = NoChains.Controller->ValidateRetargeter();
+	TestTrue(TEXT("A pin bone op makes it ready"), Report.bIsReady);
+	TestTrue(TEXT("The chains op is still listed"), Report.OpsThatCannotRun.Contains(LoneChainsOp));
+
+	// meshes can be passed in to check other ones
+	Report = NoChains.Controller->ValidateRetargeter(Fixture.Target.Mesh.Get(), Fixture.Source.Mesh.Get());
+	TestTrue(TEXT("The source mesh passed in was checked"), Report.SourceSkeletalMesh == Fixture.Target.Mesh.Get());
+	TestTrue(TEXT("The target mesh passed in was checked"), Report.TargetSkeletalMesh == Fixture.Source.Mesh.Get());
+
+	// a retargeter with no IK Rigs and no preview meshes has nothing to run on
+	TStrongObjectPtr<UIKRetargeter> NoMeshes(NewObject<UIKRetargeter>(GetTransientPackage(), NAME_None, RF_Transient));
+	UIKRetargeterController* NoMeshesController = UIKRetargeterController::GetController(NoMeshes.Get());
+	NoMeshesController->AddRetargetOp(FIKRetargetPinBoneOp::StaticStruct());
+	Raised = CaptureScriptErrors([&]() { Report = NoMeshesController->ValidateRetargeter(); });
+	TestRaisedNothing(*this, TEXT("Validating a retargeter with no meshes raises nothing"), Raised);
+	TestFalse(TEXT("A retargeter with no meshes is not ready"), Report.bIsReady);
+	TestNull(TEXT("No source mesh was checked"), Report.SourceSkeletalMesh.Get());
+	TestTrue(TEXT("The missing mesh is an error"), HasLine(Report.Errors, TEXT("Missing source Skeletal Mesh")));
+	TestTrue(TEXT("With nothing set up, the enabled op is listed as unable to run"), Report.OpsThatCannotRun.Num() == 1);
+
+	// validating sets up a processor of its own, which points the asset's ops at its copies; the op must still point at the editor's copy after
+	FIKRetargetFKChainsOp EditorCopy;
+	FIKRetargetOpBase* ChainsOp = NoChains.Controller->GetRetargetOpByName(LoneChainsOp);
+	ChainsOp->EditorInstance = &EditorCopy;
+	ChainsOp->GetSettings()->EditorInstance = EditorCopy.GetSettings();
+	NoChains.Controller->ValidateRetargeter();
+	TestTrue(TEXT("Validating leaves the op pointing at the editor's copy"),
+		ChainsOp->EditorInstance == &EditorCopy && ChainsOp->GetSettingsConst()->EditorInstance == EditorCopy.GetSettings());
+	ChainsOp->EditorInstance = nullptr;
+	ChainsOp->GetSettings()->EditorInstance = nullptr;
+
+	// it also gives the asset's op settings the skeletons of the meshes it validated with (for the bone selectors); those must be put back too
+	FIKRetargetOpSettingsBase* ChainsSettings = ChainsOp->GetSettings();
+	ChainsSettings->AssignSkeletonAssets(Fixture.Source.Skeleton.Get(), Fixture.Target.Skeleton.Get());
+	NoChains.Controller->ValidateRetargeter(NoChains.Target.Mesh.Get(), NoChains.Source.Mesh.Get());
+	TestTrue(TEXT("Validating leaves the op's source skeleton alone"), ChainsSettings->SourceSkeletonAsset == Fixture.Source.Skeleton.Get());
+	TestTrue(TEXT("Validating leaves the op's target skeleton alone"), ChainsSettings->TargetSkeletonAsset == Fixture.Target.Skeleton.Get());
+
+	// an IK Rig the retargeter uses with a solver whose type no longer exists (an empty entry) is an error, not an assert
+	FArrayProperty* StackProperty = CastField<FArrayProperty>(UIKRigDefinition::StaticClass()->FindPropertyByName(TEXT("SolverStack")));
+	if (TestNotNull(TEXT("The IK Rig has a solver stack property"), StackProperty))
+	{
+		FRetargeterWithChains WithBrokenRig;
+		TArray<FInstancedStruct>* Stack = StackProperty->ContainerPtrToValuePtr<TArray<FInstancedStruct>>(WithBrokenRig.Target.IKRig.Get());
+		Stack->AddDefaulted();
+		Raised = CaptureScriptErrors([&]() { Report = WithBrokenRig.Controller->ValidateRetargeter(); });
+		TestRaisedNothing(*this, TEXT("Validating with an IK Rig that has an empty solver entry raises nothing"), Raised);
+		TestFalse(TEXT("A retargeter whose IK Rig has an empty solver entry is not ready"), Report.bIsReady);
+		TestTrue(TEXT("The empty solver entry is an error"), HasLine(Report.Errors, TEXT("no longer exists")));
+		TestFalse(TEXT("Its enabled ops are listed as unable to run"), Report.OpsThatCannotRun.IsEmpty());
+		Stack->RemoveAt(Stack->Num() - 1);
+		TestTrue(TEXT("It is ready again without the empty entry"), WithBrokenRig.Controller->ValidateRetargeter().bIsReady);
+	}
+
+	// the asset's current profile is applied over the ops' settings before they run, so an IK Rig the profile gives an op is checked too.
+	// Nothing in the editor writes profiles any more; an older asset can still carry one.
+	FMapProperty* ProfilesProperty = CastField<FMapProperty>(UIKRetargeter::StaticClass()->FindPropertyByName(TEXT("Profiles")));
+	FNameProperty* CurrentProfileProperty = CastField<FNameProperty>(UIKRetargeter::StaticClass()->FindPropertyByName(TEXT("CurrentProfile")));
+	if (StackProperty && TestNotNull(TEXT("The retargeter has a profiles property"), ProfilesProperty)
+		&& TestNotNull(TEXT("The retargeter has a current profile property"), CurrentProfileProperty))
+	{
+		FRetargeterWithChains WithProfile;
+		const FName RunIKRigOpName = WithProfile.FindOpOfType(FIKRetargetRunIKRigOp::StaticStruct());
+		FTestCharacter BrokenCharacter;
+		StackProperty->ContainerPtrToValuePtr<TArray<FInstancedStruct>>(BrokenCharacter.IKRig.Get())->AddDefaulted();
+
+		// the asset's op keeps the good rig; only the profile points it at the broken one
+		FIKRetargetRunIKRigOpSettings ProfiledSettings = *static_cast<const FIKRetargetRunIKRigOpSettings*>(WithProfile.Controller->GetRetargetOpByName(RunIKRigOpName)->GetSettings());
+		ProfiledSettings.IKRigAsset = BrokenCharacter.IKRig.Get();
+		FRetargetProfile LegacyProfile;
+		LegacyProfile.RetargetOpProfiles.Emplace(RunIKRigOpName, FIKRetargetRunIKRigOpSettings::StaticStruct(), &ProfiledSettings);
+		ProfilesProperty->ContainerPtrToValuePtr<TMap<FName, FRetargetProfile>>(WithProfile.Retargeter.Get())->Add(TEXT("Legacy"), LegacyProfile);
+		CurrentProfileProperty->SetPropertyValue_InContainer(WithProfile.Retargeter.Get(), FName(TEXT("Legacy")));
+
+		Raised = CaptureScriptErrors([&]() { Report = WithProfile.Controller->ValidateRetargeter(); });
+		TestRaisedNothing(*this, TEXT("Validating with a profile that runs a broken IK Rig raises nothing"), Raised);
+		TestFalse(TEXT("A retargeter whose profile runs a broken IK Rig is not ready"), Report.bIsReady);
+		TestTrue(TEXT("The broken IK Rig from the profile is an error"),
+			HasLine(Report.Errors, *FString::Printf(TEXT("IK Rig, '%s' used by this retargeter"), *BrokenCharacter.IKRig->GetName())));
+	}
+
+	// the retargeter's own IK Rigs are only read for their chains; a broken one does not stop an op that runs no IK Rig
+	if (StackProperty)
+	{
+		FTestRetargeter PinOnly;
+		const FName PinOpName = PinOnly.Controller->GetOpName(PinOnly.Controller->AddRetargetOp(FIKRetargetPinBoneOp::StaticStruct()));
+		TArray<FInstancedStruct>* TargetStack = StackProperty->ContainerPtrToValuePtr<TArray<FInstancedStruct>>(PinOnly.Target.IKRig.Get());
+		TargetStack->AddDefaulted();
+		Report = PinOnly.Controller->ValidateRetargeter();
+		TestTrue(TEXT("A broken target IK Rig does not stop a pin bone op"), Report.bIsReady);
+		TestFalse(TEXT("A broken IK Rig that no op runs is not an error"), HasLine(Report.Errors, TEXT("no longer exists")));
+		TestFalse(TEXT("The pin bone op runs"), Report.OpsThatCannotRun.Contains(PinOpName));
+		TargetStack->RemoveAt(TargetStack->Num() - 1);
+	}
+
+	// an FK Chains op names its IK Rig only for the chains, so a broken solver in that rig does not stop it when no Run IK Rig op runs the rig
+	if (StackProperty)
+	{
+		FRetargeterWithChains FKOnly;
+		FKOnly.Controller->RemoveRetargetOp(FKOnly.Controller->GetIndexOfOpByName(FKOnly.FindOpOfType(FIKRetargetRunIKRigOp::StaticStruct())));
+		const FName FKOpName = FKOnly.FindOpOfType(FIKRetargetFKChainsOp::StaticStruct());
+		TArray<FInstancedStruct>* TargetStack = StackProperty->ContainerPtrToValuePtr<TArray<FInstancedStruct>>(FKOnly.Target.IKRig.Get());
+		TargetStack->AddDefaulted();
+		Report = FKOnly.Controller->ValidateRetargeter();
+		TestTrue(TEXT("A broken solver in a rig only FK Chains uses does not stop it"), Report.bIsReady);
+		TestFalse(TEXT("A rig no Run IK Rig op runs is not checked for solvers"), HasLine(Report.Errors, TEXT("no longer exists")));
+		TestFalse(TEXT("The FK chains op runs"), Report.OpsThatCannotRun.Contains(FKOpName));
+		TargetStack->RemoveAt(TargetStack->Num() - 1);
+	}
+
+	// when nothing can be set up, the ops listed as not running are the ones enabled once the asset's current profile is applied
+	if (ProfilesProperty && CurrentProfileProperty)
+	{
+		TStrongObjectPtr<UIKRetargeter> ProfiledNoMeshes(NewObject<UIKRetargeter>(GetTransientPackage(), NAME_None, RF_Transient));
+		UIKRetargeterController* ProfiledController = UIKRetargeterController::GetController(ProfiledNoMeshes.Get());
+		const FName DisabledByProfile = ProfiledController->GetOpName(ProfiledController->AddRetargetOp(FIKRetargetPinBoneOp::StaticStruct()));
+		FIKRetargetPinBoneOpSettings DisabledSettings = *static_cast<const FIKRetargetPinBoneOpSettings*>(ProfiledController->GetRetargetOpByName(DisabledByProfile)->GetSettings());
+		DisabledSettings.bEnabled = false;
+		FRetargetProfile DisablingProfile;
+		DisablingProfile.RetargetOpProfiles.Emplace(DisabledByProfile, FIKRetargetPinBoneOpSettings::StaticStruct(), &DisabledSettings);
+		ProfilesProperty->ContainerPtrToValuePtr<TMap<FName, FRetargetProfile>>(ProfiledNoMeshes.Get())->Add(TEXT("Legacy"), DisablingProfile);
+		CurrentProfileProperty->SetPropertyValue_InContainer(ProfiledNoMeshes.Get(), FName(TEXT("Legacy")));
+		Report = ProfiledController->ValidateRetargeter();
+		TestFalse(TEXT("A retargeter with no meshes is not ready"), Report.bIsReady);
+		TestFalse(TEXT("An op the profile disables is not listed as unable to run"), Report.OpsThatCannotRun.Contains(DisabledByProfile));
+	}
+
+	// an op whose type no longer exists (an empty entry in the stack) is an error, not a crash or an ensure
+	FArrayProperty* OpsProperty = CastField<FArrayProperty>(UIKRetargeter::StaticClass()->FindPropertyByName(TEXT("RetargetOps")));
+	if (TestNotNull(TEXT("The retargeter has an op stack property"), OpsProperty))
+	{
+		FRetargeterWithChains WithBrokenOp;
+		TArray<FInstancedStruct>* Ops = OpsProperty->ContainerPtrToValuePtr<TArray<FInstancedStruct>>(WithBrokenOp.Retargeter.Get());
+		Ops->AddDefaulted();
+		Raised = CaptureScriptErrors([&]() { Report = WithBrokenOp.Controller->ValidateRetargeter(); });
+		TestRaisedNothing(*this, TEXT("Validating with an empty op entry raises nothing"), Raised);
+		TestFalse(TEXT("A retargeter with an empty op entry is not ready"), Report.bIsReady);
+		TestTrue(TEXT("The empty op entry is an error"), HasLine(Report.Errors, TEXT("op of a type that no longer exists")));
+		Ops->RemoveAt(Ops->Num() - 1);
+		TestTrue(TEXT("It is ready again without the empty op entry"), WithBrokenOp.Controller->ValidateRetargeter().bIsReady);
+	}
+
+	// a child op only runs inside its parent: with the parent disabled it does not run, even when it can be set up
+	FRetargeterWithChains WithChild;
+	const FName RunIKRigOp = WithChild.FindOpOfType(FIKRetargetRunIKRigOp::StaticStruct());
+	const int32 ChildIndex = WithChild.Controller->AddRetargetOp(FIKRetargetScaleGoalsOp::StaticStruct(), RunIKRigOp);
+	const FName ChildOp = WithChild.Controller->GetOpName(ChildIndex);
+	for (int32 OpIndex = 0; OpIndex < WithChild.Controller->GetNumRetargetOps(); ++OpIndex)
+	{
+		const FName OpName = WithChild.Controller->GetOpName(OpIndex);
+		WithChild.Controller->SetRetargetOpEnabled(OpIndex, OpName == ChildOp || OpName == RunIKRigOp);
+	}
+	Report = WithChild.Controller->ValidateRetargeter();
+	if (TestFalse(TEXT("The child op runs while its parent is enabled"), Report.OpsThatCannotRun.Contains(ChildOp)))
+	{
+		WithChild.Controller->SetRetargetOpEnabled(WithChild.Controller->GetIndexOfOpByName(RunIKRigOp), false);
+		Report = WithChild.Controller->ValidateRetargeter();
+		TestTrue(TEXT("A child of a disabled parent is listed as unable to run"), Report.OpsThatCannotRun.Contains(ChildOp));
+		TestFalse(TEXT("A retargeter whose only enabled op is under a disabled parent is not ready"), Report.bIsReady);
+		TestTrue(TEXT("No op that can run is an error"), HasLine(Report.Errors, TEXT("None of the enabled ops")));
+	}
 
 	return true;
 }

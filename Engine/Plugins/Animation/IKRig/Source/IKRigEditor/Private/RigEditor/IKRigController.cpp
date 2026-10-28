@@ -981,6 +981,55 @@ bool UIKRigController::IsSkeletalMeshCompatible(USkeletalMesh* SkeletalMeshToChe
 	return FIKRigProcessor::IsIKRigCompatibleWithSkeleton(Asset, InputSkeleton, nullptr);
 }
 
+FIKRigValidationReport UIKRigController::ValidateIKRig(USkeletalMesh* InSkeletalMesh) const
+{
+	FIKRigValidationReport Report;
+	Report.SkeletalMesh = InSkeletalMesh ? InSkeletalMesh : GetSkeletalMesh();
+
+	// the checks that only read the asset come first, so they are reported even when the IK Rig cannot be set up
+	if (!Report.SkeletalMesh)
+	{
+		Report.Errors.Add(FString::Printf(TEXT("IK Rig, '%s' has no skeletal mesh to run on. Set one with SetSkeletalMesh() or pass one in."), *Asset->GetName()));
+	}
+
+	// a solver whose type no longer exists is an empty entry, and setting up a processor reads every solver before it gets to skipping those
+	// (IsIKRigCompatibleWithSkeleton), which would assert, so report them instead
+	const TArray<FInstancedStruct>& Solvers = Asset->GetSolverStructs();
+	for (int32 SolverIndex = 0; SolverIndex < Solvers.Num(); ++SolverIndex)
+	{
+		if (!Solvers[SolverIndex].GetPtr<FIKRigSolverBase>())
+		{
+			Report.Errors.Add(FString::Printf(TEXT("IK Rig, '%s' has a solver of a type that no longer exists at index %d. Remove it with RemoveSolver()."), *Asset->GetName(), SolverIndex));
+		}
+	}
+
+	// the IK Rig runs without a retarget root, but a retargeter that uses its chains needs one to retarget the pelvis
+	if (!Asset->RetargetDefinition.BoneChains.IsEmpty() && GetRetargetRoot() == NAME_None)
+	{
+		Report.Warnings.Add(FString::Printf(TEXT("IK Rig, '%s' has retarget chains but no retarget root, so a retargeter that uses it cannot retarget the pelvis. Set one with SetRetargetRoot()."), *Asset->GetName()));
+	}
+
+	if (!Report.Errors.IsEmpty())
+	{
+		return Report;
+	}
+
+	// set up a processor the way the editor and the animation nodes do. It keeps what it logs, and its log has no target here, so nothing is shown.
+	FIKRigProcessor Processor;
+	Processor.Initialize(Asset, Report.SkeletalMesh.Get(), FIKRigGoalContainer());
+	for (const FText& Error : Processor.Log.GetErrors())
+	{
+		Report.Errors.Add(Error.ToString());
+	}
+	for (const FText& Warning : Processor.Log.GetWarnings())
+	{
+		Report.Warnings.Add(Warning.ToString());
+	}
+
+	Report.bIsValid = Processor.IsInitialized() && Report.Errors.IsEmpty();
+	return Report;
+}
+
 USkeletalMesh* UIKRigController::GetSkeletalMesh() const
 {
 	return Asset->PreviewSkeletalMesh.LoadSynchronous();

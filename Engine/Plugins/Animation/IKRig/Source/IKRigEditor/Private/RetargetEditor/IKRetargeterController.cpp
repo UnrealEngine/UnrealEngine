@@ -15,6 +15,10 @@
 #include "Retargeter/IKRetargetChainMapping.h"
 #include "Retargeter/IKRetargetOps.h"
 #include "Retargeter/IKRetargetOverrides.h"
+#include "Retargeter/IKRetargetProcessor.h"
+#include "Retargeter/IKRetargetProfile.h"
+#include "Rig/Solvers/IKRigSolverBase.h"
+#include "RetargetEditor/IKRetargetScopedEditorInstances.h"
 #include "Retargeter/RetargetOps/CurveRemapOp.h"
 #include "Retargeter/RetargetOps/FKChainsOp.h"
 #include "Retargeter/RetargetOps/IKChainsOp.h"
@@ -315,8 +319,172 @@ USkeletalMesh* UIKRetargeterController::GetPreviewMesh(const ERetargetSourceOrTa
 	{
 		return IKRig->GetPreviewMesh();
 	}
-	
+
 	return nullptr;
+}
+
+FIKRetargeterValidationReport UIKRetargeterController::ValidateRetargeter(USkeletalMesh* InSourceMesh, USkeletalMesh* InTargetMesh) const
+{
+	FIKRetargeterValidationReport Report;
+	Report.SourceSkeletalMesh = InSourceMesh ? InSourceMesh : GetPreviewMesh(ERetargetSourceOrTarget::Source);
+	Report.TargetSkeletalMesh = InTargetMesh ? InTargetMesh : GetPreviewMesh(ERetargetSourceOrTarget::Target);
+
+	// when nothing can be set up, every enabled op is one that will not run
+	const auto ListEnabledOpsAsNotRunning = [&Report](const TArray<FInstancedStruct>& InOps)
+	{
+		for (const FInstancedStruct& OpStruct : InOps)
+		{
+			const FIKRetargetOpBase* Op = OpStruct.GetPtr<FIKRetargetOpBase>();
+			if (Op && Op->IsEnabled())
+			{
+				Report.OpsThatCannotRun.Add(Op->GetName());
+			}
+		}
+	};
+
+	// an op whose type no longer exists is an empty entry in the stack, which the processor ensures on and skips; report it instead
+	// (the profile below also reads every op, and GetAllTargetIKRigs() does not skip empty entries)
+	const TArray<FInstancedStruct>& OpStructs = Asset->GetRetargetOps();
+	for (int32 OpIndex = 0; OpIndex < OpStructs.Num(); ++OpIndex)
+	{
+		if (!OpStructs[OpIndex].GetPtr<FIKRetargetOpBase>())
+		{
+			Report.Errors.Add(FString::Printf(TEXT("IK Retargeter, '%s' has an op of a type that no longer exists at index %d. Reload the asset to remove it."), *Asset->GetName(), OpIndex));
+		}
+	}
+	if (!Report.Errors.IsEmpty())
+	{
+		// the profile cannot be built with an empty entry in the stack, so this uses the asset's own enabled flags
+		ListEnabledOpsAsNotRunning(OpStructs);
+		return Report;
+	}
+
+	// the settings the processor will give its ops: the asset's, with the asset's current profile (if it has one) applied over them
+	FRetargetProfile Profile;
+	Profile.FillProfileWithAssetSettings(Asset);
+
+	// copies of the ops with those settings applied, as the processor makes them, and the IK Rigs they run (only ops such as Run IK Rig
+	// set up an IK Rig processor; the retargeter's own source and target IK Rigs are only read for their chains, which reads no solvers)
+	TArray<FInstancedStruct> ProfiledOps;
+	TArray<const UIKRigDefinition*> IKRigs;
+	for (const FInstancedStruct& OpStruct : OpStructs)
+	{
+		FInstancedStruct& ProfiledOpStruct = ProfiledOps.Add_GetRef(OpStruct);
+		Profile.ApplyOpProfilesToOpStruct(ProfiledOpStruct, ECopyOpSettingsContext::PreInitialize);
+		// other ops (FK Chains, for example) name an IK Rig only for its chains; only Run IK Rig sets one up to solve
+		const FIKRetargetOpBase* ProfiledOp = ProfiledOpStruct.GetPtr<FIKRetargetOpBase>();
+		const bool bRunsAnIKRig = ProfiledOpStruct.GetScriptStruct()->IsChildOf(FIKRetargetRunIKRigOp::StaticStruct());
+		if (ProfiledOp && bRunsAnIKRig && ProfiledOp->GetCustomTargetIKRig())
+		{
+			IKRigs.AddUnique(ProfiledOp->GetCustomTargetIKRig());
+		}
+	}
+
+	// an op that runs an IK Rig sets up an IK Rig processor, which reads every solver of the IK Rig before it gets to skipping a solver whose
+	// type no longer exists (an empty entry), and would assert, so report those instead, as ValidateIKRig does
+	for (const UIKRigDefinition* IKRig : IKRigs)
+	{
+		const TArray<FInstancedStruct>* Solvers = IKRig ? &IKRig->GetSolverStructs() : nullptr;
+		for (int32 SolverIndex = 0; Solvers && SolverIndex < Solvers->Num(); ++SolverIndex)
+		{
+			if (!(*Solvers)[SolverIndex].GetPtr<FIKRigSolverBase>())
+			{
+				Report.Errors.Add(FString::Printf(TEXT("IK Rig, '%s' used by this retargeter has a solver of a type that no longer exists at index %d. Remove it from the IK Rig with RemoveSolver()."), *IKRig->GetName(), SolverIndex));
+			}
+		}
+	}
+	if (!Report.Errors.IsEmpty())
+	{
+		ListEnabledOpsAsNotRunning(ProfiledOps);
+		return Report;
+	}
+
+	// set up a processor the way the editor, the animation nodes and the batch do. It keeps what it logs, and its log has no target here,
+	// so nothing is shown. It also points the asset's ops at its own copies, which the guard puts back when it goes.
+	FRetargetInitParameters Params;
+	Params.SourceSkeletalMesh = Report.SourceSkeletalMesh.Get();
+	Params.TargetSkeletalMesh = Report.TargetSkeletalMesh.Get();
+	Params.RetargeterAsset = Asset;
+	Params.CustomProfile = &Profile;
+	const UE::IKRigEditor::Private::FScopedEditorInstancePointers KeepEditorInstances(*Asset);
+	FIKRetargetProcessor Processor;
+	Processor.Initialize(Params);
+	for (const FText& Error : Processor.Log.GetErrors())
+	{
+		Report.Errors.Add(Error.ToString());
+	}
+	for (const FText& Warning : Processor.Log.GetWarnings())
+	{
+		Report.Warnings.Add(Warning.ToString());
+	}
+
+	if (!Processor.IsInitialized())
+	{
+		ListEnabledOpsAsNotRunning(ProfiledOps);
+		return Report;
+	}
+
+	// the processor sets itself up even when no op can run, so ask the ops (as the batch does before it duplicates anything).
+	// A child op only runs inside its parent, so an op runs only if it and every op above it are enabled and set up.
+	const auto FindProcessorOp = [&Processor](const FName InOpName) -> const FIKRetargetOpBase*
+	{
+		for (const FInstancedStruct& OpStruct : Processor.GetRetargetOps())
+		{
+			const FIKRetargetOpBase* Op = OpStruct.GetPtr<FIKRetargetOpBase>();
+			if (Op && Op->GetName() == InOpName)
+			{
+				return Op;
+			}
+		}
+		return nullptr;
+	};
+	const auto WillRun = [&FindProcessorOp](const FIKRetargetOpBase& InOp)
+	{
+		TSet<FName> Visited;
+		for (const FIKRetargetOpBase* Op = &InOp; Op; Op = Op->GetParentOpName() == NAME_None ? nullptr : FindProcessorOp(Op->GetParentOpName()))
+		{
+			if (!Op->IsEnabled() || !Op->IsInitialized() || Visited.Contains(Op->GetName()))
+			{
+				return false;
+			}
+			Visited.Add(Op->GetName());
+		}
+		return true;
+	};
+
+	bool bAnyOpEnabled = false;
+	bool bAnyOpReady = false;
+	for (const FInstancedStruct& OpStruct : Processor.GetRetargetOps())
+	{
+		const FIKRetargetOpBase* Op = OpStruct.GetPtr<FIKRetargetOpBase>();
+		if (!Op || !Op->IsEnabled())
+		{
+			continue;
+		}
+
+		bAnyOpEnabled = true;
+		if (WillRun(*Op))
+		{
+			bAnyOpReady = true;
+		}
+		else
+		{
+			Report.OpsThatCannotRun.Add(Op->GetName());
+		}
+	}
+
+	if (!bAnyOpEnabled)
+	{
+		Report.Errors.Add(FString::Printf(TEXT("IK Retargeter, '%s' has no enabled ops, so it does nothing."), *Asset->GetName()));
+	}
+	else if (!bAnyOpReady)
+	{
+		Report.Errors.Add(FString::Printf(TEXT("None of the enabled ops of IK Retargeter, '%s' can run with these meshes (ops that retarget chains need source and target IK Rigs that match them)."), *Asset->GetName()));
+	}
+
+	// an op that cannot run can log an error of its own while other ops still retarget, so readiness only asks for one op that can run
+	Report.bIsReady = bAnyOpReady;
+	return Report;
 }
 
 int32 UIKRetargeterController::AddRetargetOp(const FString InIKRetargetOpType) const

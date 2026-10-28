@@ -61,6 +61,38 @@ struct FIKRetargetOpTypeInfo
 	bool bCanHaveChildOps = false;
 };
 
+// What UIKRetargeterController::ValidateRetargeter() found when it set the retargeter up to run between two skeletal meshes.
+USTRUCT(BlueprintType)
+struct FIKRetargeterValidationReport
+{
+	GENERATED_BODY()
+
+	// true if retargeting between the meshes would do something: the retargeter was set up and at least one enabled op is ready to run
+	UPROPERTY(BlueprintReadOnly, Category = "IK Retarget")
+	bool bIsReady = false;
+
+	// the skeletal mesh animation would be retargeted from (null if there was none)
+	UPROPERTY(BlueprintReadOnly, Category = "IK Retarget")
+	TObjectPtr<USkeletalMesh> SourceSkeletalMesh = nullptr;
+
+	// the skeletal mesh animation would be retargeted to (null if there was none)
+	UPROPERTY(BlueprintReadOnly, Category = "IK Retarget")
+	TObjectPtr<USkeletalMesh> TargetSkeletalMesh = nullptr;
+
+	// the enabled ops that would not run with these meshes, in stack order: they could not be set up, or the op they are parented to is
+	// disabled or could not be set up
+	UPROPERTY(BlueprintReadOnly, Category = "IK Retarget")
+	TArray<FName> OpsThatCannotRun;
+
+	// errors from setting the retargeter up (a missing mesh, or an op that cannot run), and why it is not ready when it is not
+	UPROPERTY(BlueprintReadOnly, Category = "IK Retarget")
+	TArray<FString> Errors;
+
+	// warnings from setting the retargeter up: problems that leave part of it without effect
+	UPROPERTY(BlueprintReadOnly, Category = "IK Retarget")
+	TArray<FString> Warnings;
+};
+
 // A stateless singleton (1-per-asset) class used to make modifications to a UIKRetargeter asset.
 // Use UIKRetargeter.GetController() to get the controller for the asset you want to modify.  
 UCLASS(MinimalAPI, BlueprintType, hidecategories = UObject)
@@ -124,6 +156,19 @@ public:
 	 * @return the skeletal mesh asset currently being used as a preview mesh */
 	UFUNCTION(BlueprintCallable, Category="IK Retarget", meta = (BlueprintThreadSafe))
 	UE_API USkeletalMesh* GetPreviewMesh(const ERetargetSourceOrTarget SourceOrTarget) const;
+
+	/** Check whether the retargeter can retarget between two skeletal meshes, and if not why, by setting it up the way the IK Retarget editor,
+	 * the animation nodes and the batch retarget do. The report has the errors and warnings that setup logs (the ones the IK Retarget editor
+	 * shows in its output log), the enabled ops that could not be set up, and whether any enabled op is ready to run. An op whose type no longer
+	 * exists, or an IK Rig that a Run IK Rig op runs with a solver whose type no longer exists, is an error, and the retargeter is not
+	 * set up while there is one. It checks the asset's
+	 * own settings: override sets that a caller applies at runtime are not taken into account. Problems with the retargeter are returned in
+	 * the report; nothing raises a script error. The asset is not changed.
+	 * @param SourceMesh the mesh to retarget from; if null, the source preview mesh (see GetPreviewMesh())
+	 * @param TargetMesh the mesh to retarget to; if null, the target preview mesh (see GetPreviewMesh())
+	 * @return what the check found */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API FIKRetargeterValidationReport ValidateRetargeter(USkeletalMesh* SourceMesh = nullptr, USkeletalMesh* TargetMesh = nullptr) const;
 
 	//
 	// RETARGET OPS PUBLIC/SCRIPTING API

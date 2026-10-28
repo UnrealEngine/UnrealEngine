@@ -567,4 +567,108 @@ bool FIKRigControllerAutoReportsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRigControllerValidateTest, "Animation.IKRig.Scripting.Controller.ValidateReportsWhatSetupFinds", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FIKRigControllerValidateTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	ExpectRefusalWarnings(*this);
+	ExpectControllerWarnings(*this);
+
+	FSymmetricCharacter Character;
+	UIKRigController* Controller = Character.Controller;
+	if (!TestNotNull(TEXT("IK Rig controller"), Controller))
+	{
+		return false;
+	}
+
+	auto HasLine = [](const TArray<FString>& Lines, const TCHAR* First, const TCHAR* Second)
+	{
+		return Lines.ContainsByPredicate([First, Second](const FString& Line) { return Line.Contains(First) && Line.Contains(Second); });
+	};
+
+	// a Full Body IK solver rooted at the pelvis, with a goal on the left foot
+	const int32 SolverIndex = Controller->AddSolver(FIKRigFullBodyIKSolver::StaticStruct()->GetPathName());
+	Controller->SetStartBone(TEXT("Pelvis"), SolverIndex);
+	const FName LeftGoal = Controller->AddNewGoal(TEXT("LeftFootGoal"), TEXT("LeftFoot"));
+	Controller->ConnectGoalToSolver(LeftGoal, SolverIndex);
+
+	FIKRigValidationReport Report;
+	FString Raised = CaptureScriptErrors([&]() { Report = Controller->ValidateIKRig(); });
+	TestRaisedNothing(*this, TEXT("Validating a rig raises nothing"), Raised);
+	TestTrue(TEXT("A rig with a connected goal is valid"), Report.bIsValid);
+	TestTrue(TEXT("It has no errors"), Report.Errors.IsEmpty());
+	TestTrue(TEXT("It has no warnings"), Report.Warnings.IsEmpty());
+	TestTrue(TEXT("It was checked against the rig's own mesh"), Report.SkeletalMesh == Character.Mesh.Get());
+
+	// a goal that no solver uses is a warning, and the rig stays valid
+	Controller->AddNewGoal(TEXT("RightFootGoal"), TEXT("RightFoot"));
+	Report = Controller->ValidateIKRig();
+	TestTrue(TEXT("A disconnected goal leaves the rig valid"), Report.bIsValid);
+	TestTrue(TEXT("A disconnected goal is a warning"), HasLine(Report.Warnings, TEXT("RightFootGoal"), TEXT("not connected to any solvers")));
+
+	// a chain whose end bone is not below its start bone is a warning, and so are chains with no retarget root
+	Controller->AddRetargetChain(TEXT("Backwards"), TEXT("LeftFoot"), TEXT("LeftThigh"), NAME_None);
+	Report = Controller->ValidateIKRig();
+	TestTrue(TEXT("An invalid chain leaves the rig valid"), Report.bIsValid);
+	TestTrue(TEXT("An invalid chain is a warning"), HasLine(Report.Warnings, TEXT("Invalid Retarget Chain"), TEXT("Backwards")));
+	TestTrue(TEXT("Chains with no retarget root are a warning"), HasLine(Report.Warnings, TEXT("no retarget root"), TEXT("SetRetargetRoot")));
+	Controller->SetRetargetRoot(TEXT("Pelvis"));
+	Report = Controller->ValidateIKRig();
+	TestFalse(TEXT("Setting a retarget root clears that warning"), HasLine(Report.Warnings, TEXT("no retarget root"), TEXT("SetRetargetRoot")));
+
+	// a mesh that lacks a bone the rig needs is an error, and the rig is not valid on it
+	TStrongObjectPtr<USkeleton> BareSkeleton(NewObject<USkeleton>(GetTransientPackage(), NAME_None, RF_Transient));
+	TStrongObjectPtr<USkeletalMesh> BareMesh(NewObject<USkeletalMesh>(GetTransientPackage(), NAME_None, RF_Transient));
+	{
+		FReferenceSkeletonModifier Modifier(BareMesh->GetRefSkeleton(), BareSkeleton.Get());
+		Modifier.Add(FMeshBoneInfo(TEXT("Root"), TEXT("Root"), INDEX_NONE), FTransform::Identity);
+		Modifier.Add(FMeshBoneInfo(TEXT("Pelvis"), TEXT("Pelvis"), 0), FTransform(FVector(0.0, 0.0, 100.0)));
+	}
+	BareMesh->SetSkeleton(BareSkeleton.Get());
+	BareSkeleton->MergeAllBonesToBoneTree(BareMesh.Get(), false);
+
+	Raised = CaptureScriptErrors([&]() { Report = Controller->ValidateIKRig(BareMesh.Get()); });
+	TestRaisedNothing(*this, TEXT("Validating against a mesh that does not fit raises nothing"), Raised);
+	TestFalse(TEXT("The rig is not valid on a mesh without its goal bone"), Report.bIsValid);
+	TestTrue(TEXT("The missing bone is an error"), HasLine(Report.Errors, TEXT("missing a required bone"), TEXT("LeftFoot")));
+	TestTrue(TEXT("It was checked against the mesh passed in"), Report.SkeletalMesh == BareMesh.Get());
+	TestTrue(TEXT("Validating against another mesh leaves the rig's own mesh alone"), Controller->GetSkeletalMesh() == Character.Mesh.Get());
+	TestTrue(TEXT("The rig is still valid on its own mesh"), Controller->ValidateIKRig().bIsValid);
+
+	// a solver whose type no longer exists leaves an empty entry in the stack; that is an error in the report, not an assert
+	FArrayProperty* StackProperty = CastField<FArrayProperty>(UIKRigDefinition::StaticClass()->FindPropertyByName(TEXT("SolverStack")));
+	if (TestNotNull(TEXT("The IK Rig has a solver stack property"), StackProperty))
+	{
+		TArray<FInstancedStruct>* Stack = StackProperty->ContainerPtrToValuePtr<TArray<FInstancedStruct>>(Character.IKRig.Get());
+		Stack->AddDefaulted();
+		Raised = CaptureScriptErrors([&]() { Report = Controller->ValidateIKRig(); });
+		TestRaisedNothing(*this, TEXT("Validating a rig with an empty solver entry raises nothing"), Raised);
+		TestFalse(TEXT("A rig with an empty solver entry is not valid"), Report.bIsValid);
+		TestTrue(TEXT("The empty solver entry is an error"), HasLine(Report.Errors, TEXT("no longer exists"), TEXT("index 1")));
+		Stack->RemoveAt(Stack->Num() - 1);
+		TestTrue(TEXT("The rig is valid again without it"), Controller->ValidateIKRig().bIsValid);
+	}
+
+	// a rig with no mesh is not valid, and says so
+	TStrongObjectPtr<UIKRigDefinition> EmptyRig(NewObject<UIKRigDefinition>(GetTransientPackage(), NAME_None, RF_Transient));
+	UIKRigController* EmptyController = UIKRigController::GetController(EmptyRig.Get());
+	Raised = CaptureScriptErrors([&]() { Report = EmptyController->ValidateIKRig(); });
+	TestRaisedNothing(*this, TEXT("Validating a rig with no mesh raises nothing"), Raised);
+	TestFalse(TEXT("A rig with no mesh is not valid"), Report.bIsValid);
+	TestTrue(TEXT("The missing mesh is an error"), HasLine(Report.Errors, TEXT("no skeletal mesh"), TEXT("SetSkeletalMesh")));
+	TestNull(TEXT("No mesh was checked"), Report.SkeletalMesh.Get());
+
+	// the checks that only read the asset are still reported when there is no mesh
+	if (StackProperty)
+	{
+		StackProperty->ContainerPtrToValuePtr<TArray<FInstancedStruct>>(EmptyRig.Get())->AddDefaulted();
+		Report = EmptyController->ValidateIKRig();
+		TestTrue(TEXT("With no mesh, the missing mesh is still an error"), HasLine(Report.Errors, TEXT("no skeletal mesh"), TEXT("SetSkeletalMesh")));
+		TestTrue(TEXT("With no mesh, the empty solver entry is still an error"), HasLine(Report.Errors, TEXT("no longer exists"), TEXT("index 0")));
+	}
+
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

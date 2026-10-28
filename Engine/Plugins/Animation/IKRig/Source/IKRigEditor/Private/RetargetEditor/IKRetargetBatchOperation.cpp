@@ -19,6 +19,7 @@
 #include "Misc/ScopedSlowTask.h"
 #include "Retargeter/IKRetargeter.h"
 #include "Retargeter/IKRetargetProcessor.h"
+#include "RetargetEditor/IKRetargetScopedEditorInstances.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Animation/AnimMontage.h"
 #include "Retargeter/IKRetargetOps.h"
@@ -35,42 +36,6 @@
 
 namespace UE::IKRigEditor::Private
 {
-	// Initializing a processor points every op of the asset, and the op's settings, at the processor's copy of it, which the Retarget Editor
-	// reads for its profiling display. A processor that is gone when the call returns has to put the pointers back, or an open
-	// Retarget Editor would read ops that no longer exist.
-	class FScopedEditorInstancePointers
-	{
-	public:
-		explicit FScopedEditorInstancePointers(const UIKRetargeter& InRetargeter)
-		{
-			for (const FInstancedStruct& OpStruct : InRetargeter.GetRetargetOps())
-			{
-				if (const FIKRetargetOpBase* AssetOp = OpStruct.GetPtr<FIKRetargetOpBase>())
-				{
-					SavedPointers.Add({ AssetOp, AssetOp->EditorInstance, AssetOp->GetSettingsConst()->EditorInstance });
-				}
-			}
-		}
-
-		~FScopedEditorInstancePointers()
-		{
-			for (const FSavedPointers& Saved : SavedPointers)
-			{
-				Saved.AssetOp->EditorInstance = Saved.OpInstance;
-				Saved.AssetOp->GetSettingsConst()->EditorInstance = Saved.SettingsInstance;
-			}
-		}
-
-	private:
-		struct FSavedPointers
-		{
-			const FIKRetargetOpBase* AssetOp;
-			FIKRetargetOpBase* OpInstance;
-			FIKRetargetOpSettingsBase* SettingsInstance;
-		};
-		TArray<FSavedPointers> SavedPointers;
-	};
-
 	// Returns why a batch retarget with these inputs could only produce static reference pose animations, or an empty string if
 	// something can retarget. That is the case when no op is enabled, or when none of the enabled ops can run with these meshes.
 	// Ops that retarget chains cannot run without source and target IK Rigs that match the meshes, but others (pin bone, curve remap, ...)

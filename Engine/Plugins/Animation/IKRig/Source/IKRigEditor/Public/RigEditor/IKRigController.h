@@ -87,6 +87,29 @@ struct FIKRigAutoFBIKReport
 	FName Outcome = NAME_None;
 };
 
+// What UIKRigController::ValidateIKRig() found when it set the IK Rig up to run on a skeletal mesh.
+USTRUCT(BlueprintType)
+struct FIKRigValidationReport
+{
+	GENERATED_BODY()
+
+	// true if the IK Rig can run on the skeletal mesh: it was set up and there are no errors (there may be warnings)
+	UPROPERTY(BlueprintReadOnly, Category = "IK Rig")
+	bool bIsValid = false;
+
+	// the skeletal mesh the IK Rig was checked against (null if there was none)
+	UPROPERTY(BlueprintReadOnly, Category = "IK Rig")
+	TObjectPtr<USkeletalMesh> SkeletalMesh = nullptr;
+
+	// problems that stop the IK Rig from running on the skeletal mesh
+	UPROPERTY(BlueprintReadOnly, Category = "IK Rig")
+	TArray<FString> Errors;
+
+	// problems that do not stop it running but leave part of it without effect, for example a goal that no solver uses
+	UPROPERTY(BlueprintReadOnly, Category = "IK Rig")
+	TArray<FString> Warnings;
+};
+
 // A singleton (per-asset) class used to make modifications to a UIKRigDefinition asset
 //
 // All modifications to an IKRigDefinition must go through this controller.
@@ -124,6 +147,14 @@ public:
 	// Returns true if the provided skeletal mesh could be used with this IK Rig.
 	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	UE_API bool IsSkeletalMeshCompatible(USkeletalMesh* SkeletalMeshToCheck) const;
+
+	// Check whether the IK Rig can run on a skeletal mesh, and if not why, by setting it up the way the IK Rig editor and the animation nodes do.
+	// The report has the errors and warnings that setup logs (the ones the IK Rig editor shows in its output log), plus a warning when the IK Rig
+	// has retarget chains but no retarget root, and an error for each solver whose type no longer exists (the rig is not set up while it has one).
+	// Problems with the IK Rig are returned in the report; nothing raises a script error.
+	// SkeletalMesh is the mesh to check against; if it is null, the IK Rig's own skeletal mesh is used (see GetSkeletalMesh()).
+	UFUNCTION(meta = (PythonCallable), Category="IK Rig")
+	UE_API FIKRigValidationReport ValidateIKRig(USkeletalMesh* SkeletalMesh = nullptr) const;
 
 	//
 	// GENERAL C++ ONLY API
