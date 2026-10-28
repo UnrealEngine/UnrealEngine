@@ -50,6 +50,50 @@ static void DumpMetalActiveBreadcrumbs(FMetalCommandBuffer* CommandBuffer)
 }
 #endif
 
+// Metal 4 reports a GPU page fault as MTL4CommandQueueErrorTimeout; the IOGPU reason only exists in the underlying errors.
+static void AppendMetalUnderlyingErrors(NS::Error* Error, NS::String* UnderlyingErrorKey, NS::String* MultipleUnderlyingErrorsKey, uint32 Depth, FString& OutResult)
+{
+	NS::Dictionary* UserInfo = Depth < 4 ? Error->userInfo() : nullptr;
+	if (UserInfo == nullptr)
+	{
+		return;
+	}
+
+	auto AppendError = [UnderlyingErrorKey, MultipleUnderlyingErrorsKey, Depth, &OutResult](NS::Error* Underlying)
+	{
+		NS::String* UnderlyingDomain = Underlying->domain();
+		NS::String* Description = Underlying->localizedDescription();
+		OutResult += FString::Printf(TEXT(" <- %ls %d: %ls"), UnderlyingDomain ? *NSStringToFString(UnderlyingDomain) : TEXT("Unknown"), (int32)Underlying->code(), Description ? *NSStringToFString(Description) : TEXT("Unknown"));
+		AppendMetalUnderlyingErrors(Underlying, UnderlyingErrorKey, MultipleUnderlyingErrorsKey, Depth + 1, OutResult);
+	};
+
+	// The single key duplicates the first array entry, so prefer the array.
+	NS::Array* MultipleErrors = (NS::Array*)UserInfo->object(MultipleUnderlyingErrorsKey);
+	if (MultipleErrors != nullptr && MultipleErrors->count() > 0)
+	{
+		for (uint32 Index = 0; Index < MultipleErrors->count(); ++Index)
+		{
+			AppendError((NS::Error*)MultipleErrors->object(Index));
+		}
+	}
+	else if (NS::Error* Underlying = (NS::Error*)UserInfo->object(UnderlyingErrorKey))
+	{
+		AppendError(Underlying);
+	}
+}
+
+static FString DescribeMetalUnderlyingErrors(NS::Error* Error)
+{
+	// Keys by value: the engine does not compile metal-cpp's Foundation constant definitions.
+	NS::String* UnderlyingErrorKey = NS::String::alloc()->init("NSUnderlyingError", NS::UTF8StringEncoding);
+	NS::String* MultipleUnderlyingErrorsKey = NS::String::alloc()->init("NSMultipleUnderlyingErrorsKey", NS::UTF8StringEncoding);
+	FString Result;
+	AppendMetalUnderlyingErrors(Error, UnderlyingErrorKey, MultipleUnderlyingErrorsKey, 0, Result);
+	UnderlyingErrorKey->release();
+	MultipleUnderlyingErrorsKey->release();
+	return Result.IsEmpty() ? FString(TEXT("None")) : Result;
+}
+
 extern CORE_API bool GIsGPUCrashed;
 static void ReportMetalCommandBufferFailure(NS::Error* Error, TCHAR const* ErrorType, FMetalCommandBuffer* CommandBuffer = nullptr, bool bDoCheck=true)
 {
@@ -65,6 +109,7 @@ static void ReportMetalCommandBufferFailure(NS::Error* Error, TCHAR const* Error
 	FString ErrorString = ErrorDesc ? FString(ErrorDesc->cString(NS::UTF8StringEncoding)) : FString("Unknown");
 	FString FailureString = FailureDesc ? FString(FailureDesc->cString(NS::UTF8StringEncoding)) : FString("Unknown");
 	FString RecoveryString = RecoveryDesc ? FString(RecoveryDesc->cString(NS::UTF8StringEncoding)) : FString("Unknown");
+	FString UnderlyingString = DescribeMetalUnderlyingErrors(Error);
 
 	UE_LOGF(LogMetal, Warning, "Metal Command Buffer Failure: %ls", ErrorType);
 
@@ -154,12 +199,12 @@ static void ReportMetalCommandBufferFailure(NS::Error* Error, TCHAR const* Error
 #endif
 
 #if PLATFORM_IOS
-		UE_LOGF(LogMetal, Warning, "Command Buffer Failed with %ls Error! Error Domain: %ls Code: %d Description %ls %ls %ls", ErrorType, *DomainString, Code, *ErrorString, *FailureString, *RecoveryString);
+		UE_LOGF(LogMetal, Warning, "Command Buffer Failed with %ls Error! Error Domain: %ls Code: %d Description %ls %ls %ls Underlying: %ls", ErrorType, *DomainString, Code, *ErrorString, *FailureString, *RecoveryString, *UnderlyingString);
 		// The PLCrashReporter handler may not flush the log, so flush here while still off the signal path.
 		GLog->Panic();
 		FIOSPlatformMisc::GPUAssert();
 #else
-		UE_LOGF(LogMetal, Fatal, "Command Buffer Failed with %ls Error! Error Domain: %ls Code: %d Description %ls %ls %ls", ErrorType, *DomainString, Code, *ErrorString, *FailureString, *RecoveryString);
+		UE_LOGF(LogMetal, Fatal, "Command Buffer Failed with %ls Error! Error Domain: %ls Code: %d Description %ls %ls %ls Underlying: %ls", ErrorType, *DomainString, Code, *ErrorString, *FailureString, *RecoveryString, *UnderlyingString);
 #endif
 	}
 }
