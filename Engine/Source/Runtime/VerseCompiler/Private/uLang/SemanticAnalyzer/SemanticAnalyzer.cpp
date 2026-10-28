@@ -106,6 +106,26 @@ uLang::EPackageRole GetConstraintPackageRole(const uLang::CDefinition& Definitio
     return GetConstraintPackageRole(GetPackage(Definition));
 }
 
+// Returns true if `ModulePart` was created implicitly from one of its package's VersePath components and holds
+// none of the package's content. The package's root module part also comes from the VersePath but is excluded,
+// since it holds the package's content.
+bool IsImplicitVersePathModulePart(const uLang::CModulePart& ModulePart)
+{
+    const uLang::CAstPackage* Package = ModulePart.GetPackage();
+    if (!Package || !Package->_RootModule)
+    {
+        return false;
+    }
+    for (const uLang::CScope* Scope = Package->_RootModule->GetParentScope(); Scope; Scope = Scope->GetParentScope())
+    {
+        if (Scope == &ModulePart)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Returns the ancestors of `Arg`, including `Arg`, but not including the
 // root program or compat constraint root.
 uLang::TArray<uLang::CScope*> Ancestors(uLang::CScope& Arg)
@@ -1723,8 +1743,20 @@ public:
     }
 
     //-------------------------------------------------------------------------------------------------
+    // Whether a reference that satisfies the package dependency check is added to the referencing package's used dependencies.
+    enum class EPackageUsageRecording : uint8_t
+    {
+        Record,
+        DoNotRecord
+    };
+
+    //-------------------------------------------------------------------------------------------------
     // Creates an error if the referencing scope's package doesn't explicitly declare a dependency on the definition's package.
-    void RequirePackageDependencyIsDeclared(const Vst::Node* ReferencingVstNode, const CScope& ReferencingScope, const CDefinition& Definition)
+    void RequirePackageDependencyIsDeclared(
+        const Vst::Node* ReferencingVstNode,
+        const CScope& ReferencingScope,
+        const CDefinition& Definition,
+        const EPackageUsageRecording UsageRecording = EPackageUsageRecording::Record)
     {
         // An explicit dependency is not required for built-in definitions.
         if (Definition.IsBuiltIn())
@@ -1755,19 +1787,47 @@ public:
             }
             else
             {
+                bool bFoundExistingPackageDependency = false;
+                const CAstPackage* ImplicitVersePathPackage = nullptr;
                 for (const CModulePart* ModulePart : Module->GetParts())
                 {
                     const CAstPackage* DefiningPackage = ModulePart->GetPackage();
                     if (HasDependency(DefiningPackage))
                     {
                         bFoundPackageDependency = true;
-                        FoundPackage = DefiningPackage;
-                        break;
+                        // Credit the usage to a part holding the module's content, not to a part that only exists because
+                        // another package's Verse path runs through this module. An implicit VersePath module part still satisfies the
+                        // dependency check, so keep looking for a content part without reporting an error.
+                        if (!IsImplicitVersePathModulePart(*ModulePart))
+                        {
+                            FoundPackage = DefiningPackage;
+                            break;
+                        }
+
+                        // Prefer a package already recorded as used, so crediting it doesn't add a dependency.
+                        if (!ImplicitVersePathPackage)
+                        {
+                            ImplicitVersePathPackage = DefiningPackage;
+                            bFoundExistingPackageDependency = ReferencingPackage->_UsedDependencies.Contains(DefiningPackage);
+                        }
+                        else if (!bFoundExistingPackageDependency && ReferencingPackage->_UsedDependencies.Contains(DefiningPackage))
+                        {
+                            ImplicitVersePathPackage = DefiningPackage;
+                            bFoundExistingPackageDependency = true;
+                        }
                     }
                     else
                     {
                         DefiningPackages.Add(DefiningPackage);
                     }
+                }
+
+                // A module with no content part only exists through the Verse paths of other packages, so credit one
+                // of them to keep one of those packages, and therefore the module, available to the referencing package.
+                // TODO - Find a better heuristic for selecting the package declaring the implicit module. Currently, this can lead to indirect and dependencies being recorded as direct dependencies.
+                if (!FoundPackage && ImplicitVersePathPackage)
+                {
+                    FoundPackage = ImplicitVersePathPackage;
                 }
             }
         }
@@ -1786,7 +1846,8 @@ public:
         }
 
         // Maintain package usage statistics if so desired
-        if (bFoundPackageDependency && FoundPackage && FoundPackage != ReferencingPackage && _OutPackageUsage)
+        if (bFoundPackageDependency && FoundPackage && FoundPackage != ReferencingPackage && _OutPackageUsage
+            && UsageRecording == EPackageUsageRecording::Record)
         {
             ReferencingPackage->_UsedDependencies.AddUnique(FoundPackage);
         }
@@ -1866,7 +1927,8 @@ public:
     bool RequireAccessible(
         const Vst::Node* ReferencingVstNode,
         const CScope& ReferencingScope,
-        const CDefinition& Definition)
+        const CDefinition& Definition,
+        const EPackageUsageRecording UsageRecording = EPackageUsageRecording::Record)
     {
         /*
           NOTE: (yiliang.siew) During backwards compatibility checks, we're trying to ascertain that the
@@ -1882,7 +1944,7 @@ public:
                                                           EPackageRole::PersistenceCompatConstraint>;
         if (!bIsCurrentlyCheckingBackwardsCompatibility)
         {
-            RequirePackageDependencyIsDeclared(ReferencingVstNode, ReferencingScope, Definition);
+            RequirePackageDependencyIsDeclared(ReferencingVstNode, ReferencingScope, Definition, UsageRecording);
         }
         ULANG_ASSERTF(_CurrentTaskPhase >= Deferred_ValidateAttributes, "Should not reach here until attributes have been analyzed.");
         if (!Definition.IsAccessibleFrom(ReferencingScope))
@@ -7513,7 +7575,11 @@ private:
                         // Check each definition from outermost to innermost for accessibility from the current scope.
                         for (int32_t Index = PathToModule.Num() - 1; Index >= 0; --Index)
                         {
-                            if (!RequireAccessible(VstNode, *Scope, *PathToModule[Index]))
+                            // Only the imported module is a dependency of the `using`; the outer segments are just its address.
+                            const EPackageUsageRecording UsageRecording = Index == 0
+                                ? EPackageUsageRecording::Record
+                                : EPackageUsageRecording::DoNotRecord;
+                            if (!RequireAccessible(VstNode, *Scope, *PathToModule[Index], UsageRecording))
                             {
                                 break;
                             }

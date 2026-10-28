@@ -137,6 +137,16 @@ assert_semantic_error(3506):
             using{M1}
             G():void=F()
 
+# Every segment of a `using` path is checked for access, not only the imported module.
+assert_semantic_error(3593):
+    vpackage(Proj, /owner@example.com/proj):
+        snippet:
+            hidden<internal> := module:
+                inner<public> := module{}
+    vpackage(Consumer, /owner@example.com/consumer, ?Dependencies:=("Proj")):
+        snippet:
+            using { /owner@example.com/proj/hidden/inner }
+
 assert_semantic_error(3614, 3547, 3598):
     using {a():1}
 
