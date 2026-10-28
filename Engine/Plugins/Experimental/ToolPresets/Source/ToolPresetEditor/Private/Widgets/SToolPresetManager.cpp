@@ -9,6 +9,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IAssetTools.h"
 #include "ISettingsModule.h"
+#include "Misc/FeedbackContext.h"
 #include "Modules/ModuleManager.h"
 #include "ObjectTools.h"
 #include "SlateOptMacros.h"
@@ -1266,19 +1267,23 @@ void SToolPresetManager::CollectionRenameStarted(TSharedPtr<FToolPresetViewEntry
 
 void SToolPresetManager::CollectionRenameEnded(TSharedPtr<FToolPresetViewEntry> TreeEntry, const FText& NewText)
 {
-	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-
+	// The rename box also commits when it loses focus; only the first commit of a rename acts
+	if (!TreeEntry->bRenameCommitPending)
+	{
+		return;
+	}
+	TreeEntry->bRenameCommitPending = false;
 	TreeEntry->bIsRenaming = false;
 
-	FAssetData CollectionAsset;
-	if (AssetRegistryModule.Get().TryGetAssetByObjectPath(TreeEntry->CollectionPath, CollectionAsset) == UE::AssetRegistry::EExists::Exists)
+	if (TreeEntry->bIsDefaultCollection)
 	{
-		UInteractiveToolsPresetCollectionAsset* CollectionObject = Cast<UInteractiveToolsPresetCollectionAsset>(CollectionAsset.GetAsset());
-		if (!CollectionObject)
-		{
-			return;
-		}
+		return;
+	}
 
+	// Resolve from the path; the asset registry may not have gathered a new collection yet
+	UInteractiveToolsPresetCollectionAsset* CollectionObject = Cast<UInteractiveToolsPresetCollectionAsset>(TreeEntry->CollectionPath.TryLoad());
+	if (ensureMsgf(CollectionObject, TEXT("Tool preset collection %s could not be resolved for rename"), *TreeEntry->CollectionPath.ToString()))
+	{
 		TArray< FAssetRenameData> RenameData;
 		
 		FString NewPackageName, NewAssetName;
@@ -1288,7 +1293,7 @@ void SToolPresetManager::CollectionRenameEnded(TSharedPtr<FToolPresetViewEntry> 
 		RenameData.SetNum(1);		
 		RenameData[0].Asset = CollectionObject;
 		RenameData[0].NewName = NewAssetName;
-		RenameData[0].NewPackagePath = CollectionAsset.PackagePath.ToString();
+		RenameData[0].NewPackagePath = FPackageName::GetLongPackagePath(CollectionObject->GetPackage()->GetName());
 		if(IAssetTools::Get().RenameAssets(RenameData))
 		{
 			if (UserSettings->EnabledPresetCollections.Contains(TreeEntry->CollectionPath))
@@ -1345,7 +1350,6 @@ void SToolPresetManager::SetPresetTooltip(TSharedPtr< FToolPresetViewEntry > Ent
 
 void SToolPresetManager::DeleteSelectedUserPresetCollection()
 {
-	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 	FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
 
 	TArray<TSharedPtr<FToolPresetViewEntry>> SelectedUserCollections = UserPresetCollectionTreeView->GetSelectedItems();
@@ -1358,11 +1362,11 @@ void SToolPresetManager::DeleteSelectedUserPresetCollection()
 			return;
 		}
 
-		FAssetData CollectionAsset;
-		if (AssetRegistryModule.Get().TryGetAssetByObjectPath(Entry->CollectionPath, CollectionAsset) == UE::AssetRegistry::EExists::Exists)
+		UInteractiveToolsPresetCollectionAsset* CollectionObject = Cast<UInteractiveToolsPresetCollectionAsset>(Entry->CollectionPath.TryLoad());
+		if (ensureMsgf(CollectionObject, TEXT("Tool preset collection %s could not be resolved for delete"), *Entry->CollectionPath.ToString()))
 		{
 			TArray<FAssetData> AssetData;
-			AssetData.Add(CollectionAsset);
+			AssetData.Emplace(CollectionObject);
 			ObjectTools::DeleteAssets(AssetData, true);
 		}
 
@@ -1391,9 +1395,14 @@ void SToolPresetManager::AddNewUserPresetCollection()
 	NewCollection->CollectionLabel = FText::FromString(Name);
 	FSavePackageArgs SavePackageArgs;
 	SavePackageArgs.TopLevelFlags = RF_Public | RF_Standalone;
-	UPackage::Save(package, NewObject, *FPackageName::LongPackageNameToFilename(PackageName, FPackageName::GetAssetPackageExtension()), SavePackageArgs);
+	SavePackageArgs.Error = GWarn;
+	FSavePackageResultStruct SaveResult = UPackage::Save(package, NewObject, *FPackageName::LongPackageNameToFilename(PackageName, FPackageName::GetAssetPackageExtension()), SavePackageArgs);
 
-	// Inform asset registry
+	// Inform asset registry; recording the save does not depend on the directory watcher
+	if (SaveResult == ESavePackageResult::Success)
+	{
+		AssetRegistry.AssetsSaved(MoveTemp(SaveResult.SavedAssets));
+	}
 	AssetRegistry.AssetCreated(NewObject);
 
 	// Since we're adding a new entry, open this tree view up again.
@@ -1561,11 +1570,13 @@ void SToolPresetManager::OnRenameClicked()
 	for (TSharedPtr<FToolPresetViewEntry> Entry : UserPresetCollectionTreeView->GetRootItems())
 	{
 		Entry->bIsRenaming = false;
+		Entry->bRenameCommitPending = false;
 	}
 
 	for (TSharedPtr<FToolPresetViewEntry> Entry : UserPresetCollectionTreeView->GetSelectedItems())
 	{
 		Entry->bIsRenaming = true;
+		Entry->bRenameCommitPending = true;
 	}
 }
 

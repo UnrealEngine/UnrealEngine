@@ -54,6 +54,7 @@ public:
 		FSoftObjectPath CollectionPath;
 		bool bIsDefaultCollection = false;
 		bool bIsRenaming = false;
+		bool bRenameCommitPending = false;
 		FText EntryLabel;
 		FSlateBrush EntryIcon;
 		int32 Count = 0;
