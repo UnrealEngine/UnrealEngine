@@ -44,15 +44,16 @@ float3 LinearizeColor(float3 EncodedColor)
 	return (UICompositeEOTF == 0) ? pow(EncodedColor, UICompositeEOTFGamma) : sRGBToLinear(EncodedColor);
 }
 
-// InUIColor arrives already scaled by InUILevel (folded into UILuminance and clamped against the
-// display maximum on the C++ side); InUILevel only shapes the tonemap easing below.
-float3 ComposeUIAndScene(float3 SceneColor, float4 InUIColor, float InUILevel)
+// UI RGB may contain additive color even when alpha is zero. InUILevel only shapes the linear blend space's tonemap.
+float3 ComposeUIAndScene(float3 SceneColor, float4 UIColor, float InUILevel)
 {
 	BRANCH
-	if (InUIColor.a > 0.f)
+	if (any(UIColor > 0.f))
 	{
+		const float3x3 sRGB_2_Rec2020 = mul(XYZ_2_Rec2020_MAT, sRGB_2_XYZ_MAT);
+
 		BRANCH
-		if (InUIColor.a < 1.f)
+		if (UIColor.a < 1.f)
 		{
 			BRANCH
 			if (UICompositeBlend)
@@ -68,27 +69,25 @@ float3 ComposeUIAndScene(float3 SceneColor, float4 InUIColor, float InUILevel)
 				float OutL = 1.f / (Luminance + 1.f);
 
 				// Ease out remapping to avoid hard transitions where UI is near zero opacity
-				SceneColor *= lerp(1.f, OutL * InUILevel, InUIColor.a);
+				SceneColor *= lerp(1.f, OutL * InUILevel, UIColor.a);
 
-				// Composite in linear blend space
-				SceneColor = lerp(SceneColor, InUIColor.rgb, InUIColor.a);
+				// Decode covered color un-premultiplied and color above alpha as emission.
+				const float3 Covered = min(UIColor.rgb, UIColor.a);
+				const float3 UI = (UIColor.a > 0.f ? LinearizeColor(Covered / UIColor.a) * UIColor.a : 0.f) + LinearizeColor(UIColor.rgb - Covered);
+				SceneColor = mul(sRGB_2_Rec2020, UI) * UILuminance + (1.f - UIColor.a) * SceneColor;
 			}
 			else
 			{
-				// Convert inputs to gamma blend space
-				InUIColor.rgb = pow(saturate(InUIColor.rgb / UE_PQ_WHITE_NITS), UICompositeBlendInvGamma);
-				SceneColor = pow(saturate(SceneColor / UE_PQ_WHITE_NITS), UICompositeBlendInvGamma);
-
-				// Composite in gamma blend space
-				SceneColor = lerp(SceneColor, InUIColor.rgb, InUIColor.a);
-
-				// Convert result to nits
-				SceneColor = pow(SceneColor, UICompositeBlendGamma) * UE_PQ_WHITE_NITS;
+				// Un-premultiply by coverage; exact when the EOTF and blend gammas match.
+				const float Coverage = max(UIColor.a, max3(UIColor.r, UIColor.g, UIColor.b));
+				const float3 UI = pow(mul(sRGB_2_Rec2020, LinearizeColor(UIColor.rgb / Coverage)) * UILuminance, UICompositeBlendInvGamma) * Coverage;
+				const float3 Scene = pow(max(SceneColor, 0.f), UICompositeBlendInvGamma);
+				SceneColor = pow(UI + (1.f - UIColor.a) * Scene, UICompositeBlendGamma);
 			}
 		}
 		else
 		{
-			SceneColor = InUIColor.rgb;
+			SceneColor = mul(sRGB_2_Rec2020, LinearizeColor(UIColor.rgb)) * UILuminance;
 		}
 	}
 
@@ -108,20 +107,8 @@ float3 ApplyColorDeficiency(float3 Rec2020Color)
 	return Rec2020Color;
 }
 
-// About sRGB_2_Rec2020 in ComputeHDRUIColor/ComputeHDRSceneColor: to get consistent blending between UI and scene color, regardless of the swapchain format choice, we perform blending in the rec2020 color space, and
+// About sRGB_2_Rec2020 in ComputeHDRSceneColor: to get consistent blending between UI and scene color, regardless of the swapchain format choice, we perform blending in the rec2020 color space, and
 // move back to the output device space. Rec2020 is chosen over ScRGB because this is the way blending is currently being done in engine mode, and contains only positive values
-
-float4 ComputeHDRUIColor(float4 UIColor)
-{
-	const float3x3 sRGB_2_Rec2020 = mul(XYZ_2_Rec2020_MAT, sRGB_2_XYZ_MAT);
-
-	// Undo premultiplied alpha to apply in HDR blend space
-	UIColor.rgb = (UIColor.a > 0.) ? (UIColor.rgb / UIColor.a) : 0.;
-
-	UIColor.rgb = LinearizeColor(UIColor.rgb);
-	UIColor.rgb = mul(sRGB_2_Rec2020, UIColor.rgb) * UILuminance;
-	return UIColor;
-}
 
 float3 ComputeHDRSceneColor(float3 SceneColor)
 {
@@ -167,18 +154,14 @@ void Main(
 #endif
 
 #if (APPLY_COLOR_DEFICIENCY == 0)
-	// Composing a fully transparent UI texel leaves the scene color unchanged, so pass the scene through as-is.
-	// This skips the lossy EOTF decode/encode round trip, and the scene may only exist in SceneTexture (when the
-	// composite reads an intermediate scene target instead of a copy of the output).
+	// Avoid a lossy HDR round trip. Copy because the scene may be in an intermediate target.
 	BRANCH
-	if (bUICompositeSkipEmptyPixels != 0 && UIColor.a <= 0.0f)
+	if (bUICompositeSkipEmptyPixels != 0 && all(UIColor <= 0.0f))
 	{
 		OutColor = float4(Texture2DSample(SceneTexture, SceneSampler, Input.UV.xy).xyz, 0.0f);
 		return;
 	}
 #endif
-
-	UIColor = ComputeHDRUIColor(UIColor);
 
 	float3 SceneColor = Texture2DSample(SceneTexture, SceneSampler, Input.UV.xy).xyz;
 	SceneColor = ComputeHDRSceneColor(SceneColor);
@@ -236,16 +219,13 @@ void CompositeUICS(uint3 DispatchThreadId : SV_DispatchThreadID)
 #endif
 
 #if (APPLY_COLOR_DEFICIENCY == 0)
-	// Composing a fully transparent UI texel leaves the scene color unchanged, so keep the existing scene pixel
-	// and skip the scene read-modify-write and the lossy EOTF decode/encode round trip.
+	// Avoid a lossy HDR round trip and the scene read-modify-write.
 	BRANCH
-	if (bUICompositeSkipEmptyPixels != 0 && UIColor.a <= 0.0f)
+	if (bUICompositeSkipEmptyPixels != 0 && all(UIColor <= 0.0f))
 	{
 		return;
 	}
 #endif
-
-	UIColor = ComputeHDRUIColor(UIColor);
 
 	float3 SceneColor = RWSceneTexture[DispatchThreadId.xy].rgb;
 	SceneColor = ComputeHDRSceneColor(SceneColor);
@@ -287,8 +267,6 @@ void CompositeUIForBlur(FCompositeVertexInput Input, out float4 OutColor : SV_Ta
 		UIColor = float4(0,0,0,0);
 	}
 #endif
-	UIColor = ComputeHDRUIColor(UIColor);
-
 	float3 SceneColor = Texture2DSample(SceneTexture, UISampler, Input.UV.xy).xyz;
 	SceneColor = ComputeHDRSceneColor(SceneColor);
 	OutColor.xyz = ComposeUIAndScene(SceneColor.xyz, UIColor, UILevel);
