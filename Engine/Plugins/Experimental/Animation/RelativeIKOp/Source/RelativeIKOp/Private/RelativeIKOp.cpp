@@ -123,6 +123,12 @@ bool FIKRetargetRelativeIKOp::Initialize(
 	
 	// Set up (runtime) volume data
 	InitializeRuntimeVolumes(InProcessor);
+
+	// Pole vector chains (uses the same physics asset as the intersect volumes)
+	TArray<const FResolvedBoneChain*> TargetChains;
+	CacheBoneChains.GenerateValueArray(TargetChains);
+	const UPhysicsAsset* TargetIntersectAsset = (Settings.IntersectPhysicsAssetOverride) ? Settings.IntersectPhysicsAssetOverride : TargetPhysicsAsset;
+	UE::PoleVectorIntersect::FPoleVectorChainCache::BuildChainCaches(PoleVectorChainCaches, Settings.PoleVectorSettings, TargetIntersectAsset, TargetChains, InTargetSkeleton);
 	
 #if WITH_EDITOR
 	SetupDebugAttachComponents();
@@ -456,11 +462,24 @@ void FIKRetargetRelativeIKOp::RunAfterParent(
 	const TArray<FTransform>& InSourceGlobalPose,
 	TArray<FTransform>& OutTargetGlobalPose)
 {
-	if (!bIsInitialized || !Settings.bApplyPostSolvePinning)
+	if (!bIsInitialized || InProcessor.IsIKForcedOff())
 	{
 		return;
 	}
-	
+
+	const bool bDryRun = Settings.bDryRun && Settings.bDebugDraw;
+
+	// Runs before pinning so pins see the final chain pose (the chain end bone and its children aren't moved)
+	if (Settings.bEnablePoleVectorPush && !bDryRun)
+	{
+		PoleVectorPushOut(InProcessor, OutTargetGlobalPose);
+	}
+
+	if (!Settings.bApplyPostSolvePinning)
+	{
+		return;
+	}
+
 	for (int32 PinIdx = 0; PinIdx < PinBoneData.Num(); ++PinIdx)
 	{
 		FRelativePinBoneData& PinData = PinBoneData[PinIdx];
@@ -469,9 +488,8 @@ void FIKRetargetRelativeIKOp::RunAfterParent(
 		{
 			continue;
 		}
-		
+
 		const int32 NodeIdx = (PinNodeFrameIndex.IsValidIndex(PinIdx)) ? PinNodeFrameIndex[PinIdx] : INDEX_NONE;
-		bool bDryRun = Settings.bDryRun && Settings.bDebugDraw;
 		int32 TargetIdx = NodeTargetContainer.FindTargetIndex(NodeIdx);
 		FTransform PinTfm = TargetPoseOverlay[TargetBoneIdx];
 		if (!bDryRun && TargetIdx != INDEX_NONE)
@@ -523,6 +541,41 @@ void FIKRetargetRelativeIKOp::OnPlaybackReset()
 	bForceReset = true;
 }
 
+
+void FIKRetargetRelativeIKOp::PoleVectorPushOut(const FIKRetargetProcessor& Processor, TArray<FTransform>& OutTargetGlobalPose)
+{
+	const FRetargetSkeleton& TargetSkel = Processor.GetSkeleton(ERetargetSourceOrTarget::Target);
+
+	// IntersectBody -> BoneIdx lookup (IntersectBodies edits don't reinit, same as IntersectPushOut)
+	TArray<int32> IntersectBodySkelIdx;
+	IntersectBodySkelIdx.Reserve(Settings.IntersectBodies.Num());
+	for (const FName IntersectBody : Settings.IntersectBodies)
+	{
+		IntersectBodySkelIdx.Add(TargetSkel.FindBoneIndexByName(IntersectBody));
+	}
+
+	TArray<TTuple<float,FTransform>>* DebugPoleTfms = nullptr;
+#if WITH_EDITOR
+	TArray<TTuple<float,FTransform>> LocalDebugPoleTfms;
+	if (Settings.bDebugDraw)
+	{
+		DebugPoleTfms = &LocalDebugPoleTfms;
+	}
+#endif
+
+	for (const UE::PoleVectorIntersect::FPoleVectorChainCache& ChainCache : PoleVectorChainCaches)
+	{
+		ChainCache.ApplyIntersectRotation(Settings.PoleVectorSettings, TargetSkel, IntersectBodySkelIdx, TargetIntersectVolumes, OutTargetGlobalPose, DebugPoleTfms);
+	}
+
+#if WITH_EDITOR
+	if (Settings.bDebugDraw)
+	{
+		FScopeLock ScopeLock(&DebugDataMutex);
+		DebugDrawInfo.PoleSphereTfms = MoveTemp(LocalDebugPoleTfms);
+	}
+#endif
+}
 
 void FIKRetargetRelativeIKOp::InitializeBoneChainInfo(const FIKRetargetProcessor& InProcessor, const FIKRetargetRunIKRigOp* ParentRigOp)
 {
@@ -2521,6 +2574,15 @@ void FIKRetargetRelativeIKOp::DebugDraw(
 		// Show IK Goals (and contribs)
 		DrawSolverGoals(InPDI, InComponentTransform, InComponentScale, DebugDrawInfo.TargetGoals);
 	}
+
+	if (Settings.bEnablePoleVectorPush)
+	{
+		for (const TTuple<float,FTransform>& PoleSphere : DebugDrawInfo.PoleSphereTfms)
+		{
+			const FVector SphereLoc = InComponentTransform.TransformPosition(PoleSphere.Get<1>().GetLocation());
+			DrawWireSphere(InPDI, SphereLoc, FLinearColor::Yellow, PoleSphere.Get<0>() * InComponentScale, 16, SDPG_Foreground);
+		}
+	}
 }
 
 void FIKRetargetRelativeIKOp::DebugDrawBodyCoords(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugBodyTfmInfo>& BodyTfms) const
@@ -2719,6 +2781,7 @@ void FIKRetargetRelativeIKOp::ResetDebugInfo()
 	
 	DebugDrawInfo.PairRetargetInfo.Reset();
 	DebugDrawInfo.TargetGoals.Reset();
+	DebugDrawInfo.PoleSphereTfms.Reset();
 }
 
 

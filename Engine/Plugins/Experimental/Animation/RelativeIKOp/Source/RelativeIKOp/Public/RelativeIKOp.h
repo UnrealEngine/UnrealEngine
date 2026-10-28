@@ -10,6 +10,7 @@
 #include "RelativeConstraintTypes.h"
 #include "RelativeEffectorTypes.h"
 #include "RelativePinTypes.h"
+#include "RelativePoleVectorHelpers.h"
 #include "Retargeter/IKRetargetOps.h"
 #include "Retargeter/RetargetOps/PinBoneOp.h"
 #include "Retargeter/RetargetOps/RetargetOpUtils.h"
@@ -52,7 +53,6 @@ struct FDebugAttachMesh
 	FQuat OffsetRotation = FQuat::Identity;
 };
 #endif
-
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Relative IK Settings"))
 struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
@@ -294,6 +294,14 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(NotOverrideable))
 	TArray<FName> IntersectBodies;
 	
+	// Enable pole-vector based de-intersect for e.g. elbows
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pole Vectors")
+	bool bEnablePoleVectorPush = false;
+	
+	// Settings for pole-vector de-intersect
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pole Vectors", meta=(ReinitializeOnEdit,NotOverrideable,TitleProperty="BodyName"))
+	TArray<FIKRelativePoleVectorSettings> PoleVectorSettings;
+	
 	// TODO: Should all of this be editoronly?
 	// Draw source and target body pair relationships for current animation
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
@@ -469,6 +477,9 @@ private:
 	// Apply single/multibody pushout (pose overlay in/out)
 	void IntersectPushOut(const FRelativeBodyGraphData& GraphData, const TArray<FNodeFloorResult>& FloorResults, FPoseOverlay& OutPoseOverlay,FIKRetargetProcessor& Processor, const TArray<FTransform>& InSourceGlobalPose);
 
+	// Post-solve: rotate chains about their root->end axis to push pole bodies out of the intersect bodies
+	void PoleVectorPushOut(const FIKRetargetProcessor& Processor, TArray<FTransform>& OutTargetGlobalPose);
+
 	// Compute blended goal or attach bone locations for all solve targets
 	void LoadTargetLocations(TArray<FVector>& OutTargetLocs, const TArray<FIKRigGoal>& IKGoals);
 	
@@ -557,6 +568,8 @@ private:
 		TArray<FDebugConstraintSpace> PairRetargetInfo;
 		// Final goal (or post-solve) points with contributions
 		TArray<FDebugTargetSolveResult> TargetGoals;
+		// Pole vector push spheres (radius, transform)
+		TArray<TTuple<float,FTransform>> PoleSphereTfms;
 	};
 
 	void DebugDrawBodyCoords(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugBodyTfmInfo>& BodyTfms) const;
@@ -646,6 +659,8 @@ private:
 	FRelativeNodeVolumesContainer PinIntersectVolumes;
 	// Indexed by intersect body
 	FRelativeNodeVolumesContainer TargetIntersectVolumes;
+	// Per-chain pole vector push data (built on init from PoleVectorSettings body names)
+	TArray<UE::PoleVectorIntersect::FPoleVectorChainCache> PoleVectorChainCaches;
 	
 	// Generalized floor handling
 	int32 GraphFloorNodeIndex = INDEX_NONE;
