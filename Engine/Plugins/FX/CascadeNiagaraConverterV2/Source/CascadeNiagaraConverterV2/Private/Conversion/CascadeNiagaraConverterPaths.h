@@ -33,8 +33,10 @@ namespace CascadeConvPaths
 	extern const TCHAR* const DI_MakeQuaternion;
 	extern const TCHAR* const DI_MakeVector;
 	extern const TCHAR* const DI_MakeVector2D;
+	extern const TCHAR* const DI_MakeVector4FromVectorAndFloat;
 	extern const TCHAR* const DI_MultiplyFloat;
 	extern const TCHAR* const DI_MultiplyInt;
+	extern const TCHAR* const DI_MultiplyLinearColor;
 	extern const TCHAR* const DI_MultiplyQuaternions;
 	extern const TCHAR* const DI_MultiplyVec2;
 	extern const TCHAR* const DI_MultiplyVector;

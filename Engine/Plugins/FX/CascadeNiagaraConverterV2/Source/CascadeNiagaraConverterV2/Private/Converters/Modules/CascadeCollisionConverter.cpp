@@ -34,6 +34,12 @@ public:
 			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_Collision)),
 			ECascadeConvScriptExecutionCategory::ParticleUpdate);
 
+		// Collision writes its response into velocity and requires the solver after it; don't rely on a force or velocity module adding it.
+		Emitter->FindOrAddModuleScript(
+			TEXT("SolveForcesAndVelocity"),
+			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_SolveForcesAndVelocity)),
+			ECascadeConvScriptExecutionCategory::ParticleUpdate);
+
 		const bool bGpuEmitter = Args.TypeDataModule != nullptr && Args.TypeDataModule->IsA<UParticleModuleTypeDataGpu>();
 
 		// GPU emitter: select depth buffer vs distance fields via the "GPU Collision Type" static switch.

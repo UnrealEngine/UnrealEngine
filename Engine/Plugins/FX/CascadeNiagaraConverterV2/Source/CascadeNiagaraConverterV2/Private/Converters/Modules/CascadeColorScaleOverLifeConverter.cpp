@@ -22,41 +22,37 @@ public:
 		UParticleModuleColorScaleOverLife* Module = CastChecked<UParticleModuleColorScaleOverLife>(Args.CascadeModule);
 		UCascadeConvEmitterContext* Emitter = Args.EmitterContext;
 
-		// A Cascade emitter can stack several Color Scale Over Life modules, each multiplying the colour. Give each its
-		// own ScaleColor instance so they chain: the first scales the initial colour, later ones scale the running
-		// Particles.Color the previous instance wrote.
-		const int32 InstanceIndex = Emitter->NextModuleInstanceIndex(TEXT("ColorScaleOverLife"));
-		const FString ModuleName = InstanceIndex == 0 ? TEXT("ColorScaleOverLife") : FString::Printf(TEXT("ColorScaleOverLife_%d"), InstanceIndex);
-		UCascadeConvScriptContext* ColorScaleScript = Emitter->FindOrAddModuleScript(
-			ModuleName,
-			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_ScaleColor)),
-			ECascadeConvScriptExecutionCategory::ParticleUpdate);
-
 		const FName DistributionIndexer = Module->bEmitterTime ? CascadeConvPaths::Attr_EmitterLoopedAge : CascadeConvPaths::Attr_ParticlesNormalizedAge;
 		UCascadeConvScriptInput* ColorScaleInput = CreateScriptInputForDistribution(Module->ColorScaleOverLife.Distribution, DistributionIndexer);
 		UCascadeConvScriptInput* AlphaScaleInput = CreateScriptInputForDistribution(Module->AlphaScaleOverLife.Distribution, DistributionIndexer);
 
-		// Chained instances scale the running colour. The first scales the initial colour, unless a ColorOverLife
-		// module is present (then it scales the live colour).
-		UCascadeConvScriptInput* ColorValueInput;
+		// Cascade resets colour to BaseColor each frame; scales then multiply it in stack order and ColorOverLife assigns it.
+		const int32 InstanceIndex = Emitter->NextModuleInstanceIndex(TEXT("ColorScaleOverLife"));
 		if (InstanceIndex > 0)
 		{
-			ColorValueInput = CreateScriptInputLinkedParameter(TEXT("Particles.Color"), ECascadeConvScriptInputType::LinearColor);
-			ColorScaleScript->SetPreserveStackOrder(true);
+			// Not ScaleColor: its accumulated factor would keep scales that a ColorOverLife has since overwritten.
+			UCascadeConvScriptContext* FactorScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MakeVector4FromVectorAndFloat)));
+			FactorScript->SetParameter(TEXT("Vector (RGB)"), ColorScaleInput);
+			FactorScript->SetParameter(TEXT("Float (Alpha)"), AlphaScaleInput);
+
+			UCascadeConvScriptContext* MultiplyScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyLinearColor)));
+			MultiplyScript->SetParameter(TEXT("Linear Color"), CreateScriptInputLinkedParameter(TEXT("Particles.Color"), ECascadeConvScriptInputType::LinearColor));
+			MultiplyScript->SetParameter(TEXT("Scale Factor"), CreateScriptInputDynamic(FactorScript, ECascadeConvScriptInputType::Vec4));
+			Emitter->SetParameterDirectly(TEXT("Particles.Color"), CreateScriptInputDynamic(MultiplyScript, ECascadeConvScriptInputType::LinearColor), ECascadeConvScriptExecutionCategory::ParticleUpdate);
+			return;
 		}
-		else
-		{
-			ColorValueInput = CreateScriptInputLinkedParameter(TEXT("Particles.Initial.Color"), ECascadeConvScriptInputType::LinearColor);
-			UCascadeConvScriptContext* ColorOverLifeModule = Emitter->FindModuleScript(TEXT("ColorOverLife"));
-			if (ColorOverLifeModule != nullptr && ColorOverLifeModule->GetModuleEnabled())
-			{
-				ColorValueInput = CreateScriptInputLinkedParameter(TEXT("Particles.Color"), ECascadeConvScriptInputType::LinearColor);
-			}
-		}
+
+		// The first scale starts from the initial colour, or from the live colour when a ColorOverLife ran before it.
+		UCascadeConvScriptContext* ColorOverLifeModule = Emitter->FindModuleScript(TEXT("ColorOverLife"));
+		const bool bScaleLiveColor = ColorOverLifeModule != nullptr && ColorOverLifeModule->GetModuleEnabled();
+		UCascadeConvScriptContext* ColorScaleScript = Emitter->FindOrAddModuleScript(
+			TEXT("ColorScaleOverLife"),
+			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_ScaleColor)),
+			ECascadeConvScriptExecutionCategory::ParticleUpdate);
 
 		ColorScaleScript->SetParameter(TEXT("Scale RGB"), ColorScaleInput);
 		ColorScaleScript->SetParameter(TEXT("Scale Alpha"), AlphaScaleInput);
-		ColorScaleScript->SetParameter(TEXT("Color Value To Scale"), ColorValueInput);
+		ColorScaleScript->SetParameter(TEXT("Color Value To Scale"), CreateScriptInputLinkedParameter(bScaleLiveColor ? TEXT("Particles.Color") : TEXT("Particles.Initial.Color"), ECascadeConvScriptInputType::LinearColor));
 	}
 };
 

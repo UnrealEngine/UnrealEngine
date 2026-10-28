@@ -21,13 +21,15 @@ namespace CascadeConvPaths
 	const TCHAR* const DI_FloatFromVector = TEXT("/Niagara/DynamicInputs/TypeConversions/MakeFloatFromVector.MakeFloatFromVector");
 	const TCHAR* const DI_IntFromFloat = TEXT("/Niagara/DynamicInputs/TypeConversions/MakeIntFromFloat.MakeIntFromFloat");
 	const TCHAR* const DI_LerpFloat = TEXT("/Niagara/DynamicInputs/Lerp/Lerp_Float.Lerp_Float");
-	const TCHAR* const DI_LerpVec2 = TEXT("/Niagara/DynamicInputs/Lerp/Lerp_Vec2.Lerp_Vec2");
+	const TCHAR* const DI_LerpVec2 = TEXT("/Niagara/DynamicInputs/Lerp/Lerp_Vector2.Lerp_Vector2");
 	const TCHAR* const DI_LerpVector = TEXT("/Niagara/DynamicInputs/Lerp/Lerp_Vector.Lerp_Vector");
 	const TCHAR* const DI_MakeQuaternion = TEXT("/Niagara/DynamicInputs/Rotation/MakeQuaternion.MakeQuaternion");
 	const TCHAR* const DI_MakeVector = TEXT("/Niagara/DynamicInputs/TypeConversions/MakeVector.MakeVector");
 	const TCHAR* const DI_MakeVector2D = TEXT("/Niagara/DynamicInputs/TypeConversions/MakeVector2D.MakeVector2D");
+	const TCHAR* const DI_MakeVector4FromVectorAndFloat = TEXT("/Niagara/DynamicInputs/LinearColor/MakeVector4FromVectorAndFloat.MakeVector4FromVectorAndFloat");
 	const TCHAR* const DI_MultiplyFloat = TEXT("/Niagara/DynamicInputs/Multiply/Multiply_Float.Multiply_Float");
 	const TCHAR* const DI_MultiplyInt = TEXT("/Niagara/DynamicInputs/Multiply/Multiply_Int.Multiply_Int");
+	const TCHAR* const DI_MultiplyLinearColor = TEXT("/Niagara/DynamicInputs/LinearColor/MultiplyLinearColor.MultiplyLinearColor");
 	const TCHAR* const DI_MultiplyQuaternions = TEXT("/Niagara/DynamicInputs/Rotation/MultiplyQuaternion.MultiplyQuaternion");
 	const TCHAR* const DI_MultiplyVec2 = TEXT("/Niagara/DynamicInputs/Multiply/Multiply_Vector2.Multiply_Vector2");
 	const TCHAR* const DI_MultiplyVector = TEXT("/Niagara/DynamicInputs/Multiply/Multiply_Vector.Multiply_Vector");
