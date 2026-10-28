@@ -162,7 +162,8 @@ void UMovieScene3DAttachTrackRecorder::RecordAttachmentAtFrame(const FFrameNumbe
 			if (!bHasComponentBaselineAttachment)
 			{
 				bHasComponentBaselineAttachment = true;
-				if (AttachedToActor
+				if (AttachParent
+					&& AttachedToActor
 					&& AttachedToActor == SceneComp->GetOwner()
 					&& UE::Private::AttachTrackRecorder::IsAttachmentRestoredOnSpawn(*AttachParent))
 				{
