@@ -49,11 +49,17 @@ TSoftClassPtr<ASlateIMInGameWidgetBase> FSlateIMInGameWidgetModularFeature::Find
 
 void FSlateIMInGameWidgetModularFeature::ToggleWidget(UWorld* World)
 {
+	if (!World)
+	{
+		return;
+	}
+
 	for (FConstPlayerControllerIterator Iterator=World->GetPlayerControllerIterator(); Iterator; ++Iterator)
 	{
 		if (APlayerController* PlayerController = Iterator->Get())
 		{
-			if (PlayerController->IsLocalController())
+			// No cheat manager until cheats are enabled for the controller, e.g. while PIE is still starting
+			if (PlayerController->IsLocalController() && PlayerController->CheatManager)
 			{
 				if (USlateIMInGameWidgetCheatManager* WidgetCheatManager = PlayerController->CheatManager->FindCheatManagerExtension<USlateIMInGameWidgetCheatManager>())
 				{
