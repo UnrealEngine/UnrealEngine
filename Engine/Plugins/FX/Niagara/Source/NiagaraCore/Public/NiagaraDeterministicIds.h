@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Misc/Guid.h"
+#include "UObject/NameTypes.h"
 
 class UObject;
 
@@ -29,10 +31,10 @@ namespace UE::Niagara::DeterministicIds
 	};
 
 	/**
-	 * True when an id for Owner may be derived: Owner is not in the transient package or a transient package, and no
-	 * transaction is active unless the id is rebuilt from saved data (routing PostLoad, an export being constructed by
-	 * the linker, or a SavedData FLoadFixupScope). Transactions are detected through GUndo, which is only read on the
-	 * game thread.
+	 * True when an id for Owner may be derived: Owner is not in a transient package (in the transient package, only objects
+	 * inside the copy of the open FMergeCopyScope qualify), and no transaction is active unless the id is rebuilt from saved
+	 * data (routing PostLoad, an export being constructed by the linker, or a SavedData FLoadFixupScope). Transactions are
+	 * detected through GUndo, which is only read on the game thread.
 	 */
 	NIAGARACORE_API bool CanDeriveId(const UObject* Owner);
 
@@ -57,6 +59,28 @@ namespace UE::Niagara::DeterministicIds
 
 	private:
 		ELoadFixupSource Source;
+	};
+
+	/**
+	 * Covers a merge from a parent emitter into Emitter. The merge builds its result as a copy in the transient package and then
+	 * moves the copy's objects into Emitter. The copy gets a name derived from Emitter's path and version (see ReserveCopyName),
+	 * and while the scope is open ids set on objects inside the copy may be derived like ids of objects in Emitter's package.
+	 */
+	class FMergeCopyScope
+	{
+	public:
+		NIAGARACORE_API FMergeCopyScope(const UObject& Emitter, const FGuid& Version);
+		NIAGARACORE_API ~FMergeCopyScope();
+
+		FMergeCopyScope(const FMergeCopyScope&) = delete;
+		FMergeCopyScope& operator=(const FMergeCopyScope&) = delete;
+
+		/** The name to create the copy with in the transient package. An older copy that still holds it is renamed out of the way. */
+		NIAGARACORE_API FName ReserveCopyName() const;
+
+	private:
+		FName CopyName;
+		FName PreviousCopyName;
 	};
 }
 #endif // WITH_EDITORONLY_DATA

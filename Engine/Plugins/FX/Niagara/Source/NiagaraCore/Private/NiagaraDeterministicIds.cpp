@@ -5,6 +5,7 @@
 #if WITH_EDITORONLY_DATA
 
 #include "CoreGlobals.h"
+#include "Misc/StringBuilder.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectThreadContext.h"
@@ -15,10 +16,27 @@ namespace UE::Niagara::DeterministicIds
 	{
 		static thread_local int32 LoadFixupDepth = 0;
 		static thread_local int32 SavedDataFixupDepth = 0;
+		static thread_local FName MergeCopyName;
 
 		static bool IsRebuildingSavedData(const UObject& Owner)
 		{
 			return SavedDataFixupDepth > 0 || FUObjectThreadContext::Get().IsRoutingPostLoad || Owner.HasAnyFlags(RF_NeedLoad);
+		}
+
+		static bool IsInMergeCopy(const UObject& Owner)
+		{
+			if (MergeCopyName.IsNone())
+			{
+				return false;
+			}
+
+			const UPackage* TransientPackage = GetTransientPackage();
+			const UObject* Object = &Owner;
+			while (Object->GetOuter() != nullptr && Object->GetOuter() != TransientPackage)
+			{
+				Object = Object->GetOuter();
+			}
+			return Object->GetOuter() == TransientPackage && Object->GetFName() == MergeCopyName;
 		}
 	}
 
@@ -30,7 +48,18 @@ namespace UE::Niagara::DeterministicIds
 		}
 
 		const UPackage* Package = Owner->GetPackage();
-		if (Package == nullptr || Package == GetTransientPackage() || Package->HasAnyFlags(RF_Transient))
+		if (Package == nullptr)
+		{
+			return false;
+		}
+		if (Package == GetTransientPackage())
+		{
+			if (!Private::IsInMergeCopy(*Owner))
+			{
+				return false;
+			}
+		}
+		else if (Package->HasAnyFlags(RF_Transient))
 		{
 			return false;
 		}
@@ -66,6 +95,31 @@ namespace UE::Niagara::DeterministicIds
 		{
 			--Private::SavedDataFixupDepth;
 		}
+	}
+
+	FMergeCopyScope::FMergeCopyScope(const UObject& Emitter, const FGuid& Version)
+		: PreviousCopyName(Private::MergeCopyName)
+	{
+		TStringBuilder<256> Key;
+		Emitter.GetPathName(nullptr, Key);
+		Key << TEXT("|MergeCopy|") << Version;
+		CopyName = FName(*WriteToString<64>(TEXT("NiagaraMergeCopy_"), FGuid::NewDeterministicGuid(Key.ToView()).ToString(EGuidFormats::Digits)));
+		Private::MergeCopyName = CopyName;
+	}
+
+	FMergeCopyScope::~FMergeCopyScope()
+	{
+		Private::MergeCopyName = PreviousCopyName;
+	}
+
+	FName FMergeCopyScope::ReserveCopyName() const
+	{
+		UPackage* TransientPackage = GetTransientPackage();
+		if (UObject* OlderCopy = StaticFindObjectFast(nullptr, TransientPackage, CopyName))
+		{
+			OlderCopy->Rename(nullptr, TransientPackage, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+		}
+		return CopyName;
 	}
 }
 

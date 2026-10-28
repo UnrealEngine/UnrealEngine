@@ -484,7 +484,7 @@ private:
 	TArray<FVersionedNiagaraEmitter> OldParentLastMergeValues;
 };
 
-UNiagaraEmitter* UNiagaraEmitter::DuplicateWithoutMerging(UObject* InOuter)
+UNiagaraEmitter* UNiagaraEmitter::DuplicateWithoutMerging(UObject* InOuter, FName InName)
 {
 	UNiagaraEmitter* Duplicate;
 	{
@@ -493,6 +493,7 @@ UNiagaraEmitter* UNiagaraEmitter::DuplicateWithoutMerging(UObject* InOuter)
 		// Reset the linker to the last version to make sure PostLoad on the duplicated object is not doing any data conversion, squashing new properties with not properly initialized _DEPRECATED members.
 		ResetLoaders(InOuter->GetPackage());
 		FObjectDuplicationParameters DuplicationParameters(this, InOuter);
+		DuplicationParameters.DestName = InName;
 		DuplicationParameters.FlagMask = GetFlags() & ~(RF_Standalone | RF_Public);
 		Duplicate = Cast<UNiagaraEmitter>(StaticDuplicateObjectEx(DuplicationParameters));
 	}
@@ -2894,6 +2895,15 @@ void UNiagaraEmitter::DisableVersioning(const FGuid& VersionGuidToUse)
 		}
 	}
 	DataToUse.Version = FNiagaraAssetVersion(); // reset and create new guid
+	// A copy made while loading or compiling (a merge result, the parent state it records) is rebuilt from the same saved data
+	// every time, so its version id is derived rather than random.
+	if (UE::Niagara::DeterministicIds::IsEnabled(this))
+	{
+		TStringBuilder<256> Key;
+		GetPathName(nullptr, Key);
+		Key << TEXT("|DisableVersioning|") << ExposedVersion << TEXT('|') << VersionGuidToUse;
+		DataToUse.Version.VersionGuid = FGuid::NewDeterministicGuid(Key.ToView());
+	}
 	ExposedVersion = DataToUse.Version.VersionGuid;	
 	VersionData.Empty();
 	VersionData.Add(DataToUse);

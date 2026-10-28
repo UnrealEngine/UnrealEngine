@@ -9,6 +9,7 @@
 #include "EdGraphSchema_Niagara.h"
 #include "NiagaraGraph.h"
 #include "NiagaraDataInterface.h"
+#include "NiagaraDeterministicIds.h"
 #include "NiagaraMessages.h"
 #include "NiagaraNodeInput.h"
 #include "NiagaraNodeOutput.h"
@@ -1554,6 +1555,8 @@ FNiagaraScriptMergeManager::EmitterMergeState FNiagaraScriptMergeManager::GetEmi
 INiagaraMergeManager::FMergeEmitterResults FNiagaraScriptMergeManager::MergeEmitter(const FVersionedNiagaraEmitter& Parent, const FVersionedNiagaraEmitter& ParentAtLastMerge, const FVersionedNiagaraEmitter& Instance) const
 {
 	SCOPE_CYCLE_COUNTER(STAT_NiagaraEditor_ScriptMergeManager_MergeEmitter);
+	// The merged copy is moved into the instance afterwards, so the ids created in it are saved with the instance.
+	const UE::Niagara::DeterministicIds::FMergeCopyScope MergeCopyScope(*Instance.Emitter, Instance.Version);
 	FMergeEmitterResults MergeResults;
 	const bool bNoParentAtLastMerge = (ParentAtLastMerge.Emitter == nullptr);
 	FVersionedNiagaraEmitter FirstEmitterToDiffAgainst = bNoParentAtLastMerge ? Parent : ParentAtLastMerge;
@@ -1573,7 +1576,7 @@ INiagaraMergeManager::FMergeEmitterResults FNiagaraScriptMergeManager::MergeEmit
 		// If there were differences from the parent or the parent diff failed we can just return a copy of the parent as the merged instance since there
 		// were no changes in the instance which need to be applied.
 		MergeResults.MergeResult = EMergeEmitterResult::SucceededDifferencesApplied;
-		MergeResults.MergedInstance = Parent.Emitter->DuplicateWithoutMerging(GetTransientPackage());
+		MergeResults.MergedInstance = Parent.Emitter->DuplicateWithoutMerging(GetTransientPackage(), MergeCopyScope.ReserveCopyName());
 		MergeResults.MergedInstance->DisableVersioning(Parent.Version);
 		FVersionedNiagaraEmitterData* MergedEmitterData = MergeResults.MergedInstance->GetLatestEmitterData();
 		MergedEmitterData->ParentScratchPads->AppendScripts(MergedEmitterData->ScratchPads);
@@ -1613,7 +1616,7 @@ INiagaraMergeManager::FMergeEmitterResults FNiagaraScriptMergeManager::MergeEmit
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(EmitterMergeState::CopyProperties);
 
-		UNiagaraEmitter* MergedInstance = Parent.Emitter->DuplicateWithoutMerging(GetTransientPackage());
+		UNiagaraEmitter* MergedInstance = Parent.Emitter->DuplicateWithoutMerging(GetTransientPackage(), MergeCopyScope.ReserveCopyName());
 		MergedInstance->DisableVersioning(Parent.Version);
 		FVersionedNiagaraEmitter VersionedMergedInstance = FVersionedNiagaraEmitter(MergedInstance, Parent.Version);
 		TSharedRef<FNiagaraEmitterMergeAdapter> MergedInstanceAdapter = MakeShared<FNiagaraEmitterMergeAdapter>(VersionedMergedInstance);
