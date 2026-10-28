@@ -13,7 +13,6 @@
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "SSettingsEditorCheckoutNotice.h"
-#include "UObject/NameTypes.h"
 #include "UObject/Package.h"
 
 namespace UE::Audio::EditorScripting
@@ -141,26 +140,12 @@ namespace UE::Audio::EditorScripting
 			return false;
 		}
 
-		// FName asserts on anything this long, so reject it before building one.
-		if (AssetName.Len() >= NAME_SIZE)
-		{
-			RaiseError(FunctionName, FString::Printf(TEXT("AssetName is %d characters; the limit is %d"), AssetName.Len(), NAME_SIZE - 1));
-			return false;
-		}
-
 		OutInternalPackagePath = ToInternalPath(PackagePath);
 		const FString PackageName = OutInternalPackagePath / AssetName;
 		FText Reason;
 		if (!FPackageName::IsValidLongPackageName(PackageName, false, &Reason))
 		{
 			RaiseError(FunctionName, FString::Printf(TEXT("'%s' is not a valid asset path: %s"), *(PackagePath / AssetName), *Reason.ToString()));
-			return false;
-		}
-
-		// Stricter than the package check; AssetTools opens a modal dialog if this fails.
-		if (!FName(*AssetName).IsValidObjectName(Reason))
-		{
-			RaiseError(FunctionName, FString::Printf(TEXT("'%s' is not a valid asset name: %s"), *AssetName, *Reason.ToString()));
 			return false;
 		}
 
