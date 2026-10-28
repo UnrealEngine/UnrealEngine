@@ -64,7 +64,7 @@ private:
 	TSharedRef<SWidget> MakeToolbar();
 	FReply CopyAsText() const;
 	void OnDiffSelectionChanged(TConstArrayView<const FNiagaraDiffEntry*> Chain);
-	/** Returns false, leaving the stacks showing, when either side's scratch pad can't be found. */
+	/** Returns false, leaving the stacks showing, when a side the entry should have a scratch pad on doesn't. */
 	bool ShowScratchPad(const FNiagaraDiffEntry& OwnerEntry, const FNiagaraDiffEntry& ScratchPadEntry);
 	bool IsShowingScratchPad() const;
 	EVisibility GetScratchPadControlsVisibility() const;

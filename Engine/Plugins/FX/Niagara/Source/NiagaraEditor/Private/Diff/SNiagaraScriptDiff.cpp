@@ -9,13 +9,17 @@
 #include "Diff/SNiagaraDiffTree.h"
 #include "Diff/SNiagaraDiffVersionPicker.h"
 #include "EdGraph/EdGraphPin.h"
+#include "EdGraphNode_Comment.h"
 #include "GraphEditor.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/ConfigCacheIni.h"
 #include "NiagaraGraph.h"
 #include "NiagaraNodeFactory.h"
+#include "NiagaraNodeParameterMapGet.h"
+#include "NiagaraNodeParameterMapSet.h"
 #include "NiagaraScript.h"
 #include "NiagaraScriptSource.h"
+#include "NiagaraScriptVariable.h"
 #include "Styling/AppStyle.h"
 #include "UObject/SoftObjectPath.h"
 #include "Widgets/Input/SButton.h"
@@ -31,7 +35,7 @@
 
 namespace SNiagaraScriptDiffPrivate
 {
-	/** One side's read-only graph, with a picker for which of the script's versions it shows. */
+	/** One side's read-only graph, with a picker for which of the script's versions it shows; a null script means this side doesn't have it. */
 	class SGraphPane : public SCompoundWidget
 	{
 	public:
@@ -53,6 +57,23 @@ namespace SNiagaraScriptDiffPrivate
 			DiffResults = InArgs._DiffResults;
 			FocusedDiffResult = InArgs._FocusedDiffResult;
 			OnVersionChanged = InArgs._OnVersionChanged;
+
+			if (Script == nullptr)
+			{
+				ChildSlot
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight().Padding(4.0f)
+					[
+						SNew(STextBlock).Text(InArgs._Title).ToolTipText(InArgs._Title).Font(FAppStyle::GetFontStyle("BoldFont"))
+					]
+					+ SVerticalBox::Slot().FillHeight(1.0f).HAlign(HAlign_Center).VAlign(VAlign_Center)
+					[
+						SNew(STextBlock).Text(LOCTEXT("NoScript", "Not in this revision."))
+					]
+				];
+				return;
+			}
 
 			ChildSlot
 			[
@@ -84,7 +105,7 @@ namespace SNiagaraScriptDiffPrivate
 
 		FGuid GetVersion() const
 		{
-			return VersionPicker->GetVersion();
+			return VersionPicker.IsValid() ? VersionPicker->GetVersion() : FGuid();
 		}
 
 		/** Replaced when the version changes; null if the version has no graph. */
@@ -96,7 +117,7 @@ namespace SNiagaraScriptDiffPrivate
 		UNiagaraGraph* GetGraph() const
 		{
 			const FGuid Version = GetVersion();
-			const UNiagaraScriptSource* Source = Version.IsValid() ? Cast<UNiagaraScriptSource>(Script->GetSource(Version)) : nullptr;
+			const UNiagaraScriptSource* Source = Script != nullptr && Version.IsValid() ? Cast<UNiagaraScriptSource>(Script->GetSource(Version)) : nullptr;
 			return Source ? Source->NodeGraph : nullptr;
 		}
 
@@ -174,6 +195,81 @@ namespace SNiagaraScriptDiffPrivate
 		return Pin ? *Pin : nullptr;
 	}
 
+	/** By id, then by name since parameters matched by name have a different id on each side. */
+	const UNiagaraScriptVariable* FindScriptVariable(const UNiagaraGraph* Graph, const FGuid& VariableGuid, FName VariableName)
+	{
+		if (Graph == nullptr)
+		{
+			return nullptr;
+		}
+		const UNiagaraScriptVariable* FoundByName = nullptr;
+		for (const TPair<FNiagaraVariable, TObjectPtr<UNiagaraScriptVariable>>& Pair : Graph->GetAllMetaData())
+		{
+			if (Pair.Value != nullptr && Pair.Value->Metadata.GetVariableGuid() == VariableGuid)
+			{
+				return Pair.Value;
+			}
+			if (Pair.Value != nullptr && Pair.Value->Variable.GetName() == VariableName)
+			{
+				FoundByName = Pair.Value;
+			}
+		}
+		return FoundByName;
+	}
+
+	/** The Map Get outputs and Map Set inputs that read or write the parameter, in node order. */
+	TArray<UEdGraphPin*> FindParameterMapPins(const UNiagaraGraph* Graph, FName ParameterName)
+	{
+		TArray<UEdGraphPin*> Pins;
+		if (Graph == nullptr)
+		{
+			return Pins;
+		}
+		TArray<UEdGraphNode*> Nodes(Graph->Nodes);
+		Nodes.RemoveAll([](const UEdGraphNode* Node) { return Node == nullptr; });
+		Nodes.Sort([](const UEdGraphNode& A, const UEdGraphNode& B) { return A.NodeGuid < B.NodeGuid; });
+		for (UEdGraphNode* Node : Nodes)
+		{
+			const bool bIsGet = Node->IsA<UNiagaraNodeParameterMapGet>();
+			if (!bIsGet && !Node->IsA<UNiagaraNodeParameterMapSet>())
+			{
+				continue;
+			}
+			const EEdGraphPinDirection ParameterDirection = bIsGet ? EGPD_Output : EGPD_Input;
+			for (UEdGraphPin* Pin : Node->Pins)
+			{
+				if (Pin->Direction == ParameterDirection && !Pin->bHidden && Pin->PinName == ParameterName)
+				{
+					Pins.Add(Pin);
+				}
+			}
+		}
+		return Pins;
+	}
+
+	/** Every node of a script only one side has, for highlighting it all as added or removed. */
+	void AddWholeGraphResults(const UNiagaraGraph* Graph, bool bIsOldSide, TArray<FDiffSingleResult>& OutResults)
+	{
+		if (Graph == nullptr)
+		{
+			return;
+		}
+		for (UEdGraphNode* Node : Graph->Nodes)
+		{
+			if (Node == nullptr || Node->IsA<UEdGraphNode_Comment>())
+			{
+				continue;
+			}
+			FDiffSingleResult Result;
+			Result.Node1 = bIsOldSide ? Node : nullptr;
+			Result.Node2 = bIsOldSide ? nullptr : Node;
+			Result.Diff = bIsOldSide ? EDiffType::NODE_REMOVED : EDiffType::NODE_ADDED;
+			Result.Category = bIsOldSide ? EDiffType::SUBTRACTION : EDiffType::ADDITION;
+			Result.DisplayString = Node->GetNodeTitle(ENodeTitleType::ListView);
+			OutResults.Add(Result);
+		}
+	}
+
 	constexpr const TCHAR* ConfigSection = TEXT("NiagaraScriptDiff");
 
 	EDiffType::Category GetDiffCategory(ENiagaraDiffKind Kind)
@@ -195,7 +291,7 @@ void SNiagaraScriptDiffGraphs::Construct(const FArguments& InArgs)
 	GConfig->GetBool(SNiagaraScriptDiffPrivate::ConfigSection, TEXT("bLinkGraphViews"), bLinkGraphViews, GEditorPerProjectIni);
 }
 
-void SNiagaraScriptDiffGraphs::SetScripts(UNiagaraScript& OldScript, UNiagaraScript& NewScript, const FText& OldTitle, const FText& NewTitle, const FGuid& OldVersion, const FGuid& NewVersion)
+void SNiagaraScriptDiffGraphs::SetScripts(UNiagaraScript* OldScript, UNiagaraScript* NewScript, const FText& OldTitle, const FText& NewTitle, const FGuid& OldVersion, const FGuid& NewVersion)
 {
 	using namespace SNiagaraScriptDiffPrivate;
 
@@ -210,7 +306,7 @@ void SNiagaraScriptDiffGraphs::SetScripts(UNiagaraScript& OldScript, UNiagaraScr
 		+ SSplitter::Slot().Value(0.5f)
 		[
 			SAssignNew(OldPane, SGraphPane)
-			.Script(&OldScript)
+			.Script(OldScript)
 			.Title(FText::Format(LOCTEXT("OldPaneTitle", "Old: {0}"), OldTitle))
 			.Version(OldVersion)
 			.AllowVersionChange(bAllowVersionChange)
@@ -221,7 +317,7 @@ void SNiagaraScriptDiffGraphs::SetScripts(UNiagaraScript& OldScript, UNiagaraScr
 		+ SSplitter::Slot().Value(0.5f)
 		[
 			SAssignNew(NewPane, SGraphPane)
-			.Script(&NewScript)
+			.Script(NewScript)
 			.Title(FText::Format(LOCTEXT("NewPaneTitle", "New: {0}"), NewTitle))
 			.Version(NewVersion)
 			.AllowVersionChange(bAllowVersionChange)
@@ -256,6 +352,15 @@ void SNiagaraScriptDiffGraphs::SetDiff(const FNiagaraDiffEntry& Root)
 	UpdateGraphViewLock();
 }
 
+void SNiagaraScriptDiffGraphs::SetWholeScriptDiff()
+{
+	DiffResults->Reset();
+	DiffResultByEntry.Reset();
+	FocusedDiffResult = INDEX_NONE;
+	SNiagaraScriptDiffPrivate::AddWholeGraphResults(OldPane.IsValid() ? OldPane->GetGraph() : nullptr, true, *DiffResults);
+	SNiagaraScriptDiffPrivate::AddWholeGraphResults(NewPane.IsValid() ? NewPane->GetGraph() : nullptr, false, *DiffResults);
+}
+
 TSharedRef<SWidget> SNiagaraScriptDiffGraphs::MakeLinkViewsToggle()
 {
 	return SNew(SCheckBox)
@@ -283,7 +388,7 @@ void SNiagaraScriptDiff::Construct(const FArguments& InArgs)
 	// The toolbar holds the tree's and graphs' toggles, so both are made first.
 	SAssignNew(DiffTree, SNiagaraDiffTree).OnSelectionChanged(this, &SNiagaraScriptDiff::OnDiffSelectionChanged);
 	SAssignNew(Graphs, SNiagaraScriptDiffGraphs).OnVersionChanged(this, &SNiagaraScriptDiff::RunDiff);
-	Graphs->SetScripts(*OldViewScript, *NewViewScript, OldLabel, NewLabel, InArgs._OldVersion, InArgs._NewVersion);
+	Graphs->SetScripts(OldViewScript, NewViewScript, OldLabel, NewLabel, InArgs._OldVersion, InArgs._NewVersion);
 
 	ChildSlot
 	[
@@ -494,9 +599,45 @@ void SNiagaraScriptDiffGraphs::BuildDiffResults(const FNiagaraDiffEntry& Entry, 
 		}
 	}
 
+	if (Entry.Category == ENiagaraDiffCategory::ScriptParameter && Entry.Locator.ScriptParameterGuid.IsValid() && !Entry.bCosmetic && Entry.CountDifferences(false) > 0)
+	{
+		AddParameterResults(Entry);
+	}
+
 	for (const TSharedRef<FNiagaraDiffEntry>& Child : Entry.Children)
 	{
 		BuildDiffResults(*Child, NodeEntry);
+	}
+}
+
+void SNiagaraScriptDiffGraphs::AddParameterResults(const FNiagaraDiffEntry& ParameterEntry)
+{
+	using namespace SNiagaraScriptDiffPrivate;
+
+	const FName LabelName(*ParameterEntry.Label.ToString());
+	const UNiagaraGraph* OldGraph = OldPane->GetGraph();
+	const UNiagaraGraph* NewGraph = NewPane->GetGraph();
+	const UNiagaraScriptVariable* OldVariable = ParameterEntry.Kind == ENiagaraDiffKind::Added ? nullptr : FindScriptVariable(OldGraph, ParameterEntry.Locator.ScriptParameterGuid, LabelName);
+	const UNiagaraScriptVariable* NewVariable = ParameterEntry.Kind == ENiagaraDiffKind::Removed ? nullptr : FindScriptVariable(NewGraph, ParameterEntry.Locator.ScriptParameterGuid, LabelName);
+	const TArray<UEdGraphPin*> OldPins = OldVariable ? FindParameterMapPins(OldGraph, OldVariable->Variable.GetName()) : TArray<UEdGraphPin*>();
+	const TArray<UEdGraphPin*> NewPins = NewVariable ? FindParameterMapPins(NewGraph, NewVariable->Variable.GetName()) : TArray<UEdGraphPin*>();
+
+	// Pins are paired by node order only so selecting the parameter can jump both graphs at once.
+	for (int32 PinIndex = 0; PinIndex < FMath::Max(OldPins.Num(), NewPins.Num()); ++PinIndex)
+	{
+		FDiffSingleResult Result;
+		Result.Pin1 = OldPins.IsValidIndex(PinIndex) ? OldPins[PinIndex] : nullptr;
+		Result.Pin2 = NewPins.IsValidIndex(PinIndex) ? NewPins[PinIndex] : nullptr;
+		Result.Node1 = Result.Pin1 ? Result.Pin1->GetOwningNode() : nullptr;
+		Result.Node2 = Result.Pin2 ? Result.Pin2->GetOwningNode() : nullptr;
+		Result.Diff = ParameterEntry.Kind == ENiagaraDiffKind::Container ? EDiffType::PIN_DEFAULT_VALUE : EDiffType::NODE_PIN_COUNT;
+		Result.Category = GetDiffCategory(ParameterEntry.Kind);
+		Result.DisplayString = ParameterEntry.Label;
+		const int32 ResultIndex = DiffResults->Add(Result);
+		if (PinIndex == 0)
+		{
+			DiffResultByEntry.Add(&ParameterEntry, ResultIndex);
+		}
 	}
 }
 

@@ -33,14 +33,17 @@ public:
 
 	void Construct(const FArguments& InArgs);
 
-	/** The scripts must be kept alive by the owner; a version the script doesn't have, or an invalid guid, means the exposed version. */
-	void SetScripts(UNiagaraScript& OldScript, UNiagaraScript& NewScript, const FText& OldTitle, const FText& NewTitle, const FGuid& OldVersion, const FGuid& NewVersion);
+	/** The scripts must be kept alive by the owner; a null script is one the side doesn't have, and a version the script doesn't have, or an invalid guid, means the exposed version. */
+	void SetScripts(UNiagaraScript* OldScript, UNiagaraScript* NewScript, const FText& OldTitle, const FText& NewTitle, const FGuid& OldVersion, const FGuid& NewVersion);
 
 	FGuid GetOldVersion() const;
 	FGuid GetNewVersion() const;
 
 	/** Highlights the graph changes below Root, which must outlive this widget's use of it. */
 	void SetDiff(const FNiagaraDiffEntry& Root);
+
+	/** Highlights every node as added or removed, for a script only one side has. */
+	void SetWholeScriptDiff();
 
 	/** Jumps both graphs to the deepest highlighted entry in the root-first chain. */
 	void Focus(TConstArrayView<const FNiagaraDiffEntry*> Chain);
@@ -51,6 +54,8 @@ public:
 
 private:
 	void BuildDiffResults(const FNiagaraDiffEntry& Entry, const FNiagaraDiffEntry* NodeEntry);
+	/** Highlights the Map Get and Map Set pins that use the parameter. */
+	void AddParameterResults(const FNiagaraDiffEntry& ParameterEntry);
 	int32 GetFocusedDiffResult() const { return FocusedDiffResult; }
 	ECheckBoxState GetLinkGraphViewsState() const;
 	void OnLinkGraphViewsChanged(ECheckBoxState NewState);

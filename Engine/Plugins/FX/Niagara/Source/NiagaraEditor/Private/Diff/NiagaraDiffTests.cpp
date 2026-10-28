@@ -2,6 +2,7 @@
 
 #include "Diff/NiagaraDiffTests.h"
 
+#include "Algo/AllOf.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetToolsModule.h"
@@ -41,6 +42,7 @@
 #include "NiagaraNodeFunctionCall.h"
 #include "NiagaraNodeInput.h"
 #include "NiagaraNodeOutput.h"
+#include "NiagaraNodeParameterMapGet.h"
 #include "NiagaraNodeReroute.h"
 #include "NiagaraParameterMapHistory.h"
 #include "NiagaraRendererProperties.h"
@@ -164,6 +166,26 @@ namespace NiagaraDiffTestsPrivate
 	UNiagaraGraph& GetExposedGraph(UNiagaraScript& Script)
 	{
 		return *CastChecked<UNiagaraScriptSource>(Script.GetSource(Script.GetExposedVersion().VersionGuid))->NodeGraph;
+	}
+
+	TArray<UEdGraphPin*> FindMapGetPins(UNiagaraGraph& Graph, FName ParameterName)
+	{
+		TArray<UEdGraphPin*> Pins;
+		for (UEdGraphNode* Node : Graph.Nodes)
+		{
+			if (Node == nullptr || !Node->IsA<UNiagaraNodeParameterMapGet>())
+			{
+				continue;
+			}
+			for (UEdGraphPin* Pin : Node->Pins)
+			{
+				if (Pin->Direction == EGPD_Output && !Pin->bHidden && Pin->PinName == ParameterName)
+				{
+					Pins.Add(Pin);
+				}
+			}
+		}
+		return Pins;
 	}
 
 	UNiagaraNodeReroute* AddRerouteNode(UNiagaraGraph& Graph)
@@ -1910,6 +1932,30 @@ namespace NiagaraDiffTestsPrivate
 		Check(TEXT("ScriptDiffHighlightsOnlyChanges"), Results.Num() == 2, FString::Printf(TEXT("expected 2 results, got %d"), Results.Num()));
 	}
 
+	/** A changed parameter highlights every Map Get pin that reads it, on both sides. */
+	void CheckScriptDiffParameterPins(const FUnitTestReporter& Check)
+	{
+		EnsureHeadlessSlate();
+
+		const FSoftObjectPath ScriptPath(TEXT("/Niagara/Modules/Update/Color/ScaleColor.ScaleColor"));
+		UNiagaraScript* OldScript = LoadScriptCopy(ScriptPath);
+		UNiagaraScript* NewScript = LoadScriptCopy(ScriptPath);
+		UNiagaraGraph* NewGraph = NewScript ? &GetExposedGraph(*NewScript) : nullptr;
+		UNiagaraScriptVariable* Variable = NewGraph ? FindModuleInput(*NewGraph, [NewGraph](const UNiagaraScriptVariable& Candidate) { return !FindMapGetPins(*NewGraph, Candidate.Variable.GetName()).IsEmpty(); }) : nullptr;
+		if (OldScript == nullptr || Variable == nullptr)
+		{
+			Check(TEXT("ScriptDiffParameterPinsSetup"), false, TEXT("could not load the script or find a module input read by a Map Get"));
+			return;
+		}
+		const TArray<UEdGraphPin*> ReadingPins = FindMapGetPins(*NewGraph, Variable->Variable.GetName());
+		Variable->Metadata.Description = FText::FromString(TEXT("Diff test tooltip"));
+
+		const TSharedRef<SNiagaraScriptDiff> Window = SNew(SNiagaraScriptDiff).OldScript(OldScript).NewScript(NewScript);
+		const TArray<FDiffSingleResult>& Results = Window->GetDiffResults();
+		const bool bAllPinsOnBothSides = Algo::AllOf(ReadingPins, [&Results](const UEdGraphPin* Pin) { return Results.ContainsByPredicate([Pin](const FDiffSingleResult& Result) { return Result.Pin2 == Pin && Result.Pin1 != nullptr && Result.Pin1->PinName == Pin->PinName; }); });
+		Check(TEXT("ScriptDiffParameterPins"), bAllPinsOnBothSides && Results.Num() == ReadingPins.Num(), FString::Printf(TEXT("%d result(s) for %d Map Get pin(s) reading %s"), Results.Num(), ReadingPins.Num(), *Variable->Variable.GetName().ToString()));
+	}
+
 	/** Entries that edit the graph; a read-only graph editor must not offer any of them. */
 	const FName GraphEditingMenuEntries[] =
 	{
@@ -2191,6 +2237,30 @@ namespace NiagaraDiffTestsPrivate
 
 		Window->SelectChain(MakeArrayView(AddedNodeChain->GetData(), 1));
 		Check(TEXT("ScratchPadDiffWindowReturnsToStacks"), !Window->GetShownScratchPadGraphs().IsValid(), TEXT("selecting the system kept the scratch pad graphs showing"));
+
+		// A scratch pad only the new side has shows its graph with every node added.
+		UNiagaraSystem* WithoutScratchPad = LoadSystemCopy(SystemPath);
+		UNiagaraSystem* AddedToSystem = LoadSystemCopy(SystemPath);
+		if (WithoutScratchPad == nullptr || AddedToSystem == nullptr)
+		{
+			Check(TEXT("ScratchPadDiffWindowSetup"), false, TEXT("could not load the system"));
+			return;
+		}
+		PrepareScratchPad(*AddedToSystem);
+		const TSharedRef<SNiagaraSystemDiff> AddedWindow = SNew(SNiagaraSystemDiff).OldSystem(WithoutScratchPad).NewSystem(AddedToSystem);
+		Chains.Reset();
+		for (const TSharedRef<FNiagaraDiffEntry>& Child : AddedWindow->GetRoot()->Children)
+		{
+			GatherLeafChains(*Child, Chain, Chains);
+		}
+		const TArray<const FNiagaraDiffEntry*>* AddedScratchPadChain = Chains.FindByPredicate([](const TArray<const FNiagaraDiffEntry*>& Candidate) { return Candidate.Last()->Kind == ENiagaraDiffKind::Added && Candidate.Last()->Category == ENiagaraDiffCategory::ScratchPad; });
+		if (AddedScratchPadChain != nullptr)
+		{
+			AddedWindow->SelectChain(*AddedScratchPadChain);
+		}
+		const TSharedPtr<SNiagaraScriptDiffGraphs> AddedGraphs = AddedWindow->GetShownScratchPadGraphs();
+		const bool bAllAdded = AddedGraphs.IsValid() && !AddedGraphs->GetDiffResults().IsEmpty() && Algo::AllOf(AddedGraphs->GetDiffResults(), [](const FDiffSingleResult& Result) { return Result.Category == EDiffType::ADDITION && Result.Node1 == nullptr && Result.Node2 != nullptr; });
+		Check(TEXT("ScratchPadDiffWindowShowsAddedGraph"), bAllAdded, FString::Printf(TEXT("added scratch pad entry %s, graphs %s"), AddedScratchPadChain ? TEXT("found") : TEXT("missing"), AddedGraphs.IsValid() ? TEXT("shown") : TEXT("not shown")));
 	}
 }
 
@@ -2657,6 +2727,7 @@ namespace UE::Niagara::Diff::Tests
 		CheckReadOnlyContextMenus(Check);
 		CheckEmitterDiffWindow(Check);
 		CheckScratchPadDiffWindow(Check);
+		CheckScriptDiffParameterPins(Check);
 
 		UE_LOGF(LogNiagaraEditor, Display, "Unit tests: %d failed", NumFailed);
 		return NumFailed;
