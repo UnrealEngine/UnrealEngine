@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "BlueprintGraphFormatterApi.h"
 #include "CoreMinimal.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 
@@ -62,4 +63,14 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable), Category = "BlueprintGraphFormatterToolset")
 	static FBlueprintGraphFormatSummary FormatAllGraphs(UBlueprint* Blueprint);
+
+	/**
+	 * Measures every node of one graph the way the formatter does, without changing anything: drawn size, where
+	 * wires attach to each pin, comment title bars and comment bubbles.
+	 * @param Blueprint The Blueprint, Widget Blueprint, or function library that owns the graph.
+	 * @param GraphName The graph's name, such as EventGraph or a function name.
+	 * @return One entry per node, in the graph's node order.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "BlueprintGraphFormatterToolset")
+	static TArray<FBlueprintGraphNodeLayout> GetNodeLayouts(UBlueprint* Blueprint, const FString& GraphName);
 };

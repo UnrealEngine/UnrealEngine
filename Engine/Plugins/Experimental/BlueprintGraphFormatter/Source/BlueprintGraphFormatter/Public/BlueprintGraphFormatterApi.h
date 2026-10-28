@@ -3,8 +3,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "EdGraph/EdGraphPin.h"
+
+#include "BlueprintGraphFormatterApi.generated.h"
 
 class UEdGraph;
+class UEdGraphNode;
 
 /** What formatting one graph did. */
 enum class EGraphFormatOutcome : uint8
@@ -27,6 +31,64 @@ struct FGraphFormatReport
 	FString Reason;
 };
 
+/** One drawn pin of a measured node. */
+USTRUCT(BlueprintType)
+struct FBlueprintGraphPinLayout
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, Category = "BlueprintGraphFormatter")
+	FString Name;
+
+	/** Index among the node's pins of the same direction that are not hidden; the same id BlueprintToolset uses. */
+	UPROPERTY(BlueprintReadWrite, Category = "BlueprintGraphFormatter")
+	int32 IndexId = 0;
+
+	UPROPERTY(BlueprintReadWrite, Category = "BlueprintGraphFormatter")
+	TEnumAsByte<EEdGraphPinDirection> Direction = EGPD_Input;
+
+	/**
+	 * Where wires meet the node, in graph units from its top-left corner: the node's left edge for inputs and right
+	 * edge for outputs, on the pin's vertical center. A reroute's horizontal center.
+	 */
+	UPROPERTY(BlueprintReadWrite, Category = "BlueprintGraphFormatter")
+	FVector2D AttachPoint = FVector2D::ZeroVector;
+};
+
+/** One node as the formatter sees it: the geometry the Format Graph layout works from. */
+USTRUCT(BlueprintType)
+struct FBlueprintGraphNodeLayout
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, Category = "BlueprintGraphFormatter")
+	TObjectPtr<UEdGraphNode> Node = nullptr;
+
+	/** Top-left corner in graph units. */
+	UPROPERTY(BlueprintReadWrite, Category = "BlueprintGraphFormatter")
+	FIntPoint Position = FIntPoint::ZeroValue;
+
+	/** Drawn width and height in graph units. A comment box reports its stored box size. */
+	UPROPERTY(BlueprintReadWrite, Category = "BlueprintGraphFormatter")
+	FVector2D Size = FVector2D::ZeroVector;
+
+	/** Pins that are drawn. Empty for comment boxes. */
+	UPROPERTY(BlueprintReadWrite, Category = "BlueprintGraphFormatter")
+	TArray<FBlueprintGraphPinLayout> Pins;
+
+	/** Comment boxes only: height of the title bar measured down from the box's top edge. 0 elsewhere. */
+	UPROPERTY(BlueprintReadWrite, Category = "BlueprintGraphFormatter")
+	float CommentTitleBarHeight = 0.0f;
+
+	/** Height of the shown comment bubble, which hangs above the node's top edge. 0 when no bubble is shown. */
+	UPROPERTY(BlueprintReadWrite, Category = "BlueprintGraphFormatter")
+	float BubbleHeight = 0.0f;
+
+	/** True when the size or a pin row is a heuristic estimate because no widget could be measured. */
+	UPROPERTY(BlueprintReadWrite, Category = "BlueprintGraphFormatter")
+	bool bEstimated = false;
+};
+
 /** Runs the Format Graph layout on a graph without a focused editor, a selection, or any input. */
 class FBlueprintGraphFormatterApi
 {
@@ -37,4 +99,11 @@ public:
 	 * estimated only when Slate cannot render (commandlets), and that is logged.
 	 */
 	BLUEPRINTGRAPHFORMATTER_API static FGraphFormatReport FormatGraph(UEdGraph* Graph);
+
+	/**
+	 * Measures every node the way FormatGraph would, without changing the graph. Same sources: the open graph
+	 * panel when one exists, else node widgets built off screen, else the heuristic (flagged per entry).
+	 * @return One entry per valid node, in the graph's node order. Empty for a null graph.
+	 */
+	BLUEPRINTGRAPHFORMATTER_API static TArray<FBlueprintGraphNodeLayout> MeasureGraph(UEdGraph* Graph);
 };

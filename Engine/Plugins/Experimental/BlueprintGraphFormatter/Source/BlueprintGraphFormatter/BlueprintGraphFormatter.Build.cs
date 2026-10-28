@@ -8,13 +8,14 @@ public class BlueprintGraphFormatter : ModuleRules
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		// Public headers declare a UDeveloperSettings subclass and use FKey, so those modules are public too.
+		// Public headers declare a UDeveloperSettings subclass and use FKey and EEdGraphPinDirection, so those modules are public too.
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
 				"Core",
 				"CoreUObject",
 				"DeveloperSettings",
+				"Engine",
 				"InputCore",
 			}
 		);
@@ -23,7 +24,6 @@ public class BlueprintGraphFormatter : ModuleRules
 			new string[]
 			{
 				"EditorFramework",
-				"Engine",
 				"Slate",
 				"SlateCore",
 				"UnrealEd",

@@ -64,33 +64,42 @@ namespace
 			break;
 		}
 	}
+
+	/** The named graph, or null after raising a script error that lists the graphs the Blueprint does have. */
+	UEdGraph* FindGraphOrRaise(UBlueprint* Blueprint, const FString& GraphName)
+	{
+		if (!Blueprint)
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("Blueprint must not be null."));
+			return nullptr;
+		}
+
+		TArray<FString> KnownNames;
+		for (UEdGraph* Graph : CollectFormattableGraphs(Blueprint))
+		{
+			if (Graph->GetName().Equals(GraphName, ESearchCase::IgnoreCase))
+			{
+				return Graph;
+			}
+			KnownNames.Add(Graph->GetName());
+		}
+
+		// The call fails for the agent, and the log keeps one line per call like every formatted graph gets.
+		const FString Message = FString::Printf(TEXT("Blueprint %s has no event, function, or macro graph named \"%s\". Graphs: %s"),
+			*Blueprint->GetName(), *GraphName, *FString::Join(KnownNames, TEXT(", ")));
+		UE_LOGF(LogBlueprintGraphFormatterToolset, Warning, "Graph '%ls' skipped, %ls", *GraphName, *Message);
+		UKismetSystemLibrary::RaiseScriptError(Message);
+		return nullptr;
+	}
 }
 
 FBlueprintGraphFormatSummary UBlueprintGraphFormatterToolset::FormatGraph(UBlueprint* Blueprint, const FString& GraphName)
 {
 	FBlueprintGraphFormatSummary Summary;
-	if (!Blueprint)
+	if (UEdGraph* Graph = FindGraphOrRaise(Blueprint, GraphName))
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Blueprint must not be null."));
-		return Summary;
+		FormatInto(Graph, Summary);
 	}
-
-	TArray<FString> KnownNames;
-	for (UEdGraph* Graph : CollectFormattableGraphs(Blueprint))
-	{
-		if (Graph->GetName().Equals(GraphName, ESearchCase::IgnoreCase))
-		{
-			FormatInto(Graph, Summary);
-			return Summary;
-		}
-		KnownNames.Add(Graph->GetName());
-	}
-
-	// The call fails for the agent, and the log keeps one line per call like every formatted graph gets.
-	const FString Message = FString::Printf(TEXT("Blueprint %s has no event, function, or macro graph named \"%s\". Graphs: %s"),
-		*Blueprint->GetName(), *GraphName, *FString::Join(KnownNames, TEXT(", ")));
-	UE_LOGF(LogBlueprintGraphFormatterToolset, Warning, "Headless format: '%ls' skipped, %ls", *GraphName, *Message);
-	UKismetSystemLibrary::RaiseScriptError(Message);
 	return Summary;
 }
 
@@ -108,4 +117,10 @@ FBlueprintGraphFormatSummary UBlueprintGraphFormatterToolset::FormatAllGraphs(UB
 		FormatInto(Graph, Summary);
 	}
 	return Summary;
+}
+
+TArray<FBlueprintGraphNodeLayout> UBlueprintGraphFormatterToolset::GetNodeLayouts(UBlueprint* Blueprint, const FString& GraphName)
+{
+	UEdGraph* Graph = FindGraphOrRaise(Blueprint, GraphName);
+	return Graph ? FBlueprintGraphFormatterApi::MeasureGraph(Graph) : TArray<FBlueprintGraphNodeLayout>();
 }
