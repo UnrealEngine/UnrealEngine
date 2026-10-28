@@ -60,6 +60,13 @@ void FText3DComponentInstanceData::ApplyToComponent(UActorComponent* InComponent
 				// discard any existing object that has the name of the object so that there's no collision
 				if (UObject* ExistingObject = StaticFindObject(UObject::StaticClass(), Component, *InObject->GetName()))
 				{
+					// A renderer created from the component template can already hold registered components
+					if (UText3DRendererBase* ExistingRenderer = Cast<UText3DRendererBase>(ExistingObject))
+					{
+						ExistingRenderer->Clear();
+						ExistingRenderer->Destroy();
+					}
+
 					const FName UniqueName = MakeUniqueObjectName(TransientPackage, ExistingObject->GetClass(), *(TEXT("TRASH_") + ExistingObject->GetName()));
 					ExistingObject->Rename(*UniqueName.ToString(), TransientPackage, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
 					ExistingObject->MarkAsGarbage();

@@ -283,7 +283,7 @@ void UText3DDynamicMeshRenderer::PostRename(UObject* InOldOuter, const FName InO
 
 	auto RenameComponent = [InOldOuter, this](UActorComponent* InComponent)
 		{
-			if (InComponent)
+			if (IsValid(InComponent))
 			{
 				// Force trigger PostRename on the components as its one of the few places where the cached owner is updated
 				InComponent->PostRename(InOldOuter, InComponent->GetFName());
