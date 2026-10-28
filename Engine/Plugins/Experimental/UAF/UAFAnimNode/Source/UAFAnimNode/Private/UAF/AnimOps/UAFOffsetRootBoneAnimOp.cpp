@@ -47,6 +47,21 @@ static bool ShouldCounterComponentDelta(const EUAFOffsetRootBoneNodeMode OffsetM
 	}
 }
 
+// Returns the input root bone moved to the simulated root, relative to the mesh.
+static FTransform MakeRootBoneTransform(const FTransform& InInputBoneTransform, const FTransform& InSimulatedTransform, const FTransform& InMeshTransform)
+{
+	// Start with the input pose's bone transform, to preserve any adjustments done before this node in the graph
+	FTransform TargetBoneTransform = InInputBoneTransform;
+	// Accumulate the simulated transform in, and counter current component transform
+	TargetBoneTransform.Accumulate(InSimulatedTransform * InMeshTransform.Inverse());
+
+	// Offset root bone should not affect scale so take the input
+	TargetBoneTransform.SetScale3D(InInputBoneTransform.GetScale3D());
+
+	TargetBoneTransform.NormalizeRotation();
+	return TargetBoneTransform;
+}
+
 } // namespace UE::UAF::OffsetRootBone
 
 namespace UE::UAF
@@ -83,10 +98,9 @@ void FUAFOffsetRootBoneAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluato
 	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "SimulatedRotation", FStructView::Make(SimulatedRotation));
 	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "IsFirstUpdate", bIsFirstUpdate);
 
-	if (DeltaTime == 0.f)
-	{
-		return;
-	}
+	const bool bPreviousOffsetApplied = bOffsetApplied;
+	// Stays false unless this evaluation writes the root bone.
+	bOffsetApplied = false;
 
 	if (Alpha == 0.f)
 	{
@@ -133,6 +147,18 @@ void FUAFOffsetRootBoneAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluato
 	}
 
 	const FTransform InputBoneTransform = BoneMap->GetValue(RootBoneSetIndex).Value;
+
+	// A paused frame repeats the last evaluation's root bone write.
+	if (DeltaTime == 0.f)
+	{
+		if (bPreviousOffsetApplied)
+		{
+			const FTransform HeldBoneTransform = UE::UAF::OffsetRootBone::MakeRootBoneTransform(InputBoneTransform, FTransform(SimulatedRotation, SimulatedTranslation), MeshComponentTransformWorld);
+			BoneMap->SetValue(RootBoneSetIndex, FBoneTransformAnimationAttribute{ HeldBoneTransform });
+			bOffsetApplied = true;
+		}
+		return;
+	}
 
 	// --- Read root motion delta ---
 	FTransform RootMotionTransformDelta = FTransform::Identity;
@@ -324,19 +350,12 @@ void FUAFOffsetRootBoneAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluato
 	SimulatedTransform.SetLocation(SimulatedTranslation);
 	SimulatedTransform.SetRotation(SimulatedRotation);
 
-	// Start with the input pose's bone transform, to preserve any adjustments done before this node in the graph
-	FTransform TargetBoneTransform = InputBoneTransform;
-	// Accumulate the simulated transform in, and counter current component transform
-	TargetBoneTransform.Accumulate(SimulatedTransform * ComponentTransform.Inverse());
-
-	// Offset root bone should not affect scale so take the input
-	TargetBoneTransform.SetScale3D(InputBoneTransform.GetScale3D());
-
-	TargetBoneTransform.NormalizeRotation();
+	const FTransform TargetBoneTransform = UE::UAF::OffsetRootBone::MakeRootBoneTransform(InputBoneTransform, SimulatedTransform, ComponentTransform);
 	check(SimulatedTranslation.ContainsNaN() == false);
 
 	// Write modified root bone transform back
 	BoneMap->SetValue(RootBoneSetIndex, FBoneTransformAnimationAttribute{ TargetBoneTransform });
+	bOffsetApplied = true;
 
 #if ENABLE_VISUAL_LOG && ENABLE_ANIM_DEBUG
 	if (FVisualLogger::IsRecording())

@@ -38,7 +38,16 @@ struct FUAFOffsetRootBoneAnimOp : public FUAFAnimOp
 	// FUAFAnimOp impl
 	UE_API virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;
 
-	// Per-frame resolved values (set by Node's PostUpdate)
+	/**
+	 * Returns the world-space simulated root, with the mesh scale.
+	 * Returns the mesh transform when the last evaluation left the root bone unchanged.
+	 */
+	FTransform GetSimulatedRootTransformWorld() const
+	{
+		return bOffsetApplied ? FTransform(SimulatedRotation, SimulatedTranslation, MeshComponentTransformWorld.GetScale3D()) : MeshComponentTransformWorld;
+	}
+
+	// Per-frame resolved values, set by the node's PreUpdate.
 
 	UPROPERTY()
 	float DeltaTime = 0.f;
@@ -96,6 +105,10 @@ struct FUAFOffsetRootBoneAnimOp : public FUAFAnimOp
 	// Persistent state (survives across frames)
 
 	bool bIsFirstUpdate = true;
+
+	// Whether the last evaluation wrote the offset into the root bone.
+	bool bOffsetApplied = false;
+
 	FTransform LastMeshComponentTransformWorld = FTransform::Identity;
 	FVector SimulatedTranslation = FVector::ZeroVector;
 	FQuat SimulatedRotation = FQuat::Identity;

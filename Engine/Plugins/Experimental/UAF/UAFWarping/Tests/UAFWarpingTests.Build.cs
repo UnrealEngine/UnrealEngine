@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.IO;
 using UnrealBuildTool;
 
 public class UAFWarpingTests : TestModuleRules
@@ -11,14 +12,23 @@ public class UAFWarpingTests : TestModuleRules
 		PrivateIncludePaths.AddRange(
 			// Any private include paths
 			new string[] {
-			}	
+				Path.Combine(GetModuleDirectory("UAFWarping"), "Private"),
+				Path.Combine(GetModuleDirectory("UAFAnimNode"), "..", "..", "Tests", "Private"),
+			}
 		);
 		
 		PrivateDependencyModuleNames.AddRange(
 			// Any private dependencies to link against
 			new string[] {
+				"Core",
+				"CoreUObject",
+				"Engine",
+				"RigVM",
+				"UAF",
+				"UAFAnimGraph",
+				"UAFAnimNode",
 				"UAFWarping"
-			}			
+			}
 		);
 	}
 }

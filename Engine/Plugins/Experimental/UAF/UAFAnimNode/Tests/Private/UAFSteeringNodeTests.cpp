@@ -3,48 +3,19 @@
 #include "CoreMinimal.h"
 #include "TestHarness.h"
 
-#include "Animation/AnimRootMotionProvider.h"
-#include "Animation/AnimTypes.h"
-#include "Animation/BuiltInAttributeTypes.h"
-#include "Animation/Skeleton.h"
 #include "Misc/MemStack.h"
-#include "ReferenceSkeleton.h"
-#include "UAFAnimNodeTests.h"
-#include "UAFAssetInstance.h"
-#include "UAF/AbstractSkeleton/AbstractSkeletonLabelBinding.h"
+#include "UAFWarpingTestFixtures.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonLabelCollection.h"
-#include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
-#include "UAF/AbstractSkeleton/AbstractSkeletonSetCollection.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodes/UAFSteeringNode.h"
-#include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "UAF/AnimOps/UAFNullAnimOp.h"
 #include "UAF/AnimOps/UAFSteeringAnimOp.h"
-#include "UAF/ValueRuntime/AttributeMappingKey.h"
-#include "UAF/ValueRuntime/PoseValueBundle.h"
-#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
 #include <catch2/catch_test_macros.hpp>
 
 namespace UE::UAF::SteeringNodeTests
 {
-	// Produces one output, which is the pose the steering AnimOp reads its root motion from
-	class FTestLeafNode : public FUAFAnimNode
-	{
-	public:
-		explicit FTestLeafNode(FUAFAnimGraphUpdateContext& Context)
-			: FUAFAnimNode(Context)
-		{
-			InitializeAs<FTestLeafNode>(Context);
-
-			// A leaf must produce an output
-			SetPostAnimOp(&PostOp);
-		}
-
-		Tests::FUAFDummyPostAnimOp PostOp;
-	};
+	using WarpingTests::FTestLeafNode;
 
 	// Owns a steering node wrapping a leaf, plus the asset instance that resolves the bindable
 	// values. Anim nodes must be created and destroyed inside a live update context, so every step
@@ -122,110 +93,34 @@ namespace UE::UAF::SteeringNodeTests
 		}
 	};
 
-	// A live evaluator over a one bone skeleton whose set carries the root motion transform attribute
-	// and one float attribute. Steering only runs when both are on the pose, so both have to be bound
-	// before the evaluator bakes its schema.
-	struct FSteeringEvaluatorFixture
+	// Adds the float attribute the steering AnimOp can read its alpha from.
+	// Steering only runs when root motion and the alpha are both on the pose.
+	struct FSteeringEvaluatorFixture : WarpingTests::FRootMotionPoseFixture
 	{
 		static inline const FName AlphaAttributeName = TEXT("SteeringAlpha");
 
-		TStrongObjectPtr<UAbstractSkeletonSetCollection> SetCollection;
-		TStrongObjectPtr<USkeleton> Skeleton;
-		TStrongObjectPtr<UAbstractSkeletonSetBinding> Binding;
-		TStrongObjectPtr<UAbstractSkeletonLabelBinding> LabelBinding;
-		TUniquePtr<FUAFAnimOpValueEvaluator> Evaluator;
-
 		bool Setup()
 		{
-			SetCollection.Reset(NewObject<UAbstractSkeletonSetCollection>(GetTransientPackage(), NAME_None, RF_Transient));
-			Skeleton.Reset(NewObject<USkeleton>(GetTransientPackage(), NAME_None, RF_Transient));
-
-			{
-				FReferenceSkeletonModifier Modifier(Skeleton.Get());
-				Modifier.Add(FMeshBoneInfo(TEXT("Root"), TEXT("Root"), INDEX_NONE), FTransform::Identity);
-			}
-
-			Binding.Reset(NewObject<UAbstractSkeletonSetBinding>(GetTransientPackage(), NAME_None, RF_Transient));
-			Binding->SetSetCollection(SetCollection.Get());
-			if (!Binding->SetSkeleton(Skeleton.Get()))
-			{
-				return false;
-			}
-
-			Binding->AddBoneToSet(TEXT("Root"), FUAFSetGuid());
-			Binding->AddAttributeToSet(UE::Anim::IAnimRootMotionProvider::AttributeName, FTransformAnimationAttribute::StaticStruct(), FUAFSetGuid());
-			Binding->AddAttributeToSet(AlphaAttributeName, FFloatAnimationAttribute::StaticStruct(), FUAFSetGuid());
-
-			LabelBinding.Reset(NewObject<UAbstractSkeletonLabelBinding>(GetTransientPackage(), NAME_None, RF_Transient));
-
-			TOptional<FUAFAnimOpValueEvaluationContext> RootContext = FUAFAnimOpValueEvaluationContext::Create(Binding.Get(), LabelBinding.Get(), nullptr, NAME_None);
-			if (!RootContext.IsSet())
-			{
-				return false;
-			}
-
-			Evaluator = MakeUnique<FUAFAnimOpValueEvaluator>(nullptr, MoveTemp(*RootContext), 0);
-			return true;
+			FloatAttributeNames.Add(AlphaAttributeName);
+			return FRootMotionPoseFixture::Setup();
 		}
 
 		// Pushes a pose carrying a root motion delta. Steering needs a translation, or the speed check
 		// against DisableSteeringBelowSpeed sends it home early
 		void PushPoseWithRootMotion()
 		{
-			FPoseValueBundleStack Bundle(Evaluator->GetActiveNamedSet());
-			Bundle.InitPoseWithValueSpace(FValueSpace(EValueSpaceType::Local));
-			Evaluator->GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeFrom(MoveTemp(Bundle)));
-
+			PushPose();
 			SetRootMotion(FTransform(FQuat::Identity, FVector(10.0f, 0.0f, 0.0f)));
-		}
-
-		void PopPose()
-		{
-			static_cast<void>(Evaluator->GetEvaluationStack().Pop());
 		}
 
 		void SetAlphaAttribute(float Value)
 		{
-			FPoseValueBundle& Pose = FPoseValueBundle::AsMutable(*Evaluator->GetEvaluationStack().PeekMutable());
-			TBoundValueMap<FFloatAnimationAttribute>* FloatCurves = Pose.FindFloatCurves();
-			check(FloatCurves != nullptr);
-
-			const FAttributeSetIndex Index = FloatCurves->GetTypedSet().FindIndex(AlphaAttributeName);
-			check(Index.IsValid());
-			FloatCurves->SetValue(Index, FFloatAnimationAttribute{ Value });
+			SetFloatAttribute(AlphaAttributeName, Value);
 		}
 
-		[[nodiscard]] FQuat GetRootMotionRotation() const
+		[[nodiscard]] FQuat GetRootMotionRotation()
 		{
 			return GetRootMotion().GetRotation();
-		}
-
-	private:
-		void SetRootMotion(const FTransform& Value)
-		{
-			FPoseValueBundle& Pose = FPoseValueBundle::AsMutable(*Evaluator->GetEvaluationStack().PeekMutable());
-			TBoundValueMap<FTransformAnimationAttribute>* Transforms = Pose.GetBoundValueMaps().Find<FTransformAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FTransformAnimationAttribute>());
-			check(Transforms != nullptr);
-
-			Transforms->SetValue(FindRootMotionIndex(), FTransformAnimationAttribute{ Value });
-		}
-
-		[[nodiscard]] FTransform GetRootMotion() const
-		{
-			const FPoseValueBundle& Pose = Evaluator->GetEvaluationStack().Peek()->Get();
-			const TBoundValueMap<FTransformAnimationAttribute>* Transforms = Pose.GetBoundValueMaps().Find<FTransformAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FTransformAnimationAttribute>());
-			check(Transforms != nullptr);
-
-			return Transforms->GetValue(FindRootMotionIndex()).Value;
-		}
-
-		[[nodiscard]] FAttributeSetIndex FindRootMotionIndex() const
-		{
-			const FNamedSetSchema& NamedSet = Evaluator->GetActiveNamedSet();
-			const FTypedSetSchema* TypedSet = NamedSet.FindTypedSet<FTransformAnimationAttribute>();
-			check(TypedSet != nullptr);
-
-			return TypedSet->FindIndex(UE::Anim::IAnimRootMotionProvider::AttributeName);
 		}
 	};
 }

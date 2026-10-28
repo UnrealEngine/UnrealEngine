@@ -3,8 +3,10 @@
 #include "UAFStrafeWarpingNode.h"
 #include "Animation/AnimRootMotionProvider.h"
 #include "AnimNextWarpingLog.h"
+#include "Module/UAFMeshTransformComponent.h"
 #include "TwoBoneIK.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
+#include "UAF/AnimNodes/UAFRootTransform.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "UAF/ValueRuntime/Transformers/BoneSpace.h"
 #include "VisualLogger/VisualLogger.h"
@@ -602,7 +604,7 @@ void FUAFStrafeWarpingPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evalu
 	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "CounterCompensateTargetAngleRad", CounterCompensateTargetAngleRad);
 	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "OrientationAngleForPoseWarpRad", OrientationAngleForPoseWarpRad);
 
-	if (!SharedData || DeltaTime == 0.f || Alpha == 0.f || !bAnimNextStrafeWarpingNodeEnabled)
+	if (!SharedData || Alpha == 0.f || !bAnimNextStrafeWarpingNodeEnabled)
 	{
 		return;
 	}
@@ -619,6 +621,16 @@ void FUAFStrafeWarpingPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evalu
 
 	float TargetOrientationAngleRad = 0.0f;
 	const FVector RotationAxisVector = FUAFStrafeWarpingUtils::GetAxisVector(SharedData->RotationAxis);
+
+	// A paused frame holds the warp angle and warps the pose again.
+	if (DeltaTime == 0.f)
+	{
+		if (!FMath::IsNearlyZero(OrientationAngleForPoseWarpRad, KINDA_SMALL_NUMBER))
+		{
+			DoWarpPose(Evaluator, RotationAxisVector);
+		}
+		return;
+	}
 
 	// Target Orientation is in world space, transform to root
 	FQuat TargetRotation = RootBoneTransform.GetRotation().Inverse() * TargetOrientation; 
@@ -679,7 +691,7 @@ void FUAFStrafeWarpingNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	if (PostAnimOp.SharedData)
 	{
 		PostAnimOp.DeltaTime = Context.GetDeltaTime();
-		PostAnimOp.RootBoneTransform = PostAnimOp.SharedData->RootBoneTransform.GetValue(Context.GetVariablesOwner());
+		PostAnimOp.RootBoneTransform = GetRootTransformWorld(Context, GetCachedComponent<FUAFMeshTransformComponent>());
 		PostAnimOp.TargetOrientation = PostAnimOp.SharedData->TargetOrientation.GetValue(Context.GetVariablesOwner());
 		PostAnimOp.Alpha = PostAnimOp.SharedData->Alpha.GetValue(Context.GetVariablesOwner());
 	}

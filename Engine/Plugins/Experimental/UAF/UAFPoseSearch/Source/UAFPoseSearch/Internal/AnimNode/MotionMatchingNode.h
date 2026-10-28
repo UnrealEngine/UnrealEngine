@@ -5,11 +5,13 @@
 #include "AlphaBlend.h"
 #include "BindableValue/UAFBindableTypes.h"
 #include "CoreMinimal.h"
+#include "Module/UAFMeshTransformComponent.h"
 #include "MotionMatchingTraitData.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchLibrary.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Templates/NonNullPointer.h"
+#include "UAF/AnimNodeCore/IUAFNodeComponentCache.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeInterfaceCache.h"
@@ -45,6 +47,10 @@ namespace UE::UAF
 		FPoseSearchBlueprintResult SearchResult;
 
 		FTransform ComponentTransform = FTransform::Identity;
+
+		// The mesh transform with the nearest root offset applied.
+		FTransform RootTransform = FTransform::Identity;
+
 		int32 CurrentResultRoleIndex = INDEX_NONE;
 
 		// Authored warp configuration, copied out of the node's desc at construction
@@ -66,7 +72,7 @@ namespace UE::UAF
 	// nearest FUAFPoseHistoryNode above this one through IUAFAnimNodePoseHistory (the scoped IPoseHistory
 	// trait dependency), or from a named variable when one is set. The interaction warp alignment (the
 	// IEvaluate PostEvaluate task) is applied through a PostAnimOp.
-	class FMotionMatchingNode : public FUAFBlendStackNode
+	class FMotionMatchingNode : public FUAFBlendStackNode, public IUAFNodeComponentCaches<FUAFMeshTransformComponent>
 	{
 	public:
 		UAF_DECLARE_ANIMNODE(FMotionMatchingNode)

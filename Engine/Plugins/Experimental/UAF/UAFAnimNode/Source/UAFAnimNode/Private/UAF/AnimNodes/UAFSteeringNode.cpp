@@ -2,8 +2,10 @@
 
 #include "UAF/AnimNodes/UAFSteeringNode.h"
 
+#include "Module/UAFMeshTransformComponent.h"
 #include "UAF/AnimNodes/IUAFRootMotionProvider.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
+#include "UAF/AnimNodes/UAFRootTransform.h"
 
 namespace UE::UAF
 {
@@ -62,7 +64,7 @@ void FUAFSteeringNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	SteeringAnimOp.DisableAdditiveBelowSpeed = Data.DisableAdditiveBelowSpeed.GetValue(Context.GetVariablesOwner());
 	SteeringAnimOp.DisableSteeringBelowSpeed = Data.DisableSteeringBelowSpeed.GetValue(Context.GetVariablesOwner());
 	SteeringAnimOp.TargetOrientation = Data.TargetOrientation.GetValue(Context.GetVariablesOwner());
-	SteeringAnimOp.RootBoneTransform = Data.RootBoneTransform.GetValue(Context.GetVariablesOwner());
+	SteeringAnimOp.RootBoneTransform = GetRootTransformWorld(Context, GetCachedComponent<FUAFMeshTransformComponent>());
 	SteeringAnimOp.ProceduralTargetTime = Data.ProceduralTargetTime.GetValue(Context.GetVariablesOwner());
 	SteeringAnimOp.RootMotionAngleThresholdDegrees = Data.RootMotionAngleThresholdDegrees.GetValue(Context.GetVariablesOwner());
 	SteeringAnimOp.MinScaleRatio = Data.MinScaleRatio.GetValue(Context.GetVariablesOwner());

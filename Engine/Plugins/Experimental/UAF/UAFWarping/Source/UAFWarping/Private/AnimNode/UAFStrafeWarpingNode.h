@@ -4,6 +4,8 @@
 
 #include "BindableValue/UAFBindableTypes.h"
 #include "CoreMinimal.h"
+#include "Module/UAFMeshTransformComponent.h"
+#include "UAF/AnimNodeCore/IUAFNodeComponentCache.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "UAF/Attributes/TypedSetSchema.h"
@@ -87,11 +89,6 @@ struct FUAFStrafeWarpingNodeDesc : public FUAFModifierAnimNodeDesc
 	UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 	FBindableQuat TargetOrientation;
 	
-	// @TODO Temp / try to remove this. Shouldn't have to feed as argument
-	// Last root bone transform sampled
-	UPROPERTY(EditAnywhere, Category = Properties)
-	FBindableTransform RootBoneTransform;
-
 	// Rotation axis used when rotating the character body
 	UPROPERTY(EditAnywhere, Category = Properties)
 	TEnumAsByte<EAxis::Type> RotationAxis = EAxis::Z;
@@ -164,7 +161,7 @@ struct FUAFStrafeWarpingNodeDesc : public FUAFModifierAnimNodeDesc
 };
 
 // This node modifies an animation pose to orientate towards a desired move direction 
-struct FUAFStrafeWarpingNode : FUAFModifierAnimNode
+struct FUAFStrafeWarpingNode : FUAFModifierAnimNode, IUAFNodeComponentCaches<FUAFMeshTransformComponent>
 {
 	FUAFStrafeWarpingNode(FUAFAnimGraphUpdateContext& Context, const FUAFStrafeWarpingNodeDesc& InData);
 

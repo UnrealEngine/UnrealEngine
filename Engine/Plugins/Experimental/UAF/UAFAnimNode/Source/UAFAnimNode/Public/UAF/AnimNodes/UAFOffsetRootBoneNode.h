@@ -4,8 +4,11 @@
 
 #include "CoreMinimal.h"
 #include "BindableValue/UAFBindableTypes.h"
+#include "Module/UAFMeshTransformComponent.h"
+#include "UAF/AnimNodeCore/IUAFNodeComponentCache.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
+#include "UAF/AnimNodes/UAFRootTransform.h"
 #include "UAF/AnimOps/UAFOffsetRootBoneAnimOp.h"
 #include "UAFOffsetRootBoneNode.generated.h"
 
@@ -20,6 +23,8 @@ namespace UE::UAF
  *
  * This allows a code-controlled character to still be influenced by root motion,
  * e.g. during plant turns. It can lead to less foot sliding in a motion matching setup.
+ *
+ * Nodes beneath it read its simulated root from the previous frame as their root bone transform.
  */
 USTRUCT(DisplayName = "Offset Root Bone")
 struct FUAFOffsetRootBoneNodeDesc : public FUAFModifierAnimNodeDesc
@@ -78,10 +83,6 @@ struct FUAFOffsetRootBoneNodeDesc : public FUAFModifierAnimNodeDesc
 	UPROPERTY(EditAnywhere, Category = Properties, meta = (EditCondition = bClampToRotationVelocity, Inline))
 	float RotationSpeedRatio = 0.5f;
 
-	// This has to be the mesh component transform in world space
-	UPROPERTY(EditAnywhere, Category = Properties)
-	FBindableTransform MeshComponentTransformWorld;
-
 	// Signals whether the offset root bone translation should be projected onto a projected ground plane
 	UPROPERTY(EditAnywhere, Category = Properties, DisplayName="On Ground")
 	FBindableBool bOnGround = true;
@@ -101,12 +102,13 @@ struct FUAFOffsetRootBoneNodeDesc : public FUAFModifierAnimNodeDesc
 	virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 };
 
-class FUAFOffsetRootBoneNode : public FUAFModifierAnimNode
+class FUAFOffsetRootBoneNode : public FUAFModifierAnimNode, public IUAFNodeComponentCaches<FUAFMeshTransformComponent>
 {
 public:
-	UE_API FUAFOffsetRootBoneNode(FUAFAnimGraphUpdateContext& Context, const FUAFOffsetRootBoneNodeDesc& InData);
+	UE_API FUAFOffsetRootBoneNode(FUAFAnimGraphUpdateContext& Context, const FUAFOffsetRootBoneNodeDesc& InData, const FUAFAnimNodePtr& Child = nullptr);
 
 	virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
+	virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
 
 #if UAF_TRACE_ENABLED
 	virtual FString GetDebugName() const override;
@@ -117,6 +119,8 @@ protected:
 	const FUAFOffsetRootBoneNodeDesc& Data;
 
 	FUAFOffsetRootBoneAnimOp OffsetRootBoneAnimOp;
+
+	FRootOffsetScope RootOffsetScope;
 };
 
 } // namespace UE::UAF

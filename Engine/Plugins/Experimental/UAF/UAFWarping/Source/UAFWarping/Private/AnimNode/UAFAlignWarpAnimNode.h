@@ -5,6 +5,7 @@
 #include "Animation/AnimSequence.h"
 #include "BindableValue/UAFBindableTypes.h"
 #include "CoreMinimal.h"
+#include "Module/UAFMeshTransformComponent.h"
 #include "UAF/AbstractSkeleton/LabelBinding.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
@@ -76,9 +77,6 @@ struct FUAFAlignWarpAnimNodeDesc : public FUAFModifierAnimNodeDesc
 	FUAFBoneTransformLabelBinding AlignBoneLabel;
 
 	UPROPERTY()
-	FBindableTransform RootBoneTransform;
-
-	UPROPERTY()
 	FBindableTransform AlignBoneTransform;
 
 	UPROPERTY()
@@ -105,11 +103,11 @@ struct FUAFAlignWarpAnimNodeDesc : public FUAFModifierAnimNodeDesc
  *  via the pose-attribute request system; its op consumes the published results. */
 struct FUAFAlignWarpAnimNode
 	: FUAFModifierAnimNode
-	, IUAFNodeComponentCaches<FUAFPoseAttributeRequestComponent>
+	, IUAFNodeComponentCaches<FUAFPoseAttributeRequestComponent, FUAFMeshTransformComponent>
 {
 	using DescType = FUAFAlignWarpAnimNodeDesc;
 
-	FUAFAlignWarpAnimNode(FUAFAnimGraphUpdateContext& Context, const FUAFAlignWarpAnimNodeDesc& InData);
+	FUAFAlignWarpAnimNode(FUAFAnimGraphUpdateContext& Context, const FUAFAlignWarpAnimNodeDesc& InData, const FUAFAnimNodePtr& Child = nullptr);
 
 	virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
 
@@ -144,9 +142,6 @@ public:
 	// Abstract-skeleton label of the bone to land on the align transform. Unset = align the root.
 	UPROPERTY(EditAnywhere, Category = TargetTransform)
 	FUAFBoneTransformLabelBinding AlignBoneLabel;
-
-	UPROPERTY(EditAnywhere, Category = Properties)
-	FBindableTransform RootBoneTransform;
 
 	UPROPERTY(EditAnywhere, Category = Properties)
 	FBindableTransform AlignBoneTransform;

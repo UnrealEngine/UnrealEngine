@@ -4,6 +4,8 @@
 
 #include "BindableValue/UAFBindableTypes.h"
 #include "CoreMinimal.h"
+#include "Module/UAFMeshTransformComponent.h"
+#include "UAF/AnimNodeCore/IUAFNodeComponentCache.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "UAF/Attributes/TypedSetSchema.h"
@@ -32,11 +34,6 @@ struct FUAFWarpToTargetNodeDesc : public FUAFModifierAnimNodeDesc
 {
 	GENERATED_BODY()
 
-	// @TODO Temp / try to remove this. Shouldn't have to feed as argument
-	// Last root bone transform sampled
-	UPROPERTY(EditAnywhere, Category = Properties)
-	FBindableTransform RootBoneTransform;
-
 	UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 	FBindableTransform TargetRootBoneTransform;
 
@@ -44,7 +41,7 @@ struct FUAFWarpToTargetNodeDesc : public FUAFModifierAnimNodeDesc
 	virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 };
 
-struct FUAFWarpToTargetNode : FUAFModifierAnimNode
+struct FUAFWarpToTargetNode : FUAFModifierAnimNode, IUAFNodeComponentCaches<FUAFMeshTransformComponent>
 {
 	FUAFWarpToTargetNode(FUAFAnimGraphUpdateContext& Context, const FUAFWarpToTargetNodeDesc& InData);
 

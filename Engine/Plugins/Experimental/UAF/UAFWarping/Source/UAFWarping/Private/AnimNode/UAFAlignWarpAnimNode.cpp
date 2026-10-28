@@ -5,9 +5,11 @@
 #include "Animation/AnimRootMotionProvider.h"
 #include "AnimNextWarpingLog.h"
 #include "Module/AnimNextModuleInstance.h"
+#include "Module/UAFMeshTransformComponent.h"
 #include "Notify/UAFNotifyPayload.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
+#include "UAF/AnimNodes/UAFRootTransform.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "VisualLogger/VisualLogger.h"
 
@@ -172,12 +174,12 @@ void FUAFAlignWarpPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator
 
 ///////////////////////////////////////////////////////////
 // FUAFAlignWarpAnimNode
-FUAFAlignWarpAnimNode::FUAFAlignWarpAnimNode(FUAFAnimGraphUpdateContext& Context, const FUAFAlignWarpAnimNodeDesc& InData)
+FUAFAlignWarpAnimNode::FUAFAlignWarpAnimNode(FUAFAnimGraphUpdateContext& Context, const FUAFAlignWarpAnimNodeDesc& InData, const FUAFAnimNodePtr& Child)
 	: FUAFModifierAnimNode(Context)
 	, Data(InData)
 {
 	InitializeAs<FUAFAlignWarpAnimNode>(Context);
-	InitializeModifier(Context, InData);
+	InitializeModifier(Context, InData, Child);
 
 	PostAnimOp.SetDebugOwner(this);
 	SetPostAnimOp(&PostAnimOp);
@@ -237,7 +239,7 @@ void FUAFAlignWarpAnimNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)
 	PostAnimOp.AddTranslationEasingFunc = Data.AddTranslationEasingFunc;
 	PostAnimOp.AddTranslationEasingCurve = Data.AddTranslationEasingCurve;
 
-	PostAnimOp.RootBoneTransform = Data.RootBoneTransform.GetValue(Context.GetVariablesOwner());
+	PostAnimOp.RootBoneTransform = GetRootTransformWorld(Context, GetCachedComponent<FUAFMeshTransformComponent>());
 	const FTransform AlignBoneTransformValue = Data.AlignBoneTransform.GetValue(Context.GetVariablesOwner());
 	const FTransform AlignBoneTransformOffsetValue = Data.AlignBoneTransformOffset.GetValue(Context.GetVariablesOwner());
 	PostAnimOp.AlignBoneTransform = AlignBoneTransformOffsetValue * AlignBoneTransformValue;
@@ -288,7 +290,6 @@ TInstancedStruct<FUAFAnimNodeDesc> UUAFAlignWarpNotifyState::MakeModifierNodeDes
 	AlignDesc.SpanStartTime = InPayload.GetNotifyStartTime();
 	AlignDesc.SpanEndTime = InPayload.GetNotifyStartTime() + InPayload.GetNotifyTotalDuration();
 	AlignDesc.AlignBoneLabel = AlignBoneLabel;
-	AlignDesc.RootBoneTransform = RootBoneTransform;
 	AlignDesc.AlignBoneTransform = AlignBoneTransform;
 	AlignDesc.AlignBoneTransformOffset = AlignBoneTransformOffset;
 	AlignDesc.bWarpRotation = bWarpRotation;
