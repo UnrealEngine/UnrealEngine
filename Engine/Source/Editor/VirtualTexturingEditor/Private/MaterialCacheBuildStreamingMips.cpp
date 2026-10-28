@@ -13,6 +13,7 @@
 #include "RenderTargetPool.h"
 #include "RendererInterface.h"
 #include "SceneInterface.h"
+#include "StateStream/StateStreamGameInterface.h"
 #include "SystemTextures.h"
 #include "DumpGPU.h"
 #include "GPUMessaging.h"
@@ -250,7 +251,7 @@ namespace MaterialCacheStreamingMips
 				}
 				
 				// Enqueue 
-				ENQUEUE_RENDER_COMMAND(MaterialCacheTile)([
+				ENQUEUE_SCENE_UPDATE(MaterialCacheTile, Scene)([
 					Scene, &StagingResources, &Layout, &LayerStagingData,
 					bGPUCapture, NumLayers, TileSize, PhysicalTileSize, BorderSize,
 					RenderSizeX, Resource,

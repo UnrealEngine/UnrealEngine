@@ -12,6 +12,7 @@
 #include "RenderTargetPool.h"
 #include "RenderingThread.h"
 #include "SceneInterface.h"
+#include "StateStream/StateStreamGameInterface.h"
 #include "VirtualHeightfieldMeshComponent.h"
 #include "VT/RuntimeVirtualTexture.h"
 #include "VT/RuntimeVirtualTextureRender.h"
@@ -183,7 +184,7 @@ namespace VirtualHeightfieldMesh
 				IStreamingManager::Get().AddViewLocation(StreamingWorldPos);
 				IStreamingManager::Get().StreamAllResources(0);
 
-				ENQUEUE_RENDER_COMMAND(MinMaxTextureTileCommand)([
+				ENQUEUE_SCENE_UPDATE(MinMaxTextureTileCommand, Scene)([
 					Scene, RuntimeVirtualTextureId,
 					&RenderTileResources,
 					Transform, Bounds, UVRange,
