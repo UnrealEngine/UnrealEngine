@@ -237,7 +237,7 @@ struct FContainerPartition
 ////////////////////////////////////////////////////////////////////////////////
 struct FContainer
 {
-	static TIoStatusOr<TUniquePtr<FContainer>>			Open(const TCHAR* Filename, int32 MountOrder, uint32 InstanceId, bool bReadsSoftRefs, FIoContainerHeader& OutContainerHeader);
+	static TIoStatusOr<TUniquePtr<FContainer>>			Open(const TCHAR* Filename, int32 MountOrder, uint32 InstanceId, bool bReadsSoftRefs, bool bFilesOnly, FIoContainerHeader& OutContainerHeader);
 	FContainerPartition&								GetPartition(uint64 Offset, uint64& OutPartitionOffset, int32* OutIndex = nullptr);
 	uint64												GetAllocatedSize() const;
 
@@ -269,6 +269,7 @@ TIoStatusOr<TUniquePtr<FContainer>>	FContainer::Open(
 	int32 MountOrder,
 	uint32 InstanceId,
 	bool bReadSoftRefs,
+	bool bFilesOnly,
 	FIoContainerHeader& OutContainerHeader)
 {
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/IODispatcher"));
@@ -316,7 +317,27 @@ TIoStatusOr<TUniquePtr<FContainer>>	FContainer::Open(
 	// Parse lookup table information
 	// NOTE: Patching container TOC file(s) relies on the higher level system to provide the correct mount order.
 	const bool bHasPatchFlags = TocView.PatchFlags.Num() == TocView.ChunkIds.Num();
-	if (TocView.ChunkPerfectHashSeeds.IsEmpty() == false)
+
+	if (bFilesOnly)
+	{
+		// Ignoring perfect hashing and memory map support when only mounting file(s)
+		for (uint32 ChunkIndex = 0; ChunkIndex < TocView.Header.TocEntryCount; ++ChunkIndex)
+		{
+			const FIoChunkId& ChunkId = TocView.ChunkIds[ChunkIndex];
+			if (ChunkId.GetChunkType() != EIoChunkType::ExternalFile)
+			{
+				continue;
+			}
+
+			Container->ChunkLookup.DefaultMap.Add(ChunkId, FChunkLookup::FChunkEntry
+			{
+				.OffsetLength	= TocView.ChunkOffsetLengths[ChunkIndex],
+				.PatchFlags		= bHasPatchFlags ? TocView.PatchFlags[ChunkIndex] : EIoStoreTocPatchFlags::None
+			});
+		}
+		Container->ChunkLookup.Type	= FChunkLookup::EType::Default;
+	}
+	else if (TocView.ChunkPerfectHashSeeds.IsEmpty() == false)
 	{
 		for (int32 ChunkIndex : TocView.ChunkIndicesWithoutPerfectHash)
 		{
@@ -749,7 +770,8 @@ TIoStatusOr<FIoContainerHeader>	FFileIoStore::Mount(const TCHAR* TocPath, int32 
 	FIoContainerHeader	Hdr;
 
 	const bool bReadSoftRefs = EnumHasAnyFlags(Options, ETocMountOptions::WithSoftReferences);
-	TIoStatusOr<FUniqueContainer> Status = FContainer::Open(TocPath, MountOrder, InstanceId, bReadSoftRefs, Hdr);
+	const bool bFilesOnly = EnumHasAnyFlags(Options, ETocMountOptions::FilesOnly);
+	TIoStatusOr<FUniqueContainer> Status = FContainer::Open(TocPath, MountOrder, InstanceId, bReadSoftRefs, bFilesOnly, Hdr);
 	if (Status.IsOk() == false)
 	{
 		return Status.Status();

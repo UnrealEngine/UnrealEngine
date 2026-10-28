@@ -24,9 +24,9 @@ namespace UE::IoStore
 enum class ETocMountOptions
 {
 	None				= 0,
-	/** Make soft references available */
 	WithSoftReferences	= 1 << 0,
-	Last				= WithSoftReferences
+	FilesOnly			= 1 << 1,
+	Last				= FilesOnly
 };
 ENUM_CLASS_FLAGS(ETocMountOptions);
 
@@ -96,7 +96,9 @@ inline const TCHAR* LexToString(UE::IoStore::ETocMountOptions MountOptions)
 	static const TCHAR* Names[]
 	{
 		TEXT("None"),
-		TEXT("WithSoftReferences")
+		TEXT("WithSoftReferences"),
+		TEXT("FilesOnly"),
+		TEXT("WithSoftReferences|FilesOnly")
 	};
 	static_assert(UE_ARRAY_COUNT(Names) == (1 + SIZE_T(UE::IoStore::ETocMountOptions::Last)));
 

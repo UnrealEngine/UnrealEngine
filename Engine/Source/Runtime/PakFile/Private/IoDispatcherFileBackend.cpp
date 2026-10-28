@@ -754,7 +754,7 @@ uint64 FFileIoStoreReader::GetTocAllocatedSize() const
 	return DataContainer.GetAllocatedSize() + TocImperfectHashMapFallback.GetAllocatedSize() + PerfectHashMap.DeletedSlots.GetAllocatedSize();
 }
 
-FIoStatus FFileIoStoreReader::Initialize(const TCHAR* InTocFilePath, int32 InOrder)
+FIoStatus FFileIoStoreReader::Initialize(const TCHAR* InTocFilePath, int32 InOrder, bool bFilesOnly)
 {
 	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(FName(InTocFilePath), FName("FileIoStoreReader"), FName(InTocFilePath));
 
@@ -800,7 +800,25 @@ FIoStatus FFileIoStoreReader::Initialize(const TCHAR* InTocFilePath, int32 InOrd
 
 	// NOTE: Patching container TOC file(s) relies on the higher level system to provide the correct mount order.
 	const bool bHasPatchFlags = TocResource.PatchFlags.Num() == TocResource.ChunkIds.Num();
-	if (GIoDispatcherTocsEnablePerfectHashing && !TocResource.ChunkPerfectHashSeeds.IsEmpty())
+	if (bFilesOnly)
+	{
+		// Ignoring perfect hashing and memory map support when only mounting file(s)
+		for (uint32 ChunkIndex = 0; ChunkIndex < TocResource.Header.TocEntryCount; ++ChunkIndex)
+		{
+			if (TocResource.ChunkIds[ChunkIndex].GetChunkType() != EIoChunkType::ExternalFile)
+			{
+				continue;
+			}
+
+			TocImperfectHashMapFallback.Add(TocResource.ChunkIds[ChunkIndex], FChunkEntry
+			{
+				.OffsetLength	= TocResource.ChunkOffsetLengths[ChunkIndex],
+				.PatchFlags		= bHasPatchFlags ? TocResource.PatchFlags[ChunkIndex] : EIoStoreTocPatchFlags::None
+			});
+		}
+		bHasPerfectHashMap = false;
+	}
+	else if (GIoDispatcherTocsEnablePerfectHashing && !TocResource.ChunkPerfectHashSeeds.IsEmpty())
 	{
 		for (int32 ChunkIndexWithoutPerfectHash : TocResource.ChunkIndicesWithoutPerfectHash)
 		{
@@ -1618,7 +1636,8 @@ TIoStatusOr<FIoContainerHeader> FFileIoStore::Mount(
 {
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/FileIoStore"));
 	TUniquePtr<FFileIoStoreReader> Reader(new FFileIoStoreReader(*PlatformImpl, Stats));
-	FIoStatus IoStatus = Reader->Initialize(InTocPath, Order);
+	const bool bFilesOnly = EnumHasAnyFlags(Options, UE::IoStore::ETocMountOptions::FilesOnly);
+	FIoStatus IoStatus = Reader->Initialize(InTocPath, Order, bFilesOnly);
 	if (!IoStatus.IsOk())
 	{
 		return IoStatus;

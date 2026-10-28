@@ -36,7 +36,7 @@ class FFileIoStoreReader
 public:
 	FFileIoStoreReader(IPlatformFileIoStore& InPlatformImpl, FFileIoStoreStats& InStats);
 	~FFileIoStoreReader();
-	FIoStatus Initialize(const TCHAR* InTocFilePath, int32 Order);
+	FIoStatus Initialize(const TCHAR* InTocFilePath, int32 Order, bool bFilesOnly);
 	uint32 GetContainerInstanceId() const
 	{
 		return ContainerFile.ContainerInstanceId;

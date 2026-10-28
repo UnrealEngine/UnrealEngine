@@ -1802,9 +1802,15 @@ bool FIoStorePlatformFile::OnMountContainersEx(TArrayView<UE::FMountPaksExArgs> 
 
 	for (UE::FMountPaksExArgs& Args : MountArgs)
 	{
-		const UE::IoStore::ETocMountOptions MountOptions = EnumHasAnyFlags(Args.MountOptions.MountFlags, FPakMountOptions::EMountFlags::WithSoftReferences)
-			? UE::IoStore::ETocMountOptions::WithSoftReferences
-			: UE::IoStore::ETocMountOptions::None;
+		UE::IoStore::ETocMountOptions MountOptions = UE::IoStore::ETocMountOptions::None;
+		if (EnumHasAnyFlags(Args.MountOptions.MountFlags, FPakMountOptions::EMountFlags::WithSoftReferences))
+		{
+			MountOptions |= UE::IoStore::ETocMountOptions::WithSoftReferences;
+		}
+		if (EnumHasAnyFlags(Args.MountOptions.MountFlags, FPakMountOptions::EMountFlags::SkipContainerFile))
+		{
+			MountOptions |= UE::IoStore::ETocMountOptions::FilesOnly;
+		}
 
 		TIoStatusOr<IPakFile*> MountStatus = MountContainer(Args.PakFilePath, Args.Order, MountOptions);
 		const FIoStatus Status = MountStatus.Status();
@@ -1955,12 +1961,16 @@ TIoStatusOr<IPakFile*> FIoStorePlatformFile::MountContainer(
 		return MountStatus.Status();
 	}
 
-	TUniquePtr<FIoContainerHeader> ContainerHeader = MakeUnique<FIoContainerHeader>(MountStatus.ConsumeValueOrDie());
-	PackageStoreBackend->Mount(ContainerHeader.Get(), uint32(Order));
+	TUniquePtr<FIoContainerHeader> ContainerHeader;
+	if (!EnumHasAnyFlags(MountOptions, UE::IoStore::ETocMountOptions::FilesOnly))
+	{
+		ContainerHeader = MakeUnique<FIoContainerHeader>(MountStatus.ConsumeValueOrDie());
+		PackageStoreBackend->Mount(ContainerHeader.Get(), uint32(Order));
+	}
 
 	const int32 ChunkIndex = FPlatformMisc::GetPakchunkIndexFromPakFile(Path);
 
-	UE_LOGF(LogPakFile, Log, "Mounted container '%ls' (Order=%d, MountPoint='%ls')", *Path, Order, *DirectoryIndex->GetMountPoint());
+	UE_LOGF(LogPakFile, Log, "Mounted container '%ls' (Order=%d, MountPoint='%ls', Options=(%ls))", *Path, Order, *DirectoryIndex->GetMountPoint(), LexToString(MountOptions));
 
 	IPakFile* Container = MountedContainers.Add(MakeRefCount<FMountedContainer>(
 		FString(Path),
@@ -1981,7 +1991,10 @@ bool FIoStorePlatformFile::UnmountContainer(const FString& Path)
 	{
 		UE_LOGF(LogPakFile, Log, "Unmounting container '%ls'", *Path);
 
-		PackageStoreBackend->Unmount(Container->ContainerHeader.Get());
+		if (Container->ContainerHeader.IsValid())
+		{
+			PackageStoreBackend->Unmount(Container->ContainerHeader.Get());
+		}
 		IoDispatcherBackend->Unmount(*FPaths::ChangeExtension(Container->Path, TEXT(".utoc")));
 		MountedContainers.Remove(Container);
 
