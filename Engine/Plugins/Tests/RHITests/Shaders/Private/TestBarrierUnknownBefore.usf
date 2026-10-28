@@ -1,0 +1,44 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+
+uint NumElements;
+uint Iteration;
+
+// Typed buffer loads always go through the vector memory path, so the reads below use the same shader caches whose invalidation is under test.
+Buffer<uint>				InBuffer;
+RWBuffer<uint>				OutBuffer;
+RWStructuredBuffer<uint>	ScratchBuffer;
+RWStructuredBuffer<uint>	MismatchCount;
+
+// Reads every element so the current contents of InBuffer are pulled into the shader caches before the next write.
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void PrimeCS(uint3 DispatchThreadId : SV_DispatchThreadID, uint GroupIndex : SV_GroupIndex)
+{
+	const uint Index = DispatchThreadId.x;
+	if (Index < NumElements)
+	{
+		// The atomic keeps the load alive without a racy plain store.
+		InterlockedAdd(ScratchBuffer[GroupIndex], InBuffer[Index]);
+	}
+}
+
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void WriteCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const uint Index = DispatchThreadId.x;
+	if (Index < NumElements)
+	{
+		OutBuffer[Index] = Iteration ^ Index;
+	}
+}
+
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void VerifyCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const uint Index = DispatchThreadId.x;
+	if (Index < NumElements && InBuffer[Index] != (Iteration ^ Index))
+	{
+		InterlockedAdd(MismatchCount[0], 1);
+	}
+}

@@ -14,6 +14,7 @@
 #include "RHIAllocatorTests.h"
 #include "RHIBindlessTests.h"
 #include "RHIRootConstantsTests.h"
+#include "RHIBarrierTests.h"
 
 BEGIN_DEFINE_SPEC(FAutomationRHITest, "Rendering.RHI", EAutomationTestFlags::EngineFilter | EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::NonNullRHI)
 END_DEFINE_SPEC(FAutomationRHITest)
@@ -276,6 +277,27 @@ void FAutomationRHITest::Define()
 		{
 			bool bResult = RunOnRenderThreadSynchronous(RHIRootConstantsTests::Test_ComputeShaderRootConstants);
 			TestEqual("Compute Shader Root Constants failed", bResult, 1);
+		});
+	});
+
+	Describe("Barriers", [this]
+	{
+		It("RHI Split Barrier Unknown Before-State", [this]()
+		{
+			bool bResult = RunOnRenderThreadSynchronous(FRHIBarrierTests::Test_SplitBarrier_UnknownBeforeState_RHI);
+			TestEqual("Split Barrier Unknown Before-State (RHI) failed", bResult, 1);
+		});
+
+		It("RDG Split Barrier Unknown Before-State", [this]()
+		{
+			bool bResult = RunOnRenderThreadSynchronous(FRHIBarrierTests::Test_SplitBarrier_UnknownBeforeState_RDG);
+			TestEqual("Split Barrier Unknown Before-State (RDG) failed", bResult, 1);
+		});
+
+		It("Raw Writer To RDG Split Barrier Unknown Before-State", [this]()
+		{
+			bool bResult = RunOnRenderThreadSynchronous(FRHIBarrierTests::Test_SplitBarrier_UnknownBeforeState_RawWriterToRDG);
+			TestEqual("Split Barrier Unknown Before-State (Raw Writer To RDG) failed", bResult, 1);
 		});
 	});
 }

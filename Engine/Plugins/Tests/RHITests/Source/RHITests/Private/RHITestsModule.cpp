@@ -16,6 +16,7 @@
 #include "RHIBindlessTests.h"
 #include "RHIRootConstantsTests.h"
 #include "RHIShaderBundleTests.h"
+#include "RHIBarrierTests.h"
 
 #define LOCTEXT_NAMESPACE "FRHITestsModule"
 
@@ -157,6 +158,15 @@ static bool RunTests_RenderThread(FRHICommandListImmediate& RHICmdList)
 		RUN_TEST(FRHIShaderBundleTests::Test_ComputeShaderBundle(RHICmdList));
 		RUN_TEST(FRHIShaderBundleTests::Test_GraphicsShaderBundle_MSPS(RHICmdList));
 		RUN_TEST(FRHIShaderBundleTests::Test_GraphicsShaderBundle_VSPS(RHICmdList));
+	}
+
+	// ------------------------------------------------
+	// Barrier tests
+	// ------------------------------------------------
+	{
+		RUN_TEST(FRHIBarrierTests::Test_SplitBarrier_UnknownBeforeState_RHI(RHICmdList));
+		RUN_TEST(FRHIBarrierTests::Test_SplitBarrier_UnknownBeforeState_RDG(RHICmdList));
+		RUN_TEST(FRHIBarrierTests::Test_SplitBarrier_UnknownBeforeState_RawWriterToRDG(RHICmdList));
 	}
 
 	// @todo - add more tests
