@@ -48,6 +48,9 @@ namespace UnrealToolbox
 	/// </summary>
 	partial class ToolboxNotificationManager : IAsyncDisposable
 	{
+		// WPN_E_PLATFORM_UNAVAILABLE from the Windows SDK winerror.h.
+		const int WindowsNotificationPlatformUnavailableHResult = unchecked((int)0x803E0105);
+
 		internal const string UpdateRestartActionId = "toolbox-update-restart";
 		internal const string UpdateLaterActionId = "toolbox-update-later";
 
@@ -119,31 +122,60 @@ namespace UnrealToolbox
 
 		internal bool Start(bool isWindows)
 		{
+			return Start(isWindows, CreateWindowsNotificationManager,
+				() => ActionableNotificationBackend.CreateWindows(HandleActionableNotificationActivation, HandleActionableNotificationDismissal, _logger));
+		}
+
+		internal bool Start(bool isWindows, Func<INotificationManager> createPlatformManager, Func<ActionableNotificationBackend?> createActionablePlatformManager)
+		{
 			if (!isWindows)
 			{
 				_logger.LogInformation("Desktop notifications are disabled because this host is not Windows.");
 				return false;
 			}
 
-			// WindowsApplicationContext.FromCurrentProcess() has side effects of creating start menu items, and changing the app user model id to the executing assembly, which can be dotnet.exe
-			// WindowsApplicationContext context = WindowsApplicationContext.FromCurrentProcess();
-			WindowsApplicationContext? context = Activator.CreateInstance(type: typeof(WindowsApplicationContext), bindingAttr: BindingFlags.Instance | BindingFlags.NonPublic, binder: null, args: new object[] { "Unreal Toolbox", "Unreal Toolbox" }, culture: null) as WindowsApplicationContext;
-			SetCurrentProcessExplicitAppUserModelID("Unreal Toolbox");
+			INotificationManager? platformManager = null;
+			ActionableNotificationBackend? actionablePlatformManager;
+			bool initialized = false;
+			try
+			{
+				platformManager = createPlatformManager();
+				platformManager.Initialize().GetAwaiter().GetResult();
+				actionablePlatformManager = createActionablePlatformManager();
+				initialized = true;
+			}
+			catch (COMException exception) when (exception.HResult == WindowsNotificationPlatformUnavailableHResult)
+			{
+				_logger.LogWarning(exception, "Unable to start desktop notifications because the Windows notification platform is unavailable");
+				return false;
+			}
+			finally
+			{
+				if (!initialized)
+				{
+					platformManager?.Dispose();
+				}
+			}
 
-			INotificationManager platformManager = new WindowsNotificationManager(context);
-
-			// initialize and ensure with result
-			platformManager.Initialize().GetAwaiter().GetResult();
 			platformManager.NotificationActivated += OnNotificationActivated;
 			platformManager.NotificationDismissed += OnNotificationDismissed;
 			lock (_updateNotificationLock)
 			{
 				_platformManager = platformManager;
-				_actionablePlatformManager = ActionableNotificationBackend.CreateWindows(HandleActionableNotificationActivation, HandleActionableNotificationDismissal, _logger);
+				_actionablePlatformManager = actionablePlatformManager;
 			}
 
 			_backgroundTask.Start();
 			return true;
+		}
+
+		static INotificationManager CreateWindowsNotificationManager()
+		{
+			// WindowsApplicationContext.FromCurrentProcess() has side effects of creating start menu items, and changing the app user model id to the executing assembly, which can be dotnet.exe
+			// WindowsApplicationContext context = WindowsApplicationContext.FromCurrentProcess();
+			WindowsApplicationContext? context = Activator.CreateInstance(type: typeof(WindowsApplicationContext), bindingAttr: BindingFlags.Instance | BindingFlags.NonPublic, binder: null, args: new object[] { "Unreal Toolbox", "Unreal Toolbox" }, culture: null) as WindowsApplicationContext;
+			SetCurrentProcessExplicitAppUserModelID("Unreal Toolbox");
+			return new WindowsNotificationManager(context);
 		}
 
 		public async ValueTask DisposeAsync()
