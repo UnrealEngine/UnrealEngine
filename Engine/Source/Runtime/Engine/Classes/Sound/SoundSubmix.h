@@ -400,8 +400,8 @@ public:
 	ENGINE_API void StartRecordingOutput(FAudioDevice* InDevice, float ExpectedDuration);
 
 	// Finish recording the audio from this submix and export it as a wav file or a USoundWave.
-	UFUNCTION(BlueprintCallable, Category = "Audio|Bounce", meta = (WorldContext = "WorldContextObject", DisplayName = "Finish Recording Submix Output"))
-	ENGINE_API void StopRecordingOutput(const UObject* WorldContextObject, EAudioRecordingExportType ExportType, const FString& Name, FString Path, USoundWave* ExistingSoundWaveToOverwrite = nullptr);
+	UFUNCTION(BlueprintCallable, Category = "Audio|Bounce", meta = (WorldContext = "WorldContextObject", DisplayName = "Finish Recording Submix Output", AdvancedDisplay = 3))
+	ENGINE_API void StopRecordingOutput(const UObject* WorldContextObject, EAudioRecordingExportType ExportType, const FString& Name, FString Path, UPARAM(DisplayName = "Existing Sound Wave (Deprecated, Unused)") USoundWave* ExistingSoundWaveToOverwrite = nullptr);
 
 	ENGINE_API void StopRecordingOutput(FAudioDevice* InDevice, EAudioRecordingExportType ExportType, const FString& Name, FString Path, USoundWave* ExistingSoundWaveToOverwrite = nullptr);
 

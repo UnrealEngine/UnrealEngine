@@ -284,7 +284,7 @@ public:
 	
 	/** Stop recording audio. For a WAV file, Path can be absolute, or relative (to the /Saved/BouncedWavFiles folder). For a Sound Wave, Path is a long package path (such as /Game/Recordings) or a path relative to the Content folder. By leaving the Submix To Record field blank, you can record the master output of the game.  */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Recording", meta = (WorldContext = "WorldContextObject", DisplayName = "Finish Recording Output", AdvancedDisplay = 4))
-	static AUDIOMIXER_API USoundWave* StopRecordingOutput(const UObject* WorldContextObject, EAudioRecordingExportType ExportType, const FString& Name, FString Path, USoundSubmix* SubmixToRecord = nullptr, USoundWave* ExistingSoundWaveToOverwrite= nullptr);
+	static AUDIOMIXER_API USoundWave* StopRecordingOutput(const UObject* WorldContextObject, EAudioRecordingExportType ExportType, const FString& Name, FString Path, USoundSubmix* SubmixToRecord = nullptr, UPARAM(DisplayName = "Existing Sound Wave (Deprecated, Unused)") USoundWave* ExistingSoundWaveToOverwrite = nullptr);
 
 	/** Pause recording audio, without finalizing the recording to disk. By leaving the Submix To Record field blank, you can record the master output of the game. */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Recording", meta = (WorldContext = "WorldContextObject", AdvancedDisplay = 1))
