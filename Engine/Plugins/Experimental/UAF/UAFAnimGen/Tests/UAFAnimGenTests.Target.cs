@@ -13,8 +13,6 @@ public class UAFAnimGenTestsTarget : TestTargetRules
 		bCompileAgainstEngine = true;
 		bCompileAgainstApplicationCore = true;
 
-		bTestsRequireEngine = true;
-
 		bWarningsAsErrors = true;
 
 	    // Setup like any other target: set compilation flags, global definitions etc.
