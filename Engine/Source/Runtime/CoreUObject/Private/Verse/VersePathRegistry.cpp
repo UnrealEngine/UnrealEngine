@@ -243,70 +243,98 @@ const bool FVersePathRegistry::TryGetContextAndTargetIndicesNoLock(const UE::Cor
 	return true;
 }
 
-bool FVersePathRegistry::CanConstruct(const UE::Core::FWeakVersePath ContextVersePath, const UE::Core::FWeakVersePath TargetVersePath) const
+bool FVersePathRegistry::CanAccessLazy(const UE::Core::FWeakVersePath ContextVersePath, const UE::Core::FWeakVersePath TargetVersePath, EAccessType AccessType) const
 {
+	// Hot path
+	{
+		TSharedLock<FTransactionallySafeSharedMutex> _(Lock);
+		if (bIntervalLabelsValid)
+		{
+			uint32 ContextIndex;
+			uint32 TargetIndex;
+			if (!TryGetContextAndTargetIndicesNoLock(ContextVersePath, TargetVersePath, ContextIndex, TargetIndex))
+			{
+				return false;
+			}
+			return CanAccessNoLock(ContextIndex, TargetIndex, AccessType);
+		}
+	}
+	// Cold Path (paid once after registration of paths)
+	{
+		TUniqueLock<FTransactionallySafeSharedMutex> _(Lock);
+		if (!bIntervalLabelsValid)
+		{
+			RebuildIntervalLabelsNoLock();
+		}
+	}
+	TSharedLock<FTransactionallySafeSharedMutex> _(Lock);
 	uint32 ContextIndex;
 	uint32 TargetIndex;
-	TSharedLock<FTransactionallySafeSharedMutex> _(Lock);
 	if (!TryGetContextAndTargetIndicesNoLock(ContextVersePath, TargetVersePath, ContextIndex, TargetIndex))
 	{
 		return false;
 	}
-	return CanAccessNoLock(ContextIndex, TargetIndex, EAccessType::Construct);
+	return CanAccessNoLock(ContextIndex, TargetIndex, AccessType);
+}
+
+bool FVersePathRegistry::CanAccessLazy(const FPathHandle ContextHandle, const FPathHandle TargetHandle, EAccessType AccessType) const
+{
+	// Hot path
+	{
+		TSharedLock<FTransactionallySafeSharedMutex> _(Lock);
+		if (bIntervalLabelsValid)
+		{
+			if (!IsValidHandleNoLock(ContextHandle) || !IsValidHandleNoLock(TargetHandle))
+			{
+				return false;
+			}
+			return CanAccessNoLock(ContextHandle.Index, TargetHandle.Index, AccessType);
+		}
+	}
+	// Cold Path (paid once after registration of paths)
+	{
+		TUniqueLock<FTransactionallySafeSharedMutex> _(Lock);
+		if (!bIntervalLabelsValid)
+		{
+			RebuildIntervalLabelsNoLock();
+		}
+	}
+	TSharedLock<FTransactionallySafeSharedMutex> _(Lock);
+	if (!IsValidHandleNoLock(ContextHandle) || !IsValidHandleNoLock(TargetHandle))
+	{
+		return false;
+	}
+	return CanAccessNoLock(ContextHandle.Index, TargetHandle.Index, AccessType);
+}
+
+bool FVersePathRegistry::CanConstruct(const UE::Core::FWeakVersePath ContextVersePath, const UE::Core::FWeakVersePath TargetVersePath) const
+{
+	return CanAccessLazy(ContextVersePath, TargetVersePath, EAccessType::Construct);
 }
 
 bool FVersePathRegistry::CanConstruct(const FPathHandle ContextHandle, const FPathHandle TargetHandle) const
 {
-	TSharedLock<FTransactionallySafeSharedMutex> _(Lock);
-	if (!IsValidHandleNoLock(ContextHandle) || !IsValidHandleNoLock(TargetHandle))
-	{
-		return false;
-	}
-	return CanAccessNoLock(ContextHandle.Index, TargetHandle.Index, EAccessType::Construct);
+	return CanAccessLazy(ContextHandle, TargetHandle, EAccessType::Construct);
 }
 
 bool FVersePathRegistry::CanWrite(const UE::Core::FWeakVersePath ContextVersePath, const UE::Core::FWeakVersePath TargetVersePath) const
 {
-	uint32 ContextIndex;
-	uint32 TargetIndex;
-	TSharedLock<FTransactionallySafeSharedMutex> _(Lock);
-	if (!TryGetContextAndTargetIndicesNoLock(ContextVersePath, TargetVersePath, ContextIndex, TargetIndex))
-	{
-		return false;
-	}
-	return CanAccessNoLock(ContextIndex, TargetIndex, EAccessType::Write);
+	return CanAccessLazy(ContextVersePath, TargetVersePath, EAccessType::Write);
 }
 
 bool FVersePathRegistry::CanWrite(const FPathHandle ContextHandle, const FPathHandle TargetHandle) const
 {
-	TSharedLock<FTransactionallySafeSharedMutex> _(Lock);
-	if (!IsValidHandleNoLock(ContextHandle) || !IsValidHandleNoLock(TargetHandle))
-	{
-		return false;
-	}
-	return CanAccessNoLock(ContextHandle.Index, TargetHandle.Index, EAccessType::Write);
+	return CanAccessLazy(ContextHandle, TargetHandle, EAccessType::Write);
 }
 
 bool FVersePathRegistry::CanRead(const UE::Core::FWeakVersePath ContextVersePath, const UE::Core::FWeakVersePath TargetVersePath) const
 {
-	uint32 ContextIndex;
-	uint32 TargetIndex;
-	TSharedLock<FTransactionallySafeSharedMutex> _(Lock);
-	if (!TryGetContextAndTargetIndicesNoLock(ContextVersePath, TargetVersePath, ContextIndex, TargetIndex))
-	{
-		return false;
-	}
-	return CanAccessNoLock(ContextIndex, TargetIndex, EAccessType::Read);
+	return CanAccessLazy(ContextVersePath, TargetVersePath, EAccessType::Read);
 }
 
 bool FVersePathRegistry::CanRead(const FPathHandle ContextHandle, const FPathHandle TargetHandle) const
 {
-	TSharedLock<FTransactionallySafeSharedMutex> _(Lock);
-	if (!IsValidHandleNoLock(ContextHandle) || !IsValidHandleNoLock(TargetHandle))
-	{
-		return false;
-	}
-	return CanAccessNoLock(ContextHandle.Index, TargetHandle.Index, EAccessType::Read);
+	return CanAccessLazy(ContextHandle, TargetHandle, EAccessType::Read);
 }
 
 bool FVersePathRegistry::CanAccessNoLock(const uint32 ContextIndex, const uint32 TargetIndex, EAccessType AccessType) const
@@ -583,6 +611,206 @@ void FVersePathRegistry::BakeDerivedDataNoLock()
 		BakedScopeClassOrInterface[Index] = GetScopeClassOrInterfaceRawNoLock(Index);
 		BakedHasScopedAncestor[Index] = HasScopedAncestorRawNoLock(Index);
 	}
+
+	// The full bake is O(live). Rebuild the interval labels here so unregister/cull/large-batch/Empty/construction 
+	// all leave the labels valid. The incremental path (BakeDerivedDataForAffectedNoLock) instead just invalidates 
+	// them to be lazily rebuilt on the next read.
+	RebuildIntervalLabelsNoLock();
+}
+
+void FVersePathRegistry::RebuildIntervalLabelsNoLock() const
+{
+	const int32 Num = PathDatas.Num();
+
+	// -----------------------------------------------------------------------------------------------------------------
+	// Module interval labels. Built from Parent.Index -- the exact data IsModuleSameOrChildOfRawNoLock walks -- rather
+	// than the registry's Roots/ParentToChildren, so the O(1) interval test is consistent with the raw walk for every
+	// live node. (Roots/ParentToChildren can diverge from Parent.Index e.g. A stale or cyclic ParentToChildren, or an orphan
+	// survivor whose freed parent chain still reaches a live ancestor.) Two non-clean-forest cases are handled differently:
+	//   - A Parent.Index cycle is input corruption (Verse types cannot have a parent cycle) and asserts.
+	//   - A live node whose non-null parent is not live (an orphan survivor whose parent was culled) is a legitimate
+	//     post-cull state the interval root cannot reproduce, so it clears bModuleIntervalReliable and
+	//     IsModuleSameOrChildOfNoLock falls back to the raw walk for that registry state. This case is pedantic --
+	//     we shouldn't orphan paths in practice since all modules to the path /domain/ should be provided by a package
+	//     however we have seen missing packages in the wild and until we stabilize path registration, we keep this handling.
+	BakedEnter.Init(0, Num);
+	BakedExit.Init(0, Num);
+	bModuleIntervalReliable = true;
+
+	// Invert Parent.Index over live nodes. A live node whose parent is not itself a live node roots its own tree; a
+	// non-null-but-non-live parent (orphan survivor whose parent was culled) additionally makes the labels unreliable.
+	TMap<uint32, TArray<uint32>> ParentToLiveChildren;
+	TArray<uint32, TInlineAllocator<64>> ModuleRoots;
+	for (const TPair<UE::Core::FStrongVersePath, uint32>& Pair : PathToPathDataIndex)
+	{
+		const uint32 Index = Pair.Value;
+		const FPathHandle ParentHandle = PathDatas[Index].Parent;
+		if (IsValidHandleNoLock(ParentHandle))
+		{
+			ParentToLiveChildren.FindOrAdd(ParentHandle.Index).Add(Index);
+		}
+		else
+		{
+			if (!ParentHandle.IsNull())
+			{
+				bModuleIntervalReliable = false;
+				UE_LOGF(LogVersePathRegistry, Display, "Path %s has an orphaned Parent! Path ancestor checks will be slower.", *PathDatas[Index].Path.ToString());
+			}
+			ModuleRoots.Add(Index);
+		}
+	}
+
+	uint32 Counter = 1;
+
+	// Iterative (trees can be deep) enter/exit DFS. Each node is pushed first as an "enter" entry. When popped it is
+	// stamped with Enter, re-pushed as an "exit" entry, then its children are pushed. Because the children are popped
+	// (and fully processed) before the re-pushed exit entry, Exit is stamped only after the whole subtree -- so a
+	// node's [Enter,Exit] strictly contains every descendant's interval.
+	TArray<TPair<uint32, bool>, TInlineAllocator<64>> Stack;
+	auto RunDFS = [this, &Stack, &Counter, &ParentToLiveChildren](const uint32 StartIndex)
+	{
+		Stack.Push({ StartIndex, false });
+		while (!Stack.IsEmpty())
+		{
+			const TPair<uint32, bool> Entry = Stack.Pop();
+			if (Entry.Value)
+			{
+				BakedExit[Entry.Key] = Counter++;
+				continue;
+			}
+			if (BakedEnter[Entry.Key] != 0)
+			{
+				// Revisiting a node is only possible via a Parent.Index cycle. Verse types cannot have a parent cycle,
+				// so this is input corruption -- assert. (The continue defuses the loop in a checks-off build.)
+				checkf(false, TEXT("VersePathRegistry: parent cycle detected building module interval labels -- input corruption"));
+				continue;
+			}
+			BakedEnter[Entry.Key] = Counter++;
+			Stack.Push({ Entry.Key, true });
+			if (const TArray<uint32>* Children = ParentToLiveChildren.Find(Entry.Key))
+			{
+				for (const uint32 Child : *Children)
+				{
+					Stack.Push({ Child, false });
+				}
+			}
+		}
+	};
+
+	for (const uint32 Root : ModuleRoots)
+	{
+		RunDFS(Root);
+	}
+
+	// With roots = live nodes whose parent is not live, following Parent.Index up from any live node terminates at a
+	// root, so every live node is reachable. A still-unvisited live node can only be part of a Parent.Index cycle, which
+	// is input corruption (Verse types cannot have a parent cycle) -- assert. (RunDFS still labels it in a checks-off
+	// build so every node has an interval.)
+	for (const TPair<UE::Core::FStrongVersePath, uint32>& Pair : PathToPathDataIndex)
+	{
+		if (BakedEnter[Pair.Value] == 0)
+		{
+			checkf(false, TEXT("VersePathRegistry: parent cycle detected building module interval labels -- input corruption"));
+			RunDFS(Pair.Value);
+		}
+	}
+
+	// -----------------------------------------------------------------------------------------------------------------
+	// Class (ClassSuper) interval labels. Built from ClassSuper -- the data IsClassRawNoLock walks. ClassSuper is
+	// single-parent so the super graph is a forest unless malformed. A ClassSuper cycle is input corruption (Verse
+	// classes cannot have a cyclic hierarchy) and asserts; a freed/stale super (the class analogue of the module orphan)
+	// clears bClassIntervalReliable and IsClassNoLock falls back to the raw walk. These labels are compared only against
+	// each other (never against the module labels), so they use a fresh counter.
+	BakedClassEnter.Init(0, Num);
+	BakedClassExit.Init(0, Num);
+	bClassIntervalReliable = true;
+
+	// Transient super -> subclasses adjacency, bucketing each live class under its ClassSuper. A class whose ClassSuper is
+	// Null or does not resolve to a live class (e.g. a culled super that was nulled, or a stale handle) is a class-forest
+	// root. Only live classes are considered, so only live indices ever get labeled.
+	TMap<uint32, TArray<uint32>> SuperToSubclasses;
+	TArray<uint32, TInlineAllocator<64>> ClassRoots;
+	for (const TPair<UE::Core::FStrongVersePath, uint32>& Pair : PathToPathDataIndex)
+	{
+		const uint32 Index = Pair.Value;
+		const FPathData& Data = PathDatas[Index];
+		if (Data.Kind != EPathKind::Class)
+		{
+			continue;
+		}
+		const FPathHandle SuperHandle = Data.ClassSuper;
+		const bool bSuperIsLiveClass = IsValidHandleNoLock(SuperHandle) && PathDatas[SuperHandle.Index].Kind == EPathKind::Class;
+		if (bSuperIsLiveClass)
+		{
+			SuperToSubclasses.FindOrAdd(SuperHandle.Index).Add(Index);
+		}
+		else
+		{
+			// A null super is a legitimate class-forest root. A non-null super that is not a live class is a freed/stale
+			// super (the class-level analogue of the module orphan). The interval root cannot reproduce the raw walk's
+			// stale chain, so mark the class labels unreliable and let IsClassNoLock fall back to the raw walk.
+			if (!SuperHandle.IsNull())
+			{
+				bClassIntervalReliable = false;
+				UE_LOGF(LogVersePathRegistry, Display, "Path '%s' has an orphaned SuperClass! Class ancestor checks will be slower.", *Data.Path.ToString());
+			}
+			ClassRoots.Add(Index);
+		}
+	}
+
+	uint32 ClassCounter = 1;
+	// Iterative enter/exit DFS over the class forest, identical in shape to RunDFS above but walking the super->subclasses
+	// adjacency. The "already stamped" guard catches a malformed super-cycle (every node in the cycle is left out of
+	// ClassRoots) and asserts -- defusing the loop in a checks-off build.
+	auto RunClassDFS = [this, &Stack, &ClassCounter, &SuperToSubclasses](const uint32 StartIndex)
+	{
+		Stack.Push({ StartIndex, false });
+		while (!Stack.IsEmpty())
+		{
+			const TPair<uint32, bool> Entry = Stack.Pop();
+			if (Entry.Value)
+			{
+				BakedClassExit[Entry.Key] = ClassCounter++;
+				continue;
+			}
+			if (BakedClassEnter[Entry.Key] != 0)
+			{
+				// Revisiting a class is only possible via a ClassSuper cycle. Verse classes cannot have a cyclic class
+				// hierarchy, so this is input corruption -- assert. (The continue defuses the loop in a checks-off build.)
+				checkf(false, TEXT("VersePathRegistry: ClassSuper cycle detected building class interval labels -- input corruption"));
+				continue;
+			}
+			BakedClassEnter[Entry.Key] = ClassCounter++;
+			Stack.Push({ Entry.Key, true });
+			if (const TArray<uint32>* Subclasses = SuperToSubclasses.Find(Entry.Key))
+			{
+				for (const uint32 Subclass : *Subclasses)
+				{
+					Stack.Push({ Subclass, false });
+				}
+			}
+		}
+	};
+
+	for (const uint32 ClassRoot : ClassRoots)
+	{
+		RunClassDFS(ClassRoot);
+	}
+
+	// Any still-unvisited live class can only be part of a ClassSuper cycle (classes with a null/freed super are roots and
+	// were already visited). A cyclic class hierarchy is input corruption -- assert. (RunClassDFS still labels it in a
+	// checks-off build so every class has an interval.)
+	for (const TPair<UE::Core::FStrongVersePath, uint32>& Pair : PathToPathDataIndex)
+	{
+		const uint32 Index = Pair.Value;
+		if (PathDatas[Index].Kind == EPathKind::Class && BakedClassEnter[Index] == 0)
+		{
+			checkf(false, TEXT("VersePathRegistry: ClassSuper cycle detected building class interval labels -- input corruption"));
+			RunClassDFS(Index);
+		}
+	}
+
+	bIntervalLabelsValid = true;
 }
 
 uint32 FVersePathRegistry::GetLogicalScopeNoLock(const uint32 Index) const
@@ -596,7 +824,7 @@ uint32 FVersePathRegistry::GetLogicalScopeNoLock(const uint32 Index) const
 	return Index;
 }
 
-bool FVersePathRegistry::IsClassNoLock(uint32 ContextIndex, uint32 TargetIndex) const
+bool FVersePathRegistry::IsClassRawNoLock(uint32 ContextIndex, uint32 TargetIndex) const
 {
 	TArray<uint32, TInlineAllocator<16>> SeenClassIndices;
 	uint32 RelatedClass = ContextIndex;
@@ -620,6 +848,24 @@ bool FVersePathRegistry::IsClassNoLock(uint32 ContextIndex, uint32 TargetIndex) 
 	} while (RelatedClass);
 
 	return false;
+}
+
+bool FVersePathRegistry::IsClassNoLock(uint32 ContextIndex, uint32 TargetIndex) const
+{
+	// O(1) Euler-tour interval test over the single-inheritance ClassSuper forest: TargetIndex is a super-ancestor-or-equal
+	// of ContextIndex iff Target's class [Enter,Exit] interval contains Context's. Equivalent to the raw upward ClassSuper
+	// walk (IsClassRawNoLock), which returns true exactly when Target is encountered walking up ContextIndex's super chain
+	// -- mirroring IsModuleSameOrChildOfNoLock over the parent tree. Falls back to the raw walk whenever the labels are
+	// dirty (invalidated by an incremental registration and not yet lazily rebuilt), so a writer invalidating between a
+	// rebuild and a reader's shared lock can never produce a wrong answer. Only ever called with two class indices.
+	// bClassIntervalReliable is cleared by the rebuild on a freed/stale super (a class orphan the labels cannot reproduce),
+	// in which case we fall back to the raw walk. (A ClassSuper cycle is input corruption and asserts during the rebuild.)
+	if (bIntervalLabelsValid && bClassIntervalReliable)
+	{
+		return  BakedClassEnter[TargetIndex] <= BakedClassEnter[ContextIndex]
+			&& BakedClassExit[ContextIndex] <= BakedClassExit[TargetIndex];
+	}
+	return IsClassRawNoLock(ContextIndex, TargetIndex);
 }
 
 bool FVersePathRegistry::IsInterfaceNoLock(uint32 ContextIndex, uint32 TargetIndex) const
@@ -656,7 +902,7 @@ bool FVersePathRegistry::IsInterfaceImplementorNoLock(uint32 ContextIndex, uint3
 	return false;
 }
 
-bool FVersePathRegistry::IsModuleSameOrChildOfNoLock(const uint32 ContextIndex, const uint32 TargetIndex) const
+bool FVersePathRegistry::IsModuleSameOrChildOfRawNoLock(const uint32 ContextIndex, const uint32 TargetIndex) const
 {
 	uint32 ContextParentIndex = ContextIndex;
 	do
@@ -670,6 +916,23 @@ bool FVersePathRegistry::IsModuleSameOrChildOfNoLock(const uint32 ContextIndex, 
 		ContextParentIndex = ContextParentData.Parent.Index;
 	} while (ContextParentIndex);
 	return false;
+}
+
+bool FVersePathRegistry::IsModuleSameOrChildOfNoLock(const uint32 ContextIndex, const uint32 TargetIndex) const
+{
+	// O(1) Euler-tour interval test: TargetIndex is ancestor-or-equal of ContextIndex iff Target's [Enter,Exit]
+	// interval contains Context's. Equivalent to the raw upward walk (see IsModuleSameOrChildOfRawNoLock) because
+	// the raw walk returns true exactly when Target is encountered walking up from Context. Falls back to the walk
+	// whenever the labels are dirty (invalidated by an incremental registration and not yet lazily rebuilt), so a
+	// writer invalidating between a rebuild and a reader's shared lock can never produce a wrong answer. bModuleIntervalReliable
+	// is cleared by the rebuild when a live node has a freed/stale parent (an orphan survivor the labels cannot reproduce), in
+	// which case we fall back to the raw walk. (A parent cycle is input corruption and asserts during the rebuild.)
+	if (bIntervalLabelsValid && bModuleIntervalReliable)
+	{
+		return  BakedEnter[TargetIndex] <= BakedEnter[ContextIndex]
+			&& BakedExit[ContextIndex] <= BakedExit[TargetIndex];
+	}
+	return IsModuleSameOrChildOfRawNoLock(ContextIndex, TargetIndex);
 }
 
 bool FVersePathRegistry::TryGetPathData(const UE::Core::FWeakVersePath VersePath, FPathData& OutPathData) const

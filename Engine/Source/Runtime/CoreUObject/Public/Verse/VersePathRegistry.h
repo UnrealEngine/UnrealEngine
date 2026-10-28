@@ -514,8 +514,24 @@ private:
 	};
 	[[nodiscard]] bool CanAccessNoLock(const uint32 ContextIndex, const uint32 TargetIndex, EAccessType AccessType) const;
 
-	/** Is the target module the same or a child of the context module (e.g. is target /A/B/C a child of context /A/B). */
+	/**
+	* Shared implementation of the public CanRead/CanWrite/CanConstruct read entry points.
+	* Hot path (interval labels valid): CanAccessNoLock. Can fallback to cold path if bIntervalLabelsValid==false
+	* Cold path (first read after a registration invalidates the labels): O(N) RebuildIntervalLabelsNoLock, then CanAccessNoLock.
+	*/
+	[[nodiscard]] bool CanAccessLazy(const UE::Core::FWeakVersePath ContextVersePath, const UE::Core::FWeakVersePath TargetVersePath, EAccessType AccessType) const;
+	[[nodiscard]] bool CanAccessLazy(const FPathHandle ContextHandle, const FPathHandle TargetHandle, EAccessType AccessType) const;
+
+	/** Is the context module the same as, or a child (descendant) of, the target module -- i.e. is TargetIndex an
+	 *  ancestor-or-equal of ContextIndex in the parent tree (e.g. context /A/B/C with target /A/B returns true).
+	 *  O(1) when the Euler-tour interval labels are valid (BakedEnter/BakedExit), otherwise falls back to the raw walk.
+	 */
 	[[nodiscard]] bool IsModuleSameOrChildOfNoLock(const uint32 ContextIndex, const uint32 TargetIndex) const;
+
+	/** Walk up ContextIndex's parent chain looking for TargetIndex (O(depth)). TargetIndex is ancestor-or-equal of
+	 *  ContextIndex iff this returns true. Drives the ancestor-parity test and is the dirty-state fallback for IsModuleSameOrChildOfNoLock.
+	 */
+	[[nodiscard]] bool IsModuleSameOrChildOfRawNoLock(const uint32 ContextIndex, const uint32 TargetIndex) const;
 
 	/** Returns the nearest enclosing module for Index. */
 	[[nodiscard]] uint32 GetModuleNoLock(const uint32 Index) const;
@@ -540,8 +556,17 @@ private:
 	*/
 	[[nodiscard]] uint32 GetLogicalScopeNoLock(const uint32 Index) const;
 
-	/** Is Context the same class or a child class of Target. */
+	/** Is Context the same class or a child (subclass) of Target -- i.e. is TargetIndex a super-ancestor-or-equal of
+	 *  ContextIndex in the single-inheritance ClassSuper tree. O(1) when the Euler-tour class interval labels are valid
+	 *  (BakedClassEnter/BakedClassExit) otherwise falls back to the raw ClassSuper walk.
+	 */
 	[[nodiscard]] bool IsClassNoLock(uint32 ContextIndex, uint32 TargetIndex) const;
+
+	/** Walk up ContextIndex's ClassSuper chain looking for TargetIndex (O(depth), with a cycle guard). TargetIndex is a
+	 *  super-ancestor-or-equal of ContextIndex iff this returns true. Drives the class-ancestor-parity test and is the
+	 *  dirty-state fallback for IsClassNoLock.
+	 */
+	[[nodiscard]] bool IsClassRawNoLock(uint32 ContextIndex, uint32 TargetIndex) const;
 
 	/** Is Context the same interface or a child interface of Target. */
 	[[nodiscard]] bool IsInterfaceNoLock(uint32 ContextIndex, uint32 TargetIndex) const;
@@ -560,6 +585,16 @@ private:
 
 	/** Recomputes all derived navigation arrays from PathDatas. Used by Empty()/the constructor and as a full-rebuild fallback. */
 	void BakeDerivedDataNoLock();
+
+	/**
+	* Rebuilds the Euler-tour interval labels (BakedEnter/BakedExit) that make IsModuleSameOrChildOfNoLock O(1). Performs an
+	* iterative enter/exit DFS over the parent forest (Roots + ParentToChildren), assigning a monotonically increasing counter
+	* on first visit (Enter) and after all descendants (Exit). A node's [Enter,Exit] strictly contains all descendants. A final
+	* sweep labels any still-unvisited live node (a shared-module cull can orphan a live subtree whose top is not in Roots).
+	* Sizes the arrays to PathDatas.Num() and sets bIntervalLabelsValid = true. O(live paths).
+	* const (mutates only the mutable label cache) so the const read entry points can lazily rebuild under a write lock.
+	*/
+	void RebuildIntervalLabelsNoLock() const;
 
 	/** Allocates a FPathHandle. Thread-safety must be handled by the caller. */
 	FPathHandle AllocateHandleNoLock();
@@ -639,6 +674,35 @@ private:
 	// ancestor scope walk on this flag, skipping the walk entirely when false (no scoped ancestor can ever grant). Pure
 	// hierarchy data -- rebuilt with BakedModuleIndex in both bake paths, independent of the lazy interval labels.
 	TArray<bool> BakedHasScopedAncestor;
+
+	// Euler-tour Data:
+	// Euler-tour interval labels (indexed in lockstep with PathDatas) that make IsModuleSameOrChildOfNoLock O(1).
+	// In CanAccess(), TargetIndex is ancestor-or-equal of ContextIndex iff BakedEnter[Target] <= BakedEnter[Context] && BakedExit[Context] <= BakedExit[Target].
+	// Counter starts at 1 during the rebuild, so a 0 Enter marks a free/invalid/unvisited slot.
+	// Valid only while bIntervalLabelsValid. Invalidated by incremental registration and lazily rebuilt on first read.
+	// mutable so the const read entry points can lazily rebuild the cache under a write lock.
+	mutable TArray<uint32> BakedEnter;
+	mutable TArray<uint32> BakedExit;
+	// Euler-tour interval labels for the single-inheritance class (ClassSuper) forest (indexed in lockstep with PathDatas),
+	// built alongside BakedEnter/BakedExit by RebuildIntervalLabelsNoLock and gated by the same bIntervalLabelsValid flag.
+	// They make IsClassNoLock O(1). In CanAccess(), TargetIndex is a super-ancestor-or-equal of ContextIndex iff
+	// BakedClassEnter[Target] <= BakedClassEnter[Context] && BakedClassExit[Context] <= BakedClassExit[Target].
+	// Counter starts at 1 during the rebuild, so a 0 Enter marks a free/invalid/unvisited slot.
+	// mutable for the same lazy-rebuild-under-write-lock reason as the module labels.
+	mutable TArray<uint32> BakedClassEnter;
+	mutable TArray<uint32> BakedClassExit;
+	// Signals Euler-tour intervals can be trusted/don't need a rebuild.
+	mutable bool bIntervalLabelsValid = false;
+
+	// Pedantic orphan handling. We should be able to remove this codepath once we are more confident in
+	// verse path registration providing complete path hierarchies upon registration.
+	// 
+	// These bools are set by RebuildIntervalLabelsNoLock.  When a live node has a freed/stale parent (modules) or a freed/stale super
+	// (classes) these toggle to false as Euler-tour intervals will not provide the correct answer. Thus when false,
+	// IsModuleSameOrChildOfNoLock / IsClassNoLock fallback to raw walks instead of interval checks.
+	mutable bool bModuleIntervalReliable = false;
+	mutable bool bClassIntervalReliable = false;
+
 	TArray<uint32> FreeList;
 
 	// Hierarchy maintenance
