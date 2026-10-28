@@ -495,29 +495,13 @@ void FRayTracingGeometry::CreateRayTracingGeometry(FRHICommandListBase& RHICmdLi
 	}
 
 	// Streamed out geometries are created in invalid state until they are streamed in (see InitRHIForStreaming).
+	// The placeholder has no acceleration structure memory, so it is never built: stream-in requests the build once it replaces the placeholder.
 	if (IsStreamedOut())
 	{
-		{
-			FRayTracingGeometryInitializer PlaceholderInitializer = Initializer;
-			PlaceholderInitializer.Type = ERayTracingGeometryInitializerType::StreamingDestination;
+		FRayTracingGeometryInitializer PlaceholderInitializer = Initializer;
+		PlaceholderInitializer.Type = ERayTracingGeometryInitializerType::StreamingDestination;
 
-			RayTracingGeometryRHI = RHICmdList.CreateRayTracingGeometry(PlaceholderInitializer);
-		}
-
-		if (RayTracingGeometryRHI)
-		{
-			SizeInfo = RayTracingGeometryRHI->GetSizeInfo();
-
-			// The placeholder has no acceleration structure to build, but RHIs can still report it as compressed (AGC sets it before skipping the allocation).
-			const bool bRequestBuild = bWithOfflineData
-				? RayTracingGeometryRHI->IsCompressed() && !Initializer.bTemplate
-				: InBuildPriority != ERTAccelerationStructureBuildPriority::Skip;
-
-			if (bRequestBuild)
-			{
-				GRayTracingGeometryManager->RequestBuildAccelerationStructure(this, InBuildPriority);
-			}
-		}
+		RayTracingGeometryRHI = RHICmdList.CreateRayTracingGeometry(PlaceholderInitializer);
 
 		return;
 	}
