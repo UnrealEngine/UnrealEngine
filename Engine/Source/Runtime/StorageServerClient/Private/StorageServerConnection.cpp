@@ -890,6 +890,40 @@ TUniquePtr<IStorageServerHttpClient> FStorageServerConnection::CreateHttpClient(
 	return MakeUnique<FBuiltInHttpClient>(MoveTemp(SocketPool), HostName);
 }
 
+// True for an IPv4 or IPv6 literal, the only input ISocketSubsystem::GetAddressFromString parses without warning.
+static bool IsNumericAddress(const FString& Address)
+{
+	if (Address.IsEmpty())
+	{
+		return false;
+	}
+	int32 ColonIndex;
+	if (Address.FindChar(TEXT(':'), ColonIndex))
+	{
+		// IPv6: hex groups, an embedded IPv4 tail and an optional '%zone' suffix.
+		for (TCHAR Ch : Address)
+		{
+			if (Ch == TEXT('%'))
+			{
+				break;
+			}
+			if (!FChar::IsHexDigit(Ch) && Ch != TEXT(':') && Ch != TEXT('.'))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+	for (TCHAR Ch : Address)
+	{
+		if (!FChar::IsDigit(Ch) && Ch != TEXT('.'))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 TSharedPtr<FInternetAddr> FStorageServerConnection::StringToInternetAddr(const FString HostAddr, const int32 Port)
 {
 	TSharedPtr<FInternetAddr> Result = TSharedPtr<FInternetAddr>();
@@ -935,7 +969,8 @@ TSharedPtr<FInternetAddr> FStorageServerConnection::StringToInternetAddr(const F
 		EffectiveHostAddr = &ModifiedHostAddr;
 	}
 
-	if (!bIsHostname)
+	// A host name goes straight to resolution; GetAddressFromString warns about anything that is not a numeric address.
+	if (!bIsHostname && IsNumericAddress(*EffectiveHostAddr))
 	{
 		Result = SocketSubsystem.GetAddressFromString(*EffectiveHostAddr);
 	}
