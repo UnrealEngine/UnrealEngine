@@ -976,7 +976,9 @@ TArray<USkinnedAsset*> USkeletalMesh::GetSkinnedAssetDependencies() const
 
 void USkeletalMesh::OnNaniteAssemblyReferenceCached(USkeletalMesh* Reference)
 {
-	if (!IsCompiling())
+	// Building the DDC key reads every assembly part, so a part that is still compiling or locked by LockPropertiesUntil()
+	// would force the game thread to wait on its parked async task and deadlock. The last part to finish broadcasts PostMeshCached again.
+	if (!IsCompiling() && !HasAnyDependenciesCompiling())
 	{
 		// Check to see if we need to rebuild and recache render data for the running platform
 		FString CurrentDDCKey = BuildDerivedDataKey(GetTargetPlatformManagerRef().GetRunningTargetPlatform());
