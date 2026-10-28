@@ -1727,7 +1727,6 @@ namespace UnrealBuildTool
 		{
 			FPSemantics = FPSemanticsMode.Precise;
 			bAllowUETypesInNamespaces = true;
-			AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
 			if (Target.bUseVerseVM)
 			{
 				PublicDependencyModuleNames.AddRange(
