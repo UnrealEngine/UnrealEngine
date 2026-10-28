@@ -26,6 +26,11 @@
 #include "Utils/MetaHumanCalibrationNotificationManager.h"
 #include "Utils/MetaHumanCalibrationUtils.h"
 #include "Utils/MetaHumanCalibrationFrameResolver.h"
+#include "Utils/MetaHumanChessboardPointCounter.h"
+#include "Settings/MetaHumanCalibrationGeneratorSettings.h"
+#include "Algo/Unique.h"
+
+#include <atomic>
 
 #include "MetaHumanCalibrationPatternDetector.h"
 #include "MetaHumanCalibrationAutoFrameSelector.h"
@@ -957,6 +962,234 @@ static TOptional<FString> ValidateBoardConfigFilePath(const FString& InFilePath)
 	return {};
 }
 
+}
+
+UMetaHumanDetectBoardAsyncResult* UMetaHumanCalibrationGenerator::DetectCalibrationBoard(
+	UFootageCaptureData* CaptureData,
+	FMetaHumanCalibrationBoardConfig BoardConfig,
+	TArray<int32> FrameIndices,
+	float MaximumEdgeBlurPercent)
+{
+	using namespace UE::AsyncFunctionResult;
+	using namespace UE::MetaHuman::CalibrationGeneration;
+	using FDiagnosis = FMetaHumanCalibrationPatternDetector::FFrameDiagnosis;
+	using EOutcome = FMetaHumanCalibrationPatternDetector::EOutcome;
+
+	check(IsInGameThread());
+
+	TOptional<FString> ArgumentError = ValidateBoardConfig(BoardConfig);
+	if (!ArgumentError)
+	{
+		ArgumentError = ValidateMaximumEdgeBlurPercent(MaximumEdgeBlurPercent);
+	}
+
+	if (ArgumentError)
+	{
+		return MakeErrorResult<UMetaHumanDetectBoardAsyncResult>(ArgumentError.GetValue());
+	}
+
+	if (FrameIndices.IsEmpty())
+	{
+		return MakeErrorResult<UMetaHumanDetectBoardAsyncResult>(FormatError(ErrorLabel::InvalidOptions,
+			TEXT("FrameIndices is empty. Pass at least one frame index shared by both cameras, such as those returned by ProposeCalibrationFrames.")));
+	}
+
+	TValueOrError<FCaptureInfo, FString> CaptureInfo = ValidateCapture(CaptureData);
+	if (CaptureInfo.HasError())
+	{
+		return MakeErrorResult<UMetaHumanDetectBoardAsyncResult>(CaptureInfo.GetError());
+	}
+
+	if (TOptional<FString> FramesError = ValidateSelectedFrames(FrameIndices, CaptureInfo.GetValue().SharedFrameCount, TEXT("FrameIndices")))
+	{
+		return MakeErrorResult<UMetaHumanDetectBoardAsyncResult>(FramesError.GetValue());
+	}
+
+	// ValidateCapture rejects a null capture.
+	check(CaptureData);
+
+	TOptional<FMetaHumanCalibrationFrameResolver> Resolver = FMetaHumanCalibrationFrameResolver::CreateFromCaptureData(CaptureData);
+	if (!Resolver.IsSet())
+	{
+		return MakeErrorResult<UMetaHumanDetectBoardAsyncResult>(FormatError(ErrorLabel::FrameResolutionFailed,
+			TEXT("The two camera streams could not be aligned into stereo frames. Re-ingest or repair the capture.")));
+	}
+
+	TArray<int32> Frames = MoveTemp(FrameIndices);
+	Frames.Sort();
+	Frames.SetNum(Algo::Unique(Frames));
+
+	// Everything the worker needs is read here, on the game thread.
+	TArray<TPair<FString, FString>> FramePaths;
+	FramePaths.Reserve(Frames.Num());
+	for (const int32 Frame : Frames)
+	{
+		FMetaHumanCalibrationFramePaths Paths;
+		if (!Resolver->GetCalibrationFramePathsForFrameIndex(Frame, Paths))
+		{
+			return MakeErrorResult<UMetaHumanDetectBoardAsyncResult>(FormatError(ErrorLabel::FrameResolutionFailed, FString::Printf(
+				TEXT("Frame %d could not be matched to an image in each camera stream. Re-ingest or repair the capture."), Frame)));
+		}
+		FramePaths.Emplace(MoveTemp(Paths.FirstCamera), MoveTemp(Paths.SecondCamera));
+	}
+
+	const TPair<FString, FString> CameraNames(UE::MetaHuman::Image::GetCameraId(CaptureData->ImageSequences[0]), UE::MetaHuman::Image::GetCameraId(CaptureData->ImageSequences[1]));
+	const TPair<FIntVector2, FIntVector2> CameraSizes(CaptureInfo.GetValue().CameraASize, CaptureInfo.GetValue().CameraBSize);
+
+	// The window's Select button detects inner corners at the Scale Factor setting and fills the Coverage Map grid.
+	// A script can set them in memory beyond what Project Settings allows.
+	const UMetaHumanCalibrationGeneratorSettings* Settings = GetDefault<UMetaHumanCalibrationGeneratorSettings>();
+	const FString SettingError = Settings->FindOutOfRangeSetting({
+		GET_MEMBER_NAME_CHECKED(UMetaHumanCalibrationGeneratorSettings, ScaleFactor),
+		GET_MEMBER_NAME_CHECKED(UMetaHumanCalibrationGeneratorSettings, CoverageMap),
+		GET_MEMBER_NAME_CHECKED(UMetaHumanCalibrationGeneratorSettings, NumberOfPointsThreshold) });
+	if (!SettingError.IsEmpty())
+	{
+		return MakeErrorResult<UMetaHumanDetectBoardAsyncResult>(FormatError(ErrorLabel::InvalidOptions, FString::Printf(
+			TEXT("The Calibration Generator settings are out of range: %s. Fix the setting in Project Settings or with set_editor_property."), *SettingError)));
+	}
+
+	const float Scale = Settings->ScaleFactor;
+	const FIntVector2 CoverageMap = Settings->CoverageMap;
+	const int32 CoveredCellCornerCount = Settings->NumberOfPointsThreshold;
+
+	const FMetaHumanCalibrationPatternDetector::FPatternInfo PatternInfo =
+	{
+		.Width = BoardConfig.BoardPatternWidth - 1,
+		.Height = BoardConfig.BoardPatternHeight - 1,
+		.SquareSize = BoardConfig.BoardSquareSizeCm
+	};
+
+	const FMetaHumanCalibrationPatternDetector::FSharpnessCriterion Criterion = { .MaximumEdgeBlurRatio = MaximumEdgeBlurPercent / 100.0f };
+
+	UMetaHumanDetectBoardAsyncResult* Result = NewObject<UMetaHumanDetectBoardAsyncResult>();
+
+	const FText CaptureName = FText::FromString(CaptureData->GetName());
+	const FText ToastTitle = FText::Format(LOCTEXT("DetectToastTitleFmt", "Detecting the chessboard on {0}"), CaptureName);
+
+	Result->Start();
+	TSharedPtr<FCaptureProgressNotifier> Toast = Result->OpenProgressToast(ToastTitle, MakeProgressToastFormat());
+
+	Async(EAsyncExecution::ThreadPool,
+		[Result, Toast, CaptureName, ToastTitle, Frames = MoveTemp(Frames), FramePaths = MoveTemp(FramePaths), CameraNames, CameraSizes, Scale, CoverageMap, CoveredCellCornerCount, PatternInfo, Criterion]()
+		{
+			ON_SCOPE_EXIT
+			{
+				Result->Finish();
+			};
+
+			auto Fail = [Result, &Toast, &ToastTitle](const FString& InError)
+			{
+				Result->SetError(InError);
+				FinishProgressToast(Toast, InError, FText::GetEmpty(), ToastTitle);
+			};
+
+			TUniquePtr<FMetaHumanCalibrationPatternDetector> Detector = FMetaHumanCalibrationPatternDetector::CreateFromNew(
+				PatternInfo, { { CameraNames.Key, CameraSizes.Key }, { CameraNames.Value, CameraSizes.Value } }, Scale);
+			if (!Detector)
+			{
+				Fail(FormatError(ErrorLabel::SolverError,
+					TEXT("The chessboard detector could not be set up for this board and these camera resolutions (internal error); escalate.")));
+				return;
+			}
+
+			const FMetaHumanCalibrationCallbacks Callbacks = MakeProgressCallbacks(Result, Toast);
+			Callbacks.OnInitialized(Frames.Num());
+
+			TArray<FDiagnosis> Diagnoses;
+			Diagnoses.SetNum(Frames.Num());
+			std::atomic<int32> NextFrame = 0;
+			std::atomic<int32> CompletedFrames = 0;
+			std::atomic<bool> bCanceled = false;
+
+			// Each worker holds two decoded full-resolution images, so cap them as the window's detection does.
+			static constexpr int32 MaximumNumberOfWorkers = 8;
+			ParallelFor(FMath::Min(Frames.Num(), MaximumNumberOfWorkers), [&](int32)
+			{
+				for (int32 Index = NextFrame++; Index < Frames.Num(); Index = NextFrame++)
+				{
+					if (bCanceled.load() || Callbacks.ShouldCancel())
+					{
+						bCanceled = true;
+						return;
+					}
+
+					Diagnoses[Index] = Detector->DiagnosePattern(CameraNames, FramePaths[Index], Criterion);
+					Callbacks.OnProgress(++CompletedFrames);
+				}
+			});
+
+			if (bCanceled.load() || Callbacks.ShouldCancel())
+			{
+				Fail(FormatError(ErrorLabel::Canceled, TEXT("Chessboard detection was canceled before it finished. Do not retry unless asked.")));
+				return;
+			}
+
+			for (int32 Index = 0; Index < Frames.Num(); ++Index)
+			{
+				if (Diagnoses[Index].Outcome == EOutcome::ImageUnreadable)
+				{
+					const bool bFirstUnreadable = !Diagnoses[Index].First.bImageReadable;
+					Fail(FormatError(ErrorLabel::InvalidCaptureData, FString::Printf(
+						TEXT("The image of frame %d could not be read for camera %s (%s). Re-ingest or repair the capture."),
+						Frames[Index], bFirstUnreadable ? TEXT("A") : TEXT("B"), bFirstUnreadable ? *FramePaths[Index].Key : *FramePaths[Index].Value)));
+					return;
+				}
+			}
+
+			FMetaHumanChessboardPointCounter Counter(FVector2D(CoverageMap.X, CoverageMap.Y), CameraNames, CameraSizes);
+
+			FMetaHumanDetectBoardResult Payload;
+			Payload.Frames.Reserve(Frames.Num());
+			for (int32 Index = 0; Index < Frames.Num(); ++Index)
+			{
+				FDiagnosis& Diagnosis = Diagnoses[Index];
+
+				FMetaHumanCalibrationFrameDetection& Detection = Payload.Frames.AddDefaulted_GetRef();
+				Detection.FrameIndex = Frames[Index];
+				Detection.Status = Diagnosis.Outcome == EOutcome::Detected ? EMetaHumanCalibrationBoardDetectionStatus::Detected
+					: Diagnosis.Outcome == EOutcome::TooBlurry ? EMetaHumanCalibrationBoardDetectionStatus::TooBlurry
+					: EMetaHumanCalibrationBoardDetectionStatus::NotFound;
+				Detection.bFoundInCameraA = Diagnosis.First.bFound;
+				Detection.bFoundInCameraB = Diagnosis.Second.bFound;
+				Detection.EdgeBlurPercentCameraA = static_cast<float>(Diagnosis.First.EdgeBlurRatio.Get(0.0) * 100.0);
+				Detection.EdgeBlurPercentCameraB = static_cast<float>(Diagnosis.Second.EdgeBlurRatio.Get(0.0) * 100.0);
+				Detection.CornersCameraA = MoveTemp(Diagnosis.First.Corners);
+				Detection.CornersCameraB = MoveTemp(Diagnosis.Second.Corners);
+
+				if (Detection.Status == EMetaHumanCalibrationBoardDetectionStatus::Detected)
+				{
+					Counter.Update(CameraNames.Key, Detection.CornersCameraA);
+					Counter.Update(CameraNames.Value, Detection.CornersCameraB);
+					++Payload.DetectedFrameCount;
+				}
+			}
+
+			auto FillCoverage = [&Counter, CoveredCellCornerCount](const FString& InCamera, TArray<int32>& OutCounts, float& OutCoveredFraction)
+			{
+				const TArray<int32> Blocks = Counter.GetBlockIndices(InCamera);
+				int32 CoveredBlocks = 0;
+				for (const int32 Block : Blocks)
+				{
+					const int32 Count = Counter.GetCountForBlock(InCamera, Block).Get(0);
+					OutCounts.Add(Count);
+					CoveredBlocks += Count >= CoveredCellCornerCount ? 1 : 0;
+				}
+				OutCoveredFraction = Blocks.IsEmpty() ? 0.0f : static_cast<float>(CoveredBlocks) / Blocks.Num();
+			};
+
+			Payload.CoverageGridSize = FIntPoint(CoverageMap.X, CoverageMap.Y);
+			Payload.CoveredCellCornerCount = CoveredCellCornerCount;
+			FillCoverage(CameraNames.Key, Payload.CoverageCameraA, Payload.CoveredFractionCameraA);
+			FillCoverage(CameraNames.Value, Payload.CoverageCameraB, Payload.CoveredFractionCameraB);
+
+			FinishProgressToast(Toast, FString(), FText::Format(LOCTEXT("DetectToastSucceededFmt", "Chessboard detected on {0} of {1} frames of {2}"),
+				FText::AsNumber(Payload.DetectedFrameCount), FText::AsNumber(Frames.Num()), CaptureName), FText::GetEmpty());
+
+			Result->SetValue(MoveTemp(Payload));
+		});
+
+	return Result;
 }
 
 void UMetaHumanCalibrationGenerator::SaveBoardConfig(FMetaHumanCalibrationBoardConfig BoardConfig, const FString& FilePath)

@@ -352,14 +352,13 @@ TValueOrError<TArray<int32>, FMetaHumanCalibrationGeneratorError> UMetaHumanCali
 UMetaHumanProposeFramesAsyncResult* UMetaHumanCalibrationAutoFrameSelector::ProposeCalibrationFrames(
 	UFootageCaptureData* CaptureData,
 	FMetaHumanCalibrationBoardConfig BoardConfig,
-	FMetaHumanCalibrationGenerateParams Params)
+	FMetaHumanCalibrationFrameSelectionParams Params)
 {
 	using namespace UE::AsyncFunctionResult;
 	using namespace UE::MetaHuman::CalibrationGeneration;
 
 	check(IsInGameThread());
 
-	// The Generate-only fields of Params are not checked: this call ignores them.
 	if (TOptional<FString> ArgumentError = ValidateCommonArguments(BoardConfig, Params))
 	{
 		return MakeErrorResult<UMetaHumanProposeFramesAsyncResult>(ArgumentError.GetValue());

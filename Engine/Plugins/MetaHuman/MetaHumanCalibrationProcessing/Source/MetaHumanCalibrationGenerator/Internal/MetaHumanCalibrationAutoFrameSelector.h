@@ -52,7 +52,7 @@ public:
 	 * clearly enough to calibrate with, as a list of frame indices you can reason over and edit.
 	 * Read-only: creates NO asset and does not calibrate. Call this before
 	 * MetaHumanCalibrationGenerator.GenerateCalibration unless the user named the frames: drop any redundant or
-	 * low-value frames from FrameIndices, then pass the frames you keep in Params.SelectedFrames.
+	 * low-value frames from FrameIndices, then pass the frames you keep in GenerateCalibration's Params.SelectedFrames.
 	 * The two cameras may differ in resolution, frame rate and start timecode; frame indices refer to the frames
 	 * both cameras share once aligned by timecode.
 	 * Failures carry a classified [Label]-prefixed reason in the result's Error string:
@@ -64,8 +64,7 @@ public:
 	 * @param CaptureData    The stereo UFootageCaptureData asset to scan for candidate frames.
 	 * @param BoardConfig    The real chessboard used to record the footage - see FMetaHumanCalibrationBoardConfig.
 	 *                       REQUIRED; do NOT guess or pass an empty or symmetrical board.
-	 * @param Params         Optional tuning; pass {} for defaults. Only MaximumEdgeBlurPercent and RegionCameraA/B
-	 *                       apply here.
+	 * @param Params         Optional; see FMetaHumanCalibrationFrameSelectionParams for defaults.
 	 * @return A pending async result. Read Error first: when empty, Value carries the candidate frame indices.
 	 *         From Python, Cancel() and GetProgress() on the result stop the run and report its progress.
 	 */
@@ -73,7 +72,7 @@ public:
 	static UE_API UMetaHumanProposeFramesAsyncResult* ProposeCalibrationFrames(
 		UFootageCaptureData* CaptureData,
 		FMetaHumanCalibrationBoardConfig BoardConfig,
-		FMetaHumanCalibrationGenerateParams Params = FMetaHumanCalibrationGenerateParams());
+		FMetaHumanCalibrationFrameSelectionParams Params = FMetaHumanCalibrationFrameSelectionParams());
 };
 
 #undef UE_API

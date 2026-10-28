@@ -6,6 +6,7 @@
 #include "MetaHumanCalibrationGeneratorOptions.h"
 #include "MetaHumanCalibrationGenerationTypes.h"
 #include "MetaHumanCalibrationGenerationUtils.h"
+#include "MetaHumanCalibrationPatternDetector.h"
 #include "Settings/MetaHumanCalibrationGeneratorSettings.h"
 #include "CaptureData.h"
 #include "ImgMediaSource.h"
@@ -36,13 +37,13 @@ namespace UE::MetaHuman::CalibrationGeneration::Tests
 {
 
 /**
- * Unit tests for UMetaHumanCalibrationGenerator::GenerateCalibration and UMetaHumanCalibrationAutoFrameSelector::ProposeCalibrationFrames,
- * the UI-free Process/Run overloads behind them, and the editor-facing Run wrapper: validation,
- * error classification, struct conversion and the reflected API contract. Every rejection settles the result
- * on the calling (game) thread, so no footage or worker is needed.
+ * Unit tests for UMetaHumanCalibrationGenerator (GenerateCalibration, DetectCalibrationBoard, the board config files),
+ * UMetaHumanCalibrationAutoFrameSelector::ProposeCalibrationFrames, the UI-free Process/Run overloads behind them, the
+ * editor-facing Run wrapper and the settings: validation, error classification, struct conversion and the reflected
+ * API contract. Rejections settle the result on the calling (game) thread without footage. DetectCalibrationBoard and
+ * the pattern detector also run on chessboard frames the tests draw, including a canceled run.
  *
- * NOT covered (needs stereo chessboard footage): a successful solve, automatic frame selection on real
- * footage, and canceling a running worker.
+ * NOT covered (needs real stereo chessboard footage): a successful solve and automatic frame selection.
  */
 
 static constexpr EAutomationTestFlags TestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter;
@@ -632,6 +633,421 @@ bool FCalibrationGeneration_GeneratorProcessCanceled::RunTest(const FString& Par
 }
 
 // ============================================================
+// DetectCalibrationBoard (async, on drawn chessboard frames)
+// ============================================================
+
+namespace DetectBoard
+{
+	// An 11 x 16 board of 40 px squares inset by 100 px in a 640 x 840 image, so its 10 x 15 inner corners sit at
+	// 100 + 40 * k. The test pins a 4 x 3 coverage grid (160 x 280 px cells), whose edges then fall midway between
+	// corners, 20 px from the nearest one, so every corner lands in a known cell.
+	constexpr int32 SquaresX = 11;
+	constexpr int32 SquaresY = 16;
+	constexpr int32 SquarePixels = 40;
+	constexpr int32 Inset = 100;
+	constexpr int32 ImageWidth = SquaresX * SquarePixels + 2 * Inset;
+	constexpr int32 ImageHeight = SquaresY * SquarePixels + 2 * Inset;
+	constexpr int32 InnerCorners = (SquaresX - 1) * (SquaresY - 1);
+
+	// The settings the test pins, and the corners each cell of that grid then holds, row by row.
+	constexpr float PinnedScaleFactor = 1.0f;
+	const FIntVector2 PinnedCoverageMap(4, 3);
+	constexpr int32 PinnedNumberOfPointsThreshold = 16;
+	const TArray<int32> ExpectedCoverage = { 4, 16, 16, 4, 7, 28, 28, 7, 4, 16, 16, 4 };
+
+	enum class EFrame : uint8 { Board, BlurredBoard, Blank };
+
+	static FMetaHumanCalibrationBoardConfig Board()
+	{
+		FMetaHumanCalibrationBoardConfig Config;
+		Config.BoardPatternWidth = SquaresX;
+		Config.BoardPatternHeight = SquaresY;
+		Config.BoardSquareSizeCm = 1.0f;
+		return Config;
+	}
+
+	static void BoxBlur(FImage& InOutImage, int32 InRadius)
+	{
+		TArray64<uint8> Source = InOutImage.RawData;
+		for (int32 Pass = 0; Pass < 2; ++Pass)
+		{
+			const bool bHorizontal = Pass == 0;
+			for (int32 Y = 0; Y < InOutImage.SizeY; ++Y)
+			{
+				for (int32 X = 0; X < InOutImage.SizeX; ++X)
+				{
+					int32 Sum = 0;
+					int32 Count = 0;
+					for (int32 Offset = -InRadius; Offset <= InRadius; ++Offset)
+					{
+						const int32 SampleX = bHorizontal ? FMath::Clamp(X + Offset, 0, InOutImage.SizeX - 1) : X;
+						const int32 SampleY = bHorizontal ? Y : FMath::Clamp(Y + Offset, 0, InOutImage.SizeY - 1);
+						Sum += Source[static_cast<int64>(SampleY) * InOutImage.SizeX + SampleX];
+						++Count;
+					}
+					InOutImage.RawData[static_cast<int64>(Y) * InOutImage.SizeX + X] = static_cast<uint8>(Sum / Count);
+				}
+			}
+			Source = InOutImage.RawData;
+		}
+	}
+
+	static bool WriteFrame(const FString& InFilePath, EFrame InFrame)
+	{
+		FImage Image;
+		Image.Init(ImageWidth, ImageHeight, ERawImageFormat::G8, EGammaSpace::sRGB);
+		FMemory::Memset(Image.RawData.GetData(), 255, Image.RawData.Num());
+
+		if (InFrame != EFrame::Blank)
+		{
+			for (int32 Y = 0; Y < SquaresY * SquarePixels; ++Y)
+			{
+				for (int32 X = 0; X < SquaresX * SquarePixels; ++X)
+				{
+					if (((X / SquarePixels) + (Y / SquarePixels)) % 2 == 0)
+					{
+						Image.RawData[static_cast<int64>(Y + Inset) * ImageWidth + X + Inset] = 0;
+					}
+				}
+			}
+		}
+
+		if (InFrame == EFrame::BlurredBoard)
+		{
+			BoxBlur(Image, 6);
+		}
+
+		IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
+		TArray64<uint8> CompressedPNG;
+		return ImageWrapperModule.CompressImage(CompressedPNG, EImageFormat::PNG, Image)
+			&& FFileHelper::SaveArrayToFile(TArrayView64<const uint8>(CompressedPNG.GetData(), CompressedPNG.Num()), *InFilePath);
+	}
+
+	/** A stereo capture whose frame N shows InFrames[N].Key to camera A and InFrames[N].Value to camera B. */
+	static UFootageCaptureData* MakeCapture(const FString& InBaseDir, const TArray<TPair<EFrame, EFrame>>& InFrames)
+	{
+		UFootageCaptureData* Capture = NewObject<UFootageCaptureData>();
+		for (int32 Camera = 0; Camera < 2; ++Camera)
+		{
+			const FString SequenceDir = InBaseDir / (Camera == 0 ? TEXT("CameraA") : TEXT("CameraB"));
+			IFileManager::Get().MakeDirectory(*SequenceDir, true);
+			for (int32 Index = 0; Index < InFrames.Num(); ++Index)
+			{
+				if (!WriteFrame(SequenceDir / FString::Printf(TEXT("frame_%04d.png"), Index), Camera == 0 ? InFrames[Index].Key : InFrames[Index].Value))
+				{
+					return nullptr;
+				}
+			}
+
+			UImgMediaSource* Source = NewObject<UImgMediaSource>();
+			Source->SetSequencePath(SequenceDir);
+			Source->FrameRateOverride = FFrameRate(30, 1);
+			Capture->ImageSequences.Add(Source);
+		}
+		return Capture;
+	}
+
+	/** Runs InThen once InResult completes, or fails the test after 120 s. */
+	static void WaitFor(FAutomationTestBase* InTest, UMetaHumanDetectBoardAsyncResult* InResult, TFunction<void(const UMetaHumanDetectBoardAsyncResult&)>&& InThen)
+	{
+		const double Deadline = FPlatformTime::Seconds() + 120.0;
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(
+			[InTest, Result = TStrongObjectPtr<UMetaHumanDetectBoardAsyncResult>(InResult), Then = MoveTemp(InThen), Deadline]()
+			{
+				if (Result->bIsComplete)
+				{
+					Then(*Result);
+					return true;
+				}
+				if (FPlatformTime::Seconds() > Deadline)
+				{
+					InTest->AddError(TEXT("DetectCalibrationBoard did not complete within 120 s"));
+					return true;
+				}
+				return false;
+			}));
+	}
+
+
+	/** Pins the settings detection reads, so drawn frames give known results. Restore puts the user's values back. */
+	struct FPinnedSettings
+	{
+		float ScaleFactor = 0.0f;
+		FIntVector2 CoverageMap;
+		int32 NumberOfPointsThreshold = 0;
+
+		FPinnedSettings()
+		{
+			UMetaHumanCalibrationGeneratorSettings* Settings = GetMutableDefault<UMetaHumanCalibrationGeneratorSettings>();
+			ScaleFactor = Settings->ScaleFactor;
+			CoverageMap = Settings->CoverageMap;
+			NumberOfPointsThreshold = Settings->NumberOfPointsThreshold;
+
+			Settings->ScaleFactor = PinnedScaleFactor;
+			Settings->CoverageMap = PinnedCoverageMap;
+			Settings->NumberOfPointsThreshold = PinnedNumberOfPointsThreshold;
+		}
+
+		void Restore() const
+		{
+			UMetaHumanCalibrationGeneratorSettings* Settings = GetMutableDefault<UMetaHumanCalibrationGeneratorSettings>();
+			Settings->ScaleFactor = ScaleFactor;
+			Settings->CoverageMap = CoverageMap;
+			Settings->NumberOfPointsThreshold = NumberOfPointsThreshold;
+		}
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_DetectBoardRejects,
+	"MetaHuman.Calibration.Generator.DetectCalibrationBoard.Rejects", TestFlags)
+
+bool FCalibrationGeneration_DetectBoardRejects::RunTest(const FString& Parameters)
+{
+	auto ExpectRejected = [this](const UMetaHumanDetectBoardAsyncResult* InResult, const TCHAR* InLabel, const TCHAR* InContains, const TCHAR* InWhat)
+	{
+		TestTrue(FString::Printf(TEXT("%s settles at once with [%s]"), InWhat, InLabel), InResult->bIsComplete && ErrorHasLabel(InResult->Error, InLabel));
+		TestTrue(FString::Printf(TEXT("%s: '%s' mentions '%s'"), InWhat, *InResult->Error, InContains), InResult->Error.Contains(InContains));
+	};
+
+	FMetaHumanCalibrationBoardConfig Symmetric = DetectBoard::Board();
+	Symmetric.BoardPatternHeight = Symmetric.BoardPatternWidth;
+	ExpectRejected(UMetaHumanCalibrationGenerator::DetectCalibrationBoard(nullptr, Symmetric, { 0 }), ErrorLabel::InvalidBoardConfig, TEXT("BoardConfig is symmetrical"), TEXT("Symmetric board"));
+	ExpectRejected(UMetaHumanCalibrationGenerator::DetectCalibrationBoard(nullptr, DetectBoard::Board(), { 0 }, 0.0f), ErrorLabel::InvalidOptions, TEXT("MaximumEdgeBlurPercent"), TEXT("Zero edge blur"));
+	ExpectRejected(UMetaHumanCalibrationGenerator::DetectCalibrationBoard(nullptr, DetectBoard::Board(), {}), ErrorLabel::InvalidOptions, TEXT("FrameIndices is empty"), TEXT("No frames"));
+	ExpectRejected(UMetaHumanCalibrationGenerator::DetectCalibrationBoard(nullptr, DetectBoard::Board(), { 0 }), ErrorLabel::InvalidCaptureData, TEXT("capture data asset is null"), TEXT("Null capture"));
+
+	const FString TestDir = MakeTestDir(TEXT("DetectBoardRejects"));
+	ON_SCOPE_EXIT
+	{
+		IFileManager::Get().DeleteDirectory(*TestDir, false, true);
+	};
+	UFootageCaptureData* Capture = MakeSyntheticStereoCapture(TestDir, FIntVector2(64, 48), FIntVector2(64, 48), 3);
+	if (!TestNotNull(TEXT("Synthetic capture"), Capture) || !Capture)
+	{
+		return false;
+	}
+	ExpectRejected(UMetaHumanCalibrationGenerator::DetectCalibrationBoard(Capture, DetectBoard::Board(), { 1, 3 }), ErrorLabel::InvalidOptions,
+		TEXT("FrameIndices contains frame index 3, but the two cameras share 3 frames"), TEXT("Frame out of range"));
+
+	// A script can set the settings in memory beyond what Project Settings allows.
+	const DetectBoard::FPinnedSettings Pinned;
+	ON_SCOPE_EXIT
+	{
+		Pinned.Restore();
+	};
+	UMetaHumanCalibrationGeneratorSettings* Settings = GetMutableDefault<UMetaHumanCalibrationGeneratorSettings>();
+
+	Settings->ScaleFactor = 0.0f;
+	ExpectRejected(UMetaHumanCalibrationGenerator::DetectCalibrationBoard(Capture, DetectBoard::Board(), { 0 }), ErrorLabel::InvalidOptions,
+		TEXT("Scale Factor must be 0.1 to 1.0"), TEXT("Zero Scale Factor"));
+	Settings->ScaleFactor = DetectBoard::PinnedScaleFactor;
+
+	Settings->CoverageMap = FIntVector2(0, 3);
+	ExpectRejected(UMetaHumanCalibrationGenerator::DetectCalibrationBoard(Capture, DetectBoard::Board(), { 0 }), ErrorLabel::InvalidOptions,
+		TEXT("Coverage Map X must be 1 to 64"), TEXT("Zero-wide Coverage Map"));
+	Settings->CoverageMap = DetectBoard::PinnedCoverageMap;
+
+	Settings->NumberOfPointsThreshold = 0;
+	ExpectRejected(UMetaHumanCalibrationGenerator::DetectCalibrationBoard(Capture, DetectBoard::Board(), { 0 }), ErrorLabel::InvalidOptions,
+		TEXT("Number Of Points Threshold must be at least 1"), TEXT("Zero Number Of Points Threshold"));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_DetectBoardFrames,
+	"MetaHuman.Calibration.Generator.DetectCalibrationBoard.Frames", TestFlags)
+
+bool FCalibrationGeneration_DetectBoardFrames::RunTest(const FString& Parameters)
+{
+	using DetectBoard::EFrame;
+
+	const FString TestDir = MakeTestDir(TEXT("DetectBoardFrames"));
+	IFileManager::Get().DeleteDirectory(*TestDir, false, true);
+	TStrongObjectPtr<UFootageCaptureData> Capture(DetectBoard::MakeCapture(TestDir, {
+		{ EFrame::Board, EFrame::Board },
+		{ EFrame::Blank, EFrame::Blank },
+		{ EFrame::Board, EFrame::Blank },
+		{ EFrame::BlurredBoard, EFrame::BlurredBoard } }));
+	if (!TestNotNull(TEXT("Chessboard capture"), Capture.Get()) || !Capture)
+	{
+		return false;
+	}
+
+	// Pinned for the whole run (the calls read them on the game thread when made); put back by the last command.
+	const DetectBoard::FPinnedSettings Pinned;
+
+	// Out of order and repeated on purpose: results come back once per frame, in frame order.
+	DetectBoard::WaitFor(this, UMetaHumanCalibrationGenerator::DetectCalibrationBoard(Capture.Get(), DetectBoard::Board(), { 3, 0, 1, 2, 0 }),
+		[this](const UMetaHumanDetectBoardAsyncResult& InResult)
+		{
+			if (!TestEqual(TEXT("No error"), InResult.Error, FString()))
+			{
+				return;
+			}
+
+			const FMetaHumanDetectBoardResult& Value = InResult.Value;
+			if (!TestEqual(TEXT("One entry per distinct frame"), Value.Frames.Num(), 4))
+			{
+				return;
+			}
+			for (int32 Index = 0; Index < 4; ++Index)
+			{
+				TestEqual(TEXT("Frames come back in frame order"), Value.Frames[Index].FrameIndex, Index);
+			}
+
+			const FMetaHumanCalibrationFrameDetection& Sharp = Value.Frames[0];
+			TestTrue(TEXT("Sharp board: Detected"), Sharp.Status == EMetaHumanCalibrationBoardDetectionStatus::Detected);
+			TestTrue(TEXT("Sharp board: found by both cameras"), Sharp.bFoundInCameraA && Sharp.bFoundInCameraB);
+			TestEqual(TEXT("Sharp board: camera A has every inner corner"), Sharp.CornersCameraA.Num(), DetectBoard::InnerCorners);
+			TestEqual(TEXT("Sharp board: camera B has every inner corner"), Sharp.CornersCameraB.Num(), DetectBoard::InnerCorners);
+			TestTrue(FString::Printf(TEXT("Sharp board: edge blur %.2f%% is within the default 8%%"), Sharp.EdgeBlurPercentCameraA), Sharp.EdgeBlurPercentCameraA < 8.0f);
+
+			FBox2D Bounds(ForceInit);
+			for (const FVector2D& Corner : Sharp.CornersCameraA)
+			{
+				Bounds += Corner;
+			}
+			const double First = DetectBoard::Inset + DetectBoard::SquarePixels;
+			TestTrue(FString::Printf(TEXT("Corners span the drawn inner corners (got %s)"), *Bounds.ToString()),
+				Bounds.Min.Equals(FVector2D(First, First), 2.0)
+				&& Bounds.Max.Equals(FVector2D(First + (DetectBoard::SquaresX - 2) * DetectBoard::SquarePixels, First + (DetectBoard::SquaresY - 2) * DetectBoard::SquarePixels), 2.0));
+
+			const FMetaHumanCalibrationFrameDetection& Blank = Value.Frames[1];
+			TestTrue(TEXT("Blank frame: NotFound"), Blank.Status == EMetaHumanCalibrationBoardDetectionStatus::NotFound);
+			TestTrue(TEXT("Blank frame: found by neither camera, no corners, no blur"),
+				!Blank.bFoundInCameraA && !Blank.bFoundInCameraB && Blank.CornersCameraA.IsEmpty() && Blank.CornersCameraB.IsEmpty() && Blank.EdgeBlurPercentCameraA == 0.0f);
+
+			const FMetaHumanCalibrationFrameDetection& OneCamera = Value.Frames[2];
+			TestTrue(TEXT("Board seen by camera A only: NotFound"), OneCamera.Status == EMetaHumanCalibrationBoardDetectionStatus::NotFound);
+			TestTrue(TEXT("Board seen by camera A only: A found it, B did not"), OneCamera.bFoundInCameraA && !OneCamera.bFoundInCameraB);
+			TestTrue(TEXT("Board seen by camera A only: A's corners are reported"), OneCamera.CornersCameraA.Num() == DetectBoard::InnerCorners && OneCamera.CornersCameraB.IsEmpty());
+
+			const FMetaHumanCalibrationFrameDetection& Blurred = Value.Frames[3];
+			TestTrue(TEXT("Blurred board: TooBlurry"), Blurred.Status == EMetaHumanCalibrationBoardDetectionStatus::TooBlurry);
+			TestTrue(TEXT("Blurred board: found by both cameras"), Blurred.bFoundInCameraA && Blurred.bFoundInCameraB);
+			TestTrue(FString::Printf(TEXT("Blurred board: edge blur %.2f%% exceeds the default 8%%"), Blurred.EdgeBlurPercentCameraA), Blurred.EdgeBlurPercentCameraA > 8.0f);
+
+			TestEqual(TEXT("Only the sharp frame counts as Detected"), Value.DetectedFrameCount, 1);
+			TestTrue(TEXT("Coverage grid is the Coverage Map setting"),
+				Value.CoverageGridSize == FIntPoint(DetectBoard::PinnedCoverageMap.X, DetectBoard::PinnedCoverageMap.Y));
+			TestEqual(TEXT("Camera A coverage counts the Detected frame's corners per cell"), Value.CoverageCameraA, DetectBoard::ExpectedCoverage);
+			TestEqual(TEXT("Camera B coverage counts the Detected frame's corners per cell"), Value.CoverageCameraB, DetectBoard::ExpectedCoverage);
+			TestEqual(TEXT("Covered cells need the Number Of Points Threshold setting"), Value.CoveredCellCornerCount, DetectBoard::PinnedNumberOfPointsThreshold);
+			TestEqual(TEXT("Half the cells hold at least that many corners (camera A)"), Value.CoveredFractionCameraA, 0.5f);
+			TestEqual(TEXT("Half the cells hold at least that many corners (camera B)"), Value.CoveredFractionCameraB, 0.5f);
+		});
+
+	// The same blurred frame passes once enough edge blur is allowed.
+	DetectBoard::WaitFor(this, UMetaHumanCalibrationGenerator::DetectCalibrationBoard(Capture.Get(), DetectBoard::Board(), { 3 }, 100.0f),
+		[this](const UMetaHumanDetectBoardAsyncResult& InResult)
+		{
+			TestTrue(TEXT("Blurred board is Detected with MaximumEdgeBlurPercent 100"),
+				InResult.Error.IsEmpty() && InResult.Value.Frames.Num() == 1 && InResult.Value.Frames[0].Status == EMetaHumanCalibrationBoardDetectionStatus::Detected);
+		});
+
+	// Canceling straight away settles with [Canceled] and nothing else.
+	UMetaHumanDetectBoardAsyncResult* Canceled = UMetaHumanCalibrationGenerator::DetectCalibrationBoard(Capture.Get(), DetectBoard::Board(), { 0, 1, 2, 3 });
+	Canceled->Cancel();
+	DetectBoard::WaitFor(this, Canceled, [this](const UMetaHumanDetectBoardAsyncResult& InResult)
+	{
+		TestTrue(FString::Printf(TEXT("Canceled run reports [Canceled] (got '%s')"), *InResult.Error), ErrorHasLabel(InResult.Error, ErrorLabel::Canceled));
+		TestTrue(TEXT("Canceled run carries no frames"), InResult.Value.Frames.IsEmpty());
+	});
+
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([TestDir, Capture, Pinned]()
+	{
+		Pinned.Restore();
+		IFileManager::Get().DeleteDirectory(*TestDir, false, true);
+		return true;
+	}));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_DetectBoardUnreadableFrame,
+	"MetaHuman.Calibration.Generator.DetectCalibrationBoard.UnreadableFrame", TestFlags)
+
+bool FCalibrationGeneration_DetectBoardUnreadableFrame::RunTest(const FString& Parameters)
+{
+	using DetectBoard::EFrame;
+
+	const FString TestDir = MakeTestDir(TEXT("DetectBoardUnreadableFrame"));
+	IFileManager::Get().DeleteDirectory(*TestDir, false, true);
+	TStrongObjectPtr<UFootageCaptureData> Capture(DetectBoard::MakeCapture(TestDir, { { EFrame::Board, EFrame::Board }, { EFrame::Board, EFrame::Board } }));
+	if (!TestNotNull(TEXT("Chessboard capture"), Capture.Get()) || !Capture)
+	{
+		return false;
+	}
+
+	// Frame 0 stays readable, so the capture itself still validates; only frame 1's image for camera B is broken.
+	TestTrue(TEXT("Corrupt camera B's frame 1"), FFileHelper::SaveStringToFile(TEXT("not an image"), *(TestDir / TEXT("CameraB") / TEXT("frame_0001.png"))));
+
+	const DetectBoard::FPinnedSettings Pinned;
+	DetectBoard::WaitFor(this, UMetaHumanCalibrationGenerator::DetectCalibrationBoard(Capture.Get(), DetectBoard::Board(), { 0, 1 }),
+		[this](const UMetaHumanDetectBoardAsyncResult& InResult)
+		{
+			TestTrue(FString::Printf(TEXT("Unreadable image fails with [InvalidCaptureData] naming the frame and camera (got '%s')"), *InResult.Error),
+				ErrorHasLabel(InResult.Error, ErrorLabel::InvalidCaptureData) && InResult.Error.Contains(TEXT("The image of frame 1 could not be read for camera B")));
+			TestTrue(TEXT("No frames are returned"), InResult.Value.Frames.IsEmpty());
+		});
+
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([TestDir, Capture, Pinned]()
+	{
+		Pinned.Restore();
+		IFileManager::Get().DeleteDirectory(*TestDir, false, true);
+		return true;
+	}));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_PatternDetectorDiagnosis,
+	"MetaHuman.Calibration.Generator.PatternDetector.Diagnosis", TestFlags)
+
+bool FCalibrationGeneration_PatternDetectorDiagnosis::RunTest(const FString& Parameters)
+{
+	using DetectBoard::EFrame;
+	using FDetector = FMetaHumanCalibrationPatternDetector;
+
+	const FString TestDir = MakeTestDir(TEXT("PatternDetectorDiagnosis"));
+	ON_SCOPE_EXIT
+	{
+		IFileManager::Get().DeleteDirectory(*TestDir, false, true);
+	};
+	IFileManager::Get().MakeDirectory(*TestDir, true);
+	const FString Sharp = TestDir / TEXT("Sharp.png");
+	const FString Blurred = TestDir / TEXT("Blurred.png");
+	if (!TestTrue(TEXT("Draw the frames"), DetectBoard::WriteFrame(Sharp, EFrame::Board) && DetectBoard::WriteFrame(Blurred, EFrame::BlurredBoard)))
+	{
+		return false;
+	}
+
+	const FIntVector2 Size(DetectBoard::ImageWidth, DetectBoard::ImageHeight);
+	TUniquePtr<FDetector> Detector = FDetector::CreateFromNew(
+		{ .Width = DetectBoard::SquaresX - 1, .Height = DetectBoard::SquaresY - 1, .SquareSize = 1.0f }, { { TEXT("A"), Size }, { TEXT("B"), Size } }, 1.0f);
+	if (!TestNotNull(TEXT("Detector"), Detector.Get()) || !Detector)
+	{
+		return false;
+	}
+
+	const TPair<FString, FString> Cameras(TEXT("A"), TEXT("B"));
+	const FDetector::FSharpnessCriterion Default = { .MaximumEdgeBlurRatio = 0.08f };
+	const FDetector::FSharpnessCriterion Lenient = { .MaximumEdgeBlurRatio = 1.0f };
+
+	TestTrue(TEXT("DetectPattern finds the sharp board"), Detector->DetectPattern(Cameras, { Sharp, Sharp }, Default).IsSet());
+
+	// A found but blurred board: the diagnosis keeps the corners and the measured blur, DetectPattern still rejects it.
+	const FDetector::FFrameDiagnosis Diagnosis = Detector->DiagnosePattern(Cameras, { Blurred, Blurred }, Default);
+	TestTrue(TEXT("Blurred board is TooBlurry"), Diagnosis.Outcome == FDetector::EOutcome::TooBlurry);
+	TestTrue(TEXT("Both cameras found it, with every corner"), Diagnosis.First.bFound && Diagnosis.Second.bFound
+		&& Diagnosis.First.Corners.Num() == DetectBoard::InnerCorners && Diagnosis.Second.Corners.Num() == DetectBoard::InnerCorners);
+	TestTrue(TEXT("Its measured blur exceeds the limit"), Diagnosis.First.EdgeBlurRatio.Get(0.0) > Default.MaximumEdgeBlurRatio);
+	TestFalse(TEXT("DetectPattern returns nothing for it"), Detector->DetectPattern(Cameras, { Blurred, Blurred }, Default).IsSet());
+	TestTrue(TEXT("DetectPattern returns it once the limit allows"), Detector->DetectPattern(Cameras, { Blurred, Blurred }, Lenient).IsSet());
+
+	const FDetector::FFrameDiagnosis Missing = Detector->DiagnosePattern(Cameras, { TestDir / TEXT("Missing.png"), Sharp }, Default);
+	TestTrue(TEXT("A missing image is unreadable for camera A"), Missing.Outcome == FDetector::EOutcome::ImageUnreadable && !Missing.First.bImageReadable);
+	return true;
+}
+
+// ============================================================
 // Board config files and settings (sync; errors are raised)
 // ============================================================
 
@@ -979,11 +1395,12 @@ bool FCalibrationGeneration_ApiContract::RunTest(const FString& Parameters)
 	};
 
 	CheckEntryPoint(UMetaHumanCalibrationGenerator::StaticClass(), TEXT("GenerateCalibration"));
+	CheckEntryPoint(UMetaHumanCalibrationGenerator::StaticClass(), TEXT("DetectCalibrationBoard"));
 	CheckEntryPoint(UMetaHumanCalibrationGenerator::StaticClass(), TEXT("SaveBoardConfig"));
 	CheckEntryPoint(UMetaHumanCalibrationGenerator::StaticClass(), TEXT("LoadBoardConfig"));
 	CheckEntryPoint(UMetaHumanCalibrationAutoFrameSelector::StaticClass(), TEXT("ProposeCalibrationFrames"));
 
-	for (const UClass* ResultClass : { UMetaHumanCalibrateAsyncResult::StaticClass(), UMetaHumanProposeFramesAsyncResult::StaticClass() })
+	for (const UClass* ResultClass : { UMetaHumanCalibrateAsyncResult::StaticClass(), UMetaHumanProposeFramesAsyncResult::StaticClass(), UMetaHumanDetectBoardAsyncResult::StaticClass() })
 	{
 		TestTrue(FString::Printf(TEXT("%s derives from UCaptureCancellableAsyncResult"), *ResultClass->GetName()), ResultClass->IsChildOf(UCaptureCancellableAsyncResult::StaticClass()));
 		for (const TCHAR* FunctionName : { TEXT("Cancel"), TEXT("GetProgress") })
@@ -1008,6 +1425,10 @@ bool FCalibrationGeneration_ApiContract::RunTest(const FString& Parameters)
 #endif
 		}
 	}
+
+	// A GenerateCalibration params object can also be passed to ProposeCalibrationFrames (Python accepts a derived struct).
+	TestTrue(TEXT("Generate params extend the frame selection params"),
+		FMetaHumanCalibrationGenerateParams::StaticStruct()->IsChildOf(FMetaHumanCalibrationFrameSelectionParams::StaticStruct()));
 
 	CheckStillBlueprintCallable(UMetaHumanCalibrationGenerator::StaticClass(),
 		{ TEXT("Init"), TEXT("ConfigureCameras"), TEXT("Process"), TEXT("GetLastRMSError"), TEXT("GetLastError"), TEXT("GetLastErrorStruct"), TEXT("ExportCalibration") });

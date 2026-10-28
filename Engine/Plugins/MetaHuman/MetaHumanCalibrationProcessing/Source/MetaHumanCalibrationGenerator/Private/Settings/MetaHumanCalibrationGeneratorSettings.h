@@ -35,6 +35,13 @@ public:
 	UFUNCTION(meta = (PythonCallable), Category = "MetaHuman|Calibration")
 	void SaveSettings();
 
+	/**
+	 * Why a setting is outside the range Project Settings allows (for example "Scale Factor must be 0.1 to 1.0, not 0"),
+	 * or an empty string when all are in range. Checks the named settings only, or every setting when InPropertyNames
+	 * is empty.
+	 */
+	FString FindOutOfRangeSetting(TConstArrayView<FName> InPropertyNames = {}) const;
+
 	/** Image scaling factor applied during grid detection for display purposes only. This does not affect the accuracy of grid detection during calibration generation */
 	UPROPERTY(config, EditAnywhere, Category = "Visualization", meta = (ClampMin = "0.1", UIMin = "0.1", ClampMax = "1.0", UIMax = "1.0", NoSpinbox = "true"))
 	float ScaleFactor = 1.0;

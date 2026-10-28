@@ -87,13 +87,35 @@ struct FMetaHumanCalibrationRegionOfInterest
 };
 
 /**
- * Parameters for GenerateCalibration and ProposeCalibrationFrames, the struct counterpart of
- * UMetaHumanCalibrationGeneratorOptions that a caller can build without creating an object. Pass a
- * default-constructed value, or {}, and omitted fields keep the defaults documented below; do not replace omitted
- * numeric fields with zero. ProposeCalibrationFrames uses only MaximumEdgeBlurPercent and RegionCameraA/B.
+ * How frames are selected automatically: by ProposeCalibrationFrames, and by GenerateCalibration when SelectedFrames is
+ * empty. Pass {} and omitted fields keep the defaults documented below; do not replace omitted numeric fields with zero.
  */
 USTRUCT(BlueprintType)
-struct FMetaHumanCalibrationGenerateParams
+struct FMetaHumanCalibrationFrameSelectionParams
+{
+	GENERATED_BODY()
+
+	/** Maximum allowed edge blur as a percentage of one chessboard square's width on screen; higher admits more frames.
+	 *  Default: 8.0. Must be greater than 0 and no greater than 100. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHuman|Calibration")
+	float MaximumEdgeBlurPercent = 8.0f;
+
+	/** Search region for camera A (the first video stream). Default: the full frame. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHuman|Calibration")
+	FMetaHumanCalibrationRegionOfInterest RegionCameraA;
+
+	/** Search region for camera B (the second video stream). Default: the full frame. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHuman|Calibration")
+	FMetaHumanCalibrationRegionOfInterest RegionCameraB;
+};
+
+/**
+ * Parameters for GenerateCalibration: the frame selection parameters, plus which frames to solve from and where the
+ * calibration asset is created. Pass {} and omitted fields keep the defaults documented below; do not replace omitted
+ * numeric fields with zero.
+ */
+USTRUCT(BlueprintType)
+struct FMetaHumanCalibrationGenerateParams : public FMetaHumanCalibrationFrameSelectionParams
 {
 	GENERATED_BODY()
 
@@ -112,23 +134,9 @@ struct FMetaHumanCalibrationGenerateParams
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHuman|Calibration")
 	TArray<int32> SelectedFrames;
 
-	/** Maximum allowed edge blur as a percentage of one chessboard square's width on screen; higher admits more frames.
-	 *  Default: 8.0. Must be greater than 0 and no greater than 100. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHuman|Calibration")
-	float MaximumEdgeBlurPercent = 8.0f;
-
-	/** Search region for camera A (the first video stream). Default: the full frame. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHuman|Calibration")
-	FMetaHumanCalibrationRegionOfInterest RegionCameraA;
-
-	/** Search region for camera B (the second video stream). Default: the full frame. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHuman|Calibration")
-	FMetaHumanCalibrationRegionOfInterest RegionCameraB;
-
 	/** Save the created calibration asset (with the lens files it creates) and the capture it was added to; nothing else
-	 *  is saved. Default: true. If saving
-	 *  fails, the call still succeeds (the asset exists on the capture) and a warning is logged; do not retry, save
-	 *  them from the editor. Ignored by ProposeCalibrationFrames. */
+	 *  is saved. Default: true. If saving fails, the call still succeeds (the asset exists on the capture) and a warning
+	 *  is logged; do not retry, save them from the editor. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHuman|Calibration")
 	bool bAutoSaveAssets = true;
 };
@@ -167,6 +175,108 @@ struct FMetaHumanProposeFramesResult
 	/** Convenience echo of FrameIndices.Num(). */
 	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman|Calibration")
 	int32 FrameCount = 0;
+};
+
+/** Whether a frame can be calibrated with, as the Calibration Generator's Select button decides. */
+UENUM(BlueprintType)
+enum class EMetaHumanCalibrationBoardDetectionStatus : uint8
+{
+	/** Both cameras see the whole board, sharp enough for MaximumEdgeBlurPercent. Usable for calibration. */
+	Detected,
+	/** At least one camera does not see the whole board. */
+	NotFound,
+	/** Both cameras see the board, but at least one exceeds MaximumEdgeBlurPercent. */
+	TooBlurry
+};
+
+/** The chessboard as found on one frame by DetectCalibrationBoard. */
+USTRUCT(BlueprintType)
+struct FMetaHumanCalibrationFrameDetection
+{
+	GENERATED_BODY()
+
+	/** Frame index shared by both cameras, as passed in. */
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman|Calibration")
+	int32 FrameIndex = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman|Calibration")
+	EMetaHumanCalibrationBoardDetectionStatus Status = EMetaHumanCalibrationBoardDetectionStatus::NotFound;
+
+	/** Whether camera A (the first video stream) sees the whole board, however blurred. */
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman|Calibration")
+	bool bFoundInCameraA = false;
+
+	/** Whether camera B (the second video stream) sees the whole board, however blurred. */
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman|Calibration")
+	bool bFoundInCameraB = false;
+
+	/** Camera A's measured edge blur, in the units of MaximumEdgeBlurPercent; 0 when the board was not found. */
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman|Calibration")
+	float EdgeBlurPercentCameraA = 0.0f;
+
+	/** Camera B's measured edge blur, in the units of MaximumEdgeBlurPercent; 0 when the board was not found. */
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman|Calibration")
+	float EdgeBlurPercentCameraB = 0.0f;
+
+	/**
+	 * Camera A's inner corners in pixels of its full-resolution image: (BoardPatternWidth - 1) x (BoardPatternHeight - 1)
+	 * points, row by row. Empty when the board was not found.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman|Calibration")
+	TArray<FVector2D> CornersCameraA;
+
+	/** Camera B's inner corners, as CornersCameraA. */
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman|Calibration")
+	TArray<FVector2D> CornersCameraB;
+};
+
+/** Success payload for DetectCalibrationBoard. */
+USTRUCT(BlueprintType)
+struct FMetaHumanDetectBoardResult
+{
+	GENERATED_BODY()
+
+	/** One entry per requested frame, in ascending frame order (a frame requested twice appears once). */
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman|Calibration")
+	TArray<FMetaHumanCalibrationFrameDetection> Frames;
+
+	/** Number of Frames whose Status is Detected. */
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman|Calibration")
+	int32 DetectedFrameCount = 0;
+
+	/**
+	 * Columns (X) and rows (Y) of the coverage grid laid over each camera's image: the Calibration Generator's
+	 * Coverage Map setting, as its coverage overlay uses.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman|Calibration")
+	FIntPoint CoverageGridSize = FIntPoint::ZeroValue;
+
+	/**
+	 * Corners of the Detected frames falling in each of camera A's grid cells, row by row (index = Y * columns + X).
+	 * Cells are a whole number of pixels wide and high, so corners in a thin strip at the right and bottom edges of the
+	 * image, or exactly on a cell boundary, fall in no cell.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman|Calibration")
+	TArray<int32> CoverageCameraA;
+
+	/** As CoverageCameraA, for camera B. */
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman|Calibration")
+	TArray<int32> CoverageCameraB;
+
+	/**
+	 * Corners a grid cell needs to count as covered: the Calibration Generator's Number Of Points Threshold setting
+	 * (default 50), at which its coverage overlay shows a cell fully green.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman|Calibration")
+	int32 CoveredCellCornerCount = 0;
+
+	/** Fraction (0 to 1) of camera A's grid cells holding at least CoveredCellCornerCount corners of the Detected frames. */
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman|Calibration")
+	float CoveredFractionCameraA = 0.0f;
+
+	/** As CoveredFractionCameraA, for camera B. */
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman|Calibration")
+	float CoveredFractionCameraB = 0.0f;
 };
 
 //~ Lifecycle (root across the async gap, first-completion-wins), Cancel() and GetProgress() come from
@@ -211,4 +321,24 @@ public:
 
 	/** Completes successfully. Any thread. */
 	bool SetValue(FMetaHumanProposeFramesResult&& InValue);
+};
+
+/**
+ * Pending result of DetectCalibrationBoard. Cancel() stops the run, which then settles with an Error beginning
+ * [Canceled]. GetProgress() is the fraction of frames examined, -1 until their count is known.
+ */
+UCLASS(MinimalAPI)
+class UMetaHumanDetectBoardAsyncResult : public UCaptureCancellableAsyncResult
+{
+	GENERATED_BODY()
+
+public:
+
+	//~ The base class reflects the property literally named Value into the call's return on success.
+	/** Success payload; unset on failure. */
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman|Calibration")
+	FMetaHumanDetectBoardResult Value;
+
+	/** Completes successfully. Any thread. */
+	bool SetValue(FMetaHumanDetectBoardResult&& InValue);
 };

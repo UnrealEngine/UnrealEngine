@@ -129,8 +129,7 @@ public:
 	 * @param CaptureData    The stereo UFootageCaptureData asset to calibrate (footage containing a calibration chessboard).
 	 * @param BoardConfig    The real chessboard used to record the footage - see FMetaHumanCalibrationBoardConfig.
 	 *                       REQUIRED; do NOT guess or pass an empty or symmetrical board.
-	 * @param Params         Optional; see FMetaHumanCalibrationGenerateParams for defaults. Do not replace omitted
-	 *                       numeric fields with zero.
+	 * @param Params         Optional; see FMetaHumanCalibrationGenerateParams for defaults.
 	 * @return A pending async result. Read Error first: when empty, Value carries the RMS error, the created
 	 *         asset's object path and the frames requested. From Python, Cancel() and GetProgress() on the result
 	 *         stop the run and report its progress.
@@ -140,6 +139,38 @@ public:
 		UFootageCaptureData* CaptureData,
 		FMetaHumanCalibrationBoardConfig BoardConfig,
 		FMetaHumanCalibrationGenerateParams Params = FMetaHumanCalibrationGenerateParams());
+
+	/**
+	 * Detect the calibration chessboard on chosen frames, as the Calibration Generator's Select button does, to check or
+	 * pick frames before GenerateCalibration. Changes nothing. For each frame, returns whether it is usable (Detected)
+	 * or why not (NotFound, TooBlurry), each camera's measured edge blur and its inner corners; overall, how well the
+	 * Detected frames' corners cover each camera's image.
+	 * Also uses the Calibration Generator's Scale Factor, Coverage Map and Number Of Points Threshold settings. With a
+	 * Scale Factor below 1 the board is detected on downscaled images, as in the window, whereas GenerateCalibration
+	 * detects at full resolution, so a frame's status can then differ from what GenerateCalibration accepts.
+	 * Failures carry a classified [Label]-prefixed reason in the result's Error string:
+	 *   [InvalidCaptureData] [ZeroOrBadFrameRate] [FrameResolutionFailed] [NoMatchingFrames] Fix the capture asset, not this call.
+	 *   [InvalidBoardConfig] [InvalidOptions] Fix the named argument or setting.
+	 *   [SolverError] The detector could not be set up for this board and capture; escalate.
+	 *   [Canceled] The run was stopped; nothing was changed. Do not retry unless asked.
+	 *
+	 * @param CaptureData    The stereo UFootageCaptureData asset to examine.
+	 * @param BoardConfig    The real chessboard used to record the footage - see FMetaHumanCalibrationBoardConfig.
+	 *                       REQUIRED; do NOT guess or pass an empty or symmetrical board.
+	 * @param FrameIndices   Frames to examine, as frame indices shared by both cameras (0 to the shared frame count - 1).
+	 *                       At least one.
+	 * @param MaximumEdgeBlurPercent  Maximum allowed edge blur as a percentage of one chessboard square's width on
+	 *                       screen; frames above it are TooBlurry. Default 8.0; greater than 0 and no greater than 100.
+	 *                       Pass the value you will give GenerateCalibration, so Detected predicts the frames it accepts.
+	 * @return A pending async result. Read Error first: when empty, Value carries one entry per frame and the coverage.
+	 *         From Python, Cancel() and GetProgress() on the result stop the run and report its progress.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "MetaHuman|Calibration")
+	static UE_API UMetaHumanDetectBoardAsyncResult* DetectCalibrationBoard(
+		UFootageCaptureData* CaptureData,
+		FMetaHumanCalibrationBoardConfig BoardConfig,
+		TArray<int32> FrameIndices,
+		float MaximumEdgeBlurPercent = 8.0f);
 
 	/**
 	 * Save a chessboard description to a JSON file, the board config file the Calibration Generator's Config > Save Config

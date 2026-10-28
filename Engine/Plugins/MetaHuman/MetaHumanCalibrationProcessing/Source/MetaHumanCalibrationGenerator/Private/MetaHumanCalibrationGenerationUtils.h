@@ -50,12 +50,15 @@ FString StripErrorLabel(const FString& InError);
 /** Checks the board's square counts, square size and asymmetry. Returns the labelled error, or an unset optional when it is valid. */
 TOptional<FString> ValidateBoardConfig(const FMetaHumanCalibrationBoardConfig& InBoardConfig);
 
+/** Checks MaximumEdgeBlurPercent is greater than 0 and no greater than 100. Returns the labelled error, or an unset optional when it is valid. */
+TOptional<FString> ValidateMaximumEdgeBlurPercent(float InMaximumEdgeBlurPercent);
+
 /**
- * Checks the board and the options both calls use (search regions, edge blur), without touching the capture.
+ * Checks the board and the frame selection options (search regions, edge blur), without touching the capture.
  * Returns the labelled error, or an unset optional when they are valid.
  */
 TOptional<FString> ValidateCommonArguments(const FMetaHumanCalibrationBoardConfig& InBoardConfig,
-										   const FMetaHumanCalibrationGenerateParams& InOptions);
+										   const FMetaHumanCalibrationFrameSelectionParams& InOptions);
 
 /**
  * Checks the options only GenerateCalibration uses (SelectedFrames count, AssetName, PackagePath), without touching
@@ -79,8 +82,8 @@ struct FCaptureInfo
  */
 TValueOrError<FCaptureInfo, FString> ValidateCapture(const UFootageCaptureData* InCaptureData);
 
-/** Checks that every selected frame index is within the frames both cameras share (FCaptureInfo::SharedFrameCount). */
-TOptional<FString> ValidateSelectedFrames(const TArray<int32>& InSelectedFrames, int32 InSharedFrameCount);
+/** Checks that every selected frame index is within the frames both cameras share (FCaptureInfo::SharedFrameCount). InFieldName names the argument in the error. */
+TOptional<FString> ValidateSelectedFrames(const TArray<int32>& InSelectedFrames, int32 InSharedFrameCount, const TCHAR* InFieldName = TEXT("SelectedFrames"));
 
 /** InPackagePath without trailing slashes, the form validated and used. */
 FString NormalizePackagePath(const FString& InPackagePath);
@@ -124,6 +127,11 @@ TSharedPtr<FJsonObject> ReadBoardConfigFile(const FString& InFilePath);
  * field has the wrong type. Game thread only.
  */
 UMetaHumanCalibrationGeneratorConfig* BoardConfigFromJson(const TSharedRef<FJsonObject>& InJsonObject);
+
+/** Options for frame selection only: the default asset name and folder, no selected frames. Game thread only. */
+UMetaHumanCalibrationGeneratorOptions* BuildGeneratorOptions(const UFootageCaptureData* InCaptureData,
+															  const FMetaHumanCalibrationFrameSelectionParams& InOptions,
+															  const FCaptureInfo& InCaptureInfo);
 
 /** Game thread only. */
 UMetaHumanCalibrationGeneratorOptions* BuildGeneratorOptions(const UFootageCaptureData* InCaptureData,

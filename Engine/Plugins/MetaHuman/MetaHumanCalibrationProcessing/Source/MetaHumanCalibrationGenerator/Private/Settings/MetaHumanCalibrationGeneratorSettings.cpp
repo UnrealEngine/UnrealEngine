@@ -73,11 +73,30 @@ void UMetaHumanCalibrationGeneratorSettings::SaveSettings()
 		return;
 	}
 
+	const FString Error = FindOutOfRangeSetting();
+	if (!Error.IsEmpty())
+	{
+		Raise(Error);
+		return;
+	}
+
+	SaveConfig();
+}
+
+FString UMetaHumanCalibrationGeneratorSettings::FindOutOfRangeSetting(TConstArrayView<FName> InPropertyNames) const
+{
+	using namespace UE::MetaHuman::Private;
+
 	// The ranges are the ones Project Settings clamps to, read from each property's ClampMin/ClampMax.
 	for (TFieldIterator<FProperty> It(GetClass()); It; ++It)
 	{
 		const FProperty* Property = *It;
 		if (!Property->HasAllPropertyFlags(CPF_Config | CPF_Edit))
+		{
+			continue;
+		}
+
+		if (!InPropertyNames.IsEmpty() && !InPropertyNames.Contains(Property->GetFName()))
 		{
 			continue;
 		}
@@ -101,10 +120,9 @@ void UMetaHumanCalibrationGeneratorSettings::SaveSettings()
 
 		if (!Error.IsEmpty())
 		{
-			Raise(Error);
-			return;
+			return Error;
 		}
 	}
 
-	SaveConfig();
+	return FString();
 }

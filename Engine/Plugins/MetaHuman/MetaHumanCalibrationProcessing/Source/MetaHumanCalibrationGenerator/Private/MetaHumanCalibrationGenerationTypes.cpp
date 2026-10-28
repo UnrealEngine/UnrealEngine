@@ -13,3 +13,8 @@ bool UMetaHumanProposeFramesAsyncResult::SetValue(FMetaHumanProposeFramesResult&
 {
 	return MaybeBroadcastSuccessfulCompletion(MoveTemp(InValue), Value);
 }
+
+bool UMetaHumanDetectBoardAsyncResult::SetValue(FMetaHumanDetectBoardResult&& InValue)
+{
+	return MaybeBroadcastSuccessfulCompletion(MoveTemp(InValue), Value);
+}

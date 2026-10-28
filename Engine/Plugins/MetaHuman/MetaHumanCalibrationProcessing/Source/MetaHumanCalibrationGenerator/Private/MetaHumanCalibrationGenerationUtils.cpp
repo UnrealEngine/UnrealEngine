@@ -19,6 +19,7 @@
 #include "Misc/App.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
+#include "Misc/ScopeLock.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "UObject/Package.h"
@@ -48,17 +49,28 @@ FMetaHumanCalibrationCallbacks MakeProgressCallbacks(UCaptureCancellableAsyncRes
 	// Shared by the callbacks, which may outlive this call and run on different threads.
 	const TSharedRef<std::atomic<int32>> TotalFrames = MakeShared<std::atomic<int32>>(0);
 
+	// Parallel workers report out of order. The toast shows the last value it was given, so only a higher count is
+	// passed on, under a lock so two increases can't reach it in the wrong order.
+	struct FToastCount
+	{
+		FCriticalSection Lock;
+		int32 Shown = 0;
+	};
+	const TSharedRef<FToastCount> ToastCount = MakeShared<FToastCount>();
+
 	FMetaHumanCalibrationCallbacks Callbacks;
-	Callbacks.OnInitialized = [Progress = InResult->GetProgressState(), InToast, TotalFrames](int32 InTotal)
+	Callbacks.OnInitialized = [Progress = InResult->GetProgressState(), InToast, TotalFrames, ToastCount](int32 InTotal)
 	{
 		*TotalFrames = InTotal;
 		Progress->Set(InTotal > 0 ? 0.0f : -1.0f);
 		if (InToast)
 		{
+			FScopeLock Lock(&ToastCount->Lock);
+			ToastCount->Shown = 0;
 			InToast->SetTotal(static_cast<float>(InTotal));
 		}
 	};
-	Callbacks.OnProgress = [Progress = InResult->GetProgressState(), InToast, TotalFrames](int32 InCompleted)
+	Callbacks.OnProgress = [Progress = InResult->GetProgressState(), InToast, TotalFrames, ToastCount](int32 InCompleted)
 	{
 		if (const int32 Total = TotalFrames->load(); Total > 0)
 		{
@@ -66,7 +78,12 @@ FMetaHumanCalibrationCallbacks MakeProgressCallbacks(UCaptureCancellableAsyncRes
 		}
 		if (InToast)
 		{
-			InToast->UpdateProgress(static_cast<float>(InCompleted));
+			FScopeLock Lock(&ToastCount->Lock);
+			if (InCompleted > ToastCount->Shown)
+			{
+				ToastCount->Shown = InCompleted;
+				InToast->UpdateProgress(static_cast<float>(InCompleted));
+			}
 		}
 	};
 	Callbacks.ShouldCancel = [InResult]()
@@ -153,8 +170,19 @@ TOptional<FString> ValidateBoardConfig(const FMetaHumanCalibrationBoardConfig& I
 	return {};
 }
 
+TOptional<FString> ValidateMaximumEdgeBlurPercent(float InMaximumEdgeBlurPercent)
+{
+	if (!FMath::IsFinite(InMaximumEdgeBlurPercent) || InMaximumEdgeBlurPercent <= 0.0f || InMaximumEdgeBlurPercent > 100.0f)
+	{
+		return FormatError(ErrorLabel::InvalidOptions,
+			TEXT("MaximumEdgeBlurPercent must be greater than 0 and no greater than 100. Pass the recommended default of 8.0 or another value in that range."));
+	}
+
+	return {};
+}
+
 TOptional<FString> ValidateCommonArguments(const FMetaHumanCalibrationBoardConfig& InBoardConfig,
-										   const FMetaHumanCalibrationGenerateParams& InOptions)
+										   const FMetaHumanCalibrationFrameSelectionParams& InOptions)
 {
 	if (TOptional<FString> Error = ValidateBoardConfig(InBoardConfig))
 	{
@@ -182,13 +210,7 @@ TOptional<FString> ValidateCommonArguments(const FMetaHumanCalibrationBoardConfi
 		return Error;
 	}
 
-	if (!FMath::IsFinite(InOptions.MaximumEdgeBlurPercent) || InOptions.MaximumEdgeBlurPercent <= 0.0f || InOptions.MaximumEdgeBlurPercent > 100.0f)
-	{
-		return FormatError(ErrorLabel::InvalidOptions,
-			TEXT("MaximumEdgeBlurPercent must be greater than 0 and no greater than 100. Pass the recommended default of 8.0 or another value in that range."));
-	}
-
-	return {};
+	return ValidateMaximumEdgeBlurPercent(InOptions.MaximumEdgeBlurPercent);
 }
 
 TOptional<FString> ValidateGenerateArguments(const FMetaHumanCalibrationGenerateParams& InOptions)
@@ -273,15 +295,15 @@ TValueOrError<FCaptureInfo, FString> ValidateCapture(const UFootageCaptureData* 
 	return MakeValue(MoveTemp(Info));
 }
 
-TOptional<FString> ValidateSelectedFrames(const TArray<int32>& InSelectedFrames, int32 InSharedFrameCount)
+TOptional<FString> ValidateSelectedFrames(const TArray<int32>& InSelectedFrames, int32 InSharedFrameCount, const TCHAR* InFieldName)
 {
 	for (const int32 FrameIndex : InSelectedFrames)
 	{
 		if (FrameIndex < 0 || FrameIndex >= InSharedFrameCount)
 		{
 			return FormatError(ErrorLabel::InvalidOptions, FString::Printf(
-				TEXT("SelectedFrames contains frame index %d, but the two cameras share %d frames. Pass indices from 0 to %d, such as those returned by ProposeCalibrationFrames."),
-				FrameIndex, InSharedFrameCount, InSharedFrameCount - 1));
+				TEXT("%s contains frame index %d, but the two cameras share %d frames. Pass indices from 0 to %d, such as those returned by ProposeCalibrationFrames."),
+				InFieldName, FrameIndex, InSharedFrameCount, InSharedFrameCount - 1));
 		}
 	}
 
@@ -466,16 +488,34 @@ UMetaHumanCalibrationGeneratorOptions* BuildGeneratorOptions(const UFootageCaptu
 															  const FMetaHumanCalibrationGenerateParams& InOptions,
 															  const FCaptureInfo& InCaptureInfo)
 {
+	UMetaHumanCalibrationGeneratorOptions* Options = BuildGeneratorOptions(InCaptureData, static_cast<const FMetaHumanCalibrationFrameSelectionParams&>(InOptions), InCaptureInfo);
+
+	if (!InOptions.AssetName.IsEmpty())
+	{
+		Options->AssetName = InOptions.AssetName;
+	}
+
+	if (!InOptions.PackagePath.IsEmpty())
+	{
+		Options->PackagePath.Path = NormalizePackagePath(InOptions.PackagePath);
+	}
+
+	Options->SelectedFrames = InOptions.SelectedFrames;
+
+	return Options;
+}
+
+UMetaHumanCalibrationGeneratorOptions* BuildGeneratorOptions(const UFootageCaptureData* InCaptureData,
+															  const FMetaHumanCalibrationFrameSelectionParams& InOptions,
+															  const FCaptureInfo& InCaptureInfo)
+{
 	check(IsInGameThread());
 
 	UMetaHumanCalibrationGeneratorOptions* Options = NewObject<UMetaHumanCalibrationGeneratorOptions>();
 
-	Options->AssetName = InOptions.AssetName.IsEmpty() ? FString::Printf(TEXT("CC_%s"), *InCaptureData->GetName()) : InOptions.AssetName;
-	Options->PackagePath.Path = InOptions.PackagePath.IsEmpty()
-		? FPackageName::GetLongPackagePath(InCaptureData->GetPackage()->GetName())
-		: NormalizePackagePath(InOptions.PackagePath);
+	Options->AssetName = FString::Printf(TEXT("CC_%s"), *InCaptureData->GetName());
+	Options->PackagePath.Path = FPackageName::GetLongPackagePath(InCaptureData->GetPackage()->GetName());
 
-	Options->SelectedFrames = InOptions.SelectedFrames;
 	Options->MaximumEdgeBlurPercent = InOptions.MaximumEdgeBlurPercent;
 	// The operation's own save would save every dirty asset under PackagePath; GenerateCalibration saves only the
 	// created asset and the capture itself, after the operation (InOptions.bAutoSaveAssets).

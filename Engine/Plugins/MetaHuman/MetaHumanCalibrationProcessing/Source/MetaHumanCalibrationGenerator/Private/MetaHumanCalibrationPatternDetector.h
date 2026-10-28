@@ -41,6 +41,33 @@ public:
 		TOptional<float> LegacyAbsolutePixelThreshold;
 	};
 
+	/** Why a frame did or did not yield a usable board. */
+	enum class EOutcome : uint8
+	{
+		Detected,
+		NotFound,
+		TooBlurry,
+		ImageUnreadable
+	};
+
+	/** One camera's part of a frame's diagnosis. */
+	struct FCameraDiagnosis
+	{
+		bool bFound = false;
+		/** Corners in full-resolution pixels; empty when the board was not found. */
+		TArray<FVector2D> Corners;
+		/** Edge blur over the median square pitch, the ratio FSharpnessCriterion::MaximumEdgeBlurRatio limits; unset when not found. */
+		TOptional<double> EdgeBlurRatio;
+		bool bImageReadable = true;
+	};
+
+	struct FFrameDiagnosis
+	{
+		EOutcome Outcome = EOutcome::NotFound;
+		FCameraDiagnosis First;
+		FCameraDiagnosis Second;
+	};
+
 	DECLARE_DELEGATE_OneParam(FProgressReporter, double);
 
 	using FFramePaths = TPair<FString, FString>;
@@ -69,6 +96,11 @@ public:
 	TOptional<FDetectedFrame> DetectPattern(const TPair<FString, FString>& InCameraNames,
 											const TPair<FString, FString>& InFramePath,
 											const FSharpnessCriterion& InSharpnessCriterion);
+
+	/** DetectPattern, also reporting why a frame was rejected, each camera's corners and its edge blur. Safe to call from several threads at once. */
+	FFrameDiagnosis DiagnosePattern(const TPair<FString, FString>& InCameraNames,
+									const TPair<FString, FString>& InFramePath,
+									const FSharpnessCriterion& InSharpnessCriterion);
 
 private:
 
