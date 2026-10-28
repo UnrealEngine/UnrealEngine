@@ -258,9 +258,9 @@ namespace HordeServer.Jobs
 		// Metrics. All emitted per-process - the Horde server may be horizontally scaled across
 		// multiple instances, so the OTel resource tags (service.instance.id, host) distinguish them.
 		// Notes:
-		// - queue_size is per-process but every process pulls the same DB-backed dispatch queue,
-		//   so the same value is roughly emitted by every instance. Filter to a single instance
-		//   when interpreting; don't sum across them.
+		// - queue_size has one measurement per pool with queued batches, and only worker processes
+		//   emit it: every process pulls the same DB-backed dispatch queue, so the others would only
+		//   repeat the same values. Sum across pools for the total; don't sum across instances.
 		// - waiter_count is genuinely per-process (each agent's streaming gRPC session terminates
 		//   on a single instance), so summing across instances gives the fleet-wide waiter count.
 		// - pool_skip_no_agents is incremented in TickAsync, which runs on every instance. A single
@@ -377,13 +377,10 @@ namespace HordeServer.Jobs
 			_poolSkipNoAgentsCounter = meter.CreateCounter<int>("horde.jobtasksource.pool_skip_no_agents");
 			_tryAssignItemRaceCounter = meter.CreateCounter<int>("horde.jobtasksource.try_assign_item_to_waiter.race");
 
-			meter.CreateObservableGauge("horde.jobtasksource.queue_size", () =>
+			if (serverInfo.IsRunModeActive(RunMode.Worker))
 			{
-				lock (_lockObject)
-				{
-					return _queue.Count;
-				}
-			});
+				meter.CreateObservableGauge("horde.jobtasksource.queue_size", MeasureQueueSize);
+			}
 			meter.CreateObservableGauge("horde.jobtasksource.waiter_count", () =>
 			{
 				lock (_lockObject)
@@ -862,6 +859,17 @@ namespace HordeServer.Jobs
 			lock (_lockObject)
 			{
 				return new SortedSet<QueueItem>(_queue);
+			}
+		}
+
+		/// <summary>
+		/// Measures the number of queued batches in each pool, for the queue_size gauge
+		/// </summary>
+		internal IEnumerable<Measurement<int>> MeasureQueueSize()
+		{
+			lock (_lockObject)
+			{
+				return _queue.GroupBy(x => x._poolId).Select(x => new Measurement<int>(x.Count(), new KeyValuePair<string, object?>(Tags.Pool, x.Key.ToString()))).ToList();
 			}
 		}
 

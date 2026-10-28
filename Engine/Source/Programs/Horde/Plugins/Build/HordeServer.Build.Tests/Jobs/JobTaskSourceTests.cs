@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Diagnostics.Metrics;
 using EpicGames.Core;
 using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Pools;
@@ -19,6 +20,8 @@ using HordeServer.Server;
 using HordeServer.Streams;
 using HordeServer.Ugs;
 using HordeServer.Utilities;
+using Microsoft.Extensions.DependencyInjection;
+using Moq;
 
 namespace HordeServer.Tests.Jobs
 {
@@ -159,6 +162,64 @@ namespace HordeServer.Tests.Jobs
 			Assert.AreEqual(JobStepState.Skipped, batch.Steps[2].State);
 			Assert.AreEqual(JobStepState.Waiting, batch.Steps[3].State);
 
+		}
+
+		[TestMethod]
+		public async Task QueueSizeIsReportedPerPoolAsync()
+		{
+			Fixture fixture = await SetupPoolWithAgentAsync(isPoolAutoScaled: false, shouldCreateAgent: true, isAgentEnabled: false);
+
+			// Add a second pool, with the same agent so it can take work, and an agent type that uses it
+			IPool otherPool = await CreatePoolAsync(new PoolConfig { Name = "OtherPool", EnableAutoscaling = false, MinAgents = 0, NumReserveAgents = 0 });
+			IAgent agent = Deref(await AgentService.GetAgentAsync(new AgentId("TestAgent")));
+			Deref(await agent.TryUpdateAsync(new UpdateAgentOptions { ExplicitPools = [new PoolId(Fixture.PoolName), otherPool.Id] }));
+			await UpdateConfigAsync(config => config.Plugins.GetBuildConfig().Projects[0].Streams[0].AgentTypes["Linux"] = new AgentConfig { Pool = otherPool.Id, Workspace = "Workspace1" });
+
+			// A job with one more batch in the fixture's pool and one in the other pool
+			List<NewGroup> groups = new List<NewGroup>();
+			AddNode(AddGroup(groups), "Compile Win64", null);
+			NewGroup linuxGroup = new NewGroup("Linux", new List<NewNode>());
+			groups.Add(linuxGroup);
+			AddNode(linuxGroup, "Compile Linux", null);
+			IGraph graph = await GraphCollection.AppendAsync(null, groups);
+			CreateJobOptions options = new CreateJobOptions();
+			options.Arguments.Add("-Target=Compile Win64;Compile Linux");
+			await JobCollection.AddAsync(JobIdUtils.GenerateNewId(), fixture.StreamId, fixture.TemplateRefId1, fixture.Template.Hash, graph, "Two pools",
+				CommitIdWithOrder.FromPerforceChange(1000), CommitIdWithOrder.FromPerforceChange(1000), options);
+
+			await JobTaskSource.TickAsync(CancellationToken.None);
+
+			using MetricRecorder recorder = new(Meter, "horde.jobtasksource.queue_size");
+			recorder.RecordObservableInstruments();
+
+			Dictionary<string, double> queueSizes = recorder.Get("horde.jobtasksource.queue_size").ToDictionary(x => x.GetTag("pool")!, x => x.Value);
+			Assert.AreEqual(2, queueSizes.Count);
+			Assert.AreEqual(2.0, queueSizes[new PoolId(Fixture.PoolName).ToString()]);
+			Assert.AreEqual(1.0, queueSizes[otherPool.Id.ToString()]);
+		}
+
+		[TestMethod]
+		[DataRow(true, 1, DisplayName = "A worker process reports the queue size")]
+		[DataRow(false, 0, DisplayName = "Other processes do not report the queue size")]
+		public async Task QueueSizeIsReportedByWorkersOnlyAsync(bool workerModeActive, int expectedMeasurements)
+		{
+			await SetupPoolWithAgentAsync(isPoolAutoScaled: false, shouldCreateAgent: true, isAgentEnabled: false);
+
+			Mock<IServerInfo> serverInfo = new Mock<IServerInfo>();
+			serverInfo.Setup(x => x.IsRunModeActive(RunMode.Worker)).Returns(workerModeActive);
+
+			using Meter meter = new Meter(nameof(QueueSizeIsReportedByWorkersOnlyAsync));
+			await using JobTaskSource jobTaskSource = ActivatorUtilities.CreateInstance<JobTaskSource>(ServiceProvider, serverInfo.Object, meter);
+			await jobTaskSource.TickAsync(CancellationToken.None);
+			Assert.AreEqual(1, jobTaskSource.GetQueueForTesting().Count);
+
+			using MetricRecorder recorder = new(meter, "horde.jobtasksource.");
+			recorder.RecordObservableInstruments();
+
+			Assert.AreEqual(expectedMeasurements, recorder.Get("horde.jobtasksource.queue_size").Count);
+
+			// Every process reports the waiter count
+			Assert.AreEqual(1, recorder.Get("horde.jobtasksource.waiter_count").Count);
 		}
 
 		const string UgsStreamName = "//UE5/Main";
