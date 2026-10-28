@@ -1084,6 +1084,30 @@ namespace Chaos
 			}
 		}
 
+		// Removes the point and moves the last point, with its cache normal, into the freed slot
+		inline void RemoveManifoldPointAtSwap(const int32 ManifoldPointIndex)
+		{
+			ManifoldPoints.RemoveAtSwap(ManifoldPointIndex);
+			if (Flags.bUseManifoldCache)
+			{
+				ManifoldPointCacheNormals.RemoveAtSwap(ManifoldPointIndex, EAllowShrinking::No);
+			}
+		}
+
+		// Cached manifold mode only: removes the points without a frozen normal (added outside the merge path, e.g. by a
+		// modification callback) and keeps the order of the others
+		inline void RemoveUncachedManifoldPoints()
+		{
+			checkSlow(Flags.bUseManifoldCache);
+			for (int32 PointIndex = ManifoldPoints.Num() - 1; PointIndex >= 0; --PointIndex)
+			{
+				if (ManifoldPointCacheNormals[PointIndex].IsZero())
+				{
+					RemoveManifoldPointAt(PointIndex);
+				}
+			}
+		}
+
 		inline void ResetManifoldPoints()
 		{
 			ManifoldPoints.Reset();

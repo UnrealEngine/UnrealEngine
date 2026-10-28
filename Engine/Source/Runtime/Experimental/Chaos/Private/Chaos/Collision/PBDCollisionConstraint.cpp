@@ -25,6 +25,8 @@ namespace Chaos
 		extern bool bChaosCollisionManifoldCacheSphereMesh;
 		extern bool bChaosCollisionManifoldCacheConvexMesh;
 		extern bool bChaosCollisionManifoldCacheBoxBox;
+		extern bool bChaosCollisionManifoldCacheFixedPairingEvictionAndSwapRemoveOnDrop;
+		extern bool bChaosCollisionManifoldCacheMaintainBeforeMergeForBoxPairs;
 	}
 
 	extern bool bChaos_Collision_EnableManifoldGJKInject;
@@ -788,6 +790,15 @@ namespace Chaos
 		}
 	}
 
+	// True if either shape of the pair is a box (see "p.Chaos.Collision.ManifoldCache.MaintainBeforeMergeForBoxPairs")
+	static bool IsManifoldCacheBoxPair(const FPBDCollisionConstraint& Constraint)
+	{
+		const FImplicitObject* Implicit0 = Constraint.GetImplicit0();
+		const FImplicitObject* Implicit1 = Constraint.GetImplicit1();
+		return ((Implicit0 != nullptr) && (GetInnerType(Implicit0->GetType()) == ImplicitObjectType::Box))
+			|| ((Implicit1 != nullptr) && (GetInnerType(Implicit1->GetType()) == ImplicitObjectType::Box));
+	}
+
 	void FPBDCollisionConstraint::ResetManifold()
 	{
 		ResetSavedManifoldPoints();
@@ -798,6 +809,14 @@ namespace Chaos
 	{
 		if (Flags.bUseManifoldCache)
 		{
+			// A pair with a box drops the points outside the retention envelope before the narrow phase merges this step's
+			// contacts. Maintenance changes nothing when repeated on the same transforms, so a narrow phase that calls this
+			// function again before its merge leaves the cache as it is.
+			if (CVars::bChaosCollisionManifoldCacheMaintainBeforeMergeForBoxPairs && IsManifoldCacheBoxPair(*this))
+			{
+				UpdateManifoldCache();
+			}
+
 			// In cached manifold mode the ManifoldPoints array is persisted across frames (see
 			// MergeManifoldCacheContact/UpdateManifoldCache for the array update).
 			// Here, reset only the per-frame transient state.
@@ -918,6 +937,11 @@ namespace Chaos
 	// Returns true if the point was incorporated into the manifold cache.
 	bool FPBDCollisionConstraint::MergeManifoldCacheContact(const FContactPointf& ContactPoint)
 	{
+		if (CVars::bChaosCollisionManifoldCacheFixedPairingEvictionAndSwapRemoveOnDrop)
+		{
+			RemoveUncachedManifoldPoints();
+		}
+
 		const FRealSingle Threshold = ManifoldCacheRetentionThreshold;
 
 		// A candidate beyond the retention threshold is not admitted and creates no manifold point.
@@ -981,6 +1005,40 @@ namespace Chaos
 				DeepestPhi = ManifoldPoints[PointIndex].ContactPoint.Phi;
 				DeepestPointIndex = PointIndex;
 			}
+		}
+
+		// Fixed pairing eviction: slot i scores |(q - p_a) x (p_d - p_b)|^2, where q is the candidate and a < b < d are the
+		// other three slots. The deepest point, if deeper than the candidate, scores 0. The lowest slot with the maximum
+		// score is replaced, which is slot 0 when every score is 0.
+		if (CVars::bChaosCollisionManifoldCacheFixedPairingEvictionAndSwapRemoveOnDrop)
+		{
+			check(ManifoldPoints.Num() == Chaos_Collision_ManifoldCacheMaxPoints);
+
+			const FVec3f CandidatePoint = ContactPoint.ShapeContactPoints[0];
+			const FVec3f P0 = ManifoldPoints[0].ContactPoint.ShapeContactPoints[0];
+			const FVec3f P1 = ManifoldPoints[1].ContactPoint.ShapeContactPoints[0];
+			const FVec3f P2 = ManifoldPoints[2].ContactPoint.ShapeContactPoints[0];
+			const FVec3f P3 = ManifoldPoints[3].ContactPoint.ShapeContactPoints[0];
+
+			FRealSingle Scores[Chaos_Collision_ManifoldCacheMaxPoints];
+			Scores[0] = (DeepestPointIndex == 0) ? FRealSingle(0) : FVec3f::CrossProduct(CandidatePoint - P1, P3 - P2).SizeSquared();
+			Scores[1] = (DeepestPointIndex == 1) ? FRealSingle(0) : FVec3f::CrossProduct(CandidatePoint - P0, P3 - P2).SizeSquared();
+			Scores[2] = (DeepestPointIndex == 2) ? FRealSingle(0) : FVec3f::CrossProduct(CandidatePoint - P0, P3 - P1).SizeSquared();
+			Scores[3] = (DeepestPointIndex == 3) ? FRealSingle(0) : FVec3f::CrossProduct(CandidatePoint - P0, P2 - P1).SizeSquared();
+
+			int32 ReplacePointIndex = 0;
+			for (int32 PointIndex = 1; PointIndex < Chaos_Collision_ManifoldCacheMaxPoints; ++PointIndex)
+			{
+				if (Scores[PointIndex] > Scores[ReplacePointIndex])
+				{
+					ReplacePointIndex = PointIndex;
+				}
+			}
+
+			InitManifoldPoint(ReplacePointIndex, ContactPoint);
+			SetManifoldPointCacheNormal(ReplacePointIndex, FrozenWorldNormal);
+			check(IsManifoldPointCacheValid());
+			return true;
 		}
 
 		// Area of an unordered set of 4 points: the largest cross product magnitude over the
@@ -1053,6 +1111,11 @@ namespace Chaos
 			return;
 		}
 
+		if (CVars::bChaosCollisionManifoldCacheFixedPairingEvictionAndSwapRemoveOnDrop)
+		{
+			RemoveUncachedManifoldPoints();
+		}
+
 		// A box/box pair gives up its whole cache the moment the two shapes' bounds stop overlapping, threshold or not.
 		if ((ShapesType == EContactShapesType::BoxBox) && (Implicit[0] != nullptr) && (Implicit[1] != nullptr) && Implicit[0]->HasBoundingBox() && Implicit[1]->HasBoundingBox())
 		{
@@ -1092,6 +1155,25 @@ namespace Chaos
 				{
 					ManifoldPoints.RemoveAtSwap(PointIndex);
 					ManifoldPointCacheNormals.RemoveAtSwap(PointIndex, EAllowShrinking::No);
+				}
+			}
+		}
+		else if (CVars::bChaosCollisionManifoldCacheFixedPairingEvictionAndSwapRemoveOnDrop)
+		{
+			// Same slot order rule as the box/box drop above. The uncached points are already gone, so every point
+			// visited here has a frozen normal, and a point moved into a freed slot has been visited already.
+			for (int32 PointIndex = ManifoldPoints.Num() - 1; PointIndex >= 0; --PointIndex)
+			{
+				const FVec3f WorldNormal = GetManifoldPointCacheNormal(PointIndex);
+				const FManifoldPoint& ManifoldPoint = ManifoldPoints[PointIndex];
+				const FVec3 WorldContact0 = FVec3(ShapeWorldTransforms[0].TransformPositionNoScale(FVec3(ManifoldPoint.ContactPoint.ShapeContactPoints[0])));
+				const FVec3 WorldContact1 = FVec3(ShapeWorldTransforms[1].TransformPositionNoScale(FVec3(ManifoldPoint.ContactPoint.ShapeContactPoints[1])));
+				const FVec3 WorldContactDelta = WorldContact0 - WorldContact1;
+				const FReal Separation = FVec3::DotProduct(WorldContactDelta, WorldNormal);
+				const FVec3 LateralDelta = WorldContactDelta - Separation * WorldNormal;
+				if ((Separation > Threshold) || (LateralDelta.SizeSquared() > ThresholdSq))
+				{
+					RemoveManifoldPointAtSwap(PointIndex);
 				}
 			}
 		}

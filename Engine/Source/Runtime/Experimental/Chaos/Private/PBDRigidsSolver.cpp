@@ -448,6 +448,17 @@ namespace Chaos
 		bool bChaosCollisionManifoldCacheBoxBox = false;
 		FAutoConsoleVariableRef CVarChaosCollisionManifoldCacheBoxBox(TEXT("p.Chaos.Collision.ManifoldCache.BoxBox"), bChaosCollisionManifoldCacheBoxBox, TEXT("Cached contact manifolds: also cache box/box pairs. A box/box candidate is admitted only while penetrating, and the pair's cache is released when the two shapes' bounds stop overlapping. Requires p.Chaos.Collision.ManifoldCache.Enabled."), OnCollisionConfigCVarChanged);
 
+		// When a full cache evicts a point, score each slot with a fixed pairing of the remaining anchors and the candidate, and
+		// when cache maintenance drops a point, move the last point into the freed slot instead of shifting the later points down
+		// (see FPBDCollisionConstraint::MergeManifoldCacheContact and FPBDCollisionConstraint::UpdateManifoldCache).
+		bool bChaosCollisionManifoldCacheFixedPairingEvictionAndSwapRemoveOnDrop = false;
+		FAutoConsoleVariableRef CVarChaosCollisionManifoldCacheFixedPairingEvictionAndSwapRemoveOnDrop(TEXT("p.Chaos.Collision.ManifoldCache.FixedPairingEvictionAndSwapRemoveOnDrop"), bChaosCollisionManifoldCacheFixedPairingEvictionAndSwapRemoveOnDrop, TEXT("Cached contact manifolds: when the cache is full, the incoming point replaces the slot with the largest cross product from a fixed pairing of the incoming point against the other three slots, sparing the deepest point if it is deeper than the incoming point; when every slot scores zero (collinear points), slot 0 is replaced. When cache maintenance drops a point, the point in the last slot moves into the freed slot. Points added outside the cache merge, e.g. by a contact modification callback, are removed at the start of the step. Requires p.Chaos.Collision.ManifoldCache.Enabled. Default false."), OnCollisionConfigCVarChanged);
+
+		// For pairs with a box, run cache maintenance before the narrow phase contacts are merged as well as after
+		// (see FPBDCollisionConstraint::ResetActiveManifoldContacts).
+		bool bChaosCollisionManifoldCacheMaintainBeforeMergeForBoxPairs = false;
+		FAutoConsoleVariableRef CVarChaosCollisionManifoldCacheMaintainBeforeMergeForBoxPairs(TEXT("p.Chaos.Collision.ManifoldCache.MaintainBeforeMergeForBoxPairs"), bChaosCollisionManifoldCacheMaintainBeforeMergeForBoxPairs, TEXT("Cached contact manifolds: for pairs where either shape is a box, drop the points outside the retention envelope before the step's contacts are merged. Other pairs merge first. Requires p.Chaos.Collision.ManifoldCache.Enabled. Default false."), OnCollisionConfigCVarChanged);
+
 		// Joint cvars
 		float ChaosSolverJointMinSolverStiffness = 1.0f;
 		float ChaosSolverJointMaxSolverStiffness = 1.0f;

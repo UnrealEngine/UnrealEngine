@@ -93,15 +93,16 @@ namespace Chaos::Tests
 			const FImplicitBox3& GetBoxGeometry() const { return BoxImplicit->GetObjectChecked<TBox<FReal, 3>>(); }
 
 			// Create the constraint and enable manifold caching (same as when "p.Chaos.Collision.ManifoldCache.Enabled" is set,
-			// with InRetentionScale standing in for "p.Chaos.Collision.ManifoldCache.RetentionScale")
-			void MakeConstraint(const FReal CullDistance, const bool bEnableManifoldCache = true, const FRealSingle InRetentionScale = RetentionScale)
+			// with InRetentionScale standing in for "p.Chaos.Collision.ManifoldCache.RetentionScale"). Tests that feed hand-built
+			// candidates may label the pair with another ShapesType to select the cache rules of that pair type.
+			void MakeConstraint(const FReal CullDistance, const bool bEnableManifoldCache = true, const FRealSingle InRetentionScale = RetentionScale, const EContactShapesType ShapesType = EContactShapesType::SphereBox)
 			{
 				const bool bUseManifold = true;
 				Constraint = FPBDCollisionConstraint();
 				FPBDCollisionConstraint::Make(
 					ParticleHandles[0], SphereImplicit, GetSphereShape(), nullptr, FRigidTransform3::Identity,
 					ParticleHandles[1], BoxImplicit, GetBoxShape(), nullptr, FRigidTransform3::Identity,
-					CullDistance, bUseManifold, EContactShapesType::SphereBox, Constraint);
+					CullDistance, bUseManifold, ShapesType, Constraint);
 
 				if (bEnableManifoldCache)
 				{
@@ -185,8 +186,8 @@ namespace Chaos::Tests
 		// grid over [-HalfSpan, HalfSpan]^2 and the bottom is two triangles at Z = -Thickness (a zero-thickness bound would
 		// make the broadphase miss bodies above it). Top quad (QuadX, QuadY) is split along its diagonal into triangle
 		// 2 * (QuadY * QuadsPerSide + QuadX) (the half where X - X0 >= Y - Y0) and the next index. The mesh is wrapped
-		// in a scaled implicit, as the engine does for static mesh collision.
-		FImplicitObjectPtr MakeTrimeshSlab(const FReal HalfSpan, const FReal Thickness, const int32 QuadsPerSide, const FVec3& Scale)
+		// in a scaled implicit, as the engine does for static mesh collision. VertexOffset moves every vertex in mesh space.
+		FImplicitObjectPtr MakeTrimeshSlab(const FReal HalfSpan, const FReal Thickness, const int32 QuadsPerSide, const FVec3& Scale, const FVec3& VertexOffset = FVec3(0))
 		{
 			const FReal QuadSize = 2.0 * HalfSpan / FReal(QuadsPerSide);
 			TArray<FVec3f> Positions;
@@ -220,6 +221,11 @@ namespace Chaos::Tests
 			}
 			Indices.Emplace(BottomVertex0, BottomVertex0 + 2, BottomVertex0 + 1);	// -Z normal
 			Indices.Emplace(BottomVertex0, BottomVertex0 + 3, BottomVertex0 + 2);
+
+			for (FVec3f& Position : Positions)
+			{
+				Position += FVec3f(VertexOffset);
+			}
 
 			TArray<uint16> Materials;
 			Materials.Init(0, Indices.Num());
@@ -1559,5 +1565,588 @@ namespace Chaos::Tests
 		// C took A's slot, B kept its own
 		CHECK_THAT(Scene.Constraint.GetManifoldPoints()[0].ContactPoint.ShapeContactPoints[0].X, Catch::Matchers::WithinAbs(0.0f, Tolerance));
 		CHECK_THAT(Scene.Constraint.GetManifoldPoints()[1].ContactPoint.ShapeContactPoints[0].X, Catch::Matchers::WithinAbs(10.0f, Tolerance));
+	}
+
+	namespace
+	{
+		// A candidate whose separation at the identity transforms is Phi with no lateral offset, so maintenance keeps it
+		// with exactly that separation
+		FContactPoint MakeRetainedCandidate(const FVec3& ShapeContactPoint0, const FReal Phi, const FVec3& Normal = FVec3(0, 0, 1))
+		{
+			return MakeCandidate(ShapeContactPoint0, ShapeContactPoint0 - Phi * Normal, Normal, Phi);
+		}
+
+		// A constraint with a retention threshold of 1, so anchors 10 apart never match each other
+		void MakeSlotRulesConstraint(FManifoldCacheTestScene& Scene, const EContactShapesType ShapesType = EContactShapesType::SphereBox)
+		{
+			Scene.GetSphereShape()->SetManifoldCacheRetentionOverride(1.0f);
+			Scene.GetBoxShape()->SetManifoldCacheRetentionOverride(1.0f);
+			Scene.MakeConstraint(20.0, true, RetentionScale, ShapesType);
+			REQUIRE(Scene.Constraint.GetUseManifoldCache());
+		}
+
+		void StepWithCandidatesAtIdentity(FManifoldCacheTestScene& Scene, const TArrayView<const FContactPoint>& Candidates)
+		{
+			Scene.StepWithCandidates(FRigidTransform3::Identity, FRigidTransform3::Identity, Candidates);
+		}
+
+		// Adds a point the way a contact modification callback does: outside the merge path, without a frozen normal
+		void AddPointAsModificationCallback(FPBDCollisionConstraint& Constraint, const FVec3& WorldPos0, const FReal Phi)
+		{
+			FPBDCollisionConstraint* ConstraintPtr = &Constraint;
+			FCollisionContactModifier Modifier(MakeArrayView(&ConstraintPtr, 1), FReal(1.0 / 60.0));
+			FContactPairModifier PairModifier(&Constraint, Modifier);
+			const FVec3 WorldNormal(0, 0, 1);
+			PairModifier.AddContact(WorldPos0, WorldPos0 - Phi * WorldNormal, WorldNormal);
+		}
+
+		void CheckSlotAnchors(const FPBDCollisionConstraint& Constraint, const TArray<FVec3>& ExpectedAnchors)
+		{
+			REQUIRE(Constraint.NumManifoldPoints() == ExpectedAnchors.Num());
+			for (int32 PointIndex = 0; PointIndex < ExpectedAnchors.Num(); ++PointIndex)
+			{
+				CAPTURE(PointIndex);
+				CHECK(Constraint.GetManifoldPoints()[PointIndex].ContactPoint.ShapeContactPoints[0].Equals(FVec3f(ExpectedAnchors[PointIndex]), Tolerance));
+			}
+		}
+
+		// The corners of a 10 x 10 square in slots 0..3
+		const FVec3 SquareAnchors[4] = { FVec3(0, 0, 0), FVec3(10, 0, 0), FVec3(10, 10, 0), FVec3(0, 10, 0) };
+
+		// Fills the cache with the square corners at the given separations, then merges the candidate
+		void EvictFromSquare(FManifoldCacheTestScene& Scene, const FReal (&CachedPhis)[4], const FVec3& CandidateAnchor, const FReal CandidatePhi)
+		{
+			MakeSlotRulesConstraint(Scene);
+			FContactPoint Cached[4];
+			for (int32 SlotIndex = 0; SlotIndex < 4; ++SlotIndex)
+			{
+				Cached[SlotIndex] = MakeRetainedCandidate(SquareAnchors[SlotIndex], CachedPhis[SlotIndex]);
+			}
+			StepWithCandidatesAtIdentity(Scene, MakeArrayView(Cached));
+			REQUIRE(Scene.Constraint.NumManifoldPoints() == 4);
+
+			const FContactPoint Candidate[] = { MakeRetainedCandidate(CandidateAnchor, CandidatePhi) };
+			StepWithCandidatesAtIdentity(Scene, MakeArrayView(Candidate));
+		}
+
+		// Four points at x = 0, 10, 20, 30. The points in slots listed in DropSlots get a +Z normal and the others a -Z
+		// normal, all at zero separation, so lifting the sphere by 2 drops exactly the listed slots (threshold 1).
+		void DropSlotsFromFour(FManifoldCacheTestScene& Scene, const TArray<int32>& DropSlots, const bool bAddCallbackPoint)
+		{
+			MakeSlotRulesConstraint(Scene);
+			FContactPoint Cached[4];
+			for (int32 SlotIndex = 0; SlotIndex < 4; ++SlotIndex)
+			{
+				const FVec3 Normal = DropSlots.Contains(SlotIndex) ? FVec3(0, 0, 1) : FVec3(0, 0, -1);
+				Cached[SlotIndex] = MakeRetainedCandidate(FVec3(10.0 * SlotIndex, 0, 0), 0.0, Normal);
+			}
+			StepWithCandidatesAtIdentity(Scene, MakeArrayView(Cached));
+			REQUIRE(Scene.Constraint.NumManifoldPoints() == 4);
+
+			if (bAddCallbackPoint)
+			{
+				AddPointAsModificationCallback(Scene.Constraint, FVec3(100, 0, 0), -1.0);
+				REQUIRE(Scene.Constraint.NumManifoldPoints() == 5);
+			}
+
+			Scene.StepWithoutNarrowPhase(FRigidTransform3(FVec3(0, 0, 2), FRotation3::FromIdentity()), FRigidTransform3::Identity);
+		}
+
+		TArray<FVec3> AnchorsOfSlots(const TArray<int32>& Slots)
+		{
+			TArray<FVec3> Anchors;
+			for (const int32 Slot : Slots)
+			{
+				Anchors.Add(FVec3(10.0 * Slot, 0, 0));
+			}
+			return Anchors;
+		}
+	}
+
+	TEST_CASE("ManifoldCache - Slot rule switches are disabled by default", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		IConsoleVariable* SlotRulesCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Collision.ManifoldCache.FixedPairingEvictionAndSwapRemoveOnDrop"));
+		REQUIRE(SlotRulesCVar != nullptr);
+		CHECK_FALSE(SlotRulesCVar->GetBool());
+
+		IConsoleVariable* MaintainBeforeMergeCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Collision.ManifoldCache.MaintainBeforeMergeForBoxPairs"));
+		REQUIRE(MaintainBeforeMergeCVar != nullptr);
+		CHECK_FALSE(MaintainBeforeMergeCVar->GetBool());
+	}
+
+	// With FixedPairingEvictionAndSwapRemoveOnDrop, slot i scores |(q - p_a) x (p_d - p_b)|^2 (a < b < d the other slots),
+	// the deepest cached point scores 0 when it is deeper than the candidate, and the lowest slot with the maximum score is
+	// replaced
+	TEST_CASE("ManifoldCache - Fixed pairing eviction chooses the replaced slot", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		FScopedCVar<bool> SlotRulesScope(TEXT("p.Chaos.Collision.ManifoldCache.FixedPairingEvictionAndSwapRemoveOnDrop"), true);
+		FManifoldCacheTestScene Scene(50.0, FVec3(100, 100, 100));
+
+		SECTION("Candidate deepest: no protected slot, the maximum score is replaced")
+		{
+			// Scores 2500, 2500, 2500, 10000
+			const FReal Phis[4] = { -1.0, -1.0, -1.0, -1.0 };
+			EvictFromSquare(Scene, Phis, FVec3(-10, 5, 0), -5.0);
+			CheckSlotAnchors(Scene.Constraint, { SquareAnchors[0], SquareAnchors[1], SquareAnchors[2], FVec3(-10, 5, 0) });
+		}
+
+		SECTION("A cached point as deep as the candidate is not protected")
+		{
+			const FReal Phis[4] = { -1.0, -1.0, -1.0, -5.0 };
+			EvictFromSquare(Scene, Phis, FVec3(-10, 5, 0), -5.0);
+			CheckSlotAnchors(Scene.Constraint, { SquareAnchors[0], SquareAnchors[1], SquareAnchors[2], FVec3(-10, 5, 0) });
+		}
+
+		SECTION("The deepest cached point is kept while another score is above 0")
+		{
+			// Slot 3 would score 10000 but is protected; the others tie at 2500 and the lowest wins
+			const FReal Phis[4] = { -1.0, -1.0, -1.0, -5.0 };
+			EvictFromSquare(Scene, Phis, FVec3(-10, 5, 0), -1.0);
+			CheckSlotAnchors(Scene.Constraint, { FVec3(-10, 5, 0), SquareAnchors[1], SquareAnchors[2], SquareAnchors[3] });
+		}
+
+		SECTION("Equal maximum scores choose the lowest slot")
+		{
+			// Scores 0, 0, 10000, 10000
+			const FReal Phis[4] = { -1.0, -1.0, -1.0, -1.0 };
+			EvictFromSquare(Scene, Phis, FVec3(-10, 0, 0), -5.0);
+			CheckSlotAnchors(Scene.Constraint, { SquareAnchors[0], SquareAnchors[1], FVec3(-10, 0, 0), SquareAnchors[3] });
+		}
+
+		SECTION("Worked example: the candidate replaces slot 2")
+		{
+			// Slot 0 is protected; scores 0, 2500, 10000, 2500
+			const FReal Phis[4] = { -1.0, -1.0, -1.0, -1.0 };
+			EvictFromSquare(Scene, Phis, FVec3(5, 5, 0), -0.5);
+			CheckSlotAnchors(Scene.Constraint, { SquareAnchors[0], SquareAnchors[1], FVec3(5, 5, 0), SquareAnchors[3] });
+		}
+	}
+
+	// All anchors on one line: every score is 0 and slot 0 is replaced, also when slot 0 holds the protected point
+	TEST_CASE("ManifoldCache - Fixed pairing eviction replaces slot 0 when all anchors are collinear", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		FScopedCVar<bool> SlotRulesScope(TEXT("p.Chaos.Collision.ManifoldCache.FixedPairingEvictionAndSwapRemoveOnDrop"), true);
+
+		const FReal Slot0Phi = GENERATE(-1.0, -5.0);
+		CAPTURE(Slot0Phi);
+
+		FManifoldCacheTestScene Scene(50.0, FVec3(100, 100, 100));
+		MakeSlotRulesConstraint(Scene);
+		const FContactPoint Cached[] =
+		{
+			MakeRetainedCandidate(FVec3(0, 0, 0), Slot0Phi),
+			MakeRetainedCandidate(FVec3(10, 0, 0), -1.0),
+			MakeRetainedCandidate(FVec3(20, 0, 0), -1.0),
+			MakeRetainedCandidate(FVec3(30, 0, 0), -1.0),
+		};
+		StepWithCandidatesAtIdentity(Scene, MakeArrayView(Cached));
+		REQUIRE(Scene.Constraint.NumManifoldPoints() == 4);
+
+		const FContactPoint Candidate[] = { MakeRetainedCandidate(FVec3(40, 0, 0), -2.0) };
+		StepWithCandidatesAtIdentity(Scene, MakeArrayView(Candidate));
+		CheckSlotAnchors(Scene.Constraint, { FVec3(40, 0, 0), FVec3(10, 0, 0), FVec3(20, 0, 0), FVec3(30, 0, 0) });
+	}
+
+	// With FixedPairingEvictionAndSwapRemoveOnDrop, maintenance visits the slots from the last down and moves the current
+	// last point into the slot of a dropped point. Without it, the later points shift down.
+	TEST_CASE("ManifoldCache - Swap remove on drop orders the surviving slots", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		FScopedCVar<bool> SlotRulesScope(TEXT("p.Chaos.Collision.ManifoldCache.FixedPairingEvictionAndSwapRemoveOnDrop"), true);
+		FManifoldCacheTestScene Scene(50.0, FVec3(100, 100, 100));
+
+		SECTION("Only slot 1 drops")
+		{
+			DropSlotsFromFour(Scene, { 1 }, false);
+			CheckSlotAnchors(Scene.Constraint, AnchorsOfSlots({ 0, 3, 2 }));
+		}
+
+		SECTION("Slots 1 and 3 drop")
+		{
+			DropSlotsFromFour(Scene, { 1, 3 }, false);
+			CheckSlotAnchors(Scene.Constraint, AnchorsOfSlots({ 0, 2 }));
+		}
+
+		SECTION("Only slot 0 drops")
+		{
+			DropSlotsFromFour(Scene, { 0 }, false);
+			CheckSlotAnchors(Scene.Constraint, AnchorsOfSlots({ 3, 1, 2 }));
+		}
+
+		SECTION("A callback-added point after the cached points is removed first")
+		{
+			DropSlotsFromFour(Scene, { 1 }, true);
+			CheckSlotAnchors(Scene.Constraint, AnchorsOfSlots({ 0, 3, 2 }));
+		}
+
+		// A moved point keeps its frozen normal and the phi bookkeeping follows the survivors
+		for (int32 PointIndex = 0; PointIndex < Scene.Constraint.NumManifoldPoints(); ++PointIndex)
+		{
+			CHECK(GetWorldNormal(Scene.Constraint, PointIndex).Equals(FVec3(0, 0, -1), Tolerance));
+			CHECK_THAT(Scene.Constraint.GetManifoldPoints()[PointIndex].ContactPoint.Phi, Catch::Matchers::WithinAbs(-2.0, Tolerance));
+		}
+		CHECK_THAT(Scene.Constraint.GetPhi(), Catch::Matchers::WithinAbs(-2.0, Tolerance));
+	}
+
+	TEST_CASE("ManifoldCache - Without the slot rules a drop shifts the later slots down", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		FManifoldCacheTestScene Scene(50.0, FVec3(100, 100, 100));
+		DropSlotsFromFour(Scene, { 1 }, false);
+		CheckSlotAnchors(Scene.Constraint, AnchorsOfSlots({ 0, 2, 3 }));
+	}
+
+	// With the slot rules on, a point added by a modification callback on the previous step takes no part in
+	// the merge: it is removed before the first candidate, so it neither fills the cap nor is matched or evicted
+	TEST_CASE("ManifoldCache - Slot rules exclude callback-added points from the merge", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		SECTION("Eviction chooses among the cached points only")
+		{
+			FScopedCVar<bool> SlotRulesScope(TEXT("p.Chaos.Collision.ManifoldCache.FixedPairingEvictionAndSwapRemoveOnDrop"), true);
+			FManifoldCacheTestScene Scene(50.0, FVec3(100, 100, 100));
+			MakeSlotRulesConstraint(Scene);
+			const FContactPoint Cached[] =
+			{
+				MakeRetainedCandidate(SquareAnchors[0], -1.0),
+				MakeRetainedCandidate(SquareAnchors[1], -1.0),
+				MakeRetainedCandidate(SquareAnchors[2], -1.0),
+				MakeRetainedCandidate(SquareAnchors[3], -1.0),
+			};
+			StepWithCandidatesAtIdentity(Scene, MakeArrayView(Cached));
+			AddPointAsModificationCallback(Scene.Constraint, FVec3(100, 100, 0), -10.0);
+			REQUIRE(Scene.Constraint.NumManifoldPoints() == 5);
+
+			const FContactPoint Candidate[] = { MakeRetainedCandidate(FVec3(5, 5, 0), -0.5) };
+			StepWithCandidatesAtIdentity(Scene, MakeArrayView(Candidate));
+			CheckSlotAnchors(Scene.Constraint, { SquareAnchors[0], SquareAnchors[1], FVec3(5, 5, 0), SquareAnchors[3] });
+		}
+
+		SECTION("The candidate is appended after three cached points")
+		{
+			const bool bSlotRules = GENERATE(false, true);
+			CAPTURE(bSlotRules);
+			FScopedCVar<bool> SlotRulesScope(TEXT("p.Chaos.Collision.ManifoldCache.FixedPairingEvictionAndSwapRemoveOnDrop"), bSlotRules);
+
+			FManifoldCacheTestScene Scene(50.0, FVec3(100, 100, 100));
+			MakeSlotRulesConstraint(Scene);
+			const FContactPoint Cached[] =
+			{
+				MakeRetainedCandidate(SquareAnchors[0], -1.0),
+				MakeRetainedCandidate(SquareAnchors[1], -1.0),
+				MakeRetainedCandidate(SquareAnchors[2], -1.0),
+			};
+			StepWithCandidatesAtIdentity(Scene, MakeArrayView(Cached));
+			AddPointAsModificationCallback(Scene.Constraint, SquareAnchors[3], -1.0);
+			REQUIRE(Scene.Constraint.NumManifoldPoints() == 4);
+
+			const FContactPoint Candidate[] = { MakeRetainedCandidate(FVec3(20, 20, 0), -1.0) };
+			StepWithCandidatesAtIdentity(Scene, MakeArrayView(Candidate));
+
+			if (!bSlotRules)
+			{
+				// The callback-added point fills the cap, so the candidate evicts slot 2 by the area rule; maintenance then
+				// removes the callback-added point
+				CheckSlotAnchors(Scene.Constraint, { SquareAnchors[0], SquareAnchors[1], FVec3(20, 20, 0) });
+			}
+			else
+			{
+				CheckSlotAnchors(Scene.Constraint, { SquareAnchors[0], SquareAnchors[1], SquareAnchors[2], FVec3(20, 20, 0) });
+			}
+		}
+	}
+
+	// The box/box drop order is the same with and without FixedPairingEvictionAndSwapRemoveOnDrop
+	TEST_CASE("ManifoldCache - Box/box drop order does not depend on the slot rules", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		using namespace Chaos::LowLevelTest;
+		FScopedCVar<bool> BoxBoxScope(TEXT("p.Chaos.Collision.ManifoldCache.BoxBox"), true);
+		const bool bSlotRules = GENERATE(false, true);
+		CAPTURE(bSlotRules);
+		FScopedCVar<bool> SlotRulesScope(TEXT("p.Chaos.Collision.ManifoldCache.FixedPairingEvictionAndSwapRemoveOnDrop"), bSlotRules);
+
+		FBoxBoxManifoldCacheTestScene Scene(FVec3(100, 100, 100));
+		Scene.MakeConstraint(7.0, 5.0f);
+
+		const FRigidTransform3 Box1Transform(FVec3(0, 0, -100), FRotation3::FromIdentity());
+		const FRigidTransform3 FlatTransform(FVec3(0, 0, 99), FRotation3::FromIdentity());
+		const FVec3 Normal = FVec3(0, 0, 1);
+		const FContactPoint Candidates[] =
+		{
+			MakeCandidate(FVec3(80, 0, -100), FVec3(80, 0, 100), Normal, -1.0),
+			MakeCandidate(FVec3(10, 0, -100), FVec3(10, 0, 100), Normal, -1.0),
+			MakeCandidate(FVec3(0, 0, -100), FVec3(0, 0, 100), Normal, -1.0),
+		};
+		Scene.StepWithCandidates(FlatTransform, Box1Transform, Candidates);
+		REQUIRE(Scene.Constraint.NumManifoldPoints() == 3);
+
+		// Tilt box 0 about the anchor at x = 0 so that only the point at x = 80 separates beyond the threshold
+		const FReal SinAngle = 0.1;
+		const FRotation3 Tilt = FRotation3::FromAxisAngle(FVec3(0, 1, 0), -FMath::Asin(SinAngle));
+		const FRigidTransform3 TiltedTransform(FVec3(0, 0, -1) - Tilt.RotateVector(FVec3(0, 0, -100)), Tilt);
+		Scene.StepWithoutNarrowPhase(TiltedTransform, Box1Transform);
+
+		REQUIRE(Scene.Constraint.NumManifoldPoints() == 2);
+		CHECK_THAT(Scene.Constraint.GetManifoldPoints()[0].ContactPoint.ShapeContactPoints[0].X, Catch::Matchers::WithinAbs(0.0f, Tolerance));
+		CHECK_THAT(Scene.Constraint.GetManifoldPoints()[1].ContactPoint.ShapeContactPoints[0].X, Catch::Matchers::WithinAbs(10.0f, Tolerance));
+	}
+
+	namespace
+	{
+		const FVec3 MaintainBeforeMergeAnchorP(0, 0, 0);
+		const FVec3 MaintainBeforeMergeAnchorQ(10, 0, 0);
+		const FVec3 MaintainBeforeMergeAnchorR(20, 0, 0);
+
+		// A dynamic body with the given geometry against a static triangle mesh, with a box vs. triangle mesh constraint built
+		// from each particle's first shape the way the midphase builds it: from the shape's leaf geometry and the leaf
+		// transform relative to the particle
+		class FBodyMeshManifoldCacheTestScene
+		{
+		public:
+			FBodyMeshManifoldCacheTestScene(const FImplicitObjectPtr& BodyGeometry, const FImplicitObjectPtr& MeshGeometry)
+				: Particles(UniqueIndices)
+			{
+				BodyHandle = Particles.CreateDynamicParticles(1)[0];
+				MeshHandle = Particles.CreateStaticParticles(1)[0];
+				BodyHandle->SetGeometry(BodyGeometry);
+				MeshHandle->SetGeometry(MeshGeometry);
+			}
+
+			// A retention threshold of 1 on both shapes, so anchors 10 apart never match each other
+			void MakeConstraint()
+			{
+				FShapeInstance* BodyShape = BodyHandle->ShapeInstances()[0].Get();
+				FShapeInstance* MeshShape = MeshHandle->ShapeInstances()[0].Get();
+				BodyShape->SetManifoldCacheRetentionOverride(1.0f);
+				MeshShape->SetManifoldCacheRetentionOverride(1.0f);
+
+				const bool bUseManifold = true;
+				Constraint = FPBDCollisionConstraint();
+				FPBDCollisionConstraint::Make(
+					BodyHandle, BodyShape->GetLeafGeometry(), BodyShape, nullptr, BodyShape->GetLeafRelativeTransform(),
+					MeshHandle, MeshShape->GetLeafGeometry(), MeshShape, nullptr, MeshShape->GetLeafRelativeTransform(),
+					20.0, bUseManifold, EContactShapesType::BoxTriMesh, Constraint);
+				Constraint.InitManifoldCache(RetentionScale);
+				REQUIRE(Constraint.GetUseManifoldCache());
+			}
+
+			// One tick where hand-built candidates stand in for the narrow phase output; the mesh shape stays at the identity
+			void StepWithCandidates(const FRigidTransform3& BodyShapeTransform, const TArrayView<const FContactPoint>& Candidates)
+			{
+				Constraint.SetShapeWorldTransforms(BodyShapeTransform, FRigidTransform3::Identity);
+				Constraint.SetOneShotManifoldContacts(Candidates);
+				Constraint.UpdateManifoldCache();
+			}
+
+			// One tick where the narrow phase is skipped for the pair: cache maintenance still runs on the current transforms
+			void StepWithoutNarrowPhase(const FRigidTransform3& BodyShapeTransform)
+			{
+				Constraint.SetShapeWorldTransforms(BodyShapeTransform, FRigidTransform3::Identity);
+				Constraint.UpdateManifoldCache();
+			}
+
+			FParticleUniqueIndicesMultithreaded UniqueIndices;
+			FPBDRigidsSOAs Particles;
+			FPBDRigidParticleHandle* BodyHandle = nullptr;
+			FGeometryParticleHandle* MeshHandle = nullptr;
+			FPBDCollisionConstraint Constraint;
+		};
+
+		const FVec3 BodyBoxHalfExtents(50, 50, 50);
+
+		FImplicitObjectPtr MakeCentredBox()
+		{
+			return MakeImplicitObjectPtr<TBox<FReal, 3>>(-BodyBoxHalfExtents, BodyBoxHalfExtents);
+		}
+
+		// A centred box inside a transformed geometry wrapper
+		FImplicitObjectPtr MakeTransformedBox(const FRigidTransform3& Transform)
+		{
+			return MakeImplicitObjectPtr<TImplicitObjectTransformed<FReal, 3>>(MakeCentredBox(), Transform);
+		}
+
+		FImplicitObjectPtr MakeMeshSlab(const FVec3& VertexOffset = FVec3(0))
+		{
+			return MakeTrimeshSlab(200.0, 100.0, 2, FVec3(1), VertexOffset);
+		}
+
+		// The body and mesh geometry of a selection rule case, and whether the rule selects the pair
+		struct FMaintainBeforeMergeCase
+		{
+			const TCHAR* Name;
+			FImplicitObjectPtr BodyGeometry;
+			FImplicitObjectPtr MeshGeometry;
+			bool bSelected;
+		};
+
+		FImplicitObjectPtr MakeCentredSphere()
+		{
+			return MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0), 50.0);
+		}
+
+		FMaintainBeforeMergeCase MakeMaintainBeforeMergeCase(const int32 CaseIndex)
+		{
+			switch (CaseIndex)
+			{
+			case 0:
+				return { TEXT("Centred box against a mesh"), MakeCentredBox(), MakeMeshSlab(), true };
+			case 1:
+				return { TEXT("Box offset by 66 cm from the particle origin against a mesh"), MakeTransformedBox(FRigidTransform3(FVec3(66, 0, 0), FRotation3::FromIdentity())), MakeMeshSlab(), true };
+			case 2:
+				return { TEXT("Rotated box in a transformed wrapper against a mesh"), MakeTransformedBox(FRigidTransform3(FVec3(0), FRotation3::FromAxisAngle(FVec3(0, 0, 1), FMath::DegreesToRadians(FReal(45))))), MakeMeshSlab(), true };
+			case 3:
+				return { TEXT("Unrotated box with off-centre min and max against a mesh"), MakeImplicitObjectPtr<TBox<FReal, 3>>(FVec3(66, 0, 0) - BodyBoxHalfExtents, FVec3(66, 0, 0) + BodyBoxHalfExtents), MakeMeshSlab(), true };
+			case 4:
+				return { TEXT("Centred sphere against a box"), MakeCentredSphere(), MakeCentredBox(), true };
+			case 5:
+				return { TEXT("Box against a box"), MakeCentredBox(), MakeCentredBox(), true };
+			case 6:
+				return { TEXT("Centred sphere against a mesh"), MakeCentredSphere(), MakeMeshSlab(), false };
+			case 7:
+				return { TEXT("Sphere with a 66 cm centre against a mesh"), MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0, 0, 66), 50.0), MakeMeshSlab(), false };
+			case 8:
+				return { TEXT("Sphere against a sphere"), MakeCentredSphere(), MakeCentredSphere(), false };
+			default:
+				check(false);
+				return { TEXT("Invalid"), nullptr, nullptr, false };
+			}
+		}
+
+		// Caches [P, Q] at the identity transforms. The next step raises the body shape by 2: P (normal +X) then fails the
+		// lateral drift test (threshold 1) and Q (normal -Z) stays at a separation of -2. That step merges one candidate at
+		// CandidateAnchor, penetrating by 1 along -Z.
+		void RunMaintainBeforeMergeStep(FBodyMeshManifoldCacheTestScene& Scene, const FVec3& CandidateAnchor)
+		{
+			Scene.MakeConstraint();
+			const FContactPoint Cached[] =
+			{
+				MakeRetainedCandidate(MaintainBeforeMergeAnchorP, 0.0, FVec3(1, 0, 0)),
+				MakeRetainedCandidate(MaintainBeforeMergeAnchorQ, 0.0, FVec3(0, 0, -1)),
+			};
+			Scene.StepWithCandidates(FRigidTransform3::Identity, MakeArrayView(Cached));
+			REQUIRE(Scene.Constraint.NumManifoldPoints() == 2);
+
+			const FRigidTransform3 RaisedTransform(FVec3(0, 0, 2), FRotation3::FromIdentity());
+			const FVec3 Normal(0, 0, -1);
+			const FReal Phi = -1.0;
+			const FVec3 WorldContact0 = RaisedTransform.TransformPositionNoScale(CandidateAnchor);
+			const FContactPoint Candidate[] = { MakeCandidate(CandidateAnchor, WorldContact0 - Phi * Normal, Normal, Phi) };
+			Scene.StepWithCandidates(RaisedTransform, MakeArrayView(Candidate));
+		}
+	}
+
+	// With MaintainBeforeMergeForBoxPairs, a narrow phase step on a pair with a box runs maintenance, then the merge, then
+	// maintenance again. Other pairs merge first.
+	TEST_CASE("ManifoldCache - Maintain before merge drops points before the candidates are merged", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		const bool bSlotRules = GENERATE(false, true);
+		CAPTURE(bSlotRules);
+		FScopedCVar<bool> SlotRulesScope(TEXT("p.Chaos.Collision.ManifoldCache.FixedPairingEvictionAndSwapRemoveOnDrop"), bSlotRules);
+		FScopedCVar<bool> MaintainBeforeMergeScope(TEXT("p.Chaos.Collision.ManifoldCache.MaintainBeforeMergeForBoxPairs"), true);
+		FScopedCVar<bool> ConvexMeshScope(TEXT("p.Chaos.Collision.ManifoldCache.ConvexMesh"), true);
+
+		SECTION("Selected pair: P drops before the merge and R is appended after Q")
+		{
+			FBodyMeshManifoldCacheTestScene Scene(MakeCentredBox(), MakeMeshSlab());
+			RunMaintainBeforeMergeStep(Scene, MaintainBeforeMergeAnchorR);
+			CheckSlotAnchors(Scene.Constraint, { MaintainBeforeMergeAnchorQ, MaintainBeforeMergeAnchorR });
+			CHECK_THAT(Scene.Constraint.GetPhi(), Catch::Matchers::WithinAbs(-2.0, Tolerance));
+		}
+
+		SECTION("Other pair: R is appended, then maintenance drops P")
+		{
+			FBodyMeshManifoldCacheTestScene Scene(MakeCentredSphere(), MakeMeshSlab());
+			RunMaintainBeforeMergeStep(Scene, MaintainBeforeMergeAnchorR);
+			if (bSlotRules)
+			{
+				CheckSlotAnchors(Scene.Constraint, { MaintainBeforeMergeAnchorR, MaintainBeforeMergeAnchorQ });
+			}
+			else
+			{
+				CheckSlotAnchors(Scene.Constraint, { MaintainBeforeMergeAnchorQ, MaintainBeforeMergeAnchorR });
+			}
+			CHECK_THAT(Scene.Constraint.GetPhi(), Catch::Matchers::WithinAbs(-2.0, Tolerance));
+		}
+
+		SECTION("Selected pair: a point dropped before the merge cannot be matched")
+		{
+			// The candidate lies within the match radius of P
+			const FVec3 NearP(0.5, 0, 0);
+			FBodyMeshManifoldCacheTestScene Scene(MakeCentredBox(), MakeMeshSlab());
+			RunMaintainBeforeMergeStep(Scene, NearP);
+			CheckSlotAnchors(Scene.Constraint, { MaintainBeforeMergeAnchorQ, NearP });
+			CHECK_THAT(Scene.Constraint.GetPhi(), Catch::Matchers::WithinAbs(-2.0, Tolerance));
+		}
+
+		SECTION("Other pair: the candidate matches P and takes its slot")
+		{
+			const FVec3 NearP(0.5, 0, 0);
+			FBodyMeshManifoldCacheTestScene Scene(MakeCentredSphere(), MakeMeshSlab());
+			RunMaintainBeforeMergeStep(Scene, NearP);
+			CheckSlotAnchors(Scene.Constraint, { NearP, MaintainBeforeMergeAnchorQ });
+			CHECK_THAT(Scene.Constraint.GetPhi(), Catch::Matchers::WithinAbs(-2.0, Tolerance));
+		}
+	}
+
+	// A pair is selected when either shape is a box. A selected pair gives [Q, R], any other pair [R, Q].
+	TEST_CASE("ManifoldCache - Maintain before merge selects pairs with a box", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		FScopedCVar<bool> SlotRulesScope(TEXT("p.Chaos.Collision.ManifoldCache.FixedPairingEvictionAndSwapRemoveOnDrop"), true);
+		FScopedCVar<bool> MaintainBeforeMergeScope(TEXT("p.Chaos.Collision.ManifoldCache.MaintainBeforeMergeForBoxPairs"), true);
+		FScopedCVar<bool> ConvexMeshScope(TEXT("p.Chaos.Collision.ManifoldCache.ConvexMesh"), true);
+
+		const int32 CaseIndex = GENERATE(0, 1, 2, 3, 4, 5, 6, 7, 8);
+		const FMaintainBeforeMergeCase Case = MakeMaintainBeforeMergeCase(CaseIndex);
+		CAPTURE(CaseIndex);
+		INFO(TCHAR_TO_UTF8(Case.Name));
+
+		FBodyMeshManifoldCacheTestScene Scene(Case.BodyGeometry, Case.MeshGeometry);
+		RunMaintainBeforeMergeStep(Scene, MaintainBeforeMergeAnchorR);
+		if (Case.bSelected)
+		{
+			CheckSlotAnchors(Scene.Constraint, { MaintainBeforeMergeAnchorQ, MaintainBeforeMergeAnchorR });
+		}
+		else
+		{
+			CheckSlotAnchors(Scene.Constraint, { MaintainBeforeMergeAnchorR, MaintainBeforeMergeAnchorQ });
+		}
+	}
+
+	TEST_CASE("ManifoldCache - Every pair merges first without the maintain before merge cvar", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		FScopedCVar<bool> SlotRulesScope(TEXT("p.Chaos.Collision.ManifoldCache.FixedPairingEvictionAndSwapRemoveOnDrop"), true);
+		FScopedCVar<bool> ConvexMeshScope(TEXT("p.Chaos.Collision.ManifoldCache.ConvexMesh"), true);
+
+		const int32 CaseIndex = GENERATE(0, 1, 2, 3, 4, 5, 6, 7, 8);
+		const FMaintainBeforeMergeCase Case = MakeMaintainBeforeMergeCase(CaseIndex);
+		CAPTURE(CaseIndex);
+		INFO(TCHAR_TO_UTF8(Case.Name));
+
+		FBodyMeshManifoldCacheTestScene Scene(Case.BodyGeometry, Case.MeshGeometry);
+		RunMaintainBeforeMergeStep(Scene, MaintainBeforeMergeAnchorR);
+		CheckSlotAnchors(Scene.Constraint, { MaintainBeforeMergeAnchorR, MaintainBeforeMergeAnchorQ });
+	}
+
+	// A step without the narrow phase has no merge, so a selected pair gets the same single maintenance pass as any other pair
+	TEST_CASE("ManifoldCache - Maintain before merge on a step without narrow phase", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		FScopedCVar<bool> SlotRulesScope(TEXT("p.Chaos.Collision.ManifoldCache.FixedPairingEvictionAndSwapRemoveOnDrop"), true);
+		FScopedCVar<bool> MaintainBeforeMergeScope(TEXT("p.Chaos.Collision.ManifoldCache.MaintainBeforeMergeForBoxPairs"), true);
+		FScopedCVar<bool> ConvexMeshScope(TEXT("p.Chaos.Collision.ManifoldCache.ConvexMesh"), true);
+		const bool bBoxBody = GENERATE(false, true);
+		CAPTURE(bBoxBody);
+
+		const FImplicitObjectPtr BodyGeometry = bBoxBody ? MakeCentredBox() : MakeCentredSphere();
+		FBodyMeshManifoldCacheTestScene Scene(BodyGeometry, MakeMeshSlab());
+		Scene.MakeConstraint();
+		const FContactPoint Cached[] =
+		{
+			MakeRetainedCandidate(MaintainBeforeMergeAnchorP, 0.0, FVec3(1, 0, 0)),
+			MakeRetainedCandidate(MaintainBeforeMergeAnchorQ, 0.0, FVec3(0, 0, -1)),
+			MakeRetainedCandidate(MaintainBeforeMergeAnchorR, 0.0, FVec3(0, 0, -1)),
+		};
+		Scene.StepWithCandidates(FRigidTransform3::Identity, MakeArrayView(Cached));
+		REQUIRE(Scene.Constraint.NumManifoldPoints() == 3);
+
+		Scene.StepWithoutNarrowPhase(FRigidTransform3(FVec3(0, 0, 2), FRotation3::FromIdentity()));
+		CheckSlotAnchors(Scene.Constraint, { MaintainBeforeMergeAnchorR, MaintainBeforeMergeAnchorQ });
+		CHECK_THAT(Scene.Constraint.GetPhi(), Catch::Matchers::WithinAbs(-2.0, Tolerance));
 	}
 } // namespace Chaos::Tests
