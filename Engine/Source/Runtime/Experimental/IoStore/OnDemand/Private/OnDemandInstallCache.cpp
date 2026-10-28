@@ -3018,6 +3018,32 @@ private:
 		uint64						GetMaxCacheSize(uint64 InDiskQuota) const { return InDiskQuota - Cas.GetMaxBlockSize(); }
 	};
 
+	/** A chunk that defrag moves out of a block */
+	struct FDefragBlockReferencedChunk
+	{
+		FOnDemandChunkHash	Hash;
+		FIoChunkId			ChunkId;
+		uint32				BlockOffset = 0;
+		uint32				DiskSize = 0;
+	};
+
+	/** A block that defrag rewrites, with the chunks that are moved out of it before it is deleted */
+	struct FDefragBlock
+	{
+		FCasBlockId BlockId;
+		int64 CreationTime = 0;
+		// Bytes dropped with the block, for stats
+		uint64 EvictionSize = 0;
+		TArray<FDefragBlockReferencedChunk> ReferencedChunks;
+		TArray<FCasMetadata> ReferencedChunkMetadata;
+
+		FDefragBlock(const FCasBlockId InBlockId, const FCasBlockInfo& InBlockInfo)
+			: BlockId(InBlockId)
+			, CreationTime(InBlockInfo.CreationTime)
+			, EvictionSize(ensure(InBlockInfo.RefSize <= InBlockInfo.UsedSize) ? InBlockInfo.UsedSize - InBlockInfo.RefSize : 0)
+		{ }
+	};
+
 	/** What writing one dedicated CAS block cost. Populated even when the write fails part way through. */
 	struct FDedicatedBlockWrite
 	{
@@ -3097,6 +3123,12 @@ private:
 													FCasBlockInfoMap& BlockInfo, 
 													const uint64* TotalBytesToFree = nullptr,
 													uint64* OutTotalFreedBytes = nullptr);
+	FResult										RewriteDefragBlock(
+													FCacheState& CacheState,
+													FDefragBlock& DefragBlock,
+													FPendingChunks& DefragPendingChunks,
+													uint64 TotalCachedBytes,
+													uint64 RequestedBytes);
 	bool										Resolve(FIoRequestImpl* Request);
 	bool										ResolveFromCas(FCacheState& CacheState, FIoRequestImpl* Request);
 	void										CompleteRequest(FIoRequestImpl* Request, EIoErrorCode Status);
@@ -5759,6 +5791,182 @@ FResult FOnDemandInstallCache::PurgeInternal(
 	return MakeValue();
 }
 
+/**
+ * Move the chunks listed in DefragBlock into the current block, flushing them with DefragPendingChunks, and then delete
+ * the block. TotalCachedBytes and RequestedBytes are for the error state.
+ */
+FResult FOnDemandInstallCache::RewriteDefragBlock(
+	FCacheState& CacheState,
+	FDefragBlock& DefragBlock,
+	FPendingChunks& DefragPendingChunks,
+	const uint64 TotalCachedBytes,
+	const uint64 RequestedBytes)
+{
+	using namespace UE::IoStore::OnDemand;
+
+	if (DefragBlock.ReferencedChunks.IsEmpty() == false)
+	{
+		constexpr bool bAllowReadFromMMapCas = true;
+		TResult<FSharedFileHandle> FileOpenResult = CacheState.Cas.OpenRead(DefragBlock.BlockId, bAllowReadFromMMapCas);
+		if (FileOpenResult.HasError())
+		{
+			UE_LOGFMT(LogIoStoreOnDemand, Error, "Defrag failed to open CAS block for reading {Error}", FileOpenResult.GetError());
+
+			FInstallCacheErrorState State = MakeInstallCacheErrorState(CacheState, TotalCachedBytes, RequestedBytes);
+			FileOpenResult.GetError().PushErrorContext(FInstallCacheErrorContext{.State = MoveTemp(State)});
+			return MakeError(FileOpenResult.StealError());
+		}
+
+		FSharedFileHandle FileHandle = FileOpenResult.StealValue();
+
+		if (DefragBlock.ReferencedChunkMetadata.Num())
+		{
+			Algo::SortBy(
+				UE::Zip(DefragBlock.ReferencedChunks, DefragBlock.ReferencedChunkMetadata),
+				[](const auto&& Pair) { return GetElementByIndex<0>(Pair).BlockOffset; });
+		}
+		else
+		{
+			Algo::SortBy(DefragBlock.ReferencedChunks, &FDefragBlockReferencedChunk::BlockOffset);
+		}
+
+		for (int32 ChunkIdx = 0; ChunkIdx < DefragBlock.ReferencedChunks.Num(); ++ChunkIdx)
+		{
+			const FDefragBlockReferencedChunk& ReffedChunk = DefragBlock.ReferencedChunks[ChunkIdx];
+
+			FIoBuffer	Buffer(ReffedChunk.DiskSize);
+			FResult		ReadResult = MakeValue();
+
+			for (int32 Attempt = 0, MaxAttempts = 3; Attempt < MaxAttempts; ++Attempt)
+			{
+				if (FileHandle->Seek(ReffedChunk.BlockOffset) == false)
+				{
+					ReadResult = MakeCasError<void>(
+						CacheState.Cas.GetType(),
+						ECasErrorCode::ReadBlockFailed, EIoErrorCode::FileSeekFailed, FString::Printf(TEXT("Failed to seek to offset %u in cache block %u"),
+							ReffedChunk.BlockOffset, DefragBlock.BlockId.Id));
+					continue;
+				}
+				if (FileHandle->Read(Buffer.GetData(), Buffer.GetSize()) == false)
+				{
+					ReadResult = MakeCasError<void>(
+						CacheState.Cas.GetType(),
+						ECasErrorCode::ReadBlockFailed, EIoErrorCode::ReadError, FString::Printf(TEXT("Failed to read %" UINT64_FMT " bytes at offset %u in cache block %u"),
+							Buffer.GetSize(), ReffedChunk.BlockOffset, DefragBlock.BlockId.Id));
+					continue;
+				}
+
+				ReadResult = MakeValue();
+				break;
+			}
+
+			if (ReadResult.HasError())
+			{
+				FInstallCacheErrorState State = MakeInstallCacheErrorState(CacheState, TotalCachedBytes, RequestedBytes);
+				ReadResult.GetError().PushErrorContext(FInstallCacheErrorContext{.State = MoveTemp(State)});
+				return MakeError(ReadResult.StealError());
+			}
+
+			const FOnDemandChunkHash ChunkHash = FOnDemandChunkHash::HashBuffer(Buffer.GetView());
+			if (ChunkHash != ReffedChunk.Hash)
+			{
+				UE_LOGF(LogIoStoreOnDemand, Error, "Found chunk with invalid hash while defragging block, ChunkId='%ls', BlockId=%u, BlockOffset=%u",
+					*LexToString(ReffedChunk.ChunkId), DefragBlock.BlockId.Id, ReffedChunk.BlockOffset);
+
+				// Append a critical error entry to clear the cache at next startup
+				FCasJournal::FTransaction Transaction = FCasJournal::Begin(CacheState.Cas.GetType(), GetJournalFilename());
+				Transaction.CriticalError(FCasJournal::EErrorCode::DefragHashMismatch);
+				if (FResult CommitResult = FCasJournal::Commit(MoveTemp(Transaction)); CommitResult.HasError())
+				{
+					UE_LOGFMT(LogIoStoreOnDemand, Error, "Failed to commit critical errors to CAS journal ({Error})", CommitResult.GetError());
+				}
+
+				if (FResult Result = ForceFlushPendingChunks(CacheState, DefragPendingChunks); Result.HasError())
+				{
+					return Result;
+				}
+				check(DefragPendingChunks.IsEmpty());
+
+				return MakeError(InstallCacheDefragHashMismatchError(
+					FInstallCacheDefragHashMismatchError
+					{
+						.ChunkId = ReffedChunk.ChunkId, // May not be unique, just return the first found for debugging purposes
+						.ExpectedHash = LexToString(ReffedChunk.Hash),
+						.ActualHash = LexToString(ChunkHash),
+						.CasType = CacheState.Cas.GetType()
+					}));
+			}
+
+			if (DefragPendingChunks.IsMaxSizeExceeded())
+			{
+				if (FResult Result = ForceFlushPendingChunks(CacheState, DefragPendingChunks); Result.HasError())
+				{
+					return Result;
+				}
+				check(DefragPendingChunks.IsEmpty());
+			}
+
+			int64 ChunkCreationTime = 0; // Default to invalid
+			if (DefragBlock.ReferencedChunkMetadata.Num())
+			{
+			 	const FCasMetadata ChunkMetadata = DefragBlock.ReferencedChunkMetadata[ChunkIdx];
+				if (ChunkMetadata.IsValid())
+				{
+					ChunkCreationTime = DecodeChunkCreationDelta(
+						ChunkMetadata.RelativeCreationTime, 
+						DefragBlock.CreationTime, 
+						CacheState.Cas.GetChunkCreationTimeTicksPerUnit());
+				}
+			}
+
+			DefragPendingChunks.Append(MoveTemp(Buffer), ReffedChunk.Hash, ChunkCreationTime);
+		}
+
+		FileHandle.Reset();
+
+		if (FResult Result = ForceFlushPendingChunks(CacheState, DefragPendingChunks); Result.HasError())
+		{
+			return Result;
+		}
+		check(DefragPendingChunks.IsEmpty());
+	}
+
+	FCasJournal::FTransaction Transaction = FCasJournal::Begin(CacheState.Cas.GetType(), GetJournalFilename());
+	FOnDemandInstallCacheStats::FChunkAgeBucketTracker RemovedChunkCreationTicks;
+
+	auto HandleChunkRemoved = [
+		&Transaction,
+		&RemovedChunkCreationTicks,
+		BlockCreationTime = DefragBlock.CreationTime,
+		TicksPerUnit = CacheState.Cas.GetChunkCreationTimeTicksPerUnit()]
+		(const FCasAddr& Addr, FCasMetadata ChunkMetadata)
+		{
+			if (ChunkMetadata.IsValid())
+			{
+				RemovedChunkCreationTicks.OnChunkRemoved(
+					DecodeChunkCreationDelta(ChunkMetadata.RelativeCreationTime, BlockCreationTime, TicksPerUnit));
+			}
+
+			Transaction.ChunkLocation(FCasLocation::Invalid, Addr, ChunkMetadata);
+		};
+
+	// Flushing should overwrite the lookup info for the cas addr to point at the new block.
+	// Can now remove the old block
+	if (FResult Result = CacheState.Cas.DeleteBlock(DefragBlock.BlockId, HandleChunkRemoved); Result.HasError())
+	{
+		return Result;
+	}
+
+	constexpr bool bFromDefragTrue = true;
+	FOnDemandInstallCacheStats::OnBlockDeleted(
+		CacheState.Cas.GetType(), DefragBlock.CreationTime, RemovedChunkCreationTicks, DefragBlock.EvictionSize, bFromDefragTrue);
+
+	Transaction.BlockDeleted(DefragBlock.BlockId, FDateTime::UtcNow().GetTicks());
+
+	return FCasJournal::Commit(MoveTemp(Transaction));
+
+}
+
 FResult FOnDemandInstallCache::Defrag(
 	FCacheState& CacheState,
 	const TArray<FSharedOnDemandContainer>& Containers,
@@ -5783,29 +5991,6 @@ FResult FOnDemandInstallCache::Defrag(
 	uint64 TotalFragmentedBytes			= 0;
 	uint64 BlocksToDefragFragmentedSize	= 0;
 	uint64 BlocksToDefragTotalSize		= 0;
-
-	struct FDefragBlockReferencedChunk
-	{
-		FOnDemandChunkHash	Hash;
-		FIoChunkId			ChunkId; 
-		uint32				BlockOffset = 0;
-		uint32				DiskSize = 0;
-	};
-
-	struct FDefragBlock
-	{
-		FCasBlockId BlockId;
-		int64 CreationTime = 0;
-		uint64 EvictionSize = 0;
-		TArray<FDefragBlockReferencedChunk> ReferencedChunks;
-		TArray<FCasMetadata> ReferencedChunkMetadata;
-
-		FDefragBlock(const FCasBlockId InBlockId, const FCasBlockInfo& InBlockInfo)
-			: BlockId(InBlockId)
-			, CreationTime(InBlockInfo.CreationTime)
-			, EvictionSize(ensure(InBlockInfo.RefSize <= InBlockInfo.UsedSize) ? InBlockInfo.UsedSize - InBlockInfo.RefSize : 0)
-		{ }
-	};
 
 	// Build the list of blocks to defrag and determine if its possible to free enough data through defragging
 	TArray<FDefragBlock> BlocksToDefrag;
@@ -6073,176 +6258,8 @@ FResult FOnDemandInstallCache::Defrag(
 	DefragPendingChunks.Configure(CacheState.PendingChunks.MaxSize, CacheState.Cas.IsChunkCreationTimeEnabled());
 	for (FDefragBlock& DefragBlock : BlocksToDefrag)
 	{
-		if (DefragBlock.ReferencedChunks.IsEmpty() == false)
-		{
-			constexpr bool bAllowReadFromMMapCas = true;
-			TResult<FSharedFileHandle> FileOpenResult = CacheState.Cas.OpenRead(DefragBlock.BlockId, bAllowReadFromMMapCas);
-			if (FileOpenResult.HasError())
-			{
-				UE_LOGFMT(LogIoStoreOnDemand, Error, "Defrag failed to open CAS block for reading {Error}", FileOpenResult.GetError());
-
-				FInstallCacheErrorState State = MakeInstallCacheErrorState(CacheState, TotalCachedBytes, TotalBytesToFree ? *TotalBytesToFree : TotalFragmentedBytes);
-				FileOpenResult.GetError().PushErrorContext(FInstallCacheErrorContext{.State = MoveTemp(State)});
-				FResult Result = MakeError(FileOpenResult.StealError());
-				FOnDemandInstallCacheStats::OnDefrag(CacheState.Cas.GetType(), Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
-				return Result;
-			}
-
-			FSharedFileHandle FileHandle = FileOpenResult.StealValue();
-
-			if (DefragBlock.ReferencedChunkMetadata.Num())
-			{
-				Algo::SortBy(
-					UE::Zip(DefragBlock.ReferencedChunks, DefragBlock.ReferencedChunkMetadata),
-					[](const auto&& Pair) { return GetElementByIndex<0>(Pair).BlockOffset; });
-			}
-			else
-			{
-				Algo::SortBy(DefragBlock.ReferencedChunks, &FDefragBlockReferencedChunk::BlockOffset);
-			}
-
-			for (int32 ChunkIdx = 0; ChunkIdx < DefragBlock.ReferencedChunks.Num(); ++ChunkIdx)
-			{
-				const FDefragBlockReferencedChunk& ReffedChunk = DefragBlock.ReferencedChunks[ChunkIdx];
-
-				FIoBuffer	Buffer(ReffedChunk.DiskSize);
-				FResult		ReadResult = MakeValue();
-
-				for (int32 Attempt = 0, MaxAttempts = 3; Attempt < MaxAttempts; ++Attempt)
-				{
-					if (FileHandle->Seek(ReffedChunk.BlockOffset) == false)
-					{
-						ReadResult = MakeCasError<void>(
-							CacheState.Cas.GetType(),
-							ECasErrorCode::ReadBlockFailed, EIoErrorCode::FileSeekFailed, FString::Printf(TEXT("Failed to seek to offset %u in cache block %u"),
-								ReffedChunk.BlockOffset, DefragBlock.BlockId.Id));
-						continue;
-					}
-					if (FileHandle->Read(Buffer.GetData(), Buffer.GetSize()) == false)
-					{
-						ReadResult = MakeCasError<void>(
-							CacheState.Cas.GetType(),
-							ECasErrorCode::ReadBlockFailed, EIoErrorCode::ReadError, FString::Printf(TEXT("Failed to read %" UINT64_FMT " bytes at offset %u in cache block %u"),
-								Buffer.GetSize(), ReffedChunk.BlockOffset, DefragBlock.BlockId.Id));
-						continue;
-					}
-
-					ReadResult = MakeValue();
-					break;
-				}
-
-				if (ReadResult.HasError())
-				{
-					FInstallCacheErrorState State = MakeInstallCacheErrorState(CacheState, TotalCachedBytes, TotalBytesToFree ? *TotalBytesToFree : TotalFragmentedBytes);
-					ReadResult.GetError().PushErrorContext(FInstallCacheErrorContext{.State = MoveTemp(State)});
-					FResult Result = MakeError(ReadResult.StealError());
-					FOnDemandInstallCacheStats::OnDefrag(CacheState.Cas.GetType(), Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
-					return Result;
-				}
-
-				const FOnDemandChunkHash ChunkHash = FOnDemandChunkHash::HashBuffer(Buffer.GetView());
-				if (ChunkHash != ReffedChunk.Hash)
-				{
-					UE_LOGF(LogIoStoreOnDemand, Error, "Found chunk with invalid hash while defragging block, ChunkId='%ls', BlockId=%u, BlockOffset=%u",
-						*LexToString(ReffedChunk.ChunkId), DefragBlock.BlockId.Id, ReffedChunk.BlockOffset);
-
-					// Append a critical error entry to clear the cache at next startup
-					FCasJournal::FTransaction Transaction = FCasJournal::Begin(CacheState.Cas.GetType(), GetJournalFilename());
-					Transaction.CriticalError(FCasJournal::EErrorCode::DefragHashMismatch);
-					if (FResult CommitResult = FCasJournal::Commit(MoveTemp(Transaction)); CommitResult.HasError())
-					{
-						UE_LOGFMT(LogIoStoreOnDemand, Error, "Failed to commit critical errors to CAS journal ({Error})", CommitResult.GetError());
-					}
-
-					if (FResult Result = ForceFlushPendingChunks(CacheState, DefragPendingChunks); Result.HasError())
-					{
-						FOnDemandInstallCacheStats::OnDefrag(CacheState.Cas.GetType(), Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
-						return Result;
-					}
-					check(DefragPendingChunks.IsEmpty());
-	
-					FResult Result = MakeError(InstallCacheDefragHashMismatchError(
-						FInstallCacheDefragHashMismatchError
-						{
-							.ChunkId = ReffedChunk.ChunkId, // May not be unique, just return the first found for debugging purposes
-							.ExpectedHash = LexToString(ReffedChunk.Hash),
-							.ActualHash = LexToString(ChunkHash),
-							.CasType = CacheState.Cas.GetType()
-						}));
-					FOnDemandInstallCacheStats::OnDefrag(CacheState.Cas.GetType(), Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
-					return Result;
-				}
-
-				if (DefragPendingChunks.IsMaxSizeExceeded())
-				{
-					if (FResult Result = ForceFlushPendingChunks(CacheState, DefragPendingChunks); Result.HasError())
-					{
-						FOnDemandInstallCacheStats::OnDefrag(CacheState.Cas.GetType(), Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
-						return Result;
-					}
-					check(DefragPendingChunks.IsEmpty());
-				}
-
-				int64 ChunkCreationTime = 0; // Default to invalid
-				if (DefragBlock.ReferencedChunkMetadata.Num())
-				{
-				 	const FCasMetadata ChunkMetadata = DefragBlock.ReferencedChunkMetadata[ChunkIdx];
-					if (ChunkMetadata.IsValid())
-					{
-						ChunkCreationTime = DecodeChunkCreationDelta(
-							ChunkMetadata.RelativeCreationTime, 
-							DefragBlock.CreationTime, 
-							CacheState.Cas.GetChunkCreationTimeTicksPerUnit());
-					}
-				}
-
-				DefragPendingChunks.Append(MoveTemp(Buffer), ReffedChunk.Hash, ChunkCreationTime);
-			}
-
-			FileHandle.Reset();
-
-			if (FResult Result = ForceFlushPendingChunks(CacheState, DefragPendingChunks); Result.HasError())
-			{
-				FOnDemandInstallCacheStats::OnDefrag(CacheState.Cas.GetType(), Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
-				return Result;
-			}
-			check(DefragPendingChunks.IsEmpty());
-		}
-
-		FCasJournal::FTransaction Transaction = FCasJournal::Begin(CacheState.Cas.GetType(), GetJournalFilename());
-		FOnDemandInstallCacheStats::FChunkAgeBucketTracker RemovedChunkCreationTicks;
-
-		auto HandleChunkRemoved = [
-			&Transaction,
-			&RemovedChunkCreationTicks,
-			BlockCreationTime = DefragBlock.CreationTime,
-			TicksPerUnit = CacheState.Cas.GetChunkCreationTimeTicksPerUnit()]
-			(const FCasAddr& Addr, FCasMetadata ChunkMetadata)
-			{
-				if (ChunkMetadata.IsValid())
-				{
-					RemovedChunkCreationTicks.OnChunkRemoved(
-						DecodeChunkCreationDelta(ChunkMetadata.RelativeCreationTime, BlockCreationTime, TicksPerUnit));
-				}
-
-				Transaction.ChunkLocation(FCasLocation::Invalid, Addr, ChunkMetadata);
-			};
-
-		// Flushing should overwrite the lookup info for the cas addr to point at the new block.
-		// Can now remove the old block
-		if (FResult Result = CacheState.Cas.DeleteBlock(DefragBlock.BlockId, HandleChunkRemoved); Result.HasError())
-		{
-			FOnDemandInstallCacheStats::OnDefrag(CacheState.Cas.GetType(), Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
-			return Result;
-		}
-
-		constexpr bool bFromDefragTrue = true;
-		FOnDemandInstallCacheStats::OnBlockDeleted(
-			CacheState.Cas.GetType(), DefragBlock.CreationTime, RemovedChunkCreationTicks, DefragBlock.EvictionSize, bFromDefragTrue);
-
-		Transaction.BlockDeleted(DefragBlock.BlockId, FDateTime::UtcNow().GetTicks());
-
-		if (FResult Result = FCasJournal::Commit(MoveTemp(Transaction)); Result.HasError())
+		const uint64 RequestedBytes = TotalBytesToFree ? *TotalBytesToFree : TotalFragmentedBytes;
+		if (FResult Result = RewriteDefragBlock(CacheState, DefragBlock, DefragPendingChunks, TotalCachedBytes, RequestedBytes); Result.HasError())
 		{
 			FOnDemandInstallCacheStats::OnDefrag(CacheState.Cas.GetType(), Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
 			return Result;
