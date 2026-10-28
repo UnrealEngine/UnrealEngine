@@ -8056,13 +8056,13 @@ void UNetDriver::ProcessRemoteFunction(
 {
 	if (Actor->IsActorBeingDestroyed())
 	{
-		UE_LOGF(LogNet, Warning, "UNetDriver::ProcessRemoteFunction: Remote function %ls called from actor %ls while actor is being destroyed. Function will not be processed.", *Function->GetName(), *Actor->GetName());
+		UE_LOGF(LogNet, Verbose, "UNetDriver::ProcessRemoteFunction: Remote function %ls called from actor %ls while actor is being destroyed. Function will not be processed.", *Function->GetName(), *Actor->GetName());
 		return;
 	}
 
 	if (UE::Net::bDiscardTornOffActorRPCs && Actor->GetTearOff())
 	{
-		UE_LOGF(LogNet, Warning, "UNetDriver::ProcessRemoteFunction: Remote function %ls called from actor %ls while actor is torn off. Function will not be processed.", *Function->GetName(), *Actor->GetName());
+		UE_LOGF(LogNet, Verbose, "UNetDriver::ProcessRemoteFunction: Remote function %ls called from actor %ls while actor is torn off. Function will not be processed.", *Function->GetName(), *Actor->GetName());
 		return;
 	}
 
