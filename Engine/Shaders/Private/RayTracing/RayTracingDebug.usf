@@ -7,6 +7,7 @@
 #define SUBSTRATE_INLINE_SHADING 0
 
 #define RAYTRACING_DEBUG_INLINE COMPUTESHADER
+#define NANITE_RAY_TRACING 1
 
 #include "/Engine/Shared/RayTracingDebugTypes.h"
 #include "/Engine/Shared/RayTracingTypes.h"
@@ -24,6 +25,9 @@
 
 #include "RayTracingDebugUtils.ush"
 #include "RayTracingLightCullingCommon.ush"
+#if RAYTRACING_DEBUG_INLINE
+	#include "TraceRayInlineGeometryNormal.ush"
+#endif
 
 #include "/Engine/Shared/RaytracingDebugDefinitions.h"
 
@@ -236,7 +240,7 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 
 #if RAYTRACING_DEBUG_INLINE
 	FTraceRayInlineContext TraceRayInlineContext = CreateTraceRayInlineContext();
-#if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS // && NANITE_RAY_TRACING
+#if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS && NANITE_RAY_TRACING
 	TraceRayInlineContext.bOutputClusterID = UsingCLAS;
 #endif
 
@@ -252,8 +256,6 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 
 	const uint GPUSceneInstanceId = TraceRayResult.InstanceID;
 
-	const FInstanceSceneData InstanceSceneData = GetInstanceSceneData(GPUSceneInstanceId);
-
 	Payload.GPUSceneInstanceId = GPUSceneInstanceId;
 	Payload.TriangleIndex = TraceRayResult.PrimitiveIndex;
 
@@ -261,55 +263,7 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 #if PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_NORMALS
 	WorldNormal = TraceRayResult.WorldGeometryNormal;
 #elif PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_ATTRIBUTES
-	float3 LocalEdges[2];
-	// NANITE_RAY_TRACING
-	FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceSceneData.PrimitiveId);
-
-#if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
-	if (UsingCLAS && PrimitiveData.NaniteResourceID != uint(-1))
-	{
-		const uint AssemblyTransformIndex = NANITE_MAX_ASSEMBLY_TRANSFORMS;
-
-		const uint PageIndex = TraceRayResult.ClusterID & NANITE_MAX_GPU_PAGES_MASK;
-		const uint ClusterIndex = (TraceRayResult.ClusterID >> NANITE_MAX_GPU_PAGES_BITS) & NANITE_MAX_CLUSTERS_PER_PAGE_MASK;
-
-		GetNaniteTriangleEdges(
-			PageIndex,
-			ClusterIndex,
-			TraceRayResult.PrimitiveIndex,
-			AssemblyTransformIndex,
-			PrimitiveData.NaniteAssemblyTransformOffset,
-			LocalEdges[0],
-			LocalEdges[1]);
-	}
-	else
-#endif // PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
-	if (PrimitiveData.NaniteRayTracingDataOffset != uint(-1))
-	{
-		const uint HitGroupFirstPrimitive = GetInlineRayTracingHitGroupFirstPrimitive(
-			RayTracingSceneMetadata,
-			TraceRayResult.InstanceContributionToHitGroupIndex,
-			RAY_TRACING_NUM_SHADER_SLOTS,
-			TraceRayResult.GeometryIndex
-		);
-
-		GetNaniteTriangleEdges(PrimitiveData.NaniteRayTracingDataOffset + HitGroupFirstPrimitive + TraceRayResult.PrimitiveIndex, PrimitiveData.NaniteAssemblyTransformOffset, LocalEdges[0], LocalEdges[1]);
-	}
-	else
-	{
-		FTriangleBaseAttributes Attributes = LoadInlineRayTracingTriangleAttributes(
-			RayTracingSceneMetadata,
-			TraceRayResult.InstanceContributionToHitGroupIndex,
-			RAY_TRACING_NUM_SHADER_SLOTS,
-			TraceRayResult.GeometryIndex,
-			TraceRayResult.PrimitiveIndex
-		);
-		LocalEdges[0] = Attributes.LocalPositions[1] - Attributes.LocalPositions[0];
-		LocalEdges[1] = Attributes.LocalPositions[2] - Attributes.LocalPositions[0];
-	}
-
-	const float3 LocalNormal = cross(LocalEdges[1], LocalEdges[0]);
-	WorldNormal = normalize(mul(LocalNormal, (float3x3)TraceRayResult.WorldToObject3x4));
+	WorldNormal = GetGeometryNormalFromInlineRayTracingTriangleAttributes(RayTracingSceneMetadata, TraceRayResult);
 #else // !PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_ATTRIBUTES
 	WorldNormal = 0.0f;
 #endif // !PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_ATTRIBUTES
