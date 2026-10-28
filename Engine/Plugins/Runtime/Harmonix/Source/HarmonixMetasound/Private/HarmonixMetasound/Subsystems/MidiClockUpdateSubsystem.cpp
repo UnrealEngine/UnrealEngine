@@ -153,7 +153,14 @@ void UMidiClockUpdateSubsystem::StopTrackingMusicClockComponentImpl(UMusicClockC
 {
 	OnStopTrackingMusicClockComponentDelegate.Broadcast(Clock);
 
-	TrackedMusicClockComponents.Remove(Clock);
+	// Nulled, not removed: a clock event handler can stop a component from inside
+	// UpdateUMusicClockComponents, and removing would shift the next component past its iterator.
+	// That loop drops nulls.
+	const int32 Index = TrackedMusicClockComponents.Find(Clock);
+	if (Index != INDEX_NONE)
+	{
+		TrackedMusicClockComponents[Index] = nullptr;
+	}
 }
 
 void UMidiClockUpdateSubsystem::TrackMusicSourceImpl(UObject* Source)

@@ -360,6 +360,9 @@ protected:
 	/** Update cached tempo, time signature, and derived rates when the song position changes. */
 	UE_API void UpdatePlaybackRate(const FMidiSongPos& SongPos, float InClockAdvanceRate);
 
+	/** Clear position, deltas, tempo, time signature, rates, and loop/seek tracking to what a stopped clock reports. */
+	UE_API void ResetPlayback();
+
 	/** Broadcast beat, bar, and section events if thresholds were crossed this frame. */
 	UE_API void BroadcastSongPosChanges();
 };

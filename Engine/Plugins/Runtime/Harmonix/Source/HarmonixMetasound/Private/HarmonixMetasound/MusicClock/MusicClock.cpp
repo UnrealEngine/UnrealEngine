@@ -31,19 +31,19 @@ void UMusicClock::SetSource(const TScriptInterface<IMusicSource>& InSource)
 	SourceInterfaceCache = InSource ? Cast<IMusicSource>(InSource.GetObject()) : nullptr;
 
 	// Reset state when rebinding
+	const EMusicClockState PrevClockState = CachedClockState;
 	CachedClockState = EMusicClockState::Stopped;
-	CurrentPos.Reset();
-	PrevPos.Reset();
-	DeltaBarF = 0.f;
-	DeltaBeatF = 0.f;
+	ResetPlayback();
 	LastBroadcastBar = -1;
 	LastBroadcastBeat = -1;
 	LastBroadcastSection = FSongSection();
-	bLoopedThisFrame = false;
-	bSeekedThisFrame = false;
-	bSourceHasLooped = false;
-	LastOffsetJumpCounts.Reset();
 	bPlayStateChangedThisFrame = false;
+
+	// Immediate, unlike the frame's other events: an unbound clock may never be updated again.
+	if (PrevClockState != EMusicClockState::Stopped)
+	{
+		PlayStateEvent.Broadcast(EMusicClockState::Stopped);
+	}
 }
 
 TScriptInterface<IMusicSource> UMusicClock::GetSource() const
@@ -257,18 +257,7 @@ void UMusicClock::UpdateForGameFrame()
 		if (CachedClockState != EMusicClockState::Stopped)
 		{
 			CachedClockState = EMusicClockState::Stopped;
-			CurrentPos.Reset();
-			PrevPos.Reset();
-			DeltaBarF = 0.f;
-			DeltaBeatF = 0.f;
-			Tempo = 0.f;
-			CurrentBeatsPerSecondCached = 0.f;
-			CurrentBarsPerSecondCached = 0.f;
-			ClockAdvanceRate = 1.f;
-			bLoopedThisFrame = false;
-			bSeekedThisFrame = false;
-			bSourceHasLooped = false;
-			LastOffsetJumpCounts.Reset();
+			ResetPlayback();
 			bPlayStateChangedThisFrame = true;
 		}
 		LastUpdateFrame = GFrameCounter;
@@ -374,22 +363,11 @@ void UMusicClock::UpdateForGameFrame()
 	}
 	else if (SourceState == Harmonix::ESourceState::Stopped)
 	{
-		// When stopped, reset position to 0
+		// Also re-enters the loop first-pass rule for a stop then restart.
 		if (PrevClockState != EMusicClockState::Stopped)
 		{
-			CurrentPos.Reset();
-			PrevPos.Reset();
-			DeltaBarF = 0.f;
-			DeltaBeatF = 0.f;
-			Tempo = 0.f;
-			CurrentBeatsPerSecondCached = 0.f;
-			CurrentBarsPerSecondCached = 0.f;
-			ClockAdvanceRate = 1.f;
+			ResetPlayback();
 		}
-		bLoopedThisFrame = false;
-		bSeekedThisFrame = false;
-		LastOffsetJumpCounts.Reset();
-		bSourceHasLooped = false; // a stop→restart re-enters the loop first-pass rule
 	}
 	else if (SourceState == Harmonix::ESourceState::Preparing)
 	{
@@ -647,6 +625,13 @@ FMidiSongPos UMusicClock::ComputeOffsetSongPos(const IMusicSource* Source, TOpti
 {
 	bOutLooped = false;
 
+	const FMidiSongPos& ParentPos = Source->GetCurrentSongPos();
+	if (!ParentPos.IsValid())
+	{
+		// No parent time means no offset time either.
+		return FMidiSongPos();
+	}
+
 	const ISongMapEvaluator* Maps = Source->GetCurrentSongMapEvaluator();
 	if (!Maps)
 	{
@@ -654,7 +639,7 @@ FMidiSongPos UMusicClock::ComputeOffsetSongPos(const IMusicSource* Source, TOpti
 		return CurrentPos;
 	}
 
-	const float ParentMs = Source->GetCurrentSongPos().SecondsIncludingCountIn * 1000.f;
+	const float ParentMs = ParentPos.SecondsIncludingCountIn * 1000.f;
 	// Old path: OffsetMs is real elapsed time but lands on a song-time position, so at any speed but 1
 	// it is off by OffsetMs times (1 - speed). The anchored path measures the offset in song time instead.
 	float OffsetTimeMs = ParentMs + OffsetMs;
@@ -692,6 +677,24 @@ FMidiSongPos UMusicClock::ComputeOffsetSongPos(const IMusicSource* Source, TOpti
 	FMidiSongPos Result;
 	Result.SetByTime(OffsetTimeMs, *Maps);
 	return Result;
+}
+
+void UMusicClock::ResetPlayback()
+{
+	CurrentPos.Reset();
+	PrevPos.Reset();
+	DeltaBarF = 0.f;
+	DeltaBeatF = 0.f;
+	Tempo = 0.f;
+	TimeSignatureNum = 0;
+	TimeSignatureDenom = 0;
+	CurrentBeatsPerSecondCached = 0.f;
+	CurrentBarsPerSecondCached = 0.f;
+	ClockAdvanceRate = 1.f;
+	bLoopedThisFrame = false;
+	bSeekedThisFrame = false;
+	bSourceHasLooped = false;
+	LastOffsetJumpCounts.Reset();
 }
 
 void UMusicClock::UpdatePlaybackRate(const FMidiSongPos& SongPos, float InClockAdvanceRate)

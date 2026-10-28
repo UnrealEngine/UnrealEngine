@@ -239,9 +239,12 @@ void UMusicClockComponent::UpdateClock()
 				Clock->UpdateForGameFrame();
 			}
 		}
-		for (TObjectPtr<UMusicClock>& Clock : Clocks)
+		// A copy, since a handler that stops or restarts the clock replaces Clocks. Clocks it
+		// detached are skipped.
+		const TArray<TObjectPtr<UMusicClock>, TInlineAllocator<(int32)ECalibratedMusicTimebase::Count>> ClocksToBroadcast(Clocks);
+		for (UMusicClock* Clock : ClocksToBroadcast)
 		{
-			if (Clock)
+			if (Clock && Clocks.Contains(Clock))
 			{
 				Clock->BroadcastEventsForGameFrame();
 			}
@@ -383,6 +386,9 @@ void UMusicClockComponent::BindMusicSourceEvents()
 	if (UMusicClock* Clock = GetMusicClock(ECalibratedMusicTimebase::AudioRenderTime))
 	{
 		Clock->MusicTimeDiscontinuityEvent.AddDynamic(this, &UMusicClockComponent::HandleAudioRenderDiscontinuity);
+		// Every clock takes its play state from the same source, so one binding covers them all.
+		// This is the clock GetState reads.
+		Clock->PlayStateEvent.AddDynamic(this, &UMusicClockComponent::HandleClockPlayState);
 	}
 	if (UMusicClock* Clock = GetMusicClock(ECalibratedMusicTimebase::ExperiencedTime))
 	{
@@ -392,9 +398,6 @@ void UMusicClockComponent::BindMusicSourceEvents()
 	{
 		Clock->MusicTimeDiscontinuityEvent.AddDynamic(this, &UMusicClockComponent::HandleVideoRenderDiscontinuity);
 	}
-
-	// PlayStateEvent is deliberately not forwarded. The component broadcasts it from its own
-	// transport calls, and binding the clock's would double up.
 }
 
 void UMusicClockComponent::HandleClockBeat(int BeatNumber, int BeatInBar)
@@ -410,6 +413,11 @@ void UMusicClockComponent::HandleClockBar(int BarNumber)
 void UMusicClockComponent::HandleClockSection(const FString& SectionName, float SectionStartMs, float SectionLengthMs)
 {
 	SectionEvent.Broadcast(SectionName, SectionStartMs, SectionLengthMs);
+}
+
+void UMusicClockComponent::HandleClockPlayState(EMusicClockState State)
+{
+	PlayStateEvent.Broadcast(State);
 }
 
 void UMusicClockComponent::HandleAudioRenderDiscontinuity(EMusicTimeDiscontinuityType Type, const FMidiSongPos& PreviousPos, const FMidiSongPos& NewPos)
@@ -429,17 +437,7 @@ void UMusicClockComponent::HandleVideoRenderDiscontinuity(EMusicTimeDiscontinuit
 
 void UMusicClockComponent::DisconnectFromMusicSource()
 {
-	for (TObjectPtr<UMusicClock>& Clock : Clocks)
-	{
-		if (Clock)
-		{
-			Clock->BeatEvent.RemoveAll(this);
-			Clock->BarEvent.RemoveAll(this);
-			Clock->SectionEvent.RemoveAll(this);
-			Clock->MusicTimeDiscontinuityEvent.RemoveAll(this);
-		}
-	}
-	Clocks.Reset();
+	TArray<TObjectPtr<UMusicClock>> OldClocks = MoveTemp(Clocks);
 
 	if (UObject* SourceObject = MusicSource.GetObject())
 	{
@@ -451,6 +449,21 @@ void UMusicClockComponent::DisconnectFromMusicSource()
 		UMidiClockUpdateSubsystem::StopTrackingMusicSource(SourceObject);
 	}
 	MusicSource = TScriptInterface<IMusicSource>();
+
+	// Last, so a listener hearing Stopped sees the component fully disconnected.
+	for (UMusicClock* Clock : OldClocks)
+	{
+		if (Clock)
+		{
+			Clock->BeatEvent.RemoveAll(this);
+			Clock->BarEvent.RemoveAll(this);
+			Clock->SectionEvent.RemoveAll(this);
+			Clock->MusicTimeDiscontinuityEvent.RemoveAll(this);
+			// Reports Stopped through the forwarded PlayStateEvent if the clock was running.
+			Clock->SetSource(TScriptInterface<IMusicSource>());
+			Clock->PlayStateEvent.RemoveAll(this);
+		}
+	}
 }
 
 UMusicClock* UMusicClockComponent::GetMusicClock(ECalibratedMusicTimebase Timebase) const
@@ -612,7 +625,8 @@ void UMusicClockComponent::Activate(bool bReset)
 		return;
 	}
 
-	if (bReset && GetState() != EMusicClockState::Stopped)
+	// A music source still preparing reports Stopped, but has to be torn down all the same.
+	if (bReset && (GetState() != EMusicClockState::Stopped || MusicSource))
 	{
 		if (bUsingMusicSourceBackend)
 		{
@@ -623,8 +637,8 @@ void UMusicClockComponent::Activate(bool bReset)
 		{
 			ClockDriver->Stop();
 			DisconnectFromClockDriver();
+			PlayStateEvent.Broadcast(EMusicClockState::Stopped);
 		}
-		PlayStateEvent.Broadcast(EMusicClockState::Stopped);
 	}
 
 	if (GetState() == EMusicClockState::Running)
@@ -651,8 +665,8 @@ void UMusicClockComponent::Activate(bool bReset)
 			MusicSource->Start();
 			LastBroadcastBeat = -1;
 			LastBroadcastBar = -1;
+			// The clock broadcasts Running once the source is.
 			UMidiClockUpdateSubsystem::TrackMusicClockComponent(this);
-			PlayStateEvent.Broadcast(EMusicClockState::Running);
 		}
 		return;
 	}
@@ -677,7 +691,8 @@ void UMusicClockComponent::Deactivate()
 		return;
 	}
 
-	if (GetState() == EMusicClockState::Stopped)
+	// A music source still preparing reports Stopped, but has to be torn down all the same.
+	if (GetState() == EMusicClockState::Stopped && !MusicSource)
 	{
 		return;
 	}
@@ -698,7 +713,10 @@ void UMusicClockComponent::Deactivate()
 	UMidiClockUpdateSubsystem::StopTrackingMusicClockComponent(this);
 	DisconnectFromClockDriver();
 	DisconnectFromMusicSource();
-	PlayStateEvent.Broadcast(EMusicClockState::Stopped);
+	if (!bUsingMusicSourceBackend)
+	{
+		PlayStateEvent.Broadcast(EMusicClockState::Stopped);
+	}
 }
 
 void UMusicClockComponent::BeginPlay()
@@ -717,6 +735,8 @@ void UMusicClockComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void UMusicClockComponent::BeginDestroy()
 {
 	Super::BeginDestroy();
+	// Too late to tell anyone it stopped.
+	PlayStateEvent.Clear();
 	UMidiClockUpdateSubsystem::StopTrackingMusicClockComponent(this);
 	DisconnectFromClockDriver();
 	DisconnectFromMusicSource();
@@ -898,12 +918,12 @@ void UMusicClockComponent::Pause()
 
 	if (bUsingMusicSourceBackend)
 	{
+		// The clock broadcasts Paused once the source is.
 		MusicSource->Pause();
+		return;
 	}
-	else
-	{
-		ClockDriver->Pause();
-	}
+
+	ClockDriver->Pause();
 	PlayStateEvent.Broadcast(EMusicClockState::Paused);
 }
 
@@ -916,12 +936,12 @@ void UMusicClockComponent::Continue()
 
 	if (bUsingMusicSourceBackend)
 	{
+		// The clock broadcasts Running once the source is.
 		MusicSource->Continue();
+		return;
 	}
-	else
-	{
-		ClockDriver->Continue();
-	}
+
+	ClockDriver->Continue();
 	PlayStateEvent.Broadcast(EMusicClockState::Running);
 }
 

@@ -646,6 +646,9 @@ private:
 	UE_API void HandleClockSection(const FString& SectionName, float SectionStartMs, float SectionLengthMs);
 
 	UFUNCTION()
+	UE_API void HandleClockPlayState(EMusicClockState State);
+
+	UFUNCTION()
 	UE_API void HandleAudioRenderDiscontinuity(EMusicTimeDiscontinuityType Type, const FMidiSongPos& PreviousPos, const FMidiSongPos& NewPos);
 
 	UFUNCTION()
