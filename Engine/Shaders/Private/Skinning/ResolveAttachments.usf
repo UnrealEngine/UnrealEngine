@@ -5,6 +5,7 @@
 #include "/Engine/Private/GPUScene/GPUSceneWriter.ush"
 #include "/Engine/Private/BoneTransform.ush"
 #include "/Engine/Private/GpuSkinCommon.ush"
+#include "/Engine/Private/Matrices.ush"
 #include "/Engine/Private/Skinning/SkinningDataDecode.ush"
 #include "/Engine/Shared/SkinningDefinitions.h"
 
@@ -18,8 +19,7 @@ float4x4 LoadRefPoseMatrix(FResolveAttachmentBlockHeader Header)
 	float4 Row1 = float4(Header.BoneRefPoseRow1[0], Header.BoneRefPoseRow1[1], Header.BoneRefPoseRow1[2], Header.BoneRefPoseRow1[3]);
 	float4 Row2 = float4(Header.BoneRefPoseRow2[0], Header.BoneRefPoseRow2[1], Header.BoneRefPoseRow2[2], Header.BoneRefPoseRow2[3]);
 	float3x4 Packed = float3x4(Row0, Row1, Row2);
-	float4x3 Unpacked = transpose(Packed);
-	return float4x4(float4(Unpacked[0], 0), float4(Unpacked[1], 0), float4(Unpacked[2], 0), float4(Unpacked[3], 1));
+	return Make4x4Matrix(transpose(Packed));
 }
 
 float4x4 LoadLocalOffsetMatrix(FResolveAttachmentBlockHeader Header)
@@ -49,7 +49,7 @@ float4x4 ComposeBoneAttachmentTransform(
 	if (BoneIndex != 0xFFFF)
 	{
 		float4x3 SkinMatrix = LoadCompressedBoneTransform(SkinningTransformBuffer, 0, BoneBase + BoneIndex);
-		Bone = mul(RefPoseMatrix, float4x4(float4(SkinMatrix[0], 0), float4(SkinMatrix[1], 0), float4(SkinMatrix[2], 0), float4(SkinMatrix[3], 1)));
+		Bone = mul(RefPoseMatrix, Make4x4Matrix(SkinMatrix));
 	}
 	else
 	{
