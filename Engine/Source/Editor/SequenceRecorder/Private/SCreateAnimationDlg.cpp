@@ -19,7 +19,9 @@
 #include "IAssetTools.h"
 #include "AssetToolsModule.h"
 #include "IContentBrowserSingleton.h"
+#include "ContentBrowserItemPath.h"
 #include "ContentBrowserModule.h"
+#include "Misc/NamePermissionList.h"
 
 #define LOCTEXT_NAMESPACE "SCreateAnimationDlg"
 
@@ -53,6 +55,9 @@ void SCreateAnimationDlg::Construct(const FArguments& InArgs)
 		LastUsedAssetPath = AssetPath;
 	}
 
+	FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+	AssetPath = FText::FromString(ContentBrowserModule.Get().GetInitialPathToSaveAsset(FContentBrowserItemPath(AssetPath.ToString(), EContentBrowserPathType::Internal)).GetInternalPathString());
+
 	if (AssetName.IsEmpty())
 	{
 		// find default name for them
@@ -69,7 +74,6 @@ void SCreateAnimationDlg::Construct(const FArguments& InArgs)
 	PathPickerConfig.OnPathSelected = FOnPathSelected::CreateSP(this, &SCreateAnimationDlg::OnPathChange);
 	PathPickerConfig.bAddDefaultPath = true;
 
-	FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	
 	FDetailsViewArgs DetailsViewArgs;
@@ -227,6 +231,13 @@ bool SCreateAnimationDlg::ValidatePackage()
 		|| !FName(*AssetName.ToString()).IsValidObjectName(Reason))
 	{
 		FMessageDialog::Open(EAppMsgType::Ok, Reason);
+		return false;
+	}
+
+	FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
+	if (!AssetToolsModule.Get().GetWritableFolderPermissionList()->PassesStartsWithFilter(AssetPath.ToString()))
+	{
+		FMessageDialog::Open(EAppMsgType::Ok, FText::Format(LOCTEXT("PathNotWritable", "The folder {0} is read-only. Pick a different folder."), AssetPath));
 		return false;
 	}
 

@@ -38,6 +38,7 @@ namespace UnrealBuildTool.Rules
 					"LevelSequence",
 					"NetworkReplayStreaming",
 					"AssetRegistry",
+					"ContentBrowserData",
 					"CinematicCamera",
                     "EditorWidgets",
                     "Kismet",
