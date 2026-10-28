@@ -194,11 +194,15 @@ SamplerState MetalStaticTrilinearClampedSampler   : register(s5, space1000);
 		// MSC path: function constants via Metal Shader Converter
 		// MTL_FUNCTION_CONSTANT_SPACE is injected as a compiler define from ModifyShaderCompilerInput (MetalShaderFormat.cpp), defined in MetalBackend.h.
 		#include "/Engine/Shared/ThirdParty/Apple/MetalShaderConverter/include/metal_irconverter_ext/Metal_HLSL.h"
-		#define UE_DECL(Name) MTL_FUNCTION_CONSTANT(int, Name, Name##_INDEX)
-		#define UE_EVAL(Name) Name
+		#define UE_DECL(Name) MTL_FUNCTION_CONSTANT(int, Name##_SPEC, Name##_INDEX)
+		#define UE_EVAL(Name) ((int)Name##_SPEC)
 	#else
 		// SPIRV path: Vulkan specialization constants
-		#define UE_DECL(Name) [[vk::constant_id(Name##_INDEX)]] const int Name = 0
-		#define UE_EVAL(Name) Name
+		#define UE_DECL(Name) [[vk::constant_id(Name##_INDEX)]] const int Name##_SPEC = 0
+		#define UE_EVAL(Name) ((int)Name##_SPEC)
+	#endif
+
+	#ifdef UE_SPECIALIZATION_CONSTANT_DECLARATIONS
+		UE_SPECIALIZATION_CONSTANT_DECLARATIONS
 	#endif
 #endif

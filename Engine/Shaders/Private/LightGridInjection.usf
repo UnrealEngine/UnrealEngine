@@ -61,10 +61,8 @@ StructuredBuffer<float4> LightViewSpaceRectPlanes;
 StructuredBuffer<float4> LightViewSpaceWeightEstimate;
 
 StructuredBuffer<int> IndirectionIndices;
-UE_DECL(APPLY_INDIRECTION);
 
 // All params used with USE_PARENT_LIGHT_GRID
-UE_DECL(USE_PARENT_LIGHT_GRID);
 StructuredBuffer<uint> ParentNumCulledLightsGrid;
 #if LIGHT_GRID_USES_16BIT_BUFFERS
 	Buffer<uint>						ParentCulledLightDataGrid16Bit;
@@ -81,12 +79,6 @@ uint ParentGridSizeFactor;
 #define NUM_PLANES_PER_RECT_LIGHT 4
 
 #define REFINE_SPOTLIGHT_BOUNDS 1
-
-UE_DECL(REFINE_RECTLIGHT_BOUNDS);
-
-UE_DECL(USE_LINKED_CULL_LIST);
-
-UE_DECL(USE_HZB_CULL);
 
 #ifdef LightGridInjectionCS
 
@@ -279,7 +271,7 @@ bool OverlapsLight(uint LocalLightIndex, FCellBounds CellBounds, out bool bIsRec
 			}
 			#endif // REFINE_SPOTLIGHT_BOUNDS
 
-			if(UE_EVAL(REFINE_RECTLIGHT_BOUNDS))
+			if(REFINE_RECTLIGHT_BOUNDS)
 			{
 				if (bIsRectLight)
 				{
@@ -369,7 +361,7 @@ struct FArrayView
 uint GetPrimitiveIndex(FArrayView ArrayView, uint Index)
 {
 	checkSlow(Index < ArrayView.Num);
-	if (UE_EVAL(USE_PARENT_LIGHT_GRID))
+	if (USE_PARENT_LIGHT_GRID)
 	{
 		return ParentCulledLightDataGrid[ArrayView.Offset + Index];
 	}
@@ -383,7 +375,7 @@ FArrayView InitLocalLightArrayView(uint ParentGridIndex)
 {
 	FArrayView ArrayView;
 
-	if (UE_EVAL(USE_PARENT_LIGHT_GRID))
+	if (USE_PARENT_LIGHT_GRID)
 	{
 		uint Unused_NumVisibleMegaLights;
 		UnpackCulledLightsGridHeader0(ParentNumCulledLightsGrid[ParentGridIndex * NUM_CULLED_LIGHTS_GRID_STRIDE + 0], ArrayView.Num, Unused_NumVisibleMegaLights);
@@ -405,7 +397,7 @@ FArrayView InitReflectionCaptureArrayView(uint ParentGridIndex)
 {
 	FArrayView ArrayView;
 
-	if (UE_EVAL(USE_PARENT_LIGHT_GRID))
+	if (USE_PARENT_LIGHT_GRID)
 	{
 		ArrayView.Num = ParentNumCulledLightsGrid[(NumParentGridCells + ParentGridIndex) * NUM_CULLED_LIGHTS_GRID_STRIDE + 0];
 		ArrayView.Offset = ParentNumCulledLightsGrid[(NumParentGridCells + ParentGridIndex) * NUM_CULLED_LIGHTS_GRID_STRIDE + 1];
@@ -450,7 +442,7 @@ void CullLights_SingleThread(uint GridIndex, FCellBounds CellBounds, uint Parent
 			bHasRectLights |= bIsRectLight;
 			bHasTexturedLights |= bIsTexturedLight;
 
-			if (UE_EVAL(USE_LINKED_CULL_LIST))
+			if (USE_LINKED_CULL_LIST)
 			{
 				uint NextLink;
 				WaveInterlockedAddScalar_(RWCulledLightLinkAllocator[0], 1U, NextLink);
@@ -475,7 +467,7 @@ void CullLights_SingleThread(uint GridIndex, FCellBounds CellBounds, uint Parent
 				{
 					uint PrimitiveIndex = LocalLightIndex;
 
-					if (UE_EVAL(APPLY_INDIRECTION))
+					if (APPLY_INDIRECTION)
 					{
 						PrimitiveIndex = IndirectionIndices[PrimitiveIndex];
 					}
@@ -493,7 +485,7 @@ void CullLights_SingleThread(uint GridIndex, FCellBounds CellBounds, uint Parent
 	}
 
 	uint CulledLightDataStart;
-	if (UE_EVAL(USE_LINKED_CULL_LIST))
+	if (USE_LINKED_CULL_LIST)
 	{
 		#if FEATURE_LEVEL == FEATURE_LEVEL_ES3_1
 			// Adreno compiler fails to reg-alloc on 6xx for this shader,
@@ -513,7 +505,7 @@ void CullLights_SingleThread(uint GridIndex, FCellBounds CellBounds, uint Parent
 		CulledLightDataStart += ViewCulledDataOffset;
 
 		// Mega Lights are order dependent
-		OutputReversedLinkedList(LinkOffset, TotalVisibleLights, NumVisibleLights, CulledLightDataStart, UE_EVAL(APPLY_INDIRECTION));
+		OutputReversedLinkedList(LinkOffset, TotalVisibleLights, NumVisibleLights, CulledLightDataStart, APPLY_INDIRECTION);
 	}
 	else
 	{
@@ -541,7 +533,7 @@ void CullReflectionCaptures_SingleThread(uint GridIndex, FCellBounds CellBounds,
 
 		if (bOverlapsReflectionCapture)
 		{
-			if (UE_EVAL(USE_LINKED_CULL_LIST))
+			if (USE_LINKED_CULL_LIST)
 			{
 				uint NextLink;
 				WaveInterlockedAddScalar_(RWCulledLightLinkAllocator[0], 1U, NextLink);
@@ -569,7 +561,7 @@ void CullReflectionCaptures_SingleThread(uint GridIndex, FCellBounds CellBounds,
 	}
 
 	uint CulledReflectionCaptureDataStart;
-	if (UE_EVAL(USE_LINKED_CULL_LIST))
+	if (USE_LINKED_CULL_LIST)
 	{
 		WaveInterlockedAdd_(RWCulledLightDataAllocator[0], NumVisibleCaptures, CulledReflectionCaptureDataStart);
 
@@ -710,8 +702,6 @@ groupshared uint CellFirstUnstoredIndex;
 // Lowest cell-relative index holding a MegaLights-supported light, or 0xFFFFFFFF if there are none.
 groupshared uint CellFirstMegaLightIndex;
 
-UE_DECL(USE_THREAD_GROUP_PER_CELL);
-
 void CullLights_ThreadGroup(uint ThreadIndex, uint GridIndex, FCellBounds CellBounds, uint ParentGridIndex)
 {
 	if (ThreadIndex == 0)
@@ -804,7 +794,7 @@ void CullLights_ThreadGroup(uint ThreadIndex, uint GridIndex, FCellBounds CellBo
 
 	GroupMemoryBarrierWithGroupSync();
 
-	OutputCell(CellWriter, CellNumVisibleLights, CulledLightDataStart, ThreadIndex, UE_EVAL(APPLY_INDIRECTION));
+	OutputCell(CellWriter, CellNumVisibleLights, CulledLightDataStart, ThreadIndex, APPLY_INDIRECTION);
 
 	if (ThreadIndex == 0)
 	{
@@ -898,7 +888,7 @@ void LightGridInjectionCS(
 	uint GroupIndex : SV_GroupIndex)
 {
 	const uint ThreadIndex = GroupIndex;
-	const uint3 GridCoordinate = (UE_EVAL(USE_THREAD_GROUP_PER_CELL)) ? GroupId : DispatchThreadId;
+	const uint3 GridCoordinate = (USE_THREAD_GROUP_PER_CELL) ? GroupId : DispatchThreadId;
 
 	if (all(GridCoordinate < (uint3)CulledGridSize))
 	{
@@ -911,7 +901,7 @@ void LightGridInjectionCS(
 		float MinTileZ = ComputeCellNearViewDepthFromZSlice(GridCoordinate.z + 0, LightGridZSliceScale);
 		float MaxTileZ = ComputeCellNearViewDepthFromZSlice(GridCoordinate.z + 1, LightGridZSliceScale);
 
-		if (UE_EVAL(USE_HZB_CULL))
+		if (USE_HZB_CULL)
 		{
 			float CullMinTileZ = MinTileZ;
 			float CullMaxTileZ = MaxTileZ;
@@ -932,7 +922,7 @@ void LightGridInjectionCS(
 
  			if (!IsVisibleHZB(Rect, true /*bSample4x4*/))
  			{
-				if (!UE_EVAL(USE_THREAD_GROUP_PER_CELL) || ThreadIndex == 0)
+				if (!(USE_THREAD_GROUP_PER_CELL) || ThreadIndex == 0)
 				{
  					RWNumCulledLightsGrid[GridIndex * NUM_CULLED_LIGHTS_GRID_STRIDE + 0] = PackCulledLightsGridHeader0(0, 0);
  					RWNumCulledLightsGrid[GridIndex * NUM_CULLED_LIGHTS_GRID_STRIDE + 1] = PackCulledLightsGridHeader1(0, false, false);
@@ -952,7 +942,7 @@ void LightGridInjectionCS(
 		FCellBounds CellBounds = ComputeCellBounds(GridCoordinate, MinTileZ, MaxTileZ);
 
 		uint ParentGridIndex;
-		if (UE_EVAL(USE_PARENT_LIGHT_GRID))
+		if (USE_PARENT_LIGHT_GRID)
 		{
 			const uint3 ParentGridCoordinate = GridCoordinate / ParentGridSizeFactor;
 			ParentGridIndex = ComputeFroxelGridCellIndex(ParentGridSize, ParentGridCoordinate);
@@ -962,7 +952,7 @@ void LightGridInjectionCS(
 			ParentGridIndex = 0xFFFFFFFF;
 		}
 
-		if (UE_EVAL(USE_THREAD_GROUP_PER_CELL))
+		if (USE_THREAD_GROUP_PER_CELL)
 		{
 			CullLights_ThreadGroup(ThreadIndex, GridIndex, CellBounds, ParentGridIndex);
 			CullReflectionCaptures_ThreadGroup(ThreadIndex, GridIndex, CellBounds, ParentGridIndex);

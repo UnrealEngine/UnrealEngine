@@ -20,8 +20,7 @@
 #define DEBUG_DIGESTABLE 0
 
 /** Whether to detect flickering. DIM_FLICKERING_DETECTION is a specialization constant on platforms that support them, a permutation otherwise. */
-UE_DECL(DIM_FLICKERING_DETECTION);
-#define CONFIG_MOIRE_DETECTION (UE_EVAL(DIM_FLICKERING_DETECTION))
+#define CONFIG_MOIRE_DETECTION (DIM_FLICKERING_DETECTION)
 
 #define CONFIG_HISTORY_RESURRECTION (DIM_HISTORY_RESURRECTION)
 

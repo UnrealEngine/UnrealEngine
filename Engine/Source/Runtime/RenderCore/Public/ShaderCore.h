@@ -644,6 +644,12 @@ struct FShaderCompilerEnvironment
 	RENDERCORE_API void SetDefine(FShaderCompilerDefineNameCache& Name, bool Value);
 	RENDERCORE_API void SetDefine(FShaderCompilerDefineNameCache& Name, float Value);
 
+	/**
+	 * Appends Value to the current value of the define, with no separator, or sets it like SetDefine if the define has no value yet.
+	 * Numeric values are converted to their string form before appending.
+	 */
+	RENDERCORE_API void AppendDefine(const TCHAR* Name, const TCHAR* Value);
+
 	template <typename ValueType> void SetDefineIfUnset(const TCHAR* Name, ValueType Value)
 	{
 		FName NameKey(Name);

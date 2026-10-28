@@ -12,60 +12,24 @@
 #include "ParticipatingMediaCommon.ush"
 #include "ReflectionEnvironmentShared.ush"
 
-#if defined(PERMUTATION_SUPPORT_FOG_INSCATTERING_TEXTURE_INDEX)
-	// The inscattering texture can be a specialization constant (FMobileFogPS), in which case only the _DEFAULT/_INDEX defines are set
-	UE_DECL(PERMUTATION_SUPPORT_FOG_INSCATTERING_TEXTURE);
-	#define FOG_INSCATTERING_TEXTURE_ENABLED UE_EVAL(PERMUTATION_SUPPORT_FOG_INSCATTERING_TEXTURE)
-#elif defined(PERMUTATION_SUPPORT_FOG_INSCATTERING_TEXTURE)
-	// Another shader has a regular permutation for the inscattering texture
-	#define FOG_INSCATTERING_TEXTURE_ENABLED PERMUTATION_SUPPORT_FOG_INSCATTERING_TEXTURE
-#else
-	#define FOG_INSCATTERING_TEXTURE_ENABLED 1
+#ifndef PERMUTATION_SUPPORT_FOG_INSCATTERING_TEXTURE
+#define PERMUTATION_SUPPORT_FOG_INSCATTERING_TEXTURE 1
 #endif
 
-#if defined(PERMUTATION_SUPPORT_FOG_DIRECTIONAL_LIGHT_INSCATTERING_INDEX)
-	// The directional light inscattering can be a specialization constant (FMobileFogPS), in which case only the _DEFAULT/_INDEX defines are set
-	UE_DECL(PERMUTATION_SUPPORT_FOG_DIRECTIONAL_LIGHT_INSCATTERING);
-	#define FOG_DIRECTIONAL_LIGHT_INSCATTERING_ENABLED UE_EVAL(PERMUTATION_SUPPORT_FOG_DIRECTIONAL_LIGHT_INSCATTERING)
-#elif defined(PERMUTATION_SUPPORT_FOG_DIRECTIONAL_LIGHT_INSCATTERING)
-	// Another shader has a regular permutation for the directional light inscattering
-	#define FOG_DIRECTIONAL_LIGHT_INSCATTERING_ENABLED PERMUTATION_SUPPORT_FOG_DIRECTIONAL_LIGHT_INSCATTERING
-#else
-	#define FOG_DIRECTIONAL_LIGHT_INSCATTERING_ENABLED 1
+#ifndef PERMUTATION_SUPPORT_FOG_DIRECTIONAL_LIGHT_INSCATTERING
+#define PERMUTATION_SUPPORT_FOG_DIRECTIONAL_LIGHT_INSCATTERING 1
 #endif
 
-#if defined(PERMUTATION_SUPPORT_VOLUMETRIC_FOG_INDEX)
-	// The volumetric fog can be a specialization constant (FMobileFogPS), in which case only the _DEFAULT/_INDEX defines are set
-	UE_DECL(PERMUTATION_SUPPORT_VOLUMETRIC_FOG);
-	#define FOG_VOLUMETRIC_FOG_ENABLED UE_EVAL(PERMUTATION_SUPPORT_VOLUMETRIC_FOG)
-#elif defined(PERMUTATION_SUPPORT_VOLUMETRIC_FOG)
-	// Another shader has a regular permutation for the volumetric fog
-	#define FOG_VOLUMETRIC_FOG_ENABLED PERMUTATION_SUPPORT_VOLUMETRIC_FOG
-#else
-	#define FOG_VOLUMETRIC_FOG_ENABLED 1
+#ifndef PERMUTATION_SUPPORT_VOLUMETRIC_FOG
+#define PERMUTATION_SUPPORT_VOLUMETRIC_FOG 1
 #endif
 
-
-#if defined(PERMUTATION_SUPPORT_FOG_START_DISTANCE_INDEX)
-	// The start distance can be a specialization constant (FMobileFogPS), in which case only the _DEFAULT/_INDEX defines are set
-	UE_DECL(PERMUTATION_SUPPORT_FOG_START_DISTANCE);
-	#define FOG_START_DISTANCE_ENABLED UE_EVAL(PERMUTATION_SUPPORT_FOG_START_DISTANCE)
-#elif defined(PERMUTATION_SUPPORT_FOG_START_DISTANCE)
-	// Another shader has a regular permutation for the start distance
-	#define FOG_START_DISTANCE_ENABLED PERMUTATION_SUPPORT_FOG_START_DISTANCE
-#else
-	#define FOG_START_DISTANCE_ENABLED 1
+#ifndef PERMUTATION_SUPPORT_FOG_START_DISTANCE
+#define PERMUTATION_SUPPORT_FOG_START_DISTANCE 1
 #endif
 
-#if defined(PERMUTATION_SUPPORT_FOG_SECOND_TERM_INDEX)
-	// The second fog term can be a specialization constant (FMobileFogPS), in which case only the _DEFAULT/_INDEX defines are set
-	UE_DECL(PERMUTATION_SUPPORT_FOG_SECOND_TERM);
-	#define FOG_SECOND_TERM_ENABLED UE_EVAL(PERMUTATION_SUPPORT_FOG_SECOND_TERM)
-#elif defined(PERMUTATION_SUPPORT_FOG_SECOND_TERM)
-	// Another shader has a regular permutation for the second fog term
-	#define FOG_SECOND_TERM_ENABLED PERMUTATION_SUPPORT_FOG_SECOND_TERM
-#else
-	#define FOG_SECOND_TERM_ENABLED 1
+#ifndef PERMUTATION_SUPPORT_FOG_SECOND_TERM
+#define PERMUTATION_SUPPORT_FOG_SECOND_TERM 1
 #endif
 
 #ifndef FOG_MATERIALBLENDING_OVERRIDE
@@ -193,7 +157,7 @@ float3 ComputeInscatteringColor(float3 CameraToReceiver, float CameraToReceiverL
 {
 	half3 Inscattering = FogData.ExponentialFogColorParameter.xyz;
 
-	if (FOG_INSCATTERING_TEXTURE_ENABLED)
+	if (PERMUTATION_SUPPORT_FOG_INSCATTERING_TEXTURE)
 	{
 		BRANCH
 		if (FogData.ExponentialFogParameters3.z > 0)
@@ -322,7 +286,7 @@ half4 GetExponentialHeightFog(float3 WorldPositionRelativeToCamera, float Exclud
 #endif
 
 	// Factor in StartDistance
-	if (FOG_START_DISTANCE_ENABLED)
+	if (PERMUTATION_SUPPORT_FOG_START_DISTANCE)
 	{
 		ExcludeDistance = max(ExcludeDistance, FogData.ExponentialFogParameters.w);
 
@@ -347,7 +311,7 @@ half4 GetExponentialHeightFog(float3 WorldPositionRelativeToCamera, float Exclud
 
 	// Calculate the "shared" line integral (this term is also used for the directional light inscattering) by adding the two line integrals together (from two different height falloffs and densities)
 	float ExponentialHeightLineIntegralShared = CalculateLineIntegralShared(FogData.ExponentialFogParameters.y, RayDirectionZ, RayOriginTerms);
-	if (FOG_SECOND_TERM_ENABLED)
+	if (PERMUTATION_SUPPORT_FOG_SECOND_TERM)
 	{
 		ExponentialHeightLineIntegralShared += CalculateLineIntegralShared(FogData.ExponentialFogParameters2.y, RayDirectionZ, RayOriginTermsSecond);
 	}
@@ -358,11 +322,11 @@ half4 GetExponentialHeightFog(float3 WorldPositionRelativeToCamera, float Exclud
 	half3 DirectionalInscattering = 0;
 
 	// if InscatteringLightDirection.w is negative then it's disabled, otherwise it holds directional inscattering start distance
-	if (FOG_DIRECTIONAL_LIGHT_INSCATTERING_ENABLED)
+	if (PERMUTATION_SUPPORT_FOG_DIRECTIONAL_LIGHT_INSCATTERING)
 	{
 		BRANCH
 		if (FogData.InscatteringLightDirection.w >= 0
-			&& (!FOG_INSCATTERING_TEXTURE_ENABLED || FogData.ExponentialFogParameters3.z == 0))
+			&& (!PERMUTATION_SUPPORT_FOG_INSCATTERING_TEXTURE || FogData.ExponentialFogParameters3.z == 0))
 		{
 	#if PROJECT_SUPPORT_SKY_ATMOSPHERE_AFFECTS_HEIGHFOG
 			const float UniformPhaseFunction = 1.0f / (4.0f * PI);
@@ -468,7 +432,7 @@ half4 CalculateHeightFog(float3 WorldPositionRelativeToCamera, uint EyeIndex, Vi
 	}
 
 	float ExcludeDistance = 0;
-	if (FOG_VOLUMETRIC_FOG_ENABLED)
+	if (PERMUTATION_SUPPORT_VOLUMETRIC_FOG)
 	{
 		float CosAngle = dot(normalize(WorldPositionRelativeToCamera), InView.ViewForward);
 
@@ -578,7 +542,7 @@ float4 CombineVolumetricFog(float4 GlobalFog, float3 VolumeUV, uint EyeIndex, fl
 		return VolumetricFogLookup;
 	}
 
-	if (FOG_VOLUMETRIC_FOG_ENABLED)
+	if (PERMUTATION_SUPPORT_VOLUMETRIC_FOG)
 	{
 		float VolFogStartDistance = 0.0f;
 		if (FogStruct.ApplyVolumetricFog > 0)

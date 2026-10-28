@@ -1543,6 +1543,22 @@ void FShaderCompilerEnvironment::SetDefine(FShaderCompilerDefineNameCache& Name,
 	}
 }
 
+void FShaderCompilerEnvironment::AppendDefine(const TCHAR* Name, const TCHAR* Value)
+{
+	if (Definitions.IsValid())
+	{
+		Definitions->AppendDefine(Name, Value);
+	}
+	else
+	{
+		// Hashing mode has no define state to append to, so hash the call itself; the sequence of calls determines the final value.
+		// The marker keeps an append distinct from a SetDefine of the same value, so switching a call between the two changes the hash.
+		uint8 AppendMarker = '+';
+		*Hasher << AppendMarker;
+		SetDefine(Name, Value);
+	}
+}
+
 bool FShaderCompilerEnvironment::ContainsDefinition(FName Name) const
 {
 	if (Definitions.IsValid())

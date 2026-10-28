@@ -48,9 +48,6 @@ void MobileFogVS(
 #endif //VERTEXSHADER
 
 #if PIXELSHADER
-UE_DECL(PERMUTATION_SUPPORT_HEIGHT_FOG);
-UE_DECL(PERMUTATION_SUPPORT_AERIAL_PERSPECTIVE);
-
 void MobileFogPS(
 	in FStereoPSInput StereoInput,
 	float2 TexCoord : TEXCOORD0,
@@ -68,8 +65,8 @@ void MobileFogPS(
 	float3 WorldPositionRelativeToCamera = ScreenVector.xyz * SceneDepth;
 	float3 TranslatedWorldPosition = WorldPositionRelativeToCamera + GetTranslatedWorldCameraPosFromView(SVPos.xy);
 
-// at least one of these is active
-	if (UE_EVAL(PERMUTATION_SUPPORT_HEIGHT_FOG))
+	// at least one of these is active
+	if (PERMUTATION_SUPPORT_HEIGHT_FOG)
 	{
 		FinalFog = CalculateHeightFog(WorldPositionRelativeToCamera, GetEyeIndex(StereoInput), ResolvedView);
 	}
@@ -143,13 +140,13 @@ void MobileFogPS(
 
 #endif // PERMUTATION_SUPPORT_LOCAL_FOG_VOLUME
 
-	if (FOG_VOLUMETRIC_FOG_ENABLED && FogStruct.ApplyVolumetricFog > 0)
+	if (PERMUTATION_SUPPORT_VOLUMETRIC_FOG && FogStruct.ApplyVolumetricFog > 0)
 	{
 		float3 VolumeUV = ComputeVolumeUVFromTranslatedPos(TranslatedWorldPosition, ResolvedView.TranslatedWorldToClip, ResolvedView);
 		FinalFog = CombineVolumetricFog(FinalFog, VolumeUV, GetEyeIndex(StereoInput), SceneDepth, ResolvedView);
 	}
 
-	if (UE_EVAL(PERMUTATION_SUPPORT_AERIAL_PERSPECTIVE) && ResolvedView.SkyAtmosphereApplyCameraAerialPerspectiveVolume > 0.0f && (DeviceZ != FarDepthValue))
+	if (PERMUTATION_SUPPORT_AERIAL_PERSPECTIVE && ResolvedView.SkyAtmosphereApplyCameraAerialPerspectiveVolume > 0.0f && (DeviceZ != FarDepthValue))
 	{
 		float4 NDCPosition = mul(float4(TranslatedWorldPosition, 1.0f), ResolvedView.TranslatedWorldToClip);
 

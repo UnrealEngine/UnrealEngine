@@ -178,6 +178,12 @@ struct FVulkanPushConstants
 
 // Specialization constant support
 #if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS && ENABLE_SPECIALIZATION_CONSTANTS
-#define UE_DECL(Name) [[vk::constant_id(Name##_INDEX)]] const int Name = 0
-#define UE_EVAL(Name) Name
+	// Name is itself defined as UE_EVAL(Name), so the constant is declared under a pasted name, which is never macro expanded.
+	#define UE_DECL(Name) [[vk::constant_id(Name##_INDEX)]] const int Name##_SPEC = 0
+	// The cast turns "#if Name" into a syntax error instead of a silent 0, since a specialization constant is not a preprocessor value.
+	#define UE_EVAL(Name) ((int)Name##_SPEC)
+
+	#ifdef UE_SPECIALIZATION_CONSTANT_DECLARATIONS
+		UE_SPECIALIZATION_CONSTANT_DECLARATIONS
+	#endif
 #endif

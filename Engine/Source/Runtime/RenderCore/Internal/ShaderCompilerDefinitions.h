@@ -52,6 +52,9 @@ public:
 	void SetDefine(FShaderCompilerDefineNameCache& Name, const TCHAR* Value) { InternalSetValue(FindOrAddMapIndex(Name), Value); }
 	void SetDefine(FShaderCompilerDefineNameCache& Name, const FString& Value) { InternalSetValue(FindOrAddMapIndex(Name), *Value); }
 
+	/** Appends Value to the current value of Name, or sets it like SetDefine if Name has no value yet. */
+	void AppendDefine(FName Name, const TCHAR* Value) { InternalAppendValue(FindOrAddMapIndex(Name), Value); }
+
 	int32 GetIntegerValue(FName Name) const
 	{
 		int32 Result = 0;
@@ -427,6 +430,40 @@ private:
 	{
 		SetValueType(Index, EShaderCompilerDefineVariant::Float);
 		Pairs[Index].ValueFloat = Value;
+	}
+
+	void InternalAppendValue(int32 Index, const TCHAR* Value)
+	{
+		EShaderCompilerDefineVariant ValueType = ValueTypes[Index];
+		if (ValueType == EShaderCompilerDefineVariant::None)
+		{
+			InternalSetValue(Index, Value);
+		}
+		else if (ValueType == EShaderCompilerDefineVariant::String)
+		{
+			StringValues[Pairs[Index].ValueInteger] += Value;
+		}
+		else
+		{
+			// Numeric values must be printed the same way FConstIterator::Value does before appending.  This is reached even when
+			// only strings were appended, since InternalSetValue stores a single digit string as an integer.
+			FString CombinedValue;
+			if (ValueType == EShaderCompilerDefineVariant::Integer)
+			{
+				CombinedValue = FString::Printf(TEXT("%d"), Pairs[Index].ValueInteger);
+			}
+			else if (ValueType == EShaderCompilerDefineVariant::Unsigned)
+			{
+				CombinedValue = FString::Printf(TEXT("%u"), Pairs[Index].ValueUnsigned);
+			}
+			else
+			{
+				check(ValueType == EShaderCompilerDefineVariant::Float);
+				CombinedValue = FString::Printf(SHADER_COMPILER_FLOAT32_FORMAT_STRING, Pairs[Index].ValueFloat);
+			}
+			CombinedValue += Value;
+			InternalSetValue(Index, *CombinedValue);
+		}
 	}
 
 	FORCEINLINE void SetValueType(int32 Index, EShaderCompilerDefineVariant InValueType)

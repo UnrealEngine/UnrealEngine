@@ -375,16 +375,23 @@ public:
 			UE_LOGF(LogShaders, Verbose, "		%ls = %d", TDimension::DefineName, TDimension::ToDefineValue(PermutationVector.DimensionValue));
 		}
 
-		OutEnvironment.SetDefine(TDimension::DefineName, TDimension::ToDefineValue(PermutationVector.DimensionValue));
-
 		if constexpr (TDimension::IsSpecialization)
 		{
 			const int32 SpecializationConstantIndex = OutEnvironment.SpecializationConstantValues.Num();
 			OutEnvironment.SetDefine(TDimension::SpecializationIndexName, SpecializationConstantIndex);
 
+			OutEnvironment.AppendDefine(TEXT("UE_SPECIALIZATION_CONSTANT_DECLARATIONS"), *FString::Printf(TEXT("UE_DECL(%s); "), TDimension::DefineName));
+
+			OutEnvironment.SetDefine(TDimension::SpecializationDefineName, TDimension::ToDefineValue(PermutationVector.DimensionValue));
+			OutEnvironment.SetDefine(TDimension::DefineName, *FString::Printf(TEXT("UE_EVAL(%s)"), TDimension::DefineName));
+
 			TArray<int32>& Values = OutEnvironment.SpecializationConstantValues.AddDefaulted_GetRef();
 			Values.Reserve(TDimension::PermutationCount);
 			TDimension::GetPossibleValues(Values);
+		}
+		else
+		{
+			OutEnvironment.SetDefine(TDimension::DefineName, TDimension::ToDefineValue(PermutationVector.DimensionValue));
 		}
 
 		return PermutationVector.Tail.ModifyCompilationEnvironment(OutEnvironment);
@@ -616,7 +623,8 @@ using FShaderPermutationNone = TShaderPermutationDomain<>;
 #define DECLARE_SHADER_PERMUTATION_IMPL(IsSpecialization,InDefineName,PermutationMetaType,...) \
 	public PermutationMetaType<IsSpecialization,__VA_ARGS__> { \
 	public: \
-		static constexpr const TCHAR* DefineName = IsSpecialization ? TEXT(InDefineName "_DEFAULT") : TEXT(InDefineName); \
+		static constexpr const TCHAR* DefineName = TEXT(InDefineName); \
+		static constexpr const TCHAR* SpecializationDefineName = IsSpecialization ? TEXT(InDefineName "_DEFAULT") : nullptr; \
 		static constexpr const TCHAR* SpecializationIndexName = IsSpecialization ? TEXT(InDefineName "_INDEX") : nullptr; \
 	}
 
@@ -635,13 +643,15 @@ using FShaderPermutationNone = TShaderPermutationDomain<>;
 	public FShaderPermutationBool<SHADER_PERMUTATION> { \
 	public: \
 		static constexpr const TCHAR* DefineName = TEXT(InDefineName); \
+		static constexpr const TCHAR* SpecializationDefineName = nullptr; \
 		static constexpr const TCHAR* SpecializationIndexName = nullptr; \
 	}
 
 #define SHADER_SPECIALIZATION_BOOL(InDefineName) \
 	public FShaderPermutationBool<SHADER_SPECIALIZATION> { \
 	public: \
-		static constexpr const TCHAR* DefineName = TEXT(InDefineName "_DEFAULT"); \
+		static constexpr const TCHAR* DefineName = TEXT(InDefineName); \
+		static constexpr const TCHAR* SpecializationDefineName = TEXT(InDefineName "_DEFAULT"); \
 		static constexpr const TCHAR* SpecializationIndexName = TEXT(InDefineName "_INDEX"); \
 	}
 
