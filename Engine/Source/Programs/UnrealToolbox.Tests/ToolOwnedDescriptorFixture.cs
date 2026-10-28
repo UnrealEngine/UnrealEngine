@@ -1,5 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Text.Json;
 
 namespace UnrealToolbox.Tests
@@ -28,5 +31,32 @@ namespace UnrealToolbox.Tests
 
 		public static JsonElement Section(params ToolOwnedToolDescriptor[] descriptors)
 			=> JsonSerializer.SerializeToElement(descriptors, ToolManifestJson.SerializerOptions);
+	}
+
+	internal sealed class ToolOwnedWindowsEnvironment : IDisposable
+	{
+		readonly Dictionary<string, string?> _previousVariables = new Dictionary<string, string?>(StringComparer.Ordinal);
+
+		public ToolOwnedWindowsEnvironment()
+		{
+			if (OperatingSystem.IsWindows())
+			{
+				return;
+			}
+			foreach (string name in new[] { "SystemRoot", "LOCALAPPDATA", "USERPROFILE", "ProgramFiles", "ProgramFiles(x86)" })
+			{
+				_previousVariables.Add(name, Environment.GetEnvironmentVariable(name));
+				Environment.SetEnvironmentVariable(name, Path.Combine(Path.GetTempPath(), "Toolbox.WindowsEnvironment", name));
+			}
+		}
+
+		public void Dispose()
+		{
+			foreach ((string name, string? value) in _previousVariables)
+			{
+				Environment.SetEnvironmentVariable(name, value);
+			}
+			_previousVariables.Clear();
+		}
 	}
 }

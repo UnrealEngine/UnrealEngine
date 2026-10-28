@@ -605,7 +605,9 @@ namespace UnrealToolbox.Tests
 			Assert.NotNull(failure);
 			Assert.True(failure is IOException or UnauthorizedAccessException);
 			Assert.NotSame(rollbackFailure, failure);
-			Assert.Contains("FileTransaction", failure.StackTrace, StringComparison.Ordinal);
+			Assert.Contains(obstruction, failure.Message, StringComparison.Ordinal);
+			// FileTransaction can be inlined, but the original I/O frames must survive rollback.
+			Assert.Contains("System.IO.", failure.StackTrace, StringComparison.Ordinal);
 			Assert.True(rollbackAttempted);
 			Assert.Equal("A", StagingFixture.ReadPayload(resident.LatestDir));
 			if (failRollback)
