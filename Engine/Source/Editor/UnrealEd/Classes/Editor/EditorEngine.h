@@ -1934,6 +1934,13 @@ public:
 
 	/** Returns information about the currently active Play In Editor session. Unset if there is no active PIE session. */
 	const TOptional<FPlayInEditorSessionInfo> GetPlayInEditorSessionInfo() const { return PlayInEditorSessionInfo; }
+
+	/**
+	 * The play settings of the active Play In Editor session, which a script may have set apart from the Editor
+	 * Preferences (see ULevelEditorSubsystem::EditorRequestBeginPlayWithSettings). The Editor Preferences when no
+	 * session is active. Use this instead of GetDefault<ULevelEditorPlaySettings>() for anything a running session reads.
+	 */
+	UNREALED_API const ULevelEditorPlaySettings* GetPlaySessionSettings() const;
 	
 	/** Returns true if the user has queued a Play in Editor (in VR Mode) or one is currently running. */
 	bool IsVRPreviewActive() const
