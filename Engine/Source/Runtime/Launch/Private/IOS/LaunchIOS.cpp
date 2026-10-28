@@ -494,6 +494,17 @@ void FAppEntry::PlatformInit()
 #if !PLATFORM_TVOS && !PLATFORM_VISIONOS
 		// Update rotation state now the game thread and taskgraph are ready
 		[AppDelegate didRotate:nil];
+
+#if UE_IOS_SCENE_LIFECYCLE
+		// InterfaceOrientation was seeded from the scene before this runs, so didRotate: finds nothing to rotate at
+		// startup and never reaches CacheDisplayMetrics, leaving the safe area insets at zero until the first real
+		// rotation. Read them from the window now; it is already in its final orientation. If didRotate: did queue a
+		// rotation, OrientationChanged and the viewWillTransitionToSize: completion own the insets as usual.
+		if (GIOSDelayRotationUntilPresent && AppDelegate.InterfaceOrientation == [AppDelegate.Window.windowScene interfaceOrientation])
+		{
+			FIOSApplication::UpdateSafeZoneAfterRotation();
+		}
+#endif
 #endif
 	});
 }
