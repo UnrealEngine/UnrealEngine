@@ -117,8 +117,8 @@ private:
 	TArray<UClass*> GetAssetAllowedClasses() const;
 
 	/** Legacy reflected entry point listing the first asset model's simulation model ids. */
-	UFUNCTION(CallInEditor, Meta = (DeprecatedFunction, DeprecationMessage = "Use GetSimulationModelIds instead."))
-	UE_DEPRECATED(6.0, "Use GetSimulationModelIds instead.")
+	UFUNCTION(CallInEditor, Meta = (DeprecatedFunction, DeprecationMessage = "Use GetAssetModelSimulationModelIds instead."))
+	UE_DEPRECATED(6.0, "Use GetAssetModelSimulationModelIds instead.")
 	TArray<FString> GetClothSimulationModelIds() const;
 
 #if WITH_EDITOR
