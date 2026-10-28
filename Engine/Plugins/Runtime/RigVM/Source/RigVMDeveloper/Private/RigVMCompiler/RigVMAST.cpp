@@ -1524,6 +1524,9 @@ FRigVMParserAST::FRigVMParserAST(TArray<URigVMGraph*> InGraphs, URigVMController
 	LastCycleCheckExpr = nullptr;
 	LinksToSkip = InSettings.LinksToSkip;
 
+	// Drop null entries, so the parse never reads a link that was destroyed or never set
+	LinksToSkip.Remove(nullptr);
+
 	check(!InGraphs.IsEmpty());
 
 	// construct the inlined nodes and links information
