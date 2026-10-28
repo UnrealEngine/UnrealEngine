@@ -171,8 +171,10 @@ namespace UE::GameFeatures
 		false,
 		TEXT("Enable batch processing when processing multiple plugins and specified in protocol options."));
 
+	// TODO: FIXME: For now, allow dedicated servers to have missing dependencies
+	constexpr bool bGameFeaturePlugin_AllowMissingOnDemandDependencies_Default = !!UE_SERVER;
 	/*extern*/ TAutoConsoleVariable<bool> CVarAllowMissingOnDemandDependencies(TEXT("GameFeaturePlugin.AllowMissingOnDemandDependencies"),
-		false,
+		bGameFeaturePlugin_AllowMissingOnDemandDependencies_Default,
 		TEXT("Don't fail on missing on demand (IAD) asset dependencies"));
 
 
