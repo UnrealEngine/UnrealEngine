@@ -180,6 +180,8 @@ struct FGfxPipelineDesc
 		}
 	};
 	TArray<FVertexAttribute> VertexAttributes;
+	// Stream indices of the compacted vertex bindings (BindingToStream), so declarations that differ only in stream layout get distinct PSOs
+	uint32 VertexStreamMask = 0;
 
 	struct FRasterizer
 	{
@@ -450,6 +452,11 @@ struct FGfxPipelineDesc
 		}
 
 		if (VertexAttributes != In.VertexAttributes)
+		{
+			return false;
+		}
+
+		if (VertexStreamMask != In.VertexStreamMask)
 		{
 			return false;
 		}

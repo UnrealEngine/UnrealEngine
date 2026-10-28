@@ -1241,6 +1241,7 @@ FArchive& operator << (FArchive& Ar, FGfxPipelineDesc& Entry)
 
 	Ar << Entry.VertexBindings;
 	Ar << Entry.VertexAttributes;
+	Ar << Entry.VertexStreamMask;
 	Ar << Entry.Rasterizer;
 
 	Ar << Entry.DepthStencil;
@@ -2322,6 +2323,8 @@ void FVulkanPipelineStateCacheManager::CreateGfxEntry(const FGraphicsPipelineSta
 		{
 			OutGfxEntry->VertexAttributes[Index].ReadFrom(VBInfo.pVertexAttributeDescriptions[Index]);
 		}
+
+		OutGfxEntry->VertexStreamMask = VertexInputState.GetBindingsMask();
 	}
 
 	const TArray<FVulkanDescriptorSetsLayout::FSetLayout>& Layouts = DescriptorSetLayoutInfo.GetLayouts();

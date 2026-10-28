@@ -1119,6 +1119,12 @@ public:
 
 	bool operator ==(const FVulkanVertexInputStateInfo& Other);
 
+	// The stream indices the compacted bindings came from
+	inline uint32 GetBindingsMask() const
+	{
+		return BindingsMask;
+	}
+
 protected:
 	VkPipelineVertexInputStateCreateInfo Info;
 	uint32 Hash;
