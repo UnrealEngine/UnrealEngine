@@ -40,7 +40,12 @@ private:
 	void SetupQueries_SyncComponentHierarchy(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
 
 	void PostEditorDataStorageUpdate();
+	void RefreshUserFacingOverrides();
 	void SetupQueries_CleanupStalePendingVerseFields(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
+
+	/* Rows synced this update; their FUserFacingOverrideColumn is rebuilt after the update. Not a dirty tag: Mass flushes
+	 * column adds before removes, so a parent's own removal would eat a tag its child set in the same pass. */
+	mutable UE::Editor::DataStorage::FRowHandleArray RowsToRefreshOverrides;
 
 	/* A list of entities that need to update their uninitialized property count alert. Currently, the alert lives on both the component row and
 	 * the entity row since we don't show component rows in the Outliner. Ideally this would be done using a activable processor or sync tags in the future,

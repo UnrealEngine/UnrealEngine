@@ -202,19 +202,11 @@ namespace EntityDetailsLocals
 		}
 		const RowHandle RepresentedRow = Collection->Rows[0];
 
-		if (UE::SceneGraphEditorUtil::RepresentsSceneGraphEntity(*CoreProvider, *TedsRowAdapter))
+		if (UE::SceneGraphEditorUtil::RepresentsSceneGraphEntity(*CoreProvider, *TedsRowAdapter) ||
+			UE::SceneGraphEditorUtil::RepresentsSceneGraphComponent(*CoreProvider, *TedsRowAdapter))
 		{
-			const FEntityUserFacingOverrideColumn* StateColumn = CoreProvider->GetColumn<FEntityUserFacingOverrideColumn>(RepresentedRow);
-			return FOutlinerIconWidgetLogic::GetOverrideBadgeStyle(StateColumn
-				? StateColumn->UserFacingOverriddenState
-				: EOverriddenState::NoOverrides);
-		}
-		if (UE::SceneGraphEditorUtil::RepresentsSceneGraphComponent(*CoreProvider, *TedsRowAdapter))
-		{
-			const FComponentUserFacingOverrideColumn* StateColumn = CoreProvider->GetColumn<FComponentUserFacingOverrideColumn>(RepresentedRow);
-			return FOutlinerIconWidgetLogic::GetOverrideBadgeStyle(StateColumn
-				? StateColumn->UserFacingOverriddenState
-				: EOverriddenState::NoOverrides);
+			const FUserFacingOverrideColumn* StateColumn = CoreProvider->GetColumn<FUserFacingOverrideColumn>(RepresentedRow);
+			return FOutlinerIconWidgetLogic::GetOverrideBadgeStyle(StateColumn ? StateColumn->UserFacingOverriddenState : EOverriddenState::NoOverrides);
 		}
 		return {};
 	}

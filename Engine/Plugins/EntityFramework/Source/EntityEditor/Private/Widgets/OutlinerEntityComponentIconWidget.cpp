@@ -15,7 +15,7 @@ void UOutlinerEntityComponentIconWidgetFactory::RegisterWidgetConstructors(UE::E
 	using namespace UE::Editor::DataStorage::Queries;
 
 	// Define custom component icon. The inherited FOutlinerIconWidgetLogic will route the override
-	// badge through FComponentUserFacingOverrideColumn instead of the generic FObjectOverrideColumn
+	// badge through FUserFacingOverrideColumn instead of the generic FObjectOverrideColumn
 	DataStorageUi.RegisterWidgetFactory<FOutlinerEntityComponentIconWidgetConstructor>(
 		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("SceneOutliner", "RowLabel", "Icon").GeneratePurposeID()),
 		TColumn<FEntityComponentTag>() && (TColumn<FTypedElementClassTypeInfoColumn>() || TColumn<FTypedElementScriptStructTypeInfoColumn>()));
@@ -31,7 +31,7 @@ struct FOutlinerEntityComponentIconWidgetLogic : public FOutlinerIconWidgetLogic
 	virtual EOverriddenState GetOverriddenState(const UE::Editor::DataStorage::ICoreProvider& Storage,
 		UE::Editor::DataStorage::RowHandle Row) const override
 	{
-		const FComponentUserFacingOverrideColumn* Column = Storage.GetColumn<FComponentUserFacingOverrideColumn>(Row);
+		const FUserFacingOverrideColumn* Column = Storage.GetColumn<FUserFacingOverrideColumn>(Row);
 		return Column ? Column->UserFacingOverriddenState : EOverriddenState::NoOverrides;
 	}
 };

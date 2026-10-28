@@ -476,8 +476,23 @@ namespace UE::SceneGraphEditorUtil
 
 	/** Returns the Overridden State of the given Component, adjusted in a user-presentable way, e.g. by only including public properties. */
 	ENTITYEDITOR_API EOverriddenState GetUserFacingOverriddenState(TNotNull<verse::component*> Component);
-	/** Returns the Overridden State of the given Entity, adjusted in a user-presentable way, e.g. by only including public properties. */
+	/**
+	 * The entity's own overridden state as presented: public properties and components, child entities excluded.
+	 * Descendants are rolled up into FUserFacingOverrideColumn by the entity sync queries; see GetDisplayedOverriddenState.
+	 */
 	ENTITYEDITOR_API EOverriddenState GetUserFacingOverriddenState(TNotNull<verse::entity*> Entity);
+
+	/**
+	 * The state the outliner badge shows for an entity or component, from its FUserFacingOverrideColumn: its own state, or
+	 * SubObjectsHasOverrides when only a descendant entity has one. NoOverrides without a row or column.
+	 */
+	ENTITYEDITOR_API EOverriddenState GetDisplayedOverriddenState(TNotNull<const UObject*> EntityOrComponent);
+
+	/**
+	 * True when this entity authored (did not inherit) an add, remove or replace of a child entity. A removed child has
+	 * no row of its own, so this is how its removal is seen.
+	 */
+	ENTITYEDITOR_API bool HasUserFacingChildStructuralChange(TNotNull<verse::entity*> Entity);
 
 	/**
 	 * Collects the user-facing override descriptors for an entity, approximating the filter that

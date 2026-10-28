@@ -243,72 +243,80 @@ namespace EntitySyncQueriesLocals
 		}
 	}
 
-	// Dirty every ancestor entity row: an ancestor re-evaluates the whole subtree with its own filter,
-	// so a descendant change can flip an ancestor without flipping the rows in between. Caller must
-	// .AccessesHierarchy + register the entity-row filter as its first .DependsOn().SubQuery(...).
-	void MarkAncestorEntityRowsOverrideDirty(
-		UE::Editor::DataStorage::Queries::IQueryContext& Context,
-		UE::Editor::DataStorage::RowHandle Row)
+	// An absent column reads as NoOverrides.
+	EOverriddenState GetStoredState(const FUserFacingOverrideColumn* Column)
 	{
-		using namespace UE::Editor::DataStorage;
-		using namespace UE::Editor::DataStorage::Queries;
-
-		RowHandle Current = Row;
-		constexpr int32 MaxAncestorWalkDepth = 256; // Backstop against hierarchy cycles, not an expected depth.
-		for (int32 Depth = 0; Depth < MaxAncestorWalkDepth; ++Depth)
-		{
-			const RowHandle ParentRow = Context.GetParentRow(Current);
-			if (ParentRow == InvalidRowHandle)
-			{
-				return;
-			}
-			
-			const FQueryResult Result = Context.RunSubquery(0 /*Entity Row Subquery*/, ParentRow, CreateSubqueryCallbackBinding(
-				[](ISubqueryContext& SubContext, RowHandle TargetRow)
-				{
-					SubContext.AddColumns<FEntityOverrideAggregateDirtyTag>(TargetRow);
-				}));
-			if (Result.Count == 0)
-			{
-				return;
-			}
-			Current = ParentRow;
-		}
-		ensureMsgf(false, TEXT("MarkAncestorEntityRowsOverrideDirty aborted after %d levels - hierarchy cycle?"), MaxAncestorWalkDepth);
+		return Column ? Column->UserFacingOverriddenState : EOverriddenState::NoOverrides;
 	}
 
-	// Recompute a row's user-facing override column and, on an actual flip, dirty its ancestor entities. TColumn =
-	// per-row override column, TObject = matching verse type. Shared by both processors below.
-	template<typename TColumn, typename TObject>
-	void RefreshUserFacingOverride(
-		UE::Editor::DataStorage::Queries::IQueryContext& Context,
-		UE::Editor::DataStorage::ICoreProvider& Storage,
-		FOverridableManager& OverridableManager,
-		UE::Editor::DataStorage::RowHandle Row,
-		UObject* Object)
+	// SubObjectsHasOverrides is only composed onto NoOverrides, so it decomposes back to the object's own state.
+	EOverriddenState GetSelfState(EOverriddenState StoredState)
 	{
-		// No column == "NoOverrides" for the icon. Capture the prior state before we overwrite it so we can
-		// detect a genuine flip and only then propagate.
-		const TColumn* Existing = Storage.GetColumn<TColumn>(Row);
-		const EOverriddenState OldState = Existing ? Existing->UserFacingOverriddenState : EOverriddenState::NoOverrides;
-		EOverriddenState NewState = EOverriddenState::NoOverrides;
+		return StoredState == EOverriddenState::SubObjectsHasOverrides ? EOverriddenState::NoOverrides : StoredState;
+	}
 
-		TObject* Typed = Cast<TObject>(Object);
-		if (Typed && OverridableManager.IsEnabled(Typed))
+	bool WriteUserFacingOverride(UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle Row, EOverriddenState State)
+	{
+		if (GetStoredState(Storage.GetColumn<FUserFacingOverrideColumn>(Row)) == State)
 		{
-			NewState = UE::SceneGraphEditorUtil::GetUserFacingOverriddenState(Typed);
-			Context.AddColumn(Row, TColumn{ .UserFacingOverriddenState = NewState });
+			return false;
 		}
-		else
+		Storage.AddColumn(Row, FUserFacingOverrideColumn{ .UserFacingOverriddenState = State });
+		return true;
+	}
+
+	// A removed child has no row, so its removal comes from the entity's own override nodes.
+	EOverriddenState ComposeEntityOverriddenState(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::ICompatibilityProvider& Compatibility,
+		TNotNull<verse::entity*> Entity,
+		EOverriddenState SelfState)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		if (SelfState != EOverriddenState::NoOverrides)
 		{
-			// Also clears a stale column when the object is gone, so the state can't linger past its row.
-			Context.RemoveColumns<TColumn>(Row);
+			return SelfState;
+		}
+		bool bHasOverridesInside = UE::SceneGraphEditorUtil::HasUserFacingChildStructuralChange(Entity);
+		if (!bHasOverridesInside)
+		{
+			FForEachEntityHelper::ForEachEntity(Entity, [&Storage, &Compatibility, &bHasOverridesInside](TNotNull<verse::entity*> Child)
+				{
+					const RowHandle ChildRow = Compatibility.FindRowWithCompatibleObject(static_cast<const UObject*>(Child));
+					bHasOverridesInside = GetStoredState(Storage.GetColumn<FUserFacingOverrideColumn>(ChildRow)) != EOverriddenState::NoOverrides;
+					return !bHasOverridesInside;
+				});
+		}
+		return bHasOverridesInside ? EOverriddenState::SubObjectsHasOverrides : EOverriddenState::NoOverrides;
+	}
+
+	// Returns the parent row to revisit, or InvalidRowHandle when the column did not change.
+	UE::Editor::DataStorage::RowHandle RefreshEntityUserFacingOverride(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::ICompatibilityProvider& Compatibility,
+		UE::Editor::DataStorage::RowHandle Row,
+		bool bRecomputeSelf)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		const FTypedElementUObjectColumn* ObjectColumn = Storage.GetColumn<FTypedElementUObjectColumn>(Row);
+		verse::entity* Entity = ObjectColumn ? Cast<verse::entity>(ObjectColumn->Object.Get()) : nullptr;
+		if (!Entity)
+		{
+			return InvalidRowHandle;
 		}
 
-		if (NewState != OldState)
+		const EOverriddenState SelfState = bRecomputeSelf
+			? UE::SceneGraphEditorUtil::GetUserFacingOverriddenState(Entity)
+			: GetSelfState(GetStoredState(Storage.GetColumn<FUserFacingOverrideColumn>(Row)));
+		const EOverriddenState State = ComposeEntityOverriddenState(Storage, Compatibility, Entity, SelfState);
+		if (!WriteUserFacingOverride(Storage, Row, State))
 		{
-			MarkAncestorEntityRowsOverrideDirty(Context, Row);
+			return InvalidRowHandle;
 		}
+		verse::entity* Parent = Entity->GetParentNative();
+		return Parent ? Compatibility.FindRowWithCompatibleObject(static_cast<const UObject*>(Parent)) : InvalidRowHandle;
 	}
 }
 
@@ -327,7 +335,9 @@ void UEntitySyncQueries::PostEditorDataStorageUpdate()
 	using namespace UE::Editor::DataStorage;
 
 	static FName AlertName = FName("UninitializedAlert_Entity");
-	
+
+	RefreshUserFacingOverrides();
+
 	// Iterate children in the Entity->Component hierarchy (i.e all child components) and gather their uninit component count to add an alert
 	// to the entity; sub-entities report through their own alert
 	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
@@ -368,6 +378,67 @@ void UEntitySyncQueries::PostEditorDataStorageUpdate()
 			EntitiesToUpdateAlerts.Empty();
 		}
 		
+	}
+}
+
+void UEntitySyncQueries::RefreshUserFacingOverrides()
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace EntitySyncQueriesLocals;
+
+	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	ICompatibilityProvider* Compatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+	if (!Storage || !Compatibility)
+	{
+		return;
+	}
+
+	// Components first: their overrides are part of the owning entity's own state.
+	FOverridableManager& OverridableManager = FOverridableManager::Get();
+	FRowHandleArray EntityRows;
+	RowsToRefreshOverrides.MakeUnique();
+	for (RowHandle Row : RowsToRefreshOverrides.GetRows())
+	{
+		const FTypedElementUObjectColumn* ObjectColumn = Storage->GetColumn<FTypedElementUObjectColumn>(Row);
+		UObject* Object = ObjectColumn ? ObjectColumn->Object.Get() : nullptr;
+		if (verse::component* Component = Cast<verse::component>(Object))
+		{
+			WriteUserFacingOverride(*Storage, Row, OverridableManager.IsEnabled(Component)
+				? UE::SceneGraphEditorUtil::GetUserFacingOverriddenState(Component)
+				: EOverriddenState::NoOverrides);
+			if (verse::entity* OwningEntity = Component->GetEntity())
+			{
+				EntityRows.Add(Compatibility->FindRowWithCompatibleObject(static_cast<const UObject*>(OwningEntity)));
+			}
+		}
+		else if (Cast<verse::entity>(Object))
+		{
+			EntityRows.Add(Row);
+		}
+		else if (ObjectColumn)
+		{
+			Storage->RemoveColumns<FUserFacingOverrideColumn>(Row);
+		}
+	}
+	RowsToRefreshOverrides.Empty();
+
+	// One wave per hierarchy level, so a parent is refreshed once however many of its children changed.
+	FRowHandleArray Parents;
+	bool bRecomputeSelf = true;
+	while (!EntityRows.IsEmpty())
+	{
+		EntityRows.MakeUnique();
+		for (RowHandle Row : EntityRows.GetRows())
+		{
+			const RowHandle Parent = RefreshEntityUserFacingOverride(*Storage, *Compatibility, Row, bRecomputeSelf);
+			if (Parent != InvalidRowHandle)
+			{
+				Parents.Add(Parent);
+			}
+		}
+		EntityRows = MoveTemp(Parents);
+		Parents.Reset();
+		bRecomputeSelf = false;
 	}
 }
 
@@ -825,76 +896,20 @@ void UEntitySyncQueries::SetupQueries_SyncPrefabOverride(UE::Editor::DataStorage
 			.All<FEntityTag, FTypedElementSyncFromWorldTag>()
 		.Compile());
 	
-	// Subquery used by the propagation observer and processors below to confirm an ancestor is an entity row
-	// before dirtying it (MarkAncestorEntityRowsOverrideDirty). Level/simulation roots are excluded: they are
-	// hidden from the UI, so recomputing their override state would be wasted work.
-	const QueryHandle EntityRowSubquery = DataStorage.RegisterQuery(
-		Select()
-		.Where()
-			.All<FEntityTag>()
-			.None<FLevelEntityTag, FSimulationEntityTag>()
-		.Compile());
-
+	// Columns are rebuilt after the update (RefreshUserFacingOverrides), when the children's columns are current.
 	DataStorage.RegisterQuery(
 		Select(
-			TEXT("Update Prefab User-Facing Override"),
+			TEXT("Queue User-Facing Override Refresh"),
 			FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
 				.SetExecutionMode(EExecutionMode::GameThread),
-			[&OverridableManager, &DataStorage](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& ObjectColumn)
+			[this](IQueryContext& Context, const RowHandle* Rows)
 			{
-				// Recompute + propagate on flip. This processor path also catches an override toggled with no value
-				// delta, which refreshes this row but fires no sync-tag OnAdd for the observer to see.
-				RefreshUserFacingOverride<FEntityUserFacingOverrideColumn, entity>(
-					Context, DataStorage, OverridableManager, Row, ObjectColumn.Object.Get());
-
-				// The aggregate dirty tag only lives on entity rows; consume it now that we've recomputed. The sync
-				// tag itself is cleaned up by the TEDS core at frame end, so we don't touch it.
-				Context.RemoveColumns<FEntityOverrideAggregateDirtyTag>(Row);
+				RowsToRefreshOverrides.Append(TConstArrayView<RowHandle>(Rows, Context.GetRowCount()));
 			})
-		.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
 		.Where()
-			.All<FEntityTag>()
-			.Any<FTypedElementSyncFromWorldTag, FEntityOverrideAggregateDirtyTag>()
-		.DependsOn()
-			.SubQuery(EntityRowSubquery)
-		.Compile());
-
-	// Re-aggregate ancestor override icons on ANY descendant world-sync. This must be unconditional (not gated on
-	// the descendant's own state flipping): an ancestor re-evaluates the subtree with its own filter, so an edit to
-	// an already-overridden child changes the ancestor without flipping the child. The processors' flip-propagation
-	// only supplements this for edits that refresh a row without firing a sync-tag OnAdd.
-	DataStorage.RegisterQuery(
-		Select(
-			TEXT("Propagate entity sync up the hierarchy for override aggregation"),
-			FObserver::OnAdd<FTypedElementSyncFromWorldTag>().SetExecutionMode(EExecutionMode::GameThread),
-			[](IQueryContext& Context, const RowHandle Row)
-			{
-				MarkAncestorEntityRowsOverrideDirty(Context, Row);
-			})
-		.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
-		.Where()
+			.All<FTypedElementSyncFromWorldTag>()
 			.Any<FEntityTag, FEntityComponentTag>()
-		.DependsOn()
-			.SubQuery(EntityRowSubquery)
-		.Compile());
-
-	// Currently, we only sync the user facing column for components since we don't utilize the FObjectOverrideColumn on components anywhere
-	DataStorage.RegisterQuery(
-		Select(
-			TEXT("Update Component User-Facing Override"),
-			FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
-				.SetExecutionMode(EExecutionMode::GameThread),
-			[&OverridableManager, &DataStorage](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& ObjectColumn)
-			{
-				// On a component flip, dirty all ancestor entities so they re-aggregate (the observer covers the rest).
-				RefreshUserFacingOverride<FComponentUserFacingOverrideColumn, component>(
-					Context, DataStorage, OverridableManager, Row, ObjectColumn.Object.Get());
-			})
-		.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
-		.Where()
-			.All<FEntityComponentTag, FTypedElementSyncFromWorldTag>()
-		.DependsOn()
-			.SubQuery(EntityRowSubquery)
+			.None<FLevelEntityTag, FSimulationEntityTag>() // Hidden from the UI; the walk-up still reaches them as parents.
 		.Compile());
 }
 

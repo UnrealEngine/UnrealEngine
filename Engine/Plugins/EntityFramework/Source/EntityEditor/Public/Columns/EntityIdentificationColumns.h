@@ -69,30 +69,15 @@ struct FPrefabColumn final : public FEditorDataStorageColumn
 	ECorePrefabType Type;
 };
 
-// Entities can have a separate user-facing override that is shown in the UI over the state in FObjectOverrideColumn
+// Override state of entity and component rows as presented: the engine state minus placement noise. An absent
+// column means NoOverrides.
 USTRUCT(meta = (DisplayName = "User Facing Override"))
-struct FEntityUserFacingOverrideColumn final : public FEditorDataStorageColumn
+struct FUserFacingOverrideColumn final : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 
-	EOverriddenState UserFacingOverriddenState;
-};
-
-// Entity components can have a separate user-facing override that is shown in the UI over the state in FObjectOverrideColumn
-USTRUCT(meta = (DisplayName = "Component User Facing Override"))
-struct FComponentUserFacingOverrideColumn final : public FEditorDataStorageColumn
-{
-	GENERATED_BODY()
-
-	EOverriddenState UserFacingOverriddenState;
-};
-
-// Dirties an entity row whose aggregated FEntityUserFacingOverrideColumn needs recomputing because a descendant
-// changed. Set by the sync-propagation observer + user-facing override processors in EntitySyncQueries.cpp.
-USTRUCT(meta = (DisplayName = "Entity Override Aggregate Dirty"))
-struct FEntityOverrideAggregateDirtyTag final : public FEditorDataStorageTag
-{
-	GENERATED_BODY()
+	// SubObjectsHasOverrides: only a descendant entity has overrides. Any other value is the object's own state.
+	EOverriddenState UserFacingOverriddenState = EOverriddenState::NoOverrides;
 };
 
 // Dirties an entity row whose IDO status alerts (placeholders, loose properties) need re-evaluating because a

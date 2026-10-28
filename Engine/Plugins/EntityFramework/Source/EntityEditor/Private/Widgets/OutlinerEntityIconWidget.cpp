@@ -136,7 +136,7 @@ struct FOutlinerEntityIconWidgetLogic : public FOutlinerIconWidgetLogic
 	virtual EOverriddenState GetOverriddenState(const UE::Editor::DataStorage::ICoreProvider& Storage,
 		UE::Editor::DataStorage::RowHandle Row) const override
 	{
-		const FEntityUserFacingOverrideColumn* Column = Storage.GetColumn<FEntityUserFacingOverrideColumn>(Row);
+		const FUserFacingOverrideColumn* Column = Storage.GetColumn<FUserFacingOverrideColumn>(Row);
 		return Column ? Column->UserFacingOverriddenState : EOverriddenState::NoOverrides;
 	}
 

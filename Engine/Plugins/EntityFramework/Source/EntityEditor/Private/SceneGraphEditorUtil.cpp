@@ -1723,18 +1723,9 @@ void UE::SceneGraphEditorUtil::LogOverrides(TNonNullPtr<UObject> InObject, EOver
 	
 }
 
-EOverriddenState UE::SceneGraphEditorUtil::GetUserFacingOverriddenState(TNotNull<verse::component*> Component)
-{
-	return FOverridableManager::Get().GetOverriddenState(Component, [](TNotNull<const FProperty*> Property)
-		{
-			return Property->HasAllPropertyFlags(CPF_Edit);
-		});
-}
-
 namespace UE::SceneGraphEditorUtilLocals
 {
-	// True if this entity is a "root" for override-icon purposes (topmost world instance or prefab-editor CDO).
-	// For these, creation/placement noise (transform, auto-added components, cached bounds, back-refs) is suppressed.
+	// Topmost world instance or prefab-editor CDO: its own Added state and its own transform component are not overrides.
 	bool IsUserFacingRoot(TNotNull<const verse::entity*> Entity)
 	{
 		if (verse::entity* Parent = Entity->GetParentNative())
@@ -1747,29 +1738,76 @@ namespace UE::SceneGraphEditorUtilLocals
 	}
 } // namespace UE::SceneGraphEditorUtilLocals
 
+EOverriddenState UE::SceneGraphEditorUtil::GetDisplayedOverriddenState(TNotNull<const UObject*> EntityOrComponent)
+{
+	using namespace UE::Editor::DataStorage;
+
+	const ICoreProvider* DataStorage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	const ICompatibilityProvider* DataStorageCompatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+	if (!DataStorage || !DataStorageCompatibility)
+	{
+		return EOverriddenState::NoOverrides;
+	}
+	const RowHandle Row = DataStorageCompatibility->FindRowWithCompatibleObject(static_cast<const UObject*>(EntityOrComponent));
+	const FUserFacingOverrideColumn* Column = DataStorage->GetColumn<FUserFacingOverrideColumn>(Row);
+	return Column ? Column->UserFacingOverriddenState : EOverriddenState::NoOverrides;
+}
+
+EOverriddenState UE::SceneGraphEditorUtil::GetUserFacingOverriddenState(TNotNull<verse::component*> Component)
+{
+	return FOverridableManager::Get().GetOverriddenState(Component, [](TNotNull<const FProperty*> Property)
+		{
+			return Property->HasAllPropertyFlags(CPF_Edit);
+		});
+}
+
+bool UE::SceneGraphEditorUtil::HasUserFacingChildStructuralChange(TNotNull<verse::entity*> Entity)
+{
+	FProperty* OwnedEntitiesProperty = verse::entity::StaticClass()->FindPropertyByName(verse::entity::GetOwnedEntitiesPropertyFName());
+	if (!ensure(OwnedEntitiesProperty))
+	{
+		return false;
+	}
+
+	FPropertyVisitorPath Path;
+	Path.Push(FPropertyVisitorInfo(OwnedEntitiesProperty));
+	bool bInherited = false;
+	const FOverriddenPropertyNode* Node = nullptr;
+	const EOverriddenPropertyOperation Operation = FOverridableManager::Get().GetOverriddenPropertyOperation(Entity, Path, &bInherited, &Node);
+	if (Operation == EOverriddenPropertyOperation::None || bInherited)
+	{
+		return false;
+	}
+	if (Operation != EOverriddenPropertyOperation::Modified)
+	{
+		return true;
+	}
+	return Node && Node->GetSubPropertyNodes().ContainsByPredicate([](const FOverriddenPropertyNode& SubNode)
+		{
+			const EOverriddenPropertyOperation SubOperation = SubNode.GetOperation();
+			return SubOperation == EOverriddenPropertyOperation::Add ||
+				SubOperation == EOverriddenPropertyOperation::Remove ||
+				SubOperation == EOverriddenPropertyOperation::Replace;
+		});
+}
+
 EOverriddenState UE::SceneGraphEditorUtil::GetUserFacingOverriddenState(TNotNull<verse::entity*> Entity)
 {
+	// OwnedEntities is not CPF_Edit and not named here, so child entities do not count; see FUserFacingOverrideColumn.
 	auto PropertyPredicate = [](TNotNull<const FProperty*> Property)
 		{
 			return Property->HasAllPropertyFlags(CPF_Edit) ||
-				Property->GetFName() == verse::entity::GetComponentsPropertyFName() ||
-				Property->GetFName() == verse::entity::GetOwnedEntitiesPropertyFName();
+				Property->GetFName() == verse::entity::GetComponentsPropertyFName();
 		};
-	
-	if (!UE::SceneGraphEditorUtilLocals::IsUserFacingRoot(Entity))
-	{
-		return FOverridableManager::Get().GetOverriddenState(Entity, PropertyPredicate, {}, nullptr, false, {});
-	}
-	
-	// Rooted: same reliable whole-object evaluation as non-root, but (a) skip the "this object was added" state so
-	// placing a fresh prefab isn't an override, and (b) exclude this entity's OWN transform component so placement
-	// movement isn't either. Nested entities recurse with their own state, so a modified/moved child still counts.
-	const UObject* RootTransform = Entity->GetComponentByType<verse::transform_component>();
+	// Rooted: skip the "this object was added" state so placing a fresh prefab isn't an override, and exclude this
+	// entity's OWN transform component so placement movement isn't either.
+	const bool bIsRoot = UE::SceneGraphEditorUtilLocals::IsUserFacingRoot(Entity);
+	const UObject* RootTransform = bIsRoot ? Entity->GetComponentByType<verse::transform_component>() : nullptr;
 	auto SubObjectPredicate = [RootTransform](TNotNull<const UObject*> SubObject)
 		{
-			return SubObject != RootTransform;
+			return SubObject != RootTransform && !SubObject->IsA<verse::entity>();
 		};
-	return FOverridableManager::Get().GetOverriddenState(Entity, PropertyPredicate, {}, nullptr, /*bSkipAddedState*/ true, SubObjectPredicate);
+	return FOverridableManager::Get().GetOverriddenState(Entity, PropertyPredicate, {}, nullptr, /*bSkipAddedState*/ bIsRoot, SubObjectPredicate);
 }
 
 void UE::SceneGraphEditorUtil::GetUserFacingOverrideDescriptors(TNotNull<verse::entity*> Entity, TArray<FOverrideDesc>& OutDescs, int32 MaxCount)
