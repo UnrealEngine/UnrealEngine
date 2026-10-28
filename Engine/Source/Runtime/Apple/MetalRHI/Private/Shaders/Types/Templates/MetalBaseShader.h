@@ -25,9 +25,11 @@
 #include "Shaders/Debugging/MetalShaderDebugCache.h"
 #include "Shaders/MetalCompiledShaderKey.h"
 #include "Shaders/MetalCompiledShaderCache.h"
+#include "Shaders/MetalShaderUnloadHooks.h"
 #include "Templates/SharedPointer.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "RHICoreShader.h"
+#include <atomic>
 
 
 extern MTL::LanguageVersion ValidateVersion(uint32 Version);
@@ -37,6 +39,7 @@ extern MTL::LanguageVersion ValidateVersion(uint32 Version);
 
 
 class FMetalShaderPipeline;
+class FMetalUnloadingIoStoreShaderCodeArchive;
 typedef TSharedPtr<FMetalShaderPipeline, ESPMode::ThreadSafe> FMetalShaderPipelinePtr;
 
 /**
@@ -91,6 +94,20 @@ struct FMetalShaderObjects
 
 	// Compute pipelines keyed by specialization constant hash (0 = no spec constants)
 	TMap<uint64, FMetalShaderPipelinePtr> ComputePipelines;
+
+	// Idle shader unloader state (MetalUnloadingIoStoreShaderCodeArchive.cpp). Left at its defaults while the unloader is inactive.
+
+	/** The device Library is rebuilt through. Set by Init, before the shader is shared with any other thread. */
+	FMetalDevice* Device = nullptr;
+
+	/** When Library was last handed out or rebuilt. The hand-out stamps it without Lock; the unload pass compares it under Lock. */
+	std::atomic<double> LastUsedTime{0.0};
+
+	/** The archive Library can be rebuilt from, null until the shader is registered and once that archive detaches. Guarded by Lock. */
+	FMetalUnloadingIoStoreShaderCodeArchive* UnloaderArchive = nullptr;
+
+	/** Index of the shader in UnloaderArchive. Guarded by Lock. */
+	int32 ShaderIndex = INDEX_NONE;
 };
 
 struct FMetalShaderData
@@ -119,6 +136,9 @@ struct FMetalShaderData
 
     /** Unique identifier for the owning FRHIShaderLibrary, used to scope the compiled shader cache per library. 0 if no library. */
     uint64 LibrarySeed = 0;
+
+    /** True when Init built the library from the offline compiled code, the only thing it can be rebuilt from. */
+    bool bOfflineCompiled = false;
 
     /** The shader's Metal objects. Never reassigned. Separate allocation lets expired archive weak pointers retain only the control block. */
     const TSharedRef<FMetalShaderObjects> Objects = MakeShareable(new FMetalShaderObjects());
@@ -169,6 +189,54 @@ struct FMetalShaderData
     }
 };
 
+/**
+ * Builds an MTLLibrary from the offline compiled code SourceCode & BufferSize locate inside CreateShaderDesc.Code.
+ * Shared by Init and the idle shader unloader, which rebuilds a library it released from the very same code.
+ */
+inline MTLLibraryPtr MetalBuildShaderLibrary(FMetalDevice& Device, const FRHICreateShaderDesc& CreateShaderDesc, const ANSICHAR* SourceCode, uint32 BufferSize, uint64 LibrarySeed)
+{
+	dispatch_data_t GCDBuffer;
+	if (CreateShaderDesc.CodeOwner.IsValid())
+	{
+		// Hold a reference until the MTLLibrary is done using it
+		__block auto OwnerCopy = CreateShaderDesc.CodeOwner;
+		GCDBuffer = dispatch_data_create(SourceCode, BufferSize, nil, ^{
+			OwnerCopy.Reset();
+		});
+
+		// Append seed data after the metallib content to prevent Metal's
+		// newLibrary cache from returning a cached library. Metal's cache key appears
+		// to be based on the full dispatch_data bytes, so appending unique data
+		// ensures each library is treated as distinct.
+		if (LibrarySeed != 0)
+		{
+			uint64* SeedData = new uint64;
+			*SeedData = LibrarySeed;
+			dispatch_data_t SeedBuffer = dispatch_data_create(SeedData, sizeof(uint64), nil, ^{ delete SeedData; });
+			dispatch_data_t CombinedBuffer = dispatch_data_create_concat(GCDBuffer, SeedBuffer);
+			dispatch_release(GCDBuffer);
+			dispatch_release(SeedBuffer);
+			GCDBuffer = CombinedBuffer;
+		}
+	}
+	else
+	{
+		// Create a copy of the memory
+		GCDBuffer = dispatch_data_create(SourceCode, BufferSize, nil, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+	}
+
+	// load up the already compiled shader
+	FMetalCompilationResult CompileResult = Device.GetCompiler()->CompileLibrary(GCDBuffer);
+	dispatch_release(GCDBuffer);
+
+	if (!CompileResult.bSuccess)
+	{
+		UE_LOGF(LogMetal, Display, "Failed to create library: %ls", *NSStringToFString(CompileResult.Error->description()));
+	}
+
+	return CompileResult.Library;
+}
+
 template<typename BaseResourceType, int32 ShaderType>
 class TMetalBaseShader : public BaseResourceType, public FMetalShaderData
 {
@@ -196,9 +264,13 @@ public:
 		return FString::Printf(TEXT("Main_%0.8x_%0.8x"), SourceLen, SourceCRC);
 	}
 
-	/** The shader's MTLLibrary, for high-level pipeline creation. */
+	/** The shader's MTLLibrary, for high-level pipeline creation. Rebuilt on demand if the unloader released it. */
 	MTLLibraryPtr GetLibrary() const
 	{
+		if (MetalShaderUnload::IsActive())
+		{
+			return MetalShaderUnload::GetShaderLibrary(Device, Objects);
+		}
 		FReadScopeLock ReadLock(Objects->Lock);
 		return Objects->Library;
 	}
@@ -350,6 +422,8 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(const FRHICreateShader
 		bForceTextShaders = FParse::Param(FCommandLine::Get(),TEXT("metalshaderdebug"));
 		bHasShaderSource = (ShaderSource && FCStringAnsi::Strlen(ShaderSource) > 0);
 	}
+
+	bOfflineCompiled = bOfflineCompile METAL_DEBUG_OPTION(&& !(bHasShaderSource && bForceTextShaders));
 	
 	if (!bHasShaderSource)
 	{
@@ -377,6 +451,7 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(const FRHICreateShader
 
 	// Until construction finishes no other thread uses Library or Functions, so Init sets them without locking.
 	Objects->Library = InLibrary;
+	Objects->Device = &Device;
 
 	LibrarySeed = reinterpret_cast<uint64>(CreateShaderDesc.Library);
 
@@ -410,7 +485,7 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(const FRHICreateShader
 	Bindings = Header.Bindings;
 	if (bNeedsCompiling || !Objects->Library)
 	{
-		if (bOfflineCompile METAL_DEBUG_OPTION(&& !(bHasShaderSource && bForceTextShaders)))
+		if (bOfflineCompiled)
 		{
 			if (InLibrary)
 			{
@@ -420,45 +495,7 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(const FRHICreateShader
 			{
 				// Archived shaders should never get in here.
 				check(!(Header.CompileFlags & (1 << CFLAG_Archive)) || BufferSize > 0);
-				dispatch_data_t GCDBuffer;
-				if (CreateShaderDesc.CodeOwner.IsValid())
-				{
-					// Hold a reference until the MTLLibrary is done using it
-					__block auto OwnerCopy = CreateShaderDesc.CodeOwner;
-					GCDBuffer = dispatch_data_create(SourceCode, BufferSize, nil, ^{
-						OwnerCopy.Reset();
-					});
-
-					// Append seed data after the metallib content to prevent Metal's
-					// newLibrary cache from returning a cached library. Metal's cache key appears
-					// to be based on the full dispatch_data bytes, so appending unique data
-					// ensures each library is treated as distinct.
-					if (LibrarySeed != 0)
-					{
-						uint64* SeedData = new uint64;
-						*SeedData = LibrarySeed;
-						dispatch_data_t SeedBuffer = dispatch_data_create(SeedData, sizeof(uint64), nil, ^{ delete SeedData; });
-						dispatch_data_t CombinedBuffer = dispatch_data_create_concat(GCDBuffer, SeedBuffer);
-						dispatch_release(GCDBuffer);
-						dispatch_release(SeedBuffer);
-						GCDBuffer = CombinedBuffer;
-					}
-				}
-				else
-				{
-					// Create a copy of the memory
-					GCDBuffer = dispatch_data_create(SourceCode, BufferSize, nil, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
-				}
-
-				// load up the already compiled shader
-				FMetalCompilationResult CompileResult = Device.GetCompiler()->CompileLibrary(GCDBuffer);
-				Objects->Library = CompileResult.Library;
-				dispatch_release(GCDBuffer);
-
-				if (!CompileResult.bSuccess)
-				{
-                    UE_LOGF(LogMetal, Display, "Failed to create library: %ls", *NSStringToFString(CompileResult.Error->description()));
-				}
+				Objects->Library = MetalBuildShaderLibrary(Device, CreateShaderDesc, SourceCode, BufferSize, LibrarySeed);
 			}
 		}
 		else
@@ -633,8 +670,11 @@ MTLFunctionPtr TMetalBaseShader<BaseResourceType, ShaderType>::GetCompiledFuncti
 		}
 	}
 
+	// Through GetLibrary(), so that a library the unloader released is rebuilt first. Taken before the write lock
+	// below, which isn't recursive. Nothing here writes it back, so a copy is enough.
+	const MTLLibraryPtr Library = GetLibrary();
+
 	FWriteScopeLock WriteLock(Objects->Lock);
-	MTLLibraryPtr& Library = Objects->Library;
 
 	if (bNeedToRecreateFunction)
 	{
@@ -718,8 +758,15 @@ MTLFunctionPtr TMetalBaseShader<BaseResourceType, ShaderType>::GetCompiledFuncti
 		"*********** Error\n%ls", *NSStringToFString(GetSourceCode()));
 	check(FuncResult.Function);
 
-	GetMetalCompiledShaderCache().Add(Key, Library, FuncResult.Function);
-	Objects->Functions.Add(SpecConstHash, FuncResult.Function);
+	{
+		// Released or unloaded while this was compiling: hand the function out, but cache nothing of the stale library.
+		FScopeLock ReleasedScopeLock(&Objects->ReleasedLock);
+		if (!Objects->bReleased && Objects->Library == Library)
+		{
+			GetMetalCompiledShaderCache().Add(Key, Library, FuncResult.Function);
+			Objects->Functions.Add(SpecConstHash, FuncResult.Function);
+		}
+	}
 
 	return FuncResult.Function;
 }

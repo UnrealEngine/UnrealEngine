@@ -2851,6 +2851,7 @@ FIoStoreShaderCodeArchive::FIoStoreShaderCodeArchive(EShaderPlatform InPlatform,
 	: FRHIShaderLibrary(InPlatform, InLibraryName)
 	, IoDispatcher(InIoDispatcher)
 {
+	OwnerReleaseTarget->Archive = this;
 }
 
 FIoStoreShaderCodeArchive::~FIoStoreShaderCodeArchive()
@@ -2877,6 +2878,13 @@ void FIoStoreShaderCodeArchive::OnCloseShaderCode()
 
 void FIoStoreShaderCodeArchive::Teardown()
 {
+	// A deleter can still run after this point, whenever the RHI's own wait for it timed out, and this archive
+	// is destroyed right afterwards. The write lock also drains the deleters inside the callback right now.
+	{
+		FWriteScopeLock OwnerReleaseLock(OwnerReleaseTarget->Lock);
+		OwnerReleaseTarget->Archive = nullptr;
+	}
+
 	// Release table
 	MaterializationTableRef.Reset();
 	
@@ -3388,13 +3396,11 @@ static const TCHAR* GetIoRequestBackendName(const FIoRequest& IoRequest)
 	return DebugInfo.BackendName ? DebugInfo.BackendName : TEXT("<None>");
 }
 
-TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderIndex, bool bRequired)
+void FIoStoreShaderCodeArchive::VisitCreateShaderDesc(int32 ShaderIndex, bool bRequired, TFunctionRef<void(const FRHICreateShaderDesc&)> Visitor)
 {
 	LLM_SCOPE(ELLMTag::Shaders);
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FIoStoreShaderCodeArchive::CreateShader);
-
-	TRefCountPtr<FRHIShader> Shader;
 
 	const FIoStoreShaderCodeEntry& ShaderEntry = Header.ShaderEntries[ShaderIndex];
 	const int32 GroupIndex = GetGroupIndexForShader(ShaderIndex);
@@ -3418,7 +3424,7 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 			"FIoStoreShaderCodeArchive::CreateShader is unable to preload the shader group for a required shader. Library '%ls', shader hash '%ls' (freq=%lld), group %d IoChunkId '%ls'",
 			*GetName(), *Header.ShaderHashes[ShaderIndex].ToString(), ShaderEntry.Frequency, GroupIndex,
 			*LexToString(Header.ShaderGroupIoHashes[GroupIndex]));
-		return Shader;
+		return;
 	}
 
 	// Snapshot data and wait event from the same load.
@@ -3443,7 +3449,7 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 			, Callsite
 #endif
 		);
-		return Shader;
+		return;
 	}
 
 #if USE_MMAPPED_SHADERARCHIVE
@@ -3468,7 +3474,7 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 					, Callsite
 #endif
 				);
-				return Shader;
+				return;
 			}
 			
 			bMissedPreLoaded = true;
@@ -3518,7 +3524,7 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 					, Callsite
 #endif
 				);
-				return Shader;
+				return;
 			}
 		}
 	}
@@ -3607,10 +3613,15 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 		OnShaderGroupDataOwnerCreated();
 		return FRHICreateShaderDesc(
 			MakeArrayView(ShaderCode, ShaderSize),
-			[this, ShaderGroupDataSharedPtr = ShaderGroupData](void*)
+			[ReleaseTarget = OwnerReleaseTarget, ShaderGroupDataSharedPtr = ShaderGroupData](void*)
 			{
 				// ShaderGroupDataSharedPtr will be released when this lambda is destroyed
-				OnShaderGroupDataOwnerReleased();
+				// The archive may already be gone by then, hence the shared target rather than a captured this.
+				FReadScopeLock OwnerReleaseLock(ReleaseTarget->Lock);
+				if (ReleaseTarget->Archive)
+				{
+					ReleaseTarget->Archive->OnShaderGroupDataOwnerReleased();
+				}
 			},
 			this
 		);
@@ -3618,26 +3629,7 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 	
 	FRHICreateShaderDesc CreateShaderDesc = MakeCreateShaderDesc();
 	
-	switch (ShaderEntry.Frequency)
-	{
-	case SF_Vertex: Shader = RHICreateVertexShader(CreateShaderDesc); break;
-	case SF_Mesh: Shader = RHICreateMeshShader(CreateShaderDesc); break;
-	case SF_Amplification: Shader = RHICreateAmplificationShader(CreateShaderDesc); break;
-	case SF_Pixel: Shader = RHICreatePixelShader(CreateShaderDesc); break;
-	case SF_Geometry: Shader = RHICreateGeometryShader(CreateShaderDesc); break;
-	case SF_Compute: Shader = RHICreateComputeShader(CreateShaderDesc); break;
-	case SF_WorkGraphRoot: Shader = RHICreateWorkGraphShader(CreateShaderDesc, SF_WorkGraphRoot); break;
-	case SF_WorkGraphComputeNode: Shader = RHICreateWorkGraphShader(CreateShaderDesc, SF_WorkGraphComputeNode); break;
-	case SF_RayGen: case SF_RayMiss: case SF_RayHitGroup: case SF_RayCallable:
-#if RHI_RAYTRACING
-		if (GRHISupportsRayTracing && GRHISupportsRayTracingShaders)
-		{
-			Shader = RHICreateRayTracingShader(CreateShaderDesc, ShaderEntry.GetFrequency());
-		}
-#endif // RHI_RAYTRACING
-		break;
-	default: checkNoEntry(); break;
-	}
+	Visitor(CreateShaderDesc);
 	DebugVisualizer.MarkCreatedForVisualization(ShaderIndex);
 
 	PreloadEntryPtr = nullptr;	
@@ -3647,8 +3639,37 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 						, Callsite
 #endif
 						);
-	
-	
+}
+
+TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderIndex, bool bRequired)
+{
+	TRefCountPtr<FRHIShader> Shader;
+
+	VisitCreateShaderDesc(ShaderIndex, bRequired, [this, ShaderIndex, &Shader](const FRHICreateShaderDesc& CreateShaderDesc)
+	{
+		const FIoStoreShaderCodeEntry& ShaderEntry = Header.ShaderEntries[ShaderIndex];
+		switch (ShaderEntry.Frequency)
+		{
+		case SF_Vertex: Shader = RHICreateVertexShader(CreateShaderDesc); break;
+		case SF_Mesh: Shader = RHICreateMeshShader(CreateShaderDesc); break;
+		case SF_Amplification: Shader = RHICreateAmplificationShader(CreateShaderDesc); break;
+		case SF_Pixel: Shader = RHICreatePixelShader(CreateShaderDesc); break;
+		case SF_Geometry: Shader = RHICreateGeometryShader(CreateShaderDesc); break;
+		case SF_Compute: Shader = RHICreateComputeShader(CreateShaderDesc); break;
+		case SF_WorkGraphRoot: Shader = RHICreateWorkGraphShader(CreateShaderDesc, SF_WorkGraphRoot); break;
+		case SF_WorkGraphComputeNode: Shader = RHICreateWorkGraphShader(CreateShaderDesc, SF_WorkGraphComputeNode); break;
+		case SF_RayGen: case SF_RayMiss: case SF_RayHitGroup: case SF_RayCallable:
+#if RHI_RAYTRACING
+			if (GRHISupportsRayTracing && GRHISupportsRayTracingShaders)
+			{
+				Shader = RHICreateRayTracingShader(CreateShaderDesc, ShaderEntry.GetFrequency());
+			}
+#endif // RHI_RAYTRACING
+			break;
+		default: checkNoEntry(); break;
+		}
+	});
+
 	if (Shader)
 	{
 		INC_DWORD_STAT(STAT_Shaders_NumShadersCreated);

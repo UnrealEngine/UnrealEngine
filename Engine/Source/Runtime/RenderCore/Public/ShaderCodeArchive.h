@@ -1004,11 +1004,32 @@ protected:
 	};
 	RENDERCORE_API FIoStoreShaderCodeArchive(EShaderPlatform InPlatform, const FString& InLibraryName, FIoDispatcher& InIoDispatcher);
 
+	/** CreateShader without the RHI shader creation: hands it the description instead. Not called if the code couldn't be obtained. */
+	RENDERCORE_API void VisitCreateShaderDesc(int32 ShaderIndex, bool bRequired, TFunctionRef<void(const FRHICreateShaderDesc&)> Visitor);
+
+	/** The IoStore chunk holding the code of a shader, i.e. the chunk of the shader group it belongs to. */
+	const FIoChunkId& GetShaderGroupChunkId(int32 ShaderIndex) const
+	{
+		return Header.ShaderGroupIoHashes[GetGroupIndexForShader(ShaderIndex)];
+	}
+
 	/** Called when a shader group data owner with a custom deleter is about to be created. */
 	virtual void OnShaderGroupDataOwnerCreated() {}
 
 	/** Called when a shader group data owner's deleter has been invoked (the data is no longer in use). */
 	virtual void OnShaderGroupDataOwnerReleased() {}
+
+	/**
+	 * Lets a shader group data owner's deleter reach its archive, or find out that it is gone: a deleter runs on
+	 * any thread and arbitrarily late (the Metal RHI only waits for GCD with a timeout). Detached by Teardown().
+	 */
+	struct FOwnerReleaseTarget
+	{
+		/** Read-locked by a deleter calling into the archive, write-locked while the archive detaches itself. */
+		FRWLock Lock;
+		FIoStoreShaderCodeArchive* Archive = nullptr;
+	};
+	TSharedRef<FOwnerReleaseTarget> OwnerReleaseTarget = MakeShared<FOwnerReleaseTarget>();
 
 	FIoDispatcher& IoDispatcher;
 

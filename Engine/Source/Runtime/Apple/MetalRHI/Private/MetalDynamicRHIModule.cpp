@@ -11,6 +11,7 @@
 #include "RHIValidation.h"
 #include "Modules/ModuleManager.h"
 #include "Shaders/MetalIoStoreShaderCodeArchive.h"
+#include "Shaders/MetalUnloadingIoStoreShaderCodeArchive.h"
 
 
 //------------------------------------------------------------------------------
@@ -33,8 +34,17 @@ bool FMetalDynamicRHIModule::IsSupported()
 
 FDynamicRHI* FMetalDynamicRHIModule::CreateRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 {
+	if (FMetalUnloadingIoStoreShaderCodeArchive::ShouldUse())
+	{
+		FMetalUnloadingIoStoreShaderCodeArchive::Initialize();
+	}
+
 	FIoStoreShaderCodeArchive::RegisterIoStoreShaderCodeArchiveFactory([](EShaderPlatform Platform, const FString& Name, FIoDispatcher& IoDispatcher)
 	{
+		if (FMetalUnloadingIoStoreShaderCodeArchive::ShouldUse())
+		{
+			return static_cast<FIoStoreShaderCodeArchive*>(new FMetalUnloadingIoStoreShaderCodeArchive(Platform, Name, IoDispatcher));
+		}
 		return static_cast<FIoStoreShaderCodeArchive*>(new FMetalIoStoreShaderCodeArchive(Platform, Name, IoDispatcher));
 	});
 
