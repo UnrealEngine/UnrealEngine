@@ -590,9 +590,11 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// The source file a .wio was compiled from. The toolchain names the output after the source file, adding a hash of its path when
-		/// two source files of the module share a name (see ClangToolChain.GetCompileArguments_FileType).
+		/// Finds the source file a .wio was compiled from
 		/// </summary>
+		/// <param name="action">Action that produced the .wio</param>
+		/// <param name="wio">The .wio file</param>
+		/// <returns>The source file, or null if none matches</returns>
 		static FileItem? FindWhyIncludeSourceFile(IExternalAction action, FileItem wio)
 		{
 			string outputName = wio.Name[..^".wio".Length];
@@ -601,21 +603,6 @@ namespace UnrealBuildTool
 				if (item.Name == outputName)
 				{
 					return item;
-				}
-			}
-			foreach (FileItem item in action.PrerequisiteItems)
-			{
-				string extension = Path.GetExtension(item.Name);
-				string baseName = Path.GetFileNameWithoutExtension(item.Name);
-				// "X4" is a minimum width: the hash takes four to eight hex digits
-				if (outputName.Length > baseName.Length + 1 + extension.Length && outputName.StartsWith(baseName + "_", StringComparison.Ordinal) && outputName.EndsWith(extension, StringComparison.Ordinal)
-					&& item.AbsolutePath.StartsWith(Unreal.RootDirectory.FullName, StringComparison.OrdinalIgnoreCase))
-				{
-					string hashString = ContentHash.MD5(item.AbsolutePath[Unreal.RootDirectory.FullName.Length..]).GetHashCode().ToString("X4");
-					if (outputName == $"{baseName}_{hashString}{extension}")
-					{
-						return item;
-					}
 				}
 			}
 			return null;

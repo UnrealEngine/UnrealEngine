@@ -2292,11 +2292,6 @@ namespace UnrealBuildTool
 				}
 
 				string fileName = sourceFile.Name;
-				if (compileEnvironment.CollidingNames != null && compileEnvironment.CollidingNames.Contains(sourceFile))
-				{
-					string hashString = ContentHash.MD5(sourceFile.AbsolutePath.Substring(Unreal.RootDirectory.FullName.Length)).GetHashCode().ToString("X4");
-					fileName = Path.GetFileNameWithoutExtension(fileName) + "_" + hashString + Path.GetExtension(fileName);
-				}
 
 				if (compileEnvironment.PreprocessOnly)
 				{

@@ -1313,10 +1313,6 @@ namespace UnrealBuildTool
 				sharedPchFileItem = FileItem.GetItemByFileReference(FileReference.Combine(ModuleDirectory, Rules.SharedPCHHeaderFile));
 			}
 
-			Dictionary<string, FileItem> nameToFileItem = [];
-
-			HashSet<FileItem> collidingFiles = [];
-
 			// Collect the headers that should be built. Headers in excluded platform folders were already skipped by FindInputFiles.
 			List<FileItem> headerFileItems = [];
 			foreach (FileItem headerFileItem in inputFiles.HeaderFiles)
@@ -1333,18 +1329,7 @@ namespace UnrealBuildTool
 					continue;
 				}
 
-				if (!nameToFileItem.TryAdd(headerFileItem.Name, headerFileItem))
-				{
-					collidingFiles.Add(nameToFileItem[headerFileItem.Name]);
-					collidingFiles.Add(headerFileItem);
-				}
-
 				headerFileItems.Add(headerFileItem);
-			}
-
-			if (collidingFiles.Count != 0)
-			{
-				compileEnvironment.CollidingNames = collidingFiles;
 			}
 
 			return headerFileItems;

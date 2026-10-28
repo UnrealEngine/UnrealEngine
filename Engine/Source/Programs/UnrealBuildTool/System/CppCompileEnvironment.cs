@@ -723,11 +723,6 @@ namespace UnrealBuildTool
 		public List<string> ExtraGeneratedCPPFileTypes;
 
 		/// <summary>
-		/// FileItems with colliding names. (Which means they would overwrite each other in intermediate folder
-		/// </summary>
-		public HashSet<FileItem>? CollidingNames;
-
-		/// <summary>
 		/// The C++ preprocessor definitions to use.
 		/// </summary>
 		public List<string> Definitions;
@@ -1009,7 +1004,6 @@ namespace UnrealBuildTool
 			ForceIncludeFiles = [.. other.ForceIncludeFiles];
 			AdditionalPrerequisites = [.. other.AdditionalPrerequisites];
 			ExtraGeneratedCPPFileTypes = other.ExtraGeneratedCPPFileTypes;
-			CollidingNames = other.CollidingNames;
 			FileInlineSourceMap = new(other.FileInlineSourceMap);
 			HeaderCppGeneratedCppMap = other.HeaderCppGeneratedCppMap; // Shared, not copied: it is only read after the module has filled it in
 			Definitions = [.. other.Definitions];
