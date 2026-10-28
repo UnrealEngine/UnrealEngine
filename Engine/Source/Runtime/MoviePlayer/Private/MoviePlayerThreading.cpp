@@ -9,8 +9,24 @@
 #include "DefaultGameMoviePlayer.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "DynamicRHI.h"
+#include "HAL/IConsoleManager.h"
+#include "RenderingThread.h"
+#include "HAL/Event.h"
+#include "HAL/PlatformProcess.h"
+#include "Misc/Timespan.h"
 
 FThreadSafeCounter FSlateLoadingSynchronizationMechanism::LoadingThreadInstanceCounter;
+
+static TAutoConsoleVariable<bool> CVarMoviePlayerFrameExactLoadingThread(
+	TEXT("MoviePlayer.FrameExactLoadingThread"),
+	false,
+	TEXT("Loading thread shows every movie picture exactly once and hands back without delay: it ticks the movie streamer right before each draw (off: the render thread ticks it whenever it gets to it, before or after the draw, dropping or repeating a picture), and its shutdown wakes it instead of waiting out its frame sleep."),
+	ECVF_Default);
+
+bool IsFrameExactLoadingThread()
+{
+	return CVarMoviePlayerFrameExactLoadingThread.GetValueOnAnyThread();
+}
 
 /**
  * The Slate thread is simply run on a worker thread.
@@ -47,11 +63,16 @@ FSlateLoadingSynchronizationMechanism::FSlateLoadingSynchronizationMechanism(
 	, MovieStreamer(InMovieStreamer)
 	, bRequireMovieFrame(bInRequireMovieFrame)
 {
+	// Only waited on when MoviePlayer.FrameExactLoadingThread is on, so for everyone else these events change nothing.
+	SlateLoopWakeEvent = FPlatformProcess::GetSynchEventFromPool(false);
+	DrawPassTakenEvent = FPlatformProcess::GetSynchEventFromPool(false);
 }
 
 FSlateLoadingSynchronizationMechanism::~FSlateLoadingSynchronizationMechanism()
 {
 	DestroySlateThread();
+	FPlatformProcess::ReturnSynchEventToPool(SlateLoopWakeEvent);
+	FPlatformProcess::ReturnSynchEventToPool(DrawPassTakenEvent);
 }
 
 void FSlateLoadingSynchronizationMechanism::Initialize()
@@ -78,6 +99,12 @@ void FSlateLoadingSynchronizationMechanism::DestroySlateThread()
 	{
 		IsRunningSlateMainLoop.Reset();
 
+		// Opt-in behavior (MoviePlayer.FrameExactLoadingThread): wake the loop right away so the switch back to the game does not wait out up to a frame of sleep.
+		if (IsFrameExactLoadingThread())
+		{
+			SlateLoopWakeEvent->Trigger();
+		}
+
 		while (bMainLoopRunning)
 		{
 			FPlatformApplicationMisc::PumpMessages(false);
@@ -89,6 +116,16 @@ void FSlateLoadingSynchronizationMechanism::DestroySlateThread()
 		delete SlateRunnableTask;
 		SlateLoadingThread = nullptr;
 		SlateRunnableTask = nullptr;
+	}
+}
+
+void FSlateLoadingSynchronizationMechanism::RequestSlateThreadStop()
+{
+	IsRunningSlateMainLoop.Reset();
+
+	if (SlateLoopWakeEvent != nullptr)
+	{
+		SlateLoopWakeEvent->Trigger();
 	}
 }
 
@@ -105,6 +142,9 @@ void FSlateLoadingSynchronizationMechanism::SetSlateDrawPassEnqueued()
 void FSlateLoadingSynchronizationMechanism::ResetSlateDrawPassEnqueued()
 {
 	IsSlateDrawEnqueued.Reset();
+
+	// Nobody waits on this unless MoviePlayer.FrameExactLoadingThread is on, so the trigger is free otherwise.
+	DrawPassTakenEvent->Trigger();
 }
 
 bool FSlateLoadingSynchronizationMechanism::IsSlateMainLoopRunning()
@@ -150,7 +190,16 @@ void FSlateLoadingSynchronizationMechanism::SlateThreadRunMainLoop()
 
 		if( TimeToWait > 0 )
 		{
-			FPlatformProcess::Sleep((float)TimeToWait);
+			// Cap the loop at 60fps. With MoviePlayer.FrameExactLoadingThread on, shutting it down can wake it early.
+			if (IsFrameExactLoadingThread())
+			{
+				SlateLoopWakeEvent->Wait(FTimespan::FromSeconds(TimeToWait));
+			}
+			else
+			{
+				FPlatformProcess::Sleep((float)TimeToWait);
+			}
+
 			CurrentTime = FPlatformTime::Seconds();
 			DeltaTime = CurrentTime - LastTime;
 		}
@@ -168,6 +217,19 @@ void FSlateLoadingSynchronizationMechanism::SlateThreadRunMainLoop()
 			if (!GDynamicRHI || !GDynamicRHI->RHIIsRenderingSuspended())
 			{
 				FSlateApplication::Get().Tick(ESlateTickType::Time);
+			}
+
+			// Opt-in behavior (MoviePlayer.FrameExactLoadingThread): the movie moves on exactly once right before each draw, so every picture is shown once. Otherwise the render thread ticks it whenever it gets to it, which can land before or after the draw and drop or repeat a picture.
+			if (IsFrameExactLoadingThread())
+			{
+				ENQUEUE_RENDER_COMMAND(TickMovieStreamerBeforeSlateDraw)([DeltaTime](FRHICommandListImmediate& RHICmdList)
+				{
+					// The movie player can be torn down while this command is still queued.
+					if (FDefaultGameMoviePlayer* DefaultMoviePlayer = FDefaultGameMoviePlayer::Get())
+					{
+						DefaultMoviePlayer->TickStreamerBeforeSlateDraw(RHICmdList, (float)DeltaTime);
+					}
+				});
 			}
 
 			FSlateRenderer* MainSlateRenderer = FSlateApplication::Get().GetRenderer();
@@ -196,7 +258,15 @@ void FSlateLoadingSynchronizationMechanism::SlateThreadRunMainLoop()
 	
 	while (IsSlateDrawPassEnqueued())
 	{
-		FPlatformProcess::Sleep(1.f / 60.f);
+		// Wait for the render thread to take the last draw. With MoviePlayer.FrameExactLoadingThread on, this returns as soon as it does.
+		if (IsFrameExactLoadingThread())
+		{
+			DrawPassTakenEvent->Wait(FTimespan::FromSeconds(1.0 / 60.0));
+		}
+		else
+		{
+			FPlatformProcess::Sleep(1.f / 60.f);
+		}
 	}
 	
 	bMainLoopRunning = false;

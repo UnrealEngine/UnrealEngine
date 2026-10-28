@@ -44,6 +44,12 @@ static TAutoConsoleVariable<float> CVarMoviePlayerDetachedHoldMaxSeconds(
 	TEXT("Max seconds a detached movie hold may run without a StopMovie before the movie player hands the backbuffer back to the game thread. Bounds the damage if whatever was meant to stop the movie never runs, so a failed travel shows a hitch instead of an endless movie. 0 disables the backstop."),
 	ECVF_Default);
 
+static TAutoConsoleVariable<int32> CVarMoviePlayerDetachedHoldExtraFrames(
+	TEXT("MoviePlayer.DetachedHoldExtraFrames"),
+	0,
+	TEXT("Frames a detached hold keeps showing the movie after StopMovie while the game draws underneath, so the first game frame shown is complete instead of black or half drawn. 0 hands the screen back on the next frame."),
+	ECVF_Default);
+
 class SDefaultMovieBorder : public SBorder
 {
 public:
@@ -278,6 +284,10 @@ void FDefaultGameMoviePlayer::Shutdown()
 	}
 
 	StopMovie();
+
+	// Shutting down finishes the movie now, even if StopMovie just started a hand-back delay (MoviePlayer.DetachedHoldExtraFrames); without one these are already the values StopMovie set.
+	bHandBackDelayActive = false;
+	bUserCalledFinish = true;
 	WaitForMovieToFinish();
 
 	FDefaultGameMoviePlayer* InMoviePlayer = this;
@@ -450,6 +460,8 @@ bool FDefaultGameMoviePlayer::PlayMovie()
 					bDetachedHoldActive = true;
 					DetachedHoldStartTime = FPlatformTime::Seconds();
 					DetachedHoldStartFrame = GFrameCounter;
+					bHandBackDelayActive = false;
+					HandBackFrame = 0;
 					bLoggedDetachedHoldRevoke = false;
 					bLoggedDetachedHoldOwn = false;
 
@@ -495,7 +507,42 @@ bool FDefaultGameMoviePlayer::CanPlayMovie() const
 void FDefaultGameMoviePlayer::StopMovie()
 {
 	LastPlayTime = 0;
+
+	// Opt-in behavior (MoviePlayer.DetachedHoldExtraFrames above 0): keep the movie up a few more frames while the game draws underneath, so the first game frame shown is complete instead of black or half drawn. Never while the engine is exiting, so shutdown stops the movie at once.
+	const int32 ExtraFrames = CVarMoviePlayerDetachedHoldExtraFrames.GetValueOnGameThread();
+
+	if (bDetachedHoldActive && ExtraFrames > 0 && !bUserCalledFinish && !IsEngineExitRequested())
+	{
+		if (!bHandBackDelayActive)
+		{
+			bHandBackDelayActive = true;
+			HandBackTargetFrame = GFrameCounter + (uint64)ExtraFrames;
+			UE_LOGF(LogMoviePlayer, Log, "Detached hold: the movie stays up %d more frame(s) while the game draws underneath. frame=%llu", ExtraFrames, (unsigned long long)GFrameCounter);
+		}
+
+		return;
+	}
+
 	bUserCalledFinish = true;
+}
+
+bool FDefaultGameMoviePlayer::IsMovieBlockingViewportRedraw() const
+{
+	return IsMovieOwningBackBuffer() && !bHandBackDelayActive && !bDetachedHoldDrawUnder;
+}
+
+void FDefaultGameMoviePlayer::SetDetachedHoldDrawUnder(bool bEnable)
+{
+	check(IsInGameThread());
+	bDetachedHoldDrawUnder = bEnable && bDetachedHoldActive;
+	UE_LOGF(LogMoviePlayer, Log, "Detached hold draw-under %ls. frame=%llu", bDetachedHoldDrawUnder ? TEXT("on") : TEXT("off"), (unsigned long long)GFrameCounter);
+}
+
+bool FDefaultGameMoviePlayer::IsMovieHandBackFrame() const
+{
+	// Also true earlier in that frame, before the movie player itself notices the hand-back frames have run out, so code drawing this frame can prepare for it.
+	const bool bHandBackThisFrame = bHandBackDelayActive && GFrameCounter >= HandBackTargetFrame;
+	return bHandBackThisFrame || (HandBackFrame != 0 && HandBackFrame == GFrameCounter);
 }
 
 void FDefaultGameMoviePlayer::SetDetachedBackgroundPresent(bool bEnable)
@@ -586,9 +633,13 @@ bool FDefaultGameMoviePlayer::IsMovieOwningBackBuffer() const
 	return false;
 }
 
+static TAutoConsoleVariable<int32> CVarTempTestSkipTeardownFlush(TEXT("MoviePlayer.TEMPTEST.SkipTeardownFlush"), 0, TEXT("TEMPTEST"));
+static TAutoConsoleVariable<int32> CVarTempTestEarlyLoadingThreadStop(TEXT("MoviePlayer.TEMPTEST.EarlyLoadingThreadStop"), 0, TEXT("TEMPTEST"));
+
 void FDefaultGameMoviePlayer::WaitForMovieToFinish(bool bAllowEngineTick)
 {
 	const bool bEnforceMinimumTime = LoadingScreenAttributes.MinimumLoadingScreenDisplayTime >= 0.0f;
+	bool bTempTestEndingDetachedHold = false;
 
 	if (LoadingScreenIsPrepared() && IsMovieCurrentlyPlaying())
 	{
@@ -600,6 +651,20 @@ void FDefaultGameMoviePlayer::WaitForMovieToFinish(bool bAllowEngineTick)
 			const double HoldSeconds = FPlatformTime::Seconds() - DetachedHoldStartTime;
 			const bool bHoldExpired = (CVarMoviePlayerDetachedHoldMaxSeconds.GetValueOnGameThread() > 0.0f) && (HoldSeconds > (double)CVarMoviePlayerDetachedHoldMaxSeconds.GetValueOnGameThread());
 			const bool bWindowGone = !MainWindow.IsValid() || bMainWindowClosed.Load();
+
+			// Only reached when a game set MoviePlayer.DetachedHoldExtraFrames above 0: once those frames have passed, finish the movie like a normal StopMovie.
+			if (bHandBackDelayActive && GFrameCounter >= HandBackTargetFrame)
+			{
+				bHandBackDelayActive = false;
+				bUserCalledFinish = true;
+				HandBackFrame = GFrameCounter;
+				UE_LOGF(LogMoviePlayer, Log, "Detached hold: the movie hands the screen back this frame, showing the game picture drawn underneath. frame=%llu", (unsigned long long)GFrameCounter);
+			}
+			else if (bHandBackDelayActive && GFrameCounter + 1 >= HandBackTargetFrame && SyncMechanism != nullptr && CVarTempTestEarlyLoadingThreadStop.GetValueOnGameThread() != 0)
+			{
+				SyncMechanism->RequestSlateThreadStop();
+				UE_LOGF(LogMoviePlayer, Log, "TEMPTEST loading thread asked to stop one frame before the hand-back. frame=%llu", (unsigned long long)GFrameCounter);
+			}
 
 			if (!bUserCalledFinish && !bHoldExpired && !bWindowGone && !IsEngineExitRequested())
 			{
@@ -623,6 +688,9 @@ void FDefaultGameMoviePlayer::WaitForMovieToFinish(bool bAllowEngineTick)
 
 			// Cleared before the teardown so the rest of this function behaves exactly like the non-detached path.
 			bDetachedHoldActive = false;
+			bHandBackDelayActive = false;
+			bDetachedHoldDrawUnder = false;
+			bTempTestEndingDetachedHold = true;
 		}
 
 		if (SyncMechanism)
@@ -767,7 +835,10 @@ void FDefaultGameMoviePlayer::WaitForMovieToFinish(bool bAllowEngineTick)
 
 		MovieStreamingIsDone.Set(1);
 
-		FlushRenderingCommands();
+		if (!(bTempTestEndingDetachedHold && CVarTempTestSkipTeardownFlush.GetValueOnGameThread() != 0))
+		{
+			FlushRenderingCommands();
+		}
 
 		if( ActiveMovieStreamer.IsValid() )
 		{
@@ -900,12 +971,29 @@ void FDefaultGameMoviePlayer::Tick( FRHICommandListImmediate& RHICmdList, float 
 			if(SyncMechanism->IsSlateDrawPassEnqueued())
 			{
 				GFrameNumberRenderThread++;
-				TickStreamer(RHICmdList, DeltaTime);
+
+				// With MoviePlayer.FrameExactLoadingThread on, the loading thread already ticked the movie right before its draw, so it must not move on a second time here.
+				if (!IsFrameExactLoadingThread())
+				{
+					TickStreamer(RHICmdList, DeltaTime);
+				}
+
 				SyncMechanism->ResetSlateDrawPassEnqueued();
 				RHICmdList.EndFrame();
 				RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
 			}
 		}
+	}
+}
+
+void FDefaultGameMoviePlayer::TickStreamerBeforeSlateDraw(FRHICommandListImmediate& RHICmdList, float DeltaTime)
+{
+	check(IsInRenderingThread());
+
+	// Only while the loading screen is up and the renderer is running.
+	if (MainWindow.IsValid() && VirtualRenderWindow.IsValid() && !IsLoadingFinished() && GDynamicRHI && !GDynamicRHI->RHIIsRenderingSuspended())
+	{
+		TickStreamer(RHICmdList, DeltaTime);
 	}
 }
 

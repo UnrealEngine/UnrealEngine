@@ -322,6 +322,9 @@ public:
 	 */
 	virtual void SetDetachedBackgroundPresent(bool bEnable) {}
 
+	/** While a detached hold runs, lets the game draw underneath the still-showing movie without showing it. After a level loads, the game's first few frames take much longer than normal because shaders and draw lists are built the first time things are drawn. Drawing them underneath pays that cost while the movie still covers the screen, instead of as a stall right after the movie hands the screen back. */
+	virtual void SetDetachedHoldDrawUnder(bool bEnable) {}
+
 	/**
 	 * True if the last PlayMovie actually granted the requested detached hold. A request can be declined - wrong
 	 * loading screen attributes, a streamer that does not support it, or MoviePlayer.AllowDetachedHold 0 - and a

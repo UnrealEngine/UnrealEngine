@@ -49,6 +49,16 @@ bool FMoviePlayerProxy::IsMovieOwningBackBuffer()
 	return (Server != nullptr) ? Server->IsMovieOwningBackBuffer() : false;
 }
 
+bool FMoviePlayerProxy::IsMovieBlockingViewportRedraw()
+{
+	return (Server != nullptr) ? Server->IsMovieBlockingViewportRedraw() : false;
+}
+
+bool FMoviePlayerProxy::IsMovieHandBackFrame()
+{
+	return (Server != nullptr) ? Server->IsMovieHandBackFrame() : false;
+}
+
 void FMoviePlayerProxy::RegisterServer(IMoviePlayerProxyServer* InServer)
 {
 	Server = InServer;

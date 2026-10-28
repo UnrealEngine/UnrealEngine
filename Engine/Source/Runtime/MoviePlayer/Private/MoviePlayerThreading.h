@@ -11,6 +11,9 @@ class FRunnable;
 class FMoviePlayerWidgetRenderer;
 class IMovieStreamer;
 
+/** True when MoviePlayer.FrameExactLoadingThread is on: the loading thread ticks the movie streamer right before each draw, and its shutdown does not wait out a sleep. */
+bool IsFrameExactLoadingThread();
+
 /**
  * This class will handle all the nasty bits about running Slate on a separate thread
  * and then trying to sync it up with the game thread and the render thread simultaneously
@@ -28,6 +31,9 @@ public:
 
 	/** Cleans up the slate thread */
 	void DestroySlateThread();
+
+	// TEMPTEST: asks the loading thread to finish its current pass and exit without waiting for it.
+	void RequestSlateThreadStop();
 
 	/** Handles the strict alternation of the slate drawing passes */
 	bool IsSlateDrawPassEnqueued();
@@ -73,4 +79,10 @@ private:
 	TSharedPtr<IMovieStreamer, ESPMode::ThreadSafe> MovieStreamer;
 	/** Skip empty video updates to avoid a black flash, without pausing playback. */
 	const bool bRequireMovieFrame;
+
+	/** Wakes the loading loop out of its frame wait so shutting it down does not wait out a sleep (MoviePlayer.FrameExactLoadingThread). */
+	class FEvent* SlateLoopWakeEvent = nullptr;
+
+	/** Triggered when the render thread takes a draw pass, so the loop's shutdown wait ends right away (MoviePlayer.FrameExactLoadingThread). */
+	class FEvent* DrawPassTakenEvent = nullptr;
 };

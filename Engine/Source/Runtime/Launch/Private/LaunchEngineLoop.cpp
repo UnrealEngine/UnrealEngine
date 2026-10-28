@@ -6313,7 +6313,9 @@ void FEngineLoop::Tick()
 		{
 			// A movie presenting off the game thread owns the backbuffer, so the game thread must not draw into it.
 			const bool bMovieOwnsBackBuffer = FMoviePlayerProxy::IsMovieOwningBackBuffer();
-			const bool bRenderingSuspended = GEngine->IsRenderingSuspended() || bMovieOwnedBackBufferBeforeWait || bMovieOwnsBackBuffer;
+
+			// On the frame the movie hands the screen back after the game drew underneath it (MoviePlayer.DetachedHoldExtraFrames above 0), show that game picture instead of skipping a frame.
+			const bool bRenderingSuspended = GEngine->IsRenderingSuspended() || (bMovieOwnedBackBufferBeforeWait && !FMoviePlayerProxy::IsMovieHandBackFrame()) || bMovieOwnsBackBuffer;
 
 			FMoviePlayerProxy::SetIsSlateThreadAllowed(false);
 

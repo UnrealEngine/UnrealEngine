@@ -25,5 +25,11 @@ public:
 	 * running the normal engine loop, so engine code has to ask rather than assume.
 	 */
 	virtual bool IsMovieOwningBackBuffer() const { return false; }
+
+	/** True while the movie owns the screen and the game must not draw. False while a game lets itself draw underneath the movie (MoviePlayer.DetachedHoldExtraFrames or SetDetachedHoldDrawUnder). */
+	virtual bool IsMovieBlockingViewportRedraw() const { return IsMovieOwningBackBuffer(); }
+
+	/** True on the frame the movie hands the screen back to the game after the game drew underneath it (MoviePlayer.DetachedHoldExtraFrames), so that frame shows the game picture. */
+	virtual bool IsMovieHandBackFrame() const { return false; }
 };
 

@@ -33,6 +33,13 @@ public:
 	 * when no movie player is registered, so this is safe to call from anywhere on the game thread.
 	 */
 	static MOVIEPLAYERPROXY_API bool IsMovieOwningBackBuffer();
+
+	/** True while the movie owns the screen and the game must not draw. False while a game lets itself draw underneath the movie (MoviePlayer.DetachedHoldExtraFrames or SetDetachedHoldDrawUnder). */
+	static MOVIEPLAYERPROXY_API bool IsMovieBlockingViewportRedraw();
+
+	/** True on the frame the movie hands the screen back to the game after the game drew underneath it (MoviePlayer.DetachedHoldExtraFrames), so that frame shows the game picture. */
+	static MOVIEPLAYERPROXY_API bool IsMovieHandBackFrame();
+
 	/** Call this to hook up a server. */
 	static MOVIEPLAYERPROXY_API void RegisterServer(IMoviePlayerProxyServer* InServer);
 	/** Call this to unregister the current server. */

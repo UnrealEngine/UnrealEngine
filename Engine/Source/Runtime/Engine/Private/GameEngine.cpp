@@ -2035,8 +2035,8 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 		}
 	}
 
-	// A movie presenting off the game thread owns the backbuffer, so treat that like rendering being suspended.
-	const bool bRenderingSuspended = IsRenderingSuspended() || FMoviePlayerProxy::IsMovieOwningBackBuffer();
+	// A movie presenting off the game thread owns the backbuffer, so treat that like rendering being suspended. Opt-in behavior, gated on MoviePlayer.DetachedHoldExtraFrames or SetDetachedHoldDrawUnder: the game may draw its viewport underneath the movie without showing it.
+	const bool bRenderingSuspended = IsRenderingSuspended() || FMoviePlayerProxy::IsMovieBlockingViewportRedraw();
 	const bool bIsRenderingScene = !bIdleMode && !IsRunningDedicatedServer() && !IsRunningCommandlet() && FEmbeddedCommunication::IsAwakeForRendering();
 
 	if (bIsRenderingScene && !bRenderingSuspended)

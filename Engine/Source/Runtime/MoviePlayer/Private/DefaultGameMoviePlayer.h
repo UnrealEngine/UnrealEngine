@@ -112,6 +112,8 @@ public:
 	virtual void BlockingFinished() override;
 	virtual void SetIsSlateThreadAllowed(bool bInIsSlateThreadAllowed) override;
 	virtual bool IsMovieOwningBackBuffer() const override;
+	virtual bool IsMovieBlockingViewportRedraw() const override;
+	virtual bool IsMovieHandBackFrame() const override;
 	virtual void RequestPlaylistOutro(const FString& OutroMoviePath) override;
 
 	/** FTickableObjectRenderThread interface */
@@ -137,6 +139,7 @@ public:
 	virtual void SetIsPlayOnBlockingEnabled(bool bIsEnabled) override;
 
 	virtual void SetDetachedBackgroundPresent(bool bEnable) override;
+	virtual void SetDetachedHoldDrawUnder(bool bEnable) override;
 
 	virtual bool IsDetachedBackgroundPresentActive() const override;
 
@@ -149,6 +152,11 @@ private:
 	/** Ticks the underlying MovieStreamer.  Must be done exactly once before each DrawWindows call. */
 	void TickStreamer(FRHICommandListImmediate& RHICmdList, float DeltaTime);
 
+public:
+	/** Ticks the streamer from the loading thread's own render command, queued right before its draw (MoviePlayer.FrameExactLoadingThread). */
+	void TickStreamerBeforeSlateDraw(FRHICommandListImmediate& RHICmdList, float DeltaTime);
+
+private:
 	/** True if we have both a registered movie streamer and movies to stream */
 	bool MovieStreamingIsPrepared() const;
 
@@ -243,6 +251,18 @@ private:
 
 	/** GFrameCounter when the detached hold began, so teardown can log how many game-thread frames advanced under the movie. */
 	uint64 DetachedHoldStartFrame = 0;
+
+	/** True for the few frames after StopMovie while the game draws underneath the still-showing movie (MoviePlayer.DetachedHoldExtraFrames). */
+	bool bHandBackDelayActive = false;
+
+	/** True while the game draws underneath the held movie early (SetDetachedHoldDrawUnder). Cleared when the hold ends. */
+	bool bDetachedHoldDrawUnder = false;
+
+	/** Game frame on which the movie hands the screen back to the game, set once by StopMovie. */
+	uint64 HandBackTargetFrame = 0;
+
+	/** Game frame on which the movie went away and the game frame drawn underneath is shown. */
+	uint64 HandBackFrame = 0;
 
 	/** Latch so the once-per-hold backbuffer-handback log in IsMovieOwningBackBuffer does not fire every frame. */
 	mutable bool bLoggedDetachedHoldRevoke = false;
