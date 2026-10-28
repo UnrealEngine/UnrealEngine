@@ -8,6 +8,7 @@
 #include "BinkMoviePlayerSettings.h"
 
 #include "HAL/PlatformFileManager.h"
+#include "Misc/Optional.h"
 #include "Misc/Paths.h"
 #include "RenderingThread.h"
 #include "BinkUE.h"
@@ -45,6 +46,7 @@ bool FBinkMovieStreamer::Init(const TArray<FString>& MoviePaths, TEnumAsByte<EMo
 
 	// Streamers are reused across plays, so a request left over from the previous playlist would end this one early.
 	bPlaylistFinishing = false;
+	bDrawingPlayer = false;
 	PendingOutroMoviePath.Reset();
 	bPlaylistOutroRequested.store(false, std::memory_order_release);
 
@@ -81,11 +83,19 @@ void FBinkMovieStreamer::ForceCompletion()
 
 bool FBinkMovieStreamer::AdvanceAfterClipEnd()
 {
-	CloseMovie();
+	// Opt-in behavior, gated on SetPreCloseCallback: no black frame while the next clip (or the restarting loop clip) opens; the old picture stays up until the new one is decoded.
+	bool bKeepLastPicture = false;
+	{
+		FScopeLock HLLock(&GBinkHLProcessLock);
+		bKeepLastPicture = PreCloseCallback && PreCloseCallback();
+	}
+
+	CloseMovie(bKeepLastPicture);
 
 	// The outro was the clip that just ended, so the playlist is done rather than looping back into it.
 	if (bPlaylistFinishing)
 	{
+		MovieViewport->SetTexture(NULL);
 		return true;
 	}
 
@@ -119,6 +129,7 @@ bool FBinkMovieStreamer::AdvanceAfterClipEnd()
 		return false;
 	}
 
+	MovieViewport->SetTexture(NULL);
 	return true;
 }
 
@@ -134,7 +145,27 @@ bool FBinkMovieStreamer::Tick(FRHICommandListBase& RHICmdList, float DeltaTime)
 
 	BINKHLINFO info = {};
 	BinkHLGetInfo(bnk, &info);
-	if (info.PlaybackState == 3)
+
+	// Opt-in behavior, gated on SetPreProcessCallback and SetDrawPlayer: the caller sees this clip's info before each decode and can have another player drawn instead; with neither set this does nothing.
+	{
+		FScopeLock HLLock(&GBinkHLProcessLock);
+
+		if (PreProcessCallback)
+		{
+			FBinkMediaPlayerInfo ClipInfo;
+			static_assert(sizeof(ClipInfo) == sizeof(info), "FBinkMediaPlayerInfo must match BINKHLINFO.");
+			FMemory::Memcpy(&ClipInfo, &info, sizeof(info));
+			PreProcessCallback(ClipInfo);
+		}
+
+		if (DrawPlayer != nullptr && DrawPlayer->bnk != nullptr && DrawPlayer->bink_textures != nullptr)
+		{
+			bDrawingPlayer = true;
+		}
+	}
+
+	// While another player is drawn, or once one was this clip, the clip ending does not move the movie on.
+	if (info.PlaybackState == 3 && !bDrawingPlayer)
 	{
 		if (AdvanceAfterClipEnd())
 		{
@@ -151,8 +182,7 @@ bool FBinkMovieStreamer::Tick(FRHICommandListBase& RHICmdList, float DeltaTime)
 	{
 		// Serialize against a concurrent game-thread BinkHLOpen that hasn't
 		// registered its texture buffers yet (see GBinkHLProcessLock).
-		FScopeLock HLLock(&GBinkHLProcessLock);
-		BinkHLProcess();
+		BinkProcessNow();
 	}
 
 	FSlateTexture2DRHIRef* CurrentTexture = Texture.Get();
@@ -175,8 +205,40 @@ bool FBinkMovieStreamer::Tick(FRHICommandListBase& RHICmdList, float DeltaTime)
 		BinkHLGetInfo(bnk, &FrameInfo);
 		const bool bDecodedFrameReady = FrameInfo.TextureDrawFrame > 0 && FrameInfo.TextureDrawIndex < BINKMAXFRAMEBUFFERS;
 		const bool bPublishFrame = bink_textures != nullptr && bDecodedFrameReady;
-		if (bPublishFrame)
+
+		if (bDrawingPlayer)
 		{
+			FScopeLock HLLock(&GBinkHLProcessLock);
+
+			// Read again under the lock: SetDrawPlayer changes it under this lock.
+			FBinkTextures* PlayerTextures = DrawPlayer != nullptr ? DrawPlayer->bink_textures : nullptr;
+			struct BINK* PlayerBink = DrawPlayer != nullptr ? DrawPlayer->bnk : nullptr;
+
+			if (PlayerBink != nullptr && PlayerTextures != nullptr)
+			{
+				int32 tonemap, out_nits;
+				BinkGetHDRSettings(tonemap, out_nits);
+				PlayerTextures->SetHDRSettings(tonemap, 1.0f, out_nits);
+
+				// Drawn with the movie's own settings, or the player's dark background shows up black.
+				PlayerTextures->SetAlphaSettings(1.0f, 0);
+				PlayerTextures->SetDrawPosition(destUpperLeft.X, destUpperLeft.Y, destLowerRight.X, destLowerRight.Y);
+				PlayerTextures->SetRenderTarget(tex.GetReference(), ERenderTargetLoadAction::EClear);
+				PlayerTextures->Draw();
+				MovieViewport->SetTexture(Texture);
+			}
+		}
+		else if (bPublishFrame)
+		{
+			// A movie shared with a DuplicateIfLoaded player is also drawn by that player with its own settings, so this draw sets all of its own and holds the lock while drawing; an unshared movie takes no lock.
+			TOptional<FScopeLock> SharedDrawLock;
+
+			if (BinkGetRefCountOfBinkHandle(bnk) > 1)
+			{
+				SharedDrawLock.Emplace(&GBinkHLProcessLock);
+				bink_textures->SetAlphaSettings(1.0f, 0);
+			}
+
 			int32 tonemap, out_nits;
 			BinkGetHDRSettings(tonemap, out_nits);
 
@@ -201,10 +263,29 @@ bool FBinkMovieStreamer::Tick(FRHICommandListBase& RHICmdList, float DeltaTime)
 void FBinkMovieStreamer::Cleanup()
 {
 	FlushRenderingCommands();
+	bDrawingPlayer = false;
 	for (int32 TextureIndex = 0; TextureIndex < TextureFreeList.Num(); ++TextureIndex)
 	{
 		BeginReleaseResource(TextureFreeList[TextureIndex].Get());
 	}
+}
+
+void FBinkMovieStreamer::SetPreCloseCallback(TFunction<bool()> Callback)
+{
+	FScopeLock HLLock(&GBinkHLProcessLock);
+	PreCloseCallback = MoveTemp(Callback);
+}
+
+void FBinkMovieStreamer::SetPreProcessCallback(TFunction<void(const FBinkMediaPlayerInfo& ClipInfo)> Callback)
+{
+	FScopeLock HLLock(&GBinkHLProcessLock);
+	PreProcessCallback = MoveTemp(Callback);
+}
+
+void FBinkMovieStreamer::SetDrawPlayer(UBinkMediaPlayer* Player)
+{
+	FScopeLock HLLock(&GBinkHLProcessLock);
+	DrawPlayer = Player;
 }
 
 bool FBinkMovieStreamer::OpenNextMovie()
@@ -217,6 +298,9 @@ bool FBinkMovieStreamer::OpenNextMovie()
 	U32 bufferMode  = (U32)(int)GetDefault<UBinkMoviePlayerSettings>()->BinkBufferMode;
 	U32 soundTrack  = (U32)(int)GetDefault<UBinkMoviePlayerSettings>()->BinkSoundTrack;
 	U32 soundStart  = (U32)GetDefault<UBinkMoviePlayerSettings>()->BinkSoundTrackStart;
+
+	// Fixes a crash: another thread could start decoding this movie before its picture buffers exist below, and the decoder wrote into memory that was not there; UBinkMediaPlayer::Open holds the same lock the same way.
+	FScopeLock HLLock(&GBinkHLProcessLock);
 
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 
@@ -300,12 +384,18 @@ bool FBinkMovieStreamer::OpenNextMovie()
 	// Create CPU-side decode buffers immediately. GPU textures created lazily on first Tick.
 	bink_textures = FBinkTextures::CreateCPU(bnk, nullptr);
 
+	// The picture buffers exist now, so other threads may decode this movie again.
+	HLLock.Unlock();
+
 	if (!bink_textures)
 	{
 		UE_LOGF(LogBinkMoviePlayer, Error, "FBinkMovieStreamer::OpenNextMovie: Failed to create CPU decode buffers.");
 		BinkCloseOnRenderThread(bnk, bink_textures);
 		return false;
 	}
+
+	// Listed so a player with DuplicateIfLoaded can share this movie; the listing changes nothing for the streamer.
+	BinkRegisterFilenameToBinkHandle(FPaths::GetCleanFilename(MoviePathTbl[0]), bnk, bink_textures);
 
 	BINKHLINFO info = {};
 	BinkHLGetInfo(bnk, &info);
@@ -345,7 +435,7 @@ bool FBinkMovieStreamer::OpenNextMovie()
 	return true;
 }
 
-void FBinkMovieStreamer::CloseMovie()
+void FBinkMovieStreamer::CloseMovie(bool bKeepLastPicture)
 {
 	if (bnk)
 	{
@@ -360,7 +450,11 @@ void FBinkMovieStreamer::CloseMovie()
 	if (Texture.IsValid())
 	{
 		TextureFreeList.Add(Texture);
-		MovieViewport->SetTexture(NULL);
+
+		if (!bKeepLastPicture)
+		{
+			MovieViewport->SetTexture(NULL);
+		}
 		Texture.Reset();
 	}
 
