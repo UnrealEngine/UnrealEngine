@@ -166,6 +166,31 @@ UPCGGraph* UPCGEditorSubsystem::CreateGraph(const FString& Name, const FString& 
 	return Graph;
 }
 
+void UPCGEditorSubsystem::SetGraphAutomaticRegenerationPaused(UPCGGraph* Graph, bool bPaused)
+{
+	if (!Graph)
+	{
+		UKismetSystemLibrary::RaiseScriptError("Error: Graph not found");
+		return;
+	}
+
+	if (Graph->NotificationsForEditorArePausedByUser() != bPaused)
+	{
+		Graph->ToggleUserPausedNotificationsForEditor();
+	}
+}
+
+bool UPCGEditorSubsystem::IsGraphAutomaticRegenerationPaused(const UPCGGraph* Graph)
+{
+	if (!Graph)
+	{
+		UKismetSystemLibrary::RaiseScriptError("Error: Graph not found");
+		return false;
+	}
+
+	return Graph->NotificationsForEditorArePausedByUser();
+}
+
 // Graph Params -----------------------------------------------------------------------------------------------------
 FPCGGraphStructure UPCGEditorSubsystem::GetGraphStructure(const UPCGGraph* Graph)
 {
