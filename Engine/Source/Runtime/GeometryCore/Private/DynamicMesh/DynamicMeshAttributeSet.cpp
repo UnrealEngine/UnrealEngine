@@ -575,7 +575,7 @@ void FDynamicMeshAttributeSet::EnableMatchingAttributes(const FDynamicMeshAttrib
 		}
 		for (const TPair<FDynamicMeshAttachedAttributeKey, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : ToMatch.GenericAttributes)
 		{
-			AttachAttribute(AttribPair.Key, FDynamicMeshAttributeSet_Local::MakeNewNamedAttribute(*AttribPair.Value, ParentMesh));
+			AttachNewMatchingAttribute(AttribPair.Key, *AttribPair.Value);
 		}
 	}
 	else
@@ -643,7 +643,7 @@ void FDynamicMeshAttributeSet::EnableMatchingAttributes(const FDynamicMeshAttrib
 				&& (*FoundMatch)->GetValueLayout() != AttribPair.Value->GetValueLayout();
 			if (FoundMatch == nullptr || bUserLayoutMismatch)
 			{
-				AttachAttribute(AttribPair.Key, FDynamicMeshAttributeSet_Local::MakeNewNamedAttribute(*AttribPair.Value, ParentMesh));
+				AttachNewMatchingAttribute(AttribPair.Key, *AttribPair.Value);
 			}
 		}
 	}
@@ -2411,6 +2411,28 @@ FDynamicMeshAttributeBase* FDynamicMeshAttributeSet::AddUserAttribute(FName User
 		Attribute->SetName(UserName);
 		AttachAttribute(Key, Attribute);
 	}
+	return Attribute;
+}
+
+FDynamicMeshAttributeBase* FDynamicMeshAttributeSet::AttachNewMatchingAttribute(const FDynamicMeshAttachedAttributeKey& Key, const FDynamicMeshAttributeBase& ToMatch)
+{
+	// Make the new attribute before attaching it, in case it will replace the ToMatch attribute
+	FDynamicMeshAttributeBase* Attribute = nullptr;
+	if (Key.Scope == EDynamicMeshAttachedAttributeScope::User)
+	{
+		// Use the layout factory for user attributes so they always have a supported type
+		Attribute = Key.Name.IsNone() ? nullptr : FDynamicMeshAttributeSet_Local::MakeAttributeFromLayout(ParentMesh, ToMatch.GetValueLayout());
+		if (Attribute == nullptr)
+		{
+			return nullptr;
+		}
+		Attribute->SetName(Key.Name);
+	}
+	else
+	{
+		Attribute = FDynamicMeshAttributeSet_Local::MakeNewNamedAttribute(ToMatch, ParentMesh);
+	}
+	AttachAttribute(Key, Attribute);
 	return Attribute;
 }
 

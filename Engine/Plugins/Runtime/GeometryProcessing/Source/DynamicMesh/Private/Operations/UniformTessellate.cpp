@@ -1732,6 +1732,64 @@ namespace UniformTessellateLocals
 		}
 	};
 
+	/** Tessellate an attached attribute through its CopyOut/CopyIn values */
+	template<typename AttribValueType, int AttribDimension>
+	bool TessellateAttachedAttribute(const FDynamicMesh3* InMesh,
+									 const int TessellationNum,
+									 FProgressCancel* Progress,
+									 const bool bUseParallel,
+									 const FDynamicMeshAttributeBase& InAttribute,
+									 FDynamicMeshAttributeBase& OutAttribute)
+	{
+		auto ReadValue = [&InAttribute](const int ElementID, double* Value)
+		{
+			AttribValueType Data[AttribDimension];
+			InAttribute.CopyOut(ElementID, Data, static_cast<int>(sizeof(Data)));
+			for (int Idx = 0; Idx < AttribDimension; ++Idx)
+			{
+				Value[Idx] = static_cast<double>(Data[Idx]);
+			}
+		};
+		auto WriteValue = [&OutAttribute](const int ElementID, const double* Value)
+		{
+			AttribValueType Data[AttribDimension];
+			for (int Idx = 0; Idx < AttribDimension; ++Idx)
+			{
+				Data[Idx] = static_cast<AttribValueType>(Value[Idx]);
+			}
+			OutAttribute.CopyIn(ElementID, Data, static_cast<int>(sizeof(Data)));
+		};
+
+		double Value[AttribDimension];
+		if (InAttribute.GetValueLayout().Element == EDynamicAttributeElement::Vertex)
+		{
+			FVertexAttributeGenerator<double, AttribDimension> Generator(InMesh, TessellationNum, Progress, bUseParallel, ReadValue);
+			if (Generator.Generate() == false)
+			{
+				return false;
+			}
+			for (int ElementID = 0; ElementID < Generator.OutElementCount; ++ElementID)
+			{
+				Generator.GetElement(ElementID, Value);
+				WriteValue(ElementID, Value);
+			}
+		}
+		else
+		{
+			FTriangleAttributeGenerator<double, AttribDimension> Generator(InMesh, TessellationNum, Progress, bUseParallel, ReadValue);
+			if (Generator.Generate() == false)
+			{
+				return false;
+			}
+			for (int TriangleID = 0; TriangleID < Generator.OutTriangleCount; ++TriangleID)
+			{
+				Generator.GetElement(TriangleID, Value);
+				WriteValue(TriangleID, Value);
+			}
+		}
+		return true;
+	}
+
 	bool Tessellate(const FDynamicMesh3* InMesh, 
 				   const int TessellationNum, 
 				   FProgressCancel* Progress, 
@@ -1907,6 +1965,29 @@ namespace UniformTessellateLocals
 
 					Generator->CopyToAttribute(OutAttributes->GetWeightLayer(Idx));
 					OutAttributes->GetWeightLayer(Idx)->SetName(InAttributes->GetWeightLayer(Idx)->GetName());
+				}
+			}
+
+			// Only User attributes are carried over, since native attributes may define their own interpolation
+			for (const TPair<FDynamicMeshAttachedAttributeKey, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : InAttributes->GetAllAttachedAttributes())
+			{
+				if (AttribPair.Key.Scope != EDynamicMeshAttachedAttributeScope::User)
+				{
+					continue;
+				}
+				const FDynamicMeshAttributeBase& InAttribute = *AttribPair.Value;
+				bool bTessellated = true;
+				VisitDynamicAttributeValueLayout(InAttribute.GetValueLayout(),
+					[InMesh, TessellationNum, Progress, bUseParallel, &InAttribute, &AttribPair, OutAttributes, &bTessellated]<typename AttribValueType, int32 AttribDimension>()
+					{
+						if (FDynamicMeshAttributeBase* OutAttribute = OutAttributes->AttachNewMatchingAttribute(AttribPair.Key, InAttribute))
+						{
+							bTessellated = TessellateAttachedAttribute<AttribValueType, AttribDimension>(InMesh, TessellationNum, Progress, bUseParallel, InAttribute, *OutAttribute);
+						}
+					});
+				if (bTessellated == false)
+				{
+					return false;
 				}
 			}
 

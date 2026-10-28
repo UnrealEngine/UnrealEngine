@@ -695,6 +695,12 @@ public:
 		return GenericAttributes;
 	}
 
+	/**
+	 * Attach a new default-valued attribute with the same type and name as ToMatch (typically from another mesh) under Key, replacing any attribute with that key.
+	 * @return the new attribute, or nullptr (leaving any existing attribute in place) if Key is User-scope and ToMatch's layout is not supported by AddUserAttribute
+	 */
+	GEOMETRYCORE_API FDynamicMeshAttributeBase* AttachNewMatchingAttribute(const FDynamicMeshAttachedAttributeKey& Key, const FDynamicMeshAttributeBase& ToMatch);
+
 	/** @return true if values can be copied from Source to Target (same Key, different meshes): their layouts match, or neither is known. Logs a warning otherwise. */
 	static GEOMETRYCORE_API bool CanCopyAttachedAttributeValues(const FDynamicMeshAttachedAttributeKey& Key, const FDynamicMeshAttributeBase& Target, const FDynamicMeshAttributeBase& Source);
 

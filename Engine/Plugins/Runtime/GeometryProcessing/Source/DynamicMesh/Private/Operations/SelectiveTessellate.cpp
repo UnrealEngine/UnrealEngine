@@ -1691,6 +1691,71 @@ namespace SelectiveTessellateLocals
 	}
 
 
+	/** Construct an attached attribute through its CopyOut/CopyIn values */
+	template<typename AttribValueType, int AttribDimension>
+	void ConstructAttachedAttribute(const FDynamicMesh3* Mesh,
+									const FDynamicMeshAttributeBase& Attribute,
+									FTessellationData& TessData,
+									const bool bUseParallel,
+									const FCompactMaps& CompactInfo,
+									FDynamicMeshAttributeBase& OutAttribute)
+	{
+		constexpr int ValueSize = static_cast<int>(sizeof(AttribValueType) * AttribDimension);
+		AttribValueType Value[AttribDimension];
+		if (Attribute.GetValueLayout().Element == EDynamicAttributeElement::Triangle)
+		{
+			for (const int TID : Mesh->TriangleIndicesItr())
+			{
+				Attribute.CopyOut(TID, Value, ValueSize);
+				if (TessData.TrianglesToTessellate.Contains(TID))
+				{
+					for (const int NewTID : TessData.MapTriangleIDBufferBlock(TID))
+					{
+						OutAttribute.CopyIn(CompactInfo.GetTriangleMapping(NewTID), Value, ValueSize);
+					}
+				}
+				else
+				{
+					OutAttribute.CopyIn(CompactInfo.GetTriangleMapping(TID), Value, ValueSize);
+				}
+			}
+			return;
+		}
+
+		auto InterpolateEdgeFunc = [&Attribute, &OutAttribute](int V1, int V2, int NewV, double U)
+		{
+			AttribValueType Value1[AttribDimension];
+			AttribValueType Value2[AttribDimension];
+			AttribValueType OutValue[AttribDimension];
+			Attribute.CopyOut(V1, Value1, ValueSize);
+			Attribute.CopyOut(V2, Value2, ValueSize);
+			LerpElements<AttribValueType, AttribDimension>(Value1, Value2, OutValue, U);
+			OutAttribute.CopyIn(NewV, OutValue, ValueSize);
+		};
+
+		auto InterpolateInnerFunc = [&Attribute, &OutAttribute](int V1, int V2, int V3, int NewV, double U, double V, double W)
+		{
+			AttribValueType Value1[AttribDimension];
+			AttribValueType Value2[AttribDimension];
+			AttribValueType Value3[AttribDimension];
+			AttribValueType OutValue[AttribDimension];
+			Attribute.CopyOut(V1, Value1, ValueSize);
+			Attribute.CopyOut(V2, Value2, ValueSize);
+			Attribute.CopyOut(V3, Value3, ValueSize);
+			BaryElements<AttribValueType, AttribDimension>(Value1, Value2, Value3, OutValue, U, V, W);
+			OutAttribute.CopyIn(NewV, OutValue, ValueSize);
+		};
+
+		for (const int VID : Mesh->VertexIndicesItr())
+		{
+			Attribute.CopyOut(VID, Value, ValueSize);
+			OutAttribute.CopyIn(CompactInfo.GetVertexMapping(VID), Value, ValueSize);
+		}
+
+		InterpolateVertexData(Mesh, InterpolateEdgeFunc, InterpolateInnerFunc, TessData, bUseParallel, CompactInfo);
+	}
+
+
 	/** Interpolate skin weights */
 	void ConstructVertexSkinWeightsAttribute(const FDynamicMesh3* Mesh,
 								  		     const FDynamicMeshVertexSkinWeightsAttribute* Attribute,
@@ -1960,6 +2025,24 @@ namespace SelectiveTessellateLocals
 					ConstructDynamicMeshVertexAttribute<float, 1>(InMesh, InAttributes->GetWeightLayer(Idx), TessData, bUseParallel, CompactInfo, OutAttributes->GetWeightLayer(Idx));
 					OutAttributes->GetWeightLayer(Idx)->SetName(InAttributes->GetWeightLayer(Idx)->GetName());
 				}
+			}
+
+			// Only User attributes are carried over, since native attributes may define their own interpolation
+			for (const TPair<FDynamicMeshAttachedAttributeKey, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : InAttributes->GetAllAttachedAttributes())
+			{
+				if (AttribPair.Key.Scope != EDynamicMeshAttachedAttributeScope::User)
+				{
+					continue;
+				}
+				const FDynamicMeshAttributeBase& InAttribute = *AttribPair.Value;
+				VisitDynamicAttributeValueLayout(InAttribute.GetValueLayout(),
+					[InMesh, &TessData, bUseParallel, &CompactInfo, &InAttribute, &AttribPair, OutAttributes]<typename AttribValueType, int32 AttribDimension>()
+					{
+						if (FDynamicMeshAttributeBase* OutAttribute = OutAttributes->AttachNewMatchingAttribute(AttribPair.Key, InAttribute))
+						{
+							ConstructAttachedAttribute<AttribValueType, AttribDimension>(InMesh, InAttribute, TessData, bUseParallel, CompactInfo, *OutAttribute);
+						}
+					});
 			}
 
 			if (Progress && Progress->Cancelled()) 
