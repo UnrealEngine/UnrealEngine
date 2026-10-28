@@ -68,7 +68,7 @@ Production and shipping, but three things a reader will otherwise assume wrongly
 - **The Recast build is worker-thread work and is expected to stay that way.** `FRecastTileGeneratorWrapper` runs the whole build off the game thread; only `addTile`/`removeTile` are game-thread, under `check(IsInGameThread())`. `GNavmeshSynchronousTileGeneration` forces the synchronous path for debugging only. Time-slicing budgets live in the NavigationSystem generator, and so does any useful profiling - this module is near-entirely uninstrumented by design.
 - The crowd budget in `DetourCrowd.h` ("25 agents for 0.5 ms per frame", "target never more than 256 polygons away") is upstream prose from circa 2010 and is the only quantified number in the module. Nothing has re-measured it for this fork or for current hardware; treat it as an order-of-magnitude hint, not a contract.
 - The steady-state crowd path is mostly preallocated at `dtCrowd::init`, but two per-tick allocations remain: `dtLocalBoundary::update` builds an unreserved `TSet<dtPolyRef>` per agent per update, and `dtSharedBoundary::CacheData` deep-copies into the sparse array on every cache miss. New crowd code should not add to that.
-- `dtChunkArray`, which backs `dtQueryResult` where every pathfind result lands, grows by 32 elements at a time with a full alloc-copy-free per growth. Call `reserve()` when the result size is roughly known.
+- `dtChunkArray`, which backs `dtQueryResult` where every pathfind result lands, grows by `TChunkSize` elements at a time (32 by default; cluster links use `DT_CLUSTER_LINK_CHUNK_SIZE` = 4 because a tile layer holds few of them) with a full alloc-copy-free per growth. Call `reserve()` when the result size is roughly known.
 
 ## See also
 

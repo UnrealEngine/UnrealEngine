@@ -162,12 +162,16 @@ public:
 	}
 };
 
-/// A simple dynamic array of integers.
-template<class T, dtAllocHint TAllocHint = DT_ALLOC_TEMP> //UE Adding support for memory tracking.
+/// Owns a heap array of T that grows in chunks. //@UE
+/// TAllocHint tags every allocation for memory tracking. //@UE
+/// The first allocation holds exactly the requested size; later growth raises the capacity in steps of TChunkSize elements. //@UE
+template<class T, dtAllocHint TAllocHint = DT_ALLOC_TEMP, int TChunkSize = 32> //@UE
 class dtChunkArray
 {
 	T* m_data;
 	int m_size, m_cap;
+
+	static_assert(TChunkSize > 0, "dtChunkArray needs a positive growth step, otherwise resize() never reaches the requested size."); //@UE
 
 	inline dtChunkArray(const dtChunkArray&);
 	inline dtChunkArray& operator=(const dtChunkArray&);
@@ -207,13 +211,13 @@ public:
 	inline int size() const { return m_size; }
 };
 
-template<class T, dtAllocHint TAllocHint>
-void dtChunkArray<T, TAllocHint>::resize(int n)
+template<class T, dtAllocHint TAllocHint, int TChunkSize> //@UE
+void dtChunkArray<T, TAllocHint, TChunkSize>::resize(int n) //@UE
 {
 	if (n > m_cap)
 	{
 		if (!m_cap) m_cap = n;
-		while (m_cap < n) m_cap += 32;
+		while (m_cap < n) m_cap += TChunkSize; //@UE
 		T* newData = (T*)dtAlloc(m_cap*sizeof(T), TAllocHint);
 		if (m_size && newData) dtMemCpy(newData, m_data, m_size*sizeof(T));
 		dtFree(m_data, TAllocHint);

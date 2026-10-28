@@ -151,6 +151,10 @@ static const unsigned char DT_CLINK_VALID_BCK = 0x02;
 
 /// Index of first cluster link within tile
 static const unsigned int DT_CLINK_FIRST = 0x80000000;
+
+/// dtMeshTile::dynamicLinksC grows by this many entries when it runs out of capacity. 
+/// A tile layer holds at most about ten cluster links so a step of four keeps the capacity close to the link count.
+static const int DT_CLUSTER_LINK_CHUNK_SIZE = 4;
 #endif // WITH_NAVMESH_CLUSTER_LINKS
 //@UE END
 
@@ -505,7 +509,8 @@ struct dtMeshTile
 	dtCluster* clusters;						///< Cluster data
 	unsigned short* polyClusters;				///< Cluster Id for each ground type polygon [Size: dtMeshHeader::polyCount]
 
-	dtChunkArray<dtClusterLink, DT_ALLOC_PERM_TILE_DYNLINK_CLUSTER> dynamicLinksC; ///< Dynamic links array (indices starting from DT_CLINK_FIRST)
+	/// Dynamic links array (indices starting from DT_CLINK_FIRST)
+	dtChunkArray<dtClusterLink, DT_ALLOC_PERM_TILE_DYNLINK_CLUSTER, DT_CLUSTER_LINK_CHUNK_SIZE> dynamicLinksC;
 #endif // WITH_NAVMESH_CLUSTER_LINKS
 
 	dtChunkArray<dtLink, DT_ALLOC_PERM_TILE_DYNLINK> dynamicLinks; ///< Dynamic links array (indices starting from dtMeshHeader::maxLinkCount)	//@UE
