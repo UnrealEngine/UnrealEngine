@@ -175,8 +175,8 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 			}
 #endif // REFLECTION_COMPOSITE_HAS_SPHERE_CAPTURES
 
-			// Fade the capture in or out over time.
-			DistanceAlpha *= CaptureFade;
+			// Fade the capture in or out over time, and out toward its CullDistance from the view.
+			DistanceAlpha *= CaptureFade * GetReflectionCaptureViewDistanceFade(CaptureIndex, length(CaptureTranslatedWorldPosition - ResolvedView.TranslatedWorldCameraOrigin));
 
 			float SpecularAlpha = bCaptureContributesSpecular ? DistanceAlpha : 0.0f;
 #if DIFFUSE_FROM_CAPTURE

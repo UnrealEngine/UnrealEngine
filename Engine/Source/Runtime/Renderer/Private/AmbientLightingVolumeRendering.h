@@ -52,16 +52,17 @@ class FAmbientLightingVolumeGPUInstanceData
 {
 public:
 	// Rows of the translated world to unit volume transform: the volume surface sits at 1 along each local axis.
-	FVector4f TranslatedWorldToUnitVolume[3];
+	FVector4f	TranslatedWorldToUnitVolume[3];
 
 	// Box: half extent / SoftTransitionDistance per axis. Sphere: SoftTransitionDistance / half extent per axis.
-	FVector3f FalloffScale;
-	uint32 Flags;		// Bit 0: volume shape (0 box, 1 sphere). Bit 1: tint uses alpha blend mode.
+	FVector3f	FalloffScale;
+	uint32		Flags;			// Bit 0: volume shape (0 box, 1 sphere). Bit 1: tint uses alpha blend mode.
 
-	FVector3f DiffuseTint;
-	uint32 Padding0;
-	FVector3f SpecularTint;
-	uint32 Padding1;
+	FVector3f	DiffuseTint;
+	float		DistanceFade;	// Per view distance based coverage fade out.
+
+	FVector3f	SpecularTint;
+	uint32		Padding1;
 
 	float GetMaximumScale() const;
 };

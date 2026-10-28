@@ -418,6 +418,7 @@ void FReflectionEnvironmentSceneExtension::UpdateAmbientLightingVolumeData(FAmbi
 	{
 		const bool bShapeChanged = VolumeProxy->VolumeShape != NewData.VolumeShape;
 		const bool bTransitionDistanceChanged = VolumeProxy->SoftTransitionDistance != NewData.SoftTransitionDistance;
+		const bool bCullDistanceChanged = VolumeProxy->CullDistance != NewData.CullDistance || VolumeProxy->CullDistanceFadeRange != NewData.CullDistanceFadeRange;
 
 		VolumeProxy->ApplyRenderData(NewData);
 
@@ -432,7 +433,8 @@ void FReflectionEnvironmentSceneExtension::UpdateAmbientLightingVolumeData(FAmbi
 			Scene.AmbientLightingVolumes.RemoveSingle(VolumeProxy);
 		}
 
-		const bool bNeedsReflectionRegistryRefresh = bShapeChanged || bTransitionDistanceChanged;
+		// The cull distance is send into reflection capture uniform buffer along with the bounds.
+		const bool bNeedsReflectionRegistryRefresh = bShapeChanged || bTransitionDistanceChanged || bCullDistanceChanged;
 
 		// A tint-only volume, one disabled by r.AmbientLightingVolume.AllowSceneCapture, or one the budget loop
 		// deactivated has no registry slot, so there is nothing to republish there and the refresh would only cost a
@@ -1144,6 +1146,15 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 			continue;
 		}
 
+		// Volumes beyond their cull distance are skipped entirely so that they do not extend the world voxel culling AABB.
+		const float DistanceFade = FAmbientLightingVolumeRenderData::ComputeCullDistanceFade(
+			float(FVector::Dist(View.ViewMatrices.GetViewOrigin(), Proxy->VolumeTransform.GetTranslation())),
+			Proxy->CullDistance, Proxy->CullDistanceFadeRange);
+		if (DistanceFade <= 0.0f)
+		{
+			continue;
+		}
+
 		const FVector3f VolumeTranslatedWorldPosition(View.ViewMatrices.GetPreViewTranslation() + Proxy->VolumeTransform.GetTranslation());
 
 		// We compute a tight min/max box extent of the volume for world space voxel culling and view frustum culling.
@@ -1184,7 +1195,7 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 		It->TranslatedWorldToUnitVolume[1] = MakeUnitVolumeRow(FVector3f(Proxy->VolumeTransform.GetUnitAxis(EAxis::Y)), InvScales.Y);
 		It->TranslatedWorldToUnitVolume[2] = MakeUnitVolumeRow(FVector3f(Proxy->VolumeTransform.GetUnitAxis(EAxis::Z)), InvScales.Z);
 
-		It->FalloffScale = bIsSphere ? InvScales * SoftTransitionDistance : Scales / SoftTransitionDistance;
+		It->FalloffScale	= bIsSphere ? InvScales * SoftTransitionDistance : Scales / SoftTransitionDistance;
 
 		// No need to represent negative tints
 		It->DiffuseTint		= FVector3f(FMath::Max(Proxy->DiffuseTint.R, 0.0f), FMath::Max(Proxy->DiffuseTint.G, 0.0f), FMath::Max(Proxy->DiffuseTint.B, 0.0f));
@@ -1192,9 +1203,9 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 
 		ensure(uint32(Proxy->VolumeShape) == 0 || uint32(Proxy->VolumeShape) == 1); // Only two shapes supported for now, see the Flags bits.
 		ensure(uint32(Proxy->BlendMode) == 0 || uint32(Proxy->BlendMode) == 1);		// Only two blend modes supported for now, see the Flags bits.
-		It->Flags		= (uint32(Proxy->VolumeShape) & 0x1) | ((Proxy->BlendMode == uint8(EAmbientLightingVolumeBlendMode::AlphaBlend) ? 1u : 0u) << 1);
-		It->Padding0	= 0;
-		It->Padding1	= 0;
+		It->Flags			= (uint32(Proxy->VolumeShape) & 0x1) | ((Proxy->BlendMode == uint8(EAmbientLightingVolumeBlendMode::AlphaBlend) ? 1u : 0u) << 1);
+		It->DistanceFade	= DistanceFade;
+		It->Padding1		= 0;
 
 		// Cache the translated world space center so we can compute the per-view distance for sorting below.
 		UnsortedCenterTranslatedWorldPos[FinalCount] = VolumeTranslatedWorldPosition;

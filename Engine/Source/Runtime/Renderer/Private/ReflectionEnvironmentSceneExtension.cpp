@@ -426,6 +426,7 @@ static void CreateReflectionCaptureUniformBuffer(const TArray<FReflectionCapture
 		SamplePositionsBuffer.CaptureOffsetAndAverageBrightness[CaptureIndex] = SortedCaptures[CaptureIndex].CaptureOffsetAndAverageBrightness;
 		SamplePositionsBuffer.InverseTransform[CaptureIndex] = SortedCaptures[CaptureIndex].InverseTransform;
 		SamplePositionsBuffer.CaptureScales[CaptureIndex] = SortedCaptures[CaptureIndex].CaptureScales;
+		SamplePositionsBuffer.CaptureCullDistanceParams[CaptureIndex] = SortedCaptures[CaptureIndex].CaptureCullDistanceParams;
 	}
 
 	OutReflectionCaptureUniformBuffer = TUniformBufferRef<T>::CreateUniformBufferImmediate(SamplePositionsBuffer, UniformBuffer_MultiFrame);
@@ -567,6 +568,13 @@ void FReflectionEnvironmentSceneExtension::UpdateSceneData()
 			}
 
 			EnumAddFlags(CaptureFlags, EReflectionCaptureShaderFlags::IsAmbientLightingVolume);
+
+			if (Proxy->CullDistance > 0.0f)
+			{
+				// See GetReflectionCaptureViewDistanceFade.
+				const float InvFadeRange = Proxy->CullDistanceFadeRange > 0.0f ? 1.0f / Proxy->CullDistanceFadeRange : UE_BIG_NUMBER;
+				NewSortEntry.CaptureCullDistanceParams = FVector4f(Proxy->CullDistance, InvFadeRange, 0.0f, 0.0f);
+			}
 		}
 		else
 		{

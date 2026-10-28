@@ -1572,6 +1572,8 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 					continue;
 				}
 
+				const bool bIsWithinCullDistanceOfAnyView = Candidate->SceneProxy->IsWithinCullDistanceOfAnyViewGT(Candidate->CullDistance);
+
 				// Signed distance to the influence shape -- camera inside the box/sphere yields a negative key so those
 				// captures sort before captures the camera location is outside of.
 				const float Dist = ComputeRuntimeBudgetSignedDistance(Candidate, CameraLocation);
@@ -1580,7 +1582,7 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 				// out (active but headed toward blend 0).  "Active" is membership in the game-thread runtime set, not proxy
 				// existence -- a tint-only proxy always exists.  An inactive candidate needs to be closer by the hysteresis
 				// amount than a steady active capture to claim its slot.
-				const bool bIsActive = ReflectionSceneData.AllocatedAmbientLightingVolumesGameThread.Contains(Candidate);
+				const bool bIsActive = ReflectionSceneData.AllocatedAmbientLightingVolumesGameThread.Contains(Candidate) && bIsWithinCullDistanceOfAnyView;
 				const bool bIsFadingOut = bIsActive && Candidate->IsRuntimeCaptureFadingOut();
 				const float Penalty = (!bIsActive || bIsFadingOut) ? BudgetHysteresis : 0.0f;
 
@@ -1627,7 +1629,11 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 					const bool bInAutoTop = (i < AutoFastRenderCount);
 					const bool bUpToDate = Comp->RuntimeLastRenderedFrame && Comp != ReflectionSceneData.RuntimeCaptureTimesliceComponent;
 
-					if ((bInAutoTop && !bUpToDate) || Comp->bFastRenderRequested)
+					// Automatic fast renders skip captures beyond their CullDistance for every view, as the selection pass below does.
+					const bool bAutoFastRender = bInAutoTop && !bUpToDate
+						&& Comp->SceneProxy->IsWithinCullDistanceOfAnyViewGT(Comp->CullDistance);
+
+					if (bAutoFastRender || Comp->bFastRenderRequested)
 					{
 						RuntimeFastRenderSet.Add(Comp);
 					}
@@ -1765,6 +1771,12 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 				|| GVisualizeTexture.IsNamedView(*Capture->GetOwner()->GetActorNameOrLabel()))
 			{
 				ForcedCapture = Capture;
+			}
+			// Captures beyond their CullDistance for every view are culled from the light grids, so don't spend time updating them.
+			// A pending manual refresh is kept, and honored once the capture is back in range.
+			else if (!Capture->SceneProxy->IsWithinCullDistanceOfAnyViewGT(Capture->CullDistance))
+			{
+				continue;
 			}
 			// Manual refresh requested via blueprint takes next priority.
 			else if (Capture->bRefreshRequested)

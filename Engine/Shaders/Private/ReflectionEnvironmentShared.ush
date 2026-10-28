@@ -288,6 +288,7 @@ half ComputeMixingWeight(half IndirectIrradiance, half AverageBrightness, half R
 #define GetReflectionInverseTransform(CaptureIndex) ReflectionCaptureES31.InverseTransform[CaptureIndex]
 #define GetReflectionCaptureScales(CaptureIndex) ReflectionCaptureES31.CaptureScales[CaptureIndex]
 #define GetReflectionPositionLow(CaptureIndex) ReflectionCaptureES31.PositionLow[CaptureIndex]
+#define GetReflectionCaptureCullDistanceParams(CaptureIndex) ReflectionCaptureES31.CaptureCullDistanceParams[CaptureIndex]
 #else
 #define GetReflectionPositionAndRadius(CaptureIndex) ReflectionCaptureSM5.PositionHighAndRadius[CaptureIndex]
 #define GetReflectionCaptureProperties(CaptureIndex) ReflectionCaptureSM5.CaptureProperties[CaptureIndex]
@@ -295,7 +296,19 @@ half ComputeMixingWeight(half IndirectIrradiance, half AverageBrightness, half R
 #define GetReflectionInverseTransform(CaptureIndex) ReflectionCaptureSM5.InverseTransform[CaptureIndex]
 #define GetReflectionCaptureScales(CaptureIndex) ReflectionCaptureSM5.CaptureScales[CaptureIndex]
 #define GetReflectionPositionLow(CaptureIndex) ReflectionCaptureSM5.PositionLow[CaptureIndex]
+#define GetReflectionCaptureCullDistanceParams(CaptureIndex) ReflectionCaptureSM5.CaptureCullDistanceParams[CaptureIndex]
 #endif
+
+// ALVs fade out for a view at ViewToCaptureDistance from its center, coverage is: 
+//  - 1 from 0 up to CullDistance - CullDistanceFadeRange,
+//  - Then linear down to 0 at CullDistance. 
+//  - Always 1 for captures without cull distance. 
+// It must matches FAmbientLightingVolumeRenderData::ComputeCullDistanceFade.
+float GetReflectionCaptureViewDistanceFade(uint CaptureIndex, float ViewToCaptureDistance)
+{
+	const float2 CullDistanceAndInvFadeRange = GetReflectionCaptureCullDistanceParams(CaptureIndex).xy;
+	return CullDistanceAndInvFadeRange.x > 0.0f ? saturate((CullDistanceAndInvFadeRange.x - ViewToCaptureDistance) * CullDistanceAndInvFadeRange.y) : 1.0f;
+}
 
 // CaptureProperties.b is a uint carrying the capture shape in its low bits with per-capture flags packed above them.
 // Keep these in sync with ReflectionCaptureShapeBits and EReflectionCaptureShaderFlags in ReflectionCaptureProxy.h.

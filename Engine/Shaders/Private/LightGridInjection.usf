@@ -321,6 +321,12 @@ bool OverlapsReflectionCapture(uint ReflectionCaptureIndex, FCellBounds CellBoun
 	float3 ViewSpaceCapturePosition = mul(float4(CaptureTranslatedWorldPosition, 1), View.TranslatedWorldToView).xyz;
 	float CaptureRadius = GetReflectionPositionAndRadius(ReflectionCaptureIndex).w;
 
+	// ALV captures beyond their CullDistance from this view are culled out of the light grid.
+	if (GetReflectionCaptureViewDistanceFade(ReflectionCaptureIndex, length(ViewSpaceCapturePosition)) <= 0.0f)
+	{
+		return false;
+	}
+
 	float BoxDistanceSq = ComputeSquaredDistanceFromBoxToPoint(CellBounds.ViewCenter, CellBounds.ViewExtent, ViewSpaceCapturePosition);
 
 	return (BoxDistanceSq < CaptureRadius * CaptureRadius);

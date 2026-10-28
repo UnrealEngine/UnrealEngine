@@ -22,6 +22,28 @@ float FAmbientLightingVolumeRenderData::SanitizeSoftTransitionDistance(float In)
 	return FMath::IsFinite(In) ? FMath::Max(MinSoftTransitionDistance, In) : MinSoftTransitionDistance;
 }
 
+float FAmbientLightingVolumeRenderData::SanitizeCullDistance(float In)
+{
+	return FMath::IsFinite(In) ? FMath::Max(0.0f, In) : 0.0f;
+}
+
+float FAmbientLightingVolumeRenderData::ComputeCullDistanceFade(float Distance, float CullDistance, float FadeRange)
+{
+	if (CullDistance <= 0.0f)
+	{
+		return 1.0f;
+	}
+	if (Distance >= CullDistance)
+	{
+		return 0.0f;
+	}
+	if (FadeRange <= 0.0f)
+	{
+		return 1.0f;
+	}
+	return FMath::Clamp((CullDistance - Distance) / FadeRange, 0.0f, 1.0f);
+}
+
 int32 FAmbientLightingVolumeRenderData::SanitizeVolumeSortPriority(int32 In)
 {
 	return FMath::Clamp(In, -MaxAbsVolumeSortPriority, MaxAbsVolumeSortPriority);
@@ -59,6 +81,8 @@ FAmbientLightingVolumeRenderData FAmbientLightingVolumeRenderData::FromComponent
 	Data.DiffuseTint					= SanitizeTint(Component.DiffuseTint);
 	Data.SpecularTint					= SanitizeTint(Component.SpecularTint);
 	Data.SoftTransitionDistance			= SanitizeSoftTransitionDistance(Component.SoftTransitionDistance);
+	Data.CullDistance					= SanitizeCullDistance(Component.CullDistance);
+	Data.CullDistanceFadeRange			= SanitizeCullDistance(Component.CullDistanceFadeRange);
 	Data.VolumeShape					= static_cast<EAmbientLightingVolumeShape>(ComponentShape);
 	Data.VolumeSortPriority				= int8(SanitizeVolumeSortPriority(Component.VolumeSortPriority));
 	Data.bTintEnabled					= Component.bUseSkyLightingTint;
@@ -72,6 +96,8 @@ void FAmbientLightingVolumeSceneProxy::ApplyRenderData(const FAmbientLightingVol
 	DiffuseTint						= InData.DiffuseTint;
 	SpecularTint					= InData.SpecularTint;
 	SoftTransitionDistance			= InData.SoftTransitionDistance;
+	CullDistance					= InData.CullDistance;
+	CullDistanceFadeRange			= InData.CullDistanceFadeRange;
 	VolumeSortPriority				= InData.VolumeSortPriority;
 	bTintEnabled					= InData.bTintEnabled;
 	BlendMode						= (uint8)InData.BlendMode;
@@ -154,6 +180,18 @@ FAmbientLightingVolumeSceneProxy::FAmbientLightingVolumeSceneProxy(UAmbientLight
 
 FAmbientLightingVolumeSceneProxy::~FAmbientLightingVolumeSceneProxy()
 {
+}
+
+bool FAmbientLightingVolumeSceneProxy::IsWithinCullDistanceOfAnyViewGT(float InCullDistanceGT) const
+{
+	if (FAmbientLightingVolumeRenderData::SanitizeCullDistance(InCullDistanceGT) <= 0.0f)
+	{
+		return true;
+	}
+
+	// The render thread trails the game thread by a frame or two, so allow a few frames before considering the volume culled, i.e. too far away from any views).
+	constexpr uint32 MaxFrameLatency = 3;
+	return (GFrameNumber - LastFrameWithinCullDistance.load(std::memory_order_relaxed)) <= MaxFrameLatency;
 }
 
 void FAmbientLightingVolumeSceneProxy::SetTransform(const FMatrix& InTransform)

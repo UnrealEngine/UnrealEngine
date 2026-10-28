@@ -297,18 +297,20 @@ void ApplyAmbientLightingVolumeInstance(inout FALVSample ALVSample, uint Instanc
 	if (Coverage > 0.0f)
 	{
 		const uint Offset = InstanceIndex * ALV_UINT4_PER_INSTANCE;
-		const float3 InstanceDiffuseTint = asfloat(ALVInsts[Offset + 4].xyz);
+		const float4 InstanceDiffuseTintAndDistanceFade = asfloat(ALVInsts[Offset + 4]);	// xyz = diffuse tint, w = view distance fade
+		const float3 InstanceDiffuseTint = InstanceDiffuseTintAndDistanceFade.xyz;
 		const float3 InstanceSpecularTint = asfloat(ALVInsts[Offset + 5].xyz);
+		const float FadedCoverage = Coverage * InstanceDiffuseTintAndDistanceFade.w;
 
 		if (ALVData.bTintUsesAlphaBlendMode)
 		{
-			ALVSample.DiffuseTint = lerp(ALVSample.DiffuseTint, InstanceDiffuseTint, Coverage.xxx);
-			ALVSample.SpecularTint = lerp(ALVSample.SpecularTint, InstanceSpecularTint, Coverage.xxx);
+			ALVSample.DiffuseTint = lerp(ALVSample.DiffuseTint, InstanceDiffuseTint, FadedCoverage.xxx);
+			ALVSample.SpecularTint = lerp(ALVSample.SpecularTint, InstanceSpecularTint, FadedCoverage.xxx);
 		}
 		else
 		{
-			ALVSample.DiffuseTint *= lerp(1.0f.xxx, InstanceDiffuseTint, Coverage.xxx);
-			ALVSample.SpecularTint *= lerp(1.0f.xxx, InstanceSpecularTint, Coverage.xxx);
+			ALVSample.DiffuseTint *= lerp(1.0f.xxx, InstanceDiffuseTint, FadedCoverage.xxx);
+			ALVSample.SpecularTint *= lerp(1.0f.xxx, InstanceSpecularTint, FadedCoverage.xxx);
 		}
 	}
 }

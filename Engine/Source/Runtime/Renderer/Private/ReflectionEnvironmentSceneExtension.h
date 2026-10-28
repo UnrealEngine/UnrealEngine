@@ -160,6 +160,7 @@ struct FReflectionCaptureSortData : FReflectionCaptureSortKey
 	FVector4f CaptureProperties;
 	FVector4f CaptureScales;
 	FVector4f CaptureOffsetAndAverageBrightness;
+	FVector4f CaptureCullDistanceParams = FVector4f::Zero();
 	FReflectionCaptureProxyBase* CaptureProxy;
 	float FadeAlpha;
 

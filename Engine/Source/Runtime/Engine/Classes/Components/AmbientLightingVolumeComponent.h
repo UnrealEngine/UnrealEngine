@@ -53,6 +53,16 @@ class UAmbientLightingVolumeComponent : public USceneComponent
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Rendering", meta = (UIMin = 0.1, UIMax = 1000, ClampMin = 0.1, SliderExponent = 2.0))
 	float SoftTransitionDistance = 50.0f;
 
+	/**
+	 * If > 0, this is the distance in Centimeter from the view to the volume center beyond which the volume is culled entirely.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Rendering", meta = (UIMin = 0, UIMax = 100000, ClampMin = 0))
+	float CullDistance = 0.0f;
+
+	/** The range in Centimeter in front of CullDistance over which the volume progressively fades out. 0 culls the volume without fading. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Rendering", meta = (EditCondition = "CullDistance > 0", UIMin = 0, UIMax = 10000, ClampMin = 0))
+	float CullDistanceFadeRange = 1000.0f;
+
 	/** Whether to apply a tint to the skylighting contribution of this volume. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Sky Lighting Tint")
 	bool bUseSkyLightingTint = true;
@@ -178,6 +188,18 @@ class UAmbientLightingVolumeComponent : public USceneComponent
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Rendering")
 	ENGINE_API void SetSoftTransitionDistance(float NewValue);
+
+	/**
+	 * Sets the distance from the view to the volume center beyond which the volume is culled entirely. Clamped to a minimum of 0, which disables culling.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Rendering")
+	ENGINE_API void SetCullDistance(float NewValue);
+
+	/**
+	 * Sets the range in front of CullDistance over which the volume progressively fades out.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Rendering")
+	ENGINE_API void SetCullDistanceFadeRange(float NewValue);
 
 	/**
 	 * Sets the shape of the ambient lighting volume. Out-of-range values are rejected with a warning.

@@ -750,6 +750,8 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FReflectionCaptureShaderData,)
 	// Stores the transform for a box or sphere shape, other data is packed for planes
 	SHADER_PARAMETER_ARRAY(FMatrix44f,InverseTransform,[GMaxNumReflectionCaptures])
 	SHADER_PARAMETER_ARRAY(FVector4f,CaptureScales,[GMaxNumReflectionCaptures])
+	// X is the ambient lighting volume CullDistance from the view (0 disables culling), Y is 1 / CullDistanceFadeRange. See GetReflectionCaptureViewDistanceFade.
+	SHADER_PARAMETER_ARRAY(FVector4f,CaptureCullDistanceParams,[GMaxNumReflectionCaptures])
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
@@ -768,6 +770,8 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FMobileReflectionCaptureShaderData, )
 	// Stores the transform for a box or sphere shape, other data is packed for planes
 	SHADER_PARAMETER_ARRAY(FMatrix44f,InverseTransform,[GMobileMaxNumReflectionCaptures])
 	SHADER_PARAMETER_ARRAY(FVector4f,CaptureScales,[GMobileMaxNumReflectionCaptures])
+	// X is the ambient lighting volume CullDistance from the view (0 disables culling), Y is 1 / CullDistanceFadeRange. See GetReflectionCaptureViewDistanceFade.
+	SHADER_PARAMETER_ARRAY(FVector4f,CaptureCullDistanceParams,[GMobileMaxNumReflectionCaptures])
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 

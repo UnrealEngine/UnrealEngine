@@ -6,6 +6,8 @@
 #include "Math/Color.h"
 #include "SceneProxies/ReflectionCaptureProxy.h"
 
+#include <atomic>
+
 class UAmbientLightingVolumeComponent;
 class UTextureCube;
 enum class UAmbientLightingVolumeComponentShape : uint8;
@@ -40,6 +42,11 @@ struct FAmbientLightingVolumeRenderData
 	FLinearColor					DiffuseTint				= FLinearColor::White;
 	FLinearColor					SpecularTint			= FLinearColor::White;
 	float							SoftTransitionDistance	= MinSoftTransitionDistance;
+
+	/** The component's cull distance and fade range. */
+	float							CullDistance			= 0.0f;
+	float							CullDistanceFadeRange	= 0.0f;
+
 	EAmbientLightingVolumeShape		VolumeShape				= EAmbientLightingVolumeShape::Box;
 
 	/** The component's VolumeSortPriority, sanitized by SanitizeVolumeSortPriority. */
@@ -52,6 +59,13 @@ struct FAmbientLightingVolumeRenderData
 
 	static ENGINE_API FLinearColor SanitizeTint(const FLinearColor& In);
 	static ENGINE_API float SanitizeSoftTransitionDistance(float In);
+	static ENGINE_API float SanitizeCullDistance(float In);
+
+	/**
+	 * Distance fade of a volume whose center is Distance away from the view. See GetReflectionCaptureViewDistanceFade.
+	 */
+	static ENGINE_API float ComputeCullDistanceFade(float Distance, float CullDistance, float FadeRange);
+
 	static ENGINE_API int32 SanitizeVolumeSortPriority(int32 In);
 	static ENGINE_API bool IsValidVolumeShape(UAmbientLightingVolumeComponentShape In);
 	static ENGINE_API bool IsValidVolumeBlendMode(UAmbientLightingVolumeComponentBlendMode In);
@@ -90,9 +104,22 @@ public:
 	uint8 BlendMode;
 	int8 VolumeSortPriority;
 
+	/** Distance culling data. */
+	float CullDistance;
+	float CullDistanceFadeRange;
+
 	/** Scene capture info */
 	bool bSceneCaptureContributesSpecular;
 	bool bSceneCaptureContributesDiffuse;
+
+	/**
+	 * Last GFrameNumberRenderThread in which any view (non reflection capture) was within CullDistance of this volume.
+	 * This is written on the render thread and read on the game thread to skip runtime capture updates of volumes culled for every view after a few frames, see IsWithinCullDistanceOfAnyViewGT.
+	 */
+	std::atomic<uint32> LastFrameWithinCullDistance = 0;
+
+	/** True if a view rendered in the last few frames was within CullDistance, or CullDistance is disabled. Game thread. */
+	ENGINE_API bool IsWithinCullDistanceOfAnyViewGT(float InCullDistance) const;
 
 	/** Used for SpecifiedCubemap/RuntimeCubemapCopy mode only */
 	UTextureCube* SourceCubemap; // Can be null

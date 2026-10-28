@@ -4,6 +4,7 @@
 #include "SceneVisibilityPrivate.h"
 #include "AutomaticViewMipBias.h"
 #include "ReflectionEnvironmentSceneExtension.h"
+#include "AmbientLightingVolumeSceneProxy.h"
 #include "IndirectLightingSceneExtension.h"
 #include "StaticMeshes/StaticMeshSceneExtension.h"
 #include "InstanceCulling/InstanceLODOverrides.h"
@@ -6532,9 +6533,32 @@ void FSceneRenderer::SetupSceneReflectionCaptureBuffer(FRHICommandListImmediate&
 			{
 				const FSphere BoundingSphere(SortedCaptures[CaptureIndex].Position.GetVector3d(), SortedCaptures[CaptureIndex].Radius);
 
+				// ALV captures beyond their CullDistance are removed from the light grid.
+				const float CullDistance = SortedCaptures[CaptureIndex].CaptureCullDistanceParams.X;
+				if (CullDistance > 0.0f && FVector::DistSquared(View.ViewMatrices.GetViewOrigin(), BoundingSphere.Center) >= FMath::Square(double(CullDistance)))
+				{
+					continue;
+				}
+
 				const float Distance = View.ViewMatrices.GetWorldToView().TransformPosition(BoundingSphere.Center).Z + BoundingSphere.W;
 
 				View.FurthestReflectionCaptureDistance = FMath::Max(View.FurthestReflectionCaptureDistance, Distance);
+			}
+		}
+
+		// Time stamp the ambient lighting volumes within CullDistance of this view, so that the game thread only refreshes runtime captures only when within reach of a view.
+		// Registered rather than sorted captures, as a capture that has never been rendered is not sorted yet.
+		// This happens here to be able to process scene capture and simple tint ALV.
+		for (FReflectionCaptureProxyBase* CaptureProxy : ReflectionSceneData.RegisteredReflectionCaptures)
+		{
+			if (CaptureProxy->IsAmbientLightingVolume())
+			{
+				FAmbientLightingVolumeSceneProxy* VolumeProxy = static_cast<FAmbientLightingVolumeSceneProxy*>(CaptureProxy);
+				if (VolumeProxy->CullDistance > 0.0f
+					&& FVector::DistSquared(View.ViewMatrices.GetViewOrigin(), VolumeProxy->VolumeTransform.GetTranslation()) < FMath::Square(double(VolumeProxy->CullDistance)))
+				{
+					VolumeProxy->LastFrameWithinCullDistance.store(GFrameNumberRenderThread, std::memory_order_relaxed);
+				}
 			}
 		}
 	}

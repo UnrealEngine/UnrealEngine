@@ -226,6 +226,28 @@ void UAmbientLightingVolumeComponent::SetSoftTransitionDistance(float NewValue)
 	}
 }
 
+void UAmbientLightingVolumeComponent::SetCullDistance(float NewValue)
+{
+	NewValue = FAmbientLightingVolumeRenderData::SanitizeCullDistance(NewValue);
+
+	if (AreDynamicDataChangesAllowed() && CullDistance != NewValue)
+	{
+		CullDistance = NewValue;
+		SendRenderDataCommand();
+	}
+}
+
+void UAmbientLightingVolumeComponent::SetCullDistanceFadeRange(float NewValue)
+{
+	NewValue = FAmbientLightingVolumeRenderData::SanitizeCullDistance(NewValue);
+
+	if (AreDynamicDataChangesAllowed() && CullDistanceFadeRange != NewValue)
+	{
+		CullDistanceFadeRange = NewValue;
+		SendRenderDataCommand();
+	}
+}
+
 void UAmbientLightingVolumeComponent::SetVolumeShape(UAmbientLightingVolumeComponentShape NewValue)
 {
 	// Blueprint can produce an out-of-range shape through a byte-to-enum cast. Reject it rather than storing it.
@@ -348,6 +370,8 @@ void UAmbientLightingVolumeComponent::PostEditChangeProperty(FPropertyChangedEve
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, DiffuseTint) ||
 		PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, SpecularTint) ||
 		PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, SoftTransitionDistance) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, CullDistance) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, CullDistanceFadeRange) ||
 		PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, VolumeSortPriority) ||
 		PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, VolumeShape) ||
 		PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, BlendMode))
@@ -355,6 +379,8 @@ void UAmbientLightingVolumeComponent::PostEditChangeProperty(FPropertyChangedEve
 		DiffuseTint = FAmbientLightingVolumeRenderData::SanitizeTint(DiffuseTint);
 		SpecularTint = FAmbientLightingVolumeRenderData::SanitizeTint(SpecularTint);
 		SoftTransitionDistance = FAmbientLightingVolumeRenderData::SanitizeSoftTransitionDistance(SoftTransitionDistance);
+		CullDistance = FAmbientLightingVolumeRenderData::SanitizeCullDistance(CullDistance);
+		CullDistanceFadeRange = FAmbientLightingVolumeRenderData::SanitizeCullDistance(CullDistanceFadeRange);
 		VolumeSortPriority = FAmbientLightingVolumeRenderData::SanitizeVolumeSortPriority(VolumeSortPriority);
 
 		// Pushed to the live proxy rather than recreating the render state, which would cost a full recapture.
