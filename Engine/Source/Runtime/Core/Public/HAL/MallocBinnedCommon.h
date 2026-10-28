@@ -26,11 +26,11 @@
 // This, however, would require the app to redefine UE_MBC_NUM_LISTED_SMALL_POOLS too to match the number of bins that fall under the new define's threshold
 // In case of 16384, we'll skip 3 larger bins and so UE_MBC_NUM_LISTED_SMALL_POOLS should be set to 48 at the time of writing
 #if !defined(UE_MBC_MAX_LISTED_SMALL_POOL_SIZE)
-#	define UE_MBC_MAX_LISTED_SMALL_POOL_SIZE			28672
+#	define UE_MBC_MAX_LISTED_SMALL_POOL_SIZE			14336
 #endif
 
 #if !defined(UE_MBC_NUM_LISTED_SMALL_POOLS)
-#	define UE_MBC_NUM_LISTED_SMALL_POOLS				52
+#	define UE_MBC_NUM_LISTED_SMALL_POOLS				48
 #endif
 
 #define UE_MBC_MIN_SMALL_POOL_ALIGNMENT					8	// Minimum alignment of bins. Added to support 8 bytes bin. If you need to mask lower bits - use this!
