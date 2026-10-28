@@ -7,6 +7,7 @@
 #include "Entity.h"
 #include "EntityWorldHelpers.h"
 #include "MassEntitySubsystem.h"
+#include "MassSignalSubsystem.h"
 #include "Templates/Casts.h"
 
 namespace UE::SceneGraphMass
@@ -30,7 +31,11 @@ namespace UE::SceneGraphMass
 	{
 		// Queried rather than derived from the world type,
 		// so the result also honors mass.RuntimeSubsystemsEnabled and the subsystem creation overrides the tests use.
+		// The prefab editor forces the entity subsystem alone into its preview world,
+		// and the Mass presentation builds no render state without signals.
 		const UWorld* World = ResolveInitializationWorld(Object);
-		return World != nullptr && World->GetSubsystem<UMassEntitySubsystem>() != nullptr;
+		return World != nullptr
+			&& World->GetSubsystem<UMassEntitySubsystem>() != nullptr
+			&& World->GetSubsystem<UMassSignalSubsystem>() != nullptr;
 	}
 } // UE::SceneGraphMass
