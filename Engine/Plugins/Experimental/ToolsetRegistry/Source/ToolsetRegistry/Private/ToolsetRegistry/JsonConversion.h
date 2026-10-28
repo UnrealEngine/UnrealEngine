@@ -24,4 +24,7 @@ namespace UE::ToolsetRegistry::Internal
 
 	// Convert a JSON value to a string.
 	TOOLSETREGISTRY_API FString JsonToString(const TSharedRef<FJsonValue> JsonValue);
+
+	// Converts keys found in schema to their original case. Keys not found in schema are kept as they are
+	TSharedPtr<FJsonValue> RestoreSchemaKeyCase(const TSharedPtr<FJsonValue>& Value, const TSharedPtr<FJsonObject>& Schema);
 }

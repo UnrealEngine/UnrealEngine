@@ -310,6 +310,26 @@ namespace UE::ToolsetRegistry
 
 	namespace
 	{
+		// Returns the return value's baked schema in builds that do not preserve FName case, otherwise null.
+		TSharedPtr<FJsonObject> GetReturnValueSchema(const TSharedPtr<FJsonObject>& FunctionSchema)
+		{
+#if !WITH_CASE_PRESERVING_NAME
+			// Result keys come from FName text, which here takes whichever casing the process registered
+			// first (e.g. "mimetype" for MimeType). The baked schema has the declared casing, and
+			// consumers may match keys exactly.
+			const TSharedPtr<FJsonObject>* OutputSchema = nullptr;
+			const TSharedPtr<FJsonObject>* OutputProperties = nullptr;
+			const TSharedPtr<FJsonObject>* ReturnValueSchema = nullptr;
+			if (FunctionSchema->TryGetObjectField(TEXT("outputSchema"), OutputSchema)
+				&& (*OutputSchema)->TryGetObjectField(TEXT("properties"), OutputProperties)
+				&& (*OutputProperties)->TryGetObjectField(TEXT("returnValue"), ReturnValueSchema))
+			{
+				return *ReturnValueSchema;
+			}
+#endif
+			return nullptr;
+		}
+
 		// True only if the object is live and is the current version of its type.
 		// TWeakObjectPtr::Get() handles destruction but happily returns the old
 		// object while it lingers post-reinstance - invoking through it crashes
@@ -652,6 +672,11 @@ namespace UE::ToolsetRegistry
 				[This = SharedThis(this), ToolCallAsyncResultFutureHandler](
 					TValueOrError<TSharedPtr<FJsonValue>, FString>&& ValueOrError) -> FJsonValueOrError
 				{
+					// Async values are converted inside AsyncFunctionResult, which has no schema to pass.
+					if (ValueOrError.HasValue())
+					{
+						ValueOrError.GetValue() = RestoreSchemaKeyCase(ValueOrError.GetValue(), GetReturnValueSchema(This->FunctionSchemaJsonObject));
+					}
 					return This->MakeResult(
 						FJsonValueOrError::FromGenericValueOrError(MoveTemp(ValueOrError)));
 				});
@@ -660,7 +685,7 @@ namespace UE::ToolsetRegistry
 		// Get the return value, if we have one.
 		TSharedPtr<FJsonValue> ReturnJsonValue =
 			ReturnProperty
-			? ToolsetJson::PropertyToJsonData(ReturnProperty, ReturnValueAddress)
+			? ToolsetJson::PropertyToJsonData(ReturnProperty, ReturnValueAddress, GetReturnValueSchema(FunctionSchemaJsonObject))
 			: MakeShared<FJsonValueNull>();
 		return FJsonValueOrErrorFuture::Make(MakeResult(MakeValue(ReturnJsonValue)));
 	}

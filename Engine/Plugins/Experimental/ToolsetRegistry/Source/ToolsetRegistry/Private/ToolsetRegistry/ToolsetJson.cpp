@@ -14,6 +14,7 @@
 #include "Misc/AssertionMacros.h"
 
 #include "AsyncFunctionResult/AsyncFunctionResult.h"
+#include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/PropertyAccessors.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
 
@@ -193,12 +194,12 @@ TSharedPtr<FJsonObject> PropertyToJsonSchema(TNotNull<const FProperty*> Property
 }
 
 TSharedPtr<FJsonValue> PropertyToJsonData(
-	TNotNull<FProperty*> Property, TNotNull<const void*> Value)
+	TNotNull<FProperty*> Property, TNotNull<const void*> Value, const TSharedPtr<FJsonObject>& Schema)
 {
 	RequiredModules::EnsureLoaded();
 	FJsonObjectConverter::CustomExportCallback CustomExportCallback;
 	CustomExportCallback.BindStatic(CustomExport);
-	return FJsonObjectConverter::UPropertyToJsonValue(Property, Value, 0, 0, &CustomExportCallback);
+	return RestoreSchemaKeyCase(FJsonObjectConverter::UPropertyToJsonValue(Property, Value, 0, 0, &CustomExportCallback), Schema);
 }
 
 bool JsonDataToProperty(

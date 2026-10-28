@@ -25,11 +25,12 @@ namespace UE::ToolsetRegistry::Internal::ToolsetJson
 	/*
 	 * Gets an FProperty on an instance to JSON data.
 	 * @param Property The FProperty to convert.
-	 * @param Value The object or struct to get the value from. 
+	 * @param Value The object or struct to get the value from.
+	 * @param Schema If non-null, the value's schema; object keys take the casing it declares.
 	 * @return JSON data that represents the value of the FProperty.
 	 */
 	TOOLSETREGISTRY_API TSharedPtr<FJsonValue> PropertyToJsonData(
-		TNotNull<FProperty*> Property, TNotNull<const void*> Value);
+		TNotNull<FProperty*> Property, TNotNull<const void*> Value, const TSharedPtr<FJsonObject>& Schema = nullptr);
 	/*
 	 * Set an FProperty on an instance from JSON data.
 	 * @param JsonValue The JSON data to convert.
