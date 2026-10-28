@@ -180,9 +180,11 @@ bool BecameCastableAfterUpload(const uLang::CClass& Class, const uint32_t Upload
     return false;
 }
 
-// @HACK: UE-400422 Modules that were path-resolvable before they were gated with @available. A project
-// uploaded before the gate may carry a `using` of such a path that imports nothing from it, and the VST
-// filter removes the gated module from that project's digests entirely, so the path no longer resolves.
+// @HACK: UE-400422, FORT-1166311 Modules that a project uploaded below their @available gate could resolve by path,
+// either because the gate postdates the upload
+// or because the upload predates `using` enforcing module gates (UE-384188).
+// Such a project may carry a `using` of the path that imports nothing from it,
+// but the gated module is invisible to that project, so the path does not resolve.
 // Such a `using` is treated as importing nothing, whether or not the path resolves, rather than failing the project.
 struct SModuleGatedAfterUpload
 {
@@ -193,6 +195,7 @@ struct SModuleGatedAfterUpload
 constexpr SModuleGatedAfterUpload GModulesGatedAfterUpload[] =
 {
     { "/Verse.org/SceneGraph/UI", &VerseFN::UploadedAtFNVersion::EnforceSceneGraphUIModuleGate },
+    { "/Verse.org/Input", &VerseFN::UploadedAtFNVersion::EnforceVerseInputModuleGate },
 };
 
 // Returns true if `VersePath` names a module that was only gated after `UploadedAtFNVersion`, meaning a

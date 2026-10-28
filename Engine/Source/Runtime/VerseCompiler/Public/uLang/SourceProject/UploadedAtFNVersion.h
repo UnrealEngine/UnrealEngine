@@ -69,6 +69,7 @@ namespace VerseFN
         inline bool FixSubtypingIgnoringInheritedFields(const uint32_t CurrentVersion)     { return CurrentVersion >= FixSubtypingIgnoringInheritedFieldsVersion; }
         inline bool DisableParametricTypeEffectSpecifiers(const uint32_t CurrentVersion) { return CurrentVersion >= 4000; }
         AUTORTFM_ENABLE inline bool IfWithVerseInputUpgrade(const uint32_t CurrentVersion) { return CurrentVersion >= 4000; }
+        inline bool EnforceVerseInputModuleGate(const uint32_t CurrentVersion) { return CurrentVersion >= 4000; }
         inline bool DisallowEditableInstancesOfTypeVariables(const uint32_t CurrentVersion) { return CurrentVersion >= 4100; }
         inline bool RejectCaseInsensitiveOverrides(const uint32_t CurrentVersion)          { return false; }
         inline bool EnableCastableConcreteSubtype(const uint32_t CurrentVersion) { return CurrentVersion >= 4000; }
