@@ -440,7 +440,17 @@
 		<Grid x:Name="_resultsSurface" Grid.Row="1" RowDefinitions="Auto,*" Margin="0 12 0 0"
 			Background="{DynamicResource ToolsResultsBackgroundBrush}">
 		<StackPanel Grid.Row="0">
-			<TextBlock Text="No matching tools." IsVisible="{Binding ShowNoResults}" Margin="0 0 0 12" FontSize="14" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+			<StackPanel IsVisible="{Binding ShowNoResults}" Spacing="4" Margin="0 8 16 12">
+				<TextBlock Text="{Binding CatalogEmptyTitle}" FontSize="16" FontWeight="SemiBold"/>
+				<TextBlock Text="{Binding CatalogEmptyMessage}" FontSize="13" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+			</StackPanel>
+			<Border IsVisible="{Binding ShowToolList}" Margin="0 0 16 8">
+				<StackPanel IsVisible="{Binding ShowCatalogStatus}" Spacing="4">
+					<TextBlock Text="{Binding CatalogStatusTitle}" FontWeight="SemiBold"/>
+					<TextBlock Text="{Binding CatalogStatusMessage}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+					<Button Content="Refresh catalog" Command="{Binding Refresh}" HorizontalAlignment="Left" Margin="0 4 0 0"/>
+				</StackPanel>
+			</Border>
 			<TextBlock Text="No matching tool extensions." IsVisible="{Binding ShowNoToolExtensions}" Margin="0 0 0 12" FontSize="14" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
 			<StackPanel IsVisible="{Binding ShowToolList}">
 				<WrapPanel x:Name="_bulkActions" Margin="0 0 0 8" IsVisible="{Binding HasSelectedTools}" IsEnabled="{Binding !IsApplyingBulkAction}">
@@ -454,7 +464,12 @@
 			</StackPanel>
 		</StackPanel>
 
-		<Panel Grid.Row="1" IsVisible="{Binding ShowToolList}" IsEnabled="{Binding !IsApplyingBulkAction}">
+		<ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+		<StackPanel>
+		<ContentControl x:Name="AdditionalToolsPanel" Content="{Binding MetadataContext}" IsVisible="{Binding HasMetadata}" Margin="0 0 16 12"/>
+		<local:CatalogLoadingSurface IsVisible="{Binding IsCatalogLoading}" Margin="0 8 16 12"/>
+		<Panel MaxHeight="{Binding #_resultsSurface.Bounds.Height}">
+		<Panel IsVisible="{Binding ShowToolList}" IsEnabled="{Binding !IsApplyingBulkAction}">
 		<!-- List view -->
 		<ScrollViewer IsVisible="{Binding IsListView}" HorizontalScrollBarVisibility="Disabled" HorizontalAlignment="Stretch">
 			<ItemsControl x:Name="_toolList" ItemsSource="{Binding FilteredItems}" Margin="0 0 16 0" HorizontalAlignment="Stretch">
@@ -465,14 +480,15 @@
 				</ItemsControl.Styles>
 				<ItemsControl.ItemTemplate>
 					<DataTemplate x:DataType="local:ToolsWindowItemViewModel">
-						<Border Classes="ToolCard ListCard" Classes.Selected="{Binding IsSelected}" Tapped="OnToolTappedAsync" ClipToBounds="True" Padding="12 20 12 10" HorizontalAlignment="Stretch">
+						<Border Classes="ToolCard ListCard" Classes.Selected="{Binding IsSelected}" Tapped="OnToolTappedAsync" ClipToBounds="True" Padding="12 20 12 10" HorizontalAlignment="Stretch"
+								IsEnabled="{Binding AreActionsEnabled}" ToolTip.Tip="{Binding ActionsDisabledReason}" ToolTip.ShowOnDisabled="True">
 							<StackPanel>
 								<Panel>
 									<!-- Source line (full-height, left edge) -->
 									<Border Classes="SourceAccent" Background="{Binding SourceBrush}" IsVisible="{Binding ShowSource}" Margin="-12 -20 0 -10"/>
 									<!-- Source label (top-left corner) -->
 									<TextBlock Text="{Binding SourceLabel}" FontSize="9" FontWeight="SemiBold" IsVisible="{Binding ShowSource}" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False" ToolTip.Tip="{Binding SourceTooltip}" Margin="-4 -18 0 0"/>
-					<Grid ColumnDefinitions="Auto,*,Auto,38,Auto,Auto">
+					<Grid ColumnDefinitions="Auto,*,Auto,38,Auto">
 										<Grid.RowDefinitions>
 											<RowDefinition Height="Auto"/>
 										</Grid.RowDefinitions>
@@ -499,6 +515,7 @@
 												<TextBlock Text="{Binding GridTooltip}" TextWrapping="Wrap" TextTrimming="None" MaxLines="0" MaxWidth="600"/>
 											</ToolTip.Tip>
 										</TextBlock>
+										<local:ToolInfoButton Context="{Binding $parent[local:ToolsView].((local:ToolsWindowViewModel)DataContext).MetadataContext}" Item="{Binding}" HorizontalAlignment="Left" FontSize="11" Padding="6 1" MinHeight="0" MinWidth="0" Margin="0 2 0 0"/>
 										<Button Classes="ToolNotice" IsVisible="{Binding ShowNotice}" Click="OnToolNoticeClickAsync" HorizontalAlignment="Left" Padding="4 1" ToolTip.Tip="{Binding NoticeTitle}" AutomationProperties.Name="Read tool notice">
 											<TextBlock Text="{Binding NoticeTitle}" FontSize="11" TextTrimming="CharacterEllipsis" MaxLines="1"/>
 										</Button>
@@ -517,27 +534,45 @@
 												<ToolTip.Tip>
 													<TextBlock Text="{Binding InstallActionTooltip}" TextWrapping="Wrap" TextTrimming="None" MaxLines="0" MaxWidth="600"/>
 												</ToolTip.Tip>
-												<TextBlock Text="{Binding StatusText}" Foreground="Black" FontSize="11" FontWeight="SemiBold"/>
+												<TextBlock Text="{Binding StatusText}" Foreground="Black" FontSize="11" FontWeight="SemiBold" ToolTip.Tip="{Binding StatusTooltip}"/>
 											</Button>
 											<TextBlock Text="{Binding VersionText}" FontSize="11" FontWeight="Light" Foreground="{DynamicResource TextFillColorSecondaryBrush}" HorizontalAlignment="Right" MaxWidth="180" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding VersionTooltip}"/>
 										</StackPanel>
 
 										<!-- Run the selected profile or open the profile selector -->
-										<Button Grid.Column="3" Classes="InstallActionButton" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" Command="{Binding AddAsync}" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="{Binding InstallActionTooltip}" AutomationProperties.Name="Install tool">
+										<Button Grid.Column="3" Classes="InstallActionButton" IsEnabled="{Binding CanInstall}" Command="{Binding AddAsync}" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="{Binding InstallActionTooltip}" AutomationProperties.Name="Install tool">
+											<Button.IsVisible>
+												<MultiBinding Converter="{x:Static BoolConverters.And}">
+													<Binding Path="ShowAdd"/>
+													<Binding Path="!IsBusy"/>
+												</MultiBinding>
+											</Button.IsVisible>
 											<ContentControl Content="{Binding}" ContentTemplate="{DynamicResource InstallIconTemplate}"/>
 										</Button>
-										<Button Grid.Column="3" IsVisible="{Binding ShowPlay}" Click="OnToolPlayClick" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="{Binding PlayTooltip}" AutomationProperties.Name="Run tool">
+										<Button Grid.Column="3" Click="OnToolPlayClick" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="{Binding PlayTooltip}" AutomationProperties.Name="Run tool">
+											<Button.IsVisible>
+												<MultiBinding Converter="{x:Static BoolConverters.And}">
+													<Binding Path="ShowPlay"/>
+													<Binding Path="!IsBusy"/>
+												</MultiBinding>
+											</Button.IsVisible>
 											<ui:FASymbolIcon Symbol="Play" FontSize="16"/>
 										</Button>
-										<Button Grid.Column="3" IsVisible="{Binding ShowOpenFolder}" Command="{Binding OpenFolder}" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="{Binding OpenFolderTooltip}" AutomationProperties.Name="Open tool folder">
+										<Button Grid.Column="3" Command="{Binding OpenFolder}" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="{Binding OpenFolderTooltip}" AutomationProperties.Name="Open tool folder">
+											<Button.IsVisible>
+												<MultiBinding Converter="{x:Static BoolConverters.And}">
+													<Binding Path="ShowOpenFolder"/>
+													<Binding Path="!IsBusy"/>
+												</MultiBinding>
+											</Button.IsVisible>
 											<ui:FASymbolIcon Symbol="OpenFolder" FontSize="16"/>
 										</Button>
 
 										<!-- Progress ring -->
-										<ui:FAProgressRing Grid.Column="4" Width="16" Height="16" IsVisible="{Binding IsBusy}" VerticalAlignment="Center" Margin="4 0"/>
+										<ui:FAProgressRing Grid.Column="3" Width="16" Height="16" IsVisible="{Binding IsBusy}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="4 0"/>
 
 										<!-- Overflow menu -->
-									<Button Grid.Column="5" Classes="OverflowButton" VerticalAlignment="Center" Margin="4 0 0 0" Content="&#x22EF;" AutomationProperties.Name="Manage tool">
+									<Button Grid.Column="4" Classes="OverflowButton" VerticalAlignment="Center" Margin="4 0 0 0" Content="&#x22EF;" AutomationProperties.Name="Manage tool">
 											<Button.Flyout>
 												<MenuFlyout Opening="OnToolMenuOpening" FlyoutPresenterClasses="ToolMenu">
 													<MenuItem Header="Run" Command="{Binding Run}" IsVisible="{Binding ShowRun}"/>
@@ -564,7 +599,7 @@
 										</Button>
 									</Grid>
 									<Viewbox Width="24" Height="24" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0 -18 0 0">
-										<CheckBox Classes="ToolSelection" Padding="0" IsChecked="{Binding IsSelected, Mode=TwoWay}" AutomationProperties.Name="{Binding Name, StringFormat='Select {0}'}" ToolTip.Tip="Select for bulk actions"/>
+										<CheckBox Classes="ToolSelection" Padding="0" IsChecked="{Binding IsSelected, Mode=TwoWay}" IsVisible="{Binding !IsMetadataOnly}" AutomationProperties.Name="{Binding Name, StringFormat='Select {0}'}" ToolTip.Tip="Select for bulk actions"/>
 									</Viewbox>
 								</Panel>
 
@@ -586,7 +621,8 @@
 				<ItemsControl.ItemTemplate>
 					<!-- Tool tile template -->
 					<DataTemplate x:DataType="local:ToolsWindowItemViewModel">
-						<Border Classes="ToolTile GridCard" Classes.Selected="{Binding IsSelected}" ClipToBounds="True" Tapped="OnToolTappedAsync" AutomationProperties.HelpText="Click to select. Ctrl+Click to run the tool action.">
+						<Border Classes="ToolTile GridCard" Classes.Selected="{Binding IsSelected}" ClipToBounds="True" Tapped="OnToolTappedAsync" AutomationProperties.HelpText="Click to select. Ctrl+Click to run the tool action."
+								IsEnabled="{Binding AreActionsEnabled}" ToolTip.Tip="{Binding ActionsDisabledReason}" ToolTip.ShowOnDisabled="True">
 							<Border.ContextFlyout>
 								<MenuFlyout Opening="OnToolMenuOpening" FlyoutPresenterClasses="ToolMenu">
 									<MenuItem Header="Run" Command="{Binding Run}" IsVisible="{Binding ShowRun}"/>
@@ -620,7 +656,10 @@
 												<TextBlock Text="{Binding Initials}" IsVisible="{Binding ShowInitialsAvatar}" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="White" FontWeight="Bold" FontSize="14"/>
 											</Panel>
 										</Border>
-										<TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
+										<Grid Grid.Column="1" ColumnDefinitions="*,Auto">
+											<TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
+											<local:ToolInfoButton Grid.Column="1" Context="{Binding $parent[local:ToolsView].((local:ToolsWindowViewModel)DataContext).MetadataContext}" Item="{Binding}" Content="Info" VerticalAlignment="Top" FontSize="10" Height="18" MinHeight="0" MinWidth="0" Padding="4 0" Margin="4 0 0 0"/>
+										</Grid>
 									</Grid>
 									<StackPanel Grid.Row="2" Margin="0 8 0 2">
 										<TextBlock Text="{Binding Description}" FontSize="11" FontWeight="Light" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis">
@@ -643,7 +682,7 @@
 											<ToolTip.Tip>
 												<TextBlock Text="{Binding InstallActionTooltip}" TextWrapping="Wrap" TextTrimming="None" MaxLines="0" MaxWidth="600"/>
 											</ToolTip.Tip>
-											<TextBlock Text="{Binding StatusText}" Foreground="Black" FontSize="10" FontWeight="SemiBold"/>
+											<TextBlock Text="{Binding StatusText}" Foreground="Black" FontSize="10" FontWeight="SemiBold" ToolTip.Tip="{Binding StatusTooltip}"/>
 										</Button>
 										<Button Grid.Column="1" Classes="InstallActionButton" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" Command="{Binding AddAsync}" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="{Binding InstallActionTooltip}" AutomationProperties.Name="Install tool">
 											<ContentControl Content="{Binding}" ContentTemplate="{DynamicResource InstallIconTemplate}"/>
@@ -681,7 +720,7 @@
 								<!-- Source line (full-height, left edge) -->
 								<Border Classes="SourceAccent" Background="{Binding SourceBrush}" IsVisible="{Binding ShowSource}" Margin="-12 -10 0 -10"/>
 								<Viewbox Width="24" Height="24" HorizontalAlignment="Right" VerticalAlignment="Top">
-									<CheckBox Classes="ToolSelection" Padding="0" IsChecked="{Binding IsSelected, Mode=TwoWay}" AutomationProperties.Name="{Binding Name, StringFormat='Select {0}'}" ToolTip.Tip="Select for bulk actions"/>
+									<CheckBox Classes="ToolSelection" Padding="0" IsChecked="{Binding IsSelected, Mode=TwoWay}" IsVisible="{Binding !IsMetadataOnly}" AutomationProperties.Name="{Binding Name, StringFormat='Select {0}'}" ToolTip.Tip="Select for bulk actions"/>
 								</Viewbox>
 							</Panel>
 						</Border>
@@ -692,7 +731,7 @@
 		</Panel>
 
 		<!-- Tool Extensions view -->
-		<Panel Grid.Row="1" IsVisible="{Binding ShowToolExtensions}">
+		<Panel IsVisible="{Binding ShowToolExtensions}">
 			<ListBox
 				Classes="ToolExtensionList"
 				Grid.IsSharedSizeScope="True"
@@ -743,6 +782,7 @@
 											</StackPanel>
 											</ToolTip.Tip>
 										</TextBlock>
+									<local:ToolInfoButton Context="{Binding $parent[local:ToolsView].((local:ToolsWindowViewModel)DataContext).MetadataContext}" Item="{Binding}" HorizontalAlignment="Left" FontSize="11" Padding="6 1" MinHeight="0" MinWidth="0" Margin="0 2 0 0"/>
 									</StackPanel>
 									<StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" MinWidth="72" Margin="16 0 0 0">
 										<Border Width="22" Height="22" CornerRadius="4" ClipToBounds="True" HorizontalAlignment="Right" ToolTip.Tip="{Binding HostLabel}" IsVisible="{Binding ShowHostIcon}">
@@ -827,7 +867,10 @@
 											</Panel>
 										</Border>
 										<StackPanel Grid.Column="1" MinWidth="0" VerticalAlignment="Center">
-											<TextBlock Text="{Binding ExtensionName}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
+											<Grid ColumnDefinitions="*,Auto">
+												<TextBlock Text="{Binding ExtensionName}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
+												<local:ToolInfoButton Grid.Column="1" Context="{Binding $parent[local:ToolsView].((local:ToolsWindowViewModel)DataContext).MetadataContext}" Item="{Binding}" Content="Info" VerticalAlignment="Top" FontSize="10" Height="18" MinHeight="0" MinWidth="0" Padding="4 0" Margin="4 0 0 0"/>
+											</Grid>
 										</StackPanel>
 									</Grid>
 									<TextBlock Grid.Row="2" Text="{Binding DetailText}" FontSize="11" FontWeight="Light" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" Margin="0 8 0 2">
@@ -882,6 +925,9 @@
 				</ItemsControl>
 			</ScrollViewer>
 		</Panel>
+		</Panel>
+		</StackPanel>
+		</ScrollViewer>
 		</Grid>
 	</Grid>
 

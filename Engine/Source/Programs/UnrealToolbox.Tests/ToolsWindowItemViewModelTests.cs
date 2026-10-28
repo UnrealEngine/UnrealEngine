@@ -469,6 +469,74 @@ namespace UnrealToolbox.Tests
 		static ExternalToolOperation OwnerOperation(ExternalToolOperationStatus status, ExternalToolOperationKind kind = ExternalToolOperationKind.Install)
 			=> new ExternalToolOperation(Guid.NewGuid(), kind, "rev-1", DateTimeOffset.UtcNow, status, $"Owner said {status}");
 
+		[AvaloniaTheory]
+		[InlineData(ToolSourceKind.Horde, "Horde")]
+		[InlineData(ToolSourceKind.GitHub, "GitHub")]
+		[InlineData(ToolSourceKind.External, "Roost")]
+		public void DistributedToolActionsRemainEnabled(ToolSourceKind kind, string detail)
+		{
+			FakeCatalogItem item = CreateTerminalItem(helper: null);
+			item.Source = new ToolSourceInfo(kind, detail);
+			using ToolsWindowItemViewModel vm = CreateVm(item);
+
+			Assert.True(vm.AreActionsEnabled);
+			vm.Run();
+			Assert.Equal(1, item.RunCalls);
+		}
+
+		[AvaloniaTheory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ExternalListingsPreserveEvidenceWithoutStartingActions(bool installed)
+		{
+			ToolOwnedToolInfo owned = Owned(installed ? s_ownedPresent : s_ownedAbsent,
+				canInstall: !installed, canRemove: installed, canLaunch: installed, sourceName: "External");
+			FakeCatalogItem item = CreateToolOwnedItem(owned);
+			using ToolsWindowItemViewModel vm = CreateVm(item);
+
+			Assert.False(vm.AreActionsEnabled);
+			Assert.False(vm.CanInstall);
+			Assert.Equal("External", vm.SourceLabel);
+			Assert.Equal(installed ? "Installed" : "Install", vm.StatusText);
+			Assert.Equal(installed ? "3.1" : String.Empty, vm.VersionText);
+			Assert.NotNull(vm.ActionsDisabledReason);
+
+			vm.Run();
+			await vm.RunInTerminalAsync();
+			vm.OpenFolder();
+			await vm.AddAsync();
+			vm.Update();
+			vm.Remove();
+			vm.StopWaiting();
+			await vm.StatusBadgeCommandAsync();
+			vm.SecondaryBadgeCommand();
+			Assert.False(vm.RequestOwnerOperation(owned, ExternalToolOperationKind.Install));
+			Assert.False(vm.RequestOwnerOperation(owned, ExternalToolOperationKind.Remove));
+			Assert.Equal(0, item.RunCalls);
+			Assert.Equal(0, item.TerminalCalls);
+			Assert.Equal(0, item.OpenDirectoryCalls);
+			Assert.Equal(0, item.InstallCalls);
+			Assert.Equal(0, item.UninstallCalls);
+			Assert.Equal(0, item.CancelCalls);
+			Assert.Empty(item.OwnerRequests);
+
+			item.ToolOwned = owned with { SourceName = "Roost" };
+			item.RaiseChanged();
+			Assert.True(vm.AreActionsEnabled);
+			Assert.Null(vm.ActionsDisabledReason);
+			Assert.Equal(!installed, vm.CanInstall);
+			if (installed)
+			{
+				vm.Run();
+				Assert.Equal(1, item.RunCalls);
+			}
+			else
+			{
+				await vm.AddAsync();
+				Assert.Equal(1, item.InstallCalls);
+			}
+		}
+
 		static void AssertNoManagedActions(ToolsWindowItemViewModel vm)
 		{
 			Assert.False(vm.ShowUpdate);

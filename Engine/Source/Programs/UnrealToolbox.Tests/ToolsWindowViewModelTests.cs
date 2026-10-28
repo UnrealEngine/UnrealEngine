@@ -7,6 +7,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Headless.XUnit;
+using Avalonia.Media;
 using Avalonia.Threading;
 using EpicGames.Core;
 using EpicGames.Horde;
@@ -26,6 +27,7 @@ namespace UnrealToolbox.Tests
 			public ToolDeploymentInfo? Latest { get; init; }
 			public bool IsInstallReady { get; set; } = true;
 			public CurrentToolDeploymentInfo? Current { get; set; }
+			public ToolRuntimeStatus? RuntimeStatus { get; set; }
 			public PendingToolDeploymentInfo? Pending { get; init; }
 			public ToolSourceInfo? Source { get; init; }
 			public IReadOnlyList<string> DependencyNames { get; init; } = Array.Empty<string>();
@@ -188,6 +190,69 @@ namespace UnrealToolbox.Tests
 
 			public Task<ToolExtensionInstallResult> InstallHostAsync(ToolExtensionInfo extension, CancellationToken cancellationToken)
 				=> Task.FromResult(new ToolExtensionInstallResult(false, "No host."));
+		}
+
+		[AvaloniaTheory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ApplicationRuntimeStatusUsesOneLabelAndPreservesInstallationState(bool external)
+		{
+			FakeCatalogItem item = new FakeCatalogItem
+			{
+				Current = external ? null : MakeCurrent("000000000000000000000001"),
+				ToolOwned = external ? new ToolOwnedToolInfo("Owner", "1", new ExternalToolObservation(ExternalToolPresence.Present), true, "https://example.invalid/setup", CanLaunch: true) : null,
+				RuntimeStatus = ToolRuntimeStatus.Running,
+			};
+			using ToolsWindowItemViewModel model = new ToolsWindowItemViewModel(item, new FakeCatalog(item));
+			foreach ((ToolRuntimeStatus? status, string text) in new (ToolRuntimeStatus?, string)[]
+			{
+				(ToolRuntimeStatus.Running, "Running"),
+				(ToolRuntimeStatus.NotRunning, "Installed"),
+				(ToolRuntimeStatus.Unknown, "Installed"),
+				(null, "Installed"),
+			})
+			{
+				item.RuntimeStatus = status;
+				item.RaiseChanged();
+				Assert.Equal(text, model.StatusText);
+				Assert.Equal(ToolItemCategory.Installed, model.Category);
+				Assert.False(model.IsBusy);
+				Assert.Equal(status, item.RuntimeStatus);
+				Assert.Equal(Color.Parse(status == ToolRuntimeStatus.Running ? "#107C10" : "#33BFFF"), Assert.IsAssignableFrom<ISolidColorBrush>(model.StatusBrush).Color);
+				Assert.Contains(text, model.StatusTooltip, StringComparison.Ordinal);
+				if (status == ToolRuntimeStatus.Unknown)
+				{
+					Assert.Contains("could not determine", model.StatusTooltip, StringComparison.Ordinal);
+				}
+			}
+		}
+
+		[AvaloniaTheory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ApplicationRuntimeStatusDoesNotHideUpdatesOrFailures(bool failed)
+		{
+			CurrentToolDeploymentInfo latest = MakeCurrent("000000000000000000000002");
+			FakeCatalogItem item = new FakeCatalogItem
+			{
+				Current = MakeCurrent("000000000000000000000001"),
+				Latest = latest,
+				Pending = failed ? new PendingToolDeploymentInfo(true, "Fixture update failed.", latest) : null,
+				RuntimeStatus = ToolRuntimeStatus.Running,
+			};
+			using ToolsWindowItemViewModel model = new ToolsWindowItemViewModel(item, new FakeCatalog(item));
+			if (failed)
+			{
+				Assert.Contains(model.StatusText, new[] { "Retry", "Failed" });
+				Assert.Equal(Color.Parse("#D13438"), Assert.IsAssignableFrom<ISolidColorBrush>(model.StatusBrush).Color);
+			}
+			else
+			{
+				Assert.Equal("Update", model.StatusText);
+				Assert.True(model.ShowUpdate);
+			}
+			Assert.True(model.IsStatusBadgeClickable);
+			Assert.Contains("process is running", model.StatusTooltip, StringComparison.Ordinal);
 		}
 
 		[AvaloniaFact]
@@ -987,7 +1052,7 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
-		public async Task RemoteToolExtensionsDoNotQueryStateUntilExtensionViewIsShown()
+		public async Task RemoteToolExtensionsPrepareInBackgroundWithoutChangingVisibleTab()
 		{
 			FakeCatalog catalog = new FakeCatalog();
 			FakeToolExtensionCatalog extensionCatalog = new FakeToolExtensionCatalog();
@@ -996,22 +1061,102 @@ namespace UnrealToolbox.Tests
 			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(catalog, manager, extensionCatalog);
 
 			extensionCatalog.SetItems(MakeRemoteExtension("sample-plugin"));
-			await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
 
 			Assert.Equal(1, viewModel.ToolExtensionCount);
 			Assert.Empty(viewModel.FilteredToolExtensions);
 			Assert.Equal(0, manager.GetStateCallCount);
 
-			viewModel.ShowToolExtensions = true;
+			await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
 
 			ToolExtensionItemViewModel row = Assert.Single(viewModel.FilteredToolExtensions);
 			Assert.Equal("sample-plugin", row.ExtensionName);
 			Assert.Equal("Host A", row.HostLabel);
-			Assert.Equal(0, manager.GetStateCallCount);
+			Assert.Equal(1, manager.GetStateCallCount);
+			Assert.False(viewModel.ShowToolExtensions);
+			Assert.True(viewModel.ShowToolList);
+			Assert.False(viewModel.ShowToolExtensionResults);
+
+			int collectionChanges = 0;
+			viewModel.FilteredToolExtensions.CollectionChanged += (_, _) => collectionChanges++;
+			for (int visit = 0; visit < 3; visit++)
+			{
+				viewModel.ShowToolExtensions = true;
+				Assert.Same(row, Assert.Single(viewModel.FilteredToolExtensions));
+				Assert.True(viewModel.ShowToolExtensionResults);
+				viewModel.ShowToolExtensions = false;
+				Assert.Same(row, Assert.Single(viewModel.FilteredToolExtensions));
+			}
 
 			await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
 
+			Assert.Equal(0, collectionChanges);
 			Assert.Equal(1, manager.GetStateCallCount);
+		}
+
+		[AvaloniaFact]
+		public async Task BackgroundToolExtensionPreparationUsesLatestCatalog()
+		{
+			FakeToolExtensionCatalog extensionCatalog = new FakeToolExtensionCatalog();
+			CountingToolExtensionManager manager = new CountingToolExtensionManager();
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(new FakeCatalog(), manager, extensionCatalog);
+
+			extensionCatalog.SetItems(MakeRemoteExtension("removed-plugin"));
+			extensionCatalog.SetItems(MakeRemoteExtension("current-plugin"));
+			await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+			Assert.Equal("current-plugin", Assert.Single(viewModel.FilteredToolExtensions).ExtensionIdText);
+			Assert.False(manager.StateCallCounts.ContainsKey("removed-plugin"));
+			Assert.Equal(1, manager.StateCallCounts["current-plugin"]);
+		}
+
+		[AvaloniaFact]
+		public async Task DisposedToolWindowSkipsQueuedExtensionPreparation()
+		{
+			FakeToolExtensionCatalog extensionCatalog = new FakeToolExtensionCatalog();
+			CountingToolExtensionManager manager = new CountingToolExtensionManager();
+			ToolsWindowViewModel viewModel = new ToolsWindowViewModel(new FakeCatalog(), manager, extensionCatalog);
+			extensionCatalog.SetItems(MakeRemoteExtension("sample-plugin"));
+
+			viewModel.Dispose();
+			await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+			Assert.Equal(0, manager.GetStateCallCount);
+			Assert.Empty(viewModel.FilteredToolExtensions);
+		}
+
+		[AvaloniaFact]
+		public async Task BackgroundInstalledStatusUpdatesAreCoalescedAndPreserveToolRows()
+		{
+			FakeToolExtensionCatalog extensionCatalog = new FakeToolExtensionCatalog();
+			CountingToolExtensionManager manager = new CountingToolExtensionManager();
+			FakeCatalogItem tool = new FakeCatalogItem { Name = "Available tool" };
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(new FakeCatalog(tool), manager, extensionCatalog);
+			ToolExtensionInfo[] extensions = Enumerable.Range(0, 40).Select(index => MakeRemoteExtension($"plugin-{index:00}")).ToArray();
+			foreach (ToolExtensionInfo extension in extensions.Skip(20))
+			{
+				manager.States[extension.Id] = ToolExtensionState.Installed;
+			}
+			int extensionResets = 0;
+			int toolChanges = 0;
+			viewModel.FilteredToolExtensions.CollectionChanged += (_, args) =>
+			{
+				if (args.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset)
+				{
+					extensionResets++;
+				}
+			};
+			viewModel.FilteredItems.CollectionChanged += (_, _) => toolChanges++;
+
+			extensionCatalog.SetItems(extensions);
+			await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+			await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+			Assert.Equal(40, manager.GetStateCallCount);
+			Assert.Equal(40, viewModel.FilteredToolExtensions.Count);
+			Assert.All(viewModel.FilteredToolExtensions.Take(20), row => Assert.True(row.MatchesInstalledFilter));
+			Assert.All(viewModel.FilteredToolExtensions.Skip(20), row => Assert.False(row.MatchesInstalledFilter));
+			Assert.InRange(extensionResets, 1, 2);
+			Assert.Equal(0, toolChanges);
 		}
 
 		[AvaloniaFact]
@@ -1302,7 +1447,7 @@ namespace UnrealToolbox.Tests
 			hostBFilter.IsSelected = false;
 
 			Assert.False(viewModel.ShowToolExtensions);
-			Assert.Empty(viewModel.FilteredToolExtensions);
+			Assert.False(viewModel.ShowToolExtensionResults);
 		}
 
 		[AvaloniaFact]

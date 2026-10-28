@@ -129,7 +129,7 @@ namespace UnrealToolbox
 
 	partial class ToolsWindowViewModel : ObservableObject, IDisposable
 	{
-		record class SourceFilterEntry(string Label, ToolSourceKind? Kind, string? Detail, IBrush? Brush);
+		record class SourceFilterEntry(string Label, ToolSourceKind? Kind, string? Detail, IBrush? Brush, bool IsMetadataSource = false);
 
 		const string AllSourcesLabel = "All";
 
@@ -156,12 +156,17 @@ namespace UnrealToolbox
 		readonly List<SourceFilterEntry> _sourceFilters = new List<SourceFilterEntry>();
 		bool _hasCompletedInitialRefresh = true;
 		bool _hasCompletedInitialToolExtensionRefresh = true;
+		bool _toolExtensionsPrepared;
 		bool _toolExtensionStateRefreshQueued;
+		bool _toolExtensionFilterRefreshQueued;
 		bool _isUpdatingSourceFilters;
 		bool _isUpdatingToolExtensionHostFilters;
 		bool _disposed;
 
 		public ObservableCollection<ToolsWindowItemViewModel> FilteredItems { get; } = new ObservableCollection<ToolsWindowItemViewModel>();
+
+		internal ToolsWindowItemViewModel? FindTool(EpicGames.Horde.Tools.ToolId id)
+			=> _items.Values.FirstOrDefault(item => item.Item.Id == id);
 		public ObservableCollection<SourceOptionItem> SourceOptions { get; } = new ObservableCollection<SourceOptionItem>();
 		public ObservableCollection<ToolExtensionItemViewModel> FilteredToolExtensions { get; } = new ObservableCollection<ToolExtensionItemViewModel>();
 		public ObservableCollection<ToolExtensionHostFilterItem> ToolExtensionHostFilters { get; } = new ObservableCollection<ToolExtensionHostFilterItem>();
@@ -181,7 +186,7 @@ namespace UnrealToolbox
 			Remove
 		}
 
-		public int SelectedToolCount => FilteredItems.Count(item => item.IsSelected);
+		public int SelectedToolCount => FilteredItems.Count(item => !item.IsMetadataOnly && item.IsSelected);
 		public bool HasSelectedTools => SelectedToolCount > 0;
 		public string ToolSelectionText => $"{SelectedToolCount} selected";
 		public int BulkInstallCount => CountBulkAction(BulkToolAction.Install);
@@ -205,7 +210,7 @@ namespace UnrealToolbox
 			=> FilteredItems.Count(item => item.IsSelected && CanApplyBulkAction(item, action));
 
 		static bool CanApplyBulkAction(ToolsWindowItemViewModel item, BulkToolAction action)
-			=> !item.IsBusy && action switch
+			=> !item.IsMetadataOnly && !item.IsBusy && action switch
 			{
 				// Owner installers are interactive and may elevate, so each one needs its own explicit request.
 				BulkToolAction.Install => item.ShowAdd && item.CanInstall && item.Item.ToolOwned == null,
@@ -450,6 +455,7 @@ namespace UnrealToolbox
 			}
 			RefreshItems();
 			UpdateActiveFilters();
+			InitializeCatalogRefreshState();
 		}
 
 		void OnMigrationsChanged()
@@ -569,6 +575,10 @@ namespace UnrealToolbox
 			UpdateViewModeState();
 			UpdateActiveFilters();
 			ApplyFilter();
+			if (_catalog is IToolCatalogRefreshState)
+			{
+				IsRefreshing = value ? !_hasCompletedInitialToolExtensionRefresh : IsToolCatalogRefreshing;
+			}
 		}
 
 		partial void OnSelectedSourceIndexChanged(int value)
@@ -643,15 +653,20 @@ namespace UnrealToolbox
 			if (suggestion.ToolItem is ToolsWindowItemViewModel toolItem)
 			{
 				bool isInstalled = MatchesInstalledFilter(toolItem);
-				if (SelectedStatusIndex != 0 && isInstalled != (SelectedStatusIndex == 1))
+				if (toolItem.IsMetadataOnly)
+				{
+					SelectedStatusIndex = 0;
+				}
+				else if (SelectedStatusIndex != 0 && isInstalled != (SelectedStatusIndex == 1))
 				{
 					SelectedStatusIndex = isInstalled ? 1 : 2;
 				}
 				if (!MatchesSource(toolItem.Item))
 				{
 					ToolSourceInfo? source = ToolsWindowItemViewModel.GetDisplaySource(toolItem.Item);
-					int sourceIndex = source == null ? 0 : _sourceFilters.FindIndex(filter => filter.Kind == source.Kind
-						&& (filter.Detail == null || String.Equals(filter.Detail, source.Detail, StringComparison.OrdinalIgnoreCase)));
+					int sourceIndex = toolItem.IsMetadataOnly ? _sourceFilters.FindIndex(filter => filter.IsMetadataSource)
+						: source == null ? 0 : _sourceFilters.FindIndex(filter => !filter.IsMetadataSource && filter.Kind == source.Kind
+							&& (filter.Detail == null || String.Equals(filter.Detail, source.Detail, StringComparison.OrdinalIgnoreCase)));
 					if (sourceIndex > 0 && sourceIndex < SourceOptions.Count)
 					{
 						SourceOptions[sourceIndex].IsSelected = true;
@@ -710,6 +725,7 @@ namespace UnrealToolbox
 
 		public void Refresh()
 		{
+			RefreshMetadata();
 			if (ShowToolExtensions)
 			{
 				IsRefreshing = true;
@@ -740,6 +756,8 @@ namespace UnrealToolbox
 		public void Dispose()
 		{
 			_disposed = true;
+			DisposeCatalogRefreshState();
+			DisposeMetadata();
 			if (_migrations != null)
 			{
 				_migrations.OnChanged -= OnMigrationsChanged;
@@ -827,14 +845,19 @@ namespace UnrealToolbox
 			}
 			RebuildToolExtensionRows();
 			RebuildToolExtensionHostFilters();
+			UpdateAdditionalItems();
 			ApplyFilter();
 			UpdateSearchSuggestions();
-			IsRefreshing = false;
+			if (_catalog is not IToolCatalogRefreshState)
+			{
+				IsRefreshing = false;
+			}
 		}
 
 		void OnItemSourceMayHaveChanged()
 		{
 			RebuildToolExtensionRows();
+			UpdateAdditionalItems();
 			RebuildSourceOptions();
 			RebuildToolExtensionHostFilters();
 			ApplyFilter();
@@ -860,10 +883,11 @@ namespace UnrealToolbox
 				return;
 			}
 			RebuildToolExtensionRows();
+			UpdateAdditionalItems();
 			RebuildToolExtensionHostFilters();
 			ApplyFilter();
 			UpdateSearchSuggestions();
-			IsRefreshing = false;
+			IsRefreshing = !ShowToolExtensions && _catalog is IToolCatalogRefreshState && IsToolCatalogRefreshing;
 		}
 
 		void RebuildToolExtensionRows()
@@ -923,10 +947,20 @@ namespace UnrealToolbox
 
 		void OnToolExtensionRowPropertyChanged(object? sender, PropertyChangedEventArgs e)
 		{
-			if (ShowToolExtensions && e.PropertyName == nameof(ToolExtensionItemViewModel.MatchesInstalledFilter))
+			if (e.PropertyName != nameof(ToolExtensionItemViewModel.MatchesInstalledFilter) || _toolExtensionFilterRefreshQueued || _disposed)
 			{
-				ApplyFilter();
+				return;
 			}
+
+			_toolExtensionFilterRefreshQueued = true;
+			Dispatcher.UIThread.Post(() =>
+			{
+				_toolExtensionFilterRefreshQueued = false;
+				if (!_disposed)
+				{
+					ApplyFilter();
+				}
+			}, DispatcherPriority.Background);
 		}
 
 		void UpdateViewModeState()
@@ -1017,6 +1051,7 @@ namespace UnrealToolbox
 					AddSourceOption(detail, ToolSourceKind.External, detail, s_externalSourceBrush,
 						selectedSources.Any(source => source.Kind == ToolSourceKind.External && String.Equals(source.Detail, detail, StringComparison.OrdinalIgnoreCase)));
 				}
+				AddAdditionalSources(selectedSources);
 
 				int restoredIndex = SourceOptions.ToList().FindIndex(option => option.IsSelected);
 				SourceOptions[0].IsSelected = restoredIndex < 0;
@@ -1031,9 +1066,9 @@ namespace UnrealToolbox
 			UpdateActiveFilters();
 		}
 
-		void AddSourceOption(string label, ToolSourceKind? kind, string? detail, IBrush? brush, bool isSelected)
+		void AddSourceOption(string label, ToolSourceKind? kind, string? detail, IBrush? brush, bool isSelected, bool isMetadataSource = false)
 		{
-			_sourceFilters.Add(new SourceFilterEntry(label, kind, detail, brush));
+			_sourceFilters.Add(new SourceFilterEntry(label, kind, detail, brush, isMetadataSource));
 			SourceOptionItem option = new SourceOptionItem(label, brush, isSelected);
 			option.SelectionChanged += OnSourceOptionSelectionChanged;
 			SourceOptions.Add(option);
@@ -1192,12 +1227,13 @@ namespace UnrealToolbox
 			}
 
 			// Like the list, a hidden replacement is represented by its UGS card rather than offered as not installed
-			foreach (ToolsWindowItemViewModel item in _items.Values
+			foreach (ToolsWindowItemViewModel item in _items.Values.Concat(AdditionalItems)
 				.Where(x => x.Name.Contains(search, StringComparison.OrdinalIgnoreCase) && !(_migrations?.IsHiddenReplacement(x.Item) ?? false))
-				.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
+				.OrderBy(x => x.IsMetadataOnly).ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
 				.Take(4))
 			{
 				string detail = MatchesInstalledFilter(item) ? "Installed" : "Not installed";
+				GetAdditionalItemDescription(item, ref detail);
 				SearchSuggestions.Add(new ToolSearchSuggestion(item.Name, "TOOLS", detail, false, toolItem: item));
 			}
 
@@ -1229,9 +1265,6 @@ namespace UnrealToolbox
 
 		void ApplyFilter()
 		{
-			FilteredItems.Clear();
-			FilteredToolExtensions.Clear();
-
 			if (_catalog == null && _toolExtensionCatalog == null)
 			{
 				return;
@@ -1239,7 +1272,6 @@ namespace UnrealToolbox
 
 			List<ToolsWindowItemViewModel> matched = new List<ToolsWindowItemViewModel>();
 			List<ToolExtensionItemViewModel> matchedToolExtensions = new List<ToolExtensionItemViewModel>();
-			List<ToolExtensionItemViewModel> toolExtensionStateRefreshCandidates = new List<ToolExtensionItemViewModel>();
 			int toolExtensionCount = 0;
 
 			if (_catalog != null)
@@ -1267,14 +1299,14 @@ namespace UnrealToolbox
 				}
 				matched.AddRange(standIns.Where(standIn => !matched.Contains(standIn)));
 			}
+			AddAdditionalItems(matched);
 
 			foreach (ToolExtensionItemViewModel extensionViewModel in _toolExtensionRows.Values)
 			{
 				if (MatchesToolExtensionSearch(extensionViewModel) && MatchesToolExtensionHost(extensionViewModel))
 				{
 					toolExtensionCount++;
-					toolExtensionStateRefreshCandidates.Add(extensionViewModel);
-					if (ShowToolExtensions)
+					if (ShowToolExtensions || _toolExtensionsPrepared)
 					{
 						if (MatchesToolExtensionInstalledMode(extensionViewModel))
 						{
@@ -1310,9 +1342,13 @@ namespace UnrealToolbox
 				}
 			}
 
-			foreach (ToolsWindowItemViewModel itemViewModel in matched)
+			if (!FilteredItems.SequenceEqual(matched))
 			{
-				FilteredItems.Add(itemViewModel);
+				FilteredItems.Clear();
+				foreach (ToolsWindowItemViewModel itemViewModel in matched)
+				{
+					FilteredItems.Add(itemViewModel);
+				}
 			}
 
 			matchedToolExtensions.Sort((a, b) =>
@@ -1347,38 +1383,48 @@ namespace UnrealToolbox
 				return StringComparer.OrdinalIgnoreCase.Compare(a.ToolName, b.ToolName);
 			});
 
-			foreach (ToolExtensionItemViewModel extensionViewModel in matchedToolExtensions)
+			if (!FilteredToolExtensions.SequenceEqual(matchedToolExtensions))
 			{
-				FilteredToolExtensions.Add(extensionViewModel);
+				FilteredToolExtensions.Clear();
+				foreach (ToolExtensionItemViewModel extensionViewModel in matchedToolExtensions)
+				{
+					FilteredToolExtensions.Add(extensionViewModel);
+				}
 			}
 
 			NotifyToolSelectionChanged();
 			ToolExtensionCount = toolExtensionCount;
 			ShowResults = ShowToolList && FilteredItems.Count > 0;
-			ShowNoResults = ShowToolList && FilteredItems.Count == 0;
+			ShowNoResults = ShowToolList && FilteredItems.Count == 0 && !IsCatalogLoading && !ShowCatalogStatus;
 			ShowToolExtensionResults = ShowToolExtensions && FilteredToolExtensions.Count > 0;
 			ShowNoToolExtensions = ShowToolExtensions && _hasCompletedInitialToolExtensionRefresh && FilteredToolExtensions.Count == 0;
-			ScheduleToolExtensionStateRefresh(toolExtensionStateRefreshCandidates);
+			ScheduleToolExtensionStateRefresh();
+			NotifyCatalogRefreshPresentation();
 		}
 
-		void ScheduleToolExtensionStateRefresh(IReadOnlyList<ToolExtensionItemViewModel> candidates)
+		void ScheduleToolExtensionStateRefresh()
 		{
-			if (!ShowToolExtensions || candidates.Count == 0 || _toolExtensionStateRefreshQueued)
+			if (_toolExtensionRows.Count == 0 || _toolExtensionStateRefreshQueued)
 			{
 				return;
 			}
 
-			List<ToolExtensionItemViewModel> candidatesSnapshot = candidates.ToList();
 			_toolExtensionStateRefreshQueued = true;
 			Dispatcher.UIThread.Post(() =>
 			{
-				_toolExtensionStateRefreshQueued = false;
-				if (_disposed || !ShowToolExtensions)
+				if (_disposed)
 				{
+					_toolExtensionStateRefreshQueued = false;
 					return;
 				}
 
-				foreach (ToolExtensionItemViewModel extensionViewModel in candidatesSnapshot)
+				if (!_toolExtensionsPrepared)
+				{
+					_toolExtensionsPrepared = true;
+					ApplyFilter();
+				}
+				_toolExtensionStateRefreshQueued = false;
+				foreach (ToolExtensionItemViewModel extensionViewModel in _toolExtensionRows.Values.ToArray())
 				{
 					extensionViewModel.EnsureStateRefreshStarted();
 				}
@@ -1459,7 +1505,7 @@ namespace UnrealToolbox
 			{
 				return true;
 			}
-			return false;
+			return MatchesMetadataSearch(item);
 		}
 
 		bool MatchesToolExtensionSearch(ToolExtensionItemViewModel item)
@@ -1474,7 +1520,8 @@ namespace UnrealToolbox
 				|| MatchesToolExtensionSearchText(item.ToolName, normalizedSearch)
 				|| MatchesToolExtensionSearchText(item.HostLabel, normalizedSearch)
 				|| MatchesToolExtensionSearchText(item.KindLabel, normalizedSearch)
-				|| item.Keywords.Any(keyword => MatchesToolExtensionSearchText(keyword, normalizedSearch));
+				|| item.Keywords.Any(keyword => MatchesToolExtensionSearchText(keyword, normalizedSearch))
+				|| MatchesMetadataSearch(item);
 		}
 
 		static bool MatchesToolExtensionSearchText(string text, string normalizedSearch)
@@ -1496,6 +1543,14 @@ namespace UnrealToolbox
 				{
 					hasSelectedSource = true;
 					SourceFilterEntry filter = _sourceFilters[idx];
+					if (filter.IsMetadataSource)
+					{
+						if (MatchesMetadataSource(item))
+						{
+							return true;
+						}
+						continue;
+					}
 					if (source != null && source.Kind == filter.Kind
 						&& (filter.Detail == null || String.Equals(source.Detail, filter.Detail, StringComparison.OrdinalIgnoreCase)))
 					{

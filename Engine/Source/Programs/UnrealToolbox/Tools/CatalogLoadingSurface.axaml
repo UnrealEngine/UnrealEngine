@@ -1,0 +1,32 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+			xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+			xmlns:ui="using:FluentAvalonia.UI.Controls"
+			xmlns:local="using:UnrealToolbox"
+			x:Class="UnrealToolbox.CatalogLoadingSurface"
+			x:DataType="local:ToolsWindowViewModel"
+			AutomationProperties.Name="Loading tool catalog">
+	<Border Padding="28" CornerRadius="10" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+			BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" MinHeight="330">
+		<StackPanel Spacing="12" MaxWidth="620" HorizontalAlignment="Stretch">
+			<ui:FAProgressRing Width="28" Height="28" HorizontalAlignment="Center" Margin="0 2 0 4"/>
+			<TextBlock Text="Loading your catalog" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center"
+				Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+			<TextBlock Text="Checking your connected tool sources" FontSize="13" HorizontalAlignment="Center"
+				Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+			<StackPanel Spacing="10" Margin="0 12 0 0" IsHitTestVisible="False">
+				<Border Padding="12" CornerRadius="6" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" Opacity="0.7">
+					<Grid ColumnDefinitions="40,*,72" ColumnSpacing="12">
+						<Border Height="40" CornerRadius="6" Background="{DynamicResource ControlFillColorTertiaryBrush}"/>
+						<StackPanel Grid.Column="1" Spacing="8" VerticalAlignment="Center">
+							<Border Height="9" MaxWidth="180" HorizontalAlignment="Stretch" CornerRadius="4" Background="{DynamicResource ControlFillColorTertiaryBrush}"/>
+							<Border Height="7" CornerRadius="3" Background="{DynamicResource ControlFillColorTertiaryBrush}"/>
+						</StackPanel>
+						<Border Grid.Column="2" Height="26" VerticalAlignment="Center" CornerRadius="4" Background="{DynamicResource ControlFillColorTertiaryBrush}"/>
+					</Grid>
+				</Border>
+				<Border Height="54" CornerRadius="6" Background="{DynamicResource ControlFillColorTertiaryBrush}" Opacity="0.3"/>
+				<Border Height="54" CornerRadius="6" Background="{DynamicResource ControlFillColorTertiaryBrush}" Opacity="0.15"/>
+			</StackPanel>
+		</StackPanel>
+	</Border>
+</UserControl>

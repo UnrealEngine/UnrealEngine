@@ -15,6 +15,163 @@
 	"unrealGameSyncMarketplace": {
 		"enabled": false
 	},
+	"toolOwnedTools": [
+		{
+			"contractVersion": 1,
+			"id": "external-blender",
+			"revision": "2026-10-26.1",
+			"name": "Blender 5.2",
+			"description": "Blender for 3D creation. Open the official Blender 5.2 downloads, install the Windows MSI, then refresh status. Checks the default Blender 5.2 folder. Other versions and custom folders are not detected. Blender manages updates and removal.",
+			"platform": "windows",
+			"lifecycleOwner": "tool",
+			"externalInstallation": {
+				"ownerName": "Blender Foundation",
+				"sourceName": "External",
+				"executablePath": "%ProgramFiles%\\Blender Foundation\\Blender 5.2\\blender.exe",
+				"setupUrl": "https://download.blender.org/release/Blender5.2/",
+				"managementUrl": "https://download.blender.org/release/Blender5.2/"
+			},
+			"installedVersion": {
+				"windowsProductVersionPath": "%ProgramFiles%\\Blender Foundation\\Blender 5.2\\blender.exe"
+			},
+			"runCommand": {
+				"fileName": "%ProgramFiles%\\Blender Foundation\\Blender 5.2\\blender.exe"
+			}
+		},
+		{
+			"contractVersion": 1,
+			"id": "external-perforce-p4v",
+			"revision": "2026-10-26.1",
+			"name": "Perforce P4V",
+			"description": "Perforce visual client and command-line tools. Install through Perforce, then refresh status. Checks the default P4V executable. Configure your server and workspace in Perforce. Perforce manages updates and removal.",
+			"platform": "windows",
+			"lifecycleOwner": "tool",
+			"externalInstallation": {
+				"ownerName": "Perforce",
+				"sourceName": "External",
+				"executablePath": "%ProgramFiles%\\Perforce\\p4v.exe",
+				"setupUrl": "https://www.perforce.com/downloads/helix-visual-client-p4v",
+				"managementUrl": "https://www.perforce.com/downloads/helix-visual-client-p4v"
+			},
+			"installedVersion": {
+				"windowsProductVersionPath": "%ProgramFiles%\\Perforce\\p4v.exe"
+			},
+			"runCommand": {
+				"fileName": "%ProgramFiles%\\Perforce\\p4v.exe"
+			}
+		},
+		{
+			"contractVersion": 1,
+			"id": "external-ffmpeg",
+			"revision": "2026-10-26.1",
+			"name": "FFmpeg",
+			"description": "Audio and video command-line tools. Follow the FFmpeg Windows download guidance and place ffmpeg.exe in Program Files/ffmpeg/bin, then refresh status. Custom locations are not detected. The terminal action prints version information. Your installation provider manages updates and removal.",
+			"platform": "windows",
+			"lifecycleOwner": "tool",
+			"externalInstallation": {
+				"ownerName": "FFmpeg",
+				"sourceName": "External",
+				"executablePath": "%ProgramFiles%\\ffmpeg\\bin\\ffmpeg.exe",
+				"setupUrl": "https://ffmpeg.org/download.html",
+				"managementUrl": "https://ffmpeg.org/download.html"
+			},
+			"runCommand": {
+				"fileName": "%ProgramFiles%\\ffmpeg\\bin\\ffmpeg.exe",
+				"arguments": [
+					"-version"
+				],
+				"launchHelper": "terminal"
+			}
+		},
+		{
+			"contractVersion": 1,
+			"id": "external-maya-2025",
+			"revision": "2026-10-26.1",
+			"name": "Maya 2025",
+			"description": "Autodesk Maya 2025 for 3D animation and content creation. Requires an Autodesk license. Install Maya 2025 through Autodesk, then refresh status. Checks the default Maya2025 folder. Autodesk manages updates and removal.",
+			"platform": "windows",
+			"lifecycleOwner": "tool",
+			"externalInstallation": {
+				"ownerName": "Autodesk",
+				"sourceName": "External",
+				"executablePath": "%ProgramFiles%\\Autodesk\\Maya2025\\bin\\maya.exe",
+				"setupUrl": "https://www.autodesk.com/products/maya/overview",
+				"managementUrl": "https://www.autodesk.com/products/maya/overview"
+			},
+			"installedVersion": {
+				"windowsProductVersionPath": "%ProgramFiles%\\Autodesk\\Maya2025\\bin\\maya.exe"
+			},
+			"runCommand": {
+				"fileName": "%ProgramFiles%\\Autodesk\\Maya2025\\bin\\maya.exe"
+			}
+		},
+		{
+			"contractVersion": 1,
+			"id": "external-3dsmax-2025",
+			"revision": "2026-10-26.1",
+			"name": "3ds Max 2025",
+			"description": "Autodesk 3ds Max 2025 for modeling and rendering. Requires an Autodesk license. Install 3ds Max 2025 through Autodesk, then refresh status. Checks the default 2025 folder. Autodesk manages updates and removal.",
+			"platform": "windows",
+			"lifecycleOwner": "tool",
+			"externalInstallation": {
+				"ownerName": "Autodesk",
+				"sourceName": "External",
+				"executablePath": "%ProgramFiles%\\Autodesk\\3ds Max 2025\\3dsmax.exe",
+				"setupUrl": "https://www.autodesk.com/products/3ds-max/overview",
+				"managementUrl": "https://www.autodesk.com/products/3ds-max/overview"
+			},
+			"installedVersion": {
+				"windowsProductVersionPath": "%ProgramFiles%\\Autodesk\\3ds Max 2025\\3dsmax.exe"
+			},
+			"runCommand": {
+				"fileName": "%ProgramFiles%\\Autodesk\\3ds Max 2025\\3dsmax.exe"
+			}
+		},
+		{
+			"contractVersion": 1,
+			"id": "external-deadline-monitor",
+			"revision": "2026-10-26.1",
+			"name": "Deadline Monitor 10",
+			"description": "Deadline Monitor for an existing Deadline 10 render farm. Obtain the client through your farm administrator. Configure the repository and TLS certificate through your team. Checks the default Deadline10 folder. The farm administrator manages updates and removal.",
+			"platform": "windows",
+			"lifecycleOwner": "tool",
+			"externalInstallation": {
+				"ownerName": "AWS Thinkbox",
+				"sourceName": "External",
+				"executablePath": "%ProgramFiles%\\Thinkbox\\Deadline10\\bin\\deadlinemonitor.exe",
+				"setupUrl": "https://aws.amazon.com/thinkbox-deadline/",
+				"managementUrl": "https://aws.amazon.com/thinkbox-deadline/"
+			},
+			"installedVersion": {
+				"windowsProductVersionPath": "%ProgramFiles%\\Thinkbox\\Deadline10\\bin\\deadlinemonitor.exe"
+			},
+			"runCommand": {
+				"fileName": "%ProgramFiles%\\Thinkbox\\Deadline10\\bin\\deadlinemonitor.exe"
+			}
+		},
+		{
+			"contractVersion": 1,
+			"id": "external-twingate",
+			"revision": "2026-10-26.1",
+			"name": "Twingate",
+			"description": "Twingate network access client. Install through Twingate, then refresh status. Enter the network supplied by your organization and sign in. Executable presence does not establish network access. Twingate and your administrator manage updates and removal.",
+			"platform": "windows",
+			"lifecycleOwner": "tool",
+			"externalInstallation": {
+				"ownerName": "Twingate",
+				"sourceName": "External",
+				"executablePath": "%ProgramFiles%\\Twingate\\Twingate.exe",
+				"setupUrl": "https://www.twingate.com/download",
+				"managementUrl": "https://www.twingate.com/download"
+			},
+			"installedVersion": {
+				"windowsProductVersionPath": "%ProgramFiles%\\Twingate\\Twingate.exe"
+			},
+			"runCommand": {
+				"fileName": "%ProgramFiles%\\Twingate\\Twingate.exe"
+			}
+		}
+	],
 	"telemetry": {
 		"enabled": false,
 		"buildChannel": "dev"

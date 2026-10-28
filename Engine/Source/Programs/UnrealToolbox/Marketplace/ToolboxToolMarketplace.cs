@@ -66,7 +66,7 @@ namespace UnrealToolbox
 						ValidateNoPackageAssets(descriptor);
 						ToolOwnedIntegration integration = new ToolOwnedIntegration(descriptor, Source);
 						MarketplaceTool tool = new MarketplaceTool(integration.ToolId, integration.Name, integration.Description, null, null,
-							Source, ToolOwnedIntegration: integration);
+							Source, IconData: ReadBundledIcon(integration.ToolId), ToolOwnedIntegration: integration);
 						if (!tools.TryAdd(tool.Id, tool))
 						{
 							duplicateIds.Add(tool.Id);
@@ -97,6 +97,18 @@ namespace UnrealToolbox
 				LastRefreshWasAuthoritative = authoritative;
 				return Task.FromResult(_trustedTools);
 			}
+		}
+
+		static byte[]? ReadBundledIcon(ToolId toolId)
+		{
+			using Stream? stream = typeof(ToolboxToolMarketplace).Assembly.GetManifestResourceStream($"UnrealToolbox.ExternalIcons.{toolId}.png");
+			if (stream == null)
+			{
+				return null;
+			}
+			using MemoryStream buffer = new MemoryStream();
+			stream.CopyTo(buffer);
+			return buffer.ToArray();
 		}
 
 		static void ValidateNoPackageAssets(ToolOwnedToolDescriptor descriptor)

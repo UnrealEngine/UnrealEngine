@@ -92,7 +92,8 @@ namespace UnrealToolbox
 			Color.Parse("#2563EB")
 		};
 
-		static readonly Color s_installedColor = Color.Parse("#107C10");
+		static readonly Color s_installedColor = Color.Parse("#33BFFF");
+		static readonly Color s_successColor = Color.Parse("#107C10");
 		static readonly Color s_updateColor = Color.Parse("#0078D4");
 		static readonly Color s_errorColor = Color.Parse("#D13438");
 		static readonly Color s_busyColor = Color.Parse("#CA5010");
@@ -124,6 +125,8 @@ namespace UnrealToolbox
 		/// Gets the underlying tool catalog item.
 		/// </summary>
 		public IToolCatalogItem Item => _item;
+		public bool AreActionsEnabled => AreActionsEnabledFor(_item);
+		public string? ActionsDisabledReason => AreActionsEnabled ? null : "External listing actions are temporarily disabled.";
 
 		public ToolsWindowItemViewModel(IToolCatalogItem item, IToolCatalog catalog, ManagedToolInstallDialogDelegate? showInstallDialog = null, ToolNoticeService? notices = null, TerminalLaunchDialogDelegate? showTerminalDialog = null, ToolMigrationCoordinator? migrations = null)
 		{
@@ -131,7 +134,7 @@ namespace UnrealToolbox
 			_migrations = migrations;
 			_profileItem = item as IToolProfileCatalogItem;
 			_catalog = catalog;
-			_workspaceProfileLoading = catalog as IWorkspaceProfileLoading;
+			_workspaceProfileLoading = IsMetadataOnly ? null : catalog as IWorkspaceProfileLoading;
 			_showInstallDialog = showInstallDialog;
 			_showTerminalDialog = showTerminalDialog;
 			_notices = notices;
@@ -218,6 +221,9 @@ namespace UnrealToolbox
 
 		[ObservableProperty]
 		bool _showStatusText;
+
+		[ObservableProperty]
+		string _statusTooltip = String.Empty;
 
 		[ObservableProperty]
 		bool _showAdd;
@@ -437,7 +443,7 @@ namespace UnrealToolbox
 			StatusText = canStart ? migration.ActionText : blockReason != null ? "Unavailable" : migration.StatusText;
 			// Green only for a finished move, so a card that cannot start does not look healthy
 			StatusBrush = CreateBrush(migration.State == MigrationItemState.Failed ? s_errorColor : migration.IsBusy ? s_busyColor : canStart ? s_installColor
-				: migration.State is MigrationItemState.Completed or MigrationItemState.AlreadyMigrated ? s_installedColor : s_blockedColor);
+				: migration.State is MigrationItemState.Completed or MigrationItemState.AlreadyMigrated ? s_successColor : s_blockedColor);
 			ShowStatusBadge = true;
 			ShowGridBadge = true;
 			IsStatusBadgeClickable = canStart;
@@ -464,14 +470,14 @@ namespace UnrealToolbox
 			ShowAdditionalArguments = false;
 
 			ShowAdd = owned.CanInstall && !needsRetryConfirmation;
-			CanInstall = ShowAdd;
-			InstallActionTooltip = "Install";
+			CanInstall = ShowAdd && AreActionsEnabled;
+			InstallActionTooltip = owned.OpensSetupPage ? $"Open setup with {owned.OwnerName}" : "Install";
 			ShowOwnerRetryInstall = owned.CanInstall && needsRetryConfirmation;
 			ShowOwnerRemove = owned.CanRemove;
 			ShowManage = owned.ManagementUrl != null;
 			ShowRefreshStatus = !owned.IsBusy;
-			// Stopping the wait leaves the owner process running, so only a known running process offers it.
-			ShowStopWaiting = operation?.Status == ExternalToolOperationStatus.Running;
+			// Cancel a queued handoff or stop waiting while the owner process continues.
+			ShowStopWaiting = operation?.Status is ExternalToolOperationStatus.Preparing or ExternalToolOperationStatus.Running;
 
 			ShowRun = owned.CanLaunch && _profileItem?.CanRun == true;
 			ShowPlay = owned.CanLaunch && (ShowRun || HasProfiles);
@@ -516,7 +522,7 @@ namespace UnrealToolbox
 			}
 			else if (observation.Presence == ExternalToolPresence.Absent)
 			{
-				StatusText = ShowAdd ? "Install" : "Not installed";
+				StatusText = ShowAdd ? owned.OpensSetupPage ? "Open setup" : "Install" : "Not installed";
 				StatusBrush = CreateBrush(ShowAdd ? s_installColor : s_blockedColor);
 				IsStatusBadgeClickable = ShowAdd;
 			}
@@ -550,6 +556,10 @@ namespace UnrealToolbox
 			return item.ToolOwned.SourceName is string sourceName ? new ToolSourceInfo(ToolSourceKind.External, sourceName) : null;
 		}
 
+		internal static bool AreActionsEnabledFor(IToolCatalogItem item)
+			=> GetDisplaySource(item) is not { Kind: ToolSourceKind.External } source
+				|| !String.Equals(source.Detail, "External", StringComparison.OrdinalIgnoreCase);
+
 		void ApplyOwnershipMode(ToolOwnedToolInfo? owned)
 		{
 			ShowOwnerRetryInstall = false;
@@ -565,6 +575,8 @@ namespace UnrealToolbox
 			{
 				ApplyMigrationMode(migration);
 			}
+			OnPropertyChanged(nameof(AreActionsEnabled));
+			OnPropertyChanged(nameof(ActionsDisabledReason));
 		}
 
 		// Only the installed application reports its version. A catalog version would misstate what is installed.
@@ -585,6 +597,25 @@ namespace UnrealToolbox
 			}
 			VersionText = ShortenVersion(version);
 			VersionTooltip = owned.Observation.IsStale ? $"Last observed version {version}. Refresh status to check again." : version;
+		}
+
+		string UpdateRuntimeStatus()
+		{
+			ToolRuntimeStatus? runtimeStatus = _item.RuntimeStatus;
+			if (StatusText == "Installed" && runtimeStatus == ToolRuntimeStatus.Running)
+			{
+				StatusText = "Running";
+				StatusBrush = CreateBrush(s_successColor);
+			}
+			string runtimeTooltip = runtimeStatus switch
+			{
+				ToolRuntimeStatus.Running => "The configured application process is running. This does not confirm readiness or connectivity.",
+				ToolRuntimeStatus.NotRunning => "No process matched the configured application executable during the last check.",
+				ToolRuntimeStatus.Unknown => "Toolbox could not determine whether the configured application process is running.",
+				_ => String.Empty,
+			};
+			StatusTooltip = String.IsNullOrEmpty(runtimeTooltip) ? StatusText : StatusText + Environment.NewLine + runtimeTooltip;
+			return runtimeTooltip;
 		}
 
 		void UpdateFromModel()
@@ -832,6 +863,7 @@ namespace UnrealToolbox
 			ToolOwnedToolInfo? owned = _item.ToolOwned;
 			ApplyOwnershipMode(owned);
 			UpdateVersionText(owned);
+			string runtimeTooltip = UpdateRuntimeStatus();
 
 			IsPinned = _item.IsPinned;
 			IsNotPinned = !_item.IsPinned;
@@ -866,7 +898,13 @@ namespace UnrealToolbox
 				tipBuilder.AppendLine();
 				tipBuilder.Append(lifecycleError);
 			}
+			if (!String.IsNullOrEmpty(runtimeTooltip))
+			{
+				tipBuilder.AppendLine();
+				tipBuilder.Append(runtimeTooltip);
+			}
 			GridTooltip = tipBuilder.ToString();
+			ApplyItemMetadata();
 		}
 
 		void UpdateProfiles()
@@ -886,7 +924,7 @@ namespace UnrealToolbox
 			{
 				foreach (ToolLaunchProfile profile in profiles)
 				{
-					Profiles.Add(new ProfileItemViewModel(_profileItem!, profile, selectedProfile?.Id == profile.Id, isEnabled: !IsBusy));
+					Profiles.Add(new ProfileItemViewModel(_profileItem!, profile, selectedProfile?.Id == profile.Id, isEnabled: !IsBusy && AreActionsEnabled));
 				}
 			}
 		}
@@ -1188,18 +1226,29 @@ namespace UnrealToolbox
 		[SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Avalonia cannot call static methods as a binding")]
 		public void ShowLog()
 		{
-			if (OperatingSystem.IsWindows() && Program.LogFile != null)
+			if (AreActionsEnabled && OperatingSystem.IsWindows() && Program.LogFile != null)
 			{
 				Process.Start(new ProcessStartInfo(Program.LogFile.FullName) { UseShellExecute = true });
 			}
 		}
 
 		public void TogglePin()
-			=> _catalog.SetPinned(_item.Id, !_item.IsPinned);
+		{
+			if (!AreActionsEnabled)
+			{
+				return;
+			}
+			bool handled = false;
+			TryToggleMetadataPin(ref handled);
+			if (!handled)
+			{
+				_catalog.SetPinned(_item.Id, !_item.IsPinned);
+			}
+		}
 
 		public Task RunInTerminalAsync()
 		{
-			if (_showTerminalDialog != null && _profileItem != null
+			if (AreActionsEnabled && _showTerminalDialog != null && _profileItem != null
 				&& _item.Source?.Kind != ToolSourceKind.UnrealGameSync && HasLaunchTarget
 				&& String.IsNullOrWhiteSpace(_item.LifecycleError) && (_item.Pending == null || _item.Pending.Failed))
 			{
@@ -1210,6 +1259,10 @@ namespace UnrealToolbox
 
 		public void Run()
 		{
+			if (!AreActionsEnabled)
+			{
+				return;
+			}
 			if (_profileItem?.SelectedProfile?.Command.LaunchHelper == "terminal")
 			{
 				_ = RunInTerminalAsync();
@@ -1225,7 +1278,7 @@ namespace UnrealToolbox
 
 		public void OpenFolder()
 		{
-			if (_item.Source?.Kind != ToolSourceKind.UnrealGameSync
+			if (AreActionsEnabled && _item.Source?.Kind != ToolSourceKind.UnrealGameSync
 				&& HasLaunchTarget
 				&& String.IsNullOrWhiteSpace(_item.LifecycleError))
 			{
@@ -1241,6 +1294,10 @@ namespace UnrealToolbox
 		/// </summary>
 		internal bool RequestOwnerOperation(ToolOwnedToolInfo confirmed, ExternalToolOperationKind kind)
 		{
+			if (!AreActionsEnabled)
+			{
+				return false;
+			}
 			ExternalToolOperation? operation = confirmed.Operation;
 			Guid? confirmedPrevious = operation?.Status is ExternalToolOperationStatus.Unknown or ExternalToolOperationStatus.HandoffOpened ? operation.Id : null;
 			Task<bool> request = _item.RequestOwnerOperationAsync(kind, confirmed.Revision, confirmedPrevious, kind == ExternalToolOperationKind.Remove, confirmed.SnapshotKey);
@@ -1250,22 +1307,28 @@ namespace UnrealToolbox
 
 		public void Manage()
 		{
-			if (_item.ToolOwned?.ManagementUrl is string url)
+			if (AreActionsEnabled && _item.ToolOwned?.ManagementUrl is string url)
 			{
 				Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
 			}
 		}
 
-		public Task RefreshStatusAsync() => _item.RefreshStatusAsync(CancellationToken.None);
+		public Task RefreshStatusAsync() => AreActionsEnabled ? _item.RefreshStatusAsync(CancellationToken.None) : Task.CompletedTask;
 
-		public void StopWaiting() => _item.Cancel();
+		public void StopWaiting()
+		{
+			if (AreActionsEnabled)
+			{
+				_item.Cancel();
+			}
+		}
 
 		public async Task AddAsync()
 			=> await TryAddAsync();
 
 		internal async Task<bool> TryAddAsync()
 		{
-			if (!CanInstall)
+			if (!AreActionsEnabled || !CanInstall)
 			{
 				return false;
 			}
@@ -1287,7 +1350,7 @@ namespace UnrealToolbox
 
 		public void Repair()
 		{
-			if (_item.CanRepair)
+			if (AreActionsEnabled && _item.CanRepair)
 			{
 				_item.Repair();
 			}
@@ -1295,22 +1358,22 @@ namespace UnrealToolbox
 
 		public void Remove()
 		{
-			if (CanRemove)
+			if (AreActionsEnabled && CanRemove)
 			{
 				_item.Uninstall();
 			}
 		}
 
 		public Task ForgetInstallationAsync(CurrentToolDeploymentInfo expectedDeployment)
-			=> _item.ForgetInstallationAsync(expectedDeployment);
+			=> AreActionsEnabled ? _item.ForgetInstallationAsync(expectedDeployment) : Task.CompletedTask;
 
-		public Task RetrySavingAsync() => _item.RetrySavingAsync();
+		public Task RetrySavingAsync() => AreActionsEnabled ? _item.RetrySavingAsync() : Task.CompletedTask;
 
-		public Task RecheckLocationAsync() => _item.RecheckLocationAsync();
+		public Task RecheckLocationAsync() => AreActionsEnabled ? _item.RecheckLocationAsync() : Task.CompletedTask;
 
 		public void Update()
 		{
-			if (CanInstall)
+			if (AreActionsEnabled && CanInstall)
 			{
 				_item.Install();
 			}
@@ -1329,6 +1392,15 @@ namespace UnrealToolbox
 
 		public async Task StatusBadgeCommandAsync()
 		{
+			if (!AreActionsEnabled)
+			{
+				return;
+			}
+			if (IsMetadataOnly)
+			{
+				ShowMetadataDetails();
+				return;
+			}
 			if (ActiveMigration is MigrationItemViewModel migration)
 			{
 				migration.Migrate();

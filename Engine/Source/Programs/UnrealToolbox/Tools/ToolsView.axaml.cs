@@ -32,6 +32,7 @@ namespace UnrealToolbox
 		{
 			InitializeComponent();
 			ConfigureRestrictedIcons();
+			ConfigureMetadataContent();
 
 			if (serviceProvider != null)
 			{
@@ -49,6 +50,7 @@ namespace UnrealToolbox
 				ToolNoticeService? notices = serviceProvider.GetService<ToolNoticeService>();
 				ToolMigrationCoordinator? migrations = serviceProvider.GetService<ToolMigrationCoordinator>();
 				_viewModel = new ToolsWindowViewModel(_catalog, toolExtensionManager, toolExtensionCatalog, telemetry, telemetryEventBuilder, settings, viewModelLogger, ShowManagedToolInstallDialogAsync, hordeClientProvider, notices, ShowTerminalLaunchDialogAsync, migrations);
+				InitializeMetadata(serviceProvider);
 				DataContext = _viewModel;
 			}
 
@@ -56,6 +58,8 @@ namespace UnrealToolbox
 			DetachedFromVisualTree += OnDetachedFromVisualTree;
 		}
 
+		partial void InitializeMetadata(IServiceProvider services);
+		partial void ConfigureMetadataContent();
 		partial void ConfigureRestrictedIcons();
 		partial void CreateRestrictedToolNoticeDialog(Window owner, string toolName, ToolNotice notice, ref FAContentDialog? dialog);
 
@@ -162,6 +166,12 @@ namespace UnrealToolbox
 
 			if (DataContext is ToolsWindowViewModel { IsApplyingBulkAction: true })
 			{
+				return;
+			}
+			if (item.IsMetadataOnly)
+			{
+				item.ShowMetadataDetails();
+				e.Handled = true;
 				return;
 			}
 			if (!e.KeyModifiers.HasFlag(KeyModifiers.Control))
