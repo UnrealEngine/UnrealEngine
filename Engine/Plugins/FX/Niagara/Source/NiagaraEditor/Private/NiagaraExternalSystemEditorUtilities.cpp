@@ -2436,7 +2436,7 @@ void UNiagaraExternalEditUtilities::AddModule(const FNiagaraExt_StackItemReferen
 
 		FNiagaraStackGraphUtilities::FAddScriptModuleToStackArgs Args(ModuleAsset, *TargetOutputNode);
 		Args.TargetIndex = TargetIndex;
-		Args.VersionGuid = ModuleAsset->GetLatestScriptData()->Version.VersionGuid;//TODO: allow old versions?
+		Args.VersionGuid = ModuleAsset->GetExposedVersion().VersionGuid;
 		if (UNiagaraNodeFunctionCall* Func = FNiagaraStackGraphUtilities::AddScriptModuleToStack(Args))
 		{
 			ScriptItem->RefreshChildren();
@@ -3173,7 +3173,7 @@ void FNiagaraExt_StackInputValue::InitStackInputFromValue(const FNiagaraExt_Stac
 	else if(IsValid())
 	{
 		FNiagaraTypeDefinition IncommingTypeDef(const_cast<UScriptStruct*>(ScriptStruct.Get()), FNiagaraTypeDefinition::EAllowUnfriendlyStruct::Allow);//Ugh. Todo. Propagate constness into the NiagaraTypeDefinition Struct.
-		if (InputType != IncommingTypeDef)
+		if (!InputType.IsSameBaseDefinition(IncommingTypeDef))
 		{
 			//Allow int32 inputs for enums.
 			bool bAllowDifferentType = InputType.IsEnum() && IncommingTypeDef == FNiagaraTypeDefinition::GetIntDef();
