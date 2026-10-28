@@ -22,10 +22,7 @@ public class ChaosDeformableBaseTools : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"Core",
-				"PropertyEditor",
-				"Slate",
-				"SlateCore"
+				"Core"
 			}
 		);
 	}

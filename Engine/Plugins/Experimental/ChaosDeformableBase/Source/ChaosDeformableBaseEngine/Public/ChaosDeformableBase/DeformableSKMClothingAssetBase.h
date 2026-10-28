@@ -30,7 +30,7 @@ struct FDeformableSKMClothingAssetModel
 	 * The Simulation Model to use for this Clothing Data. Useful for assets that contain multiple models.
 	 * The name is followed by the model GUID, since it is technically possible to have two models with the same name in an asset.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Clothing", Meta = (DisplayName = "Simulation Model"))
+	UPROPERTY(EditAnywhere, Category = "Clothing", Meta = (DisplayName = "Simulation Model", GetOptions = "GetSimulationModelIds"))
 	FString SimulationModelId;
 #endif
 
@@ -78,12 +78,6 @@ public:
 	{
 		return AssetModels.IsValidIndex(AssetModelIndex) ? AssetModels[AssetModelIndex].SimulationModelIndex : INDEX_NONE;
 	}
-
-	/**
-	 * Return the ids of the bindable simulation models in the given asset model's asset.
-	 * @param AssetModelIndex Index into the AssetModels array.
-	 */
-	UE_API TArray<FString> GetAssetModelSimulationModelIds(int32 AssetModelIndex) const;
 
 	UE_API bool HasAnySimulationMeshData(const int32 LODIndex) const;
 
@@ -182,8 +176,7 @@ protected:
 	UE_API FGuid GetSimulationModelGuid(int32 AssetModelIndex) const;
 #endif
 
-	UFUNCTION(CallInEditor, Meta = (DeprecatedFunction, DeprecationMessage = "Use GetAssetModelSimulationModelIds instead."))
-	UE_DEPRECATED(6.0, "Use GetAssetModelSimulationModelIds instead.")
+	UFUNCTION(CallInEditor)
 	UE_API TArray<FString> GetSimulationModelIds() const;
 
 	/**

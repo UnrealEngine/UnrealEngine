@@ -3,6 +3,7 @@
 #include "ChaosDeformableBaseTools/DeformableSKMClothingAssetFactoryBase.h"
 #include "ChaosDeformableBase/DeformableSKMClothingAssetBase.h"
 #include "Engine/SkeletalMesh.h"
+#include "Modules/ModuleManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DeformableSKMClothingAssetFactoryBase)
 
@@ -21,3 +22,5 @@ TArray<UClothingAssetBase*> UDeformableSKMClothingAssetFactoryBase::CreateFromSo
 	}
 	return ClothingAssets;
 }
+
+IMPLEMENT_MODULE(FDefaultModuleImpl, ChaosDeformableBaseTools);
