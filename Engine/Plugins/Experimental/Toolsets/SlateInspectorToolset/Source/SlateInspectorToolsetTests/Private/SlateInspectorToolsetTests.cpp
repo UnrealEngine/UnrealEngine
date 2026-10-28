@@ -6,7 +6,10 @@
 
 #include "Components/Button.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "InputCoreTypes.h"
 #include "Misc/ScopeExit.h"
+#include "SSlateInspectorToolsetInputRecorder.h"
 #include "SlateInspectorToolsetObserverManager.h"
 #include "SlateInspectorToolset.h"
 #include "SlateInspectorToolsetUMGResolver.h"
@@ -543,7 +546,8 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 				// BackSpace should delete the last character.
 				// Re-focus via Type to ensure the editable text has focus.
 				USlateInspectorToolset::Type(TextBoxRef, TEXT(""));
-				USlateInspectorToolset::PressKey(TEXT("BackSpace"));
+				// SEditableText deletes on the char event, not the key down, so that alone must count as handled.
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::PressKey(TEXT("BackSpace"))));
 				ASSERT_THAT(IsTrue(TestPanel->TextBox->GetText().ToString() == TEXT("ab")));
 			});
 	}
@@ -561,8 +565,8 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 				ASSERT_THAT(IsTrue(TestPanel->TextBox->GetText().ToString() == TEXT("hello world")));
 
 				// Ctrl+A to select all, then Delete to clear.
-				USlateInspectorToolset::PressKey(TEXT("Ctrl+A"));
-				USlateInspectorToolset::PressKey(TEXT("Delete"));
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::PressKey(TEXT("Ctrl+A"))));
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::PressKey(TEXT("Delete"))));
 				ASSERT_THAT(IsTrue(TestPanel->TextBox->GetText().ToString().IsEmpty()));
 			});
 	}
@@ -667,14 +671,36 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 
 	TEST_METHOD(PressKey_Escape)
 	{
-		const bool bPressed = USlateInspectorToolset::PressKey(TEXT("Escape"));
-		ASSERT_THAT(IsTrue(bPressed));
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				ASSERT_THAT(IsTrue(FocusInputRecorder()));
+
+				const bool bPressed = USlateInspectorToolset::PressKey(TEXT("Escape"));
+				ASSERT_THAT(IsTrue(bPressed));
+
+				const FSlateInspectorToolsetRecordedInput& Recorded = TestPanel->GetInputRecorder()->GetRecorded();
+				ASSERT_THAT(IsTrue(Recorded.LastKeyDown == EKeys::Escape));
+				ASSERT_THAT(IsTrue(Recorded.LastKeyChar == TCHAR('\x1b')));
+			});
 	}
 
 	TEST_METHOD(PressKey_Tab)
 	{
-		const bool bPressed = USlateInspectorToolset::PressKey(TEXT("Tab"));
-		ASSERT_THAT(IsTrue(bPressed));
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				ASSERT_THAT(IsTrue(FocusInputRecorder()));
+
+				const bool bPressed = USlateInspectorToolset::PressKey(TEXT("Tab"));
+				ASSERT_THAT(IsTrue(bPressed));
+
+				const FSlateInspectorToolsetRecordedInput& Recorded = TestPanel->GetInputRecorder()->GetRecorded();
+				ASSERT_THAT(IsTrue(Recorded.LastKeyDown == EKeys::Tab));
+				ASSERT_THAT(IsTrue(Recorded.LastKeyChar == TCHAR('\t')));
+			});
 	}
 
 	// -- SelectOption tests ------------------------------------------
@@ -957,17 +983,50 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 
 	TEST_METHOD(PressKey_GamepadKeyReturnsTrue)
 	{
-		const bool bPressed = USlateInspectorToolset::PressKey(TEXT("Gamepad_FaceButton_Bottom"));
-		ASSERT_THAT(IsTrue(bPressed));
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				const TOptional<int32> GamepadUserIndex = GetDefaultInputDeviceUserIndex();
+				ASSERT_THAT(IsTrue(GamepadUserIndex.IsSet()));
+				ASSERT_THAT(IsTrue(FocusInputRecorder(GamepadUserIndex.GetValue())));
+
+				const bool bPressed = USlateInspectorToolset::PressKey(TEXT("Gamepad_FaceButton_Bottom"));
+				ASSERT_THAT(IsTrue(bPressed));
+				ASSERT_THAT(IsTrue(TestPanel->GetInputRecorder()->GetRecorded().LastKeyDown == EKeys::Gamepad_FaceButton_Bottom));
+			});
 	}
 
 	TEST_METHOD(PressKey_GamepadDPadReturnsTrue)
 	{
-		const bool bPressed = USlateInspectorToolset::PressKey(TEXT("Gamepad_DPad_Down"));
-		ASSERT_THAT(IsTrue(bPressed));
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				const TOptional<int32> GamepadUserIndex = GetDefaultInputDeviceUserIndex();
+				ASSERT_THAT(IsTrue(GamepadUserIndex.IsSet()));
+				ASSERT_THAT(IsTrue(FocusInputRecorder(GamepadUserIndex.GetValue())));
+
+				const bool bPressed = USlateInspectorToolset::PressKey(TEXT("Gamepad_DPad_Down"));
+				ASSERT_THAT(IsTrue(bPressed));
+				ASSERT_THAT(IsTrue(TestPanel->GetInputRecorder()->GetRecorded().LastKeyDown == EKeys::Gamepad_DPad_Down));
+			});
 	}
 
 	// -- Helpers -----------------------------------------------------
+
+	/** Focus the panel's input recorder, which handles every key, for UserIndex; false when it could not be found or focused. */
+	bool FocusInputRecorder(int32 UserIndex = 0)
+	{
+		const FString RecorderRef = FindRefByRole(SnapshotTestWindow(), TEXT("generic"), SSlateInspectorToolsetInputRecorder::GetLabel());
+		return !RecorderRef.IsEmpty() && USlateInspectorToolset::Focus(RecorderRef, UserIndex);
+	}
+
+	/** The Slate user that gamepad keys sent with the default UserIndex reach; unset when no user is mapped to the default device. */
+	static TOptional<int32> GetDefaultInputDeviceUserIndex()
+	{
+		return FSlateApplication::Get().GetUserIndexForInputDevice(IPlatformInputDeviceMapper::Get().GetDefaultInputDevice());
+	}
 
 	/** Snapshot only the test window's subtree so we don't accidentally
 	 *  match editor widgets (e.g. editor checkboxes vs. our test checkbox). */

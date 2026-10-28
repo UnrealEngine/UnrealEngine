@@ -226,9 +226,10 @@ public:
 	/** Why the last action tool refused, as JSON {seq, tool, target, reason}; seq is 0 when nothing
 	 * has refused this session. seq increments on each refusal, so sample it before an action and
 	 * compare afterwards to tell a new refusal from one already read.
-	 * Only Click, Hover, Scroll, Drag, Type, Focus and SelectOption record refusals, and they record
-	 * one every time they return false unless Slate is not running. Read-only tools such as Snapshot
-	 * and HitTest never change it. */
+	 * Click, Hover, Scroll, Drag, Type, Focus, SelectOption, PressKey, KeyDown and KeyUp record
+	 * refusals, and they record one every time they return false unless Slate is not running. For
+	 * PressKey that includes a key that was sent but that nothing handled. Read-only tools such as
+	 * Snapshot and HitTest never change it. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SlateInspectorToolset")
 	static SLATEINSPECTORTOOLSET_API FString LastRefusal();
 
@@ -298,6 +299,12 @@ public:
 
 	/** Press and release a key on the focused Slate widget; gamepad keys route as controller input for the target user.
 	 * Modifier keys held by KeyDown are down for the press, as with "Ctrl+" prefixes.
+	 * True means some handler consumed the press, an auto-repeat, its char event or the release, not that the UI
+	 * changed as intended. Any focusable widget handles Tab, arrow and D-pad keys as a navigation request, so true for
+	 * them does not mean focus moved; compare Snapshot or HitTest before and after. False means nothing handled the key,
+	 * or that nothing was sent because the key, user or RepeatCount is invalid; LastRefusal() names the reason, including
+	 * which widget had focus. In PIE, false can also mean the game viewport passed the key to the game and the game did
+	 * not consume it. Only BackSpace, Tab, Enter and Escape send a character; use Type to enter text.
 	 * @param Key          FKey name with optional "Shift+", "Ctrl+", "Alt+", "Cmd+" prefixes, e.g. "Enter", "Ctrl+A", "Gamepad_DPad_Up".
 	 * @param UserIndex    Slate user to send to (default -1 = default controller or keyboard user); an explicit index must exist.
 	 * @param RepeatCount  Extra auto-repeat presses between the press and the release, 0..1000 (default 0). */
@@ -310,12 +317,15 @@ public:
 	 * their own Modifiers, nor to the platform modifier state FSlateApplication::GetModifierKeys reports.
 	 * KeyUp or ReleaseHeldInput releases it, as does the hold watchdog after SlateInspectorToolset.HeldInputTimeoutSeconds without a pointer, touch, KeyDown or KeyUp call.
 	 * Returns true once the press is sent, whether or not a widget handled it, as a held modifier is normally unhandled.
+	 * False means nothing was sent because the key or user is invalid; LastRefusal() names the reason.
 	 * @param Key        Key spec with optional modifier prefixes, e.g. "LeftShift", "Ctrl+A", "Gamepad_LeftShoulder".
 	 * @param UserIndex  Slate user to send to (default -1 = default controller or keyboard user); an explicit index must exist. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Execute"), Category = "SlateInspectorToolset")
 	static SLATEINSPECTORTOOLSET_API bool KeyDown(const FString& Key, int32 UserIndex = -1);
 
 	/** Release a key held by an earlier KeyDown for the same Slate user. Same key specs and gamepad routing as PressKey.
+	 * Returns true once the release is sent, whether or not a widget handled it, as most widgets act on the press.
+	 * False means nothing was sent because the key or user is invalid; LastRefusal() names the reason.
 	 * @param Key        Key spec with optional modifier prefixes, matching the KeyDown call.
 	 * @param UserIndex  Slate user to send to (default -1 = default controller or keyboard user); an explicit index must exist. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Execute"), Category = "SlateInspectorToolset")
@@ -449,17 +459,17 @@ private:
 		int32 SlateUserIndex = INDEX_NONE;
 	};
 
-	/** Split "Ctrl+Shift+KeyName" into FKey and modifier state; false, after a warning, when the key name is unknown. */
-	static bool ParseKeyWithModifiers(const FString& KeySpec, FKey& OutKey, FModifierKeysState& OutModifierKeys);
+	/** Split "Ctrl+Shift+KeyName" into FKey and modifier state; false, with OutInvalidReason set, when the key name is unknown. */
+	static bool ParseKeyWithModifiers(const FString& KeySpec, FKey& OutKey, FModifierKeysState& OutModifierKeys, FString& OutInvalidReason);
 
-	/** Resolve the device and Slate user for Key; a negative UserIndex means the default controller's or keyboard's user. */
-	static bool ResolveInputUser(const FKey& Key, int32 UserIndex, FInputDeviceId& OutDeviceId, int32& OutSlateUserIndex);
+	/** Resolve the device and Slate user for Key; a negative UserIndex means the default controller's or keyboard's user. False, with OutInvalidReason set, when there is no such user. */
+	static bool ResolveInputUser(const FKey& Key, int32 UserIndex, FInputDeviceId& OutDeviceId, int32& OutSlateUserIndex, FString& OutInvalidReason);
 
 	/** The default input device, written to OutDeviceId, and the Slate user mapped to it; unset when no user is mapped. */
 	static TOptional<int32> GetDefaultInputDeviceUser(FInputDeviceId& OutDeviceId);
 
-	/** ParseKeyWithModifiers followed by ResolveInputUser; false, after a warning, when either fails. */
-	static bool ResolveKeySpec(const FString& KeySpec, int32 UserIndex, FResolvedKeyInput& OutInput);
+	/** ParseKeyWithModifiers followed by ResolveInputUser; false, with OutInvalidReason set, when either fails. */
+	static bool ResolveKeySpec(const FString& KeySpec, int32 UserIndex, FResolvedKeyInput& OutInput, FString& OutInvalidReason);
 
 	/** The device and Slate user every event of one touch is stamped with. */
 	struct FResolvedTouchInput
@@ -489,10 +499,10 @@ private:
 	static bool TickHeldInputWatchdog(float DeltaTime);
 
 	/**
-	 * Route one key press or release, with the modifier keys KeyDown holds down; BackSpace, Tab, Enter and Escape presses
-	 * also send the char event the OS would.
+	 * Route one key press or release, with the modifier keys KeyDown holds down, returning whether any handler consumed it;
+	 * BackSpace, Tab, Enter and Escape presses also send the char event the OS would, and a handled char counts.
 	 */
-	static void SendKeyEvent(const FResolvedKeyInput& Input, bool bDown, bool bRepeat);
+	static bool SendKeyEvent(const FResolvedKeyInput& Input, bool bDown, bool bRepeat);
 
 	bool bToolsetRegistered = false;
 

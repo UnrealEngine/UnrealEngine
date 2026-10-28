@@ -191,6 +191,30 @@ FString DescribeWidget(TSharedRef<SWidget> Widget)
 }
 
 /**
+ * Refusal reason for a key press and release nothing handled, naming where they went and what to try instead.
+ *
+ * @param ModifierKeys  Modifiers the events carried, including those KeyDown holds.
+ */
+FString DescribeUnhandledKey(const FKey& Key, const FModifierKeysState& ModifierKeys, int32 SlateUserIndex)
+{
+	const TSharedPtr<SWidget> FocusedWidget = FSlateApplication::Get().GetUserFocusedWidget(SlateUserIndex);
+	const FString Destination = FocusedWidget.IsValid()
+		? FString::Printf(TEXT("it went to Slate user %d's focused widget %s and its ancestors"),
+			SlateUserIndex, *DescribeWidget(FocusedWidget.ToSharedRef()))
+		: FString::Printf(TEXT("Slate user %d has no focused widget"), SlateUserIndex);
+
+	// Only BackSpace, Tab, Enter and Escape get a char event, so a focused text box ignores a printable key.
+	const uint32* KeyCode = nullptr;
+	const uint32* CharCode = nullptr;
+	FInputKeyManager::Get().GetCodesFromKey(Key, KeyCode, CharCode);
+	const bool bTypesCharacter = CharCode && !ModifierKeys.IsControlDown() && !ModifierKeys.IsAltDown() && !ModifierKeys.IsCommandDown();
+	const TCHAR* Advice = bTypesCharacter
+		? TEXT("no character is sent for this key, so use Type to enter text")
+		: TEXT("Focus or Click the widget that should take the key first");
+	return FString::Printf(TEXT("nothing handled the press or release; %s -- %s"), *Destination, Advice);
+}
+
+/**
  * True when Widget has a non-zero arranged size, so there is a point inside it to aim at.
  *
  * @param OutReason  Filled in with why the widget cannot be aimed at.
@@ -1652,7 +1676,7 @@ bool USlateInspectorToolset::Type(const FString& Ref, const FString& Text, bool 
 	return true;
 }
 
-bool USlateInspectorToolset::ParseKeyWithModifiers(const FString& KeySpec, FKey& OutKey, FModifierKeysState& OutModifierKeys)
+bool USlateInspectorToolset::ParseKeyWithModifiers(const FString& KeySpec, FKey& OutKey, FModifierKeysState& OutModifierKeys, FString& OutInvalidReason)
 {
 	// Parse modifier prefixes: "Ctrl+Shift+Alt+Meta+KeyName"
 	bool bShift = false;
@@ -1692,7 +1716,7 @@ bool USlateInspectorToolset::ParseKeyWithModifiers(const FString& KeySpec, FKey&
 	OutKey = FKey(*Remaining);
 	if (!OutKey.IsValid())
 	{
-		UE_LOGFMT(LogSlateInspectorToolset, Warning, "SlateInspectorToolset: Unknown key '{Key}'", KeySpec);
+		OutInvalidReason = FString::Printf(TEXT("unknown key name '%s'; expected an FKey name such as Enter, Home or Gamepad_DPad_Up"), *Remaining);
 		return false;
 	}
 
@@ -1706,7 +1730,7 @@ TOptional<int32> USlateInspectorToolset::GetDefaultInputDeviceUser(FInputDeviceI
 	return FSlateApplication::Get().GetUserIndexForInputDevice(OutDeviceId);
 }
 
-bool USlateInspectorToolset::ResolveInputUser(const FKey& Key, int32 UserIndex, FInputDeviceId& OutDeviceId, int32& OutSlateUserIndex)
+bool USlateInspectorToolset::ResolveInputUser(const FKey& Key, int32 UserIndex, FInputDeviceId& OutDeviceId, int32& OutSlateUserIndex, FString& OutInvalidReason)
 {
 	FSlateApplication& SlateApplication = FSlateApplication::Get();
 
@@ -1715,8 +1739,7 @@ bool USlateInspectorToolset::ResolveInputUser(const FKey& Key, int32 UserIndex, 
 		// Slate creates a user for any index an event names, so an unknown index is refused rather than leaving a stray user behind.
 		if (UserIndex >= 0 && !SlateApplication.GetUser(UserIndex).IsValid())
 		{
-			UE_LOGFMT(LogSlateInspectorToolset, Warning,
-				"SlateInspectorToolset: No Slate user at index {UserIndex} for key '{Key}'", UserIndex, Key.ToString());
+			OutInvalidReason = FString::Printf(TEXT("no Slate user at index %d; pass -1 for the keyboard's user"), UserIndex);
 			return false;
 		}
 
@@ -1735,8 +1758,7 @@ bool USlateInspectorToolset::ResolveInputUser(const FKey& Key, int32 UserIndex, 
 		// rather than a misleading success.
 		if (!MappedUserIndex.IsSet())
 		{
-			UE_LOGFMT(LogSlateInspectorToolset, Warning,
-				"SlateInspectorToolset: No Slate user mapped to the default input device for gamepad key '{Key}'", Key.ToString());
+			OutInvalidReason = TEXT("no Slate user is mapped to the default input device, so a gamepad key has nowhere to go");
 			return false;
 		}
 
@@ -1747,8 +1769,7 @@ bool USlateInspectorToolset::ResolveInputUser(const FKey& Key, int32 UserIndex, 
 	const TSharedPtr<const FSlateUser> SlateUser = SlateApplication.GetUser(UserIndex);
 	if (!SlateUser.IsValid())
 	{
-		UE_LOGFMT(LogSlateInspectorToolset, Warning,
-			"SlateInspectorToolset: No Slate user at index {UserIndex} for gamepad key '{Key}'", UserIndex, Key.ToString());
+		OutInvalidReason = FString::Printf(TEXT("no Slate user at index %d; pass -1 for the default controller's user"), UserIndex);
 		return false;
 	}
 
@@ -1762,24 +1783,23 @@ bool USlateInspectorToolset::ResolveInputUser(const FKey& Key, int32 UserIndex, 
 	return true;
 }
 
-bool USlateInspectorToolset::ResolveKeySpec(const FString& KeySpec, int32 UserIndex, FResolvedKeyInput& OutInput)
+bool USlateInspectorToolset::ResolveKeySpec(const FString& KeySpec, int32 UserIndex, FResolvedKeyInput& OutInput, FString& OutInvalidReason)
 {
-	return ParseKeyWithModifiers(KeySpec, OutInput.Key, OutInput.ModifierKeys)
-		&& ResolveInputUser(OutInput.Key, UserIndex, OutInput.DeviceId, OutInput.SlateUserIndex);
+	return ParseKeyWithModifiers(KeySpec, OutInput.Key, OutInput.ModifierKeys, OutInvalidReason)
+		&& ResolveInputUser(OutInput.Key, UserIndex, OutInput.DeviceId, OutInput.SlateUserIndex, OutInvalidReason);
 }
 
-void USlateInspectorToolset::SendKeyEvent(const FResolvedKeyInput& Input, bool bDown, bool bRepeat)
+bool USlateInspectorToolset::SendKeyEvent(const FResolvedKeyInput& Input, bool bDown, bool bRepeat)
 {
 	const FModifierKeysState ModifierKeys = UE::SlateInspectorToolset::Private::WithHeldModifierKeys(Input.ModifierKeys, Input.SlateUserIndex);
 	FKeyEvent KeyEvent(Input.Key, ModifierKeys, Input.DeviceId, bRepeat, 0, 0, Input.SlateUserIndex);
 
 	if (!bDown)
 	{
-		FSlateApplication::Get().ProcessKeyUpEvent(KeyEvent);
-		return;
+		return FSlateApplication::Get().ProcessKeyUpEvent(KeyEvent);
 	}
 
-	FSlateApplication::Get().ProcessKeyDownEvent(KeyEvent);
+	bool bHandled = FSlateApplication::Get().ProcessKeyDownEvent(KeyEvent);
 
 	// Some keys are handled via OnKeyChar rather than OnKeyDown (e.g.
 	// BackSpace in SEditableText). Normally the OS translates WM_KEYDOWN
@@ -1798,9 +1818,11 @@ void USlateInspectorToolset::SendKeyEvent(const FResolvedKeyInput& Input, bool b
 		if (const TCHAR* CharCode = KeyToCharacter.Find(Input.Key))
 		{
 			FCharacterEvent CharEvent(*CharCode, ModifierKeys, Input.SlateUserIndex, bRepeat);
-			FSlateApplication::Get().ProcessKeyCharEvent(CharEvent);
+			bHandled |= FSlateApplication::Get().ProcessKeyCharEvent(CharEvent);
 		}
 	}
+
+	return bHandled;
 }
 
 bool USlateInspectorToolset::PressKey(const FString& Key, int32 UserIndex, int32 RepeatCount)
@@ -1813,26 +1835,36 @@ bool USlateInspectorToolset::PressKey(const FString& Key, int32 UserIndex, int32
 	constexpr int32 MaxRepeatCount = 1000;
 	if (RepeatCount < 0 || RepeatCount > MaxRepeatCount)
 	{
-		UE_LOGFMT(LogSlateInspectorToolset, Warning,
-			"SlateInspectorToolset: Invalid RepeatCount {RepeatCount} for PressKey; expected 0 to {MaxRepeatCount}", RepeatCount, MaxRepeatCount);
+		RecordRefusal(TEXT("presskey"), Key, FString::Printf(TEXT("RepeatCount %d is invalid; it must be 0 to %d"), RepeatCount, MaxRepeatCount));
 		return false;
 	}
 
 	FResolvedKeyInput Input;
-	if (!ResolveKeySpec(Key, UserIndex, Input))
+	FString InvalidReason;
+	if (!ResolveKeySpec(Key, UserIndex, Input, InvalidReason))
 	{
+		RecordRefusal(TEXT("presskey"), Key, InvalidReason);
 		return false;
 	}
 
-	SendKeyEvent(Input, /*bDown*/ true, /*bRepeat*/ false);
+	// The release is sent even when nothing took the press, as with a real key; a handler acting on the release counts too.
+	bool bHandled = SendKeyEvent(Input, /*bDown*/ true, /*bRepeat*/ false);
 	for (int32 RepeatIndex = 0; RepeatIndex < RepeatCount; ++RepeatIndex)
 	{
-		SendKeyEvent(Input, /*bDown*/ true, /*bRepeat*/ true);
+		bHandled |= SendKeyEvent(Input, /*bDown*/ true, /*bRepeat*/ true);
 	}
 
 	// Releasing the key ends any hold KeyDown has on it for this user, as releasing a held key on a keyboard does.
-	UE::SlateInspectorToolset::Private::ForgetHeldKey(Input.Key, Input.SlateUserIndex);
-	SendKeyEvent(Input, /*bDown*/ false, /*bRepeat*/ false);
+	using namespace UE::SlateInspectorToolset::Private;
+	ForgetHeldKey(Input.Key, Input.SlateUserIndex);
+	bHandled |= SendKeyEvent(Input, /*bDown*/ false, /*bRepeat*/ false);
+
+	if (!bHandled)
+	{
+		RecordRefusal(TEXT("presskey"), Key,
+			DescribeUnhandledKey(Input.Key, WithHeldModifierKeys(Input.ModifierKeys, Input.SlateUserIndex), Input.SlateUserIndex));
+		return false;
+	}
 	return true;
 }
 
@@ -1844,8 +1876,10 @@ bool USlateInspectorToolset::KeyDown(const FString& Key, int32 UserIndex)
 	}
 
 	FResolvedKeyInput Input;
-	if (!ResolveKeySpec(Key, UserIndex, Input))
+	FString InvalidReason;
+	if (!ResolveKeySpec(Key, UserIndex, Input, InvalidReason))
 	{
+		RecordRefusal(TEXT("keydown"), Key, InvalidReason);
 		return false;
 	}
 
@@ -1855,6 +1889,7 @@ bool USlateInspectorToolset::KeyDown(const FString& Key, int32 UserIndex)
 	{
 		GHeldKeys.Add(FHeldKey{ Input.Key, Input.DeviceId, Input.SlateUserIndex, Input.ModifierKeys });
 	}
+	// A held modifier is normally unhandled, so a press nothing handled is not refused.
 	SendKeyEvent(Input, /*bDown*/ true, /*bRepeat*/ false);
 	NoteHeldInputActivity();
 	return true;
@@ -1868,11 +1903,14 @@ bool USlateInspectorToolset::KeyUp(const FString& Key, int32 UserIndex)
 	}
 
 	FResolvedKeyInput Input;
-	if (!ResolveKeySpec(Key, UserIndex, Input))
+	FString InvalidReason;
+	if (!ResolveKeySpec(Key, UserIndex, Input, InvalidReason))
 	{
+		RecordRefusal(TEXT("keyup"), Key, InvalidReason);
 		return false;
 	}
 
+	// Most widgets act on the press, so a release nothing handled is normal and not refused.
 	using namespace UE::SlateInspectorToolset::Private;
 	ForgetHeldKey(Input.Key, Input.SlateUserIndex);
 	SendKeyEvent(Input, /*bDown*/ false, /*bRepeat*/ false);
@@ -1888,8 +1926,10 @@ bool USlateInspectorToolset::AnalogInput(const FString& Key, double Value, int32
 	}
 
 	FResolvedKeyInput Input;
-	if (!ResolveKeySpec(Key, UserIndex, Input))
+	FString InvalidReason;
+	if (!ResolveKeySpec(Key, UserIndex, Input, InvalidReason))
 	{
+		UE_LOGFMT(LogSlateInspectorToolset, Warning, "SlateInspectorToolset: AnalogInput not sent -- {Reason}", InvalidReason);
 		return false;
 	}
 

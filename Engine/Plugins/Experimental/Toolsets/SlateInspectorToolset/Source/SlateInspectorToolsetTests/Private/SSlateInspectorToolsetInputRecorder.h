@@ -8,7 +8,19 @@
 #include "Input/Reply.h"
 #include "InputCoreTypes.h"
 #include "Math/Vector2D.h"
+#include "Misc/EnumClassFlags.h"
 #include "Widgets/SCompoundWidget.h"
+
+/** Key events an SSlateInspectorToolsetInputRecorder handles; it records the ones it declines as well. */
+enum class ESlateInspectorToolsetKeyEvents : uint8
+{
+	None = 0,
+	KeyDown = 1 << 0,
+	KeyChar = 1 << 1,
+	KeyUp = 1 << 2,
+	All = KeyDown | KeyChar | KeyUp,
+};
+ENUM_CLASS_FLAGS(ESlateInspectorToolsetKeyEvents);
 
 /** Everything the recorder has observed since construction or the last Reset(). */
 struct FSlateInspectorToolsetRecordedInput
@@ -46,6 +58,8 @@ struct FSlateInspectorToolsetRecordedInput
 	FModifierKeysState LastKeyDownModifiers;
 	FModifierKeysState LastKeyUpModifiers;
 	int32 LastKeyUserIndex = INDEX_NONE;
+	TCHAR LastKeyChar = 0;
+	int32 KeyCharCount = 0;
 
 	// Analog
 	FKey LastAnalogKey;
@@ -63,6 +77,7 @@ struct FSlateInspectorToolsetRecordedInput
 
 /**
  * Focusable widget that handles every pointer, key, analog and touch event and records the last of each kind for tests.
+ * SetHandledKeyEvents makes it decline key events, which it still records, so they bubble on up its focus path.
  */
 class SSlateInspectorToolsetInputRecorder : public SCompoundWidget
 {
@@ -81,6 +96,9 @@ public:
 	/** Forgets everything recorded so far. */
 	void Reset();
 
+	/** Key events to handle from now on; All by default. */
+	void SetHandledKeyEvents(ESlateInspectorToolsetKeyEvents InHandledKeyEvents);
+
 	//~ Begin SWidget Interface
 	virtual bool SupportsKeyboardFocus() const override;
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
@@ -92,6 +110,7 @@ public:
 	virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	virtual FReply OnKeyChar(const FGeometry& MyGeometry, const FCharacterEvent& InCharacterEvent) override;
 	virtual FReply OnAnalogValueChanged(const FGeometry& MyGeometry, const FAnalogInputEvent& InAnalogInputEvent) override;
 	virtual FReply OnTouchGesture(const FGeometry& MyGeometry, const FPointerEvent& GestureEvent) override;
 	virtual FReply OnTouchStarted(const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent) override;
@@ -101,5 +120,9 @@ public:
 
 private:
 
+	FReply GetKeyReply(ESlateInspectorToolsetKeyEvents KeyEvent) const;
+
 	FSlateInspectorToolsetRecordedInput Recorded;
+
+	ESlateInspectorToolsetKeyEvents HandledKeyEvents = ESlateInspectorToolsetKeyEvents::All;
 };

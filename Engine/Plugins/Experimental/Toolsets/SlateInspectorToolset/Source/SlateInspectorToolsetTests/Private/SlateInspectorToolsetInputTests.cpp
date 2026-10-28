@@ -195,15 +195,30 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 		return FindRefByRole(Snapshot, TEXT("generic"), SSlateInspectorToolsetInputRecorder::GetLabel());
 	}
 
-	/** Focus the recorder for the primary user; returns its ref, or empty when it could not be found or focused. */
-	FString FocusInputRecorder()
+	/** Focus the recorder for UserIndex; returns its ref, or empty when it could not be found or focused. */
+	FString FocusInputRecorder(int32 UserIndex = 0)
 	{
 		const FString RecorderRef = FindInputRecorderRef(SnapshotTestWindow());
-		if (RecorderRef.IsEmpty() || !USlateInspectorToolset::Focus(RecorderRef))
+		if (RecorderRef.IsEmpty() || !USlateInspectorToolset::Focus(RecorderRef, UserIndex))
 		{
 			return FString();
 		}
 		return RecorderRef;
+	}
+
+	/** The seq field of LastRefusal(), which counts refusals. */
+	static int32 GetRefusalSeq()
+	{
+		FString AfterSeq;
+		USlateInspectorToolset::LastRefusal().Split(TEXT("\"seq\":"), nullptr, &AfterSeq);
+		return FCString::Atoi(*AfterSeq);
+	}
+
+	static bool IsLastRefusalFrom(const TCHAR* Tool, const FString& Target)
+	{
+		const FString Refusal = USlateInspectorToolset::LastRefusal();
+		return Refusal.Contains(FString::Printf(TEXT("\"tool\":\"%s\""), Tool), ESearchCase::CaseSensitive)
+			&& Refusal.Contains(FString::Printf(TEXT("\"target\":\"%s\""), *Target), ESearchCase::CaseSensitive);
 	}
 
 	/** Lowest Slate user index at or above SecondaryUserIndex + 1 with no registered user; INDEX_NONE when every probed slot is taken. */
@@ -875,6 +890,7 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 				ASSERT_THAT(IsTrue(!bPressed));
 				// Nothing was sent for the unknown name.
 				ASSERT_THAT(IsTrue(TestPanel->GetInputRecorder()->GetRecorded().KeyDownCount == 0));
+				ASSERT_THAT(IsTrue(IsLastRefusalFrom(TEXT("keydown"), TEXT("NotAKeyName"))));
 			});
 	}
 
@@ -895,6 +911,7 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 				ASSERT_THAT(IsTrue(!bPressed));
 				ASSERT_THAT(IsTrue(TestPanel->GetInputRecorder()->GetRecorded().KeyDownCount == 0));
 				ASSERT_THAT(IsTrue(!FSlateApplication::Get().GetUser(UnmappedUserIndex).IsValid()));
+				ASSERT_THAT(IsTrue(IsLastRefusalFrom(TEXT("keydown"), TEXT("A"))));
 			});
 	}
 
@@ -923,6 +940,51 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 				ASSERT_THAT(IsTrue(USlateInspectorToolset::KeyUp(TEXT("Gamepad_FaceButton_Bottom"), SecondaryUserIndex)));
 				ASSERT_THAT(IsTrue(Recorded.LastKeyUp == EKeys::Gamepad_FaceButton_Bottom));
 				ASSERT_THAT(IsTrue(Recorded.KeyUpCount == 1));
+			});
+	}
+
+	TEST_METHOD(KeyDown_UnhandledReturnsTrue)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				const FString RecorderRef = FocusInputRecorder();
+				ASSERT_THAT(IsTrue(!RecorderRef.IsEmpty()));
+				TestPanel->GetInputRecorder()->SetHandledKeyEvents(ESlateInspectorToolsetKeyEvents::None);
+
+				// A held key is often unhandled, as a modifier is, so a declined press is not a refusal.
+				const int32 RefusalSeqBefore = GetRefusalSeq();
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::KeyDown(TEXT("A"))));
+				ASSERT_THAT(IsTrue(GetRefusalSeq() == RefusalSeqBefore));
+
+				const FSlateInspectorToolsetRecordedInput& Recorded = TestPanel->GetInputRecorder()->GetRecorded();
+				ASSERT_THAT(IsTrue(Recorded.KeyDownCount == 1));
+				ASSERT_THAT(IsTrue(Recorded.LastKeyDown == EKeys::A));
+
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::KeyUp(TEXT("A"))));
+			});
+	}
+
+	TEST_METHOD(KeyUp_UnhandledReturnsTrue)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				const FString RecorderRef = FocusInputRecorder();
+				ASSERT_THAT(IsTrue(!RecorderRef.IsEmpty()));
+				TestPanel->GetInputRecorder()->SetHandledKeyEvents(ESlateInspectorToolsetKeyEvents::KeyDown);
+
+				// Most widgets act on the press, so a declined release is not a refusal.
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::KeyDown(TEXT("A"))));
+				const int32 RefusalSeqBefore = GetRefusalSeq();
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::KeyUp(TEXT("A"))));
+				ASSERT_THAT(IsTrue(GetRefusalSeq() == RefusalSeqBefore));
+
+				const FSlateInspectorToolsetRecordedInput& Recorded = TestPanel->GetInputRecorder()->GetRecorded();
+				ASSERT_THAT(IsTrue(Recorded.KeyUpCount == 1));
+				ASSERT_THAT(IsTrue(Recorded.LastKeyUp == EKeys::A));
 			});
 	}
 
@@ -961,6 +1023,8 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 				const bool bPressed = USlateInspectorToolset::PressKey(TEXT("A"), -1, -1);
 				ASSERT_THAT(IsTrue(!bPressed));
 				ASSERT_THAT(IsTrue(TestPanel->GetInputRecorder()->GetRecorded().KeyDownCount == 0));
+				ASSERT_THAT(IsTrue(IsLastRefusalFrom(TEXT("presskey"), TEXT("A"))));
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::LastRefusal().Contains(TEXT("RepeatCount"))));
 			});
 	}
 
@@ -976,6 +1040,122 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 				const bool bPressed = USlateInspectorToolset::PressKey(TEXT("A"), -1, 1001);
 				ASSERT_THAT(IsTrue(!bPressed));
 				ASSERT_THAT(IsTrue(TestPanel->GetInputRecorder()->GetRecorded().KeyDownCount == 0));
+				ASSERT_THAT(IsTrue(IsLastRefusalFrom(TEXT("presskey"), TEXT("A"))));
+			});
+	}
+
+	TEST_METHOD(PressKey_UnknownKeyRecordsRefusal)
+	{
+		const int32 RefusalSeqBefore = GetRefusalSeq();
+		const bool bPressed = USlateInspectorToolset::PressKey(TEXT("Ctrl+NotAKeyName"));
+		ASSERT_THAT(IsTrue(!bPressed));
+		ASSERT_THAT(IsTrue(GetRefusalSeq() == RefusalSeqBefore + 1));
+		ASSERT_THAT(IsTrue(IsLastRefusalFrom(TEXT("presskey"), TEXT("Ctrl+NotAKeyName"))));
+	}
+
+	TEST_METHOD(PressKey_UnhandledKeyReturnsFalse)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				const FString RecorderRef = FocusInputRecorder();
+				ASSERT_THAT(IsTrue(!RecorderRef.IsEmpty()));
+				TestPanel->GetInputRecorder()->SetHandledKeyEvents(ESlateInspectorToolsetKeyEvents::None);
+
+				const int32 RefusalSeqBefore = GetRefusalSeq();
+				const bool bPressed = USlateInspectorToolset::PressKey(TEXT("A"));
+				ASSERT_THAT(IsTrue(!bPressed));
+				ASSERT_THAT(IsTrue(GetRefusalSeq() == RefusalSeqBefore + 1));
+				ASSERT_THAT(IsTrue(IsLastRefusalFrom(TEXT("presskey"), TEXT("A"))));
+				// The reason names the focused widget, and points at Type since PressKey sends no character for A.
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::LastRefusal().Contains(TEXT("SSlateInspectorToolsetInputRecorder"))));
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::LastRefusal().Contains(TEXT("use Type"))));
+
+				// Both halves were delivered and declined, not withheld.
+				const FSlateInspectorToolsetRecordedInput& Recorded = TestPanel->GetInputRecorder()->GetRecorded();
+				ASSERT_THAT(IsTrue(Recorded.KeyDownCount == 1));
+				ASSERT_THAT(IsTrue(Recorded.KeyUpCount == 1));
+			});
+	}
+
+	TEST_METHOD(PressKey_UnhandledSpaceBarSuggestsType)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				const FString RecorderRef = FocusInputRecorder();
+				ASSERT_THAT(IsTrue(!RecorderRef.IsEmpty()));
+				TestPanel->GetInputRecorder()->SetHandledKeyEvents(ESlateInspectorToolsetKeyEvents::None);
+
+				// The platform character map has SpaceBar as ' ', so a space gets the same Type advice as a letter.
+				ASSERT_THAT(IsTrue(!USlateInspectorToolset::PressKey(TEXT("SpaceBar"))));
+				ASSERT_THAT(IsTrue(IsLastRefusalFrom(TEXT("presskey"), TEXT("SpaceBar"))));
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::LastRefusal().Contains(TEXT("use Type"))));
+			});
+	}
+
+	TEST_METHOD(PressKey_UnhandledGamepadKeyReturnsFalse)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				// UserIndex -1 sends gamepad keys to the Slate user mapped to the default input device.
+				const TOptional<int32> GamepadUserIndex =
+					FSlateApplication::Get().GetUserIndexForInputDevice(IPlatformInputDeviceMapper::Get().GetDefaultInputDevice());
+				ASSERT_THAT(IsTrue(GamepadUserIndex.IsSet()));
+				const FString RecorderRef = FocusInputRecorder(GamepadUserIndex.GetValue());
+				ASSERT_THAT(IsTrue(!RecorderRef.IsEmpty()));
+				TestPanel->GetInputRecorder()->SetHandledKeyEvents(ESlateInspectorToolsetKeyEvents::None);
+
+				// Not a navigation key, so no focusable ancestor turns the declined press into a navigation request.
+				const bool bPressed = USlateInspectorToolset::PressKey(TEXT("Gamepad_FaceButton_Bottom"));
+				ASSERT_THAT(IsTrue(!bPressed));
+				ASSERT_THAT(IsTrue(IsLastRefusalFrom(TEXT("presskey"), TEXT("Gamepad_FaceButton_Bottom"))));
+				// A gamepad key types nothing, so the reason points at focus instead of Type.
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::LastRefusal().Contains(TEXT("Focus or Click"))));
+
+				const FSlateInspectorToolsetRecordedInput& Recorded = TestPanel->GetInputRecorder()->GetRecorded();
+				ASSERT_THAT(IsTrue(Recorded.KeyDownCount == 1));
+				ASSERT_THAT(IsTrue(Recorded.LastKeyUserIndex == GamepadUserIndex.GetValue()));
+			});
+	}
+
+	TEST_METHOD(PressKey_HandledCharEventReturnsTrue)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				const FString RecorderRef = FocusInputRecorder();
+				ASSERT_THAT(IsTrue(!RecorderRef.IsEmpty()));
+				// Like SEditableText, which deletes on BackSpace's char event and ignores its key down.
+				TestPanel->GetInputRecorder()->SetHandledKeyEvents(ESlateInspectorToolsetKeyEvents::KeyChar);
+
+				const bool bPressed = USlateInspectorToolset::PressKey(TEXT("BackSpace"));
+				ASSERT_THAT(IsTrue(bPressed));
+
+				const FSlateInspectorToolsetRecordedInput& Recorded = TestPanel->GetInputRecorder()->GetRecorded();
+				ASSERT_THAT(IsTrue(Recorded.KeyCharCount == 1));
+				ASSERT_THAT(IsTrue(Recorded.LastKeyChar == TCHAR('\b')));
+			});
+	}
+
+	TEST_METHOD(PressKey_HandledReleaseReturnsTrue)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				const FString RecorderRef = FocusInputRecorder();
+				ASSERT_THAT(IsTrue(!RecorderRef.IsEmpty()));
+				TestPanel->GetInputRecorder()->SetHandledKeyEvents(ESlateInspectorToolsetKeyEvents::KeyUp);
+
+				const bool bPressed = USlateInspectorToolset::PressKey(TEXT("A"));
+				ASSERT_THAT(IsTrue(bPressed));
+				ASSERT_THAT(IsTrue(TestPanel->GetInputRecorder()->GetRecorded().KeyUpCount == 1));
 			});
 	}
 

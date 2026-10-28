@@ -37,6 +37,16 @@ void SSlateInspectorToolsetInputRecorder::Reset()
 	Recorded = FSlateInspectorToolsetRecordedInput();
 }
 
+void SSlateInspectorToolsetInputRecorder::SetHandledKeyEvents(ESlateInspectorToolsetKeyEvents InHandledKeyEvents)
+{
+	HandledKeyEvents = InHandledKeyEvents;
+}
+
+FReply SSlateInspectorToolsetInputRecorder::GetKeyReply(ESlateInspectorToolsetKeyEvents KeyEvent) const
+{
+	return EnumHasAnyFlags(HandledKeyEvents, KeyEvent) ? FReply::Handled() : FReply::Unhandled();
+}
+
 bool SSlateInspectorToolsetInputRecorder::SupportsKeyboardFocus() const
 {
 	return true;
@@ -106,7 +116,7 @@ FReply SSlateInspectorToolsetInputRecorder::OnKeyDown(const FGeometry& MyGeometr
 	Recorded.LastKeyDownModifiers = InKeyEvent.GetModifierKeys();
 	Recorded.LastKeyUserIndex = InKeyEvent.GetUserIndex();
 	++Recorded.KeyDownCount;
-	return FReply::Handled();
+	return GetKeyReply(ESlateInspectorToolsetKeyEvents::KeyDown);
 }
 
 FReply SSlateInspectorToolsetInputRecorder::OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
@@ -115,7 +125,14 @@ FReply SSlateInspectorToolsetInputRecorder::OnKeyUp(const FGeometry& MyGeometry,
 	Recorded.LastKeyUpModifiers = InKeyEvent.GetModifierKeys();
 	Recorded.LastKeyUserIndex = InKeyEvent.GetUserIndex();
 	++Recorded.KeyUpCount;
-	return FReply::Handled();
+	return GetKeyReply(ESlateInspectorToolsetKeyEvents::KeyUp);
+}
+
+FReply SSlateInspectorToolsetInputRecorder::OnKeyChar(const FGeometry& MyGeometry, const FCharacterEvent& InCharacterEvent)
+{
+	Recorded.LastKeyChar = InCharacterEvent.GetCharacter();
+	++Recorded.KeyCharCount;
+	return GetKeyReply(ESlateInspectorToolsetKeyEvents::KeyChar);
 }
 
 FReply SSlateInspectorToolsetInputRecorder::OnAnalogValueChanged(const FGeometry& MyGeometry, const FAnalogInputEvent& InAnalogInputEvent)
