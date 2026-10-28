@@ -27,6 +27,7 @@
 #include "LandscapeEditorObject.h"
 #include "LandscapeEditorUtils.h"
 #include "Landscape.h"
+#include "LandscapeEditLayer.h"
 #include "Styling/AppStyle.h"
 #include "DetailLayoutBuilder.h"
 #include "IDetailPropertyRow.h"
@@ -583,6 +584,7 @@ TSubclassOf<ULandscapeEditLayerBase> FLandscapeEditorCustomNodeBuilder_Layers::P
 	FClassViewerInitializationOptions Options;
 	Options.Mode = EClassViewerMode::ClassPicker;
 	Options.NameTypeToDisplay = EClassViewerNameTypeToDisplay::DisplayName;
+	Options.InitiallySelectedClass = ULandscapeEditLayer::StaticClass();
 
 	TSharedPtr<FLandscapeEditLayerClassFilter> Filter = MakeShareable(new FLandscapeEditLayerClassFilter());
 	Options.ClassFilters.Add(Filter.ToSharedRef());
