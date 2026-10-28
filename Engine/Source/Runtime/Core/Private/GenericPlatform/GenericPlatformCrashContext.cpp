@@ -2,7 +2,9 @@
 
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "BuildSettings.h"
+#include "Containers/Map.h"
 #include "Containers/StringFwd.h"
+#include "Containers/StringView.h"
 #include "Containers/Ticker.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
@@ -15,6 +17,7 @@
 #include "Internationalization/Regex.h"
 #include "Internationalization/TextLocalizationManager.h"
 #include "Logging/LogScopedCategoryAndVerbosityOverride.h"
+#include "Math/UnrealMathUtility.h"
 #include "Misc/App.h"
 #include "Misc/Char.h"
 #include "Misc/CommandLine.h"
@@ -35,6 +38,7 @@
 #include "Misc/SecureHash.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
 #include "Stats/Stats.h"
+#include "Templates/Function.h"
 
 #ifndef NOINITCRASHREPORTER
 #define NOINITCRASHREPORTER 0
@@ -619,70 +623,74 @@ void FGenericCrashContext::Initialize()
 const TCHAR* CR_PAIR_DELIM = TEXT("\x01");
 const TCHAR* CR_PAIR_EQ = TEXT("\x02");
 
-void FGenericCrashContext::InitializeFromContext(const FSessionContext& Session, const TCHAR* EnabledPluginsStr, const TCHAR* EngineDataStr, const TCHAR* GameDataStr, const TCHAR* FilePathData, const FGPUBreadcrumbsSharedContext* GPUBreadcrumbs)
+void FGenericCrashContext::InitializeFromContext(const FSharedCrashContext& Context)
 {
-	static const TCHAR* TokenDelim[] = { CR_PAIR_DELIM, CR_PAIR_EQ };
+	FMemory::Memcpy(NCached::Session, Context.SessionContext);
 
-	// Copy the session struct which should be all pod types and fixed size buggers
-	FMemory::Memcpy(NCached::Session, Session);
-	
-	// Parse the loaded plugins string, assume comma delimited values.
-	if (EnabledPluginsStr)
+	// Find the actual payload cutoff, since the producer's copy may have truncated the data.
+	const uint32 BufferCapacity = UE_ARRAY_COUNT(Context.DynamicData);
+	uint32 DataLength = 0;
+	while (DataLength < BufferCapacity && Context.DynamicData[DataLength] != 0)
 	{
-		TArray<FString> Tokens;
-		FString(EnabledPluginsStr).ParseIntoArray(Tokens, TokenDelim, 2, true);
+		++DataLength;
+	}
 
-		for (FString& Token : Tokens)
+	auto ParseSection = [&Context, DataLength](
+		uint32 Offset,
+		uint32 EndOffset,
+		uint32 EntryCount,
+		TFunctionRef<void(FStringView)> ReadEntry)
+	{
+		// Offsets describe the payload before the producer's fixed-buffer copy, so they may exceed DataLength.
+		const uint32 SectionEnd = FMath::Min(EndOffset, DataLength);
+		uint32 EntryStart = Offset;
+		for (uint32 Index = Offset; Index < SectionEnd && EntryCount > 0; ++Index)
 		{
-			if (Token.StartsWith(TEXT("{")) && Token.EndsWith(TEXT("}")))
+			if (Context.DynamicData[Index] == *CR_PAIR_DELIM)
 			{
-				NCached::EnabledPluginsList.Add(Token);
+				ReadEntry(FStringView(Context.DynamicData + EntryStart, static_cast<int32>(Index - EntryStart)));
+				EntryStart = Index + 1;
+				--EntryCount;
 			}
 		}
-	}
+		// We may not have found all entries if the buffer was truncated.
+	};
 
-	// Parse engine data, comma delimited key=value pairs.
-	if (EngineDataStr)
+	auto ReadKeyValue = [](FStringView Entry, TMap<FString, FString>& Data)
 	{
-		TArray<FString> Tokens;
-		FString(EngineDataStr).ParseIntoArray(Tokens, TokenDelim, 2, true);
-		int32 i = 0;
-		while ((i + 1) < Tokens.Num())
+		int32 SeparatorIndex;
+		if (Entry.FindChar(*CR_PAIR_EQ, SeparatorIndex) && SeparatorIndex > 0)
 		{
-			const FString& Key = Tokens[i++];
-			const FString& Value = Tokens[i++];
-			NCached::EngineData.Add(Key, Value);
+			Data.Add(FString(Entry.Left(SeparatorIndex)), FString(Entry.Mid(SeparatorIndex + 1)));
 		}
-	}
+	};
 
-	// Parse engine data, comma delimited key=value pairs.
-	if (GameDataStr)
+	ParseSection(Context.EnabledPluginsOffset, Context.EngineDataOffset, Context.EnabledPluginsNum, [](FStringView Entry)
 	{
-		TArray<FString> Tokens;
-		FString(GameDataStr).ParseIntoArray(Tokens, TokenDelim, 2, true);
-		int32 i = 0;
-		while ((i + 1) < Tokens.Num())
+		if (Entry.StartsWith(TEXT("{")) && Entry.EndsWith(TEXT("}")))
 		{
-			const FString& Key = Tokens[i++];
-			const FString& Value = Tokens[i++];
-			NCached::GameData.Add(Key, Value);
+			NCached::EnabledPluginsList.Emplace(Entry);
 		}
-	}
-
-	if (FilePathData)
+	});
+	ParseSection(Context.EngineDataOffset, Context.GameDataOffset, Context.EngineDataNum, [ReadKeyValue](FStringView Entry)
 	{
-		TArray<FString> Tokens;
-		FString(FilePathData).ParseIntoArray(Tokens, TokenDelim, 2, true);
-
-		for (FString& Token : Tokens)
+		ReadKeyValue(Entry, NCached::EngineData);
+	});
+	ParseSection(Context.GameDataOffset, Context.FilePathsOffset, Context.GameDataNum, [ReadKeyValue](FStringView Entry)
+	{
+		ReadKeyValue(Entry, NCached::GameData);
+	});
+	ParseSection(Context.FilePathsOffset, DataLength, Context.FilePathsNum, [](FStringView Entry)
+	{
+		if (!Entry.IsEmpty())
 		{
-			NCached::FilePaths.Add(Token);
+			NCached::FilePaths.Emplace(Entry);
 		}
-	}
+	});
 
-	if (GPUBreadcrumbs && GPUBreadcrumbs->NumQueues > 0)
+	if (Context.GPUBreadcrumbs.NumQueues > 0)
 	{
-		SetGPUBreadcrumbs(GPUBreadcrumbsFromSharedContext(*GPUBreadcrumbs));
+		SetGPUBreadcrumbs(GPUBreadcrumbsFromSharedContext(Context.GPUBreadcrumbs));
 	}
 
 	SerializeTempCrashContextToFile();

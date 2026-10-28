@@ -538,14 +538,7 @@ FPlatformErrorReport CollectErrorReport(FRecoveryService* RecoveryService, uint3
 	}
 
 	// First init the static crash context state
-	FPlatformCrashContext::InitializeFromContext(
-		SharedCrashContext.SessionContext,
-		SharedCrashContext.EnabledPluginsNum > 0 ? &SharedCrashContext.DynamicData[SharedCrashContext.EnabledPluginsOffset] : nullptr,
-		SharedCrashContext.EngineDataNum > 0 ? &SharedCrashContext.DynamicData[SharedCrashContext.EngineDataOffset] : nullptr,
-		SharedCrashContext.GameDataNum > 0 ? &SharedCrashContext.DynamicData[SharedCrashContext.GameDataOffset] : nullptr,
-		SharedCrashContext.FilePathsNum > 0 ? &SharedCrashContext.DynamicData[SharedCrashContext.FilePathsOffset] : nullptr,
-		&SharedCrashContext.GPUBreadcrumbs
-	);
+	FPlatformCrashContext::InitializeFromContext(SharedCrashContext);
 	// Next create a crash context for the crashed process.
 	FPlatformCrashContext CrashContext(SharedCrashContext.CrashType, SharedCrashContext.ErrorMessage);
 	CrashContext.SetCrashContextIndex(SharedCrashContext.CrashIndex);
