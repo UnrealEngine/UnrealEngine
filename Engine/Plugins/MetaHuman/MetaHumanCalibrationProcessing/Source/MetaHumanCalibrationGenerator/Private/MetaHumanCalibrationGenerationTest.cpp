@@ -666,8 +666,10 @@ namespace DetectBoard
 		return Config;
 	}
 
-	static void BoxBlur(FImage& InOutImage, int32 InRadius)
+	static void BoxBlur(FImage& InOutImage)
 	{
+		constexpr int32 Radius = 6;
+		constexpr int32 WindowSize = 2 * Radius + 1;
 		TArray64<uint8> Source = InOutImage.RawData;
 		for (int32 Pass = 0; Pass < 2; ++Pass)
 		{
@@ -677,15 +679,13 @@ namespace DetectBoard
 				for (int32 X = 0; X < InOutImage.SizeX; ++X)
 				{
 					int32 Sum = 0;
-					int32 Count = 0;
-					for (int32 Offset = -InRadius; Offset <= InRadius; ++Offset)
+					for (int32 Offset = -Radius; Offset <= Radius; ++Offset)
 					{
 						const int32 SampleX = bHorizontal ? FMath::Clamp(X + Offset, 0, InOutImage.SizeX - 1) : X;
 						const int32 SampleY = bHorizontal ? Y : FMath::Clamp(Y + Offset, 0, InOutImage.SizeY - 1);
 						Sum += Source[static_cast<int64>(SampleY) * InOutImage.SizeX + SampleX];
-						++Count;
 					}
-					InOutImage.RawData[static_cast<int64>(Y) * InOutImage.SizeX + X] = static_cast<uint8>(Sum / Count);
+					InOutImage.RawData[static_cast<int64>(Y) * InOutImage.SizeX + X] = static_cast<uint8>(Sum / WindowSize);
 				}
 			}
 			Source = InOutImage.RawData;
@@ -714,7 +714,7 @@ namespace DetectBoard
 
 		if (InFrame == EFrame::BlurredBoard)
 		{
-			BoxBlur(Image, 6);
+			BoxBlur(Image);
 		}
 
 		IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
