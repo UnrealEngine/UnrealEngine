@@ -4,7 +4,9 @@
 #include "EditorUndoClient.h"
 #include "Framework/Docking/TabManager.h"
 #include "IDetailsView.h"
+#include "Misc/Guid.h"
 #include "Misc/NotifyHook.h"
+#include "Misc/Optional.h"
 #include "Misc/TVariant.h"
 #include "SSubsonicSelectActionMenu.h"
 #include "SubsonicActionEventViewCustomization.h"
@@ -36,6 +38,11 @@ namespace UE::Subsonic
 		class SSubsonicCollectionReferences;
 		class SSubsonicEventCollectionViewport;
 		struct FSubsonicEventCollectionClipboardData;
+
+		namespace NameTypes
+		{
+			struct FNameSlot;
+		} // namespace NameTypes
 
 		/**
 		 * Asset editor toolkit for a collection: tabs for the event tree, details, variables,
@@ -78,6 +85,12 @@ namespace UE::Subsonic
 		 * override toggle on the event row or the parameter row copies the ancestor's entry into local
 		 * storage, and reverting drops the local copy. Editing a parent dirties every loaded
 		 * descendant, since their materialized inherited values must follow.
+		 *
+		 * Names. Adding an action, or changing its type, leaves a name member (see SubsonicNameTypes.h) without a
+		 * name unless the type change carries one over. The member's selector on the action's card then asks for the
+		 * name, and leaving it without one undoes the add or the type change, so no action is left unnamed. That
+		 * undo waits for the edit to be the latest; after another edit the action stays, unnamed, as undoing back to
+		 * it would undo the other edit too.
 		 */
 		class FEventCollectionEditor : public FAssetEditorToolkit, public FNotifyHook, public FEditorUndoClient
 		{
@@ -235,7 +248,26 @@ namespace UE::Subsonic
 
 			Core::FSubsonicEventActionDefinition* InsertAction(const FHandleVariant& InHandleVariant);
 
+			// Appends an action of ActionStruct to the event, and asks for its name when it has a name member (see
+			// BeginActionNameRequest).
 			void AddActionOfType(const Core::FEventHandle EventHandle, const UScriptStruct* ActionStruct);
+
+			// Asks for a name for the first name member of the action at ActionHandle that holds none, on the action's
+			// card, and expands the card so it shows. The latest transaction is taken as the edit to undo when no name
+			// is given, so this belongs right after the edit that added or retyped the action. Returns whether a member
+			// was without a name.
+			bool BeginActionNameRequest(const Core::FActionHandle& ActionHandle);
+
+			// Whether the name member PropertyName of the action at ActionHandle is the one being asked for.
+			bool IsActionNameRequested(const Core::FActionHandle& ActionHandle, FName PropertyName) const;
+
+			// Ends the request for PropertyName of the action at ActionHandle without a name, and on the next tick undoes
+			// the edit that began it, unless another edit has followed.
+			void DeclineActionNameRequest(const Core::FActionHandle& ActionHandle, FName PropertyName);
+
+			// Sets the name member PropertyName of the action at ActionHandle to NewName, as one undoable edit that
+			// rebinds and propagates like a Details edit.
+			void SetActionName(const Core::FActionHandle& ActionHandle, FName PropertyName, FName NewName);
 
 			// Inserts an independent copy of the action at the given handle immediately after it.
 			void DuplicateAction(const Core::FActionHandle ActionHandle);
@@ -264,8 +296,9 @@ namespace UE::Subsonic
 			// Reselects the event row and returns keyboard focus to the event list, deferred one tick.
 			void RestoreEventTreeFocus(FName EventName);
 
-			// Points the Inspector at the action with the given handle and selects its row in the Event Tab.
-			void SelectActionInTree(const Core::FActionHandle& ActionHandle);
+			// Points the Inspector at the action with the given handle and selects its row in the Event Tab, giving the
+			// row's list keyboard focus when bTakeKeyboardFocus is set.
+			void SelectActionInTree(const Core::FActionHandle& ActionHandle, bool bTakeKeyboardFocus = true);
 
 			// Selects PendingActionSelection's row once its card and nested list are realized, giving up
 			// after two seconds.
@@ -389,6 +422,16 @@ namespace UE::Subsonic
 			TSharedRef<SWidget> BuildAddActionButton(const TSharedRef<FHandleVariant>& EventHandleRef);
 			TSharedRef<SWidget> BuildActionTypeMenu(const UScriptStruct* SelectedActionStruct, SSubsonicSelectActionMenu::FOnActionStructPicked OnPicked);
 
+			// The action row's header: the sentence of its header format (see SubsonicActionHeader.h), which places
+			// TypePicker, name selectors and asset pickers among its words.
+			TSharedRef<SWidget> BuildActionHeader(const TSharedRef<FHandleVariant>& ActionHandleRef, const TSharedRef<SWidget>& TypePicker);
+
+			// The selector of the action row's name member Slot.
+			TSharedRef<SWidget> BuildActionNameSelector(const TSharedRef<FHandleVariant>& ActionHandleRef, const NameTypes::FNameSlot& Slot);
+
+			// An edit context for the action at ActionHandle, whose writes follow the mutation policy of a card edit.
+			FActionEventViewContext MakeActionEditContext(const Core::FActionHandle& ActionHandle);
+
 			TSharedRef<ITableRow> OnEventList_GenerateCard(TSharedPtr<FHandleVariant> EventHandle, const TSharedRef<STableViewBase>& TableView);
 			void OnEventList_SelectionChanged(TSharedPtr<FHandleVariant> EventHandle, ESelectInfo::Type SelectInfo);
 			void OnActionList_SelectionChanged(TSharedPtr<FHandleVariant> ActionHandle, ESelectInfo::Type SelectInfo);
@@ -487,6 +530,17 @@ namespace UE::Subsonic
 			// Action row awaiting selection once its card and nested list are realized. An index of
 			// INDEX_NONE means nothing is pending.
 			Core::FActionHandle PendingActionSelection;
+
+			// The name member being asked for, and the edit to undo when no name is given (see BeginActionNameRequest).
+			struct FActionNameRequest
+			{
+				Core::FActionHandle Action;
+				FName PropertyName;
+				FGuid TransactionId;
+			};
+
+			// Unset while no name is being asked for.
+			TOptional<FActionNameRequest> ActionNameRequest;
 
 			TSharedPtr<FUICommandList> EventTreeCommands;
 

@@ -276,8 +276,6 @@ namespace UE::Subsonic
 		UE_INTERNAL UE_API static FName MakeSoundPropertyPath(int32 Index);
 
 #if WITH_EDITOR
-		virtual FText GetDisplayInfo() const override;
-
 		virtual const FSlateBrush* GetEditorIcon() const override;
 
 		virtual void IsDataValid(const Core::FSubsonicEvent& OwningEvent, int32 ActionIndex, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const override;
@@ -290,7 +288,7 @@ namespace UE::Subsonic
 
 	public:
 		// Addressable name of Generator source instance.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding, SubsonicNameType = "GeneratorSource"))
 		FName Name;
 
 		// What plays. SourceParametersSoundClass hides the MetaSound store while the sound is a plain wave.
@@ -316,16 +314,16 @@ namespace UE::Subsonic
 		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const override;
 
 #if WITH_EDITOR
-		virtual FText GetDisplayInfo() const override;
-
 		virtual const FSlateBrush* GetEditorIcon() const override;
+
+		virtual FText GetHeaderFormat() const override;
 
 		virtual void IsDataValid(const Core::FSubsonicEvent& OwningEvent, int32 ActionIndex, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const override;
 #endif // WITH_EDITOR
 
 	public:
 		// Addressable name of Generator source instance.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding, SubsonicNameType = "GeneratorSource"))
 		FName Name;
 
 		// Parameters to apply. No Sound is authored here; the parameters resolve against
@@ -344,14 +342,12 @@ namespace UE::Subsonic
 		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const override;
 
 #if WITH_EDITOR
-		virtual FText GetDisplayInfo() const override;
-
 		virtual const FSlateBrush* GetEditorIcon() const override;
 #endif // WITH_EDITOR
 
 	public:
 		// Addressable name of source instance.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding, SubsonicNameType = "GeneratorSource"))
 		FName Name;
 
 		UPROPERTY(EditAnywhere, Category = "Parameters", meta = (InlineEditConditionToggle, NoBinding))

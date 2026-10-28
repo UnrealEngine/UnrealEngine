@@ -248,7 +248,6 @@ namespace UE::Subsonic
 		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const override final;
 
 #if WITH_EDITOR
-		virtual FText GetDisplayInfo() const override;
 		virtual const FSlateBrush* GetEditorIcon() const override;
 #endif // WITH_EDITOR
 
@@ -257,7 +256,7 @@ namespace UE::Subsonic
 		virtual const FSubsonicEventAction_AudioComponentModifierBase* GetModifier() const { return nullptr; }
 
 		// Addressable name of source instance.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding, SubsonicNameType = "AudioComponent"))
 		FName Name;
 
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))

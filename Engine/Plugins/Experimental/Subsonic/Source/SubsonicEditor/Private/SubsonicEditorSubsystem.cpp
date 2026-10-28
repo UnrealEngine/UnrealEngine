@@ -375,6 +375,16 @@ namespace UE::Subsonic
 		return OnFavoritesChanged;
 	}
 
+	Editor::NameTypes::FNameRecency& USubsonicEditorSubsystem::GetNameRecency()
+	{
+		return NameRecency;
+	}
+
+	const Editor::NameTypes::FNameRecency& USubsonicEditorSubsystem::GetNameRecency() const
+	{
+		return NameRecency;
+	}
+
 	void USubsonicEditorSubsystem::RebuildActionStructCache() const
 	{
 		using namespace SubsonicEditorSubsystemPrivate;

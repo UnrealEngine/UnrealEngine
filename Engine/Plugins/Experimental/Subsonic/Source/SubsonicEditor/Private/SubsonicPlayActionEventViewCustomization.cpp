@@ -571,7 +571,17 @@ namespace UE::Subsonic::Editor
 	{
 		using namespace PlayActionEventViewCustomizationPrivate;
 
+		// Continues the header's sentence, "Play Source <name>", in the style of its words.
 		return SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(0.0f, 0.0f, 5.0f, 0.0f)
+			[
+				SNew(STextBlock)
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+				.Text(LOCTEXT("SoundLeadIn", "with"))
+			]
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			.VAlign(VAlign_Center)

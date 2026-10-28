@@ -72,6 +72,7 @@ namespace UE::Subsonic
 	public:
 #if WITH_EDITOR
 		virtual const FSlateBrush* GetEditorIcon() const override;
+		virtual FText GetHeaderFormat() const override;
 #endif // WITH_EDITOR
 
 		virtual const FSubsonicEventAction_AudioComponentModifierBase* GetModifier() const override { return &Modifier; }
@@ -88,6 +89,7 @@ namespace UE::Subsonic
 	public:
 #if WITH_EDITOR
 		virtual const FSlateBrush* GetEditorIcon() const override;
+		virtual FText GetHeaderFormat() const override;
 #endif // WITH_EDITOR
 
 		virtual const FSubsonicEventAction_AudioComponentModifierBase* GetModifier() const override { return &Modifier; }
@@ -102,6 +104,10 @@ namespace UE::Subsonic
 		GENERATED_BODY()
 
 	public:
+#if WITH_EDITOR
+		virtual FText GetHeaderFormat() const override;
+#endif // WITH_EDITOR
+
 		virtual const FSubsonicEventAction_AudioComponentModifierBase* GetModifier() const override { return &Modifier; }
 
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (ShowOnlyInnerProperties))

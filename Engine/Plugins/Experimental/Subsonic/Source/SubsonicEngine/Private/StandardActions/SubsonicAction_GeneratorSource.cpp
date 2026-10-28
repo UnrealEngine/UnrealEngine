@@ -371,16 +371,6 @@ namespace UE::Subsonic
 	}
 
 #if WITH_EDITOR
-	FText FSubsonicEventAction_GeneratorSourcePlay::GetDisplayInfo() const
-	{
-		if (!Name.IsNone())
-		{
-			return FText::FromName(Name);
-		}
-
-		return Super::GetDisplayInfo();
-	}
-
 	const FSlateBrush* FSubsonicEventAction_GeneratorSourcePlay::GetEditorIcon() const
 	{
 		const ISlateStyle* SubsonicStyle = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle");
@@ -459,16 +449,6 @@ namespace UE::Subsonic
 	}
 
 #if WITH_EDITOR
-	FText FSubsonicEventAction_GeneratorSourceSetParameters::GetDisplayInfo() const
-	{
-		if (!Name.IsNone())
-		{
-			return FText::FromName(Name);
-		}
-
-		return Super::GetDisplayInfo();
-	}
-
 	const FSlateBrush* FSubsonicEventAction_GeneratorSourceSetParameters::GetEditorIcon() const
 	{
 		const ISlateStyle* SubsonicStyle = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle");
@@ -478,6 +458,11 @@ namespace UE::Subsonic
 		}
 
 		return Super::GetEditorIcon();
+	}
+
+	FText FSubsonicEventAction_GeneratorSourceSetParameters::GetHeaderFormat() const
+	{
+		return NSLOCTEXT("SubsonicEngine", "GeneratorSourceSetParameters_Header", "{Type} on {Name}");
 	}
 
 	void FSubsonicEventAction_GeneratorSourceSetParameters::IsDataValid(const Core::FSubsonicEvent& /*OwningEvent*/, int32 /*ActionIndex*/, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const
@@ -525,16 +510,6 @@ namespace UE::Subsonic
 	}
 
 #if WITH_EDITOR
-	FText FSubsonicEventAction_GeneratorSourceStop::GetDisplayInfo() const
-	{
-		if (!Name.IsNone())
-		{
-			return FText::FromName(Name);
-		}
-
-		return Super::GetDisplayInfo();
-	}
-
 	const FSlateBrush* FSubsonicEventAction_GeneratorSourceStop::GetEditorIcon() const
 	{
 		const ISlateStyle* SubsonicStyle = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle");

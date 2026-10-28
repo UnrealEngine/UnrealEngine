@@ -9,6 +9,7 @@
 #include "SubsonicCoreLog.h"
 
 #if WITH_EDITOR
+#include "Internationalization/Internationalization.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundConcurrency.h"
 #include "Styling/SlateIconFinder.h"
@@ -77,6 +78,11 @@ namespace UE::Subsonic
 		return Super::GetEditorIcon();
 	}
 
+	FText FSubsonicEventAction_AudioComponentSetAttenuation::GetHeaderFormat() const
+	{
+		return NSLOCTEXT("SubsonicEngine", "AudioComponentSetAttenuation_Header", "{Type} of {Name} to {Modifier.Attenuation}");
+	}
+
 	const FSlateBrush* FSubsonicEventAction_AudioComponentSetConcurrency::GetEditorIcon() const
 	{
 		if (const FSlateBrush* ConcurrencyIcon = FSlateIconFinder::FindIconBrushForClass(USoundConcurrency::StaticClass()))
@@ -85,6 +91,16 @@ namespace UE::Subsonic
 		}
 
 		return Super::GetEditorIcon();
+	}
+
+	FText FSubsonicEventAction_AudioComponentSetConcurrency::GetHeaderFormat() const
+	{
+		return NSLOCTEXT("SubsonicEngine", "AudioComponentSetConcurrency_Header", "{Type} of {Name} to {Modifier.Concurrency}");
+	}
+
+	FText FSubsonicEventAction_AudioComponentSetModulationRouting::GetHeaderFormat() const
+	{
+		return NSLOCTEXT("SubsonicEngine", "AudioComponentSetModulationRouting_Header", "{Type} of {Name} to {Modifier.Modulators}");
 	}
 #endif // WITH_EDITOR
 } // namespace UE::Subsonic

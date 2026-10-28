@@ -7,6 +7,7 @@
 #include "Delegates/Delegate.h"
 #include "EditorSubsystem.h"
 #include "Modules/ModuleManager.h"
+#include "SubsonicNameTypes.h"
 #include "Templates/Function.h"
 #include "UObject/Class.h"
 #include "UObject/NameTypes.h"
@@ -98,6 +99,10 @@ namespace UE::Subsonic
 
 		FSimpleMulticastDelegate& GetOnFavoritesChangedDelegate();
 
+		// Which data names the user used most recently, for ordering the name lists. Kept for the editor session.
+		Editor::NameTypes::FNameRecency& GetNameRecency();
+		const Editor::NameTypes::FNameRecency& GetNameRecency() const;
+
 	private:
 		// Rescans every action struct and the object classes they declare as bindable properties. A
 		// compiled-in struct is resident for as long as its module is loaded, so this only runs when a
@@ -137,5 +142,7 @@ namespace UE::Subsonic
 		FSimpleMulticastDelegate OnCollectionRegistryChanged;
 
 		FSimpleMulticastDelegate OnFavoritesChanged;
+
+		Editor::NameTypes::FNameRecency NameRecency;
 	};
 } // namespace UE::Subsonic

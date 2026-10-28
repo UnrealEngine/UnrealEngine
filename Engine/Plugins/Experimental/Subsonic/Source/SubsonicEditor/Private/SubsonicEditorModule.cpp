@@ -17,6 +17,7 @@
 #include "SubsonicGeneratorSourceParameterStoreCustomization.h"
 #include "SubsonicGraphPanelPinFactory.h"
 #include "SubsonicModifierActionCustomization.h"
+#include "SubsonicNameCustomization.h"
 #include "SubsonicParameterStore.h"
 #include "SubsonicParameterStoreCustomization.h"
 #include "SubsonicPlayActionEventViewCustomization.h"
@@ -94,6 +95,14 @@ namespace UE::Subsonic::Editor
 
 			RegisterModifierActionCustomizations(PropertyModule);
 
+			// An action's name member is an FName like any other; the identifier limits the customization to those
+			// marked as naming subscriber data.
+			NameTypeIdentifier = MakeShared<FSubsonicNameTypeIdentifier>();
+			PropertyModule.RegisterCustomPropertyTypeLayout(
+				FNameProperty::StaticClass()->GetFName(),
+				FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FSubsonicNameCustomization::MakeInstance),
+				NameTypeIdentifier);
+
 			PropertyModule.RegisterCustomClassLayout(
 				UK2Node_ExecuteSubsonicEvent::StaticClass()->GetFName(),
 				FOnGetDetailCustomizationInstance::CreateStatic(&FK2Node_ExecuteSubsonicEventCustomization::MakeInstance));
@@ -134,6 +143,9 @@ namespace UE::Subsonic::Editor
 					PropertyModule.UnregisterCustomPropertyTypeLayout(ModifierActionType);
 				}
 				ModifierActionCustomizationTypes.Reset();
+				PropertyModule.UnregisterCustomPropertyTypeLayout(
+					FNameProperty::StaticClass()->GetFName(),
+					NameTypeIdentifier);
 				PropertyModule.UnregisterCustomClassLayout(
 					UK2Node_ExecuteSubsonicEvent::StaticClass()->GetFName());
 				PropertyModule.UnregisterCustomClassLayout(
@@ -194,6 +206,7 @@ namespace UE::Subsonic::Editor
 		}
 
 		TArray<FName> ModifierActionCustomizationTypes;
+		TSharedPtr<FSubsonicNameTypeIdentifier> NameTypeIdentifier;
 		TSharedPtr<FSlateStyleSet> StyleSet;
 		TUniquePtr<FSoundWaveLaneDataCache> WaveformLaneDataCache;
 		TSharedPtr<FGraphPanelPinFactory> PinFactory;

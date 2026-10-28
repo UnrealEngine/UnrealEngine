@@ -66,6 +66,9 @@ namespace UE::Subsonic::Core
 	 * of that menu while leaving already-authored instances working. A new
 	 * subclass is a new reflected type, so it requires a full rebuild rather than Live Coding.
 	 *
+	 * An FName member that names an object a subscriber owns carries meta = (NoBinding, SubsonicNameType = "<Type>").
+	 * The editor can then offer it the names its and any referenced collections author for that type.
+	 *
 	 * Value resolution. GetParameter consults the context's ordered parameter stores only when the
 	 * property carries a binding; without one the action's own UPROPERTY is authoritative and no
 	 * store is read. It returns a pointer directly into bag memory, so it gates on exact property
@@ -100,13 +103,23 @@ namespace UE::Subsonic::Core
 
 		// Returns display info that is custom to the given action instance to be shown
 		// adjacent to the action, for example, in the Subsonic Event Editor action tree.
+		// The row header shows SubsonicNameType members, and the members GetHeaderFormat names, in widgets of their
+		// own, so this leaves them out.
 		UE_API virtual FText GetDisplayInfo() const;
+
+		// The sentence the action's row header reads as, e.g. "{Type} of {Name} to {Modifier.Attenuation}". {Type} places
+		// the action's type picker, and any other argument a member, by its action-relative path (see
+		// BindingUtils::MakePathName): a SubsonicNameType member shows its name selector, and an object member, or a set
+		// of objects, an asset picker. Name members the sentence leaves out follow it. Empty text reads as the type alone,
+		// which the base implementation returns.
+		virtual FText GetHeaderFormat() const { return FText::GetEmpty(); }
 
 		// Returns an optional custom icon to display in the action row, or nullptr for none.
 		UE_API virtual const FSlateBrush* GetEditorIcon() const;
 
 		// Initializes default property names on a newly created action config.
 		// Computes a base name from context, then delegates to the virtual InitializeDefaultName.
+		// The editor does not call it for an action with a SubsonicNameType member: the user names those.
 		UE_API static void InitializeDefaultActionName(TInstancedStruct<FSubsonicEventActionBase>& ActionConfig, const FEventHandle& OwnerHandle);
 
 		// Virtual hook for per-action-type customization of default property names.

@@ -41,35 +41,24 @@ namespace UE::Subsonic
 #if WITH_EDITOR
 	FText FSubsonicEventAction_AudioComponentModify::GetDisplayInfo() const
 	{
-		FText NameText = FText::FromName(Name);
-		if (NameText.IsEmptyOrWhitespace())
+		if (Modifiers.IsEmpty())
 		{
-			NameText = Super::GetDisplayInfo();
+			return Super::GetDisplayInfo();
 		}
 
-		if (!Modifiers.IsEmpty())
+		if (const UScriptStruct* ModifierStruct = Modifiers[0].GetScriptStruct())
 		{
-			if (const UScriptStruct* ModifierStruct = Modifiers[0].GetScriptStruct())
+			if (Modifiers.Num() > 1)
 			{
-				if (ModifierStruct&& Modifiers.Num() > 1)
-				{
-					return FText::Format(LOCTEXT("AudioComponentModifierListDisplaySinglePlusInfo_Format", "{0} ('{1}' and {2} more)"),
-						NameText,
-						ModifierStruct->GetDisplayNameText(),
-						FText::AsNumber(Modifiers.Num() - 1));
-				}
-
-				return FText::Format(LOCTEXT("AudioComponentModifierListDisplayInfoSingle_Format", "{0} ({1})"),
-					NameText,
-					ModifierStruct->GetDisplayNameText());
+				return FText::Format(LOCTEXT("AudioComponentModifierListDisplaySinglePlusInfo_Format", "'{0}' and {1} more"),
+					ModifierStruct->GetDisplayNameText(),
+					FText::AsNumber(Modifiers.Num() - 1));
 			}
 
-			return FText::Format(LOCTEXT("AudioComponentModifierListDisplayInfoNum_Format", "{0} ({1} modifiers)"),
-				NameText,
-				FText::AsNumber(Modifiers.Num()));
+			return ModifierStruct->GetDisplayNameText();
 		}
 
-		return NameText;
+		return FText::Format(LOCTEXT("AudioComponentModifierListDisplayInfoNum_Format", "{0} modifiers"), FText::AsNumber(Modifiers.Num()));
 	}
 
 	const FSlateBrush* FSubsonicEventAction_AudioComponentModify::GetEditorIcon() const
@@ -83,21 +72,6 @@ namespace UE::Subsonic
 		return FSubsonicEventActionBase::GetEditorIcon();
 	}
 
-	FText FSubsonicEventAction_AudioComponentPlay::GetDisplayInfo() const
-	{
-		if (!Name.IsNone())
-		{
-			if (Context.Sound != nullptr)
-			{
-				return FText::Format(LOCTEXT("AudioComponentPlay_DisplayInfoFormat", "{0} ({1})"), FText::FromName(Name), FText::FromName(Context.Sound->GetFName()));
-			}
-
-			return FText::FromName(Name);
-		}
-
-		return Super::GetDisplayInfo();
-	}
-
 	const FSlateBrush* FSubsonicEventAction_AudioComponentPlay::GetEditorIcon() const
 	{
 		const ISlateStyle* SubsonicStyle = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle");
@@ -107,6 +81,11 @@ namespace UE::Subsonic
 		}
 
 		return FSubsonicEventActionBase::GetEditorIcon();
+	}
+
+	FText FSubsonicEventAction_AudioComponentPlay::GetHeaderFormat() const
+	{
+		return LOCTEXT("AudioComponentPlayHeader", "{Type} {Name} with {Context.Sound}");
 	}
 
 	void FSubsonicEventAction_AudioComponentPlay::IsDataValid(const Core::FSubsonicEvent& /*OwningEvent*/, int32 /*ActionIndex*/, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const
@@ -131,6 +110,25 @@ namespace UE::Subsonic
 
 		Context.RepopulateInterfaceParameterMetadata();
 		Context.RemoveStaleParameters();
+	}
+
+	bool FSubsonicEventAction_AudioComponentPlay::OnPostEditChange(const Core::FActionHandle& /*InHandle*/, bool bInIsInteractive)
+	{
+		// A drag step changes no Sound.
+		if (bInIsInteractive)
+		{
+			return false;
+		}
+
+		// As OnPostLoad does: a MetaSound reports its graph's inputs only once initialized, and pruning against a partial
+		// set would drop entries it still exposes.
+		if (Context.Sound)
+		{
+			Context.Sound->InitResources();
+		}
+
+		Context.RepopulateInterfaceParameterMetadata();
+		return Context.RemoveStaleParameters();
 	}
 
 #endif // WITH_EDITOR
@@ -175,16 +173,6 @@ namespace UE::Subsonic
 	}
 
 #if WITH_EDITOR
-	FText FSubsonicEventAction_AudioComponentStop::GetDisplayInfo() const
-	{
-		if (!Name.IsNone())
-		{
-			return FText::FromName(Name);
-		}
-
-		return Super::GetDisplayInfo();
-	}
-
 	const FSlateBrush* FSubsonicEventAction_AudioComponentStop::GetEditorIcon() const
 	{
 		const ISlateStyle* SubsonicStyle = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle");

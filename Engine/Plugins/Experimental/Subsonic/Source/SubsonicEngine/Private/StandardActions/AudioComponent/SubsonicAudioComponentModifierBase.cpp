@@ -111,16 +111,6 @@ namespace UE::Subsonic
 	}
 
 #if WITH_EDITOR
-	FText FSubsonicEventAction_AudioComponentModifierActionBase::GetDisplayInfo() const
-	{
-		if (!Name.IsNone())
-		{
-			return FText::FromName(Name);
-		}
-
-		return Super::GetDisplayInfo();
-	}
-
 	const FSlateBrush* FSubsonicEventAction_AudioComponentModifierActionBase::GetEditorIcon() const
 	{
 		const ISlateStyle* SubsonicStyle = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle");

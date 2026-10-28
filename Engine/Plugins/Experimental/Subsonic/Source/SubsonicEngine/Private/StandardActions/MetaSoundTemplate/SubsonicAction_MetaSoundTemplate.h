@@ -43,7 +43,7 @@ namespace UE::Subsonic
 		FName ResolveSoundName(FName InEventName) const;
 
 		// Addressable name of audio component instance.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding, SubsonicNameType = "AudioComponent"))
 		FName Name;
 
 		// Name of the transient MetaSound, e.g. in Audio Insights. Falls back to Name, then to the event name.
@@ -82,14 +82,12 @@ namespace UE::Subsonic
 
 	public:
 #if WITH_EDITOR
-		virtual FText GetDisplayInfo() const override;
-
 		virtual const FSlateBrush* GetEditorIcon() const override;
 #endif // WITH_EDITOR
 
 	public:
 		// Name of the Play MetaSound Template action to stop.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding, SubsonicNameType = "AudioComponent"))
 		FName Name;
 	};
 

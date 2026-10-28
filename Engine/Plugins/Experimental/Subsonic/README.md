@@ -126,12 +126,19 @@ Then:
 
 - Mark identifiers and configuration discriminators (`Name`, `Access`, curve selectors)
   `meta = (NoBinding)` and read them directly. Leave value properties unmarked.
+- Mark an `FName` member that names subscriber data, such as an audio component or a generator source,
+  `meta = (NoBinding, SubsonicNameType = "<Type>")`, so the editor offers it a name selector. A new kind of
+  subscriber data needs only a new type string. See `SubsonicEditor/Private/SubsonicNameTypes.h`.
 - Read value properties through `ResolveParameter<T>`. See
   [the binding policy](#action-property-binding-policy).
 - Reach subscriber state through `FindDeviceSubsystem<T>(FExecutorScopeKey)`, never by reaching for
   `FAudioDeviceManager` from core.
-- Override the editor-only hooks you need: `GetDisplayInfo`, `GetEditorIcon`, `IsDataValid`,
-  `IsPropertyVisible`, `OnPostLoad`, `OnPostEditChange`, `InitializeDefaultName`.
+- Override the editor-only hooks you need: `GetHeaderFormat`, `GetDisplayInfo`, `GetEditorIcon`,
+  `IsDataValid`, `IsPropertyVisible`, `OnPostLoad`, `OnPostEditChange`, `InitializeDefaultName`.
+  `GetHeaderFormat` makes the row header read as a sentence around the type picker, the name selector
+  and asset pickers, such as `{Type} of {Name} to {Modifier.Attenuation}`. `GetDisplayInfo` follows
+  the header, so it leaves out what the header shows. `InitializeDefaultName` only reaches an action
+  with no `SubsonicNameType` member: the others are asked for their name on the action card.
 - Optionally, give the action an inline card in the Event Tree: implement
   `ISubsonicActionEventViewCustomization` and register a factory for its struct with
   `FSubsonicActionEventViewRegistry` in the editor module's `StartupModule`, unregistering in
@@ -280,7 +287,7 @@ live in `SubsonicEditor` under `Private/Tests`, next to the private types they c
 | `Audio.Subsonic.Engine` | `SubsonicEngineTest` | Collection creation and executor dispatch |
 | `Audio.Subsonic.Engine.CollectionAssetTags` | `SubsonicEngineTest` | Event duplication semantics, asset-registry tag round-trip |
 | `Audio.Subsonic.Engine.GeneratorSourceActions` | `SubsonicEngineTest` | The Play Source base parameters' built-in store; what each sound mode picks (Sound mode its one entry, the Random and Shuffle rules among plain waves, Shuffle's state asked for only by Shuffle, nothing from the abstract selector base); how a mode change conforms the one sounds array; how the trigger mode decides whether a sound loops and how many may play, including a MetaSound with and without the OneShot interface; the sounds Play Source warns on in each mode; and when the Inspector shows the trigger mode and the base parameters |
-| `Audio.Subsonic.Editor` | `SubsonicEditor` | Waveform lane peak binning, envelope gain, envelope outline and its gain-to-height mapping, which lane handle a press takes (bars, ramps, level) and how far a drag moves it, and clip rule; event view registry lookup and scoped action edit transactions; Play Source card sound resolution, when the card shows, sound acceptance, drop rules in each mode, a mode change keeping one array of what the mode plays, the selection rules the drop-down lists, and the Set Sound, mode and rule, Add Waves (which keeps a selector's rule) and Remove Wave (which moves later bindings with their waves) transactions; knob arc mapping (pitch among them), bypass ends, readouts, edited state, time limits (a selector's longest wave among them), bindings, the lane envelope and window, and the knob edit transaction; action type menu groups (a parent's Category, every standard action grouped) and listing |
+| `Audio.Subsonic.Editor` | `SubsonicEditor` | Waveform lane peak binning, envelope gain, envelope outline and its gain-to-height mapping, which lane handle a press takes (bars, ramps, level) and how far a drag moves it, and clip rule; event view registry lookup and scoped action edit transactions; Play Source card sound resolution, when the card shows, sound acceptance, drop rules in each mode, a mode change keeping one array of what the mode plays, the selection rules the drop-down lists, and the Set Sound, mode and rule, Add Waves (which keeps a selector's rule) and Remove Wave (which moves later bindings with their waves) transactions; knob arc mapping (pitch among them), bypass ends, readouts, edited state, time limits (a selector's longest wave among them), bindings, the lane envelope and window, and the knob edit transaction; action type menu groups (a parent's Category, every standard action grouped) and listing; name types (which action members are name slots, the names a collection's sibling and referenced events author for a type, recency order, which names carry over when an action's type changes, and how typed text becomes a name); action row headers (how a header format splits into words and member arguments, the widget each argument shows, an asset picker for a set of assets, what an action with no format reads as, and the sentences the standard actions read as) |
 
 No test needs an audio device, world, or rendering context, so they run in any editor target that
 enables the plugin. Filter on `Audio.Subsonic` to run everything.
@@ -346,6 +353,8 @@ Detail lives in the header that owns the feature. Paths relative to `Source/`.
 | Transient MetaSounds built per action and executor at executor registration, live edits to playing voices | `SubsonicEngine/Private/StandardEventSubscribers/SubsonicMetaSoundTemplateSubscriber.h` |
 | The asset editor: tree, inspector, audition, clipboard, transactions, undo | `SubsonicEditor/Private/SubsonicEventCollectionEditor.h` |
 | The action type menu (Add Action and an action row's type picker): groups by `Category`, search, keyboard picking | `SubsonicEditor/Private/SSubsonicSelectActionMenu.h` |
+| Name types: the `SubsonicNameType` marker, the names an action offers (its collection's sibling events and referenced collections, per type), recency order, the name selector on action rows and in the Inspector, renaming a name across the collection's own events, asking for a new action's name on its card | `SubsonicEditor/Private/SubsonicNameTypes.h`, `SSubsonicNameSelector.h`, `SubsonicEventCollectionEditor.h` |
+| Action row headers: the sentence `GetHeaderFormat` lays out, and the asset picker its object members show in | `SubsonicEditor/Private/SubsonicActionHeader.h`, `SSubsonicActionAssetPicker.h` |
 | Inline action cards: the customization interface, scoped edits, mutation policy, registry | `SubsonicEditor/Private/SubsonicActionEventViewCustomization.h` |
 | The audition preview world and its dedicated audio device | `SubsonicEditor/Private/SubsonicPreviewScene.h` |
 | The editor collection registry, action-type scan, and per-user event favorites | `SubsonicEditor/Private/SubsonicEditorSubsystem.h` |

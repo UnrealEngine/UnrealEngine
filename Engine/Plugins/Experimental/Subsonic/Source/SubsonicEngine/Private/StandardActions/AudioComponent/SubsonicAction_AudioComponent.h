@@ -32,7 +32,7 @@ namespace UE::Subsonic
 #endif // WITH_EDITOR
 
 		// Addressable name of audio component instance.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding, SubsonicNameType = "AudioComponent"))
 		FName Name;
 
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
@@ -50,17 +50,21 @@ namespace UE::Subsonic
 		virtual ~FSubsonicEventAction_AudioComponentPlay() = default;
 
 #if WITH_EDITOR
-		virtual FText GetDisplayInfo() const override;
 		virtual const FSlateBrush* GetEditorIcon() const override;
+		virtual FText GetHeaderFormat() const override;
 		virtual void IsDataValid(const Core::FSubsonicEvent& OwningEvent, int32 ActionIndex, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const override;
 		virtual void OnPostLoad() override;
+
+		// Drops the parameters the Sound does not expose, which a Sound set outside the Inspector, such as from the row
+		// header, leaves behind.
+		virtual bool OnPostEditChange(const Core::FActionHandle& InHandle, bool bInIsInteractive) override;
 #endif // WITH_EDITOR
 
 		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const override;
 
 	public:
 		// Addressable name of audio component instance.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding, SubsonicNameType = "AudioComponent"))
 		FName Name;
 
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
@@ -85,12 +89,11 @@ namespace UE::Subsonic
 		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const override;
 
 #if WITH_EDITOR
-		virtual FText GetDisplayInfo() const override;
 		virtual const FSlateBrush* GetEditorIcon() const override;
 #endif // WITH_EDITOR
 
 		// Addressable name of component/sound instance.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding, SubsonicNameType = "AudioComponent"))
 		FName Name;
 	};
 } // namespace UE::Subsonic

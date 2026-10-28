@@ -145,17 +145,12 @@ namespace UE::Subsonic
 #if WITH_EDITOR
 	FText FSubsonicEventAction_MetaSoundTemplatePlay::GetDisplayInfo() const
 	{
-		if (Name.IsNone())
-		{
-			return Super::GetDisplayInfo();
-		}
-
 		if (const UScriptStruct* TemplateStruct = Template.GetScriptStruct())
 		{
-			return FText::Format(NSLOCTEXT("SubsonicEngine", "MetaSoundTemplatePlay_DisplayInfo", "{0} ({1})"), FText::FromName(Name), TemplateStruct->GetDisplayNameText());
+			return TemplateStruct->GetDisplayNameText();
 		}
 
-		return FText::FromName(Name);
+		return Super::GetDisplayInfo();
 	}
 
 	const FSlateBrush* FSubsonicEventAction_MetaSoundTemplatePlay::GetEditorIcon() const
@@ -297,16 +292,6 @@ namespace UE::Subsonic
 	}
 
 #if WITH_EDITOR
-	FText FSubsonicEventAction_MetaSoundTemplateStop::GetDisplayInfo() const
-	{
-		if (!Name.IsNone())
-		{
-			return FText::FromName(Name);
-		}
-
-		return Super::GetDisplayInfo();
-	}
-
 	const FSlateBrush* FSubsonicEventAction_MetaSoundTemplateStop::GetEditorIcon() const
 	{
 		const ISlateStyle* SubsonicStyle = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle");
