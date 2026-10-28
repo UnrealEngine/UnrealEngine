@@ -38,6 +38,17 @@ int32 UIKRetargetBatchOperation::GenerateAssetLists(const FIKRetargetBatchOperat
 	AnimationAssetsToRetarget.Reset();
 	AnimBlueprintsToRetarget.Reset();
 
+	// an Anim Blueprint without a compiled class (ie, its parent class or a dependency is missing) cannot be duplicated, retargeted or compiled
+	auto AddAnimBlueprint = [this](UAnimBlueprint* InAnimBlueprint)
+	{
+		if (InAnimBlueprint->GetAnimBlueprintGeneratedClass() == nullptr)
+		{
+			UE_LOGF(LogTemp, Warning, "Batch retarget skipped Anim Blueprint %ls. It has no compiled class, its parent class or an asset it depends on may be missing.", *InAnimBlueprint->GetPathName());
+			return;
+		}
+		AnimBlueprintsToRetarget.AddUnique(InAnimBlueprint);
+	};
+
 	for (TWeakObjectPtr<UObject> AssetPtr : Context.AssetsToRetarget)
 	{
 		if (!AssetPtr.IsValid())
@@ -80,13 +91,13 @@ int32 UIKRetargetBatchOperation::GenerateAssetLists(const FIKRetargetBatchOperat
 				: nullptr;
 			while (ParentBP)
 			{
-				AnimBlueprintsToRetarget.AddUnique(ParentBP);
+				AddAnimBlueprint(ParentBP);
 				ParentBP = (ParentBP->ParentClass && ParentBP->ParentClass->ClassGeneratedBy)
 					? Cast<UAnimBlueprint>(ParentBP->ParentClass->ClassGeneratedBy)
 					: nullptr;
 			}
 				
-			AnimBlueprintsToRetarget.AddUnique(AnimBlueprint);				
+			AddAnimBlueprint(AnimBlueprint);
 		}
 	}
 
