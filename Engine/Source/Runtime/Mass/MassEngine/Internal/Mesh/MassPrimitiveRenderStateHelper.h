@@ -145,6 +145,10 @@ public:
 	/** The IPrimitiveComponent form of InvalidateRenderState, with no removal batch. */
 	UE_API virtual void MarkRenderStateDirty() override;
 	UE_API virtual void DestroyRenderState() override;
+	/**
+	 * The engine's entry, reached outside the create pass
+	 * by sweeps such as FStaticMeshComponentRecreateRenderStateContext on a mesh reimport.
+	 */
 	UE_API virtual void CreateRenderState(FRegisterComponentContext* Context) override;
 	UE_API virtual FString GetName() const override;
 	UE_API virtual FString GetFullName() const override;
@@ -278,6 +282,9 @@ protected:
 
 private:
 	bool UsePSOPrecacheFallbackMaterial() const;
+
+	/** The creation shared by both entries, leaving the created tag to the caller. */
+	void CreateRenderStateInternal(FRegisterComponentContext* Context);
 
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 public:

@@ -160,13 +160,22 @@ FPrimitiveSceneProxy* FMassBaseStaticMeshRenderStateHelper::CreateSceneProxy(EMa
 	UStaticMesh* StaticMesh = GetStaticMesh();
 	check(Scene);
 	check(StaticMesh);
-	check(StaticMesh->GetRenderData());
-	check(StaticMesh->GetRenderData()->IsInitialized());
-	check(!StaticMesh->IsCompiling());
 
 	if (OutError)
 	{
 		*OutError = EMassSceneProxyCreationError::None;
+	}
+
+	// A mesh reimport recreates the render state of the mesh's users while its render data is cleared.
+	// An async build leaves the mesh compiling.
+	// Like UStaticMeshComponent, no proxy is created then, and the create pass retries until the mesh is ready.
+	if (StaticMesh->IsCompiling() || StaticMesh->GetRenderData() == nullptr || !StaticMesh->GetRenderData()->IsInitialized())
+	{
+		if (OutError)
+		{
+			*OutError = EMassSceneProxyCreationError::InvalidMesh;
+		}
+		return nullptr;
 	}
 
 	InitializeSceneProxyDescDynamicProperties();

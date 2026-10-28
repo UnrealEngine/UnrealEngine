@@ -227,6 +227,17 @@ FPrimitiveSceneDesc FMassPrimitiveRenderStateHelper::BuildSceneDesc()
 
 void FMassPrimitiveRenderStateHelper::CreateRenderState(FRegisterComponentContext* Context)
 {
+	CreateRenderStateInternal(Context);
+	// The sweep's teardown kept the created tag.
+	// With no proxy and no pending PSO precache, the entity goes back to the create pass to retry.
+	if (ProxyState == EProxyCreationState::None)
+	{
+		RemoveSceneProxyCreatedTag();
+	}
+}
+
+void FMassPrimitiveRenderStateHelper::CreateRenderStateInternal(FRegisterComponentContext* Context)
+{
 	//FWriteScopeLock WriteLock(*Lock.Get());
 	check(ProxyState == EProxyCreationState::None);
 	ProxyState = EProxyCreationState::Creating;
@@ -357,7 +368,7 @@ EMassRenderStateCreateResult FMassPrimitiveRenderStateHelper::TryCreateRenderSta
 	// Both calls are no-ops on a retry or once precached.
 	MarkPrecachePSOsRequired();
 	PrecachePSOs();
-	CreateRenderState(&Context.GetPrimitiveContext());
+	CreateRenderStateInternal(&Context.GetPrimitiveContext());
 
 	// A creation that ended Delayed, or produced no proxy at all,
 	// keeps the entity in the create query for another attempt.
