@@ -171,7 +171,7 @@ bool FShaderDictionaryDecoderWin32::CreateMappedSlot(FMappedSlot& Slot)
 	{
 		// Both halves are their own placeholders, the back one first so the base stays valid
 		VirtualFree(Base + DictionaryBytes, 0, MEM_RELEASE);
-		VirtualFree(Base, 0, MEM_RELEASE);
+		VirtualFree(Base, 0, MEM_RELEASE); //-V586
 		return false;
 	}
 
