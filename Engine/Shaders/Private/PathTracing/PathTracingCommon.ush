@@ -952,7 +952,7 @@ FPackedPathTracingPayload PackPathTracingPayload(FPathTracingPayload Input)
 		Output.PackedData[11] = PackedGlintsData.x;
 		Output.PackedData[12] = PackedGlintsData.y;
 		Output.PackedData[13] = PackFloat2ToUInt(Input.GlintUVdx);
-		Output.PackedData[14] = PackFloat2ToUInt(Input.GlintUVdx);
+		Output.PackedData[14] = PackFloat2ToUInt(Input.GlintUVdy);
 		Output.PackedData[17] |= 0x80000000u; // Encode presence of glints in sign bit of CoverageAboveAlongN
 	}
 #endif
