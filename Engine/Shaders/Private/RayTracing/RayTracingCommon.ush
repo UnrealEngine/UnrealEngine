@@ -651,6 +651,11 @@ struct FPackedMaterialClosestHitPayload : FMinimalPayload
 
 	void SetRandom(float E)					{ }
 
+	void SetRayCone(FRayCone NewRayCone)	{ }
+	FRayCone GetRayCone()					{ return (FRayCone)0; }
+	void SetEnableSkyLightContribution()	{ }
+	void SetCameraRay()						{ }
+
 	uint GetFlags()							{ return BitFieldExtractU32(PackedAlbedoAndFlags, 8, 0); }
 	bool IsTwoSided()						{ return (GetFlags() & RAY_TRACING_PAYLOAD_OUTPUT_FLAG_TWO_SIDED) != 0; }
 	bool IsFrontFace()						{ return (GetFlags() & RAY_TRACING_PAYLOAD_OUTPUT_FLAG_FRONT_FACE) != 0; }
@@ -670,6 +675,32 @@ struct FPackedMaterialClosestHitPayload : FMinimalPayload
 	void SetGeometryNormal(float3 GeometryNormal)	{ BitFieldSetU32(PackedNormals, PackNormalToUInt16(GeometryNormal), 16, 0); }
 	float3 GetGeometryNormal()						{ return UnpackNormalFromUInt16(BitFieldExtractU32(PackedNormals, 16, 0)); }
 };
+
+// Unpacked simplified material payload
+struct FMaterialClosestHitPayload : FMinimalPayload
+{
+	// float FMinimalPayload::HitT
+	float3 Radiance;					// Emissive
+	float3 WorldNormal;
+	float3 BaseColor;					// Albedo of the fully rough simplified material
+	float3 TranslatedWorldPos;			// Reconstructed from the ray in UnpackRayTracingPayload()
+	uint Flags;
+
+	bool IsFrontFace()						{ return (Flags & RAY_TRACING_PAYLOAD_OUTPUT_FLAG_FRONT_FACE) != 0; }
+	bool IsTwoSided()						{ return (Flags & RAY_TRACING_PAYLOAD_OUTPUT_FLAG_TWO_SIDED) != 0; }
+};
+
+FMaterialClosestHitPayload UnpackRayTracingPayload(FPackedMaterialClosestHitPayload Input, FRayDesc Ray)
+{
+	FMaterialClosestHitPayload Output = (FMaterialClosestHitPayload)0;
+	Output.HitT = Input.HitT;
+	Output.Radiance = Input.GetRadiance();
+	Output.WorldNormal = Input.GetWorldNormal();
+	Output.BaseColor = Input.GetAlbedo();
+	Output.TranslatedWorldPos = Ray.Origin + Output.HitT * Ray.Direction;
+	Output.Flags = Input.GetFlags();
+	return Output;
+}
 
 #elif SUBSTRATE_GBUFFER_FORMAT==1
 
@@ -1307,6 +1338,12 @@ FTranslucentMinimalPayload TraceTranslucentVisibilityRay(
 	return MinimalPayload;
 }
 
+#endif // !COMPUTESHADER
+
+#endif // !RT_SIMPLIFIED_MATERIAL_PAYLOAD
+
+#if !COMPUTESHADER
+
 void TraceMaterialRayPacked(
 	inout FPackedMaterialClosestHitPayload Payload,
 	in RaytracingAccelerationStructure TLAS,
@@ -1351,7 +1388,9 @@ void TraceMaterialRayPacked(
 		Ray.GetNativeDesc(),
 		Payload);
 
+#if !RT_SIMPLIFIED_MATERIAL_PAYLOAD
 	RayCone = Payload.GetRayCone();
+#endif
 }
 
 FMaterialClosestHitPayload TraceMaterialRay(
@@ -1407,14 +1446,14 @@ FMaterialClosestHitPayload TraceMaterialRay(
 
 	FMaterialClosestHitPayload Payload = UnpackRayTracingPayload(PackedPayload, Ray);
 
-	RayCone = Payload.GetRayCone();
+#if !RT_SIMPLIFIED_MATERIAL_PAYLOAD
+	RayCone = PackedPayload.GetRayCone();
+#endif
 
 	return Payload;
 }
 
 #endif // !COMPUTESHADER
-
-#endif // !RT_SIMPLIFIED_MATERIAL_PAYLOAD
 
 #endif // !COMPUTESHADER || PLATFORM_SUPPORTS_INLINE_RAY_TRACING
 

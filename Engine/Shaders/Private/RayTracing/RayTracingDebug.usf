@@ -106,7 +106,9 @@ float4 DebugRayTracingMaterial(uint2 PixelCoord, FRayDesc Ray)
 
 #if PLATFORM_SUPPORTS_SHADER_TIMESTAMP
 	uint TimestampDiff = 0;
+#endif
 
+#if PLATFORM_SUPPORTS_SHADER_TIMESTAMP && !RT_SIMPLIFIED_MATERIAL_PAYLOAD
 	if (VisualizationMode == RAY_TRACING_DEBUG_VIZ_TIMING_ANY_HIT)
 	{
 		FTimestamp TimeBegin = GetShaderTimestamp();
@@ -151,10 +153,12 @@ float4 DebugRayTracingMaterial(uint2 PixelCoord, FRayDesc Ray)
 		switch (VisualizationMode)
 		{
 		case RAY_TRACING_DEBUG_VIZ_RADIANCE:				return float4(Payload.Radiance, 0.0f);
+	#if !RT_SIMPLIFIED_MATERIAL_PAYLOAD
 		case RAY_TRACING_DEBUG_VIZ_OPACITY:					return float4((1.0f - Payload.Opacity).xxx, 0.0f);
 		case RAY_TRACING_DEBUG_VIZ_BLENDING_MODE:			return float4(Payload.BlendingMode.xxx, 0.0f);
 		case RAY_TRACING_DEBUG_VIZ_LIGHTING_CHANNEL_MASK:	return float4(Payload.PrimitiveLightingChannelMask & 0x1, Payload.PrimitiveLightingChannelMask & 0x2, Payload.PrimitiveLightingChannelMask & 0x4, 0.0f);
 		case RAY_TRACING_DEBUG_VIZ_INDIRECT_IRRADIANCE:		return float4(Payload.IndirectIrradiance, 0.0f);
+	#endif
 		case RAY_TRACING_DEBUG_VIZ_WORLD_POSITION:			return float4(Payload.TranslatedWorldPos, 0.0f);
 		case RAY_TRACING_DEBUG_VIZ_HITKIND:					return Payload.IsFrontFace() ? float4(0.0, 1.0, 0.0, 0.0f) : float4(1.0, 0.0, 0.0, 0.0f);
 
@@ -163,14 +167,16 @@ float4 DebugRayTracingMaterial(uint2 PixelCoord, FRayDesc Ray)
 		case RAY_TRACING_DEBUG_VIZ_LIGHT_GRID_COUNT:	    return float4(VisualizeWorldLightGridCount(Payload.TranslatedWorldPos) * abs(dot(Payload.WorldNormal, Ray.Direction)), 0.0f);
 		#endif
 
-		#if PLATFORM_SUPPORTS_SHADER_TIMESTAMP
+	#if PLATFORM_SUPPORTS_SHADER_TIMESTAMP
+	#if !RT_SIMPLIFIED_MATERIAL_PAYLOAD
 		case RAY_TRACING_DEBUG_VIZ_TIMING_ANY_HIT:
+	#endif
 		case RAY_TRACING_DEBUG_VIZ_TIMING_MATERIAL:				return float4(ColorMapInferno(float(TimestampDiff) * TimingScale), 0.0f);
-		#endif // PLATFORM_SUPPORTS_SHADER_TIMESTAMP
+	#endif // PLATFORM_SUPPORTS_SHADER_TIMESTAMP
 		}
 
 		// 2. Material dependent view mode
-	#if SUBSTRATE_GBUFFER_FORMAT==1
+	#if SUBSTRATE_GBUFFER_FORMAT==1 && !RT_SIMPLIFIED_MATERIAL_PAYLOAD
 		FSubstrateAddressing SubstrateAddressing   = GetSubstratePixelDataByteOffset(0, 0, 0);
 		FSubstratePixelHeader SubstratePixelHeader = UnpackSubstrateHeaderIn(Payload.SubstrateData, SubstrateAddressing, Payload.SubstrateData);
 
@@ -208,19 +214,20 @@ float4 DebugRayTracingMaterial(uint2 PixelCoord, FRayDesc Ray)
 			case RAY_TRACING_DEBUG_VIZ_ROUGHNESS:		return RoughnessDebugColor(SubstrateGetBSDFRoughness(BSDF));
 			case RAY_TRACING_DEBUG_VIZ_IOR:				return float4(1, 1, 1, 0.0f);
 			case RAY_TRACING_DEBUG_VIZ_CUSTOM_DATA:		return float4(0, 0, 0, 0.0f);
-			case RAY_TRACING_DEBUG_VIZ_WORLD_NORMAL:	return float4(TangentBasis[2] * 0.5 + 0.5, 0.0f);
+			case RAY_TRACING_DEBUG_VIZ_NORMAL:			return float4(TangentBasis[2] * 0.5 + 0.5, 0.0f);
 			case RAY_TRACING_DEBUG_VIZ_WORLD_TANGENT:	return float4(TangentBasis[0] * 0.5 + 0.5, 0.0f);
 			case RAY_TRACING_DEBUG_VIZ_ANISOTROPY:		return AnisoDebugColor(SubstrateGetBSDFAnisotropy(BSDF));
 			}
 		}
-	#else // SUBSTRATE_GBUFFER_FORMAT==1
+	#else // SUBSTRATE_GBUFFER_FORMAT==1 && !RT_SIMPLIFIED_MATERIAL_PAYLOAD
 		switch (VisualizationMode)
 		{
-			case RAY_TRACING_DEBUG_VIZ_WORLD_NORMAL:	return float4(Payload.WorldNormal * 0.5 + 0.5, 0.0f);
+			case RAY_TRACING_DEBUG_VIZ_NORMAL:			return float4(Payload.WorldNormal * 0.5 + 0.5, 0.0f);
+			case RAY_TRACING_DEBUG_VIZ_BASE_COLOR:		return float4(Payload.BaseColor.rgb, 0.0f);
+		#if !RT_SIMPLIFIED_MATERIAL_PAYLOAD
+			case RAY_TRACING_DEBUG_VIZ_DIFFUSE_COLOR:	return float4(Payload.DiffuseColor.rgb, 0.0f);
 			case RAY_TRACING_DEBUG_VIZ_GBUFFER_AO:		return float4(Payload.GBufferAO, Payload.GBufferAO, Payload.GBufferAO, 0.0f);
 			case RAY_TRACING_DEBUG_VIZ_SHADING_MODEL:	return float4(GetShadingModelColor(Payload.ShadingModelID), 0.0f);
-			case RAY_TRACING_DEBUG_VIZ_BASE_COLOR:		return float4(Payload.BaseColor.rgb, 0.0f);
-			case RAY_TRACING_DEBUG_VIZ_DIFFUSE_COLOR:	return float4(Payload.DiffuseColor.rgb, 0.0f);
 			case RAY_TRACING_DEBUG_VIZ_SPECULAR_COLOR:	return float4(Payload.SpecularColor.rgb, 0.0f);
 			case RAY_TRACING_DEBUG_VIZ_METALLIC:		return float4(Payload.Metallic, Payload.Metallic, Payload.Metallic, 0.0f);
 			case RAY_TRACING_DEBUG_VIZ_SPECULAR:		return float4(Payload.Specular, Payload.Specular, Payload.Specular, 0.0f);
@@ -229,8 +236,9 @@ float4 DebugRayTracingMaterial(uint2 PixelCoord, FRayDesc Ray)
 			case RAY_TRACING_DEBUG_VIZ_CUSTOM_DATA:		return float4(Payload.CustomData.xyz, 0.0f);
 			case RAY_TRACING_DEBUG_VIZ_WORLD_TANGENT:	return float4(Payload.WorldTangent * 0.5 + 0.5, 0.0f);
 			case RAY_TRACING_DEBUG_VIZ_ANISOTROPY:		return AnisoDebugColor(Payload.Anisotropy);
+		#endif // !RT_SIMPLIFIED_MATERIAL_PAYLOAD
 		}
-	#endif // SUBSTRATE_GBUFFER_FORMAT==1
+	#endif // SUBSTRATE_GBUFFER_FORMAT==1 && !RT_SIMPLIFIED_MATERIAL_PAYLOAD
 	}
 
 	// HitT is packed into the alpha for far field compositing
@@ -337,7 +345,7 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 		case RAY_TRACING_DEBUG_VIZ_INSTANCES:
 			Result.rgb = InstanceColor;
 			break;
-		case RAY_TRACING_DEBUG_VIZ_WORLD_NORMAL:
+		case RAY_TRACING_DEBUG_VIZ_GEOMETRY_NORMAL:
 			Result.rgb = float3(Payload.WorldNormal * 0.5 + 0.5);
 			break;
 		case RAY_TRACING_DEBUG_VIZ_TRIANGLE_HITCOUNT:
@@ -431,7 +439,7 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 		const float FakeLighting = dot(Payload.WorldNormal, normalize(float3(1.0f, 1.0f, 1.0f)));
 		const float FakeLightingScale = (VisualizationMode == RAY_TRACING_DEBUG_VIZ_INSTANCE_OVERLAP) ? 0.5f : 0.3f;
 		const float FakeLightingBias = (VisualizationMode == RAY_TRACING_DEBUG_VIZ_INSTANCE_OVERLAP) ? 0.5f : 0.7f;
-		const int NoFakeLighting = (VisualizationMode == RAY_TRACING_DEBUG_VIZ_TRIANGLE_HITCOUNT) || (VisualizationMode == RAY_TRACING_DEBUG_VIZ_HITCOUNT_PER_INSTANCE) || (VisualizationMode == RAY_TRACING_DEBUG_VIZ_WORLD_NORMAL);
+		const int NoFakeLighting = (VisualizationMode == RAY_TRACING_DEBUG_VIZ_TRIANGLE_HITCOUNT) || (VisualizationMode == RAY_TRACING_DEBUG_VIZ_HITCOUNT_PER_INSTANCE) || (VisualizationMode == RAY_TRACING_DEBUG_VIZ_GEOMETRY_NORMAL);
 
 		if (!NoFakeLighting)
 		{

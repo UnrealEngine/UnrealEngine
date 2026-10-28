@@ -30,7 +30,7 @@ FRayTracingVisualizationData::FRayTracingVisualizationData()
 
 		// all of these fields reflect entries in the payload which require running a CHS
 		AddVisualizationMode(TEXT("Radiance"), LOCTEXT("Radiance", "Radiance"), FModeType::Other, RAY_TRACING_DEBUG_VIZ_RADIANCE, true);
-		AddVisualizationMode(TEXT("WorldNormal"), LOCTEXT("WorldNormal", "World Normal"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_WORLD_NORMAL, false);
+		AddVisualizationMode(TEXT("Normal"), LOCTEXT("Normal", "Normal"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_NORMAL, false);
 		AddVisualizationMode(TEXT("BaseColor"), LOCTEXT("BaseColor", "Base Color"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_BASE_COLOR, false);
 		AddVisualizationMode(TEXT("DiffuseColor"), LOCTEXT("DiffuseColor", "Diffuse Color"), FModeType::Other, RAY_TRACING_DEBUG_VIZ_DIFFUSE_COLOR, false);
 		AddVisualizationMode(TEXT("SpecularColor"), LOCTEXT("SpecularColor", "Specular Color"), FModeType::Other, RAY_TRACING_DEBUG_VIZ_SPECULAR_COLOR, false);
@@ -53,6 +53,7 @@ FRayTracingVisualizationData::FRayTracingVisualizationData()
 		// debugging the geometry itself
 		AddVisualizationMode(TEXT("Instances"), LOCTEXT("Instances", "Instances"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_INSTANCES, false);
 		AddVisualizationMode(TEXT("Triangles"), LOCTEXT("Triangles", "Triangles"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_TRIANGLES, false);
+		AddVisualizationMode(TEXT("GeometryNormal"), LOCTEXT("GeometryNormal", "Geometry Normal"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_GEOMETRY_NORMAL, false);
 		if (GRHIGlobals.RayTracing.SupportsClusterOps)
 		{
 			AddVisualizationMode(TEXT("Clusters"), LOCTEXT("Clusters", "Clusters"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_CLUSTERS, false);
@@ -162,7 +163,8 @@ bool FRayTracingVisualizationData::GetModeTonemapped(const FName& InModeName) co
 
 bool FRayTracingVisualizationData::HasOverrides() const
 {
-	return GRayTracingVisualizeMode != NAME_None && GetModeID(GRayTracingVisualizeMode) != INDEX_NONE;
+	const FName OverrideMode = IsInParallelRenderingThread() ? GRayTracingVisualizeMode : FName(*CVarRayTracingVisualize->GetString());
+	return OverrideMode != NAME_None && GetModeID(OverrideMode) != INDEX_NONE;
 }
 
 FName FRayTracingVisualizationData::ApplyOverrides(const FName& InModeName) const

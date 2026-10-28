@@ -545,6 +545,12 @@ FDeferredShadingSceneRenderer::FDeferredShadingSceneRenderer(const FSceneViewFam
 	: FSceneRenderer(InViewFamily, HitProxyConsumer)
 	, bAreLightsInLightGrid(false)
 {
+	// When activating the view modes from the command line, automatically enable the RayTracingDebug show flag for convenience.
+	if (HitProxyConsumer == nullptr && ViewFamily.bIsMainViewFamily && GetRayTracingVisualizationData().HasOverrides())
+	{
+		ViewFamily.EngineShowFlags.SetRayTracingDebug(true);
+	}
+
 	ViewPipelineStates.SetNum(AllViews.Num());
 	// Initialize scene renderer extensions here, after the rest of the renderer has been initialized
 	InitSceneExtensionsRenderers(ViewFamily.EngineShowFlags, true);
@@ -1727,16 +1733,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				View.ViewState->Scene = Scene;
 				Scene->ViewStates.Add(View.ViewState);
 			}
-		}
-	}
-
-	{
-		FRayTracingVisualizationData& RayTracingVisualizationData = GetRayTracingVisualizationData();
-
-		if (RayTracingVisualizationData.HasOverrides())
-		{
-			// When activating the view modes from the command line, automatically enable the RayTracingDebug show flag for convenience.
-			ViewFamily.EngineShowFlags.SetRayTracingDebug(true);
 		}
 	}
 
@@ -4477,9 +4473,15 @@ static bool AnyRayTracingPassEnabled(const FScene* Scene, const FViewInfo& View,
 
 static bool ShouldRenderRayTracingEffectInternal(bool bEffectEnabled, ERayTracingPipelineCompatibilityFlags CompatibilityFlags, EShaderPlatform ShaderPlatform)
 {
-	const bool bAllowPipeline = CanUseRayTracingShaders(ShaderPlatform)
-		&& CVarRayTracingAllowPipeline.GetValueOnRenderThread()
-		&& EnumHasAnyFlags(CompatibilityFlags, ERayTracingPipelineCompatibilityFlags::FullPipeline);
+	bool bAllowPipeline = false;
+	if (CanUseRayTracingShaders(ShaderPlatform, /*bSupportsSimplifiedMaterial*/ true) && CVarRayTracingAllowPipeline.GetValueOnRenderThread())
+	{
+		const ERayTracingPipelineCompatibilityFlags PlatformPipelineFlag = IsRayTracingSimplifiedMaterialPlatform(ShaderPlatform)
+			? ERayTracingPipelineCompatibilityFlags::SimplifiedMaterialPipeline
+			: ERayTracingPipelineCompatibilityFlags::FullPipeline;
+
+		bAllowPipeline = EnumHasAnyFlags(CompatibilityFlags, PlatformPipelineFlag);
+	}
 
 	const bool bAllowInline = CanUseInlineRayTracing(ShaderPlatform)
 		&& CVarRayTracingAllowInline.GetValueOnRenderThread()
