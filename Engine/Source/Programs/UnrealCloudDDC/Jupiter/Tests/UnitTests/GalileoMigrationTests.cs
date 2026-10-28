@@ -93,6 +93,88 @@ public class GalileoMigrationTests
 	}
 
 	[TestMethod]
+	[DataRow(false, false, true)]
+	[DataRow(false, true, true)]
+	[DataRow(true, true, true)]
+	[DataRow(true, false, false)]
+	[DataRow(true, false, true)]
+	public async Task MatchingPayloadRepairOnlyAdvancesFinalizationAsync(bool primaryFinalized, bool secondaryFinalized, bool repairEnabled)
+	{
+		await using GalileoTelemetryCapture telemetry = new();
+		Mock<IReferencesStore> scylla = new();
+		Mock<IReferencesStore> datastore = new();
+		RefRecord primary = new(s_namespace, s_bucket, s_ref, DateTime.UtcNow, null, s_blob, primaryFinalized);
+		RefRecord secondary = new(s_namespace, s_bucket, s_ref, DateTime.UtcNow, null, s_blob, secondaryFinalized);
+		scylla.Setup(s => s.TryGetAsync(s_namespace, s_bucket, s_ref, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.None, It.IsAny<CancellationToken>())).ReturnsAsync(primary);
+		datastore.Setup(s => s.TryGetAsync(s_namespace, s_bucket, s_ref, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.None, It.IsAny<CancellationToken>())).ReturnsAsync(secondary);
+		datastore.Setup(s => s.FinalizeAsync(s_namespace, s_bucket, s_ref, s_blob, CancellationToken.None)).ReturnsAsync(RefWriteResult.Complete);
+		Func<Task>? pending = null;
+		IOptionsMonitor<GalileoSettings> settings = Mock.Of<IOptionsMonitor<GalileoSettings>>(s => s.CurrentValue == new GalileoSettings { Repair = repairEnabled });
+		GalileoReferencesStore store = new(scylla.Object, datastore.Object, settings, new RepairLogger<GalileoReferencesStore>(), telemetry.Telemetry, (_, callback) =>
+		{
+			pending = callback;
+			return Task.CompletedTask;
+		});
+		using CancellationTokenSource request = new();
+		Assert.AreSame(primary, await store.TryGetAsync(s_namespace, s_bucket, s_ref, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.None, request.Token));
+		await request.CancelAsync();
+		bool shouldRepair = primaryFinalized && !secondaryFinalized && repairEnabled;
+		Assert.AreEqual(shouldRepair, pending != null);
+		if (pending != null)
+		{
+			await pending();
+		}
+		datastore.Verify(s => s.FinalizeAsync(s_namespace, s_bucket, s_ref, s_blob, CancellationToken.None), shouldRepair ? Times.Once() : Times.Never());
+		datastore.Verify(s => s.PutAsync(It.IsAny<NamespaceId>(), It.IsAny<BucketId>(), It.IsAny<RefId>(), It.IsAny<BlobId>(), It.IsAny<byte[]>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task FinalizationRepairFailureDoesNotReplaceOrRecreateTheRefAsync(bool deleted)
+	{
+		await using GalileoTelemetryCapture telemetry = new();
+		using AmbientRequest requestContext = new();
+		using BlockingRepair repair = new(false);
+		RepairLogger<GalileoReferencesStore> logger = new();
+		Mock<IReferencesStore> scylla = new();
+		Mock<IReferencesStore> datastore = new();
+		RefRecord primary = new(s_namespace, s_bucket, s_ref, DateTime.UtcNow, null, s_blob, true);
+		RefRecord secondary = new(s_namespace, s_bucket, s_ref, DateTime.UtcNow, null, s_blob, false);
+		scylla.Setup(s => s.TryGetAsync(s_namespace, s_bucket, s_ref, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None, It.IsAny<CancellationToken>())).ReturnsAsync(primary);
+		datastore.Setup(s => s.TryGetAsync(s_namespace, s_bucket, s_ref, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None, It.IsAny<CancellationToken>())).ReturnsAsync(secondary);
+		datastore.Setup(s => s.FinalizeAsync(s_namespace, s_bucket, s_ref, s_blob, It.IsAny<CancellationToken>())).Returns(async (NamespaceId ns, BucketId bucket, RefId key, BlobId hash, CancellationToken token) =>
+		{
+			await repair.Run(token);
+			if (deleted)
+			{
+				throw new RefNotFoundException(ns, bucket, key);
+			}
+			throw new ObjectHashMismatchException(ns, bucket, key, hash, new BlobId(new string('2', 40)));
+		});
+		GalileoReferencesStore store = new(scylla.Object, datastore.Object, Settings(), logger, telemetry.Telemetry, telemetry.Run);
+		using CancellationTokenSource request = new();
+		try
+		{
+			Assert.AreSame(primary, await store.TryGetAsync(s_namespace, s_bucket, s_ref, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None, request.Token).WaitAsync(s_timeout));
+			await request.CancelAsync();
+			await repair.Started.Task.WaitAsync(s_timeout);
+			Assert.IsFalse(repair.Token.CanBeCanceled);
+			Assert.IsNull(repair.HttpContext);
+			Assert.IsFalse(telemetry.IsCompleted);
+		}
+		finally
+		{
+			repair.Release();
+			await telemetry.DrainAsync();
+		}
+		Assert.AreEqual(1, logger.Errors);
+		Assert.AreEqual(0, logger.NonErrors);
+		telemetry.AssertCounts("ref", s_namespace.ToString(), 0, 1, 0, 1);
+		datastore.Verify(s => s.PutAsync(It.IsAny<NamespaceId>(), It.IsAny<BucketId>(), It.IsAny<RefId>(), It.IsAny<BlobId>(), It.IsAny<byte[]>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+	}
+
+	[TestMethod]
 	[DataRow(false)]
 	[DataRow(true)]
 	public async Task BlobRepairDoesNotDelayResponseAsync(bool failRepair)

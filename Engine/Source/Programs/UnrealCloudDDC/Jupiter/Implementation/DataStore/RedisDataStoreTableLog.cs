@@ -79,9 +79,6 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrationSou
 
 		await QueryRedisWithRetriesAsync(async () =>
 		{
-			// insert cache of value used for consistent requests that can not wait for the flush via object store
-			Task cacheInsert = db.StringSetAsync(BuildRedisKey(Keyspace, Type, Prefix, key), data, expiry: TimeSpan.FromSeconds(_settings.CurrentValue.PendingValueTTLSeconds));
-
 			// we assume something will flush this hashset into S3 within 30 minutes thus a longer TTL then normal but still a TTL
 			RedisKey hashSetKey = BuildRedisKeyForSegment(Keyspace, Type, Prefix, _currentSegmentId.Value);
 			// This is not technically the feature we need but its the closest one StackExchange has to the version that adds HSETEX
@@ -102,11 +99,20 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrationSou
 			else
 			{
 				// avoid using HSETEX as this is only available in redis 8+ or valkey 9+
-				await db.HashSetAsync(hashSetKey, entries);
-				await db.KeyExpireAsync(hashSetKey, expiry: TimeSpan.FromMinutes(30));
+				const string InsertWithExpiryScript = """
+					redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
+					return redis.call('EXPIRE', KEYS[1], ARGV[3])
+					""";
+				// Keep flush deletion from separating the pending write and its expiry acknowledgement.
+				if ((long)await db.ScriptEvaluateAsync(InsertWithExpiryScript, [hashSetKey], [key.ToByteArray(), data, 30 * 60]) != 1)
+				{
+					throw new RedisException("Pending DataStore segment disappeared before expiry acknowledgement.");
+				}
 			}
 
-			await cacheInsert;
+			// Publish recent state only after the pending segment and its expiry are acknowledged. Merge retries
+			// may use this state to suppress an append before writing a source-segment receipt.
+			await db.StringSetAsync(BuildRedisKey(Keyspace, Type, Prefix, key), data, expiry: TimeSpan.FromSeconds(_settings.CurrentValue.PendingValueTTLSeconds));
 		});
 	}
 

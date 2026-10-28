@@ -129,6 +129,9 @@ public class BlockPartitionSettings
 
 public class DataStoreSettings
 {
+	/// <summary>Write versioned Ref mutations. Enable only after all regional readers support the format, and everywhere before enabling DataStore replication.</summary>
+	public bool RefMergeWritesEnabled { get; set; } = false;
+
 	/// <summary>Disabled by default; table selection is captured at construction and requires restart.</summary>
 	public BlockPartitionSettings BlockPartitions { get; set; } = new();
 

@@ -3,6 +3,7 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -98,6 +99,11 @@ namespace Jupiter.Implementation
 
 		public const int SerializedLength = 20 + 4;
 
+		public static DataStoreMergeCapabilities MergeCapabilities => DataStoreMergeCapabilities.InsertOnly;
+
+		public static DataStoreMergeResult<DataStoreCidRecord> Merge(DataStoreCidRecord? resident, DataStoreCidRecord incoming)
+			=> resident is { } current ? new(current, false) : new(incoming, true);
+
 		public static byte[] Serialize(DataStoreCidRecord self)
 		{
 			byte[] payload = new byte[SerializedLength];
@@ -116,6 +122,10 @@ namespace Jupiter.Implementation
 
 		public static void Deserialize(ReadOnlySpan<byte> payload, out DataStoreCidRecord record)
 		{
+			if (payload.Length != SerializedLength)
+			{
+				throw new InvalidDataException("Invalid serialized CID record length.");
+			}
 			BlobId hash = new BlobId(payload[..20].ToArray());
 			int weight = BinaryPrimitives.ReadInt32LittleEndian(payload.Slice(20, 4));
 

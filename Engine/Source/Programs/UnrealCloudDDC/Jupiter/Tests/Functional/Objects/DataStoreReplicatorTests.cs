@@ -23,13 +23,7 @@ using Logger = Serilog.Core.Logger;
 
 namespace Jupiter.FunctionalTests.Replication
 {
-	/// <summary>
-	/// Infra-light tests for the DataStore replicator. The remote region is mocked with Moq and the local object store is
-	/// replaced with an in-process fake, so these tests require no external services (no S3, Redis or Scylla). Local
-	/// (in-process) cloud events are used so the segment the replicator publishes is download + hydrated by the real
-	/// DataStoreTableLogService within the same instance - exercising the full "list -> download -> write to local object
-	/// store -> publish -> pull down + hydrate" path.
-	/// </summary>
+	/// <summary>Exercises CID record imports, regional flushes and receipts without external services.</summary>
 	[TestClass]
 	[DoNotParallelize]
 	public class DataStoreReplicatorTests : FunctionalTestBase
@@ -63,7 +57,11 @@ namespace Jupiter.FunctionalTests.Replication
 						.ConfigureServices(collection => collection.AddSerilog(logger, dispose: true))
 						.UseStartup<JupiterStartup>()
 						// ConfigureTestServices must be called after UseStartup so this override runs after the startup registrations
-						.ConfigureTestServices(services => services.AddSingleton<IDataStoreObjectStore>(objectStore));
+						.ConfigureTestServices(services =>
+						{
+							services.AddSingleton<IDataStoreObjectStore>(objectStore);
+							services.AddSingleton<ILeaderElection>(new LeaderElectionStub(true));
+						});
 				}).Build());
 
 			await _host.StartAsync();
@@ -93,11 +91,13 @@ namespace Jupiter.FunctionalTests.Replication
 		public async Task ReplicateNewSegmentAsync()
 		{
 			KeyspaceId keyspace = new KeyspaceId("default");
-			// the blob table type is replicated by the blob replicator, so the data store replicator skips it - use Cid here
+			// CIDs use the same record import path as Refs, with insert-or-skip merge semantics.
 			TableType type = TableType.Cid;
 			const string Prefix = "ab";
 			DataStoreSegmentId segmentId = DataStoreSegmentId.NewId();
-			byte[] segmentBytes = DataStoreSegmentTestData.CreateEmptySegmentBytes();
+			DataStoreCidRecord record = new(BlobId.FromBlob(new byte[] { 1 }));
+			DataStorePartitionKey key = new(BlobId.FromBlob(new byte[] { 2 }).AsIoHash().ToByteArray());
+			byte[] segmentBytes = DataStoreSegmentTestData.CreateRecordSegmentBytes(key, DataStoreCidRecord.Serialize(record));
 			string remotePath = $"Objects/{type}/{keyspace}/{Prefix}/{segmentId}.bulk";
 
 			ReplicatorSettings replicatorSettings = new()
@@ -128,31 +128,35 @@ namespace Jupiter.FunctionalTests.Replication
 			Assert.IsTrue(didRun);
 			handler.Verify();
 
-			// the segment was written into the local object store as if it had been written locally
-			Assert.IsTrue(_objectStore!.Contains(remotePath), "segment should have been written to the local object store");
-			Assert.IsTrue(_objectStore.StoredPaths.Contains(remotePath));
-
-			// publishing is handled in-process by the local cloud event publisher, but the consumer downloads + hydrates
-			// asynchronously, so wait for that to complete
 			IDataStoreTableService tableService = Server.Services.GetRequiredService<IDataStoreTableService>();
-			bool hydrated = await TestWait.UntilAsync(() => tableService.IsPrefixHydrated(type, keyspace, Prefix), TimeSpan.FromSeconds(15));
-
-			Assert.IsTrue(hydrated, "the published event should have caused the prefix to be hydrated");
-			Assert.IsTrue(_objectStore.FetchedPaths.Contains(remotePath), "segment should have been pulled down to the local file system");
+			DataStorePartitionValue value = (await tableService.GetTableByType<DataStoreCidRecord>().ReadWithoutRefreshAsync(keyspace, Prefix, key, default))!.Value;
+			value.AsObject(out DataStoreCidRecord actual);
+			Assert.AreEqual(record, actual);
+			Assert.IsFalse(_objectStore!.Contains(remotePath), "The source segment must not be copied to the destination.");
+			await Server.Services.GetRequiredService<IDataStoreTableLogService>().GetLogFor(keyspace, type, Prefix).FlushAsync();
+			Assert.AreEqual(1, _objectStore.StoredPaths.Count(path => path.StartsWith($"Objects/{type}/", StringComparison.Ordinal)));
+			Assert.IsFalse(_objectStore.Contains(remotePath));
+			Assert.IsFalse(await replicator.TriggerNewReplicationsAsync(), "A completed segment must be skipped by its receipt.");
+			handler.VerifyRequest($"http://localhost/api/v1/replication-log/datastore/{type}/{keyspace}/{Prefix}/{segmentId}", Times.Once());
 		}
 
 		[TestMethod]
-		public async Task ReplicateSkipsExistingSegmentAsync()
+		public async Task ReplicateSkipsExistingCidRecordsAsync()
 		{
 			KeyspaceId keyspace = new KeyspaceId("default");
 			TableType type = TableType.Cid;
 			const string Prefix = "cd";
 			DataStoreSegmentId segmentId = DataStoreSegmentId.NewId();
-			byte[] segmentBytes = DataStoreSegmentTestData.CreateEmptySegmentBytes();
+			DataStoreCidRecord record = new(BlobId.FromBlob(new byte[] { 1 }));
+			DataStorePartitionKey key = new(BlobId.FromBlob(new byte[] { 2 }).AsIoHash().ToByteArray());
+			byte[] segmentBytes = DataStoreSegmentTestData.CreateRecordSegmentBytes(key, DataStoreCidRecord.Serialize(record));
 			string remotePath = $"Objects/{type}/{keyspace}/{Prefix}/{segmentId}.bulk";
 
-			// the segment already exists in the local object store
-			_objectStore!.Seed(remotePath, segmentBytes);
+			IDataStoreTableService tableService = Server!.Services.GetRequiredService<IDataStoreTableService>();
+			await tableService.GetTableByType<DataStoreCidRecord>().InsertAsync(keyspace, Prefix, key, record, true, default);
+			IDataStoreTableLog log = Server.Services.GetRequiredService<IDataStoreTableLogService>().GetLogFor(keyspace, type, Prefix);
+			await log.FlushAsync();
+			int segmentsBefore = _objectStore!.StoredPaths.Count(path => path.StartsWith($"Objects/{type}/", StringComparison.Ordinal));
 
 			ReplicatorSettings replicatorSettings = new()
 			{
@@ -172,18 +176,19 @@ namespace Jupiter.FunctionalTests.Replication
 
 			Mock<HttpMessageHandler> handler = new Mock<HttpMessageHandler>();
 			handler.SetupRequest($"http://localhost/api/v1/replication-log/datastore/{type}/segments").ReturnsResponse(JsonSerializer.Serialize(listResponse), "application/json");
-			// note: we deliberately do not set up the segment download - it must not be requested
+			handler.SetupRequest($"http://localhost/api/v1/replication-log/datastore/{type}/{keyspace}/{Prefix}/{segmentId}").ReturnsResponse(segmentBytes, "application/octet-stream");
 
 			IHttpClientFactory httpClientFactory = handler.CreateClientFactory();
 			using DataStoreReplicator replicator = ActivatorUtilities.CreateInstance<DataStoreReplicator>(Server!.Services, replicatorSettings, clusterSettings, httpClientFactory);
 
 			bool didRun = await replicator.TriggerNewReplicationsAsync();
 
-			Assert.IsFalse(didRun, "no segment should have been replicated as it already existed locally");
-			Assert.IsFalse(_objectStore.FetchedPaths.Contains(remotePath), "an already present segment should not be downloaded");
-
-			IDataStoreTableService tableService = Server.Services.GetRequiredService<IDataStoreTableService>();
-			Assert.IsFalse(tableService.IsPrefixHydrated(type, keyspace, Prefix), "nothing should be hydrated when nothing new was replicated");
+			Assert.IsTrue(didRun, "An unseen physical segment receives a receipt even if all records already exist.");
+			await log.FlushAsync();
+			Assert.AreEqual(segmentsBefore, _objectStore.StoredPaths.Count(path => path.StartsWith($"Objects/{type}/", StringComparison.Ordinal)));
+			Assert.IsFalse(_objectStore.Contains(remotePath));
+			Assert.IsFalse(await replicator.TriggerNewReplicationsAsync());
+			handler.VerifyRequest($"http://localhost/api/v1/replication-log/datastore/{type}/{keyspace}/{Prefix}/{segmentId}", Times.Once());
 		}
 	}
 }

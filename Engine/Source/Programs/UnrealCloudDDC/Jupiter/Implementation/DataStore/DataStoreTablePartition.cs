@@ -214,6 +214,7 @@ public readonly struct DataStorePartitionValue : IEquatable<DataStorePartitionVa
 		}
 
 		TObjectType.Deserialize(GetFirstRow(), out record);
+		record = TObjectType.WithStorageState(record, IsFinalized);
 	}
 
 	public bool IsDeleted()
@@ -297,10 +298,41 @@ public readonly struct DataStorePartitionValue : IEquatable<DataStorePartitionVa
 	}
 }
 
-public interface IDataStoreTableObject<TObjectType>
+public interface IDataStoreTableObject<TObjectType> where TObjectType : struct, IDataStoreTableObject<TObjectType>
 {
 	static abstract byte[] Serialize(TObjectType self);
 	static abstract void Deserialize(byte[] payload, out TObjectType record);
+
+	/// <summary>Validate a complete incoming record before importing it.</summary>
+	static virtual void ValidateImport(TObjectType record) { }
+
+	/// <summary>Merge observed state for one key without I/O, use refresh or mutation allocation.</summary>
+	/// <remarks>Only tables declaring merge capabilities implement this; regional presence is not inferred.</remarks>
+	static virtual DataStoreMergeResult<TObjectType> Merge(TObjectType? resident, TObjectType incoming)
+		=> throw new NotSupportedException("This table does not support record merging.");
+
+	/// <summary>Supported merge semantics; this does not enable native record writing.</summary>
+	static virtual DataStoreMergeCapabilities MergeCapabilities => DataStoreMergeCapabilities.None;
+
+	/// <summary>Decode logical visibility and persisted finalization; empty bodies remain physical deletes.</summary>
+	static virtual (bool IsDeleted, bool IsFinalized) ReadStorageState(ReadOnlySpan<byte> payload, bool legacyFinalized)
+		=> (payload.IsEmpty, legacyFinalized);
+
+	/// <summary>Whether this write carries merge state and must join the retained record under the mutation lock.</summary>
+	static virtual bool MergeOnWrite(TObjectType record) => false;
+
+	/// <summary>Whether a serialized record of this length could be a logical tombstone.</summary>
+	static virtual bool MayContainTombstone(long serializedLength) => false;
+
+	/// <summary>Bridge legacy physical flags without changing its serialization.</summary>
+	static virtual TObjectType WithStorageState(TObjectType record, bool isFinalized) => record;
+
+	/// <summary>Persist finalization for records that carry native metadata.</summary>
+	static virtual TObjectType WithFinalization(TObjectType record, bool isFinalized) => record;
+
+	/// <summary>Advance genuine-use evidence without allocating a mutation.</summary>
+	static virtual TObjectType Refresh(TObjectType record, DateTime utcNow, bool nativeWrites) => record;
+
 	static abstract bool HasSortKey();
 	static abstract byte[] GetSortKey(TObjectType self);
 
@@ -453,7 +485,7 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 		_provider = provider;
 		_settings = provider.GetRequiredService<IOptionsMonitor<DataStoreSettings>>();
 		_backgroundRefreshEnabled = _settings.CurrentValue.BackgroundReadRefreshEnabled;
-		_serializeMutations = _backgroundRefreshEnabled || selection.Engine == PartitionStoreEngine.Block;
+		_serializeMutations = _backgroundRefreshEnabled || selection.Engine == PartitionStoreEngine.Block || TObjectType.MergeCapabilities != DataStoreMergeCapabilities.None;
 		_refreshService = _backgroundRefreshEnabled ? provider.GetRequiredService<DataStoreRefreshService>() : null;
 		_store = CreateRecordStore();
 
@@ -784,6 +816,7 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 		public int Generation { get; } = generation;
 		public TableType Type => partition._type;
 		public byte[]? AttemptedPayload { get; set; }
+		public byte[]? SourcePayload { get; set; }
 		public async Task ExecuteAsync(CancellationToken cancellationToken)
 		{
 			// The request's Redis read has no request cancellation token. Share its result so a newer
@@ -982,7 +1015,7 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 					{
 						replayedDeletes.Remove(key);
 					}
-					yield return (key, new DataStorePartitionValue(b, isFinalized: true, segmentId.AsTimeOffset().DateTime));
+					yield return (key, DecodeStoredValue(b, true, segmentId.AsTimeOffset().UtcDateTime));
 				}
 			}
 
@@ -1340,7 +1373,7 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 
 					lastSegmentRead = segmentId;
 					// an empty payload is a tombstone - this entry was deleted
-					yield return (key, new DataStorePartitionValue(b, isFinalized: true, segmentId.AsTimeOffset().DateTime));
+					yield return (key, DecodeStoredValue(b, true, segmentId.AsTimeOffset().UtcDateTime));
 				}
 			}
 
@@ -1418,7 +1451,7 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 								countedSegment = segmentId;
 							}
 							lastSegmentRead = segmentId;
-							append(key, payload, segmentId.AsTimeOffset().DateTime.Ticks, true);
+							append(key, payload, segmentId.AsTimeOffset().UtcDateTime.Ticks, TObjectType.ReadStorageState(payload, true).IsFinalized);
 						});
 						await source.ReplayPayloadsAsync(payloadSink, startSegment, (_, _) => segmentsSkipped++, cancellationToken);
 					}, cancellationToken);
@@ -1530,7 +1563,20 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 		using IDisposable? mutation = _serializeMutations ? await _mutations.AcquireAsync(key, cancellationToken) : null;
 
 		bool hasSortKey = TObjectType.HasSortKey();
+		record = TObjectType.WithFinalization(record, isFinalized);
+		if (TObjectType.MergeOnWrite(record))
+		{
+			TObjectType? resident = null;
+			if (await ReadRecordAsync(key, cancellationToken) is DataStorePartitionValue retained && !retained.IsDeleted())
+			{
+				retained.AsObject(out TObjectType decoded);
+				resident = decoded;
+			}
+			record = TObjectType.Merge(resident, record).Record;
+		}
 		byte[] payload = TObjectType.Serialize(record);
+		(bool deleted, bool finalized) = TObjectType.ReadStorageState(payload, isFinalized);
+		isFinalized = finalized;
 		using BlockPartitionStore.WriteReservation? admission = _store is BlockPartitionStore writeBlock ? await writeBlock.ReserveWriteAsync(key, payload, cancellationToken) : null;
 
 		// only commit to the log if this record is finalized
@@ -1588,7 +1634,7 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 			{
 				await InsertIntoLogAsync(key, payload, cancellationToken);
 
-				if (_onObjectWritten != null)
+				if (_onObjectWritten != null && !deleted)
 				{
 					try
 					{
@@ -1616,9 +1662,8 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 				}
 			}
 
-			// Always republish: the caller's isFinalized has to win, since a put whose blobs went missing must take a
-			// finalized record back to non-finalized. A suppressed write left the durable copy alone, so keep its write
-			// time - restamping it would stop the keep-alive from ever firing.
+			// Republish the effective finalization. Native records carry their own sticky flag; legacy records
+			// retain the caller flag. A suppressed append must keep its physical log-write time.
 			DataStorePartitionValue newValue = writeToLog
 				? new DataStorePartitionValue(payload, isFinalized)
 				: new DataStorePartitionValue(payload, isFinalized, lastLogWriteTimeUtc);
@@ -1638,7 +1683,7 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 			return;
 		}
 		DataStorePartitionValue? selected = await ReadRecordAsync(key, cancellationToken);
-		if (!selected.HasValue || selected.Value.IsDeleted() || !selected.Value.IsFinalized)
+		if (!selected.HasValue || !IsVisible(selected.Value) || !selected.Value.IsFinalized)
 		{
 			return;
 		}
@@ -1646,7 +1691,8 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 		DataStorePartitionValue value = selected.Value;
 		byte[] payload = value.GetFirstRow();
 		// Preserve knowledge from the consistent read even if that Redis entry has since expired.
-		if (knownRecentValue != null && !ByteArrayComparer.Default.Equals(payload, knownRecentValue))
+		if (knownRecentValue != null && !ByteArrayComparer.Default.Equals(payload, knownRecentValue)
+			&& !(pending?.AttemptedPayload != null && ByteArrayComparer.Default.Equals(payload, pending.AttemptedPayload)))
 		{
 			return;
 		}
@@ -1657,20 +1703,36 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 		{
 			return;
 		}
-		if (_backgroundRefreshEnabled && _tableLog.ReadRecentValueSupported)
+		if ((_backgroundRefreshEnabled || TObjectType.MergeCapabilities != DataStoreMergeCapabilities.None) && _tableLog.ReadRecentValueSupported)
 		{
 			// Avoid a known newer remote value (including a tombstone). This is not a distributed CAS: the
 			// existing cross-pod ordering model still applies to changes arriving after this check.
 			byte[]? recent = await _tableLog.ReadRecentValueAsync(key);
-			if (recent != null && !ByteArrayComparer.Default.Equals(payload, recent))
+			if (recent != null && !ByteArrayComparer.Default.Equals(payload, recent)
+				&& !(pending?.AttemptedPayload != null && ByteArrayComparer.Default.Equals(recent, pending.AttemptedPayload)
+					&& ByteArrayComparer.Default.Equals(payload, pending.SourcePayload)))
 			{
 				return;
 			}
 		}
 
-		if (pending != null)
+		if (pending?.AttemptedPayload != null && (unfinishedAttempt || ByteArrayComparer.Default.Equals(payload, pending.SourcePayload)))
 		{
-			pending.AttemptedPayload = payload;
+			payload = pending.AttemptedPayload;
+		}
+		else
+		{
+			byte[] sourcePayload = payload;
+			if ((TObjectType.MergeCapabilities & DataStoreMergeCapabilities.Freshness) != 0)
+			{
+				value.AsObject(out TObjectType record);
+				payload = TObjectType.Serialize(TObjectType.Refresh(record, DateTime.UtcNow, _settings.CurrentValue.RefMergeWritesEnabled));
+			}
+			if (pending != null)
+			{
+				pending.SourcePayload = sourcePayload;
+				pending.AttemptedPayload = payload;
+			}
 		}
 		using BlockPartitionStore.WriteReservation? admission = _store is BlockPartitionStore writeBlock ? await writeBlock.ReserveWriteAsync(key, payload, cancellationToken) : null;
 		async Task AppendAsync() => await InsertIntoLogAsync(key, payload, cancellationToken);
@@ -1683,13 +1745,30 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 			}
 		}
 		// Observe BOTH branches even if one throws synchronously or faults before the other completes.
-		await Task.WhenAll(NotifyAsync(), AppendAsync());
+		Task notify = NotifyAsync();
+		Task append = AppendAsync();
+		try
+		{
+			await Task.WhenAll(notify, append);
+		}
+		catch when (append.IsCompletedSuccessfully && (TObjectType.MergeCapabilities & DataStoreMergeCapabilities.Freshness) != 0)
+		{
+			// Retain our acknowledged freshness so its Redis value cannot suppress a foreground retry.
+			// Keep the callback due even if replay subsequently updates the physical write timestamp.
+			try
+			{
+				_refreshFailures[key] = Volatile.Read(ref _refreshGeneration);
+				UpsertRecord(key, new DataStorePartitionValue(payload, value.IsFinalized, DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc)), admission: admission);
+			}
+			catch (Exception publicationError)
+			{
+				_logger.LogError(publicationError, "Failed to publish the durable refresh after an object-written callback failed for {Type} {Keyspace} {Prefix}", _type, _keyspaceId, _prefix);
+			}
+			throw;
+		}
 		// Failed/partial attempts must remain due, otherwise the retry could skip unfinished blob refreshes.
 		UpsertRecord(key, new DataStorePartitionValue(payload, value.IsFinalized), admission: admission);
-		if (admission != null)
-		{
-			_refreshFailures.TryRemove(new KeyValuePair<DataStorePartitionKey, int>(key, Volatile.Read(ref _refreshGeneration)));
-		}
+		_refreshFailures.TryRemove(new KeyValuePair<DataStorePartitionKey, int>(key, Volatile.Read(ref _refreshGeneration)));
 	}
 
 	/// <summary>Times the log append independently of the required object-written callback.</summary>
@@ -1775,12 +1854,13 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 			: TryReadRecord(key, out value);
 		if (found)
 		{
+			byte[]? recentValue = shouldAttemptConsistentRead ? await readTask : null;
 			try
 			{
 				// Background eligibility was checked while reserving the response value above.
 				if (!_backgroundRefreshEnabled && (ShouldRefresh(value.LastLogWriteTimeUtc) || HasFailedRefresh(key)))
 				{
-					await RefreshAsync(key, cancellationToken);
+					await RefreshAsync(key, cancellationToken, knownRecentValue: recentValue);
 				}
 			}
 			catch (Exception exception) when (exception is not (PartitionCapacityException or PartitionAdmissionException))
@@ -1792,16 +1872,15 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 			if (shouldAttemptConsistentRead)
 			{
 				// old value exists but consistent read was requested so we use the recent value if present as that should always be more up to date
-				byte[]? recentValue = await readTask;
 				if (recentValue != null)
 				{
-					// if we had an old value we just assume the finalization is the same
-					return new DataStorePartitionValue(recentValue, isFinalized: value.IsFinalized);
+					// Native values carry finalization; legacy values inherit the existing physical flag.
+					return VisibleValue(DecodeStoredValue(recentValue, value.IsFinalized, DateTime.UtcNow), throwOnIncompleteState);
 				}
 				// if the partition hasn't been changed recently we return the value we have in our local lookup
 			}
 
-			if (value.IsDeleted())
+			if (!IsVisible(value))
 			{
 				// a skipped segment could hold a write that came after this delete, so on a degraded partition a tombstone
 				// is no more trustworthy than any other miss
@@ -1818,8 +1897,8 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 			byte[]? recentValue = await readTask;
 			if (recentValue != null)
 			{
-				// no old value found which means it is likely not finalized, but technically it could be and we just haven't read it back from object store yet
-				return new DataStorePartitionValue(recentValue, isFinalized: false);
+				// A legacy Redis-only value has unknown finalization; native values carry their own flag.
+				return VisibleValue(DecodeStoredValue(recentValue, false, DateTime.UtcNow), throwOnIncompleteState);
 			}
 		}
 
@@ -1867,7 +1946,7 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 			foreach (DataStorePartitionKey key in block.EnumerateKeys(() => (BlockPartitionStore)_store))
 			{
 				cancellationToken.ThrowIfCancellationRequested();
-				if (await ReadRecordAsync(key, cancellationToken) is DataStorePartitionValue value)
+				if (await ReadRecordAsync(key, cancellationToken) is DataStorePartitionValue value && IsVisible(value))
 				{
 					yield return (key, value);
 				}
@@ -1878,7 +1957,10 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 			foreach ((DataStorePartitionKey key, DataStorePartitionValue value) in _store.Enumerate())
 			{
 				cancellationToken.ThrowIfCancellationRequested();
-				yield return (key, value);
+				if (IsVisible(value))
+				{
+					yield return (key, value);
+				}
 			}
 		}
 	}
@@ -1893,7 +1975,10 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 			? block.EnumerateKeys(() => (BlockPartitionStore)_store) : _store.EnumerateKeys())
 		{
 			cancellationToken.ThrowIfCancellationRequested();
-			yield return key;
+			if (await IsVisibleKeyAsync(key, cancellationToken))
+			{
+				yield return key;
+			}
 		}
 	}
 

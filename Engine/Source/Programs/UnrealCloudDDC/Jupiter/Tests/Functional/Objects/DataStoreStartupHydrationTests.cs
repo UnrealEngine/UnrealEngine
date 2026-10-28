@@ -211,14 +211,21 @@ namespace Jupiter.FunctionalTests.References
 			KeyspaceId keyspace = KeyspaceId.FromNamespace(s_optedInNamespace);
 			DataStorePartitionKey key = new(new byte[20]);
 			byte[] payload = { 1, 2, 3 };
+			BlobId hash = BlobId.FromBlob(payload);
+			Dictionary<TableType, byte[]> records = new()
+			{
+				[TableType.Ref] = DataStoreRefRecord.Serialize(new DataStoreRefRecord(hash, payload)),
+				[TableType.Blob] = DataStoreBlobRecord.Serialize(new DataStoreBlobRecord(hash.AsIoHash(), 3, 3)),
+				[TableType.Cid] = DataStoreCidRecord.Serialize(new DataStoreCidRecord(hash)),
+			};
 			try
 			{
 				await StartHostAsync(remote, root, block: true);
 				// Append through the shipping filesystem log, then let normal host shutdown flush/upload it.
-				foreach (TableType type in new[] { TableType.Ref, TableType.Blob, TableType.Cid })
+				foreach ((TableType type, byte[] record) in records)
 				{
 					await _lastHost!.Services.GetRequiredService<IDataStoreTableLogService>()
-						.GetLogFor(keyspace, type, TestBucket).InsertAsync(key, payload);
+						.GetLogFor(keyspace, type, TestBucket).InsertAsync(key, record);
 				}
 				await CleanupHostsAsync();
 				Dictionary<string, string> before = HashLogs(root);
@@ -226,9 +233,9 @@ namespace Jupiter.FunctionalTests.References
 				foreach (bool block in new[] { true, false, true })
 				{
 					DataStoreTableService tables = (DataStoreTableService)await StartHostAsync(remote, root, block: block);
-					await VerifyAsync(tables.GetTableByType<DataStoreRefRecord>(), keyspace, key, payload, block);
-					await VerifyAsync(tables.GetTableByType<DataStoreBlobRecord>(), keyspace, key, payload, block);
-					await VerifyAsync(tables.GetTableByType<DataStoreCidRecord>(), keyspace, key, payload, block);
+					await VerifyAsync(tables.GetTableByType<DataStoreRefRecord>(), keyspace, key, records[TableType.Ref], block);
+					await VerifyAsync(tables.GetTableByType<DataStoreBlobRecord>(), keyspace, key, records[TableType.Blob], block);
+					await VerifyAsync(tables.GetTableByType<DataStoreCidRecord>(), keyspace, key, records[TableType.Cid], block);
 					await CleanupHostsAsync();
 					CollectionAssert.AreEquivalent(before.ToArray(), HashLogs(root).ToArray(), "Engine changes must not rewrite durable segments.");
 				}

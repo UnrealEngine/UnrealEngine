@@ -109,6 +109,30 @@ internal class DataStoreObjectStreamReader(FileStream fs, int bufferSize, Keyspa
 
 	private readonly int _entryBatchSize = Math.Clamp(entryBatchSize, 1, MaxEntriesInFlight);
 
+	/// <summary>Reads a downloaded immutable segment; incomplete final entries are errors, never successful imports.</summary>
+	internal async IAsyncEnumerable<(DataStorePartitionKey, byte[])> GetCompleteObjectBuffersAsync([EnumeratorCancellation] CancellationToken token)
+	{
+		byte[] header = new byte[EntryHeaderSize];
+		await fs.ReadExactlyAsync(header.AsMemory(0, CbObjectStreamHeader.HeaderSize), token);
+		CbObjectStreamHeader.ValidateHeader(header.AsSpan(0, CbObjectStreamHeader.HeaderSize));
+		while (fs.Position < fs.Length)
+		{
+			await fs.ReadExactlyAsync(header, token);
+			int length = ValidatePayloadLength(BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(DataStorePartitionKey.Length)));
+			if (length > FilesystemDataStoreTableLog.MaxObjectSize)
+			{
+				throw new InvalidDataException("DataStore import entry exceeds the supported record size.");
+			}
+			if (length > fs.Length - fs.Position)
+			{
+				throw new EndOfStreamException("Incomplete DataStore import entry.");
+			}
+			byte[] payload = new byte[length];
+			await fs.ReadExactlyAsync(payload, token);
+			yield return (new DataStorePartitionKey(header.AsSpan(0, DataStorePartitionKey.Length)), payload);
+		}
+	}
+
 	public async IAsyncEnumerable<(DataStorePartitionKey, byte[])> GetObjectBuffersAsync([EnumeratorCancellation] CancellationToken cancellationToken)
 	{
 		cancellationToken.ThrowIfCancellationRequested();

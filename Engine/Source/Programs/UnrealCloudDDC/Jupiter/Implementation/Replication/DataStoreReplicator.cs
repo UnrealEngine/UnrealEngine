@@ -15,7 +15,6 @@ using Jupiter.Common;
 using Jupiter.Controllers;
 using Jupiter.DataStore;
 using Microsoft.Extensions.Logging;
-using OpenTelemetry.Trace;
 
 namespace Jupiter.Implementation
 {
@@ -23,11 +22,9 @@ namespace Jupiter.Implementation
 	/// Replicates Data Store log segments from a remote region into this region.
 	///
 	/// Data Store segments are written per region into an object store (e.g. S3). This replicator polls the source
-	/// region's ReplicationLogController for the segments it has, downloads the ones missing locally, writes them into
-	/// the local object store and then publishes the OnNewDataStoreSegment event. The cloud event consumers (the data
-	/// store table log service) react to that event exactly as they would for a locally written segment - pulling it down
-	/// to the local file system and hydrating the in memory table - in-process with local events, or across every
-	/// instance in the region with Redis.
+	/// region's ReplicationLogController for its complete inventory. Each record type merges into ordinary regional logs
+	/// using local physical-source-segment receipts. Native source metadata survives onward forwarding through local
+	/// flushes. Enable replication only after merge-aware Ref writes are enabled in every region.
 	/// </summary>
 	public class DataStoreReplicator : IReplicator
 	{
@@ -35,16 +32,16 @@ namespace Jupiter.Implementation
 		private readonly ILogger _logger;
 		private readonly ManualResetEvent _replicationFinishedEvent = new ManualResetEvent(true);
 		private readonly ReplicatorSettings _replicatorSettings;
-		private readonly IDataStoreObjectStore _objectStore;
-		private readonly ICloudEventPublisher _cloudEventPublisher;
-		private readonly IReplicationLog _replicationLog;
+		private readonly ReplicatorStateStore _stateStore;
+		private readonly ReplicationStateKey _stateKey;
 		private readonly IServiceCredentials _serviceCredentials;
-		private readonly Tracer _tracer;
 		private readonly HttpClient _httpClient;
 		private readonly NamespaceId _namespace;
 		private readonly TableType[] _tableTypes;
-		private DataStoreState _replicationState;
-		private bool _replicationRunning;
+		private readonly DataStoreState _replicationState = new();
+		private int _replicationRunning;
+		private readonly DataStoreMergeImporter _mergeImporter;
+		private readonly string _source;
 		private CancellationTokenSource _replicationTokenSource = new CancellationTokenSource();
 		private bool _disposed = false;
 
@@ -53,17 +50,15 @@ namespace Jupiter.Implementation
 
 		private static readonly JsonSerializerOptions DefaultSerializerSettings = ConfigureJsonOptions();
 
-		public DataStoreReplicator(ReplicatorSettings replicatorSettings, ClusterSettings clusterSettings, IDataStoreObjectStore objectStore, ICloudEventPublisher cloudEventPublisher, IHttpClientFactory httpClientFactory, IReplicationLog replicationLog, IServiceCredentials serviceCredentials, Tracer tracer, ILogger<DataStoreReplicator> logger, Meter meter)
+		public DataStoreReplicator(ReplicatorSettings replicatorSettings, ClusterSettings clusterSettings, IHttpClientFactory httpClientFactory, ReplicatorStateStore stateStore, IServiceCredentials serviceCredentials, ILogger<DataStoreReplicator> logger, Meter meter, DataStoreMergeImporter mergeImporter)
 		{
 			_name = replicatorSettings.ReplicatorName;
 			_namespace = new NamespaceId(replicatorSettings.NamespaceToReplicate);
 			_replicatorSettings = replicatorSettings;
-			_objectStore = objectStore;
-			_cloudEventPublisher = cloudEventPublisher;
-			_replicationLog = replicationLog;
+			_stateStore = stateStore;
 			_serviceCredentials = serviceCredentials;
-			_tracer = tracer;
 			_logger = logger;
+			_mergeImporter = mergeImporter;
 
 			if (replicatorSettings.DataStoreTableTypes != null && replicatorSettings.DataStoreTableTypes.Length > 0)
 			{
@@ -98,8 +93,10 @@ namespace Jupiter.Implementation
 				_httpClient.BaseAddress = new Uri(replicatorSettings.ConnectionString);
 			}
 
-			ReplicatorState? replicatorState = _replicationLog.GetReplicatorStateAsync(_namespace, _name).Result;
-			_replicationState = replicatorState == null ? new DataStoreState() : new DataStoreState { LastBucket = replicatorState.LastBucket };
+			_source = replicatorSettings.SourceSite ?? _httpClient.BaseAddress.AbsoluteUri;
+
+			_stateKey = new(_namespace, _name, ReplicatorVersion.DataStore, _source);
+			// Load checkpoints on the first run, after hosted-service startup reconciles remote receipts.
 
 			Info = new ReplicatorInfo(replicatorSettings.ReplicatorName, _namespace, _replicationState);
 
@@ -141,28 +138,30 @@ namespace Jupiter.Implementation
 
 		public async Task<bool> TriggerNewReplicationsAsync()
 		{
-			if (_replicationRunning)
+			if (Interlocked.CompareExchange(ref _replicationRunning, 1, 0) != 0)
 			{
 				_logger.LogDebug("Skipping replication of replicator: {Name} as it was already running.", _name);
 				return false;
 			}
 
 			int countOfReplicationsDone = 0;
-			long newestSegmentSeen = ParseHighWaterMark(_replicationState.LastBucket);
+			long newestSegmentSeen;
 
 			try
 			{
-				LogReplicationHeartbeat();
-
 				if (!_replicationTokenSource.TryReset())
 				{
 					_replicationTokenSource.Dispose();
 					_replicationTokenSource = new CancellationTokenSource();
 				}
 
-				_replicationRunning = true;
 				_replicationFinishedEvent.Reset();
 				CancellationToken replicationToken = _replicationTokenSource.Token;
+
+				LogReplicationHeartbeat();
+				_replicationState.LastBucket = (await _stateStore.ReadAsync(_stateKey, replicationToken))?.LastBucket;
+				ReplicatorState previousState = new() { LastBucket = _replicationState.LastBucket };
+				newestSegmentSeen = ParseHighWaterMark(previousState.LastBucket);
 
 				Info.CountOfRunningReplications = 0;
 
@@ -175,8 +174,8 @@ namespace Jupiter.Implementation
 						break;
 					}
 
-					// never replicate the blob table type, this will be replicated by the blob replicator instead
-					if (type == TableType.Blob)
+					// The registered record type determines whether this table participates in replication.
+					if (!_mergeImporter.SupportsTable(type))
 					{
 						continue;
 					}
@@ -186,20 +185,19 @@ namespace Jupiter.Implementation
 					newestSegmentSeen = Math.Max(newestSegmentSeen, newestForType);
 				}
 
-				// persist a coarse high water mark for observability; replication correctness relies on the local object store diff above
+				// The high water mark is observability only. Full inventories retry every unreceipted/missing segment.
 				string newHighWaterMark = newestSegmentSeen.ToString(System.Globalization.CultureInfo.InvariantCulture);
 				if (newHighWaterMark != _replicationState.LastBucket)
 				{
-					_replicationState.LastBucket = newHighWaterMark;
-					await SaveStateAsync();
+					await SaveStateAsync(newHighWaterMark, previousState);
 				}
 
 				Info.LastRun = DateTime.Now;
 			}
 			finally
 			{
-				_replicationRunning = false;
 				_replicationFinishedEvent.Set();
+				Volatile.Write(ref _replicationRunning, 0);
 			}
 
 			_logger.LogInformation("{Name} finished data store segment replication run. Segments replicated: {Count}", _name, countOfReplicationsDone);
@@ -212,94 +210,47 @@ namespace Jupiter.Implementation
 			LogReplicationHeartbeat();
 
 			DataStoreSegmentReplicationLogEvents remoteSegments = await GetRemoteSegmentsAsync(type, replicationToken);
-
-			int countOfReplicationsDone = 0;
-			long newestSegmentSeen = 0;
-
-			// group by the partition (keyspace + prefix) so we only need to enumerate the local object store once per partition
-			foreach (IGrouping<(KeyspaceId Keyspace, string Prefix), DataStoreSegmentReplicationLogEvent> partition in remoteSegments.Events.GroupBy(e => (e.Keyspace, e.Prefix)))
+			if (remoteSegments.Events.Any(segment => segment.Type != type))
 			{
-				if (replicationToken.IsCancellationRequested)
-				{
-					break;
-				}
-
-				KeyspaceId keyspace = partition.Key.Keyspace;
-				string prefix = partition.Key.Prefix;
-
-				HashSet<DataStoreSegmentId> localSegments = await GetLocalSegmentsAsync(type, keyspace, prefix, replicationToken);
-
-				List<DataStoreSegmentReplicationLogEvent> missingSegments = partition.Where(e => !localSegments.Contains(e.SegmentId)).ToList();
-
-				foreach (DataStoreSegmentReplicationLogEvent segment in partition)
-				{
-					newestSegmentSeen = Math.Max(newestSegmentSeen, segment.SegmentId.AsTimeOffset().ToUnixTimeSeconds());
-				}
-
-				if (missingSegments.Count == 0)
-				{
-					continue;
-				}
-
-				_logger.LogInformation("{Name} found {Count} missing data store segments for {Type} {Keyspace} {Prefix}", _name, missingSegments.Count, type, keyspace, prefix);
-
-				await Parallel.ForEachAsync(missingSegments,
-					new ParallelOptions { MaxDegreeOfParallelism = _replicatorSettings.MaxParallelReplications, CancellationToken = replicationToken },
-					async (segment, ctx) =>
-					{
-						bool replicated = await ReplicateSegmentAsync(segment, ctx);
-						if (replicated)
-						{
-							Interlocked.Increment(ref countOfReplicationsDone);
-						}
-					});
+				throw new InvalidDataException("DataStore inventory contains an unexpected table type.");
 			}
-
-			return (countOfReplicationsDone, newestSegmentSeen);
+			return await MergeTableAsync(remoteSegments, replicationToken);
 		}
 
-		private async Task<bool> ReplicateSegmentAsync(DataStoreSegmentReplicationLogEvent segment, CancellationToken cancellationToken)
+		private async Task<(int, long)> MergeTableAsync(DataStoreSegmentReplicationLogEvents inventory, CancellationToken token)
 		{
-			using TelemetrySpan scope = _tracer.StartActiveSpan("replicator.replicate_datastore_segment")
-				.SetAttribute("operation.name", "replicator.replicate_datastore_segment")
-				.SetAttribute("resource.name", $"{segment.Type}.{segment.Keyspace}.{segment.Prefix}.{segment.SegmentId}")
-				.SetAttribute("keyspace", segment.Keyspace.ToString())
-				.SetAttribute("type", segment.Type.ToString())
-				.SetAttribute("prefix", segment.Prefix);
-
-			LogReplicationHeartbeat();
-
-			string remotePath = $"Objects/{segment.Type}/{segment.Keyspace}/{segment.Prefix}/{segment.SegmentId}.bulk";
-			FileInfo tempFile = new FileInfo(Path.Combine(Path.GetTempPath(), $"datastore-replicator-{Guid.NewGuid()}.bulk"));
-
-			try
-			{
-				bool downloaded = await DownloadSegmentToFileAsync(segment, tempFile, cancellationToken);
-				if (!downloaded)
+			int completed = 0;
+			long newest = inventory.Events.Count == 0 ? 0 : inventory.Events.Max(segment => segment.SegmentId.AsTimeOffset().ToUnixTimeSeconds());
+			await Parallel.ForEachAsync(inventory.Events.GroupBy(segment => (segment.Keyspace, segment.Prefix)),
+				new ParallelOptions { MaxDegreeOfParallelism = _replicatorSettings.MaxParallelReplications, CancellationToken = token },
+				async (partition, cancellationToken) =>
 				{
-					return false;
-				}
-
-				// write the segment into the local object store so it lives in this region just like a locally written segment
-				await _objectStore.PutFileAsync(segment.Keyspace, tempFile, remotePath, cancellationToken);
-
-				// publish that a new segment is available just like if we wrote it locally
-				await _cloudEventPublisher.PublishMessageAsync(new DataStoreNewSegmentMessage(segment.Keyspace, segment.Type, segment.Prefix, segment.SegmentId));
-
-				_logger.LogDebug("{Name} replicated data store segment {Segment} for {Type} {Keyspace} {Prefix}", _name, segment.SegmentId, segment.Type, segment.Keyspace, segment.Prefix);
-				return true;
-			}
-			finally
-			{
-				if (tempFile.Exists)
-				{
-					tempFile.Delete();
-				}
-			}
+					foreach (DataStoreSegmentReplicationLogEvent segment in partition.OrderBy(segment => segment.SegmentId))
+					{
+						try
+						{
+							LogReplicationHeartbeat();
+							if (await _mergeImporter.ImportAsync(_source, segment,
+								(file, downloadToken) => DownloadSegmentToFileAsync(segment, file, downloadToken), cancellationToken))
+							{
+								Interlocked.Increment(ref completed);
+							}
+						}
+						catch (Exception exception) when (exception is not OperationCanceledException)
+						{
+							_logger.LogError(exception, "{Name} failed to merge segment {Segment} for {Keyspace}/{Prefix}; the next inventory will retry it", _name, segment.SegmentId, segment.Keyspace, segment.Prefix);
+						}
+					}
+				});
+			return (completed, newest);
 		}
 
 		private async Task<bool> DownloadSegmentToFileAsync(DataStoreSegmentReplicationLogEvent segment, FileInfo destination, CancellationToken cancellationToken)
 		{
+			if (segment.Size < CbObjectStreamHeader.HeaderSize)
+			{
+				throw new InvalidDataException("DataStore segment inventory contains an invalid size.");
+			}
 			Uri uri = new Uri($"/api/v1/replication-log/datastore/{segment.Type}/{segment.Keyspace}/{segment.Prefix}/{segment.SegmentId}", UriKind.Relative);
 
 			const int RetryAttempts = 3;
@@ -325,7 +276,22 @@ namespace Jupiter.Implementation
 
 					await using Stream s = await response.Content.ReadAsStreamAsync(cancellationToken);
 					await using FileStream fs = new FileStream(destination.FullName, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.Asynchronous);
-					await s.CopyToAsync(fs, cancellationToken);
+					byte[] buffer = new byte[65536];
+					long remaining = segment.Size;
+					while (remaining > 0)
+					{
+						int read = await s.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, remaining)), cancellationToken);
+						if (read == 0)
+						{
+							throw new EndOfStreamException("Incomplete DataStore segment download.");
+						}
+						await fs.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+						remaining -= read;
+					}
+					if (await s.ReadAsync(buffer.AsMemory(0, 1), cancellationToken) != 0)
+					{
+						throw new InvalidDataException("DataStore segment exceeds its advertised size.");
+					}
 					return true;
 				}
 				catch (HttpRequestException e)
@@ -351,6 +317,10 @@ namespace Jupiter.Implementation
 		private async Task<DataStoreSegmentReplicationLogEvents> GetRemoteSegmentsAsync(TableType type, CancellationToken cancellationToken)
 		{
 			Uri uri = new Uri($"/api/v1/replication-log/datastore/{type}/segments", UriKind.Relative);
+			// ResponseHeadersRead ends HttpClient's timeout at the headers; retain it through JSON parsing.
+			using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+			timeout.CancelAfter(_httpClient.Timeout);
+			CancellationToken requestToken = timeout.Token;
 
 			HttpResponseMessage? response = null;
 			Exception? lastException = null;
@@ -360,7 +330,7 @@ namespace Jupiter.Implementation
 				using HttpRequestMessage request = await BuildHttpRequestAsync(HttpMethod.Get, uri);
 				try
 				{
-					response = await _httpClient.SendAsync(request, cancellationToken);
+					response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, requestToken);
 					break;
 				}
 				catch (HttpRequestException e)
@@ -384,39 +354,16 @@ namespace Jupiter.Implementation
 				throw new Exception("Data store segment list response never set", lastException);
 			}
 
-			response.EnsureSuccessStatusCode();
-			string body = await response.Content.ReadAsStringAsync(cancellationToken);
-
-			DataStoreSegmentReplicationLogEvents? result = JsonSerializer.Deserialize<DataStoreSegmentReplicationLogEvents>(body, DefaultSerializerSettings);
+			using HttpResponseMessage completedResponse = response;
+			completedResponse.EnsureSuccessStatusCode();
+			await using Stream body = await completedResponse.Content.ReadAsStreamAsync(requestToken);
+			DataStoreSegmentReplicationLogEvents? result = await JsonSerializer.DeserializeAsync<DataStoreSegmentReplicationLogEvents>(body, DefaultSerializerSettings, requestToken);
 			if (result?.Events == null)
 			{
-				throw new Exception($"Failed to deserialize data store segment list for {type}. Body: {body}");
+				throw new InvalidDataException($"Failed to deserialize data store segment list for {type}.");
 			}
 
 			return result;
-		}
-
-		private async Task<HashSet<DataStoreSegmentId>> GetLocalSegmentsAsync(TableType type, KeyspaceId keyspace, string prefix, CancellationToken cancellationToken)
-		{
-			HashSet<DataStoreSegmentId> localSegments = new HashSet<DataStoreSegmentId>();
-
-			string remotePathBase = $"Objects/{type}/{keyspace}/{prefix}/";
-			await foreach (DataStoreFile file in _objectStore.EnumerateFilesAsync(keyspace, remotePathBase, cancellationToken))
-			{
-				string fileName = file.Path;
-				if (!fileName.EndsWith(".bulk", StringComparison.OrdinalIgnoreCase))
-				{
-					continue;
-				}
-
-				string segmentText = fileName.Substring(0, fileName.Length - ".bulk".Length);
-				if (DataStoreSegmentId.TryParse(segmentText, out DataStoreSegmentId segmentId))
-				{
-					localSegments.Add(segmentId);
-				}
-			}
-
-			return localSegments;
 		}
 
 		private async Task<HttpRequestMessage> BuildHttpRequestAsync(HttpMethod httpMethod, Uri uri)
@@ -446,15 +393,22 @@ namespace Jupiter.Implementation
 			return 0;
 		}
 
-		private async Task SaveStateAsync()
+		private async Task SaveStateAsync(string? lastBucket, ReplicatorState? expectedOldState = null)
 		{
-			await _replicationLog.UpdateReplicatorStateAsync(_namespace, _name, new ReplicatorState { LastBucket = _replicationState.LastBucket });
+			if (await _stateStore.WriteAsync(_stateKey, lastBucket, expectedOldState))
+			{
+				_replicationState.LastBucket = lastBucket;
+			}
+			else
+			{
+				_replicationState.LastBucket = (await _stateStore.ReadAsync(_stateKey))?.LastBucket;
+				_logger.LogWarning("Replication state for {Name} changed during processing; preserving the observed checkpoint", _name);
+			}
 		}
 
 		public void SetReplicationOffset(long? state)
 		{
-			_replicationState.LastBucket = state?.ToString(System.Globalization.CultureInfo.InvariantCulture);
-			SaveStateAsync().Wait();
+			SaveStateAsync(state?.ToString(System.Globalization.CultureInfo.InvariantCulture)).GetAwaiter().GetResult();
 		}
 
 		public async Task StopReplicatingAsync()
@@ -474,8 +428,7 @@ namespace Jupiter.Implementation
 
 		public Task DeleteStateAsync()
 		{
-			_replicationState = new DataStoreState();
-			return SaveStateAsync();
+			return SaveStateAsync(null);
 		}
 	}
 

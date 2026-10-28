@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
@@ -589,7 +590,13 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrati
 		{
 			// only segments - a download in progress also lives in here under a temporary name, and uploading that
 			// would publish a partial segment to the object store
-			foreach (FileInfo localFile in stateDirectory.EnumerateFiles("*.bulk"))
+			IEnumerable<FileInfo> localFiles = stateDirectory.EnumerateFiles("*.bulk");
+			if (DataStoreImportReceipt.IsCheckpointPartition(_type, _prefix))
+			{
+				localFiles = localFiles.ToArray();
+			}
+			string? latestCheckpoint = LatestCheckpointFile(localFiles.Where(file => file.Length > CbObjectStreamHeader.HeaderSize).Select(file => file.Name));
+			foreach (FileInfo localFile in localFiles)
 			{
 				// skip uploading the log file we are currently writing to
 				if (string.Equals(Path.GetFileNameWithoutExtension(localFile.FullName), SegmentId.ToString(), StringComparison.OrdinalIgnoreCase))
@@ -604,7 +611,7 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrati
 				}
 
 				// do not upload files which are up for GC as they may have been removed from object store on purpose
-				if (!IsLocalFileAlive(localFile.LastWriteTimeUtc))
+				if (!IsLocalFileAlive(localFile.LastWriteTimeUtc) && localFile.Name != latestCheckpoint)
 				{
 					continue;
 				}
@@ -679,6 +686,14 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrati
 		await _objectStore.DeleteFilesAsync(_keyspaceId, _remotePathBase, cancellationToken);
 	}
 
+	// Each checkpoint partition contains one logical key. Keeping its newest completed segment preserves
+	// idle/reset cursors without keeping all checkpoint history or renewing ordinary import receipts.
+	private string? LatestCheckpointFile(IEnumerable<string> names)
+		=> DataStoreImportReceipt.IsCheckpointPartition(_type, _prefix)
+			? names.Where(name => name.EndsWith(".bulk", StringComparison.OrdinalIgnoreCase) && !name.Equals(_segmentId + ".bulk", StringComparison.OrdinalIgnoreCase))
+				.OrderBy(name => name, StringComparer.Ordinal).LastOrDefault()
+			: null;
+
 	public async Task<int> RunGarbageCollectionAsync(CancellationToken cancellationToken)
 	{
 		// Counted separately, and only the local ones are returned. A segment normally exists in both places, so one
@@ -694,13 +709,19 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrati
 
 			if (stateDirectory.Exists)
 			{
-				foreach (FileInfo localFile in stateDirectory.EnumerateFiles())
+				IEnumerable<FileInfo> localFiles = stateDirectory.EnumerateFiles();
+				if (DataStoreImportReceipt.IsCheckpointPartition(_type, _prefix))
+				{
+					localFiles = localFiles.ToArray();
+				}
+				string? latestCheckpoint = LatestCheckpointFile(localFiles.Where(file => file.Length > CbObjectStreamHeader.HeaderSize).Select(file => file.Name));
+				foreach (FileInfo localFile in localFiles)
 				{
 					cancellationToken.ThrowIfCancellationRequested();
 					lock (_retentionLock)
 					{
 						localFile.Refresh();
-						if (!localFile.Exists || localFile.LastWriteTimeUtc > cutoffUtc ||
+						if (!localFile.Exists || localFile.LastWriteTimeUtc > cutoffUtc || localFile.Name == latestCheckpoint ||
 							localFile.Name.Equals(_segmentId + ".bulk", StringComparison.OrdinalIgnoreCase) || _activeFiles.ContainsKey(localFile.Name))
 						{
 							continue;
@@ -729,7 +750,21 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrati
 			}
 			try
 			{
-				await foreach (DataStoreFile file in _objectStore.EnumerateFilesAsync(_keyspaceId, _remotePathBase, cancellationToken))
+				IAsyncEnumerable<DataStoreFile> remoteFiles = _objectStore.EnumerateFilesAsync(_keyspaceId, _remotePathBase, cancellationToken);
+				if (DataStoreImportReceipt.IsCheckpointPartition(_type, _prefix))
+				{
+					List<DataStoreFile> checkpoints = await remoteFiles.ToListAsync(cancellationToken);
+					string? latestCheckpoint = LatestCheckpointFile(checkpoints.Where(file => file.Size > CbObjectStreamHeader.HeaderSize).Select(file => file.Path));
+					if (latestCheckpoint != null)
+					{
+						lock (_retentionLock)
+						{
+							protectedFiles.Add(latestCheckpoint);
+						}
+					}
+					remoteFiles = checkpoints.ToAsyncEnumerable();
+				}
+				await foreach (DataStoreFile file in remoteFiles)
 				{
 					cancellationToken.ThrowIfCancellationRequested();
 					if (file.LastModifiedUtc > cutoffUtc)

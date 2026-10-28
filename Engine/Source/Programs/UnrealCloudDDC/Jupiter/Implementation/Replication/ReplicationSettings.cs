@@ -90,16 +90,18 @@ namespace Jupiter
 
 		/// <summary>
 		/// For the DataStore replicator only: restricts which data store table types are replicated.
-		/// Leave null or empty to replicate all table types.
+		/// Leave null or empty to replicate all tables whose records support merging.
 		/// </summary>
 		[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1819:Properties should not return arrays", Justification = "Used by serialization")]
 		public string[]? DataStoreTableTypes { get; set; } = null;
+
 	}
 
 	public enum ReplicatorVersion
 	{
 		Refs,
 		Blobs,
+		/// <summary>Merge DataStore records; enable only after merge-aware Ref writes are enabled in every region.</summary>
 		DataStore
 	}
 

@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using EpicGames.Serialization;
 using Jupiter.Common.Implementation;
 using Jupiter.DataStore;
 using Jupiter.Implementation;
@@ -20,6 +21,75 @@ namespace Jupiter.Tests.Unit;
 [TestClass]
 public class BlockPayloadPagingTests
 {
+	[TestMethod]
+	[DataRow("disk")]
+	[DataRow("bulk")]
+	[DataRow("drain")]
+	public async Task MergeMetadataStaysPagedUntilTheRecordIsReadAsync(string mode)
+	{
+		using Fixture fixture = new(targetBlockBytes: 1024 * 1024);
+		DataStoreMergeMetadata metadata = new DataStoreMergeMetadata(new CbObjectId(1, 2, 3), 123, false, true);
+		DataStoreRefRecord[] records = new DataStoreRefRecord[]
+		{
+			new DataStoreRefRecord(new BlobId(new byte[20]), new byte[128]) { Metadata = metadata },
+			new DataStoreRefRecord(new BlobId(new byte[20]), Array.Empty<byte>()) { Metadata = metadata },
+			new DataStoreRefRecord(new BlobId(new byte[20]), Array.Empty<byte>()),
+			new DataStoreRefRecord(new BlobId(new byte[20]), new byte[] { 1 }),
+		};
+		List<(byte Key, byte[] Payload, DateTime Timestamp)> entries = new List<(byte Key, byte[] Payload, DateTime Timestamp)>();
+		for (byte index = 0; index < records.Length; index++)
+		{
+			entries.Add(((byte)(index + 1), DataStoreRefRecord.Serialize(records[index]), DateTime.UtcNow));
+		}
+		if (mode == "disk")
+		{
+			await fixture.Store.BulkLoadFromDiskAsync(EntriesAsync(entries.ToArray()), fixture.Settings.DiskBackedRebuild,
+				fixture.SpoolRoot, NullLogger.Instance, default);
+		}
+		else if (mode == "bulk")
+		{
+			await fixture.Store.BulkLoadAsync(EntriesAsync(entries.ToArray()));
+		}
+		else
+		{
+			foreach ((byte key, byte[] payload, DateTime timestamp) in entries)
+			{
+				fixture.Store.Upsert(Key(key), new DataStorePartitionValue(payload, true, timestamp), deferMerge: true);
+			}
+			Assert.IsTrue(await fixture.Store.DrainAsync());
+		}
+		Assert.AreEqual(0L, fixture.Storage.Statistics.ResidentBytes);
+		int payloadReads = 0;
+		fixture.Storage.BeforeRead = () => payloadReads++;
+		foreach ((byte key, byte[] payload, DateTime _) in entries)
+		{
+			using BlockPartitionStore.ReadLease read = fixture.Store.CaptureRead(Key(key))!;
+			PartitionRecordMetadata header = read.Metadata;
+			Assert.AreEqual(payload.Length, header.PayloadLength);
+			DataStoreRefRecord projected = DataStoreRefRecord.DeserializeMetadata(header.Header.Span, header.PayloadLength);
+			Assert.AreEqual(24, header.Header.Length);
+			Assert.AreEqual(records[key - 1].BlobHash, projected.BlobHash);
+			Assert.AreEqual(0, projected.Blob.Length);
+			if (key <= 2)
+			{
+				Assert.AreEqual(key - 1, payloadReads, "Reading the resident header must not load merge metadata.");
+				Assert.ThrowsExactly<InvalidOperationException>(() => DataStoreRefRecord.Merge(projected, records[key - 1]));
+				DataStorePartitionValue value = await read.ReadAsync(false, default);
+				value.AsObject(out DataStoreRefRecord loaded);
+				Assert.AreEqual(records[key - 1].Metadata, loaded.Metadata);
+				CollectionAssert.AreEqual(records[key - 1].Blob, loaded.Blob);
+				Assert.IsFalse(DataStoreRefRecord.Merge(loaded, records[key - 1]).WriteRequired);
+			}
+			else
+			{
+				Assert.AreEqual(default(DataStoreMergeMetadata), projected.Metadata);
+				Assert.IsFalse(DataStoreRefRecord.Merge(projected, records[key - 1]).WriteRequired);
+			}
+		}
+		Assert.AreEqual(2, payloadReads);
+		Assert.AreEqual(0L, fixture.Storage.Statistics.ResidentBytes, "Merge reads must not populate the foreground payload cache.");
+	}
+
 	[TestMethod]
 	public void ColdWritePoolReusesReturnedBufferWithoutSharingActiveRentals()
 	{
@@ -107,7 +177,7 @@ public class BlockPayloadPagingTests
 			using BlockPartitionStore.ReadLease read = fixture.Store.CaptureRead(Key(key))!;
 			Assert.AreEqual(timestamp, read.Metadata.LastLogWriteTimeUtc);
 			Assert.IsTrue(read.Metadata.IsFinalized);
-			Assert.IsTrue(read.Metadata.Header.Span.SequenceEqual(payloads[key - 1].AsSpan(0, 24)));
+			Assert.IsTrue(read.Metadata.Header.Span.SequenceEqual(payloads[key - 1].AsSpan(0, DataStoreRefRecord.PayloadHeaderLength)));
 			CollectionAssert.AreEqual(payloads[key - 1], (await read.ReadAsync(false, default)).GetFirstRow());
 		}
 		Assert.AreEqual(0L, fixture.Storage.Statistics.ResidentBytes);

@@ -19,7 +19,7 @@ namespace Jupiter.DataStore;
 
 public enum TableType
 {
-	Blob, Ref, Cid
+	Blob, Ref, Cid, ImportReceipt
 }
 
 /// <summary>
@@ -54,6 +54,12 @@ public interface IDataStoreTableService
 	/// Returns a table instance given its type that derived from IDataStoreTableObject 
 	/// </summary>
 	DataStoreTable<T> GetTableByType<T>() where T : struct, IDataStoreTableObject<T>;
+
+	/// <summary>Whether the registered record type supports merge imports.</summary>
+	bool SupportsMerging(TableType type);
+
+	/// <summary>Decode and merge an imported record through its registered table and normal regional log.</summary>
+	Task<bool> MergeAsync(TableType type, KeyspaceId keyspace, string prefix, DataStorePartitionKey key, byte[] payload, CancellationToken token);
 
 	/// <summary>
 	/// Returns all known table types
@@ -111,7 +117,7 @@ public class DataStoreTableService : IDataStoreTableService
 	private readonly IServiceProvider _provider;
 	private readonly Tracer _tracer;
 	private readonly ILogger<DataStoreTableService> _logger;
-	private readonly ConcurrentDictionary<TableType, object> _tables = new ConcurrentDictionary<TableType, object>();
+	private readonly ConcurrentDictionary<TableType, IDataStoreMergeTable> _tables = new ConcurrentDictionary<TableType, IDataStoreMergeTable>();
 	private readonly ConcurrentDictionary<string, TableType> _typeToName = new ConcurrentDictionary<string, TableType>();
 
 	private readonly DataStoreTable<DataStoreBlobRecord> _blobTable;
@@ -127,6 +133,7 @@ public class DataStoreTableService : IDataStoreTableService
 		// define the schema
 		_blobTable = AddTableOfType<DataStoreBlobRecord>(TableType.Blob);
 		AddTableOfType<DataStoreCidRecord>(TableType.Cid);
+		AddTableOfType<DataStoreImportReceipt>(TableType.ImportReceipt);
 		AddTableOfType<DataStoreRefRecord>(TableType.Ref, OnRefWrittenAsync);
 	}
 
@@ -208,6 +215,9 @@ public class DataStoreTableService : IDataStoreTableService
 			case TableType.Cid:
 				await HydrateTableByTypeAsync<DataStoreCidRecord>(keyspace, prefix, cancellationToken);
 				break;
+			case TableType.ImportReceipt:
+				await HydrateTableByTypeAsync<DataStoreImportReceipt>(keyspace, prefix, cancellationToken);
+				break;
 			default:
 				throw new NotImplementedException($"Unknown table type {type}");
 		}
@@ -225,6 +235,9 @@ public class DataStoreTableService : IDataStoreTableService
 				break;
 			case TableType.Cid:
 				await IncrementallyHydrateTableByTypeAsync<DataStoreCidRecord>(keyspace, prefix, segmentId, cancellationToken);
+				break;
+			case TableType.ImportReceipt:
+				await IncrementallyHydrateTableByTypeAsync<DataStoreImportReceipt>(keyspace, prefix, segmentId, cancellationToken);
 				break;
 			default:
 				throw new NotImplementedException($"Unknown table type {type}");
@@ -265,7 +278,7 @@ public class DataStoreTableService : IDataStoreTableService
 		string typeName = typeof(T).Name;
 		if (_typeToName.TryGetValue(typeName, out TableType tableName))
 		{
-			if (_tables.TryGetValue(tableName, out object? o))
+			if (_tables.TryGetValue(tableName, out IDataStoreMergeTable? o))
 			{
 				if (o is DataStoreTable<T> table)
 				{
@@ -298,6 +311,9 @@ public class DataStoreTableService : IDataStoreTableService
 			case TableType.Cid:
 				await GcTableByTypeAsync<DataStoreCidRecord>(keyspace, prefix, cancellationToken);
 				break;
+			case TableType.ImportReceipt:
+				await GcTableByTypeAsync<DataStoreImportReceipt>(keyspace, prefix, cancellationToken);
+				break;
 			default:
 				throw new NotImplementedException($"Unknown table type {type}");
 		}
@@ -319,6 +335,8 @@ public class DataStoreTableService : IDataStoreTableService
 				return await RebuildTableByTypeAsync<DataStoreBlobRecord>(keyspace, prefix, cancellationToken);
 			case TableType.Cid:
 				return await RebuildTableByTypeAsync<DataStoreCidRecord>(keyspace, prefix, cancellationToken);
+			case TableType.ImportReceipt:
+				return await RebuildTableByTypeAsync<DataStoreImportReceipt>(keyspace, prefix, cancellationToken);
 			default:
 				throw new NotImplementedException($"Unknown table type {type}");
 		}
@@ -340,6 +358,10 @@ public class DataStoreTableService : IDataStoreTableService
 		{
 			yield return pending;
 		}
+		foreach (PendingRebuild pending in GetTableByType<DataStoreImportReceipt>().GetPendingRebuilds())
+		{
+			yield return pending;
+		}
 	}
 
 	public IEnumerable<PendingPartitionMaintenance> GetPendingMaintenance()
@@ -356,6 +378,10 @@ public class DataStoreTableService : IDataStoreTableService
 		{
 			yield return pending;
 		}
+		foreach (PendingPartitionMaintenance pending in GetTableByType<DataStoreImportReceipt>().GetPendingMaintenance())
+		{
+			yield return pending;
+		}
 	}
 
 	public Task<PartitionMaintenanceOutcome> MaintainPrefixAsync(TableType type, KeyspaceId keyspace, string prefix, CancellationToken cancellationToken)
@@ -368,6 +394,8 @@ public class DataStoreTableService : IDataStoreTableService
 				return GetTableByType<DataStoreBlobRecord>().MaintainPrefixAsync(keyspace, prefix, cancellationToken);
 			case TableType.Cid:
 				return GetTableByType<DataStoreCidRecord>().MaintainPrefixAsync(keyspace, prefix, cancellationToken);
+			case TableType.ImportReceipt:
+				return GetTableByType<DataStoreImportReceipt>().MaintainPrefixAsync(keyspace, prefix, cancellationToken);
 			default:
 				throw new NotImplementedException($"Unknown table type {type}");
 		}
@@ -389,6 +417,8 @@ public class DataStoreTableService : IDataStoreTableService
 				return await DehydrateTableByTypeAsync<DataStoreBlobRecord>(keyspace, prefix, cancellationToken);
 			case TableType.Cid:
 				return await DehydrateTableByTypeAsync<DataStoreCidRecord>(keyspace, prefix, cancellationToken);
+			case TableType.ImportReceipt:
+				return await DehydrateTableByTypeAsync<DataStoreImportReceipt>(keyspace, prefix, cancellationToken);
 			default:
 				throw new NotImplementedException($"Unknown table type {type}");
 		}
@@ -404,9 +434,22 @@ public class DataStoreTableService : IDataStoreTableService
 				return GetTableByType<DataStoreBlobRecord>().IsPrefixHydrated(keyspace, prefix);
 			case TableType.Cid:
 				return GetTableByType<DataStoreCidRecord>().IsPrefixHydrated(keyspace, prefix);
+			case TableType.ImportReceipt:
+				return GetTableByType<DataStoreImportReceipt>().IsPrefixHydrated(keyspace, prefix);
 			default:
 				throw new NotImplementedException($"Unknown table type {type}");
 		}
+	}
+
+	public bool SupportsMerging(TableType type) => _tables.TryGetValue(type, out IDataStoreMergeTable? table) && table.SupportsMerging;
+
+	public Task<bool> MergeAsync(TableType type, KeyspaceId keyspace, string prefix, DataStorePartitionKey key, byte[] payload, CancellationToken token)
+	{
+		if (!SupportsMerging(type))
+		{
+			throw new NotSupportedException($"Table {type} does not support merge imports.");
+		}
+		return _tables[type].MergeAsync(keyspace, prefix, key, payload, token);
 	}
 
 	public IEnumerable<TableType> GetTableTypes()

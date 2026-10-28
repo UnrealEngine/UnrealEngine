@@ -12,7 +12,13 @@ using Microsoft.Extensions.Options;
 
 namespace Jupiter.DataStore;
 
-public class DataStoreTable<TObjectType> where TObjectType : struct, IDataStoreTableObject<TObjectType>
+internal interface IDataStoreMergeTable
+{
+	bool SupportsMerging { get; }
+	Task<bool> MergeAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, byte[] payload, CancellationToken token);
+}
+
+public class DataStoreTable<TObjectType> : IDataStoreMergeTable where TObjectType : struct, IDataStoreTableObject<TObjectType>
 {
 	private readonly IServiceProvider _provider;
 	private readonly TableType _typeName;
@@ -43,6 +49,27 @@ public class DataStoreTable<TObjectType> where TObjectType : struct, IDataStoreT
 		DataStoreTablePartition<TObjectType> partition = partitions.GetOrAdd(prefix, _ => new DataStoreTablePartition<TObjectType>(_provider, keyspace, _typeName, prefix, _storeSelection, _onObjectWritten));
 
 		await partition.InsertAsync(key, record, isFinalized, cancellationToken);
+	}
+
+	bool IDataStoreMergeTable.SupportsMerging => TObjectType.MergeCapabilities != DataStoreMergeCapabilities.None;
+
+	Task<bool> IDataStoreMergeTable.MergeAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, byte[] payload, CancellationToken token)
+	{
+		TObjectType.Deserialize(payload, out TObjectType record);
+		TObjectType.ValidateImport(record);
+		return MergeAsync(keyspace, prefix, key, TObjectType.WithStorageState(record, true), token);
+	}
+
+	internal async Task<bool> MergeAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, TObjectType record, CancellationToken token)
+	{
+		DataStoreTablePartition<TObjectType> partition = await GetPartitionForPrefixAsync(keyspace, prefix, token);
+		return await partition.MergeAsync(key, record, token);
+	}
+
+	internal async Task<DataStorePartitionValue?> ReadWithoutRefreshAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, CancellationToken token)
+	{
+		DataStoreTablePartition<TObjectType> partition = await GetPartitionForPrefixAsync(keyspace, prefix, token);
+		return await partition.ReadWithoutRefreshAsync(key, token);
 	}
 
 	public async Task EnsureRefreshAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, CancellationToken cancellationToken, bool onRequestPath = true)

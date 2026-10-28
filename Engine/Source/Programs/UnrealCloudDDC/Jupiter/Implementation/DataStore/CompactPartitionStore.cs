@@ -316,7 +316,7 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore, IPartitionP
 			return 0;
 		}
 
-		long previousSize = EffectiveSize(key);
+		long previousSize = GetPayloadLength(key);
 		long previousDeltaSize = DeltaPayloadSize(key);
 
 		// lock-free publish of the write; overwrites any prior delta entry or tombstone for this key
@@ -330,7 +330,7 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore, IPartitionP
 
 	public long Remove(DataStorePartitionKey key, bool deferMerge = false)
 	{
-		long previousSize = EffectiveSize(key);
+		long previousSize = GetPayloadLength(key);
 		if (previousSize < 0)
 		{
 			// not present
@@ -586,7 +586,7 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore, IPartitionP
 	}
 
 	/// <summary>Current byte size of the value stored under a key, or -1 if absent or tombstoned</summary>
-	private long EffectiveSize(DataStorePartitionKey key)
+	internal long GetPayloadLength(DataStorePartitionKey key)
 	{
 		if (_delta.TryGetValue(key, out DeltaEntry entry))
 		{

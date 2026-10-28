@@ -235,6 +235,11 @@ namespace Jupiter.Controllers
 				return accessResult;
 			}
 
+			if (type == TableType.ImportReceipt)
+			{
+				return NotFound();
+			}
+
 			List<DataStoreSegmentReplicationLogEvent> events = new List<DataStoreSegmentReplicationLogEvent>();
 
 			await foreach ((KeyspaceId keyspace, string prefix) in _dataStoreObjectStore.EnumeratePrefixesAsync(type, cancellationToken))
@@ -285,6 +290,11 @@ namespace Jupiter.Controllers
 			if (accessResult != null)
 			{
 				return accessResult;
+			}
+
+			if (type == TableType.ImportReceipt)
+			{
+				return NotFound();
 			}
 
 			string remotePath = $"Objects/{type}/{keyspace}/{prefix}/{segmentId}.bulk";

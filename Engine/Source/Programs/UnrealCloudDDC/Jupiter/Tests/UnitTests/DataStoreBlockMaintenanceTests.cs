@@ -113,16 +113,23 @@ public class DataStoreBlockMaintenanceTests
 	public async Task AllCompatibleTablesAreDiscoveredAndColdCandidatesStayColdAsync()
 	{
 		await using Fixture fixture = new();
-		async Task SeedAsync<T>(TableType type) where T : struct, IDataStoreTableObject<T>
+		async Task SeedAsync<T>(TableType type, T record) where T : struct, IDataStoreTableObject<T>
 		{
 			DataStoreTable<T> table = fixture.Tables.GetTableByType<T>();
 			DataStoreTablePartition<T> partition = await fixture.PartitionAsync(table, type.ToString());
+			ReplayLog log = fixture.Log(type.ToString());
+			await log.DropPartitionAsync(default);
+			byte[] payload = T.Serialize(record);
+			for (int i = 0; i < 3; i++)
+			{
+				await log.InsertAsync(Key(i), payload);
+			}
 			await partition.EnsureHydrationAsync(default);
-			Store(partition).Upsert(Key(7), new(Payload(7), true), deferMerge: true);
+			Store(partition).Upsert(Key(7), new(payload, true), deferMerge: true);
 		}
-		await SeedAsync<DataStoreRefRecord>(TableType.Ref);
-		await SeedAsync<DataStoreBlobRecord>(TableType.Blob);
-		await SeedAsync<DataStoreCidRecord>(TableType.Cid);
+		await SeedAsync(TableType.Ref, new DataStoreRefRecord(BlobId.FromBlob(new byte[] { 7 }), new byte[] { 7 }));
+		await SeedAsync(TableType.Blob, Record(7));
+		await SeedAsync(TableType.Cid, new DataStoreCidRecord(BlobId.FromBlob(new byte[] { 7 })));
 		CollectionAssert.AreEquivalent(new[] { TableType.Ref, TableType.Blob, TableType.Cid }, fixture.Tables.GetPendingMaintenance().Select(x => x.Type).ToArray());
 		await fixture.Scheduler.OnRunAsync(default);
 		Assert.AreEqual(0, fixture.Tables.GetPendingMaintenance().Count());

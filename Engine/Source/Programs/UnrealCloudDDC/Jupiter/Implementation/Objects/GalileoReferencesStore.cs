@@ -74,6 +74,10 @@ namespace Jupiter.Implementation
 							RepairInBackground(ns, bucket, key, authoritativeRecord);
 						}
 					}
+					else if (authoritativeRecord.IsFinalized && !datastoreRecord.IsFinalized && _settings.CurrentValue.Repair)
+					{
+						RepairInBackground(ns, bucket, key, authoritativeRecord, finalizeOnly: true);
+					}
 				}
 				catch (PartitionStateIncompleteException e)
 				{
@@ -90,11 +94,11 @@ namespace Jupiter.Implementation
 			}
 		}
 
-		private void RepairInBackground(NamespaceId ns, BucketId bucket, RefId key, RefRecord refRecord)
+		private void RepairInBackground(NamespaceId ns, BucketId bucket, RefId key, RefRecord refRecord, bool finalizeOnly = false)
 		{
 			// Capture the Scylla state before returning the mutable record to the caller.
 			// Retain inline payloads; blob stores are responsible for migrating external payloads.
-			byte[] payload = refRecord.InlinePayload is byte[] inlinePayload ? inlinePayload.AsSpan().ToArray() : Array.Empty<byte>();
+			byte[] payload = !finalizeOnly && refRecord.InlinePayload is byte[] inlinePayload ? inlinePayload.AsSpan().ToArray() : Array.Empty<byte>();
 			BlobId blobIdentifier = refRecord.BlobIdentifier;
 			bool isFinalized = refRecord.IsFinalized;
 			_ = _runBackgroundTask("galileo.repair.ref", async () =>
@@ -103,7 +107,15 @@ namespace Jupiter.Implementation
 				{
 					// The repair must not be cancelled when the request completes or disconnects.
 					_telemetry.RecordAttempt("ref", ns);
-					await _datastoreReferenceStore.PutAsync(ns, bucket, key, blobIdentifier, payload, isFinalized, allowOverwrite: true, cancellationToken: CancellationToken.None);
+					if (finalizeOnly)
+					{
+						// Preserve mutation and freshness, and reject a different payload observed by finalization.
+						await _datastoreReferenceStore.FinalizeAsync(ns, bucket, key, blobIdentifier, CancellationToken.None);
+					}
+					else
+					{
+						await _datastoreReferenceStore.PutAsync(ns, bucket, key, blobIdentifier, payload, isFinalized, allowOverwrite: true, cancellationToken: CancellationToken.None);
+					}
 					_telemetry.RecordCompleted("ref", ns, success: true);
 				}
 				catch (Exception e)

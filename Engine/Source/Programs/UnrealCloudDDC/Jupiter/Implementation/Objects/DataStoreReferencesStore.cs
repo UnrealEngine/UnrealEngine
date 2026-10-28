@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using EpicGames.Core;
 using Jupiter.Common;
 using Jupiter.DataStore;
+using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
 
 namespace Jupiter.Implementation;
@@ -18,11 +19,13 @@ namespace Jupiter.Implementation;
 public class DataStoreReferencesStore : IReferencesStore
 {
 	private readonly Tracer _tracer;
+	private readonly IOptionsMonitor<DataStoreSettings> _settings;
 	private readonly INamespacePolicyResolver _namespacePolicyResolver;
 	private readonly DataStoreTable<DataStoreRefRecord> _refTable;
 
-	public DataStoreReferencesStore(IDataStoreTableService tableService, Tracer tracer, INamespacePolicyResolver namespacePolicyResolver)
+	public DataStoreReferencesStore(IDataStoreTableService tableService, Tracer tracer, INamespacePolicyResolver namespacePolicyResolver, IOptionsMonitor<DataStoreSettings> settings)
 	{
+		_settings = settings;
 		_tracer = tracer;
 		_namespacePolicyResolver = namespacePolicyResolver;
 		_refTable = tableService.GetTableByType<DataStoreRefRecord>();
@@ -76,7 +79,13 @@ public class DataStoreReferencesStore : IReferencesStore
 			}
 		}
 
-		await _refTable.InsertAsync(keyspace, bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key), new DataStoreRefRecord(blobHash, blob), isFinalized, cancellationToken);
+		DataStoreRefRecord record = new DataStoreRefRecord(blobHash, blob);
+		if (_settings.CurrentValue.RefMergeWritesEnabled)
+		{
+			record.Metadata = DataStoreMergeMetadata.CreateMutation(DateTime.UtcNow, isFinalized: isFinalized);
+			record = DataStoreRefRecord.WithFinalization(record, partitionValue?.IsFinalized == true);
+		}
+		await _refTable.InsertAsync(keyspace, bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key), record, isFinalized, cancellationToken);
 	}
 
 	public async Task<RefWriteResult> FinalizeAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobIdentifier, CancellationToken cancellationToken = default)
@@ -86,10 +95,18 @@ public class DataStoreReferencesStore : IReferencesStore
 		DataStorePartitionValue? value = await _refTable.FindAsync(keyspace, bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key), consistentRead: true, cancellationToken: cancellationToken);
 		if (value == null)
 		{
-			throw new Exception("value not available when finalizing");
+			throw new RefNotFoundException(ns, bucket, key);
 		}
 
 		value.Value.AsObject(out DataStoreRefRecord record);
+		if (record.BlobHash != blobIdentifier.AsIoHash())
+		{
+			throw new ObjectHashMismatchException(ns, bucket, key, blobIdentifier, BlobId.FromIoHash(record.BlobHash));
+		}
+		if (_settings.CurrentValue.RefMergeWritesEnabled)
+		{
+			record.Metadata = record.Metadata with { IsFinalized = true };
+		}
 		await _refTable.InsertAsync(keyspace, bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key), record, true, cancellationToken);
 		return RefWriteResult.Complete;
 	}
@@ -151,7 +168,19 @@ public class DataStoreReferencesStore : IReferencesStore
 	public async Task<bool> DeleteAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken = default)
 	{
 		using DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.ref_delete");
-		await _refTable.DeleteAsync(GetKeyspace(ns), bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key), cancellationToken);
+		if (_settings.CurrentValue.RefMergeWritesEnabled)
+		{
+			DataStoreRefRecord tombstone = new DataStoreRefRecord
+			{
+				Blob = Array.Empty<byte>(),
+				Metadata = DataStoreMergeMetadata.CreateMutation(DateTime.UtcNow, isDeleted: true),
+			};
+			await _refTable.InsertAsync(GetKeyspace(ns), bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key), tombstone, false, cancellationToken);
+		}
+		else
+		{
+			await _refTable.DeleteAsync(GetKeyspace(ns), bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key), cancellationToken);
+		}
 
 		return true;
 	}
@@ -186,23 +215,136 @@ public class DataStoreReferencesStore : IReferencesStore
 
 internal record struct DataStoreRefRecord : IDataStoreTableObject<DataStoreRefRecord>
 {
+	public static DataStoreMergeCapabilities MergeCapabilities => DataStoreMergeCapabilities.Mutation | DataStoreMergeCapabilities.Freshness | DataStoreMergeCapabilities.StickyFinalization;
+
 	private const int HashLength = 20;
-	public static int PayloadHeaderLength => HashLength + sizeof(int);
+	private const int LegacyHeaderLength = HashLength + sizeof(int);
+	private const int VersionedHeaderLength = LegacyHeaderLength + DataStoreMergeMetadata.SerializedLength;
+	// Keep merge metadata in the paged record; ordinary hash/length lookups retain only the legacy prefix.
+	public static int PayloadHeaderLength => LegacyHeaderLength;
 
-	public static void ValidatePayloadHeader(ReadOnlySpan<byte> header, int serializedLength) => ReadHeader(header, serializedLength);
+	private DataStoreMergeMetadata? _metadata;
+	private bool _legacyFinalized;
+	private bool _mergeMetadataIsPaged;
+	private int? _projectedPayloadLength;
 
-	private static IoHash ReadHeader(ReadOnlySpan<byte> header, int serializedLength)
+	public DataStoreMergeMetadata Metadata
 	{
-		if (serializedLength < PayloadHeaderLength || header.Length < PayloadHeaderLength
-			|| BinaryPrimitives.ReadInt32LittleEndian(header[HashLength..]) != serializedLength - PayloadHeaderLength)
+		get => _mergeMetadataIsPaged
+			? throw new InvalidOperationException("Load the paged Ref record before accessing merge metadata.")
+			: _metadata ?? DataStoreMergeMetadata.FromLegacy(false, _legacyFinalized);
+		set
+		{
+			_metadata = value;
+			_mergeMetadataIsPaged = false;
+		}
+	}
+
+	public static (bool IsDeleted, bool IsFinalized) ReadStorageState(ReadOnlySpan<byte> payload, bool legacyFinalized)
+	{
+		if (payload.IsEmpty)
+		{
+			return (true, false);
+		}
+		DataStoreRefRecord record = DeserializeMetadata(payload, payload.Length);
+		return record._metadata is { } metadata ? (metadata.IsDeleted, metadata.IsFinalized) : (false, legacyFinalized);
+	}
+
+	public static bool MergeOnWrite(DataStoreRefRecord record) => record._metadata.HasValue;
+
+	public static bool MayContainTombstone(long serializedLength)
+		// Only an empty native record can be a tombstone. Its full record is just 46 bytes.
+		=> serializedLength == VersionedHeaderLength;
+
+	public static DataStoreRefRecord WithStorageState(DataStoreRefRecord record, bool isFinalized)
+	{
+		record._legacyFinalized = isFinalized;
+		return record;
+	}
+
+	public static DataStoreRefRecord WithFinalization(DataStoreRefRecord record, bool isFinalized)
+	{
+		if (record._metadata.HasValue)
+		{
+			record.Metadata = record.Metadata with { IsFinalized = !record.Metadata.IsDeleted && (record.Metadata.IsFinalized || isFinalized) };
+		}
+		return record;
+	}
+
+	public static DataStoreRefRecord Refresh(DataStoreRefRecord record, DateTime utcNow, bool nativeWrites)
+	{
+		if (nativeWrites || record._metadata.HasValue)
+		{
+			record.Metadata = record.Metadata.Refresh(utcNow);
+		}
+		return record;
+	}
+
+	public static void ValidatePayloadHeader(ReadOnlySpan<byte> header, int serializedLength) => DeserializeMetadata(header, serializedLength);
+
+	public static DataStoreRefRecord DeserializeMetadata(ReadOnlySpan<byte> header, int serializedLength)
+	{
+		if (serializedLength < LegacyHeaderLength || header.Length < LegacyHeaderLength)
 		{
 			throw new InvalidDataException("Invalid serialized Ref record header.");
 		}
-		return new IoHash(header[..HashLength]);
+		int encodedLength = BinaryPrimitives.ReadInt32LittleEndian(header[HashLength..]);
+		bool versioned = encodedLength < 0;
+		int headerLength = versioned ? VersionedHeaderLength : LegacyHeaderLength;
+		int payloadLength = versioned ? ~encodedLength : encodedLength;
+		if (payloadLength != serializedLength - headerLength)
+		{
+			throw new InvalidDataException("Invalid serialized Ref record length.");
+		}
+		DataStoreRefRecord record = new DataStoreRefRecord
+		{
+			BlobHash = new IoHash(header[..HashLength]),
+			Blob = Array.Empty<byte>(),
+			_projectedPayloadLength = payloadLength,
+			_mergeMetadataIsPaged = versioned,
+		};
+		if (versioned && header.Length >= VersionedHeaderLength)
+		{
+			record.Metadata = DataStoreMergeMetadata.Read(header[LegacyHeaderLength..]);
+			record.ValidateMergeState();
+		}
+		return record;
 	}
 
-	public static DataStoreRefRecord DeserializeMetadata(ReadOnlySpan<byte> header, int serializedLength)
-		=> new() { BlobHash = ReadHeader(header, serializedLength), Blob = Array.Empty<byte>() };
+	public static void ValidateImport(DataStoreRefRecord record)
+	{
+		if (record.Blob.Length != 0 && IoHash.Compute(record.Blob) != record.BlobHash)
+		{
+			throw new InvalidDataException("Imported Ref payload does not match its content hash.");
+		}
+	}
+
+	public static DataStoreMergeResult<DataStoreRefRecord> Merge(DataStoreRefRecord? resident, DataStoreRefRecord incoming)
+	{
+		incoming.ValidateMergeState();
+		if (resident is not { } current)
+		{
+			return new DataStoreMergeResult<DataStoreRefRecord>(incoming, true);
+		}
+		current.ValidateMergeState();
+		bool samePayload = current.Metadata.IsDeleted == incoming.Metadata.IsDeleted && current.BlobHash == incoming.BlobHash;
+		DataStoreMergeMetadata merged = current.Metadata.Merge(incoming.Metadata, samePayload);
+		DataStoreRefRecord selected = incoming.Metadata.MutationId.CompareTo(current.Metadata.MutationId) > 0 ? incoming : current;
+		if (merged != selected.Metadata)
+		{
+			selected.Metadata = merged;
+		}
+		return new DataStoreMergeResult<DataStoreRefRecord>(selected, selected.BlobHash != current.BlobHash || selected.Metadata != current.Metadata);
+	}
+
+	private void ValidateMergeState()
+	{
+		Metadata.Validate();
+		if (Metadata.IsDeleted && (BlobHash != default || (_projectedPayloadLength ?? Blob.Length) != 0))
+		{
+			throw new InvalidDataException("A Ref tombstone cannot contain a live payload.");
+		}
+	}
 
 	public IoHash BlobHash { get; set; }
 
@@ -241,23 +383,37 @@ internal record struct DataStoreRefRecord : IDataStoreTableObject<DataStoreRefRe
 
 	public static byte[] Serialize(DataStoreRefRecord self)
 	{
-		byte[] payload = new byte[PayloadHeaderLength + self.Blob.Length];
+		self.ValidateMergeState();
+		if (self._projectedPayloadLength.HasValue && self._projectedPayloadLength.Value != self.Blob.Length)
+		{
+			throw new InvalidOperationException("A Ref metadata projection must load its payload before serialization.");
+		}
+		int headerLength = self._metadata.HasValue ? VersionedHeaderLength : LegacyHeaderLength;
+		byte[] payload = new byte[checked(headerLength + self.Blob.Length)];
 		MemoryWriter writer = new MemoryWriter(payload);
-
-		writer.WriteFixedLengthBytes(self.BlobHash.ToByteArray().AsSpan()[..HashLength]);
-		writer.WriteInt32(self.Blob.Length);
-		writer.WriteFixedLengthBytes(self.Blob);
-
+		writer.WriteFixedLengthBytes(self.BlobHash.ToByteArray());
+		// Legacy lengths are nonnegative, so their complement unambiguously marks a versioned record.
+		writer.WriteInt32(self._metadata.HasValue ? ~self.Blob.Length : self.Blob.Length);
+		if (self._metadata.HasValue)
+		{
+			self.Metadata.Write(payload.AsSpan(LegacyHeaderLength));
+		}
+		self.Blob.CopyTo(payload, headerLength);
 		return payload;
 	}
 
 	public static void Deserialize(byte[] payload, out DataStoreRefRecord record)
 	{
-		record = new DataStoreRefRecord
+		if (payload.Length == 0)
 		{
-			BlobHash = ReadHeader(payload, payload.Length),
-			Blob = payload.AsSpan(PayloadHeaderLength).ToArray(),
-		};
+			// Empty legacy log entries have no record body or ordering information.
+			record = new DataStoreRefRecord { Blob = Array.Empty<byte>(), Metadata = DataStoreMergeMetadata.FromLegacy(true, false) };
+			return;
+		}
+		record = DeserializeMetadata(payload, payload.Length);
+		int headerLength = record._metadata.HasValue ? VersionedHeaderLength : LegacyHeaderLength;
+		record.Blob = payload.AsSpan(headerLength).ToArray();
+		record._projectedPayloadLength = null;
 	}
 
 	public static bool HasSortKey()

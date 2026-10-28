@@ -131,6 +131,17 @@ namespace Jupiter.FunctionalTests.Replication
 
 	public static class DataStoreSegmentTestData
 	{
+		public static byte[] CreateRecordSegmentBytes(DataStorePartitionKey key, byte[] payload)
+		{
+			using MemoryStream stream = new();
+			new CbObjectStreamHeader().WriteToStream(stream);
+			using BinaryWriter writer = new(stream);
+			writer.Write(key.ToByteArray());
+			writer.Write(payload.Length);
+			writer.Write(payload);
+			return stream.ToArray();
+		}
+
 		/// <summary>
 		/// Builds the bytes of a valid but empty data store segment - just the stream header with no entries. This
 		/// hydrates cleanly to zero records which is all the replication tests need.

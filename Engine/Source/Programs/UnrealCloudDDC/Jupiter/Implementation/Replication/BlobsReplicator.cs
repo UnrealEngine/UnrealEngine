@@ -30,13 +30,15 @@ namespace Jupiter.Implementation
 		private readonly ReplicatorSettings _replicatorSettings;
 		private readonly IBlobService _blobService;
 		private readonly IReplicationLog _replicationLog;
+		private readonly ReplicatorStateStore _stateStore;
+		private readonly ReplicationStateKey _stateKey;
 		private readonly IServiceCredentials _serviceCredentials;
 		private readonly Tracer _tracer;
 		private readonly BufferedPayloadFactory _bufferedPayloadFactory;
 		private readonly HttpClient _httpClient;
 		private readonly NamespaceId _namespace;
-		private BlobsState _replicationState;
-		private bool _replicationRunning;
+		private readonly BlobsState _replicationState = new();
+		private int _replicationRunning;
 		private CancellationTokenSource _replicationTokenSource = new CancellationTokenSource();
 		private bool _disposed = false;
 
@@ -45,13 +47,14 @@ namespace Jupiter.Implementation
 		private static Counter<long>? s_replicationAttempts;
 
 		private static readonly JsonSerializerOptions DefaultSerializerSettings = ConfigureJsonOptions();
-		public BlobsReplicator(ReplicatorSettings replicatorSettings, ClusterSettings clusterSettings, IBlobService blobService, IHttpClientFactory httpClientFactory, IReplicationLog replicationLog, IServiceCredentials serviceCredentials, Tracer tracer, BufferedPayloadFactory bufferedPayloadFactory,ILogger<BlobsReplicator> logger, Meter meter)
+		public BlobsReplicator(ReplicatorSettings replicatorSettings, ClusterSettings clusterSettings, IBlobService blobService, IHttpClientFactory httpClientFactory, IReplicationLog replicationLog, IServiceCredentials serviceCredentials, Tracer tracer, BufferedPayloadFactory bufferedPayloadFactory,ILogger<BlobsReplicator> logger, Meter meter, ReplicatorStateStore stateStore)
 		{
 			_name = replicatorSettings.ReplicatorName;
 			_namespace = new NamespaceId(replicatorSettings.NamespaceToReplicate);
 			_replicatorSettings = replicatorSettings;
 			_blobService = blobService;
 			_replicationLog = replicationLog;
+			_stateStore = stateStore;
 			_serviceCredentials = serviceCredentials;
 			_tracer = tracer;
 			_bufferedPayloadFactory = bufferedPayloadFactory;
@@ -81,18 +84,8 @@ namespace Jupiter.Implementation
 				_httpClient.BaseAddress = new Uri(replicatorSettings.ConnectionString);
 			}
 
-			ReplicatorState? replicatorState = _replicationLog.GetReplicatorStateAsync(_namespace, _name).Result;
-			if (replicatorState == null)
-			{
-				_replicationState = new BlobsState();
-			}
-			else
-			{
-				_replicationState = new BlobsState()
-				{
-					LastBucket = replicatorState.LastBucket,
-				};
-			}
+			_stateKey = new(_namespace, _name, ReplicatorVersion.Blobs, replicatorSettings.SourceSite ?? _httpClient.BaseAddress.AbsoluteUri);
+			// Load checkpoints on the first run, after hosted-service startup reconciles remote receipts.
 
 			Info = new ReplicatorInfo(replicatorSettings.ReplicatorName, _namespace, _replicationState);
 
@@ -152,26 +145,22 @@ namespace Jupiter.Implementation
 		/// </summary>
 		/// <param name="newState">New state to persist</param>
 		/// <param name="expectedOldState">Optional old state that is expected to exist before persisting the new state</param>
-		private async Task<bool> SaveStateAsync(BlobsState newState, BlobsState? expectedOldState = null)
+		/// <param name="token">Cancellation token for checkpoint persistence</param>
+		private async Task<bool> SaveStateAsync(BlobsState newState, BlobsState? expectedOldState = null, CancellationToken token = default)
 		{
-			if (expectedOldState != null)
+			if (!await _stateStore.WriteAsync(_stateKey, newState.LastBucket, expectedOldState, token))
 			{
-				ReplicatorState? existingState = await _replicationLog.GetReplicatorStateAsync(Info.NamespaceToReplicate, _name);
-
-				if (existingState != null && existingState.LastBucket != expectedOldState.LastBucket)
-				{
-					_logger.LogWarning("Existing replicator state for {Name} does not match expected value ({Expected} != {Actual}). Skipping persistence of new state.", _name, expectedOldState.LastBucket, existingState.LastBucket);
-					return false;
-				}
+				_replicationState.LastBucket = (await _stateStore.ReadAsync(_stateKey, token))?.LastBucket;
+				_logger.LogWarning("Existing replicator state for {Name} changed; preserving the observed checkpoint", _name);
+				return false;
 			}
-			
-			await _replicationLog.UpdateReplicatorStateAsync(Info.NamespaceToReplicate, _name, new ReplicatorState { LastBucket = newState.LastBucket });
+			_replicationState.LastBucket = newState.LastBucket;
 			return true;
 		}
 
 		public async Task<bool> TriggerNewReplicationsAsync()
 		{
-			if (_replicationRunning)
+			if (Interlocked.CompareExchange(ref _replicationRunning, 1, 0) != 0)
 			{
 				_logger.LogDebug("Skipping replication of replicator: {Name} as it was already running.", _name);
 				return false;
@@ -182,35 +171,23 @@ namespace Jupiter.Implementation
 
 			try
 			{
-				// read the state again to allow it to be modified by the admin controller / other instances of jupiter connected to the same filesystem
-				ReplicatorState? replicatorState = await _replicationLog.GetReplicatorStateAsync(_namespace, _name);
-				if (replicatorState == null)
-				{
-					_replicationState = new BlobsState();
-				}
-				else
-				{
-					_replicationState = new BlobsState()
-					{
-						LastBucket = replicatorState.LastBucket,
-					};
-				}
-
-				_logger.LogDebug("Read Replication state for replicator: {Name}. {LastBucket} {LastEvent}.", _name, _replicationState.LastBucket, _replicationState.LastEvent);
-
-				LogReplicationHeartbeat();
-				
-				_logger.LogDebug("Replicator: {Name} is starting a run.", _name);
-
 				if (!_replicationTokenSource.TryReset())
 				{
 					_replicationTokenSource.Dispose();
 					_replicationTokenSource = new CancellationTokenSource();
 				}
 				
-				_replicationRunning = true;
 				_replicationFinishedEvent.Reset();
 				CancellationToken replicationToken = _replicationTokenSource.Token;
+
+				// read the state again to allow it to be modified by the admin controller / other instances of jupiter connected to the same filesystem
+				_replicationState.LastBucket = (await _stateStore.ReadAsync(_stateKey, replicationToken))?.LastBucket;
+
+				_logger.LogDebug("Read Replication state for replicator: {Name}. {LastBucket} {LastEvent}.", _name, _replicationState.LastBucket, _replicationState.LastEvent);
+
+				LogReplicationHeartbeat();
+				
+				_logger.LogDebug("Replicator: {Name} is starting a run.", _name);
 
 				NamespaceId ns = _namespace;
 
@@ -223,24 +200,24 @@ namespace Jupiter.Implementation
 					lastBucket = DateTime.UtcNow.AddDays(-7).ToReplicationBucket().ToReplicationBucketIdentifier();
 				}
 
+				BlobsState previousState = new() { LastBucket = _replicationState.LastBucket };
 				try
 				{
-					countOfReplicationsDone += await ReplicateIncrementallyAsync(ns, lastBucket, replicationToken);
+					countOfReplicationsDone += await ReplicateIncrementallyAsync(ns, lastBucket, previousState, replicationToken);
 				}
 				catch (ToOldTimeBucketException)
 				{
 					_logger.LogError("Encountered old bucket in use, resetting to replicating only the last weeks data. Regions will likely be inconsistent.");
 					string bucket = DateTime.UtcNow.AddDays(-7).ToReplicationBucket().ToReplicationBucketIdentifier();
-					_replicationState.LastBucket = bucket;
-					await SaveStateAsync(_replicationState);
+					await SaveStateAsync(new BlobsState { LastBucket = bucket }, previousState, replicationToken);
 				}
 
 				hasRun = countOfReplicationsDone != 0;
 			}
 			finally
 			{
-				_replicationRunning = false;
 				_replicationFinishedEvent.Set();
+				Volatile.Write(ref _replicationRunning, 0);
 			}
 
 			_logger.LogDebug("Replicator: {Name} finished its replication run. Replications completed: {ReplicationsDone} .", _name, countOfReplicationsDone);
@@ -265,7 +242,7 @@ namespace Jupiter.Implementation
 			return request;
 		}
 
-		private async Task<int> ReplicateIncrementallyAsync(NamespaceId ns, string lastBucket, CancellationToken replicationToken)
+		private async Task<int> ReplicateIncrementallyAsync(NamespaceId ns, string lastBucket, BlobsState previousState, CancellationToken replicationToken)
 		{
 			int countOfReplicationsDone = 0;
 
@@ -329,6 +306,8 @@ namespace Jupiter.Implementation
 					}
 				});
 
+				replicationToken.ThrowIfCancellationRequested();
+
 				// finished replicating bucket
 				DateTime timestamp = refBucket.FromReplicationBucketIdentifier();
 
@@ -344,14 +323,14 @@ namespace Jupiter.Implementation
 				else
 				{
 					// we have replicated everything up to a point and can persist this in the state
-					BlobsState previousState = new BlobsState() { LastBucket = _replicationState.LastBucket };
-					_replicationState.LastBucket = refBucket;
 
-					if (!await SaveStateAsync(_replicationState, expectedOldState: previousState))
+					if (!await SaveStateAsync(new BlobsState { LastBucket = refBucket }, expectedOldState: previousState, token: replicationToken))
 					{
 						_logger.LogWarning("Replication state for {Name} has changed during processing. Aborting.", _name);
 						break;
 					}
+					// Only our successful saves advance the expected state, including for expired-bucket recovery.
+					previousState.LastBucket = refBucket;
 				}
 
 				Info.LastRun = DateTime.Now;
@@ -412,7 +391,8 @@ namespace Jupiter.Implementation
 				throw new Exception("Ref response never set", lastException);
 			}
 
-			string body = await response.Content.ReadAsStringAsync(cancellationToken);
+			using HttpResponseMessage completedResponse = response;
+			string body = await completedResponse.Content.ReadAsStringAsync(cancellationToken);
 			if (cancellationToken.IsCancellationRequested)
 			{
 				yield break;
@@ -909,14 +889,12 @@ namespace Jupiter.Implementation
 
 		public Task DeleteStateAsync()
 		{
-			_replicationState = new BlobsState();
-			return SaveStateAsync(_replicationState);
+			return SaveStateAsync(new BlobsState());
 		}
 
 		public void SetRefState(string lastBucket)
 		{
-			_replicationState = new BlobsState() { LastBucket = lastBucket };
-			_replicationLog.UpdateReplicatorStateAsync(_namespace, _name, _replicationState).Wait();
+			SaveStateAsync(new BlobsState { LastBucket = lastBucket }).GetAwaiter().GetResult();
 		}
 	}
 
