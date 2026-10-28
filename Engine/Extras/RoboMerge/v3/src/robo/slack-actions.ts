@@ -599,7 +599,7 @@ async function _openCreateShelfModal(triggerId: string, params: any, who: string
 			await showMessage(`:warning: ${workspacesResult.message}`)
 			return
 		}
-		const allWorkspaces: Array<{client: string, Stream?: string}> = workspacesResult?.data ?? []
+		const allWorkspaces: Array<{client: string, Stream?: string, Access?: number | string}> = workspacesResult?.data ?? []
 		dispatchContext.logger.info(`_openCreateShelfModal: getWorkspaces returned ${allWorkspaces.length} total workspaces for user='${who}'${whoEmail ? ` (${whoEmail})` : ''}`)
 
 		// Slack option text must be ≤ 75 chars; option value must be ≤ 150 chars.
@@ -633,6 +633,9 @@ async function _openCreateShelfModal(triggerId: string, params: any, who: string
 		let inexactOptions: ReturnType<typeof makeInexactOption>[] = []
 		let plainOptions: ReturnType<typeof makeClientOption>[] = []
 		let depotPath = ''
+		// Pre-selected: the most recently used exact match
+		let initialOption: ReturnType<typeof makeClientOption> | undefined
+		let initialAccess = -1
 
 		if (targetStream) {
 			const depotPathMatch = targetStream.match(/(\/\/[\w\-]+\/)/)
@@ -641,7 +644,13 @@ async function _openCreateShelfModal(triggerId: string, params: any, who: string
 				if (!ws.Stream) continue
 				if (ws.Stream === targetStream) {
 					// Exact match — stream shown in group label, omit it from individual options
-					exactOptions.push(makeClientOption(ws))
+					const option = makeClientOption(ws)
+					exactOptions.push(option)
+					const access = Number(ws.Access) || 0
+					if (access > initialAccess && exactOptions.length <= 50) {
+						initialOption = option
+						initialAccess = access
+					}
 				} else if (depotPath && ws.Stream.startsWith(depotPath)) {
 					inexactOptions.push(makeInexactOption(ws, depotPath))
 				}
@@ -702,6 +711,9 @@ async function _openCreateShelfModal(triggerId: string, params: any, who: string
 				placeholder: { type: 'plain_text', text: 'Select a workspace' },
 				options: flat
 			}
+		}
+		if (initialOption) {
+			selectElement.initial_option = initialOption
 		}
 
 		// Carry the resolved email in private_metadata (Slack echoes it back untouched on submit)
