@@ -684,6 +684,18 @@ namespace UnrealBuildBase
 				return false;
 			}
 
+			// A changed environment variable can point the project at a different SDK's files without changing any recorded
+			// dependency. Values are recorded only after a successful build, so a project whose last build failed has none.
+			foreach ((string name, string? value) in buildRecord.EnvironmentVariables)
+			{
+				string? currentValue = Environment.GetEnvironmentVariable(name);
+				if (value == null || currentValue != value)
+				{
+					validationFailureMessage = $"recorded environment variable {name} ({value ?? "none"}) does not match the current value ({currentValue ?? "unset"})";
+					return false;
+				}
+			}
+
 			string targetRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, buildRecord.TargetPath!);
 			string normalizedPath = Path.GetFullPath(buildRecord.TargetPath!, projectDirectory.FullName);
 			if (!File.Exists(normalizedPath))

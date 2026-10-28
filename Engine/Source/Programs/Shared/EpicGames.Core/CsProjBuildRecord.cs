@@ -48,7 +48,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Version number making it possible to quickly invalidate written records.
 		/// </summary>
-		public static readonly int CurrentVersion = 10;
+		public static readonly int CurrentVersion = 11;
 
 		/// <summary>
 		/// Build configuration for valid written records
@@ -97,6 +97,12 @@ namespace EpicGames.Core
 		/// for other projects, and until a build succeeds.
 		/// </summary>
 		public ulong? HostDepsFileHash { get; set; }
+
+		/// <summary>
+		/// Environment variables the project reads while it is evaluated, such as a platform SDK's location, with the values it
+		/// was last built with. Each value is null until a build succeeds.
+		/// </summary>
+		public Dictionary<string, string?> EnvironmentVariables { get; set; } = [];
 
 		// all following paths are relative to the project directory, the directory containing ProjectPath 
 
