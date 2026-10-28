@@ -58,7 +58,11 @@ bool FNiagaraEmitterMergeOnLoadIdsTest::RunTest(const FString& Parameters)
 			}
 
 			const UNiagaraScriptSource* Source = Cast<UNiagaraScriptSource>(ChildData->GraphSource);
-			const UNiagaraGraph* Graph = Source != nullptr ? Source->NodeGraph.Get() : nullptr;
+			const UNiagaraGraph* Graph = nullptr;
+			if (Source != nullptr)
+			{
+				Graph = Source->NodeGraph;
+			}
 			TestNotNull(TEXT("The merged child has a graph"), Graph);
 			if (Graph != nullptr)
 			{
