@@ -169,6 +169,11 @@ void UAsyncPhysicsInputComponent::AsyncPhysicsTickComponent(float DeltaTime, flo
 
 void UAsyncPhysicsInputComponent::ServerRPCBufferInput_Implementation(UAsyncPhysicsData* NewData)
 {
+	if (NewData == nullptr)
+	{
+		return;
+	}
+
 	for (UAsyncPhysicsData* Data : BufferedData)
 	{
 		if (Data->ServerFrame == NewData->ServerFrame)
