@@ -7,6 +7,7 @@
 #include "Widgets/Views/STreeView.h"
 #include "Widgets/Views/STableRow.h"
 #include "ISourceControlProvider.h"
+#include "VerseWorkspaceFolder.h"
 
 struct FVerseExplorerItem;
 class SInlineEditableTextBlock;
@@ -17,27 +18,6 @@ DECLARE_DELEGATE(FOnVerseRebuildRequested);
 DECLARE_DELEGATE_TwoParams(FOnNewVerseTemplateRequested, const FString& /*Directory*/, FString& /*OutFilePath*/);
 DECLARE_DELEGATE(FOnInvalidateCachedPackages);
 DECLARE_DELEGATE_ThreeParams(FOnVerseFileActivated, const FString& /*FilePath*/, int32 /*Line*/, int32 /*Column*/);
-
-/** Describes a workspace folder (content dir, asset dir, or digest package) */
-struct FVerseWorkspaceFolder
-{
-	/** Package name (e.g., "MyProject", "Fortnite") */
-	FString Name;
-
-	/** Absolute disk path to the folder */
-	FString DiskPath;
-
-	/** Verse module path (e.g., "/fortnite.com/devices") */
-	FString VersePath;
-
-	/** True if the folder's underlying source isn't user-editable (asset companions, missing on-disk source) */
-	bool bIsReadOnly = false;
-
-	bool operator==(const FVerseWorkspaceFolder& Other) const
-	{
-		return Name == Other.Name && DiskPath == Other.DiskPath && VersePath == Other.VersePath && bIsReadOnly == Other.bIsReadOnly;
-	}
-};
 
 /**
  * VerseExplorer v2.0 — A self-contained Verse file explorer widget.

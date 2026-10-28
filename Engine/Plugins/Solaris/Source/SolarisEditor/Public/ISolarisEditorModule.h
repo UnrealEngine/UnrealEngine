@@ -9,6 +9,7 @@
 #include "uLang/VerseLocalizationGen.h"
 #include "uLang/SourceProject/VerseVersion.h"
 #include "VerseEditorOpenResult.h"
+#include "VerseWorkspaceFolder.h"
 
 class IPlugin;
 class IVerseEditorAccessor;
@@ -197,12 +198,20 @@ public:
 		User,
 		/** As User, but instigated in response to saving an asset from an asset editor instead of direct compile request */
 		UserAssetEditorSave,
+		/** This call to BuildScripts was instigated by a script (Python, an AI tool): outdated classes dialog is skipped, but progress is still shown if the Editor UI is visible */
+		Unattended,
 	};
 
 	/** Whether the instigator represents a user-initiated build, as opposed to a background or automated one. */
 	static bool IsUserInitiated(const EBuildScriptsInstigator BuildInstigator)
 	{
 		return BuildInstigator == EBuildScriptsInstigator::User || BuildInstigator == EBuildScriptsInstigator::UserAssetEditorSave;
+	}
+
+	/** Whether the instigator represents a build no one can answer a prompt for, such as one requested by Python or an AI tool. */
+	static bool IsUnattended(const EBuildScriptsInstigator BuildInstigator)
+	{
+		return BuildInstigator == EBuildScriptsInstigator::Unattended;
 	}
 
 	/**
@@ -213,9 +222,22 @@ public:
 	virtual bool BuildScripts(const EBuildScriptsInstigator BuildInstigator = EBuildScriptsInstigator::Unspecified) = 0;
 
 	/**
+	 * Builds Verse scripts.  References to outdated classes are also removed.
+	 *
+	 * @return The results of the final pass, or null when building is not allowed.
+	 */
+	virtual TSharedPtr<FSolBuildResults> BuildScriptsWithResults(const EBuildScriptsInstigator BuildInstigator = EBuildScriptsInstigator::Unspecified) = 0;
+
+	/**
 	 * Get the last instigator that was used by a call to BuildScripts.
 	 */
 	virtual EBuildScriptsInstigator GetLastBuildScriptsInstigator() const = 0;
+
+	/**
+	 * Gets the folders of the current Verse workspace, as the Verse Explorer presents them
+	 * @note the project's content directories come first; empty until a build has written the project files
+	 */
+	virtual TArray<FVerseWorkspaceFolder> GetWorkspaceFolders() const = 0;
 
 	/**
 	 * Builds Assets digest.

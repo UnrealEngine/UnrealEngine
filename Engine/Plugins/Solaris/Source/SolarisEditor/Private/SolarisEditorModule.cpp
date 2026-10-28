@@ -2003,7 +2003,9 @@ private:
 	virtual void OpenVerseClassInCurrentProject(const UClass* VerseClass) const override;
 	virtual bool CanOpenVerseClassInCurrentProject(const UClass* VerseClass) const override;
 	virtual bool BuildScripts(const EBuildScriptsInstigator BuildInstigator = EBuildScriptsInstigator::Unspecified) override;
+	virtual TSharedPtr<FSolBuildResults> BuildScriptsWithResults(const EBuildScriptsInstigator BuildInstigator = EBuildScriptsInstigator::Unspecified) override;
 	virtual EBuildScriptsInstigator GetLastBuildScriptsInstigator() const override { return LastBuildScriptsInstigator; }
+	virtual TArray<FVerseWorkspaceFolder> GetWorkspaceFolders() const override { return ensure(SolarisEditor) ? SolarisEditor->CachedWorkspaceFolders : TArray<FVerseWorkspaceFolder>(); }
 	virtual bool BuildAssetsDigest() override;
 	virtual void SuspendVerseClassContentBrowserAliasRebuilds() override;
 	virtual void ResumeVerseClassContentBrowserAliasRebuilds() override;
@@ -3147,16 +3149,16 @@ static bool ShouldBuildAll(ISolarisEditorModule::EBuildScriptsInstigator BuildIn
 	return Verse::CVarCreateCompatConstraintPackages.GetValueOnAnyThread();
 }
 
-bool FSolarisEditorModule::BuildScripts(const EBuildScriptsInstigator BuildInstigator)
+TSharedPtr<FSolBuildResults> FSolarisEditorModule::BuildScriptsWithResults(const EBuildScriptsInstigator BuildInstigator)
 {
 	AutoRTFM::UnreachableIfClosed();
 	ISolarisLoadCompilerModule& CompilerModule = ISolarisLoadCompilerModule::Get();
 	if (!CompilerModule.IsBuildingAllowed())
 	{
-		return false;
+		return {};
 	}
 
-	TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisEditorModule::BuildScripts);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisEditorModule::BuildScriptsWithResults);
 	
 	LastBuildScriptsInstigator = BuildInstigator;
 
@@ -3179,9 +3181,10 @@ bool FSolarisEditorModule::BuildScripts(const EBuildScriptsInstigator BuildInsti
 	VerseWorkflowServerModule.UpdateBuildState(VerseWorkflowProtocol::EBuildState::Building);
 
 	// Adding a slow task so that users know what the editor is doing.
+	// It only shows progress and never prompts, so scripted builds show it too.
 	const int32 TotalPhases = static_cast<int32>(uLang::EBuildPhase::Num);
 	FScopedSlowTask RebuildSlowTask(TotalPhases, LOCTEXT("BuildScripts.SlowTask", "Compiling Verse..."));
-	if (ISolarisEditorModule::IsUserInitiated(BuildInstigator))
+	if (ISolarisEditorModule::IsUserInitiated(BuildInstigator) || ISolarisEditorModule::IsUnattended(BuildInstigator))
 	{
 		RebuildSlowTask.MakeDialog();
 	}
@@ -3217,7 +3220,7 @@ bool FSolarisEditorModule::BuildScripts(const EBuildScriptsInstigator BuildInsti
 	{
 		CompilerModule.OnBuildStatistic().Remove(BuildStatisticHandle);
 	};
-	bool bBuildSucceeded = false;
+	TSharedPtr<FSolBuildResults> BuildResults;
 
 	do
 	{
@@ -3227,16 +3230,21 @@ bool FSolarisEditorModule::BuildScripts(const EBuildScriptsInstigator BuildInsti
 		{
 			BuildParams.BuildMode = ISolarisLoadCompilerModule::EBuildMode::All;
 		}
-		const TSharedPtr<FSolBuildResults> BuildResults = CompilerModule.RequestRebuild(BuildParams);
+		BuildResults = CompilerModule.RequestRebuild(BuildParams);
 		OnBuildScriptsButtonPressed().Broadcast();
 		if (!BuildResults)
 		{
 			SolarisEditor->CurrentBuildScriptsIcon = &SolarisEditor->BuildScriptsErrorIcon;
-			return false;
+			return {};
 		}
-		bBuildSucceeded = !BuildResults->HasBuildFailures();
-	} while (bBuildSucceeded && DoReferencesToOutdatedClassesExist());
-	return bBuildSucceeded;
+	} while (!BuildResults->HasBuildFailures() && DoReferencesToOutdatedClassesExist());
+	return BuildResults;
+}
+
+bool FSolarisEditorModule::BuildScripts(const EBuildScriptsInstigator BuildInstigator)
+{
+	const TSharedPtr<FSolBuildResults> BuildResults = BuildScriptsWithResults(BuildInstigator);
+	return BuildResults.IsValid() && !BuildResults->HasBuildFailures();
 }
 
 bool FSolarisEditorModule::BuildAssetsDigest()
@@ -3978,10 +3986,11 @@ bool FSolarisEditorModule::DoReferencesToOutdatedClassesExist()
 			const TSet<UObject*> AffectedInstanceUnion = DeadInstances.Union(NecroticObjects);
 			if (ActiveInstanceUnion.Num() > 0 || AffectedInstanceUnion.Num() > 0)
 			{
-				auto DidUserWantToRebuild = [this, &Runtime](const TSet<UVerseClass*>& ActiveDeadClasses, const TSet<UObject*>& AffectedInstances)
+				const bool bAllowUserPrompts = !ISolarisEditorModule::IsUnattended(LastBuildScriptsInstigator);
+				auto DidUserWantToRebuild = [this, &Runtime, bAllowUserPrompts](const TSet<UVerseClass*>& ActiveDeadClasses, const TSet<UObject*>& AffectedInstances)
 					{
-						// No one is present to answer this modal in an unattended session, so skip it.
-						if (!GIsRunningUnattendedScript && !FApp::IsUnattended() && DoesUserWantToRebuild(ActiveDeadClasses, AffectedInstances))
+						// No one is present to answer this modal in an unattended session or a scripted build, so skip it.
+						if (bAllowUserPrompts && !GIsRunningUnattendedScript && !FApp::IsUnattended() && DoesUserWantToRebuild(ActiveDeadClasses, AffectedInstances))
 						{
 							// Let Solaris Runtime know we found dead classes with active instances so that it 
 							// can look them up when creating new classes and pass them to the reinstancer
