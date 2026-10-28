@@ -121,6 +121,7 @@ bool FIKRetargetRelativePelvicMotionOp::Initialize(
 	NodeDeltaData.Reset();
 	bForceReset = true;
 	bPelvisDampingInitialized = false;
+	bResetAnimEdge = false;
 	
 	bIsInitialized = true;
 	return bIsInitialized;
@@ -140,6 +141,10 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 	{
 		return;
 	}
+	
+	// HACK to force reset whenever move to "emote-playing" override
+	bForceReset = bForceReset || (!bResetAnimEdge && Settings.bResetAnimStart);
+	bResetAnimEdge = Settings.bResetAnimStart;
 	
 	const bool bValidRoot = (SourceRootBoneIndex != INDEX_NONE);
 	const FQuat SourceRootRot = (bValidRoot) ? InSourceGlobalPose[SourceRootBoneIndex].GetRotation() : FQuat::Identity;

@@ -142,6 +142,7 @@ bool FIKRetargetRelativeIKOp::Initialize(
 	EdgeNodeDeltaData.Reset();
 	bForceReset = true;
 	bPropDampingInitialized = false;
+	bResetAnimEdge = false;
 	
 	bIsInitialized = true;
 	return bIsInitialized;
@@ -167,6 +168,11 @@ void FIKRetargetRelativeIKOp::Run(
 		return;
 	}
 	
+	// HACK to force reset whenever move to "emote-playing" override
+	bForceReset = bForceReset || (!bResetAnimEdge && Settings.bResetAnimStart);
+	bResetAnimEdge = Settings.bResetAnimStart;
+	
+	// TODO: Move these to root representation instead of using deltas
 	const bool bValidRoot = (SourceRootBoneIndex != INDEX_NONE);
 	const FQuat SourceRootRot = (bValidRoot) ? InSourceGlobalPose[SourceRootBoneIndex].GetRotation() : FQuat::Identity;
 	const FQuat SourceRootRef = (bValidRoot && SourceInitPose) ? SourceInitPose->GlobalPose[SourceRootBoneIndex].GetRotation() : FQuat::Identity;

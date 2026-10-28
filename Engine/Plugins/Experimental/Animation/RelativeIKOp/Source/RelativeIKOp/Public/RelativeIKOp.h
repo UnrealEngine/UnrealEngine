@@ -349,6 +349,12 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bDryRun = false;
 
+
+	// DO NOT CHANGE
+	// HACK: Used for runtime emote resets to force reset on start of new emote
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
+	bool bResetAnimStart = false;
+	
 	// Read annotation from notifies instead of attributes
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
 	bool bUseNotifyAnnotations = false;
@@ -717,6 +723,8 @@ private:
 	bool bForceReset = false;
 	// Prop Damping usage
 	bool bPropDampingInitialized=false;
+	// Look for edges in the reset settings property
+	bool bResetAnimEdge = false;
 };
 
 /* The blueprint/python API for editing a Relative IK Op */

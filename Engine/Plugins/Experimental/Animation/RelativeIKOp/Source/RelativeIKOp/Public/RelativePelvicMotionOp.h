@@ -213,6 +213,11 @@ struct FIKRetargetRelativePelvicMotionOpSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bOnlyFloorConstraints = false;
 	
+	// DO NOT CHANGE
+	// HACK: Used for runtime emote resets to force reset on start of new emote
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
+	bool bResetAnimStart = false;
+	
 	// Quadratic smooth-min parameter in cm
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features", meta=(ClampMin = "0.1", ClampMax = "20"))
 	double SmoothMinK = 5.0;
@@ -464,6 +469,8 @@ private:
 	bool bForceReset = false;
 	// Prop Damping usage
 	bool bPelvisDampingInitialized=false;
+	// Look for edges in the reset settings property
+	bool bResetAnimEdge = false;
 };
 
 /* The blueprint/python API for editing a Relative Pelvic Motion Op */
