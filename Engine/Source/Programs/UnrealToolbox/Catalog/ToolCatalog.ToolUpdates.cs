@@ -30,6 +30,10 @@ namespace UnrealToolbox
 			{
 				return new ToolUpdateResponse(false, "invalid_request", "Expected a status or update request with a tool ID.");
 			}
+			if (request.Operation == "status" && _refreshState.IsRefreshing)
+			{
+				return new ToolUpdateResponse(true, "refreshing", "Toolbox is refreshing the catalog.", request.ToolId);
+			}
 			lock (_workerThreadLockObject)
 			{
 				if (!_items.TryGetValue(new ToolId(request.ToolId), out Item? item))
@@ -54,11 +58,14 @@ namespace UnrealToolbox
 				{
 					return status with { Ok = false, State = "unavailable", Message = "The requested update is no longer available. Refresh Toolbox and try again." };
 				}
-				// The initial handoff deliberately excludes fresh installs, legacy MSI
-				// wrappers, UGS, and auto-updating tools. Those have different ownership.
-				if (!_isWindows() || !state.IsManifestMsi || !state.HasValidManifestMsiPolicy || !state.CurrentMsiManualInstall)
+				bool managedPortable = !state.IsManifestMsi && !IsLegacyMsi(state)
+					&& state.ToolOwnedIntegration == null && state.InvalidToolOwnedState == null
+					&& state.MarketplaceSource?.Kind != ToolSourceKind.UnrealGameSync
+					&& state.Current?.Config is { Installer: null } config && IsManagedPortable(config);
+				// Keep fresh installs and externally owned updates on their existing paths.
+				if (!_isWindows() || !(managedPortable || (state.IsManifestMsi && state.HasValidManifestMsiPolicy && state.CurrentMsiManualInstall)))
 				{
-					return status with { Ok = false, State = "unsupported", Message = "Deferred updates require an installed Windows manifest MSI with manualInstall enabled." };
+					return status with { Ok = false, State = "unsupported", Message = "Deferred updates require an installed Windows managed application ZIP or manifest MSI with manualInstall enabled." };
 				}
 				if (request.WaitPids == null || request.WaitPids.Length == 0 || request.WaitPids.Length > 64
 					|| request.WaitPids.Any(id => id <= 0 || id == Environment.ProcessId))
@@ -95,7 +102,8 @@ namespace UnrealToolbox
 				try
 				{
 					UpdateStateAndNotify(item, current => current with { Pending = waitingForExit });
-					item._deploymentTask = new DeploymentTask(deploymentInfo, async cancellationToken =>
+					item._deploymentTask = new DeploymentTask(deploymentInfo, CreateManagedActivity(item, deploymentInfo,
+						ToolActivityKind.Update, ToolActivityOrigin.Application, async cancellationToken =>
 					{
 						using (processWait)
 						{
@@ -104,6 +112,19 @@ namespace UnrealToolbox
 							try
 							{
 								await processWait.WaitAsync(timeout.Token);
+								if (managedPortable)
+								{
+									// The command launcher releases its lease just after its child exits.
+									while (true)
+									{
+										using IDisposable? lease = ToolLaunchLease.TryAcquireMutation(LaunchDataDirectory, item.Id.ToString());
+										if (lease != null)
+										{
+											break;
+										}
+										await Task.Delay(100, timeout.Token);
+									}
+								}
 								cancellationToken.ThrowIfCancellationRequested();
 							}
 							catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -115,6 +136,7 @@ namespace UnrealToolbox
 							}
 							catch (OperationCanceledException) when (timeout.IsCancellationRequested)
 							{
+								MarkActivity(item, ToolActivityOutcome.Failed, ToolActivityReason.WaitTimedOut);
 								UpdateStateAndNotify(item, current => current with { Pending = new PendingToolDeploymentInfo(true,
 									"Application did not exit. No update was installed. Close it and retry.", deploymentInfo) });
 								_logger.LogInformation("Deferred update of tool {ToolId} timed out waiting for application exit", item.Id);
@@ -122,6 +144,7 @@ namespace UnrealToolbox
 							}
 							catch (Exception exception)
 							{
+								MarkActivity(item, ToolActivityOutcome.Failed, ToolActivityReason.WaitFailed);
 								UpdateStateAndNotify(item, current => current with { Pending = new PendingToolDeploymentInfo(true,
 									"Unable to verify application exit. No update was installed. Check Toolbox logs and retry.", deploymentInfo, ShowLogLink: true) });
 								_logger.LogWarning(exception, "Deferred update of tool {ToolId} could not wait for application exit", item.Id);
@@ -133,7 +156,7 @@ namespace UnrealToolbox
 								? current with { Pending = waitingForExit with { Failed = true, Message = current.LifecycleError ?? "The update could not start. Check Toolbox and retry." } }
 								: current);
 						}
-					}, item._deploymentTask, customRoot);
+					}), item._deploymentTask, customRoot);
 				}
 				catch
 				{

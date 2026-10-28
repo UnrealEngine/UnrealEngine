@@ -35,6 +35,9 @@ namespace UnrealToolbox
 		/// </summary>
 		bool IsInstallReady { get; }
 
+		/// <summary>Whether the latest release is retained metadata rather than a live source result.</summary>
+		bool IsLatestCached => false;
+
 		/// <summary>Whether a package-owned installation must complete or recover before other operations.</summary>
 		bool IsInstallHandoffPending => false;
 
@@ -50,6 +53,12 @@ namespace UnrealToolbox
 		/// Whether a fresh install can choose a managed tools root.
 		/// </summary>
 		bool SupportsManagedRootSelection => false;
+
+		/// <summary>Whether this tool supports a persisted automatic update preference.</summary>
+		bool SupportsAutoUpdateOverride => false;
+
+		/// <summary>The confirmed preference, or null to follow Toolbox settings.</summary>
+		bool? AutoUpdateOverride => null;
 
 		/// <summary>
 		/// The retained root for managed deployments, if known.
@@ -86,6 +95,9 @@ namespace UnrealToolbox
 		/// </summary>
 		string? ObservedVersion => null;
 
+		/// <summary>Transient application process status, or null when no installed application is declared.</summary>
+		ToolRuntimeStatus? RuntimeStatus => null;
+
 		/// <summary>External application evidence, separate from managed deployment ownership.</summary>
 		ToolOwnedToolInfo? ToolOwned => null;
 
@@ -94,6 +106,9 @@ namespace UnrealToolbox
 
 		/// <summary>Refreshes external installation evidence without running the application or an installer.</summary>
 		Task RefreshStatusAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+		/// <summary>Dismisses the matching failed owner attempt without changing installation evidence or Activity history.</summary>
+		Task<bool> DismissOwnerFailureAsync(Guid operationId, CancellationToken cancellationToken = default) => Task.FromResult(false);
 
 		/// <summary>Requests owner setup or confirmed removal. Removal requires the snapshot key the user confirmed. An uncertain earlier handoff requires its current operation ID as explicit retry confirmation.</summary>
 		Task<bool> RequestOwnerOperationAsync(ExternalToolOperationKind kind, string expectedRevision, Guid? confirmedPreviousOperation = null, bool confirmedRemoval = false, string? expectedSnapshotKey = null, CancellationToken cancellationToken = default)
@@ -168,6 +183,13 @@ namespace UnrealToolbox
 		/// Start uninstalling this tool
 		/// </summary>
 		void Uninstall();
+
+		/// <summary>The installation identity used by a confirmed removal, or null when unsupported.</summary>
+		ToolRemovalSnapshot? RemovalSnapshot => null;
+
+		/// <summary>Queues removal only if the confirmed installation still matches.</summary>
+		Task UninstallAsync(ToolRemovalSnapshot expected, CancellationToken cancellationToken = default)
+			=> Task.FromException(new NotSupportedException("This tool does not support confirmed removal."));
 
 		/// <summary>Whether native Repair can be requested for the current manifest MSI.</summary>
 		bool CanRepair => false;

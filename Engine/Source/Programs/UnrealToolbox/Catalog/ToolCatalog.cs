@@ -21,7 +21,7 @@ namespace UnrealToolbox
 	internal delegate string MsiExecutablePathResolver();
 	internal delegate int? ToolProcessIdProbe(string directory);
 
-	partial class ToolCatalog : IToolCatalog, IWorkspaceProfileLoading, IAsyncDisposable
+	partial class ToolCatalog : IToolCatalog, IToolCatalogRefreshState, IWorkspaceProfileLoading, IAsyncDisposable
 	{
 		sealed class MsiLifecycleIntentWriteException : Exception
 		{
@@ -57,6 +57,7 @@ namespace UnrealToolbox
 		sealed record class ToolOperationResult(bool Success, ToolboxTelemetryErrorKind ErrorKind, int? ExitCode, ToolboxTelemetryInstallKind InstallKind, bool RequiresElevation, bool InstallerProcessStarted = false, MsiLifecycleIntent? DurableMsiLifecycleIntent = null, ToolboxTelemetryFailureStage? FailureStage = null);
 		sealed class ToolOperationContext
 		{
+			public ToolRemovalSnapshot? ExpectedRemoval { get; init; }
 			public ToolboxTelemetryInstallKind InstallKind { get; set; } = ToolboxTelemetryInstallKind.Unknown;
 			public bool RequiresElevation { get; set; }
 			public int? ExitCode { get; set; }
@@ -151,6 +152,7 @@ namespace UnrealToolbox
 		readonly bool _verifiesUgsUninstallThroughMarketplace;
 
 		bool _autoUpdate = true;
+		bool _mainThreadAutoUpdate;
 
 		public event Action? OnItemsChanged;
 		public event Action? OnWorkspaceProfileLoadingChanged;
@@ -205,14 +207,25 @@ namespace UnrealToolbox
 
 		public bool AutoUpdate
 		{
-			get => _autoUpdate;
+			get
+			{
+				lock (_workerThreadLockObject)
+				{
+					return _autoUpdate;
+				}
+			}
 			set
 			{
-				if (_autoUpdate != value)
+				lock (_workerThreadLockObject)
 				{
+					if (_autoUpdate == value)
+					{
+						return;
+					}
 					_autoUpdate = value;
-					_ = SaveStateInBackgroundAsync();
 				}
+				PostMainThreadUpdate();
+				_ = SaveStateInBackgroundAsync();
 			}
 		}
 		
@@ -279,16 +292,17 @@ namespace UnrealToolbox
 			}
 		}
 
-		public ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, IToolLaunchSettingsService launchSettingsService, JsonConfig<GeneralSettings> generalSettings, IProcessRunner processRunner, IProjectContextService? projectContextService = null, IWorkspaceProfileGenerator? profileGenerator = null, ToolboxSentry? sentry = null)
-			: this(marketplaces, logger, telemetry, telemetryEventBuilder, launchSettingsService, projectContextService, profileGenerator, GetConfigFile(), GetToolsDir(), generalSettings: generalSettings, processRunner: processRunner, sentry: sentry)
+		public ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, IToolLaunchSettingsService launchSettingsService, JsonConfig<GeneralSettings> generalSettings, IProcessRunner processRunner, ToolActivityStore activity, IProjectContextService? projectContextService = null, IWorkspaceProfileGenerator? profileGenerator = null, ToolboxSentry? sentry = null, ToolProcessSnapshot? processSnapshot = null)
+			: this(marketplaces, logger, telemetry, telemetryEventBuilder, launchSettingsService, projectContextService, profileGenerator, GetConfigFile(), GetToolsDir(), generalSettings: generalSettings, processRunner: processRunner, sentry: sentry, activity: activity, processSnapshot: processSnapshot)
 		{
 		}
 
-		internal ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, IToolLaunchSettingsService launchSettingsService, IProjectContextService? projectContextService, IWorkspaceProfileGenerator? profileGenerator, FileReference configFile, DirectoryReference toolsDir, Action? requestCleanup = null, CatalogStateWriter? stateWriter = null, MsiCommandRunner? msiCommandRunner = null, MsiPackageProductCodeReader? msiPackageProductCodeReader = null, MsiProductRegistrationQuery? msiProductRegistrationQuery = null, MsiWindowsPredicate? isWindows = null, MsiExecutablePathResolver? msiExecutablePath = null, ManagedToolRootProbe? managedToolRootProbe = null, ManagedToolPathProbe? managedToolPathProbe = null, JsonConfig<GeneralSettings>? generalSettings = null, ManagedToolWritableProbe? managedToolWritableProbe = null, WindowsInstalledVersion.PeFileVersionReader? peFileVersionReader = null, MsiPackageIdentityReader? msiPackageIdentityReader = null, MsiProductResolver? msiProductResolver = null, MsiProductVersionReader? msiProductVersionReader = null, ToolProcessIdProbe? toolProcessIdProbe = null, IProcessRunner? processRunner = null, ToolboxSentry? sentry = null, Func<MsiProductInstance, string?>? msiProductPackageCodeReader = null, string? ownedMsiStateDirectory = null, Func<CurrentToolDeploymentInfo, CancellationToken, Task>? ugsUninstallVerifier = null, Func<string, FileAttributes>? externalFileAttributesReader = null, WindowsInstalledVersion.PeFileVersionReader? peProductVersionReader = null, TimeSpan? externalObservationTimeout = null, Action<string, IReadOnlyDictionary<string, ToolLauncher>?>? prepareLaunchRegistration = null, Action<string, IReadOnlyDictionary<string, ToolLauncher>?>? completeLaunchRegistration = null, Action<string>? removeLaunchRegistration = null)
+		internal ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, IToolLaunchSettingsService launchSettingsService, IProjectContextService? projectContextService, IWorkspaceProfileGenerator? profileGenerator, FileReference configFile, DirectoryReference toolsDir, Action? requestCleanup = null, CatalogStateWriter? stateWriter = null, MsiCommandRunner? msiCommandRunner = null, MsiPackageProductCodeReader? msiPackageProductCodeReader = null, MsiProductRegistrationQuery? msiProductRegistrationQuery = null, MsiWindowsPredicate? isWindows = null, MsiExecutablePathResolver? msiExecutablePath = null, ManagedToolRootProbe? managedToolRootProbe = null, ManagedToolPathProbe? managedToolPathProbe = null, JsonConfig<GeneralSettings>? generalSettings = null, ManagedToolWritableProbe? managedToolWritableProbe = null, WindowsInstalledVersion.PeFileVersionReader? peFileVersionReader = null, MsiPackageIdentityReader? msiPackageIdentityReader = null, MsiProductResolver? msiProductResolver = null, MsiProductVersionReader? msiProductVersionReader = null, ToolProcessIdProbe? toolProcessIdProbe = null, IProcessRunner? processRunner = null, ToolboxSentry? sentry = null, Func<MsiProductInstance, string?>? msiProductPackageCodeReader = null, string? ownedMsiStateDirectory = null, Func<CurrentToolDeploymentInfo, CancellationToken, Task>? ugsUninstallVerifier = null, Func<string, FileAttributes>? externalFileAttributesReader = null, WindowsInstalledVersion.PeFileVersionReader? peProductVersionReader = null, TimeSpan? externalObservationTimeout = null, Action<string, IReadOnlyDictionary<string, ToolLauncher>?>? prepareLaunchRegistration = null, Action<string, IReadOnlyDictionary<string, ToolLauncher>?>? completeLaunchRegistration = null, Action<string>? removeLaunchRegistration = null, ToolActivityStore? activity = null, ToolProcessSnapshot? processSnapshot = null, ToolRuntimeProbe? runtimeProbe = null)
 		{
 			_marketplaces = marketplaces.ToList();
 			_logger = logger;
 			_telemetry = telemetry;
+			_activity = activity;
 			_sentry = sentry ?? ToolboxSentry.Disabled;
 			_telemetryEventBuilder = telemetryEventBuilder;
 			_launchSettingsService = launchSettingsService;
@@ -304,6 +318,8 @@ namespace UnrealToolbox
 			_verifiesUgsUninstallThroughMarketplace = ugsUninstallVerifier == null;
 			_updateEvent = new AsyncEvent();
 			_updateTask = new BackgroundTask(UpdateAsync);
+			_runtimeTask = new BackgroundTask(PollRuntimeStatusesAsync);
+			_runtimeProbe = runtimeProbe ?? (processSnapshot ?? new ToolProcessSnapshot()).Read;
 			_cleanupEvent = new AsyncEvent();
 			_cleanupTask = new BackgroundTask(CleanupAsync);
 			_requestCleanup = requestCleanup ?? _cleanupEvent.Set;
@@ -415,6 +431,8 @@ namespace UnrealToolbox
 
 			lock (_workerThreadLockObject)
 			{
+				updatedCollection = _mainThreadAutoUpdate != _autoUpdate;
+				_mainThreadAutoUpdate = _autoUpdate;
 				bool projectContextsChanged = !ReferenceEquals(_mainThreadProjectContextSnapshot, _projectContextSnapshot);
 				bool workspaceProfilesChanged = !ReferenceEquals(_mainThreadWorkspaceProfiles, _workspaceProfiles);
 				if (projectContextsChanged || workspaceProfilesChanged)
@@ -532,7 +550,9 @@ namespace UnrealToolbox
 				_ = GetOrStartProjectContextInitialization();
 			}
 
+			BeginCatalogRefresh();
 			_updateTask.Start();
+			_runtimeTask.Start();
 			_cleanupTask.Start();
 
 			foreach (IToolMarketplace marketplace in _marketplaces)
@@ -569,6 +589,8 @@ namespace UnrealToolbox
 
 		async Task StopCoreAsync()
 		{
+			await _runtimeTask.StopAsync(CancellationToken.None);
+			await DrainUpdatePreferenceSavesAsync();
 			await StopExternalOperationsAsync();
 			NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
 
@@ -577,6 +599,7 @@ namespace UnrealToolbox
 				marketplace.OnStateChanged -= OnMarketplaceChange;
 			}
 			await _updateTask.StopAsync(CancellationToken.None);
+			CompleteCancelledRefresh();
 
 			foreach (Item item in _items.Values)
 			{
@@ -699,6 +722,7 @@ namespace UnrealToolbox
 			}
 			finally
 			{
+				await _runtimeTask.DisposeAsync();
 				await _updateTask.DisposeAsync();
 				await _cleanupTask.DisposeAsync();
 				try

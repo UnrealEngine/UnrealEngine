@@ -1047,6 +1047,7 @@ namespace UnrealToolbox
 					Task<MsiProcessResult> processTask;
 					lock (_workerThreadLockObject)
 					{
+						ValidateRemovalSnapshot(item, operationContext.ExpectedRemoval);
 						// Check after the semaphore and preparation waits, atomically with process admission.
 						// Do not cancel an installer that has started. Its terminal result must be persisted.
 						processTask = item._state.LifecycleTransitionBlocked

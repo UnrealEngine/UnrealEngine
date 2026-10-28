@@ -104,6 +104,93 @@ namespace UnrealToolbox.Tests
 			Assert.Empty(result.StandardError);
 		}
 
+		[Theory(Skip = "Uses Windows executable fixtures.", SkipUnless = nameof(IsWindows))]
+		[InlineData("codex", "process")]
+		[InlineData("codex", "user")]
+		[InlineData("codex", "machine")]
+		[InlineData("copilot", "process")]
+		[InlineData("copilot", "user")]
+		[InlineData("copilot", "machine")]
+		public async Task NpmShellScriptDoesNotStartAsNativeHost(string command, string pathSource)
+		{
+			string npmDirectory = Path.Combine(_tempDirectory, "npm shims");
+			CreateBatchHost(npmDirectory, "exit /b 0\r\n", fileName: command);
+			File.WriteAllText(Path.Combine(npmDirectory, command), "#!/bin/sh\n");
+			ToolExtensionProcessRunner runner = CreateRunner(
+				processPath: pathSource == "process" ? npmDirectory : null,
+				userPath: pathSource == "user" ? npmDirectory : null,
+				machinePath: pathSource == "machine" ? npmDirectory : null);
+
+			ToolExtensionProcessResult result = await runner.RunAsync(command, Array.Empty<string>(), TestContext.Current.CancellationToken);
+
+			Assert.False(result.Started);
+			Assert.Equal(-1, result.ExitCode);
+			Assert.Equal($"Host command {command} was not found.", result.StartErrorMessage);
+			Assert.Empty(result.StandardOutput);
+			Assert.Empty(result.StandardError);
+		}
+
+		[Theory(Skip = "Uses Windows executable fixtures.", SkipUnless = nameof(IsWindows))]
+		[InlineData("codex")]
+		[InlineData("copilot")]
+		public async Task NpmShellScriptDoesNotHideLaterNativeHost(string command)
+		{
+			string npmDirectory = Path.Combine(_tempDirectory, "npm shims");
+			Directory.CreateDirectory(npmDirectory);
+			File.WriteAllText(Path.Combine(npmDirectory, command), "#!/bin/sh\n");
+			string nativeDirectory = Path.Combine(_tempDirectory, "native host");
+			Directory.CreateDirectory(nativeDirectory);
+			File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), Path.Combine(nativeDirectory, $"{command}.exe"));
+			ToolExtensionProcessRunner runner = CreateRunner(processPath: String.Join(Path.PathSeparator, npmDirectory, nativeDirectory));
+
+			ToolExtensionProcessResult result = await runner.RunAsync(command, new[] { "/d", "/c", "echo", "native-host" }, TestContext.Current.CancellationToken);
+
+			Assert.True(result.Started);
+			Assert.Equal(0, result.ExitCode);
+			Assert.Equal("native-host\r\n", result.StandardOutput);
+			Assert.Empty(result.StandardError);
+		}
+
+		[Theory(Skip = "Uses Windows executable fixtures.", SkipUnless = nameof(IsWindows))]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NativeHostWithoutExtensionStillStarts(bool usePathLookup)
+		{
+			string nativeDirectory = Path.Combine(_tempDirectory, "native host");
+			Directory.CreateDirectory(nativeDirectory);
+			string nativePath = Path.Combine(nativeDirectory, "native-fixture");
+			File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), nativePath);
+			ToolExtensionProcessRunner runner = CreateRunner(processPath: nativeDirectory);
+
+			ToolExtensionProcessResult result = await runner.RunAsync(usePathLookup ? "native-fixture" : nativePath,
+				new[] { "/d", "/c", "echo", "extensionless-native-host" }, TestContext.Current.CancellationToken);
+
+			Assert.True(result.Started);
+			Assert.Equal(0, result.ExitCode);
+			Assert.Equal("extensionless-native-host\r\n", result.StandardOutput);
+			Assert.Empty(result.StandardError);
+		}
+
+		[Theory(Skip = "Uses Windows command-shell fixtures.", SkipUnless = nameof(IsWindows))]
+		[InlineData("codex", ".cmd")]
+		[InlineData("codex", ".bat")]
+		[InlineData("copilot", ".cmd")]
+		[InlineData("copilot", ".bat")]
+		public async Task CommandShellSkipsNpmShellScript(string command, string extension)
+		{
+			string npmDirectory = Path.Combine(_tempDirectory, "npm (fixture) & 100% literal ! ^");
+			CreateBatchHost(npmDirectory, "echo [%~1] [%~2]\r\nexit /b 17\r\n", extension, command);
+			File.WriteAllText(Path.Combine(npmDirectory, command), "#!/bin/sh\n");
+			ToolExtensionProcessRunner runner = CreateRunner(userPath: npmDirectory);
+
+			ToolExtensionProcessResult result = await runner.RunAsync("cmd.exe", new[] { "/d", "/c", command, "plugin", "argument with spaces" }, TestContext.Current.CancellationToken);
+
+			Assert.True(result.Started);
+			Assert.Equal(17, result.ExitCode);
+			Assert.Equal("[plugin] [argument with spaces]\r\n", result.StandardOutput);
+			Assert.Empty(result.StandardError);
+		}
+
 		[Theory(Skip = "Uses Windows command-shell fixtures.", SkipUnless = nameof(IsWindows))]
 		[InlineData("process")]
 		[InlineData("user")]
@@ -637,18 +724,21 @@ namespace UnrealToolbox.Tests
 			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runner.RunAsync("claude", Array.Empty<string>(), cancellationSource.Token));
 		}
 
-		[Fact(Skip = "Uses Windows command-shell fixtures.", SkipUnless = nameof(IsWindows))]
-		public async Task ProviderUsesSameNpmHostForQueryInstallUpdateAndUninstall()
+		[Theory(Skip = "Uses Windows command-shell fixtures.", SkipUnless = nameof(IsWindows))]
+		[InlineData("claude")]
+		[InlineData("codex")]
+		[InlineData("copilot")]
+		public async Task ProviderUsesSameNpmHostForQueryInstallUpdateAndUninstall(string command)
 		{
 			string npmDirectory = Path.Combine(_tempDirectory, "npm installation");
 			string hostPath = CreateBatchHost(npmDirectory,
 				"echo %*>>\"%~dp0calls.txt\"\r\n"
 				+ "if \"%~1\"==\"plugin\" if \"%~2\"==\"list\" echo [{\"id\":\"fixture-plugin@fixture-marketplace\",\"version\":\"1.2.3\",\"scope\":\"user\"}]\r\n"
-				+ "exit /b 0\r\n");
+				+ "exit /b 0\r\n", fileName: command);
 			// npm also creates a POSIX shim that Windows cannot launch directly.
-			File.WriteAllText(Path.Combine(npmDirectory, "claude"), "#!/bin/sh\n");
+			File.WriteAllText(Path.Combine(npmDirectory, command), "#!/bin/sh\n");
 			ToolExtensionProcessRunner runner = CreateRunner(userPath: npmDirectory);
-			ConfiguredToolExtensionProvider provider = CreateProvider(runner);
+			ConfiguredToolExtensionProvider provider = CreateProvider(runner, command);
 			ToolExtensionInfo extension = CreateExtension();
 
 			Assert.Equal(ToolExtensionStateKind.Installed, (await provider.GetStateAsync(extension, TestContext.Current.CancellationToken)).Kind);
@@ -811,13 +901,13 @@ namespace UnrealToolbox.Tests
 			return command;
 		}
 
-		static ConfiguredToolExtensionProvider CreateProvider(ToolExtensionProcessRunner runner)
-			=> new ConfiguredToolExtensionProvider(runner, NullToolExtensionInstallStateStore.Instance, new[] { CreateHostInfo() }, NullLogger<ConfiguredToolExtensionProvider>.Instance);
+		static ConfiguredToolExtensionProvider CreateProvider(ToolExtensionProcessRunner runner, string command = "claude")
+			=> new ConfiguredToolExtensionProvider(runner, NullToolExtensionInstallStateStore.Instance, new[] { CreateHostInfo(command) }, NullLogger<ConfiguredToolExtensionProvider>.Instance);
 
 		static ToolExtensionInfo CreateExtension()
 			=> new ToolExtensionInfo { Host = "claudeCode", Kind = "claudePlugin", Id = "fixture-plugin", DisplayName = "Fixture Plugin", Management = "install", Version = "1.2.3" };
 
-		static ToolExtensionHostInfo CreateHostInfo()
+		static ToolExtensionHostInfo CreateHostInfo(string command = "claude")
 		{
 			return new ToolExtensionHostInfo
 			{
@@ -832,8 +922,8 @@ namespace UnrealToolbox.Tests
 					SupportedKinds = new List<string> { "claudePlugin" },
 					Commands = new List<ToolExtensionCommandCandidateDeploySettings>
 					{
-						new ToolExtensionCommandCandidateDeploySettings { FileName = "claude" },
-						new ToolExtensionCommandCandidateDeploySettings { FileName = "cmd.exe", Platform = "windows", Arguments = new List<string> { "/d", "/c", "claude.cmd" } },
+						new ToolExtensionCommandCandidateDeploySettings { FileName = command },
+						new ToolExtensionCommandCandidateDeploySettings { FileName = "cmd.exe", Platform = "windows", Arguments = new List<string> { "/d", "/c", $"{command}.cmd" } },
 					},
 					InstallTargets = new List<ToolExtensionInstallTargetDeploySettings> { new ToolExtensionInstallTargetDeploySettings { Kind = "claudePlugin", Template = "$(id)@fixture-marketplace" } },
 					Query = new ToolExtensionCommandDeploySettings { Name = "Query Claude plugins", Arguments = new List<string> { "plugin", "list", "--json" }, Parser = "jsonArray", IdTemplate = "$(installTarget)" },

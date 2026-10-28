@@ -107,6 +107,8 @@ namespace UnrealToolbox
 	class ToolExtensionHostAdapterDeploySettings
 	{
 		public string Type { get; set; } = String.Empty;
+		public string? SkillAgent { get; set; }
+		public string? WorkingDirectory { get; set; }
 		public bool AcceptNewerVersions { get; set; } = false;
 		public List<string> SupportedKinds { get; set; } = new List<string>();
 		public List<ToolExtensionCommandCandidateDeploySettings> Commands { get; set; } = new List<ToolExtensionCommandCandidateDeploySettings>();
@@ -135,11 +137,15 @@ namespace UnrealToolbox
 		public List<string> Arguments { get; set; } = new List<string>();
 		public List<int> SuccessExitCodes { get; set; } = new List<int>();
 		public string Parser { get; set; } = String.Empty;
+		public string ArrayProperty { get; set; } = String.Empty;
+		public string EmptyArrayFallbackProperty { get; set; } = String.Empty;
 		public string IdTemplate { get; set; } = String.Empty;
 		public List<string> AlternateIdTemplates { get; set; } = new List<string>();
 		public string IdProperty { get; set; } = "id";
+		public bool IdIncludesVersion { get; set; }
 		public string VersionProperty { get; set; } = "version";
 		public Dictionary<string, string> MatchProperties { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+		public ToolExtensionCommandDeploySettings? SkipIfQueryMatches { get; set; }
 	}
 
 	class ToolExtensionInstallTargetDeploySettings

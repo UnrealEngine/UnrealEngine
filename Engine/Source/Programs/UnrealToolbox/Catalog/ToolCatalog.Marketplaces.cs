@@ -14,6 +14,22 @@ namespace UnrealToolbox
 	{
 		// Transient diagnostics belong to the source and never enter persisted tool state.
 		readonly Dictionary<ToolSourceInfo, string> _marketplaceRefreshErrors = new Dictionary<ToolSourceInfo, string>();
+		ToolCatalogRefreshState _refreshState = new ToolCatalogRefreshState(false);
+
+		/// <inheritdoc/>
+		public ToolCatalogRefreshState RefreshState
+		{
+			get
+			{
+				lock (_lifecycleLockObject)
+				{
+					return _refreshState;
+				}
+			}
+		}
+
+		/// <inheritdoc/>
+		public event Action? OnRefreshStateChanged;
 
 		/// <inheritdoc/>
 		public string? RefreshError
@@ -29,6 +45,61 @@ namespace UnrealToolbox
 
 		#region Updates
 
+		void BeginCatalogRefresh()
+		{
+			bool notify;
+			lock (_lifecycleLockObject)
+			{
+				if (_stopTask != null)
+				{
+					return;
+				}
+				notify = SetRefreshStateLocked(new ToolCatalogRefreshState(true, _refreshState.Result));
+			}
+			if (notify)
+			{
+				PostRefreshStateChanged();
+			}
+		}
+
+		bool SetRefreshStateLocked(ToolCatalogRefreshState state)
+		{
+			if (_refreshState == state)
+			{
+				return false;
+			}
+			_refreshState = state;
+			return true;
+		}
+
+		void PostRefreshStateChanged()
+		{
+			if (_mainThreadSynchronizationContext == null || SynchronizationContext.Current == _mainThreadSynchronizationContext)
+			{
+				NotifyRefreshStateChanged();
+			}
+			else
+			{
+				_mainThreadSynchronizationContext.Post(_ => NotifyRefreshStateChanged(), null);
+			}
+		}
+
+		void NotifyRefreshStateChanged()
+		{
+			Delegate[] handlers = OnRefreshStateChanged?.GetInvocationList() ?? Array.Empty<Delegate>();
+			foreach (Delegate handler in handlers)
+			{
+				try
+				{
+					((Action)handler)();
+				}
+				catch (Exception exception)
+				{
+					_logger.LogWarning(exception, "Catalog refresh state notification failed");
+				}
+			}
+		}
+
 		async Task UpdateAsync(CancellationToken cancellationToken)
 		{
 			while (!cancellationToken.IsCancellationRequested)
@@ -40,6 +111,7 @@ namespace UnrealToolbox
 					updateTask = _updateEvent.Task;
 					refreshRequests = _refreshRequests.ToArray();
 				}
+				BeginCatalogRefresh();
 
 				using (CancellationTokenSource cancellationSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
 				{
@@ -70,6 +142,7 @@ namespace UnrealToolbox
 						operation?.SetOutcome("cancelled", Sentry.SpanStatus.Cancelled);
 						operation?.Dispose();
 						_initialRefreshCompletion.TrySetResult(ToolCatalogRefreshSummary.Skipped);
+						CompleteCancelledRefresh(updateTask, refreshRequests);
 					}
 					catch (OperationCanceledException)
 					{
@@ -78,6 +151,7 @@ namespace UnrealToolbox
 						operation?.SetOutcome("cancelled", Sentry.SpanStatus.Cancelled);
 						operation?.Dispose();
 						_initialRefreshCompletion.TrySetResult(ToolCatalogRefreshSummary.Skipped);
+						CompleteCancelledRefresh(updateTask, refreshRequests);
 					}
 					catch (Exception ex)
 					{
@@ -103,6 +177,7 @@ namespace UnrealToolbox
 
 		void CompleteRefreshRequests(Task updateTask, IReadOnlyList<TaskCompletionSource<ToolCatalogRefreshResult>> requests, ToolCatalogRefreshResult result, CancellationToken cancellationToken)
 		{
+			bool notify;
 			lock (_lifecycleLockObject)
 			{
 				// A new request may supersede a poll before its cancellation continuation executes.
@@ -110,10 +185,39 @@ namespace UnrealToolbox
 				{
 					return;
 				}
+				notify = SetRefreshStateLocked(new ToolCatalogRefreshState(false, result));
 				foreach (TaskCompletionSource<ToolCatalogRefreshResult> completion in requests)
 				{
 					completion.TrySetResult(result);
 				}
+			}
+			if (notify)
+			{
+				PostRefreshStateChanged();
+			}
+		}
+
+		void CompleteCancelledRefresh(Task? updateTask = null, IReadOnlyList<TaskCompletionSource<ToolCatalogRefreshResult>>? requests = null)
+		{
+			bool notify;
+			lock (_lifecycleLockObject)
+			{
+				if (updateTask?.IsCompleted == true)
+				{
+					return;
+				}
+				notify = _refreshState.IsRefreshing && SetRefreshStateLocked(new ToolCatalogRefreshState(false, IsCancelled: true));
+				if (requests != null)
+				{
+					foreach (TaskCompletionSource<ToolCatalogRefreshResult> completion in requests)
+					{
+						completion.TrySetCanceled(CancellationToken.None);
+					}
+				}
+			}
+			if (notify)
+			{
+				PostRefreshStateChanged();
 			}
 		}
 
@@ -587,24 +691,21 @@ namespace UnrealToolbox
 				_items = newItems;
 
 				// Unavailable locations require an explicit recheck so storage timeouts cannot stall refresh.
-				if (_autoUpdate)
+				foreach (Item item in _items.Values)
 				{
-					foreach (Item item in _items.Values)
+					if (IsAutomaticUpdateEnabled(item) && item._state.Current != null && !item._state.LifecycleTransitionBlocked
+						&& String.IsNullOrWhiteSpace(item._state.LifecycleError) && !IsMsiLifecycleBlocked(item._state))
 					{
-						if (item._state.Current != null && !item._state.LifecycleTransitionBlocked
-							&& String.IsNullOrWhiteSpace(item._state.LifecycleError) && !IsMsiLifecycleBlocked(item._state))
+						bool canAutomaticallyUpdate = item._state.IsManifestMsi
+							? _isWindows() && !item._state.CurrentMsiManualInstall
+							: !item._state.Current.Config.ManualInstall && String.IsNullOrEmpty(item._state.MsiProductId);
+						if (canAutomaticallyUpdate
+							&& item._state.LatestMarketplace != null
+							&& !item._state.LatestMarketplace.IsCached
+							&& item._state.LatestMarketplace.Id != item._state.Current.Id
+							&& !HasObservedLatestVersion(item._state))
 						{
-							bool canAutomaticallyUpdate = item._state.IsManifestMsi
-								? _isWindows() && !item._state.CurrentMsiManualInstall
-								: !item._state.Current.Config.ManualInstall && String.IsNullOrEmpty(item._state.MsiProductId);
-							if (canAutomaticallyUpdate
-								&& item._state.LatestMarketplace != null
-								&& !item._state.LatestMarketplace.IsCached
-								&& item._state.LatestMarketplace.Id != item._state.Current.Id
-								&& !HasObservedLatestVersion(item._state))
-							{
-								UpdateMarketplaceDeployment(item, item._state.LatestMarketplace, isAutomaticUpdate: true);
-							}
+							UpdateMarketplaceDeployment(item, item._state.LatestMarketplace, isAutomaticUpdate: true);
 						}
 					}
 				}
@@ -679,6 +780,8 @@ namespace UnrealToolbox
 						&& item._state.ToolOwnedIntegration == null
 						&& item._state.InvalidToolOwnedState == null
 						&& item._state.ManagedToolsRoot == null
+						&& !item._state.AutoUpdateOverride.HasValue
+						&& !_preferenceSaveTargets.ContainsKey(id)
 						&& item._state.SaveRecovery == null
 						&& item._state.MsiLifecycleIntent == null
 						&& !item._state.MsiLifecycleBlocked

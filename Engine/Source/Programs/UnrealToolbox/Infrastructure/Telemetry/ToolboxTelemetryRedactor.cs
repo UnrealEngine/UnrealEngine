@@ -54,6 +54,7 @@ namespace UnrealToolbox
 			"discoveredContextCount",
 			"droppedEventCount",
 			"durationMs",
+			"entryCount",
 			"exitCode",
 			"installedToolCount",
 			"isAuthoritative",

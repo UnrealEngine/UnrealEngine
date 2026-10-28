@@ -7,7 +7,7 @@ namespace UnrealToolbox
 		public const int SchemaVersion = 1;
 	}
 
-	static class ToolboxTelemetryEventNames
+	static partial class ToolboxTelemetryEventNames
 	{
 		public const string AppProcessStarted = "Toolbox.AppProcessStarted";
 		public const string AppStartupCompleted = "Toolbox.AppStartupCompleted";

@@ -90,6 +90,9 @@ namespace UnrealToolbox
 		}
 
 		public bool UpdateSettings(T settings)
+			=> UpdateSettings(settings, recoverInterruptedSave: true);
+
+		public bool UpdateSettings(T settings, bool recoverInterruptedSave)
 		{
 			if (_loadFailed)
 			{
@@ -102,11 +105,15 @@ namespace UnrealToolbox
 				try
 				{
 					DirectoryReference.CreateDirectory(_file.Directory);
-					using (FileTransactionStream stream = FileTransaction.OpenWrite(_file))
+					// Explicitly rejected saves can use staging that recovery will not replay.
+					string incomingFile = _file.FullName + (recoverInterruptedSave ? ".incoming" : ".pending");
+					using (FileStream stream = new FileStream(incomingFile, FileMode.Create, FileAccess.Write, FileShare.Read))
 					{
 						stream.Write(data);
-						stream.CompleteTransaction();
+						stream.Flush(flushToDisk: true);
 					}
+					// Preserve the accepted settings if replacing the staged file fails.
+					File.Move(incomingFile, _file.FullName, overwrite: true);
 				}
 				catch
 				{

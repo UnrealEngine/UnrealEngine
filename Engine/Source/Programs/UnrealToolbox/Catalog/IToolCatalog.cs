@@ -60,6 +60,10 @@ namespace UnrealToolbox
 		/// </summary>
 		void SetPinned(ToolId id, bool pinned);
 
+		/// <summary>Commits a tool's automatic update preference. Null follows the global setting.</summary>
+		Task SetAutoUpdateOverrideAsync(ToolId id, bool? value, CancellationToken cancellationToken = default)
+			=> Task.FromException(new NotSupportedException("This catalog does not support per-tool update preferences."));
+
 		/// <summary>
 		/// Notification that some property of the items list has changed
 		/// </summary>

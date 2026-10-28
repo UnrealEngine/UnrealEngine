@@ -344,6 +344,7 @@ namespace UnrealToolbox
 			{
 				if (result.ExitCode == null && !result.MsiProcessStarted)
 				{
+					ValidateRemovalSnapshot(item, operationContext.ExpectedRemoval);
 					ThrowIfLifecycleTransitionBlocked(state);
 				}
 				return state with
@@ -372,6 +373,7 @@ namespace UnrealToolbox
 
 		async Task<ToolUninstallResult> UninstallInternalAsync(Item item, ToolOperationContext operationContext, CancellationToken cancellationToken)
 		{
+			ValidateRemovalSnapshot(item, operationContext.ExpectedRemoval);
 			ThrowIfLifecycleTransitionBlocked(GetItemStateSnapshot(item));
 			CurrentToolDeploymentInfo? current = item._state.Current;
 			bool isUgs = item._state.MarketplaceSource?.Kind == ToolSourceKind.UnrealGameSync;
@@ -411,7 +413,7 @@ namespace UnrealToolbox
 						}
 					} : null;
 					exitCode = await RunCommandWithOutputAsync(item, current.Config.UninstallCommand, current.Dir?.FullName ?? AppContext.BaseDirectory,
-						current.Config.RequiresElevation, current.Config.Hidden, observeOutput, cancellationToken);
+						current.Config.RequiresElevation, current.Config.Hidden, observeOutput, operationContext.ExpectedRemoval, cancellationToken);
 					operationContext.ExitCode = exitCode;
 					if (exitCode != 0)
 					{
@@ -523,9 +525,9 @@ namespace UnrealToolbox
 		}
 
 		Task<int> RunCommandAsync(Item item, ToolCommand command, string workingDir, bool elevateProcess, bool hidden, CancellationToken cancellationToken)
-			=> RunCommandWithOutputAsync(item, command, workingDir, elevateProcess, hidden, null, cancellationToken);
+			=> RunCommandWithOutputAsync(item, command, workingDir, elevateProcess, hidden, null, null, cancellationToken);
 
-		async Task<int> RunCommandWithOutputAsync(Item item, ToolCommand command, string workingDir, bool elevateProcess, bool hidden, Action<string>? observeOutput, CancellationToken cancellationToken)
+		async Task<int> RunCommandWithOutputAsync(Item item, ToolCommand command, string workingDir, bool elevateProcess, bool hidden, Action<string>? observeOutput, ToolRemovalSnapshot? expectedRemoval, CancellationToken cancellationToken)
 		{
 			string toolName = item.Id.ToString();
 			Dictionary<string, string> properties = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -572,6 +574,7 @@ namespace UnrealToolbox
 			IAwaitableProcessHandle handle;
 			lock (_workerThreadLockObject)
 			{
+				ValidateRemovalSnapshot(item, expectedRemoval);
 				ThrowIfLifecycleTransitionBlocked(item._state);
 				cancellationToken.ThrowIfCancellationRequested();
 				handle = _processRunner.Start(launch);

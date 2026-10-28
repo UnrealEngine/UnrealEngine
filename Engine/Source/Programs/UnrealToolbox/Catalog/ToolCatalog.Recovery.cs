@@ -23,6 +23,7 @@ namespace UnrealToolbox
 				LifecycleTransitionBlocked = live.LifecycleTransitionBlocked,
 				IsPinned = live.IsPinned,
 				PinOrder = live.PinOrder,
+				AutoUpdateOverride = live.AutoUpdateOverride,
 				DependencyNames = live.DependencyNames,
 				DependencyIds = live.DependencyIds,
 				MarketplaceIcon = live.MarketplaceIcon,
@@ -128,6 +129,7 @@ namespace UnrealToolbox
 				completion.TrySetResult();
 			}
 
+			bool cleanupFailed = false;
 			if (GetItemStateSnapshot(item).SaveRecovery == null && recovery.RequestCleanup)
 			{
 				try
@@ -137,8 +139,10 @@ namespace UnrealToolbox
 				catch (Exception ex)
 				{
 					_logger.LogWarning(ex, "Unable to request cleanup after saving deployment state for {ToolId}", item.Id);
+					cleanupFailed = true;
 				}
 			}
+			ResolveActivityRecovery(item, cleanupFailed);
 		}
 
 		static bool CanRecheckLocation(ToolId toolId, ItemState state)

@@ -157,7 +157,8 @@ namespace UnrealToolbox.Tests
 		{
 			IToolboxTelemetry telemetry = new NullToolboxTelemetry("test-session");
 			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder(telemetry.SessionId, "unknown", "unknown");
-			return new ToolCatalog(marketplaces, NullLogger<ToolCatalog>.Instance, telemetry, builder, NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir);
+			// These fixtures do not launch tool processes, so host process enumeration is unrelated to their contracts.
+			return new ToolCatalog(marketplaces, NullLogger<ToolCatalog>.Instance, telemetry, builder, NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir, toolProcessIdProbe: _ => null);
 		}
 
 		UnrealGameSyncMarketplace CreateUnrealGameSyncMarketplace()
@@ -173,7 +174,7 @@ namespace UnrealToolbox.Tests
 		ToolCatalog CreateCatalog(IToolboxTelemetry telemetry, ToolboxSentry? sentry, params IToolMarketplace[] marketplaces)
 		{
 			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder(telemetry.SessionId, "unknown", "unknown");
-			return new ToolCatalog(marketplaces, NullLogger<ToolCatalog>.Instance, telemetry, builder, NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir, sentry: sentry);
+			return new ToolCatalog(marketplaces, NullLogger<ToolCatalog>.Instance, telemetry, builder, NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir, sentry: sentry, toolProcessIdProbe: _ => null);
 		}
 
 		ToolCatalog CreateCatalog(IProcessRunner processRunner, params IToolMarketplace[] marketplaces)
@@ -183,7 +184,7 @@ namespace UnrealToolbox.Tests
 		{
 			IToolboxTelemetry telemetry = new NullToolboxTelemetry("test-session");
 			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder(telemetry.SessionId, "unknown", "unknown");
-			return new ToolCatalog(marketplaces, NullLogger<ToolCatalog>.Instance, telemetry, builder, NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir, processRunner: processRunner, ugsUninstallVerifier: verifier);
+			return new ToolCatalog(marketplaces, NullLogger<ToolCatalog>.Instance, telemetry, builder, NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir, processRunner: processRunner, ugsUninstallVerifier: verifier, toolProcessIdProbe: _ => null);
 		}
 
 		static IReadOnlyList<ToolboxTelemetryEvent> GetCompletionEvents(CapturingTelemetry telemetry)
@@ -202,7 +203,7 @@ namespace UnrealToolbox.Tests
 		{
 			IToolboxTelemetry telemetry = new NullToolboxTelemetry("test-session");
 			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder(telemetry.SessionId, "unknown", "unknown");
-			return new ToolCatalog(marketplaces, NullLogger<ToolCatalog>.Instance, telemetry, builder, NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir, requestCleanup);
+			return new ToolCatalog(marketplaces, NullLogger<ToolCatalog>.Instance, telemetry, builder, NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir, requestCleanup, toolProcessIdProbe: _ => null);
 		}
 
 		ToolCatalog CreateCatalogWithContexts(IProjectContextService projectContextService, params IToolMarketplace[] marketplaces)
@@ -215,7 +216,7 @@ namespace UnrealToolbox.Tests
 		{
 			IToolboxTelemetry telemetry = new NullToolboxTelemetry("test-session");
 			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder(telemetry.SessionId, "unknown", "unknown");
-			return new ToolCatalog(marketplaces, NullLogger<ToolCatalog>.Instance, telemetry, builder, launchSettingsService, projectContextService, profileGenerator, _configFile, _toolsDir);
+			return new ToolCatalog(marketplaces, NullLogger<ToolCatalog>.Instance, telemetry, builder, launchSettingsService, projectContextService, profileGenerator, _configFile, _toolsDir, toolProcessIdProbe: _ => null);
 		}
 
 		DirectoryReference WriteInstalledState(ToolId toolId, ToolDeploymentId deploymentId, string? msiProductId = null)
@@ -349,7 +350,7 @@ namespace UnrealToolbox.Tests
 				_toolsDir,
 				requestCleanup: requestCleanup,
 				stateWriter: stateWriter,
-				processRunner: processRunner, sentry: sentry, ugsUninstallVerifier: processRunner == null ? null : (_, _) => Task.CompletedTask);
+				processRunner: processRunner, sentry: sentry, ugsUninstallVerifier: processRunner == null ? null : (_, _) => Task.CompletedTask, toolProcessIdProbe: _ => null);
 		}
 
 		ToolCatalog CreateCatalogWithMsiSeams(
@@ -390,7 +391,7 @@ namespace UnrealToolbox.Tests
 				isWindows: isWindows,
 				msiExecutablePath: msiExecutablePath,
 				managedToolRootProbe: managedToolRootProbe,
-				managedToolPathProbe: managedToolPathProbe, sentry: sentry, processRunner: processRunner);
+				managedToolPathProbe: managedToolPathProbe, sentry: sentry, processRunner: processRunner, toolProcessIdProbe: _ => null);
 		}
 
 		ToolCatalog CreateCatalogWithManagedToolProbes(ManagedToolRootProbe rootProbe, ManagedToolPathProbe pathProbe, DirectoryReference? toolsDir = null)
@@ -408,7 +409,7 @@ namespace UnrealToolbox.Tests
 				_configFile,
 				toolsDir ?? _toolsDir,
 				managedToolRootProbe: rootProbe,
-				managedToolPathProbe: pathProbe);
+				managedToolPathProbe: pathProbe, toolProcessIdProbe: _ => null);
 		}
 
 		static void InterlockedMax(ref int location, int value)

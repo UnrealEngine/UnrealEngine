@@ -5,6 +5,8 @@ using System.Collections.Concurrent;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using EpicGames.Core;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace UnrealToolbox.Tests
@@ -225,6 +227,109 @@ namespace UnrealToolbox.Tests
 			Assert.Null(restored.Current);
 			Assert.Null(restored.Latest);
 			Assert.Null(restored.Pending);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task OwnerFailureDismissalPreservesHistoryAndInstallationAcrossRestart(bool installed)
+		{
+			ToolOwnedToolDescriptor descriptor = CreateOwnerOperationDescriptor();
+			OwnerOperationRunner runner = new OwnerOperationRunner();
+			await using ToolActivityStore history = new ToolActivityStore(FileReference.Combine(_tempRoot, "OwnerActivity.json"), NullLogger<ToolActivityStore>.Instance);
+			await history.Initialized;
+			Guid dismissedId;
+			await using (ToolCatalog catalog = CreateExternalCatalog(runner: runner, activity: history))
+			{
+				ApplyAndFlush(catalog, ExternalMarketplaceTool(descriptor));
+				IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+				Task<bool> request = item.RequestOwnerOperationAsync(ExternalToolOperationKind.Install, descriptor.Revision);
+				await runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				if (installed)
+				{
+					File.WriteAllText(descriptor.ExternalInstallation!.ExecutablePath, "owner installed application");
+				}
+				runner.Handle.Exit.SetResult(1);
+				Assert.False(await request);
+				catalog.UpdateMainThread();
+				ToolOwnedToolInfo before = Assert.IsType<ToolOwnedToolInfo>(item.ToolOwned);
+				dismissedId = Assert.IsType<ExternalToolOperation>(before.Operation).Id;
+				ToolActivityRecord failure = Assert.Single(history.GetRecords(item.Id));
+				Assert.Equal(ToolActivityOutcome.Failed, failure.Outcome);
+				Assert.False(await item.DismissOwnerFailureAsync(Guid.NewGuid()));
+				Assert.True(await item.DismissOwnerFailureAsync(dismissedId));
+				catalog.UpdateMainThread();
+				Assert.Null(item.ToolOwned?.Operation);
+				Assert.Equal(before.Observation, item.ToolOwned?.Observation);
+				Assert.Equal(failure, Assert.Single(history.GetRecords(item.Id)));
+				Assert.Equal(1, runner.AwaitableStarts);
+				Assert.Null(item.Current);
+				Assert.Null(item.ManagedToolsRoot);
+			}
+			await using ToolCatalog restarted = CreateExternalCatalog(runner: runner, activity: history);
+			IToolCatalogItem restored = Assert.Single(((IToolCatalog)restarted).Items);
+			Assert.Null(restored.ToolOwned?.Operation);
+			Assert.Equal(installed ? ExternalToolPresence.Present : ExternalToolPresence.Absent, restored.ToolOwned?.Observation.LastConfirmedPresence);
+			Assert.Equal(dismissedId, Assert.Single(history.GetRecords(restored.Id)).OperationId);
+			if (installed)
+			{
+				File.Delete(descriptor.ExternalInstallation!.ExecutablePath);
+			}
+			Assert.False(await restored.RequestOwnerOperationAsync(ExternalToolOperationKind.Install, descriptor.Revision));
+			restarted.UpdateMainThread();
+			ExternalToolOperation next = Assert.IsType<ExternalToolOperation>(restored.ToolOwned?.Operation);
+			Assert.NotEqual(dismissedId, next.Id);
+			Assert.Equal(ExternalToolOperationStatus.Failed, next.Status);
+			Assert.False(await restored.DismissOwnerFailureAsync(dismissedId));
+			restarted.UpdateMainThread();
+			Assert.Equal(next, restored.ToolOwned?.Operation);
+		}
+
+		[Fact]
+		public async Task OwnerFailureDismissalRejectsRunningAndUncertainHandoffs()
+		{
+			ToolOwnedToolDescriptor descriptor = CreateOwnerOperationDescriptor();
+			OwnerOperationRunner runner = new OwnerOperationRunner();
+			await using ToolCatalog catalog = CreateExternalCatalog(runner: runner);
+			ApplyAndFlush(catalog, ExternalMarketplaceTool(descriptor));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			Task<bool> request = item.RequestOwnerOperationAsync(ExternalToolOperationKind.Install, descriptor.Revision);
+			await runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			catalog.UpdateMainThread();
+			Guid id = Assert.IsType<ExternalToolOperation>(item.ToolOwned?.Operation).Id;
+			Assert.False(await item.DismissOwnerFailureAsync(id));
+			Assert.False(runner.Handle.Exit.Task.IsCompleted);
+			runner.Handle.Exit.SetResult(0);
+			Assert.False(await request);
+			catalog.UpdateMainThread();
+			Assert.Equal(ExternalToolOperationStatus.Unknown, item.ToolOwned?.Operation?.Status);
+			Assert.False(await item.DismissOwnerFailureAsync(id));
+			Assert.False(await item.RequestOwnerOperationAsync(ExternalToolOperationKind.Install, descriptor.Revision));
+			Assert.Equal(1, runner.AwaitableStarts);
+		}
+
+		[Fact]
+		public async Task OwnerFailureDismissalKeepsTheAlertWhenSavingFails()
+		{
+			ToolOwnedToolDescriptor descriptor = CreateOwnerOperationDescriptor();
+			OwnerOperationRunner runner = new OwnerOperationRunner();
+			runner.Handle.Exit.SetResult(1);
+			bool fail = false;
+			await using ToolCatalog catalog = CreateExternalCatalog(runner: runner, stateWriter: (file, data, token) =>
+				fail ? Task.FromException(new IOException("Fixture write failure")) : File.WriteAllBytesAsync(file.FullName, data, token));
+			ApplyAndFlush(catalog, ExternalMarketplaceTool(descriptor));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.False(await item.RequestOwnerOperationAsync(ExternalToolOperationKind.Install, descriptor.Revision));
+			catalog.UpdateMainThread();
+			ExternalToolOperation failure = Assert.IsType<ExternalToolOperation>(item.ToolOwned?.Operation);
+			fail = true;
+			await Assert.ThrowsAsync<IOException>(() => item.DismissOwnerFailureAsync(failure.Id));
+			catalog.UpdateMainThread();
+			Assert.Equal(failure, item.ToolOwned?.Operation);
+			fail = false;
+			Assert.True(await item.DismissOwnerFailureAsync(failure.Id));
+			catalog.UpdateMainThread();
+			Assert.Null(item.ToolOwned?.Operation);
 		}
 
 		[Fact]

@@ -2,6 +2,7 @@
 
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.IO.Pipes;
@@ -75,13 +76,28 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
+		sealed class BlockingMarketplace : IToolMarketplace
+		{
+			public bool IsConfigured => true;
+			public event Action? OnStateChanged { add { } remove { } }
+			internal readonly TaskCompletionSource Started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			internal readonly TaskCompletionSource<IReadOnlyList<MarketplaceTool>> Tools = new TaskCompletionSource<IReadOnlyList<MarketplaceTool>>(TaskCreationOptions.RunContinuationsAsynchronously);
+			public async Task<IReadOnlyList<MarketplaceTool>> GetToolsAsync(CancellationToken cancellationToken)
+			{
+				Started.TrySetResult();
+				return await Tools.Task.WaitAsync(cancellationToken);
+			}
+		}
+
 		ToolCatalog CreateCatalog(bool manualInstall = true, bool installed = true, ILogger<ToolCatalog>? logger = null,
-			bool retiredOwnership = false, object? lifecycleIntent = null)
+			bool retiredOwnership = false, object? lifecycleIntent = null, bool portable = false, bool executableRunning = false,
+			IToolMarketplace? marketplace = null)
 		{
 			DirectoryReference currentDir = ManagedToolStorage.GetDeploymentDirectory(Path.Combine(_root.FullName, "Tools"),
 				new ToolId(ToolName), new ToolDeploymentId(BinaryId.Parse(CurrentId)));
 			DirectoryReference.CreateDirectory(currentDir);
-			FileReference.WriteAllText(FileReference.Combine(currentDir, "Toolbox.json"), "{}");
+			FileReference.WriteAllText(FileReference.Combine(currentDir, "Toolbox.json"), portable
+				? """{"launchers":{"app":{"command":{"fileName":"app.exe"}}}}""" : "{}");
 			FileReference configFile = FileReference.Combine(_root, "Tools.json");
 			FileReference.WriteAllText(configFile, JsonSerializer.Serialize(new
 			{
@@ -92,8 +108,8 @@ namespace UnrealToolbox.Tests
 					{
 						id = ToolName, name = ToolName, description = "test",
 						current = installed ? new { id = CurrentId, version = "1.0.0" } : null,
-						currentMsiProductCode = ProductCode,
-						currentMsiIsManifest = true,
+						currentMsiProductCode = portable ? null : ProductCode,
+						currentMsiIsManifest = !portable,
 						currentMsiManualInstall = manualInstall,
 						currentMsiRequiresElevation = false,
 						currentMsiRequiresToolbox = retiredOwnership,
@@ -109,7 +125,7 @@ namespace UnrealToolbox.Tests
 			{
 				// Only the catalog needs a null context so its snapshots update inline.
 				SynchronizationContext.SetSynchronizationContext(null);
-				return new ToolCatalog(Array.Empty<IToolMarketplace>(), logger ?? NullLogger<ToolCatalog>.Instance, telemetry,
+				return new ToolCatalog(marketplace == null ? Array.Empty<IToolMarketplace>() : new[] { marketplace }, logger ?? NullLogger<ToolCatalog>.Instance, telemetry,
 					new ToolboxTelemetryEventBuilder("test", "test", "test"), NullToolLaunchSettingsService.Instance,
 					null, null, configFile, DirectoryReference.Combine(_root, "Tools"),
 					msiProductRegistrationQuery: code => code == ProductCode,
@@ -127,7 +143,10 @@ namespace UnrealToolbox.Tests
 					msiProductResolver: (code, _, _, _) => new MsiProductResolution(MsiProductResolutionStatus.Installed,
 						new MsiProductInstance(code, MsiInstallContext.UserUnmanaged, "test-user")),
 					msiExecutablePath: () => @"C:\Windows\System32\msiexec.exe",
-					toolProcessIdProbe: _ => null);
+					toolProcessIdProbe: _ => executableRunning ? 1234 : null,
+					prepareLaunchRegistration: (_, _) => { },
+					completeLaunchRegistration: (_, _) => { },
+					removeLaunchRegistration: _ => { });
 			}
 			finally
 			{
@@ -187,6 +206,28 @@ namespace UnrealToolbox.Tests
 					await catalog.DisposeAsync();
 				}
 			}
+		}
+
+		[Fact]
+		public async Task ColdStartStatusWaitsForAnAuthoritativeCatalogRefresh()
+		{
+			BlockingMarketplace marketplace = new BlockingMarketplace();
+			await using ToolCatalog catalog = CreateCatalog(portable: true, marketplace: marketplace);
+			catalog.Start();
+			await marketplace.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+			ToolUpdateResponse refreshing = catalog.HandleToolUpdate(new ToolUpdateRequest("status", ToolName));
+			Assert.True(refreshing.Ok);
+			Assert.Equal("refreshing", refreshing.State);
+			Assert.False(refreshing.UpdateAvailable);
+			Assert.Equal(ToolName, refreshing.ToolId);
+			marketplace.Tools.TrySetResult(new[] { MakeTool() });
+			using CancellationTokenSource timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+			await catalog.RequestUpdateAsync(timeout.Token);
+			ToolUpdateResponse ready = catalog.HandleToolUpdate(new ToolUpdateRequest("status", ToolName));
+			Assert.Equal("ready", ready.State);
+			Assert.True(ready.UpdateAvailable);
+			Assert.Equal(LatestId, ready.DeploymentId);
+			Assert.Equal(0, _downloadCalls);
 		}
 
 		[Fact]
@@ -252,10 +293,12 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(0, _downloadCalls);
 		}
 
-		[Fact]
-		public async Task StaleConfirmationAndInvalidPidsDoNotCaptureProcesses()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task StaleConfirmationAndInvalidPidsDoNotCaptureProcesses(bool portable)
 		{
-			await using ToolCatalog catalog = CreateCatalog();
+			await using ToolCatalog catalog = CreateCatalog(portable: portable);
 			catalog.SetMarketplaceTools(new[] { MakeTool() });
 			IToolUpdateProcessWait RejectCapture(int[] _) => throw new InvalidOperationException("Must validate before capturing processes.");
 			Assert.False(catalog.HandleToolUpdate(UpdateRequest() with { DeploymentId = CurrentId }, RejectCapture).Ok);
@@ -328,10 +371,90 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(1, _downloadCalls);
 		}
 
-		[Fact]
-		public async Task ShutdownTimeoutLeavesTheInstalledApplicationUntouched()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task PortableHandoffUsesNormalActivationAndRunningProcessChecks(bool executableRunning)
 		{
-			await using ToolCatalog catalog = CreateCatalog();
+			await using ToolCatalog catalog = CreateCatalog(portable: true, executableRunning: executableRunning);
+			ProcessWait processWait = new ProcessWait();
+			catalog.SetMarketplaceTools(new[] { MakeTool((directory, _) =>
+			{
+				File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json"),
+					"""{"launchers":{"app":{"command":{"fileName":"app.exe"}}}}""");
+				File.WriteAllText(Path.Combine(directory.FullName, "app.exe"), "inert application fixture");
+				return Task.CompletedTask;
+			}) });
+			ToolUpdateResponse response = catalog.HandleToolUpdate(UpdateRequest(), _ => processWait);
+			Assert.True(response.Ok, response.ToString());
+			Assert.Equal("queued", response.State);
+			await processWait.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+			Assert.Equal(0, _downloadCalls);
+			processWait.Exited.TrySetResult();
+			await processWait.Disposed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+			catalog.UpdateMainThread();
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.Equal(0, _installerCalls);
+			if (executableRunning)
+			{
+				Assert.Equal(CurrentId, item.Current?.Id.ToString());
+				Assert.True(item.Pending?.Failed);
+				Assert.Equal(0, _downloadCalls);
+			}
+			else
+			{
+				Assert.Equal(LatestId, item.Current?.Id.ToString());
+				Assert.Null(item.Pending);
+				Assert.Equal(1, _downloadCalls);
+				Assert.Equal(LatestId, ToolLaunchResolver.Resolve(Path.Combine(_root.FullName, "Tools.json"),
+					Path.Combine(_root.FullName, "Tools"), ToolName, "app").DeploymentId);
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task PortableHandoffWaitsForTheCommandLauncherLease(bool releaseLease)
+		{
+			await using ToolCatalog catalog = CreateCatalog(portable: true);
+			using IDisposable launchLease = ToolLaunchLease.AcquireRead(_root.FullName, ToolName);
+			ProcessWait processWait = new ProcessWait();
+			catalog.SetMarketplaceTools(new[] { MakeTool((directory, _) =>
+			{
+				File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json"),
+					"""{"launchers":{"app":{"command":{"fileName":"app.exe"}}}}""");
+				File.WriteAllText(Path.Combine(directory.FullName, "app.exe"), "inert application fixture");
+				return Task.CompletedTask;
+			}) });
+			Assert.True(catalog.HandleToolUpdate(UpdateRequest(), _ => processWait,
+				releaseLease ? TimeSpan.FromSeconds(5) : TimeSpan.FromMilliseconds(100)).Ok);
+			await processWait.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+			processWait.Exited.TrySetResult();
+			if (releaseLease)
+			{
+				await Task.Delay(100);
+				Assert.False(processWait.Disposed.Task.IsCompleted);
+				Assert.Equal(0, _downloadCalls);
+				launchLease.Dispose();
+			}
+			await processWait.Disposed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+			catalog.UpdateMainThread();
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.Equal(releaseLease ? LatestId : CurrentId, item.Current?.Id.ToString());
+			Assert.Equal(releaseLease ? 1 : 0, _downloadCalls);
+			if (!releaseLease)
+			{
+				Assert.True(item.Pending?.Failed);
+				Assert.Contains("Application did not exit", item.Pending?.Message);
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ShutdownTimeoutLeavesTheInstalledApplicationUntouched(bool portable)
+		{
+			await using ToolCatalog catalog = CreateCatalog(portable: portable);
 			catalog.SetMarketplaceTools(new[] { MakeTool() });
 			ProcessWait processWait = new ProcessWait();
 			Assert.True(catalog.HandleToolUpdate(UpdateRequest(), _ => processWait, TimeSpan.Zero).Ok);
@@ -346,10 +469,12 @@ namespace UnrealToolbox.Tests
 			await AssertHandoffCanBeRetriedAsync(catalog);
 		}
 
-		[Fact]
-		public async Task UserCancellationWhileWaitingNeverDownloads()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task UserCancellationWhileWaitingNeverDownloads(bool portable)
 		{
-			await using ToolCatalog catalog = CreateCatalog();
+			await using ToolCatalog catalog = CreateCatalog(portable: portable);
 			catalog.SetMarketplaceTools(new[] { MakeTool() });
 			ProcessWait processWait = new ProcessWait();
 			Assert.True(catalog.HandleToolUpdate(UpdateRequest(), _ => processWait).Ok);

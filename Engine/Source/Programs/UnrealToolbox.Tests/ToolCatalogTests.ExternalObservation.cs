@@ -40,13 +40,13 @@ namespace UnrealToolbox.Tests
 			return new MarketplaceTool(integration.ToolId, integration.Name, integration.Description, null, null, integration.Source, ToolOwnedIntegration: integration);
 		}
 
-		ToolCatalog CreateExternalCatalog(Func<string, FileAttributes>? attributes = null, Func<string, string?>? version = null, TimeSpan? timeout = null, IProcessRunner? runner = null, IToolLaunchSettingsService? launchSettings = null, IEnumerable<IToolMarketplace>? marketplaces = null, IProjectContextService? contexts = null, IWorkspaceProfileGenerator? profiles = null)
+		ToolCatalog CreateExternalCatalog(Func<string, FileAttributes>? attributes = null, Func<string, string?>? version = null, TimeSpan? timeout = null, IProcessRunner? runner = null, IToolLaunchSettingsService? launchSettings = null, IEnumerable<IToolMarketplace>? marketplaces = null, IProjectContextService? contexts = null, IWorkspaceProfileGenerator? profiles = null, ToolRuntimeProbe? runtimeProbe = null, ToolActivityStore? activity = null, CatalogStateWriter? stateWriter = null)
 		{
 			IToolboxTelemetry telemetry = new NullToolboxTelemetry("external-observation");
 			return new ToolCatalog(marketplaces ?? Array.Empty<IToolMarketplace>(), NullLogger<ToolCatalog>.Instance, telemetry,
 				new ToolboxTelemetryEventBuilder(telemetry.SessionId, "unknown", "unknown"), launchSettings ?? NullToolLaunchSettingsService.Instance,
 				contexts, profiles, _configFile, _toolsDir, isWindows: () => true, processRunner: runner ?? new ExternalObservationNoProcessRunner(),
-				externalFileAttributesReader: attributes, peProductVersionReader: path => version == null ? "1.2.3+build" : version(path), externalObservationTimeout: timeout);
+				externalFileAttributesReader: attributes, peProductVersionReader: path => version == null ? "1.2.3+build" : version(path), externalObservationTimeout: timeout, runtimeProbe: runtimeProbe, activity: activity, stateWriter: stateWriter);
 		}
 
 		sealed class ExternalObservationNoProcessRunner : IProcessRunner

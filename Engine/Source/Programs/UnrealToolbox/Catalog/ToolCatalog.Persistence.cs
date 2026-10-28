@@ -123,12 +123,13 @@ namespace UnrealToolbox
 		ItemState LoadItemState(JsonItemState jsonItem, bool requiresManifestMsiPolicyHydration, out bool manifestMsiPolicyHydrated, bool allowLegacyAdoption = true)
 		{
 			manifestMsiPolicyHydrated = false;
+			bool? autoUpdateOverride = ReadAutoUpdateOverride(jsonItem);
 			ToolSourceInfo source = (jsonItem.SourceKind != null)
 				? new ToolSourceInfo(jsonItem.SourceKind.Value, jsonItem.SourceDetail ?? String.Empty)
 				: new ToolSourceInfo(ToolSourceKind.Horde, "Horde");
 			if (jsonItem.ToolOwned.HasValue)
 			{
-				return LoadToolOwnedItemState(jsonItem, source);
+				return LoadToolOwnedItemState(jsonItem, source) with { AutoUpdateOverride = autoUpdateOverride };
 			}
 			string? managedToolsRoot = source.Kind == ToolSourceKind.UnrealGameSync ? null : jsonItem.ManagedToolsRoot;
 			CurrentToolDeploymentInfo? current = null;
@@ -411,6 +412,7 @@ namespace UnrealToolbox
 				|| (jsonItem.SourceIdentityUnverified ?? String.Equals(jsonItem.SourceDetail, source.Kind.ToString(), StringComparison.Ordinal));
 			return new ItemState(jsonItem.Name, jsonItem.Description, jsonItem.MsiProductId, current, pendingHandoff, latestMarketplace, source, jsonItem.IsPinned, jsonItem.PinOrder, jsonItem.DependencyNames, jsonItem.DependencyIds, CurrentMsiProductCode: currentMsiProductCode, CurrentMsiManualInstall: currentMsiManualInstall, CurrentMsiRequiresElevation: currentMsiRequiresElevation, ManagedToolsRoot: managedToolsRoot, LifecycleError: lifecycleError, CurrentMsiUpgradeCode: currentMsiUpgradeCode, CurrentMsiInstallContext: currentMsiInstallContext, CurrentMsiUserSid: currentMsiUserSid, CurrentMsiPackageSha256: currentMsiPackageSha256, MsiLifecycleIntent: msiLifecycleIntent, MsiLifecycleBlocked: msiLifecycleBlocked, IsManifestMsi: isManifestMsi, HasValidManifestMsiPolicy: hasValidManifestMsiState, CurrentMsiRequiresToolbox: jsonItem.CurrentMsiRequiresToolbox == true, LifecycleTransitionBlocked: jsonItem.LifecycleTransitionBlocked, SourceIdentityUnverified: sourceIdentityUnverified)
 			{
+				AutoUpdateOverride = autoUpdateOverride,
 				PostInstallPending = current != null && jsonItem.PostInstallPending,
 				Pending = current != null && jsonItem.PostInstallPending
 					? new PendingToolDeploymentInfo(true, "The installed version is available. Retry to finish setup.", new ToolDeploymentInfo(current.Id, current.Version), ShowLogLink: true)
@@ -458,7 +460,8 @@ namespace UnrealToolbox
 			}
 		}
 
-		byte[] GetStateData(Item? recoveryItem = null, ItemState? recoveredState = null)
+		byte[] GetStateData(Item? recoveryItem = null, ItemState? recoveredState = null, ToolId? preferenceToolId = null, bool? preference = null,
+			Dictionary<ToolId, ExternalToolOperation>? externalActivity = null)
 		{
 			JsonState state;
 			lock (_workerThreadLockObject)
@@ -467,12 +470,22 @@ namespace UnrealToolbox
 				state.AutoUpdate = _autoUpdate;
 				foreach (Item item in _items.Values)
 				{
+					ItemState serialized = item == recoveryItem && recoveredState != null ? ApplyDeploymentState(item._state, recoveredState) : item._state;
+					if (item.Id == preferenceToolId)
+					{
+						serialized = serialized with { AutoUpdateOverride = preference };
+					}
+					bool retainPreference = serialized.AutoUpdateOverride.HasValue || _preferenceSaveTargets.ContainsKey(item.Id);
 					// Hidden tools retain their install location for a future marketplace relisting.
-					if ((!IsUnavailableAndUninstalled(item) || item._state.ManagedToolsRoot != null)
-						&& (item._state.Current != null || item._state.IsPinned || item._state.MarketplaceSource != null || item._state.LatestMarketplace != null || item._state.ManagedToolsRoot != null || item._state.MsiLifecycleIntent != null || item._state.ToolOwnedIntegration != null || item._state.InvalidToolOwnedState != null)
+					if ((!IsUnavailableAndUninstalled(item) || serialized.ManagedToolsRoot != null || retainPreference)
+						&& (serialized.Current != null || serialized.IsPinned || serialized.MarketplaceSource != null || serialized.LatestMarketplace != null || serialized.ManagedToolsRoot != null || serialized.MsiLifecycleIntent != null || serialized.ToolOwnedIntegration != null || serialized.InvalidToolOwnedState != null || retainPreference)
 						&& !item.Id.ToString().StartsWith("local-", StringComparison.Ordinal))
 					{
-						state.Items.Add(new JsonItemState(item.Id, item == recoveryItem && recoveredState != null ? ApplyDeploymentState(item._state, recoveredState) : item._state));
+						state.Items.Add(new JsonItemState(item.Id, serialized));
+						if (serialized.ExternalOperation is ExternalToolOperation operation)
+						{
+							externalActivity?.Add(item.Id, operation);
+						}
 					}
 				}
 			}
@@ -488,10 +501,15 @@ namespace UnrealToolbox
 
 		async Task SaveStateContentsAsync(CancellationToken cancellationToken, Item? recoveryItem = null, ItemState? recoveredState = null)
 		{
-			byte[] data = GetStateData(recoveryItem, recoveredState);
+			Dictionary<ToolId, ExternalToolOperation>? externalActivity = _activity == null ? null : new Dictionary<ToolId, ExternalToolOperation>();
+			byte[] data = GetStateData(recoveryItem, recoveredState, externalActivity: externalActivity);
 
 			DirectoryReference.CreateDirectory(_configFile.Directory);
 			await _stateWriter(_configFile, data, cancellationToken);
+			if (externalActivity != null)
+			{
+				RecordCommittedExternalActivity(externalActivity);
+			}
 		}
 
 		void SaveState(JsonState state)

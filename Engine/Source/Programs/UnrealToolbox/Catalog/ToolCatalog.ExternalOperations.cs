@@ -28,7 +28,46 @@ namespace UnrealToolbox
 					&& (descriptor.InstallCommand != null || descriptor.ExternalInstallation.SetupUrl != null),
 				canMutate && state.ExternalObservation?.Presence == ExternalToolPresence.Present && descriptor.UninstallCommand != null, integration.ProfileIdentity.SnapshotKey,
 				!HasExternalMutation(state) && state.ExternalObservation?.LastConfirmedPresence == ExternalToolPresence.Present,
-				descriptor.ExternalInstallation.SourceName);
+				descriptor.ExternalInstallation.SourceName)
+			{
+				OpensSetupPage = descriptor.InstallCommand == null && descriptor.ExternalInstallation.SetupUrl != null,
+			};
+		}
+
+		async Task<bool> DismissExternalFailureAsync(Item item, Guid operationId, CancellationToken cancellationToken)
+		{
+			await _stateWriteSemaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
+			try
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				ItemState previous;
+				lock (_workerThreadLockObject)
+				{
+					previous = item._state;
+					if (_externalOperationsStopping || previous.ToolOwnedIntegration == null || HasExternalMutation(previous)
+						|| previous.ExternalOperation is not { Status: ExternalToolOperationStatus.Failed } operation || operation.Id != operationId)
+					{
+						return false;
+					}
+					item._state = previous with { ExternalOperation = null };
+				}
+				try
+				{
+					await SaveStateContentsAsync(CancellationToken.None).ConfigureAwait(false);
+				}
+				catch
+				{
+					UpdateStateAndNotify(item, state => state.ExternalOperation == null && ReferenceEquals(state.ToolOwnedIntegration, previous.ToolOwnedIntegration)
+						? state with { ExternalOperation = previous.ExternalOperation } : state);
+					throw;
+				}
+				PostMainThreadUpdate();
+				return true;
+			}
+			finally
+			{
+				_stateWriteSemaphore.Release();
+			}
 		}
 
 		Task<bool> RequestExternalOperationAsync(Item item, ExternalToolOperationKind kind, string expectedRevision, Guid? confirmedPreviousOperation, bool confirmedRemoval, string? expectedSnapshotKey = null)
@@ -68,11 +107,22 @@ namespace UnrealToolbox
 
 		async Task<bool> RunExternalOperationAsync(Item item, ToolOwnedIntegration integration, ExternalToolOperation operation, CancellationTokenSource cancellation)
 		{
+			RecordExternalActivity(item, newOperation: true);
 			bool started = false;
+			bool installerLockAcquired = false;
 			try
 			{
 				// Persist intent before any browser or process can perform owner-controlled work.
 				await SaveStateAsync(cancellation.Token);
+				ToolOwnedToolDescriptor descriptor = integration.ReadDescriptor();
+				ToolCommand? command = operation.Kind == ExternalToolOperationKind.Install ? descriptor.InstallCommand : descriptor.UninstallCommand;
+				if (command != null)
+				{
+					// Owner installers can invoke MSI, so share the managed install and repair gate.
+					SetExternalOperation(item, operation.Id, ExternalToolOperationStatus.Preparing, "Waiting for other installation or removal work to finish.");
+					await _msiSemaphore.WaitAsync(cancellation.Token);
+					installerLockAcquired = true;
+				}
 				await RefreshExternalInstallationAsync(item, cancellation.Token);
 				ItemState state = GetItemStateSnapshot(item);
 				if (!ReferenceEquals(state.ToolOwnedIntegration, integration) || state.LifecycleTransitionBlocked)
@@ -92,8 +142,6 @@ namespace UnrealToolbox
 					return true;
 				}
 
-				ToolOwnedToolDescriptor descriptor = integration.ReadDescriptor();
-				ToolCommand? command = operation.Kind == ExternalToolOperationKind.Install ? descriptor.InstallCommand : descriptor.UninstallCommand;
 				cancellation.Token.ThrowIfCancellationRequested();
 				if (command == null)
 				{
@@ -169,6 +217,10 @@ namespace UnrealToolbox
 			}
 			finally
 			{
+				if (installerLockAcquired)
+				{
+					_msiSemaphore.Release();
+				}
 				lock (_workerThreadLockObject)
 				{
 					if (ReferenceEquals(item._externalOperationCancellation, cancellation))
@@ -188,6 +240,7 @@ namespace UnrealToolbox
 			UpdateStateAndNotify(item, state => state.ExternalOperation?.Id == id
 				? state with { ExternalOperation = state.ExternalOperation with { Status = status, Message = message }, ExternalProcessRunning = processRunning }
 				: state);
+			RecordExternalActivity(item);
 		}
 
 		void DetachExternalOperation(Item item)
@@ -205,6 +258,7 @@ namespace UnrealToolbox
 				}
 				_logger.LogInformation("Stopped waiting for owner operation {OperationId} for {ToolId}, process running {ProcessRunning}", operation.Id, item.Id, item._state.ExternalProcessRunning);
 			}
+			RecordExternalActivity(item);
 			PostMainThreadUpdate();
 			_ = SaveStateInBackgroundAsync();
 		}

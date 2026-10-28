@@ -60,6 +60,19 @@ namespace UnrealToolbox
 		int _desktopLifetimeCompleted;
 
 		partial void RegisterAdditionalServices(IServiceCollection serviceCollection, DeploySettings deploySettings);
+		static partial void RegisterMetadataServices(IServiceCollection services, DeploySettings settings, DirectoryReference dataDirectory);
+		partial void StartMetadataServices();
+		partial void RegisterTrayServices(IServiceCollection services);
+		partial void StartTrayServices();
+		partial void CloseTrayPanel();
+		partial void TryDeferTrayShutdown(ref bool deferred);
+		partial void TryOpenTrayPanel(ref bool handled);
+		partial void AddTrayPanelMenuItems(NativeMenu menu);
+		partial void ComposeTrayPanelStatus(ref WindowIcon? icon, List<string> messages);
+
+		// A Restricted build can send Tools requests to an opt-in Tools UI window. Without an implementation the call
+		// compiles out and the Settings window handles every request.
+		partial void TryOpenRestrictedTools(ToolSourceKind? source, IToolCatalogItem? item, ref bool handled);
 
 		/// <summary>
 		/// Constructor
@@ -109,6 +122,7 @@ namespace UnrealToolbox
 				sp.GetRequiredService<ToolboxTelemetryEventBuilder>()));
 			serviceCollection.AddSingleton<IToolExtensionCatalog>(sp => sp.GetRequiredService<ToolExtensionCatalog>());
 			serviceCollection.AddSingleton<IProcessRunner, ProcessRunner>();
+			serviceCollection.AddSingleton<ToolProcessSnapshot>();
 			serviceCollection.AddSingleton(typeof(IAppDirectories<>), typeof(AppDirectories<>));
 			RegisterToolboxToolMarketplace(serviceCollection, deployConfig.Current);
 			if (deployConfig.Current.HordeMarketplace.Enabled)
@@ -117,6 +131,8 @@ namespace UnrealToolbox
 			}
 
 			serviceCollection.AddSingleton<IToolLaunchSettingsService, ToolLaunchSettingsService>();
+			serviceCollection.AddSingleton<ToolActivityStore>();
+			serviceCollection.AddSingleton<ToolInstallationSizeReader>();
 			JsonConfig<PerforceConnectionSettings> perforceConnections = new JsonConfig<PerforceConnectionSettings>(FileReference.Combine(Program.DataDir, "PerforceConnections.json"));
 			perforceConnections.LoadSettings();
 			serviceCollection.AddSingleton(perforceConnections);
@@ -127,6 +143,7 @@ namespace UnrealToolbox
 
 			serviceCollection.AddSingleton<ToolCatalog>();
 			serviceCollection.AddSingleton<IToolCatalog, ToolCatalog>(sp => sp.GetRequiredService<ToolCatalog>());
+			RegisterMetadataServices(serviceCollection, deployConfig.Current, Program.DataDir);
 			if (OperatingSystem.IsWindows())
 			{
 				serviceCollection.AddSingleton<ToolUpdateServer>();
@@ -191,6 +208,7 @@ namespace UnrealToolbox
 			}
 
 			RegisterAdditionalServices(serviceCollection, deployConfig.Current);
+			RegisterTrayServices(serviceCollection);
 
 			serviceCollection.AddSingleton(_generalConfig);
 			serviceCollection.AddSingleton(toolsConfig);
@@ -319,8 +337,10 @@ namespace UnrealToolbox
 		{
 			// Load persisted state before starting plugins or background cleanup.
 			ToolCatalog toolCatalog = _serviceProvider.GetRequiredService<ToolCatalog>();
+			StartTrayServices();
 			ToolExtensionCatalog toolExtensionCatalog = _serviceProvider.GetRequiredService<ToolExtensionCatalog>();
 			toolExtensionCatalog.Start();
+			StartMetadataServices();
 
 			RefreshPlugins(refreshToolExtensions: false);
 			UpdateMenu();
@@ -625,6 +645,13 @@ namespace UnrealToolbox
 
 		void CloseMainThread()
 		{
+			bool deferred = false;
+			TryDeferTrayShutdown(ref deferred);
+			if (deferred)
+			{
+				return;
+			}
+			CloseTrayPanel();
 			((IClassicDesktopStyleApplicationLifetime)ApplicationLifetime!).Shutdown();
 		}
 
@@ -782,6 +809,7 @@ namespace UnrealToolbox
 			TrayIcon trayIcon = TrayIcon.GetIcons(this)![0];
 			NativeMenu contextMenu = GetOrCreateTrayMenu(trayIcon);
 			contextMenu.Items.Clear();
+			AddTrayPanelMenuItems(contextMenu);
 
 			foreach (IToolboxPlugin plugin in _serviceProvider.GetServices<IToolboxPlugin>())
 			{
@@ -832,7 +860,12 @@ namespace UnrealToolbox
 		private void TrayIcon_Click(object? sender, EventArgs e)
 		{
 			RefreshPlugins();
-			OpenToolboxPage(ToolboxPage.Tools);
+			bool handled = false;
+			TryOpenTrayPanel(ref handled);
+			if (!handled)
+			{
+				OpenToolboxPage(ToolboxPage.Tools);
+			}
 		}
 
 		private void TrayIcon_Settings(object? sender, EventArgs e)
@@ -886,6 +919,16 @@ namespace UnrealToolbox
 
 		void OpenToolboxPageMainThread(ToolboxPage page)
 		{
+			if (page == ToolboxPage.Tools)
+			{
+				bool handled = false;
+				TryOpenRestrictedTools(null, null, ref handled);
+				if (handled)
+				{
+					return;
+				}
+			}
+
 			if (_settingsWindow == null)
 			{
 				_settingsWindow = new SettingsWindow(_serviceProvider);
@@ -903,6 +946,13 @@ namespace UnrealToolbox
 
 		void OpenToolsForUgsMainThread()
 		{
+			bool handled = false;
+			TryOpenRestrictedTools(ToolSourceKind.UnrealGameSync, null, ref handled);
+			if (handled)
+			{
+				return;
+			}
+
 			if (_settingsWindow == null)
 			{
 				_settingsWindow = new SettingsWindow(_serviceProvider);
@@ -916,6 +966,13 @@ namespace UnrealToolbox
 
 		void OpenToolMainThread(IToolCatalogItem item)
 		{
+			bool handled = false;
+			TryOpenRestrictedTools(null, item, ref handled);
+			if (handled)
+			{
+				return;
+			}
+
 			if (_settingsWindow == null)
 			{
 				_settingsWindow = new SettingsWindow(_serviceProvider);
@@ -1114,13 +1171,15 @@ namespace UnrealToolbox
 			}
 
 			TrayIcon trayIcon = TrayIcon.GetIcons(this)![0];
-			trayIcon!.Icon = state switch
+			WindowIcon? icon = state switch
 			{
 				TrayAppPluginState.Busy => _busyIcon,
 				TrayAppPluginState.Paused => _pausedIcon,
 				TrayAppPluginState.Error => _errorIcon,
 				_ => _normalIcon
 			};
+			ComposeTrayPanelStatus(ref icon, messages);
+			trayIcon.Icon = icon;
 			trayIcon.ToolTipText = messages.Count == 0
 				? _preReleaseViewModel.WindowTitle
 				: $"{_preReleaseViewModel.WindowTitle}\n{String.Join("\n", messages)}";

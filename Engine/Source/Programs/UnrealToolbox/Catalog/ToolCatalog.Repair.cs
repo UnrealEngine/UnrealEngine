@@ -32,7 +32,8 @@ namespace UnrealToolbox
 				MsiRepairDeploymentInfo deployment = new MsiRepairDeploymentInfo(current.Id, current.Version);
 				bool customRoot = !ManagedToolStorage.IsSamePath(item._state.ManagedToolsRoot ?? _toolsDir.FullName, _toolsDir.FullName);
 				item._deploymentTask = new DeploymentTask(deployment,
-					cancellationToken => RepairMsiAsync(item, current, deployment, cancellationToken), item._deploymentTask, customRoot);
+					CreateManagedActivity(item, deployment, ToolActivityKind.Repair, ToolActivityOrigin.User,
+						token => RepairMsiAsync(item, current, deployment, token)), item._deploymentTask, customRoot);
 				UpdateStateAndNotify(item, state => state with
 				{
 					Pending = new PendingToolDeploymentInfo(false, "Waiting to repair...", deployment),

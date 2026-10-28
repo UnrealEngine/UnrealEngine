@@ -203,6 +203,8 @@ namespace UnrealToolbox
 			public bool LifecycleTransitionBlocked { get; set; }
 			public bool IsPinned { get; set; }
 			public int PinOrder { get; set; }
+			[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+			public JsonElement? AutoUpdateOverride { get; set; }
 			public List<string>? DependencyNames { get; set; }
 			public List<ToolId>? DependencyIds { get; set; }
 
@@ -261,6 +263,7 @@ namespace UnrealToolbox
 					: state.MsiLifecycleIntent;
 				IsPinned = state.IsPinned;
 				PinOrder = state.PinOrder;
+				AutoUpdateOverride = state.AutoUpdateOverride.HasValue ? JsonSerializer.SerializeToElement(state.AutoUpdateOverride.Value) : null;
 				DependencyNames = state.DependencyNames?.ToList();
 				DependencyIds = state.DependencyIds?.ToList();
 			}

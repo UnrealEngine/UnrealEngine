@@ -38,7 +38,7 @@ namespace UnrealToolbox.Tests
 				msiProductResolver: resolver ?? ((_, _, _, _) => new MsiProductResolution(MsiProductResolutionStatus.Installed,
 					new MsiProductInstance(ManifestProductCode, MsiInstallContext.Machine, null))),
 				msiProductPackageCodeReader: installedPackageCode ?? (_ => RepairPackageCode),
-				isWindows: () => true, msiExecutablePath: () => TestSystemMsiExecPath, toolProcessIdProbe: toolProcessIdProbe);
+				isWindows: () => true, msiExecutablePath: () => TestSystemMsiExecPath, toolProcessIdProbe: toolProcessIdProbe ?? (_ => null));
 		}
 
 		async Task<IToolCatalogItem> InstallRepairFixtureAsync(ToolCatalog catalog, string marketplaceVersion = "1.0.0", bool windowsMsiProductVersion = false, bool requiresElevation = false)

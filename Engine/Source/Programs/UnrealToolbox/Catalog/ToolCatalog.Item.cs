@@ -15,6 +15,8 @@ namespace UnrealToolbox
 			public ExternalToolOperation? ExternalOperation { get; init; }
 			public bool ExternalProcessRunning { get; init; }
 			public bool PostInstallPending { get; init; }
+			public bool? AutoUpdateOverride { get; init; }
+			public RuntimeObservation? RuntimeObservation { get; init; }
 		}
 
 		[DebuggerDisplay("{Id}")]
@@ -45,6 +47,7 @@ namespace UnrealToolbox
 			string IToolCatalogItem.Name => _mainThreadState.Name;
 			string IToolCatalogItem.Description => _mainThreadState.Description;
 			ToolDeploymentInfo? IToolCatalogItem.Latest => _mainThreadLatest;
+			bool IToolCatalogItem.IsLatestCached => _mainThreadState.LatestMarketplace?.IsCached == true;
 			bool IToolCatalogItem.IsInstallReady => !_mainThreadState.LifecycleTransitionBlocked
 				&& (_mainThreadState.ToolOwnedIntegration is ToolOwnedIntegration integration ? CreateToolOwnedInfo(_mainThreadState, integration).CanInstall
 					: _mainThreadState.PostInstallPending || CanResumeRetainedMsi(_mainThreadState, _mainThreadState.MsiLifecycleIntent?.DeploymentId) || _mainThreadState.LatestMarketplace?.IsCached == false);
@@ -57,17 +60,23 @@ namespace UnrealToolbox
 				&& _mainThreadState.MarketplaceSource.Kind != ToolSourceKind.UnrealGameSync
 				&& !Id.ToString().StartsWith("local-", StringComparison.OrdinalIgnoreCase);
 			string? IToolCatalogItem.ManagedToolsRoot => _mainThreadState.ManagedToolsRoot;
+			bool IToolCatalogItem.SupportsAutoUpdateOverride => SupportsUpdatePreference(Id, _mainThreadState);
+			bool? IToolCatalogItem.AutoUpdateOverride => _mainThreadState.AutoUpdateOverride;
 			string? IToolCatalogItem.LifecycleError => _mainThreadState.LifecycleError;
 			bool IToolCatalogItem.CanForgetInstallation => _mainThreadRequiredByNames.Count == 0 && _catalog.CanForgetInstallation(Id, _mainThreadState);
 			bool IToolCatalogItem.CanRetrySaving => CanRetrySaving(_mainThreadState);
 			bool IToolCatalogItem.CanRecheckLocation => CanRecheckLocation(Id, _mainThreadState);
 			string? IToolCatalogItem.ObservedVersion => _mainThreadState.ToolOwnedIntegration != null ? _mainThreadState.ExternalObservation?.Version : _mainThreadState.ObservedVersion;
+			ToolRuntimeStatus? IToolCatalogItem.RuntimeStatus => GetRuntimeStatus(_mainThreadState);
 			ToolOwnedToolInfo? IToolCatalogItem.ToolOwned => _mainThreadState.ToolOwnedIntegration is ToolOwnedIntegration integration
 				? CreateToolOwnedInfo(_mainThreadState, integration)
 				: null;
 
 			public Task RefreshStatusAsync(CancellationToken cancellationToken)
 				=> _catalog.RefreshExternalStatusAsync(this, cancellationToken);
+
+			public Task<bool> DismissOwnerFailureAsync(Guid operationId, CancellationToken cancellationToken = default)
+				=> _catalog.DismissExternalFailureAsync(this, operationId, cancellationToken);
 
 			public Task<bool> RequestOwnerOperationAsync(ExternalToolOperationKind kind, string expectedRevision, Guid? confirmedPreviousOperation = null, bool confirmedRemoval = false, string? expectedSnapshotKey = null, CancellationToken cancellationToken = default)
 				=> _catalog.RequestExternalOperationAsync(this, kind, expectedRevision, confirmedPreviousOperation, confirmedRemoval, expectedSnapshotKey).WaitAsync(cancellationToken);
@@ -248,6 +257,23 @@ namespace UnrealToolbox
 
 			public void Uninstall()
 				=> _catalog.QueueUninstall(this);
+
+			ToolRemovalSnapshot? IToolCatalogItem.RemovalSnapshot => CreateRemovalSnapshot(Id, _mainThreadState);
+
+			public Task UninstallAsync(ToolRemovalSnapshot expected, CancellationToken cancellationToken = default)
+			{
+				try
+				{
+					cancellationToken.ThrowIfCancellationRequested();
+					return _catalog.QueueUninstall(this, expected)
+						? Task.CompletedTask
+						: Task.FromException(new InvalidOperationException("The installation changed or cannot be removed. Review its current status and try again."));
+				}
+				catch (Exception exception)
+				{
+					return Task.FromException(exception);
+				}
+			}
 
 			bool IToolCatalogItem.TryGetOperationDeployment(out CurrentToolDeploymentInfo? deployment)
 				=> _catalog.TryGetOperationDeployment(this, out deployment);
