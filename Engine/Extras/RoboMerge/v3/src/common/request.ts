@@ -21,7 +21,7 @@ export interface ResponseWithHeaders {
 	headers: http.IncomingHttpHeaders
 }
 
-export function reqWithHeaders(args: GetArgs, method: string) {
+export function reqWithHeaders(args: GetArgs, method: string, isRetry = false): Promise<ResponseWithHeaders> {
 	const IS_POST = method === 'POST' || method === 'PUT'
 
 	return new Promise<ResponseWithHeaders>((done, fail) => {
@@ -53,7 +53,14 @@ export function reqWithHeaders(args: GetArgs, method: string) {
 			? http.request({host: url.hostname, port: url.port || '80', path: url.pathname + url.search, method, headers}, callback)
 			: https.request({host: url.hostname, port: url.port || '443', path: url.pathname + url.search, method, headers}, callback)
 
-		req.on('error', err => fail(err))
+		req.on('error', (err: NodeJS.ErrnoException) => {
+			// The server can close an idle keep-alive socket just as we reuse it; retry once on a fresh one
+			if (!isRetry && req.reusedSocket && err.code === 'ECONNRESET') {
+				reqWithHeaders(args, method, true).then(done, fail)
+				return
+			}
+			fail(err)
+		})
 		if (IS_POST) {
 			req.write(postArgs.body)
 		}
