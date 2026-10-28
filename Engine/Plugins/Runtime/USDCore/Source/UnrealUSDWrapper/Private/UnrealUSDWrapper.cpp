@@ -1212,8 +1212,18 @@ public:
 		FPaths::NormalizeFilename(ExecutableFolder);
 		ExecutableFolder = FPaths::GetPath(ExecutableFolder);
 		FString UsdPluginsPath = FPaths::Combine(ExecutableFolder, TEXT(".."), TEXT("ThirdParty"), TEXT("USD"), TEXT("UsdResources"));
+#elif PLATFORM_LINUX
+		// The USD SDK libraries are loaded through the executable's rpath, which is relative to the executable folder.
+		// Resolve the engine-relative resources against that same folder rather than BaseDir: with -BaseDir pointing at
+		// another build's tree, the plugInfo.json LibraryPaths would load a second copy of the USD libraries from it.
+		FString UsdEngineDir = FPaths::EngineDir();
+		if (FPaths::IsRelative(UsdEngineDir))
+		{
+			UsdEngineDir = FPaths::Combine(FPaths::GetPath(FString(FPlatformProcess::ExecutablePath())), UsdEngineDir);
+		}
+		FString UsdPluginsPath = FPaths::Combine(UsdEngineDir, TEXT("Binaries"), TEXT("ThirdParty"), TEXT("USD"), TEXT("UsdResources"));
 #else
-		// On Linux/Mac USD is editor-only, and the SDK libraries are referenced in place from the engine
+		// On Mac USD is editor-only, and the SDK libraries are referenced in place from the engine
 		// plugin's ThirdParty folder. Anchoring the resources to the engine binaries keeps them at a fixed,
 		// engine-relative location for both the default and Unique build environments, so the baked
 		// LibraryPaths resolve without any runtime patching.
