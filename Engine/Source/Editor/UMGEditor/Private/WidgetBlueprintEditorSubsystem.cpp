@@ -296,6 +296,12 @@ UWidgetBlueprint* UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(UObject
 
 bool UWidgetBlueprintEditorSubsystem::CanAddToParent(UWidgetBlueprint* WidgetBlueprint, UWidget* ParentWidget, FText& OutErrorMessage)
 {
+	if (ParentWidget && WidgetBlueprint->WidgetTree->FindWidget(ParentWidget->GetFName()) != ParentWidget)
+	{
+		OutErrorMessage = LOCTEXT("ParentNotInBlueprint", "Parent widget is not in the widget blueprint's widget tree.");
+		return false;
+	}
+
 	FWidgetBlueprintEditor* BlueprintEditor = Private::GetWidgetBlueprintEditorIfOpen(WidgetBlueprint);
 	UWidget* ParentPreviewWidget = Private::GetPreviewWidgetFromTemplate(BlueprintEditor, ParentWidget);
 
@@ -531,6 +537,12 @@ bool UWidgetBlueprintEditorSubsystem::MoveWidget(UWidgetBlueprint* WidgetBluepri
 	if (!WidgetBlueprint || !Widget || !NewParent)
 	{
 		OutErrorMessage = LOCTEXT("CantMoveWidgetWithoutValidParameters", "A valid widget instance, parent instance, and widget blueprint is required to move a widget.");
+		return false;
+	}
+
+	if (WidgetBlueprint->WidgetTree->FindWidget(Widget->GetFName()) != Widget)
+	{
+		OutErrorMessage = LOCTEXT("CantMoveWidgetNotInBlueprint", "Widget is not in the widget blueprint's widget tree. Widgets can only move within one widget blueprint.");
 		return false;
 	}
 
@@ -2797,12 +2809,21 @@ FUMGWidgetInfo UWidgetBlueprintEditorSubsystem::SetNamedSlotContent(UWidgetBluep
 	}
 
 	INamedSlotInterface* SlotHost = nullptr;
+	TArray<FName> AvailableSlotNames;
 	if (!HostWidget)
 	{
 		SlotHost = WidgetTree;
+		AvailableSlotNames = WidgetBlueprint->GetInheritedAvailableNamedSlots();
 	}
 	else
 	{
+		if (WidgetTree->FindWidget(HostWidget->GetFName()) != HostWidget)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("SetNamedSlotContent: HostWidget '%s' does not belong to WidgetBlueprint."), *HostWidget->GetName()));
+			return EmptyInfo;
+		}
+
 		SlotHost = Cast<INamedSlotInterface>(HostWidget);
 		if (!SlotHost)
 		{
@@ -2811,20 +2832,25 @@ FUMGWidgetInfo UWidgetBlueprintEditorSubsystem::SetNamedSlotContent(UWidgetBluep
 				*HostWidget->GetName(), *HostWidget->GetClass()->GetName()));
 			return EmptyInfo;
 		}
+		SlotHost->GetSlotNames(AvailableSlotNames);
 	}
 
-	if (!HostWidget)
+	// SetContentForSlot does not validate SlotName, so an unknown name leaves an orphaned widget or a dangling binding.
+	if (!AvailableSlotNames.Contains(SlotName))
 	{
-		const bool bSlotExists = GetNamedSlots(WidgetBlueprint).ContainsByPredicate(
-			[&SlotName](const FUMGNamedSlotEntry& Entry) { return Entry.SlotName == SlotName; });
-
-		if (!bSlotExists)
+		if (HostWidget)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("SetNamedSlotContent: named slot '%s' does not exist on HostWidget '%s'."),
+				*SlotName.ToString(), *HostWidget->GetName()));
+		}
+		else
 		{
 			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 				TEXT("SetNamedSlotContent: named slot '%s' does not exist on the widget blueprint."),
 				*SlotName.ToString()));
-			return EmptyInfo;
 		}
+		return EmptyInfo;
 	}
 
 	// If widget already exists in the tree, reparent it into the named slot

@@ -498,7 +498,7 @@ public:
 	 * @param SlotName Name of the slot to fill (e.g., "content", "header").
 	 * @param WidgetClass The widget class to place in the slot.
 	 * @param WidgetName Name to find or create the new widget instance with.
-	 * @param HostWidget The widget instance that owns the named slot, or null if it's an inherited namedslot.
+	 * @param HostWidget The widget instance in WidgetBlueprint's tree that owns the named slot, or null if it's an inherited namedslot.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Creation")
 	UE_API FUMGWidgetInfo SetNamedSlotContent(UWidgetBlueprint* WidgetBlueprint, FName SlotName, TSubclassOf<UWidget> WidgetClass, FName WidgetName, UWidget* HostWidget = nullptr);
@@ -555,10 +555,10 @@ public:
 	// ---- Modification ----
 
 	/**
-	 * Moves a widget to a new parent panel at the specified position. Returns updated widget info with new Slot, or an empty info (with a script error) when the move is rejected.
+	 * Moves a widget to a new parent panel at the specified position, within one widget blueprint. Returns updated widget info with new Slot, or an empty info (with a script error) when the move is rejected.
 	 * @param WidgetBlueprint The widget blueprint to modify.
-	 * @param Widget The widget to move.
-	 * @param NewParent The destination panel widget.
+	 * @param Widget The widget to move. Must be in WidgetBlueprint's tree.
+	 * @param NewParent The destination panel widget. Must be in WidgetBlueprint's tree.
 	 * @param ChildIndex Position in new parent's child list (0 = first child). -1 (default) appends to end.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")

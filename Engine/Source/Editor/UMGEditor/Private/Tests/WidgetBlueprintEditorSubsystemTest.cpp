@@ -329,6 +329,17 @@ void FWidgetBlueprintEditorSubsystemSpec_CanAddToParent::Define()
 		TestEqual(TEXT("error"), Error.ToString(), TEXT("Widget can't accept additional children."));
 	});
 
+	It("rejects a parent from another blueprint, even when a widget of the same name is in the tree", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("CanAddOwner"));
+		OpTest::AddNamed(Blueprint, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		UWidgetBlueprint* Other = OpTest::CreateBlueprint(TEXT("CanAddOther"));
+		UWidget* OtherRoot = OpTest::AddNamed(Other, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		FText Error;
+		TestFalse(TEXT("result"), UWidgetBlueprintEditorSubsystem::CanAddToParent(Blueprint, OtherRoot, Error));
+		TestEqual(TEXT("error"), Error.ToString(), TEXT("Parent widget is not in the widget blueprint's widget tree."));
+	});
+
 	It("accepts a panel with room and creates no undo entry", [this]()
 	{
 		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("CanAddRoom"));
@@ -714,6 +725,69 @@ void FWidgetBlueprintEditorSubsystemSpec_MoveWidget::Define()
 		TestFalse(TEXT("result"), UWidgetBlueprintEditorSubsystem::MoveWidget(Blueprint, OpTest::Find(Blueprint, TEXT("P1")), Cast<UPanelWidget>(Nested), INDEX_NONE, Error));
 		TestEqual(TEXT("error"), Error.ToString(), TEXT("Can't make widget a child of its children."));
 		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), TEXT("Root(P1(A,B,C,Nested),P2,Full(Inner))"));
+	});
+
+	It("rejects a widget and parent from another blueprint without modifying either blueprint", [this]()
+	{
+		UWidgetBlueprint* Other = OpTest::CreateBlueprint(TEXT("MoveOther"));
+		UWidget* OtherRoot = OpTest::AddNamed(Other, UOverlay::StaticClass(), TEXT("OtherRoot"), nullptr);
+		UWidget* OtherPanel = OpTest::AddNamed(Other, UVerticalBox::StaticClass(), TEXT("OtherPanel"), OtherRoot);
+		UWidget* OtherLeaf = OpTest::AddNamed(Other, UTextBlock::StaticClass(), TEXT("OtherLeaf"), OtherRoot);
+		Blueprint->GetPackage()->SetDirtyFlag(false);
+		Other->GetPackage()->SetDirtyFlag(false);
+
+		FText Error;
+		TestFalse(TEXT("result"), UWidgetBlueprintEditorSubsystem::MoveWidget(Blueprint, OtherLeaf, Cast<UPanelWidget>(OtherPanel), INDEX_NONE, Error));
+		TestEqual(TEXT("error"), Error.ToString(), TEXT("Widget is not in the widget blueprint's widget tree. Widgets can only move within one widget blueprint."));
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), TEXT("Root(P1(A,B,C),P2,Full(Inner))"));
+		TestEqual(TEXT("other tree"), OpTest::DescribeTree(Other), TEXT("OtherRoot(OtherPanel,OtherLeaf)"));
+		TestTrue(TEXT("leaf stays outered to the other tree"), OtherLeaf->GetOuter() == Other->WidgetTree);
+		TestFalse(TEXT("blueprint package dirty"), Blueprint->GetPackage()->IsDirty());
+		TestFalse(TEXT("other package dirty"), Other->GetPackage()->IsDirty());
+	});
+
+	It("rejects a widget from another blueprint without modifying either blueprint", [this]()
+	{
+		UWidgetBlueprint* Other = OpTest::CreateBlueprint(TEXT("MoveSource"));
+		UWidget* OtherRoot = OpTest::AddNamed(Other, UOverlay::StaticClass(), TEXT("OtherRoot"), nullptr);
+		UWidget* Guest = OpTest::AddNamed(Other, UTextBlock::StaticClass(), TEXT("Guest"), OtherRoot);
+		Blueprint->GetPackage()->SetDirtyFlag(false);
+		Other->GetPackage()->SetDirtyFlag(false);
+
+		FText Error;
+		TestFalse(TEXT("result"), UWidgetBlueprintEditorSubsystem::MoveWidget(Blueprint, Guest, OpTest::FindPanel(Blueprint, TEXT("P2")), INDEX_NONE, Error));
+		TestEqual(TEXT("error"), Error.ToString(), TEXT("Widget is not in the widget blueprint's widget tree. Widgets can only move within one widget blueprint."));
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), TEXT("Root(P1(A,B,C),P2,Full(Inner))"));
+		TestEqual(TEXT("other tree"), OpTest::DescribeTree(Other), TEXT("OtherRoot(Guest)"));
+		TestTrue(TEXT("guest stays outered to the other tree"), Guest->GetOuter() == Other->WidgetTree);
+		TestFalse(TEXT("blueprint package dirty"), Blueprint->GetPackage()->IsDirty());
+		TestFalse(TEXT("other package dirty"), Other->GetPackage()->IsDirty());
+	});
+
+	It("rejects a parent from another blueprint", [this]()
+	{
+		UWidgetBlueprint* Other = OpTest::CreateBlueprint(TEXT("MoveTarget"));
+		UWidget* OtherRoot = OpTest::AddNamed(Other, UOverlay::StaticClass(), TEXT("OtherRoot"), nullptr);
+
+		FText Error;
+		TestFalse(TEXT("result"), UWidgetBlueprintEditorSubsystem::MoveWidget(Blueprint, OpTest::Find(Blueprint, TEXT("A")), Cast<UPanelWidget>(OtherRoot), INDEX_NONE, Error));
+		TestEqual(TEXT("error"), Error.ToString(), TEXT("Parent widget is not in the widget blueprint's widget tree."));
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), TEXT("Root(P1(A,B,C),P2,Full(Inner))"));
+		TestEqual(TEXT("other tree"), OpTest::DescribeTree(Other), TEXT("OtherRoot"));
+	});
+
+	It("rejects a widget that is not in the blueprint's widget tree", [this]()
+	{
+		UWidget* Orphan = Blueprint->WidgetTree->ConstructWidget<UWidget>(UTextBlock::StaticClass(), FName("Orphan"));
+		UTextBlock* Loose = NewObject<UTextBlock>(GetTransientPackage());
+
+		FText Error;
+		TestFalse(TEXT("orphan in the tree's outer"), UWidgetBlueprintEditorSubsystem::MoveWidget(Blueprint, Orphan, OpTest::FindPanel(Blueprint, TEXT("P2")), INDEX_NONE, Error));
+		TestEqual(TEXT("orphan error"), Error.ToString(), TEXT("Widget is not in the widget blueprint's widget tree. Widgets can only move within one widget blueprint."));
+		Error = FText::GetEmpty();
+		TestFalse(TEXT("widget outside any blueprint"), UWidgetBlueprintEditorSubsystem::MoveWidget(Blueprint, Loose, OpTest::FindPanel(Blueprint, TEXT("P2")), INDEX_NONE, Error));
+		TestEqual(TEXT("loose error"), Error.ToString(), TEXT("Widget is not in the widget blueprint's widget tree. Widgets can only move within one widget blueprint."));
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), TEXT("Root(P1(A,B,C),P2,Full(Inner))"));
 	});
 
 	It("re-parents with the new slot type and relies on the caller for undo", [this]()

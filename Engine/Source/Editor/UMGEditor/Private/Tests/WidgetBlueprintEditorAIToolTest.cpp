@@ -20,6 +20,7 @@
 #include "Components/CheckBox.h"
 #include "Components/ExpandableArea.h"
 #include "Components/NamedSlot.h"
+#include "Components/NamedSlotInterface.h"
 #include "Components/ScrollBox.h"
 #include "Components/GridPanel.h"
 #include "Components/ListViewBase.h"
@@ -32,6 +33,7 @@
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 
 namespace UE::UMGEditor::Tests
@@ -697,6 +699,104 @@ void FWidgetBlueprintEditorAIToolTest_Errors::Define()
 		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->SetNamedSlotContent(
 			BP, FName("DoesNotExist"), UOverlay::StaticClass(), FName("W"));
 		TestNull(TEXT("Nonexistent named slot rejected"), Info.Widget.Get());
+	});
+
+	It("SetNamedSlotContent rejects a slot the user widget host does not expose", [this]()
+	{
+		UWidgetBlueprint* HostBP = UE::UMGEditor::Tests::CreateParentWithNamedSlots(
+			FString::Printf(TEXT("WBP_ErrorsSlotHost_%d"), TestCounter++), { FName("Content") });
+		if (!TestNotNull(TEXT("HostBP"), HostBP)) return;
+
+		FUMGWidgetInfo Root = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UCanvasPanel::StaticClass(), TEXT("Root2"), nullptr);
+		FUMGWidgetInfo Host = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, HostBP->GeneratedClass.Get(), TEXT("SlotHost"), Root.Widget.Get());
+		if (!TestNotNull(TEXT("Host"), Host.Widget.Get())) return;
+		const int32 GuidCountBefore = BP->WidgetVariableNameToGuidMap.Num();
+
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->SetNamedSlotContent(BP, FName("Other"), UImage::StaticClass(), FName("Img_Other"), Host.Widget.Get());
+		TestNull(TEXT("Unexposed slot rejected"), Info.Widget.Get());
+		TestNull(TEXT("No widget named Img_Other"), BP->WidgetTree->FindWidget(FName("Img_Other")));
+		TestEqual(TEXT("No GUID registered"), BP->WidgetVariableNameToGuidMap.Num(), GuidCountBefore);
+		TestTrue(TEXT("Compiles clean"), UE::UMGEditor::Tests::Utils()->CompileWidgetBlueprint(BP));
+
+		FUMGWidgetInfo Exposed = UE::UMGEditor::Tests::Utils()->SetNamedSlotContent(BP, FName("Content"), UImage::StaticClass(), FName("Img_Content"), Host.Widget.Get());
+		TestNotNull(TEXT("Exposed slot accepted"), Exposed.Widget.Get());
+	});
+
+	It("SetNamedSlotContent rejects a host widget from another widget blueprint", [this]()
+	{
+		UWidgetBlueprint* OtherBP = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+			UE::UMGEditor::Tests::TestMountPoint, FString::Printf(TEXT("WBP_ErrorsOther_%d"), TestCounter++), UUserWidget::StaticClass());
+		if (!TestNotNull(TEXT("OtherBP"), OtherBP)) return;
+		FUMGWidgetInfo OtherArea = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(OtherBP, UExpandableArea::StaticClass(), TEXT("OtherArea"), nullptr);
+		if (!TestNotNull(TEXT("OtherArea"), OtherArea.Widget.Get())) return;
+
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->SetNamedSlotContent(BP, FName("Header"), UTextBlock::StaticClass(), FName("StrayHeader"), OtherArea.Widget.Get());
+		TestNull(TEXT("Foreign host rejected"), Info.Widget.Get());
+		TestNull(TEXT("Foreign slot left empty"), Cast<INamedSlotInterface>(OtherArea.Widget.Get())->GetContentForSlot(FName("Header")));
+	});
+
+	It("SetNamedSlotContent without a host rejects a slot that only a widget in the tree exposes", [this]()
+	{
+		FUMGWidgetInfo Area = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UExpandableArea::StaticClass(), TEXT("InstanceArea"), nullptr);
+		FUMGWidgetInfo AreaHeader = UE::UMGEditor::Tests::Utils()->SetNamedSlotContent(BP, FName("Header"), UTextBlock::StaticClass(), FName("AreaHeader"), Area.Widget.Get());
+		if (!TestNotNull(TEXT("Instance slot filled"), AreaHeader.Widget.Get())) return;
+
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->SetNamedSlotContent(BP, FName("Header"), UTextBlock::StaticClass(), FName("TreeHeader"));
+		TestNull(TEXT("Instance slot is not an inherited slot"), Info.Widget.Get());
+		TestNull(TEXT("No inherited binding added"), BP->WidgetTree->GetContentForSlot(FName("Header")));
+	});
+
+	It("MoveWidget rejects a widget and parent from another widget blueprint", [this]()
+	{
+		UWidgetBlueprint* OtherBP = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+			UE::UMGEditor::Tests::TestMountPoint, FString::Printf(TEXT("WBP_ErrorsOther_%d"), TestCounter++), UUserWidget::StaticClass());
+		if (!TestNotNull(TEXT("OtherBP"), OtherBP)) return;
+		UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		FUMGWidgetInfo OtherRoot = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(OtherBP, UCanvasPanel::StaticClass(), TEXT("OtherRoot"), nullptr);
+		FUMGWidgetInfo OtherOverlay = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(OtherBP, UOverlay::StaticClass(), TEXT("OtherOverlay"), OtherRoot.Widget.Get());
+		FUMGWidgetInfo OtherImage = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(OtherBP, UImage::StaticClass(), TEXT("OtherImage"), OtherRoot.Widget.Get());
+		if (!TestNotNull(TEXT("OtherImage"), OtherImage.Widget.Get())) return;
+		BP->GetPackage()->SetDirtyFlag(false);
+
+		FUMGWidgetInfo Moved = UE::UMGEditor::Tests::Utils()->MoveWidget(BP, OtherImage.Widget.Get(), Cast<UPanelWidget>(OtherOverlay.Widget.Get()));
+		TestNull(TEXT("Move rejected"), Moved.Widget.Get());
+		TestTrue(TEXT("Image keeps its parent"), OtherImage.Widget->GetParent() == OtherRoot.Widget.Get());
+		TestTrue(TEXT("Image stays outered to the other tree"), OtherImage.Widget->GetOuter() == OtherBP->WidgetTree);
+		TestFalse(TEXT("No GUID added to BP"), BP->WidgetVariableNameToGuidMap.Contains(OtherImage.WidgetName));
+		TestFalse(TEXT("BP package dirty"), BP->GetPackage()->IsDirty());
+	});
+
+	It("MoveWidget rejects a widget from another widget blueprint", [this]()
+	{
+		UWidgetBlueprint* OtherBP = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+			UE::UMGEditor::Tests::TestMountPoint, FString::Printf(TEXT("WBP_ErrorsOther_%d"), TestCounter++), UUserWidget::StaticClass());
+		if (!TestNotNull(TEXT("OtherBP"), OtherBP)) return;
+		FUMGWidgetInfo Root = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		FUMGWidgetInfo OtherRoot = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(OtherBP, UCanvasPanel::StaticClass(), TEXT("OtherRoot"), nullptr);
+		FUMGWidgetInfo OtherImage = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(OtherBP, UImage::StaticClass(), TEXT("OtherImage"), OtherRoot.Widget.Get());
+		if (!TestNotNull(TEXT("OtherImage"), OtherImage.Widget.Get())) return;
+
+		FUMGWidgetInfo Moved = UE::UMGEditor::Tests::Utils()->MoveWidget(BP, OtherImage.Widget.Get(), Cast<UPanelWidget>(Root.Widget.Get()));
+		TestNull(TEXT("Move rejected"), Moved.Widget.Get());
+		TestEqual(TEXT("Root keeps no children"), Cast<UPanelWidget>(Root.Widget.Get())->GetChildrenCount(), 0);
+		TestTrue(TEXT("Image keeps its parent"), OtherImage.Widget->GetParent() == OtherRoot.Widget.Get());
+		TestTrue(TEXT("Image stays outered to the other tree"), OtherImage.Widget->GetOuter() == OtherBP->WidgetTree);
+		TestTrue(TEXT("GUID kept in OtherBP"), OtherBP->WidgetVariableNameToGuidMap.Contains(OtherImage.WidgetName));
+	});
+
+	It("CreateAndAddWidget rejects a parent from another widget blueprint", [this]()
+	{
+		UWidgetBlueprint* OtherBP = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+			UE::UMGEditor::Tests::TestMountPoint, FString::Printf(TEXT("WBP_ErrorsOther_%d"), TestCounter++), UUserWidget::StaticClass());
+		if (!TestNotNull(TEXT("OtherBP"), OtherBP)) return;
+		FUMGWidgetInfo OtherRoot = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(OtherBP, UCanvasPanel::StaticClass(), TEXT("OtherRoot"), nullptr);
+		if (!TestNotNull(TEXT("OtherRoot"), OtherRoot.Widget.Get())) return;
+		const int32 GuidCountBefore = BP->WidgetVariableNameToGuidMap.Num();
+
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UImage::StaticClass(), TEXT("Stray"), OtherRoot.Widget.Get());
+		TestNull(TEXT("Foreign parent rejected"), Info.Widget.Get());
+		TestEqual(TEXT("Foreign parent keeps no children"), Cast<UPanelWidget>(OtherRoot.Widget.Get())->GetChildrenCount(), 0);
+		TestEqual(TEXT("No GUID registered"), BP->WidgetVariableNameToGuidMap.Num(), GuidCountBefore);
 	});
 
 	It("CompileWidgetBlueprint null raises error", [this]()
