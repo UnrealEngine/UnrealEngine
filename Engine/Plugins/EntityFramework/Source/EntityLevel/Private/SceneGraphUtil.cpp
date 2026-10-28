@@ -405,6 +405,15 @@ bool UE::SceneGraphUtil::CanGroupEntities(TArrayView<const TNotNull<verse::entit
 			return false;
 		}
 
+		if (Entity->IsA<verse::level_entity>())
+		{
+			if (Reason)
+			{
+				*Reason = LOCTEXT("CanGroup_LevelEntity", "The level entity cannot be grouped");
+			}
+			return false;
+		}
+
 		UWorld* EntityWorld = Entity->GetWorld();
 		if (!EntityWorld)
 		{

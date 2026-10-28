@@ -351,6 +351,15 @@ void FEntityContextMenu::FillMenu(UToolMenu* InMenu)
 		return;
 	}
 
+	// The level entity gets its own menu from the world row; none of the entity or prefab operations apply to it for now
+	for (TNotNull<verse::entity*> Entity : SelectedEntities)
+	{
+		if (Entity->IsA<verse::level_entity>())
+		{
+			return;
+		}
+	}
+
 	FToolMenuSection& EntitySection = InMenu->AddSection("EntitySection", LOCTEXT("EntitySectionName", "Entity"), FToolMenuInsert(NAME_None, EToolMenuInsertType::First));
 
 	if(SelectedEntities.Num() == 1)

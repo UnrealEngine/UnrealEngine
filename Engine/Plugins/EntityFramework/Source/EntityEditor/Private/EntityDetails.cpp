@@ -2230,14 +2230,15 @@ namespace UE::EntityDetails
 			}
 		};
 
-		auto IsCreatePrefabVisible = [CountSelectedEntities, IsSubobjectEditorEditingAllowed]() -> bool
+		auto IsCreatePrefabVisible = [CountSelectedEntities, GetSelectedEntity, IsSubobjectEditorEditingAllowed]() -> bool
 		{
-			if (!IsSubobjectEditorEditingAllowed())
+			if (!IsSubobjectEditorEditingAllowed() || CountSelectedEntities() != 1)
 			{
 				return false;
 			}
 
-			return CountSelectedEntities() == 1;
+			const verse::entity* Entity = GetSelectedEntity();
+			return Entity && !Entity->IsA<verse::level_entity>();
 		};
 
 		auto CreatePrefabClickedLambda = [GetSelectedEntity]() -> FReply
