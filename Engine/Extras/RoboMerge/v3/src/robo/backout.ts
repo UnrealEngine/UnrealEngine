@@ -10,7 +10,7 @@
 import { promises as fs } from 'fs'
 import { ContextualLogger, sanitizeError } from '../common/logger'
 import {
-	DescribeResult, getRootDirectoryForBranch, isExecP4Error, OpenedFileRecord,
+	DescribeResult, EdgeServer, getRootDirectoryForBranch, isExecP4Error, OpenedFileRecord,
 	PerforceContext, Workspace
 } from '../common/perforce'
 import * as p4util from '../common/p4util'
@@ -478,28 +478,32 @@ export interface BackoutResult {
 
 // Acquire (create or clean) a dedicated commit workspace rooted at the given
 // stream. Separate from the node's read client so it never races the tick.
-async function acquireBackoutWorkspace(
-		p4: PerforceContext, stream: string, botname: string, logger: ContextualLogger): Promise<Workspace> {
+// purpose names the workspace, so each kind of submit gets its own; edgeServer
+// puts it on that edge server.
+export async function acquireCommitWorkspace(
+		p4: PerforceContext, stream: string, botname: string, logger: ContextualLogger,
+		purpose = 'BACKOUT', edgeServer?: EdgeServer): Promise<Workspace> {
 
 	const user = (p4.username || 'robomerge').toUpperCase()
 	// Hash the full stream path so streams that normalize to the same token
 	// (e.g. //d/a-b vs //d/a.b) don't collide on one workspace.
 	const streamHash = (stream.split('').reduce((a, b) => { a = ((a << 5) - a) + b.charCodeAt(0); return a & a }, 0) >>> 0).toString(36)
-	let workspaceName = [user, process.platform.toUpperCase(), 'ROBOMERGE', botname, 'BACKOUT',
-		stream.replace(/[\/\.\-\s]/g, '_'), streamHash].join('_').replace(/_+/g, '_')
+	let workspaceName = [user, process.platform.toUpperCase(), 'ROBOMERGE', botname, purpose,
+		stream.replace(/[\/\.\-\s]/g, '_'), streamHash, ...(edgeServer ? [edgeServer.id.toUpperCase()] : [])].join('_').replace(/_+/g, '_')
 
 	const directory = getRootDirectoryForBranch(workspaceName)
 	const workspace: Workspace = { name: workspaceName, directory }
+	const edgeServerAddress = edgeServer && edgeServer.address
 
-	const existing = await p4.find_workspace_by_name(workspaceName, { includeUnloaded: true })
+	const existing = await p4.find_workspace_by_name(workspaceName, { includeUnloaded: true, edgeServerAddress })
 	if (existing.length > 0) {
 		if (existing[0].IsUnloaded) {
-			await p4.reloadWorkspace(workspaceName)
+			await p4.reloadWorkspace(workspaceName, edgeServerAddress)
 		}
-		await p4util.cleanWorkspace(logger, p4, botname, workspace, `${stream}/...`)
+		await p4util.cleanWorkspace(logger, p4, botname, workspace, `${stream}/...`, edgeServerAddress)
 	}
 	else {
-		await p4.newGraphBotWorkspace(workspaceName, { Stream: stream })
+		await p4.newGraphBotWorkspace(workspaceName, { Stream: stream }, edgeServer)
 	}
 	return workspace
 }
@@ -628,7 +632,7 @@ export async function performBackout(
 
 	let workspace: Workspace
 	try {
-		workspace = await acquireBackoutWorkspace(p4, stream, botname, logger)
+		workspace = await acquireCommitWorkspace(p4, stream, botname, logger)
 	}
 	catch (err) {
 		return { success: false, message: `Could not prepare a workspace for the backout: ${err}` }

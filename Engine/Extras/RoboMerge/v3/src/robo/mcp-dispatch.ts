@@ -257,6 +257,9 @@ export async function dispatchTool(
 			return await ctx.sendMessage('doNodeOp', [args.bot, args.node, 'submit_shelf', query])
 		}
 
+		case 'submit_shelf_as':
+			return await ctx.sendMessage('submitShelfAs', [withArgs(baseQuery(ctx), args, ['shelfCl', 'user', 'serverId'])])
+
 		case 'node_op': {
 			const opError = checkOperationArgs(NODE_OP_REQUIRES, args.operation, args)
 			if (opError) {

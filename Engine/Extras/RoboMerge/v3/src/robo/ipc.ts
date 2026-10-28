@@ -26,6 +26,8 @@ import { getIntegrationCollisionLog } from './integration-collision-log';
 import { listLogSources, listP4Tasks, queryLogs, viewerRedactor } from './log-access';
 import { createPathGate, perforceProtectionSource } from './log-protects';
 import { postMessageToChannel } from './notifications';
+import { canSubmitShelfAs } from './shelf-submit';
+import { submitShelfAsUser } from './shelf-submit-as-user';
 
 // Reminder that RoboMerge variable is null in this file! ${RoboMerge}
 
@@ -79,6 +81,7 @@ export class IPC {
 			case 'trackChange': return this.trackChange(msg.args![0], msg.args![1])
 			case 'verifyBackout': return this.verifyBackout(msg.args![0])
 			case 'executeBackout': return this.executeBackout(msg.args![0])
+			case 'submitShelfAs': return this.submitShelfAs(msg.args![0] as Query)
 			case 'dumpGraph': return this.dumpGraph(msg.args![0])
 			case 'getIsRunning': return this.isRunning(msg.args![0] as string, msg.args![1] as (Query | undefined))
 			case 'restartBot': return this.restartBot(msg.args![0] as string, msg.args![1] as string)
@@ -480,6 +483,35 @@ export class IPC {
 			return {statusCode: 400, message: result.message}
 		}
 		return {...OPERATION_SUCCESS, message: result.message, data: result}
+	}
+
+	// Requires: shelfCl, user; optional serverId. Like a backout, not tied to a node: submits any
+	// shelf to the stream it is in, owned by user, for callers with the shelfsubmit tag who can
+	// see a node managing its files. Answers once it is submitted or refused.
+	private async submitShelfAs(query: Query): Promise<OperationReturnType> {
+		const missingIdentity = IPC.requireIdentity(query)
+		if (missingIdentity) {
+			return missingIdentity
+		}
+		const tags = IPC.tagsFromQuery(query)
+		if (!canSubmitShelfAs(tags)) {
+			return {statusCode: 403, message: `${query.who} is not authorized to submit shelves as another user`}
+		}
+		const shelfCl = /^\s*\d+\s*$/.test(query.shelfCl || '') ? parseInt(query.shelfCl) : NaN
+		if (isNaN(shelfCl)) {
+			return {statusCode: 400, message: `Invalid shelfCl parameter: ${query.shelfCl}`}
+		}
+		if (!query.user) {
+			return {statusCode: 400, message: 'User parameter is required'}
+		}
+		if (query.serverId && !PerforceContext.getServerConfig(query.serverId)) {
+			return {statusCode: 400, message: `Invalid server parameter: ${query.serverId}`}
+		}
+		const p4 = PerforceContext.getServerContext(this.ipcLogger, query.serverId || undefined)
+		const result = await submitShelfAsUser(p4, this.robo.graphBots.values(), shelfCl, query.user, query.who, tags, this.ipcLogger)
+		return result.success
+			? {...OPERATION_SUCCESS, message: result.message, data: {submittedCl: result.submittedCl, message: result.message}}
+			: {statusCode: 400, message: result.message}
 	}
 
 	private async traceRoute(query: Query, tagsObj?: any): Promise<OperationReturnType> {

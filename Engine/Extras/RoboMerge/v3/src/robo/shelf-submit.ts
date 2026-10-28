@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { DescribeResult } from '../common/perforce'
+import { isSourceTagLine } from './source-tags'
 import { FailureKind } from './status-types'
 
 // submit_shelf: a person or an automated resolver integrates a blocked change, resolves it and
@@ -24,9 +25,8 @@ export function checkShelfSubmitBlockage(args: {
 	return null
 }
 
-// The shelf itself, before it is unshelved: pending, has shelved files, every file in the target
-// branch. Whether it is a resolve of the blocked CL is checked once unshelved (checkUnshelvedShelf).
-export function checkShelfDescription(shelf: DescribeResult | null, shelfCl: number, targetRoot: string): string | null {
+// A pending changelist with shelved files
+export function checkShelfPending(shelf: DescribeResult | null, shelfCl: number): string | null {
 	if (!shelf) {
 		return `Shelf CL ${shelfCl} does not exist (a shelf made on an edge server must be promoted)`
 	}
@@ -35,6 +35,16 @@ export function checkShelfDescription(shelf: DescribeResult | null, shelfCl: num
 	}
 	if (shelf.entries.length === 0) {
 		return `CL ${shelfCl} has no shelved files`
+	}
+	return null
+}
+
+// The shelf itself, before it is unshelved: pending, has shelved files, every file in the target
+// branch. Whether it is a resolve of the blocked CL is checked once unshelved (checkUnshelvedShelf).
+export function checkShelfDescription(shelf: DescribeResult | null, shelfCl: number, targetRoot: string): string | null {
+	const pendingError = checkShelfPending(shelf, shelfCl)
+	if (pendingError || !shelf) {
+		return pendingError
 	}
 	// Case-insensitive, as servers may be. The paths aren't named: the shelf could be anyone's,
 	// in a depot the caller can't see.
@@ -81,13 +91,14 @@ export function listPaths(paths: string[]) {
 // for (a file the resolution drops still needs one, as a null merge).
 // shelvedCount: files in the shelf, so any the workspace view left out (e.g. a path in a different
 // case on a case-sensitive server) are noticed rather than silently not submitted.
-export function checkUnshelvedShelf(args: { cl: number, shelfCl: number, notIntegrated: string[], unresolved: string[], files: UnshelvedFile[],
+// submit_shelf_as has no CL to integrate, so passes neither cl nor notIntegrated.
+export function checkUnshelvedShelf(args: { cl?: number, shelfCl: number, notIntegrated?: string[], unresolved: string[], files: UnshelvedFile[],
 	shelvedCount: number }): string | null {
 	const problems: string[] = []
 	if (args.files.length < args.shelvedCount) {
 		problems.push(`${args.shelvedCount - args.files.length} file(s) in shelf CL ${args.shelfCl} could not be unshelved into the target workspace`)
 	}
-	if (args.notIntegrated.length > 0) {
+	if (args.notIntegrated && args.notIntegrated.length > 0) {
 		problems.push(`Shelf CL ${args.shelfCl} does not integrate all of CL ${args.cl}; still to integrate (null merge any the resolution drops): ${listPaths(args.notIntegrated)}`)
 	}
 	if (args.unresolved.length > 0) {
@@ -99,4 +110,30 @@ export function checkUnshelvedShelf(args: { cl: number, shelfCl: number, notInte
 		problems.push(`Shelf CL ${args.shelfCl} is out of date, the target has changed since it was shelved: ${listPaths(stale)}`)
 	}
 	return problems.length > 0 ? problems.join('\n') : null
+}
+
+// submit_shelf_as: RoboMerge submits any shelf to the stream its files are in, owned by a named user (for an
+// agent fixing a build, with no blockage behind it). Callers need this tag, which a bot-group
+// gives, or admin.
+export const SHELF_SUBMIT_AS_TAG = 'shelfsubmit'
+
+export function canSubmitShelfAs(tags: Set<string>) {
+	return tags.has(SHELF_SUBMIT_AS_TAG) || tags.has('admin')
+}
+
+// A Perforce user name, as it goes into the description
+export function checkShelfOwnerName(user: string): string | null {
+	// no '...', a Perforce wildcard
+	return /^(?!.*\.\.)[A-Za-z0-9][\w.-]{0,63}$/.test(user) ? null : `"${user}" is not a valid Perforce user name`
+}
+
+// The shelf's description without any RoboMerge tags or source lines it carries, which would
+// misattribute the change or make it look like a merge, plus who it is for and who asked.
+// #ROBOMERGE: commands are kept, so the change merges on as its description says.
+export function shelfAsUserDescription(shelfDescription: string, user: string, requester: string) {
+	const kept = (shelfDescription || '').split('\n')
+		.filter(line => !/^\s*#ROBOMERGE-/i.test(line) && !isSourceTagLine(line))
+		.join('\n')
+		.trimEnd()
+	return `${kept}\n#ROBOMERGE-AUTHOR: ${user}\n#ROBOMERGE-SUBMITTED-BY: ${requester}\n`
 }

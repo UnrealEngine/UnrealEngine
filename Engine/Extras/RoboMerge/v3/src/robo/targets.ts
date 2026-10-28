@@ -97,6 +97,7 @@ const ROBO_TAGS = [
 	'ROBOMERGE-EDIGRATE',
 	'ROBOMERGE-OWNER',
 	'ROBOMERGE-SOURCE',
+	'ROBOMERGE-SUBMITTED-BY',
 ]
 
 type ChangeFlag = 'manual' | 'null' | 'ignore' | 'disregardexcludedauthors' | 'disregardassetblock'

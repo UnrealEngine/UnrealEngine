@@ -159,7 +159,7 @@ Dis-allow integration between 5am and 9pm UTC
 ```
 
 - `group`: the sign-in (Okta or LDAP) group name.
-- `tags`: the tags its members get. A bot is visible to anyone holding a tag in its `visibility`.
+- `tags`: the tags its members get. A bot is visible to anyone holding a tag in its `visibility`. The `shelfsubmit` tag also lets its holders use `submit_shelf_as`, which submits any shelf to the stream it is in, owned by a named user, when a branch they can see manages its files.
 - `p4Protections` (optional): per Perforce server id (`default` for the main server), a stand-in `user` or `group` whose protections decide which depot paths a member sees in the logs and P4 Tasks when they have no Perforce account of their own on that server. Without one, those paths are hidden.
 
 `ldap.cfg.json` is loaded when RoboMerge starts, so changes to it need a restart.

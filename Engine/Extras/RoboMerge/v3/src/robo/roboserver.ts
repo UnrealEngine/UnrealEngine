@@ -406,6 +406,11 @@ class RoboWebApp implements AppInterface {
 		return this.sendMessage('executeBackout', [this.getQueryFromSecure()])
 	}
 
+	@SecureHandler('POST', '/api/shelf/submit_as')
+	submitShelfAs() {
+		return this.sendMessage('submitShelfAs', [this.getQueryFromSecure()])
+	}
+
 
 	@Handler('GET', '/preview/*', {filetype: 'text/html'})
 	previewNoBot(clStr: string) {

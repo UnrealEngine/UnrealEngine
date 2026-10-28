@@ -304,3 +304,126 @@ export class SubmitShelfReshapedFromEdge extends SubmitShelfReshaped {
 export class SubmitShelfTargetMovedFromEdge extends SubmitShelfTargetMoved {
 	getEdgePinnedStreams() { return ['Main'] }
 }
+
+const FIXED = 'Initial content\n\nfixed\n'
+
+// submit_shelf_as: testuser2 (say, an agent fixing the build) edits Main in its own workspace and
+// shelves it, with no blockage behind it; the functional-test op user (testuser1) has RoboMerge
+// submit it to Main owned by testuser2. Main flows to Release, so the change must merge on.
+abstract class SubmitShelfAsTestBase extends SimpleMainAndReleaseTestBase {
+	async setup() {
+		await this.p4.depot('stream', this.depotSpec())
+		await this.createStreamsAndWorkspaces(streams, undefined, ['testuser1', 'testuser2'])
+		await P4Util.addFileAndSubmit(this.getClient('Main'), 'test.txt', 'Initial content\n')
+		await this.initialPopulate()
+	}
+
+	async run() {
+	}
+
+	getBranches() {
+		const branch = (stream: string, to: string[]) => ({
+			streamDepot: this.constructor.name,
+			name: this.fullBranchName(stream),
+			streamName: stream,
+			flowsTo: to.map(str => this.fullBranchName(str)),
+			forceAll: true
+		})
+		return [branch('Main', ['Release']), branch('Release', [])]
+	}
+
+	protected async createFixShelf(description: string) {
+		const fixer = this.getClient('Main', 'testuser2')
+		// a second shelf finds the workspace already up to date, which p4 reports as an error
+		await fixer.sync().catch(err => {
+			if (!/up-to-date/.test(String(err))) {
+				throw err
+			}
+		})
+		const shelfCl = await fixer.newChange(description)
+		await fixer.edit('test.txt', ['-c', shelfCl.toString()])
+		await System.writeFile(Path.join(fixer.root, 'test.txt'), FIXED)
+		await fixer.shelve(shelfCl)
+		await fixer.revert(shelfCl)
+		return shelfCl
+	}
+
+	protected async expectRefused(shelfCl: number, user: string, statusCode: number, messagePattern: RegExp) {
+		const result = await this.performSubmitShelfAsRequest(shelfCl, user)
+		if (result.statusCode !== statusCode || !messagePattern.test(result.message)) {
+			throw new Error(`submit_shelf_as returned ${result.statusCode} "${result.message}", expected ${statusCode} matching ${messagePattern}`)
+		}
+		if ((await this.p4.shelvedFiles(shelfCl)).length === 0) {
+			throw new Error(`A refused submit_shelf_as must leave shelf ${shelfCl} alone`)
+		}
+	}
+}
+
+export class SubmitShelfAs extends SubmitShelfAsTestBase {
+	async verify() {
+		const shelfCl = await this.createFixShelf('Fix the build\n#ROBOMERGE-OWNER: someone.else\n')
+		const result = await this.performSubmitShelfAsRequest(shelfCl, 'testuser2')
+		if (result.statusCode !== 200 || !result.submittedCl) {
+			throw new Error(`submit_shelf_as returned ${result.statusCode} "${result.message}", expected a submitted CL`)
+		}
+
+		const owner = await this.p4.changeOwner(result.submittedCl)
+		if (owner !== 'testuser2') {
+			throw new Error(`CL ${result.submittedCl} should be owned by testuser2, not ${owner}`)
+		}
+		const latest = await this.p4.latestChange(this.getStreamPath('Main'))
+		if (latest.change !== result.submittedCl) {
+			throw new Error(`Latest change in Main is ${latest.change}, submit_shelf_as returned ${result.submittedCl}`)
+		}
+		for (const tag of ['Fix the build', '#ROBOMERGE-AUTHOR: testuser2', '#ROBOMERGE-SUBMITTED-BY: testuser1']) {
+			if (latest.description.indexOf(tag) < 0) {
+				throw new Error(`Submitted description is missing "${tag}":\n${latest.description}`)
+			}
+		}
+		if (latest.description.indexOf('someone.else') >= 0) {
+			throw new Error(`The shelf's #ROBOMERGE-OWNER should be dropped:\n${latest.description}`)
+		}
+		if ((await this.p4.shelvedFiles(shelfCl)).length !== 0) {
+			throw new Error(`Shelf ${shelfCl} should be deleted after the submit`)
+		}
+
+		const content = (await this.p4.printDepot(`${this.getStreamPath('Main')}/test.txt`)).replace(/\r\n/g, '\n')
+		if (content !== FIXED) {
+			throw new Error(`Main test.txt should be the shelf's content, but is:\n${content}`)
+		}
+
+		// the new tags parse, so the change merges on rather than blocking Main with a syntax error
+		await this.waitForRobomergeIdle()
+		await this.ensureNotBlocked('Main', 'Release')
+		await this.checkHeadRevision('Release', 'test.txt', 2)
+		const merged = await this.p4.latestChange(this.getStreamPath('Release'))
+		if (merged.description.indexOf('#ROBOMERGE-AUTHOR: testuser2') < 0 || merged.description.indexOf('SUBMITTED-BY') >= 0) {
+			throw new Error(`The merge to Release should credit testuser2 and drop SUBMITTED-BY:\n${merged.description}`)
+		}
+	}
+}
+
+export class SubmitShelfAsRefused extends SubmitShelfAsTestBase {
+	async verify() {
+		await this.expectRefused(await this.createFixShelf('Fix\n#ROBOMERGE-SOURCE: CL 1 in //Other/Main\n'), 'testuser2', 400, /use submit_shelf/)
+		await this.expectRefused(await this.createFixShelf('Fix\n#ROBOMERG-OWNER: someone\n'), 'testuser2', 400, /would block/)
+
+		const missing = await this.performSubmitShelfAsRequest(999999, 'testuser2')
+		if (missing.statusCode !== 400 || !/does not exist/.test(missing.message)) {
+			throw new Error(`submit_shelf_as of a missing shelf returned ${missing.statusCode} "${missing.message}"`)
+		}
+
+		const shelfCl = await this.createFixShelf('Fix the build\n')
+		await this.expectRefused(shelfCl, 'no.such.user', 400, /no Perforce user no\.such\.user/)
+
+		// Main changes after the shelf was made: submitting it would overwrite that change
+		await P4Util.editFileAndSubmit(this.getClient('Main'), 'test.txt', 'Initial content\n\nedited in Main\n')
+		await this.expectRefused(shelfCl, 'testuser2', 400, /out of date.*test\.txt \(shelved at #1, target at #2\)/)
+		await this.checkHeadRevision('Main', 'test.txt', 2)
+	}
+}
+
+// The shelf is made on an edge server and promoted; RoboMerge deletes it there
+export class SubmitShelfAsFromEdge extends SubmitShelfAs {
+	getEdgePinnedStreams() { return ['Main'] }
+}
