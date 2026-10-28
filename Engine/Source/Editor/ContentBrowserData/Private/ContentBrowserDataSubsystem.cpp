@@ -4,6 +4,7 @@
 
 #include "Containers/StringView.h"
 #include "Containers/Ticker.h"
+#include "Containers/VersePath.h"
 #include "ContentBrowserDataSource.h"
 #include "ContentBrowserItemPath.h"
 #include "Editor.h"
@@ -19,6 +20,7 @@
 #include "Logging/LogMacros.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/PackageName.h"
+#include "Misc/Paths.h"
 #include "Misc/PathViews.h"
 #include "Misc/PathViews.h"
 #include "Misc/StringBuilder.h"
@@ -1099,7 +1101,15 @@ void UContentBrowserDataSubsystem::ConvertInternalPathToVirtual(const FStringVie
 		{
 			if (UsePluginVersePath(Plugin.ToSharedRef()))
 			{
-				OutPath.Append(FPathViews::GetPath(UE::String::RemoveFromEnd(FStringView(Plugin->GetVersePath()), TEXTVIEW("/"))));
+				// Normalize the Verse path (eg, lowercase its domain) so that plugins whose descriptors spell the same domain differently share the same folders
+				if (UE::Core::FVersePath PluginVersePath; UE::Core::FVersePath::TryMake(PluginVersePath, Plugin->GetVersePath()))
+				{
+					OutPath.Append(FPaths::GetPath(MoveTemp(PluginVersePath).ToString()));
+				}
+				else
+				{
+					OutPath.Append(FPathViews::GetPath(UE::String::RemoveFromEnd(FStringView(Plugin->GetVersePath()), TEXTVIEW("/"))));
+				}
 				OutPath.Append(InPath.GetData(), InPath.Len());
 				return;
 			}
