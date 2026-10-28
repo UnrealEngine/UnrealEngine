@@ -91,7 +91,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 	FRISContext VolSample = InitRISContext(RISRandSample.y);
 
 	float3 PayloadThroughput = 0;
-	FPackedPathTracingPayload Payload;
+	FPackedPathTracingPayload Payload = (FPackedPathTracingPayload)0;
 	Payload.SetMiss();
 	if (bLastBounce && !PathState.ShouldAccumulateEmissive())
 	{
@@ -399,7 +399,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 					(Interval.VolumeMask & PATH_TRACER_VOLUME_ENABLE_HETEROGENEOUS_VOLUMES) == 0;
 				// are there any holdouts on the current segment?
 				const bool bHaveHoldouts =
-					(Interval.VolumeMask << PATH_TRACER_MAX_VOLUMES) & VolumeFlags & PATH_TRACER_VOLUME_HOLDOUT_MASK != 0;
+					((Interval.VolumeMask << PATH_TRACER_MAX_VOLUMES) & VolumeFlags & PATH_TRACER_VOLUME_HOLDOUT_MASK) != 0;
 				// reasons to enter the ray marching loop:
 				//  - we can't use analytic transmittance (need ray marching for throughput or emission)
 				//  - we are a camera ray and some volumes are flagged as holdouts
