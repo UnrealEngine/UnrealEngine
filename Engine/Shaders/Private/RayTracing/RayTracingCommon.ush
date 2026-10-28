@@ -261,6 +261,20 @@ FPlatformRayTracingInstanceDescriptor BuildPlatformRayTracingInstanceDesc(uint I
 
 #endif // !OVERRIDE_PLATFORM_RAYTRACING_INSTANCE_DESCRITOR
 
+struct FDecodedRayTracingInstanceId
+{
+	uint GPUSceneInstanceId;
+	uint HierarchyAssemblyTransformIndex;
+};
+
+FDecodedRayTracingInstanceId DecodeRayTracingInstanceId(uint RawInstanceId)
+{
+	FDecodedRayTracingInstanceId DecodedInstanceId;
+	DecodedInstanceId.GPUSceneInstanceId = RawInstanceId;
+	DecodedInstanceId.HierarchyAssemblyTransformIndex = NANITE_HIERARCHY_MAX_ASSEMBLY_TRANSFORMS;
+	return DecodedInstanceId;
+}
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Attributes and small payload
 

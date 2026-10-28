@@ -115,18 +115,21 @@ uint GetInstanceUserData()
 	return InstanceID();
 }
 
+uint GetGPUSceneInstanceIdFromInstanceUserData()
+{
+	return DecodeRayTracingInstanceId(GetInstanceUserData()).GPUSceneInstanceId;
+}
+
 uint GetHitGroupUserData()
 {
 	return HitGroupSystemRootConstants.UserData;
 }
 
-float3 GetGeometryNormalFromTriangleBaseAttributes(uint PrimitiveIndex, uint ClusterID)
+float3 GetGeometryNormalFromTriangleBaseAttributes(uint PrimitiveIndex, uint ClusterID, uint GPUSceneInstanceIndex)
 {
 	float3 LocalEdges[2];
 	
 #if NANITE_RAY_TRACING
-	const uint GPUSceneInstanceIndex = GetInstanceUserData();
-
 	FInstanceSceneData InstanceData = GetInstanceSceneData(GPUSceneInstanceIndex);
 	FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
 
@@ -167,6 +170,11 @@ float3 GetGeometryNormalFromTriangleBaseAttributes(uint PrimitiveIndex, uint Clu
 	float3 WorldNormal = normalize(mul(InverseTranspose3x3, LocalNormal));
 
 	return WorldNormal;
+}
+
+float3 GetGeometryNormalFromTriangleBaseAttributes(uint PrimitiveIndex, uint ClusterID)
+{
+	return GetGeometryNormalFromTriangleBaseAttributes(PrimitiveIndex, ClusterID, GetGPUSceneInstanceIdFromInstanceUserData());
 }
 
 uint GetClusterID()

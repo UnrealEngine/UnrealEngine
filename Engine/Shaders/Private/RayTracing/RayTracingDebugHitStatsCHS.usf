@@ -14,7 +14,7 @@ RAY_TRACING_ENTRY_ANY_HIT(RayTracingDebugHitStatsAHS,
 {
 	const uint Index = InstanceIndex();
 
-	const uint GPUSceneInstanceId = GetInstanceUserData();
+	const uint GPUSceneInstanceId = DecodeRayTracingInstanceId(GetInstanceUserData()).GPUSceneInstanceId;
 	const FInstanceSceneData InstanceSceneData = GetInstanceSceneData(GPUSceneInstanceId);
 
 	RayTracingDebugHitStatsUniformBuffer.HitStatsOutput[Index].PrimitiveID = InstanceSceneData.PrimitiveId;
