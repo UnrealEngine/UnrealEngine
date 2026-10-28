@@ -620,7 +620,7 @@ void GatherDictionarySamples(
 		Batch.SetNum(BatchCount);
 		ParallelFor(BatchCount, [&](int32 BatchIndex)
 		{
-			const int32 GroupIndex = static_cast<int32>((static_cast<int64>(Walked + BatchIndex) * Step) % GroupCount);
+			const int32 GroupIndex = static_cast<int32>(((static_cast<int64>(Walked) + BatchIndex) * Step) % GroupCount);
 			const FIoStoreShaderGroupEntry& Group = Header.ShaderGroupEntries[GroupIndex];
 
 			TArray<int32> ShaderIndices;

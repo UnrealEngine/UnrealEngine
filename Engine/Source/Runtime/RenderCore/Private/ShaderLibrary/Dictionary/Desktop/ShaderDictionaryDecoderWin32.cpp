@@ -169,9 +169,9 @@ bool FShaderDictionaryDecoderWin32::CreateMappedSlot(FMappedSlot& Slot)
 
 	if (Api.MapViewOfFile3(Section, GetCurrentProcess(), Base, 0, DictionaryBytes, MEM_REPLACE_PLACEHOLDER, PAGE_READONLY, nullptr, 0) != Base)
 	{
-		VirtualFree(Base, 0, MEM_RELEASE);
-		CA_SUPPRESS(6001)
+		// Both halves are their own placeholders, the back one first so the base stays valid
 		VirtualFree(Base + DictionaryBytes, 0, MEM_RELEASE);
+		VirtualFree(Base, 0, MEM_RELEASE);
 		return false;
 	}
 
