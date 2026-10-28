@@ -360,6 +360,21 @@ GOVERNANCE: set_last_cl is particularly dangerous as it can cause changelists to
 			additionalProperties: false
 		},
 		annotations: WRITE
+	},
+	{
+		name: 'submit_shelf_as',
+		description: `Submit any shelf to the stream it is in, such as a build fix, with no blockage behind it. RoboMerge unshelves it into its own changelist, submits it and makes the named Perforce user its owner, then tries to delete the shelf. Only for callers whose RoboMerge access includes shelf submit, and only if every shelved file is in one stream that a RoboMerge branch the caller can see manages. Not for resolving a blocked merge: use submit_shelf, as a shelf whose description has #ROBOMERGE-SOURCE is refused. The shelf must have nothing left to resolve, be shelved against the stream's current revisions, and not be restricted. The description is the shelf's, without any #ROBOMERGE- tags (including #ROBOMERGE-OWNER) or source lines such as Merge-CL, plus "#ROBOMERGE-AUTHOR: <user>" and "#ROBOMERGE-SUBMITTED-BY: <caller>"; #ROBOMERGE: commands in it are honoured as the change merges on, and a shelf whose commands RoboMerge can't parse is refused. Answers once the shelf is submitted (with submittedCl and a message, which says if the owner could not be changed) or refused with the reason.`,
+		inputSchema: {
+			type: 'object',
+			properties: {
+				shelfCl: {...clArg, description: 'The pending changelist holding the shelf.'},
+				user: {type: 'string', maxLength: 64, description: 'Perforce user who will own the submitted changelist. Must exist.'},
+				serverId: {type: 'string', description: 'Optional: Perforce server ID the shelf lives on.'}
+			},
+			required: ['shelfCl', 'user'],
+			additionalProperties: false
+		},
+		annotations: WRITE
 	}
 ]
 

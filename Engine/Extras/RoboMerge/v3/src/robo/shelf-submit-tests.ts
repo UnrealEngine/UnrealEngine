@@ -4,7 +4,9 @@ import { ContextualLogger } from '../common/logger'
 import { DescribeResult, PerforceContext } from '../common/perforce'
 import { ShelfSubmitResult } from './branch-interfaces'
 import { IPC } from './ipc'
-import { checkShelfDescription, checkShelfSubmitBlockage, checkUnshelvedShelf } from './shelf-submit'
+import { canSubmitShelfAs, checkShelfDescription, checkShelfOwnerName, checkShelfSubmitBlockage, checkUnshelvedShelf, SHELF_SUBMIT_AS_TAG,
+	shelfAsUserDescription } from './shelf-submit'
+import { nodesHolding, nodesParsing } from './shelf-submit-as-user'
 import { filterMembership, parseDescription } from './targets'
 
 const colors = require('colors')
@@ -169,6 +171,64 @@ export async function runTests(parentLogger: ContextualLogger) {
 	assert((await op({ cl: '100abc' })).statusCode === 400, 'nor is a cl with trailing junk')
 	assert((await op({ target: '' })).statusCode === 400, 'a missing target is a 400')
 	assert(answer.calls === 0, 'bad parameters never reach the bot')
+
+	// ---- submit_shelf_as ----
+	testName = 'submit_shelf_as unshelved checks'
+	assert(checkUnshelvedShelf({ shelfCl: 200, unresolved: [], files: current, shelvedCount: current.length }) === null,
+		'with no CL there is nothing to integrate')
+	const asUserUnresolved = checkUnshelvedShelf({ shelfCl: 200, unresolved: ['//Test/Target/a.txt'], files: current, shelvedCount: current.length })
+	assert(!!asUserUnresolved && /still to resolve/.test(asUserUnresolved), `a file left to resolve is still refused: ${asUserUnresolved}`)
+
+	testName = 'submit_shelf_as permission and user'
+	assert(canSubmitShelfAs(new Set(['fte', SHELF_SUBMIT_AS_TAG])) && canSubmitShelfAs(new Set(['admin'])), 'the shelfsubmit tag or admin may')
+	assert(!canSubmitShelfAs(new Set(['fte'])), 'branch access alone may not')
+	assert(checkShelfOwnerName('some.user') === null && checkShelfOwnerName('svc-build_1') === null, 'plain user names are accepted')
+	for (const bad of ['', 'two words', 'a...', 'a..b','a\n#ROBOMERGE-OWNER: x', '-flag', 'x'.repeat(65)]) {
+		assert(checkShelfOwnerName(bad) !== null, `"${bad}" is refused`)
+	}
+
+	testName = 'submit_shelf_as description'
+	const asUserDescription = shelfAsUserDescription('Fix the build\n#ROBOMERGE-OWNER: someone\n #robomerge-author: other\n' +
+		'#ROBOMERGE-SOURCE: CL 1 in //Test/Other/...\n#ROBOMERGE: #disregardexcludedauthors\n#jira UE-1\n', 'some.user', 'art.agent')
+	assert(asUserDescription === 'Fix the build\n#ROBOMERGE: #disregardexcludedauthors\n#jira UE-1\n' +
+		'#ROBOMERGE-AUTHOR: some.user\n#ROBOMERGE-SUBMITTED-BY: art.agent\n',
+		`robomerge tags are replaced, commands and other tags kept: ${JSON.stringify(asUserDescription)}`)
+	const asUserParsed = parseDescription(asUserDescription, {
+		isDefaultBot: true, graphBotName: 'BOT', cl: 301, aliasesUpper: [], macros: {}, logger })
+	assert(asUserParsed.errors.length === 0, `the submitted-by tag must not be a syntax error: ${asUserParsed.errors.join('; ')}`)
+	assert(!asUserParsed.descFinal.some(line => /ROBOMERGE-SUBMITTED-BY/.test(line)), 'and it is not carried into further merges')
+
+	testName = 'submit_shelf_as refusals'
+	const asUserOp = (query: { [key: string]: string }) => ipc.handle({ name: 'submitShelfAs',
+		args: [{ who: 'art.agent', tags: 'fte', shelfCl: '200', user: 'some.user', ...query }] })
+	const notAllowed = await asUserOp({})
+	assert(notAllowed.statusCode === 403 && /not authorized/.test(notAllowed.message), `no shelfsubmit tag is a 403: ${notAllowed.statusCode}`)
+	assert((await asUserOp({ tags: `fte,${SHELF_SUBMIT_AS_TAG}`, shelfCl: '12 34' })).statusCode === 400, 'a malformed shelfCl is a 400')
+	assert((await asUserOp({ tags: `fte,${SHELF_SUBMIT_AS_TAG}`, user: '' })).statusCode === 400, 'a missing user is a 400')
+	assert((await asUserOp({ tags: `fte,${SHELF_SUBMIT_AS_TAG}`, serverId: 'nosuchserver' })).statusCode === 400, 'an unknown server is a 400')
+	assert((await ipc.handle({ name: 'submitShelfAs', args: [{ who: 'art.agent', shelfCl: '200', user: 'some.user' }] })).statusCode === 400,
+		'a query without the caller\'s tags is refused')
+
+	testName = 'submit_shelf_as finds the stream'
+	const node = (name: string, rootPath: string, overrides: object = {}) => ({ name, rootPath, stream: rootPath.slice(0, -4), visibility: ['fte'],
+		config: { streamServer: undefined }, ...overrides })
+	const bots: any[] = [{ branchGraph: { branches: [
+		node('Main', '//Test/Main/...'),
+		node('Sub', '//Test/Main/Engine/...'),
+		node('Hidden', '//Test/Hidden/...', { visibility: ['admin'] }),
+		node('Other', '//Test/Other/...', { config: { streamServer: 'other' } }),
+		node('NoStream', '//Test/Plain/...', { stream: undefined })
+	] } }]
+	const holding = (files: string[]) => nodesHolding(bots, undefined, files, new Set(['fte']), logger).map(branch => branch.name).join(',')
+	assert(holding(['//Test/Main/a.txt']) === 'Main', 'a node whose root holds the file')
+	assert(holding(['//test/main/Engine/b.txt', '//Test/Main/Engine/c.txt']) === 'Main,Sub', 'every node holding all the files, ignoring case')
+	assert(holding(['//Test/Main/a.txt', '//Test/MainOther/b.txt']) === '', 'a file outside the root (not just a longer name)')
+	assert(holding(['//Test/Hidden/a.txt']) === '', 'a node the caller can\'t see')
+	assert(holding(['//Test/Other/a.txt']) === '', 'a node on another server')
+	assert(holding(['//Test/Plain/a.txt']) === '', 'a node that is not a stream')
+	const parsing = (files: string[]) => nodesParsing(bots, undefined, files).map(branch => branch.name).join(',')
+	assert(parsing(['//Test/Main/a.txt', '//Test/Main/Engine/b.txt']) === 'Main,Sub', 'every node holding any file parses the description')
+	assert(parsing(['//Test/Hidden/a.txt', '//Test/Plain/b.txt']) === 'Hidden,NoStream', 'hidden and non-stream nodes parse it too')
 
 	logger.info(`Ran ${assertions} shelf submit assertions, ${fails} failed`)
 	return fails

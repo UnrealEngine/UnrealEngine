@@ -825,6 +825,31 @@ export abstract class FunctionalTest {
 		return { statusCode, body, message: typeof body === 'string' ? body : body.message as string }
 	}
 
+	// submit_shelf_as through the web route: answers once the shelf is submitted or refused
+	async performSubmitShelfAsRequest(shelfCl: number, user: string) {
+		const url = `${ROBOMERGE_DOMAIN}/api/shelf/submit_as?shelfCl=${shelfCl}&user=${encodeURIComponent(user)}`
+
+		const post = bent('POST', 200, 400, 403, 500)
+		let statusCode: number
+		let text: string
+		try {
+			const response = await post(url) as bent.BentResponse
+			statusCode = response.statusCode
+			text = await response.text()
+		}
+		catch (err: any) {
+			this.error(err)
+			throw new Error(`Performing submit_shelf_as with Url "${url}" returned an error.`)
+		}
+		let body: any = text
+		try {
+			body = JSON.parse(text)
+		}
+		catch { /* a refusal is a plain message */ }
+		return { statusCode, message: typeof body === 'string' ? body : body.message as string,
+			submittedCl: typeof body === 'string' ? undefined : body.data && body.data.submittedCl as number | undefined }
+	}
+
 	// CLs the track-changes page finds by walking forward from `cl`, as strings
 	async trackChangeCLs(cl: number): Promise<string[]> {
 		const get = bent('GET', 'json', 200, 400, 500, 503)
