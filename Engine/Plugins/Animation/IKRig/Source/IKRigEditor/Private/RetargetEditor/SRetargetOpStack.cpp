@@ -652,6 +652,12 @@ FReply SRetargetOpList::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& 
 		return FReply::Handled();
 	}
 	
+	if (SelectedOps.Num() == 1 && SelectedOps[0].IsValid() && InKeyEvent.GetKey() == EKeys::F2)
+	{
+		SelectedOps[0]->OnRenameRequested.ExecuteIfBound();
+		return FReply::Handled();
+	}
+
 	return SListView::OnKeyDown(MyGeometry, InKeyEvent);
 }
 
