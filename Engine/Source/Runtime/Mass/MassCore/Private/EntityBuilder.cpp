@@ -31,7 +31,7 @@ namespace UE::Mass
 		{
 			FAutoConsoleVariableRef AnonymousCVars[] = {
 				{TEXT("mass.EntityBuilder.ForceDeferredCommit"), bForceDeferredEntityBuilderCommit
-					, TEXT("When set will result in each EntityBuilder commit its work using commands, regardless of EntityManager.IsProcessing value.")}
+					, TEXT("When set will result in each EntityBuilder commit its work using commands, regardless of EntityManager.RequiresDeferredCommands value.")}
 			};
 		}
 	}
