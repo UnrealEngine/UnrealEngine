@@ -34,6 +34,32 @@ enum class ERetargetStructViewerMode : uint8
 	Settings,
 	OverrideSets
 };
+// A type of retarget op that can be added to the stack, as listed by UIKRetargeterController::GetRetargetOpTypes()
+USTRUCT(BlueprintType)
+struct FIKRetargetOpTypeInfo
+{
+	GENERATED_BODY()
+
+	// the full path of the op's UStruct type, the form AddRetargetOp() takes, for example "/Script/IKRig.IKRetargetPinBoneOp"
+	UPROPERTY(BlueprintReadOnly, Category = "IK Retarget")
+	FString OpType;
+
+	// the name a new op of this type is given in the stack, for example "Pin Bones"
+	UPROPERTY(BlueprintReadOnly, Category = "IK Retarget")
+	FName DefaultName = NAME_None;
+
+	// the type of op that an op of this type must be parented to (in the form of OpType), or empty if it goes at the top level of the stack
+	UPROPERTY(BlueprintReadOnly, Category = "IK Retarget")
+	FString ParentOpType;
+
+	// true if the stack can only hold one op of this type
+	UPROPERTY(BlueprintReadOnly, Category = "IK Retarget")
+	bool bIsSingleton = false;
+
+	// true if other ops can be parented to an op of this type
+	UPROPERTY(BlueprintReadOnly, Category = "IK Retarget")
+	bool bCanHaveChildOps = false;
+};
 
 // A stateless singleton (1-per-asset) class used to make modifications to a UIKRetargeter asset.
 // Use UIKRetargeter.GetController() to get the controller for the asset you want to modify.  
@@ -211,6 +237,26 @@ public:
 	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	UE_API UIKRetargetOpControllerBase* GetOpController(int32 InOpIndex);
 
+	/** Get the types of op that can be added to the stack (the ones the editor's add op menu offers), sorted by type.
+	 * Each one says which op it must be parented to and whether the stack can hold more than one. Abstract and deprecated op types are not listed.
+	 * @return the op types */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API TArray<FIKRetargetOpTypeInfo> GetRetargetOpTypes() const;
+
+	/** Get the type of the op with the given name, as the full path of its UStruct type (the form AddRetargetOp() takes).
+	 * Raises a script error, and returns an empty string, if there is no op with that name.
+	 * @param InOpName the name of the op
+	 * @return the type of the op */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API FString GetOpTypeByName(const FName InOpName) const;
+
+	/** Get the names of the ops that are parented to the op with the given name, in stack order (empty if it has none).
+	 * Raises a script error, and returns an empty list, if there is no op with that name.
+	 * @param InOpName the name of the parent op
+	 * @return the names of its child ops */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API TArray<FName> GetChildOpsByName(const FName InOpName) const;
+
 	//
 	// RETARGET OPS C++ ONLY API
 	//
@@ -316,6 +362,19 @@ public:
 	 * @return the IK Rig assset associated with this op */
 	UFUNCTION(BlueprintCallable, Category="IK Retarget", meta = (BlueprintThreadSafe))
 	UE_API const UIKRigDefinition* GetTargetIKRigForOp(const FName InOpName) const;
+
+	/** Get the names of the ops that have a chain map (a mapping from target chains to source chains), in stack order.
+	 * @return the names of the ops with a chain map */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API TArray<FName> GetOpsWithChainMaps() const;
+
+	/** Get the chain map of the given op: each target chain mapped to the source chain it copies animation from (None if it is not mapped),
+	 * from the root to the tip of the target IK Rig, as the editor lists them.
+	 * Raises a script error, and returns an empty map, if there is no op with that name or it has no chain map, or if InOpName is None and no op has one.
+	 * @param InOpName the op to read the chain map of; if None, the first op in the stack that has one
+	 * @return the source chain for each target chain */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API TMap<FName, FName> GetChainMap(const FName InOpName=NAME_None) const;
 
 	//
 	// RETARGET CHAIN MAPPING C++ ONLY API
@@ -457,6 +516,23 @@ public:
 	UFUNCTION(BlueprintCallable, Category="IK Retarget")
 	UE_API void SnapBoneToGround(FName ReferenceBone, ERetargetSourceOrTarget SourceOrTarget);
 
+	/** Get all the bone rotation offsets stored in a retarget pose. This reads any pose by name, not only the current one.
+	 * A bone that is not in the map has no offset. Use GetRetargetPoses() to list the pose names.
+	 * Raises a script error, and returns an empty map, if there is no pose with that name.
+	 * @param PoseName The name of the retarget pose to read
+	 * @param SourceOrTarget Specifies whether the pose belongs to the source or target skeleton
+	 * @return The local-space rotation offset of each bone that has one */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API TMap<FName, FQuat> GetRetargetPoseBoneRotationOffsets(const FName PoseName, const ERetargetSourceOrTarget SourceOrTarget) const;
+
+	/** Get the translation offset on the retarget pelvis bone stored in a retarget pose. This reads any pose by name, not only the current one.
+	 * Raises a script error, and returns a zero vector, if there is no pose with that name.
+	 * @param PoseName The name of the retarget pose to read
+	 * @param SourceOrTarget Specifies whether the pose belongs to the source or target skeleton
+	 * @return The global-space translation offset of the pelvis bone */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API FVector GetRetargetPoseRootOffset(const FName PoseName, const ERetargetSourceOrTarget SourceOrTarget) const;
+
 	//
 	// RETARGET POSE C++ ONLY API
 	//
@@ -518,6 +594,160 @@ public:
 	UFUNCTION(BlueprintCallable, Category="IK Retarget")
 	UE_API FName GetParentOverrideSet(FName InOverrideSetName);
 
+	/** Get the names of all the override sets in the retargeter. Use GetParentOverrideSet() to read how they are nested.
+	* @return The names of the override sets. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API TArray<FName> GetOverrideSetNames() const;
+
+	/** Set the given override set to be active by default (unless otherwise overridden by the user).
+	* Raises a script error, and returns false, if there is no override set with that name.
+	* @return True if the override set was found and modified, false otherwise. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool SetOverrideSetActiveByDefault(const FName InOverrideSetName, const bool bActiveByDefault) const;
+
+	/** Get if the given override set is configured to be active by default.
+	* Raises a script error, and returns false, if there is no override set with that name.
+	* @return True if the override set was found and is active by default, false otherwise. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool GetOverrideSetActiveByDefault(const FName InOverrideSetName) const;
+
+	/** Get the paths of the properties of the given op that can be overridden, in the form AddPropertyOverrideToOp() takes. A path names a setting
+	* of the op ("TranslationAlpha"), or a setting inside an array entry ("ChainsToRetarget[2]->RotationAlpha" for one chain of the op).
+	* NOTE: a path into an array names the entry by its index, so the override applies to whichever chain is at that index: reordering the chains
+	* or assigning a different IK Rig can make it apply to a different chain.
+	* Raises a script error, and returns an empty list, if there is no op with that name.
+	* @param InOpName The name of the op.
+	* @return The property paths that can be overridden. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API TArray<FString> GetOverridablePropertyPaths(const FName InOpName) const;
+
+	/** Get the names of the ops that have property overrides in the given override set.
+	* Raises a script error, and returns an empty list, if there is no override set with that name.
+	* @param InOverrideSetName The name of the override set.
+	* @return The names of the ops with overrides in the set. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API TArray<FName> GetOpsWithOverrides(const FName InOverrideSetName) const;
+
+	/** Get the paths of the properties of the given op that are overridden in the given override set (empty if the op has no overrides in it).
+	* Raises a script error, and returns an empty list, if there is no override set with that name.
+	* @param InOverrideSetName The name of the override set.
+	* @param InOpName The name of the op.
+	* @return The overridden property paths. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API TArray<FString> GetPropertyOverridePaths(const FName InOverrideSetName, const FName InOpName) const;
+
+	/** Add a property override for a specific op within a specific override set. The override takes the op's current value for the property;
+	* adding an override that already exists sets it to that value again.
+	* Raises a script error, and returns false, if there is no override set or op with that name, or the op has no property at that path that can
+	* be overridden (see GetOverridablePropertyPaths()). */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool AddPropertyOverrideToOp(const FName InOverrideSetName, const FName InOpName, const FString& InPropertyPath) const;
+
+	/** Remove a given property override for a specific op within a specific override set.
+	* Raises a script error, and returns false, if there is no override set with that name or it has no override of that property on that op. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool RemovePropertyOverrideFromOp(const FName InOverrideSetName, const FName InOpName, const FString& InPropertyPath) const;
+
+	/** Remove all property overrides from all ops stored in the given override set.
+	* Raises a script error, and returns false, if there is no override set with that name. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool RemoveAllPropertyOverridesFromSet(const FName InOverrideSetName) const;
+
+	/** Returns true if the given override set has an override for the given property on the given op.
+	* Raises a script error, and returns false, if there is no override set with that name. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool HasPropertyOverride(const FName InOverrideSetName, const FName InOpName, const FString& InPropertyPath) const;
+
+	/** Get the value of a property override as text, in the form the property's type is written in (for example "0.5", "True" or
+	* "(X=0.000000,Y=0.000000,Z=10.000000)"). A curve-bound override uses this value where the curve is missing; a variable-bound override
+	* uses the variable instead.
+	* Raises a script error, and returns an empty string, if the override set does not exist or has no override of that property on that op.
+	* @param InOverrideSetName The name of the override set.
+	* @param InOpName The name of the op.
+	* @param InPropertyPath The path of the overridden property.
+	* @return The value of the override. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API FString GetPropertyOverrideValue(const FName InOverrideSetName, const FName InOpName, const FString& InPropertyPath) const;
+
+	/** Set the value of a property override from text, in the form GetPropertyOverrideValue() returns.
+	* Raises a script error, and changes nothing, if the override set does not exist or has no override of that property on that op, or the text
+	* is not a value of the property's type.
+	* @param InOverrideSetName The name of the override set.
+	* @param InOpName The name of the op.
+	* @param InPropertyPath The path of the overridden property.
+	* @param InValue The new value as text.
+	* @return True if the value was set. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool SetPropertyOverrideValue(const FName InOverrideSetName, const FName InOpName, const FString& InPropertyPath, const FString& InValue) const;
+
+	/** Bind a property override to a curve, so that while the retargeter runs the curve's value drives the property. This removes a variable binding.
+	* Where the curve is missing, the override's stored value is used (see GetPropertyOverrideValue()).
+	* Raises a script error, and returns false, if the override set does not exist or has no override of that property on that op, or the property is
+	* not numeric.
+	* @param InCurveName The name of the curve to bind. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool BindPropertyOverrideToCurve(
+		const FName& InCurveName,
+		const FName InOverrideSetName,
+		const FName InOpName,
+		const FString& InPropertyPath) const;
+
+	/** * Bind the given variable to the given property override. This removes a curve binding.
+	* Raises a script error, and returns false, if the override set does not exist or has no override of that property on that op, there is no variable
+	* with that name, or the variable's type cannot be bound to the property's type.
+	* @param InVariableName The name of the variable to bind. Use NAME_None to unbind.
+	* @param InOverrideSetName The name of the override set containing the op.
+	* @param InOpName The name of the specific retarget op containing the property.
+	* @param InPropertyPath The leaf property path within the op settings.
+	* @return true if the binding was successful, false otherwise
+	*/
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool BindPropertyOverrideToVariable(
+		const FName InVariableName,
+		const FName InOverrideSetName,
+		const FName InOpName,
+		const FString& InPropertyPath) const;
+
+	/** * Clear all bindings on the given property override.
+	* Raises a script error, and returns false, if the override set does not exist or has no override of that property on that op.
+	* An override that is not bound returns false without raising.
+	* @param InOverrideSetName The name of the override set containing the op.
+	* @param InOpName The name of the specific retarget op containing the property.
+	* @param InPropertyPath The leaf property path within the op settings.
+	* @return true if the binding was found and cleared, false otherwise
+	*/
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool ClearPropertyOverrideBinding(
+		const FName InOverrideSetName,
+		const FName InOpName,
+		const FString& InPropertyPath) const;
+
+	/** * Get the name of the curve bound to the given property override.
+	 * Raises a script error, and returns None, if the override set does not exist or has no override of that property on that op.
+	 * @param InOverrideSetName The name of the override set.
+	 * @param InOpName The name of the operation.
+	 * @param InPropertyPath The specific property path to check.
+	 * @return The name of the bound curve, or NAME_None if it is not bound to a curve.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API FName GetCurveBoundToPropertyOverride(
+		const FName InOverrideSetName,
+		const FName InOpName,
+		const FString& InPropertyPath) const;
+
+	/** * Get the name of the variable bound to the given property override.
+	 * Raises a script error, and returns None, if the override set does not exist or has no override of that property on that op.
+	 * @param InOverrideSetName The name of the override set.
+	 * @param InOpName The name of the operation.
+	 * @param InPropertyPath The specific property path to check.
+	 * @return The name of the bound variable, or NAME_None if it is not bound to a variable.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API FName GetVariableBoundToPropertyOverride(
+		const FName InOverrideSetName,
+		const FName InOpName,
+		const FString& InPropertyPath) const;
+
 	//
 	// RETARGET OVERRIDES C++ ONLY API
 	//
@@ -560,37 +790,6 @@ public:
 		const FStructOnScope& InNewValue,
 		const bool bShouldTransact=true) const;
 
-	/** Bind a property override to a curve. */
-	UE_API bool BindPropertyOverrideToCurve(
-		const FName& InCurveName,
-		const FName InOverrideSetName,
-		const FName InOpName,
-		const FString& InPropertyPath) const;
-
-	/** * Bind the given variable to the given property override.
-	* @param InVariableName The name of the variable to bind. Use NAME_None to unbind.
-	* @param InOverrideSetName The name of the override set containing the op.
-	* @param InOpName The name of the specific retarget op containing the property.
-	* @param InPropertyPath The leaf property path within the op settings.
-	* @return true if the binding was successful, false otherwise
-	*/
-	UE_API bool BindPropertyOverrideToVariable(
-		const FName InVariableName,
-		const FName InOverrideSetName,
-		const FName InOpName,
-		const FString& InPropertyPath) const;
-
-	/** * Clear all bindings on the given property override.
-	* @param InOverrideSetName The name of the override set containing the op.
-	* @param InOpName The name of the specific retarget op containing the property.
-	* @param InPropertyPath The leaf property path within the op settings.
-	* @return true if the binding was found and cleared, false otherwise
-	*/
-	UE_API bool ClearPropertyOverrideBinding(
-		const FName InOverrideSetName,
-		const FName InOpName,
-		const FString& InPropertyPath) const;
-
 	/** Check if this property override is compatible with curve binding (is a numeric type).
 	* @param InOpName The name of the specific retarget op containing the property.
 	* @param InPropertyPath The leaf property path within the op settings.
@@ -600,37 +799,101 @@ public:
 		const FName InOpName,
 		const FString& InPropertyPath) const;
 	
-	/** Add a property override for a specific op within a specific override set. */
-	UE_API bool AddPropertyOverrideToOp(const FName InOverrideSetName, const FName InOpName, const FString& InPropertyPath) const;
-
 	/** Add a property override for all properties within the given op. */
 	UE_API bool OverrideAllProperties(const FName InOverrideSetName, const FName InOpName) const;
 
 	/** Add a property override for all edited properties within the given op (properties not at their default value). */
 	UE_API bool OverrideAllEditedProperties(const FName InOverrideSetName, const FName InOpName) const;
 
-	/** Remove a given property override for a specific op within a specific override set. */
-	UE_API bool RemovePropertyOverrideFromOp(const FName InOverrideSetName, const FName InOpName, const FString& InPropertyPath) const;
-
-	/** Remove all property overrides from all ops stored in the given override set. */
-	UE_API bool RemoveAllPropertyOverridesFromSet(const FName InOverrideSetName) const;
-
-	/** Set the given override set to be active by default (unless otherwise overridden by the user).
-	 * @return True if the override set was found and modified, false otherwise. */
-	UE_API bool SetOverrideSetActiveByDefault(const FName InOverrideSetName, const bool bActiveByDefault) const;
-
-	/** Get if the given override set is configured to be active by default.
-	 * @return True if the override set was found and is active by default, false otherwise. */
-	UE_API bool GetOverrideSetActiveByDefault(const FName InOverrideSetName) const;
-
-	/** Returns true if the given override set has an override for the given property on the given op. */
-	UE_API bool HasPropertyOverride(const FName InOverrideSetName, const FName InOpName, const FString& InPropertyPath) const;
-
 	/** Returns the name of the given override set. */
 	UE_API FName GetOverrideSetName(const FRetargetOverrideSet* InOverrideSet) const;
 
 	/** Helper to get an FProperty* for a given property override */
 	FProperty* GetPropertyForOverride(const FName InOpName, const FString& InPropertyPath) const;
+
+	//
+	// VARIABLES PUBLIC/SCRIPTING API
+	//
+
+	/** Get the names of all the variables in this retarget asset.
+	 * @return The names of the variables. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API TArray<FName> GetVariableNames() const;
+
+	/** * Adds a new variable to the retargeter's variable container (defaults to float type)
+	 * @param InVariableName The desired name for the new variable (if Name_None, a default name is created)
+	 * @return The actual name assigned to the variable (may be suffixed if a name collision occurred).
+	 */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API FName AddNewVariable(const FName InVariableName) const;
+
+	/** * Deletes a variable from the retargeter and clears any associated property bindings.
+	 * Raises a script error, and returns false, if there is no variable with that name.
+	 * @param InVariableName The name of the variable to remove.
+	 * @return True if the variable was found and successfully removed.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool DeleteVariable(const FName InVariableName) const;
+
+	/** * Renames an existing variable and updates all internal property bindings to reflect the new name.
+	 * Invalid characters in the new name are replaced with underscores, as they are when a name is typed in the Variables tab ("My Var" becomes
+	 * "My_Var"); use GetVariableNames() to read the result.
+	 * Raises a script error, and changes nothing, if there is no variable with that name, or the new name is None, is taken, or only changes the
+	 * case of the old one (variable names ignore case).
+	 * @param InVariableName The current name of the variable.
+	 * @param InNewName The new name to assign to the variable.
+	 * @return True if the rename was successful.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool RenameVariable(const FName InVariableName, const FName InNewName) const;
+
+	/** * Check if a variable with the given name exists in this asset.
+	 * @param InVariableName The name to check.
+	 * @return True if the variable exists in the property bag.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool GetVariableExists(const FName InVariableName) const;
+
+	/** Get the type of a variable.
+	 * Raises a script error, and returns None, if there is no variable with that name.
+	 * @param InVariableName The name of the variable.
+	 * @return The type of the variable. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API EPropertyBagPropertyType GetVariableValueType(const FName InVariableName) const;
+
+	/** Get the enum, struct or class that completes the type of a variable whose type is Enum, Struct, Object, SoftObject, Class or SoftClass
+	 * (null for the other types).
+	 * Raises a script error, and returns null, if there is no variable with that name.
+	 * @param InVariableName The name of the variable.
+	 * @return The enum, struct or class of the variable's type. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API UObject* GetVariableValueTypeObject(const FName InVariableName) const;
+
+	/** Change the type of a variable, as picking a type in the Variables tab does. Bindings to properties of a type the variable can no longer bind to
+	 * are removed.
+	 * Raises a script error, and changes nothing, if there is no variable with that name, InValueType is None, or InValueTypeObject does not suit the
+	 * type: Enum takes an enum, Struct a struct, Object, SoftObject, Class and SoftClass a class, and the other types take none.
+	 * @param InVariableName The name of the variable.
+	 * @param InValueType The new type.
+	 * @param InValueTypeObject The enum, struct or class that completes the type, if it needs one.
+	 * @return True if the type was changed. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool SetVariableValueType(const FName InVariableName, const EPropertyBagPropertyType InValueType, UObject* InValueTypeObject = nullptr) const;
+
+	/** Get the default value of a variable as text, in the form its type is written in (for example "0.500000" or "True").
+	 * Raises a script error, and returns an empty string, if there is no variable with that name.
+	 * @param InVariableName The name of the variable.
+	 * @return The default value. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API FString GetVariableDefaultValue(const FName InVariableName) const;
+
+	/** Set the default value of a variable from text, in the form GetVariableDefaultValue() returns.
+	 * Raises a script error, and changes nothing, if there is no variable with that name or the text is not a value of the variable's type.
+	 * @param InVariableName The name of the variable.
+	 * @param InValue The new default value as text.
+	 * @return True if the value was set. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool SetVariableDefaultValue(const FName InVariableName, const FString& InValue) const;
 
 	//
 	// VARIABLES C++ ONLY API
@@ -653,28 +916,6 @@ public:
 	 */
 	UE_API static bool IsPropertyCompatibleForBinding(const FProperty* Source, const FProperty* Target);
 
-	/** * Get the name of the variable bound to the given property override. 
-	 * @param InOverrideSetName The name of the override set.
-	 * @param InOpName The name of the operation.
-	 * @param InPropertyPath The specific property path to check.
-	 * @return The name of the bound variable, or NAME_None if no binding exists.
-	 */
-	UE_API FName GetVariableBoundToPropertyOverride(
-	    const FName InOverrideSetName,
-	    const FName InOpName,
-	    const FString& InPropertyPath) const;
-
-	/** * Get the name of the curve bound to the given property override. 
-	 * @param InOverrideSetName The name of the override set.
-	 * @param InOpName The name of the operation.
-	 * @param InPropertyPath The specific property path to check.
-	 * @return The name of the bound curve, or NAME_None if no binding exists.
-	 */
-	UE_API FName GetCurveBoundToPropertyOverride(
-		const FName InOverrideSetName,
-		const FName InOpName,
-		const FString& InPropertyPath) const;
-
 	/** Get if the property override is bound to anything (curve or variable).
 	 * @param InOverrideSetName The name of the override set.
 	 * @param InOpName The name of the operation.
@@ -686,37 +927,12 @@ public:
 		const FName InOpName,
 		const FString& InPropertyPath) const;
 
-	/** * Adds a new variable to the retargeter's variable container (defaults to float type)
-	 * @param InVariableName The desired name for the new variable (if Name_None, a default name is created)
-	 * @return The actual name assigned to the variable (may be suffixed if a name collision occurred).
-	 */
-	UE_API FName AddNewVariable(const FName InVariableName) const;
-
-	/** * Deletes a variable from the retargeter and clears any associated property bindings.
-	 * @param InVariableName The name of the variable to remove.
-	 * @return True if the variable was found and successfully removed.
-	 */
-	UE_API bool DeleteVariable(const FName InVariableName) const;
-
-	/** * Renames an existing variable and updates all internal property bindings to reflect the new name.
-	 * @param InVariableName The current name of the variable.
-	 * @param InNewName The new name to assign to the variable.
-	 * @return True if the rename was successful.
-	 */
-	UE_API bool RenameVariable(const FName InVariableName, const FName InNewName) const;
-
 	/** * Changes the underlying data type of a variable. This may clear existing bindings if types become incompatible.
 	 * @param InVariableName The name of the variable to modify.
 	 * @param NewPinType The new type definition (float, bool, etc.) via a Graph Pin Type.
 	 * @return True if the type was successfully changed.
 	 */
 	UE_API bool SetVariableType(const FName InVariableName, const FEdGraphPinType& NewPinType) const;
-
-	/** * Check if a variable with the given name exists in this asset.
-	 * @param InVariableName The name to check.
-	 * @return True if the variable exists in the property bag.
-	 */
-	UE_API bool GetVariableExists(const FName InVariableName) const;
 
 	/** * Helper to iterate every PropertyOverride in the asset.
 	 * @param Visitor A lambda or function to execute for every override found in the asset.
@@ -727,6 +943,9 @@ private:
 
 	/** Controller functions call this anytime the override sets are modified */
 	void PostEditOverrideSets() const;
+
+	/** Gives a variable a new property description (its type), and removes the bindings it can no longer serve. Used by both ways of setting the type. */
+	bool ApplyVariablePropertyDesc(const FName InVariableName, const FPropertyBagPropertyDesc& InNewDesc) const;
 	
 	// Remove bones from retarget poses that are no longer in skeleton 
 	UE_API void CleanPoseList(const ERetargetSourceOrTarget SourceOrTarget) const;
