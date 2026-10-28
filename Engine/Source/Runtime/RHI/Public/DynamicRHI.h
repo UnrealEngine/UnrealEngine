@@ -593,7 +593,10 @@ public:
 	// Default fallback; will not work for non-8-bit surfaces and it's extremely slow.
 	RHI_API virtual void RHIReadSurfaceData(FRHITexture* Texture, FIntRect Rect, TArray<FLinearColor>& OutData, FReadSurfaceDataFlags InFlags);
 
-	/** Watch out for OutData to be 0 (can happen on DXGI_ERROR_DEVICE_REMOVED), don't call RHIUnmapStagingSurface in that case. */
+	/**
+	 * Watch out for OutData to be 0 (can happen on DXGI_ERROR_DEVICE_REMOVED), don't call RHIUnmapStagingSurface in that case.
+	 * OutWidth is the row pitch of the mapped data in elements, where an element of a block compressed format is a whole block.
+	 */
 	// FlushType: Flush Immediate (seems wrong)
 	virtual void RHIMapStagingSurface(FRHITexture* Texture, FRHIGPUFence* Fence, void*& OutData, int32& OutWidth, int32& OutHeight, uint32 GPUIndex = 0) = 0;
 

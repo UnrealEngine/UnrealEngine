@@ -882,7 +882,7 @@ void FOpenGLDynamicRHI::RHIMapStagingSurface_RenderThread(class FRHICommandListI
 		check(Texture);
 		check(EnumHasAnyFlags(Texture->GetDesc().Flags, TexCreate_CPUReadback));
 
-		OutWidth = Texture->GetSizeX();
+		OutWidth = FMath::DivideAndRoundUp<int32>(Texture->GetSizeX(), GPixelFormats[Texture->GetFormat()].BlockSizeX);
 		OutHeight = Texture->GetSizeY();
 
 		uint32 Stride = 0;

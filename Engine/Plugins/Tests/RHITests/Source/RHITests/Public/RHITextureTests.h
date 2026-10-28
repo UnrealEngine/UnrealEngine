@@ -17,6 +17,19 @@ class FRHITextureTests
 	static bool VerifyTextureContents(const TCHAR* TestName, FRHICommandListImmediate& RHICmdList, FRHITexture* Texture, TFunctionRef<bool(void* Ptr, uint32 MipWidth, uint32 MipHeight, uint32 Width, uint32 Height, uint32 MipIndex, uint32 SliceIndex)> VerifyCallback);
 
 public:
+	// True for formats stored as blocks of more than one pixel.
+	static bool IsBlockCompressed(EPixelFormat Format);
+
+	// Fills NumBytes (a whole number of blocks) with deterministic, valid BC blocks. The same Seed always produces the same data.
+	static void FillValidBlocks(EPixelFormat Format, uint32 Seed, uint8* Data, uint64 NumBytes);
+
+	// Fills NumBytes (a whole number of blocks) with valid blocks that are all identical, as the BC equivalent of clearing to zero.
+	static void FillClearBlocks(EPixelFormat Format, uint8* Data, uint64 NumBytes);
+
+	// The extent of a staging texture that receives a copy of a MipWidth x MipHeight mip. Block compressed extents must be
+	// block multiples on most RHIs, so mips smaller than a block are staged in a whole block and copied with their real extent.
+	static FIntPoint GetStagingExtent(EPixelFormat Format, uint32 MipWidth, uint32 MipHeight);
+
 	template <typename ValueType, uint32 NumTestBytes>
 	static bool RunTest_UAVClear_Texture(FRHICommandListImmediate& RHICmdList, const FString& TestName, FRHITexture* TextureRHI, uint32 MipIndex, const ValueType& ClearValue, void(FRHIComputeCommandList::* ClearPtr)(FRHIUnorderedAccessView*, ValueType const&), const uint8(&TestValue)[NumTestBytes])
 	{
@@ -421,10 +434,35 @@ public:
 	{
 		static const bool bFloatUAV = bInFloatUAV;
 		static const uint32 ElementSize = sizeof(T) * NumComponents;
+		static const uint32 BlockSize = 1;
 
 		static void FillSourceData(uint32 Width, uint32 Height, uint8* OutSourceData)
 		{
 			FillValues(NumComponents, Width, Height, (T*)OutSourceData);
+		}
+
+		static void FillClearData(uint32 Width, uint32 Height, uint8* OutClearData)
+		{
+			FMemory::Memset(OutClearData, 0, Width * Height * ElementSize);
+		}
+	};
+
+	// Block compressed source. An element is one 4x4 block and Width and Height are in pixels, so they must be multiples of BlockSize.
+	template <EPixelFormat Format, uint32 InElementSize>
+	struct FDataSourceBC
+	{
+		static const bool bFloatUAV = false;
+		static const uint32 ElementSize = InElementSize;
+		static const uint32 BlockSize = 4;
+
+		static void FillSourceData(uint32 Width, uint32 Height, uint8* OutSourceData)
+		{
+			FillValidBlocks(Format, 0x5EED, OutSourceData, uint64(Width / BlockSize) * (Height / BlockSize) * ElementSize);
+		}
+
+		static void FillClearData(uint32 Width, uint32 Height, uint8* OutClearData)
+		{
+			FillClearBlocks(Format, OutClearData, uint64(Width / BlockSize) * (Height / BlockSize) * ElementSize);
 		}
 	};
 
@@ -457,6 +495,13 @@ public:
 	typedef FDataSource< uint32,		4, false >	FDataSource32x4UInt;
 	typedef FDataSource< uint64,		1, false >	FDataSource64x1UInt;
 	typedef FDataSource< FFloat3Packed,	1, true >	FDataSource11_11_10F;
+	typedef FDataSourceBC< PF_DXT1, 8 >					FDataSourceDXT1;
+	typedef FDataSourceBC< PF_DXT3, 16 >				FDataSourceDXT3;
+	typedef FDataSourceBC< PF_DXT5, 16 >				FDataSourceDXT5;
+	typedef FDataSourceBC< PF_BC4, 8 >					FDataSourceBC4;
+	typedef FDataSourceBC< PF_BC5, 16 >					FDataSourceBC5;
+	typedef FDataSourceBC< PF_BC6H, 16 >				FDataSourceBC6H;
+	typedef FDataSourceBC< PF_BC7, 16 >					FDataSourceBC7;
 
 	enum class ETextureUpdateType
 	{
@@ -490,26 +535,39 @@ public:
 			check(CurrentMipIndex == 0);
 			check(BytesPerPixel == SourceType::ElementSize);
 
-			for (uint32 Y = 0; Y < MipHeight; ++Y)
+			// An element is a pixel, or a block of BlockSize x BlockSize pixels for block compressed formats.
+			// Width is the row pitch in elements, while the region and mip sizes are in pixels.
+			constexpr uint32 BlockSize = SourceType::BlockSize;
+			const uint32 NumElementsX = FMath::DivideAndRoundUp(MipWidth, BlockSize);
+			const uint32 NumElementsY = FMath::DivideAndRoundUp(MipHeight, BlockSize);
+
+			for (uint32 ElementY = 0; ElementY < NumElementsY; ++ElementY)
 			{
-				uint8* Row = ((uint8*)Ptr) + (Y * Width * BytesPerPixel);
+				uint8* Row = ((uint8*)Ptr) + (ElementY * Width * BytesPerPixel);
 
 				// Verify row within mip stride bounds matches the expected value
-				for (uint32 X = 0; X < MipWidth; ++X)
+				for (uint32 ElementX = 0; ElementX < NumElementsX; ++ElementX)
 				{
-					uint8* Pixel = Row + X * BytesPerPixel;
+					uint8* Pixel = Row + ElementX * BytesPerPixel;
+					const uint32 X = ElementX * BlockSize;
+					const uint32 Y = ElementY * BlockSize;
 
-					bool bShouldBeZero = bAlwaysZero || X < Region.DestX || Y < Region.DestY || X >= (Region.DestX + Region.Width) || Y >= (Region.DestY + Region.Height);
-					if (bShouldBeZero)
+					bool bShouldBeClear = bAlwaysZero || X < Region.DestX || Y < Region.DestY || X >= (Region.DestX + Region.Width) || Y >= (Region.DestY + Region.Height);
+					if (bShouldBeClear)
 					{
-						if (!IsZeroMem(Pixel, BytesPerPixel))
+						const uint8* ClearPixel = ZeroData + ElementX * BytesPerPixel + ElementY * SourcePitch;
+						if (FMemory::Memcmp(Pixel, ClearPixel, BytesPerPixel) != 0)
+						{
 							return false;
+						}
 					}
 					else
 					{
-						const uint8* TestPixel = SourceData + (Region.SrcX + X - Region.DestX) * BytesPerPixel + (Region.SrcY + Y - Region.DestY) * SourcePitch;
+						const uint8* TestPixel = SourceData + ((Region.SrcX + X - Region.DestX) / BlockSize) * BytesPerPixel + ((Region.SrcY + Y - Region.DestY) / BlockSize) * SourcePitch;
 						if (FMemory::Memcmp(Pixel, TestPixel, BytesPerPixel) != 0)
+						{
 							return false;
+						}
 					}
 				}
 			}
@@ -525,7 +583,7 @@ public:
 			for (uint32 DepthSlice = 0; DepthSlice < Texture->GetSizeZ(); ++DepthSlice)
 			{
 				FUpdateTextureRegion3D ZeroRegion = { 0, 0, DepthSlice, 0, 0, 0, Texture->GetSizeX(), Texture->GetSizeY(), 1 };
-				RHICmdList.UpdateTexture3D(Texture, 0, ZeroRegion, SourcePitch, SourcePitch * ZeroRegion.Height, ZeroData);
+				RHICmdList.UpdateTexture3D(Texture, 0, ZeroRegion, SourcePitch, SourcePitch * (ZeroRegion.Height / SourceType::BlockSize), ZeroData);
 			}
 		}
 		else
@@ -566,7 +624,7 @@ public:
 			for (uint32 DepthSlice = 0; DepthSlice < Texture->GetSizeZ(); ++DepthSlice)
 			{
 				FUpdateTextureRegion3D Region3D = { Region.DestX, Region.DestY, DepthSlice, Region.SrcX, Region.SrcY, 0, Region.Width, Region.Height, 1 };
-				RHICmdList.UpdateTexture3D(Texture, 0, Region3D, SourcePitch, SourcePitch * Texture->GetSizeY(), SourceData);
+				RHICmdList.UpdateTexture3D(Texture, 0, Region3D, SourcePitch, SourcePitch * (Texture->GetSizeY() / SourceType::BlockSize), SourceData);
 			}
 		}
 
@@ -594,8 +652,9 @@ public:
 		const uint32 SrcDataHeight = 128;
 		const uint32 UpdateWidth = 64;
 		const uint32 UpdateHeight = 64;
-		const uint32 UpdateDataPitch = SrcDataWidth * SourceType::ElementSize;
-		const uint32 SrcDataSize = SrcDataWidth * SrcDataHeight * SourceType::ElementSize;
+		// Block compressed sources hold one element per block, so the pitch and size are counted in blocks.
+		const uint32 UpdateDataPitch = (SrcDataWidth / SourceType::BlockSize) * SourceType::ElementSize;
+		const uint32 SrcDataSize = UpdateDataPitch * (SrcDataHeight / SourceType::BlockSize);
 		uint8* UpdateData;
 		uint8* ZeroData;
 
@@ -603,7 +662,7 @@ public:
 		UpdateData = Allocator.MallocArray<uint8>(SrcDataSize);
 		ZeroData = Allocator.MallocArray<uint8>(SrcDataSize);
 		SourceType::FillSourceData(SrcDataWidth, SrcDataHeight, UpdateData);
-		FMemory::Memset(ZeroData, 0, SrcDataSize);
+		SourceType::FillClearData(SrcDataWidth, SrcDataHeight, ZeroData);
 
 		bool bResult = true;
 		FString TestName = FString::Printf(TEXT("Test_UpdateTexture (%s) (%s)"), GPixelFormats[Format].Name, GetName(UpdateType));
@@ -629,6 +688,13 @@ public:
 				if (!UE::PixelFormat::HasCapabilities(Format, EPixelFormatCapabilities::Texture3D))
 				{
 					UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test skipped (format not supported as Texture3D). \"%ls\"", *TestName);
+					return true;
+				}
+
+				if (IsBlockCompressed(Format) && RHIGetInterfaceType() == ERHIInterfaceType::OpenGL)
+				{
+					// The OpenGL RHI only takes compressed volume updates that are tightly packed to the update region, which these tests don't produce.
+					UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test skipped (compressed Texture3D updates are not supported in OpenGL). \"%ls\"", *TestName);
 					return true;
 				}
 
@@ -708,18 +774,13 @@ public:
 			default:
 				checkNoEntry();
 			case PF_Unknown:
-			case PF_DXT1:
-			case PF_DXT3:
-			case PF_DXT5:
 			case PF_UYVY:
 			case PF_DepthStencil:
 			case PF_ShadowDepth:
 			case PF_D24:
-			case PF_BC5:
 			case PF_A1:
 			case PF_PVRTC2:
 			case PF_PVRTC4:
-			case PF_BC4:
 			case PF_ATC_RGB:
 			case PF_ATC_RGBA_E:
 			case PF_ATC_RGBA_I:
@@ -732,8 +793,6 @@ public:
 			case PF_ASTC_8x8:
 			case PF_ASTC_10x10:
 			case PF_ASTC_12x12:
-			case PF_BC6H:
-			case PF_BC7:
 			case PF_XGXR8:
 			case PF_PLATFORM_HDR_0:
 			case PF_PLATFORM_HDR_1:
@@ -756,6 +815,28 @@ public:
 			case PF_ASTC_10x10_NORM_RG:
 			case PF_ASTC_12x12_NORM_RG:
 			case PF_P010:
+				break;
+
+			case PF_DXT1:
+				RUN_TEST(Test_UpdateTexture_Impl<FDataSourceDXT1>(RHICmdList, Format, UpdateType));
+				break;
+			case PF_DXT3:
+				RUN_TEST(Test_UpdateTexture_Impl<FDataSourceDXT3>(RHICmdList, Format, UpdateType));
+				break;
+			case PF_DXT5:
+				RUN_TEST(Test_UpdateTexture_Impl<FDataSourceDXT5>(RHICmdList, Format, UpdateType));
+				break;
+			case PF_BC4:
+				RUN_TEST(Test_UpdateTexture_Impl<FDataSourceBC4>(RHICmdList, Format, UpdateType));
+				break;
+			case PF_BC5:
+				RUN_TEST(Test_UpdateTexture_Impl<FDataSourceBC5>(RHICmdList, Format, UpdateType));
+				break;
+			case PF_BC6H:
+				RUN_TEST(Test_UpdateTexture_Impl<FDataSourceBC6H>(RHICmdList, Format, UpdateType));
+				break;
+			case PF_BC7:
+				RUN_TEST(Test_UpdateTexture_Impl<FDataSourceBC7>(RHICmdList, Format, UpdateType));
 				break;
 
 			case PF_G8:
@@ -1080,6 +1161,154 @@ public:
 
 			CopyTextureMipsLambda(true);
 			CopyTextureMipsLambda(false);
+
+			// Block compressed copies. The source holds valid blocks so every copy can be checked bit for bit.
+			// Sizes and positions are in pixels but must be multiples of the block size.
+			const auto CopyTextureBCLambda = [&](EPixelFormat Format)
+			{
+				const FPixelFormatInfo& FormatInfo = GPixelFormats[Format];
+				if (!FormatInfo.Supported)
+				{
+					UE_LOGF(LogRHIUnitTestCommandlet, Display, "Skipping test for lack of format support. \"Copy Texture BC (%ls)\"", FormatInfo.Name);
+					return;
+				}
+
+				const uint32 BlockBytes = FormatInfo.BlockBytes;
+				const uint32 BlockSize = FormatInfo.BlockSizeX;
+
+				// Writes blocks, laid out one block row after another, into a locked mip.
+				const auto WriteBlocks = [&](FRHITexture* Texture, uint32 MipIndex, const TArray<uint8>& Blocks, uint32 NumBlocksX, uint32 NumBlocksY)
+				{
+					uint32 Stride = 0;
+					uint8* Data = (uint8*)RHICmdList.LockTexture2D(Texture, MipIndex, RLM_WriteOnly, Stride, false);
+					for (uint32 BlockRow = 0; BlockRow < NumBlocksY; ++BlockRow)
+					{
+						FMemory::Memcpy(Data + BlockRow * Stride, Blocks.GetData() + BlockRow * NumBlocksX * BlockBytes, NumBlocksX * BlockBytes);
+					}
+					RHICmdList.UnlockTexture2D(Texture, MipIndex, false);
+				};
+
+				// Compares NumBlocksX x NumBlocksY blocks starting at (BlockX, BlockY) in the mapped data (RowPitch in blocks) with
+				// the blocks starting at (ExpectedBlockX, ExpectedBlockY) in Expected, which is ExpectedPitch blocks wide.
+				const auto CompareBlocks = [BlockBytes](const void* Data, uint32 RowPitch, uint32 BlockX, uint32 BlockY, const TArray<uint8>& Expected, uint32 ExpectedPitch, uint32 ExpectedBlockX, uint32 ExpectedBlockY, uint32 NumBlocksX, uint32 NumBlocksY)
+				{
+					for (uint32 BlockRow = 0; BlockRow < NumBlocksY; ++BlockRow)
+					{
+						const uint8* DataRow = (const uint8*)Data + ((BlockY + BlockRow) * RowPitch + BlockX) * BlockBytes;
+						const uint8* ExpectedRow = Expected.GetData() + ((ExpectedBlockY + BlockRow) * ExpectedPitch + ExpectedBlockX) * BlockBytes;
+						if (FMemory::Memcmp(DataRow, ExpectedRow, NumBlocksX * BlockBytes) != 0)
+						{
+							return false;
+						}
+					}
+					return true;
+				};
+
+				// Copy each mip to a texture of its own, with and without an explicit size.
+				for (const bool bUseExplicitSize : { true, false })
+				{
+					const FIntPoint Extent(32, 32);
+					const int32 NumMips = 3;
+
+					const FRHITextureCreateDesc SourceDesc =
+						FRHITextureCreateDesc::Create2D(TEXT("Copy Texture BC Mips"))
+						.SetExtent(Extent.X, Extent.Y)
+						.SetNumMips(NumMips)
+						.SetFormat(Format)
+						.SetInitialState(ERHIAccess::CopySrc);
+
+					FTextureRHIRef SourceTexture = RHICmdList.CreateTexture(SourceDesc);
+
+					TArray<TArray<uint8>> MipBlocks;
+					MipBlocks.SetNum(NumMips);
+					for (int32 MipIndex = 0; MipIndex < NumMips; ++MipIndex)
+					{
+						const uint32 MipWidth = Extent.X >> MipIndex;
+						const uint32 MipHeight = Extent.Y >> MipIndex;
+						FillProviderTestBlocks(Format, MipIndex, 0, MipBlocks[MipIndex], MipWidth, MipHeight);
+						WriteBlocks(SourceTexture, MipIndex, MipBlocks[MipIndex], MipWidth / BlockSize, MipHeight / BlockSize);
+					}
+
+					for (int32 MipIndex = 0; MipIndex < NumMips; ++MipIndex)
+					{
+						const FString TestName = FString::Printf(TEXT("Copy Texture BC Mips (%s) [Mip %d, Size Explicit: %s]"), FormatInfo.Name, MipIndex, bUseExplicitSize ? TEXT("Yes") : TEXT("No"));
+
+						const FRHITextureCreateDesc DestDesc =
+							FRHITextureCreateDesc::Create2D(*TestName)
+							.SetExtent(Extent.X >> MipIndex, Extent.Y >> MipIndex)
+							.SetFormat(Format)
+							.SetInitialState(ERHIAccess::CopySrc);
+
+						FTextureRHIRef DestTexture = RHICmdList.CreateTexture(DestDesc);
+
+						FRHICopyTextureInfo CopyInfo;
+						CopyInfo.Size = bUseExplicitSize ? FIntVector(DestDesc.Extent.X, DestDesc.Extent.Y, 1) : FIntVector::ZeroValue;
+						CopyInfo.SourceMipIndex = MipIndex;
+
+						RHICmdList.Transition(FRHITransitionInfo(DestTexture, ERHIAccess::CopySrc, ERHIAccess::CopyDest));
+						RHICmdList.CopyTexture(SourceTexture, DestTexture, CopyInfo);
+						RHICmdList.Transition(FRHITransitionInfo(DestTexture, ERHIAccess::CopyDest, ERHIAccess::CopySrc));
+
+						const uint32 NumBlocksX = DestDesc.Extent.X / BlockSize;
+						const uint32 NumBlocksY = DestDesc.Extent.Y / BlockSize;
+						RUN_TEST(VerifyTextureContents(*TestName, RHICmdList, DestTexture, [&](void* Data, uint32 MipWidth, uint32 MipHeight, uint32 RowPitch, uint32 Height, uint32, uint32 SliceIndex)
+						{
+							return CompareBlocks(Data, RowPitch, 0, 0, MipBlocks[MipIndex], NumBlocksX, 0, 0, NumBlocksX, NumBlocksY);
+						}));
+					}
+				}
+
+				// Copy a region between block aligned positions.
+				{
+					const FString TestName = FString::Printf(TEXT("Copy Texture BC Region (%s)"), FormatInfo.Name);
+					const FIntPoint Extent(64, 64);
+					const FIntPoint PatternOffsetSource(8, 4);
+					const FIntPoint PatternOffsetDest(16, 20);
+					const FIntPoint PatternSize(16, 24);
+
+					const FRHITextureCreateDesc SourceDesc =
+						FRHITextureCreateDesc::Create2D(*TestName)
+						.SetExtent(Extent.X, Extent.Y)
+						.SetFormat(Format)
+						.SetInitialState(ERHIAccess::CopySrc);
+
+					FTextureRHIRef SourceTexture = RHICmdList.CreateTexture(SourceDesc);
+
+					const uint32 ExtentBlocksX = Extent.X / BlockSize;
+					const uint32 ExtentBlocksY = Extent.Y / BlockSize;
+					TArray<uint8> Blocks;
+					FillProviderTestBlocks(Format, 0, 0, Blocks, Extent.X, Extent.Y);
+					WriteBlocks(SourceTexture, 0, Blocks, ExtentBlocksX, ExtentBlocksY);
+
+					const FRHITextureCreateDesc DestDesc =
+						FRHITextureCreateDesc::Create2D(*TestName)
+						.SetExtent(Extent.X, Extent.Y)
+						.SetFormat(Format)
+						.SetInitialState(ERHIAccess::CopyDest);
+
+					FRHICopyTextureInfo CopyInfo;
+					CopyInfo.Size           = FIntVector(PatternSize.X, PatternSize.Y, 1);
+					CopyInfo.SourcePosition = FIntVector(PatternOffsetSource.X, PatternOffsetSource.Y, 0);
+					CopyInfo.DestPosition   = FIntVector(PatternOffsetDest.X, PatternOffsetDest.Y, 0);
+
+					FTextureRHIRef DestTexture = RHICmdList.CreateTexture(DestDesc);
+					RHICmdList.CopyTexture(SourceTexture, DestTexture, CopyInfo);
+					RHICmdList.Transition(FRHITransitionInfo(DestTexture, ERHIAccess::CopyDest, ERHIAccess::CopySrc));
+
+					RUN_TEST(VerifyTextureContents(*TestName, RHICmdList, DestTexture, [&](void* Data, uint32 MipWidth, uint32 MipHeight, uint32 RowPitch, uint32 Height, uint32 MipIndex, uint32 SliceIndex)
+					{
+						return CompareBlocks(Data, RowPitch, PatternOffsetDest.X / BlockSize, PatternOffsetDest.Y / BlockSize, Blocks, ExtentBlocksX, PatternOffsetSource.X / BlockSize, PatternOffsetSource.Y / BlockSize, PatternSize.X / BlockSize, PatternSize.Y / BlockSize);
+					}));
+				}
+			};
+
+			CopyTextureBCLambda(PF_DXT1);
+			CopyTextureBCLambda(PF_DXT3);
+			CopyTextureBCLambda(PF_DXT5);
+			CopyTextureBCLambda(PF_BC4);
+			CopyTextureBCLambda(PF_BC5);
+			CopyTextureBCLambda(PF_BC6H);
+			CopyTextureBCLambda(PF_BC7);
 
 			// Copy region
 			{
@@ -1676,12 +1905,22 @@ public:
 		return (MipIndex << 28) | ((SliceIndex & 0x3F) << 22) | ((Y & 0x7FF) << 11) | (X & 0x7FF);
 	}
 
+	// Block compressed equivalent of MakeProviderTestValue. Each mip and slice gets its own deterministic set of valid blocks.
+	static void FillProviderTestBlocks(EPixelFormat Format, uint32 MipIndex, uint32 SliceIndex, TArray<uint8>& OutBlocks, uint32 Width, uint32 Height)
+	{
+		const FPixelFormatInfo& FormatInfo = GPixelFormats[Format];
+		const uint32 NumBlocks = FMath::DivideAndRoundUp<uint32>(Width, FormatInfo.BlockSizeX) * FMath::DivideAndRoundUp<uint32>(Height, FormatInfo.BlockSizeY);
+		OutBlocks.SetNumUninitialized(NumBlocks * FormatInfo.BlockBytes);
+		FillValidBlocks(Format, (MipIndex << 8) | SliceIndex, OutBlocks.GetData(), OutBlocks.Num());
+	}
+
 	// Supplies tight-packed procedural mip data through the data provider.
 	// SliceMips is indexed [FaceIndex + ArrayIndex * FaceCount][MipIndex], matching UE::RHICore::GetCombinedArrayIndex.
 	struct FProceduralTextureDataProvider
 	{
 		TArray<TArray<TArray<uint8>>> SliceMips;
 		uint32 BlockBytes = 0;
+		uint32 BlockSizeX = 1;
 		uint32 Width      = 0;
 		uint32 FaceCount  = 1;
 
@@ -1698,25 +1937,40 @@ public:
 			const TArray<uint8>& Buffer = SliceMips[SliceIndex][Subresource.MipIndex];
 			Result.Data     = Buffer.GetData();
 			Result.Size     = (uint64)Buffer.Num();
-			Result.RowPitch = MipWidth * BlockBytes;
+			Result.RowPitch = FMath::DivideAndRoundUp(MipWidth, BlockSizeX) * BlockBytes;
 			return Result;
 		}
 	};
 
 	// Cubes are always single (non-array) and square, so pass NumArraySlices=1 and Height==Width for them.
 	// Verifies per mip/slice rather than via VerifyTextureContents, whose slice count comes from GetSizeXYZ().Z and so cannot reach cube faces.
-	static bool Test_TextureDataProvider_WithParams(FRHICommandListImmediate& RHICmdList, ETextureDimension Dimension, uint32 Width, uint32 Height, uint32 NumMips, uint32 NumArraySlices)
+	static bool Test_TextureDataProvider_WithParams(FRHICommandListImmediate& RHICmdList, EPixelFormat Format, ETextureDimension Dimension, uint32 Width, uint32 Height, uint32 NumMips, uint32 NumArraySlices)
 	{
-		const EPixelFormat Format = PF_R32_UINT;
-		const uint32 BlockBytes = GPixelFormats[Format].BlockBytes;
+		const FPixelFormatInfo& FormatInfo = GPixelFormats[Format];
+		const uint32 BlockBytes = FormatInfo.BlockBytes;
+		const bool bBlockCompressed = IsBlockCompressed(Format);
 		const uint32 FaceCount = (Dimension == ETextureDimension::TextureCube) ? 6 : 1;
 		const uint32 NumSlices = FaceCount * NumArraySlices;
 		check(NumSlices <= 0x3F); // MakeProviderTestValue packs SliceIndex into 6 bits
 
-		FString TestName = FString::Printf(TEXT("Test_TextureDataProvider (Dim=%d, %dx%d, %d Mip(s), %d Array Slice(s))"), (int32)Dimension, Width, Height, NumMips, NumArraySlices);
+		FString TestName = FString::Printf(TEXT("Test_TextureDataProvider (%s, Dim=%d, %dx%d, %d Mip(s), %d Array Slice(s))"), FormatInfo.Name, (int32)Dimension, Width, Height, NumMips, NumArraySlices);
+
+		if (!FormatInfo.Supported)
+		{
+			UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test skipped (format not supported). \"%ls\"", *TestName);
+			return true;
+		}
+
+		// D3D11 rejects block compressed textures whose top level is not a block multiple, while the other RHIs accept them.
+		if (bBlockCompressed && RHIGetInterfaceType() == ERHIInterfaceType::D3D11 && (Width % FormatInfo.BlockSizeX != 0 || Height % FormatInfo.BlockSizeY != 0))
+		{
+			UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test skipped (D3D11 requires block multiple extents). \"%ls\"", *TestName);
+			return true;
+		}
 
 		FProceduralTextureDataProvider Provider;
 		Provider.BlockBytes = BlockBytes;
+		Provider.BlockSizeX = FormatInfo.BlockSizeX;
 		Provider.Width      = Width;
 		Provider.FaceCount  = FaceCount;
 		Provider.SliceMips.SetNum(NumSlices);
@@ -1728,6 +1982,13 @@ public:
 				const uint32 MipWidth  = FMath::Max<uint32>(Width >> Mip, 1);
 				const uint32 MipHeight = FMath::Max<uint32>(Height >> Mip, 1);
 				TArray<uint8>& Buffer = Provider.SliceMips[Slice][Mip];
+
+				if (bBlockCompressed)
+				{
+					FillProviderTestBlocks(Format, Mip, Slice, Buffer, MipWidth, MipHeight);
+					continue;
+				}
+
 				Buffer.SetNumUninitialized(MipWidth * MipHeight * BlockBytes);
 				uint32* Pixels = reinterpret_cast<uint32*>(Buffer.GetData());
 				for (uint32 Y = 0; Y < MipHeight; ++Y)
@@ -1778,11 +2039,14 @@ public:
 		{
 			const uint32 MipWidth  = FMath::Max<uint32>(Width >> MipIndex, 1);
 			const uint32 MipHeight = FMath::Max<uint32>(Height >> MipIndex, 1);
+			const uint32 NumBlocksX = FMath::DivideAndRoundUp<uint32>(MipWidth, FormatInfo.BlockSizeX);
+			const uint32 NumBlocksY = FMath::DivideAndRoundUp<uint32>(MipHeight, FormatInfo.BlockSizeY);
 
 			for (uint32 SliceIndex = 0; SliceIndex < NumSlices && bResult; ++SliceIndex)
 			{
+				const FIntPoint StagingExtent = GetStagingExtent(Format, MipWidth, MipHeight);
 				const FRHITextureCreateDesc StagingDesc =
-					FRHITextureCreateDesc::Create2D(TEXT("Test_TextureDataProvider_Staging"), MipWidth, MipHeight, Format)
+					FRHITextureCreateDesc::Create2D(TEXT("Test_TextureDataProvider_Staging"), StagingExtent.X, StagingExtent.Y, Format)
 					.SetFlags(ETextureCreateFlags::CPUReadback)
 					.SetInitialState(ERHIAccess::CopyDest);
 
@@ -1812,7 +2076,11 @@ public:
 				void* Ptr = nullptr;
 				RHICmdList.MapStagingSurface(StagingTexture, GPUFence, Ptr, StagingWidth, StagingHeight);
 
-				if (!Ptr || (uint32)StagingWidth < MipWidth || (uint32)StagingHeight < MipHeight)
+				// The mapped width is the row pitch in blocks for block compressed formats. The mapped height may be in blocks or pixels
+				// depending on the RHI, so only require room for the blocks.
+				const uint32 RequiredWidth  = bBlockCompressed ? NumBlocksX : MipWidth;
+				const uint32 RequiredHeight = bBlockCompressed ? NumBlocksY : MipHeight;
+				if (!Ptr || (uint32)StagingWidth < RequiredWidth || (uint32)StagingHeight < RequiredHeight)
 				{
 					UE_LOGF(LogRHIUnitTestCommandlet, Error, "%ls failed - staging map %dx%d too small for mip %d (%dx%d)", *TestName, StagingWidth, StagingHeight, MipIndex, MipWidth, MipHeight);
 					RHICmdList.UnmapStagingSurface(StagingTexture);
@@ -1820,16 +2088,36 @@ public:
 					return false;
 				}
 
-				for (uint32 Y = 0; Y < MipHeight && bResult; ++Y)
+				if (bBlockCompressed)
 				{
-					const uint32* Row = reinterpret_cast<const uint32*>(reinterpret_cast<const uint8*>(Ptr) + Y * StagingWidth * BlockBytes);
-					for (uint32 X = 0; X < MipWidth; ++X)
+					TArray<uint8> ExpectedBlocks;
+					FillProviderTestBlocks(Format, MipIndex, SliceIndex, ExpectedBlocks, MipWidth, MipHeight);
+
+					for (uint32 BlockRow = 0; BlockRow < NumBlocksY; ++BlockRow)
 					{
-						if (Row[X] != MakeProviderTestValue(MipIndex, SliceIndex, X, Y))
+						const uint8* MappedRow = reinterpret_cast<const uint8*>(Ptr) + BlockRow * StagingWidth * BlockBytes;
+						const uint8* ExpectedRow = ExpectedBlocks.GetData() + BlockRow * NumBlocksX * BlockBytes;
+						if (FMemory::Memcmp(MappedRow, ExpectedRow, NumBlocksX * BlockBytes) != 0)
 						{
-							UE_LOGF(LogRHIUnitTestCommandlet, Error, "%ls failed - Mip %d, Slice %d, (%d,%d)", *TestName, MipIndex, SliceIndex, X, Y);
+							UE_LOGF(LogRHIUnitTestCommandlet, Error, "%ls failed - Mip %d, Slice %d, block row %d", *TestName, MipIndex, SliceIndex, BlockRow);
 							bResult = false;
 							break;
+						}
+					}
+				}
+				else
+				{
+					for (uint32 Y = 0; Y < MipHeight && bResult; ++Y)
+					{
+						const uint32* Row = reinterpret_cast<const uint32*>(reinterpret_cast<const uint8*>(Ptr) + Y * StagingWidth * BlockBytes);
+						for (uint32 X = 0; X < MipWidth; ++X)
+						{
+							if (Row[X] != MakeProviderTestValue(MipIndex, SliceIndex, X, Y))
+							{
+								UE_LOGF(LogRHIUnitTestCommandlet, Error, "%ls failed - Mip %d, Slice %d, (%d,%d)", *TestName, MipIndex, SliceIndex, X, Y);
+								bResult = false;
+								break;
+							}
 						}
 					}
 				}
@@ -1853,23 +2141,37 @@ public:
 		bool bResult = true;
 
 		// Odd sizes exercise the repitch path on RHIs whose upload pitch is aligned.
-		RUN_TEST(Test_TextureDataProvider_WithParams(RHICmdList, ETextureDimension::Texture2D, 32, 32, 1, 1));
-		RUN_TEST(Test_TextureDataProvider_WithParams(RHICmdList, ETextureDimension::Texture2D, 32, 32, 4, 1));
-		RUN_TEST(Test_TextureDataProvider_WithParams(RHICmdList, ETextureDimension::Texture2D, 16, 32, 4, 1));
-		RUN_TEST(Test_TextureDataProvider_WithParams(RHICmdList, ETextureDimension::Texture2D, 32, 16, 4, 1));
-		RUN_TEST(Test_TextureDataProvider_WithParams(RHICmdList, ETextureDimension::Texture2D, 17, 23, 4, 1));
+		const auto RunProviderTests = [&](EPixelFormat Format)
+		{
+			RUN_TEST(Test_TextureDataProvider_WithParams(RHICmdList, Format, ETextureDimension::Texture2D, 32, 32, 1, 1));
+			RUN_TEST(Test_TextureDataProvider_WithParams(RHICmdList, Format, ETextureDimension::Texture2D, 32, 32, 4, 1));
+			RUN_TEST(Test_TextureDataProvider_WithParams(RHICmdList, Format, ETextureDimension::Texture2D, 16, 32, 4, 1));
+			RUN_TEST(Test_TextureDataProvider_WithParams(RHICmdList, Format, ETextureDimension::Texture2D, 32, 16, 4, 1));
+			RUN_TEST(Test_TextureDataProvider_WithParams(RHICmdList, Format, ETextureDimension::Texture2D, 17, 23, 4, 1));
 
-		RUN_TEST(Test_TextureDataProvider_WithParams(RHICmdList, ETextureDimension::Texture2DArray, 32, 32, 1, 4));
-		RUN_TEST(Test_TextureDataProvider_WithParams(RHICmdList, ETextureDimension::Texture2DArray, 32, 32, 4, 4));
-		RUN_TEST(Test_TextureDataProvider_WithParams(RHICmdList, ETextureDimension::Texture2DArray, 17, 23, 4, 3));
+			// A full chain down to 1x1, so the last mips are smaller than a block.
+			RUN_TEST(Test_TextureDataProvider_WithParams(RHICmdList, Format, ETextureDimension::Texture2D, 64, 32, 7, 1));
 
-		RUN_TEST(Test_TextureDataProvider_WithParams(RHICmdList, ETextureDimension::TextureCube, 32, 32, 1, 1));
-		RUN_TEST(Test_TextureDataProvider_WithParams(RHICmdList, ETextureDimension::TextureCube, 32, 32, 4, 1));
+			RUN_TEST(Test_TextureDataProvider_WithParams(RHICmdList, Format, ETextureDimension::Texture2DArray, 32, 32, 1, 4));
+			RUN_TEST(Test_TextureDataProvider_WithParams(RHICmdList, Format, ETextureDimension::Texture2DArray, 32, 32, 4, 4));
+			RUN_TEST(Test_TextureDataProvider_WithParams(RHICmdList, Format, ETextureDimension::Texture2DArray, 17, 23, 4, 3));
+
+			RUN_TEST(Test_TextureDataProvider_WithParams(RHICmdList, Format, ETextureDimension::TextureCube, 32, 32, 1, 1));
+			RUN_TEST(Test_TextureDataProvider_WithParams(RHICmdList, Format, ETextureDimension::TextureCube, 32, 32, 4, 1));
+		};
+
+		RunProviderTests(PF_R32_UINT);
+
+		RunProviderTests(PF_DXT1);
+		RunProviderTests(PF_DXT3);
+		RunProviderTests(PF_DXT5);
+		RunProviderTests(PF_BC4);
+		RunProviderTests(PF_BC5);
+		RunProviderTests(PF_BC6H);
+		RunProviderTests(PF_BC7);
 
 		return bResult;
 	}
-
-
 };
 
 //UE_ENABLE_OPTIMIZATION

@@ -588,13 +588,16 @@ void FD3D11DynamicRHI::RHIMapStagingSurface(FRHITexture* TextureRHI, FRHIGPUFenc
 	ID3D11Resource* Resource = ResourceCast(TextureRHI)->GetResource();
 
 	DXGI_FORMAT Format = (DXGI_FORMAT)GPixelFormats[TextureRHI->GetDesc().Format].PlatformFormat;
-	uint32 BytesPerPixel = D3D11RT_ComputeBytesPerPixel(Format);
+
+	// Bytes per element, which is a whole block for block compressed formats, so the width below is the row pitch in elements.
+	// Sub-byte formats (R1_UNORM) report zero bytes, so they're counted in bytes.
+	const uint32 BytesPerElement = FMath::Max(UE::DXGIUtilities::GetFormatSizeInBytes(Format), 1u);
 
 	D3D11_MAPPED_SUBRESOURCE LockedRect;
 	VERIFYD3D11RESULT_EX(Direct3DDeviceIMContext->Map(Resource, 0, D3D11_MAP_READ, 0, &LockedRect), Direct3DDevice);
 
 	OutData = LockedRect.pData;
-	OutWidth = LockedRect.RowPitch / BytesPerPixel;
+	OutWidth = LockedRect.RowPitch / BytesPerElement;
 	OutHeight = LockedRect.DepthPitch / LockedRect.RowPitch;
 
 	check(OutData);

@@ -856,7 +856,9 @@ void FD3D12DynamicRHI::RHIMapStagingSurface(FRHITexture* TextureRHI, FRHIGPUFenc
 
 	DXGI_FORMAT Format = (DXGI_FORMAT)GPixelFormats[DestTexture->GetFormat()].PlatformFormat;
 
-	uint32 BytesPerPixel = D3D12RT_ComputeBytesPerPixel(Format);
+	// Bytes per element, which is a whole block for block compressed formats, so the width below is the row pitch in elements.
+	// Sub-byte formats (R1_UNORM) report zero bytes, so they're counted in bytes.
+	const uint32 BytesPerElement = FMath::Max(UE::DXGIUtilities::GetFormatSizeInBytes(Format), 1u);
 
 	if (FenceRHI && !FenceRHI->Poll())
 	{
@@ -874,7 +876,7 @@ void FD3D12DynamicRHI::RHIMapStagingSurface(FRHITexture* TextureRHI, FRHIGPUFenc
 	D3D12_PLACED_SUBRESOURCE_FOOTPRINT ReadBackHeapDesc;
 	DestTexture->GetReadBackHeapDesc(ReadBackHeapDesc, 0);
 	OutData = pData;
-	OutWidth = ReadBackHeapDesc.Footprint.RowPitch / BytesPerPixel;
+	OutWidth = ReadBackHeapDesc.Footprint.RowPitch / BytesPerElement;
 	OutHeight = ReadBackHeapDesc.Footprint.Height;
 
 	// MS: It seems like the second frame in some scenes comes into RHIMapStagingSurface BEFORE the copy to the staging texture, thus the readbackHeapDesc isn't set. This could be bug in UE.

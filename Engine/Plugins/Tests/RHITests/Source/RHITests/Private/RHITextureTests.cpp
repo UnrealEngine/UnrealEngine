@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RHITextureTests.h"
+#include "Math/RandomStream.h"
 
 bool FRHITextureTests::VerifyTextureContents(const TCHAR* TestName, FRHICommandListImmediate& RHICmdList, FRHITexture* Texture, TFunctionRef<bool(void* Ptr, uint32 MipWidth, uint32 MipHeight, uint32 Width, uint32 Height, uint32 MipIndex, uint32 SliceIndex)> VerifyCallback)
 {
@@ -15,8 +16,9 @@ bool FRHITextureTests::VerifyTextureContents(const TCHAR* TestName, FRHICommandL
 			uint32 MipHeight = FMath::Max(Size.Y >> MipIndex, 1);
 			uint32 MipDepth = FMath::Max(Size.Z >> MipIndex, 1);
 
+			const FIntPoint StagingExtent = GetStagingExtent(Texture->GetFormat(), MipWidth, MipHeight);
 			const FRHITextureCreateDesc Desc =
-				FRHITextureCreateDesc::Create2D(TEXT("FRHITextureTests_StagingTexture"), MipWidth, MipHeight, Texture->GetFormat())
+				FRHITextureCreateDesc::Create2D(TEXT("FRHITextureTests_StagingTexture"), StagingExtent.X, StagingExtent.Y, Texture->GetFormat())
 				.SetFlags(ETextureCreateFlags::CPUReadback)
 				.SetInitialState(ERHIAccess::CopyDest);
 
@@ -55,6 +57,7 @@ bool FRHITextureTests::VerifyTextureContents(const TCHAR* TestName, FRHICommandL
 					void* Ptr;
 					RHICmdList.MapStagingSurface(StagingTexture, GPUFence, Ptr, Width, Height);
 
+					// For block compressed formats Width is the row pitch in blocks, while MipWidth and MipHeight stay in pixels.
 					if (!VerifyCallback(Ptr, MipWidth, MipHeight, Width, Height, MipIndex, Z))
 					{
 						UE_LOGF(LogRHIUnitTestCommandlet, Error, "Test failed. \"%ls\" - Mip %d, Slice %d", TestName, MipIndex, Z);
@@ -75,4 +78,77 @@ bool FRHITextureTests::VerifyTextureContents(const TCHAR* TestName, FRHICommandL
 	}
 
 	return bResult;
+}
+
+bool FRHITextureTests::IsBlockCompressed(EPixelFormat Format)
+{
+	return GPixelFormats[Format].BlockSizeX > 1 || GPixelFormats[Format].BlockSizeY > 1;
+}
+
+// Random data that is still a valid encoding, so the texture stays well defined even if a backend decodes it
+// (sampling, a decoded copy) instead of copying the blocks raw.
+void FRHITextureTests::FillValidBlocks(EPixelFormat Format, uint32 Seed, uint8* Data, uint64 NumBytes)
+{
+	FRandomStream Random(Seed);
+	const uint32 BlockBytes = GPixelFormats[Format].BlockBytes;
+	check(NumBytes % BlockBytes == 0);
+
+	for (uint64 ByteIndex = 0; ByteIndex < NumBytes; ++ByteIndex)
+	{
+		Data[ByteIndex] = (uint8)Random.RandHelper(256);
+	}
+
+	// BC1 to BC5 accept every bit pattern. BC6H and BC7 reserve some mode encodings, which decode to zero.
+	for (uint64 BlockOffset = 0; BlockOffset < NumBytes; BlockOffset += BlockBytes)
+	{
+		uint8& ModeByte = Data[BlockOffset];
+
+		if (Format == PF_BC7)
+		{
+			// The mode is the index of the lowest set bit in the first byte (modes 0-7). A zero byte is reserved.
+			const uint32 Mode = Random.RandHelper(8);
+			ModeByte = (uint8)((ModeByte & ~((2u << Mode) - 1u)) | (1u << Mode));
+		}
+		else if (Format == PF_BC6H)
+		{
+			// Only the two modes without delta-encoded endpoints (0b11110 and 0b00011). Delta modes can overflow
+			// into undefined values with random bits, and the remaining 5-bit mode values are reserved.
+			const uint8 Mode = Random.RandHelper(2) ? 0b11110 : 0b00011;
+			ModeByte = (uint8)((ModeByte & 0b11100000) | Mode);
+		}
+	}
+}
+
+void FRHITextureTests::FillClearBlocks(EPixelFormat Format, uint8* Data, uint64 NumBytes)
+{
+	FMemory::Memset(Data, 0, NumBytes);
+
+	// An all-zero BC7 block uses the reserved mode, so use mode 0 with zeroed endpoints and indices instead.
+	if (Format == PF_BC7)
+	{
+		const uint32 BlockBytes = GPixelFormats[Format].BlockBytes;
+		for (uint64 BlockOffset = 0; BlockOffset < NumBytes; BlockOffset += BlockBytes)
+		{
+			Data[BlockOffset] = 1;
+		}
+	}
+}
+
+FIntPoint FRHITextureTests::GetStagingExtent(EPixelFormat Format, uint32 MipWidth, uint32 MipHeight)
+{
+	if (!IsBlockCompressed(Format))
+	{
+		return FIntPoint(MipWidth, MipHeight);
+	}
+
+	// OpenGL cannot copy a partial-block region into a larger level, but accepts non-block-multiple extents, so it stages the exact mip extent.
+	if (RHIGetInterfaceType() == ERHIInterfaceType::OpenGL)
+	{
+		return FIntPoint(MipWidth, MipHeight);
+	}
+
+	const FPixelFormatInfo& FormatInfo = GPixelFormats[Format];
+	return FIntPoint(
+		FMath::DivideAndRoundUp<uint32>(MipWidth, FormatInfo.BlockSizeX) * FormatInfo.BlockSizeX,
+		FMath::DivideAndRoundUp<uint32>(MipHeight, FormatInfo.BlockSizeY) * FormatInfo.BlockSizeY);
 }

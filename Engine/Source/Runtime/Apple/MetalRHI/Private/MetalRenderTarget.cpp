@@ -321,7 +321,7 @@ void FMetalDynamicRHI::RHIMapStagingSurface(FRHITexture* TextureRHI, FRHIGPUFenc
 
 	FRHILockTextureResult Result = Surface->Lock(FRHILockTextureArgs::Lock2D(Surface, 0, RLM_ReadOnly, false), false);
 
-	OutWidth = Surface->GetSizeX();
+	OutWidth = FMath::DivideAndRoundUp<int32>(Surface->GetSizeX(), GPixelFormats[Surface->GetFormat()].BlockSizeX);
 	OutHeight = Surface->GetSizeY();
 	OutData = Result.Data;
 }

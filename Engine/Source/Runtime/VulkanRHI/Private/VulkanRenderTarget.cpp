@@ -349,7 +349,7 @@ void FVulkanDynamicRHI::RHIMapStagingSurface(FRHITexture* TextureRHI, FRHIGPUFen
 	check(EnumHasAllFlags(Texture->GetDesc().Flags, TexCreate_CPUReadback));
 	OutData = Texture->GetMappedPointer();
 	Texture->InvalidateMappedMemory();
-	OutWidth = Texture->GetSizeX();
+	OutWidth = FMath::DivideAndRoundUp<int32>(Texture->GetSizeX(), GPixelFormats[Texture->GetFormat()].BlockSizeX);
 	OutHeight = Texture->GetSizeY();
 }
 
