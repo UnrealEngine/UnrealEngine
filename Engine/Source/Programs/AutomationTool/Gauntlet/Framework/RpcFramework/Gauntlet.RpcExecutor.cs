@@ -1431,6 +1431,21 @@ namespace Gauntlet
 			}
 		}
 
+		/// <summary>
+		/// GET routes read their arguments from the query string (e.g. GetAllActorsInRadius reads Request.QueryParams), and
+		/// the game's HTTP server rejects a GET with a body (invalid_content_length_header), so a GET sends its arguments
+		/// as a query string only. Used by CallRpc and CallRpcAsync.
+		/// </summary>
+		internal static string AppendGetQueryString(string InRpcUrl, IReadOnlyDictionary<string, object> InArgs)
+		{
+			if (InArgs.Count == 0)
+			{
+				return InRpcUrl;
+			}
+			return InRpcUrl + "?" + string.Join("&", InArgs.Where(Arg => Arg.Value != null).Select(Arg =>
+				$"{Uri.EscapeDataString(Arg.Key)}={Uri.EscapeDataString(Convert.ToString(Arg.Value, System.Globalization.CultureInfo.InvariantCulture))}"));
+		}
+
 		public static HttpResponseMessage CallRpc(RpcTarget InTarget, string RpcName, int Timeout = 5000, Dictionary<string, object> InArgs = null, string InContentType = "application/json")
 		{
 			return CallRpc(InTarget, RpcName, UseFreshConnection: false, Timeout, InArgs, InContentType);
@@ -1453,6 +1468,10 @@ namespace Gauntlet
 			}
 
 			HttpMethod MethodToUse = new HttpMethod(RpcEntry.Verb);
+			if (MethodToUse == HttpMethod.Get)
+			{
+				RpcUrl = AppendGetQueryString(RpcUrl, InArgs);
+			}
 			HttpRequestMessage RpcRequest = new HttpRequestMessage(MethodToUse, RpcUrl);
 			RpcRequest.Headers.Add("rpcname", RpcName);
 			RpcRequest.Headers.Connection.Add("keep-alive");
@@ -1526,7 +1545,7 @@ namespace Gauntlet
 					}
 				}
 			}
-			if (InArgs.Count > 0)
+			if (InArgs.Count > 0 && MethodToUse != HttpMethod.Get)
 			{
 				ASCIIEncoding Encoding = new ASCIIEncoding();
 				string JsonBody = JsonConvert.SerializeObject(InArgs);

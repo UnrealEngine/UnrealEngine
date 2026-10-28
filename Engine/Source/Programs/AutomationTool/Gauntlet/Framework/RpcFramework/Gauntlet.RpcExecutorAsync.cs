@@ -350,12 +350,13 @@ public partial class RpcExecutor
 		HttpMethod InVerb,
 		IReadOnlyDictionary<string, object> InArgs)
 	{
-		var RpcRequest = new HttpRequestMessage(InVerb, InRpcUrl);
+		bool bIsGet = InVerb == HttpMethod.Get;
+		var RpcRequest = new HttpRequestMessage(InVerb, bIsGet ? AppendGetQueryString(InRpcUrl, InArgs) : InRpcUrl);
 		RpcRequest.Headers.Connection.Add("keep-alive");
 		RpcRequest.Headers.Add("Keep-Alive", "600");
 		RpcRequest.Headers.Add("rpcname", InRpcName);
 
-		if (InArgs.Count > 0)
+		if (InArgs.Count > 0 && !bIsGet)
 		{
 			var JsonBody = JsonConvert.SerializeObject(InArgs);
 
