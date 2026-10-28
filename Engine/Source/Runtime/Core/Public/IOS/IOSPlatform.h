@@ -70,6 +70,8 @@ typedef FIOSPlatformTypes FPlatformTypes;
 
 #define IOS_MAX_PATH									1024
 
+#define PLATFORM_CACHE_LINE_SIZE						128
+
 #if UE_BUILD_DEBUG || UE_DISABLE_FORCE_INLINE
 #	define FORCEINLINE									inline 									/* Don't force code to be inline */
 #else
