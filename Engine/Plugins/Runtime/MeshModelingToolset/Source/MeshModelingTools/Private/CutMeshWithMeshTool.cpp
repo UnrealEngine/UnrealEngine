@@ -333,6 +333,13 @@ FText UCutMeshWithMeshTool::GetActionName() const
 }
 
 
+int32 UCutMeshWithMeshTool::GetHiddenGizmoIndex() const
+{
+	// Mesh Cut has no Write To option; both inputs keep their gizmo
+	return -1;
+}
+
+
 void UCutMeshWithMeshTool::OnShutdown(EToolShutdownType ShutdownType)
 {
 	SaveProperties();

@@ -73,6 +73,7 @@ protected:
 
 	UE_API virtual FString GetCreatedAssetName() const override;
 	UE_API virtual FText GetActionName() const override;
+	UE_API virtual int32 GetHiddenGizmoIndex() const override;
 
 	// IDynamicMeshOperatorFactory API
 	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
