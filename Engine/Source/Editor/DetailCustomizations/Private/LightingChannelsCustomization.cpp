@@ -141,9 +141,13 @@ void FLightingChannelsCustomization::OnButtonCheckedStateChanged(ECheckBoxState 
 
 		if (ChildIndex < OutNumChildren)
 		{
-			LightingChannelsHandle->GetChildHandle(ChildIndex)->SetValue(NewState == ECheckBoxState::Checked);
-			LightingChannelsHandle->GetChildHandle(ChildIndex)->NotifyFinishedChangingProperties();
-			LightingChannelsHandle->NotifyFinishedChangingProperties();
+			// SetValue can rerun construction scripts and rebuild the property tree under us, so reuse this handle rather than re-resolving by index
+			if (TSharedPtr<IPropertyHandle> ChildHandle = LightingChannelsHandle->GetChildHandle(ChildIndex))
+			{
+				ChildHandle->SetValue(NewState == ECheckBoxState::Checked);
+				ChildHandle->NotifyFinishedChangingProperties();
+				LightingChannelsHandle->NotifyFinishedChangingProperties();
+			}
 		}
 	}
 }
@@ -157,9 +161,12 @@ ECheckBoxState FLightingChannelsCustomization::GetButtonCheckedState(uint32 Chil
 
 		if (ChildIndex < OutNumChildren)
 		{
-			bool Value;
-			LightingChannelsHandle->GetChildHandle(ChildIndex)->GetValue(Value);
-			return Value ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			if (TSharedPtr<IPropertyHandle> ChildHandle = LightingChannelsHandle->GetChildHandle(ChildIndex))
+			{
+				bool Value;
+				ChildHandle->GetValue(Value);
+				return Value ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			}
 		}
 	}
 
