@@ -12,8 +12,5 @@ public class MassTestsTarget : TestTargetRules
 
 		bCompileAgainstEngine = true;
 		bCompileAgainstApplicationCore = true;
-
-		bTestsRequireEngine = true;
-
 	}
 }

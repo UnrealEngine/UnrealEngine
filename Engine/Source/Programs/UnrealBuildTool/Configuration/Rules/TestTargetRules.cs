@@ -72,22 +72,42 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Keeps track if low level tests executable must build with the Editor.
 		/// </summary>
-		public static bool bTestsRequireEditor { get; set; }
+		[Obsolete("Deprecated in UE6.0 - bTestsRequireEditor is ignored. Set bCompileAgainstEditor in the test target instead.")]
+		public static bool bTestsRequireEditor
+		{
+			get => false;
+			set { }
+		}
 
 		/// <summary>
 		/// Keeps track if low level tests executable must build with the Engine.
 		/// </summary>
-		public static bool bTestsRequireEngine { get; set; }
+		[Obsolete("Deprecated in UE6.0 - bTestsRequireEngine is ignored. Set bCompileAgainstEngine in the test target instead.")]
+		public static bool bTestsRequireEngine
+		{
+			get => false;
+			set { }
+		}
 
 		/// <summary>
 		/// Keeps track if low level tests executable must build with the ApplicationCore.
 		/// </summary>
-		public static bool bTestsRequireApplicationCore { get; set; }
+		[Obsolete("Deprecated in UE6.0 - bTestsRequireApplicationCore is ignored. Set bCompileAgainstApplicationCore in the test target instead.")]
+		public static bool bTestsRequireApplicationCore
+		{
+			get => false;
+			set { }
+		}
 
 		/// <summary>
 		/// Keeps track if low level tests executable must build with the CoreUObject.
 		/// </summary>
-		public static bool bTestsRequireCoreUObject { get; set; }
+		[Obsolete("Deprecated in UE6.0 - bTestsRequireCoreUObject is ignored. Set bCompileAgainstCoreUObject in the test target instead.")]
+		public static bool bTestsRequireCoreUObject
+		{
+			get => false;
+			set { }
+		}
 
 		/// <summary>
 		/// Associated tested target of this test target, if defined.
@@ -98,41 +118,29 @@ namespace UnrealBuildTool
 		/// Test target override for bCompileAgainstApplicationCore.
 		/// It is set to true if there is any reference to ApplicationCore in the dependency graph.
 		/// </summary>
-		public override bool bCompileAgainstApplicationCore
-		{
-			get => bTestsRequireApplicationCore;
-			set => bTestsRequireApplicationCore = value;
-		}
+		[CommandLine("-CompileAgainstApplicationCore")]
+		public override bool bCompileAgainstApplicationCore { get; set; }
 
 		/// <summary>
 		/// Test target override for bCompileAgainstCoreUObject.
 		/// It is set to true if there is any reference to CoreUObject in the dependency graph.
 		/// </summary>
-		public override bool bCompileAgainstCoreUObject
-		{
-			get => bTestsRequireCoreUObject;
-			set => bTestsRequireCoreUObject = value;
-		}
+		[CommandLine("-CompileAgainstCoreUObject")]
+		public override bool bCompileAgainstCoreUObject { get; set; }
 
 		/// <summary>
 		/// Test target override for bCompileAgainstEngine.
 		/// It is set to true if there is any reference to Engine in the dependency graph.
 		/// </summary>
-		public override bool bCompileAgainstEngine
-		{
-			get => bTestsRequireEngine;
-			set => bTestsRequireEngine = value;
-		}
+		[CommandLine("-CompileAgainstEngine")]
+		public override bool bCompileAgainstEngine { get; set; }
 
 		/// <summary>
 		/// Test target override for bCompileAgainstEditor.
 		/// It is set to true if there is any reference to UnrealEd in the dependency graph.
 		/// </summary>
-		public override bool bCompileAgainstEditor
-		{
-			get => bTestsRequireEditor;
-			set => bTestsRequireEditor = value;
-		}
+		[CommandLine("-CompileAgainstEditor")]
+		public override bool bCompileAgainstEditor { get; set; }
 
 		/// <summary>
 		/// Whether to stub the platform file.
@@ -391,11 +399,6 @@ namespace UnrealBuildTool
 			// No need for shaders by default
 			bForceBuildShaderFormats = false;
 
-			// Do not compile against the engine, editor etc
-			bCompileAgainstEnginePrivate = false;
-			bCompileAgainstEditor = bTestsRequireEditor;
-			bCompileAgainstCoreUObject = bTestsRequireCoreUObject;
-			bCompileAgainstApplicationCore = bTestsRequireApplicationCore;
 			bCompileCEF3 = false;
 
 			// No mixing with Functional Test framework

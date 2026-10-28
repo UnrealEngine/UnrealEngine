@@ -10,9 +10,6 @@ using UnrealBuildTool;
 		bool bIsShipping = Target.Configuration == UnrealTargetConfiguration.Shipping;
 		bool bIsTest = Target.Configuration == UnrealTargetConfiguration.Test;
 
-		bTestsRequireEngine = true;
-		bTestsRequireCoreUObject = true;
-
 		bCompileAgainstEngine = true;
 		bCompileAgainstCoreUObject = true;
 		bMockEngineDefaults = true;

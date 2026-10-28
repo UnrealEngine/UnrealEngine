@@ -407,35 +407,29 @@ namespace UnrealBuildTool
 				_codeCoverageFilterFilesListPath = filterListFile.FullName;
 			}
 			
-			bool updated = false;
-			if (moduleNames.Contains(_engineModule) && TestTargetRules.bTestsRequireEngine == false)
-			{
-				TestTargetRules.bTestsRequireEngine = true;
-				logger.LogInformation("{Module} module found in dependency graph, will compile against it.", _engineModule);
-				updated = true;
-			}
-			else if (moduleNames.Contains(_applicationCoreModule) && !TestTargetRules.bTestsRequireApplicationCore)
-			{
-				TestTargetRules.bTestsRequireApplicationCore = true;
-				logger.LogInformation("{Module} module found in dependency graph, will compile against it.", _applicationCoreModule);
-				updated = true;
-			}
-			else if (moduleNames.Contains(_coreUObjectModule) && !TestTargetRules.bTestsRequireCoreUObject)
-			{
-				TestTargetRules.bTestsRequireCoreUObject = true;
-				logger.LogInformation("{Module} module found in dependency graph, will compile against it.", _coreUObjectModule);
-				updated = true;
-			}
-			else if (moduleNames.Contains(_editorModule) && !TestTargetRules.bTestsRequireEditor)
-			{
-				TestTargetRules.bTestsRequireEditor = true;
-				logger.LogInformation("{Module} module found in dependency graph, will compile against it.", _editorModule);
-				updated = true;
-			}
+			bool updated =
+				TryCompileAgainst(_engineModule, target.Rules.bCompileAgainstEngine, "-CompileAgainstEngine")
+				|| TryCompileAgainst(_applicationCoreModule, target.Rules.bCompileAgainstApplicationCore, "-CompileAgainstApplicationCore")
+				|| TryCompileAgainst(_coreUObjectModule, target.Rules.bCompileAgainstCoreUObject, "-CompileAgainstCoreUObject")
+				|| TryCompileAgainst(_editorModule, target.Rules.bCompileAgainstEditor, "-CompileAgainstEditor");
+
 			// If a property changes scan again for additional dependencies
 			if (updated)
 			{
 				AnalyzeDependencyGraph(targetDescriptor, buildConfiguration, logger);
+			}
+
+			bool TryCompileAgainst(string moduleName, bool targetCompilesAgainstModule, string argument)
+			{
+				// Implicit tests analyze the tested target, whose flags don't apply to the test target
+				if (!moduleNames.Contains(moduleName) || targetDescriptor.AdditionalArguments.HasOption(argument) || (target.Rules.IsTestTarget && targetCompilesAgainstModule))
+				{
+					return false;
+				}
+
+				targetDescriptor.AdditionalArguments = new([.. targetDescriptor.AdditionalArguments.AsEnumerable(), argument]);
+				logger.LogInformation("{Module} module found in dependency graph, will compile against it.", moduleName);
+				return true;
 			}
 		}
 	}

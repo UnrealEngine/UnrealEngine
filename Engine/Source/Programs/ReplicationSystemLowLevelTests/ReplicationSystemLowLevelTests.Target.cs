@@ -7,9 +7,9 @@ public class ReplicationSystemLowLevelTestsTarget : TestTargetRules
 {
 	public ReplicationSystemLowLevelTestsTarget(TargetInfo Target) : base(Target)
 	{
-		bTestsRequireEngine = true;
-		bTestsRequireApplicationCore = true;
-		bTestsRequireCoreUObject = true;
+		bCompileAgainstEngine = true;
+		bCompileAgainstApplicationCore = true;
+		bCompileAgainstCoreUObject = true;
 		bUsePlatformFileStub = true;
 		bMockEngineDefaults = true;
 

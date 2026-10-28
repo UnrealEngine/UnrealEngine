@@ -44,7 +44,7 @@ namespace UnrealBuildTool.Rules
 				}
 			);
 
-			if (TestTargetRules.bTestsRequireEditor)
+			if (Target.bCompileAgainstEditor)
 			{
 				PrivateDependencyModuleNames.Add("UnrealEd");
 				PrivateDependencyModuleNames.Add("Slate");
@@ -52,16 +52,16 @@ namespace UnrealBuildTool.Rules
 				PrivateDependencyModuleNames.Add("SlateNullRenderer");
 				PrivateDependencyModuleNames.Add("DerivedDataCache");
 			}
-			if (TestTargetRules.bTestsRequireEngine == true)
+			if (Target.bCompileAgainstEngine)
 			{
 				PrivateDependencyModuleNames.Add("Engine");
 				PrivateDependencyModuleNames.Add("SlateNullRenderer");
 			}
-			if (TestTargetRules.bTestsRequireApplicationCore)
+			if (Target.bCompileAgainstApplicationCore)
 			{
 				PrivateDependencyModuleNames.Add("ApplicationCore");
 			}
-			if (TestTargetRules.bTestsRequireCoreUObject)
+			if (Target.bCompileAgainstCoreUObject)
 			{
 				PrivateDependencyModuleNames.Add("CoreUObject");
 			}

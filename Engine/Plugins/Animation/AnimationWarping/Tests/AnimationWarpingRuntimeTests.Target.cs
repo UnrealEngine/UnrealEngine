@@ -12,7 +12,5 @@ public class AnimationWarpingRuntimeTestsTarget : TestTargetRules
 
 		bCompileAgainstEngine = true;
 		bCompileAgainstApplicationCore = true;
-
-		bTestsRequireEngine = true;
 	}
 }

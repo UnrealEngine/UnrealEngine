@@ -12,7 +12,6 @@ public class PCGTestsTarget : TestTargetRules
 		bCompileAgainstCoreUObject = true;
 
 		bMockEngineDefaults = true;
-		bTestsRequireEngine = true;
 
 		// Necessary for Regex. ICU needs platform file access.
 		bCompileICU = true;

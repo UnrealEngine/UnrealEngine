@@ -7,8 +7,8 @@ public class MoverUnitTestsTarget : TestTargetRules
 {
 	public MoverUnitTestsTarget(TargetInfo Target) : base(Target)
 	{
-		bTestsRequireEngine = true;
-		bTestsRequireApplicationCore = true;
+		bCompileAgainstEngine = true;
+		bCompileAgainstApplicationCore = true;
 		bUsePlatformFileStub = true;
 		bMockEngineDefaults = true;
 

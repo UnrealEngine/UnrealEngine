@@ -7,8 +7,8 @@ public class ToolMenusTestsTarget : TestTargetRules
 {
 	public ToolMenusTestsTarget(TargetInfo Target) : base(Target)
 	{
-		bTestsRequireApplicationCore = true;
-		bTestsRequireCoreUObject = true;
+		bCompileAgainstApplicationCore = true;
+		bCompileAgainstCoreUObject = true;
 
 		bBuildWithEditorOnlyData = Target.Platform.IsInGroup(UnrealPlatformGroup.Desktop)
 			&& (Target.Configuration == UnrealTargetConfiguration.Debug || Target.Configuration == UnrealTargetConfiguration.Development);

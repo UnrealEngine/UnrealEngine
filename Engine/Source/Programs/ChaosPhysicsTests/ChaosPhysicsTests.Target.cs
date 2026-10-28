@@ -7,6 +7,6 @@ using UnrealBuildTool;
  {
      public ChaosPhysicsTestsTarget(TargetInfo Target) : base(Target)
      {
-		TestTargetRules.bTestsRequireEngine = true;
+		bCompileAgainstEngine = true;
      }
  }

@@ -25,8 +25,6 @@ public class UAFAllTestsTarget : TestTargetRules
 		bCompileAgainstEngine = true;
 		bCompileAgainstApplicationCore = true;
 
-		bTestsRequireEngine = true;
-
 		bWarningsAsErrors = true;
 
 		GlobalDefinitions.Add("CATCH_CONFIG_ENABLE_BENCHMARKING=1");

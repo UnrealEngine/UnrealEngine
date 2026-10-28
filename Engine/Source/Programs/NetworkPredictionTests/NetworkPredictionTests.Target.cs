@@ -7,8 +7,8 @@ public class NetworkPredictionTestsTarget : TestTargetRules
 {
 	public NetworkPredictionTestsTarget(TargetInfo Target) : base(Target)
 	{
-		bTestsRequireEngine = true;
-		bTestsRequireApplicationCore = true;
+		bCompileAgainstEngine = true;
+		bCompileAgainstApplicationCore = true;
 		bUsePlatformFileStub = true;
 		bMockEngineDefaults = true;
 

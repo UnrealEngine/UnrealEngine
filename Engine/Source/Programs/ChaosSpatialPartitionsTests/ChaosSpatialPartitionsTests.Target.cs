@@ -7,7 +7,7 @@ using UnrealBuildTool;
  {
      public ChaosSpatialPartitionsTestsTarget(TargetInfo Target) : base(Target)
      {
-		TestTargetRules.bTestsRequireEngine = true;
+		bCompileAgainstEngine = true;
         bWithLowLevelTestsOverride = true;
      }
  }

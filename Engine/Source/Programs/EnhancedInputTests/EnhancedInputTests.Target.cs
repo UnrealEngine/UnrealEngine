@@ -16,8 +16,6 @@ public class EnhancedInputTestsTarget : TestTargetRules
 		bCompileAgainstEngine = true;
 		bCompileAgainstApplicationCore = true;
 
-		bTestsRequireEngine = true;
-
 		// The Enhanced Input tests are UE automation framework tests (IMPLEMENT_SIMPLE_AUTOMATION_TEST)
 		// shared with the in-editor automation pass, not Catch2 tests, so automation test support must
 		// be compiled back in (TestTargetRules disables it by default).
