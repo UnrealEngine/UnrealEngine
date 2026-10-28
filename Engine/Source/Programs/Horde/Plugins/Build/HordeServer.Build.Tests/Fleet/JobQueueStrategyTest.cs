@@ -10,6 +10,7 @@ using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Projects;
 using EpicGames.Horde.Streams;
+using EpicGames.Horde.Users;
 using Google.Protobuf.WellKnownTypes;
 using HordeServer.Agents;
 using HordeServer.Agents.Fleet;
@@ -18,6 +19,7 @@ using HordeServer.Jobs;
 using HordeServer.Projects;
 using HordeServer.Server;
 using HordeServer.Streams;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -33,7 +35,7 @@ namespace HordeServer.Tests.Fleet
 		{
 			(JobQueueStrategy strategy, _, IPool pool, _) = await SetUpJobsAsync(1, 5);
 			await Clock.AdvanceAsync(TimeSpan.FromSeconds(strategy.Settings.ReadyTimeThresholdSec) + TimeSpan.FromSeconds(5));
-			Dictionary<PoolId, int> poolQueueSizes = await strategy.GetPoolQueueSizesAsync(Clock.UtcNow - TimeSpan.FromHours(2));
+			Dictionary<PoolId, int> poolQueueSizes = await strategy.GetPoolQueueSizesAsync();
 			Assert.AreEqual(1, poolQueueSizes.Count);
 			Assert.AreEqual(5, poolQueueSizes[pool.Id]);
 		}
@@ -44,7 +46,7 @@ namespace HordeServer.Tests.Fleet
 		{
 			(JobQueueStrategy strategy, _, IPool pool, _) = await SetUpJobsAsync(1, 5, isDowntimeActive: true);
 			await Clock.AdvanceAsync(TimeSpan.FromSeconds(strategy.Settings.ReadyTimeThresholdSec) + TimeSpan.FromSeconds(5));
-			Dictionary<PoolId, int> poolQueueSizes = await strategy.GetPoolQueueSizesAsync(Clock.UtcNow - TimeSpan.FromHours(2));
+			Dictionary<PoolId, int> poolQueueSizes = await strategy.GetPoolQueueSizesAsync();
 			Assert.AreEqual(1, poolQueueSizes.Count);
 			Assert.AreEqual(0, poolQueueSizes[pool.Id]);
 		}
@@ -95,6 +97,48 @@ namespace HordeServer.Tests.Fleet
 		public async Task NumQueuedJobs25Async()
 		{
 			await AssertAgentCountAsync(25, 7);
+		}
+
+		[TestMethod]
+		public async Task RetryOnOldJobScalesOutAsync()
+		{
+			(JobQueueStrategy strategy, _, IPool pool, List<IAgent> agents) = await SetUpJobsAsync(0, 1);
+			IJob job = (await JobCollection.GetDispatchQueueAsync()).Single();
+			job = (await job.TryUpdateStepAsync(job.Batches[0].Id, job.Batches[0].Steps[0].Id, JobStepState.Running, JobStepOutcome.Success))!;
+			job = (await job.TryUpdateStepAsync(job.Batches[0].Id, job.Batches[0].Steps[0].Id, JobStepState.Completed, JobStepOutcome.Failure))!;
+
+			// Retry after the job is older than the sample period
+			await Clock.AdvanceAsync(TimeSpan.FromMinutes(strategy.Settings.SamplePeriodMin) + TimeSpan.FromHours(1));
+			job = (await job.TryUpdateStepAsync(job.Batches[0].Id, job.Batches[0].Steps[0].Id, newRetryByUserId: UserId.Anonymous))!;
+			Assert.AreEqual(JobStepBatchState.Ready, job.Batches[^1].State);
+
+			Assert.AreEqual(agents.Count - 1, (await strategy.CalculatePoolSizeAsync(pool, agents)).DesiredAgentCount, "Retried batch has not waited past the threshold yet");
+
+			((MemoryCache)Cache).Compact(1.0); // Cache expiry ignores the fake clock
+			await Clock.AdvanceAsync(TimeSpan.FromSeconds(strategy.Settings.ReadyTimeThresholdSec) + TimeSpan.FromSeconds(5));
+			Assert.AreEqual(agents.Count + 1, (await strategy.CalculatePoolSizeAsync(pool, agents)).DesiredAgentCount);
+		}
+
+		[TestMethod]
+		public async Task RebuildingBatchesKeepsReadyTimeAsync()
+		{
+			await SetUpJobsAsync(0, 1);
+			IJob job = (await JobCollection.GetDispatchQueueAsync()).Single();
+			DateTime? readyTime = job.Batches[0].ReadyTimeUtc;
+
+			await Clock.AdvanceAsync(TimeSpan.FromHours(1));
+			job = (await job.TryUpdateStepAsync(job.Batches[0].Id, job.Batches[0].Steps[0].Id, newPriority: Priority.High))!;
+
+			Assert.AreEqual(JobStepBatchState.Ready, job.Batches[0].State);
+			Assert.AreEqual(readyTime, job.Batches[0].ReadyTimeUtc);
+		}
+
+		[TestMethod]
+		public async Task BatchStuckBeyondSamplePeriodDoesNotBlockScaleInAsync()
+		{
+			(JobQueueStrategy strategy, _, IPool pool, List<IAgent> agents) = await SetUpJobsAsync(0, 1);
+			await Clock.AdvanceAsync(TimeSpan.FromMinutes(strategy.Settings.SamplePeriodMin) + TimeSpan.FromHours(1));
+			Assert.AreEqual(agents.Count - 1, (await strategy.CalculatePoolSizeAsync(pool, agents)).DesiredAgentCount);
 		}
 
 		[TestMethod]

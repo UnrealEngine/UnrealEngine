@@ -82,6 +82,11 @@ namespace HordeServer.Agents.Fleet
 				{
 					continue;
 				}
+				// Stuck batches shouldn't block scale-in
+				if (waitTime.Value > TimeSpan.FromMinutes(Settings.SamplePeriodMin))
+				{
+					continue;
+				}
 
 				if (!streams.TryGetValue(job.StreamId, out StreamConfig? streamConfig))
 				{
@@ -100,13 +105,13 @@ namespace HordeServer.Agents.Fleet
 			return jobBatches;
 		}
 
-		internal async Task<Dictionary<PoolId, int>> GetPoolQueueSizesAsync(DateTimeOffset jobsCreatedAfter, CancellationToken cancellationToken = default)
+		internal async Task<Dictionary<PoolId, int>> GetPoolQueueSizesAsync(CancellationToken cancellationToken = default)
 		{
 			using TelemetrySpan span = OpenTelemetryTracers.Horde.StartActiveSpan($"{nameof(JobQueueStrategy)}.{nameof(GetPoolQueueSizesAsync)}");
-			span.SetAttribute("after", jobsCreatedAfter);
 
 			Dictionary<StreamId, StreamConfig> streams = _buildConfig.CurrentValue.Streams.ToDictionary(x => x.Id, x => (StreamConfig)x);
-			IReadOnlyList<IJob> recentJobs = await _jobs.FindAsync(new FindJobOptions(MinCreateTime: jobsCreatedAfter, BatchState: JobStepBatchState.Ready), cancellationToken: cancellationToken);
+			// Not filtered by job age: retries add batches to old jobs
+			IReadOnlyList<IJob> recentJobs = await _jobs.GetDispatchQueueAsync(cancellationToken);
 			span.SetAttribute("numJobs", recentJobs.Count);
 			span.SetAttribute("numUniqueGraphs", recentJobs.Select(x => x.GraphHash).Distinct().Count());
 
@@ -137,13 +142,11 @@ namespace HordeServer.Agents.Fleet
 			span.SetAttribute("currentAgentCount", agents.Count);
 			span.SetAttribute("samplePeriodMin", Settings.SamplePeriodMin);
 
-			DateTimeOffset minCreateTime = _clock.UtcNow - TimeSpan.FromMinutes(Settings.SamplePeriodMin);
-
 			// Cache pool queue sizes for a short while for faster runs when many pools are scaled
 			if (!_cache.TryGetValue(CacheKey, out Dictionary<PoolId, int>? poolQueueSizes) || poolQueueSizes == null)
 			{
 				// Pool sizes haven't been cached, update them (might happen from multiple tasks but that is fine)
-				poolQueueSizes = await GetPoolQueueSizesAsync(minCreateTime, cancellationToken);
+				poolQueueSizes = await GetPoolQueueSizesAsync(cancellationToken);
 				_cache.Set(CacheKey, poolQueueSizes, TimeSpan.FromSeconds(60));
 			}
 

@@ -1915,7 +1915,7 @@ namespace HordeServer.Jobs
 			if (refreshDependentJobSteps)
 			{
 				IJob? jobObject = CreateJobObject(jobDocument, graph);
-				RefreshDependentJobSteps(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id), new TelemetryContext() { BuildConfig = _buildConfig, TelemetryWriter = _telemetryWriter, Job = jobObject });
+				RefreshDependentJobSteps(jobDocument, graph, updates, _clock.UtcNow, _logger, GetJobLogger(jobDocument.Id), new TelemetryContext() { BuildConfig = _buildConfig, TelemetryWriter = _telemetryWriter, Job = jobObject });
 				RefreshJobPriority(jobDocument, updates, _logger, GetJobLogger(jobDocument.Id));
 			}
 
@@ -2283,7 +2283,7 @@ namespace HordeServer.Jobs
 			}
 
 			IJob? jobObject = CreateJobObject(jobDocument, graph);
-			RefreshDependentJobSteps(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id), new TelemetryContext() { BuildConfig = _buildConfig, TelemetryWriter = _telemetryWriter, Job = jobObject });
+			RefreshDependentJobSteps(jobDocument, graph, updates, _clock.UtcNow, _logger, GetJobLogger(jobDocument.Id), new TelemetryContext() { BuildConfig = _buildConfig, TelemetryWriter = _telemetryWriter, Job = jobObject });
 			RefreshJobPriority(jobDocument, updates, _logger, GetJobLogger(jobDocument.Id));
 
 			return await TryUpdateAsync(jobDocument, updateBuilder.Combine(updates), cancellationToken);
@@ -2334,7 +2334,7 @@ namespace HordeServer.Jobs
 
 			// Update all the dependencies
 			IJob? jobObject = CreateJobObject(job, graph);
-			RefreshDependentJobSteps(job, graph, new List<UpdateDefinition<JobDocument>>(), logger, jobAudit, new TelemetryContext() { BuildConfig = _buildConfig, TelemetryWriter = _telemetryWriter, Job = jobObject });
+			RefreshDependentJobSteps(job, graph, new List<UpdateDefinition<JobDocument>>(), _clock.UtcNow, logger, jobAudit, new TelemetryContext() { BuildConfig = _buildConfig, TelemetryWriter = _telemetryWriter, Job = jobObject });
 			RefreshJobPriority(job, updates, logger, jobAudit);
 		}
 
@@ -2351,14 +2351,14 @@ namespace HordeServer.Jobs
 			}
 		}
 
-		static void RemoveBatches(JobDocument job, Predicate<JobStepBatchDocument> predicate, Dictionary<int, JobStepBatchId> recycleBatchIds)
+		static void RemoveBatches(JobDocument job, Predicate<JobStepBatchDocument> predicate, Dictionary<int, JobStepBatchDocument> recycleBatches)
 		{
 			for (int idx = job.Batches.Count - 1; idx >= 0; idx--)
 			{
 				JobStepBatchDocument batch = job.Batches[idx];
 				if (predicate(batch))
 				{
-					recycleBatchIds[batch.GroupIdx] = batch.Id;
+					recycleBatches[batch.GroupIdx] = batch;
 					job.Batches.RemoveAt(idx);
 				}
 			}
@@ -2463,11 +2463,11 @@ namespace HordeServer.Jobs
 			}
 
 			// Remove any batches which are now empty
-			Dictionary<int, JobStepBatchId> recycleBatchIds = new Dictionary<int, JobStepBatchId>();
-			RemoveBatches(job, x => x.Steps.Count == 0 && x.LeaseId == null && x.Error == JobStepBatchError.None, recycleBatchIds);
-			if (recycleBatchIds.Count > 0)
+			Dictionary<int, JobStepBatchDocument> recycleBatches = new Dictionary<int, JobStepBatchDocument>();
+			RemoveBatches(job, x => x.Steps.Count == 0 && x.LeaseId == null && x.Error == JobStepBatchError.None, recycleBatches);
+			if (recycleBatches.Count > 0)
 			{
-				JobAudit(job.Id, logger, jobAudit, "Recycled removed batch ids {RecycledIds}", String.Join(',', recycleBatchIds.Values));
+				JobAudit(job.Id, logger, jobAudit, "Recycled removed batch ids {RecycledIds}", String.Join(',', recycleBatches.Values.Select(x => x.Id)));
 			}
 
 			// Find all the targets in this job
@@ -2660,18 +2660,26 @@ namespace HordeServer.Jobs
 						JobStepBatchDocument? batch = appendToBatches[groupIdx];
 						if (batch == null)
 						{
-							JobStepBatchId batchId;
-							if (!recycleBatchIds.Remove(groupIdx, out batchId))
+							if (recycleBatches.Remove(groupIdx, out JobStepBatchDocument? recycled))
+							{
+								batch = new JobStepBatchDocument(recycled.Id, groupIdx);
+								if (recycled.State == JobStepBatchState.Ready)
+								{
+									// Keep the ready time; rebuilding batches doesn't make them newly ready
+									batch.State = recycled.State;
+									batch.ReadyTime = recycled.ReadyTime;
+								}
+							}
+							else
 							{
 								job.NextSubResourceId = job.NextSubResourceId.Next();
-								batchId = new JobStepBatchId(job.NextSubResourceId);
+								batch = new JobStepBatchDocument(new JobStepBatchId(job.NextSubResourceId), groupIdx);
 							}
 
-							batch = new JobStepBatchDocument(batchId, groupIdx);
 							job.Batches.Add(batch);
 							appendToBatches[groupIdx] = batch;
 
-							JobAudit(job.Id, logger, jobAudit, "Created new batch {BatchId} for {NodeName}", batchId, node.Name);
+							JobAudit(job.Id, logger, jobAudit, "Created new batch {BatchId} for {NodeName}", batch.Id, node.Name);
 						}
 
 						// Don't re-add nodes that have already executed in this batch. If we were missing a dependency, we would have already nulled out the entry in appendToBatches above; anything else
@@ -2790,10 +2798,11 @@ namespace HordeServer.Jobs
 		/// <param name="job">The job to update</param>
 		/// <param name="graph">The graph for this job</param>
 		/// <param name="updates">List of updates to the job</param>
+		/// <param name="utcNow">Current time</param>
 		/// <param name="logger">Logger instance</param>
 		/// <param name="jobAudit"></param>
 		/// <param name="telemetryContext">Context object used in telemetry constuction, and emissions.</param>
-		static void RefreshDependentJobSteps(JobDocument job, IGraph graph, List<UpdateDefinition<JobDocument>> updates, ILogger logger, IAuditLogChannel<JobId> jobAudit, TelemetryContext? telemetryContext = null)
+		static void RefreshDependentJobSteps(JobDocument job, IGraph graph, List<UpdateDefinition<JobDocument>> updates, DateTime utcNow, ILogger logger, IAuditLogChannel<JobId> jobAudit, TelemetryContext? telemetryContext = null)
 		{
 			// Update the batches
 			UpdateDefinitionBuilder<JobDocument> updateBuilder = Builders<JobDocument>.Update;
@@ -2897,6 +2906,11 @@ namespace HordeServer.Jobs
 					{
 						DateTime? newReadyTime;
 						JobStepBatchState newState = GetBatchState(job, graph, batch, stepForNode, out newReadyTime);
+						if (newState == JobStepBatchState.Ready)
+						{
+							// Dependency-derived time predates batches added later, eg. retries
+							newReadyTime = (batch.State == JobStepBatchState.Ready) ? (batch.ReadyTime?.UtcDateTime ?? newReadyTime) : utcNow;
+						}
 						if (batch.State != newState)
 						{
 							batch.State = newState;

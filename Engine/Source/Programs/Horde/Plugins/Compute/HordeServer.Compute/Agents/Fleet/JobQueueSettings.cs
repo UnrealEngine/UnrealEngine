@@ -25,7 +25,7 @@ namespace HordeServer.Agents.Fleet
 		public double ScaleInFactor { get; set; } = 0.9;
 
 		/// <summary>
-		/// How far back in time to look for job batches (that potentially are in the queue)
+		/// Ready batches that have been waiting longer than this are ignored
 		/// </summary>
 		public int SamplePeriodMin { get; set; } = 60 * 24 * 1; // 1 day
 
