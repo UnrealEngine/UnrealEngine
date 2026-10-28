@@ -47,6 +47,9 @@ public:
 	virtual bool HasTotalMemorySizes() const override { return bHasTotalMemorySizes; }
 	virtual void EnableTotalMemorySizes() override { bHasTotalMemorySizes = true; }
 
+	virtual uint64 GetSystemMemoryBytesSum() const override { return SystemMemoryBytesSum; }
+	virtual uint64 GetVideoMemoryBytesSum() const override { return VideoMemoryBytesSum; }
+
 	virtual uint32 GetTracedObjectArrayNum() const override { return TracedObjectArrayNum; }
 	virtual void SetTracedObjectArrayNum(uint32 Count) override { TracedObjectArrayNum = Count; }
 
@@ -81,6 +84,7 @@ public:
 	const FObjectInfo* FindObject(FStringView Name) const;
 
 	void Validate();
+	void UpdateAggregatedStats();
 
 	virtual void SaveAs(const TCHAR* CsvFileName) const;
 
@@ -97,6 +101,8 @@ private:
 	uint32 TracedObjectArrayNumMinusAvailable = 0;
 	uint32 TracedObjectArrayNumPermanent = 0;
 	uint32 ObjectCount = 0;
+	uint64 SystemMemoryBytesSum = 0;
+	uint64 VideoMemoryBytesSum = 0;
 	TArray<FObjectInfo> Objects;
 	TArray<FObjectReferenceInfo> References;
 	uint32 MetricsCollectionId = 0;

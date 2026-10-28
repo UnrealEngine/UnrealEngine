@@ -13,6 +13,11 @@ namespace UE::Insights
 	class SSegmentedBarGraph;
 }
 
+namespace UE::Insights::Metrics
+{
+	class SMetricsCollectionView;
+}
+
 namespace UE::Insights::ObjectProfiler
 {
 
@@ -98,6 +103,8 @@ public:
 		WeakObjectDetailsView = InObjectDetailsView;
 	}
 
+	void SetSnapshotMetricsView(TWeakPtr<Metrics::SMetricsCollectionView> InSnapshotMetricsView);
+
 	/**
 	 * Ticks this widget.  Override in derived classes, but always call the parent implementation.
 	 *
@@ -159,6 +166,7 @@ private:
 	void UpdateSceneGraphObjects(TArray<TSharedPtr<FObjectNode>>& Nodes);
 
 	void UpdateAvailableSnapshots();
+	void UpdateSnapshotMetricsView();
 	void ConstructSnapshotSelector(TSharedPtr<SHorizontalBox> Box);
 	void Snapshot_OnSelectionChanged(TSharedPtr<FObjectSnapshotInfo> InSnapshot, ESelectInfo::Type SelectInfo);
 	TSharedRef<SWidget> Snapshot_OnGenerateWidget(TSharedRef<FObjectSnapshotInfo> InSnapshot);
@@ -234,6 +242,7 @@ private:
 
 	TWeakPtr<SSegmentedBarGraph> WeakSegmentedBarGraph;
 	TWeakPtr<SObjectDetailsView> WeakObjectDetailsView;
+	TWeakPtr<Metrics::SMetricsCollectionView> WeakSnapshotMetricsView;
 
 	FText NumSelectedObjectsText;
 	FText SelectedObjectsText;

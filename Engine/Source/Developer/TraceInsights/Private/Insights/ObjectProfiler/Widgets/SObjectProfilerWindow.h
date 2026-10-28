@@ -18,6 +18,11 @@ namespace UE::Insights
 	class SSegmentedBarGraph;
 }
 
+namespace UE::Insights::Metrics
+{
+	class SMetricsCollectionView;
+}
+
 namespace UE::Insights::ObjectProfiler
 {
 
@@ -29,6 +34,7 @@ struct FObjectProfilerTabs
 	// Tab identifiers
 	static const FName ObjectTableTreeViewId;
 	static const FName ObjectDetailsViewId;
+	static const FName SnapshotMetricsViewId;
 };
 
 extern TRACEINSIGHTS_API const FName ObjectProfilerTabId;
@@ -109,6 +115,9 @@ private:
 	TSharedRef<SDockTab> SpawnTab_ObjectDetailsView(const FSpawnTabArgs& Args);
 	void OnTabClosed_ObjectDetailsView(TSharedRef<SDockTab> TabBeingClosed);
 
+	TSharedRef<SDockTab> SpawnTab_SnapshotMetricsView(const FSpawnTabArgs& Args);
+	void OnTabClosed_SnapshotMetricsView(TSharedRef<SDockTab> TabBeingClosed);
+
 private:
 	TSharedPtr<IAssetInfoProvider> AssetInfoProvider;
 
@@ -117,6 +126,9 @@ private:
 
 	/** The Object Details panel widget */
 	TSharedPtr<SObjectDetailsView> ObjectDetailsView;
+
+	/** The Snapshot Metrics panel widget */
+	TSharedPtr<Metrics::SMetricsCollectionView> SnapshotMetricsView;
 
 	/** The name of the Object Insights log listing. */
 	FName LogListingName;

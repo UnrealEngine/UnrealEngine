@@ -76,6 +76,9 @@ public:
 	virtual uint32 GetTracedObjectArrayNumMinusAvailable() const = 0;
 	virtual uint32 GetTracedObjectArrayNumPermanent() const = 0;
 	virtual bool HasTotalMemorySizes() const = 0;
+	/** Sums of the objects' exclusive SystemMemoryBytes and VideoMemoryBytes. */
+	virtual uint64 GetSystemMemoryBytesSum() const = 0;
+	virtual uint64 GetVideoMemoryBytesSum() const = 0;
 	virtual TConstArrayView<FObjectInfo> GetObjectsArray() const = 0;
 	virtual TConstArrayView<FObjectReferenceInfo> GetReferencesArray() const = 0;
 	/** Id of the metrics collection taken with the snapshot (see IMetricsProvider::FindCollection), or 0 if it has none. */

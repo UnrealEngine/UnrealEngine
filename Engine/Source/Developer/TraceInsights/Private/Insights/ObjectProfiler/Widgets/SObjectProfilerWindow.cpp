@@ -20,6 +20,7 @@
 #include "Insights/ObjectProfiler/ObjectProfilerManager.h"
 #include "Insights/ObjectProfiler/Widgets/SObjectDetailsView.h"
 #include "Insights/ObjectProfiler/Widgets/SObjectProfilerToolbar.h"
+#include "Insights/Metrics/Widgets/SMetricsCollectionView.h"
 #include "Insights/ObjectProfiler/Widgets/SObjectTableTreeView.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::ObjectProfiler"
@@ -29,6 +30,7 @@ namespace UE::Insights::ObjectProfiler
 
 const FName FObjectProfilerTabs::ObjectTableTreeViewId("ObjectTableTreeView");
 const FName FObjectProfilerTabs::ObjectDetailsViewId("ObjectDetailsView");
+const FName FObjectProfilerTabs::SnapshotMetricsViewId("SnapshotMetricsView");
 const FName ObjectProfilerTabId("ObjectProfiler");
 const FName ObjectProfilerExtenderFeatureName("ObjectProfilerExtender");
 
@@ -47,6 +49,7 @@ SObjectProfilerWindow::~SObjectProfilerWindow()
 
 	check(ObjectTableTreeView == nullptr);
 	check(ObjectDetailsView == nullptr);
+	check(SnapshotMetricsView == nullptr);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -68,6 +71,11 @@ void SObjectProfilerWindow::Reset()
 	if (ObjectDetailsView)
 	{
 		ObjectDetailsView->Reset();
+	}
+
+	if (SnapshotMetricsView)
+	{
+		SnapshotMetricsView->Reset();
 	}
 }
 
@@ -119,6 +127,11 @@ TSharedRef<SDockTab> SObjectProfilerWindow::SpawnTab_ObjectTableTreeView(const F
 		ObjectTableTreeView->SetObjectDetailsView(ObjectDetailsView);
 	}
 
+	if (SnapshotMetricsView)
+	{
+		ObjectTableTreeView->SetSnapshotMetricsView(SnapshotMetricsView);
+	}
+
 	//SharedState->BindCommands();
 
 	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &SObjectProfilerWindow::OnTabClosed_ObjectTableTreeView));
@@ -140,6 +153,11 @@ void SObjectProfilerWindow::OnTabClosed_ObjectTableTreeView(TSharedRef<SDockTab>
 		// so the tree view is always destroyed on the game thread.
 		ObjectTableTreeView->OnClose();
 		ObjectTableTreeView = nullptr;
+	}
+
+	if (SnapshotMetricsView)
+	{
+		SnapshotMetricsView->Reset();
 	}
 
 	RemoveOpenTab(TabBeingClosed);
@@ -198,6 +216,46 @@ void SObjectProfilerWindow::OnTabClosed_ObjectDetailsView(TSharedRef<SDockTab> T
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
+TSharedRef<SDockTab> SObjectProfilerWindow::SpawnTab_SnapshotMetricsView(const FSpawnTabArgs& Args)
+{
+	check(SnapshotMetricsView == nullptr);
+	const TSharedRef<SDockTab> DockTab = SNew(SDockTab)
+		.ShouldAutosize(false)
+		.TabRole(ETabRole::PanelTab)
+		[
+			SAssignNew(SnapshotMetricsView, Metrics::SMetricsCollectionView)
+			.NoSelectionText(LOCTEXT("SnapshotMetricsNoSnapshot", "No snapshot selected."))
+		];
+	check(SnapshotMetricsView != nullptr);
+
+	if (ObjectTableTreeView)
+	{
+		ObjectTableTreeView->SetSnapshotMetricsView(SnapshotMetricsView);
+	}
+
+	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &SObjectProfilerWindow::OnTabClosed_SnapshotMetricsView));
+	AddOpenTab(DockTab);
+
+	return DockTab;
+}
+END_SLATE_FUNCTION_BUILD_OPTIMIZATION
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SObjectProfilerWindow::OnTabClosed_SnapshotMetricsView(TSharedRef<SDockTab> TabBeingClosed)
+{
+	SnapshotMetricsView = nullptr;
+	if (ObjectTableTreeView)
+	{
+		ObjectTableTreeView->SetSnapshotMetricsView(nullptr);
+	}
+
+	RemoveOpenTab(TabBeingClosed);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void SObjectProfilerWindow::Construct(const FArguments& InArgs, const TSharedRef<SDockTab>& ConstructUnderMajorTab, const TSharedPtr<SWindow>& ConstructUnderWindow)
 {
 	TSharedPtr<FObjectProfilerManager> ObjectProfilerManager = FObjectProfilerManager::Get();
@@ -249,6 +307,16 @@ void SObjectProfilerWindow::RegisterTabSpawners()
 				.SetTooltipText(LOCTEXT("ObjectDetailsViewTabToolTip", "Opens the Object Details panel."))
 				.SetGroup(Group);
 	}
+
+	if (Config.ShouldRegisterMinorTab(FObjectProfilerTabs::SnapshotMetricsViewId))
+	{
+		TabManagerRef.RegisterTabSpawner(FObjectProfilerTabs::SnapshotMetricsViewId,
+			FOnSpawnTab::CreateRaw(this, &SObjectProfilerWindow::SpawnTab_SnapshotMetricsView))
+				.SetDisplayName(LOCTEXT("SnapshotMetricsViewTabTitle", "Snapshot Metrics"))
+				.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.ObjectDetailsView"))
+				.SetTooltipText(LOCTEXT("SnapshotMetricsViewTabToolTip", "Opens the Snapshot Metrics panel: process memory and device information captured with the snapshot."))
+				.SetGroup(Group);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -256,7 +324,7 @@ void SObjectProfilerWindow::RegisterTabSpawners()
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedRef<FTabManager::FLayout> SObjectProfilerWindow::CreateDefaultTabLayout() const
 {
-	return FTabManager::NewLayout("InsightsObjectProfilerLayout_v1.0")
+	return FTabManager::NewLayout("InsightsObjectProfilerLayout_v1.1")
 		->AddArea
 		(
 			FTabManager::NewPrimaryArea()
@@ -270,10 +338,23 @@ TSharedRef<FTabManager::FLayout> SObjectProfilerWindow::CreateDefaultTabLayout()
 			)
 			->Split
 			(
-				FTabManager::NewStack()
+				FTabManager::NewSplitter()
 				->SetSizeCoefficient(0.35f)
-				->SetHideTabWell(true)
-				->AddTab(FObjectProfilerTabs::ObjectDetailsViewId, ETabState::OpenedTab)
+				->SetOrientation(Orient_Vertical)
+				->Split
+				(
+					FTabManager::NewStack()
+					->SetSizeCoefficient(0.5f)
+					->SetHideTabWell(true)
+					->AddTab(FObjectProfilerTabs::ObjectDetailsViewId, ETabState::OpenedTab)
+				)
+				->Split
+				(
+					FTabManager::NewStack()
+					->SetSizeCoefficient(0.5f)
+					->SetHideTabWell(true)
+					->AddTab(FObjectProfilerTabs::SnapshotMetricsViewId, ETabState::OpenedTab)
+				)
 			)
 		);
 }

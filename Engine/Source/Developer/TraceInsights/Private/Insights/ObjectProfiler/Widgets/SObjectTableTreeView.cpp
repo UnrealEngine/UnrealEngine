@@ -29,6 +29,7 @@
 // TraceInsights
 #include "Insights/InsightsManager.h"
 #include "Insights/InsightsStyle.h"
+#include "Insights/Metrics/Widgets/SMetricsCollectionView.h"
 #include "Insights/ObjectProfiler/IAssetInfoProvider.h"
 #include "Insights/ObjectProfiler/IObjectProfilerExtender.h"
 #include "Insights/ObjectProfiler/ObjectProfilerManager.h"
@@ -38,6 +39,7 @@
 #include "Insights/ObjectProfiler/ViewModels/ObjectNode.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectTable.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectTableViewPresets.h"
+#include "Insights/ObjectProfiler/ViewModels/SnapshotMetrics.h"
 #include "Insights/ObjectProfiler/Widgets/SObjectDetailsView.h"
 
 #define INSIGHTS_SHOW_FOOTER 0
@@ -1244,6 +1246,7 @@ void SObjectTableTreeView::Reset()
 	NextTimestamp = 0;
 	AvailableSnapshots.Empty();
 	STableTreeView::Reset();
+	UpdateSnapshotMetricsView();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1632,6 +1635,11 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 			TotalTime, SyncTime, TotalTime - SyncTime, TableRowNodes.Num());
 	}
 
+	if (bListHasChanged)
+	{
+		UpdateSnapshotMetricsView();
+	}
+
 	TArray<IObjectProfilerExtender*> Extenders = IModularFeatures::Get().GetModularFeatureImplementations<IObjectProfilerExtender>(ObjectProfilerExtenderFeatureName);
 	for (IObjectProfilerExtender* Extender : Extenders)
 	{
@@ -1644,6 +1652,36 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 		}
 	}
 }
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SObjectTableTreeView::SetSnapshotMetricsView(TWeakPtr<Metrics::SMetricsCollectionView> InSnapshotMetricsView)
+{
+	WeakSnapshotMetricsView = InSnapshotMetricsView;
+	UpdateSnapshotMetricsView();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SObjectTableTreeView::UpdateSnapshotMetricsView()
+{
+	TSharedPtr<Metrics::SMetricsCollectionView> SnapshotMetricsView = WeakSnapshotMetricsView.Pin();
+	if (!SnapshotMetricsView)
+	{
+		return;
+	}
+
+	Metrics::FMetricsViewInput Input;
+	if (Session.IsValid() && GetSnapshotMetricsInput(*Session, CurrentSnapshotId, Input))
+	{
+		SnapshotMetricsView->SetInput(MoveTemp(Input));
+	}
+	else
+	{
+		SnapshotMetricsView->Reset();
+	}
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void SObjectTableTreeView::UpdatePersistentLevelObjects(TArray<TSharedPtr<FObjectNode>>& Nodes)

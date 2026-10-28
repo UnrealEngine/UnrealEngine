@@ -48,6 +48,25 @@ FObjectInfo& FObjectSnapshot::GetOrAddObject(uint32 ObjectId)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void FObjectSnapshot::UpdateAggregatedStats()
+{
+	SystemMemoryBytesSum = 0;
+	VideoMemoryBytesSum = 0;
+
+	const uint32 TotalObjectCount = GetObjectArrayNum();
+	for (uint32 ObjectId = 0; ObjectId < TotalObjectCount; ++ObjectId)
+	{
+		const FObjectInfo& Object = Objects[ObjectId];
+		if (Object.Id == ObjectId)
+		{
+			SystemMemoryBytesSum += Object.SystemMemoryBytes;
+			VideoMemoryBytesSum += Object.VideoMemoryBytes;
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void FObjectSnapshot::EnumerateObjects(TFunctionRef<bool(const FObjectInfo&)> Callback) const
 {
 	const uint32 TotalObjectCount = GetObjectArrayNum();
@@ -564,6 +583,7 @@ IObjectEditableSnapshot* FObjectProvider::EndSnapshot(double Time)
 #if !UE_BUILD_SHIPPING
 	CurrentSnapshot->Validate();
 #endif
+	CurrentSnapshot->UpdateAggregatedStats();
 	Snapshots.Add(CurrentSnapshot);
 
 	FObjectSnapshot* Snapshot = CurrentSnapshot;
