@@ -281,9 +281,12 @@ namespace UE::SkinningCacheVertexStreamTests
 				const uint32 NumPixelBytes = NumVertices * sizeof(FVector4f);
 				TShaderMapRef<FCopyTargetCS> CopyShader(ShaderMap);
 
+				FRDGBufferDesc PixelsDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FVector4f), NumVertices);
+				PixelsDesc.Usage |= EBufferUsageFlags::SourceCopy;
+
 				for (FRDGTextureRef Target : Targets)
 				{
-					FRDGBufferRef Pixels = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FVector4f), NumVertices), TEXT("SkinningCacheVertexStreamTest.Pixels"));
+					FRDGBufferRef Pixels = GraphBuilder.CreateBuffer(PixelsDesc, TEXT("SkinningCacheVertexStreamTest.Pixels"));
 
 					FCopyTargetCS::FParameters* CopyParameters = GraphBuilder.AllocParameters<FCopyTargetCS::FParameters>();
 					CopyParameters->NumVertices = NumVertices;
