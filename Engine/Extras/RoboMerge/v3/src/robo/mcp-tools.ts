@@ -329,6 +329,24 @@ GOVERNANCE: set_last_cl is particularly dangerous as it can cause changelists to
 			additionalProperties: false
 		},
 		annotations: WRITE
+	},
+	{
+		name: 'submit_shelf',
+		description: `Submit a shelf that resolves a merge conflict. The caller integrates the blocked changelist into the target stream in its own workspace, resolves it, and shelves the result in a pending changelist. RoboMerge takes the shelf as the merge: it unshelves it into its own changelist and submits it with the usual attribution, so the blockage clears. Only for an edge that has opted in (shelfSubmit) and is blocked by a merge conflict on this changelist, and only for callers its submitterFilter allows. The shelf must integrate every file of the changelist (null merge any the resolution drops), have nothing left to resolve, keep to the target stream, and be shelved against the target's current revisions; it may also edit other target files. The merge is attributed to the changelist's author; the caller becomes its owner unless resolvedBy is given. A request that isn't allowed (edge not opted in, approval-gated or cross-server, caller not permitted, not blocked by a merge conflict on this changelist, shelf missing, empty or outside the target stream) is refused at once; otherwise this returns as soon as the shelf is queued. The outcome is then recorded on the conflict as shelfSubmit (state queued, submitted with submittedCl, or refused with the reason; a refused shelf leaves the edge blocked, and a request is also refused if RoboMerge restarts before running it): poll get_branch. Once RoboMerge picks up the submitted merge the conflict, and its status, go away: if the last status seen was queued or submitted, that means submitted (unless someone else skipped or stomped the changelist meanwhile). RoboMerge then tries to delete the shelf. A failure is also sent to the caller by DM or email.`,
+		inputSchema: {
+			type: 'object',
+			properties: {
+				bot: botArg,
+				node: {type: 'string', description: 'Source branch/node name.'},
+				edge: {type: 'string', description: 'Target edge name (the branch being merged to), as named in the conflict.'},
+				cl: {...clArg, description: 'The blocked changelist, as named in the conflict.'},
+				shelfCl: {...clArg, description: 'The pending changelist holding the resolved shelf.'},
+				resolvedBy: {type: 'string', maxLength: 64, description: 'For an automated resolver: its name, recorded as "#ROBOMERGE-CONFLICT resolved by <name>". When given, the caller does not become the owner of the merge. Letters, digits, spaces and . _ - ( ) only.'}
+			},
+			required: ['bot', 'node', 'edge', 'cl', 'shelfCl'],
+			additionalProperties: false
+		},
+		annotations: WRITE
 	}
 ]
 

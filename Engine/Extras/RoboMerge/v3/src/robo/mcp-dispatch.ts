@@ -244,6 +244,12 @@ export async function dispatchTool(
 			return await nodeOperation('create_shelf', args, ctx,
 				['cl', 'target', 'workspace', 'skipAfterShelf'])
 
+		case 'submit_shelf': {
+			const query = withArgs(baseQuery(ctx), args, ['cl', 'shelfCl', 'resolvedBy'])
+			query.target = args.edge
+			return await ctx.sendMessage('doNodeOp', [args.bot, args.node, 'submit_shelf', query])
+		}
+
 		case 'node_op': {
 			const opError = checkOperationArgs(NODE_OP_REQUIRES, args.operation, args)
 			if (opError) {

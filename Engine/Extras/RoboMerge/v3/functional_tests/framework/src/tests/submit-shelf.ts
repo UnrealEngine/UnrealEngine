@@ -1,0 +1,306 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+import * as Path from 'path'
+import { EdgeProperties, P4Util, retryWithBackoff } from '../framework'
+import { SimpleMainAndReleaseTestBase, streams } from '../SimpleMainAndReleaseTestBase'
+import * as System from '../system'
+
+const MERGED = 'Initial content\n\nedited in Main\n\nedited in Release\n'
+
+const SPLIT = 'Unrelated content\n\nsplit out of the Release change\n'
+
+// How the resolver treats other.txt, which merges cleanly: merge it, null merge it (drop the
+// change), leave it out of the shelf, or merge it and then write this content
+type OtherFile = 'merge' | 'null' | 'omit' | { content: string }
+
+// submit_shelf: an automated resolver (testuser2's own workspace and user) resolves the blocked
+// Release -> Main merge and shelves it; the functional-test op user (testuser1) then asks
+// RoboMerge to submit the shelf. The Release change edits test.txt, which conflicts with Main,
+// and other.txt, which merges cleanly.
+abstract class SubmitShelfTestBase extends SimpleMainAndReleaseTestBase {
+	protected conflictCl = 0
+
+	async setup() {
+		await this.p4.depot('stream', this.depotSpec())
+		await this.createStreamsAndWorkspaces(streams, undefined, ['testuser1', 'testuser2'])
+		const main = this.getClient('Main')
+		await P4Util.addFileAndSubmit(main, 'test.txt', 'Initial content\n')
+		await P4Util.addFileAndSubmit(main, 'other.txt', 'Other content\n')
+		await P4Util.addFileAndSubmit(main, 'unrelated.txt', 'Unrelated content\n')
+		await this.initialPopulate()
+		await P4Util.editFileAndSubmit(main, 'test.txt', 'Initial content\n\nedited in Main\n')
+	}
+
+	async run() {
+		const release = this.getClient('Release')
+		await release.sync()
+		await P4Util.editFile(release, 'test.txt', 'Initial content\n\nedited in Release\n')
+		await P4Util.editFile(release, 'other.txt', 'Other content\n\nedited in Release\n')
+		await P4Util.submit(release, 'Edited test.txt and other.txt')
+	}
+
+	getEdges(): EdgeProperties[] {
+		return [{
+			from: this.fullBranchName('Release'), to: this.fullBranchName('Main'),
+			shelfSubmit: { submitterFilter: { name: 'userlist', parameters: ['testuser1'] } }
+		}]
+	}
+
+	// The blockage offers Submit Shelf in the web UI only on an opted-in edge
+	protected async checkSubmitShelfOffered(expected: boolean) {
+		const offered = !!(await this.getBranchState('Release')).getConflictOps(this.fullBranchName('Main')).submitShelf
+		if (offered !== expected) {
+			throw new Error(`Submit Shelf ${expected ? 'should' : 'should not'} be offered for the Release -> Main blockage`)
+		}
+	}
+
+	protected async blockedCl() {
+		await this.ensureBlocked('Release', 'Main')
+		const edgeState = await this.getEdgeState('Release', 'Main')
+		if (!edgeState.conflict || !edgeState.conflict.change) {
+			throw new Error('no conflict cl in edge state')
+		}
+		return edgeState.conflict.change
+	}
+
+	// What the resolver does: integrate the blocked CL into Main in its own workspace, resolve
+	// it (test.txt by hand), optionally move part of the change into another file, shelve, revert.
+	protected async createResolverShelf(cl: number, other: OtherFile = 'merge', split = false) {
+		const resolver = this.getClient('Main', 'testuser2')
+		await resolver.sync()
+		const shelfCl = await resolver.newChange(`Resolve merge of CL ${cl}`)
+		const integrate = (file: string) => resolver.integrate(`${this.getStreamPath('Release')}/${file}@=${cl}`,
+			`${this.getStreamPath('Main')}/${file}`, ['-c', shelfCl.toString()])
+
+		if (other !== 'omit') {
+			await integrate('other.txt')
+			await resolver.resolve(other === 'null' ? 'ay' : 'am', shelfCl)
+			if (typeof other === 'object') {
+				await resolver.edit('other.txt', ['-c', shelfCl.toString()])
+				await System.writeFile(Path.join(resolver.root, 'other.txt'), other.content)
+			}
+		}
+		await integrate('test.txt')
+		await resolver.resolve('ay', shelfCl)
+		await resolver.edit('test.txt', ['-c', shelfCl.toString()])
+		await System.writeFile(Path.join(resolver.root, 'test.txt'), MERGED)
+		if (split) {
+			await resolver.edit('unrelated.txt', ['-c', shelfCl.toString()])
+			await System.writeFile(Path.join(resolver.root, 'unrelated.txt'), SPLIT)
+		}
+		await resolver.shelve(shelfCl)
+		await resolver.revert(shelfCl)
+		return shelfCl
+	}
+
+	// Read on the commit server, so it holds when the workspaces are on an edge server
+	protected async checkContent(expected: [string, string][]) {
+		for (const [file, content] of expected) {
+			const actual = (await this.p4.printDepot(`${this.getStreamPath('Main')}/${file}`)).replace(/\r\n/g, '\n')
+			if (actual !== content) {
+				throw new Error(`${file} should be:\n${content}\nbut is:\n${actual}`)
+			}
+		}
+	}
+
+	// The latest Main change's description must have every one of `present` and none of `absent`
+	protected async checkDescription(submittedCl: number, present: string[], absent: string[] = []) {
+		const latest = await this.p4.latestChange(this.getStreamPath('Main'))
+		if (latest.change !== submittedCl) {
+			throw new Error(`Latest change in Main is ${latest.change}, submit_shelf returned ${submittedCl}`)
+		}
+		for (const tag of present) {
+			if (latest.description.indexOf(tag) < 0) {
+				throw new Error(`Submitted description is missing "${tag}":\n${latest.description}`)
+			}
+		}
+		for (const tag of absent) {
+			if (latest.description.indexOf(tag) >= 0) {
+				throw new Error(`Submitted description should not have "${tag}":\n${latest.description}`)
+			}
+		}
+	}
+
+	protected async expectQueued(cl: number, shelfCl: number, resolvedBy?: string) {
+		const result = await this.performSubmitShelfRequest('Release', 'Main', cl, shelfCl, resolvedBy)
+		if (result.statusCode !== 200 || !/queued/.test(result.message)) {
+			throw new Error(`submit_shelf returned ${result.statusCode} "${result.message}", expected it to be queued`)
+		}
+	}
+
+	// Queued; once Robomerge is idle the merge is in Main and the edge is clear. Returns the merge CL.
+	protected async expectSubmitted(cl: number, shelfCl: number, resolvedBy?: string) {
+		await this.expectQueued(cl, shelfCl, resolvedBy)
+		await this.waitForRobomergeIdle()
+		await this.ensureNotBlocked('Release', 'Main')
+		return (await this.p4.latestChange(this.getStreamPath('Main'))).change
+	}
+
+	// Refused straight away, before anything is queued
+	protected async expectRefused(cl: number, shelfCl: number, statusCode: number, messagePattern: RegExp) {
+		const result = await this.performSubmitShelfRequest('Release', 'Main', cl, shelfCl)
+		if (result.statusCode !== statusCode || !messagePattern.test(result.message)) {
+			throw new Error(`submit_shelf returned ${result.statusCode} "${result.message}", expected ${statusCode} matching ${messagePattern}`)
+		}
+		await this.waitForRobomergeIdle()
+		await this.checkUnchanged(shelfCl, 2)
+	}
+
+	// Queued, then refused once Robomerge tried the shelf: the conflict's status carries the reason
+	protected async expectRefusedLater(cl: number, shelfCl: number, messagePattern: RegExp, testRev = 2) {
+		await this.expectQueued(cl, shelfCl)
+		const status = await retryWithBackoff('no shelf submit outcome', async () => {
+			const current = (await this.getBranchState('Release')).getShelfSubmitStatus(this.fullBranchName('Main'))
+			return current && current.state !== 'queued' ? current : null
+		})
+		if (status.state !== 'refused' || !messagePattern.test(status.message || '')) {
+			throw new Error(`Shelf submit status is ${JSON.stringify(status)}, expected refused matching ${messagePattern}`)
+		}
+		await this.waitForRobomergeIdle()
+		await this.checkUnchanged(shelfCl, testRev)
+	}
+
+	// A refusal leaves the edge blocked, Main untouched and the shelf in place
+	private async checkUnchanged(shelfCl: number, testRev: number) {
+		await Promise.all([
+			this.ensureBlocked('Release', 'Main'),
+			this.checkHeadRevision('Main', 'test.txt', testRev),
+			this.checkHeadRevision('Main', 'other.txt', 1)
+		])
+		if ((await this.p4.shelvedFiles(shelfCl)).length === 0) {
+			throw new Error(`A refused submit_shelf must leave shelf ${shelfCl} alone`)
+		}
+	}
+}
+
+export class SubmitShelf extends SubmitShelfTestBase {
+	async verify() {
+		const cl = await this.blockedCl()
+		await this.checkSubmitShelfOffered(true)
+		const shelfCl = await this.createResolverShelf(cl)
+		const submittedCl = await this.expectSubmitted(cl, shelfCl)
+
+		await Promise.all([
+			this.checkHeadRevision('Main', 'test.txt', 3),
+			this.checkHeadRevision('Main', 'other.txt', 2)
+		])
+
+		await this.checkContent([['test.txt', MERGED], ['other.txt', 'Other content\n\nedited in Release\n']])
+
+		// a person submitting a shelf owns the merge
+		await this.checkDescription(submittedCl, ['#ROBOMERGE-CONFLICT resolved by testuser1', '#ROBOMERGE-OWNER: testuser1', '#ROBOMERGE-SOURCE:'])
+
+		if ((await this.p4.shelvedFiles(shelfCl)).length !== 0) {
+			throw new Error(`Shelf ${shelfCl} should be deleted after the submit`)
+		}
+
+		const reply = `resolved by testuser1 (shelf ${shelfCl}), submitted as CL ${submittedCl}`
+		await retryWithBackoff(`no "${reply}" thread reply`, async () => {
+			const messages = await this.getSlackThreadMessages(cl, 'Main')
+			return messages.some(message => message.indexOf(reply) >= 0) || null
+		})
+	}
+}
+
+// An automated resolver's resolution that reshapes the change: other.txt's change is dropped with
+// a null merge and part of the change is moved into unrelated.txt, a file the Release change
+// never touched. Named with resolvedBy, the resolver doesn't become the merge's owner.
+export class SubmitShelfReshaped extends SubmitShelfTestBase {
+	async verify() {
+		const cl = await this.blockedCl()
+		const shelfCl = await this.createResolverShelf(cl, 'null', true)
+		const submittedCl = await this.expectSubmitted(cl, shelfCl, 'ART')
+		await this.checkDescription(submittedCl, ['#ROBOMERGE-CONFLICT resolved by ART'], ['#ROBOMERGE-OWNER'])
+		await Promise.all([
+			this.checkHeadRevision('Main', 'test.txt', 3),
+			this.checkHeadRevision('Main', 'other.txt', 2),
+			this.checkHeadRevision('Main', 'unrelated.txt', 2)
+		])
+		await this.checkContent([['test.txt', MERGED], ['other.txt', 'Other content\n'], ['unrelated.txt', SPLIT]])
+	}
+}
+
+// Leaving a file of the change out of the shelf would leave it unmerged: it needs at least a null merge
+export class SubmitShelfNotFullyIntegrated extends SubmitShelfTestBase {
+	async verify() {
+		const cl = await this.blockedCl()
+		const shelfCl = await this.createResolverShelf(cl, 'omit')
+		await this.expectRefusedLater(cl, shelfCl, new RegExp(`does not integrate all of CL ${cl}.*/Main/other\\.txt`))
+	}
+}
+
+export class SubmitShelfWrongCl extends SubmitShelfTestBase {
+	async verify() {
+		const cl = await this.blockedCl()
+		const shelfCl = await this.createResolverShelf(cl)
+		await this.expectRefused(cl - 1, shelfCl, 400, /does not match blockage change CL/)
+	}
+}
+
+export class SubmitShelfNotAuthorized extends SubmitShelfTestBase {
+	async verify() {
+		const cl = await this.blockedCl()
+		const shelfCl = await this.createResolverShelf(cl)
+		await this.expectRefused(cl, shelfCl, 403, /testuser1 is not authorized/)
+	}
+
+	getEdges(): EdgeProperties[] {
+		return [{
+			from: this.fullBranchName('Release'), to: this.fullBranchName('Main'),
+			shelfSubmit: { submitterFilter: { name: 'userlist', parameters: ['testuser2'] } }
+		}]
+	}
+}
+
+export class SubmitShelfNotOptedIn extends SubmitShelfTestBase {
+	async verify() {
+		const cl = await this.blockedCl()
+		await this.checkSubmitShelfOffered(false)
+		const shelfCl = await this.createResolverShelf(cl)
+		await this.expectRefused(cl, shelfCl, 400, /not configured for shelf submit/)
+	}
+
+	getEdges(): EdgeProperties[] {
+		return []
+	}
+}
+
+// Main changes after the resolver shelved: submitting the shelf would overwrite that change
+export class SubmitShelfTargetMoved extends SubmitShelfTestBase {
+	async verify() {
+		const cl = await this.blockedCl()
+		const shelfCl = await this.createResolverShelf(cl)
+
+		// testuser1's Main workspace made the last change there, so it is already at head
+		const main = this.getClient('Main')
+		await P4Util.editFileAndSubmit(main, 'test.txt', 'Initial content\n\nedited in Main\n\nedited in Main again\n')
+
+		await this.expectRefusedLater(cl, shelfCl, /out of date.*test\.txt \(shelved at #2, target at #3\)/, 3)
+	}
+}
+
+// The resolver also edits other.txt after its clean merge: that content is what gets submitted
+export class SubmitShelfEditsCleanMerge extends SubmitShelfTestBase {
+	async verify() {
+		const cl = await this.blockedCl()
+		const content = 'Other content\n\nedited in Release\n\nand by the resolver\n'
+		const shelfCl = await this.createResolverShelf(cl, { content })
+		await this.expectSubmitted(cl, shelfCl)
+		await this.checkHeadRevision('Main', 'other.txt', 2)
+		await this.checkContent([['test.txt', MERGED], ['other.txt', content]])
+	}
+}
+
+// The same flows with Main's user workspaces, the resolver's included, on an edge server: the
+// shelf is made on the edge and promoted, and RoboMerge takes it from the commit server
+
+export class SubmitShelfFromEdge extends SubmitShelf {
+	getEdgePinnedStreams() { return ['Main'] }
+}
+
+export class SubmitShelfReshapedFromEdge extends SubmitShelfReshaped {
+	getEdgePinnedStreams() { return ['Main'] }
+}
+
+export class SubmitShelfTargetMovedFromEdge extends SubmitShelfTargetMoved {
+	getEdgePinnedStreams() { return ['Main'] }
+}

@@ -4,7 +4,7 @@ import { Branch, MergeAction, MergeMode } from './branch-interfaces';
 import { BranchGraphInterface, ChangeInfo, PendingChange, Target, TargetInfo } from './branch-interfaces';
 import { EdgeOptions, EdgeProperties, NodeOptions } from './branchdefs'
 import { BotName, Edge, GraphAPI, Node, makeTargetName } from './graph';
-import { ContextualLogger } from '../common/logger';
+import { ContextualLogger, sanitizeError } from '../common/logger';
 import { Change, PerforceContext } from '../common/perforce';
 import { RoboArgs } from './roboargs';
 
@@ -798,6 +798,37 @@ export class ChangelistFilter {
 }
 
 export const changelistFilters = new Map<string, typeof ChangelistFilter>()
+
+// Membership of a filter used as an access list (an approverFilter, or shelfSubmit's
+// submitterFilter). No filter means the edge has not opted in, so nobody is a member.
+// Calls the filter's edge-independent isMember. Fails closed (nonmember) on any error.
+export async function filterMembership(who: string, filterConfig: { name: string, parameters: string[] } | undefined,
+	makeContext: () => FilterContext, logger: ContextualLogger, label: string): Promise<Membership> {
+	if (!filterConfig) {
+		return 'nonmember'
+	}
+
+	// Constrain the filter name to a safe module name before the dynamic import
+	// (config is trusted, but this keeps a stray value from probing arbitrary paths).
+	if (!/^[a-z0-9_]+$/i.test(filterConfig.name)) {
+		logger.warn(`Invalid ${label} filter name '${filterConfig.name}'; denying ${who}`)
+		return 'nonmember'
+	}
+
+	try {
+		await import(`./changelistfilters/${filterConfig.name}.js`)
+		const filter = changelistFilters.get(filterConfig.name)
+		if (!filter) {
+			logger.warn(`${label} filter '${filterConfig.name}' not found; denying ${who}`)
+			return 'nonmember'
+		}
+		return await filter.isMember(who, filterConfig.parameters, makeContext())
+	}
+	catch (err) {
+		logger.warn(sanitizeError(`${label} filter '${filterConfig.name}' error; denying ${who}: ${err}`))
+		return 'nonmember'
+	}
+}
 
 /**
 

@@ -3,7 +3,7 @@
 import { ContextualLogger } from 'common/logger';
 import { AlreadyIntegrated, Blockage, Branch, BranchArg, branchesMatch, ExclusiveLockInfo } from './branch-interfaces';
 import { ChangeInfo, ForcedCl, resolveBranchArg } from './branch-interfaces';
-import { computeBlockageOps, ConflictStatusFields } from './status-types';
+import { computeBlockageOps, ConflictStatusFields, ShelfSubmitStatus } from './status-types';
 import { PersistentConflict, PersistentConflictToString, Resolution } from './conflict-interfaces';
 import { EdgeBot } from './edgebot';
 import { BotEventHandler, BotEventTriggers } from './events';
@@ -97,6 +97,15 @@ function makePersistentConflict(blockage: Blockage): PersistentConflict {
 	// Only offer Approve & Submit when the approval gate opted in with an approverFilter.
 	if (blockage.approval && blockage.approval.settings.approverFilter) {
 		result.approverConfigured = true
+	}
+
+	// Only offer Submit Shelf when the edge opted in (shelfSubmit) and has no approval gate,
+	// which submit_shelf refuses
+	if (blockage.action) {
+		const edgeOptions = blockage.change.branch.edgeProperties.get(blockage.action.branch.upperName)
+		if (edgeOptions && edgeOptions.shelfSubmit && !edgeOptions.approval) {
+			result.shelfSubmitConfigured = true
+		}
 	}
 
 	const { snapshot, truncated } = buildDetailsSnapshot(blockage)
@@ -199,6 +208,15 @@ export class Conflicts {
 		return null
 	}
 
+	// Record how a submit_shelf request for this conflict is going, for status and polling callers
+	setShelfSubmitStatus(changeCl: number, targetBranch: BranchArg, status: ShelfSubmitStatus) {
+		const conflict = this.getConflictByChangeCl(changeCl, targetBranch)
+		if (conflict) {
+			conflict.shelfSubmit = status
+			this.persist()
+		}
+	}
+
 	findUnresolvedConflictByBranch(targetBranch: BranchArg) {
 		const targetBranchName = resolveBranchArg(targetBranch, true)
 		return this.conflicts.find(conflict => conflict.targetBranchName === targetBranchName && !conflict.resolution)
@@ -265,6 +283,8 @@ export class Conflicts {
 				replacement.nagCount = conflict.nagCount
 				replacement.lastNagTime = conflict.lastNagTime
 				replacement.ugsIssue = conflict.ugsIssue
+				// a retry re-blocks on the same CL; keep how the last shelf submit went for pollers
+				replacement.shelfSubmit = conflict.shelfSubmit
 
 				this.conflicts[index] = replacement
 				this.persist()
@@ -550,8 +570,12 @@ export class Conflicts {
 			conflictObj.disableStompReason = conflict.disableStompReason
 			conflictObj.author = conflict.author
 			conflictObj.owner = conflict.owner
-			conflictObj.ops = computeBlockageOps({ kind: conflict.kind, hasAction: !!conflict.targetBranchName, approverConfigured: conflict.approverConfigured })
+			conflictObj.ops = computeBlockageOps({ kind: conflict.kind, hasAction: !!conflict.targetBranchName,
+				approverConfigured: conflict.approverConfigured, shelfSubmitConfigured: conflict.shelfSubmitConfigured })
 			conflictObj.nagCount = conflict.nagCount
+			if (conflict.shelfSubmit) {
+				conflictObj.shelfSubmit = conflict.shelfSubmit
+			}
 
 			if (slackMessages) {
 				const messages = await slackMessages.findAll(conflict.cl, conflict.targetBranchName || conflict.kind)

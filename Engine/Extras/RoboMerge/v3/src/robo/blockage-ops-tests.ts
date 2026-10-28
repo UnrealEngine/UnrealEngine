@@ -34,6 +34,18 @@ export async function runTests(parentLogger: ContextualLogger): Promise<number> 
 		assert(ops.skip, 'merge conflict -> skip (allowed by default)')
 		assert(!ops.unlock, 'merge conflict -> no unlock')
 		assert(!ops.approve, 'merge conflict -> no approve')
+		assert(!ops.submitShelf, 'merge conflict on an edge without shelfSubmit -> no submit shelf')
+	}
+
+	// Submit Shelf: only a merge conflict, only on an edge that opted in, only with a target.
+	{
+		assert(computeBlockageOps({ kind: 'Merge conflict', hasAction: true, shelfSubmitConfigured: true }).submitShelf,
+			'merge conflict + shelfSubmitConfigured -> submit shelf')
+		for (const kind of ['Approval required', 'Exclusive check-out', 'Syntax error', 'Commit failure'] as FailureKind[]) {
+			assert(!computeBlockageOps({ kind, hasAction: true, shelfSubmitConfigured: true }).submitShelf, `${kind} -> no submit shelf`)
+		}
+		assert(!computeBlockageOps({ kind: 'Merge conflict', hasAction: false, shelfSubmitConfigured: true }).submitShelf,
+			'no target action -> no submit shelf')
 	}
 
 	// Approval required with a target AND an approverFilter (opted in): approve; no stomp/unlock.

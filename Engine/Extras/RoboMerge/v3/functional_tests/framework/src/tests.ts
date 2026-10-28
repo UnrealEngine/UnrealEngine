@@ -10,6 +10,8 @@ import { ApproveWithUserList } from './tests/approve-with-userlist'
 import { ApproveDenied } from './tests/approve-denied'
 import { ApproveNoFilterDenied } from './tests/approve-no-filter-denied'
 import { ChangelistFilterUserList } from './tests/changelist-filter-userlist'
+import { SubmitShelf, SubmitShelfNotAuthorized, SubmitShelfNotFullyIntegrated, SubmitShelfEditsCleanMerge, SubmitShelfNotOptedIn, SubmitShelfReshaped, SubmitShelfTargetMoved, SubmitShelfWrongCl,
+	SubmitShelfFromEdge, SubmitShelfReshapedFromEdge, SubmitShelfTargetMovedFromEdge } from './tests/submit-shelf'
 import { AllOrNothingComplete, AllOrNothingPartial, AllOrNothingBlockMode, AllOrNothingSkip, AllOrNothingCrossServer, AllOrNothingConflictAnnotation } from './tests/all-or-nothing'
 import { BackoutSimple, BackoutRedirectToOriginal, BackoutDisabledNode, BackoutMultiFile, BackoutEdgeServerCheckout, BackoutRequiresAcknowledgement } from './tests/backout'
 import { BlockAssets } from './tests/block-assets'
@@ -361,7 +363,21 @@ async function go() {
 		new SlowMergeNoRetryBotLevel(p4),
 		new NagWhenPaused(p4),
 		new BackoutRequiresAcknowledgement(p4),
-		new StompBackoutRestoreTrackChange(p4)
+		new StompBackoutRestoreTrackChange(p4), // 115
+
+		new SubmitShelf(p4),
+		new SubmitShelfReshaped(p4),
+		new SubmitShelfWrongCl(p4),
+		new SubmitShelfNotAuthorized(p4),
+		new SubmitShelfNotOptedIn(p4), // 120
+
+		new SubmitShelfTargetMoved(p4),
+		new SubmitShelfEditsCleanMerge(p4),
+		new SubmitShelfNotFullyIntegrated(p4),
+		new SubmitShelfFromEdge(p4),
+		new SubmitShelfReshapedFromEdge(p4), // 125
+
+		new SubmitShelfTargetMovedFromEdge(p4)
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [

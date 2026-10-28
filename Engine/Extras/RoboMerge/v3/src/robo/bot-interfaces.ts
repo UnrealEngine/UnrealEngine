@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { Branch, BranchArg, BranchGraphInterface, OperationResult, StompVerification, UnlockVerification } from "./branch-interfaces";
+import { Branch, BranchArg, BranchGraphInterface, OperationResult, ShelfSubmitResult, StompVerification, UnlockVerification } from "./branch-interfaces";
 import { BlockagePauseInfoMinimal, BranchStatus } from "./status-types"
 import { TickJournal } from "./tick-journal";
 import { Membership } from "./targets";
@@ -36,6 +36,8 @@ export interface NodeBotIPC extends BotIPC {
 
 	approveAndSubmit(owner: string, changeCl: number, targetBranchName: string, ownerEmail?: string, userTags?: string[]): Promise<OperationResult>
 	getApprovalInfo(who: string, targetBranchName: string, ownerEmail?: string, userTags?: string[]): Promise<{ membership: Membership, description: string } | null>
+
+	submitShelf(who: string, changeCl: number, targetBranchName: string, shelfCl: number, whoEmail?: string, userTags?: string[], resolvedBy?: string): Promise<ShelfSubmitResult>
 }
 
 
@@ -101,6 +103,8 @@ export type ReconsiderArgs = {
 	targetBranchName: string
 	description: string
 	commandOverride: string
+	shelfCl: number // submit_shelf: the resolver's shelf
+	resolvedBy: string // submit_shelf: an automated resolver's name for the description
 }
 
 export type QueuedChange = Partial<ReconsiderArgs> & {

@@ -111,6 +111,42 @@ export class Perforce {
 		return this.exec(['-u', user, '-c', workspace, 'shelve', '-d', '-c', cl.toString()])
 	}
 
+	// Create an empty pending changelist with this description, returning its number
+	async newChange(user: string, workspace: string, description: string) {
+		const spec = await this.exec(['-u', user, '-c', workspace, 'change', '-o'])
+		const filled = spec.replace('<enter description here>', description.replace(/\n/g, '\n\t'))
+		const created = await this.exec(['-u', user, '-c', workspace, 'change'], {stdin: filled})
+		return parseInt(created.match(/Change (\d+) created/)![1])
+	}
+
+	// promote: shelve on an edge server and copy the shelf to the commit server (p4 shelve -p)
+	shelve(user: string, workspace: string, cl: number, promote = false) {
+		return this.exec(['-u', user, '-c', workspace, 'shelve', ...(promote ? ['-p'] : []), '-c', cl.toString()])
+	}
+
+	revert(user: string, workspace: string, cl: number) {
+		return this.exec(['-u', user, '-c', workspace, 'revert', '-c', cl.toString(), '//...'])
+	}
+
+	// Head content of a depot file, read on this server with no client (so it works when the
+	// test's own workspaces are on an edge server that may not have replicated it yet)
+	printDepot(depotPath: string) {
+		return this.exec(['print', '-q', depotPath])
+	}
+
+	// Latest submitted change under a depot path, with no client
+	async latestChange(depotPath: string): Promise<Change> {
+		const entry = (await this.execAndParse(['changes', '-l', '-m', '1', '-s', 'submitted', depotPath + '/...'],
+			undefined, {expected: {change: 'integer', desc: 'string'}}))[0]
+		return {change: entry.change as number, description: entry.desc as string}
+	}
+
+	// Depot paths of the files shelved in a changelist
+	async shelvedFiles(cl: number) {
+		const described = await this.exec(['-ztag', 'describe', '-S', '-s', cl.toString()])
+		return [...described.matchAll(/^\.\.\. depotFile\d+ (.*)$/gm)].map(match => match[1])
+	}
+
 	resolve(user: string, workspace: string, mode: ResolveMode, cl?: number) {
 		const args = ['-u', user, '-c', workspace, 'resolve', `-${mode}`]
 		if (cl !== undefined) {

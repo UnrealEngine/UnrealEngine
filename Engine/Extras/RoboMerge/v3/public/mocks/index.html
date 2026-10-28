@@ -68,6 +68,10 @@
 					console.log('[mock] /api/branches → returning fixture');
 					return reply(window.__mockBranchData);
 				}
+				if (url.includes('/op/submit_shelf')) {
+					console.log('[mock] submit_shelf → queued');
+					return reply('Shelf is queued to submit');
+				}
 				return origAjax(settings);
 			};
 		})();

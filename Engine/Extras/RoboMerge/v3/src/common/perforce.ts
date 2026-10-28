@@ -253,6 +253,7 @@ export interface Change {
 	// Stomp Changes support
 	forceStompChanges?: boolean
 	forceApproved?: boolean
+	resolverShelf?: { cl: number, resolvedBy: string } // submit_shelf: submit this shelf as the merge
 	additionalDescriptionText?: string // Used for '#fyi' string to notify stomped authors
 }
 
@@ -330,6 +331,7 @@ export interface IntegrateOpts {
 	maxFiles?: number	// -m: stop after this many files (with preview, a cheap "does anything map" probe)
 	preview?: boolean	// -n: report what would integrate without opening files
 	virtual?: boolean       // -v: do the integrate as virtual
+	pendingExpected?: boolean // the change is meant to be integrated in a pending changelist on this client already
 }
 
 export interface IntegratedOpts {
@@ -1587,6 +1589,9 @@ export class PerforceContext {
 				return ["already_integrated", []];
 			}
 			else if (output.match(/already integrated in pending changelist\./)) {
+				if (opts.pendingExpected) {
+					return ["integration_already_in_progress", []];
+				}
 				const wsName = coercePerforceWorkspace(roboWorkspace)?.name || String(roboWorkspace)
 				this.logger.warn(sanitizeError(`integrate hit 'already integrated in pending changelist' for CL ${opts.changelist} on client ${wsName} -- a prior integration is still open on this client (likely a stranded changelist). p4 output: ${('' + output).trim()}`))
 				return ["integration_already_in_progress", []];
@@ -2011,9 +2016,9 @@ export class PerforceContext {
 
 	// shelve a CL
 	// output format is just error or not
-	async unshelve(roboWorkspace: RoboWorkspace, changelist: number) {
+	async unshelve(roboWorkspace: RoboWorkspace, changelist: number, intoChangelist = changelist) {
 		try {
-			await this._execP4(roboWorkspace, ['unshelve', '-s', changelist.toString(), '-f', '-c', changelist.toString()])
+			await this._execP4(roboWorkspace, ['unshelve', '-s', changelist.toString(), '-f', '-c', intoChangelist.toString()])
 		}
 		catch (reason) {
 			if (!isExecP4Error(reason)) {
@@ -2030,8 +2035,8 @@ export class PerforceContext {
 	}
 
 	// delete shelved files from a CL
-	delete_shelved(roboWorkspace: RoboWorkspace, changelist: number) {
-		return this._execP4(roboWorkspace, ["shelve", "-d", "-c", changelist.toString(), "-f"]);
+	delete_shelved(roboWorkspace: RoboWorkspace, changelist: number, edgeServerAddress?: string) {
+		return this._execP4(roboWorkspace, ["shelve", "-d", "-c", changelist.toString(), "-f"], {serverAddress: edgeServerAddress});
 	}
 
 	getGroup(groupname: string) {
