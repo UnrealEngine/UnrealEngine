@@ -1297,7 +1297,8 @@
 										<Property Name="NodeAnnotations" Value=""/>
 										<Property Name="NodeAnnotations" Value="Workflow=$(AnnotationsTarget)" If="ContainsItem('$(AnnotationsPlatforms)', '$(TargetPlatform)', ';') and ContainsItem('$(AnnotationsTests)', 'Install', ';')"/>
 										<Property Name="InstallNodeName" Value="$(PreNodeName)$(TargetPlatform)$(VariationTitle) $(TestConfiguration)$(TestConfigTitle) Install Game"/>
-										<Property Name="InstallArgs" Value="-ClientCount=1 $(GauntletPreInstallArgs)"/>
+										<!-- The Begin step reserves the device every member step reuses, so it needs the TestConfig's device selection arguments too -->
+										<Property Name="InstallArgs" Value="-ClientCount=1 $(GauntletPreInstallArgs) $(TestConfigArgs)"/>
 										<Do If="'$(AutomationReportOutputDirectory)' != ''">
 											<Property Name="OutputFragmentPath" Value="$(TargetPlatform)/$(TestConfiguration)/UE.InstallOnly" />
 											<Property Name="OutputReportPath" Value="$(AutomationReportOutputDirectory)/$(OutputFragmentPath)" />
