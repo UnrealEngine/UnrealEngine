@@ -7,6 +7,8 @@
 #include "ComputeFramework/ComputeDataProvider.h"
 #include "ComputeFramework/ComputeFramework.h"
 #include "ComputeFramework/ComputeGraphRenderProxy.h"
+#include "ComputeFramework/ComputeKernelDerivedDataVersion.h"
+#include "ComputeFramework/ComputeKernelShaderType.h"
 #include "ComputeFramework/ComputeKernelPermutationSet.h"
 #include "ComputeFramework/ComputeKernelPermutationVector.h"
 #include "ComputeFramework/ComputeKernel.h"
@@ -21,9 +23,13 @@
 #include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/App.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
+#include "Serialization/MemoryLayout.h"
+#include "Shader.h"
+#include "ShaderCore.h"
 #include "ShaderParameterMetadataBuilder.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
@@ -139,7 +145,7 @@ void UComputeGraph::PostLoad()
 /** Shader dependency serialization code used for incremental cooking. */
 namespace ComputeFramework::Private
 { 
-	constexpr int32 HashDependenciesForCookArgsVersion = 2;
+	constexpr int32 HashDependenciesForCookArgsVersion = 3;
 	
 	void HashDependenciesForCook(FCbFieldViewIterator Args, UE::Cook::FCookDependencyContext& Context)
 	{
@@ -165,6 +171,16 @@ namespace ComputeFramework::Private
 		{
 			bValid = LoadFromCompactBinary(ArgField++, DataInterfaceClassPaths);
 		}
+		FString IniPlatformName;
+		if (bValid)
+		{
+			bValid = LoadFromCompactBinary(ArgField++, IniPlatformName);
+		}
+		bool bHasEditorOnlyData = false;
+		if (bValid)
+		{
+			bValid = LoadFromCompactBinary(ArgField++, bHasEditorOnlyData);
+		}
 
 		if (!bValid)
 		{
@@ -172,9 +188,37 @@ namespace ComputeFramework::Private
 			return;
 		}
 
+		// The cooked kernels are the shader maps the derived data key selects, and that key also folds in the derived data
+		// version, the shader format version, the global shader map key, the frozen layout of the shader map content for the
+		// platform and the kernel shader types, none of which the shader files or data interfaces reach.
+		const FStringView DerivedDataVersion(COMPUTEKERNEL_DERIVEDDATA_VER);
+		Context.Update(DerivedDataVersion.GetData(), DerivedDataVersion.Len() * sizeof(TCHAR));
+
+		FPlatformTypeLayoutParameters LayoutParams;
+		LayoutParams.InitializeForPlatform(IniPlatformName, bHasEditorOnlyData);
+		const FSHAHash LayoutHash = GetShaderTypeLayoutHash(StaticGetTypeLayoutDesc<FComputeKernelShaderMapContent>(), LayoutParams);
+		Context.Update(&LayoutHash.Hash, sizeof(LayoutHash.Hash));
+
 		for (FName ShaderFormat : ShaderFormats)
 		{
 			const EShaderPlatform ShaderPlatform = ShaderFormatToLegacyShaderPlatform(ShaderFormat);
+
+			TArray<FShaderTypeDependency> ShaderTypeDependencies;
+			for (TLinkedList<FShaderType*>::TIterator ShaderTypeIt(FShaderType::GetTypeList()); ShaderTypeIt; ShaderTypeIt.Next())
+			{
+				if (ShaderTypeIt->GetComputeKernelShaderType())
+				{
+					ShaderTypeDependencies.Emplace(*ShaderTypeIt, ShaderPlatform);
+				}
+			}
+			ShaderTypeDependencies.Sort([](const FShaderTypeDependency& A, const FShaderTypeDependency& B) { return A.ShaderTypeName.GetHash() < B.ShaderTypeName.GetHash(); });
+
+			TUtf8StringBuilder<2048> KeyString;
+			KeyString << GetTargetPlatformManagerRef().ShaderFormatVersion(ShaderFormat) << '_';
+			ShaderMapAppendKeyString(ShaderPlatform, KeyString);
+			LayoutParams.AppendKeyString(KeyString);
+			AppendKeyStringShaderDependencies(ShaderTypeDependencies, LayoutParams, ShaderPlatform, KeyString);
+			Context.Update(KeyString.GetData(), KeyString.Len() * sizeof(UTF8CHAR));
 
 			for (FString const& ShaderVirtualPath : ShaderVirtualPaths)
 			{
@@ -219,9 +263,13 @@ void UComputeGraph::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookE
 	if (CookEvent == UE::Cook::ECookEvent::PlatformCookDependencies && CookContext.IsCooking())
 	{
 		TArray<FName> ShaderFormats;
+		FString IniPlatformName;
+		bool bHasEditorOnlyData = false;
 		if (ITargetPlatform const* TargetPlatform = CookContext.GetTargetPlatform())
 		{
 			TargetPlatform->GetAllTargetedShaderFormats(ShaderFormats);
+			IniPlatformName = TargetPlatform->IniPlatformName();
+			bHasEditorOnlyData = TargetPlatform->HasEditorOnlyData();
 		}
 		
 		TArray<FString> ShaderVirtualPaths;
@@ -252,6 +300,8 @@ void UComputeGraph::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookE
 		Writer << ShaderFormats;
 		Writer << ShaderVirtualPaths;
 		Writer << DataInterfaceClassPaths;
+		Writer << IniPlatformName;
+		Writer << bHasEditorOnlyData;
 
 		CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::Function(UE_COOK_DEPENDENCY_FUNCTION_CALL(HashComputeGraphDependenciesForCook), Writer.Save()));
 	}
