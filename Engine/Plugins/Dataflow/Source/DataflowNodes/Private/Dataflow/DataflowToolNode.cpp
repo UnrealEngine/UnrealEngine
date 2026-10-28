@@ -213,6 +213,19 @@ bool FDataflowToolNodeSnapshotSet::RemoveSnapshot(int32 Index, bool bNotify)
 	return false;
 }
 
+void FDataflowToolNodeSnapshotSet::ClearSnapshots(bool bNotify)
+{
+	if (!Snapshots.IsEmpty())
+	{
+		Snapshots.Reset();
+		ActiveSnapshot = INDEX_NONE;
+		if (bNotify)
+		{
+			NotifyChanged();
+		}
+	}
+}
+
 int32 FDataflowToolNodeSnapshotSet::FindOldestUnlockedSnapShot()
 {
 	int32 OldestSnapshotIndex = INDEX_NONE;

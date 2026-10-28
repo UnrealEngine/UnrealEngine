@@ -72,6 +72,7 @@ public:
 	UE_API FDataflowToolNodeSnapshot& AddSnapshot(bool bNotify = false);
 	UE_API void SetActiveSnapshot(int32 ActiveIndex, bool bNotify = false);
 	UE_API bool RemoveSnapshot(int32 Index, bool bNotify = false);
+	UE_API void ClearSnapshots(bool bNotify = false);
 	UE_API int32 FindOldestUnlockedSnapShot();
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSnapshotSetChanged, FDataflowToolNodeSnapshotSet&);

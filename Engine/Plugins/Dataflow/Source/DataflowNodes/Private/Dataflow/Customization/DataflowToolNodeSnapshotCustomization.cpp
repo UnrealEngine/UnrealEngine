@@ -369,6 +369,27 @@ TSharedPtr<SWidget> FDataflowSnapshotSetListViewBuilder::OnContextMenuOpening()
 				}))
 	);
 
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("DeleteAllSnapshot", "Delete All snapshots"),
+		LOCTEXT("DeleteAllSnapshotTooltip", "Delete All snapshots (Regardless of their lock state)"),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda([this, Item]()
+				{
+					if (FDataflowToolNodeSnapshotSet* Set = GetSnapshotSetFn())
+					{
+						if (!Set->GetSnapshots().IsEmpty())
+						{
+							OnPreChangeFn();
+							Set->ClearSnapshots(/*bNotify*/true);
+							OnPostChangeFn();
+							NotifyActiveSnapshotChanged();
+							RefreshView();
+						}
+					}
+				}))
+	);
+
 	return MenuBuilder.MakeWidget();
 }
 
