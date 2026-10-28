@@ -28,7 +28,7 @@ public class WindowsPlatformInstallComponent
 		ModularDLC,
 		/// Content in the base artifact that is never part of a selective download option or modular DLC, e.g. content the launcher installs
 		/// separately or that is never installed. Skipped by selective download and modular DLC generation, and no other component may depend on it.
-		Ignored
+		Ignored,
 	}
 
 	// Config section prefix for component definitions, followed by the component name
@@ -38,6 +38,8 @@ public class WindowsPlatformInstallComponent
 
 	// Appended to errors caused by how bundles are assigned to components or depend on each other
 	private const string BundleListHint = "Double check the bundle dependency chain and the WindowsPlatformInstallComponent bundle lists";
+	// Bundle dependencies listed for each component dependency in dependency errors, the rest are only counted. Generated bundles can add many.
+	private const int MaxListedBundleDependenciesPerLink = 10;
 
 	/// Unique name from the config section. Also the cloud app alias of this component: the base install name is the base app in
 	/// dependency trees, and each non-empty modular DLC name is the cloud app of its artifact.
@@ -70,14 +72,17 @@ public class WindowsPlatformInstallComponent
 	private readonly Dictionary<string, BundleUtils.BundleSettings> Bundles;
 	private readonly Dictionary<string, BundleUtils.BundleSubsetSettings> BundleSubsets;
 	private readonly HashSet<string> DependencySet;
+	// Direct dependency component -> Bundle dependencies that cause it ("Bundle -> DependencyBundle"), kept for error reporting
+	private readonly Dictionary<string, HashSet<string>> DirectDependencyBundles;
 
 	// Components can only be created by loading them from config
 	private WindowsPlatformInstallComponent()
 	{
-		Bundles = new Dictionary<string, BundleUtils.BundleSettings>(StringComparer.OrdinalIgnoreCase);
-		BundleSubsets = new Dictionary<string, BundleUtils.BundleSubsetSettings>(StringComparer.OrdinalIgnoreCase);
-		DependencySet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-		AdditionalSelectiveDownloadComponentIds = new List<string>();
+		Bundles = new(StringComparer.OrdinalIgnoreCase);
+		BundleSubsets = new(StringComparer.OrdinalIgnoreCase);
+		DependencySet = new(StringComparer.OrdinalIgnoreCase);
+		DirectDependencyBundles = new(StringComparer.OrdinalIgnoreCase);
+		AdditionalSelectiveDownloadComponentIds = [];
 	}
 
 	/// True if this is the required base install component
@@ -102,7 +107,7 @@ public class WindowsPlatformInstallComponent
 	/// Every tag this component's files could have, plus the empty tag when IncludesUntaggedFiles is set. Not every tag has staged files.
 	public HashSet<string> GetAllTags()
 	{
-		HashSet<string> Tags = Bundles.SelectMany(Bundle => Bundle.Value.Tags.Concat(Bundle.Value.VirtualBundleParents)).ToHashSet();
+		HashSet<string> Tags = [.. Bundles.SelectMany(Bundle => Bundle.Value.Tags.Concat(Bundle.Value.VirtualBundleParents))];
 		Tags.UnionWith(BundleSubsets.SelectMany(Subset => Subset.Value.Tags));
 		if (IncludesUntaggedFiles)
 		{
@@ -119,7 +124,7 @@ public class WindowsPlatformInstallComponent
 	/// <returns>Bundle name to the name of the non-empty modular DLC component it is assigned to</returns>
 	public static IReadOnlyDictionary<string, string> GetModularBundleComponentAssignments(IReadOnlyDictionary<string, WindowsPlatformInstallComponent> Components)
 	{
-		Dictionary<string, string> BundleToComponent = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+		Dictionary<string, string> BundleToComponent = new(StringComparer.OrdinalIgnoreCase);
 		foreach (WindowsPlatformInstallComponent Component in Components.Values.Where(Component => Component.IsModularDLC && !Component.IsEmpty))
 		{
 			foreach (string BundleName in Component.Bundles.Keys)
@@ -158,7 +163,7 @@ public class WindowsPlatformInstallComponent
 		IReadOnlyDictionary<string, BundleUtils.BundleSubsetSettings> BundleSubsets,
 		out IReadOnlyDictionary<string, WindowsPlatformInstallComponent> Components)
 	{
-		Dictionary<string, WindowsPlatformInstallComponent> ComponentsLookup = new Dictionary<string, WindowsPlatformInstallComponent>(StringComparer.OrdinalIgnoreCase);
+		Dictionary<string, WindowsPlatformInstallComponent> ComponentsLookup = new(StringComparer.OrdinalIgnoreCase);
 		BundleConfig.GetString(GeneratedInstallBundleSettingsSection, "ChunkAssigner", out string BuildChunkAssigner);
 		// Sections merge case insensitively across config layers, but SectionNames lists each casing separately
 		foreach (string SectionName in BundleConfig.SectionNames.Distinct(StringComparer.OrdinalIgnoreCase))
@@ -189,10 +194,12 @@ public class WindowsPlatformInstallComponent
 		ValidateComponents(ComponentsLookup);
 
 		// Config section order is not stable, so fall back to the component name when priorities are equal. Ordinal to match the order the runtime uses.
-		List<WindowsPlatformInstallComponent> SortedComponents = ComponentsLookup.Values
-			.OrderBy(Component => Component.Priority)
-			.ThenBy(Component => Component.Name, StringComparer.Ordinal)
-			.ToList();
+		List<WindowsPlatformInstallComponent> SortedComponents =
+		[
+			.. ComponentsLookup.Values
+				.OrderBy(Component => Component.Priority)
+				.ThenBy(Component => Component.Name, StringComparer.Ordinal),
+		];
 		AssignBundles(SortedComponents, Bundles, BundleSubsets, out IReadOnlyDictionary<string, WindowsPlatformInstallComponent> BundleReverseLookup);
 		ComputeDependencies(ComponentsLookup, Bundles, BundleReverseLookup);
 		ValidateDependencies(ComponentsLookup);
@@ -217,7 +224,7 @@ public class WindowsPlatformInstallComponent
 
 	private static WindowsPlatformInstallComponent LoadComponent(ConfigHierarchy BundleConfig, string SectionName, string Name)
 	{
-		WindowsPlatformInstallComponent Component = new WindowsPlatformInstallComponent();
+		WindowsPlatformInstallComponent Component = new();
 		Component.Name = Name;
 		// TryParse also accepts numeric values and comma separated combinations, so require the parsed name to match the config value exactly
 		if (!BundleConfig.GetString(SectionName, "Type", out string ComponentTypeStr) ||
@@ -256,7 +263,7 @@ public class WindowsPlatformInstallComponent
 					throw new AutomationException($"Install component {Name} lists its own SelectiveDownloadComponentId {SdComponentId} in AdditionalSelectiveDownloadComponentIds");
 				}
 			}
-			Component.AdditionalSelectiveDownloadComponentIds = AdditionalSdComponentIds.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+			Component.AdditionalSelectiveDownloadComponentIds = [.. AdditionalSdComponentIds.Distinct(StringComparer.OrdinalIgnoreCase)];
 		}
 		else if (bHasSelectiveDownloadId || AdditionalSdComponentIds.Count > 0)
 		{
@@ -284,7 +291,7 @@ public class WindowsPlatformInstallComponent
 
 	private static List<string> GetArrayOrEmpty(ConfigHierarchy BundleConfig, string SectionName, string Key)
 	{
-		return BundleConfig.GetArray(SectionName, Key, out List<string> Values) ? Values : new List<string>();
+		return BundleConfig.GetArray(SectionName, Key, out List<string> Values) ? Values : [];
 	}
 
 	private static void ValidateSelectiveDownloadId(string ComponentName, string Key, string Id)
@@ -297,7 +304,7 @@ public class WindowsPlatformInstallComponent
 
 	private static List<Regex> CompileRegexes(string ComponentName, List<string> Patterns)
 	{
-		List<Regex> Result = new List<Regex>();
+		List<Regex> Result = [];
 		foreach (string Pattern in Patterns)
 		{
 			try
@@ -337,7 +344,7 @@ public class WindowsPlatformInstallComponent
 
 	private static void ValidateComponents(IReadOnlyDictionary<string, WindowsPlatformInstallComponent> Components)
 	{
-		List<WindowsPlatformInstallComponent> BaseComponents = Components.Values.Where(Component => Component.IsBaseInstall).OrderBy(Component => Component.Name, StringComparer.OrdinalIgnoreCase).ToList();
+		List<WindowsPlatformInstallComponent> BaseComponents = [.. Components.Values.Where(Component => Component.IsBaseInstall).OrderBy(Component => Component.Name, StringComparer.OrdinalIgnoreCase)];
 		if (BaseComponents.Count != 1)
 		{
 			throw new AutomationException(BaseComponents.Count == 0
@@ -351,16 +358,19 @@ public class WindowsPlatformInstallComponent
 		{
 			throw new AutomationException($"Base install component {BaseComponent.Name} has AdditionalSelectiveDownloadComponentIds, but its content is always installed so it can't add its tags to other options");
 		}
-		List<string> ComponentsAddingToBase = Components.Values
-			.Where(Component => Component.AdditionalSelectiveDownloadComponentIds.Contains(BaseComponent.SelectiveDownloadComponentId, StringComparer.OrdinalIgnoreCase))
-			.Select(Component => Component.Name).Order(StringComparer.OrdinalIgnoreCase).ToList();
+		List<string> ComponentsAddingToBase =
+		[
+			.. Components.Values
+				.Where(Component => Component.AdditionalSelectiveDownloadComponentIds.Contains(BaseComponent.SelectiveDownloadComponentId, StringComparer.OrdinalIgnoreCase))
+				.Select(Component => Component.Name).Order(StringComparer.OrdinalIgnoreCase),
+		];
 		if (ComponentsAddingToBase.Count > 0)
 		{
 			throw new AutomationException($"Install components {string.Join(", ", ComponentsAddingToBase)} list the base install SelectiveDownloadComponentId {BaseComponent.SelectiveDownloadComponentId} in AdditionalSelectiveDownloadComponentIds, which would make their optional content required");
 		}
 
-		Dictionary<string, string> SelectiveDownloadIdToComponent = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-		Dictionary<string, string> BundleNameToComponent = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+		Dictionary<string, string> SelectiveDownloadIdToComponent = new(StringComparer.OrdinalIgnoreCase);
+		Dictionary<string, string> BundleNameToComponent = new(StringComparer.OrdinalIgnoreCase);
 		foreach (WindowsPlatformInstallComponent Component in Components.Values)
 		{
 			if (!string.IsNullOrEmpty(Component.SelectiveDownloadComponentId))
@@ -388,13 +398,13 @@ public class WindowsPlatformInstallComponent
 
 		// Otherwise the first component by priority with a regex that claims this bundle. Sharing a priority with another claiming component
 		// would leave the owner up to name order, so that is an error.
-		List<WindowsPlatformInstallComponent> RegexOwners = SortedComponents.Where(Component => Component.BundleRegex.Any(BundleRegex => BundleRegex.IsMatch(Bundle.Name))).ToList();
+		List<WindowsPlatformInstallComponent> RegexOwners = [.. SortedComponents.Where(Component => Component.BundleRegex.Any(BundleRegex => BundleRegex.IsMatch(Bundle.Name)))];
 		if (RegexOwners.Count == 0)
 		{
 			throw new AutomationException($"Failed to find install component for bundle '{Bundle.Name}'");
 		}
 		Owner = RegexOwners[0];
-		List<string> TiedOwners = RegexOwners.Where(Component => Component.Priority == Owner.Priority).Select(Component => Component.Name).ToList();
+		List<string> TiedOwners = [.. RegexOwners.Where(Component => Component.Priority == Owner.Priority).Select(Component => Component.Name)];
 		if (TiedOwners.Count > 1)
 		{
 			throw new AutomationException($"Bundle {Bundle.Name} is claimed by the BundleRegex of install components {string.Join(", ", TiedOwners)}, which share Priority {Owner.Priority}. Give them different priorities or change the regexes so they don't overlap");
@@ -407,8 +417,8 @@ public class WindowsPlatformInstallComponent
 		IReadOnlyDictionary<string, BundleUtils.BundleSubsetSettings> BundleSubsets,
 		out IReadOnlyDictionary<string, WindowsPlatformInstallComponent> BundleReverseLookup)
 	{
-		Dictionary<string, WindowsPlatformInstallComponent> ReverseLookup = new Dictionary<string, WindowsPlatformInstallComponent>(StringComparer.OrdinalIgnoreCase);
-		Dictionary<string, string> SubsetToComponent = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+		Dictionary<string, WindowsPlatformInstallComponent> ReverseLookup = new(StringComparer.OrdinalIgnoreCase);
+		Dictionary<string, string> SubsetToComponent = new(StringComparer.OrdinalIgnoreCase);
 		foreach (BundleUtils.BundleSettings Bundle in Bundles.Values)
 		{
 			WindowsPlatformInstallComponent Owner = FindOwner(SortedComponents, Bundle);
@@ -435,8 +445,8 @@ public class WindowsPlatformInstallComponent
 	{
 		// Base install, optional, and ignored components share the base artifact, so a tag in more than one of them would make one component's content
 		// install with another's, e.g. optional content with the base install. The empty tag is expected to be shared.
-		Dictionary<string, string> BaseArtifactTagToComponent = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-		Dictionary<string, string> OptionalOrIgnoredTagToComponent = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+		Dictionary<string, string> BaseArtifactTagToComponent = new(StringComparer.OrdinalIgnoreCase);
+		Dictionary<string, string> OptionalOrIgnoredTagToComponent = new(StringComparer.OrdinalIgnoreCase);
 		foreach (WindowsPlatformInstallComponent Component in SortedComponents.Where(Component => Component.IsBaseInstall || Component.IsBaseInstallOptional || Component.IsIgnored))
 		{
 			foreach (string Tag in Component.GetAllTags().Where(Tag => !string.IsNullOrEmpty(Tag)).Order(StringComparer.OrdinalIgnoreCase))
@@ -482,7 +492,6 @@ public class WindowsPlatformInstallComponent
 	{
 		// Direct component dependencies first: if bundle A depends on bundle B that lives in another component, A's owning component depends on B's.
 		// The reverse lookup holds every bundle (AssignBundles throws otherwise) and matches names case insensitively like the runtime does.
-		Dictionary<string, HashSet<string>> ComponentToDependencies = Components.Keys.ToDictionary(ComponentName => ComponentName, ComponentName => new HashSet<string>(StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase);
 		foreach (BundleUtils.BundleSettings Bundle in Bundles.Values)
 		{
 			WindowsPlatformInstallComponent Owner = BundleReverseLookup[Bundle.Name];
@@ -494,33 +503,38 @@ public class WindowsPlatformInstallComponent
 				}
 				if (Dependency != Owner)
 				{
-					ComponentToDependencies[Owner.Name].Add(Dependency.Name);
+					if (!Owner.DirectDependencyBundles.TryGetValue(Dependency.Name, out HashSet<string> BundleDependencies))
+					{
+						BundleDependencies = new(StringComparer.OrdinalIgnoreCase);
+						Owner.DirectDependencyBundles.Add(Dependency.Name, BundleDependencies);
+					}
+					BundleDependencies.Add($"{Bundle.Name} -> {DependencyName}");
 				}
 			}
 		}
 
 		// Visit in name order so the reported cycle is stable between runs. The closure below relies on there being no cycles.
-		HashSet<string> Visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-		List<string> DependencyStack = new List<string>();
-		foreach (string ComponentName in ComponentToDependencies.Keys.Order(StringComparer.OrdinalIgnoreCase))
+		HashSet<string> Visited = new(StringComparer.OrdinalIgnoreCase);
+		List<string> DependencyStack = [];
+		foreach (string ComponentName in Components.Keys.Order(StringComparer.OrdinalIgnoreCase))
 		{
-			CheckForCircularDependencies(ComponentToDependencies, ComponentName, Visited, DependencyStack);
+			CheckForCircularDependencies(Components, ComponentName, Visited, DependencyStack);
 		}
 
 		foreach (WindowsPlatformInstallComponent Component in Components.Values)
 		{
-			AddTransitiveDependencies(ComponentToDependencies, Component.Name, Component.DependencySet);
+			AddTransitiveDependencies(Components, Component.Name, Component.DependencySet);
 		}
 	}
 
-	private static void AddTransitiveDependencies(IReadOnlyDictionary<string, HashSet<string>> ComponentToDependencies, string ComponentName, HashSet<string> OutDependencies)
+	private static void AddTransitiveDependencies(IReadOnlyDictionary<string, WindowsPlatformInstallComponent> Components, string ComponentName, HashSet<string> OutDependencies)
 	{
-		foreach (string DependencyName in ComponentToDependencies[ComponentName])
+		foreach (string DependencyName in Components[ComponentName].DirectDependencyBundles.Keys)
 		{
 			// A dependency that was already added had its own dependencies added with it
 			if (OutDependencies.Add(DependencyName))
 			{
-				AddTransitiveDependencies(ComponentToDependencies, DependencyName, OutDependencies);
+				AddTransitiveDependencies(Components, DependencyName, OutDependencies);
 			}
 		}
 	}
@@ -558,7 +572,14 @@ public class WindowsPlatformInstallComponent
 				// Dependencies include indirect ones, so this also covers reaching it through other components.
 				if (!Component.IsEmpty && !Component.Dependencies.Contains(BaseComponent.Name))
 				{
-					throw new AutomationException($"Modular DLC component {Component.Name} must depend on the base install component {BaseComponent.Name}, directly or through other components. {BundleListHint}");
+					// Show what it does depend on, since the missing link is usually a bundle dependency that points at the wrong component
+					IEnumerable<string> DirectDependencyLinks = Component.DirectDependencyBundles.Keys.Order(StringComparer.OrdinalIgnoreCase)
+						.Select(DependencyName => FormatDependencyLink(Components, Component.Name, DependencyName, "\t"));
+					string DirectDependencies = Component.DirectDependencyBundles.Count == 0
+						? "None of its bundles depend on bundles in other components."
+						: $"Its direct dependencies are:{Environment.NewLine}{string.Join(Environment.NewLine, DirectDependencyLinks)}";
+					throw new AutomationException($"Modular DLC component {Component.Name} must depend on the base install component {BaseComponent.Name}, directly or through other components. " +
+						$"{DirectDependencies}{Environment.NewLine}{BundleListHint}");
 				}
 				// Optional base content may not be selected for install, so a modular DLC can't rely on it
 				ThrowIfDependsOn(Component, Components, Dependency => Dependency.IsBaseInstallOptional, "optional base install components");
@@ -569,21 +590,30 @@ public class WindowsPlatformInstallComponent
 	private static void ThrowIfDependsOn(WindowsPlatformInstallComponent Component, IReadOnlyDictionary<string, WindowsPlatformInstallComponent> Components,
 		Func<WindowsPlatformInstallComponent, bool> IsDisallowed, string DisallowedDescription)
 	{
-		List<string> DisallowedDependencies = Component.Dependencies.Where(DependencyName => IsDisallowed(Components[DependencyName])).Order(StringComparer.OrdinalIgnoreCase).ToList();
+		List<string> DisallowedDependencies = [.. Component.Dependencies.Where(DependencyName => IsDisallowed(Components[DependencyName])).Order(StringComparer.OrdinalIgnoreCase)];
 		if (DisallowedDependencies.Count > 0)
 		{
-			throw new AutomationException($"{Component.Type} component {Component.Name} cannot depend on {DisallowedDescription} but depends on {string.Join(", ", DisallowedDependencies)}. {BundleListHint}");
+			// Dependencies can be indirect, so show the chain that leads to each disallowed one
+			IEnumerable<string> DependencyChains = DisallowedDependencies.Select(DependencyName =>
+			{
+				List<string> Chain = FindDependencyChain(Components, Component.Name, DependencyName);
+				return $"\t{DependencyName} through {string.Join(" -> ", Chain)}:{Environment.NewLine}{FormatDependencyChain(Components, Chain, "\t\t")}";
+			});
+			throw new AutomationException($"{Component.Type} component {Component.Name} cannot depend on {DisallowedDescription} but depends on {string.Join(", ", DisallowedDependencies)}. " +
+				$"Bundle dependencies behind each:{Environment.NewLine}{string.Join(Environment.NewLine, DependencyChains)}{Environment.NewLine}{BundleListHint}");
 		}
 	}
 
-	private static void CheckForCircularDependencies(IReadOnlyDictionary<string, HashSet<string>> ComponentToDependencies, string ComponentName, HashSet<string> Visited, List<string> DependencyStack)
+	private static void CheckForCircularDependencies(IReadOnlyDictionary<string, WindowsPlatformInstallComponent> Components, string ComponentName, HashSet<string> Visited, List<string> DependencyStack)
 	{
 		// Reaching a component that is already on the stack means the chain loops back on itself
 		int StackIndex = DependencyStack.FindIndex(Entry => Entry.Equals(ComponentName, StringComparison.OrdinalIgnoreCase));
 		if (StackIndex != -1)
 		{
-			string Cycle = string.Join(" -> ", DependencyStack.Skip(StackIndex).Append(ComponentName));
-			throw new AutomationException($"Circular install component dependency found: {Cycle}. {BundleListHint}");
+			// Every bundle dependency behind a link has to go for that link to break, so report them for each link
+			List<string> CycleComponents = [.. DependencyStack.Skip(StackIndex).Append(ComponentName)];
+			throw new AutomationException($"Circular install component dependency found: {string.Join(" -> ", CycleComponents)}. Bundle dependencies behind each link:{Environment.NewLine}" +
+				$"{FormatDependencyChain(Components, CycleComponents, "\t")}{Environment.NewLine}{BundleListHint}");
 		}
 		if (!Visited.Add(ComponentName))
 		{
@@ -591,10 +621,54 @@ public class WindowsPlatformInstallComponent
 		}
 
 		DependencyStack.Add(ComponentName);
-		foreach (string DependencyName in ComponentToDependencies[ComponentName].Order(StringComparer.OrdinalIgnoreCase))
+		foreach (string DependencyName in Components[ComponentName].DirectDependencyBundles.Keys.Order(StringComparer.OrdinalIgnoreCase))
 		{
-			CheckForCircularDependencies(ComponentToDependencies, DependencyName, Visited, DependencyStack);
+			CheckForCircularDependencies(Components, DependencyName, Visited, DependencyStack);
 		}
 		DependencyStack.RemoveAt(DependencyStack.Count - 1);
+	}
+
+	private static List<string> FindDependencyChain(IReadOnlyDictionary<string, WindowsPlatformInstallComponent> Components, string FromComponent, string ToComponent)
+	{
+		// Breadth first in name order, so the shortest chain is reported and it is stable between runs
+		Dictionary<string, string> ComponentToPrevious = new(StringComparer.OrdinalIgnoreCase) { [FromComponent] = null };
+		Queue<string> ComponentsToVisit = new();
+		ComponentsToVisit.Enqueue(FromComponent);
+		while (ComponentsToVisit.TryDequeue(out string ComponentName))
+		{
+			if (ComponentName.Equals(ToComponent, StringComparison.OrdinalIgnoreCase))
+			{
+				List<string> Chain = [];
+				for (string ChainComponent = ComponentName; ChainComponent != null; ChainComponent = ComponentToPrevious[ChainComponent])
+				{
+					Chain.Add(ChainComponent);
+				}
+				Chain.Reverse();
+				return Chain;
+			}
+			foreach (string DependencyName in Components[ComponentName].DirectDependencyBundles.Keys.Order(StringComparer.OrdinalIgnoreCase))
+			{
+				if (ComponentToPrevious.TryAdd(DependencyName, ComponentName))
+				{
+					ComponentsToVisit.Enqueue(DependencyName);
+				}
+			}
+		}
+		// Should never happen, Dependencies is built from the same direct dependencies
+		throw new AutomationException($"Install component {FromComponent} depends on {ToComponent}, but no chain of direct dependencies between them was found");
+	}
+
+	// One line per link in the chain, each listing the bundle dependencies behind it
+	private static string FormatDependencyChain(IReadOnlyDictionary<string, WindowsPlatformInstallComponent> Components, List<string> Chain, string Indent)
+	{
+		return string.Join(Environment.NewLine, Enumerable.Range(0, Chain.Count - 1).Select(Index => FormatDependencyLink(Components, Chain[Index], Chain[Index + 1], Indent)));
+	}
+
+	private static string FormatDependencyLink(IReadOnlyDictionary<string, WindowsPlatformInstallComponent> Components, string ComponentName, string DependencyName, string Indent)
+	{
+		HashSet<string> BundleDependencies = Components[ComponentName].DirectDependencyBundles[DependencyName];
+		List<string> ListedBundleDependencies = [.. BundleDependencies.Order(StringComparer.OrdinalIgnoreCase).Take(MaxListedBundleDependenciesPerLink)];
+		string Remainder = BundleDependencies.Count > ListedBundleDependencies.Count ? $", and {BundleDependencies.Count - ListedBundleDependencies.Count} more" : "";
+		return $"{Indent}{ComponentName} -> {DependencyName}: {string.Join(", ", ListedBundleDependencies)}{Remainder}";
 	}
 }
