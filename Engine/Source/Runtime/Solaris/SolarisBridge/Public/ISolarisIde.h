@@ -126,6 +126,7 @@ struct FSolIdeBuildSettings
     bool bGenerateDigests : 1 = true;
     bool bGenerateCode : 1 = true;
     bool bGenerateAutoRTFMBytecode : 1 = true;
+    bool bGenerateAutoRTFMBytecodeForBPVerse : 1 = true; // See SBuildParams::_bGenerateAutoRTFMBytecodeForBPVerse; the editor's builds turn it off.
     bool bUObjectLeniency : 1 = false;
     bool bGenerateDebugData : 1 = true;
 

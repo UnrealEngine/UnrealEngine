@@ -51,7 +51,6 @@
 #include "VersePackagePaths.h"
 #include "VerseProjectTypes.h"
 #include "VerseScope.h"
-#include "Verse/VerseUObjectBinding.h"
 #include "uLang/SourceProject/UploadedAtFNVersion.h"
 #include "VerseVMEngineEnvironment.h"
 #include "VerseVM/VVMPackageName.h"
@@ -326,13 +325,6 @@ static bool SaveIntermediateFileData(const FPersistedIntermediateFileData::Paths
 }
 #endif // WITH_EDITOR
 
-// The dialect every package Solaris assembles from a plugin is compiled with: BPVerse once the project has turned on
-// Verse UObject binding (the verse.UObjectBinding console variable), Standard otherwise. VNI digests stay Standard.
-static uLang::EVerseDialect GetBuildVerseDialect()
-{
-	return UE::Private::GIsVerseUObjectBindingActive ? uLang::EVerseDialect::BPVerse : uLang::EVerseDialect::Standard;
-}
-
 static void SetPackageSettingsFromSourcePackageSettings(uLang::CSourcePackage::SSettings* OutPackageSettings, const FVersePackageSettings* SourcePackageSettings)
 {
 	// Sanity check that these three sets of enums can in fact be directly converted via integer cast
@@ -353,7 +345,6 @@ static void SetPackageSettingsFromSourcePackageSettings(uLang::CSourcePackage::S
 
 	OutPackageSettings->_VersePath = SourcePackageSettings->_VersePath;
 	OutPackageSettings->_VerseScope = static_cast<uLang::EVerseScope>(SourcePackageSettings->_VerseScope);
-	OutPackageSettings->_Dialect = GetBuildVerseDialect();
 	OutPackageSettings->_DependencyPackages = SourcePackageSettings->_DependencyPackages;
 	OutPackageSettings->_Role = static_cast<uLang::EPackageRole>(SourcePackageSettings->_VersePackageRole);
 	if (OutPackageSettings->_Role == uLang::ConstraintPackageRole)
@@ -398,7 +389,6 @@ static void SetPackageSettingsFromSourcePackageSettingsForUpload(uLang::CSourceP
 
 	OutPackageSettings->_VersePath = FULangConversionUtils::FStringToULangStr(SourcePackageSettings->VersePath);
 	OutPackageSettings->_VerseScope = uLang::EVerseScope(SourcePackageSettings->VerseScope);
-	OutPackageSettings->_Dialect = GetBuildVerseDialect();
 	for (const FString& DependencyPackage : SourcePackageSettings->DependencyPackages)
 	{
 		OutPackageSettings->_DependencyPackages.Add(FULangConversionUtils::FStringToULangStr(DependencyPackage));
@@ -1001,7 +991,6 @@ TOptional<ISolarisModule::FAssetManifestResult> FSolarisModule::GenerateAssetMan
 	uLang::CSourcePackage::SSettings Settings;
 	Settings._VersePath = FULangConversionUtils::FStringToULangStr(Descriptor.VersePath);
 	Settings._VerseScope = static_cast<uLang::EVerseScope>(Descriptor.VerseScope);
-	Settings._Dialect = GetBuildVerseDialect();
 	if (Descriptor.VerseVersion.IsSet())
 	{
 		Settings._VerseVersion = Descriptor.VerseVersion.GetValue();
@@ -3425,6 +3414,11 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 		{
 			SolRuntime->AddEmptyPackage(ScriptPackageName);
 		}
+
+		// Each package's dialect follows from what it reaches: BPVerse if it depends, directly or through other packages, on
+		// one of the reflection packages just added (which are born BPVerse), Standard otherwise. Settled before the
+		// fingerprints below so that they include it: a package is rebuilt when its imports flip its dialect.
+		SourceProject->ApplyPackageDialects(uLang::EVerseDialect::Standard);
 
 		if (UseFingerprintsValue)
 		{

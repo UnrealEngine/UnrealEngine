@@ -112,7 +112,7 @@ public:
     {
         CUTF8String            _VersePath;            // Verse path of the root module of this package
         EVerseScope            _VerseScope = EVerseScope::PublicUser; // Origin/visibility of Verse code in this package
-        EVerseDialect          _Dialect = EVerseDialect::Standard; // The Verse dialect this package is compiled with. A build is BPVerse if any source package is; Standard packages may not depend on BPVerse packages.
+        EVerseDialect          _Dialect = EVerseDialect::Standard; // The Verse dialect this package is compiled with. Derived before a build (CSourceProject::ApplyPackageDialects): BPVerse if set so here or on a package this one depends on, Standard otherwise. A Standard package may not depend on a BPVerse one.
         EPackageRole           _Role = EPackageRole::Source; // The role this package plays in the project.
         TOptional<uint32_t>    _VerseVersion;         // The language version the package targets. Note that this value is ignored for digests, which are assumed to target the latest unstable version.
         TOptional<uint32_t>    _UploadedAtFNVersion;  // Only set for constraint `_Role`.
@@ -266,6 +266,7 @@ public:
     void SetName(const CUTF8StringView& NewName) { _Name = NewName; }
     void SetVersePath(const CUTF8StringView& VersePath) { _Settings._VersePath = VersePath; }
     void SetVerseScope(const EVerseScope VerseScope) { _Settings._VerseScope = VerseScope; }
+    void SetDialect(const EVerseDialect Dialect) { _Settings._Dialect = Dialect; }
     void SetVerseVersion(const TOptional<uint32_t> VerseVersion) { _Settings._VerseVersion = VerseVersion; }
     void SetAllowExperimental(const bool bAllowExperimental) { _Settings._bAllowExperimental = bAllowExperimental; }
     void SetRole(const EPackageRole Role) { _Settings._Role = Role; }
@@ -332,6 +333,14 @@ public:
 
     void PopulateTransitiveDependencyMap(uLang::TMap<const CSourcePackage*, uLang::TArray<const CSourcePackage*>>& OutMap); // Only exposed for testing purposes
     VERSECOMPILER_API void GeneratePackageFingerprints(TSRef<ISolFingerprintGenerator>& Generator);
+
+    /// The dialect each package is compiled with, index-aligned with _Packages. BPVerse if the build is (BuildDialect), if
+    /// the package's own settings say so, or if any package it depends on, directly or through other packages, is BPVerse;
+    /// Standard otherwise. No host declares a dialect per package: the packages the reflection binding adds are set to
+    /// BPVerse when they are added, and every package that reaches one of them follows, so a build mixes dialects.
+    VERSECOMPILER_API TArray<EVerseDialect> ComputePackageDialects(EVerseDialect BuildDialect) const;
+    /// ComputePackageDialects written into each package's settings, so that fingerprints and later readers see it.
+    VERSECOMPILER_API void ApplyPackageDialects(EVerseDialect BuildDialect);
 
 private:
 

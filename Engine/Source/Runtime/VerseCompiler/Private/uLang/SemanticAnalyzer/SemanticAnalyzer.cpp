@@ -642,6 +642,7 @@ public:
         , _InnateMacros(InProgram)
         , _DeferredTaskAllocator(FMemStackBase::EPageSize::Large)
     {
+        // The build's dialect to begin with; DesugarVstTopLevel raises it to BPVerse if any package is.
         _Program->_Dialect = _BuildParams._Dialect;
 
         auto AddReserved = [this, &InProgram](const char* NameCStr)
@@ -1979,7 +1980,7 @@ public:
     bool IsSuspendingOverrideOfHostProvidedFunction(const CFunction& Function, const CFunctionType* FunctionType, const CFunction& OverriddenFunction, const CFunctionType* OverriddenType)
     {
         // A BPVerse dialect rule: no other dialect relaxes the override check.
-        if (_BuildParams._Dialect != EVerseDialect::BPVerse
+        if (CurrentDialect() != EVerseDialect::BPVerse
             || !FunctionType->GetEffects()[EEffect::suspends]
             || OverriddenType->GetEffects()[EEffect::suspends]
             || !IsHostProvidedDefinition(OverriddenFunction))
@@ -4159,7 +4160,25 @@ public:
         // Desugar the VST project to an AST project, and return whether any glitches were produced.
         const int32_t OriginalNumGlitches = _Diagnostics->GetGlitchNum();
         _Program->_AstProject = DesugarVstToAst(VstProject, *_Program->GetSymbols(), *_Diagnostics, _BuildParams._Dialect);
+        // Each package came with its own dialect (CAstPackage::_Dialect); the program's is BPVerse if any of them is, for
+        // the questions asked without a package in hand.
+        for (const CAstCompilationUnit* CompilationUnit : _Program->_AstProject->OrderedCompilationUnits())
+        {
+            for (const CAstPackage* Package : CompilationUnit->Packages())
+            {
+                if (Package->_Dialect == EVerseDialect::BPVerse)
+                {
+                    _Program->_Dialect = EVerseDialect::BPVerse;
+                }
+            }
+        }
         return OriginalNumGlitches == _Diagnostics->GetGlitchNum();
+    }
+
+    /// The dialect the code being analyzed is compiled with: its package's, or the program's when no package is in hand.
+    EVerseDialect CurrentDialect() const
+    {
+        return _Context._Package ? _Context._Package->_Dialect : _Program->_Dialect;
     }
 
     //-------------------------------------------------------------------------------------------------
@@ -4431,7 +4450,7 @@ private:
     // Note: This must run during the Deferred_ValidateAttributes phase or later
     void ValidateRpcFunction(const CFunction& Function, const CExpressionBase& FunctionDefinitionAst, int32_t RpcAttributeCount)
     {
-        if (_BuildParams._Dialect != EVerseDialect::BPVerse)
+        if (CurrentDialect() != EVerseDialect::BPVerse)
         {
             AppendGlitch(FunctionDefinitionAst, EDiagnostic::ErrSemantic_AttributeNotAllowed, "`@rpc_*` attributes are only available in the BPVerse dialect.");
             return;
@@ -4594,6 +4613,33 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
+    // Whether a conflicting definition is visible from where Definition is defined: from Package, the package of its enclosing
+    // scope, when it has one; else, for a module (whose enclosing scope is a logical module shared by packages, or the
+    // program root), from the package of any of its parts. A same-named root module that only packages none of the
+    // module's parts depend on can see (one a host adds for its own purposes, say) is thus no conflict, as it would not
+    // be for a class or function.
+    static bool CanDefinitionSeeConflict(const CDefinition& Definition, const CAstPackage* Package, const CDefinition& ConflictingDefinition)
+    {
+        if (Package)
+        {
+            return Package->CanSeeDefinition(ConflictingDefinition);
+        }
+        const CModule* Module = Definition.AsNullable<CModule>();
+        if (!Module || Module->GetParts().IsEmpty())
+        {
+            return true;
+        }
+        for (const CModulePart* Part : Module->GetParts())
+        {
+            const CAstPackage* PartPackage = Part->GetPackage();
+            if (!PartPackage || PartPackage->CanSeeDefinition(ConflictingDefinition))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     void CollectConflictingDefinitions(
         TArrayG<const CDefinition*, TInlineElementAllocator<4>>& ConflictingDefinitions,
         const CDefinition& Definition,
@@ -4669,9 +4715,9 @@ private:
                 continue;
             }
 
-            // Allow a conflicting definition if it cannot be seen from the original definition's package
-            // TODO: Make this work with modules (currently you cannot tell the package of a module definition because it's the parts that are defined in packages)
-            if (Package && !Package->CanSeeDefinition(*ExistingResolvedDefn._Definition))
+            // Allow a conflicting definition if it cannot be seen from the original definition's package, or, for a module,
+            // which has no package of its own, from the package of any of its parts.
+            if (!CanDefinitionSeeConflict(Definition, Package, *ExistingResolvedDefn._Definition))
             {
                 continue;
             }

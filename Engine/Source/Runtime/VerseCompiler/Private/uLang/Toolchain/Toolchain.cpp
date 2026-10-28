@@ -214,9 +214,15 @@ void CToolchain::FillInVst(Verse::Vst::Project* VstProject, SBuildResults& Build
 
     TSPtr<CDiagnostics> SnippetDiagnostics = TSPtr<CDiagnostics>::New();
 
+    // Each package's dialect: its settings and its dependencies decide, or the build's dialect when that is BPVerse. Hosts
+    // that assemble a project settle this in the settings beforehand (CSourceProject::ApplyPackageDialects); a package added
+    // since, a snippet package say, is resolved here the same way.
+    const TArray<EVerseDialect> PackageDialects = SourceProject.ComputePackageDialects(BuildContext._Params._Dialect);
+
     // Loop over all packages and build a giant Vst
-    for (const CSourceProject::SPackage& Package : SourceProject._Packages)
+    for (int32_t PackageIndex = 0; PackageIndex < SourceProject._Packages.Num(); ++PackageIndex)
     {
+        const CSourceProject::SPackage& Package = SourceProject._Packages[PackageIndex];
         Verse::Vst::TNodeRef<Verse::Vst::Package> VstPackage = Verse::Vst::TNodeRef<Verse::Vst::Package>::New(Package._Package->GetName(), Package._Package->GetPublicName());
         const CSourcePackage::SSettings& PackageSettings = Package._Package->GetSettings();
         VstPackage->_DirPath = Package._Package->GetDirPath();
@@ -226,7 +232,7 @@ void CToolchain::FillInVst(Verse::Vst::Project* VstProject, SBuildResults& Build
         VstPackage->_VniDestDir = PackageSettings._VniDestDir;
         VstPackage->_Role = PackageSettings._Role;
         VstPackage->_VerseScope = PackageSettings._VerseScope;
-        VstPackage->_Dialect = PackageSettings._Dialect;
+        VstPackage->_Dialect = PackageDialects[PackageIndex];
         VstPackage->_bTreatModulesAsImplicit = PackageSettings._bTreatModulesAsImplicit;
         VstPackage->_UploadedAtFNVersion = PackageSettings.GetUploadedAtFNVersion(BuildContext._Params._UploadedAtFNVersion);
         VstPackage->_VerseVersion = PackageSettings._VerseVersion;

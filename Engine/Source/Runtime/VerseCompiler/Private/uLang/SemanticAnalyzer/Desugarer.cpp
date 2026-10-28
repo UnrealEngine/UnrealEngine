@@ -151,11 +151,16 @@ private:
                 uLang::CUTF8String("Invalid Verse version for package %s: %u", VstPackage._Name.AsCString(), EffectiveVerseVersion));
         }
 
+        // A BPVerse build compiles every package as BPVerse, whoever built the VST package: the toolchain derives a package's
+        // dialect from its dependencies (CSourceProject::ComputePackageDialects), but a host may hand the desugarer a
+        // package it assembled itself (a test runner's assert packages), which would otherwise stay Standard and be
+        // refused the build's other packages.
+        const uLang::EVerseDialect PackageDialect = _Dialect == uLang::EVerseDialect::BPVerse ? uLang::EVerseDialect::BPVerse : VstPackage._Dialect;
         uLang::TSRef<uLang::CAstPackage> AstPackage = uLang::TSRef<uLang::CAstPackage>::New(
             VstPackage._Name,
             VstPackage._VersePath,
             VstPackage._VerseScope,
-            VstPackage._Dialect,
+            PackageDialect,
             VstPackage._Role,
             EffectiveVerseVersion,
             VstPackage._UploadedAtFNVersion,

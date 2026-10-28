@@ -159,7 +159,8 @@ struct SBuildParams
     EWhichVM _TargetVM = EWhichVM::VerseVM;
 #endif
 
-    /// The Verse dialect every package in this build is compiled with
+    /// The build's dialect. BPVerse compiles every package as BPVerse (a test run's switch); Standard lets each package
+    /// derive its own from its settings and dependencies (CSourceProject::ComputePackageDialects).
     EVerseDialect _Dialect = EVerseDialect::Standard;
 
     /// If true, we'll run the build only up to semantic analysis
@@ -173,6 +174,11 @@ struct SBuildParams
 
     /// If to generate the AutoRTFM bytecode variant for BPVM Verse functions.
     bool _bGenerateAutoRTFMBytecode : 1 = true;
+
+    /// Whether the functions of a BPVerse package get the AutoRTFM variant too (when _bGenerateAutoRTFMBytecode). A host
+    /// that never runs its BPVerse code under the AutoRTFM runtime, and whose BPVerse code makes reflected native calls
+    /// AutoRTFM cannot instrument, turns this off (the editor); one that executes everything under AutoRTFM keeps it on.
+    bool _bGenerateAutoRTFMBytecodeForBPVerse : 1 = true;
 
     /// True if the CVar verse.UObjectLeniency is enabled in VerseTestScriptCmd.
     bool _bUObjectLeniency : 1 = false;

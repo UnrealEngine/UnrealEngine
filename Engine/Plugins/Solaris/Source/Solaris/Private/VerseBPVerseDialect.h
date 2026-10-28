@@ -14,9 +14,11 @@ class UStruct;
  * engine through UObject::ProcessEvent with no Verse content scope guard active, and the dialect gives them one scope
  * per actor (Verse::ActorContentScopes).
  *
- * A build is compiled with one dialect (SBuildParams::_Dialect: BPVerse when the project has turned on the
- * `verse.UObjectBinding` console variable), and the class generator stamps every class of a BPVerse build with
- * VCLASS_BPVerseDialect. Nothing here applies to a class without that flag, so ordinary Verse is untouched.
+ * A package is compiled as BPVerse when it reaches UE reflection: it imports a `/Script/` module or a content path, or
+ * depends on a package that does (CSourceProject::ApplyPackageDialects, once the project has turned on the
+ * `verse.UObjectBinding` console variable). The class generator stamps every class of a BPVerse package with
+ * VCLASS_BPVerseDialect. Nothing here applies to a class without that flag, so ordinary Verse, in the same build or
+ * not, is untouched.
  */
 namespace Verse::BPVerseDialect
 {

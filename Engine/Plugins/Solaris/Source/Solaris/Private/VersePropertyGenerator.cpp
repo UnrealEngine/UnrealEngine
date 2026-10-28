@@ -934,8 +934,10 @@ struct AUTORTFM_DISABLE FClassTraits
 		ULANG_ASSERTF(BindingData, "Missing binding information for class/struct/interface!");
 		ULANG_ASSERTF(BindingData->UEObject, "Corresponding UClass/UScriptStruct should have been mapped during reflection!");
 
+		// The BPVerse mapping of the reflected FName type. Only a BPVerse package reaches a reflected type, and the program
+		// is BPVerse if any of its packages is.
 		const bool bIsName = BindingData->UEObject == FVerseNameStorage::StaticStruct()
-			&& Generator.ClassGenerator->GetBuildParams()._Dialect == uLang::EVerseDialect::BPVerse;
+			&& TypeClass->GetProgram()._Dialect == uLang::EVerseDialect::BPVerse;
 		return Data<UStruct>{ TypeClass->GetClassKind(), BindingData->DelayedImportAsIndex, BindingData->UEObject, bIsName };
 	}
 

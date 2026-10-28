@@ -36,6 +36,14 @@
 #include "uLang/SourceProject/UploadedAtFNVersion.h"
 #include "uLang/Common/Text/TextRange.h"
 
+// Whether the code of Package (the package a function, wrapper or class belongs to) gets AutoRTFM bytecode: the build's
+// switch, and for a BPVerse package the host's choice too (SBuildParams::_bGenerateAutoRTFMBytecodeForBPVerse).
+static bool ShouldGenerateAutoRTFMBytecode(const uLang::SBuildContext& BuildContext, const uLang::CAstPackage* Package)
+{
+	const uLang::SBuildParams& Params = BuildContext._Params;
+	return Params._bGenerateAutoRTFMBytecode && (Params._bGenerateAutoRTFMBytecodeForBPVerse || !Package || Package->_Dialect != uLang::EVerseDialect::BPVerse);
+}
+
 DEFINE_LOG_CATEGORY_STATIC(LogSolarisAssembler, Log, All);
 
 // This CVar controls whether or not debug data should be generated for `epic_internal` functions.
@@ -201,10 +209,10 @@ AUTORTFM_DISABLE static void GenerateByteCodeForLatentSpawnWrappers(
 	const uLang::TSRef<uLang::CSemanticProgram>& SemanticProgram,
 	FSolClassGenerator& ClassGenerator)
 {
-	const bool bGenerateAutoRTFMBytecode = BuildContext._Params._bGenerateAutoRTFMBytecode;
 	for (const FSolarisLatentSpawnWrapper* Wrapper : ClassGenerator.TakeLatentSpawnWrappersPendingCode())
 	{
 		UClass* TaskClass = CastChecked<UClass>(Wrapper->TaskClass.UEObject);
+		const bool bGenerateAutoRTFMBytecode = ShouldGenerateAutoRTFMBytecode(BuildContext, Wrapper->Package);
 		if (Wrapper->InitFunction->Script.IsEmpty())
 		{
 			FCodeGenerator InitCodeGenerator(
@@ -297,9 +305,9 @@ AUTORTFM_DISABLE static void GenerateByteCodeForFunction(
 	UFunction* UEFunction = BindingData->GetUEFunctionChecked();
 	FProperty* ParmProperty = BindingData->ParmProperty;
 	bool bIsCodeGeneratorOk = true;
-	const bool bGenerateAutoRTFMBytecode = BuildContext._Params._bGenerateAutoRTFMBytecode;
 
 	const uLang::CAstPackage& Package = *Function->GetPackage();
+	const bool bGenerateAutoRTFMBytecode = ShouldGenerateAutoRTFMBytecode(BuildContext, &Package);
 
 	// If this function is async, generate its body in its task class's update function, and
 	// generate the function itself to just initialize the task class.
@@ -611,7 +619,6 @@ void FSolarisBlueprintAssembler::TranslateExpressions_GenerateCode(const uLang::
 	TSharedRef<Verse::FUObjectGenerator> UObjectGenerator = MakeShared<Verse::FUObjectGenerator>(TargetRuntime, BuildContext._Diagnostics, BuildContext._Params._UploadedAtFNVersion);
 
 	FSolClassGenerator ClassGenerator(SemanticResult, TargetRuntime, BuildContext._Params, BuildContext._Diagnostics, *UObjectGenerator);
-	const bool bGenerateAutoRTFMBytecode = BuildContext._Params._bGenerateAutoRTFMBytecode;
 
 	// Step 1 - Iterate through compilation units (ordered in sequence of dependency) and generate their backend data
 	for (const uLang::CAstCompilationUnit* CompilationUnit : SemanticResult->GetIrProject()->OrderedCompilationUnits())
@@ -654,6 +661,7 @@ void FSolarisBlueprintAssembler::TranslateExpressions_GenerateCode(const uLang::
 							uLang::CUTF8String{"Unable to find package for semantic scope: `%s`", *SemanticScope->GetScopePath('/')}));
 					return;
 				}
+				const bool bGenerateAutoRTFMBytecode = ShouldGenerateAutoRTFMBytecode(BuildContext, SemanticScopePackage);
 
 				const uLang::CClass* AsClass = SemanticScope->AsClass();
 

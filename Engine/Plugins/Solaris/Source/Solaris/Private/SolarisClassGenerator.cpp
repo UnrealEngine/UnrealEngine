@@ -859,9 +859,17 @@ void FSolClassGenerator::Prepare(const Verse::FInitOrValidateUVerseClass& InitOr
 	// class may contain a reference to an instanced (owned) subobject, which is always true for Verse class types.
 	InitOrValidate.ForceVerseClassFlags(VCLASS_HasInstancedSemantics, Verse::uLangUtils::ShouldUseInstancedReferenceSemantics(BuildParams));
 
-	// The dialect the build was compiled with travels with the class: the runtime keys per-actor content scopes and the
-	// engine entry thunk on it (VerseBPVerseDialect.h), and a loaded class carries it like a generated one.
-	InitOrValidate.ForceVerseClassFlags(VCLASS_BPVerseDialect, BuildParams._Dialect == uLang::EVerseDialect::BPVerse);
+	// The dialect of the class's package travels with the class: the runtime keys per-actor content scopes and the engine
+	// entry thunk on it (VerseBPVerseDialect.h), and a loaded class carries it like a generated one. A class generated for
+	// a function rather than for a definition (the void query, the one case without a SemanticType) takes the program's
+	// dialect; no such class is entered by the engine.
+	const uLang::CAstPackage* DialectPackage = nullptr;
+	if constexpr (FQuery::bIsClass || FQuery::bIsModule || FQuery::bIsEnum)
+	{
+		DialectPackage = SemanticType->GetPackage();
+	}
+	const uLang::EVerseDialect Dialect = DialectPackage ? DialectPackage->_Dialect : SemanticProgram->_Dialect;
+	InitOrValidate.ForceVerseClassFlags(VCLASS_BPVerseDialect, Dialect == uLang::EVerseDialect::BPVerse);
 
 	if constexpr (FQuery::bIsClass || FQuery::bIsModule)
 	{
@@ -1374,7 +1382,8 @@ bool FSolClassGenerator::ShouldGenerateUClassForModule(const uLang::CModule* Mod
 		{
 			if (Definition->GetKind() == uLang::CDefinition::EKind::Data)
 			{
-				if (BuildParams._Dialect == uLang::EVerseDialect::BPVerse)
+				// The dialect is the package's (CAstPackage::_Dialect): a reflection package is BPVerse whatever the build's default.
+				if (Package->_Dialect == uLang::EVerseDialect::BPVerse)
 				{
 					// A reflected value asset (VerseScriptReflection.cpp, DeclareValueAsset) has no property: the code generator
 					// emits the asset itself, and its content root's package has no UPackage to put a module class in.

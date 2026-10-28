@@ -267,7 +267,8 @@ FCodeGenerator::FCodeGenerator(
 	{
 		FScopedScriptLayer TempLayer(ScriptWriter);
 
-		if (BuildContext._Params._bGenerateAutoRTFMBytecode)
+		// As the assembler's ShouldGenerateAutoRTFMBytecode decides: a function with no AutoRTFM body has nothing to jump to.
+		if (BuildContext._Params._bGenerateAutoRTFMBytecode && (BuildContext._Params._bGenerateAutoRTFMBytecodeForBPVerse || !Package || Package->_Dialect != uLang::EVerseDialect::BPVerse))
 		{
 			ScriptWriter << EX_JumpIfNot;
 			AutoRTFMStartLabel = ScriptWriter.EmitJumpTarget();
@@ -1623,7 +1624,10 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitIdentifierData(const uLang::CExp
 		return EEmitResult::HasNoReturn;
 	}
 
-	if (Program->_Dialect == uLang::EVerseDialect::BPVerse)
+	// A reflected value asset lives in a reflection package, which is BPVerse whatever the build's default; the package's
+	// dialect (CAstPackage::_Dialect) is the test, as everywhere the dialect is read.
+	const uLang::CAstPackage* DefinitionPackage = Expr->_DataDefinition._EnclosingScope.GetPackage();
+	if (DefinitionPackage && DefinitionPackage->_Dialect == uLang::EVerseDialect::BPVerse)
 	{
 		// A value asset named in a content directory (`Cube` under `using { /Engine/BasicShapes }`) is the asset itself, a
 		// constant reference the saved bytecode imports. Its type `?t` is one object pointer, so the reference is the option.

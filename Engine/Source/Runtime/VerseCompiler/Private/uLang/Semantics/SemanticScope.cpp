@@ -728,7 +728,10 @@ bool CScope::CanAccess(const CDefinition& Definition, const SAccessLevel& Defini
     // where it isn't redundant: e.g. checking accessibility of an overriding definition, where the accessibility
     // of the scope containing the override will have already been checked by the caller, but not the scope
     // containing the overridden definition (Definition in this function).
-    const uint32_t UploadedAtFNVersion = GetPackage()->_UploadedAtFNVersion;
+    // A scope outside any package (the program root, or a logical module shared between packages) has no upload
+    // version of its own; the current rule applies there.
+    const CAstPackage* Package = GetPackage();
+    const uint32_t UploadedAtFNVersion = Package ? Package->_UploadedAtFNVersion : VerseFN::UploadedAtFNVersion::Latest;
     if (UploadedAtFNVersion >= 2810 && EnclosingDefinition && !EnclosingDefinition->IsAccessibleFrom(*this))
     {
         return false;

@@ -3580,6 +3580,9 @@ namespace Private
 			Settings._VerseScope = uLang::EVerseScope::PublicAPI;
 			Settings._Role = uLang::EPackageRole::External;
 			Settings._VniDestDir = uLang::CUTF8String("Reflected");
+			// The reflected surface is where the BPVerse dialect begins: every package that reaches one of these packages,
+			// directly or through its dependencies, is compiled as BPVerse (CSourceProject::ApplyPackageDialects).
+			Settings._Dialect = uLang::EVerseDialect::BPVerse;
 			Settings._bEnableVNI = false;
 			Settings._DependencyPackages.Add(ReflectionTypesName);
 			AddDependencies(Settings);

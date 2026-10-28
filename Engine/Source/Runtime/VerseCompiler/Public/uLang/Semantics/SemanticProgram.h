@@ -616,8 +616,9 @@ public:
 
     TSPtr<CAstProject> _AstProject;
 
-    // The Verse dialect every package in this program is compiled with (SBuildParams::_Dialect), set by the semantic
-    // analyzer before analysis starts. Lets hosts answer dialect questions for a scope without a context package.
+    // The dialect of the program as a whole: BPVerse if the build is (SBuildParams::_Dialect) or if any package in it is,
+    // set by the semantic analyzer once the packages are desugared. Lets hosts answer dialect questions for a scope
+    // without a context package; a package's own dialect is CAstPackage::_Dialect.
     EVerseDialect _Dialect = EVerseDialect::Standard;
 
 private:

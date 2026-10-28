@@ -575,7 +575,8 @@ bool FSolarisLoadCompilerModule::JitVniPackages(TArrayView<const FVniPackageDesc
 			.LinkSettings = uLang::SBuildParams::ELinkParam::Default,
 			.bGenerateDigests = true,
 			.bGenerateCode = true,
-			.bGenerateAutoRTFMBytecode = Private::ShouldGenerateAutoRTFMBytecode()};
+			.bGenerateAutoRTFMBytecode = Private::ShouldGenerateAutoRTFMBytecode(),
+			.bGenerateAutoRTFMBytecodeForBPVerse = false};
 		uLang::SBuildParams BuildParams{
 			._bGenerateDigests = BuildSettings.bGenerateDigests,
 			._bGenerateCode = BuildSettings.bGenerateCode,
@@ -1232,6 +1233,9 @@ int32 FSolarisLoadCompilerModule::BuildAllPackagesInternal(const TSharedRef<FSol
 		.bGenerateDigests = true,
 		.bGenerateCode = true,
 		.bGenerateAutoRTFMBytecode = bGenerateAutoRTFMBytecode,
+		// BPVerse packages get no AutoRTFM variant: their reflected native calls are not AutoRTFM-instrumented, and the
+		// editor never runs them under the AutoRTFM runtime. Standard packages in the same build keep theirs.
+		.bGenerateAutoRTFMBytecodeForBPVerse = false,
 		.bGenerateDebugData = !bSkipRuntimeArtifacts};
 	uLang::SBuildParams BuildParams{
 		._bGenerateDigests = BuildSettings.bGenerateDigests,
@@ -1341,7 +1345,8 @@ int32 FSolarisLoadCompilerModule::BuildAllPackagesInternal(const TSharedRef<FSol
 					const FSolIdeBuildSettings Settings{
 						.MaxNumPersistentVars = Verse::CVarMaxNumPersistentVars.GetValueOnAnyThread(),
 						.MaxNumConcreteEntitlementSubclasses = Verse::CVarMaxNumConcreteEntitlementSubclasses.GetValueOnAnyThread(),
-						.bGenerateAutoRTFMBytecode = Private::ShouldGenerateAutoRTFMBytecode()};
+						.bGenerateAutoRTFMBytecode = Private::ShouldGenerateAutoRTFMBytecode(),
+						.bGenerateAutoRTFMBytecodeForBPVerse = false};
 					TSharedRef<ISolarisIdeDiagnostics> RollbackIdeDiagnostics = BuildResults->MakeBuildDiagnosticsLogOnly();
 					if (EditorIdeForRollback->BuildAll(Settings, RollbackIdeDiagnostics))
 					{
@@ -1427,7 +1432,8 @@ void FSolarisLoadCompilerModule::BuildAssetDigestInternal(const TSharedRef<FSolB
 		.LinkSettings = uLang::SBuildParams::ELinkParam::Skip,
 		.bGenerateDigests = true,
 		.bGenerateCode = false,
-		.bGenerateAutoRTFMBytecode = Private::ShouldGenerateAutoRTFMBytecode()};
+		.bGenerateAutoRTFMBytecode = Private::ShouldGenerateAutoRTFMBytecode(),
+		.bGenerateAutoRTFMBytecodeForBPVerse = false};
 	uLang::SBuildParams BuildParams{
 		._bGenerateDigests = BuildSettings.bGenerateDigests,
 		._bGenerateCode = BuildSettings.bGenerateCode,

@@ -201,6 +201,66 @@ void CSourceProject::TruncateVniDestDirs()
     }
 }
 
+TArray<EVerseDialect> CSourceProject::ComputePackageDialects(EVerseDialect BuildDialect) const
+{
+    TArray<EVerseDialect> Dialects;
+    Dialects.SetNumUninitialized(_Packages.Num());
+    if (BuildDialect == EVerseDialect::BPVerse)
+    {
+        for (EVerseDialect& Dialect : Dialects)
+        {
+            Dialect = EVerseDialect::BPVerse;
+        }
+        return Dialects;
+    }
+
+    uLang::TMap<CUTF8String, int32_t> IndexByName;
+    for (int32_t Index = 0; Index < _Packages.Num(); ++Index)
+    {
+        IndexByName.Insert(_Packages[Index]._Package->GetName(), Index);
+    }
+
+    // A package is BPVerse if its settings say so or any package it depends on is. Memoized over the dependency graph; a
+    // package reached again while its own dependencies are being resolved (a cycle, an error the build reports itself)
+    // contributes nothing to that resolution.
+    enum class EState : uint8_t { Unresolved, Resolving, Standard, BPVerse };
+    TArray<EState> States;
+    States.SetNumZeroed(_Packages.Num());
+    auto Resolve = [this, &IndexByName, &States](int32_t Index, auto& ResolveFn) -> bool
+    {
+        if (States[Index] != EState::Unresolved)
+        {
+            return States[Index] == EState::BPVerse;
+        }
+        States[Index] = EState::Resolving;
+        const CSourcePackage::SSettings& Settings = _Packages[Index]._Package->GetSettings();
+        bool bBPVerse = Settings._Dialect == EVerseDialect::BPVerse;
+        for (int32_t DependencyIndex = 0; !bBPVerse && DependencyIndex < Settings._DependencyPackages.Num(); ++DependencyIndex)
+        {
+            if (const int32_t* Dependency = IndexByName.Find(Settings._DependencyPackages[DependencyIndex]))
+            {
+                bBPVerse = ResolveFn(*Dependency, ResolveFn);
+            }
+        }
+        States[Index] = bBPVerse ? EState::BPVerse : EState::Standard;
+        return bBPVerse;
+    };
+    for (int32_t Index = 0; Index < _Packages.Num(); ++Index)
+    {
+        Dialects[Index] = Resolve(Index, Resolve) ? EVerseDialect::BPVerse : EVerseDialect::Standard;
+    }
+    return Dialects;
+}
+
+void CSourceProject::ApplyPackageDialects(EVerseDialect BuildDialect)
+{
+    const TArray<EVerseDialect> Dialects = ComputePackageDialects(BuildDialect);
+    for (int32_t Index = 0; Index < _Packages.Num(); ++Index)
+    {
+        _Packages[Index]._Package->SetDialect(Dialects[Index]);
+    }
+}
+
 void CSourceProject::PopulateTransitiveDependencyMap(uLang::TMap<const CSourcePackage*, uLang::TArray<const CSourcePackage*>>& OutPackageToSortedDependencies)
 {
     // Mapping used when walking dependencies

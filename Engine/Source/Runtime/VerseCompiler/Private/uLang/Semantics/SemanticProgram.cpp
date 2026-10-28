@@ -354,7 +354,9 @@ const CFunction* CSemanticProgram::GetTaskFunction() const
 
 bool CSemanticProgram::IsRpcCoroutine(const CFunction& Function) const
 {
-    if (_Dialect != EVerseDialect::BPVerse)
+    // A BPVerse dialect feature: the function's package decides, the program when the function has no package.
+    const CAstPackage* Package = Function._EnclosingScope.GetPackage();
+    if ((Package ? Package->_Dialect : _Dialect) != EVerseDialect::BPVerse)
     {
         return false;
     }
