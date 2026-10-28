@@ -52,6 +52,9 @@ private:
 	/** Resolve the root component of the object to record. */
 	USceneComponent* GetRecordRootComponent() const;
 
+	/** Returns true if the object to record is a scene component rather than an actor. */
+	bool IsRecordingComponent() const;
+
 	/**
 	 * Record the attachment of the object at InFrame. An unchanged attachment extends the current section to InFrame. A changed one ends it
 	 * exclusively at InFrame and opens any new section at InFrame, so the change lines up with the frame the transform track starts recording
@@ -81,6 +84,25 @@ private:
 
 	/** Cached sequence ID for the attach target when it is not being recorded, set during RecordSampleImpl */
 	TOptional<FMovieSceneSequenceID> CachedTargetSequenceID;
+
+	/** Track the component we are attached to. Moving to another component of the same actor starts a new section. */
+	TWeakObjectPtr<USceneComponent> ComponentAttachedTo;
+
+	/** Track the socket we are attached to. Moving to another socket starts a new section. */
+	FName SocketAttachedTo;
+
+	/**
+	 * Parent a recorded component had when first sampled, if that parent belongs to the component's own actor and spawning from the spawnable
+	 * template restores the attachment. No section is recorded while the component keeps it and ComponentBaselineAttachSocketName. Unset for a
+	 * component that started unattached, attached to another actor, or attached to a construction script component.
+	 */
+	TWeakObjectPtr<USceneComponent> ComponentBaselineAttachParent;
+
+	/** Socket on ComponentBaselineAttachParent a recorded component had when first sampled. */
+	FName ComponentBaselineAttachSocketName;
+
+	/** Whether the baseline attachment of a recorded component has been sampled. */
+	bool bHasComponentBaselineAttachment = false;
 
 	/** Every section this recorder has added to AttachTrack during the take. Activated on finalize and removed on cancel. */
 	TArray<TWeakObjectPtr<UMovieScene3DAttachSection>> RecordedSections;

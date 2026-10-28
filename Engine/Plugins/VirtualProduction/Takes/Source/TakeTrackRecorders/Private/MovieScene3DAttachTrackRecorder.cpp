@@ -9,11 +9,39 @@
 #include "TakeTrackRecordersUtils.h"
 #include "ActorSequenceInformation.h"
 #include "Components/SceneComponent.h"
+#include "HAL/IConsoleManager.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieScene3DAttachTrackRecorder)
 
 namespace UE::Private::AttachTrackRecorder
 {
+
+static bool bRecordComponentAttachments = true;
+
+static FAutoConsoleVariableRef CVarRecordComponentAttachments(
+	TEXT("TakeRecorder.RecordComponentAttachments"),
+	bRecordComponentAttachments,
+	TEXT("When true, attachment changes of scene components added at runtime or as instances are recorded as attach tracks on their component bindings.\n")
+	TEXT("Applies to recorders created after the change, so set it before a take starts."),
+	ECVF_Default);
+
+/** Returns true if InComponent is created by its actor's construction script rather than copied from a template. */
+static bool IsCreatedByConstructionScript(const UActorComponent& InComponent)
+{
+	return InComponent.CreationMethod == EComponentCreationMethod::SimpleConstructionScript
+		|| InComponent.CreationMethod == EComponentCreationMethod::UserConstructionScript;
+}
+
+/**
+ * Returns true if spawning the recorded actor from its spawnable template restores a recorded component's attachment to InParent.
+ * Construction script components are created anew when the spawnable spawns, so a recorded component, which is copied from the template,
+ * loses a construction script parent.
+ */
+static bool IsAttachmentRestoredOnSpawn(const USceneComponent& InParent)
+{
+	return !IsCreatedByConstructionScript(InParent);
+}
 
 /** From a component, get the attached actor parent. Also discovers the SocketName and ComponentName if attached. */
 AActor* GetAttachmentActor(USceneComponent* InComponent, FName& SocketName, FName& ComponentName)
@@ -29,7 +57,21 @@ AActor* GetAttachmentActor(USceneComponent* InComponent, FName& SocketName, FNam
 
 bool FMovieScene3DAttachTrackRecorderFactory::CanRecordObject(UObject* InObjectToRecord) const
 {
-	// The attach track recorder can handle actors or scene components, but factory creation is restricted to actors to comply with sequence usage of attachments.
+	if (const USceneComponent* SceneComponent = Cast<USceneComponent>(InObjectToRecord))
+	{
+		const AActor* Owner = SceneComponent->GetOwner();
+		if (!UE::Private::AttachTrackRecorder::bRecordComponentAttachments || !Owner)
+		{
+			return false;
+		}
+
+		// The actor's own attach recorder covers its root component. Default subobjects and construction script components are recreated
+		// with their class's attachment when the spawnable spawns, so only components added at runtime or as instances are recorded.
+		return SceneComponent != Owner->GetRootComponent()
+			&& !SceneComponent->IsDefaultSubobject()
+			&& !UE::Private::AttachTrackRecorder::IsCreatedByConstructionScript(*SceneComponent);
+	}
+
 	return InObjectToRecord->IsA<AActor>();
 }
 
@@ -63,7 +105,18 @@ bool FMovieScene3DAttachTrackRecorderFactory::CanCreateTrackRecorderForHost(cons
 void UMovieScene3DAttachTrackRecorder::RecordSampleImpl(const FQualifiedFrameTime& CurrentTime)
 {
 	const FFrameNumber CurrentFrame = CurrentTime.ConvertTo(MovieScene->GetTickResolution()).FloorToFrame();
-	RecordAttachmentAtFrame(CurrentFrame, /* bInIsResume */ false);
+
+	// Separate scopes, as component recorders are far more numerous than actor ones.
+	if (IsRecordingComponent())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UMovieScene3DAttachTrackRecorder::RecordComponentSample);
+		RecordAttachmentAtFrame(CurrentFrame, /* bInIsResume */ false);
+	}
+	else
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UMovieScene3DAttachTrackRecorder::RecordActorSample);
+		RecordAttachmentAtFrame(CurrentFrame, /* bInIsResume */ false);
+	}
 }
 
 void UMovieScene3DAttachTrackRecorder::EndCurrentSectionAtFrame(const FFrameNumber& InFrame)
@@ -91,6 +144,8 @@ void UMovieScene3DAttachTrackRecorder::RecordAttachmentAtFrame(const FFrameNumbe
 		EndCurrentSectionAtFrame(InFrame);
 		MovieSceneSection = nullptr;
 		ActorAttachedTo = nullptr;
+		ComponentAttachedTo = nullptr;
+		SocketAttachedTo = NAME_None;
 	}
 
 	if (SceneComp)
@@ -98,14 +153,44 @@ void UMovieScene3DAttachTrackRecorder::RecordAttachmentAtFrame(const FFrameNumbe
 		// get attachment and check if the actor we are attached to is being recorded
 		FName SocketName;
 		FName ComponentName;
-		AActor* AttachedToActor = UE::Private::AttachTrackRecorder::GetAttachmentActor(SceneComp, SocketName, ComponentName);
+		USceneComponent* AttachParent = UE::TakeTrackRecordersUtils::Private::GetAttachment(SceneComp, SocketName, ComponentName);
+		AActor* AttachedToActor = AttachParent ? AttachParent->GetOwner() : nullptr;
+
+		const bool bIsRecordingComponent = IsRecordingComponent();
+		if (bIsRecordingComponent)
+		{
+			if (!bHasComponentBaselineAttachment)
+			{
+				bHasComponentBaselineAttachment = true;
+				if (AttachedToActor
+					&& AttachedToActor == SceneComp->GetOwner()
+					&& UE::Private::AttachTrackRecorder::IsAttachmentRestoredOnSpawn(*AttachParent))
+				{
+					ComponentBaselineAttachParent = AttachParent;
+					ComponentBaselineAttachSocketName = SocketName;
+				}
+			}
+
+			// The spawnable template already holds the baseline attachment, so it is treated as no attachment and needs no section.
+			if (AttachParent && AttachParent == ComponentBaselineAttachParent.Get() && SocketName == ComponentBaselineAttachSocketName)
+			{
+				AttachParent = nullptr;
+				AttachedToActor = nullptr;
+				SocketName = NAME_None;
+				ComponentName = NAME_None;
+			}
+		}
 
 		// We need a target Guid for the parent. If the parent is being recorded, this needs to be the recording binding guid.
 		// If it is not being recorded but it already exists within the sequence, then we need to get that guid.
 		// If neither of the above is true, we can't record an attachment as the attachment relies on there being a binding.
+		// A component attached to another component of its own actor binds to that actor, which is being recorded by this source.
 		bool bIsControlledBySequence = false;
-		const bool bTargetActorChanged = AttachedToActor == nullptr || AttachedToActor != ActorAttachedTo.Get();
-		if (bTargetActorChanged)
+		const bool bAttachmentChanged = AttachedToActor == nullptr
+			|| AttachedToActor != ActorAttachedTo.Get()
+			|| AttachParent != ComponentAttachedTo.Get()
+			|| SocketName != SocketAttachedTo;
+		if (bAttachmentChanged)
 		{
 			Guid.Invalidate();
 			CachedTargetSequenceID.Reset();
@@ -131,7 +216,7 @@ void UMovieScene3DAttachTrackRecorder::RecordAttachmentAtFrame(const FFrameNumbe
 		// space. An unchanged attachment extends the section, including one held across a pause.
 		if (MovieSceneSection.IsValid())
 		{
-			if (bTargetActorChanged)
+			if (bAttachmentChanged)
 			{
 				EndCurrentSectionAtFrame(InFrame);
 			}
@@ -149,8 +234,8 @@ void UMovieScene3DAttachTrackRecorder::RecordAttachmentAtFrame(const FFrameNumbe
 				AttachTrack = MovieScene->AddTrack<UMovieScene3DAttachTrack>(ObjectGuid);
 			}
 
-			// check if we need a section or if the actor we are attached to has changed
-			if (!MovieSceneSection.IsValid() || bTargetActorChanged)
+			// check if we need a section or if what we are attached to has changed
+			if (!MovieSceneSection.IsValid() || bAttachmentChanged)
 			{
 				MovieSceneSection = Cast<UMovieScene3DAttachSection>(AttachTrack->CreateNewSection());
 				AttachTrack->UMovieSceneTrack::AddSection(*MovieSceneSection);
@@ -168,6 +253,8 @@ void UMovieScene3DAttachTrackRecorder::RecordAttachmentAtFrame(const FFrameNumbe
 			}
 
 			ActorAttachedTo = AttachedToActor;
+			ComponentAttachedTo = AttachParent;
+			SocketAttachedTo = SocketName;
 		}
 		else
 		{
@@ -175,12 +262,16 @@ void UMovieScene3DAttachTrackRecorder::RecordAttachmentAtFrame(const FFrameNumbe
 			MovieSceneSection = nullptr;
 			// also ensure the cached actor to attach to is null'd out.
 			ActorAttachedTo = nullptr;
+			ComponentAttachedTo = nullptr;
+			SocketAttachedTo = NAME_None;
 		}
 	}
 }
 
 void UMovieScene3DAttachTrackRecorder::FinalizeTrackImpl()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UMovieScene3DAttachTrackRecorder::FinalizeTrackImpl);
+
 	FinalizeActiveSection();
 
 	for (const TWeakObjectPtr<UMovieScene3DAttachSection>& WeakSection : RecordedSections)
@@ -235,6 +326,11 @@ USceneComponent* UMovieScene3DAttachTrackRecorder::GetRecordRootComponent() cons
 	}
 
 	return SceneComp;
+}
+
+bool UMovieScene3DAttachTrackRecorder::IsRecordingComponent() const
+{
+	return Cast<USceneComponent>(ObjectToRecord.Get()) != nullptr;
 }
 
 void UMovieScene3DAttachTrackRecorder::SetCurrentSectionBinding(AActor* InAttachedToActor)
