@@ -863,17 +863,18 @@ public:
 		uint64 PackageCount[EAggregate::NumTypes];
 		uint64 UncompressedSize[EAggregate::NumTypes];
 		uint64 CompressedSize[EAggregate::NumTypes];
+		uint64 OnDiskSize[EAggregate::NumTypes];
 
 		FChunkData()
 		{
 			for (uint32 i = 0; i < EAggregate::NumTypes; i++)
 			{
-				PackageCount[i] = UncompressedSize[i] = CompressedSize[i] = 0;
+				PackageCount[i] = UncompressedSize[i] = CompressedSize[i] = OnDiskSize[i] = 0;
 			}
 		}
 	};
 	
-	void AddPackage(const FString& PakChunk, EAggregate Type, uint64 UncompressedSize, uint64 CompressedSize)
+	void AddPackage(const FString& PakChunk, EAggregate Type, uint64 UncompressedSize, uint64 CompressedSize, uint64 OnDiskSize)
 	{
 		// See if we already have an entry for this chunk
 		FChunkDataSummary::FChunkData* ChunkData = ChunkDataMap.Find(PakChunk);
@@ -886,6 +887,7 @@ public:
 
 		ChunkData->UncompressedSize[Type] += UncompressedSize;
 		ChunkData->CompressedSize[Type] += CompressedSize;
+		ChunkData->OnDiskSize[Type] += OnDiskSize;
 		ChunkData->PackageCount[Type]++;
 	}
 
@@ -893,7 +895,8 @@ public:
 	{
 		if (FStudioTelemetry::Get().IsSessionRunning())
 		{
-			const int SchemaVersion = 2;
+			// Schema 3 adds OnDiskSize (dedup-aware storage); CompressedSize still counts deduplicated chunks in full.
+			const int SchemaVersion = 3;
 
 			for (TMap< FString, FChunkData>::TConstIterator it(ChunkDataMap); it; ++it)
 			{
@@ -913,6 +916,7 @@ public:
 						Attributes.Emplace(TEXT("PackageCount"), ChunkData.PackageCount[i]);
 						Attributes.Emplace(TEXT("Size"), ChunkData.UncompressedSize[i]);
 						Attributes.Emplace(TEXT("CompressedSize"), ChunkData.CompressedSize[i]);
+						Attributes.Emplace(TEXT("OnDiskSize"), ChunkData.OnDiskSize[i]);
 
 						// Send the event to the telemetry system
 						FStudioTelemetry::Get().RecordEvent(TEXT("Core.IoStoreChunk.Summary"), Attributes);
@@ -930,13 +934,58 @@ private:
 class FChunkEntryCsv
 {
 public:
-	FChunkEntryCsv() = default;
+	FChunkEntryCsv()
+	{
+		// Platforms whose containers are compressed after packaging (e.g. by the platform packaging tools during staging)
+		// pass -DeferredContainerCompression. CompressedSize in the listing is then not the on-disk size: rows are marked
+		// "uncompressed" and the summary event is left to the post-staging step that computes the real on-disk sizes.
+		bDeferredContainerCompression = FParse::Param(FCommandLine::Get(), TEXT("DeferredContainerCompression"));
+	}
+
 	~FChunkEntryCsv()
 	{
 		if (OutputArchive.IsValid())
 		{
 			OutputArchive->Flush();
-			ChunkDataSummary.SendTelemetryEvent();
+			if (!bDeferredContainerCompression)
+			{
+				ChunkDataSummary.SendTelemetryEvent();
+			}
+		}
+	}
+
+	/**
+	 * Computes the on-disk share of each chunk of one container. Chunks must be sorted by OffsetOnDisk.
+	 * Chunk deduplication makes several TOC entries reference the same stored bytes (same OffsetOnDisk and size);
+	 * their stored size (compressed blocks including AES alignment padding) is split evenly between them so that the
+	 * column sums to the container's real storage.
+	 */
+	static void ComputeOnDiskSizes(TConstArrayView<FIoStoreTocChunkInfo> SortedChunks, TArray<uint64>& OutOnDiskSizes)
+	{
+		OutOnDiskSizes.SetNumZeroed(SortedChunks.Num());
+		int32 GroupStart = 0;
+		while (GroupStart < SortedChunks.Num())
+		{
+			const FIoStoreTocChunkInfo& First = SortedChunks[GroupStart];
+			int32 GroupEnd = GroupStart + 1;
+			if (First.Size > 0)
+			{
+				while (GroupEnd < SortedChunks.Num()
+					&& SortedChunks[GroupEnd].OffsetOnDisk == First.OffsetOnDisk
+					&& SortedChunks[GroupEnd].Size == First.Size)
+				{
+					++GroupEnd;
+				}
+			}
+			const uint64 Count = GroupEnd - GroupStart;
+			const uint64 Share = First.SizeOnDisk / Count;
+			const uint64 Remainder = First.SizeOnDisk % Count;
+			for (int32 Index = GroupStart; Index < GroupEnd; ++Index)
+			{
+				// Hand the integer remainder to the first entries so that the group sums exactly to the stored size
+				OutOnDiskSizes[Index] = Share + (uint64(Index - GroupStart) < Remainder ? 1 : 0);
+			}
+			GroupStart = GroupEnd;
 		}
 	}
 
@@ -957,14 +1006,18 @@ public:
 		OutputArchive.Reset(IFileManager::Get().CreateFileWriter(OutputFilename));
 		if (OutputArchive.IsValid())
 		{
-			OutputArchive->Logf(TEXT("OrderInContainer, ChunkId, PackageId, PackageName, Filename, ContainerName, Offset, OffsetOnDisk, Size, CompressedSize, Hash, ChunkType, ClassType, PakChunk, Platform, InstallType, DeliveryType, PartitionIndex, OffsetInPartition"));
+			OutputArchive->Logf(TEXT("OrderInContainer, ChunkId, PackageId, PackageName, Filename, ContainerName, Offset, OffsetOnDisk, Size, CompressedSize, Hash, ChunkType, ClassType, PakChunk, Platform, InstallType, DeliveryType, PartitionIndex, OffsetInPartition, OnDiskSize, SizeMethod"));
 		}
 	}
 
-	void AddChunk(const FString& ContainerName, int32 Index, const FIoStoreTocChunkInfo& Info, FPackageId PackageId, const FString& PackageName, const FString& ClassType)
+	void AddChunk(const FString& ContainerName, int32 Index, const FIoStoreTocChunkInfo& Info, FPackageId PackageId, const FString& PackageName, const FString& ClassType, uint64 OnDiskSize)
 	{
 		if (OutputArchive.IsValid())
 		{
+			// "ue": sizes come from the engine's own container compression. "uncompressed": the platform compresses later and
+			// the post-staging step replaces these values ("block-exact"/"block-estimated").
+			const TCHAR* SizeMethod = bDeferredContainerCompression ? TEXT("uncompressed") : TEXT("ue");
+
 			FString PakChunk = TEXT("global");
 			FString Platform = TEXT("Unknown");
 			FString InstallType = TEXT("Base");
@@ -979,24 +1032,24 @@ public:
 			{
 				// IAD data
 				DeliveryType = TEXT("IAD");
-				ChunkDataSummary.AddPackage(PakChunk, EAggregate::IAD, Info.Size, Info.CompressedSize);
+				ChunkDataSummary.AddPackage(PakChunk, EAggregate::IAD, Info.Size, Info.CompressedSize, OnDiskSize);
 			}
 			else if (ContainerName.Contains(TEXT("ondemand")))
 			{
 				// IAS data
 				DeliveryType = TEXT("IAS");
-				ChunkDataSummary.AddPackage(PakChunk, EAggregate::IAS, Info.Size, Info.CompressedSize);
+				ChunkDataSummary.AddPackage(PakChunk, EAggregate::IAS, Info.Size, Info.CompressedSize, OnDiskSize);
 			}
 			else
 			{
 				// Mandatory or Optionally Installed data
 				if (ContainerName.Contains(TEXT("optional")))
 				{
-					ChunkDataSummary.AddPackage(PakChunk, EAggregate::Optional, Info.Size, Info.CompressedSize);
+					ChunkDataSummary.AddPackage(PakChunk, EAggregate::Optional, Info.Size, Info.CompressedSize, OnDiskSize);
 				}
 				else
 				{
-					ChunkDataSummary.AddPackage(PakChunk, EAggregate::Installed, Info.Size, Info.CompressedSize);
+					ChunkDataSummary.AddPackage(PakChunk, EAggregate::Installed, Info.Size, Info.CompressedSize, OnDiskSize);
 				}
 			}
 
@@ -1006,7 +1059,7 @@ public:
 				InstallType = TEXT("Optional");
 			}
 			
-			OutputArchive->Logf(TEXT("%d, %s, 0x%s, %s, %s, %s, %lld, %lld, %lld, %lld, 0x%s, %s, %s, %s, %s, %s, %s, %llu, %llu"),
+			OutputArchive->Logf(TEXT("%d, %s, 0x%s, %s, %s, %s, %lld, %lld, %lld, %lld, 0x%s, %s, %s, %s, %s, %s, %s, %llu, %llu, %llu, %s"),
 				Index,
 				*LexToString(Info.Id),
 				*LexToString(PackageId),
@@ -1025,7 +1078,9 @@ public:
 				*InstallType,
 				*DeliveryType,
 				Info.OffsetOnDisk / PartitionSize,
-				Info.OffsetOnDisk % PartitionSize 
+				Info.OffsetOnDisk % PartitionSize,
+				OnDiskSize,
+				SizeMethod
 			);
 		}
 	}	
@@ -1034,6 +1089,7 @@ private:
 	uint64 PartitionSize=TNumericLimits<uint64>::Max();
 	TUniquePtr<FArchive> OutputArchive;
 	FChunkDataSummary ChunkDataSummary;
+	bool bDeferredContainerCompression = false;
 };
 
 void SortPackagesInLoadOrderRecursive(TArray<FCookedPackage*>& Result, FCookedPackage* Package, TArray<FCookedPackage*>& S, TArray<FCookedPackage*>& P, int32& C, const TMap<FCookedPackage*, TArray<FCookedPackage*>>& ReverseEdges)
@@ -6291,6 +6347,8 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 						PerContainerOutCsvFile.CreateOutputFile(*PerContainerCsvPath);
 						Out = &PerContainerOutCsvFile;
 					}
+					TArray<uint64> OnDiskSizes;
+					FChunkEntryCsv::ComputeOnDiskSizes(Chunks, OnDiskSizes);
 					for (int32 EntryIndex=0; EntryIndex < Chunks.Num(); ++EntryIndex)
 					{
 						FIoStoreTocChunkInfo& ChunkInfo = Chunks[EntryIndex];
@@ -6317,7 +6375,7 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 							ClassType = PackageInfo->Get<1>().ToString();
 						}
 
-						Out->AddChunk(Result.ContainerName, EntryIndex, ChunkInfo, PackageId, PackageName, ClassType);
+						Out->AddChunk(Result.ContainerName, EntryIndex, ChunkInfo, PackageId, PackageName, ClassType, OnDiskSizes[EntryIndex]);
 					}
 				}
 			}
@@ -6840,6 +6898,8 @@ void IterateContainerFilesInternal(const FKeyChain& KeyChain, const TMap<FPackag
 		IOSTORE_CPU_SCOPE(WriteCsvFile);
 		FString PackageName;
 		FString ClassType;
+		TArray<uint64> OnDiskSizes;
+		FChunkEntryCsv::ComputeOnDiskSizes(Chunks, OnDiskSizes);
 		for (int32 Index = 0; Index < Chunks.Num(); ++Index)
 		{
 			const FIoStoreTocChunkInfo& ChunkInfo = Chunks[Index];
@@ -6861,7 +6921,7 @@ void IterateContainerFilesInternal(const FKeyChain& KeyChain, const TMap<FPackag
 				ClassType = PackageInfo->Get<1>().ToString();
 			}
 
-			Out->AddChunk(ContainerName, Index, ChunkInfo, PackageId, PackageName, ClassType);
+			Out->AddChunk(ContainerName, Index, ChunkInfo, PackageId, PackageName, ClassType, OnDiskSizes[Index]);
 		}
 	}
 }
