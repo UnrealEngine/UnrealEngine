@@ -1249,6 +1249,11 @@ public:
 	}
 #endif
 
+	const UE::Tasks::FTask& GetDeletePrimitiveSceneInfoTask() const
+	{
+		return DeletePrimitiveSceneInfoTask;
+	}
+
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	void DebugRender(TArrayView<FViewInfo> Views);
 #endif
@@ -1412,6 +1417,8 @@ private:
 #if RHI_RAYTRACING
 	UE::Tasks::FTask CacheRayTracingPrimitivesTask;
 #endif
+	// Deletes the proxies removed by the last Update; their destructors can release render resources (e.g. ray tracing geometry).
+	UE::Tasks::FTask DeletePrimitiveSceneInfoTask;
 
 	FSceneLightInfoUpdates *SceneLightInfoUpdates;
 
