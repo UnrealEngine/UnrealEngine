@@ -18477,7 +18477,12 @@ static void CreateLooseSubobjectsForCPFUO(const UObject* OldObject, UObject* New
 				{
 					if (UPackage* OldSubObjectClassPackage = FindPackage(nullptr, *OldSubObjectClassPath.GetPackageName().ToString()))
 					{
-						NewClass = UE::FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderClass(OldSubObjectClassPackage, NewClass->GetClass(), OldSubObjectClassPath.GetAssetName(), NewClass->GetFlags() & ~RF_Transient);
+						UClass* SuperClass = Params.OptionalOldToNewClassMappings
+							? UE::FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderSuperClass(NewClass, *Params.OptionalOldToNewClassMappings)
+							: UE::FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderSuperClass(NewClass);
+						
+						NewClass = CastChecked<UClass>(UE::FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderType(
+							OldSubObjectClassPackage, NewClass->GetClass(), OldSubObjectClassPath.GetAssetName(), NewClass->GetFlags() & ~RF_Transient, SuperClass));
 					}
 				}
 			}
