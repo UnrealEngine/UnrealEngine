@@ -57,7 +57,7 @@ namespace UE::ModelContextProtocol
 	static constexpr bool DefaultToolSearchEnabled = true;
 
 	// Controls how the ToolsetRegistry adapter surfaces toolset tools. When true
-	// (default), the adapter registers only the list_toolsets / describe_toolset /
+	// (default), the adapter registers only the list_toolsets / describe_toolsets /
 	// call_tool meta-tools and dispatches toolset tools on demand through call_tool.
 	// When false, every toolset tool is registered as a native MCP tool at startup.
 	// Returns DefaultToolSearchEnabled if no provider is installed.

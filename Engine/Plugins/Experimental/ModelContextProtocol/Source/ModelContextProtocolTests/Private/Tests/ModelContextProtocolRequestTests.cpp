@@ -934,7 +934,7 @@ void FModelContextProtocolRequestTests::Define()
 			});
 		}
 
-		Tests::RunTestCase(*this, "rejects non-string describe_toolset names without coercion", [this]()
+		Tests::RunTestCase(*this, "rejects non-string describe_toolsets names without coercion", [this]()
 		{
 			UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
 			const bool bPreviousToolSearch = Settings->bEnableToolSearch;
@@ -942,11 +942,11 @@ void FModelContextProtocolRequestTests::Define()
 			OnToolSearchEnabledChanged().Broadcast();
 			ON_SCOPE_EXIT { Settings->bEnableToolSearch = bPreviousToolSearch; OnToolSearchEnabledChanged().Broadcast(); };
 			IModelContextProtocolModule& Module = IModelContextProtocolModule::GetChecked();
-			const TSharedPtr<IModelContextProtocolTool> Tool = Module.FindTool(TEXT("describe_toolset"));
-			if (!TestTrue("Tool search registered describe_toolset", Tool.IsValid())) { return; }
+			const TSharedPtr<IModelContextProtocolTool> Tool = Module.FindTool(TEXT("describe_toolsets"));
+			if (!TestTrue("Tool search registered describe_toolsets", Tool.IsValid())) { return; }
 			for (const FString Value : {TEXT("null"), TEXT("true"), TEXT("42"), TEXT("{}"), TEXT("[]")})
 			{
-				const FString ParametersJson = TEXT("{\"toolset_name\":") + Value + TEXT("}");
+				const FString ParametersJson = TEXT("{\"toolset_names\":[") + Value + TEXT("]}");
 				TSharedPtr<FJsonObject> Parameters;
 				if (!TestTrue("The describe fixture parses", FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(ParametersJson), Parameters, FJsonSerializer::EFlags::StoreNumbersAsStrings))) { return; }
 				const FModelContextProtocolToolResult Result = Tool->Run(Parameters);
@@ -958,7 +958,7 @@ void FModelContextProtocolRequestTests::Define()
 				const TSharedPtr<FJsonObject>* ContentObject = nullptr;
 				if (!TestTrue("Description content is an object", (*Content)[0].IsValid() && (*Content)[0]->TryGetObject(ContentObject) && ContentObject && ContentObject->IsValid())) { return; }
 					if (!ContentObject) { return; }
-				TestTrue(FString::Printf(TEXT("%s identifies the invalid field"), *Value), (*ContentObject)->GetStringField(TEXT("text")).Contains(TEXT("toolset_name")));
+				TestTrue(FString::Printf(TEXT("%s identifies the invalid field"), *Value), (*ContentObject)->GetStringField(TEXT("text")).Contains(TEXT("toolset_names")));
 			}
 		});
 	});

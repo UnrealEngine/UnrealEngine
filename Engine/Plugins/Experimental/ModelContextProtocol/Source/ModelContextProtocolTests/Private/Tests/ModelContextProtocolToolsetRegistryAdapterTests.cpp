@@ -186,6 +186,14 @@ namespace UE::ModelContextProtocol::Tests
 		}
 		return Out;
 	}
+
+	/** Returns ToolsetName's schema from a describe_toolsets answer, or null when the answer does not describe it. */
+	TSharedPtr<FJsonObject> DescribedToolsetOf(const TSharedPtr<FJsonObject>& Answer, const FString& ToolsetName)
+	{
+		const TSharedPtr<FJsonObject>* Toolsets = nullptr;
+		const TSharedPtr<FJsonObject>* Schema = nullptr;
+		return Answer.IsValid() && Answer->TryGetObjectField(TEXT("toolsets"), Toolsets) && (*Toolsets)->TryGetObjectField(ToolsetName, Schema) ? *Schema : TSharedPtr<FJsonObject>();
+	}
 }
 
 BEGIN_DEFINE_SPEC(FModelContextProtocolToolsetRegistryAdapterTests, "AIAssistant.ModelContextProtocol.ToolsetRegistryAdapter", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
@@ -641,9 +649,9 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 				if (bWrapped)
 				{
 					const TSharedRef<FJsonObject> Arguments = MakeShared<FJsonObject>();
-					Arguments->SetStringField(TEXT("toolset_name"), Toolset->GetToolsetName());
+					Arguments->SetArrayField(TEXT("toolset_names"), { MakeShared<FJsonValueString>(Toolset->GetToolsetName()) });
 					const TSharedRef<FJsonObject> Parameters = MakeShared<FJsonObject>();
-					Parameters->SetStringField(TEXT("name"), TEXT("describe_toolset"));
+					Parameters->SetStringField(TEXT("name"), TEXT("describe_toolsets"));
 					Parameters->SetObjectField(TEXT("arguments"), Arguments);
 					AddExpectedError(TEXT("omitting the output schema"), EAutomationExpectedErrorFlags::Contains, 1);
 					const TSharedPtr<FJsonObject> Result = SendRequest(Server, SessionId, TEXT("tools/call"), Parameters);
@@ -655,6 +663,8 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 					if (!TestEqual(TEXT("wrapped discovery returns schema text"), TextBlocks.Num(), 1)) { return; }
 					TSharedPtr<FJsonObject> DescribedSchema;
 					if (!TestTrue(TEXT("wrapped discovery schema parses"), FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(TextBlocks[0]->GetStringField(TEXT("text"))), DescribedSchema))) { return; }
+					DescribedSchema = DescribedToolsetOf(DescribedSchema, Toolset->GetToolsetName());
+					if (!TestTrue(TEXT("wrapped discovery describes the toolset"), DescribedSchema.IsValid())) { return; }
 					const TArray<TSharedPtr<FJsonValue>>* DescribedTools = nullptr;
 					if (!TestTrue(TEXT("wrapped discovery contains tools"), DescribedSchema->TryGetArrayField(TEXT("tools"), DescribedTools)) || !TestEqual(TEXT("wrapped discovery contains one tool"), DescribedTools->Num(), 1)) { return; }
 					TestFalse(TEXT("wrapped discovery omits only the unsafe output schema"), (*DescribedTools)[0]->AsObject()->HasField(TEXT("outputSchema")));
@@ -730,9 +740,9 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 			const FString SessionId = TEXT("input-copy-session");
 			FServerAccessor::AddInitializedSession(Server, SessionId);
 			const TSharedRef<FJsonObject> Arguments = MakeShared<FJsonObject>();
-			Arguments->SetStringField(TEXT("toolset_name"), Toolset->GetToolsetName());
+			Arguments->SetArrayField(TEXT("toolset_names"), { MakeShared<FJsonValueString>(Toolset->GetToolsetName()) });
 			const TSharedRef<FJsonObject> Parameters = MakeShared<FJsonObject>();
-			Parameters->SetStringField(TEXT("name"), TEXT("describe_toolset"));
+			Parameters->SetStringField(TEXT("name"), TEXT("describe_toolsets"));
 			Parameters->SetObjectField(TEXT("arguments"), Arguments);
 			const TSharedPtr<FJsonObject> Result = SendRequest(Server, SessionId, TEXT("tools/call"), Parameters);
 			if (!TestTrue(TEXT("the toolset description exists"), Result.IsValid())) { return; }
@@ -740,7 +750,10 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 			Result->TryGetBoolField(TEXT("isError"), bIsError);
 			if (Shape == TEXT("cyclic") || Shape == TEXT("null value") || Shape == TEXT("shared expansion") || Shape == TEXT("depth 129"))
 			{
-				TestTrue(TEXT("unserializable input schema rejects discovery"), bIsError);
+				const TArray<TSharedPtr<FJsonObject>> AnswerBlocks = ContentBlocksOfType(Result, TEXT("text"));
+				const TSharedPtr<FJsonObject> Answer = AnswerBlocks.Num() == 1 ? ParseObject(AnswerBlocks[0]->GetStringField(TEXT("text"))) : TSharedPtr<FJsonObject>();
+				const TSharedPtr<FJsonObject>* Errors = nullptr;
+				TestTrue(TEXT("unserializable input schema rejects discovery"), !bIsError && Answer.IsValid() && Answer->TryGetObjectField(TEXT("errors"), Errors) && (*Errors)->HasField(Toolset->GetToolsetName()));
 				TestTrue(TEXT("serialization checking preserves the producer graph"), Shape == TEXT("shared expansion") ? Toolset->InputSchema->Values.Contains(TEXT("left")) : Shape == TEXT("depth 129") ? Toolset->InputSchema->Values.Contains(TEXT("items")) : Node->Values.Contains(TEXT("items")));
 				return;
 			}
@@ -749,6 +762,8 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 			if (!TestEqual(TEXT("discovery returns schema text"), TextBlocks.Num(), 1)) { return; }
 			TSharedPtr<FJsonObject> Described;
 			if (!TestTrue(TEXT("the toolset description parses"), FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(TextBlocks[0]->GetStringField(TEXT("text"))), Described))) { return; }
+			Described = DescribedToolsetOf(Described, Toolset->GetToolsetName());
+			if (!TestTrue(TEXT("the toolset is described"), Described.IsValid())) { return; }
 			const TArray<TSharedPtr<FJsonValue>>* DescribedTools = nullptr;
 			if (!TestTrue(TEXT("discovery contains a tool array"), Described->TryGetArrayField(TEXT("tools"), DescribedTools)) || !TestEqual(TEXT("discovery contains one tool"), DescribedTools->Num(), 1)) { return; }
 			const TSharedPtr<FJsonObject> Tool = (*DescribedTools)[0]->AsObject();
@@ -970,9 +985,9 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 					if (bWrapped)
 					{
 						const TSharedRef<FJsonObject> Arguments = MakeShared<FJsonObject>();
-						Arguments->SetStringField(TEXT("toolset_name"), Toolset->GetToolsetName());
+						Arguments->SetArrayField(TEXT("toolset_names"), { MakeShared<FJsonValueString>(Toolset->GetToolsetName()) });
 						const TSharedRef<FJsonObject> Parameters = MakeShared<FJsonObject>();
-						Parameters->SetStringField(TEXT("name"), TEXT("describe_toolset"));
+						Parameters->SetStringField(TEXT("name"), TEXT("describe_toolsets"));
 						Parameters->SetObjectField(TEXT("arguments"), Arguments);
 						const TSharedPtr<FJsonObject> DescriptionResult = SendRequest(Server, SessionId, TEXT("tools/call"), Parameters);
 						const TArray<TSharedPtr<FJsonObject>> TextBlocks = ContentBlocksOfType(DescriptionResult, TEXT("text"));
@@ -980,7 +995,7 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 						{
 							return;
 						}
-						Catalogue = ParseObject(TextBlocks[0]->GetStringField(TEXT("text")));
+						Catalogue = DescribedToolsetOf(ParseObject(TextBlocks[0]->GetStringField(TEXT("text"))), Toolset->GetToolsetName());
 					}
 					else
 					{

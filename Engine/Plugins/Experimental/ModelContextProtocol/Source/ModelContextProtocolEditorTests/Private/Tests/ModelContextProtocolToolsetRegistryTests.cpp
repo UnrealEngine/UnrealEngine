@@ -11,6 +11,8 @@
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
 #include "Misc/AutomationTest.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -30,7 +32,7 @@ static const FString GreetToolName = MockToolsetName + TEXT(".Greet");
 static const FString AddToolName = MockToolsetName + TEXT(".Add");
 static const FString GreetBareName = TEXT("Greet");
 static const FString ListToolsetsToolName = UE::ModelContextProtocol::ListToolsetsName;
-static const FString DescribeToolsetToolName = UE::ModelContextProtocol::DescribeToolsetName;
+static const FString DescribeToolsetsToolName = UE::ModelContextProtocol::DescribeToolsetsName;
 static const FString CallToolToolName = UE::ModelContextProtocol::CallToolName;
 
 // Returns "true", "false", or "absent" for a boolean MCP hint in a tools/list entry.
@@ -617,7 +619,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 								if (TestTrue("Should have tools array", (*ResultObject)->TryGetArrayField(TEXT("tools"), ToolsArray)))
 								{
 									bool bFoundListToolsets = false;
-									bool bFoundDescribeToolset = false;
+									bool bFoundDescribeToolsets = false;
 									bool bFoundCallTool = false;
 									bool bFoundGreet = false;
 									bool bFoundAdd = false;
@@ -628,10 +630,10 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 										{
 											FString ToolName;
 											(*ToolObject)->TryGetStringField(TEXT("name"), ToolName);
-											if (ToolName == ListToolsetsToolName || ToolName == DescribeToolsetToolName)
+											if (ToolName == ListToolsetsToolName || ToolName == DescribeToolsetsToolName)
 											{
 												bFoundListToolsets |= ToolName == ListToolsetsToolName;
-												bFoundDescribeToolset |= ToolName == DescribeToolsetToolName;
+												bFoundDescribeToolsets |= ToolName == DescribeToolsetsToolName;
 												TestEqual(ToolName + TEXT(" readOnlyHint"), GetToolHint(*ToolObject, TEXT("readOnlyHint")), TEXT("true"));
 											}
 											else if (ToolName == CallToolToolName)
@@ -644,7 +646,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 										}
 									}
 									TestTrue("Should find list_toolsets tool", bFoundListToolsets);
-									TestTrue("Should find describe_toolset tool", bFoundDescribeToolset);
+									TestTrue("Should find describe_toolsets tool", bFoundDescribeToolsets);
 									TestTrue("Should find call_tool tool", bFoundCallTool);
 									TestFalse("Should NOT find Greet tool (toolset tools are not registered)", bFoundGreet);
 									TestFalse("Should NOT find Add tool (toolset tools are not registered)", bFoundAdd);
@@ -757,7 +759,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 			}));
 		});
 
-		LatentIt("should describe toolset via describe_toolset", [this](const FDoneDelegate& Done)
+		LatentIt("should describe one toolset via describe_toolsets", [this](const FDoneDelegate& Done)
 		{
 			InitializeSession(FDoneDelegate::CreateLambda([this, Done]()
 			{
@@ -768,10 +770,10 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				}
 
 				TSharedRef<FJsonObject> ToolArguments = MakeShared<FJsonObject>();
-				ToolArguments->SetStringField(TEXT("toolset_name"), MockToolsetName);
+				ToolArguments->SetArrayField(TEXT("toolset_names"), { MakeShared<FJsonValueString>(MockToolsetName) });
 
 				TSharedRef<FJsonObject> CallParams = MakeShared<FJsonObject>();
-				CallParams->SetStringField(TEXT("name"), DescribeToolsetToolName);
+				CallParams->SetStringField(TEXT("name"), DescribeToolsetsToolName);
 				CallParams->SetObjectField(TEXT("arguments"), ToolArguments);
 
 				TSharedRef<FJsonObject> CallRequest = MakeJsonRpcRequest(TEXT("tools/call"), MakeShared<FJsonValueNumber>(13), CallParams);
@@ -795,12 +797,144 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 										FString Text;
 										if ((*ContentObject)->TryGetStringField(TEXT("text"), Text))
 										{
+											TestTrue("Should key the schema by toolset name", Text.StartsWith(TEXT("{\"toolsets\":{\"") + MockToolsetName));
 											TestTrue("Should contain Greet tool info", Text.Contains(TEXT("Greet")));
 											TestTrue("Should contain Add tool info", Text.Contains(TEXT("Add")));
 										}
 									}
 								}
 							}
+						}
+					}
+					CleanupSession(Done);
+				}, SessionId);
+			}));
+		});
+
+		LatentIt("should describe several toolsets in one describe_toolsets call", [this](const FDoneDelegate& Done)
+		{
+			InitializeSession(FDoneDelegate::CreateLambda([this, Done]()
+			{
+				if (SessionId.IsEmpty())
+				{
+					Done.Execute();
+					return;
+				}
+
+				TSharedRef<FJsonObject> ToolArguments = MakeShared<FJsonObject>();
+				ToolArguments->SetArrayField(TEXT("toolset_names"), { MakeShared<FJsonValueString>(MockToolsetName), MakeShared<FJsonValueString>(TEXT("MissingToolset")) });
+
+				TSharedRef<FJsonObject> CallParams = MakeShared<FJsonObject>();
+				CallParams->SetStringField(TEXT("name"), DescribeToolsetsToolName);
+				CallParams->SetObjectField(TEXT("arguments"), ToolArguments);
+
+				TSharedRef<FJsonObject> CallRequest = MakeJsonRpcRequest(TEXT("tools/call"), MakeShared<FJsonValueNumber>(14), CallParams);
+				SendJsonRpcRequest(CallRequest, [this, Done](FHttpResponsePtr Response, bool bConnected)
+				{
+					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+					{
+						TSharedPtr<FJsonObject> JsonResponse = ParseJsonRpcResponse(Response);
+						const TSharedPtr<FJsonObject>* ResultObject = nullptr;
+						const TArray<TSharedPtr<FJsonValue>>* ContentArray = nullptr;
+						const TSharedPtr<FJsonObject>* ContentObject = nullptr;
+						FString Text;
+						if (TestTrue("Should parse the response", JsonResponse.IsValid())
+							&& TestTrue("Should have result", JsonResponse->TryGetObjectField(TEXT("result"), ResultObject))
+							&& TestTrue("Should have content", (*ResultObject)->TryGetArrayField(TEXT("content"), ContentArray) && ContentArray->Num() >= 1)
+							&& TestTrue("Content should be an object", (*ContentArray)[0]->TryGetObject(ContentObject))
+							&& TestTrue("Should have text", (*ContentObject)->TryGetStringField(TEXT("text"), Text)))
+						{
+							TSharedPtr<FJsonObject> Batch;
+							const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Text);
+							const TSharedPtr<FJsonObject>* Toolsets = nullptr;
+							const TSharedPtr<FJsonObject>* Errors = nullptr;
+							if (TestTrue("Text should be a JSON object", FJsonSerializer::Deserialize(Reader, Batch) && Batch.IsValid())
+								&& TestTrue("Should have toolsets", Batch->TryGetObjectField(TEXT("toolsets"), Toolsets))
+								&& TestTrue("Should have errors", Batch->TryGetObjectField(TEXT("errors"), Errors)))
+							{
+								const TSharedPtr<FJsonObject>* MockSchema = nullptr;
+								if (TestTrue("Should describe the known toolset", (*Toolsets)->TryGetObjectField(MockToolsetName, MockSchema)))
+								{
+									TestTrue("Schema should list its tools", (*MockSchema)->HasTypedField<EJson::Array>(TEXT("tools")));
+								}
+								TestTrue("Should report the unknown toolset", (*Errors)->HasField(TEXT("MissingToolset")));
+								TestFalse("Should not describe the unknown toolset", (*Toolsets)->HasField(TEXT("MissingToolset")));
+							}
+						}
+					}
+					CleanupSession(Done);
+				}, SessionId);
+			}));
+		});
+
+		LatentIt("should reject toolset_names that holds a value other than a non-empty string", [this](const FDoneDelegate& Done)
+		{
+			InitializeSession(FDoneDelegate::CreateLambda([this, Done]()
+			{
+				if (SessionId.IsEmpty())
+				{
+					Done.Execute();
+					return;
+				}
+
+				TSharedRef<FJsonObject> ToolArguments = MakeShared<FJsonObject>();
+				ToolArguments->SetArrayField(TEXT("toolset_names"), { MakeShared<FJsonValueString>(MockToolsetName), MakeShared<FJsonValueNumber>(7) });
+
+				TSharedRef<FJsonObject> CallParams = MakeShared<FJsonObject>();
+				CallParams->SetStringField(TEXT("name"), DescribeToolsetsToolName);
+				CallParams->SetObjectField(TEXT("arguments"), ToolArguments);
+
+				TSharedRef<FJsonObject> CallRequest = MakeJsonRpcRequest(TEXT("tools/call"), MakeShared<FJsonValueNumber>(15), CallParams);
+				SendJsonRpcRequest(CallRequest, [this, Done](FHttpResponsePtr Response, bool bConnected)
+				{
+					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+					{
+						TSharedPtr<FJsonObject> JsonResponse = ParseJsonRpcResponse(Response);
+						const TSharedPtr<FJsonObject>* ResultObject = nullptr;
+						if (TestTrue("Should parse the response", JsonResponse.IsValid())
+							&& TestTrue("Should have result", JsonResponse->TryGetObjectField(TEXT("result"), ResultObject)))
+						{
+							bool bIsError = false;
+							(*ResultObject)->TryGetBoolField(TEXT("isError"), bIsError);
+							TestTrue("Should return an error for a non-string name", bIsError);
+						}
+					}
+					CleanupSession(Done);
+				}, SessionId);
+			}));
+		});
+
+		LatentIt("should reject a describe_toolsets call without toolset_names", [this](const FDoneDelegate& Done)
+		{
+			InitializeSession(FDoneDelegate::CreateLambda([this, Done]()
+			{
+				if (SessionId.IsEmpty())
+				{
+					Done.Execute();
+					return;
+				}
+
+				// A string toolset_name is not a substitute for the toolset_names array.
+				TSharedRef<FJsonObject> ToolArguments = MakeShared<FJsonObject>();
+				ToolArguments->SetStringField(TEXT("toolset_name"), MockToolsetName);
+
+				TSharedRef<FJsonObject> CallParams = MakeShared<FJsonObject>();
+				CallParams->SetStringField(TEXT("name"), DescribeToolsetsToolName);
+				CallParams->SetObjectField(TEXT("arguments"), ToolArguments);
+
+				TSharedRef<FJsonObject> CallRequest = MakeJsonRpcRequest(TEXT("tools/call"), MakeShared<FJsonValueNumber>(16), CallParams);
+				SendJsonRpcRequest(CallRequest, [this, Done](FHttpResponsePtr Response, bool bConnected)
+				{
+					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+					{
+						TSharedPtr<FJsonObject> JsonResponse = ParseJsonRpcResponse(Response);
+						const TSharedPtr<FJsonObject>* ResultObject = nullptr;
+						if (TestTrue("Should parse the response", JsonResponse.IsValid())
+							&& TestTrue("Should have result", JsonResponse->TryGetObjectField(TEXT("result"), ResultObject)))
+						{
+							bool bIsError = false;
+							(*ResultObject)->TryGetBoolField(TEXT("isError"), bIsError);
+							TestTrue("Should return an error without toolset_names", bIsError);
 						}
 					}
 					CleanupSession(Done);

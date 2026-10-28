@@ -12,7 +12,7 @@
 namespace UE::ModelContextProtocol
 {
 	inline constexpr TCHAR ListToolsetsName[] = TEXT("list_toolsets");
-	inline constexpr TCHAR DescribeToolsetName[] = TEXT("describe_toolset");
+	inline constexpr TCHAR DescribeToolsetsName[] = TEXT("describe_toolsets");
 	inline constexpr TCHAR CallToolName[] = TEXT("call_tool");
 }
 
@@ -44,17 +44,17 @@ private:
 };
 
 /**
- * Returns detailed information about a specific toolset including all tool names,
- * descriptions, and input schemas. Use this to inspect a toolset before calling its tools.
+ * Returns detailed information about one or more toolsets, including all tool names,
+ * descriptions, and input schemas. Use this to inspect toolsets before calling their tools.
  */
-struct FDescribeToolsetTool : IModelContextProtocolTool
+struct FDescribeToolsetsTool : IModelContextProtocolTool
 {
-	explicit FDescribeToolsetTool(FDescribeToolsetDelegate InDelegate);
+	explicit FDescribeToolsetsTool(FDescribeToolsetDelegate InDelegate);
 
-	virtual FString GetName() const override { return UE::ModelContextProtocol::DescribeToolsetName; }
+	virtual FString GetName() const override { return UE::ModelContextProtocol::DescribeToolsetsName; }
 	virtual FString GetDescription() const override
 	{
-		return TEXT("Get detailed information about a toolset including all tool names, descriptions, and input schemas.");
+		return TEXT("Get detailed information about one or more toolsets, including all tool names, descriptions, and input schemas. Returns {\"toolsets\": {name: schema}, \"errors\": {name: message}}.");
 	}
 	virtual TSharedPtr<FJsonObject> GetInputJsonSchema() const override;
 	virtual TSharedPtr<FJsonObject> GetAnnotations() const override;
@@ -67,7 +67,7 @@ private:
 /**
  * Calls a single tool by name without registering it as a native MCP tool.
  * Provide toolset_name to call a tool inside a toolset; omit it to call a top-level MCP tool.
- * Use list_toolsets and describe_toolset to discover available tools and their input schemas.
+ * Use list_toolsets and describe_toolsets to discover available tools and their input schemas.
  */
 struct FCallTool : IModelContextProtocolTool
 {
@@ -76,7 +76,7 @@ struct FCallTool : IModelContextProtocolTool
 	virtual FString GetName() const override { return UE::ModelContextProtocol::CallToolName; }
 	virtual FString GetDescription() const override
 	{
-		return TEXT("Call a tool by name. Provide toolset_name to call a toolset tool, or omit it to call a top-level MCP tool. Use list_toolsets and describe_toolset to discover available tools and their input schemas.");
+		return TEXT("Call a tool by name. Provide toolset_name to call a toolset tool, or omit it to call a top-level MCP tool. Use list_toolsets and describe_toolsets to discover available tools and their input schemas.");
 	}
 	virtual TSharedPtr<FJsonObject> GetInputJsonSchema() const override;
 	virtual void RunAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, const FResultCallback& OnComplete) override;

@@ -37,7 +37,7 @@ namespace UE::ModelContextProtocol::Private
 		return UE::ToolsetRegistry::FToolsetRegistry::Get();
 	}
 
-	// Whether this server offers `Toolset` to its clients at all. Some toolsets answer only for the host that dispatched the call, reached through the id of the call that invoked them; our clients dispatch calls of their own carrying no such id, so every tool in one of those could only refuse. Those are left out of registration, of `list_toolsets`, and of `describe_toolset`, rather than offered as tools that cannot work.
+	// Whether this server offers `Toolset` to its clients at all. Some toolsets answer only for the host that dispatched the call, reached through the id of the call that invoked them; our clients dispatch calls of their own carrying no such id, so every tool in one of those could only refuse. Those are left out of registration, of `list_toolsets`, and of `describe_toolsets`, rather than offered as tools that cannot work.
 	bool IsOfferedToClients(const UE::ToolsetRegistry::FToolset& Toolset)
 	{
 		return Toolset.AnswersUnattributedCalls();
@@ -665,7 +665,7 @@ void FToolsetRegistryToolAdapterManager::RegisterTools()
 			return GetToolsetCatalogText();
 		})));
 
-		RegisterMetaTool(MakeShared<FDescribeToolsetTool>(FDescribeToolsetDelegate([this](const FString& ToolsetName)
+		RegisterMetaTool(MakeShared<FDescribeToolsetsTool>(FDescribeToolsetDelegate([this](const FString& ToolsetName)
 		{
 			return GetToolsetSchemaText(ToolsetName);
 		})));

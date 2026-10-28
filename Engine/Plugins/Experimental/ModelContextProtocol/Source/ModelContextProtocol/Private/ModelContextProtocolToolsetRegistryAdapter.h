@@ -47,7 +47,7 @@ private:
 /**
  * Registers and manages ToolsetRegistry tool adapters with the MCP module.
  * In eager mode (bEnableToolSearch = false), every toolset tool is registered as a native MCP tool at startup.
- * In tool-search mode (bEnableToolSearch = true), only list_toolsets, describe_toolset, and call_tool are registered; toolset tools are dispatched through call_tool without being registered.
+ * In tool-search mode (bEnableToolSearch = true), only list_toolsets, describe_toolsets, and call_tool are registered; toolset tools are dispatched through call_tool without being registered.
  */
 struct FToolsetRegistryToolAdapterManager
 {
@@ -57,7 +57,7 @@ struct FToolsetRegistryToolAdapterManager
 
 	/**
 	 * Enumerates ToolsetRegistry tools and registers them with the MCP module.
-	 * In eager mode, registers all tool adapters directly. In tool-search mode, registers list_toolsets, describe_toolset, and call_tool for on-demand discovery and dispatch.
+	 * In eager mode, registers all tool adapters directly. In tool-search mode, registers list_toolsets, describe_toolsets, and call_tool for on-demand discovery and dispatch.
 	 */
 	void RegisterTools();
 
