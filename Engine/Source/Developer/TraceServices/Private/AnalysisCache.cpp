@@ -21,7 +21,9 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogAnalysisCache, Log, All);
 
-namespace TraceServices {
+namespace TraceServices
+{
+
 //////////////////////////////////////////////////////////////////////
 FAnalysisCache::FFileContents::FFileContents(const TCHAR* FilePath)
 	: CacheFilePath(FilePath)
@@ -157,7 +159,7 @@ uint16 FAnalysisCache::FFileContents::GetFlags(FCacheId InId)
 	}
 	return 0;
 }
-	
+
 //////////////////////////////////////////////////////////////////////
 FMutableMemoryView FAnalysisCache::FFileContents::GetUserData(FCacheId InId)
 {
@@ -212,7 +214,7 @@ void FAnalysisCache::FFileContents::SaveVersion1Index(FCbWriter& Writer)
 		Writer.AddBinary(&Entry, sizeof(FBlockEntry));
 	}
 	Writer.EndArray();
-	
+
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -223,13 +225,13 @@ bool FAnalysisCache::FFileContents::SaveVersion1(IFileHandle* File)
 	Writer << "Version" << 1;
 	SaveVersion1Index(Writer);
 	Writer.EndObject();
-	
+
 	FCbPackage Package(Writer.Save().AsObject());
 
 	FUniqueBuffer Buffer = FUniqueBuffer::Alloc(ReservedSizeV1);
 	FBufferWriter BufferWriter(Buffer.GetData(), Buffer.GetSize());
 	Package.Save(BufferWriter);
-	
+
 	return File->Write((uint8*)Buffer.GetData(), Buffer.GetSize());
 }
 
@@ -237,7 +239,7 @@ bool FAnalysisCache::FFileContents::SaveVersion1(IFileHandle* File)
 bool FAnalysisCache::FFileContents::SaveVersion2(IFileHandle* File)
 {
 	check (Version != 0);
-	
+
 	// Header
 	ANSICHAR Magic[] = "UC";
 	File->Write((uint8*)Magic,2);
@@ -249,13 +251,13 @@ bool FAnalysisCache::FFileContents::SaveVersion2(IFileHandle* File)
 	Writer.BeginObject();
 	SaveVersion1Index(Writer);
 	Writer.EndObject();
-	
+
 	FCbPackage Package(Writer.Save().AsObject());
-	
+
 	FUniqueBuffer Buffer = FUniqueBuffer::Alloc(ReservedSizeV2);
 	FBufferWriter BufferWriter(Buffer.GetData(), Buffer.GetSize());
 	Package.Save(BufferWriter);
-	
+
 	return File->Write((uint8*)Buffer.GetData(), Buffer.GetSize());
 }
 
@@ -346,7 +348,7 @@ void FAnalysisCache::FFileContents::LoadVersion1Index(const FCbPackage& Package)
 
 	FCbArrayView BlockArray = Package.GetObject().Find(ANSITEXTVIEW("Blocks")).AsArrayView();
 	Blocks.Reserve(static_cast<int32>(BlockArray.Num()));
-	
+
 	for (FCbFieldView BlockEntryView : BlockArray)
 	{
 		FBlockEntry& Block = Blocks.AddZeroed_GetRef();
@@ -360,23 +362,23 @@ bool FAnalysisCache::FFileContents::LoadVersion1(IFileHandle* File)
 {
 	FUniqueBuffer Buffer = FUniqueBuffer::Alloc(ReservedSizeV1);
 	File->Read((uint8*)Buffer.GetData(), Buffer.GetSize());
-	
+
 	FMemoryReaderView Ar(MakeArrayView<uint8>((uint8*)Buffer.GetData(), IntCastChecked<int32>(Buffer.GetSize())));
-	
+
 	FCbPackage Package;
 	if (!Package.TryLoad(Ar))
 	{
 		return false;
 	}
-	
+
 	Version = Package.GetObject().Find("Version").AsUInt32();
-	
+
 	LoadVersion1Index(Package);
 
 	return true;
 }
 
-	
+
 //////////////////////////////////////////////////////////////////////
 bool FAnalysisCache::FFileContents::LoadVersion2(IFileHandle* File)
 {
@@ -395,7 +397,7 @@ bool FAnalysisCache::FFileContents::LoadVersion2(IFileHandle* File)
 
 	return true;
 }
-	
+
 //////////////////////////////////////////////////////////////////////
 uint64 FAnalysisCache::FFileContents::UpdateBlock(FMemoryView Block, BlockKeyType BlockKey)
 {
@@ -407,7 +409,7 @@ uint64 FAnalysisCache::FFileContents::UpdateBlock(FMemoryView Block, BlockKeyTyp
 
 	const int32 EntryIndex = Algo::BinarySearchBy(Blocks, BlockKey, [&](const FBlockEntry& InEntry) { return InEntry.BlockKey; });
 	const FIoHash CurrentHash = FIoHash::HashBuffer(Block);
-	
+
 	if (EntryIndex != INDEX_NONE)
 	{
 		FBlockEntry& Entry = Blocks[EntryIndex];
@@ -416,7 +418,7 @@ uint64 FAnalysisCache::FFileContents::UpdateBlock(FMemoryView Block, BlockKeyTyp
 		{
 			//todo: Add compression
 			File->Seek(Entry.Offset);
-			if(!File->Write((const uint8*)Block.GetData(), Block.GetSize()))
+			if (!File->Write((const uint8*)Block.GetData(), Block.GetSize()))
 			{
 				UE_LOGF(LogAnalysisCache, Error, "Failed to update block 0x%x at offset %" UINT64_FMT " kb", BlockKey, Entry.Offset / 1024);
 				return 0;
@@ -433,7 +435,7 @@ uint64 FAnalysisCache::FFileContents::UpdateBlock(FMemoryView Block, BlockKeyTyp
 		check(bSeekResult);
 		const uint64 Offset = File->Tell();
 		checkf(Offset >= ReservedSizeV2, TEXT("Offset (%" UINT64_FMT ") is larger than reserved size (%u)"), Offset, ReservedSizeV2);
-		if(!File->Write((const uint8*) Block.GetData(), Block.GetSize()))
+		if (!File->Write((const uint8*) Block.GetData(), Block.GetSize()))
 		{
 			UE_LOGF(LogAnalysisCache, Error, "Failed to update block 0x%x at offset %" UINT64_FMT " kb", BlockKey, Offset / 1024);
 			return 0;
@@ -457,7 +459,7 @@ uint64 FAnalysisCache::FFileContents::LoadBlock(FMutableMemoryView Block, BlockK
 	{
 		return 0;
 	}
-	
+
 	const int32 EntryIndex = Algo::BinarySearchBy(Blocks, BlockKey, [&](const FBlockEntry& InEntry) { return InEntry.BlockKey; });
 	if (EntryIndex == INDEX_NONE)
 	{
@@ -467,7 +469,7 @@ uint64 FAnalysisCache::FFileContents::LoadBlock(FMutableMemoryView Block, BlockK
 
 	const FBlockEntry& Entry = Blocks[EntryIndex];
 	check(Entry.UncompressedSize <= Block.GetSize());
-	
+
 	if (!File->Seek(Entry.Offset))
 	{
 		UE_LOGF(LogAnalysisCache, Error, "Block 0x%x was located on an invalid offset %" UINT64_FMT " kb.", BlockKey, Entry.Offset / 1024);
@@ -506,7 +508,7 @@ IFileHandle* FAnalysisCache::FFileContents::GetFileHandleForWrite()
 
 	return CacheFileWrite.Get();
 }
-	
+
 //////////////////////////////////////////////////////////////////////
 IFileHandle* FAnalysisCache::FFileContents::GetFileHandleForRead()
 {
@@ -514,7 +516,7 @@ IFileHandle* FAnalysisCache::FFileContents::GetFileHandleForRead()
 	{
 		return nullptr;
 	}
-	
+
 	if (CacheFile.IsValid())
 	{
 		return CacheFile.Get();
@@ -532,10 +534,10 @@ IFileHandle* FAnalysisCache::FFileContents::GetFileHandleForRead()
 		bTransientMode = true;
 		return nullptr;
 	}
-	
+
 	return CacheFile.Get();
 }
-	
+
 //////////////////////////////////////////////////////////////////////
 FAnalysisCache::FAnalysisCache(const TCHAR* Path)
 	: Stats()
@@ -561,9 +563,10 @@ FAnalysisCache::~FAnalysisCache()
 {
 	// Remove all references to cached block, forcing them to write.
 	CachedBlocks.Empty();
+
 	// Delete file contents wrapper
 	Contents.Reset();
-	
+
 	UE_LOGF(LogAnalysisCache, Display, "Closing analysis cache, %0.2f MiB read, %0.2f MiB written.",
 	       double(Stats.BytesRead) / (1024.0 * 1024.0), double(Stats.BytesWritten) / (1024.0 * 1024.0));
 }
@@ -590,10 +593,11 @@ FSharedBuffer FAnalysisCache::CreateBlocks(FCacheId CacheId, uint32 BlockCount)
 	const uint64 TotalBytes = IAnalysisCache::BlockSizeBytes * BlockCount;
 	void* Block = FMemory::Malloc(TotalBytes, BlockAlignment);
 	FMemory::Memzero(Block, TotalBytes);
-	FSharedBuffer Blocks = FSharedBuffer::TakeOwnership(Block, TotalBytes, [this, CacheId, BlockIndex](void* InBlock, uint64 Size)
-	{
-		ReleaseBlocks((uint8*)InBlock, CacheId, BlockIndex, Size);
-	});
+	FSharedBuffer Blocks = FSharedBuffer::TakeOwnership(Block, TotalBytes,
+		[this, CacheId, BlockIndex](void* InBlock, uint64 Size)
+		{
+			ReleaseBlocks((uint8*)InBlock, CacheId, BlockIndex, Size);
+		});
 
 	// Increment the block count
 	IndexBlockCount[CacheId] += BlockCount;
@@ -616,11 +620,11 @@ FSharedBuffer FAnalysisCache::GetBlocks(FCacheId CacheId, uint32 BlockIndexStart
 	const uint32 ExistingBlockCount = IndexBlockCount.FindOrAdd(CacheId);
 	if (BlockIndexStart >= ExistingBlockCount || (BlockIndexStart + BlockCount) > ExistingBlockCount)
 	{
-		UE_LOGF(LogAnalysisCache, Error, "Block range %u to %u is invalid for cache id %u.", BlockIndexStart,
-		       BlockIndexStart + BlockCount, CacheId);
+		UE_LOGF(LogAnalysisCache, Error, "Block range %u to %u is invalid for cache id %u.",
+			BlockIndexStart, BlockIndexStart + BlockCount, CacheId);
 		return FSharedBuffer();
 	}
-	
+
 	// Look in our currently help block cache
 	// todo: Cached blocks are only keyed on first block index. What if a different range is requested? Overlap.
 	if (FSharedBuffer* Block = CachedBlocks.Find(CacheBlockKey))
@@ -639,12 +643,13 @@ FSharedBuffer FAnalysisCache::GetBlocks(FCacheId CacheId, uint32 BlockIndexStart
 		const uint64 BytesRead = Contents->LoadBlock(BlockView, BlockKey);
 		Stats.BytesRead += BytesRead;
 	}
-	
+
 	// Take ownership of memory and register freeing callback.
-	FSharedBuffer Blocks = FSharedBuffer::TakeOwnership(BlockBuffer, TotalBytes, [this, CacheId, BlockIndexStart](void* Block, uint64 Size)
-	{
-		ReleaseBlocks((uint8*)Block, CacheId, BlockIndexStart, Size);
-	});
+	FSharedBuffer Blocks = FSharedBuffer::TakeOwnership(BlockBuffer, TotalBytes,
+		[this, CacheId, BlockIndexStart](void* Block, uint64 Size)
+		{
+			ReleaseBlocks((uint8*)Block, CacheId, BlockIndexStart, Size);
+		});
 
 	// Add the blocks into our internal caching mechanism
 	if (!(Contents->GetFlags(CacheId) & ECacheFlags_NoGlobalCaching))
@@ -667,7 +672,12 @@ void FAnalysisCache::ReleaseBlocks(uint8* BlockBuffer, FCacheId CacheId, uint32 
 		const uint64 BytesWritten = Contents->UpdateBlock(BlockView, BlockKey);
 		Stats.BytesWritten += BytesWritten;
 	}
+
+	// This is the delete function of the buffer CreateBlocks or GetBlocks allocated (FSharedBuffer::TakeOwnership),
+	// so it frees the memory too.
+	FMemory::Free(BlockBuffer);
 }
 
 /////////////////////////////////////////////////////////////////////
+
 } //namespace TraceServices
