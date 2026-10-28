@@ -535,6 +535,8 @@ void FSlateViewportInfo::ResizeViewport(FIntPoint ExtentToResizeTo, bool bInFull
 	FHDRMetaData NewHDRMetaData;
 	HDRGetMetaDataForWindow(NewHDRMetaData, Window->GetPositionInScreen(), Window->GetPositionInScreen() + Window->GetSizeInScreen(), Window->GetNativeWindow()->GetOSWindowHandle());
 
+	const bool bHDROutputChanged = NewHDRMetaData.bHDRSupported != HDRMetaData.bHDRSupported;
+
 	bool bHDRStale = false;
 	bHDRStale |= NewHDRMetaData.DisplayOutputFormat != HDRMetaData.DisplayOutputFormat;
 	bHDRStale |= NewHDRMetaData.DisplayColorGamut   != HDRMetaData.DisplayColorGamut;
@@ -593,6 +595,11 @@ void FSlateViewportInfo::ResizeViewport(FIntPoint ExtentToResizeTo, bool bInFull
 		if (bHDRStale)
 		{
 			Window->Invalidate(EInvalidateWidgetReason::Paint);
+		}
+
+		if (bHDROutputChanged)
+		{
+			Renderer.OnWindowHDRChanged().Broadcast(*Window, HDRMetaData.bHDRSupported);
 		}
 	}
 	else if (bLuminanceStale)

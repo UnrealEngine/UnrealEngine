@@ -16,6 +16,7 @@ class UObject;
 // ULyraGameSettingRegistry
 //--------------------------------------
 
+class UGameSetting;
 class UGameSettingCollection;
 class ULyraLocalPlayer;
 
@@ -48,11 +49,17 @@ public:
 	
 	virtual void SaveChanges() override;
 
+	//~UObject interface
+	virtual void BeginDestroy() override;
+	//~End of UObject interface
+
 protected:
 	virtual void OnInitialize(ULocalPlayer* InLocalPlayer) override;
 	virtual bool IsFinishedInitializing() const override;
 
 	UGameSettingCollection* InitializeVideoSettings(ULyraLocalPlayer* InLocalPlayer);
+	/** Refreshes this setting when the game window's HDR output changes. */
+	void RefreshWhenWindowHDRChanges(UGameSetting* Setting);
 	void InitializeVideoSettings_FrameRates(UGameSettingCollection* Screen, ULyraLocalPlayer* InLocalPlayer);
 	void AddPerformanceStatPage(UGameSettingCollection* Screen, ULyraLocalPlayer* InLocalPlayer);
 
@@ -80,4 +87,8 @@ protected:
 	TObjectPtr<UGameSettingCollection> GamepadSettings;
 
 	FTSTicker::FDelegateHandle DLCTickHandle;
+
+	TArray<TWeakObjectPtr<UGameSetting>> WindowHDRSettings;
+	FDelegateHandle WindowHDRChangedHandle;
+	FTSTicker::FDelegateHandle WindowHDRRefreshTickHandle;
 };

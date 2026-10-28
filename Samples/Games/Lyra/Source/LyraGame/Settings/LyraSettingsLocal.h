@@ -81,6 +81,13 @@ private:
 	bool bInFrontEndForPerformancePurposes = false;
 
 	//////////////////////////////////////////////////////////////////
+	// HDR calibration
+
+public:
+	/** Applies the HDR settings to their CVars now; the HDR sink otherwise only runs after a CVar change. */
+	static void RefreshHDRCVars();
+
+	//////////////////////////////////////////////////////////////////
 	// Performance stats
 public:
 	/** Returns the display mode for the specified performance stat */

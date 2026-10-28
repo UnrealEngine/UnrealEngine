@@ -2,10 +2,12 @@
 
 #include "LyraGameSettingRegistry.h"
 
+#include "Framework/Application/SlateApplication.h"
 #include "GameSettingCollection.h"
 #include "LyraSettingsLocal.h"
 #include "LyraSettingsShared.h"
 #include "Player/LyraLocalPlayer.h"
+#include "Rendering/SlateRenderer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LyraGameSettingRegistry)
 
@@ -70,6 +72,26 @@ void ULyraGameSettingRegistry::OnInitialize(ULocalPlayer* InLocalPlayer)
 
 	GamepadSettings = InitializeGamepadSettings(LyraLocalPlayer);
 	RegisterSetting(GamepadSettings);
+}
+
+void ULyraGameSettingRegistry::BeginDestroy()
+{
+	if (WindowHDRChangedHandle.IsValid() && FSlateApplication::IsInitialized())
+	{
+		if (FSlateRenderer* const Renderer = FSlateApplication::Get().GetRenderer())
+		{
+			Renderer->OnWindowHDRChanged().Remove(WindowHDRChangedHandle);
+		}
+	}
+	WindowHDRChangedHandle.Reset();
+
+	if (WindowHDRRefreshTickHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(WindowHDRRefreshTickHandle);
+		WindowHDRRefreshTickHandle.Reset();
+	}
+
+	Super::BeginDestroy();
 }
 
 void ULyraGameSettingRegistry::SaveChanges()

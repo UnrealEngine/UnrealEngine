@@ -2,13 +2,21 @@
 
 #include "LyraHDRCalibrationEditor.h"
 
+#include "AnalogSlider.h"
 #include "ColorManagement/TransferFunctions.h"
 #include "CommonButtonBase.h"
 #include "CommonRichTextBlock.h"
 #include "Components/Image.h"
 #include "Components/WidgetSwitcher.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+#include "GameSettingValueDiscreteDynamic.h"
 #include "GameSettingValueScalar.h"
+#include "HAL/IConsoleManager.h"
+#include "HDRHelper.h"
+#include "Settings/CustomSettings/LyraSettingAction_HDRCalibrationEditor.h"
 #include "Settings/LyraSettingsLocal.h"
+#include "Widgets/SWindow.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LyraHDRCalibrationEditor)
 
@@ -18,9 +26,35 @@ struct FGeometry;
 
 namespace HDRCalibrationEditor
 {
-	const float JoystickDeadZone = .2f;
-	const float HDRCalibrationChangeSpeed = .01f;
-	const float HDRCalibrationMinimumPQ = .51f; // about 102 nits, first hundredths value about SDR
+	const float HDRCalibrationStepPQ = .01f;
+	const float HDRCalibrationMinimumPQ = .51f; // About 102 nits: the first hundredth above SDR white.
+
+	float SliderToPQ(float SliderValue)
+	{
+		return FMath::Lerp(HDRCalibrationMinimumPQ, 1.f, SliderValue);
+	}
+
+	float PQToSlider(float PQ)
+	{
+		return (PQ - HDRCalibrationMinimumPQ) / (1.f - HDRCalibrationMinimumPQ);
+	}
+
+	/** Returns the game display's reported peak, ignoring saved calibration. */
+	float GetDisplayMaxLuminanceNits()
+	{
+		const TSharedPtr<SWindow> Window = GEngine && GEngine->GameViewport ? GEngine->GameViewport->GetWindow() : nullptr;
+		if (Window && Window->GetNativeWindow())
+		{
+			FHDRMetaData MetaData;
+			const FVector2D TopLeft = Window->GetPositionInScreen();
+			HDRGetMetaDataForWindow(MetaData, TopLeft, TopLeft + Window->GetSizeInScreen(), Window->GetNativeWindow()->GetOSWindowHandle());
+			if (MetaData.bHDRSupported)
+			{
+				return MetaData.MaximumLuminanceInNits;
+			}
+		}
+		return UE_HDR_DEFAULT_MAX_LUMINANCE_NITS;
+	}
 }
 
 ULyraHDRCalibrationEditor::ULyraHDRCalibrationEditor(const FObjectInitializer& Initializer)
@@ -34,19 +68,21 @@ void ULyraHDRCalibrationEditor::NativeOnActivated()
 {
 	Super::NativeOnActivated();
 
-	// Render UI to 10000 nits for calibration.
-	IConsoleVariable* const CVarUILevel = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.Level"));
-	bStartingUILevel = CVarUILevel->GetFloat();
-	CVarUILevel->SetWithCurrentPriority(1.f);
 	ULyraSettingsLocal* const Settings = ULyraSettingsLocal::Get();
-	bStartingUILuminance = Settings->GetHDRUILuminanceNits();
-	Settings->SetHDRUILuminanceNits(10000.f);
-	bStartingUILuminanceSeparate = Settings->IsHDRUILuminanceSeparate();
-	Settings->SetHDRUILuminanceSeparate(true);
 
-	const float MaxLuminance = Settings->GetMaximumHDRDisplayNits() / 10000.f;
-	MaxLuminancePQ = UE::Color::EncodeNormalizedToST2084(MaxLuminance);
-	OnMaxLuminanceChange(MaxLuminance);
+	const float StartingNits = Settings->IsHDRCalibrationUsed() ? float(Settings->GetMaximumHDRDisplayNits()) : HDRCalibrationEditor::GetDisplayMaxLuminanceNits();
+
+	// Bypass the 8-bit UI target to preserve calibration precision.
+	IConsoleVariable* const CVarUICompositeMode = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.CompositeMode"));
+	StartingUICompositeMode = CVarUICompositeMode->GetInt();
+	CVarUICompositeMode->SetWithCurrentPriority(0);
+
+	Slider_MaxLuminance->SetMinValue(0.f);
+	Slider_MaxLuminance->SetMaxValue(1.f);
+	Slider_MaxLuminance->SetStepSize(HDRCalibrationEditor::HDRCalibrationStepPQ / (1.f - HDRCalibrationEditor::HDRCalibrationMinimumPQ));
+	SetMaxLuminancePQ(UE::Color::EncodeST2084(StartingNits));
+	Slider_MaxLuminance->SetValue(HDRCalibrationEditor::PQToSlider(MaxLuminancePQ));
+	Slider_MaxLuminance->OnValueChanged.AddUniqueDynamic(this, &ULyraHDRCalibrationEditor::HandleSliderValueChanged);
 
 	Button_Done->OnClicked().AddUObject(this, &ULyraHDRCalibrationEditor::HandleDoneClicked);
 
@@ -59,12 +95,11 @@ void ULyraHDRCalibrationEditor::NativeOnActivated()
 
 void ULyraHDRCalibrationEditor::NativeOnDeactivated()
 {
-	// Restore UI CVars.
-	IConsoleVariable* const CVarUILevel = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.Level"));
-	CVarUILevel->SetWithCurrentPriority(bStartingUILevel);
-	ULyraSettingsLocal* const Settings = ULyraSettingsLocal::Get();
-	Settings->SetHDRUILuminanceNits(bStartingUILuminance);
-	Settings->SetHDRUILuminanceSeparate(bStartingUILuminanceSeparate);
+	Slider_MaxLuminance->OnValueChanged.RemoveAll(this);
+	Button_Done->OnClicked().RemoveAll(this);
+	Button_Back->OnClicked().RemoveAll(this);
+
+	IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.CompositeMode"))->SetWithCurrentPriority(StartingUICompositeMode);
 
 	Super::NativeOnDeactivated();
 }
@@ -78,31 +113,29 @@ bool ULyraHDRCalibrationEditor::ExecuteActionForSetting_Implementation(FGameplay
 		{
 			ValueSetting = Cast<UGameSettingValueScalar>(ChildSettings[0]);
 		}
+		if (const ULyraSettingAction_HDRCalibrationEditor* CalibrationAction = Cast<ULyraSettingAction_HDRCalibrationEditor>(InSetting))
+		{
+			CalibrationUsedSetting = CalibrationAction->GetCalibrationUsedSetting();
+		}
 	}
 
 	return true;
 }
 
-FReply ULyraHDRCalibrationEditor::NativeOnAnalogValueChanged(const FGeometry& InGeometry, const FAnalogInputEvent& InAnalogEvent)
+UWidget* ULyraHDRCalibrationEditor::NativeGetDesiredFocusTarget() const
 {
-	if (InAnalogEvent.GetKey() == EKeys::Gamepad_LeftY && FMath::Abs(InAnalogEvent.GetAnalogValue()) >= HDRCalibrationEditor::JoystickDeadZone)
-	{
-		const float UnclampedPQ = MaxLuminancePQ + InAnalogEvent.GetAnalogValue() * HDRCalibrationEditor::HDRCalibrationChangeSpeed;
-		MaxLuminancePQ = FMath::Clamp(UnclampedPQ, HDRCalibrationEditor::HDRCalibrationMinimumPQ, 1.f);
-		OnMaxLuminanceChange(UE::Color::DecodeNormalizedFromST2084(MaxLuminancePQ));
-		
-		return FReply::Handled();
-	}
-	return Super::NativeOnAnalogValueChanged(InGeometry, InAnalogEvent);
+	return Slider_MaxLuminance;
 }
 
-FReply ULyraHDRCalibrationEditor::NativeOnMouseWheel(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+void ULyraHDRCalibrationEditor::HandleSliderValueChanged(float Value)
 {
-	const float UnclampedPQ = MaxLuminancePQ + InMouseEvent.GetWheelDelta() * HDRCalibrationEditor::HDRCalibrationChangeSpeed;
-	MaxLuminancePQ = FMath::Clamp(UnclampedPQ, HDRCalibrationEditor::HDRCalibrationMinimumPQ, 1.f);
-	OnMaxLuminanceChange(UE::Color::DecodeNormalizedFromST2084(MaxLuminancePQ));
+	SetMaxLuminancePQ(HDRCalibrationEditor::SliderToPQ(Value));
+}
 
-	return FReply::Handled();
+void ULyraHDRCalibrationEditor::SetMaxLuminancePQ(float PQ)
+{
+	MaxLuminancePQ = FMath::Clamp(PQ, HDRCalibrationEditor::HDRCalibrationMinimumPQ, 1.f);
+	OnMaxLuminanceChange(MaxLuminancePQ);
 }
 
 void ULyraHDRCalibrationEditor::HandleBackClicked()
@@ -113,15 +146,26 @@ void ULyraHDRCalibrationEditor::HandleBackClicked()
 void ULyraHDRCalibrationEditor::HandleDoneClicked()
 {
 	const float MaxLuminance = UE::Color::DecodeST2084(MaxLuminancePQ);
+	DeactivateWidget();
+
+	ULyraSettingsLocal* const Settings = ULyraSettingsLocal::Get();
 	if (ValueSetting.IsValid())
 	{
 		ValueSetting.Get()->SetValue(MaxLuminance);
 	}
 	else
 	{
-		ULyraSettingsLocal::Get()->SetMaximumHDRDisplayNits(MaxLuminance);
+		Settings->SetMaximumHDRDisplayNits(MaxLuminance);
 	}
-	DeactivateWidget();
+	if (CalibrationUsedSetting.IsValid())
+	{
+		CalibrationUsedSetting.Get()->SetValueFromString(LexToString(true));
+	}
+	else
+	{
+		Settings->SetHDRCalibrationUsed(true);
+	}
+	ULyraSettingsLocal::RefreshHDRCVars();
 }
 
 #undef LOCTEXT_NAMESPACE

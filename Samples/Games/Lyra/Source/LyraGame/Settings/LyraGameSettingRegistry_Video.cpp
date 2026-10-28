@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Containers/Ticker.h"
 #include "CustomSettings/LyraSettingAction_HDRCalibrationEditor.h"
 #include "CustomSettings/LyraSettingAction_SafeZoneEditor.h"
 #include "CustomSettings/LyraSettingValueDiscrete_Display.h"
@@ -10,6 +11,8 @@
 #include "EditCondition/WhenCondition.h"
 #include "EditCondition/WhenPlatformHasTrait.h"
 #include "EditCondition/WhenPlayingAsPrimaryPlayer.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameSettingCollection.h"
 #include "GameSettingValueDiscreteDynamic.h"
@@ -20,11 +23,12 @@
 #include "NativeGameplayTags.h"
 #include "Performance/LyraPerformanceSettings.h"
 #include "Player/LyraLocalPlayer.h"
+#include "Rendering/SlateRenderer.h"
 #include "RHIGlobals.h"
+#include "Widgets/SWindow.h"
 
 #if PLATFORM_WINDOWS
 #include "Engine/GameInstance.h"
-#include "Engine/GameViewportClient.h"
 #define SUPPORTS_DISPLAY_SETTING 1
 #else
 #define SUPPORTS_DISPLAY_SETTING 0
@@ -35,6 +39,68 @@
 UE_DEFINE_GAMEPLAY_TAG_STATIC(GameSettings_Action_EditSafeZone, "GameSettings.Action.EditSafeZone");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(GameSettings_Action_EditBrightness, "GameSettings.Action.EditBrightness");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(GameSettings_Action_CalibrateHDR, "GameSettings.Action.CalibrateHDR");
+
+namespace LyraGameSettingRegistryVideo
+{
+	/** HDR output of the game window's display; the query already accounts for the HDR setting and adapter support. */
+	bool IsGameWindowHDROutput()
+	{
+		const TSharedPtr<SWindow> Window = GEngine && GEngine->GameViewport ? GEngine->GameViewport->GetWindow() : nullptr;
+		if (Window && Window->GetNativeWindow())
+		{
+			FHDRMetaData MetaData;
+			const FVector2D TopLeft = Window->GetPositionInScreen();
+			HDRGetMetaDataForWindow(MetaData, TopLeft, TopLeft + Window->GetSizeInScreen(), Window->GetNativeWindow()->GetOSWindowHandle());
+			return MetaData.bHDRSupported;
+		}
+		return IsHDREnabled();
+	}
+
+	TSharedRef<FWhenCondition> WhenGameWindowHDROutput(const FText& DisabledReason)
+	{
+		return MakeShared<FWhenCondition>([DisabledReason](const ULocalPlayer*, FGameSettingEditableState& InOutEditState)
+			{
+				if (!IsGameWindowHDROutput())
+				{
+					InOutEditState.Disable(DisabledReason);
+				}
+			});
+	}
+}
+
+void ULyraGameSettingRegistry::RefreshWhenWindowHDRChanges(UGameSetting* Setting)
+{
+	WindowHDRSettings.RemoveAll([](const TWeakObjectPtr<UGameSetting>& Entry) { return !Entry.IsValid(); });
+	WindowHDRSettings.AddUnique(TWeakObjectPtr<UGameSetting>(Setting));
+
+	if (WindowHDRChangedHandle.IsValid() || !FSlateApplication::IsInitialized())
+	{
+		return;
+	}
+
+	if (FSlateRenderer* const Renderer = FSlateApplication::Get().GetRenderer())
+	{
+		// Defer UI changes because this callback can run during drawing.
+		WindowHDRChangedHandle = Renderer->OnWindowHDRChanged().AddWeakLambda(this, [this](SWindow&, bool)
+			{
+				if (!WindowHDRRefreshTickHandle.IsValid())
+				{
+					WindowHDRRefreshTickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float)
+						{
+							WindowHDRRefreshTickHandle.Reset();
+							for (const TWeakObjectPtr<UGameSetting>& Entry : WindowHDRSettings)
+							{
+								if (UGameSetting* HDRSetting = Entry.Get())
+								{
+									HDRSetting->RefreshEditableState();
+								}
+							}
+							return false;
+						}));
+				}
+			});
+	}
+}
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_Platform_Trait_SupportsWindowedMode, "Platform.Trait.SupportsWindowedMode");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_Platform_Trait_NeedsBrightnessAdjustment, "Platform.Trait.NeedsBrightnessAdjustment");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_Platform_Trait_SupportsCustomDynamicResolution, "Platform.Trait.SupportsCustomDynamicResolution");
@@ -151,6 +217,7 @@ UGameSettingCollection* ULyraGameSettingRegistry::InitializeVideoSettings(ULyraL
 	ULyraSettingValueDiscrete_Resolution* ResolutionSetting = nullptr;
 #if PLATFORM_USES_DYNAMIC_HDR_SETTING
 	UGameSettingValueDiscreteDynamic_Bool* AllowHDRSetting = nullptr;
+	UGameSettingValueDiscreteDynamic_Bool* HDRUseCalibrationSetting = nullptr;
 #endif
 	UGameSetting* MobileFPSType = nullptr;
 
@@ -375,7 +442,13 @@ UGameSettingCollection* ULyraGameSettingRegistry::InitializeVideoSettings(ULyraL
 			Setting->SetDynamicSetter(GET_LOCAL_SETTINGS_FUNCTION_PATH(SetHDRCalibrationUsed));
 			Setting->SetDefaultValue(false);
 
+			Setting->AddEditDependency(AllowHDRSetting);
+
 			Setting->AddEditCondition(FWhenPlayingAsPrimaryPlayer::Get());
+			Setting->AddEditCondition(LyraGameSettingRegistryVideo::WhenGameWindowHDROutput(LOCTEXT("HDRNeededForSetting", "HDR display output must be enabled and active.")));
+			RefreshWhenWindowHDRChanges(Setting);
+
+			HDRUseCalibrationSetting = Setting;
 
 			Graphics->AddSetting(Setting);
 		}
@@ -389,19 +462,13 @@ UGameSettingCollection* ULyraGameSettingRegistry::InitializeVideoSettings(ULyraL
 			Setting->SetDescriptionRichText(LOCTEXT("HDRCalibrationEditor_Description", "Calibrate HDR for the display."));
 			Setting->SetActionText(LOCTEXT("HDRCalibration_Action", "Calibrate HDR Display"));
 			Setting->SetNamedAction(GameSettings_Action_CalibrateHDR);
+			Setting->SetCalibrationUsedSetting(HDRUseCalibrationSetting);
 
 			Setting->AddEditDependency(AllowHDRSetting);
 
 			Setting->AddEditCondition(FWhenPlayingAsPrimaryPlayer::Get());
-			Setting->AddEditCondition(MakeShared<FWhenCondition>(
-				[](const ULocalPlayer*, FGameSettingEditableState& InOutEditState)
-				{
-					// TODO: Query HDR status of the game viewport and call RefreshEditableState on this setting as necessary.
-					if (!IsHDREnabled())
-					{
-						InOutEditState.Disable(LOCTEXT("HDRNeededForCalibration", "Calibration needs HDR display output to be enabled and active."));
-					}
-				}));
+			Setting->AddEditCondition(LyraGameSettingRegistryVideo::WhenGameWindowHDROutput(LOCTEXT("HDRNeededForCalibration", "Calibration needs HDR display output to be enabled and active.")));
+			RefreshWhenWindowHDRChanges(Setting);
 
 			Graphics->AddSetting(Setting);
 		}
@@ -420,7 +487,13 @@ UGameSettingCollection* ULyraGameSettingRegistry::InitializeVideoSettings(ULyraL
 			Setting->SetDisplayFormat(UGameSettingValueScalarDynamic::Raw);
 			Setting->SetSourceRangeAndStep(TRange<double>(80., 480.), 1.);
 
+#if PLATFORM_USES_DYNAMIC_HDR_SETTING
+			Setting->AddEditDependency(AllowHDRSetting);
+#endif
+
 			Setting->AddEditCondition(FWhenPlayingAsPrimaryPlayer::Get());
+			Setting->AddEditCondition(LyraGameSettingRegistryVideo::WhenGameWindowHDROutput(LOCTEXT("HDRNeededForSetting", "HDR display output must be enabled and active.")));
+			RefreshWhenWindowHDRChanges(Setting);
 
 			Graphics->AddSetting(Setting);
 		}

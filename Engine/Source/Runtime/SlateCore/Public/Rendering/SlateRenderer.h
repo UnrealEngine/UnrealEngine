@@ -384,6 +384,10 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam( FOnSlateWindowRendered, SWindow& );
 	FOnSlateWindowRendered& OnSlateWindowRendered() { return SlateWindowRendered; }
 
+	/** Broadcast on the game thread when a window's HDR output changes. May run during drawing; defer UI changes. */
+	DECLARE_MULTICAST_DELEGATE_TwoParams( FOnWindowHDRChanged, SWindow&, bool /*bHDROutput*/ );
+	FOnWindowHDRChanged& OnWindowHDRChanged() { return WindowHDRChanged; }
+
 	/** Callback on the render thread after slate rendering finishes and right before present is called. */
 	DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnBackBufferReadyToPresent, SWindow&, class ISlateViewportProvider& );
 	FOnBackBufferReadyToPresent& OnBackBufferReadyToPresent() { return OnBackBufferReadyToPresentDelegate; }
@@ -662,6 +666,8 @@ protected:
 
 	/** Callback that fires after Slate has rendered each window, each frame */
 	FOnSlateWindowRendered SlateWindowRendered;
+
+	FOnWindowHDRChanged WindowHDRChanged;
 
 	FOnBackBufferReadyToPresent OnBackBufferReadyToPresentDelegate;
 

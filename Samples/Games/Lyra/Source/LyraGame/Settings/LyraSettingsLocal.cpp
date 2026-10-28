@@ -401,6 +401,13 @@ void ULyraSettingsLocal::LoadSettings(bool bForceReload)
 	PerfStatSettingsChangedEvent.Broadcast();
 }
 
+extern ENGINE_API void HDRSettingChangedSinkCallback();
+
+void ULyraSettingsLocal::RefreshHDRCVars()
+{
+	HDRSettingChangedSinkCallback();
+}
+
 void ULyraSettingsLocal::ResetToCurrentSettings()
 {
 	Super::ResetToCurrentSettings();
@@ -622,7 +629,7 @@ void ULyraSettingsLocal::SetEnableLatencyTrackingStats(const bool bNewVal)
 
 void ULyraSettingsLocal::ApplyLatencyTrackingStatSetting()
 {
-	// Since this function will be called on load of the settings, we check if the slate app is initalized.
+	// Since this function will be called on load of the settings, we check if the slate app is initialized.
 	// If it isn't then we are not in a target which can even have latency stats (like a headless cooker) so we
 	// will exit early and do nothing.
 	if (!FSlateApplication::IsInitialized())

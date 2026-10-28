@@ -5,6 +5,7 @@
 #include "DataSource/GameSettingDataSource.h"
 #include "Player/LyraLocalPlayer.h"
 #include "Settings/LyraGameSettingRegistry.h"
+#include "Settings/LyraSettingsLocal.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LyraSettingAction_HDRCalibrationEditor)
 
@@ -21,11 +22,27 @@ ULyraSettingAction_HDRCalibrationEditor::ULyraSettingAction_HDRCalibrationEditor
 	HDRCalibrationValueSetting->SetDynamicSetter(GET_LOCAL_SETTINGS_FUNCTION_PATH(SetMaximumHDRDisplayNits));
 	HDRCalibrationValueSetting->SetDisplayFormat([](double SourceValue, double NormalizedValue){ return FText::AsNumber(SourceValue); });
 	HDRCalibrationValueSetting->SetSettingParent(this);
+	HDRCalibrationValueSetting->OnSettingChangedEvent.AddUObject(this, &ThisClass::HandleCalibrationSettingChanged);
 }
 
 TArray<UGameSetting*> ULyraSettingAction_HDRCalibrationEditor::GetChildSettings()
 {
 	return { HDRCalibrationValueSetting };
+}
+
+void ULyraSettingAction_HDRCalibrationEditor::SetCalibrationUsedSetting(UGameSettingValueDiscreteDynamic_Bool* InSetting)
+{
+	CalibrationUsedSetting = InSetting;
+	if (InSetting)
+	{
+		InSetting->OnSettingChangedEvent.AddUObject(this, &ThisClass::HandleCalibrationSettingChanged);
+	}
+}
+
+void ULyraSettingAction_HDRCalibrationEditor::HandleCalibrationSettingChanged(UGameSetting* InSetting, EGameSettingChangeReason InChangeReason)
+{
+	// These setters do not trigger the HDR CVar sink.
+	ULyraSettingsLocal::RefreshHDRCVars();
 }
 
 #undef LOCTEXT_NAMESPACE
