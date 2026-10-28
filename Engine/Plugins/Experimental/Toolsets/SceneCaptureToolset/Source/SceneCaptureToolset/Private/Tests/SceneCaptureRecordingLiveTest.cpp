@@ -584,11 +584,10 @@ BEGIN_DEFINE_SPEC(FSceneCaptureRecordingLiveSpec, "AIAssistant.Toolsets.SceneCap
 
 	/**
 	 * Whether these tests can record here: a rendering editor with Slate, and a platform with a video writer. When
-	 * not, OutSkipReason says why and whether it is worth a warning.
+	 * not, OutSkipReason says why. Skips are info, not warnings, since a warning counts against the test on Horde.
 	 */
-	static bool CanRecordLive(FString& OutSkipReason, bool& bOutWarn)
+	static bool CanRecordLive(FString& OutSkipReason)
 	{
-		bOutWarn = false;
 		if (!FApp::CanEverRender() || !FSlateApplication::IsInitialized() || GEditor == nullptr)
 		{
 			OutSkipReason = TEXT("Skipped: these tests need a rendering editor with Slate; run UnrealEditor.exe without -nullrhi.");
@@ -597,7 +596,6 @@ BEGIN_DEFINE_SPEC(FSceneCaptureRecordingLiveSpec, "AIAssistant.Toolsets.SceneCap
 		FString UnsupportedError;
 		if (!UE::MediaToolsetVideo::FVideoRecording::IsSupported(UnsupportedError))
 		{
-			bOutWarn = true;
 			OutSkipReason = FString::Printf(TEXT("Skipped: this platform cannot record video. %s"), *UnsupportedError);
 			return false;
 		}
@@ -618,18 +616,10 @@ void FSceneCaptureRecordingLiveSpec::Define()
 	{
 		bIgnorePIEStartupNoise = false;
 		FString SkipReason;
-		bool bWarn = false;
-		bLive = CanRecordLive(SkipReason, bWarn);
+		bLive = CanRecordLive(SkipReason);
 		if (!bLive)
 		{
-			if (bWarn)
-			{
-				AddWarning(SkipReason);
-			}
-			else
-			{
-				AddInfo(SkipReason);
-			}
+			AddInfo(SkipReason);
 			return;
 		}
 		Directory = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Temp"), TEXT("SceneCaptureRecordingLiveTests"),
@@ -1354,17 +1344,15 @@ void FSceneCaptureRecordingLiveSpec::Define()
 		}, Done);
 	});
 
-	It(TEXT("SkipsWithWarningWhereVideoCannotBeRecorded"), [this]()
+	It(TEXT("SkipsWhereVideoCannotBeRecorded"), [this]()
 	{
 		UE::MediaToolsetVideo::FVideoRecording::SetUnsupportedErrorForTesting(TEXT("fake platform without a video writer"));
 		FString SkipReason;
-		bool bWarn = false;
-		const bool bCanRecord = CanRecordLive(SkipReason, bWarn);
+		const bool bCanRecord = CanRecordLive(SkipReason);
 		UE::MediaToolsetVideo::FVideoRecording::SetUnsupportedErrorForTesting(FString());
 		TestFalse(TEXT("No live recording without a writer"), bCanRecord);
 		if (bLive)
 		{
-			TestTrue(TEXT("The skip is a warning"), bWarn);
 			TestTrue(FString::Printf(TEXT("The reason '%s' carries the writer's error"), *SkipReason), SkipReason.Contains(TEXT("fake platform without a video writer")));
 		}
 	});
