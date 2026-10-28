@@ -500,9 +500,7 @@ public:
 						UE_LOGF(LogAutomationCommandLine, Display, "Failed with %d automation infrastructure error(s)", Errors.Num());
 					}
 					else
-					{
 						UE_LOGF(LogAutomationCommandLine, Display, "All %d test case(s) passed", TestCount);
-					}
 
 					// Don't raise GIsCriticalError for test failures.
 					// The failure is reported through the exit code and the TEST COMPLETE line below instead.
