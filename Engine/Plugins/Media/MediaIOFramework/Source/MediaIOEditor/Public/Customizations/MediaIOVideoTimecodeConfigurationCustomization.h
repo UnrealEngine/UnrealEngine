@@ -4,6 +4,7 @@
 
 #include "Customizations/MediaIOCustomizationBase.h"
 #include "MediaIOCoreDefinitions.h"
+#include "Misc/Optional.h"
 #include "Input/Reply.h"
 
 /**
@@ -30,4 +31,10 @@ private:
 	TWeakPtr<SWidget> PermutationSelector;
 	FMediaIOVideoTimecodeConfiguration SelectedConfiguration;
 	bool bAutoDetectFormat = false;
+
+	/** The saved device when it isn't listed. Its entry in the selector has UnlistedDeviceIdentifier, and Apply saves this device. */
+	TOptional<FMediaIODevice> UnlistedDevice;
+
+	/** The identifier of the unlisted saved device's entry in the selector, which no listed device has. */
+	int32 UnlistedDeviceIdentifier = INDEX_NONE;
 };
