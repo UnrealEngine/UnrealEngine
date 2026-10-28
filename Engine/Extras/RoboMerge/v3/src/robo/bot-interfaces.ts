@@ -26,6 +26,7 @@ export interface Bot {
 export interface NodeBotIPC extends BotIPC {
 	reconsider(instigator: string, changeCl: number, additionalArgs?: Partial<ReconsiderArgs>): void
 
+	checkSkip(changeCl: number, targetBranchName: string): OperationResult
 	createShelf(owner: string, workspace: string, changeCl: number, targetBranchName: string, skipAfterShelf?: boolean, ownerEmail?: string): Promise<OperationResult>
 
 	verifyStomp(changeCl: number, targetBranchName: string): Promise<StompVerification>

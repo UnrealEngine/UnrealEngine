@@ -6,6 +6,7 @@ import { runTests as backout_runTests } from './backout-tests';
 import { runTests as blockage_ops_runTests } from './blockage-ops-tests';
 import { runTests as botMigration_runTests } from './bot-migration-tests';
 import { runTests as botMigrationChain_runTests } from './bot-migration-chain-tests';
+import { runTests as conflicts_runTests } from './conflicts-tests';
 import { runTests as gate_runTests } from './gate';
 import { runTests as integrationCollisionLog_runTests } from './integration-collision-log-tests';
 import { runTests as ipcVisibility_runTests } from './ipc-visibility-tests';
@@ -40,6 +41,7 @@ const tests = [
 	backout_restore_runTests,
 	backout_runTests,
 	blockage_ops_runTests,
+	conflicts_runTests,
 	shelfSubmit_runTests,
 	mcp_runTests,
 	tweakables_runTests,

@@ -110,6 +110,7 @@ function fakeOpBranch(botname: string, name: string, visibility: string | string
 		...controls,
 		isRunning: true,
 		reparseOutstandingSyntaxErrorsForRetry: async () => {},
+		checkSkip: (_cl: number, _target: string) => ok,
 		getIPCControls: () => controls,
 		getImmediateEdge: (_edge: string) => ({getIPCControls: () => controls})
 	}

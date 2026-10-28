@@ -222,11 +222,11 @@ export class Conflicts {
 		return this.conflicts.find(conflict => conflict.targetBranchName === targetBranchName && !conflict.resolution)
 	}
 
-	acknowledgeConflict(acknowledger : string, changeCl : number) : boolean {
-		// Search list of conflicts for those matching the sourceCl, ack'ing every conflict that matches
+	// No target: the node's own blockage. A cl blocked on several edges has a conflict per edge.
+	acknowledgeConflict(acknowledger : string, changeCl : number, targetBranch?: Branch) : boolean {
 		let conflictsFound = false
 		for (const conflict of this.conflicts) {
-			if (conflict.cl === changeCl) {
+			if (conflictMatchesByChangeCl(conflict, changeCl, targetBranch)) {
 				conflict.acknowledger = acknowledger
 				conflict.acknowledgedAt = new Date
 
@@ -240,11 +240,10 @@ export class Conflicts {
 		return conflictsFound
 	}
 
-	unacknowledgeConflict(changeCl : number) : boolean {
-		// Search list of conflicts for those matching the sourceCl
+	unacknowledgeConflict(changeCl : number, targetBranch?: Branch) : boolean {
 		let conflictsFound = false
 		for (const conflict of this.conflicts) {
-			if (conflict.cl === changeCl) {
+			if (conflictMatchesByChangeCl(conflict, changeCl, targetBranch)) {
 				conflict.acknowledger = undefined
 				conflict.acknowledgedAt = undefined
 
@@ -487,9 +486,12 @@ export class Conflicts {
 		for (const conflict of this.conflicts) {
 			const onSameEdge = conflict.blockedBranchName === forced.sourceBranchUpperName &&
 				conflict.targetBranchName === forced.targetBranchUpperName
+			// A node forced to a cl skips only its own blockage there, an edge only its conflict
+			const isNodeForce = forced.targetBranchUpperName === forced.sourceBranchUpperName
+			const skipsThisConflict = conflict.cl === forced.forcedCl && (isNodeForce ? !conflict.targetBranchName : onSameEdge)
 			let resolution: Resolution = Resolution.DUNNO
 
-			if (conflict.cl === forced.forcedCl) {
+			if (skipsThisConflict) {
 				resolution = Resolution.SKIPPED
 				conflict.resolvingReason = forced.reason
 				conflict.resolvingReasonCode = forced.skipReasonCode
