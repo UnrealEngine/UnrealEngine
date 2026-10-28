@@ -196,7 +196,10 @@ private:
 		// Which objects are filtered out after dynamic filters have been processed.
 		FNetBitArray DynamicFilteredOutObjects;
 		// Which objects are filtered out after dynamic filters, inclusion groups and hysteresis have been processed.
+		// For dynamically filtered out dependent objects it holds whether their parents filter them out.
 		FNetBitArray DynamicFilteredOutObjectsHysteresisAdjusted;
+		// Per object scope from the last dependent object update, used to detect ChangedDependentScopes. Dependent objects store their scope before dynamic filtering, other objects their final scope.
+		FNetBitArray PrevDependentScopes;
 		// Updater of hysteresis for objects being dynamically filtered out
 		FObjectScopeHysteresisUpdater HysteresisUpdater;
 	};
@@ -305,7 +308,21 @@ private:
 	FPerSubObjectFilterGroupInfo* GetPerSubObjectFilterGroupInfo(FNetObjectGroupHandle::FGroupIndexType GroupIndex);
 	const FPerSubObjectFilterGroupInfo* GetPerSubObjectFilterGroupInfo(FNetObjectGroupHandle::FGroupIndexType GroupIndex) const;
 
-	ENetFilterStatus GetDependentObjectFilterStatus(const FPerConnectionInfo& ConnectionInfo, FInternalNetRefIndex ObjectIndex);
+	/**
+	 * Calls OnDirtyDependent for each dynamically filtered out dependent object whose filter status may have changed since the last update, after all of its parents are updated.
+	 * Creation dependents of dependent objects whose scope changed are updated in the same pass.
+	 */
+	template<typename UpdateFunctorType>
+	void ForEveryDirtyDependentObject(bool bIsNewConnection, FPerConnectionInfo& ConnectionInfo, UpdateFunctorType&& OnDirtyDependent);
+
+	/** Returns whether the dependent object should be in the scope of this connection. Should only be called within ForEveryDirtyDependentObject */
+	bool ShouldDependentObjectBeInScope(const FPerConnectionInfo& ConnectionInfo, FInternalNetRefIndex DependentObjectIndex) const;
+
+	/** Updates the scope of an object with creation dependencies, and its subobjects, from its current filter state. */
+	void UpdateCreationDependentScope(FPerConnectionInfo& ConnectionInfo, FInternalNetRefIndex ObjectIndex) const;
+
+	bool IsDynamicallyFilteredOutDependentObject(const FPerConnectionInfo& ConnectionInfo, FInternalNetRefIndex ObjectIndex) const;
+
 	ENetFilterStatus GetConnectionFilterStatus(const FPerObjectInfo& ObjectInfo, uint32 ConnectionId) const;
 	bool IsAnyConnectionFilterStatusAllowed(const FPerObjectInfo& ObjectInfo) const;
 	bool IsAnyConnectionFilterStatusDisallowed(const FPerObjectInfo& ObjectInfo) const;
@@ -404,6 +421,17 @@ private:
 	// Scratch buffer of objects currently filtered out after processing dynamic filter passes. (shared and reused each iteration)
 	FNetBitArray InProgressDynamicFilteredOutObjects;
 
+	// Scratch buffer of objects whose dependent object filter inputs changed this frame. Starting points for updating dependent objects; cleared as they are evaluated.
+	FNetBitArray ChangedDependentScopes;
+	// Scratch buffer of objects in DependentScopeUpdateOrder that are not updated yet.
+	FNetBitArray VisitedDependentScopes;
+	// Scratch buffer of objects whose parents changed scope while updating dependent objects.
+	FNetBitArray DirtyDependentScopes;
+	// Scratch list of objects reachable from ChangedDependentScopes, in reverse update order.
+	TArray<FInternalNetRefIndex> DependentScopeUpdateOrder;
+	// Scratch stack used to build DependentScopeUpdateOrder.
+	TArray<FInternalNetRefIndex> DependentScopeUpdateStack;
+
 	// Filter specifics
 	FNetBitArray ObjectsWithDirtyOwnerFilter;
 	FNetBitArray ObjectsWithDirtyOwner;
@@ -472,8 +500,6 @@ private:
 	uint32 bHasDynamicFiltersWithUpdateTrait : 1;
 	// When true objects that would have been assigned a spatial filter will instead be filter-less and become always relevant
 	uint32 bDisableSpatialFilters : 1 = 0U;
-
-	uint32 LoggedCyclicDependencyCount = 0U;
 };
 
 inline bool FReplicationFiltering::HasDynamicFilters() const

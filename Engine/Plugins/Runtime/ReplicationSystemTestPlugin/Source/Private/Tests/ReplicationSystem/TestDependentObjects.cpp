@@ -2589,21 +2589,40 @@ UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, DependentObjectIsNotInS
 class FTestDependentObjectHysteresisModeFixture : public FTestFilteredDependentObjectFixture
 {
 protected:
+	// Hysteresis frame count of every filtered object, in both modes. Only the enabled mode applies it.
+	static constexpr uint8 FixtureHysteresisFrameCount = 3;
+
 	virtual bool IsObjectScopeHysteresisEnabled() const = 0;
 
 	virtual void SetUp() override
 	{
 		ObjectScopeHysteresis.Set(IsObjectScopeHysteresisEnabled());
-		// Objects leave scope immediately unless a test sets its own frame count, regardless of the hysteresis frame count in the loaded config.
-		FixtureDefaultHysteresisFrameCount.Set(0);
+		FixtureDefaultHysteresisFrameCount.Set(FixtureHysteresisFrameCount);
+		FixtureHysteresisUpdateConnectionThrottling.Set(1);
 		FTestFilteredDependentObjectFixture::SetUp();
 	}
 
 	virtual void TearDown() override
 	{
 		FTestFilteredDependentObjectFixture::TearDown();
+		FixtureHysteresisUpdateConnectionThrottling.Restore();
 		FixtureDefaultHysteresisFrameCount.Restore();
 		ObjectScopeHysteresis.Restore();
+	}
+
+	// Number of frames a dynamically filtered out object stays in scope after it is filtered out.
+	uint32 GetHysteresisFrameCount() const
+	{
+		return IsObjectScopeHysteresisEnabled() ? FixtureHysteresisFrameCount : 0U;
+	}
+
+	// Updates and sends until the objects that leave scope this frame and HysteresisLevelCount levels of dynamically filtered dependent objects below them are filtered out.
+	void UpdateAndSendPastHysteresis(const TArrayView<FReplicationSystemTestClient*const>& ClientsToUpdate, uint32 HysteresisLevelCount = 1)
+	{
+		for (uint32 FrameIt = 0, FrameCount = 1U + HysteresisLevelCount*GetHysteresisFrameCount(); FrameIt < FrameCount; ++FrameIt)
+		{
+			Server->UpdateAndSend(ClientsToUpdate);
+		}
 	}
 
 	// Creates the objects in slot order and returns whether their internal indices follow it, so tests control which dependent objects are evaluated before their parents.
@@ -2640,6 +2659,7 @@ protected:
 private:
 	TScopedCDOProperty<UReplicationFilteringConfig, bool> ObjectScopeHysteresis{FName("bEnableObjectScopeHysteresis")};
 	TScopedCDOProperty<UReplicationFilteringConfig, uint8> FixtureDefaultHysteresisFrameCount{FName("DefaultHysteresisFrameCount")};
+	TScopedCDOProperty<UReplicationFilteringConfig, uint8> FixtureHysteresisUpdateConnectionThrottling{FName("HysteresisUpdateConnectionThrottling")};
 };
 
 // A dynamically filtered out dependent object with one parent of each kind: excluded by a group filter, dynamically filtered out without parents of its own, and a dependent object in scope only through its own root parent.
@@ -2735,7 +2755,7 @@ protected:
 		}
 
 		ReplicationSystem->SetGroupFilterStatus(RootGroup, ENetFilterStatus::Disallow);
-		Server->UpdateAndSend({ TestClients[0], TestClients[1] });
+		UpdateAndSendPastHysteresis({ TestClients[0], TestClients[1] }, 2);
 		for (FReplicationSystemTestClient* Client : TestClients)
 		{
 			UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(DependentParent));
@@ -2751,7 +2771,7 @@ protected:
 		}
 
 		ReplicationSystem->SetGroupFilterStatus(ExcludedParentGroup, ENetFilterStatus::Disallow);
-		Server->UpdateAndSend({ TestClients[0], TestClients[1] });
+		UpdateAndSendPastHysteresis({ TestClients[0], TestClients[1] });
 		for (FReplicationSystemTestClient* Client : TestClients)
 		{
 			UE_NET_ASSERT_FALSE_MSG(Client->IsResolvableNetRefHandle(Dependent), "No parent allows the dependent object to replicate");
@@ -2825,7 +2845,7 @@ protected:
 		}
 
 		ReplicationSystem->SetGroupFilterStatus(RootGroup, ENetFilterStatus::Disallow);
-		Server->UpdateAndSend({ Client });
+		UpdateAndSendPastHysteresis({ Client }, 3);
 		for (const FNetRefHandle Handle : Handles)
 		{
 			UE_NET_ASSERT_FALSE_MSG(Client->IsResolvableNetRefHandle(Handle), "No object of the chain may replicate once the root is excluded");
@@ -2870,7 +2890,7 @@ protected:
 		}
 
 		ReplicationSystem->SetGroupFilterStatus(RootGroup, ENetFilterStatus::Disallow);
-		Server->UpdateAndSend({ Client });
+		UpdateAndSendPastHysteresis({ Client }, 3);
 		for (const FNetRefHandle Handle : Handles)
 		{
 			UE_NET_ASSERT_FALSE_MSG(Client->IsResolvableNetRefHandle(Handle), "No object of the diamond may replicate once the root is excluded");
@@ -2884,20 +2904,25 @@ protected:
 		}
 	}
 
-	void TestDependentParentInHysteresisKeepsDependentInScope()
+	void TestDependentParentInHysteresisKeepsDependentInScope(bool bDependentHasLowestIndex)
 	{
 		enum EObject : uint32 { Root, DependentParent, Dependent, Count };
 
-		constexpr uint8 HysteresisFrameCount = 3;
-		TScopedCDOProperty<UReplicationFilteringConfig, uint8> DefaultHysteresisFrameCount(FName("DefaultHysteresisFrameCount"), HysteresisFrameCount);
-		TScopedCDOProperty<UReplicationFilteringConfig, uint8> HysteresisUpdateConnectionThrottling(FName("HysteresisUpdateConnectionThrottling"), uint8(1));
+		const uint32 HysteresisFrameCount = GetHysteresisFrameCount();
+		UE_NET_ASSERT_GT(HysteresisFrameCount, 0U);
 
 		UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 		UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
 		FReplicationSystemTestClient* Client = CreateClient();
 
+		FNetRefHandle HandlesInIndexOrder[Count];
+		UE_NET_ASSERT_TRUE_MSG(CreateObjectsInIndexOrder(HandlesInIndexOrder), "Internal indices must follow the creation order");
+
 		FNetRefHandle Handles[Count];
-		UE_NET_ASSERT_TRUE_MSG(CreateObjectsInIndexOrder(Handles), "Internal indices must follow the creation order");
+		for (uint32 ObjectIt = 0; ObjectIt < Count; ++ObjectIt)
+		{
+			Handles[ObjectIt] = HandlesInIndexOrder[bDependentHasLowestIndex ? Count - 1U - ObjectIt : ObjectIt];
+		}
 
 		ReplicationSystem->SetFilter(Handles[DependentParent], NotRoutedFilterHandle);
 		ReplicationSystem->SetFilter(Handles[Dependent], NotRoutedFilterHandle);
@@ -2940,6 +2965,675 @@ protected:
 		UE_NET_ASSERT_EQ_MSG(DependentParentFilteredOutFrame, HysteresisFrameCount + 1U, "Dependent parent must be filtered out once its hysteresis times out");
 		UE_NET_ASSERT_EQ_MSG(DependentFilteredOutFrame, 2U*HysteresisFrameCount + 1U, "Dependent object must start its own hysteresis once its dependent parent is filtered out");
 	}
+
+	void TestFormerDependentObjectIsFilteredOutWhenParentIsDestroyed()
+	{
+		UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+		UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+		FReplicationSystemTestClient* Client = CreateClient();
+
+		UReplicatedTestObject* Parent = Server->CreateObject();
+		UReplicatedTestObject* Dependent = Server->CreateObject();
+		ReplicationSystem->SetFilter(Dependent->NetRefHandle, NotRoutedFilterHandle);
+		Bridge->AddDependentObject(Parent->NetRefHandle, Dependent->NetRefHandle);
+
+		Server->UpdateAndSend({ Client });
+		UE_NET_ASSERT_TRUE_MSG(Client->IsResolvableNetRefHandle(Dependent->NetRefHandle), "Dependent object must replicate through its parent");
+
+		Server->DestroyObject(Parent);
+		Server->UpdateAndSend({ Client });
+		UpdateAndSendPastHysteresis({ Client });
+		UE_NET_ASSERT_FALSE_MSG(Client->IsResolvableNetRefHandle(Dependent->NetRefHandle), "An object no longer dependent on any parent must be filtered by its own filter");
+	}
+
+	void TestDependentObjectFollowsItsOwnDynamicFilter()
+	{
+		UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+		UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+		FReplicationSystemTestClient* Client = CreateClient();
+
+		UReplicatedTestObject* Parent = Server->CreateObject();
+		UReplicatedTestObject* Dependent = Server->CreateObject();
+		SetMockFilterStatus(ENetFilterStatus::Allow);
+		ReplicationSystem->SetFilter(Dependent->NetRefHandle, MockFilterHandle);
+		Bridge->AddDependentObject(Parent->NetRefHandle, Dependent->NetRefHandle);
+		const FNetObjectGroupHandle ParentGroup = CreateExclusionGroup(Parent->NetRefHandle, ENetFilterStatus::Disallow);
+
+		Server->UpdateAndSend({ Client });
+		UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(Parent->NetRefHandle));
+		UE_NET_ASSERT_TRUE_MSG(Client->IsResolvableNetRefHandle(Dependent->NetRefHandle), "Dependent object allowed by its own filter must replicate");
+
+		SetMockFilterStatus(ENetFilterStatus::Disallow);
+		UpdateAndSendPastHysteresis({ Client });
+		UE_NET_ASSERT_FALSE_MSG(Client->IsResolvableNetRefHandle(Dependent->NetRefHandle), "Dependent object filtered out by its own filter must not replicate without a parent in scope");
+
+		ReplicationSystem->SetGroupFilterStatus(ParentGroup, ENetFilterStatus::Allow);
+		Server->UpdateAndSend({ Client });
+		UE_NET_ASSERT_TRUE_MSG(Client->IsResolvableNetRefHandle(Dependent->NetRefHandle), "Dependent object must replicate through its parent");
+
+		ReplicationSystem->SetGroupFilterStatus(ParentGroup, ENetFilterStatus::Disallow);
+		SetMockFilterStatus(ENetFilterStatus::Allow);
+		Server->UpdateAndSend({ Client });
+		UE_NET_ASSERT_TRUE_MSG(Client->IsResolvableNetRefHandle(Dependent->NetRefHandle), "Dependent object allowed by its own filter must replicate");
+	}
+
+	void TestLateJoiningClientReceivesDependentObjects()
+	{
+		enum EObject : uint32 { Dependent, DependentParent, Root, Count };
+
+		UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+		UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+		FReplicationSystemTestClient* EarlyClient = CreateClient();
+
+		FNetRefHandle Handles[Count];
+		UE_NET_ASSERT_TRUE_MSG(CreateObjectsInIndexOrder(Handles), "Internal indices must follow the creation order");
+
+		ReplicationSystem->SetFilter(Handles[Dependent], NotRoutedFilterHandle);
+		ReplicationSystem->SetFilter(Handles[DependentParent], NotRoutedFilterHandle);
+		Bridge->AddDependentObject(Handles[Root], Handles[DependentParent]);
+		Bridge->AddDependentObject(Handles[DependentParent], Handles[Dependent]);
+
+		for (uint32 FrameIt = 0; FrameIt < 4; ++FrameIt)
+		{
+			Server->UpdateAndSend({ EarlyClient });
+		}
+
+		FReplicationSystemTestClient* LateClient = CreateClient();
+		Server->UpdateAndSend({ EarlyClient, LateClient });
+		for (const FNetRefHandle Handle : Handles)
+		{
+			UE_NET_ASSERT_TRUE_MSG(EarlyClient->IsResolvableNetRefHandle(Handle), "The whole chain must replicate through the root");
+			UE_NET_ASSERT_TRUE_MSG(LateClient->IsResolvableNetRefHandle(Handle), "The whole chain must replicate through the root to a late joining client");
+		}
+	}
+
+	void TestDependentObjectsFollowParentScopePerConnection()
+	{
+		enum EObject : uint32 { Dependent, DependentParent, Root, Count };
+
+		UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+		UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+		FReplicationSystemTestClient* IncludedClient = CreateClient();
+		FReplicationSystemTestClient* ExcludedClient = CreateClient();
+
+		FNetRefHandle Handles[Count];
+		UE_NET_ASSERT_TRUE_MSG(CreateObjectsInIndexOrder(Handles), "Internal indices must follow the creation order");
+
+		ReplicationSystem->SetFilter(Handles[Dependent], NotRoutedFilterHandle);
+		ReplicationSystem->SetFilter(Handles[DependentParent], NotRoutedFilterHandle);
+		Bridge->AddDependentObject(Handles[Root], Handles[DependentParent]);
+		Bridge->AddDependentObject(Handles[DependentParent], Handles[Dependent]);
+
+		const FNetObjectGroupHandle RootGroup = CreateExclusionGroup(Handles[Root], ENetFilterStatus::Allow);
+
+		Server->UpdateAndSend({ IncludedClient, ExcludedClient });
+
+		ReplicationSystem->SetGroupFilterStatus(RootGroup, ExcludedClient->ConnectionIdOnServer, ENetFilterStatus::Disallow);
+		UpdateAndSendPastHysteresis({ IncludedClient, ExcludedClient }, 2);
+		for (const FNetRefHandle Handle : Handles)
+		{
+			UE_NET_ASSERT_TRUE_MSG(IncludedClient->IsResolvableNetRefHandle(Handle), "The whole chain must replicate to the connection the root is in scope for");
+			UE_NET_ASSERT_FALSE_MSG(ExcludedClient->IsResolvableNetRefHandle(Handle), "No object of the chain may replicate to the connection the root is excluded for");
+		}
+
+		ReplicationSystem->SetGroupFilterStatus(RootGroup, ExcludedClient->ConnectionIdOnServer, ENetFilterStatus::Allow);
+		Server->UpdateAndSend({ IncludedClient, ExcludedClient });
+		for (const FNetRefHandle Handle : Handles)
+		{
+			UE_NET_ASSERT_TRUE_MSG(ExcludedClient->IsResolvableNetRefHandle(Handle), "The whole chain must replicate once the root is no longer excluded");
+		}
+	}
+
+	void TestCreationDependentsFollowDependentParent()
+	{
+		UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+		UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+		FReplicationSystemTestClient* Client = CreateClient();
+
+		UReplicatedTestObject* Root = Server->CreateObject();
+		UReplicatedTestObject* DependentParent = Server->CreateObject();
+		UReplicatedTestObject* CreationDependent = Server->CreateObject();
+		UReplicatedTestObject* DependentOfCreationDependent = Server->CreateObject();
+		ReplicationSystem->SetFilter(DependentParent->NetRefHandle, NotRoutedFilterHandle);
+		ReplicationSystem->SetFilter(DependentOfCreationDependent->NetRefHandle, NotRoutedFilterHandle);
+		Bridge->AddDependentObject(Root->NetRefHandle, DependentParent->NetRefHandle);
+		Bridge->AddCreationDependencyLink(DependentParent->NetRefHandle, CreationDependent->NetRefHandle);
+		Bridge->AddDependentObject(CreationDependent->NetRefHandle, DependentOfCreationDependent->NetRefHandle);
+		const FNetObjectGroupHandle RootGroup = CreateExclusionGroup(Root->NetRefHandle, ENetFilterStatus::Disallow);
+
+		Server->UpdateAndSend({ Client });
+		UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(DependentParent->NetRefHandle));
+		UE_NET_ASSERT_FALSE_MSG(Client->IsResolvableNetRefHandle(CreationDependent->NetRefHandle), "Creation dependent must not replicate before the object it depends on");
+		UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(DependentOfCreationDependent->NetRefHandle));
+
+		for (uint32 It = 0; It < 2; ++It)
+		{
+			ReplicationSystem->SetGroupFilterStatus(RootGroup, ENetFilterStatus::Allow);
+			Server->UpdateAndSend({ Client });
+			UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(DependentParent->NetRefHandle));
+			UE_NET_ASSERT_TRUE_MSG(Client->IsResolvableNetRefHandle(CreationDependent->NetRefHandle), "Creation dependent must replicate in the same frame as the dependent object it depends on");
+			UE_NET_ASSERT_TRUE_MSG(Client->IsResolvableNetRefHandle(DependentOfCreationDependent->NetRefHandle), "Dependent object must follow its parent when it is filtered in by creation dependency");
+
+			ReplicationSystem->SetGroupFilterStatus(RootGroup, ENetFilterStatus::Disallow);
+			for (uint32 FrameIt = 0, FrameCount = 1U + 2U*GetHysteresisFrameCount(); FrameIt < FrameCount; ++FrameIt)
+			{
+				Server->UpdateAndSend({ Client });
+				UE_NET_ASSERT_EQ_MSG(Client->IsResolvableNetRefHandle(CreationDependent->NetRefHandle), Client->IsResolvableNetRefHandle(DependentParent->NetRefHandle), "Creation dependent must leave scope in the same frame as the dependent object it depends on");
+			}
+			UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(DependentParent->NetRefHandle));
+			UE_NET_ASSERT_FALSE_MSG(Client->IsResolvableNetRefHandle(DependentOfCreationDependent->NetRefHandle), "Dependent object must follow its parent when it is filtered out by creation dependency");
+		}
+	}
+
+	// An object that depends on a creation dependent must leave scope when that creation dependent is excluded,
+	// even if the creation dependent entered scope during the dependent object pass of an earlier frame.
+	void TestDependentOfCreationDependentLeavesScopeWithIt()
+	{
+		UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+		UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+		FReplicationSystemTestClient* Client = CreateClient();
+
+		UReplicatedTestObject* Root = Server->CreateObject();
+		UReplicatedTestObject* DependentParent = Server->CreateObject();
+		UReplicatedTestObject* CreationDependent = Server->CreateObject();
+		UReplicatedTestObject* DependentOfCreationDependent = Server->CreateObject();
+		ReplicationSystem->SetFilter(DependentParent->NetRefHandle, NotRoutedFilterHandle);
+		ReplicationSystem->SetFilter(DependentOfCreationDependent->NetRefHandle, NotRoutedFilterHandle);
+		Bridge->AddDependentObject(Root->NetRefHandle, DependentParent->NetRefHandle);
+		Bridge->AddCreationDependencyLink(DependentParent->NetRefHandle, CreationDependent->NetRefHandle);
+		Bridge->AddDependentObject(CreationDependent->NetRefHandle, DependentOfCreationDependent->NetRefHandle);
+		const FNetObjectGroupHandle RootGroup = CreateExclusionGroup(Root->NetRefHandle, ENetFilterStatus::Disallow);
+		const FNetObjectGroupHandle CreationDependentGroup = CreateExclusionGroup(CreationDependent->NetRefHandle, ENetFilterStatus::Allow);
+
+		Server->UpdateAndSend({ Client });
+		UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(DependentParent->NetRefHandle));
+		UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(CreationDependent->NetRefHandle));
+		UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(DependentOfCreationDependent->NetRefHandle));
+
+		// DependentParent, CreationDependent and DependentOfCreationDependent all enter scope while dependent objects are updated.
+		ReplicationSystem->SetGroupFilterStatus(RootGroup, ENetFilterStatus::Allow);
+		Server->UpdateAndSend({ Client });
+		UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(DependentParent->NetRefHandle));
+		UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(CreationDependent->NetRefHandle));
+		UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(DependentOfCreationDependent->NetRefHandle));
+
+		// CreationDependent is excluded before dependent objects are updated. Its scope now matches the value stored at the start of the previous pass.
+		ReplicationSystem->SetGroupFilterStatus(CreationDependentGroup, ENetFilterStatus::Disallow);
+		Server->UpdateAndSend({ Client });
+		UpdateAndSendPastHysteresis({ Client });
+		UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(CreationDependent->NetRefHandle));
+		UE_NET_ASSERT_FALSE_MSG(Client->IsResolvableNetRefHandle(DependentOfCreationDependent->NetRefHandle), "Dependent object must leave scope when its only parent is excluded");
+	}
+
+	// An object that depends on a creation dependent must come back into scope when that creation dependent does,
+	// even if the creation dependent left scope during the dependent object pass of an earlier frame.
+	void TestDependentOfCreationDependentReturnsWithIt()
+	{
+		UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+		UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+		FReplicationSystemTestClient* Client = CreateClient();
+
+		UReplicatedTestObject* Root = Server->CreateObject();
+		UReplicatedTestObject* DependentParent = Server->CreateObject();
+		UReplicatedTestObject* CreationDependent = Server->CreateObject();
+		UReplicatedTestObject* DependentOfCreationDependent = Server->CreateObject();
+		SetMockFilterStatus(ENetFilterStatus::Disallow);
+		ReplicationSystem->SetFilter(DependentParent->NetRefHandle, MockFilterHandle);
+		ReplicationSystem->SetFilter(DependentOfCreationDependent->NetRefHandle, NotRoutedFilterHandle);
+		Bridge->AddDependentObject(Root->NetRefHandle, DependentParent->NetRefHandle);
+		Bridge->AddCreationDependencyLink(DependentParent->NetRefHandle, CreationDependent->NetRefHandle);
+		Bridge->AddDependentObject(CreationDependent->NetRefHandle, DependentOfCreationDependent->NetRefHandle);
+		const FNetObjectGroupHandle RootGroup = CreateExclusionGroup(Root->NetRefHandle, ENetFilterStatus::Allow);
+
+		Server->UpdateAndSend({ Client });
+		UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(DependentParent->NetRefHandle));
+		UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(CreationDependent->NetRefHandle));
+		UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(DependentOfCreationDependent->NetRefHandle));
+
+		// DependentParent, CreationDependent and DependentOfCreationDependent all leave scope while dependent objects are updated.
+		ReplicationSystem->SetGroupFilterStatus(RootGroup, ENetFilterStatus::Disallow);
+		Server->UpdateAndSend({ Client });
+		UpdateAndSendPastHysteresis({ Client }, 2);
+		UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(DependentParent->NetRefHandle));
+		UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(CreationDependent->NetRefHandle));
+		UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(DependentOfCreationDependent->NetRefHandle));
+
+		// DependentParent's own filter lets it back in, which filters CreationDependent back in before dependent objects are updated.
+		SetMockFilterStatus(ENetFilterStatus::Allow);
+		Server->UpdateAndSend({ Client });
+		UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(DependentParent->NetRefHandle));
+		UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(CreationDependent->NetRefHandle));
+		UE_NET_ASSERT_TRUE_MSG(Client->IsResolvableNetRefHandle(DependentOfCreationDependent->NetRefHandle), "Dependent object must return to scope with its parent");
+	}
+
+	void TestDependentParentLeavingScopeWithoutHysteresisKeepsDependentFilteredOut()
+	{
+		enum EObject : uint32 { Dependent, DependentParent, Root, Count };
+
+		TArray<FObjectScopeHysteresisProfile> HysteresisProfiles;
+		FObjectScopeHysteresisProfile& NoHysteresisProfile = HysteresisProfiles.Emplace_GetRef();
+		NoHysteresisProfile.FilterProfileName = FName("NoHysteresis");
+		NoHysteresisProfile.HysteresisFrameCount = 0;
+		TScopedCDOProperty<UReplicationFilteringConfig, TArray<FObjectScopeHysteresisProfile>> ScopedHysteresisProfiles(FName("HysteresisProfiles"), HysteresisProfiles);
+
+		UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+		UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+		FReplicationSystemTestClient* Client = CreateClient();
+
+		FNetRefHandle Handles[Count];
+		UE_NET_ASSERT_TRUE_MSG(CreateObjectsInIndexOrder(Handles), "Internal indices must follow the creation order");
+
+		ReplicationSystem->SetFilter(Handles[Dependent], NotRoutedFilterHandle);
+		ReplicationSystem->SetFilter(Handles[DependentParent], NotRoutedFilterHandle, FName("NoHysteresis"));
+		Bridge->AddDependentObject(Handles[Root], Handles[DependentParent]);
+		Bridge->AddDependentObject(Handles[DependentParent], Handles[Dependent]);
+
+		const FNetObjectGroupHandle RootGroup = CreateExclusionGroup(Handles[Root], ENetFilterStatus::Allow);
+		const FNetObjectGroupHandle DependentGroup = CreateExclusionGroup(Handles[Dependent], ENetFilterStatus::Disallow);
+
+		Server->UpdateAndSend({ Client });
+		UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Handles[DependentParent]));
+		UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(Handles[Dependent]));
+
+		ReplicationSystem->SetGroupFilterStatus(DependentGroup, ENetFilterStatus::Allow);
+		ReplicationSystem->SetGroupFilterStatus(RootGroup, ENetFilterStatus::Disallow);
+		Server->UpdateAndSend({ Client });
+		UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(Handles[DependentParent]));
+		UE_NET_ASSERT_FALSE_MSG(Client->IsResolvableNetRefHandle(Handles[Dependent]), "Dependent object must not start hysteresis from the status its parent had before it left scope");
+	}
+
+	void TestDependentObjectRemovedFromParentInScope()
+	{
+		UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+		UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+		FReplicationSystemTestClient* Client = CreateClient();
+
+		SetMockFilterStatus(ENetFilterStatus::Disallow);
+		UReplicatedTestObject* FilteredOutParent = Server->CreateObject();
+		ReplicationSystem->SetFilter(FilteredOutParent->NetRefHandle, MockFilterHandle);
+		UReplicatedTestObject* Parent = Server->CreateObject();
+		UReplicatedTestObject* Dependent = Server->CreateObject();
+		ReplicationSystem->SetFilter(Dependent->NetRefHandle, NotRoutedFilterHandle);
+		Bridge->AddDependentObject(FilteredOutParent->NetRefHandle, Dependent->NetRefHandle);
+		Bridge->AddDependentObject(Parent->NetRefHandle, Dependent->NetRefHandle);
+
+		Server->UpdateAndSend({ Client });
+		UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(FilteredOutParent->NetRefHandle));
+		UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Dependent->NetRefHandle));
+
+		Bridge->RemoveDependentObject(Parent->NetRefHandle, Dependent->NetRefHandle);
+		UpdateAndSendPastHysteresis({ Client });
+		UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Parent->NetRefHandle));
+		UE_NET_ASSERT_FALSE_MSG(Client->IsResolvableNetRefHandle(Dependent->NetRefHandle), "Dependent object must leave scope once its only parent in scope is removed");
+
+		SetMockFilterStatus(ENetFilterStatus::Allow);
+		Server->UpdateAndSend({ Client });
+		UE_NET_ASSERT_TRUE_MSG(Client->IsResolvableNetRefHandle(Dependent->NetRefHandle), "Dependent object must replicate through its remaining parent");
+	}
+
+	void TestDependentObjectFilteredOutByItsOwnFilterStaysInScopeThroughParent()
+	{
+		UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+		UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+		FReplicationSystemTestClient* Client = CreateClient();
+
+		UReplicatedTestObject* Parent = Server->CreateObject();
+		UReplicatedTestObject* Dependent = Server->CreateObject();
+		SetMockFilterStatus(ENetFilterStatus::Allow);
+		ReplicationSystem->SetFilter(Dependent->NetRefHandle, MockFilterHandle);
+		Bridge->AddDependentObject(Parent->NetRefHandle, Dependent->NetRefHandle);
+		const FNetObjectGroupHandle ParentGroup = CreateExclusionGroup(Parent->NetRefHandle, ENetFilterStatus::Allow);
+
+		Server->UpdateAndSend({ Client });
+		UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Dependent->NetRefHandle));
+
+		SetMockFilterStatus(ENetFilterStatus::Disallow);
+		Server->UpdateAndSend({ Client });
+		UE_NET_ASSERT_TRUE_MSG(Client->IsResolvableNetRefHandle(Dependent->NetRefHandle), "Dependent object filtered out by its own filter must replicate through its parent");
+
+		Server->UpdateAndSend({ Client });
+		UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Dependent->NetRefHandle));
+
+		ReplicationSystem->SetGroupFilterStatus(ParentGroup, ENetFilterStatus::Disallow);
+		UpdateAndSendPastHysteresis({ Client });
+		UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(Dependent->NetRefHandle));
+	}
+
+	void TestSubObjectAddedToFilteredOutDependentObject()
+	{
+		UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+		UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+		FReplicationSystemTestClient* Client = CreateClient();
+
+		UReplicatedTestObject* Parent = Server->CreateObject();
+		UReplicatedTestObject* Dependent = Server->CreateObject();
+		ReplicationSystem->SetFilter(Dependent->NetRefHandle, NotRoutedFilterHandle);
+		Bridge->AddDependentObject(Parent->NetRefHandle, Dependent->NetRefHandle);
+		const FNetObjectGroupHandle ParentGroup = CreateExclusionGroup(Parent->NetRefHandle, ENetFilterStatus::Disallow);
+
+		Server->UpdateAndSend({ Client });
+		UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(Dependent->NetRefHandle));
+
+		UReplicatedTestObject* SubObject = Server->CreateSubObject(Dependent->NetRefHandle);
+		Server->UpdateAndSend({ Client });
+		UE_NET_ASSERT_FALSE_MSG(Client->IsResolvableNetRefHandle(SubObject->NetRefHandle), "Subobject must follow its filtered out root");
+
+		ReplicationSystem->SetGroupFilterStatus(ParentGroup, ENetFilterStatus::Allow);
+		Server->UpdateAndSend({ Client });
+		UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Dependent->NetRefHandle));
+		UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(SubObject->NetRefHandle));
+
+		UReplicatedTestObject* LateSubObject = Server->CreateSubObject(Dependent->NetRefHandle);
+		Server->UpdateAndSend({ Client });
+		UE_NET_ASSERT_TRUE_MSG(Client->IsResolvableNetRefHandle(LateSubObject->NetRefHandle), "Subobject added to a dependent object in scope must replicate");
+
+		ReplicationSystem->SetGroupFilterStatus(ParentGroup, ENetFilterStatus::Disallow);
+		UpdateAndSendPastHysteresis({ Client });
+		UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(SubObject->NetRefHandle));
+		UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(LateSubObject->NetRefHandle));
+	}
+
+	void TestDependentObjectGainingAndLosingCreationDependency()
+	{
+		UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+		UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+		FReplicationSystemTestClient* Client = CreateClient();
+
+		UReplicatedTestObject* Parent = Server->CreateObject();
+		UReplicatedTestObject* CreationParent = Server->CreateObject();
+		UReplicatedTestObject* Dependent = Server->CreateObject();
+		ReplicationSystem->SetFilter(Dependent->NetRefHandle, NotRoutedFilterHandle);
+		Bridge->AddDependentObject(Parent->NetRefHandle, Dependent->NetRefHandle);
+
+		Server->UpdateAndSend({ Client });
+		UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Dependent->NetRefHandle));
+
+		Bridge->AddCreationDependencyLink(CreationParent->NetRefHandle, Dependent->NetRefHandle);
+		UpdateAndSendPastHysteresis({ Client });
+		UE_NET_ASSERT_FALSE_MSG(Client->IsResolvableNetRefHandle(Dependent->NetRefHandle), "An object with creation dependencies must not replicate through the objects it depends on");
+
+		Bridge->RemoveCreationDependencyLink(CreationParent->NetRefHandle, Dependent->NetRefHandle);
+		Server->UpdateAndSend({ Client });
+		UE_NET_ASSERT_TRUE_MSG(Client->IsResolvableNetRefHandle(Dependent->NetRefHandle), "Dependent object must replicate through its parent again once it loses its creation dependency");
+	}
+
+	void TestReusedConnectionReceivesDependentObjects()
+	{
+		enum EObject : uint32 { Dependent, DependentParent, Root, Count };
+
+		UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+		UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+		FReplicationSystemTestClient* RemovedClient = CreateClient();
+
+		FNetRefHandle Handles[Count];
+		UE_NET_ASSERT_TRUE_MSG(CreateObjectsInIndexOrder(Handles), "Internal indices must follow the creation order");
+
+		ReplicationSystem->SetFilter(Handles[Dependent], NotRoutedFilterHandle);
+		ReplicationSystem->SetFilter(Handles[DependentParent], NotRoutedFilterHandle);
+		Bridge->AddDependentObject(Handles[Root], Handles[DependentParent]);
+		Bridge->AddDependentObject(Handles[DependentParent], Handles[Dependent]);
+
+		Server->UpdateAndSend({ RemovedClient });
+		const uint32 RemovedConnectionId = RemovedClient->ConnectionIdOnServer;
+		DestroyClient(RemovedClient);
+
+		FReplicationSystemTestClient* Client = CreateClient();
+		UE_NET_ASSERT_EQ_MSG(Client->ConnectionIdOnServer, RemovedConnectionId, "The new connection must reuse the id of the removed one");
+		Server->UpdateAndSend({ Client });
+		for (const FNetRefHandle Handle : Handles)
+		{
+			UE_NET_ASSERT_TRUE_MSG(Client->IsResolvableNetRefHandle(Handle), "The whole chain must replicate to a connection reusing the id of a removed one");
+		}
+	}
+
+	void TestTogglingUpdateDependentObjectsOnRelevancyChange()
+	{
+		IConsoleVariable* UpdateOnRelevancyChangeCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Net.Iris.Filtering.UpdateDependentObjectsOnRelevancyChange"));
+		UE_NET_ASSERT_NE(UpdateOnRelevancyChangeCVar, nullptr);
+		const bool bOriginalValue = UpdateOnRelevancyChangeCVar->GetBool();
+		ON_SCOPE_EXIT
+		{
+			UpdateOnRelevancyChangeCVar->Set(bOriginalValue, ECVF_SetByCode);
+		};
+
+		UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+		UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+		FReplicationSystemTestClient* Client = CreateClient();
+
+		UReplicatedTestObject* Parent = Server->CreateObject();
+		UReplicatedTestObject* Dependent = Server->CreateObject();
+		ReplicationSystem->SetFilter(Dependent->NetRefHandle, NotRoutedFilterHandle);
+		Bridge->AddDependentObject(Parent->NetRefHandle, Dependent->NetRefHandle);
+		const FNetObjectGroupHandle ParentGroup = CreateExclusionGroup(Parent->NetRefHandle, ENetFilterStatus::Allow);
+
+		UpdateOnRelevancyChangeCVar->Set(false, ECVF_SetByCode);
+		Server->UpdateAndSend({ Client });
+		UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Dependent->NetRefHandle));
+
+		UpdateOnRelevancyChangeCVar->Set(true, ECVF_SetByCode);
+		Server->UpdateAndSend({ Client });
+		UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Dependent->NetRefHandle));
+
+		ReplicationSystem->SetGroupFilterStatus(ParentGroup, ENetFilterStatus::Disallow);
+		UpdateAndSendPastHysteresis({ Client });
+		UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(Dependent->NetRefHandle));
+
+		UpdateOnRelevancyChangeCVar->Set(false, ECVF_SetByCode);
+		Server->UpdateAndSend({ Client });
+		UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(Dependent->NetRefHandle));
+
+		ReplicationSystem->SetGroupFilterStatus(ParentGroup, ENetFilterStatus::Allow);
+		Server->UpdateAndSend({ Client });
+		UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Dependent->NetRefHandle));
+
+		UpdateOnRelevancyChangeCVar->Set(true, ECVF_SetByCode);
+		Server->UpdateAndSend({ Client });
+		UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Dependent->NetRefHandle));
+	}
+
+	// Randomly changes the scope of objects and the dependencies between them, and compares each connection's scope with one computed from scratch.
+	void TestRandomScopeAndDependencyChanges(bool bUpdateDependentObjectsOnRelevancyChange)
+	{
+		IConsoleVariable* UpdateOnRelevancyChangeCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Net.Iris.Filtering.UpdateDependentObjectsOnRelevancyChange"));
+		UE_NET_ASSERT_NE(UpdateOnRelevancyChangeCVar, nullptr);
+		const bool bOriginalValue = UpdateOnRelevancyChangeCVar->GetBool();
+		ON_SCOPE_EXIT
+		{
+			UpdateOnRelevancyChangeCVar->Set(bOriginalValue, ECVF_SetByCode);
+		};
+		UpdateOnRelevancyChangeCVar->Set(bUpdateDependentObjectsOnRelevancyChange, ECVF_SetByCode);
+
+		constexpr int32 ClientCount = 3;
+		constexpr int32 ObjectCount = 20;
+		constexpr int32 RootObjectCount = 6;
+		constexpr int32 FrameCount = 300;
+
+		UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+		UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+
+		TArray<FReplicationSystemTestClient*> TestClients;
+		for (int32 ClientIt = 0; ClientIt < ClientCount; ++ClientIt)
+		{
+			TestClients.Add(CreateClient());
+		}
+
+		struct FTestObject
+		{
+			UReplicatedTestObject* ServerObject = nullptr;
+			FNetObjectGroupHandle ExclusionGroup;
+			FNetObjectGroupHandle InclusionGroup;
+			uint32 ExcludedClientsMask = 0;
+			uint32 IncludedClientsMask = 0;
+			// Parents always have a lower index in the test object array, which prevents dependency cycles.
+			TArray<int32> Parents;
+		};
+
+		FRandomStream Random(0x1D6E5);
+
+		// Shuffled so internal indices don't follow the dependency order.
+		TArray<UReplicatedTestObject*> ServerObjects;
+		for (int32 ObjectIt = 0; ObjectIt < ObjectCount; ++ObjectIt)
+		{
+			ServerObjects.Add(Server->CreateObject());
+		}
+		for (int32 ObjectIt = ObjectCount - 1; ObjectIt > 0; --ObjectIt)
+		{
+			ServerObjects.Swap(ObjectIt, Random.RandRange(0, ObjectIt));
+		}
+
+		TArray<FTestObject> Objects;
+		Objects.SetNum(ObjectCount);
+		for (int32 ObjectIt = 0; ObjectIt < ObjectCount; ++ObjectIt)
+		{
+			FTestObject& Object = Objects[ObjectIt];
+			Object.ServerObject = ServerObjects[ObjectIt];
+			ReplicationSystem->SetFilter(Object.ServerObject->NetRefHandle, NotRoutedFilterHandle);
+			Object.ExclusionGroup = CreateExclusionGroup(Object.ServerObject->NetRefHandle, ENetFilterStatus::Allow);
+
+			Object.InclusionGroup = ReplicationSystem->CreateGroup(NAME_None);
+			ReplicationSystem->AddToGroup(Object.InclusionGroup, Object.ServerObject->NetRefHandle);
+			ReplicationSystem->AddInclusionFilterGroup(Object.InclusionGroup);
+
+			if (ObjectIt >= RootObjectCount)
+			{
+				const int32 ParentIt = Random.RandRange(0, ObjectIt - 1);
+				Object.Parents.Add(ParentIt);
+				Bridge->AddDependentObject(Objects[ParentIt].ServerObject->NetRefHandle, Object.ServerObject->NetRefHandle);
+			}
+		}
+
+		const FReplicationFiltering& Filtering = ReplicationSystem->GetReplicationSystemInternal()->GetFiltering();
+		const FNetRefHandleManager& NetRefHandleManager = ReplicationSystem->GetReplicationSystemInternal()->GetNetRefHandleManager();
+
+		struct FScopeComparison
+		{
+			int32 MissingObjectIt = INDEX_NONE;
+			int32 MissingClientIt = INDEX_NONE;
+			int32 ExtraObjectCount = 0;
+		};
+
+		auto CompareScopes = [&]()
+		{
+			FScopeComparison Comparison;
+			for (int32 ClientIt = 0; ClientIt < ClientCount; ++ClientIt)
+			{
+				const uint32 ClientMask = 1U << ClientIt;
+				const FNetBitArrayView ObjectsInScope = Filtering.GetRelevantObjectsInScope(TestClients[ClientIt]->ConnectionIdOnServer);
+
+				TArray<bool, TInlineAllocator<ObjectCount>> ExpectedInScope;
+				for (int32 ObjectIt = 0; ObjectIt < ObjectCount; ++ObjectIt)
+				{
+					const FTestObject& Object = Objects[ObjectIt];
+					bool bIsAllowed = (Object.IncludedClientsMask & ClientMask) != 0;
+					for (const int32 ParentIt : Object.Parents)
+					{
+						bIsAllowed |= ExpectedInScope[ParentIt];
+					}
+
+					const bool bIsExpectedInScope = bIsAllowed && (Object.ExcludedClientsMask & ClientMask) == 0;
+					ExpectedInScope.Add(bIsExpectedInScope);
+
+					const bool bIsInScope = ObjectsInScope.GetBit(NetRefHandleManager.GetInternalIndex(Object.ServerObject->NetRefHandle));
+					if (bIsExpectedInScope && !bIsInScope && Comparison.MissingObjectIt == INDEX_NONE)
+					{
+						Comparison.MissingObjectIt = ObjectIt;
+						Comparison.MissingClientIt = ClientIt;
+					}
+					else if (!bIsExpectedInScope && bIsInScope)
+					{
+						++Comparison.ExtraObjectCount;
+					}
+				}
+			}
+
+			return Comparison;
+		};
+
+		// Hysteresis only delays objects leaving scope, so the scope must contain the expected one and match it once every hysteresis timed out.
+		const uint32 HysteresisFrameCount = GetHysteresisFrameCount();
+		constexpr int32 SettleInterval = 25;
+		int32 FramesWithObjectsInHysteresis = 0;
+
+		for (int32 FrameIt = 0; FrameIt < FrameCount; ++FrameIt)
+		{
+			for (int32 ChangeIt = 0, ChangeCount = Random.RandRange(1, 4); ChangeIt < ChangeCount; ++ChangeIt)
+			{
+				const int32 ObjectIt = Random.RandRange(0, ObjectCount - 1);
+				FTestObject& Object = Objects[ObjectIt];
+				const int32 ClientIt = Random.RandRange(0, ClientCount - 1);
+				const uint32 ClientMask = 1U << ClientIt;
+				const uint32 ConnectionId = TestClients[ClientIt]->ConnectionIdOnServer;
+
+				switch (Random.RandRange(0, 3))
+				{
+					case 0:
+					{
+						Object.ExcludedClientsMask ^= ClientMask;
+						ReplicationSystem->SetGroupFilterStatus(Object.ExclusionGroup, ConnectionId, (Object.ExcludedClientsMask & ClientMask) ? ENetFilterStatus::Disallow : ENetFilterStatus::Allow);
+						break;
+					}
+
+					case 1:
+					{
+						Object.IncludedClientsMask ^= ClientMask;
+						ReplicationSystem->SetGroupFilterStatus(Object.InclusionGroup, ConnectionId, (Object.IncludedClientsMask & ClientMask) ? ENetFilterStatus::Allow : ENetFilterStatus::Disallow);
+						break;
+					}
+
+					case 2:
+					{
+						const int32 ParentIt = ObjectIt > 0 ? Random.RandRange(0, ObjectIt - 1) : INDEX_NONE;
+						if (ParentIt != INDEX_NONE && !Object.Parents.Contains(ParentIt))
+						{
+							Object.Parents.Add(ParentIt);
+							Bridge->AddDependentObject(Objects[ParentIt].ServerObject->NetRefHandle, Object.ServerObject->NetRefHandle);
+						}
+						break;
+					}
+
+					default:
+					{
+						if (!Object.Parents.IsEmpty())
+						{
+							const int32 ParentIt = Object.Parents[Random.RandRange(0, Object.Parents.Num() - 1)];
+							Object.Parents.Remove(ParentIt);
+							Bridge->RemoveDependentObject(Objects[ParentIt].ServerObject->NetRefHandle, Object.ServerObject->NetRefHandle);
+						}
+						break;
+					}
+				}
+			}
+
+			Server->UpdateAndSend(TestClients);
+
+			FScopeComparison Comparison = CompareScopes();
+			UE_NET_ASSERT_EQ_MSG(Comparison.MissingObjectIt, INDEX_NONE, "Frame " << FrameIt << ", client " << Comparison.MissingClientIt << ": object expected in scope is filtered out");
+			if (HysteresisFrameCount == 0)
+			{
+				UE_NET_ASSERT_EQ_MSG(Comparison.ExtraObjectCount, 0, "Frame " << FrameIt << ": objects expected to be filtered out are in scope");
+			}
+			else
+			{
+				FramesWithObjectsInHysteresis += Comparison.ExtraObjectCount > 0 ? 1 : 0;
+				if (FrameIt % SettleInterval == SettleInterval - 1)
+				{
+					// Each level of dependent objects starts its own hysteresis once its parents leave scope.
+					for (uint32 SettleIt = 0, SettleCount = (ObjectCount + 1)*HysteresisFrameCount; SettleIt < SettleCount && Comparison.ExtraObjectCount > 0; ++SettleIt)
+					{
+						Server->UpdateAndSend(TestClients);
+						Comparison = CompareScopes();
+						UE_NET_ASSERT_EQ_MSG(Comparison.MissingObjectIt, INDEX_NONE, "Frame " << FrameIt << ", settle frame " << SettleIt << ", client " << Comparison.MissingClientIt << ": object expected in scope is filtered out");
+					}
+					UE_NET_ASSERT_EQ_MSG(Comparison.ExtraObjectCount, 0, "Frame " << FrameIt << ": objects are still in scope after every hysteresis timed out");
+				}
+			}
+		}
+
+		if (HysteresisFrameCount > 0)
+		{
+			UE_NET_ASSERT_GT_MSG(FramesWithObjectsInHysteresis, 0, "Hysteresis must keep objects in scope after they are filtered out");
+		}
+	}
 };
 
 class FTestDependentObjectChainWithHysteresisFixture : public FTestDependentObjectChainFixture
@@ -2960,6 +3654,53 @@ UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithoutHysteresisFixture, ChainIsIn
 UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithHysteresisFixture, DiamondIsInScopeOnlyThroughRoot) { TestDependentObjectDiamond(); }
 UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithoutHysteresisFixture, DiamondIsInScopeOnlyThroughRoot) { TestDependentObjectDiamond(); }
 
-UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithHysteresisFixture, DependentParentInHysteresisKeepsDependentInScope) { TestDependentParentInHysteresisKeepsDependentInScope(); }
+UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithHysteresisFixture, DependentParentInHysteresisKeepsDependentInScope) { TestDependentParentInHysteresisKeepsDependentInScope(false); }
+UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithHysteresisFixture, DependentParentInHysteresisKeepsDependentWithLowerIndexInScope) { TestDependentParentInHysteresisKeepsDependentInScope(true); }
+
+UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithHysteresisFixture, FormerDependentObjectIsFilteredOutWhenParentIsDestroyed) { TestFormerDependentObjectIsFilteredOutWhenParentIsDestroyed(); }
+UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithoutHysteresisFixture, FormerDependentObjectIsFilteredOutWhenParentIsDestroyed) { TestFormerDependentObjectIsFilteredOutWhenParentIsDestroyed(); }
+
+UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithHysteresisFixture, DependentObjectFollowsItsOwnDynamicFilter) { TestDependentObjectFollowsItsOwnDynamicFilter(); }
+UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithoutHysteresisFixture, DependentObjectFollowsItsOwnDynamicFilter) { TestDependentObjectFollowsItsOwnDynamicFilter(); }
+
+UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithHysteresisFixture, LateJoiningClientReceivesDependentObjects) { TestLateJoiningClientReceivesDependentObjects(); }
+UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithoutHysteresisFixture, LateJoiningClientReceivesDependentObjects) { TestLateJoiningClientReceivesDependentObjects(); }
+
+UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithHysteresisFixture, DependentObjectsFollowParentScopePerConnection) { TestDependentObjectsFollowParentScopePerConnection(); }
+UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithoutHysteresisFixture, DependentObjectsFollowParentScopePerConnection) { TestDependentObjectsFollowParentScopePerConnection(); }
+
+UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithHysteresisFixture, CreationDependentsFollowDependentParent) { TestCreationDependentsFollowDependentParent(); }
+UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithoutHysteresisFixture, CreationDependentsFollowDependentParent) { TestCreationDependentsFollowDependentParent(); }
+
+UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithHysteresisFixture, DependentOfCreationDependentLeavesScopeWithIt) { TestDependentOfCreationDependentLeavesScopeWithIt(); }
+UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithoutHysteresisFixture, DependentOfCreationDependentLeavesScopeWithIt) { TestDependentOfCreationDependentLeavesScopeWithIt(); }
+
+UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithHysteresisFixture, DependentOfCreationDependentReturnsWithIt) { TestDependentOfCreationDependentReturnsWithIt(); }
+UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithoutHysteresisFixture, DependentOfCreationDependentReturnsWithIt) { TestDependentOfCreationDependentReturnsWithIt(); }
+
+UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithHysteresisFixture, DependentParentLeavingScopeWithoutHysteresisKeepsDependentFilteredOut) { TestDependentParentLeavingScopeWithoutHysteresisKeepsDependentFilteredOut(); }
+
+UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithHysteresisFixture, DependentObjectRemovedFromParentInScope) { TestDependentObjectRemovedFromParentInScope(); }
+UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithoutHysteresisFixture, DependentObjectRemovedFromParentInScope) { TestDependentObjectRemovedFromParentInScope(); }
+
+UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithHysteresisFixture, DependentObjectFilteredOutByItsOwnFilterStaysInScopeThroughParent) { TestDependentObjectFilteredOutByItsOwnFilterStaysInScopeThroughParent(); }
+UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithoutHysteresisFixture, DependentObjectFilteredOutByItsOwnFilterStaysInScopeThroughParent) { TestDependentObjectFilteredOutByItsOwnFilterStaysInScopeThroughParent(); }
+
+UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithHysteresisFixture, SubObjectAddedToFilteredOutDependentObject) { TestSubObjectAddedToFilteredOutDependentObject(); }
+UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithoutHysteresisFixture, SubObjectAddedToFilteredOutDependentObject) { TestSubObjectAddedToFilteredOutDependentObject(); }
+
+UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithHysteresisFixture, DependentObjectGainingAndLosingCreationDependency) { TestDependentObjectGainingAndLosingCreationDependency(); }
+UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithoutHysteresisFixture, DependentObjectGainingAndLosingCreationDependency) { TestDependentObjectGainingAndLosingCreationDependency(); }
+
+UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithHysteresisFixture, ReusedConnectionReceivesDependentObjects) { TestReusedConnectionReceivesDependentObjects(); }
+UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithoutHysteresisFixture, ReusedConnectionReceivesDependentObjects) { TestReusedConnectionReceivesDependentObjects(); }
+
+UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithHysteresisFixture, TogglingUpdateDependentObjectsOnRelevancyChange) { TestTogglingUpdateDependentObjectsOnRelevancyChange(); }
+UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithoutHysteresisFixture, TogglingUpdateDependentObjectsOnRelevancyChange) { TestTogglingUpdateDependentObjectsOnRelevancyChange(); }
+
+UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithHysteresisFixture, RandomScopeAndDependencyChanges) { TestRandomScopeAndDependencyChanges(true); }
+UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithoutHysteresisFixture, RandomScopeAndDependencyChanges) { TestRandomScopeAndDependencyChanges(true); }
+UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithHysteresisFixture, RandomScopeAndDependencyChangesWithoutUpdateOnRelevancyChange) { TestRandomScopeAndDependencyChanges(false); }
+UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithoutHysteresisFixture, RandomScopeAndDependencyChangesWithoutUpdateOnRelevancyChange) { TestRandomScopeAndDependencyChanges(false); }
 
 }
