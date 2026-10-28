@@ -1068,6 +1068,10 @@ namespace Audio
 			ActiveBusPatchReaders.Remove(SourceInfo.PlayOrder);
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
+			// Release the procedural render claim now rather than when the buffer is destroyed, so a source started
+			// on the same wave right after this one stops can render without waiting for the pending release
+			SourceInfo.MixerSourceBuffer->ReleaseProceduralRenderClaim();
+
 			PendingSourceBuffers.Add(SourceInfo.MixerSourceBuffer);
 			SourceInfo.MixerSourceBuffer = nullptr;
 		}
