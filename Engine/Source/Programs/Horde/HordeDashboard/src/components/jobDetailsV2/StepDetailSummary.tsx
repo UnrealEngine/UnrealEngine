@@ -3,15 +3,15 @@
 import { FontIcon, Label, Stack, Text } from '@fluentui/react';
 import { observer } from 'mobx-react-lite';
 import React, { useEffect } from 'react';
-import { GetReportResponse, JobStepError, JobStepOutcome, JobStepState } from '../../backend/Api';
+import { JobStepError, JobStepOutcome, JobStepState } from '../../backend/Api';
 import { Markdown } from '../../base/components/Markdown';
 import { ISideRailLink } from '../../base/components/SideRail';
 import { getNiceTime, getStepElapsedAligned, getStepETA, getStepFinishTime, getStepTimingDelta } from '../../base/utilities/timeUtils';
 import { getHordeStyling } from '../../styles/Styles';
 import { getBatchText } from '../JobDetailCommon';
 import { JobDataView, JobDetailsV2 } from './JobDetailsViewCommon';
-import dashboard, { StatusColor } from 'horde/backend/Dashboard';
 import { getStepMessageInfo } from './JobDetailsUtils';
+import { SummaryReports } from './SummaryReports';
 
 const sideRail: ISideRailLink = { text: "Summary", url: "rail_step_summary" };
 
@@ -236,7 +236,7 @@ export const StepSummaryPanel: React.FC<{ jobDetails: JobDetailsV2; stepId: stri
 
    const step = jobDetails.stepById(stepId)!
 
-   const reportData = jobDetails.getSummaryReport(stepId);
+   const reports = jobDetails.getSummaryReports(stepId);
 
    const spawnedJobs = step.spawnedJobs ?? [];
    const spawnedJobUrl = spawnedJobs.length > 0 ? `/job/${spawnedJobs[0]}` : undefined;
@@ -271,7 +271,7 @@ export const StepSummaryPanel: React.FC<{ jobDetails: JobDetailsV2; stepId: stri
                      <Text>{stepMessage}</Text>
                   </Stack>
                </Stack>}
-               {!!reportData && <Stack style={{ paddingTop: 8 }}> <Markdown>{reportData}</Markdown> </Stack>}
+               {reports.length > 0 && <Stack style={{ paddingTop: 8 }}><SummaryReports key={stepId} reports={reports} /></Stack>}
                {!!priceText && <Stack style={{ paddingTop: 8 }}>
                   <Text>{priceText}</Text>
                </Stack>}

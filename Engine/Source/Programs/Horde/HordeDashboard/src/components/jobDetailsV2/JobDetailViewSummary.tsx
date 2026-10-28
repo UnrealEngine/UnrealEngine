@@ -3,11 +3,12 @@
 import { Label, Separator, Stack, Text } from '@fluentui/react';
 import { observer } from 'mobx-react-lite';
 import React, { useEffect } from 'react';
-import { DashboardPreference, JobState, ReportPlacement } from '../../backend/Api';
+import { DashboardPreference, JobState } from '../../backend/Api';
 import { Markdown } from '../../base/components/Markdown';
 import { ISideRailLink } from '../../base/components/SideRail';
 import { getNiceTime } from '../../base/utilities/timeUtils';
 import { JobDataView, JobDetailsV2 } from "./JobDetailsViewCommon";
+import { SummaryReports } from './SummaryReports';
 import { getHordeStyling } from '../../styles/Styles';
 import dashboard from 'horde/backend/Dashboard';
 
@@ -117,7 +118,7 @@ export const SummaryPanel: React.FC<{ jobDetails: JobDetailsV2 }> = observer(({ 
 
    const summary = text.join(".  ");
 
-   const reportData = jobDetails.getSummaryReport();
+   const reports = jobDetails.getSummaryReports();
 
    const parentJobUrl = jobData.parentJobId && jobData.parentJobId ? `/job/${jobData.parentJobId}?step=${jobData.parentJobStepId}` : undefined;
 
@@ -140,7 +141,7 @@ export const SummaryPanel: React.FC<{ jobDetails: JobDetailsV2 }> = observer(({ 
                   </Stack>
                   }
                   {!!parentJobUrl && <Stack><Markdown>{`This job was spawned by a [parent job](${parentJobUrl}).`}</Markdown></Stack>}
-                  {!!reportData && <Stack> <Markdown>{reportData}</Markdown></Stack>}
+                  {reports.length > 0 && <Stack><SummaryReports key={jobData.id} reports={reports} /></Stack>}
                   {!!price && <Stack>
                      <Text>{`Estimated cost: $${price.toFixed(2)}`}</Text>
                   </Stack>}

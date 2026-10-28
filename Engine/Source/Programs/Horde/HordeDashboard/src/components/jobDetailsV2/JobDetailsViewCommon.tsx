@@ -531,7 +531,8 @@ export class JobDetailsV2 extends PollBase {
    }
 
 
-   getSummaryReport(stepId?: string): string | undefined {
+   // One markdown block per summary report
+   getSummaryReports(stepId?: string): string[] {
 
       let reports: GetReportResponse[] = [];
 
@@ -540,19 +541,16 @@ export class JobDetailsV2 extends PollBase {
          const step = this.stepById(stepId);
 
          if (!step) {
-            return undefined;
+            return [];
          }
 
          reports = step.reports?.filter(r => r.placement === ReportPlacement.Summary) ?? [];
 
       } else {
 
-         reports = this.jobData?.reports?.filter(r => r.placement === ReportPlacement.Summary) ?? [];         
+         reports = this.jobData?.reports?.filter(r => r.placement === ReportPlacement.Summary) ?? [];
       }
 
-      if (!reports.length) {
-         return undefined;
-      }      
       return reports.map(r => {
 
          if (r.content) {
@@ -562,12 +560,12 @@ export class JobDetailsV2 extends PollBase {
             // markdown hard line-breaks so the content renders reliably while preserving the line breaks.
             const reportContent = r.content.replace(/<br\s*\/?>/gi, "  \n");
             // A bare blank line is required to close a list in the report, otherwise the next report renders inside it.
-            return `**${r.name}**:  \n` + `${reportContent}\n\n`
-         }  else {
+            return `**${r.name}**:  \n${reportContent}\n\n`;
+         } else {
             return "";
          }
 
-      }).filter(r => !!r).join("");
+      }).filter(r => !!r);
    }
 
    syncTiming() {
