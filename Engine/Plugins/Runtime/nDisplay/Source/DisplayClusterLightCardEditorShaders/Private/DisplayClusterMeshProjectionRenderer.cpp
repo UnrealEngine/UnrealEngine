@@ -10,6 +10,7 @@
 #include "Shader.h"
 #include "CanvasTypes.h"
 #include "EngineModule.h"
+#include "SceneInterface.h"
 #include "SceneManagement.h"
 #include "SceneRendererInterface.h"
 #include "SceneViewExtension.h"
@@ -21,6 +22,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "ScreenPass.h"
 #include "ShaderCompilerCore.h"
+#include "StateStream/StateStreamGameInterface.h"
 
 namespace UE::DisplayClusterMeshProjectionRenderer
 {
@@ -954,7 +956,7 @@ void FDisplayClusterMeshProjectionRenderer::Render(FCanvas* Canvas, FSceneInterf
 
 	UE::RenderCommandPipe::FSyncScope SyncScope;
 
-	ENQUEUE_RENDER_COMMAND(FDrawProjectedMeshes)(
+	ENQUEUE_SCENE_UPDATE(FDrawProjectedMeshes, Scene)(
 		[RenderTarget, Scene, RenderSettings, bIsHitTesting, HitProxyConsumer, this](FRHICommandListImmediate& RHICmdList)
 		{
 			FRDGBuilder GraphBuilder(RHICmdList);
@@ -1877,7 +1879,7 @@ void FDisplayClusterMeshProjectionRenderer::RenderScenes(FCanvas* Canvas, const 
 
 	UE::RenderCommandPipe::FSyncScope SyncScope;
 
-	ENQUEUE_RENDER_COMMAND(FDrawProjectedMeshes)(
+	ENQUEUE_SCENE_UPDATE(FDrawProjectedMeshes, InScenes)(
 		[RenderTarget, Scenes = MoveTempIfPossible(InScenes), RenderSettings, bIsHitTesting, HitProxyConsumer, this](FRHICommandListImmediate& RHICmdList)
 		{
 			FRDGBuilder GraphBuilder(RHICmdList);

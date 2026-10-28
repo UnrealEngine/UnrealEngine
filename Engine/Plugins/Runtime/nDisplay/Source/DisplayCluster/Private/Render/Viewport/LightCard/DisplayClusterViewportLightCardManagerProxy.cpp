@@ -7,6 +7,7 @@
 
 #include "SceneInterface.h"
 #include "RenderingThread.h"
+#include "StateStream/StateStreamGameInterface.h"
 
 ///////////////////////////////////////////////////////////////////////////////////////////////
 // FDisplayClusterViewportLightCardManagerProxy
@@ -46,7 +47,7 @@ void FDisplayClusterViewportLightCardManagerProxy::RenderUVLightCard(FSceneInter
 {
 	UE::RenderCommandPipe::FSyncScope SyncScope;
 
-	ENQUEUE_RENDER_COMMAND(DisplayClusterViewportLightCardManagerProxy_RenderUVLightCard)(
+	ENQUEUE_SCENE_UPDATE(DisplayClusterViewportLightCardManagerProxy_RenderUVLightCard, InScene)(
 		[InProxyData = SharedThis(this), Scene = InScene, Parameters = InParameters, InUVLightCardType](FRHICommandListImmediate& RHICmdList)
 		{
 			InProxyData->ImplRenderUVLightCard_RenderThread(RHICmdList, Scene, Parameters, InUVLightCardType);
