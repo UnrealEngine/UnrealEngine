@@ -144,7 +144,9 @@ export class IPC {
 			return noIdentity
 		}
 		if (query!.who) {
-			Session.cacheUserTags(query!.who, IPC.tagsFromQuery(query!))
+			// Cached for Slack actions, which are writes, so a readOnly group's tags are left out.
+			const writeTags = query!.writeTags !== undefined ? new Set(query!.writeTags.split(',').filter(Boolean)) : IPC.tagsFromQuery(query!)
+			Session.cacheUserTags(query!.who, writeTags)
 		}
 
 		const status = new Status(START_TIME, this.robo.VERSION_STRING, this.ipcLogger)

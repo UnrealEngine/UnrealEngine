@@ -10,7 +10,7 @@ import { AppInterface, ensureRegExp, getCookie, Handler, RequestOpts, WebRequest
 import { OperationReturnType } from './ipc';
 import { MCPContext } from './mcp-dispatch';
 import { serveMcpRequest } from './mcp-jsonrpc';
-import { MCPMode, parseMCPMode, resolveMode, retainedMode } from './mcp-mode';
+import { MCPMode, parseMCPMode, READ_ONLY_CALLER_MESSAGE, resolveMode, retainedMode } from './mcp-mode';
 import { SHARED_ARGS } from './shared-args';
 import { postToRobomergeAlerts } from './notifications';
 import { OktaClaims, validateOktaJwt } from './okta-jwt';
@@ -183,6 +183,8 @@ async function readPageWithUrl(path: string, externalUrl: string) {
 
 interface SecureRequestOpts extends RequestOpts {
 	requiredTags?: string[]
+	// Skip the write check on a non-GET route that does its own (POST /mcp).
+	allowReadOnly?: boolean
 }
 
 function SecureHandler(verb: string, route: RegExp | string, opts?: SecureRequestOpts) {
@@ -190,7 +192,8 @@ function SecureHandler(verb: string, route: RegExp | string, opts?: SecureReques
 		const originalMethod = desc.value
 
 		const func: any = async function (this: RoboWebApp, ...args: any[]) {
-			const redirectResult = await this.redirect(this.secure, opts && opts.requiredTags)
+			const isWrite = verb !== 'GET' && !(opts && opts.allowReadOnly)
+			const redirectResult = await this.redirect(this.secure, opts && opts.requiredTags, isWrite)
 			if (redirectResult) {
 				return redirectResult
 			}
@@ -545,14 +548,34 @@ class RoboWebApp implements AppInterface {
 	// restart) applies to people who are already signed in. Empty (every depot path hidden) when
 	// the config could not be loaded.
 	private async currentP4Users(): Promise<string[]> {
-		try {
-			await Session.ensureLdapConfig(this.webAppLogger)
-		}
-		catch (err) {
-			this.webAppLogger.warn(sanitizeError(`Could not load ldap.cfg.json, so log viewers get no stand-ins: ${err}`))
+		if (!await this.ldapConfigLoaded('log viewers get no stand-ins')) {
 			return []
 		}
 		return Session.groupsToP4Users(this.authData ? this.authData.p4Groups || [] : [])
+	}
+
+	// The signed-in caller's write access: whether they are read-only, and the tags their writes
+	// carry (see Session.writeTags). Fails closed when the config cannot load.
+	private async callerAccess(): Promise<{readOnly: boolean, writeTags: Set<string>}> {
+		const groups = this.authData!.p4Groups || []
+		if (groups.length === 0) {
+			return {readOnly: false, writeTags: this.authData!.tags}
+		}
+		if (!await this.ldapConfigLoaded(`${this.authData!.user} is treated as read-only`)) {
+			return {readOnly: true, writeTags: new Set()}
+		}
+		return {readOnly: Session.isReadOnly(groups), writeTags: Session.writeTags(groups, this.authData!.tags)}
+	}
+
+	private async ldapConfigLoaded(consequence: string): Promise<boolean> {
+		try {
+			await Session.ensureLdapConfig(this.webAppLogger)
+			return true
+		}
+		catch (err) {
+			this.webAppLogger.warn(sanitizeError(`Could not load ldap.cfg.json, so ${consequence}: ${err}`))
+			return false
+		}
 	}
 
 	private async getLogQuery() {
@@ -882,6 +905,7 @@ class RoboWebApp implements AppInterface {
 			user: this.authData.user,
 			displayName: this.authData.displayName,
 			tags: [...this.authData.tags],
+			readOnly: (await this.callerAccess()).readOnly,
 			knownKeys: Session.getBotGroupKeys(this.authData.tags),
 			lastLogin: lastLoginDiagByUser.get(this.authData.user) || null
 		}
@@ -900,16 +924,19 @@ class RoboWebApp implements AppInterface {
 		return await this.sendMessage('getWorkspaces', [this.authData.user, serverID])
 	}
 
-	@SecureHandler('POST', '/mcp')
+	@SecureHandler('POST', '/mcp', {allowReadOnly: true})
 	async mcp() {
 		if (!this.authData) {
 			throw new Error('Secure call but no auth data?')
 		}
 
+		const access = await this.callerAccess()
 		const ctx: MCPContext = {
 			user: this.authData.user,
 			displayName: this.authData.displayName,
 			tags: this.authData.tags,
+			readOnly: access.readOnly,
+			writeTags: access.writeTags,
 			p4Users: await this.currentP4Users(),
 			knownKeys: Session.getBotGroupKeys(this.authData.tags),
 			sendMessage: (msg: string, args?: any[]) => this.sendMessage(msg, args)
@@ -962,7 +989,10 @@ class RoboWebApp implements AppInterface {
 		}
 
 		// Status might be null if sendMessage fails, in which case we send only auth data
-		const status: any | null = await this.sendMessage('getBranches', [this.getQueryFromSecure()])
+		// The bot process caches the write tags for Slack actions, which have no session.
+		const query = this.getQueryFromSecure()
+		query.writeTags = [...(await this.callerAccess()).writeTags].join(',')
+		const status: any | null = await this.sendMessage('getBranches', [query])
 		const onlyAuthData = {
 			branches: [], started: false,
 			user: {
@@ -1246,7 +1276,7 @@ class RoboWebApp implements AppInterface {
 		}
 	}
 
-	public async redirect(secureServer: boolean, requiredTags?: string[]) {
+	public async redirect(secureServer: boolean, requiredTags?: string[], isWrite = false) {
 		if (secureServer) {
 			const authResult = await this.resolveCookieOrBearerAuth()
 			if (authResult) {
@@ -1279,6 +1309,15 @@ class RoboWebApp implements AppInterface {
 
 		if (!this.authData) {
 			return this.loginRedirect()
+		}
+
+		// A write carries only the tags the caller may write with, here and in what the handler sends on.
+		if (isWrite) {
+			const access = await this.callerAccess()
+			if (access.readOnly) {
+				return {statusCode: 403 /* Forbidden */, message: READ_ONLY_CALLER_MESSAGE}
+			}
+			this.authData = {...this.authData, tags: access.writeTags}
 		}
 
 		if (requiredTags) {
@@ -1339,9 +1378,9 @@ class RoboWebApp implements AppInterface {
 	// with a short TTL so a polling client doesn't hit Okta on every API call. The
 	// caller has already verified the token's signature, issuer, expiry, and cid, so
 	// `user` is trusted; we additionally require the userinfo response to describe
-	// that same subject before trusting its groups. Returns [] (fail closed) on any
-	// subject mismatch or fetch error.
-	private async bearerGroupsForUser(cfg: OktaConfig, token: string, user: string): Promise<string[]> {
+	// that same subject before trusting its groups. Returns null on any subject mismatch
+	// or fetch error: signing in with no groups would drop a readOnly group's restriction.
+	private async bearerGroupsForUser(cfg: OktaConfig, token: string, user: string): Promise<string[] | null> {
 		const now = Date.now()
 		const cached = bearerGroupsByUser.get(user)
 		if (cached && cached.expiresAt > now) {
@@ -1351,15 +1390,15 @@ class RoboWebApp implements AppInterface {
 		try {
 			const info = await fetchUserInfo(cfg, token)
 			if (info.user !== user) {
-				this.webAppLogger.warn(`Bearer auth: userinfo subject "${info.user}" does not match token subject "${user}"; ignoring groups`)
-				return []
+				this.webAppLogger.warn(`Bearer auth: userinfo subject "${info.user}" does not match token subject "${user}"; refusing the token`)
+				return null
 			}
 			bearerGroupsByUser.set(user, { groups: info.groups, expiresAt: now + BEARER_GROUPS_CACHE_TTL_MS })
 			return info.groups
 		}
 		catch (err) {
 			this.webAppLogger.warn(`Bearer auth: userinfo fetch failed: ${err}`)
-			return []
+			return null
 		}
 	}
 
@@ -1419,7 +1458,11 @@ class RoboWebApp implements AppInterface {
 
 		let groups: string[] = Array.isArray(claims.groups) ? claims.groups : []
 		if (groups.length === 0) {
-			groups = await this.bearerGroupsForUser(cfg, token, user)
+			const fetched = await this.bearerGroupsForUser(cfg, token, user)
+			if (!fetched) {
+				return {statusCode: 503, message: 'Could not look up your RoboMerge groups; try again'}
+			}
+			groups = fetched
 		}
 		const tags = Session.groupsToTags(groups)
 
@@ -1545,6 +1588,8 @@ class RoboWebApp implements AppInterface {
 		// map a Slack user to a P4 identity). A web client must never supply it, or it could
 		// approve as another user - strip anything that came in on the query string.
 		delete queryObj.whoEmail
+		// Server-derived too: only getBranches fills it in.
+		delete queryObj.writeTags
 		return queryObj
 	}
 
@@ -1678,10 +1723,24 @@ export async function __cookieAuthForTest(cookies: string) {
 	}
 }
 
-export const __mcpRouteForTest: {verb: string, route: RegExp, secure: boolean} = {
+// Test hook: secure handlers called through their decorators, signed in by the auth cookie.
+export function __secureAppForTest(cookies: string, sendMessage: (msg: string, args?: any[]) => any, url = 'https://robomerge.test/api/test', mcpBody = '') {
+	const app: any = new RoboWebApp({url: new URL(url), cookies, headers: {'content-type': 'application/json'}, reqData: mcpBody} as any, true,
+		{sendMessage} as any, 'https://robomerge.test', new ContextualLogger('SecureAppTest'))
+	return {
+		nodeOp: (): Promise<any> => app.nodeOp('bot', 'node', 'pause'),
+		restartBot: (): Promise<any> => app.restartBot('bot'),
+		getBranches: (): Promise<any> => app.getBranches(),
+		whoami: (): Promise<any> => app.whoami(),
+		mcp: (): Promise<any> => app.mcp()
+	}
+}
+
+export const __mcpRouteForTest: {verb: string, route: RegExp, secure: boolean, opts?: SecureRequestOpts} = {
 	verb: (RoboWebApp.prototype as any).mcp.verb,
 	route: (RoboWebApp.prototype as any).mcp.route,
-	secure: (RoboWebApp.prototype as any).mcp.secure === true
+	secure: (RoboWebApp.prototype as any).mcp.secure === true,
+	opts: (RoboWebApp.prototype as any).mcp.opts
 }
 
 export const __p4TasksRouteForTest: {secure: boolean, opts?: SecureRequestOpts} = {

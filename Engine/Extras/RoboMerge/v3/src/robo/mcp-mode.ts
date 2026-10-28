@@ -25,6 +25,9 @@ export function clampMode(requested: MCPMode, ceiling: MCPMode): MCPMode {
 	return modeRank(requested) <= modeRank(ceiling) ? requested : ceiling
 }
 
+// Refusal text for a caller whose own access is read-only, on /mcp and the REST routes alike.
+export const READ_ONLY_CALLER_MESSAGE = 'Your RoboMerge access is read-only'
+
 export function writesAllowed(mode: MCPMode): boolean {
 	return mode === 'full'
 }

@@ -9,7 +9,7 @@ import { OperationReturnType } from './ipc'
 import { dispatchTool, MCPContext } from './mcp-dispatch'
 import { handleJsonRpc, MCP_PROTOCOL_VERSION, mcpJsonResult, mcpOffResult, serveMcpRequest } from './mcp-jsonrpc'
 import { WebServer } from '../common/webserver'
-import { __cookieAuthForTest, __logAppForTest, __mcpRouteForTest, __p4TasksRouteForTest } from './roboserver'
+import { __cookieAuthForTest, __logAppForTest, __mcpRouteForTest, __p4TasksRouteForTest, __secureAppForTest } from './roboserver'
 import { Session } from './session'
 
 const colors = require('colors')
@@ -1079,6 +1079,97 @@ export async function runTests(parentLogger: ContextualLogger) {
 		assert(written[0].headers['Set-Cookie'] === 'renewed' && written[0].headers['Cache-Control'] === 'no-store', 'the web server adds the app headers')
 		assert(written[1].headers['set-cookie'] === 'mine' && !('Set-Cookie' in written[1].headers) && written[1].headers['Cache-Control'] === 'no-store',
 			"a header the handler set wins over the app's")
+	}
+
+	testName = 'read-only access'
+	{
+		Session.initCookieKey(logger)
+		Session.__setLdapConfigForTest({ 'server-config': {}, 'bot-groups': [
+			{ group: 'GR', tags: ['fte'], readOnly: true },
+			{ group: 'GW', tags: ['fte'] },
+			{ group: 'GF', tags: ['fte'], readOnly: false },
+			{ group: 'GBad', tags: ['fte'], readOnly: 'yes' },
+			{ group: 'GC', tags: ['fn'] },
+			{ group: 'GDup', tags: ['fte'] },
+			{ group: 'GDup', tags: ['fte'], readOnly: true }
+		] }, logger)
+		assert(Session.isReadOnly(['GR']) && Session.isReadOnly(['GR', 'NotAGroup']), 'a caller whose configured groups are all readOnly is read-only')
+		assert(!Session.isReadOnly(['GR', 'GW']) && !Session.isReadOnly(['GR', 'GF']), 'a writable group wins')
+		assert(!Session.isReadOnly([]) && !Session.isReadOnly(['NotAGroup']), 'no configured groups is not read-only')
+		assert(Session.isReadOnly(['GBad']), 'a readOnly that is not true or false is read-only')
+		assert(Session.isReadOnly(['GDup']), 'a repeated group takes the last entry\'s readOnly')
+		const signedInTags = new Set(['fn', 'fte'])
+		assert([...Session.writeTags(['GC', 'GR'], signedInTags)].join() === 'fn', 'a readOnly group\'s tags never count for writes')
+		assert(Session.writeTags(['GC', 'GW'], signedInTags) === signedInTags, 'with no readOnly group the signed-in tags are kept')
+
+		const roCtx: MCPContext = { ...ctx(), readOnly: true }
+		const roList = JSON.parse((await handleJsonRpc(
+			JSON.stringify({jsonrpc: '2.0', id: 1, method: 'tools/list', params: {}}), roCtx, 'full')).body)
+		assert(roList.result.tools.length > 0 && roList.result.tools.every((t: any) => t.annotations.readOnlyHint),
+			'a read-only caller is listed only the read tools on a full instance')
+		lastCall = null
+		const roWrite = JSON.parse((await handleJsonRpc(
+			JSON.stringify({jsonrpc: '2.0', id: 2, method: 'tools/call', params: {name: 'execute_backout', arguments: {cl: 42}}}), roCtx, 'full')).body)
+		assert(roWrite.result.isError === true && /read-only/.test(roWrite.result.content[0].text) && lastCall === null,
+			'a read-only caller\'s write is refused before IPC')
+		const roRead = JSON.parse((await handleJsonRpc(
+			JSON.stringify({jsonrpc: '2.0', id: 3, method: 'tools/call', params: {name: 'get_branches', arguments: {}}}), roCtx, 'full')).body)
+		assert(roRead.result.isError !== true, 'a read-only caller can still read')
+		assert(__mcpRouteForTest.opts?.allowReadOnly === true, 'POST /mcp does its own read-only check')
+		const mcpWho = JSON.parse((await handleJsonRpc(
+			JSON.stringify({jsonrpc: '2.0', id: 4, method: 'tools/call', params: {name: 'whoami', arguments: {}}}), roCtx, 'full')).body)
+		assert(JSON.parse(mcpWho.result.content[0].text).readOnly === true, 'the MCP whoami says read-only')
+
+		const cookieFor = (groups: string[], tags = ['fte']) =>
+			`auth=${Session.authDataToToken({ user: 'ann', displayName: 'Ann', tags: new Set(tags), p4Groups: groups }, 'okta')}`
+		const ops: {msg: string, args: any[]}[] = []
+		const stub = (msg: string, args?: any[]) => {
+			ops.push({ msg, args: args || [] })
+			return msg === 'getMcpMode' ? { statusCode: 200, data: 'full' } : msg === 'getBranches' ? null : { statusCode: 200, message: 'ok', data: {} }
+		}
+		const opsSent = () => ops.filter(op => op.msg !== 'getMcpMode')
+		const refused = await __secureAppForTest(cookieFor(['GR']), stub).nodeOp()
+		assert(refused.statusCode === 403 && opsSent().length === 0, 'a read-only caller gets 403 on a write route, before IPC')
+		await __secureAppForTest(cookieFor(['GR', 'GW']), stub).nodeOp()
+		assert(opsSent().map(op => op.msg).join() === 'doNodeOp', 'a caller with a writable group reaches the write route')
+		const who = await __secureAppForTest(cookieFor(['GR']), stub).whoami()
+		assert(who.readOnly === true, 'a read-only caller can call GET routes, and whoami says read-only')
+		assert((await __secureAppForTest(cookieFor(['GW']), stub).whoami()).readOnly === false, 'whoami says writable')
+
+		// A contractor who is also in a readOnly group: sees with both groups' tags, writes with their own.
+		const mixed = cookieFor(['GC', 'GR'], ['fn', 'fte'])
+		ops.length = 0
+		await __secureAppForTest(mixed, stub, 'https://robomerge.test/api/op?writeTags=admin').nodeOp()
+		assert(ops.length === 1 && ops[0].args[3].tags === 'fn' && ops[0].args[3].writeTags === undefined,
+			`a write carries only the writable groups' tags, and a client-sent writeTags is dropped: ${JSON.stringify(ops[0] && ops[0].args[3])}`)
+		const restart = await __secureAppForTest(mixed, stub).restartBot()
+		assert(restart.statusCode === 403 && ops.length === 1, 'a write route\'s required tag must come from a writable group')
+		ops.length = 0
+		await __secureAppForTest(mixed, stub).getBranches()
+		const branchQuery = ops.find(op => op.msg === 'getBranches')!.args[0]
+		assert(branchQuery.tags.split(',').sort().join() === 'fn,fte' && branchQuery.writeTags === 'fn',
+			'reads carry every tag, and the tags cached for Slack actions are the write tags')
+
+		const mcpCall = async (cookie: string, method: string, params: any) => {
+			const body = JSON.stringify({jsonrpc: '2.0', id: 1, method, params})
+			const route = await __secureAppForTest(cookie, stub, 'https://robomerge.test/mcp', body).mcp()
+			assert(route.statusCode === 200, `POST /mcp answered ${route.statusCode}: ${route.message}`)
+			return JSON.parse(route.message).result
+		}
+		ops.length = 0
+		const routeList = await mcpCall(cookieFor(['GR']), 'tools/list', {})
+		assert(routeList && routeList.tools.every((t: any) => t.annotations.readOnlyHint), 'POST /mcp lists a read-only caller only the read tools')
+		const routeWrite = await mcpCall(cookieFor(['GR']), 'tools/call', {name: 'node_op', arguments: {bot: 'b', node: 'n', operation: 'pause', msg: 'm'}})
+		assert(routeWrite && routeWrite.isError === true && opsSent().length === 0, 'POST /mcp refuses a read-only caller\'s write')
+		await mcpCall(mixed, 'tools/call', {name: 'node_op', arguments: {bot: 'b', node: 'n', operation: 'pause', msg: 'm'}})
+		const mcpWrite = opsSent().find(op => op.msg === 'doNodeOp')
+		assert(!!mcpWrite && mcpWrite.args[3].tags === 'fn', 'an MCP write carries only the writable groups\' tags')
+		await mcpCall(mixed, 'tools/call', {name: 'get_branches', arguments: {}})
+		const mcpRead = opsSent().find(op => op.msg === 'getBranches')
+		assert(!!mcpRead && mcpRead.args[0].tags.split(',').sort().join() === 'fn,fte' && mcpRead.args[0].writeTags === 'fn',
+			'an MCP read carries every tag, and the tags cached for Slack actions are the write tags')
+
+		Session.__setLdapConfigForTest({ 'server-config': {}, 'bot-groups': [{ group: 'GA', tags: ['fte'], p4Protections: { default: { user: 'acctA' } } }] }, logger)
 	}
 
 	if (fails === 0) {
