@@ -12173,10 +12173,11 @@ void FAsyncLoadingThread2::CollectUnreachableObjects(
 
 	OutUnreachableObjects.SetNum(UnreachableObjectItems.Num());
 
+	const bool bUsingLinkerLoad = FAsyncLoadingThreadSettings::Get().bLooseFileLoadingEnabled;
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(CollectUnreachableObjects);
 		ParallelFor(TEXT("CollectUnreachableObjectsTask"), UnreachableObjectItems.Num(), 2048,
-			[&UnreachableObjectItems, &OutUnreachableObjects, bUsingLinkerLoad = FAsyncLoadingThreadSettings::Get().bLooseFileLoadingEnabled](int32 Index)
+			[&UnreachableObjectItems, &OutUnreachableObjects](int32 Index)
 		{
 			UObject* Object = static_cast<UObject*>(UnreachableObjectItems[Index]->GetObject());
 
@@ -12193,17 +12194,20 @@ void FAsyncLoadingThread2::CollectUnreachableObjects(
 					Item.PackageId = Package->GetPackageId();
 				}
 			}
-
-			if (bUsingLinkerLoad)
-			{
-				// Clear garbage objects from linker export tables
-				// Normally done from UObject::BeginDestroy but we need to do it already here
-				if (FLinkerLoad* ObjectLinker = Object->GetLinker())
-				{
-					Object->SetLinker(nullptr, INDEX_NONE);
-				}
-			}
 		});
+
+		if (bUsingLinkerLoad)
+		{
+			// Clear garbage objects from linker export tables
+			// Normally done from UObject::BeginDestroy but we need to do it already here.
+			// The linker of every object is kept in one annotation behind one lock, and the work per object is small, so
+			// doing this from the parallel loop above made the worker threads contend on that lock: detach them here.
+			// SetLinker does nothing for an object that has no linker.
+			for (FUObjectItem* UnreachableObjectItem : UnreachableObjectItems)
+			{
+				static_cast<UObject*>(UnreachableObjectItem->GetObject())->SetLinker(nullptr, INDEX_NONE);
+			}
+		}
 	}
 
 	if (GVerifyUnreachableObjects)
