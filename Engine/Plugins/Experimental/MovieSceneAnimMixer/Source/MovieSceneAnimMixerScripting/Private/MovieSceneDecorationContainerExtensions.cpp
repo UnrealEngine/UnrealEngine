@@ -417,9 +417,7 @@ UMovieSceneSection* UMovieSceneDecorationContainerExtensions::CreateAndAddDecora
 {
 	if (!Decoration)
 	{
-		FFrame::KismetExecutionMessage(
-			TEXT("Cannot call CreateAndAddDecorationSection on a null decoration"),
-			ELogVerbosity::Error);
+		UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(TEXT("Cannot call CreateAndAddDecorationSection on a null decoration"));
 		return nullptr;
 	}
 
@@ -436,12 +434,18 @@ UMovieSceneSection* UMovieSceneDecorationContainerExtensions::CreateAndAddDecora
 		return nullptr;
 	}
 
+	if (!Provider->SupportsMultipleSections() && !Provider->GetSections().IsEmpty())
+	{
+		UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(FString::Printf(
+			TEXT("CreateAndAddDecorationSection: %s hosts only one section and already has it"), *Decoration->GetClass()->GetName()));
+		return nullptr;
+	}
+
 	UMovieSceneSection* NewSection = nullptr;
 	if (CreateAndRegisterDecorationSection(Decoration, *Provider, NewSection) == EDecorationSectionCreation::NotRegistered)
 	{
-		FFrame::KismetExecutionMessage(
-			TEXT("CreateAndAddDecorationSection: the decoration did not register the new section; returning null rather than an orphaned section"),
-			ELogVerbosity::Error);
+		UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(
+			TEXT("CreateAndAddDecorationSection: the decoration did not register the new section; returning null rather than an orphaned section"));
 	}
 	return NewSection;
 }

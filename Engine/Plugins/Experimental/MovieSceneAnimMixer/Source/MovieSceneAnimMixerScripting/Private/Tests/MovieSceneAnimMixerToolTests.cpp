@@ -320,8 +320,8 @@ void FMovieSceneAnimMixerToolsSpec::Define()
 		CheckProviderFunctions(*this, UMovieSceneDecorationContainerExtensions::StaticClass(),
 			{ "GetCompatibleDecorations", "GetDecorations", "FindDecoration", "GetDecorationSections",
 				"GetDecorationHostSection", "GetDecorationChannels" },
-			{ "AddDecorationWithSections", "RemoveDecoration" },
-			{ "AddDecorationWithSections" }, 8);
+			{ "AddDecorationWithSections", "CreateAndAddDecorationSection", "RemoveDecoration" },
+			{ "AddDecorationWithSections" }, 9);
 		CheckProviderFunctions(*this, UMovieSceneRootMotionDecorationExtensions::StaticClass(),
 			{ "GetBoneMatch", "ComputeBoneMatchDiagnosticsAsync", "EvaluateMixerPoseAsync", "GetRootTransformMode", "GetShowSkeleton" },
 			{ "SetBoneMatchAsync", "ClearBoneMatchAsync", "RecenterRootTransformAsync", "MoveRootAsync", "SetRootTransformModeAsync",
@@ -1306,12 +1306,33 @@ void FMovieSceneAnimMixerToolsSpec::Define()
 			UMovieSceneDecorationContainerExtensions::GetDecorationSections(nullptr);
 			UMovieSceneDecorationContainerExtensions::AddDecorationWithSections(nullptr, UMovieSceneLayerWeightDecoration::StaticClass());
 			UMovieSceneDecorationContainerExtensions::RemoveDecoration(Layer, nullptr);
+			UMovieSceneDecorationContainerExtensions::CreateAndAddDecorationSection(nullptr);
 		}), {
 			TEXT("(Container)"),
 			TEXT("(DecorationClass)"),
 			TEXT("(Decoration)"),
 			TEXT("(Container)"),
-			TEXT("(DecorationClass)") });
+			TEXT("(DecorationClass)"),
+			TEXT("null decoration") });
+	});
+
+	It("refuses a second section on a single-section decoration, naming the reason", [this]()
+	{
+		FToolFixture Fixture;
+		UMovieSceneAnimationMixerLayer* Layer = UMovieSceneAnimMixerTrackExtensions::AddLayer(Fixture.Track.Get());
+		UObject* Weight = Layer ? UMovieSceneDecorationContainerExtensions::AddDecorationWithSections(Layer, UMovieSceneLayerWeightDecoration::StaticClass()) : nullptr;
+		if (!TestNotNull(TEXT("Weight decoration"), Weight)
+			|| !TestEqual(TEXT("One weight section"), UMovieSceneDecorationContainerExtensions::GetDecorationSections(Weight).Num(), 1))
+		{
+			return;
+		}
+		UMovieSceneSection* Second = nullptr;
+		TestErrors(*this, TEXT("Second weight section"), CaptureErrors([Weight, &Second]()
+		{
+			Second = UMovieSceneDecorationContainerExtensions::CreateAndAddDecorationSection(Weight);
+		}), { TEXT("hosts only one section") });
+		TestNull(TEXT("No second section"), Second);
+		TestEqual(TEXT("Still one weight section"), UMovieSceneDecorationContainerExtensions::GetDecorationSections(Weight).Num(), 1);
 	});
 
 	It("fails async root-motion writes for a Settings decoration of another section or without Sequencer, naming the reason", [this]()

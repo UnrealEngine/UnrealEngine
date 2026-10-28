@@ -76,17 +76,17 @@ public:
 	 * auto-create the hosted section; call this helper after AddDecoration
 	 * if you intend to keyframe the decoration's channels.
 	 *
-	 * Note this applies to the C++/Blueprint AddDecoration only. The Python
-	 * toolset wrapper (sequencer_animmixer_toolset add_decoration) already calls
-	 * this helper for you, so script callers going through the toolset should
-	 * NOT call it a second time.
+	 * AddDecorationWithSections already creates the first hosted section; after
+	 * it, call this only to add another section, such as a second Mask section
+	 * on a layer. A decoration that hosts a single section, such as a layer
+	 * weight, raises a script error once it has one.
 	 *
 	 * This mutates: it runs under a scoped transaction (so it lands on the undo
 	 * stack), calls Modify() on the decoration (dirtying the owning package),
 	 * invalidates the affected channel proxies, and notifies Sequencer if the
 	 * mutated sequence is the one currently focused.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Decorations")
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Decorations", meta=(AICallable, AIAccessMode="Write"))
 	static UE_API UMovieSceneSection* CreateAndAddDecorationSection(UObject* Decoration);
 
 	/**
