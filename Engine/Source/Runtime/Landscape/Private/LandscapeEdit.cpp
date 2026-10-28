@@ -1675,12 +1675,10 @@ void ULandscapeComponent::UpdateCollisionData(bool bInUpdateHeightfieldRegion)
 	TArray64<uint8> CollisionMipData;
 	TArray64<uint8> SimpleCollisionMipData;
 
-	check( GetHeightmap()->Source.IsValid() );
-
-	verify( GetHeightmap()->Source.GetMipData(CollisionMipData, CollisionMipLevel) );
+	UE::Landscape::Private::ReadTextureSourceMip(GetHeightmap(), CollisionMipLevel, CollisionMipData);
 	if (SimpleCollisionMipLevel > CollisionMipLevel)
 	{
-		verify( GetHeightmap()->Source.GetMipData(SimpleCollisionMipData, SimpleCollisionMipLevel) );
+		UE::Landscape::Private::ReadTextureSourceMip(GetHeightmap(), SimpleCollisionMipLevel, SimpleCollisionMipData);
 	}
 
 	UpdateCollisionHeightData(
@@ -2034,7 +2032,7 @@ void ULandscapeComponent::UpdateCollisionLayerData()
 	for (int32 WeightmapIdx = 0; WeightmapIdx < ComponentWeightmapsTexture.Num(); ++WeightmapIdx)
 	{
 		TArray64<uint8>& MipData = WeightmapTextureMipData.AddDefaulted_GetRef();
-		verify( ComponentWeightmapsTexture[WeightmapIdx]->Source.GetMipData(MipData, CollisionMipLevel) );
+		UE::Landscape::Private::ReadTextureSourceMip(ComponentWeightmapsTexture[WeightmapIdx], CollisionMipLevel, MipData);
 		WeightmapTextureMipDataParam.Add((FColor*)MipData.GetData());
 	}
 
@@ -2047,7 +2045,7 @@ void ULandscapeComponent::UpdateCollisionLayerData()
 		for (int32 WeightmapIdx = 0; WeightmapIdx < ComponentWeightmapsTexture.Num(); ++WeightmapIdx)
 		{
 			TArray64<uint8>& MipData = SimpleCollisionWeightmapMipData.AddDefaulted_GetRef();
-			verify( ComponentWeightmapsTexture[WeightmapIdx]->Source.GetMipData(MipData, SimpleCollisionMipLevel) );
+			UE::Landscape::Private::ReadTextureSourceMip(ComponentWeightmapsTexture[WeightmapIdx], SimpleCollisionMipLevel, MipData);
 			SimpleCollisionWeightmapMipDataParam.Add((FColor*)MipData.GetData());
 		}
 	}
@@ -2571,7 +2569,7 @@ void ULandscapeComponent::CreateEmptyTextureMips(UTexture2D* Texture, ELandscape
 	else
 	{
 		TArray64<uint8> TopMipData;
-		verify( Texture->Source.GetMipData(TopMipData, 0) );
+		UE::Landscape::Private::ReadTextureSourceMip(Texture, 0, TopMipData);
 		Texture->Source.Init2DWithMipChain(SizeU, SizeV, Format);
 		int32 NumMips = Texture->Source.GetNumMips();
 		uint8* MipData = Texture->Source.LockMip(0);

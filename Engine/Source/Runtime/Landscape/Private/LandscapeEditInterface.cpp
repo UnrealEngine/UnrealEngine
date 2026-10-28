@@ -4072,9 +4072,7 @@ void* FLandscapeTextureDataInfo::GetMipData(int32 InMipIndex)
 	if (!MipInfo[InMipIndex].MipData)
 	{
 		// will Unlock in destructor
-		MipInfo[InMipIndex].MipData = Texture->Source.LockMip(InMipIndex);
-		// probably should check that we got the lock :
-		//check( MipInfo[InMipIndex].MipData != nullptr );
+		MipInfo[InMipIndex].MipData = UE::Landscape::Private::LockTextureSourceMip(Texture, InMipIndex);
 	}
 	return MipInfo[InMipIndex].MipData;
 }

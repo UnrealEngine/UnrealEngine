@@ -475,7 +475,7 @@ bool ULandscapeTextureStorageProviderFactory::GetInitialMipData(int32 FirstMipTo
 }
 
 
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 
 #if !UE_BUILD_SHIPPING
 namespace UE::Landscape::Private
@@ -643,7 +643,7 @@ void ULandscapeTextureStorageProviderFactory::UpdateCompressedDataFromSource(UTe
 		Mip->SizeY = MipHeight;
 
 		TArray64<uint8> MipData;
-		InTargetTexture->Source.GetMipData(MipData, MipIndex);
+		UE::Landscape::Private::ReadTextureSourceMip(InTargetTexture, MipIndex, MipData, UE::Landscape::Private::EUnreadableTextureSourceReset::SourceOnly);
 
 		// Store mips below the threshold size uncompressed
 		if ((MipWidth < InCompressionSettings.MipThreshold) || (MipHeight < InCompressionSettings.MipThreshold))
@@ -689,7 +689,7 @@ void ULandscapeTextureStorageProviderFactory::UpdateCompressedDataFromSource(UTe
 		MipHeight = FMath::Max(MipHeight / 2, 1);
 	}
 }
-#endif // WITH_EDITORONLY_DATA
+#endif // WITH_EDITOR
 
 
 void ULandscapeTextureStorageProviderFactory::SetupEdgeFixup(ULandscapeHeightmapTextureEdgeFixup* InEdgeFixup)
