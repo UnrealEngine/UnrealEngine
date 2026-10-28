@@ -15,6 +15,7 @@ namespace UnrealBuildTool.Rules
 					"CoreUObject",
 					"DisplayClusterModularFeaturesEditor",
 					"Engine",
+					"MediaIOEditor",
 					"MediaPlayerEditor",
 					"SharedMemoryMedia",
 					"UnrealEd",
