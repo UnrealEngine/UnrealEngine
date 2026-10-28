@@ -72,7 +72,8 @@ namespace DynamicMeshToMeshDescriptionConversionHelper
 		}
 	}
 
-	void ConvertVertices(
+	// Returns true if non-manifold vertices were merged back, in which case several dynamic mesh vertices map to the same vertex
+	bool ConvertVertices(
 		const FDynamicMesh3& InMesh,
 		FMeshDescriptionBuilder& InBuilder,
 		const bool bReconstructNonManifoldMesh,
@@ -128,16 +129,37 @@ namespace DynamicMeshToMeshDescriptionConversionHelper
 					OutVertexMappings[VertID] = InBuilder.AppendVertexWithId(NewVertexID++, Position);
 				}
 			}
+			return true;
 		}
-		else
+
+		// allocate
+		InBuilder.ReserveNewVertices(InMesh.VertexCount());
+	
+		// create "vertex buffer" in MeshDescription
+		for (int VertID : InMesh.VertexIndicesItr())
 		{
-			// allocate
-			InBuilder.ReserveNewVertices(InMesh.VertexCount());
-		
-			// create "vertex buffer" in MeshDescription
-			for (int VertID : InMesh.VertexIndicesItr())
+			OutVertexMappings[VertID] = InBuilder.AppendVertex(InMesh.GetVertex(VertID));
+		}
+		return false;
+	}
+	
+	// Create the edges in AppendTriangle order so the vertex to edge index is built once (needs a 1:1 edge mapping)
+	void CreateEdgesInTriangleOrder(const FDynamicMesh3& InMesh, const TArray<FVertexID>& InVertexMappings, FMeshDescription& OutMesh)
+	{
+		TBitArray<> CreatedEdges(false, InMesh.MaxEdgeID());
+		for (const int TriID : InMesh.TriangleIndicesItr())
+		{
+			const FIndex3i Triangle = InMesh.GetTriangle(TriID);
+			const FIndex3i TriEdges = InMesh.GetTriEdges(TriID);
+			for (int32 j = 0; j < 3; ++j)
 			{
-				OutVertexMappings[VertID] = InBuilder.AppendVertex(InMesh.GetVertex(VertID));
+				if (!CreatedEdges[TriEdges[j]])
+				{
+					const FVertexID VertexID0 = InVertexMappings[Triangle[j]];
+					const FVertexID VertexID1 = InVertexMappings[Triangle[(j + 1) % 3]];
+					OutMesh.CreateEdge(VertexID0, VertexID1);
+					CreatedEdges[TriEdges[j]] = true;
+				}
 			}
 		}
 	}
@@ -572,9 +594,15 @@ void FDynamicMeshToMeshDescription::Convert_NoAttributes(const FDynamicMesh3* Me
 	// Convert the vertices and construct a mapping table between the dynamic mesh and the MeshDescription, optionally applying
 	// an undoing conversion for the non-manifold fixes applied when converting from a MeshDescription to dynamic mesh.
 	TArray<FVertexID> MapV;
-	DynamicMeshToMeshDescriptionConversionHelper::ConvertVertices(*MeshIn, Builder, ConversionOptions.bConvertBackToNonManifold, MapV);
+	const bool bRemappedNonManifoldVertices =
+		DynamicMeshToMeshDescriptionConversionHelper::ConvertVertices(*MeshIn, Builder, ConversionOptions.bConvertBackToNonManifold, MapV);
 	
 	FPolygonGroupID AllGroupID = Builder.AppendPolygonGroup();
+	
+	if (!bRemappedNonManifoldVertices)
+	{
+		DynamicMeshToMeshDescriptionConversionHelper::CreateEdgesInTriangleOrder(*MeshIn, MapV, MeshOut);
+	}
 
 	// create new instances when seen
 	TMap<FIndex3i, FVertexInstanceID> InstanceList;
@@ -904,7 +932,8 @@ void FDynamicMeshToMeshDescription::Convert_NoSharedInstances(const FDynamicMesh
 	// Convert the vertices and construct a mapping table between the dynamic mesh and the MeshDescription, optionally applying
 	// an undoing conversion for the non-manifold fixes applied when converting from a MeshDescription to dynamic mesh.
 	TArray<FVertexID> MapV;
-	DynamicMeshToMeshDescriptionConversionHelper::ConvertVertices(*MeshIn, Builder, ConversionOptions.bConvertBackToNonManifold, MapV);
+	const bool bRemappedNonManifoldVertices =
+		DynamicMeshToMeshDescriptionConversionHelper::ConvertVertices(*MeshIn, Builder, ConversionOptions.bConvertBackToNonManifold, MapV);
 
 	TMap<FName, FSkinWeightsVertexAttributesRef> VertexBoneWeightsMap;
 	if (bHasSkinWeightsAttributes)
@@ -1017,9 +1046,20 @@ void FDynamicMeshToMeshDescription::Convert_NoSharedInstances(const FDynamicMesh
 		TangetSpaceInstanceSetter = [](int TriID, FVertexInstanceID TriVertInstances[3]){ return;};
 	}
 	TFunction<void(int TriID, FVertexInstanceID TriVertInstances[3])> ColorInstanceSetter;
+	TArray<FVector4f> TransformedColors;
 	if (bCopyInstanceColors)
 	{
-		ColorInstanceSetter = [this, ColorOverlay, &Builder](int TriID, FVertexInstanceID TriVertInstances[3])
+		if (ConversionOptions.bTransformVtxColorsSRGBToLinear)
+		{
+			TransformedColors.SetNumUninitialized(ColorOverlay->MaxElementID());
+			for (int32 ElementID : ColorOverlay->ElementIndicesItr())
+			{
+				TransformedColors[ElementID] = ColorOverlay->GetElement(ElementID);
+				ApplyVertexColorTransform(TransformedColors[ElementID]);
+			}
+		}
+
+		ColorInstanceSetter = [ColorOverlay, &TransformedColors, &Builder](int TriID, FVertexInstanceID TriVertInstances[3])
 		{
 			FIndex3i ColorTri = ColorOverlay->GetTriangle(TriID);
 			for (int32 j = 0; j < 3; ++j)
@@ -1028,9 +1068,7 @@ void FDynamicMeshToMeshDescription::Convert_NoSharedInstances(const FDynamicMesh
 				const FVertexInstanceID CornerInstanceID = TriVertInstances[j];
 				if (ColorOverlay->IsElement(ColorTri[j]))
 				{
-					FVector4f TriVertColor4 = ColorOverlay->GetElement(ColorTri[j]);
-					ApplyVertexColorTransform(TriVertColor4);
-					DstColor = FVector4f(TriVertColor4.X, TriVertColor4.Y, TriVertColor4.Z, TriVertColor4.W);
+					DstColor = TransformedColors.IsEmpty() ? ColorOverlay->GetElement(ColorTri[j]) : TransformedColors[ColorTri[j]];
 				}
 				Builder.SetInstanceColor(CornerInstanceID, DstColor);
 			}
@@ -1076,6 +1114,11 @@ void FDynamicMeshToMeshDescription::Convert_NoSharedInstances(const FDynamicMesh
 
 	TArray<FTriangleID> IndexToTriangleIDMap;
 	IndexToTriangleIDMap.SetNum(MeshIn->MaxTriangleID());
+
+	if (!bRemappedNonManifoldVertices)
+	{
+		DynamicMeshToMeshDescriptionConversionHelper::CreateEdgesInTriangleOrder(*MeshIn, MapV, MeshOut);
+	}
 
 	for (int TriID : MeshIn->TriangleIndicesItr())
 	{

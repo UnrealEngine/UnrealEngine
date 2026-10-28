@@ -1952,15 +1952,21 @@ FBoxSphereBounds FMeshDescription::GetBounds() const
 {
 	FBoxSphereBounds BoundingBoxAndSphere;
 
+	TBitArray<> UsedVertices(false, Vertices().GetArraySize());
+	for (const FTriangleID TriangleID : Triangles().GetElementIDs())
+	{
+		for (const FVertexID VertexID : GetTriangleVertices(TriangleID))
+		{
+			UsedVertices[VertexID.GetValue()] = true;
+		}
+	}
+
 	FBox BoundingBox;
 	BoundingBox.Init();
 
-	for (const FVertexID VertexID : Vertices().GetElementIDs())
+	for (TConstSetBitIterator<> It(UsedVertices); It; ++It)
 	{
-		if (!IsVertexOrphaned(VertexID))
-		{
-			BoundingBox += FVector(VertexPositions[VertexID]);
-		}
+		BoundingBox += FVector(VertexPositions[FVertexID(It.GetIndex())]);
 	}
 
 	BoundingBox.GetCenterAndExtents(BoundingBoxAndSphere.Origin, BoundingBoxAndSphere.BoxExtent);
@@ -1968,12 +1974,10 @@ FBoxSphereBounds FMeshDescription::GetBounds() const
 	// Calculate the bounding sphere, using the center of the bounding box as the origin.
 	BoundingBoxAndSphere.SphereRadius = 0.0f;
 
-	for (const FVertexID VertexID : Vertices().GetElementIDs())
+	for (TConstSetBitIterator<> It(UsedVertices); It; ++It)
 	{
-		if (!IsVertexOrphaned(VertexID))
-		{
-			BoundingBoxAndSphere.SphereRadius = FMath::Max<FVector::FReal>((FVector(VertexPositions[VertexID]) - BoundingBoxAndSphere.Origin).Size(), BoundingBoxAndSphere.SphereRadius);
-		}
+		const FVector::FReal Distance = (FVector(VertexPositions[FVertexID(It.GetIndex())]) - BoundingBoxAndSphere.Origin).Size();
+		BoundingBoxAndSphere.SphereRadius = FMath::Max<FVector::FReal>(Distance, BoundingBoxAndSphere.SphereRadius);
 	}
 
 	return BoundingBoxAndSphere;
