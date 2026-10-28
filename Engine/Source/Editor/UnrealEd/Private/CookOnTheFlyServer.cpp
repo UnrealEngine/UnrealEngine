@@ -12133,7 +12133,7 @@ const UCookOnTheFlyServer::FCookByTheBookStartupOptions& UCookOnTheFlyServer::Bl
 					{
 						FString NewOutputDirectory(Token.RightChop(TEXTVIEW("-OutputDir=").Len()));
 						NewOutputDirectory.TrimQuotesInline();
-						if (!bIsTruncatedQuotedPath && !NewOutputDirectory.IsEmpty()
+						if (!NewOutputDirectory.IsEmpty()
 							&& UE::Cook::TrySetCommandLineValue(TEXT("OutputDir="), NewOutputDirectory))
 						{
 							OutputDirectoryOverride = MoveTemp(NewOutputDirectory);
