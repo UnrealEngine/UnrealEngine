@@ -41,7 +41,7 @@ FLightLoopCount LightGridLookup(float3 TranslatedWorldPos)
 	if (ClipmapIndex < LightGridNumClipmaps)
 	{
 		const float ClipmapExtent = LightGridExtents * float(1u << ClipmapIndex);
-		const int3 CellCoordinate = clamp(int3(floor(LightGridResolution * (TranslatedWorldPos + ClipmapExtent) / (2.0 * ClipmapExtent))), 0, LightGridResolution - 1);
+		const int3 CellCoordinate = clamp(int3(floor(LightGridResolution * (TranslatedWorldPos + ClipmapExtent) / (2.0 * ClipmapExtent))), 0, int(LightGridResolution - 1));
 		const uint LightGridN = LightGrid.Load(int4(CellCoordinate.xy, CellCoordinate.z + LightGridResolution * ClipmapIndex, 0));
 		Result.LightGridOffset = LightGridMaxCount * (CellCoordinate.x + LightGridResolution * (CellCoordinate.y + LightGridResolution * (CellCoordinate.z + LightGridResolution * ClipmapIndex)));
 

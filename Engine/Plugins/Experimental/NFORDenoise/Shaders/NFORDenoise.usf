@@ -230,7 +230,7 @@ void TextureOperationCS(in const uint3 DispatchThreadID : SV_DispatchThreadID)
 	}
 
 	const uint2 Position = DispatchThreadID.xy;
-	const uint2 ResolvedSourcePosition = max(SourcePosition + Position, 0);
+	const uint2 ResolvedSourcePosition = max(SourcePosition + Position, 0u);
 	const uint2 ResolvedTargetPosition = TargetPosition + Position;
 
 	if (all(ResolvedTargetPosition >= 0))
@@ -865,7 +865,7 @@ void NonLocalMeanReshapeBufferCS(in const uint3 DispatchThreadID : SV_DispatchTh
 	const uint w = DispatchThreadID.z;
 
 	// Get from input
-	// For seperate source
+	// For separate source
 	// both .x and .y stores Source(x,y)->Target(P)
 	// For same image
 	// .x stores (x,y)->P, weights

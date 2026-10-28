@@ -37,7 +37,7 @@ FDecalLoopCount DecalGridLookup(float3 TranslatedWorldPos)
 	if (ClipmapIndex < NumClipmaps)
 	{
 		const float ClipmapExtent = Extents * float(1u << ClipmapIndex);
-		const int3 CellCoordinate = clamp(int3(floor(Resolution * (TranslatedWorldPos + ClipmapExtent) / (2.0 * ClipmapExtent))), 0, Resolution - 1);
+		const int3 CellCoordinate = clamp(int3(floor(Resolution * (TranslatedWorldPos + ClipmapExtent) / (2.0 * ClipmapExtent))), 0, int(Resolution - 1));
 		Result.NumDecals = RayTracingDecals.Grid.Load(int4(CellCoordinate.xy, CellCoordinate.z + Resolution * ClipmapIndex, 0));
 		Result.DecalGridOffset = MaxCount * (CellCoordinate.x + Resolution * (CellCoordinate.y + Resolution * (CellCoordinate.z + Resolution * ClipmapIndex)));
 	}
