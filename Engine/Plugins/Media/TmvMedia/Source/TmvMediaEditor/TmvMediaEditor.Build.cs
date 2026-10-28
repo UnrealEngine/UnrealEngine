@@ -24,6 +24,8 @@ namespace UnrealBuildTool.Rules
 					"MediaAssets",
 					"Projects",
 					"PropertyEditor",
+					"RenderCore",
+					"RHI",
 					"Slate",
 					"SlateCore",
 					"TmvMedia",

@@ -495,6 +495,21 @@ namespace UE::TmvMediaMipBufferStats::Private
 		}));
 }
 
+void FTmvMediaFrameMipBuffer::ForEachSharedPoolBuffer(TFunctionRef<void(const FTmvMediaFrameMipBuffer&)> InFunc)
+{
+	// DeregisterAllocation removes a buffer under this lock before deleting it. A shared-mode buffer binds to its pool
+	// in RequestAllocation, before RegisterAllocation, and pool reuse never takes it (TryUpdateMipInfo).
+	UE::TmvMediaMipBufferStats::Private::FRegistry& Registry = UE::TmvMediaMipBufferStats::Private::Get();
+	FScopeLock Lock(&Registry.Cs);
+	for (const FTmvMediaFrameMipBuffer* Buffer : Registry.Live)
+	{
+		if (Buffer && Buffer->IsStructuredBuffer() && static_cast<const FTmvMediaFrameMipStructuredBuffer*>(Buffer)->IsSharedMode())
+		{
+			InFunc(*Buffer);
+		}
+	}
+}
+
 FTmvMediaFrameMipBufferPool::~FTmvMediaFrameMipBufferPool()
 {
 	FScopeLock ScopeLock(&MemoryPoolCriticalSection);

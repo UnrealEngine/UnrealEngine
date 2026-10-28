@@ -13,6 +13,7 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/STmvMediaTranscoder.h"
 #include "Widgets/TmvMediaEditorTranscodeUtils.h"
+#include "Widgets/TmvMediaTextureViewer/STmvMediaTextureViewer.h"
 #include "Widgets/TmvMediaTranscodeListCommands.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
@@ -61,6 +62,13 @@ protected:
 			.SetDisplayName(LOCTEXT("TmvMediaTranscoderTabTitle_v2", "TMV Transcoder"))
 			.SetTooltipText(LOCTEXT("TmvMediaTranscoderTooltipText_v2", "Open the TMV Transcoder tab."))
 			.SetIcon(FSlateIcon(FTmvMediaEditorStyle::Get().GetStyleSetName(), "TmvMediaEditor.TranscoderTabIcon"));
+
+		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(STmvMediaTextureViewer::TabId,
+			FOnSpawnTab::CreateStatic(&FTmvMediaEditorModule::SpawnTmvTextureViewerTab))
+			.SetGroup(MenuStructure.GetDeveloperToolsDebugCategory())
+			.SetDisplayName(LOCTEXT("TmvMediaTextureViewerTabTitle", "TMV Media Texture Viewer"))
+			.SetTooltipText(LOCTEXT("TmvMediaTextureViewerTooltipText", "Open the TMV Media Texture Viewer tab to inspect a media texture's mips and the tile residency of the TMV mip buffers."))
+			.SetIcon(FSlateIcon(FTmvMediaEditorStyle::Get().GetStyleSetName(), "TmvMediaEditor.TranscoderTabIcon"));
 	}
 
 	void UnregisterTabSpawners()
@@ -68,6 +76,7 @@ protected:
 		if (FSlateApplication::IsInitialized())
 		{
 			FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(TmvMediaTranscoderTabName);
+			FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(STmvMediaTextureViewer::TabId);
 		}
 	}
 
@@ -83,7 +92,16 @@ protected:
 
 		return Tab;
 	}
-	
+
+	static TSharedRef<SDockTab> SpawnTmvTextureViewerTab(const FSpawnTabArgs& SpawnTabArgs)
+	{
+		return SNew(SDockTab)
+			.TabRole(ETabRole::NomadTab)
+			[
+				SNew(STmvMediaTextureViewer)
+			];
+	}
+
 	/** Adds "Transcode to EXR" and "Transcode to TMV" to the media source context menus: each adds a job to the TMV Transcoder. */
 	void ExtendContentBrowserMenus()
 	{

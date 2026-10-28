@@ -542,6 +542,9 @@ void FTmvMediaFrameMipStructuredBuffer::CopyTileRegions(int32 InFrameId, const F
 
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("TmvCopyTileRegions.Structured");
 
+	// Before the early-out: wanted with or without the upload heap.
+	LastUploadFrameId.store(InFrameId, std::memory_order_relaxed);
+
 	// If not using the upload buffer, no need to copy.
 	if (!bTmvConverterUseUploadHeap)
 	{
