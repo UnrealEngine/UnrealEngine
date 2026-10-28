@@ -12,6 +12,8 @@
 class FMoviePipelinePIEInitializationScreen;
 class SWindow;
 class UMoviePipeline;
+class USetPreviewPlatformAndWaitForCompletionAction;
+struct FPreviewPlatformInfo;
 
 // These are deprecated, see OnIndividualShotWorkFinishedDelegate which contains both the job and the data actually rendered.
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnMoviePipelineIndividualJobFinishedNative, UMoviePipelineExecutorJob* /*FinishedJob*/, bool /*bSuccess*/);
@@ -156,6 +158,25 @@ private:
 	*/
 	UE_API void FailCurrentJob(const FText& InFailureReason);
 
+	/** Requests the play session that renders the job, once the editor is on the preview platform the job renders with. */
+	UE_API void StartPlaySession(const UMoviePipelineExecutorJob* InJob);
+
+	/**
+	 * Switches the editor to the preview platform the job's graph asks for, or back to the one it had before the queue
+	 * when the job asks for none. Returns true if the job waits for the platform's shaders (OnPreviewPlatformReady or
+	 * OnPreviewPlatformFailed continues it).
+	 */
+	UE_API bool BeginPreviewPlatformChange(const UMoviePipelineExecutorJob* InJob);
+
+	UFUNCTION()
+	UE_API void OnPreviewPlatformReady(FName PreviewPlatformName);
+
+	UFUNCTION()
+	UE_API void OnPreviewPlatformFailed(FName PreviewPlatformName);
+
+	/** Switches the editor back to the preview platform it had before a job of this queue changed it. */
+	UE_API void RestorePreviewPlatform();
+
 private:
 	bool bRenderOffscreen;
 	/** If using delayed initialization, how many frames are left before we call Initialize. Will be -1 if not actively counting down. */
@@ -255,6 +276,16 @@ private:
 	};
 
 	FValidationMessageGatherer ValidationMessageGatherer;
+
+	/** The editor's preview platform before a job of this queue switched it. Null while no job has. */
+	TUniquePtr<FPreviewPlatformInfo> PreviewPlatformBeforeQueue;
+
+	/** The preview platform change the current job waits for. */
+	UPROPERTY(Transient)
+	TObjectPtr<USetPreviewPlatformAndWaitForCompletionAction> PreviewPlatformAction;
+
+	/** The job that waits for that change. The queue can still be reordered or edited from script while it waits. */
+	TWeakObjectPtr<const UMoviePipelineExecutorJob> PreviewPlatformJob;
 };
 
 #undef UE_API

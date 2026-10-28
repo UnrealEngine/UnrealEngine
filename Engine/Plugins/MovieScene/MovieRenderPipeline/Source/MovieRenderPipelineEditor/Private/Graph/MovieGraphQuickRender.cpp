@@ -820,6 +820,14 @@ void UMovieGraphQuickRenderSubsystem::ApplyQuickRenderUpdatesToDuplicateGraph_Sc
 		return;
 	}
 	
+	// A preview platform's device profile sets the levels it renders with, often a different one per group, so leave them to it.
+	// The graph's platform isn't applied yet, so the viewport's levels wouldn't be that platform's.
+	const bool bGraphSetsPreviewPlatform = GameOverridesNode && GameOverridesNode->bOverride_PreviewPlatform && !GameOverridesNode->PreviewPlatform.IsNone();
+	if (bGraphSetsPreviewPlatform || GEditor->IsPreviewPlatformActive())
+	{
+		return;
+	}
+
 	if (UMovieGraphGlobalGameOverridesNode* NewGameOverridesNode =
 			Cast<UMovieGraphGlobalGameOverridesNode>(InjectNodeIntoBranch(UMovieGraphGlobalGameOverridesNode::StaticClass(), UMovieGraphNode::GlobalsPinName)))
 	{

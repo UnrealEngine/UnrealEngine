@@ -11,6 +11,7 @@
 #include "MovieRenderPipelineCoreModule.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Misc/CoreDelegates.h"
+#include "Containers/Ticker.h"
 #include "MovieRenderPipelineDataTypes.h"
 #include "MovieRenderPipelineSettings.h"
 #include "Editor/EditorEngine.h"
@@ -18,6 +19,7 @@
 #include "Editor.h"
 #include "HAL/FileManager.h"
 #include "Settings/LevelEditorPlaySettings.h"
+#include "Subsystems/EditorSubsystemBlueprintLibrary.h"
 #include "MoviePipelineQueue.h"
 #include "MoviePipelineBlueprintLibrary.h"
 #include "MoviePipelinePIEExecutorSettings.h"
@@ -273,6 +275,127 @@ void UMoviePipelinePIEExecutor::Start(const UMoviePipelineExecutorJob* InJob)
 		FailCurrentJob(FailureReason);
 		return;
 	}
+
+	// The PIE world takes the editor's preview platform when it is created, so the platform has to change first.
+	if (BeginPreviewPlatformChange(InJob))
+	{
+		return;
+	}
+
+	StartPlaySession(InJob);
+}
+
+bool UMoviePipelinePIEExecutor::BeginPreviewPlatformChange(const UMoviePipelineExecutorJob* InJob)
+{
+	const FName JobPreviewPlatform = UMovieGraphGlobalGameOverridesNode::GetPreviewPlatformOverride(InJob);
+	if (JobPreviewPlatform.IsNone())
+	{
+		RestorePreviewPlatform();
+		return false;
+	}
+
+	if (JobPreviewPlatform == UEditorSubsystemBlueprintLibrary::GetPreviewPlatformName())
+	{
+		return false;
+	}
+
+	if (!PreviewPlatformBeforeQueue)
+	{
+		PreviewPlatformBeforeQueue = MakeUnique<FPreviewPlatformInfo>(GEditor->PreviewPlatform);
+	}
+
+	UE_LOGF(LogMovieRenderPipeline, Log, "Switching the editor to the preview platform '%ls' for job [%d/%d] and waiting for its shaders.",
+		*JobPreviewPlatform.ToString(), CurrentPipelineIndex + 1, Queue->GetJobs().Num());
+
+	// The wait can take minutes the first time a platform's shaders compile; the queue is busy throughout.
+	bIsRendering = true;
+
+	PreviewPlatformJob = InJob;
+	PreviewPlatformAction = USetPreviewPlatformAndWaitForCompletionAction::SetPreviewPlatformAndWaitForCompletion(JobPreviewPlatform);
+	PreviewPlatformAction->Completed.AddDynamic(this, &UMoviePipelinePIEExecutor::OnPreviewPlatformReady);
+	PreviewPlatformAction->Failed.AddDynamic(this, &UMoviePipelinePIEExecutor::OnPreviewPlatformFailed);
+	PreviewPlatformAction->Activate();
+	return true;
+}
+
+void UMoviePipelinePIEExecutor::OnPreviewPlatformReady(FName PreviewPlatformName)
+{
+	PreviewPlatformAction = nullptr;
+	const UMoviePipelineExecutorJob* WaitingJob = PreviewPlatformJob.Get();
+	PreviewPlatformJob.Reset();
+
+	if (!Queue || !Queue->GetJobs().IsValidIndex(CurrentPipelineIndex))
+	{
+		FailCurrentJob(FText::Format(LOCTEXT("PreviewPlatformOutOfBoundsFailure", "The job index is out of bounds after switching to the preview platform '{0}', did you modify the Queue while rendering was happening?"),
+			FText::FromName(PreviewPlatformName)));
+		return;
+	}
+
+	if (bIsCanceling || bIsCancelingCurrentJob)
+	{
+		FailCurrentJob(FText::Format(LOCTEXT("PreviewPlatformCanceled", "Job [{0}/{1}] was canceled while the editor switched to its preview platform '{2}'."),
+			FText::AsNumber(CurrentPipelineIndex + 1), FText::AsNumber(Queue->GetJobs().Num()), FText::FromName(PreviewPlatformName)));
+		return;
+	}
+
+	// A script can reorder or edit the queue during the wait. A different job at the index must not render on this job's
+	// platform, so start the index again for it to get its own; the job that waited runs when the queue reaches it.
+	if (Queue->GetJobs()[CurrentPipelineIndex] != WaitingJob)
+	{
+		UE_LOGF(LogMovieRenderPipeline, Warning, "The queue changed while the editor switched to the preview platform '%ls'. Starting job [%d/%d] again for the job now at that index.",
+			*PreviewPlatformName.ToString(), CurrentPipelineIndex + 1, Queue->GetJobs().Num());
+		--JobsStarted;
+		StartPipelineByIndex(CurrentPipelineIndex);
+		return;
+	}
+
+	UE_LOGF(LogMovieRenderPipeline, Log, "The editor is on the preview platform '%ls'.", *PreviewPlatformName.ToString());
+	StartPlaySession(Queue->GetJobs()[CurrentPipelineIndex]);
+}
+
+void UMoviePipelinePIEExecutor::OnPreviewPlatformFailed(FName PreviewPlatformName)
+{
+	PreviewPlatformAction = nullptr;
+	PreviewPlatformJob.Reset();
+
+	const FText FailureReason = FText::Format(LOCTEXT("PreviewPlatformFailure", "Could not switch the editor to the preview platform '{0}'. Check that it is listed in the Preview Platform menu and that no other preview platform change is in progress."),
+		FText::FromName(PreviewPlatformName));
+	PrePIEFailureReasons.Add(FailureReason);
+	FailCurrentJob(FailureReason);
+}
+
+namespace UE::MoviePipeline::PIEExecutor::Private
+{
+	static void RestoreEditorPreviewPlatform(const FPreviewPlatformInfo& PreviousPreviewPlatform)
+	{
+		if (!GEditor)
+		{
+			return;
+		}
+
+		// Matches() leaves out whether the preview is active. A switch that failed left the editor where it was.
+		const FPreviewPlatformInfo& CurrentPreviewPlatform = GEditor->PreviewPlatform;
+		if (CurrentPreviewPlatform.Matches(PreviousPreviewPlatform) && CurrentPreviewPlatform.bPreviewShaderPlatformActive == PreviousPreviewPlatform.bPreviewShaderPlatformActive)
+		{
+			return;
+		}
+
+		UE_LOGF(LogMovieRenderPipeline, Log, "Switching the editor back to the preview platform it had before the render.");
+		GEditor->SetPreviewPlatform(PreviousPreviewPlatform, /*bSaveSettings*/ false);
+	}
+}
+
+void UMoviePipelinePIEExecutor::RestorePreviewPlatform()
+{
+	if (const TUniquePtr<FPreviewPlatformInfo> PreviousPreviewPlatform = MoveTemp(PreviewPlatformBeforeQueue))
+	{
+		UE::MoviePipeline::PIEExecutor::Private::RestoreEditorPreviewPlatform(*PreviousPreviewPlatform);
+	}
+}
+
+void UMoviePipelinePIEExecutor::StartPlaySession(const UMoviePipelineExecutorJob* InJob)
+{
+	const ULevelSequence* LevelSequence = Cast<ULevelSequence>(InJob->Sequence.TryLoad());
 
 	// Start capturing logging messages
 	ValidationMessageGatherer.StartGathering();
@@ -632,6 +755,19 @@ void UMoviePipelinePIEExecutor::BeginDestroy()
 	// Ensure we're no longer gathering, otherwise it tries to call a callback on the now dead uobject.
 	ValidationMessageGatherer.StopGathering();
 
+	// An executor destroyed mid-render (during the shader wait, for example) never reaches OnExecutorFinishedImpl. Restore on
+	// the next tick: changing the preview platform flushes async loading, which garbage collection doesn't allow.
+	if (PreviewPlatformBeforeQueue)
+	{
+		FTSTicker::GetCoreTicker().AddTicker(TEXT("MoviePipelineRestorePreviewPlatform"), 0.f,
+			[PreviousPreviewPlatform = *PreviewPlatformBeforeQueue](float)
+			{
+				UE::MoviePipeline::PIEExecutor::Private::RestoreEditorPreviewPlatform(PreviousPreviewPlatform);
+				return false;
+			});
+		PreviewPlatformBeforeQueue.Reset();
+	}
+
 	Super::BeginDestroy();
 }
 
@@ -639,6 +775,7 @@ void UMoviePipelinePIEExecutor::OnExecutorFinishedImpl()
 {
 	UnbindAllPIEDelegates();
 	ClearInitializationScreen();
+	RestorePreviewPlatform();
 
 	Super::OnExecutorFinishedImpl();
 
