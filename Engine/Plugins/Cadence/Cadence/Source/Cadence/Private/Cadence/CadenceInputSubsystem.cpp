@@ -1032,14 +1032,15 @@ void UCadenceInputSubsystem::ServerRecordExternallyAppliedInput(const APlayerCon
 	Entry.TriggerEventMask = TriggerEvent;
 	Entry.ElapsedProcessedTime = ElapsedTime;
 
-	/** The frame's Cadence apply wrote the slot first (idle, or what Cadence itself carried); later events of the same step fold in as a same-tick tap. */
+	/** The frame's Cadence apply wrote the slot first, idle or the previous frame's carried level; the frame's first raise replaces it and later ones of the same step fold in as a same-tick tap. */
 	const uint64 Frame = LastServerAppliedFrame;
 	FFrameEntry& Slot = Ring->AppliedSlots[Frame % CadenceInputRingCapacity];
-	if (Slot.Frame != Frame)
+	if (Slot.Frame != Frame || Slot.bCarriedLevel)
 	{
 		Slot.Frame = Frame;
 		Slot.Entry = Entry;
 		Slot.CarriedLateEdges = ETriggerEvent::None;
+		Slot.bCarriedLevel = false;
 	}
 	else
 	{
@@ -1048,6 +1049,7 @@ void UCadenceInputSubsystem::ServerRecordExternallyAppliedInput(const APlayerCon
 
 	if (FSourceBuffer* SourceBuffer = SourceBuffers.Find(SourcePlayerId))
 	{
+		SourceBuffer->bExternallyRecorded = true;
 		if (SourceBuffer->LastAppliedFrame == TNumericLimits<uint64>::Max() || Frame > SourceBuffer->LastAppliedFrame)
 		{
 			SourceBuffer->LastAppliedFrame = Frame;
@@ -1082,8 +1084,14 @@ void UCadenceInputSubsystem::ResolveServerAppliedInput(int32 SourcePlayerId, uin
 		}
 		FActionRing& Ring = ActionPair.Value;
 
+		if (Ring.AppliedSlots.Num() != CadenceInputRingCapacity)
+		{
+			Ring.AppliedSlots.SetNum(CadenceInputRingCapacity);
+		}
+
 		FCadenceInputEntry Applied;
 		uint64 SourceFrame = ServerFrame;
+		bool bCarriedLevel = false;
 		if (!ResolveInputForFrame(SourcePlayerId, ServerFrame, Action, ECadenceInputExtrapolation::Bounded, Applied, SourceFrame))
 		{
 			/** Count only starvation (was active, now missing), not idle. */
@@ -1094,20 +1102,25 @@ void UCadenceInputSubsystem::ResolveServerAppliedInput(int32 SourcePlayerId, uin
 				++DiagStarvedServerFrames;
 			}
 			Applied = MakeIdleEntry(Action);
+
+			/** An externally raised action keeps the level its last raise left until a release raise ends it, as the handlers that own it do between raises. */
+			const FFrameEntry* Previous = (SourceBuffer->bExternallyRecorded && ServerFrame > 0) ? &Ring.AppliedSlots[(ServerFrame - 1) % CadenceInputRingCapacity] : nullptr;
+			if (Previous != nullptr && Previous->Frame == ServerFrame - 1)
+			{
+				Applied = MakeHeldEntry(Previous->Entry);
+				bCarriedLevel = true;
+			}
 		}
 
 		/** A late edge fires once, with the first frame applied after it arrived. */
 		Applied.TriggerEventMask |= Ring.PendingLateEdges;
 		Ring.PendingLateEdges = ETriggerEvent::None;
 
-		if (Ring.AppliedSlots.Num() != CadenceInputRingCapacity)
-		{
-			Ring.AppliedSlots.SetNum(CadenceInputRingCapacity);
-		}
 		FFrameEntry& Slot = Ring.AppliedSlots[ServerFrame % CadenceInputRingCapacity];
 		Slot.Frame = ServerFrame;
 		Slot.Entry = Applied;
 		Slot.CarriedLateEdges = ETriggerEvent::None;
+		Slot.bCarriedLevel = bCarriedLevel;
 	}
 
 	SourceBuffer->LastAppliedFrame = ServerFrame;
@@ -1852,7 +1865,12 @@ void UCadenceInputSubsystem::CheckRemoteInputMispredict(int32 SourcePlayerId, ui
 	const FCadenceInputEntry Predicted = Applied.Entry;
 
 	/** Level only, with tolerance: a held Triggered against a real Started|Triggered is the same prediction. */
-	if (IsSameInputLevel(Predicted, Entry))
+	const bool bSameLevel = IsSameInputLevel(Predicted, Entry);
+
+	/** A release or cancel the forward pass never fired is a mispredict even at the same level: a same-step tap folds it into the level, and edge handlers only ever see it in a replay. */
+	const ETriggerEvent EndEdges = ETriggerEvent::Completed | ETriggerEvent::Canceled;
+	const bool bUnfiredEndEdge = EnumHasAnyFlags(Entry.TriggerEventMask & ~Predicted.TriggerEventMask, EndEdges);
+	if (bSameLevel && !bUnfiredEndEdge)
 	{
 		return;
 	}

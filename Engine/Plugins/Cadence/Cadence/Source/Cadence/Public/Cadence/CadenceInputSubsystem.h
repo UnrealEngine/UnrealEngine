@@ -273,6 +273,9 @@ private:
 
 		/** Server applied slots only: late edges already carried out of this frame, so a re-sent late entry carries them once. */
 		ETriggerEvent CarriedLateEdges = ETriggerEvent::None;
+
+		/** Server applied slots only: the previous frame's level carried into this one before any raise landed; the frame's first raise replaces it. */
+		bool bCarriedLevel = false;
 	};
 
 	/** Per action: a ring indexed by (Frame % Slots.Num()); sized so a resim re-read never evicts a live frame. */
@@ -306,6 +309,9 @@ private:
 
 		/** Set once the action cap refusal was logged for this source. */
 		bool bLoggedActionCap = false;
+
+		/** Server: this source's input is raised by another system and recorded as it lands, so a frame without a raise keeps the previous frame's level. */
+		bool bExternallyRecorded = false;
 	};
 
 	/** Ring for (SourcePlayerId, Action), allocate on first use; NULL when source already holds MaxInputActionsPerSource distinct actions and Action not one of them (untrusted sender cannot allocate unbounded); existing actions always served. */
