@@ -13,8 +13,7 @@ enum class EFabEnvironment : uint8
 {
 	Prod UMETA(DisplayName = "Prod"),
 	Gamedev UMETA(DisplayName = "Gamedev"),
-	Test UMETA(DisplayName = "Test"),
-	CustomUrl UMETA(DisplayName = "Custom URL"),
+	Local UMETA(DisplayName = "Local"),
 };
 
 UENUM()
@@ -51,10 +50,6 @@ public:
 	/** Frontend used by the Fab plugin (reopen the tab to see the change) */
 	UPROPERTY(config, EditAnywhere, Category=Frontend, meta=(DevOnly=true))
 	EFabEnvironment Environment = EFabEnvironment::Prod;
-
-	/** URL used when the [Fab (custom)] frontend is selected */
-	UPROPERTY(config, EditAnywhere, Category=Frontend, meta=(DevOnly=true))
-	FString CustomUrl;
 
 	/** Custom auth token used when it's non-empty */
 	UPROPERTY(config, EditAnywhere, Category=Frontend, meta=(DevOnly=true))

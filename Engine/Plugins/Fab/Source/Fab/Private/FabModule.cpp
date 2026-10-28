@@ -4,6 +4,7 @@
 
 #include "Engine.h"
 
+#include "FabActiveWorkflowRegistry.h"
 #include "FabAuthentication.h"
 #include "FabBrowser.h"
 #include "FabDownloader.h"
@@ -97,6 +98,9 @@ public:
 
 	virtual void ShutdownModule() override
 	{
+		// Ahead of the Emporium early-out below, which can return with workflows still in flight.
+		FFabActiveWorkflowRegistry::Shutdown();
+
 		if (GIsEditor && !IsRunningCommandlet())
 		{
 			const TSharedPtr<IPlugin> EmporiumPlugin = IPluginManager::Get().FindPlugin(TEXT("Emporium"));

@@ -60,13 +60,9 @@ static FAutoConsoleCommand ConsoleCmd_FabSetEnvironment(
 		{
 			FabSettings->Environment = EFabEnvironment::Gamedev;
 		}
-		else if (Environment == "test")
+		else if (Environment == "local")
 		{
-			FabSettings->Environment = EFabEnvironment::Test;
-		}
-		else if (Environment == "custom-url")
-		{
-			FabSettings->Environment = EFabEnvironment::CustomUrl;
+			FabSettings->Environment = EFabEnvironment::Local;
 		}
 
 		FabAuthentication::DeletePersistentAuth();

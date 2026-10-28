@@ -96,14 +96,14 @@ class UFabBrowserApi : public UObject
 
 private:
 	FOnSignedUrlGenerated OnSignedUrlGeneratedDelegate;
-	void CompleteWorkflow(const FString& Id);
-	TArray<TSharedPtr<IFabWorkflow>> ActiveWorkflows;
 
 	FOnLogout OnLogoutDelegate;
 	FOnLogin OnLoginDelegate;
 	FOnLogEvent OnLogEventDelegate;
 
 public:
+	virtual void BeginDestroy() override;
+
 	UFUNCTION()
 	void RegisterCallbacks(const FFabCallbacks& Callbacks);
 
@@ -172,6 +172,26 @@ public:
 
 	UFUNCTION()
 	FString GetUrl();
+
+	/**
+	 * Log a message reported by the Fab web frontend.
+	 *
+	 * Reached from JS as window.ue.fab.logerror / logwarning / logdisplay / logverbose — the web
+	 * bridge lowercases UFUNCTION names on both the CEF and the macOS WebKit backends. Payload is
+	 * either the frontend's captureError() JSON ({ message, stack, url, context }) or a plain
+	 * string; see FabWebLog.h.
+	 */
+	UFUNCTION()
+	void LogError(const FString& Payload);
+
+	UFUNCTION()
+	void LogWarning(const FString& Payload);
+
+	UFUNCTION()
+	void LogDisplay(const FString& Payload);
+
+	UFUNCTION()
+	void LogVerbose(const FString& Payload);
 
 	FDelegateHandle AddSignedUrlCallback(TFunction<void(const FString&, const FFabAssetMetadata&)> Callback);
 	FOnSignedUrlGenerated& OnSignedUrlGenerated() { return OnSignedUrlGeneratedDelegate; }

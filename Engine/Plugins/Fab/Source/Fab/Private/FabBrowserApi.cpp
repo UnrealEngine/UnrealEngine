@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FabBrowserApi.h"
+#include "FabActiveWorkflowRegistry.h"
 #include "FabAuthentication.h"
 #include "FabBrowser.h"
 #include "FabSettings.h"
 #include "FabLog.h"
+#include "FabWebLog.h"
 #include "FabWorkflowFactoryRegistry.h"
 
 #include "HAL/PlatformApplicationMisc.h"
@@ -22,19 +24,31 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(FabBrowserApi)
 
-void UFabBrowserApi::CompleteWorkflow(const FString& Id)
+namespace
 {
-	TSharedPtr<IFabWorkflow> CompletedWorkflow;
-	for (const TSharedPtr<IFabWorkflow>& ActiveWorkflow : this->ActiveWorkflows)
+	void StartWorkflow(const TSharedRef<IFabWorkflow>& InWorkflow)
 	{
-		if (ActiveWorkflow->AssetId == Id)
+		if (FFabActiveWorkflowRegistry::TryAddWorkflow(InWorkflow))
 		{
-			CompletedWorkflow = ActiveWorkflow;
-			break;
+			InWorkflow->Execute();
 		}
 	}
+}
 
-	this->ActiveWorkflows.Remove(CompletedWorkflow);
+void UFabBrowserApi::BeginDestroy()
+{
+	// Drag-drop workflows waiting on a signed url only finish through this delegate. An empty
+	// asset id cancels every one of them; deferred so the cancel does not destroy actors during GC.
+	// Skipped at exit, where the registry has already released every workflow.
+	if (!IsEngineExitRequested() && OnSignedUrlGeneratedDelegate.IsBound())
+	{
+		AsyncTask(ENamedThreads::GameThread, [PendingCallbacks = MoveTemp(OnSignedUrlGeneratedDelegate)]()
+		{
+			PendingCallbacks.Broadcast(FString(), FFabAssetMetadata());
+		});
+	}
+
+	Super::BeginDestroy();
 }
 
 void UFabBrowserApi::RegisterCallbacks(const FFabCallbacks& Callbacks)
@@ -76,16 +90,6 @@ void UFabBrowserApi::ExecuteOnLogEventCallback(const FString& JSONPayload) const
 
 void UFabBrowserApi::AddToProject(const FString& DownloadUrl, const FFabAssetMetadata& AssetMetadata)
 {
-	// Check if the listing is already being downloaded
-	for (const TSharedPtr<IFabWorkflow>& ActiveWorkflow : this->ActiveWorkflows)
-	{
-		if (ActiveWorkflow->AssetId == AssetMetadata.AssetId)
-		{
-			FAB_LOG("The listing with Id %s is already being processed.", *AssetMetadata.AssetId);
-			return;
-		}
-	}
-
 	FAB_LOG("Add listing to project - %s", *AssetMetadata.AssetId);
 	FAB_LOG("Listing type - %s", *AssetMetadata.AssetType);
 
@@ -100,110 +104,53 @@ void UFabBrowserApi::AddToProject(const FString& DownloadUrl, const FFabAssetMet
 			FinalDownloadUrl = DownloadUrl.Replace(TEXT("\\\\"), TEXT("file://"));
 		}
 
-		const TSharedPtr<FPackImportWorkflow> PackImportWorkflow = MakeShared<FPackImportWorkflow>(
+		const TSharedRef<FPackImportWorkflow> PackImportWorkflow = MakeShared<FPackImportWorkflow>(
 			AssetMetadata.AssetId, AssetMetadata.AssetName, FinalDownloadUrl, BaseUrls);
-		PackImportWorkflow->OnFabWorkflowComplete().BindLambda(
-			[this, AssetId = AssetMetadata.AssetId]()
+		if (FFabActiveWorkflowRegistry::TryAddWorkflow(PackImportWorkflow))
+		{
+			AsyncTask(ENamedThreads::Type::GameThread, [PackImportWorkflow]()
 			{
-				CompleteWorkflow(AssetId);
-			}
-		);
-		PackImportWorkflow->OnFabWorkflowCancel().BindLambda(
-			[this, AssetId = AssetMetadata.AssetId]()
-			{
-				CompleteWorkflow(AssetId);
-			}
-		);
-		
-		AsyncTask(ENamedThreads::Type::GameThread, [PackImportWorkflow]() 
-	    {
-			PackImportWorkflow->Execute();
-		});
-		
-		this->ActiveWorkflows.Add(PackImportWorkflow);
+				PackImportWorkflow->Execute();
+			});
+		}
+
 		return;
 	}
 
 	if (AssetMetadata.IsQuixel)
 	{
-		const TSharedPtr<FQuixelImportWorkflow> QuixelImportWorkflow = MakeShared<FQuixelImportWorkflow>(
+		const TSharedRef<FQuixelImportWorkflow> QuixelImportWorkflow = MakeShared<FQuixelImportWorkflow>(
 			AssetMetadata.AssetId, AssetMetadata.AssetName, DownloadUrl);
-		QuixelImportWorkflow->Execute();
-		QuixelImportWorkflow->OnFabWorkflowComplete().BindLambda(
-			[this, AssetId = AssetMetadata.AssetId]()
-			{
-				CompleteWorkflow(AssetId);
-			}
-		);
-		QuixelImportWorkflow->OnFabWorkflowCancel().BindLambda(
-			[this, AssetId = AssetMetadata.AssetId]()
-			{
-				CompleteWorkflow(AssetId);
-			}
-		);
-		this->ActiveWorkflows.Add(QuixelImportWorkflow);
+		StartWorkflow(QuixelImportWorkflow);
 		return;
 	}
 
 	if (AssetMetadata.AssetType == "gltf" || AssetMetadata.AssetType == "glb" || AssetMetadata.AssetType == "fbx")
 	{
-		const TSharedPtr<FGenericImportWorkflow> InterchangeImportWorkflow = MakeShared<FGenericImportWorkflow>(
+		const TSharedRef<FGenericImportWorkflow> InterchangeImportWorkflow = MakeShared<FGenericImportWorkflow>(
 			AssetMetadata.AssetId, AssetMetadata.AssetName, DownloadUrl);
-		InterchangeImportWorkflow->OnFabWorkflowComplete().BindLambda(
-			[this, AssetId = AssetMetadata.AssetId]()
-			{
-				CompleteWorkflow(AssetId);
-			}
-		);
-		InterchangeImportWorkflow->OnFabWorkflowCancel().BindLambda(
-			[this, AssetId = AssetMetadata.AssetId]()
-			{
-				CompleteWorkflow(AssetId);
-			}
-		);
-		InterchangeImportWorkflow->Execute();
-		this->ActiveWorkflows.Add(InterchangeImportWorkflow);
+		StartWorkflow(InterchangeImportWorkflow);
 		return;
 	}
 
 	if (AssetMetadata.AssetType == "metahuman")
 	{
-		const TSharedPtr<FMetaHumanImportWorkflow> MetaHumanImportWorkflow = MakeShared<FMetaHumanImportWorkflow>(
+		const TSharedRef<FMetaHumanImportWorkflow> MetaHumanImportWorkflow = MakeShared<FMetaHumanImportWorkflow>(
 			AssetMetadata.AssetId, AssetMetadata.AssetName, DownloadUrl);
-		MetaHumanImportWorkflow->OnFabWorkflowComplete().BindLambda(
-			[this, AssetId = AssetMetadata.AssetId]()
-			{
-				CompleteWorkflow(AssetId);
-			}
-		);
-		MetaHumanImportWorkflow->OnFabWorkflowCancel().BindLambda(
-			[this, AssetId = AssetMetadata.AssetId]()
-			{
-				CompleteWorkflow(AssetId);
-			}
-		);
-		MetaHumanImportWorkflow->Execute();
-		this->ActiveWorkflows.Add(MetaHumanImportWorkflow);
+		StartWorkflow(MetaHumanImportWorkflow);
 		return;
 	}
 
 	if (const TSharedPtr<IFabWorkflowFactory> ImportWorkflowFactory = FFabWorkflowFactoryRegistry::GetFactory(AssetMetadata.AssetType))
 	{
 		const TSharedPtr<IFabWorkflow> ImportWorkflow = ImportWorkflowFactory->Create(AssetMetadata, DownloadUrl);
-		ImportWorkflow->OnFabWorkflowComplete().BindLambda(
-			[this, AssetId = AssetMetadata.AssetId]()
-			{
-				CompleteWorkflow(AssetId);
-			}
-		);
-		ImportWorkflow->OnFabWorkflowCancel().BindLambda(
-			[this, AssetId = AssetMetadata.AssetId]()
-			{
-				CompleteWorkflow(AssetId);
-			}
-		);
-		ImportWorkflow->Execute();
-		this->ActiveWorkflows.Add(ImportWorkflow);
+		if (!ImportWorkflow.IsValid())
+		{
+			FAB_LOG_ERROR("Workflow factory returned no workflow for asset type %s", *AssetMetadata.AssetType);
+			return;
+		}
+
+		StartWorkflow(ImportWorkflow.ToSharedRef());
 		return;
 	}
 
@@ -212,15 +159,6 @@ void UFabBrowserApi::AddToProject(const FString& DownloadUrl, const FFabAssetMet
 
 void UFabBrowserApi::InstallToProject(const FString& DownloadUrl, const FFabAssetMetadata& AssetMetadata)
 {
-	for (const TSharedPtr<IFabWorkflow>& ActiveWorkflow : this->ActiveWorkflows)
-	{
-		if (ActiveWorkflow->AssetId == AssetMetadata.AssetId)
-		{
-			FAB_LOG("The Plugin with Id %s is already being processed.", *AssetMetadata.AssetId);
-			return;
-		}
-	}
-
 	FAB_LOG("Install plugin to project - %s", *AssetMetadata.AssetId);
 
 	FString FinalDownloadUrl = DownloadUrl;
@@ -230,35 +168,12 @@ void UFabBrowserApi::InstallToProject(const FString& DownloadUrl, const FFabAsse
 	}
 
 	const FString BaseUrls = FString::Join(AssetMetadata.DistributionPointBaseUrls, TEXT(","));
-	const TSharedPtr<FPluginInstallWorkflow> PluginInstallWorkflow = MakeShared<FPluginInstallWorkflow>(AssetMetadata.AssetId, AssetMetadata.AssetName, FinalDownloadUrl, BaseUrls, false);
-	PluginInstallWorkflow->OnFabWorkflowComplete().BindLambda(
-		[this, AssetId = AssetMetadata.AssetId]()
-		{
-			CompleteWorkflow(AssetId);
-		}
-	);
-	PluginInstallWorkflow->OnFabWorkflowCancel().BindLambda(
-		[this, AssetId = AssetMetadata.AssetId]()
-		{
-			CompleteWorkflow(AssetId);
-		}
-	);
-
-	PluginInstallWorkflow->Execute();
-	this->ActiveWorkflows.Add(PluginInstallWorkflow);
+	const TSharedRef<FPluginInstallWorkflow> PluginInstallWorkflow = MakeShared<FPluginInstallWorkflow>(AssetMetadata.AssetId, AssetMetadata.AssetName, FinalDownloadUrl, BaseUrls, false);
+	StartWorkflow(PluginInstallWorkflow);
 }
 
 void UFabBrowserApi::InstallToEngine(const FString& DownloadUrl, const FFabAssetMetadata& AssetMetadata)
 {
-	for (const TSharedPtr<IFabWorkflow>& ActiveWorkflow : this->ActiveWorkflows)
-	{
-		if (ActiveWorkflow->AssetId == AssetMetadata.AssetId)
-		{
-			FAB_LOG("The Plugin with Id %s is already being processed.", *AssetMetadata.AssetId);
-			return;
-		}
-	}
-
 	FAB_LOG("Install plugin to engine - %s", *AssetMetadata.AssetId);
 
 	FString FinalDownloadUrl = DownloadUrl;
@@ -268,94 +183,51 @@ void UFabBrowserApi::InstallToEngine(const FString& DownloadUrl, const FFabAsset
 	}
 
 	const FString BaseUrls = FString::Join(AssetMetadata.DistributionPointBaseUrls, TEXT(","));
-	const TSharedPtr<FPluginInstallWorkflow> PluginInstallWorkflow = MakeShared<FPluginInstallWorkflow>(AssetMetadata.AssetId, AssetMetadata.AssetName, FinalDownloadUrl, BaseUrls, true);
-	PluginInstallWorkflow->OnFabWorkflowComplete().BindLambda(
-		[this, AssetId = AssetMetadata.AssetId]()
-		{
-			CompleteWorkflow(AssetId);
-		}
-	);
-	PluginInstallWorkflow->OnFabWorkflowCancel().BindLambda(
-		[this, AssetId = AssetMetadata.AssetId]()
-		{
-			CompleteWorkflow(AssetId);
-		}
-	);
-
-	PluginInstallWorkflow->Execute();
-	this->ActiveWorkflows.Add(PluginInstallWorkflow);
+	const TSharedRef<FPluginInstallWorkflow> PluginInstallWorkflow = MakeShared<FPluginInstallWorkflow>(AssetMetadata.AssetId, AssetMetadata.AssetName, FinalDownloadUrl, BaseUrls, true);
+	StartWorkflow(PluginInstallWorkflow);
 }
 
 void UFabBrowserApi::DragStart(const FFabAssetMetadata& AssetMetadata)
 {
-	// Check if the listing is already being downloaded
-	for (const TSharedPtr<IFabWorkflow>& ActiveWorkflow : this->ActiveWorkflows)
-	{
-		if (ActiveWorkflow->AssetId == AssetMetadata.AssetId)
-		{
-			FAB_LOG("The listing with Id %s is already being processed.", *AssetMetadata.AssetId);
-			return;
-		}
-	}
-
 	FAB_LOG("Drag listing to project - %s", *AssetMetadata.AssetId);
 	FAB_LOG("Listing type - %s", *AssetMetadata.AssetType);
 
 	if (AssetMetadata.IsQuixel)
 	{
-		const TSharedPtr<FQuixelDragDropWorkflow> QuixelDragDropWorkflow = MakeShared<FQuixelDragDropWorkflow>(
+		const TSharedRef<FQuixelDragDropWorkflow> QuixelDragDropWorkflow = MakeShared<FQuixelDragDropWorkflow>(
 			AssetMetadata.AssetId,
 			AssetMetadata.AssetName,
 			AssetMetadata.ListingType
 		);
-		QuixelDragDropWorkflow->OnFabWorkflowComplete().BindLambda(
-			[this, AssetId = AssetMetadata.AssetId]()
-			{
-				FAB_LOG("Quixel Drag workflow completed!");
-				CompleteWorkflow(AssetId);
-			}
-		);
-		QuixelDragDropWorkflow->OnFabWorkflowCancel().BindLambda(
-			[this, AssetId = AssetMetadata.AssetId]()
-			{
-				FAB_LOG("Quixel Drag workflow cancelled!");
-				CompleteWorkflow(AssetId);
-			}
-		);
-		this->ActiveWorkflows.Add(QuixelDragDropWorkflow);
-		QuixelDragDropWorkflow->Execute();
+		StartWorkflow(QuixelDragDropWorkflow);
 	}
 	else
 	{
-		const TSharedPtr<FGenericDragDropWorkflow> DragDropWorkflow = MakeShared<FGenericDragDropWorkflow>(
+		const TSharedRef<FGenericDragDropWorkflow> DragDropWorkflow = MakeShared<FGenericDragDropWorkflow>(
 			AssetMetadata.AssetId, AssetMetadata.AssetName);
-		DragDropWorkflow->OnFabWorkflowComplete().BindLambda(
-			[this, AssetId = AssetMetadata.AssetId]()
-			{
-				FAB_LOG("Drag workflow completed!");
-				CompleteWorkflow(AssetId);
-			}
-		);
-		DragDropWorkflow->OnFabWorkflowCancel().BindLambda(
-			[this, AssetId = AssetMetadata.AssetId]()
-			{
-				FAB_LOG("Drag workflow cancelled!");
-				CompleteWorkflow(AssetId);
-			}
-		);
-		this->ActiveWorkflows.Add(DragDropWorkflow);
-		DragDropWorkflow->Execute();
+		StartWorkflow(DragDropWorkflow);
 	}
 }
 
 void UFabBrowserApi::OnDragInfoSuccess(const FString& DownloadUrl, const FFabAssetMetadata& AssetMetadata)
 {
+	// An empty asset id is reserved for BeginDestroy and would match every pending drag.
+	if (AssetMetadata.AssetId.IsEmpty())
+	{
+		return;
+	}
+
 	OnSignedUrlGenerated().Broadcast(DownloadUrl, AssetMetadata);
 }
 
 void UFabBrowserApi::OnDragInfoFailure(const FString& AssetId)
 {
 	FAB_LOG_ERROR("Drag drop failure for asset id %s", *AssetId);
+	if (AssetId.IsEmpty())
+	{
+		return;
+	}
+
 	// Get the drag workflow
 	FFabAssetMetadata Metadata;
 	Metadata.AssetId = AssetId;
@@ -508,6 +380,26 @@ void UFabBrowserApi::PluginOpened()
 FString UFabBrowserApi::GetUrl()
 {
 	return FFabBrowser::GetUrl();
+}
+
+void UFabBrowserApi::LogError(const FString& Payload)
+{
+	FabWebLog::Log(ELogVerbosity::Error, Payload);
+}
+
+void UFabBrowserApi::LogWarning(const FString& Payload)
+{
+	FabWebLog::Log(ELogVerbosity::Warning, Payload);
+}
+
+void UFabBrowserApi::LogDisplay(const FString& Payload)
+{
+	FabWebLog::Log(ELogVerbosity::Display, Payload);
+}
+
+void UFabBrowserApi::LogVerbose(const FString& Payload)
+{
+	FabWebLog::Log(ELogVerbosity::Verbose, Payload);
 }
 
 FString UFabBrowserApi::GetAuthToken()

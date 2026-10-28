@@ -42,17 +42,7 @@ void UFabSettings::PostEditChangeProperty(struct FPropertyChangedEvent& Property
 		{
 			FabAuthentication::DeletePersistentAuth();
 			FabAuthentication::Init();
-			if (Environment != EFabEnvironment::CustomUrl)
-			{
-				FFabBrowser::OpenURL();
-			}
-		}
-		else if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UFabSettings, CustomUrl))
-		{
-			if (Environment == EFabEnvironment::CustomUrl)
-			{
-				FFabBrowser::OpenURL();
-			}
+			FFabBrowser::OpenURL();
 		}
 	}
 }
@@ -67,9 +57,7 @@ FString UFabSettings::GetUrlFromEnvironment() const
 		return TEXT("https://fab.com");
 	case EFabEnvironment::Gamedev:
 		return TEXT("https://fab.cceb.dev.use1a.on.epicgames.com");
-	case EFabEnvironment::Test:
-		return TEXT("https://fab.daec.live.use1a.on.epicgames.com");
-	case EFabEnvironment::CustomUrl:
-		return FString();
+	case EFabEnvironment::Local:
+		return TEXT("https://local-fab.on.epicgames.com");
 	}
 }
