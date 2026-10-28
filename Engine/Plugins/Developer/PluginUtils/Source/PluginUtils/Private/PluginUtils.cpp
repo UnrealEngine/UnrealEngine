@@ -7,6 +7,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
 #include "ContentBrowserModule.h"
+#include "Containers/VersePath.h"
 #include "DesktopPlatformModule.h"
 #include "EditorAssetLibrary.h"
 #include "GameProjectUtils.h"
@@ -813,6 +814,23 @@ namespace PluginUtils
 			return nullptr;
 		}
 
+		// Validate and normalize (eg, lowercase the domain of) any requested Verse path before creating anything
+		FString VersePath;
+		if (!CreationParams.Descriptor.VersePath.IsEmpty())
+		{
+			UE::Core::FVersePath NormalizedVersePath;
+			FText VersePathError;
+			if (!UE::Core::FVersePath::TryMake(NormalizedVersePath, CreationParams.Descriptor.VersePath, &VersePathError))
+			{
+				if (LoadParams.OutFailReason)
+				{
+					*LoadParams.OutFailReason = FText::Format(LOCTEXT("CreateNewPluginParam_InvalidVersePath", "Invalid Verse path '{0}'\n{1}"), FText::FromString(CreationParams.Descriptor.VersePath), VersePathError);
+				}
+				return nullptr;
+			}
+			VersePath = MoveTemp(NormalizedVersePath).ToString();
+		}
+
 		const FString PluginFolder = FPluginUtils::GetPluginFolder(PluginFilePath, /*bFullPath*/ true);
 
 		// This is to fix up any internal plugin references otherwise the generated plugin content could have
@@ -850,8 +868,10 @@ namespace PluginUtils
 				}
 			}
 
-			// Write the uplugin file
-			if (!CreationParams.Descriptor.Save(PluginFilePath, LoadParams.OutFailReason))
+			// Write the uplugin file, using the normalized Verse path
+			FPluginDescriptor Descriptor = CreationParams.Descriptor;
+			Descriptor.VersePath = VersePath;
+			if (!Descriptor.Save(PluginFilePath, LoadParams.OutFailReason))
 			{
 				bSucceeded = false;
 				break;
@@ -900,7 +920,7 @@ namespace PluginUtils
 			}
 
 			// A template's own .uplugin replaces the descriptor saved above, so re-apply the requested Verse path before the plugin is mounted
-			if (!CreationParams.Descriptor.VersePath.IsEmpty())
+			if (!VersePath.IsEmpty())
 			{
 				FPluginDescriptor FinalDescriptor;
 				if (!FinalDescriptor.Load(PluginFilePath, LoadParams.OutFailReason))
@@ -909,9 +929,9 @@ namespace PluginUtils
 					break;
 				}
 
-				if (!FinalDescriptor.VersePath.Equals(CreationParams.Descriptor.VersePath, ESearchCase::CaseSensitive))
+				if (!FinalDescriptor.VersePath.Equals(VersePath, ESearchCase::CaseSensitive))
 				{
-					FinalDescriptor.VersePath = CreationParams.Descriptor.VersePath;
+					FinalDescriptor.VersePath = VersePath;
 					if (!FinalDescriptor.UpdatePluginFile(PluginFilePath, LoadParams.OutFailReason))
 					{
 						bSucceeded = false;
