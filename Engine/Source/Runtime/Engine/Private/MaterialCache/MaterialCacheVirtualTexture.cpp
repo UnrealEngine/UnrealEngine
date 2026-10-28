@@ -154,6 +154,7 @@ FMaterialCacheVirtualTextureRenderProxy* UMaterialCacheVirtualTexture::CreateRen
 	FMaterialCacheVirtualTextureRenderProxy* Proxy = new FMaterialCacheVirtualTextureRenderProxy();
 	Proxy->UVRegion = UVRegion;
 	Proxy->UVCoordinateIndex = UVCoordinateIndex;
+	Proxy->WorldUnitsPerUV = WorldUnitsPerUV;
 
 	if (Field)
 	{
@@ -173,6 +174,27 @@ FMaterialCacheVirtualTextureRenderProxy* UMaterialCacheVirtualTexture::CreateRen
 	});
 
 	return Proxy;
+}
+
+float UMaterialCacheVirtualTexture::GetWorldTexelSize(int32 MipLevel) const
+{
+	const float TexelsPerUV = static_cast<float>(GetRuntimeTileCount().X * GetMaterialCacheTileWidth());
+
+	return WorldUnitsPerUV / TexelsPerUV * static_cast<float>(1 << FMath::Max(MipLevel, 0));
+}
+
+int32 UMaterialCacheVirtualTexture::GetMipLevelForWorldTexelSize(float WorldTexelSize) const
+{
+	// Unknown scale, or finer than full resolution?
+	const float FinestTexelSize = GetWorldTexelSize(0);
+	if (FinestTexelSize <= 0.0f || WorldTexelSize <= FinestTexelSize)
+	{
+		return 0;
+	}
+
+	const int32 MaxLevel = FMath::FloorLog2(static_cast<uint32>(GetRuntimeTileCount().GetMax()));
+
+	return FMath::Min(FMath::FloorToInt32(FMath::Log2(WorldTexelSize / FinestTexelSize)), MaxLevel);
 }
 
 FMaterialCacheTagLayout UMaterialCacheVirtualTexture::GetRuntimeLayout() const

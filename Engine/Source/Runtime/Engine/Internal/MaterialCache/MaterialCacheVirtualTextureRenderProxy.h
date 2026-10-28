@@ -32,6 +32,9 @@ public:
 	/** UV channel used for unwrapping */
 	uint32 UVCoordinateIndex = 0;
 
+	/** World units covered by one unit of UV */
+	float WorldUnitsPerUV = 0.0f;
+
 	/** Optional, immutable render thread snapshot of the shared volumetric field */
 	TSharedPtr<const FMaterialCacheFieldData> FieldData;
 };

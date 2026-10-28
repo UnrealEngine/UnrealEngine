@@ -46,6 +46,10 @@ public:
 	UPROPERTY(VisibleAnywhere, Category="Material Cache")
 	FIntPoint TileCount = FIntPoint(8, 8);
 
+	/** World units covered by one unit of UV */
+	UPROPERTY(VisibleAnywhere, Category="Material Cache")
+	float WorldUnitsPerUV = 0.0f;
+
 	/** Allow for a single shading pass over the full tile */
 	UPROPERTY(VisibleAnywhere, Category="Material Cache")
 	bool bSharedShading = false;
@@ -70,6 +74,12 @@ public:
 
 	/** Get the number of tiles to be allocated */
 	UE_API FIntPoint GetRuntimeTileCount() const;
+
+	/** World size of a texel at a level */
+	UE_API float GetWorldTexelSize(int32 MipLevel) const;
+
+	/** Coarsest level whose texels are no larger than a world size */
+	UE_API int32 GetMipLevelForWorldTexelSize(float WorldTexelSize) const;
 
 	/** Create the render proxy representing this texture */
 	UE_API FMaterialCacheVirtualTextureRenderProxy* CreateRenderProxy(const FBox2f& UVRegion, uint32 UVCoordinateIndex);

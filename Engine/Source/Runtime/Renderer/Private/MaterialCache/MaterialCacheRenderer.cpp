@@ -71,6 +71,14 @@ static FAutoConsoleVariableRef CVarMaterialCacheCommandCaching(
 	ECVF_RenderThreadSafe | ECVF_Scalability
 );
 
+float GMaterialCacheNaniteTexelsPerEdge = 1.0f;
+static FAutoConsoleVariableRef CVarMaterialCacheNaniteTexelsPerEdge(
+	TEXT("r.MaterialCache.Nanite.TexelsPerEdge"),
+	GMaterialCacheNaniteTexelsPerEdge,
+	TEXT("Nanite unwrap LOD error in page texels"),
+	ECVF_RenderThreadSafe | ECVF_Scalability
+);
+
 static_assert(MaterialCacheMaxRuntimeLayers == 8, "Max runtime layers out of sync with FMaterialCacheABufferParameters");
 
 BEGIN_SHADER_PARAMETER_STRUCT(FMaterialCacheABufferParameters, )
@@ -244,6 +252,9 @@ struct FMaterialCachePageInfo
 	uint32_t ABufferPageIndex = 0;
 
 	uint32_t SetupEntryIndex = 0;
+
+	/** Finest world units per UV over the page primitives */
+	float WorldUnitsPerUV = 0.0f;
 };
 
 struct FMaterialCachePageCollection
@@ -811,7 +822,14 @@ static uint32 MaterialCacheAllocateAndBatchPages(FSceneRendererBase* Renderer, F
 					EMaterialCacheRenderPath RenderPath = GetMaterialCacheRenderPath(Renderer, PrimitiveData->Proxy, RenderProxy, RenderData.Bucket->TagLayout.Guid, StackEntry);
 
 					const FMaterialCachePageAllocation RenderPathPageIndex = AllocateMaterialCacheRenderPathPage(RenderData, Page, EntryIndex, RenderPath, PageAllocationSet);
-					
+
+					// Finest primitive wins
+					FMaterialCachePageInfo& PageInfo = RenderData.PageCollections[static_cast<uint32>(RenderPath)].Pages[RenderPathPageIndex.PageIndex];
+					if (RenderProxy->WorldUnitsPerUV > 0.0f)
+					{
+						PageInfo.WorldUnitsPerUV = PageInfo.WorldUnitsPerUV > 0.0f ? FMath::Min(PageInfo.WorldUnitsPerUV, RenderProxy->WorldUnitsPerUV) : RenderProxy->WorldUnitsPerUV;
+					}
+
 					switch (RenderPath)
 					{
 					default:
@@ -1555,6 +1573,10 @@ static void MaterialCacheSetupNaniteContext(FSceneRendererBase* Renderer, FRDGBu
 					TileOffset.X + RenderTileSize.X,
 					TileOffset.Y + RenderTileSize.Y
 				);
+
+				// Cut at a page texel of world error, the orthographic view is one world unit per texel otherwise
+				const float WorldTexelSize = PageInfo.WorldUnitsPerUV * (PageInfo.Page.UVRect.Max.X - PageInfo.Page.UVRect.Min.X) / RenderTileSize.X;
+				Params.MaxPixelsPerEdgeMultipler = WorldTexelSize > 0.0f ? WorldTexelSize * GMaterialCacheNaniteTexelsPerEdge : 1.0f;
 
 				Nanite::FPackedView View = Nanite::CreatePackedView(Params);
 
