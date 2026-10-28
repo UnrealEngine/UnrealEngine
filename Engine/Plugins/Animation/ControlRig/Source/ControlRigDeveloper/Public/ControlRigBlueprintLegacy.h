@@ -95,6 +95,7 @@ public:
 #if WITH_EDITOR
 	virtual const FLazyName& GetPanelPinFactoryName() const override { return IControlRigEditorAssetInterface::GetPanelPinFactoryName(); }
 	virtual IRigVMEditorModule* GetEditorModule() const override { return IControlRigEditorAssetInterface::GetEditorModule(); }
+	virtual URigVMGraph* AddModel(FString InName = TEXT("Rig Graph"), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true) override { return IControlRigEditorAssetInterface::AddModel(InName, bSetupUndoRedo, bPrintPythonCommand); }
 #endif
 
 	CONTROLRIGDEVELOPER_API virtual void Serialize(FArchive& Ar) override;

@@ -46,6 +46,7 @@
 #include "Units/ControlRigNodeWorkflow.h"
 #include "Units/Execution/RigUnit_PrepareForExecution.h"
 #include "Units/Execution/RigUnit_DynamicHierarchy.h"
+#include "Kismet/KismetSystemLibrary.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigEditorAsset)
 
@@ -469,6 +470,12 @@ TArray<URigVMNode*> IControlRigEditorAssetInterface::ConvertHierarchyElementsToS
 	// if we didn't find the construction event yet, create it
 	if(EventNode == nullptr)
 	{
+		if(!SupportsEventGraphs())
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Cannot add the construction graph to '%s'. Modular rigs do not support event graphs."), *GetObject()->GetPathName()));
+			return SpawnerNodes;
+		}
+
 		const URigVMGraph* ConstructionGraph = GetRigVMClient()->AddModel(TEXT("ConstructionGraph"), true);
 		URigVMController* GraphController = GetRigVMClient()->GetOrCreateController(ConstructionGraph);
 		EventNode = GraphController->AddUnitNode(FRigUnit_PrepareForExecution::StaticStruct(), FRigUnit::GetMethodName(), NodePosition);
@@ -1701,6 +1708,17 @@ void IControlRigEditorAssetInterface::HandleConfigureRigVMController(const FRigV
 			}
 		}
 	});
+}
+
+URigVMGraph* IControlRigEditorAssetInterface::AddModel(FString InName, bool bSetupUndoRedo, bool bPrintPythonCommand)
+{
+	if(!SupportsEventGraphs())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Cannot add graph '%s' to '%s'. Modular rigs do not support event graphs."), *InName, *GetObject()->GetPathName()));
+		return nullptr;
+	}
+
+	return GetRigVMAssetInterface()->IRigVMEditorAssetInterface::AddModel(InName, bSetupUndoRedo, bPrintPythonCommand);
 }
 
 #endif

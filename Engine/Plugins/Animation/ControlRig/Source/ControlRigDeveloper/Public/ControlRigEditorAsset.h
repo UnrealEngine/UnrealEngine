@@ -398,6 +398,7 @@ protected:
 #if WITH_EDITOR
 	virtual void HandlePackageDone();
 	virtual void HandleConfigureRigVMController(const FRigVMClient* InClient, URigVMController* InControllerToConfigure);
+	virtual URigVMGraph* AddModel(FString InName, bool bSetupUndoRedo, bool bPrintPythonCommand);
 #endif
 
 	void UpdateConnectionMapAfterRename(const FString& InOldModuleName);
@@ -649,6 +650,7 @@ protected:
 	virtual void HandlePackageDone() override { return IControlRigEditorAssetInterface::HandlePackageDone(); }
 	virtual void HandlePackageDoneSuper() override { return URigVMEditorAsset::HandlePackageDone(); }
 	virtual void HandleConfigureRigVMController(const FRigVMClient* InClient, URigVMController* InControllerToConfigure) override { IControlRigEditorAssetInterface::HandleConfigureRigVMController(InClient, InControllerToConfigure); }
+	virtual URigVMGraph* AddModel(FString InName = TEXT("Rig Graph"), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true) override { return IControlRigEditorAssetInterface::AddModel(InName, bSetupUndoRedo, bPrintPythonCommand); }
 #endif
 	// IControlRigEditorAssetInterface Overrides Ends
 	
