@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Jupiter.DataStore;
 using Jupiter.Implementation;
+using Jupiter.Implementation.Blob;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -69,16 +70,17 @@ public class PartitionStoreSelectionTests
 	public Task SelectionSurvivesReloadNewPartitionsAndRehydrationAsync(TableType table, bool block)
 		=> table switch
 		{
-			TableType.Ref => CheckSelectionLifetimeAsync<DataStoreRefRecord>(table, block),
-			TableType.Blob => CheckSelectionLifetimeAsync<Jupiter.Implementation.Blob.DataStoreBlobRecord>(table, block),
-			TableType.Cid => CheckSelectionLifetimeAsync<DataStoreCidRecord>(table, block),
+			TableType.Ref => CheckSelectionLifetimeAsync(table, block, new DataStoreRefRecord(new BlobId(new byte[20]), new byte[] { 1, 2, 3 })),
+			TableType.Blob => CheckSelectionLifetimeAsync(table, block, new DataStoreBlobRecord(new ContentId(new byte[20]), 3, 2)),
+			TableType.Cid => CheckSelectionLifetimeAsync(table, block, new DataStoreCidRecord(new BlobId(new byte[20]))),
 			_ => throw new ArgumentOutOfRangeException(nameof(table)),
 		};
 
-	private static async Task CheckSelectionLifetimeAsync<T>(TableType type, bool block) where T : struct, IDataStoreTableObject<T>
+	private static async Task CheckSelectionLifetimeAsync<T>(TableType type, bool block, T record) where T : struct, IDataStoreTableObject<T>
 	{
 		DataStoreSettings settings = new() { BlockPartitions = new() { Enabled = block } };
-		ReplayLog log = new();
+		byte[] payload = T.Serialize(record);
+		ReplayLog log = new(type, payload);
 		using ServiceProvider provider = Provider(settings, log);
 		DataStoreTable<T> table = new(provider, type);
 		using DataStoreTablePartition<T> first = await PartitionAsync(table, "first");
@@ -95,7 +97,7 @@ public class PartitionStoreSelectionTests
 		AssertEngine(first, block);
 		Assert.AreEqual(3, log.DirectLoads, "Selected engines must retain the borrowed-payload cold-load path.");
 		DataStorePartitionValue? value = await first.FindAsync(new(new byte[20]), false, false, default);
-		CollectionAssert.AreEqual(new byte[] { 1, 2, 3 }, value!.Value.GetFirstRow());
+		CollectionAssert.AreEqual(payload, value!.Value.GetFirstRow());
 	}
 
 	[TestMethod]
@@ -108,7 +110,7 @@ public class PartitionStoreSelectionTests
 		using DataStoreTablePartition<DataStoreRefRecord> partition = new(provider, new("test"), TableType.Ref, "limited",
 			selection with { BlockOptions = selection.BlockOptions with { MaxPartitionRecords = 1 } });
 		await partition.EnsureHydrationAsync(default);
-		Store(partition).Upsert(new(new byte[20]), new(new byte[] { 1 }, true));
+		Store(partition).Upsert(new(new byte[20]), new(DataStoreRefRecord.Serialize(new(new BlobId(new byte[20]), new byte[] { 1 })), true));
 		byte[] second = new byte[20];
 		second[0] = 1;
 		await Assert.ThrowsExactlyAsync<PartitionCapacityException>(() => partition.InsertAsync(new(second), new DataStoreRefRecord(new BlobId(new byte[20]), new byte[] { 2 }), true, default));
@@ -132,10 +134,11 @@ public class PartitionStoreSelectionTests
 		DataStoreSegmentId older = new(0, 1, 1, 1);
 		DataStoreSegmentId? replayStart = null;
 		bool incremental = false;
+		byte[] payload = DataStoreRefRecord.Serialize(new(new BlobId(new byte[20]), new byte[] { 1 }));
 		async IAsyncEnumerable<(DataStoreSegmentId, DataStorePartitionKey, byte[])> Entries()
 		{
 			await Task.CompletedTask;
-			yield return (incremental ? older : initial, incremental ? second : first, new byte[] { 1 });
+			yield return (incremental ? older : initial, incremental ? second : first, payload);
 		}
 		log.Setup(x => x.GetEntriesAsync(It.IsAny<DataStoreSegmentId?>(), It.IsAny<Action<DataStoreSegmentId, Exception>?>(), It.IsAny<CancellationToken>()))
 			.Returns((DataStoreSegmentId? start, Action<DataStoreSegmentId, Exception>? _, CancellationToken _) =>
@@ -171,12 +174,12 @@ public class PartitionStoreSelectionTests
 	private static Mock<IDataStoreTableLog> Log()
 	{
 		Mock<IDataStoreTableLog> log = new();
-		log.Setup(x => x.GetEntriesAsync(It.IsAny<DataStoreSegmentId?>(), It.IsAny<Action<DataStoreSegmentId, Exception>?>(), It.IsAny<CancellationToken>())).Returns(Empty());
+		log.Setup(x => x.GetEntriesAsync(It.IsAny<DataStoreSegmentId?>(), It.IsAny<Action<DataStoreSegmentId, Exception>?>(), It.IsAny<CancellationToken>())).Returns(EmptyAsync());
 		log.Setup(x => x.FlushAsync()).Returns(Task.CompletedTask);
 		return log;
 	}
 
-	private static async IAsyncEnumerable<(DataStoreSegmentId, DataStorePartitionKey, byte[])> Empty()
+	private static async IAsyncEnumerable<(DataStoreSegmentId, DataStorePartitionKey, byte[])> EmptyAsync()
 	{
 		await Task.CompletedTask;
 		yield break;
@@ -184,14 +187,22 @@ public class PartitionStoreSelectionTests
 
 	private sealed class ReplayLog : IDataStoreTableLog, IDataStoreHydrationSource
 	{
+		private readonly byte[] _payload;
+
+		public ReplayLog(TableType type, byte[] payload)
+		{
+			Type = type;
+			_payload = payload;
+		}
+
 		public int DirectLoads { get; private set; }
 		public Task ReplayPayloadsAsync(DataStorePayloadSink sink, DataStoreSegmentId? startSegment = null, Action<DataStoreSegmentId, Exception>? onSegmentSkipped = null, CancellationToken cancellationToken = default)
 		{
 			DirectLoads++;
-			sink.Invoke(DataStoreSegmentId.NewId(), new(new byte[20]), new byte[] { 1, 2, 3 });
+			sink.Invoke(DataStoreSegmentId.NewId(), new(new byte[20]), _payload);
 			return Task.CompletedTask;
 		}
-		public IAsyncEnumerable<(DataStoreSegmentId, DataStorePartitionKey, byte[])> GetEntriesAsync(DataStoreSegmentId? startSegment = null, Action<DataStoreSegmentId, Exception>? onSegmentSkipped = null, CancellationToken cancellationToken = default) => Empty();
+		public IAsyncEnumerable<(DataStoreSegmentId, DataStorePartitionKey, byte[])> GetEntriesAsync(DataStoreSegmentId? startSegment = null, Action<DataStoreSegmentId, Exception>? onSegmentSkipped = null, CancellationToken cancellationToken = default) => EmptyAsync();
 		public Task InsertAsync(DataStorePartitionKey key, byte[] data, CancellationToken cancellationToken = default) => Task.CompletedTask;
 		public Task<byte[]?> ReadRecentValueAsync(DataStorePartitionKey key) => Task.FromResult<byte[]?>(null);
 		public Task FlushAsync() => Task.CompletedTask;
@@ -199,7 +210,7 @@ public class PartitionStoreSelectionTests
 		public Task ReconcileLogEntriesAsync(bool allowUploads = true, CancellationToken cancellationToken = default) => Task.CompletedTask;
 		public Task DropPartitionAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 		public Task<int> RunGarbageCollectionAsync(CancellationToken cancellationToken) => Task.FromResult(0);
-		public TableType Type => TableType.Ref;
+		public TableType Type { get; }
 		public KeyspaceId Keyspace => new("test");
 		public string Prefix => "test";
 		public bool ReadRecentValueSupported => false;
