@@ -151,7 +151,7 @@ TEST_CLASS(FUAFAbstractSkeletonTests, "Animation.UAF.Coverage.AbstractSkeleton")
 		const TArray<FTransform> PoseB = ActorB.GetLocalPose();
 		ASSERT_THAT(IsTrue(PoseA.Num() >= 2 && PoseB.Num() >= 2, TEXT("Both meshes produced a pose")));
 
-		auto RotDelta = [](const FTransform& A, const FTransform& B) { return FMath::RadiansToDegrees(A.GetRotation().AngularDistance(B.GetRotation())); };
+		auto RotDelta = [](const FTransform& A, const FTransform& B) { return FMath::RadiansToDegrees(A.GetRotation().GetNormalized().AngularDistance(B.GetRotation().GetNormalized())); };
 		ASSERT_THAT(IsTrue(RotDelta(PoseA[0], Expected[0]) < 0.1, FString::Printf(TEXT("Mesh A animates bone 0 (in its CovUpper): %.4f deg from clip"), RotDelta(PoseA[0], Expected[0]))));
 		ASSERT_THAT(IsTrue(RotDelta(PoseA[1], RefPose[1]) < 0.01, FString::Printf(TEXT("Mesh A leaves bone 1 (not in its CovUpper) at bind pose: %.4f deg"), RotDelta(PoseA[1], RefPose[1]))));
 		ASSERT_THAT(IsTrue(RotDelta(PoseB[1], Expected[1]) < 0.1, FString::Printf(TEXT("Mesh B animates bone 1 (in its CovUpper): %.4f deg from clip"), RotDelta(PoseB[1], Expected[1]))));
