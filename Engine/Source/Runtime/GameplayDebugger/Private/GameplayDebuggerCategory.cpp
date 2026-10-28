@@ -7,6 +7,74 @@
 #include "GameplayDebuggerConfig.h"
 #include "GameplayDebuggerPlayerManager.h"
 
+#if UE_GAMEPLAY_DEBUGGER_SHAPES_VIA_SCENE_PROXY
+#include "DebugRenderSceneProxy.h"
+#include "PrimitiveViewRelevance.h"
+#include "SceneView.h"
+
+namespace UE::GameplayDebugger::Private
+{
+class FShapeSceneProxy final : public FDebugRenderSceneProxy
+{
+public:
+	FShapeSceneProxy(const UPrimitiveComponent* InComponent, const TSharedRef<std::atomic<uint64>>& InLastDrawFrame)
+		: FDebugRenderSceneProxy(InComponent)
+		, LastDrawFrame(InLastDrawFrame)
+	{}
+
+	virtual SIZE_T GetTypeHash() const override
+	{
+		static size_t UniquePointer;
+		return reinterpret_cast<size_t>(&UniquePointer);
+	}
+
+	// base FDebugRenderSceneProxy has no relevance, so it would only draw when another category's proxy is relevant
+	virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override
+	{
+		const bool bCanShow = IsFresh() && IsShown(View);
+
+		FPrimitiveViewRelevance Result;
+		Result.bDrawRelevance = Result.bSeparateTranslucency = Result.bNormalTranslucency = bCanShow;
+		Result.bDynamicRelevance = true;
+		return Result;
+	}
+
+	// composite proxy draws every child when any child is relevant, so freshness and per-view visibility are checked here too
+	virtual void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const override
+	{
+		if (!IsFresh())
+		{
+			return;
+		}
+
+		uint32 ShownVisibilityMap = VisibilityMap;
+		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+		{
+			if (!IsShown(Views[ViewIndex]))
+			{
+				ShownVisibilityMap &= ~(1u << ViewIndex);
+			}
+		}
+
+		if (ShownVisibilityMap != 0)
+		{
+			FDebugRenderSceneProxy::GetDynamicMeshElements(Views, ViewFamily, ShownVisibilityMap, Collector);
+		}
+	}
+
+private:
+	// false once DrawCategory stops running, e.g. after the debug actor is deselected
+	bool IsFresh() const
+	{
+		constexpr uint64 MaxFramesWithoutDraw = 2;
+		return GFrameCounterRenderThread <= LastDrawFrame->load(std::memory_order_relaxed) + MaxFramesWithoutDraw;
+	}
+
+	TSharedRef<std::atomic<uint64>> LastDrawFrame;
+};
+}
+#endif
+
 FGameplayDebuggerCategory::FGameplayDebuggerCategory() :
 	CollectDataInterval(0.0f),
 	bShowDataPackReplication(false),
@@ -39,8 +107,25 @@ void FGameplayDebuggerCategory::DrawData(APlayerController* OwnerPC, FGameplayDe
 FDebugRenderSceneProxy* FGameplayDebuggerCategory::CreateDebugSceneProxy(const UPrimitiveComponent* InComponent, FDebugDrawDelegateHelper*& OutDelegateHelper)
 {
 	OutDelegateHelper = nullptr;
-	// empty in base class
+
+#if UE_GAMEPLAY_DEBUGGER_SHAPES_VIA_SCENE_PROXY
+	using namespace UE::GameplayDebugger::Private;
+	if (SceneProxyShapes.Num() == 0)
+	{
+		return nullptr;
+	}
+
+	// DrawDebug* are no-ops in this build, render shapes through the scene proxy instead
+	FShapeSceneProxy* DebugSceneProxy = new FShapeSceneProxy(InComponent, LastDrawFrame);
+	for (const FGameplayDebuggerShape& Shape : SceneProxyShapes)
+	{
+		Shape.AddToSceneProxy(*DebugSceneProxy);
+	}
+
+	return DebugSceneProxy;
+#else
 	return nullptr;
+#endif
 }
 
 void FGameplayDebuggerCategory::OnDataPackReplicated(int32 DataPackId)
@@ -73,6 +158,16 @@ void FGameplayDebuggerCategory::DrawCategory(APlayerController* OwnerPC, FGamepl
 	{
 		return;
 	}
+
+#if UE_GAMEPLAY_DEBUGGER_SHAPES_VIA_SCENE_PROXY
+	// keeps the scene proxy visible and in sync, replicator only refreshes it on category state changes
+	LastDrawFrame->store(GFrameCounter, std::memory_order_relaxed);
+	if (ReplicatedShapes != SceneProxyShapes)
+	{
+		SceneProxyShapes = ReplicatedShapes;
+		MarkRenderStateDirty();
+	}
+#endif
 
 	FString CategoryPrefix;
 	if (!bShowCategoryName)

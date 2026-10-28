@@ -14,6 +14,11 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 
+#if UE_GAMEPLAY_DEBUGGER_SHAPES_VIA_SCENE_PROXY
+#include "DebugRenderSceneProxy.h"
+#include "DynamicMeshBuilder.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameplayDebuggerTypes)
 
 DEFINE_LOG_CATEGORY(LogGameplayDebug);
@@ -418,6 +423,146 @@ void FGameplayDebuggerShape::Draw(UWorld* World, FGameplayDebuggerCanvasContext&
 		Context.PrintAt(ScreenLoc.X, ScreenLoc.Y, Color, Description);
 	}
 }
+
+#if UE_GAMEPLAY_DEBUGGER_SHAPES_VIA_SCENE_PROXY
+void FGameplayDebuggerShape::AddToSceneProxy(FDebugRenderSceneProxy& SceneProxy) const
+{
+	switch (Type)
+	{
+	case EGameplayDebuggerShape::Point:
+		if (ShapeData.Num() == 2 && ShapeData[1].X > 0)
+		{
+			SceneProxy.Spheres.Emplace(static_cast<float>(ShapeData[1].X), ShapeData[0], Color);
+		}
+		break;
+
+	case EGameplayDebuggerShape::Segment:
+		if (ShapeData.Num() >= 3 && ShapeData.Last().X > 0)
+		{
+			const int32 NumVertices = (ShapeData.Num() - 1) & ~1; // Expect 2 vertices per line.
+			const float Thickness = static_cast<float>(ShapeData.Last().X);
+			for (int32 Idx = 0; Idx < NumVertices; Idx += 2)
+			{
+				SceneProxy.Lines.Emplace(ShapeData[Idx], ShapeData[Idx + 1], Color, Thickness);
+			}
+		}
+		break;
+
+	case EGameplayDebuggerShape::Arrow:
+		if (ShapeData.Num() == 3 && ShapeData[2].X > 0)
+		{
+			SceneProxy.ArrowLines.Emplace(ShapeData[0], ShapeData[1], Color, static_cast<float>(ShapeData[2].Y));
+		}
+		break;
+
+	case EGameplayDebuggerShape::Box:
+		if (ShapeData.Num() == 3)
+		{
+			const FBox Box(ShapeData[0] - ShapeData[1], ShapeData[0] + ShapeData[1]);
+			SceneProxy.Boxes.Emplace(Box, Color, FDebugRenderSceneProxy::EDrawType::Invalid, static_cast<float>(ShapeData[2].X));
+		}
+		else if (ShapeData.Num() == 4)
+		{
+			const FBox Box(-ShapeData[1], ShapeData[1]);
+			const FTransform Transform(FQuat::MakeFromEuler(ShapeData[2]), ShapeData[0]);
+			SceneProxy.Boxes.Emplace(Box, Color, Transform, FDebugRenderSceneProxy::EDrawType::Invalid, static_cast<float>(ShapeData[3].X));
+		}
+		break;
+
+	case EGameplayDebuggerShape::Cone:
+		if (ShapeData.Num() == 3 && ShapeData[2].X > 0)
+		{
+			// same angle as DefaultConeAngle in Draw, FCone expects degrees
+			const float ConeAngle = FMath::RadiansToDegrees(0.25f);
+			const FVector Direction = ShapeData[1].GetSafeNormal();
+			FVector YAxis, ZAxis;
+			Direction.FindBestAxisVectors(YAxis, ZAxis);
+			const FMatrix ConeToWorld = FScaleMatrix(FVector(ShapeData[2].X)) * FMatrix(Direction, YAxis, ZAxis, ShapeData[0]);
+			SceneProxy.Cones.Emplace(ConeToWorld, ConeAngle, ConeAngle, FLinearColor(Color));
+		}
+		break;
+
+	case EGameplayDebuggerShape::Cylinder:
+		if (ShapeData.Num() == 2)
+		{
+			SceneProxy.Cylinders.Emplace(ShapeData[0], FVector::UpVector, static_cast<float>(ShapeData[1].X), static_cast<float>(ShapeData[1].Z), Color);
+		}
+		break;
+
+	case EGameplayDebuggerShape::Circle:
+		if (ShapeData.Num() == 4)
+		{
+			const FVector Normal = (ShapeData[1] ^ ShapeData[2]).GetSafeNormal();
+			SceneProxy.Circles.Emplace(ShapeData[0], Normal, static_cast<float>(ShapeData[3].X), Color, FDebugRenderSceneProxy::EDrawType::Invalid, static_cast<float>(ShapeData[3].Y));
+		}
+		break;
+
+	case EGameplayDebuggerShape::Capsule:
+		if (ShapeData.Num() == 3)
+		{
+			// FCapsule's base is the bottom tip, ShapeData stores the center
+			const FQuat Rotation = FQuat::MakeFromEuler(ShapeData[2]);
+			const FVector ZAxis = Rotation.GetAxisZ();
+			const float Radius = static_cast<float>(ShapeData[1].X);
+			const float HalfHeight = static_cast<float>(ShapeData[1].Z);
+			SceneProxy.Capsules.Emplace(ShapeData[0] - (ZAxis * HalfHeight), Radius, Rotation.GetAxisX(), Rotation.GetAxisY(), ZAxis, HalfHeight, FLinearColor(Color));
+		}
+		break;
+
+	case EGameplayDebuggerShape::Polyline:
+		if (ShapeData.Num() >= 3 && ShapeData.Last().X > 0)
+		{
+			const int32 NumVertices = ShapeData.Num() - 1;
+			const float Thickness = static_cast<float>(ShapeData.Last().X);
+			for (int32 Idx = 0; Idx < NumVertices - 1; Idx++)
+			{
+				SceneProxy.Lines.Emplace(ShapeData[Idx], ShapeData[Idx + 1], Color, Thickness);
+			}
+		}
+		break;
+
+	case EGameplayDebuggerShape::Polygon:
+		if (ShapeData.Num() >= 3)
+		{
+			// vertices form a triangle list, same as DrawDebugMesh
+			FDebugRenderSceneProxy::FMesh& Mesh = SceneProxy.Meshes.AddDefaulted_GetRef();
+			const int32 NumIndices = (ShapeData.Num() / 3) * 3;
+			for (int32 Idx = 0; Idx < ShapeData.Num(); Idx++)
+			{
+				Mesh.Vertices.Add(FDynamicMeshVertex(FVector3f(ShapeData[Idx])));
+			}
+			for (int32 Idx = 0; Idx < NumIndices; Idx++)
+			{
+				Mesh.Indices.Add(static_cast<uint32>(Idx));
+			}
+			Mesh.Box = FBox(ShapeData);
+			Mesh.Color = Color;
+		}
+		break;
+
+	case EGameplayDebuggerShape::Rectangle:
+		if (ShapeData.Num() == 4)
+		{
+			const FVector& Center = ShapeData[0];
+			const FVector& WidthAxis = ShapeData[1];
+			const FVector& HeightAxis = ShapeData[2];
+			const FVector P0 = Center - WidthAxis + HeightAxis;
+			const FVector P1 = Center + WidthAxis + HeightAxis;
+			const FVector P2 = Center + WidthAxis - HeightAxis;
+			const FVector P3 = Center - WidthAxis - HeightAxis;
+			const float Thickness = static_cast<float>(ShapeData[3].X);
+			SceneProxy.Lines.Emplace(P0, P1, Color, Thickness);
+			SceneProxy.Lines.Emplace(P1, P2, Color, Thickness);
+			SceneProxy.Lines.Emplace(P2, P3, Color, Thickness);
+			SceneProxy.Lines.Emplace(P3, P0, Color, Thickness);
+		}
+		break;
+
+	default:
+		break;
+	}
+}
+#endif
 
 FArchive& operator<<(FArchive& Ar, FGameplayDebuggerShape& Shape)
 {

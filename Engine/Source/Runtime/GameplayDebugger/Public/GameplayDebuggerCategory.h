@@ -36,6 +36,10 @@
 #include "GameplayDebuggerTypes.h"
 #include "GameplayDebuggerAddonBase.h"
 
+#if UE_GAMEPLAY_DEBUGGER_SHAPES_VIA_SCENE_PROXY
+#include <atomic>
+#endif
+
 class AActor;
 class APlayerController;
 class FDebugRenderSceneProxy;
@@ -58,7 +62,12 @@ public:
 	/** [LOCAL] draw collected data */
 	GAMEPLAYDEBUGGER_API virtual void DrawData(APlayerController* OwnerPC, FGameplayDebuggerCanvasContext& CanvasContext);
 
-	/** [LOCAL] creates a scene proxy for more advanced debug rendering */
+	/** [LOCAL] Creates a scene proxy for more advanced debug rendering,
+	 *  and provides a fallback for rendering ReplicatedShapes in Test builds.
+	 *  Child classes that override CreateDebugSceneProxy but want the fallback must explicitly call
+	 *  the base first (it resets OutDelegateHelper) and add their elements to the returned proxy,
+	 *  which may be nullptr (no shapes, or builds without the fallback), so null-check it.
+	 */
 	GAMEPLAYDEBUGGER_API virtual FDebugRenderSceneProxy* CreateDebugSceneProxy(const UPrimitiveComponent* InComponent, FDebugDrawDelegateHelper*& OutDelegateHelper);
 
 	/** [LOCAL] called after successful replication of entire data pack to client */
@@ -209,4 +218,12 @@ private:
 
 	/** list of replicated data packs */
 	TArray<FGameplayDebuggerDataPack> ReplicatedDataPacks;
+
+#if UE_GAMEPLAY_DEBUGGER_SHAPES_VIA_SCENE_PROXY
+	/** [LOCAL] shapes rendered by the scene proxy when DrawDebug* is compiled out */
+	TArray<FGameplayDebuggerShape> SceneProxyShapes;
+
+	/** [LOCAL] frame of the last DrawCategory call, read by the scene proxy to hide stale shapes */
+	TSharedRef<std::atomic<uint64>> LastDrawFrame = MakeShared<std::atomic<uint64>>(0);
+#endif
 };

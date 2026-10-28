@@ -7,9 +7,15 @@
 #include "Templates/IsArrayOrRefOfTypeByPredicate.h"
 #include "Traits/IsCharEncodingCompatibleWith.h"
 #include "UObject/ObjectMacros.h"
+#include "EngineDefines.h"
 #include "GameplayDebuggerTypes.generated.h"
 
+#ifndef UE_GAMEPLAY_DEBUGGER_SHAPES_VIA_SCENE_PROXY
+#define UE_GAMEPLAY_DEBUGGER_SHAPES_VIA_SCENE_PROXY ((!UE_ENABLE_DEBUG_DRAWING) && (!UE_SERVER) && UE_BUILD_TEST)
+#endif
+
 class FCanvasItem;
+class FDebugRenderSceneProxy;
 class UCanvas;
 class UFont;
 struct FCanvasIcon;
@@ -229,6 +235,11 @@ struct FGameplayDebuggerShape
 	static GAMEPLAYDEBUGGER_API FGameplayDebuggerShape MakeSegmentList(const TConstArrayView<FVector> Verts, const FColor& Color, const FString& Description = FString());
 
 	GAMEPLAYDEBUGGER_API void Draw(UWorld* World, FGameplayDebuggerCanvasContext& Context);
+
+#if UE_GAMEPLAY_DEBUGGER_SHAPES_VIA_SCENE_PROXY
+	// approximate parity w/ FGameplayDebuggerShape::Draw (no arrow thickness, coarser circles), alternate rendering path for TEST builds
+	GAMEPLAYDEBUGGER_API void AddToSceneProxy(FDebugRenderSceneProxy& SceneProxy) const;
+#endif
 };
 
 FArchive& operator<<(FArchive& Ar, FGameplayDebuggerShape& Shape);
