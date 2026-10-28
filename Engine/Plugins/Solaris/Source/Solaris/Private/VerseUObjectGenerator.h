@@ -119,6 +119,12 @@ struct AUTORTFM_DISABLE FUObjectGenerator : FGCObject
 	// Add a task for resolving a delayed import_as
 	int AddImportAsTask(const FString& ImportPath, const FDiagnosticLocus& Locus);
 
+	// Placeholder class emitted for class literals of a delayed import_as, or null if the task has none.
+	UClass* GetDelayedImportPlaceholder(int DelayedImportAsIndex) const;
+
+	// Record a class whose CDO and instances may hold the import's placeholder.
+	void AddDelayedImportFixupRoot(int DelayedImportAsIndex, UObject* Root);
+
 	// Add an object to the linked
 	void AddBindAndLinkTask(UObject* Object, const FDiagnosticLocus& Locus);
 
@@ -224,6 +230,12 @@ private:
 		TArray<FObjectProperty*> ObjectPropertyPatches;
 		TArray<FFunctionPatch> FunctionPatches;
 		TArray<TObjectPtr<UClass>> SuperClassPatches;
+
+		// Per-import stand-in emitted for class literals, replaced with the real class on resolve.
+		TObjectPtr<UClass> Placeholder;
+
+		// Classes whose link-time code may have stored the placeholder.
+		TArray<TObjectPtr<UObject>> FixupRoots;
 	};
 
 	// Collection of information needed by all the tasks

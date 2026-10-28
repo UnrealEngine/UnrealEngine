@@ -7717,16 +7717,8 @@ void FCodeGenerator::EmitTypeLiteral(const uLang::CTypeBase& Type, EResultDestin
 
 void FCodeGenerator::EmitClassLiteral(const uLang::CClass& Class, const uLang::CAstNode* Locus)
 {
-	const FSolarisScopeBindingData* BindingData = ClassDatabase.FindBindingDataForScope(Class._Generalized);
-	ULANG_ASSERT(BindingData);
-	if (BindingData->DelayedImportAsIndex != INDEX_NONE)
-	{
-		// A link-time evaluation would otherwise read the placeholder class before the import patches it.
-		EnsureAssembleBeforeLinkTimeEvaluation(BindingData);
-	}
-
 	ScriptWriter << EX_ObjectConst;
-	EmitBindingData(BindingData, Locus);
+	EmitClassValue(Class, Locus);
 }
 
 void FCodeGenerator::EmitNonClassLiteral()
@@ -8687,7 +8679,31 @@ void FCodeGenerator::EmitBindingData(const FSolarisScopeBindingData* BindingData
 
 void FCodeGenerator::EmitClassValue(const uLang::CClass& Class, const uLang::CAstNode* Locus)
 {
-	EmitBindingData(ClassDatabase.FindBindingDataForScope(Class._Generalized), Locus);
+	const FSolarisScopeBindingData* BindingData = ClassDatabase.FindBindingDataForScope(Class._Generalized);
+	ULANG_ASSERT(BindingData);
+	if (BindingData->DelayedImportAsIndex == INDEX_NONE)
+	{
+		EmitBindingData(BindingData, Locus);
+		return;
+	}
+
+	// Pending import_as (e.g. a Prefab). Link-time code (class defaults) stores the value before the import
+	// resolves, so emit the import's placeholder and record the classes whose objects ImportAs must scan.
+	Verse::FUObjectGenerator& Generator = ClassDatabase.GetUObjectGenerator();
+	if (LinkTimeEvaluationBindingData != nullptr && LinkTimeEvaluationBindingData->UEObject != nullptr)
+	{
+		Generator.AddDelayedImportFixupRoot(BindingData->DelayedImportAsIndex, LinkTimeEvaluationBindingData->UEObject);
+	}
+	if (TargetFunction.IndirectDependencies)
+	{
+		for (UObject* Object : *TargetFunction.IndirectDependencies)
+		{
+			Generator.AddDelayedImportFixupRoot(BindingData->DelayedImportAsIndex, Object);
+		}
+	}
+	UClass* Placeholder = Generator.GetDelayedImportPlaceholder(BindingData->DelayedImportAsIndex);
+	ULANG_ASSERT(Placeholder);
+	ScriptWriter.EmitUStructImportPatchPoint(TargetFunction.Function, BindingData->DelayedImportAsIndex, Placeholder);
 }
 
 void FCodeGenerator::EmitInt64Constant(int64 Value)

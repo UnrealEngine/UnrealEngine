@@ -21,6 +21,8 @@
 #include "VerseVM/VVMVerseStruct.h"
 #include "VerseVM/VVMVerseEnum.h"
 #include "VVMAssembler.h"
+#include "UObject/UObjectHash.h"
+#include "Serialization/ArchiveReplaceObjectRef.h"
 
 #if WITH_EDITORONLY_DATA
 #include "UObject/PropertyStateTracking.h"
@@ -343,10 +345,16 @@ void FUObjectGenerator::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	for (FTaskInfo& TaskInfo : TaskInfos)
 	{
-		// NOTE: DelayedImportAs and InitCDO will have already been covered by references from the object
+		// NOTE: DelayedImportAs and InitCDO will have already been covered by references from the object, and
+		// FixupRoots are generated types that have their own TaskInfo (or pre-existing types)
 		Collector.AddReferencedObject(TaskInfo.Object);
 		Collector.AddReferencedObjects(TaskInfo.StructureFunctions);
 		Collector.AddReferencedObject(TaskInfo.Existing);
+		if (TaskInfo.DelayedImportAs)
+		{
+			// Nothing else references the placeholder until a CDO stores it
+			Collector.AddReferencedObject(TaskInfo.DelayedImportAs->Placeholder);
+		}
 	}
 	for (PackageInfo& Info : PackageInfos)
 	{
@@ -551,7 +559,39 @@ int FUObjectGenerator::AddImportAsTask(const FString& ImportPath, const FDiagnos
 	TaskInfo.DelayedImportAs->ImportPath = ImportPath;
 	TaskInfo.Locus = Locus;
 	SetImportAsDelayTasks(&TaskInfo, ETaskMask::ImportAs);
+
+	// Abstract like the former UObject placeholder, but distinct per import so it can be replaced afterwards.
+	// RF_Public so reinstancing does not clear it as a private cross-package reference; RF_Transient keeps it
+	// out of saved packages.
+	const FString PlaceholderName = FString::Printf(TEXT("VerseDelayedImportPlaceholder_%s"), *::FPackageName::ObjectPathToObjectName(ImportPath));
+	UClass* Placeholder = NewObject<UClass>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UClass::StaticClass(), FName(*PlaceholderName)), RF_Public | RF_Transient);
+	Placeholder->SetSuperStruct(UObject::StaticClass());
+	Placeholder->ClassFlags |= CLASS_Abstract | CLASS_Transient | CLASS_Hidden | CLASS_HideDropDown;
+	Placeholder->ClassWithin = UObject::StaticClass();
+	Placeholder->Bind();
+	Placeholder->StaticLink(/*bRelinkExistingProperties*/ true);
+	TaskInfo.DelayedImportAs->Placeholder = Placeholder;
 	return Index;
+}
+
+UClass* FUObjectGenerator::GetDelayedImportPlaceholder(int DelayedImportAsIndex) const
+{
+	if (!TaskInfos.IsValidIndex(DelayedImportAsIndex) || !TaskInfos[DelayedImportAsIndex].DelayedImportAs)
+	{
+		return nullptr;
+	}
+	return TaskInfos[DelayedImportAsIndex].DelayedImportAs->Placeholder;
+}
+
+void FUObjectGenerator::AddDelayedImportFixupRoot(int DelayedImportAsIndex, UObject* Root)
+{
+	check(TaskInfos.IsValidIndex(DelayedImportAsIndex));
+	FTaskInfo& TaskInfo = TaskInfos[DelayedImportAsIndex];
+	check(TaskInfo.DelayedImportAs.IsValid());
+	if (Root)
+	{
+		TaskInfo.DelayedImportAs->FixupRoots.AddUnique(Root);
+	}
 }
 
 void FUObjectGenerator::AddBindAndLinkTask(UObject* Object, const FDiagnosticLocus& Locus)
@@ -882,6 +922,36 @@ bool FUObjectGenerator::ImportAs(FTaskInfo& TaskInfo, TArray<FDiagnostic>& OutDi
 				{
 					uint8* PatchPoint = Patch.Function->Script.GetData() + Patch.Offset;
 					FMemory::Memcpy(PatchPoint, &Struct, sizeof(Struct));
+				}
+			}
+		}
+
+		// Replace the placeholder stored by link-time code on the recorded classes' CDOs, subobjects and instances
+		if (DelayedImportAs.Placeholder && !DelayedImportAs.FixupRoots.IsEmpty())
+		{
+			TSet<UObject*> Objects;
+			for (UObject* Root : DelayedImportAs.FixupRoots)
+			{
+				UClass* RootClass = Cast<UClass>(Root);
+				if (!RootClass)
+				{
+					// Only classes have instances to scan; a struct root (struct member default) is not covered yet
+					UE_LOGF(LogVerseUObjectGenerator, Verbose, "Skipping non-class fixup root %ls for delayed import '%ls'", *Root->GetPathName(), *DelayedImportAs.ImportPath);
+					continue;
+				}
+				TArray<UObject*> RootObjects;
+				GetObjectsOfClass(RootClass, RootObjects, /*bIncludeDerivedClasses*/ true, RF_NoFlags, EInternalObjectFlags::Garbage);
+				Objects.Append(RootObjects);
+			}
+
+			TMap<UObject*, UObject*> Replacements;
+			Replacements.Add(DelayedImportAs.Placeholder, Struct);
+			for (UObject* Object : Objects)
+			{
+				FArchiveReplaceObjectRef<UObject> ReplaceAr(Object, Replacements, EArchiveReplaceObjectFlags::IgnoreOuterRef | EArchiveReplaceObjectFlags::IgnoreArchetypeRef);
+				if (ReplaceAr.GetCount() > 0)
+				{
+					UE_LOGF(LogVerseUObjectGenerator, Verbose, "Replaced %lld placeholder reference(s) to delayed import '%ls' in %ls", ReplaceAr.GetCount(), *DelayedImportAs.ImportPath, *Object->GetPathName());
 				}
 			}
 		}
