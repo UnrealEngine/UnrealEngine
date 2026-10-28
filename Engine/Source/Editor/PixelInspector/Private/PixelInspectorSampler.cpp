@@ -19,6 +19,7 @@
 #include "RHIGPUReadback.h"
 #include "RHISurfaceDataConversion.h"
 #include "RenderUtils.h"
+#include "SubstrateMaterialSampling.h"
 #include "Math/Float16Color.h"
 
 #include <atomic>
@@ -132,6 +133,26 @@ static void AddSharedReadbackCopyPass(
 		});
 }
 
+BEGIN_SHADER_PARAMETER_STRUCT(FPixelInspectorBufferCopyPassParameters, )
+	RDG_BUFFER_ACCESS(Buffer, ERHIAccess::CopySrc)
+END_SHADER_PARAMETER_STRUCT()
+
+/** Buffer variant of AddSharedReadbackCopyPass. */
+static void AddSharedReadbackCopyPass(
+	FRDGBuilder& Graph,
+	TSharedPtr<FRHIGPUBufferReadback, ESPMode::ThreadSafe> Readback,
+	FRDGBufferRef Buffer)
+{
+	FPixelInspectorBufferCopyPassParameters* Parameters = Graph.AllocParameters<FPixelInspectorBufferCopyPassParameters>();
+	Parameters->Buffer = Buffer;
+
+	Graph.AddPass(RDG_EVENT_NAME("PixelInspectorCopy(%s)", Buffer->Name), Parameters, ERDGPassFlags::Readback,
+		[Readback = MoveTemp(Readback), Buffer](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		{
+			Readback->EnqueueCopy(RHICmdList, Buffer->GetRHI(), Buffer->Desc.GetSize());
+		});
+}
+
 /** Render-thread-owned readbacks, independent of scene request pointers and Slate widget ownership. */
 class FPixelSamplerExtension : public FSceneViewExtensionBase
 {
@@ -171,6 +192,10 @@ public:
 					return;
 				}
 			}
+			if (bSubstrateCopyQueued && !SubstrateReadback->IsReady())
+			{
+				return;
+			}
 
 			// Canceled and failed batches skip decoding once their copies have drained.
 			if (!ActiveBatch->bCanceled.load() && ActiveBatch->Error.IsEmpty())
@@ -195,6 +220,7 @@ public:
 				Channel.bCopyQueued = false;
 				Channel.ViewRect = FIntRect(0, 0, 0, 0);
 			}
+			bSubstrateCopyQueued = false;
 
 			ActiveBatch->bReadyForCapture.store(true, std::memory_order_release);
 		}
@@ -223,6 +249,7 @@ public:
 		{
 			Channel.Readback.Reset();
 		}
+		SubstrateReadback.Reset();
 
 		bHasWork.store(false);
 	}
@@ -302,6 +329,13 @@ private:
 	};
 
 	FChannel Channels[static_cast<int32>(EChannel::Count)];
+
+	/** Substrate samples, one per coordinate; shared with the copy pass like channel readbacks. */
+	TSharedPtr<FRHIGPUBufferReadback, ESPMode::ThreadSafe> SubstrateReadback;
+	bool bSubstrateCopyQueued = false;
+
+	/** Valid only while Decode holds the readback lock. */
+	const Substrate::FMaterialSample* SubstrateData = nullptr;
 	TSharedPtr<FPixelSampleBatch, ESPMode::ThreadSafe> ActiveBatch;
 	TSharedPtr<FPixelSampleBatch, ESPMode::ThreadSafe> QueuedBatch;
 
@@ -457,6 +491,31 @@ private:
 		}
 	}
 
+	void CaptureSubstrate(FRDGBuilder& Graph, const FSceneView& View,
+		TRDGUniformBufferRef<FSceneTextureUniformParameters> SceneTextures, const FIntRect& ViewRect)
+	{
+		TArray<FIntPoint> Coordinates;
+		for (FIntPoint Pixel : ActiveBatch->Coordinates)
+		{
+			// Invalid samples still get an initialized output slot, preserving batch order.
+			Coordinates.Add(UnscaledRect.Contains(Pixel) ? MapViewportPixelToTexture(Pixel, ViewRect) : FIntPoint(-1, -1));
+		}
+
+		FRDGBufferRef Output = Substrate::AddMaterialSamplePass(Graph, View, SceneTextures, Coordinates);
+		if (!Output)
+		{
+			return;
+		}
+
+		if (!SubstrateReadback)
+		{
+			SubstrateReadback = MakeShared<FRHIGPUBufferReadback, ESPMode::ThreadSafe>(TEXT("PixelInspectorSubstrate"));
+		}
+		SubstrateReadback->ResetReady();
+		AddSharedReadbackCopyPass(Graph, SubstrateReadback, Output);
+		bSubstrateCopyQueued = true;
+	}
+
 	/** Capture all channels and frame metadata in one render-thread callback, returning the unchanged scene color. */
 	FScreenPassTexture CaptureFinal(FRDGBuilder& Graph, const FSceneView& View, const FPostProcessMaterialInputs& Inputs)
 	{
@@ -514,6 +573,12 @@ private:
 				&& View.SpecularOverrideParameter == FVector4f(0, 0, 0, 1)
 				&& View.NormalOverrideParameter == FVector4f(0, 0, 0, 1)
 				&& View.RoughnessOverrideParameter == FVector2f(0, 1);
+
+			// The renderer skips views without adaptive Substrate material data.
+			if (bOriginalMaterials && Substrate::IsSubstrateEnabled())
+			{
+				CaptureSubstrate(Graph, View, Uniform, ViewRect);
+			}
 
 			if (bOriginalMaterials
 				&& (!Substrate::IsSubstrateEnabled() || Substrate::IsSubstrateBlendableGBufferEnabled(View.GetShaderPlatform())))
@@ -587,6 +652,11 @@ private:
 			{
 				Channel.MappedData = static_cast<uint8*>(Channel.Readback->Lock(Channel.RowPitchInPixels));
 			}
+		}
+		if (bSubstrateCopyQueued)
+		{
+			SubstrateData = static_cast<const Substrate::FMaterialSample*>(
+				SubstrateReadback->Lock(ActiveBatch->Coordinates.Num() * sizeof(Substrate::FMaterialSample)));
 		}
 
 		const FChannel& Final = GetChannel(EChannel::Final);
@@ -693,6 +763,18 @@ private:
 			Sample.SceneColorBeforeTonemap = Decoded.SceneColorBeforeTonemap;
 			Sample.LuminanceBeforeTonemap = Decoded.LuminanceBeforeTonemap;
 
+			if (SubstrateData && SubstrateData[SampleIndex].NormalAndClosureCount.W > 0.f)
+			{
+				const Substrate::FMaterialSample& SubstrateSample = SubstrateData[SampleIndex];
+				Sample.Substrate.bIsValid = true;
+				Sample.Substrate.ClosureCount = FMath::RoundToInt(SubstrateSample.NormalAndClosureCount.W);
+				Sample.Substrate.Normal = FVector(FVector3f(SubstrateSample.NormalAndClosureCount));
+				Sample.Substrate.DiffuseColor = FLinearColor(FVector3f(SubstrateSample.DiffuseAndRoughness));
+				Sample.Substrate.SpecularColor = FLinearColor(FVector3f(SubstrateSample.SpecularAndAmbientOcclusion));
+				Sample.Substrate.Roughness = SubstrateSample.DiffuseAndRoughness.W;
+				Sample.Substrate.AmbientOcclusion = SubstrateSample.SpecularAndAmbientOcclusion.W;
+			}
+
 			FLinearColor Material[4] = { FLinearColor::Black, FLinearColor::Black, FLinearColor::Black, FLinearColor::Black };
 			Sample.bGBufferValid = true;
 			bool bGBufferDValid = false;
@@ -786,6 +868,11 @@ private:
 			}
 
 			Channel.MappedData = nullptr;
+		}
+		if (SubstrateData)
+		{
+			SubstrateReadback->Unlock();
+			SubstrateData = nullptr;
 		}
 	}
 };

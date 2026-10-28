@@ -6,6 +6,7 @@
 #include "Containers/EnumAsByte.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
+#include "IDetailPropertyRow.h"
 #include "DetailWidgetRow.h"
 #include "Engine/EngineTypes.h"
 #include "Internationalization/Internationalization.h"
@@ -19,6 +20,9 @@
 #include "PixelInspectorModule.h"
 #include "PixelInspectorView.h"
 #include "PixelInspectorSampler.h"
+#include "PropertyHandle.h"
+#include "RenderUtils.h"
+#include "RHI.h"
 #include "EditorViewportClient.h"
 #include "UnrealClient.h"
 #include "SlotBase.h"
@@ -121,6 +125,8 @@ void FPixelInspectorDetailsCustomization::CustomizeDetails(IDetailLayoutBuilder&
 	PixelInspectorView = Cast<UPixelInspectorView>(EditingObjects[0].Get());
 
 	IDetailCategoryBuilder& FinalColorCategory = DetailBuilder.EditCategory("FinalColor", FText::GetEmpty());
+	FinalColorCategory.SetSortOrder(0);
+	DetailBuilder.EditCategory("SceneColor", FText::GetEmpty()).SetSortOrder(1);
 	if (PixelInspectorView.IsValid() )
 	{
 		FDetailWidgetRow& MergeRow = FinalColorCategory.AddCustomRow(LOCTEXT("FinalColorContextArray", "Context Color"))
@@ -137,7 +143,72 @@ void FPixelInspectorDetailsCustomization::CustomizeDetails(IDetailLayoutBuilder&
 	}
 	
 
-	// Show only the option that go with the shading model
+	const TSharedRef<IPropertyHandle> SubstrateProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UPixelInspectorView, Substrate));
+	DetailBuilder.HideProperty(SubstrateProperty);
+	// Blendable Substrate uses the legacy GBuffer fields, including on platforms without adaptive GBuffer support.
+	if (Substrate::IsSubstrateEnabled() && !Substrate::IsSubstrateBlendableGBufferEnabled(GMaxRHIShaderPlatform))
+	{
+		IDetailCategoryBuilder& SubstrateCategory = DetailBuilder.EditCategory("Substrate", LOCTEXT("SubstrateCategory", "Substrate"));
+		SubstrateCategory.SetSortOrder(2);
+		SubstrateCategory.AddCustomRow(LOCTEXT("SubstrateComponentFilter", "Shading Component"))
+		.WholeRowContent()
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("SubstrateComponentDescription", "Showing the first shading component."))
+			.AutoWrapText(true)
+		];
+		SubstrateCategory.AddProperty(SubstrateProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FPixelInspectorSubstrateSample, bIsValid)))
+			.DisplayName(LOCTEXT("SubstrateDataAvailable", "Data Available"));
+		SubstrateCategory.AddProperty(SubstrateProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FPixelInspectorSubstrateSample, ClosureCount)))
+			.DisplayName(LOCTEXT("SubstrateShadingComponents", "Shading Components"))
+			.IsEnabled(PixelInspectorView->Substrate.bIsValid);
+		const FName MaterialProperties[] = {
+			GET_MEMBER_NAME_CHECKED(FPixelInspectorSubstrateSample, Normal),
+			GET_MEMBER_NAME_CHECKED(FPixelInspectorSubstrateSample, DiffuseColor),
+			GET_MEMBER_NAME_CHECKED(FPixelInspectorSubstrateSample, SpecularColor),
+			GET_MEMBER_NAME_CHECKED(FPixelInspectorSubstrateSample, Roughness),
+			GET_MEMBER_NAME_CHECKED(FPixelInspectorSubstrateSample, AmbientOcclusion)
+		};
+		for (FName PropertyName : MaterialProperties)
+		{
+			SubstrateCategory.AddProperty(SubstrateProperty->GetChildHandle(PropertyName))
+				.IsEnabled(PixelInspectorView->Substrate.bIsValid);
+		}
+
+		// Keep the material layout fixed across samples, including pixels with no material data.
+		DetailBuilder.HideCategory("GBufferA");
+		DetailBuilder.HideCategory("GBufferB");
+		DetailBuilder.HideCategory("GBufferC");
+		DetailBuilder.HideCategory("GBufferD");
+		return;
+	}
+	DetailBuilder.HideCategory("Substrate");
+
+	// Keep unavailable legacy values visible but disabled.
+	int32 CategorySortOrder = 2;
+	for (FName CategoryName : { FName("GBufferA"), FName("GBufferB"), FName("GBufferC"), FName("GBufferD") })
+	{
+		IDetailCategoryBuilder& Category = DetailBuilder.EditCategory(CategoryName);
+		Category.SetSortOrder(CategorySortOrder++);
+		TArray<TSharedRef<IPropertyHandle>> Properties;
+		Category.GetDefaultProperties(Properties);
+		const bool bDataAvailable = PixelInspectorView->bGBufferValid
+			&& (CategoryName != FName("GBufferD") || PixelInspectorView->bCustomDataValid);
+		for (const TSharedRef<IPropertyHandle>& Property : Properties)
+		{
+			const FName PropertyName = Property->GetProperty()->GetFName();
+			if (PropertyName != GET_MEMBER_NAME_CHECKED(UPixelInspectorView, bGBufferValid)
+				&& PropertyName != GET_MEMBER_NAME_CHECKED(UPixelInspectorView, bCustomDataValid))
+			{
+				if (IDetailPropertyRow* Row = DetailBuilder.EditDefaultProperty(Property))
+				{
+					Row->IsEnabled(bDataAvailable);
+				}
+			}
+		}
+	}
+
+	// Show only the options that go with the shading model.
 	TSharedRef<IPropertyHandle> SubSurfaceColorProp = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UPixelInspectorView, SubSurfaceColor));
 	TSharedRef<IPropertyHandle> SubSurfaceProfileProp = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UPixelInspectorView, SubsurfaceProfile));
 	TSharedRef<IPropertyHandle> OpacityProp = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UPixelInspectorView, Opacity));

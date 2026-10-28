@@ -49,13 +49,50 @@ struct FPixelInspectorViewport
 	bool bIsRealtime = false;
 };
 
-/** A completed snapshot. Material fields are meaningful only when bGBufferValid is true.
- * Substrate adaptive material decoding is unavailable; blendable GBuffer, color, HDR, exposure and context remain available.
- */
+/** Substrate material properties of the first shading component. */
+USTRUCT(BlueprintType, meta = (PythonType))
+struct FPixelInspectorSubstrateSample
+{
+	GENERATED_BODY()
+
+	/** Whether Substrate data is available. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = Substrate)
+	bool bIsValid = false;
+
+	/** Number of stored shading components. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = Substrate)
+	int32 ClosureCount = 0;
+
+	/** World-space normal. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = Substrate)
+	FVector Normal = FVector::ZeroVector;
+
+	/** Diffuse color. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = Substrate)
+	FLinearColor DiffuseColor = FLinearColor::Black;
+
+	/** Specular color at normal incidence (F0). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = Substrate)
+	FLinearColor SpecularColor = FLinearColor::Black;
+
+	/** Roughness, 0 (smooth) to 1 (rough). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = Substrate)
+	float Roughness = 0.f;
+
+	/** Material AO, 0 (occluded) to 1 (unoccluded). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = Substrate)
+	float AmbientOcclusion = 0.f;
+};
+
+/** A completed pixel sample with color and material properties. */
 USTRUCT(meta = (PythonType))
 struct FPixelInspectorSample
 {
 	GENERATED_BODY()
+
+	/** Substrate material properties. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FPixelInspectorSubstrateSample Substrate;
 
 	/** View-state identifier used for sampling; valid while its viewport and world-bound view state remain unchanged. */
 	UPROPERTY(meta = (PythonReadOnly))
@@ -289,7 +326,7 @@ public:
 	 * One pending request slot is shared by all script callers in the editor, across SamplePixel and SamplePixels.
 	 * Requires deferred rendering with full post-processing; minimal post-processing and DOF visualization are rejected.
 	 * Running viewports are never explicitly drawn; paused viewports require RenderIfNeeded. Times out after 10 seconds.
-	 * Eye custom data and Substrate adaptive material decoding are unsupported; inspect the validity flags.
+	 * Eye custom data is unsupported. Substrate values cover the first shading component only.
 	 */
 	UFUNCTION(meta = (PythonCallable, CPP_Default_bRenderIfNeeded = "false"), Category = "Pixel Inspector")
 	UE_API UAsyncFunctionResultPixelInspectorBatch* SamplePixels(int32 ViewportId, const TArray<FIntPoint>& Coordinates, bool bRenderIfNeeded = false);

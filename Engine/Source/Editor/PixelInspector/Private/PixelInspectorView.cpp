@@ -47,6 +47,7 @@ UPixelInspectorView::UPixelInspectorView(const FObjectInitializer& ObjectInitial
 
 void UPixelInspectorView::SetFromSample(const FPixelInspectorSample& Result)
 {
+	Substrate = Result.Substrate;
 	SampleViewportId = Result.ViewportId;
 	SampleViewportSize = Result.ViewportSize;
 	SampleCoordinate = Result.Coordinate;

@@ -10,6 +10,7 @@
 #include "Math/Vector.h"
 #include "UObject/Object.h"
 #include "UObject/UObjectGlobals.h"
+#include "PixelInspectorSubsystem.h"
 
 #include "PixelInspectorView.generated.h"
 
@@ -23,6 +24,10 @@ UCLASS(HideCategories = Object, MinimalAPI)
 class UPixelInspectorView : public UObject
 {
 	GENERATED_UCLASS_BODY()
+
+	/** Substrate material properties. */
+	UPROPERTY(VisibleAnywhere, Category = Substrate)
+	FPixelInspectorSubstrateSample Substrate;
 
 	/** Decoded context colors; unavailable cells use the existing green UI sentinel. */
 	FLinearColor FinalColorContext[FinalColorContextGridSize*FinalColorContextGridSize];

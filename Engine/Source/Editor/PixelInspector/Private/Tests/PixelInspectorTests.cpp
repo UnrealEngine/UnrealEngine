@@ -2,21 +2,75 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "PixelInspectorDetailsCustomization.h"
 #include "PixelInspectorResult.h"
 #include "PixelInspectorSampler.h"
 #include "PixelInspectorSubsystem.h"
 #include "PixelInspectorView.h"
 
+#include "Components/StaticMeshComponent.h"
 #include "EditorViewportClient.h"
-#include "HAL/PlatformTime.h"
+#include "Engine/StaticMesh.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
+#include "IDetailsView.h"
+#include "Materials/MaterialInterface.h"
 #include "Math/Float16Color.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Modules/ModuleManager.h"
 #include "PreviewScene.h"
+#include "PropertyEditorModule.h"
+#include "PropertyPath.h"
 #include "RenderUtils.h"
 #include "RenderingThread.h"
+#include "RHI.h"
 #include "Slate/SceneViewport.h"
 #include "UObject/StrongObjectPtr.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPixelInspectorGBufferDetailsTest, "Editor.PixelInspector.GBufferDetails",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FPixelInspectorGBufferDetailsTest::RunTest(const FString& Parameters)
+{
+	const bool bAdaptive = Substrate::IsSubstrateEnabled() && !Substrate::IsSubstrateBlendableGBufferEnabled(GMaxRHIShaderPlatform);
+	int32 ExpectedFormat = -1;
+	if (FParse::Value(FCommandLine::Get(), TEXT("PixelInspectorExpectedGBuffer="), ExpectedFormat))
+	{
+		TestEqual(TEXT("Active GBuffer format matches this test launch"), int32(bAdaptive), ExpectedFormat);
+	}
+	AddInfo(FString::Printf(TEXT("Testing %s GBuffer details"), bAdaptive ? TEXT("adaptive") : TEXT("blendable/legacy")));
+
+	const TStrongObjectPtr<UPixelInspectorView> View(NewObject<UPixelInspectorView>());
+	FPropertyEditorModule& PropertyEditor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
+	const TSharedRef<IDetailsView> Details = PropertyEditor.CreateDetailView(FDetailsViewArgs());
+	Details->RegisterInstancedCustomPropertyLayout(UPixelInspectorView::StaticClass(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FPixelInspectorDetailsCustomization::MakeInstance));
+
+	// Unavailable pixels must keep the same mode-specific layout as valid material samples.
+	for (bool bValid : { false, true })
+	{
+		View->Substrate.bIsValid = bValid && bAdaptive;
+		View->bGBufferValid = bValid && !bAdaptive;
+		Details->SetObject(View.Get(), true);
+		const TArray<FPropertyPath> Paths = Details->GetPropertiesInOrderDisplayed();
+		auto HasProperty = [&Paths](FName Name)
+		{
+			return Paths.ContainsByPredicate([Name](const FPropertyPath& Path)
+			{
+				return Path.IsValid() && Path.GetLeafMostProperty().Property.IsValid()
+					&& Path.GetLeafMostProperty().Property->GetFName() == Name;
+			});
+		};
+		const FString Context = bValid ? TEXT("Valid sample: ") : TEXT("Unavailable sample: ");
+		TestEqual(Context + TEXT("Legacy base color is visible only for blendable/legacy"),
+			HasProperty(GET_MEMBER_NAME_CHECKED(UPixelInspectorView, BaseColor)), !bAdaptive);
+		TestEqual(Context + TEXT("Substrate closure count is visible only for adaptive"),
+			HasProperty(GET_MEMBER_NAME_CHECKED(FPixelInspectorSubstrateSample, ClosureCount)), bAdaptive);
+	}
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPixelInspectorFinalColorTest, "Editor.PixelInspector.FinalColor",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -177,8 +231,8 @@ namespace PixelInspector::Tests
 
 	struct FSamplerViewport
 	{
-		// TODO: Add a mesh and check valid material data in Lit mode.
 		FPreviewScene Scene{FPreviewScene::ConstructionValues()};
+		TStrongObjectPtr<UStaticMeshComponent> Mesh{NewObject<UStaticMeshComponent>()};
 		TSharedRef<FSamplerViewportClient> Client = MakeShared<FSamplerViewportClient>(Scene);
 		TSharedRef<FSceneViewport> Viewport = FSceneViewport::Create(TStrongPtrVariant<FViewportClient>(Client), nullptr);
 
@@ -186,11 +240,17 @@ namespace PixelInspector::Tests
 		{
 			Client->Viewport = &Viewport.Get();
 			Viewport->SetInitialSize(FIntPoint(320, 240));
+			Mesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+			Mesh->SetMaterial(0, LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")));
+			Scene.AddComponent(Mesh.Get(), FTransform(FRotator::ZeroRotator, FVector(200, 0, 0), FVector(2)));
+			Client->SetViewLocation(FVector::ZeroVector);
+			Client->SetViewRotation(FRotator::ZeroRotator);
 		}
 
 		~FSamplerViewport()
 		{
 			Client->Viewport = nullptr;
+			Scene.RemoveComponent(Mesh.Get());
 		}
 
 		int32 GetId() const
@@ -246,19 +306,38 @@ namespace PixelInspector::Tests
 				Test->TestEqual(TEXT("Only rendered pixels are valid"), Sample.bIsValid, bInside);
 				Test->TestEqual(TEXT("Context has 49 colors"), Sample.FinalColorContext.Num(), 49);
 				Test->TestEqual(TEXT("Context has 49 validity flags"), Sample.FinalColorContextValid.Num(), 49);
+				const bool bHasMaterialData = Sample.bGBufferValid || Sample.bCustomDataValid || Sample.Substrate.bIsValid;
 				if (!bInside)
 				{
 					Test->TestFalse(TEXT("Letterbox has no valid context cells"), Sample.FinalColorContextValid.Contains(true));
-					Test->TestFalse(TEXT("Letterbox has no material data"), Sample.bGBufferValid || Sample.bCustomDataValid);
+					Test->TestFalse(TEXT("Letterbox has no material data"), bHasMaterialData);
 				}
 				else if (Stage > 0)
 				{
-					Test->TestFalse(TEXT("Overridden or unlit materials are unavailable"), Sample.bGBufferValid || Sample.bCustomDataValid);
+					Test->TestFalse(TEXT("Overridden or unlit materials are unavailable"), bHasMaterialData);
 				}
 			}
 			if (Stage > 0)
 			{
 				Test->TestEqual(TEXT("Letterbox bounds"), Result->Value[0].ViewRect, FIntRect(0, 40, 320, 200));
+			}
+			else
+			{
+				const FPixelInspectorSample& Center = Result->Value[0];
+				const bool bAdaptive = Substrate::IsSubstrateEnabled() && !Substrate::IsSubstrateBlendableGBufferEnabled(GMaxRHIShaderPlatform);
+				Test->TestEqual(TEXT("Lit mesh has adaptive material data only in adaptive mode"), Center.Substrate.bIsValid, bAdaptive);
+				Test->TestEqual(TEXT("Lit mesh has legacy material data only in blendable/legacy mode"), Center.bGBufferValid, !bAdaptive);
+				const FVector Normal = bAdaptive ? Center.Substrate.Normal : Center.Normal;
+				const float Roughness = bAdaptive ? Center.Substrate.Roughness : Center.Roughness;
+				Test->TestTrue(TEXT("Lit mesh normal is normalized"), FMath::IsNearlyEqual(Normal.SizeSquared(), 1.0, 0.02));
+				Test->TestTrue(TEXT("Lit mesh normal faces the camera"), Normal.X < -0.98);
+				Test->TestTrue(TEXT("Lit mesh roughness is in range"), Roughness >= 0.f && Roughness <= 1.f);
+				if (bAdaptive)
+				{
+					Test->TestEqual(TEXT("Simple cube material stores one closure"), Center.Substrate.ClosureCount, 1);
+				}
+				Test->AddInfo(FString::Printf(TEXT("Material readback: adaptive=%d legacy=%d closures=%d normal=%s roughness=%f"),
+					Center.Substrate.bIsValid, Center.bGBufferValid, Center.Substrate.ClosureCount, *Normal.ToString(), Roughness));
 			}
 			Test->TestTrue(TEXT("Duplicate coordinates have identical final color"), Result->Value[0].FinalColor.Equals(Result->Value[2].FinalColor));
 			Test->TestTrue(TEXT("Duplicate coordinates have identical HDR color"),
