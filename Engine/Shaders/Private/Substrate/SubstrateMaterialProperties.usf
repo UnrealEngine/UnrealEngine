@@ -1,0 +1,51 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/DeferredShadingCommon.ush"
+
+#define NEEDS_SCENE_TEXTURES 1
+#define SCENE_TEXTURES_DISABLED 0
+#define SubstratePublicStruct SubstratePublic
+#include "/Engine/Public/SubstratePublic.ush"
+#undef SubstratePublicStruct
+
+// Matches Substrate::FMaterialSample in SubstrateMaterialSampling.h.
+struct FMaterialSample
+{
+	float4 NormalAndClosureCount;
+	float4 DiffuseAndRoughness;
+	float4 SpecularAndAmbientOcclusion;
+};
+
+StructuredBuffer<int2> Coordinates;
+uint SampleCount;
+RWStructuredBuffer<FMaterialSample> OutSamples;
+
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const uint Index = DispatchThreadId.x;
+	if (Index >= SampleCount)
+	{
+		return;
+	}
+
+	FMaterialSample Sample = (FMaterialSample)0;
+	const int2 Pixel = Coordinates[Index];
+	if (all(Pixel >= 0) && all(Pixel < int2(View.BufferSizeAndInvSize.xy)))
+	{
+		FSubstrateAddressing Address = GetSubstratePixelDataByteOffset(Pixel, uint2(View.BufferSizeAndInvSize.xy), SubstratePublic.MaxBytesPerPixel);
+		FSubstratePixelHeader Header = UnpackSubstrateHeaderIn(SubstratePublic.MaterialTextureArray, Address, SubstratePublic.TopLayerTexture);
+		if (Header.ClosureCount > 0)
+		{
+			const FSubstrateGBuffer Material = SubstratePublic_GetSubstrateGBufferFromFirstBSDF(Pixel);
+			if (Material.bIsValid)
+			{
+				Sample.NormalAndClosureCount = float4(Material.WorldNormal, Header.ClosureCount);
+				Sample.DiffuseAndRoughness = float4(Material.DiffuseColor, Material.Roughness);
+				Sample.SpecularAndAmbientOcclusion = float4(Material.SpecularColor, Material.MaterialAO);
+			}
+		}
+	}
+	OutSamples[Index] = Sample;
+}
