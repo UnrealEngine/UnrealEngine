@@ -44,6 +44,7 @@ namespace UE::Editor::DataStorage
 			TSharedRef<SDockTab> SpawnToolbar(const FSpawnTabArgs& Args);
 			TSharedRef<SDockTab> SpawnQueryEditorTab(const FSpawnTabArgs& Args, const EQueryEditorTabs QueryTabIdentifier);
 			TSharedRef<SDockTab> SpawnTableTab(const FSpawnTabArgs& Args);
+			TSharedRef<SDockTab> SpawnStatsTab(const FSpawnTabArgs& Args);
 			TSharedRef<SDockTab> SpawnDiscoverTab(const FSpawnTabArgs& Args);
 			TSharedRef<SDockTab> SpawnContextHierarchyTab(const FSpawnTabArgs& Args);
 			TSharedRef<SDockTab> SpawnBuildingBlocksTab(const FSpawnTabArgs& Args);

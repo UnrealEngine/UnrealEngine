@@ -36,6 +36,8 @@ public class TedsDebugger : ModuleRules
 		            "EditorWidgets",
 		            "ToolWidgets",
 		            "TedsTableViewer",
+		            "TedsAlerts",
+		            "TedsCompositeWidgets",
 		            "TedsQueryStack",
 		            "ApplicationCore"
             	});

@@ -28,6 +28,10 @@
 			"Type": "Editor"
 		},
 		{
+			"Name": "TedsCompositeWidgets",
+			"Type": "Editor"
+		},
+		{
 			"Name": "TedsContentBrowser",
 			"Type": "Editor"
 		},

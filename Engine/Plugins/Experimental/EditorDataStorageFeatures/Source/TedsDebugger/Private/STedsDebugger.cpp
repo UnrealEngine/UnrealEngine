@@ -18,6 +18,7 @@
 #include "TedsOutlinerMode.h"
 #include "Widgets/SScopeHierarchyTab.h"
 #include "Widgets/STedsDiscoveryDebugger.h"
+#include "Widgets/STedsStatsDebugger.h"
 #include "Widgets/STedsTableDebugger.h"
 #include "Widgets/STedsBuildingBlocksTab.h"
 
@@ -29,6 +30,7 @@ namespace UE::Editor::DataStorage::Debug
 	{
 		const FName ToolbarTabName = TEXT("TEDS Debugger Toolbar");
 		const FName TableTabName = TEXT("Tables");
+		const FName StatsTabName = TEXT("Statistics");
 		const FName DiscoveryTabName = TEXT("Discover");
 		const FName ContextHierarchyTabName = TEXT("Scope Hierarchy");
 		const FName BuildingBlocksTabName = TEXT("Building Blocks");
@@ -94,6 +96,7 @@ void STedsDebugger::Construct(const FArguments& InArgs, const TSharedRef<SDockTa
 	MainStack->AddTab(GetQueryTabName(EQueryEditorTabs::QueryEditorFour), ETabState::ClosedTab);
 	MainStack->AddTab(Private::BuildingBlocksTabName, ETabState::OpenedTab);
 	MainStack->AddTab(Private::TableTabName, ETabState::OpenedTab);
+	MainStack->AddTab(Private::StatsTabName, ETabState::OpenedTab);
 	MainStack->AddTab(Private::DiscoveryTabName, ETabState::OpenedTab);
 	MainStack->AddTab(Private::ContextHierarchyTabName, ETabState::OpenedTab);
 	
@@ -113,7 +116,7 @@ void STedsDebugger::Construct(const FArguments& InArgs, const TSharedRef<SDockTa
 	MainStack->SetHideTabWell(false);
 	MainStack->SetForegroundTab(GetQueryTabName(EQueryEditorTabs::QueryEditorOne));
 
-	TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("TedsDebuggerLayout_v1.5")
+	TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("TedsDebuggerLayout_v1.6")
 	->AddArea
 	(
 		FTabManager::NewPrimaryArea()
@@ -244,6 +247,17 @@ TSharedRef<SDockTab> STedsDebugger::SpawnTableTab(const FSpawnTabArgs& Args)
 	return DockTab;
 }
 
+TSharedRef<SDockTab> STedsDebugger::SpawnStatsTab(const FSpawnTabArgs& Args)
+{
+	TSharedRef<SDockTab> DockTab = SNew(SDockTab)
+		.TabRole(ETabRole::PanelTab)
+		.Label(LOCTEXT("TedsDebugger_StatsDisplayName", "Statistics"));
+
+	DockTab->SetTabIcon(FAppStyle::GetBrush("LevelEditor.Tabs.StatsViewer"));
+	DockTab->SetContent(SNew(SStatsDebuggerTab));
+	return DockTab;
+}
+
 TSharedRef<SDockTab> STedsDebugger::SpawnDiscoverTab(const FSpawnTabArgs& Args)
 {
 	TSharedRef<SDockTab> DockTab = SNew(SDockTab)
@@ -328,6 +342,14 @@ void STedsDebugger::RegisterTabSpawners()
 		.SetDisplayName(LOCTEXT("TedsDebugger_TableDisplayName", "Tables"))
 		.SetTooltipText(LOCTEXT("TedsDebugger_TableToolTip", "Opens the Tables tab. Contains tooling to inspect tables in the data storage."))
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Viewports"));
+
+	TabManager->RegisterTabSpawner(
+		Private::StatsTabName,
+		FOnSpawnTab::CreateRaw(this, &STedsDebugger::SpawnStatsTab))
+		.SetGroup(AppMenuGroup)
+		.SetDisplayName(LOCTEXT("TedsDebugger_StatsDisplayName", "Statistics"))
+		.SetTooltipText(LOCTEXT("TedsDebugger_StatsToolTip", "Opens the Statistics tab. Shows the statistics published into the data storage."))
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.StatsViewer"));
 
 	TabManager->RegisterTabSpawner(
 		Private::DiscoveryTabName,
