@@ -20,6 +20,7 @@ transform_component<native><public> := class<final><final_super>(component):
     @doc("Current transform of the entity, globally referenced. Any value set at construction will be overrridden with the calculation from the Local Transform")
     var GlobalTransform<public><getter(GetGlobalTransform)><setter(SetGlobalTransform)>:transform = external{}
 
+    @transient
     var<private> GlobalTransformInternal<private><native>:transform = transform{}
 
     GetGlobalTransform<private><native>(:accessor)<transacts>:transform
