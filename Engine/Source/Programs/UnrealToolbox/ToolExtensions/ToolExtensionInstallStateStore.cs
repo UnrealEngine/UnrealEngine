@@ -11,6 +11,9 @@ namespace UnrealToolbox
 		void SetRecord(ToolExtensionInfo extension, ToolExtensionInstallRecord record);
 
 		void RemoveRecord(ToolExtensionInfo extension);
+
+		IReadOnlyList<ToolExtensionInstallRecord> GetOtherSkillRecords(ToolExtensionInfo extension)
+			=> Array.Empty<ToolExtensionInstallRecord>();
 	}
 
 	class ToolExtensionInstallRecord
@@ -20,11 +23,18 @@ namespace UnrealToolbox
 		public string? SourceHash { get; set; }
 
 		public DateTimeOffset InstalledAtUtc { get; set; }
+
+		public string? PackageSourceUrl { get; set; }
+		public string? PackageSourceRef { get; set; }
+		public string? PackageCommit { get; set; }
+		public string? SkillDirectory { get; set; }
+		public string[]? SkillNames { get; set; }
+		public Dictionary<string, string>? SkillFiles { get; set; }
 	}
 
 	class ToolExtensionInstallSettings
 	{
-		public Dictionary<string, ToolExtensionInstallRecord> Extensions { get; set; } = new Dictionary<string, ToolExtensionInstallRecord>(StringComparer.OrdinalIgnoreCase);
+		public Dictionary<string, ToolExtensionInstallRecord> Extensions { get; set; } = new Dictionary<string, ToolExtensionInstallRecord>(StringComparer.Ordinal);
 	}
 
 	class JsonToolExtensionInstallStateStore : IToolExtensionInstallStateStore
@@ -70,8 +80,32 @@ namespace UnrealToolbox
 			}
 		}
 
+		public IReadOnlyList<ToolExtensionInstallRecord> GetOtherSkillRecords(ToolExtensionInfo extension)
+		{
+			lock (_lockObject)
+			{
+				_config.LoadSettings();
+				string key = CreateKey(extension);
+				return _config.Current.Extensions.Where(pair => !String.Equals(pair.Key, key, StringComparison.Ordinal) && pair.Value.SkillDirectory != null)
+					.Select(pair => pair.Value).ToArray();
+			}
+		}
+
 		static string CreateKey(ToolExtensionInfo extension)
-			=> $"{Normalize(extension.Host)}|{Normalize(extension.Kind)}|{Normalize(extension.Id)}|{Normalize(extension.Profile)}";
+		{
+			string key = $"{Normalize(extension.Host)}|{Normalize(extension.Kind)}|{Normalize(extension.Id)}|{Normalize(extension.Profile)}";
+			if (String.Equals(extension.Kind, GhSkillToolExtensionOperations.Kind, StringComparison.OrdinalIgnoreCase))
+			{
+				string scope = Normalize(extension.Parameters.GetValueOrDefault("scope", "user"));
+				string project = scope == "PROJECT" ? extension.Parameters.GetValueOrDefault("projectRoot", String.Empty) : String.Empty;
+				if (Path.IsPathFullyQualified(project))
+				{
+					project = Path.TrimEndingDirectorySeparator(Path.GetFullPath(project));
+				}
+				key += $"|{scope}|{(OperatingSystem.IsWindows() ? project.ToUpperInvariant() : project)}|{Normalize(extension.SourceName)}";
+			}
+			return key;
+		}
 
 		static string Normalize(string? value)
 			=> String.IsNullOrWhiteSpace(value) ? String.Empty : value.Trim().ToUpperInvariant();

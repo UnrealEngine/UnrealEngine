@@ -33,12 +33,14 @@ namespace UnrealToolbox
 		readonly ToolboxTelemetryEventBuilder? _telemetryEventBuilder;
 		readonly ToolExtensionHostInfo? _hostInfo;
 		readonly string _defaultDetailText;
+		readonly string _defaultHostDetailText;
 		readonly string? _copyLinkText;
 		readonly bool _shouldRefreshState;
 		CancellationTokenSource _stateCancellationSource = new CancellationTokenSource();
 		ToolExtensionActionKind _actionKind;
 		bool _isActionRunning;
 		bool _hasStartedStateRefresh;
+		string? _authenticationDisplayName;
 
 		public ToolExtensionItemViewModel(ToolExtensionInfo extension, IToolExtensionManager manager, IToolboxTelemetry? telemetry = null, ToolboxTelemetryEventBuilder? telemetryEventBuilder = null)
 		{
@@ -56,6 +58,7 @@ namespace UnrealToolbox
 			PolicyText = FormatToken(extension.Policy);
 			ManagementText = FormatToken(extension.Management);
 			_defaultDetailText = CreateDetailText(extension);
+			_defaultHostDetailText = CreateDetailText(extension, includeDescription: false);
 			TooltipDescription = NormalizeTooltipText(extension.Description);
 			TooltipMetadataText = CreateTooltipMetadataText(extension);
 			_copyLinkText = CreateCopyLinkText(extension);
@@ -77,6 +80,11 @@ namespace UnrealToolbox
 		public string HostKey { get; }
 		public string HostLabel { get; }
 		public string KindLabel { get; }
+		public string? Category => _extension.Category;
+		public string AuthorName => NormalizeTooltipText(_extension.AuthorName);
+		public string AuthorEmail => NormalizeTooltipText(_extension.AuthorEmail);
+		internal string? PackageSourceUrl => _extension.PackageSourceUrl;
+		internal string? PackageSourceRef => _extension.PackageSourceRef;
 		public IReadOnlyList<string> Keywords => _extension.Keywords;
 		public string PolicyText { get; }
 		public string ManagementText { get; }
@@ -88,6 +96,7 @@ namespace UnrealToolbox
 		public string? CopyLinkText => _copyLinkText;
 		public bool ShowVersionText => !String.IsNullOrWhiteSpace(VersionText);
 		public bool ShowTooltipMetadata => !String.IsNullOrWhiteSpace(TooltipMetadataText);
+		public string HostDetailText => String.Equals(DetailText, _defaultDetailText, StringComparison.Ordinal) ? _defaultHostDetailText : DetailText;
 		public bool ShowManageInstall => !_isActionRunning && _actionKind == ToolExtensionActionKind.InstallExtension && _manager.CanInstall(_extension);
 		public bool ShowManageUpdate => !_isActionRunning && _actionKind == ToolExtensionActionKind.UpdateExtension && _manager.CanInstall(_extension);
 		public bool ShowManageReinstall => !_isActionRunning && _actionKind == ToolExtensionActionKind.ReinstallExtension && _manager.CanInstall(_extension);
@@ -103,6 +112,7 @@ namespace UnrealToolbox
 		public string AccessibleActionName => ShowManageReinstall && ActionText.Equals("Reinstall", StringComparison.Ordinal) ? "Reinstall extension" : ActionText;
 
 		[ObservableProperty]
+		[NotifyPropertyChangedFor(nameof(HostDetailText))]
 		string _detailText = String.Empty;
 
 		[ObservableProperty]
@@ -113,6 +123,9 @@ namespace UnrealToolbox
 
 		[ObservableProperty]
 		bool _showIcon;
+
+		[ObservableProperty]
+		bool _showExtensionIcon;
 
 		[ObservableProperty]
 		bool _showHostIcon;
@@ -151,6 +164,7 @@ namespace UnrealToolbox
 			IconImage = null;
 			HostIconImage = null;
 			ShowIcon = false;
+			ShowExtensionIcon = false;
 			ShowHostIcon = false;
 			ShowFallbackIcon = false;
 			oldIconImage?.Dispose();
@@ -159,7 +173,7 @@ namespace UnrealToolbox
 
 		public void EnsureStateRefreshStarted()
 		{
-			if (!_shouldRefreshState || _hasStartedStateRefresh)
+			if (!_shouldRefreshState || _hasStartedStateRefresh || _isActionRunning || _authenticationDisplayName != null)
 			{
 				return;
 			}
@@ -175,7 +189,7 @@ namespace UnrealToolbox
 
 		public void RefreshStatusFromSharedCache()
 		{
-			if (!_shouldRefreshState)
+			if (!_shouldRefreshState || _isActionRunning || _authenticationDisplayName != null)
 			{
 				return;
 			}
@@ -242,27 +256,39 @@ namespace UnrealToolbox
 				ToolExtensionActionKind.UninstallExtension => "Uninstalling",
 				_ => "Installing",
 			};
-			StatusText = pendingText;
+			bool signingIn = _authenticationDisplayName != null && actionKind is ToolExtensionActionKind.InstallExtension
+				or ToolExtensionActionKind.UpdateExtension or ToolExtensionActionKind.ReinstallExtension;
+			StatusText = signingIn ? "Signing in" : pendingText;
 			StatusBrush = s_busyBrush;
-			ActionText = pendingText;
+			ActionText = StatusText;
 			DetailText = _defaultDetailText;
 			_actionKind = actionKind;
 			RaiseManagePropertiesChanged();
 
 			try
 			{
-				ToolExtensionInstallResult result = actionKind == ToolExtensionActionKind.InstallHost
-					? await _manager.InstallHostAsync(_extension, CancellationToken.None)
-					: actionKind == ToolExtensionActionKind.UninstallExtension
-						? await _manager.UninstallAsync(_extension, CancellationToken.None)
-						: actionKind == ToolExtensionActionKind.UpdateExtension
-							? await _manager.UpdateAsync(_extension, CancellationToken.None)
-							: await _manager.InstallAsync(_extension, CancellationToken.None);
+				ToolExtensionInstallResult result;
+				if (signingIn)
+				{
+					result = await _manager.SignInAsync(_extension, CancellationToken.None);
+					if (result.Success)
+					{
+						_authenticationDisplayName = null;
+						StatusText = pendingText;
+						ActionText = pendingText;
+						result = await ExecuteActionAsync(actionKind);
+					}
+				}
+				else
+				{
+					result = await ExecuteActionAsync(actionKind);
+				}
 				success = result.Success;
 				errorKind = result.ErrorKind;
 				exitCode = result.ExitCode;
 				if (result.Success)
 				{
+					_authenticationDisplayName = null;
 					if (actionKind == ToolExtensionActionKind.InstallHost)
 					{
 						ApplyState(ToolExtensionState.ProviderMissing(result.Message));
@@ -284,10 +310,11 @@ namespace UnrealToolbox
 				}
 				else
 				{
-					StatusText = CreateFailureStatusText(actionKind);
-					StatusBrush = s_errorBrush;
+					_authenticationDisplayName = result.AuthenticationDisplayName ?? _authenticationDisplayName;
+					StatusText = _authenticationDisplayName == null ? CreateFailureStatusText(actionKind) : "Sign-in required";
+					StatusBrush = _authenticationDisplayName == null ? s_errorBrush : s_warningBrush;
 					DetailText = CreateInstallFailureDetail(result.Message);
-					ActionText = "Retry";
+					ActionText = _authenticationDisplayName == null ? "Retry" : $"Sign in to {_authenticationDisplayName}";
 					ShowAction = true;
 					IsActionEnabled = true;
 					MatchesInstalledFilter = IsInstalledPreservingFailure(actionKind);
@@ -299,10 +326,10 @@ namespace UnrealToolbox
 			{
 				success = false;
 				errorKind = ex is TaskCanceledException ? ToolboxTelemetryErrorKind.Timeout : ToolboxTelemetryErrorKind.Cancelled;
-				StatusText = CreateFailureStatusText(actionKind);
+				StatusText = _authenticationDisplayName == null ? CreateFailureStatusText(actionKind) : "Sign-in cancelled";
 				StatusBrush = s_errorBrush;
 				DetailText = CreateInstallFailureDetail(ex.Message);
-				ActionText = "Retry";
+				ActionText = _authenticationDisplayName == null ? "Retry" : $"Sign in to {_authenticationDisplayName}";
 				ShowAction = true;
 				IsActionEnabled = true;
 				MatchesInstalledFilter = IsInstalledPreservingFailure(actionKind);
@@ -313,10 +340,10 @@ namespace UnrealToolbox
 			{
 				success = false;
 				errorKind = ToolCatalog.ClassifyErrorKind(ex);
-				StatusText = CreateFailureStatusText(actionKind);
+				StatusText = _authenticationDisplayName == null ? CreateFailureStatusText(actionKind) : "Sign-in failed";
 				StatusBrush = s_errorBrush;
 				DetailText = CreateInstallFailureDetail(ex.Message);
-				ActionText = "Retry";
+				ActionText = _authenticationDisplayName == null ? "Retry" : $"Sign in to {_authenticationDisplayName}";
 				ShowAction = true;
 				IsActionEnabled = true;
 				MatchesInstalledFilter = IsInstalledPreservingFailure(actionKind);
@@ -331,6 +358,15 @@ namespace UnrealToolbox
 				RecordActionTelemetry(actionKind, success, stopwatch.ElapsedMilliseconds, errorKind, exitCode);
 			}
 		}
+
+		Task<ToolExtensionInstallResult> ExecuteActionAsync(ToolExtensionActionKind actionKind)
+			=> actionKind switch
+			{
+				ToolExtensionActionKind.InstallHost => _manager.InstallHostAsync(_extension, CancellationToken.None),
+				ToolExtensionActionKind.UninstallExtension => _manager.UninstallAsync(_extension, CancellationToken.None),
+				ToolExtensionActionKind.UpdateExtension => _manager.UpdateAsync(_extension, CancellationToken.None),
+				_ => _manager.InstallAsync(_extension, CancellationToken.None),
+			};
 
 		public bool MatchesDefinition(ToolExtensionInfo extension)
 		{
@@ -461,10 +497,21 @@ namespace UnrealToolbox
 				|| actionKind == ToolExtensionActionKind.ReinstallExtension
 				|| actionKind == ToolExtensionActionKind.UninstallExtension;
 
-		static string CreateDetailText(ToolExtensionInfo extension)
+		static string CreateDetailText(ToolExtensionInfo extension, bool includeDescription = true)
 		{
 			List<string> parts = new List<string>();
-			if (!String.IsNullOrWhiteSpace(extension.Description))
+			if (String.Equals(extension.Kind, GhSkillToolExtensionOperations.Kind, StringComparison.OrdinalIgnoreCase))
+			{
+				if (includeDescription)
+				{
+					parts.Add("Skills only.");
+				}
+				if (extension.Parameters.GetValueOrDefault("scope", "user") == "project")
+				{
+					parts.Add($"Project: {extension.Parameters.GetValueOrDefault("projectRoot", "Select a project directory")}");
+				}
+			}
+			if (includeDescription && !String.IsNullOrWhiteSpace(extension.Description))
 			{
 				parts.Add(extension.Description!);
 			}
@@ -472,7 +519,7 @@ namespace UnrealToolbox
 			{
 				parts.Add($"Profile {extension.Profile}");
 			}
-			if (parts.Count == 0)
+			if (parts.Count == 0 && includeDescription)
 			{
 				parts.Add($"Declared by {FormatDisplayName(extension.ToolName)}");
 			}
@@ -543,9 +590,10 @@ namespace UnrealToolbox
 
 		void UpdateIconImage(ToolExtensionInfo extension, ToolExtensionHostInfo? hostInfo)
 		{
-			Bitmap? iconImage = ToolExtensionIconResolver.TryCreateIcon(extension, hostInfo);
+			Bitmap? iconImage = ToolExtensionIconResolver.TryCreateIcon(extension, hostInfo, out bool hasExtensionIcon);
 			IconImage = iconImage;
 			ShowIcon = iconImage != null;
+			ShowExtensionIcon = hasExtensionIcon;
 			ShowFallbackIcon = iconImage == null;
 		}
 
@@ -642,6 +690,7 @@ namespace UnrealToolbox
 					break;
 			}
 
+			DetailText = state.Kind == ToolExtensionStateKind.Unknown && !String.IsNullOrWhiteSpace(state.Message) ? state.Message : _defaultDetailText;
 			StatusBrush = CreateStatusBrush(StatusText);
 			ShowAction = !String.IsNullOrWhiteSpace(ActionText);
 			RaiseManagePropertiesChanged();

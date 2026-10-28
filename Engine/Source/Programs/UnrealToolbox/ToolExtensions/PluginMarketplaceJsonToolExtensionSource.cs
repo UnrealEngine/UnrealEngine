@@ -201,6 +201,7 @@ namespace UnrealToolbox
 			string policy = String.IsNullOrWhiteSpace(_settings.Policy) ? "optional" : _settings.Policy.Trim();
 			string management = String.IsNullOrWhiteSpace(_settings.Management) ? "install" : _settings.Management.Trim();
 			string kind = _settings.Kind.Trim();
+			bool skillsOnly = String.Equals(kind, GhSkillToolExtensionOperations.Kind, StringComparison.OrdinalIgnoreCase);
 			Dictionary<string, string> parameters = CreateParameters();
 			List<ToolExtensionInfo> extensions = new List<ToolExtensionInfo>();
 
@@ -237,7 +238,9 @@ namespace UnrealToolbox
 					Kind = kind,
 					Id = id!.Trim(),
 					DisplayName = displayName.Trim(),
-					Description = GetStringProperty(pluginElement, "description"),
+					Description = skillsOnly
+						? $"{GetStringProperty(pluginElement, "description")} Installs only if the package has no hooks, MCP configuration, commands, subagents, or plugin dependencies.".Trim()
+						: GetStringProperty(pluginElement, "description"),
 					AuthorName = GetNestedObjectStringProperty(pluginElement, "author", "name"),
 					AuthorEmail = GetNestedObjectStringProperty(pluginElement, "author", "email"),
 					PackageSourceUrl = GetNestedObjectStringProperty(pluginElement, "source", "url"),

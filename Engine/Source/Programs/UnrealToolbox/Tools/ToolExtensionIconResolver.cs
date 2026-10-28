@@ -17,9 +17,10 @@ namespace UnrealToolbox
 		static readonly object s_lockObject = new object();
 		static readonly Dictionary<string, byte[]?> s_associatedIconCache = new Dictionary<string, byte[]?>(StringComparer.OrdinalIgnoreCase);
 
-		public static Bitmap? TryCreateIcon(ToolExtensionInfo extension, ToolExtensionHostInfo? hostInfo)
+		public static Bitmap? TryCreateIcon(ToolExtensionInfo extension, ToolExtensionHostInfo? hostInfo, out bool hasExtensionIcon)
 		{
 			Bitmap? extensionIcon = TryCreateExtensionIcon(extension);
+			hasExtensionIcon = extensionIcon != null;
 			if (extensionIcon != null)
 			{
 				return extensionIcon;

@@ -1642,6 +1642,32 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(1, processRunner.RunCount);
 		}
 
+		[AvaloniaTheory]
+		[InlineData(null, false)]
+		[InlineData("missing.png", false)]
+		[InlineData("custom.png", true)]
+		public void MainIconDistinguishesCustomArtworkFromHostFallback(string? iconPath, bool expectCustomArtwork)
+		{
+			FileReference customIcon = FileReference.Combine(_tempDir, "custom.png");
+			using (Stream source = Avalonia.Platform.AssetLoader.Open(new Uri("avares://UnrealToolbox/Resources/UnrealEngineLogo.png")))
+			using (FileStream destination = File.Create(customIcon.FullName))
+			{
+				source.CopyTo(destination);
+			}
+			ToolExtensionInfo extension = MakePackageExtension("Extensions/helper.package") with { Icon = iconPath };
+			ToolExtensionHostInfo hostInfo = new ToolExtensionHostInfo
+			{
+				Host = "lineHost",
+				DisplayName = "Line Host",
+				Icon = new ToolExtensionHostIconDeploySettings { Type = "file", FileName = customIcon.FullName },
+			};
+
+			using Bitmap? icon = ToolExtensionIconResolver.TryCreateIcon(extension, hostInfo, out bool hasExtensionIcon);
+
+			Assert.NotNull(icon);
+			Assert.Equal(expectCustomArtwork, hasExtensionIcon);
+		}
+
 		[Fact]
 		public void FilterIconConversionPreservesAlphaAndAppliesOneColor()
 		{

@@ -36,7 +36,12 @@ namespace UnrealToolbox
 				_gitHubMarketplaceSettings.IsVisible = true;
 			}
 			_marketplaceSettings.IsVisible = _fixedMarketplaceSettings.Children.Count > 0 || gitHubMarketplacePlugin != null;
+
+			AddRestrictedSettings(context);
 		}
+
+		// A Restricted build can add rows to _restrictedSettings. Without an implementation the call compiles out.
+		partial void AddRestrictedSettings(SettingsContext context);
 
 		public void Dispose()
 		{

@@ -12,6 +12,9 @@ namespace UnrealToolbox
 		/// <summary>Process exit code when a host command reached a terminal result.</summary>
 		public int? ExitCode { get; init; }
 
+		/// <summary>The source to sign in to before resuming this operation, if required.</summary>
+		public string? AuthenticationDisplayName { get; init; }
+
 		internal ToolboxTelemetryErrorKind ErrorKind { get; init; } = Success ? ToolboxTelemetryErrorKind.None : ToolboxTelemetryErrorKind.ProcessFailed;
 	}
 }

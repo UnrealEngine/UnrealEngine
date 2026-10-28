@@ -27,10 +27,11 @@ namespace UnrealToolbox
 		{
 			ToolExtensionProcessRunner processRunner = new ToolExtensionProcessRunner(loggerFactory.CreateLogger<ToolExtensionProcessRunner>());
 			JsonToolExtensionInstallStateStore installStateStore = new JsonToolExtensionInstallStateStore(FileReference.Combine(Program.DataDir, "ToolExtensions.json"));
-			ToolExtensionHostRegistry hostRegistry = ToolExtensionHostRegistry.Create(deploySettings ?? ReadDeploySettings().ToolExtensions);
+			deploySettings ??= ReadDeploySettings().ToolExtensions;
+			ToolExtensionHostRegistry hostRegistry = ToolExtensionHostRegistry.Create(deploySettings);
 			return new ToolExtensionManager(new IToolExtensionProvider[]
 			{
-				new ConfiguredToolExtensionProvider(processRunner, installStateStore, hostRegistry.Hosts, loggerFactory.CreateLogger<ConfiguredToolExtensionProvider>()),
+				new ConfiguredToolExtensionProvider(processRunner, installStateStore, hostRegistry.Hosts, loggerFactory.CreateLogger<ConfiguredToolExtensionProvider>(), deploySettings),
 			}, processRunner, hostRegistry, sentry);
 		}
 
@@ -73,6 +74,14 @@ namespace UnrealToolbox
 					? Task.FromResult(new ToolExtensionInstallResult(false, "No provider available.") { ErrorKind = ToolboxTelemetryErrorKind.MissingHost })
 					: provider.InstallAsync(extension, token);
 			}, cancellationToken);
+		}
+
+		public Task<ToolExtensionInstallResult> SignInAsync(ToolExtensionInfo extension, CancellationToken cancellationToken)
+		{
+			IToolExtensionProvider? provider = _providers.FirstOrDefault(x => x.CanInstall(extension));
+			return provider == null
+				? Task.FromResult(new ToolExtensionInstallResult(false, "No sign-in provider available.") { ErrorKind = ToolboxTelemetryErrorKind.MissingHost })
+				: provider.SignInAsync(extension, cancellationToken);
 		}
 
 		public Task<ToolExtensionInstallResult> UpdateAsync(ToolExtensionInfo extension, CancellationToken cancellationToken)
@@ -121,7 +130,7 @@ namespace UnrealToolbox
 			try
 			{
 				ToolExtensionInstallResult result = await execute(cancellationToken);
-				if (!result.Success)
+				if (!result.Success && result.AuthenticationDisplayName == null)
 				{
 					ReportFailure(extension, action, result.ErrorKind, result.ExitCode);
 				}

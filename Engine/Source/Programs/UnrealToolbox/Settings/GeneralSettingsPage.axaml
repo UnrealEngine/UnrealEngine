@@ -141,6 +141,8 @@
 				</Grid>
 			</Border>
 
+			<StackPanel x:Name="_restrictedSettings" IsVisible="False" Spacing="5"/>
+
 			<StackPanel x:Name="_marketplaceSettings" IsVisible="False" Spacing="5">
 				<TextBlock Classes="SettingHeader">Configured Marketplaces</TextBlock>
 				<StackPanel x:Name="_fixedMarketplaceSettings" Spacing="5"/>

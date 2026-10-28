@@ -125,10 +125,12 @@ namespace UnrealToolbox.Tests
 			Assert.NotEmpty(settings.ToolExtensions.Sources);
 		}
 
-		[Fact]
-		public void InternalDeployProfileConfiguresToolExtensionHosts()
+		[Theory]
+		[InlineData("Deploy.json")]
+		[InlineData("Deploy.PreRelease.json")]
+		public void InternalDeployProfileConfiguresToolExtensionHosts(string fileName)
 		{
-			FileInfo? deployProfile = TryFindRepositoryFile("Engine", "Restricted", "NotForLicensees", "Source", "Programs", "UnrealToolbox", "Deploy.json");
+			FileInfo? deployProfile = TryFindRepositoryFile("Engine", "Restricted", "NotForLicensees", "Source", "Programs", "UnrealToolbox", fileName);
 			if (deployProfile == null)
 			{
 				return;
@@ -140,13 +142,16 @@ namespace UnrealToolbox.Tests
 			Assert.NotEmpty(settings.ToolExtensions.Hosts);
 			ToolExtensionHostRegistry registry = ToolExtensionHostRegistry.Create(settings.ToolExtensions);
 			Assert.Equal(settings.ToolExtensions.Hosts.Count, registry.Hosts.Count);
+			Assert.Equal(new[] { "claudeCode", "codex", "copilotVSCode", "opencode", "vscode" }, registry.Hosts.Select(host => host.Host).Order(StringComparer.Ordinal));
 			foreach (ToolExtensionHostDeploySettings host in settings.ToolExtensions.Hosts)
 			{
 				Assert.False(String.IsNullOrWhiteSpace(host.Host));
 				Assert.False(String.IsNullOrWhiteSpace(host.DisplayName));
-				Assert.NotNull(host.Icon);
-				Assert.False(String.IsNullOrWhiteSpace(host.Icon!.Type));
-				Assert.NotEmpty(host.Icon.Commands);
+				if (host.Icon != null)
+				{
+					Assert.Equal("associatedCommand", host.Icon.Type);
+					Assert.NotEmpty(host.Icon.Commands);
+				}
 				Assert.NotNull(host.Adapter);
 				Assert.Equal("command", host.Adapter!.Type);
 				Assert.NotEmpty(host.Adapter.SupportedKinds);
@@ -158,9 +163,15 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Theory]
-		[InlineData("Deploy.json")]
-		[InlineData("Deploy.PreRelease.json")]
-		public void InternalDeployProfileConfiguresRemoteToolExtensionSource(string fileName)
+		[InlineData("Deploy.json", "claudeCode", "claudePlugin")]
+		[InlineData("Deploy.PreRelease.json", "claudeCode", "claudePlugin")]
+		[InlineData("Deploy.json", "codex", "agentPlugin")]
+		[InlineData("Deploy.PreRelease.json", "codex", "agentPlugin")]
+		[InlineData("Deploy.json", "copilotVSCode", "agentPlugin")]
+		[InlineData("Deploy.PreRelease.json", "copilotVSCode", "agentPlugin")]
+		[InlineData("Deploy.json", "opencode", "skillPackage")]
+		[InlineData("Deploy.PreRelease.json", "opencode", "skillPackage")]
+		public void InternalDeployProfileConfiguresRemoteToolExtensionSource(string fileName, string sourceHost, string kind)
 		{
 			FileInfo? deployProfile = TryFindRepositoryFile("Engine", "Restricted", "NotForLicensees", "Source", "Programs", "UnrealToolbox", fileName);
 			if (deployProfile == null)
@@ -171,17 +182,27 @@ namespace UnrealToolbox.Tests
 			string content = File.ReadAllText(deployProfile.FullName);
 			DeploySettings settings = JsonSerializer.Deserialize<DeploySettings>(content, s_jsonSerializerOptions)!;
 
-			ToolExtensionSourceDeploySettings source = Assert.Single(settings.ToolExtensions.Sources);
+			Assert.Equal(4, settings.ToolExtensions.Sources.Count);
+			Assert.Equal(4, settings.ToolExtensions.Sources.Select(item => item.Name).Distinct(StringComparer.Ordinal).Count());
+			ToolExtensionSourceDeploySettings source = Assert.Single(settings.ToolExtensions.Sources, item => item.Host == sourceHost);
 			Assert.True(source.Enabled);
 			Assert.Equal("pluginMarketplaceJson", source.Type);
 			Assert.False(String.IsNullOrWhiteSpace(source.Name));
 			Assert.True(Uri.TryCreate(source.Url, UriKind.Absolute, out Uri? sourceUri));
 			Assert.Equal(Uri.UriSchemeHttps, sourceUri.Scheme);
 			Assert.EndsWith(".json", sourceUri.AbsolutePath, StringComparison.Ordinal);
-			Assert.False(String.IsNullOrWhiteSpace(source.Host));
-			Assert.False(String.IsNullOrWhiteSpace(source.Kind));
+			Assert.Equal(kind, source.Kind);
 			Assert.Equal("install", source.Management);
-			Assert.Equal(source.Name, source.Parameters["marketplaceName"]);
+			ToolExtensionHostDeploySettings host = Assert.Single(settings.ToolExtensions.Hosts, item => item.Host == source.Host);
+			Assert.NotNull(host.Adapter);
+			Assert.Contains(source.Kind, host.Adapter!.SupportedKinds);
+			if (kind == "skillPackage")
+			{
+				Assert.Equal("opencode", host.Adapter.SkillAgent);
+				Assert.Equal("user", source.Parameters["scope"]);
+				return;
+			}
+			Assert.Equal("epic-internal-plugins-roost", source.Parameters["marketplaceName"]);
 			// Catalog discovery and host registration use different endpoints.
 			string marketplaceUrl = source.Parameters["marketplaceUrl"];
 			Assert.True(Uri.TryCreate(marketplaceUrl, UriKind.Absolute, out Uri? marketplaceUri));
@@ -189,13 +210,11 @@ namespace UnrealToolbox.Tests
 			Assert.EndsWith(".git", marketplaceUri.AbsolutePath, StringComparison.Ordinal);
 			Assert.NotEqual(source.Url, marketplaceUrl);
 
-			ToolExtensionHostDeploySettings host = Assert.Single(settings.ToolExtensions.Hosts, x => x.Host == source.Host);
-			Assert.NotNull(host.Adapter);
-			Assert.Contains(source.Kind, host.Adapter!.SupportedKinds);
 			Assert.Contains(host.Adapter.InstallTargets, x => x.Kind == source.Kind);
 			Assert.NotNull(host.Adapter.Install);
 			Assert.Equal(marketplaceUrl, host.Adapter.Parameters["marketplaceUrl"]);
-			Assert.Contains(host.Adapter.PreInstall, command => command.Arguments.SequenceEqual(new[] { "plugin", "marketplace", "add", "$(marketplaceUrl)" }));
+			Assert.Equal(source.Parameters["marketplaceName"], host.Adapter.Parameters["marketplaceName"]);
+			Assert.Contains(host.Adapter.PreInstall, command => command.Arguments.Take(4).SequenceEqual(new[] { "plugin", "marketplace", "add", "$(marketplaceUrl)" }));
 		}
 
 		[Fact]

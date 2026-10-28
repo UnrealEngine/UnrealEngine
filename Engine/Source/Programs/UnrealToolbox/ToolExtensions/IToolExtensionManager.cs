@@ -37,6 +37,10 @@ namespace UnrealToolbox
 		/// </summary>
 		void InvalidateStateCache();
 
+		/// <summary>Signs in to this extension's source before resuming the selected action.</summary>
+		Task<ToolExtensionInstallResult> SignInAsync(ToolExtensionInfo extension, CancellationToken cancellationToken)
+			=> Task.FromResult(new ToolExtensionInstallResult(false, "No sign-in provider available.") { ErrorKind = ToolboxTelemetryErrorKind.InvalidConfiguration });
+
 		/// <summary>
 		/// Installs this extension through the matching provider.
 		/// </summary>
