@@ -10,7 +10,7 @@ namespace UE::CaptureManager
 {
 class FIngestJobQueue;
 
-class FIngestJobExecutor : public FRunnable, public TSharedFromThis<FIngestJobExecutor>
+class FIngestJobExecutor : public FRunnable
 {
 private:
 	struct FPrivateToken { explicit FPrivateToken() = default; };
