@@ -5,7 +5,7 @@ D3DCommon.ush: Common defines for the D3D shader compiler
 =============================================================================*/
 
 // Update this GUID to invalidate D3D shaders and force a shader recompilation for D3D RHIs.
-#pragma message("UESHADERMETADATA_VERSION ACD85E2E-2A94-4B29-B94B-608B96CABB3C")
+#pragma message("UESHADERMETADATA_VERSION D69B38E2-EC77-45F5-8C04-8798E4487177")
 
 #include "/Engine/Shared/HLSLReservedSpaces.h"
 
