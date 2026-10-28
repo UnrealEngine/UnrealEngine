@@ -4,10 +4,13 @@
 
 #include "Async/Future.h"
 #include "Containers/Array.h"
+#include "Containers/Map.h"
+#include "Containers/Ticker.h"
 #include "Containers/UnrealString.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/ValueOrError.h"
 
+#include "AIAssistantConversationTypes.h"
 #include "ToolsetRegistry/ToolCallContext.h"
 #include "ToolsetRegistry/Toolset.h"
 #include "ToolsetRegistry/ToolsetJsonSchema.h"
@@ -54,9 +57,18 @@ namespace UE::AIAssistant
 	 * id off its carrier once it has returned, at the price of making every one of these
 	 * synchronous queries asynchronous.
 	 */
-	class FToolCallToolset : public UE::ToolsetRegistry::FToolset
+	class FToolCallToolset :
+		public UE::ToolsetRegistry::FToolset,
+		public TSharedFromThis<FToolCallToolset>
 	{
 	public:
+		/**
+		 * How long a conversation's backgrounded outcomes are held, in seconds, restarted each
+		 * time another lands. Tool responses are not held: the frontend sends none until every
+		 * open call in a round is answered, so it batches those itself.
+		 */
+		static constexpr float OutcomeDebounceSeconds = 5.0f;
+
 		FToolCallToolset();
 
 		virtual ~FToolCallToolset() override;
@@ -104,6 +116,21 @@ namespace UE::AIAssistant
 			const FString& ToolCallId,
 			const FString& ToolName,
 			const TValueOrError<FString, FString>& Result);
+
+		/**
+		 * Hold a backgrounded call's outcome and restart its conversation's debounce timer.
+		 * When the timer runs out, everything held for the conversation is sent as one
+		 * message through the newest attached application, or through the next one to
+		 * attach if none is.
+		 *
+		 * Held here rather than on the application for the reason results are: a reconnect
+		 * can replace the application before the timer runs out, and the outcome would go
+		 * with it.
+		 *
+		 * @param ConversationId The conversation the outcome reports to.
+		 * @param Content The outcome message's content.
+		 */
+		void HoldOutcome(const FString& ConversationId, TArray<FMessageContent>&& Content);
 
 		virtual FString GetToolsetName() const override;
 		virtual FString GetToolsetVersion() const override;
@@ -161,6 +188,23 @@ namespace UE::AIAssistant
 		const FToolCallOutcome* FindOutcome(
 			const FString& ConversationId, const FString& ToolCallId) const;
 
+		/** A conversation's held outcomes, and the debounce timer that sends them. */
+		struct FHeldOutcomes
+		{
+			TArray<FMessageContent> Content;
+			// Unset while nothing is attached to send through.
+			FTSTicker::FDelegateHandle DebounceTicker;
+		};
+
+		/** Start the conversation's debounce timer, or start it over. */
+		void RestartOutcomeDebounce(const FString& ConversationId, FHeldOutcomes& Held);
+
+		/** Restart the timer of every conversation whose outcomes are waiting on none. */
+		void RestartIdleOutcomeDebounces();
+
+		/** Send what the conversation holds, unless no application is attached to send it. */
+		void SendHeldOutcomes(const FString& ConversationId);
+
 		/**
 		 * The applications this answers for, oldest first. Weak, so an application that goes
 		 * without detaching - which only a leak would do - drops out rather than being kept
@@ -184,5 +228,12 @@ namespace UE::AIAssistant
 		 * long as the registry lives.
 		 */
 		TMap<FString, TMap<FString, FToolCallOutcome>> Outcomes;
+
+		/**
+		 * Backgrounded outcomes waiting to be sent, by conversation. Carried over to a
+		 * replacement toolset along with Outcomes, so a teardown with no overlap keeps them
+		 * too.
+		 */
+		TMap<FString, FHeldOutcomes> HeldOutcomes;
 	};
 }

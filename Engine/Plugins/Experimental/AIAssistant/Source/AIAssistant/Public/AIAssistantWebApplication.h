@@ -76,6 +76,15 @@ namespace UE::AIAssistant
 		AIASSISTANT_API void RequestCancelToolCall(const FString& ToolCallId);
 
 		/**
+		 * Send backgrounded tool call outcomes to a conversation as one message.
+		 *
+		 * @param ConversationId The conversation to report to.
+		 * @param Outcomes The outcome messages' content, in the order the calls landed.
+		 */
+		void SendBackgroundedOutcomes(
+			const FString& ConversationId, TArray<FMessageContent>&& Outcomes);
+
+		/**
 		 * Whether this conversation made this call and its tool is still running.
 		 *
 		 * Answers for a call the scheduler no longer has a record of, which is what a page

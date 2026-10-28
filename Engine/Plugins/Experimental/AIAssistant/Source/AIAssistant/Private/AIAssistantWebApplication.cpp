@@ -1076,28 +1076,47 @@ namespace UE::AIAssistant
 		// marks a resume, so every test for it is wrong in one direction or the other -
 		// reporting into a stopped conversation, or silently dropping a report the agent was
 		// told to expect. Reporting is the one that loses nothing.
+		//
+		// Held on the toolset rather than sent: with no call left open, the frontend starts a
+		// generation for the first outcome it is given, so outcomes landing close together
+		// would each start one. Without a toolset there is nothing to hold it on.
+		FAddMessageToConversationOptions Outcome = CreateBackgroundedToolOutcomeMessage(
+			ToolName, ToolCallId, ConversationId, ToolResult, CanFetchToolCallResults());
+		if (!ToolCallToolset)
+		{
+			SendBackgroundedOutcomes(ConversationId, MoveTemp(Outcome.Message.MessageContent));
+			return;
+		}
 		UE_LOGF(LogAIAssistant, Verbose,
-			"Backgrounded tool call '%ls' (id %ls) finished; delivering its outcome to "
+			"Backgrounded tool call '%ls' (id %ls) finished; holding its outcome for "
 			"conversation '%ls'",
 			*ToolName, *ToolCallId, *ConversationId);
-		AddUserMessageToConversation(
-			CreateBackgroundedToolOutcomeMessage(
-				ToolName, ToolCallId, ConversationId, ToolResult,
-				CanFetchToolCallResults()))
-			.Next([ToolName, ToolCallId](
+		ToolCallToolset->HoldOutcome(ConversationId, MoveTemp(Outcome.Message.MessageContent));
+	}
+
+	void FWebApplication::SendBackgroundedOutcomes(
+		const FString& ConversationId, TArray<FMessageContent>&& Outcomes)
+	{
+		const int32 OutcomeCount = Outcomes.Num();
+		FAddMessageToConversationOptions Options;
+		Options.ConversationId.Emplace(MakeConversationId(ConversationId));
+		Options.Message.MessageRole = EMessageRole::User;
+		Options.Message.MessageContent = MoveTemp(Outcomes);
+		AddUserMessageToConversation(MoveTemp(Options))
+			.Next([ConversationId, OutcomeCount](
 				const TValueOrError<FConversationId, FString>& Delivery)
 			{
 				if (Delivery.HasError())
 				{
 					UE_LOGF(LogAIAssistant, Warning,
-						"Backgrounded tool call '%ls' (id %ls) outcome could not be "
-						"delivered: %ls",
-						*ToolName, *ToolCallId, *Delivery.GetError());
+						"%d backgrounded tool call outcome(s) could not be delivered to "
+						"conversation '%ls': %ls",
+						OutcomeCount, *ConversationId, *Delivery.GetError());
 					return;
 				}
 				UE_LOGF(LogAIAssistant, Verbose,
-					"Backgrounded tool call '%ls' (id %ls) outcome delivered",
-					*ToolName, *ToolCallId);
+					"%d backgrounded tool call outcome(s) delivered to conversation '%ls'",
+					OutcomeCount, *ConversationId);
 			});
 	}
 
