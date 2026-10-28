@@ -51,7 +51,12 @@ namespace MeshToSkeletalMeshAssetLocals
 #if WITH_EDITOR
 	// Helper to convert a mesh description to a skeletal mesh.
 	// editor-only due to FStaticToSkeletalMeshConverter usage
-	void MeshDescriptionToSkeletalMesh(const FMeshDescription& MeshDescription, FSkeletalMeshAttributes& Attributes, const TArray<TObjectPtr<UMaterialInterface>>& InMaterials, USkeletalMesh* OutSkeletalMesh, USkeleton* OutSkeleton)
+	void MeshDescriptionToSkeletalMesh(
+		FMeshDescription&& MeshDescription,
+		FSkeletalMeshAttributes& Attributes,
+		const TArray<TObjectPtr<UMaterialInterface>>& InMaterials,
+		USkeletalMesh* OutSkeletalMesh,
+		USkeleton* OutSkeleton)
 	{
 		// Copy bones to skeleton
 		if (Attributes.GetNumBones() &&
@@ -84,7 +89,8 @@ namespace MeshToSkeletalMeshAssetLocals
 			SkeletalMaterials.Add(NewMaterial);
 		}
 
-		TArray<const FMeshDescription*> MeshDescriptions = { &MeshDescription };
+		TArray<FMeshDescription> MeshDescriptions;
+		MeshDescriptions.Add(MoveTemp(MeshDescription));
 
 		// Update the skeletal mesh from the description
 		FStaticToSkeletalMeshConverter::FInitializationParams Parameters;
@@ -94,7 +100,7 @@ namespace MeshToSkeletalMeshAssetLocals
 
 		FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
 			OutSkeletalMesh,
-			MeshDescriptions,
+			MoveTemp(MeshDescriptions),
 			OutSkeleton->GetReferenceSkeleton(),
 			Parameters);
 
@@ -526,7 +532,7 @@ void FMeshToSkeletalMeshTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, U
 		OutSkeletalMesh->ClearFlags(RF_Transient);
 	}
 
-	MeshToSkeletalMeshAssetLocals::MeshDescriptionToSkeletalMesh(MeshDescription, Attributes, InMaterials, OutSkeletalMesh, OutSkeleton);
+	MeshToSkeletalMeshAssetLocals::MeshDescriptionToSkeletalMesh(MoveTemp(MeshDescription), Attributes, InMaterials, OutSkeletalMesh, OutSkeleton);
 
 	// finally set the skeletal mesh to the output
 	SetValue(Context, OutSkeletalMesh, &SkeletalMeshAsset);
@@ -681,8 +687,7 @@ void FSkeletalMeshTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dat
 		return;
 	}
 
-	TOptional<FScopedSkeletalMeshPostEditChange> ScopedPostEditChange;
-	ScopedPostEditChange.Emplace(OutSkeletalMesh);
+	FScopedSkeletalMeshPostEditChange ScopedPostEditChange(OutSkeletalMesh);
 	OutSkeletalMesh->Clear();
 	OutSkeletalMesh->ClearFlags(RF_Transient);
 
@@ -690,19 +695,21 @@ void FSkeletalMeshTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dat
 	OutSkeletalMesh->SetSkeleton(Skeleton);
 	OutSkeletalMesh->SetRefSkeleton(Builder.RefSkeleton);
 
-	TArray<const FMeshDescription*> MeshDescriptions = { &Builder.MeshDescription };
+	TArray<FMeshDescription> MeshDescriptions;
+	MeshDescriptions.Add(MoveTemp(Builder.MeshDescription));
 
 	// Update the skeletal mesh from the description
 	FStaticToSkeletalMeshConverter::FInitializationParams Parameters;
 	Parameters.Materials = Builder.Materials;
 	Parameters.bRecomputeNormals = false;
 	Parameters.bRecomputeTangents = false;
+	Parameters.bBuildImportedModel = false;
 
 	FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
-	OutSkeletalMesh,
-	MeshDescriptions,
-	OutSkeletalMesh->GetRefSkeleton(),
-	Parameters);
+		OutSkeletalMesh,
+		MoveTemp(MeshDescriptions),
+		OutSkeletalMesh->GetRefSkeleton(),
+		Parameters);
 
 	SetValue(Context, OutSkeletalMesh, &SkeletalMeshAsset);
 #else
@@ -864,7 +871,7 @@ void FMeshToSkeletalMeshTerminalNode_v2::SetAssetValue(TObjectPtr<UObject> Asset
 		OutSkeletalMesh->ClearFlags(RF_Transient);
 	}
 
-	MeshToSkeletalMeshAssetLocals::MeshDescriptionToSkeletalMesh(MeshDescription, Attributes, InMaterials, OutSkeletalMesh, OutSkeleton);
+	MeshToSkeletalMeshAssetLocals::MeshDescriptionToSkeletalMesh(MoveTemp(MeshDescription), Attributes, InMaterials, OutSkeletalMesh, OutSkeleton);
 
 	// finally set the skeletal mesh to the output
 	SetValue(Context, OutSkeletalMesh, &SkeletalMeshAsset);

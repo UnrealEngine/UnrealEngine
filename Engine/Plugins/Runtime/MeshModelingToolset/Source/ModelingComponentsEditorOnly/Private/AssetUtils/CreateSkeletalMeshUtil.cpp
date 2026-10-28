@@ -91,20 +91,25 @@ UE::AssetUtils::ECreateSkeletalMeshResult UE::AssetUtils::CreateSkeletalMeshAsse
 
 	const int32 UseNumSourceModels = FMath::Max(1, Options.NumSourceModels);
 	
-	TArray<const FMeshDescription*> MeshDescriptions;
-	TArray<FMeshDescription> ConstructedMeshDescriptions;
+	TArray<FMeshDescription> MeshDescriptions;
 	if (!Options.SourceMeshes.MoveMeshDescriptions.IsEmpty())
 	{
 		if (ensure(Options.SourceMeshes.MoveMeshDescriptions.Num() == UseNumSourceModels))
 		{
-			MeshDescriptions.Append(Options.SourceMeshes.MoveMeshDescriptions);
+			for (FMeshDescription* MeshDescription : Options.SourceMeshes.MoveMeshDescriptions)
+			{
+				MeshDescriptions.Add(MoveTemp(*MeshDescription));
+			}
 		}
 	}
 	else if (!Options.SourceMeshes.MeshDescriptions.IsEmpty())
 	{
 		if (ensure(Options.SourceMeshes.MeshDescriptions.Num() == UseNumSourceModels))
 		{
-			MeshDescriptions.Append(Options.SourceMeshes.MeshDescriptions);
+			for (const FMeshDescription* MeshDescription : Options.SourceMeshes.MeshDescriptions)
+			{
+				MeshDescriptions.Add(*MeshDescription);
+			}
 		}
 	}
 	else if (!Options.SourceMeshes.DynamicMeshes.IsEmpty())
@@ -113,14 +118,13 @@ UE::AssetUtils::ECreateSkeletalMeshResult UE::AssetUtils::CreateSkeletalMeshAsse
 		{
 			for (const FDynamicMesh3* DynamicMesh : Options.SourceMeshes.DynamicMeshes)
 			{
-				ConstructedMeshDescriptions.AddDefaulted();
+				FMeshDescription& MeshDescription = MeshDescriptions.AddDefaulted_GetRef();
 				FConversionToMeshDescriptionOptions ConverterOptions;
 				ConverterOptions.bConvertBackToNonManifold = Options.bConvertBackToNonManifold;
 				FDynamicMeshToMeshDescription Converter(ConverterOptions);
-				FSkeletalMeshAttributes Attributes(ConstructedMeshDescriptions.Last());
+				FSkeletalMeshAttributes Attributes(MeshDescription);
 				Attributes.Register();
-				Converter.Convert(DynamicMesh, ConstructedMeshDescriptions.Last(), !Options.bEnableRecomputeTangents);
-				MeshDescriptions.Add(&ConstructedMeshDescriptions.Last());
+				Converter.Convert(DynamicMesh, MeshDescription, !Options.bEnableRecomputeTangents);
 			}
 		}
 	}
@@ -159,7 +163,7 @@ UE::AssetUtils::ECreateSkeletalMeshResult UE::AssetUtils::CreateSkeletalMeshAsse
 	
 	if (!FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
 		NewSkeletalMesh,
-		MeshDescriptions, 
+		MoveTemp(MeshDescriptions), 
 		Options.RefSkeleton ? *Options.RefSkeleton : Options.Skeleton->GetReferenceSkeleton(),
 		Parameters))
 	{

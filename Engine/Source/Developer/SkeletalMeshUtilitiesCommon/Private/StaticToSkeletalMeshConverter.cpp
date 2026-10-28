@@ -189,7 +189,8 @@ static bool AddLODFromMeshDescription(
 	FMeshDescription&& InMeshDescription,
 	USkeletalMesh* InSkeletalMesh,
 	IMeshUtilities& InMeshUtilities,
-	const bool bCacheOptimize = true)
+	const bool bCacheOptimize = true,
+	const bool bBuildImportedModel = true)
 {
 	FSkeletalMeshModel* ImportedModels = InSkeletalMesh->GetImportedModel();
 	const int32 LODIndex = ImportedModels->LODModels.Num(); 
@@ -197,6 +198,14 @@ static bool AddLODFromMeshDescription(
 	if (!ensure(ImportedModels->LODModels.Num() == InSkeletalMesh->GetLODNum()))
 	{
 		return false;
+	}
+
+	if (!bBuildImportedModel)
+	{
+		// Built later from the committed mesh description by USkeletalMesh::BuildLODModel
+		InSkeletalMesh->CreateMeshDescription(LODIndex, MoveTemp(InMeshDescription));
+		InSkeletalMesh->CommitMeshDescription(LODIndex);
+		return true;
 	}
 
 	FSkeletalMeshImportData SkeletalMeshImportGeometry = FSkeletalMeshImportData::CreateFromMeshDescription(InMeshDescription);
@@ -523,6 +532,23 @@ bool FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
 	const FInitializationParams& InParams
 )	
 {
+	TArray<FMeshDescription> MeshDescriptions;
+	MeshDescriptions.Reserve(InMeshDescriptions.Num());
+	for (const FMeshDescription* MeshDescription: InMeshDescriptions)
+	{
+		MeshDescriptions.Add(*MeshDescription);
+	}
+
+	return InitializeSkeletalMeshFromMeshDescriptions(InSkeletalMesh, MoveTemp(MeshDescriptions), InReferenceSkeleton, InParams);
+}
+
+bool FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
+	USkeletalMesh* InSkeletalMesh,
+	TArray<FMeshDescription>&& InMeshDescriptions,
+	const FReferenceSkeleton& InReferenceSkeleton,
+	const FInitializationParams& InParams
+)
+{
 	if (!ensure(InSkeletalMesh))
 	{
 		return false;
@@ -541,9 +567,9 @@ bool FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
 	}
 
 	// Ensure all mesh descriptions have a skin weight attribute.
-	for (const FMeshDescription* MeshDescription: InMeshDescriptions)
+	for (const FMeshDescription& MeshDescription: InMeshDescriptions)
 	{
-		if (!ValidateSkinWeightAttribute(*MeshDescription, InReferenceSkeleton))
+		if (!ValidateSkinWeightAttribute(MeshDescription, InReferenceSkeleton))
 		{
 			return false;
 		}
@@ -563,6 +589,9 @@ bool FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
 		}
 	}
 	
+	FBox3f BoundingBox{ForceInit};
+	int32 MaxSectionCount = 0;
+
 	// This ensures that the render data gets built before we return, by calling PostEditChange when we fall out of scope.
 	{
 		FScopedSkeletalMeshPostEditChange ScopedPostEditChange( InSkeletalMesh );
@@ -575,7 +604,7 @@ bool FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
 		IMeshUtilities& MeshUtilities = FModuleManager::Get().LoadModuleChecked<IMeshUtilities>( "MeshUtilities" );
 		bool bFirstSourceModel = true;
 		
-		for (const FMeshDescription* MeshDescription: InMeshDescriptions)
+		for (FMeshDescription& MeshDescription: InMeshDescriptions)
 		{
 			// Add default LOD build settings.
 			FSkeletalMeshLODInfo& SkeletalLODInfo = InSkeletalMesh->AddLODInfo();
@@ -587,14 +616,12 @@ bool FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
 			SkeletalLODInfo.BuildSettings.bRecomputeNormals = InParams.bRecomputeNormals;
 			SkeletalLODInfo.BuildSettings.bRecomputeTangents = InParams.bRecomputeTangents;
 
-			FMeshDescription ClonedDescription(*MeshDescription);
-
 			// Fix up the material slot names on the mesh to match the ones in the material list. If the name is
 			// either NAME_None, or doesn't exist in the material list, we use the group index to index into the
 			// material list to resolve the name.
-			FSkeletalMeshAttributes Attributes(ClonedDescription);
+			FSkeletalMeshAttributes Attributes(MeshDescription);
 			TPolygonGroupAttributesRef<FName> MaterialSlotNamesAttribute = Attributes.GetPolygonGroupMaterialSlotNames();
-			for (FPolygonGroupID PolygonGroupID: ClonedDescription.PolygonGroups().GetElementIDs())
+			for (FPolygonGroupID PolygonGroupID: MeshDescription.PolygonGroups().GetElementIDs())
 			{
 				if (!ValidMaterialSlotNames.Contains(MaterialSlotNamesAttribute.Get(PolygonGroupID)))
 				{
@@ -610,7 +637,7 @@ bool FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
 			// pre-add the vertex attributes to enable for render so that the render mesh generation takes them into account during creation. 
 			if (!InParams.VertexAttributesForRender.IsEmpty())
 			{
-				const TAttributesSet<FVertexID>& VertexAttributes = MeshDescription->VertexAttributes();
+				const TAttributesSet<FVertexID>& VertexAttributes = MeshDescription.VertexAttributes();
 				VertexAttributes.ForEachByType<float>([&InParams, &SkeletalLODInfo](const FName AttributeName, TVertexAttributesConstRef<float>)
 				{
 					if (!FSkeletalMeshAttributes::IsReservedAttributeName(AttributeName))
@@ -625,7 +652,23 @@ bool FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
 				});
 			}
 			
-			if (!AddLODFromMeshDescription(MoveTemp(ClonedDescription), InSkeletalMesh, MeshUtilities, InParams.bCacheOptimize))
+			if (!InParams.bBuildImportedModel)
+			{
+				// No LOD model yet, only non-empty polygon groups make sections
+				BoundingBox += FBox3f{MeshDescription.ComputeBoundingBox()};
+
+				int32 SectionCount = 0;
+				for (const FPolygonGroupID PolygonGroupID: MeshDescription.PolygonGroups().GetElementIDs())
+				{
+					if (MeshDescription.GetNumPolygonGroupPolygons(PolygonGroupID) > 0)
+					{
+						SectionCount++;
+					}
+				}
+				MaxSectionCount = FMath::Max(MaxSectionCount, SectionCount);
+			}
+
+			if (!AddLODFromMeshDescription(MoveTemp(MeshDescription), InSkeletalMesh, MeshUtilities, InParams.bCacheOptimize, InParams.bBuildImportedModel))
 			{
 				// If we didn't get a model for LOD index 0, we don't have a mesh. Bail out.
 				if (bFirstSourceModel)
@@ -640,19 +683,20 @@ bool FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
 		}
 	}
 
-	// Compute the bbox, now that we have the model mesh generated. 
-	FBox3f BoundingBox{ForceInit};
-	int32 MaxSectionCount = 0;
-	for (const FSkeletalMeshLODModel& MeshModel: InSkeletalMesh->GetImportedModel()->LODModels)
+	if (InParams.bBuildImportedModel)
 	{
-		MaxSectionCount = FMath::Max(MaxSectionCount, MeshModel.Sections.Num());
-
-		// Compute the overall bbox.
-		for (const FSkelMeshSection& Section: MeshModel.Sections)
+		// Compute the bbox, now that we have the model mesh generated.
+		for (const FSkeletalMeshLODModel& MeshModel: InSkeletalMesh->GetImportedModel()->LODModels)
 		{
-			for (const FSoftSkinVertex& Vertex: Section.SoftVertices)
+			MaxSectionCount = FMath::Max(MaxSectionCount, MeshModel.Sections.Num());
+
+			// Compute the overall bbox.
+			for (const FSkelMeshSection& Section: MeshModel.Sections)
 			{
-				BoundingBox += Vertex.Position;
+				for (const FSoftSkinVertex& Vertex: Section.SoftVertices)
+				{
+					BoundingBox += Vertex.Position;
+				}
 			}
 		}
 	}

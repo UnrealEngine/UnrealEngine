@@ -86,8 +86,6 @@ bool UClothAssetEditorSkeletalMeshConverter::ExportToSkeletalMesh(const UChaosCl
 	}
 
 	// Create the skeletal mesh from the dynamic mesh
-	TArray<const FMeshDescription*> MeshDescriptions;
-
 	SkeletalMesh.PreEditChange(nullptr);
 	SkeletalMesh.GetImportedModel()->LODModels.Empty();
 	SkeletalMesh.SetNumSourceModels(0);
@@ -107,9 +105,6 @@ bool UClothAssetEditorSkeletalMeshConverter::ExportToSkeletalMesh(const UChaosCl
 		FDynamicMeshToMeshDescription Converter(ConverterOptions);
 		constexpr bool bCopyTangents = true;
 		Converter.Convert(&DynamicMesh, MeshDescription, bCopyTangents);
-
-		// Add the created description to the list
-		MeshDescriptions.Add(&MeshDescription);
 	}
 
 	TArray<FSkeletalMaterial> SkeletalMaterials;
@@ -137,7 +132,7 @@ bool UClothAssetEditorSkeletalMeshConverter::ExportToSkeletalMesh(const UChaosCl
 	
 	return FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
 		&SkeletalMesh,
-		MeshDescriptions,
+		MoveTemp(LocalDescriptions),
 		ClothAssetBase.GetRefSkeleton(),
 		Parameters);
 }

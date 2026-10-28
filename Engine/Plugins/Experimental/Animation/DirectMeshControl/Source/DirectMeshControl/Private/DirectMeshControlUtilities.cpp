@@ -398,10 +398,11 @@ void FGroupSubMeshes::Rebuild(USkeletalMesh* InSkeletalMesh, const FDynamicMesh3
 			constexpr bool bNoPostEditChange = false, bNoReregister = false;
 			FScopedSkeletalMeshPostEditChange Dummy(SubSkeletalMesh, bNoPostEditChange, bNoReregister);
 			
-			TArray<const FMeshDescription*> MeshDescriptions({&MeshDescription});
+			TArray<FMeshDescription> MeshDescriptions;
+			MeshDescriptions.Add(MoveTemp(MeshDescription));
 			FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
 				SubSkeletalMesh,
-				MeshDescriptions,
+				MoveTemp(MeshDescriptions),
 				Skeleton->GetReferenceSkeleton(),
 				Parameters);
 		}

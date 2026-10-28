@@ -2122,7 +2122,8 @@ void FGeometryCollectionEngineConversion::ConvertCollectionToSkeletalMesh(const 
 		}
 	}
 
-	TArray<const FMeshDescription*> MeshDescriptions = { &MeshDescription };
+	TArray<FMeshDescription> MeshDescriptions;
+	MeshDescriptions.Add(MoveTemp(MeshDescription));
 
 	// Update the skeletal mesh from the description
 	FStaticToSkeletalMeshConverter::FInitializationParams Parameters;
@@ -2132,7 +2133,7 @@ void FGeometryCollectionEngineConversion::ConvertCollectionToSkeletalMesh(const 
 	
 	FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
 		&OutSkeletalMesh,
-		MeshDescriptions,
+		MoveTemp(MeshDescriptions),
 		OutSkeleton.GetReferenceSkeleton(),
 		Parameters);
 

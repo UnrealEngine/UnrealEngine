@@ -113,6 +113,9 @@ struct FStaticToSkeletalMeshConverter
 		
 		/** Vertex attribute names, as defined in the mesh description, that need to be enabled for render. */
 		TConstArrayView<FName> VertexAttributesForRender;
+
+		/** If false, only the mesh descriptions are committed and the LOD models are built by the next skeletal mesh build (e.g. PostEditChange). */
+		bool bBuildImportedModel = true;
 	};
 	
 	/** Create a skeletal mesh from a list of mesh description objects and a reference skeleton. If any mesh description
@@ -126,6 +129,14 @@ struct FStaticToSkeletalMeshConverter
 	static SKELETALMESHUTILITIESCOMMON_API bool InitializeSkeletalMeshFromMeshDescriptions(
 		USkeletalMesh* InSkeletalMesh,
 		TArrayView<const FMeshDescription*> InMeshDescriptions,
+		const FReferenceSkeleton& InReferenceSkeleton,
+		const FInitializationParams& InParams = {}
+		);
+
+	/** Same as above, but moves the mesh descriptions into the skeletal mesh instead of copying them. */
+	static SKELETALMESHUTILITIESCOMMON_API bool InitializeSkeletalMeshFromMeshDescriptions(
+		USkeletalMesh* InSkeletalMesh,
+		TArray<FMeshDescription>&& InMeshDescriptions,
 		const FReferenceSkeleton& InReferenceSkeleton,
 		const FInitializationParams& InParams = {}
 		);
