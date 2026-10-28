@@ -4,6 +4,7 @@
 
 #include "Algo/Accumulate.h"
 #include "Algo/MaxElement.h"
+#include "Algo/Replace.h"
 #include "Algo/Sort.h"
 #include "Algo/Unique.h"
 #include "Async/ParallelFor.h"
@@ -82,6 +83,8 @@ private:
 
 	[[nodiscard]] bool TryLoadWorkerVersions(FStringView ActiveTargetReceiptPath, FStringView ActiveWorkerPackagePath);
 
+	[[nodiscard]] bool HasSameFilesAndEnvironment(const UE::DerivedData::FBuildWorker& Worker) const;
+
 private:
 	const FStringView TargetReceiptPath;
 	const FTargetReceiptBuildWorkerParams Params;
@@ -94,6 +97,7 @@ private:
 	TMap<FString, FString> Environment;
 
 	UE::FSharedString LocalLaunchPath;
+	FString RemoteLaunchDirectory;
 	FDateTime MostRecentFileModTime;
 
 	IFileManager& FileManager = IFileManager::Get();
@@ -165,6 +169,7 @@ TOptional<UE::DerivedData::FBuildWorker> FTargetReceiptBuildWorkerBuilder::Build
 	{
 		File->bExecutable = true;
 		LocalLaunchPath = File->LocalPath;
+		RemoteLaunchDirectory = FPathViews::GetPath(File->RemotePath);
 	}
 	else
 	{
@@ -281,7 +286,9 @@ TOptional<UE::DerivedData::FBuildWorker> FTargetReceiptBuildWorkerBuilder::Build
 
 	if (WorkerPackageModTime > MostRecentFileModTime && !Params.bAlwaysBuild)
 	{
-		if (TOptional<UE::DerivedData::FBuildWorker> Worker = Registry.LoadWorker(ActiveWorkerPackagePath))
+		// The receipt may reference a different set of files than the package without any file being newer.
+		TOptional<UE::DerivedData::FBuildWorker> Worker = Registry.LoadWorker(ActiveWorkerPackagePath);
+		if (Worker && HasSameFilesAndEnvironment(*Worker))
 		{
 			UE_LOGFMT(LogTargetReceiptBuildWorker, Verbose,
 				"Files referenced by the target receipt have not been modified since the build worker package was created. "
@@ -539,10 +546,16 @@ FTargetReceiptBuildWorkerBuilder::FFileMetaData* FTargetReceiptBuildWorkerBuilde
 		// Files within this local directory are remapped to a directory within the worker root
 		// that is named the same as the environment variable. That path needs to be added to the
 		// environment of the worker to allow it to resolve these files when it executes.
-		FPathViews::Append(RemotePath, "..", "..", "..", EnvVarName);
-		Environment.Emplace(EnvVarName, RemotePath);
-		FPathViews::Append(RemotePath, RelativePath);
+		// The path in the environment is relative to the directory that contains the worker executable.
+		TStringBuilder<64> EnvVarPath;
+		UE::String::ParseTokensMultiple(RemoteLaunchDirectory, {TEXT('/'), TEXT('\\')},
+			[&EnvVarPath](FStringView) { FPathViews::Append(EnvVarPath, TEXTVIEW("..")); },
+			UE::String::EParseTokensOptions::SkipEmpty);
+		FPathViews::Append(EnvVarPath, EnvVarName);
+		Environment.Emplace(EnvVarName, EnvVarPath);
 		FPathViews::Append(LocalPath, EnvVarValue, RelativePath);
+		FPathViews::Append(RemotePath, EnvVarName, RelativePath);
+		Algo::Replace(RemotePath, TEXT('\\'), TEXT('/'));
 	}
 
 	FDateTime ModTime = FileManager.GetTimeStamp(*LocalPath);
@@ -652,6 +665,60 @@ bool FTargetReceiptBuildWorkerBuilder::TryLoadWorkerVersions(FStringView ActiveT
 	}
 
 	return true;
+}
+
+bool FTargetReceiptBuildWorkerBuilder::HasSameFilesAndEnvironment(const UE::DerivedData::FBuildWorker& Worker) const
+{
+	TMap<FString, bool> RemotePathToExecutable;
+	RemotePathToExecutable.Reserve(LocalPathToMetaData.Num());
+	for (const TPair<UE::FSharedString, FFileMetaData>& It : LocalPathToMetaData)
+	{
+		RemotePathToExecutable.Add(It.Value.RemotePath, It.Value.bExecutable);
+	}
+
+	// Read the saved worker directly because this module does not link the module that implements FBuildWorker.
+	const FCbObject& WorkerObject = Worker.Save();
+
+	if (!FString(WorkerObject[ANSITEXTVIEW("Path")].AsString()).Equals(LocalPathToMetaData[LocalLaunchPath].RemotePath, ESearchCase::CaseSensitive))
+	{
+		return false;
+	}
+
+	int32 MatchingFileCount = 0;
+	bool bHasOtherFiles = false;
+	for (const bool bExecutable : {true, false})
+	{
+		for (FCbFieldView File : WorkerObject.FindView(bExecutable ? ANSITEXTVIEW("Executables") : ANSITEXTVIEW("Files")))
+		{
+			const bool* bExpectedExecutable = RemotePathToExecutable.Find(FString(File[ANSITEXTVIEW("Path")].AsString()));
+			if (bExpectedExecutable && *bExpectedExecutable == bExecutable)
+			{
+				++MatchingFileCount;
+			}
+			else
+			{
+				bHasOtherFiles = true;
+			}
+		}
+	}
+
+	int32 MatchingEnvironmentCount = 0;
+	bool bHasOtherEnvironment = false;
+	for (FCbFieldView Variable : WorkerObject.FindView(ANSITEXTVIEW("Environment")))
+	{
+		const FString* ExpectedValue = Environment.Find(FString(Variable[ANSITEXTVIEW("Name")].AsString()));
+		if (ExpectedValue && ExpectedValue->Equals(FString(Variable[ANSITEXTVIEW("Value")].AsString()), ESearchCase::CaseSensitive))
+		{
+			++MatchingEnvironmentCount;
+		}
+		else
+		{
+			bHasOtherEnvironment = true;
+		}
+	}
+
+	return !bHasOtherFiles && MatchingFileCount == RemotePathToExecutable.Num() &&
+		!bHasOtherEnvironment && MatchingEnvironmentCount == Environment.Num();
 }
 
 TOptional<UE::DerivedData::FBuildWorker> CreateBuildWorkerFromTargetReceipt(
