@@ -188,6 +188,10 @@ abstract class RoboLogger {
 
 export class ContextualLogger extends RoboLogger {
     readonly context: string;
+    // The bot/node/edge this logger's lines are filed under.
+    readonly fields: Readonly<LogFields>
+    // Lines are printed but never fed back to viewers.
+    readonly unstored: boolean
     protected childLogger : winston.Logger
 
     /**
@@ -211,7 +215,11 @@ export class ContextualLogger extends RoboLogger {
     constructor(context: string, parentLogger: winston.Logger | undefined, fields: LogFields & { unstored?: boolean });
     constructor(context: string, parentLogger?: winston.Logger, fields?: LogFields & { unstored?: boolean }) {
         super()
-        const meta = { ...ContextualLogger.createContextMetaObj(context), ...ContextualLogger.definedFields(fields) }
+        const defined = ContextualLogger.definedFields(fields)
+        const meta = { ...ContextualLogger.createContextMetaObj(context), ...defined }
+        const { unstored, ...owned } = defined
+        this.fields = owned
+        this.unstored = !!unstored
         if (parentLogger) {
             this.childLogger = parentLogger.child(meta)
         }
@@ -249,7 +257,7 @@ export class ContextualLogger extends RoboLogger {
      */
     createChild(context: string) : ContextualLogger {
         const newContext = `${this.context}:${context}`
-        return new ContextualLogger(newContext, this.childLogger)
+        return new ContextualLogger(newContext, this.childLogger, { ...this.fields, unstored: this.unstored })
     }
 
 }

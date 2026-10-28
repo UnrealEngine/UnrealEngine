@@ -501,8 +501,6 @@ class RoboWebApp implements AppInterface {
 	.api-header { display: flex; align-items: center; padding: 0.5em 1em; border-bottom: 1px solid var(--rm-table-border, #ddd); }
 	.api-header img { height: 2em; margin-right: 0.75em; }
 	.api-header h1 { margin: 0; font-size: 1rem; font-weight: 600; opacity: 0.8; }
-	.api-header .spacer { flex: 1 1 auto; }
-	.api-header a { font-size: 0.875rem; }
 	pre.api-output { margin: 1em; padding: 1em; border: 1px solid var(--rm-table-border, #ddd); border-radius: 4px; background: var(--rm-card-bg, #fafafa); overflow: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85rem; white-space: pre-wrap; word-break: break-word; }
 </style>
 </head>
@@ -510,8 +508,6 @@ class RoboWebApp implements AppInterface {
 <div class="api-header">
 	<a href="/"><img id="logoimg" src="/img/logo.png" alt="Robomerge"></a>
 	<h1>${title}</h1>
-	<span class="spacer"></span>
-	<a href="/">Back to dashboard</a>
 </div>
 <pre class="api-output">${escaped}</pre>
 </body>
@@ -1066,10 +1062,16 @@ class RoboWebApp implements AppInterface {
 		return await this.sendMessage('doNodeOp', [botname, nodeName, nodeOp, this.getQueryFromSecure()])
 	}
 
-	@SecureHandler('GET', '/api/p4tasks', {requiredTags: ['fte']})
+	// Running Perforce commands, masked like the log viewer; see listP4Tasks for who sees which.
+	@SecureHandler('GET', '/api/p4tasks', {headers: [['Cache-Control', 'no-store']]})
 	async getP4Tasks() {
-		const data = (await this.sendMessage('getp4tasks')).data || []
-		return this.wantsHtml() ? this.wrapApiHtml(JSON.stringify(data, null, 2), 'P4 Tasks') : data
+		const data = RoboWebApp.noStore(await this.sendMessage('getp4tasks', [await this.getLogQuery()]))
+		if (!Array.isArray(data) || !this.wantsHtml()) {
+			return data
+		}
+		// The page's own headers replace the route's, so it needs no-store as well.
+		const page = this.wrapApiHtml(JSON.stringify(data, null, 2), 'P4 Tasks')
+		return { ...page, headers: [...page.headers, ['Cache-Control', 'no-store']] }
 	}
 
 	// Admin tweakables panel: live, admin-only, ephemeral overrides. See
@@ -1651,13 +1653,14 @@ export class OperationUrlHelper {
 // at registration time, plus the `secure` marker SecureHandler sets. Exported so
 // mcp-tests.ts can pin the security contract of POST /mcp without a socket.
 // Test hook: a web app whose bot process is a stub, signed in as the given user.
-export function __logAppForTest(authData: AuthData, url: string, sendMessage: (msg: string, args?: any[]) => any) {
-	const app: any = new RoboWebApp({url: new URL(url), cookies: ''} as any, true,
+export function __logAppForTest(authData: AuthData, url: string, sendMessage: (msg: string, args?: any[]) => any, headers?: {[name: string]: string}) {
+	const app: any = new RoboWebApp({url: new URL(url), cookies: '', headers} as any, true,
 		{sendMessage} as any, 'https://robomerge.test', new ContextualLogger('LogAppTest'))
 	app.authData = authData
 	return {
 		getLogs: (): Promise<any> => app.getLogs(),
 		getLogSources: (): Promise<any> => app.getLogSources(),
+		getP4Tasks: (): Promise<any> => app.getP4Tasks(),
 		getQueryFromSecure: (): {[key: string]: string} => app.getQueryFromSecure()
 	}
 }
@@ -1679,4 +1682,9 @@ export const __mcpRouteForTest: {verb: string, route: RegExp, secure: boolean} =
 	verb: (RoboWebApp.prototype as any).mcp.verb,
 	route: (RoboWebApp.prototype as any).mcp.route,
 	secure: (RoboWebApp.prototype as any).mcp.secure === true
+}
+
+export const __p4TasksRouteForTest: {secure: boolean, opts?: SecureRequestOpts} = {
+	secure: (RoboWebApp.prototype as any).getP4Tasks.secure === true,
+	opts: (RoboWebApp.prototype as any).getP4Tasks.opts
 }
