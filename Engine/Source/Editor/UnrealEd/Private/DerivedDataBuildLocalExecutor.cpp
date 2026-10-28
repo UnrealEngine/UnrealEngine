@@ -47,12 +47,100 @@
 #include "Trace/Detail/Channel.h"
 #include "UObject/NameTypes.h"
 
+#if PLATFORM_WINDOWS
+#include "Algo/Sort.h"
+#include "Windows/AllowWindowsPlatformTypes.h"
+#include "Windows/WindowsHWrapper.h"
+#include "Windows/HideWindowsPlatformTypes.h"
+#endif
+
 #include <atomic>
 
 namespace UE::DerivedData
 {
 
 DEFINE_LOG_CATEGORY_STATIC(LogDerivedDataBuildLocalExecutor, Log, All);
+
+/** Launches the worker with its environment variables added to the environment of this process. */
+static FProcHandle CreateWorkerProc(const TCHAR* WorkerPath, const TCHAR* Params, const TCHAR* WorkingDirectory, const TMap<FString, FString>& Environment)
+{
+#if PLATFORM_WINDOWS
+	if (!Environment.IsEmpty())
+	{
+		// FString comparison and hashing ignore case, as do environment variable names on Windows.
+		TArray<FString> Variables;
+		if (WCHAR* ParentVariables = ::GetEnvironmentStringsW())
+		{
+			for (const WCHAR* Variable = ParentVariables; *Variable; Variable += FCStringWide::Strlen(Variable) + 1)
+			{
+				const FStringView VariableView(Variable);
+				// Skip the first character to keep per-drive variables such as "=C:=C:\".
+				const int32 NameLen = VariableView.Find(TEXTVIEW("="), 1);
+				if (!Environment.Contains(FString(NameLen == INDEX_NONE ? VariableView : VariableView.Left(NameLen))))
+				{
+					Variables.Emplace(VariableView);
+				}
+			}
+			::FreeEnvironmentStringsW(ParentVariables);
+		}
+		for (const TPair<FString, FString>& Variable : Environment)
+		{
+			Variables.Emplace(WriteToString<256>(Variable.Key, TEXT('='), Variable.Value));
+		}
+		Algo::Sort(Variables);
+
+		TArray<WCHAR> EnvironmentBlock;
+		for (const FString& Variable : Variables)
+		{
+			EnvironmentBlock.Append(*Variable, Variable.Len() + 1);
+		}
+		EnvironmentBlock.Add(TEXT('\0'));
+
+		STARTUPINFOW StartupInfo{.cb = sizeof(STARTUPINFOW)};
+		PROCESS_INFORMATION ProcessInfo{};
+		for (int32 Attempt = 1;; ++Attempt)
+		{
+			// CreateProcessW may modify the command line.
+			FString CommandLine = FString::Printf(TEXT("\"%s\" %s"), WorkerPath, Params);
+			if (::CreateProcessW(nullptr, CommandLine.GetCharArray().GetData(), nullptr, nullptr, /*bInheritHandles*/ false,
+				NORMAL_PRIORITY_CLASS | CREATE_UNICODE_ENVIRONMENT, EnvironmentBlock.GetData(), WorkingDirectory, &StartupInfo, &ProcessInfo))
+			{
+				break;
+			}
+
+			// Launching many processes at once fails intermittently with these errors.
+			const uint32 Error = ::GetLastError();
+			if ((Error == ERROR_NOT_ENOUGH_MEMORY || Error == ERROR_OUTOFMEMORY) && Attempt < 10)
+			{
+				FPlatformProcess::Sleep(0.1f * Attempt);
+				continue;
+			}
+
+			UE_LOGFMT(LogDerivedDataBuildLocalExecutor, Warning,
+				"Failed to launch '{WorkerPath}' with error {Error} after {Attempts} attempts.", WorkerPath, Error, Attempt);
+			return FProcHandle();
+		}
+		::CloseHandle(ProcessInfo.hThread);
+		return FProcHandle(ProcessInfo.hProcess);
+	}
+#endif
+
+	const bool bLaunchDetached = false;
+	const bool bLaunchHidden = false;
+	const bool bLaunchReallyHidden = false;
+	const int PriorityModifier = 0;
+	return FPlatformProcess::CreateProc(
+		WorkerPath,
+		Params,
+		bLaunchDetached,
+		bLaunchHidden,
+		bLaunchReallyHidden,
+		nullptr,
+		PriorityModifier,
+		WorkingDirectory,
+		nullptr,
+		nullptr);
+}
 
 /**
  * This implements a simple local build worker executor which spawns all jobs
@@ -230,30 +318,34 @@ public:
 
 		// Launch the worker process and wait for it to complete.
 
-		// TODO: Handle Worker.IterateEnvironment(...)
+		// Paths in the worker environment are relative to the directory containing the worker executable.
+		TMap<FString, FString> Environment;
+		Worker.IterateEnvironment([&Environment, &WorkerPath](FUtf8StringView Name, FUtf8StringView Value)
+		{
+			FString EnvironmentValue(Value);
+			if (EnvironmentValue.StartsWith(TEXT(".")))
+			{
+				EnvironmentValue = FPaths::ConvertRelativePathToFull(FString(FPathViews::GetPath(WorkerPath)) / EnvironmentValue);
+				FPaths::MakePlatformFilename(EnvironmentValue);
+			}
+			Environment.Emplace(FString(Name), MoveTemp(EnvironmentValue));
+		});
 
-		const bool bLaunchDetached = false;
-		const bool bLaunchHidden = false;
-		const bool bLaunchReallyHidden = false;
-		uint32 ProcessID = 0;
-		const int PriorityModifier = 0;
-		const TCHAR* WorkingDirectory = *BuildRoot;
-		FProcHandle ProcHandle = FPlatformProcess::CreateProc(
-			*WorkerPath,
-			TEXT("-Build=Build.action"),
-			bLaunchDetached,
-			bLaunchHidden,
-			bLaunchReallyHidden,
-			&ProcessID,
-			PriorityModifier,
-			WorkingDirectory,
-			nullptr,
-			nullptr);
+		FProcHandle ProcHandle = CreateWorkerProc(*WorkerPath, TEXT("-Build=Build.action"), *BuildRoot, Environment);
+		if (!ProcHandle.IsValid())
+		{
+			UE_LOGFMT(LogDerivedDataBuildLocalExecutor, Warning,
+				"Failed to launch worker {WorkerName} for '{Name}' at '{BuildRoot}' with worker '{WorkerPath}'.",
+				Worker.GetName(), Action.GetName(), BuildRoot, WorkerPath);
+			return OnComplete({Action.GetKey(), {}, {}, EStatus::Error});
+		}
 
 		FPlatformProcess::WaitForProc(ProcHandle);
 
 		int32 ExitCode = -1;
-		if (!FPlatformProcess::GetProcReturnCode(ProcHandle, &ExitCode) || ExitCode != 0)
+		const bool bHasExitCode = FPlatformProcess::GetProcReturnCode(ProcHandle, &ExitCode);
+		FPlatformProcess::CloseProc(ProcHandle);
+		if (!bHasExitCode || ExitCode != 0)
 		{
 			UE_LOGFMT(LogDerivedDataBuildLocalExecutor, Warning,
 				"Worker {WorkerName} exited with code {ExitCode} for '{Name}' at '{BuildRoot}' with worker '{WorkerPath}'.",
