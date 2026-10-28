@@ -80,6 +80,18 @@ BINKMEDIAPLAYER_API void BinkGetHDRSettings(int32& OutTonemap, int32& OutNits);
 // Nulls out both pointers. Safe to call from the game thread.
 BINKMEDIAPLAYER_API void BinkCloseOnRenderThread(struct BINK*& InOutBnk, struct FBinkTextures*& InOutTextures);
 
+// Lists a just-opened movie under its file name so a DuplicateIfLoaded open can share it; the first open of a file is the one listed.
+void BinkRegisterFilenameToBinkHandle(const FString& FileName, struct BINK* Bnk, struct FBinkTextures* Textures);
+
+// Shares the listed movie with this file name, counting one more user, and returns false when no such movie is open.
+bool BinkFindByFileName(const FString& FileName, struct BINK*& OutBnk, struct FBinkTextures*& OutTextures);
+
+// Number of users sharing this listed movie, or 0 when it is not listed.
+int32 BinkGetRefCountOfBinkHandle(struct BINK* Bnk);
+
+// Counts one user fewer of this listed movie and returns how many are left; 0 means the caller may close it.
+int32 BinkUnregisterBinkHandle(struct BINK* Bnk);
+
 // Serializes the BinkHLOpen -> BinkHLRegisterTextureBuffers window against
 // BinkHLProcess. BinkHLOpen publishes the new Bink to the global HL list with
 // NULL plane buffers (BINKNOFRAMEBUFFERS); if the render thread runs

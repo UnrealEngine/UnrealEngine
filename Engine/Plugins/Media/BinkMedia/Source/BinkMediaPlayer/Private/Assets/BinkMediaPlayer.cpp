@@ -8,6 +8,7 @@
 #include "BinkMovieStreamer.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/Texture.h"
+#include "Misc/Optional.h"
 #include "Misc/Paths.h"
 #include "RenderingThread.h"
 
@@ -64,6 +65,7 @@ UBinkMediaPlayer::UBinkMediaPlayer( const FObjectInitializer& ObjectInitializer 
 	, StartImmediately(true)
 	, DelayedOpen(true)
 	, PrimeFirstFrame(false)
+	, DuplicateIfLoaded(false)
 	, BinkDestinationUpperLeft(0,0)
 	, BinkDestinationLowerRight(1,1)
 	, BinkBufferMode(BMASM_Bink_Stream)
@@ -370,6 +372,9 @@ bool UBinkMediaPlayer::Open(const FString& Url)
 		return false;
 	}
 
+	// Listed so a player with DuplicateIfLoaded can share this movie; the listing changes nothing for this player.
+	BinkRegisterFilenameToBinkHandle(FPaths::GetCleanFilename(Url), bnk, bink_textures);
+
 	paused      = false;
 	reached_end = false;
 	CurrentHasSubtitles = 0;
@@ -412,6 +417,12 @@ bool UBinkMediaPlayer::Open(const FString& Url)
 
 void UBinkMediaPlayer::Close() 
 {
+	// Opt-in behavior, gated on SetPreCloseCallback: anything still using this video lets go of it before it is released below.
+	if (PreCloseCallback)
+	{
+		PreCloseCallback(*this);
+	}
+
 	SetTickableTickType(ETickableTickType::Never);
 	if(bnk) 
 	{
@@ -424,6 +435,7 @@ void UBinkMediaPlayer::Close()
 
 		BinkCloseOnRenderThread(bnk, bink_textures);
 	}
+	bIsDuplicate = false;
 	CurrentUrl = FString();
 	HandleMediaPlayerMediaClosed();
 }
@@ -446,8 +458,19 @@ void UBinkMediaPlayer::InitializePlayer()
 
 		bool OpenedSuccessfully = false;
 
+		// Opt-in behavior, gated on DuplicateIfLoaded: shares the movie with this file name if it is already open instead of opening it again; players without it open their own copy.
+		if (DuplicateIfLoaded)
+		{
+			OpenedSuccessfully = OpenDuplicate(FPaths::GetCleanFilename(URL));
+			UE_LOGF(LogBinkMoviePlayer, Verbose, "Duplicate open of [%ls]: shared=%d player=[%ls]", *FPaths::GetCleanFilename(URL), OpenedSuccessfully ? 1 : 0, *GetName());
+		}
+
 		FString FullUrl = FPaths::ConvertRelativePathToFull(FPaths::IsRelative(URL) ? BINKCONTENTPATH / URL : URL);
-		OpenedSuccessfully = Open(FullUrl);
+
+		if (!OpenedSuccessfully)
+		{
+			OpenedSuccessfully = Open(FullUrl);
+		}
 
 		// Retries only after the open failed and only with paths a game supplied through BinkMediaSetFilenameRetryOnFailure; with no callback set nothing is retried.
 		for (int32 RetryIndex = 0; !OpenedSuccessfully; ++RetryIndex)
@@ -481,6 +504,12 @@ void UBinkMediaPlayer::InitializePlayer()
 
 	SetLooping(Looping);
 
+	// A duplicate shows the same playback as the movie's other users, so opening it never starts or pauses that playback.
+	if (bIsDuplicate)
+	{
+		return;
+	}
+
 	// Bink only decodes players that are playing, so leave it playing until Tick sees the first frame.
 	bPrimingFirstFrame = bnk && !StartImmediately && PrimeFirstFrame;
 
@@ -488,6 +517,24 @@ void UBinkMediaPlayer::InitializePlayer()
 	{
 		SetRate(StartImmediately ? 1 : 0);
 	}
+}
+
+bool UBinkMediaPlayer::OpenDuplicate(const FString& FileName)
+{
+	if (!BinkFindByFileName(FileName, bnk, bink_textures))
+	{
+		return false;
+	}
+
+	bIsDuplicate = true;
+	bPrimingFirstFrame = false;
+	paused = false;
+	reached_end = false;
+	CurrentHasSubtitles = 0;
+
+	SetTickableTickType(ETickableTickType::Conditional);
+	HandleMediaPlayerMediaOpened(URL);
+	return true;
 }
 
 void UBinkMediaPlayer::HandleMediaPlayerMediaClosed() 
@@ -604,6 +651,14 @@ void UBinkMediaPlayer::UpdateTexture(const UTexture *tex, FRHICommandListImmedia
 	// (from the DrawBinks render command which executes before UpdateDeferredResource).
 	S32 draw_flags = srgb_decode ? (S32)0x80000000 : 0;
 
+	// A shared movie's pictures are also drawn by its other users with their own settings, so these settings and this draw happen together; players that share nothing take no lock.
+	TOptional<FScopeLock> SharedDrawLock;
+
+	if (bIsDuplicate)
+	{
+		SharedDrawLock.Emplace(&GBinkHLProcessLock);
+	}
+
 	bink_textures->SetRenderTarget(ref.GetReference(), ERenderTargetLoadAction::EClear);
 
 	bink_textures->SetHDRSettings(tonemap, 1.0f, output_nits);
@@ -701,6 +756,11 @@ void UBinkMediaPlayer::SetUserData(int32 Slot, void* Data)
 void* UBinkMediaPlayer::GetUserData(int32 Slot) const
 {
 	return (Slot >= 0 && Slot < NumUserDataSlots) ? UserData[Slot] : nullptr;
+}
+
+void UBinkMediaPlayer::SetPreCloseCallback(TFunction<void(UBinkMediaPlayer& Player)> Callback)
+{
+	PreCloseCallback = MoveTemp(Callback);
 }
 
 FIntPoint UBinkMediaPlayer::GetDimensions() const

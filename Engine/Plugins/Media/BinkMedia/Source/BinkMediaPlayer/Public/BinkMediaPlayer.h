@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "Templates/Function.h"
 #include "Tickable.h"
 #include "Delegates/DelegateCombinations.h"
 #include "RHI.h"
@@ -27,6 +28,9 @@ extern BINKMEDIAPLAYER_API void BinkMediaSetFilenameRetryOnFailure(FBinkRetryOnF
  * pointer unsynchronised. The only route in, since RegisterMovieStreamer takes but does not give.
  */
 extern BINKMEDIAPLAYER_API TSharedPtr<IMovieStreamer, ESPMode::ThreadSafe> BinkGetMovieStreamer();
+
+/** Decodes the next picture of every playing Bink right now, holding the lock that keeps a Bink still being opened out of the decode. Every BinkHLProcess call goes through here. */
+extern BINKMEDIAPLAYER_API void BinkProcessNow();
 
 /**
  * Enumerates available bink buffering modes.
@@ -406,6 +410,12 @@ public:
 	/** Returns the pointer stored in a user data slot (0-7), or null. */
 	BINKMEDIAPLAYER_API void* GetUserData(int32 Slot) const;
 
+	/** Opt-in: called on the game thread at the start of Close, before the video and its textures are released; an empty callback removes it. */
+	BINKMEDIAPLAYER_API void SetPreCloseCallback(TFunction<void(UBinkMediaPlayer& Player)> Callback);
+
+	/** True while this player shares a movie that was already open, through DuplicateIfLoaded. */
+	bool IsDuplicate() const { return bIsDuplicate; }
+
 	/** Gets an event delegate that is invoked when media has been opened or closed. */
 	DECLARE_EVENT(UBinkMediaPlayer, FOnMediaChanged)
 	BINKMEDIAPLAYER_API FOnMediaChanged& OnMediaChanged();
@@ -459,6 +469,10 @@ public:
 	/** With Start Immediately off, decode and hold the first frame on open; otherwise the texture stays black until the first Play, which shows as a black frame when swapped in. */
 	UPROPERTY(EditAnywhere, Category=Playback)
 	uint32 PrimeFirstFrame:1;
+
+	/** Opt-in per player: when a movie with the same file name is already open, share it instead of opening it again, so every user sees the same pictures at the same time. */
+	UPROPERTY(EditAnywhere, Category=Playback)
+	uint32 DuplicateIfLoaded:1;
 
 	/** Used to specify the sounds to open at playback. */
 	UPROPERTY(EditAnywhere, Category=Playback)
@@ -526,6 +540,10 @@ public:
 	bool IsTickable() const { return true; }
 
 	bool Open(const FString& Url);
+
+	// Shares the already-open movie with this file name instead of opening it; false when it is not open.
+	bool OpenDuplicate(const FString& FileName);
+
 	void Close();
 	bool IsReady() const { return bnk != NULL; }
 	BINKMEDIAPLAYER_API void UpdateTexture(const UTexture* tex, FRHICommandListImmediate &RHICmdList, FTextureRHIRef ref, void *nativePtr, int width, int height, bool isEditor, bool tonemap, int output_nits, float alpha, bool srgb_decode, bool is_hdr);
@@ -542,11 +560,17 @@ public:
 	// True from an open with PrimeFirstFrame until Bink decodes the first frame or playback is changed.
 	bool bPrimingFirstFrame = false;
 
+	// True from an open that shared an already-open movie through DuplicateIfLoaded until Close.
+	bool bIsDuplicate = false;
+
 	// Number of user data slots on each player.
 	static constexpr int32 NumUserDataSlots = 8;
 
 	// Caller-owned pointers set with SetUserData.
 	void* UserData[NumUserDataSlots] = {};
+
+	// Set with SetPreCloseCallback, run at the start of Close.
+	TFunction<void(UBinkMediaPlayer& Player)> PreCloseCallback;
 	FDelegateHandle overlayHook;
 
 };

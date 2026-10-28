@@ -2,6 +2,7 @@
 //   Licenced under the Unreal Engine EULA 
 
 #include "BinkFunctionLibrary.h"
+#include "BinkMediaPlayer.h"
 #include "BinkMediaPlayerPrivate.h"
 #include "BinkMoviePlayerSettings.h"
 #include "Engine/GameViewportClient.h"
@@ -85,12 +86,98 @@ void BinkGetHDRSettings(int32& OutTonemap, int32& OutNits)
 
 FCriticalSection GBinkHLProcessLock;
 
+void BinkProcessNow()
+{
+	FScopeLock HLLock(&GBinkHLProcessLock);
+	BinkHLProcess();
+}
+
+// One open movie and the number of players using it.
+struct FBinkOpenMovie
+{
+	struct BINK* Bnk = nullptr;
+	FBinkTextures* Textures = nullptr;
+	int32 RefCount = 0;
+};
+
+// Movies opened through this module, by file name; only touched under GBinkOpenMoviesLock, which never waits on a decode.
+static TMap<FString, FBinkOpenMovie> GBinkOpenMovies;
+static FCriticalSection GBinkOpenMoviesLock;
+
+void BinkRegisterFilenameToBinkHandle(const FString& FileName, struct BINK* Bnk, struct FBinkTextures* Textures)
+{
+	FScopeLock OpenMoviesLock(&GBinkOpenMoviesLock);
+
+	if (Bnk != nullptr && !GBinkOpenMovies.Contains(FileName))
+	{
+		GBinkOpenMovies.Add(FileName, FBinkOpenMovie{ Bnk, Textures, 1 });
+	}
+}
+
+bool BinkFindByFileName(const FString& FileName, struct BINK*& OutBnk, struct FBinkTextures*& OutTextures)
+{
+	FScopeLock OpenMoviesLock(&GBinkOpenMoviesLock);
+	FBinkOpenMovie* OpenMovie = GBinkOpenMovies.Find(FileName);
+
+	if (OpenMovie == nullptr)
+	{
+		return false;
+	}
+
+	++OpenMovie->RefCount;
+	OutBnk = OpenMovie->Bnk;
+	OutTextures = OpenMovie->Textures;
+	return true;
+}
+
+int32 BinkGetRefCountOfBinkHandle(struct BINK* Bnk)
+{
+	FScopeLock OpenMoviesLock(&GBinkOpenMoviesLock);
+
+	for (const TPair<FString, FBinkOpenMovie>& OpenMovie : GBinkOpenMovies)
+	{
+		if (OpenMovie.Value.Bnk == Bnk)
+		{
+			return OpenMovie.Value.RefCount;
+		}
+	}
+
+	return 0;
+}
+
+int32 BinkUnregisterBinkHandle(struct BINK* Bnk)
+{
+	FScopeLock OpenMoviesLock(&GBinkOpenMoviesLock);
+
+	for (TMap<FString, FBinkOpenMovie>::TIterator It = GBinkOpenMovies.CreateIterator(); It; ++It)
+	{
+		if (It.Value().Bnk == Bnk)
+		{
+			if (--It.Value().RefCount > 0)
+			{
+				return It.Value().RefCount;
+			}
+
+			It.RemoveCurrent();
+			break;
+		}
+	}
+
+	return 0;
+}
+
 void BinkCloseOnRenderThread(struct BINK*& InOutBnk, struct FBinkTextures*& InOutTextures)
 {
 	HBINK OldBnk                = InOutBnk;
 	FBinkTextures* OldTextures  = InOutTextures;
 	InOutBnk      = nullptr;
 	InOutTextures = nullptr;
+
+	// A movie shared through DuplicateIfLoaded stays open until its last user closes it; a movie with a single user closes right away.
+	if (OldBnk && BinkUnregisterBinkHandle(OldBnk) > 0)
+	{
+		return;
+	}
 
 	if (OldBnk || OldTextures)
 	{
@@ -299,8 +386,7 @@ struct FBinkMediaPlayerModule : IModuleInterface, FTickableGameObject
 		{
 			// GBinkHLProcessLock keeps BinkHLProcess from decoding a Bink that the
 			// game thread has opened but not yet registered texture buffers for.
-			FScopeLock HLLock(&GBinkHLProcessLock);
-			BinkHLProcess();
+			BinkProcessNow();
 		});
 
 		UBinkFunctionLibrary::Bink_DrawOverlays();
