@@ -4,7 +4,6 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO.Compression;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -131,7 +130,7 @@ namespace UnrealBuildTool
 
 		private UnrealPluginLanguage? _upl = null;
 		private string _activeUPLFiles = "";
-		private string? _uplHashCode = null;
+		private IoHash? _uplHashCode = null;
 		private bool _arCorePluginEnabled = false;
 		private bool _facebookPluginEnabled = false;
 		private bool _eosSDKPluginEnabled = false;
@@ -2331,7 +2330,7 @@ LD_HWASAN=1 exec $cmd";
 		}
 
 		private string GetAllBuildSettings(AndroidToolChain toolChain, UnrealPluginLanguage upl, bool forDistribution, bool makeSeparateApks, bool packageDataInsideApk,
-			bool disableVerifyOBBOnStartUp, bool useExternalFilesDir, bool enableBundle, bool dontBundleLibrariesInAPK, bool usesZenStreaming, string templatesHashCode,
+			bool disableVerifyOBBOnStartUp, bool useExternalFilesDir, bool enableBundle, bool dontBundleLibrariesInAPK, bool usesZenStreaming, IoHash templatesHashCode,
 			bool requiresOBB)
 		{
 			// make the settings string - this will be char by char compared against last time
@@ -4874,7 +4873,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 			bool usesZenStreaming = File.Exists(zenProjectStoreFileName);
 
 			// check to see if any "meta information" is newer than last time we build
-			string templatesHashCode = GenerateTemplatesHashCode(engineDirectory);
+			IoHash templatesHashCode = GenerateTemplatesHashCode(new DirectoryReference(engineDirectory));
 			string currentBuildSettings = GetAllBuildSettings(toolChain, _upl!, forDistribution, makeSeparateApks, packageDataInsideApk, disableVerifyOBBOnStartUp, useExternalFilesDir, enableBundle, dontBundleLibrariesInAPK, usesZenStreaming, templatesHashCode, requiresOBB);
 
 			// do we match previous build settings?
@@ -6385,53 +6384,23 @@ popd
 			}
 		}
 
-		private static string GenerateTemplatesHashCode(string engineDir)
+		private static IoHash GenerateTemplatesHashCode(DirectoryReference engineDir)
 		{
-			string sourceDirectory = Path.Combine(engineDir, "Build", "Android", "Java");
+			DirectoryReference sourceDirectory = DirectoryReference.Combine(engineDir, "Build", "Android", "Java");
 
-			if (!Directory.Exists(sourceDirectory))
+			if (!DirectoryReference.Exists(sourceDirectory))
 			{
-				return "badpath";
+				return IoHash.Zero;
 			}
 
-#pragma warning disable CA5351 // Not used for cryptography, would be disruptive to users to change hash algo
-			using MD5 md5 = MD5.Create();
-#pragma warning restore CA5351
-			byte[]? totalHashBytes = null;
-
-			string[] sourceFiles = Directory.GetFiles(sourceDirectory, "*.*", SearchOption.AllDirectories);
-			foreach (string filename in sourceFiles)
+			using Blake3.Hasher hasher = Blake3.Hasher.New();
+			foreach (FileReference file in DirectoryReference.EnumerateFiles(sourceDirectory, "*.*", SearchOption.AllDirectories).Order())
 			{
-				using (FileStream stream = File.OpenRead(filename))
-				{
-					byte[] fileHashBytes = md5.ComputeHash(stream);
-					if (totalHashBytes != null)
-					{
-						int index = 0;
-						foreach (byte b in fileHashBytes)
-						{
-							totalHashBytes[index] ^= b;
-							index++;
-						}
-					}
-					else
-					{
-						totalHashBytes = fileHashBytes;
-					}
-				}
+				using FileStream stream = FileReference.Open(file, FileMode.Open, FileAccess.Read);
+				hasher.Update(IoHash.Compute(file.MakeRelativeTo(sourceDirectory)).ToByteArray());
+				hasher.Update(IoHash.Compute(stream).ToByteArray());
 			}
-
-			if (totalHashBytes != null)
-			{
-				string hashCode = "";
-				foreach (byte b in totalHashBytes)
-				{
-					hashCode += b.ToString("x2");
-				}
-				return hashCode;
-			}
-
-			return "empty";
+			return IoHash.FromBlake3(hasher);
 		}
 
 		private void UpdateGameActivity(string ndkArch, string engineDir, string unrealBuildPath, bool dontBundleLibrariesInAPK,

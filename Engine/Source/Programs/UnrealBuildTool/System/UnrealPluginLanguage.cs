@@ -662,9 +662,9 @@ namespace UnrealBuildTool
 		public static void SetTraceFilename() { s_globalTraceFilename = true; }
 		public static void ClearTraceFilename() { s_globalTraceFilename = false; }
 
-		public string GetUPLHash()
+		public IoHash GetUPLHash()
 		{
-			return ContentHash.MD5(_xDoc.ToString()).ToString();
+			return IoHash.Compute(_xDoc.ToString());
 		}
 
 		public bool MergeXML(XDocument mergeDoc, string filename, string pluginDir, List<(string UEArch, string NativeArch)> archs)
