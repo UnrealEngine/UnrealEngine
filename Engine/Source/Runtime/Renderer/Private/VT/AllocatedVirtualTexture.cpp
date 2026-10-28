@@ -2,12 +2,19 @@
 
 #include "AllocatedVirtualTexture.h"
 
+#include "HAL/IConsoleManager.h"
 #include "Misc/StringBuilder.h"
 #include "VT/VirtualTexturePoolConfig.h"
 #include "VT/VirtualTextureScalability.h"
 #include "VT/VirtualTextureSystem.h"
 #include "VT/VirtualTextureSpace.h"
 #include "VT/VirtualTexturePhysicalSpace.h"
+
+static TAutoConsoleVariable<int32> CVarVTOptimizedDestroy(
+	TEXT("r.VT.OptimizedDestroy"),
+	1,
+	TEXT("Unmap a destroyed virtual texture's pages by querying its page table region instead of scanning every mapping in each physical pool it used."),
+	ECVF_RenderThreadSafe);
 
 FAllocatedVirtualTexture::FAllocatedVirtualTexture(
 	FRHICommandListBase& RHICmdList,
@@ -158,13 +165,37 @@ void FAllocatedVirtualTexture::Destroy(FVirtualTextureSystem* System)
 		{
 			if (UniquePageTableLayers[PageTableIndex].PhysicalSpace)
 			{
-				UniquePhysicalSpaces.Add(UniquePageTableLayers[PageTableIndex].PhysicalSpace);
+				UniquePhysicalSpaces.AddUnique(UniquePageTableLayers[PageTableIndex].PhysicalSpace);
 			}
 		}
 
-		for (FVirtualTexturePhysicalSpace* PhysicalSpace : UniquePhysicalSpaces)
+		// The allocator's blocks tile this VT exactly and belong to nobody else, so they are the precise way to find its pages.
+		TArray<FVirtualTextureAllocator::FAllocatedBlock> AllocatedBlocks;
+		Space->GetAllocator().GetAllocatedBlocks(this, AllocatedBlocks);
+
+		if (CVarVTOptimizedDestroy.GetValueOnRenderThread() != 0)
 		{
-			PhysicalSpace->GetPagePool().UnmapAllPagesForSpace(System, Space->GetID(), VirtualAddress, WidthInTiles, HeightInTiles, MaxLevel);
+			// Each page table layer can enumerate exactly the pages mapped inside this VT's blocks, which is far cheaper
+			// than having every physical pool scan all of its mappings for ones that fall inside the region.
+			TArray<FMappedTexturePage> MappedPages;
+			for (uint32 LayerIndex = 0; LayerIndex < Space->GetNumPageTableLayers(); ++LayerIndex)
+			{
+				MappedPages.Reset();
+				Space->GetPageMapForPageTableLayer(LayerIndex).GetMappedPagesInBlocks(AllocatedBlocks, MappedPages);
+				for (FMappedTexturePage const& MappedPage : MappedPages)
+				{
+					FVirtualTexturePhysicalSpace* PhysicalSpace = System->GetPhysicalSpace(MappedPage.PhysicalSpaceID);
+					check(PhysicalSpace != nullptr);
+					verify(PhysicalSpace->GetPagePool().UnmapPageForRegionRelease(System, Space, LayerIndex, MappedPage.Page.vLogSize, MappedPage.Page.vAddress, MappedPage.pAddress));
+				}
+			}
+		}
+		else
+		{
+			for (FVirtualTexturePhysicalSpace* PhysicalSpace : UniquePhysicalSpaces)
+			{
+				PhysicalSpace->GetPagePool().UnmapAllPagesForSpace(System, Space->GetID(), VirtualAddress, WidthInTiles, HeightInTiles, MaxLevel);
+			}
 		}
 
 		for (int32 PageTableIndex = 0u; PageTableIndex < UniquePageTableLayers.Num(); ++PageTableIndex)
@@ -189,7 +220,7 @@ void FAllocatedVirtualTexture::Destroy(FVirtualTextureSystem* System)
 			const FTexturePageMap& PageMap = Space->GetPageMapForPageTableLayer(LayerIndex);
 
 			TArray<FMappedTexturePage> MappedPages;
-			PageMap.GetMappedPagesInRange(VirtualAddress, WidthInTiles, HeightInTiles, MappedPages);
+			PageMap.GetMappedPagesInBlocks(AllocatedBlocks, MappedPages);
 			if (MappedPages.Num() > 0)
 			{
 				TStringBuilder<2048> Message;

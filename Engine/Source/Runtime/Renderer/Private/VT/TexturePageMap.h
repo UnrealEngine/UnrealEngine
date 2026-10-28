@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "VirtualTextureAllocator.h"
 #include "VirtualTextureShared.h"
 #include "Containers/BinaryHeap.h"
 #include "Containers/HashTable.h"
@@ -100,7 +101,11 @@ public:
 	*/
 	void		MapPage(FVirtualTextureSpace* Space, FVirtualTexturePhysicalSpace* PhysicalSpace, uint32 PackedProducerHandle, uint8 MaxLevel, uint8 vLogSize, uint32 vAddress, uint8 Local_vLevel, uint16 pAddress);
 
-	void		GetMappedPagesInRange(uint32 vAddress, uint32 Width, uint32 Height, TArray<FMappedTexturePage>& OutMappedPages) const;
+	/**
+	 * Find all mapped pages, at any mip level, inside the given allocator blocks.
+	 * Pass the result of FVirtualTextureAllocator::GetAllocatedBlocks() to enumerate every page mapped for one allocated VT.
+	 */
+	void		GetMappedPagesInBlocks(TArrayView<FVirtualTextureAllocator::FAllocatedBlock const> Blocks, TArray<FMappedTexturePage>& OutMappedPages) const;
 
 	void		RefreshEntirePageTable(FVirtualTextureSystem* System, TArray< FPageTableUpdate >* Output);
 	void		ExpandPageTableUpdatePainters(FVirtualTextureSystem* System, FPageTableUpdate Update, TArray< FPageTableUpdate >* Output);

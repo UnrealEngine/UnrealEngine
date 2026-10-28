@@ -52,8 +52,16 @@ public:
 
 	/**
 	* Unmap all pages from the given address range in a space. Pages will remain resident in the pool, but no longer by mapped to any page table.
+	* This scans every mapping in the pool. Prefer FTexturePageMap::GetMappedPagesInBlocks() followed by UnmapPageForRegionRelease() for each result.
 	*/
 	void UnmapAllPagesForSpace(FVirtualTextureSystem* System, uint8 SpaceID, uint32 vAddress, uint32 Width, uint32 Height, uint32 MaxLevel);
+
+	/**
+	 * Unmap a single page table mapping, identified by the page table location it was mapped to with MapPage().
+	 * The page remains resident in the pool. Returns false if the physical page has no such mapping.
+	 * Only valid while every mapped page in the surrounding region is being unmapped, such as when an allocated VT is destroyed.
+	 */
+	bool UnmapPageForRegionRelease(FVirtualTextureSystem* System, FVirtualTextureSpace* Space, uint8 PageTableLayerIndex, uint8 vLogSize, uint32 vAddress, uint16 pAddress);
 
 	/**
 	 * Remap physical pages from one producer to another.

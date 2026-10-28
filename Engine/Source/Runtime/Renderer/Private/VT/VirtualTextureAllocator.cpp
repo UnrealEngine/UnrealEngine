@@ -515,6 +515,20 @@ uint32 FVirtualTextureAllocator::Alloc(FAllocatedVirtualTexture* VT)
 	return vAddress;
 }
 
+void FVirtualTextureAllocator::GetAllocatedBlocks(FAllocatedVirtualTexture const* VT, TArray<FAllocatedBlock>& OutBlocks) const
+{
+	const uint16 Key = reinterpret_cast<UPTRINT>(VT) / 16;
+	for (uint32 Index = HashTable.First(Key); HashTable.IsValid(Index); Index = HashTable.Next(Index))
+	{
+		FAddressBlock const& AddressBlock = AddressBlocks[Index];
+		if (AddressBlock.VT == VT)
+		{
+			check(AddressBlock.State == EBlockState::AllocatedTexture);
+			OutBlocks.Add(FAllocatedBlock{ AddressBlock.vAddress, AddressBlock.vLogSize });
+		}
+	}
+}
+
 void FVirtualTextureAllocator::Free(FAllocatedVirtualTexture* VT)
 {
 	// Find block index

@@ -47,6 +47,20 @@ public:
 	 */
 	RENDERER_API void Free(FAllocatedVirtualTexture* VT);
 
+	/** One power of two square of address space owned by a single allocated virtual texture. */
+	struct FAllocatedBlock
+	{
+		uint32 vAddress;
+		uint32 vLogSize;
+	};
+
+	/**
+	 * Append the blocks that exactly tile the given virtual texture's region.
+	 * Each block is a contiguous Morton address range at every mip level and no other virtual texture owns any address inside it.
+	 * A square power of two VT has one block. Anything else is has a set of adjacent blocks.
+	 */
+	RENDERER_API void GetAllocatedBlocks(FAllocatedVirtualTexture const* VT, TArray<FAllocatedBlock>& OutBlocks) const;
+
 	/** Get current number of allocations. */
 	inline uint32 GetNumAllocations() const { return NumAllocations; }
 

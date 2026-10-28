@@ -233,40 +233,81 @@ void FTexturePageMap::InvalidateUnmappedRootPage(FVirtualTextureSpace* Space, FV
 	Space->QueueUpdate(LayerIndex, vLogSize, vAddress, Local_vLevel, FIntVector::ZeroValue);
 }
 
-void FTexturePageMap::GetMappedPagesInRange(uint32 vAddress, uint32 Width, uint32 Height, TArray<FMappedTexturePage>& OutMappedPages) const
+void FTexturePageMap::GetMappedPagesInBlocks(TArrayView<FVirtualTextureAllocator::FAllocatedBlock const> Blocks, TArray<FMappedTexturePage>& OutMappedPages) const
 {
-	const uint32 vTileX0 = FMath::ReverseMortonCode2(vAddress);
-	const uint32 vTileY0 = FMath::ReverseMortonCode2(vAddress >> 1);
-	const uint32 vTileX1 = vTileX0 + Width;
-	const uint32 vTileY1 = vTileY0 + Height;
-	const uint32 vAddressMax = FMath::MortonCode2(vTileX1) | (FMath::MortonCode2(vTileY1) << 1);
-
-	uint32 PageIndex = Pages[PageListHead_Mapped].NextIndex;
-	uint32 CheckPageCount = 0u;
-	while (PageIndex != PageListHead_Mapped)
+	auto IsAddressInBlocks = [Blocks, this](uint32 vAddress)
 	{
-		const FPageEntry& Entry = Pages[PageIndex];
-		if (Entry.Page.vAddress >= vAddress && Entry.Page.vAddress < vAddressMax)
+		for (FVirtualTextureAllocator::FAllocatedBlock const& Block : Blocks)
 		{
-			const uint32 vTileX = FMath::ReverseMortonCode2(Entry.Page.vAddress);
-			const uint32 vTileY = FMath::ReverseMortonCode2(Entry.Page.vAddress >> 1);
-			if (vTileX >= vTileX0 &&
-				vTileY >= vTileY0 &&
-				vTileX < vTileX1 &&
-				vTileY < vTileY1)
+			if (vAddress >= Block.vAddress && vAddress < Block.vAddress + (1u << (vDimensions * Block.vLogSize)))
 			{
-				FMappedTexturePage& OutPage = OutMappedPages.AddDefaulted_GetRef();
-				OutPage.Page = Entry.Page;
-				OutPage.pAddress = Entry.pAddress;
-				OutPage.PhysicalSpaceID = Entry.PhysicalSpaceID;
-				OutPage.Local_vLevel = Entry.Local_vLevel;
+				return true;
 			}
 		}
+		return false;
+	};
 
-		PageIndex = Entry.NextIndex;
-		++CheckPageCount;
+	auto AddPage = [&OutMappedPages](FPageEntry const& Entry)
+	{
+		FMappedTexturePage& OutPage = OutMappedPages.AddDefaulted_GetRef();
+		OutPage.Page = Entry.Page;
+		OutPage.pAddress = Entry.pAddress;
+		OutPage.PhysicalSpaceID = Entry.PhysicalSpaceID;
+		OutPage.Local_vLevel = Entry.Local_vLevel;
+	};
+
+	// Pages mapped since the last BuildSortedKeys() are not in SortedKeys yet.
+	// Their page indices are kept so the sorted key pass below can reject them in constant time.
+	TSet<uint32, DefaultKeyFuncs<uint32>, TInlineSetAllocator<64>> PendingAddPageIndices;
+	for (const uint64 AddIndex : SortedAddIndexes)
+	{
+		const uint32 PageIndex = (uint32)AddIndex;
+		FPageEntry const& Entry = Pages[PageIndex];
+		if (IsAddressInBlocks(Entry.Page.vAddress))
+		{
+			PendingAddPageIndices.Add(PageIndex);
+			AddPage(Entry);
+		}
 	}
-	check(MappedPageCount == CheckPageCount);
+
+	// Each block is a contiguous Morton address range at every mip level, so each (block, level) pair is one binary search over the sorted keys.
+	const uint32 NumSortedKeys = SortedKeys.Num();
+	for (FVirtualTextureAllocator::FAllocatedBlock const& Block : Blocks)
+	{
+		const uint32 BlockAddressCount = 1u << (vDimensions * Block.vLogSize);
+		for (uint32 vLevel = 0u; vLevel <= VIRTUALTEXTURE_LOG2_MAX_PAGETABLE_SIZE; ++vLevel)
+		{
+			// Above the block's own size the only address that can fall inside it is its base, and only while the base stays aligned to the level.
+			if (vLevel > Block.vLogSize && (Block.vAddress & ((1u << (vDimensions * vLevel)) - 1u)) != 0u)
+			{
+				break;
+			}
+
+			const uint32 RangeBeginKey = EncodeSortKey(vLevel, Block.vAddress);
+			const uint32 RangeEndKey = RangeBeginKey + BlockAddressCount;
+			const uint32 RangeBegin = LowerBound(0u, NumSortedKeys, RangeBeginKey, ~0u);
+			const uint32 RangeEnd = LowerBound(RangeBegin, NumSortedKeys, RangeEndKey, ~0u);
+			for (uint32 KeyIndex = RangeBegin; KeyIndex < RangeEnd; ++KeyIndex)
+			{
+				uint8 KeyLevel;
+				uint32 KeyAddress;
+				DecodeSortKey(SortedKeys[KeyIndex], KeyLevel, KeyAddress);
+
+				// Keys stay in SortedKeys until the next BuildSortedKeys() even after the page is unmapped, so the hash table decides.
+				const uint32 PageIndex = FindPageIndex(KeyLevel, KeyAddress);
+				if (PageIndex == ~0u)
+				{
+					continue;
+				}
+
+				// A page that was unmapped and mapped again since the last build was already collected from SortedAddIndexes.
+				if (!PendingAddPageIndices.Contains(PageIndex))
+				{
+					AddPage(Pages[PageIndex]);
+				}
+			}
+		}
+	}
 }
 
 // Must call this before the below functions so that SortedKeys is up to date.

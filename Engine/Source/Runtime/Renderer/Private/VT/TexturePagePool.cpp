@@ -101,6 +101,29 @@ void FTexturePagePool::UnmapAllPagesForSpace(FVirtualTextureSystem* System, uint
 	}
 }
 
+bool FTexturePagePool::UnmapPageForRegionRelease(FVirtualTextureSystem* System, FVirtualTextureSpace* Space, uint8 PageTableLayerIndex, uint8 vLogSize, uint32 vAddress, uint16 pAddress)
+{
+	check(pAddress >= NumReservedPages);
+	check(pAddress < NumPages);
+
+	const uint8 SpaceID = Space->GetID();
+	for (uint32 MappingIndex = PageMapping[pAddress].NextIndex; MappingIndex != pAddress; MappingIndex = PageMapping[MappingIndex].NextIndex)
+	{
+		FPageMapping const& Mapping = PageMapping[MappingIndex];
+		if (Mapping.SpaceID == SpaceID &&
+			Mapping.PageTableLayerIndex == PageTableLayerIndex &&
+			Mapping.vLogSize == vLogSize &&
+			Mapping.vAddress == vAddress)
+		{
+			// The ancestor is going away with the rest of the region, so there is nothing valid to redirect the page table entry to.
+			UnmapPageMapping(System, MappingIndex, false);
+			return true;
+		}
+	}
+
+	return false;
+}
+
 void FTexturePagePool::EvictPages(FVirtualTextureSystem* System, const FVirtualTextureProducerHandle& ProducerHandle)
 {
 	TArray<uint32, TInlineAllocator<256>> ToEvict;
