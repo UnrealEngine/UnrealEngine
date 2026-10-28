@@ -1936,7 +1936,31 @@ bool SPropertyEditorAsset::CanSetBasedOnCustomClasses( const FAssetData& InAsset
 {
 	if (InAssetData.IsValid())
 	{
-		return IsClassAllowed(InAssetData.GetClass());
+		if (const UClass* AssetClass = InAssetData.GetClass())
+		{
+			return IsClassAllowed(AssetClass);
+		}
+
+		// The class isn't loaded (e.g. a blueprint generated class). Rather than loading it, run the asset through
+		// the same asset registry class filter the asset picker uses (see SPropertyMenuAssetPicker), which understands unloaded blueprint hierarchies.
+		FARFilter ClassFilter;
+		ClassFilter.bRecursiveClasses = true;
+		if (AllowedClassFilters.Num() != 1 || AllowedClassFilters[0] != UObject::StaticClass())
+		{
+			for (const UClass* AllowedClass : AllowedClassFilters)
+			{
+				ClassFilter.ClassPaths.Add(AllowedClass->GetClassPathName());
+			}
+		}
+		for (const UClass* DisallowedClass : DisallowedClassFilters)
+		{
+			ClassFilter.RecursiveClassPathsExclusionSet.Add(DisallowedClass->GetClassPathName());
+		}
+
+		const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+		FARCompiledFilter CompiledClassFilter;
+		AssetRegistry.CompileFilter(ClassFilter, CompiledClassFilter);
+		return AssetRegistry.IsAssetIncludedByFilter(InAssetData, CompiledClassFilter);
 	}
 
 	return true;
