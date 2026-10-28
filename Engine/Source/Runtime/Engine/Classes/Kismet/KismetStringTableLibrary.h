@@ -15,6 +15,7 @@ class UKismetStringTableLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
+public:
 	UFUNCTION(BlueprintPure, Category="Utilities|String Table", meta=(DisplayName="Get String Table ID"))
 	static ENGINE_API FName GetTableId(const UStringTable* StringTable);
 
