@@ -48,6 +48,7 @@
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
+#include "OnDemandModules.h"
 #include "UCMinimalEngine.h"
 #include "UnrealConsole.h"
 
@@ -446,6 +447,9 @@ namespace UE::UnrealConsole
 		bRenderingAvailable = true;
 		UE_LOGF(LogUnrealConsole, Display, "Rendering bring-up: done in %.1f ms (%ls, %ls)",
 			(FPlatformTime::Seconds() - StartSeconds) * 1000.0, GDynamicRHI->GetName(), *LexToString(GMaxRHIShaderPlatform));
+
+		// The engine's object references exist now, which modules started after boot held their handlers back for.
+		OnDemandModules::BroadcastDeferredPostEngineInit();
 		return true;
 	}
 

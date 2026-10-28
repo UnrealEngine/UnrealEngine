@@ -2,13 +2,16 @@
 
 #include "OnDemandModules.h"
 
+#include "Algo/StableSort.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Containers/Set.h"
+#include "Engine/AssetManager.h"
 #include "HAL/PlatformTime.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/PackageName.h"
+#include "Misc/ScopeExit.h"
 #include "ModuleDescriptor.h"
 #include "Modules/ModuleManager.h"
 #include "PluginDescriptor.h"
@@ -23,6 +26,37 @@ namespace UE::UnrealConsole::OnDemandModules
 	// time re-registers its classes, which is fatal.
 	static TSet<FName> GFailedModules;
 
+	// Set by the boot's OnPostEngineInit broadcast; a module started after it has missed its handlers.
+	static bool GBootPostEngineInitDone = false;
+
+	// OnPostEngineInit handlers added by modules started after boot. Like boot's broadcast, they run once the outermost
+	// StartModule has started everything it is going to.
+	static TArray<TPair<FName, FSimpleMulticastDelegate>> GPendingPostEngineInit;
+	static int32 GStartModuleDepth = 0;
+
+	// Handlers waiting for the engine's object references.
+	static TArray<FSimpleMulticastDelegate> GDeferredPostEngineInit;
+
+	// Console creates the engine's object references at rendering bring-up, and handlers such as MetaSound's check for
+	// the asset manager, so until then they wait.
+	static void RunPendingPostEngineInit()
+	{
+		// A handler can start a module, which would add to the array
+		TArray<TPair<FName, FSimpleMulticastDelegate>> Pending = MoveTemp(GPendingPostEngineInit);
+		for (TPair<FName, FSimpleMulticastDelegate>& Entry : Pending)
+		{
+			if (UAssetManager::IsInitialized())
+			{
+				Entry.Value.Broadcast();
+			}
+			else
+			{
+				UE_LOGF(LogUnrealConsole, Log, "OnPostEngineInit for module '%ls' deferred to rendering bring-up", *Entry.Key.ToString());
+				GDeferredPostEngineInit.Add(MoveTemp(Entry.Value));
+			}
+		}
+	}
+
 	static bool LoadModuleOnce(FName Module)
 	{
 		if (FModuleManager::Get().IsModuleLoaded(Module))
@@ -33,12 +67,29 @@ namespace UE::UnrealConsole::OnDemandModules
 		{
 			return false;
 		}
-		if (FModuleManager::Get().LoadModule(Module))
+
+		const bool bAfterBoot = GBootPostEngineInitDone;
+		FSimpleMulticastDelegate BootBindings;
+		if (bAfterBoot)
 		{
-			return true;
+			BootBindings = MoveTemp(FCoreDelegates::GetOnPostEngineInit());
 		}
-		GFailedModules.Add(Module);
-		return false;
+		const bool bLoaded = FModuleManager::Get().LoadModule(Module) != nullptr;
+		if (bAfterBoot)
+		{
+			FSimpleMulticastDelegate NewBindings = MoveTemp(FCoreDelegates::GetOnPostEngineInit());
+			FCoreDelegates::GetOnPostEngineInit() = MoveTemp(BootBindings);
+			if (bLoaded && NewBindings.IsBound())
+			{
+				GPendingPostEngineInit.Emplace(Module, MoveTemp(NewBindings));
+			}
+		}
+
+		if (!bLoaded)
+		{
+			GFailedModules.Add(Module);
+		}
+		return bLoaded;
 	}
 
 	// Start the runtime modules of the plugins Plugin depends on, recursively, as boot would have before Plugin's own
@@ -66,12 +117,35 @@ namespace UE::UnrealConsole::OnDemandModules
 				for (const FModuleDescriptor& Module : DependencyPlugin->GetDescriptor().Modules)
 				{
 					const bool bRuntimeModule = Module.Type == EHostType::Runtime || Module.Type == EHostType::RuntimeNoCommandlet || Module.Type == EHostType::RuntimeAndProgram;
-					if (bRuntimeModule && Module.IsLoadedInCurrentConfiguration())
+					if (bRuntimeModule && Module.LoadingPhase != ELoadingPhase::None && Module.IsLoadedInCurrentConfiguration())
 					{
 						LoadModuleOnce(Module.Name);
 					}
 				}
 			}
+		}
+	}
+
+	// Start the runtime and uncooked-only modules of a plugin, in loading phase order, as boot would have: an uncooked-only
+	// module's classes come with its runtime module's (UAFUncookedOnly started alone crashed at shutdown), and a runtime
+	// module's subsystems expect its startup to have run.
+	static void LoadPluginModules(const IPlugin& Plugin)
+	{
+		TArray<const FModuleDescriptor*> Modules;
+		for (const FModuleDescriptor& Candidate : Plugin.GetDescriptor().Modules)
+		{
+			const bool bStartedWithPlugin = Candidate.Type == EHostType::Runtime || Candidate.Type == EHostType::RuntimeNoCommandlet
+				|| Candidate.Type == EHostType::RuntimeAndProgram || Candidate.Type == EHostType::UncookedOnly;
+			// A None loading phase opts out of automatic loading; StartModule still loads such a module when it is the one asked for
+			if (bStartedWithPlugin && Candidate.LoadingPhase != ELoadingPhase::None && Candidate.IsLoadedInCurrentConfiguration())
+			{
+				Modules.Add(&Candidate);
+			}
+		}
+		Algo::StableSortBy(Modules, [](const FModuleDescriptor* Descriptor) { return Descriptor->LoadingPhase; });
+		for (const FModuleDescriptor* Module : Modules)
+		{
+			LoadModuleOnce(Module->Name);
 		}
 	}
 
@@ -90,6 +164,15 @@ namespace UE::UnrealConsole::OnDemandModules
 			return false;
 		}
 
+		++GStartModuleDepth;
+		ON_SCOPE_EXIT
+		{
+			if (--GStartModuleDepth == 0)
+			{
+				RunPendingPostEngineInit();
+			}
+		};
+
 		if (TSharedPtr<IPlugin> OwnerPlugin = IPluginManager::Get().GetModuleOwnerPlugin(Module))
 		{
 			const FModuleDescriptor* Descriptor = OwnerPlugin->GetDescriptor().Modules.FindByPredicate([Module](const FModuleDescriptor& Candidate) { return Candidate.Name == Module; });
@@ -99,6 +182,7 @@ namespace UE::UnrealConsole::OnDemandModules
 			}
 			TSet<FString> Visited = { OwnerPlugin->GetName() };
 			LoadPluginDependencyModules(*OwnerPlugin, Visited);
+			LoadPluginModules(*OwnerPlugin);
 		}
 
 		if (LoadModuleOnce(Module))
@@ -218,11 +302,41 @@ namespace UE::UnrealConsole::OnDemandModules
 		{
 			StartModulesForPackage(PackageName);
 		});
-		AddShutdownCleanup(TEXT("package load module start"), [SyncHandle, AsyncHandle]()
+		// The walk misses packages queued off the game thread or loaded by a module's startup. The loader still resolves
+		// their imports on the game thread, and the import names the module.
+		const FDelegateHandle ImportHandle = FCoreUObjectDelegates::OnImportScriptPackage.AddLambda([](FName ScriptPackage)
+		{
+			const FName Module = FPackageName::GetShortFName(ScriptPackage);
+			if (!FModuleManager::Get().IsModuleLoaded(Module) && FModuleManager::Get().ModuleExists(*Module.ToString()))
+			{
+				TStringBuilder<256> Reason;
+				Reason << TEXT("an import of ") << ScriptPackage;
+				StartModule(Module, Reason.ToView());
+			}
+		});
+		const FDelegateHandle PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda([]()
+		{
+			GBootPostEngineInitDone = true;
+		});
+		AddShutdownCleanup(TEXT("package load module start"), [SyncHandle, AsyncHandle, ImportHandle, PostEngineInitHandle]()
 		{
 			FCoreDelegates::OnSyncLoadPackage.Remove(SyncHandle);
 			FCoreDelegates::GetOnAsyncLoadPackage().Remove(AsyncHandle);
+			FCoreUObjectDelegates::OnImportScriptPackage.Remove(ImportHandle);
+			FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
 			GCheckedPackages.Empty();
+			GPendingPostEngineInit.Empty();
+			GDeferredPostEngineInit.Empty();
 		});
+	}
+
+	void BroadcastDeferredPostEngineInit()
+	{
+		// A handler can start a module, which would add to the array
+		TArray<FSimpleMulticastDelegate> Deferred = MoveTemp(GDeferredPostEngineInit);
+		for (FSimpleMulticastDelegate& Bindings : Deferred)
+		{
+			Bindings.Broadcast();
+		}
 	}
 }
