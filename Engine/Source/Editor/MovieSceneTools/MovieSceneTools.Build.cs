@@ -7,6 +7,8 @@ public class MovieSceneTools : ModuleRules
 {
 	public MovieSceneTools(ReadOnlyTargetRules Target) : base(Target)
 	{
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 		PrivateIncludePaths.AddRange(
             new string[] {
 				System.IO.Path.Combine(GetModuleDirectory("UnrealEd"), "Private"), //compatibility for FBX importer
