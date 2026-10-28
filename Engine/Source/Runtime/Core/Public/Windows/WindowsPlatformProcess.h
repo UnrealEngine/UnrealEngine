@@ -278,9 +278,10 @@ private:
 	 * to load them from the correct location first. The normal LoadLibrary function (pre-Win8) only searches a limited list of locations. 
 	 *
 	 * @param FileName Path to the library to load
-	 * @param SearchPaths Search directories to scan for imports
+	 * @param PrioritySearchPaths Search directories scanned first for imports (the modules directory and the current DLL directory)
+	 * @param AddedSearchPaths Search directories scanned after the DLL cache of the added directories
 	 */
-	static void* LoadLibraryWithSearchPaths(const FString& FileName, TConstArrayView<FString> SearchPaths);
+	static void* LoadLibraryWithSearchPaths(const FString& FileName, TConstArrayView<FString> PrioritySearchPaths, TConstArrayView<FString> AddedSearchPaths);
 
 	/**
 	 * Resolve an individual import.
@@ -289,17 +290,18 @@ private:
 	 * @param OutFileName On success, receives the path to the imported file
 	 * @return true if an import was found.
 	 */
-	static bool ResolveImport(const FString& Name, TConstArrayView<FString> SearchPaths, FString& OutFileName);
+	static bool ResolveImport(const FString& Name, TConstArrayView<FString> PrioritySearchPaths, TConstArrayView<FString> AddedSearchPaths, FString& OutFileName);
 
 	/**
 	 * Resolve all the imports for the given library, searching through a set of directories.
 	 *
 	 * @param FileName Path to the library to load
-	 * @param SearchPaths Search directories to scan for imports
+	 * @param PrioritySearchPaths Search directories scanned first for imports
+	 * @param AddedSearchPaths Search directories scanned after the DLL cache of the added directories
 	 * @param ImportFileNames Array which is filled with a list of the resolved imports found in the given search directories
 	 * @param VisitedImportNames Array which stores a list of imports which have been checked
 	 */
-	static void ResolveMissingImportsRecursive(const FString& FileName, TConstArrayView<FString> SearchPaths, TArray<FString>& ImportFileNames, TSet<FString>& VisitedImportNames);
+	static void ResolveMissingImportsRecursive(const FString& FileName, TConstArrayView<FString> PrioritySearchPaths, TConstArrayView<FString> AddedSearchPaths, TArray<FString>& ImportFileNames, TSet<FString>& VisitedImportNames);
 };
 
 typedef FWindowsPlatformProcess FPlatformProcess;

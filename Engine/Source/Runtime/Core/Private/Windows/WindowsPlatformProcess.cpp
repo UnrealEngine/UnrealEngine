@@ -375,20 +375,15 @@ void* FWindowsPlatformProcess::GetDllHandle( const TCHAR* FileName )
 {
 	check(FileName);
 
-	// Combine the explicit DLL search directories with the contents of the directory stack
-	// Note that the search path logic here needs to match the logic found in ResolveImport
+	// Search the modules directory and the top of the directory stack first, then the explicit DLL search directories.
+	// DllDirectories is passed as is rather than copied: plugins add hundreds of directories and this runs for every DLL.
 	// Use an inline allocator because this can be called from assertions within the
 	// allocator and the array allocations may fail in that situation.
-	TArray<FString, TInlineAllocator<16>> SearchPaths;
-	SearchPaths.Reserve(1 + ((DllDirectoryStack.Num() > 0) ? 1 : 0) + DllDirectories.Num());
-	SearchPaths.Add(FPlatformProcess::GetModulesDirectory());
+	TArray<FString, TInlineAllocator<2>> PrioritySearchPaths;
+	PrioritySearchPaths.Add(FPlatformProcess::GetModulesDirectory());
 	if(DllDirectoryStack.Num() > 0)
 	{
-		SearchPaths.Add(DllDirectoryStack.Top());
-	}
-	for(int32 Idx = 0; Idx < DllDirectories.Num(); Idx++)
-	{
-		SearchPaths.Add(DllDirectories[Idx]);
+		PrioritySearchPaths.Add(DllDirectoryStack.Top());
 	}
 
 	// Load the DLL, avoiding windows dialog boxes if missing
@@ -409,7 +404,7 @@ void* FWindowsPlatformProcess::GetDllHandle( const TCHAR* FileName )
 	const BOOL bHavePrevErrorMode = ::SetThreadErrorMode(ErrorMode, &PrevErrorMode);
 
 	// Load the DLL, avoiding windows dialog boxes if missing
-	void* Handle = LoadLibraryWithSearchPaths(FileName, SearchPaths);
+	void* Handle = LoadLibraryWithSearchPaths(FileName, PrioritySearchPaths, DllDirectories);
 	
 	if(bHavePrevErrorMode)
 	{
@@ -2613,15 +2608,15 @@ static bool ReadLibraryImports(const TCHAR* FileName, TArray<FString>& ImportNam
 	return bResult;
 }
 
-bool FWindowsPlatformProcess::ResolveImport(const FString& Name, TConstArrayView<FString> SearchPaths, FString& OutFileName)
+bool FWindowsPlatformProcess::ResolveImport(const FString& Name, TConstArrayView<FString> PrioritySearchPaths, TConstArrayView<FString> AddedSearchPaths, FString& OutFileName)
 {
 	IPlatformFile& PlatformFile = IPlatformFile::GetPlatformPhysical();
-	auto SearchPathsFunc = [&PlatformFile, &OutFileName, &SearchPaths, &Name](int StartIdx, int EndIdx)
+	auto SearchPathsFunc = [&PlatformFile, &OutFileName, &Name](TConstArrayView<FString> SearchPaths)
 	{
-		for (int Idx = StartIdx; Idx < EndIdx; Idx++)
+		for (const FString& SearchPath : SearchPaths)
 		{
 			TStringBuilder<MAX_PATH> FileName;
-			FPathViews::Append(FileName, SearchPaths[Idx], Name);
+			FPathViews::Append(FileName, SearchPath, Name);
 			if (PlatformFile.FileExists(*FileName))
 			{
 				OutFileName = FPaths::ConvertRelativePathToFull(*FileName);
@@ -2631,11 +2626,8 @@ bool FWindowsPlatformProcess::ResolveImport(const FString& Name, TConstArrayView
 		return false;
 	};
 
-	// Search the module and current dll directories found in the search path array first.
-	// Note that there is an assumption that the first slots in the array are the module and
-	// current dll directories.
-	const int FirstAddedSearchPathIdx = 1 + ((DllDirectoryStack.Num() > 0) ? 1 : 0);
-	if (SearchPathsFunc(0, FirstAddedSearchPathIdx))
+	// Search the module and current dll directories first.
+	if (SearchPathsFunc(PrioritySearchPaths))
 	{
 		return true;
 	}
@@ -2670,8 +2662,8 @@ bool FWindowsPlatformProcess::ResolveImport(const FString& Name, TConstArrayView
 		}
 	}
 
-	// Fall back to going through the search paths
-	if (SearchPathsFunc(FirstAddedSearchPathIdx, SearchPaths.Num()))
+	// Fall back to going through the added search paths
+	if (SearchPathsFunc(AddedSearchPaths))
 	{
 		return true;
 	}
@@ -2687,7 +2679,7 @@ UE_TRACE_EVENT_END()
 
 #endif // CPUPROFILERTRACE_ENABLED
 
-void FWindowsPlatformProcess::ResolveMissingImportsRecursive(const FString& FileName, TConstArrayView<FString> SearchPaths, TArray<FString>& ImportFileNames, TSet<FString>& VisitedImportNames)
+void FWindowsPlatformProcess::ResolveMissingImportsRecursive(const FString& FileName, TConstArrayView<FString> PrioritySearchPaths, TConstArrayView<FString> AddedSearchPaths, TArray<FString>& ImportFileNames, TSet<FString>& VisitedImportNames)
 {
 #if CPUPROFILERTRACE_ENABLED
 	UE_TRACE_LOG_SCOPED_T(Cpu, ResolveMissingImports, CpuChannel)
@@ -2711,9 +2703,9 @@ void FWindowsPlatformProcess::ResolveMissingImportsRecursive(const FString& File
 				if(GetModuleHandle(*ImportName) == NULL)
 				{
 					FString ImportFileName;
-					if(ResolveImport(*ImportName, SearchPaths, ImportFileName))
+					if(ResolveImport(*ImportName, PrioritySearchPaths, AddedSearchPaths, ImportFileName))
 					{
-						ResolveMissingImportsRecursive(ImportFileName, SearchPaths, ImportFileNames, VisitedImportNames);
+						ResolveMissingImportsRecursive(ImportFileName, PrioritySearchPaths, AddedSearchPaths, ImportFileNames, VisitedImportNames);
 						ImportFileNames.Add(ImportFileName);
 					}
 				}
@@ -2726,9 +2718,10 @@ void FWindowsPlatformProcess::ResolveMissingImportsRecursive(const FString& File
  * Log diagnostic messages showing missing imports for module.
  *
  * @param FileName Path to the library to load
- * @param SearchPaths Search directories to scan for imports
+ * @param PrioritySearchPaths Search directories scanned first for imports
+ * @param AddedSearchPaths Search directories scanned after them
  */
-static void LogImportDiagnostics(const FString& FileName, TConstArrayView<FString> SearchPaths)
+static void LogImportDiagnostics(const FString& FileName, TConstArrayView<FString> PrioritySearchPaths, TConstArrayView<FString> AddedSearchPaths)
 {
 	TArray<FString> ImportNames;
 	if(ReadLibraryImports(*FileName, ImportNames))
@@ -2744,9 +2737,12 @@ static void LogImportDiagnostics(const FString& FileName, TConstArrayView<FStrin
 		}
 		if(bIncludeSearchPaths)
 		{
-			for (const FString& SearchPath : SearchPaths)
+			for (TConstArrayView<FString> SearchPaths : { PrioritySearchPaths, AddedSearchPaths })
 			{
-				UE_LOGF(LogWindows, Log, "  Looked in: %ls", *SearchPath);
+				for (const FString& SearchPath : SearchPaths)
+				{
+					UE_LOGF(LogWindows, Log, "  Looked in: %ls", *SearchPath);
+				}
 			}
 		}
 	}
@@ -2760,7 +2756,7 @@ UE_TRACE_EVENT_END()
 
 #endif // CPUPROFILERTRACE_ENABLED
 
-void* FWindowsPlatformProcess::LoadLibraryWithSearchPaths(const FString& FileName, TConstArrayView<FString> SearchPaths)
+void* FWindowsPlatformProcess::LoadLibraryWithSearchPaths(const FString& FileName, TConstArrayView<FString> PrioritySearchPaths, TConstArrayView<FString> AddedSearchPaths)
 {
 	UE_SCOPED_IO_ACTIVITY(*WriteToString<256>("Loading Dll ", FileName));
 
@@ -2784,7 +2780,7 @@ void* FWindowsPlatformProcess::LoadLibraryWithSearchPaths(const FString& FileNam
 
 		// Find a list of all the DLLs that need to be loaded
 		TArray<FString> ImportFileNames;
-		ResolveMissingImportsRecursive(*FullFileName, SearchPaths, ImportFileNames, VisitedImportNames);
+		ResolveMissingImportsRecursive(*FullFileName, PrioritySearchPaths, AddedSearchPaths, ImportFileNames, VisitedImportNames);
 
 		TArray<TTuple<FString, DWORD>> ImportFailed;
  
@@ -2818,7 +2814,7 @@ void* FWindowsPlatformProcess::LoadLibraryWithSearchPaths(const FString& FileNam
 			if (!GetModuleHandle(*Import.Key))
 			{
 				UE_LOGF(LogWindows, Log, "Failed to preload '%ls' (GetLastError=%d)", *Import.Key, Import.Value);
-				LogImportDiagnostics(Import.Key, SearchPaths);
+				LogImportDiagnostics(Import.Key, PrioritySearchPaths, AddedSearchPaths);
 			}
 		}
 	}
@@ -2842,7 +2838,7 @@ void* FWindowsPlatformProcess::LoadLibraryWithSearchPaths(const FString& FileNam
 		UE_LOGF(LogWindows, Log, "Failed to load '%ls' (GetLastError=%d)", *FileName, ::GetLastError());
 		if (PlatformFile.FileExists(*FileName))
 		{
-			LogImportDiagnostics(FileName, SearchPaths);
+			LogImportDiagnostics(FileName, PrioritySearchPaths, AddedSearchPaths);
 		}
 		else
 		{
