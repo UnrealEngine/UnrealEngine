@@ -4,18 +4,28 @@
 
 #include "Tests/Compute/PCGGPUTestCommon.h"
 
+#include "PCGCommon.h"
 #include "PCGGraph.h"
+#include "Compute/PCGComputeGraph.h"
+#include "Compute/BuiltInKernels/PCGAttributeAnalysisKernelBase.h"
+#include "Compute/BuiltInKernels/PCGMeshSpawnerAnalysisKernel.h"
 #include "Compute/Elements/PCGCustomHLSL.h"
 #include "Data/PCGBasePointData.h"
 #include "Elements/PCGCreateAttribute.h"
 #include "Elements/PCGGather.h"
+#include "Elements/PCGMeshSpawnerKernel.h"
+#include "Elements/PCGStaticMeshSpawner.h"
 #include "Elements/Metadata/PCGMetadataPartition.h"
+#include "Graph/PCGGraphCompiler.h"
 #include "Graph/PCGGraphCompilerGPU.h"
 #include "Graph/PCGGraphTask.h"
+#include "Graph/PCGStackContext.h"
 #include "Helpers/PCGHelpers.h"
+#include "MeshSelectors/PCGMeshSelectorPrimitiveDataStruct.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
 
 #include "Misc/AutomationTest.h"
+#include "UObject/StrongObjectPtr.h"
 
 // Grants the GPU compiler tests in this file access to FPCGGraphCompilerGPU's private helpers (friended in the header).
 struct FPCGGraphCompilerGPUTestAccessor
@@ -350,6 +360,101 @@ bool FPCGGPUCompilerMakeIslandsAcyclicTest::RunTest(const FString& Parameters)
         TotalTasksInIslands += Island.Num();
     }
     TestEqual(TEXT("All tasks preserved across the split"), TotalTasksInIslands, Tasks.Num());
+
+    return true;
+}
+
+/**
+ * GPU compiler test: virtual input pins record whether their consuming kernel uploads the data to the GPU.
+ *
+ * Graph:
+ *   CPU CreatePoints -------> GPU StaticMeshSpawner (PrimitiveData) In
+ *   CPU CreateAttributeSet -> GPU StaticMeshSpawner (PrimitiveData) PrimitiveTable
+ *
+ * The spawner node expands to a spawner kernel and an analysis kernel, and the node's PrimitiveTable pin is wired to both.
+ * The spawner kernel only reads the table on the CPU, so its virtual pin must be CPU-only. The analysis kernel reads the
+ * same data on the GPU, so its virtual pin must not be. Inputs on CPU-only pins are exempt from the GPU data type check
+ * at execution time, so getting this wrong either strips data the kernel needs or lets unsupported data reach the GPU.
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+    FPCGGPUCompilerVirtualInputPinCPUOnlyTest,
+    FPCGTestBaseClass,
+    "Plugins.PCG.Compute.GraphCompilerGPU.VirtualInputPinCPUOnly",
+    PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+bool FPCGGPUCompilerVirtualInputPinCPUOnlyTest::RunTest(const FString& Parameters)
+{
+    TStrongObjectPtr<UPCGGraph> Graph(NewObject<UPCGGraph>());
+
+    const FTransform Transform = FTransform::Identity;
+    UPCGNode* PointsNode = PCGTestsCommon::AddCreatePointsNode(Graph.Get(), MakeArrayView(&Transform, 1));
+    UPCGNode* TableNode = PCGTestsCommon::AddCreateAttributeSetNode(Graph.Get(), FName(TEXT("Mesh")), FSoftObjectPath());
+
+    UPCGStaticMeshSpawnerSettings* SpawnerSettings = nullptr;
+    UPCGNode* SpawnerNode = Graph->AddNodeOfType<UPCGStaticMeshSpawnerSettings>(SpawnerSettings);
+    FPCGMeshSelectorPrimitiveDataStruct& Selector = SpawnerSettings->SetMeshSelector<FPCGMeshSelectorPrimitiveDataStruct>();
+    Selector.PrimitiveIndexAttribute = FName(TEXT("PrimitiveIndex"));
+    Selector.MeshAttribute = FName(TEXT("Mesh"));
+    SpawnerSettings->SetExecuteOnGPU(true);
+
+    // The PrimitiveTable input pin only exists for the primitive-data selector, so rebuild the node's pins after switching the selector type.
+    SpawnerNode->UpdateAfterSettingsChangeDuringCreation();
+
+    Graph->AddEdge(PointsNode, PCGPinConstants::DefaultOutputLabel, SpawnerNode, PCGPinConstants::DefaultInputLabel);
+    Graph->AddEdge(TableNode, PCGPinConstants::DefaultOutputLabel, SpawnerNode, PCGMeshSpawner::PrimitiveTablePinLabel);
+
+    FPCGGraphCompiler Compiler;
+    const uint32 GridSize = PCGHiGenGrid::UnboundedGridSize();
+    FPCGStackContext StackContext;
+    Compiler.GetCompiledTasks(Graph.Get(), GridSize, StackContext, /*bIsTopGraph=*/true);
+
+    // The analysis kernel splits the compute graph at its output to read back instance counts, so the two kernels
+    // land in different compute graphs and each kernel's virtual pins must be looked up in its own graph.
+    const UPCGComputeGraph* SpawnerComputeGraph = nullptr;
+    const UPCGComputeGraph* AnalysisComputeGraph = nullptr;
+    const UPCGMeshSpawnerKernel* SpawnerKernel = nullptr;
+    const UPCGMeshSpawnerAnalysisKernel* AnalysisKernel = nullptr;
+
+    uint32 ComputeGraphIndex = 0;
+    while (const UPCGComputeGraph* ComputeGraph = Compiler.GetComputeGraph(Graph.Get(), GridSize, ComputeGraphIndex++))
+    {
+        for (int32 KernelIndex = 0; KernelIndex < ComputeGraph->GetNumKernels(); ++KernelIndex)
+        {
+            const UComputeKernel* Kernel = ComputeGraph->GetKernel(KernelIndex);
+
+            if (const UPCGMeshSpawnerKernel* CandidateSpawnerKernel = Cast<UPCGMeshSpawnerKernel>(Kernel); CandidateSpawnerKernel && !SpawnerKernel)
+            {
+                SpawnerKernel = CandidateSpawnerKernel;
+                SpawnerComputeGraph = ComputeGraph;
+            }
+            else if (const UPCGMeshSpawnerAnalysisKernel* CandidateAnalysisKernel = Cast<UPCGMeshSpawnerAnalysisKernel>(Kernel); CandidateAnalysisKernel && !AnalysisKernel)
+            {
+                AnalysisKernel = CandidateAnalysisKernel;
+                AnalysisComputeGraph = ComputeGraph;
+            }
+        }
+    }
+
+    UTEST_NOT_NULL("Spawner kernel", SpawnerKernel);
+    UTEST_NOT_NULL("Analysis kernel", AnalysisKernel);
+
+    auto FindVirtualInputPinInfo = [](const UPCGComputeGraph* InComputeGraph, const UPCGComputeKernel* InKernel, FName InPinLabel) -> const FPCGVirtualInputPinInfo*
+    {
+        const FName* VirtualLabel = InComputeGraph->GetVirtualPinLabelFromKernelInputPin(FPCGKernelPin(InKernel->GetKernelIndex(), InPinLabel, /*bIsInput=*/true));
+        return VirtualLabel ? InComputeGraph->GetVirtualInputPinInfo(*VirtualLabel) : nullptr;
+    };
+
+    const FPCGVirtualInputPinInfo* SpawnerTablePinInfo = FindVirtualInputPinInfo(SpawnerComputeGraph, SpawnerKernel, PCGMeshSpawnerKernelConstants::PrimitiveTablePinLabel);
+    UTEST_NOT_NULL("Spawner kernel PrimitiveTable virtual pin", SpawnerTablePinInfo);
+    UTEST_TRUE("Spawner kernel PrimitiveTable is CPU-only", SpawnerTablePinInfo->bIsCPUOnly);
+
+    const FPCGVirtualInputPinInfo* AnalysisTablePinInfo = FindVirtualInputPinInfo(AnalysisComputeGraph, AnalysisKernel, PCGAttributeAnalysisKernelConstants::UniqueValueTablePinLabel);
+    UTEST_NOT_NULL("Analysis kernel UniqueValueTable virtual pin", AnalysisTablePinInfo);
+    UTEST_FALSE("Analysis kernel UniqueValueTable is uploaded", AnalysisTablePinInfo->bIsCPUOnly);
+
+    const FPCGVirtualInputPinInfo* SpawnerPointsPinInfo = FindVirtualInputPinInfo(SpawnerComputeGraph, SpawnerKernel, PCGPinConstants::DefaultInputLabel);
+    UTEST_NOT_NULL("Spawner kernel In virtual pin", SpawnerPointsPinInfo);
+    UTEST_FALSE("Spawner kernel In is uploaded", SpawnerPointsPinInfo->bIsCPUOnly);
 
     return true;
 }

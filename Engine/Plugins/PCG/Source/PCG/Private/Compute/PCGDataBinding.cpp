@@ -80,16 +80,18 @@ void UPCGDataBinding::Initialize(const UPCGComputeGraph* InComputeGraph, FPCGCon
 			continue;
 		}
 		
-		if (!PCGComputeHelpers::IsTypeAllowedAsInput(FPCGDataTypeIdentifier{InputData.Data->GetDataTypeId()}))
+		const FPCGVirtualInputPinInfo* VirtualInputPinInfo = Graph->GetVirtualInputPinInfo(InputData.Pin);
+
+		// Reject data that is not allowed on the GPU unless its pin is marked as CPU only.
+		if ((!VirtualInputPinInfo || !VirtualInputPinInfo->bIsCPUOnly) && !PCGComputeHelpers::IsTypeAllowedAsInput(FPCGDataTypeIdentifier{InputData.Data->GetDataTypeId()}))
 		{
 			UE_LOGF(LogPCG, Warning, "Stripped input data '%ls' that is not currently supported by GPU execution.", *InputData.Data->GetName());
 			continue;
 		}
 
-		const FPCGDataTypeIdentifier* VirtualInputPinType = Graph->GetVirtualInputPinType(InputData.Pin);
 		const FPCGDataTypeIdentifier InputDataType = InputData.Data->GetUnderlyingDataTypeId();
 
-		if (!VirtualInputPinType || !InputDataType.IsChildOf(*VirtualInputPinType))
+		if (!VirtualInputPinInfo || !InputDataType.IsChildOf(VirtualInputPinInfo->Type))
 		{
 			UE_LOGF(LogPCG, Warning, "Stripped input data '%ls' that is not the correct type for pin '%ls'.", *InputData.Data->GetName(), *InputData.Pin.ToString());
 			continue;

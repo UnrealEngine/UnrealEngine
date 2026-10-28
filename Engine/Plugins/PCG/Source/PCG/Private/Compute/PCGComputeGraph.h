@@ -19,6 +19,21 @@ class UPCGNode;
 class UPCGPin;
 class UPCGMeshSpawnerKernel;
 
+/** Information about a virtual input pin, which receives data from outside the compute graph. Collated during compilation. */
+USTRUCT()
+struct FPCGVirtualInputPinInfo
+{
+	GENERATED_BODY()
+
+	/** PCG data type of the virtual input pin. */
+	UPROPERTY()
+	FPCGDataTypeIdentifier Type;
+
+	/** True if the consuming kernel does not upload this pin's data to the GPU, in which case it does not require a GPU-supported data type. */
+	UPROPERTY()
+	bool bIsCPUOnly = false;
+};
+
 UCLASS()
 class UPCGComputeGraph : public UComputeGraph
 {
@@ -63,8 +78,8 @@ public:
 	/** Get the virtual label associated with a kernel pin. This only exists if the kernel pin is an input pin on the border of the compute graph. */
 	const FName* GetVirtualPinLabelFromKernelInputPin(const FPCGKernelPin& InKernelPin) const { return KernelPinToVirtualPinLabel.Find(InKernelPin); }
 
-	/** Get the PCG data type associated with the virtual input pin label. */
-	const FPCGDataTypeIdentifier* GetVirtualInputPinType(FName InVirtualInputPinLabel) const { return VirtualInputPinToType.Find(InVirtualInputPinLabel); }
+	/** Get the information associated with the virtual input pin label. */
+	const FPCGVirtualInputPinInfo* GetVirtualInputPinInfo(FName InVirtualInputPinLabel) const { return VirtualInputPins.Find(InVirtualInputPinLabel); }
 
 	/** Populates an array with all of the kernel pins in the compute graph. */
 	void GetKernelPins(TArray<FPCGKernelPin>& OutKernelPins) const;
@@ -148,9 +163,9 @@ protected:
 	UPROPERTY()
 	TMap<FPCGKernelPin, /*VirtualPinLabel*/FName> KernelPinToVirtualPinLabel;
 
-	/** Maps virtual input pins to their PCG data type. */
+	/** Maps virtual input pins to information about them collated during compilation. */
 	UPROPERTY()
-	TMap</*VirtualPinLabel*/FName, FPCGDataTypeIdentifier> VirtualInputPinToType;
+	TMap</*VirtualPinLabel*/FName, FPCGVirtualInputPinInfo> VirtualInputPins;
 
 	friend class FPCGGraphCompilerGPU;
 };

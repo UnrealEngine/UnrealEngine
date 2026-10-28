@@ -1732,7 +1732,20 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 			if (const FName* VirtualPin = InOriginalToVirtualPin.Find(FNodePin(TaskId, Input.DownstreamPin->Label, /*IsInput*/true)))
 			{
 				InOutComputeGraph->KernelPinToVirtualPinLabel.Add(FPCGKernelPin(KernelIndex, Input.DownstreamPin->Label, /*bInIsInput=*/true), *VirtualPin);
-				InOutComputeGraph->VirtualInputPinToType.FindOrAdd(*VirtualPin) = Input.DownstreamPin->AllowedTypes;
+
+				// Virtual input pins map one-to-one with kernel input pins, and multiple incident edges are gathered on the CPU beforehand.
+				if (InOutComputeGraph->VirtualInputPins.Contains(*VirtualPin))
+				{
+					UE_LOGF(LogPCG, Error, "PCG GPU compiler: Virtual input pin '%ls' was registered more than once, on input pin '%ls' of kernel '%ls'.",
+						*VirtualPin->ToString(), *Input.DownstreamPin->Label.ToString(), *KernelWithBindings.Kernel->GetName());
+				}
+				else
+				{
+					FPCGVirtualInputPinInfo& VirtualPinInfo = InOutComputeGraph->VirtualInputPins.Add(*VirtualPin);
+					VirtualPinInfo.Type = Input.DownstreamPin->AllowedTypes;
+					VirtualPinInfo.bIsCPUOnly = !KernelWithBindings.Kernel->UploadInputPinDataToGPU(Input.DownstreamPin->Label);
+				}
+
 				OriginalToVirtualInputPin.Add(Input.DownstreamPin->Label, *VirtualPin);
 			}
 
