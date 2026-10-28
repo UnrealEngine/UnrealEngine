@@ -52,6 +52,10 @@ struct FAnimNode_ModifyCurve : public FAnimNode_Base
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ModifyCurve)
 	EModifyCurveApplyMode ApplyMode;
 
+	/** If true, the input curves are left untouched while Alpha is zero, instead of curves missing from the input being added with a value of zero. Ignored by Weighted Moving Average. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ModifyCurve)
+	bool bSkipWhenAlphaIsZero;
+
 	ANIMGRAPHRUNTIME_API FAnimNode_ModifyCurve();
 
 	// FAnimNode_Base interface

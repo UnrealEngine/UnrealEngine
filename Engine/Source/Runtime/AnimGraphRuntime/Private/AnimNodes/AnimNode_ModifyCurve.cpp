@@ -6,6 +6,7 @@
 #include "Animation/AnimCurveTypes.h"
 #include "Animation/AnimCurveUtils.h"
 #include "Animation/AnimStats.h"
+#include "Animation/AnimTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_ModifyCurve)
 
@@ -13,6 +14,7 @@ FAnimNode_ModifyCurve::FAnimNode_ModifyCurve()
 {
 	ApplyMode = EModifyCurveApplyMode::Blend;
 	Alpha = 1.f;
+	bSkipWhenAlphaIsZero = false;
 }
 
 void FAnimNode_ModifyCurve::Initialize_AnyThread(const FAnimationInitializeContext& Context)
@@ -92,7 +94,7 @@ void FAnimNode_ModifyCurve::Evaluate_AnyThread(FPoseContext& Output)
 		// Copy current to last
 		LastCurve.CopyFrom(Output.Curve);
 	}
-	else
+	else if (!bSkipWhenAlphaIsZero || FAnimWeight::IsRelevant(Alpha))
 	{
 		// Build internal curves from array & map
 		FBlendedCurve Curve;
