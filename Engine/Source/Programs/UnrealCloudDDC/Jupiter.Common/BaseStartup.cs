@@ -520,6 +520,8 @@ namespace Jupiter
 
 		private void ConfigureMiddlewares(JupiterSettings jupiterSettings, IApplicationBuilder app, IWebHostEnvironment env)
 		{
+			app.UseMiddleware<RequestLogContextMiddleware>();
+
 			// enable use of forwarding headers as we expect a reverse proxy to be running in front of us
 			app.UseForwardedHeaders();
 
