@@ -588,7 +588,7 @@ private:
 /**
  * Simple abstract base class for creating time deferred of a single test that need to be run sequentially (Loadmap & Wait, Open Editor & Wait, then execute...)
  */
-class IAutomationLatentCommand : public TSharedFromThis<IAutomationLatentCommand>
+class AUTORTFM_OVERRIDE_MAY_DISABLE IAutomationLatentCommand : public TSharedFromThis<IAutomationLatentCommand>
 {
 public:
 	/* virtual destructor */

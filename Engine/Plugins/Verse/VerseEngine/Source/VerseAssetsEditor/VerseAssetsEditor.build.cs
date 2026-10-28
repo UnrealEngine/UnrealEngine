@@ -54,7 +54,5 @@ public class VerseAssetsEditor : ModuleRules
 		{
 			RuntimeDependencies.Add("$(EngineDir)/Restricted/NotForLicensees/Plugins/Verse/VerseEngine/Content/Icons/...", StagedFileType.UFS);
 		}
-
-		SetupVerse();
 	}
 }
