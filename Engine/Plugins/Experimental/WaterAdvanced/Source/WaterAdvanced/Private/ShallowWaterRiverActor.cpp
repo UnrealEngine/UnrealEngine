@@ -559,7 +559,14 @@ void UShallowWaterRiverComponent::PostEditChangeProperty(FPropertyChangedEvent& 
 
 	Rebuild();
 	UpdateRenderState();
-	ReregisterComponent();
+
+	// Skipped while unregistered, which is the undo path: undo runs AActor::PreEditChange(), which unregisters every
+	// component before the transaction is applied, and the owner's PostEditChangeProperty() registers them again after
+	// this returns, so ReregisterComponent() would only log that it aborted.
+	if (IsRegistered())
+	{
+		ReregisterComponent();
+	}
 
 #if WITH_EDITOR
 	// While painting, any property edit (incl. RenderState) reassigns the water-body materials back to
@@ -806,6 +813,12 @@ void UShallowWaterRiverComponent::Rebuild()
 
 	// Everything that can fail has been checked, so tearing down and rebuilding is atomic from here: a bail
 	// above this point leaves the running simulation untouched rather than killing it on a streaming hiccup.
+	//
+	// RiverSimSystem and the render targets recreated below are NonTransactional, so this is the only place they
+	// change hands. An undo arrives here through PostEditUndo() -> PostEditChange() still holding the live system.
+	// Had the transaction restored them instead, it would hand back the system an earlier Rebuild() destroyed and
+	// leave the live one registered under the actor with nothing referencing it, still simulating and rendering
+	// the pre-undo capture setup - and no later Rebuild() could reach it.
 	if (RiverSimSystem != nullptr)
 	{
 		RiverSimSystem->SetActive(false);

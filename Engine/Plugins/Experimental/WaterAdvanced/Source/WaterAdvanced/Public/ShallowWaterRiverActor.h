@@ -360,7 +360,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Collisions")
 	bool bRecursivelyAddAttachedActors = false;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Collisions")
+	/** Landscapes captured for the bottom contour. Rebuild() accepts ALandscape and ALandscapeStreamingProxy only. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Collisions", meta = (AllowedClasses = "/Script/Landscape.LandscapeProxy"))
 	TArray<TSoftObjectPtr<AActor>> BottomContourLandscapeActors;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Collisions", meta = (EditCondition = "!bBottomContourExclusionMode"))
@@ -534,19 +535,21 @@ public:
 
 protected:
 	// Asset can be set in Project Settings - Plugins - Water ShallowWaterSimulation
-	UPROPERTY(BlueprintReadOnly, VisibleDefaultsOnly, Category = "Shallow Water")
+	/** Live simulation built by Rebuild(). NonTransactional, like the render targets below, so an undo cannot hand
+	 *  back a system a previous Rebuild() destroyed; see the teardown in Rebuild(). */
+	UPROPERTY(BlueprintReadOnly, VisibleDefaultsOnly, NonTransactional, Category = "Shallow Water")
 	TObjectPtr<UNiagaraComponent> RiverSimSystem;
 
 	UPROPERTY(BlueprintReadOnly, VisibleDefaultsOnly, Category = "Shallow Water")
 	TObjectPtr<const UTextureRenderTarget2DArray> WaterInfoTexture;
 
-	UPROPERTY(BlueprintReadOnly, VisibleDefaultsOnly, Category = "Shallow Water")
+	UPROPERTY(BlueprintReadOnly, VisibleDefaultsOnly, NonTransactional, Category = "Shallow Water")
 	TObjectPtr<UTextureRenderTarget2D> BakedWaterSurfaceRT;
 
-	UPROPERTY(BlueprintReadOnly, VisibleDefaultsOnly, Category = "Shallow Water")
+	UPROPERTY(BlueprintReadOnly, VisibleDefaultsOnly, NonTransactional, Category = "Shallow Water")
 	TObjectPtr<UTextureRenderTarget2D> BakedFoamRT;
 
-	UPROPERTY(BlueprintReadOnly, VisibleDefaultsOnly, Category = "Shallow Water")
+	UPROPERTY(BlueprintReadOnly, VisibleDefaultsOnly, NonTransactional, Category = "Shallow Water")
 	TObjectPtr<UTextureRenderTarget2D> BakedWaterSurfaceNormalRT;
 
 	UPROPERTY(BlueprintReadOnly, VisibleDefaultsOnly, Category = "Shallow Water")
