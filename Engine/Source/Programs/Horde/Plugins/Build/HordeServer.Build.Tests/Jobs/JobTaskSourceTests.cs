@@ -3,6 +3,7 @@
 using System.Diagnostics.Metrics;
 using EpicGames.Core;
 using EpicGames.Horde.Agents;
+using EpicGames.Horde.Agents.Leases;
 using EpicGames.Horde.Agents.Pools;
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Jobs;
@@ -10,6 +11,7 @@ using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
+using Google.Protobuf.WellKnownTypes;
 using HordeCommon.Rpc.Messages;
 using HordeCommon.Rpc.Tasks;
 using HordeServer.Agents;
@@ -218,8 +220,43 @@ namespace HordeServer.Tests.Jobs
 
 			Assert.AreEqual(expectedMeasurements, recorder.Get("horde.jobtasksource.queue_size").Count);
 
-			// Every process reports the waiter count
-			Assert.AreEqual(1, recorder.Get("horde.jobtasksource.waiter_count").Count);
+			// Every process reports the waiter count, once per agent state
+			Assert.AreEqual(2, recorder.Get("horde.jobtasksource.waiter_count").Count);
+		}
+
+		[TestMethod]
+		public async Task WaitersAreReportedByAgentStateAsync()
+		{
+			IAgent idleAgent = await CreateAgentWithSessionAsync("IdleAgent");
+			IAgent leasedAgent = await CreateAgentWithSessionAsync("LeasedAgent");
+			leasedAgent = Deref(await leasedAgent.TryCreateLeaseAsync(new CreateLeaseOptions(new LeaseId(BinaryIdUtils.CreateNew()), null, "Other lease", null, null, null, null, false, new Empty())));
+
+			using MetricRecorder recorder = new(Meter, "horde.jobtasksource.");
+			using (CancellationTokenSource cancellationSource = new CancellationTokenSource())
+			{
+				// Nothing is queued, so both agents wait
+				Task<CreateLeaseOptions?> idleWait = await JobTaskSource.AssignLeaseAsync(idleAgent, cancellationSource.Token);
+				Task<CreateLeaseOptions?> leasedWait = await JobTaskSource.AssignLeaseAsync(leasedAgent, cancellationSource.Token);
+
+				recorder.RecordObservableInstruments();
+				Dictionary<string, double> waiterCounts = recorder.Get("horde.jobtasksource.waiter_count").ToDictionary(x => x.GetTag("agent_state")!, x => x.Value);
+				Assert.AreEqual(1.0, waiterCounts["idle"]);
+				Assert.AreEqual(1.0, waiterCounts["leased"]);
+
+				await cancellationSource.CancelAsync();
+				Assert.IsNull(await idleWait);
+				Assert.IsNull(await leasedWait);
+			}
+
+			List<string?> gaveUpStates = recorder.Get("horde.jobtasksource.long_poll_outcome").Where(x => x.GetTag("outcome") == "gave_up").Select(x => x.GetTag("agent_state")).ToList();
+			CollectionAssert.AreEquivalent(new[] { "idle", "leased" }, gaveUpStates);
+		}
+
+		async Task<IAgent> CreateAgentWithSessionAsync(string name)
+		{
+			IAgent agent = Deref(await AgentService.CreateAgentAsync(new CreateAgentOptions(new AgentId(name), AgentMode.Dedicated, false, "")));
+			agent = Deref(await agent.TryUpdateAsync(new UpdateAgentOptions { Enabled = true }));
+			return await AgentService.CreateSessionAsync(agent, new RpcAgentCapabilities(), null);
 		}
 
 		const string UgsStreamName = "//UE5/Main";

@@ -263,6 +263,9 @@ namespace HordeServer.Jobs
 		//   repeat the same values. Sum across pools for the total; don't sum across instances.
 		// - waiter_count is genuinely per-process (each agent's streaming gRPC session terminates
 		//   on a single instance), so summing across instances gives the fleet-wide waiter count.
+		// - Every online agent waits here, including agents running a lease, which cannot take a job.
+		//   waiter_count, long_poll_outcome and waiter_lifetime_seconds are therefore tagged with
+		//   agent_state; agent_state="idle" selects the agents that are free for work.
 		// - pool_skip_no_agents is incremented in TickAsync, which runs on every instance. A single
 		//   "no agents in pool" event therefore increments the counter ~N times (one per instance)
 		//   before the next tick sees the batch skipped. Useful for trend detection only.
@@ -304,6 +307,14 @@ namespace HordeServer.Jobs
 			public const string AutoScaled = "auto_scaled";
 			public const string PoolHint = "pool_hint";
 			public const string Reason = "reason";
+			public const string AgentState = "agent_state";
+		}
+
+		// agent_state tag values: whether the agent held a lease when it started waiting.
+		static class AgentStates
+		{
+			public const string Idle = "idle";
+			public const string Leased = "leased";
 		}
 
 		// long_poll_outcome counter / AssignLeaseAsync+WaitForLeaseAsync span "outcome" values.
@@ -381,13 +392,7 @@ namespace HordeServer.Jobs
 			{
 				meter.CreateObservableGauge("horde.jobtasksource.queue_size", MeasureQueueSize);
 			}
-			meter.CreateObservableGauge("horde.jobtasksource.waiter_count", () =>
-			{
-				lock (_lockObject)
-				{
-					return _waiters.Count;
-				}
-			});
+			meter.CreateObservableGauge("horde.jobtasksource.waiter_count", MeasureWaiterCount);
 			meter.CreateObservableGauge<double>("horde.jobtasksource.assigntask_held_seconds", () =>
 			{
 				double maxHeldSeconds = 0.0;
@@ -873,6 +878,24 @@ namespace HordeServer.Jobs
 			}
 		}
 
+		/// <summary>
+		/// Measures the number of waiting agents with and without a lease, for the waiter_count gauge
+		/// </summary>
+		IEnumerable<Measurement<int>> MeasureWaiterCount()
+		{
+			int numWaiters;
+			int numIdle;
+			lock (_lockObject)
+			{
+				numWaiters = _waiters.Count;
+				numIdle = _waiters.Count(x => GetAgentState(x.Agent) == AgentStates.Idle);
+			}
+			return [new Measurement<int>(numIdle, new KeyValuePair<string, object?>(Tags.AgentState, AgentStates.Idle)), new Measurement<int>(numWaiters - numIdle, new KeyValuePair<string, object?>(Tags.AgentState, AgentStates.Leased))];
+		}
+
+		// Only agents without a lease can take a job (see TryAssignItemToWaiter).
+		static string GetAgentState(IAgent agent) => agent.Leases.Count == 0 ? AgentStates.Idle : AgentStates.Leased;
+
 		// Caller must hold _lockObject - the iteration of _batchIdToQueueItem.Values relies on it.
 		void AssignAnyQueueItemToWaiter(QueueWaiter waiter)
 		{
@@ -1077,10 +1100,14 @@ namespace HordeServer.Jobs
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(JobTaskSource)}.{nameof(AssignLeaseAsync)}");
 			span.SetAttribute("agentId", agent.Id.ToString());
 
+			string agentState = GetAgentState(agent);
+			span.SetAttribute(Tags.AgentState, agentState);
+			KeyValuePair<string, object?> agentStateTag = new KeyValuePair<string, object?>(Tags.AgentState, agentState);
+
 			if (agent.Mode == AgentMode.Workstation)
 			{
 				span.SetAttribute(Tags.Outcome, Outcomes.WorkstationSkip);
-				_longPollOutcomeCounter.Add(1, new KeyValuePair<string, object?>(Tags.Outcome, Outcomes.WorkstationSkip));
+				_longPollOutcomeCounter.Add(1, new KeyValuePair<string, object?>(Tags.Outcome, Outcomes.WorkstationSkip), agentStateTag);
 				return Task.FromResult(SkipAsync(cancellationToken));
 			}
 
@@ -1094,12 +1121,12 @@ namespace HordeServer.Jobs
 					{
 						span.SetAttribute("inlineMatch", true);
 						span.SetAttribute(Tags.Outcome, Outcomes.SkippedConform);
-						_longPollOutcomeCounter.Add(1, new KeyValuePair<string, object?>(Tags.Outcome, Outcomes.SkippedConform));
+						_longPollOutcomeCounter.Add(1, new KeyValuePair<string, object?>(Tags.Outcome, Outcomes.SkippedConform), agentStateTag);
 						return Task.FromResult(SkipAsync(cancellationToken));
 					}
 					span.SetAttribute("inlineMatch", true);
 					span.SetAttribute(Tags.Outcome, Outcomes.AssignedInline);
-					_longPollOutcomeCounter.Add(1, new KeyValuePair<string, object?>(Tags.Outcome, Outcomes.AssignedInline));
+					_longPollOutcomeCounter.Add(1, new KeyValuePair<string, object?>(Tags.Outcome, Outcomes.AssignedInline), agentStateTag);
 					return Task.FromResult(LeaseAsync(result));
 				}
 				_waiters.Add(waiter);
@@ -1112,6 +1139,9 @@ namespace HordeServer.Jobs
 		{
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(JobTaskSource)}.{nameof(WaitForLeaseAsync)}");
 			span.SetAttribute("agentId", waiter.Agent.Id.ToString());
+
+			string agentState = GetAgentState(waiter.Agent);
+			span.SetAttribute(Tags.AgentState, agentState);
 
 			DateTime waitStartedAt = _clock.UtcNow;
 			string outcome = Outcomes.GaveUp;
@@ -1155,8 +1185,9 @@ namespace HordeServer.Jobs
 				TimeSpan waitDuration = _clock.UtcNow - waitStartedAt;
 
 				// The empty-long-poll diagnostic is the only consumer of the queue scan, so skip it
-				// unless the agent gave up empty. Other outcomes only need to remove the waiter.
-				bool scanQueue = outcome == Outcomes.GaveUp;
+				// unless an idle agent gave up empty. An agent running a lease cannot take a job, so
+				// work queued in its pools is expected. Other outcomes only need to remove the waiter.
+				bool scanQueue = outcome == Outcomes.GaveUp && agentState == AgentStates.Idle;
 				int numQueueItems = 0;
 				int numMatchingItems = 0;
 				int numItemsWithAssignTask = 0;
@@ -1189,8 +1220,9 @@ namespace HordeServer.Jobs
 				}
 
 				string poolHint = waiter.Agent.Pools.Count > 0 ? waiter.Agent.Pools[0].ToString() : "<none>";
-				_waiterLifetimeSecondsHistogram.Record(waitDuration.TotalSeconds, new KeyValuePair<string, object?>(Tags.PoolHint, poolHint), new KeyValuePair<string, object?>(Tags.Outcome, outcome));
-				_longPollOutcomeCounter.Add(1, new KeyValuePair<string, object?>(Tags.Outcome, outcome));
+				KeyValuePair<string, object?> agentStateTag = new KeyValuePair<string, object?>(Tags.AgentState, agentState);
+				_waiterLifetimeSecondsHistogram.Record(waitDuration.TotalSeconds, new KeyValuePair<string, object?>(Tags.PoolHint, poolHint), new KeyValuePair<string, object?>(Tags.Outcome, outcome), agentStateTag);
+				_longPollOutcomeCounter.Add(1, new KeyValuePair<string, object?>(Tags.Outcome, outcome), agentStateTag);
 
 				if (scanQueue && numMatchingItems > 0)
 				{
