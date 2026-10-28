@@ -21,7 +21,7 @@
 #include "Serialization/CompactBinaryWriter.h"
 #include "HAL/FileManager.h"
 #include "MuCO/CustomizableObjectSystem.h"		// For defines related to memory function replacements.
-#include "MuCO/CustomizableObjectSkeletalMesh.h"
+#include "MuR/CustomizableObjectSkeletalMesh.h"
 #include "MuCO/CustomizableObjectInstanceUsage.h"
 #include "MuCO/ICustomizableObjectModule.h"		// For instance editor command utility function
 #include "MuCO/UnrealPortabilityHelpers.h"
