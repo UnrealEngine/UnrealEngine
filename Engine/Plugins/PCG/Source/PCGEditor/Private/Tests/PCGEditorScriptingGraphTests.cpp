@@ -8,10 +8,14 @@
 #include "PCGSettings.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
 #include "Elements/PCGAttributeNoise.h"
 #include "Metadata/PCGMetadataCommon.h"
 #include "Misc/AutomationTest.h"
 #include "Modules/ModuleManager.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "Serialization/ObjectReader.h"
 #include "Serialization/ObjectWriter.h"
 #include "StructUtils/PropertyBag.h"
@@ -334,6 +338,121 @@ void FPCGEditorScriptingGraphSpec::Define()
 
 	Describe(TEXT("GetGraphSchema"), [this]()
 	{
+		It(TEXT("reports authored parameter defaults using their toolset JSON representations"), [this]()
+		{
+			UPCGGraph* Graph = PCGEditorScriptingTest::MakeTransientGraph();
+			TArray<FPCGParamDefinition> Params;
+			const auto AddParam = [&Params](FName Name, EPCGMetadataTypes Type, const FString& DefaultValueJson)
+			{
+				FPCGParamDefinition& Param = Params.AddDefaulted_GetRef();
+				Param.Name = Name;
+				Param.Type = Type;
+				Param.Description = TEXT("Authored parameter");
+				Param.DefaultValueJson = DefaultValueJson;
+			};
+			AddParam("Width", EPCGMetadataTypes::Integer32, TEXT("10"));
+			AddParam("Density", EPCGMetadataTypes::Double, TEXT("8.5"));
+			AddParam("Enabled", EPCGMetadataTypes::Boolean, TEXT("true"));
+			AddParam("Label", EPCGMetadataTypes::String, TEXT("\"House\""));
+			AddParam("Offset", EPCGMetadataTypes::Vector, TEXT("{\"x\":10,\"y\":8,\"z\":5}"));
+			AddParam("Weights", EPCGMetadataTypes::Double, TEXT("[1.5,2.5]"));
+			Params.Last().ContainerType = EPropertyBagContainerType::Array;
+
+			FPCGGraphSchema Schema;
+			ExceptionHandler->CaptureErrorsIn([Graph, &Params, &Schema]()
+			{
+				PCGEditorScriptingTest::GetSubsystem().SetGraphParams(Graph, Params);
+				Schema = PCGEditorScriptingTest::GetSubsystem().GetGraphSchema(Graph);
+			});
+
+			TSharedPtr<FJsonObject> Properties;
+			FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Schema.GraphParamsSchema), Properties);
+			TestNotNull(TEXT("Parameter schema is valid JSON"), Properties.Get());
+			if (Properties == nullptr)
+			{
+				return;
+			}
+
+			for (const FPCGParamDefinition& Param : Params)
+			{
+				const TSharedPtr<FJsonObject>* PropertySchema = nullptr;
+				Properties->TryGetObjectField(Param.Name.ToString(), PropertySchema);
+				TestNotNull(*Param.Name.ToString(), PropertySchema);
+				if (PropertySchema == nullptr || *PropertySchema == nullptr)
+				{
+					continue;
+				}
+
+				TestEqual(TEXT("Description preserved"), (*PropertySchema)->GetStringField(TEXT("description")), Param.Description);
+				TArray<TSharedPtr<FJsonValue>> ExpectedValues;
+				FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(TEXT("[") + Param.DefaultValueJson + TEXT("]")), ExpectedValues);
+				const TSharedPtr<FJsonValue> Expected = ExpectedValues.Num() == 1 ? ExpectedValues[0] : nullptr;
+				const TSharedPtr<FJsonValue> Actual = (*PropertySchema)->TryGetField(TEXT("default"));
+				TestNotNull(TEXT("Expected default"), Expected.Get());
+				TestNotNull(TEXT("Reported default"), Actual.Get());
+				if (Expected == nullptr || Actual == nullptr)
+				{
+					continue;
+				}
+
+				TestTrue(*FString::Printf(TEXT("%s default matches its authored value"), *Param.Name.ToString()), FJsonValue::CompareEqual(*Actual, *Expected));
+			}
+		});
+
+		It(TEXT("reads current values independently for graphs sharing a parameter bag type"), [this]()
+		{
+			UPCGGraph* Graph = PCGEditorScriptingTest::MakeTransientGraph();
+			UPCGGraph* OtherGraph = PCGEditorScriptingTest::MakeTransientGraph();
+			FInstancedPropertyBag* Bag = Graph->GetMutableUserParametersStruct_Unsafe();
+			FInstancedPropertyBag* OtherBag = OtherGraph->GetMutableUserParametersStruct_Unsafe();
+			TestNotNull(TEXT("Graph parameters"), Bag);
+			TestNotNull(TEXT("Other graph parameters"), OtherBag);
+			if (Bag == nullptr || OtherBag == nullptr)
+			{
+				return;
+			}
+
+			Bag->AddProperty("Width", EPropertyBagPropertyType::Int32);
+			Bag->SetValueInt32("Width", 10);
+			*OtherBag = *Bag;
+			OtherBag->SetValueInt32("Width", 25);
+			TestTrue(TEXT("Graphs share their parameter bag type"), Bag->GetPropertyBagStruct() == OtherBag->GetPropertyBagStruct());
+
+			const auto CheckWidth = [this](const UPCGGraph* TargetGraph, double ExpectedWidth)
+			{
+				FPCGGraphSchema Schema;
+				ExceptionHandler->CaptureErrorsIn([TargetGraph, &Schema]()
+				{
+					Schema = PCGEditorScriptingTest::GetSubsystem().GetGraphSchema(TargetGraph);
+				});
+
+				TSharedPtr<FJsonObject> Properties;
+				FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Schema.GraphParamsSchema), Properties);
+				TestNotNull(TEXT("Parameter schema"), Properties.Get());
+				if (Properties == nullptr)
+				{
+					return;
+				}
+
+				const TSharedPtr<FJsonObject>* WidthSchema = nullptr;
+				Properties->TryGetObjectField(TEXT("Width"), WidthSchema);
+				TestNotNull(TEXT("Width schema"), WidthSchema);
+				if (WidthSchema == nullptr || *WidthSchema == nullptr)
+				{
+					return;
+				}
+
+				double Width = 0.0;
+				TestTrue(TEXT("Numeric default exists"), (*WidthSchema)->TryGetNumberField(TEXT("default"), Width));
+				TestEqual(TEXT("Current graph value"), Width, ExpectedWidth);
+			};
+			CheckWidth(Graph, 10.0);
+			CheckWidth(OtherGraph, 25.0);
+			Bag->SetValueInt32("Width", 42);
+			CheckWidth(Graph, 42.0);
+			CheckWidth(OtherGraph, 25.0);
+		});
+
 		It(TEXT("returns the graph name"), [this]()
 		{
 			UPCGGraph* Graph = PCGEditorScriptingTest::MakeTransientGraph(TEXT("SchemaGraph"));
