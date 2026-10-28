@@ -1,11 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+#include "Misc/AssertionMacros.h"
 #include "Templates/Function.h"
 
 struct FEnsureHandlerArgs;
 
 ///@brief Scope that captures failed `ensure` calls
+///FEnsureScope does not affect breaking: instead use FEnsureScopeNoBreak when an expected ensure must not break.
 struct FEnsureScope
 {
 	CORE_API FEnsureScope();
@@ -27,4 +29,13 @@ struct FEnsureScope
 private:
 	TFunction<bool(const FEnsureHandlerArgs&)> OldHandler;
 	int Count;
+};
+
+///@brief FEnsureScope that also keeps failed `ensure` calls on this thread from breaking into an attached debugger
+struct FEnsureScopeNoBreak : FEnsureScope
+{
+	using FEnsureScope::FEnsureScope;
+
+private:
+	UE::Assert::FDisableEnsureBreakScope DisableEnsureBreak;
 };

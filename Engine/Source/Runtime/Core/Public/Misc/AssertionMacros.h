@@ -87,6 +87,36 @@ UE_INTERNAL CORE_API TUniqueFunction<bool(const FAssertHandlerArgs& Args)> SetAs
 
 #endif // DO_CHECK || DO_GUARD_SLOW || DO_ENSURE
 
+namespace UE::Assert
+{
+
+/**
+ * Sets whether failed ensures on the calling thread break into an attached debugger, and returns the previous value.
+ * A failed ensure only breaks if a debugger is attached and both this and core.EnsureBreakEnabled are enabled.
+ */
+CORE_API bool SetEnsureBreakEnabledForThread(bool bEnabled);
+
+/** Stops failed ensures on the calling thread from breaking into an attached debugger for the lifetime of the scope. */
+struct FDisableEnsureBreakScope
+{
+	UE_NONCOPYABLE(FDisableEnsureBreakScope);
+
+	FDisableEnsureBreakScope()
+		: bWasEnabled(SetEnsureBreakEnabledForThread(false))
+	{
+	}
+
+	~FDisableEnsureBreakScope()
+	{
+		SetEnsureBreakEnabledForThread(bWasEnabled);
+	}
+
+private:
+	bool bWasEnabled;
+};
+
+} // UE::Assert
+
 /**
  * FDebug
  * These functions offer debugging and diagnostic functionality and their presence depends on compiler switches.

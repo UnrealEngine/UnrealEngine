@@ -800,7 +800,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 		FPackageStructuredMetadataTestStructA WithPackageRef = A;
 		WithPackageRef.ObjectRef = Package;
 		{
-			FEnsureScope EnsureScope;
+			FEnsureScopeNoBreak EnsureScope;
 			FBuilder Builder;
 			Builder.Add(ObjA, FConstStructView::Make(WithPackageRef));
 			Builder.Add(ObjC, FConstStructView::Make(A));
@@ -809,7 +809,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 
 		const auto MapNameExceptWorld = [&Tables](FName Name) { return Name == FName(TEXT("World")) ? INDEX_NONE : Tables.MapName(Name); };
 		{
-			FEnsureScope EnsureScope;
+			FEnsureScopeNoBreak EnsureScope;
 			FBuilder Builder;
 			Builder.Add(ObjA, FConstStructView::Make(A));
 			Builder.Add(ObjC, FConstStructView::Make(C));
@@ -818,7 +818,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 
 		const auto MapSoftObjectPathExceptA = [&Tables, &A](const FSoftObjectPath& Path) { return Path == A.Path ? INDEX_NONE : Tables.MapSoftObjectPath(Path); };
 		{
-			FEnsureScope EnsureScope;
+			FEnsureScopeNoBreak EnsureScope;
 			FBuilder Builder;
 			Builder.Add(ObjA, FConstStructView::Make(A));
 			Builder.Add(ObjC, FConstStructView::Make(C));
@@ -835,7 +835,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 		}
 		REQUIRE(VersionsOfA.GetVersion(FAutomationObjectVersion::GUID) == nullptr);
 		{
-			FEnsureScope EnsureScope;
+			FEnsureScopeNoBreak EnsureScope;
 			FBuilder Builder;
 			Builder.Add(ObjA, FConstStructView::Make(A));
 			Builder.Add(ObjC, FConstStructView::Make(C));
@@ -898,7 +898,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 		FPackageStructuredMetadataTestStructA SecondA = A;
 		SecondA.Int = A.Int + 1;
 		FPackageStructuredMetadataTestVersionedStruct NativeSerializer;
-		FEnsureScope EnsureScope;
+		FEnsureScopeNoBreak EnsureScope;
 		FBuilder Builder;
 		CHECK(Builder.Add(ObjA, FConstStructView::Make(A)));
 		CHECK_FALSE(Builder.Add(ObjA, FConstStructView::Make(SecondA)));

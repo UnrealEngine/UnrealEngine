@@ -130,8 +130,9 @@ namespace
 		* Prints the script callstack (if any)
 		* Logs the callstack and attempts to submit an error report
 		* Clears GErrorHist and GErrorExceptionDescription on return. If it sent no report, it first checks that no other failure wrote to them
-	* ReportEnsureFailed returns true only if a debugger is attached and breaking is enabled,
-	  and the macro then executes PLATFORM_BREAK()
+	* ReportEnsureFailed returns true only if a debugger is attached and breaking is enabled, both globally
+	  (core.EnsureBreakEnabled) and for the calling thread (SetEnsureBreakEnabledForThread), and the macro
+	  then executes PLATFORM_BREAK()
 	* Execution continues as normal (on some platforms this can take ~30 secs to perform)
 
 	Check behavior
@@ -187,6 +188,15 @@ FAutoConsoleVariableRef CVarEnsureBreakEnabled(
 	GEnsureBreakEnabled,
 	TEXT("Set to false to turn off the debugger catching ensures"),
 	ECVF_Default);
+
+static thread_local bool GThreadEnsureBreakEnabled = true;
+
+bool UE::Assert::SetEnsureBreakEnabledForThread(bool bEnabled)
+{
+	const bool bWasEnabled = GThreadEnsureBreakEnabled;
+	GThreadEnsureBreakEnabled = bEnabled;
+	return bWasEnabled;
+}
 
 // Ensure serial number that is stamped onto each ensure when it is triggered.
 // Do not set directly - use ResetEnsureState() to guarantee that we cannot wrap to 0 which
@@ -1000,9 +1010,9 @@ static bool ReportEnsureFailed(const ANSICHAR* Expr, const ANSICHAR* File, int32
 	}
 
 #if UE_BUILD_SHIPPING
-	return GEnsureBreakEnabled;
+	return GEnsureBreakEnabled && GThreadEnsureBreakEnabled;
 #else
-	return GEnsureBreakEnabled && !GIgnoreDebugger;
+	return GEnsureBreakEnabled && GThreadEnsureBreakEnabled && !GIgnoreDebugger;
 #endif
 }
 
