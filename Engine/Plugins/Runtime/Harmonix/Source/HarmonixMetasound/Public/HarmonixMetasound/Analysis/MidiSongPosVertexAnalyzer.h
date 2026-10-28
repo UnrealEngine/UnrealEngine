@@ -82,9 +82,9 @@ namespace HarmonixMetasound::Analysis
 		FBufferPosition CurrentAnchorPos;      // the anchor the current window is gathering for
 		double LastEndBlockResidue{0.0};       // running drift, end of block to end of block
 		bool bNextAnchorDiscontinuous{true};   // the first anchor has nothing before it
-		uint32 SeekGeneration{0};              // stamped on every entry, bumped after each seek
+		FJumpCounts JumpCounts;                // stamped on every position, bumped per seek or loop
 		bool bForceAnchorHere{false};          // set by a speed or transport change, consumed at the write
-		bool bEndsTimeline{false};             // set by a seek or loop on its pre-jump entry, consumed at the write
+		bool bEndsTimeline{false};             // set by a seek or loop on its pre-jump position, consumed at the write
 		EMusicPlayerTransportState LastTransportState{EMusicPlayerTransportState::Invalid};
 
 		// The least delayed end-of-block of the current window,

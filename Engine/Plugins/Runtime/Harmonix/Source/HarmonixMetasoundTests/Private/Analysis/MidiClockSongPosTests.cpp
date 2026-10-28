@@ -14,7 +14,7 @@ namespace HarmonixMetasoundTests::MidiClockSongPos
 	// Writes one playing entry at SongSeconds, an anchor at PlatformTime unless that is zero.
 	// Returns the song seconds the lookup will read back, which the tick grid rounds.
 	double WriteEntry(FMidiClockSongPositionHistory& History, const FSongMaps& Maps, double PlatformTime, double SongSeconds,
-		bool bDiscontinuous, uint32 SeekGeneration)
+		bool bDiscontinuous, FJumpCounts JumpCounts = {})
 	{
 		const int32 Tick = FMath::RoundToInt32(Maps.MsToTick(static_cast<float>(SongSeconds * 1000.0)));
 		FMidiClockSongPositionHistory::FScopedItemWriteRef Slot = History.Positions.GetNextAtomicWriteSlot();
@@ -24,7 +24,7 @@ namespace HarmonixMetasoundTests::MidiClockSongPos
 		Slot->CurrentTransportState = HarmonixMetasound::EMusicPlayerTransportState::Playing;
 		Slot->AnchorPlatformTime = PlatformTime;
 		Slot->bDiscontinuous = bDiscontinuous;
-		Slot->SeekGeneration = SeekGeneration;
+		Slot->JumpCounts = JumpCounts;
 		return Maps.TickToMs(static_cast<float>(Tick)) / 1000.0;
 	}
 
@@ -38,12 +38,12 @@ namespace HarmonixMetasoundTests::MidiClockSongPos
 
 		FSeekHistory()
 		{
-			OldSong[0] = WriteEntry(History, Maps, 100.00, 10.00, true, 0);
-			OldSong[1] = WriteEntry(History, Maps, 100.05, 10.05, false, 0);
-			OldSong[2] = WriteEntry(History, Maps, 100.10, 10.10, false, 0);
-			WriteEntry(History, Maps, 0.0, 10.12, false, 0);  // the seek's pre-jump entry, last of the old timeline
-			NewSong[0] = WriteEntry(History, Maps, 100.15, 30.00, true, 1);
-			NewSong[1] = WriteEntry(History, Maps, 100.20, 30.05, false, 1);
+			OldSong[0] = WriteEntry(History, Maps, 100.00, 10.00, true);
+			OldSong[1] = WriteEntry(History, Maps, 100.05, 10.05, false);
+			OldSong[2] = WriteEntry(History, Maps, 100.10, 10.10, false);
+			WriteEntry(History, Maps, 0.0, 10.12, false);  // the seek's pre-jump entry, last of the old timeline
+			NewSong[0] = WriteEntry(History, Maps, 100.15, 30.00, true, { 1, 0 });
+			NewSong[1] = WriteEntry(History, Maps, 100.20, 30.05, false, { 1, 0 });
 		}
 	};
 
@@ -62,33 +62,59 @@ namespace HarmonixMetasoundTests::MidiClockSongPos
 	}
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FMidiClockSongPosTestSeekGeneration,
-		"Harmonix.Metasound.Analysis.MidiClockSongPos.SeekGenerationFollowsTheTimeline",
+		FMidiClockSongPosTestSeekCount,
+		"Harmonix.Metasound.Analysis.MidiClockSongPos.SeekCountFollowsTheTimeline",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-	bool FMidiClockSongPosTestSeekGeneration::RunTest(const FString&)
+	bool FMidiClockSongPosTestSeekCount::RunTest(const FString&)
 	{
 		const FSeekHistory H;
 
 		const TOptional<FAnchoredSongTime> BeforeSeek = H.History.GetSongTimeAtPlatformTime(H.Maps, 100.075);
 		UTEST_TRUE("Answer before the seek", BeforeSeek.IsSet());
 		UTEST_EQUAL_TOLERANCE("Lerps between old anchors", BeforeSeek->TempoMapSeconds, (H.OldSong[1] + H.OldSong[2]) / 2.0, Tolerance);
-		UTEST_TRUE("Old timeline is generation 0", BeforeSeek->SeekGeneration == 0);
+		UTEST_TRUE("Old timeline is generation 0", BeforeSeek->JumpCounts.Seek == 0);
 
 		const TOptional<FAnchoredSongTime> AfterSeek = H.History.GetSongTimeAtPlatformTime(H.Maps, 100.17);
 		UTEST_TRUE("Answer after the seek", AfterSeek.IsSet());
 		UTEST_EQUAL_TOLERANCE("Lerps between new anchors", AfterSeek->TempoMapSeconds,
 			FMath::Lerp(H.NewSong[0], H.NewSong[1], 0.4), Tolerance);
-		UTEST_TRUE("New timeline is generation 1", AfterSeek->SeekGeneration == 1);
+		UTEST_TRUE("New timeline is generation 1", AfterSeek->JumpCounts.Seek == 1);
 
 		// A clock lagging by 50ms looks at 100.12, before the seek anchor, so it is still on the old timeline.
 		const TOptional<FAnchoredSongTime> Lagged = H.History.GetSongTimeAtPlatformTime(H.Maps, 100.17, -0.05);
 		UTEST_TRUE("Answer for the lagged clock", Lagged.IsSet());
 		UTEST_EQUAL_TOLERANCE("Extrapolates the old timeline", Lagged->TempoMapSeconds, H.OldSong[2] + 0.02, Tolerance);
-		UTEST_TRUE("Lagged clock has not seen the seek yet", Lagged->SeekGeneration == 0);
+		UTEST_TRUE("Lagged clock has not seen the seek yet", Lagged->JumpCounts.Seek == 0);
 
 		const TOptional<FAnchoredSongTime> LaggedLater = H.History.GetSongTimeAtPlatformTime(H.Maps, 100.21, -0.05);
 		UTEST_TRUE("Lagged clock answers later on", LaggedLater.IsSet());
-		UTEST_TRUE("Lagged clock sees the seek once it reaches it", LaggedLater->SeekGeneration == 1);
+		UTEST_TRUE("Lagged clock sees the seek once it reaches it", LaggedLater->JumpCounts.Seek == 1);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMidiClockSongPosTestLoopCount,
+		"Harmonix.Metasound.Analysis.MidiClockSongPos.LoopCountFollowsTheTimeline",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMidiClockSongPosTestLoopCount::RunTest(const FString&)
+	{
+		// Two anchors, a loop, then two more on the next pass. TempoMapTick runs on through a loop, so no jump back.
+		const FSongMaps Maps{ 120.0f, 4, 4 };
+		FMidiClockSongPositionHistory History{ 64 };
+		WriteEntry(History, Maps, 100.00, 8.00, true);
+		WriteEntry(History, Maps, 100.05, 8.05, false);
+		WriteEntry(History, Maps, 0.0, 8.10, false);  // the loop's pre-jump entry
+		WriteEntry(History, Maps, 100.10, 8.10, true, { 0, 1 });
+		WriteEntry(History, Maps, 100.15, 8.15, false, { 0, 1 });
+
+		const TOptional<FAnchoredSongTime> BeforeLoop = History.GetSongTimeAtPlatformTime(Maps, 100.06);
+		const TOptional<FAnchoredSongTime> AfterLoop = History.GetSongTimeAtPlatformTime(Maps, 100.12);
+		const TOptional<FAnchoredSongTime> Lagged = History.GetSongTimeAtPlatformTime(Maps, 100.12, -0.05);
+		UTEST_TRUE("Answers", BeforeLoop.IsSet() && AfterLoop.IsSet() && Lagged.IsSet());
+		UTEST_TRUE("First pass is loop 0", BeforeLoop->JumpCounts.Loop == 0);
+		UTEST_TRUE("Next pass is loop 1", AfterLoop->JumpCounts.Loop == 1);
+		UTEST_TRUE("A lagged clock has not reached the loop yet", Lagged->JumpCounts.Loop == 0);
+		UTEST_TRUE("Loops leave the seek count alone", AfterLoop->JumpCounts.Seek == 0);
 		return true;
 	}
 

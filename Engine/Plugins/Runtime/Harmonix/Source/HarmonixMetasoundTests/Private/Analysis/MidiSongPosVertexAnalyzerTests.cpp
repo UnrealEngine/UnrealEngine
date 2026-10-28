@@ -273,10 +273,10 @@ namespace HarmonixMetasoundTests::MidiSongPosVertexAnalyzer
 	}
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FMidiSongPosVertexAnalyzerTestSeekGeneration,
-		"Harmonix.Metasound.Analysis.MidiSongPosVertexAnalyzer.SeekGeneration",
+		FMidiSongPosVertexAnalyzerTestSeekCount,
+		"Harmonix.Metasound.Analysis.MidiSongPosVertexAnalyzer.SeekCount",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-	bool FMidiSongPosVertexAnalyzerTestSeekGeneration::RunTest(const FString&)
+	bool FMidiSongPosVertexAnalyzerTestSeekCount::RunTest(const FString&)
 	{
 		using HarmonixMetasound::Analysis::FMidiClockSongPosition;
 
@@ -295,23 +295,24 @@ namespace HarmonixMetasoundTests::MidiSongPosVertexAnalyzer
 			Entries, FirstEntryOfBlock);
 		UTEST_TRUE("Rendered", bRendered);
 
-		const uint32 Base = Entries[0].SeekGeneration;
+		const uint32 Base = Entries[0].JumpCounts.Seek;
 		int32 FirstAfterSeek = INDEX_NONE;
 		int32 SecondAfterSeek = INDEX_NONE;
 		for (int32 Index = 0; Index < Entries.Num(); ++Index)
 		{
-			const uint32 Generation = Entries[Index].SeekGeneration;
-			UTEST_TRUE("Generation never steps back or skips", Index == 0 || Generation - Entries[Index - 1].SeekGeneration <= 1);
-			if (Generation == Base + 1 && FirstAfterSeek == INDEX_NONE)
+			const uint32 SeekCount = Entries[Index].JumpCounts.Seek;
+			UTEST_TRUE("Seek count never steps back or skips", Index == 0 || SeekCount - Entries[Index - 1].JumpCounts.Seek <= 1);
+			UTEST_TRUE("Seeks leave the loop count alone", Entries[Index].JumpCounts.Loop == Entries[0].JumpCounts.Loop);
+			if (SeekCount == Base + 1 && FirstAfterSeek == INDEX_NONE)
 			{
 				FirstAfterSeek = Index;
 			}
-			if (Generation == Base + 2 && SecondAfterSeek == INDEX_NONE)
+			if (SeekCount == Base + 2 && SecondAfterSeek == INDEX_NONE)
 			{
 				SecondAfterSeek = Index;
 			}
 		}
-		UTEST_TRUE("Ends two seeks on", Entries.Last().SeekGeneration == Base + 2);
+		UTEST_TRUE("Ends two seeks on", Entries.Last().JumpCounts.Seek == Base + 2);
 
 		// Each seek's first entry is in its own block, is the discontinuous anchor, and sits at the destination.
 		UTEST_TRUE("First seek counted", FirstAfterSeek != INDEX_NONE);
@@ -333,7 +334,7 @@ namespace HarmonixMetasoundTests::MidiSongPosVertexAnalyzer
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FMidiSongPosVertexAnalyzerTestLoopIsNotASeek,
-		"Harmonix.Metasound.Analysis.MidiSongPosVertexAnalyzer.LoopIsNotASeek",
+		"Harmonix.Metasound.Analysis.MidiSongPosVertexAnalyzer.LoopIsCountedNotASeek",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	bool FMidiSongPosVertexAnalyzerTestLoopIsNotASeek::RunTest(const FString&)
 	{
@@ -343,13 +344,22 @@ namespace HarmonixMetasoundTests::MidiSongPosVertexAnalyzer
 		const bool bRendered = RenderWithSeeks(*this, true, 1500, [](int32) { return INDEX_NONE; }, Entries, FirstEntryOfBlock);
 		UTEST_TRUE("Rendered", bRendered);
 
-		bool bLooped = false;
+		int32 Wraps = 0;
+		int32 Loops = 0;
 		for (int32 Index = 1; Index < Entries.Num(); ++Index)
 		{
-			bLooped |= Entries[Index].UpToTick < Entries[Index - 1].UpToTick;
-			UTEST_TRUE("A loop leaves the generation alone", Entries[Index].SeekGeneration == Entries[0].SeekGeneration);
+			const HarmonixMetasound::Analysis::FMidiClockSongPosition& Entry = Entries[Index];
+			Wraps += Entry.UpToTick < Entries[Index - 1].UpToTick ? 1 : 0;
+			UTEST_TRUE("A loop leaves the seek count alone", Entry.JumpCounts.Seek == Entries[0].JumpCounts.Seek);
+			if (Entry.JumpCounts.Loop != Entries[Index - 1].JumpCounts.Loop)
+			{
+				UTEST_TRUE("Loop count steps by one", Entry.JumpCounts.Loop - Entries[Index - 1].JumpCounts.Loop == 1);
+				UTEST_TRUE("The first entry after a loop is its discontinuous anchor", Entry.IsAnchor() && Entry.bDiscontinuous);
+				++Loops;
+			}
 		}
-		UTEST_TRUE("The clock looped", bLooped);
+		UTEST_TRUE("The clock looped", Wraps > 0);
+		UTEST_EQUAL("Every loop counted once", Loops, Wraps);
 		return true;
 	}
 }

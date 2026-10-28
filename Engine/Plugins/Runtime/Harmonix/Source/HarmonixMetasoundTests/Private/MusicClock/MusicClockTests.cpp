@@ -6,6 +6,8 @@
 
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/ScopeExit.h"
 #include "HarmonixMetasound/MusicClock/MusicClock.h"
 #include "HarmonixMetasound/MusicClock/TimeSource.h"
 #include "HarmonixMetasound/MusicSource/MetasoundMusicSource.h"
@@ -16,6 +18,15 @@
 #include "HarmonixMidi/MidiFile.h"
 #include "HarmonixMidi/MusicTimeRange.h"
 #include "Tests/AutomationEditorCommon.h"
+
+// Friend of UMetasoundMusicSource, so a test can attach a hand-built clock history.
+struct FMetasoundMusicSourceTestAccess
+{
+	static void SetClockHistory(UMetasoundMusicSource& Source, const UMidiClockUpdateSubsystem::FClockHistoryPtr& History)
+	{
+		Source.SetClockHistory(History);
+	}
+};
 
 namespace HarmonixMetasound::MusicClock::Tests
 {
@@ -934,6 +945,67 @@ namespace HarmonixMetasound::MusicClock::Tests
 
 		UTEST_NEARLY_EQUAL("Clock not updated after unregister", Clock->GetSecondsIncludingCountIn(), PosBeforeSecondTick, 0.01f);
 
+		return true;
+	}
+
+	// =========================================================================
+	// UMetasoundMusicSource reads seeks and loops off the clock history's counts.
+	// The anchors are stamped just behind real now, since the source looks the position up at FPlatformTime.
+	// =========================================================================
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMetasoundMusicSourceSeekAndLoopTest,
+		"Harmonix.Metasound.MusicClock.UMetasoundMusicSource.ReadsSeeksAndLoopsOffTheHistory",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMetasoundMusicSourceSeekAndLoopTest::RunTest(const FString&)
+	{
+		using namespace HarmonixMetasound::Analysis;
+
+		IConsoleVariable* AnchoredCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"));
+		UTEST_NOT_NULL("Anchored time CVar exists", AnchoredCVar);
+		const bool bWasAnchored = AnchoredCVar->GetBool();
+		AnchoredCVar->Set(true);
+		ON_SCOPE_EXIT { AnchoredCVar->Set(bWasAnchored); };
+
+		const TSharedPtr<FSongMaps> Maps = MakeShared<FSongMaps>(120.0f, 4, 4);
+		const UMidiClockUpdateSubsystem::FClockHistoryPtr History = MakeShared<FMidiClockSongPositionHistory>(64);
+		History->UpdateMaps(Maps, 0, 0);
+
+		const double Now = FPlatformTime::Seconds();
+		auto Write = [&History, &Maps](double PlatformTime, double SongSeconds, bool bDiscontinuous, FJumpCounts JumpCounts)
+		{
+			const int32 Tick = FMath::RoundToInt32(Maps->MsToTick(static_cast<float>(SongSeconds * 1000.0)));
+			FMidiClockSongPositionHistory::FScopedItemWriteRef Slot = History->Positions.GetNextAtomicWriteSlot();
+			Slot->UpToTick = Tick;
+			Slot->TempoMapTick = Tick;
+			Slot->CurrentSpeed = 1.0f;
+			Slot->CurrentTransportState = HarmonixMetasound::EMusicPlayerTransportState::Playing;
+			Slot->AnchorPlatformTime = PlatformTime;
+			Slot->bDiscontinuous = bDiscontinuous;
+			Slot->JumpCounts = JumpCounts;
+		};
+
+		UMetasoundMusicSource* Source = NewObject<UMetasoundMusicSource>(GetTransientPackage());
+		FMetasoundMusicSourceTestAccess::SetClockHistory(*Source, History);
+
+		Write(Now - 0.20, 10.00, true, {});
+		Write(Now - 0.15, 10.05, false, {});
+		Source->Update();
+		UTEST_FALSE("Attaching is not a seek", Source->SeekedThisFrame());
+		UTEST_FALSE("Attaching is not a loop", Source->LoopedThisFrame());
+		UTEST_TRUE("Anchored position is set", Source->GetCurrentSongPos().IsValid());
+
+		Write(Now - 0.10, 2.00, true, { 0, 1 });
+		Source->Update();
+		UTEST_TRUE("A loop count change is a loop", Source->LoopedThisFrame());
+		UTEST_FALSE("A loop is not a seek", Source->SeekedThisFrame());
+
+		Source->Update();
+		UTEST_FALSE("Reported once", Source->LoopedThisFrame());
+
+		Write(Now - 0.05, 50.00, true, { 1, 1 });
+		Source->Update();
+		UTEST_TRUE("A seek count change is a seek", Source->SeekedThisFrame());
+		UTEST_FALSE("A seek is not a loop", Source->LoopedThisFrame());
 		return true;
 	}
 }

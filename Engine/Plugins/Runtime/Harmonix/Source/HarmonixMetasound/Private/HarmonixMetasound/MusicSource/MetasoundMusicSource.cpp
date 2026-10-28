@@ -172,7 +172,7 @@ TOptional<FMetasoundMusicSourceTime> UMetasoundMusicSource::GetSongTimeAtPlatfor
 	{
 		return {};
 	}
-	return FMetasoundMusicSourceTime{ At->TickShiftedSeconds(Maps, CurrentMapChain->LoopLengthTicks), At->SeekGeneration };
+	return FMetasoundMusicSourceTime{ At->TickShiftedSeconds(Maps, CurrentMapChain->LoopLengthTicks), At->JumpCounts };
 }
 
 TOptional<FVector> UMetasoundMusicSource::TryGetAudioSourceLocation() const
@@ -292,11 +292,6 @@ void UMetasoundMusicSource::RefreshFromHistory()
 		return;
 	}
 
-	if (!SmoothedClockHistoryCursor.Queue)
-	{
-		return;
-	}
-
 	if (!CurrentMapChain || !CurrentMapChain->SongMaps || !CurrentMapChain->IsLatest())
 	{
 		CurrentMapChain = ClockHistory->GetLatestMapsForConsumer();
@@ -334,10 +329,11 @@ void UMetasoundMusicSource::RefreshFromHistory()
 			return;
 		}
 
-		// The analyzer bumps SeekGeneration once per seek, so any change since the last refresh is a seek.
-		// Not equal rather than greater, so it holds across uint32 wrap. Unset after attaching, so that is not one.
-		bSeekDetected = LastSeekGeneration.IsSet() && *LastSeekGeneration != At->SeekGeneration;
-		LastSeekGeneration = At->SeekGeneration;
+		// The analyzer bumps a count once per seek and once per loop, so any change since the last refresh is one.
+		// Not equal rather than greater, so it holds across uint32 wrap. Unset after attaching, so that is neither.
+		bSeekDetected = LastJumpCounts.IsSet() && LastJumpCounts->Seek != At->JumpCounts.Seek;
+		bLoopDetected = LastJumpCounts.IsSet() && LastJumpCounts->Loop != At->JumpCounts.Loop;
+		LastJumpCounts = At->JumpCounts;
 
 		const ISongMapEvaluator& Maps = *CurrentMapChain->SongMaps;
 		SmoothedState.TempoMapMs = (float)(At->TempoMapSeconds * 1000.0);
@@ -351,8 +347,6 @@ void UMetasoundMusicSource::RefreshFromHistory()
 		{
 			CurrentPos = CalculateSongPosForLoopingOrMonotonic(
 				SmoothedState.TempoMapMs, SmoothedState.LocalTick, bSeekDetected, bLoopDetected, false);
-			// The loop test wins, since a loop reaching a driven clock arrives as a seek.
-			bSeekDetected = bSeekDetected && !bLoopDetected;
 		}
 		CurrentAdvanceRate = SpeedAtRawRenderTime;
 		return;
@@ -362,6 +356,11 @@ void UMetasoundMusicSource::RefreshFromHistory()
 	// at the renderer's rate (unpaused and undilated) and stay independent of the render position, or the
 	// error below is zero by construction.
 	double CurrentWallClockSeconds = FApp::GetGameTime();
+
+	if (!SmoothedClockHistoryCursor.Queue)
+	{
+		return;
+	}
 
 	// Initialize sync point on first update
 	if (!RenderStartWallClockTimeSeconds.IsSet())
@@ -468,7 +467,7 @@ void UMetasoundMusicSource::UpdateSmoothedPositionForOffsetClock(float SmoothedT
 // ---- Song Position Calculation ----
 
 FMidiSongPos UMetasoundMusicSource::CalculateSongPosForLoopingOrMonotonic(
-	float AbsoluteMs, float& InOutPositionTick, bool& OutSeekDetected, bool& OutLoopDetected, bool bInferSeek) const
+	float AbsoluteMs, float& InOutPositionTick, bool& OutSeekDetected, bool& OutLoopDetected, bool bInferJumps) const
 {
 	FMidiSongPos OutSongPos;
 	if (!ClockHistory || !CurrentMapChain || !CurrentMapChain->SongMaps)
@@ -485,12 +484,15 @@ FMidiSongPos UMetasoundMusicSource::CalculateSongPosForLoopingOrMonotonic(
 		if (DrivingTick >= TickPastLoop)
 		{
 			float WrappedTick = FMath::Fmod(DrivingTick - CurrentMapChain->FirstTickInLoop, static_cast<float>(CurrentMapChain->LoopLengthTicks));
-			OutLoopDetected = (InOutPositionTick - WrappedTick) > (CurrentMapChain->LoopLengthTicks - 240);
+			if (bInferJumps)
+			{
+				OutLoopDetected = (InOutPositionTick - WrappedTick) > (CurrentMapChain->LoopLengthTicks - 240);
+			}
 
 			OutSongPos.SetByTick(WrappedTick, *CurrentMapChain->SongMaps);
 			OutSongPos.Tempo = CurrentMapChain->SongMaps->GetTempoAtTick(FMath::FloorToInt32(DrivingTick));
 
-			if (!OutLoopDetected && bInferSeek)
+			if (!OutLoopDetected && bInferJumps)
 			{
 				OutSeekDetected = CheckForSeek(InOutPositionTick, WrappedTick, OutSongPos.Tempo, CurrentMapChain->SongMaps->GetTicksPerQuarterNote());
 			}
@@ -506,7 +508,7 @@ FMidiSongPos UMetasoundMusicSource::CalculateSongPosForLoopingOrMonotonic(
 	}
 
 	OutSongPos.SetByTimeAndTick(AbsoluteMs, NewPositionTick, *CurrentMapChain->SongMaps);
-	if (bInferSeek)
+	if (bInferJumps)
 	{
 		OutSeekDetected = CheckForSeek(InOutPositionTick, NewPositionTick, OutSongPos.Tempo, CurrentMapChain->SongMaps->GetTicksPerQuarterNote());
 	}
@@ -515,7 +517,7 @@ FMidiSongPos UMetasoundMusicSource::CalculateSongPosForLoopingOrMonotonic(
 }
 
 FMidiSongPos UMetasoundMusicSource::CalculateSongPosForOffsetClock(
-	float PositionMs, float ClockTickOffset, float& InOutPositionTick, bool& OutSeekDetected, bool bInferSeek) const
+	float PositionMs, float ClockTickOffset, float& InOutPositionTick, bool& OutSeekDetected, bool bInferJumps) const
 {
 	FMidiSongPos OutSongPos;
 	if (!ClockHistory || !CurrentMapChain || !CurrentMapChain->SongMaps)
@@ -528,7 +530,7 @@ FMidiSongPos UMetasoundMusicSource::CalculateSongPosForOffsetClock(
 	OutSongPos.SetByTick(NewPositionTick, *CurrentMapChain->SongMaps);
 	OutSongPos.Tempo = CurrentMapChain->SongMaps->GetTempoAtTick(FMath::FloorToInt32(NewPositionTick - ClockTickOffset));
 
-	if (bInferSeek)
+	if (bInferJumps)
 	{
 		OutSeekDetected = CheckForSeek(InOutPositionTick, NewPositionTick, OutSongPos.Tempo, CurrentMapChain->SongMaps->GetTicksPerQuarterNote());
 	}
@@ -747,6 +749,6 @@ void UMetasoundMusicSource::SetClockHistory(const UMidiClockUpdateSubsystem::FCl
 	{
 		ClockHistory = NewHistory;
 		CurrentMapChain = nullptr;
-		LastSeekGeneration.Reset();
+		LastJumpCounts.Reset();
 	}
 }

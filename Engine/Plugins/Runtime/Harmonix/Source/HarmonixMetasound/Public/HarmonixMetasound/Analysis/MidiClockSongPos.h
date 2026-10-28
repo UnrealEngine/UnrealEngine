@@ -15,6 +15,13 @@
 
 namespace HarmonixMetasound::Analysis
 {
+	// Seeks and loops a clock has made so far.
+	struct FJumpCounts
+	{
+		uint32 Seek {0};
+		uint32 Loop {0};
+	};
+
 	struct FMidiClockSongPosition
 	{
 		Metasound::FSampleCount SampleCount {0};
@@ -41,8 +48,8 @@ namespace HarmonixMetasound::Analysis
 		double AnchorPlatformTime {0};
 		// Anchors only. True when the anchor before this one must not be lerped with it.
 		bool bDiscontinuous {false};
-		// Seeks the clock has made so far. A seek's pre-jump entry, the last of the old timeline, keeps the old count.
-		uint32 SeekGeneration {0};
+		// Seeks and loops so far, counting up at the first position after each one.
+		FJumpCounts JumpCounts;
 #if WITH_MUSIC_CLOCK_HISTORY_DEBUG
 		// Anchors only. AnchorPlatformTime as first seeded, so the size of the one correction step is measurable.
 		// Goes with the logging.
@@ -112,7 +119,7 @@ namespace HarmonixMetasound::Analysis
 		FAnchoredSongTime(double InTempoMapSeconds, const FMidiClockSongPosition& From)
 			: TempoMapSeconds(InTempoMapSeconds)
 			, TickShift((float)(From.UpToTick - From.TempoMapTick))
-			, SeekGeneration(From.SeekGeneration)
+			, JumpCounts(From.JumpCounts)
 		{}
 
 		// Seconds on TempoMapTick, so it neither wraps at a loop nor carries a tick shift.
@@ -120,8 +127,8 @@ namespace HarmonixMetasound::Analysis
 		// UpToTick minus TempoMapTick at that anchor: how far a driven clock's own tick sits from its driver's,
 		// from an offset node or a local speed. Meaningless on a looping clock, whose ticks wrap.
 		float TickShift {0.0f};
-		// That anchor's SeekGeneration, so a consumer sees a seek when its own lookup crosses one.
-		uint32 SeekGeneration {0};
+		// That anchor's counts, so a consumer sees a seek or loop when its own lookup crosses one.
+		FJumpCounts JumpCounts;
 
 		// Decided per anchor, so a change in the shift lands with the anchor that saw it.
 		bool IsTickShifted(int32 LoopLengthTicks) const

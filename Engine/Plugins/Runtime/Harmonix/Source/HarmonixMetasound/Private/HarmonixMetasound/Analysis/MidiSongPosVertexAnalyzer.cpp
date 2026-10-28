@@ -140,7 +140,7 @@ namespace HarmonixMetasound::Analysis
 #endif
 				LastMidiClockSongPos->AnchorPlatformTime = 0;
 				LastMidiClockSongPos->bDiscontinuous = false;
-				LastMidiClockSongPos->SeekGeneration = SeekGeneration;
+				LastMidiClockSongPos->JumpCounts = JumpCounts;
 
 				// Drift of audio time against the wall clock, accumulated end of block to end of block.
 				// Restarts at zero when there is no previous, or the ring wrapped.
@@ -205,10 +205,14 @@ namespace HarmonixMetasound::Analysis
 				}
 			}
 
-			// After this event's write, so a seek's pre-jump entry keeps the old count and what follows takes the new.
+			// After this event's write, so the pre-jump position keeps the old count and what follows takes the new.
 			if (Event.Msg.IsType<FSeek>())
 			{
-				++SeekGeneration;
+				++JumpCounts.Seek;
+			}
+			else if (Event.Msg.IsType<FLoop>())
+			{
+				++JumpCounts.Loop;
 			}
 		}
 		SampleCount += BlockSize;

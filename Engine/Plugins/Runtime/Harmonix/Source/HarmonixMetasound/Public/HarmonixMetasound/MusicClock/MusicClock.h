@@ -4,6 +4,7 @@
 #include "HarmonixMetasound/Components/MusicTimerHandle.h"
 #include "HarmonixMetasound/Components/MusicTimerManager.h"
 #include "HarmonixMetasound/MusicClock/MusicClockState.h"
+#include "HarmonixMetasound/Analysis/MidiClockSongPos.h"
 #include "HarmonixMetasound/MusicSource/MusicSource.h"
 #include "HarmonixMidi/MidiSongPos.h"
 #include "HarmonixMidi/SongMaps.h"
@@ -345,8 +346,8 @@ protected:
 	 */
 	bool bSourceHasLooped = false;
 
-	// An anchored offset clock's seek count at its own lookup, so a lagged clock flags a seek when it reaches it.
-	TOptional<uint32> LastOffsetSeekGeneration;
+	// An anchored offset clock's counts at its last lookup, so a lagged clock flags a seek or loop when it reaches one.
+	TOptional<HarmonixMetasound::Analysis::FJumpCounts> LastOffsetJumpCounts;
 
 	/**
 	 * Apply OffsetMs (with loop wrapping) to the source's current position.
