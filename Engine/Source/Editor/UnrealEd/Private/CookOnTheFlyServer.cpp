@@ -299,7 +299,7 @@ static FAutoConsoleVariableRef AllowMultithreadedSaveCVar(
 /* helper structs functions
  *****************************************************************************/
 
-static void ConditionalWaitOnCommandFile(FStringView GateName, TFunctionRef<void (FStringView)> CommandHandler = [](FStringView){});
+static void ConditionalWaitOnCommandFile(FStringView GateName, TFunctionRef<void (const TCHAR*, int32)> CommandHandler = [](const TCHAR*, int32){});
 
 static void WritePreContentInitEndSignal();
 
@@ -11948,9 +11948,9 @@ const UCookOnTheFlyServer::FCookByTheBookStartupOptions& UCookOnTheFlyServer::Bl
 		WritePreContentInitEndSignal();
 		UE::Cook::FDelegates::CookPreContentInitEnd.Broadcast(*this);
 		ConditionalWaitOnCommandFile(TEXTVIEW("Cook"),
-			[this, &CookByTheBookStartupOptions, &ModifiedStartupOptions, &EffectiveStartupOptions, &bOutAbortCook] (FStringView CommandContents)
+			[this, &CookByTheBookStartupOptions, &ModifiedStartupOptions, &EffectiveStartupOptions, &bOutAbortCook] (const TCHAR* CommandContents, int32 CommandContentsLen)
 		{
-			UE::String::ParseTokensMultiple(CommandContents, { ' ', '\t', '\r', '\n' },
+			auto HandleToken =
 				[this, &CookByTheBookStartupOptions, &ModifiedStartupOptions, &EffectiveStartupOptions, &bOutAbortCook] (FStringView Token)
 				{
 					const FStringView PackageToken(TEXT("-Package="));
@@ -12132,10 +12132,6 @@ const UCookOnTheFlyServer::FCookByTheBookStartupOptions& UCookOnTheFlyServer::Bl
 					else if (Token.StartsWith(TEXTVIEW("-OutputDir=")))
 					{
 						FString NewOutputDirectory(Token.RightChop(TEXTVIEW("-OutputDir=").Len()));
-						// The command file is split on whitespace regardless of quotes, so a quoted path containing spaces
-						// arrives cut short; reject it rather than cooking to the truncated path.
-						const bool bIsTruncatedQuotedPath = NewOutputDirectory.StartsWith(TEXT("\""))
-							&& (NewOutputDirectory.Len() < 2 || !NewOutputDirectory.EndsWith(TEXT("\"")));
 						NewOutputDirectory.TrimQuotesInline();
 						if (!bIsTruncatedQuotedPath && !NewOutputDirectory.IsEmpty()
 							&& UE::Cook::TrySetCommandLineValue(TEXT("OutputDir="), NewOutputDirectory))
@@ -12145,7 +12141,7 @@ const UCookOnTheFlyServer::FCookByTheBookStartupOptions& UCookOnTheFlyServer::Bl
 						}
 						else
 						{
-							UE_LOGF(LogCook, Error, "Invalid OutputDir token in cook command file: %.*ls (paths with spaces are not supported), exiting cook.", Token.Len(), Token.GetData());
+							UE_LOGF(LogCook, Error, "Invalid OutputDir token in cook command file: %.*ls, exiting cook.", Token.Len(), Token.GetData());
 							bOutAbortCook = true;
 						}
 					}
@@ -12174,11 +12170,39 @@ const UCookOnTheFlyServer::FCookByTheBookStartupOptions& UCookOnTheFlyServer::Bl
 							bOutAbortCook = true;
 						}
 					}
+					else if (Token.StartsWith(TEXTVIEW("-ExperimentalSettingsFile=")))
+					{
+						FString NewExperimentalSettingsFile(Token.RightChop(TEXTVIEW("-ExperimentalSettingsFile=").Len()));
+						NewExperimentalSettingsFile.TrimQuotesInline();
+						if (!NewExperimentalSettingsFile.IsEmpty()
+							&& UE::Cook::TrySetCommandLineValue(TEXT("ExperimentalSettingsFile="), NewExperimentalSettingsFile))
+						{
+							UE_LOGF(LogCook, Display, "Received ExperimentalSettingsFile token in cook command file: '%ls'.", *NewExperimentalSettingsFile);
+						}
+						else
+						{
+							UE_LOGF(LogCook, Error, "Invalid ExperimentalSettingsFile token in cook command file: %.*ls, exiting cook.", Token.Len(), Token.GetData());
+							bOutAbortCook = true;
+						}
+					}
 					else
 					{
 						UE_LOGF(LogCook, Warning, "Ignoring unknown/unsupported token in cook command file: %.*ls", Token.Len(), Token.GetData());
 					}
-				}, UE::String::EParseTokensOptions::SkipEmpty);
+				};
+
+			// FParse::Token keeps a quoted value in one token, e.g. -OutputDir="C:/Path With Spaces" with its quotes intact.
+			// Escapes are off so backslashes in Windows paths are kept as is.
+			const TCHAR* Stream = CommandContents;
+			const TCHAR* StreamEnd = CommandContents + CommandContentsLen;
+			FString Token;
+			while (Stream < StreamEnd && *Stream)
+			{
+				if (FParse::Token(Stream, Token, /*bUseEscape=*/ false))
+				{
+					HandleToken(Token);
+				}
+			}
 		});
 	}
 
@@ -14055,7 +14079,7 @@ static void WritePreContentInitEndSignal()
 }
 
 static
-void ConditionalWaitOnCommandFile(FStringView GateName, TFunctionRef<void (FStringView)> CommandHandler)
+void ConditionalWaitOnCommandFile(FStringView GateName, TFunctionRef<void (const TCHAR*, int32)> CommandHandler)
 {
 	TStringBuilder<128> ArgPrefix(InPlace, TEXTVIEW("-"), GateName, TEXTVIEW("WaitOnCommandFile="));
 
@@ -14091,7 +14115,7 @@ void ConditionalWaitOnCommandFile(FStringView GateName, TFunctionRef<void (FStri
 	DetailedCookStats::StartCookByTheBookTimeSec -= WaitTimeSec;
 #endif
 
-	CommandHandler(CommandContents);
+	CommandHandler(*CommandContents, CommandContents.Len());
 	UE_LOGF(LogCook, Display, "---- Waiting For Content: End ----");
 }
 
