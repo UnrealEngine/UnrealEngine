@@ -65,13 +65,38 @@ namespace UnrealToolbox
 				stream.Flush(flushToDisk: true);
 #pragma warning restore CA1849
 			}
-			if (FileReference.Exists(file))
+			await CommitStateFileAsync(() =>
 			{
-				File.Replace(incoming, file.FullName, null);
-			}
-			else
+				if (FileReference.Exists(file))
+				{
+					File.Replace(incoming, file.FullName, null);
+				}
+				else
+				{
+					File.Move(incoming, file.FullName);
+				}
+			}, cancellationToken).ConfigureAwait(false);
+		}
+
+		internal static async Task CommitStateFileAsync(Action commit, CancellationToken cancellationToken)
+		{
+			const int SharingViolation = unchecked((int)0x80070020);
+			const int LockViolation = unchecked((int)0x80070021);
+			const int UnableToRemoveReplaced = unchecked((int)0x80070497);
+			for (int attempt = 0; ; attempt++)
 			{
-				File.Move(incoming, file.FullName);
+				cancellationToken.ThrowIfCancellationRequested();
+				try
+				{
+					commit();
+					return;
+				}
+				catch (IOException exception) when (OperatingSystem.IsWindows() && attempt < 5
+					&& exception.HResult is SharingViolation or LockViolation or UnableToRemoveReplaced)
+				{
+					// These errors retain both file names. Retry the flushed snapshot without rewriting it.
+					await Task.Delay(TimeSpan.FromMilliseconds(50 << attempt), cancellationToken).ConfigureAwait(false);
+				}
 			}
 		}
 
