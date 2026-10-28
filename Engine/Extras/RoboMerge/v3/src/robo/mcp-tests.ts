@@ -8,7 +8,8 @@ import { clampMode, MCP_MODES, modeRank, parseBootMode, parseMCPMode, resolveMod
 import { OperationReturnType } from './ipc'
 import { dispatchTool, MCPContext } from './mcp-dispatch'
 import { handleJsonRpc, MCP_PROTOCOL_VERSION, mcpJsonResult, mcpOffResult, serveMcpRequest } from './mcp-jsonrpc'
-import { __logAppForTest, __mcpRouteForTest } from './roboserver'
+import { WebServer } from '../common/webserver'
+import { __cookieAuthForTest, __logAppForTest, __mcpRouteForTest } from './roboserver'
 import { Session } from './session'
 
 const colors = require('colors')
@@ -879,9 +880,9 @@ export async function runTests(parentLogger: ContextualLogger) {
 	assert(Session.groupsToP4Users(['NotAGroup']).length === 0, 'an unknown group gives none')
 
 	const base = { user: 'ann', displayName: 'Ann', tags: new Set(['fte']) }
-	const roundTrip = Session.tokenToAuthData(Session.authDataToToken({ ...base, p4Groups: ['GA'] }))
+	const roundTrip = Session.tokenToAuthData(Session.authDataToToken({ ...base, p4Groups: ['GA'] }, 'okta'))
 	assert(!!roundTrip && roundTrip.p4Groups!.join() === 'GA', 'the group names survive the signed token')
-	const oldToken = Session.tokenToAuthData(Session.authDataToToken(base))
+	const oldToken = Session.tokenToAuthData(Session.authDataToToken(base, 'okta'))
 	assert(!!oldToken && Array.isArray(oldToken.p4Groups) && oldToken.p4Groups.length === 0, 'a token without them decodes to none')
 
 	const sent: any[] = []
@@ -931,6 +932,100 @@ export async function runTests(parentLogger: ContextualLogger) {
 		Session.__setLdapConfigForTest({ 'server-config': {}, 'bot-groups': [{ group: 'GT', tags: 5 }, { group: 'GS', tags: 'admin' }, { group: 'GO', tags: ['fte'] }] }, logger)
 		assert(Session.groupsToTags(['GT', 'GS']).size === 0 && Session.groupsToTags(['GO']).has('fte'), 'tags that are not a list of names give nothing, without breaking sign-in')
 		Session.__setLdapConfigForTest(good, logger)
+	}
+
+	testName = 'sign-in expiry and renewal'
+	{
+		const DAY = 24 * 60 * 60
+		const now = Date.now()
+		const nowSec = Math.floor(now / 1000)
+		const who = { user: 'ann', displayName: 'Ann', tags: new Set(['fte', 'admin']), p4Groups: ['GA'] }
+		const okta = (daysAgo: number) => Session.authDataToToken(who, 'okta', now - daysAgo * DAY * 1000)
+		const ldap = (daysAgo: number) => Session.authDataToToken(who, 'ldap', now - daysAgo * DAY * 1000)
+		const payloadOf = (token: string) => JSON.parse(Buffer.from(token.split(':')[0].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'))
+		const encode = (payload: any) => Buffer.from(JSON.stringify(payload)).toString('base64').replace(/\+/g, '-').replace(/\//g, '_')
+
+		assert(!!Session.tokenToAuthData(okta(0)) && !!Session.tokenToAuthData(ldap(0)), 'a fresh token is accepted')
+		assert(!!Session.tokenToAuthData(okta(13.9)) && !Session.tokenToAuthData(okta(14.01)), 'an Okta sign-in lasts 14 days')
+		assert(!!Session.tokenToAuthData(ldap(6.9)) && !Session.tokenToAuthData(ldap(7.01)), 'an LDAP sign-in lasts 7 days')
+		assert(!Session.tokenToAuthData(okta(-0.01)), 'a token issued in the future is rejected')
+
+		const fresh = payloadOf(okta(0))
+		assert(!!Session.tokenToAuthData(Session.__signForTest(fresh)), 'a re-signed copy of a fresh token is accepted')
+		assert(!Session.tokenToAuthData(Session.__signForTest({ ...fresh, version: 0.6 })), 'an older token version is rejected')
+		assert(!Session.tokenToAuthData(Session.__signForTest({ user: 'ann', displayName: 'Ann', tags: ['fte'], version: 0.6 })),
+			'a token from before expiry existed is rejected')
+		for (const missing of ['signIn', 'iat', 'exp']) {
+			const payload = { ...fresh }
+			delete payload[missing]
+			assert(!Session.tokenToAuthData(Session.__signForTest(payload)), `a token without ${missing} is rejected`)
+		}
+		assert(!Session.tokenToAuthData(Session.__signForTest({ ...fresh, signIn: 'toString' })), 'an unknown sign-in kind is rejected')
+
+		const stale = okta(15)
+		const tampered = `${encode({ ...payloadOf(stale), exp: nowSec + DAY })}:${stale.split(':')[1]}`
+		assert(!Session.tokenToAuthData(tampered), 'an expiry changed without the key is rejected')
+
+		assert(Session.renewToken(okta(6.9), now) === null, 'an Okta token under half its life is not renewed')
+		const renewed = Session.renewToken(okta(7.1), now)
+		const renewedData = renewed && Session.tokenToAuthData(renewed)
+		assert(!!renewedData && renewedData.user === 'ann' && renewedData.displayName === 'Ann' &&
+			[...renewedData.tags].sort().join() === 'admin,fte' && renewedData.p4Groups!.join() === 'GA', 'renewal keeps the same user, tags and groups')
+		const renewedPayload = renewed ? payloadOf(renewed) : {}
+		assert(renewedPayload.signIn === 'okta' && renewedPayload.iat === nowSec && renewedPayload.exp === nowSec + 14 * DAY, 'a renewed Okta token gets a fresh 14 days')
+		assert(!!renewed && Session.renewToken(renewed, now) === null, 'a renewed token is not renewed again straight away')
+		const renewedLdap = Session.renewToken(ldap(3.6), now)
+		const renewedLdapPayload = renewedLdap ? payloadOf(renewedLdap) : {}
+		assert(Session.renewToken(ldap(3.4), now) === null && renewedLdapPayload.signIn === 'ldap' && renewedLdapPayload.exp === nowSec + 7 * DAY,
+			'an LDAP token renews after half of 7 days, as LDAP with a fresh 7 days')
+		assert(Session.renewToken(okta(15), now) === null, 'an expired token is not renewed')
+
+		const seconds = (s: number) => s / DAY
+		assert(!!Session.tokenToAuthData(okta(14 + seconds(30))) && !Session.tokenToAuthData(okta(14 + seconds(90))), 'expiry allows 60 seconds of clock difference')
+		assert(!!Session.tokenToAuthData(okta(-seconds(30))) && !Session.tokenToAuthData(okta(-seconds(90))), 'issue time allows 60 seconds of clock difference')
+		assert(Session.renewToken(okta(14 + seconds(30)), now) === null, 'a token inside the tolerance after expiry is not renewed')
+
+		const cookies = await __cookieAuthForTest('')
+		const oktaToken = okta(0)
+		assert(cookies.authCookie(oktaToken) === `auth=${oktaToken}; Path=/; HttpOnly; SameSite=Lax; Secure`, 'an Okta cookie is a browser-session cookie')
+		const ldapToken = ldap(0)
+		const ldapCookie = cookies.authCookie(ldapToken)
+		const maxAgeOf = (cookie: string) => Number((cookie.match(/; Max-Age=(\d+);/) || [])[1])
+		const freshAge = maxAgeOf(ldapCookie)
+		const olderAge = maxAgeOf(cookies.authCookie(ldap(3)))
+		assert(ldapCookie === `auth=${ldapToken}; Path=/; Max-Age=${freshAge}; HttpOnly; SameSite=Lax; Secure` && Math.abs(freshAge - 7 * DAY) <= 5,
+			`an LDAP cookie persists for 7 days, got Max-Age ${freshAge}`)
+		assert(Math.abs(olderAge - 4 * DAY) <= 5, `an LDAP cookie persists for the rest of its lifetime, got Max-Age ${olderAge}`)
+		assert(Session.cookieMaxAgeSeconds(ldap(3), now) === 4 * DAY && Session.cookieMaxAgeSeconds(okta(3), now) === null, 'Max-Age is the exact remaining LDAP lifetime')
+
+		const signIn = (token: string) => __cookieAuthForTest(`other=1; auth=${token}`)
+		const recent = await signIn(okta(1))
+		assert(!recent.result && !!recent.authData && recent.authData.user === 'ann' && recent.extraResponseHeaders().length === 0,
+			'a recent cookie signs in and sends no new cookie')
+		const old = await signIn(okta(8))
+		const extra = old.extraResponseHeaders()
+		const setCookie = (extra.find(([key]) => key === 'Set-Cookie') || ['', ''])[1]
+		const reissued = setCookie.slice('auth='.length, setCookie.indexOf(';'))
+		const reissuedData = Session.tokenToAuthData(reissued)
+		assert(!old.result && setCookie.startsWith('auth=') && extra.some(([key, value]) => key === 'Cache-Control' && value === 'no-store') &&
+			!!reissuedData && reissuedData.user === 'ann' && Session.renewToken(reissued) === null, 'an old cookie signs in and is reissued on the response')
+		const expired = await signIn(okta(15))
+		const none = await __cookieAuthForTest('')
+		assert(!expired.authData && expired.extraResponseHeaders().length === 0 && !!expired.result && expired.result.statusCode === 302 &&
+			JSON.stringify(expired.result) === JSON.stringify(none.result), 'an expired cookie gets the same sign-in redirect as no cookie')
+
+		const server: any = new WebServer(logger)
+		const written: any[] = []
+		const response = { writeHead: (code: number, headers: any) => written.push({ code, headers }), write: () => {}, end: () => {} }
+		const request = { url: new URL('https://robomerge.test/'), cookies: '' }
+		const withExtra = (headers: [string, string][]) => ({ extraResponseHeaders: () => headers })
+		await server.handleCustomRequest(withExtra([['Set-Cookie', 'renewed'], ['Cache-Control', 'no-store']]), response, request,
+			async () => ({ statusCode: 200, data: 1 }), ['/'])
+		await server.handleCustomRequest(withExtra([['Set-Cookie', 'renewed'], ['Cache-Control', 'no-store']]), response, request,
+			async () => ({ statusCode: 200, message: 'ok', headers: [['set-cookie', 'mine']] }), ['/'])
+		assert(written[0].headers['Set-Cookie'] === 'renewed' && written[0].headers['Cache-Control'] === 'no-store', 'the web server adds the app headers')
+		assert(written[1].headers['set-cookie'] === 'mine' && !('Set-Cookie' in written[1].headers) && written[1].headers['Cache-Control'] === 'no-store',
+			"a header the handler set wins over the app's")
 	}
 
 	if (fails === 0) {

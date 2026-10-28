@@ -356,6 +356,13 @@ export class WebServer {
 		const opts = (prop as any).opts
 		const headersArray = result.headers || (opts && opts.headers)
 		const headers: any = headersArray ? WebServer.makeHeadersObject(headersArray) : {};
+		// Headers the handler set itself (sign-in and sign-out cookies) win.
+		const extraResponseHeaders: (() => [string, string][]) | undefined = (app as any).extraResponseHeaders
+		for (const [key, value] of extraResponseHeaders ? extraResponseHeaders.call(app) : []) {
+			if (!Object.keys(headers).some(existing => existing.toLowerCase() === key.toLowerCase())) {
+				headers[key] = value
+			}
+		}
 		this.addSecurityHeaders(headers)
 
 		const code = result.statusCode || 200;

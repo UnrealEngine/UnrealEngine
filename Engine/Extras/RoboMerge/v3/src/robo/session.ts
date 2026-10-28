@@ -13,7 +13,21 @@ export interface Credentials {
 	password: string
 }
 
-const TOKEN_VERSION = 0.6
+const TOKEN_VERSION = 0.7
+
+export type SignInKind = 'okta' | 'ldap'
+const SESSION_SECONDS: {[kind in SignInKind]: number} = {
+	okta: 14 * 24 * 60 * 60,
+	ldap: 7 * 24 * 60 * 60
+}
+const CLOCK_TOLERANCE_SECONDS = 60
+
+interface SignedSession {
+	authData: AuthData
+	signIn: SignInKind
+	issuedAt: number
+	expiresAt: number
+}
 
 // Distinct from TOKEN_VERSION so a forged state token cannot pass through
 // tokenToAuthData and a forged auth token cannot pass through verifyStateToken.
@@ -289,7 +303,7 @@ export class Session {
 					user: creds.user, displayName: userData.displayName || creds.user, tags,
 					p4Groups: Session.p4GroupsOf(groupNames)
 				}
-				done(Session.authDataToToken(authData))
+				done(Session.authDataToToken(authData, 'ldap'))
 
 				if (Session.onLoginAttempt) {
 					Session.onLoginAttempt('success')
@@ -368,6 +382,11 @@ export class Session {
 	}
 
 	static tokenToAuthData(token: string): AuthData | null {
+		const session = Session.tokenToSession(token)
+		return session && session.authData
+	}
+
+	private static tokenToSession(token: string, now = Date.now()): SignedSession | null {
 		const parts = token.replace(/-/g, '+').replace(/_/g, '/').split(':')
 		if (parts.length !== 2) {
 			return null
@@ -380,23 +399,60 @@ export class Session {
 		if (obj.version !== TOKEN_VERSION || !obj.user || !obj.displayName || !Array.isArray(obj.tags)) {
 			return null
 		}
-		obj.tags = new Set([...obj.tags])
-		obj.p4Groups = Array.isArray(obj.p4Groups) ? obj.p4Groups.filter((g: any) => typeof g === 'string') : []
-		return obj as AuthData
+		const nowSeconds = Math.floor(now / 1000)
+		if ((obj.signIn !== 'okta' && obj.signIn !== 'ldap') || typeof obj.iat !== 'number' || typeof obj.exp !== 'number' ||
+			obj.iat - CLOCK_TOLERANCE_SECONDS > nowSeconds || obj.exp + CLOCK_TOLERANCE_SECONDS < nowSeconds) {
+			return null
+		}
+		const authData: AuthData = {
+			user: obj.user,
+			displayName: obj.displayName,
+			tags: new Set([...obj.tags]),
+			p4Groups: Array.isArray(obj.p4Groups) ? obj.p4Groups.filter((g: any) => typeof g === 'string') : []
+		}
+		return { authData, signIn: obj.signIn, issuedAt: obj.iat, expiresAt: obj.exp }
+	}
+
+	// Returns the same sign-in re-signed with fresh times once over half its lifetime has passed; otherwise null.
+	static renewToken(token: string, now = Date.now()): string | null {
+		const session = Session.tokenToSession(token, now)
+		const nowSeconds = Math.floor(now / 1000)
+		if (!session || nowSeconds > session.expiresAt || nowSeconds - session.issuedAt <= (session.expiresAt - session.issuedAt) / 2) {
+			return null
+		}
+		return Session.authDataToToken(session.authData, session.signIn, now)
+	}
+
+	// Max-Age for the cookie: the remaining lifetime for LDAP, null (a browser-session cookie) for Okta.
+	static cookieMaxAgeSeconds(token: string, now = Date.now()): number | null {
+		const session = Session.tokenToSession(token, now)
+		return session && session.signIn === 'ldap' ? Math.max(0, session.expiresAt - Math.floor(now / 1000)) : null
 	}
 
 	private static macForTokenBuffer(buf: Buffer) {
 		return crypto.createHmac('sha256', Session.COOKIE_KEY!).update(buf).digest('base64')
 	}
 
-	static authDataToToken(authData: AuthData) {
+	static authDataToToken(authData: AuthData, signIn: SignInKind, now = Date.now()) {
 		const authDataForToken: any = {}
 		Object.assign(authDataForToken, authData)
 		authDataForToken.version = TOKEN_VERSION
 		authDataForToken.tags = [...authData.tags]
-		const adBuf = Buffer.from(JSON.stringify(authDataForToken), 'utf8')
+		authDataForToken.signIn = signIn
+		authDataForToken.iat = Math.floor(now / 1000)
+		authDataForToken.exp = authDataForToken.iat + SESSION_SECONDS[signIn]
+		return Session.signTokenData(authDataForToken)
+	}
+
+	private static signTokenData(data: object) {
+		const adBuf = Buffer.from(JSON.stringify(data), 'utf8')
 		const mac = Session.macForTokenBuffer(adBuf)
 		return `${adBuf.toString('base64')}:${mac}`.replace(/\+/g, '-').replace(/\//g, '_')
+	}
+
+	// Test hook: signs arbitrary token data with the cookie key.
+	static __signForTest(data: object) {
+		return Session.signTokenData(data)
 	}
 
 	private static LDAP_CONFIG: any | null = null
@@ -416,13 +472,13 @@ export class Session {
 // ALL CODE BELOW IS TESTS
 
 	private static _testSingleToken(testName: string, authData: AuthData, logger: ContextualLogger, other?: AuthData) {
-		const token = Session.authDataToToken(authData)
+		const token = Session.authDataToToken(authData, 'okta')
 		let tokenToDecode
 		if (!other) {
 			tokenToDecode = token
 		}
 		else {
-			const otherToken = Session.authDataToToken(other)
+			const otherToken = Session.authDataToToken(other, 'okta')
 
 			const otherTokenParts = otherToken.replace(/-/g, '+').replace(/_/g, '\\').split(':')
 			const tokenParts = token.replace(/-/g, '+').replace(/_/g, '\\').split(':')
