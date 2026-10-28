@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import winston = require('winston')
+import { LogFields, LogStore } from './log-store'
 const { createLogger, format, transports } = winston
 
 const LOG_BUFFER_LINES = 4000
@@ -23,7 +24,7 @@ function capLogField(s: string | undefined): string {
 export const NpmLogLevelValues = { "error": 0, "warn": 1, "info": 2, "troubleshoot": 3, "verbose": 4, "debug": 5, "silly" : 6 }
 export type NpmLogLevel = keyof typeof NpmLogLevelValues
 export function isNpmLogLevel(level: string): level is NpmLogLevel {
-    return level in NpmLogLevelValues
+    return Object.prototype.hasOwnProperty.call(NpmLogLevelValues, level)
 }
 export function NpmLogLevelCompare(level1: NpmLogLevel, level2: NpmLogLevel) {
     const val1 = NpmLogLevelValues[level1]
@@ -38,13 +39,30 @@ export type LogFuncs = Record<NpmLogLevel, (message: string) => winston.Logger>
 
 abstract class RoboLogger {
     private static defaultLogLevel : NpmLogLevel = 
-        (process.env.ROBO_LOG_LEVEL && process.env.ROBO_LOG_LEVEL in NpmLogLevelValues) ? process.env.ROBO_LOG_LEVEL as NpmLogLevel : 
+        (process.env.ROBO_LOG_LEVEL && isNpmLogLevel(process.env.ROBO_LOG_LEVEL)) ? process.env.ROBO_LOG_LEVEL as NpmLogLevel : 
         process.env.EPIC_ENV === 'prod' || process.env.NODE_ENV === 'production' ? 'info' : 
         'debug'
     static readonly initLogLevel = RoboLogger.defaultLogLevel
 
     private static logTransport = new transports.Console({ level: RoboLogger.defaultLogLevel }).on('logged', (log) => {
         const formattedMsg = log[MESSAGE_SYMBOL]
+        // This runs from a timer, so a throw here would be an uncaught exception; and logging
+        // the failure would come straight back here. It goes first so a throwing callback
+        // cannot keep a line out of the viewer.
+        try {
+            if (!log.unstored) RoboLogger.store.add({
+                level: log.level,
+                levelRank: NpmLogLevelValues[log.level as NpmLogLevel] ?? NpmLogLevelValues.info,
+                context: typeof log.prefix === 'string' ? log.prefix.replace(/^\[|\]$/g, '') : '',
+                message: String(log.message),
+                bot: log.bot,
+                node: log.node,
+                edge: log.edge,
+            })
+        }
+        catch {
+            // dropped from the viewer only
+        }
          // Console logger callback functionality is broken. This is a hack to call the callback after log event
         if (RoboLogger.callback) {
             RoboLogger.callback(formattedMsg)
@@ -67,6 +85,9 @@ abstract class RoboLogger {
         levels: NpmLogLevelValues
     })
     protected abstract childLogger : winston.Logger
+
+    // Structured history of everything the console transport emitted, by bot.
+    static readonly store = new LogStore()
 
     private static callback : RoboLoggerCallback
     private static logTail : string[] = []
@@ -180,15 +201,33 @@ export class ContextualLogger extends RoboLogger {
      * @param parentLogger winston logger to serve as a parent
      */
     constructor(context: string, parentLogger: winston.Logger);
-    constructor(context: string, parentLogger?: winston.Logger) {
+    /**
+     * Create a ContextualLogger whose lines are filed under a bot (and optionally node and edge)
+     * in the log store. The fields are meta only: the printed line is unchanged.
+     * @param context Preceeding text for every log message
+     * @param parentLogger winston logger to serve as a parent, or undefined for the root logger
+     * @param fields bot/node/edge this logger's lines belong to; inherited by children
+     */
+    constructor(context: string, parentLogger: winston.Logger | undefined, fields: LogFields & { unstored?: boolean });
+    constructor(context: string, parentLogger?: winston.Logger, fields?: LogFields & { unstored?: boolean }) {
         super()
-        if (parentLogger) { 
-            this.childLogger = parentLogger.child(ContextualLogger.createContextMetaObj(context))
+        const meta = { ...ContextualLogger.createContextMetaObj(context), ...ContextualLogger.definedFields(fields) }
+        if (parentLogger) {
+            this.childLogger = parentLogger.child(meta)
         }
         else {
-            this.childLogger = RoboLogger.createChildLogger(ContextualLogger.createContextMetaObj(context))
+            this.childLogger = RoboLogger.createChildLogger(meta)
         }
         this.context = context
+    }
+
+    private static definedFields(fields?: LogFields & { unstored?: boolean }): LogFields & { unstored?: boolean } {
+        const out: LogFields & { unstored?: boolean } = {}
+        if (fields?.bot) out.bot = fields.bot
+        if (fields?.node) out.node = fields.node
+        if (fields?.edge) out.edge = fields.edge
+        if (fields?.unstored) out.unstored = true
+        return out
     }
     
     addToTail = RoboLogger.addToTail

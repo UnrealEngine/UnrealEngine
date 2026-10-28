@@ -77,7 +77,7 @@ async function realGraph(botname: string, nodes: TestNode[], previousBot?: strin
 /** A GraphBot with just what a reload check reads: its graph and its records. */
 function fakeGraphBot(logger: ContextualLogger, botname: string, branchGraph: BranchGraph, settings: any): GraphBot {
 	const graphBot: any = Object.create(GraphBot.prototype)
-	Object.assign(graphBot, { branchGraph, _settings: settings, botLogger: logger, filename: `${botname}.branchmap.json`,
+	Object.assign(graphBot, { branchGraph, _settings: settings, botLogger: logger, crossBotLogger: logger, filename: `${botname}.branchmap.json`,
 		branchmapLoadFailed: false })
 	return graphBot
 }

@@ -146,6 +146,23 @@ Dis-allow integration between 5am and 9pm UTC
 { "integrationWindow": [{ "startHourUTC": 5, "durationHours": 16 }], "invertIntegrationWindow": true }
 ```
 
+### Access groups (ldap.cfg.json)
+
+`ldap.cfg.json` lives in the config directory (`ROBO_CONFIG_DIR`, a local path or a depot path; `config` by default). Its `bot-groups` list maps sign-in groups to RoboMerge tags:
+
+```
+"bot-groups": [
+	{ "group": "app-robomerge-fte-access", "tags": ["fte"] },
+	{ "group": "app-robomerge-partner-access", "tags": ["partner"],
+	  "p4Protections": { "default": { "group": "p4-partner-readers" }, "OtherServer": { "user": "rm-partner" } } }
+]
+```
+
+- `group`: the sign-in (Okta or LDAP) group name. A member gets every tag listed. A bot is visible to anyone holding a tag in its `visibility` (or with visibility `all`); `admin` is held to its tags like anyone else, but can always read the server log.
+- `p4Protections` (optional): what the log viewer holds a member to on a Perforce server where they have no account of their own. Each server id (`default` for the main server) names exactly one Perforce `user` or `group`, and the member sees a depot path in the logs if that user or group can. A member of several groups is allowed if any of their stand-ins can see the path. A stand-in only applies to members of the group that names it, never through a shared tag, and only on the server it is named for. With no stand-in for a server, every depot path on it is hidden from viewers with no account there. A viewer with their own account is always held to that account. Server ids are case-sensitive. A group stand-in must have at least one member (an empty group is treated as missing), and it is judged by the protection lines that name it, its parent groups or `group *`, not by `user *` lines; prefer a user stand-in if your protections table excludes paths with `user *` lines.
+
+`ldap.cfg.json` is loaded once when RoboMerge starts, so changes to it need a restart. Stand-ins are looked up in the loaded config on every log request, so after the restart a changed or removed stand-in applies to people who are already signed in. A group that was not listed in `bot-groups` when a member signed in only counts for them after they sign in again. Perforce-side changes to a stand-in (its protections, or deleting it) take up to 2 minutes for protections and 5 minutes for existence, as the answers are cached. Changes to a user's sign-in groups apply when they next sign in.
+
 ### Upgrading to newer Helix/NodeJS/Typescript libraries
 
 #### Helix

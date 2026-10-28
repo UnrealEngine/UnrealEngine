@@ -16,7 +16,7 @@ import { RoboArgs } from './roboargs'
 
 const tweakablesLogger = new ContextualLogger('Tweakables')
 
-export type TweakableType = 'bool' | 'int' | 'enum'
+export type TweakableType = 'bool' | 'int' | 'enum' | 'string'
 
 type ValidateResult = { ok: true, value: any } | { ok: false, error: string }
 
@@ -89,6 +89,28 @@ function intTweakable(
 	}
 }
 
+// Comma or space separated tags. The admin tag is always honoured regardless of
+// what is stored here, so this cannot lock administrators out.
+const nonBotLogTagsTweakable: Tweakable = {
+	key: 'nonBotLogTags',
+	label: 'Server log access',
+	description: 'Tags (comma separated) that may read log lines not tied to any bot: startup, configuration reload and other shared services of the bot process (web server and login output is only in the admin raw log). These can mention paths and bots a viewer would not otherwise see, so the default is admin only. "admin" is always allowed; add "fte" to open them to all employees.',
+	type: 'string',
+	envVar: 'ROBO_NON_BOT_LOG_TAGS',
+	bootValue: () => RoboArgs.args.nonBotLogTags,
+	effectiveValue: () => RoboArgs.nonBotLogTagsRaw,
+	validate: (raw: any) => {
+		const text = String(raw).trim()
+		if (text.length > 200) return { ok: false, error: 'Too long (200 characters at most)' }
+		if (!/^[A-Za-z0-9_.:-]*([\s,]+[A-Za-z0-9_.:-]+)*[\s,]*$/.test(text)) {
+			return { ok: false, error: 'Expected tag names separated by commas or spaces' }
+		}
+		return { ok: true, value: text }
+	},
+	apply: (value: string) => RoboArgs.setOverride('nonBotLogTags', value),
+	reset: () => RoboArgs.clearOverride('nonBotLogTags'),
+}
+
 // Log verbosity is a runtime-only lever: it has no boot arg, and its live
 // mechanism is ContextualLogger rather than the RoboArgs override map. The
 // registry's pluggable apply/reset let it render as an ordinary row.
@@ -114,7 +136,7 @@ const logVerbosityTweakable: Tweakable = {
 const mcpModeTweakable: Tweakable = {
 	key: 'mcpMode',
 	label: 'MCP mode',
-	description: 'How much of the MCP endpoint (POST /mcp) this instance serves. "readOnly" refuses node_op, edge_op and execute_backout while leaving the nine read tools working — use it when automated callers are being abusive rather than wrong. "off" makes /mcp return 404. This lever can only LOWER the deployed value: an instance deployed with a lower mode has opted out and cannot be switched up from here.',
+	description: 'How much of the MCP endpoint (POST /mcp) this instance serves. "readOnly" refuses node_op, edge_op and execute_backout while leaving the read tools working; use it when automated callers are being abusive rather than wrong. "off" makes /mcp return 404. This lever can only LOWER the deployed value: an instance deployed with a lower mode has opted out and cannot be switched up from here.',
 	type: 'enum',
 	envVar: 'ROBO_MCP_MODE',
 	enumValues: [...MCP_MODES],
@@ -177,6 +199,7 @@ export const TWEAKABLES: Tweakable[] = [
 		'Exclusive-lock opened batch',
 		'Batch size for exclusive-lock opened-file queries.',
 		'ROBO_EXCLUSIVE_LOCK_OPENEDS_TO_RUN', 0, 1000000),
+	nonBotLogTagsTweakable,
 	logVerbosityTweakable,
 ]
 

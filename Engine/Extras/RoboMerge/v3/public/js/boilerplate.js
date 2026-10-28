@@ -350,13 +350,17 @@ function updateBranchList(graphBotName=null) {
 				.text('Cannot communicate with Robomerge.')
 				.appendTo(bl)
 			
-			$('<button>')
+			// The last crash output is admin only.
+			const crashButton = $('<button id="crashViewLogsButton">')
 				.addClass('btn btn-xs robomerge-crash-buttons')
 				.text("View Logs")
 				.click(function() {
 					window.location.href = "/api/last_crash";
 				})
 				.appendTo(bl)
+			if (!userIsAdmin) {
+				crashButton.hide()
+			}
 		}
 
 		// highlight requested link
@@ -499,6 +503,8 @@ function getUserWorkspaces(serverID, callback) {
 	});
 }
 
+let userIsAdmin = false;
+
 function handleUserPermissions(user) {
 	if (!user) {
 		return;
@@ -520,12 +526,10 @@ function handleUserPermissions(user) {
 	// Everyone sees when logged in
 	$('#p4AllBotsButton').show();
 	$('#trackChangeButton').show();
-
+	$('#logButton').show();
 
 	// Fulltime employees should see a wider set of buttons.
 	if (isFTE) {
-		$('#logButton').show();
-		$('#lastCrashButton').show();
 		$('#p4TasksButton').show();
 		$('#branchesButton').show();
 	}
@@ -533,6 +537,9 @@ function handleUserPermissions(user) {
 	// Admins get the live tweakables panel.
 	if (isAdmin) {
 		$('#adminButton').show();
+		$('#lastCrashButton').show();
+		$('#crashViewLogsButton').show();
+		userIsAdmin = true;
 	}
 }
 
@@ -649,7 +656,7 @@ function generateRobomergeFooter() {
 
 	let logButton = $('<button id="logButton">')
 	logButton.addClass("btn btn-sm btn-outline-dark")
-	logButton.click(function() { window.open('/api/logs', '_blank') })
+	logButton.click(function() { window.open('/logs', '_blank') })
 	logButton.text("Logs")
 	logButton.hide()
 	buttonDiv.append(logButton)

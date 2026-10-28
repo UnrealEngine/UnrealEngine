@@ -137,7 +137,8 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		this.sourceBranch = sourceNode.branch
 		this.branch = targetBranch
 		this.graphBotName = sourceNode.graphBotName
-		this.edgeBotLogger = new ContextualLogger(this.fullNameForLogging)
+		this.edgeBotLogger = new ContextualLogger(this.fullNameForLogging, undefined,
+			{ bot: this.graphBotName, node: this.sourceBranch.name, edge: this.branch.name })
 
 		this.p4 = PerforceContext.getServerContext(this.edgeBotLogger, sourceNode.branch.config.streamServer)
 		this.eventTriggers.onChangeParsed((info: ChangeInfo) => this.onGlobalChange(info))
