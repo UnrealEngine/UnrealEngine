@@ -139,7 +139,12 @@ namespace UE::Subsonic::Editor::NameTypes
 		TArray<FName> CarriedNames;
 		CarriedNames.Init(NAME_None, NewSlots.Num());
 
-		const UScriptStruct* PreviousStruct = PreviousAction ? PreviousAction->GetScriptStruct() : nullptr;
+		if (!PreviousAction)
+		{
+			return CarriedNames;
+		}
+
+		const UScriptStruct* PreviousStruct = PreviousAction->GetScriptStruct();
 		if (!PreviousStruct)
 		{
 			return CarriedNames;
