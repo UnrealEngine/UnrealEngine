@@ -1673,7 +1673,7 @@ bool FAssetRenameManager::CheckPackageForSoftObjectReferences(UPackage* Package,
 {
 	TMap<FSoftObjectPath, TArray<UObject*>> ReferencingObjectsMap;
 
-	CheckPackageForSoftObjectReferences(Package, AssetRedirectorMap, ReferencingObjectsMap);
+	const bool bFoundReference = CheckPackageForSoftObjectReferences(Package, AssetRedirectorMap, ReferencingObjectsMap);
 
 	// Build an array out of the map results.
 	for (const auto& It : ReferencingObjectsMap)
@@ -1683,7 +1683,7 @@ bool FAssetRenameManager::CheckPackageForSoftObjectReferences(UPackage* Package,
 			OutReferencingObjects.AddUnique(Obj);
 		}
 	}
-	return OutReferencingObjects.Num() != 0;
+	return bFoundReference;
 }
 
 bool FAssetRenameManager::CheckPackageForSoftObjectReferences(UPackage* Package, const TMap<FSoftObjectPath, FSoftObjectPath>& AssetRedirectorMap, TMap<FSoftObjectPath, TArray<UObject*>>& OutReferencingObjects) const
