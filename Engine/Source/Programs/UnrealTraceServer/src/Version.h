@@ -7,7 +7,7 @@
 #endif
 
 #if !defined(TS_VERSION_MINOR)
-#	define TS_VERSION_MINOR		24
+#	define TS_VERSION_MINOR		26
 #endif
 
 #define TS_ICON_ID				493

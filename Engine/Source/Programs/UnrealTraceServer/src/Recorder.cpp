@@ -259,7 +259,19 @@ void FRecorderRelay::OnIoComplete(uint32 Id, int32 Size)
 {
 	if (Size < 0)
 	{
+		// The end of the input arrives as a failed fill. If the drain issued
+		// alongside it hasn't completed yet then it is writing the stream's last
+		// bytes; closing the output now would truncate the trace. Snapshots are
+		// sent in one burst so they often end this way. The drain's completion
+		// closes the output instead.
+		bool bDrainPending = (Output != nullptr && (Id & OpDrain) == 0 && FillDrainCounter == 0);
 		FillDrainCounter += (Output != nullptr);
+		if (bDrainPending)
+		{
+			Input.Close();
+			return;
+		}
+		
 		Close();
 		return;
 	}
@@ -285,7 +297,7 @@ void FRecorderRelay::OnIoComplete(uint32 Id, int32 Size)
 	// If we've got to here then a fill or drain op has completed.
 
 	// Cache fill sizes so they can be used when we are ready to issue the drain
-	if ((Id & 0b01) == 0)
+	if ((Id & OpDrain) == 0)
 	{
 		uint32 BufferIndex = (Id & 0b10) >> 1;
 		FillSize[BufferIndex] = Size;
@@ -298,6 +310,14 @@ void FRecorderRelay::OnIoComplete(uint32 Id, int32 Size)
 	{
 		return;
 	}
+
+	// The input ended while this drain was in flight so the trace is complete.
+	if (!Input.IsOpen())
+	{
+		Output->Close();
+		return;
+	}
+
 	FillDrainCounter = 0;
 
 	// At this point we've one buffer that's been filled and another that has
