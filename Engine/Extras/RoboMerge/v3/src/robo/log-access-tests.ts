@@ -348,9 +348,9 @@ export async function runTests(parentLogger: ContextualLogger) {
 		]
 		const listed = async (t: Set<string>, redact = keep) =>
 			(await listP4Tasks(commands, bots, t, redact)).map(v => v.cmd).join()
-		assert(await listed(tags()) === 'p4 server,p4 public', 'no tags see the public bot and the commands with no bot, oldest first')
-		assert(await listed(tags('fte')) === 'p4 restricted,p4 server,p4 public', 'fte adds the fte bot')
-		assert(await listed(tags('admin')) === 'p4 server,p4 public', 'admin does not see bots its tags do not allow')
+		assert(await listed(tags()) === 'p4 public', 'no tags see only the public bot')
+		assert(await listed(tags('fte')) === 'p4 restricted,p4 public', 'fte adds the fte bot, oldest first, but no commands with no bot')
+		assert(await listed(tags('admin')) === 'p4 server,p4 public', 'admin adds the commands with no bot, not bots its tags do not allow')
 		assert(await listed(tags('admin', 'fte')) === 'p4 restricted,p4 server,p4 public',
 			'a bot nobody can see stays hidden, as do the log viewer\'s own lookups')
 
