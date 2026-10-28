@@ -531,10 +531,26 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 
 			TArray<FWeakObjectPtr> ObjectsToLogRefsFor;
 
-			// Optimize by limiting max status updates. GetUserFacingLongPackageName can be relatively expensive to call when unloading thousands of packages.
+			// Optimize by limiting max status updates, and resolve the user facing names for those updates in a single batch.
+			// GetUserFacingLongPackageName can be relatively expensive to call per package when unloading thousands of packages.
 			const int32 NumPackagesToUnload = PackagesToUnload.Num();
 			constexpr int32 MaxStatusUpdates = 100;
 			const int32 StatusUpdateInterval = NumPackagesToUnload > MaxStatusUpdates ? NumPackagesToUnload / MaxStatusUpdates : 1;
+
+			TArray<const UPackage*> StatusUpdatePackages;
+			StatusUpdatePackages.Reserve(NumPackagesToUnload / StatusUpdateInterval + 1);
+			{
+				int32 PackageIndex = 0;
+				for (const UPackage* PackageToUnload : PackagesToUnload)
+				{
+					if (PackageIndex % StatusUpdateInterval == 0)
+					{
+						StatusUpdatePackages.Add(PackageToUnload);
+					}
+					++PackageIndex;
+				}
+			}
+			const TArray<FString> StatusUpdatePackageNames = FAssetToolsModule::GetModule().Get().GetUserFacingLongPackageNames(StatusUpdatePackages);
 
 			// Now try to clean up assets in all packages to unload.
 			bool bScriptPackageWasUnloaded = false;
@@ -543,7 +559,7 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 			{
 				if (PackageIndex % StatusUpdateInterval == 0)
 				{
-					GWarn->StatusUpdate(PackageIndex, NumPackagesToUnload, FText::Format(NSLOCTEXT("UnrealEd", "Unloadingf", "Unloading {0}..."), FText::FromString(FAssetToolsModule::GetModule().Get().GetUserFacingLongPackageName(*PackageBeingUnloaded)) ) );
+					GWarn->StatusUpdate(PackageIndex, NumPackagesToUnload, FText::Format(NSLOCTEXT("UnrealEd", "Unloadingf", "Unloading {0}..."), FText::FromString(StatusUpdatePackageNames[PackageIndex / StatusUpdateInterval]) ) );
 				}
 				++PackageIndex;
 
