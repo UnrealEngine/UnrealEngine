@@ -118,6 +118,27 @@ bool FCharacterMaterialEditApplyContext::TryReadScalar(FName InName, float& OutV
 		return true;
 	}
 
+	// Enums feed scalar parameters that use the Enumeration control, which stores the enum value as a float.
+	// User-defined enums are namespaced, so the property bag stores them as an FByteProperty with Enum set;
+	// native enum classes are stored as an FEnumProperty instead.
+	if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
+	{
+		const FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
+		if (!UnderlyingProperty)
+		{
+			return false;
+		}
+
+		OutValue = static_cast<float>(UnderlyingProperty->GetSignedIntPropertyValue(EnumProperty->ContainerPtrToValuePtr<void>(Container)));
+		return true;
+	}
+
+	if (const FNumericProperty* NumericProperty = CastField<FNumericProperty>(Property); NumericProperty && NumericProperty->IsInteger())
+	{
+		OutValue = static_cast<float>(NumericProperty->GetSignedIntPropertyValue(NumericProperty->ContainerPtrToValuePtr<void>(Container)));
+		return true;
+	}
+
 	return false;
 }
 

@@ -65,7 +65,7 @@ struct FCharacterMaterialEditApplyContext
 	/** Whether edits may write InParameterName on InSlot's MID; check before each write to a resolved slot. */
 	UE_API bool CanWriteParameter(const FCharacterMaterialMeshSlot& InSlot, FName InParameterName) const;
 
-	/** Reads a dot-path property as float (bool -> 0/1, double -> float). False when unresolved or non-scalar. */
+	/** Reads a dot-path property as float (bool -> 0/1, double -> float, integer/enum -> numeric value). False when unresolved or non-scalar. */
 	UE_API bool TryReadScalar(FName InName, float& OutValue) const;
 
 	/** Reads a typed selection state. OutState borrows StateView memory and is null on failure. */
