@@ -1788,9 +1788,23 @@ namespace Nanite
 	{
 		// Demand-driven CLAS force enables DriveStreaming since the signal "this page is referenced by ray tracing" is produced from the ray tracing streaming traversal.
 		const bool bRunStreamingTraversal = GNaniteRayTracingDriveStreaming || Nanite::GStreamingManager.IsRayTracingClasDemandDriven();
+		const bool bUseReferenceErrors = GNaniteRayTracingReferenceInstances != 0;
 
-		if ((!bRunStreamingTraversal && !GNaniteRayTracingReferenceInstances) || Views.IsEmpty() || VisiblePrimitives.IsEmpty())
+		// ReferenceErrorsBuffer is persistent and consumed by UpdateBLAS, so every path below must leave it valid for this frame.
+		if (!bUseReferenceErrors)
 		{
+			ReferenceErrorsBuffer = nullptr;
+		}
+
+		if ((!bRunStreamingTraversal && !bUseReferenceErrors) || Views.IsEmpty() || VisiblePrimitives.IsEmpty())
+		{
+			if (bUseReferenceErrors)
+			{
+				// No instance needs a BLAS this frame. Publish the clear value rather than keeping errors from a previous frame or scene renderer,
+				// which may also be smaller than the current MaxRootPageIndex.
+				ResetReferenceErrors(GraphBuilder);
+			}
+
 			return;
 		}
 
@@ -1815,14 +1829,10 @@ namespace Nanite
 		}
 
 		FRayTracingLoadBalancer::FGPUData LoadBalancerGPUData = LoadBalancer.Upload(GraphBuilder);
-		
-		if (GNaniteRayTracingReferenceInstances)
+
+		if (bUseReferenceErrors)
 		{
 			CalculateReferenceErrors(GraphBuilder, SceneUniformBuffer, PackedNaniteViewsSRV, LoadBalancerGPUData);
-		}
-		else
-		{
-			ReferenceErrorsBuffer = nullptr;
 		}
 
 		if (bRunStreamingTraversal)
@@ -1830,7 +1840,6 @@ namespace Nanite
 			FRayTracingQueueParameters QueueParameters;
 			GetQueueParams(GraphBuilder, ShaderMap, /*bStreamingRequestsOnly*/ true, QueueParameters);
 
-			const bool bUseReferenceErrors = ReferenceErrorsBuffer != nullptr;
 			FRDGBufferRef ReferenceErrorsBufferRDG = bUseReferenceErrors ? GraphBuilder.RegisterExternalBuffer(ReferenceErrorsBuffer) : GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32));
 
 			uint32 NumRequests = 0;
@@ -1867,19 +1876,26 @@ namespace Nanite
 		}
 	}
 
+	FRDGBufferRef FRayTracingManager::ResetReferenceErrors(FRDGBuilder& GraphBuilder)
+	{
+		FRDGBufferRef ReferenceErrorsBufferRDG = ResizeStructuredBufferIfNeeded(GraphBuilder, ReferenceErrorsBuffer, sizeof(uint32), MaxRootPageIndex + 1, TEXT("NaniteRayTracing.ReferenceErrorsBuffer"), /*bCopy*/ false, EAllowShrinking::Yes);
+
+		// MAX_uint32 means no instance needs the resource's BLAS this frame.
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(ReferenceErrorsBufferRDG), MAX_uint32);
+
+		return ReferenceErrorsBufferRDG;
+	}
+
 	void FRayTracingManager::CalculateReferenceErrors(
 		FRDGBuilder& GraphBuilder,
 		FSceneUniformBuffer& SceneUniformBuffer,
 		FRDGBufferSRVRef PackedNaniteViews,
 		const FRayTracingLoadBalancer::FGPUData& LoadBalancerGPUData)
 	{
-		FRDGBufferRef ReferenceErrorsBufferRDG = ResizeStructuredBufferIfNeeded(GraphBuilder, ReferenceErrorsBuffer, sizeof(uint32), MaxRootPageIndex + 1, TEXT("NaniteRayTracing.ReferenceErrorsBuffer"), /*bCopy*/ false, EAllowShrinking::Yes);
-		FRDGBufferUAVRef ReferenceErrorsBufferUAV = GraphBuilder.CreateUAV(ReferenceErrorsBufferRDG);
-
 		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
 		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
 
-		AddClearUAVPass(GraphBuilder, ReferenceErrorsBufferUAV, MAX_uint32);
+		FRDGBufferUAVRef ReferenceErrorsBufferUAV = GraphBuilder.CreateUAV(ResetReferenceErrors(GraphBuilder));
 
 		{
 			FNaniteRayTracingCalculateReferenceErrorCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteRayTracingCalculateReferenceErrorCS::FParameters>();
