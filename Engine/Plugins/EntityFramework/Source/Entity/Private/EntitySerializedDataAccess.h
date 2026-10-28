@@ -61,10 +61,6 @@ namespace UE::EntitySerializedDataAccess::Private
  * we need to cast those references to the appropriate type before exposing them through the
  * native entity API. This interface allows us to avoid the need to cast serialized object
  * reference values to the appropriate type(s) within the internal entity API implementation.
- *
- * Additionally, since it's possible for the serialized data to contain "placeholder-typed"
- * object references (e.g. if a non-native type is missing on load), we need to also account
- * for this, since such references cannot be cast to any native base type other than UObject.
  */
 struct FEntitySerializedDataAccess
 {
@@ -72,7 +68,7 @@ struct FEntitySerializedDataAccess
 	 * @param Entity Reference to the owning entity.
 	 * @return Total count of serialized component object references.
 	 *
-	 * Note: Inclusive of any NULL and/or untyped entries (e.g. placeholders).
+	 * Note: Inclusive of any NULL and/or untyped entries.
 	 */
 	inline static int32 GetNumComponents(TNotNull<const verse::entity*> Entity)
 	{
@@ -83,7 +79,7 @@ struct FEntitySerializedDataAccess
 	 * @param Entity Reference to the owning entity.
 	 * @return Total count of serialized owned (sub) entity references.
 	 *
-	 * Note: Inclusive of any NULL and/or untyped entries (e.g. placeholders).
+	 * Note: Inclusive of any NULL and/or untyped entries.
 	 */
 	inline static int32 GetNumOwnedEntities(TNotNull<const verse::entity*> Entity)
 	{
@@ -190,7 +186,6 @@ struct FEntitySerializedDataAccess
 
 	/**
 	 * Iterate over the serialized list of component object instances.
-	 * Note: Does not include any NULL or untyped entries (e.g. placeholders).
 	 *
 	 * @param Entity Reference to the owning entity.
 	 * @param Functor - Callback invoked for each component instance.
@@ -204,7 +199,6 @@ struct FEntitySerializedDataAccess
 
 	/**
 	 * Iterate over the serialized list of owned entity object instances.
-	 * Note: Does not include any NULL or untyped entries (e.g. placeholders).
 	 *
 	 * @param Entity Reference to the owning entity.
 	 * @param Functor - Callback invoked for each owned entity instance.
@@ -218,7 +212,6 @@ struct FEntitySerializedDataAccess
 
 	/**
 	 * Remove components where the predication returns true when iteration over serialized list of owned entity object instances.
-	 * Note: Does not include any NULL or untyped entries (e.g. placeholders).
 	 *
 	 * @param Entity Reference to the owning entity.
 	 * @param PredFunction - Callback invoked for each component instance to know if it should be removed
@@ -232,7 +225,6 @@ struct FEntitySerializedDataAccess
 
 	/**
 	 * Remove entities where the predication returns true when iteration over serialized list of owned entity object instances.
-	 * Note: Does not include any NULL or untyped entries (e.g. placeholders).
 	 *
 	 * @param Entity Reference to the owning entity.
 	 * @param PredFunction - Callback invoked for each owned entity instance to know if it should be removed
@@ -292,7 +284,6 @@ struct FEntitySerializedDataAccess
 
 	/**
 	 * Copy out the current list of serialized component object references.
-	 * Note: The output array will not include any untyped entries (e.g. placeholders).
 	 *
 	 * @param Entity Reference to the owning entity.
 	 * @param OutArray - An array that will receive the current list. It will be reset and preallocated before copying.
@@ -311,7 +302,6 @@ struct FEntitySerializedDataAccess
 
 	/**
 	 * Copy out the current list of serialized owned entity object references.
-	 * Note: The output array will not include any untyped entries (e.g. placeholders).
 	 *
 	 * @param Entity Reference to the owning entity.
 	 * @param OutArray - An array that will receive the current list. It will be reset and preallocated before copying.

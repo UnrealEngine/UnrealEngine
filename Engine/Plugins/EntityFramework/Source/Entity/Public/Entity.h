@@ -153,14 +153,12 @@ private:
 
 	/**
 	 * Serialized list of component objects. This should not be accessed directly by entity internals. Instead, use FEntitySerializedDataAccess.
-	 * @note In the editor context, this can contain object instances serialized with no type (e.g. if the component's type was missing on load).
 	 */
 	UPROPERTY(Instanced, ExperimentalOverridableLogic, ForcePostConstructLink)
 	TArray<TObjectPtr<UObject>> Components;
 
 	/**
 	 * Serialized list of owned entity objects. This should not be accessed directly by entity internals. Instead, use FEntitySerializedDataAccess.
-	 * @note In the editor context, this can contain object instances serialized with no type (e.g. if the owned entity's type was missing on load).
 	 */
 	UPROPERTY(Instanced, ExperimentalOverridableLogic, ExperimentalExternalObjects, ForcePostConstructLink)
 	TArray<TObjectPtr<UObject>> OwnedEntities;
