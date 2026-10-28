@@ -137,6 +137,9 @@ public:
 	/** Cadence sim frame for World (or 0 if no subsystem); uses raw subsystem not GetActiveFor so frame is available even when Cadence not running. */
 	static CADENCE_API uint64 GetCadenceFrameNumber(const UWorld* World);
 
+	/** The frame a local input executed now is recorded under, which a resimulation of that frame replays: the Cadence frame while Cadence runs, else the world tick driver's simulation frame. */
+	static CADENCE_API uint64 GetLocalInputFrameKey(const UWorld* World);
+
 	/** Server sim frame for World (local+offset on client, local on server for comparison across machines); the offset is per world. */
 	static CADENCE_API uint64 GetCadenceServerFrameNumber(const UWorld* World);
 

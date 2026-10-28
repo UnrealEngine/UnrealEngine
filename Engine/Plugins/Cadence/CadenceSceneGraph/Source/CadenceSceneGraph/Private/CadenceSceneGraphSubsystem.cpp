@@ -24,11 +24,16 @@ const APlayerState* UE::CadenceSceneGraph::ResolvePossessingPlayer(const verse::
 
 namespace UE::CadenceSceneGraph
 {
-	/** Verse-side features only Cadence uses; each is off by default and follows cadence.Enable. */
+	/** Verse-side features only Cadence uses; each is off by default and follows cadence.Enable. VerseInput.InputEventsOwnerRelevancy stays off: player_input lives on the PlayerState, so every client resolves every player's input_events, which observers need to predict other players' Verse input. */
 	static const TCHAR* const VerseIntegrationCVarNames[] =
 	{
 		TEXT("SceneGraph.Transform.StampReplicatedServerFrame"),
-		TEXT("VerseInput.InputEventsOwnerRelevancy"),
+	};
+
+	/** Verse-side features Cadence replaces while it runs: VerseInput's own forwarding of a player's input to the other clients, which Cadence's frame-stamped fan-out carries instead; released, not inverted, when Cadence stops. */
+	static const TCHAR* const VerseIntegrationCVarNamesOffWhileRunning[] =
+	{
+		TEXT("verse.input.simproxy.Forward"),
 	};
 
 	static void SyncVerseIntegrationCVars()
@@ -41,6 +46,20 @@ namespace UE::CadenceSceneGraph
 			if (IConsoleVariable* CVar = ConsoleManager.FindConsoleVariable(Name))
 			{
 				CVar->Set(bEnable, ECVF_SetByCode);
+			}
+		}
+		for (const TCHAR* Name : VerseIntegrationCVarNamesOffWhileRunning)
+		{
+			if (IConsoleVariable* CVar = ConsoleManager.FindConsoleVariable(Name))
+			{
+				if (bEnable)
+				{
+					CVar->Set(false, ECVF_SetByCode);
+				}
+				else
+				{
+					CVar->Unset(ECVF_SetByCode);
+				}
 			}
 		}
 	}
@@ -96,9 +115,14 @@ void UCadenceSceneGraphSubsystem::Initialize(FSubsystemCollectionBase& Collectio
 
 	if (UCadenceInputSubsystem* Input = Collection.InitializeDependency<UCadenceInputSubsystem>())
 	{
-		ServerInputAppliedHandle = Input->OnServerInputApplied.AddUObject(this, &UCadenceSceneGraphSubsystem::ApplyServerInputToVerse);
+		RemoteInputFiredHandle = Input->OnClientRemoteInputFired.AddUObject(this, &UCadenceSceneGraphSubsystem::SignalRemoteVerseInput);
+		ReplayLocalInputHandle = Input->OnReplayLocalInput.AddUObject(this, &UCadenceSceneGraphSubsystem::ReplayClientVerseInput);
 		InputSubsystem = Input;
 	}
+
+	/** Process-wide VerseInput hooks; each handler keeps to this world's components. */
+	ServerInputRaisedHandle = UVerseReplicatedInputDataComponent::OnServerInputRaised().AddUObject(this, &UCadenceSceneGraphSubsystem::RecordServerVerseInput);
+	ClientInputExecutedHandle = UVerseReplicatedInputDataComponent::OnClientInputExecuted().AddUObject(this, &UCadenceSceneGraphSubsystem::RecordClientVerseInput);
 }
 
 void UCadenceSceneGraphSubsystem::Deinitialize()
@@ -111,10 +135,18 @@ void UCadenceSceneGraphSubsystem::Deinitialize()
 
 	if (UCadenceInputSubsystem* Input = InputSubsystem.Get())
 	{
-		Input->OnServerInputApplied.Remove(ServerInputAppliedHandle);
+		Input->OnClientRemoteInputFired.Remove(RemoteInputFiredHandle);
+		Input->OnReplayLocalInput.Remove(ReplayLocalInputHandle);
 	}
-	ServerInputAppliedHandle.Reset();
+	RemoteInputFiredHandle.Reset();
+	ReplayLocalInputHandle.Reset();
 	InputSubsystem.Reset();
+
+	UVerseReplicatedInputDataComponent::OnServerInputRaised().Remove(ServerInputRaisedHandle);
+	UVerseReplicatedInputDataComponent::OnClientInputExecuted().Remove(ClientInputExecutedHandle);
+	ServerInputRaisedHandle.Reset();
+	ClientInputExecutedHandle.Reset();
+	ClientVerseInputRecords.Empty();
 
 	if (UCadenceSubsystem* Cadence = OrderedWith.Get(); Cadence != nullptr && OrderedPrePhysicsTick != nullptr)
 	{
@@ -128,12 +160,23 @@ void UCadenceSceneGraphSubsystem::Deinitialize()
 	Super::Deinitialize();
 }
 
-void UCadenceSceneGraphSubsystem::ApplyServerInputToVerse(APlayerController& SourcePC, const UInputAction* Action, ETriggerEvent TriggerEvent, const FCadenceInputEntry& Entry, uint64 ServerFrame)
+void UCadenceSceneGraphSubsystem::RecordServerVerseInput(UVerseReplicatedInputDataComponent& Component, const UInputAction* Action, const FVector& Value, ETriggerEvent TriggerEvent, float ElapsedTime)
 {
-	/** The component lives on the PlayerState, so it is looked up through the controller rather than on it. */
-	TArray<UVerseReplicatedInputDataComponent*> VerseInputComponents;
-	UVerseReplicatedInputDataComponent::GetComponentsForController(&SourcePC, VerseInputComponents);
-	if (VerseInputComponents.IsEmpty())
+	UCadenceInputSubsystem* Input = InputSubsystem.Get();
+	const APlayerController* SourcePC = Component.GetOwningPlayerController();
+	if (Input == nullptr || SourcePC == nullptr || Component.GetWorld() != GetWorld())
+	{
+		return;
+	}
+	Input->ServerRecordExternallyAppliedInput(*SourcePC, Action, TriggerEvent, Value, ElapsedTime);
+}
+
+void UCadenceSceneGraphSubsystem::SignalRemoteVerseInput(const APlayerState& SourcePS, const UInputAction* Action, ETriggerEvent TriggerEvent, const FCadenceInputEntry& Entry, uint64 LocalFrame, bool bResim)
+{
+	/** A client has no controller for another player; its player_input copy lives on the PlayerState. */
+	TArray<UVerseReplicatedInputDataComponent*> Components;
+	SourcePS.GetComponents(Components);
+	if (Components.IsEmpty())
 	{
 		return;
 	}
@@ -141,9 +184,75 @@ void UCadenceSceneGraphSubsystem::ApplyServerInputToVerse(APlayerController& Sou
 	/** ConvertToType converts in place, so it runs on a copy. */
 	FInputActionValue Converted = Entry.Value;
 	const FVector Value = Converted.ConvertToType(EInputActionValueType::Axis3D).Get<FVector>();
-	for (UVerseReplicatedInputDataComponent* VerseInput : VerseInputComponents)
+	for (UVerseReplicatedInputDataComponent* Component : Components)
 	{
-		VerseInput->Server_ApplyExternallyReplicatedInput(Action, Value, TriggerEvent, Entry.ElapsedProcessedTime);
+		Component->Client_SignalExternallyDeliveredInput(Action, Value, TriggerEvent, Entry.ElapsedProcessedTime);
+	}
+}
+
+void UCadenceSceneGraphSubsystem::RecordClientVerseInput(UVerseReplicatedInputDataComponent& Component, const UInputAction* Action, const FVector& Value, ETriggerEvent TriggerEvent, float ElapsedTime)
+{
+	UWorld* World = GetWorld();
+	const APlayerController* PC = Component.GetOwningPlayerController();
+	if (World == nullptr || Component.GetWorld() != World || World->GetNetMode() != NM_Client || PC == nullptr || !PC->IsLocalController())
+	{
+		return;
+	}
+
+	/** Cadence's own recorder replays this player; one record per frame or the input fires twice. */
+	if (UCadenceInputSubsystem::HasLocalRecorder(PC) || !UCadenceInputSubsystem::IsInputEnabled() || UCadenceSubsystem::GetActiveFor(World) == nullptr)
+	{
+		return;
+	}
+
+	const uint64 Frame = UCadenceSubsystem::GetLocalInputFrameKey(World);
+	TArray<FRecordedVerseInputFrame>& Ring = ClientVerseInputRecords.FindOrAdd(PC);
+	if (Ring.Num() != UE::Cadence::HistoryFrames)
+	{
+		Ring.SetNum(UE::Cadence::HistoryFrames);
+	}
+	FRecordedVerseInputFrame& Slot = Ring[Frame % UE::Cadence::HistoryFrames];
+	if (Slot.Frame != Frame)
+	{
+		Slot.Frame = Frame;
+		Slot.Inputs.Reset();
+	}
+	Slot.Inputs.Add(FRecordedVerseInput{ Action, Value, TriggerEvent, ElapsedTime });
+}
+
+void UCadenceSceneGraphSubsystem::ReplayClientVerseInput(const APlayerController& PC, uint64 LocalFrame, ECadenceReplayInput Mode)
+{
+	const TArray<FRecordedVerseInputFrame>* Ring = ClientVerseInputRecords.Find(&PC);
+	if (Ring == nullptr || Ring->IsEmpty())
+	{
+		return;
+	}
+	const FRecordedVerseInputFrame& Slot = (*Ring)[LocalFrame % Ring->Num()];
+	if (Slot.Frame != LocalFrame)
+	{
+		return;
+	}
+
+	TArray<UVerseReplicatedInputDataComponent*> Components;
+	UVerseReplicatedInputDataComponent::GetComponentsForController(&PC, Components);
+	if (Components.IsEmpty())
+	{
+		return;
+	}
+
+	/** Copied: a signalled handler runs Verse that can touch the records. */
+	const TArray<FRecordedVerseInput, TInlineAllocator<4>> Inputs = Slot.Inputs;
+	for (const FRecordedVerseInput& Input : Inputs)
+	{
+		const UInputAction* Action = Input.Action.Get();
+		if (Action == nullptr)
+		{
+			continue;
+		}
+		for (UVerseReplicatedInputDataComponent* Component : Components)
+		{
+			Component->Client_SignalExternallyDeliveredInput(Action, Input.Value, Input.TriggerEvent, Input.ElapsedTime);
+		}
 	}
 }
 
@@ -180,6 +289,14 @@ TStatId UCadenceSceneGraphSubsystem::GetStatId() const
 void UCadenceSceneGraphSubsystem::Tick(float DeltaTime)
 {
 	EnsurePrePhysicsOrderedAfterInput();
+
+	for (auto It = ClientVerseInputRecords.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
 }
 
 void UCadenceSceneGraphSubsystem::GatherTracked_GameThread(UWorld& World, TArray<FCadenceTrackedCandidate>& OutCandidates)

@@ -758,6 +758,11 @@ uint64 UCadenceSubsystem::ResolveRecorderFrameKey(const UWorld* World)
 	return UE::WorldTickDriver::GetSimulationFrame(World);
 }
 
+uint64 UCadenceSubsystem::GetLocalInputFrameKey(const UWorld* World)
+{
+	return ResolveRecorderFrameKey(World);
+}
+
 void UCadenceSubsystem::ExecutePredictedStep(UWorld* World, float DeltaTime)
 {
 	{
@@ -781,9 +786,20 @@ void UCadenceSubsystem::RefireRecordedInput(UWorld* World, uint64 ReplayFrame, T
 	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
 	{
 		APlayerController* PC = It->Get();
-		UCadencePlayerInput* Recorder = (PC != nullptr && PC->IsLocalController()) ? Cast<UCadencePlayerInput>(PC->PlayerInput) : nullptr;
+		if (PC == nullptr || !PC->IsLocalController())
+		{
+			continue;
+		}
+		UCadencePlayerInput* Recorder = Cast<UCadencePlayerInput>(PC->PlayerInput);
 		if (Recorder == nullptr)
 		{
+			/** Without UCadencePlayerInput a recorder outside Cadence may hold the frame, such as the Verse input CadenceSceneGraph records. */
+			if (UCadenceInputSubsystem* InputBuffer = World->GetSubsystem<UCadenceInputSubsystem>(); InputBuffer != nullptr && InputBuffer->OnReplayLocalInput.IsBound())
+			{
+				const APawn* Pawn = PC->GetPawn();
+				const bool bPawnReplayed = Pawn != nullptr && ReplayObjects.ContainsByPredicate([Pawn](const UObject* Object) { return Object == Pawn; });
+				InputBuffer->OnReplayLocalInput.Broadcast(*PC, ReplayFrame, bPawnReplayed ? ECadenceReplayInput::LocalFullRecord : ECadenceReplayInput::LocalControllerRecord);
+			}
 			continue;
 		}
 
@@ -2586,7 +2602,8 @@ void UCadenceSubsystem::GatherReplayPlayers(UWorld* World, UCadenceStateCacheSub
 		const APlayerController* PC = PS->GetPlayerController();
 		if (PC != nullptr && PC->IsLocalController())
 		{
-			if (Cast<UCadencePlayerInput>(PC->PlayerInput) == nullptr)
+			/** Replayed from Cadence's recorder, or from one outside Cadence that bound OnReplayLocalInput. */
+			if (!UCadenceInputSubsystem::HasLocalRecorder(PC) && !InputBuffer->OnReplayLocalInput.IsBound())
 			{
 				continue;
 			}
@@ -2594,13 +2611,13 @@ void UCadenceSubsystem::GatherReplayPlayers(UWorld* World, UCadenceStateCacheSub
 		}
 		else
 		{
-			/** Remote input fires from the ring, which only a client replays; a player with nothing to fire into is left out. */
+			/** Remote input fires from the ring, which only a client replays; a player with nothing to fire into, no sink and no listener, is left out. */
 			Sinks.Reset();
 			if (World->GetNetMode() == NM_Client)
 			{
 				InputBuffer->GatherInputSinks(*PS, ECadenceInputPass::Observer, /*bIncludePawn*/ RewoundPawn != nullptr, Sinks);
 			}
-			if (Sinks.IsEmpty())
+			if (Sinks.IsEmpty() && (World->GetNetMode() != NM_Client || !InputBuffer->OnClientRemoteInputFired.IsBound()))
 			{
 				continue;
 			}

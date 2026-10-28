@@ -99,6 +99,9 @@ namespace verse
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnVerseMappingContextChanged, const UInputMappingContext*)
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnVersePlayerInputCreated, const APlayerController*, UVerseReplicatedInputDataComponent*)
 
+/** One input event of the player a UVerseReplicatedInputDataComponent serves: raised on the server from any source, or executed by the owning client in a forward frame. */
+DECLARE_MULTICAST_DELEGATE_FiveParams(FOnVerseInputRaised, UVerseReplicatedInputDataComponent& /*Component*/, const UInputAction* /*Action*/, const FVector& /*Value*/, ETriggerEvent /*TriggerEvent*/, float /*ElapsedTime*/)
+
 /**
 * Component responsible for the replication of input data from the client to the server so that Verse code can respond to player input.
 * 
@@ -112,8 +115,14 @@ class UVerseReplicatedInputDataComponent : public UActorComponent
 public:
 	UE_API UVerseReplicatedInputDataComponent();
 
-	/** Server: signal Verse with one input event of this controller's player that an external system replicated, ordered and deduplicated by frame itself, so it skips NotifyServerOfNewInputs and its send-index and hold logic. */
-	UE_API void Server_ApplyExternallyReplicatedInput(const UInputAction* InputAction, const FVector& InputValue, ETriggerEvent TriggerEvent, float ElapsedTime);
+	/** Client: signal this component's player with one input event another system delivered, such as another player's fanned-out input or the local player's recorded input in a resimulation; never sent to the server. */
+	UE_API void Client_SignalExternallyDeliveredInput(const UInputAction* InputAction, const FVector& InputValue, ETriggerEvent TriggerEvent, float ElapsedTime);
+
+	/** Server: every input event raised for a component's player, whatever delivered it, broadcast before it is signalled. */
+	UE_API static FOnVerseInputRaised& OnServerInputRaised();
+
+	/** Owning client: every input event the local player executed in a forward frame, after it was signalled locally; a resimulated frame does not fire it. */
+	UE_API static FOnVerseInputRaised& OnClientInputExecuted();
 
 protected:
 	//~ Begin UActorComponent interface
@@ -764,6 +773,9 @@ protected:
 	 * controller does not exist on this machine.
 	 */
 	static FOnVersePlayerInputCreated OnVersePlayerInputCreated;
+
+	static FOnVerseInputRaised ServerInputRaised;
+	static FOnVerseInputRaised ClientInputExecuted;
 
 	friend struct FVerseInputFrameTickFunction;
 };

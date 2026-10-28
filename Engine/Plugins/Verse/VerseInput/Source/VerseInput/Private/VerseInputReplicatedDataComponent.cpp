@@ -37,6 +37,7 @@
 #include "VerseInputLogging.h"
 #include "VerseInputReplicatedInputEntry.h"
 #include "VerseValue.h"
+#include "WorldTickDriver.h"
 
 namespace VerseInputCVars
 {
@@ -212,6 +213,18 @@ UVerseReplicatedInputDataComponent::UVerseReplicatedInputDataComponent()
 }
 
 FOnVersePlayerInputCreated UVerseReplicatedInputDataComponent::OnVersePlayerInputCreated;
+FOnVerseInputRaised UVerseReplicatedInputDataComponent::ServerInputRaised;
+FOnVerseInputRaised UVerseReplicatedInputDataComponent::ClientInputExecuted;
+
+FOnVerseInputRaised& UVerseReplicatedInputDataComponent::OnServerInputRaised()
+{
+	return ServerInputRaised;
+}
+
+FOnVerseInputRaised& UVerseReplicatedInputDataComponent::OnClientInputExecuted()
+{
+	return ClientInputExecuted;
+}
 
 FOnVersePlayerInputCreated& UVerseReplicatedInputDataComponent::GetVersePlayerInputCreatedDelegate()
 {
@@ -472,12 +485,13 @@ void UVerseReplicatedInputDataComponent::Client_HandleInputEvent(const FInputAct
 		Instance.GetTriggerEvent(),
 		Instance.GetElapsedTime());
 
-	/** An external system sends this controller's input to the server itself and applies it there; sending it here as well would apply it twice. */
-	const APlayerController* PC = GetOwningPlayerController();
-	if (PC != nullptr && PC->IsInputReplicatedExternally())
+	/** A resimulated frame re-executes input the server already has: it is signalled again, never sent or recorded again. */
+	if (UE::WorldTickDriver::IsResimulatingFrame(GetWorld()))
 	{
 		return;
 	}
+
+	ClientInputExecuted.Broadcast(*this, Instance.GetSourceAction(), InputValue, Instance.GetTriggerEvent(), Instance.GetElapsedTime());
 
 	// Buffer the event for the server RPC.
 	ClientAddAggregatedInput(
@@ -487,11 +501,11 @@ void UVerseReplicatedInputDataComponent::Client_HandleInputEvent(const FInputAct
 		Instance.GetElapsedTime());
 }
 
-void UVerseReplicatedInputDataComponent::Server_ApplyExternallyReplicatedInput(const UInputAction* InputAction, const FVector& InputValue, ETriggerEvent TriggerEvent, float ElapsedTime)
+void UVerseReplicatedInputDataComponent::Client_SignalExternallyDeliveredInput(const UInputAction* InputAction, const FVector& InputValue, ETriggerEvent TriggerEvent, float ElapsedTime)
 {
-	/** Server only: a client already signalled its own events when it executed the input. */
+	/** Client only: on the server every input arrives through the RPC or the owner's own input stack. */
 	const AActor* MyOwner = GetOwner();
-	if (MyOwner == nullptr || !ensure(MyOwner->HasAuthority()))
+	if (MyOwner == nullptr || !ensure(!MyOwner->HasAuthority()))
 	{
 		return;
 	}
@@ -519,6 +533,12 @@ void UVerseReplicatedInputDataComponent::InputMappingActionTriggered(const UInpu
 	}
 
 	verse::player* Player = ResolveVersePlayer();
+
+	/** Whatever delivered the input, the RPC, the frame raise or the host's own input stack, the server applies it here. */
+	if (MyOwner->HasAuthority())
+	{
+		ServerInputRaised.Broadcast(*this, InputAction, InputValue, TriggerEvent, ElapsedTime);
+	}
 
 	// Scene Graph subscribers see the event first; a consumed event never reaches the input_events
 	// delegates. Server-only; the client-local predicts path is untouched.

@@ -28,7 +28,7 @@ namespace UE::Cadence::Private
 		{ TEXT("cadence.Enable"),                              { TEXT("0"), TEXT("0"),  TEXT("1"), TEXT("1"), TEXT("1"), TEXT("1") },  false },
 		{ TEXT("cadence.FrameModel"),                          { TEXT("0"), TEXT("0"),  TEXT("0"), TEXT("0"), TEXT("0"), TEXT("1") },  false },
 		{ TEXT("cadence.Input.Enable"),                        { TEXT("0"), TEXT("0"),  TEXT("0"), TEXT("1"), TEXT("1"), TEXT("1") },  false },
-		{ TEXT("cadence.Input.FilterBySubscription"),          { TEXT("1"), TEXT("1"),  TEXT("1"), TEXT("0"), TEXT("0"), TEXT("0") },  false },
+		{ TEXT("cadence.Input.FilterBySubscription"),          { TEXT("1"), TEXT("1"),  TEXT("1"), TEXT("0"), TEXT("0"), TEXT("1") },  false },
 		{ TEXT("cadence.StateReplication.Enable"),             { TEXT("0"), TEXT("0"),  TEXT("0"), TEXT("0"), TEXT("1"), TEXT("1") },  false },
 		{ TEXT("cadence.PhysicsResim.DriveFromGameThread"),    { TEXT("0"), TEXT("0"),  TEXT("0"), TEXT("0"), TEXT("1"), TEXT("0") },  false },
 		{ TEXT("cadence.GTResim.Enable"),                      { TEXT("0"), TEXT("0"),  TEXT("0"), TEXT("0"), TEXT("1"), TEXT("1") },  false },
@@ -41,8 +41,10 @@ namespace UE::Cadence::Private
 		{ TEXT("p.Resim.ResimulateOnSpecifiedStep"),           { TEXT("1"), TEXT("-1"), TEXT("1"), TEXT("1"), TEXT("1"), TEXT("-1") }, false },
 		{ TEXT("p.Resim.GuardFromPerformanceCollapse"),        { TEXT("1"), TEXT("0"),  TEXT("1"), TEXT("1"), TEXT("1"), TEXT("0") },  false },
 		{ TEXT("VerseInput.RaiseInputsOnServerFrame"),         { TEXT("1"), TEXT("1"),  TEXT("1"), TEXT("1"), TEXT("1"), TEXT("1") },  true },
-		/** Without it every client is sent every player's input_events, cannot resolve the others' and stalls its Predicts payload queue. */
-		{ TEXT("VerseInput.InputEventsOwnerRelevancy"),        { TEXT("1"), TEXT("1"),  TEXT("1"), TEXT("1"), TEXT("1"), TEXT("1") },  true, true },
+		/** Off everywhere: player_input lives on the PlayerState, so every client resolves every player's input_events, which observers need to predict other players' Verse input. */
+		{ TEXT("VerseInput.InputEventsOwnerRelevancy"),        { TEXT("0"), TEXT("0"),  TEXT("0"), TEXT("0"), TEXT("0"), TEXT("0") },  true, true },
+		/** Off while Cadence runs: its frame-stamped fan-out carries a player's Verse input to the other clients; CadenceSceneGraph forces this too. */
+		{ TEXT("verse.input.simproxy.Forward"),                { TEXT("1"), TEXT("1"),  TEXT("0"), TEXT("0"), TEXT("0"), TEXT("0") },  true },
 	};
 
 	static void ApplyHasDynamicsTier(int32 Tier)

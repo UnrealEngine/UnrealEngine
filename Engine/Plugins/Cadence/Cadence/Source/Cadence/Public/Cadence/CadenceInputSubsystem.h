@@ -114,6 +114,12 @@ struct FCadenceInputEntry
 /** Server: one trigger event of a remote player's input applied at ServerFrame, broadcast after the player's input components fired. */
 DECLARE_MULTICAST_DELEGATE_FiveParams(FCadenceServerInputApplied, APlayerController& /*SourcePC*/, const UInputAction* /*Action*/, ETriggerEvent /*TriggerEvent*/, const FCadenceInputEntry& /*Entry*/, uint64 /*ServerFrame*/);
 
+/** Client: one trigger event of another player's input fired at LocalFrame, forward (bResim false, recorded as the prediction) or in a resimulation, for a consumer that binds no Enhanced Input component. */
+DECLARE_MULTICAST_DELEGATE_SixParams(FCadenceClientRemoteInputFired, const APlayerState& /*SourcePS*/, const UInputAction* /*Action*/, ETriggerEvent /*TriggerEvent*/, const FCadenceInputEntry& /*Entry*/, uint64 /*LocalFrame*/, bool /*bResim*/);
+
+/** Client: a resimulation replays LocalFrame for a local player without UCadencePlayerInput; a recorder outside Cadence re-fires what it captured for that frame. */
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FCadenceReplayLocalInput, const APlayerController& /*PC*/, uint64 /*LocalFrame*/, ECadenceReplayInput /*Mode*/);
+
 /** Server-authority input hook: may modify InOutEntry before it is stored, applied and echoed; return false to drop the entry. */
 DECLARE_DELEGATE_RetVal_FourParams(bool, FCadenceValidateServerInput, int32 /*SourcePlayerId*/, const UInputAction* /*Action*/, uint64 /*ServerFrame*/, FCadenceInputEntry& /*InOutEntry*/);
 
@@ -221,6 +227,18 @@ public:
 	/** For input consumers that bind no Enhanced Input component, such as Verse input on the server. */
 	FCadenceServerInputApplied OnServerInputApplied;
 
+	/** SERVER: another system applied one trigger event of a remote player's input in the frame being simulated (Verse input raised through its own RPC); recorded as applied at the step the server last fired input for, so the fan-out and the owner echo carry it; GT only. */
+	CADENCE_API void ServerRecordExternallyAppliedInput(const APlayerController& SourcePC, const UInputAction* Action, ETriggerEvent TriggerEvent, const FVector& Value, float ElapsedTime);
+
+	/** Whether PC's input is recorded by UCadencePlayerInput, Cadence's own recorder; without it a local player is replayed through OnReplayLocalInput. */
+	static CADENCE_API bool HasLocalRecorder(const APlayerController* PC);
+
+	/** CLIENT: another player's input fired on this observer, forward and in a resim, for a consumer that binds no Enhanced Input component, such as that player's Verse input. */
+	FCadenceClientRemoteInputFired OnClientRemoteInputFired;
+
+	/** CLIENT: a recorder outside Cadence for local players without UCadencePlayerInput; while bound, those players are replayed through it. */
+	FCadenceReplayLocalInput OnReplayLocalInput;
+
 	/** Log this world's diagnostic counters (cadence.Input.DumpState) and reset them. */
 	CADENCE_API void DumpAndResetDiagnosticCounters();
 
@@ -310,6 +328,12 @@ private:
 	/** Buffers per input source (APlayerState::GetPlayerId). A disconnected player's buffer is dropped in Deinitialize. */
 	TMap<int32, FSourceBuffer> SourceBuffers;
 
+	/** Server: the step FireServerInputForFrame last applied (Max = none), the step an externally applied input is recorded at. */
+	uint64 LastServerAppliedFrame = TNumericLimits<uint64>::Max();
+
+	/** Client: resolve every action in SourcePlayerId's ring for LocalFrame with the sim-proxy policy and broadcast OnClientRemoteInputFired per trigger event; a forward pass records the prediction. */
+	void FireRemoteInputToListeners(const APlayerState& SourcePS, int32 SourcePlayerId, uint64 LocalFrame, bool bRecordApplied, const TCHAR* Tag, bool bLog);
+
 	void PruneApplyContexts();
 
 	void PruneDepartedSourceBuffers();
@@ -347,6 +371,9 @@ private:
 
 	/** The manager that carries PC's input to the server and the tick offset to stamp it with, or nullptr when Cadence does not send it; the single send gate SendsInputFor reports. */
 	ACadenceClientManager* ResolveInputSendChannel(const APlayerController* PC, int32& OutTickOffset) const;
+
+	/** Whether Cadence sends Action's input for the local player PC: it sends PC's input at all, and the server subscribed to the action (or the filter is off). */
+	bool SendsActionFor(const APlayerController* PC, const UInputAction* Action) const;
 
 	/** The server frame LocalFrame was first sent with, assigned on first use from the mapping hook or TickOffset; every re-send carries the same stamp, so a tick-offset snap cannot move already-sent frames; false while the frame cannot be stamped yet. */
 	bool GetOrAssignWireStamp(uint64 LocalFrame, int32 TickOffset, uint64& OutStamp);

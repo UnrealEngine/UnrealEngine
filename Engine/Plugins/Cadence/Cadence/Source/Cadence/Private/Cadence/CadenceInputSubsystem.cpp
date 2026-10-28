@@ -912,6 +912,9 @@ void UCadenceInputSubsystem::FireServerInputForFrame(uint64 CadenceFrame)
 
 	PruneApplyContexts();
 
+	/** What this frame's externally applied input (Verse input raised inside the tick) is recorded at. */
+	LastServerAppliedFrame = CadenceFrame;
+
 	/** CadenceFrame is solver-frame basis; client stamped each entry at its target server frame. */
 	const bool bLog = CVarCadenceDebugLogServerInput.GetValueOnGameThread() != 0;
 
@@ -999,6 +1002,67 @@ void UCadenceInputSubsystem::BroadcastServerAppliedInput(APlayerController& Sour
 			}
 		}
 	}
+}
+
+void UCadenceInputSubsystem::ServerRecordExternallyAppliedInput(const APlayerController& SourcePC, const UInputAction* Action, ETriggerEvent TriggerEvent, const FVector& Value, float ElapsedTime)
+{
+	check(IsInGameThread());
+
+	const UWorld* World = GetWorld();
+	const APlayerState* PS = SourcePC.PlayerState;
+	if (CVarCadenceInputEnable.GetValueOnGameThread() == 0 || World == nullptr || World->GetNetMode() == NM_Client || Action == nullptr
+		|| !IsInputSourcePlayer(PS) || SourcePC.IsLocalController() || LastServerAppliedFrame == TNumericLimits<uint64>::Max())
+	{
+		return;
+	}
+
+	const int32 SourcePlayerId = PS->GetPlayerId();
+	FActionRing* Ring = FindOrAddRing(SourcePlayerId, Action);
+	if (Ring == nullptr)
+	{
+		return;
+	}
+	if (Ring->AppliedSlots.Num() != CadenceInputRingCapacity)
+	{
+		Ring->AppliedSlots.SetNum(CadenceInputRingCapacity);
+	}
+
+	FCadenceInputEntry Entry;
+	Entry.Value = FInputActionValue(Action->ValueType, Value);
+	Entry.TriggerEventMask = TriggerEvent;
+	Entry.ElapsedProcessedTime = ElapsedTime;
+
+	/** The frame's Cadence apply wrote the slot first (idle, or what Cadence itself carried); later events of the same step fold in as a same-tick tap. */
+	const uint64 Frame = LastServerAppliedFrame;
+	FFrameEntry& Slot = Ring->AppliedSlots[Frame % CadenceInputRingCapacity];
+	if (Slot.Frame != Frame)
+	{
+		Slot.Frame = Frame;
+		Slot.Entry = Entry;
+		Slot.CarriedLateEdges = ETriggerEvent::None;
+	}
+	else
+	{
+		MergeInputEntry(Slot.Entry, Entry);
+	}
+
+	if (FSourceBuffer* SourceBuffer = SourceBuffers.Find(SourcePlayerId))
+	{
+		if (SourceBuffer->LastAppliedFrame == TNumericLimits<uint64>::Max() || Frame > SourceBuffer->LastAppliedFrame)
+		{
+			SourceBuffer->LastAppliedFrame = Frame;
+		}
+	}
+
+	if (CVarCadenceDebugLogServerInput.GetValueOnGameThread() != 0)
+	{
+		UE_CADENCE_LOG(Log, "[server] external %ls pid=%d sf=%llu trigger=%ls value=%ls", *GetNameSafe(Action), SourcePlayerId, (unsigned long long)Frame, *UE::Input::LexToString(TriggerEvent), *Value.ToString());
+	}
+}
+
+bool UCadenceInputSubsystem::HasLocalRecorder(const APlayerController* PC)
+{
+	return PC != nullptr && Cast<UCadencePlayerInput>(PC->PlayerInput) != nullptr;
 }
 
 void UCadenceInputSubsystem::ResolveServerAppliedInput(int32 SourcePlayerId, uint64 ServerFrame)
@@ -1302,6 +1366,12 @@ void UCadenceInputSubsystem::FireSimProxyInputForFrame(uint64 ClientFrame)
 		{
 			ApplyRemoteInputToComponent(SourcePlayerId, ClientFrame, Sink, BoundActions, TEXT("[simproxy]"), bLog, /*bRecordApplied*/ true);
 		}
+
+		/** A handler may have destroyed the player state. */
+		if (const APlayerState* LivePS = PSWeak.Get())
+		{
+			FireRemoteInputToListeners(*LivePS, SourcePlayerId, ClientFrame, /*bRecordApplied*/ true, TEXT("[simproxy]"), bLog);
+		}
 	}
 }
 
@@ -1416,6 +1486,73 @@ void UCadenceInputSubsystem::ApplyRemoteInputToComponent(int32 SourcePlayerId, u
 	}
 }
 
+void UCadenceInputSubsystem::FireRemoteInputToListeners(const APlayerState& SourcePS, int32 SourcePlayerId, uint64 LocalFrame, bool bRecordApplied, const TCHAR* Tag, bool bLog)
+{
+	if (!OnClientRemoteInputFired.IsBound())
+	{
+		return;
+	}
+
+	/** Snapshotted: a listener runs gameplay code that can add actions and reallocate the rings. */
+	TArray<const UInputAction*> Actions;
+	GatherSourceActions(SourcePlayerId, Actions);
+	const TWeakObjectPtr<const APlayerState> WeakPS(&SourcePS);
+	for (const UInputAction* Action : Actions)
+	{
+		/** The sink path's policy: the real entry, else the newest level held forward, decayed only in a replay. */
+		const uint64 RingFrame = ToRingFrame(SourcePlayerId, LocalFrame);
+		uint64 AppliedFrame = RingFrame;
+		FCadenceInputEntry Entry;
+		float DecayScale = 1.0f;
+		const bool bResolved = ResolveInputForFrame(SourcePlayerId, LocalFrame, Action, ECadenceInputExtrapolation::Unbounded, Entry, AppliedFrame, /*bDecayHeld*/ !bRecordApplied, &DecayScale);
+		if (!bResolved)
+		{
+			Entry = MakeIdleEntry(Action);
+		}
+
+		if (bRecordApplied)
+		{
+			if (FActionRing* Ring = FindOrAddRing(SourcePlayerId, Action))
+			{
+				if (Ring->AppliedSlots.Num() != CadenceInputRingCapacity)
+				{
+					Ring->AppliedSlots.SetNum(CadenceInputRingCapacity);
+				}
+				FFrameEntry& Applied = Ring->AppliedSlots[RingFrame % CadenceInputRingCapacity];
+				Applied.Frame = RingFrame;
+				Applied.Entry = Entry;
+			}
+		}
+
+		if (!bResolved)
+		{
+			continue;
+		}
+
+		int32 NumFired = 0;
+		for (const ETriggerEvent Event : FiringOrder)
+		{
+			if (!EnumHasAnyFlags(Entry.TriggerEventMask, Event))
+			{
+				continue;
+			}
+			const APlayerState* PS = WeakPS.Get();
+			if (PS == nullptr)
+			{
+				return;
+			}
+			OnClientRemoteInputFired.Broadcast(*PS, Action, Event, Entry, LocalFrame, !bRecordApplied);
+			++NumFired;
+		}
+		if (bLog && NumFired > 0)
+		{
+			UE_CADENCE_LOG(Log, "%ls fire %ls to listeners pid=%d trigger=%ls events=%d value=%ls lf=%llu sf=%llu applied_sf=%llu stale=%llu decay=%.2f",
+				Tag, *GetNameSafe(Action), SourcePlayerId, *UE::Input::LexToString(Entry.TriggerEventMask), NumFired, *Entry.Value.Get<FVector>().ToString(),
+				LocalFrame, RingFrame, AppliedFrame, (RingFrame > AppliedFrame) ? (RingFrame - AppliedFrame) : 0, DecayScale);
+		}
+	}
+}
+
 namespace
 {
 	/** Replay filter shared by the pawn and controller paths: only delegates bound on components owned by something this resim rewound (the pawn, a replayed actor), the controller or its player state (receivers its owner pushed); UI, menu and other stack components never re-fire. */
@@ -1478,6 +1615,11 @@ void UCadenceInputSubsystem::FireResimInputForPlayer(const FCadenceReplayPlayer&
 		{
 			ApplyRemoteInputToComponent(SourcePlayerId, LocalFrame, Sink, BoundActions, TEXT("[resim] role=simproxy"), bLog, /*bRecordApplied*/ false);
 		}
+
+		if (const APlayerState* LivePS = ReplayPlayer.Player.Get())
+		{
+			FireRemoteInputToListeners(*LivePS, SourcePlayerId, LocalFrame, /*bRecordApplied*/ false, TEXT("[resim] role=simproxy"), bLog);
+		}
 		return;
 	}
 
@@ -1486,7 +1628,11 @@ void UCadenceInputSubsystem::FireResimInputForPlayer(const FCadenceReplayPlayer&
 	UCadencePlayerInput* Recorder = (PC != nullptr && PC->IsLocalController()) ? Cast<UCadencePlayerInput>(PC->PlayerInput) : nullptr;
 	if (Recorder == nullptr)
 	{
-		/** Project did not install UCadencePlayerInput; nothing recorded and nothing to replay. */
+		/** Without UCadencePlayerInput a recorder outside Cadence may hold the frame; else nothing was recorded and nothing replays. */
+		if (PC != nullptr && PC->IsLocalController() && OnReplayLocalInput.IsBound())
+		{
+			OnReplayLocalInput.Broadcast(*PC, LocalFrame, ReplayPlayer.Mode);
+		}
 		return;
 	}
 
@@ -1589,6 +1735,12 @@ void UCadenceInputSubsystem::ReconcileOwnerEcho(APlayerController* LocalPC, int3
 
 	UWorld* World = GetWorld();
 	const bool bLog = CVarCadenceDebugLogReconcile.GetValueOnGameThread() != 0;
+
+	/** An action Cadence does not send for this player (Verse input rides its own RPC) has no prediction here to reconcile; its echo is for the observers. */
+	if (!SendsActionFor(LocalPC, Action))
+	{
+		return;
+	}
 
 	/** Refuse until the frame maps; treating an unset offset as 0 would corrupt the ring. */
 	uint64 GuessLocalFrame = 0;
@@ -1863,6 +2015,24 @@ bool UCadenceInputSubsystem::SendsInputFor(const APlayerController* PC) const
 {
 	int32 TickOffset = 0;
 	return ResolveInputSendChannel(PC, TickOffset) != nullptr;
+}
+
+bool UCadenceInputSubsystem::SendsActionFor(const APlayerController* PC, const UInputAction* Action) const
+{
+	int32 TickOffset = 0;
+	ACadenceClientManager* Manager = ResolveInputSendChannel(PC, TickOffset);
+	if (Manager == nullptr || Action == nullptr)
+	{
+		return false;
+	}
+	if (CVarCadenceInputFilterBySubscription.GetValueOnGameThread() == 0)
+	{
+		return true;
+	}
+
+	/** Before the subscription array first arrives everything is sent, as the capture does. */
+	const FCadenceInputSubscriptionArray& Subscriptions = Manager->GetInputSubscriptions();
+	return Subscriptions.Num() == 0 || Subscriptions.GetSubscribedEvents(Action) != ETriggerEvent::None;
 }
 
 ACadenceClientManager* UCadenceInputSubsystem::ResolveInputSendChannel(const APlayerController* PC, int32& OutTickOffset) const
