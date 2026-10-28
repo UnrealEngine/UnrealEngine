@@ -2023,7 +2023,10 @@ private:
 
 	/** NavMesh versioning. */
 	uint32 NavMeshVersion;
-	
+
+	/** Set once UpdateActiveTiles has warned about an invoker radius over the TileNumberHardLimit cap, so the warning fires once per navmesh. */
+	bool bHasLoggedInvokerRadiusClamp = false;
+
 	/** 
 	 * This is a pimpl-style arrangement used to tightly hide the Recast internals from the rest of the engine.
 	 * Using this class should *not* require the inclusion of the private RecastNavMesh.h

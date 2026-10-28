@@ -12,6 +12,8 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Math/IntPoint.h"
+#include "Math/NumericLimits.h"
+#include "Math/UnrealMathUtility.h"
 #include "Math/Vector.h"
 #include "NavAreas/NavArea_Default.h"
 #include "NavigationSystem.h"
@@ -235,6 +237,70 @@ bool FNavigationInvoker_RawSetMergesWithActorInvoker::RunTest(const FString& Par
 	TestEqual(TEXT("The actor invoker stays cached after the raw set is removed"), Environment.NavSys->GetInvokerLocations().Num(), 1);
 
 	UNavigationSystemV1::UnregisterNavigationInvoker(*ActorInvoker);
+	return !HasAnyErrors();
+}
+
+//----------------------------------------------------------------------//
+// A radius beyond what TileNumberHardLimit can hold activates at most a square of that many tiles
+//----------------------------------------------------------------------//
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationInvoker_HugeRadiusIsCapped, "System.Navigation.Invoker.HugeRadiusIsCapped"
+	, EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavigationInvoker_HugeRadiusIsCapped::RunTest(const FString& Parameters)
+{
+	FNavMeshTestEnvironment Environment;
+	if (!Environment.Setup(*this))
+	{
+		return false;
+	}
+
+	Environment.EnableInvokerMode();
+
+	// A small limit keeps the capped disc to a few hundred tiles. Only the active-tiles update reads the limit from here on; the Detour pool
+	// was sized at Setup and is not rebuilt. A config override would not reach a navmesh spawned from the class default object.
+	constexpr int32 SmallTileNumberHardLimit = 1 << 10;
+	Environment.NavMesh->TileNumberHardLimit = SmallTileNumberHardLimit;
+	AddExpectedError(TEXT("more tiles than TileNumberHardLimit"), EAutomationExpectedErrorFlags::Contains, 1);
+
+	// Without the cap this radius spans millions of tiles per axis and the tile working sets assert while growing (FORT-1179638).
+	constexpr float HugeRadius = 1.e9f;
+	const TStrongObjectPtr<UObject> Owner = MakeOwner();
+	const TArray<FNavigationInvokerRaw> RawInvokers =
+	{
+		FNavigationInvokerRaw(Environment.NavMeshOrigin, HugeRadius, HugeRadius, FNavAgentSelector(), ENavigationInvokerPriority::Default)
+	};
+
+	Environment.NavSys->SetRawInvokers(Owner.Get(), RawInvokers);
+	Environment.TickPastActiveTilesUpdateInterval();
+	// The second update clamps the same invoker again; the expected-error count of one checks that it stays silent.
+	Environment.TickPastActiveTilesUpdateInterval();
+
+	const int32 TileNumberHardLimit = Environment.NavMesh->GetTileNumberHardLimit();
+	TestEqual(TEXT("The small limit is in effect"), TileNumberHardLimit, SmallTileNumberHardLimit);
+	const TSet<FIntPoint>& ActiveTiles = Environment.NavMesh->GetActiveTileSet();
+	TestTrue(TEXT("The invoker activated tiles"), ActiveTiles.Num() > 0);
+	TestTrue(TEXT("No more tiles than TileNumberHardLimit are active"), ActiveTiles.Num() <= TileNumberHardLimit);
+
+	FIntPoint MinTile(TNumericLimits<int32>::Max());
+	FIntPoint MaxTile(TNumericLimits<int32>::Min());
+	for (const FIntPoint& Tile : ActiveTiles)
+	{
+		MinTile = MinTile.ComponentMin(Tile);
+		MaxTile = MaxTile.ComponentMax(Tile);
+	}
+
+	// The cap allows a square of sqrt(TileNumberHardLimit) tiles per axis and keeps CapSlackInTiles of them for the loop's floor, ceil and
+	// inclusive end, so the disc spans the rest through its center; the circle trims only the corners.
+	constexpr int32 CapSlackInTiles = 3;
+	const int32 MaxTilesPerAxis = FMath::FloorToInt32(FMath::Sqrt(static_cast<double>(TileNumberHardLimit)));
+	const int32 MinSpanInTiles = MaxTilesPerAxis - CapSlackInTiles;
+	const FIntPoint Span = MaxTile - MinTile + FIntPoint(1, 1);
+	TestTrue(TEXT("Active tiles span at most sqrt(TileNumberHardLimit) tiles in X"), Span.X <= MaxTilesPerAxis);
+	TestTrue(TEXT("Active tiles span at most sqrt(TileNumberHardLimit) tiles in Y"), Span.Y <= MaxTilesPerAxis);
+	TestTrue(TEXT("The disc keeps all but the cap's slack of the allowed width in X"), Span.X >= MinSpanInTiles);
+	TestTrue(TEXT("The disc keeps all but the cap's slack of the allowed width in Y"), Span.Y >= MinSpanInTiles);
+
+	Environment.NavSys->RemoveRawInvokers(Owner.Get());
 	return !HasAnyErrors();
 }
 
