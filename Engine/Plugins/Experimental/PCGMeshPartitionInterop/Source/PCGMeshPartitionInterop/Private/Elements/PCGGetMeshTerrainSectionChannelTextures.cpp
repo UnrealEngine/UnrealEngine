@@ -3,6 +3,7 @@
 #include "Elements/PCGGetMeshTerrainSectionChannelTextures.h"
 
 #include "PCGTextureCopy.h"
+#include "PCGMeshTerrainHelpers.h"
 #include "Compute/PCGComputeCommon.h"
 #include "Data/PCGMeshTerrainSectionData.h"
 #include "Data/PCGTexture2DArrayData.h"
@@ -11,8 +12,6 @@
 
 #include "PCGModule.h"
 
-#include "MeshPartition.h"
-#include "MeshPartitionCompiledSection.h"
 #include "MeshPartitionDefinition.h"
 
 #include "Algo/AnyOf.h"
@@ -29,98 +28,10 @@
 #include "TextureResource.h"
 #include "UObject/UObjectGlobals.h"
 
-#if WITH_EDITOR
-#include "MeshPartitionPreviewSection.h"
-#endif
-
 #define LOCTEXT_NAMESPACE "PCGGetMeshTerrainSectionChannelTexturesElement"
 
 namespace UE::MeshPartition
 {
-
-namespace PCGGetMeshTerrainSectionChannelTexturesHelpers
-{
-	// Sentinel used in ChannelTable for "channel not present in this section".
-	// Mirrors the "-1" written by MeshPartition (see MeshPartitionChannelCollection.cpp); cast to uint8 = 0xFF.
-	constexpr uint8 AbsentChannelSentinel = 0xFF;
-
-	const UMeshPartitionDefinition* GetMeshPartitionDefinition(AActor* SectionActor)
-	{
-		if (ACompiledSection* Compiled = Cast<ACompiledSection>(SectionActor))
-		{
-			if (AMeshPartition* Parent = Compiled->GetParentMegaMesh())
-			{
-				return Parent->GetMeshPartitionDefinition();
-			}
-		}
-#if WITH_EDITOR
-		if (APreviewSection* Preview = Cast<APreviewSection>(SectionActor))
-		{
-			if (AMeshPartition* Parent = Preview->GetParent())
-			{
-				return Parent->GetMeshPartitionDefinition();
-			}
-		}
-#endif
-		return nullptr;
-	}
-
-	const TArray<uint8>* GetChannelTable(AActor* SectionActor)
-	{
-		if (ACompiledSection* Compiled = Cast<ACompiledSection>(SectionActor))
-		{
-			return &Compiled->GetChannelTable();
-		}
-#if WITH_EDITOR
-		if (APreviewSection* Preview = Cast<APreviewSection>(SectionActor))
-		{
-			return &Preview->GetChannelTable();
-		}
-#endif
-		return nullptr;
-	}
-
-	UTexture* GetChannelTexture(AActor* SectionActor)
-	{
-		if (ACompiledSection* Compiled = Cast<ACompiledSection>(SectionActor))
-		{
-			return Compiled->GetChannelTexture();
-		}
-#if WITH_EDITOR
-		if (APreviewSection* Preview = Cast<APreviewSection>(SectionActor))
-		{
-			return Preview->GetChannelTexture();
-		}
-#endif
-		return nullptr;
-	}
-
-	int32 ResolveSliceForChannel(FName ChannelName, const TArray<FName>& GlobalChannels, const TArray<uint8>& ChannelTable)
-	{
-		const int32 GlobalIndex = GlobalChannels.IndexOfByKey(ChannelName);
-		if (GlobalIndex == INDEX_NONE || !ChannelTable.IsValidIndex(GlobalIndex))
-		{
-			return INDEX_NONE;
-		}
-
-		const uint8 Slice = ChannelTable[GlobalIndex];
-		return Slice == AbsentChannelSentinel ? INDEX_NONE : static_cast<int32>(Slice);
-	}
-
-	bool IsTextureFullyStreamedIn(UTexture* InTexture)
-	{
-		const FTextureResource* Resource = InTexture ? InTexture->GetResource() : nullptr;
-
-		return InTexture
-#if WITH_EDITOR
-			&& !InTexture->IsDefaultTexture()
-#endif
-			&& Resource
-			&& !Resource->IsProxy()
-			&& !InTexture->HasPendingInitOrStreaming()
-			&& InTexture->IsFullyStreamedIn();
-	}
-}
 
 #if WITH_EDITOR
 FText UPCGGetMeshTerrainSectionChannelTexturesSettings::GetDefaultNodeTitle() const
@@ -227,21 +138,21 @@ bool FPCGGetMeshTerrainSectionChannelTexturesElement::ExecuteInternal(FPCGContex
 			return true;
 		}
 
-		UTexture* ChannelTextureArray = PCGGetMeshTerrainSectionChannelTexturesHelpers::GetChannelTexture(Actor);
+		UTexture* ChannelTextureArray = PCGMeshTerrainHelpers::GetChannelTexture(Actor);
 		if (!ChannelTextureArray)
 		{
 			PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("NoChannelTexture", "Section '{0}' has no channel texture."), FText::FromString(Actor->GetName())), Context);
 			return true;
 		}
 
-		const TArray<uint8>* ChannelTablePtr = PCGGetMeshTerrainSectionChannelTexturesHelpers::GetChannelTable(Actor);
+		const TArray<uint8>* ChannelTablePtr = PCGMeshTerrainHelpers::GetChannelTable(Actor);
 		if (!ChannelTablePtr)
 		{
 			PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("NoChannelTable", "Section '{0}' has no channel table."), FText::FromString(Actor->GetName())), Context);
 			return true;
 		}
 
-		const UMeshPartitionDefinition* Definition = PCGGetMeshTerrainSectionChannelTexturesHelpers::GetMeshPartitionDefinition(Actor);
+		const UMeshPartitionDefinition* Definition = PCGMeshTerrainHelpers::GetMeshPartitionDefinition(Actor);
 		if (!Definition)
 		{
 			PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("NoDefinition", "Section '{0}' has no mesh partition definition."), FText::FromString(Actor->GetName())), Context);
@@ -265,7 +176,7 @@ bool FPCGGetMeshTerrainSectionChannelTexturesElement::ExecuteInternal(FPCGContex
 					continue;
 				}
 
-				const int32 Slice = PCGGetMeshTerrainSectionChannelTexturesHelpers::ResolveSliceForChannel(Name, GlobalChannels, *ChannelTablePtr);
+				const int32 Slice = PCGMeshTerrainHelpers::ResolveSliceForChannel(Name, GlobalChannels, *ChannelTablePtr);
 
 				if (Slice == INDEX_NONE && Settings->bDropMissingChannels)
 				{
@@ -284,7 +195,7 @@ bool FPCGGetMeshTerrainSectionChannelTexturesElement::ExecuteInternal(FPCGContex
 
 			for (const FName& Name : Settings->SelectedChannels)
 			{
-				const int32 Slice = PCGGetMeshTerrainSectionChannelTexturesHelpers::ResolveSliceForChannel(Name, GlobalChannels, *ChannelTablePtr);
+				const int32 Slice = PCGMeshTerrainHelpers::ResolveSliceForChannel(Name, GlobalChannels, *ChannelTablePtr);
 
 				if (Slice == INDEX_NONE && Settings->bDropMissingChannels)
 				{
@@ -352,7 +263,7 @@ bool FPCGGetMeshTerrainSectionChannelTexturesElement::ExecuteInternal(FPCGContex
 			Context->bStreamingRequested = true;
 		}
 
-		if (!PCGGetMeshTerrainSectionChannelTexturesHelpers::IsTextureFullyStreamedIn(SourceTexture))
+		if (!PCGMeshTerrainHelpers::IsTextureFullyStreamedIn(SourceTexture))
 		{
 			if (Context->StreamingWaitStartTime == 0.0)
 			{
