@@ -585,10 +585,8 @@ bool FSceneGraphMassMeshPathChangeReportedTest::RunTest(const FString& Parameter
 	verse::mesh* SameWrapper = MeshComponent->Mesh.Get().Get();
 	UTEST_NOT_NULL(TEXT("The component's resolved mesh wrapper is reachable"), SameWrapper);
 	{
-#if !UE_BUILD_SHIPPING
 		// The path change is meant to ensure; keep an attached debugger from breaking on it.
-		const TGuardValue<bool> IgnoreDebugger(GIgnoreDebugger, true);
-#endif
+		const UE::Assert::FDisableEnsureBreakScope DisableEnsureBreak;
 		SameWrapper->SetAssetPath(SecondMeshAssetPath);
 	}
 	UTEST_EQUAL(TEXT("The path change under the snapshot is reported exactly once"), ReportedPathChanges, 1);
@@ -737,10 +735,8 @@ bool FSceneGraphMassMaterialPathChangeReportedTest::RunTest(const FString& Param
 
 	// A second real material rather than unassigning, so the changed path still resolves to a material.
 	{
-#if !UE_BUILD_SHIPPING
 		// The path change is meant to ensure; keep an attached debugger from breaking on it.
-		const TGuardValue<bool> IgnoreDebugger(GIgnoreDebugger, true);
-#endif
+		const UE::Assert::FDisableEnsureBreakScope DisableEnsureBreak;
 		Wrapper->SetAssetPath(SecondSnapshotMaterialAssetPath);
 	}
 	UTEST_EQUAL(TEXT("The path change under the snapshot is reported exactly once"), ReportedPathChanges, 1);
@@ -810,10 +806,8 @@ bool FSceneGraphMassMaterialPathChangeOutOfSceneTest::RunTest(const FString& Par
 
 	// Stands in for the editor force-delete: the path changes on a wrapper the removed component still caches.
 	{
-#if !UE_BUILD_SHIPPING
 		// Should the path change ensure, keep an attached debugger from breaking on it.
-		const TGuardValue<bool> IgnoreDebugger(GIgnoreDebugger, true);
-#endif
+		const UE::Assert::FDisableEnsureBreakScope DisableEnsureBreak;
 		Wrapper->SetAssetPath(SecondSnapshotMaterialAssetPath);
 	}
 	UTEST_EQUAL(TEXT("A path change on a component out of the scene is not reported"), ReportedPathChanges, 0);
@@ -825,10 +819,8 @@ bool FSceneGraphMassMaterialPathChangeOutOfSceneTest::RunTest(const FString& Par
 
 	// The report below proves the registration.
 	{
-#if !UE_BUILD_SHIPPING
 		// Keep an attached debugger from breaking on the intended ensure.
-		const TGuardValue<bool> IgnoreDebugger(GIgnoreDebugger, true);
-#endif
+		const UE::Assert::FDisableEnsureBreakScope DisableEnsureBreak;
 		Wrapper->SetAssetPath(SnapshotMaterialAssetPath);
 	}
 	UTEST_EQUAL(TEXT("A path change after the re-add is reported exactly once"), ReportedPathChanges, 1);

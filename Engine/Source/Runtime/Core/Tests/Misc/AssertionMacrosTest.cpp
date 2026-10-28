@@ -63,10 +63,8 @@ static int EnsureAlwaysMsg(int Value)
  */
 TEST_CASE("Core::Misc::TestEnsure", "[Core][Misc][AssertionMacros][Ensure]")
 {
-#if !UE_BUILD_SHIPPING
-	//ignore the debugger as all the breaks make for annoying debugging experience
-	TGuardValue<bool> IgnoreDebugger(GIgnoreDebugger, true);
-#endif
+	//don't break into the debugger, as all the breaks make for annoying debugging experience
+	UE::Assert::FDisableEnsureBreakScope DisableEnsureBreak;
 	{
 		REQUIRE_ENSURE(EnsureFailed());
 		EnsureFailed(); //ensure already fired should not fire again

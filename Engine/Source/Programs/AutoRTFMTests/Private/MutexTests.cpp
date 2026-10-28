@@ -11,7 +11,6 @@
 #include "Async/TransactionallySafeSharedRecursiveMutex.h"
 #include "Async/TransactionallySafeMutexPool.h"
 #include "Logging/LogScopedVerbosityOverride.h"
-#include "Misc/ScopedCVar.h"
 #include "Tests/EnsureScope.h"
 
 #include <atomic>
@@ -1869,8 +1868,7 @@ TEMPLATE_TEST_CASE("MutexTests.CloseFromOpenContentionRetries", "",
 	constexpr bool bIsShared = std::is_same_v<MutexType, UE::FTransactionallySafeSharedMutex> ||
 		std::is_same_v<MutexType, UE::FTransactionallySafeSharedRecursiveMutex>;
 	AUTORTFM_SCOPED_DISABLE_RETRY(); // Disable artificial retries, not CascadingRetryTransaction().
-	FScopedCVar<bool> EnsureBreakEnabled(TEXT("core.EnsureBreakEnabled"), false, TEXT("AutoRTFMTests"));
-	FEnsureScope EnsureScope;
+	FEnsureScopeNoBreak EnsureScope;
 
 	for (int Mode = 0; Mode != (bIsShared ? 2 : 1); ++Mode)
 	{
@@ -1883,7 +1881,7 @@ TEMPLATE_TEST_CASE("MutexTests.CloseFromOpenContentionRetries", "",
 		int HolderEnsureCount = -1;
 		std::thread Holder([&]
 		{
-			FEnsureScope HolderEnsureScope;
+			FEnsureScopeNoBreak HolderEnsureScope;
 			Contended.Lock(); // Exclusive holder, even for the LockShared variant.
 			{
 				std::lock_guard Guard(GateMutex);
@@ -2003,14 +2001,12 @@ TEMPLATE_TEST_CASE("MutexTests.OpenContentionMustAcquire", "",
 	std::atomic<bool> bAttempting = false;
 	std::atomic<bool> bUnlockStarted = false;
 	// Balanced locking must not emit an ensure on either thread, even after a contended open call.
-	// Ensure handlers are thread-local, so install a scope on each thread. Keep the
-	// break setting in the main thread alive until the holder has joined.
-	FScopedCVar<bool> EnsureBreakEnabled(TEXT("core.EnsureBreakEnabled"), false, TEXT("AutoRTFMTests"));
-	FEnsureScope EnsureScope;
+	// Ensure handlers are thread-local, so install a scope on each thread.
+	FEnsureScopeNoBreak EnsureScope;
 	int HolderEnsureCount = -1;
 	std::thread Holder([&]
 	{
-		FEnsureScope HolderEnsureScope;
+		FEnsureScopeNoBreak HolderEnsureScope;
 		Mutex.Lock();
 		bHeld.store(true);
 		const auto Deadline = std::chrono::steady_clock::now() + 10s;
@@ -2107,8 +2103,7 @@ TEMPLATE_TEST_CASE("MutexTests.UnbalancedLockingIsDiagnosed", "",
 	// A retry would re-run the body against the state the first attempt left behind.
 	AUTORTFM_SCOPED_DISABLE_RETRY();
 
-	FScopedCVar<bool> EnsureBreakEnabled(TEXT("core.EnsureBreakEnabled"), false, TEXT("AutoRTFMTests"));
-	FEnsureScope EnsureScope;
+	FEnsureScopeNoBreak EnsureScope;
 
 	SECTION("Unlock Without Lock")
 	{
