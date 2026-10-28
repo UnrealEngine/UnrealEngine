@@ -417,6 +417,8 @@ private:
 	void ConvertToExternalDataflow();
 
 	void ToggleDataflowEditingLock();
+	void SetDataflowEditingLock(bool bValue);
+	struct FToggleGraphLockChange;
 
 	void UpdateViewsFromNode(UDataflowEdNode* Node = nullptr);
 	static TSet<TObjectPtr<UDataflowEdNode>> FilterDataflowEdNodesFromSet(const TSet<UObject*>& Set);

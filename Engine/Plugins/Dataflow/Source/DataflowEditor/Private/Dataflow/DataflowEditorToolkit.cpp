@@ -85,6 +85,9 @@
 #include "Widgets/DataflowSimulationBinding.h"
 #include "Misc/MessageDialog.h"
 
+#include "Misc/ITransaction.h"
+#include "ScopedTransaction.h"
+
 #define LOCTEXT_NAMESPACE "DataflowEditorToolkit"
 
 //DEFINE_LOG_CATEGORY_STATIC(EditorToolkitLog, Log, All);
@@ -491,6 +494,45 @@ namespace UE::Dataflow::Private
 		}
 	}
 }
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+
+struct FDataflowEditorToolkit::FToggleGraphLockChange : public FToolCommandChange
+{
+public:
+	FToggleGraphLockChange(const TSharedPtr<FDataflowEditorToolkit>& Toolkit, bool bNewLockState)
+		: WeakToolkit(Toolkit.ToWeakPtr())
+		, bLockState(bNewLockState)
+	{
+	}
+
+private:
+	TWeakPtr<FDataflowEditorToolkit> WeakToolkit;
+	bool bLockState = false;
+
+	virtual void Apply(UObject* Object) override
+	{
+		if (TSharedPtr<FDataflowEditorToolkit> Toolkit = WeakToolkit.Pin())
+		{
+			Toolkit->SetDataflowEditingLock(bLockState);
+		}
+	}
+
+	virtual void Revert(UObject* Object) override
+	{
+		if (TSharedPtr<FDataflowEditorToolkit> Toolkit = WeakToolkit.Pin())
+		{
+			Toolkit->SetDataflowEditingLock(!bLockState);
+		}
+	}
+
+	virtual FString ToString() const override
+	{
+		return TEXT("DataflowToggleGraphLockChange");
+	}
+};
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
 
 FDataflowEditorToolkit::FDataflowEditorToolkit(UAssetEditor* InOwningAssetEditor)
 	: FBaseCharacterFXEditorToolkit(InOwningAssetEditor, UE::Dataflow::Private::DataflowEditorToolkitName)
@@ -1592,12 +1634,36 @@ void FDataflowEditorToolkit::ConvertToExternalDataflow()
 	}
 }
 
-void FDataflowEditorToolkit::ToggleDataflowEditingLock()
+void FDataflowEditorToolkit::SetDataflowEditingLock(bool bValue)
 {
 	if (IsExternalDataflow() && IsReferenceAssetNullOrSameAsBoundAsset())
 	{
-		bAllowExternalDataflowEditing = !bAllowExternalDataflowEditing;
+		bAllowExternalDataflowEditing = bValue;
 	}
+}
+
+void FDataflowEditorToolkit::ToggleDataflowEditingLock()
+{
+	UDataflow* DataflowAsset = nullptr;
+	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	{
+		DataflowAsset = EditorContent->GetDataflowAsset();
+	}
+
+	const bool bNewLockState = !bAllowExternalDataflowEditing;
+	const FScopedTransaction Transaction(
+		bNewLockState
+		? LOCTEXT("DataflowEditing_Lock_TransactionName", "Lock Dataflow Graph")
+		: LOCTEXT("DataflowEditing_Unlock_TransactionName", "Unlock Dataflow Graph")
+	);
+
+	if (GUndo && DataflowAsset)
+	{
+		TUniquePtr<FToggleGraphLockChange> Change = MakeUnique<FToggleGraphLockChange>(SharedThis(this), bNewLockState);
+		GUndo->StoreUndo(DataflowAsset, MoveTemp(Change));
+	}
+
+	SetDataflowEditingLock(!bAllowExternalDataflowEditing);
 }
 
 void FDataflowEditorToolkit::InitializeEdMode(UBaseCharacterFXEditorMode* EdMode)
