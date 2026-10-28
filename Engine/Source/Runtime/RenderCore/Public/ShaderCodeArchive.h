@@ -3,6 +3,7 @@
 #pragma once
 
 #include "ShaderLibrary/ShaderMaterializationTableRegistry.h"
+#include "ShaderLibrary/ShaderLRUCache.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Containers/Array.h"
 #include "Containers/HashTable.h"
@@ -11,6 +12,7 @@
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
 #include "FileCache/FileCache.h"
+#include "Memory/SharedBuffer.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/Platform.h"
 #include "IO/IoDispatcher.h"
@@ -25,6 +27,7 @@
 #include "RHI.h"
 #include "RHIDefinitions.h"
 #include "Serialization/Archive.h"
+#include "Containers/Ticker.h"
 #include "Shader.h"
 #include "ShaderCodeLibrary.h"
 #include "ShaderMapAssetAssociation.h"
@@ -39,6 +42,7 @@ class FCbWriter;
 #endif
 
 struct FShaderHash;
+struct FShaderColumnGroupState;
 
 // enable visualization in the desktop Development builds only as it has a memory hit and writes files
 #define UE_SCA_VISUALIZE_SHADER_USAGE			(!WITH_EDITOR && !IS_PROGRAM && UE_BUILD_DEVELOPMENT && PLATFORM_DESKTOP)
@@ -152,6 +156,13 @@ enum class EIoStoreShaderCodeArchiveFlags : uint32
 	Dematerialized = 1 << 0
 };
 ENUM_CLASS_FLAGS(EIoStoreShaderCodeArchiveFlags);
+
+enum class EIoStoreShaderGroupFlags : uint32
+{
+	None = 0,
+	Columns = 1 << 0
+};
+ENUM_CLASS_FLAGS(EIoStoreShaderGroupFlags);
 
 /**
  * Stores information about a shader library name.
@@ -762,9 +773,17 @@ struct FIoStoreShaderGroupEntry
 	/** Compressed size of the whole group. */
 	uint32 CompressedSize = 0;
 
+	/** Group flags */
+	uint32 Flags = 0;
+
 	friend FArchive& operator <<(FArchive& Ar, FIoStoreShaderGroupEntry& Ref)
 	{
-		return Ar << Ref.ShaderIndicesOffset << Ref.NumShaders << Ref.UncompressedSize << Ref.CompressedSize;
+		return Ar << Ref.ShaderIndicesOffset << Ref.NumShaders << Ref.UncompressedSize << Ref.CompressedSize << Ref.Flags;
+	}
+
+	inline bool IsColumnGroup() const
+	{
+		return EnumHasAnyFlags(static_cast<EIoStoreShaderGroupFlags>(Flags), EIoStoreShaderGroupFlags::Columns);
 	}
 
 	/** Some groups can be stored uncompressed if their compression wasn't beneficial (this is very vell possible, for groups that contain only one small shader. */
@@ -823,6 +842,13 @@ public:
 	{
 		const FIoStoreShaderCodeEntry& ThisShaderEntry = ShaderEntries[ShaderIndex];
 		const FIoStoreShaderGroupEntry& GroupEntry = ShaderGroupEntries[ThisShaderEntry.ShaderGroupIndex];
+
+		// Column groups hold ordinals, the shader has no size of its own
+		if (GroupEntry.IsColumnGroup())
+		{
+			return 0;
+		}
+
 
 		for (uint32 ShaderIdxIdx = GroupEntry.ShaderIndicesOffset, StopBeforeIdxIdx = GroupEntry.ShaderIndicesOffset + GroupEntry.NumShaders; ShaderIdxIdx < StopBeforeIdxIdx; ++ShaderIdxIdx)
 		{
@@ -1051,7 +1077,7 @@ protected:
 	/** debug visualizer - in Shipping compiles out to an empty struct with no-op functions */
 	FShaderUsageVisualizer DebugVisualizer;
 
-	static constexpr uint32 CurrentVersion = 2;
+	static constexpr uint32 CurrentVersion = 3;
 
 private:
 
@@ -1112,6 +1138,43 @@ private:
 
 	/** Optional, materialization table for runtime reconstruction */
 	TSharedPtr<FShaderMaterializationTable> MaterializationTableRef;
+
+	TSharedPtr<FShaderColumnGroupState> AcquireGroupState(int32 GroupIndex);
+
+	bool MaterializeShader(int32 GroupIndex, int32 ShaderIndex, const uint8* GroupCode, TArray<uint8>& Out);
+
+	const uint8* DecodeShaderGroup(int32 GroupIndex, int32 ShaderIndex, const uint8* ShaderCode, uint32 DataSize, FMemStackBase& MemStack, FSharedBuffer& OutDecoded);
+
+	bool TrimCaches(float DeltaTime);
+
+	void UpdateCacheStats();
+
+	/** Decoded group bytes last reported to the stats */
+	int64 StatDecodedGroupBytes = 0;
+
+	/** Reader state bytes last reported to the stats */
+	int64 StatReaderStateBytes = 0;
+
+	/** Guards the reported cache bytes */
+	FCriticalSection CacheStatLock;
+
+	/** Seconds of the last cache trim */
+	double LastTrimSeconds = 0.0;
+
+	/** Whether decoded groups are cached */
+	bool bDecodedGroupCache = false;
+
+	/** Whether column group states are cached */
+	bool bGroupStateCache = false;
+
+	/** Decoded group bytes shared by the creations of a group */
+	TShaderLRUCache<FSharedBuffer> DecodedGroups;
+
+	/** Reader state per column group, created on first use */
+	TShaderLRUCache<TSharedPtr<FShaderColumnGroupState>> GroupStates;
+
+	/** Periodic trim of the decoded groups and the group states */
+	FTSTicker::FDelegateHandle TrimTicker;
 };
 
 

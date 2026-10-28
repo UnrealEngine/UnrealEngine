@@ -17,6 +17,25 @@ static TAutoConsoleVariable<bool> CVarShaderRuntimeGroupCompressionEnabled(
 	TEXT("If true, enables runtime group compression for reduced shader sizes")
 );
 
+static TAutoConsoleVariable<bool> CVarShaderRuntimeBitExactEnabled(
+	TEXT("r.ShaderRuntime.BitExact.Enabled"),
+	true,
+	TEXT("If true, materialization reproduces the compiler's bitcode layout byte for byte, this requires Materialization."),
+	ECVF_ReadOnly
+);
+
+static TAutoConsoleVariable<bool> CVarShaderRuntimeColumnGroupsEnabled(
+	TEXT("r.ShaderRuntime.ColumnGroups.Enabled"),
+	true,
+	TEXT("If true, dematerialized shader groups ship as column groups, this requires BitExact.")
+);
+
+static TAutoConsoleVariable<bool> CVarShaderRuntimeClusteringEnabled(
+	TEXT("r.ShaderRuntime.Clustering.Enabled"),
+	false,
+	TEXT("If true, dematerialization clusters function instructions into shape references, this requires Materialization.")
+);
+
 static TAutoConsoleVariable<bool> CVarShaderRuntimeByteAlignmentEnabled(
 	TEXT("r.ShaderRuntime.ByteAlignment.Enabled"),
 	true,
@@ -36,4 +55,19 @@ bool IsShaderRuntimeGroupCompressionEnabled()
 bool IsShaderRuntimeByteAlignmentEnabled()
 {
 	return CVarShaderRuntimeByteAlignmentEnabled->GetBool();
+}
+
+bool IsShaderRuntimeBitExactEnabled()
+{
+	return CVarShaderRuntimeBitExactEnabled->GetBool();
+}
+
+bool IsShaderRuntimeColumnGroupsEnabled()
+{
+	return CVarShaderRuntimeColumnGroupsEnabled->GetBool();
+}
+
+bool IsShaderRuntimeClusteringEnabled()
+{
+	return CVarShaderRuntimeClusteringEnabled->GetBool();
 }

@@ -47,6 +47,7 @@ public class RenderCore : ModuleRules
 		{
 			"Core",
 			"ShaderRuntime",
+			"OodleDataCompression",
 			"Projects",
 			"ApplicationCore",
 			"TraceLog",

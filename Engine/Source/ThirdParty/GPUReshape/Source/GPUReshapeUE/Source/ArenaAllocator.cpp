@@ -1,10 +1,150 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GPUReshape/LibCommon/ArenaAllocator.h"
-#include "Misc/MemStack.h"
+#include "Containers/Ticker.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/CoreDelegates.h"
 
-inline constexpr SIZE_T GBitcodeArenaPageBytes = FPageAllocator::PageSize;
+inline constexpr SIZE_T GBitcodeArenaPageBytes = GTransientPageBytes;
 inline constexpr uint32 GBitcodeArenaBlockAlignment = 16;
+inline constexpr int32 GTransientPagesPerMB = static_cast<int32>((1024 * 1024) / GTransientPageBytes);
+
+static TAutoConsoleVariable<float> CVarTransientPagePoolTrimSeconds(
+	TEXT("r.TransientPagePool.TrimSeconds"),
+	0.25f,
+	TEXT("Seconds between trims of the transient page pool"),
+	ECVF_ReadOnly
+);
+
+static TAutoConsoleVariable<int32> CVarTransientPagePoolMaxMB(
+	TEXT("r.TransientPagePool.MaxMB"),
+	64,
+	TEXT("Megabytes of free pages the transient page pool keeps at most"),
+	ECVF_Default
+);
+
+static TAutoConsoleVariable<int32> CVarTransientPagePoolMinMB(
+	TEXT("r.TransientPagePool.MinMB"),
+	1,
+	TEXT("Megabytes of free pages the transient page pool keeps when idle"),
+	ECVF_Default
+);
+
+static std::atomic<FTransientPagePool*> GTransientPagePool{nullptr};
+
+void FTransientPagePool::Startup()
+{
+	check(IsInGameThread() && !GTransientPagePool.load());
+	GTransientPagePool.store(new FTransientPagePool());
+}
+
+void FTransientPagePool::Shutdown()
+{
+	check(IsInGameThread());
+
+	// Pages handed out before this go straight back to the allocator
+	delete GTransientPagePool.exchange(nullptr);
+}
+
+uint8* FTransientPagePool::Allocate()
+{
+	FTransientPagePool* Pool = GTransientPagePool.load(std::memory_order_acquire);
+	return Pool ? Pool->AllocatePage() : static_cast<uint8*>(FMemory::Malloc(GTransientPageBytes, GBitcodeArenaBlockAlignment));
+}
+
+void FTransientPagePool::Free(uint8* Page)
+{
+	FTransientPagePool* Pool = GTransientPagePool.load(std::memory_order_acquire);
+	if (Pool)
+	{
+		Pool->FreePage(Page);
+	}
+	else
+	{
+		FMemory::Free(Page);
+	}
+}
+
+FTransientPagePool::FTransientPagePool()
+{
+	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FTransientPagePool::Tick), CVarTransientPagePoolTrimSeconds.GetValueOnAnyThread());
+	TrimHandle = FCoreDelegates::GetMemoryTrimDelegate().AddRaw(this, &FTransientPagePool::TrimAll);
+}
+
+FTransientPagePool::~FTransientPagePool()
+{
+	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+	FCoreDelegates::GetMemoryTrimDelegate().Remove(TrimHandle);
+	TrimAll();
+}
+
+uint8* FTransientPagePool::AllocatePage()
+{
+	uint8* Page = static_cast<uint8*>(FreePages.Pop());
+	if (Page)
+	{
+		FreeCount.fetch_sub(1, std::memory_order_relaxed);
+	}
+	else
+	{
+		Page = static_cast<uint8*>(FMemory::Malloc(GTransientPageBytes, GBitcodeArenaBlockAlignment));
+	}
+
+	// Track the interval peak
+	const int32 Used = UsedCount.fetch_add(1, std::memory_order_relaxed) + 1;
+	int32 Peak = PeakUsedCount.load(std::memory_order_relaxed);
+	while (Used > Peak && !PeakUsedCount.compare_exchange_weak(Peak, Used, std::memory_order_relaxed))
+	{
+	}
+
+	return Page;
+}
+
+void FTransientPagePool::FreePage(uint8* Page)
+{
+	UsedCount.fetch_sub(1, std::memory_order_relaxed);
+
+	// Past the cap the page goes straight back
+	if (FreeCount.load(std::memory_order_relaxed) >= CVarTransientPagePoolMaxMB.GetValueOnAnyThread() * GTransientPagesPerMB)
+	{
+		FMemory::Free(Page);
+		return;
+	}
+
+	FreePages.Push(Page);
+	FreeCount.fetch_add(1, std::memory_order_relaxed);
+}
+
+void FTransientPagePool::TrimAll()
+{
+	TrimTo(0);
+}
+
+bool FTransientPagePool::Tick(float DeltaTime)
+{
+	// Keep what the last interval needed, a finished burst goes back within a tick
+	const int32 Used = UsedCount.load(std::memory_order_relaxed);
+	const int32 Peak = PeakUsedCount.exchange(Used, std::memory_order_relaxed);
+	const int32 Floor = CVarTransientPagePoolMinMB.GetValueOnAnyThread() * GTransientPagesPerMB;
+	TrimTo(FMath::Max(FMath::Max(Peak, Floor) - Used, 0));
+
+	return true;
+}
+
+void FTransientPagePool::TrimTo(int32 KeepPages)
+{
+	while (FreeCount.load(std::memory_order_relaxed) > KeepPages)
+	{
+		void* Page = FreePages.Pop();
+		if (!Page)
+		{
+			break;
+		}
+
+		FreeCount.fetch_sub(1, std::memory_order_relaxed);
+		FMemory::Free(Page);
+	}
+}
 
 static bool BlockFits(const FBitcodeArenaBlock& Block, SIZE_T Bytes, uint32 Alignment)
 {
@@ -43,19 +183,18 @@ uint8* FBitcodeArena::AllocateSlow(SIZE_T Bytes, uint32 Alignment)
 		}
 	}
 
-	// New block, a page from the engine pool or a general allocation when larger than a page
+	// New block, a pooled page or a general allocation when larger than a page
 	FBitcodeArenaBlock Block;
 	if (Bytes + Alignment <= GBitcodeArenaPageBytes)
 	{
 		Block.Bytes = GBitcodeArenaPageBytes;
-		Block.Data = static_cast<uint8*>(FPageAllocator::Get().Alloc(GBitcodeArenaBlockAlignment));
-		Block.bPage = true;
+		Block.Data = FTransientPagePool::Allocate();
+		Block.bPooled = true;
 	}
 	else
 	{
 		Block.Bytes = Bytes + Alignment;
 		Block.Data = static_cast<uint8*>(FMemory::Malloc(Block.Bytes, GBitcodeArenaBlockAlignment));
-		Block.bPage = false;
 	}
 
 	TotalBytes += Block.Bytes;
@@ -74,15 +213,15 @@ void FBitcodeArena::Reserve(SIZE_T Bytes)
 		return;
 	}
 
-	// Pool pages for the whole scope, they stay committed between uses
+	// Pooled pages for the whole scope, returned with it
 	const int32 PageCount = static_cast<int32>(FMath::DivideAndRoundUp(Bytes, GBitcodeArenaPageBytes));
 	Blocks.Reserve(Blocks.Num() + PageCount);
 	for (int32 i = 0; i < PageCount; i++)
 	{
 		FBitcodeArenaBlock Block;
 		Block.Bytes = GBitcodeArenaPageBytes;
-		Block.Data = static_cast<uint8*>(FPageAllocator::Get().Alloc(GBitcodeArenaBlockAlignment));
-		Block.bPage = true;
+		Block.Data = FTransientPagePool::Allocate();
+		Block.bPooled = true;
 
 		TotalBytes += Block.Bytes;
 		Blocks.Insert(Block, BlockIndex + 1 + i);
@@ -142,12 +281,11 @@ void FBitcodeArena::Rewind(const FBitcodeArenaPosition& Position)
 
 void FBitcodeArena::ReleaseBlocks()
 {
-	// Pages go back to the pool, the rest to the allocator
 	for (const FBitcodeArenaBlock& Block : Blocks)
 	{
-		if (Block.bPage)
+		if (Block.bPooled)
 		{
-			FPageAllocator::Get().Free(Block.Data);
+			FTransientPagePool::Free(Block.Data);
 		}
 		else
 		{

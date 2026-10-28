@@ -9,7 +9,6 @@
 #include "GPUReshape/LLVM/LLVMBitStreamWriter.h"
 #include "GPUReshape/DXStream.h"
 
-static constexpr uint32 GClusterBlobRecordId = 60;
 static constexpr uint64 GClusterHeaderFlagClustered = 1ull;
 static constexpr uint32 GClusterHeaderWidthShift = 8;
 static constexpr uint64 GClusterHeaderWidthMask = 0xFF;
@@ -26,7 +25,6 @@ static constexpr uint32 GClusterOperandPoolChunk = 1024;
 static constexpr uint32 GClusterReserveRecordsPerTile = 4;
 static constexpr uint32 GClusterRankTwoByteRange = 16384;
 static constexpr uint32 GClusterInstructionFlagBits = 2;
-static constexpr uint32 GClusterHeaderVBRWidth = 6;
 
 bool FShaderRuntimeClusteringDXIL::IsInstructionRecord(uint32 Id)
 {
@@ -507,6 +505,7 @@ bool FShaderRuntimeClusteringDXIL::ClusterFunctionBlock(LLVMBlock& Block, const 
 	Cache.Reserve(Function.LocalValues);
 
 	TMap<int64, uint32> FarDictionary;
+	TArray<int64> FarRecency;
 
 	const FClusterTile* PreviousTile = nullptr;
 	uint32 PreviousShape = ~0u;
@@ -643,20 +642,24 @@ bool FShaderRuntimeClusteringDXIL::ClusterFunctionBlock(LLVMBlock& Block, const 
 			}
 
 			// Far dictionary
-			if (const uint32* Known = FarDictionary.Find(Local))
+			if (FarDictionary.Contains(Local))
 			{
+				const int32 Rank = FarRecency.IndexOfByKey(Local);
+				FarRecency.RemoveAt(Rank);
+				FarRecency.Insert(Local, 0);
 				NearStream.Add(static_cast<uint8>(GClusterCodeFarIndex));
-				ClusterWriteVarUInt(FarStream, *Known);
+				ClusterWriteVarUInt(FarStream, static_cast<uint64>(Rank));
 				Cache.Touch(Local);
 				continue;
 			}
 
-			// First far use by absolute local index, undefined values by their signed key
+			// First far use as the distance back in values, undefined values by their signed key
 			FarDictionary.Add(Local, FarDictionary.Num());
+			FarRecency.Insert(Local, 0);
 			if (bDefined)
 			{
 				NearStream.Add(static_cast<uint8>(GClusterCodeFarFirst));
-				ClusterWriteVarUInt(FarStream, static_cast<uint64>(Local));
+				ClusterWriteVarUInt(FarStream, static_cast<uint64>(TileValuesBefore - Local));
 			}
 			else
 			{
@@ -1021,7 +1024,7 @@ bool FShaderRuntimeClusteringDXIL::ExpandFunctionBlock(LLVMBlock& Block, const F
 	ItemFirstValue.Reserve(ItemCount);
 
 	FClusterValueCache Cache;
-	TArray<int64, TArenaAllocator<>> FarDictionary;
+	FClusterFarList FarDictionary;
 	TArray<int64, TInlineAllocator<32>> Locals;
 	TArray<int64, TInlineAllocator<GClusterCodePrevSlotEnd>> PreviousLocals;
 
@@ -1154,23 +1157,24 @@ bool FShaderRuntimeClusteringDXIL::ExpandFunctionBlock(LLVMBlock& Block, const F
 				}
 				else if (Code == GClusterCodeFarFirst)
 				{
-					Local = static_cast<int64>(ClusterReadVarUInt(Far));
-					FarDictionary.Add(Local);
+					Local = static_cast<int64>(ValuesBefore) - static_cast<int64>(ClusterReadVarUInt(Far));
+					FarDictionary.PushFront(Local);
 				}
 				else if (Code == GClusterCodeFarIndex)
 				{
 					const uint64 Index = ClusterReadVarUInt(Far);
-					if (Index >= static_cast<uint64>(FarDictionary.Num()))
+					const int32 Node = Index < static_cast<uint64>(FarDictionary.Num()) ? FarDictionary.NodeAt(static_cast<int32>(Index)) : INDEX_NONE;
+					if (Node == INDEX_NONE)
 					{
-						return ExpandFailure(TEXT("far dictionary index out of range"), Item);
+						return ExpandFailure(TEXT("far recency rank out of range"), Item);
 					}
 
-					Local = FarDictionary[static_cast<int32>(Index)];
+					Local = FarDictionary.Touch(Node);
 				}
 				else
 				{
 					Local = DecodeSigned(ClusterReadVarUInt(Far));
-					FarDictionary.Add(Local);
+					FarDictionary.PushFront(Local);
 				}
 			}
 

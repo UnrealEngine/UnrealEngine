@@ -28,6 +28,8 @@ inline constexpr uint32 GClusterInvalidAddressCode = 0xFF;
 inline constexpr int32 GClusterCacheSize = 61;
 inline constexpr uint8 GClusterCacheNodeNone = 0xFF;
 inline constexpr int32 GClusterCacheTableGrow = 256;
+inline constexpr uint32 GClusterBlobRecordId = 60;
+inline constexpr uint32 GClusterHeaderVBRWidth = 6;
 
 enum class EClusterOperandKind : uint8
 {
@@ -172,6 +174,76 @@ struct FClusterValueHome
 
 	/** Output port within the item */
 	uint32 Port = 0;
+};
+
+struct FClusterFarList
+{
+	void Reserve(int32 Count)
+	{
+		Values.Reserve(Count);
+		Next.Reserve(Count);
+		Prev.Reserve(Count);
+	}
+
+	int32 Num() const
+	{
+		return Values.Num();
+	}
+
+	void PushFront(int64 Value)
+	{
+		const int32 Node = Values.Add(Value);
+		Next.Add(Head);
+		Prev.Add(INDEX_NONE);
+		if (Head != INDEX_NONE)
+		{
+			Prev[Head] = Node;
+		}
+
+		Head = Node;
+	}
+
+	int32 NodeAt(int32 Rank) const
+	{
+		int32 Node = Head;
+		for (int32 i = 0; i < Rank && Node != INDEX_NONE; i++)
+		{
+			Node = Next[Node];
+		}
+
+		return Node;
+	}
+
+	int64 Touch(int32 Node)
+	{
+		if (Node != Head)
+		{
+			Next[Prev[Node]] = Next[Node];
+			if (Next[Node] != INDEX_NONE)
+			{
+				Prev[Next[Node]] = Prev[Node];
+			}
+
+			Next[Node] = Head;
+			Prev[Node] = INDEX_NONE;
+			Prev[Head] = Node;
+			Head = Node;
+		}
+
+		return Values[Node];
+	}
+
+	/** Far values in first use order */
+	TArray<int64, TArenaAllocator<>> Values;
+
+	/** Next node towards the least recent */
+	TArray<int32, TArenaAllocator<>> Next;
+
+	/** Previous node towards the most recent */
+	TArray<int32, TArenaAllocator<>> Prev;
+
+	/** Most recently used node */
+	int32 Head = INDEX_NONE;
 };
 
 struct FClusterValueCache

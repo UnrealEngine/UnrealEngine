@@ -96,6 +96,14 @@ public:
 	void SetRecordByteAlignment(bool enabled) {
     	enableRecordByteAlignment = enabled;
     }
+
+	void SetHeader(const DXILHeader& InHeader) {
+		header = InHeader;
+	}
+
+	const DXILHeader& GetHeader() const {
+		return header;
+	}
 	// UE Change End
 private:
     /// Destroy a block

@@ -98,7 +98,10 @@ struct FSharedMaterializationContext
 	
 	/** If true, CanonicalTable is frozen */
 	bool bUsingFrozenTable = false;
-	
+
+	/** Group dictionary in whole Oodle blocks */
+	TArray<uint8> Dictionary;
+
 	FShaderGroupIoChunk TableChunk;
 };
 

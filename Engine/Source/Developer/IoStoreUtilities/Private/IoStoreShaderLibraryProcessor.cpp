@@ -26,6 +26,11 @@
 #include "RHIStrings.h"
 #include "ShaderLibrary/EditorShaderCodeArchive.h"
 #include "ShaderLibrary/ShaderCodeArchiveInternal.h"
+#include "ShaderCodeLibrary.h"
+#include "ShaderGroupDictionary.h"
+#include "ShaderLibraryArchiveBuffer.h"
+#include "ShaderLibraryMaterialization.h"
+#include "ShaderLibrary/ShaderMaterializationTableRegistry.h"
 
 #define IOSTORE_CPU_SCOPE(NAME) TRACE_CPUPROFILER_EVENT_SCOPE(IoStore##NAME);
 #define IOSTORE_CPU_SCOPE_DATA(NAME, DATA) TRACE_CPUPROFILER_EVENT_SCOPE(IoStore##NAME);
@@ -56,6 +61,18 @@ static TAutoConsoleVariable<float> CVarShaderLibraryFrozenCanonicalTableStaleRat
 	TEXT("r.ShaderCodeLibrary.FrozenCanonicalTableStaleRatio"),
 	1.5f,
 	TEXT("The actual/ideal ratio threshold for which the canonical table is considered stale")
+);
+
+static TAutoConsoleVariable<int32> CVarShaderLibraryDictionarySize(
+	TEXT("r.ShaderCodeLibrary.Dictionary.SizeMB"),
+	0,
+	TEXT("Megabytes of repeated group content kept as the shared group dictionary, 0 for none")
+);
+
+static TAutoConsoleVariable<int32> CVarShaderLibraryDictionaryTrain(
+	TEXT("r.ShaderCodeLibrary.Dictionary.TrainMB"),
+	64,
+	TEXT("Megabytes of laid out engine groups to train the group dictionary from")
 );
 
 static TAutoConsoleVariable<int32> CVarShaderLibraryDematerialization(
@@ -382,184 +399,6 @@ static bool LoadShaderTypeInfo(const FString& Filename, FCookedPackageStore* Pac
 
 #endif // WITH_EDITORONLY_DATA
 
-// Stores the shader code of all serialized shaders as a single flat buffer.
-// This is the final format of serialized shaders when they are written to or read from a *.ushaderbytecode file.
-class FSerializedShaderArchiveBuffer : public FSerializedShaderArchive
-{
-	// Pointer to the original target file. This can be re-assigned when the IoStore shader library is generated during packaging.
-	const FContainerTargetFile* TargetFile = nullptr;
-	FIoBuffer LibraryBuffer;
-	int64 OffsetToShaderCode = 0;
-
-public:
-	// 8 GiB sanity ceiling on monolithic flat shader code; beyond this the build will LOG Error and drop shaders.
-	static constexpr int64 MaxFlatShaderCodeSize = 8ll * 1024 * 1024 * 1024;
-
-	bool LoadFromIoBuffer(FIoBuffer&& InBuffer)
-	{
-		LibraryBuffer = MoveTemp(InBuffer);
-
-		// Serialize shader archive header and store offset to start of shader code payload
-		FLargeMemoryReader LibraryAr(LibraryBuffer.GetData(), LibraryBuffer.GetSize());
-		if (!FSerializedShaderArchive::SerializeHeaderVersion(LibraryAr))
-		{
-			if (LibraryAr.IsError())
-			{
-				UE_LOGF(LogIoStore, Error, "Failed to serialize header version from ShaderCodeArchive. Archive is malformed.");
-			}
-			else
-			{
-				UE_LOGF(LogIoStore, Error, "Failed to serialize header version from ShaderCodeArchive. Serialization failure.");
-			}
-			return false;
-		}
-		LibraryAr << *this;
-		OffsetToShaderCode = LibraryAr.Tell();
-
-		return true;
-	}
-
-	// Loads the shader library buffer either from package store or from local file.
-	bool LoadFromTargetFile(const TCHAR* InFilename, const FContainerTargetFile* InTargetFile, FCookedPackageStore* PackageStore)
-	{
-		check(InTargetFile);
-		TargetFile = InTargetFile;
-
-		if (PackageStore && PackageStore->HasZenStoreClient() && InTargetFile->ChunkId.IsValid())
-		{
-			// Load serialized shaders from IoChunk with Id that was generated from an incremental cook.
-			// We don't have to deal with generating this ChunkId here, it's just an opaque token that was assigned to the target file.
-			TIoStatusOr<FIoBuffer> ReadChunkResult = PackageStore->ReadChunk(InTargetFile->ChunkId);
-			if (!ReadChunkResult.IsOk())
-			{
-				UE_LOGF(LogIoStore, Error,
-					"Missing shader code libary ChunkId. ChunkId = '%ls'. InFilename = '%ls'. IOStatus = '%ls'.",
-					*LexToString(InTargetFile->ChunkId), InFilename ? InFilename : TEXT("<nullptr>"),
-					*ReadChunkResult.Status().ToString());
-				return false;
-			}
-			return LoadFromIoBuffer(ReadChunkResult.ConsumeValueOrDie());
-		}
-		else
-		{
-			// Load serialized shaders from local file.
-			TUniquePtr<FArchive> LibraryAr(IFileManager::Get().CreateFileReader(InFilename));
-			if (!LibraryAr)
-			{
-				UE_LOGF(LogIoStore, Error, "Missing shader code library file '%ls'.", InFilename);
-				return false;
-			}
-
-			FIoBuffer IntermediateLibraryBuffer(LibraryAr->TotalSize());
-			LibraryAr->Serialize(IntermediateLibraryBuffer.GetData(), IntermediateLibraryBuffer.GetSize());
-			return LoadFromIoBuffer(MoveTemp(IntermediateLibraryBuffer));
-		}
-	}
-
-#if WITH_EDITORONLY_DATA
-	bool LoadFromEditorArchive(FEditorShaderCodeArchive& ShaderCodeArchive)
-	{
-		// Copy editor archive to this archive
-		TArray64<uint8> FlatShaderCode;
-		bool bRanOutOfRoom = false;
-		constexpr int64 kNoShaderCountLimit = -1;
-		ShaderCodeArchive.CopyToArchiveAndClear(*this, FlatShaderCode, bRanOutOfRoom, MaxFlatShaderCodeSize, kNoShaderCountLimit, ECookShaderLibrarySource::CurrentCook);
-		if (bRanOutOfRoom)
-		{
-			return false;
-		}
-
-		// Write header
-		FLargeMemoryWriter HeaderWriter;
-		const bool bSerializeVersionSucceeded = FSerializedShaderArchive::SerializeHeaderVersion(HeaderWriter);
-		check(bSerializeVersionSucceeded);
-		HeaderWriter << *this;
-		
-		// Convert to flat IoBuffer
-		LibraryBuffer = FIoBuffer(HeaderWriter.TotalSize() + FlatShaderCode.NumBytes());
-		OffsetToShaderCode = HeaderWriter.TotalSize();
-
-		FMemory::Memcpy(LibraryBuffer.GetData(), HeaderWriter.GetData(), HeaderWriter.TotalSize());
-		FMemory::Memcpy(LibraryBuffer.GetData() + OffsetToShaderCode, FlatShaderCode.GetData(), FlatShaderCode.NumBytes());
-
-		return true;
-	}
-#endif
-
-	// Loads and decompresses the specified shader and appends it to the end of the output container.
-	void DecompressShaderFromLibraryBuffer(int32 ShaderIndex, TArray<uint8>& OutDecompressedShader) const
-	{
-		const FShaderCodeEntry& Entry = ShaderEntries[ShaderIndex];
-		FSerializedShaderArchive::DecompressShaderEntryAndAppend(Entry, GetShaderCodeDataStart() + Entry.Offset, OutDecompressedShader);
-	}
-
-	// Returns a pointer to the start of shader code payload to read from.
-	const uint8* GetShaderCodeDataStart() const
-	{
-		return LibraryBuffer.GetData() + OffsetToShaderCode;
-	}
-
-	int64 GetTotalShaderCodeSize() const
-	{
-		int64 Total = 0;
-		for (const FShaderCodeEntry& Entry : ShaderEntries)
-		{
-			Total += Entry.GetUncompressedSize();
-		}
-		return Total;
-	}
-
-	void RebuildFromUncompressedShaders(const TConstArrayView<TArray<uint8>>& Shaders)
-	{
-		check(Shaders.Num() == ShaderEntries.Num());
-
-		// Compute new offsets and total size
-		int64 TotalShaderBytes = 0;
-		for (int32 i = 0; i < Shaders.Num(); i++)
-		{
-			ShaderEntries[i].Size = Shaders[i].Num();
-			ShaderEntries[i].SetUncompressedSize(Shaders[i].Num());
-			ShaderEntries[i].Offset = TotalShaderBytes;
-			TotalShaderBytes += Shaders[i].Num();
-		}
-
-		// Serialize header to compute its size
-		TArray<uint8> HeaderData;
-		{
-			FMemoryWriter HeaderAr(HeaderData);
-			Serialize(HeaderAr);
-		}
-
-		// Rebuild flat buffer: header + shader code
-		const int64 NewBufferSize = HeaderData.Num() + TotalShaderBytes;
-		FIoBuffer NewBuffer(NewBufferSize);
-		uint8* Dest = NewBuffer.GetData();
-
-		FMemory::Memcpy(Dest, HeaderData.GetData(), HeaderData.Num());
-		Dest += HeaderData.Num();
-
-		for (const TArray<uint8>& Shader : Shaders)
-		{
-			FMemory::Memcpy(Dest, Shader.GetData(), Shader.Num());
-			Dest += Shader.Num();
-		}
-
-		LibraryBuffer = MoveTemp(NewBuffer);
-		OffsetToShaderCode = HeaderData.Num();
-	}
-
-	TConstArrayView64<uint8> GetShaderCodeView() const
-	{
-		return TConstArrayView64<uint8>(GetShaderCodeDataStart(), static_cast<int64>(LibraryBuffer.GetSize()) - OffsetToShaderCode);
-	}
-
-	// Returns the container target file this archive was loaded from.
-	FORCEINLINE const FContainerTargetFile* GetTargetFile() const
-	{
-		return TargetFile;
-	}
-};
-
 static void ValidateAndLogShaderGroupStats(
 	const FShaderLibraryNameInfo& LibraryNameInfo, const FIoStoreShaderCodeArchiveHeader& IoStoreLibraryHeader, const FSerializedShaderArchive& SerializedShaders)
 {
@@ -572,7 +411,12 @@ static void ValidateAndLogShaderGroupStats(
 	{
 		const FIoStoreShaderGroupEntry& Group = IoStoreLibraryHeader.ShaderGroupEntries[IdxGroup];
 		TotalGroupCompressedSize += Group.CompressedSize;
-		TotalUncompressedSizeViaGroups += Group.UncompressedSize;
+
+		// Column groups have no per shader sizes to agree with
+		if (!Group.IsColumnGroup())
+		{
+			TotalUncompressedSizeViaGroups += Group.UncompressedSize;
+		}
 
 		// now go via shaders
 		for (uint32 IdxShaderInGroup = 0; IdxShaderInGroup < Group.NumShaders; ++IdxShaderInGroup)
@@ -602,6 +446,31 @@ static void ValidateAndLogShaderGroupStats(
 		TotalGroupCompressedSize > 0 ? static_cast<double>(TotalUncompressedSizeViaShaders) / static_cast<double>(TotalGroupCompressedSize) : 0.0,
 		TotalIndividuallyCompressedSize > 0 ? 100.0 * static_cast<double>(TotalGroupCompressedSize) / static_cast<double>(TotalIndividuallyCompressedSize) : 0.0
 	);
+
+	// Group size spread, what one shader creation decodes
+	TArray<uint32> Uncompressed;
+	TArray<uint32> Compressed;
+	Uncompressed.Reserve(IoStoreLibraryHeader.ShaderGroupEntries.Num());
+	Compressed.Reserve(IoStoreLibraryHeader.ShaderGroupEntries.Num());
+	for (const FIoStoreShaderGroupEntry& Group : IoStoreLibraryHeader.ShaderGroupEntries)
+	{
+		Uncompressed.Add(Group.UncompressedSize);
+		Compressed.Add(Group.CompressedSize);
+	}
+
+	Uncompressed.Sort();
+	Compressed.Sort();
+	if (Uncompressed.Num() > 0)
+	{
+		const int32 Median = Uncompressed.Num() / 2;
+		const int32 Ninety = FMath::Min(Uncompressed.Num() - 1, (Uncompressed.Num() * 9) / 10);
+		UE_LOGF(LogIoStore, Display,
+			"%ls(%ls): Group bytes uncompressed min %u median %u p90 %u max %u, compressed min %u median %u p90 %u max %u",
+			*LibraryNameInfo.GetLibraryName(), *LibraryNameInfo.ShaderPlatformName.ToString(),
+			Uncompressed[0], Uncompressed[Median], Uncompressed[Ninety], Uncompressed.Last(),
+			Compressed[0], Compressed[Median], Compressed[Ninety], Compressed.Last()
+		);
+	}
 }
 
 static bool ParseIoStoreShaderLibraryName(FShaderLibraryNameInfo& OutLibraryNameInfo, const TCHAR* InFilename)
@@ -684,322 +553,6 @@ bool FIoStoreShaderLibraryProcessor::LoadSerializedShaders(
 #endif
 
 	return true;
-}
-
-static TArray<uint8> DecompressGroupedShaders(
-	const FIoStoreShaderCodeArchiveHeader& IoStoreLibraryHeader,
-	const FIoStoreShaderGroupEntry& Group,
-	const FSerializedShaderArchiveBuffer& SerializedShaders,
-	int32& OutSmallestShaderInGroupByOrdinal)
-{
-	TArray<uint8> UncompressedGroupMemory;
-	UncompressedGroupMemory.Reserve(Group.UncompressedSize);
-	const uint64 UncompressedGroupMemoryPtr = reinterpret_cast<uint64>(UncompressedGroupMemory.GetData());
-
-	int32 SmallestShaderInGroupByOrdinal = MAX_int32;
-
-	{
-		// Not worth to special-case for group size of 1 (by converting to copy) - such groups are very fast to decompress and recompress.
-		const uint8* UncompressedShaderStart = UncompressedGroupMemory.GetData();
-		for (uint32 IdxShaderInGroup = 0; IdxShaderInGroup < Group.NumShaders; ++IdxShaderInGroup)
-		{
-			const int32 ShaderIndex = IoStoreLibraryHeader.ShaderIndices[Group.ShaderIndicesOffset + IdxShaderInGroup];
-			SmallestShaderInGroupByOrdinal = FMath::Min(SmallestShaderInGroupByOrdinal, ShaderIndex);
-			const FIoStoreShaderCodeEntry& Shader = IoStoreLibraryHeader.ShaderEntries[ShaderIndex];
-
-			checkf((reinterpret_cast<uint64>(UncompressedShaderStart) - UncompressedGroupMemoryPtr) == Shader.UncompressedOffsetInGroup,
-				TEXT("Shader uncompressed offset in group does not agree with its actual placement: Shader.UncompressedOffsetInGroup=%llu, actual=%llu"),
-				Shader.UncompressedOffsetInGroup, (reinterpret_cast<uint64>(UncompressedShaderStart) - UncompressedGroupMemoryPtr)
-			);
-
-			// Load and decompress the shader at the desired offset
-			SerializedShaders.DecompressShaderFromLibraryBuffer(ShaderIndex, UncompressedGroupMemory);
-			UncompressedShaderStart = UncompressedGroupMemory.GetData() + UncompressedGroupMemory.Num();
-		}
-
-		checkf((reinterpret_cast<uint64>(UncompressedShaderStart) - UncompressedGroupMemoryPtr) == Group.UncompressedSize,
-			TEXT("Uncompressed shader group size does not agree with the actual results (Group.UncompressedSize=%u, actual=%llu)"),
-			Group.UncompressedSize, (reinterpret_cast<uint64>(UncompressedShaderStart) - UncompressedGroupMemoryPtr));
-	}
-
-	OutSmallestShaderInGroupByOrdinal = SmallestShaderInGroupByOrdinal;
-
-	return UncompressedGroupMemory;
-}
-
-struct FShaderRuntimeRuntimeGroupCompressionStats
-{
-	std::atomic<uint64> AccumulatedOriginal{0};
-	std::atomic<uint64> AccumulatedRGC{0};
-	std::atomic<uint64> AccumulatedUnclustered{0};
-	std::atomic<uint64> AccumulatedClustered{0};
-};
-
-static void CompressShaderGroupRuntimes(
-	IShaderRuntimeGroupCompression* GroupCompression,
-	FIoStoreShaderCodeArchiveHeader& IoStoreLibraryHeader,
-	FIoStoreShaderGroupEntry& Group,
-	FShaderRuntimeRuntimeGroupCompressionStats& Stats,
-	TArray<uint8>& UncompressedGroupMemory)
-{
-	/**
-	 * Runtime group compression utilizes the underlying format to reduce the overall sizes of shaders,
-	 * a notable difference with general compression is that this persists at runtime too after compression.
-	 * 
-	 * For example, for SM6/DXIL, the LLVM abbreviations are used to reduce function record overhead. Abbreviations
-	 * are data-mined across the whole group to keep entropy somewhat consistent so Oodle has a nicer time. It's also
-	 * worth noting that the final DXIL write creates byte-aligned records, which significantly helps compression. This
-	 * is undone during Materialization.
-	 */
-
-	TArray<TArray<uint8>> Shaders;
-	Shaders.SetNum(Group.NumShaders);
-	
-	// Split flat buffer into individual shaders using offsets
-	for (uint32 IdxShader = 0; IdxShader < Group.NumShaders; ++IdxShader)
-	{
-		const int32 ShaderIndex = IoStoreLibraryHeader.ShaderIndices[Group.ShaderIndicesOffset + IdxShader];
-		const uint32 Offset = IoStoreLibraryHeader.ShaderEntries[ShaderIndex].UncompressedOffsetInGroup;
-		
-		uint32 Size;
-		if (IdxShader + 1 < Group.NumShaders)
-		{
-			const int32 NextShaderIndex = IoStoreLibraryHeader.ShaderIndices[Group.ShaderIndicesOffset + IdxShader + 1];
-			Size = IoStoreLibraryHeader.ShaderEntries[NextShaderIndex].UncompressedOffsetInGroup - Offset;
-		}
-		else
-		{
-			Size = Group.UncompressedSize - Offset;
-		}
-		
-		Shaders[IdxShader].Append(UncompressedGroupMemory.GetData() + Offset, Size);
-	}
-
-	// All entries to compress
-	TArray<FShaderRuntimeGroupEntry> Entries;
-	Entries.Reserve(Group.NumShaders);
-	
-	for (uint32 IdxShader = 0; IdxShader < Group.NumShaders; ++IdxShader)
-	{
-		const int32 ShaderIndex = IoStoreLibraryHeader.ShaderIndices[Group.ShaderIndicesOffset + IdxShader];
-		
-		FShaderRuntimeGroupEntry Entry;
-		Entry.ByteCode = &Shaders[IdxShader];
-		Entry.Frequency = static_cast<EShaderFrequency>(IoStoreLibraryHeader.ShaderEntries[ShaderIndex].Frequency);
-		Entries.Add(Entry);
-	}
-
-	// Compression info
-	// Disable fine-tuned variable bit rates, while it helps runtime sizes it unfortunately
-	// increases entropy to the detriment of Oodle compression. Could be enabled later if we 
-	// want more runtime memory savings.
-	FShaderRuntimeGroupCompressionInfo CompressInfo;
-	CompressInfo.FineTuneFVBR = false;
-	CompressInfo.bSourceByteAlignedRecords = IsShaderRuntimeByteAlignmentEnabled();
-	CompressInfo.bDestByteAlignedRecords = CompressInfo.bSourceByteAlignedRecords;
-	
-	// Compress all shaders in-place
-	FShaderRuntimeGroup GroupInfo{ Entries };
-	GroupCompression->CompressInPlace(GroupInfo, CompressInfo);
-
-	// Flatten the output
-	UncompressedGroupMemory.Reset();
-	for (uint32 IdxShader = 0; IdxShader < Group.NumShaders; ++IdxShader)
-	{
-		const int32 ShaderIndex = IoStoreLibraryHeader.ShaderIndices[Group.ShaderIndicesOffset + IdxShader];
-		IoStoreLibraryHeader.ShaderEntries[ShaderIndex].UncompressedOffsetInGroup = UncompressedGroupMemory.Num();
-		UncompressedGroupMemory.Append(Shaders[IdxShader]);
-	}
-
-	// Stats
-	Stats.AccumulatedOriginal += Group.UncompressedSize;
-	Stats.AccumulatedRGC      += UncompressedGroupMemory.Num();
-	
-	Group.UncompressedSize = UncompressedGroupMemory.Num();
-}
-
-static void ClusterShaderGroup(
-	IShaderRuntimeMaterializer* Materializer,
-	FShaderRuntimeCanonicalTable* CanonicalTable,
-	FIoStoreShaderCodeArchiveHeader& IoStoreLibraryHeader,
-	FIoStoreShaderGroupEntry& Group,
-	FShaderRuntimeRuntimeGroupCompressionStats& Stats,
-	TArray<uint8>& UncompressedGroupMemory)
-{
-	TArray<TArray<uint8>> Shaders;
-	Shaders.SetNum(Group.NumShaders);
-
-	// Cluster each shader of the group, a shader left alone keeps its bytes
-	bool bAnyClustered = false;
-	for (uint32 IdxShader = 0; IdxShader < Group.NumShaders; ++IdxShader)
-	{
-		const int32 ShaderIndex = IoStoreLibraryHeader.ShaderIndices[Group.ShaderIndicesOffset + IdxShader];
-		const FIoStoreShaderCodeEntry& Entry = IoStoreLibraryHeader.ShaderEntries[ShaderIndex];
-		const uint32 Offset = Entry.UncompressedOffsetInGroup;
-
-		uint32 Size;
-		if (IdxShader + 1 < Group.NumShaders)
-		{
-			const int32 NextShaderIndex = IoStoreLibraryHeader.ShaderIndices[Group.ShaderIndicesOffset + IdxShader + 1];
-			Size = IoStoreLibraryHeader.ShaderEntries[NextShaderIndex].UncompressedOffsetInGroup - Offset;
-		}
-		else
-		{
-			Size = Group.UncompressedSize - Offset;
-		}
-
-		// Must match the materialization side
-		FShaderRuntimeMaterializationInfo Info;
-		Info.Frequency = static_cast<EShaderFrequency>(Entry.Frequency);
-		Info.bSourceByteAlignedRecords = IsShaderRuntimeByteAlignmentEnabled();
-		Info.bDestByteAlignedRecords = IsShaderRuntimeByteAlignmentEnabled();
-
-		const TConstArrayView<uint8> Source(UncompressedGroupMemory.GetData() + Offset, Size);
-		if (Materializer->Cluster(Source, CanonicalTable, Info, Shaders[IdxShader]))
-		{
-			bAnyClustered = true;
-		}
-		else
-		{
-			Shaders[IdxShader].Append(Source.GetData(), Source.Num());
-		}
-	}
-
-	// Nothing clustered, the group stays as it was
-	Stats.AccumulatedUnclustered += UncompressedGroupMemory.Num();
-	Stats.AccumulatedClustered += UncompressedGroupMemory.Num();
-	if (!bAnyClustered)
-	{
-		return;
-	}
-
-	// Flatten the output
-	UncompressedGroupMemory.Reset();
-	for (uint32 IdxShader = 0; IdxShader < Group.NumShaders; ++IdxShader)
-	{
-		const int32 ShaderIndex = IoStoreLibraryHeader.ShaderIndices[Group.ShaderIndicesOffset + IdxShader];
-		IoStoreLibraryHeader.ShaderEntries[ShaderIndex].UncompressedOffsetInGroup = UncompressedGroupMemory.Num();
-		UncompressedGroupMemory.Append(Shaders[IdxShader]);
-	}
-
-	Stats.AccumulatedClustered -= Group.UncompressedSize;
-	Stats.AccumulatedClustered += UncompressedGroupMemory.Num();
-	Group.UncompressedSize = UncompressedGroupMemory.Num();
-}
-
-static bool PrecomputeShaderGroupContainerHashes(
-	IShaderRuntimeMaterializer* Materializer,
-	FShaderRuntimeCanonicalTable* CanonicalTable,
-	const FIoStoreShaderCodeArchiveHeader& IoStoreLibraryHeader,
-	const FIoStoreShaderGroupEntry& Group,
-	TArray<uint8>& UncompressedGroupMemory)
-{
-	bool bAnyFailed = false;
-
-	for (uint32 GroupShaderIdx = 0; GroupShaderIdx < Group.NumShaders; ++GroupShaderIdx)
-	{
-		const int32 ShaderIndex = IoStoreLibraryHeader.ShaderIndices[Group.ShaderIndicesOffset + GroupShaderIdx];
-		const FIoStoreShaderCodeEntry& Entry = IoStoreLibraryHeader.ShaderEntries[ShaderIndex];
-		const uint32 Offset = Entry.UncompressedOffsetInGroup;
-
-		uint32 Size;
-		if (GroupShaderIdx + 1 < Group.NumShaders)
-		{
-			const int32 NextShaderIndex = IoStoreLibraryHeader.ShaderIndices[Group.ShaderIndicesOffset + GroupShaderIdx + 1];
-			Size = IoStoreLibraryHeader.ShaderEntries[NextShaderIndex].UncompressedOffsetInGroup - Offset;
-		}
-		else
-		{
-			Size = Group.UncompressedSize - Offset;
-		}
-
-		// Must match materialization side
-		FShaderRuntimeMaterializationInfo Info;
-		Info.bSourceByteAlignedRecords = IsShaderRuntimeByteAlignmentEnabled();
-		Info.Frequency = static_cast<EShaderFrequency>(Entry.Frequency);
-
-		// Precompute in place
-		if (!Materializer->PrecomputeContainerHash(TArrayView<uint8>(UncompressedGroupMemory.GetData() + Offset, Size), CanonicalTable, Info))
-		{
-			UE_LOGF(LogIoStore, Error, "Failed to precompute the container hash of shader %d (hash %ls, frequency %d)", ShaderIndex, *IoStoreLibraryHeader.ShaderHashes[ShaderIndex].ToString(), static_cast<int32>(Entry.Frequency));
-			bAnyFailed = true;
-		}
-	}
-
-	return !bAnyFailed;
-}
-
-static TArray<uint8> CompressShaderGroup(
-	const uint8* UncompressedGroupMemory,
-	const FIoStoreShaderGroupEntry& Group,
-	FOodleDataCompression::ECompressor InOodleCompressor,
-	FOodleDataCompression::ECompressionLevel InOodleLevel)
-{
-	// Get size estimate for compressed group to allocate memory
-	int64 CompressedGroupSize = 0;
-	ShaderCodeArchive::CompressShaderWithOodle(nullptr, CompressedGroupSize, UncompressedGroupMemory, Group.UncompressedSize, InOodleCompressor, InOodleLevel);
-	checkf(CompressedGroupSize > 0, TEXT("CompressedGroupSize estimate seems wrong (%lld)"), CompressedGroupSize);
-	checkf(CompressedGroupSize <= MAX_int32, TEXT("CompressedGroupSize exceeded limit of signed integer (%lld)"), CompressedGroupSize);
-
-	// Now compress shader group
-	TArray<uint8> CompressedGroupMemory;
-	CompressedGroupMemory.SetNumUninitialized(static_cast<int32>(CompressedGroupSize));
-	const bool bCompressed = ShaderCodeArchive::CompressShaderWithOodle(CompressedGroupMemory.GetData(), CompressedGroupSize, UncompressedGroupMemory, Group.UncompressedSize, InOodleCompressor, InOodleLevel);
-	checkf(bCompressed, TEXT("We could not compress the shader group after providing an estimated memory."));
-
-	// Now reduce the output memory to its actual compressed size, since we had to over estimate the allocation. We don't have to shrink the capacity to avoid re-allocating memory.
-	CompressedGroupMemory.SetNum(CompressedGroupSize, EAllowShrinking::No);
-
-	return CompressedGroupMemory;
-}
-
-static void DematerializeArchiveShaders(
-	IShaderRuntimeMaterializer* Materializer,
-	FShaderRuntimeCanonicalTable* CanonicalTable,
-	const FSerializedShaderArchiveBuffer& SourceSerializedShaders,
-	FSerializedShaderArchiveBuffer& DestSerializedShaders)
-{
-	// Just use all cores
-	const int32 NumWorkers = FMath::Max(1, FPlatformMisc::NumberOfCores());
-
-	// All dematerialized shaders
-	TArray<TArray<uint8>> DematerializedShaders;
-	DematerializedShaders.SetNum(SourceSerializedShaders.ShaderEntries.Num());
-	
-	volatile int32 ShaderHead = 0;
-	ParallelFor(NumWorkers, [&](int32)
-	{
-		while (true)
-		{
-			const int32 ShaderIndex = FPlatformAtomics::InterlockedAdd(&ShaderHead, 1);
-			
-			// Out of jobs?
-			if (ShaderIndex >= SourceSerializedShaders.ShaderEntries.Num())
-			{
-				break;
-			}
-
-			// Decompress archive
-			TArray<uint8> DecompressedShader;
-			SourceSerializedShaders.DecompressShaderFromLibraryBuffer(ShaderIndex, DecompressedShader);
-
-			// Always produce byte aligned records
-			FShaderRuntimeMaterializationInfo Info;
-			Info.bDestByteAlignedRecords = IsShaderRuntimeByteAlignmentEnabled();
-			Info.Frequency = SourceSerializedShaders.ShaderEntries[ShaderIndex].GetFrequency();
-
-			// Dematerialize against the table
-			Materializer->Dematerialize(
-				DecompressedShader, 
-				CanonicalTable, Info,
-				DematerializedShaders[ShaderIndex]
-			);
-		}
-	});
-
-	// Rebuild shaders from dematerialized
-	DestSerializedShaders = SourceSerializedShaders;
-	DestSerializedShaders.RebuildFromUncompressedShaders(DematerializedShaders);
 }
 
 bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTargetFile& TargetFile, const FSerializedShaderArchiveBuffer& SourceSerializedShaders, const FString& ProjectDir, const FString* FallbackOfChunkName)
@@ -1117,12 +670,18 @@ bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTar
 		}
 	}
 	
+	// Column groups need the exact layout
+	const bool bColumnGroups = Ctx != nullptr && IsShaderRuntimeBitExactEnabled() && IsShaderRuntimeColumnGroupsEnabled();
+
+	// Dematerialized groups compress against the shared dictionary when there is one
+	const TArray<uint8>* Dictionary = Ctx != nullptr && !Ctx->Dictionary.IsEmpty() ? &Ctx->Dictionary : nullptr;
+
 	FShaderRuntimeRuntimeGroupCompressionStats RuntimeStats;
 
 	std::atomic<bool> bAnyContainerHashFailed{false};
 
 	ParallelFor(CodeIoChunks.Num(),
-		[this, &IoStoreLibraryHeader, RuntimeGroupCompression, &SerializedShaders, &RuntimeStats, bCompressShaderGroup, &LibraryChunkId, Ctx, &bAnyContainerHashFailed](int32 GroupIndex)
+		[this, &IoStoreLibraryHeader, RuntimeGroupCompression, &SerializedShaders, &RuntimeStats, bCompressShaderGroup, &LibraryChunkId, Ctx, bColumnGroups, Dictionary, &bAnyContainerHashFailed](int32 GroupIndex)
 		{
 			FIoStoreShaderGroupEntry& Group = IoStoreLibraryHeader.ShaderGroupEntries[GroupIndex];
 
@@ -1148,12 +707,20 @@ bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTar
 				bAnyContainerHashFailed = true;
 			}
 
+			// The hashed shaders become one column group
+			if (Ctx != nullptr && bColumnGroups)
+			{
+				LayoutShaderGroupColumns(Ctx->Materializer, Ctx->CanonicalTable, IoStoreLibraryHeader, Group, RuntimeStats, UncompressedGroupMemory);
+			}
+
 			TArray<uint8> CompressedGroupMemory;
 			uint32 CompressedGroupMemorySize = 0;
 			if (bCompressShaderGroup)
 			{
 				// Now compress the whole group
-				CompressedGroupMemory = CompressShaderGroup(UncompressedGroupMemory.GetData(), Group, this->ShaderOodleCompressor, this->ShaderOodleLevel);
+				CompressedGroupMemory = Dictionary
+					? CompressShaderGroupWithDictionary(UncompressedGroupMemory, *Dictionary, this->ShaderOodleLevel)
+					: CompressShaderGroup(UncompressedGroupMemory.GetData(), Group, this->ShaderOodleCompressor, this->ShaderOodleLevel);
 				CompressedGroupMemorySize = static_cast<uint32>(CompressedGroupMemory.Num());
 			}
 
@@ -1213,6 +780,18 @@ bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTar
 			"Shader runtime clustering: %llu -> %llu bytes (%.1f%%)",
 			RuntimeStats.AccumulatedUnclustered.load(), RuntimeStats.AccumulatedClustered.load(),
 			static_cast<float>(RuntimeStats.AccumulatedClustered.load()) / static_cast<float>(RuntimeStats.AccumulatedUnclustered.load()) * 100.0f
+		);
+	}
+
+	// Column figures, only when the layout ran
+	if (RuntimeStats.AccumulatedRows.load() > 0)
+	{
+		UE_LOGF(
+			LogIoStore, Display,
+			"Shader runtime column groups: %llu -> %llu bytes (%.1f%%), %llu groups declined",
+			RuntimeStats.AccumulatedRows.load(), RuntimeStats.AccumulatedColumns.load(),
+			static_cast<float>(RuntimeStats.AccumulatedColumns.load()) / static_cast<float>(RuntimeStats.AccumulatedRows.load()) * 100.0f,
+			RuntimeStats.ColumnGroupsDeclined.load()
 		);
 	}
 
@@ -1733,85 +1312,6 @@ static bool GetPackagedProjectNameAndTargetFormats(TConstArrayView<TUniquePtr<FC
 	return !OutProjectName.IsEmpty() && !OutFormatAndPlatformNames.IsEmpty();
 }
 
-static void DematerializeSurveyArchive(
-	IShaderRuntimeMaterializer* Materializer,
-	const FSerializedShaderArchiveBuffer& Archive,
-	TArrayView<FShaderRuntimeCanonicalTable*> WorkerTables,
-	int32 NumWorkers)
-{
-	// Just use all cores
-	const int32 NumShaders = Archive.ShaderEntries.Num();
-	
-	volatile int32 ShaderHead = 0;
-	ParallelFor(NumWorkers, [&](int32 WorkerIndex)
-	{
-		FShaderRuntimeCanonicalTable* Table = WorkerTables[WorkerIndex];
-		while (true)
-		{
-			const int32 ShaderIndex = FPlatformAtomics::InterlockedAdd(&ShaderHead, 1);
-			
-			// Out of jobs?
-			if (ShaderIndex >= NumShaders)
-			{
-				break;
-			}
-
-			// Decompress the shader
-			TArray<uint8> Uncompressed;
-			Archive.DecompressShaderFromLibraryBuffer(ShaderIndex, Uncompressed);
-
-			FShaderRuntimeMaterializationInfo SurveyInfo;
-			SurveyInfo.Frequency = Archive.ShaderEntries[ShaderIndex].GetFrequency();
-			
-			// Just throw away the dematerialization data, this is just a survey
-			TArray<uint8> DematData;
-			Materializer->Dematerialize(Uncompressed, Table, SurveyInfo, DematData);
-		}
-	});
-}
-
-
-static void SurveyClusterShapesArchive(
-	IShaderRuntimeMaterializer* Materializer,
-	FShaderRuntimeCanonicalTable* CommittedTable,
-	const FSerializedShaderArchiveBuffer& Archive,
-	TArrayView<FShaderRuntimeCanonicalTable*> WorkerTables,
-	int32 NumWorkers)
-{
-	const int32 NumShaders = Archive.ShaderEntries.Num();
-
-	volatile int32 ShaderHead = 0;
-	ParallelFor(NumWorkers, [&](int32 WorkerIndex)
-	{
-		FShaderRuntimeCanonicalTable* Worker = WorkerTables[WorkerIndex];
-		for (;;)
-		{
-			const int32 ShaderIndex = FPlatformAtomics::InterlockedAdd(&ShaderHead, 1);
-			if (ShaderIndex >= NumShaders)
-			{
-				break;
-			}
-
-			TArray<uint8> Uncompressed;
-			Archive.DecompressShaderFromLibraryBuffer(ShaderIndex, Uncompressed);
-
-			// Same records the group pass will dematerialize to
-			FShaderRuntimeMaterializationInfo Info;
-			Info.Frequency = Archive.ShaderEntries[ShaderIndex].GetFrequency();
-			Info.bDestByteAlignedRecords = IsShaderRuntimeByteAlignmentEnabled();
-
-			Materializer->SurveyShapes(Uncompressed, CommittedTable, Worker, Info);
-		}
-	});
-}
-
-static bool IsShaderRuntimeClusteringEnabled()
-{
-	static const IConsoleVariable* ClusteringCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ShaderRuntime.Materializer.DXIL.Clustering"));
-
-	return ClusteringCVar && ClusteringCVar->GetBool();
-}
-
 void FIoStoreShaderLibraryProcessor::BuildSharedMaterializationCanonicalTables(FContainerTargetFileIterator& TargetFileIterator, const FString& CookedDir, const FString& OutputDir)
 {
 	// Early out
@@ -1931,19 +1431,28 @@ void FIoStoreShaderLibraryProcessor::BuildSharedMaterializationCanonicalTables(F
 		FString FrozenTablePath = FPaths::Combine(FPaths::ProjectDir(), TEXT("Build"), TEXT("ShaderMaterialization"),
 			FString::Printf(TEXT("FrozenCanonicalTable-%s.bin"), *PlatformName.ToString()));
 		
+		// The frozen chunk holds the table and the group dictionary, a bare table is the older layout
+		TArray<uint8> FrozenChunk;
+		TConstArrayView<uint8> FrozenTableData;
+		TConstArrayView<uint8> FrozenDictionaryData;
 		if (IFileManager::Get().FileExists(*FrozenTablePath))
 		{
-			TUniquePtr<FArchive> FrozenAr(IFileManager::Get().CreateFileReader(*FrozenTablePath));
+			// A frozen table that can't be read would ship a table the shipped archives don't match
+			if (!FFileHelper::LoadFileToArray(FrozenChunk, *FrozenTablePath) || !ShaderMaterializationChunk::Read(FrozenChunk, FrozenTableData, FrozenDictionaryData))
+			{
+				UE_LOGF(LogIoStore, Fatal, "Frozen canonical table '%ls' could not be read, it is truncated or from another chunk version. Regenerate the frozen table (see the canonical table artifact of a fresh staging run) and check it in, or remove it to ship the local table", *FrozenTablePath);
+			}
+
+			TUniquePtr<FArchive> FrozenAr = MakeUnique<FMemoryReaderView>(FrozenTableData);
 			if (FrozenAr)
 			{
 				FShaderRuntimeCanonicalTable* FrozenTable = Materializer->CreateCanonicalTable();
 				Materializer->Serialize(FrozenTable, *FrozenAr);
 
-				// A frozen table from another engine revision is discarded, the local table ships instead
+				// A frozen table from another engine revision can't be used
 				if (FrozenAr->IsError())
 				{
-					UE_LOGF(LogIoStore, Error, "Frozen canonical table '%ls' failed to deserialize, using the local table", *FrozenTablePath);
-					Materializer->Discard(FrozenTable);
+					UE_LOGF(LogIoStore, Fatal, "Frozen canonical table '%ls' failed to deserialize, the canonical table format changed since it was frozen. A format change must check in a regenerated frozen table (see the canonical table artifact of a fresh staging run) in the same change, or remove it to ship the local table", *FrozenTablePath);
 				}
 				else
 				{
@@ -1952,8 +1461,9 @@ void FIoStoreShaderLibraryProcessor::BuildSharedMaterializationCanonicalTables(F
 
 					Context.CanonicalTable = FrozenTable;
 					Context.bUsingFrozenTable = true;
+					Context.Dictionary.Append(FrozenDictionaryData.GetData(), FrozenDictionaryData.Num());
 
-					UE_LOGF(LogIoStore, Display, "Loaded frozen canonical table from '%ls'", *FrozenTablePath);
+					UE_LOGF(LogIoStore, Display, "Loaded frozen canonical table from '%ls', %d dictionary bytes", *FrozenTablePath, FrozenDictionaryData.Num());
 				}
 			}
 		}
@@ -2043,21 +1553,114 @@ void FIoStoreShaderLibraryProcessor::BuildSharedMaterializationCanonicalTables(F
 			DiscardWorkers();
 		}
 
+		// Group dictionary, the frozen one or trained on groups laid out from every archive
+		const int64 DictionaryBytes = static_cast<int64>(CVarShaderLibraryDictionarySize.GetValueOnAnyThread()) * 1024 * 1024;
+		if (DictionaryBytes > 0 && !Context.bUsingFrozenTable)
+		{
+			const double TrainStart = FPlatformTime::Seconds();
+			const bool bColumnGroups = IsShaderRuntimeBitExactEnabled() && IsShaderRuntimeColumnGroupsEnabled();
+			const int64 TrainBytes = FMath::Max<int64>(1, static_cast<int64>(CVarShaderLibraryDictionaryTrain.GetValueOnAnyThread()) * 1024 * 1024);
+
+			// The engine groups of every archive, their counts share out the training budget
+			TMap<const FContainerTargetFile*, FIoStoreShaderCodeArchiveHeader> Headers;
+			int64 TotalGroups = 0;
+			TargetFileIterator.ForEachTargetFile([&](FContainerTargetFile& TargetFile)
+			{
+				FShaderLibraryNameInfo LibraryNameInfo;
+				if (!ParseIoStoreShaderLibraryName(LibraryNameInfo, *TargetFile.NormalizedSourcePath) || ShaderFormatToLegacyShaderPlatform(LibraryNameInfo.ShaderFormatName) != Platform || !ShouldDematerializeArchive(LibraryNameInfo.ChunkName))
+				{
+					return;
+				}
+
+				FSerializedShaderArchiveBuffer Loaded;
+				const FSerializedShaderArchiveBuffer* Archive = nullptr;
+#if WITH_EDITORONLY_DATA
+				if (TUniquePtr<FSerializedShaderArchiveBuffer> const* Assigned = AllAssignedSerializedShaders.Find(&TargetFile))
+				{
+					Archive = Assigned->Get();
+				}
+#endif
+				if (!Archive && LoadSerializedShaders(TargetFile, Loaded, false, nullptr))
+				{
+					Archive = &Loaded;
+				}
+
+				if (Archive)
+				{
+					FIoStoreShaderCodeArchiveHeader& Header = Headers.Add(&TargetFile);
+					FIoStoreShaderCodeArchive::CreateIoStoreShaderCodeArchiveHeader(LibraryNameInfo.ShaderPlatformName, *Archive, Header);
+					TotalGroups += Header.ShaderGroupEntries.Num();
+				}
+			});
+
+			TArray<TArray<uint8>> Samples;
+			TargetFileIterator.ForEachTargetFile([&](FContainerTargetFile& TargetFile)
+			{
+				FShaderLibraryNameInfo LibraryNameInfo;
+				if (!ParseIoStoreShaderLibraryName(LibraryNameInfo, *TargetFile.NormalizedSourcePath) || ShaderFormatToLegacyShaderPlatform(LibraryNameInfo.ShaderFormatName) != Platform || !ShouldDematerializeArchive(LibraryNameInfo.ChunkName))
+				{
+					return;
+				}
+
+				FSerializedShaderArchiveBuffer Loaded;
+				const FSerializedShaderArchiveBuffer* Archive = nullptr;
+#if WITH_EDITORONLY_DATA
+				if (TUniquePtr<FSerializedShaderArchiveBuffer> const* Assigned = AllAssignedSerializedShaders.Find(&TargetFile))
+				{
+					Archive = Assigned->Get();
+				}
+#endif
+				if (!Archive && LoadSerializedShaders(TargetFile, Loaded, false, nullptr))
+				{
+					Archive = &Loaded;
+				}
+
+				const FIoStoreShaderCodeArchiveHeader* Header = Headers.Find(&TargetFile);
+				if (Archive && Header && TotalGroups > 0)
+				{
+					const int64 TargetBytes = TrainBytes * Header->ShaderGroupEntries.Num() / TotalGroups;
+					GatherDictionarySamples(Context, *Archive, *Header, TargetBytes, bColumnGroups, Samples);
+				}
+			});
+
+			int64 SampleBytes = 0;
+			for (const TArray<uint8>& Sample : Samples)
+			{
+				SampleBytes += Sample.Num();
+			}
+
+			TrainShaderGroupDictionary(Samples, DictionaryBytes, Context.Dictionary);
+			if (!Context.Dictionary.IsEmpty())
+			{
+				ShaderMaterializationChunk::PadDictionary(Context.Dictionary);
+			}
+
+			UE_LOGF(
+				LogIoStore, Display,
+				"Group dictionary for platform %d: %d sampled groups, %lld KB laid out, %d KB dictionary in %.1fs",
+				static_cast<int32>(Platform), Samples.Num(), SampleBytes / 1024, Context.Dictionary.Num() / 1024, FPlatformTime::Seconds() - TrainStart
+			);
+		}
+
 		// Serialize the shipping table (frozen or local)
 		TArray<uint8> TableData;
 		FMemoryWriter TableAr(TableData);
 		Materializer->Serialize(Context.CanonicalTable, TableAr);
 
+		// The registry's chunk carries the table and the group dictionary
+		TArray<uint8> ChunkData;
+		ShaderMaterializationChunk::Write(TableData, Context.Dictionary, ChunkData);
+
 		// Create io-chunk, save it as MaterializationCanonical-[SP]
 		Context.TableChunk.ChunkId = ShaderCodeArchive::GetCanonicalTableChunkId(PlatformName);
-		Context.TableChunk.CodeIoBuffer = FIoBuffer(FIoBuffer::Clone, TableData.GetData(), TableData.Num());
+		Context.TableChunk.CodeIoBuffer = FIoBuffer(FIoBuffer::Clone, ChunkData.GetData(), ChunkData.Num());
 		Context.TableChunk.LoadOrderFactor = 0;
 
 		// Diagnostic
 		UE_LOGF(
-			LogIoStore, Display, 
-			"Canonical table for platform %d packaged as IoChunk '%ls' (%ls, %d bytes)",
-			static_cast<int32>(Platform), *LexToString(Context.TableChunk.ChunkId), *PlatformName.ToString(), TableData.Num()
+			LogIoStore, Display,
+			"Canonical table for platform %d packaged as IoChunk '%ls' (%ls, %d bytes, %d dictionary bytes)",
+			static_cast<int32>(Platform), *LexToString(Context.TableChunk.ChunkId), *PlatformName.ToString(), TableData.Num(), Context.Dictionary.Num()
 		);
 
 		// Upload canonical table as build artifact if enabled
@@ -2071,7 +1674,7 @@ void FIoStoreShaderLibraryProcessor::BuildSharedMaterializationCanonicalTables(F
 			TUniquePtr<FArchive> ArtifactAr(IFileManager::Get().CreateFileWriter(*ArtifactPath));
 			if (ArtifactAr)
 			{
-				ArtifactAr->Serialize(TableData.GetData(), TableData.Num());
+				ArtifactAr->Serialize(ChunkData.GetData(), ChunkData.Num());
 				UE_LOGF(LogIoStore, Display, "Canonical table artifact written to '%ls'", *ArtifactPath);
 			}
 		}

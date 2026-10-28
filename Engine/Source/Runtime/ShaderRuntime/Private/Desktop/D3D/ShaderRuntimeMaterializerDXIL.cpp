@@ -16,7 +16,12 @@
 #include "D3D/Materialization/LLVMUtils.h"
 #include "ShaderRuntimeMaterializerDXILInternal.h"
 #include "ShaderRuntimeClusteringDXIL.h"
+#include "ShaderRuntimeColumnsDXIL.h"
+#include "ShaderRuntimeColumnGroup.h"
+#include "ShaderRuntimeStats.h"
+#include "ShaderRuntimeModulePermutingDXIL.h"
 #include "Hash/xxhash.h" 
+
 /**
  * LLVM-DXIL Module De-Materialization through Canonicalization
  * 
@@ -103,13 +108,6 @@ static TAutoConsoleVariable<float> CVarDXILMaterializerBudgetMB(
 	ECVF_Default
 );
 
-static TAutoConsoleVariable<bool> CVarDXILMaterializerClustering(
-	TEXT("r.ShaderRuntime.Materializer.DXIL.Clustering"),
-	false,
-	TEXT("Cluster function instructions into shape references on dematerialization"),
-	ECVF_Default
-);
-
 static TAutoConsoleVariable<bool> CVarDXILMaterializerClusteringVerify(
 	TEXT("r.ShaderRuntime.Materializer.DXIL.ClusteringVerify"),
 	false,
@@ -149,6 +147,10 @@ static constexpr uint32 ValueRecordNonCanonicalBit = 1u << 31;
 
 /** Unique identifiers for canonical header records */
 static constexpr uint32 CanonicalKindHeaderRecordId    = 318373;
+static constexpr uint32 CanonicalKindListRecordId      = 318374;
+
+/** Separates kind names inside a kind list symbol */
+static constexpr ANSICHAR KindListSeparator = '\n';
 
 /** TODO: Why is this separate from the above? */
 static constexpr uint64_t OperandCanonicalBit = 1ull << 63;
@@ -626,11 +628,59 @@ namespace Materialize
 
 namespace Stitch
 {
+	/** Records one operand for the exact layout */
+	static FORCEINLINE void SidecarMark(FModuleMaterializationContext& Ctx, FPermuteInstruction& Instruction, uint32 Operand, EPermuteOperand Kind, uint32 Value, bool bForward)
+	{
+		FPermuteSidecar& Sidecar = *Ctx.Sidecar;
+		Sidecar.Operands[Instruction.OperandOffset + Operand] = MakePermuteOperand(Value, Kind, bForward);
+		if (Kind == EPermuteOperand::Type || Kind == EPermuteOperand::AbsoluteValue || Value < Ctx.SidecarInstructionBase)
+		{
+			if (Operand >= static_cast<uint32>(GPermuteMaskOps))
+			{
+				Instruction.bWideRewrite = 1;
+			}
+			else
+			{
+				Instruction.RewriteMask |= 1u << Operand;
+			}
+		}
+
+		if (Kind == EPermuteOperand::Type)
+		{
+			// The last type operand of these kinds is the result type
+			switch (static_cast<LLVMFunctionRecord>(Instruction.Id))
+			{
+				case LLVMFunctionRecord::InstCast:
+				case LLVMFunctionRecord::InstLoad:
+				case LLVMFunctionRecord::InstPhi:
+					Instruction.ResultType = Value;
+					break;
+				default:
+					break;
+			}
+
+			return;
+		}
+
+		if (Operand >= static_cast<uint32>(GPermuteMaskOps))
+		{
+			Instruction.bWideOps = true;
+		}
+		else if (Value >= Sidecar.ModuleValueCount && Value < Sidecar.ConstantEnd)
+		{
+			Instruction.ConstantMask |= 1u << Operand;
+		}
+		else if (Value >= Sidecar.ConstantEnd && bForward)
+		{
+			Instruction.ForwardMask |= 1u << Operand;
+		}
+	}
+
 	/** Standard type, absolute indexed */
 	static void TypeHandler(FModuleMaterializationContext& Ctx, LLVMRecord& Record, uint32_t& RecordOffset)
 	{
 		uint32 Ref = Record.ops[RecordOffset];
-		
+
 		// Pass to the appropriate remap
 		if (Ref & ValueRecordNonCanonicalBit)
 		{
@@ -640,7 +690,12 @@ namespace Stitch
 		{
 			Record.ops[RecordOffset] = Ctx.TypeTable.CanonicalRemap[Ref];
 		}
-		
+
+		if (Ctx.SidecarCurrent)
+		{
+			SidecarMark(Ctx, *Ctx.SidecarCurrent, RecordOffset, EPermuteOperand::Type, static_cast<uint32>(Record.ops[RecordOffset]), false);
+		}
+
 		RecordOffset++;
 	}
 
@@ -648,7 +703,7 @@ namespace Stitch
 	static void MetadataHandler(FModuleMaterializationContext& Ctx, LLVMRecord& Record, uint32_t& RecordOffset)
 	{
 		uint32 Ref = Record.ops[RecordOffset];
-		
+
 		// Pass to the appropriate remap
 		if (Ref & ValueRecordNonCanonicalBit)
 		{
@@ -658,7 +713,7 @@ namespace Stitch
 		{
 			Record.ops[RecordOffset] = Ctx.MetaTable.CanonicalRemap[Ref];
 		}
-		
+
 		RecordOffset++;
 	}
 
@@ -666,7 +721,7 @@ namespace Stitch
 	static void KindHandler(FModuleMaterializationContext& Ctx, LLVMRecord& Record, uint32_t& RecordOffset)
 	{
 		uint32 Ref = Record.ops[RecordOffset];
-		
+
 		// Pass to the appropriate remap
 		if (Ref & ValueRecordNonCanonicalBit)
 		{
@@ -676,7 +731,7 @@ namespace Stitch
 		{
 			Record.ops[RecordOffset] = Ctx.KindTable.CanonicalRemap[Ref];
 		}
-		
+
 		RecordOffset++;
 	}
 
@@ -684,12 +739,19 @@ namespace Stitch
 	static void RelativeValueHandler(FModuleMaterializationContext& Ctx, LLVMRecord& Record, uint32_t& RecordOffset, uint32_t Anchor, uint32 AnchorDemat, bool bWithForwardType)
 	{
 		uint64_t Ref = Record.ops[RecordOffset];
-		
+		const EPermuteOperand Kind = bWithForwardType ? EPermuteOperand::Value : EPermuteOperand::ValueNoType;
+
 		// Pass to the appropriate remap
 		if (Ref & OperandCanonicalBit)
 		{
 			uint32 CanonicalIndex = Ref & OperandCanonicalMask;
-			Record.ops[RecordOffset] = Anchor - Ctx.ValueTable.CanonicalRemap[CanonicalIndex];
+			const uint32 Absolute = Ctx.ValueTable.CanonicalRemap[CanonicalIndex];
+			Record.ops[RecordOffset] = Anchor - Absolute;
+			if (Ctx.SidecarCurrent)
+			{
+				SidecarMark(Ctx, *Ctx.SidecarCurrent, RecordOffset, Kind, Absolute, false);
+			}
+
 			RecordOffset++;
 		}
 		else
@@ -699,9 +761,14 @@ namespace Stitch
 			{
 				uint32 Absolute = AnchorDemat - Ref;
 				Absolute = Ctx.ValueTable.ValueRemap[Absolute];
-				
+
 				// Stitch operand
 				Record.ops[RecordOffset] = Anchor - Absolute;
+				if (Ctx.SidecarCurrent)
+				{
+					SidecarMark(Ctx, *Ctx.SidecarCurrent, RecordOffset, Kind, Absolute, Absolute >= Anchor);
+				}
+
 				RecordOffset++;
 			}
 			else
@@ -716,11 +783,12 @@ namespace Stitch
 					.RecordOffset = RecordOffset,
 					.Anchor = Anchor,
 					.AnchorDemat = AnchorDemat,
-					.bIsSigned = false
+					.bIsSigned = false,
+					.bWithType = bWithForwardType,
+					.SidecarInstruction = Ctx.SidecarInstruction
 				});
-			
 				RecordOffset++;
-			
+
 				// Unresolved always followed by a type
 				if (bWithForwardType)
 				{
@@ -734,18 +802,23 @@ namespace Stitch
 	static void SignedValueHandler(FModuleMaterializationContext& Ctx, LLVMRecord& Record, uint32_t& RecordOffset, uint32_t Anchor, uint32 AnchorDemat)
 	{
 		uint64_t Ref = Record.ops[RecordOffset];
-		
+
 		// Pass to the appropriate remap
 		if (Ref & OperandCanonicalBit)
 		{
 			uint32 Absolute = Ctx.ValueTable.CanonicalRemap[Ref & OperandCanonicalMask];
 			Record.ops[RecordOffset] = EncodeSigned(static_cast<int64_t>(Anchor) - static_cast<int64_t>(Absolute));
+			if (Ctx.SidecarCurrent)
+			{
+				SidecarMark(Ctx, *Ctx.SidecarCurrent, RecordOffset, EPermuteOperand::SignedValue, Absolute, false);
+			}
+
 			RecordOffset++;
 		}
 		else
 		{
 			int64_t RefSigned = DecodeSigned(Ref);
-			
+
 			// Always rotated from the current anchor
 			uint32_t Absolute;
 			if (RefSigned < 0) {
@@ -753,20 +826,19 @@ namespace Stitch
 			} else {
 				Absolute = AnchorDemat - static_cast<uint32_t>(RefSigned);
 			}
-			
+
 			// This is out of convenience, store it absolute and resolve it later
 			// This is just used for Phi instructions, which are usually unresolved anyway
 			// TODO: Could mirror the above, check if it's resolved?
 			Record.ops[RecordOffset] = Absolute;
-		
 			Ctx.ValueTable.UnresolvedOperands.Add({
 				.Record = &Record,
 				.RecordOffset = RecordOffset,
 				.Anchor = Anchor,
 				.AnchorDemat = AnchorDemat,
-				.bIsSigned = true
+				.bIsSigned = true,
+				.SidecarInstruction = Ctx.SidecarInstruction
 			});
-		
 			RecordOffset++;
 		}
 	}
@@ -775,12 +847,17 @@ namespace Stitch
 	static void AbsoluteValueHandler(FModuleMaterializationContext& Ctx, LLVMRecord& Record, uint32_t& RecordOffset, uint32_t Anchor, uint32 AnchorDemat)
 	{
 		uint64_t Ref = Record.ops[RecordOffset];
-		
+
 		// Pass to the appropriate remap
 		if (Ref & OperandCanonicalBit)
 		{
 			uint32 Absolute = Ctx.ValueTable.CanonicalRemap[Ref & OperandCanonicalMask];
 			Record.ops[RecordOffset] = Absolute;
+			if (Ctx.SidecarCurrent)
+			{
+				SidecarMark(Ctx, *Ctx.SidecarCurrent, RecordOffset, EPermuteOperand::AbsoluteValue, Absolute, false);
+			}
+
 			RecordOffset++;
 		}
 		else
@@ -791,9 +868,9 @@ namespace Stitch
 				.Record = &Record,
 				.RecordOffset = RecordOffset,
 				.Anchor = Anchor,
-				.AnchorDemat = AnchorDemat
+				.AnchorDemat = AnchorDemat,
+				.SidecarInstruction = Ctx.SidecarInstruction
 			});
-		
 			RecordOffset++;
 		}
 	}
@@ -801,27 +878,42 @@ namespace Stitch
 	namespace Resolve
 	{
 		/** Resolve absolute to relative indices */
-		static void RelativeValueHandler(FModuleMaterializationContext& Ctx, LLVMRecord& Record, uint32_t& RecordOffset, uint32_t Anchor)
+		static void RelativeValueHandler(FModuleMaterializationContext& Ctx, const FMaterializationUnresolvedOperand& Unresolved)
 		{
-			uint32_t Absolute = Record.Op32(RecordOffset);
+			LLVMRecord& Record = *Unresolved.Record;
+			uint32_t Absolute = Record.Op32(Unresolved.RecordOffset);
 			Absolute = Ctx.ValueTable.ValueRemap[Absolute];
-			Record.ops[RecordOffset] = Anchor - Absolute;
+			Record.ops[Unresolved.RecordOffset] = Unresolved.Anchor - Absolute;
+			if (Unresolved.SidecarInstruction != INDEX_NONE)
+			{
+				SidecarMark(Ctx, Ctx.Sidecar->Instructions[Unresolved.SidecarInstruction], Unresolved.RecordOffset, Unresolved.bWithType ? EPermuteOperand::Value : EPermuteOperand::ValueNoType, Absolute, Absolute >= Unresolved.Anchor);
+			}
 		}
 
 		/** Resolve absolute indices */
-		static void AbsoluteValueHandler(FModuleMaterializationContext& Ctx, LLVMRecord& Record, uint32_t& RecordOffset)
+		static void AbsoluteValueHandler(FModuleMaterializationContext& Ctx, const FMaterializationUnresolvedOperand& Unresolved)
 		{
-			uint32_t Absolute = Record.Op32(RecordOffset);
+			LLVMRecord& Record = *Unresolved.Record;
+			uint32_t Absolute = Record.Op32(Unresolved.RecordOffset);
 			Absolute = Ctx.ValueTable.ValueRemap[Absolute];
-			Record.ops[RecordOffset] = Absolute;
+			Record.ops[Unresolved.RecordOffset] = Absolute;
+			if (Unresolved.SidecarInstruction != INDEX_NONE)
+			{
+				SidecarMark(Ctx, Ctx.Sidecar->Instructions[Unresolved.SidecarInstruction], Unresolved.RecordOffset, EPermuteOperand::AbsoluteValue, Absolute, false);
+			}
 		}
 
 		/** Resolve absolute to rotated/signed indices */
-		static void SignedValueHandler(FModuleMaterializationContext& Ctx, LLVMRecord& Record, uint32_t& RecordOffset, uint32_t Anchor)
+		static void SignedValueHandler(FModuleMaterializationContext& Ctx, const FMaterializationUnresolvedOperand& Unresolved)
 		{
-			uint64_t Absolute = Record.ops[RecordOffset];
+			LLVMRecord& Record = *Unresolved.Record;
+			uint64_t Absolute = Record.ops[Unresolved.RecordOffset];
 			Absolute = Ctx.ValueTable.ValueRemap[Absolute];
-			Record.ops[RecordOffset] = EncodeSigned(static_cast<int64_t>(Anchor) - static_cast<int64_t>(Absolute));
+			Record.ops[Unresolved.RecordOffset] = EncodeSigned(static_cast<int64_t>(Unresolved.Anchor) - static_cast<int64_t>(Absolute));
+			if (Unresolved.SidecarInstruction != INDEX_NONE)
+			{
+				SidecarMark(Ctx, Ctx.Sidecar->Instructions[Unresolved.SidecarInstruction], Unresolved.RecordOffset, EPermuteOperand::SignedValue, static_cast<uint32>(Absolute), Absolute >= Unresolved.Anchor);
+			}
 		}
 
 		/** Resolve canonical absolute indices */
@@ -919,6 +1011,8 @@ void FShaderRuntimeMaterializerDXIL::Discard(FShaderRuntimeCanonicalTable* Table
 inline constexpr SIZE_T GMaterializationHintUnitBytes = 64 * 1024;
 inline constexpr uint32 GMaterializationHintOutputShift = 16;
 inline constexpr uint32 GMaterializationHintUnitMask = 0xFFFF;
+inline constexpr int32 GMaterializationGroupStreamReserveBytes = 64 * 1024;
+inline constexpr float GMaterializationStreamReserveRatio = 2.0f;
 
 static std::atomic<bool> GMaterializationHintClampLogged{false};
 
@@ -1109,7 +1203,7 @@ bool FShaderRuntimeMaterializerDXIL::Cluster(const TConstArrayView<uint8>& Shade
 	auto* Table = static_cast<FCanonicalTable*>(OpaqueTable);
 
 	// Clustering needs a sealed shape table
-	if (!Table->Cluster->bCommitted || !CVarDXILMaterializerClustering.GetValueOnAnyThread())
+	if (!Table->Cluster->bCommitted || !IsShaderRuntimeClusteringEnabled())
 	{
 		return false;
 	}
@@ -1442,8 +1536,6 @@ bool FShaderRuntimeMaterializerDXIL::DematerializeModule(const TConstArrayView<u
 
 bool FShaderRuntimeMaterializerDXIL::Materialize(const TConstArrayView<uint8>& ShaderCode, FShaderRuntimeCanonicalTable* OpaqueTable, const FShaderRuntimeMaterializationInfo& Info, TArray<uint8>& Out)
 {
-	constexpr uint32 ContainerVersion = 1;
-
 	FBitcodeArena& Arena = FBitcodeArena::Get();
 	FBitcodeArenaMark Mark(Arena);
 
@@ -1480,12 +1572,6 @@ bool FShaderRuntimeMaterializerDXIL::Materialize(const TConstArrayView<uint8>& S
 		return false;
 	}
 
-	// Tokens back into container parts
-	FShaderRuntimeClusteringDXIL::RestoreParts(DXBCScan, *Context.Table->Cluster);
-
-	// The materialized container carries the plain version again
-	DXBCScan.header.reserved = ContainerVersion;
-
 	// TODO: You could ignore some blocks
 
 	// Scan the DXIL-LLVM module in its entirety
@@ -1496,6 +1582,43 @@ bool FShaderRuntimeMaterializerDXIL::Materialize(const TConstArrayView<uint8>& S
 		UE_LOGF(LogShaderRuntime, Error, "Failed to materialize, malformed LLVM module");
 		return false;
 	}
+
+	DXStream Stream;
+	if (!MaterializeScanned(Context, DXBCScan, Scan, Info, static_cast<int32>(ShaderCode.Num() * GMaterializationStreamReserveRatio), Stream))
+	{
+		return false;
+	}
+
+	Out.Reset();
+	
+	// Re-compose the shader chunks
+	// TODO: I wonder if we can somehow stitch in place?
+	Chunks.ShaderChunk = TConstArrayView<uint8>(Stream.GetData(), Stream.GetByteSize());
+	ComposeShaderChunksDXBC(Chunks, Info.Frequency, Out);
+
+	return true;
+}
+
+bool FShaderRuntimeMaterializerDXIL::MaterializeScanned(FModuleMaterializationContext& Context, DXBCPhysicalBlockScan& DXBCScan, DXILPhysicalBlockScan& Scan, const FShaderRuntimeMaterializationInfo& Info, int32 StreamReserveBytes, DXStream& Stream)
+{
+	SCOPE_CYCLE_COUNTER(STAT_ShaderRuntime_Materialize);
+	TRACE_CPUPROFILER_EVENT_SCOPE(ShaderMaterialize);
+	INC_DWORD_STAT(STAT_ShaderRuntime_ShadersMaterialized);
+	constexpr uint32 ContainerVersion = 1;
+
+	// Must have a DXIL block
+	DXBCPhysicalBlock* DXILBlock = DXBCScan.GetPhysicalBlock(DXBCPhysicalBlockType::DXIL);
+	if (!DXILBlock)
+	{
+		UE_LOGF(LogShaderRuntime, Error, "Failed to materialize, no DXIL block");
+		return false;
+	}
+
+	// Tokens back into container parts
+	FShaderRuntimeClusteringDXIL::RestoreParts(DXBCScan, *Context.Table->Cluster);
+
+	// The materialized container carries the plain version again
+	DXBCScan.header.reserved = ContainerVersion;
 
 	LLVMBlock& Root = Scan.GetRoot();
 
@@ -1631,6 +1754,30 @@ bool FShaderRuntimeMaterializerDXIL::Materialize(const TConstArrayView<uint8>& S
 		}
 	}
 		
+	// The exact layout reads the operand classification the stitch produces
+	FPermuteSidecar Sidecar;
+	const bool bBitExact = IsShaderRuntimeBitExactEnabled();
+	if (bBitExact)
+	{
+		int32 InstructionTotal = 0;
+		int32 OperandTotal = 0;
+		for (const LLVMBlock* Block : Root.blocks)
+		{
+			if (Block->Is(LLVMReservedBlock::Function))
+			{
+				InstructionTotal += Block->records.Num();
+				for (const LLVMRecord& Record : Block->records)
+				{
+					OperandTotal += Record.opCount;
+				}
+			}
+		}
+
+		Sidecar.Instructions.SetNumUninitialized(InstructionTotal);
+		Sidecar.Operands.SetNumZeroed(OperandTotal);
+		Context.Sidecar = &Sidecar;
+	}
+
 	// Second pass, translates absolute canonical indices to relative LLVM indices
 	{
 		// Default-init value remapping tables
@@ -1670,6 +1817,11 @@ bool FShaderRuntimeMaterializerDXIL::Materialize(const TConstArrayView<uint8>& S
 					}
 					case LLVMReservedBlock::Constants:
 					{
+						if (Context.Sidecar)
+						{
+							Context.Sidecar->ModuleValueCount = Context.ValueTable.ValueHeads.LinearValueAllocator;
+						}
+
 						StitchConstantTable(Context, Block);
 						break;
 					}
@@ -1768,9 +1920,14 @@ bool FShaderRuntimeMaterializerDXIL::Materialize(const TConstArrayView<uint8>& S
 		Root.elements.Insert(LLVMBlockElement(LLVMBlockElementType::Record, Index), 0);
 	}
 
-	// Conservative estimation, ratio covers the p90-p99 out/in band
-	constexpr float ReserveRatio = 2.0f;
-	DXILBlock->stream.Reserve(ShaderCode.Num() * ReserveRatio);
+	DXILBlock->stream.Reserve(StreamReserveBytes);
+
+	// Permute into the compiler's layout when bit exactness is required
+	if (bBitExact && !FShaderRuntimeModulePermutingDXIL::Permute(Root, Sidecar))
+	{
+		UE_LOGF(LogShaderRuntime, Error, "Failed to materialize, the module declined the permutation");
+		return false;
+	}
 
 	// Stitch the re-materialized module into the same DXIL block
 	Scan.SetRecordByteAlignment(Info.bDestByteAlignedRecords);
@@ -1784,7 +1941,6 @@ bool FShaderRuntimeMaterializerDXIL::Materialize(const TConstArrayView<uint8>& S
 		ContainerByteCount += Section.stream.GetByteSize() ? Section.stream.GetByteSize() : Section.length;
 	}
 
-	DXStream Stream;
 	Stream.Reserve(ContainerByteCount);
 	
 	// Stitch the DXBC container, sign it requested
@@ -1794,14 +1950,69 @@ bool FShaderRuntimeMaterializerDXIL::Materialize(const TConstArrayView<uint8>& S
 		return false;
 	}
 
+	return true;
+}
+
+bool FShaderRuntimeMaterializerDXIL::LayoutColumnShader(const FShaderRuntimeGroupShader& Shader, const FShaderRuntimeMaterializationInfo& Info, FShaderColumnWriter& Writer)
+{
+	return FShaderRuntimeColumnsDXIL::LayoutShader(Shader, Info.bSourceByteAlignedRecords, Writer);
+}
+
+bool FShaderRuntimeMaterializerDXIL::SkipColumnShader(FShaderColumnCursors& Cursors, FShaderColumnGroupState& State)
+{
+	FColumnDecoderDXIL Decoder(Cursors, FShaderRuntimeColumnsDXIL::FormatCache(State, Cursors), nullptr);
+	return Decoder.Skip();
+}
+
+bool FShaderRuntimeMaterializerDXIL::BuildColumnShader(FShaderColumnCursors& Cursors, FShaderColumnGroupState& State, FShaderRuntimeCanonicalTable* OpaqueTable, const FShaderRuntimeMaterializationInfo& Info, TArray<uint8>& Out)
+{
+	// Covers the arena release too
+	SCOPE_CYCLE_COUNTER(STAT_ShaderRuntime_ColumnRebuild);
+	FBitcodeArena& Arena = FBitcodeArena::Get();
+	FBitcodeArenaMark Mark(Arena);
+
+	FModuleMaterializationContext Context;
+	Context.Table = static_cast<FCanonicalTable*>(OpaqueTable);
+
+	// Container parts straight from the columns
+	FColumnDecoderDXIL Decoder(Cursors, FShaderRuntimeColumnsDXIL::FormatCache(State, Cursors), &Arena);
+	DXBCPhysicalBlockScan DXBCScan(Arena);
+	FColumnShaderView View;
+	if (!Decoder.ReadContainer(DXBCScan, View))
+	{
+		UE_LOGF(LogShaderRuntime, Error, "Failed to materialize, malformed column container");
+		return false;
+	}
+
+	// The cook wrote the arena and output sizes into the container version field
+	SIZE_T HintArenaBytes = 0;
+	SIZE_T HintOutputBytes = 0;
+	int32 StreamReserveBytes = GMaterializationGroupStreamReserveBytes;
+	if (UnpackMaterializationHint(DXBCScan.header.reserved, HintArenaBytes, HintOutputBytes))
+	{
+		Arena.Reserve(HintArenaBytes);
+		Out.Reserve(static_cast<int32>(HintOutputBytes));
+		StreamReserveBytes = static_cast<int32>(HintOutputBytes);
+	}
+
+	// The module tree straight from the columns
+	DXILPhysicalBlockScan Scan(Arena);
+	if (!Decoder.ReadModule(Scan))
+	{
+		UE_LOGF(LogShaderRuntime, Error, "Failed to materialize, malformed column module");
+		return false;
+	}
+
+	DXStream Stream;
+	if (!MaterializeScanned(Context, DXBCScan, Scan, Info, StreamReserveBytes, Stream))
+	{
+		return false;
+	}
+
 	Out.Reset();
-	
-	// Re-compose the shader chunks
-	// TODO: I wonder if we can somehow stitch in place?
-	Chunks.ShaderChunk = TConstArrayView<uint8>(Stream.GetData(), Stream.GetByteSize());
-	ComposeShaderChunksDXBC(Chunks, Info.Frequency, Out);
-	
-	// TODO: Timings
+	Out.Append(View.Prefix.GetData(), View.Prefix.Num());
+	Out.Append(Stream.GetData(), Stream.GetByteSize());
+	Out.Append(View.Suffix.GetData(), View.Suffix.Num());
 
 	return true;
 }
@@ -1903,6 +2114,7 @@ void FShaderRuntimeMaterializerDXIL::Serialize(FShaderRuntimeCanonicalTable* Opa
 
 		// Decode for materialization
 		BuildDecodedCanonicalView(Table);
+		BuildSymbolIdentities(Table);
 	}
 	else
 	{
@@ -2295,16 +2507,7 @@ void FShaderRuntimeMaterializerDXIL::BuildDematerializationTree(FShaderRuntimeCa
 	Build(LLVMReservedBlock::Constants, Table->CanonicalConstant);
 	Build(LLVMReservedBlock::Metadata,  Table->CanonicalMetadata);
 
-	// Build symbols
-	{
-		Table->CanonicalSymbols.Ids.Empty(Table->CanonicalSymbols.Records.Num());
-		
-		for (int32 CanonicalIndex = 0; CanonicalIndex < Table->CanonicalSymbols.Records.Num(); CanonicalIndex++)
-		{
-			FStructuralIdentityHash Hash = GetSymbolIdentityHash(Table, Table->CanonicalSymbols.Records[CanonicalIndex]);
-			Table->CanonicalSymbols.Ids.Add(Hash, static_cast<uint32>(CanonicalIndex));
-		}
-	}
+	BuildSymbolIdentities(Table);
 
 	// Build mod-functions
 	{
@@ -2318,6 +2521,16 @@ void FShaderRuntimeMaterializerDXIL::BuildDematerializationTree(FShaderRuntimeCa
 	}
 
 	Table->BuildClusterLookups();
+}
+
+void FShaderRuntimeMaterializerDXIL::BuildSymbolIdentities(FCanonicalTable* Table)
+{
+	Table->CanonicalSymbols.Ids.Empty(Table->CanonicalSymbols.Records.Num());
+	for (int32 CanonicalIndex = 0; CanonicalIndex < Table->CanonicalSymbols.Records.Num(); CanonicalIndex++)
+	{
+		FStructuralIdentityHash Hash = GetSymbolIdentityHash(Table, Table->CanonicalSymbols.Records[CanonicalIndex]);
+		Table->CanonicalSymbols.Ids.Add(Hash, static_cast<uint32>(CanonicalIndex));
+	}
 }
 
 void FShaderRuntimeMaterializerDXIL::DumpConstantTable(FCanonicalTable* Table, FStringBuilderBase& Builder)
@@ -3532,6 +3745,20 @@ void FShaderRuntimeMaterializerDXIL::MaterializeMetaKindTableReferences(FModuleM
 		case CanonicalKindHeaderRecordId:
 			Context.KindTable.ValueHeads.CanonicalBias = Record.ops[0];
 			continue;
+		case CanonicalKindListRecordId:
+			{
+				if (Record.opCount == 1)
+				{
+					const LLVMDecodedCanonicalSymbolRecord& ListSymbol = Context.Table->DecodedSymbols.Records[Record.ops[0]];
+					MaterializeKindList(Context, Context.Table->DecodedSymbols.Names.GetData() + ListSymbol.NameOffset, ListSymbol.NameLength);
+				}
+				else
+				{
+					const FAnsiString InlineList = RecordToAnsi(Record, 0);
+					MaterializeKindList(Context, *InlineList, InlineList.Len());
+				}
+				continue;
+			}
 		}
 		
 		// Allocate canonical value
@@ -3622,11 +3849,23 @@ void FShaderRuntimeMaterializerDXIL::MaterializeAttachmentTableReferences(FModul
 
 void FShaderRuntimeMaterializerDXIL::DematerializeMetaKindTypeTable(FModuleDematerializationContext& Context, LLVMBlock* Block)
 {
+	const bool bKindList = IsShaderRuntimeBitExactEnabled();
+	
 	TArray<uint32, TArenaAllocator<>> InlineIndices;
+	TArray<FAnsiString, TInlineAllocator<32>> KindNames;
 	
 	for (int32 i = 0; i < Block->records.Num(); i++)
 	{
 		const LLVMRecord& Record = Block->records[i];
+		if (bKindList)
+		{
+			if (static_cast<int32>(Record.Op32(0)) >= KindNames.Num())
+			{
+				KindNames.SetNum(Record.Op32(0) + 1);
+			}
+
+			KindNames[Record.Op32(0)] = RecordToAnsi(Record, 1);
+		}
 		
 		// Grow on demand
 		if (static_cast<int32>(Record.Op32(0)) >= Context.KindTable.Values.Num())
@@ -3654,7 +3893,7 @@ void FShaderRuntimeMaterializerDXIL::DematerializeMetaKindTypeTable(FModuleDemat
 	// All implicitly referenced
 	Block->elements.Empty();
 	
-	if (InlineIndices.IsEmpty())
+	if (InlineIndices.IsEmpty() && !bKindList)
 	{
 		return;
 	}
@@ -3687,6 +3926,40 @@ void FShaderRuntimeMaterializerDXIL::DematerializeMetaKindTypeTable(FModuleDemat
 		
 		// Add to remote block
 		Block->AddRecord(Record);
+	}
+
+	// Combine as one symbol
+	if (bKindList)
+	{
+		FAnsiString KindList;
+		for (int32 i = 0; i < KindNames.Num(); i++)
+		{
+			if (i > 0)
+			{
+				KindList.AppendChar(KindListSeparator);
+			}
+
+			KindList += KindNames[i];
+		}
+
+		// One canonical index when the table has the list, the characters inline when pruning dropped it
+		LLVMRecord ListRecord;
+		ListRecord.id = CanonicalKindListRecordId;
+		const int32 ListIndex = CanonicalizeSymbol(Context, KindList);
+		if (ListIndex != INDEX_NONE)
+		{
+			ListRecord.opCount = 1;
+			ListRecord.ops = Context.RecordAllocator.AllocateArray<uint64_t>(1);
+			ListRecord.ops[0] = ListIndex;
+		}
+		else
+		{
+			ListRecord.opCount = KindList.Len();
+			ListRecord.ops = Context.RecordAllocator.AllocateArray<uint64_t>(FMath::Max(1, KindList.Len()));
+			AnsiToRecord(ListRecord, 0, KindList);
+		}
+
+		Block->AddRecord(ListRecord);
 	}
 }
 
@@ -4335,12 +4608,27 @@ void FShaderRuntimeMaterializerDXIL::StitchFunctionTable(FModuleMaterializationC
 	// Function locals restart at the module value count
 	const uint32 AnchorBase = Context.ValueTable.ValueHeads.LinearValueAllocator;
 
+	// The exact layout gets the operand classification as it is stitched
+	FPermuteSidecar* Sidecar = Context.Sidecar;
+	if (Sidecar)
+	{
+		if (Sidecar->BodyStart.Num() == 0)
+		{
+			Sidecar->ConstantEnd = AnchorBase;
+		}
+
+		Sidecar->BodyStart.Add(Sidecar->InstructionCount);
+	}
+
 	// Parameters take the first values of the body
 	const int32 BodyIndex = Context.StitchedFunctionBodies++;
 	for (uint32 i = 0; i < Context.FunctionBodyParameterCounts[BodyIndex]; i++)
 	{
 		Context.ValueTable.ValueRemap[Context.FunctionBodyParameterBases[BodyIndex] + i] = Context.ValueTable.ValueHeads.LinearValueAllocator++;
 	}
+
+	// Parameters sit below the instruction base, the permutation renumbers them like every other value ahead of the body
+	Context.SidecarInstructionBase = Context.ValueTable.ValueHeads.LinearValueAllocator;
 
 	// Stitch nested blocks
 	for (LLVMBlock* ChildBlock : Block->blocks)
@@ -4359,8 +4647,24 @@ void FShaderRuntimeMaterializerDXIL::StitchFunctionTable(FModuleMaterializationC
 		}
 	}
 	
-	for (LLVMRecord& Record : Block->records)
+	for (int32 RecordIndex = 0; RecordIndex < Block->records.Num(); RecordIndex++)
 	{
+		LLVMRecord& Record = Block->records[RecordIndex];
+		Context.SidecarInstruction = INDEX_NONE;
+		Context.SidecarCurrent = nullptr;
+		if (Sidecar && !Record.Is(LLVMFunctionRecord::DeclareBlocks))
+		{
+			Context.SidecarInstruction = Sidecar->InstructionCount++;
+			FPermuteInstruction Instruction;
+			Instruction.OperandOffset = Sidecar->OperandCount;
+			Instruction.OperandCount = Record.opCount;
+			Instruction.Id = Record.id;
+			Instruction.bWideOps = Record.opCount > static_cast<uint32>(GPermuteMaskOps);
+			Sidecar->Instructions[Context.SidecarInstruction] = Instruction;
+			Sidecar->OperandCount += Record.opCount;
+			Context.SidecarCurrent = &Sidecar->Instructions[Context.SidecarInstruction];
+		}
+
 		EMaterializationResult Result = Table::FunctionRecord(
 			static_cast<LLVMFunctionRecord>(Record.id),
 			Record,
@@ -4405,40 +4709,38 @@ void FShaderRuntimeMaterializerDXIL::StitchFunctionTable(FModuleMaterializationC
 		);
 		
 		// Allocate value
-		if (EnumHasAnyFlags(Result, EMaterializationResult::Value) || Record.hasValue)
+		const bool bValue = EnumHasAnyFlags(Result, EMaterializationResult::Value) || Record.hasValue;
+		if (Context.SidecarInstruction != INDEX_NONE)
+		{
+			Sidecar->Instructions[Context.SidecarInstruction].bHasValue = bValue;
+		}
+
+		if (bValue)
 		{
 			Context.ValueTable.ValueRemap[Record.sourceAnchor] = Context.ValueTable.ValueHeads.LinearValueAllocator++;
 		}
-	} 
+	}
+
+	Context.SidecarInstruction = INDEX_NONE;
+	Context.SidecarCurrent = nullptr;
 	
 	// Resolve pending relative operands
 	for (FMaterializationUnresolvedOperand& UnresolvedOperand : Context.ValueTable.UnresolvedOperands)
 	{
 		if (UnresolvedOperand.bIsSigned)
 		{
-			Stitch::Resolve::SignedValueHandler(
-				Context,
-				*UnresolvedOperand.Record, UnresolvedOperand.RecordOffset,
-				UnresolvedOperand.Anchor
-			);
+			Stitch::Resolve::SignedValueHandler(Context, UnresolvedOperand);
 		}
 		else
 		{
-			Stitch::Resolve::RelativeValueHandler(
-				Context,
-				*UnresolvedOperand.Record, UnresolvedOperand.RecordOffset,
-				UnresolvedOperand.Anchor
-			);
+			Stitch::Resolve::RelativeValueHandler(Context, UnresolvedOperand);
 		}
 	}
 	
 	// Resolve pending absolute operands
 	for (FMaterializationUnresolvedOperand& UnresolvedOperand : Context.ValueTable.UnresolvedAbsoluteOperands)
 	{
-		Stitch::Resolve::AbsoluteValueHandler(
-			Context,
-			*UnresolvedOperand.Record, UnresolvedOperand.RecordOffset
-		);
+		Stitch::Resolve::AbsoluteValueHandler(Context, UnresolvedOperand);
 	}
 	
 	// Local symbols name values of this body
@@ -4457,7 +4759,10 @@ void FShaderRuntimeMaterializerDXIL::StitchFunctionTable(FModuleMaterializationC
 			}
 		}
 
-		InflateAbbreviations(ChildBlock);
+		if (!IsShaderRuntimeBitExactEnabled())
+		{
+			InflateAbbreviations(ChildBlock);
+		}
 	}
 
 	// Cleanup
@@ -4466,7 +4771,10 @@ void FShaderRuntimeMaterializerDXIL::StitchFunctionTable(FModuleMaterializationC
 	Context.ValueTable.ValueHeads.LinearValueAllocator = AnchorBase;
 	
 	// Make sure that existing literal and fixed abbreviation operands can accomodate
-	InflateAbbreviations(Block);
+	if (!IsShaderRuntimeBitExactEnabled())
+	{
+		InflateAbbreviations(Block);
+	}
 }
 
 void FShaderRuntimeMaterializerDXIL::StitchAttachmentTable(FModuleMaterializationContext& Context, LLVMBlock* Block)
@@ -5653,6 +5961,28 @@ uint32_t FShaderRuntimeMaterializerDXIL::MaterializeMetadata(FModuleMaterializat
 	Context.MetaTable.EmitterBlock->AddRecord(Record);
 	Context.MetaTable.CanonicalToLocalIds[CanonicalIndex] = Id;
 	return Id;
+}
+
+void FShaderRuntimeMaterializerDXIL::MaterializeKindList(FModuleMaterializationContext& Context, const ANSICHAR* ListName, uint32 ListLength)
+{
+	uint32 Start = 0;
+	for (uint32 i = 0; i <= ListLength; i++)
+	{
+		if (i < ListLength && ListName[i] != KindListSeparator)
+		{
+			continue;
+		}
+
+		LLVMCanonicalSymbol Kind{};
+		Kind.Name.AppendChars(ListName + Start, i - Start);
+		
+		if (const uint32* KindIndex = Context.Table->CanonicalSymbols.Ids.Find(GetSymbolIdentityHash(Context.Table, Kind)))
+		{
+			MaterializeKind(Context, *KindIndex);
+		}
+
+		Start = i + 1;
+	}
 }
 
 uint32_t FShaderRuntimeMaterializerDXIL::MaterializeKind(FModuleMaterializationContext& Context, uint32 CanonicalIndex)

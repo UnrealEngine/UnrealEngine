@@ -3,6 +3,8 @@
 #include "ShaderCodeArchive.h"
 #include "Misc/CoreDelegatesInternal.h"
 #include "IShaderRuntimeMaterializer.h"
+#include "ShaderRuntimeColumnGroup.h"
+#include "ShaderRuntimeStats.h"
 #include "ShaderLibrary/ShaderMaterializationTableRegistry.h"
 #include "ShaderRuntimeRegistry.h"
 #include "Async/ParallelFor.h"
@@ -88,6 +90,50 @@ static FAutoConsoleVariableRef CVarShaderCodeLibraryMaxShaderPreloadWaitTime(
 );
 
 static constexpr const TCHAR* GShaderCodeLibraryFallbackSuffix = TEXT("Fallback");
+
+inline constexpr float GShaderCodeLibraryCacheTickSeconds = 1.0f;
+
+static TAutoConsoleVariable<int32> CVarShaderCodeLibraryColumnStateCacheMB(
+	TEXT("r.ShaderCodeLibrary.ColumnStateCache.SizeMB"),
+	4,
+	TEXT("Reader state cache per shader library in megabytes"),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarShaderCodeLibraryDecodedGroupCacheMB(
+	TEXT("r.ShaderCodeLibrary.DecodedGroupCache.SizeMB"),
+	0,
+	TEXT("Decoded group cache per shader library in megabytes, zero decodes per creation"),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarShaderCodeLibraryDecodedGroupCacheTargetMB(
+	TEXT("r.ShaderCodeLibrary.DecodedGroupCache.TargetMB"),
+	9,
+	TEXT("Decoded group cache target per shader library in megabytes"),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarShaderCodeLibraryColumnStateCacheTargetMB(
+	TEXT("r.ShaderCodeLibrary.ColumnStateCache.TargetMB"),
+	4,
+	TEXT("Reader state cache target per shader library in megabytes"),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarShaderCodeLibraryCacheTrimSeconds(
+	TEXT("r.ShaderCodeLibrary.GroupCaches.TrimSeconds"),
+	30.0f,
+	TEXT("Seconds between trims of the group caches to their targets"),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarShaderCodeLibraryCacheExpireSeconds(
+	TEXT("r.ShaderCodeLibrary.GroupCaches.ExpireSeconds"),
+	240.0f,
+	TEXT("Seconds unused after which a decoded group or reader state is dropped"),
+	ECVF_RenderThreadSafe
+);
 
 static TAutoConsoleVariable<bool> CVarShaderCodeLibraryUseFallbackLibraries(
 	TEXT("r.ShaderCodeLibrary.UseFallbackLibraries"),
@@ -2786,6 +2832,14 @@ FIoStoreShaderCodeArchive* FIoStoreShaderCodeArchive::Create(EShaderPlatform InP
 				}
 
 				UE_LOGF(LogShaderLibrary, Display, "Using shared canonical table for shader library '%ls'", *InLibraryName);
+
+				// Group caches only serve dematerialized libraries, a zero size disables one
+				Library->bDecodedGroupCache = CVarShaderCodeLibraryDecodedGroupCacheMB.GetValueOnAnyThread() > 0;
+				Library->bGroupStateCache = CVarShaderCodeLibraryColumnStateCacheMB.GetValueOnAnyThread() > 0 && Library->Header.ShaderGroupEntries.ContainsByPredicate([](const FIoStoreShaderGroupEntry& Group) { return Group.IsColumnGroup(); });
+				if (Library->bDecodedGroupCache || Library->bGroupStateCache)
+				{
+					Library->TrimTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(Library, &FIoStoreShaderCodeArchive::TrimCaches), GShaderCodeLibraryCacheTickSeconds);
+				}
 			}
 
 			{
@@ -2856,6 +2910,9 @@ FIoStoreShaderCodeArchive::FIoStoreShaderCodeArchive(EShaderPlatform InPlatform,
 
 FIoStoreShaderCodeArchive::~FIoStoreShaderCodeArchive()
 {
+	FTSTicker::GetCoreTicker().RemoveTicker(TrimTicker);
+	DEC_MEMORY_STAT_BY(STAT_ShaderRuntime_DecodedGroupBytes, StatDecodedGroupBytes);
+	DEC_MEMORY_STAT_BY(STAT_ShaderRuntime_ReaderStateBytes, StatReaderStateBytes);
 	DEC_DWORD_STAT_BY(STAT_Shaders_ShaderResourceMemory, GetSizeBytes());
 	Teardown();
 }
@@ -3334,6 +3391,152 @@ void FIoStoreShaderCodeArchive::ReleasePreloadEntry(int32 ShaderGroupIndex
 	}
 }
 
+TSharedPtr<FShaderColumnGroupState> FIoStoreShaderCodeArchive::AcquireGroupState(int32 GroupIndex)
+{
+	// Without the cache every open walks on its own
+	if (!bGroupStateCache)
+	{
+		return nullptr;
+	}
+
+	TSharedPtr<FShaderColumnGroupState> State = GroupStates.Find(GroupIndex);
+	if (State)
+	{
+		return State;
+	}
+
+	// Admitted at the size its index will reach, so the cap holds while it fills
+	State = MakeShared<FShaderColumnGroupState>();
+	State->ReservedBytes = FShaderColumnGroup::EstimateStateBytes(Header.ShaderGroupEntries[GroupIndex].NumShaders);
+
+	return GroupStates.Add(GroupIndex, State, State->GetBytes(), static_cast<int64>(CVarShaderCodeLibraryColumnStateCacheMB.GetValueOnAnyThread()) << 20);
+}
+
+bool FIoStoreShaderCodeArchive::TrimCaches(float DeltaTime)
+{
+	// Wall clock, the ticker runs on game time
+	const double Now = FPlatformTime::Seconds();
+	if (Now - LastTrimSeconds < CVarShaderCodeLibraryCacheTrimSeconds.GetValueOnAnyThread())
+	{
+		return true;
+	}
+
+	LastTrimSeconds = Now;
+	const double Before = Now - CVarShaderCodeLibraryCacheExpireSeconds.GetValueOnAnyThread();
+	DecodedGroups.Trim(static_cast<int64>(CVarShaderCodeLibraryDecodedGroupCacheTargetMB.GetValueOnAnyThread()) << 20, Before);
+	GroupStates.Trim(static_cast<int64>(CVarShaderCodeLibraryColumnStateCacheTargetMB.GetValueOnAnyThread()) << 20, Before);
+	UpdateCacheStats();
+
+	return true;
+}
+
+const uint8* FIoStoreShaderCodeArchive::DecodeShaderGroup(int32 GroupIndex, int32 ShaderIndex, const uint8* ShaderCode, uint32 DataSize, FMemStackBase& MemStack, FSharedBuffer& OutDecoded)
+{
+	FIoStoreShaderGroupEntry& GroupEntry = Header.ShaderGroupEntries[GroupIndex];
+	const FIoStoreShaderCodeEntry& ShaderEntry = Header.ShaderEntries[ShaderIndex];
+
+	// Recently decoded groups serve the next creations
+	const int64 CapBytes = bDecodedGroupCache ? static_cast<int64>(CVarShaderCodeLibraryDecodedGroupCacheMB.GetValueOnAnyThread()) << 20 : 0;
+	if (CapBytes > 0)
+	{
+		OutDecoded = DecodedGroups.Find(GroupIndex);
+		if (OutDecoded)
+		{
+			INC_DWORD_STAT(STAT_ShaderRuntime_DecodedGroupHits);
+			return static_cast<const uint8*>(OutDecoded.GetData());
+		}
+
+		INC_DWORD_STAT(STAT_ShaderRuntime_DecodedGroupMisses);
+	}
+
+	// Into the cache buffer or onto the stack; two creations missing the same group both decode it and the second one's buffer is dropped
+	SCOPE_CYCLE_COUNTER(STAT_ShaderRuntime_GroupDecode);
+	TRACE_CPUPROFILER_EVENT_SCOPE(ShaderGroupDecode);
+	FUniqueBuffer Decoded;
+	uint8* Target;
+	if (CapBytes > 0)
+	{
+		Decoded = FUniqueBuffer::Alloc(GroupEntry.UncompressedSize);
+		Target = static_cast<uint8*>(Decoded.GetData());
+	}
+	else
+	{
+		Target = reinterpret_cast<uint8*>(MemStack.Alloc(GroupEntry.UncompressedSize, 16));
+	}
+
+	// A table with a dictionary means every compressed group of the library was compressed against it
+	if (MaterializationTableRef && MaterializationTableRef->HasDictionary())
+	{
+		if (!MaterializationTableRef->DecompressGroup(Target, GroupEntry.UncompressedSize, ShaderCode, DataSize))
+		{
+			UE_LOGF(LogShaderLibrary, Fatal, "DecodeShaderGroup: could not decompress dictionary group %d (IoChunkId '%ls') of library '%ls'", GroupIndex, *LexToString(Header.ShaderGroupIoHashes[GroupIndex]), *GetName());
+		}
+	}
+	else
+	{
+		DecompressShadergroupWithOodleAndExtraLogging(GroupIndex, Header.ShaderGroupIoHashes[GroupIndex], GroupEntry, ShaderIndex, ShaderEntry.ShaderGroupIndex, Header.ShaderHashes[ShaderIndex], Target, GroupEntry.UncompressedSize, ShaderCode, DataSize);
+	}
+
+	if (!Decoded)
+	{
+		return Target;
+	}
+
+	// The cache may hold another copy by now
+	const int64 DecodedBytes = static_cast<int64>(Decoded.GetSize());
+	OutDecoded = DecodedGroups.Add(GroupIndex, Decoded.MoveToShared(), DecodedBytes, CapBytes);
+
+	return static_cast<const uint8*>(OutDecoded.GetData());
+}
+
+void FIoStoreShaderCodeArchive::UpdateCacheStats()
+{
+	const int64 DecodedBytes = DecodedGroups.GetBytes();
+	const int64 StateBytes = GroupStates.GetBytes();
+	FScopeLock Lock(&CacheStatLock);
+	INC_MEMORY_STAT_BY(STAT_ShaderRuntime_DecodedGroupBytes, DecodedBytes - StatDecodedGroupBytes);
+	INC_MEMORY_STAT_BY(STAT_ShaderRuntime_ReaderStateBytes, StateBytes - StatReaderStateBytes);
+	StatDecodedGroupBytes = DecodedBytes;
+	StatReaderStateBytes = StateBytes;
+}
+
+bool FIoStoreShaderCodeArchive::MaterializeShader(int32 GroupIndex, int32 ShaderIndex, const uint8* GroupCode, TArray<uint8>& Out)
+{
+	const FIoStoreShaderGroupEntry& GroupEntry = Header.ShaderGroupEntries[GroupIndex];
+	const FIoStoreShaderCodeEntry& ShaderEntry = Header.ShaderEntries[ShaderIndex];
+
+	// Shader runtime compression produces byte aligned records
+	FShaderRuntimeMaterializationInfo Info;
+	Info.bSourceByteAlignedRecords = IsShaderRuntimeByteAlignmentEnabled();
+	Info.Frequency = static_cast<EShaderFrequency>(ShaderEntry.Frequency);
+
+	// The cook stored the materialized container hash, the stitch passes it through
+	Info.bSign = false;
+
+	// Column groups materialize by ordinal out of the whole group, the group keeps its reader state
+	if (GroupEntry.IsColumnGroup())
+	{
+		TSharedPtr<FShaderColumnGroupState> GroupState = AcquireGroupState(GroupIndex);
+
+		return FShaderColumnGroup::Materialize(
+			TConstArrayView<uint8>(GroupCode, GroupEntry.UncompressedSize),
+			static_cast<int32>(ShaderEntry.UncompressedOffsetInGroup),
+			GroupState.Get(),
+			*MaterializationTableRef->Materializer,
+			MaterializationTableRef->CanonicalTable,
+			Info,
+			Out
+		);
+	}
+
+	return MaterializationTableRef->Materializer->Materialize(
+		TConstArrayView<uint8>(GroupCode + ShaderEntry.UncompressedOffsetInGroup, Header.GetShaderUncompressedSize(ShaderIndex)),
+		MaterializationTableRef->CanonicalTable,
+		Info,
+		Out
+	);
+}
+
 void FIoStoreShaderCodeArchive::ReleasePreloadedShader(int32 ShaderIndex)
 {
 	ReleasePreloadEntry(GetGroupIndexForShader(ShaderIndex)
@@ -3554,11 +3757,12 @@ void FIoStoreShaderCodeArchive::VisitCreateShaderDesc(int32 ShaderIndex, bool bR
 	FMemMark Mark(MemStack);
 	FIoStoreShaderGroupEntry& GroupEntry = Header.ShaderGroupEntries[GroupIndex];
 	const bool IsGroupCompressed = GroupEntry.IsGroupCompressed();
+	const uint8* GroupCode = ShaderCode;
+	FSharedBuffer DecodedGroup;
 	if (IsGroupCompressed)
 	{
-		uint8* UncompressedCode = reinterpret_cast<uint8*>(MemStack.Alloc(GroupEntry.UncompressedSize, 16));
-		DecompressShadergroupWithOodleAndExtraLogging(GroupIndex, Header.ShaderGroupIoHashes[GroupIndex], GroupEntry, ShaderIndex, ShaderEntry.ShaderGroupIndex, Header.ShaderHashes[ShaderIndex], UncompressedCode, GroupEntry.UncompressedSize, ShaderCode, DataSize);
-		ShaderCode = reinterpret_cast<uint8*>(UncompressedCode) + ShaderEntry.UncompressedOffsetInGroup;
+		GroupCode = DecodeShaderGroup(GroupIndex, ShaderIndex, ShaderCode, DataSize, MemStack, DecodedGroup);
+		ShaderCode = GroupCode + ShaderEntry.UncompressedOffsetInGroup;
 
 #if UE_SCA_VISUALIZE_SHADER_USAGE
 		for (uint32 ShaderIdxIdx = GroupEntry.ShaderIndicesOffset, StopBeforeIdxIdx = GroupEntry.ShaderIndicesOffset + GroupEntry.NumShaders; ShaderIdxIdx < StopBeforeIdxIdx; ++ShaderIdxIdx)
@@ -3580,30 +3784,16 @@ void FIoStoreShaderCodeArchive::VisitCreateShaderDesc(int32 ShaderIndex, bool bR
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FIoStoreShaderCodeArchive::MaterializeShader);
 		check(MaterializationTableRef);
-
-		// Shader runtime compression produces byte aligned records
-		FShaderRuntimeMaterializationInfo Info;
-		Info.bSourceByteAlignedRecords = IsShaderRuntimeByteAlignmentEnabled();
-		Info.Frequency = static_cast<EShaderFrequency>(ShaderEntry.Frequency);
-
-		// The cook stored the materialized container hash, the stitch passes it through
-		Info.bSign = false;
-		
-		if (!MaterializationTableRef->Materializer->Materialize(
-			TConstArrayView<uint8>(ShaderCode, ShaderSize),
-			MaterializationTableRef->CanonicalTable, 
-			Info,
-			MaterializedData
-		))
+		if (!MaterializeShader(GroupIndex, ShaderIndex, GroupCode, MaterializedData))
 		{
 			// Any failure is a total failure
 			UE_LOGF(LogShaderLibrary, Fatal, "Failed to materialize shader %d", ShaderIndex);
 		}
-		
+
 		ShaderCode = MaterializedData.GetData();
 		ShaderSize = MaterializedData.Num();
 	}
-	
+
 	auto MakeCreateShaderDesc = [this, IsGroupCompressed, ShaderCode, ShaderSize, ShaderIndex, &ShaderGroupData]() -> FRHICreateShaderDesc
 	{
 		if (IsGroupCompressed)
@@ -3630,6 +3820,7 @@ void FIoStoreShaderCodeArchive::VisitCreateShaderDesc(int32 ShaderIndex, bool bR
 	FRHICreateShaderDesc CreateShaderDesc = MakeCreateShaderDesc();
 	
 	Visitor(CreateShaderDesc);
+
 	DebugVisualizer.MarkCreatedForVisualization(ShaderIndex);
 
 	PreloadEntryPtr = nullptr;	

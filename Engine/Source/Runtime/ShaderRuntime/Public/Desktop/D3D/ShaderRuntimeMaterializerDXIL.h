@@ -10,6 +10,9 @@
 #include "Hash/xxhash.h"
 
 struct LLVMBlock;
+struct DXBCPhysicalBlockScan;
+struct DXILPhysicalBlockScan;
+struct DXStream;
 struct FMaterializationTableContext;
 struct FDematerializationTableContext;
 struct FModuleMaterializationContext;
@@ -29,6 +32,9 @@ public:
 	virtual void Discard(FShaderRuntimeCanonicalTable* Table) override;
 	virtual bool Dematerialize(const TConstArrayView<uint8>& ShaderCode, FShaderRuntimeCanonicalTable* Table, const FShaderRuntimeMaterializationInfo& Info, TArray<uint8>& Out) override;
 	virtual bool Materialize(const TConstArrayView<uint8>& ShaderCode, FShaderRuntimeCanonicalTable* Table, const FShaderRuntimeMaterializationInfo& Info, TArray<uint8>& Out) override;
+	virtual bool LayoutColumnShader(const FShaderRuntimeGroupShader& Shader, const FShaderRuntimeMaterializationInfo& Info, FShaderColumnWriter& Writer) override;
+	virtual bool SkipColumnShader(FShaderColumnCursors& Cursors, FShaderColumnGroupState& State) override;
+	virtual bool BuildColumnShader(FShaderColumnCursors& Cursors, FShaderColumnGroupState& State, FShaderRuntimeCanonicalTable* Table, const FShaderRuntimeMaterializationInfo& Info, TArray<uint8>& Out) override;
 	virtual bool PrecomputeContainerHash(TArrayView<uint8> ShaderCode, FShaderRuntimeCanonicalTable* Table, const FShaderRuntimeMaterializationInfo& Info) override;
 	virtual bool SurveyShapes(const TConstArrayView<uint8>& ShaderCode, FShaderRuntimeCanonicalTable* CommittedTable, FShaderRuntimeCanonicalTable* WorkerTable, const FShaderRuntimeMaterializationInfo& Info) override;
 	virtual bool HasShapeTable(FShaderRuntimeCanonicalTable* Table) override;
@@ -475,6 +481,9 @@ private:
 	uint32 MergeSymbolIdentity(FCanonicalTable* Dest, FCanonicalTable* Source, const LLVMCanonicalSymbol& SourceRecord, bool bRegisterHits);
 
 private:
+	bool MaterializeScanned(FModuleMaterializationContext& Context, DXBCPhysicalBlockScan& DXBCScan, DXILPhysicalBlockScan& Scan, const FShaderRuntimeMaterializationInfo& Info, int32 StreamReserveBytes, DXStream& Stream);
+
+private:
 	/** Record reference materialization */
 	EMaterializationResult MaterializeTypeReferences(FModuleMaterializationContext& Context, LLVMRecord& Record, bool bInCanonicalSpace);
 	EMaterializationResult MaterializeConstantReferences(FModuleMaterializationContext& Context, LLVMRecord& Record, bool bInCanonicalSpace);
@@ -485,6 +494,12 @@ private:
 	uint32_t MaterializeConstant(FModuleMaterializationContext& Context, uint32 CanonicalIndex);
 	uint32_t MaterializeMetadata(FModuleMaterializationContext& Context, uint32 CanonicalIndex);
 	uint32_t MaterializeKind(FModuleMaterializationContext& Context, uint32 CanonicalIndex);
+	
+	/** Exception, kind lists */
+	void MaterializeKindList(FModuleMaterializationContext& Context, const ANSICHAR* ListName, uint32 ListLength);
+
+	/** Symbol identity lookup, the kind lists materialize through it */
+	void BuildSymbolIdentities(FCanonicalTable* Table);
 	
 private:
 	struct FStats

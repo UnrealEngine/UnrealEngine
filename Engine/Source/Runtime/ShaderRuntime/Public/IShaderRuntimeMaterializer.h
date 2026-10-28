@@ -25,6 +25,19 @@ struct FShaderRuntimeMaterializationInfo
 	bool bSign = true;
 };
 
+struct FShaderRuntimeGroupShader
+{
+	/** Shader byte code */
+	TConstArrayView<uint8> ShaderCode;
+
+	/** Frequency of the shader */
+	EShaderFrequency Frequency = SF_NumBits;
+};
+
+class FShaderColumnWriter;
+struct FShaderColumnCursors;
+struct FShaderColumnGroupState;
+
 class IShaderRuntimeMaterializer
 {
 public:
@@ -54,6 +67,15 @@ public:
 	 * @return Success code
 	 */
 	virtual bool Materialize(const TConstArrayView<uint8>& ShaderCode, FShaderRuntimeCanonicalTable* Table, const FShaderRuntimeMaterializationInfo& Info, TArray<uint8>& Out) = 0;
+
+	/** Lay one clustered shader out into the column writer */
+	virtual bool LayoutColumnShader(const FShaderRuntimeGroupShader& Shader, const FShaderRuntimeMaterializationInfo& Info, FShaderColumnWriter& Writer) = 0;
+
+	/** Advance every column cursor past one shader */
+	virtual bool SkipColumnShader(FShaderColumnCursors& Cursors, FShaderColumnGroupState& State) = 0;
+
+	/** Materialize the shader the column cursors stand at */
+	virtual bool BuildColumnShader(FShaderColumnCursors& Cursors, FShaderColumnGroupState& State, FShaderRuntimeCanonicalTable* Table, const FShaderRuntimeMaterializationInfo& Info, TArray<uint8>& Out) = 0;
 
 	/**
 	 * Precompute the container hash, if any

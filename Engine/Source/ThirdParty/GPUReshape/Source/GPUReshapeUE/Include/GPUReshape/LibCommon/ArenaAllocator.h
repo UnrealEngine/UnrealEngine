@@ -4,8 +4,58 @@
 
 #include "CoreMinimal.h"
 #include "Containers/ContainerAllocationPolicies.h"
+#include "Containers/LockFreeList.h"
+#include "Containers/Ticker.h"
+
+#include <atomic>
 
 inline constexpr uint32 GBitcodeArenaNarrowAlignment = 8;
+inline constexpr SIZE_T GTransientPageBytes = 64 * 1024;
+
+class FTransientPagePool
+{
+public:
+	static GPURESHAPEUE_API void Startup();
+
+	static GPURESHAPEUE_API void Shutdown();
+
+	static GPURESHAPEUE_API uint8* Allocate();
+
+	static GPURESHAPEUE_API void Free(uint8* Page);
+
+private:
+	FTransientPagePool();
+
+	~FTransientPagePool();
+
+	uint8* AllocatePage();
+
+	void FreePage(uint8* Page);
+
+	bool Tick(float DeltaTime);
+
+	void TrimAll();
+
+	void TrimTo(int32 KeepPages);
+
+	/** Pages ready for reuse */
+	TLockFreePointerListUnordered<void, PLATFORM_CACHE_LINE_SIZE> FreePages;
+
+	/** Pages on the free list */
+	std::atomic<int32> FreeCount{0};
+
+	/** Pages handed out */
+	std::atomic<int32> UsedCount{0};
+
+	/** Most pages handed out since the last tick */
+	std::atomic<int32> PeakUsedCount{0};
+
+	/** Periodic trim */
+	FTSTicker::FDelegateHandle TickHandle;
+
+	/** Engine memory trim binding */
+	FDelegateHandle TrimHandle;
+};
 
 struct FBitcodeArenaBlock
 {
@@ -15,8 +65,8 @@ struct FBitcodeArenaBlock
 	/** Block size in bytes */
 	SIZE_T Bytes = 0;
 
-	/** Whether the block is a page of the engine page pool */
-	bool bPage = false;
+	/** Whether the block is a page of the transient page pool */
+	bool bPooled = false;
 };
 
 struct FBitcodeArenaPosition

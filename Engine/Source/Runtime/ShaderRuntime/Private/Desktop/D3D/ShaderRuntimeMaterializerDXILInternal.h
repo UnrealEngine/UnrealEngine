@@ -10,6 +10,7 @@
 #include "GPUReshape/LLVM/LLVMBlock.h"
 #include "GPUReshape/LibCommon/ArenaAllocator.h"
 #include "GPUReshape/LibCommon/LinearBlockAllocator.h"
+#include "ShaderRuntimeModulePermutingDXIL.h"
 
 /** Unique identifier for the canonical header record */
 static constexpr uint32 CanonicalGenericHeaderRecordId = 318372;
@@ -46,6 +47,12 @@ struct FMaterializationUnresolvedOperand
 	
 	/** Is this using signed rotations? */
 	bool bIsSigned = false;
+
+	/** Whether a forward reference carries its type */
+	bool bWithType = false;
+
+	/** Sidecar instruction the operand belongs to, none without a sidecar */
+	int32 SidecarInstruction = INDEX_NONE;
 };
 
 struct FMaterializationValueHeads
@@ -131,6 +138,18 @@ struct FModuleMaterializationContext
 
 	/** Function bodies stitched so far */
 	int32 StitchedFunctionBodies = 0;
+
+	/** Operand classification recorded for the exact layout, null when not needed */
+	FPermuteSidecar* Sidecar = nullptr;
+
+	/** Sidecar instruction being stitched, none outside instruction records */
+	int32 SidecarInstruction = INDEX_NONE;
+
+	/** The same instruction, null outside instruction records */
+	FPermuteInstruction* SidecarCurrent = nullptr;
+
+	/** First instruction value id of the body being stitched */
+	uint32 SidecarInstructionBase = 0;
 };
 
 template<typename A>

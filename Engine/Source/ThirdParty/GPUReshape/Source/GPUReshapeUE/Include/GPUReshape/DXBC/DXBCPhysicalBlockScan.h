@@ -92,6 +92,10 @@ public:
     	return sections[index].type;
     }
 
+	uint32_t GetSectionUnexposedType(uint32_t index) {
+    	return sections[index].unexposedType;
+    }
+
 	DXBCPhysicalBlock& GetPhysicalBlock(uint32_t index) {
     	return sections[index].block;
     }
