@@ -1399,6 +1399,8 @@ FString UPCGEditorSubsystem::GetNodeDataView(
 	FPCGDataViewJsonParameters& JsonParams = Params.GetMutable<FPCGDataViewJsonParameters>();
 	JsonParams.AttributeLayout = EPCGDataViewAttributeLayout::ByElement;
 	JsonParams.bPrettyJson = false;
+	JsonParams.bUseElementRange = (StartIndex != 0 || EndIndex != -1);
+	JsonParams.StartIndex = StartIndex;
 
 	const UPCGDataViewJsonConverter* Converter = GetDefault<UPCGDataViewJsonConverter>();
 
@@ -1432,6 +1434,18 @@ FString UPCGEditorSubsystem::GetNodeDataView(
 			DataView.Selection.Attributes.Add(FPCGAttributePropertySelector::CreateSelectorFromString<FPCGAttributePropertySelector>(AttributeName));
 		}
 
+		if (JsonParams.bUseElementRange)
+		{
+			const int32 NumElements = PCGHelpers::GetNumberOfElements(DataView.ViewedData);
+			if (StartIndex > NumElements)
+			{
+				UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Error: StartIndex (%d) out of bounds. Data has %d elements."), StartIndex, NumElements));
+				return {};
+			}
+
+			JsonParams.EndIndex = (EndIndex == -1) ? NumElements : EndIndex;
+		}
+
 		// Serialize to JSON string
 		TValueOrError<FString, FText> JsonResult = Converter->SerializeToString(DataView, Params);
 		if (JsonResult.HasError())
@@ -1440,47 +1454,7 @@ FString UPCGEditorSubsystem::GetNodeDataView(
 			return {};
 		}
 
-		FString JsonString = JsonResult.StealValue();
-
-		// @todo_pcg: FPCGDataView/FPCGDataViewSelection could support element ranges natively.
-		// Apply element range if needed
-		if (StartIndex != 0 || EndIndex != -1)
-		{
-			TSharedPtr<FJsonObject> JsonObject = Json::ParseJson(JsonString);
-			if (JsonObject)
-			{
-				const int32 NumElements = PCGHelpers::GetNumberOfElements(Data);
-
-				if (StartIndex < 0 || StartIndex > NumElements)
-				{
-					FString ErrorMessage = FString::Printf(TEXT("Error: StartIndex (%d) out of bounds. Data has %d elements."), StartIndex, NumElements);
-					UKismetSystemLibrary::RaiseScriptError(ErrorMessage);
-					return {};
-				}
-
-				const int32 EffectiveEnd = (EndIndex == -1) ? NumElements : FMath::Min(EndIndex, NumElements);
-
-				// Remove element_N fields outside [StartIndex, EffectiveEnd), preserving original numbering
-				for (int32 i = 0; i < NumElements; ++i)
-				{
-					if (i < StartIndex || i >= EffectiveEnd)
-					{
-						JsonObject->RemoveField(FString::Printf(TEXT("element_%d"), i));
-					}
-				}
-
-				JsonObject->SetNumberField(TEXT("totalElements"), NumElements);
-				JsonString = Json::ToJsonString(JsonObject);
-			}
-			else
-			{
-				FString ErrorMessage = FString::Printf(TEXT("Error: Failed to parse serialized JSON for range filtering (StartIndex=%d, EndIndex=%d)."), StartIndex, EndIndex);
-				UKismetSystemLibrary::RaiseScriptError(ErrorMessage);
-				return {};
-			}
-		}
-
-		SerializedItems.Add(MoveTemp(JsonString));
+		SerializedItems.Add(JsonResult.StealValue());
 	}
 
 	if (SerializedItems.IsEmpty())
