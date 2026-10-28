@@ -1004,7 +1004,14 @@ void FSkeletalMeshRenderData::InitStaticRayTracingGeometry(int32 LODIndex)
 				}
 				Initializer.Segments = GeometrySections;
 
-				if (LODIndex < SkelMeshRenderData->CurrentFirstLODIdx) // According to GetMeshElementsConditionallySelectable(), non-resident LODs should just be skipped
+				const bool bIsStreamableLOD = LODIndex < SkelMeshRenderData->LODRenderData.Num() - SkelMeshRenderData->NumInlinedLODs;
+				const bool bIsResidentLOD = LODIndex >= SkelMeshRenderData->CurrentFirstLODIdx; // According to GetMeshElementsConditionallySelectable(), non-resident LODs should just be skipped
+
+				// Streamable LODs created while ray tracing is disabled start as streaming destinations so the geometry manager streams them in
+				// once ray tracing is enabled, instead of building a geometry that the streamer doesn't track.
+				const bool bCreateAsStreamingDestination = !bIsResidentLOD || (bIsStreamableLOD && !IsRayTracingEnabled());
+
+				if (bCreateAsStreamingDestination)
 				{
 					Initializer.Type = ERayTracingGeometryInitializerType::StreamingDestination;
 				}
@@ -1026,9 +1033,9 @@ void FSkeletalMeshRenderData::InitStaticRayTracingGeometry(int32 LODIndex)
 
 				RayTracingGeometry.InitResource(RHICmdList);
 
-				if (LODIndex >= SkelMeshRenderData->CurrentFirstLODIdx && LODIndex < SkelMeshRenderData->LODRenderData.Num() - SkelMeshRenderData->NumInlinedLODs)
+				// Can still be created evicted if ray tracing got disabled after the check above: MakeResident() expects evicted geometries to not be streamed in.
+				if (bIsStreamableLOD && !bCreateAsStreamingDestination && !RayTracingGeometry.IsEvicted())
 				{
-					// If this LOD is not inlined and is currently streamed-in tag it as such
 					RayTracingGeometry.SetAsStreamedIn();
 				}
 
