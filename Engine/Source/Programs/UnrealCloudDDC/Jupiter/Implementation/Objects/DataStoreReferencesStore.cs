@@ -95,7 +95,7 @@ public class DataStoreReferencesStore : IReferencesStore
 		DataStorePartitionValue? value = await _refTable.FindAsync(keyspace, bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key), consistentRead: true, cancellationToken: cancellationToken);
 		if (value == null)
 		{
-			throw new RefNotFoundException(ns, bucket, key);
+			throw new Exception("value not available when finalizing");
 		}
 
 		value.Value.AsObject(out DataStoreRefRecord record);

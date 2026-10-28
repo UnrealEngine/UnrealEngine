@@ -16,6 +16,7 @@ using Jupiter.DataStore;
 using Jupiter.Implementation;
 using Jupiter.Implementation.Blob;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
@@ -55,7 +56,7 @@ public class DataStoreRefStorageTests
 		fixture.Settings.RefMergeWritesEnabled = native;
 		DataStoreRefRecord original = Record();
 		BlobId hash = BlobId.FromIoHash(original.BlobHash);
-		await Assert.ThrowsExactlyAsync<RefNotFoundException>(() => fixture.References.FinalizeAsync(Ns, Bucket, Ref, hash));
+		Assert.AreEqual("value not available when finalizing", (await Assert.ThrowsExactlyAsync<Exception>(() => fixture.References.FinalizeAsync(Ns, Bucket, Ref, hash))).Message);
 		await fixture.PutAsync(original, false);
 		DataStoreRefRecord before = fixture.LastRecord();
 		int appends = fixture.Appends.Count;
@@ -68,8 +69,51 @@ public class DataStoreRefStorageTests
 		Assert.AreEqual(before.Metadata.FreshnessUtcTicks, fixture.LastRecord().Metadata.FreshnessUtcTicks);
 		await fixture.References.DeleteAsync(Ns, Bucket, Ref);
 		appends = fixture.Appends.Count;
-		await Assert.ThrowsExactlyAsync<RefNotFoundException>(() => fixture.References.FinalizeAsync(Ns, Bucket, Ref, hash));
+		Assert.AreEqual("value not available when finalizing", (await Assert.ThrowsExactlyAsync<Exception>(() => fixture.References.FinalizeAsync(Ns, Bucket, Ref, hash))).Message);
 		Assert.AreEqual(appends, fixture.Appends.Count);
+	}
+
+	[TestMethod]
+	[DataRow(0, false)]
+	[DataRow(1, false)]
+	[DataRow(2, false)]
+	[DataRow(3, false)]
+	[DataRow(0, true)]
+	[DataRow(1, true)]
+	[DataRow(2, true)]
+	[DataRow(3, true)]
+	public async Task GalileoRepairsAConflictingPutAfterFinalizationAsync(int engine, bool native)
+	{
+		await using Fixture fixture = new(engine);
+		await using GalileoTelemetryCapture telemetry = new();
+		fixture.Settings.RefMergeWritesEnabled = native;
+		DataStoreRefRecord original = Record();
+		await fixture.PutAsync(original, false);
+		MemoryReferencesStore primary = new(Mock.Of<INamespacePolicyResolver>(r => r.GetPoliciesForNs(Ns) == new NamespacePolicy()));
+		Func<Task>? repair = null;
+		GalileoReferencesStore galileo = new(primary, fixture.References,
+			Mock.Of<IOptionsMonitor<GalileoSettings>>(o => o.CurrentValue == new GalileoSettings { Repair = true }),
+			NullLogger<GalileoReferencesStore>.Instance, telemetry.Telemetry, (_, callback) =>
+			{
+				repair = callback;
+				return Task.CompletedTask;
+			});
+		byte[] payload = [2, 3, 4];
+		BlobId hash = BlobId.FromBlob(payload);
+		await galileo.PutAsync(Ns, Bucket, Ref, hash, payload, false);
+		Assert.AreEqual(original.BlobHash, fixture.LastRecord().BlobHash, "The conflicting secondary PUT must not replace the resident payload.");
+		int appends = fixture.Appends.Count;
+		Assert.IsTrue((await galileo.FinalizeAsync(Ns, Bucket, Ref, hash)).IsComplete);
+		Assert.AreEqual(appends, fixture.Appends.Count, "Rejected finalization must not write before repair runs.");
+		Assert.IsFalse((await fixture.ReadAsync())!.Value.IsFinalized);
+		Assert.IsNotNull(repair);
+		await repair();
+		RefRecord? repaired = await fixture.References.TryGetAsync(Ns, Bucket, Ref, IReferencesStore.FieldFlags.IncludePayload, IReferencesStore.OperationFlags.BypassCache);
+		Assert.IsNotNull(repaired);
+		Assert.AreEqual(hash, repaired.BlobIdentifier);
+		CollectionAssert.AreEqual(payload, repaired.InlinePayload);
+		Assert.IsTrue(repaired.IsFinalized);
+		telemetry.AssertCounts("ref", Ns.ToString(), 1, 1, 1, 0);
 	}
 
 	[TestMethod]
@@ -105,7 +149,7 @@ public class DataStoreRefStorageTests
 		BlobId hash = BlobId.FromIoHash(original.BlobHash);
 		if (deleted)
 		{
-			await Assert.ThrowsExactlyAsync<RefNotFoundException>(() => service.FinalizeAsync(Ns, Bucket, Ref, hash));
+			Assert.AreEqual("value not available when finalizing", (await Assert.ThrowsExactlyAsync<Exception>(() => service.FinalizeAsync(Ns, Bucket, Ref, hash))).Message);
 			Assert.IsNull(await fixture.ReadAsync());
 		}
 		else

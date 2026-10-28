@@ -101,21 +101,42 @@ namespace Jupiter.Implementation
 			byte[] payload = !finalizeOnly && refRecord.InlinePayload is byte[] inlinePayload ? inlinePayload.AsSpan().ToArray() : Array.Empty<byte>();
 			BlobId blobIdentifier = refRecord.BlobIdentifier;
 			bool isFinalized = refRecord.IsFinalized;
+			RunRepairInBackground(ns, bucket, key, async () =>
+			{
+				if (finalizeOnly)
+				{
+					// Preserve mutation and freshness, and reject a different payload observed by finalization.
+					await _datastoreReferenceStore.FinalizeAsync(ns, bucket, key, blobIdentifier, CancellationToken.None);
+				}
+				else
+				{
+					await _datastoreReferenceStore.PutAsync(ns, bucket, key, blobIdentifier, payload, isFinalized, allowOverwrite: true, cancellationToken: CancellationToken.None);
+				}
+			});
+		}
+
+		private void RepairFromScyllaInBackground(NamespaceId ns, BucketId bucket, RefId key)
+		{
+			RunRepairInBackground(ns, bucket, key, async () =>
+			{
+				// A finalize request contains only a hash; repair from the current authoritative payload and state.
+				RefRecord? refRecord = await _scyllaReferenceStore.TryGetAsync(ns, bucket, key, IReferencesStore.FieldFlags.IncludePayload, IReferencesStore.OperationFlags.BypassCache, CancellationToken.None);
+				if (refRecord != null)
+				{
+					await _datastoreReferenceStore.PutAsync(ns, bucket, key, refRecord.BlobIdentifier, refRecord.InlinePayload ?? Array.Empty<byte>(), refRecord.IsFinalized, allowOverwrite: true, cancellationToken: CancellationToken.None);
+				}
+			});
+		}
+
+		private void RunRepairInBackground(NamespaceId ns, BucketId bucket, RefId key, Func<Task> repair)
+		{
 			_ = _runBackgroundTask("galileo.repair.ref", async () =>
 			{
 				try
 				{
 					// The repair must not be cancelled when the request completes or disconnects.
 					_telemetry.RecordAttempt("ref", ns);
-					if (finalizeOnly)
-					{
-						// Preserve mutation and freshness, and reject a different payload observed by finalization.
-						await _datastoreReferenceStore.FinalizeAsync(ns, bucket, key, blobIdentifier, CancellationToken.None);
-					}
-					else
-					{
-						await _datastoreReferenceStore.PutAsync(ns, bucket, key, blobIdentifier, payload, isFinalized, allowOverwrite: true, cancellationToken: CancellationToken.None);
-					}
+					await repair();
 					_telemetry.RecordCompleted("ref", ns, success: true);
 				}
 				catch (Exception e)
@@ -153,10 +174,13 @@ namespace Jupiter.Implementation
 		public async Task<RefWriteResult> FinalizeAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobIdentifier, CancellationToken cancellationToken = default)
 		{
 			Task<RefWriteResult> datastoreFinalize = _datastoreReferenceStore.FinalizeAsync(ns, bucket, key, blobIdentifier, cancellationToken);
+			bool scyllaFinalized = false;
 			try
 			{
 				// Scylla remains authoritative, including when the comparison store cannot finalize.
-				return await _scyllaReferenceStore.FinalizeAsync(ns, bucket, key, blobIdentifier, cancellationToken);
+				RefWriteResult result = await _scyllaReferenceStore.FinalizeAsync(ns, bucket, key, blobIdentifier, cancellationToken);
+				scyllaFinalized = result.IsComplete;
+				return result;
 			}
 			finally
 			{
@@ -166,6 +190,14 @@ namespace Jupiter.Implementation
 					if (!secondaryResult.IsComplete)
 					{
 						_logger.LogWarning("Datastore reference finalization reported {NeedsCount} missing dependencies.", secondaryResult.Needs.Length);
+					}
+				}
+				catch (ObjectHashMismatchException)
+				{
+					_telemetry.RecordMismatch("ref", ns);
+					if (scyllaFinalized && _settings.CurrentValue.Repair)
+					{
+						RepairFromScyllaInBackground(ns, bucket, key);
 					}
 				}
 				catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

@@ -148,7 +148,7 @@ public class GalileoMigrationTests
 			await repair.Run(token);
 			if (deleted)
 			{
-				throw new RefNotFoundException(ns, bucket, key);
+				throw new Exception("value not available when finalizing");
 			}
 			throw new ObjectHashMismatchException(ns, bucket, key, hash, new BlobId(new string('2', 40)));
 		});
@@ -543,6 +543,137 @@ public class GalileoMigrationTests
 		telemetry.AssertCounts("ref", s_namespace.ToString(), 0, 0, 0, 0);
 		datastore.Verify(s => s.TryGetAsync(s_namespace, s_bucket, s_ref, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None, It.IsAny<CancellationToken>()), Times.Once);
 		datastore.VerifyNoOtherCalls();
+	}
+
+	[TestMethod]
+	[DataRow(true, true, false)]
+	[DataRow(false, true, false)]
+	[DataRow(true, false, false)]
+	[DataRow(true, true, true)]
+	public async Task FinalizationMismatchRepairsCurrentScyllaStateInBackgroundAsync(bool finalized, bool inlinePayload, bool failRepair)
+	{
+		await using GalileoTelemetryCapture telemetry = new();
+		using AmbientRequest requestContext = new();
+		using BlockingRepair repair = new(failRepair);
+		using CancellationTokenSource request = new();
+		RepairLogger<GalileoReferencesStore> logger = new();
+		Mock<IReferencesStore> scylla = new(MockBehavior.Strict);
+		Mock<IReferencesStore> datastore = new(MockBehavior.Strict);
+		BlobId currentHash = new(new string('3', 40));
+		byte[]? payload = inlinePayload ? [1, 2, 3] : null;
+		RefRecord current = new(s_namespace, s_bucket, s_ref, DateTime.UtcNow, payload, currentHash, finalized);
+		TaskCompletionSource<RefWriteResult> primaryFinalize = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		TaskCompletionSource readStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		TaskCompletionSource<RefRecord?> currentRecord = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		scylla.Setup(s => s.FinalizeAsync(s_namespace, s_bucket, s_ref, s_blob, request.Token)).Returns(primaryFinalize.Task);
+		scylla.Setup(s => s.TryGetAsync(s_namespace, s_bucket, s_ref, IReferencesStore.FieldFlags.IncludePayload, IReferencesStore.OperationFlags.BypassCache, CancellationToken.None))
+			.Returns(() =>
+			{
+				Assert.IsNull(requestContext.Accessor.HttpContext);
+				readStarted.TrySetResult();
+				return currentRecord.Task;
+			});
+		datastore.Setup(s => s.FinalizeAsync(s_namespace, s_bucket, s_ref, s_blob, request.Token))
+			.ThrowsAsync(new ObjectHashMismatchException(s_namespace, s_bucket, s_ref, s_blob, new BlobId(new string('2', 40))));
+		datastore.Setup(s => s.PutAsync(s_namespace, s_bucket, s_ref, currentHash, It.Is<byte[]>(bytes => bytes.SequenceEqual(payload ?? Array.Empty<byte>())), finalized, true, CancellationToken.None))
+			.Returns(() => repair.Run(CancellationToken.None));
+		GalileoReferencesStore store = new(scylla.Object, datastore.Object, Settings(), logger, telemetry.Telemetry, telemetry.Run);
+		Task<RefWriteResult> finalize = store.FinalizeAsync(s_namespace, s_bucket, s_ref, s_blob, request.Token);
+		try
+		{
+			Assert.AreEqual(0, telemetry.ScheduledCount, "Repair must wait for authoritative finalization.");
+			primaryFinalize.SetResult(RefWriteResult.Complete);
+			Assert.AreSame(RefWriteResult.Complete, await finalize.WaitAsync(s_timeout));
+			await readStarted.Task.WaitAsync(s_timeout);
+			Assert.IsFalse(telemetry.IsCompleted, "The response must not wait for the authoritative repair read.");
+			Assert.AreSame(requestContext.Context, requestContext.Accessor.HttpContext);
+			await request.CancelAsync();
+			currentRecord.SetResult(current);
+			await repair.Started.Task.WaitAsync(s_timeout);
+			Assert.IsNull(repair.HttpContext);
+			Assert.IsFalse(repair.Token.CanBeCanceled);
+			Assert.IsFalse(telemetry.IsCompleted, "The response must not wait for the repair write.");
+		}
+		finally
+		{
+			primaryFinalize.TrySetResult(RefWriteResult.Complete);
+			currentRecord.TrySetResult(current);
+			repair.Release();
+			await telemetry.DrainAsync();
+		}
+		telemetry.AssertCounts("ref", s_namespace.ToString(), 1, 1, failRepair ? 0 : 1, failRepair ? 1 : 0);
+		Assert.AreEqual(failRepair ? 1 : 0, logger.Errors);
+		Assert.AreEqual(0, logger.NonErrors);
+		scylla.VerifyAll();
+		datastore.VerifyAll();
+	}
+
+	[TestMethod]
+	[DataRow(false, 0)]
+	[DataRow(true, 1)]
+	[DataRow(true, 2)]
+	[DataRow(true, 3)]
+	public async Task FinalizationMismatchHonorsRepairSettingAndPrimaryOutcomeAsync(bool repairEnabled, int primaryOutcome)
+	{
+		await using GalileoTelemetryCapture telemetry = new();
+		Mock<IReferencesStore> scylla = new(MockBehavior.Strict);
+		Mock<IReferencesStore> datastore = new(MockBehavior.Strict);
+		RefWriteResult result = primaryOutcome == 1 ? new(new ContentHash[] { s_blob }) : RefWriteResult.Complete;
+		Exception failure = primaryOutcome == 3 ? new OperationCanceledException() : new InvalidOperationException("Scylla failed");
+		scylla.Setup(s => s.FinalizeAsync(s_namespace, s_bucket, s_ref, s_blob, CancellationToken.None))
+			.Returns(primaryOutcome >= 2 ? Task.FromException<RefWriteResult>(failure) : Task.FromResult(result));
+		datastore.Setup(s => s.FinalizeAsync(s_namespace, s_bucket, s_ref, s_blob, CancellationToken.None))
+			.ThrowsAsync(new ObjectHashMismatchException(s_namespace, s_bucket, s_ref, s_blob, new BlobId(new string('2', 40))));
+		GalileoReferencesStore store = new(scylla.Object, datastore.Object, Settings(repair: repairEnabled), new RepairLogger<GalileoReferencesStore>(), telemetry.Telemetry, telemetry.Run);
+		if (primaryOutcome >= 2)
+		{
+			Exception observed = await Assert.ThrowsAsync<Exception>(() => store.FinalizeAsync(s_namespace, s_bucket, s_ref, s_blob));
+			Assert.AreSame(failure, observed);
+		}
+		else
+		{
+			Assert.AreSame(result, await store.FinalizeAsync(s_namespace, s_bucket, s_ref, s_blob));
+		}
+		Assert.AreEqual(0, telemetry.ScheduledCount);
+		telemetry.AssertCounts("ref", s_namespace.ToString(), 1, 0, 0, 0);
+		scylla.VerifyAll();
+		datastore.VerifyAll();
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task FinalizationRepairDoesNotWriteWhenScyllaIsMissingOrUnavailableAsync(bool missing)
+	{
+		await using GalileoTelemetryCapture telemetry = new();
+		RepairLogger<GalileoReferencesStore> logger = new();
+		Mock<IReferencesStore> scylla = new(MockBehavior.Strict);
+		Mock<IReferencesStore> datastore = new(MockBehavior.Strict);
+		scylla.Setup(s => s.FinalizeAsync(s_namespace, s_bucket, s_ref, s_blob, CancellationToken.None)).ReturnsAsync(RefWriteResult.Complete);
+		scylla.Setup(s => s.TryGetAsync(s_namespace, s_bucket, s_ref, IReferencesStore.FieldFlags.IncludePayload, IReferencesStore.OperationFlags.BypassCache, CancellationToken.None))
+			.Returns(missing ? Task.FromResult<RefRecord?>(null) : Task.FromException<RefRecord?>(new InvalidOperationException("Scylla unavailable")));
+		datastore.Setup(s => s.FinalizeAsync(s_namespace, s_bucket, s_ref, s_blob, CancellationToken.None))
+			.ThrowsAsync(new ObjectHashMismatchException(s_namespace, s_bucket, s_ref, s_blob, new BlobId(new string('2', 40))));
+		GalileoReferencesStore store = new(scylla.Object, datastore.Object, Settings(), logger, telemetry.Telemetry, telemetry.Run);
+		Assert.AreSame(RefWriteResult.Complete, await store.FinalizeAsync(s_namespace, s_bucket, s_ref, s_blob));
+		await telemetry.DrainAsync();
+		telemetry.AssertCounts("ref", s_namespace.ToString(), 1, 1, missing ? 1 : 0, missing ? 0 : 1);
+		Assert.AreEqual(missing ? 0 : 1, logger.Errors);
+		datastore.Verify(s => s.PutAsync(It.IsAny<NamespaceId>(), It.IsAny<BucketId>(), It.IsAny<RefId>(), It.IsAny<BlobId>(), It.IsAny<byte[]>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+	}
+
+	[TestMethod]
+	public async Task SuccessfulFinalizationDoesNotScheduleRepairAsync()
+	{
+		await using GalileoTelemetryCapture telemetry = new();
+		Mock<IReferencesStore> scylla = new(MockBehavior.Strict);
+		Mock<IReferencesStore> datastore = new(MockBehavior.Strict);
+		scylla.Setup(s => s.FinalizeAsync(s_namespace, s_bucket, s_ref, s_blob, CancellationToken.None)).ReturnsAsync(RefWriteResult.Complete);
+		datastore.Setup(s => s.FinalizeAsync(s_namespace, s_bucket, s_ref, s_blob, CancellationToken.None)).ReturnsAsync(RefWriteResult.Complete);
+		GalileoReferencesStore store = new(scylla.Object, datastore.Object, Settings(), new RepairLogger<GalileoReferencesStore>(), telemetry.Telemetry, telemetry.Run);
+		Assert.AreSame(RefWriteResult.Complete, await store.FinalizeAsync(s_namespace, s_bucket, s_ref, s_blob));
+		Assert.AreEqual(0, telemetry.ScheduledCount);
+		telemetry.AssertCounts("ref", s_namespace.ToString(), 0, 0, 0, 0);
 	}
 
 	private static IOptionsMonitor<GalileoSettings> Settings(bool writeOnly = false, bool repair = true)
