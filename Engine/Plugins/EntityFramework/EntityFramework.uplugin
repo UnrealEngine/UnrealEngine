@@ -18,6 +18,10 @@
 					"TestPlugin": "SceneGraphTests"
 				}
 			]
+		},
+		{
+			"TestPlugin": "SceneGraphAnimationTests",
+			"Suites": [ "USGAnimationUProjectSuite" ]
 		}
 	],
 	"CreatedBy": "Epic Games, Inc.",
