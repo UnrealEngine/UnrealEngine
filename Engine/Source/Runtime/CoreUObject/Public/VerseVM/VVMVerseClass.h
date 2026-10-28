@@ -233,7 +233,7 @@ public:
 	/**
 	 * Computes the `VCLASS_HasTransientSubobjects` class trait from the CDO's default-initialized subobject
 	 * references and updates post-load subobject instancing to match.
-	*/
+	 */
 	UE_INTERNAL COREUOBJECT_API void ComputeTransientSubobjectsTrait(UObject* InCDO);
 
 	//~ Begin UObject interface
