@@ -174,21 +174,21 @@ void MatrixConvergence(in FMatrix A, out float ConvergenceCriteria)
 }
 
 
-void MatrixNegate(inout FMatrix Matrix)
+void MatrixNegate(inout FMatrix InMatrix)
 {
 	for (int i = 0; i < FULL_MATRIX_SIZE; ++i)
 	{
-		Matrix.M[i] = DFNegate(Matrix.M[i]);
+		InMatrix.M[i] = DFNegate(InMatrix.M[i]);
 	}
 }
 
-FMatrix Copy(in FMatrix Matrix)
+FMatrix Copy(in FMatrix InMatrix)
 {
 	FMatrix Out;
 
 	for (int i = 0; i < FULL_MATRIX_SIZE; ++i)
 	{
-		Out.M[i] = Matrix.M[i];
+		Out.M[i] = InMatrix.M[i];
 	}
 
 	return Out;
@@ -235,33 +235,33 @@ void SwapIntVector(inout int V[MATRIX_DIM], int i, int j)
 	V[j] = Tmp;
 }
 
-void SwampColumn(inout FMatrix Matrix, int i, int j)
+void SwampColumn(inout FMatrix InMatrix, int i, int j)
 {
 	FDFScalar Tmp;
 	for (int row = 0; row < MATRIX_DIM; ++row)
 	{
-		Tmp = Matrix.M[row * MATRIX_DIM + i];
-		Matrix.M[row * MATRIX_DIM + i] = Matrix.M[row * MATRIX_DIM + j];
-		Matrix.M[row * MATRIX_DIM + j] = Tmp;
+		Tmp = InMatrix.M[row * MATRIX_DIM + i];
+		InMatrix.M[row * MATRIX_DIM + i] = InMatrix.M[row * MATRIX_DIM + j];
+		InMatrix.M[row * MATRIX_DIM + j] = Tmp;
 	}
 }
 
-FMatrix SelectSubMatrix(in FMatrix Matrix, int StartRowColumnIndex)
+FMatrix SelectSubMatrix(in FMatrix InMatrix, int StartRowColumnIndex)
 {
 	FMatrix Ret;
 	for (int j = StartRowColumnIndex; j < MATRIX_DIM; ++j)
 	{
 		for (int k = StartRowColumnIndex; k < MATRIX_DIM; ++k)
 		{
-			Ret.M[(j - StartRowColumnIndex) * MATRIX_DIM + (k - StartRowColumnIndex)] = Matrix.M[j * MATRIX_DIM + k];
+			Ret.M[(j - StartRowColumnIndex) * MATRIX_DIM + (k - StartRowColumnIndex)] = InMatrix.M[j * MATRIX_DIM + k];
 		}
 	}
 	return Ret;
 }
 
-int GetPivot(in FMatrix Matrix, int N)
+int GetPivot(in FMatrix InMatrix, int N)
 {
-	FNFORVector Vector;
+	FNFORVector Vec;
 
 	FDFScalar MaxNorm = DFPromote(-1.0f);
 	int MaxIndex = 0;
@@ -270,9 +270,9 @@ int GetPivot(in FMatrix Matrix, int N)
 	{
 		for (int row = 0; row < N; ++row)
 		{
-			Vector.V[row] = Matrix.M[row * MATRIX_DIM + column];
+			Vec.V[row] = InMatrix.M[row * MATRIX_DIM + column];
 		}
-		FDFScalar L2Norm = GetNFORVectorNorm2(Vector.V, N);
+		FDFScalar L2Norm = GetNFORVectorNorm2(Vec.V, N);
 		if (DFGreater(L2Norm, MaxNorm))
 		{
 			MaxNorm = L2Norm;
