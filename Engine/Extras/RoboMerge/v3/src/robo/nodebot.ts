@@ -903,6 +903,26 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		}
 	}
 
+	// The checks the skip buttons make before offering a skip, for callers that skip without them
+	checkSkip(changeCl: number, targetBranchName: string): OperationResult {
+		const relevantEdge = this.getImmediateEdge(targetBranchName)
+		if (!relevantEdge) {
+			return { success: false, message: `${this.fullName}: Cannot find edge for branch "${targetBranchName}"` }
+		}
+		if (relevantEdge.disallowSkip) {
+			return { success: false, message: `Skipping is disabled for ${targetBranchName}` }
+		}
+		const blockageInfo = relevantEdge.isBlocked ? relevantEdge.pauseState.blockagePauseInfo as BlockagePauseInfo : null
+		if (!blockageInfo || blockageInfo.change !== changeCl) {
+			return { success: false, message: `${targetBranchName} is not blocked at CL ${changeCl}` }
+		}
+		const alreadyMerged = this.blockageAlreadyMerged(relevantEdge, changeCl, relevantEdge.targetBranch)
+		if (alreadyMerged) {
+			return { success: false, message: alreadyMerged }
+		}
+		return { success: true, message: 'ok' }
+	}
+
 	async createShelf(owner: string, workspace: string, changeCl: number, targetBranchName: string, skipAfterShelf = false, ownerEmail?: string): Promise<OperationResult> {
 		// Ensure this is a valid request
 		// Parameter validation (should not be blank)
@@ -2070,10 +2090,11 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		return pauseInfo;
 	}
 
-	acknowledgeConflict(acknowledger: string, changeCl: number, pauseState: PauseState, blockageInfo: BlockagePauseInfo) : OperationResult {
-		// Attempt to acknowledge conflict requested
-		if (this.conflicts.acknowledgeConflict(acknowledger, changeCl)) {
-			const message = `${acknowledger} acknowledges blockage specified by CL ${changeCl} on ${this.fullName}`
+	// Edges pass their target, so only that edge's conflict is (un)acknowledged
+	acknowledgeConflict(acknowledger: string, changeCl: number, pauseState: PauseState, blockageInfo: BlockagePauseInfo, targetBranch?: Branch) : OperationResult {
+		const where = targetBranch ? `${this.fullName} -> ${targetBranch.name}` : this.fullName
+		if (this.conflicts.acknowledgeConflict(acknowledger, changeCl, targetBranch)) {
+			const message = `${acknowledger} acknowledges blockage specified by CL ${changeCl} on ${where}`
 			this.nodeBotLogger.info(message)
 
 			// If our current pause state corresponds to this conflict, update the pause info for the website
@@ -2084,14 +2105,15 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			return { success: true, message }
 		} 
 		else {
-			const message = `Cannot acknowledge for ${acknowledger} -- No conflict found on ${this.fullName} with CL ${changeCl}.`
+			const message = `Cannot acknowledge for ${acknowledger} -- No conflict found on ${where} with CL ${changeCl}.`
 			this.nodeBotLogger.error(message)
 			return { success: false, message }
 		}
 	}
-	unacknowledgeConflict(changeCl: number, pauseState: PauseState, blockageInfo: BlockagePauseInfo) : OperationResult {
-		if (this.conflicts.unacknowledgeConflict(changeCl)) {
-			const message = `The blockage specified by CL ${changeCl} in ${this.fullName} has been unacknowledged.`
+	unacknowledgeConflict(changeCl: number, pauseState: PauseState, blockageInfo: BlockagePauseInfo, targetBranch?: Branch) : OperationResult {
+		const where = targetBranch ? `${this.fullName} -> ${targetBranch.name}` : this.fullName
+		if (this.conflicts.unacknowledgeConflict(changeCl, targetBranch)) {
+			const message = `The blockage specified by CL ${changeCl} in ${where} has been unacknowledged.`
 			this.nodeBotLogger.info(message)
 
 			// If our current pause state corresponds to this conflict, update the pause info for the website
@@ -2102,7 +2124,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			return { success: true, message }
 		} 
 		else {
-			const message = `Cannot unacknowledge -- No conflict found on ${this.fullName} with CL ${changeCl}.`
+			const message = `Cannot unacknowledge -- No conflict found on ${where} with CL ${changeCl}.`
 			this.nodeBotLogger.error(message)
 			return { success: false, message }
 		}

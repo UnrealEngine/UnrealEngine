@@ -51,6 +51,10 @@ export const EDGE_OP_REQUIRES: {[op: string]: string[]} = {
 	pause: ['msg'],
 	unpause: [],
 	retry: [],
+	reconsider: ['cl'],
+	acknowledge: ['cl'],
+	unacknowledge: ['cl'],
+	skip: ['cl', 'reason'],
 	set_last_cl: ['cl', 'reason'],
 	set_gate_cl: ['cl', 'reason'],
 	set_temp_gate: ['cl', 'reason'],
@@ -216,9 +220,9 @@ export const MCP_TOOLS: MCPTool[] = [
 - **pause**: Manually pause merges on a branch. Requires 'msg' (reason).
 - **unpause**: Resume a manually paused branch.
 - **retry**: Retry a blocked merge. Unblocks the branch and re-attempts the failed merge.
-- **reconsider**: Queue a changelist for re-evaluation. Requires 'cl'.
-- **acknowledge**: Acknowledge a conflict (marks it as seen, does not resolve). Requires 'cl'.
-- **unacknowledge**: Remove acknowledgement from a conflict. Requires 'cl'.
+- **reconsider**: Queue a changelist for re-evaluation for all of its targets from this branch. Requires 'cl'. Use edge_op reconsider for one edge.
+- **acknowledge**: Acknowledge a blockage of the branch itself, such as a syntax error (marks it as seen, does not resolve). Requires 'cl'. A merge conflict blocks an edge, not the branch: acknowledge it with edge_op.
+- **unacknowledge**: Remove acknowledgement from a blockage of the branch itself. Requires 'cl'.
 
 GOVERNANCE: These operations affect merge pipelines across the organization. Pause/unpause affect all developers merging through the branch. Use with care.`,
 		inputSchema: {
@@ -246,7 +250,11 @@ GOVERNANCE: These operations affect merge pipelines across the organization. Pau
 - **pause**: Manually pause merges on this edge. Requires 'msg' (reason).
 - **unpause**: Resume a manually paused edge.
 - **retry**: Retry a blocked edge merge.
-- **set_last_cl**: Force the last processed CL on an edge. Requires 'cl' and 'reason'. WARNING: This skips changelists — changes between the old and new CL will NOT be merged.
+- **reconsider**: Queue a changelist for re-evaluation on this edge only. Requires 'cl'.
+- **acknowledge**: Acknowledge a conflict blocking this edge (marks it as seen, does not resolve). Requires 'cl', the blocked changelist. Other edges blocked by the same changelist are not affected.
+- **unacknowledge**: Remove acknowledgement from a conflict blocking this edge. Requires 'cl'.
+- **skip**: Skip the changelist blocking this edge, so it is never merged to the target, and clear the blockage (a manual pause stays). Requires 'cl' (the blocked changelist) and 'reason'; 'skipReasonCode' is optional. Refused unless this edge is blocked at that changelist, allows skipping, and the changelist has not already been merged to the target (by a stomp, approve, submitted shelf or the like) while the edge waits to pick it up.
+- **set_last_cl**: Force the last processed CL on an edge. Requires 'cl' and 'reason'. WARNING: This skips changelists — changes between the old and new CL will NOT be merged. To skip a blocked changelist use skip.
 - **set_gate_cl**: Set the gate CL for an edge. Requires 'cl' and 'reason'.
 - **set_temp_gate**: Hold this edge at a CL temporarily, without changing the configured gate. Requires 'cl' and 'reason'.
 - **remove_temp_gate**: Lift a temporary gate so merges resume from the configured gate. Requires 'reason'.
@@ -263,9 +271,14 @@ GOVERNANCE: set_last_cl is particularly dangerous as it can cause changelists to
 					description: 'Operation to execute.',
 					enum: Object.keys(EDGE_OP_REQUIRES)
 				},
-				cl: {type: 'integer', minimum: MIN_CL, maximum: MAX_CL, description: 'Changelist number. Required for set_last_cl, set_gate_cl and set_temp_gate.'},
+				cl: {type: 'integer', minimum: MIN_CL, maximum: MAX_CL, description: 'Changelist number. Required for every operation except pause, unpause, retry and remove_temp_gate.'},
 				msg: {type: 'string', maxLength: MAX_TEXT, description: 'Reason. Required for pause.'},
-				reason: {type: 'string', maxLength: MAX_TEXT, description: 'Reason. Required for set_last_cl, set_gate_cl, set_temp_gate and remove_temp_gate.'}
+				reason: {type: 'string', maxLength: MAX_TEXT, description: 'Reason. Required for skip, set_last_cl, set_gate_cl, set_temp_gate and remove_temp_gate.'},
+				skipReasonCode: {
+					type: 'string',
+					enum: ['willredo', 'notrelevant'],
+					description: "For skip: 'willredo' if the change will be redone by hand in the target, 'notrelevant' if the target does not need it."
+				}
 			},
 			required: ['bot', 'node', 'edge', 'operation'],
 			additionalProperties: false

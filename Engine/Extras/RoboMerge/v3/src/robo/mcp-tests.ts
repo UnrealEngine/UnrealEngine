@@ -778,6 +778,21 @@ export async function runTests(parentLogger: ContextualLogger) {
 		{bot: 'UE5', node: 'Main', edge: 'Dev', operation: 'set_last_cl', cl: 9, reason: 'because'}, ctx())
 	assert(lastCall!.args[4].reason === 'because', 'set_last_cl forwards reason')
 	assert(lastCall!.args[4].tags === 'fte', 'write queries carry the caller tags')
+	for (const operation of ['acknowledge', 'unacknowledge', 'reconsider']) {
+		await dispatch('edge_op', {bot: 'UE5', node: 'Main', edge: 'Dev', operation, cl: 11}, ctx())
+		assert(lastCall!.msg === 'doEdgeOp' && lastCall!.args[2] === 'Dev' && lastCall!.args[3] === operation
+			&& lastCall!.args[4].cl === '11', `edge ${operation} reaches the edge with its cl`)
+	}
+	await dispatch('edge_op',
+		{bot: 'UE5', node: 'Main', edge: 'Dev', operation: 'skip', cl: 12, reason: 'r', skipReasonCode: 'willredo'}, ctx())
+	assert(lastCall!.args[3] === 'skip' && lastCall!.args[4].cl === '12' && lastCall!.args[4].reason === 'r'
+		&& lastCall!.args[4].skipReasonCode === 'willredo', 'edge skip forwards cl, reason and reason code')
+	assert((await dispatch('edge_op', {bot: 'UE5', node: 'Main', edge: 'Dev', operation: 'skip', cl: 12}, ctx())).statusCode === 400,
+		'a skip without a reason is refused')
+	assert((await dispatch('edge_op', {bot: 'UE5', node: 'Main', edge: 'Dev', operation: 'skip', cl: 12, reason: 'r',
+		skipReasonCode: 'bogus'}, ctx())).statusCode === 400, 'an unknown skip reason code is refused')
+	assert((await dispatch('edge_op', {bot: 'UE5', node: 'Main', edge: 'Dev', operation: 'set_last_cl', cl: 12, reason: 'r',
+		skipReasonCode: 'willredo'}, ctx())).statusCode === 400, 'only a skip carries a reason code')
 
 	testName = 'string arguments are bounded'
 	assert((await dispatch('node_op',

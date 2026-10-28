@@ -264,7 +264,11 @@ export async function dispatchTool(
 			if (opError) {
 				return badRequest(opError)
 			}
-			const query = withArgs(baseQuery(ctx), args, ['cl', 'msg', 'reason'])
+			// a reason code marks a skipped conflict for Jira, so only a skip may carry one
+			if (args.skipReasonCode !== undefined && args.operation !== 'skip') {
+				return badRequest('skipReasonCode is only valid for skip')
+			}
+			const query = withArgs(baseQuery(ctx), args, ['cl', 'msg', 'reason', 'skipReasonCode'])
 			return await ctx.sendMessage('doEdgeOp', [args.bot, args.node, args.edge, args.operation, query])
 		}
 

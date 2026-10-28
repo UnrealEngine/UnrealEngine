@@ -2072,11 +2072,11 @@ class EdgeBotImpl extends PerforceStatefulBot {
 	}
 
 	acknowledgeConflict(acknowledger: string, changeCl: number, pauseState: PauseState, blockageInfo: BlockagePauseInfo) {
-		return this.sourceNode.acknowledgeConflict(acknowledger, changeCl, pauseState, blockageInfo)
+		return this.sourceNode.acknowledgeConflict(acknowledger, changeCl, pauseState, blockageInfo, this.targetBranch)
 	}
 
 	unacknowledgeConflict(changeCl: number, pauseState: PauseState, blockageInfo: BlockagePauseInfo) {
-		return this.sourceNode.unacknowledgeConflict(changeCl, pauseState, blockageInfo)
+		return this.sourceNode.unacknowledgeConflict(changeCl, pauseState, blockageInfo, this.targetBranch)
 	}
 }
 

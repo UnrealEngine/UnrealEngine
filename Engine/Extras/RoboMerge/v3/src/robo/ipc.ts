@@ -791,7 +791,7 @@ export class IPC {
 	/** Operations that act on one conflict, which is what a moved button or link names. */
 	private static isConflictOperation(operation: string, query: Query) {
 		return ['acknowledge', 'unacknowledge', 'create_shelf', 'verifystomp', 'stompchanges', 'verifyunlock',
-			'unlockchanges', 'approve', 'approveinfo', 'submit_shelf'].indexOf(operation) >= 0
+			'unlockchanges', 'approve', 'approveinfo', 'submit_shelf', 'skip'].indexOf(operation) >= 0
 			|| (operation === 'set_last_cl' && query.isSkip === 'true')
 	}
 
@@ -890,7 +890,21 @@ export class IPC {
 			}
 			return OPERATION_SUCCESS
 
+		// skip: set_last_cl to the blocked cl, flagged as a skip as the web and Slack skips do
+		case 'skip':
 		case 'set_last_cl':
+			if (operation === 'skip' && !edgeName) {
+				return {statusCode: 400, message: 'Only valid to call for an edge'}
+			}
+			// A plain set_last_cl may pass a blocked cl or a disallowSkip edge by design; a skip may not
+			if (edgeName && (operation === 'skip' || query.isSkip === 'true')) {
+				const skipCheck = bot.checkSkip(parseInt(query.cl), edgeName)
+				if (!skipCheck.success) {
+					return {statusCode: 400, message: skipCheck.message}
+				}
+				query = {...query, isSkip: 'true'}
+			}
+
 			cl = parseInt(query.cl)
 
 			if (isNaN(cl)) {
@@ -1215,6 +1229,9 @@ export class IPC {
 			return { statusCode: 200, message: JSON.stringify(approvalInfoResult) }
 
 		case 'bypassgatewindow':
+			if (!edge) {
+				return {statusCode: 400, message: 'Only valid to call for an edge'}
+			}
 			const sense = query.sense.toLowerCase().startsWith('t');
 			const prefix = sense ? 'en' : 'dis'
 			this.ipcLogger.info(`${query.who} ${prefix}abled gate window bypass on ${nodeName}->${edgeName}`)
