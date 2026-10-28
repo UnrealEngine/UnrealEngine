@@ -199,10 +199,10 @@ public:
 	// It is set when the Texture's landscape component is registered.
 	TObjectPtr<ULandscapeHeightmapTextureEdgeFixup> EdgeFixup;
 
-	#if WITH_EDITORONLY_DATA
+	#if WITH_EDITOR
 	static ULandscapeTextureStorageProviderFactory* ApplyTo(UTexture2D* InTargetTexture, const FVector& InLandsapeGridScale, int32 InHeightmapCompressionMipThreshold, int32 InNumSubsections, int32 InSubsectionSizeQuads);
 	void UpdateCompressedDataFromSource(UTexture2D* InTargetTexture, const FVector& InLandsapeGridScale, int32 InHeightmapCompressionMipThreshold, int32 InNumSubsections, int32 InSubsectionSizeQuads);
-	#endif // WITH_EDITORONLY_DATA
+	#endif // WITH_EDITOR
 
 	void SetupEdgeFixup(ULandscapeHeightmapTextureEdgeFixup* EdgeFixup);
 

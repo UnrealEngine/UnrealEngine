@@ -302,9 +302,10 @@ TSharedPtr<FHeightmapTextureEdgeSnapshot> FHeightmapTextureEdgeSnapshot::CreateE
 	using namespace UE::Landscape;
 
 	FTextureSource& Source = InHeightmap->Source;
-	check(Source.IsValid());
 	check(Source.GetSizeX() == Source.GetSizeY());
 
+	// Don't reset an unreadable source here: the caller holds the group's lock, which this heightmap's streaming takes to patch mip edges
+	// (see FLandscapeTextureMipEdgeOverrideProvider::PollMips), so rebuilding the resource would wait on it. The capture just fails.
 	TArray64<uint8> MipData;
 	if (!Source.GetMipData(MipData, 0))
 	{

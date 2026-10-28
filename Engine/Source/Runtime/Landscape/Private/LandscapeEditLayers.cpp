@@ -542,6 +542,23 @@ struct FLandscapeEditLayerWeightmapPaintLayerInfo
 namespace UE::Landscape::Private
 {
 #if WITH_EDITOR
+	// Requests a landscape heightmap/weightmap to be fully streamed in for the edit layers merge. Unlike the plain streaming manager request (which
+	// remains appropriate for material/brush dependency textures), this handles the case of a texture whose build failed (e.g. an undecodable source
+	// that isn't in the DDC) : it has no resource but counts as fully streamed in, so it is reset to default data and rebuilt first.
+	static bool PrepareLandscapeTextureResourceForEdit(FLandscapeTextureStreamingManager& InStreamingManager, UTexture2D* InTexture, bool bInWaitForStreaming)
+	{
+		bool bIsReady = InStreamingManager.RequestTextureFullyStreamedInForever(InTexture, bInWaitForStreaming);
+		// Without rendering, no texture has a resource (see UTexture::UpdateResource)
+		if (bIsReady && (InTexture->GetResource() == nullptr) && FApp::CanEverRender())
+		{
+			if (ResetTextureSourceIfUnreadable(InTexture))
+			{
+				bIsReady = InStreamingManager.RequestTextureFullyStreamedInForever(InTexture, bInWaitForStreaming);
+			}
+		}
+		return bIsReady;
+	}
+
 	static FFileHelper::EColorChannel GetWeightmapColorChannel(const FWeightmapLayerAllocationInfo& AllocInfo)
 	{
 		FFileHelper::EColorChannel ColorChannelMapping[] = { FFileHelper::EColorChannel::R, FFileHelper::EColorChannel::G, FFileHelper::EColorChannel::B, FFileHelper::EColorChannel::A };
@@ -1874,7 +1891,7 @@ bool ALandscape::PrepareTextureResources(bool bInWaitForStreaming)
 			UTexture2D* ComponentHeightmap = Component->GetHeightmap();
 			check(ComponentHeightmap != nullptr);
 			{
-				bool bIsTextureReady = TextureStreamingManager->RequestTextureFullyStreamedInForever(ComponentHeightmap, bInWaitForStreaming);
+				bool bIsTextureReady = UE::Landscape::Private::PrepareLandscapeTextureResourceForEdit(*TextureStreamingManager, ComponentHeightmap, bInWaitForStreaming);
 				if (!bIsTextureReady)
 				{
 					StreamingInTexturesAfter.Add(ComponentHeightmap);
@@ -1895,7 +1912,7 @@ bool ALandscape::PrepareTextureResources(bool bInWaitForStreaming)
 			{
 				check(ComponentWeightmap != nullptr);
 
-				bool bIsTextureReady = TextureStreamingManager->RequestTextureFullyStreamedInForever(ComponentWeightmap, bInWaitForStreaming);
+				bool bIsTextureReady = UE::Landscape::Private::PrepareLandscapeTextureResourceForEdit(*TextureStreamingManager, ComponentWeightmap, bInWaitForStreaming);
 				// If the texture is not ready, start tracking its state changes to be notified when it's fully streamed in : 
 				if (!bIsTextureReady)
 				{
@@ -2049,12 +2066,12 @@ bool ALandscape::PrepareLayersTextureResources(const TArray<FLandscapeLayer>& In
 				if (FLandscapeLayerComponentData* ComponentLayerData = Component->GetLayerData(Layer.EditLayer->GetGuid()))
 				{
 					check(ComponentLayerData->HeightmapData.Texture != nullptr);
-					bIsReady &= TextureStreamingManager->RequestTextureFullyStreamedInForever(ComponentLayerData->HeightmapData.Texture, bInWaitForStreaming);
+					bIsReady &= UE::Landscape::Private::PrepareLandscapeTextureResourceForEdit(*TextureStreamingManager, ComponentLayerData->HeightmapData.Texture, bInWaitForStreaming);
 
 					for (UTexture2D* LayerWeightmap : ComponentLayerData->WeightmapData.Textures)
 					{
 						check(LayerWeightmap != nullptr);
-						bIsReady &= TextureStreamingManager->RequestTextureFullyStreamedInForever(LayerWeightmap, bInWaitForStreaming);
+						bIsReady &= UE::Landscape::Private::PrepareLandscapeTextureResourceForEdit(*TextureStreamingManager, LayerWeightmap, bInWaitForStreaming);
 					}
 				}
 			}
@@ -2696,6 +2713,8 @@ bool ULandscapeEditLayerPersistent::RenderLayer(UE::Landscape::EditLayers::FRend
 			{
 				FTextureResource* SourceTextureResource = SourceTexture->GetResource();
 				checkf(!SourceTexture->IsCompiling(), TEXT("All mips must have been loaded prior to using this function (%s)"), *SourceTexture->GetName());
+				// PrepareTextureResources and PrepareLayersTextureResources reset and rebuild a texture whose source can't be decoded before the merge, so we always expect the resource to be available here
+				checkf(SourceTextureResource != nullptr, TEXT("Landscape texture '%s' has no resource: its build failed"), *SourceTexture->GetPathName());
 				// We get the overall texture size via the resource instead of direct GetSizeX/Y calls because the latter is unreliable while the texture is being built.
 				const FVector2D SourceTextureSize(SourceTextureResource->GetSizeX(), SourceTextureResource->GetSizeY());
 				const FIntPoint SourceTextureOffset(FMath::FloorToInt32(SourceTextureBias.X * SourceTextureSize.X), FMath::FloorToInt32(SourceTextureBias.Y * SourceTextureSize.Y));
@@ -5510,11 +5529,18 @@ bool ALandscape::ResolveLayersTexture(
 					{
 						// Defer locking the texture for ReadWrite until after we know that the data is changing at all.  Unlocking after a ReadWrite causes an 
 						// expensive rehashing using the slower hash function used in IoHash.  
-						const FColor* OldMipDataReadOnly = (const FColor*) InOutputTexture->Source.LockMipReadOnly(MipIndex);
-						check(OldMipDataReadOnly);
+						// The merged data is written to the source below, so an unreadable source is only reset, not rebuilt. The threshold check against
+						// default data means nothing, so a reset skips it, forces the write and reports every weightmap channel as changed.
+						bool bSourceWasReset = false;
+						const FColor* OldMipDataReadOnly = (const FColor*) UE::Landscape::Private::LockTextureSourceMipReadOnly(InOutputTexture, MipIndex, UE::Landscape::Private::EUnreadableTextureSourceReset::SourceOnly, &bSourceWasReset);
 
-						if (ULandscapeTextureHash::DoesTextureDataChangeExceedThreshold(OldMipDataReadOnly, NewMipData, MipTexels, bIsWeightmap ? ELandscapeTextureType::Weightmap : ELandscapeTextureType::Heightmap, OldHash, NewHash, ChangedChannelsMask))
+						if (bSourceWasReset || ULandscapeTextureHash::DoesTextureDataChangeExceedThreshold(OldMipDataReadOnly, NewMipData, MipTexels, bIsWeightmap ? ELandscapeTextureType::Weightmap : ELandscapeTextureType::Heightmap, OldHash, NewHash, ChangedChannelsMask))
 						{
+							if (bSourceWasReset && ChangedChannelsMask.IsSet())
+							{
+								ChangedChannelsMask = static_cast<uint8>(0xF);
+							}
+
 							// convert the lock to a read/write lock (first have to release the existing read-only lock, then acquire a new read/write lock)
 							InOutputTexture->Source.UnlockMip(MipIndex);
 							OldMipDataReadOnly = nullptr;
@@ -5609,7 +5635,7 @@ bool ALandscape::ResolveLayersTexture(
 		if (bIsWeightmap && bCheckForEmptyChannels)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(LandscapeLayers_AnalyzeWeightmap);
-			const FColor* TextureData = reinterpret_cast<const FColor*>(InOutputTexture->Source.LockMipReadOnly(0));
+			const FColor* TextureData = reinterpret_cast<const FColor*>(UE::Landscape::Private::LockTextureSourceMipReadOnly(InOutputTexture, 0));
 			const int32 TexSize = NewMipsData[0].Num();
 			// We can stop iterating as soon as all of the channels are non-zero :
 			for (int32 Index = 0; (Index < TexSize) && (AllZerosTextureChannelMask != 0); ++Index)
@@ -5803,7 +5829,7 @@ void ALandscape::ReallocateLayersWeightmaps(FUpdateLayersContentContext& InUpdat
 	for (UTexture* Texture : NewCreatedTextures)
 	{
 		check(Texture);
-		TextureStreamingManager->RequestTextureFullyStreamedInForever(Texture, /* bWaitForStreaming= */ true);
+		UE::Landscape::Private::PrepareLandscapeTextureResourceForEdit(*TextureStreamingManager, CastChecked<UTexture2D>(Texture), /* bInWaitForStreaming= */ true);
 	}
 
 	//GDisableAutomaticTextureMaterialUpdateDependencies = false;
@@ -8620,7 +8646,7 @@ LANDSCAPE_API extern bool GDisableUpdateLandscapeMaterialInstances;
 uint32 ULandscapeComponent::ComputeLayerHash(bool InReturnEditingHash) const
 {
 	UTexture2D* Heightmap = GetHeightmap(InReturnEditingHash);
-	const uint8* MipData = Heightmap->Source.LockMipReadOnly(0);
+	const uint8* MipData = UE::Landscape::Private::LockTextureSourceMipReadOnly(Heightmap, 0);
 	uint32 Hash = FCrc::MemCrc32(MipData, Heightmap->Source.GetSizeX() * Heightmap->Source.GetSizeY() * sizeof(FColor));
 	Heightmap->Source.UnlockMip(0);
 
@@ -8643,7 +8669,7 @@ uint32 ULandscapeComponent::ComputeLayerHash(bool InReturnEditingHash) const
 		{
 			// Compute hash of actual data of the texture that is owned by the component (per Texture Channel)
 			UTexture2D* Weightmap = Weightmaps[AllocationInfo.WeightmapTextureIndex];
-			MipData = Weightmap->Source.LockMipReadOnly(0) + ChannelOffsets[AllocationInfo.WeightmapTextureChannel];
+			MipData = UE::Landscape::Private::LockTextureSourceMipReadOnly(Weightmap, 0) + ChannelOffsets[AllocationInfo.WeightmapTextureChannel];
 			TArray<uint8> ChannelData;
 			ChannelData.AddDefaulted(Weightmap->Source.GetSizeX() * Weightmap->Source.GetSizeY());
 			int32 TexSize = (SubsectionSizeQuads + 1) * NumSubsections;

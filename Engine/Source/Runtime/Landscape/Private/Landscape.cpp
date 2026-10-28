@@ -88,6 +88,7 @@ Landscape.cpp: Terrain rendering
 #include "NaniteSceneProxy.h"
 #include "Misc/ArchiveMD5.h"
 #include "LandscapeEditLayer.h"
+#include "LandscapeEditReadback.h"
 #include "LandscapeTextureStorageProvider.h"
 #include "LandscapeUtils.h"
 #include "LandscapeUtilsPrivate.h"
@@ -1463,7 +1464,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 
 			TArray64<uint8> TopMipData;
-			InTexture->Source.GetMipData(TopMipData, 0);
+			UE::Landscape::Private::ReadTextureSourceMip(InTexture, 0, TopMipData);
 
 			InTexture->PreEditChange(nullptr);
 			InTexture->Source.Init(InTexture->Source.GetSizeX(), InTexture->Source.GetSizeY(), 1, 1, InTexture->Source.GetFormat(), TopMipData.GetData());
@@ -2850,7 +2851,7 @@ void ULandscapeComponent::CopyComponentDataToEditLayer(const FGuid& InSourceEdit
 
 		// Only copy Mip0 as other mips will get regenerated
 		TArray64<uint8> ExistingMip0Data;
-		SourceHeightmap->Source.GetMipData(ExistingMip0Data, 0);
+		UE::Landscape::Private::ReadTextureSourceMip(SourceHeightmap, 0, ExistingMip0Data);
 
 		// Mark transactional for Undo operations 
 		DestinationHeightmap->SetFlags(RF_Transactional);
@@ -2891,7 +2892,7 @@ void ULandscapeComponent::CopyComponentDataToEditLayer(const FGuid& InSourceEdit
 
 			// Only copy Mip0 as other mips will get regenerated
 			TArray64<uint8> ExistingMip0Data;
-			ComponentWeightmap->Source.GetMipData(ExistingMip0Data, 0);
+			UE::Landscape::Private::ReadTextureSourceMip(ComponentWeightmap, 0, ExistingMip0Data);
 
 			// Mark transactional for Undo operations
 			DestLayerWeightmapTexture->SetFlags(RF_Transactional);
@@ -7704,6 +7705,99 @@ void ALandscapeProxy::PostLoadFixupMismatchedTargetLayerInfos()
 	{
 		FMessageLog("MapCheck").Open(EMessageSeverity::Warning);
 	}
+}
+
+void ALandscapeProxy::OnTextureSourceReset(UTexture2D* InTexture, bool bInHasRebuiltResource)
+{
+	// The readback writes the source only when the merged data hashes differently from what it last wrote, which the reset source no longer holds.
+	// A source reset for a cook isn't written back otherwise
+	FLandscapeEditLayerReadback* const* Readback = HeightmapsCPUReadback.Find(InTexture);
+	if (Readback == nullptr)
+	{
+		Readback = WeightmapsCPUReadback.Find(InTexture);
+	}
+	if (Readback != nullptr)
+	{
+		(*Readback)->SetHash(0);
+	}
+
+	if (!bInHasRebuiltResource)
+	{
+		// The resource, package and components are left alone: the caller needs just the bytes or writes the source next
+		UE_LOGF(LogLandscape, Warning, "Landscape texture '%ls' has source data that cannot be decoded (corrupt or missing payload). It was reset to default data and its resource was left alone.", *InTexture->GetPathName());
+		return;
+	}
+
+	const bool bIsHeightmap = (InTexture->LODGroup == TEXTUREGROUP_Terrain_Heightmap);
+	bool bIsFinalData = false;
+	bool bIsEditLayerData = false;
+	FGuid EditLayerGuid;
+	TArray<ULandscapeComponent*> ComponentsToUpdate;
+	for (ULandscapeComponent* Component : LandscapeComponents)
+	{
+		if (Component == nullptr)
+		{
+			continue;
+		}
+
+		if (!bIsEditLayerData
+			&& ((Component->GetHeightmap(/*InReturnEditingHeightmap = */false) == InTexture)
+				|| Component->GetWeightmapTextures(/*InReturnEditingWeightmap = */false).Contains(InTexture)))
+		{
+			bIsFinalData = true;
+			ComponentsToUpdate.Add(Component);
+		}
+		else if (!bIsFinalData)
+		{
+			Component->ForEachLayer([InTexture, Component, &bIsEditLayerData, &EditLayerGuid, &ComponentsToUpdate]
+				(const FGuid& InLayerGuid, FLandscapeLayerComponentData& InLayerData)
+			{
+				if ((InLayerData.HeightmapData.Texture == InTexture) || InLayerData.WeightmapData.Textures.Contains(InTexture))
+				{
+					bIsEditLayerData = true;
+					EditLayerGuid = InLayerGuid;
+					ComponentsToUpdate.AddUnique(Component);
+				}
+			});
+		}
+	}
+
+	// The next layer update regenerates the final data: from the edit layers for a final texture, from the default data for an edit layer texture
+	for (ULandscapeComponent* Component : ComponentsToUpdate)
+	{
+		if (bIsHeightmap)
+		{
+			Component->RequestHeightmapUpdate();
+		}
+		else
+		{
+			Component->RequestWeightmapUpdate();
+		}
+	}
+	InTexture->MarkPackageDirty();
+
+	if (bIsFinalData)
+	{
+		UE_LOGF(LogLandscape, Warning, "Landscape texture '%ls' has source data that cannot be decoded (corrupt or missing payload). It was reset to default data, and is regenerated from the edit layers by the next layer update.", *InTexture->GetPathName());
+		return;
+	}
+
+	// The map check shows a short, human-readable line; the texture path goes to the log for debugging
+	UE_LOGF(LogLandscape, Warning, "Landscape edit layer texture '%ls' could not be decoded and was reset to default data; its data is lost.", *InTexture->GetPathName());
+
+	FFormatNamedArguments Arguments;
+	Arguments.Add(TEXT("TextureType"), bIsHeightmap ? LOCTEXT("ResetLandscapeTexture_Heightmap", "heightmap") : LOCTEXT("ResetLandscapeTexture_Weightmap", "weightmap"));
+	const ALandscape* Landscape = GetLandscapeActor();
+	const ULandscapeEditLayerBase* EditLayer = ((Landscape != nullptr) && bIsEditLayerData) ? Landscape->GetEditLayerConst(EditLayerGuid) : nullptr;
+	const FName EditLayerName = (EditLayer != nullptr) ? EditLayer->GetName() : NAME_None;
+	Arguments.Add(TEXT("Layer"), bIsEditLayerData
+		? FText::Format(LOCTEXT("ResetLandscapeTexture_EditLayer", "on edit layer '{0}'"), FText::FromName(EditLayerName))
+		: LOCTEXT("ResetLandscapeTexture_UnknownUsage", "on an unknown layer"));
+	FMessageLog MapCheckLog("MapCheck");
+	MapCheckLog.Error()
+		->AddToken(FUObjectToken::Create(this, FText::FromString(GetActorNameOrLabel())))
+		->AddToken(FTextToken::Create(FText::Format(LOCTEXT("ResetLandscapeTexture_MapCheck", "has a corrupt {TextureType} {Layer} that could not be decoded. It was reset to default data, so that data is lost unless a previous revision of the package is restored from source control."), Arguments)));
+	MapCheckLog.Notify(LOCTEXT("ResetLandscapeTexture_Notify", "Some landscape edit layer data could not be decoded and was reset. See the map check log."), EMessageSeverity::Error, /*bForce=*/true);
 }
 
 void ALandscapeProxy::InvalidatePhysicalMaterial()

@@ -9,6 +9,7 @@
 #include "LandscapeEditTypes.h"
 #include "LandscapeGrassType.h"
 #include "LandscapePrivate.h"
+#include "LandscapeDataAccess.h"
 #include "Algo/Transform.h"
 #include "RenderGraphBuilder.h"
 #include "TextureResource.h"
@@ -430,7 +431,7 @@ bool FBatchTextureCopy::ProcessTextureCopies()
 	// Decompress (if needed) and get the source textures ready for access
 	for (TPair<UTexture2D*, FSourceDataMipNumber>& Source : Sources)
 	{
-		Source.Value.MipData = Source.Key->Source.GetMipData(nullptr);
+		Source.Value.MipData = UE::Landscape::Private::ReadTextureSourceMips(Source.Key);
 	}
 
 	// Lock all destinations mips

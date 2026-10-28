@@ -1327,6 +1327,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/* Serialize all hashes/guids that record the current state of this proxy */
 	void SerializeStateHashes(FArchive& Ar);
 
+	/* Called once a landscape texture of this proxy, whose source couldn't be decoded, has been reset to default data. */
+	void OnTextureSourceReset(UTexture2D* InTexture, bool bInHasRebuiltResource);
+
 	void SetSplinesComponent(ULandscapeSplinesComponent* InSplineComponent) { check(!SplineComponent || (SplineComponent == InSplineComponent)); SplineComponent = InSplineComponent; }
 
 	virtual bool SupportsForeignSplineMesh() const override { return true; }
