@@ -3326,6 +3326,13 @@ static void BuildMorphTargetsInternal(
 		ExistingMorphTargets.Add(MorphTarget->GetFName(), MorphTarget);
 	}
 
+	// The tasks below look up vertex instances on this mesh description in parallel. Its indexers build lazily on first lookup
+	// and that build is not thread-safe, so build the vertex indexer here. The indexers are mutable for that lazy build.
+	if (SkeletalMeshModel)
+	{
+		const_cast<FMeshDescription*>(SkeletalMeshModel)->BuildVertexIndexers();
+	}
+
 	// iterate through shapename, and create morphtarget
 	for (int32 MorphTargetIndex = 0; MorphTargetIndex < BaseImportData.MorphTargetNames.Num(); ++MorphTargetIndex)
 	{
