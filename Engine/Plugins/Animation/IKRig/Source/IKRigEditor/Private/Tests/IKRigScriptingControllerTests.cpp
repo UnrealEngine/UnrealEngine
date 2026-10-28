@@ -638,7 +638,8 @@ bool FIKRigControllerValidateTest::RunTest(const FString& Parameters)
 
 	// a solver whose type no longer exists leaves an empty entry in the stack; that is an error in the report, not an assert
 	FArrayProperty* StackProperty = CastField<FArrayProperty>(UIKRigDefinition::StaticClass()->FindPropertyByName(TEXT("SolverStack")));
-	if (TestNotNull(TEXT("The IK Rig has a solver stack property"), StackProperty))
+	TestNotNull(TEXT("The IK Rig has a solver stack property"), StackProperty);
+	if (StackProperty)
 	{
 		TArray<FInstancedStruct>* Stack = StackProperty->ContainerPtrToValuePtr<TArray<FInstancedStruct>>(Character.IKRig.Get());
 		Stack->AddDefaulted();

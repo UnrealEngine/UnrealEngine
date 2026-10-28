@@ -801,7 +801,8 @@ bool FIKRetargeterControllerValidateTest::RunTest(const FString& Parameters)
 
 	// an IK Rig the retargeter uses with a solver whose type no longer exists (an empty entry) is an error, not an assert
 	FArrayProperty* StackProperty = CastField<FArrayProperty>(UIKRigDefinition::StaticClass()->FindPropertyByName(TEXT("SolverStack")));
-	if (TestNotNull(TEXT("The IK Rig has a solver stack property"), StackProperty))
+	TestNotNull(TEXT("The IK Rig has a solver stack property"), StackProperty);
+	if (StackProperty)
 	{
 		FRetargeterWithChains WithBrokenRig;
 		TArray<FInstancedStruct>* Stack = StackProperty->ContainerPtrToValuePtr<TArray<FInstancedStruct>>(WithBrokenRig.Target.IKRig.Get());
