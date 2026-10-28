@@ -273,6 +273,7 @@ public:
 			InitParams.MaxInternalNetRefIndex = CurrentMaxInternalNetRefIndex;
 			InitParams.MaxGroupCount = Params.MaxNetObjectGroupCount;
 			InitParams.bDisableSpatialFilters = Params.bDisableSpatialFilters;
+			InitParams.bDisableAllHysteresis = Params.bDisableAllHysteresis;
 			ReplicationFiltering.Init(InitParams);
 		}
 
@@ -2343,6 +2344,22 @@ void UReplicationSystem::DisableSpatialFiltering()
 
 	bDisableSpatialFilters = true;
 	Impl->ReplicationSystemInternal.GetFiltering().DisableSpatialFiltering();
+}
+
+bool UReplicationSystem::IsFilterHysteresisDisabled() const
+{
+	return Impl->ReplicationSystemInternal.GetFiltering().IsObjectScopeHysteresisDisabled();
+}
+
+void UReplicationSystem::DisableFilterHysteresis()
+{
+	if (Impl->ReplicationSystemInternal.AreFilterChangesBlocked())
+	{
+		ensureMsgf(false, TEXT("DisableFilterHysteresis is not supported during this operation."));
+		return;
+	}
+
+	Impl->ReplicationSystemInternal.GetFiltering().DisableObjectScopeHysteresis();
 }
 
 void UReplicationSystem::SetCullDistanceOverride(FNetRefHandle Handle, float CullDistance)

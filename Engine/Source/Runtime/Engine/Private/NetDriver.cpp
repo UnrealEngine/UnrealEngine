@@ -262,6 +262,7 @@ namespace UE::Net::Private
 
 		OutParams.bAllowParallelTasks = ReplicationSystemConfig.bAllowParallelTasks;
 		OutParams.bDisableSpatialFilters = ReplicationSystemConfig.bDisableSpatialFilters;
+		OutParams.bDisableAllHysteresis = ReplicationSystemConfig.bDisableAllHysteresis;
 	}
 
 	bool IsGuidInOuterChain(const FNetGUIDCache& GuidCache, const FNetGuidCacheObject* CacheObj, FNetworkGUID GuidMatch)

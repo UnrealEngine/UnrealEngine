@@ -157,6 +157,7 @@ void FReplicationSystemTestNode::Setup(bool bIsServer, const TCHAR* Name, const 
 		Params.bUseRemoteObjectReferences = ParamsOverride->bUseRemoteObjectReferences;
 		Params.bAllowParallelTasks = ParamsOverride->bAllowParallelTasks;
 		Params.bDisableSpatialFilters = ParamsOverride->bDisableSpatialFilters;
+		Params.bDisableAllHysteresis = ParamsOverride->bDisableAllHysteresis;
 		if (ParamsOverride->bAllowMinimalUpdateIfNoConnections.IsSet())
 		{
 			Params.bAllowMinimalUpdateIfNoConnections = ParamsOverride->bAllowMinimalUpdateIfNoConnections.GetValue();

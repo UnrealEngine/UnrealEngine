@@ -679,9 +679,19 @@ struct FNetDriverReplicationSystemConfig
 	UPROPERTY()
 	bool bAllowParallelTasks = false;
 
-	/** When true, objects that would normally be added to a spatial filter are instead considered always relevant. Intended for game modes with small worlds that do not need spatial net-culling. */
+	/** 
+	 * When true, objects that would normally be added to a spatial filter are instead considered always relevant. 
+	 * Intended for game modes with small worlds that do not need spatial net-culling.
+	 */
 	UPROPERTY()
 	bool bDisableSpatialFilters = false;
+
+	/**
+	 * When true, object scope hysteresis is disabled regardless of UReplicationFilteringConfig.
+	 * Dynamically filtered out objects leave scope immediately instead of after their hysteresis frame count.
+	 */
+	UPROPERTY()
+	bool bDisableAllHysteresis = false;
 };
 
 //

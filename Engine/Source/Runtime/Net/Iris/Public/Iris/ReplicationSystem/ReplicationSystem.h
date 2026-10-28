@@ -179,8 +179,17 @@ public:
 		/** If true, swap local and remote roles before replicating ENetRole properties to clients. */
 		bool bAlwaysSwapRolesOnReplication = false;
 
-		/** When true, objects that would normally be added to a spatial filter are instead considered always relevant. Intended for game modes with small worlds that do not need spatial net-culling. */
+		/** 
+		 * When true, objects that would normally be added to a spatial filter are instead considered always relevant. 
+		 * Intended for game modes with small worlds that do not need spatial net-culling.
+		 */
 		bool bDisableSpatialFilters = false;
+
+		/**
+		 * When true, object scope hysteresis is disabled regardless of UReplicationFilteringConfig.
+		 * Dynamically filtered out objects leave scope immediately instead of after their hysteresis frame count.
+		 */
+		bool bDisableAllHysteresis = false;
 
 		/** Delegate that receives every RPC executed locally. */
 		UE::Net::FForwardNetRPCCallDelegate ForwardNetRPCCallDelegate;
@@ -248,6 +257,15 @@ public:
 	 * This will remove the filter of every object currently in a filter with the Spatial trait, leaving them always relevant.
 	 */
 	IRISCORE_API void DisableSpatialFiltering();
+
+	/** @return Whether dynamically filtered out objects leave scope immediately instead of being kept in scope by hysteresis for a number of frames. */
+	IRISCORE_API bool IsFilterHysteresisDisabled() const;
+
+	/**
+	 * Disables filter hysteresis after Init, intended for safe points such as match transitions.
+	 * Every object currently kept in scope by hysteresis is filtered out on the next update, as though its hysteresis had expired.
+	 */
+	IRISCORE_API void DisableFilterHysteresis();
 
 	/** @return Is this system configured to receive replicated objects and properties. */
 	bool AllowIncomingObjectReplication() const

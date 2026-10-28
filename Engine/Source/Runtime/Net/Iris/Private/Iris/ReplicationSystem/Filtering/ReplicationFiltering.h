@@ -57,6 +57,8 @@ struct FReplicationFilteringInitParams
 	uint32 MaxGroupCount = 0;
 	/** When true, objects configured to use a filter with the Spatial trait don't get assigned a filter and become always relevant. */
 	bool bDisableSpatialFilters = false;
+	/** When true, object scope hysteresis is disabled regardless of UReplicationFilteringConfig */
+	bool bDisableAllHysteresis = false;
 };
 
 class FReplicationFiltering
@@ -117,6 +119,12 @@ public:
 
 	/** Disable spatial filters at runtime. Every object currently in a filter with the Spatial trait, will become filter-less and always relevant. */
 	void DisableSpatialFiltering();
+
+	/** Returns true if dynamically filtered out objects leave scope immediately instead of being kept in scope by hysteresis. */
+	bool IsObjectScopeHysteresisDisabled() const { return HysteresisState.Mode == EHysteresisProcessingMode::Disabled; }
+
+	/** Disable object scope hysteresis at runtime. Every object currently kept in scope by hysteresis is filtered out on the next Filter(). */
+	void DisableObjectScopeHysteresis();
 
 	FNetObjectFilterHandle GetFilterHandle(const FName FilterName) const;
 	UNetObjectFilter* GetFilter(const FName FilterName) const;
@@ -500,6 +508,8 @@ private:
 	uint32 bHasDynamicFiltersWithUpdateTrait : 1;
 	// When true objects that would have been assigned a spatial filter will instead be filter-less and become always relevant
 	uint32 bDisableSpatialFilters : 1 = 0U;
+	// When true object scope hysteresis stays disabled regardless of UReplicationFilteringConfig
+	uint32 bDisableAllHysteresis : 1 = 0U;
 };
 
 inline bool FReplicationFiltering::HasDynamicFilters() const

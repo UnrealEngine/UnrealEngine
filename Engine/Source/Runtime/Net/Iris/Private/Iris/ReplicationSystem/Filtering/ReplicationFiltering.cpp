@@ -202,6 +202,7 @@ void FReplicationFiltering::Init(FReplicationFilteringInitParams& Params)
 	MaxInternalNetRefIndex = Params.MaxInternalNetRefIndex;
 
 	bDisableSpatialFilters = Params.bDisableSpatialFilters;
+	bDisableAllHysteresis = Params.bDisableAllHysteresis;
 
 	// Connection specifics
 	ConnectionInfos.SetNum(Params.Connections->GetMaxConnectionCount() + 1U);
@@ -696,6 +697,53 @@ void FReplicationFiltering::DisableSpatialFiltering()
 			SetFilter(ObjectIndex, InvalidNetObjectFilterHandle, NAME_None);
 		});
 	}
+}
+
+void FReplicationFiltering::DisableObjectScopeHysteresis()
+{
+	bDisableAllHysteresis = true;
+
+	if (HysteresisState.Mode == EHysteresisProcessingMode::Disabled)
+	{
+		return;
+	}
+
+	HysteresisState.Mode = EHysteresisProcessingMode::Disabled;
+
+	// Objects kept in scope by hysteresis are already dynamically filtered out. Forcing their update makes the non-hysteresis path filter them out.
+	// New connections are skipped since their per-connection arrays aren't sized until InitNewConnections and they have nothing in hysteresis yet.
+	FNetBitArray::ForAllSetBits(ValidConnections, NewConnections, FNetBitArrayBase::AndNotOp, [this](uint32 ConnectionId)
+	{
+		FObjectScopeHysteresisUpdater& HysteresisUpdater = ConnectionInfos[ConnectionId].HysteresisUpdater;
+		if (!HysteresisUpdater.HasObjectsToUpdate())
+		{
+			return;
+		}
+
+		UE_LOGF(LogIrisFiltering, Verbose, "Object scope hysteresis is now disabled. Filtering out objects kept in scope by hysteresis for connection %u", ConnectionId);
+
+		HysteresisUpdater.GetUpdatedObjects().ForAllSetBits([this](uint32 ObjectIndex)
+		{
+			ObjectsRequiringDynamicFilterUpdate.SetBit(ObjectIndex);
+		});
+		HysteresisUpdater.RemoveHysteresis(MakeNetBitArrayView(ObjectsRequiringDynamicFilterUpdate));
+	});
+
+	// The non-hysteresis dependent object path never writes DynamicFilteredOutObjectsHysteresisAdjusted, so clear what the hysteresis path left there or creation dependencies keep treating those dependents as filtered out.
+	const FNetBitArrayView DependentObjects = NetRefHandleManager->GetDependentObjectInternalIndices();
+	const FNetBitArrayView ObjectsWithCreationDependencies = NetRefHandleManager->GetObjectsWithCreationDependencies();
+	FNetBitArrayView::ForAllSetBits(DependentObjects, ObjectsWithCreationDependencies, FNetBitArrayView::AndNotOp, [this](uint32 DependentObjectIndex)
+	{
+		FNetBitArray::ForAllSetBits(ValidConnections, NewConnections, FNetBitArrayBase::AndNotOp, [this, DependentObjectIndex](uint32 ConnectionId)
+		{
+			FNetBitArray& DynamicFilteredOutObjectsHysteresisAdjusted = ConnectionInfos[ConnectionId].DynamicFilteredOutObjectsHysteresisAdjusted;
+			DynamicFilteredOutObjectsHysteresisAdjusted.ClearBit(DependentObjectIndex);
+			for (const FInternalNetRefIndex SubObjectIndex : NetRefHandleManager->GetSubObjects(DependentObjectIndex))
+			{
+				DynamicFilteredOutObjectsHysteresisAdjusted.ClearBit(SubObjectIndex);
+			}
+		});
+	});
 }
 
 bool FReplicationFiltering::IsSpatialFilter(FNetObjectFilterHandle Filter) const
@@ -3263,7 +3311,7 @@ void FReplicationFiltering::DestroyFilter(const FName Name)
 
 void FReplicationFiltering::InitObjectScopeHysteresis()
 {
-	HysteresisState.Mode = Config->IsObjectScopeHysteresisEnabled() ? EHysteresisProcessingMode::Enabled : EHysteresisProcessingMode::Disabled;
+	HysteresisState.Mode = (!bDisableAllHysteresis && Config->IsObjectScopeHysteresisEnabled()) ? EHysteresisProcessingMode::Enabled : EHysteresisProcessingMode::Disabled;
 }
 
 bool FReplicationFiltering::IsValidDynamicFilter(uint32 FilterIndex) const
