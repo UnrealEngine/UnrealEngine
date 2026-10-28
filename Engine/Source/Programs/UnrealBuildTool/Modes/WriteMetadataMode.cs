@@ -121,11 +121,14 @@ namespace UnrealBuildTool
 			// Read all the existing manifests and merge them into the new ones if they have the same build id, unless merging modules or replacing the manifests
 			if (!targetInfo.MergeModules && !targetInfo.ReplaceModuleManifests)
 			{
+				// A module this build writes to one folder must not keep an older entry in another folder's manifest: the module manager takes the first
+				// entry it finds for a name, and UEBuildTarget.CleanStaleModules has already deleted the old binary.
+				HashSet<string> modulesWrittenByThisBuild = [.. targetInfo.FileToManifest.Values.SelectMany(x => x.ModuleNameToFileName.Keys)];
 				foreach (KeyValuePair<FileReference, ModuleManifest> pair in targetInfo.FileToManifest)
 				{
 					if (TryReadManifest(pair.Key, logger, out ModuleManifest? sourceManifest) && sourceManifest.BuildId == buildId)
 					{
-						MergeManifests(sourceManifest, pair.Value);
+						MergeManifests(sourceManifest, pair.Value, pair.Key.Directory, modulesWrittenByThisBuild, logger);
 					}
 				}
 			}
@@ -319,18 +322,33 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Merge a manifest into another manifest
+		/// Merge the entries of an existing manifest into a new one, for modules this build did not write. An entry is dropped when this build
+		/// writes the module to another folder, or when its file is gone from the manifest's folder.
 		/// </summary>
-		/// <param name="sourceManifest">The source manifest</param>
-		/// <param name="targetManifest">The target manifest to merge into</param>
-		static void MergeManifests(ModuleManifest sourceManifest, ModuleManifest targetManifest)
+		/// <param name="sourceManifest">The manifest read from disk</param>
+		/// <param name="targetManifest">The manifest this build writes, which receives the surviving entries</param>
+		/// <param name="manifestDirectory">Folder both manifests describe</param>
+		/// <param name="modulesWrittenByThisBuild">Every module this build writes, in any folder</param>
+		/// <param name="logger">Logger for output</param>
+		static void MergeManifests(ModuleManifest sourceManifest, ModuleManifest targetManifest, DirectoryReference manifestDirectory, HashSet<string> modulesWrittenByThisBuild, ILogger logger)
 		{
 			foreach (KeyValuePair<string, string> modulePair in sourceManifest.ModuleNameToFileName)
 			{
-				if (!targetManifest.ModuleNameToFileName.ContainsKey(modulePair.Key))
+				if (targetManifest.ModuleNameToFileName.ContainsKey(modulePair.Key))
 				{
-					targetManifest.ModuleNameToFileName.Add(modulePair.Key, modulePair.Value);
+					continue;
 				}
+				if (modulesWrittenByThisBuild.Contains(modulePair.Key))
+				{
+					logger.LogDebug("Dropping manifest entry for {Module} from {Directory}: this build writes it to another folder", modulePair.Key, manifestDirectory);
+					continue;
+				}
+				if (!FileReference.Exists(FileReference.Combine(manifestDirectory, modulePair.Value)))
+				{
+					logger.LogDebug("Dropping manifest entry for {Module} from {Directory}: {File} no longer exists", modulePair.Key, manifestDirectory, modulePair.Value);
+					continue;
+				}
+				targetManifest.ModuleNameToFileName.Add(modulePair.Key, modulePair.Value);
 			}
 		}
 	}
