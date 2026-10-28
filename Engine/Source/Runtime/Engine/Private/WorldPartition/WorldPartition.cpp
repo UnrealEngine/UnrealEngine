@@ -674,19 +674,20 @@ void UWorldPartition::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCoo
 
 		// Injected external content (external data layers, content bundles) keeps this level's actors under its own mount point, outside the folders the filter covers.
 		// Every registered content bundle injects a container into every world, so empty bundle containers are not recorded.
-		TArray<FString> ExternalContentPaths;
-		ForEachActorDescContainerInstance([&ExternalContentPaths](const UActorDescContainerInstance* InActorDescContainerInstance)
+		// Level instances embedded in this partition stream their actors through its cells, so their containers' folders are recorded as well.
+		TArray<FString> ContainerPaths;
+		ForEachActorDescContainerInstance([&ContainerPaths](const UActorDescContainerInstance* InActorDescContainerInstance)
 		{
-			if (InActorDescContainerInstance->HasExternalContent() && (InActorDescContainerInstance->GetExternalDataLayerAsset() || !InActorDescContainerInstance->IsEmpty()))
+			if (!InActorDescContainerInstance->HasExternalContent() || InActorDescContainerInstance->GetExternalDataLayerAsset() || !InActorDescContainerInstance->IsEmpty())
 			{
-				ExternalContentPaths.Add(InActorDescContainerInstance->GetExternalActorPath());
-				ExternalContentPaths.Add(InActorDescContainerInstance->GetExternalObjectPath());
+				ContainerPaths.Add(InActorDescContainerInstance->GetExternalActorPath());
+				ContainerPaths.Add(InActorDescContainerInstance->GetExternalObjectPath());
 			}
-		});
-		ExternalContentPaths.Sort();
-		for (const FString& ExternalContentPath : ExternalContentPaths)
+		}, /*bRecursive*/ true);
+		ContainerPaths.Sort();
+		for (const FString& ContainerPath : ContainerPaths)
 		{
-			Filter.PackagePaths.AddUnique(FName(ExternalContentPath));
+			Filter.PackagePaths.AddUnique(FName(ContainerPath));
 		}
 
 		CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::AssetRegistryQuery(MoveTemp(Filter)));
