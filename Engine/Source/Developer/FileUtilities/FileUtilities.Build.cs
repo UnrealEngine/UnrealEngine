@@ -8,7 +8,8 @@ public class FileUtilities : ModuleRules
 	{
 		PublicDependencyModuleNames.AddRange(new string[] { "Core" });
 
-		if (Target.bBuildEditor)
+		// ZipArchiveWriter.cpp compiles its libzip path under WITH_ENGINE, not just editor targets.
+		if (Target.bCompileAgainstEngine || Target.bCompileAgainstEditor)
 		{
 			PrivateDependencyModuleNames.AddRange(new string[] { "libzip" });
 		}

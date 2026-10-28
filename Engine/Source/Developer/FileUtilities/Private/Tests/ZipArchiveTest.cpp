@@ -159,8 +159,14 @@ bool FZipArchiveCompressTest::RunTest(const FString& InParameter)
 		}
 	}
 
-	// Reads the zip file and see if the contents are correct
+	UTEST_TRUE("Zip archive was written", FileManager.FileSize(*ZipFilePath) > 0);
+
+#if WITH_EDITOR
+
+	// FZipArchiveReader is editor only
+
 	{
+		// Reads the zip file and see if the contents are correct
 		IFileHandle* ZipFile = PlatformFile.OpenRead(*ZipFilePath);
 		UTEST_NOT_NULL("Zip File is valid", ZipFile);
 
@@ -197,6 +203,7 @@ bool FZipArchiveCompressTest::RunTest(const FString& InParameter)
 			UE_LOGF(LogAutomationZipArchive, Display, "Test succeded");
 		}
 	}
+#endif // WITH_EDITOR
 
 	return true;
 }
