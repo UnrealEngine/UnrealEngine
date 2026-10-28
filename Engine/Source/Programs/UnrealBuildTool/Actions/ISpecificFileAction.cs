@@ -21,4 +21,34 @@ internal interface ISpecificFileAction
 	/// Creates an action for a specific file. It can return null if for example file extension is not handled
 	/// </summary>
 	IExternalAction? CreateAction(FileItem sourceFile, ILogger logger);
+
+	/// <summary>
+	/// Gets an output subdirectory unique to the file's source directory
+	/// </summary>
+	/// <param name="sourceFile">File to compile</param>
+	/// <returns>Subdirectory such as "SF/1a2b"</returns>
+	static string GetOutputSubdirectory(FileItem sourceFile)
+	{
+		return $"SF/{IoHash.Compute(sourceFile.Location.Directory.FullName).ToString()[..4]}";
+	}
+
+	/// <summary>
+	/// Writes a .cpp file that includes the header
+	/// </summary>
+	/// <param name="header">Header to include</param>
+	/// <param name="location">Path to write</param>
+	/// <returns>The written file</returns>
+	static FileItem WriteHeaderCpp(FileItem header, FileReference location)
+	{
+		string includeFileString = header.AbsolutePath;
+		if (header.Location.IsUnderDirectory(Unreal.RootDirectory))
+		{
+			includeFileString = header.Location.MakeRelativeTo(Unreal.EngineSourceDirectory);
+		}
+
+		List<string> generatedHeaderCppContents = UEBuildModuleCPP.GenerateHeaderCpp(header.Name, includeFileString);
+		FileItem headerCpp = FileItem.GetItemByFileReference(location);
+		File.WriteAllLines(headerCpp.FullName, generatedHeaderCppContents);
+		return headerCpp;
+	}
 }

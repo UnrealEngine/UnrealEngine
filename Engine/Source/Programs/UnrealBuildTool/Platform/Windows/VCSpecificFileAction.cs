@@ -16,8 +16,6 @@ namespace UnrealBuildTool
 		readonly bool _preprocessOnly;
 		readonly bool _withAssembly;
 
-		readonly Dictionary<string, List<FileItem>> _singleFiles = [];
-
 		internal VcSpecificFileAction(DirectoryReference source, DirectoryReference output, VCCompileAction action, CppCompileEnvironment? compileEnvironment = null) : base(ActionType.Compile)
 		{
 			_sourceDir = source;
@@ -49,18 +47,8 @@ namespace UnrealBuildTool
 
 		public IExternalAction? CreateAction(FileItem sourceFile, ILogger logger)
 		{
-			DirectoryReference intermediateDirectory = DirectoryReference.Combine(_outputDir, "SingleFile");
-			// Keep track of all specific files, so the output file can be renamed if there's a naming conflict
+			DirectoryReference intermediateDirectory = DirectoryReference.Combine(_outputDir, ISpecificFileAction.GetOutputSubdirectory(sourceFile));
 			string filename = sourceFile.Name;
-			if (!_singleFiles.ContainsKey(sourceFile.Name))
-			{
-				_singleFiles[sourceFile.Name] = [];
-			}
-			else
-			{
-				filename = $"{Path.GetFileNameWithoutExtension(sourceFile.Name)}{_singleFiles[filename].Count}{Path.GetExtension(sourceFile.Name)}";
-			}
-			_singleFiles[sourceFile.Name].Add(sourceFile);
 
 			if (!sourceFile.HasExtension(".cpp") && !sourceFile.HasExtension(".h"))
 			{
@@ -78,15 +66,7 @@ namespace UnrealBuildTool
 					ClangWarnings.GetHeaderDisabledWarnings(action.Arguments);
 				}
 
-				string includeFileString = sourceFile.AbsolutePath;
-				if (sourceFile.Location.IsUnderDirectory(Unreal.RootDirectory))
-				{
-					includeFileString = sourceFile.Location.MakeRelativeTo(Unreal.EngineSourceDirectory);
-				}
-
-				List<string> generatedHeaderCppContents = UEBuildModuleCPP.GenerateHeaderCpp(sourceFile.Name, includeFileString);
-				action.SourceFile = FileItem.GetItemByFileReference(FileReference.Combine(intermediateDirectory, $"{sourceFile.Name}.cpp"));
-				File.WriteAllLines(action.SourceFile.FullName, generatedHeaderCppContents);
+				action.SourceFile = ISpecificFileAction.WriteHeaderCpp(sourceFile, FileReference.Combine(intermediateDirectory, $"{filename}.cpp"));
 			}
 			
 			if (_preprocessOnly)
@@ -132,4 +112,4 @@ namespace UnrealBuildTool
 			action.Write(writer);
 		}
 	}
-}
+}

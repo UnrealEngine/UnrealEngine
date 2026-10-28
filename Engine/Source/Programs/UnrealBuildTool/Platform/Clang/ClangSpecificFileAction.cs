@@ -14,8 +14,6 @@ namespace UnrealBuildTool
 		readonly DirectoryReference _sourceDir;
 		readonly DirectoryReference _outputDir;
 
-		readonly Dictionary<string, List<FileItem>> _singleFiles = [];
-
 		internal ClangSpecificFileAction(DirectoryReference source, DirectoryReference output, Action action) : base(action)
 		{
 			ProducedItems.Clear();
@@ -43,22 +41,11 @@ namespace UnrealBuildTool
 
 		public IExternalAction? CreateAction(FileItem sourceFile, ILogger logger)
 		{
-			DirectoryReference.CreateDirectory(DirectoryReference.Combine(_outputDir, "SingleFile"));
-
-			// Keep track of all specific files, so the output file can be renamed if there's a naming conflict
-			string filename = $"SingleFile/{sourceFile.Name}";
-			if (!_singleFiles.TryGetValue(sourceFile.Name, out List<FileItem>? value))
-			{
-				_singleFiles[sourceFile.Name] = [];
-			}
-			else
-			{
-				filename = $"SingleFile/{Path.GetFileNameWithoutExtension(sourceFile.Name)}{value.Count}{Path.GetExtension(sourceFile.Name)}";
-			}
-			_singleFiles[sourceFile.Name].Add(sourceFile);
+			string outputSubdirectory = ISpecificFileAction.GetOutputSubdirectory(sourceFile);
+			DirectoryReference.CreateDirectory(DirectoryReference.Combine(_outputDir, outputSubdirectory));
 
 			string dummyName = "SingleFile.cpp";
-			string uniqueDummyName = filename;
+			string uniqueDummyName = $"{outputSubdirectory}/{sourceFile.Name}";
 
 			// clang-tidy actions start with the quoted source file, followed by the response file after --
 			bool isClangTidy = CommandPath.GetFileNameWithoutExtension().EndsWith("clang-tidy", System.StringComparison.OrdinalIgnoreCase);
@@ -71,16 +58,7 @@ namespace UnrealBuildTool
 			if (sourceFile.HasExtension(".h"))
 			{
 				ClangWarnings.GetHeaderDisabledWarnings(newRspLines);
-
-				string includeFileString = sourceFile.AbsolutePath;
-				if (sourceFile.Location.IsUnderDirectory(Unreal.RootDirectory))
-				{
-					includeFileString = sourceFile.Location.MakeRelativeTo(Unreal.EngineSourceDirectory);
-				}
-
-				List<string> generatedHeaderCppContents = UEBuildModuleCPP.GenerateHeaderCpp(sourceFile.Name, includeFileString);
-				sourceFile = FileItem.GetItemByFileReference(FileReference.Combine(_outputDir, $"{uniqueDummyName}.cpp"));
-				File.WriteAllLines(sourceFile.FullName, generatedHeaderCppContents);
+				sourceFile = ISpecificFileAction.WriteHeaderCpp(sourceFile, FileReference.Combine(_outputDir, $"{uniqueDummyName}.cpp"));
 			}
 
 			foreach (string l in ResponseFileContents)
