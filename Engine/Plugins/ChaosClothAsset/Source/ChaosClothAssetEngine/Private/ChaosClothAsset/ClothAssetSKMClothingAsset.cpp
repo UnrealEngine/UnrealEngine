@@ -54,7 +54,6 @@ namespace UE::Chaos::ClothAsset::Private
 		int32 AssetModelIndex = INDEX_NONE;  // Bind order index of the owning asset model, for conflict counting. INDEX_NONE means no model set yet
 		int32 NumInfluences = 0;  // Records per section vertex, zero until a mapping is set
 		int32 VertexOffset = 0;  // Start of the owning model's vertices in the concatenated simulation mesh
-		TConstArrayView<FVector3f> SimPositions;  // The owning model's simulation positions at the bound LOD
 		TArray<FMeshToMeshVertData> ClothVertData;  // Section vertex major, NumInfluences records per vertex
 
 		uint16 GetBlend(int32 SectionVertexIndex, int32 Influence) const
@@ -78,70 +77,20 @@ namespace UE::Chaos::ClothAsset::Private
 			return VertData;
 		}
 
-		// Whether a record contributes to its render vertex, since a zero weight slot of a multi influence record may have no triangle
-		bool IsWeighted(const FMeshToMeshVertData& VertData) const
-		{
-			return NumInfluences == 1 || VertData.Weight > 0.f;
-		}
-
-		// Whether a record deforms its render vertex
-		bool IsDeforming(const FMeshToMeshVertData& VertData) const
-		{
-			return VertData.SourceMeshVertIndices[3] < FullySkinnedBlend && IsWeighted(VertData);
-		}
-
-		// Whether a weighted record of the section vertex lies over its simulation triangle, skinned or not.
-		// A fully skinned fill record has zero barycentrics and covers nothing.
-		bool IsCovering(int32 SectionVertexIndex) const
-		{
-			constexpr float BarycentricTolerance = 0.3f;  // Slack past a triangle edge as a fraction of the triangle height, so a vertex just outside a border or crease still counts
-			for (int32 Influence = 0; Influence < NumInfluences; ++Influence)
-			{
-				const FMeshToMeshVertData& VertData = ClothVertData[SectionVertexIndex * NumInfluences + Influence];
-				const FVector4f& BarycentricCoords = VertData.PositionBaryCoordsAndDist;
-				if (IsWeighted(VertData) &&
-					!FMath::IsNearlyZero(BarycentricCoords.X + BarycentricCoords.Y + BarycentricCoords.Z) &&
-					FMath::Min3(BarycentricCoords.X, BarycentricCoords.Y, BarycentricCoords.Z) >= -BarycentricTolerance)
-				{
-					return true;
-				}
-			}
-			return false;
-		}
-
-		// Whether every deforming record indexes the owning model's simulation vertices, since a stale mapping must not read another model's particles
+		// Whether every deforming record indexes the owning model's simulation vertices, since a stale mapping must not read another model's particles.
+		// A zero weight slot of a multi influence record contributes nothing and may have no triangle, so it is not checked.
 		bool HasValidSimIndices(int32 NumModelVertices) const
 		{
 			for (const FMeshToMeshVertData& VertData : ClothVertData)
 			{
-				if (IsDeforming(VertData) &&
+				if (VertData.SourceMeshVertIndices[3] < FullySkinnedBlend &&
+					(NumInfluences == 1 || VertData.Weight > 0.f) &&
 					FMath::Max3(VertData.SourceMeshVertIndices[0], VertData.SourceMeshVertIndices[1], VertData.SourceMeshVertIndices[2]) >= NumModelVertices)
 				{
 					return false;
 				}
 			}
 			return true;
-		}
-
-		// Squared distance from a section vertex to the nearest simulation triangle of its deforming records
-		double GetDistSquared(int32 SectionVertexIndex, const FVector3f& SectionPosition) const
-		{
-			const FVector Position(SectionPosition);
-			double MinDistSquared = TNumericLimits<double>::Max();
-			for (int32 Influence = 0; Influence < NumInfluences; ++Influence)
-			{
-				const FMeshToMeshVertData& VertData = ClothVertData[SectionVertexIndex * NumInfluences + Influence];
-				if (IsDeforming(VertData))
-				{
-					const FVector PointOnTriangle = FMath::ClosestPointOnTriangleToPoint(
-						Position,
-						(FVector)SimPositions[VertData.SourceMeshVertIndices[0]],
-						(FVector)SimPositions[VertData.SourceMeshVertIndices[1]],
-						(FVector)SimPositions[VertData.SourceMeshVertIndices[2]]);
-					MinDistSquared = FMath::Min(MinDistSquared, FVector::DistSquared(Position, PointOnTriangle));
-				}
-			}
-			return MinDistSquared;
 		}
 
 		// Every record rebased into the concatenated simulation mesh
@@ -180,9 +129,10 @@ namespace UE::Chaos::ClothAsset::Private
 		return bIsAligned;
 	}
 
-	// Select one deforming candidate per render vertex, by order of preference: 1) lowest average skinning blend, 2) covering the vertex, 3) nearest simulation triangle.
-	// A vertex that no candidate deforms stays skinned.
-	static TArray<FMeshToMeshVertData> ComposeDeformerMappings(TConstArrayView<FSectionDeformerMapping> Candidates, TConstArrayView<FVector3f> SectionPositions, int32& OutNumConflicts)
+	// Select one candidate per render vertex by the cloth blend the shader applies,
+	// the mean of the record blends over the candidate's stride, a skinned record counting as zero.
+	// The most deformed wins, ties go to the first candidate, no claim stays skinned.
+	static TArray<FMeshToMeshVertData> ComposeDeformerMappings(TConstArrayView<FSectionDeformerMapping> Candidates, int32 NumSectionVertices, int32& OutNumConflicts)
 	{
 		int32 NumInfluences = 0;
 		for (const FSectionDeformerMapping& Candidate : Candidates)
@@ -190,51 +140,15 @@ namespace UE::Chaos::ClothAsset::Private
 			NumInfluences = FMath::Max(NumInfluences, Candidate.NumInfluences);
 		}
 
-		const int32 NumSectionVertices = SectionPositions.Num();
 		TArray<FMeshToMeshVertData> VertData;
 		VertData.Init(FullySkinnedVertData, NumSectionVertices * NumInfluences);
 		OutNumConflicts = 0;
 
-		struct FRankedDeformer
-		{
-			const FSectionDeformerMapping* Mapping = nullptr;
-			int32 Deformation = 0;  // Sum of the deforming influences' (FullySkinnedBlend - blend), compared as a stride average
-			bool bIsCovering = false;
-			double DistSquared = -1.;  // Negative until a tie measures it
-		};
-		// Cross multiplication compares the average blends of different strides.
-		// Strict tests keep a full tie on the first candidate.
-		auto RankDeformer = [SectionPositions](FRankedDeformer& Best, const FSectionDeformerMapping& Candidate, int32 Deformation, int32 VertexIndex)
-			{
-				bool bIsBetter = true;
-				const bool bIsCovering = Candidate.IsCovering(VertexIndex);
-				double DistSquared = -1.;
-				if (const FSectionDeformerMapping* const BestMapping = Best.Mapping)
-				{
-					const int32 DeformationDifference = Deformation * BestMapping->NumInfluences - Best.Deformation * Candidate.NumInfluences;
-					const bool bIsCoverageTie = !DeformationDifference && bIsCovering == Best.bIsCovering;
-					if (bIsCoverageTie)
-					{
-						if (Best.DistSquared < 0.)
-						{
-							Best.DistSquared = BestMapping->GetDistSquared(VertexIndex, SectionPositions[VertexIndex]);
-						}
-						DistSquared = Candidate.GetDistSquared(VertexIndex, SectionPositions[VertexIndex]);
-					}
-					bIsBetter = DeformationDifference > 0 ||
-						(!DeformationDifference && bIsCovering && !Best.bIsCovering) ||
-						(bIsCoverageTie && DistSquared < Best.DistSquared);
-				}
-				if (bIsBetter)
-				{
-					Best = { &Candidate, Deformation, bIsCovering, DistSquared };
-				}
-			};
-
 		TArray<int32, TInlineAllocator<8>> ClaimingAssetModels;
 		for (int32 VertexIndex = 0; VertexIndex < NumSectionVertices; ++VertexIndex)
 		{
-			FRankedDeformer Selected;
+			const FSectionDeformerMapping* Winner = nullptr;
+			int32 WinnerDeformation = 0;  // Sum of the deforming influences' (FullySkinnedBlend - blend), compared as a stride average
 			ClaimingAssetModels.Reset();
 			for (const FSectionDeformerMapping& Candidate : Candidates)
 			{
@@ -250,14 +164,19 @@ namespace UE::Chaos::ClothAsset::Private
 				if (Deformation > 0)
 				{
 					ClaimingAssetModels.AddUnique(Candidate.AssetModelIndex);
-					RankDeformer(Selected, Candidate, Deformation, VertexIndex);
+					// Compare the stride averages by cross multiplication, and keep a strict test so ties stay on the first candidate
+					if (!Winner || Deformation * Winner->NumInfluences > WinnerDeformation * Candidate.NumInfluences)
+					{
+						Winner = &Candidate;
+						WinnerDeformation = Deformation;
+					}
 				}
 			}
 			if (ClaimingAssetModels.Num() > 1)
 			{
 				++OutNumConflicts;
 			}
-			if (const FSectionDeformerMapping* const Winner = Selected.Mapping)  // An empty selection leaves the vertex on its fully skinned initial records
+			if (Winner)
 			{
 				FMeshToMeshVertData* const OutVertData = VertData.GetData() + VertexIndex * NumInfluences;
 				for (int32 Influence = 0; Influence < Winner->NumInfluences; ++Influence)
@@ -280,7 +199,7 @@ namespace UE::Chaos::ClothAsset::Private
 					}
 					FMeshToMeshVertData PadVertData = OutVertData[TemplateInfluence];
 					PadVertData.Weight = 0.f;
-					PadVertData.SourceMeshVertIndices[3] = (uint16)(FullySkinnedBlend - Selected.Deformation / Winner->NumInfluences);
+					PadVertData.SourceMeshVertIndices[3] = (uint16)(FullySkinnedBlend - WinnerDeformation / Winner->NumInfluences);
 					for (int32 Influence = Winner->NumInfluences; Influence < NumInfluences; ++Influence)
 					{
 						OutVertData[Influence] = PadVertData;
@@ -305,7 +224,19 @@ TArray<UClass*> UChaosClothAssetSKMClothingAsset::GetAssetAllowedClasses() const
 
 TArray<FString> UChaosClothAssetSKMClothingAsset::GetClothSimulationModelIds() const
 {
-	return GetAssetModelSimulationModelIds(0);
+	// Lists the first asset model's ids only; the base's GetSimulationModelIds spans every asset model
+	TArray<FString> SimulationModelIds;
+	const UChaosClothAssetBase* const Asset = GetAssetModelAsset(0);
+	const int32 NumSimulationModels = GetNumSimulationModels(Asset);
+	for (int32 ModelIndex = 0; ModelIndex < NumSimulationModels; ++ModelIndex)
+	{
+		if (ModelHasBindableData(Asset, ModelIndex, INDEX_NONE))
+		{
+			SimulationModelIds.Add(FString::Format(TEXT("{0}-{1}"),
+				{ GetSimulationModelNameForIndex(Asset, ModelIndex).ToString(), GetSimulationModelGuidForIndex(Asset, ModelIndex).ToString() }));
+		}
+	}
+	return SimulationModelIds;
 }
 
 #if WITH_EDITOR
@@ -580,7 +511,6 @@ bool UChaosClothAssetSKMClothingAsset::GenerateDeformerMappings(USkeletalMesh& S
 			Private::FSectionDeformerMapping Mapping;
 			Mapping.AssetModelIndex = AssetModelIndex;
 			Mapping.VertexOffset = BindableAssetModel.VertexOffset;
-			Mapping.SimPositions = SourceMesh.GetPositions();
 			ClothingMeshUtils::GenerateMeshToMeshVertData(
 				Mapping.ClothVertData, TargetMesh, SourceMesh, &MaxDistances,
 				bSmoothTransition, bUseMultipleInfluences, SkinningKernelRadius);
@@ -603,7 +533,6 @@ bool UChaosClothAssetSKMClothingAsset::GenerateDeformerMappings(USkeletalMesh& S
 				Candidate.AssetModelIndex = AssetModelIndex;
 				Candidate.NumInfluences = NumVertices ? ClothVertData.Num() / NumVertices : 0;
 				Candidate.VertexOffset = BindableAssetModel.VertexOffset;
-				Candidate.SimPositions = BindableAssetModel.ClothSimulationModel->GetPositions(AssetLodIndex);
 				Candidate.ClothVertData = MoveTemp(ClothVertData);
 				if (Candidate.HasValidSimIndices(BindableAssetModel.NumVertices))
 				{
@@ -684,7 +613,7 @@ bool UChaosClothAssetSKMClothingAsset::GenerateDeformerMappings(USkeletalMesh& S
 		}
 	}
 
-	// A lone candidate keeps its records verbatim, several select per vertex by blend word, coverage, then distance
+	// A lone candidate keeps its records verbatim, several select per vertex by blend word
 	const int32 SectionIndex = UE_PTRDIFF_TO_INT32(&SkelMeshSection - SkeletalMeshLODModel.Sections.GetData());
 	TArray<FMeshToMeshVertData> MeshToMeshVertData;
 	if (Candidates.Num() == 1)
@@ -694,12 +623,12 @@ bool UChaosClothAssetSKMClothingAsset::GenerateDeformerMappings(USkeletalMesh& S
 	else
 	{
 		int32 NumConflicts = 0;
-		MeshToMeshVertData = Private::ComposeDeformerMappings(Candidates, RenderPositions, NumConflicts);
+		MeshToMeshVertData = Private::ComposeDeformerMappings(Candidates, NumVertices, NumConflicts);
 		if (NumConflicts)
 		{
 			const FText Text = FText::Format(
 				LOCTEXT("MultiAssetModelDeformerConflict",
-					"Clothing Data [{0}]: {1} render vertices of section {2} at LOD{3} are deformed by more than one asset model; the one with the lowest SkinningBlend weight took precedence, then a model whose simulation mesh lies under the vertex, then the nearest one."),
+					"Clothing Data [{0}]: {1} render vertices of section {2} at LOD{3} are deformed by more than one asset model; the most deformed one was kept for each."),
 				FText::FromString(GetName()),
 				NumConflicts,
 				SectionIndex,
