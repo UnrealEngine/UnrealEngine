@@ -1619,6 +1619,24 @@ void FSolarisLoadCompilerModule::IngestDeprecatedVerseTypeUsageMarkers(const FSo
 {
 	for (const Verse::FBuildStatistics::FDeprecatedTypeMarkerEntry& Entry : BuildResults.BuildStatistics.DeprecatedTypeMarkers)
 	{
+		if (!Entry.ImportAsPath.IsEmpty())
+		{
+			// An @import_as type is reflected at the imported path itself. The attribute text is unvalidated
+			// at this point, and TrySetPath ensures on a path without a leading '/'.
+			const FString ImportAsPath{Entry.ImportAsPath};
+			FTopLevelAssetPath ImportedTypePath;
+			if (!ImportAsPath.StartsWith(TEXT("/")) || ImportAsPath.EndsWith(TEXT("'")) || !ImportedTypePath.TrySetPath(ImportAsPath))
+			{
+				const FString QualifiedName{Entry.QualifiedName};
+				UE_LOGF(LogSolLoadCompiler, Warning, "Deprecated-type marker %ls names an unusable @import_as path '%ls'",
+					*QualifiedName, *ImportAsPath);
+				continue;
+			}
+			UE_LOGF(LogSolLoadCompiler, Verbose, "Deprecated-type marker: %ls (%ls, imported)",
+				*ImportAsPath, Entry.bDiscontinued ? TEXT("Discontinued") : TEXT("Deprecated"));
+			DeprecatedVerseTypeUsageMarkers.Add(ImportedTypePath, FDeprecatedVerseTypeUsageMarker{Entry.bDiscontinued, Entry.QualifiedName});
+			continue;
+		}
 		const FString UPackagePath{Verse::Names::GetUPackagePath(FUtf8StringView{Entry.PackageName})};
 		if (UPackagePath.Len() >= NAME_SIZE)
 		{

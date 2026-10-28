@@ -153,6 +153,7 @@ struct SDeprecatedTypeMarker
     CUTF8String PackageName;           ///< Name of the defining package.
     CUTF8String PackageRelativePath;   ///< Parametric-type scope path, '/'-separated, package-relative.
     CUTF8String QualifiedName;         ///< Telemetry identity (MakeQualifiedNameForUsageTelemetry).
+    CUTF8String ImportAsPath;          ///< Reflected type path named by @import_as, which replaces the derived cooked name.
     bool bPackageAllowsNative = false; ///< The defining package allows native types (a cooked-name input).
     bool bDiscontinued = false;        ///< The DiscontinuedAtFNVersion cutoff is reached for the defining package.
 
@@ -161,6 +162,7 @@ struct SDeprecatedTypeMarker
         return PackageName == Other.PackageName
             && PackageRelativePath == Other.PackageRelativePath
             && QualifiedName == Other.QualifiedName
+            && ImportAsPath == Other.ImportAsPath
             && bPackageAllowsNative == Other.bPackageAllowsNative
             && bDiscontinued == Other.bDiscontinued;
     }
@@ -168,13 +170,15 @@ struct SDeprecatedTypeMarker
     /// Serialize to a pipe-delimited string for real-time event broadcasting only (the build-event
     /// channel carries only uint32 or CUTF8String; see SExportedMetadata::ToEventString). Fields are
     /// not escaped: the scope-path and qualified-name fields are joined Verse identifiers (the lexer
-    /// rejects '|') and package names are mount/file names where '|' is likewise invalid.
+    /// rejects '|'), package names are mount/file names and @import_as paths are UE object paths,
+    /// where '|' is likewise invalid.
     CUTF8String ToEventString() const
     {
-        return CUTF8String("%s|%s|%s|%c|%c",
+        return CUTF8String("%s|%s|%s|%s|%c|%c",
             PackageName.AsCString(),
             PackageRelativePath.AsCString(),
             QualifiedName.AsCString(),
+            ImportAsPath.AsCString(),
             bPackageAllowsNative ? '1' : '0',
             bDiscontinued ? '1' : '0');
     }
@@ -185,25 +189,25 @@ struct SDeprecatedTypeMarker
     {
         const UTF8Char* const Data = Payload.Data();
         const int32_t Len = Payload.ByteLen();
-        int32_t Sep[4];
+        int32_t Sep[5];
         int32_t NumFound = 0;
         for (int32_t I = 0; I < Len; ++I)
         {
             if (Data[I] == '|')
             {
-                if (NumFound >= 4)
+                if (NumFound >= 5)
                 {
                     return {};
                 }
                 Sep[NumFound++] = I;
             }
         }
-        if (NumFound != 4)
+        if (NumFound != 5)
         {
             return {};
         }
-        const CUTF8StringView AllowsNative(Data + Sep[2] + 1, Data + Sep[3]);
-        const CUTF8StringView Discontinued(Data + Sep[3] + 1, Data + Len);
+        const CUTF8StringView AllowsNative(Data + Sep[3] + 1, Data + Sep[4]);
+        const CUTF8StringView Discontinued(Data + Sep[4] + 1, Data + Len);
         if ((AllowsNative != "0" && AllowsNative != "1") || (Discontinued != "0" && Discontinued != "1"))
         {
             return {};
@@ -212,6 +216,7 @@ struct SDeprecatedTypeMarker
         Result.PackageName          = CUTF8String(CUTF8StringView(Data,              Data + Sep[0]));
         Result.PackageRelativePath  = CUTF8String(CUTF8StringView(Data + Sep[0] + 1, Data + Sep[1]));
         Result.QualifiedName        = CUTF8String(CUTF8StringView(Data + Sep[1] + 1, Data + Sep[2]));
+        Result.ImportAsPath         = CUTF8String(CUTF8StringView(Data + Sep[2] + 1, Data + Sep[3]));
         Result.bPackageAllowsNative = AllowsNative == "1";
         Result.bDiscontinued        = Discontinued == "1";
         return Result;

@@ -59,6 +59,7 @@ struct AUTORTFM_ENABLE FBuildStatistics
 		FUtf8String PackageName;
 		FUtf8String PackageRelativePath;
 		FUtf8String QualifiedName;
+		FUtf8String ImportAsPath;
 		bool bPackageAllowsNative = false;
 		bool bDiscontinued = false;
 	};

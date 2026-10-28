@@ -99,15 +99,16 @@ void FSolBuildResults::HandleBuildStatistic(const uLang::SBuildEventInfo& EventI
 	case uLang::EBuildEvent::DeprecatedTypeMarker:
 	{
 		// Decode via the canonical inverse of SDeprecatedTypeMarker::ToEventString. The scope-path and
-		// qualified-name fields are joined Verse identifiers (the lexer rejects '|') and package names
-		// are mount/file names where '|' is likewise invalid, so an empty result here is
-		// producer/consumer format drift -- treat that as a bug and warn loudly.
+		// qualified-name fields are joined Verse identifiers (the lexer rejects '|'), package names are
+		// mount/file names and @import_as paths are UE object paths, where '|' is likewise invalid, so an
+		// empty result here is producer/consumer format drift -- treat that as a bug and warn loudly.
 		if (uLang::TOptional<uLang::SDeprecatedTypeMarker> Parsed = uLang::SDeprecatedTypeMarker::FromEventString(EventInfo.String.ToStringView()))
 		{
 			Verse::FBuildStatistics::FDeprecatedTypeMarkerEntry Entry;
 			Entry.PackageName          = FUtf8String(FULangConversionUtils::ULangStrToFUtf8StringView(Parsed->PackageName));
 			Entry.PackageRelativePath  = FUtf8String(FULangConversionUtils::ULangStrToFUtf8StringView(Parsed->PackageRelativePath));
 			Entry.QualifiedName        = FUtf8String(FULangConversionUtils::ULangStrToFUtf8StringView(Parsed->QualifiedName));
+			Entry.ImportAsPath         = FUtf8String(FULangConversionUtils::ULangStrToFUtf8StringView(Parsed->ImportAsPath));
 			Entry.bPackageAllowsNative = Parsed->bPackageAllowsNative;
 			Entry.bDiscontinued        = Parsed->bDiscontinued;
 			BuildStatistics.DeprecatedTypeMarkers.Emplace(MoveTemp(Entry));

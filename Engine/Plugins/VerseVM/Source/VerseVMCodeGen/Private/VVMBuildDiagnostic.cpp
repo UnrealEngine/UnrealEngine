@@ -49,6 +49,7 @@ FBuildStatistics::FBuildStatistics(const uLang::SBuildStatistics& Other)
 		DeprecatedTypeMarkers.Add({FUtf8String(FULangConversionUtils::ULangStrToFUtf8StringView(Marker.PackageName)),
 			FUtf8String(FULangConversionUtils::ULangStrToFUtf8StringView(Marker.PackageRelativePath)),
 			FUtf8String(FULangConversionUtils::ULangStrToFUtf8StringView(Marker.QualifiedName)),
+			FUtf8String(FULangConversionUtils::ULangStrToFUtf8StringView(Marker.ImportAsPath)),
 			Marker.bPackageAllowsNative,
 			Marker.bDiscontinued});
 	}

@@ -5121,10 +5121,32 @@ private:
         {
             return;
         }
+        // An @import_as path names the reflected type outright. A "/*" path marks a UHT class or struct
+        // whose reflected name follows the generated naming the consumer derives (see GetImportAsMode).
+        CUTF8String ImportAsPath;
+        if (const CClass* ImportAsAttribute = _Program->_import_as_attribute.Get())
+        {
+            TOptional<CUTF8String> MaybeImportAsPath = Definition->GetAttributes().GetAttributeTextValue(ImportAsAttribute, *_Program);
+            if (MaybeImportAsPath.IsSet() && !MaybeImportAsPath.GetValue().ToStringView().StartsWith("/*"))
+            {
+                ImportAsPath = Move(MaybeImportAsPath.GetValue());
+                // UHT names a C++ class or struct without its U/A/F prefix; an enum keeps its prefix and a
+                // Blueprint class ("_C") is named verbatim (see the import_as handling in VVMULangUtils.cpp).
+                const CUTF8StringView PathView = ImportAsPath.ToStringView();
+                const int32_t ObjectNameIndex = PathView.RFind('.') + 1;
+                if (!Definition->IsA<CEnumeration>() && !PathView.EndsWith("_C") && ObjectNameIndex > 0 && ObjectNameIndex < PathView.ByteLen())
+                {
+                    CUTF8String StrippedPath = CUTF8String(PathView.SubViewBegin(ObjectNameIndex))
+                        + CUTF8StringView(PathView.Data() + ObjectNameIndex + 1, PathView.Data() + PathView.ByteLen());
+                    ImportAsPath = Move(StrippedPath);
+                }
+            }
+        }
         _Diagnostics->AppendDeprecatedTypeMarker(
             {Package->_Name,
              ParametricTypeScope.GetScopePath('/', CScope::EPathMode::PackageRelative),
              MakeQualifiedNameForUsageTelemetry(*Definition),
+             Move(ImportAsPath),
              Package->_bAllowNative,
              Status == EDeprecatedUsageStatus::Discontinued});
     }
