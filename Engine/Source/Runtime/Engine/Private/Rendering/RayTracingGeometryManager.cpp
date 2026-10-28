@@ -1261,7 +1261,7 @@ void FRayTracingGeometryManager::UpdateReferenceBasedResidencyState()
 		Metadata.Size = RegisteredGeometry.Size;
 		Metadata.GroupHandle = RegisteredGeometry.Geometry->GroupHandle;
 		Metadata.bEvicted = RegisteredGeometry.bEvicted;
-		Metadata.bBVHStreamedOut = RegisteredGeometry.Geometry->GetInitializer().Type == ERayTracingGeometryInitializerType::StreamingDestination;
+		Metadata.bBVHStreamedOut = RegisteredGeometry.Geometry->IsStreamedOut();
 		Metadata.bBuffersStreamedOut = RegisteredGeometry.StreamableBuffersSize > 0 && !RegisteredGeometry.StreamableAsset->AreBuffersStreamedIn();
 		Metadata.bAlwaysResident = RegisteredGeometry.bAlwaysResident;
 
@@ -1542,7 +1542,7 @@ void FRayTracingGeometryManager::CheckIntegrity() const
 			const RayTracing::FGeometryHandle GeometryHandle = RegisteredGeometry.Geometry->RayTracingGeometryHandle;
 			const RayTracing::FGeometryGroupHandle GroupHandle = RegisteredGeometry.Geometry->GroupHandle;
 
-			const bool bBVHStreamedOut = RegisteredGeometry.Geometry->GetInitializer().Type == ERayTracingGeometryInitializerType::StreamingDestination;
+			const bool bBVHStreamedOut = RegisteredGeometry.Geometry->IsStreamedOut();
 			const bool bBuffersStreamedOut = RegisteredGeometry.StreamableBuffersSize > 0 && !RegisteredGeometry.StreamableAsset->AreBuffersStreamedIn();
 
 			const FReferenceBasedResidencyState::FGeometryMetadata& Metadata = ReferenceBasedResidencyState->GeometryMetadatas[GeometryIndex];
@@ -1612,7 +1612,7 @@ void FRayTracingGeometryManager::DoesRayTracingGeometryRequireStreaming(const FR
 		return;
 	}
 
-	bOutStreamBVH = RegisteredGeometry.Geometry->GetInitializer().Type == ERayTracingGeometryInitializerType::StreamingDestination;
+	bOutStreamBVH = RegisteredGeometry.Geometry->IsStreamedOut();
 	bOutStreamBuffers = bOutStreamBVH || (RegisteredGeometry.StreamableBuffersSize > 0 && !RegisteredGeometry.StreamableAsset->AreBuffersStreamedIn() && ReferencedGeometryGroupsForDynamicUpdate.Contains(RegisteredGeometry.Geometry->GroupHandle));
 
 	if (!bOutStreamBVH && !bOutStreamBuffers)
@@ -1852,7 +1852,7 @@ void FRayTracingGeometryManager::CancelStreamingRequest(FRegisteredGeometry& Reg
 
 void FRayTracingGeometryManager::StreamOutGeometry(FRHIResourceReplaceBatcher& Batcher, FRegisteredGeometry& RegisteredGeometry)
 {
-	if (EnumHasAllFlags(RegisteredGeometry.Geometry->GetGeometryState(), FRayTracingGeometry::EGeometryStateFlags::StreamedIn))
+	if (RegisteredGeometry.Geometry->IsStreamedIn())
 	{
 		if (RegisteredGeometry.StreamableAsset != nullptr)
 		{

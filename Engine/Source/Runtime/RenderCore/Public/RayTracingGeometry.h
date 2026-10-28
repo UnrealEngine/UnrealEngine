@@ -159,9 +159,7 @@ public:
 		// If the geometry was successfully created or streamed in.
 		Valid = 1 << 1,
 
-		// Special flag that is used when ray tracing is dynamic to mark the streamed geometry to be recreated when ray tracing is switched on.
-		// Only set when mesh streaming is used.
-		StreamedIn = 1 << 2,
+		StreamedIn UE_DEPRECATED(6.0, "Use FRayTracingGeometry::IsStreamedIn() instead.") = 1 << 2,
 
 		// If the geometry is initialized but was evicted
 		Evicted = 1 << 3,
@@ -171,7 +169,25 @@ public:
 	};
 	FRIEND_ENUM_CLASS_FLAGS(EGeometryStateFlags);
 
-	RENDERCORE_API void SetInitializer(FRayTracingGeometryInitializer InInitializer);
+	// Streaming state of the acceleration structure. Persists across ReleaseRHI() / InitRHI().
+	enum class EStreamingState : uint8
+	{
+		// Created with its acceleration structure and never streamed (non-streaming geometry, inlined mesh LODs).
+		NotStreamable,
+
+		// RHI object is a streaming placeholder (no acceleration structure memory) until InitRHIForStreaming(...).
+		StreamedOut,
+
+		// Has its acceleration structure and can be streamed out using ReleaseRHIForStreaming(...).
+		StreamedIn,
+	};
+
+	/**
+	 * Sets the initializer and streaming state used by the next InitRHI().
+	 * StreamedIn geometries created while ray tracing is disabled start StreamedOut instead, so the geometry manager streams them in once ray tracing is enabled.
+	 * The streaming state of an initialized geometry is kept, since InitResource() won't recreate its RHI object.
+	 */
+	RENDERCORE_API void SetInitializer(FRayTracingGeometryInitializer InInitializer, EStreamingState InStreamingState = EStreamingState::NotStreamable);
 	const FRayTracingGeometryInitializer& GetInitializer() const
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -185,9 +201,25 @@ public:
 
 	RENDERCORE_API bool HasOfflineData() const;
 
+	EStreamingState GetStreamingState() const
+	{
+		return StreamingState;
+	}
+
+	bool IsStreamedOut() const
+	{
+		return StreamingState == EStreamingState::StreamedOut;
+	}
+
+	bool IsStreamedIn() const
+	{
+		return StreamingState == EStreamingState::StreamedIn;
+	}
+
+	UE_DEPRECATED(6.0, "Pass FRayTracingGeometry::EStreamingState::StreamedIn to SetInitializer(...) instead.")
 	void SetAsStreamedIn()
 	{
-		EnumAddFlags(GeometryState, EGeometryStateFlags::StreamedIn);
+		StreamingState = EStreamingState::StreamedIn;
 	}
 
 	bool GetRequiresBuild() const
@@ -262,6 +294,7 @@ protected:
 	FRayTracingAccelerationStructureSize SizeInfo;
 
 	EGeometryStateFlags GeometryState = EGeometryStateFlags::Invalid;
+	EStreamingState StreamingState = EStreamingState::NotStreamable;
 
 	RayTracing::FBuildRequestHandle RayTracingBuildRequestIndex;
 	RayTracing::FGeometryHandle RayTracingGeometryHandle; // Only valid when ray tracing is dynamic

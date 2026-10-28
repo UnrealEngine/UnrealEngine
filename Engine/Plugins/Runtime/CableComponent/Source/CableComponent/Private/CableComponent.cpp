@@ -651,7 +651,6 @@ private:
 		}
 		Initializer.bAllowUpdate = true;
 		Initializer.bFastBuild = true;
-		Initializer.Type = ERayTracingGeometryInitializerType::Rendering;
 
 		DynamicRayTracingGeometry.SetInitializer(MoveTemp(Initializer));
 		DynamicRayTracingGeometry.InitResource(RHICmdList);
