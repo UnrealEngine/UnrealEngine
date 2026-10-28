@@ -840,19 +840,19 @@ namespace Jupiter.Controllers
 					CbObject payloadObject = new CbObject(await contents.Stream.ReadAllBytesAsync());
 					BlobId payloadHash = refRecord.BlobIdentifier;
 
-					Dictionary<ContentHash, Attachment> attachments = new Dictionary<ContentHash, Attachment>();
+					ConcurrentDictionary<ContentHash, Attachment> attachments = new ConcurrentDictionary<ContentHash, Attachment>();
 					IContentIdStore contentIdStore = HttpContext.RequestServices.GetRequiredService<IContentIdStore>();
 					CancellationToken cancellationToken = HttpContext.RequestAborted;
 
-					async Task CopyAttachmentAsync(Attachment attachment)
+					async Task CopyAttachmentAsync(Attachment attachment, CancellationToken token)
 					{
 						if (attachment is ContentIdAttachment contentIdAttachment)
 						{
-							await CopyContentIdAsync(contentIdStore, ns, targetNamespace, contentIdAttachment.Identifier, bucket, cancellationToken);
+							await CopyContentIdAsync(contentIdStore, ns, targetNamespace, contentIdAttachment.Identifier, bucket, token);
 						}
 						else
 						{
-							await _blobStore.CopyBlobAsync(ns, targetNamespace, BlobId.FromIoHash(attachment.AsIoHash()), bucket, cancellationToken);
+							await _blobStore.CopyBlobAsync(ns, targetNamespace, BlobId.FromIoHash(attachment.AsIoHash()), bucket, token);
 						}
 					}
 
@@ -860,34 +860,37 @@ namespace Jupiter.Controllers
 						// check all attachments for content ids and blocks and copy them
 						using TelemetrySpan scope = _tracer.StartActiveSpan("copy.attachments").SetAttribute("operation.name", "copy.attachments");
 
-						List<BlobId>? missingTraversalBlobs = null;
-						await foreach (AttachmentResolutionItem item in _referenceResolver.GetAttachmentsAsync(ns, payloadObject, HttpContext.RequestAborted))
+						ConcurrentBag<BlobId> missingTraversalBlobs = new ConcurrentBag<BlobId>();
+						await Parallel.ForEachAsync(_referenceResolver.GetAttachmentsAsync(ns, payloadObject, cancellationToken), BoundedParallelism(cancellationToken), async (item, token) =>
 						{
 							if (item.IsMissing)
 							{
-								(missingTraversalBlobs ??= new()).Add(item.MissingBlob);
-								continue;
+								missingTraversalBlobs.Add(item.MissingBlob);
+								return;
 							}
 							Attachment attachment = item.Attachment;
 							BlobId blobId = BlobId.FromIoHash(attachment.AsIoHash());
+							// Repeated references share one copy, including its content-ID mapping publication.
+							if (!attachments.TryAdd(blobId, attachment))
+							{
+								return;
+							}
 
 							if (attachment is ContentIdAttachment)
 							{
 								// Copy a complete representation before publishing its mapping, including when
 								// the namespaces match and the cached source resolution is stale.
-								await CopyAttachmentAsync(attachment);
+								await CopyAttachmentAsync(attachment, token);
 							}
 
 							BlobId? blockMetadata = await _blockStore.GetBlockMetadataAsync(ns, blobId);
 							if (blockMetadata != null)
 							{
-								await _blobStore.CopyBlobAsync(ns, targetNamespace, blockMetadata, bucket);
+								await _blobStore.CopyBlobAsync(ns, targetNamespace, blockMetadata, bucket, token);
 								await _blockStore.PutBlockMetadataAsync(targetNamespace, blobId, blockMetadata);
 							}
-
-							attachments[blobId] = attachment;
-						}
-						if (missingTraversalBlobs != null)
+						});
+						if (!missingTraversalBlobs.IsEmpty)
 						{
 							return $"References is missing these blobs: {string.Join(',', missingTraversalBlobs)}";
 						}
@@ -918,14 +921,14 @@ namespace Jupiter.Controllers
 						}
 
 						using TelemetrySpan scope = _tracer.StartActiveSpan("copy.blobs").SetAttribute("operation.name", "copy.blobs");
-						foreach (ContentHash missingHash in missingHashes)
+						await Parallel.ForEachAsync(missingHashes.Distinct(), BoundedParallelism(cancellationToken), async (missingHash, token) =>
 						{
 							if (!attachments.TryGetValue(missingHash, out Attachment? attachment))
 							{
 								throw new InvalidOperationException($"Unable to copy missing hash {missingHash}: no source attachment was found.");
 							}
-							await CopyAttachmentAsync(attachment);
-						}
+							await CopyAttachmentAsync(attachment, token);
+						});
 					}
 
 					throw new InvalidOperationException($"Hashes missing when copying build after {RetryAttempts} attempts: {string.Join(',', missingHashes)}.");
