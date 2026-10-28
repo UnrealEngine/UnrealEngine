@@ -2487,14 +2487,22 @@ bool UNavMeshRenderingComponent::IsNavigationShowFlagSet(const UWorld* World)
 #if WITH_EDITOR
 	if (GIsEditor && WorldContext && WorldContext->WorldType != EWorldType::Game)
 	{
-		bShowNavigation = WorldContext->GameViewport != nullptr && WorldContext->GameViewport->EngineShowFlags.Navigation;
-		if (bShowNavigation == false)
+		const UGameViewportClient* GameViewport = WorldContext->GameViewport;
+		if (WorldContext->RunAsDedicated)
 		{
-			// we have to check all viewports because we can't to distinguish between SIE and PIE at this point.
-			if (INavigationSystemEditorProvider* Provider = GetNavigationSystemEditorProvider())
-			{
-				bShowNavigation = Provider->IsNavigationShowFlagSetOnAnyEditorViewport();
-			}
+			// A dedicated server world has no viewport, so nothing can draw its proxy.
+			bShowNavigation = false;
+		}
+		else if (GameViewport && !GameViewport->IsSimulateInEditorViewport())
+		{
+			// Play-in-editor renders through the game viewport, and the proxy only draws in a view that has that viewport's flag.
+			bShowNavigation = GameViewport->EngineShowFlags.Navigation;
+		}
+		else if (INavigationSystemEditorProvider* Provider = GetNavigationSystemEditorProvider())
+		{
+			// Editor worlds have no game viewport and simulate-in-editor draws the play world through the level editor viewport,
+			// so any editor viewport's flag counts.
+			bShowNavigation = Provider->IsNavigationShowFlagSetOnAnyEditorViewport();
 		}
 	}
 	else
