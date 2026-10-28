@@ -22,7 +22,7 @@ struct FIKRelativePoleVectorSettings
 	GENERATED_BODY()
 
 	// The body along ik chain to check intersections and apply pole vector rotation
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pole Vector Intersect Settings", meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pole Vector Intersect Settings", meta=(ReinitializeOnEdit,NotOverrideable))
 	FName BodyName = NAME_None;
 
 	// Sphere size scale (base radius is body min radius or 1.0) for intersection checks
@@ -54,18 +54,19 @@ struct FPoleVectorChainCache
 	// Build one cache per target chain that contains at least one pole vector body
 	static void BuildChainCaches(
 		TArray<FPoleVectorChainCache>& OutChainCaches,
-		TConstArrayView<FIKRelativePoleVectorSettings> PoleSettings,
+		const TArray<FIKRelativePoleVectorSettings>& PoleSettings,
 		const UPhysicsAsset* PhysicsAsset,
-		TConstArrayView<const FResolvedBoneChain*> TargetChains,
+		const TArray<const FResolvedBoneChain*>& TargetChains,
 		const FRetargetSkeleton& TargetSkeleton);
 
 	// Rotate the chain about its root->end axis to push pole bodies out of the intersect volumes.
 	// IntersectBodySkelIdx and IntersectVolumes are indexed by intersect body.
 	// OutDebugPoleTfms: (radius, sphere transform) per pole body; pass nullptr to skip debug collection
 	void ApplyIntersectRotation(
-		TConstArrayView<FIKRelativePoleVectorSettings> PoleSettings,
+		double BlendAlpha,
+		const TArray<FIKRelativePoleVectorSettings>& PoleSettings,
 		const FRetargetSkeleton& TargetSkeleton,
-		TConstArrayView<int32> IntersectBodySkelIdx,
+		const TArray<int32>& IntersectBodySkelIdx,
 		const FRelativeNodeVolumesContainer& IntersectVolumes,
 		TArray<FTransform>& InOutTargetGlobalPose,
 		TArray<TTuple<float,FTransform>>* OutDebugPoleTfms) const;
@@ -74,7 +75,7 @@ private:
 	FVector GetIntersectDelta(
 		const FTransform& PoleBoneTfm,
 		const FRelativeBodyVolumeShape& PoleShape,
-		TConstArrayView<int32> IntersectBodySkelIdx,
+		const TArray<int32>& IntersectBodySkelIdx,
 		const FRelativeNodeVolumesContainer& IntersectVolumes,
 		const TArray<FTransform>& TargetGlobalPose) const;
 

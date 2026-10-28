@@ -14,9 +14,9 @@ namespace UE::PoleVectorIntersect
 
 void FPoleVectorChainCache::BuildChainCaches(
 	TArray<FPoleVectorChainCache>& OutChainCaches,
-	TConstArrayView<FIKRelativePoleVectorSettings> PoleSettings,
+	const TArray<FIKRelativePoleVectorSettings>& PoleSettings,
 	const UPhysicsAsset* PhysicsAsset,
-	TConstArrayView<const FResolvedBoneChain*> TargetChains,
+	const TArray<const FResolvedBoneChain*>& TargetChains,
 	const FRetargetSkeleton& TargetSkeleton)
 {
 	OutChainCaches.Reset();
@@ -95,9 +95,10 @@ void FPoleVectorChainCache::BuildChainCaches(
 }
 
 void FPoleVectorChainCache::ApplyIntersectRotation(
-	TConstArrayView<FIKRelativePoleVectorSettings> PoleSettings,
+	double BlendAlpha,
+	const TArray<FIKRelativePoleVectorSettings>& PoleSettings,
 	const FRetargetSkeleton& TargetSkeleton,
-	TConstArrayView<int32> IntersectBodySkelIdx,
+	const TArray<int32>& IntersectBodySkelIdx,
 	const FRelativeNodeVolumesContainer& IntersectVolumes,
 	TArray<FTransform>& InOutTargetGlobalPose,
 	TArray<TTuple<float,FTransform>>* OutDebugPoleTfms) const
@@ -157,7 +158,8 @@ void FPoleVectorChainCache::ApplyIntersectRotation(
 		// Get all child local bone transforms
 		const TArray<FTransform> AllChildrenInputLocalTransforms = TargetSkeleton.GetLocalTransformsOfMultipleBones(AllChildrenWithinChain, InOutTargetGlobalPose);
 
-		const FQuat Rotation(TargetChainAxisNorm, TotalAngle / TotalWeight);
+		const double BlendAngle = TotalAngle * BlendAlpha;
+		const FQuat Rotation(TargetChainAxisNorm, BlendAngle / TotalWeight);
 
 		// rotate the base of the chain to match the pole vectors
 		FTransform& BaseOfChain = InOutTargetGlobalPose[ChainStartIdx];
@@ -187,7 +189,7 @@ void FPoleVectorChainCache::ApplyIntersectRotation(
 FVector FPoleVectorChainCache::GetIntersectDelta(
 	const FTransform& PoleBoneTfm,
 	const FRelativeBodyVolumeShape& PoleShape,
-	TConstArrayView<int32> IntersectBodySkelIdx,
+	const TArray<int32>& IntersectBodySkelIdx,
 	const FRelativeNodeVolumesContainer& IntersectVolumes,
 	const TArray<FTransform>& TargetGlobalPose) const
 {

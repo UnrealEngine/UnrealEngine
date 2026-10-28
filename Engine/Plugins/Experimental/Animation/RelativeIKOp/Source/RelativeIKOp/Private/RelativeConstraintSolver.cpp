@@ -602,6 +602,11 @@ void AmplifyConstraintWeights(TArray<FSolverNodeConstraint>& UpdateConstraints, 
 	TArray<int32> AmplifyTargetIdx;
 	double MaxEffectWeight = 0.0;
 	
+	if (FMath::IsNearlyZero(AmplifyParams.BlendAlpha))
+	{
+		return;
+	}
+	
 	const FRelativeNodeTargetContainer& TargetContainer = SolverContext.TargetContainer;
 	int32 NumTargets = TargetContainer.NumTargets();
 	AmplifyTargetIdx.Reset(NumTargets);
@@ -661,7 +666,7 @@ void AmplifyConstraintWeights(TArray<FSolverNodeConstraint>& UpdateConstraints, 
 			}
 			
 			double BlendAlpha = FMath::Clamp((AmplifyParams.AmplifyCloseThreshold - BoneConstraint.SourceDist) / (AmplifyParams.AmplifyCloseThreshold - AmplifyParams.AmplifyCloseDistance), 0.0, 1.0);
-			double BlendWeight = FMath::Lerp(BoneConstraint.Weight, AmpWeight, BlendAlpha);
+			double BlendWeight = FMath::Lerp(BoneConstraint.Weight, AmpWeight, BlendAlpha * AmplifyParams.BlendAlpha);
 			
 			BoneConstraint.Weight = BlendWeight;
 		}

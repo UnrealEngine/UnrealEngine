@@ -305,7 +305,8 @@ void FIKRetargetRelativeIKOp::Run(
 		FRelativeConstraintAmplifyParams AmpParams = {
 			Settings.AmplifyCloseThreshold,
 			Settings.AmplifyCloseDistance,
-			Settings.AmplifyScale
+			Settings.AmplifyScale,
+			Settings.ImportanceWeightBlend
 		};
 		
 		AmplifyConstraintWeights(FrameBoneConstraints, SolverContext, AmpParams);
@@ -544,6 +545,11 @@ void FIKRetargetRelativeIKOp::OnPlaybackReset()
 
 void FIKRetargetRelativeIKOp::PoleVectorPushOut(const FIKRetargetProcessor& Processor, TArray<FTransform>& OutTargetGlobalPose)
 {
+	if (FMath::IsNearlyZero(Settings.PoleVectorBlend))
+	{
+		return;
+	}
+	
 	const FRetargetSkeleton& TargetSkel = Processor.GetSkeleton(ERetargetSourceOrTarget::Target);
 
 	// IntersectBody -> BoneIdx lookup (IntersectBodies edits don't reinit, same as IntersectPushOut)
@@ -565,7 +571,7 @@ void FIKRetargetRelativeIKOp::PoleVectorPushOut(const FIKRetargetProcessor& Proc
 
 	for (const UE::PoleVectorIntersect::FPoleVectorChainCache& ChainCache : PoleVectorChainCaches)
 	{
-		ChainCache.ApplyIntersectRotation(Settings.PoleVectorSettings, TargetSkel, IntersectBodySkelIdx, TargetIntersectVolumes, OutTargetGlobalPose, DebugPoleTfms);
+		ChainCache.ApplyIntersectRotation(Settings.PoleVectorBlend, Settings.PoleVectorSettings, TargetSkel, IntersectBodySkelIdx, TargetIntersectVolumes, OutTargetGlobalPose, DebugPoleTfms);
 	}
 
 #if WITH_EDITOR

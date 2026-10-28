@@ -103,6 +103,8 @@ struct FRelativeConstraintAmplifyParams
 	double AmplifyCloseDistance = 3.0;
 	// Max amplification multiplier
 	double AmplifyScale = 6.0;
+	// Manual blend for importance weight
+	double BlendAlpha = 1.0;
 };
 
 // Solver tuning, generally pulled from op settings

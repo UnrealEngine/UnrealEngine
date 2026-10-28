@@ -190,6 +190,10 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Importance Weight")
 	bool bApplyImportanceWeighting = true;
 	
+	// Alpha to manually control importance weight
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Importance Weight",  meta=(ClampMin="0.0", ClampMax="1.0"))
+	float ImportanceWeightBlend = 1.0f;
+	
 	// Start amplifying weight at this distance (close-ish to prop)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Importance Weight", meta=(ClampMin = "1.0"))
 	double AmplifyCloseThreshold = 5.0;
@@ -298,8 +302,12 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pole Vectors")
 	bool bEnablePoleVectorPush = false;
 	
+	// Blend weight for pole vector de-intersect
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pole Vectors", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float PoleVectorBlend = 1.0f;
+	
 	// Settings for pole-vector de-intersect
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pole Vectors", meta=(ReinitializeOnEdit,NotOverrideable,TitleProperty="BodyName"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pole Vectors", meta=(ReinitializeOnEdit,TitleProperty="BodyName"))
 	TArray<FIKRelativePoleVectorSettings> PoleVectorSettings;
 	
 	// TODO: Should all of this be editoronly?
