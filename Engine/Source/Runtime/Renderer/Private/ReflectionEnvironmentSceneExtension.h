@@ -10,6 +10,8 @@
 #include "RenderResource.h"
 #include "RendererInterface.h"
 #include "SceneExtensions.h"
+#include "SceneLightId.h"
+#include "SceneManagement.h"
 #include "ScenePrivateBase.h"
 #include "ShaderParameterMacros.h"
 #include "UObject/ObjectPtr.h"
@@ -213,13 +215,14 @@ protected:
 	TMap<FGuid, FReflectionCaptureCacheEntry> CaptureData;
 };
 
+/** A directional light cascade in the timesliced runtime capture shadow atlas. */
 struct FReflectionEnvironmentCachedShadow
 {
-	uint32 X;
-	uint32 Y;
-	FVector4 Position;
-	FMatrix WorldToLight;
-	FMatrix LightToWorld;
+	/** The projection the atlas depth was rendered with; reused on later timeslices so sampling matches the stored depth. */
+	FWholeSceneProjectedShadowInitializer Initializer;
+	uint32 X = 0;
+	uint32 Y = 0;
+	bool bAllocated = false;
 };
 
 struct FReflectionEnvironmentCachedShadowAtlas
@@ -228,7 +231,6 @@ struct FReflectionEnvironmentCachedShadowAtlas
 	FIntPoint AtlasSize = { 0, 0 };
 	uint32 TimesliceAtlasFrame = 0;
 	bool TimesliceAtlasFailed = false;							// Set to true if a valid shadow in the atlas couldn't be found
-	TArray<FReflectionEnvironmentCachedShadow> Shadows;
 };
 
 /** Scene state used to manage the reflection environment feature. */
@@ -490,6 +492,10 @@ public:
 	/** Republishes the transform-derived data that the capture registry and the reflection uniform buffer cache. */
 	void RefreshReflectionCaptureBounds(FReflectionCaptureProxyBase* Proxy, const FMatrix& Transform, FRHICommandListBase& RHICmdList);
 
+	/** Timesliced runtime capture shadow atlas entries, indexed by FProjectedShadowInfo::ProjectionIndex. */
+	FReflectionEnvironmentCachedShadow& FindOrAddRuntimeCaptureCachedShadow(SceneData::FLightId SceneLightId, int32 ProjectionIndex);
+	const FReflectionEnvironmentCachedShadow* GetRuntimeCaptureCachedShadow(SceneData::FLightId SceneLightId, int32 ProjectionIndex) const;
+
 	bool HasRuntimeReflectionCaptures() const { return ReflectionSceneData.RuntimeCaptureBudgetCandidates.Num() > 0; }
 	bool HasPendingCubemapFills() const { return ReflectionSceneData.PendingCubemapFills.Num() > 0; }
 	void UpdateReflectionCaptures(bool bInsideTick, const TCHAR* CaptureReason, bool bVerifyOnlyCapturing, bool bCapturingForMobile);
@@ -564,6 +570,9 @@ private:
 
 	// Mutable so CacheReflectionCaptures can refresh the cache from the const scene access relevance tasks have.
 	mutable TPrimitiveIdBasedArray<FPrimitiveReflectionState> PrimitiveStates;
+
+	/** Map from light id to the cascades it has in the timesliced runtime capture shadow atlas. */
+	TMap<SceneData::FLightId, TArray<FReflectionEnvironmentCachedShadow>> RuntimeCaptureCachedShadows;
 };
 
 class FReflectionEnvironmentSceneExtensionUpdater : public ISceneExtensionUpdater
@@ -573,6 +582,7 @@ class FReflectionEnvironmentSceneExtensionUpdater : public ISceneExtensionUpdate
 public:
 	FReflectionEnvironmentSceneExtensionUpdater(FReflectionEnvironmentSceneExtension& InExtension) : Extension(&InExtension) {}
 
+	virtual void PreLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet) override;
 	virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
 
 private:

@@ -98,8 +98,6 @@ FLightSceneProxy::FLightSceneProxy(const FLightSceneProxyDesc& InLightDesc)
 	, SamplesPerPixel(InLightDesc.SamplesPerPixel)
 	, DeepShadowLayerDistribution(InLightDesc.DeepShadowLayerDistribution)
 	, IESAtlasId(~0u)
-	, TimesliceAtlasIndex{0}
-	, TimesliceAtlasFrame(0)
 #if ACTOR_HAS_LABELS
 	, OwnerNameOrLabel(InLightDesc.OwnerNameOrLabel)
 #endif

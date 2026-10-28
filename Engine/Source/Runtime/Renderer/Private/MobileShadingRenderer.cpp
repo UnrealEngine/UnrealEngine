@@ -1331,16 +1331,6 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 	RDG_RHI_EVENT_SCOPE_CONDITIONAL_STAT(GraphBuilder, MobileSceneRender,    MobileSceneRender,    !Views[0].bIsSceneCapture);
 	RDG_RHI_EVENT_SCOPE_CONDITIONAL_STAT(GraphBuilder, CapMobileSceneRender, CapMobileSceneRender,  Views[0].bIsSceneCapture);
 
-	// Shadow state swapping (to a transform cached in the scene, rather than the current transform) is necessary for timesliced shadows, in case the
-	// shadow casting actor moved since timeslicing started (say there is a time of day progression, or it is moved in the editor).  Even small changes
-	// to the transform will cause shadows to be radically incorrect, making this a necessity.
-	bool bShadowStateSwapped = false;
-	if (Views[0].IsRuntimeReflectionCapture() && Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData.RuntimeCaptureShadows.TimesliceAtlasFrame)
-	{
-		Scene->SwapMobileReflectionCaptureCachedShadowState();
-		bShadowStateSwapped = true;
-	}
-
 	IVisibilityTaskData* VisibilityTaskData = OnRenderBegin(GraphBuilder, SceneUpdateInputs);
 
 	FRDGExternalAccessQueue ExternalAccessQueue;
@@ -2126,11 +2116,6 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 	if (Scene->InstanceCullingOcclusionQueryRenderer)
 	{
 		Scene->InstanceCullingOcclusionQueryRenderer->EndFrame(GraphBuilder);
-	}
-
-	if (bShadowStateSwapped)
-	{
-		Scene->SwapMobileReflectionCaptureCachedShadowState();
 	}
 }
 

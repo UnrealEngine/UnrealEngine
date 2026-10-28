@@ -144,6 +144,36 @@ void FReflectionEnvironmentSceneExtension::RemoveCachedPlanarReflectionFromAllPr
 	}
 }
 
+FReflectionEnvironmentCachedShadow& FReflectionEnvironmentSceneExtension::FindOrAddRuntimeCaptureCachedShadow(SceneData::FLightId SceneLightId, int32 ProjectionIndex)
+{
+	check(ProjectionIndex >= 0);
+	TArray<FReflectionEnvironmentCachedShadow>& CachedShadows = RuntimeCaptureCachedShadows.FindOrAdd(SceneLightId);
+	if (CachedShadows.Num() <= ProjectionIndex)
+	{
+		CachedShadows.SetNum(ProjectionIndex + 1);
+	}
+	return CachedShadows[ProjectionIndex];
+}
+
+const FReflectionEnvironmentCachedShadow* FReflectionEnvironmentSceneExtension::GetRuntimeCaptureCachedShadow(SceneData::FLightId SceneLightId, int32 ProjectionIndex) const
+{
+	const TArray<FReflectionEnvironmentCachedShadow>* CachedShadows = RuntimeCaptureCachedShadows.Find(SceneLightId);
+	if (CachedShadows && ProjectionIndex >= 0 && ProjectionIndex < CachedShadows->Num())
+	{
+		return &(*CachedShadows)[ProjectionIndex];
+	}
+	return nullptr;
+}
+
+void FReflectionEnvironmentSceneExtensionUpdater::PreLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet)
+{
+	// A light recreated mid-timeslice must not inherit the removed light's atlas entry, so its shadow is rejected for the remaining faces.
+	for (SceneData::FLightId SceneLightId : LightSceneChangeSet.RemovedLightIds)
+	{
+		Extension->RuntimeCaptureCachedShadows.Remove(SceneLightId);
+	}
+}
+
 void FReflectionEnvironmentSceneExtensionUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet)
 {
 	FScene& Scene = Extension->Scene;

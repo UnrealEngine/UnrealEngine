@@ -1309,9 +1309,6 @@ public:
      /** Update the DrawnInGame and the DrawnInEditor flags on the provided scene proxies */
 	virtual void UpdatePrimitivesIsDrawn_RenderThread(TArrayView<FPrimitiveSceneProxy*> PrimitiveSceneProxies, bool bIsDrawn) override;
 
-	/** Swaps cached shadow state for a timesliced runtime reflection capture, to avoid artifacts if the shadow is moving during the timeslice. */
-	void SwapMobileReflectionCaptureCachedShadowState();
-
 protected:
 
 private:

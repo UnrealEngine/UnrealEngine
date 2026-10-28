@@ -6677,6 +6677,24 @@ void FSceneRenderer::AddViewDependentWholeSceneShadowsForView(
 
 					if (GetViewDependentWholeSceneProjectedShadowInitializer(LightSceneInfo, View, LocalIndex, LightSceneInfo.IsPrecomputedLightingValid(), ProjectedShadowInitializer))
 					{
+						if (bCubeSharedCascade && Views[0].IsRuntimeReflectionCapture())
+						{
+							FReflectionEnvironmentSceneExtension& ReflectionSceneExtension = Scene->GetExtension<FReflectionEnvironmentSceneExtension>();
+							if (bTimesliced)
+							{
+								// The atlas depth is reused from an earlier timeslice, so the projection must be the one it was rendered with, even if the light has moved since.
+								const FReflectionEnvironmentCachedShadow* CachedShadow = ReflectionSceneExtension.GetRuntimeCaptureCachedShadow(LightSceneInfo.Id, Index);
+								if (CachedShadow && CachedShadow->bAllocated)
+								{
+									ProjectedShadowInitializer = CachedShadow->Initializer;
+								}
+							}
+							else
+							{
+								ReflectionSceneExtension.FindOrAddRuntimeCaptureCachedShadow(LightSceneInfo.Id, Index).Initializer = ProjectedShadowInitializer;
+							}
+						}
+
 						// Also needed for VSM-only when UseFarShadowCulling=1
 						if (!ProjectedShadowInitializer.CascadeSettings.bFarShadowCascade && !ProjectedShadowInitializer.bRayTracedDistanceField)
 						{
@@ -7751,11 +7769,14 @@ void FSceneRenderer::FilterDynamicShadows(FDynamicShadowsTaskData& TaskData)
 			// or destroyed.
 			if (IsMobilePlatform(ShaderPlatform) &&
 				Views[0].IsRuntimeReflectionCapture() &&
-				ProjectedShadowInfo->IsWholeSceneDirectionalShadow())
+				ProjectedShadowInfo->IsWholeSceneDirectionalShadow() &&
+				// Skip DF cascades. They are traced each frame rather than rendered into the atlas so bAllocated is false.
+				!ProjectedShadowInfo->bRayTracedDistanceField)
 			{
-				FReflectionEnvironmentCachedShadowAtlas& RuntimeCaptureShadows = Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData.RuntimeCaptureShadows;
-				if (RuntimeCaptureShadows.TimesliceAtlasFrame &&
-					RuntimeCaptureShadows.TimesliceAtlasFrame != LightSceneInfo->Proxy->TimesliceAtlasFrame)
+				FReflectionEnvironmentSceneExtension& ReflectionSceneExtension = Scene->GetExtension<FReflectionEnvironmentSceneExtension>();
+				FReflectionEnvironmentCachedShadowAtlas& RuntimeCaptureShadows = ReflectionSceneExtension.ReflectionSceneData.RuntimeCaptureShadows;
+				const FReflectionEnvironmentCachedShadow* CachedShadow = ReflectionSceneExtension.GetRuntimeCaptureCachedShadow(LightSceneInfo->Id, ProjectedShadowInfo->ProjectionIndex);
+				if (RuntimeCaptureShadows.TimesliceAtlasFrame && !(CachedShadow && CachedShadow->bAllocated))
 				{
 					bShadowIsVisible = false;
 					RuntimeCaptureShadows.TimesliceAtlasFailed = true;
@@ -8025,7 +8046,8 @@ void FSceneRenderer::AllocateMobileCSMAndSpotLightShadowDepthTargets(FRHICommand
 {
 	if (MobileCSMAndSpotLightShadows.Num() > 0)
 	{
-		FReflectionEnvironmentSceneData& ReflectionSceneData = Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData;
+		FReflectionEnvironmentSceneExtension& ReflectionSceneExtension = Scene->GetExtension<FReflectionEnvironmentSceneExtension>();
+		FReflectionEnvironmentSceneData& ReflectionSceneData = ReflectionSceneExtension.ReflectionSceneData;
 
 		// Decide if we want to generate or reuse a timesliced shadow atlas layout.  There is no need to timeslice if all 6 views are being rendered at once.
 		bool bRuntimeReflectionTimeslice = false;
@@ -8062,16 +8084,23 @@ void FSceneRenderer::AllocateMobileCSMAndSpotLightShadowDepthTargets(FRHICommand
 			checkSlow(ProjectedShadowInfo->BorderSize != 0);
 			checkSlow(!ProjectedShadowInfo->bAllocated);
 
-			FLightSceneProxy* LightSceneProxy = ProjectedShadowInfo->GetLightSceneInfo().Proxy;
+			const SceneData::FLightId SceneLightId = ProjectedShadowInfo->GetLightSceneInfo().Id;
 
 			if (bRuntimeReflectionTimeslice && !bRuntimeReflectionTimesliceFirst)
 			{
-				// We should have filtered out the shadow as non-renderable earlier if timeslicing is enabled, but no valid atlas location is available
-				check(LightSceneProxy->TimesliceAtlasFrame == ReflectionSceneData.RuntimeCaptureShadows.TimesliceAtlasFrame);
+				// Merged spot light shadows reuse their atlas location too, but only directional cascades cache their projection initializer, so a
+				// spot light that moves mid-timeslice is projected from its live transform against depth rendered from the old one.
+				const FReflectionEnvironmentCachedShadow* CachedShadow = ReflectionSceneExtension.GetRuntimeCaptureCachedShadow(SceneLightId, ProjectedShadowInfo->ProjectionIndex);
 
-				const FReflectionEnvironmentCachedShadow& CachedShadow = ReflectionSceneData.RuntimeCaptureShadows.Shadows[LightSceneProxy->TimesliceAtlasIndex[ProjectedShadowInfo->ProjectionIndex]];
-				ProjectedShadowInfo->X = CachedShadow.X;
-				ProjectedShadowInfo->Y = CachedShadow.Y;
+				// Directional cascades without a location were filtered out earlier, but a spot light shadow added mid-timeslice can still get here
+				if (!CachedShadow || !CachedShadow->bAllocated)
+				{
+					ReflectionSceneData.RuntimeCaptureShadows.TimesliceAtlasFailed = true;
+					continue;
+				}
+
+				ProjectedShadowInfo->X = CachedShadow->X;
+				ProjectedShadowInfo->Y = CachedShadow->Y;
 
 				ProjectedShadowInfo->bAllocated = true;
 				MobileCSMAndSpotLightShadowLayout.Shadows.Add(ProjectedShadowInfo);
@@ -8086,19 +8115,13 @@ void FSceneRenderer::AllocateMobileCSMAndSpotLightShadowDepthTargets(FRHICommand
 				ProjectedShadowInfo->bAllocated = true;
 				MobileCSMAndSpotLightShadowLayout.Shadows.Add(ProjectedShadowInfo);
 
-				// Save off the cached atlas location and frame
+				// Save off the cached atlas location
 				if (bRuntimeReflectionTimeslice)
 				{
-					int32 TimesliceAtlasIndex = ReflectionSceneData.RuntimeCaptureShadows.Shadows.AddDefaulted();
-					LightSceneProxy->TimesliceAtlasIndex[ProjectedShadowInfo->ProjectionIndex] = TimesliceAtlasIndex;
-					LightSceneProxy->TimesliceAtlasFrame = GFrameNumberRenderThread;
-
-					FReflectionEnvironmentCachedShadow& CachedShadow = ReflectionSceneData.RuntimeCaptureShadows.Shadows[TimesliceAtlasIndex];
+					FReflectionEnvironmentCachedShadow& CachedShadow = ReflectionSceneExtension.FindOrAddRuntimeCaptureCachedShadow(SceneLightId, ProjectedShadowInfo->ProjectionIndex);
 					CachedShadow.X = ProjectedShadowInfo->X;
 					CachedShadow.Y = ProjectedShadowInfo->Y;
-					CachedShadow.Position = LightSceneProxy->Position;
-					CachedShadow.WorldToLight = LightSceneProxy->WorldToLight;
-					CachedShadow.LightToWorld = LightSceneProxy->LightToWorld;
+					CachedShadow.bAllocated = true;
 				}
 			}
 		}

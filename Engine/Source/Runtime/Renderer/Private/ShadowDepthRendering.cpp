@@ -1860,13 +1860,14 @@ void FSceneRenderer::RenderShadowDepthMapAtlases(FRDGBuilder& GraphBuilder)
 		// Check if we are using timesliced shadows for a runtime reflection capture
 		if (Views[0].IsRuntimeReflectionCapture())
 		{
-			FReflectionEnvironmentCachedShadowAtlas& RuntimeCaptureShadows = Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData.RuntimeCaptureShadows;
-			if (ShadowMapAtlas.Shadows.Num() && ShadowMapAtlas.Shadows[0]->GetLightSceneInfo().Proxy->TimesliceAtlasFrame == GFrameNumberRenderThread)
-			{
-				// We've started timeslicing on the current frame for the shadows in this atlas.  Mark the frame we are rendering those shadows.
-				RuntimeCaptureShadows.TimesliceAtlasFrame = GFrameNumberRenderThread;
-			}
-			else if (RuntimeCaptureShadows.TimesliceAtlasFrame)
+			const FReflectionEnvironmentSceneExtension& ReflectionSceneExtension = Scene->GetExtension<FReflectionEnvironmentSceneExtension>();
+			const FReflectionEnvironmentCachedShadowAtlas& RuntimeCaptureShadows = ReflectionSceneExtension.ReflectionSceneData.RuntimeCaptureShadows;
+			const FProjectedShadowInfo* FirstShadow = ShadowMapAtlas.Shadows.Num() ? ShadowMapAtlas.Shadows[0] : nullptr;
+			const FReflectionEnvironmentCachedShadow* FirstCachedShadow = FirstShadow ? ReflectionSceneExtension.GetRuntimeCaptureCachedShadow(FirstShadow->GetLightSceneInfo().Id, FirstShadow->ProjectionIndex) : nullptr;
+
+			// Timeslicing started on the current frame for the shadows in this atlas, so they are rendered below.
+			const bool bTimesliceStartedThisFrame = FirstCachedShadow && FirstCachedShadow->bAllocated && RuntimeCaptureShadows.TimesliceAtlasFrame == GFrameNumberRenderThread;
+			if (!bTimesliceStartedThisFrame && RuntimeCaptureShadows.TimesliceAtlasFrame)
 			{
 				// Timeslicing is active from a previous frame, and we don't need to render.  Make readable because AtlasDepthTexture is not tracked via RDG yet.
 				ShadowMapAtlas.RenderTargets.DepthTarget = ConvertToExternalAccessTexture(GraphBuilder, ExternalAccessQueue, AtlasDepthTexture, AtlasDepthTextureAccessFinal);

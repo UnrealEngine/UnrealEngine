@@ -1914,7 +1914,7 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 				{
 					ReflectionSceneData.RuntimeCaptureShadows.TimesliceAtlasFrame = 0;
 					ReflectionSceneData.RuntimeCaptureShadows.TimesliceAtlasFailed = false;
-					ReflectionSceneData.RuntimeCaptureShadows.Shadows.Empty();
+					RuntimeCaptureCachedShadows.Empty();
 					ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_RT = FaceCount;
 				});
 
@@ -2530,7 +2530,7 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 								{
 									ReflectionSceneData.RuntimeCaptureShadows.TimesliceAtlasFrame = 0;
 									ReflectionSceneData.RuntimeCaptureShadows.TimesliceAtlasFailed = false;
-									ReflectionSceneData.RuntimeCaptureShadows.Shadows.Empty();
+									RuntimeCaptureCachedShadows.Empty();
 									ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_RT = CubeFace_MAX;
 								});
 						}
