@@ -8,6 +8,7 @@
 
 // IWYU pragma: begin_exports
 
+#include "Containers/ArrayView.h"
 #include "Delegates/Delegate.h"
 #include "HAL/ThreadSingleton.h"
 #include "Stats/Stats.h"

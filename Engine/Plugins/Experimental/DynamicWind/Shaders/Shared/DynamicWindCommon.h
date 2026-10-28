@@ -72,6 +72,9 @@
 #ifdef __cplusplus
 #include "HLSLTypeAliases.h"
 #include "Math/Float16.h"
+#include "Math/IntVector.h"
+#include "Math/Vector.h"
+#include "Math/Vector4.h"
 namespace UE::HLSL
 {
 #endif //__cplusplus

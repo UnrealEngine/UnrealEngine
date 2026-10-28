@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AVDevice.h"
 #include "Video/VideoEncoder.h"
 #include "Video/VideoDecoder.h"
 #if PLATFORM_WINDOWS

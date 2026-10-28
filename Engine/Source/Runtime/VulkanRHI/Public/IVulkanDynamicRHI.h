@@ -2,7 +2,12 @@
 
 #pragma once
 
+#include "Containers/AnsiString.h"
+#include "DynamicRHI.h"
 #include "RHI.h"
+#include "RHIFwd.h"
+#include "RHIResources.h"
+#include "RHIStats.h"
 #include "VulkanThirdParty.h"
 
 struct FVulkanRHIAllocationInfo

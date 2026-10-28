@@ -2,8 +2,10 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "Delegates/Delegate.h"
 #include "Modules/ModuleInterface.h"
+#include "Templates/SharedPointerFwd.h"
+#include "UObject/WeakObjectPtrTemplatesFwd.h"
 
 class ISettingsContainer;
 class ISettingsSection;

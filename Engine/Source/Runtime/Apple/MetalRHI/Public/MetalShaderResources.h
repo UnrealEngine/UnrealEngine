@@ -9,6 +9,7 @@
 #include "HAL/Platform.h"
 #include "CrossCompilerCommon.h"
 #include "RayTracingBuiltInResources.h"
+#include "RHIResources.h"
 
 THIRD_PARTY_INCLUDES_START
 #include "metal_irconverter.h"

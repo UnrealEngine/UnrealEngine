@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "GenericPlatform/GenericApplicationMessageHandler.h"
+#include "Math/Color.h"
 
 struct FForceFeedbackValues;
 enum class FForceFeedbackChannelType;

@@ -2,7 +2,10 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "Math/Color.h"
+#include "Math/ColorList.h"
+#include "Math/Vector2D.h"
+#include "Math/Vector4.h"
 #include "Modules/ModuleInterface.h"
 #include "Serialization/CompactBinary.h"
 

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Containers/ArrayView.h"
 #include "Delegates/Delegate.h"
 #include "UObject/ObjectHandleDefines.h"
 #include "Templates/Function.h"

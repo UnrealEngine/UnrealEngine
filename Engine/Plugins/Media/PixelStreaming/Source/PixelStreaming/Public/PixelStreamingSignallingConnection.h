@@ -5,6 +5,7 @@
 #include "PixelStreamingWebRTCIncludes.h"
 #include "Dom/JsonObject.h"
 #include "Engine/EngineTypes.h"
+#include "Engine/TimerHandle.h"
 #include "PixelStreamingPlayerId.h"
 #include "IPixelStreamingSignallingConnectionObserver.h"
 #include "IPixelStreamingSignallingConnection.h"

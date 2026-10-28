@@ -2,7 +2,8 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "Internationalization/Text.h"
+#include "Math/Color.h"
 #include "Modules/ModuleInterface.h"
 #include "VisualizerEvents.h"
 

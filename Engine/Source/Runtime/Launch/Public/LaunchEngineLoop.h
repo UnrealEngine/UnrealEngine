@@ -3,7 +3,8 @@
 #pragma once
 
 #include "AutoRTFM/Defines.h"
-#include "CoreMinimal.h"
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
 
 #if WITH_ENGINE
 	#include "UnrealEngine.h"

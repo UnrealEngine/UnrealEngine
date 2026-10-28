@@ -11,6 +11,7 @@
 
 #ifdef __cplusplus
 #include "HLSLTypeAliases.h"
+#include "Math/Matrix.h"
 
 namespace UE::HLSL
 {

@@ -1,11 +1,12 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "HAL/Platform.h"
+#include "Misc/EBreakBehavior.h"
 #include "Misc/Optional.h"
 #include "Replication/Messages/ReplicationActivity.h"
-#include "Templates/FunctionFwd.h"
+#include "Templates/Function.h"
 
 struct FConcertSyncReplicationEvent;
 enum class EBreakBehavior : uint8;

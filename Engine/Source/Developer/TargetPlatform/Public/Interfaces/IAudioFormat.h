@@ -2,11 +2,11 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-
 #include "Algo/IndexOf.h"
+#include "Containers/ArrayView.h"
 #include "Features/IModularFeatures.h"
 #include "Features/IModularFeature.h"
+#include "Traits/IsContiguousContainer.h"
 
 /** 
  * A non-UObject based structure used to pass data about a sound

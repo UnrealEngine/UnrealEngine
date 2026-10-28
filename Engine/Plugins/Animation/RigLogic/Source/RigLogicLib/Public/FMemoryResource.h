@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "HAL/UnrealMemory.h"
+#include "Templates/SharedPointer.h"
 
 #include "riglogic/RigLogic.h"
 

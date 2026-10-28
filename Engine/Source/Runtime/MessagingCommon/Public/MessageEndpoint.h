@@ -14,6 +14,7 @@
 #include "IMessageReceiver.h"
 #include "IMessageSender.h"
 #include "IMessageBusListener.h"
+#include "Math/Range.h"
 #include "Misc/Guid.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"

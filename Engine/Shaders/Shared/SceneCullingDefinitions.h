@@ -14,6 +14,7 @@
 
 #ifdef __cplusplus
 #include "HLSLTypeAliases.h"
+#include "Math/DoubleFloat.h"
 
 namespace UE::HLSL
 {

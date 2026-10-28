@@ -4,6 +4,7 @@
 
 #ifdef __cplusplus
 #include "HLSLTypeAliases.h"
+#include "Math/Vector4.h"
 
 namespace UE::HLSL
 {
