@@ -53,6 +53,9 @@ public:
 	 * Read-only: creates NO asset and does not calibrate. Call this before
 	 * MetaHumanCalibrationGenerator.GenerateCalibration unless the user named the frames: drop any redundant or
 	 * low-value frames from FrameIndices, then pass the frames you keep in GenerateCalibration's Params.SelectedFrames.
+	 * The returned frames have already passed board detection in both cameras, the blur limit (MaximumEdgeBlurPercent)
+	 * and the coverage check: pass them straight to GenerateCalibration, with no further checks such as
+	 * DetectCalibrationBoard.
 	 * The two cameras may differ in resolution, frame rate and start timecode; frame indices refer to the frames
 	 * both cameras share once aligned by timecode.
 	 * Failures carry a classified [Label]-prefixed reason in the result's Error string:

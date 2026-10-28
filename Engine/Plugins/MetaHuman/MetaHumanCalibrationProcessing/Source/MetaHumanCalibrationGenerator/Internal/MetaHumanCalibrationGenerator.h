@@ -113,6 +113,7 @@ public:
 	 * MetaHumanCalibrationAutoFrameSelector.ProposeCalibrationFrames first, drop any redundant or low-value frames
 	 * from its FrameIndices, and pass what remains here. Leave SelectedFrames empty only when the user explicitly
 	 * asks for a fully automatic run: frames are then selected automatically and used without review.
+	 * This call detects the board on the frames itself, so there is no need to check them beforehand.
 	 * The two cameras may differ in resolution, frame rate and start timecode; frame indices refer to the frames
 	 * both cameras share once aligned by timecode.
 	 * Failures carry a classified [Label]-prefixed reason in the result's Error string:
@@ -141,10 +142,12 @@ public:
 		FMetaHumanCalibrationGenerateParams Params = FMetaHumanCalibrationGenerateParams());
 
 	/**
-	 * Detect the calibration chessboard on chosen frames, as the Calibration Generator's Select button does, to check or
-	 * pick frames before GenerateCalibration. Changes nothing. For each frame, returns whether it is usable (Detected)
-	 * or why not (NotFound, TooBlurry), each camera's measured edge blur and its inner corners; overall, how well the
-	 * Detected frames' corners cover each camera's image.
+	 * Detect the calibration chessboard on chosen frames, as the Calibration Generator's Select button does. Changes
+	 * nothing. For each frame, returns whether it is usable (Detected) or why not (NotFound, TooBlurry), each camera's
+	 * measured edge blur and its inner corners; overall, how well the Detected frames' corners cover each camera's image.
+	 * Not needed for frames from ProposeCalibrationFrames: they have already passed detection, the blur limit and the
+	 * coverage check, and GenerateCalibration detects the board again anyway. Use this only to check frames the user
+	 * named, to find out why a frame was rejected, or to see which parts of the image still lack board coverage.
 	 * Also uses the Calibration Generator's Scale Factor, Coverage Map and Number Of Points Threshold settings. With a
 	 * Scale Factor below 1 the board is detected on downscaled images, as in the window, whereas GenerateCalibration
 	 * detects at full resolution, so a frame's status can then differ from what GenerateCalibration accepts.

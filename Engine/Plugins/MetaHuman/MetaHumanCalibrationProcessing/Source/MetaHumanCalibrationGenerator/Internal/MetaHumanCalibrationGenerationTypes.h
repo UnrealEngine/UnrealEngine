@@ -168,7 +168,11 @@ struct FMetaHumanProposeFramesResult
 {
 	GENERATED_BODY()
 
-	/** Candidate frames that show the chessboard clearly enough to calibrate with. */
+	/**
+	 * Candidate frames that show the chessboard clearly enough to calibrate with. They have already passed board
+	 * detection in both cameras, the blur limit and the coverage check, so they need no further checks before
+	 * GenerateCalibration.
+	 */
 	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman|Calibration")
 	TArray<int32> FrameIndices;
 
