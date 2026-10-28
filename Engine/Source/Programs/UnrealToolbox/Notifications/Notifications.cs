@@ -46,7 +46,7 @@ namespace UnrealToolbox
 	/// <summary>
 	/// Toolbox notification manager implementation
 	/// </summary>
-	class ToolboxNotificationManager : IAsyncDisposable
+	partial class ToolboxNotificationManager : IAsyncDisposable
 	{
 		internal const string UpdateRestartActionId = "toolbox-update-restart";
 		internal const string UpdateLaterActionId = "toolbox-update-later";
@@ -139,6 +139,7 @@ namespace UnrealToolbox
 			lock (_updateNotificationLock)
 			{
 				_platformManager = platformManager;
+				_actionablePlatformManager = ActionableNotificationBackend.CreateWindows(HandleActionableNotificationActivation, HandleActionableNotificationDismissal, _logger);
 			}
 
 			_backgroundTask.Start();
@@ -148,16 +149,21 @@ namespace UnrealToolbox
 		public async ValueTask DisposeAsync()
 		{
 			Task<bool>[] updateNotificationOperations;
+			Task[] actionableNotificationOperations;
 			lock (_updateNotificationLock)
 			{
 				_disposing = true;
+				foreach (ActionableNotificationRegistration registration in _actionableNotificationsByKey.Values.ToArray())
+				{
+					RetireActionableNotification(registration, hideNotification: true);
+				}
 				updateNotificationOperations = _updateNotificationOperations.ToArray();
+				actionableNotificationOperations = _actionableNotificationOperations.ToArray();
 			}
 
 			try
 			{
-				await _backgroundTask.DisposeAsync();
-				await Task.WhenAll(updateNotificationOperations);
+				await Task.WhenAll(_backgroundTask.DisposeAsync().AsTask(), Task.WhenAll(updateNotificationOperations), Task.WhenAll(actionableNotificationOperations));
 			}
 			catch (OperationCanceledException)
 			{
@@ -167,12 +173,16 @@ namespace UnrealToolbox
 			finally
 			{
 				INotificationManager? platformManager;
+				ActionableNotificationBackend? actionablePlatformManager;
 				lock (_updateNotificationLock)
 				{
 					_updateRestartRequests.Clear();
 					platformManager = _platformManager;
 					_platformManager = null;
+					actionablePlatformManager = _actionablePlatformManager;
+					_actionablePlatformManager = null;
 				}
+				actionablePlatformManager?.Dispose();
 				if (platformManager != null)
 				{
 					platformManager.NotificationActivated -= OnNotificationActivated;
