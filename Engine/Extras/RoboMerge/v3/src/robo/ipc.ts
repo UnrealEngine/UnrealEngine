@@ -2,6 +2,7 @@
 
 import { ContextualLogger, isNpmLogLevel, NpmLogLevelCompare, NpmLogLevelValues } from '../common/logger';
 import { getRunningPerforceCommands, PerforceContext } from '../common/perforce';
+import { AutoBranchUpdater } from './autobranchupdater';
 import { Trace } from './graph';
 import { IPCControls, EdgeBotInterface, NodeBotInterface, ReconsiderArgs } from './bot-interfaces';
 import { formerNames, OperationResult } from './branch-interfaces';
@@ -22,9 +23,8 @@ import * as p4util from '../common/p4util';
 import { applyTweakable, getTweakableView } from './tweakables';
 import { getBackoutRestoreLog } from './backout-restore-log';
 import { getIntegrationCollisionLog } from './integration-collision-log';
-import { allowedRoots, listLogSources, queryLogs } from './log-access';
+import { listLogSources, listP4Tasks, queryLogs, viewerRedactor } from './log-access';
 import { createPathGate, perforceProtectionSource } from './log-protects';
-import { makeRedactor } from './log-redact';
 import { postMessageToChannel } from './notifications';
 
 // Reminder that RoboMerge variable is null in this file! ${RoboMerge}
@@ -71,7 +71,7 @@ export class IPC {
 			case 'sendTestDirectMessage': return this.sendTestDirectMessage(msg.args![0] as string)
 			case 'setVerbose': return this.setVerbose(!!msg.args![0])
 			case 'setVerbosity': return this.setVerbosity(msg.args![0] as string)
-			case 'getp4tasks': return { ...OPERATION_SUCCESS, data: getRunningPerforceCommands() } 
+			case 'getp4tasks': return this.getP4Tasks(msg.args![0] as (Query | undefined))
 			case 'getWorkspaces': return this.getWorkspaces(msg.args![0] as string, msg.args![1] as string, msg.args![2] as (string | undefined))
 			case 'getPersistence': return this.getPersistence(msg.args![0] as string,
 				msg.args![1] as (Query | undefined))
@@ -578,12 +578,26 @@ export class IPC {
 		}
 		const tags = IPC.tagsFromQuery(query!)
 		const bots = [...this.robo.graphBots.values()]
-		const redact = makeRedactor(allowedRoots(bots, tags),
-			createPathGate(perforceProtectionSource(this.logGateLogger), query!.who, IPC.p4UsersFromQuery(query!)))
-		const outcome = await queryLogs(ContextualLogger.store, bots, tags, query!, redact)
+		const outcome = await queryLogs(ContextualLogger.store, bots, tags, query!, this.logRedactor(bots, tags, query!))
 		return outcome.ok
 			? { ...OPERATION_SUCCESS, data: outcome.result }
 			: { statusCode: outcome.statusCode, message: outcome.message }
+	}
+
+	private async getP4Tasks(query?: Query): Promise<OperationReturnType> {
+		const noIdentity = IPC.requireIdentity(query)
+		if (noIdentity) {
+			return noIdentity
+		}
+		const tags = IPC.tagsFromQuery(query!)
+		const bots = [...this.robo.graphBots.values()]
+		return { ...OPERATION_SUCCESS,
+			data: await listP4Tasks(getRunningPerforceCommands(), bots, tags, this.logRedactor(bots, tags, query!)) }
+	}
+
+	private logRedactor(bots: GraphBot[], tags: Set<string>, query: Query) {
+		return viewerRedactor(bots, tags, AutoBranchUpdater.config?.rootPath,
+			() => createPathGate(perforceProtectionSource(this.logGateLogger), query.who, IPC.p4UsersFromQuery(query)))
 	}
 
 	private restartBot(botname: string, who: string): OperationReturnType {

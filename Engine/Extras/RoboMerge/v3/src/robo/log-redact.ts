@@ -3,24 +3,30 @@
 // Masks the paths in log lines that the viewer is not meant to see.
 //
 // Layer 1 (this file, no I/O): a depot path survives only if it falls under the root of a
-// branch the viewer can see. Everything else, including client-syntax paths (//ws/...)
-// and paths above a branch root, is replaced. Local paths inside a robomerge workspace
-// keep the workspace name and lose the rest.
+// branch the viewer can see, or is exactly one of the bot's gate or branchmap files (or the
+// branchmap folder's /..., on a line with no bot). Everything else, including client-syntax
+// paths (//ws/...) and paths above a branch root, is replaced. Local paths inside a robomerge
+// workspace keep the workspace name and lose the rest.
 // Layer 2 (optional gate, see log-protects.ts): a path that passed layer 1 must also be
-// readable by the viewer's own Perforce account.
+// readable by the viewer's own Perforce account, unless it is a branch root itself or one of
+// those exact files.
 //
 // Known limits: an unquoted path containing a space or an apostrophe is only masked up to
-// that character, and a path outside any workspace or depot syntax is not recognised. Admins can read the
-// unmasked output through /api/logs/raw.
+// that character, and a path outside any workspace or depot syntax is not recognised. Admins are never
+// masked (viewerRedactor in log-access.ts).
 
 import { scrubStdin } from '../common/log-store'
 
 export const HIDDEN_PATH = '[hidden path]'
 
 export interface AllowedRoot {
-	// Lowercase, without the trailing /...
+	// Lowercase, without the trailing /... (unless file)
 	prefix: string
+	// As configured, without the trailing /... (unless file)
+	exact: string
 	serverID?: string
+	// Only this exact path matches (a gate or branchmap file, or the branchmap folder's /...).
+	file?: boolean
 }
 
 // Resolves whether the viewer's Perforce account may see a path under a root.
@@ -45,8 +51,6 @@ const DEPOT_PATH = /(?<=["'`])\/\/[^"'`\n]+(?=["'`])|(?<!\bhttps?:|\bwss?:)\/\/[
 // Local path inside a robomerge workspace (see getRootDirectoryForBranch).
 const WORKSPACE_PATH = /(?<![\w.\-/\\])((?:\/src\/|[A-Za-z]:[\\/]+ROBO[\\/]+)[^\s\\/"'`]+)[\\/]+[^\s"'`<>|]+/gi
 
-const CONCURRENT_GATE_CALLS = 8
-
 // What may follow a path's file part: #rev, @change, @date, #head and the like. Anything else
 // (a label, a client name, a smuggled ../) hides the whole path.
 const SAFE_SUFFIX = /^(?:[#@][=<>]?\d*|#(?:head|have|none)|@now|@\d{4}\/\d\d\/\d\d(?::\d\d:\d\d:\d\d)?|,)*$/i
@@ -56,9 +60,24 @@ function unescapeSlashes(text: string): string {
 	return text.replace(/\\+\/|\\+u002f/gi, '/')
 }
 
-export function toRoot(rootPath: string, serverID?: string): AllowedRoot | null {
-	const prefix = rootPath.replace(/\/\.\.\.$/, '').replace(/\/+$/, '').toLowerCase()
-	return prefix.startsWith('//') && prefix.length > 2 ? { prefix, serverID } : null
+export function toRoot(rootPath: string, serverID?: string, file?: boolean): AllowedRoot | null {
+	const exact = file ? rootPath : withoutTrailingWildcard(rootPath)
+	const prefix = exact.toLowerCase()
+	if (!prefix.startsWith('//') || prefix.length <= 2 || (file && /[*#@]|\.\.\./.test(prefix))) {
+		return null
+	}
+	return file ? { prefix, exact, serverID, file } : { prefix, exact, serverID }
+}
+
+function withoutTrailingWildcard(path: string): string {
+	return path.replace(/\/\.\.\.$/, '').replace(/\/+$/, '')
+}
+
+// A branch root or configured file is shown to anyone who can see its bot, so Perforce need not be asked.
+// Exact case: on a case-sensitive server another spelling is another path.
+function isRootItself(path: string, roots: AllowedRoot[]): boolean {
+	const bare = withoutTrailingWildcard(filePart(path))
+	return roots.length > 0 && roots.every(root => (root.file ? filePart(path) : bare) === root.exact)
 }
 
 // Split a matched token into the path and any sentence punctuation that trailed it.
@@ -106,7 +125,7 @@ export function rootsFor(path: string, roots: AllowedRoot[]): AllowedRoot[] {
 	}
 	const best = new Map<string, AllowedRoot>()
 	for (const root of roots) {
-		if (lower !== root.prefix && !lower.startsWith(root.prefix + '/')) {
+		if (lower !== root.prefix && (root.file || !lower.startsWith(root.prefix + '/'))) {
 			continue
 		}
 		const server = root.serverID || ''
@@ -204,16 +223,6 @@ export function redactMessage(message: string, allowed: Map<string, boolean>): s
 	return out.join('\n')
 }
 
-async function forEachLimited<T>(items: T[], limit: number, work: (item: T) => Promise<void>) {
-	let next = 0
-	const worker = async () => {
-		while (next < items.length) {
-			await work(items[next++])
-		}
-	}
-	await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
-}
-
 export function makeRedactor(rootsOf: RootsFor, gate?: PathGate): Redactor {
 	return async <T extends RedactableLine>(lines: T[]): Promise<T[]> => {
 		// One set of verdicts per bot: the same path can be judged on different servers.
@@ -236,14 +245,15 @@ export function makeRedactor(rootsOf: RootsFor, gate?: PathGate): Redactor {
 					continue
 				}
 				const roots = rootsFor(path, rootsOf(line.bot))
-				allowed.set(key, roots.length > 0 && !gate)
-				if (roots.length > 0 && gate) {
+				const skipGate = !gate || isRootItself(path, roots)
+				allowed.set(key, roots.length > 0 && skipGate)
+				if (roots.length > 0 && !skipGate) {
 					needGate.push({ allowed, key, path: filePart(path), roots })
 				}
 			}
 		}
 		if (gate && needGate.length > 0) {
-			await forEachLimited(needGate, CONCURRENT_GATE_CALLS, async item => {
+			await Promise.all(needGate.map(async item => {
 				let ok = true
 				for (const root of item.roots) {
 					try {
@@ -257,7 +267,7 @@ export function makeRedactor(rootsOf: RootsFor, gate?: PathGate): Redactor {
 					}
 				}
 				item.allowed.set(item.key, ok)
-			})
+			}))
 		}
 
 		const out: T[] = []

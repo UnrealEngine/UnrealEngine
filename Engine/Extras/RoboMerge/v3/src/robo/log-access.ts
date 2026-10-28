@@ -3,13 +3,14 @@
 // Who may read which log lines. A bot's log buffer is readable by exactly the
 // callers who can see the bot (the same bot-level visibility the dashboard and
 // IPC use). Lines not tied to any bot belong to the "server" source, which only
-// the tags in `nonBotLogTags` can read; admin is always one of them.
+// the tags in `nonBotLogTags` can read; admin is always one of them. P4 Tasks lists
+// commands with no bot to everyone.
 
 import { ContextualLogger, isNpmLogLevel, NpmLogLevelValues } from '../common/logger'
-import { LogEntry, LogStore } from '../common/log-store'
+import { LogEntry, LogFields, LogStore } from '../common/log-store'
 import { Status } from './status'
 import { RoboArgs } from './roboargs'
-import { AllowedRoot, Redactor, RootsFor, toRoot } from './log-redact'
+import { AllowedRoot, makeRedactor, PathGate, Redactor, RootsFor, toRoot } from './log-redact'
 
 export const ADMIN_TAG = 'admin'
 
@@ -21,6 +22,7 @@ export interface LogBranch {
 	flowsTo: string[]
 	rootPath?: string
 	config?: { streamServer?: string }
+	edgeProperties?: Map<string, { lastGoodCLPath?: string | number }>
 }
 
 export interface LogBot {
@@ -28,6 +30,8 @@ export interface LogBot {
 		botname: string
 		branches: LogBranch[]
 	}
+	// The bot's branchmap file name.
+	filename?: string
 }
 
 export interface LogSourceNode {
@@ -152,25 +156,52 @@ function toView(e: LogEntry): LogLineView {
 	return view
 }
 
-// Depot roots of the branches the caller can see: a bot's own for its lines, and every bot's
-// for a line with no bot.
-export function allowedRoots(bots: Iterable<LogBot>, tags: Set<string>): RootsFor {
+// Depot roots of the branches the caller can see, plus their gate files and the bot's branchmap
+// file: a bot's own for its lines, and every bot's for a line with no bot.
+export function allowedRoots(bots: Iterable<LogBot>, tags: Set<string>, branchmapRoot?: string): RootsFor {
 	const all: AllowedRoot[] = []
 	const byBot = new Map<string, AllowedRoot[]>()
 	for (const bot of bots) {
 		const own: AllowedRoot[] = []
+		const add = (root: AllowedRoot | null) => {
+			if (root) {
+				own.push(root)
+				all.push(root)
+			}
+		}
 		for (const branch of bot.branchGraph.branches) {
-			if (branch.rootPath && Status.includeBranch(branch.visibility, tags)) {
-				const root = toRoot(branch.rootPath, branch.config && branch.config.streamServer)
-				if (root) {
-					own.push(root)
-					all.push(root)
+			if (!Status.includeBranch(branch.visibility, tags)) {
+				continue
+			}
+			const server = branch.config && branch.config.streamServer
+			if (branch.rootPath) {
+				add(toRoot(branch.rootPath, server))
+			}
+			for (const edge of branch.edgeProperties ? branch.edgeProperties.values() : []) {
+				if (typeof edge.lastGoodCLPath === 'string') {
+					add(toRoot(edge.lastGoodCLPath, server, true))
 				}
 			}
 		}
+		if (branchmapRoot && bot.filename && isBotVisible(bot, tags)) {
+			add(toRoot(`${branchmapRoot}/${bot.filename}`, undefined, true))
+		}
 		byBot.set(bot.branchGraph.botname.toLowerCase(), own)
 	}
+	// The branch updater syncs the whole branchmap folder at startup, with no bot.
+	const folder = branchmapRoot && toRoot(branchmapRoot)
+	if (folder) {
+		all.push({ ...folder, prefix: `${folder.prefix}/...`, exact: `${folder.exact}/...`, file: true })
+	}
 	return bot => bot === undefined ? all : byBot.get(bot.toLowerCase()) || []
+}
+
+// Admins are never masked: they can read the raw log anyway.
+export function viewerRedactor(bots: Iterable<LogBot>, tags: Set<string>, branchmapRoot?: string, gate?: () => PathGate): Redactor {
+	if (tags.has(ADMIN_TAG)) {
+		return async lines => lines
+	}
+	return makeRedactor(allowedRoots(bots, tags, branchmapRoot), gate && gate())
 }
 
 // `redact` is required: no line leaves this function without passing through it.
@@ -280,4 +311,57 @@ export async function queryLogs(
 		ok: true,
 		result: { entries, nextSince: r.nextSince, more: r.more, gap: r.gap, epoch: store.epoch, reset }
 	}
+}
+
+// Just what the task list needs of a running Perforce command.
+export interface RunningCommand {
+	logger: { fields: Readonly<LogFields>, unstored?: boolean }
+	cmd: string
+	start: Date
+}
+
+export interface P4TaskView {
+	bot?: string
+	node?: string
+	edge?: string
+	cmd: string
+	start: Date
+}
+
+// Running Perforce commands: a bot's are listed if the caller can see the bot, ones with no bot
+// (trackchange, preview, shelf requests...) to everyone, and paths are masked by `redact`.
+export async function listP4Tasks(
+	commands: Iterable<RunningCommand>, bots: Iterable<LogBot>, tags: Set<string>,
+	redact: Redactor): Promise<P4TaskView[]> {
+
+	const botList = [...bots]
+	type TaskLine = Omit<P4TaskView, 'cmd'> & { message: string }
+	const lines: TaskLine[] = []
+	for (const command of commands) {
+		// The log viewer's own lookups, which name other viewers.
+		if (command.logger.unstored) {
+			continue
+		}
+		const fields = command.logger.fields
+		const line: TaskLine = { message: command.cmd, start: command.start }
+		if (fields.bot) {
+			const bot = findVisibleBot(botList, fields.bot, tags)
+			if (!bot) {
+				continue
+			}
+			line.bot = bot.branchGraph.botname
+			if (fields.node) line.node = fields.node
+			if (fields.edge) line.edge = fields.edge
+		}
+		lines.push(line)
+	}
+	return (await redact(lines))
+		.map(({ message, bot, node, edge, start }) => {
+			const view: P4TaskView = { cmd: message, start }
+			if (bot) view.bot = bot
+			if (node) view.node = node
+			if (edge) view.edge = edge
+			return view
+		})
+		.sort((a, b) => a.start.getTime() - b.start.getTime())
 }

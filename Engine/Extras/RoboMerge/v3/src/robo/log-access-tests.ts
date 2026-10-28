@@ -4,7 +4,7 @@
 
 import { ContextualLogger, isNpmLogLevel } from '../common/logger'
 import { LogStore } from '../common/log-store'
-import { LogBot, listLogSources, queryLogs } from './log-access'
+import { LogBot, listLogSources, listP4Tasks, queryLogs } from './log-access'
 import { Redactor } from './log-redact'
 import { RoboArgs } from './roboargs'
 import { applyTweakable } from './tweakables'
@@ -331,6 +331,38 @@ export async function runTests(parentLogger: ContextualLogger) {
 		const all = await queryLogs(rs, bots, tags(), {}, hideFirst) as any
 		assert(all.result.entries.map((e: any) => e.message).join() === 'open',
 			'a line logged under a differently cased bot name still lands in that bot, and is redacted')
+	}
+
+	testName = 'p4 tasks follow log visibility'
+	{
+		const start = new Date(1000)
+		const later = new Date(2000)
+		const nodeLogger = new ContextualLogger('public:Main', undefined, {bot: 'public', node: 'Main', edge: 'Dev'}).createChild('P4')
+		assert(nodeLogger.fields.bot === 'public' && nodeLogger.fields.edge === 'Dev', 'a child logger keeps its parent\'s bot, node and edge')
+		const commands = [
+			{logger: nodeLogger, cmd: 'p4 public', start: later},
+			{logger: {fields: {bot: 'Restricted'}}, cmd: 'p4 restricted', start},
+			{logger: {fields: {bot: 'HIDDEN'}}, cmd: 'p4 hidden', start},
+			{logger: {fields: {}}, cmd: 'p4 server', start},
+			{logger: new ContextualLogger('IPC', undefined, {unstored: true}).createChild('P4'), cmd: 'p4 protects -M -u someone', start}
+		]
+		const listed = async (t: Set<string>, redact = keep) =>
+			(await listP4Tasks(commands, bots, t, redact)).map(v => v.cmd).join()
+		assert(await listed(tags()) === 'p4 server,p4 public', 'no tags see the public bot and the commands with no bot, oldest first')
+		assert(await listed(tags('fte')) === 'p4 restricted,p4 server,p4 public', 'fte adds the fte bot')
+		assert(await listed(tags('admin')) === 'p4 server,p4 public', 'admin does not see bots its tags do not allow')
+		assert(await listed(tags('admin', 'fte')) === 'p4 restricted,p4 server,p4 public',
+			'a bot nobody can see stays hidden, as do the log viewer\'s own lookups')
+
+		const view = (await listP4Tasks(commands, bots, tags(), keep)).find(v => v.bot)
+		assert(JSON.stringify(view) === JSON.stringify({cmd: 'p4 public', start: later, bot: 'PUBLIC', node: 'Main', edge: 'Dev'}),
+			`only plain fields are returned, with the bot spelled as configured (${JSON.stringify(view)})`)
+
+		const seen: (string | undefined)[] = []
+		const masking: Redactor = async lines => lines.map(l => { seen.push(l.bot); return { ...l, message: 'masked' } })
+		const masked = await listP4Tasks(commands, bots, tags('admin', 'fte'), masking)
+		assert(masked.length === 3 && masked.every(v => v.cmd === 'masked') && seen.join() === 'PUBLIC,Restricted,',
+			`every command goes through the redactor under its own bot, a server command under none (${seen.join()})`)
 	}
 
 	if (fails === 0) {

@@ -527,10 +527,10 @@ function handleUserPermissions(user) {
 	$('#p4AllBotsButton').show();
 	$('#trackChangeButton').show();
 	$('#logButton').show();
+	$('#p4TasksButton').show();
 
 	// Fulltime employees should see a wider set of buttons.
 	if (isFTE) {
-		$('#p4TasksButton').show();
 		$('#branchesButton').show();
 	}
 

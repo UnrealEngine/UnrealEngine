@@ -7,7 +7,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { ContextualLogger } from '../common/logger'
 import { LogStore } from '../common/log-store'
-import { LogBot, allowedRoots, queryLogs } from './log-access'
+import { LogBot, allowedRoots, queryLogs, viewerRedactor } from './log-access'
 import { ProtectionSource, clearProtectionCaches, createPathGate } from './log-protects'
 import { AllowedRoot, HIDDEN_PATH, makeRedactor, toRoot } from './log-redact'
 import { RoboArgs } from './roboargs'
@@ -338,7 +338,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 		assert(await redactOne('x //Proj/Main/a', roots, bad) === `x ${H}`, 'a throwing gate')
 	}
 
-	testName = 'a busy gate makes viewers wait, it never hides paths'
+	testName = 'perforce calls are never queued behind each other'
 	{
 		clearProtectionCaches()
 		let open!: () => void
@@ -346,14 +346,12 @@ export async function runTests(parentLogger: ContextualLogger) {
 		let running = 0, peak = 0
 		const slow = makeSource().source
 		slow.level = async () => { peak = Math.max(peak, ++running); await held; --running; return 'read' }
-		const gate = createPathGate(slow, 'bob')
-		const paths = Array.from({length: 500}, (_, i) => `//Proj/Main/p${i}`)
-		const pending = Promise.all(paths.map(p => gate(undefined, p)))
+		const paths = Array.from({length: 50}, (_, i) => `//Proj/Main/p${i}`)
+		const pending = redactOne(paths.join(' '), roots, createPathGate(slow, 'bob'))
 		await new Promise(resolve => setTimeout(resolve, 50))
 		open()
-		const first = await pending
-		assert(first.every(v => v), `every path is answered (${first.filter(v => v).length} of ${paths.length})`)
-		assert(peak === 16, `no more than 16 Perforce calls run at once (${peak})`)
+		assert(await pending === paths.join(' '), 'every path is answered and shown')
+		assert(peak === paths.length, `every Perforce call runs at once (${peak})`)
 	}
 
 	testName = 'a failed lookup is remembered briefly, not retried for every path'
@@ -433,15 +431,19 @@ export async function runTests(parentLogger: ContextualLogger) {
 
 		const view = async (t: string[], params: {[k: string]: string}) => {
 			const tags = new Set(t)
-			const r = await queryLogs(store, bots, tags, params, makeRedactor(allowedRoots(bots, tags)))
+			const r = await queryLogs(store, bots, tags, params, viewerRedactor(bots, tags))
 			return r.ok ? r.result.entries.map(e => e.message) : [`${r.statusCode}`]
 		}
 		assert((await view([], {bot: 'PUBLIC'})).join('|') === `merging //Proj/Main/a and ${H}`, 'no tags: the secret path is masked and the bare-path line is hidden')
 		assert((await view(['fte'], {bot: 'PUBLIC'})).join('|') === `merging //Proj/Main/a and ${H}`, 'a bot\'s lines are matched only against its own roots, even when another bot opens the path')
 		assert((await view(['fte'], {bot: 'Restricted'})).join('|') === `merging //Secret/Main/b and ${H}`, 'fte reads the fte bot, with only its own roots open')
 		assert((await view([], {bot: 'Restricted'})).join('|') === '400', 'no tags are refused the fte bot as if it did not exist')
-		assert((await view(['admin'], {server: 'true'})).join('|') === `server ${H} //Proj/Main/z`, 'admin server lines are masked to the roots admin can see (admin has no fte tag here)')
-		assert((await view(['admin', 'fte'], {server: 'true'})).join('|') === 'server //Secret/Main/z //Proj/Main/z', 'with the fte tag the roots open up')
+		assert((await view(['admin'], {server: 'true'})).join('|') === 'server //Secret/Main/z //Proj/Main/z', 'admin is never masked, even without the fte tag')
+		assert((await view(['admin'], {bot: 'PUBLIC'})).join('|') === 'merging //Proj/Main/a and //Secret/Main/b|//Secret/Main/only-a-path', 'nor on a bot\'s lines')
+		assert((await view(['admin'], {bot: 'Restricted'})).join('|') === '400', 'but admin still only sees the bots its tags allow')
+		let built = false
+		await viewerRedactor(bots, new Set(['admin']), undefined, () => { built = true; return async () => false })([{message: 'x //Proj/Main/a'}])
+		assert(!built, 'and perforce is never asked about an admin')
 		assert((await view(['fte'], {})).join('|') === `merging //Proj/Main/a and ${H}|merging //Secret/Main/b and ${H}`,
 			'the all-bots view judges each line by its own bot')
 	}
@@ -486,6 +488,79 @@ export async function runTests(parentLogger: ContextualLogger) {
 		assert(await nestedView({A: true, B: false}) === `x ${H}` && asked.slice().sort().join() === 'A://Proj/Main/a,B://Proj/Main/a',
 			`a shorter root on another server still has to pass (${asked.join()})`)
 		assert(await nestedView({A: true, B: true}) === 'x //Proj/Main/a', 'and both passing shows it')
+
+		store.add({level: 'info', levelRank: 2, context: 'T', message: 'x //Proj/Main/...@5', bot: 'Nested'})
+		assert(await nestedView({A: true, B: false}) === `x ${H}|x ${H}` && asked.includes('B://Proj/Main/...'),
+			`a root on one server that is only under a root on the other is still asked about there (${asked.join()})`)
+
+		const rootStore = new LogStore()
+		rootStore.add({level: 'info', levelRank: 2, context: 'T', message: 'x //Proj/Main/...', bot: 'Both'})
+		asked.length = 0
+		const bothBots = [...twoServers, both]
+		const r = await queryLogs(rootStore, bothBots, new Set(), {bot: 'Both'}, makeRedactor(allowedRoots(bothBots, new Set()), gateFor({})))
+		assert(r.ok && r.result.entries.map(e => e.message).join() === 'x //Proj/Main/...' && asked.length === 0,
+			`the root on both servers is shown without asking either (${asked.join()})`)
+	}
+
+	testName = 'a branch root itself skips the perforce check'
+	{
+		clearProtectionCaches()
+		const {source, calls} = makeSource({levels: {'//Proj/Main': 'none', '//Proj/Main/...': 'none', '//Proj/Main/': 'none', '//Proj/Main/a': 'none', '//proj/main/...': 'none'}})
+		const gate = createPathGate(source, 'bob')
+		assert(await redactOne('x //Proj/Main/...@12 //Proj/Main/ //Proj/Main', roots, gate) === 'x //Proj/Main/...@12 //Proj/Main/ //Proj/Main',
+			'the root, with or without /... and a revision, is shown')
+		assert(calls.level.length === 0 && calls.user === 0, `perforce is not asked (${calls.level.join()})`)
+		assert(await redactOne('x //Proj/Main/a', roots, gate) === `x ${H}`, 'a path below the root is still checked')
+		assert(await redactOne('x //proj/main/...', roots, gate) === `x ${H}`, 'another spelling of the root is checked like any other path')
+	}
+
+	testName = 'a bot\'s gate and branchmap files are shown without the perforce check'
+	{
+		const withGate = (name: string, visibility: string | string[], gatePath: string): LogBot => {
+			const b = bot(name, visibility, {Main: `//${name}/Main/...`})
+			b.branchGraph.branches[0].edgeProperties = new Map([['DEV', {lastGoodCLPath: gatePath}], ['REL', {lastGoodCLPath: 12}]])
+			b.filename = `${name.toLowerCase()}.branchmap.json`
+			return b
+		}
+		const bots = [withGate('Fn', 'all', '//Cfg/gates/fn.json'), withGate('Secret', 'none', '//Cfg/gates/secret.json')]
+		const store = new LogStore()
+		const lines = [
+			'print -q //Cfg/gates/fn.json',
+			'print -q //Cfg/gates/fn.json#3',
+			'print -q //Cfg/data/fn.branchmap.json',
+			'print -q //Cfg/gates/other.json',
+			'print -q //Cfg/gates/fn.json/x',
+			'print -q //cfg/gates/fn.json',
+			'print -q //Cfg/gates/secret.json',
+			'print -q //Cfg/data/secret.branchmap.json'
+		]
+		for (const message of lines) {
+			store.add({level: 'info', levelRank: 2, context: 'T', message, bot: 'Fn'})
+		}
+		const asked: string[] = []
+		const refuse = async (_s: string | undefined, p: string) => { asked.push(p); return false }
+		const r = await queryLogs(store, bots, new Set(), {bot: 'Fn'}, makeRedactor(allowedRoots(bots, new Set(), '//Cfg/data'), refuse))
+		const out = r.ok ? r.result.entries.map(e => e.message) : []
+		assert(out.slice(0, 3).join('|') === lines.slice(0, 3).join('|'), `the gate file, with a revision, and the branchmap file are shown (${out.join('|')})`)
+		assert(out.slice(3).every(m => m === `print -q ${H}`) && out.length === lines.length,
+			'a sibling, a path below the file, and another bot\'s or a hidden bot\'s files are not')
+		assert(asked.join() === '//cfg/gates/fn.json', `only another spelling of the file goes to perforce (${asked.join()})`)
+		const noRoot = await queryLogs(store, bots, new Set(), {bot: 'Fn'}, makeRedactor(allowedRoots(bots, new Set()), refuse))
+		assert(noRoot.ok && noRoot.result.entries[2].message === `print -q ${H}`, 'with no branchmap root configured, branchmap files are not allowed')
+
+		const folderStore = new LogStore()
+		const folderLines = ['sync //Cfg/data/...@77', 'sync //Cfg/data/secret.branchmap.json', 'sync //Cfg/data', 'sync //Cfg/data/sub/...']
+		for (const message of folderLines) {
+			folderStore.add({level: 'info', levelRank: 2, context: 'T', message})
+			folderStore.add({level: 'info', levelRank: 2, context: 'T', message, bot: 'Fn'})
+		}
+		asked.length = 0
+		const redact = makeRedactor(allowedRoots(bots, new Set(), '//Cfg/data'), refuse)
+		const server = await queryLogs(folderStore, bots, new Set(['admin']), {server: 'true'}, redact)
+		assert(server.ok && server.result.entries.map(e => e.message).join('|') === `sync //Cfg/data/...@77|sync ${H}|sync ${H}|sync ${H}` && asked.length === 0,
+			`a server line may show the branchmap folder's /... and nothing else in it (${server.ok && server.result.entries.map(e => e.message).join('|')})`)
+		const botLines = await queryLogs(folderStore, bots, new Set(), {bot: 'Fn'}, redact)
+		assert(botLines.ok && botLines.result.entries[0].message === `sync ${H}`, 'a bot\'s line may not')
 	}
 
 	testName = 'a wildcard path is hidden unless it only ends in /...'

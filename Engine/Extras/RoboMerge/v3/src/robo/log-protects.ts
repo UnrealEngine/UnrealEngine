@@ -37,8 +37,6 @@ const MAX_CACHE_ENTRIES = 5000
 const CALL_TIMEOUT_MS = 10 * 1000
 // Mapping an email lists every user on the server the first time, which can be slow.
 const EMAIL_LOOKUP_TIMEOUT_MS = 60 * 1000
-// Perforce calls in flight across all viewers; the rest wait their turn.
-const MAX_CONCURRENT_CALLS = 16
 
 class TtlCache<V> {
 	private entries = new Map<string, { expires: number, value: Promise<V> }>()
@@ -81,19 +79,8 @@ export function clearProtectionCaches() {
 	levelCache.clear()
 }
 
-let inFlight = 0
-const waiting: (() => void)[] = []
-
-// Runs a Perforce call under the shared concurrency cap and a time limit on the call itself.
-// A timed-out call frees its slot while its p4 process finishes in the background.
-// Waiting for a slot is not limited: a busy log viewer is slower, never more masked.
-async function limited<V>(call: () => Promise<V>, timeoutMs = CALL_TIMEOUT_MS): Promise<V> {
-	if (inFlight >= MAX_CONCURRENT_CALLS) {
-		await new Promise<void>(resolve => waiting.push(resolve))
-	}
-	else {
-		++inFlight
-	}
+// A timed-out call's p4 process finishes in the background.
+async function withTimeout<V>(call: () => Promise<V>, timeoutMs = CALL_TIMEOUT_MS): Promise<V> {
 	let timer: NodeJS.Timeout | undefined
 	try {
 		return await Promise.race([
@@ -105,13 +92,6 @@ async function limited<V>(call: () => Promise<V>, timeoutMs = CALL_TIMEOUT_MS): 
 	}
 	finally {
 		clearTimeout(timer!)
-		const next = waiting.shift()
-		if (next) {
-			next()
-		}
-		else {
-			--inFlight
-		}
 	}
 }
 
@@ -126,7 +106,7 @@ export function createPathGate(
 		const key = `${serverKey(serverID)}\nuser:${name}`
 		let hit = personaCache.get(key)
 		if (!hit) {
-			const lookup = limited(() => source.userFor(serverID, name), name.includes('@') ? EMAIL_LOOKUP_TIMEOUT_MS : CALL_TIMEOUT_MS)
+			const lookup = withTimeout(() => source.userFor(serverID, name), name.includes('@') ? EMAIL_LOOKUP_TIMEOUT_MS : CALL_TIMEOUT_MS)
 			hit = lookup
 			personaCache.set(key, lookup)
 			lookup.catch(() => personaCache.setIfCurrent(key, lookup, FAILURE_CACHE_MS))
@@ -138,7 +118,7 @@ export function createPathGate(
 		const key = `${serverKey(serverID)}\ngroup:${group}`
 		let hit = personaCache.get(key)
 		if (!hit) {
-			const lookup = limited(() => source.groupExists(serverID, group)).then(exists => exists ? group : null)
+			const lookup = withTimeout(() => source.groupExists(serverID, group)).then(exists => exists ? group : null)
 			hit = lookup
 			personaCache.set(key, lookup)
 			lookup.catch(() => personaCache.setIfCurrent(key, lookup, FAILURE_CACHE_MS))
@@ -181,7 +161,7 @@ export function createPathGate(
 		let hit = levelCache.get(key)
 		if (!hit) {
 			const name = candidate.slice(candidate.indexOf(':') + 1)
-			const lookup = limited(() => candidate.startsWith('group:')
+			const lookup = withTimeout(() => candidate.startsWith('group:')
 				? source.groupLevel(serverID, name, path)
 				: source.level(serverID, name, path)).catch(() => null)
 			hit = lookup

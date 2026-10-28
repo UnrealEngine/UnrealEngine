@@ -9,7 +9,7 @@ import { OperationReturnType } from './ipc'
 import { dispatchTool, MCPContext } from './mcp-dispatch'
 import { handleJsonRpc, MCP_PROTOCOL_VERSION, mcpJsonResult, mcpOffResult, serveMcpRequest } from './mcp-jsonrpc'
 import { WebServer } from '../common/webserver'
-import { __cookieAuthForTest, __logAppForTest, __mcpRouteForTest } from './roboserver'
+import { __cookieAuthForTest, __logAppForTest, __mcpRouteForTest, __p4TasksRouteForTest } from './roboserver'
 import { Session } from './session'
 
 const colors = require('colors')
@@ -912,6 +912,19 @@ export async function runTests(parentLogger: ContextualLogger) {
 
 	const down: any = await other.getLogs()
 	assert(down.statusCode === 503 && JSON.stringify(down.headers) === '[["Cache-Control","no-store"]]', 'an absent bot process is a 503 marked no-store')
+
+	const tasks = await __logAppForTest(signedIn, hostile, stub({ statusCode: 200, data: [{ cmd: 'p4 x' }] })).getP4Tasks()
+	const taskQuery = sent[sent.length - 1]
+	assert(taskQuery.msg === 'getp4tasks' && taskQuery.query.who === 'ann' && taskQuery.query.tags === 'fte',
+		'p4 tasks carry the session\'s identity')
+	assert(JSON.stringify(tasks) === '[{"cmd":"p4 x"}]', 'p4 tasks are returned as bare data')
+	const page: any = await __logAppForTest(signedIn, hostile, stub({ statusCode: 200, data: [] }), { accept: 'text/html' }).getP4Tasks()
+	assert(page.statusCode === 200 && page.headers.some((h: string[]) => h[0] === 'Cache-Control' && h[1] === 'no-store'),
+		'the p4 tasks page is marked no-store too')
+	const tasksDown: any = await other.getP4Tasks()
+	assert(tasksDown.statusCode === 503 && JSON.stringify(tasksDown.headers) === '[["Cache-Control","no-store"]]', 'and so is its 503')
+	assert(__p4TasksRouteForTest.secure && !__p4TasksRouteForTest.opts?.requiredTags,
+		'p4 tasks needs a signed-in user but no particular tag')
 
 	testName = 'a bad ldap.cfg.json changes nothing'
 	{
