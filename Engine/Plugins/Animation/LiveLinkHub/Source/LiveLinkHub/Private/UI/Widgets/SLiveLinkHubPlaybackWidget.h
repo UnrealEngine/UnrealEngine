@@ -9,6 +9,7 @@
 #include "Widgets/SCompoundWidget.h"
 
 class FLiveLinkHubPlaybackController;
+class SLiveLinkHubTimeSlider;
 class ULiveLinkRecording;
 struct FFrameNumberInterface;
 
@@ -132,6 +133,9 @@ private:
 
 	/** Sets the current playhead time. */
 	void SetCurrentTime(double InTime);
+
+	/** Sets the current playhead time from the time slider, rounding to a whole frame within the selection when the slider is snapping. */
+	void SetScrubTime(double InTime);
 
 	/** The current playhead time. */
 	double GetCurrentTimeDouble() const;
@@ -313,7 +317,7 @@ private:
 	EFrameNumberDisplayFormats DisplayFormat = EFrameNumberDisplayFormats::NonDropFrameTimecode;
 
 	/** Holds the LiveLinkHubTimeSlider widget. */
-	TSharedPtr<SWidget> TimeSlider;
+	TSharedPtr<SLiveLinkHubTimeSlider> TimeSlider;
 
 	/** Helper enum to track KeyDown state. */
 	enum class EScrubDirection : uint8

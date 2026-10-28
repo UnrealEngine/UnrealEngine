@@ -111,7 +111,7 @@ void SLiveLinkHubPlaybackWidget::Construct(const FArguments& InArgs)
 									if (bIsScrubbing)
 									{
 										//  Convert time in seconds to frame time as double.
-										SetCurrentTime(NewScrubTime);
+										SetScrubTime(NewScrubTime);
 									}
 								})
 					)
@@ -526,6 +526,31 @@ void SLiveLinkHubPlaybackWidget::SetCurrentTime(double InTime)
 	check(OnSetCurrentTimeDelegate.IsBound());
 
 	const FQualifiedFrameTime FrameTime = SecondsToFrameTime(InTime);
+
+	OnSetCurrentTimeDelegate.Execute(FrameTime);
+}
+
+void SLiveLinkHubPlaybackWidget::SetScrubTime(double InTime)
+{
+	check(OnSetCurrentTimeDelegate.IsBound());
+
+	FQualifiedFrameTime FrameTime = SecondsToFrameTime(InTime);
+
+	// Snap in frame time rather than seconds, since round tripping through seconds can leave a near-1.0 subframe.
+	if (TimeSlider.IsValid() && TimeSlider->IsSnappingToFrames())
+	{
+		const FFrameTime UnsnappedTime = FrameTime.Time;
+		FrameTime.Time = UnsnappedTime.RoundToFrame();
+
+		if (FrameTime.AsSeconds() < GetSelectionStartTime())
+		{
+			FrameTime.Time = UnsnappedTime.CeilToFrame();
+		}
+		else if (FrameTime.AsSeconds() > GetSelectionEndTime())
+		{
+			FrameTime.Time = UnsnappedTime.FloorToFrame();
+		}
+	}
 
 	OnSetCurrentTimeDelegate.Execute(FrameTime);
 }

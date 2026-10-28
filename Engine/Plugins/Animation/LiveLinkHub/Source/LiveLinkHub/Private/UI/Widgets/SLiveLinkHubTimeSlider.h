@@ -28,8 +28,16 @@ public:
 	 */
 	void Construct(const FArguments& InArgs);
 
+	/** Whether the current scrub should snap to whole frames (Ctrl held while dragging). */
+	bool IsSnappingToFrames() const
+	{
+		return bSnapToFrames;
+	}
+
 protected:
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
 	/** Paint live link hub specific slider details. */
 	void OnPaintExtendedSlider(bool bMirrorLabels, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const;
@@ -37,4 +45,16 @@ protected:
 private:
 	/** The frame buffer range to render. */
 	TAttribute<UE::LiveLinkHub::RangeHelpers::Private::TRangeArray<double>> BufferRanges;
+
+	/** Unsnapped scrub time in seconds, accumulated from mouse deltas so slow scrubbing can cross frame boundaries. */
+	double ScrubTime = 0.0;
+
+	/** Once slow scrubbing is used during a drag, the drag stays relative so releasing Shift doesn't jump the playhead back to the cursor. */
+	bool bRelativeScrub = false;
+
+	/** Whether Ctrl was held on the last scrub move. */
+	bool bSnapToFrames = false;
+
+	/** Scrub speed multiplier applied while Shift is held. */
+	static constexpr double SlowScrubMultiplier = 0.1;
 };
