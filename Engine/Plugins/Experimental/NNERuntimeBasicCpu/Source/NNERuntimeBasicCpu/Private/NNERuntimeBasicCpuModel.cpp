@@ -623,7 +623,7 @@ namespace UE::NNE::RuntimeBasic
 			NNE_RUNTIME_BASIC_CHECK_ALIASING_SIZES(Output, Input, OutputSize, InputSize);
 
 #if NNE_RUNTIME_BASIC_ENABLE_ISPC
-			ispc::NNERuntimeBasicCPUOperatorLinear(
+			ispc::NNERuntimeBasicCPUOperatorLinearOptimized(
 				Output,
 				Input,
 				Weights,
@@ -675,7 +675,7 @@ namespace UE::NNE::RuntimeBasic
 			NNE_RUNTIME_BASIC_CHECK_ALIASING_SIZES(Output, Input, OutputSize, InputSize);
 
 #if NNE_RUNTIME_BASIC_ENABLE_ISPC
-			ispc::NNERuntimeBasicCPUOperatorCompressedLinear(
+			ispc::NNERuntimeBasicCPUOperatorCompressedLinearOptimized(
 				Output,
 				Input,
 				Weights,
@@ -730,9 +730,19 @@ namespace UE::NNE::RuntimeBasic
 
 			NNE_RUNTIME_BASIC_CHECK_ALIASING_SIZES(Output, Input, OutputSize, InputSize);
 
-			// For this function ispc generates slightly less efficient code than the naive C++ implementation so we
-			// don't bother calling out to the ispc version even if it is available
-
+#if NNE_RUNTIME_BASIC_ENABLE_ISPC
+			ispc::NNERuntimeBasicCPUOperatorMultiLinearOptimized(
+				Output,
+				Input,
+				Weights,
+				Biases,
+				BatchSize,
+				BlockNum,
+				OutputSize,
+				InputSize,
+				OutputStride,
+				InputStride);
+#else
 			for (uint32 BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
 			{
 				for (uint32 BlockIdx = 0; BlockIdx < BlockNum; BlockIdx++)
@@ -756,6 +766,7 @@ namespace UE::NNE::RuntimeBasic
 					}
 				}
 			}
+#endif
 		}
 
 		static inline void OperatorReLU(
