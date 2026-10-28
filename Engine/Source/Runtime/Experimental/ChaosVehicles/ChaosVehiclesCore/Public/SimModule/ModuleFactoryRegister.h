@@ -5,6 +5,8 @@
 #include "CoreTypes.h"
 #include "Templates/SharedPointer.h"
 #include "Hash/CityHash.h"
+#include "Misc/StringBuilder.h"
+#include "UObject/NameTypes.h"
 
 #define UE_API CHAOSVEHICLESCORE_API
 
@@ -29,9 +31,9 @@ namespace Chaos
 
 		static uint32 GetModuleHash(const FName TypeName)
 		{
-			const FString TypeNameString = TypeName.ToString();
-			const uint32 Hash = CityHash32(*TypeNameString, TypeNameString.NumBytesWithoutNull());
-			return Hash;
+			TStringBuilder<128> TypeNameString;
+			TypeName.AppendString(TypeNameString);
+			return CityHash32(TypeNameString.GetData(), TypeNameString.Len() * sizeof(TCHAR));
 		}
 	protected:
 
