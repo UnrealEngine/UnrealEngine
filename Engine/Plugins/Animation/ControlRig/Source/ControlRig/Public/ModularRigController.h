@@ -30,6 +30,8 @@ class UModularRigController : public UObject
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig | Modules", meta=(DeprecatedFunction, DeprecationMessage="Use AddModuleFromAssetReference"))
 	UE_API FName AddModule(const FName& InModuleName, TSubclassOf<UControlRig> InClass, const FName& InParentModuleName, bool bSetupUndo = true);
+
+	UFUNCTION(BlueprintCallable, Category = "Control Rig | Modules")
 	UE_API FName AddModuleFromAssetReference(const FName& InModuleName, FControlRigAssetStrongReference InHandle, const FName& InParentModuleName, bool bSetupUndo = true);
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig | Modules")
@@ -156,6 +158,14 @@ class UModularRigController : public UObject
 	 */
 	UFUNCTION(BlueprintPure, Category = "ControlRig | Modules")
 	UE_API TArray<FRigElementKey> GetConnectorsForModule(FName InModuleName) const;
+
+	/** Returns the module name recorded for each module path, which an element key stored before module names were unique holds. */
+	UFUNCTION(BlueprintPure, Category = "ControlRig | Modules")
+	UE_API TMap<FString, FName> GetPreviousModulePaths() const;
+
+	/** Records InModuleName as the module that InModulePath names, so an element key stored with InModulePath resolves to that module. Refuses an empty path. */
+	UFUNCTION(BlueprintCallable, Category = "ControlRig | Modules")
+	UE_API bool SetPreviousModulePath(const FString& InModulePath, const FName& InModuleName, bool bSetupUndo = true);
 
 private:
 

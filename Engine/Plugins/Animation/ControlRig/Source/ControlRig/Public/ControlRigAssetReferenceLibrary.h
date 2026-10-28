@@ -27,6 +27,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Animation|ControlRig", meta=(DisplayName="Load Asset Blocking"))
 	static UE_API FControlRigAssetStrongReference GetStrongReferenceFromSoftReference(const FControlRigAssetSoftReference& InRef, bool bForceLoad = true);
 
+	/** Returns a strong reference to InAsset, which is a Control Rig Blueprint, a Control Rig class or a runtime asset. Returns an invalid reference for any other object. */
+	UFUNCTION(BlueprintPure, Category="Animation|ControlRig")
+	static UE_API FControlRigAssetStrongReference GetStrongReferenceFromAsset(UObject* InAsset);
+
 	/** Wraps a strong reference's loaded class or asset into a soft reference. No I/O. Registered as a BlueprintAutocast so wiring a strong-ref pin into a soft-ref input is silent. */
 	UFUNCTION(BlueprintPure, Category="Animation|ControlRig", meta=(BlueprintAutocast, CompactNodeTitle="->", Keywords="cast convert", DisplayName="To Soft Reference (Control Rig Strong Reference)"))
 	static UE_API FControlRigAssetSoftReference GetSoftReferenceFromStrongReference(const FControlRigAssetStrongReference& InRef);

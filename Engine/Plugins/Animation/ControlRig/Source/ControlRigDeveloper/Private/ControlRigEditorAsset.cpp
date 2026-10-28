@@ -7,11 +7,13 @@
 #include "Engine/SkeletalMesh.h"
 #include "BlueprintActionDatabaseRegistrar.h"
 #include "ControlRig.h"
+#include "ControlRigAssetReferenceLibrary.h"
 #include "ControlRigBlueprintGeneratedClass.h"
 #include "Cooker/CookDependency.h"
 #include "Cooker/CookEvents.h"
 #include "CoreGlobals.h"
 #include "Misc/EnumClassFlags.h"
+#include "Misc/Optional.h"
 #include "Misc/PackageAccessTracking.h"
 #include "Misc/PackageAccessTrackingOps.h"
 #include "Promises/RigPromiseStore.h"
@@ -24,6 +26,7 @@
 #include "ControlRigRuntimeAsset.h"
 #include "ModularRig.h"
 #include "ModularRigController.h"
+#include "ModularRigModel.h"
 #include "RigVMDeveloperTypeUtils.h"
 #include "RigVMCompiler/RigVMCompiler.h"
 #include "RigVMCore/RigVMRegistry.h"
@@ -1772,25 +1775,113 @@ IRigVMEditorModule* IControlRigEditorAssetInterface::GetEditorModule() const
 }
 #endif
 
-static FString GeneratePythonKeywordArgument(
-	const UStruct* InStruct,
-	const FName& InPropertyName,
-	const FString& InPythonValue)
+static TArray<FString> GenerateModularRigModelPythonCommands(
+	const UClass* InAssetClass,
+	const FModularRigModel& InModel)
 {
-	return FString::Printf(
-		TEXT("%s=%s"),
-		*RigVMPythonUtils::PropertyToPythonName(InStruct, InPropertyName),
-		*InPythonValue);
-}
+	static constexpr TCHAR ControllerVariableName[] = TEXT("modular_rig_controller");
 
-static FString GeneratePythonStructValue(
-	const UScriptStruct* InStruct,
-	const TArray<FString>& InArguments)
-{
-	return FString::Printf(
-		TEXT("%s(%s)"),
-		*RigVMPythonUtils::StructToPythonName(InStruct),
-		*FString::Join(InArguments, TEXT(", ")));
+	TArray<FString> Commands;
+	Commands.Add(FString::Printf(
+		TEXT("%s = %s.%s()"),
+		ControllerVariableName,
+		RigVMPythonUtils::ScriptVariableNames::Asset,
+		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(InAssetClass, IControlRigEditorAssetInterface, GetModularRigController)));
+
+	// Remove the modules the factory adds, so the model holds only the stored modules
+	Commands.Add(FString::Printf(
+		TEXT("for module_name in %s.%s(): %s.%s(module_name)"),
+		ControllerVariableName,
+		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UModularRigController, GetAllModules),
+		ControllerVariableName,
+		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UModularRigController, DeleteModule)));
+
+	for (const FRigModuleReference& Module : InModel.Modules)
+	{
+		constexpr bool bForceLoad = true;
+		const FString ModuleAssetPathName = Module.GetModuleAsset(bForceLoad).GetPathName();
+		Commands.Add(FString::Printf(
+			TEXT("%s.%s(%s, %s.%s(unreal.load_object(None, %s)), %s)"),
+			ControllerVariableName,
+			*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UModularRigController, AddModuleFromAssetReference),
+			*RigVMPythonUtils::StringToPythonString(Module.Name.ToString()),
+			*RigVMPythonUtils::ClassToPythonName(UControlRigAssetReferenceLibrary::StaticClass()),
+			*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UControlRigAssetReferenceLibrary, GetStrongReferenceFromAsset),
+			*RigVMPythonUtils::StringToPythonString(ModuleAssetPathName),
+			*RigVMPythonUtils::StringToPythonString(Module.ParentModuleName.ToString())));
+	}
+
+	for (const TPair<FRigHierarchyModulePath, FName>& PreviousModulePath : InModel.PreviousModulePaths)
+	{
+		Commands.Add(FString::Printf(
+			TEXT("%s.%s(%s, %s)"),
+			ControllerVariableName,
+			*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UModularRigController, SetPreviousModulePath),
+			*RigVMPythonUtils::StringToPythonString(PreviousModulePath.Key.GetPath()),
+			*RigVMPythonUtils::StringToPythonString(PreviousModulePath.Value.ToString())));
+	}
+
+	for (const FModularRigSingleConnection& Connection : InModel.Connections)
+	{
+		TArray<FString> TargetPythonStrings;
+		for (const FRigElementKey& Target : Connection.Targets)
+		{
+			TargetPythonStrings.Add(Target.ToPythonString());
+		}
+
+		// Pass False to bSetupUndo, bAutoResolveOtherConnectors and bCheckValidConnection, so the replay sets only the stored connection and skips the validity check
+		Commands.Add(FString::Printf(
+			TEXT("%s.%s(%s, [%s], False, False, False)"),
+			ControllerVariableName,
+			*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UModularRigController, ConnectConnectorToElements),
+			*Connection.Connector.ToPythonString(),
+			*FString::Join(TargetPythonStrings, TEXT(", "))));
+	}
+
+	// Leave the defaults out of the settings, so the import writes only the stored overrides and bindings
+	FModularRigModuleSettingsSetForClipboard ModuleSettingsSet;
+	for (const FRigModuleReference& Module : InModel.Modules)
+	{
+		const bool bHasSettings = !Module.ConfigOverrides.IsEmpty() || !Module.Bindings.IsEmpty();
+		if (!bHasSettings)
+		{
+			continue;
+		}
+
+		FModularRigModuleSettingsForClipboard& ModuleSettings = ModuleSettingsSet.Settings.Add(
+			Module.Name);
+		constexpr bool bForceLoad = true;
+		ModuleSettings.ModuleClass = Module.GetModuleAsset(bForceLoad).ToSoftObjectPath();
+		for (const FControlRigOverrideValue& Override : Module.ConfigOverrides)
+		{
+			if (Override.IsValid())
+			{
+				ModuleSettings.Overrides.Add(Override.GetPath(), Override.ToString());
+			}
+		}
+
+		ModuleSettings.Bindings = Module.Bindings;
+	}
+
+	if (!ModuleSettingsSet.Settings.IsEmpty())
+	{
+		FString ModuleSettingsSetText;
+		FModularRigModuleSettingsSetForClipboard::StaticStruct()->ExportText(
+			ModuleSettingsSetText,
+			&ModuleSettingsSet,
+			nullptr,
+			nullptr,
+			PPF_None,
+			nullptr);
+
+		Commands.Add(FString::Printf(
+			TEXT("%s.%s(%s, [])"),
+			ControllerVariableName,
+			*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UModularRigController, ImportModuleSettingsFromString),
+			*RigVMPythonUtils::StringToPythonString(ModuleSettingsSetText)));
+	}
+
+	return Commands;
 }
 
 TArray<FString> IControlRigEditorAssetInterface::GeneratePythonCommands()
@@ -1808,54 +1899,40 @@ TArray<FString> IControlRigEditorAssetInterface::GeneratePythonCommands()
 
 	InternalCommands.Append(GetRigVMAssetInterface()->IRigVMEditorAssetInterface::GeneratePythonCommands());
 
+	// Modules come after the variables, so a binding finds its source variable
+	if (IsModularRig())
+	{
+		const UClass* AssetClass = GetObject()->GetClass();
+		const FModularRigModel& ModularRigModel = GetModularRigModel();
+		InternalCommands.Append(GenerateModularRigModelPythonCommands(AssetClass, ModularRigModel));
+	}
+
 	if (IsControlRigModule())
 	{
-		const FRigModuleSettings& RigModuleSettings = GetRigModuleSettings();
+		FRigModuleSettings WrittenSettings = GetRigModuleSettings();
 
-		const UScriptStruct* IdentifierStruct = FRigModuleIdentifier::StaticStruct();
-		const FString IdentifierPythonValue = GeneratePythonStructValue(
-			IdentifierStruct,
+		// Clear ExposedConnectors on the copy, so the script leaves them out and PreSave rebuilds them from the hierarchy's connectors
+		WrittenSettings.ExposedConnectors.Reset();
+
+		// Write an FSoftObjectPath from its string, so the path survives, because Python doesn't export its properties
+		const auto WriteSoftObjectPath = [](const UScriptStruct* InStruct, const void* InValue)
+		{
+			if (InStruct != TBaseStructure<FSoftObjectPath>::Get())
 			{
-				GeneratePythonKeywordArgument(
-					IdentifierStruct,
-					GET_MEMBER_NAME_CHECKED(FRigModuleIdentifier, Name),
-					RigVMPythonUtils::StringToPythonString(RigModuleSettings.Identifier.Name)),
-				GeneratePythonKeywordArgument(
-					IdentifierStruct,
-					GET_MEMBER_NAME_CHECKED(FRigModuleIdentifier, Type),
-					RigVMPythonUtils::StringToPythonString(RigModuleSettings.Identifier.Type))
-			});
+				return TOptional<FString>();
+			}
 
-		const FString IconPythonValue = GeneratePythonStructValue(
-			TBaseStructure<FSoftObjectPath>::Get(),
-			{ RigVMPythonUtils::StringToPythonString(RigModuleSettings.Icon.ToString()) });
+			const FSoftObjectPath* SoftObjectPath = static_cast<const FSoftObjectPath*>(InValue);
+			return TOptional<FString>(FString::Printf(
+				TEXT("%s(%s)"),
+				*RigVMPythonUtils::StructToPythonName(InStruct),
+				*RigVMPythonUtils::StringToPythonString(SoftObjectPath->ToString())));
+		};
 
-		// Leave out ExposedConnectors, because PreSave rebuilds them from the hierarchy's connectors
-		const UScriptStruct* SettingsStruct = FRigModuleSettings::StaticStruct();
-		const FString SettingsPythonValue = GeneratePythonStructValue(
-			SettingsStruct,
-			{
-				GeneratePythonKeywordArgument(
-					SettingsStruct,
-					GET_MEMBER_NAME_CHECKED(FRigModuleSettings, Identifier),
-					IdentifierPythonValue),
-				GeneratePythonKeywordArgument(
-					SettingsStruct,
-					GET_MEMBER_NAME_CHECKED(FRigModuleSettings, Icon),
-					IconPythonValue),
-				GeneratePythonKeywordArgument(
-					SettingsStruct,
-					GET_MEMBER_NAME_CHECKED(FRigModuleSettings, Category),
-					RigVMPythonUtils::StringToPythonString(RigModuleSettings.Category)),
-				GeneratePythonKeywordArgument(
-					SettingsStruct,
-					GET_MEMBER_NAME_CHECKED(FRigModuleSettings, Keywords),
-					RigVMPythonUtils::StringToPythonString(RigModuleSettings.Keywords)),
-				GeneratePythonKeywordArgument(
-					SettingsStruct,
-					GET_MEMBER_NAME_CHECKED(FRigModuleSettings, Description),
-					RigVMPythonUtils::StringToPythonString(RigModuleSettings.Description))
-			});
+		const FString SettingsPythonValue = RigVMPythonUtils::StructValueToPythonString(
+			FRigModuleSettings::StaticStruct(),
+			&WrittenSettings,
+			WriteSoftObjectPath);
 
 		// Insert the module settings before every other command, so the hierarchy and preview mesh commands run on a module
 		InternalCommands.Insert(GenerateSetRigModuleSettingsPythonCommand(SettingsPythonValue), 0);
@@ -3957,7 +4034,11 @@ TArray<FString> UControlRigEditorAsset::GeneratePythonContextCommands(const FStr
 	if (bCreateAsset)
 	{
 		InternalCommands.Add(TEXT("factory = unreal.ControlRigAssetFactory"));
-		InternalCommands.Add(FString::Printf(TEXT("runtime_asset = factory.create_new_control_rig_asset(desired_package_path = '%s')"), *InNewBlueprintName));
+		const TCHAR* const ModularRigPythonLiteral = IsModularRig() ? TEXT("True") : TEXT("False");
+		InternalCommands.Add(FString::Printf(
+			TEXT("runtime_asset = factory.create_new_control_rig_asset(desired_package_path = '%s', modular_rig = %s)"),
+			*InNewBlueprintName,
+			ModularRigPythonLiteral));
 	}
 	else
 	{

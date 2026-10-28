@@ -17,6 +17,11 @@ FControlRigAssetStrongReference UControlRigAssetReferenceLibrary::GetStrongRefer
 	return InRef.LoadStrongReference(bForceLoad);
 }
 
+FControlRigAssetStrongReference UControlRigAssetReferenceLibrary::GetStrongReferenceFromAsset(UObject* InAsset)
+{
+	return FControlRigAssetStrongReference(InAsset);
+}
+
 FControlRigAssetSoftReference UControlRigAssetReferenceLibrary::GetSoftReferenceFromStrongReference(const FControlRigAssetStrongReference& InRef)
 {
 	return FControlRigAssetSoftReference(InRef.Get());

@@ -146,6 +146,39 @@ TArray<FRigElementKey> UModularRigController::GetConnectorsForModule(FName InMod
 	return ConnectorsForModule;
 }
 
+TMap<FString, FName> UModularRigController::GetPreviousModulePaths() const
+{
+	TMap<FString, FName> PreviousModulePaths;
+	for (const TPair<FRigHierarchyModulePath, FName>& PreviousModulePath : Model->PreviousModulePaths)
+	{
+		PreviousModulePaths.Add(PreviousModulePath.Key.GetPath(), PreviousModulePath.Value);
+	}
+
+	return PreviousModulePaths;
+}
+
+bool UModularRigController::SetPreviousModulePath(const FString& InModulePath, const FName& InModuleName, bool bSetupUndo)
+{
+	if (InModulePath.IsEmpty())
+	{
+		UE_LOGF(LogControlRig, Error, "Cannot record a module name for an empty module path");
+		return false;
+	}
+
+#if WITH_EDITOR
+	TSharedPtr<FScopedTransaction> TransactionPtr;
+	if (bSetupUndo)
+	{
+		TransactionPtr = MakeShared<FScopedTransaction>(NSLOCTEXT("ModularRigController", "SetPreviousModulePathTransaction", "Set Previous Module Path"), !GIsTransacting);
+		GetOuter()->Modify();
+	}
+#endif
+
+	Model->PreviousModulePaths.Add(FRigHierarchyModulePath(InModulePath), InModuleName);
+
+	return true;
+}
+
 bool UModularRigController::CanConnectConnectorToElement(const FRigElementKey& InConnectorKey, const FRigElementKey& InTargetKey, FText& OutErrorMessage)
 {
 	return CanConnectConnectorToElements(InConnectorKey, {InTargetKey}, OutErrorMessage);

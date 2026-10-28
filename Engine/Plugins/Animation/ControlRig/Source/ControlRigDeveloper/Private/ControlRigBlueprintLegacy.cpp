@@ -420,7 +420,11 @@ TArray<FString> UControlRigBlueprint::GeneratePythonContextCommands(const FStrin
 	if (bCreateAsset)
 	{
 		InternalCommands.Add(TEXT("factory = unreal.ControlRigBlueprintFactory"));
-		InternalCommands.Add(FString::Printf(TEXT("asset = factory.create_new_control_rig_asset(desired_package_path = '%s')"), *InNewBlueprintName));
+		const TCHAR* const ModularRigPythonLiteral = IsModularRig() ? TEXT("True") : TEXT("False");
+		InternalCommands.Add(FString::Printf(
+			TEXT("asset = factory.create_new_control_rig_asset(desired_package_path = '%s', modular_rig = %s)"),
+			*InNewBlueprintName,
+			ModularRigPythonLiteral));
 	}
 	else
 	{

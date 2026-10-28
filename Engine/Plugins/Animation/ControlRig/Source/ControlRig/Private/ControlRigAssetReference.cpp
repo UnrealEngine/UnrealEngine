@@ -19,21 +19,21 @@ FControlRigAssetStrongReference::FControlRigAssetStrongReference(UObject* InAsse
 	{
 		return;
 	}
-	if (UBlueprint* Blueprint = Cast<UBlueprint>(InAsset))
-	{
-		BlueprintRigClass = Blueprint->GeneratedClass.Get();
-	}
-	else if (UBlueprintGeneratedClass* GeneratedClass = Cast<UBlueprintGeneratedClass>(InAsset))
-	{
-		BlueprintRigClass = GeneratedClass;
-	}
-	else if (UControlRigRuntimeAsset* RuntimeAsset = Cast<UControlRigRuntimeAsset>(InAsset))
+	if (UControlRigRuntimeAsset* RuntimeAsset = Cast<UControlRigRuntimeAsset>(InAsset))
 	{
 		ControlRigAsset = RuntimeAsset;
+		return;
 	}
-	else if (TSubclassOf<UControlRig> ControlRigClass = Cast<UClass>(InAsset)) // in the case of FKControlRig::StaticClass()
+
+	// A Blueprint stands for its generated class, and a native class such as FKControlRig::StaticClass() for itself
+	const UBlueprint* Blueprint = Cast<UBlueprint>(InAsset);
+	UClass* AssetClass = Blueprint ? Blueprint->GeneratedClass.Get() : Cast<UClass>(InAsset);
+
+	// Store only a Control Rig class, so any other Blueprint or class leaves the reference unset
+	const bool bIsControlRigClass = AssetClass && AssetClass->IsChildOf(UControlRig::StaticClass());
+	if (bIsControlRigClass)
 	{
-		BlueprintRigClass = ControlRigClass.Get();
+		BlueprintRigClass = AssetClass;
 	}
 }
 
