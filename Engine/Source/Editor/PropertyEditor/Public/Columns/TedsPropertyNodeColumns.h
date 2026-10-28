@@ -4,6 +4,7 @@
 
 #include "DataStorage/CommonTypes.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Framework/Commands/UIAction.h"
 #include "PropertyHandle.h"
 #include "Templates/SharedPointer.h"
 #include "VerseVM/VVMVerseClass.h"
@@ -54,10 +55,22 @@ struct FEditorDataStoragePropertyHandleWidgetColumn final : public FEditorDataSt
 	TWeakPtr<IPropertyHandle> PropertyHandle;
 };
 
+// Column on the WIDGET row for property nodes that holds the copy and paste actions a TEDS UI widget provides for its details row.
+UE_EXPERIMENTAL(5.8, "The TEDS Property Editor integration is experimental and the API is subject to change.")
+USTRUCT()
+struct FEditorDataStoragePropertyCopyPasteWidgetColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	TSharedPtr<FUIAction> CopyAction;
+	TSharedPtr<FUIAction> PasteAction;
+};
+
 namespace UE::Editor::DataStorage
 {
 	using FPropertyNameColumn = FEditorDataStoragePropertyNameColumn;
 	using FPropertyVerseClassColumn = FEditorDataStoragePropertyVerseClassColumn;
 	using FPropertyVerseAssetColumn = FEditorDataStoragePropertyVerseAssetColumn;
 	using FPropertyHandleWidgetColumn = FEditorDataStoragePropertyHandleWidgetColumn;
+	using FPropertyCopyPasteWidgetColumn = FEditorDataStoragePropertyCopyPasteWidgetColumn;
 }

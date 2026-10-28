@@ -36,7 +36,9 @@
 #include "Layout/Margin.h"
 #include "Layout/Visibility.h"
 #include "Misc/Attribute.h"
+#include "Misc/PackageName.h"
 #include "PropertyCustomizationHelpers.h"
+#include "PropertyEditorClipboard.h"
 #include "PropertyEditorUtils.h"
 #include "PropertyHandle.h"
 #include "SceneGraphEditorUtil.h"
@@ -252,6 +254,13 @@ namespace UE::Editor::DataStorage::Private
 		void OnMenuOpenChanged(bool bOpen);
 		void OnOpenAssetEditor();
 		void OnClear();
+
+		bool CanCopy() const;
+		void OnCopy();
+		bool CanPaste() const;
+		void OnPaste();
+		// Resolves the clipboard to the Verse asset row it picks, checked against the editing scope's access; None resolves to an invalid row.
+		bool GetClipboardVerseAssetRow(RowHandle& OutVerseAssetRow) const;
 
 		static constexpr int32 ThumbnailSize = 48;
 
@@ -577,10 +586,10 @@ namespace UE::Editor::DataStorage::Private
 			if (Template)
 			{
 				Instance = NewObject<UObject>(Outer, ClassToInstantiate, NAME_None, RF_Transactional | Outer->GetMaskedFlags(RF_PropagateToSubObjects), Template);
-				if (FOverridableManager::Get().IsEnabled(Instance))
-				{
-					FOverridableManager::Get().OverrideAllObjectProperties(Instance);
-				}
+			if (FOverridableManager::Get().IsEnabled(Instance))
+			{
+				FOverridableManager::Get().OverrideAllObjectProperties(Instance);
+			}
 			}
 			else
 			{
@@ -776,7 +785,11 @@ namespace UE::Editor::DataStorage::Private
 				return FText::GetEmpty();
 			}));
 
-		if (ISolarisLoadCompilerModule::IsLoaded())
+		DataStorage->AddColumn(WidgetRow, FPropertyCopyPasteWidgetColumn{
+			.CopyAction = MakeShared<FUIAction>(FExecuteAction::CreateSP(this, &SVerseAssetPropertyWidget::OnCopy), FCanExecuteAction::CreateSP(this, &SVerseAssetPropertyWidget::CanCopy)),
+			.PasteAction = MakeShared<FUIAction>(FExecuteAction::CreateSP(this, &SVerseAssetPropertyWidget::OnPaste), FCanExecuteAction::CreateSP(this, &SVerseAssetPropertyWidget::CanPaste)) });
+		
+                if (ISolarisLoadCompilerModule::IsLoaded())
 		{
 			VerseBuildCompleteHandle = ISolarisLoadCompilerModule::Get().OnBuildComplete().AddSP(this, &SVerseAssetPropertyWidget::OnVerseBuildComplete);
 		}
@@ -1158,6 +1171,14 @@ namespace UE::Editor::DataStorage::Private
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Edit"),
 			FUIAction(FExecuteAction::CreateSP(this, &SVerseAssetPropertyWidget::OnOpenAssetEditor),
 				FCanExecuteAction::CreateSP(this, &SVerseAssetPropertyWidget::HasCurrentAsset)));
+		MenuBuilder.AddMenuEntry(LOCTEXT("Copy", "Copy"), LOCTEXT("CopyToolTip", "Copy the referenced asset to the clipboard."),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy"),
+			FUIAction(FExecuteAction::CreateSP(this, &SVerseAssetPropertyWidget::OnCopy),
+				FCanExecuteAction::CreateSP(this, &SVerseAssetPropertyWidget::CanCopy)));
+		MenuBuilder.AddMenuEntry(LOCTEXT("Paste", "Paste"), LOCTEXT("PasteToolTip", "Paste an asset from the clipboard."),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Paste"),
+			FUIAction(FExecuteAction::CreateSP(this, &SVerseAssetPropertyWidget::OnPaste),
+				FCanExecuteAction::CreateSP(this, &SVerseAssetPropertyWidget::CanPaste)));
 		if (IsClearable())
 		{
 			MenuBuilder.AddMenuEntry(LOCTEXT("Clear", "Clear"), LOCTEXT("ClearToolTip", "Clear the asset reference."),
@@ -1225,6 +1246,75 @@ namespace UE::Editor::DataStorage::Private
 			AssetComboButton->SetIsOpen(false);
 			WriteValue(InvalidRowHandle);
 		}
+	}
+
+	bool SVerseAssetPropertyWidget::CanCopy() const
+	{
+		RowHandle AssetRow = InvalidRowHandle;
+		return GetValueState(AssetRow) == EValueState::SingleValue;
+	}
+
+	void SVerseAssetPropertyWidget::OnCopy()
+	{
+		RowHandle AssetRow = InvalidRowHandle;
+		if (GetValueState(AssetRow) == EValueState::SingleValue)
+		{
+			AssetComboButton->SetIsOpen(false);
+			const FAssetData AssetData = GetAssetData(AssetRow);
+			FPropertyEditorClipboard::ClipboardCopy(AssetData.IsValid() ? *AssetData.GetExportTextName() : TEXT("None"));
+		}
+	}
+
+	bool SVerseAssetPropertyWidget::CanPaste() const
+	{
+		RowHandle VerseAssetRow = InvalidRowHandle;
+		return CanEdit() && GetClipboardVerseAssetRow(VerseAssetRow) && (VerseAssetRow != InvalidRowHandle || IsClearable());
+	}
+
+	void SVerseAssetPropertyWidget::OnPaste()
+	{
+		RowHandle VerseAssetRow = InvalidRowHandle;
+		if (CanEdit() && GetClipboardVerseAssetRow(VerseAssetRow))
+		{
+			AssetComboButton->SetIsOpen(false);
+			WriteValue(VerseAssetRow);
+		}
+	}
+
+	bool SVerseAssetPropertyWidget::GetClipboardVerseAssetRow(RowHandle& OutVerseAssetRow) const
+	{
+		OutVerseAssetRow = InvalidRowHandle;
+
+		FString ClipboardText;
+		FPropertyEditorClipboard::ClipboardPaste(ClipboardText);
+		FString ObjectPath = FPackageName::ExportTextPathToObjectPath(ClipboardText.TrimStartAndEnd());
+		if (ObjectPath == TEXT("None"))
+		{
+			return true;
+		}
+		if (!ObjectPath.StartsWith(TEXT("/")))
+		{
+			return false;
+		}
+		// A package path names the package's main asset.
+		if (!ObjectPath.Contains(TEXT(".")))
+		{
+			ObjectPath += TEXT(".") + FPackageName::GetShortName(ObjectPath);
+		}
+		// Longer text cannot name an object.
+		if (ObjectPath.Len() >= NAME_SIZE)
+		{
+			return false;
+		}
+
+		const RowHandle AssetRow = DataStorage->LookupMappedRow(UE::Editor::AssetData::MappingDomain, FMapKey(FSoftObjectPath(ObjectPath)));
+		if (!DataStorage->IsRowAvailable(AssetRow))
+		{
+			return false;
+		}
+		OutVerseAssetRow = UE::Editor::AssetData::VerseAssetSelection::ResolveForAsset(*DataStorage, GetBaseClass(), AssetRow,
+			MakeVerseAssetAccessFilter(*DataStorage, GetScopeRow(), GetScopeQueryRow()));
+		return OutVerseAssetRow != InvalidRowHandle;
 	}
 }
 

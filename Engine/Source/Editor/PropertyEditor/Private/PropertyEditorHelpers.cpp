@@ -32,6 +32,7 @@
 #include "EditorClassUtils.h"
 #include "Columns/TedsPropertyNodeColumns.h"
 #include "DataStorage/Features.h"
+#include "DetailWidgetRow.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Engine/Selection.h"
 #include "UObject/PropertyOptional.h"
@@ -191,16 +192,31 @@ TSharedRef<SWidget> SPropertyValueWidget::ConstructPropertyEditorWidget(TSharedP
 
 				if (Storage->IsRowAvailable(PropertyNodeRow) && Storage->IsRowAvailable(PurposeRowHandle))
 				{
-					auto WidgetRowConfigureCallback = [Storage, PropertyEditorRef](const FTypedElementWidgetConstructor& Constructor, RowHandle WidgetRow, 
+					RowHandle TedsWidgetRow = InvalidRowHandle;
+					auto WidgetRowConfigureCallback = [Storage, PropertyEditorRef, &TedsWidgetRow](const FTypedElementWidgetConstructor& Constructor, RowHandle ConfiguredTedsWidgetRow,
 						TConstArrayView<TWeakObjectPtr<const UScriptStruct>> MatchedColumns)
 						{
 							// Add a column containing the property handle to the widget row, this is how the TEDS UI widget gets access to information
-							Storage->AddColumn(WidgetRow, FPropertyHandleWidgetColumn{.PropertyHandle = PropertyEditorRef->GetPropertyHandle()});
+							Storage->AddColumn(ConfiguredTedsWidgetRow, FPropertyHandleWidgetColumn{.PropertyHandle = PropertyEditorRef->GetPropertyHandle()});
+							TedsWidgetRow = ConfiguredTedsWidgetRow;
 						};
 					
 					if (TSharedPtr<SWidget> TedsPropertyWidget = StorageUi->ConstructWidget(PurposeRowHandle, IUiProvider::EMatchApproach::LongestMatch, 
 							PropertyNodeRow, FMetaDataView(), WidgetRowConfigureCallback))
 					{
+						FDetailWidgetRow* DetailsRow = WidgetRow.Get(nullptr);
+						const FPropertyCopyPasteWidgetColumn* CopyPasteColumn = Storage->GetColumn<FPropertyCopyPasteWidgetColumn>(TedsWidgetRow);
+						if (DetailsRow && CopyPasteColumn)
+						{
+							if (CopyPasteColumn->CopyAction && !DetailsRow->CopyMenuAction.IsBound())
+							{
+								DetailsRow->CopyMenuAction = *CopyPasteColumn->CopyAction;
+							}
+							if (CopyPasteColumn->PasteAction && !DetailsRow->PasteMenuAction.IsBound())
+							{
+								DetailsRow->PasteMenuAction = *CopyPasteColumn->PasteAction;
+							}
+						}
 						return TedsPropertyWidget.ToSharedRef();
 					}
 				}
