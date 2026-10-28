@@ -90,9 +90,9 @@ namespace HordeServer.Storage
 
 		/// <summary>
 		/// Number of GC queue entries each worker processes together. Default 1 (per-blob behavior).
-		/// When greater than 1, a batch costs a fixed number of round trips: one reachability query
-		/// per collection (repeated for imports until nothing new is found), one metadata read,
-		/// one batch object delete, one metadata delete, one cascade publish and one queue ack.
+		/// When greater than 1, a batch costs one refs query, one indexed import lookup per entry
+		/// not targeted by a ref (run with bounded parallelism), one metadata read, one batch
+		/// object delete, one metadata delete, one cascade publish and one queue ack.
 		/// Only the S3 backend deletes a batch of objects in one request; other backends delete
 		/// them one at a time, so keep this at 1 for them.
 		/// Values of 50-200 recommended, with fewer workers than the per-blob path needs.

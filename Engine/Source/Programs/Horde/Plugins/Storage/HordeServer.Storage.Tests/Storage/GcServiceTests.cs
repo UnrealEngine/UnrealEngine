@@ -546,6 +546,44 @@ namespace HordeServer.Tests.Storage
 
 			CollectionAssert.AreEquivalent(new[] { blobs[3].Id, blobs[7].Id, blobs[10].Id, blobs[50].Id }, referenced.ToArray());
 		}
+
+		[TestMethod]
+		public async Task FindReferencedBlobs_FindsSiblingsImportedBySameParentAsync()
+		{
+			await SetupAsync();
+			List<BlobInfo> blobs = new List<BlobInfo>();
+			for (int idx = 0; idx < 60; idx++)
+			{
+				blobs.Add(await AddMetadataBlobAsync($"sibling-{idx}"));
+			}
+			BlobInfo[] siblings = blobs.Where((_, idx) => idx % 2 == 0).ToArray();
+			await AddMetadataBlobAsync("parent", siblings.Select(x => x.Locator).ToArray());
+
+			HashSet<ObjectId> referenced = await StorageService.FindReferencedBlobsAsync(blobs.Select(x => x.Id).ToArray());
+
+			CollectionAssert.AreEquivalent(siblings.Select(x => x.Id).ToArray(), referenced.ToArray());
+		}
+
+		[TestMethod]
+		public async Task FindReferencedBlobs_FindsBlobsWithManyImportersAsync()
+		{
+			await SetupAsync();
+			List<BlobInfo> blobs = new List<BlobInfo>();
+			for (int idx = 0; idx < 20; idx++)
+			{
+				blobs.Add(await AddMetadataBlobAsync($"chunk-{idx}"));
+			}
+
+			// Each index version imports every chunk written so far, like the rewritten index blobs of a log
+			for (int version = 0; version < 10; version++)
+			{
+				await AddMetadataBlobAsync($"index-{version}", blobs.Take(version + 5).Select(x => x.Locator).ToArray());
+			}
+
+			HashSet<ObjectId> referenced = await StorageService.FindReferencedBlobsAsync(blobs.Select(x => x.Id).ToArray());
+
+			CollectionAssert.AreEquivalent(blobs.Take(14).Select(x => x.Id).ToArray(), referenced.ToArray());
+		}
 	}
 
 	public abstract class GcTestSetup : ServerTestSetup

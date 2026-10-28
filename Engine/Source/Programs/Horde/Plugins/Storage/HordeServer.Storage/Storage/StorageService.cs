@@ -537,6 +537,7 @@ namespace HordeServer.Storage
 			= new StringFieldDefinition<BlobInfo, string>($"{GetFieldName<BlobInfo>(x => x.Aliases)}.{GetFieldName<AliasInfo>(x => x.Name)}");
 
 		static readonly string s_blobImportsField = GetFieldName<BlobInfo>(x => x.Imports);
+		static readonly string s_blobImportsIndexName = $"{s_blobImportsField}_1";
 		static readonly string s_refTargetBlobIdField = GetFieldName<RefInfo>(x => x.TargetBlobId);
 
 		class ObjectIdRedisConverter : IRedisConverter<ObjectId>
@@ -909,73 +910,68 @@ namespace HordeServer.Storage
 
 		internal async Task<bool> IsBlobReferencedAsync(ObjectId blobInfoId, CancellationToken cancellationToken = default)
 		{
-			if (await _primaryBlobCollection.Find(GetIncomingImportFilter(blobInfoId)).Limit(1).CountDocumentsAsync(cancellationToken) > 0)
+			if (await _primaryBlobCollection.Find(GetIncomingImportFilter(blobInfoId), s_gcImportLookupOptions).Limit(1).AnyAsync(cancellationToken))
 			{
 				return true;
 			}
-			return await _primaryRefCollection.Find(GetIncomingRefFilter(blobInfoId)).Limit(1).CountDocumentsAsync(cancellationToken) > 0;
+			return await _primaryRefCollection.Find(GetIncomingRefFilter(blobInfoId), new FindOptions { MaxTime = s_gcReachabilityQueryTimeout }).Limit(1).AnyAsync(cancellationToken);
 		}
 
-		const int GcImportQueryLimit = 1000;
+		/// <summary>
+		/// Maximum number of concurrent import lookups for one batch in <see cref="FindReferencedBlobsAsync"/>.
+		/// </summary>
+		const int GcImportLookupConcurrency = 8;
+
+		/// <summary>
+		/// Server-side time limit for each GC reachability query. A timeout fails the sweep and leaves the entries queued; it never
+		/// counts as unreferenced.
+		/// </summary>
+		static readonly TimeSpan s_gcReachabilityQueryTimeout = TimeSpan.FromSeconds(120);
+
+		// The index must be hinted by name. On DocumentDB the key form ({imp: 1}) adds a blocking SORT for this multikey index, so even
+		// a Limit(1) lookup reads every importer of the id (thousands for log chunks). Do not change it to the key form.
+		static readonly FindOptions s_gcImportLookupOptions = new FindOptions { Hint = s_blobImportsIndexName, MaxTime = s_gcReachabilityQueryTimeout };
 
 		/// <summary>
 		/// Batch form of <see cref="IsBlobReferencedAsync"/>. Returns the subset of the given blobs that are imported by another blob or targeted by a ref.
 		/// </summary>
-		internal async Task<HashSet<ObjectId>> FindReferencedBlobsAsync(IReadOnlyCollection<ObjectId> blobInfoIds, CancellationToken cancellationToken = default)
+		internal async Task<HashSet<ObjectId>> FindReferencedBlobsAsync(IReadOnlyCollection<ObjectId> blobInfoIds, TelemetrySpan? span = null, CancellationToken cancellationToken = default)
 		{
 			HashSet<ObjectId> referenced = new HashSet<ObjectId>();
 
-			// Each ref has a single target, so the result is bounded by the refs that point into the batch. Hinted for the same reason as
-			// the import query below.
+			// Each ref has a single target, so the result is bounded by the refs that point into the batch. The hint keeps DocumentDB from
+			// planning a collection scan for a long $in list; the key form is fine here because the index is not multikey.
+			long refsTimestamp = Stopwatch.GetTimestamp();
 			List<BsonDocument> refs = await _primaryRefCollection
-				.Find(Builders<RefInfo>.Filter.In(x => x.TargetBlobId, blobInfoIds), new FindOptions { Hint = new BsonDocument(s_refTargetBlobIdField, 1) })
+				.Find(Builders<RefInfo>.Filter.In(x => x.TargetBlobId, blobInfoIds), new FindOptions { Hint = new BsonDocument(s_refTargetBlobIdField, 1), MaxTime = s_gcReachabilityQueryTimeout })
 				.Project(Builders<RefInfo>.Projection.Include(x => x.TargetBlobId).Exclude(x => x.Id))
 				.ToListAsync(cancellationToken);
 			foreach (BsonDocument refDocument in refs)
 			{
 				referenced.Add(refDocument[s_refTargetBlobIdField].AsObjectId);
 			}
+			span?.SetAttribute("RefsMs", Stopwatch.GetElapsedTime(refsTimestamp).TotalMilliseconds);
 
-			// The positional projection returns only the first queried id that each document imports, so repeat the query with the ids
-			// not found yet until it finds nothing new. The limit bounds a single round for blobs with thousands of importers.
-			//
-			// The hint is required: without it, DocumentDB plans a full collection scan of Storage.Blobs once the $in list reaches about
-			// 40 ids. Do not remove it.
-			HashSet<ObjectId> remaining = new HashSet<ObjectId>(blobInfoIds.Where(x => !referenced.Contains(x)));
-			FindOptions options = new FindOptions { Hint = new BsonDocument(s_blobImportsField, 1) };
-			ProjectionDefinition<BlobInfo> projection = Builders<BlobInfo>.Projection.Include($"{s_blobImportsField}.$").Exclude(x => x.Id);
-			while (remaining.Count > 0)
+			// One Limit(1) lookup per remaining id. A single $in query cannot do this cheaply: a positional projection resolves only one
+			// queried id per importer, so ids with many importers or sharing a parent took one round each, and an unhinted $in plans a
+			// full collection scan of Storage.Blobs. A hinted lookup reads a single index key.
+			long importsTimestamp = Stopwatch.GetTimestamp();
+			ObjectId[] remaining = blobInfoIds.Where(x => !referenced.Contains(x)).ToArray();
+			bool[] imported = new bool[remaining.Length];
+			ParallelOptions parallel = new ParallelOptions { MaxDegreeOfParallelism = GcImportLookupConcurrency, CancellationToken = cancellationToken };
+			await Parallel.ForEachAsync(Enumerable.Range(0, remaining.Length), parallel, async (idx, token) =>
 			{
-				List<BsonDocument> importers = await _primaryBlobCollection
-					.Find(Builders<BlobInfo>.Filter.AnyIn(x => x.Imports, remaining), options)
-					.Project(projection)
-					.Limit(GcImportQueryLimit)
-					.ToListAsync(cancellationToken);
-				if (importers.Count == 0)
+				imported[idx] = await _primaryBlobCollection.Find(GetIncomingImportFilter(remaining[idx]), s_gcImportLookupOptions).Limit(1).AnyAsync(token);
+			});
+			for (int idx = 0; idx < remaining.Length; idx++)
+			{
+				if (imported[idx])
 				{
-					break;
-				}
-
-				int numFound = 0;
-				foreach (BsonDocument importer in importers)
-				{
-					foreach (BsonValue import in importer[s_blobImportsField].AsBsonArray)
-					{
-						ObjectId importId = import.AsObjectId;
-						if (remaining.Remove(importId))
-						{
-							referenced.Add(importId);
-							numFound++;
-						}
-					}
-				}
-				if (numFound == 0)
-				{
-					// Every importer matched one of the remaining ids, so the projection is broken. Treating them as unreferenced
-					// would delete referenced blobs.
-					throw new StorageException("Import query returned importers without any of the queried blob ids.");
+					referenced.Add(remaining[idx]);
 				}
 			}
+			span?.SetAttribute("ImportLookups", remaining.Length);
+			span?.SetAttribute("ImportsMs", Stopwatch.GetElapsedTime(importsTimestamp).TotalMilliseconds);
 
 			return referenced;
 		}
@@ -1945,7 +1941,7 @@ namespace HordeServer.Storage
 		}
 
 		/// <summary>
-		/// Checks a batch of entries with a fixed number of round trips, keeping the guarantees of <see cref="CheckReachabilityAsync"/>: an
+		/// Checks a batch of entries with batched queries, keeping the guarantees of <see cref="CheckReachabilityAsync"/>: an
 		/// object is deleted before its metadata, children are published only after the parent metadata is gone, and an entry is only
 		/// acknowledged once its check is complete and its generation is unchanged.
 		/// </summary>
@@ -1965,7 +1961,7 @@ namespace HordeServer.Storage
 				long startTimestamp = Stopwatch.GetTimestamp();
 
 				ObjectId[] blobInfoIds = entries.Select(x => x.Element).ToArray();
-				HashSet<ObjectId> referenced = await FindReferencedBlobsAsync(blobInfoIds, cancellationToken);
+				HashSet<ObjectId> referenced = await FindReferencedBlobsAsync(blobInfoIds, span, cancellationToken);
 				TimeSpan reachabilityTime = Stopwatch.GetElapsedTime(startTimestamp);
 				span.SetAttribute("Referenced", referenced.Count);
 				span.SetAttribute("ReachabilityMs", reachabilityTime.TotalMilliseconds);
