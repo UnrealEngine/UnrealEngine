@@ -3,8 +3,10 @@
 #include "PresentViewport.h"
 
 #include "Features/IModularFeatures.h"
+#include "HAL/CriticalSection.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/CoreStats.h"
+#include "Misc/ScopeLock.h"
 #include "Performance/LatencyMarkerModule.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "RenderCore.h"
@@ -12,6 +14,7 @@
 #include "RHICommandList.h"
 #include "RHIResources.h"
 #include "Stats/ThreadIdleStats.h"
+#include "Templates/Function.h"
 
 DECLARE_CYCLE_STAT(TEXT("Total Render Thread time including dependent waits"), STAT_RenderThreadCriticalPath, STATGROUP_Threading);
 CSV_DEFINE_CATEGORY(RenderThreadIdle, true);
@@ -24,28 +27,126 @@ static TAutoConsoleVariable<int32> CVarRenderThreadTimeIncludesDependentWaits(
 	ECVF_Default
 );
 
+namespace UE::RenderCore::Private
+{
+	/**
+	 * Maintains a local copy of ILatencyMarkerModule modules to prevent stalling the RHI thread.
+	 *
+	 * The RHI thread accesses this list every frame, and keeping a local copy of this list avoids needing to acquire
+	 * the global modular features lock. That lock is held while broadcasting registration to all
+	 * OnModularFeatureRegistered listeners, so any long-running callback can cause the lock to be held for a long
+	 * time. During loading screens, where rendering is decoupled from the game thread, this can cause hitches.
+	 */
+	class FLatencyMarkerModuleList
+	{
+	public:
+		static FLatencyMarkerModuleList& Get()
+		{
+			static FLatencyMarkerModuleList Instance;
+			return Instance;
+		}
+
+		void ForEachModule(TFunctionRef<void(ILatencyMarkerModule&)> Function)
+		{
+			UE::TScopeLock Lock(ModulesCriticalSection);
+			for (ILatencyMarkerModule* Module : Modules)
+			{
+				Function(*Module);
+			}
+		}
+
+	private:
+		FLatencyMarkerModuleList()
+		{
+			IModularFeatures& ModularFeatures = IModularFeatures::Get();
+
+			IModularFeatures::FScopedLockModularFeatureList ModularFeatureListLock;
+
+			Modules = ModularFeatures.GetModularFeatureImplementations<ILatencyMarkerModule>(ILatencyMarkerModule::GetModularFeatureName());
+			RegisteredHandle = ModularFeatures.OnModularFeatureRegistered().AddRaw(this, &FLatencyMarkerModuleList::HandleModularFeatureRegistered);
+			UnregisteredHandle = ModularFeatures.OnModularFeatureUnregistered().AddRaw(this, &FLatencyMarkerModuleList::HandleModularFeatureUnregistered);
+		}
+
+		~FLatencyMarkerModuleList()
+		{
+			IModularFeatures& ModularFeatures = IModularFeatures::Get();
+
+			ModularFeatures.OnModularFeatureRegistered().Remove(RegisteredHandle);
+			ModularFeatures.OnModularFeatureUnregistered().Remove(UnregisteredHandle);
+		}
+
+		void HandleModularFeatureRegistered(const FName& Type, IModularFeature* ModularFeature)
+		{
+			if (Type == ILatencyMarkerModule::GetModularFeatureName())
+			{
+				UE::TScopeLock Lock(ModulesCriticalSection);
+				Modules.AddUnique(static_cast<ILatencyMarkerModule*>(ModularFeature));
+			}
+		}
+
+		void HandleModularFeatureUnregistered(const FName& Type, IModularFeature* ModularFeature)
+		{
+			if (Type == ILatencyMarkerModule::GetModularFeatureName())
+			{
+				UE::TScopeLock Lock(ModulesCriticalSection);
+				Modules.Remove(static_cast<ILatencyMarkerModule*>(ModularFeature));
+			}
+		}
+
+		FCriticalSection ModulesCriticalSection;
+		TArray<ILatencyMarkerModule*> Modules;
+		FDelegateHandle RegisteredHandle;
+		FDelegateHandle UnregisteredHandle;
+	};
+
+	void InitLatencyMarkerModuleList()
+	{
+		FLatencyMarkerModuleList::Get();
+	}
+}
+
 void UE::RenderCore::SetPresentLatencyMarkerStart(uint64 FrameNumber)
 {
-	IModularFeatures::Get().LockModularFeatureList();
-	TArray<ILatencyMarkerModule*> LatencyMarkerModules = IModularFeatures::Get().GetModularFeatureImplementations<ILatencyMarkerModule>(ILatencyMarkerModule::GetModularFeatureName());
-	IModularFeatures::Get().UnlockModularFeatureList();
+	using namespace UE::RenderCore::Private;
 
-	for (ILatencyMarkerModule* LatencyMarkerModule : LatencyMarkerModules)
+	FLatencyMarkerModuleList& ModuleList = FLatencyMarkerModuleList::Get();
+	ModuleList.ForEachModule([FrameNumber](ILatencyMarkerModule& LatencyMarkerModule)
 	{
-		LatencyMarkerModule->SetPresentLatencyMarkerStart(FrameNumber);
-	}
+		LatencyMarkerModule.SetPresentLatencyMarkerStart(FrameNumber);
+	});
 }
 
 void UE::RenderCore::SetPresentLatencyMarkerEnd(uint64 FrameNumber)
 {
-	IModularFeatures::Get().LockModularFeatureList();
-	TArray<ILatencyMarkerModule*> LatencyMarkerModules = IModularFeatures::Get().GetModularFeatureImplementations<ILatencyMarkerModule>(ILatencyMarkerModule::GetModularFeatureName());
-	IModularFeatures::Get().UnlockModularFeatureList();
+	using namespace UE::RenderCore::Private;
 
-	for (ILatencyMarkerModule* LatencyMarkerModule : LatencyMarkerModules)
+	FLatencyMarkerModuleList& ModuleList = FLatencyMarkerModuleList::Get();
+	ModuleList.ForEachModule([FrameNumber](ILatencyMarkerModule& LatencyMarkerModule)
 	{
-		LatencyMarkerModule->SetPresentLatencyMarkerEnd(FrameNumber);
-	}
+		LatencyMarkerModule.SetPresentLatencyMarkerEnd(FrameNumber);
+	});
+}
+
+void UE::RenderCore::SetRenderSubmitLatencyMarkerStart(uint64 FrameNumber)
+{
+	using namespace UE::RenderCore::Private;
+
+	FLatencyMarkerModuleList& ModuleList = FLatencyMarkerModuleList::Get();
+	ModuleList.ForEachModule([FrameNumber](ILatencyMarkerModule& LatencyMarkerModule)
+	{
+		LatencyMarkerModule.SetRenderSubmitLatencyMarkerStart(FrameNumber);
+	});
+}
+
+void UE::RenderCore::SetRenderSubmitLatencyMarkerEnd(uint64 FrameNumber)
+{
+	using namespace UE::RenderCore::Private;
+
+	FLatencyMarkerModuleList& ModuleList = FLatencyMarkerModuleList::Get();
+	ModuleList.ForEachModule([FrameNumber](ILatencyMarkerModule& LatencyMarkerModule)
+	{
+		LatencyMarkerModule.SetRenderSubmitLatencyMarkerEnd(FrameNumber);
+	});
 }
 
 void UE::RenderCore::PresentViewport_RenderThread(FRHICommandListImmediate& RHICmdList, const FPresentViewportRequest& Request)

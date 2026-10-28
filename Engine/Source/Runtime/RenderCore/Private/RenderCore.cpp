@@ -29,6 +29,11 @@ void ShutdownRenderGraph();
 
 static void InitPixelRenderCounters();
 
+namespace UE::RenderCore::Private
+{
+	void InitLatencyMarkerModuleList();
+}
+
 class FRenderCoreModule : public FDefaultModuleImpl
 {
 public:
@@ -40,6 +45,10 @@ public:
 
 		InitRenderGraph();
 		InitPixelRenderCounters();
+
+		// Built here on the game thread so the first present, which can come from the RHI thread before GEngine
+		// exists, never has to take the modular feature lock to build it.
+		UE::RenderCore::Private::InitLatencyMarkerModuleList();
 	}
 
 	virtual void ShutdownModule() override

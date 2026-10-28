@@ -28,4 +28,8 @@ namespace UE::RenderCore
 	/** Forwards the present latency markers to every registered ILatencyMarkerModule. */
 	RENDERCORE_API void SetPresentLatencyMarkerStart(uint64 FrameNumber);
 	RENDERCORE_API void SetPresentLatencyMarkerEnd(uint64 FrameNumber);
+
+	/** Forwards the render submit latency markers to every registered ILatencyMarkerModule. */
+	RENDERCORE_API void SetRenderSubmitLatencyMarkerStart(uint64 FrameNumber);
+	RENDERCORE_API void SetRenderSubmitLatencyMarkerEnd(uint64 FrameNumber);
 }

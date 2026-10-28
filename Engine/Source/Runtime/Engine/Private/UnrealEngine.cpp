@@ -3161,26 +3161,12 @@ void UEngine::SetPresentLatencyMarkerEnd(uint64 FrameNumber)
 
 void UEngine::SetRenderSubmitLatencyMarkerStart(uint64 FrameNumber)
 {
-	IModularFeatures::Get().LockModularFeatureList();
-	TArray<ILatencyMarkerModule*> LatencyMarkerModules = IModularFeatures::Get().GetModularFeatureImplementations<ILatencyMarkerModule>(ILatencyMarkerModule::GetModularFeatureName());
-	IModularFeatures::Get().UnlockModularFeatureList();
-
-	for (ILatencyMarkerModule* LatencyMarkerModule : LatencyMarkerModules)
-	{
-		LatencyMarkerModule->SetRenderSubmitLatencyMarkerStart(FrameNumber);
-	}
+	UE::RenderCore::SetRenderSubmitLatencyMarkerStart(FrameNumber);
 }
 
 void UEngine::SetRenderSubmitLatencyMarkerEnd(uint64 FrameNumber)
 {
-	IModularFeatures::Get().LockModularFeatureList();
-	TArray<ILatencyMarkerModule*> LatencyMarkerModules = IModularFeatures::Get().GetModularFeatureImplementations<ILatencyMarkerModule>(ILatencyMarkerModule::GetModularFeatureName());
-	IModularFeatures::Get().UnlockModularFeatureList();
-
-	for (ILatencyMarkerModule* LatencyMarkerModule : LatencyMarkerModules)
-	{
-		LatencyMarkerModule->SetRenderSubmitLatencyMarkerEnd(FrameNumber);
-	}
+	UE::RenderCore::SetRenderSubmitLatencyMarkerEnd(FrameNumber);
 }
 
 void UEngine::SetFlashIndicatorLatencyMarker(uint64 FrameNumber)
