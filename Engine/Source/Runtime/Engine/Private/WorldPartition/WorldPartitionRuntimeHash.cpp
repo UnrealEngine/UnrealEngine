@@ -899,8 +899,31 @@ EDataLayerRuntimeState FWorldPartitionStreamingContext::ResolveDataLayerRuntimeS
 #if WITH_EDITOR
 FWorldPartitionPackageHash URuntimeHashExternalStreamingObjectBase::GetGenerationHash() const
 {
-	// Dependencies URuntimeHashExternalStreamingObjectBase are correctly handled the standard discovery through UObjects mechanisms
-	return FWorldPartitionPackageHash();
+	// The actor packages the cells reference are recorded as dependencies of the generated package, but an actor the
+	// previous cook did not place in any of its cells is in none of them, so the cell contents are hashed as well.
+	TArray<UObject*> Objects;
+	GetObjectsWithOuter(this, Objects);
+
+	TArray<const UWorldPartitionRuntimeCell*> Cells;
+	for (const UObject* Object : Objects)
+	{
+		if (const UWorldPartitionRuntimeCell* Cell = Cast<UWorldPartitionRuntimeCell>(Object))
+		{
+			Cells.Add(Cell);
+		}
+	}
+	Cells.Sort([](const UWorldPartitionRuntimeCell& A, const UWorldPartitionRuntimeCell& B) { return A.GetFName().LexicalLess(B.GetFName()); });
+
+	FWorldPartitionPackageHashBuilder Builder;
+	for (const UWorldPartitionRuntimeCell* Cell : Cells)
+	{
+		const FString CellName = Cell->GetName().ToLower();
+		Builder.Update(*CellName, CellName.Len() * sizeof(TCHAR));
+
+		const FWorldPartitionPackageHash CellHash = Cell->GetGenerationHash();
+		Builder.Update(&CellHash, sizeof(CellHash));
+	}
+	return Builder.Finalize();
 }
 #endif
 
