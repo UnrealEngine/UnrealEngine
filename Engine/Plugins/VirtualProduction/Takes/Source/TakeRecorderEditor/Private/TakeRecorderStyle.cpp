@@ -173,6 +173,9 @@ FTakeRecorderStyle::FTakeRecorderStyle()
 	Set("ClassIcon.TakeRecorderNearbySpawnedActorSource", new FSlateImageBrush(RootToContentDir(TEXT("TakeRecorderNearbySpawnedActorSource_16x.png")), Icon16x16));
 	Set("ClassThumbnail.TakeRecorderNearbySpawnedActorSource", new FSlateVectorImageBrush(RootToContentDir(TEXT("AssetIcons/TakeRecorderNearbySpawnedActorSource_64.svg")), Icon64x64));
 
+	Set("ClassIcon.TakeRecorderRelevantActorSource", new FSlateVectorImageBrush(RootToCoreContentDir(TEXT("Starship/Common/FilterAuto.svg")), Icon16x16));
+	Set("ClassThumbnail.TakeRecorderRelevantActorSource", new FSlateVectorImageBrush(RootToCoreContentDir(TEXT("Starship/Common/FilterAuto.svg")), Icon64x64));
+
 	Set("ClassIcon.TakeRecorderPlayerSource", new FSlateImageBrush(RootToContentDir(TEXT("TakeRecorderPlayerSource_16x.png")), Icon16x16));
 	Set("ClassThumbnail.TakeRecorderPlayerSource", new FSlateImageBrush(RootToContentDir(TEXT("TakeRecorderPlayerSource_64x.png")), Icon64x64));
 

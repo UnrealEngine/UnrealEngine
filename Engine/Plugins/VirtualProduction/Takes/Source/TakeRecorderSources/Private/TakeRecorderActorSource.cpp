@@ -648,7 +648,7 @@ void UTakeRecorderActorSource::ForEachNewAllowedUnrecordedActor(const TSet<AActo
 
 	for (AActor* NewRefActor : InActors)
 	{
-		if (!::IsValid(NewRefActor) || NewRefActor == TargetPtr || ActorsWithEnabledSources.Contains(NewRefActor))
+		if (!::IsValid(NewRefActor) || !TakeRecorderSourcesUtils::IsActorRecordable(NewRefActor) || NewRefActor == TargetPtr || ActorsWithEnabledSources.Contains(NewRefActor))
 		{
 			continue;
 		}

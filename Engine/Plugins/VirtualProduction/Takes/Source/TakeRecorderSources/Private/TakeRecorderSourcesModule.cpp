@@ -15,6 +15,7 @@
 #include "TakeRecorderSourceHelpers.h"
 #include "TakeRecorderActorSource.h"
 #include "TakeRecorderMicrophoneAudioManager.h"
+#include "Relevancy/TakeRecorderRelevantActorSourceDefaults.h"
 #include "TakeRecorderSources.h"
 #include "TakeRecorderSourcesCommands.h"
 #include "TakeRecorderSettings.h"
@@ -169,6 +170,7 @@ void FTakeRecorderSourcesModule::StartupModule()
 	TakeRecorderModule.RegisterSettingsObject(GetMutableDefault<UTakeRecorderMicrophoneAudioManager>());
 	TakeRecorderModule.RegisterSettingsObject(GetMutableDefault<UMovieSceneAnimationTrackRecorderEditorSettings>());
 	TakeRecorderModule.RegisterSettingsObject(GetMutableDefault<UTakeRecorderWorldSourceSettings>());
+	TakeRecorderModule.RegisterSettingsObject(GetMutableDefault<UTakeRecorderRelevantActorSourceDefaults>());
 
 #if WITH_EDITOR
 	ISequencerModule& SequencerModule = FModuleManager::Get().LoadModuleChecked<ISequencerModule>("Sequencer");
