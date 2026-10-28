@@ -144,10 +144,16 @@ public:
 	UE_API virtual FPrimitiveSceneProxy* GetSceneProxy() const override;
 	/** The IPrimitiveComponent form of InvalidateRenderState, with no removal batch. */
 	UE_API virtual void MarkRenderStateDirty() override;
+	/**
+	 * The engine's entry, reached outside the destroy pass by sweeps such as UStaticMesh::PreEditChange.
+	 * Invalidates the render state when a proxy exists,
+	 * so the passes rebuild the proxy from the asset as it stands whether or not the sweep recreates it.
+	 */
 	UE_API virtual void DestroyRenderState() override;
 	/**
-	 * The engine's entry, reached outside the create pass
-	 * by sweeps such as FStaticMeshComponentRecreateRenderStateContext on a mesh reimport.
+	 * The creation, reached from the create pass and from engine sweeps
+	 * such as FStaticMeshComponentRecreateRenderStateContext on a mesh reimport.
+	 * The created tag is the create pass's to add, once it finds the proxy in place.
 	 */
 	UE_API virtual void CreateRenderState(FRegisterComponentContext* Context) override;
 	UE_API virtual FString GetName() const override;
@@ -282,9 +288,6 @@ protected:
 
 private:
 	bool UsePSOPrecacheFallbackMaterial() const;
-
-	/** The creation shared by both entries, leaving the created tag to the caller. */
-	void CreateRenderStateInternal(FRegisterComponentContext* Context);
 
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 public:

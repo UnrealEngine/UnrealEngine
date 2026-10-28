@@ -227,17 +227,6 @@ FPrimitiveSceneDesc FMassPrimitiveRenderStateHelper::BuildSceneDesc()
 
 void FMassPrimitiveRenderStateHelper::CreateRenderState(FRegisterComponentContext* Context)
 {
-	CreateRenderStateInternal(Context);
-	// The sweep's teardown kept the created tag.
-	// With no proxy and no pending PSO precache, the entity goes back to the create pass to retry.
-	if (ProxyState == EProxyCreationState::None)
-	{
-		RemoveSceneProxyCreatedTag();
-	}
-}
-
-void FMassPrimitiveRenderStateHelper::CreateRenderStateInternal(FRegisterComponentContext* Context)
-{
 	//FWriteScopeLock WriteLock(*Lock.Get());
 	check(ProxyState == EProxyCreationState::None);
 	ProxyState = EProxyCreationState::Creating;
@@ -368,7 +357,7 @@ EMassRenderStateCreateResult FMassPrimitiveRenderStateHelper::TryCreateRenderSta
 	// Both calls are no-ops on a retry or once precached.
 	MarkPrecachePSOsRequired();
 	PrecachePSOs();
-	CreateRenderStateInternal(&Context.GetPrimitiveContext());
+	CreateRenderState(&Context.GetPrimitiveContext());
 
 	// A creation that ended Delayed, or produced no proxy at all,
 	// keeps the entity in the create query for another attempt.
@@ -527,7 +516,17 @@ TNotNull<const UScriptStruct*> FMassPrimitiveRenderStateHelper::GetSceneProxyCre
 
 void FMassPrimitiveRenderStateHelper::DestroyRenderState()
 {
-	DestroyRenderState(nullptr);
+	// Not every engine sweep pairs this teardown with a CreateRenderState (UStaticMesh::PreEditChange for one),
+	// and a static mesh kind leaves the editor's mesh-to-component lookup with its proxy, so no later sweep finds it.
+	// A sweep that recreates the proxy itself gets that proxy rebuilt once more by the passes.
+	if (IsRenderStateCreated())
+	{
+		InvalidateRenderState(nullptr);
+	}
+	else
+	{
+		DestroyRenderState(nullptr);
+	}
 }
 
 FTransform FMassPrimitiveRenderStateHelper::GetTransform() const
