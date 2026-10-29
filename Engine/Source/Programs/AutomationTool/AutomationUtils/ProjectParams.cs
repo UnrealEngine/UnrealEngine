@@ -1179,7 +1179,7 @@ namespace AutomationTool
             this.RunAutomationTest = ParseParamValueIfNotSpecified(Command, RunAutomationTest, "RunAutomationTest");
             this.RunAutomationTests = this.RunAutomationTest != "" || GetParamValueIfNotSpecified(Command, RunAutomationTests, this.RunAutomationTests, "RunAutomationTests");
             this.SkipServer = GetParamValueIfNotSpecified(Command, SkipServer, this.SkipServer, "skipserver");
-			this.SpecifiedUnrealExe = ParseParamValueIfNotSpecified(Command, UnrealExe, "unrealexe", null, ObsoleteSpecifiedValue: UE4Exe, ObsoleteParamName: "ue4exe");
+			this.SpecifiedUnrealExe = UnrealExe ?? ProjectUtils.GetEditorExeArgument(Command);
 			this.Unattended = GetParamValueIfNotSpecified(Command, Unattended, this.Unattended, "unattended");
 			this.DeviceUsername = ParseParamValueIfNotSpecified(Command, DeviceUsername, "deviceuser", String.Empty);
 			this.DevicePassword = ParseParamValueIfNotSpecified(Command, DevicePassword, "devicepass", String.Empty);
@@ -1934,7 +1934,7 @@ namespace AutomationTool
 		[Help("CookerSupportFilesSubdirectory=subdir", "Subdirectory under staging to copy CookerSupportFiles (as set in Build.cs files). -CookerSupportFilesSubdirectory=SDK")]
 		public string CookerSupportFilesSubdirectory;
 		
-		[Help("unrealexe=ExecutableName", "Name of the Unreal Editor executable, i.e. -unrealexe=UnrealEditor.exe")]
+		[Help("editorexe=ExecutableName", "Editor executable to run commandlets with, as an absolute path or a file name in Engine/Binaries/<Platform>, i.e. -editorexe=UnrealEditor-Cmd.exe. Defaults to the Development build of the project's editor target. -unrealexe is also accepted.")]
 		private string SpecifiedUnrealExe = null;
 
 		public string UnrealExe
