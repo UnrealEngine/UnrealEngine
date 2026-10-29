@@ -23,6 +23,10 @@
 
 namespace
 {
+// Unreal vendor extension wire names, written out here so a change to the client's constants fails these tests.
+static constexpr const TCHAR* ExecutionStateGetMethod = TEXT("com.epicgames.unrealengine/executionState/get");
+static constexpr const TCHAR* ToolCallRefusalMetadata = TEXT("com.epicgames.unrealengine/toolCallRefusal");
+
 struct FMCPRecoveryTestServer : TSharedFromThis<FMCPRecoveryTestServer>
 {
 	TSharedPtr<IHttpRouter> Router;
@@ -43,6 +47,12 @@ struct FMCPRecoveryTestServer : TSharedFromThis<FMCPRecoveryTestServer>
 	bool bDoubleRecovery = false;
 	// JSON object returned as the initialize result's _meta. Omitted when empty.
 	FString InitializeMetadata;
+	// Number of tools/call requests refused before one runs.
+	int32 RefusalsRemaining = 0;
+	// Number of executionState/get replies that report blocked before one reports clear.
+	int32 BlockedReportsRemaining = 0;
+	// Refusals leave out the toolCallRefusal proof.
+	bool bOmitRefusalProof = false;
 	FHttpResultCallback HeldCatalogCallback;
 	int32 HeldCatalogId = 0;
 	int32 TokenRefreshCount = 0;
@@ -173,6 +183,21 @@ struct FMCPRecoveryTestServer : TSharedFromThis<FMCPRecoveryTestServer>
 				{
 					++Server->PrematureRequestCount;
 					Respond(Callback, EHttpServerResponseCodes::BadRequest, TEXT("{}"));
+				}
+				else if (Method == ExecutionStateGetMethod)
+				{
+					const bool bBlocked = Server->BlockedReportsRemaining > 0;
+					if (bBlocked)
+					{
+						--Server->BlockedReportsRemaining;
+					}
+					Respond(Callback, EHttpServerResponseCodes::Ok, FString::Printf(TEXT(R"({"jsonrpc":"2.0","id":%d,"result":{"version":1,"executionBlocked":%s}})"), Id, bBlocked ? TEXT("true") : TEXT("false")));
+				}
+				else if (Method == TEXT("tools/call") && Server->RefusalsRemaining > 0)
+				{
+					--Server->RefusalsRemaining;
+					const FString Proof = Server->bOmitRefusalProof ? FString() : FString::Printf(TEXT(R"(,"_meta":{"%s":{"version":1}})"), ToolCallRefusalMetadata);
+					Respond(Callback, EHttpServerResponseCodes::Ok, FString::Printf(TEXT(R"({"jsonrpc":"2.0","id":%d,"result":{"isError":true,"content":[{"type":"text","text":"Not run: a modal dialog is open."}]%s}})"), Id, *Proof));
 				}
 				else if (Method == TEXT("tools/list"))
 				{
@@ -368,25 +393,6 @@ void FMCPClientToolsetSpec::Define()
 		});
 	});
 
-	Describe(TEXT("BodyContainsSessionNotFound"), [this]()
-	{
-		It(TEXT("matches case-insensitively across the full body"), [this]()
-		{
-			FString Body = FString::ChrN(600, TCHAR('x')) + TEXT("SeSsIoN NoT FoUnD");
-			const TArray<uint8> Bytes = Utf8Bytes(Body);
-			TestTrue(TEXT("long body marker"), FMCP::BodyContainsSessionNotFound(Bytes));
-		});
-
-		It(TEXT("rejects empty and unrelated bodies"), [this]()
-		{
-			const TArray<uint8> Empty;
-			TestFalse(TEXT("empty body"), FMCP::BodyContainsSessionNotFound(Empty));
-
-			const TArray<uint8> Bytes = Utf8Bytes(TEXT("different failure"));
-			TestFalse(TEXT("unrelated body"), FMCP::BodyContainsSessionNotFound(Bytes));
-		});
-	});
-
 
 	Describe(TEXT("InitialHandshakeHTTP"), [this]()
 	{
@@ -568,7 +574,7 @@ void FMCPClientToolsetSpec::Define()
 				else if (Scenario == 4)
 				{
 					Server->Catalog = TEXT("null,\"error\":{\"code\":-32603}");
-					AddExpectedError(TEXT("post-reinit tools/list returned an invalid result"), EAutomationExpectedErrorFlags::Contains, 1);
+					AddExpectedError(TEXT("post-reinit tools/list failed"), EAutomationExpectedErrorFlags::Contains, 1);
 				}
 				if (!TestTrue(TEXT("mock server starts"), Server->Start()))
 				{
@@ -679,6 +685,64 @@ void FMCPClientToolsetSpec::Define()
 		}
 	});
 
+	// A refusal with proof waits for the editor to report execution unblocked; one without the proof is the call's outcome.
+	Describe(TEXT("ModalRecoveryHTTP"), [this]()
+	{
+		for (int32 Scenario = 0; Scenario < 2; ++Scenario)
+		{
+			const FString Description = Scenario == 0 ? TEXT("resends a refusal with proof once the execution state reports unblocked") : TEXT("returns an isError result without the proof and never resends it");
+			LatentIt(Description, FTimespan::FromSeconds(15), [this, Scenario](const FDoneDelegate& Done)
+			{
+				const TSharedRef<FMCPRecoveryTestServer> Server = MakeShared<FMCPRecoveryTestServer>();
+				Server->SessionId = TEXT("session-b");
+				Server->bInitialized = true;
+				Server->RefusalsRemaining = 1;
+				Server->BlockedReportsRemaining = 1;
+				Server->bOmitRefusalProof = Scenario == 1;
+				if (!TestTrue(TEXT("mock server starts"), Server->Start()))
+				{
+					Server->Stop();
+					Done.Execute();
+					return;
+				}
+				FMCP::FConfig Config;
+				Config.Name = TEXT("ModalRecoveryTest");
+				Config.ServerUrl = FString::Printf(TEXT("http://127.0.0.1:%u%s"), Server->Port, *Server->Path);
+				Config.Transport = FMCP::FConfig::ETransport::StreamableHTTP;
+				const TSharedRef<FMCP> Toolset = MakeShared<FMCP>(FMCP::FPrivateToken{}, Config);
+				Toolset->StreamableSessionId = Server->SessionId;
+				const TSharedRef<TFuture<TValueOrError<FString, FString>>> Result = MakeShared<TFuture<TValueOrError<FString, FString>>>(
+					Toolset->ExecuteToolInternal(TEXT("effect"), TEXT("{}"), UE::ToolsetRegistry::FToolCallContext()));
+				const double Deadline = FPlatformTime::Seconds() + 10.0;
+				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, Scenario, Server, Toolset, Result, Deadline, Done](float)
+				{
+					Server->Tick();
+					if (!Result->IsReady() && FPlatformTime::Seconds() < Deadline)
+					{
+						return true;
+					}
+					if (TestTrue(TEXT("the call completes before timeout"), Result->IsReady()))
+					{
+						const FString ExpectedMethods = Scenario == 0 ? FString::Printf(TEXT("tools/call,%s,%s,tools/call"), ExecutionStateGetMethod, ExecutionStateGetMethod) : FString(TEXT("tools/call"));
+						TestEqual(TEXT("method log"), FString::Join(Server->Methods, TEXT(",")), ExpectedMethods);
+						TestEqual(TEXT("executed calls"), Server->ReplayedCallCount, Scenario == 0 ? 1 : 0);
+						if (Scenario == 0)
+						{
+							TestTrue(TEXT("the resent call succeeds"), Result->Get().HasValue());
+						}
+						else if (TestTrue(TEXT("the call fails"), Result->Get().HasError()))
+						{
+							TestTrue(TEXT("the caller receives the server's text"), Result->Get().GetError().Contains(TEXT("Not run: a modal dialog is open.")));
+						}
+					}
+					Server->Stop();
+					Done.Execute();
+					return false;
+				}));
+			});
+		}
+	});
+
 	// Initial requests need an explicit session-expiry signal because a bare 404 can indicate an incorrect endpoint.
 	Describe(TEXT("IsSessionExpired"), [this]()
 	{
@@ -714,8 +778,9 @@ void FMCPClientToolsetSpec::Define()
 		It(TEXT("recovers an editor unknown session response when a session ID exists"), [this]()
 		{
 			const TArray<uint8> Body = Utf8Bytes(TEXT("{\"jsonrpc\":\"2.0\",\"id\":6,\"error\":{\"code\":-32600,\"message\":\"Unknown session id 'expired' for 'tools/call'; client should reinitialize\"}}"));
-			TestTrue(TEXT("editor session expiry"), FMCP::IsSessionExpired(404, FMCP::ExtractJsonRpcErrorCode(Body), FMCP::BodyContainsSessionNotFound(Body), true));
-			TestFalse(TEXT("initial request has no session"), FMCP::IsSessionExpired(404, FMCP::ExtractJsonRpcErrorCode(Body), FMCP::BodyContainsSessionNotFound(Body), false));
+			const FMCP::FFailedResponseBody FailedBody = FMCP::ParseFailedResponseBody(Body);
+			TestTrue(TEXT("editor session expiry"), FMCP::IsSessionExpired(404, FailedBody.JsonRpcErrorCode, FailedBody.bSessionNotFound, true));
+			TestFalse(TEXT("initial request has no session"), FMCP::IsSessionExpired(404, FailedBody.JsonRpcErrorCode, FailedBody.bSessionNotFound, false));
 		});
 
 		It(TEXT("recovers a session HTTP 404 regardless of its response body"), [this]()
@@ -786,47 +851,39 @@ void FMCPClientToolsetSpec::Define()
 	});
 
 	// -------------------------------------------------------------------------
-	// Pull `error.code` out of a JSON-RPC body so the recovery hook can distinguish
-	// session expiry (-32000) from a coincidental 404.
+	// A failed response body is parsed once: error.code drives session recovery, and only a
+	// JSON-RPC 2.0 error object is passed on so the caller sees the server's message.
 	// -------------------------------------------------------------------------
-	Describe(TEXT("ExtractJsonRpcErrorCode"), [this]()
+	Describe(TEXT("ParseFailedResponseBody"), [this]()
 	{
-		auto ToBody = [](const char* Text) -> TArray<uint8>
+		struct FCase
 		{
-			const int32 Len = static_cast<int32>(FCStringAnsi::Strlen(Text));
-			return TArray<uint8>(reinterpret_cast<const uint8*>(Text), Len);
+			const TCHAR* Name;
+			const TCHAR* Body;
+			int32 Code;
+			bool bResponse;
+			bool bSessionNotFound;
 		};
-
-		It(TEXT("returns the code from a JSON-RPC error response"), [this, ToBody]()
+		const FCase Cases[] =
 		{
-			const TArray<uint8> Body = ToBody(
-				"{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32000,\"message\":\"Session not found.\"}}");
-			TestEqual(TEXT("code"), FMCP::ExtractJsonRpcErrorCode(Body), -32000);
-		});
-
-		It(TEXT("returns 0 for a JSON-RPC success response (no error field)"), [this, ToBody]()
+			{ TEXT("JSON-RPC 2.0 error"), TEXT(R"({"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"Session not found."}})"), -32000, true, true },
+			{ TEXT("error without code"), TEXT(R"({"jsonrpc":"2.0","id":1,"error":{"message":"Cryptic."}})"), 0, true, false },
+			{ TEXT("error without jsonrpc 2.0"), TEXT(R"({"error":{"code":-32603,"message":"Gateway failure."}})"), -32603, false, false },
+			{ TEXT("success response"), TEXT(R"({"jsonrpc":"2.0","id":1,"result":{}})"), 0, false, false },
+			{ TEXT("proxy HTML page"), TEXT("<html><body>502 Bad Gateway</body></html>"), 0, false, false },
+			{ TEXT("malformed JSON"), TEXT("not json"), 0, false, false },
+			{ TEXT("empty body"), TEXT(""), 0, false, false },
+		};
+		for (const FCase& Case : Cases)
 		{
-			const TArray<uint8> Body = ToBody("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}");
-			TestEqual(TEXT("no error"), FMCP::ExtractJsonRpcErrorCode(Body), 0);
-		});
-
-		It(TEXT("returns 0 for an empty body"), [this]()
-		{
-			TestEqual(TEXT("empty"), FMCP::ExtractJsonRpcErrorCode(TArray<uint8>()), 0);
-		});
-
-		It(TEXT("returns 0 for malformed JSON"), [this, ToBody]()
-		{
-			const TArray<uint8> Body = ToBody("not json");
-			TestEqual(TEXT("malformed"), FMCP::ExtractJsonRpcErrorCode(Body), 0);
-		});
-
-		It(TEXT("returns 0 when the error object has no code field"), [this, ToBody]()
-		{
-			const TArray<uint8> Body = ToBody(
-				"{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"message\":\"Cryptic.\"}}");
-			TestEqual(TEXT("no code field"), FMCP::ExtractJsonRpcErrorCode(Body), 0);
-		});
+			It(FString::Printf(TEXT("parses %s"), Case.Name), [this, Case]()
+			{
+				const FMCP::FFailedResponseBody FailedBody = FMCP::ParseFailedResponseBody(Utf8Bytes(Case.Body));
+				TestEqual(TEXT("code"), FailedBody.JsonRpcErrorCode, Case.Code);
+				TestEqual(TEXT("response passed to the caller"), FailedBody.ErrorResponse.IsValid(), Case.bResponse);
+				TestEqual(TEXT("session not found"), FailedBody.bSessionNotFound, Case.bSessionNotFound);
+			});
+		}
 	});
 
 	// -------------------------------------------------------------------------

@@ -1897,6 +1897,10 @@ namespace
 		return FString::Printf(TEXT("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"%s\",\"arguments\":{}}}"), *ToolName);
 	}
 
+	// Unreal vendor extension wire names, written out here so a change to the server's constants fails these tests.
+	static constexpr const TCHAR* ExecutionStateGetMethod = TEXT("com.epicgames.unrealengine/executionState/get");
+	static constexpr const TCHAR* ToolCallRefusalMetadata = TEXT("com.epicgames.unrealengine/toolCallRefusal");
+
 	/** How one JSON-RPC method must behave while a modal dialog is open. */
 	struct FModalLoopMethodCase
 	{
@@ -1917,6 +1921,8 @@ namespace
 		{TEXT("tools/call"), TEXT("{\"name\":\"modal_loop_tool\",\"arguments\":{}}"), false, false},
 		{TEXT("resources/list"), TEXT(""), false, false},
 		{TEXT("resources/read"), TEXT("{\"uri\":\"test://modal-loop\"}"), false, false},
+		// Entries above are MCP standard methods; entries below are Unreal vendor extensions (com.epicgames.unrealengine/).
+		{ExecutionStateGetMethod, TEXT(R"({"version":1})"), false, true},
 	};
 
 	FString MakeJsonRpcBody(const FModalLoopMethodCase& Case)
@@ -1924,6 +1930,24 @@ namespace
 		const FString IdField = Case.bIsNotification ? FString() : FString(TEXT("\"id\":1,"));
 		const FString ParamsField = FCString::Strlen(Case.Params) > 0 ? FString::Printf(TEXT(",\"params\":%s"), Case.Params) : FString();
 		return FString::Printf(TEXT("{\"jsonrpc\":\"2.0\",%s\"method\":\"%s\"%s}"), *IdField, Case.Method, *ParamsField);
+	}
+
+	/** Parses the JSON body of a single, non-chunked HTTP response, or returns null if it has not fully arrived. */
+	static TSharedPtr<FJsonObject> ParseResponseBody(const FString& Received)
+	{
+		TSharedPtr<FJsonObject> Body;
+		const int32 HeaderEnd = Received.Find(TEXT("\r\n\r\n"));
+		if (HeaderEnd != INDEX_NONE)
+		{
+			const FString BodyText = Received.Mid(HeaderEnd + 4);
+			FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(BodyText), Body);
+		}
+		return Body;
+	}
+
+	static FString MakeExecutionStateBody(int32 RequestId)
+	{
+		return FString::Printf(TEXT(R"({"jsonrpc":"2.0","id":%d,"method":"%s","params":{"version":1}})"), RequestId, ExecutionStateGetMethod);
 	}
 }
 
@@ -1946,6 +1970,102 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolServerModalLoopTests, "AIAssistant.ModelC
 	{
 		FHttpServerModule::Get().Tick(0.001f);
 		UE::ModelContextProtocol::FServerAccessor::Tick(*Server, 0.001f);
+	}
+
+	// Sends Body on a new connection and pumps until a complete JSON body arrives, returning the raw response.
+	FString Exchange(const FString& SessionId, const FString& Body, bool bDuringModalLoop)
+	{
+		FLoopbackHttpClient Client;
+		if (!TestTrue("The client connected", Client.Connect(*SocketSubsystem, TestPort))
+			|| !TestTrue("The request was sent", Client.Send(TEXT("POST"), TestUrlPath, SessionId, Body)))
+		{
+			return FString();
+		}
+		TestTrue("The response arrives", PumpUntil([this, bDuringModalLoop]()
+		{
+			if (bDuringModalLoop)
+			{
+				PumpModalLoop();
+			}
+			else
+			{
+				PumpOrdinaryTick();
+			}
+		}, [&Client]()
+		{
+			Client.Receive();
+			return ParseResponseBody(Client.Received).IsValid();
+		}));
+		return Client.Received;
+	}
+
+	// Checks a modal refusal's tool error result and its proof.
+	void TestExecutionBlockedToolError(const FString& Received, int32 ExpectedRequestId, const FString* ExpectedSessionId)
+	{
+		TestTrue("A refused tools/call gets HTTP 200", Received.StartsWith(TEXT("HTTP/1.1 200")));
+		TestFalse("A refused tools/call is not streamed", Received.Contains(TEXT("text/event-stream")));
+
+		const TSharedPtr<FJsonObject> Body = ParseResponseBody(Received);
+		if (!TestTrue("A refused tools/call has a JSON body", Body.IsValid()))
+		{
+			return;
+		}
+		TestFalse("A refused tools/call is not a JSON-RPC error", Body->HasField(TEXT("error")));
+		int32 ResponseRequestId = 0;
+		TestTrue("The refusal answers the request id", Body->TryGetNumberField(TEXT("id"), ResponseRequestId) && ResponseRequestId == ExpectedRequestId);
+
+		const TSharedPtr<FJsonObject>* Result = nullptr;
+		if (!TestTrue("A refused tools/call has a result", Body->TryGetObjectField(TEXT("result"), Result) && Result))
+		{
+			return;
+		}
+		bool bIsError = false;
+		TestTrue("The result is a tool error", (*Result)->TryGetBoolField(TEXT("isError"), bIsError) && bIsError);
+
+		const TArray<TSharedPtr<FJsonValue>>* Content = nullptr;
+		FString ContentType;
+		FString ContentText;
+		const bool bHasOneTextItem = (*Result)->TryGetArrayField(TEXT("content"), Content) && Content->Num() == 1
+			&& (*Content)[0].IsValid() && (*Content)[0]->Type == EJson::Object
+			&& (*Content)[0]->AsObject()->TryGetStringField(TEXT("type"), ContentType) && ContentType == TEXT("text")
+			&& (*Content)[0]->AsObject()->TryGetStringField(TEXT("text"), ContentText);
+		TestTrue("The result has one text item", bHasOneTextItem);
+		TestTrue("The text says the call did not run, made no changes, and must wait for the dialog to close",
+			ContentText.StartsWith(TEXT("Not run:")) && ContentText.Contains(TEXT("This call made no changes"))
+			&& ContentText.Contains(TEXT("The dialog must close before this call can run")));
+
+		const TSharedPtr<FJsonObject>* Metadata = nullptr;
+		const TSharedPtr<FJsonObject>* Proof = nullptr;
+		const bool bHasProof = (*Result)->TryGetObjectField(TEXT("_meta"), Metadata) && (*Metadata)->TryGetObjectField(ToolCallRefusalMetadata, Proof);
+		if (ExpectedSessionId)
+		{
+			TestTrue("A refused tools/call returns the session id", Received.Contains(FString::Printf(TEXT("Mcp-Session-Id: %s\r\n"), **ExpectedSessionId)));
+		}
+		if (!TestTrue("The refusal carries its proof", bHasProof))
+		{
+			return;
+		}
+
+		int32 ProofVersion = 0;
+		TestTrue("The proof is version 1", (*Proof)->TryGetNumberField(TEXT("version"), ProofVersion) && ProofVersion == 1);
+	}
+
+	// Queries the execution state and checks its version 1 envelope.
+	void QueryExecutionState(const FString& SessionId, bool bDuringModalLoop, bool bExpectedExecutionBlocked, int32 RequestId)
+	{
+		const FString Received = Exchange(SessionId, MakeExecutionStateBody(RequestId), bDuringModalLoop);
+		TestTrue("The state query gets HTTP 200", Received.StartsWith(TEXT("HTTP/1.1 200")));
+		const TSharedPtr<FJsonObject> Body = ParseResponseBody(Received);
+		const TSharedPtr<FJsonObject>* Result = nullptr;
+		if (!TestTrue("The state query has a result", Body.IsValid() && !Body->HasField(TEXT("error")) && Body->TryGetObjectField(TEXT("result"), Result) && Result))
+		{
+			return;
+		}
+
+		int32 StateVersion = 0;
+		bool bExecutionBlocked = !bExpectedExecutionBlocked;
+		TestTrue("The state is version 1", (*Result)->TryGetNumberField(TEXT("version"), StateVersion) && StateVersion == 1);
+		TestTrue(bExpectedExecutionBlocked ? TEXT("The state reports execution blocked") : TEXT("The state reports execution unblocked"), (*Result)->TryGetBoolField(TEXT("executionBlocked"), bExecutionBlocked) && bExecutionBlocked == bExpectedExecutionBlocked);
 	}
 
 	// Leaves a tool call parked in flight on Client, dispatched by an ordinary tick as it would be before the modal opened.
@@ -2014,8 +2134,8 @@ void FModelContextProtocolServerModalLoopTests::Define()
 				return;
 			}
 
-			// A refused method carries data.reason, so clients can detect the refusal without matching the message.
-			const TCHAR* ExpectedResponse = !Case.bIsServedDuringModalLoop ? TEXT("\"modalDialogOpen\"")
+			// A refused method carries data.reason, or for tools/call the toolCallRefusal proof, so clients can detect the refusal without matching the message.
+			const TCHAR* ExpectedResponse = !Case.bIsServedDuringModalLoop ? (FCString::Strcmp(Case.Method, TEXT("tools/call")) == 0 ? ToolCallRefusalMetadata : TEXT("\"modalDialogOpen\""))
 				: Case.bIsNotification ? TEXT("HTTP/1.1 202")
 				: TEXT("\"result\"");
 			TestTrue(FString::Printf(TEXT("%s gets the expected response"), Case.Method), PumpUntil([this]()
@@ -2035,7 +2155,7 @@ void FModelContextProtocolServerModalLoopTests::Define()
 		});
 	}
 
-	It("refuses a sessionless tools/call without running tool code", [this]()
+	It("refuses a sessionless tools/call without running tool code and serves the sessionless execution state", [this]()
 	{
 		if (!SocketSubsystem || !Server->IsRunning())
 		{
@@ -2051,8 +2171,38 @@ void FModelContextProtocolServerModalLoopTests::Define()
 			return;
 		}
 
-		TestTrue("The sessionless tool call gets a retryable refusal", PumpUntil([this]() { PumpModalLoop(); }, [&Client]() { Client.Receive(); return Client.Received.Contains(TEXT("\"modalDialogOpen\"")); }));
+		TestTrue("The sessionless tool call gets a retryable refusal", PumpUntil([this]() { PumpModalLoop(); }, [&Client]() { Client.Receive(); return ParseResponseBody(Client.Received).IsValid(); }));
+		TestExecutionBlockedToolError(Client.Received, 1, nullptr);
+
+		const FString StateBody = FString::Printf(TEXT(R"({"jsonrpc":"2.0","id":2,"method":"%s","params":{"version":1,"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}})"), ExecutionStateGetMethod);
+		const FString StateHeaders = FString::Printf(TEXT("Mcp-Protocol-Version: 2026-07-28\r\nMcp-Method: %s\r\n"), ExecutionStateGetMethod);
+		FLoopbackHttpClient StateClient;
+		if (!TestTrue("The sessionless state query was sent", StateClient.Connect(*SocketSubsystem, TestPort) && StateClient.Send(TEXT("POST"), TestUrlPath, FString(), StateBody, StateHeaders)))
+		{
+			return;
+		}
+		TestTrue("The sessionless state query is served during the modal", PumpUntil([this]() { PumpModalLoop(); }, [&StateClient]() { StateClient.Receive(); return ParseResponseBody(StateClient.Received).IsValid(); }));
+		const TSharedPtr<FJsonObject> State = ParseResponseBody(StateClient.Received);
+		const TSharedPtr<FJsonObject>* StateResult = nullptr;
+		bool bExecutionBlocked = false;
+		TestTrue("The sessionless state reports execution blocked", State.IsValid() && State->TryGetObjectField(TEXT("result"), StateResult) && StateResult && (*StateResult)->TryGetBoolField(TEXT("executionBlocked"), bExecutionBlocked) && bExecutionBlocked);
 		TestFalse("No tool code ran", Tool->bRunAsyncCalled || Tool->bCancelAsyncCalled);
+	});
+
+	It("serves the execution state during a modal, reporting execution blocked and unblocked as the modal opens and closes", [this]()
+	{
+		if (!SocketSubsystem || !Server->IsRunning())
+		{
+			return;
+		}
+
+		const TSharedRef<FModelContextProtocolSession> Session = FServerAccessor::AddInitializedSession(*Server, TEXT("modal-state"));
+		TestExecutionBlockedToolError(Exchange(Session->ID, MakeToolCallBody(Tool->Name), /*bDuringModalLoop*/true), 1, &Session->ID);
+		QueryExecutionState(Session->ID, /*bDuringModalLoop*/true, /*bExpectedExecutionBlocked*/true, 2);
+		QueryExecutionState(Session->ID, /*bDuringModalLoop*/false, /*bExpectedExecutionBlocked*/false, 3);
+
+		TestFalse("No tool code ran", Tool->bRunAsyncCalled || Tool->bCancelAsyncCalled);
+		TestFalse("No resource-provider code ran", ResourceProvider->bListResourcesCalled || ResourceProvider->bReadResourceCalled);
 	});
 
 	It("gives a stale session 404 rather than a refusal, so the client can reinitialize", [this]()

@@ -9,6 +9,7 @@
 #include "ModelContextProtocolResources.h"
 #include "ModelContextProtocolVersion.h"
 #include "ModelContextProtocolSettings.h"
+#include "ModelContextProtocolToolResults.h"
 #include "ModelContextProtocolUtils.h"
 
 #include "Async/Async.h"
@@ -95,6 +96,7 @@ namespace UE::ModelContextProtocol::Private
 			Methods::ToolsCall,
 			Methods::ResourcesList,
 			Methods::ResourcesRead,
+			Methods::ExecutionStateGet,
 		};
 		return MethodNames;
 	}
@@ -106,7 +108,8 @@ namespace UE::ModelContextProtocol::Private
 	bool IsServedDuringModalLoop(const FString& Method)
 	{
 		return Method == Methods::NotificationsInitialized
-			|| Method == Methods::NotificationsCancelled;
+			|| Method == Methods::NotificationsCancelled
+			|| Method == Methods::ExecutionStateGet;
 	}
 
 	void CompleteWithResponseCode(const FHttpResultCallback& OnComplete, EHttpServerResponseCodes ResponseCode);
@@ -357,6 +360,24 @@ namespace UE::ModelContextProtocol::Private
 
 		TSharedPtr<FJsonValue> JsonResultValue = MakeShared<FJsonValueObject>(JsonResult);
 		CompleteWithResult(OnComplete, RequestId, JsonResultValue, Version, Method, SessionId);
+	}
+
+	// Refuses a known tool's tools/call with a tool error the model can read, with ToolCallRefusalMetadata proof that it never started.
+	static void CompleteWithExecutionBlockedToolError(const FHttpResultCallback& OnComplete, const TSharedPtr<FJsonValue>& RequestId, EProtocolVersion Version, const FString& ToolName, const FString* SessionId, bool bSlowTaskInProgress)
+	{
+		const FModelContextProtocolToolResult ErrorResult = MakeErrorResult(bSlowTaskInProgress
+			? TEXT("Not run: the Unreal Editor is running a slow task, which blocks editor tools. This call made no changes. "
+				"The task must finish before this call can run, so wait for it to finish, then retry. Retrying while it runs returns this message again.")
+			: TEXT("Not run: the Unreal Editor is showing a modal dialog, which blocks editor tools. This call made no changes. "
+				"The dialog must close before this call can run, so ask the user to close it, then retry. Retrying while it is open returns this message again."));
+		const TSharedRef<FJsonObject> Proof = MakeShared<FJsonObject>();
+		Proof->SetNumberField(TEXT("version"), 1);
+		const TSharedRef<FJsonObject> Metadata = MakeShared<FJsonObject>();
+		Metadata->SetObjectField(ToolCallRefusalMetadata, Proof);
+		ErrorResult.JsonObject->SetObjectField(TEXT("_meta"), Metadata);
+		UE_LOGF(LogModelContextProtocol, Verbose, "Refused tool '%ls' because a modal dialog or slow task blocks execution", *EscapeControlCharactersForLog(ToolName));
+		const TSharedPtr<FJsonValue> ResultValue = MakeShared<FJsonValueObject>(ErrorResult.JsonObject);
+		CompleteWithResult(OnComplete, RequestId, ResultValue, Version, Methods::ToolsCall, SessionId);
 	}
 
 	void CompleteWithResponseCode(const FHttpResultCallback& OnComplete, EHttpServerResponseCodes ResponseCode)
@@ -901,7 +922,7 @@ bool FModelContextProtocolServer::ProcessJsonRpcCall(const FHttpServerRequest& R
 	}
 	else
 	{
-		if (Version.GetValue() != UE::ModelContextProtocol::EProtocolVersion::Version2026_07_28 || !RequestId.IsValid() || (!Method.Equals(UE::ModelContextProtocol::Private::Methods::ServerDiscover, ESearchCase::CaseSensitive) && !Method.Equals(UE::ModelContextProtocol::Private::Methods::ToolsList, ESearchCase::CaseSensitive) && !Method.Equals(UE::ModelContextProtocol::Private::Methods::ToolsCall, ESearchCase::CaseSensitive) && !Method.Equals(UE::ModelContextProtocol::Private::Methods::ResourcesList, ESearchCase::CaseSensitive) && !Method.Equals(UE::ModelContextProtocol::Private::Methods::ResourcesRead, ESearchCase::CaseSensitive)))
+		if (Version.GetValue() != UE::ModelContextProtocol::EProtocolVersion::Version2026_07_28 || !RequestId.IsValid() || (!Method.Equals(UE::ModelContextProtocol::Private::Methods::ServerDiscover, ESearchCase::CaseSensitive) && !Method.Equals(UE::ModelContextProtocol::Private::Methods::ToolsList, ESearchCase::CaseSensitive) && !Method.Equals(UE::ModelContextProtocol::Private::Methods::ToolsCall, ESearchCase::CaseSensitive) && !Method.Equals(UE::ModelContextProtocol::Private::Methods::ResourcesList, ESearchCase::CaseSensitive) && !Method.Equals(UE::ModelContextProtocol::Private::Methods::ResourcesRead, ESearchCase::CaseSensitive) && !Method.Equals(UE::ModelContextProtocol::Private::Methods::ExecutionStateGet, ESearchCase::CaseSensitive)))
 		{
 			OnComplete(UE::ModelContextProtocol::Private::CreateJsonRpcErrorResponse(RequestId, static_cast<int32>(UE::ModelContextProtocol::Private::EJsonRpcErrorCode::MethodNotFound), TEXT("Method is not available for the selected protocol version"), EHttpServerResponseCodes::NotFound));
 			return true;
@@ -925,10 +946,17 @@ bool FModelContextProtocolServer::ProcessJsonRpcCall(const FHttpServerRequest& R
 	}
 
 	// Run this check after session validation so a stale session gets 404 and can reinitialize during a modal or slow task.
-	if (IsExecutionBlockedByModalOrSlowTask() && !UE::ModelContextProtocol::Private::IsServedDuringModalLoop(Method))
+	// tools/call is refused in ProcessToolCallJsonRpcCall instead, after its params, tool lookup and duplicate-id checks, so those errors still win.
+	if (IsExecutionBlockedByModalOrSlowTask() && !UE::ModelContextProtocol::Private::IsServedDuringModalLoop(Method)
+		&& !Method.Equals(UE::ModelContextProtocol::Private::Methods::ToolsCall, ESearchCase::CaseSensitive))
 	{
 		UE::ModelContextProtocol::Private::CompleteWithExecutionBlockedRejection(OnComplete, RequestId, UE::ModelContextProtocol::Private::IsInInteractiveEditorSlowTask());
 		return true;
+	}
+
+	if (Method.Equals(UE::ModelContextProtocol::Private::Methods::ExecutionStateGet, ESearchCase::CaseSensitive))
+	{
+		return ProcessGetExecutionStateJsonRpcCall(Request, RequestId, Params, Session, Version.GetValue(), OnComplete);
 	}
 
 	if (Method.Equals(UE::ModelContextProtocol::Private::Methods::NotificationsInitialized, ESearchCase::CaseSensitive))
@@ -1092,6 +1120,23 @@ bool FModelContextProtocolServer::ProcessNotificationCancelledJsonRpcCall(const 
 	return true;
 }
 
+bool FModelContextProtocolServer::ProcessGetExecutionStateJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const TSharedPtr<FModelContextProtocolSession>& Session, UE::ModelContextProtocol::EProtocolVersion Version, const FHttpResultCallback& OnComplete)
+{
+	double RequestedVersion = 0.0;
+	if (!Params.IsValid() || !Params->HasTypedField<EJson::Number>(TEXT("version")) || !Params->TryGetNumberField(TEXT("version"), RequestedVersion) || RequestedVersion != 1.0)
+	{
+		UE::ModelContextProtocol::Private::CompleteWithClientRejection(OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidParams, TEXT("com.epicgames.unrealengine/executionState/get requires params.version 1"));
+		return true;
+	}
+
+	const TSharedRef<FJsonObject> State = MakeShared<FJsonObject>();
+	State->SetNumberField(TEXT("version"), 1);
+	State->SetBoolField(TEXT("executionBlocked"), IsExecutionBlockedByModalOrSlowTask());
+	const TSharedPtr<FJsonValue> ResultValue = MakeShared<FJsonValueObject>(State);
+	UE::ModelContextProtocol::Private::CompleteWithResult(OnComplete, RequestId, ResultValue, Version, UE::ModelContextProtocol::Private::Methods::ExecutionStateGet, Session.IsValid() ? &Session->ID : nullptr);
+	return true;
+}
+
 bool FModelContextProtocolServer::ProcessListToolsJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, UE::ModelContextProtocol::EProtocolVersion Version, const FHttpResultCallback& OnComplete)
 {
 	FJsonDomBuilder::FArray ToolsArray;
@@ -1209,14 +1254,6 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 		return true;
 	}
 
-	if (Version == UE::ModelContextProtocol::EProtocolVersion::Version2026_07_28 && !UE::ModelContextProtocol::Private::DoParameterHeadersMatch(Request, Tool->GetInputJsonSchema(), ToolArguments))
-	{
-		UE::ModelContextProtocol::Private::CompleteWithClientRejection(OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::HeaderMismatch, TEXT("Missing, malformed, or conflicting tool parameter header"));
-		return true;
-	}
-
-	UE_LOGF(LogModelContextProtocol, Log, "Running tool: '%ls'", *UE::ModelContextProtocol::EscapeControlCharactersForLog(ToolName));
-
 	FModelContextProtocolRequestState& State = Session.IsValid() ? Session->RequestState : this->RequestState;
 	const FModelContextProtocolToolRequestId ToolRequestId = Session.IsValid() ? FModelContextProtocolToolRequestId(RequestId) : FModelContextProtocolToolRequestId(RequestId, FGuid::NewGuid());
 
@@ -1231,6 +1268,21 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 		UE::ModelContextProtocol::Private::CompleteWithClientRejection(OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidRequest, TEXT("A tools/call with this request id was cancelled and is still completing; retry with a new request id"));
 		return true;
 	}
+
+	// Before the 2026-07-28 header check, which reads the tool's input schema, and before any request state, so a refusal runs no tool code and leaves nothing behind.
+	if (IsExecutionBlockedByModalOrSlowTask())
+	{
+		UE::ModelContextProtocol::Private::CompleteWithExecutionBlockedToolError(OnComplete, RequestId, Version, ToolName, Session.IsValid() ? &Session->ID : nullptr, UE::ModelContextProtocol::Private::IsInInteractiveEditorSlowTask());
+		return true;
+	}
+
+	if (Version == UE::ModelContextProtocol::EProtocolVersion::Version2026_07_28 && !UE::ModelContextProtocol::Private::DoParameterHeadersMatch(Request, Tool->GetInputJsonSchema(), ToolArguments))
+	{
+		UE::ModelContextProtocol::Private::CompleteWithClientRejection(OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::HeaderMismatch, TEXT("Missing, malformed, or conflicting tool parameter header"));
+		return true;
+	}
+
+	UE_LOGF(LogModelContextProtocol, Log, "Running tool: '%ls'", *UE::ModelContextProtocol::EscapeControlCharactersForLog(ToolName));
 
 	TSharedPtr<FJsonValue> ProgressToken;
 	const TSharedPtr<FJsonObject>* MetaParams = nullptr;
@@ -1388,7 +1440,7 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 	check(StartingContext && StartingContext->InvocationSerial == InvocationSerial);
 	StartingContext->Tool = Tool;
 
-	checkf(!IsExecutionBlockedByModalOrSlowTask(), TEXT("Tool code must not run inside a modal or slow-task scope; ProcessJsonRpcCall refuses tools/call there."));
+	checkf(!IsExecutionBlockedByModalOrSlowTask(), TEXT("Tool code must not run inside a modal or slow-task scope; ProcessToolCallJsonRpcCall refuses tools/call there."));
 	Tool->RunAsync(InvocationRequestId, ToolArguments, SelectedVersion, [HandleToolResult = MoveTemp(HandleToolResult)](const FModelContextProtocolToolResult& Result)
 	{
 		if (IsInGameThread())

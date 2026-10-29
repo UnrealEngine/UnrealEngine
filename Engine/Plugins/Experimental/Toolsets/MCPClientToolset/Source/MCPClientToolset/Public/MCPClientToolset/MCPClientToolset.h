@@ -15,6 +15,7 @@
 #include "HttpServerRequest.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Misc/DateTime.h"
+#include "Misc/Optional.h"
 #include "Misc/Timespan.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/ValueOrError.h"
@@ -168,6 +169,10 @@ private:
 		const FString& Method, TSharedPtr<FJsonObject> Params,
 		TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise, bool bAllowAuthRetry);
 	void RejectAllPendingRequests();
+	// Fail Create with Stage and the server's error, if any. May destroy *this; callers must not touch members afterwards.
+	void FailHandshake(const FString& Stage, const FString& ServerError = FString());
+	// Resolve Create once and release the self-reference. May destroy *this; callers must not touch members afterwards.
+	void CompleteHandshake(TValueOrError<TSharedPtr<FMCPClientToolset>, FString> Result);
 
 	// ---- Pure helpers ----
 
@@ -195,14 +200,22 @@ private:
 		return Port != 0;
 	}
 
-	// Extract the JSON-RPC `error.code` field from a UTF-8 response body; 0 when absent or malformed.
-	static int32 ExtractJsonRpcErrorCode(const TArrayView<const uint8> Body);
+	// What a failed HTTP response body says, decoded once.
+	struct FFailedResponseBody
+	{
+		// A JSON-RPC 2.0 error object, the only shape whose message the caller may see.
+		TSharedPtr<FJsonObject> ErrorResponse;
+		// error.code even without "jsonrpc":"2.0"; 0 when absent.
+		int32 JsonRpcErrorCode = 0;
+		// The plain-text session-expiry signal some servers send.
+		bool bSessionNotFound = false;
+	};
+
+	// Read the error object and session-expiry signal from a failed UTF-8 response body.
+	static FFailedResponseBody ParseFailedResponseBody(const TArrayView<const uint8> Body);
 
 	// UTF-8-decode Body for a log line, capped to a few hundred bytes; "<no body>" when empty.
 	static FString TruncatedBodyForLog(const TArrayView<const uint8> Body);
-
-	// True when Body contains the plain-text session-expiry signal used by some MCP servers.
-	static bool BodyContainsSessionNotFound(const TArrayView<const uint8> Body);
 
 	// Pop one complete event block from the front of Buffer at the blank-line delimiter.
 	static bool ExtractSSEEventBlock(FString& Buffer, FString& OutBlock);
@@ -245,6 +258,15 @@ private:
 	// Wrap an MCP tool result in the backend's {text: ...} envelope, joining text content items with LF.
 	static FString MCPResultToString(TSharedPtr<FJsonObject> Result);
 
+	// The caller-visible outcome of a tools/call response; Response is null when the transport got none.
+	static TValueOrError<FString, FString> ToolCallResponseToResult(const TSharedPtr<FJsonObject>& Response);
+
+	// The text of each MCP "text" content item in Result, in order.
+	static TArray<FString> GetTextContent(const FJsonObject& Result);
+
+	// error.message of a JSON-RPC error response, empty when it has none; unset when Response is not an error.
+	static TOptional<FString> GetJsonRpcErrorMessage(const FJsonObject& Response);
+
 	// Build the ToolsetRegistry schema envelope; qualifies tool names and strips backend-rejected
 	// fields. When OutHasReconnectCollision is non-null, it's set to whether a real tool's
 	// unqualified name collides (case-insensitively) with the synthetic "reconnect" tool - the
@@ -266,7 +288,8 @@ private:
 	// initial-handshake call sites have no meaningful "previous" state and pass nullptr. Also updates
 	// bServerOwnsReconnectName from BuildSchemaFromMCPTools's collision output, so ExecuteToolInternal
 	// stays in sync with whichever tool list this called last applied. Returns the tool count, or INDEX_NONE for an invalid response without changing the cache. Initial handshakes skip invalid tools when bSkipInvalidTools is true.
-	int32 ApplyToolsListResult(const TSharedPtr<FJsonObject>& Response, const TCHAR* ContextLabel, bool* OutWentFromNonEmptyToZero = nullptr, bool bSkipInvalidTools = false);
+	// When OutServerError is non-null and the response is a JSON-RPC error, it is set to the server's message.
+	int32 ApplyToolsListResult(const TSharedPtr<FJsonObject>& Response, const TCHAR* ContextLabel, bool* OutWentFromNonEmptyToZero = nullptr, bool bSkipInvalidTools = false, TOptional<FString>* OutServerError = nullptr);
 
 	// SHA-256 digest of Msg into OutHash[32]; self-contained because FPlatformMisc::GetSHA256Signature isn't on every platform.
 	static void ComputeSHA256(const uint8* Msg, uint32 MsgLen, uint8 OutHash[32]);
@@ -294,7 +317,6 @@ private:
 	void DecodeAndHandleStdioLine(const uint8* Data, int32 Len); // UTF-8-decode one framed line, then HandleStdioLine
 	void OnStdioCompleted(int32 ReturnCode);
 	bool OnStdioTimeout(float DeltaTime);
-	void FailStdioHandshake(const FString& Stage);
 	void ShutdownStdio(); // stop tickers, kill child, join reader thread (called from the destructor)
 
 	// ---- Mid-session recovery (coalesced retry: 401 -> token refresh; dead session -> reinit) ----
@@ -322,10 +344,30 @@ private:
 	// Start a session re-initialize if one isn't already in flight; clears StreamableSessionId,
 	// re-runs `initialize` + `notifications/initialized`, then drains the Session queue.
 	void BeginSessionReinitIfNeeded();
-	void CompleteSessionReinit(bool bSucceeded);
+	void CompleteSessionReinit(bool bSucceeded, const FString& ServerError = FString());
 	// Replay every parked request matching Kind (success) or resolve them with a null result
 	// (failure). Other-kind retries stay queued for their own recovery.
 	void DrainRecoveryRetries(ERetryKind Kind, bool bRecoverySucceeded);
+
+	// ---- Modal recovery (Streamable HTTP tools/call refused by an Unreal Editor modal dialog or slow task) ----
+	struct FModalRecovery;
+	// Sends tools/call; after a verified refusal, waits for the editor to report execution unblocked and resends the same call.
+	TFuture<TSharedPtr<FJsonObject>> SendToolCallWithModalRecovery(TSharedPtr<FJsonObject> Params, FToolCancellationToken CancellationToken);
+	// Sends one tools/call attempt with the original arguments; a retry is not replayed into a new session after a 404, since a lost response may mean it ran.
+	void SendModalRecoveryAttempt(const TSharedRef<FModalRecovery>& Recovery);
+	// Attempt completion: waits after a verified refusal; any other response is the call's outcome.
+	void OnModalRecoveryToolCallComplete(const TSharedRef<FModalRecovery>& Recovery, TSharedPtr<FJsonObject> Response);
+	// State query completion: keeps waiting while execution is blocked, otherwise sends the retry.
+	void OnModalRecoveryStateQueryComplete(const TSharedRef<FModalRecovery>& Recovery, TSharedPtr<FJsonObject> Response);
+	// Ends the wait on deadline, cancellation or session loss, and sends the next state query when due.
+	bool OnModalRecoveryTick(const TSharedRef<FModalRecovery>& Recovery);
+	// Terminal text when cancellation or session loss ends the wait; empty while it may continue.
+	FString GetModalRecoveryStopReason(const FModalRecovery& Recovery) const;
+	// Ends recovery on a stop reason, or with the server's last refusal once the budget expires; true when it ended.
+	bool EndModalRecoveryIfStopped(const TSharedRef<FModalRecovery>& Recovery);
+	void CompleteModalRecovery(const TSharedRef<FModalRecovery>& Recovery, TSharedPtr<FJsonObject> Response);
+	// Ends recovery with Reason as the caller's error text.
+	void FailModalRecovery(const TSharedRef<FModalRecovery>& Recovery, const FString& Reason);
 
 	// ---- OAuth 2.0 Authorization Code + PKCE ----
 	void StartOAuthFlow();
@@ -419,6 +461,10 @@ private:
 	bool                          bSessionRecoveryFailed = false;
 	uint64                        SessionRecoveryGeneration = 0;
 	TArray<FPendingRecoveryRetry> PendingRecoveryRetries;
+
+	// ---- Modal recovery ----
+	// Calls waiting for the editor to unblock, or retried after it did; resolved on destruction.
+	TArray<TSharedRef<FModalRecovery>> ModalRecoveries;
 
 	// ---- Cached schema ----
 	UE::ToolsetRegistry::FToolsetJsonSchema CachedSchema;
