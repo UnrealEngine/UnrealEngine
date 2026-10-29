@@ -6,8 +6,10 @@ using EpicGames.Horde.Compute;
 using Grpc.Core;
 using Horde.Common.Rpc;
 using HordeServer.Agents.Relay;
+using HordeServer.Server;
 using HordeServer.Utilities;
 using Microsoft.Extensions.Logging.Abstractions;
+using StackExchange.Redis;
 
 namespace HordeServer.Tests.Agents.Relay;
 
@@ -250,7 +252,103 @@ public class AgentRelayServiceTests : BuildTestSetup
 		Assert.AreEqual(14973, newPm.Ports[1].RelayPort);
 	}
 	
-	// TODO: add a test checking for exception "Unable to find an available port range"
+	[TestMethod]
+	public async Task PortAssignment_PortsTakenOnEveryAttempt_Async()
+	{
+		// Simulate another server reserving the same ports between reading the used ports and reserving them
+		IDatabase redis = GetRedisServiceSingleton().GetDatabase();
+		int numAttempts = 0;
+		_service.SetTestBeforeReservePorts(async ports =>
+		{
+			numAttempts++;
+			await redis.SetAddAsync("relay/used-ports/cluster1", ports.Select(x => (RedisValue)x).ToArray());
+		});
+
+		RelayPortAllocationException ex = await Assert.ThrowsExactlyAsync<RelayPortAllocationException>(() => AddPortMappingAsync("cluster1", _pm2.LeaseId, null, _pm2.AgentIp, _pm2.Ports, numRetries: 3));
+		Assert.AreEqual(_cluster1, ex.ClusterId);
+		Assert.AreEqual(3, numAttempts);
+
+		// Nothing is written for a failed allocation
+		Assert.IsNull(await _service.GetPortMappingAsync(_cluster1, LeaseId.Parse(_pm2.LeaseId)));
+		Assert.AreEqual(0, (await _service.GetPortMappingsAsync(_cluster1)).revision);
+	}
+
+	[TestMethod]
+	public async Task PortAssignment_PortsTakenOnFirstAttempt_Async()
+	{
+		// Another server reserves the ports picked by the first attempt only, so the next attempt must pick other ports and succeed
+		IDatabase redis = GetRedisServiceSingleton().GetDatabase();
+		List<IReadOnlySet<int>> attempts = new();
+		_service.SetTestBeforeReservePorts(async ports =>
+		{
+			attempts.Add(ports);
+			if (attempts.Count == 1)
+			{
+				await redis.SetAddAsync("relay/used-ports/cluster1", ports.Select(x => (RedisValue)x).ToArray());
+			}
+		});
+
+		PortMapping newPm = await AddPortMappingAsync("cluster1", _pm2.LeaseId, null, _pm2.AgentIp, _pm2.Ports);
+		Assert.AreEqual(2, attempts.Count);
+		Assert.IsFalse(attempts[0].Overlaps(attempts[1]));
+		CollectionAssert.AreEquivalent(attempts[1].ToList(), newPm.Ports.Select(x => x.RelayPort).ToList());
+		Assert.AreEqual(newPm, await _service.GetPortMappingAsync(_cluster1, LeaseId.Parse(_pm2.LeaseId)));
+		Assert.AreEqual(1, (await _service.GetPortMappingsAsync(_cluster1)).revision);
+	}
+
+	[TestMethod]
+	public async Task PortAssignment_ConcurrentWritesFromOtherServers_Async()
+	{
+		// Other server instances keep adding and removing ports in the same used-ports set over their own connection.
+		// Those ports are outside the relay port range and never overlap with the ones allocated here, so they must not make any allocation fail.
+		IDatabase redis = GetRedisServiceSingleton().GetDatabase();
+		await using ConnectionMultiplexer otherServer = await ConnectionMultiplexer.ConnectAsync(redis.Multiplexer.Configuration);
+		IDatabase otherServerRedis = otherServer.GetDatabase(redis.Database);
+
+		using CancellationTokenSource cts = new();
+		Task[] otherServerTasks = Enumerable.Range(1, 4).Select(port => Task.Run(async () =>
+		{
+			while (!cts.IsCancellationRequested)
+			{
+				await otherServerRedis.SetAddAsync("relay/used-ports/cluster1", port);
+				await otherServerRedis.SetRemoveAsync("relay/used-ports/cluster1", port);
+			}
+		})).ToArray();
+
+		const int NumMappings = 50;
+		PortMapping[] newPms;
+		try
+		{
+			newPms = await Task.WhenAll(Enumerable.Range(0, NumMappings).Select(_ => _service.AddPortMappingAsync(_cluster1, new LeaseId(BinaryIdUtils.CreateNew()), null, IPAddress.Parse(_pm3.AgentIp), _pm3.Ports)));
+		}
+		finally
+		{
+			await cts.CancelAsync();
+			await Task.WhenAll(otherServerTasks);
+		}
+
+		// Every mapping got its own ports, and the used-ports set matches the stored mappings exactly
+		List<int> relayPorts = newPms.SelectMany(x => x.Ports).Select(x => x.RelayPort).ToList();
+		Assert.AreEqual(NumMappings * _pm3.Ports.Count, relayPorts.Distinct().Count());
+		CollectionAssert.AreEquivalent(relayPorts, (await redis.SetMembersAsync("relay/used-ports/cluster1")).Select(x => (int)x).ToList());
+
+		(int revision, List<PortMapping> portMappings) = await _service.GetPortMappingsAsync(_cluster1);
+		Assert.AreEqual(NumMappings, revision);
+		Assert.AreEqual(NumMappings, portMappings.Count);
+	}
+
+	[TestMethod]
+	public async Task PortMapping_RedisLayout_Async()
+	{
+		// Relay agents and servers running older versions read and write these keys directly, so the layout must not change
+		PortMapping newPm = await AddPortMappingAsync("cluster1", _pm2.LeaseId, "100.200.1.1", _pm2.AgentIp, _pm2.Ports);
+
+		IDatabase redis = GetRedisServiceSingleton().GetDatabase();
+		CollectionAssert.AreEquivalent(newPm.Ports.Select(x => x.RelayPort.ToString()).ToList(), (await redis.SetMembersAsync("relay/used-ports/cluster1")).Select(x => x.ToString()).ToList());
+		Assert.AreEqual(newPm, PortMapping.Parser.ParseFrom(await redis.HashGetAsync("relay/port-mappings/cluster1", LeaseId.Parse(_pm2.LeaseId).ToString())));
+		Assert.AreEqual(1, (int)await redis.StringGetAsync("relay/port-mappings-revision/cluster1"));
+		Assert.AreEqual(Clock.UtcNow.ToFileTimeUtc(), (long)await redis.HashGetAsync("relay/clusters", "cluster1"));
+	}
 
 	[TestMethod]
 	public async Task PortAssignment_TwoMappings_Async()

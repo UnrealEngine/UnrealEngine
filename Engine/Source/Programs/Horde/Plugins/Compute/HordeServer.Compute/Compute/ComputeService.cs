@@ -587,6 +587,12 @@ namespace HordeServer.Compute
 				_logger.LogInformation("No relay agents available for cluster {ClusterId}", nrae.ClusterId);
 				throw new NoComputeResourcesException(nrae.Message, nrae);
 			}
+			catch (RelayPortAllocationException rpae)
+			{
+				// Relay ports are shared by the whole cluster, so another agent would not help. Nothing was reserved, so return a 503 and let the client ask again later.
+				_logger.LogWarning(rpae, "Unable to reserve relay ports for cluster {ClusterId}", rpae.ClusterId);
+				throw new NoComputeResourcesException(rpae.Message, rpae);
+			}
 			catch (AgentRelayException are)
 			{
 				_logger.LogError(are, "Agent relay error while allocating compute resource for cluster {ClusterId}: {Message}", arp.ClusterId, are.Message);

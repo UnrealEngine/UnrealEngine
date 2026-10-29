@@ -19,6 +19,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
+using StackExchange.Redis;
 
 namespace HordeServer.Tests.Compute
 {
@@ -962,6 +963,26 @@ namespace HordeServer.Tests.Compute
 			Assert.AreEqual(new ComputeResourcePort(18656, 12000), cr.Ports["myPort"]);
 			Assert.AreEqual(new ComputeResourcePort(23151, 13000), cr.Ports["myOtherPort"]);
 		}
+
+		[TestMethod]
+		public async Task Connection_Relay_PortMappingFailure_Async()
+		{
+			// The relay ports picked are taken by another server on every attempt
+			int numAttempts = 0;
+			AgentRelayService.SetTestBeforeReservePorts(ports =>
+			{
+				numAttempts++;
+				return TakeRelayPortsAsync(ports);
+			});
+
+			await CreateAgentAsync(new PoolId("myPool"), properties: ["ComputeIp=11.0.0.2", "ComputePort=5000"]);
+			NoComputeResourcesException ex = await Assert.ThrowsExactlyAsync<NoComputeResourcesException>(() => AllocateWithAgentAsync(ConnectionMode.Relay));
+
+			// Relay ports belong to the cluster, so the second agent is not tried: the client gets a 503 with the reason
+			Assert.AreEqual($"Unable to find an available port range in cluster {_cluster1} after 10 attempts", ex.Message);
+			Assert.AreEqual(10, numAttempts); // Default for AgentRelayService.AddPortMappingAsync
+			Assert.AreEqual(0, (await AgentRelayService.GetPortMappingsAsync(_cluster1)).portMappings.Count);
+		}
 		
 		[TestMethod]
 		public async Task Connection_UbaCache_CacheServerDefined_Async()
@@ -1094,6 +1115,12 @@ namespace HordeServer.Tests.Compute
 		{
 			List<string> props = [$"{KnownPropertyNames.ComputeIp}={ip}", $"{KnownPropertyNames.ComputePort}={port}", $"{KnownPropertyNames.ComputeProtocol}={(int)protocol}"];
 			return CreateAgentAsync(new PoolId(poolId), properties: props);
+		}
+
+		private Task TakeRelayPortsAsync(IReadOnlySet<int> ports)
+		{
+			// Simulates another server reserving the same relay ports just before this one does
+			return GetRedisServiceSingleton().GetDatabase().SetAddAsync($"relay/used-ports/{_cluster1}", ports.Select(x => (RedisValue)x).ToArray());
 		}
 
 		private static void AssertContainsMeasurement(List<Measurement<int>> actualMeasurements, int expectedValue, string expectedResource, string expectedClusterId, string expectedPool)

@@ -57,6 +57,26 @@ public class NoRelayAgentsAvailableException : AgentRelayException
 }
 
 /// <summary>
+/// Exception thrown when relay ports could not be reserved for a port mapping, because every attempt picked ports
+/// that other requests reserved at the same time. Nothing is written when this is thrown, so callers can retry later.
+/// </summary>
+public class RelayPortAllocationException : AgentRelayException
+{
+	/// <summary>
+	/// Cluster the ports were requested for
+	/// </summary>
+	public ClusterId ClusterId { get; }
+
+	/// <summary>
+	/// Constructor
+	/// </summary>
+	public RelayPortAllocationException(ClusterId clusterId, int numAttempts) : base($"Unable to find an available port range in cluster {clusterId} after {numAttempts} attempts")
+	{
+		ClusterId = clusterId;
+	}
+}
+
+/// <summary>
 /// Result of a requested port forward for a specific agent
 /// </summary>
 public class PortMappingResult
@@ -99,6 +119,23 @@ public sealed class AgentRelayService : RelayRpc.RelayRpcBase, IHostedService, I
 	private static string KeyUsedPorts(ClusterId clusterId) => $"relay/used-ports/{clusterId}";
 	private static string KeyAgents(ClusterId clusterId) => $"relay/agents/{clusterId}";
 
+	// Reserves the relay ports and stores the port mapping in one atomic step. Unlike a transaction conditioned on the
+	// used-ports set (which WATCHes the whole set), this only fails if one of the requested ports is actually taken.
+	// KEYS: used ports, port mappings, port mapping revision, clusters
+	// ARGV: lease ID, serialized port mapping, cluster ID, timestamp, relay ports...
+	private const string AddPortMappingScript = """
+		for index = 5, #ARGV do
+			if redis.call('SISMEMBER', KEYS[1], ARGV[index]) == 1 then
+				return 0
+			end
+		end
+		redis.call('SADD', KEYS[1], unpack(ARGV, 5))
+		redis.call('HSET', KEYS[2], ARGV[1], ARGV[2])
+		redis.call('INCR', KEYS[3])
+		redis.call('HSET', KEYS[4], ARGV[3], ARGV[4])
+		return 1
+		""";
+
 	private readonly IRedisService _redis;
 	private readonly IClock _clock;
 	private readonly Tracer _tracer;
@@ -113,7 +150,9 @@ public sealed class AgentRelayService : RelayRpc.RelayRpcBase, IHostedService, I
 	private int _minPort = 10000;
 	private int _maxPort = 30000; // Linux ephemeral port range is usually 32768-60999 so staying below 30000 seems like a sane default
 	private Random _random = new ();
+	private readonly object _randomLock = new();
 	private Func<Task>? _testDelayBeforeTaskCapture;
+	private Func<IReadOnlySet<int>, Task>? _testBeforeReservePorts;
 
 	/// <summary>
 	/// Constructor
@@ -211,25 +250,37 @@ public sealed class AgentRelayService : RelayRpc.RelayRpcBase, IHostedService, I
 	/// <param name="ports">Ports agent is listening</param>
 	/// <param name="numRetries">Number of retries before giving up</param>
 	/// <returns>A port mapping with listen ports assigned</returns>
-	/// <exception cref="Exception"></exception>
+	/// <exception cref="RelayPortAllocationException">If free ports could not be reserved within the given number of attempts</exception>
 	public async Task<PortMapping> AddPortMappingAsync(ClusterId clusterId, LeaseId leaseId, IPAddress? clientIp, IPAddress agentIp, IList<Port> ports, int numRetries = 10)
 	{
-		using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(AgentRelayService)}.{nameof(RemovePortMappingAsync)}");
+		using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(AgentRelayService)}.{nameof(AddPortMappingAsync)}");
 		span.SetAttribute("clusterId", clusterId.ToString());
 		span.SetAttribute("leaseId", leaseId.ToString());
 		IDatabase redis = _redis.GetDatabase();
+		RedisKey[] keys = [KeyUsedPorts(clusterId), KeyPortMappings(clusterId), KeyPortMappingRevision(clusterId), KeyClusters()];
 
 		// TODO: Add pinging to and do not consider stale agent relays
 		// TODO: Check failed deserialization from Redis
 
 		for (int retryAttempt = 0; retryAttempt < numRetries; retryAttempt++)
 		{
+			if (retryAttempt > 0)
+			{
+				// Another request reserved some of the same ports in the meantime; back off briefly before picking new ones
+				await Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(1, 10) * retryAttempt));
+			}
+
 			HashSet<int> usedPorts = (await redis.SetMembersAsync(KeyUsedPorts(clusterId))).Select(x => (int)x).ToHashSet();
 			int numPorts = ports.Count;
-			IReadOnlySet<int> portRange = FindAvailablePorts(_random, usedPorts, numPorts, _minPort, _maxPort);
+			IReadOnlySet<int> portRange;
+			lock (_randomLock)
+			{
+				// Random is not thread-safe and this service is shared by all concurrent allocation requests
+				portRange = FindAvailablePorts(_random, usedPorts, numPorts, _minPort, _maxPort);
+			}
 			if (portRange.Count == 0)
 			{
-				throw new Exception("No ports are available");
+				throw new AgentRelayException("No ports are available");
 			}
 
 			// Create a list of ports with the newly acquired ports
@@ -246,30 +297,28 @@ public sealed class AgentRelayService : RelayRpc.RelayRpcBase, IHostedService, I
 				newPortMapping.AllowedSourceIps.Add(clientIp.ToString());
 			}
 
-			ITransaction transaction = redis.CreateTransaction();
-			RedisValue[] portRangeRedis = portRange.Select(x => Convert.ToString(x)).Select(x => new RedisValue(x)).ToArray();
-			foreach (int port in portRange)
+			if (_testBeforeReservePorts != null)
 			{
-				transaction.AddCondition(Condition.SetNotContains(KeyUsedPorts(clusterId), port));
+				await _testBeforeReservePorts(portRange);
 			}
 
-			_ = transaction.SetAddAsync(KeyUsedPorts(clusterId), portRangeRedis);
-			_ = transaction.HashSetAsync(KeyPortMappings(clusterId), leaseId, newPortMapping.ToByteArray());
-			_ = transaction.StringIncrementAsync(KeyPortMappingRevision(clusterId));
-			_ = transaction.HashSetAsync(KeyClusters(), clusterId, _clock.UtcNow.ToFileTimeUtc());
-			bool isSuccessful = await transaction.ExecuteAsync();
-			
+			// Keys and encoding must stay compatible with relay agents and with servers running older versions (e.g. during a rolling deploy)
+			RedisValue[] values = [leaseId.ToString(), newPortMapping.ToByteArray(), clusterId.ToString(), _clock.UtcNow.ToFileTimeUtc(), .. portRange.Select(x => new RedisValue(Convert.ToString(x)))];
+			bool isSuccessful = (long)await redis.ScriptEvaluateAsync(AddPortMappingScript, keys, values) != 0;
+
 			AddPortMappingMetadataToSpan(span, newPortMapping);
 			if (isSuccessful)
 			{
 				await PublishUpdateEventAsync(clusterId.ToString());
 				span.SetAttribute("added", true);
+				span.SetAttribute("attempts", retryAttempt + 1);
 				return newPortMapping;
 			}
 		}
 		
 		span.SetAttribute("added", false);
-		throw new Exception("Unable to find an available port range");
+		span.SetAttribute("attempts", numRetries);
+		throw new RelayPortAllocationException(clusterId, numRetries);
 	}
 
 	/// <summary>
@@ -497,6 +546,11 @@ public sealed class AgentRelayService : RelayRpc.RelayRpcBase, IHostedService, I
 	internal void SetTestDelayBeforeTaskCapture(Func<Task>? delay)
 	{
 		_testDelayBeforeTaskCapture = delay;
+	}
+
+	internal void SetTestBeforeReservePorts(Func<IReadOnlySet<int>, Task>? callback)
+	{
+		_testBeforeReservePorts = callback;
 	}
 
 	private static void AddPortMappingMetadataToSpan(TelemetrySpan span, PortMapping portMapping)
