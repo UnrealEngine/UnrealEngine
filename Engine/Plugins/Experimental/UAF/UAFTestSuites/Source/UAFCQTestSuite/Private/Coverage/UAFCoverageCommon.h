@@ -41,9 +41,10 @@
 //                                                                                                       fix the harness or keep it here as a bug
 //
 // UAF_COVERAGE_NONDETERMINISTIC
-//   UAFMoverTests             GenerateTrajectory_StoredAccumulatesHistory_FreshDoesNot          part   G3-183 prediction check: the Mover steps by wall time, so the frame
-//                                                                                                       compared 0.1 s later drifts under load (4/4 alone, failed once in
-//                                                                                                       a full run). Needs a fixed Mover timestep.
+//   UAFMoverTests             GenerateTrajectory_StoredAccumulatesHistory_FreshDoesNot          part   G3-183 prediction check: the frame compared 0.1 s later drifts under
+//                                                                                                       load. Suspected cause: tick order between the Mover ApplyState tick
+//                                                                                                       and the System PrePhysics event; FMoverRunner::Start sets that order.
+//                                                                                                       Re-run with the gate on under load before unmuting.
 //
 // Known nondeterminism, not muted (failure odds negligible; still to be made deterministic)
 //   UAFChooserTests           Player_OnUpdate_RandomizeRerollsEveryFrame                                unseeded global RNG in RandomizeColumn (P(fail) ~1.7e-7 per run)

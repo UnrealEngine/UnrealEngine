@@ -11,6 +11,8 @@
 #include "CQTest.h"
 #include "UAFPoseSearchTestTypes.h"
 
+#include "AnimNextTest.h"
+#include "Backends/MoverBackendLiaison.h"
 #include "Backends/MoverStandaloneLiaison.h"
 #include "Components/CapsuleComponent.h"
 #include "Common/GraphEditorSchemaActions.h"
@@ -88,6 +90,15 @@ namespace UE::UAF::Coverage::Mover
 		}
 	};
 
+	// Which side of the Mover step the System PrePhysics event ticks on
+	enum class EMoverOrder : uint8
+	{
+		// The PrePhysics event ticks after the Mover ApplyState tick and reads this frame's Mover state, as on a Mover character
+		MoverFirst,
+		// The PrePhysics event ticks before the Mover SimulateMovement tick and reads the previous frame's Mover state
+		SystemFirst,
+	};
+
 	// Actor with a falling CharacterMover on the standalone backend plus a UAFComponent running InSystem
 	struct FMoverRunner
 	{
@@ -98,7 +109,7 @@ namespace UE::UAF::Coverage::Mover
 		UCharacterMoverComponent* Mover = nullptr;
 		UUAFComponent* Component = nullptr;
 
-		FString Start(UUAFSystem* InSystem)
+		FString Start(UUAFSystem* InSystem, EMoverOrder InOrder = EMoverOrder::MoverFirst)
 		{
 			Actor = &Spawner.SpawnActor<AActor>();
 			// Mover moves the root (updated) component: a capsule, as on a Mover character
@@ -139,6 +150,50 @@ namespace UE::UAF::Coverage::Mover
 			{
 				return TEXT("UAF component did not register a valid system");
 			}
+
+			// The Mover tick functions and the System PrePhysics event all tick in TG_PrePhysics, in no fixed order.
+			// Without a dependency, the PrePhysics event reads the Mover before or after its step depending on scheduling.
+			const FTickFunction* PrePhysicsTick = Component->FindTickFunction(FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName);
+			if (PrePhysicsTick == nullptr)
+			{
+				return TEXT("System has no PrePhysics event tick function");
+			}
+			if (InOrder == EMoverOrder::MoverFirst)
+			{
+				// FRigVMTrait_ModuleEventDependency_MoverComponentTickFunctions sets the same order on a Mover character.
+				const FMoverTickFunctionRef ApplyStateTick = Mover->FindTickFunction(EMoverTickPhase::ApplyState);
+				if (!ApplyStateTick.IsValid())
+				{
+					return TEXT("Mover has no ApplyState tick function");
+				}
+				Component->AddPrerequisite(ApplyStateTick.Owner, *ApplyStateTick.TickFunction, FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName);
+				if (!PrePhysicsTick->GetPrerequisites().Contains(FTickPrerequisite(ApplyStateTick.Owner, *ApplyStateTick.TickFunction)))
+				{
+					return TEXT("System PrePhysics event is not ordered after the Mover ApplyState tick");
+				}
+			}
+			else
+			{
+				// The pre-simulate tick runs OnPreSimulate when async simulation is on, so it must also wait for the PrePhysics event.
+				const FMoverTickFunctionRef SimulateTick = Mover->FindTickFunction(EMoverTickPhase::SimulateMovement);
+				if (!SimulateTick.IsValid())
+				{
+					return TEXT("Mover has no SimulateMovement tick function");
+				}
+				Component->AddSubsequent(SimulateTick.Owner, *SimulateTick.TickFunction, FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName);
+				if (SimulateTick.PrecedingTickFunction != nullptr)
+				{
+					Component->AddSubsequent(SimulateTick.Owner, *SimulateTick.PrecedingTickFunction, FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName);
+				}
+				const bool bOrdered = SimulateTick.TickFunction->GetPrerequisites().ContainsByPredicate([PrePhysicsTick](const FTickPrerequisite& InPrerequisite)
+				{
+					return InPrerequisite.PrerequisiteTickFunction == PrePhysicsTick;
+				});
+				if (!bOrdered)
+				{
+					return TEXT("Mover SimulateMovement tick is not ordered after the System PrePhysics event");
+				}
+			}
 			return FString();
 		}
 
@@ -170,6 +225,7 @@ TEST_CLASS(FUAFMoverTests, "Animation.UAF.Coverage.Mover")
 	AFTER_EACH()
 	{
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+		UE::UAF::Tests::FUtils::CleanupAfterTests();
 	}
 
 	// CovID: G3-185 - Mover Toggle Root Motion: the switch lands on the next frame (default) and toggles back off
@@ -209,10 +265,9 @@ TEST_CLASS(FUAFMoverTests, "Animation.UAF.Coverage.Mover")
 				FirstActiveFrame = Frame;
 			}
 		}
-		ASSERT_THAT(IsTrue(FirstActiveFrame != INDEX_NONE));
-		// The toggle is deferred to the game thread: it can never take effect within the update that requested it
-		ASSERT_THAT(IsTrue(FirstActiveFrame >= 1));
-		ASSERT_THAT(IsTrue(FirstActiveFrame <= 2));
+		// The PrePhysics event ticks after the Mover step, so the toggle requested on frame 0 lands on the frame 1 Mover step.
+		// The frame cannot show the game thread deferral: a deferred toggle holds back the event's completion, so it lands on the same step as an inline one.
+		ASSERT_THAT(AreEqual(1, FirstActiveFrame, TEXT("Root motion move first active on frame 1")));
 		ASSERT_THAT(IsNotNull(Runner.Mover->FindActiveLayeredMoveByType(RootMotionMove)));
 
 		// Disable: the root motion move is cancelled
@@ -226,8 +281,8 @@ TEST_CLASS(FUAFMoverTests, "Animation.UAF.Coverage.Mover")
 				FirstInactiveFrame = Frame;
 			}
 		}
-		ASSERT_THAT(IsTrue(FirstInactiveFrame != INDEX_NONE));
-		ASSERT_THAT(IsTrue(FirstInactiveFrame <= 2));
+		// The new value is copied in when the next update starts, so the cancel requested on frame 0 lands on the frame 1 Mover step
+		ASSERT_THAT(AreEqual(1, FirstInactiveFrame, TEXT("Root motion move first inactive on frame 1")));
 	}
 
 	// CovID: G3-181 - Generate Trajectory from Mover: 30 history + 1 current + 15 predicted samples; history only
@@ -241,7 +296,7 @@ TEST_CLASS(FUAFMoverTests, "Animation.UAF.Coverage.Mover")
 		ASSERT_THAT(IsNotNull(FindStruct(TrajectoryPath)));
 
 		FSystemGraph Graph;
-		ASSERT_THAT(IsTrue(Graph.Init()));
+		ASSERT_THAT(IsTrue(Graph.Init(), TEXT("System graph created")));
 		ASSERT_THAT(IsNotNull(AddScopedVariable(Graph.System, MoverObjectType(), TEXT("Mover"), FString(), EUAFVariableScope::Input)));
 		ASSERT_THAT(IsNotNull(AddScopedVariable(Graph.System, TrajectoryType, TEXT("Traj"), FString(), EUAFVariableScope::Internal)));
 		ASSERT_THAT(IsNotNull(AddScopedVariable(Graph.System, TrajectoryType, TEXT("TrajFresh"), FString(), EUAFVariableScope::Internal)));
@@ -256,54 +311,73 @@ TEST_CLASS(FUAFMoverTests, "Animation.UAF.Coverage.Mover")
 		const FString SetTraj = Graph.AddVariableNode(TEXT("Traj"), TrajectoryType, false);
 		const FString SetFresh = Graph.AddVariableNode(TEXT("TrajFresh"), TrajectoryType, false);
 
-		ASSERT_THAT(IsTrue(Graph.Link(TEXT("RigUnit_AnimNextPrePhysicsEvent.ExecuteContext"), Stored + TEXT(".ExecuteContext"))));
-		ASSERT_THAT(IsTrue(Graph.Link(GetMoverA + TEXT(".Value"), Stored + TEXT(".MoverComponent"))));
-		ASSERT_THAT(IsTrue(Graph.Link(GetTraj + TEXT(".Value"), Stored + TEXT(".InOutTrajectory"))));
-		ASSERT_THAT(IsTrue(Graph.Link(Stored + TEXT(".ExecuteContext"), SetTraj + TEXT(".ExecuteContext"))));
-		ASSERT_THAT(IsTrue(Graph.Link(Stored + TEXT(".InOutTrajectory"), SetTraj + TEXT(".Value"))));
-		ASSERT_THAT(IsTrue(Graph.Link(SetTraj + TEXT(".ExecuteContext"), Fresh + TEXT(".ExecuteContext"))));
-		ASSERT_THAT(IsTrue(Graph.Link(GetMoverB + TEXT(".Value"), Fresh + TEXT(".MoverComponent"))));
-		ASSERT_THAT(IsTrue(Graph.Link(Fresh + TEXT(".ExecuteContext"), SetFresh + TEXT(".ExecuteContext"))));
-		ASSERT_THAT(IsTrue(Graph.Link(Fresh + TEXT(".InOutTrajectory"), SetFresh + TEXT(".Value"))));
+		ASSERT_THAT(IsTrue(Graph.Link(TEXT("RigUnit_AnimNextPrePhysicsEvent.ExecuteContext"), Stored + TEXT(".ExecuteContext")), TEXT("Link RigUnit_AnimNextPrePhysicsEvent.ExecuteContext -> Stored.ExecuteContext")));
+		ASSERT_THAT(IsTrue(Graph.Link(GetMoverA + TEXT(".Value"), Stored + TEXT(".MoverComponent")), TEXT("Link GetMoverA.Value -> Stored.MoverComponent")));
+		ASSERT_THAT(IsTrue(Graph.Link(GetTraj + TEXT(".Value"), Stored + TEXT(".InOutTrajectory")), TEXT("Link GetTraj.Value -> Stored.InOutTrajectory")));
+		ASSERT_THAT(IsTrue(Graph.Link(Stored + TEXT(".ExecuteContext"), SetTraj + TEXT(".ExecuteContext")), TEXT("Link Stored.ExecuteContext -> SetTraj.ExecuteContext")));
+		ASSERT_THAT(IsTrue(Graph.Link(Stored + TEXT(".InOutTrajectory"), SetTraj + TEXT(".Value")), TEXT("Link Stored.InOutTrajectory -> SetTraj.Value")));
+		ASSERT_THAT(IsTrue(Graph.Link(SetTraj + TEXT(".ExecuteContext"), Fresh + TEXT(".ExecuteContext")), TEXT("Link SetTraj.ExecuteContext -> Fresh.ExecuteContext")));
+		ASSERT_THAT(IsTrue(Graph.Link(GetMoverB + TEXT(".Value"), Fresh + TEXT(".MoverComponent")), TEXT("Link GetMoverB.Value -> Fresh.MoverComponent")));
+		ASSERT_THAT(IsTrue(Graph.Link(Fresh + TEXT(".ExecuteContext"), SetFresh + TEXT(".ExecuteContext")), TEXT("Link Fresh.ExecuteContext -> SetFresh.ExecuteContext")));
+		ASSERT_THAT(IsTrue(Graph.Link(Fresh + TEXT(".InOutTrajectory"), SetFresh + TEXT(".Value")), TEXT("Link Fresh.InOutTrajectory -> SetFresh.Value")));
 		const FString DeltaTimeText = FString::SanitizeFloat(FrameTime);
-		ASSERT_THAT(IsTrue(Graph.SetDefault(Stored + TEXT(".DeltaTime"), DeltaTimeText)));
-		ASSERT_THAT(IsTrue(Graph.SetDefault(Fresh + TEXT(".DeltaTime"), DeltaTimeText)));
+		ASSERT_THAT(IsTrue(Graph.SetDefault(Stored + TEXT(".DeltaTime"), DeltaTimeText), TEXT("Stored DeltaTime default set")));
+		ASSERT_THAT(IsTrue(Graph.SetDefault(Fresh + TEXT(".DeltaTime"), DeltaTimeText), TEXT("Fresh DeltaTime default set")));
 		Graph.Compile();
 
 		FMoverRunner Runner;
 		ASSERT_THAT(AreEqual(FString(), Runner.Start(Graph.System)));
-		ASSERT_THAT(IsTrue(Runner.Component->SetVariable(FUAFInputVariableReference::FromName(TEXT("Mover"), Graph.System), TObjectPtr<UMoverComponent>(Runner.Mover))));
+		ASSERT_THAT(IsTrue(Runner.Component->SetVariable(FUAFInputVariableReference::FromName(TEXT("Mover"), Graph.System), TObjectPtr<UMoverComponent>(Runner.Mover)), TEXT("Mover input variable set")));
 
 		const UScriptStruct* TrajectoryStruct = FindStruct(TrajectoryPath);
 		const FAnimNextVariableReference TrajRef = FAnimNextVariableReference::FromName(TEXT("Traj"), Graph.System);
 		const FAnimNextVariableReference FreshRef = FAnimNextVariableReference::FromName(TEXT("TrajFresh"), Graph.System);
+		constexpr int32 NumFrames = 24;
+		// Sized up front because the queued copies write through references into these arrays
 		TArray<FTransformTrajectory> StoredFrames;
 		TArray<FTransformTrajectory> FreshFrames;
+		TArray<bool> FrameCopied;
+		StoredFrames.SetNum(NumFrames);
+		FreshFrames.SetNum(NumFrames);
+		FrameCopied.SetNumZeroed(NumFrames);
 		TArray<FVector> MoverLocations;
+		TArray<FVector> MeshLocations;
 		TArray<double> FrameSimTimeMs;
-		for (int32 Frame = 0; Frame < 24; ++Frame)
+		for (int32 Frame = 0; Frame < NumFrames; ++Frame)
 		{
-			FTransformTrajectory& StoredOut = StoredFrames.AddDefaulted_GetRef();
-			FTransformTrajectory& FreshOut = FreshFrames.AddDefaulted_GetRef();
-			Runner.Tick([&StoredOut, &FreshOut, TrajectoryStruct, TrajRef, FreshRef](FAnimNextModuleInstance& InInstance)
+			FTransformTrajectory& StoredOut = StoredFrames[Frame];
+			FTransformTrajectory& FreshOut = FreshFrames[Frame];
+			bool& bCopied = FrameCopied[Frame];
+			Runner.Tick([&StoredOut, &FreshOut, &bCopied, TrajectoryStruct, TrajRef, FreshRef](FAnimNextModuleInstance& InInstance)
 			{
 				FSystemRunner::CopyVariable(InInstance, TrajRef, TrajectoryStruct, StoredOut);
 				FSystemRunner::CopyVariable(InInstance, FreshRef, TrajectoryStruct, FreshOut);
+				bCopied = true;
 			});
 			MoverLocations.Add(Runner.Actor->GetActorLocation());
+			MeshLocations.Add(Runner.Mesh->GetComponentLocation());
 			// The Mover does not step on every world tick, so the simulated time is what orders frames, not the frame count
 			FrameSimTimeMs.Add(Runner.Mover->GetLastTimeStep().BaseSimTimeMs);
 		}
 
 		const int32 NumHistory = 30;
 		const int32 NumPrediction = 15;
+		const int32 NumSamples = NumHistory + 1 + NumPrediction;
+		for (int32 Frame = 0; Frame < NumFrames; ++Frame)
+		{
+			ASSERT_THAT(IsTrue(FrameCopied[Frame], FString::Printf(TEXT("The PrePhysics copy ran on frame %d"), Frame)));
+			ASSERT_THAT(AreEqual(NumSamples, StoredFrames[Frame].Samples.Num(), FString::Printf(TEXT("Stored trajectory sample count on frame %d"), Frame)));
+			ASSERT_THAT(AreEqual(NumSamples, FreshFrames[Frame].Samples.Num(), FString::Printf(TEXT("Fresh trajectory sample count on frame %d"), Frame)));
+			// The PrePhysics event ticks after the Mover ApplyState tick, so the current sample is where the Mover put the mesh this frame
+			const double FromMesh = FVector::Dist(StoredFrames[Frame].Samples[NumHistory].Position, MeshLocations[Frame]);
+			ASSERT_THAT(IsTrue(FromMesh < 1e-2, FString::Printf(TEXT("Current sample on frame %d is %.4f cm from this frame's mesh location"), Frame, FromMesh)));
+		}
 		const FTransformTrajectory& StoredLast = StoredFrames.Last();
 		const FTransformTrajectory& FreshLast = FreshFrames.Last();
-		ASSERT_THAT(AreEqual(NumHistory + 1 + NumPrediction, StoredLast.Samples.Num()));
-		ASSERT_THAT(AreEqual(NumHistory + 1 + NumPrediction, FreshLast.Samples.Num()));
 
 		// The character is falling, so it has moved over the run
-		ASSERT_THAT(IsTrue(FVector::Dist(MoverLocations[0], MoverLocations.Last()) > 10.0));
+		const double Moved = FVector::Dist(MoverLocations[0], MoverLocations.Last());
+		ASSERT_THAT(IsTrue(Moved > 10.0, FString::Printf(TEXT("The character moved %.2f cm over the run, expected more than 10 cm"), Moved)));
 
 		// Predicted samples are 0.1 s apart, in the future
 		for (int32 Index = NumHistory + 1; Index < StoredLast.Samples.Num(); ++Index)
@@ -313,24 +387,24 @@ TEST_CLASS(FUAFMoverTests, "Animation.UAF.Coverage.Mover")
 
 		// Stored in a variable: the oldest history sample is somewhere the character used to be
 		const FVector StoredCurrent = StoredLast.Samples[NumHistory].Position;
-		ASSERT_THAT(IsTrue(FVector::Dist(StoredLast.Samples[0].Position, StoredCurrent) > 10.0));
+		const double StoredReach = FVector::Dist(StoredLast.Samples[0].Position, StoredCurrent);
+		ASSERT_THAT(IsTrue(StoredReach > 10.0, FString::Printf(TEXT("Stored history reaches %.2f cm back, expected more than 10 cm"), StoredReach)));
 		// Not stored: the trajectory is rebuilt from scratch every update, so all history samples are the same single
 		// point (re-initialised at the current position, then shifted by one step) - no past positions at all
 		for (int32 Index = 1; Index < NumHistory; ++Index)
 		{
-			ASSERT_THAT(IsTrue(FVector::Dist(FreshLast.Samples[Index].Position, FreshLast.Samples[0].Position) < 1e-2));
+			const double Spread = FVector::Dist(FreshLast.Samples[Index].Position, FreshLast.Samples[0].Position);
+			ASSERT_THAT(IsTrue(Spread < 1e-2, FString::Printf(TEXT("Fresh history sample %d is %.4f cm from sample 0, expected the same point"), Index, Spread)));
 		}
 		// ...one step (velocity x delta time) from the current sample, while the stored history spans the whole fall
-		const double OneStep = Runner.Mover->GetVelocity().Size() * FrameTime;
-		ASSERT_THAT(IsTrue(FVector::Dist(FreshLast.Samples[0].Position, FreshLast.Samples[NumHistory].Position) <= OneStep * 1.5 + 1.0));
+		const double FinalSpeed = Runner.Mover->GetVelocity().Size();
+		const double MaxFreshSpan = FinalSpeed * FrameTime * 1.5 + 1.0;
+		const double FreshSpan = FVector::Dist(FreshLast.Samples[0].Position, FreshLast.Samples[NumHistory].Position);
+		ASSERT_THAT(IsTrue(FreshSpan <= MaxFreshSpan, FString::Printf(TEXT("Fresh history spans %.2f cm (speed read %.1f cm/s), expected at most %.2f cm (final speed %.1f cm/s)"),
+			FreshSpan, FreshSpan / FrameTime, MaxFreshSpan, FinalSpeed)));
 
-#if UAF_COVERAGE_NONDETERMINISTIC
-		// NONDETERMINISTIC (muted until made deterministic, see UAFCoverageCommon.h): the Mover steps by wall time, so under load
-		// it skips more world ticks and the frame found 0.1 s later lands further past the horizon while the character accelerates.
-		// Passed 4/4 alone, failed once in a full run (the Max(2, 0.25 * Travelled) check below). Fix: drive the Mover with a fixed
-		// timestep so the 0.1 s comparison lines up with a simulation step; do not loosen the tolerance.
 		// G3-183: 0.1 s of Mover simulation after frame 12, the character is where frame 12 predicted it would be.
-		// The Mover skips steps on some world ticks, so the frame to compare against is found by simulated time
+		// The Mover skips steps on some world ticks, so the frame to compare against is found by simulated time.
 		constexpr int32 PredictingFrame = 12;
 		const double PredictionHorizonMs = 100.0;
 		int32 ActualFrame = INDEX_NONE;
@@ -344,12 +418,94 @@ TEST_CLASS(FUAFMoverTests, "Animation.UAF.Coverage.Mover")
 		}
 		ASSERT_THAT(IsTrue(ActualFrame != INDEX_NONE, TEXT("The Mover simulated 0.1 s after the predicting frame")));
 		const FTransformTrajectory& Predicting = StoredFrames[PredictingFrame];
-		const FVector Predicted = Predicting.Samples[NumHistory + 1].Position;
 		const FVector Actual = StoredFrames[ActualFrame].Samples[NumHistory].Position;
 		const double Travelled = FVector::Dist(Predicting.Samples[NumHistory].Position, Actual);
-		ASSERT_THAT(IsTrue(Travelled > 1.0));
-		ASSERT_THAT(IsTrue(FVector::Dist(Predicted, Actual) < FMath::Max(2.0, 0.25 * Travelled)));
+		ASSERT_THAT(IsTrue(Travelled > 1.0, FString::Printf(TEXT("The character moved %.2f cm over the 0.1 s horizon, expected more than 1 cm"), Travelled)));
+
+#if UAF_COVERAGE_NONDETERMINISTIC
+		// NONDETERMINISTIC (muted until made deterministic, see UAFCoverageCommon.h).
+		// Under load, the frame found 0.1 s later can land past the horizon while the character accelerates.
+		// The Max(2, 0.25 * Travelled) check below then fails.
+		// The suspected cause is the System PrePhysics event reading the Mover before its ApplyState tick.
+		// FMoverRunner::Start orders the PrePhysics event after the ApplyState tick.
+		// Re-run with the gate on under load before unmuting.
+		// Do not loosen the tolerance.
+		const FVector Predicted = Predicting.Samples[NumHistory + 1].Position;
+		ASSERT_THAT(IsTrue(FVector::Dist(Predicted, Actual) < FMath::Max(2.0, 0.25 * Travelled), TEXT("The predicted sample 0.1 s ahead is where the character ended up")));
 #endif // UAF_COVERAGE_NONDETERMINISTIC
+	}
+
+	// CovID: G3-181 - Positive control for the per-frame current sample check above: with the System PrePhysics event
+	// ticking before the Mover step, the current sample is the previous frame's Mover location
+	TEST_METHOD(GenerateTrajectory_MoverTicksAfterPrePhysics_CurrentSampleLagsOneFrame)
+	{
+		using namespace UE::UAF::Coverage::Mover;
+
+		const FAnimNextParamType TrajectoryType = StructParamType(TrajectoryPath);
+		const UScriptStruct* TrajectoryStruct = FindStruct(TrajectoryPath);
+		ASSERT_THAT(IsNotNull(TrajectoryStruct));
+
+		FSystemGraph Graph;
+		ASSERT_THAT(IsTrue(Graph.Init(), TEXT("System graph created")));
+		ASSERT_THAT(IsNotNull(AddScopedVariable(Graph.System, MoverObjectType(), TEXT("Mover"), FString(), EUAFVariableScope::Input)));
+		ASSERT_THAT(IsNotNull(AddScopedVariable(Graph.System, TrajectoryType, TEXT("Traj"), FString(), EUAFVariableScope::Internal)));
+
+		const FString Stored = Graph.AddUnit(TEXT("/Script/MoverAnimNext.RigUnit_GenerateMoverTrajectory"));
+		ASSERT_THAT(IsFalse(Stored.IsEmpty()));
+		const FString GetMover = Graph.AddVariableNode(TEXT("Mover"), MoverObjectType(), true);
+		const FString GetTraj = Graph.AddVariableNode(TEXT("Traj"), TrajectoryType, true);
+		const FString SetTraj = Graph.AddVariableNode(TEXT("Traj"), TrajectoryType, false);
+
+		ASSERT_THAT(IsTrue(Graph.Link(TEXT("RigUnit_AnimNextPrePhysicsEvent.ExecuteContext"), Stored + TEXT(".ExecuteContext")), TEXT("Link RigUnit_AnimNextPrePhysicsEvent.ExecuteContext -> Stored.ExecuteContext")));
+		ASSERT_THAT(IsTrue(Graph.Link(GetMover + TEXT(".Value"), Stored + TEXT(".MoverComponent")), TEXT("Link GetMover.Value -> Stored.MoverComponent")));
+		ASSERT_THAT(IsTrue(Graph.Link(GetTraj + TEXT(".Value"), Stored + TEXT(".InOutTrajectory")), TEXT("Link GetTraj.Value -> Stored.InOutTrajectory")));
+		ASSERT_THAT(IsTrue(Graph.Link(Stored + TEXT(".ExecuteContext"), SetTraj + TEXT(".ExecuteContext")), TEXT("Link Stored.ExecuteContext -> SetTraj.ExecuteContext")));
+		ASSERT_THAT(IsTrue(Graph.Link(Stored + TEXT(".InOutTrajectory"), SetTraj + TEXT(".Value")), TEXT("Link Stored.InOutTrajectory -> SetTraj.Value")));
+		ASSERT_THAT(IsTrue(Graph.SetDefault(Stored + TEXT(".DeltaTime"), FString::SanitizeFloat(FrameTime)), TEXT("Stored DeltaTime default set")));
+		Graph.Compile();
+
+		FMoverRunner Runner;
+		ASSERT_THAT(AreEqual(FString(), Runner.Start(Graph.System, EMoverOrder::SystemFirst)));
+		ASSERT_THAT(IsTrue(Runner.Component->SetVariable(FUAFInputVariableReference::FromName(TEXT("Mover"), Graph.System), TObjectPtr<UMoverComponent>(Runner.Mover)), TEXT("Mover input variable set")));
+
+		const FAnimNextVariableReference TrajRef = FAnimNextVariableReference::FromName(TEXT("Traj"), Graph.System);
+		constexpr int32 NumFrames = 24;
+		// Sized up front because the queued copies write through references into these arrays
+		TArray<FTransformTrajectory> StoredFrames;
+		TArray<bool> FrameCopied;
+		StoredFrames.SetNum(NumFrames);
+		FrameCopied.SetNumZeroed(NumFrames);
+		// MeshLocations[Frame] is the mesh location before frame Frame ticks
+		TArray<FVector> MeshLocations;
+		MeshLocations.Add(Runner.Mesh->GetComponentLocation());
+		for (int32 Frame = 0; Frame < NumFrames; ++Frame)
+		{
+			FTransformTrajectory& StoredOut = StoredFrames[Frame];
+			bool& bCopied = FrameCopied[Frame];
+			Runner.Tick([&StoredOut, &bCopied, TrajectoryStruct, TrajRef](FAnimNextModuleInstance& InInstance)
+			{
+				FSystemRunner::CopyVariable(InInstance, TrajRef, TrajectoryStruct, StoredOut);
+				bCopied = true;
+			});
+			MeshLocations.Add(Runner.Mesh->GetComponentLocation());
+		}
+
+		const int32 NumHistory = 30;
+		const int32 NumSamples = NumHistory + 1 + 15;
+		int32 NumMovingFrames = 0;
+		for (int32 Frame = 0; Frame < NumFrames; ++Frame)
+		{
+			ASSERT_THAT(IsTrue(FrameCopied[Frame], FString::Printf(TEXT("The PrePhysics copy ran on frame %d"), Frame)));
+			ASSERT_THAT(AreEqual(NumSamples, StoredFrames[Frame].Samples.Num(), FString::Printf(TEXT("Stored trajectory sample count on frame %d"), Frame)));
+			const double FromPreviousMesh = FVector::Dist(StoredFrames[Frame].Samples[NumHistory].Position, MeshLocations[Frame]);
+			ASSERT_THAT(IsTrue(FromPreviousMesh < 1e-2, FString::Printf(TEXT("Current sample on frame %d is %.4f cm from the previous frame's mesh location"), Frame, FromPreviousMesh)));
+			if (FVector::Dist(MeshLocations[Frame], MeshLocations[Frame + 1]) > 1.0)
+			{
+				++NumMovingFrames;
+			}
+		}
+		// The lag only shows on frames where the Mover moved, so most frames must move
+		ASSERT_THAT(IsTrue(NumMovingFrames >= NumFrames / 2, FString::Printf(TEXT("The mesh moved more than 1 cm on %d of %d frames, expected at least half"), NumMovingFrames, NumFrames)));
 	}
 	// CovID: G3-195 - Gameplay Set Variable is buffered: a value written from gameplay while an update runs is not seen by
 	// that update (its later events still read the old value); it is copied in when the next update starts
