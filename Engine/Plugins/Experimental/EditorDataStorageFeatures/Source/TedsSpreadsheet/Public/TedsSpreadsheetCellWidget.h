@@ -16,6 +16,7 @@ namespace UE::Editor::DataStorage
 } // namespace UE::Editor::DataStorage
 
 class UScriptStruct;
+class FProperty;
 
 namespace UE::Editor::DataStorage
 {
@@ -30,6 +31,9 @@ namespace UE::Editor::DataStorage
 		// Parses bare text into the column's single property (invalid input is rejected by the property) and stamps
 		// FTypedElementSyncBackToWorldTag on the row
 		static UE_API bool SetText(ICoreProvider* Storage, RowHandle Row, const UScriptStruct* ColumnType, const FString& NewValue);
+		
+		// The column's property, null if it has zero or more than one
+		static UE_API const FProperty* GetSingleProperty(const UScriptStruct* ColumnType);
 	};
 } // namespace UE::Editor::DataStorage
 

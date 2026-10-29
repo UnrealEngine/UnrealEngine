@@ -17,6 +17,7 @@ public class TedsSpreadsheet : ModuleRules
 					"TedsTableViewer",
 					"TedsQueryStack",
 					"TypedElementFramework",
+					"PropertyEditor",
 				});
 
 			PrivateDependencyModuleNames.AddRange(
@@ -30,7 +31,6 @@ public class TedsSpreadsheet : ModuleRules
 					"Slate",
 					"SlateCore",
 					"ToolWidgets",
-					"PropertyEditor",
 					"UnrealEd",
 				});
 		}

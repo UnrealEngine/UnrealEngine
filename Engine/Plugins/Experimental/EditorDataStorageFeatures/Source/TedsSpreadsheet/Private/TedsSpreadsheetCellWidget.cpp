@@ -3,6 +3,7 @@
 #include "TedsSpreadsheetCellWidget.h"
 
 #include "Columns/SlateDelegateColumns.h"
+#include "Columns/TedsSpreadsheetColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
@@ -115,6 +116,7 @@ namespace UE::Editor::DataStorage::SpreadsheetCell::Private
 					bEditable = *EditableMetaDataPtr;
 				}
 			}
+			bEditable &= !DataStorage->HasColumns<FSpreadsheetCellReadOnlyTag>(WidgetRow);
 
 			FAttributeBinder WidgetRowBinder(WidgetRow, DataStorage);
 
@@ -315,6 +317,11 @@ bool UE::Editor::DataStorage::FSpreadsheetCellValue::SetText(ICoreProvider* Stor
 	}
 
 	return SpreadsheetCell::Private::SetCellText(Storage, Row, ColumnType, NewValue);
+}
+
+const FProperty* UE::Editor::DataStorage::FSpreadsheetCellValue::GetSingleProperty(const UScriptStruct* ColumnType)
+{
+	return SpreadsheetCell::Private::GetSingleProperty(ColumnType);
 }
 
 #undef LOCTEXT_NAMESPACE

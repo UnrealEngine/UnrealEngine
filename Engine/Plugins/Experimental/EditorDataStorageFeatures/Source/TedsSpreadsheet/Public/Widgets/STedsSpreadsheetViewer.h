@@ -31,6 +31,7 @@ namespace UE::Editor::DataStorage
 	class ICoreProvider;
 	
 	inline const FName SpreadsheetCellSelectableMetaDataName("bIsCellSelectable");
+	inline const FName SpreadsheetCellPasteableMetaDataName("bIsCellPasteable");
 	
 	/**
 	 * How to read and write a column's value on an arbitrary row. Columns with no registered accessor 
@@ -71,6 +72,13 @@ namespace UE::Editor::DataStorage
 		}
 	};
 	
+	// Which kind of access a cell check is about
+	enum class ECellAccess : uint8
+	{
+		Read,
+		Write
+	};
+	
 	struct FViewerRowCellInformation
 	{
 		bool bSelected = false;
@@ -96,7 +104,6 @@ namespace UE::Editor::DataStorage
 
 		UE_API virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override;
 		UE_API RowHandle GetCellWidgetRowHandle(FName ColumnName) const;
-		UE_API void ApplyCellSelection(const TSet<FCellKey>& InSelectedCells);
 		UE_API void SetCellSelectionVisual(FName ColumnName, bool bSelected);
 
 	private:
@@ -178,6 +185,11 @@ namespace UE::Editor::DataStorage
 		UE_API bool IsColumnSelectable(FName ColumnName) const;
 		// If the column on a row is editable
 		UE_API bool IsColumnEditable(FName ColumnName) const;
+		// If the column accepts paste
+		UE_API bool IsColumnPasteable(FName ColumnName) const;
+		// Whether a cell's content may be shown (ECellAccess::Read) or edited (ECellAccess::Write). Returning false gates whether a
+		// cell widget is built, inline editing, clipboard copy/paste, GetSearchStringsForRow, etc.
+		UE_API virtual bool IsCellAccessible(const FCellKey& Cell, ECellAccess Verb) const;
 
 		// Apply a click action on a cell. Normal click replaces the selection, Ctrl toggles one cell, Shift extends from the anchor
 		UE_API void HandleCellClicked(const FCellKey& Cell, const FPointerEvent& MouseEvent);
@@ -191,8 +203,11 @@ namespace UE::Editor::DataStorage
 		const TSet<FCellKey>& GetSelectedCells() const { return SelectedCells; }
 		const FCellKey& GetFocusedCell() const { return FocusedCell; }
 
-		// Put a cell into inline edit mode, if its widget is built and offers one
-		UE_API void BeginCellEdit(const FCellKey& Cell);
+		// Make a cell the only selected cell, the anchor and the focus, scrolling its row into view
+		UE_API void SelectCell(const FCellKey& Cell);
+
+		// Begin inline edit mode registered for a cell. False when its widget isn't built yet or offers no edit mode
+		UE_API bool BeginCellEdit(const FCellKey& Cell);
 
 		// Copy the selection to the clipboard as tab-separated rows that external sheet editors can parse
 		UE_API void CopySelectionToClipboard() const;
@@ -201,6 +216,7 @@ namespace UE::Editor::DataStorage
 
 		//Register how to read and write a column whose value the spreadsheet can't reach through a TEDS column
 		UE_API void SetCellValueAccessor(FName ColumnName, FSpreadsheetCellValueAccessor Accessor);
+		UE_API void RemoveCellValueAccessor(FName ColumnName);
 		UE_API void ClearCellValueAccessors();
 
 		// A cell's value as bare text, through the registered accessor or the TEDS column path
@@ -212,6 +228,9 @@ namespace UE::Editor::DataStorage
 		// The list view the rows live in, for a row widget that needs to hand it focus
 		TSharedPtr<SListView<TableViewerItemPtr>> GetListView() const { return ListView; }
 
+		// Every visible column's combined searchable string for a given row
+		UE_API void GetSearchStringsForRow(RowHandle Row, TArray<FString>& OutSearchStrings) const;
+
 	protected:
 		UE_API virtual TSharedRef<ITableRow> MakeTableRowWidget(TableViewerItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable) override;
 
@@ -219,6 +238,9 @@ namespace UE::Editor::DataStorage
 
 		// Rebuild the spreadsheet's column list from the explicit columns and the given custom row widgets
 		UE_API virtual void ApplyColumns();
+
+		// The TEDS column type behind a UI column, or null when the column isn't backed by a single TEDS column
+		UE_API const UScriptStruct* ResolveColumnType(FName ColumnName) const;
 
 	private:
 		// The built row widget for a data row, if SListView currently has one generated for it
@@ -242,21 +264,19 @@ namespace UE::Editor::DataStorage
 		 */
 		int32 FindSelectableColumn(int32 StartIndex, int32 Step) const;
 
-		// The TEDS column type behind a UI column, or null when the column isn't backed by a single TEDS column
-		const UScriptStruct* ResolveColumnType(FName ColumnName) const;
-
-		// The rectangle selection as min/max row and column indices. Returns false when the selection is empty
+		// The rectangle bounding the selection as min/max row and column indices. Returns false when no selected cell maps to a current row and column
 		bool GetSelectionBounds(int32& OutRowMin, int32& OutRowMax, int32& OutColumnMin, int32& OutColumnMax) const;
-
-		// Gets the index  of the given handle in Model->GetItems which allows for faster lookup
-		int32 GetRowIndex(RowHandle Row) const;
-		void ExtendSelectionBounds(const FCellKey& Cell);
-
-		// Runs whenever the model's row list changes
-		void HandleModelChanged();
 		
-		void SetSelectionBounds(int32 RowMin, int32 RowMax, int32 ColumnMin, int32 ColumnMax);
-
+		// Helper to get a column's bool metadata flag, DefaultValue when the column has none, false when the column doesn't exist
+		bool GetColumnFlag(FName ColumnName, FName MetaDataKey, bool bDefaultValue = true) const;
+		
+		// The index of the given handle in Model->GetItems()
+		int32 GetRowIndex(RowHandle Row) const;
+		
+	protected:
+		UE_API void HandleModelChanged();
+		
+	private:
 		// Columns generated from TEDS Columns
 		TArray<TWeakObjectPtr<const UScriptStruct>> Columns;
 		// Custom Columns added through AddCustomRowWidget, held so they survive a column rebuild
@@ -264,10 +284,8 @@ namespace UE::Editor::DataStorage
 
 		TSet<FCellKey> SelectedCells;
 
-		int32 SelectionRowMin = MAX_int32;
-		int32 SelectionRowMax = INDEX_NONE;
-		int32 SelectionColumnMin = MAX_int32;
-		int32 SelectionColumnMax = INDEX_NONE;
+		// Local cache of Model->GetItems() index per row for faster lookup, rebuilt in HandleModelChanged
+		TMap<RowHandle, int32> RowIndexByHandle;
 
 		FOnSelectionChanged OnRowSelectionChanged;
 		

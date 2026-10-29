@@ -3,6 +3,7 @@
 #include "Widgets/STedsSpreadsheetViewer.h"
 
 #include "Columns/SlateDelegateColumns.h"
+#include "Columns/TedsSpreadsheetColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "ITedsTableViewer.h"
@@ -48,27 +49,43 @@ namespace UE::Editor::DataStorage
 		const TSharedPtr<FTedsTableViewerColumn> Column = TableViewerModel->GetColumn(ColumnName);
 		if (Column && PinnedViewer)
 		{
-			const bool bSelected = PinnedViewer->IsCellSelected(FCellKey{ Item, ColumnName });
-		
+			const FCellKey Cell{ Item, ColumnName };
+			const bool bReadable = PinnedViewer->IsCellAccessible(Cell, ECellAccess::Read);
+			const bool bWritable = PinnedViewer->IsCellAccessible(Cell, ECellAccess::Write);
+			const bool bSelected = PinnedViewer->IsCellSelected(Cell);
+			
+			TSharedPtr<SWidget> CellWidget;
 			RowHandle CreatedWidgetRowHandle = InvalidRowHandle;
-			auto WidgetRowSetupDelegate = [this, ColumnName, &CreatedWidgetRowHandle](ICoreProvider& InStorage, const RowHandle& InUIRowHandle)
+			if (bReadable)
 			{
-				SetupWidgetColumns(InStorage, InUIRowHandle);
-				CreatedWidgetRowHandle = InUIRowHandle;
+				auto WidgetRowSetupDelegate = [this, ColumnName, &CreatedWidgetRowHandle, bWritable](ICoreProvider& InStorage, const RowHandle& InUIRowHandle)
+				{
+					SetupWidgetColumns(InStorage, InUIRowHandle);
+					CreatedWidgetRowHandle = InUIRowHandle;
+					
+					// Rebind so it gets attached to the cell rather than the entire row
+					InStorage.AddColumn(InUIRowHandle, FExternalWidgetSelectionColumn{
+						.IsSelected = MakeShared<FIsSelected>(
+							FIsSelected::CreateSP(this, &STedsSpreadsheetViewerRow::IsColumnSelected, ColumnName))
+						});
+					
+					if (!bWritable)
+					{
+						InStorage.AddColumn<FSpreadsheetCellReadOnlyTag>(InUIRowHandle);
+					}
+				};
 				
-				// Rebind so it gets attached to the cell rather than the entire row
-				InStorage.AddColumn(InUIRowHandle, FExternalWidgetSelectionColumn{
-					.IsSelected = MakeShared<FIsSelected>(
-						FIsSelected::CreateSP(this, &STedsSpreadsheetViewerRow::IsColumnSelected, ColumnName))
-					});
-			};
-
-			const TSharedPtr<SWidget> CellWidget = Column->ConstructRowWidget(Item, WidgetRowSetupDelegate);
-			if (!CellWidget)
-			{
-				return SNullWidget::NullWidget;
+				CellWidget = Column->ConstructRowWidget(Item, WidgetRowSetupDelegate);
+				if (!CellWidget)
+				{
+					return SNullWidget::NullWidget;
+				}
 			}
-		
+			else
+			{
+				CellWidget = SNullWidget::NullWidget;
+			}
+			
 			TSharedRef<SBorder> Border = SNew(SBorder)
 				.Padding(0.f)
 				.OnMouseButtonDown(this, &STedsSpreadsheetViewerRow::HandleCellMouseDown, ColumnName)
@@ -78,6 +95,7 @@ namespace UE::Editor::DataStorage
 						.HeightOverride(this, &STedsSpreadsheetViewerRow::GetCurrentItemHeight)
 						.MinDesiredHeight(20.f)
 						.VAlign(VAlign_Center)
+						.HAlign(HAlign_Left)
 						[
 							CellWidget.ToSharedRef()
 						]
@@ -92,23 +110,6 @@ namespace UE::Editor::DataStorage
 			return Border;
 		}
 		return SNullWidget::NullWidget;
-	}
-
-	void STedsSpreadsheetViewerRow::ApplyCellSelection(const TSet<FCellKey>& InSelectedCells)
-	{
-		for (auto It = CellInformation.CreateIterator(); It; ++It)
-		{
-			const FName ColumnName = It.Key();
-
-			if (!It.Value().CellBorder.IsValid())
-			{
-				It.Value().bSelected = false;
-				It.RemoveCurrent();
-				continue;
-			}
-
-			SetCellSelectionVisual(ColumnName, InSelectedCells.Contains(FCellKey{ Item, ColumnName }));
-		}
 	}
 
 	void STedsSpreadsheetViewerRow::SetCellSelectionVisual(FName ColumnName, bool bSelected)
@@ -207,6 +208,7 @@ namespace UE::Editor::DataStorage
 		if (Model)
 		{
 			Model->GetOnModelChanged().AddSP(this, &STedsSpreadsheetViewer::HandleModelChanged);
+			HandleModelChanged();
 		}
 	}
 
@@ -219,8 +221,6 @@ namespace UE::Editor::DataStorage
 		{
 			STedsTableViewer::AddCustomRowWidget(Column, /*bPlaceAtFront*/ false);
 		}
-
-		HandleModelChanged();
 	}
 
 	void STedsSpreadsheetViewer::AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InRowWidgetFactory)
@@ -249,6 +249,14 @@ namespace UE::Editor::DataStorage
 			return;
 		}
 
+		const TArray<TableViewerItemPtr>& Items = Model->GetItems();
+		RowIndexByHandle.Reset();
+		RowIndexByHandle.Reserve(Items.Num());
+		for (int32 ItemIndex = 0; ItemIndex < Items.Num(); ++ItemIndex)
+		{
+			RowIndexByHandle.Add(Items[ItemIndex], ItemIndex);
+		}
+
 		auto IsCellValid = [this](const FCellKey& Cell)
 		{
 			return GetRowIndex(Cell.Row) != INDEX_NONE && Model->GetColumnIndex(Cell.ColumnName) != INDEX_NONE;
@@ -270,14 +278,12 @@ namespace UE::Editor::DataStorage
 
 		const TSet<FCellKey> OldSelection = MoveTemp(SelectedCells);
 		SelectedCells.Reset();
-		SetSelectionBounds(MAX_int32, INDEX_NONE, MAX_int32, INDEX_NONE);
 
 		for (const FCellKey& Cell : OldSelection)
 		{
 			if (IsCellValid(Cell))
 			{
 				SelectedCells.Add(Cell);
-				ExtendSelectionBounds(Cell);
 			}
 		}
 
@@ -288,18 +294,11 @@ namespace UE::Editor::DataStorage
 		}
 	}
 	
-	void STedsSpreadsheetViewer::SetSelectionBounds(const int32 RowMin, const int32 RowMax, const int32 ColumnMin, const int32 ColumnMax)
-	{
-		SelectionRowMin = RowMin;
-		SelectionRowMax = RowMax;
-		SelectionColumnMin = ColumnMin;
-		SelectionColumnMax = ColumnMax;
-	}
-
 	void STedsSpreadsheetViewer::SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns)
 	{
 		Columns = InColumns;
 		ApplyColumns();
+		HandleModelChanged();
 	}
 
 	TSharedRef<ITableRow> STedsSpreadsheetViewer::MakeTableRowWidget(TableViewerItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable)
@@ -322,7 +321,7 @@ namespace UE::Editor::DataStorage
 	{
 		if (ListView)
 		{
-			if (const TSharedPtr<ITableRow> TableRow = ListView->WidgetFromItem(Row))
+			if (const TSharedPtr<ITableRow> TableRow = ListView->WidgetFromItem(TableViewerItemPtr{ .RowHandle = Row.AsNumber() }))
 			{
 				return StaticCastSharedRef<STedsSpreadsheetViewerRow>(TableRow->AsWidget());
 			}
@@ -335,34 +334,52 @@ namespace UE::Editor::DataStorage
 		return SelectedCells.Contains(Cell);
 	}
 
-	bool STedsSpreadsheetViewer::IsColumnSelectable(const FName ColumnName) const
+	bool STedsSpreadsheetViewer::GetColumnFlag(const FName ColumnName, const FName MetaDataKey, const bool bDefaultValue) const
 	{
 		if (Model)
 		{
 			if (const TSharedPtr<FTedsTableViewerColumn> Column = Model->GetColumn(ColumnName))
 			{
-				const FMetaDataEntryView Entry = Column->GetMetaData().FindForColumnsOrGeneric(Column->GetMatchedColumns(), SpreadsheetCellSelectableMetaDataName);
-
-				const bool* bIsSelectable = Entry.TryGetExact<bool>();
-				return bIsSelectable ? *bIsSelectable : true;
+				const FMetaDataEntryView Entry = Column->GetMetaData().FindForColumnsOrGeneric(Column->GetMatchedColumns(), MetaDataKey);
+				const bool* bFlag = Entry.TryGetExact<bool>();
+				return bFlag ? *bFlag : bDefaultValue;
 			}
 		}
 		return false;
 	}
-	
+
+	bool STedsSpreadsheetViewer::IsColumnSelectable(const FName ColumnName) const
+	{
+		return GetColumnFlag(ColumnName, SpreadsheetCellSelectableMetaDataName);
+	}
+
 	bool STedsSpreadsheetViewer::IsColumnEditable(const FName ColumnName) const
+	{
+		return GetColumnFlag(ColumnName, IsEditableName);
+	}
+
+	bool STedsSpreadsheetViewer::IsColumnPasteable(const FName ColumnName) const
+	{
+		return GetColumnFlag(ColumnName, SpreadsheetCellPasteableMetaDataName);
+	}
+
+	bool STedsSpreadsheetViewer::IsCellAccessible(const FCellKey& Cell, const ECellAccess Verb) const
+	{
+		return true;
+	}
+
+	void STedsSpreadsheetViewer::GetSearchStringsForRow(const RowHandle Row, TArray<FString>& OutSearchStrings) const
 	{
 		if (Model)
 		{
-			if (const TSharedPtr<FTedsTableViewerColumn> Column = Model->GetColumn(ColumnName))
+			Model->ForEachColumn([this, Row, &OutSearchStrings](const TSharedRef<FTedsTableViewerColumn>& Column)
 			{
-				const FMetaDataEntryView Entry = Column->GetMetaData().FindForColumnsOrGeneric(Column->GetMatchedColumns(), UE::Editor::DataStorage::IsEditableName);
-
-				const bool* bIsEditable = Entry.TryGetExact<bool>();
-				return bIsEditable ? *bIsEditable : true;
-			}
+				if (IsCellAccessible(FCellKey{ Row, Column->GetColumnName() }, ECellAccess::Read))
+				{
+					Column->OnGetSearchStringCallback(Row, OutSearchStrings);
+				}
+			});
 		}
-		return false;
 	}
 
 	int32 STedsSpreadsheetViewer::FindSelectableColumn(const int32 StartIndex, const int32 Step) const
@@ -410,17 +427,10 @@ namespace UE::Editor::DataStorage
 			if (bNowSelected)
 			{
 				SelectedCells.Add(Cell);
-				ExtendSelectionBounds(Cell);
 			}
 			else
 			{
 				SelectedCells.Remove(Cell);
-
-				SetSelectionBounds(MAX_int32, INDEX_NONE, MAX_int32, INDEX_NONE);
-				for (const FCellKey& RemainingCell : SelectedCells)
-				{
-					ExtendSelectionBounds(RemainingCell);
-				}
 			}
 			SetCellSelectionVisual(Cell, bNowSelected);
 
@@ -440,9 +450,6 @@ namespace UE::Editor::DataStorage
 			const TSet<FCellKey> OldSelection = MoveTemp(SelectedCells);
 			SelectedCells.Reset();
 			SelectedCells.Add(Cell);
-
-			SetSelectionBounds(MAX_int32, INDEX_NONE, MAX_int32, INDEX_NONE);
-			ExtendSelectionBounds(Cell);
 
 			SyncNewSelectedCells(OldSelection, SelectedCells);
 			AnchorCell = Cell;
@@ -488,7 +495,6 @@ namespace UE::Editor::DataStorage
 				}
 			}
 
-			SetSelectionBounds(RowMin, RowMax, ColumnMin, ColumnMax);
 			FocusedCell = To;
 		}
 	}
@@ -524,8 +530,6 @@ namespace UE::Editor::DataStorage
 			{
 				AnchorCell = FCellKey{ Items[0], Model->GetColumnName(FirstColumn) };
 				FocusedCell = FCellKey{ Items.Last(), Model->GetColumnName(LastColumn) };
-
-				SetSelectionBounds(0, Items.Num() - 1, FirstColumn, LastColumn);
 			}
 
 			SyncNewSelectedCells(OldSelection, SelectedCells);
@@ -539,8 +543,6 @@ namespace UE::Editor::DataStorage
 		SelectedCells.Reset();
 		AnchorCell = FCellKey();
 		FocusedCell = FCellKey();
-
-		SetSelectionBounds(MAX_int32, INDEX_NONE, MAX_int32, INDEX_NONE);
 
 		SyncNewSelectedCells(OldSelection, SelectedCells);
 		SyncRowSelectionFromCells(ESelectInfo::Direct);
@@ -605,7 +607,7 @@ namespace UE::Editor::DataStorage
 				ListView->ClearSelection();
 				if (FocusedCell.IsValid())
 				{
-					ListView->SetItemSelection(FocusedCell.Row, true, SelectInfo);
+					ListView->SetItemSelection(TableViewerItemPtr{ .RowHandle = FocusedCell.Row.AsNumber() }, true, SelectInfo);
 				}
 			}
 			else
@@ -621,7 +623,7 @@ namespace UE::Editor::DataStorage
 				Items.Reserve(Rows.Num());
 				for (const RowHandle Row : Rows)
 				{
-					Items.Add(Row);
+					Items.Add(TableViewerItemPtr{ .RowHandle = Row.AsNumber() });
 				}
 
 				// Cleared and set in one pass rather than row by row, so listeners see one selection change
@@ -734,8 +736,6 @@ namespace UE::Editor::DataStorage
 			SelectedCells.Add(NextCell);
 			AnchorCell = NextCell;
 			FocusedCell = NextCell;
-
-			SetSelectionBounds(NextRow, NextRow, NextColumn, NextColumn);
 		}
 
 		if (ListView)
@@ -749,7 +749,30 @@ namespace UE::Editor::DataStorage
 		return FReply::Handled();
 	}
 
-	void STedsSpreadsheetViewer::BeginCellEdit(const FCellKey& Cell)
+	void STedsSpreadsheetViewer::SelectCell(const FCellKey& Cell)
+	{
+		if (Model)
+		{
+			const int32 RowIndex = GetRowIndex(Cell.Row);
+			if (RowIndex != INDEX_NONE && Model->GetColumnIndex(Cell.ColumnName) != INDEX_NONE && IsColumnSelectable(Cell.ColumnName))
+			{
+				const TSet<FCellKey> OldSelection = MoveTemp(SelectedCells);
+				SelectedCells.Reset();
+				SelectedCells.Add(Cell);
+				AnchorCell = Cell;
+				FocusedCell = Cell;
+
+				if (ListView)
+				{
+					ListView->RequestScrollIntoView(Model->GetItems()[RowIndex]);
+				}
+				SyncNewSelectedCells(OldSelection, SelectedCells);
+				SyncRowSelectionFromCells(ESelectInfo::Direct);
+			}
+		}
+	}
+
+	bool STedsSpreadsheetViewer::BeginCellEdit(const FCellKey& Cell)
 	{
 		if (Model && IsColumnEditable(Cell.ColumnName))
 		{
@@ -758,11 +781,12 @@ namespace UE::Editor::DataStorage
 				const TSharedPtr<STedsSpreadsheetViewerRow> Row = FindRowWidget(Cell.Row);
 				if (!Row)
 				{
-					return;
+					return false;
 				}
 
 				const RowHandle CellWidgetRow = Row->GetCellWidgetRowHandle(Cell.ColumnName);
-				if (Storage->IsRowAvailable(CellWidgetRow))
+				if (Storage->IsRowAvailable(CellWidgetRow) && !Storage->HasColumns<FSpreadsheetCellReadOnlyTag>(CellWidgetRow)
+					&& IsCellAccessible(Cell, ECellAccess::Write))
 				{
 					// The TEDS widgets can define what they want to do when entering edit mode
 					if (const FWidgetEnterEditModeColumn* EnterEditMode = Storage->GetColumn<FWidgetEnterEditModeColumn>(CellWidgetRow))
@@ -770,11 +794,13 @@ namespace UE::Editor::DataStorage
 						if (EnterEditMode->OnEnterEditMode && EnterEditMode->OnEnterEditMode->IsBound())
 						{
 							EnterEditMode->OnEnterEditMode->Execute();
+							return true;
 						}
 					}
 				}
 			}
 		}
+		return false;
 		// TODO: allow binding a default edit action if no specific one is defined for the widget
 		// ex: cannot edit an array property inline, so have it focus on the property in the details panel
 	}
@@ -782,6 +808,11 @@ namespace UE::Editor::DataStorage
 	void STedsSpreadsheetViewer::SetCellValueAccessor(const FName ColumnName, FSpreadsheetCellValueAccessor Accessor)
 	{
 		CellValueAccessors.Add(ColumnName, MoveTemp(Accessor));
+	}
+
+	void STedsSpreadsheetViewer::RemoveCellValueAccessor(const FName ColumnName)
+	{
+		CellValueAccessors.Remove(ColumnName);
 	}
 
 	void STedsSpreadsheetViewer::ClearCellValueAccessors()
@@ -843,42 +874,37 @@ namespace UE::Editor::DataStorage
 
 	bool STedsSpreadsheetViewer::GetSelectionBounds(int32& OutRowMin, int32& OutRowMax, int32& OutColumnMin, int32& OutColumnMax) const
 	{
-		if (!Model || SelectedCells.IsEmpty())
+		if (!Model)
 		{
 			return false;
 		}
 
-		OutRowMin = SelectionRowMin;
-		OutRowMax = SelectionRowMax;
-		OutColumnMin = SelectionColumnMin;
-		OutColumnMax = SelectionColumnMax;
+		OutRowMin = MAX_int32;
+		OutRowMax = INDEX_NONE;
+		OutColumnMin = MAX_int32;
+		OutColumnMax = INDEX_NONE;
 
-		return OutRowMax != INDEX_NONE && OutColumnMax != INDEX_NONE;
+		for (const FCellKey& Cell : SelectedCells)
+		{
+			const int32 RowIndex = GetRowIndex(Cell.Row);
+			const int32 ColumnIndex = Model->GetColumnIndex(Cell.ColumnName);
+			if (RowIndex == INDEX_NONE || ColumnIndex == INDEX_NONE)
+			{
+				continue;
+			}
+
+			OutRowMin = FMath::Min(OutRowMin, RowIndex);
+			OutRowMax = FMath::Max(OutRowMax, RowIndex);
+			OutColumnMin = FMath::Min(OutColumnMin, ColumnIndex);
+			OutColumnMax = FMath::Max(OutColumnMax, ColumnIndex);
+		}
+
+		return OutRowMax != INDEX_NONE;
 	}
 
 	int32 STedsSpreadsheetViewer::GetRowIndex(const RowHandle Row) const
 	{
-		return Model ? Model->GetItems().IndexOfByKey(Row) : INDEX_NONE;
-	}
-
-	void STedsSpreadsheetViewer::ExtendSelectionBounds(const FCellKey& Cell)
-	{
-		if (!Model)
-		{
-			return;
-		}
-
-		const int32 RowIndex = GetRowIndex(Cell.Row);
-		const int32 ColumnIndex = Model->GetColumnIndex(Cell.ColumnName);
-		if (RowIndex == INDEX_NONE || ColumnIndex == INDEX_NONE)
-		{
-			return;
-		}
-
-		SetSelectionBounds(FMath::Min(SelectionRowMin, RowIndex), 
-			FMath::Max(SelectionRowMax, RowIndex),
-			FMath::Min(SelectionColumnMin, ColumnIndex),
-			FMath::Max(SelectionColumnMax, ColumnIndex));
+		return RowIndexByHandle.FindRef(Row, INDEX_NONE);
 	}
 
 	void STedsSpreadsheetViewer::CopySelectionToClipboard() const
@@ -909,7 +935,7 @@ namespace UE::Editor::DataStorage
 				}
 
 				const FCellKey Cell{ Items[RowIndex], Model->GetColumnName(ColumnIndex) };
-				if (SelectedCells.Contains(Cell))
+				if (SelectedCells.Contains(Cell) && IsCellAccessible(Cell, ECellAccess::Read))
 				{
 					Text += GetCellText(Cell);
 				}
@@ -968,9 +994,15 @@ namespace UE::Editor::DataStorage
 		if (Lines.Num() == 1 && Values.Num() == 1 && SelectedCells.Num() > 1)
 		{
 			const FString& Value = Values[0];
-			for (const FCellKey& Cell : SelectedCells)
+
+			// Sort by the row so that cells can be grouped together by them
+			TArray<FCellKey> SortedCells = SelectedCells.Array();
+			SortedCells.Sort([this](const FCellKey& LHS, const FCellKey& RHS) { return GetRowIndex(LHS.Row) < GetRowIndex(RHS.Row); });
+
+			for (const FCellKey& Cell : SortedCells)
 			{
-				if (!IsColumnEditable(Cell.ColumnName))
+				if (!IsColumnSelectable(Cell.ColumnName) || !IsColumnEditable(Cell.ColumnName) || !IsColumnPasteable(Cell.ColumnName)
+					|| !IsCellAccessible(Cell, ECellAccess::Read) || !IsCellAccessible(Cell, ECellAccess::Write))
 				{
 					continue;
 				}
@@ -998,14 +1030,16 @@ namespace UE::Editor::DataStorage
 					}
 
 					const FName TargetColumnName = Model->GetColumnName(TargetColumn);
+					const FCellKey TargetCell{ Items[TargetRow], TargetColumnName };
 					
-					if (!IsColumnSelectable(TargetColumnName) || !IsColumnEditable(TargetColumnName))
+					if (!IsColumnSelectable(TargetColumnName) || !IsColumnEditable(TargetColumnName)
+						|| !IsColumnPasteable(TargetColumnName) || !IsCellAccessible(TargetCell, ECellAccess::Read)
+						|| !IsCellAccessible(TargetCell, ECellAccess::Write))
 					{
 						continue;
 					}
 
-					bWroteAnything |= SetCellText(
-						FCellKey{ Items[TargetRow], TargetColumnName }, Values[ValueIndex]);
+					bWroteAnything |= SetCellText(TargetCell, Values[ValueIndex]);
 				}
 			}
 		}
@@ -1013,7 +1047,6 @@ namespace UE::Editor::DataStorage
 		if (!bWroteAnything)
 		{
 			Transaction.Cancel();
-			return;
 		}
 	}
 	
