@@ -263,27 +263,10 @@ void FIniCookedEditorPackageManager::GetProjectPackagesToCook(TArray<FName>& Pac
 	PackagesToCook.Append(GetConfigArray(TEXT("ProjectSpecificAssetsToCook")));
 }
 
-bool FIniCookedEditorPackageManager::AllowObjectToBeCooked(const class UObject* Obj) const
+bool FIniCookedEditorPackageManager::AllowObjectsOfClassToBeCooked(const class UClass* Class) const
 {
 	check(bClassesInitialized); // Should be set by InitializeClasses from InitializeForCook
-	const UClass* ObjAsClass = Cast<UClass>(Obj);
-
-	// A pointer to a disallowed native class is not filtered out, only instances of the native class are
-	// filtered out. For non-native classes, both the pointer to the non-native class and instances of the class
-	// are filtered out.
-	if (!ObjAsClass || !ObjAsClass->IsNative())
-	{
-		const UClass* ClassToCheck = ObjAsClass ? ObjAsClass : Obj->GetClass();
-		if (DisallowedObjectClassesToLoad.Contains(ClassToCheck->GetClassPathName()))
-		{
-			if(CookProgressDisplayMode != (int32)ECookProgressDisplayMode::Nothing)
-			{
-				UE_LOGF(LogCookedEditorTargetPlatform, Log, "Object: %ls will not cook due to disallowed class: %ls", *Obj->GetFName().ToString(), *ClassToCheck->GetClassPathName().ToString());
-			}
-			return false;
-		}
-	}
-	return true;
+	return !DisallowedObjectClassesToLoad.Contains(Class->GetClassPathName());
 }
 
 bool FIniCookedEditorPackageManager::AllowAssetToBeGathered(const struct FAssetData& AssetData) const

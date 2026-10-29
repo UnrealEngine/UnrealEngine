@@ -408,8 +408,11 @@ public:
 	 */
 	virtual bool AllowAudioVisualData() const = 0;
 
-	/** Checks if this Target will want to load this object (generally used to mark an object to not be cooked for this target) */
-	virtual bool AllowObject(const class UObject* Object) const = 0;
+	/**
+	 * Checks if this Target will want to load objects of the given class (generally used to mark objects to not be
+	 * cooked for this target).
+	 */
+	virtual bool AllowObjectsOfClass(const class UClass* Class) const = 0;
 
 	/**
 	 * Gets the name of the mesh builder module that is responsible for

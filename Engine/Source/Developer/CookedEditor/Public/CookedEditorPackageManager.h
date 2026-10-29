@@ -99,14 +99,14 @@ public:
 	virtual void GetProjectPackagesToCook(TArray<FName>& PackagesToCook) const = 0;
 
 	/**
-	 * Allows the subclass to exclude specific objects in packages discovered during the cook.
+	 * Allows the subclass to exclude objects of specific classes in packages discovered during the cook.
 	 * By default, will disallow UBlueprint objects
 	 */
-	virtual bool AllowObjectToBeCooked(const class UObject* Obj) const = 0;
+	virtual bool AllowObjectsOfClassToBeCooked(const class UClass* Class) const = 0;
 
 	/**
 	 * Allows the subclass to disallow some assets to be gathered during AddPackagesFromPath, for instance 
-	 * This is similar to AllowObjectToBeCooked, but it can help with, for instance, removing maps from
+	 * This is similar to AllowObjectsOfClassToBeCooked, but it can help with, for instance, removing maps from
 	 * subdirectories, while still allowing the normal maps that come from the standard cooking process
 	 */
 	virtual bool AllowAssetToBeGathered(const struct FAssetData& AssetData) const = 0;
@@ -176,7 +176,7 @@ class FIniCookedEditorPackageManager : public ICookedEditorPackageManager
 	// Guard to prevent multiple InitializeClasses calls
 	bool bClassesInitialized = false;
 
-	// Used to control logging of certain warnings.
+	// Used to control logging of assets that are not gathered.
 	int32 CookProgressDisplayMode = 0;
 
 	// gets an array from two sections, depending on bIsCookedCooker setting
@@ -195,7 +195,7 @@ public:
 	COOKEDEDITOR_API virtual void InitializeForCook() override;
 	COOKEDEDITOR_API virtual void GetEnginePackagesToCook(TArray<FName>& PackagesToCook) const override;
 	COOKEDEDITOR_API virtual void GetProjectPackagesToCook(TArray<FName>& PackagesToCook) const override;
-	COOKEDEDITOR_API virtual bool AllowObjectToBeCooked(const class UObject* Obj) const override;
+	COOKEDEDITOR_API virtual bool AllowObjectsOfClassToBeCooked(const class UClass* Class) const override;
 	COOKEDEDITOR_API virtual bool AllowAssetToBeGathered(const struct FAssetData& AssetData) const override;
 	COOKEDEDITOR_API virtual bool AllowEnginePluginContentToBeCooked(const TSharedRef<IPlugin>) const override;
 	COOKEDEDITOR_API virtual bool AllowProjectPluginContentToBeCooked(const TSharedRef<IPlugin>) const override;

@@ -146,7 +146,7 @@ public:
 		return !IsServerOnly();
 	}
 
-	virtual bool AllowObject(const class UObject* Object) const override
+	virtual bool AllowObjectsOfClass(const class UClass* Class) const override
 	{
 		return true;
 	}

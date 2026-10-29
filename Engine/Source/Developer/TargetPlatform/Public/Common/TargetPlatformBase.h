@@ -234,7 +234,7 @@ public:
 		return !IsServerOnly();
 	}
 
-	virtual bool AllowObject(const class UObject* Object) const override
+	virtual bool AllowObjectsOfClass(const class UClass* Class) const override
 	{
 		return true;
 	}
@@ -939,9 +939,9 @@ public:
 	{
 		return TargetPlatformControls->AllowAudioVisualData();
 	}
-	virtual bool AllowObject(const class UObject* Object) const override 
+	virtual bool AllowObjectsOfClass(const class UClass* Class) const override
 	{
-		return TargetPlatformControls->AllowObject(Object);
+		return TargetPlatformControls->AllowObjectsOfClass(Class);
 	}
 	virtual const class UTextureLODSettings& GetTextureLODSettings() const override 
 	{

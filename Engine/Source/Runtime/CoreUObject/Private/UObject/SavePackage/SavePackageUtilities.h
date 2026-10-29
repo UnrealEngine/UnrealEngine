@@ -200,10 +200,19 @@ bool ComputeNeedsMarkAsUsedInGame_BaseCase(const UObject* Object);
 /**
  * Called during cook saves. Returns whether the given Object should be present in the cooked packages for the
  * given platform. TargetPlatform is non-null. Returns false if Object is null. Does not consider class,
- * archetype, or outer; caller must handle those.
+ * archetype, or outer; caller must handle those. If bLogDisallowedObjects, logs an Object that is excluded only
+ * because the TargetPlatform does not allow objects of its class.
  */
 bool ComputeNeedsCook_BaseCase(const UObject* Object, const FTargetPlatformCapabilities& TargetCapabilities,
-	const ITargetPlatform* TargetPlatform);
+	const ITargetPlatform* TargetPlatform, bool bLogDisallowedObjects);
+
+#if WITH_ENGINE
+/**
+ * Returns the class that causes the given non-null Object to be excluded from the cook because the non-null
+ * TargetPlatform does not allow objects of that class, or nullptr if there is no such class.
+ */
+const UClass* FindClassDisallowedByITargetPlatform(const UObject* Object, const ITargetPlatform* TargetPlatform);
+#endif
 
 void FindMostLikelyCulprit(const TArray<UObject*>& BadObjects, FSaveContext& SaveContext,
 	ESaveRealm HarvestedRealm, UObject*& OutMostLikelyCulprit, UObject*& OutReferencer,

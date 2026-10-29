@@ -375,8 +375,29 @@ bool ComputeNeedsMarkAsUsedInGame_BaseCase(const UObject* Object)
 	return true;
 }
 
+#if WITH_ENGINE
+const UClass* FindClassDisallowedByITargetPlatform(const UObject* Object, const ITargetPlatform* TargetPlatform)
+{
+	// A pointer to a disallowed native class is not filtered out, only instances of the native class are
+	// filtered out. For non-native classes, both the pointer to the non-native class and instances of the class
+	// are filtered out.
+	if (const UClass* ObjectAsClass = Cast<UClass>(Object))
+	{
+		if (!ObjectAsClass->IsNative() && !TargetPlatform->AllowObjectsOfClass(ObjectAsClass))
+		{
+			return ObjectAsClass;
+		}
+	}
+	else if (!TargetPlatform->AllowObjectsOfClass(Object->GetClass()))
+	{
+		return Object->GetClass();
+	}
+	return nullptr;
+}
+#endif // WITH_ENGINE
+
 bool ComputeNeedsCook_BaseCase(const UObject* Object, const FTargetPlatformCapabilities& TargetCapabilities,
-	const ITargetPlatform* TargetPlatform)
+	const ITargetPlatform* TargetPlatform, bool bLogDisallowedObjects)
 {
 	if (!Object)
 	{
@@ -439,8 +460,18 @@ bool ComputeNeedsCook_BaseCase(const UObject* Object, const FTargetPlatformCapab
 
 #if WITH_ENGINE
 	// Check Platform-specific
-	if (!Object->NeedsLoadForTargetPlatform(TargetPlatform) || !TargetPlatform->AllowObject(Object))
+	if (!Object->NeedsLoadForTargetPlatform(TargetPlatform))
 	{
+		return false;
+	}
+
+	if (const UClass* DisallowedClass = FindClassDisallowedByITargetPlatform(Object, TargetPlatform))
+	{
+		if (bLogDisallowedObjects)
+		{
+			UE_LOGF(LogSavePackage, Log, "Object: %ls will not cook due to disallowed class: %ls",
+				*Object->GetFName().ToString(), *DisallowedClass->GetClassPathName().ToString());
+		}
 		return false;
 	}
 #endif // WITH_ENGINE
@@ -1410,8 +1441,10 @@ bool DoesNeedsCookVaryForInstance(UClass* Class, UObject* Instance, const ITarge
 	UE::SavePackageUtilities::FTargetPlatformCapabilities TargetCapabilities(TargetPlatform);
 	// The class's cook-need is instance-specific if computing it on this instance disagrees with computing it on the
 	// class default object.
-	return UE::SavePackageUtilities::ComputeNeedsCook_BaseCase(DefaultObject, TargetCapabilities, TargetPlatform)
-		!= UE::SavePackageUtilities::ComputeNeedsCook_BaseCase(Instance, TargetCapabilities, TargetPlatform);
+	return UE::SavePackageUtilities::ComputeNeedsCook_BaseCase(DefaultObject, TargetCapabilities, TargetPlatform,
+			false /* bLogDisallowedObjects */)
+		!= UE::SavePackageUtilities::ComputeNeedsCook_BaseCase(Instance, TargetCapabilities, TargetPlatform,
+			false /* bLogDisallowedObjects */);
 }
 
 } // namespace UE::Cook::Private

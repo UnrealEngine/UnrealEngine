@@ -99,6 +99,14 @@ FSaveContext::FSaveContext(UPackage* InPackage, UObject* InAsset, const TCHAR* I
 		bIsFixupStandaloneFlags = FixupStandaloneFlags->GetInt() != 0;
 	}
 	bCacheLookups = UE::CoreUObject::Private::IsCookLookupCacheEnabled();
+	if (IsCooking())
+	{
+		static const IConsoleVariable* CookDisplayMode = IConsoleManager::Get().FindConsoleVariable(TEXT("cook.displaymode"));
+		if (CookDisplayMode)
+		{
+			CookProgressDisplayMode = CookDisplayMode->GetInt();
+		}
+	}
 
 	ObjectSaveContext.Set(InPackage, TargetPlatform, TargetPackagePath, SaveArgs.SaveFlags);
 	if (SaveArgs.ArchiveCookData)
@@ -727,7 +735,8 @@ bool FSaveContext::RealmIncludesObject_BaseCase(ESaveRealm SaveRealm, UObject* O
 		}
 		else
 		{
-			return ComputeNeedsCook_BaseCase(Object, TargetCapabilities, TargetPlatform);
+			const bool bLogDisallowedObjects = CookProgressDisplayMode != 0; // ECookProgressDisplayMode::Nothing
+			return ComputeNeedsCook_BaseCase(Object, TargetCapabilities, TargetPlatform, bLogDisallowedObjects);
 		}
 	}
 	case ESaveRealm::Optional:

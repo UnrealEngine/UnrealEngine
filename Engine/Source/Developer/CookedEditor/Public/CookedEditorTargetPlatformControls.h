@@ -53,7 +53,7 @@ public:
 		return true;
 	}
 
-	virtual bool AllowObject(const class UObject* Obj) const override
+	virtual bool AllowObjectsOfClass(const class UClass* Class) const override
 	{
 		// probably don't need this check, but it can't hurt
 		if (!AllowsEditorObjects())
@@ -61,7 +61,7 @@ public:
 			return true;
 		}
 
-		return PackageManager->AllowObjectToBeCooked(Obj);
+		return PackageManager->AllowObjectsOfClassToBeCooked(Class);
 	}
 
 	virtual void InitializeForCook() override
@@ -142,7 +142,7 @@ public:
 		return false;
 	}
 
-	virtual bool AllowObject(const UObject* Obj) const override
+	virtual bool AllowObjectsOfClass(const class UClass* Class) const override
 	{
 		// probably don't need this check, but it can't hurt
 		if (!AllowsEditorObjects())
@@ -150,7 +150,7 @@ public:
 			return true;
 		}
 
-		return PackageManager->AllowObjectToBeCooked(Obj);
+		return PackageManager->AllowObjectsOfClassToBeCooked(Class);
 	}
 	
 	virtual void InitializeForCook() override

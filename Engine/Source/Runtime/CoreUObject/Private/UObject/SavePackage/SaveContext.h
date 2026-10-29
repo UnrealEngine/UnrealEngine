@@ -1382,6 +1382,7 @@ private:
 	FObjectSavePackageSerializeContext ObjectSavePackageSerializeContext;
 	FArchiveSavePackageData ArchiveSavePackageData;
 	UE::SavePackageUtilities::FTargetPlatformCapabilities TargetCapabilities;
+	int32 CookProgressDisplayMode = 0;
 	bool bCanUseUnversionedPropertySerialization = false;
 	bool bTextFormat = false;
 	bool bIsProcessingPrestreamPackages = false;

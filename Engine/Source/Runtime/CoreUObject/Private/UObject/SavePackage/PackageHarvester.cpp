@@ -1323,7 +1323,7 @@ void FPackageHarvester::HarvestSoftObjectPathForCook(const FSoftObjectPath& Valu
 			// it NeedsCook.
 			bool bNeedsCook = UE::SavePackageUtilities::ComputeNeedsCook_BaseCase(
 				TargetStatus->ClosestNativeClassOfTarget->GetDefaultObject(), SaveContext.GetTargetCapabilities(),
-				SaveContext.GetTargetPlatform());
+				SaveContext.GetTargetPlatform(), false /* bLogDisallowedObjects */);
 			bIncludeInRealm = bNeedsCook;
 
 			if (!bIncludeInRealm)
@@ -1752,11 +1752,13 @@ ESaveableStatus FPackageHarvester::GetSaveableStatusForRealm(UObject* Obj, ESave
 	{
 		OutCulprit = Obj;
 		OutReason = FString::Printf(TEXT("returned false for RealmIncludesObject_BaseCase: The object's native class flags marked it unsaveable. ")
-			TEXT("IsEditorOnly=%u, NeedsLoadForClient=%u, NeedsLoadForServer=%u, NeedsLoadForTargetPlatform=%u, TargetPlatform->AllowObject=%u."),
+			TEXT("IsEditorOnly=%u, NeedsLoadForClient=%u, NeedsLoadForServer=%u, NeedsLoadForTargetPlatform=%u, TargetPlatform->AllowObjectsOfClass=%u."),
 			(uint32)Obj->IsEditorOnly(), (uint32)Obj->NeedsLoadForClient(), (uint32)Obj->NeedsLoadForServer(),
 #if WITH_ENGINE
 			(uint32)(TargetPlatform ? Obj->NeedsLoadForTargetPlatform(TargetPlatform) : true),
-			(uint32)(TargetPlatform ? TargetPlatform->AllowObject(Obj) : true)
+			(uint32)(TargetPlatform
+				? UE::SavePackageUtilities::FindClassDisallowedByITargetPlatform(Obj, TargetPlatform) == nullptr
+				: true)
 #else
 			1U,
 			1U
