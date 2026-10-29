@@ -2753,29 +2753,47 @@ TUniquePtr<FArchive> FFileSystemCacheStore::OpenFileWrite(FStringBuilderBase& Pa
 
 TUniquePtr<FArchive> FFileSystemCacheStore::OpenFileRead(FStringBuilderBase& Path, const FStringView DebugName, FRequestStats& Stats) const
 {
-	// Checking for existence may update the modification time to avoid the file being evicted from the cache.
+	TUniquePtr<FArchive> Archive;
+	{
+		const FMonotonicTimePoint StartTime = FMonotonicTimePoint::Now();
+		ON_SCOPE_EXIT { Stats.AddLatency(FMonotonicTimePoint::Now() - StartTime); };
+		Archive.Reset(IFileManager::Get().CreateFileReader(*Path, FILEREAD_Silent));
+	}
+	if (!Archive)
+	{
+		return nullptr;
+	}
+
+	// Update the modification time to avoid the file being evicted from the cache: always when touching, otherwise
+	// FileExists updates it once the file is old enough.
+	auto Touch = [this](FStringBuilderBase& TouchPath, FRequestStats& TouchStats)
+	{
+		if (bTouch)
+		{
+			FPlatformFileManager::Get().GetPlatformFile().SetTimeStamp(*TouchPath, FDateTime::UtcNow());
+		}
+		else
+		{
+			(void)FileExists(TouchPath, TouchStats);
+		}
+	};
+
 	// Reduce Game Thread overhead by executing the update on a worker thread if the path implies higher latency.
 	if (IsInGameThread() && FStringView(CachePath).StartsWith(TEXTVIEW("//"), ESearchCase::CaseSensitive))
 	{
 		FRequestOwner AsyncOwner(EPriority::Normal);
-		Private::LaunchTaskInCacheThreadPool(AsyncOwner, [this, Path = MakeShared<TStringBuilder<256>>(InPlace, Path)]() mutable
+		Private::LaunchTaskInCacheThreadPool(AsyncOwner, [Touch, Path = MakeShared<TStringBuilder<256>>(InPlace, Path)]() mutable
 		{
 			FRequestStats UnusedStats;
-			(void)FileExists(*Path, UnusedStats);
+			Touch(*Path, UnusedStats);
 		});
 		AsyncOwner.KeepAlive();
 	}
 	else
 	{
-		if (!FileExists(Path, Stats))
-		{
-			return nullptr;
-		}
+		Touch(Path, Stats);
 	}
-
-	const FMonotonicTimePoint StartTime = FMonotonicTimePoint::Now();
-	ON_SCOPE_EXIT { Stats.AddLatency(FMonotonicTimePoint::Now() - StartTime); };
-	return TUniquePtr<FArchive>(IFileManager::Get().CreateFileReader(*Path, FILEREAD_Silent));
+	return Archive;
 }
 
 bool FFileSystemCacheStore::FileExists(FStringBuilderBase& Path, FRequestStats& Stats) const
