@@ -43,6 +43,8 @@ class USubtitlesSubsystem : public UWorldSubsystem
 public:
 	USubtitlesSubsystem() = default;
 
+	UE_API virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
+
 	// FSubtitlesAndClosedCaptionsDelegates
 	// For thread safety, Queueing and Stopping subtitles will be marshaled onto the Game Thread. Their corresponding API calls will immediately return and be run asynchronously.
 

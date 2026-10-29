@@ -1683,6 +1683,15 @@ bool ULevelStreaming::RequestLevel(UWorld* PersistentWorld, bool bAllowLevelLoad
 		}
 	}
 
+	// A game world instanced into the PIE package namespace (the scheme replay's DuplicateLevelWithPrefix uses to run a second copy of a map in-process)
+	// loads its streaming levels into that same namespace so they are flagged, remapped and GCed like PIE copies instead of sharing the source packages.
+	if (LevelPackage == nullptr && PersistentWorld->WorldType == EWorldType::Game && PersistentWorld->GetOutermost()->HasAnyPackageFlags(PKG_PlayInEditor))
+	{
+		PackageFlags |= PKG_PlayInEditor;
+		const FWorldContext* const WorldContext = GEngine != nullptr ? GEngine->GetWorldContextFromWorld(PersistentWorld) : nullptr;
+		PIEInstanceID = WorldContext != nullptr ? WorldContext->PIEInstance : INDEX_NONE;
+	}
+
 	// copy streaming level on demand if we are in PIE
 	// (the world is already loaded for the editor, just find it and copy it)
 	if ( LevelPackage == nullptr && PersistentWorld->IsPlayInEditor() )
@@ -2744,24 +2753,16 @@ ULevelStreamingDynamic* ULevelStreamingDynamic::LoadLevelInstance_Internal(const
 	const bool bNeedsUniqueTest = Params.OptionalLevelNameOverride != nullptr;
 
 	const FName UnmodifiedLevelPackageName = FName(*LevelPackageNameStr);
-#if WITH_EDITOR
-	const bool bIsPlayInEditor = Params.World->IsPlayInEditor();
-	int32 PIEInstance = INDEX_NONE;
-	if (bIsPlayInEditor)
-	{
-		const FWorldContext& WorldContext = GEngine->GetWorldContextFromWorldChecked(Params.World);
-		PIEInstance = WorldContext.PIEInstance;
-	}
-#endif
+	const FWorldContext* const WorldContext = GEngine != nullptr ? GEngine->GetWorldContextFromWorld(Params.World) : nullptr;
+	const int32 PIEInstance = WorldContext != nullptr ? WorldContext->PIEInstance : INDEX_NONE;
+
 	if (bNeedsUniqueTest)
 	{
 		FName ModifiedLevelPackageName = UnmodifiedLevelPackageName;
-#if WITH_EDITOR
-		if (bIsPlayInEditor)
+		if (PIEInstance != INDEX_NONE)
 		{
 			ModifiedLevelPackageName = FName(*UWorld::ConvertToPIEPackageName(LevelPackageNameStr, PIEInstance));
 		}
-#endif
 		// Test if the streaming level already exists
 		if (ULevelStreaming* const* ExistingLevelStreaming = Params.World->GetStreamingLevels().FindByPredicate([&ModifiedLevelPackageName](ULevelStreaming* LS) { return LS && LS->GetWorldAssetPackageFName() == ModifiedLevelPackageName; }))
 		{
@@ -2799,13 +2800,11 @@ ULevelStreamingDynamic* ULevelStreamingDynamic::LoadLevelInstance_Internal(const
 
 	FSoftObjectPath WorldAssetPath(*WriteToString<512>(UnmodifiedLevelPackageName, TEXT("."), ShortPackageName));
     StreamingLevel->SetWorldAsset(TSoftObjectPtr<UWorld>(WorldAssetPath));
-#if WITH_EDITOR
-	if (bIsPlayInEditor)
+	if (PIEInstance != INDEX_NONE)
 	{
 		// Necessary for networking in PIE
 		StreamingLevel->RenameForPIE(PIEInstance);
 	}
-#endif // WITH_EDITOR
     StreamingLevel->LevelColor = FColor::MakeRandomColor();
     StreamingLevel->SetShouldBeLoaded(true);
     StreamingLevel->SetShouldBeVisible(Params.bInitiallyVisible);

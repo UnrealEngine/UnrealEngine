@@ -8,6 +8,25 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SlateFXBaseSubsystem)
 
+namespace UE::SlateFXBaseSubsystem::Private
+{
+	/** Processors are keyed per game instance, so only the host world manages them; a guest world leaves them alone. */
+	bool ShouldSkipWorldForProcessors(const UWorld* const World)
+	{
+		if (World == nullptr)
+		{
+			return false;
+		}
+
+		if (World->WorldType == EWorldType::EditorPreview)
+		{
+			return true;
+		}
+
+		return World->IsGameInstanceGuestWorld();
+	}
+}
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 USlatePostBufferProcessor* USlateFXBaseSubsystem::GetPostProcessor(ESlatePostRT InSlatePostBufferBit)
 {
@@ -83,7 +102,7 @@ USlatePostBufferProcessor* USlateFXBaseSubsystem::GetSlatePostProcessor(ESlatePo
 
 void USlateFXBaseSubsystem::OnPreWorldInitialization(UWorld* World, const UWorld::InitializationValues IVS)
 {
-	if (World && World->WorldType == EWorldType::EditorPreview)
+	if (UE::SlateFXBaseSubsystem::Private::ShouldSkipWorldForProcessors(World))
 	{
 		return;
 	}
@@ -95,7 +114,7 @@ void USlateFXBaseSubsystem::OnPreWorldInitialization(UWorld* World, const UWorld
 
 void USlateFXBaseSubsystem::OnPostWorldCleanup(UWorld* World, bool SessionEnded, bool bCleanupResources)
 {
-	if (World && World->WorldType == EWorldType::EditorPreview)
+	if (UE::SlateFXBaseSubsystem::Private::ShouldSkipWorldForProcessors(World))
 	{
 		return;
 	}

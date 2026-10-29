@@ -5317,6 +5317,19 @@ void UWorld::AddStreamingLevel(ULevelStreaming* StreamingLevelToAdd)
 		{
 			if (ensure(StreamingLevelToAdd->GetLevelStreamingState() == ELevelStreamingState::Removed))
 			{
+				// A game world instanced into the PIE package namespace (as replay's DuplicateLevelWithPrefix does) namespaces runtime-created streaming levels too,
+				// so a second in-process copy of a map never shares a level package with the original.
+				const FWorldContext* const WorldContext = (WorldType == EWorldType::Game && GEngine != nullptr) ? GEngine->GetWorldContextFromWorld(this) : nullptr;
+				const int32 PIEInstanceID = WorldContext != nullptr ? WorldContext->PIEInstance : INDEX_NONE;
+				if (PIEInstanceID != INDEX_NONE && StreamingLevelToAdd->GetLoadedLevel() == nullptr)
+				{
+					const FString PackageName = StreamingLevelToAdd->GetWorldAssetPackageName();
+					if (PackageName == RemovePIEPrefix(PackageName))
+					{
+						StreamingLevelToAdd->RenameForPIE(PIEInstanceID);
+					}
+				}
+
 				StreamingLevels.Add(StreamingLevelToAdd);
 				FStreamingLevelPrivateAccessor::OnLevelAdded(StreamingLevelToAdd);
 				if (FStreamingLevelPrivateAccessor::UpdateTargetState(StreamingLevelToAdd))
@@ -8148,14 +8161,21 @@ void UWorld::CommitMapChange()
 	}
 }
 
+bool UWorld::IsGameInstanceGuestWorld() const
+{
+	const UWorld* const HostWorld = OwningGameInstance != nullptr ? OwningGameInstance->GetWorld() : nullptr;
+	return HostWorld != nullptr && HostWorld != this;
+}
+
 FTimerManager& UWorld::GetTimerManager() const
 {
-	return (OwningGameInstance ? OwningGameInstance->GetTimerManager() : *TimerManager);
+	// A guest world keeps its own managers (they are ticked per world).
+	return (OwningGameInstance && !IsGameInstanceGuestWorld() ? OwningGameInstance->GetTimerManager() : *TimerManager);
 }
 
 FLatentActionManager& UWorld::GetLatentActionManager()
 {
-	return (OwningGameInstance ? OwningGameInstance->GetLatentActionManager() : LatentActionManager);
+	return (OwningGameInstance && !IsGameInstanceGuestWorld() ? OwningGameInstance->GetLatentActionManager() : LatentActionManager);
 }
 
 void UWorld::RequestNewWorldOrigin(FIntVector InNewOriginLocation)

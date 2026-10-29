@@ -27,6 +27,18 @@ static constexpr float InfiniteDuration = FLT_MAX;
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SubtitlesSubsystem)
 
+bool USubtitlesSubsystem::ShouldCreateSubsystem(UObject* Outer) const
+{
+	if (!Super::ShouldCreateSubsystem(Outer))
+	{
+		return false;
+	}
+
+	// The subtitle delegates are process-wide: a guest world must not claim them from its host world.
+	const UWorld* const World = Cast<UWorld>(Outer);
+	return World == nullptr || !World->IsGameInstanceGuestWorld();
+}
+
 void USubtitlesSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	BindDelegates();
@@ -50,10 +62,22 @@ void USubtitlesSubsystem::BindDelegates()
 
 void USubtitlesSubsystem::UnbindDelegates()
 {
-	FSubtitlesAndClosedCaptionsDelegates::QueueSubtitle.Unbind();
-	FSubtitlesAndClosedCaptionsDelegates::IsSubtitleActive.Unbind();
-	FSubtitlesAndClosedCaptionsDelegates::StopSubtitle.Unbind();
-	FSubtitlesAndClosedCaptionsDelegates::StopAllSubtitles.Unbind();
+	if (FSubtitlesAndClosedCaptionsDelegates::QueueSubtitle.IsBoundToObject(this))
+	{
+		FSubtitlesAndClosedCaptionsDelegates::QueueSubtitle.Unbind();
+	}
+	if (FSubtitlesAndClosedCaptionsDelegates::IsSubtitleActive.IsBoundToObject(this))
+	{
+		FSubtitlesAndClosedCaptionsDelegates::IsSubtitleActive.Unbind();
+	}
+	if (FSubtitlesAndClosedCaptionsDelegates::StopSubtitle.IsBoundToObject(this))
+	{
+		FSubtitlesAndClosedCaptionsDelegates::StopSubtitle.Unbind();
+	}
+	if (FSubtitlesAndClosedCaptionsDelegates::StopAllSubtitles.IsBoundToObject(this))
+	{
+		FSubtitlesAndClosedCaptionsDelegates::StopAllSubtitles.Unbind();
+	}
 }
 
 void USubtitlesSubsystem::QueueSubtitle(FQueueSubtitleParameters Params, const ESubtitleTiming Timing)

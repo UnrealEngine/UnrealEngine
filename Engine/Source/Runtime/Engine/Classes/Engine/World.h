@@ -4360,6 +4360,9 @@ public:
 		return CastChecked<T>(OwningGameInstance);
 	}
 
+	/** Returns whether this world is a guest of its game instance: the instance is currently running another world (the host) that this one shares it with. */
+	UE_API bool IsGameInstanceGuestWorld() const;
+
 	/** Retrieves information whether all navigation with this world has been rebuilt */
 	UE_API bool IsNavigationRebuilt() const;
 
