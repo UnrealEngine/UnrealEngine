@@ -53,7 +53,7 @@ namespace UE::Editor::DataStorage::Tests
 		{
 			for (int32 Index = 0; Index < Values.Num() - 1; ++Index)
 			{
-				if (Compare(Storage, FTedsRowHandle{ static_cast<uint64>(Index) }, FTedsRowHandle{ static_cast<uint64>(Index + 1) }) > 0)
+				if (Compare(Storage, FTedsRowHandle{ static_cast<uint64>(Index) }, FTedsRowHandle{ static_cast<uint64>(Index) + 1 }) > 0)
 				{
 					return false;
 				}
@@ -126,7 +126,7 @@ namespace UE::Editor::DataStorage::Tests
 		{
 			for (int32 Index = 0; Index < Values.Num() - 1; ++Index)
 			{
-				if (Compare(Storage, FTedsRowHandle{ static_cast<uint64>(Index) }, FTedsRowHandle{ static_cast<uint64>(Index + 1) }) > 0)
+				if (Compare(Storage, FTedsRowHandle{ static_cast<uint64>(Index) }, FTedsRowHandle{ static_cast<uint64>(Index) + 1 }) > 0)
 				{
 					return false;
 				}
