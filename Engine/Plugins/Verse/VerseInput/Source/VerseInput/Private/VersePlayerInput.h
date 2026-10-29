@@ -138,6 +138,7 @@ namespace verse
 		virtual bool DispatchSceneGraphInputEvent(verse::player* Player, const UInputAction* InputAction, const FVector& InputValue, ETriggerEvent TriggerEvent, float ElapsedTime) override;
 		virtual bool HasAnySceneGraphInputSubscribers() const override;
 		virtual void ResetSceneGraphInputState() override;
+		virtual void ReleaseSceneGraphAssetsUnder(FStringView MountedAssetPath) override;
 		//~ End Scene Graph input hooks
 
 	private:

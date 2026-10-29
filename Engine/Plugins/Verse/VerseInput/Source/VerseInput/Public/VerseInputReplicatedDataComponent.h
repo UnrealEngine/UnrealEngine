@@ -23,6 +23,7 @@ struct FInputDeviceId;
 struct FPlatformUserId;
 class APlayerController;
 class APlayerState;
+class IPlugin;
 class UEnhancedInputLocalPlayerSubsystem;
 class ULocalPlayer;
 class UInputMappingContext;
@@ -278,6 +279,18 @@ protected:
 	virtual void ResetSceneGraphInputState() {}
 
 	/**
+	 * Called from ReleaseAssetsUnder so verse::player_input can drop the Scene Graph mapping handles
+	 * for mappings under MountedAssetPath. Their holds are already gone, so nothing is released.
+	 */
+	virtual void ReleaseSceneGraphAssetsUnder(FStringView MountedAssetPath) {}
+
+	/** True when Asset's package is under MountedAssetPath, such as "/SiegeWorks/". "/Foo/" never matches "/FooBar/". */
+	static bool IsAssetUnderMountedPath(const UObject* Asset, FStringView MountedAssetPath);
+
+	/** Bound to ISolarisModule::OnVersePluginDismounted. */
+	void OnVersePluginDismounted(const IPlugin& Plugin);
+
+	/**
 	 * Follows the owning player controller, called every tick. When it changes, releases what was set up for the previous
 	 * controller and sets up the new one: tick dependencies, OnVersePlayerInputCreated, and the local input component.
 	 * On a client the component can replicate before the reference to its controller does, and a PlayerState can outlive
@@ -395,6 +408,9 @@ protected:
 
 	/** Handle for the platform orientation-changed delegate. Client-only. */
 	FDelegateHandle ScreenOrientationChangedHandle;
+
+	/** Handle for ISolarisModule::OnVersePluginDismounted, bound while the component is initialized. */
+	FDelegateHandle VersePluginDismountedHandle;
 
 	/**
 	* Returns true if this machine is not a dedicated server and has the owning player controller. A client has only its
@@ -521,6 +537,14 @@ public:
 	 * Calling this on the client will do nothing.
 	 */
 	UE_API void Server_RequestResetVerseInputState();
+
+	/**
+	 * Drops every reference this component keeps to input assets under MountedAssetPath (such as "/SiegeWorks/"),
+	 * so a Verse plugin that unmounts can be garbage collected. Each machine releases its own state and the client
+	 * is sent nothing. Server listeners hear each released mapping that was active removed, once. Verse code keeps
+	 * its handles to released mappings; cancelling one afterwards does nothing.
+	 */
+	UE_API void ReleaseAssetsUnder(FStringView MountedAssetPath);
 
 #if WITH_DEV_AUTOMATION_TESTS
 	// Counts one more client send and returns its SendIndex, for tests that call NotifyServerOfNewInputs directly.

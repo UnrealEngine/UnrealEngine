@@ -25,13 +25,17 @@
 #include "HAL/PlatformMisc.h"
 #include "Input.input_method.gen.h"
 #include "Input.screen_orientation.gen.h"
+#include "InputAction.h"
 #include "InputMappingContext.h"
+#include "Interfaces/IPluginManager.h"
+#include "ISolarisModule.h"
 #include "Misc/CoreDelegates.h"
 #include "Net/UnrealNetwork.h"
 #include "Physics/NetworkPhysicsComponent.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 #include "Player/VersePlayer.h"
 #include "SpatialMath/Vector3.h"
+#include "UObject/Package.h"
 #include "VerseEvent.h"
 #include "VerseInputEvents.h"
 #include "VerseInputLogging.h"
@@ -45,6 +49,7 @@ namespace VerseInputCVars
 	TAutoConsoleVariable<int32> CVar_InputComponentDefaultPriority(TEXT("VerseInput.InputComponentDefaultPriority"), 100, TEXT("Default priority for Verse input mapping assets."));
 	TAutoConsoleVariable<float> CVar_ReplicationFrequency(TEXT("VerseInput.ReplicationFrequency"), 0.0f, TEXT("Maximum time until client Verse input batches are replicated to the server. A value of 0 or lower will send every frame."));
 	TAutoConsoleVariable<bool> CVar_RemoveMappingsOnShutdownComp(TEXT("VerseInput.RemoveMappingsOnShutdownComp"), true, TEXT("If true, when the UVerseReplicatedInputDataComponent component is unregistered it will remove any verse-added IMCs"));
+	TAutoConsoleVariable<bool> CVar_ReleaseAssetsOnPluginUnmount(TEXT("VerseInput.ReleaseAssetsOnPluginUnmount"), true, TEXT("If true, when a Verse plugin unmounts (such as on a Verse Push Changes) the component drops its references to that plugin's input assets so they can be garbage collected."));
 	TAutoConsoleVariable<bool> CVar_AvailableInputDevicesFromPlatform(TEXT("VerseInput.Rollback.AvailableInputDevicesFromPlatform"), true,
 		TEXT("If true, AvailableInputDevices is sourced from the platform: touch and keyboard/mouse from the CommonInput capability settings, gamepad from IsGamepadAttached(). If false, all three are classified from the connected physical device list instead, which for touch never resolves and cannot report keyboard/mouse false."));
 	TAutoConsoleVariable<bool> CVar_RaiseInputsOnServerFrame(TEXT("VerseInput.RaiseInputsOnServerFrame"), true,
@@ -1983,10 +1988,25 @@ void UVerseReplicatedInputDataComponent::InitializeComponent()
 	{
 		InitializeInputComponent();
 	}
+
+	// The component outlives a Verse Push Changes, which unmounts the project's plugin and then needs its assets collected.
+	if (!VersePluginDismountedHandle.IsValid() && ISolarisModule::IsAvailable())
+	{
+		VersePluginDismountedHandle = ISolarisModule::Get().OnVersePluginDismounted().AddUObject(this, &UVerseReplicatedInputDataComponent::OnVersePluginDismounted);
+	}
 }
 
 void UVerseReplicatedInputDataComponent::UninitializeComponent()
 {
+	if (VersePluginDismountedHandle.IsValid())
+	{
+		if (ISolarisModule::IsAvailable())
+		{
+			ISolarisModule::Get().OnVersePluginDismounted().Remove(VersePluginDismountedHandle);
+		}
+		VersePluginDismountedHandle.Reset();
+	}
+
 	ShutdownInputComponent();
 
 	Super::UninitializeComponent();
@@ -2401,6 +2421,188 @@ void UVerseReplicatedInputDataComponent::Server_RequestResetVerseInputState()
 		{
 			OnServerMappingContextRemoved.Broadcast(ReleasedMapping);
 		}
+	}
+}
+
+bool UVerseReplicatedInputDataComponent::IsAssetUnderMountedPath(const UObject* Asset, FStringView MountedAssetPath)
+{
+	if (!Asset || MountedAssetPath.IsEmpty())
+	{
+		return false;
+	}
+
+	const FString PackageName = Asset->GetPackage()->GetName();
+	if (!FStringView(PackageName).StartsWith(MountedAssetPath, ESearchCase::IgnoreCase))
+	{
+		return false;
+	}
+
+	// A path given without its trailing slash must still end at a folder boundary.
+	return MountedAssetPath.EndsWith(TEXT('/'))
+		|| PackageName.Len() == MountedAssetPath.Len()
+		|| PackageName[MountedAssetPath.Len()] == TEXT('/');
+}
+
+void UVerseReplicatedInputDataComponent::OnVersePluginDismounted(const IPlugin& Plugin)
+{
+	// Read when the plugin unmounts, so the cvar can be changed at runtime.
+	if (VerseInputCVars::CVar_ReleaseAssetsOnPluginUnmount.GetValueOnAnyThread())
+	{
+		ReleaseAssetsUnder(Plugin.GetMountedAssetPath());
+	}
+}
+
+void UVerseReplicatedInputDataComponent::ReleaseAssetsUnder(FStringView MountedAssetPath)
+{
+	if (MountedAssetPath.IsEmpty())
+	{
+		return;
+	}
+
+	// Server: mapping holds. The client is not told; it releases its own copy when it sees the same unmount.
+	TArray<const UInputMappingContext*> ReleasedActiveMappings;
+	for (TMap<TObjectPtr<const UInputMappingContext>, int32>::TIterator It = ServerActiveMappings.CreateIterator(); It; ++It)
+	{
+		if (IsAssetUnderMountedPath(It.Key(), MountedAssetPath))
+		{
+			ReleasedActiveMappings.Add(It.Key());
+			It.RemoveCurrent();
+		}
+	}
+	for (TMap<TObjectPtr<const UInputMappingContext>, int32>::TIterator It = ServerLegacyMappingHolds.CreateIterator(); It; ++It)
+	{
+		if (IsAssetUnderMountedPath(It.Key(), MountedAssetPath))
+		{
+			It.RemoveCurrent();
+		}
+	}
+	ReleaseSceneGraphAssetsUnder(MountedAssetPath);
+
+	// Input events, on the server and the client's predicted copies.
+	for (TMap<TObjectPtr<const UInputAction>, TObjectPtr<UObject>>::TIterator It = InputEventMap.CreateIterator(); It; ++It)
+	{
+		if (IsAssetUnderMountedPath(It.Key(), MountedAssetPath))
+		{
+			It.RemoveCurrent();
+		}
+	}
+	for (TSet<TObjectPtr<const UInputAction>>::TIterator It = ActionsPendingBindingUpdate.CreateIterator(); It; ++It)
+	{
+		if (IsAssetUnderMountedPath(*It, MountedAssetPath))
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	// Binding data is replicated: the server's removal reaches the client, and a client drops its own copy too.
+	TArray<const UInputAction*, TInlineAllocator<8>> ReleasedBindingActions;
+	for (const FVerseReplicatedInputBindingData& Binding : InputActionBindingData.GetBindings())
+	{
+		if (IsAssetUnderMountedPath(Binding.BoundAction, MountedAssetPath))
+		{
+			ReleasedBindingActions.Add(Binding.BoundAction);
+		}
+	}
+	const int32 PreviousBindingReplicationKey = InputActionBindingData.ArrayReplicationKey;
+	for (const UInputAction* Action : ReleasedBindingActions)
+	{
+		InputActionBindingData.SetTriggerEventsForAction(Action, ETriggerEvent::None);
+	}
+	AActor* Owner = GetOwner();
+	if (Owner && Owner->HasAuthority() && InputActionBindingData.ArrayReplicationKey != PreviousBindingReplicationKey)
+	{
+		Owner->ForceNetUpdate();
+	}
+
+	// Client: the bindings on the input component, then the mappings applied to Enhanced Input, which holds them too.
+	TArray<const UInputAction*, TInlineAllocator<8>> ReleasedBoundActions;
+	for (const TPair<TObjectPtr<const UInputAction>, FVerseInputBoundInputActionData>& Pair : ClientInputActionBindingHandles)
+	{
+		if (IsAssetUnderMountedPath(Pair.Key, MountedAssetPath))
+		{
+			ReleasedBoundActions.Add(Pair.Key);
+		}
+	}
+	for (const UInputAction* Action : ReleasedBoundActions)
+	{
+		if (InputComponent)
+		{
+			for (const uint32 Handle : ClientInputActionBindingHandles.FindChecked(Action).BoundHandles)
+			{
+				if (Handle != 0u)
+				{
+					InputComponent->RemoveBindingByHandle(Handle);
+				}
+			}
+		}
+		ClientInputActionBindingHandles.Remove(Action);
+	}
+	if (!ReleasedBoundActions.IsEmpty())
+	{
+		OnVerseInputActionsBoundInVerseChanged.Broadcast();
+	}
+
+	for (TMap<TObjectKey<UInputAction>, TArray<FVerseReplicatedInputEntry>>::TIterator It = ClientAggregatedInputMap.CreateIterator(); It; ++It)
+	{
+		if (IsAssetUnderMountedPath(It.Key().ResolveObjectPtr(), MountedAssetPath))
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	// Forwarded inputs not yet sent (server) or raised (simulated proxy copy); both hold their actions until the next tick.
+	const auto IsUnderPath = [MountedAssetPath](const FVerseReplicatedActionInputs& ActionInputs)
+	{
+		return IsAssetUnderMountedPath(ActionInputs.InputAction, MountedAssetPath);
+	};
+	ServerQueuedSimulatedProxyInputs.RemoveAll(IsUnderPath);
+	SimulatedProxyReceivedInputs.RemoveAll(IsUnderPath);
+
+	// Forwarding state is keyed weakly but resolved again later: a repeated release would queue the action again, and a
+	// held input on a simulated proxy copy would keep raising it.
+	const auto RemoveActionsUnderPath = [MountedAssetPath](auto& ActionMap)
+	{
+		for (auto It = ActionMap.CreateIterator(); It; ++It)
+		{
+			if (IsAssetUnderMountedPath(It.Key().ResolveObjectPtr(), MountedAssetPath))
+			{
+				It.RemoveCurrent();
+			}
+		}
+	};
+	RemoveActionsUnderPath(ServerForwardedInputs);
+	RemoveActionsUnderPath(ServerForwardOnlyEvents);
+	RemoveActionsUnderPath(SimulatedProxyInputs);
+	RemoveActionsUnderPath(SimulatedProxyForwardMarks);
+
+	// Server: inputs held for a later frame would be raised, and forwarded again, once their frame comes.
+	PendingInputs.RemoveAll([MountedAssetPath](const TPair<TObjectKey<UInputAction>, FVerseReplicatedInputEntry>& Pending)
+	{
+		return IsAssetUnderMountedPath(Pending.Key.ResolveObjectPtr(), MountedAssetPath);
+	});
+
+	// Iterate a copy since ClientOnInputMappingRemoved modifies InputMappings.
+	const TArray<TObjectPtr<const UInputMappingContext>> AppliedMappings = InputMappings;
+	for (const TObjectPtr<const UInputMappingContext>& Mapping : AppliedMappings)
+	{
+		if (IsAssetUnderMountedPath(Mapping, MountedAssetPath))
+		{
+			ClientOnInputMappingRemoved(Mapping);
+		}
+	}
+	// After the removals above, which remember the priority of each mapping they take out.
+	for (TMap<TObjectPtr<const UInputMappingContext>, int32>::TIterator It = RemovedInputMappingPriorities.CreateIterator(); It; ++It)
+	{
+		if (IsAssetUnderMountedPath(It.Key(), MountedAssetPath))
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	// Last, once nothing here holds the released mappings, as Server_RequestResetVerseInputState does.
+	for (const UInputMappingContext* ReleasedMapping : ReleasedActiveMappings)
+	{
+		OnServerMappingContextRemoved.Broadcast(ReleasedMapping);
 	}
 }
 

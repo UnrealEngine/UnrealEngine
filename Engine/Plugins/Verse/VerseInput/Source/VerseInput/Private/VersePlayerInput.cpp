@@ -381,6 +381,36 @@ namespace verse
 		});
 	}
 
+	void player_input::ReleaseSceneGraphAssetsUnder(FStringView MountedAssetPath)
+	{
+		// As a reset does, scoped to the released mappings: cancelling one of these handles afterwards does nothing.
+		// ReleaseAssetsUnder already dropped the holds on released contexts; a handle released only for its
+		// input_mapping gives its hold back here, since nothing can cancel it any more.
+		TArray<UInputMappingContext*, TInlineAllocator<8>> OrphanedHolds;
+		MappingEntries.Mutate(this, [MountedAssetPath, &OrphanedHolds](TArray<TNonNullPtr<verse::input_mapping_entry>>& InEntries)
+		{
+			InEntries.RemoveAll([MountedAssetPath, &OrphanedHolds](const TNonNullPtr<verse::input_mapping_entry>& Entry)
+			{
+				verse::input_mapping* Mapping = Entry->Mapping.Get().Get();
+				UInputMappingContext* Context = Mapping->Get<UInputMappingContext>();
+				if (UVerseReplicatedInputDataComponent::IsAssetUnderMountedPath(Context, MountedAssetPath))
+				{
+					return true;
+				}
+				if (UVerseReplicatedInputDataComponent::IsAssetUnderMountedPath(Mapping, MountedAssetPath))
+				{
+					OrphanedHolds.Add(Context);
+					return true;
+				}
+				return false;
+			});
+		});
+		for (UInputMappingContext* Context : OrphanedHolds)
+		{
+			NotifyServerOfMappingContextRemove(Context, EMappingHold::Handle);
+		}
+	}
+
 	bool player_input::IsActionBoundForPlayer(const UInputAction* InputAction) const
 	{
 		if (InputEventMap.Contains(InputAction))
