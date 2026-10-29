@@ -31,6 +31,11 @@ UMovieGraphPipeline* UMovieGraphDataSourceBase::GetOwningGraph() const
 	return GetTypedOuter<UMovieGraphPipeline>();
 }
 
+bool UMovieGraphDataSourceBase::ValidateEvaluatedConfig(const UMovieGraphEvaluatedConfig* InConfig, FText& OutError) const
+{
+	return true;
+}
+
 UMovieGraphPipeline* UMovieGraphAudioRendererBase::GetOwningGraph() const
 {
 	return GetTypedOuter<UMovieGraphPipeline>();

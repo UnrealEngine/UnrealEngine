@@ -4199,6 +4199,12 @@ void UMovieGraphRenderLayerSubsystem::Reset()
 	RenderLayers.Empty();
 }
 
+void UMovieGraphRenderLayerSubsystem::SwapRenderLayers(TArray<TObjectPtr<UMovieGraphRenderLayer>>& InOutLayers, TObjectPtr<UMovieGraphRenderLayer>& InOutActiveLayer)
+{
+	Swap(RenderLayers, InOutLayers);
+	Swap(ActiveRenderLayer, InOutActiveLayer);
+}
+
 bool UMovieGraphRenderLayerSubsystem::AddRenderLayer(UMovieGraphRenderLayer* RenderLayer)
 {
 	if (!RenderLayer)

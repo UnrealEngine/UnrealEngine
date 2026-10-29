@@ -93,7 +93,13 @@ void UMovieGraphCoreTimeStep::TickProducingFrames()
 		Context.RootGraph->UpdateGlobalVariableValues(GetOwningGraph());
 
 		FString OutError;
-		CurrentFrameData.EvaluatedConfig = TStrongObjectPtr<UMovieGraphEvaluatedConfig>(Context.RootGraph->CreateFlattenedGraph(Context, OutError));
+		TStrongObjectPtr<UMovieGraphEvaluatedConfig> EvaluatedConfig(Context.RootGraph->CreateFlattenedGraph(Context, OutError));
+		if (!GetOwningGraph()->ValidateDataSourceConfig(EvaluatedConfig.Get()))
+		{
+			return;
+		}
+		CurrentFrameData.EvaluatedConfig = MoveTemp(EvaluatedConfig);
+
 		CurrentFrameData.TemporalSampleCount = GetTemporalSampleCount();
 		UpdateFrameMetrics();
 
@@ -251,7 +257,13 @@ void UMovieGraphCoreTimeStep::TickProducingFrames()
 		// Update global variables before evaluating the graph
 		FString OutError;
 		Context.RootGraph->UpdateGlobalVariableValues(GetOwningGraph());
-		CurrentFrameData.EvaluatedConfig = TStrongObjectPtr<UMovieGraphEvaluatedConfig>(Context.RootGraph->CreateFlattenedGraph(Context, OutError));
+
+		TStrongObjectPtr<UMovieGraphEvaluatedConfig> EvaluatedConfig(Context.RootGraph->CreateFlattenedGraph(Context, OutError));
+		if (!GetOwningGraph()->ValidateDataSourceConfig(EvaluatedConfig.Get()))
+		{
+			return;
+		}
+		CurrentFrameData.EvaluatedConfig = MoveTemp(EvaluatedConfig);
 
 		// The temporal sample count can change every frame due to graph evaluations, so when we're on our first temporal
 		// sub-sample of the new frame, we need to re-fetch the value. 
@@ -797,11 +809,24 @@ float UMovieGraphCoreTimeStep::GetBlendedMotionBlurAmount()
 	// 0.5f is the default engine motion blur in the event no Post Process/Camera overrides it.
 	float FinalMotionBlurAmount = 0.5f;
 
-	APlayerCameraManager* PlayerCameraManager = GetWorld()->GetFirstPlayerController()->PlayerCameraManager;
-	if (PlayerCameraManager)
+	const APlayerController* PlayerController = GetWorld()->GetFirstPlayerController();
+	const APlayerCameraManager* PlayerCameraManager = PlayerController ? PlayerController->PlayerCameraManager.Get() : nullptr;
+
+	// The camera manager's view includes shakes and blends the data source's camera does not, so it stays authoritative
+	// whenever it exists. Only an editor-world render, which has no player, falls back to the data source's primary camera.
+	TArray<UE::MovieGraph::FMinimalCameraInfo> Cameras;
+	if (!PlayerCameraManager)
+	{
+		Cameras = GetOwningGraph()->GetDataSourceInstance()->GetCameraInformation(
+			GetOwningGraph()->GetActiveShotList()[GetOwningGraph()->GetCurrentShotIndex()], false);
+	}
+
+	const FMinimalViewInfo* ViewInfo = Cameras.IsEmpty() ? nullptr : &Cameras[0].ViewInfo;
+
+	if (PlayerCameraManager || ViewInfo)
 	{
 		// Apply any motion blur settings from post process volumes in the world
-		FVector ViewLocation = PlayerCameraManager->GetCameraLocation();
+		const FVector ViewLocation = PlayerCameraManager ? PlayerCameraManager->GetCameraLocation() : ViewInfo->Location;
 		for (IInterface_PostProcessVolume& PPVolume : GetWorld()->GetPostProcessVolumeIterator())
 		{
 			const FPostProcessVolumeProperties VolumeProperties = PPVolume.GetProperties();
@@ -836,26 +861,32 @@ float UMovieGraphCoreTimeStep::GetBlendedMotionBlurAmount()
 		}
 
 		// Now try from the camera, which takes priority over post processing volumes.
-		ACameraActor* CameraActor = Cast<ACameraActor>(PlayerCameraManager->GetViewTarget());
-		if (CameraActor)
+		if (PlayerCameraManager)
 		{
-			UCameraComponent* CameraComponent = CameraActor->GetCameraComponent();
-			if (CameraComponent && CameraComponent->PostProcessSettings.bOverride_MotionBlurAmount)
+			if (const ACameraActor* CameraActor = Cast<ACameraActor>(PlayerCameraManager->GetViewTarget()))
 			{
-				FinalMotionBlurAmount = FMath::Lerp(FinalMotionBlurAmount, CameraComponent->PostProcessSettings.MotionBlurAmount, CameraComponent->PostProcessBlendWeight);
+				const UCameraComponent* CameraComponent = CameraActor->GetCameraComponent();
+				if (CameraComponent && CameraComponent->PostProcessSettings.bOverride_MotionBlurAmount)
+				{
+					FinalMotionBlurAmount = FMath::Lerp(FinalMotionBlurAmount, CameraComponent->PostProcessSettings.MotionBlurAmount, CameraComponent->PostProcessBlendWeight);
+				}
+			}
+
+			// Apply any motion blur settings from post processing blends attached to the camera manager
+			TArray<FPostProcessSettings> const* CameraAnimPPSettings;
+			TArray<float> const* CameraAnimPPBlendWeights;
+			PlayerCameraManager->GetCachedPostProcessBlends(CameraAnimPPSettings, CameraAnimPPBlendWeights);
+			for (int32 PPIdx = 0; PPIdx < CameraAnimPPBlendWeights->Num(); ++PPIdx)
+			{
+				if ((*CameraAnimPPSettings)[PPIdx].bOverride_MotionBlurAmount)
+				{
+					FinalMotionBlurAmount = FMath::Lerp(FinalMotionBlurAmount, (*CameraAnimPPSettings)[PPIdx].MotionBlurAmount, (*CameraAnimPPBlendWeights)[PPIdx]);
+				}
 			}
 		}
-
-		// Apply any motion blur settings from post processing blends attached to the camera manager
-		TArray<FPostProcessSettings> const* CameraAnimPPSettings;
-		TArray<float> const* CameraAnimPPBlendWeights;
-		PlayerCameraManager->GetCachedPostProcessBlends(CameraAnimPPSettings, CameraAnimPPBlendWeights);
-		for (int32 PPIdx = 0; PPIdx < CameraAnimPPBlendWeights->Num(); ++PPIdx)
+		else if (ViewInfo->PostProcessSettings.bOverride_MotionBlurAmount)
 		{
-			if ((*CameraAnimPPSettings)[PPIdx].bOverride_MotionBlurAmount)
-			{
-				FinalMotionBlurAmount = FMath::Lerp(FinalMotionBlurAmount, (*CameraAnimPPSettings)[PPIdx].MotionBlurAmount, (*CameraAnimPPBlendWeights)[PPIdx]);
-			}
+			FinalMotionBlurAmount = FMath::Lerp(FinalMotionBlurAmount, ViewInfo->PostProcessSettings.MotionBlurAmount, ViewInfo->PostProcessBlendWeight);
 		}
 	}
 

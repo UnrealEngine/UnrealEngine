@@ -533,8 +533,15 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 					SpatialShiftAmount = UE::MoviePipeline::GetSubPixelJitter(FrameIndex, NumSamplesPerOutputFrame);
 				}
 
-				// These are the parameters of our camera 
+				// These are the parameters of our camera
 				UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo = GetRenderCameraInfo();
+
+				// The data source may have requested a shutdown because it could not resolve the camera. Nothing rendered
+				// through the fallback camera may reach the output merger, so leave this frame incomplete.
+				if (GetRenderer()->GetOwningGraph()->IsShutdownRequested())
+				{
+					return;
+				}
 
 				FIntPoint TileSize = ResolutionAndCameraInfo.TileSize;
 				FIntPoint OverlappedPad = FIntPoint(FMath::CeilToInt(TileSize.X * TileOverlapFraction), FMath::CeilToInt(TileSize.Y * TileOverlapFraction));
@@ -551,7 +558,7 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 				CameraInfo.SamplingParams.SeedOffset = SeedOffset;
 				const FVector2D DefaultJitter = UE::MoviePipeline::SubPixelJitterToProjectionMatrixJitter(SpatialShiftAmount, BackbufferResolution);
 				CameraInfo.ProjectionMatrixJitterAmount = ComputeProjectionMatrixJitter(DefaultJitter, BackbufferResolution);
-				CameraInfo.bUseCameraManagerPostProcess = !ResolutionAndCameraInfo.bRenderAllCameras;
+				CameraInfo.bUseCameraManagerPostProcess &= !ResolutionAndCameraInfo.bRenderAllCameras;
 
 				// Make sure our View Info is updated with the correct values from global camera overscan, this needs to happen
 				// before we start tinkering with the matrices for tiling.

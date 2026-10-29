@@ -1312,6 +1312,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Settings")
 	UMovieGraphRenderLayer* GetActiveRenderLayer() const { return ActiveRenderLayer; }
 
+	/** Exchanges layer ownership without applying or reverting modifiers. The caller must retain the detached objects. */
+	MOVIERENDERPIPELINECORE_API void SwapRenderLayers(TArray<TObjectPtr<UMovieGraphRenderLayer>>& InOutLayers, TObjectPtr<UMovieGraphRenderLayer>& InOutActiveLayer);
+
 	/** Applies the layer with the given name. The layer needs to have been registered with AddRenderLayer(). */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
 	MOVIERENDERPIPELINECORE_API void SetActiveRenderLayerByName(const FName& RenderLayerName);

@@ -588,6 +588,12 @@ public:
 	 */
 	virtual void PrepareForFlattening(const UMovieGraphSettingNode* InSourceNode) { }
 
+	/**
+	 * Whether this node can take part in a render of the editor world. That world has no game instance, player, or
+	 * game viewport, and gameplay does not run. Nodes that depend on any of those return false.
+	 */
+	virtual bool SupportsEditorWorldRendering() const { return true; }
+
 
 	/**
 	* When the graph asset was loaded, any deprecated properties were converted to their "real" representations

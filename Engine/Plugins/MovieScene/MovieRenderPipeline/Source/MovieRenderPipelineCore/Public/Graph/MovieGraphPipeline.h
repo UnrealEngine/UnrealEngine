@@ -122,6 +122,9 @@ public:
 	/** Prepares shot hierarchy and per-shot settings before the shot's first data source evaluation. */
 	UE_API void BeginShotSetup(const TObjectPtr<UMoviePipelineExecutorShot>& InShot);
 
+	/** Rejects configurations incompatible with the data source and requests an orderly shutdown. */
+	UE_API bool ValidateDataSourceConfig(const UMovieGraphEvaluatedConfig* InConfig);
+
 	/** Initializes render resources that require the shot's data source to have evaluated at least once. */
 	UE_API void FinishShotSetup(const TObjectPtr<UMoviePipelineExecutorShot>& InShot);
 	
@@ -391,6 +394,12 @@ private:
 	/** Whether Render Resource Viewer should open the last successful explicit RHI resource snapshot when the render finishes. */
 	bool bOpenRHIResourceSnapshotInRenderResourceViewer = false;
 #endif
+
+	/** Set once the data source has cached pre-job state, so an aborted Initialize() still restores it. */
+	bool bDataSourceCachedPreJob = false;
+
+	/** Set when the data source rejects the post-render graph. Output containers still drain with it, but post-render nodes must not run. */
+	bool bPostRenderNodesRejected = false;
 
 protected:
 	/**

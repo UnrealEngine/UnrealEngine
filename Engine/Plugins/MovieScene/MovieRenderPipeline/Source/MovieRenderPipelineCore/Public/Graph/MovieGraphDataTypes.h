@@ -108,6 +108,23 @@ struct FMovieGraphInitConfig
 	TSubclassOf<UMovieGraphDataSourceBase> DataSourceClass;
 
 	/**
+	 * Optional data source to use instead of creating one from DataSourceClass. The pipeline starts using the data source
+	 * during Initialize(), before a caller could configure a pipeline-created one, so a data source that needs setup beyond
+	 * its default construction is created and configured by the caller and passed here. Must be outered to the pipeline
+	 * being initialized. Transient because it is only meaningful for the one Initialize() call it is passed to.
+	 */
+	UPROPERTY(BlueprintReadWrite, Transient, Category = "Movie Graph")
+	TObjectPtr<UMovieGraphDataSourceBase> DataSourceInstance;
+
+	/**
+	 * Set to true when the pipeline is rendering the editor world rather than a game or PIE world. The editor world has no
+	 * game viewport or local player, so the pipeline skips creating the in-viewport render preview widget. The data source
+	 * (see DataSourceInstance) is expected to evaluate against the editor world itself.
+	 */
+	UPROPERTY(BlueprintReadWrite, Category = "Movie Graph")
+	bool bRenderEditorWorld = false;
+
+	/**
 	 * Which class should the UMovieGraphPipeline use to generate audio. Defaults to
 	 * UMovieGraphDefaultAudioOutput.
 	 */
@@ -235,6 +252,14 @@ namespace UE::MovieGraph
 		
 		TWeakObjectPtr<AActor> ViewActor;
 		FMinimalViewInfo ViewInfo;
+
+		/**
+		 * Whether render passes should layer the player camera manager's post-process blends, fade, and color scale on top of
+		 * ViewInfo. True for a camera viewed through a player, whose camera manager owns shakes and modifiers. False for a camera
+		 * resolved without a player (an editor-world render, or a fixed viewport camera), whose ViewInfo post-process settings
+		 * apply as-is. Render passes also clear this when rendering all cameras, since the camera manager tracks only one.
+		 */
+		bool bUseCameraManagerPostProcess = true;
 	};
 }
 
@@ -303,6 +328,23 @@ public:
 	*/
 	virtual void CacheDataPreJob(const FMovieGraphInitConfig& InInitConfig) {}
 	virtual void RestoreCachedDataPostJob() {}
+
+	/**
+	 * Validates an evaluated graph against this data source before that graph is allowed to change the world. Called for
+	 * the job-level graph during initialization, for each shot during shot setup, and again for every output frame, since
+	 * the evaluated graph can vary per frame.
+	 *
+	 * Returns true if the data source can render with the configuration. Returns false, with OutError describing the
+	 * incompatibility, to have the pipeline log the error and shut down. The default implementation accepts every graph.
+	 */
+	UE_API virtual bool ValidateEvaluatedConfig(const UMovieGraphEvaluatedConfig* InConfig, FText& OutError) const;
+
+	/** Called once capture has drained, before potentially lengthy output encoding. */
+	virtual void OnCaptureFinished() {}
+
+	/** Called by the audio renderer while it records, so sequence audio keeps playing across shot boundaries instead of restarting. */
+	virtual void SetIsRecordingAudio(bool bInIsRecordingAudio) {}
+
 	virtual void UpdateShotList() {}
 	virtual void InitializeShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot, const FFrameTime& InEvalTime) {}
 	virtual void CacheHierarchyForShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot) {}

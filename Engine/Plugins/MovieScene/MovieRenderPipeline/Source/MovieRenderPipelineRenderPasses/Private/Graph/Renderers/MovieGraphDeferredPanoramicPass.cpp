@@ -509,6 +509,13 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 			{
 				UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo = GetRenderCameraInfo();
 
+				// The data source may have requested a shutdown because it could not resolve the camera. Nothing rendered
+				// through the fallback camera may reach the output merger, so leave this frame incomplete.
+				if (GetRenderer()->GetOwningGraph()->IsShutdownRequested())
+				{
+					return;
+				}
+
 				UE::MoviePipeline::FPanoramicPane Data;
 				
 				// Fill out pano-pane specific information needed for the blending pass later
@@ -590,7 +597,7 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 				CameraInfo.SamplingParams.SpatialSampleCount = NumSpatialSamples;
 				CameraInfo.SamplingParams.SeedOffset = 0;
 				CameraInfo.ProjectionMatrixJitterAmount = UE::MoviePipeline::SubPixelJitterToProjectionMatrixJitter(SpatialShiftAmount, PaneResolution);
-				CameraInfo.bUseCameraManagerPostProcess = !bRenderAllCameras;
+				CameraInfo.bUseCameraManagerPostProcess &= !bRenderAllCameras;
 				CameraInfo.ViewInfo.ClearOverscan();
 				
 				// We override some of the information coming from the engine camera
