@@ -141,32 +141,40 @@ static EMaterialGetParameterValueFlags MakeParameterValueFlags(bool bOveriddenOn
 
 #if WITH_EDITORONLY_DATA
 
-// Deletes any invalid EditorOnlyData object with specified name that isn't the one assigned to specified interface.
-// Returns whether the MI's EditorOnlyData was renamed.
+// Give the MaterialInterface's EditorOnlyData the name EditorOnlyDataName, returns false if it fails.
+// Any other object already using that name is first renamed and moved to the transient package, and marked as garbage unless it is rooted.
 static bool SafeRenameEditorOnlyData(UMaterialInterface* MaterialInterface, const FString& EditorOnlyDataName, bool bLogMessageIfRenamed)
 {
 	UObject* EditorOnlyCurrent = MaterialInterface->GetEditorOnlyData();
 	UObject* EditorOnlyWithIncorrectName = StaticFindObject(/*Class=*/ nullptr, MaterialInterface, *EditorOnlyDataName, EFindObjectFlags::ExactClass);
 	if (EditorOnlyWithIncorrectName && EditorOnlyWithIncorrectName != EditorOnlyCurrent)
 	{
-		if (EditorOnlyWithIncorrectName->IsRooted())
+		const bool bIsRooted = EditorOnlyWithIncorrectName->IsRooted();
+		if (bIsRooted)
 		{
-			UE_LOGF(LogMaterial, Warning, "MaterialInterface '%ls' editor only data ('%ls') could not be marked for garbage bacause it was rooted. Please resave this material.", *MaterialInterface->GetName(), *EditorOnlyWithIncorrectName->GetName());
-			return false;
+			UE_LOGF(LogMaterial, Display, "MaterialInterface '%ls' editor only data ('%ls') was rooted, "
+					"so it was renamed and moved to the transient package without being marked as garbage.", *MaterialInterface->GetName(), *EditorOnlyWithIncorrectName->GetName());
 		}
 		FName UniqueDummyName = MakeUniqueObjectName(GetTransientPackage(), UMaterialInterfaceEditorOnlyData::StaticClass());
 		EditorOnlyWithIncorrectName->Rename(*UniqueDummyName.ToString(), GetTransientPackage(), REN_NonTransactional | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
-		EditorOnlyWithIncorrectName->MarkAsGarbage();
+		if (!bIsRooted)
+		{
+			EditorOnlyWithIncorrectName->MarkAsGarbage();
+		}
 	}
 
 	if (EditorOnlyCurrent && EditorOnlyCurrent->GetName() != EditorOnlyDataName)
 	{
+		const FString OriginalName = EditorOnlyCurrent->GetName();
+		const bool bRenamed = EditorOnlyCurrent->Rename(*EditorOnlyDataName, nullptr, REN_NonTransactional | REN_DontCreateRedirectors);
 		if (bLogMessageIfRenamed)
 		{
-			UE_LOGF(LogMaterial, Display, "MaterialInterface %ls has a incorrectly name EditorOnlyData '%ls'. This may cause issues when running the editor on cooked data. Trying to rename it to the correct name '%ls'.", *MaterialInterface->GetName(), *EditorOnlyCurrent->GetName(), *EditorOnlyDataName);
+			UE_LOGF(LogMaterial, Display, "MaterialInterface %ls has an incorrectly named EditorOnlyData '%ls'. "
+					"This may cause issues when running the editor on cooked data. %s it to the correct name '%ls'.",
+					*MaterialInterface->GetName(), *OriginalName,
+					(bRenamed ? "Successfully renamed" : "Failed renaming"), *EditorOnlyDataName);
 		}
-
-		return EditorOnlyCurrent->Rename(*EditorOnlyDataName, nullptr, REN_NonTransactional | REN_DontCreateRedirectors);
+		return bRenamed;
 	}
 
 	return true;
