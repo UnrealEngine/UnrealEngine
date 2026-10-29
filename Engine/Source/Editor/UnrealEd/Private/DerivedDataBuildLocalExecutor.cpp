@@ -5,13 +5,10 @@
 #include "Algo/Find.h"
 #include "Async/ManualResetEvent.h"
 #include "Async/Mutex.h"
-#include "Async/SharedLock.h"
-#include "Async/SharedMutex.h"
 #include "Async/UniqueLock.h"
 #include "Compression/CompressedBuffer.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
-#include "Containers/SharedString.h"
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "DerivedDataBuild.h"
@@ -20,6 +17,7 @@
 #include "DerivedDataBuildOutput.h"
 #include "DerivedDataBuildTypes.h"
 #include "DerivedDataBuildWorker.h"
+#include "DerivedDataBuildWorkerFunctionMap.h"
 #include "DerivedDataRequestTypes.h"
 #include "DerivedDataValue.h"
 #include "Features/IModularFeatures.h"
@@ -177,11 +175,7 @@ public:
 	{
 		if (Algo::Find(GetHostPlatforms(), Worker->GetHostPlatform()))
 		{
-			TUniqueLock Lock(FunctionWorkersMutex);
-			Worker->IterateFunctions([this, Worker](FUtf8StringView Name, const FGuid& Version)
-			{
-				FunctionWorkers.Emplace(MakeTuple(FUtf8SharedString(Name), Version), Worker);
-			});
+			FunctionWorkers.AddWorker(Worker);
 		}
 	}
 
@@ -189,26 +183,8 @@ public:
 	{
 		if (Algo::Find(GetHostPlatforms(), Worker->GetHostPlatform()))
 		{
-			TUniqueLock Lock(FunctionWorkersMutex);
-			Worker->IterateFunctions([this, Worker](FUtf8StringView Name, const FGuid& Version)
-			{
-				FunctionWorkers.Remove(MakeTuple(FUtf8SharedString(Name), Version), Worker);
-			});
+			FunctionWorkers.RemoveWorker(Worker);
 		}
-	}
-
-	[[nodiscard]] const FBuildWorker* FindWorker(const FBuildAction& Action) const
-	{
-		const TTuple<FUtf8SharedString, FGuid> Key(Action.GetFunction(), Action.GetFunctionVersion());
-		TSharedLock Lock(FunctionWorkersMutex);
-		for (auto It = FunctionWorkers.CreateConstKeyIterator(Key); It; ++It)
-		{
-			if (It.Value()->GetBuildSystemVersion() == Action.GetBuildSystemVersion())
-			{
-				return It.Value();
-			}
-		}
-		return nullptr;
 	}
 
 	void Build(
@@ -219,7 +195,7 @@ public:
 		IRequestOwner& Owner,
 		FOnBuildWorkerActionComplete&& OnComplete) final
 	{
-		const FBuildWorker* WorkerPtr = FindWorker(Action);
+		const FBuildWorker* WorkerPtr = FunctionWorkers.FindWorker(Action);
 		if (!WorkerPtr)
 		{
 			return OnComplete({Action.GetKey(), {}, {}, EStatus::Error});
@@ -498,8 +474,7 @@ private:
 	FString SandboxRoot = FPaths::EngineSavedDir() / TEXT("LocalExec");
 	TMap<FBuildWorkerKey, TUniquePtr<FManifestWorkerState>> ManifestingWorkers;
 	FMutex ManifestingWorkersMutex;
-	TMultiMap<TTuple<FUtf8SharedString, FGuid>, const FBuildWorker*> FunctionWorkers;
-	mutable FSharedMutex FunctionWorkersMutex;
+	FBuildWorkerFunctionMap FunctionWorkers{UTF8TEXTVIEW("local")};
 };
 
 } // UE::DerivedData

@@ -3,8 +3,6 @@
 #include "DerivedDataBuildRemoteExecutor.h"
 
 #include "Algo/Find.h"
-#include "Async/SharedLock.h"
-#include "Async/SharedMutex.h"
 #include "Async/UniqueLock.h"
 #include "Containers/Map.h"
 #include "Containers/Queue.h"
@@ -15,6 +13,7 @@
 #include "DerivedDataBuildOutput.h"
 #include "DerivedDataBuildTypes.h"
 #include "DerivedDataBuildWorker.h"
+#include "DerivedDataBuildWorkerFunctionMap.h"
 #include "DerivedDataRequest.h"
 #include "DerivedDataRequestOwner.h"
 #include "DerivedDataValue.h"
@@ -611,11 +610,7 @@ public:
 	{
 		if (Algo::Find(GetHostPlatforms(), Worker->GetHostPlatform()))
 		{
-			TUniqueLock Lock(FunctionWorkersMutex);
-			Worker->IterateFunctions([this, Worker](FUtf8StringView Name, const FGuid& Version)
-			{
-				FunctionWorkers.Emplace(MakeTuple(FUtf8SharedString(Name), Version), Worker);
-			});
+			FunctionWorkers.AddWorker(Worker);
 		}
 	}
 
@@ -623,26 +618,8 @@ public:
 	{
 		if (Algo::Find(GetHostPlatforms(), Worker->GetHostPlatform()))
 		{
-			TUniqueLock Lock(FunctionWorkersMutex);
-			Worker->IterateFunctions([this, Worker](FUtf8StringView Name, const FGuid& Version)
-			{
-				FunctionWorkers.Remove(MakeTuple(FUtf8SharedString(Name), Version), Worker);
-			});
+			FunctionWorkers.RemoveWorker(Worker);
 		}
-	}
-
-	[[nodiscard]] const FBuildWorker* FindWorker(const FBuildAction& Action) const
-	{
-		const TTuple<FUtf8SharedString, FGuid> Key(Action.GetFunction(), Action.GetFunctionVersion());
-		TSharedLock Lock(FunctionWorkersMutex);
-		for (auto It = FunctionWorkers.CreateConstKeyIterator(Key); It; ++It)
-		{
-			if (It.Value()->GetBuildSystemVersion() == Action.GetBuildSystemVersion())
-			{
-				return It.Value();
-			}
-		}
-		return nullptr;
 	}
 
 	void Build(
@@ -653,7 +630,7 @@ public:
 		IRequestOwner& Owner,
 		FOnBuildWorkerActionComplete&& OnComplete) final
 	{
-		const FBuildWorker* Worker = FindWorker(Action);
+		const FBuildWorker* Worker = FunctionWorkers.FindWorker(Action);
 		if (!Worker)
 		{
 			OnComplete({Action.GetKey(), {}, {}, EStatus::Error});
@@ -1070,8 +1047,7 @@ private:
 	// makes it unreliable as a trace gauge. Emitted as the DDCRemoteExec::InFlight counter.
 	std::atomic<int32> InFlightCount{0};
 
-	TMultiMap<TTuple<FUtf8SharedString, FGuid>, const FBuildWorker*> FunctionWorkers;
-	mutable FSharedMutex FunctionWorkersMutex;
+	FBuildWorkerFunctionMap FunctionWorkers{UTF8TEXTVIEW("remote")};
 };
 
 FRemoteBuildExecutionRequest::FRemoteBuildExecutionRequest(
