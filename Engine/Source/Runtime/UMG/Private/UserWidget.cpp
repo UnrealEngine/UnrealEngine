@@ -11,6 +11,7 @@
 #include "Sound/SoundBase.h"
 #include "Sound/SlateSound.h"
 #include "Framework/Application/SlateApplication.h"
+#include "HAL/IConsoleManager.h"
 #include "Trace/SlateMemoryTags.h"
 #include "UObject/ObjectInstancingGraph.h"
 #include "Widgets/Layout/SSpacer.h"
@@ -50,6 +51,14 @@
 namespace UE::UMG::Private
 {
 	static thread_local uint32 InitializingFromWidgetTree = 0;
+
+	static bool GReregisterQueuedAnimationsOnTick = false;
+	static FAutoConsoleVariableRef CVarReregisterQueuedAnimationsOnTick(
+		TEXT("UMG.ReregisterQueuedAnimationsOnTick"),
+		GReregisterQueuedAnimationsOnTick,
+		TEXT("(Default: false) Whether a ticking widget with queued animation transitions re-registers with the animation tick manager after being dropped by it, such as when the animations were queued before the widget was constructed."),
+		ECVF_Default
+	);
 }
 
 uint32& UUserWidget::GetInitializingFromWidgetTree()
@@ -2244,6 +2253,12 @@ void UUserWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 #endif
 		if (bTickAnimations)
 		{
+			// Queued transitions only execute from the tick manager, which drops widgets that have nothing
+			// playing (including unconstructed widgets with queued transitions), so re-register here.
+			if (UE::UMG::Private::GReregisterQueuedAnimationsOnTick && !AnimationTickManager && QueuedWidgetAnimationTransitions.Num() > 0)
+			{
+				AnimationTickManager = UUMGSequenceTickManager::Get(this);
+			}
 
 			if (AnimationTickManager)
 			{
