@@ -232,9 +232,11 @@ private:
 	void OnEditorModeManagerSelectionChanged(const UTypedElementSelectionSet* InSelectionSet);
 	void PreEditorModeManagerSelectionChanged(const UTypedElementSelectionSet* InSelectionSet);
 
+	// Delete is generic over the selection and supports entities and components; components go with their owner when both are selected.
+	bool CanDeleteSelection() const;
+	void DeleteSelection();
 	// TODO: These action callbacks might be better placed in some other class (same goes for their registration)
-	bool CanDeleteSelectedEntities() const;
-	void DeleteSelectedEntities();
+	// Copy, Cut and Duplicate only support entities, so they are disabled when the selection contains components.
 	bool CanCopySelectedEntities() const;
 	void CopySelectedEntities();
 	bool CanCutSelectedEntities() const;

@@ -263,17 +263,45 @@ namespace EntityPrefabToolkitLocals
 		return (OutCommonEntity != nullptr);
 	}
 
-	TArray<TNotNull<verse::entity*>> UnwrapWeakPointers(const TConstArrayView<TWeakObjectPtr<verse::entity>>& Selection)
+	// Adds the entities to delete, and their parents to reselect afterwards.
+	void GatherEntitiesToDelete(TConstArrayView<TWeakObjectPtr<verse::entity>> Entities, TArray<FTypedElementHandle>& OutElements, TArray<TWeakObjectPtr<verse::entity>>& OutReselectAnchors)
 	{
-		TArray<TNotNull<verse::entity*>> Unwrapped;
-		for (TWeakObjectPtr<verse::entity> Entity : Selection)
+		for (const TWeakObjectPtr<verse::entity>& EntityPtr : Entities)
 		{
-			if (Entity.IsValid())
+			const verse::entity* Entity = EntityPtr.Get();
+			if (!Entity)
 			{
-				Unwrapped.Add(Entity.Get());
+				continue;
+			}
+
+			const FTypedElementHandle Handle = UE::EntityTypedElementSupport::AcquireTypedElementHandle(Entity, /*bAllowCreate=*/ false);
+			if (Handle.IsSet())
+			{
+				OutElements.Add(Handle);
+				OutReselectAnchors.AddUnique(Entity->GetParentNative());
 			}
 		}
-		return Unwrapped;
+	}
+
+	// Adds the components to delete, and their owner entities to reselect afterwards.
+	void GatherComponentsToDelete(TConstArrayView<TWeakObjectPtr<verse::component>> Components, TArray<FTypedElementHandle>& OutElements, TArray<TWeakObjectPtr<verse::entity>>& OutReselectAnchors)
+	{
+		for (const TWeakObjectPtr<verse::component>& ComponentPtr : Components)
+		{
+			verse::component* Component = ComponentPtr.Get();
+			verse::entity* Entity = Component ? Component->GetEntity() : nullptr;
+			if (!Entity)
+			{
+				continue;
+			}
+
+			const FTypedElementHandle Handle = UE::EntityTypedElementSupport::AcquireTypedElementHandle(Component, /*bAllowCreate=*/ false);
+			if (Handle.IsSet())
+			{
+				OutElements.Add(Handle);
+				OutReselectAnchors.AddUnique(Entity);
+			}
+		}
 	}
 
 	class FTedsEditorModeManager : public FAssetEditorModeManager
@@ -826,34 +854,6 @@ TArray<TWeakObjectPtr<verse::entity>> FEntityPrefabToolkit::QuerySelectedEntitie
 	return Selection;
 }
 
-static verse::entity* GetSharedParentEntity(verse::entity* Left, verse::entity* Right)
-{
-	if (IsValid(Left) == false || IsValid(Right) == false)
-	{
-		return nullptr;
-	}
-
-	verse::entity* LeftParent = Left;
-	while (IsValid(LeftParent))
-	{
-		verse::entity* RightParent = Right;
-		while (IsValid(RightParent))
-		{
-			if (LeftParent == RightParent)
-			{
-				return LeftParent;
-			}
-
-			RightParent = RightParent->GetParentNative();
-		}
-
-		LeftParent = LeftParent->GetParentNative();
-	}
-
-	// Should never get here
-	return nullptr;
-}
-
 TArray<TWeakObjectPtr<verse::component>> FEntityPrefabToolkit::QuerySelectedComponents() const
 {
 	using namespace UE::Editor::DataStorage;
@@ -1053,45 +1053,81 @@ TArray<UEntityPrefab*> FEntityPrefabToolkit::QuerySelectedPrefabAssets() const
 	return SelectedPrefabAssets;
 }
 
-void FEntityPrefabToolkit::DeleteSelectedEntities()
+bool FEntityPrefabToolkit::CanDeleteSelection() const
 {
-	UE::Editor::DataStorage::Scope::FPushScopeGuard PushScopeGuard(PrefabEditorScopeRow);
+	if (!IsEditingEnabled())
+	{
+		return false;
+	}
 
+	const bool bHasComponents = !QuerySelectedComponents().IsEmpty();
+
+	// Removed-component and removed-entity rows can't be deleted, so a mixed selection with them is ambiguous.
+	if (bHasComponents && (!QuerySelectedRemovedComponents().IsEmpty() || !QuerySelectedRemovedEntities().IsEmpty()))
+	{
+		return false;
+	}
+
+	return (bHasComponents || !QuerySelectedEntities().IsEmpty()) && !SelectionContainsRootEntity();
+}
+
+void FEntityPrefabToolkit::DeleteSelection()
+{
 	using namespace EntityPrefabToolkitLocals;
 
-	TArray<TNotNull<verse::entity*>> EntitiesToDelete = UnwrapWeakPointers(QuerySelectedEntities());
-	if (EntitiesToDelete.IsEmpty())
+	UTypedElementSelectionSet* SelectionSet = EditorModeManager->GetEditorSelectionSet();
+	UTypedElementCommonActions* CommonActions = ToolkitHost.IsValid() ? ToolkitHost.Pin()->GetCommonActions() : nullptr;
+	UWorld* World = GetWorld();
+	if (!SelectionSet || !CommonActions || !World)
 	{
 		return;
 	}
 
-	verse::entity* SharedParentEntity = EntitiesToDelete[0]->GetParentNative();
-	for (int32 Idx = 1; Idx < EntitiesToDelete.Num(); ++Idx)
+	TArray<FTypedElementHandle> ElementsToDelete;
+	TArray<TWeakObjectPtr<verse::entity>> ReselectAnchors;
+	// Children and components of deleted entities go with them; the world interfaces skip anything already destroyed, and destroyed
+	// anchors drop out of the reselection because they are marked as garbage.
+	GatherEntitiesToDelete(QuerySelectedEntities(), ElementsToDelete, ReselectAnchors);
+	GatherComponentsToDelete(QuerySelectedComponents(), ElementsToDelete, ReselectAnchors);
+
+	if (ElementsToDelete.IsEmpty())
 	{
-		SharedParentEntity = GetSharedParentEntity(SharedParentEntity, EntitiesToDelete[Idx]->GetParentNative());
+		return;
 	}
 
-	const FScopedTransaction Transaction(LOCTEXT("DeleteEntity", "Delete Entity"));
+	UE::Editor::DataStorage::Scope::FPushScopeGuard PushScopeGuard(PrefabEditorScopeRow);
 
-	UE::SceneGraphEditorUtil::FDeleteEntitiesActionOptions DeletionOptions;
-	DeletionOptions.bNormalizeSelection = true;
+	FScopedTransaction Transaction(LOCTEXT("DeleteSelection", "Delete Selection"));
+	if (!CommonActions->DeleteNormalizedElements(UTypedElementRegistry::GetInstance()->CreateElementList(ElementsToDelete), World, SelectionSet, FTypedElementDeletionOptions()))
+	{
+		// Nothing was deleted, so keep the current selection.
+		Transaction.Cancel();
+		return;
+	}
 
-	// This only matters if we're not using TEDS. If we are, this selection set is empty, and nothing happens
-	DeletionOptions.SelectionSetToRemoveFrom = EditorModeManager->GetEditorSelectionSet();
+	TArray<FTypedElementHandle> AnchorHandles;
+	for (const TWeakObjectPtr<verse::entity>& AnchorPtr : ReselectAnchors)
+	{
+		const verse::entity* Anchor = AnchorPtr.Get();
+		const FTypedElementHandle Handle = Anchor ? UE::EntityTypedElementSupport::AcquireTypedElementHandle(Anchor, /*bAllowCreate=*/ true) : FTypedElementHandle();
+		if (Handle.IsSet())
+		{
+			AnchorHandles.Add(Handle);
+		}
+	}
 
-	UE::SceneGraphEditorUtil::DeleteEntities_UIAction(EntitiesToDelete, DeletionOptions);
-
-	SelectEntity(SharedParentEntity);
-}
-
-bool FEntityPrefabToolkit::CanDeleteSelectedEntities() const
-{
-	return IsEditingEnabled() && !SelectionContainsRootEntity();
+	SelectEntities(AnchorHandles, ESelectionType::Replace);
 }
 
 bool FEntityPrefabToolkit::CanCopySelectedEntities() const
 {
+	// Components don't support copy or duplicate currently
 	const TArray<TWeakObjectPtr<verse::entity>> SelectedEntities = QuerySelectedEntities();
+	if (SelectedEntities.IsEmpty() || !QuerySelectedComponents().IsEmpty())
+	{
+		return false;
+	}
+
 	for (TWeakObjectPtr<verse::entity> EntityPtr : SelectedEntities)
 	{
 		verse::entity* Entity = EntityPtr.Get();
@@ -1149,13 +1185,13 @@ void FEntityPrefabToolkit::CopySelectedEntities()
 
 bool FEntityPrefabToolkit::CanCutSelectedEntities() const
 {
-	return CanCopySelectedEntities() && CanDeleteSelectedEntities();
+	return CanCopySelectedEntities() && CanDeleteSelection();
 }
 
 void FEntityPrefabToolkit::CutSelectedEntities()
 {
 	CopySelectedEntities();
-	DeleteSelectedEntities();
+	DeleteSelection();
 }
 
 bool FEntityPrefabToolkit::CanPasteCopiedEntities()
@@ -2254,8 +2290,8 @@ void FEntityPrefabToolkit::PostInitAssetEditor()
 
 	ToolkitCommands->MapAction(
 		FGenericCommands::Get().Delete,
-		FExecuteAction::CreateSP(this, &FEntityPrefabToolkit::DeleteSelectedEntities),
-		FCanExecuteAction::CreateSP(this, &FEntityPrefabToolkit::CanDeleteSelectedEntities));
+		FExecuteAction::CreateSP(this, &FEntityPrefabToolkit::DeleteSelection),
+		FCanExecuteAction::CreateSP(this, &FEntityPrefabToolkit::CanDeleteSelection));
 
 	ToolkitCommands->MapAction(
 		FGenericCommands::Get().Copy,

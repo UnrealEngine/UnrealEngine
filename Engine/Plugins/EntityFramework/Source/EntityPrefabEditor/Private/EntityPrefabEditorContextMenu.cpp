@@ -313,8 +313,8 @@ void FEntityPrefabEditorContextMenu::RegisterMenuIfNeeded()
 			}
 		}
 
-		// Component context menu options: live components alone show Delete, removed-component ghosts alone enable Restore. Mixed
-		// selections suppress both actions because the target row type is ambiguous
+		// Component context menu options: removed-component ghosts alone enable Restore. Mixed selections suppress it because the target
+		// row type is ambiguous. Deleting live components is the generic Delete in the General section.
 		const TArray<TWeakObjectPtr<verse::component>> ComponentSelection = Toolkit->QuerySelectedComponents();
 		const TArray<UE::Editor::DataStorage::RowHandle> RemovedComponents = Toolkit->QuerySelectedRemovedComponents();
 		const TArray<UE::Editor::DataStorage::RowHandle> RemovedEntities = Toolkit->QuerySelectedRemovedEntities();
@@ -331,30 +331,7 @@ void FEntityPrefabEditorContextMenu::RegisterMenuIfNeeded()
 				FEntityContextMenu::FillComponentContextMenu(ComponentSection, TNotNull<verse::component*>(ComponentSelection[0].Get()));
 			}
 
-			if (bIsEditingEnabled && bHasLiveComponentSelected)
-			{
-				ComponentSection.AddMenuEntry(
-					TEXT("DeleteComponent"),
-					LOCTEXT("DeleteComponent_Label", "Delete Component"),
-					LOCTEXT("DeleteComponent_Tooltip", "Remove the selected component(s) from their parent entities."),
-					FSlateIcon(),
-					FUIAction(FExecuteAction::CreateLambda([ComponentSelection]()
-					{
-						const FScopedTransaction Transaction(LOCTEXT("DeleteComponentTransaction", "Delete component"));
-						for (const TWeakObjectPtr<verse::component>& ComponentPtr : ComponentSelection)
-						{
-							verse::component* Component = ComponentPtr.Get();
-							if (!Component)
-							{
-								continue;
-							}
-							verse::entity* Entity = Component->GetEntityChecked();
-							Entity->Modify();
-							UE::SceneGraphAPI::DestroyComponent(Entity, Component);
-						}
-					})));
-			}
-			else if (bIsEditingEnabled && bHasRestorableRemovedComponents)
+			if (bIsEditingEnabled && bHasRestorableRemovedComponents)
 			{
 				ComponentSection.AddMenuEntry(
 					TEXT("RestoreDeletedComponent"),
@@ -405,7 +382,7 @@ void FEntityPrefabEditorContextMenu::RegisterMenuIfNeeded()
 		}
 
 		// General (browse/copy/paste/delete) section
-		if (!Selection.IsEmpty())
+		if (!Selection.IsEmpty() || !ComponentSelection.IsEmpty())
 		{
 			FToolMenuSection& Section = InMenu->AddSection("General", LOCTEXT("GeneralSectionHeader", "General"));
 

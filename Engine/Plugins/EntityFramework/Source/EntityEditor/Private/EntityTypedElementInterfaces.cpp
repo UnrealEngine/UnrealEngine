@@ -21,6 +21,7 @@
 #include "Elements/Columns/TypedElementTransformColumns.h" // FTypedElementLockTransformTag
 #include "Elements/Framework/EngineElementsLibrary.h" // TODO: remove when not using actor proxy
 #include "Elements/Framework/TypedElementList.h"
+#include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementQueryStorageInterfaces.h" //TypedElementDataStorage
@@ -1391,6 +1392,8 @@ bool UEntityElementWorldInterface::DeleteElements(TArrayView<const FTypedElement
 	UE::SceneGraphEditorUtil::FDeleteEntitiesActionOptions Options;
 	Options.SelectionSetToRemoveFrom = InSelectionSet;
 	Options.bWarnAboutReferences = InDeletionOptions.WarnAboutReferences();
+	// A selected child whose ancestor is also selected would otherwise be destroyed twice.
+	Options.bNormalizeSelection = true;
 	return UE::SceneGraphEditorUtil::DeleteEntities_UIAction(Entities, Options);
 }
 
@@ -2089,4 +2092,47 @@ bool UEntityComponentElementWorldInterface::SetRelativeTransform(const FTypedEle
 		return true;
 	}
 	return false;
+}
+
+bool UEntityComponentElementWorldInterface::CanDeleteElement(const FTypedElementHandle& InElementHandle)
+{
+	const verse::component* Component = UE::EntityTypedElementSupport::GetComponent(InElementHandle);
+	if (!IsValid(Component) || !Component->IsInEntity())
+	{
+		return false;
+	}
+
+	const verse::entity* Entity = Component->GetEntity();
+	return IsValid(Entity) && !Entity->IsA<verse::level_entity>();
+}
+
+bool UEntityComponentElementWorldInterface::DeleteElements(TArrayView<const FTypedElementHandle> InElementHandles, UWorld* InWorld, UTypedElementSelectionSet* InSelectionSet, const FTypedElementDeletionOptions& InDeletionOptions)
+{
+	bool bDestroyedAny = false;
+
+	// Batch the reference cleanup for the whole deletion into a single pass.
+	UE::SceneGraphAPI::FScopedEntityReferenceCleanup ReferenceCleanup;
+	for (const FTypedElementHandle& Handle : InElementHandles)
+	{
+		// Skips components that an earlier batch of the same delete already destroyed along with their owner entity.
+		if (!CanDeleteElement(Handle))
+		{
+			continue;
+		}
+
+		verse::component* Component = UE::EntityTypedElementSupport::GetComponent(Handle);
+		verse::entity* Entity = Component->GetEntity();
+
+		// Deselect before destroying so the selection set and the TEDS selection column stay in sync. Otherwise undo restores the
+		// destroyed row's selection column with no matching selection-set entry, and a later ClearSelection can't remove it.
+		if (InSelectionSet)
+		{
+			InSelectionSet->DeselectElement(Handle, FTypedElementSelectionOptions());
+		}
+
+		Entity->Modify();
+		bDestroyedAny |= UE::SceneGraphAPI::DestroyComponent(Entity, Component, &ReferenceCleanup);
+	}
+
+	return bDestroyedAny;
 }

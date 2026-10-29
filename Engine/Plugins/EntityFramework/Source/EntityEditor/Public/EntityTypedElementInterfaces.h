@@ -328,6 +328,8 @@ public:
 	ENTITYEDITOR_API virtual bool SetWorldTransform(const FTypedElementHandle& InElementHandle, const FTransform& InTransform) override;
 	ENTITYEDITOR_API virtual bool GetRelativeTransform(const FTypedElementHandle& InElementHandle, FTransform& OutTransform) override;
 	ENTITYEDITOR_API virtual bool SetRelativeTransform(const FTypedElementHandle& InElementHandle, const FTransform& InTransform) override;
+	ENTITYEDITOR_API virtual bool CanDeleteElement(const FTypedElementHandle& InElementHandle) override;
+	ENTITYEDITOR_API virtual bool DeleteElements(TArrayView<const FTypedElementHandle> InElementHandles, UWorld* InWorld, UTypedElementSelectionSet* InSelectionSet, const FTypedElementDeletionOptions& InDeletionOptions) override;
 
 };
 
