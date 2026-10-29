@@ -8,6 +8,7 @@
 #include "NetworkPredictionSettings.generated.h"
 
 class ANetworkPredictionReplicatedManager;
+class FProperty;
 struct FPropertyChangedEvent;
 
 USTRUCT(meta=(ShowOnlyInnerProperties))
@@ -154,7 +155,12 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = DevHUD, meta=(ShowOnlyInnerProperties))
 	TArray<FNetworkPredictionDevHUD> DevHUDs;
 
+	virtual void PostInitProperties() override;
+	virtual void PostReloadConfig(FProperty* PropertyThatWasLoaded) override;
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
+
+private:
+	void WarnIfTickGroupsMisordered() const;
 };
