@@ -129,7 +129,12 @@ public class DownloadManager
 	{
 		assert IsInForeground();
 		
-		return WorkManager.getInstance(context).enqueueUniqueWork(WorkName, ExistingWorkPolicy.KEEP, new OneTimeWorkRequest.Builder(Worker.class)
+		return EnqueueWorker(context, ExistingWorkPolicy.KEEP);
+	}
+
+	static ListenableFuture<Operation.State.SUCCESS> EnqueueWorker(@NonNull Context context, @NonNull ExistingWorkPolicy existingWorkPolicy)
+	{
+		return WorkManager.getInstance(context).enqueueUniqueWork(WorkName, existingWorkPolicy, new OneTimeWorkRequest.Builder(Worker.class)
 			.setBackoffCriteria(BackoffPolicy.EXPONENTIAL, InitialBackoffDelayInSeconds, TimeUnit.SECONDS)
 			.build()).getResult();
 	}
@@ -400,6 +405,9 @@ public class DownloadManager
 			CellularNetworkPreferences.unregisterOnSharedPreferenceChangeListener(this);
 
 			NetworkChangedManager.getInstance().removeListener(this);
+
+			// The pause reasons live on this Task, so a pause it set must not outlive it.
+			FetchManager.ClearPausedAllDownloads();
 		}
 
 		@MainThread
@@ -685,10 +693,8 @@ public class DownloadManager
 		{
 			Handler.post(() ->
 			{
-				if (Task != null)
+				if (Task == this)
 				{
-					assert Task == this;
-
 					NetworkTransportType = networkTransportType;
 					bIsNetworkMetered = isNetworkMetered;
 					
@@ -711,10 +717,8 @@ public class DownloadManager
 		{
 			Handler.post(() ->
 			{
-				if (Task != null)
+				if (Task == this)
 				{
-					assert Task == this;
-					
 					if (!bIsNetworkLost)
 					{
 						if (IsResumable())
@@ -750,6 +754,13 @@ public class DownloadManager
 	public static class Worker extends ListenableWorker implements CallbackToFutureAdapter.Resolver<ListenableWorker.Result>, Runnable
 	{
 		CallbackToFutureAdapter.Completer<ListenableWorker.Result> Completer;
+
+		// Foreground service start in flight, main thread only. Resume() does not start another while it is set.
+		ListenableFuture<Void> Future;
+
+		// Foreground service starts refused since the last successful start or Resume(). Non-zero means a start is pending: the first refusal
+		// gets one immediate retry if the activity is already visible, any further one waits for Resume(), so a refused start cannot spin.
+		int RefusedForegroundStarts;
 
 		long StartTimeMs;
 		static final long MaxRuntimeMs = TimeUnit.HOURS.toMillis(5) + TimeUnit.MINUTES.toMillis(30); // 5.5 hrs, before Android's 6hr foreground service limit
@@ -985,6 +996,7 @@ public class DownloadManager
 			NotificationDescription.Indeterminate = value < 0;
 		}
 		
+		@MainThread
 		public void AllComplete(Result result)
 		{
 			Handler.removeCallbacks(this);
@@ -1070,6 +1082,18 @@ public class DownloadManager
 				Task.Worker = this;
 				Task.EnqueueWorkerFuture = null;
 
+				// Task.Pause() parks the downloads while no Worker is attached; Resume() only lifts that while Worker == null, so lift it here.
+				if (Task.bIsPaused)
+				{
+					Task.bIsPaused = false;
+
+					if (Task.IsResumable())
+					{
+						Log.debug("Worker attached, resuming");
+						Task.FetchManager.ResumeAllDownloads();
+					}
+				}
+
 				run();
 			}
 			else
@@ -1098,32 +1122,75 @@ public class DownloadManager
 
 		@MainThread
 		@Override
+		@SuppressLint("InlinedApi")
 		public void run()
 		{
 			if (Task != null && Task.Worker == this)
 			{
 				if (System.currentTimeMillis() - StartTimeMs > MaxRuntimeMs)
 				{
-					Log.error("Worker exceeded maximum runtime of 5.5 hours. Forcing retry to avoid foreground service timeout.");
-					Task.AllComplete();
+					// The completion callbacks run under the downloader monitor, so holding it here makes the request count authoritative: a download
+					// finishing right now is either already counted, or is cancelled by Stop() and completes from the whole file once the replacement
+					// restarts it. Without that, a completion posted in between would find the Task disposed and its notification would be lost.
+					// The FetchManager monitor comes first because Stop() takes it, and that is the order every other holder of both uses.
+					synchronized (Task.FetchManager)
+					{
+						synchronized (Task.FetchManager.SyncRoot())
+						{
+							if (Task.RequestCount.get() == 0)
+							{
+								Task.AllComplete();
+							}
+							else
+							{
+								Log.error("Worker exceeded maximum runtime of 5.5 hours. Handing off to a replacement Worker to avoid the foreground service timeout.");
+
+								// APPEND_OR_REPLACE starts the replacement as soon as this Worker completes; the game-process downloads keep running across the
+								// hand-off. A background-only process restarts from disk instead, which is also what gives a request that ran out of retries another attempt.
+								EnqueueWorker(getApplicationContext(), ExistingWorkPolicy.APPEND_OR_REPLACE);
+								Task.Worker = null;
+								if (!IsInForeground())
+								{
+									Task.Stop();
+								}
+								AllComplete(Result.success());
+							}
+						}
+					}
+
 					return;
 				}
 
-				@SuppressLint("InlinedApi")
-				ListenableFuture<Void> future = setForegroundAsync(new ForegroundInfo(NotificationDescription.NotificationID, CreateNotification(getApplicationContext()), android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC));
-				future.addListener(() ->
+				Future = setForegroundAsync(new ForegroundInfo(NotificationDescription.NotificationID, CreateNotification(getApplicationContext()), android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC));
+				Future.addListener(() ->
 				{
 					try
 					{
-						future.get();
-						
-						Handler.postDelayed(this, 500);
+						Future.get();
+
+						// Runs on the main thread. The Worker may have been cancelled or handed off by now, so only re-arm while still attached.
+						if (Task != null && Task.Worker == this)
+						{
+							Future = null;
+
+							RefusedForegroundStarts = 0;
+							Handler.postDelayed(this, 500);
+						}
 					}
 					catch (Throwable t)
 					{
 						if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && t instanceof ExecutionException e && e.getCause() instanceof ForegroundServiceStartNotAllowedException)
 						{
-							Log.debug("Not allowed to start as a foreground service");
+							Log.debug("Not allowed to start as a foreground service, deferring until the activity resumes");
+
+							if (++RefusedForegroundStarts == 1 && !GameActivity.IsActivityPaused())
+							{
+								run();
+							}
+							else
+							{
+								Future = null;
+							}
 						}
 						else
 						{
@@ -1135,7 +1202,7 @@ public class DownloadManager
 							}
 						}
 					}
-				}, Runnable::run);
+				}, Handler::post);
 			}
 		}
 	}
@@ -1319,9 +1386,18 @@ public class DownloadManager
 	@MainThread
 	public static void Resume()
 	{
-		if (Task != null && Task.Worker == null)
+		if (Task != null)
 		{
-			Task.Resume();
+			if (Task.Worker == null)
+			{
+				Task.Resume();
+			}
+			else if (Task.Worker.Future == null && Task.Worker.RefusedForegroundStarts > 0)
+			{
+				// The activity is visible now, so the foreground service start that was refused earlier is allowed.
+				Task.Worker.RefusedForegroundStarts = 0;
+				Task.Worker.run();
+			}
 		}
 	}
 

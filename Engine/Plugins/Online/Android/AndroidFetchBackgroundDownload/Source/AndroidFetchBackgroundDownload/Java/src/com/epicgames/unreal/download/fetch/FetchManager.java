@@ -222,6 +222,14 @@ public class FetchManager
 		AsyncDownloader.ResumeAll();
 	}
 
+	public synchronized void ClearPausedAllDownloads()
+	{
+		if (AsyncDownloader == null) {
+			return;
+		}
+		AsyncDownloader.ClearPausedAll();
+	}
+
 	public synchronized void CancelDownload(String DestinationLocation)
 	{
 		if (AsyncDownloader == null) {

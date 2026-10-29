@@ -111,13 +111,13 @@ public class AsyncDownloader {
 		if (Entry == null) {
 			return;
 		}
-		if (Entry.State == EState.PAUSED || Entry.bFinishing) {	// bFinishing: complete on disk, final flush running; nothing to pause
-			//Log.debug("Pause: Id=" + Id + " is already paused, ignoring call");
-			return;
-		}
 		if (userPaused)
 		{
 			Entry.UserPaused = true;
+		}
+		if (Entry.State == EState.PAUSED || Entry.bFinishing) {	// bFinishing: complete on disk, final flush running; nothing to pause
+			//Log.debug("Pause: Id=" + Id + " is already paused, ignoring call");
+			return;
 		}
 		Call c = Entry.currentCall;
 		if (c != null) {
@@ -169,6 +169,11 @@ public class AsyncDownloader {
 		for (DownloadEntry Entry : Entries.values()) {
 			Resume(Entry.Request.Id, false);
 		}
+	}
+
+	// Drops the global pause without restarting anything, for a Task that is going away.
+	public synchronized void ClearPausedAll() {
+		PausedAll.set(false);
 	}
 
 	public synchronized void Cancel(String Id) {
@@ -582,6 +587,11 @@ public class AsyncDownloader {
 		}
 		if (PausedAll.get()) {
 			//Log.debug("StartOrQueue: PausedAll set to true, not starting on Id " + Entry.Request.Id);
+			// Park it: ResumeAll only restarts PAUSED entries.
+			if (Entry.State != EState.PAUSED) {
+				Entry.State = EState.PAUSED;
+				Entry.Listener.OnPaused(Entry.Request.Id);
+			}
 			return;
 		}
 		if (Entry.currentCall != null) {
