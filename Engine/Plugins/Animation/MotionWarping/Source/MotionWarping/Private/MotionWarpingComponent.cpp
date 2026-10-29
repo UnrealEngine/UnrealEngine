@@ -188,7 +188,11 @@ FTransform UMotionWarpingUtilities::CalculateRootTransformRelativeToWarpPointAtT
 		{
 			const FBoneContainer& FullBoneContainer = AnimInstance->GetRequiredBones();
 			const int32 BoneIndex = FullBoneContainer.GetPoseBoneIndexForBoneName(WarpPointBoneName);
-			if (BoneIndex != INDEX_NONE)
+			if (BoneIndex == 0)
+			{
+				return FTransform::Identity;
+			}
+			else if (BoneIndex != INDEX_NONE)
 			{
 				TArray<FBoneIndexType> RequiredBoneIndexArray = { 0, (FBoneIndexType)BoneIndex };
 				FullBoneContainer.GetReferenceSkeleton().EnsureParentsExistAndSort(RequiredBoneIndexArray);
@@ -200,9 +204,10 @@ FTransform UMotionWarpingUtilities::CalculateRootTransformRelativeToWarpPointAtT
 
 				// Inverse of mesh's relative rotation. Used to convert root and warp point in the animation from Y forward to X forward
 				const FTransform MeshCompRelativeRotInverse = FTransform(Character.GetBaseRotationOffset().Inverse());
+				const FCompactPoseBoneIndex WarpPointCompactIndex = LimitedBoneContainer.MakeCompactPoseIndex(FMeshPoseBoneIndex(BoneIndex));
 
 				const FTransform RootTransform = MeshCompRelativeRotInverse * Pose.GetComponentSpaceTransform(FCompactPoseBoneIndex(0));
-				const FTransform WarpPointTransform = MeshCompRelativeRotInverse * Pose.GetComponentSpaceTransform(FCompactPoseBoneIndex(1));
+				const FTransform WarpPointTransform = MeshCompRelativeRotInverse * Pose.GetComponentSpaceTransform(WarpPointCompactIndex);
 				return RootTransform.GetRelativeTransform(WarpPointTransform);
 			}
 		}
@@ -220,7 +225,11 @@ FTransform UMotionWarpingUtilities::CalculateRootTransformRelativeToWarpPointAtT
 		{
 			const FBoneContainer& FullBoneContainer = AnimInstance->GetRequiredBones();
 			const int32 BoneIndex = FullBoneContainer.GetPoseBoneIndexForBoneName(WarpPointBoneName);
-			if (BoneIndex != INDEX_NONE)
+			if (BoneIndex == 0)
+			{
+				return FTransform::Identity;
+			}
+			else if (BoneIndex != INDEX_NONE)
 			{
 				TArray<FBoneIndexType> RequiredBoneIndexArray = { 0, (FBoneIndexType)BoneIndex };
 				FullBoneContainer.GetReferenceSkeleton().EnsureParentsExistAndSort(RequiredBoneIndexArray);
@@ -232,9 +241,10 @@ FTransform UMotionWarpingUtilities::CalculateRootTransformRelativeToWarpPointAtT
 
 				// Inverse of mesh's relative rotation. Used to convert root and warp point in the animation from Y forward to X forward
 				const FTransform MeshCompRelativeRotInverse = FTransform(WarpingAdapter.GetBaseVisualRotationOffset().Inverse());
+				const FCompactPoseBoneIndex WarpPointCompactIndex = LimitedBoneContainer.MakeCompactPoseIndex(FMeshPoseBoneIndex(BoneIndex));
 
 				const FTransform RootTransform = MeshCompRelativeRotInverse * Pose.GetComponentSpaceTransform(FCompactPoseBoneIndex(0));
-				const FTransform WarpPointTransform = MeshCompRelativeRotInverse * Pose.GetComponentSpaceTransform(FCompactPoseBoneIndex(1));
+				const FTransform WarpPointTransform = MeshCompRelativeRotInverse * Pose.GetComponentSpaceTransform(WarpPointCompactIndex);
 				return RootTransform.GetRelativeTransform(WarpPointTransform);
 			}
 		}
