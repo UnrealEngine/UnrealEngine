@@ -69,6 +69,10 @@ public:
 	UPROPERTY(EditAnywhere, Transient, Category = Config, meta = (DisplayPriority = "30"))
 	uint32 ProfileIndex = 0;
 
+	// If true, bypasses the mix from being mixed into its control buses (mix remains active and computed, including its Duration timer).
+	UPROPERTY(EditAnywhere, Category = Config, meta = (DisplayPriority = "5"), BlueprintReadWrite)
+	bool bBypass = false;
+
 	// Once activated, the mix will start a timer for the given duration (seconds).
 	// When the timer ends, the mix will be deactivated.
 	// As a result, the attack time is included in this duration, but not the release time.

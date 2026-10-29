@@ -253,6 +253,18 @@ public:
 	// */
 	static UE_API void DeactivateBusMixByID(const UObject* WorldContextObject, uint32 MixID);
 
+	/** Sets whether a modulation bus mix is bypassed. A bypassed mix remains active and computed (including its Duration timer), but is not mixed into its buses.
+	 * Applies to the active instance without resetting its timer or retriggering its attack. Does nothing if the mix is inactive, and does not change the
+	 * mix asset, so the next activation uses the asset's Bypass value.
+	 * @param Mix - Mix to bypass
+	 * @param bBypass - Whether the mix is bypassed
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Audio|Modulation", DisplayName = "Set Control Bus Mix Bypass", meta = (
+		WorldContext = "WorldContextObject",
+		Keywords = "modulation modulator bypass")
+	)
+	static UE_API void SetBusMixBypass(const UObject* WorldContextObject, USoundControlBusMix* Mix, bool bBypass);
+
 	/** Deactivates a modulation generator. Does nothing if an instance of the provided generator is already inactive.
 	 * @param Generator - Generator to activate
 	 */

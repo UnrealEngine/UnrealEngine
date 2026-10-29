@@ -93,6 +93,9 @@ namespace AudioModulation
 
 		UE_API void UpdateMix(const TArray<FSoundControlBusMixStage>& InStages, USoundControlBusMix& InOutMix, bool bInUpdateObject = false, float InFadeTime = -1.0f, double Duration = -1.0, bool bRetriggerOnActivation = false);
 		UE_API void UpdateMix(const USoundControlBusMix& InMix, float InFadeTime = -1.0f);
+
+		// Sets whether the active mix is bypassed, without re-enabling it (so its timer is not reset nor its attack retriggered)
+		UE_API void SetBusMixBypass(const USoundControlBusMix& InBusMix, bool bInBypass);
 		UE_API void UpdateMixByFilter(const FString& InAddressFilter, const TSubclassOf<USoundModulationParameter>& InParamClassFilter, USoundModulationParameter* InParamFilter, float Value, float FadeTime, USoundControlBusMix& InOutMix, bool bInUpdateObject = false);
 
 		UE_API void SoloBusMix(const USoundControlBusMix& InBusMix);

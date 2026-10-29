@@ -144,6 +144,9 @@ namespace AudioModulation
 		 */
 		void UpdateMix(const USoundControlBusMix& InMix, float InFadeTime = -1.0f);
 
+		/* Sets whether the active mix is bypassed, without re-enabling it (so its timer is not reset nor its attack retriggered). */
+		void SetBusMixBypass(const USoundControlBusMix& InBusMix, bool bInBypass);
+
 		/* Sets the global bus mix value if over the prescribed time. If FadeTime is non-positive, applies the value immediately. */
 		void SetGlobalBusMixValue(USoundControlBus& Bus, float Value, float FadeTime = -1.0f);
 
@@ -427,6 +430,7 @@ namespace AudioModulation
 		}
 
 		void UpdateMix(const USoundControlBusMix& InMix, float InFadeTime = -1.0f) { }
+		void SetBusMixBypass(const USoundControlBusMix& InBusMix, bool bInBypass) { }
 		void UpdateMix(const TArray<FSoundControlBusMixStage>& InStages, USoundControlBusMix& InOutMix, bool bUpdateObject = false, float InFadeTime = -1.0f) { }
 		void UpdateMixByFilter(const FString& InAddressFilter, const TSubclassOf<USoundModulationParameter>& InParamClassFilter, USoundModulationParameter* InParamFilter, float InValue, float InFadeTime, USoundControlBusMix& InOutMix, bool bUpdateObject = false) { }
 		void UpdateModulator(const USoundModulatorBase& InModulator) { }

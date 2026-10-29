@@ -183,6 +183,16 @@ void USoundControlBusMix::PostEditChangeChainProperty(FPropertyChangedChainEvent
 
 void USoundControlBusMix::OnPropertyChanged(FProperty* Property, EPropertyChangeType::Type InChangeType)
 {
+	// Bypass is applied on its own, as updating the whole mix would reset its timer and retrigger its attack
+	if (Property && Property->GetFName() == GET_MEMBER_NAME_CHECKED(USoundControlBusMix, bBypass))
+	{
+		AudioModulation::IterateModulationManagers([this](AudioModulation::FAudioModulationManager& OutModulation)
+		{
+			OutModulation.SetBusMixBypass(*this, bBypass);
+		});
+		return;
+	}
+
 	if (Property)
 	{
 		if (InChangeType == EPropertyChangeType::Interactive || InChangeType == EPropertyChangeType::ValueSet)

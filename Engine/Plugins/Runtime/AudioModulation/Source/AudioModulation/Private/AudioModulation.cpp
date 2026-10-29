@@ -198,6 +198,11 @@ namespace AudioModulation
 		ModSystem->UpdateMix(InMix, InFadeTime);
 	}
 
+	void FAudioModulationManager::SetBusMixBypass(const USoundControlBusMix& InBusMix, bool bInBypass)
+	{
+		ModSystem->SetBusMixBypass(InBusMix, bInBypass);
+	}
+
 	void FAudioModulationManager::UpdateMixByFilter(const FString& InAddressFilter, const TSubclassOf<USoundModulationParameter>& InParamClassFilter, USoundModulationParameter* InParamFilter, float Value, float FadeTime, USoundControlBusMix& InOutMix, bool bInUpdateObject)
 	{
 		ModSystem->UpdateMixByFilter(InAddressFilter, InParamClassFilter, InParamFilter, Value, FadeTime, InOutMix, bInUpdateObject);

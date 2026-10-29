@@ -54,6 +54,7 @@ namespace AudioModulation
 		, InBusMix.GetUniqueID())
 		, Duration(InBusMix.Duration)
 		, bRetriggerOnActivation(InBusMix.bRetriggerOnActivation)
+		, bBypass(InBusMix.bBypass)
 	{
 		for (const FSoundControlBusMixStage& Stage : InBusMix.MixStages)
 		{
@@ -76,6 +77,7 @@ namespace AudioModulation
 		, Stages(MoveTemp(InBusMixSettings.Stages))
 		, Duration(InBusMixSettings.Duration)
 		, bRetriggerOnActivation(InBusMixSettings.bRetriggerOnActivation)
+		, bBypass(InBusMixSettings.bBypass)
 	{
 	}
 
@@ -143,7 +145,8 @@ namespace AudioModulation
 
 		Duration = InSettings.Duration;
 		bRetriggerOnActivation = InSettings.bRetriggerOnActivation;
-		
+		bBypass = InSettings.bBypass;
+
 		// Cache stages to avoid releasing stage state (and potentially referenced bus state) when re-enabling
 		FStageMap CachedStages = Stages;
 		Stages.Reset();
@@ -226,6 +229,16 @@ namespace AudioModulation
 		}
 	}
 
+	bool FModulatorBusMixProxy::IsBypassed() const
+	{
+		return bBypass;
+	}
+
+	void FModulatorBusMixProxy::SetBypass(bool bInBypass)
+	{
+		bBypass = bInBypass;
+	}
+
 	void FModulatorBusMixProxy::Update(const double InElapsed, FBusProxyMap& OutProxyMap)
 	{
 		if (Status == EStatus::Enabled && Duration >= 0)
@@ -262,7 +275,11 @@ namespace AudioModulation
 				{
 					bRequestStop = false;
 				}
-				BusProxy->MixIn(CurrentValue);
+
+				if (!bBypass)
+				{
+					BusProxy->MixIn(CurrentValue);
+				}
 			}
 		}
 

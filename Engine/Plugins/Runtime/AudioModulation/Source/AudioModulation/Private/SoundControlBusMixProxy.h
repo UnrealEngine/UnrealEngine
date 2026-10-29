@@ -43,6 +43,7 @@ namespace AudioModulation
 
 		double Duration = -1.0;
 		bool bRetriggerOnActivation = false;
+		bool bBypass = false;
 	};
 
 	class FModulatorBusMixStageProxy : public TModulatorBase<FBusId>
@@ -79,6 +80,11 @@ namespace AudioModulation
 
 		void SetEnabled();
 		void SetStopping();
+
+		// A bypassed mix remains active and computed, but is not mixed into its buses
+		bool IsBypassed() const;
+		void SetBypass(bool bInBypass);
+
 		// Set stage and Mix Config settings. This does not enable/activate the mix; for that, use SetEnabled
 		void SetMixData(const TArray<FModulatorBusMixStageSettings>& InStages, float InFadeTime, const FString& BusMixName, double InDuration, bool bInRetriggerOnActivation);
 
@@ -100,6 +106,7 @@ namespace AudioModulation
 		double Duration = -1.0;
 		double TimeRemaining = 0.0;
 		bool bRetriggerOnActivation = false;
+		bool bBypass = false;
 
 		TArray<float> StageValues;
 		

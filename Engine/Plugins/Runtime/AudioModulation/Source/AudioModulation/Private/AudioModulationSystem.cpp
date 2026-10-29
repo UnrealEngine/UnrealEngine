@@ -898,7 +898,7 @@ namespace AudioModulation
 			TraceActivateModulatorMessage(InModulatorId, InModulatorTraceType, *(InModulatorProxy.GetPath().ToString()));
 		}
 
-		// Note: ControlBusMixes do not output a single value, nor can they be bypassed. Therefore using a compile time conditional to allow for flexible message data.
+		// Note: ControlBusMixes do not output a single value. Therefore using a compile time conditional to allow for flexible message data.
 		if constexpr (std::is_same_v<TModulatorProxy, FModulatorBusMixProxy>)
 		{
 			UE_TRACE_LOG(Audio, UpdateModulatorTraceMessage, AudioMixerChannel)
@@ -906,7 +906,7 @@ namespace AudioModulation
 			<< UpdateModulatorTraceMessage.Timestamp(FPlatformTime::Cycles64())
 			<< UpdateModulatorTraceMessage.ModulatorId(InModulatorId)
 			<< UpdateModulatorTraceMessage.ModulatorValue(0) // Note: BusMixes do not output a single value
-			<< UpdateModulatorTraceMessage.IsBypassed(false) // Note: BusMixes can not be bypassed
+			<< UpdateModulatorTraceMessage.IsBypassed(InModulatorProxy.IsBypassed())
 			<< UpdateModulatorTraceMessage.ContributingModulatorIds(InContributingModulatorIds.GetData(), InContributingModulatorIds.Num())
 			<< UpdateModulatorTraceMessage.ContributingModulatorValues(InContributingModulatorValues.GetData(), InContributingModulatorValues.Num());
 		}
@@ -1222,6 +1222,17 @@ namespace AudioModulation
 				UE_LOGF(LogAudioModulation, Verbose, "Update to '%ls' Ignored: Control Bus Mix is inactive.", *MixSettings.GetName().ToString());
 			}
 #endif // !UE_BUILD_SHIPPING
+		});
+	}
+
+	void FAudioModulationSystem::SetBusMixBypass(const USoundControlBusMix& InBusMix, bool bInBypass)
+	{
+		RunCommandOnProcessingThread([this, BusMixId = static_cast<FBusMixId>(InBusMix.GetUniqueID()), bInBypass]()
+		{
+			if (FModulatorBusMixProxy* MixProxy = RefProxies.BusMixes.Find(BusMixId))
+			{
+				MixProxy->SetBypass(bInBypass);
+			}
 		});
 	}
 

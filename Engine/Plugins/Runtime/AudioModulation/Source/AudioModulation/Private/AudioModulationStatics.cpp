@@ -396,6 +396,20 @@ void UAudioModulationStatics::DeactivateBusMix(const UObject* WorldContextObject
 	}
 }
 
+void UAudioModulationStatics::SetBusMixBypass(const UObject* WorldContextObject, USoundControlBusMix* BusMix, bool bBypass)
+{
+	if (!BusMix)
+	{
+		return;
+	}
+
+	UWorld* World = GetAudioWorld(WorldContextObject);
+	if (AudioModulation::FAudioModulationManager* ModSystem = GetModulation(World))
+	{
+		ModSystem->SetBusMixBypass(*BusMix, bBypass);
+	}
+}
+
 void UAudioModulationStatics::DeactivateBusMixByID(const UObject* WorldContextObject, uint32 MixID)
 {
 	UWorld* World = GetAudioWorld(WorldContextObject);
