@@ -4,12 +4,15 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.Metrics;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using HordeServer.Utilities;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 
@@ -22,6 +25,7 @@ namespace HordeServer.Server
 	public sealed class ExceptionLoggingMiddleware
 	{
 		const string ExceptionTypeTag = "exception.type";
+		const string ErrorTypeTag = "error.type";
 
 		readonly RequestDelegate _next;
 		readonly ILogger<ExceptionLoggingMiddleware> _logger;
@@ -41,7 +45,21 @@ namespace HordeServer.Server
 			_logger = logger;
 			_requestAbortedCounter = meter.CreateCounter<int>("horde.http.request_aborted", description: "Number of exceptions excluded from error logging because the client aborted the request.");
 		}
-		
+
+		/// <summary>
+		/// Creates options for ASP.NET's exception handler middleware. The handler does not log exceptions that this middleware has
+		/// already logged, so each unhandled exception is only logged once.
+		/// </summary>
+		/// <param name="exceptionHandlingPath">Path to re-execute the request with to produce the error response</param>
+		public static ExceptionHandlerOptions CreateExceptionHandlerOptions(string exceptionHandlingPath)
+		{
+			return new ExceptionHandlerOptions
+			{
+				ExceptionHandlingPath = exceptionHandlingPath,
+				SuppressDiagnosticsCallback = context => context.HttpContext.Items.ContainsKey(LoggedContextKey)
+			};
+		}
+
 		/// <summary>
 		/// Invokes the next middleware and logs any unhandled exception with request method, path, and trace identifier for correlation.
 		/// </summary>
@@ -69,13 +87,28 @@ namespace HordeServer.Server
 				if (MongoOperationComments.IsTimeLimitExceeded(ex))
 				{
 					_logger.LogWarning(ex, "Database operation exceeded its time limit for {Method} {Path}: {ExceptionMessage}", context.Request.Method, context.Request.Path, ex.Message);
-					context.Items[LoggedContextKey] = true;
+					MarkLogged(context, ex);
 					throw;
 				}
 
 				_logger.LogError(ex, "Unhandled exception for {Method} {Path}: {ExceptionMessage}", context.Request.Method, context.Request.Path, ex.Message);
-				context.Items[LoggedContextKey] = true;
+				MarkLogged(context, ex);
 				throw;
+			}
+		}
+
+		/// <summary>
+		/// Records that an exception has been logged, so ASP.NET's exception handler skips its diagnostics for it. Those diagnostics
+		/// include the error.type tag on the http.server.request.duration metric, so the tag is added here instead.
+		/// </summary>
+		static void MarkLogged(HttpContext context, Exception ex)
+		{
+			context.Items[LoggedContextKey] = true;
+
+			IHttpMetricsTagsFeature? metricsTagsFeature = context.Features.Get<IHttpMetricsTagsFeature>();
+			if (metricsTagsFeature != null && !metricsTagsFeature.Tags.Any(x => x.Key.Equals(ErrorTypeTag, StringComparison.Ordinal)))
+			{
+				metricsTagsFeature.Tags.Add(new KeyValuePair<string, object?>(ErrorTypeTag, ex.GetType().FullName));
 			}
 		}
 	}

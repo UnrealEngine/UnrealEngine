@@ -1031,7 +1031,10 @@ namespace HordeServer
 			}
 			
 			app.UseReverseProxyDetection();
-			app.UseExceptionHandler("/api/v1/exception");
+
+			// The exception handler skips its own log for exceptions that ExceptionLoggingMiddleware has logged, so the middleware
+			// must stay inside it
+			app.UseExceptionHandler(ExceptionLoggingMiddleware.CreateExceptionHandlerOptions("/api/v1/exception"));
 			app.UseMiddleware<ExceptionLoggingMiddleware>();
 
 			DirectoryReference dashboardDir = DirectoryReference.Combine(ServerApp.AppDir, "DashboardApp");
