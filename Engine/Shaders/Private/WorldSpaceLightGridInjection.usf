@@ -1,0 +1,135 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Common.ush"
+#include "/Engine/Shared/LightDefinitions.h"
+#include "LightData.ush"
+#include "IntersectionUtils.ush"
+
+uint NumLights;
+float3 LightGridTranslatedBoundMin;
+float3 LightGridTranslatedBoundMax;
+uint LightGridResolution;
+uint LightGridMaxCount;
+uint LightGridAxis;
+StructuredBuffer<float4> ForwardLightBuffer;
+StructuredBuffer<int> LightIndices;
+RWTexture2DArray<uint> RWLightGrid;
+RWBuffer<uint> RWLightGridData;
+
+#define RECT_TEST 2 // 0: half-space only
+                    // 1: barndoors (planes only)
+					// 2: barndoors+aabb culling
+
+#define CONE_TEST 1 // 0: test against cone AABB
+					// 1: accurate cone/aabb test
+
+FForwardLightData LoadForwardLightData(uint LightIndex)
+{
+	const uint LightBaseIndex = LightIndex * FORWARD_LIGHT_DATA_STRIDE;
+
+	FForwardLightData Out = (FForwardLightData)0;
+	Out.LightPositionAndInvRadius                      = ForwardLightBuffer[LightBaseIndex + 0];
+	Out.LightColorAndIdAndFalloffExponentAndRayEndBias = ForwardLightBuffer[LightBaseIndex + 1];
+	Out.LightDirectionAndSceneInfoExtraDataPacked      = ForwardLightBuffer[LightBaseIndex + 2];
+	Out.SpotAnglesAndSourceRadiusPacked                = ForwardLightBuffer[LightBaseIndex + 3];
+	Out.LightTangentAndIESDataAndSpecularScale         = ForwardLightBuffer[LightBaseIndex + 4];
+	Out.RectData                                       = ForwardLightBuffer[LightBaseIndex + 5].xyz;
+	return Out;
+}
+
+/**
+ * Builds 3 world-space light grids along 3 axes
+ */
+[numthreads(THREADGROUPSIZE_X, THREADGROUPSIZE_Y, 1)]
+void WorldSpaceLightGridInjectionCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(DispatchThreadId.xy >= LightGridResolution) || DispatchThreadId.z >= 3)
+	{
+		return;
+	}
+	// figure out dimension of the 3d grid and the current ID to be filled
+	uint3 VoxelId = 0, VoxelRes = 1;
+	uint Axis = DispatchThreadId.z;
+	if (Axis != LightGridAxis && LightGridAxis < 3)
+	{
+		RWLightGrid[DispatchThreadId] = 0;
+		return;
+	}
+	switch (Axis)
+	{
+		case 0: VoxelId.yz = DispatchThreadId.xy; VoxelRes.yz = LightGridResolution; break;
+		case 1: VoxelId.xz = DispatchThreadId.xy; VoxelRes.xz = LightGridResolution; break;
+		case 2: VoxelId.xy = DispatchThreadId.xy; VoxelRes.xy = LightGridResolution; break;
+	}
+	// get bounding box of current voxel
+	float3 Lo = lerp(LightGridTranslatedBoundMin, LightGridTranslatedBoundMax, float3(VoxelId + 0) / float3(VoxelRes));
+	float3 Hi = lerp(LightGridTranslatedBoundMin, LightGridTranslatedBoundMax, float3(VoxelId + 1) / float3(VoxelRes));
+
+	uint NumVisible = 0;
+	uint Offset = LightGridMaxCount * (Axis + 3 * (DispatchThreadId.x + LightGridResolution * DispatchThreadId.y));
+	for (uint ListIndex = 0; ListIndex < NumLights; ListIndex++)
+	{
+		const uint LightIndex = LightIndices[ListIndex];
+		const FForwardLightData LightData = LoadForwardLightData(LightIndex);
+
+		const uint LightType = UnpackLightType(UnpackLightSceneInfoExtraDataPacked(LightData));
+		const float3 Center = UnpackLightTranslatedWorldPosition(LightData);
+		const float Radius = 1.0f / UnpackLightInvRadius(LightData);
+		const float3 Normal = -UnpackLightDirection(LightData);
+
+		if (!AABBOverlapsSphere(Lo, Hi, Center, Radius))
+		{
+			// bounds don't overlap the sphere of influence
+			continue;
+		}
+
+		// reject against normal
+		if (LightType != LIGHT_TYPE_POINT)
+		{
+			if (IsBoxBehindPlane(Lo, Hi, Normal, Center))
+			{
+				continue;
+			}
+		}
+#if RECT_TEST > 0
+		if (LightType == LIGHT_TYPE_RECT)
+		{
+			// check barndoors
+			const FRectLightData RectLightData = UnpackRectLightData(
+				asuint(LightData.RectData.x),
+				asuint(LightData.RectData.y),
+				asuint(LightData.RectData.z));
+			if (RectLightData.BarnCosAngle > 0.035f)
+			{
+				const float HalfWidth = UnpackLightSourceRadius(LightData);
+				const float HalfHeight = UnpackLightSourceLength(LightData);
+				const float3 Tangent = LightData.LightTangentAndIESDataAndSpecularScale.xyz;
+
+				if (!AABBOverlapsRectLightFrustum(Lo, Hi, Center, Normal, Tangent, HalfWidth, HalfHeight, Radius, RectLightData.BarnCosAngle, RectLightData.BarnLength, RECT_TEST == 2))
+				{
+					continue;
+				}
+			}
+		}
+#endif
+		if (LightType == LIGHT_TYPE_SPOT)
+		{
+			const float CosOuter = GetLightSpotAngles(LightData).x;
+			if (!AABBOverlapsCurvedCone(Lo, Hi, Center, Normal, CosOuter, Radius, CONE_TEST == 0))
+			{
+				continue;
+			}
+		}
+
+		{
+			RWLightGridData[Offset + NumVisible] = LightIndex;
+			NumVisible++;
+			// TODO: handle overflow better?
+			if (NumVisible >= LightGridMaxCount)
+			{
+				break;
+			}
+		}
+	}
+	RWLightGrid[DispatchThreadId] = NumVisible;
+}

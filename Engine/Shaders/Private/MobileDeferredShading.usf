@@ -306,7 +306,8 @@ FDeferredLightData InitDeferredLightFromLightParameters(FLightShaderParameters I
 	Out.bSpotLight				= InLightType == LIGHT_TYPE_SPOT;
 	Out.bRectLight				= InLightType == LIGHT_TYPE_RECT;
 	Out.HairTransmittance		= InitHairTransmittanceData();
-	Out.ShadowedBits						= ShadowedBits;
+	Out.bCastShadows			= true;
+	Out.ShadowedBits			= ShadowedBits;
 
 	MobileOverrideDeferredLightParameters(Out);
 

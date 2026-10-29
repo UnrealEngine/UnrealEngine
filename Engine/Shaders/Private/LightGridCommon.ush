@@ -176,7 +176,7 @@ FForwardLightData GetForwardLightData_Internal(
 	// See PackVirtualShadowMapIdAndPrevLocalLightIndex
 	Out.VirtualShadowMapId                             = int(asuint(InData5.w) >> 16U) - 1;
 	Out.PrevLocalLightIndex                            = int(asuint(InData5.w) & 0xFFFF) - 1;
-	Out.LightSceneId                                   = int(Out.LightColorAndIdAndFalloffExponentAndRayEndBias.z);
+	Out.DebugLightSceneId                              = UnpackDebugLightSceneId(Out);
 
 #if (INSTANCED_STEREO || MOBILE_MULTI_VIEW)
 	if (EyeIndex != 0)
@@ -236,6 +236,71 @@ FLightViewData GetLightViewData(int LightId, uint EyeIndex)
 	return Out;
 }
 
+struct FWorldSpaceCulledLightList
+{
+	uint NumLights;
+	uint LightGridOffset;
+
+	uint GetNumLights()
+	{
+		return NumLights;
+	}
+
+	uint GetForwardLightIndex(uint LightNum)
+	{
+		return ForwardLightStruct.WorldSpaceLightDataGrid[LightGridOffset + LightNum];
+	}
+};
+
+/*
+ * Use a 2D grid built along the longest axes of the bounding boxes of all finite light sources.
+*/
+FWorldSpaceCulledLightList GetWorldSpaceCulledLightList(float3 TranslatedWorldPosition)
+{
+	FWorldSpaceCulledLightList Result = (FWorldSpaceCulledLightList)0;
+	Result.NumLights = 0;
+	Result.LightGridOffset = ~0u;
+
+	const uint Resolution = ForwardLightStruct.WorldSpaceLightGridResolution;
+	const float3 BoundMin = ForwardLightStruct.WorldSpaceLightGridBoundMin;
+	const float3 BoundMax = ForwardLightStruct.WorldSpaceLightGridBoundMax;
+
+	if (Resolution > 0 &&
+		all(BoundMin <= TranslatedWorldPosition) &&
+		all(TranslatedWorldPosition <= BoundMax))
+	{
+		const float3 P = TranslatedWorldPosition - BoundMin;
+		const float3 D = BoundMax - BoundMin;
+		const int2 UVx = clamp(int2(floor(Resolution * P.yz / D.yz)), 0, (int)Resolution - 1);
+		const int2 UVy = clamp(int2(floor(Resolution * P.xz / D.xz)), 0, (int)Resolution - 1);
+		const int2 UVz = clamp(int2(floor(Resolution * P.xy / D.xy)), 0, (int)Resolution - 1);
+
+		const uint LightGridNx = ForwardLightStruct.WorldSpaceLightGrid.Load(int4(UVx, 0, 0));
+		const uint LightGridNy = ForwardLightStruct.WorldSpaceLightGrid.Load(int4(UVy, 1, 0));
+		const uint LightGridNz = ForwardLightStruct.WorldSpaceLightGrid.Load(int4(UVz, 2, 0));
+
+		const uint LightGridAxis = ForwardLightStruct.WorldSpaceLightGridAxis;
+		const uint LightGridMaxCount = ForwardLightStruct.WorldSpaceLightGridMaxCount;
+
+		uint LightGridN = LightGridNx;
+		uint LightGridOffset = LightGridMaxCount * (0 + 3 * (UVx.x + UVx.y * Resolution));
+		if ((LightGridAxis >= 3 && LightGridNy < LightGridN) || LightGridAxis == 1)
+		{
+			LightGridN = LightGridNy;
+			LightGridOffset = LightGridMaxCount * (1 + 3 * (UVy.x + UVy.y * Resolution));
+		}
+		if ((LightGridAxis >= 3 && LightGridNz < LightGridN) || LightGridAxis == 2)
+		{
+			LightGridN = LightGridNz;
+			LightGridOffset = LightGridMaxCount * (2 + 3 * (UVz.x + UVz.y * Resolution));
+		}
+		Result.LightGridOffset = LightGridOffset;
+		Result.NumLights = min(LightGridN, LightGridMaxCount);
+	}
+
+	return Result;
+}
+
 /**
  * Helpers to pack/unpack the shadow mask for cluster shading and virtual shadow map
  * Currently hard-coded for 4 bits per light, up to 32 lights per pixel in a uint4
@@ -279,3 +344,34 @@ float UnpackShadowMask(uint4 InShadowMask, uint InLightIndex, float Dither)
 	return ShadowFactor;
 }
 
+// Wrapper on ConvertToDeferredLight(GetForwardLightData(ForwardLightIndex)) for lights handled by ray traced lighting
+FDeferredLightData GetRayTracedLightData(uint ForwardLightIndex, bool bApplyIndirectLightScale)
+{
+	FForwardLightData ForwardLightData = GetForwardLightData(ForwardLightIndex, /*EyeIndex*/ 0);
+	FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
+
+	if (bApplyIndirectLightScale)
+	{
+		LightData.Color *= UnpackLightIndirectLightScale(ForwardLightData);
+	}
+
+	// Ray traced lights don't use contact shadows, shadow maps or precomputed shadows
+	LightData.ShadowMapChannelMask = float4(0, 0, 0, 0);
+	LightData.ShadowedBits = 0;
+	LightData.ContactShadowLength = 0.0;
+	LightData.ContactShadowLengthInWS = false;
+	LightData.ContactShadowCastingIntensity = 1.0;
+	LightData.ContactShadowNonCastingIntensity = 0.0;
+
+	return LightData;
+}
+
+// Same as above, but forcing light data to a directional light so that compiler can simplify computations
+FDeferredLightData GetRayTracedDirectionalLightData(uint ForwardLightIndex, bool bApplyIndirectLightScale)
+{
+	FDeferredLightData LightData = GetRayTracedLightData(ForwardLightIndex, bApplyIndirectLightScale);
+	LightData.bRadialLight = false;
+	LightData.bInverseSquared = false;
+
+	return LightData;
+}

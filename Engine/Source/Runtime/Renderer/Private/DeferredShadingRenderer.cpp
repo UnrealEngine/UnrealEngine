@@ -1067,38 +1067,6 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 	return true;
 }
 
-void FDeferredShadingSceneRenderer::SetupRayTracingLightDataForViews(FRDGBuilder& GraphBuilder)
-{
-	if (!FamilyPipelineState[&FFamilyPipelineState::bRayTracing])
-	{
-		return;
-	}
-
-	const bool bPathTracingEnabled = ViewFamily.EngineShowFlags.PathTracing && FDataDrivenShaderPlatformInfo::GetSupportsPathTracing(Scene->GetShaderPlatform());
-
-	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
-	{
-		FViewInfo& View = Views[ViewIndex];
-
-		bool bBuildLightGrid = false;
-
-		// Path Tracing currently uses its own code to manage lights, so doesn't need to run this.
-		if (!bPathTracingEnabled)
-		{
-			if (Lumen::IsUsingRayTracingLightingGrid(ViewFamily, View, GetViewPipelineState(View).DiffuseIndirectMethod)
-				|| LumenRef::IsUsingRayTracingLightingGrid(View)
-				|| GetRayTracingTranslucencyOptions(View).bEnabled
-				|| ViewFamily.EngineShowFlags.RayTracingDebug)
-			{
-				bBuildLightGrid = true;
-			}
-		}
-
-		// The light data is built in TranslatedWorld space so must be built per view
-		View.RayTracingLightGridUniformBuffer = CreateRayTracingLightData(GraphBuilder, Scene, View, View.ShaderMap, bBuildLightGrid);
-	}
-}
-
 bool FDeferredShadingSceneRenderer::DispatchRayTracingWorldUpdates(FRDGBuilder& GraphBuilder, FRDGBufferRef& OutDynamicGeometryScratchBuffer, ERHIPipeline ResourceAccessPipelines)
 {
 	OutDynamicGeometryScratchBuffer = nullptr;
@@ -1352,6 +1320,30 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 }
 
 #endif // RHI_RAYTRACING
+
+bool FDeferredShadingSceneRenderer::ShouldBuildWorldSpaceLightGrid(const FViewInfo& View) const
+{
+#if RHI_RAYTRACING
+	if (!FamilyPipelineState[&FFamilyPipelineState::bRayTracing])
+	{
+		return false;
+	}
+
+	// Path Tracing currently uses its own code to manage lights, so doesn't need to run this.
+	const bool bPathTracingEnabled = ViewFamily.EngineShowFlags.PathTracing && FDataDrivenShaderPlatformInfo::GetSupportsPathTracing(Scene->GetShaderPlatform());
+	if (bPathTracingEnabled)
+	{
+		return false;
+	}
+
+	return Lumen::IsUsingRayTracingLightingGrid(ViewFamily, View, GetViewPipelineState(View).DiffuseIndirectMethod)
+		|| LumenRef::IsUsingRayTracingLightingGrid(View)
+		|| GetRayTracingTranslucencyOptions(View).bEnabled
+		|| ViewFamily.EngineShowFlags.RayTracingDebug;
+#else
+	return false;
+#endif
+}
 
 void FDeferredShadingSceneRenderer::BeginInitDynamicShadows(FRDGBuilder& GraphBuilder, FInitViewTaskDatas& TaskDatas, FInstanceCullingManager& InstanceCullingManager)
 {
@@ -3005,9 +2997,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		{
 			PreparePathTracingHeterogeneousVolumes(GraphBuilder, Scene, Views);
 		}
-
-		/** Should be called somewhere before "SetupRayTracingRenderingData" */
-		SetupRayTracingLightDataForViews(GraphBuilder);
 #endif
 
 		bool bHasMarkedTranslucencyVolume = false;

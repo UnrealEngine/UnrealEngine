@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LumenHardwareRayTracingCommon.h"
+#include "BasePassRendering.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
 #include "ShaderParameterStruct.h"
@@ -359,6 +360,8 @@ void FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironment(const FGlo
 	OutEnvironment.SetDefine(TEXT("LUMEN_HARDWARE_RAYTRACING"), 1);
 	OutEnvironment.SetDefine(TEXT("USE_LIGHT_FUNCTION_ATLAS"), 1);
 
+	FForwardLightingParameters::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
+
 	// GPU Scene definitions
 	OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
 }
@@ -443,7 +446,6 @@ void SetLumenHardwareRayTracingSharedParameters(
 	SharedParameters->FarFieldTLAS = View.GetRayTracingSceneLayerViewChecked(ERayTracingSceneLayer::FarField);
 
 	// Lighting data
-	SharedParameters->LightGridParameters = View.RayTracingLightGridUniformBuffer;
 	SharedParameters->ReflectionCapture = View.ReflectionCaptureUniformBuffer;
 	SharedParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
 	SharedParameters->LightFunctionAtlas = LightFunctionAtlas::BindGlobalParameters(GraphBuilder, View);

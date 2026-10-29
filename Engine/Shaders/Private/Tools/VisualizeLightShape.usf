@@ -94,7 +94,7 @@ void VisualizeLightShapeVS(
 
 	float3 TranslatedWorldPosition = GetLightShapeVertexTranslatedWorldPosition(LocalPosition, LightData);
 
-	VSToPS.LightSceneId = ForwardLightData.LightSceneId;
+	VSToPS.LightSceneId = ForwardLightData.DebugLightSceneId;
     OutPosition = mul(float4(TranslatedWorldPosition, 1.0), View.TranslatedWorldToClip);
 }
 

@@ -134,7 +134,6 @@ class FPostprocessContext;
 struct FVisibleDecal;
 struct FDecalViewInfo;
 class FDecalVisibilityTaskData;
-class FRayTracingLightGrid;
 class FRayTracingDecals;
 class FRayTracingLocalShaderBindingWriter;
 class FVirtualShadowMapClipmap;
@@ -756,6 +755,13 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT_WITH_CONSTRUCTOR(FForwardLightUniformParame
 	SHADER_PARAMETER(uint32, DirectionalLightLightFunctionAtlasLightIndex)
 	SHADER_PARAMETER(uint32, DirectionalLightAffectsTranslucentLighting)
 	SHADER_PARAMETER(FVector4f, PreViewTranslationOffsetISR)
+	SHADER_PARAMETER(FVector3f, WorldSpaceLightGridBoundMin)
+	SHADER_PARAMETER(FVector3f, WorldSpaceLightGridBoundMax)
+	SHADER_PARAMETER(uint32, WorldSpaceLightGridResolution)
+	SHADER_PARAMETER(uint32, WorldSpaceLightGridMaxCount)
+	SHADER_PARAMETER(uint32, WorldSpaceLightGridAxis)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<uint>, WorldSpaceLightGrid)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, WorldSpaceLightDataGrid)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, ForwardLightBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, NumCulledLightsGrid)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CulledLightDataGrid32Bit)
@@ -1722,7 +1728,6 @@ public:
 	TUniformBufferRef<FLumenHardwareRayTracingUniformBufferParameters> LumenHardwareRayTracingUniformBuffer;
 
 	// Common resources used for lighting in ray tracing effects
-	TRDGUniformBufferRef<FRayTracingLightGrid>			RayTracingLightGridUniformBuffer;
 	TRDGUniformBufferRef<FRayTracingDecals>				RayTracingDecalUniformBuffer;
 	bool												bHasRayTracingDecals = false;
 
@@ -2771,6 +2776,11 @@ protected:
 	 * NOTE: Also extracts the SimpleLights AND adds them to the sorted range (first sub-range). 
 	 */
 	void GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLights, bool bShadowedLightsInClustered = false);
+
+	/**
+	 * Whether to build world-space light grid, which allows to query lights outside of the view frustum
+	 */
+	virtual bool ShouldBuildWorldSpaceLightGrid(const FViewInfo& View) const { return false; }
 
 	/**
 	 * Register all lights with the light function atlas and updates it.

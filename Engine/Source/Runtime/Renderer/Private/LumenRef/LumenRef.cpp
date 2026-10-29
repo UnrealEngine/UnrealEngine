@@ -605,7 +605,6 @@ void LumenRef::SetRayTracingParameters(FRDGBuilder& GraphBuilder, const FViewInf
 	RayTracingParameters.NaniteRayTracing = Nanite::GetRayTracingUniformBuffer(GraphBuilder);
 	RayTracingParameters.RWInstanceHitCountBuffer = View.GetRayTracingInstanceHitCountUAV(GraphBuilder);
 	RayTracingParameters.ReflectionStruct = CreateReflectionUniformBuffer(GraphBuilder, View);
-	RayTracingParameters.LightGridParameters = View.RayTracingLightGridUniformBuffer;
 	RayTracingParameters.ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
 	RayTracingParameters.LightFunctionAtlas = LightFunctionAtlas::BindGlobalParameters(GraphBuilder, View);
 	RayTracingParameters.GBufferRayBias.X = CVarLumenRefGBufferRayBias.GetValueOnRenderThread();

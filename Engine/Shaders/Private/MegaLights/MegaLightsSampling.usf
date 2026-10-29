@@ -132,7 +132,7 @@ void SampleLight(
 		return;
 	}
 
-	const uint LightSceneId = ForwardLightData.LightSceneId;
+	const uint LightSceneId = ForwardLightData.DebugLightSceneId;
 	const int PrevForwardLightIndex = ForwardLightData.PrevLocalLightIndex;
 
 	if (UseLightFunctionAtlas == 0)
@@ -562,7 +562,7 @@ void GenerateLightSamplesCS(
 						if (DebugContext.bIsActive)
 						{
 							Newline(DebugContext);						
-							Print(DebugContext, ForwardLightData.LightSceneId, Select(ForwardLightData.LightSceneId == DebugLightId, FontSelected, FontValue), 9, 1);
+							Print(DebugContext, ForwardLightData.DebugLightSceneId, Select(ForwardLightData.DebugLightSceneId == DebugLightId, FontSelected, FontValue), 9, 1);
 							Print(DebugContext, LightSample.Weight, FontValue, 12);
 							Print(DebugContext, bWasHiddenInLastFrame ? 1u : 0u, FontValue, 10);
 							Print(DebugContext, LightSample.bGuidedAsVisible ? 1u : 0u, FontValue, 8);

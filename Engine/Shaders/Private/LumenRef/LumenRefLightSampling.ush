@@ -4,6 +4,7 @@
 
 #include "../RayTracing/RayTracingLightSampling.ush"
 #include "../ReflectionEnvironmentShared.ush"
+#include "../LightGridCommon.ush"
 #include "LumenRefRayTracing.ush"
 
 float3 SampleSky(float3 Direction)
@@ -85,8 +86,14 @@ FDeferredLightingSplit LumenRefGetSplitLighting(
 	float SurfaceShadow = 1.0;
 
 	FDeferredLightingSplit SplitLighting = GetDynamicLightingSplit(
-		TranslatedWorldPosition, CameraVector, GBufferData, AmbientOcclusion,
-		LightData, LightAttenuation, Dither, ScreenCoord,
+		TranslatedWorldPosition,
+		CameraVector,
+		GBufferData,
+		AmbientOcclusion,
+		LightData,
+		LightAttenuation,
+		Dither,
+		ScreenCoord,
 		SurfaceShadow);
 
 	if (LightData.IESAtlasIndex >= 0)
@@ -114,8 +121,7 @@ float3 SampleDirectLighting(
 {
 	float3 CameraVector = -ViewDirection;
 
-	FCulledLightList CullData = FCulledLightList::Create(TranslatedWorldPosition);
-	const uint NumLightsInGridCell = min(CullData.GetNumLights(), 16); //#LUMEN_REF_TODO: fix light grid and remove this min
+	FWorldSpaceCulledLightList CullData = GetWorldSpaceCulledLightList(TranslatedWorldPosition);
 
 	FLightSampler LightSampler;
 	LightSampler.LightIndex = LUMEN_REF_MAX_LIGHT_INDEX;
@@ -123,65 +129,77 @@ float3 SampleDirectLighting(
 	LightSampler.LightIndexRandom = RandSequence.Get1D();
 	LightSampler.WeightSum = 0.0;
 
-	for (uint GridLightIndex = 0; GridLightIndex < NumLightsInGridCell; ++GridLightIndex)
+	// Local lights
+	for (uint GridLightIndex = 0; GridLightIndex < CullData.NumLights; ++GridLightIndex)
 	{
-		uint Lit = 0;
-		uint LightIndex = CullData.GetLightIndex(GridLightIndex, Lit);
-
-		uint LightType = 0;
-		FDeferredLightData LightData = GetRayTracingDeferredLightData(LightIndex, /*bIndirectLighting*/ !bGBufferRay, LightType);
+		const uint LightIndex = CullData.GetForwardLightIndex(GridLightIndex);
+		const FDeferredLightData LightData = GetRayTracedLightData(LightIndex, /*bApplyIndirectLightScale*/ !bGBufferRay);
 
 		FDeferredLightingSplit SplitLighting = LumenRefGetSplitLighting(TranslatedWorldPosition, CameraVector, GBufferData, LightData);
-		AddLightSample(LightSampler, LightIndex, SplitLighting.LightingLuminance);
+		AddLightSample(LightSampler, LightIndex, /*SampleWeight*/ SplitLighting.LightingLuminance);
+	}
+
+	// Directional lights
+	for (uint DirectionalLightIndex = 0; DirectionalLightIndex < ForwardLightStruct.NumDirectionalLights; ++DirectionalLightIndex)
+	{
+		const uint LightIndex = ForwardLightStruct.DirectionalLightIndices[DirectionalLightIndex];
+		const FDeferredLightData LightData = GetRayTracedDirectionalLightData(LightIndex, /*bApplyIndirectLightScale*/ !bGBufferRay);
+
+		FDeferredLightingSplit SplitLighting = LumenRefGetSplitLighting(TranslatedWorldPosition, CameraVector, GBufferData, LightData);
+		AddLightSample(LightSampler, LightIndex, /*SampleWeight*/ SplitLighting.LightingLuminance);
 	}
 
 	float3 DirectLighting = 0.0;
 
 	if (LightSampler.LightIndex < LUMEN_REF_MAX_LIGHT_INDEX)
 	{
-		uint LightType = 0;
-		FDeferredLightData LightData = GetRayTracingDeferredLightData(LightSampler.LightIndex, /*bIndirectLighting*/ !bGBufferRay, LightType);
+		const FDeferredLightData LightData = GetRayTracedLightData(LightSampler.LightIndex, /*bApplyIndirectLightScale*/ !bGBufferRay);
 
-		float2 LightSampleUV = RandSequence.Get2D();
+		bool bRayHit = false;
 
-		FShadowRay ShadowRay = SampleAreaLightDirection(
-			LightData,
-			TranslatedWorldPosition,
-			LightSampleUV);
+		if (LightData.bCastShadows)
+		{
+			float2 LightSampleUV = RandSequence.Get2D();
 
-		FRayDesc Ray = (FRayDesc)0;
-		Ray.Origin = TranslatedWorldPosition;
-		Ray.Direction = ShadowRay.Direction;
-		Ray.TMin = 0.0;
-		Ray.TMax = max(ShadowRay.Distance - LightEndBias, 0.0);
+			FShadowRay ShadowRay = SampleAreaLightDirection(
+				LightData,
+				TranslatedWorldPosition,
+				LightSampleUV);
 
-		ApplyRayBias(Ray, GeometryWorldNormal, bGBufferRay ? GBufferRayBias : RayHitRayBias);
+			FRayDesc Ray = (FRayDesc)0;
+			Ray.Origin = TranslatedWorldPosition;
+			Ray.Direction = ShadowRay.Direction;
+			Ray.TMin = 0.0;
+			Ray.TMax = max(ShadowRay.Distance - LightEndBias, 0.0);
 
-		FRayCone RayCone = (FRayCone)0;
+			ApplyRayBias(Ray, GeometryWorldNormal, bGBufferRay ? GBufferRayBias : RayHitRayBias);
 
-		FRayTracedLightingContext RayContext = CreateRayTracedLightingContext(
-			RayCone,
-			uint2(0, 0),
-			0,
-			RAY_FLAG_NONE,
-			LUMEN_REF_MAX_TRAVERSAL_ITERATIONS,
-			/*bMeshSectionVisibilityTest*/ true);
+			FRayCone RayCone = (FRayCone)0;
 
-		RayContext.bAcceptFirstHitAndEndSearch = true;
-		RayContext.InstanceMask = RAY_TRACING_MASK_OPAQUE_SHADOW;
-		RayContext.bIsShadowRay = true;
-		RayContext.bForceOpaque = true;
+			FRayTracedLightingContext RayContext = CreateRayTracedLightingContext(
+				RayCone,
+				uint2(0, 0),
+				0,
+				RAY_FLAG_NONE,
+				LUMEN_REF_MAX_TRAVERSAL_ITERATIONS,
+				/*bMeshSectionVisibilityTest*/ true);
 
-		RayContext.HitGroupData = HitGroupData;
-		RayContext.RayTracingSceneMetadata = RayTracingSceneMetadata;
-		RayContext.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
+			RayContext.bAcceptFirstHitAndEndSearch = true;
+			RayContext.InstanceMask = RAY_TRACING_MASK_OPAQUE_SHADOW;
+			RayContext.bIsShadowRay = true;
+			RayContext.bForceOpaque = true;
 
-		FHitObjectRayResult TraceResult = TraceHitObject(TLAS, Ray, RayContext);
+			RayContext.HitGroupData = HitGroupData;
+			RayContext.RayTracingSceneMetadata = RayTracingSceneMetadata;
+			RayContext.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
 
-		if (!TraceResult.bHit)
+			FHitObjectRayResult TraceResult = TraceHitObject(TLAS, Ray, RayContext);
+			bRayHit = TraceResult.bHit;
+		}
+
+		if (!bRayHit)
 		{
 			FDeferredLightingSplit SplitLighting = LumenRefGetSplitLighting(TranslatedWorldPosition, CameraVector, GBufferData, LightData);
-
 			DirectLighting += (SplitLighting.DiffuseLighting.xyz + SplitLighting.SpecularLighting.xyz) * (LightSampler.WeightSum / LightSampler.LightWeight);
 		}
 	}

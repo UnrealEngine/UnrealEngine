@@ -1445,6 +1445,15 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 	const bool bUseLightFunctionAtlas = LightFunctionAtlas::IsEnabled(*Scene, ELightFunctionAtlasSystem::DeferredLighting);
 	bool bDynamicShadows = ViewFamily.EngineShowFlags.DynamicShadows && GetShadowQuality() > 0;
 
+	bool bIncludeOffscreenLights = false;
+	for (const FViewInfo& View : Views)
+	{
+		bIncludeOffscreenLights |= ShouldBuildWorldSpaceLightGrid(View);
+	}
+
+	TArray<FSortedLightSceneInfo, SceneRenderingAllocator> OffscreenSortedLights;
+	OffscreenSortedLights.Empty(bIncludeOffscreenLights ? Scene->Lights.Num() : 0);
+
 #if ENABLE_DEBUG_DISCARD_PROP
 	int32 Total = Scene->Lights.Num() + SimpleLights.InstanceData.Num();
 	int32 NumToKeep = int32(float(Total) * (1.0f - GDebugLightDiscardProp));
@@ -1472,70 +1481,81 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 			&& !ViewFamily.EngineShowFlags.ReflectionOverride)
 		{
 			// Check if the light is visible in any of the views.
-			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+			bool bVisibleOnscreen = false;
+			for (int32 ViewIndex = 0; ViewIndex < Views.Num() && !bVisibleOnscreen; ViewIndex++)
 			{
-				if (LightSceneInfo->ShouldRenderLight(Views[ViewIndex]))
+				bVisibleOnscreen = LightSceneInfo->ShouldRenderLight(Views[ViewIndex]);
+			}
+
+			bool bVisibleOffscreen = false;
+			if (bIncludeOffscreenLights && !bVisibleOnscreen)
+			{
+				for (int32 ViewIndex = 0; ViewIndex < Views.Num() && !bVisibleOffscreen; ViewIndex++)
 				{
-					FSortedLightSceneInfo* SortedLightInfo = new(SortedLights) FSortedLightSceneInfo(LightSceneInfo);
+					bVisibleOffscreen = LightSceneInfo->ShouldRenderLight(Views[ViewIndex], /*bOffscreen*/ true);
+				}
+			}
 
-					// Check for shadows and light functions.
-					SortedLightInfo->SortKey.Fields.LightType = LightSceneInfoCompact.LightType;
-					SortedLightInfo->SortKey.Fields.bIESProfile = ViewFamily.EngineShowFlags.TexturedLightProfiles && (LightSceneInfo->Proxy->GetIESTextureResource() != 0);
-					SortedLightInfo->SortKey.Fields.bShadowed = bDynamicShadows && CheckForProjectedShadows(LightSceneInfo);
-					SortedLightInfo->SortKey.Fields.bLightFunction = ViewFamily.EngineShowFlags.LightFunctions && CheckForLightFunction(LightSceneInfo);
-					SortedLightInfo->SortKey.Fields.bUsesLightingChannels = LightSceneInfo->Proxy->GetLightingChannelMask() != GetDefaultLightingChannelMask();
+			if (bVisibleOnscreen || bVisibleOffscreen)
+			{
+				TArray<FSortedLightSceneInfo, SceneRenderingAllocator>& DestSortedLights = bVisibleOffscreen ? OffscreenSortedLights : SortedLights;
+				FSortedLightSceneInfo* SortedLightInfo = new(DestSortedLights) FSortedLightSceneInfo(LightSceneInfo);
 
-					// Cached once here and the material is never queried again later.
-					SortedLightInfo->bIsCompatibleWithLightFunctionAtlas = CanLightUsesAtlasForUnbatchedLight(FeatureLevel, LightSceneInfo->Proxy);
+				// Check for shadows and light functions.
+				SortedLightInfo->SortKey.Fields.LightType = LightSceneInfoCompact.LightType;
+				SortedLightInfo->SortKey.Fields.bIESProfile = ViewFamily.EngineShowFlags.TexturedLightProfiles && (LightSceneInfo->Proxy->GetIESTextureResource() != 0);
+				SortedLightInfo->SortKey.Fields.bShadowed = bDynamicShadows && CheckForProjectedShadows(LightSceneInfo);
+				SortedLightInfo->SortKey.Fields.bLightFunction = ViewFamily.EngineShowFlags.LightFunctions && CheckForLightFunction(LightSceneInfo);
+				SortedLightInfo->SortKey.Fields.bUsesLightingChannels = LightSceneInfo->Proxy->GetLightingChannelMask() != GetDefaultLightingChannelMask();
 
-					// These are not simple lights.
-					SortedLightInfo->SortKey.Fields.bIsNotSimpleLight = 1;
+				// Cached once here and the material is never queried again later.
+				SortedLightInfo->bIsCompatibleWithLightFunctionAtlas = CanLightUsesAtlasForUnbatchedLight(FeatureLevel, LightSceneInfo->Proxy);
 
-					// Lights handled by stochastic lighting (MegaLights or LumenRef)
-					const bool bStochasticLighting = GetStochasticLightingMode(ViewFamily, LightSceneInfoCompact.LightType, LightSceneInfoCompact.bAllowMegaLights, LightSceneInfoCompact.MegaLightsShadowMethod) != EStochasticLightingMode::Disabled;
+				// These are not simple lights.
+				SortedLightInfo->SortKey.Fields.bIsNotSimpleLight = 1;
 
-					const bool bCastsFirstPersonSelfShadow = LightCastsFirstPersonSelfShadow(*LightSceneInfo);
+				// Lights handled by stochastic lighting (MegaLights or LumenRef)
+				const bool bStochasticLighting = GetStochasticLightingMode(ViewFamily, LightSceneInfoCompact.LightType, LightSceneInfoCompact.bAllowMegaLights, LightSceneInfoCompact.MegaLightsShadowMethod) != EStochasticLightingMode::Disabled;
 
-					// NOTE: bClusteredDeferredSupported==false means "lights cannot be batched" (tiled or clustered). When false, light will go the slower unbatched render path.
-					// Tiled and clustered deferred lighting only support certain lights that don't use any additional features (like shadow or light function not compatible with the atlas.)
-					// And also that are not directional (mostly because it doesn't make so much sense to insert them into every grid cell in the universe).
-					// In the forward case one directional light gets put into its own variables, and in the deferred case it gets a full-screen pass.
-					// Usually it'll have shadows and stuff anyway.
-					// Contact shadow are not supported. Same for first person self shadow.
-					const bool bClusteredDeferredSupported =
-						(!SortedLightInfo->SortKey.Fields.bShadowed || bShadowedLightsInClustered) &&
-						(!SortedLightInfo->SortKey.Fields.bLightFunction || (bUseLightFunctionAtlas && SortedLightInfo->bIsCompatibleWithLightFunctionAtlas)) // If not compatible with the LightFunctionAtlas, light with light function materials must go the unbatched route.
-						&& LightSceneInfoCompact.LightType != LightType_Directional
-						&& LightSceneInfo->Proxy->GetContactShadowLength() == 0
-						&& !bCastsFirstPersonSelfShadow
-						&& !bStochasticLighting;
+				const bool bCastsFirstPersonSelfShadow = LightCastsFirstPersonSelfShadow(*LightSceneInfo);
 
-					// Track feature available accross all lights
-					if (SortedLightInfo->SortKey.Fields.LightType == LightType_Rect)	{ OutSortedLights.bHasRectLights = true; }
-					if (SortedLightInfo->SortKey.Fields.bUsesLightingChannels)			{ OutSortedLights.bHasLightChannels = true; }
-					if (SortedLightInfo->SortKey.Fields.bLightFunction) 				{ OutSortedLights.bHasLightFunctions = true; }
-					if (bCastsFirstPersonSelfShadow) 									{ OutSortedLights.bHasFirstPersonSelfShadowLights = true; }
+				// NOTE: bClusteredDeferredSupported==false means "lights cannot be batched" (tiled or clustered). When false, light will go the slower unbatched render path.
+				// Tiled and clustered deferred lighting only support certain lights that don't use any additional features (like shadow or light function not compatible with the atlas.)
+				// And also that are not directional (mostly because it doesn't make so much sense to insert them into every grid cell in the universe).
+				// In the forward case one directional light gets put into its own variables, and in the deferred case it gets a full-screen pass.
+				// Usually it'll have shadows and stuff anyway.
+				// Contact shadow are not supported. Same for first person self shadow.
+				const bool bClusteredDeferredSupported =
+					(!SortedLightInfo->SortKey.Fields.bShadowed || bShadowedLightsInClustered) &&
+					(!SortedLightInfo->SortKey.Fields.bLightFunction || (bUseLightFunctionAtlas && SortedLightInfo->bIsCompatibleWithLightFunctionAtlas)) // If not compatible with the LightFunctionAtlas, light with light function materials must go the unbatched route.
+					&& LightSceneInfoCompact.LightType != LightType_Directional
+					&& LightSceneInfo->Proxy->GetContactShadowLength() == 0
+					&& !bCastsFirstPersonSelfShadow
+					&& !bStochasticLighting;
 
-					SortedLightInfo->SortKey.Fields.bClusteredDeferredNotSupported = !bClusteredDeferredSupported;
+				// Track feature available accross all lights
+				if (SortedLightInfo->SortKey.Fields.LightType == LightType_Rect)	{ OutSortedLights.bHasRectLights = true; }
+				if (SortedLightInfo->SortKey.Fields.bUsesLightingChannels)			{ OutSortedLights.bHasLightChannels = true; }
+				if (SortedLightInfo->SortKey.Fields.bLightFunction) 				{ OutSortedLights.bHasLightFunctions = true; }
+				if (bCastsFirstPersonSelfShadow) 									{ OutSortedLights.bHasFirstPersonSelfShadowLights = true; }
 
-					if (bStochasticLighting)
+				SortedLightInfo->SortKey.Fields.bClusteredDeferredNotSupported = !bClusteredDeferredSupported;
+
+				if (bStochasticLighting)
+				{
+					extern bool IsLightBufferUsingStableIndices();
+					if (IsLightBufferUsingStableIndices())
 					{
-						extern bool IsLightBufferUsingStableIndices();
-						if (IsLightBufferUsingStableIndices())
-						{
-							// Stable indices require sorting by light index
-							SortedLightInfo->SortKey.Fields.LightSceneId = LightSceneInfo->Id.GetIndex() & LIGHT_ID_MASK;
-						}
-						else
-						{
-							// Otherwise stochastic lights should be mainly sorted by type in order to keep sampling coherent
-							SortedLightInfo->SortKey.Fields.LightSceneId = LightSceneInfoCompact.LightType;
-						}
-						
-						SortedLightInfo->SortKey.Fields.bStochasticLighting = true;
+						// Stable indices require sorting by light index
+						SortedLightInfo->SortKey.Fields.LightSceneId = LightSceneInfo->Id.GetIndex() & LIGHT_ID_MASK;
+					}
+					else
+					{
+						// Otherwise stochastic lights should be mainly sorted by type in order to keep sampling coherent
+						SortedLightInfo->SortKey.Fields.LightSceneId = LightSceneInfoCompact.LightType;
 					}
 
-					break;
+					SortedLightInfo->SortKey.Fields.bStochasticLighting = true;
 				}
 			}
 		}
@@ -1581,6 +1601,7 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 		}
 	};
 	SortedLights.Sort( FCompareFSortedLightSceneInfo() );
+	OffscreenSortedLights.Sort( FCompareFSortedLightSceneInfo() );
 
 	// Scan and find ranges.
 	OutSortedLights.SimpleLightsEnd = SortedLights.Num();
@@ -1642,6 +1663,51 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 	if (OutSortedLights.UnbatchedLightStart > OutSortedLights.MegaLightsLightStart)
 	{
 		OutSortedLights.UnbatchedLightStart = OutSortedLights.MegaLightsLightStart;
+	}
+
+	// Merge onscreen and offscreen lights into WorldSortedLights, while preserving global sort order
+	OutSortedLights.bHasOffscreenLights = OffscreenSortedLights.Num() > 0;
+	if (OutSortedLights.bHasOffscreenLights)
+	{
+		TArray<FSortedLightSceneInfo, SceneRenderingAllocator>& WorldSortedLights = OutSortedLights.WorldSortedLights;
+		const int32 NumWorldLights = SortedLights.Num() + OffscreenSortedLights.Num();
+		WorldSortedLights.Empty(NumWorldLights);
+
+		OutSortedLights.WorldSimpleLightsEnd = NumWorldLights;
+		OutSortedLights.WorldMegaLightsLightStart = NumWorldLights;
+		OutSortedLights.WorldMegaLightsSimpleLightsEnd = NumWorldLights;
+
+		int32 OnscreenIndex = 0;
+		int32 OffscreenIndex = 0;
+		for (int32 LightIndex = 0; LightIndex < NumWorldLights; LightIndex++)
+		{
+			const bool bTakeOffscreen = OnscreenIndex >= SortedLights.Num()
+				|| (OffscreenIndex < OffscreenSortedLights.Num() && FCompareFSortedLightSceneInfo()(OffscreenSortedLights[OffscreenIndex], SortedLights[OnscreenIndex]));
+			const FSortedLightSceneInfo& SortedLightInfo = WorldSortedLights.Add_GetRef(bTakeOffscreen ? OffscreenSortedLights[OffscreenIndex++] : SortedLights[OnscreenIndex++]);
+
+			if (SortedLightInfo.SortKey.Fields.bStochasticLighting && OutSortedLights.WorldMegaLightsLightStart == NumWorldLights)
+			{
+				OutSortedLights.WorldMegaLightsLightStart = LightIndex;
+			}
+
+			if (SortedLightInfo.SortKey.Fields.bStochasticLighting && SortedLightInfo.SortKey.Fields.bIsNotSimpleLight && OutSortedLights.WorldMegaLightsSimpleLightsEnd == NumWorldLights)
+			{
+				OutSortedLights.WorldMegaLightsSimpleLightsEnd = LightIndex;
+			}
+
+			if ((SortedLightInfo.SortKey.Fields.bIsNotSimpleLight || SortedLightInfo.SortKey.Fields.bStochasticLighting) && OutSortedLights.WorldSimpleLightsEnd == NumWorldLights)
+			{
+				OutSortedLights.WorldSimpleLightsEnd = LightIndex;
+			}
+		}
+
+		check(OutSortedLights.WorldMegaLightsSimpleLightsEnd >= OutSortedLights.WorldMegaLightsLightStart);
+	}
+	else
+	{
+		OutSortedLights.WorldSimpleLightsEnd = OutSortedLights.SimpleLightsEnd;
+		OutSortedLights.WorldMegaLightsLightStart = OutSortedLights.MegaLightsLightStart;
+		OutSortedLights.WorldMegaLightsSimpleLightsEnd = OutSortedLights.MegaLightsSimpleLightsEnd;
 	}
 }
 

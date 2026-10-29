@@ -319,7 +319,7 @@ void ShadeLightSamplesCS(
 							if (DebugContext.bIsActive)
 							{
 								Newline(DebugContext);
-								Print(DebugContext, ForwardLightData.LightSceneId, Select(ForwardLightData.LightSceneId == DebugLightId, FontSelected, FontValue), 9, 3);
+								Print(DebugContext, ForwardLightData.DebugLightSceneId, Select(ForwardLightData.DebugLightSceneId == DebugLightId, FontSelected, FontValue), 9, 3);
 								Print(DebugContext, SampleWeight, FontValue, 9, 3);
 							}
 							#endif

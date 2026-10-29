@@ -84,7 +84,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
 			for (uint GridLightIndex = 0; GridLightIndex < NumLightsInGridCell; ++GridLightIndex)
 			{
 				const uint LightIndex = GetCulledLightDataGrid(CulledLightsGridHeader.DataStartIndex + GridLightIndex);
-				FDeferredLightData LightData = ConvertToDeferredLight(GetForwardLightData(LightIndex, /*EyeIndex*/ 0));
+				const FDeferredLightData LightData = GetRayTracedLightData(LightIndex, /*bApplyIndirectLightScale*/ false);
 
 				FDeferredLightingSplit SplitLighting = LumenRefGetSplitLighting(TranslatedWorldPosition, CameraVector, Material.GBufferData, LightData);
 				AddLightSample(LightSampler, LightIndex, SplitLighting.LightingLuminance);
@@ -94,7 +94,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
 			for (uint DirectionalLightIndex = 0; DirectionalLightIndex < ForwardLightStruct.NumDirectionalLights; ++DirectionalLightIndex)
 			{
 				const uint LightIndex = ForwardLightStruct.DirectionalLightIndices[DirectionalLightIndex];
-				FDeferredLightData LightData = ConvertToDeferredLight(GetForwardLightData(LightIndex, /*EyeIndex*/ 0));
+				const FDeferredLightData LightData = GetRayTracedDirectionalLightData(LightIndex, /*bApplyIndirectLightScale*/ false);
 
 				FDeferredLightingSplit SplitLighting = LumenRefGetSplitLighting(TranslatedWorldPosition, CameraVector, Material.GBufferData, LightData);
 				AddLightSample(LightSampler, LightIndex, SplitLighting.LightingLuminance);
@@ -117,7 +117,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
 
 			if (LightSampler.LightIndex < LUMEN_REF_MAX_LIGHT_INDEX)
 			{
-				FDeferredLightData LightData = ConvertToDeferredLight(GetForwardLightData(LightSampler.LightIndex, /*EyeIndex*/ 0));
+				const FDeferredLightData LightData = GetRayTracedLightData(LightSampler.LightIndex, /*bApplyIndirectLightScale*/ false);
 
 				float2 LightSampleUV = RandSequence.Get2D();
 
@@ -136,7 +136,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
 				float RayHitT = Ray.TMax;
 
 				// Trace an optional screen space ray in order to fix potential mismatches between GBuffer and BVH
-				if (LumenRefScreenTraces != 0)
+				if (LightData.bCastShadows && LumenRefScreenTraces != 0)
 				{
 					bool bHit;
 					bool bUncertain;
@@ -181,7 +181,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
 
 				ApplyRayBias(Ray, Material.GBufferData.WorldNormal, GBufferRayBias);
 
-				if (!bRayHit)
+				if (LightData.bCastShadows && !bRayHit)
 				{
 					FRayCone RayCone = (FRayCone)0;
 

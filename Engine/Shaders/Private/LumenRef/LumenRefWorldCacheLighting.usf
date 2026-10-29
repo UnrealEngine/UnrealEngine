@@ -134,9 +134,8 @@ float3 EvaluateLightIrradiance(FDeferredLightData LightData, float3 WorldNormal,
 
 float3 SampleDirectLighting(inout FRandomSequence RandSequence, float3 TranslatedWorldPosition, float3 WorldNormal, inout FDebugContext DebugContext)
 {
-	// Pick one light from the current light grid cell proportionally to its contribution to the cache entry
-	FCulledLightList CullData = FCulledLightList::Create(TranslatedWorldPosition);
-	const uint NumLightsInGridCell = min(CullData.GetNumLights(), 16); //#LUMEN_REF_TODO: fix light grid and remove this min
+	// Pick one light from the current light grid cell proportionally to its contribution to the cache entry.
+	FWorldSpaceCulledLightList CullData = GetWorldSpaceCulledLightList(TranslatedWorldPosition);
 
 	FLightSampler LightSampler;
 	LightSampler.LightIndex = LUMEN_REF_MAX_LIGHT_INDEX;
@@ -144,13 +143,21 @@ float3 SampleDirectLighting(inout FRandomSequence RandSequence, float3 Translate
 	LightSampler.LightIndexRandom = RandSequence.Get1D();
 	LightSampler.WeightSum = 0.0;
 
-	for (uint GridLightIndex = 0; GridLightIndex < NumLightsInGridCell; ++GridLightIndex)
+	// Local lights
+	for (uint GridLightIndex = 0; GridLightIndex < CullData.NumLights; ++GridLightIndex)
 	{
-		uint Lit = 0;
-		uint LightIndex = CullData.GetLightIndex(GridLightIndex, Lit);
+		const uint LightIndex = CullData.GetForwardLightIndex(GridLightIndex);
+		const FDeferredLightData LightData = GetRayTracedLightData(LightIndex, /*bApplyIndirectLightScale*/ true);
 
-		uint LightType = 0;
-		FDeferredLightData LightData = GetRayTracingDeferredLightData(LightIndex, /*bIndirectLighting*/ true, LightType);
+		float3 DirectLighting = EvaluateLightIrradiance(LightData, WorldNormal, TranslatedWorldPosition);
+		AddLightSample(LightSampler, LightIndex, /*SampleWeight*/ Luminance(DirectLighting));
+	}
+
+	// Directional lights
+	for (uint DirectionalLightIndex = 0; DirectionalLightIndex < ForwardLightStruct.NumDirectionalLights; ++DirectionalLightIndex)
+	{
+		const uint LightIndex = ForwardLightStruct.DirectionalLightIndices[DirectionalLightIndex];
+		const FDeferredLightData LightData = GetRayTracedDirectionalLightData(LightIndex, /*bApplyIndirectLightScale*/ true);
 
 		float3 DirectLighting = EvaluateLightIrradiance(LightData, WorldNormal, TranslatedWorldPosition);
 		AddLightSample(LightSampler, LightIndex, /*SampleWeight*/ Luminance(DirectLighting));
@@ -160,8 +167,7 @@ float3 SampleDirectLighting(inout FRandomSequence RandSequence, float3 Translate
 
 	if (LightSampler.LightIndex < LUMEN_REF_MAX_LIGHT_INDEX)
 	{
-		uint LightType = 0;
-		FDeferredLightData LightData = GetRayTracingDeferredLightData(LightSampler.LightIndex, /*bIndirectLighting*/ true, LightType);
+		const FDeferredLightData LightData = GetRayTracedLightData(LightSampler.LightIndex, /*bApplyIndirectLightScale*/ true);
 
 		float2 LightSampleUV = RandSequence.Get2D();
 
@@ -178,28 +184,36 @@ float3 SampleDirectLighting(inout FRandomSequence RandSequence, float3 Translate
 
 		ApplyRayBias(Ray, WorldNormal, RayHitRayBias);
 
-		FRayCone RayCone = (FRayCone)0;
+		bool bRayHit = false;
+		float RayHitT = Ray.TMax;
 
-		FRayTracedLightingContext RayContext = CreateRayTracedLightingContext(
-			RayCone,
-			uint2(0, 0),
-			0,
-			RAY_FLAG_NONE,
-			LUMEN_REF_MAX_TRAVERSAL_ITERATIONS,
-			/*bMeshSectionVisibilityTest*/ true);
+		if (LightData.bCastShadows)
+		{
+			FRayCone RayCone = (FRayCone)0;
 
-		RayContext.bAcceptFirstHitAndEndSearch = true;
-		RayContext.InstanceMask = RAY_TRACING_MASK_OPAQUE_SHADOW;
-		RayContext.bIsShadowRay = true;
-		RayContext.bForceOpaque = true;
+			FRayTracedLightingContext RayContext = CreateRayTracedLightingContext(
+				RayCone,
+				uint2(0, 0),
+				0,
+				RAY_FLAG_NONE,
+				LUMEN_REF_MAX_TRAVERSAL_ITERATIONS,
+				/*bMeshSectionVisibilityTest*/ true);
 
-		RayContext.HitGroupData = HitGroupData;
-		RayContext.RayTracingSceneMetadata = RayTracingSceneMetadata;
-		RayContext.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
+			RayContext.bAcceptFirstHitAndEndSearch = true;
+			RayContext.InstanceMask = RAY_TRACING_MASK_OPAQUE_SHADOW;
+			RayContext.bIsShadowRay = true;
+			RayContext.bForceOpaque = true;
 
-		FHitObjectRayResult TraceResult = TraceHitObject(TLAS, Ray, RayContext);
+			RayContext.HitGroupData = HitGroupData;
+			RayContext.RayTracingSceneMetadata = RayTracingSceneMetadata;
+			RayContext.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
 
-		if (!TraceResult.bHit)
+			FHitObjectRayResult TraceResult = TraceHitObject(TLAS, Ray, RayContext);
+			bRayHit = TraceResult.bHit;
+			RayHitT = TraceResult.HitT;
+		}
+
+		if (!bRayHit)
 		{
 			DirectLighting = EvaluateLightIrradiance(LightData, WorldNormal, TranslatedWorldPosition) * (LightSampler.WeightSum / LightSampler.LightWeight);
 		}
@@ -208,12 +222,12 @@ float3 SampleDirectLighting(inout FRandomSequence RandSequence, float3 Translate
 		if (DebugMode == DEBUG_MODE_WORLD_CACHE && WorldCacheDebugMode == WORLD_CACHE_DEBUG_MODE_DIRECT_RAYS)
 		{
 			const float3 RayStart = Ray.Origin + Ray.Direction * Ray.TMin;
-			const float3 RayEnd = Ray.Origin + Ray.Direction * (TraceResult.bHit ? TraceResult.HitT : Ray.TMax);
+			const float3 RayEnd = Ray.Origin + Ray.Direction * RayHitT;
 			const float4 RayColor = float4(DirectLighting / Luminance(DirectLighting), 1.0);
 
 			AddLineTWS(DebugContext, RayStart, RayEnd, RayColor);
 
-			if (TraceResult.bHit)
+			if (bRayHit)
 			{
 				AddCrossTWS(DebugContext, RayEnd, 2.0f, RayColor);
 			}

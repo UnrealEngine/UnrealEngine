@@ -28,6 +28,7 @@ FDeferredLightData InitDeferredLightFromUniforms(uint InLightType)
 	Out.ContactShadowCastingIntensity = DeferredLightUniforms.ContactShadowCastingIntensity;
 	Out.ContactShadowNonCastingIntensity = DeferredLightUniforms.ContactShadowNonCastingIntensity;
 	Out.DistanceFadeMAD			= DeferredLightUniforms.DistanceFadeMAD;
+	Out.bCastShadows			= true;
 	Out.ShadowMapChannelMask	= DeferredLightUniforms.ShadowMapChannelMask;
 	Out.ShadowedBits			= DeferredLightUniforms.ShadowedBits;
 	Out.bInverseSquared			= bIsRadial && DeferredLightUniforms.FalloffExponent == 0; // Directional lights don't use 'inverse squared attenuation'
@@ -58,7 +59,7 @@ FDeferredLightData InitDeferredLightFromUniforms()
 	return InitDeferredLightFromUniforms(LightType);
 }
 
-// Special version for mobil. Used only for punctual local light (point or spot)
+// Special version for mobile. Used only for punctual local light (point or spot)
 FDeferredLightData SetupLightDataForStandardDeferred_Mobile(uint InLightType)
 {
 	FDeferredLightData Out = (FDeferredLightData)0;
@@ -70,6 +71,7 @@ FDeferredLightData SetupLightDataForStandardDeferred_Mobile(uint InLightType)
 	Out.SpotAngles				= DeferredLightUniforms.SpotAngles;
 	Out.SpecularScale			= DeferredLightUniforms.SpecularScale;
 	Out.DiffuseScale			= DeferredLightUniforms.DiffuseScale;
+	Out.bCastShadows			= true;
 	Out.ShadowMapChannelMask	= DeferredLightUniforms.ShadowMapChannelMask;
 	Out.ShadowedBits			= DeferredLightUniforms.ShadowedBits;
 	Out.bInverseSquared			= DeferredLightUniforms.FalloffExponent == 0; // Directional lights don't use 'inverse squared attenuation'

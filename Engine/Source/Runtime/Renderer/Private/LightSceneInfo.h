@@ -156,13 +156,29 @@ struct FSortedLightSetSceneInfo
 	// One past last simple light handled by Mega Lights
 	int32 MegaLightsSimpleLightsEnd;
 
+	// Same ranges as above, but indexing into WorldSortedLights
+	int32 WorldSimpleLightsEnd;
+	int32 WorldMegaLightsLightStart;
+	int32 WorldMegaLightsSimpleLightsEnd;
+
 	bool bHasRectLights = false;
 	bool bHasLightFunctions = false;
 	bool bHasLightChannels = false;
 	bool bHasFirstPersonSelfShadowLights = false;
+	bool bHasOffscreenLights = false;
 
 	FSimpleLightArray SimpleLights;
+
+	// Lights visible in frustum
 	TArray<FSortedLightSceneInfo, SceneRenderingAllocator> SortedLights;
+
+	// All lights in the world
+	TArray<FSortedLightSceneInfo, SceneRenderingAllocator> WorldSortedLights;
+
+	const TArray<FSortedLightSceneInfo, SceneRenderingAllocator>& GetSortedLightsToUpload() const
+	{
+		return bHasOffscreenLights ? WorldSortedLights : SortedLights;
+	}
 };
 
 template <>
