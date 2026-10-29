@@ -244,6 +244,10 @@ namespace UE::Editor::DataStorage::Private
 		void ReleaseThumbnailRow();
 
 		TSharedRef<SWidget> ConstructButtonStrip();
+		bool CanBrowse() const;
+		FText GetBrowseToolTip() const;
+		const FSlateBrush* GetBrowseIcon() const;
+		void OnBrowse();
 		// The Verse asset row of the first Content Browser selection if this property accepts it.
 		RowHandle FindSelectedVerseAssetRow(bool bCheckAccess) const;
 		bool CanUseSelected() const;
@@ -1093,6 +1097,16 @@ namespace UE::Editor::DataStorage::Private
 			.AutoWidth()
 			.VAlign(VAlign_Center)
 			[
+				PropertyCustomizationHelpers::MakeBrowseButton(FSimpleDelegate::CreateSP(this, &SVerseAssetPropertyWidget::OnBrowse),
+					TAttribute<FText>::CreateSP(this, &SVerseAssetPropertyWidget::GetBrowseToolTip),
+					TAttribute<bool>::CreateSP(this, &SVerseAssetPropertyWidget::CanBrowse),
+					/*IsActor*/ false,
+					TAttribute<const FSlateBrush*>::CreateSP(this, &SVerseAssetPropertyWidget::GetBrowseIcon))
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
 				SNew(SButton)
 				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 				.ContentPadding(0.0f)
@@ -1107,6 +1121,50 @@ namespace UE::Editor::DataStorage::Private
 					.ColorAndOpacity(FSlateColor::UseForeground())
 				]
 			];
+	}
+
+	bool SVerseAssetPropertyWidget::CanBrowse() const
+	{
+		return GetCurrentAssetData().IsValid();
+	}
+
+	FText SVerseAssetPropertyWidget::GetBrowseToolTip() const
+	{
+		const FAssetData AssetData = GetCurrentAssetData();
+		if (AssetData.IsValid())
+		{
+			return FText::Format(LOCTEXT("BrowseToolTip", "Browse to '{0}' in Content Browser (hold Alt to Open instead)"), FText::FromName(AssetData.AssetName));
+		}
+		return LOCTEXT("BrowseNoAssetToolTip", "No asset to browse to.");
+	}
+
+	const FSlateBrush* SVerseAssetPropertyWidget::GetBrowseIcon() const
+	{
+		if (IsHovered() && FSlateApplication::Get().GetModifierKeys().IsAltDown())
+		{
+			return FAppStyle::Get().GetBrush("Icons.Edit");
+		}
+		return FAppStyle::Get().GetBrush("Icons.BrowseContent");
+	}
+
+	void SVerseAssetPropertyWidget::OnBrowse()
+	{
+		const FAssetData AssetData = GetCurrentAssetData();
+		if (!AssetData.IsValid() || !GEditor)
+		{
+			return;
+		}
+		if (FSlateApplication::Get().GetModifierKeys().IsAltDown())
+		{
+			if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+			{
+				AssetEditorSubsystem->OpenEditorForAsset(AssetData.GetAsset());
+			}
+		}
+		else
+		{
+			GEditor->SyncBrowserToObjects({ AssetData });
+		}
 	}
 
 	RowHandle SVerseAssetPropertyWidget::FindSelectedVerseAssetRow(bool bCheckAccess) const
