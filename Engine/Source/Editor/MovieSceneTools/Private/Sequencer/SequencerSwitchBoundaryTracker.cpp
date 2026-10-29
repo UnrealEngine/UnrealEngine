@@ -746,6 +746,10 @@ void FSequencerSwitchBoundaryTracker::RebindAndResnapshot()
 	}
 	PendingSections.Reset();
 
+	// Compensations queued by the edit this undo reverts would otherwise run on the restored data next Tick and push a
+	// "Compensate Switch Boundary" transaction nobody asked for (e.g. a scripted key write undone in the same frame).
+	PendingCompensations.Reset();
+
 	// A stale switch-move claim would suppress the first post-undo companion edit (it gates Route B, and unlike the
 	// snapshot baselines it does not self-heal on re-snapshot); drop it here rather than rely on a Tick to clear it.
 	SwitchKeyMovedSections.Reset();
