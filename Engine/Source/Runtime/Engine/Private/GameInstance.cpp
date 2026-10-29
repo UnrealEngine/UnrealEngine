@@ -169,6 +169,7 @@ void UGameInstance::Shutdown()
 
 	FNetDelegates::OnReceivedNetworkEncryptionToken.Unbind();
 	FNetDelegates::OnReceivedNetworkEncryptionAck.Unbind();
+	FNetDelegates::OnReceivedNetworkEncryptionFailure.Unbind();
 
 	IPlatformInputDeviceMapper& PlatformInputMapper = IPlatformInputDeviceMapper::Get();
 	PlatformInputMapper.GetOnInputDeviceConnectionChange().RemoveAll(this);
