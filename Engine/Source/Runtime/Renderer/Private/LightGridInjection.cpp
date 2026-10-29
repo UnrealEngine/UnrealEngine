@@ -788,8 +788,8 @@ void AddWorldLightGridPass(
 	FForwardLightUniformParameters& ForwardLightUniformParameters)
 {
 	// The injection shader culls whole thread group sized blocks of cells at once, keep the resolution a multiple of the group size
-	const uint32 Resolution = Align(FMath::Clamp(CVarWorldLightGridResolution.GetValueOnRenderThread(), 1, 128), FWorldLightGridInjectionCS::ThreadGroupSize);
-	const uint32 MaxCount = FMath::Clamp<uint32>(CVarWorldLightGridMaxCount.GetValueOnRenderThread(), 1, 1024);
+	const uint32 Resolution = Align(FMath::Clamp(CVarWorldLightGridResolution.GetValueOnRenderThread(), 1, 64), FWorldLightGridInjectionCS::ThreadGroupSize);
+	const uint32 MaxCount = FMath::Clamp<uint32>(CVarWorldLightGridMaxCount.GetValueOnRenderThread(), 1, 256);
 	const uint32 NumClipmaps = FMath::Clamp(CVarWorldLightGridNumClipmaps.GetValueOnRenderThread(), 1, 16);
 	const float FirstClipmapExtent = FMath::Max(CVarWorldLightGridClipmapWorldExtent.GetValueOnRenderThread(), 1.0f);
 	const bool bTwoPassCulling = CVarWorldLightGridTwoPassCulling.GetValueOnRenderThread();
