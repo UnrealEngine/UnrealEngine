@@ -17,6 +17,7 @@
 #include "ScenePrivate.h"
 #include "SceneViewState.h"
 #include "PostProcess/PostProcessEyeAdaptation.h"
+#include "Quantization.h"
 
 static TAutoConsoleVariable<bool> CVarLumenRefSupported(
 	TEXT("r.LumenRef.Supported"),
@@ -670,6 +671,7 @@ TSharedPtr<FLumenRefFrameTemporaries> LumenRef::InitFrameTemporaries(FRDGBuilder
 					LumenRefParameters.MaxLocalLightCandidateSamples = FMath::Max(CVarLumenRefMaxLocalLightCandidateSamples.GetValueOnRenderThread(), 0);
 					LumenRefParameters.LumenRefCachedLightingPreExposure = EyeAdaptation::GetCachedLightingPreExposure();
 					LumenRefParameters.LumenRefOneOverCachedLightingPreExposure = 1.0f / LumenRefParameters.LumenRefCachedLightingPreExposure;
+					LumenRefParameters.LumenRefLightingQuantizationError = ComputePixelFormatQuantizationError(LumenRef::GetLightingDataFormat());
 
 					LumenRefParameters.ReflectionStruct = CreateReflectionUniformBuffer(GraphBuilder, View);
 					LumenRefParameters.ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;

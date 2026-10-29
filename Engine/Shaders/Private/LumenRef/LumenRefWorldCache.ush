@@ -5,6 +5,7 @@
 #include "../Hash.ush"
 #include "../OctahedralCommon.ush"
 #include "../PackUnpack.ush"
+#include "../Quantization.ush"
 
 #ifndef WORLD_CACHE_RW_LIGHTING
 	#define WORLD_CACHE_RW_LIGHTING 0
@@ -55,6 +56,7 @@ uint bLumenRefWorldCacheMark;
 float OneOverWorldCacheCellSizeScale;
 float LumenRefCachedLightingPreExposure;
 float LumenRefOneOverCachedLightingPreExposure;
+float3 LumenRefLightingQuantizationError;
 
 uint GetWorldCacheClipmapIndex(float3 TranslatedWorldPosition)
 {
@@ -275,9 +277,9 @@ FWorldCacheDebugData UnpackWorldCacheDebugData(uint4 PackedDebugData)
 	return DebugData;
 }
 
-float3 PackWorldCacheLighting(float3 Lighting)
+float3 PackWorldCacheLighting(float3 Lighting, float RandomScalar)
 {
-	return Lighting * LumenRefCachedLightingPreExposure;
+	return QuantizeFloatColor(Lighting * LumenRefCachedLightingPreExposure, LumenRefLightingQuantizationError, RandomScalar);
 }
 
 float3 UnpackWorldCacheLighting(float3 PackedLighting)
