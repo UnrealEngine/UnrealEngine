@@ -201,6 +201,8 @@ namespace LowLevelTests
 
 				bool? ReportCopied = null;
 				string ReportPath = null;
+				// Only set for a valid testdata report; sinks parse it as json, which xml/console reports are not.
+				string JsonReportPath = null;
 				ITestReport SessionReport = null;
 
 				int? ExitCodeOverride = null;
@@ -325,6 +327,7 @@ namespace LowLevelTests
 
 						if (LowLevelTestsJsonTestDataParser.IsValid)
 						{
+							JsonReportPath = ReportPath;
 							MinimalHordeReportGenerator ReportGenerator = new MinimalHordeReportGenerator(MakeRoleReportData());
 							SessionReport = ReportGenerator.GenerateReport(Context.Options.HordeTestDataKey, this, ReportPath, null);
 							ReportGenerator.SubmitToHorde(SessionReport, Name, string.Empty, Context.Options.HordeTestDataKey);
@@ -371,7 +374,7 @@ namespace LowLevelTests
 					Log.Info(ExitMessage);
 				}
 
-				TestSessionReportSinks.NotifyAll(SessionReport, this, LowLevelTestResult, ReportPath,
+				TestSessionReportSinks.NotifyAll(SessionReport, this, LowLevelTestResult, JsonReportPath,
 					Context.Options.HordeTestDataKey, MakeRoleReportData());
 			}
 			finally
