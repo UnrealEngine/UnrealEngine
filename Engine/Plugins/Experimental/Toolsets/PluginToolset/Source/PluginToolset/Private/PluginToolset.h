@@ -125,6 +125,10 @@ struct FPluginDependencyToolsetInfo
 	/** Whether the dependency should be enabled. */
 	UPROPERTY(BlueprintReadOnly, Category = "PluginToolset")
 	bool bEnabled = true;
+
+	/** Whether the dependency is activated along with this plugin. Only applies when the dependency is a Game Feature plugin. */
+	UPROPERTY(BlueprintReadOnly, Category = "PluginToolset")
+	bool bActivate = false;
 };
 
 /// A single entry from a plugin's DisallowedPlugins array.
@@ -346,9 +350,24 @@ public:
 	 * @param DependencyName The name of the plugin to add as a dependency.
 	 * @param bOptional Whether the dependency is optional.
 	 * @param bEnabled Whether the dependency should be enabled.
+	 * @param bActivate Whether the dependency is activated along with this plugin. Only applies when the dependency is a Game Feature plugin.
 	 */
 	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "PluginToolset")
-	static void AddPluginDependency(const FString& PluginName, const FString& DependencyName, bool bOptional, bool bEnabled);
+	static void AddPluginDependency(const FString& PluginName, const FString& DependencyName, bool bOptional, bool bEnabled, bool bActivate);
+
+	/**
+	 * Changes the settings of an existing dependency entry in a plugin's Plugins array in its .uplugin file.
+	 * Anything not provided keeps its current value, as do fields the plugin editor doesn't show, such as platform lists.
+	 * @param PluginName The name of the plugin to modify.
+	 * @param DependencyName The name of the dependency to change.
+	 * @param bOptional Whether the dependency is optional, or unset to keep the current value.
+	 * @param bEnabled Whether the dependency should be enabled, or unset to keep the current value.
+	 * @param bActivate Whether the dependency is activated along with this plugin, or unset to keep the current value.
+	 *        Only applies when the dependency is a Game Feature plugin.
+	 */
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "PluginToolset")
+	static void UpdatePluginDependency(const FString& PluginName, const FString& DependencyName,
+		TOptional<bool> bOptional, TOptional<bool> bEnabled, TOptional<bool> bActivate);
 
 	/**
 	 * Removes a dependency entry from a plugin's Plugins array in its .uplugin file.

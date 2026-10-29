@@ -641,7 +641,7 @@ void FPluginToolsetSpec::Define()
 			// leave the project with unsaved changes for every spec that follows.
 			if (IProjectManager::Get().IsCurrentProjectDirty())
 			{
-				AddWarning(TEXT("Plugin creation test needs a project without unsaved descriptor changes."));
+				AddInfo(TEXT("Plugin creation test needs a project without unsaved descriptor changes; skipping."));
 				ExceptionHandler.Reset();
 				return;
 			}
@@ -971,7 +971,7 @@ void FPluginToolsetSpec::Define()
 		{
 			ExceptionHandler->CaptureErrorsIn([this]()
 			{
-				UPluginToolset::AddPluginDependency(TEXT("NonexistentXYZ12345"), TEXT("ToolsetRegistry"), false, true);
+				UPluginToolset::AddPluginDependency(TEXT("NonexistentXYZ12345"), TEXT("ToolsetRegistry"), false, true, false);
 			});
 			ExpectExceptionContains(TEXT("PluginToolset"));
 		});
@@ -1048,7 +1048,7 @@ void FPluginToolsetSpec::Define()
 			// Add a dependency that is not already present
 			ExceptionHandler->CaptureErrorsIn([&TestPluginName]()
 			{
-				UPluginToolset::AddPluginDependency(TestPluginName, TEXT("DataflowCore"), true, false);
+				UPluginToolset::AddPluginDependency(TestPluginName, TEXT("DataflowCore"), true, false, false);
 			});
 			ExpectNoException();
 
@@ -1085,6 +1085,107 @@ void FPluginToolsetSpec::Define()
 			// Unregister and delete the throwaway plugin
 			IPluginManager::Get().RemoveFromPluginsList(TestDescriptorFileName);
 			IFileManager::Get().DeleteDirectory(*TestPluginDir, /*RequireExists=*/false, /*Tree=*/true);
+		});
+	});
+
+	Describe(TEXT("UpdatePluginDependency"), [this]()
+	{
+		It(TEXT("Raises error for nonexistent plugin"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([]()
+			{
+				UPluginToolset::UpdatePluginDependency(TEXT("NonexistentXYZ12345"), TEXT("ToolsetRegistry"), false, true, false);
+			});
+			ExpectExceptionContains(TEXT("PluginToolset"));
+		});
+
+		It(TEXT("Activate flag round-trip keeps fields the editor doesn't show"), [this]()
+		{
+			if (FApp::IsEngineInstalled() || FApp::IsInstalled())
+			{
+				AddInfo(TEXT("Cannot edit non-mod plugins in an installed build. Skipping test."));
+				ExceptionHandler.Reset();
+				return;
+			}
+
+			const FString TestPluginName = TEXT("PluginToolsetActivateTest");
+			const FString TestPluginDir = FPaths::ProjectSavedDir() / TEXT("Temp") / TEXT("PluginToolsetTest") / FGuid::NewGuid().ToString();
+			const FString TestDescriptorFileName = TestPluginDir / TestPluginName + TEXT(".uplugin");
+
+			FText FailReason;
+			FPluginDescriptor TestDescriptor;
+			FPluginReferenceDescriptor& Restricted = TestDescriptor.Plugins.Emplace_GetRef(TEXT("DataflowCore"), true);
+			Restricted.PlatformAllowList.Add(TEXT("Win64"));
+			if (!TestTrue(TEXT("Test descriptor written"), TestDescriptor.Save(TestDescriptorFileName, FailReason)))
+			{
+				ExceptionHandler.Reset();
+				return;
+			}
+			if (!TestTrue(TEXT("Test plugin registered"), IPluginManager::Get().AddToPluginsList(TestDescriptorFileName, &FailReason)))
+			{
+				IFileManager::Get().DeleteDirectory(*TestPluginDir, /*RequireExists=*/false, /*Tree=*/true);
+				ExceptionHandler.Reset();
+				return;
+			}
+			ON_SCOPE_EXIT
+			{
+				IPluginManager::Get().RemoveFromPluginsList(TestDescriptorFileName);
+				IFileManager::Get().DeleteDirectory(*TestPluginDir, /*RequireExists=*/false, /*Tree=*/true);
+			};
+
+			const auto FindDependency = [this, &TestPluginName](const TCHAR* DependencyName)
+			{
+				const TArray<FPluginDependencyToolsetInfo> Dependencies = UPluginToolset::GetPluginDependencies(TestPluginName);
+				const FPluginDependencyToolsetInfo* Found = Dependencies.FindByPredicate(
+					[DependencyName](const FPluginDependencyToolsetInfo& Entry) { return Entry.Name == DependencyName; });
+				return Found ? TOptional<FPluginDependencyToolsetInfo>(*Found) : TOptional<FPluginDependencyToolsetInfo>();
+			};
+
+			ExceptionHandler->CaptureErrorsIn([this, &TestPluginName, &FindDependency]()
+			{
+				UPluginToolset::AddPluginDependency(TestPluginName, TEXT("ToolsetRegistry"), false, true, true);
+				const TOptional<FPluginDependencyToolsetInfo> Added = FindDependency(TEXT("ToolsetRegistry"));
+				TestTrue(TEXT("Added dependency reads back as activating"), Added.IsSet() && Added->bActivate);
+
+				UPluginToolset::UpdatePluginDependency(TestPluginName, TEXT("DataflowCore"), NullOpt, NullOpt, true);
+				const TOptional<FPluginDependencyToolsetInfo> Activated = FindDependency(TEXT("DataflowCore"));
+				TestTrue(TEXT("Only Activate changed"), Activated.IsSet() && Activated->bActivate && !Activated->bOptional && Activated->bEnabled);
+
+				UPluginToolset::UpdatePluginDependency(TestPluginName, TEXT("DataflowCore"), true, NullOpt, NullOpt);
+				const TOptional<FPluginDependencyToolsetInfo> MadeOptional = FindDependency(TEXT("DataflowCore"));
+				TestTrue(TEXT("Only Optional changed"), MadeOptional.IsSet() && MadeOptional->bOptional && MadeOptional->bActivate && MadeOptional->bEnabled);
+			});
+			ExpectNoException();
+
+			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
+			ExceptionHandler->CaptureErrorsIn([&TestPluginName]()
+			{
+				UPluginToolset::UpdatePluginDependency(TestPluginName, TEXT("DataflowCore"), NullOpt, NullOpt, NullOpt);
+			});
+			ExpectExceptionContains(TEXT("Nothing to change"));
+
+			FPluginDescriptor SavedDescriptor;
+			if (TestTrue(TEXT("Saved descriptor loads"), SavedDescriptor.Load(TestDescriptorFileName, FailReason)))
+			{
+				const FPluginReferenceDescriptor* SavedRestricted = SavedDescriptor.Plugins.FindByPredicate(
+					[](const FPluginReferenceDescriptor& Ref) { return Ref.Name == TEXT("DataflowCore"); });
+				TestTrue(TEXT("Activate saved to the .uplugin"), SavedRestricted && SavedRestricted->bActivate);
+				TestTrue(TEXT("Platform allow list kept"), SavedRestricted && SavedRestricted->PlatformAllowList == TArray<FString>{ TEXT("Win64") });
+			}
+
+			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
+			ExceptionHandler->CaptureErrorsIn([&TestPluginName]()
+			{
+				UPluginToolset::AddPluginDependency(TestPluginName, TEXT("ToolsetRegistry"), false, true, false);
+			});
+			ExpectExceptionContains(TEXT("already exists with different settings"));
+
+			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
+			ExceptionHandler->CaptureErrorsIn([&TestPluginName]()
+			{
+				UPluginToolset::UpdatePluginDependency(TestPluginName, TEXT("NotADependencyXYZ12345"), false, true, false);
+			});
+			ExpectExceptionContains(TEXT("not found"));
 		});
 	});
 
@@ -1249,7 +1350,7 @@ void FPluginToolsetSpec::Define()
 			// Each change saves the whole descriptor, which would write any unrelated unsaved changes too.
 			if (IProjectManager::Get().IsCurrentProjectDirty())
 			{
-				AddWarning(TEXT("Additional plugin directory test needs a project without unsaved descriptor changes."));
+				AddInfo(TEXT("Additional plugin directory test needs a project without unsaved descriptor changes; skipping."));
 				ExceptionHandler.Reset();
 				return;
 			}
@@ -1383,7 +1484,7 @@ void FPluginToolsetSpec::Define()
 			}
 			if (ProjectManager.IsCurrentProjectDirty())
 			{
-				AddWarning(TEXT("Plugin persistence test needs a project without unsaved descriptor changes."));
+				AddInfo(TEXT("Plugin persistence test needs a project without unsaved descriptor changes; skipping."));
 				ExceptionHandler.Reset();
 				return;
 			}

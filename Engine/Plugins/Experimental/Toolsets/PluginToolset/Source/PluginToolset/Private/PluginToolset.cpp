@@ -250,6 +250,7 @@ TArray<FPluginDependencyToolsetInfo> UPluginToolset::GetPluginDependencies(const
 		Entry.Name = Ref.Name;
 		Entry.bOptional = Ref.bOptional;
 		Entry.bEnabled = Ref.bEnabled;
+		Entry.bActivate = Ref.bActivate;
 	}
 	return Result;
 }
@@ -674,7 +675,7 @@ void UPluginToolset::UpdatePluginDescriptor(const FString& PluginName, const FPl
 	UE::PluginToolset::Private::UpdateDescriptorInternal(*Plugin, UpdatedDescriptor);
 }
 
-void UPluginToolset::AddPluginDependency(const FString& PluginName, const FString& DependencyName, bool bOptional, bool bEnabled)
+void UPluginToolset::AddPluginDependency(const FString& PluginName, const FString& DependencyName, bool bOptional, bool bEnabled, bool bActivate)
 {
 	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName);
 	if (!Plugin.IsValid())
@@ -689,7 +690,7 @@ void UPluginToolset::AddPluginDependency(const FString& PluginName, const FStrin
 	{
 		if (Existing.Name == DependencyName)
 		{
-			if (Existing.bOptional == bOptional && Existing.bEnabled == bEnabled)
+			if (Existing.bOptional == bOptional && Existing.bEnabled == bEnabled && Existing.bActivate == bActivate)
 			{
 				return;
 			}
@@ -704,6 +705,39 @@ void UPluginToolset::AddPluginDependency(const FString& PluginName, const FStrin
 	NewDep.Name = DependencyName;
 	NewDep.bOptional = bOptional;
 	NewDep.bEnabled = bEnabled;
+	NewDep.bActivate = bActivate;
+
+	UE::PluginToolset::Private::UpdateDescriptorInternal(*Plugin, UpdatedDescriptor);
+}
+
+void UPluginToolset::UpdatePluginDependency(const FString& PluginName, const FString& DependencyName,
+	TOptional<bool> bOptional, TOptional<bool> bEnabled, TOptional<bool> bActivate)
+{
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName);
+	if (!Plugin.IsValid())
+	{
+		UE::PluginToolset::Private::RaiseError(FString::Printf(TEXT("Plugin could not be found: %s"), *PluginName));
+		return;
+	}
+	if (!bOptional.IsSet() && !bEnabled.IsSet() && !bActivate.IsSet())
+	{
+		UE::PluginToolset::Private::RaiseError(TEXT("Nothing to change: set at least one of bOptional, bEnabled or bActivate."));
+		return;
+	}
+
+	FPluginDescriptor UpdatedDescriptor = Plugin->GetDescriptor();
+	FPluginReferenceDescriptor* Dependency = UpdatedDescriptor.Plugins.FindByPredicate(
+		[&DependencyName](const FPluginReferenceDescriptor& Ref) { return Ref.Name == DependencyName; });
+	if (!Dependency)
+	{
+		UE::PluginToolset::Private::RaiseError(FString::Printf(
+			TEXT("Dependency '%s' not found in plugin '%s'."), *DependencyName, *PluginName));
+		return;
+	}
+
+	Dependency->bOptional = bOptional.Get(Dependency->bOptional);
+	Dependency->bEnabled = bEnabled.Get(Dependency->bEnabled);
+	Dependency->bActivate = bActivate.Get(Dependency->bActivate);
 
 	UE::PluginToolset::Private::UpdateDescriptorInternal(*Plugin, UpdatedDescriptor);
 }
