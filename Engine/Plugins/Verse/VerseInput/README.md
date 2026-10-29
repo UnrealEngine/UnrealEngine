@@ -18,7 +18,7 @@ Two modules under `Source/`:
 
 ## Usage Notes
 
-* The Verse surface is `VerseScope.PublicAPI`: a `<public>` symbol in a `.native.verse` file here is creator-facing UEFN API, effectively permanent, and must be gated with `@available{MinUploadedAtFNVersion := ...}` for the FN release it first ships in. The C++ now sits under unrestricted `Engine/Plugins/Verse`, but it still depends on NotForLicensees code, so its binaries stay in a `NotForLicensees` subfolder (see Dependencies).
+* The Verse surface is `VerseScope.PublicAPI`: a `<public>` symbol in a `.native.verse` file here is creator-facing UEFN API, effectively permanent, and must be gated with `@available{MinUploadedAtFNVersion := ...}` for the FN release it first ships in. The C++ sits under unrestricted `Engine/Plugins/Verse` and depends on nothing under NotForLicensees (see Dependencies).
 * Verse gameplay code executes on the server while input exists only on clients. `UVerseReplicatedInputDataComponent` bridges the gap: client→server input batches over an unreliable RPC (aggregated per tick; cadence from `VerseInput.ReplicationFrequency`, default every frame), server→client IMC add/remove over reliable Client RPCs, and trigger-binding masks through a replicated push-based `FFastArraySerializer`. Non-`<predicts>` subscribers therefore see round-trip latency; `input_events` is `<predicts>`-enabled and additionally dispatches locally on the client once the predicts runtime materializes the container.
 * `verse::player_input` is a component on the player's PlayerState, created by the first `GetPlayerInput` call (server only). The PlayerState is always relevant, so every client has a copy for every player; the `input_events` managed-object handler in `VerseInputModule.cpp` depends on that to resolve containers on any client. Only the copy whose owning controller is local binds input and sends it to the server (`IsLocallyControlled`); the trigger bindings replicate owner-only, and other clients' copies only poll for an owning controller every 0.25 s. The deprecated ControlInput component still lives on the PlayerController.
 * Other clients' copies are simulated proxies for the player's input, so `<predicts>` code sees every player's input on every client.
@@ -46,7 +46,7 @@ Two modules under `Source/`:
 
 ## Dependencies
 
-* NotForLicensees dependencies: both modules link the `EntityCore` module and the plugin enables `EntityActor`, both NotForLicensees, so both `.Build.cs` files set `BinariesSubFolder = "NotForLicensees"`. Any unrestricted module that links `VerseInput` needs the same (CadenceSceneGraph does): UBT refuses to build an engine-only target whose binary sits in a less restricted folder than its inputs.
+* No NotForLicensees module dependencies: this plugin is unrestricted, and the engine-only compiles of streams without the NotForLicensees folders (UE6/Main CIS) resolve every module it links, so none of them may live there. The descriptor still enables the NotForLicensees `EntityActor` plugin; no code here uses it.
 * `SetupIrisSupport` in both `.Build.cs` files is load-bearing — the replicated binding data is an `FFastArraySerializer`, and under Iris replication (which Fortnite uses) its pre/post-replication notifies require Iris support compiled in.
 * Dependency direction between the modules is one-way: `ControlInput_Deprecated` → `VerseInput`, never the reverse.
 

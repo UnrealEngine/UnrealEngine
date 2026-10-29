@@ -6,9 +6,6 @@ public class VerseInput : ModuleRules
 {
 	public VerseInput(ReadOnlyTargetRules Target) : base(Target)
 	{
-		// EntityCore is NotForLicensees, so this binary must be too: UBT refuses an engine-only target otherwise (SolarisTestUtils does the same).
-		BinariesSubFolder = "NotForLicensees";
-
 		SetupVerse("/Verse.org", VerseScope.PublicAPI);
 		
 		// Uncomment this line to make for easier debugging 
@@ -38,7 +35,6 @@ public class VerseInput : ModuleRules
 				"Engine",
 				"EnhancedInput",
 				"Entity",
-				"EntityCore",
 				"EpicGamesEngineRestricted",
 				"EpicGamesTemporary",
 				"InputCore",

@@ -6,9 +6,6 @@ public class ControlInput_Deprecated : ModuleRules
 {
 	public ControlInput_Deprecated(ReadOnlyTargetRules Target) : base(Target)
 	{
-		// EntityCore is NotForLicensees, so this binary must be too: UBT refuses an engine-only target otherwise (SolarisTestUtils does the same).
-		BinariesSubFolder = "NotForLicensees";
-
 		SetupVerse("/UnrealEngine.com", VerseScope.PublicAPI);
 		
 		// Uncomment this line to make for easier debugging 
@@ -34,7 +31,6 @@ public class ControlInput_Deprecated : ModuleRules
 				"Engine",
 				"EnhancedInput",
 				"Entity",
-				"EntityCore",
 				"EpicGamesEngineRestricted",
 				"EpicGamesTemporary",
 				"InputCore",

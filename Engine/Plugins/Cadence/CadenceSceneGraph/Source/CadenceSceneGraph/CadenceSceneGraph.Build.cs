@@ -6,9 +6,6 @@ namespace UnrealBuildTool.Rules
 	{
 		public CadenceSceneGraph(ReadOnlyTargetRules Target) : base(Target)
 		{
-			/** VerseInput links the NotForLicensees EntityCore module, so every binary that links VerseInput must sit in a NotForLicensees folder too: UBT refuses an engine-only target otherwise. */
-			BinariesSubFolder = "NotForLicensees";
-
 			SetupVerse("/UnrealEngine.com/Cadence", VerseScope.InternalAPI);
 
 			PrivateDependencyModuleNames.AddRange(
