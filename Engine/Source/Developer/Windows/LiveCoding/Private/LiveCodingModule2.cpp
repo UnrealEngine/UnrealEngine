@@ -12,8 +12,10 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/App.h"
+#include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/DelayedAutoRegister.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
@@ -806,10 +808,13 @@ void FLiveCodingModule::StartupModule()
 	bShuttingDown = false;
 	GLiveCodingModule = this;
 
-	// Commandlets (cook, PIE-cook, etc.) have no use for the hotkey toggle and often run without an interactive
-	// window station, where CreateWindowExA below fails and its logged Error turns an otherwise successful
-	// commandlet into a reported failure (see LaunchEngineLoop.cpp's ErrorLevel-from-GWarn-errors promotion)
-	if (IsRunningCommandlet())
+	// Commandlets (cook, PIE-cook, etc.) often run without an interactive window station, where CreateWindowExA in
+	// HookThread fails and its logged Error turns an otherwise successful commandlet into a reported failure
+	// (see LaunchEngineLoop.cpp's ErrorLevel-from-GWarn-errors promotion).
+	// HookThread is not only the hotkey listener: it also starts the Live++ Broker for Activate(), and Activate()
+	// fails without it, so skipping it here disables Live Coding entirely (Compile() returns NotStarted).
+	// Commandlets that recompile themselves while running can opt in with -LiveCoding.
+	if (IsRunningCommandlet() && !FParse::Param(FCommandLine::Get(), TEXT("LiveCoding")))
 	{
 		return;
 	}
