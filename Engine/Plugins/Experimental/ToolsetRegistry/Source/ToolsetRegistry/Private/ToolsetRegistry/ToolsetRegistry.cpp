@@ -33,6 +33,7 @@
 #include "ToolsetRegistry/RotatorConverter.h"
 #include "ToolsetRegistry/RunOnMainThread.h"
 #include "ToolsetRegistry/SpatialConverter.h"
+#include "ToolsetRegistry/ToolsetErrorReporting.h"
 #include "ToolsetRegistry/ToolsetRegistrySettings.h"
 #include "ToolsetRegistry/TransformConverter.h"
 #include "ToolsetRegistry/Toolset.h"
@@ -439,6 +440,39 @@ namespace UE::ToolsetRegistry
 		}
 	}
 
+	namespace
+	{
+		FString DescribeToolsetNotFound(const FString& ToolsetName, const TMap<FString, TSharedPtr<FToolset>>& ToolsetHandlers)
+		{
+			TArray<FString> Names;
+
+			// Matches what Find treats as present, so the toolset just asked for is never suggested back.
+			for (const TPair<FString, TSharedPtr<FToolset>>& Pair : ToolsetHandlers)
+			{
+				if (Pair.Value.IsValid() && Pair.Value->IsValid() && Pair.Value->IsEnabled())
+				{
+					Names.Add(Pair.Key);
+				}
+			}
+
+			if (Names.IsEmpty())
+			{
+				return FString::Printf(TEXT("Toolset '%s' not found"), *ToolsetName);
+			}
+
+			// A bare name is an exact suffix of its qualified form, which edit distance ranks below any short name.
+			const TArray<FString> Containing = Names.FilterByPredicate([&ToolsetName](const FString& Name)
+				{
+					return Name.Contains(ToolsetName, ESearchCase::IgnoreCase);
+				});
+
+			const Internal::FStringSimilaritySummarizer Summarizer(ToolsetName);
+			const FString Closest = Summarizer.Summarize(Containing.IsEmpty() ? Names : Containing, TEXT("call list_toolsets for all of them"), 3, 3);
+
+			return FString::Printf(TEXT("Toolset '%s' not found. Closest registered toolsets: %s"), *ToolsetName, *Closest);
+		}
+	}
+
 	TSharedPtr<FToolset> FToolsetRegistry::Find(
 		const FString& ToolsetName, bool LogErrors, FString* ErrorMessage)
 	{
@@ -450,7 +484,7 @@ namespace UE::ToolsetRegistry
 
 		if (LogErrors || ErrorMessage)
 		{
-			FString Message = FString::Printf(TEXT("Toolset '%s' not found"), *ToolsetName);
+			FString Message = DescribeToolsetNotFound(ToolsetName, ToolsetHandlers);
 			if (LogErrors)
 			{
 				UE_LOGF(LogToolsetRegistry, Error, "%ls", *Message);
@@ -490,8 +524,7 @@ namespace UE::ToolsetRegistry
 		TSharedPtr<FToolset>* FoundToolsetHandler = ToolsetHandlers.Find(ToolDescriptor.ToolsetName);
 		if (!FoundToolsetHandler || !(*FoundToolsetHandler)->IsValid())
 		{
-			FString Message = FString::Printf(
-				TEXT("Toolset '%s' not found"), *ToolDescriptor.ToolsetName);
+			FString Message = DescribeToolsetNotFound(ToolDescriptor.ToolsetName, ToolsetHandlers);
 			UE_LOGF(LogToolsetRegistry, Error, "%ls", *Message);
 			return MakeFulfilledPromise<TValueOrError<FString, FString>>(
 				MakeError(Message)).GetFuture();

@@ -350,7 +350,7 @@ namespace UE::ToolsetRegistry
 		(void)TestEqual(
 			TEXT("FindToolsetHandler_UnregisteredWithErrorMessage_ErrorMessage"),
 			ErrorMessage,
-			TEXT("Toolset 'NonExistentToolset' not found"));
+			TEXT("Toolset 'NonExistentToolset' not found. Closest registered toolsets: Fake"));
 
 		return true;
 	}
@@ -475,7 +475,7 @@ namespace UE::ToolsetRegistry
 					(void)TestEqual(
 						TEXT("ExecuteTool_InvalidToolset_Message"),
 						*Result.GetError(),
-						TEXT("Toolset 'InvalidTool' not found"));
+						TEXT("Toolset 'InvalidTool' not found. Closest registered toolsets: Fake"));
 				})
 			.Wait();
 

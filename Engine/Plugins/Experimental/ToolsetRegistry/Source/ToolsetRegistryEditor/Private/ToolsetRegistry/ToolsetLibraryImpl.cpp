@@ -528,6 +528,119 @@ bool RefusesInPlaceSubObjectWrite(const FPropertyImportContext& Ctx, const TShar
 	return false;
 }
 
+FString JsonKindName(const FJsonValue& Value)
+{
+	switch (Value.Type)
+	{
+	case EJson::Null:
+		return TEXT("null");
+	case EJson::String:
+		return TEXT("a string");
+	case EJson::Number:
+		return FString::Printf(TEXT("the number %s"), *FString::SanitizeFloat(Value.AsNumber()));
+	case EJson::Boolean:
+		return TEXT("a boolean");
+	case EJson::Array:
+		return TEXT("an array");
+	case EJson::Object:
+		return TEXT("an object");
+	default:
+		return TEXT("nothing");
+	}
+}
+
+// The engine importer coerces these silently instead of refusing them.
+bool LeafShapeFits(const FProperty& Property, const FJsonValue& Value, FString& OutExpected)
+{
+	FString StringValue;
+	const bool bIsString = Value.Type == EJson::String && Value.TryGetString(StringValue);
+
+	if (Property.IsA<FBoolProperty>())
+	{
+		const bool bIsBoolString = bIsString && (StringValue.Equals(TEXT("true"), ESearchCase::IgnoreCase) || StringValue.Equals(TEXT("false"), ESearchCase::IgnoreCase));
+
+		OutExpected = TEXT("a boolean");
+
+		return Value.Type == EJson::Boolean || bIsBoolString;
+	}
+
+	const FByteProperty* ByteProperty = CastField<FByteProperty>(&Property);
+	if (Property.IsA<FEnumProperty>() || (ByteProperty && ByteProperty->Enum))
+	{
+		return true;
+	}
+
+	if (const FNumericProperty* NumericProperty = CastField<FNumericProperty>(&Property))
+	{
+		OutExpected = NumericProperty->IsInteger() ? TEXT("an integer") : TEXT("a number");
+
+		if (Value.Type != EJson::Number && !(bIsString && StringValue.IsNumeric()))
+		{
+			return false;
+		}
+
+		return !NumericProperty->IsInteger() || FMath::IsNearlyZero(FMath::Frac(Value.AsNumber()));
+	}
+
+	if (Property.IsA<FStrProperty>() || Property.IsA<FNameProperty>())
+	{
+		OutExpected = TEXT("a string");
+		return bIsString || Value.Type == EJson::Number;
+	}
+
+	return true;
+}
+
+bool FindLeafShapeMismatch(const FProperty& Property, const TSharedPtr<FJsonValue>& Value, const FString& Path, FString& OutProblem)
+{
+	if (!Value.IsValid() || Value->Type == EJson::Null)
+	{
+		return false;
+	}
+
+	const FProperty* Inner = nullptr;
+	if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(&Property))
+	{
+		Inner = ArrayProperty->Inner;
+	}
+	else if (const FSetProperty* SetProperty = CastField<FSetProperty>(&Property))
+	{
+		Inner = SetProperty->ElementProp;
+	}
+	else if (Property.ArrayDim > 1 && Value->Type == EJson::Array)
+	{
+		Inner = &Property;
+	}
+
+	if (Inner)
+	{
+		const TArray<TSharedPtr<FJsonValue>>* Elements = nullptr;
+		if (!Value->TryGetArray(Elements))
+		{
+			return false;
+		}
+
+		for (int32 Index = 0; Index < Elements->Num(); ++Index)
+		{
+			if (FindLeafShapeMismatch(*Inner, (*Elements)[Index], FString::Printf(TEXT("%s[%d]"), *Path, Index), OutProblem))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	FString Expected;
+	if (LeafShapeFits(Property, *Value, Expected))
+	{
+		return false;
+	}
+
+	OutProblem = FString::Printf(TEXT("'%s' expects %s, got %s"), *Path, *Expected, *JsonKindName(*Value));
+	return true;
+}
+
 // Converts NewJson into Scratch, a copy of the value at PropertyMemory, so a refused conversion never reaches the live value.
 // A hard converter failure (no diagnostic emitted) is recorded under FailurePath.
 EJsonConversion ConvertJsonAside(
@@ -541,6 +654,19 @@ EJsonConversion ConvertJsonAside(
 	using namespace UE::ToolsetRegistry::Internal::ToolsetJson;
 	if (RefusesInPlaceSubObjectWrite(Ctx, NewJson, Property, PropertyMemory))
 	{
+		return EJsonConversion::Failed;
+	}
+
+	FString ShapeProblem;
+	if (FindLeafShapeMismatch(*Property, NewJson, FailurePath, ShapeProblem))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetObjectProperties: %s."), *ShapeProblem));
+
+		if (Ctx.OutConversionFailures)
+		{
+			Ctx.OutConversionFailures->Add(FConversionFailure{ FailurePath, Property });
+		}
+
 		return EJsonConversion::Failed;
 	}
 
@@ -937,11 +1063,13 @@ bool HandleArraySizeChange(
 	if (Diff.Kind != FContainerDiff::EKind::Pure)
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("SetObjectProperties: property '%s' — Array%s: elements changed alongside "
-				 "the size change; %s are ambiguous."),
+			TEXT("SetObjectProperties: property '%s' - Array%s: elements changed alongside "
+				 "the size change; %s are ambiguous. A size change is applied only as a pure insertion or a pure "
+				 "deletion (%d -> %d elements here). To replace the whole array, set it to [] first and then set the full new list."),
 			*PropertyListing::ToWireKey(Property),
 			bGrowing ? TEXT("Add") : TEXT("Remove"),
-			bGrowing ? TEXT("insertion points") : TEXT("removed elements")));
+			bGrowing ? TEXT("insertion points") : TEXT("removed elements"),
+			OldArray.Num(), NewArray.Num()));
 		return false;
 	}
 

@@ -130,21 +130,10 @@ namespace
 			TArray<FString> BadPaths;
 			for (const FUnmatchedKey& Unmatched : Group)
 			{
-				BadPaths.Add(FString::Printf(TEXT("'%s'"), *Unmatched.Path));
+				BadPaths.Add(Unmatched.Path);
 			}
 
-			// The exemplar enumerates the struct's valid fields (as JSON keys), so it stands in for a
-			// separate "Fields:" list. No exemplar (non-script struct) means just the offending paths.
-			FString Line = FString::Printf(
-				TEXT("no such %s on %s: %s"),
-				Group.Num() == 1 ? TEXT("field") : TEXT("fields"),
-				Struct ? *Struct->GetName() : TEXT("(unknown)"),
-				*FString::Join(BadPaths, TEXT(", ")));
-			if (TSharedPtr<FJsonValue> Exemplar = BuildStructExemplarJson(Struct))
-			{
-				Line += FString::Printf(TEXT(". Example: %s"), *JsonToString(Exemplar.ToSharedRef()));
-			}
-			ErrorLines.Add(Line);
+			ErrorLines.Add(DescribeUnmatchedKeysOnStruct(Struct, BadPaths));
 		}
 
 		// Leaf writes that failed to deserialize, grouped by the property whose write failed, so an

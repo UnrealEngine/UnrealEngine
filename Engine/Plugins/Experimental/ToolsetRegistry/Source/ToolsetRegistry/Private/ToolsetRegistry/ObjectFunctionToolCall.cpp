@@ -5,12 +5,16 @@
 #include "Async/Async.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
+#include "JsonObjectConverter.h"
 #include "Misc/Optional.h"
 #include "Modules/ModuleManager.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Templates/UnrealTemplate.h"
 #include "ToolsetJson.h"
+#include "ToolsetRegistry/ToolsetErrorReporting.h"
 #include "UObject/FieldIterator.h"
 #include "UObject/SoftObjectPath.h"
 
@@ -148,6 +152,70 @@ namespace UE::ToolsetRegistry
 			}
 
 			return true;
+		}
+
+		/**
+		  * Checks that the conversion of the call's input params into the function's frame did not
+		  * drop any key nested inside a parameter (e.g. "location" in a transform, which takes
+		  * "translation"). FJsonObjectConverter and the param converters report such keys as
+		  * UnmatchedKey diagnostics and otherwise ignore them, so without this check the call
+		  * succeeds with the default value. Top-level keys are checked against the schema before
+		  * conversion (AreAllFunctionInputParamsRecognized), so diagnostics on the function itself
+		  * are skipped here.
+		  * @param FunctionDebugName Name of function, for error messages.
+		  * @param Function The function whose frame was converted into.
+		  * @param Diagnostics The diagnostics collected by the conversion.
+		  * @param OutErrorString Error naming each dropped key and the fields valid in its place.
+		  * @return Whether no nested key was dropped.
+		  */
+		bool AreAllNestedFunctionInputKeysRecognized(
+			const FString& FunctionDebugName,
+			const UStruct* Function,
+			const TArray<FJsonImportDiagnostic>& Diagnostics,
+			FString* OutErrorString = nullptr)
+		{
+			TArray<const UStruct*> StructOrder;
+			TMap<const UStruct*, TArray<FString>> KeysByStruct;
+
+			for (const FJsonImportDiagnostic& Diagnostic : Diagnostics)
+			{
+				if (Diagnostic.Kind != EJsonImportDiagnosticKind::UnmatchedKey || Diagnostic.Struct == Function)
+				{
+					continue;
+				}
+
+				TArray<FString>& Group = KeysByStruct.FindOrAdd(Diagnostic.Struct);
+
+				if (Group.IsEmpty())
+				{
+					StructOrder.Add(Diagnostic.Struct);
+				}
+
+				// The path says which parameter held the key; two structs of the same type would
+				// otherwise collapse into one entry.
+				Group.AddUnique(Diagnostic.Path.IsEmpty() ? Diagnostic.JsonKey : Diagnostic.Path);
+			}
+
+			if (StructOrder.IsEmpty())
+			{
+				return true;
+			}
+
+			if (OutErrorString)
+			{
+				TArray<FString> Lines;
+
+				for (const UStruct* Struct : StructOrder)
+				{
+					Lines.Add(Internal::DescribeUnmatchedKeysOnStruct(Struct, KeysByStruct[Struct]));
+				}
+
+				*OutErrorString = FString::Printf(TEXT("Function \"%s\" was called with unrecognized key(s) inside its parameters, which would be ignored: %s. Retry with corrected key names."),
+					*FunctionDebugName,
+					*FString::Join(Lines, TEXT("; ")));
+			}
+
+			return false;
 		}
 
 		/**
@@ -549,11 +617,13 @@ namespace UE::ToolsetRegistry
 		// zero-parameter functions; with nothing to convert we shortcut to success.
 		// A parameter is a fresh slot with no existing value to keep the missing members of a partial
 		// immutable struct (FQuat, an optional's FVector, ...) from, so require them all.
+		// Diagnostics are collected so the nested-key check below can see what conversion dropped.
 		FText ConversionFailReason;
+		TArray<FJsonImportDiagnostic> ConversionDiagnostics;
 		const bool bJsonConversionOk = !FrameMemory ||
 			ToolsetJson::JsonDataToStruct(
 				FunctionInputParamsJsonObject.ToSharedRef(), LiveFunction, FrameMemory,
-				/*OutDiagnostics=*/nullptr, /*Outer=*/nullptr, EJsonObjectImportFlags::StrictForImmutableStructs,
+				&ConversionDiagnostics, /*Outer=*/nullptr, EJsonObjectImportFlags::StrictForImmutableStructs,
 				&ConversionFailReason);
 
 		// Prefer a script error raised during the conversion (specific, e.g. "X is not a valid Y for
@@ -587,6 +657,13 @@ namespace UE::ToolsetRegistry
 				"%s"),
 				*FunctionName,
 				*JsonToString(FunctionInputParamsJsonObject.ToSharedRef())));
+		}
+
+		// A key dropped from inside a parameter would otherwise run on the default value.
+		if (FString ErrorString;
+			!AreAllNestedFunctionInputKeysRecognized(FunctionName, LiveFunction, ConversionDiagnostics, &ErrorString))
+		{
+			return FJsonValueOrErrorFuture::MakeError(MoveTemp(ErrorString));
 		}
 
 		// In case this is a Blueprint function that has a world context object parameter,

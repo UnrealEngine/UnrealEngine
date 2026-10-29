@@ -25,6 +25,7 @@
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/ObjectFunctionToolCall.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
+#include "ToolsetRegistry/ToolsetErrorReporting.h"
 #include "ToolsetRegistry/ToolsetManifestPaths.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
@@ -32,6 +33,31 @@
 
 namespace UE::ToolsetRegistry::Private
 {
+	// Hidden tools stay out of the suggestions so they remain indistinguishable from tools that do not exist.
+	static FString DescribeUnknownTool(const FString& ToolsetName, const FString& ToolName, const TMap<FString, TSharedPtr<FObjectFunctionToolCall>>& Tools, const TArray<FName>& HiddenTools)
+	{
+		TArray<FString> Names;
+
+		for (const TPair<FString, TSharedPtr<FObjectFunctionToolCall>>& Pair : Tools)
+		{
+			if (!HiddenTools.Contains(FName(*Pair.Key)))
+			{
+				Names.Add(Pair.Key);
+			}
+		}
+
+		if (Names.IsEmpty())
+		{
+			return FString::Printf(TEXT("Unknown tool %s"), *ToolName);
+		}
+
+		const Internal::FStringSimilaritySummarizer Summarizer(ToolName);
+		const FString HowToList = FString::Printf(TEXT("call describe_toolset %s for all of them"), *ToolsetName);
+		const FString Closest = Summarizer.Summarize(Names, HowToList, 3, 3);
+
+		return FString::Printf(TEXT("Unknown tool %s in toolset %s. Closest tools: %s"), *ToolName, *ToolsetName, *Closest);
+	}
+
 	// Registration only. Registering against an interface costs the compile-time check
 	// TSubclassOf<UToolsetDefinition> used to give, so the diagnostic has to name both halves
 	// for the failure to be actionable.
@@ -401,17 +427,16 @@ namespace UE::ToolsetRegistry
 
 		// A tool the definition withholds must be indistinguishable from one that does not exist,
 		// so this reports the same error as an unknown name rather than a distinct "hidden" one.
-		if (GetToolsToHide().Contains(FName(*ToolName)))
+		const TArray<FName> HiddenTools = GetToolsToHide();
+		if (HiddenTools.Contains(FName(*ToolName)))
 		{
-			return FStringValueOrErrorFuture::MakeError(
-				FString::Printf(TEXT("Unknown tool %s"), *ToolName));
+			return FStringValueOrErrorFuture::MakeError(Private::DescribeUnknownTool(ToolsetName, ToolName, Tools, HiddenTools));
 		}
 
 		const TSharedPtr<FObjectFunctionToolCall>* ToolCallPtr = Tools.Find(ToolName);
 		if (!ToolCallPtr)
 		{
-			return FStringValueOrErrorFuture::MakeError(
-				FString::Printf(TEXT("Unknown tool %s"), *ToolName));
+			return FStringValueOrErrorFuture::MakeError(Private::DescribeUnknownTool(ToolsetName, ToolName, Tools, HiddenTools));
 		}
 
 		TSharedPtr<FObjectFunctionToolCall> ToolCall = *ToolCallPtr;

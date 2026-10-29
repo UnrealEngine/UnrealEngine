@@ -22,13 +22,13 @@ namespace UE::ToolsetRegistry
 		if (!IsEnabled())
 		{
 			return MakeFulfilledPromise<TValueOrError<FString, FString>>(
-				MakeError(FString(TEXT("Toolset not found")))).GetFuture();
+				MakeError(FString::Printf(TEXT("Toolset '%s' not found"), *GetToolsetName()))).GetFuture();
 		}
 		const FString FullToolName = GetToolsetName() + TEXT(".") + ToolName;
 		if (!IsToolEnabled(FullToolName))
 		{
 			return MakeFulfilledPromise<TValueOrError<FString, FString>>(
-				MakeError(FString(TEXT("Tool not found")))).GetFuture();
+				MakeError(FString::Printf(TEXT("Tool '%s' not found in toolset '%s'"), *ToolName, *GetToolsetName()))).GetFuture();
 		}
 		return ExecuteToolInternal(ToolName, JsonInput, MoveTemp(Context));
 	}

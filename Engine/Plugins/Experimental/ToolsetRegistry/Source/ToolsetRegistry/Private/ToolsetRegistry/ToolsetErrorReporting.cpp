@@ -12,6 +12,7 @@
 #include "UObject/PropertyAccessUtil.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/UnrealType.h"
+#include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/ToolsetJson.h"
 #if WITH_EDITOR
 #include "PropertyAccessCheck.h"
@@ -222,6 +223,29 @@ namespace UE::ToolsetRegistry::Internal
 			}
 		}
 		return nullptr;
+	}
+
+	FString DescribeUnmatchedKeysOnStruct(const UStruct* Struct, TConstArrayView<FString> Keys)
+	{
+		TArray<FString> Quoted;
+
+		for (const FString& Key : Keys)
+		{
+			Quoted.Add(FString::Printf(TEXT("'%s'"), *Key));
+		}
+
+		FString Line = FString::Printf(TEXT("no such %s on %s: %s"),
+			Quoted.Num() == 1 ? TEXT("field") : TEXT("fields"),
+			Struct ? *Struct->GetName() : TEXT("(unknown)"),
+			*FString::Join(Quoted, TEXT(", ")));
+
+		// The exemplar enumerates the struct's valid fields as JSON keys, standing in for a separate list.
+		if (const TSharedPtr<FJsonValue> Exemplar = BuildStructExemplarJson(Struct))
+		{
+			Line += FString::Printf(TEXT(". Example: %s"), *JsonToString(Exemplar.ToSharedRef()));
+		}
+
+		return Line;
 	}
 
 	TValueOrError<void, FString> CheckCanSetProperty(const UObject* Object, const FProperty* Property)

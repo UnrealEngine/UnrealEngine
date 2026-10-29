@@ -87,6 +87,13 @@ namespace UE::ToolsetRegistry::Internal
 	TOOLSETREGISTRY_API TSharedPtr<FJsonValue> BuildStructExemplarJson(const UStruct* Struct);
 
 	/**
+	 * One line naming the keys that resolved to no field of Struct, followed by an example object
+	 * showing the fields it does accept. Keys are whatever identifies them to the caller: a path
+	 * where one is known, otherwise the bare key.
+	 */
+	TOOLSETREGISTRY_API FString DescribeUnmatchedKeysOnStruct(const UStruct* Struct, TConstArrayView<FString> Keys);
+
+	/**
 	 * Decides whether Object's Property may be set from script, deferring to
 	 * UE::PropertyEditor::CheckCanSetProperty where that is available. Absent inputs weaken the check
 	 * rather than failing it. On denial the error is a verb-leading reason fragment meant to be composed

@@ -125,7 +125,7 @@ namespace UE::ToolsetRegistry
 		FString ErrorMessage;
 		TestFalse(TEXT("Invalid handler cannot be found"),
 			Registry->Find(TEXT("Invalidatable"), false, &ErrorMessage).IsValid());
-		TestEqual(TEXT("Lookup reports missing toolset"), ErrorMessage, TEXT("Toolset 'Invalidatable' not found"));
+		TestEqual(TEXT("Lookup reports missing toolset"), ErrorMessage, TEXT("Toolset 'Invalidatable' not found. Closest registered toolsets: Unaffected"));
 
 		AddExpectedError(TEXT("Toolset 'Invalidatable' not found"));
 		TFuture<TValueOrError<FString, FString>> Result = Registry->ExecuteTool(
@@ -138,7 +138,7 @@ namespace UE::ToolsetRegistry
 		if (TestTrue(TEXT("Invalid handler cannot execute"), ValueOrError.HasError()))
 		{
 			TestEqual(TEXT("Execution reports missing toolset"),
-				ValueOrError.GetError(), TEXT("Toolset 'Invalidatable' not found"));
+				ValueOrError.GetError(), TEXT("Toolset 'Invalidatable' not found. Closest registered toolsets: Unaffected"));
 		}
 
 		TArray<FString> VisitedNames;

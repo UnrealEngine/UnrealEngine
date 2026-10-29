@@ -147,7 +147,8 @@ namespace
 			if (!UE::PropertyEditor::IsClassAllowed(ReferencedClass))
 			{
 				return FString::Printf(
-					TEXT("%s is not an allowed class for property '%s': excluded by the project's class filter"),
+					TEXT("%s is not an allowed class for property '%s': excluded by the project's class filter. ")
+					TEXT("To place an actor of a class the filter hides, use LevelToolset.AddToSceneFromAsset with the class path (ending in _C) as assetPath"),
 					*RefPath, *GetPropertyDisplayName(Property));
 			}
 		}
