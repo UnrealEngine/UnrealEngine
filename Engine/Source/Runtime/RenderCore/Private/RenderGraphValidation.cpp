@@ -918,6 +918,23 @@ void FRDGUserValidation::ValidateAddPass(const FRDGPass* Pass)
 	}
 }
 
+void FRDGUserValidation::ValidateAddPassDependency(const FRDGPass* Producer, const FRDGPass* Consumer)
+{
+	if (!GRDGValidation)
+	{
+		return;
+	}
+
+	checkf(Producer && Consumer, TEXT("AddPassDependency requires both a producer and a consumer pass."));
+	ExecuteGuard(TEXT("AddPassDependency"), Consumer->GetName());
+
+	// Fork / join and culling setup assume producers precede consumers. 
+	// A reversed edge would place the async compute fork after the consumer and silently drop the synchronization.
+	checkf(Producer->GetHandle() < Consumer->GetHandle(),
+		TEXT("AddPassDependency: producer pass '%s' must be added before consumer pass '%s'."),
+		Producer->GetName(), Consumer->GetName());
+}
+
 void FRDGUserValidation::ValidateExecuteBegin()
 {
 	checkf(!bHasExecuted, TEXT("Render graph execution should only happen once to ensure consistency with immediate mode."));
