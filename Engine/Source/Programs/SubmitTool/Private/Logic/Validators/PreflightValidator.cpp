@@ -45,6 +45,23 @@ bool FPreflightValidator::IsWaitingForTagValidation() const
 	return PreflightTag != nullptr && PreflightTag->GetTagState() != ETagState::Success;
 }
 
+FString FPreflightValidator::GetOperatorBlockReason() const
+{
+	// A fetch can still fill an empty tag with the newest preflight and re-validate it.
+	const TSharedPtr<IPreflightService> PreflightService = ServiceProvider.Pin()->GetService<IPreflightService>();
+	if(PreflightService.IsValid() && (!PreflightService->GetIsHordeInformationReady() || PreflightService->IsFetchingPreflightInfo()))
+	{
+		return FString();
+	}
+
+	if(PreflightTag != nullptr && PreflightTag->GetTagState() == ETagState::Failed)
+	{
+		return FString::Printf(TEXT("Tag %s failed validation."), *PreflightTag->Definition.GetTagId());
+	}
+
+	return FString();
+}
+
 bool FPreflightValidator::CanStartTask() const
 {
 	// Checked before deferring to the base class so the reason the row reports is the first unmet one:

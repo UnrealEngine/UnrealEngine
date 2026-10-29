@@ -61,6 +61,7 @@ protected:
 
 	virtual void OnTaskFinishedCallback(const FValidatorBase& InValidator);
 	virtual void PrintErrorSummary();
+	virtual bool IsHeadless() const;
 
 	virtual void InvalidateDependants(const TSharedPtr<FValidatorBase>& InTask);
 	virtual bool IsTaskRelevantToCL(const TSharedPtr<FValidatorBase>& InTask) const { TSet<FName> Visited; return IsTaskRelevantToCL(InTask, Visited); }

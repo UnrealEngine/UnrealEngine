@@ -186,6 +186,16 @@ public:
 		return FString();
 	}
 
+	///
+	/// Non-empty while the task is queued on something only an operator can change
+	///
+	virtual FString GetOperatorBlockReason() const
+	{
+		return FString();
+	}
+
+	void FailBlockedTask(const FString& InReason);
+
 	virtual bool IsEnabled() const
 	{
 		return !Definition->bIsDisabled;

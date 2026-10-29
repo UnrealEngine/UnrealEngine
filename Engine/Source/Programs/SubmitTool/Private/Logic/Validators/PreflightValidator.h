@@ -27,6 +27,7 @@ public:
 	virtual const FString GetPopupMessageWhenFailedText() const override;
 	virtual bool CanStartTask() const override;
 	virtual FString GetQueuedStatusDetail() const override;
+	virtual FString GetOperatorBlockReason() const override;
 	virtual TSharedPtr<SWidget> GetValidatorUI() const override;
 protected:
 	const FString GetURLTextblock(const FString& InPFId) const;

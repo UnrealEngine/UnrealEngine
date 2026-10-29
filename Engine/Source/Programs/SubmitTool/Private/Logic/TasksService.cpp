@@ -3,6 +3,7 @@
 #include "TasksService.h"
 
 
+#include "CommandLine/CmdLineParameters.h"
 #include "Logging/SubmitToolLog.h"
 #include "Models/ModelInterface.h"
 #include "Logic/Services/Interfaces/ITelemetryService.h"
@@ -212,6 +213,11 @@ void FTasksService::PrintErrorSummary()
 	}
 }
 
+bool FTasksService::IsHeadless() const
+{
+	return FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::Validate);
+}
+
 void FTasksService::InvalidateForChanges(ETaskArea InChangeType)
 {
 	for(const TPair<FName, TSharedPtr<FValidatorBase>>& TaskPair : Tasks)
@@ -380,6 +386,7 @@ bool FTasksService::Tick(float InDeltaTime)
 	bool bTasksStarted = false;
 	TSet<FName> CurrentGroupsInExecution;
 	TSet<FName> WaitableIdsQueuedOrRunning;
+	const bool bIsHeadless = IsHeadless();
 
 	for(const TWeakPtr<const FValidatorBase>& Task : CachedTasksArray)
 	{
@@ -450,16 +457,27 @@ bool FTasksService::Tick(float InDeltaTime)
 				}
 			}
 
-			if(bDependenciesSatisfied && !bBlockedByGroup && Task->CanStartTask())
+			if(bDependenciesSatisfied && !bBlockedByGroup)
 			{
-				for(const FName& Group : Task->Definition->ExecutionBlockGroups)
+				// Headless has no operator, so such a task would hold the queue open forever.
+				const FString OperatorBlockReason = bIsHeadless ? Task->GetOperatorBlockReason() : FString();
+				if (!OperatorBlockReason.IsEmpty())
 				{
-					CurrentGroupsInExecution.Add(Group);
+					Task->FailBlockedTask(OperatorBlockReason);
+					// Counts as a change of run state, so the queue-finished broadcast below still fires.
+					bTasksStarted = true;
 				}
+				else if(Task->CanStartTask())
+				{
+					for(const FName& Group : Task->Definition->ExecutionBlockGroups)
+					{
+						CurrentGroupsInExecution.Add(Group);
+					}
 
-				UE_LOGF(LogValidatorsResult, Log, "[%ls] Running Task", *Task->GetValidatorName());
-				Task->StartValidation();
-				bTasksStarted = true;
+					UE_LOGF(LogValidatorsResult, Log, "[%ls] Running Task", *Task->GetValidatorName());
+					Task->StartValidation();
+					bTasksStarted = true;
+				}
 			}
 		}
 

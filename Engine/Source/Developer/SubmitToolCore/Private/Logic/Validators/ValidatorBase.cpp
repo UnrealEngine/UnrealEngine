@@ -273,6 +273,20 @@ void FValidatorBase::CancelValidation(const bool InbAsFailed)
 	SetValidationFinished(State);
 }
 
+void FValidatorBase::FailBlockedTask(const FString& InReason)
+{
+	{
+		FScopeLock Lock(&ErrorLogsMutex);
+		ErrorListCache.Reset();
+		WarningListCache.Reset();
+	}
+
+	RunTime = 0;
+	FailureReason = EFailureReason::Errors;
+	LogFailure(FString::Printf(TEXT("[%s] Cannot start: %s"), *GetValidatorName(), *InReason));
+	ValidationFinished(false);
+}
+
 bool FValidatorBase::CanStartTask() const
 {
 	const TSharedPtr<IChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<IChangelistService>();
