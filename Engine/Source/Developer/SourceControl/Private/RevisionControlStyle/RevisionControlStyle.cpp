@@ -182,6 +182,7 @@ FDefaultRevisionControlStyle::FDefaultRevisionControlStyle() : FSlateStyleSet(St
 	Set("RevisionControl.BranchExplorer.SidePanelLeftClose", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_SidePanelLeftClose", CoreStyleConstants::Icon16x16));
 	Set("RevisionControl.BranchExplorer.SidePanelRightOpen", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_SidePanelRightOpen", CoreStyleConstants::Icon16x16));
 	Set("RevisionControl.BranchExplorer.SidePanelRightClose", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_SidePanelRightClose", CoreStyleConstants::Icon16x16));
+	Set("RevisionControl.BranchExplorer.RevisionSwitchView", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_RevisionSwitchView", CoreStyleConstants::Icon16x16));
 
 	Set("RevisionControl.Cross", new CORE_IMAGE_BRUSH_SVG("Starship/Common/close", CoreStyleConstants::Icon16x16));
 	Set("RevisionControl.Inspect", new CORE_IMAGE_BRUSH_SVG("Starship/Common/visible", CoreStyleConstants::Icon16x16));
