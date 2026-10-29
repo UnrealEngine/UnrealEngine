@@ -68,8 +68,9 @@ class FLumenPTViewContext
 {
 public:
 	FLumenPTParameters LumenPTParameters;
-	FLumenPTWorldCacheParameters LumenPTWorldCacheParameters;
 
+	// World Cache
+	FLumenPTWorldCacheParameters WorldCacheParameters;
 	FRDGBufferRef WorldCacheHashTable = nullptr;
 	FRDGBufferRef WorldCacheHeader = nullptr;
 	FRDGBufferRef WorldCacheData = nullptr;

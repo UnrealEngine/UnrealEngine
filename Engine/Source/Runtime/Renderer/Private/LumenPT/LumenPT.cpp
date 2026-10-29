@@ -853,7 +853,7 @@ void FDeferredShadingSceneRenderer::RenderLumenPT(
 			PassParameters->LumenPTParameters = ViewContext.LumenPTParameters;
 
 			// World Cache
-			PassParameters->LumenPTWorldCacheParameters = ViewContext.LumenPTWorldCacheParameters;
+			PassParameters->LumenPTWorldCacheParameters = ViewContext.WorldCacheParameters;
 			PassParameters->RWLumenPTWorldCacheHashTable = GraphBuilder.CreateUAV(ViewContext.WorldCacheHashTable);
 			PassParameters->RWLumenPTWorldCacheHeader = GraphBuilder.CreateUAV(ViewContext.WorldCacheHeader);
 			PassParameters->RWLumenPTWorldCacheData = GraphBuilder.CreateUAV(ViewContext.WorldCacheData);
@@ -891,7 +891,7 @@ void FDeferredShadingSceneRenderer::RenderLumenPT(
 			FLumenPTPathResolveCS::FParameters* ResolvePassParameters = GraphBuilder.AllocParameters<FLumenPTPathResolveCS::FParameters>();
 
 			ResolvePassParameters->LumenPTParameters = ViewContext.LumenPTParameters;
-			ResolvePassParameters->LumenPTWorldCacheParameters = ViewContext.LumenPTWorldCacheParameters;
+			ResolvePassParameters->LumenPTWorldCacheParameters = ViewContext.WorldCacheParameters;
 			ResolvePassParameters->RWLumenPTWorldCacheHashTable = GraphBuilder.CreateUAV(ViewContext.WorldCacheHashTable);
 			ResolvePassParameters->RWLumenPTWorldCacheHeader = GraphBuilder.CreateUAV(ViewContext.WorldCacheHeader);
 			ResolvePassParameters->RWLumenPTWorldCacheData = GraphBuilder.CreateUAV(ViewContext.WorldCacheData);

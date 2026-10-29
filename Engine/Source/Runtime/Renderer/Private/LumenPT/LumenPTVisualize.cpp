@@ -170,7 +170,7 @@ void LumenPTVisualizeTile(
 		LumenPT::SetRayTracingParameters(GraphBuilder, View, PassParameters->RayTracingParameters);
 
 		// World cache
-		PassParameters->LumenPTWorldCacheParameters = LumenPTContext.LumenPTWorldCacheParameters;
+		PassParameters->LumenPTWorldCacheParameters = LumenPTContext.WorldCacheParameters;
 		PassParameters->LumenPTWorldCacheHashTable = GraphBuilder.CreateSRV(LumenPTContext.WorldCacheHashTable);
 		PassParameters->LumenPTWorldCacheHeader = GraphBuilder.CreateSRV(LumenPTContext.WorldCacheHeader);
 		PassParameters->LumenPTWorldCacheData = GraphBuilder.CreateSRV(LumenPTContext.WorldCacheData);

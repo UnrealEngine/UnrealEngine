@@ -301,7 +301,7 @@ class FLumenPTWorldCacheVisualize : public FLumenHardwareRayTracingShaderBase
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenPTRayTracingParameters, RayTracingParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenPTParameters, LumenPTParameters)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenPTWorldCacheParameters, LumenWorldCacheParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenPTWorldCacheParameters, LumenPTWorldCacheParameters)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LumenPTWorldCacheHashTable)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LumenPTWorldCacheHeader)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint4>, LumenPTWorldCacheData)
@@ -497,7 +497,7 @@ void LumenPTWorldCache::InitFrameTemporaries(
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(WorldCacheDebugData), 0, ComputePassFlags);
 	}
 
-	FLumenPTWorldCacheParameters& WorldCacheParameters = ViewContext.LumenPTWorldCacheParameters;
+	FLumenPTWorldCacheParameters& WorldCacheParameters = ViewContext.WorldCacheParameters;
 	{
 		const float WorldCacheCellSizeScale = FMath::Clamp(CVarLumenPTWorldCacheCellSizeScale.GetValueOnRenderThread(), 1.0f, 1024.0f);
 
@@ -570,7 +570,7 @@ void LumenPTWorldCache::Update(
 	RDG_EVENT_SCOPE(GraphBuilder, "WorldCache");
 
 	// Compacted list of active hash table entries
-	FRDGBufferRef WorldCacheCompactedEntryList = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), ViewContext.LumenPTWorldCacheParameters.WorldCacheMaxEntries), TEXT("LumenPT.WorldCacheCompactedEntryList"));
+	FRDGBufferRef WorldCacheCompactedEntryList = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), ViewContext.WorldCacheParameters.WorldCacheMaxEntries), TEXT("LumenPT.WorldCacheCompactedEntryList"));
 	FRDGBufferRef WorldCacheCompactedEntryCount = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("LumenPT.WorldCacheCompactedEntryCount"));
 	FRDGBufferRef WorldCacheCompactedEntryIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(4), TEXT("LumenPT.WorldCacheCompactedEntryIndirectArgs"));
 
@@ -586,7 +586,7 @@ void LumenPTWorldCache::Update(
 		PassParameters->LumenPTParameters = ViewContext.LumenPTParameters;
 
 		// World cache
-		PassParameters->LumenPTWorldCacheParameters = ViewContext.LumenPTWorldCacheParameters;
+		PassParameters->LumenPTWorldCacheParameters = ViewContext.WorldCacheParameters;
 		PassParameters->RWLumenPTWorldCacheHashTable = GraphBuilder.CreateUAV(ViewContext.WorldCacheHashTable);
 		PassParameters->RWLumenPTWorldCacheHeader = GraphBuilder.CreateUAV(ViewContext.WorldCacheHeader);
 
@@ -601,7 +601,7 @@ void LumenPTWorldCache::Update(
 			ComputePassFlags,
 			ComputeShader,
 			PassParameters,
-			FComputeShaderUtils::GetGroupCountWrapped(ViewContext.LumenPTWorldCacheParameters.WorldCacheMaxEntries, FLumenPTWorldCacheUpdateCS::ThreadGroupSize));
+			FComputeShaderUtils::GetGroupCountWrapped(ViewContext.WorldCacheParameters.WorldCacheMaxEntries, FLumenPTWorldCacheUpdateCS::ThreadGroupSize));
 	}
 
 	{
@@ -634,7 +634,7 @@ void LumenPTWorldCache::Update(
 		FLumenPTWorldCacheVisualize::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenPTWorldCacheVisualize::FParameters>();
 		PassParameters->LumenPTParameters = ViewContext.LumenPTParameters;
 		PassParameters->RayTracingParameters = RayTracingParameters;
-		PassParameters->LumenWorldCacheParameters = ViewContext.LumenPTWorldCacheParameters;
+		PassParameters->LumenPTWorldCacheParameters = ViewContext.WorldCacheParameters;
 
 		PassParameters->LumenPTWorldCacheHashTable = GraphBuilder.CreateSRV(ViewContext.WorldCacheHashTable);
 		PassParameters->LumenPTWorldCacheHeader = GraphBuilder.CreateSRV(ViewContext.WorldCacheHeader);
@@ -691,7 +691,7 @@ void LumenPTWorldCache::Update(
 			PassParameters->RayTracingParameters = RayTracingParameters;
 
 			// World cache
-			PassParameters->LumenPTWorldCacheParameters = ViewContext.LumenPTWorldCacheParameters;
+			PassParameters->LumenPTWorldCacheParameters = ViewContext.WorldCacheParameters;
 			PassParameters->LumenPTWorldCacheHashTable = GraphBuilder.CreateSRV(ViewContext.WorldCacheHashTable);
 			PassParameters->LumenPTWorldCacheHeader = GraphBuilder.CreateSRV(ViewContext.WorldCacheHeader);
 			PassParameters->LumenPTWorldCacheData = GraphBuilder.CreateSRV(ViewContext.WorldCacheData);
@@ -728,7 +728,7 @@ void LumenPTWorldCache::Update(
 		PassParameters->RayTracingParameters = RayTracingParameters;
 
 		// World cache
-		PassParameters->LumenPTWorldCacheParameters = ViewContext.LumenPTWorldCacheParameters;
+		PassParameters->LumenPTWorldCacheParameters = ViewContext.WorldCacheParameters;
 		PassParameters->LumenPTWorldCacheHashTable = GraphBuilder.CreateSRV(ViewContext.WorldCacheHashTable);
 		PassParameters->RWLumenPTWorldCacheHeader = GraphBuilder.CreateUAV(ViewContext.WorldCacheHeader);
 		PassParameters->LumenPTWorldCacheData = GraphBuilder.CreateSRV(ViewContext.WorldCacheData);
