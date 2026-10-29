@@ -254,8 +254,12 @@ private:
 	AIASSISTANT_API static float GetConversationSelectionRetryDelay(int32 ConsecutiveFailures);
 	AIASSISTANT_API static FString GetConversationRouteSegment(const UE::AIAssistant::FConversationId& ConversationId);
 
-	// Start / restart the page load timer.
+	// Start / restart the page load timer. It runs until the web application completes its load, so it also covers a
+	// page that loads but whose assistant never reports ready.
 	void StartPageLoadTimer();
+	// One frame of the page load timer: stops it once the web application completes or fails its load, and fails the
+	// page load once the credited time reaches the timeout. Returns whether the timer keeps ticking.
+	bool TickPageLoadTimer(float DeltaTime);
 	// Stop the page load timer.
 	void StopPageLoadTimer();
 	// Reset the page load timer.
@@ -293,9 +297,16 @@ private:
 	bool bDesiredConversationSelectionPending = false;
 	bool bDesiredConversationRetryScheduled = false;
 
+	// The embedded browser only runs when the game thread pumps it, so a frame that stalls the game thread gives the
+	// page no time to load. A frame counts toward the page load timeout for at most this long.
+	static constexpr float MaximumCreditedPageLoadTickSeconds = 1.0f;
+
 	// Handle to the page load ticker.
 	FTSTicker::FDelegateHandle PageLoadTickerHandle;
 	TOptional<FLoadTimeout> PageLoadTimeout;
+	// Timeout of the running page load timer, and the frame time credited to it so far.
+	float PageLoadTimeoutSeconds = 0.0f;
+	float PageLoadElapsedSeconds = 0.0f;
 
 	// Page load state.
 	std::atomic<EPageLoadState> PageLoadState = EPageLoadState::NotLoaded;

@@ -152,6 +152,19 @@ namespace UE::AIAssistant
 		{
 			return Browser.CreateWebApplicationForTesting(MoveTemp(WebApiFactory));
 		}
+		/** Starts the page load timer as a navigation does, without the embedded browser's callback. */
+		static void StartPageLoadTimer(SAIAssistantWebBrowser& Browser) { Browser.StartPageLoadTimer(); }
+		static bool IsPageLoadTimerRunning(const SAIAssistantWebBrowser& Browser) { return Browser.PageLoadTickerHandle.IsValid(); }
+		static float GetPageLoadTimeoutSeconds(const SAIAssistantWebBrowser& Browser) { return Browser.PageLoadTimeoutSeconds; }
+		/**
+		 * Runs one tick of the page load timer with DeltaTime, as the core ticker does in a frame: only while the timer is
+		 * registered. Returns whether it keeps ticking.
+		 */
+		static bool TickPageLoadTimer(SAIAssistantWebBrowser& Browser, float DeltaTime)
+		{
+			return Browser.PageLoadTickerHandle.IsValid() && Browser.TickPageLoadTimer(DeltaTime);
+		}
+		static float GetMaximumCreditedPageLoadTickSeconds() { return SAIAssistantWebBrowser::MaximumCreditedPageLoadTickSeconds; }
 	};
 
 	/** The switcher on the connection widget between its Reconnect button, at index 0, and its reconnecting throbber. */
@@ -193,6 +206,42 @@ namespace UE::AIAssistant
 			Environment->WebApi = MakeShared<FFakeWebApi>(Environment->JavaScriptExecutor, Environment->JavaScriptDelegateBinder, Environment->UnbindDelegate);
 			return Environment->WebApi;
 		});
+	}
+
+	/**
+	 * Answers, with success, the only pending call to FunctionName on the fake web API.
+	 * @param Test Reports the failure when there is not exactly one pending call.
+	 * @param WebApi Fake web API that recorded the call.
+	 * @param Label Names the call in the failure.
+	 * @param InstanceName Instance as FFakeWebApi::FindExecutedAsyncFunctions takes it; null is the eda object.
+	 * @param FunctionName Function that was called.
+	 * @param ResultJson Result that the page returns.
+	 * @return Whether exactly one call was pending, and so was answered.
+	 */
+	static bool CompleteOnlyPendingCall(FAutomationTestBase& Test, FFakeWebApi& WebApi, const TCHAR* Label, const TCHAR* InstanceName, const FString& FunctionName, const FString& ResultJson)
+	{
+		const TArray<FFakeWebApi::FExecutedAsyncFunction> PendingCalls = WebApi.FindExecutedAsyncFunctions(InstanceName, FunctionName);
+		if (!Test.TestEqual(*FString::Printf(TEXT("pending %s calls"), Label), PendingCalls.Num(), 1))
+		{
+			return false;
+		}
+		WebApi.CompleteAsyncFunction(PendingCalls[0], ResultJson, false);
+		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+		return true;
+	}
+
+	/** Answers a load completion's web API calls as a page with the eda API does, which completes the web application's load. */
+	static bool CompleteAssistantHandshake(FAutomationTestBase& Test, FFakeWebApi& WebApi)
+	{
+		FWebApiBoolResult Available;
+		Available.bValue = true;
+		FAgentEnvironmentHandle AgentEnvironmentHandle;
+		AgentEnvironmentHandle.Hash.Hash = TEXT("fake_hash");
+		AgentEnvironmentHandle.Id.Id = TEXT("fake_id");
+		return CompleteOnlyPendingCall(Test, WebApi, TEXT("IsAvailable"), TEXT(""), FFakeWebApi::GetWebApiAvailableFunction(), Available.ToJson(false))
+			&& CompleteOnlyPendingCall(Test, WebApi, TEXT("updateGlobalLocale"), nullptr, TEXT("updateGlobalLocale"), FString())
+			&& CompleteOnlyPendingCall(Test, WebApi, TEXT("addAgentEnvironment"), nullptr, TEXT("addAgentEnvironment"), AgentEnvironmentHandle.ToJson(false))
+			&& CompleteOnlyPendingCall(Test, WebApi, TEXT("setAgentEnvironment"), nullptr, TEXT("setAgentEnvironment"), FString());
 	}
 
 	/** What a browser's reconnect handler and OnWebApplicationReplaced listener saw. */
@@ -882,6 +931,236 @@ void FAIAssistantWebBrowserSelectionSpec::Define()
 		TestEqual(TEXT("the reconnect handler ran"), Record->ReconnectCount, 1);
 		TestTrue(TEXT("the failed web application is still current"), FWebBrowserSelectionTestAccessor::GetWebApplication(*Browser) == FailedWebApplication);
 		TestEqual(TEXT("nothing reports a replacement"), Record->ReplacedOnGameThread.Num(), 0);
+	});
+}
+
+BEGIN_DEFINE_SPEC(FAIAssistantWebBrowserPageLoadTimerSpec, "AIAssistant.Assistant.WebBrowser.PageLoadTimer", AIAssistantTest::Flags | EAutomationTestFlags::ProgramContext)
+	FSimpleMulticastDelegate OnPreExit;
+	TSharedPtr<UE::AIAssistant::FCurrentConfig> CurrentConfig;
+	TSharedPtr<SAIAssistantWebBrowser> Browser;
+	TSharedPtr<UE::AIAssistant::FFakeWebApiEnvironment> Environment;
+	TSharedPtr<UE::AIAssistant::FWebApplication> WebApplication;
+	float LoadTimeoutInSeconds = 0.0f;
+
+	/** Starts a page load as a navigation does: starts the page load timer, and records its timeout. */
+	void StartPageLoad()
+	{
+		UE::AIAssistant::FWebBrowserSelectionTestAccessor::StartPageLoadTimer(*Browser);
+		UE::AIAssistant::FWebBrowserSelectionTestAccessor::SetPageLoading(*Browser);
+		LoadTimeoutInSeconds = UE::AIAssistant::FWebBrowserSelectionTestAccessor::GetPageLoadTimeoutSeconds(*Browser);
+	}
+
+	/** Ticks the page load timer in frames of FrameSeconds until it stops or Seconds have passed. Returns whether it is still ticking. */
+	bool TickPageLoadTimerFor(float Seconds, float FrameSeconds)
+	{
+		for (float ElapsedSeconds = 0.0f; ElapsedSeconds < Seconds; ElapsedSeconds += FrameSeconds)
+		{
+			if (!UE::AIAssistant::FWebBrowserSelectionTestAccessor::TickPageLoadTimer(*Browser, FrameSeconds))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+END_DEFINE_SPEC(FAIAssistantWebBrowserPageLoadTimerSpec)
+
+void FAIAssistantWebBrowserPageLoadTimerSpec::Define()
+{
+	using namespace UE::AIAssistant;
+
+	BeforeEach([this]()
+	{
+		FCurrentConfig::FConstructorArgs ConstructorArgs;
+		ConstructorArgs.OnPreExit = &OnPreExit;
+		CurrentConfig = MakeShared<FCurrentConfig>(ConstructorArgs);
+		Browser = MakeShared<SAIAssistantWebBrowser>();
+		FWebBrowserSelectionTestAccessor::SetCurrentConfig(*Browser, CurrentConfig);
+		Environment = MakeShared<FFakeWebApiEnvironment>();
+		WebApplication = MakeFakeWebApiApplication(*Browser, Environment.ToSharedRef());
+		FWebBrowserSelectionTestAccessor::InstallWebApplication(*Browser, WebApplication);
+	});
+	AfterEach([this]()
+	{
+		OnPreExit.Broadcast();
+		Browser.Reset();
+		WebApplication.Reset();
+		Environment.Reset();
+		CurrentConfig.Reset();
+		OnPreExit.Clear();
+	});
+
+	Describe(TEXT("The page load timer"), [this]()
+	{
+		It(TEXT("does not count a game thread stall longer than the timeout as load time"), [this]()
+		{
+			if (!TestTrue(TEXT("the browser has a web application"), WebApplication.IsValid()))
+			{
+				return;
+			}
+			StartPageLoad();
+			TestTrue(TEXT("the first frame after the stall keeps the timer ticking"), FWebBrowserSelectionTestAccessor::TickPageLoadTimer(*Browser, LoadTimeoutInSeconds * 2.0f));
+			TestEqual(TEXT("the page is still loading"), FWebBrowserSelectionTestAccessor::DescribePageLoadState(*Browser), FString(TEXT("Loading")));
+			TestTrue(TEXT("the timer is still running"), FWebBrowserSelectionTestAccessor::IsPageLoadTimerRunning(*Browser));
+		});
+
+		It(TEXT("fails the load when the page does not finish loading within the timeout"), [this]()
+		{
+			if (!TestTrue(TEXT("the browser has a web application"), WebApplication.IsValid()))
+			{
+				return;
+			}
+			AddExpectedError(TEXT("Load failed"), EAutomationExpectedErrorFlags::Contains, 1);
+			StartPageLoad();
+			TestFalse(TEXT("the timer stops at the timeout"), TickPageLoadTimerFor(LoadTimeoutInSeconds + 1.0f, 0.1f));
+			TestEqual(TEXT("the load failed"), FWebBrowserSelectionTestAccessor::DescribePageLoadState(*Browser), FString(TEXT("Error")));
+			TestFalse(TEXT("the timer is not running"), FWebBrowserSelectionTestAccessor::IsPageLoadTimerRunning(*Browser));
+		});
+
+		It(TEXT("keeps running after the page loads until the assistant reports ready"), [this]()
+		{
+			if (!TestTrue(TEXT("the browser has a web application"), WebApplication.IsValid()))
+			{
+				return;
+			}
+			StartPageLoad();
+			FWebBrowserSelectionTestAccessor::HandlePageLoadCompleted(*Browser, EWebBrowserDocumentState::Completed);
+			TestEqual(TEXT("the page is loaded"), FWebBrowserSelectionTestAccessor::DescribePageLoadState(*Browser), FString(TEXT("Loaded")));
+			TestTrue(TEXT("the timer is still running"), FWebBrowserSelectionTestAccessor::IsPageLoadTimerRunning(*Browser));
+			TestTrue(TEXT("a frame keeps the timer ticking"), FWebBrowserSelectionTestAccessor::TickPageLoadTimer(*Browser, 0.1f));
+		});
+
+		It(TEXT("fails the load of a page whose assistant does not report ready within the timeout"), [this]()
+		{
+			if (!TestTrue(TEXT("the browser has a web application"), WebApplication.IsValid()))
+			{
+				return;
+			}
+			AddExpectedError(TEXT("Load failed"), EAutomationExpectedErrorFlags::Contains, 1);
+			AddExpectedMessage(TEXT("did not report ready"), EAutomationExpectedMessageFlags::MatchType::Contains, 1, false);
+			StartPageLoad();
+			FWebBrowserSelectionTestAccessor::HandlePageLoadCompleted(*Browser, EWebBrowserDocumentState::Completed);
+			TestFalse(TEXT("the timer stops at the timeout"), TickPageLoadTimerFor(LoadTimeoutInSeconds + 1.0f, 0.1f));
+			TestEqual(TEXT("the load failed"), FWebBrowserSelectionTestAccessor::DescribePageLoadState(*Browser), FString(TEXT("Error")));
+			TestEqual(TEXT("the web application is in its error state"), WebApplication->GetLoadState(), FWebApplication::ELoadState::Error);
+		});
+
+		It(TEXT("stops once the assistant reports ready"), [this]()
+		{
+			if (!TestTrue(TEXT("the browser has a web application"), WebApplication.IsValid()))
+			{
+				return;
+			}
+			StartPageLoad();
+			FWebBrowserSelectionTestAccessor::HandlePageLoadCompleted(*Browser, EWebBrowserDocumentState::Completed);
+			if (!TestTrue(TEXT("the load completion reached the web API"), Environment->WebApi.IsValid()))
+			{
+				return;
+			}
+			if (!CompleteAssistantHandshake(*this, *Environment->WebApi))
+			{
+				return;
+			}
+			if (!TestEqual(TEXT("the web application completed its load"), WebApplication->GetLoadState(), FWebApplication::ELoadState::Complete))
+			{
+				return;
+			}
+			TestFalse(TEXT("the next frame stops the timer"), FWebBrowserSelectionTestAccessor::TickPageLoadTimer(*Browser, 0.1f));
+			TestFalse(TEXT("the timer is not running"), FWebBrowserSelectionTestAccessor::IsPageLoadTimerRunning(*Browser));
+			TestEqual(TEXT("the page stays loaded"), FWebBrowserSelectionTestAccessor::DescribePageLoadState(*Browser), FString(TEXT("Loaded")));
+		});
+
+		It(TEXT("stops without failing the load when the web application fails after the page loads"), [this]()
+		{
+			if (!TestTrue(TEXT("the browser has a web application"), WebApplication.IsValid()))
+			{
+				return;
+			}
+			AddExpectedError(TEXT("JavaScript Execution Failed IsAvailable"), EAutomationExpectedErrorFlags::Contains, 1);
+			StartPageLoad();
+			FWebBrowserSelectionTestAccessor::HandlePageLoadCompleted(*Browser, EWebBrowserDocumentState::Completed);
+			if (!TestTrue(TEXT("the load completion reached the web API"), Environment->WebApi.IsValid()))
+			{
+				return;
+			}
+			const TArray<FFakeWebApi::FExecutedAsyncFunction> AvailabilityCalls = Environment->WebApi->FindExecutedAsyncFunctions(TEXT(""), FFakeWebApi::GetWebApiAvailableFunction());
+			if (!TestEqual(TEXT("the load completion asks whether the page is available"), AvailabilityCalls.Num(), 1))
+			{
+				return;
+			}
+			Environment->WebApi->CompleteAsyncFunction(AvailabilityCalls[0], TEXT("\"unavailable\""), true);
+			FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+			if (!TestEqual(TEXT("the web application is in its error state"), WebApplication->GetLoadState(), FWebApplication::ELoadState::Error))
+			{
+				return;
+			}
+			TestFalse(TEXT("the next frame stops the timer"), FWebBrowserSelectionTestAccessor::TickPageLoadTimer(*Browser, 0.1f));
+			TestEqual(TEXT("the page stays loaded, for the Reconnect button to recover"), FWebBrowserSelectionTestAccessor::DescribePageLoadState(*Browser), FString(TEXT("Loaded")));
+		});
+
+		It(TEXT("credits a frame with no more than its per-frame limit"), [this]()
+		{
+			if (!TestTrue(TEXT("the browser has a web application"), WebApplication.IsValid()))
+			{
+				return;
+			}
+			AddExpectedError(TEXT("Load failed"), EAutomationExpectedErrorFlags::Contains, 1);
+			StartPageLoad();
+			const float MaximumCreditedSeconds = FWebBrowserSelectionTestAccessor::GetMaximumCreditedPageLoadTickSeconds();
+			const int32 FramesToTimeout = FMath::CeilToInt32(LoadTimeoutInSeconds / MaximumCreditedSeconds);
+			for (int32 Frame = 0; Frame < FramesToTimeout - 1; ++Frame)
+			{
+				if (!TestTrue(TEXT("a stalled frame before the timeout keeps the timer ticking"), FWebBrowserSelectionTestAccessor::TickPageLoadTimer(*Browser, LoadTimeoutInSeconds)))
+				{
+					return;
+				}
+			}
+			TestFalse(TEXT("the stalled frame that reaches the timeout stops the timer"), FWebBrowserSelectionTestAccessor::TickPageLoadTimer(*Browser, LoadTimeoutInSeconds));
+		});
+
+		It(TEXT("gives the reload after a timeout its whole timeout"), [this]()
+		{
+			if (!TestTrue(TEXT("the browser has a web application"), WebApplication.IsValid()))
+			{
+				return;
+			}
+			AddExpectedError(TEXT("Load failed"), EAutomationExpectedErrorFlags::Contains, 1);
+			StartPageLoad();
+			const float FirstLoadTimeoutInSeconds = LoadTimeoutInSeconds;
+			if (!TestFalse(TEXT("the first load times out"), TickPageLoadTimerFor(FirstLoadTimeoutInSeconds + 1.0f, 0.1f)))
+			{
+				return;
+			}
+			// The reload's navigation starts the timer again.
+			StartPageLoad();
+			TestTrue(TEXT("the reload backs off to a longer timeout"), LoadTimeoutInSeconds > FirstLoadTimeoutInSeconds);
+			TestTrue(TEXT("the reload's timer runs until just before its own timeout"), TickPageLoadTimerFor(LoadTimeoutInSeconds - 1.0f, 0.1f));
+			TestEqual(TEXT("the reload is still loading"), FWebBrowserSelectionTestAccessor::DescribePageLoadState(*Browser), FString(TEXT("Loading")));
+		});
+
+		It(TEXT("gives the next navigation the initial timeout after the assistant reports ready"), [this]()
+		{
+			if (!TestTrue(TEXT("the browser has a web application"), WebApplication.IsValid()))
+			{
+				return;
+			}
+			StartPageLoad();
+			const float InitialLoadTimeoutInSeconds = LoadTimeoutInSeconds;
+			FWebBrowserSelectionTestAccessor::HandlePageLoadCompleted(*Browser, EWebBrowserDocumentState::Completed);
+			if (!TestTrue(TEXT("the load completion reached the web API"), Environment->WebApi.IsValid()))
+			{
+				return;
+			}
+			if (!CompleteAssistantHandshake(*this, *Environment->WebApi))
+			{
+				return;
+			}
+			if (!TestFalse(TEXT("the next frame stops the timer"), FWebBrowserSelectionTestAccessor::TickPageLoadTimer(*Browser, 0.1f)))
+			{
+				return;
+			}
+			StartPageLoad();
+			TestEqual(TEXT("the next navigation's timeout"), LoadTimeoutInSeconds, InitialLoadTimeoutInSeconds);
+		});
 	});
 }
 

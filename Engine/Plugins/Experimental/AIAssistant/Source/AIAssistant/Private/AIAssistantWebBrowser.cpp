@@ -382,7 +382,6 @@ void SAIAssistantWebBrowser::HandlePageLoadCompleted(EWebBrowserDocumentState Do
 		return;
 	}
 	PageLoadState = EPageLoadState::Loaded;
-	ResetPageLoadTimer();
 	WithWebApplication([](TSharedRef<FWebApplication> WebApplication) { WebApplication->OnPageLoadComplete(); });
 	TrySelectDesiredConversation();
 	// Set keyboard focus. This makes sure that a blinking cursor will appear in text
@@ -581,15 +580,49 @@ FReply SAIAssistantWebBrowser::OnDrop(const FGeometry& MyGeometry, const FDragDr
 
 void SAIAssistantWebBrowser::StartPageLoadTimer()
 {
-	float LoadTimeoutInSeconds = ResetPageLoadTimer(true).NextLoadTimeoutInSeconds();
+	PageLoadTimeoutSeconds = ResetPageLoadTimer(true).NextLoadTimeoutInSeconds();
+	PageLoadElapsedSeconds = 0.0f;
 	PageLoadTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
 		TEXT("AI assistant page load timer"),
-		LoadTimeoutInSeconds,
-		[this](float UnusedDeltaTime) -> bool
+		0.0f,
+		[this](float DeltaTime) -> bool
 		{
-			OnPageLoadError();
-			return false;
+			return TickPageLoadTimer(DeltaTime);
 		});
+}
+
+bool SAIAssistantWebBrowser::TickPageLoadTimer(float DeltaTime)
+{
+	if (PageLoadState.load() == EPageLoadState::Loaded)
+	{
+		FWebApplication::ELoadState ApplicationLoadState = FWebApplication::ELoadState::NotLoaded;
+		WithWebApplication([&ApplicationLoadState](TSharedRef<FWebApplication> WebApplication)
+		{
+			ApplicationLoadState = WebApplication->GetLoadState();
+		}, false);
+		if (ApplicationLoadState == FWebApplication::ELoadState::Complete)
+		{
+			ResetPageLoadTimer();
+			return false;
+		}
+		if (ApplicationLoadState == FWebApplication::ELoadState::Error)
+		{
+			// A failed web application shows the connection widget's Reconnect button, so the page is not reloaded.
+			StopPageLoadTimer();
+			return false;
+		}
+	}
+	PageLoadElapsedSeconds += FMath::Min(DeltaTime, MaximumCreditedPageLoadTickSeconds);
+	if (PageLoadElapsedSeconds < PageLoadTimeoutSeconds)
+	{
+		return true;
+	}
+	if (PageLoadState.load() == EPageLoadState::Loaded)
+	{
+		UE_LOGF(LogAIAssistant, Warning, "The page loaded, but the assistant did not report ready within %.1f seconds", PageLoadTimeoutSeconds);
+	}
+	OnPageLoadError();
+	return false;
 }
 
 void SAIAssistantWebBrowser::StopPageLoadTimer()
