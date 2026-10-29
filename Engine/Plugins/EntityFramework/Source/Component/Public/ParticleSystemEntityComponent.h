@@ -162,6 +162,7 @@ private:
 	/** Cached pointer to this entity's transform component */
 	TWeakObjectPtr<transform_component> TransformComponent;
 	FUpdateConnector UpdateTransformConnector;
+	FUpdateConnector UpdateTransformEndFrameConnector;
 
 	/** Should this component use the standalone implementation using the proxy actor */
 	TPtr<bool> bWantsImplementation;

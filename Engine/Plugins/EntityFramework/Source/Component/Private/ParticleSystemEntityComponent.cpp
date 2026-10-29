@@ -349,11 +349,6 @@ void particle_system_component::OnAddedToSceneInternal()
 {
 	Super::OnAddedToSceneInternal();
 
-	// Consumes the finalized entity transform right after the TransformComputation graph
-	FUpdateDependencies Deps;
-	Deps.SignaledBy.Add(TransformComponent->GetTransformChangedConnector());
-	UpdateTransformConnector = UWorldExecutionSubsystem::GetPrePhysicsTransformUpdatedOrGlobal(GetWorld()).RegisterObject(this, &particle_system_component::UpdateTransform, Deps);
-
 	bool bIsDedicatedServer = GetWorldChecked()->GetNetMode() == NM_DedicatedServer;
 	if (bWantsImplementation.Get() && !bIsDedicatedServer)
 	{
@@ -372,6 +367,14 @@ void particle_system_component::OnAddedToSceneInternal()
 		#if WITH_EDITOR
 			ParticleSystemProxy->SelectionEntity = Entity;
 		#endif
+
+			// Consumes the finalized entity transform right after the TransformComputation graph
+			FUpdateDependencies Deps;
+			Deps.SignaledBy.Add(TransformComponent->GetTransformChangedConnector());
+			UpdateTransformConnector = UWorldExecutionSubsystem::GetPrePhysicsTransformUpdatedOrGlobal(GetWorld()).RegisterObject(this, &particle_system_component::UpdateTransform, Deps);
+
+			// Re-consumes transforms written after physics so the proxy doesn't render a frame behind the entity's meshes
+			UpdateTransformEndFrameConnector = UWorldExecutionSubsystem::GetEndFrameOrGlobal(GetWorld()).RegisterObject(this, &particle_system_component::UpdateTransform, Deps);
 		}
 
 		if ( UNiagaraComponent* NiagaraComponent = GetProxyNiagaraComponent() )
@@ -432,6 +435,10 @@ void particle_system_component::OnRemovingFromSceneInternal()
 	if (UpdateTransformConnector.IsConnected())
 	{
 		FExecutionManager::Get().Unregister(UpdateTransformConnector);
+	}
+	if (UpdateTransformEndFrameConnector.IsConnected())
+	{
+		FExecutionManager::Get().Unregister(UpdateTransformEndFrameConnector);
 	}
 
 	if (ParticleSystemProxy)
