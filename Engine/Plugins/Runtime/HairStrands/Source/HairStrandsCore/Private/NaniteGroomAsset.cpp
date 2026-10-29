@@ -388,6 +388,7 @@ FResourceMeshInfo FGroomSceneProxy::GetResourceMeshInfo() const
 	OutInfo.DebugName = GroomAsset->GetFName();
 
 	OutInfo.NumResidentClusters = Resources->NumResidentClusters;
+	OutInfo.MaxRayTracingCutClusters = Resources->MaxRayTracingCutClusters;
 
 	OutInfo.NumAssemblyTransforms = Resources->NumAssemblyTransforms;
 	OutInfo.bAssembly = Resources->NumAssemblyTransforms > 0;

@@ -535,6 +535,9 @@ void CompactBLASBuildsCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_Gro
 	BRANCH
 	if (ClusterCount > RequestData.MaxClusters)
 	{
+		// The base part reserves an upper bound of its cut (MaxRayTracingCutClusters, or the resident cluster count for assemblies). Only measured assembly part reservations can be exceeded.
+		check(RequestData.BLASDataIndex != RequestData.BaseBLASDataIndex);
+
 		// Over budget for this frame's reservation, so skip the part rather than overrun its address slice.
 		RWBLASData.Store(AllocationIndexByteOffset, NANITE_RAYTRACING_AS_SKIP_INDEX);
 		return;

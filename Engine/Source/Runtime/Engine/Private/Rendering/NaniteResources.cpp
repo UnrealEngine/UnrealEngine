@@ -2314,6 +2314,7 @@ FResourceMeshInfo FSceneProxy::GetResourceMeshInfo() const
 	OutInfo.DebugName = StaticMesh->GetFName();
 
 	OutInfo.NumResidentClusters = Resources->NumResidentClusters;
+	OutInfo.MaxRayTracingCutClusters = Resources->MaxRayTracingCutClusters;
 
 	OutInfo.NumAssemblyTransforms = Resources->NumAssemblyTransforms;
 	OutInfo.bAssembly = Resources->NumAssemblyTransforms > 0;
@@ -3192,6 +3193,7 @@ FResourceMeshInfo FSkinnedSceneProxy::GetResourceMeshInfo() const
 	OutInfo.DebugName = SkinnedAsset->GetFName();
 
 	OutInfo.NumResidentClusters = Resources->NumResidentClusters;
+	OutInfo.MaxRayTracingCutClusters = Resources->MaxRayTracingCutClusters;
 
 	OutInfo.NumAssemblyTransforms = Resources->NumAssemblyTransforms;
 	OutInfo.bAssembly = Resources->NumAssemblyTransforms > 0;

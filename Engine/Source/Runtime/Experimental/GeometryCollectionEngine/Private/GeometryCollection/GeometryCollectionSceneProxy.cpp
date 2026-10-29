@@ -1576,6 +1576,7 @@ Nanite::FResourceMeshInfo FNaniteGeometryCollectionSceneProxy::GetResourceMeshIn
 	OutInfo.DebugName = GeometryCollection->GetFName();
 
 	OutInfo.NumResidentClusters = NaniteResources.NumResidentClusters;
+	OutInfo.MaxRayTracingCutClusters = NaniteResources.MaxRayTracingCutClusters;
 
 	// TODO: SegmentMapping
 	OutInfo.NumSegments = 0;
