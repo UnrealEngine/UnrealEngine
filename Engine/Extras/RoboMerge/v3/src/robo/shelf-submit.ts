@@ -8,6 +8,22 @@ import { FailureKind } from './status-types'
 // shelves the result; RoboMerge checks the shelf against the blockage and submits it as the
 // merge. These are the checks that need no Perforce access, so they can be unit tested.
 
+// Every edge takes a submitted shelf unless it has disallowShelfSubmit. Also refused across servers,
+// and on an approval-gated edge, where the resolved merge would be shelved for an approval nobody
+// can act on (the edge stays blocked on the merge conflict).
+export function shelfSubmitUnavailable(args: { target: string, disallowed: boolean, approval: boolean, crossServer: boolean }): string | null {
+	if (args.disallowed) {
+		return `Shelf submit is not allowed on ${args.target}`
+	}
+	if (args.crossServer) {
+		return `Shelf submit is not supported across servers (to ${args.target})`
+	}
+	if (args.approval) {
+		return `Shelf submit is not supported on ${args.target}, which has an approval gate`
+	}
+	return null
+}
+
 // Only a merge conflict can be resolved by a shelf: approvals, syntax errors and exclusive
 // check-outs have nothing for a resolver to merge.
 export function checkShelfSubmitBlockage(args: {

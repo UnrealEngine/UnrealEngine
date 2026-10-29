@@ -39,6 +39,7 @@ export interface NodeBotIPC extends BotIPC {
 	getApprovalInfo(who: string, targetBranchName: string, ownerEmail?: string, userTags?: string[]): Promise<{ membership: Membership, description: string } | null>
 
 	submitShelf(who: string, changeCl: number, targetBranchName: string, shelfCl: number, whoEmail?: string, userTags?: string[], resolvedBy?: string): Promise<ShelfSubmitResult>
+	canSubmitShelf(targetBranchName: string, userTags?: string[]): boolean
 }
 
 

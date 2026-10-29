@@ -23,6 +23,7 @@ export class Status {
 			// No running bot (e.g. preview) — set display_name from config or fall back to branch name
 			status.display_name = branch.displayName
 		}
+		return status
 	}
 
 	addWarning(warning: string) {

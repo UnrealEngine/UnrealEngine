@@ -1,13 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { ContextualLogger } from '../common/logger'
-import { DescribeResult, PerforceContext } from '../common/perforce'
+import { DescribeResult } from '../common/perforce'
 import { ShelfSubmitResult } from './branch-interfaces'
 import { IPC } from './ipc'
 import { canSubmitShelfAs, checkShelfDescription, checkShelfOwnerName, checkShelfSubmitBlockage, checkUnshelvedShelf, SHELF_SUBMIT_AS_TAG,
-	shelfAsUserDescription } from './shelf-submit'
+	shelfAsUserDescription, shelfSubmitUnavailable } from './shelf-submit'
 import { nodesHolding, nodesParsing } from './shelf-submit-as-user'
-import { filterMembership, parseDescription } from './targets'
+import { parseDescription } from './targets'
 
 const colors = require('colors')
 colors.enable()
@@ -55,24 +55,13 @@ export async function runTests(parentLogger: ContextualLogger) {
 		++assertions
 	}
 
-	// ---- R1: opt in per edge, submitterFilter decides, fail closed ----
-	const context = () => ({ p4: {} as PerforceContext, logger })
-	testName = 'no submitterFilter: nobody may submit'
-	assert(await filterMembership('anyone', undefined, context, logger, 'Shelf submitter') === 'nonmember', 'no filter is nonmember')
-
-	testName = 'userlist submitterFilter'
-	const userlist = { name: 'userlist', parameters: ['robomerge', 'Resolver.Bot'] }
-	assert(await filterMembership('resolver.bot', userlist, context, logger, 'Shelf submitter') === 'member', 'listed user (any case) is a member')
-	assert(await filterMembership('someone.else', userlist, context, logger, 'Shelf submitter') === 'nonmember', 'unlisted user is not')
-
-	testName = 'a broken submitterFilter fails closed'
-	assert(await filterMembership('robomerge', { name: '../escape', parameters: [] }, context, logger, 'Shelf submitter') === 'nonmember',
-		'an unsafe filter name is nonmember')
-	assert(await filterMembership('robomerge', { name: 'nosuchfilter', parameters: [] }, context, logger, 'Shelf submitter') === 'nonmember',
-		'an unknown filter is nonmember')
-	const throwing = () => { throw new Error('no context') }
-	assert(await filterMembership('robomerge', userlist, throwing, logger, 'Shelf submitter') === 'nonmember',
-		'a filter error is nonmember')
+	// ---- R1: every edge takes a shelf unless it has disallowShelfSubmit ----
+	testName = 'which edges take a shelf'
+	const unavailable = (overrides: object) => shelfSubmitUnavailable({ target: 'Target', disallowed: false, approval: false, crossServer: false, ...overrides })
+	assert(unavailable({}) === null, 'an edge takes a shelf by default')
+	assert(/not allowed on Target/.test(unavailable({ disallowed: true }) || ''), 'disallowShelfSubmit turns it off')
+	assert(/across servers/.test(unavailable({ crossServer: true }) || ''), 'a cross-server edge is refused')
+	assert(/approval gate/.test(unavailable({ approval: true }) || ''), 'an approval-gated edge is refused')
 
 	// ---- R2: only a merge conflict blockage on this CL ----
 	testName = 'blockage checks'
@@ -142,7 +131,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 	const op = (query: { [key: string]: string }) => ipc.handle({ name: 'doNodeOp',
 		args: ['BOT', 'Source', 'submit_shelf', { who: 'resolver.bot', tags: 'fte', cl: '100', target: 'Target', shelfCl: '200', ...query }] })
 
-	answer.result = { success: false, message: 'resolver.bot is not authorized to submit shelves to Target', code: 'forbidden' }
+	answer.result = { success: false, message: 'resolver.bot may not act on blockages to Target', code: 'forbidden' }
 	assert((await op({})).statusCode === 403, 'an authorization failure is a 403')
 	answer.result = { success: false, message: 'Shelf CL 200 does not exist' }
 	const refused = await op({})

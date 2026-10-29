@@ -108,6 +108,7 @@ export const commonOptionFieldsPrototype = {
 	forcePause: false,
 
 	disallowSkip: false,
+	disallowShelfSubmit: false,
 	incognitoMode: false,
 
 	excludeAuthors: [] as string[], // if present, completely overrides BotConfig
@@ -198,9 +199,6 @@ const edgeOptionFieldsPrototype = {
 		mode: '',
 		parameters: []
 	},
-
-	// submit_shelf: who may have RoboMerge submit a resolved shelf for a merge conflict
-	shelfSubmit: {} as ShelfSubmitOptions,
 }
 
 const edgeOptionFieldNames: ReadonlySet<string> = new Set(Object.keys(edgeOptionFieldsPrototype));
@@ -215,10 +213,6 @@ export type ApprovalOptions = {
 	channelId: string
 	block: boolean
 	approverFilter?: { name: string, parameters: string[] }
-}
-
-export type ShelfSubmitOptions = {
-	submitterFilter?: { name: string, parameters: string[] }
 }
 
 const FILTER_MODES = ['AllowOrApprove', 'AllowOrBlock', 'AllowOrSkip'] as const
@@ -671,11 +665,6 @@ export class BranchDefs {
 					if (edge.approval.approverFilter) {
 						await validateMemberFilter(edge.approval.approverFilter, 'approval', 'Approver')
 					}
-				}
-
-				// No submitterFilter is valid: the op is then refused for everyone
-				if (edge.shelfSubmit && edge.shelfSubmit.submitterFilter) {
-					await validateMemberFilter(edge.shelfSubmit.submitterFilter, 'shelfSubmit', 'Submitter')
 				}
 
 			if (edge.changelistFilter) {

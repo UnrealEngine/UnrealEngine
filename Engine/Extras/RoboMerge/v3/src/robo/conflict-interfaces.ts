@@ -22,7 +22,6 @@ export interface PersistentConflict {
 
 	kind: FailureKind
 	approverConfigured?: boolean
-	shelfSubmitConfigured?: boolean
 	shelfSubmit?: ShelfSubmitStatus
 	disableStompReason?: string
 	time: Date

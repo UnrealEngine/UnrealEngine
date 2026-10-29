@@ -996,7 +996,9 @@ class RoboWebApp implements AppInterface {
 		// Status might be null if sendMessage fails, in which case we send only auth data
 		// The bot process caches the write tags for Slack actions, which have no session.
 		const query = this.getQueryFromSecure()
-		query.writeTags = [...(await this.callerAccess()).writeTags].join(',')
+		const access = await this.callerAccess()
+		query.writeTags = [...access.writeTags].join(',')
+		query.readOnly = access.readOnly ? 'true' : ''
 		const status: any | null = await this.sendMessage('getBranches', [query])
 		const onlyAuthData = {
 			branches: [], started: false,
@@ -1050,8 +1052,12 @@ class RoboWebApp implements AppInterface {
 			throw new Error('Secure call but no auth data?')
 		}
 
-		const branchStatus: OperationReturnType | null =
-			await this.sendMessage('getBranch', [botname, branchname, this.getQueryFromSecure()])
+		// for the caller's ops.submitShelf
+		const query = this.getQueryFromSecure()
+		const access = await this.callerAccess()
+		query.writeTags = [...access.writeTags].join(',')
+		query.readOnly = access.readOnly ? 'true' : ''
+		const branchStatus: OperationReturnType | null = await this.sendMessage('getBranch', [botname, branchname, query])
 
 		if (branchStatus && branchStatus.statusCode !== 200) {
 			return {statusCode: branchStatus.statusCode, message: branchStatus.message}
@@ -1593,8 +1599,9 @@ class RoboWebApp implements AppInterface {
 		// map a Slack user to a P4 identity). A web client must never supply it, or it could
 		// approve as another user - strip anything that came in on the query string.
 		delete queryObj.whoEmail
-		// Server-derived too: only getBranches fills it in.
+		// Server-derived too: only getBranches and getBranch fill them in.
 		delete queryObj.writeTags
+		delete queryObj.readOnly
 		return queryObj
 	}
 

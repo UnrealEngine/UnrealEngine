@@ -10,7 +10,7 @@ import { ApproveWithUserList } from './tests/approve-with-userlist'
 import { ApproveDenied } from './tests/approve-denied'
 import { ApproveNoFilterDenied } from './tests/approve-no-filter-denied'
 import { ChangelistFilterUserList } from './tests/changelist-filter-userlist'
-import { SubmitShelf, SubmitShelfNotAuthorized, SubmitShelfNotFullyIntegrated, SubmitShelfEditsCleanMerge, SubmitShelfNotOptedIn, SubmitShelfReshaped, SubmitShelfTargetMoved, SubmitShelfWrongCl,
+import { SubmitShelf, SubmitShelfDisallowedOnNode, SubmitShelfNotFullyIntegrated, SubmitShelfEditsCleanMerge, SubmitShelfDisallowed, SubmitShelfReshaped, SubmitShelfTargetMoved, SubmitShelfWrongCl,
 	SubmitShelfFromEdge, SubmitShelfReshapedFromEdge, SubmitShelfTargetMovedFromEdge, SubmitShelfAs, SubmitShelfAsRefused, SubmitShelfAsFromEdge } from './tests/submit-shelf'
 import { AllOrNothingComplete, AllOrNothingPartial, AllOrNothingBlockMode, AllOrNothingSkip, AllOrNothingCrossServer, AllOrNothingConflictAnnotation } from './tests/all-or-nothing'
 import { BackoutSimple, BackoutRedirectToOriginal, BackoutDisabledNode, BackoutMultiFile, BackoutEdgeServerCheckout, BackoutRequiresAcknowledgement } from './tests/backout'
@@ -368,8 +368,8 @@ async function go() {
 		new SubmitShelf(p4),
 		new SubmitShelfReshaped(p4),
 		new SubmitShelfWrongCl(p4),
-		new SubmitShelfNotAuthorized(p4),
-		new SubmitShelfNotOptedIn(p4), // 120
+		new SubmitShelfDisallowedOnNode(p4),
+		new SubmitShelfDisallowed(p4), // 120
 
 		new SubmitShelfTargetMoved(p4),
 		new SubmitShelfEditsCleanMerge(p4),

@@ -87,6 +87,7 @@ if (botname === '__TEST__') {
 			['lastGoodCLPath', 'lastGoodCLPath', null],
 			['waitingForCISLink', 'waitingForCISLink', null],
 			['disallowSkip', 'disallowSkip', null],
+			['disallowShelfSubmit', 'disallowShelfSubmit', null],
 			['incognitoMode', 'incognitoMode', null],
 			['excludeAuthors', 'excludeAuthors', 'override'],
 			['excludeDescriptions', 'excludeDescriptions', 'override'],

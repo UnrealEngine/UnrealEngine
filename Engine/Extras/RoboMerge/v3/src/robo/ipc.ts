@@ -15,6 +15,7 @@ import { SlackInteractivePayload } from './slack';
 import { dispatchSlackInteractivePayload, SlackDispatchContext } from './slack-actions';
 import { Session } from './session';
 import { Status } from './status';
+import { BranchStatus } from './status-types';
 import { trackChange } from './trackchange';
 import { BackoutPolicy, BackoutVerification, hasBlockingWarning, performBackout, toClientWarnings, unacknowledgedWarnings, verifyBackout } from './backout';
 import { authorizeBackout } from './backout-policy';
@@ -155,17 +156,30 @@ export class IPC {
 		const status = new Status(START_TIME, this.robo.VERSION_STRING, this.ipcLogger)
 		for (let graphBot of this.robo.graphBots.values()) {
 			graphBot.applyStatus(status)
-			await Promise.all(graphBot.branchGraph.branches.map(branch => {
+			await Promise.all(graphBot.branchGraph.branches.map(async branch => {
 				if (branch.isMonitored) {
-					return status.addBranch(branch)
+					const branchStatus = await status.addBranch(branch)
+					if (branch.bot) {
+						this.restrictSubmitShelfToCaller(branch.bot, branchStatus, query!)
+					}
 				}
-				return undefined
 			}))
 		}
 
 		status.restrictToUser(IPC.tagsFromQuery(query!))
 
 		return { ...OPERATION_SUCCESS, data: status }
+	}
+
+	// ops.submitShelf says whether the edge takes a submitted shelf; narrow it to whether this caller
+	// may submit one. A read-only caller, or one that didn't send write tags, may not.
+	private restrictSubmitShelfToCaller(bot: NodeBotInterface, branchStatus: BranchStatus, query: Query) {
+		const writeTags = query.writeTags !== undefined && query.readOnly !== 'true' ? query.writeTags.split(',').filter(Boolean) : undefined
+		for (const conflict of branchStatus.conflicts || []) {
+			if (conflict.ops && conflict.ops.submitShelf) {
+				conflict.ops.submitShelf = !!conflict.target && bot.canSubmitShelf(conflict.target, writeTags)
+			}
+		}
 	}
 
 	private async getBranch(botname: string, branchname: string, query?: Query) {
@@ -191,7 +205,10 @@ export class IPC {
 		if (graphBot) {
 			const branch = graphBot.branchGraph.getBranch(branchname)
 			if (branch) {
-				await status.addBranch(branch)
+				const branchStatus = await status.addBranch(branch)
+				if (branch.bot) {
+					this.restrictSubmitShelfToCaller(branch.bot, branchStatus, query!)
+				}
 			}
 		}
 
