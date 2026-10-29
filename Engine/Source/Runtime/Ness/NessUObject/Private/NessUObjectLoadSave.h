@@ -18,6 +18,7 @@ class FLinkerLoad;
 class FLinkerSave;
 class FPackageOffsetTable;
 class UClass;
+class UObject;
 class UPropertyBag;
 class UStruct;
 struct FOverriddenPropertySet;
@@ -103,6 +104,12 @@ private:
 
 
 ////////////////////////////////////////////////////////////////////////////////
+// Saves Object as a delta against Arch, which may be null or lack an effective class. Blueprint CDOs whose
+// archetype is a super class CDO save their derived part with no baseline and the inherited part as a delta.
+[[nodiscard]] FBuiltStruct* SaveObject(const UObject* Object, const UObject* Arch, FBindId Id, const FSaveContext& Ctx);
+
+
+////////////////////////////////////////////////////////////////////////////////
 class FBatchSaver
 {
 public:
@@ -122,7 +129,6 @@ private:
 	struct FSavedObject;
 	struct FSavedDefault;
 
-	FBuiltStruct* SaveImpl(FBindId Id, const UClass* Class, const UObject* Object, const UClass* ArchClass, const UObject* Arch);
 	int32 AddObject(uint32 Index, EObjectPayloadType PayloadType);
 	void WriteStableNames(TArray64<uint8>& Out, TConstArrayView<FNameId> UsedNames) const;
 	TArray64<uint8> Write(const FWriter&, bool bWithNames) const;

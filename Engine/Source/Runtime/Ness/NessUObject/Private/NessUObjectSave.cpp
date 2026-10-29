@@ -121,12 +121,22 @@ FBatchSaver::FBatchSaver(const FCustomBindings& Customs, const IDynamicIds& Dyna
 	ObjectPayloadTypes.Reserve(NumReserve);
 }
 
-FBuiltStruct* FBatchSaver::SaveImpl(FBindId Id, const UClass* Class, const UObject* Object, const UClass* ArchClass, const UObject* Arch)
+FBuiltStruct* SaveObject(const UObject* Object, const UObject* Arch, FBindId Id, const FSaveContext& Ctx)
 {
+	const UClass* Class = Object->GetClass();
+	const UClass* ArchClass = nullptr;
+	if (Arch)
+	{
+		Class = FindEffectiveClass(Class);
+		ArchClass = FindEffectiveClass(Arch->GetClass());
+		Arch = ArchClass ? Arch : nullptr;
+		check(Class);
+	}
+
 	// Normal objects delta serialize with or without a baseline of the same class
 	if (ArchClass == nullptr || Class == ArchClass)
 	{
-		return SaveStructDelta(Object, FBaseline(Arch), Id, DeltaCtx);
+		return SaveStructDelta(Object, FBaseline(Arch), Id, Ctx);
 	}
 
 	// Blueprint CDOs should be the only objects delta-serializing against a super class
@@ -149,7 +159,7 @@ FBuiltStruct* FBatchSaver::SaveImpl(FBindId Id, const UClass* Class, const UObje
 	}
 
 	checkf(SuperIt == ArchClass, TEXT("The super walk was expected to find the passed in archetype class"));
-	return SaveStructDelta(Object, FBaseline(Chain.GetData(), Chain.Num()), Id, DeltaCtx);
+	return SaveStructDelta(Object, FBaseline(Chain.GetData(), Chain.Num()), Id, Ctx);
 }
 
 int32 FBatchSaver::AddObject(uint32 Index, EObjectPayloadType PayloadType)
@@ -162,19 +172,7 @@ int32 FBatchSaver::AddObject(uint32 Index, EObjectPayloadType PayloadType)
 
 int32 FBatchSaver::Save(FBindId Id, const UObject* Object, const UObject* Arch, EObjectPayloadType PayloadType)
 {
-	FBuiltStruct* Built;
-	if (Arch)
-	{
-		const UClass* Class = FindEffectiveClass(Object->GetClass());
-		const UClass* ArchClass = FindEffectiveClass(Arch->GetClass());
-		Arch = ArchClass ? Arch : nullptr;
-		check(Class);
-		Built = SaveImpl(Id, Class, Object, ArchClass, Arch);
-	}
-	else
-	{
-		Built = SaveImpl(Id, Object->GetClass(), Object, nullptr, nullptr);
-	}
+	FBuiltStruct* Built = SaveObject(Object, Arch, Id, DeltaCtx);
 	const int32 ExportIndex = AddObject(SavedObjects.Num(), PayloadType);
 	SavedObjects.Emplace(Id, Built);
 	return ExportIndex;
