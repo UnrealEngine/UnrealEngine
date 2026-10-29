@@ -152,6 +152,11 @@ USubsystem* FSubsystemCollectionBase::GetSubsystemInternal(UClass* SubsystemClas
 bool FSubsystemCollectionBase::ShouldCreateSubsystem(UClass* SubsystemClass) const
 {
 	TGuardValue ReentrancyGuard(bInShouldCreateSubsystem, true);
+	if (SubsystemClass->ClassWithin && !Outer->IsA(SubsystemClass->ClassWithin))
+	{
+		return false;
+	}
+
 	return SubsystemClass->GetDefaultObject<USubsystem>()->ShouldCreateSubsystem(Outer);
 }
 
