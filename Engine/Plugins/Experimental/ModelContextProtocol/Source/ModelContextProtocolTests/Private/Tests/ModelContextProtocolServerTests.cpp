@@ -2015,7 +2015,7 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolServerModalLoopTests, "AIAssistant.ModelC
 		TestTrue("The refusal answers the request id", Body->TryGetNumberField(TEXT("id"), ResponseRequestId) && ResponseRequestId == ExpectedRequestId);
 
 		const TSharedPtr<FJsonObject>* Result = nullptr;
-		if (!TestTrue("A refused tools/call has a result", Body->TryGetObjectField(TEXT("result"), Result) && Result))
+		if (!TestTrue("A refused tools/call has a result", Body->TryGetObjectField(TEXT("result"), Result) && Result) || !Result)
 		{
 			return;
 		}
@@ -2025,7 +2025,7 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolServerModalLoopTests, "AIAssistant.ModelC
 		const TArray<TSharedPtr<FJsonValue>>* Content = nullptr;
 		FString ContentType;
 		FString ContentText;
-		const bool bHasOneTextItem = (*Result)->TryGetArrayField(TEXT("content"), Content) && Content->Num() == 1
+		const bool bHasOneTextItem = (*Result)->TryGetArrayField(TEXT("content"), Content) && Content && Content->Num() == 1
 			&& (*Content)[0].IsValid() && (*Content)[0]->Type == EJson::Object
 			&& (*Content)[0]->AsObject()->TryGetStringField(TEXT("type"), ContentType) && ContentType == TEXT("text")
 			&& (*Content)[0]->AsObject()->TryGetStringField(TEXT("text"), ContentText);
@@ -2036,12 +2036,13 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolServerModalLoopTests, "AIAssistant.ModelC
 
 		const TSharedPtr<FJsonObject>* Metadata = nullptr;
 		const TSharedPtr<FJsonObject>* Proof = nullptr;
-		const bool bHasProof = (*Result)->TryGetObjectField(TEXT("_meta"), Metadata) && (*Metadata)->TryGetObjectField(ToolCallRefusalMetadata, Proof);
+		const bool bHasProof = (*Result)->TryGetObjectField(TEXT("_meta"), Metadata) && Metadata
+			&& (*Metadata)->TryGetObjectField(ToolCallRefusalMetadata, Proof) && Proof;
 		if (ExpectedSessionId)
 		{
 			TestTrue("A refused tools/call returns the session id", Received.Contains(FString::Printf(TEXT("Mcp-Session-Id: %s\r\n"), **ExpectedSessionId)));
 		}
-		if (!TestTrue("The refusal carries its proof", bHasProof))
+		if (!TestTrue("The refusal carries its proof", bHasProof) || !Proof)
 		{
 			return;
 		}
@@ -2057,7 +2058,7 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolServerModalLoopTests, "AIAssistant.ModelC
 		TestTrue("The state query gets HTTP 200", Received.StartsWith(TEXT("HTTP/1.1 200")));
 		const TSharedPtr<FJsonObject> Body = ParseResponseBody(Received);
 		const TSharedPtr<FJsonObject>* Result = nullptr;
-		if (!TestTrue("The state query has a result", Body.IsValid() && !Body->HasField(TEXT("error")) && Body->TryGetObjectField(TEXT("result"), Result) && Result))
+		if (!TestTrue("The state query has a result", Body.IsValid() && !Body->HasField(TEXT("error")) && Body->TryGetObjectField(TEXT("result"), Result) && Result) || !Result)
 		{
 			return;
 		}
