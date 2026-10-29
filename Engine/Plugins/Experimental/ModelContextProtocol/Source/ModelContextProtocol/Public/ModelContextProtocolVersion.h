@@ -22,11 +22,10 @@ namespace UE::ModelContextProtocol
 		Version2026_07_28 UMETA(DisplayName="2026-07-28")
 	};
 
-	inline constexpr EProtocolVersion DefaultMaximumProtocolVersion = EProtocolVersion::Version2025_11_25;
+	inline constexpr EProtocolVersion DefaultMaximumProtocolVersion = EProtocolVersion::Version2026_07_28;
 
-	/** The compatibility identifier for DefaultMaximumProtocolVersion. */
+	/** The compatibility identifier for initialization. */
 	inline constexpr const TCHAR* ProtocolVersion = TEXT("2025-11-25");
-	static_assert(DefaultMaximumProtocolVersion == EProtocolVersion::Version2025_11_25);
 
 	enum class EProtocolVersionSelection : uint8
 	{

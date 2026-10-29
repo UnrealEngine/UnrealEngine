@@ -534,6 +534,7 @@ void FModelContextProtocolRequestTests::Define()
 					const bool bInvalid = Case.InvalidVersions.Contains(Version);
 					if (bInvalid || bRequestMetadata)
 					{
+						GetMutableDefault<UModelContextProtocolSettings>()->MaximumProtocolVersion = EProtocolVersion::Version2025_11_25;
 						CheckSelectionError(Server, Request, bInvalid ? -32602 : -32022);
 						TestEqual("Rejected client fields create no session", FServerAccessor::GetSessionCount(Server), 0);
 						return;
@@ -700,6 +701,7 @@ void FModelContextProtocolRequestTests::Define()
 
 		Tests::RunTestCase(*this, "checks selected-version token types before unsupported-version handling", [this, ProgressTokens]()
 		{
+			GetMutableDefault<UModelContextProtocolSettings>()->MaximumProtocolVersion = EProtocolVersion::Version2025_11_25;
 			FModelContextProtocolServer Server;
 			for (const FString Method : {TEXT("server/discover"), TEXT("tools/list"), TEXT("resources/list")})
 			{
@@ -1497,6 +1499,7 @@ void FModelContextProtocolRequestTests::Define()
 
 	It("MetadataSelection", [this]()
 	{
+		GetMutableDefault<UModelContextProtocolSettings>()->MaximumProtocolVersion = EProtocolVersion::Version2025_11_25;
 		for (const FString Version : {TEXT("2024-11-05"), TEXT("2025-06-18"), TEXT("2025-11-25")})
 		{
 			Tests::RunTestCase(*this, FString::Printf(TEXT("rejects initialization revision '%s' in request metadata as invalid params"), *Version), [this, Version]()

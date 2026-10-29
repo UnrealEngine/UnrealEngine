@@ -3549,7 +3549,7 @@ void FModelContextProtocolResponseTests::Define()
 		UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
 		const EProtocolVersion PreviousMaximumProtocolVersion = Settings->MaximumProtocolVersion;
 		ON_SCOPE_EXIT { Settings->MaximumProtocolVersion = PreviousMaximumProtocolVersion; };
-		for (const EProtocolVersion Maximum : {EProtocolVersion::Version2024_11_05, EProtocolVersion::Version2025_06_18, DefaultMaximumProtocolVersion, EProtocolVersion::Version2026_07_28})
+		for (const EProtocolVersion Maximum : {EProtocolVersion::Version2024_11_05, EProtocolVersion::Version2025_06_18, EProtocolVersion::Version2025_11_25, EProtocolVersion::Version2026_07_28})
 		{
 			Settings->MaximumProtocolVersion = Maximum;
 			FModelContextProtocolServer Server;
@@ -3558,7 +3558,7 @@ void FModelContextProtocolResponseTests::Define()
 			if (!TestTrue(TEXT("configured initialization response parses"), FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Response.Body), Envelope))) { return; }
 			const TSharedPtr<FJsonObject>* Result = nullptr;
 			if (!TestTrue(TEXT("configured initialization returns a result"), Envelope->TryGetObjectField(TEXT("result"), Result))) { return; }
-			const EProtocolVersion Expected = Maximum == EProtocolVersion::Version2026_07_28 ? DefaultMaximumProtocolVersion : Maximum;
+			const EProtocolVersion Expected = Maximum == EProtocolVersion::Version2026_07_28 ? EProtocolVersion::Version2025_11_25 : Maximum;
 			TestEqual(TEXT("initialization follows the configured maximum"), (*Result)->GetStringField(TEXT("protocolVersion")), FString(ToString(Expected)));
 		}
 	});

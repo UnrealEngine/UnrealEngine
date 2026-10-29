@@ -11,7 +11,7 @@ namespace UE::ModelContextProtocol
 		// Catalogue order selects the initialization fallback without inferring compatibility from enum values or date strings.
 		static constexpr FProtocolVersionInfo ProtocolVersions[] = {
 			{EProtocolVersion::Version2026_07_28, TEXT("2026-07-28"), TEXT("https://json-schema.org/draft/2020-12/schema"), EProtocolVersionSelection::RequestMetadata},
-			{DefaultMaximumProtocolVersion, ProtocolVersion, TEXT("https://json-schema.org/draft/2020-12/schema"), EProtocolVersionSelection::Initialization},
+			{EProtocolVersion::Version2025_11_25, ProtocolVersion, TEXT("https://json-schema.org/draft/2020-12/schema"), EProtocolVersionSelection::Initialization},
 			{EProtocolVersion::Version2025_06_18, TEXT("2025-06-18"), TEXT("http://json-schema.org/draft-07/schema#"), EProtocolVersionSelection::Initialization},
 			{EProtocolVersion::Version2024_11_05, TEXT("2024-11-05"), TEXT("http://json-schema.org/draft-07/schema#"), EProtocolVersionSelection::Initialization},
 		};

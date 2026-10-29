@@ -154,7 +154,6 @@ void FModelContextProtocolVersionTests::Define()
 
 	It("keeps instance metadata stable across initialization sessions and discovery", [this]()
 	{
-		GetMutableDefault<UModelContextProtocolSettings>()->MaximumProtocolVersion = EProtocolVersion::Version2026_07_28;
 		FModelContextProtocolServer Servers[2];
 		FString PreviousSessionId;
 		for (FModelContextProtocolServer& Server : Servers)
@@ -205,7 +204,7 @@ void FModelContextProtocolVersionTests::Define()
 			TestFalse(TEXT("the complete identifier has no supported identity"), ParseProtocolVersion(Identifier).IsSet());
 			const TOptional<EProtocolVersion> Selected = SelectInitializationProtocolVersion(Identifier, DefaultMaximumProtocolVersion);
 			if (!TestTrue(TEXT("initialization selects its fallback"), Selected.IsSet())) { return; }
-			TestEqual(TEXT("the invalid identifier uses the preferred initialization version"), Selected.GetValue(), DefaultMaximumProtocolVersion);
+			TestEqual(TEXT("the invalid identifier uses the preferred initialization version"), Selected.GetValue(), EProtocolVersion::Version2025_11_25);
 			FModelContextProtocolServer Server;
 			const FString Body = FString::Printf(TEXT("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"%s\\u0000junk\",\"capabilities\":{},\"clientInfo\":{\"name\":\"identity-test\",\"version\":\"1\"}}}"), ToString(Version));
 			const TUniquePtr<FHttpServerResponse> Response = Post(Server, Body);
@@ -214,7 +213,7 @@ void FModelContextProtocolVersionTests::Define()
 			if (!Envelope.IsValid()) { return; }
 			const TSharedPtr<FJsonObject>* Result = nullptr;
 			if (!TestTrue(TEXT("initialization returns a result"), Envelope->TryGetObjectField(TEXT("result"), Result)) || !Result || !Result->IsValid()) { return; }
-			TestEqual(TEXT("wire initialization uses the fallback"), (*Result)->GetStringField(TEXT("protocolVersion")), FString(ToString(DefaultMaximumProtocolVersion)));
+			TestEqual(TEXT("wire initialization uses the fallback"), (*Result)->GetStringField(TEXT("protocolVersion")), FString(ProtocolVersion));
 		});
 	}
 
@@ -363,7 +362,7 @@ void FModelContextProtocolVersionTests::Define()
 			TestEqual("Only initialization revisions return a session header", Responses[CompletionIndex]->Headers.Contains(TEXT("Mcp-Session-Id")), !bResultTypeExpected);
 			TestTrue("The completed invocation is removed", Sessions[CompletionIndex]->RequestState.ActiveRequests.IsEmpty());
 		}
-		TestFalse("Direct formatter coverage does not enable 2026 routing", IsProtocolVersionSupported(EProtocolVersion::Version2026_07_28, DefaultMaximumProtocolVersion));
+		TestTrue("The default maximum enables 2026 routing", IsProtocolVersionSupported(EProtocolVersion::Version2026_07_28, DefaultMaximumProtocolVersion));
 	});
 }
 
