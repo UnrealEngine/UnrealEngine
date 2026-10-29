@@ -245,9 +245,9 @@ void FCadenceTestWorldsSpec::Define()
 
 		const UWorld* ServerWorld = Fixture.ServerContext.World;
 		const double ServerTimeBefore = ServerWorld ? ServerWorld->GetTimeSeconds() : 0.0;
-		TestWorld.TickAsOneFrame([&TestWorld]()
+		TestWorld.TickGlobalSystems([&TestWorld]()
 		{
-			TestWorld.TickAsOneFrame([&TestWorld]()
+			TestWorld.TickGlobalSystems([&TestWorld]()
 			{
 				TestWorld.TickServer();
 				TestWorld.TickClients();

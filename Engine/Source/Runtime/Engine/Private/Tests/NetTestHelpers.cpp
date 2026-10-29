@@ -532,42 +532,141 @@ void FTestWorlds::TickAll(int32 NumTicks)
 	}
 }
 
+static bool WantsPacketEmulation(const FTestWorlds::FTickParams& Params)
+{
+	return Params.bDropPackets || Params.NumFramesToDelay > 0;
+}
+
+/** Runs Tick with Params' packet drop / delay on every one of NetDrivers for that tick only, then puts each driver's earlier settings back. */
+static void TickWithPacketParams(TConstArrayView<UNetDriver*> NetDrivers, const FTestWorlds::FTickParams& Params, TFunctionRef<void()> Tick)
+{
+#if DO_ENABLE_NET_TEST
+	TArray<TUniquePtr<FScopedNetEmulationOverride>> Overrides;
+	if (WantsPacketEmulation(Params))
+	{
+		for (UNetDriver* NetDriver : NetDrivers)
+		{
+			if (NetDriver == nullptr)
+			{
+				continue;
+			}
+			FPacketSimulationSettings Settings = NetDriver->PacketSimulationSettings;
+			if (Params.bDropPackets)
+			{
+				Settings.PktLoss = 100;
+			}
+			if (Params.NumFramesToDelay > 0)
+			{
+				Settings.PktFrameDelay = Params.NumFramesToDelay;
+			}
+			Overrides.Add(MakeUnique<FScopedNetEmulationOverride>(NetDriver, Settings));
+		}
+	}
+#endif
+	Tick();
+}
+
+/** Without DO_ENABLE_NET_TEST a drop or delay can't be emulated, so the tick doesn't run at all. */
+static bool CanTickWith(const FTestWorlds::FTickParams& Params)
+{
+#if !DO_ENABLE_NET_TEST
+	if (WantsPacketEmulation(Params))
+	{
+		UE_LOGF(LogNet, Error, "FTestWorlds: dropping or delaying packets needs DO_ENABLE_NET_TEST");
+		return false;
+	}
+#endif
+	return true;
+}
+
 void FTestWorlds::TickServer()
 {
-	InternalPreGlobalTick(TickDeltaSeconds);
-
-	InternalTickServer(TickDeltaSeconds);
-
-	InternalPostGlobalTick(TickDeltaSeconds);
+	TickServer(FTickParams());
 }
 
 void FTestWorlds::TickClients()
 {
-	InternalPreGlobalTick(TickDeltaSeconds);
-
-	InternalTickClients(TickDeltaSeconds);
-
-	InternalPostGlobalTick(TickDeltaSeconds);
+	TickClients(FTickParams());
 }
 
-void FTestWorlds::TickAsOneFrame(TFunctionRef<void()> Ticks)
+void FTestWorlds::TickServer(const FTickParams& Params)
 {
-	if (bInOneFrame)
+	if (!CanTickWith(Params))
 	{
-		Ticks();
+		return;
+	}
+
+	/** The global ticks run inside the drop / delay too, so packets they send are covered. */
+	TickWithPacketParams({ Server.GetNetDriver() }, Params, [this, &Params]()
+	{
+		if (Params.bTickGlobalSystems)
+		{
+			InternalPreGlobalTick(TickDeltaSeconds);
+		}
+
+		InternalTickServer(TickDeltaSeconds);
+
+		if (Params.bTickGlobalSystems)
+		{
+			InternalPostGlobalTick(TickDeltaSeconds);
+		}
+	});
+}
+
+void FTestWorlds::TickClients(const FTickParams& Params)
+{
+	if (!CanTickWith(Params))
+	{
+		return;
+	}
+
+	TArray<UNetDriver*> ClientDrivers;
+	for (const FTestWorldInstance& Client : Clients)
+	{
+		ClientDrivers.Add(Client.GetNetDriver());
+	}
+
+	/** Every client's drop / delay covers the whole call, global ticks included, as on the server. */
+	TickWithPacketParams(ClientDrivers, Params, [this, &Params]()
+	{
+		if (Params.bTickGlobalSystems)
+		{
+			InternalPreGlobalTick(TickDeltaSeconds);
+		}
+
+		InternalTickClients(TickDeltaSeconds);
+
+		if (Params.bTickGlobalSystems)
+		{
+			InternalPostGlobalTick(TickDeltaSeconds);
+		}
+	});
+}
+
+void FTestWorlds::TickGlobalSystems(TFunction<void()> UserTick)
+{
+	if (bInTickGlobalSystems)
+	{
+		if (UserTick)
+		{
+			UserTick();
+		}
 		return;
 	}
 
 	InternalPreGlobalTick(TickDeltaSeconds);
-	bInOneFrame = true;
-	Ticks();
-	bInOneFrame = false;
+	bInTickGlobalSystems = true;
+	if (UserTick)
+	{
+		UserTick();
+	}
+	bInTickGlobalSystems = false;
 	InternalPostGlobalTick(TickDeltaSeconds);
 }
 
 void FTestWorlds::InternalPreGlobalTick(float DeltaTime)
 {
-	if (bInOneFrame)
+	if (bInTickGlobalSystems)
 	{
 		return;
 	}
@@ -576,7 +675,7 @@ void FTestWorlds::InternalPreGlobalTick(float DeltaTime)
 
 void FTestWorlds::InternalPostGlobalTick(float DeltaTime)
 {
-	if (bInOneFrame)
+	if (bInTickGlobalSystems)
 	{
 		return;
 	}
@@ -619,92 +718,30 @@ void FTestWorlds::InternalTickClient(FTestWorldInstance& Client, float DeltaTime
 
 void FTestWorlds::TickServerAndDrop()
 {
-#if DO_ENABLE_NET_TEST
-	UNetDriver* NetDriver = Server.GetNetDriver();
-	NetDriver->PacketSimulationSettings.PktLoss = 100;
-	NetDriver->OnPacketSimulationSettingsChanged();
-
-	{
-		InternalPreGlobalTick(TickDeltaSeconds);
-	
-		InternalTickServer(TickDeltaSeconds);
-
-		InternalPostGlobalTick(TickDeltaSeconds);
-	}
-
-	NetDriver->PacketSimulationSettings.PktLoss = 0;
-	NetDriver->OnPacketSimulationSettingsChanged();
-#else
-	UE_LOGF(LogNet, Error, "FTestWorlds::TickServerAndDrop does not work called without NetDriver Simulation Settings");
-#endif
+	FTickParams Params;
+	Params.bDropPackets = true;
+	TickServer(Params);
 }
 
 void FTestWorlds::TickClientsAndDrop()
 {
-#if DO_ENABLE_NET_TEST
-	InternalPreGlobalTick(TickDeltaSeconds);
-
-	for (FTestWorldInstance& Client : Clients)
-	{
-		UNetDriver* NetDriver = Client.GetNetDriver();
-		NetDriver->PacketSimulationSettings.PktLoss = 100;
-		NetDriver->OnPacketSimulationSettingsChanged();
-
-		InternalTickClient(Client, TickDeltaSeconds);
-		
-		NetDriver->PacketSimulationSettings.PktLoss = 0;
-		NetDriver->OnPacketSimulationSettingsChanged();
-	}
-
-	InternalPostGlobalTick(TickDeltaSeconds);
-#else
-	UE_LOGF(LogNet, Error, "FTestWorlds::TickClientsAndDrop does not work without NetDriver Simulation Settings");
-#endif
+	FTickParams Params;
+	Params.bDropPackets = true;
+	TickClients(Params);
 }
 
 void FTestWorlds::TickServerAndDelay(uint32 NumFramesToDelay)
 {
-#if DO_ENABLE_NET_TEST
-	UNetDriver* NetDriver = Server.GetNetDriver();
-	NetDriver->PacketSimulationSettings.PktFrameDelay = NumFramesToDelay;
-	NetDriver->OnPacketSimulationSettingsChanged();
-
-	{
-		InternalPreGlobalTick(TickDeltaSeconds);
-	
-		InternalTickServer(TickDeltaSeconds);
-
-		InternalPostGlobalTick(TickDeltaSeconds);
-	}
-
-	NetDriver->PacketSimulationSettings.PktFrameDelay = 0;
-	NetDriver->OnPacketSimulationSettingsChanged();
-#else
-	UE_LOGF(LogNet, Error, "FTestWorlds::TickServerAndDelay does not work without NetDriver Simulation Settings");
-#endif
+	FTickParams Params;
+	Params.NumFramesToDelay = NumFramesToDelay;
+	TickServer(Params);
 }
 
 void FTestWorlds::TickClientsAndDelay(uint32 NumFramesToDelay)
 {
-#if DO_ENABLE_NET_TEST
-	InternalPreGlobalTick(TickDeltaSeconds);
-
-	for (FTestWorldInstance& Client : Clients)
-	{
-		UNetDriver* NetDriver = Client.GetNetDriver();
-		NetDriver->PacketSimulationSettings.PktFrameDelay = NumFramesToDelay;
-		NetDriver->OnPacketSimulationSettingsChanged();
-
-		InternalTickClient(Client, TickDeltaSeconds);
-
-		NetDriver->PacketSimulationSettings.PktFrameDelay = 0;
-		NetDriver->OnPacketSimulationSettingsChanged();
-	}
-
-	InternalPostGlobalTick(TickDeltaSeconds);
-#else
-	UE_LOGF(LogNet, Error, "FTestWorlds::TickClientsAndDelay does not work without NetDriver Simulation Settings");
-#endif
+	FTickParams Params;
+	Params.NumFramesToDelay = NumFramesToDelay;
+	TickClients(Params);
 }
 
  APlayerController* FTestWorlds::GetServerPlayerControllerOfClient(uint32 ClientIndex)

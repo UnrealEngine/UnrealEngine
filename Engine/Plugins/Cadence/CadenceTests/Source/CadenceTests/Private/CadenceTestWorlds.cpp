@@ -171,7 +171,7 @@ void TickFrame(UE::Net::FTestWorlds& TestWorld, UWorld* ServerWorld, UWorld* Cli
 	TestWorld.SetTickInSeconds(DeltaSeconds);
 	FCoreDelegates::OnBeginFrame.Broadcast();
 	UE::WorldTickDriver::NotifyEngineFrameBegin();
-	TestWorld.TickAsOneFrame([&]()
+	TestWorld.TickGlobalSystems([&]()
 	{
 		{
 			FScopedGWorld ServerGWorld(ServerWorld);
@@ -266,7 +266,7 @@ void FFixture::Tick(int32 NumTicks)
 		UE::WorldTickDriver::NotifyEngineFrameBegin();
 		// Global systems tick once per frame, at the server's frame time.
 		TestWorld->SetTickInSeconds(Times.Key);
-		TestWorld->TickAsOneFrame([&]()
+		TestWorld->TickGlobalSystems([&]()
 		{
 			{
 				FScopedGWorld ServerGWorld(ServerContext.World);

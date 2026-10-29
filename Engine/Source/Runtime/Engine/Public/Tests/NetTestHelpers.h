@@ -362,11 +362,24 @@ struct FTestWorlds
 	/** Ticks all server & client worlds NumTick times synchronously. */
 	ENGINE_API void TickAll(int32 NumTicks=1);
 
+	/** How one TickServer / TickClients call ticks. */
+	struct FTickParams
+	{
+		/** Tick the global systems around the world tick. Calls made inside TickGlobalSystems never do. */
+		bool bTickGlobalSystems = true;
+		/** Drop every packet this tick sends (needs DO_ENABLE_NET_TEST). */
+		bool bDropPackets = false;
+		/** Hold every packet this tick sends for this many frames; 0 sends them as usual (needs DO_ENABLE_NET_TEST). */
+		uint32 NumFramesToDelay = 0;
+	};
+
 	/** Tick the global systems and only the server world */
 	ENGINE_API void TickServer();
+	ENGINE_API void TickServer(const FTickParams& Params);
 
 	/** Tick the global systems and only the client worlds */
 	ENGINE_API void TickClients();
+	ENGINE_API void TickClients(const FTickParams& Params);
 
 	/** Tick the world and drop all outgoing packets */
 	ENGINE_API void TickServerAndDrop();
@@ -377,10 +390,11 @@ struct FTestWorlds
 	ENGINE_API void TickClientsAndDelay(uint32 NumFramesToDelay = 1);
 
 	/**
-	 * Ticks the global systems once around Ticks, as one engine frame: the Tick* calls made in Ticks skip their own global ticks, so a frame
-	 * that ticks the server and the clients separately doesn't tick global systems twice.
+	 * Tick the global systems and an optional user tick: the global systems tick once around UserTick, as one engine frame, and the
+	 * Tick* calls made in UserTick skip their own global ticks, so a frame that ticks the server and the clients separately doesn't
+	 * tick global systems twice.
 	 */
-	ENGINE_API void TickAsOneFrame(TFunctionRef<void()> Ticks);
+	ENGINE_API void TickGlobalSystems(TFunction<void()> UserTick = nullptr);
 
 	/**
 	 * Ticks all server & client worlds until Predicate returns true, or MaxTicks is reached.
@@ -471,8 +485,8 @@ private:
 
 	float TickDeltaSeconds = 0.0166f;
 
-	/** Inside TickAsOneFrame: the global ticks run once around it instead of in each Tick* call. */
-	bool bInOneFrame = false;
+	/** Inside TickGlobalSystems: the global ticks run once around it instead of in each Tick* call. */
+	bool bInTickGlobalSystems = false;
 
 	// Optional engine params used when creating the server and clients.
 	FTestWorldEngineParams EngineParams;
