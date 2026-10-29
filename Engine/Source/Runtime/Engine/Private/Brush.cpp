@@ -387,8 +387,7 @@ void ABrush::PostLoad()
 			{
 				if(!Poly.Normal.Equals(Normal))
 				{
-					// Brushes with no ULevel in their outer chain reach this point when a world is duplicated for PIE.
-					// It is not clear how this happens, so report them via an ensure with their full name rather than dereferencing a null level.
+					// GetLevel() can be null for a brush with no ULevel in its outer chain; the ensure reports which one
 					ULevel* Level = GetLevel();
 					ensureMsgf(Level, TEXT("%s has no owning level (outer class %s, flags 0x%08x, template %d)"),
 						*GetFullName(nullptr, EObjectFullNameFlags::IncludeClassPackage),
