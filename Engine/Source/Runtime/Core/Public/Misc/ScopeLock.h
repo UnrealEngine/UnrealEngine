@@ -62,41 +62,49 @@ namespace UE
 		TDynamicUniqueLock<MutexType> Lock;
 	};
 
-	// RAII-style scope unlocking of a synchronization primitive.
-	// `MutexType` is required to implement `Lock` and `Unlock` methods.
-	// Example:
-	//	{
-	//		TScopeLock<FCriticalSection> ScopeLock(CriticalSection);
-	//		for (FElementType& Element : ThreadUnsafeContainer)
-	//		{
-	//			TScopeUnlock<FCriticalSection> ScopeUnlock(&CriticalSection);
-	//			Process(Element);
-	//		}
-	//	}
+	namespace Core::Private
+	{
+		template<typename MutexType>
+		class TScopeUnlockImpl
+		{
+		public:
+			UE_NONCOPYABLE(TScopeUnlockImpl);
+
+			[[nodiscard]] explicit TScopeUnlockImpl(MutexType* InMutex) : Mutex(InMutex)
+			{
+				if (Mutex)
+				{
+					Mutex->Unlock();
+				}
+			}
+
+			~TScopeUnlockImpl()
+			{
+				if (Mutex)
+				{
+					Mutex->Lock();
+				}
+			}
+
+		private:
+			MutexType* Mutex;
+		};
+	}
+
+	/**
+	 * DO NOT USE. Lock with TDynamicUniqueLock and call Unlock() and Lock() on it.
+	 *
+	 * Unlocks the mutex on construction and locks it on destruction, without checking that the
+	 * calling thread holds it.
+	 */
 	template<typename MutexType>
-	class TScopeUnlock
+	class UE_DEPRECATED(6.0, "Lock with UE::TDynamicUniqueLock and call Unlock() and Lock() on it.") TScopeUnlock
+		: private Core::Private::TScopeUnlockImpl<MutexType>
 	{
 	public:
-		UE_NONCOPYABLE(TScopeUnlock);
-
-		[[nodiscard]] explicit TScopeUnlock(MutexType* InMutex) : Mutex(InMutex)
+		[[nodiscard]] explicit TScopeUnlock(MutexType* InMutex) : Core::Private::TScopeUnlockImpl<MutexType>(InMutex)
 		{
-			if (Mutex)
-			{
-				Mutex->Unlock();
-			}
 		}
-
-		~TScopeUnlock()
-		{
-			if (Mutex)
-			{
-				Mutex->Lock();
-			}
-		}
-
-	private:
-		MutexType* Mutex;
 	};
 }
 
@@ -135,22 +143,13 @@ public:
 };
 
 /**
- * Implements a scope unlock.
+ * DO NOT USE. Lock with TDynamicUniqueLock and call Unlock() and Lock() on it.
  *
- * This is a utility class that handles scope level unlocking. It's very useful
- * to allow access to a protected object when you are sure it can happen.
- * Example:
- *
- * <code>
- *	{
- *		// Access data that is shared among multiple threads
- *		FScopeUnlock ScopeUnlock(SyncObject);
- *		...
- *		// When ScopeUnlock goes out of scope, other threads can no longer access data
- *	}
- * </code>
+ * Unlocks the critical section on construction and locks it on destruction, without checking
+ * that the calling thread holds it.
  */
-class FScopeUnlock : private UE::TScopeUnlock<FCriticalSection>
+class UE_DEPRECATED(6.0, "Lock with UE::TDynamicUniqueLock and call Unlock() and Lock() on it.") FScopeUnlock
+	: private UE::Core::Private::TScopeUnlockImpl<FCriticalSection>
 {
 public:
 	/**
@@ -158,7 +157,7 @@ public:
 	 *
 	 * @param InSyncObject The synchronization object to manage, can be null.
 	 */
-	[[nodiscard]] explicit FScopeUnlock(FCriticalSection* InSyncObject) : UE::TScopeUnlock<FCriticalSection>(InSyncObject)
+	[[nodiscard]] explicit FScopeUnlock(FCriticalSection* InSyncObject) : UE::Core::Private::TScopeUnlockImpl<FCriticalSection>(InSyncObject)
 	{
 	}
 };
