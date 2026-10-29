@@ -18,7 +18,7 @@ Input<public> := module:
 
     @doc("Flags for input devices currently available to the player. Updates at runtime as devices connect or disconnect.{
         } `Touch` is a platform capability and does not change during a session.{
-        } Note that `Keyboard` and `Mouse` always carry the same value because the engine groups them as a single capability today.")
+        } On desktop, `Keyboard` and `Mouse` report the platform's capability and are always true.")
     available_input_devices<native><public> := struct:
         Gamepad<native><public>:logic = false
         Keyboard<native><public>:logic = false
@@ -241,7 +241,7 @@ Input<public> := module:
         @doc("The player's current preferred input method, updated when the player switches between keyboard/mouse, gamepad, or touch.")
         var<internal> PreferredInputMethod<native><public>:input_method = input_method.KeyboardAndMouse
 
-        @doc("The set of input device capabilities currently available to the player, updated at runtime as devices connect or disconnect.")
+        @doc("The set of input devices currently available to the player, updated at runtime as devices connect or disconnect.")
         var<internal> AvailableInputDevices<native><public>:available_input_devices = available_input_devices{}
 
         @doc("Whether the player's device may use portrait orientation in addition to landscape. Defaults to{

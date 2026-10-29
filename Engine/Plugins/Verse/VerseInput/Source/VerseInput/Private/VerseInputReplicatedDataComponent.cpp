@@ -23,6 +23,7 @@
 #include "GameFramework/PlayerState.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "HAL/PlatformMisc.h"
+#include "HAL/PlatformTime.h"
 #include "Input.input_method.gen.h"
 #include "Input.screen_orientation.gen.h"
 #include "InputAction.h"
@@ -51,7 +52,11 @@ namespace VerseInputCVars
 	TAutoConsoleVariable<bool> CVar_RemoveMappingsOnShutdownComp(TEXT("VerseInput.RemoveMappingsOnShutdownComp"), true, TEXT("If true, when the UVerseReplicatedInputDataComponent component is unregistered it will remove any verse-added IMCs"));
 	TAutoConsoleVariable<bool> CVar_ReleaseAssetsOnPluginUnmount(TEXT("VerseInput.ReleaseAssetsOnPluginUnmount"), true, TEXT("If true, when a Verse plugin unmounts (such as on a Verse Push Changes) the component drops its references to that plugin's input assets so they can be garbage collected."));
 	TAutoConsoleVariable<bool> CVar_AvailableInputDevicesFromPlatform(TEXT("VerseInput.Rollback.AvailableInputDevicesFromPlatform"), true,
-		TEXT("If true, AvailableInputDevices is sourced from the platform: touch and keyboard/mouse from the CommonInput capability settings, gamepad from IsGamepadAttached(). If false, all three are classified from the connected physical device list instead, which for touch never resolves and cannot report keyboard/mouse false."));
+		TEXT("If true, AvailableInputDevices is sourced from the platform: touch from the CommonInput capability settings, keyboard/mouse from that capability and, on consoles and mobile, whether one is attached (see VerseInput.Rollback.AvailableKeyboardMouseFromPresence), gamepad from IsGamepadAttached(). If false, all three are classified from the connected physical device list instead, which for touch never resolves and cannot report keyboard/mouse false."));
+	TAutoConsoleVariable<bool> CVar_AvailableKeyboardMouseFromPresence(TEXT("VerseInput.Rollback.AvailableKeyboardMouseFromPresence"), true,
+		TEXT("Consoles and mobile only. If true, AvailableInputDevices Keyboard and Mouse report whether one is attached, gated on the platform's CommonInput keyboard/mouse support. If false, both report that support, as before."));
+	TAutoConsoleVariable<float> CVar_KeyboardMousePollSeconds(TEXT("VerseInput.KeyboardMousePollSeconds"), 10.0f,
+		TEXT("Consoles and mobile only. How often to re-check keyboard/mouse attachment, since platforms raise no event when one connects or disconnects. A keyboard or mouse in use is picked up immediately through the input method change; the poll catches removal and attached but unused devices. 0 or less disables polling."));
 	TAutoConsoleVariable<bool> CVar_RaiseInputsOnServerFrame(TEXT("VerseInput.RaiseInputsOnServerFrame"), true,
 		TEXT("If true, the client stamps each replicated input with the server frame it acted on and the server raises the input on that frame. If false, the server raises every input when it arrives."));
 	TAutoConsoleVariable<float> CVar_InputResendSeconds(TEXT("VerseInput.InputResendSeconds"), 0.5f,
@@ -146,16 +151,30 @@ namespace VerseInputReplicatedDataComponent_Internal
 	// held Down trigger, a moving axis), rather than a one-shot repeated (a Pressed trigger tapped at up to 10 Hz).
 	static constexpr double SimulatedProxyStreamGapSeconds = 0.1;
 
+	static const GenericApplication* GetPlatformApplication()
+	{
+		return FSlateApplicationBase::IsInitialized() ? FSlateApplicationBase::Get().GetPlatformApplication().Get() : nullptr;
+	}
+
 	static bool IsAnyGamepadConnected()
 	{
-		if (!FSlateApplicationBase::IsInitialized())
-		{
-			return false;
-		}
-
-		const GenericApplication* PlatformApplication = FSlateApplicationBase::Get().GetPlatformApplication().Get();
+		const GenericApplication* PlatformApplication = GetPlatformApplication();
 		return PlatformApplication && PlatformApplication->IsGamepadAttached();
 	}
+
+#if !PLATFORM_DESKTOP
+	static bool IsKeyboardAttached()
+	{
+		const GenericApplication* PlatformApplication = GetPlatformApplication();
+		return PlatformApplication && PlatformApplication->IsKeyboardAttached();
+	}
+
+	static bool IsMouseAttached()
+	{
+		const GenericApplication* PlatformApplication = GetPlatformApplication();
+		return PlatformApplication && PlatformApplication->IsMouseAttached();
+	}
+#endif
 
 #if PLATFORM_DESKTOP
 	static bool IsSimulatingMobileTouch(const UWorld* World)
@@ -1635,6 +1654,9 @@ void UVerseReplicatedInputDataComponent::Client_OnInputTypeChanged(const ECommon
 	}
 
 	ServerSetPreferredInputMethod(static_cast<uint8>(VerseInputMethod));
+
+	// A newly connected keyboard or mouse raises no connection event, but using it changes the input method.
+	bAvailableInputDevicesDirty = true;
 }
 
 bool UVerseReplicatedInputDataComponent::ServerSetPreferredInputMethod_Validate(uint8 NewMethod)
@@ -1676,15 +1698,18 @@ void UVerseReplicatedInputDataComponent::Client_RefreshAvailableInputDevices()
 			Devices.Touch = Devices.Touch && VerseInputReplicatedDataComponent_Internal::IsSimulatingMobileTouch(GetWorld());
 #endif
 
-			// Keyboard/mouse comes from the platform's declared capability, which is per-platform correct and,
-			// unlike the device list, can report false on a phone. Capability, not presence:
-			// FGenericApplication has IsMouseAttached() and IsGamepadAttached() but no IsKeyboardAttached(),
-			// so the working iOS, PS and Xbox keyboard queries cannot be reached from here.
-			// TODO UE-395000: add IsKeyboardAttached() to FGenericApplication and report real presence.
-			// Both flags currently move together because the engine models KBM as one capability.
 			const bool bSupportsKeyboardAndMouse = PlatformSettings->SupportsInputType(ECommonInputType::MouseAndKeyboard);
+#if PLATFORM_DESKTOP
+			// Desktop presence checks over-report (built-in keyboards and touchpads, devices that expose a keyboard or
+			// mouse interface, virtual devices) or aren't implemented (Mac; Linux keyboard), so the capability stands.
 			Devices.Keyboard = bSupportsKeyboardAndMouse;
 			Devices.Mouse = bSupportsKeyboardAndMouse;
+#else
+			// Report presence, gated on capability
+			const bool bUsePresence = VerseInputCVars::CVar_AvailableKeyboardMouseFromPresence.GetValueOnGameThread();
+			Devices.Keyboard = bSupportsKeyboardAndMouse && (!bUsePresence || VerseInputReplicatedDataComponent_Internal::IsKeyboardAttached());
+			Devices.Mouse = bSupportsKeyboardAndMouse && (!bUsePresence || VerseInputReplicatedDataComponent_Internal::IsMouseAttached());
+#endif
 		}
 
 		// Gamepads genuinely come and go, so ask the platform directly
@@ -2114,6 +2139,23 @@ void UVerseReplicatedInputDataComponent::UpdateTickInterval()
 		DesiredInterval = 0.0f;
 	}
 
+#if !PLATFORM_DESKTOP
+	// Tick at least as often as the keyboard/mouse poll, so a longer ReplicationFrequency can't stretch it.
+	if (IsLocallyControlled() && VerseInputCVars::CVar_AvailableKeyboardMouseFromPresence.GetValueOnGameThread())
+	{
+		const float PollSeconds = VerseInputCVars::CVar_KeyboardMousePollSeconds.GetValueOnGameThread();
+		if (PollSeconds > 0.0f && DesiredInterval > PollSeconds)
+		{
+			if (GetComponentTickInterval() != PollSeconds)
+			{
+				UE_LOGF(LogVerseInput, Warning, "[%ls] Ticking every %.2fs instead of %.2fs so the keyboard/mouse poll (VerseInput.KeyboardMousePollSeconds) keeps its interval.",
+					*GetNameSafe(GetOwner()), PollSeconds, DesiredInterval);
+			}
+			DesiredInterval = PollSeconds;
+		}
+	}
+#endif
+
 	if (GetComponentTickInterval() != DesiredInterval)
 	{
 		// With the cooldown too, so a copy that just started holding an input does not wait out the rest of its poll.
@@ -2225,6 +2267,21 @@ void UVerseReplicatedInputDataComponent::Server_ProcessTick()
 
 void UVerseReplicatedInputDataComponent::Client_ProcessTick()
 {
+#if !PLATFORM_DESKTOP
+	// Platforms currently raise no event when a keyboard or mouse connects or disconnects, so re-check on an interval.
+	const float PollSeconds = VerseInputCVars::CVar_KeyboardMousePollSeconds.GetValueOnGameThread();
+	// The poll reads this machine's devices, so only a locally controlled player's component may run it.
+	if (PollSeconds > 0.0f && VerseInputCVars::CVar_AvailableKeyboardMouseFromPresence.GetValueOnGameThread() && IsLocallyControlled())
+	{
+		const double Now = FPlatformTime::Seconds();
+		if (Now >= NextKeyboardMousePollTime)
+		{
+			NextKeyboardMousePollTime = Now + PollSeconds;
+			bAvailableInputDevicesDirty = true;
+		}
+	}
+#endif
+
 	if (bAvailableInputDevicesDirty)
 	{
 		bAvailableInputDevicesDirty = false;

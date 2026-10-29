@@ -365,6 +365,9 @@ protected:
 	/** Set when a device connection change arrives; consumed on the next tick. Client-only. */
 	bool bAvailableInputDevicesDirty = false;
 
+	/** Next time Client_ProcessTick re-checks keyboard/mouse attachment on consoles and mobile. Client-only. */
+	double NextKeyboardMousePollTime = 0.0;
+
 	/** Reads the portrait support Verse code currently requests; false when the subclass has no Verse-side screen-orientation surface. */
 	virtual bool Server_TryReadSupportsPortrait(bool& bOutSupportsPortrait) const { return false; }
 
