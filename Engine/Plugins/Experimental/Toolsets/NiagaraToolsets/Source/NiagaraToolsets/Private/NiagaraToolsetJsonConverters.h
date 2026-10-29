@@ -20,6 +20,10 @@ struct FToolsetNiagaraTypeDefinition
 	/** Reference to the UScriptStruct, UEnum, or UClass that defines this Niagara type. */
 	UPROPERTY(EditAnywhere, Category=Variant)
 	TObjectPtr<UObject> ClassStructOrEnum;
+
+	/** True for the static (compile-time) variant of the type, as used by static switches. */
+	UPROPERTY(EditAnywhere, Category=Variant)
+	bool bIsStatic = false;
 };
 
 /**

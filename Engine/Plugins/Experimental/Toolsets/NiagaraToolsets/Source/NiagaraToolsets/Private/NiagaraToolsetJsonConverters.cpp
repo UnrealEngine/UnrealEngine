@@ -4,6 +4,7 @@
 
 #include "NiagaraTypes.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Misc/ScopeExit.h"
 
 #include "JsonObjectConverter.h"
 #include "JsonSchema/JsonSchemaGenerator.h"
@@ -16,6 +17,15 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraToolsetJsonConverters)
 
 #define LOCTEXT_NAMESPACE "NiagaraToolsetJsonConverters"
+
+namespace NiagaraToolsetJsonConvertersPrivate
+{
+	bool IsTypeDefinitionHandle(const FProperty* Property)
+	{
+		const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
+		return StructProperty && StructProperty->Struct == FNiagaraTypeDefinitionHandle::StaticStruct();
+	}
+}
 
 
 FString FToolsetNiagaraTypeDefinitionConverter::GetName() const
@@ -30,7 +40,7 @@ bool FToolsetNiagaraTypeDefinitionConverter::CanConvertProperty(TNotNull<const F
 	{
 		if (const UScriptStruct* ScriptStruct = StructProperty->Struct)
 		{
-			return ScriptStruct == FNiagaraTypeDefinition::StaticStruct();
+			return ScriptStruct == FNiagaraTypeDefinition::StaticStruct() || ScriptStruct == FNiagaraTypeDefinitionHandle::StaticStruct();
 		}
 	}
 	return false;
@@ -49,14 +59,23 @@ TSharedPtr<FJsonValue> FToolsetNiagaraTypeDefinitionConverter::PropertyToDefault
 
 TSharedPtr<FJsonValue> FToolsetNiagaraTypeDefinitionConverter::PropertyToJsonData(TNotNull<FProperty*> Property, const void* Value)
 {
-	const FNiagaraTypeDefinition* InData = (const FNiagaraTypeDefinition*)Value;
-	if (InData == nullptr)
+	using namespace NiagaraToolsetJsonConvertersPrivate;
+
+	if (Value == nullptr)
 	{
 		return nullptr;
 	}
 
+	const bool bIsHandle = IsTypeDefinitionHandle(Property);
+	const FNiagaraTypeDefinition* InData = bIsHandle ? &**static_cast<const FNiagaraTypeDefinitionHandle*>(Value) : static_cast<const FNiagaraTypeDefinition*>(Value);
+	if (bIsHandle && !InData->IsValid())
+	{
+		return MakeShared<FJsonValueNull>();
+	}
+
 	FToolsetNiagaraTypeDefinition ToolsetTypeDef;
 	ToolsetTypeDef.ClassStructOrEnum = InData->ClassStructOrEnum;
+	ToolsetTypeDef.bIsStatic = InData->IsStatic();
 
 	if (TSharedPtr<FJsonObject> JsonObject = ToolsetStructToJsonData(
 		FToolsetNiagaraTypeDefinition::StaticStruct(), &ToolsetTypeDef))
@@ -69,6 +88,8 @@ TSharedPtr<FJsonValue> FToolsetNiagaraTypeDefinitionConverter::PropertyToJsonDat
 
 UE::ToolsetRegistry::FToolsetJsonImportResult FToolsetNiagaraTypeDefinitionConverter::JsonDataToProperty(const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue, const UE::ToolsetRegistry::FToolsetJsonImportContext& Context)
 {
+	using namespace NiagaraToolsetJsonConvertersPrivate;
+
 	auto Reject = [&Property](const FString& Problem)
 	{
 		return UE::ToolsetRegistry::FToolsetJsonImportResult::Rejected(FString::Printf(
@@ -76,17 +97,33 @@ UE::ToolsetRegistry::FToolsetJsonImportResult FToolsetNiagaraTypeDefinitionConve
 			*Problem, *Property->GetName()));
 	};
 
+	if (!ensure(OutValue != nullptr))
+	{
+		return UE::ToolsetRegistry::FToolsetJsonImportResult::Rejected(FString::Printf(TEXT("No value to import property '%s' into"), *Property->GetName()));
+	}
+
+	const bool bIsHandle = IsTypeDefinitionHandle(Property);
+	if (bIsHandle && (!JsonValue.IsValid() || JsonValue->IsNull()))
+	{
+		*static_cast<FNiagaraTypeDefinitionHandle*>(OutValue) = FNiagaraTypeDefinitionHandle();
+		return UE::ToolsetRegistry::FToolsetJsonImportResult::Imported();
+	}
+
 	TSharedPtr<FJsonObject> JsonObject = JsonValue.IsValid() ? JsonValue->AsObject() : nullptr;
 	if (!JsonObject)
 	{
 		return Reject(TEXT("Value must be an object"));
 	}
 
-	FNiagaraTypeDefinition* OutData = (FNiagaraTypeDefinition*)OutValue;
-	if (!ensure(OutData != nullptr))
+	FNiagaraTypeDefinition ImportedType;
+	FNiagaraTypeDefinition* OutData = bIsHandle ? &ImportedType : static_cast<FNiagaraTypeDefinition*>(OutValue);
+	ON_SCOPE_EXIT
 	{
-		return UE::ToolsetRegistry::FToolsetJsonImportResult::Rejected(FString::Printf(TEXT("No value to import property '%s' into"), *Property->GetName()));
-	}
+		if (bIsHandle && ImportedType.IsValid())
+		{
+			*static_cast<FNiagaraTypeDefinitionHandle*>(OutValue) = FNiagaraTypeDefinitionHandle(ImportedType);
+		}
+	};
 
 	FToolsetNiagaraTypeDefinition ToolsetType;
 	FText FailReason;
@@ -109,6 +146,11 @@ UE::ToolsetRegistry::FToolsetJsonImportResult FToolsetNiagaraTypeDefinitionConve
 	{
 		*OutData = FNiagaraTypeDefinition();
 		return Reject(TEXT("'classStructOrEnum.refPath' is missing or does not resolve to a UScriptStruct, UClass, or UEnum"));
+	}
+
+	if (ToolsetType.bIsStatic)
+	{
+		*OutData = OutData->ToStaticDef();
 	}
 
 	return UE::ToolsetRegistry::FToolsetJsonImportResult::Imported();
