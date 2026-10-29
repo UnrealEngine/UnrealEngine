@@ -3,11 +3,26 @@
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "Misc/Optional.h"
 #include "Serialization/JsonSerializable.h"
 #include "Serialization/JsonSerializerMacros.h"
 
 namespace UE::AIAssistant
 {
+	// Configuration selects the executable and arguments. Any page with access to the binding can
+	// still control agent input, including protocol requests that ask the agent to start MCP servers.
+	// Process launch can log the arguments, so pass credentials through the agent's environment.
+	struct FAgentConfig : public FJsonSerializable
+	{
+		FString Command;
+		TArray<FString> Arguments;
+
+		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE("command", Command);
+			JSON_SERIALIZE_ARRAY("arguments", Arguments);
+		END_JSON_SERIALIZER
+	};
+
 	// Internal configuration for developers of the AI assistant.
 	struct FConfig : public FJsonSerializable
 	{
@@ -18,6 +33,11 @@ namespace UE::AIAssistant
 		float LoadTimeoutInSeconds = DefaultLoadTimeoutInSeconds;
 		// JSON dict of arbitrary string-any pairs for development options.
 		FString DevOptionsRawJson;
+		// Unset when configuration omits the agent or its command.
+		TOptional<FAgentConfig> Agent;
+		// Opaque MCP descriptors for the page. An empty string selects the editor MCP default.
+		// The JSON array "[]" explicitly disables that default. The agent can have its own servers.
+		FString McpServersRawJson;
 
 		BEGIN_JSON_SERIALIZER
 			JSON_SERIALIZE_WITHDEFAULT("main_url", MainUrl, DefaultMainUrl)
@@ -25,6 +45,24 @@ namespace UE::AIAssistant
 				"load_timeout_in_seconds", LoadTimeoutInSeconds,
 				DefaultLoadTimeoutInSeconds)
 			JSON_SERIALIZE_RAW_JSON_STRING("dev_options", DevOptionsRawJson)
+			JSON_SERIALIZE_OPTIONAL_OBJECT_SERIALIZABLE("agent", Agent)
+			// JSON_SERIALIZE_RAW_JSON_STRING reads objects only. Serialize this array explicitly.
+			if (Serializer.IsLoading())
+			{
+				McpServersRawJson.Reset();
+				if (Serializer.GetObject()->HasTypedField<EJson::Array>(TEXTVIEW("mcp_servers")))
+				{
+					FJsonSerializer::Serialize(
+						Serializer.GetObject()->GetArrayField(TEXTVIEW("mcp_servers")),
+						TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(
+							&McpServersRawJson));
+				}
+			}
+			else if (!McpServersRawJson.IsEmpty())
+			{
+				Serializer.WriteIdentifierPrefix(TEXTVIEW("mcp_servers"));
+				Serializer.WriteRawJSONValue(*McpServersRawJson);
+			}
 		END_JSON_SERIALIZER
 
 		// Get the default configuration search directories with the most specific overrides first.

@@ -217,6 +217,139 @@ void FAIAssistantConfigTest::Define()
 			const FConfig Config = FConfig::Load(TemporaryConfig.GetFilename());
 			(void)TestEqual(TEXT("main_url"), Config.MainUrl, FConfig::DefaultMainUrl);
 		});
+
+		It(TEXT("Returns config with an agent"), [this]() -> void
+		{
+			FTemporaryConfig TemporaryConfig(
+				TEXT(R"json({"agent": {"command": "run-agent",)json")
+				TEXT(R"json( "arguments": ["--serve", "--quiet"]}})json"));
+			const FConfig Config = FConfig::Load(TemporaryConfig.GetFilename());
+			if (!TestTrue(TEXT("HasAgent"), Config.Agent.IsSet()))
+			{
+				return;
+			}
+			const FAgentConfig& Agent = Config.Agent.GetValue();
+			TestEqual(TEXT("command"), Agent.Command, TEXT("run-agent"));
+			if (!TestEqual(TEXT("NumArguments"), Agent.Arguments.Num(), 2))
+			{
+				return;
+			}
+			TestEqual(TEXT("arguments[0]"), Agent.Arguments[0], TEXT("--serve"));
+			TestEqual(TEXT("arguments[1]"), Agent.Arguments[1], TEXT("--quiet"));
+		});
+
+		It(TEXT("Returns config with MCP servers set"), [this]() -> void
+		{
+			FTemporaryConfig TemporaryConfig(
+				TEXT(R"json({"mcp_servers": [{"name": "unreal", "url": "http://localhost/mcp"}]})json"));
+			const FConfig Config = FConfig::Load(TemporaryConfig.GetFilename());
+			TestEqual(
+				TEXT("mcp_servers"),
+				Config.McpServersRawJson,
+				TEXT(R"json([{"name":"unreal","url":"http://localhost/mcp"}])json"));
+		});
+
+		It(TEXT("Keeps an empty MCP server list apart from a missing one"), [this]() -> void
+		{
+			FTemporaryConfig TemporaryConfig(TEXT(R"json({"mcp_servers": []})json"));
+			const FConfig Config = FConfig::Load(TemporaryConfig.GetFilename());
+			TestEqual(TEXT("mcp_servers"), Config.McpServersRawJson, TEXT("[]"));
+		});
+
+		It(TEXT("Leaves out an agent that names no command"), [this]() -> void
+		{
+			// A set agent enables the bridge, so one that cannot start must stay unset.
+			AddExpectedMessage(
+				TEXT("names no command"),
+				ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains,
+				/*Occurrences=*/2, /*IsRegex=*/false);
+			for (const TCHAR* Json : {
+					TEXT(R"json({"agent": {"arguments": ["--serve"]}})json"),
+					TEXT(R"json({"agent": {"command": "  "}})json")})
+			{
+				FTemporaryConfig TemporaryConfig(Json);
+				const FConfig Config = FConfig::Load(TemporaryConfig.GetFilename());
+				TestFalse(Json, Config.Agent.IsSet());
+			}
+		});
+
+		It(TEXT("Reports a config that fails to parse without logging its contents"), [this]() -> void
+		{
+			// The contents can hold tokens or local paths.
+			FTemporaryConfig TemporaryConfig(TEXT(R"json({"dev_options": {"token": "secret")json"));
+			AddExpectedMessage(
+				FString::Printf(
+					TEXT("Failed to parse the AI assistant config in \"%s\"."),
+					*TemporaryConfig.GetFilename()),
+				ELogVerbosity::Error, EAutomationExpectedMessageFlags::Exact,
+				/*Occurrences=*/1, /*IsRegex=*/false);
+			FConfig::Load(TemporaryConfig.GetFilename());
+		});
+
+		It(TEXT("Warns about agent arguments that are not an array"), [this]() -> void
+		{
+			// The serializer drops them silently, so the agent would start without them.
+			FTemporaryConfig TemporaryConfig(
+				TEXT(R"json({"agent": {"command": "run-agent", "arguments": "--serve"}})json"));
+			AddExpectedMessage(
+				TEXT("\"arguments\""),
+				ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains,
+				/*Occurrences=*/1, /*IsRegex=*/false);
+			const FConfig Config = FConfig::Load(TemporaryConfig.GetFilename());
+			if (TestTrue(TEXT("HasAgent"), Config.Agent.IsSet()))
+			{
+				TestEqual(TEXT("NumArguments"), Config.Agent->Arguments.Num(), 0);
+			}
+		});
+
+		It(TEXT("Warns about agent arguments that are not text"), [this]() -> void
+		{
+			FTemporaryConfig TemporaryConfig(TEXT(R"json(
+				{"agent": {"command": "run-agent", "arguments": ["--serve", null, {}]}})json"));
+			// The JSON reader also reports each element it cannot read as text.
+			AddExpectedMessage(
+				TEXT("used as a 'String'"),
+				EAutomationExpectedMessageFlags::Contains, /*Occurrences=*/2, /*IsRegex=*/false);
+			AddExpectedMessage(
+				FString::Printf(
+					TEXT("An agent argument in \"%s\" is not text"),
+					*TemporaryConfig.GetFilename()),
+				ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains,
+				/*Occurrences=*/1, /*IsRegex=*/false);
+			const FConfig Config = FConfig::Load(TemporaryConfig.GetFilename());
+			if (TestTrue(TEXT("HasAgent"), Config.Agent.IsSet()))
+			{
+				TestEqual(TEXT("NumArguments"), Config.Agent->Arguments.Num(), 3);
+			}
+		});
+
+		It(TEXT("Warns about an agent that is not an object or MCP servers that are not an array"),
+			[this]() -> void
+		{
+			FTemporaryConfig TemporaryConfig(
+				TEXT(R"json({"agent": [{"command": "run-agent"}], "mcp_servers": {}})json"));
+			AddExpectedMessage(
+				TEXT("which has to be an object"),
+				ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains,
+				/*Occurrences=*/1, /*IsRegex=*/false);
+			AddExpectedMessage(
+				TEXT("which has to be an array"),
+				ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains,
+				/*Occurrences=*/1, /*IsRegex=*/false);
+			const FConfig Config = FConfig::Load(TemporaryConfig.GetFilename());
+			TestFalse(TEXT("HasAgent"), Config.Agent.IsSet());
+			TestTrue(TEXT("mcp_servers"), Config.McpServersRawJson.IsEmpty());
+		});
+
+		It(TEXT("Returns no agent and no MCP servers when neither is configured"), [this]() -> void
+		{
+			FTemporaryConfig TemporaryConfig(
+				TEXT(R"json({"main_url": "https://localhost/assistant"})json"));
+			const FConfig Config = FConfig::Load(TemporaryConfig.GetFilename());
+			TestFalse(TEXT("HasAgent"), Config.Agent.IsSet());
+			TestTrue(TEXT("mcp_servers"), Config.McpServersRawJson.IsEmpty());
+			TestEqual(TEXT("main_url"), Config.MainUrl, TEXT("https://localhost/assistant"));
+		});
 	});
 }
 
