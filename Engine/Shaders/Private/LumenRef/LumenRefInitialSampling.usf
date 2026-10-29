@@ -262,9 +262,9 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 						RayHitMaterial = GetMegaLightsMaterialFromPayload(Payload);
 
 						// Emissive
-						RayRadiance = Payload.GetRadiance();
+						RayRadiance = Payload.GetRadiance() * View.PreExposure;
 
-						// Direct lighting
+						// Direct lighting (already in View.PreExposure space)
 						RayRadiance += SampleDirectLighting(
 							TLAS,
 							HitGroupData,
@@ -280,7 +280,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 				}
 				else if (!bRayHit)
 				{
-					RayRadiance = SampleSky(Ray.Direction);
+					RayRadiance = SampleSky(Ray.Direction) * View.PreExposure;
 				}
 
 				PathThroughput *= MaterialSample.Weight;
@@ -351,8 +351,6 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 				++BounceIndex;
 			}
 		}
-
-		PathRadiance *= View.PreExposure;
 
 		#if DEBUG_MODE
 		if (DebugContext.bIsActive)
