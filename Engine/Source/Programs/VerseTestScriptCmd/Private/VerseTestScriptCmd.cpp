@@ -11,6 +11,7 @@
 #include "Misc/FileHelper.h" // for FFileHelper
 #include "Misc/ScopeExit.h"  //for ON_SCOPE_EXIT
 #include "SolBuildDiagnostic.h"
+#include "SolFileSystemBroker.h"
 #include "SolarisCVars.h"
 #include "Templates/Function.h"
 #include "TestSerialization.h"
@@ -43,9 +44,6 @@
 #include "uLang/Common/Text/Unicode.h"
 #include "uLang/CompilerPasses/IPostSemanticAnalysisFilter.h"
 #include "uLang/CompilerPasses/IPostVstFilter.h"
-#include "uLang/HostServices/CoreHelpers.h" // for DefaultAssertHandler()
-#include "uLang/HostServices/FileSystem.h"
-#include "uLang/HostServices/ProcessUtils.h"
 #include "uLang/SemanticAnalyzer/SemanticAnalyzerPass.h"
 #include "uLang/Semantics/AstPrinter.h"
 #include "uLang/Semantics/DeprecatedUsageTelemetryInjection.h"
@@ -4054,9 +4052,9 @@ AUTORTFM_DISABLE void CheckExpectedUsedAssets(const FIncrementalScope& Scope,
             }
             Builder.Append("]");
         };
-        ErrorBuilder.AppendFormat("\n\tExpected: ");
+        ErrorBuilder.Append("\n\tExpected: ");
         PrintContainer(ExpectedSet, ErrorBuilder);
-        ErrorBuilder.AppendFormat("\n\tActual: ");
+        ErrorBuilder.Append("\n\tActual: ");
         PrintContainer(ActualUsedAssets, ErrorBuilder);
         ++GState.NumErrors;
         BuildContext._Diagnostics->AppendGlitch(
@@ -5971,7 +5969,7 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                             {
                                 CUTF8StringBuilder ErrorBuilder;
                                 auto PrintContainer = [](auto& Container, CUTF8StringBuilder& Builder) {
-                                    Builder.AppendFormat("[");
+                                    Builder.Append("[");
                                     for (const FName AssetPath : Container)
                                     {
                                         Builder.AppendFormat(
@@ -5984,9 +5982,9 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                                     }
                                     Builder.Append("]");
                                 };
-                                ErrorBuilder.AppendFormat("\n\tExpected: ");
+                                ErrorBuilder.Append("\n\tExpected: ");
                                 PrintContainer(ExpectedUsedAssets, ErrorBuilder);
-                                ErrorBuilder.AppendFormat("\n\tActual: ");
+                                ErrorBuilder.Append("\n\tActual: ");
                                 PrintContainer(UsedAssets ? *UsedAssets : ::TArray<FName>{}, ErrorBuilder);
                                 ++GState.NumErrors;
                                 BuildContext._Diagnostics->AppendGlitch(
@@ -7394,6 +7392,16 @@ static bool IsTestDisabled(const CUTF8StringView& SourceFilePath)
     }
 #endif
 
+#if !WITH_TEXT_ARCHIVE_SUPPORT
+    // These use serialization_mode.Text.
+    bRet |= SourceFilePath.Contains("/Serialization/") && SourceFilePath.EndsWith(".versetest");
+    bRet |= SourceFilePath.EndsWith("FORT-779858-CrashDeltaSerializingAgainstUninitializedDynamicallyTypedValue.versetest");
+#endif
+
+    // Allocates 4 GiB.
+    bRet |= SourceFilePath.EndsWith("FORT-555213-DontSignedInt32OverflowInArrayBytes.versetest") &&
+            FPlatformMemory::GetConstants().TotalPhysical < (uint64(8) << 30);
+
     return bRet;
 }
 
@@ -7893,7 +7901,7 @@ CreateAmalgamatedDigestPackages(const uLang::TSRef<uLang::CSourceProject>& Sourc
     // and also the dependencies set up right.
     uLang::TSRef<uLang::CSourceProject> ProjectWithAmalgamatedPackage =
         uLang::TSRef<uLang::CSourceProject>::New(*SourceProject);
-    uLang::TSRef<uLang::CFileSystem> Filesystem = uLang::TSRef<uLang::CFileSystem>::New();
+    uLang::TSRef<FSolFileSystemBroker> Filesystem = uLang::TSRef<FSolFileSystemBroker>::New();
     // Must be topologically sorted in order of dependency for the algorithm below to work
     struct VRIToAmalgamate
     {
@@ -8130,7 +8138,7 @@ AUTORTFM_DISABLE void CheckInfo(const char* Kind,
                                 const uLang::TArray<uLang::FSolLocalizationInfo>& Generated)
 {
     // If the reference file exists, then check that generated information matches the ones saved in the file.
-    TSRef<CFileSystem> FileSystem = TSRef<CFileSystem>::New();
+    TSRef<FSolFileSystemBroker> FileSystem = TSRef<FSolFileSystemBroker>::New();
     if (FileSystem->DoesFileExist(ReferencePath.AsCString()))
     {
         CUTF8StringBuilder ReferenceBuilder;
@@ -8234,7 +8242,7 @@ AUTORTFM_DISABLE void DumpInfo(const char* Kind,
                                const uLang::TArray<uLang::FSolLocalizationInfo>& Generated)
 {
     // If the reference file exists, then update it with the generated info.
-    TSRef<CFileSystem> FileSystem = TSRef<CFileSystem>::New();
+    TSRef<FSolFileSystemBroker> FileSystem = TSRef<FSolFileSystemBroker>::New();
     if (FileSystem->DoesFileExist(ReferencePath.AsCString()))
     {
         CUTF8StringBuilder ReferenceBuilder;
@@ -8512,7 +8520,7 @@ AUTORTFM_DISABLE TArray<CUTF8String> EnumerateTestScripts(const CUTF8String& Fil
     }
     else
     {
-        TSRef<CFileSystem>::New()->IterateDirectory(
+        TSRef<FSolFileSystemBroker>::New()->IterateDirectory(
             FileOrDirectoryPath.AsCString(),
             /*bRecursive =*/true,
             [&Result](const CUTF8StringView& FileName, const CUTF8StringView& Path, bool bIsDirectory) {
@@ -8538,25 +8546,36 @@ AUTORTFM_DISABLE TArray<CUTF8String> EnumerateTestScripts(const CUTF8String& Fil
                 }
 
                 return true; // continue iteration
-            });
+            },
+            /*bIsVisitorThreadSafe =*/false);
     }
     return Result;
 }
 } // namespace uLang
 
-AUTORTFM_DISABLE int main(int argc, char* argv[])
+AUTORTFM_DISABLE INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 {
+    // Some platforms read the command line on thread creation, which PrintCallstackOnCrash does before PreInit.
+    FCommandLine::Set(TEXT(""));
+
     // Causes FApp:IsUnattended()=true, which prevents the crash reporter from popping up a dialog.
     GIsAutomationTesting = true;
 
     AutoRTFM::Testing::PrintCallstackOnCrash(/* 30 min timeout */ 60 * 30);
 
+#if WITH_EDITORONLY_DATA
     GIsEditor = true;
+#endif
 
     // Suppress AssetRegistry file system scan on init.
-    const char* UECommandLine = "-NOCONSOLE -AssetGatherAll=0";
+#if WITH_EDITORONLY_DATA
+    const TCHAR* UECommandLine = TEXT("-NOCONSOLE -AssetGatherAll=0");
+#else
+    // Verse types created after init are referenced by objects in the disregard-for-GC pool, which cooked platforms enable.
+    const TCHAR* UECommandLine = TEXT("-NOCONSOLE -AssetGatherAll=0 -ini:Engine:[/Script/Engine.GarbageCollectionSettings]:gc.MaxObjectsNotConsideredByGC=0");
+#endif
 
-    if (GEngineLoop.PreInit(*FCommandLine::BuildFromArgV(nullptr, argc, argv, UECommandLine)) != 0)
+    if (GEngineLoop.PreInit(ArgC, ArgV, UECommandLine) != 0)
     {
         fprintf(stderr, "Failed to initialize the engine (PreInit failed).\n"); // uLang not initialized yet here
         ++GState.NumErrors;
@@ -8576,7 +8595,14 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
 
         uLang::CUTF8String WorkingDirectory(StringCast<char>(FPlatformMisc::LaunchDir()).Get());
 
-        uLang::CommandLine::Init(argc, argv);
+        // uLang parses UTF-8 arguments.
+        TArray<TUniquePtr<FTCHARToUTF8>> Utf8Args;
+        TArray<char*> Utf8ArgV;
+        for (int32 Arg = 0; Arg < ArgC; ++Arg)
+        {
+            Utf8ArgV.Add(const_cast<char*>(reinterpret_cast<const char*>(Utf8Args.Add_GetRef(MakeUnique<FTCHARToUTF8>(ArgV[Arg]))->Get())));
+        }
+        uLang::CommandLine::Init(ArgC, Utf8ArgV.GetData());
 
         const uLang::SCommandLine& CmdLine = uLang::CommandLine::Get();
 
@@ -9201,8 +9227,8 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
             else
             {
                 // Add the default test folder path relative to the executable.
-                uLang::CUTF8String ExePath;
-                const bool bFoundExePath = uLang::GetCurrentExecutablePath(ExePath);
+                uLang::CUTF8String ExePath(TCHAR_TO_UTF8(FPlatformProcess::ExecutablePath()));
+                const bool bFoundExePath = ExePath.IsFilled();
                 ULANG_ASSERTF(bFoundExePath, "current executable path could not be found to add tests relative to it");
 
                 ExePath = uLang::FilePathUtils::GetDirectory(ExePath);
@@ -9439,7 +9465,15 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
 
     GState.NumErrors += FDebug::GetNumEnsureFailures();
 
-    return GState.NumErrors != 0;
+    const int ExitCode = GState.NumErrors != 0;
+    if (FParse::Param(FCommandLine::Get(), TEXT("PrintExitCode")))
+    {
+        // For launchers that don't report the program's exit code.
+        fflush(stderr);
+        printf("\nVerseTestScriptCmd exited with code %d\n", ExitCode);
+        fflush(stdout);
+    }
+    return ExitCode;
 }
 
 namespace verse::Verse {

@@ -25,7 +25,6 @@ public class VerseTestScriptCmd : ModuleRules
 			"VerseAssist",
 			"VerseCompiler",
 			"VerseNative",
-			"VerseProgramHostServices",
 			"VerseRestricted",
 			"VerseVMSocketDebugger",
 		});

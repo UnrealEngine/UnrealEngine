@@ -513,6 +513,7 @@ void verse::VerseTestScriptCmd::Serialize(TNonNullPtr<verse::serializable_class>
     FMemoryWriter WriterAr(SerializedBytes, true);
     FTestSerializationArchive TestSerializationArchive(WriterAr, Batch, Mode, Version, bEnableDeltaSerialization);
 
+#if WITH_TEXT_ARCHIVE_SUPPORT
     if (Mode == Eserialization_mode::Text)
     {
         FJsonArchiveOutputFormatter JsonArchiveFormatter(TestSerializationArchive);
@@ -525,6 +526,9 @@ void verse::VerseTestScriptCmd::Serialize(TNonNullPtr<verse::serializable_class>
         Batch.Serialize(ExecContext, StructuredArchive.Open().EnterRecord(), Instance->GetClass());
     }
     else
+#else
+    checkf(Mode != Eserialization_mode::Text, TEXT("Text serialization mode needs WITH_TEXT_ARCHIVE_SUPPORT"));
+#endif
     {
         FBinaryArchiveFormatter BinaryArchiveFormatter(TestSerializationArchive);
         FStructuredArchive StructuredArchive(BinaryArchiveFormatter);
@@ -566,6 +570,7 @@ verse::VerseTestScriptCmd::Deserialize(verse::serialized_data const& SerializedD
     FTestSerializationArchive TestSerializationArchiveProxy(
         ReaderAr, Batch, SerializedData.Mode, SerializedData.Version, SerializedData.EnableDeltaSerialization);
 
+#if WITH_TEXT_ARCHIVE_SUPPORT
     if (SerializedData.Mode == Eserialization_mode::Text)
     {
         FJsonArchiveInputFormatter JsonArchiveFormatter(TestSerializationArchiveProxy,
@@ -604,6 +609,9 @@ verse::VerseTestScriptCmd::Deserialize(verse::serialized_data const& SerializedD
         Batch.Serialize(ExecContext, StructuredArchive.Open().EnterRecord(), deserialize_as_class.AsUEClassChecked());
     }
     else
+#else
+    checkf(SerializedData.Mode != Eserialization_mode::Text, TEXT("Text serialization mode needs WITH_TEXT_ARCHIVE_SUPPORT"));
+#endif
     {
         FBinaryArchiveFormatter BinaryArchiveFormatter(TestSerializationArchiveProxy);
         FStructuredArchive StructuredArchive(BinaryArchiveFormatter);

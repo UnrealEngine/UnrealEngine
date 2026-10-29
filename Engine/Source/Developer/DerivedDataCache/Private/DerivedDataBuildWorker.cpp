@@ -347,7 +347,7 @@ TOptional<FBuildWorker> FBuildWorker::Load(FStringView PackagePath)
 	{
 		UE_LOGFMT(LogDerivedDataBuild, Warning, "Failed to load build worker package '{Package}' because "
 			"the file size {FileSize} is below the minimum header size {HeaderSize}.",
-			PackagePath, TotalSize, sizeof(HeaderOnly));
+			PackagePath, TotalSize, uint64(sizeof(HeaderOnly)));
 		return {};
 	}
 

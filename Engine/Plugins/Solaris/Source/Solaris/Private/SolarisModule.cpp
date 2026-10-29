@@ -2851,6 +2851,22 @@ FVersePackageDesc FSolarisModule::ConvertVniPackage(const FVniPackageDesc* VniPa
 
 	FString VerseDirectoryPath = FPaths::ConvertRelativePathToFull(FPlatformProcess::BaseDir(), VniPackage->VerseDirectoryPath);
 
+#if WITH_VERSE_COMPILER
+	// The compiler needs absolute package directories; with an empty BaseDir, -VerseBaseDir gives the base where the platform can't.
+	if (FPaths::IsRelative(VerseDirectoryPath))
+	{
+		FString VerseBaseDir;
+		if (FParse::Value(FCommandLine::Get(), TEXT("VerseBaseDir="), VerseBaseDir))
+		{
+			VerseDirectoryPath = FPaths::ConvertRelativePathToFull(VerseBaseDir, VniPackage->VerseDirectoryPath);
+		}
+		else
+		{
+			VerseDirectoryPath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*VerseDirectoryPath);
+		}
+	}
+#endif
+
 	if (!IsValidVerseDirectory(VerseDirectoryPath))
 	{
 		// If the VerseDirectoryPath for this package does not exist, it's possible that the plugin
