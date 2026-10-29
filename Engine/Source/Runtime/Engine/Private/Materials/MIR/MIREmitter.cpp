@@ -20,7 +20,7 @@
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialExpressionTextureBase.h"
 #include "Materials/MaterialExpressionUtils.h"
-#include "Materials/MaterialExpressionsToMIRCommon.h"
+#include "Materials/MaterialToMIR.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialSharedPrivate.h"
