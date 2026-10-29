@@ -473,10 +473,10 @@ void FLinuxSplashState::RenderStrings()
 				}
 			}
 		}
-
-		// store rendered text as texture
-		SDL_UpdateTexture(SplashTexture, NULL, ScratchSpace, SplashWidth * SplashBPP);
 	}
+
+	// Upload after the loop so the image is shown even when no font could be loaded and every string was skipped.
+	SDL_UpdateTexture(SplashTexture, NULL, ScratchSpace, SplashWidth * SplashBPP);
 }
 
 #endif // WITH_EDITOR
