@@ -386,7 +386,7 @@ public:
 
 	virtual bool ShouldRenderNanite() const override;
 
-	virtual bool ShouldBuildWorldSpaceLightGrid(const FViewInfo& View) const override;
+	virtual bool ShouldBuildWorldLightGrid(const FViewInfo& View) const override;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	void RenderVisualizeTexturePool(FRHICommandListImmediate& RHICmdList);

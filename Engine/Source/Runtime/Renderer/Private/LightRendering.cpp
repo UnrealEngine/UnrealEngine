@@ -1448,7 +1448,7 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 	bool bIncludeOffscreenLights = false;
 	for (const FViewInfo& View : Views)
 	{
-		bIncludeOffscreenLights |= ShouldBuildWorldSpaceLightGrid(View);
+		bIncludeOffscreenLights |= ShouldBuildWorldLightGrid(View);
 	}
 
 	TArray<FSortedLightSceneInfo, SceneRenderingAllocator> OffscreenSortedLights;

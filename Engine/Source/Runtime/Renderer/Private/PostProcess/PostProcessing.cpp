@@ -157,7 +157,7 @@ bool IsMobileEyeAdaptationEnabled(const FViewInfo& View);
 
 bool IsValidBloomSetupVariation(bool bUseBloom, bool bUseSun, bool bUseDof, bool bUseEyeAdaptation);
 
-extern FScreenPassTexture AddVisualizeLightGridPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTexture ScreenPassSceneColor, FScreenPassTexture SceneDepthTexture);
+extern FScreenPassTexture AddVisualizeLightGridPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTexture SceneColor, FScreenPassTexture SceneDepthTexture, FScreenPassRenderTarget OverrideOutput);
 extern bool ShouldVisualizeLightGrid(EShaderPlatform ShaderPlatform);
 
 extern FScreenPassTexture AddToonProfileAtlasVisualizationPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTexture& ScreenPassSceneColor, FScreenPassRenderTarget& OverrideOutput);
@@ -1869,7 +1869,7 @@ void AddPostProcessingPasses(
 	{
 		FScreenPassRenderTarget OverrideOutput;
 		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeLightGrid, OverrideOutput);
-		SceneColor = AddVisualizeLightGridPass(GraphBuilder, View, OverrideOutput.IsValid() ? OverrideOutput : SceneColor, SceneDepth);
+		SceneColor = AddVisualizeLightGridPass(GraphBuilder, View, SceneColor, SceneDepth, OverrideOutput);
 	}
 
 	if (PassSequence.IsEnabled(EPass::VisualizeMegaLightsComplexity))
@@ -3962,7 +3962,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 	{
 		FScreenPassRenderTarget OverrideOutput;
 		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeLightGrid, OverrideOutput);
-		SceneColor = AddVisualizeLightGridPass(GraphBuilder, View, OverrideOutput.IsValid() ? OverrideOutput : SceneColor, SceneDepth);
+		SceneColor = AddVisualizeLightGridPass(GraphBuilder, View, SceneColor, SceneDepth, OverrideOutput);
 	}
 
 	if (ShaderPrint::IsEnabled(View.ShaderPrintData))

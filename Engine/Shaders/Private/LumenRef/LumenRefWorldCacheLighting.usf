@@ -139,7 +139,7 @@ float3 EvaluateLightIrradiance(FDeferredLightData LightData, float3 WorldNormal,
 float3 SampleDirectLighting(inout FRandomSequence RandSequence, float3 TranslatedWorldPosition, float3 WorldNormal, inout FDebugContext DebugContext)
 {
 	// Pick one light from the current light grid cell proportionally to its contribution to the cache entry.
-	FWorldSpaceCulledLightList CullData = GetWorldSpaceCulledLightList(TranslatedWorldPosition);
+	FCulledWorldLightList CullData = GetCulledWorldLightList(TranslatedWorldPosition);
 
 	FLightSampler LightSampler;
 	LightSampler.LightIndex = LUMEN_REF_MAX_LIGHT_INDEX;

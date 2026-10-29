@@ -32,12 +32,12 @@
 #include "/Engine/Shared/RaytracingDebugDefinitions.h"
 
 // Heat map of the number of lights in the world space light grid cell
-float3 VisualizeWorldSpaceLightGridCount(float3 TranslatedWorldPosition)
+float3 VisualizeWorldLightGridCount(float3 TranslatedWorldPosition)
 {
 	const float3 OutsideColor = 0.18;
 	const float3 EmptyColor = 0.36;
 
-	FWorldSpaceCulledLightList CullData = GetWorldSpaceCulledLightList(TranslatedWorldPosition);
+	FCulledWorldLightList CullData = GetCulledWorldLightList(TranslatedWorldPosition);
 	if (CullData.LightGridOffset == ~0u)
 	{
 		// outside light grid bounds
@@ -48,7 +48,7 @@ float3 VisualizeWorldSpaceLightGridCount(float3 TranslatedWorldPosition)
 		return EmptyColor;
 	}
 
-	const float MaxCount = max(ForwardLightStruct.WorldSpaceLightGridMaxCount, 1u);
+	const float MaxCount = max(ForwardLightStruct.WorldLightGridMaxCount, 1u);
 	return BlueGreenRedColorMap(saturate(float(CullData.NumLights) / MaxCount));
 }
 
@@ -160,7 +160,7 @@ float4 DebugRayTracingMaterial(uint2 PixelCoord, FRayDesc Ray)
 
 		#if !VULKAN_PROFILE_SM6
 		// :todo-jn:  disabled until SPIRV codegen issue can be found (breaks all other debug modes when enabled). See UE-218212.
-		case RAY_TRACING_DEBUG_VIZ_LIGHT_GRID_COUNT:	    return float4(VisualizeWorldSpaceLightGridCount(Payload.TranslatedWorldPos) * abs(dot(Payload.WorldNormal, Ray.Direction)), 0.0f);
+		case RAY_TRACING_DEBUG_VIZ_LIGHT_GRID_COUNT:	    return float4(VisualizeWorldLightGridCount(Payload.TranslatedWorldPos) * abs(dot(Payload.WorldNormal, Ray.Direction)), 0.0f);
 		#endif
 
 		#if PLATFORM_SUPPORTS_SHADER_TIMESTAMP

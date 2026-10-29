@@ -755,13 +755,12 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT_WITH_CONSTRUCTOR(FForwardLightUniformParame
 	SHADER_PARAMETER(uint32, DirectionalLightLightFunctionAtlasLightIndex)
 	SHADER_PARAMETER(uint32, DirectionalLightAffectsTranslucentLighting)
 	SHADER_PARAMETER(FVector4f, PreViewTranslationOffsetISR)
-	SHADER_PARAMETER(FVector3f, WorldSpaceLightGridBoundMin)
-	SHADER_PARAMETER(FVector3f, WorldSpaceLightGridBoundMax)
-	SHADER_PARAMETER(uint32, WorldSpaceLightGridResolution)
-	SHADER_PARAMETER(uint32, WorldSpaceLightGridMaxCount)
-	SHADER_PARAMETER(uint32, WorldSpaceLightGridAxis)
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<uint>, WorldSpaceLightGrid)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, WorldSpaceLightDataGrid)
+	SHADER_PARAMETER(float, WorldLightGridFirstClipmapExtent)
+	SHADER_PARAMETER(uint32, WorldLightGridResolution)
+	SHADER_PARAMETER(uint32, WorldLightGridMaxCount)
+	SHADER_PARAMETER(uint32, WorldLightGridNumClipmaps)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<uint>, WorldLightGrid)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, WorldLightDataGrid)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, ForwardLightBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, NumCulledLightsGrid)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CulledLightDataGrid32Bit)
@@ -2780,7 +2779,7 @@ protected:
 	/**
 	 * Whether to build world-space light grid, which allows to query lights outside of the view frustum
 	 */
-	virtual bool ShouldBuildWorldSpaceLightGrid(const FViewInfo& View) const { return false; }
+	virtual bool ShouldBuildWorldLightGrid(const FViewInfo& View) const { return false; }
 
 	/**
 	 * Register all lights with the light function atlas and updates it.
