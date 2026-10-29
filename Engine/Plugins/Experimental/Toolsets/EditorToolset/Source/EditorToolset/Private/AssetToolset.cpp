@@ -12,6 +12,7 @@
 #include "EditorValidatorSubsystem.h"
 #include "Engine/Blueprint.h"
 #include "FileHelpers.h"
+#include "IAssetTools.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/DataValidation.h"
 #include "Misc/PackageName.h"
@@ -207,7 +208,7 @@ namespace
 		bool bFoundVisible = false;
 		IAssetRegistry::Get()->EnumerateAssets(ExistenceFilter, [&bFoundVisible](const FAssetData& AssetData)
 		{
-			bFoundVisible = UToolsetLibrary::IsPathVisible(AssetData.PackageName.ToString());
+			bFoundVisible = IAssetTools::Get().IsAssetVisible(AssetData);
 			return !bFoundVisible;
 		});
 		return bFoundVisible;
@@ -250,8 +251,9 @@ namespace
 			}
 			else
 			{
-				SearchRoots = UToolsetLibrary::GetAssetContentRoots(/*bRequireVisible=*/true);
-				// An overridden UEFN project root leaves this mount out. Visibility is filtered per asset below.
+				// Root-level visibility cannot see aliases; visibility is checked per asset below.
+				SearchRoots = UToolsetLibrary::GetAssetContentRoots(/*bRequireVisible=*/false);
+				// An overridden project root leaves this mount out.
 				if (const FString ProjectContentMount = GetProjectContentMount(); !ProjectContentMount.IsEmpty())
 				{
 					SearchRoots.AddUnique(ProjectContentMount);
@@ -343,7 +345,7 @@ namespace
 				{
 					continue;
 				}
-				if (!UToolsetLibrary::IsPathVisible(PackageName.ToString()))
+				if (!IAssetTools::Get().IsAssetVisible(AssetDataItem))
 				{
 					continue;
 				}
