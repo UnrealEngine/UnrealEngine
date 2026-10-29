@@ -6,6 +6,7 @@
 
 #include "DownlinkBandwidthAllocatorSubsystem.h"
 #include "DownlinkBandwidthManager.h"
+#include "DownlinkBandwidthManagerConfig.h"
 #include "Engine/GameInstance.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Tests/DownlinkBandwidthAllocatorTestUtils.h"
@@ -37,6 +38,13 @@ namespace DLBWTests
 
 	// Window timestamps must be positive to count towards the best window
 	constexpr double ReactiveStartTime = 100.0;
+
+	// Preset in BaseEngine.ini with CapOverrideKbps=1000, BandwidthProportionToUse=0.25 and ReactiveGameplayNumRatingSegments=7.
+	// It also throttles DLBWTest.ThrottledService to 64 Kbps and raises both priorities of DLBWTest.PromotedService to High.
+	const TCHAR* const UnitTestPresetName = TEXT("UnitTestConfig");
+	const TCHAR* const PresetThrottledServiceName = TEXT("DLBWTest.ThrottledService");
+	const TCHAR* const PresetPromotedServiceName = TEXT("DLBWTest.PromotedService");
+	constexpr int32 PresetServiceThrottleKbps = 64;
 
 	FBandwidthAllocatorTestConfig MakeReactiveConfig(bool bInGameplay = false)
 	{
@@ -707,6 +715,136 @@ bool FDLBWTelemetryCountersReset::RunTest(const FString& Parameters)
 
 	Fixture.Tick();
 	UTEST_EQUAL("One tick records one decision", FDownlinkBandwidthManagerTestAccessor::GetTelemetrySnapshot().DecisionCount, 1);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWConfigPresetLoadsFromIni, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.ConfigPreset.LoadsFromIni", DLBWTests::DLBWTestFlags)
+
+bool FDLBWConfigPresetLoadsFromIni::RunTest(const FString& Parameters)
+{
+	const FName PresetName(DLBWTests::UnitTestPresetName);
+	const FBandwidthAllocatorConfigPreset* Preset = GetDefault<UDownlinkBandwidthManagerConfig>()->ConfigPresets.FindByPredicate(
+		[PresetName](const FBandwidthAllocatorConfigPreset& Candidate)
+		{
+			return Candidate.Name == PresetName;
+		});
+	UTEST_NOT_NULL("The ini defines UnitTestConfig", Preset);
+
+	UTEST_EQUAL("CapOverrideKbps", Preset->CapOverrideKbps.Get(0), 1000);
+	UTEST_EQUAL_TOLERANCE("BandwidthProportionToUse", Preset->Overrides.BandwidthProportionToUse.Get(0.0f), 0.25f, 0.0001f);
+	UTEST_EQUAL("ReactiveGameplayNumRatingSegments", Preset->Overrides.ReactiveGameplayNumRatingSegments.Get(0), 7);
+	UTEST_FALSE("Omitted EnableEnforceBandwidth stays unset", Preset->Overrides.EnableEnforceBandwidth.IsSet());
+	UTEST_FALSE("Omitted ReactiveGameplayWindowCount stays unset", Preset->Overrides.ReactiveGameplayWindowCount.IsSet());
+
+	UTEST_EQUAL("Two services have overrides", Preset->ServiceOverrides.Num(), 2);
+
+	const FBandwidthAllocatorServiceOverride* Throttled = Preset->ServiceOverrides.FindByPredicate(
+		[](const FBandwidthAllocatorServiceOverride& Candidate) { return Candidate.ServiceName == DLBWTests::PresetThrottledServiceName; });
+	UTEST_NOT_NULL("Throttled service override exists", Throttled);
+	UTEST_EQUAL("Throttled service throttle", Throttled->BandwidthThrottleLimitInKbps.Get(0), DLBWTests::PresetServiceThrottleKbps);
+	UTEST_FALSE("Throttled service guaranteed stays unset", Throttled->GuaranteedBandwidthInKbps.IsSet());
+	UTEST_FALSE("Throttled service gameplay priority stays unset", Throttled->InGameplayPriority.IsSet());
+	UTEST_FALSE("Throttled service idle priority stays unset", Throttled->IdleGameplayPriority.IsSet());
+
+	const FBandwidthAllocatorServiceOverride* Promoted = Preset->ServiceOverrides.FindByPredicate(
+		[](const FBandwidthAllocatorServiceOverride& Candidate) { return Candidate.ServiceName == DLBWTests::PresetPromotedServiceName; });
+	UTEST_NOT_NULL("Promoted service override exists", Promoted);
+	UTEST_TRUE("Promoted service gameplay priority is High", Promoted->InGameplayPriority == UE::BandwidthManager::EBandwidthPriority::HighPriority);
+	UTEST_TRUE("Promoted service idle priority is High", Promoted->IdleGameplayPriority == UE::BandwidthManager::EBandwidthPriority::HighPriority);
+	UTEST_FALSE("Promoted service throttle stays unset", Promoted->BandwidthThrottleLimitInKbps.IsSet());
+	UTEST_FALSE("Promoted service guaranteed stays unset", Promoted->GuaranteedBandwidthInKbps.IsSet());
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWConfigPresetOverridesDynamicConfig, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.ConfigPreset.OverridesDynamicConfig", DLBWTests::DLBWTestFlags)
+
+bool FDLBWConfigPresetOverridesDynamicConfig::RunTest(const FString& Parameters)
+{
+	FBandwidthAllocatorTestConfig Config;
+	Config.DynamicConfig.ReactiveGameplayNumRatingSegments = 5;
+	Config.DynamicConfig.ReactiveGameplayWindowCount = 4;
+	Config.ConfigPresetName = FString(DLBWTests::UnitTestPresetName);
+
+	FBandwidthAllocatorTestFixture Fixture(*this, Config);
+
+	const FBandwidthAllocatorDefinedConfig& DefinedConfig = FDownlinkBandwidthManagerTestAccessor::GetDefinedConfig();
+	UTEST_EQUAL("Preset overrides the dynamic config", DefinedConfig.ReactiveGameplayNumRatingSegments, 7);
+	UTEST_EQUAL("Fields the preset does not set keep the dynamic config value", DefinedConfig.ReactiveGameplayWindowCount, 4);
+	UTEST_EQUAL("Ratings are rebuilt from the preset segment count", FDownlinkBandwidthManagerTestAccessor::GetRatingThresholds().Num(), 7);
+
+	Fixture.Tick();
+	UTEST_EQUAL("Preset still wins after the Tick rebuild", DefinedConfig.ReactiveGameplayNumRatingSegments, 7);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWConfigPresetCapOverridesCVar, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.ConfigPreset.CapOverridesCVar", DLBWTests::DLBWTestFlags)
+
+bool FDLBWConfigPresetCapOverridesCVar::RunTest(const FString& Parameters)
+{
+	FBandwidthAllocatorTestConfig Config;
+	Config.CapOverrideKbps = 8000;
+	Config.ConfigPresetName = FString(DLBWTests::UnitTestPresetName);
+
+	FBandwidthAllocatorTestFixture Fixture(*this, Config);
+	Fixture.Tick();
+
+	UTEST_EQUAL("Preset cap wins over net.DLBW.CapOverrideKbps and is scaled by the preset proportion", FDownlinkBandwidthManagerTestAccessor::GetTelemetrySnapshot().EffectiveBandwidthKbps, 250);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWConfigPresetServiceThrottleOverrideAppliesByName, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.ConfigPreset.ServiceThrottleOverrideAppliesByName", DLBWTests::DLBWTestFlags)
+
+bool FDLBWConfigPresetServiceThrottleOverrideAppliesByName::RunTest(const FString& Parameters)
+{
+	using UE::BandwidthManager::EBandwidthPriority;
+
+	FBandwidthAllocatorTestConfig Config;
+	Config.ConfigPresetName = FString(DLBWTests::UnitTestPresetName);
+
+	FBandwidthAllocatorTestFixture Fixture(*this, Config);
+
+	const UE::BandwidthManager::FServiceHandleID Throttled = Fixture.RegisterService(DLBWTests::PresetThrottledServiceName, DLBWTests::MakeServiceConfig(EBandwidthPriority::HighPriority), true);
+	const UE::BandwidthManager::FServiceHandleID Unthrottled = Fixture.RegisterService(TEXT("DLBWTest.UnthrottledService"), DLBWTests::MakeServiceConfig(EBandwidthPriority::HighPriority), true);
+	UTEST_NOT_EQUAL("Registered the throttled service", Throttled, DLBWTests::InvalidServiceHandle);
+	UTEST_NOT_EQUAL("Registered the unthrottled service", Unthrottled, DLBWTests::InvalidServiceHandle);
+
+	Fixture.Tick();
+
+	UTEST_EQUAL("The preset throttles the named service", Fixture.GetServiceAllocationKbps(Throttled), DLBWTests::PresetServiceThrottleKbps);
+	UTEST_TRUE("The other service is not throttled", Fixture.GetServiceAllocationKbps(Unthrottled) > DLBWTests::PresetServiceThrottleKbps);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWConfigPresetServicePriorityOverrideAppliesByName, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.ConfigPreset.ServicePriorityOverrideAppliesByName", DLBWTests::DLBWTestFlags)
+
+bool FDLBWConfigPresetServicePriorityOverrideAppliesByName::RunTest(const FString& Parameters)
+{
+	using UE::BandwidthManager::EBandwidthPriority;
+
+	FBandwidthAllocatorTestConfig Config;
+	Config.ConfigPresetName = FString(DLBWTests::UnitTestPresetName);
+
+	FBandwidthAllocatorTestFixture Fixture(*this, Config);
+
+	const UE::BandwidthManager::FServiceHandleID Promoted = Fixture.RegisterService(DLBWTests::PresetPromotedServiceName, DLBWTests::MakeServiceConfig(EBandwidthPriority::LowPriority), true);
+	const UE::BandwidthManager::FServiceHandleID Medium = Fixture.RegisterService(TEXT("DLBWTest.MediumService"), DLBWTests::MakeServiceConfig(EBandwidthPriority::MediumPriority), true);
+	UTEST_NOT_EQUAL("Registered the promoted service", Promoted, DLBWTests::InvalidServiceHandle);
+	UTEST_NOT_EQUAL("Registered the medium service", Medium, DLBWTests::InvalidServiceHandle);
+
+	Fixture.Tick();
+
+	UTEST_TRUE("The preset raises the Low service above the Medium service", Fixture.GetServiceAllocationKbps(Promoted) > Fixture.GetServiceAllocationKbps(Medium));
+
+	// Clearing the preset also changes the cap, so only the order is checked
+	Fixture.SetCVar(TEXT("net.DLBW.ConfigPreset"), FString());
+	Fixture.Tick();
+
+	UTEST_TRUE("Without the preset the registered Low priority applies again", Fixture.GetServiceAllocationKbps(Promoted) < Fixture.GetServiceAllocationKbps(Medium));
 
 	return true;
 }

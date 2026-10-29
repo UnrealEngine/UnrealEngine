@@ -90,7 +90,8 @@ namespace UE::DownlinkBandwidthAllocator::Tests
 		TEXT("net.DLBW.ReactiveGameplayThresholdRatingExponent"),
 		TEXT("net.DLBW.ReactiveGameplayPingDiffMinimumMs"),
 		TEXT("net.DLBW.ReactiveGameplayPingDiffProportion"),
-		TEXT("net.DLBW.ReactiveGameplayPacketLossThreshold") };
+		TEXT("net.DLBW.ReactiveGameplayPacketLossThreshold"),
+		TEXT("net.DLBW.ConfigPreset") };
 
 	/**
 	 * Tags every console variable a fixture writes, so one call pops them all on destruction.
@@ -114,6 +115,9 @@ namespace UE::DownlinkBandwidthAllocator::Tests
 		TOptional<int32> GameplayReserveKbps;
 		TOptional<int32> GameplayReserveMinimumKbps;
 		TOptional<bool> bInGameplay;
+
+		/** Value for net.DLBW.ConfigPreset, naming a ConfigPresets entry in the ini. */
+		TOptional<FString> ConfigPresetName;
 	};
 
 	/**
@@ -301,6 +305,10 @@ namespace UE::DownlinkBandwidthAllocator::Tests
 			ApplyCVar(TEXT("net.DLBW.DisableGameplayReserveBudget"), Config.bDisableGameplayReserveBudget);
 			ApplyCVar(TEXT("net.DLBW.DefaultBandwidth"), Config.DefaultBandwidthKbps);
 			ApplyCVar(TEXT("net.DLBW.CapOverrideKbps"), Config.CapOverrideKbps);
+			if (Config.ConfigPresetName.IsSet())
+			{
+				SetCVar(TEXT("net.DLBW.ConfigPreset"), Config.ConfigPresetName.GetValue());
+			}
 
 			// Apply manager-only config params
 			if (FDownlinkBandwidthManager* Manager = FDownlinkBandwidthManager::Get())

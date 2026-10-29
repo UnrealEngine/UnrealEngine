@@ -23,6 +23,7 @@ using FOnBandwidthUpdate = TUniqueFunction<void(int32&&)>;
 class UDownlinkBandwidthSignupConfig;
 class UDownlinkBandwidthAllocatorSubsystem;
 class IBandwidthMeasurementToolFeature;
+struct FBandwidthAllocatorConfigPreset;
 class IModularFeature;
 namespace UE::DownlinkBandwidthAllocator::Tests
 {
@@ -139,41 +140,51 @@ namespace UE::BandwidthManager
 	// Callback used when EBandwidthDistributionPriorityState changes.
 	using FOnPriorityStateChange = TFunction<void(UE::BandwidthManager::EBandwidthDistributionPriorityState)>;
 
-	// This template setup allows us to define two versions of the same struct
-	// one with "TOptional<float> Variable", and one with "float Variable"
-	template<class T>
-	using RawTypeT = T;
-
-	template<template<class> class TypeWrapper>
-	struct FBandwidthAllocatorConfigTemplate
-	{
-		TypeWrapper<bool> EnableEnforceBandwidth{};
-		TypeWrapper<float> BandwidthProportionToUse{};
-		TypeWrapper<int32> RolloutPercentage{};
-		TypeWrapper<float> PriorityWeightExponent{};
-		TypeWrapper<bool> EnableAdditionalGameplayProtection{};
-		TypeWrapper<float> GameplayQualityPaddingLossLower{};
-		TypeWrapper<float> GameplayQualityPaddingLossUpper{};
-		TypeWrapper<float> GameplayQualityPaddingLatencyLower{};
-		TypeWrapper<float> GameplayQualityPaddingLatencyUpper{};
-		TypeWrapper<float> GameplayQualityPaddingLatencyShiftMS{};
-		TypeWrapper<float> GameplayQualityScoringDelta{};
-		TypeWrapper<float> GameplayProtectionRecoveryTimeInSeconds{};
-		TypeWrapper<float> GameplayQualityPaddingStepExp{};
-		TypeWrapper<bool> EnableReactiveGameplayProtection{};
-		TypeWrapper<int32> ReactiveGameplayWindowCount{};
-		TypeWrapper<float> ReactiveGameplayWindowTimeSeconds{};
-		TypeWrapper<int32> ReactiveGameplayNumRatingSegments{};
-		TypeWrapper<int32> ReactiveGameplayLowestRatingSegmentKbps{};
-		TypeWrapper<float> ReactiveGameplayThresholdRatingExponent{};
-		TypeWrapper<float> ReactiveGameplayPingDiffMinimumMs{};
-		TypeWrapper<float> ReactiveGameplayPingDiffProportion{};
-		TypeWrapper<float> ReactiveGameplayPacketLossThreshold{};
-	};
+	// Returns the enumerator name, such as "HighPriority". Config presets use the same names for service priorities.
+	UE_API FString LexToString(EBandwidthPriority Value);
 }
 
-using FBandwidthAllocatorDynamicConfig = UE::BandwidthManager::FBandwidthAllocatorConfigTemplate<TOptional>;
-using FBandwidthAllocatorDefinedConfig = UE::BandwidthManager::FBandwidthAllocatorConfigTemplate<UE::BandwidthManager::RawTypeT>;
+// The single list of config fields as Field(Type, Name).
+// Expanded to declare FBandwidthAllocatorDynamicConfig and FBandwidthAllocatorDefinedConfig, and wherever code needs every field by name, such as applying overrides and importing ini presets.
+#define UE_DLBW_CONFIG_FIELDS(Field) \
+	Field(bool, EnableEnforceBandwidth) \
+	Field(float, BandwidthProportionToUse) \
+	Field(int32, RolloutPercentage) \
+	Field(float, PriorityWeightExponent) \
+	Field(bool, EnableAdditionalGameplayProtection) \
+	Field(float, GameplayQualityPaddingLossLower) \
+	Field(float, GameplayQualityPaddingLossUpper) \
+	Field(float, GameplayQualityPaddingLatencyLower) \
+	Field(float, GameplayQualityPaddingLatencyUpper) \
+	Field(float, GameplayQualityPaddingLatencyShiftMS) \
+	Field(float, GameplayQualityScoringDelta) \
+	Field(float, GameplayProtectionRecoveryTimeInSeconds) \
+	Field(float, GameplayQualityPaddingStepExp) \
+	Field(bool, EnableReactiveGameplayProtection) \
+	Field(int32, ReactiveGameplayWindowCount) \
+	Field(float, ReactiveGameplayWindowTimeSeconds) \
+	Field(int32, ReactiveGameplayNumRatingSegments) \
+	Field(int32, ReactiveGameplayLowestRatingSegmentKbps) \
+	Field(float, ReactiveGameplayThresholdRatingExponent) \
+	Field(float, ReactiveGameplayPingDiffMinimumMs) \
+	Field(float, ReactiveGameplayPingDiffProportion) \
+	Field(float, ReactiveGameplayPacketLossThreshold)
+
+// Optional config driven by game code or an ini preset. Only the fields that are set override the DefinedConfig.
+struct FBandwidthAllocatorDynamicConfig
+{
+#define UE_DLBW_DECLARE_OPTIONAL_CONFIG_FIELD(Type, Name) TOptional<Type> Name{};
+	UE_DLBW_CONFIG_FIELDS(UE_DLBW_DECLARE_OPTIONAL_CONFIG_FIELD)
+#undef UE_DLBW_DECLARE_OPTIONAL_CONFIG_FIELD
+};
+
+// The "source of truth" config the BandwidthAllocator reads from. Other overrides modify this config.
+struct FBandwidthAllocatorDefinedConfig
+{
+#define UE_DLBW_DECLARE_CONFIG_FIELD(Type, Name) Type Name{};
+	UE_DLBW_CONFIG_FIELDS(UE_DLBW_DECLARE_CONFIG_FIELD)
+#undef UE_DLBW_DECLARE_CONFIG_FIELD
+};
 
 struct FManagedService
 {
@@ -435,6 +446,9 @@ protected:
 
 	UE_API void UnbindFromPreTick(FDelegateHandle Handle);
 
+	// Call after UDownlinkBandwidthManagerConfig::ConfigPresets reloads. The DefinedConfig refreshes on the next Tick.
+	void MarkConfigPresetsChanged();
+
 private:
 #if CSV_PROFILER_STATS
 	// Emits allocator state, per-tick deltas, and measurement data to the CSV profiler
@@ -507,6 +521,24 @@ private:
 
 	// Writes the Reactive Gameplay Protection ratings, windows, and probe direction to their own debug display category
 	void LogReactiveGameplayProtection(bool bPrint);
+
+	// For each property in Overrides that is set, copy it over the one in DefinedConfig
+	void ApplyOverridesToDefinedConfig(const FBandwidthAllocatorDynamicConfig& Overrides);
+
+	// Applies the UDownlinkBandwidthManagerConfig preset that net.DLBW.ConfigPreset selects on top of DefinedConfig
+	void UpdateDefinedConfigFromConfigPreset();
+
+	// Returns the UDownlinkBandwidthManagerConfig preset that net.DLBW.ConfigPreset names, or nullptr when the name is empty or matches no preset
+	const FBandwidthAllocatorConfigPreset* FindSelectedConfigPreset() const;
+
+	// Returns the connection cap override in effect: the selected preset's CapOverrideKbps if positive, otherwise net.DLBW.CapOverrideKbps. 0 means no override.
+	int32 GetCapOverrideKbps() const;
+
+	// Returns the selected preset's DisableGameplayReserveBudget if set, otherwise net.DLBW.DisableGameplayReserveBudget
+	bool IsGameplayReserveBudgetDisabled() const;
+
+	// Returns the config the service registered with, with the selected preset's override for that service name applied on top
+	UE::BandwidthManager::FManagedServiceConfigurableData GetConfigurableDataFromServiceOrOverride(const FManagedService& Service) const;
 
 	// Compare the CurrentWindow's Ping/PacketLoss stats against Best and determine if the network quality is better, worse or equal. Updates the Diff stats in CurrentWindow.
 	UE::BandwidthManager::ENetworkQualityDifference CalculateNetworkQualityChange(UE::BandwidthManager::FReactiveBandwidthWindowMeasurement& CurrentWindow, float InBestAvgPing, float InBestAvgPacketLoss);
@@ -619,6 +651,9 @@ private:
 
 	// Toggle locks to prevent logspam and protect telemetry errors from per frame counts
 	bool bCanPriorityBucketBandwidthCapErrorLog = true;
+
+	// Toggled when a state change occurs (such as Idle -> Gameplay) which means we should push a Service Bandwidth Callback even if the bandwidth value is the same
+	bool bForceServiceBandwidthCallback = true;
 
 	// Central config that other configs pass into, and BandwidthAllocator reads from
 	FBandwidthAllocatorDefinedConfig DefinedConfig;
