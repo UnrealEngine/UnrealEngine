@@ -916,7 +916,7 @@ void ScreenProbeSetupVisualizeTraces(
 	uint3 DispatchThreadId : SV_DispatchThreadID,
 	uint3 GroupThreadId : SV_GroupThreadID)
 {
-	uint2 QueryProbeScreenPosition = View.CursorPosition.x >= 0 ? View.CursorPosition * View.ViewResolutionFraction : ScreenProbeViewSize / 2 * ScreenProbeDownsampleFactor;
+	uint2 QueryProbeScreenPosition = all(View.CursorPosition >= 0) ? uint2(View.CursorPosition * View.ViewResolutionFraction) : ScreenProbeViewSize / 2 * ScreenProbeDownsampleFactor;
 	uint2 ScreenTileCoord = clamp(GetScreenTileCoord(QueryProbeScreenPosition), (uint2)0, ScreenProbeViewSize - 1);
 
 	uint2 ScreenProbeAtlasCoord = ScreenTileCoord;
@@ -958,14 +958,6 @@ void ScreenProbeSetupVisualizeTraces(
 	}
 	
 	float3 PreViewTranslation = DFDemote(MakeDFVector3(View.PreViewTranslationHigh, View.PreViewTranslationLow));
-
-	{
-		float2 CursorSceneBufferUV = SvPositionToBufferUV(float4(floor((View.CursorPosition) * View.ViewResolutionFraction) + .5f, 0, 0)).xy;
-		float2 CursorScreenPosition = (CursorSceneBufferUV - View.ScreenPositionScaleBias.wz) / View.ScreenPositionScaleBias.xy;
-		float CursorSceneDepth = ConvertFromDeviceZ(Texture2DSampleLevel(SceneTexturesStruct.SceneDepthTexture, SceneTexturesStruct_SceneDepthTextureSampler, CursorSceneBufferUV, 0).r);
-		float3 CursorTranslatedWorldPosition = mul(float4(GetScreenPositionForProjectionType(CursorScreenPosition, CursorSceneDepth), CursorSceneDepth, 1), View.ScreenToTranslatedWorld).xyz;
-		float3 CursorWorldPosition = CursorTranslatedWorldPosition - PreViewTranslation;
-	}
 
 	uint2 TraceTexelCoord = DispatchThreadId.xy;
 

@@ -111,27 +111,27 @@ static void LerpToLookTransform(FFinalPostProcessSettings& Settings, UVolumeText
 	}
 }
 
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-
-static TAutoConsoleVariable<int32> CVarFreezeMouseCursor(
-	TEXT("r.FreezeMouseCursor"),
+static TAutoConsoleVariable<int32> CVarDebugCursorFreeze(
+	TEXT("r.DebugCursor.Freeze"),
 	0,
-	TEXT("Free the mouse cursor position, for passes which use it to display debug information.\n")
+	TEXT("Freeze the debug cursor position (View.CursorPosition), for passes which use it to display debug information.\n")
 	TEXT("0: default\n")
-	TEXT("1: freeze mouse cursor position at current location"),
-	ECVF_Cheat);
+	TEXT("1: freeze debug cursor position at current location"),
+	ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<int32> CVarMouseCursorX(
-	TEXT("r.MouseCursor.X"),
+static TAutoConsoleVariable<int32> CVarDebugCursorX(
+	TEXT("r.DebugCursor.X"),
 	-1,
-	TEXT("Override default debug visualization cursor position. -1 disables override."),
-	ECVF_Cheat);
+	TEXT("Override the debug cursor position (View.CursorPosition). -1 disables override."),
+	ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<int32> CVarMouseCursorY(
-	TEXT("r.MouseCursor.Y"),
+static TAutoConsoleVariable<int32> CVarDebugCursorY(
+	TEXT("r.DebugCursor.Y"),
 	-1,
-	TEXT("Override default debug visualization cursor position. -1 disables override."),
-	ECVF_Cheat);
+	TEXT("Override the debug cursor position (View.CursorPosition). -1 disables override."),
+	ECVF_RenderThreadSafe);
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 
 static TAutoConsoleVariable<int32> CVarShadowFreezeCamera(
 	TEXT("r.Shadow.FreezeCamera"),
@@ -2913,21 +2913,32 @@ void SetupCommonViewUniformBufferParameters(
 		ViewUniformShaderParameters.DeltaTime = Inputs.Time.GetDeltaWorldTimeSeconds();
 	}
 
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	static FIntPoint LockedCursorPos = Inputs.CursorPosition;
-	if (CVarFreezeMouseCursor.GetValueOnRenderThread() == 0 && Inputs.CursorPosition.X >= 0 && Inputs.CursorPosition.Y >= 0)
+	// Debug cursor position in unscaled viewport pixels
 	{
-		LockedCursorPos = Inputs.CursorPosition;
-	}
+		static FIntPoint FrozenCursorPosition = FIntPoint::NoneValue;
+		const bool bUseLiveCursor = CVarDebugCursorFreeze.GetValueOnRenderThread() == 0;
+		const bool bLiveCursorValid = Inputs.CursorPosition.X >= 0 && Inputs.CursorPosition.Y >= 0;
+		if (bUseLiveCursor && bLiveCursorValid)
+		{
+			FrozenCursorPosition = Inputs.CursorPosition;
+		}
 
-	if (CVarMouseCursorX.GetValueOnRenderThread() >= 0 && CVarMouseCursorY.GetValueOnRenderThread() >= 0)
-	{
-		LockedCursorPos.X = CVarMouseCursorX.GetValueOnRenderThread();
-		LockedCursorPos.Y = CVarMouseCursorY.GetValueOnRenderThread();
-	}
+		FIntPoint CursorPosition = (bUseLiveCursor && !GIsEditor) ? Inputs.CursorPosition : FrozenCursorPosition;
 
-	ViewUniformShaderParameters.CursorPosition = LockedCursorPos;
-#endif
+		if (!GIsEditor && (CursorPosition.X < 0 || CursorPosition.Y < 0))
+		{
+			// Without the editor there is usually no mouse cursor (captured mouse, platforms without a mouse), so fall back to the center of the view
+			CursorPosition = Inputs.UnscaledViewRect.Min + Inputs.UnscaledViewRect.Size() / 2;
+		}
+
+		if (CVarDebugCursorX.GetValueOnRenderThread() >= 0 && CVarDebugCursorY.GetValueOnRenderThread() >= 0)
+		{
+			CursorPosition.X = CVarDebugCursorX.GetValueOnRenderThread();
+			CursorPosition.Y = CVarDebugCursorY.GetValueOnRenderThread();
+		}
+
+		ViewUniformShaderParameters.CursorPosition = CursorPosition;
+	}
 
 	ViewUniformShaderParameters.Random = FMath::Rand();
 	// FrameNumber corresponds to how many times FRendererModule::BeginRenderingViewFamilies has been called, so multi views of the same frame have incremental values.

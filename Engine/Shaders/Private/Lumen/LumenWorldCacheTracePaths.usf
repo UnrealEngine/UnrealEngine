@@ -164,7 +164,7 @@ void AddPreviousVertexIndirectLighting(FWorldCachePathState PathState, float3 Co
 
 FDebugContext InitWorldCacheDebugContext(uint2 TileCoord)
 {
-	const int2 CursorPosition = View.CursorPosition.x >= 0 ? int2(View.CursorPosition * View.ViewResolutionFraction) : int2(View.ViewRectMinAndSize.zw / 2);
+	const int2 CursorPosition = all(View.CursorPosition >= 0) ? int2(View.CursorPosition * View.ViewResolutionFraction) - int2(View.ViewRectMinAndSize.xy) : -1;
 	const bool bDebugPath = all(CursorPosition >= 0) && all(TileCoord == uint2(CursorPosition) / PathDownsampleFactor);
 	return InitDebugContext(bDebugPath, float2(0.05, 0.05));
 }

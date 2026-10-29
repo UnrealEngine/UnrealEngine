@@ -925,7 +925,7 @@ void VisualizeReflectionTracesCS(
 {
 	if (all(DispatchThreadId == 0))
 	{
-		int2 QueryProbeScreenPosition = View.CursorPosition.x >= 0 ? View.CursorPosition * View.ViewResolutionFraction / ReflectionDownsampleFactorXY : -1;
+		int2 QueryProbeScreenPosition = all(View.CursorPosition >= 0) ? int2(View.CursorPosition * View.ViewResolutionFraction / ReflectionDownsampleFactorXY) : -1;
 
 		if (all(QueryProbeScreenPosition >= ReflectionTracingViewMin) && all(QueryProbeScreenPosition < ReflectionTracingViewMin + ReflectionTracingViewSize))
 		{

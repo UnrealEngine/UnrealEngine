@@ -115,13 +115,9 @@ void PrintTileTypeString(inout FDebugContext Context, uint TileType, FFontColor 
 }
 #endif
 
-int2 DebugCursorPosition;
-
 int2 GetDebugScreenCoord()
 {
-	const int2 CursorPosition = all(DebugCursorPosition >= 0) ? DebugCursorPosition : View.CursorPosition * View.ViewResolutionFraction;
-	const int2 DebugScreenCoord = CursorPosition.x >= 0 ? View.ViewRectMin.xy + CursorPosition : -1;	
-	return DebugScreenCoord;
+	return all(View.CursorPosition >= 0) ? int2(View.CursorPosition * View.ViewResolutionFraction) : -1;
 }
 
 uint2 DownsampleFactor;
