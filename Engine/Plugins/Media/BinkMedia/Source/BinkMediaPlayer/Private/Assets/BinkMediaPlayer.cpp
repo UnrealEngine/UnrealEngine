@@ -11,6 +11,7 @@
 #include "Misc/Optional.h"
 #include "Misc/Paths.h"
 #include "RenderingThread.h"
+#include "Templates/UnrealTemplate.h"
 
 #include "HAL/PlatformFileManager.h"
 #include "Internationalization/Culture.h"
@@ -417,10 +418,19 @@ bool UBinkMediaPlayer::Open(const FString& Url)
 
 void UBinkMediaPlayer::Close() 
 {
-	// Opt-in behavior, gated on SetPreCloseCallback: anything still using this video lets go of it before it is released below.
-	if (PreCloseCallback)
+	// A Close called while this one is still running (for example a pre-close callback that calls Stop) returns here instead of recursing.
+	if (bClosing)
 	{
-		PreCloseCallback(*this);
+		return;
+	}
+
+	TGuardValue<bool> ClosingGuard(bClosing, true);
+
+	// Opt-in behavior, gated on SetPreCloseCallback: anything still using this video lets go of it before it is released below. Runs a copy so the callback may clear or replace itself, and only when a movie is open.
+	if (PreCloseCallback && bnk)
+	{
+		TFunction<void(UBinkMediaPlayer& Player)> Callback = PreCloseCallback;
+		Callback(*this);
 	}
 
 	SetTickableTickType(ETickableTickType::Never);

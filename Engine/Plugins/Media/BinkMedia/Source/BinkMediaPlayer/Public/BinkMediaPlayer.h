@@ -410,7 +410,7 @@ public:
 	/** Returns the pointer stored in a user data slot (0-7), or null. */
 	BINKMEDIAPLAYER_API void* GetUserData(int32 Slot) const;
 
-	/** Opt-in: called on the game thread at the start of Close, before the video and its textures are released; an empty callback removes it. */
+	/** Opt-in: called on the game thread at the start of Close while a movie is open, before the video and its textures are released; an empty callback removes it. */
 	BINKMEDIAPLAYER_API void SetPreCloseCallback(TFunction<void(UBinkMediaPlayer& Player)> Callback);
 
 	/** True while this player shares a movie that was already open, through DuplicateIfLoaded. */
@@ -571,6 +571,9 @@ public:
 
 	// Set with SetPreCloseCallback, run at the start of Close.
 	TFunction<void(UBinkMediaPlayer& Player)> PreCloseCallback;
+
+	// True while Close runs, so a Close called from inside it returns straight away.
+	bool bClosing = false;
 	FDelegateHandle overlayHook;
 
 };
