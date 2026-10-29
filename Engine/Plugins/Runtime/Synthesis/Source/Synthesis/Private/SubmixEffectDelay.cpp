@@ -185,11 +185,17 @@ void USubmixEffectDelayPreset::SetSettings(const FSubmixEffectDelaySettings& InS
 // 	USubmixEffectDelayStatics::SetDelayLength(DynamicSettings, DynamicSettings.DelayLength);
 // 	USubmixEffectDelayStatics::SetMaximumDelayLength(DynamicSettings, DynamicSettings.MaximumDelayLength);
 
-	UpdateSettings(DynamicSettings);
+	// Skips UpdateSettings, which saves an editor script's change: this one is runtime-only, and SetDefaultSettings saves.
+	{
+		FScopeLock ScopeLock(&SettingsCritSect);
+		SettingsCopy = DynamicSettings;
+	}
+	Update();
 }
 
 void USubmixEffectDelayPreset::SetDefaultSettings(const FSubmixEffectDelaySettings& InSettings)
 {
+	Modify();
 	Settings = InSettings;
 
 // 	USubmixEffectDelayStatics::SetDelayLength(Settings, Settings.DelayLength);
