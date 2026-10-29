@@ -1027,17 +1027,23 @@ static TOptional<EWindowsRHI> ChoosePreferredRHI(EWindowsRHI InDefaultRHI)
 		else if (GConfig->GetBool(TEXT("D3DRHIPreference"), TEXT("bUseD3D12InGame"), bUseD3D12InGame, GGameUserSettingsIni) &&
 			GConfig->GetBool(TEXT("D3DRHIPreference"), TEXT("bPreferFeatureLevelES31"), bPreferFeatureLevelES31, GGameUserSettingsIni))
 		{
-			// Respect legacy GameUserSettings values if present
 			UE_LOGF(LogRHI, Log, "Found D3DRHIPreference bUseD3D12InGame: %s", bUseD3D12InGame ? "true" : "false");
 			UE_LOGF(LogRHI, Log, "Found D3DRHIPreference bPreferFeatureLevelES31: %s", bPreferFeatureLevelES31 ? "true" : "false");
 
-			if (bUseD3D12InGame)
+			if (IsPreferredRHIAllowed())
 			{
-				RHIPreference = EWindowsRHI::D3D12;
+				if (bUseD3D12InGame)
+				{
+					RHIPreference = EWindowsRHI::D3D12;
+				}
+				else if (bPreferFeatureLevelES31)
+				{
+					RHIPreference = EWindowsRHI::D3D11;
+				}
 			}
-			else if (bPreferFeatureLevelES31)
+			else
 			{
-				RHIPreference = EWindowsRHI::D3D11;
+				UE_LOGF(LogRHI, Log, "Ignoring legacy RHI preferences because bUsePreferredRHI=false");
 			}
 		}
 	}
