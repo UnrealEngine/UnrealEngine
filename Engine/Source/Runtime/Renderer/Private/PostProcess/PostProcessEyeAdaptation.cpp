@@ -264,7 +264,7 @@ namespace EyeAdaptation
 			&& !View.bIsPlanarReflection
 			&& !View.bIsSceneCapture
 			&& !View.bIsSceneCaptureCube
-			&& (View.FinalPostProcessSettings.DynamicGlobalIlluminationMethod == EDynamicGlobalIlluminationMethod::Lumen || LumenRef::IsEnabled(View)))
+			&& (View.FinalPostProcessSettings.DynamicGlobalIlluminationMethod == EDynamicGlobalIlluminationMethod::Lumen || LumenRef::IsEnabled(*View.Family)))
 		{
 			bShowCachedLightingWarning = ExposureEV < CachedLightingPreExposureMin || ExposureEV > CachedLightingPreExposureMax;
 		}

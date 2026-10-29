@@ -71,7 +71,7 @@ struct FDirectionalLightData
 	float  DirectionalLightDiffuseScale;
 	uint  LightFunctionAtlasLightIndex;
 	bool  bAffectsTranslucentLighting;
-	bool  bHandledByMegaLights;
+	bool  bStochasticLighting;
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////

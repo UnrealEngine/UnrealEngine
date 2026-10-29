@@ -938,7 +938,7 @@ void LightScatteringCS(
 		const bool	 bHasDirectionalLight		= ForwardLightStruct.HasDirectionalLight;
 		const float3 InDirectionalLightColor	= ForwardLightStruct.DirectionalLightColor * ForwardLightStruct.DirectionalLightVolumetricScatteringIntensity;
 		const float3 InDirectionalLightDirection= ForwardLightStruct.DirectionalLightDirection;
-		const bool   bEvaluateDirectionalLight	= !USE_MEGA_LIGHTS || (UBERSHADER && USE_MEGA_LIGHTS && !bUseMegaLights) || !ForwardLightStruct.DirectionalLightHandledByMegaLights;
+		const bool   bEvaluateDirectionalLight	= !USE_MEGA_LIGHTS || (UBERSHADER && USE_MEGA_LIGHTS && !bUseMegaLights) || !ForwardLightStruct.DirectionalLightStochasticLighting;
 	#endif
 		BRANCH
 		if (bHasDirectionalLight && bEvaluateDirectionalLight)

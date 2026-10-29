@@ -353,8 +353,8 @@ void MegaLightsSortLightsForDisplayCS(
 		uint CellIndex = ComputeLightGridCellIndex(ScreenCoord - View.ViewRectMinAndSize.xy, Material.Depth, 0 /*EyeIndex*/);
 		FCulledLightsGridHeader CellHeader = GetCulledLightsGridHeader(CellIndex);
 
-		uint NumDirectionalLights = ForwardLightStruct.NumDirectionalLights >= ForwardLightStruct.DirectionalMegaLightsSupportedStartIndex ?
-			ForwardLightStruct.NumDirectionalLights - ForwardLightStruct.DirectionalMegaLightsSupportedStartIndex : 0;
+		uint NumDirectionalLights = ForwardLightStruct.NumDirectionalLights >= ForwardLightStruct.DirectionalStochasticLightingSupportedStartIndex ?
+			ForwardLightStruct.NumDirectionalLights - ForwardLightStruct.DirectionalStochasticLightingSupportedStartIndex : 0;
 		uint NumLocalLightsInCell = min(min(CellHeader.NumMegaLights, GetMaxLightsPerCell()), THREADGROUP_SIZE * 2 - NumDirectionalLights);
 		uint CellLightIndex = GroupThreadId.x;
 
@@ -362,7 +362,7 @@ void MegaLightsSortLightsForDisplayCS(
 
 		if (CellLightIndex < NumDirectionalLights)
 		{
-			uint ForwardLightIndex = ForwardLightStruct.DirectionalLightIndices[ForwardLightStruct.DirectionalMegaLightsSupportedStartIndex + CellLightIndex];
+			uint ForwardLightIndex = ForwardLightStruct.DirectionalLightIndices[ForwardLightStruct.DirectionalStochasticLightingSupportedStartIndex + CellLightIndex];
 			FForwardLightData ForwardLightData = GetForwardLightData(ForwardLightIndex, 0 /*EyeIndex*/);
 			FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
 			
@@ -1573,7 +1573,7 @@ void MegaLightsEstimateLightSamplingCostCS(
 			uint CellIndex = ComputeLightGridCellIndex(ScreenCoord - View.ViewRectMinAndSize.xy, Material.Depth, 0 /*EyeIndex*/);
 			FCulledLightsGridHeader CellHeader = GetCulledLightsGridHeader(CellIndex);
 
-			for (uint LightIndex = ForwardLightStruct.DirectionalMegaLightsSupportedStartIndex; LightIndex < ForwardLightStruct.NumDirectionalLights; ++LightIndex)
+			for (uint LightIndex = ForwardLightStruct.DirectionalStochasticLightingSupportedStartIndex; LightIndex < ForwardLightStruct.NumDirectionalLights; ++LightIndex)
 			{
 				uint ForwardLightIndex = ForwardLightStruct.DirectionalLightIndices[LightIndex];
 				FForwardLightData ForwardLightData = GetForwardLightData(ForwardLightIndex, 0 /*EyeIndex*/);

@@ -4,6 +4,7 @@
 #include "LumenRefInternal.h"
 #include "LumenRefWorldCache.h"
 #include "DeferredShadingRenderer.h"
+#include "BasePassRendering.h"
 #include "SceneTextures.h"
 #include "ScreenSpaceDenoise.h"
 #include "Nanite/NaniteRayTracing.h"
@@ -31,7 +32,7 @@ static TAutoConsoleVariable<bool> CVarLumenRefAllowed(
 
 static TAutoConsoleVariable<bool> CVarLumenRefDirectLighting(
 	TEXT("r.LumenRef.DirectLighting"),
-	false,
+	true,
 	TEXT("Whether LumenRef should handle direct lighting."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
@@ -163,8 +164,9 @@ static TAutoConsoleVariable<int32> CVarLumenRefDebug(
 	0,
 	TEXT("Whether to enabled debug mode, which prints various extra debug information from shaders\n")
 	TEXT("0 - Disabled\n")
-	TEXT("1 - Opaque\n")
-	TEXT("2 - WorldCache"),
+	TEXT("1 - Direct lighting\n")
+	TEXT("2 - Indirect lighting opaque\n")
+	TEXT("3 - World cache"),
 	ECVF_RenderThreadSafe
 );
 
@@ -184,6 +186,23 @@ static TAutoConsoleVariable<int32> CVarLumenRefDebugCursorY(
 
 namespace LumenRef
 {
+	void ModifyCompilationEnvironment(EShaderPlatform Platform, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FForwardLightingParameters::ModifyCompilationEnvironment(Platform, OutEnvironment);
+		ShaderPrint::ModifyCompilationEnvironment(Platform, OutEnvironment);
+
+		OutEnvironment.SetDefine(TEXT("USE_LIGHT_FUNCTION_ATLAS"), 1);
+
+		// Enable HitObjects
+		OutEnvironment.SetDefine(TEXT("RAY_TRACING_USE_SER"), 1);
+
+		// Enable extracting geometry normal from HitObjects without running a CHS
+		OutEnvironment.SetDefine(TEXT("LUMEN_HARDWARE_INLINE_RAYTRACING"), 1);
+		OutEnvironment.CompilerFlags.Add(CFLAG_InlineRayTracing);
+
+		OutEnvironment.CompilerFlags.Add(CFLAG_WarningsAsErrors);
+	}
+
 	bool ShouldCompileShaders(EShaderPlatform ShaderPlatform)
 	{
 		return CVarLumenRefSupported.GetValueOnAnyThread()
@@ -193,37 +212,29 @@ namespace LumenRef
 			&& FDataDrivenShaderPlatformInfo::GetSupportsShaderExecutionReordering(ShaderPlatform);
 	}
 
-	void ModifyCompilationEnvironment(FShaderCompilerEnvironment& OutEnvironment)
+	bool IsEnabledInProject(EShaderPlatform ShaderPlatform)
 	{
-		OutEnvironment.SetDefine(TEXT("USE_LIGHT_FUNCTION_ATLAS"), 1);
-
-		// Enable HitObjects
-		OutEnvironment.SetDefine(TEXT("RAY_TRACING_USE_SER"), 1);
-
-		// Enable extracting geometry normal from HitObjects without running a CHS
-		OutEnvironment.SetDefine(TEXT("LUMEN_HARDWARE_INLINE_RAYTRACING"), 1);
-		OutEnvironment.CompilerFlags.Add(CFLAG_InlineRayTracing);
-	}
-
-	bool IsEnabled(const FViewInfo& View)
-	{
-		return CVarLumenRefSupported.GetValueOnRenderThread()
+		return ShouldCompileShaders(ShaderPlatform)
 			&& CVarLumenRefAllowed.GetValueOnRenderThread()
 			&& IsRayTracingEnabled()
-			&& GRHISupportsRayTracingShaders
-			&& GRHIGlobals.SupportsShaderExecutionReordering
-			&& FDataDrivenShaderPlatformInfo::GetSupportsShaderExecutionReordering(View.GetShaderPlatform())
-			&& View.IsRayTracingAllowedForView();
+			&& GRHIGlobals.RayTracing.SupportsShaders
+			&& GRHIGlobals.SupportsShaderExecutionReordering;
 	}
 
-	bool IsEnabledForDirectLighting(const FViewInfo& View)
+	bool IsEnabled(const FSceneViewFamily& ViewFamily)
 	{
-		return IsEnabled(View) && CVarLumenRefDirectLighting.GetValueOnRenderThread();
+		return IsEnabledInProject(ViewFamily.GetShaderPlatform())
+			&& ViewFamily.Views[0]->IsRayTracingAllowedForView();
 	}
 
-	bool IsEnabledForIndirectLighting(const FViewInfo& View)
+	bool IsEnabledForDirectLighting(const FSceneViewFamily& ViewFamily)
 	{
-		return IsEnabled(View) && CVarLumenRefIndirectLighting.GetValueOnRenderThread();
+		return IsEnabled(ViewFamily) && CVarLumenRefDirectLighting.GetValueOnRenderThread();
+	}
+
+	bool IsEnabledForIndirectLighting(const FSceneViewFamily& ViewFamily)
+	{
+		return IsEnabled(ViewFamily) && CVarLumenRefIndirectLighting.GetValueOnRenderThread();
 	}
 
 	bool UseAsyncCompute(const FViewFamilyInfo& ViewFamily)
@@ -235,7 +246,7 @@ namespace LumenRef
 
 	bool IsUsingRayTracingLightingGrid(const FViewInfo& View)
 	{
-		return IsEnabled(View);
+		return IsEnabled(*View.Family);
 	}
 
 	uint32 GetStateFrameIndex(FSceneViewState* ViewState)
@@ -278,9 +289,9 @@ namespace LumenRef
 			&& CVarLumenRefScreenTracesMaxDistance.GetValueOnRenderThread() > 0.0f;
 	}
 
-	bool IsUsingClosestHZB(const FViewInfo& View)
+	bool IsUsingClosestHZB(const FSceneViewFamily& ViewFamily)
 	{
-		if (!IsEnabled(View))
+		if (!IsEnabled(ViewFamily))
 		{
 			return false;
 		}
@@ -291,7 +302,7 @@ namespace LumenRef
 	bool IsDebugEnabled()
 	{
 		const int32 DebugMode = CVarLumenRefDebug.GetValueOnRenderThread();
-		return DebugMode >= 1 && DebugMode <= 2;
+		return DebugMode >= 1 && DebugMode <= 3;
 	}
 }
 
@@ -403,7 +414,7 @@ class FLumenRefInitialSampling : public FLumenHardwareRayTracingShaderBase
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironment(Parameters, ShaderDispatchType, Lumen::ESurfaceCacheSampling::AlwaysResidentPagesWithoutFeedback, OutEnvironment);
-		LumenRef::ModifyCompilationEnvironment(OutEnvironment);
+		LumenRef::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
@@ -416,9 +427,72 @@ IMPLEMENT_LUMEN_REF_RAYGEN_RAYTRACING_SHADER(FLumenRefInitialSampling);
 
 IMPLEMENT_GLOBAL_SHADER(FLumenRefInitialSamplingRGS, "/Engine/Private/LumenRef/LumenRefInitialSampling.usf", "LumenRefInitialSamplingRGS", SF_RayGen);
 
+class FLumenRefDirectLighting : public FLumenHardwareRayTracingShaderBase
+{
+	DECLARE_LUMEN_RAYTRACING_SHADER(FLumenRefDirectLighting)
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRefParameters, LumenRefParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRefRayTracingParameters, RayTracingParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FHZBParameters, HZBParameters)
+		SHADER_PARAMETER(float, ScreenTraceMaxIterations)
+		SHADER_PARAMETER(float, ScreenTraceRelativeDepthThickness)
+		SHADER_PARAMETER(float, ScreenTraceMaxTraceDistance)
+		SHADER_PARAMETER(float, ScreenTracePullbackBias)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWSceneColor)
+	END_SHADER_PARAMETER_STRUCT()
+
+	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
+	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain, FDebugMode>;
+
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
+	{
+		return PermutationVector;
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (RemapPermutation(PermutationVector) != PermutationVector)
+		{
+			return false;
+		}
+
+		return LumenRef::ShouldCompileShaders(Parameters.Platform)
+			&& FLumenHardwareRayTracingShaderBase::ShouldCompilePermutation(Parameters, ShaderDispatchType);
+	}
+
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (PermutationVector.Get<FDebugMode>())
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}
+
+		return FLumenHardwareRayTracingShaderBase::ShouldPrecachePermutation(Parameters);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironment(Parameters, ShaderDispatchType, Lumen::ESurfaceCacheSampling::AlwaysResidentPagesWithoutFeedback, OutEnvironment);
+		LumenRef::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
+	}
+
+	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
+	{
+		return ERayTracingPayloadType::LumenMinimal;
+	}
+};
+
+IMPLEMENT_LUMEN_REF_RAYGEN_RAYTRACING_SHADER(FLumenRefDirectLighting);
+
+IMPLEMENT_GLOBAL_SHADER(FLumenRefDirectLightingRGS, "/Engine/Private/LumenRef/LumenRefDirectLighting.usf", "LumenRefDirectLightingRGS", SF_RayGen);
+
 void LumenRef::PrepareHardwareRayTracing(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	if (LumenRef::IsEnabled(View))
+	if (LumenRef::IsEnabled(*View.Family))
 	{
 		FLumenRefInitialSamplingRGS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FLumenRefInitialSamplingRGS::FDebugMode>(LumenRef::IsDebugEnabled());
@@ -426,6 +500,21 @@ void LumenRef::PrepareHardwareRayTracing(const FViewInfo& View, TArray<FRHIRayTr
 		PermutationVector = FLumenRefInitialSamplingRGS::RemapPermutation(PermutationVector);
 
 		TShaderRef<FLumenRefInitialSamplingRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenRefInitialSamplingRGS>(PermutationVector);
+
+		OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
+	}
+}
+
+void LumenRef::PrepareHardwareRayTracingLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
+{
+	if (LumenRef::IsEnabledForDirectLighting(*View.Family))
+	{
+		FLumenRefDirectLightingRGS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FLumenRefDirectLightingRGS::FDebugMode>(LumenRef::IsDebugEnabled());
+		PermutationVector = FLumenRefDirectLightingRGS::MakePermutationVector(PermutationVector, View);
+		PermutationVector = FLumenRefDirectLightingRGS::RemapPermutation(PermutationVector);
+
+		TShaderRef<FLumenRefDirectLightingRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenRefDirectLightingRGS>(PermutationVector);
 
 		OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
 	}
@@ -440,7 +529,7 @@ TSharedPtr<FLumenRefFrameTemporaries> LumenRef::InitFrameTemporaries(FRDGBuilder
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
 		const FViewInfo& View = Views[ViewIndex];
-		if (IsEnabled(View))
+		if (IsEnabled(*View.Family))
 		{
 			bEnabledForAnyView = true;
 			break;
@@ -456,7 +545,7 @@ TSharedPtr<FLumenRefFrameTemporaries> LumenRef::InitFrameTemporaries(FRDGBuilder
 			FLumenRefViewContext& ViewContext = FrameTemporaries->ViewContexts.AddDefaulted_GetRef();
 
 			const FViewInfo& View = Views[ViewIndex];
-			if (IsEnabled(View))
+			if (IsEnabled(*View.Family))
 			{
 				FLumenRefParameters& LumenRefParameters = ViewContext.LumenRefParameters;
 				{
@@ -470,11 +559,7 @@ TSharedPtr<FLumenRefFrameTemporaries> LumenRef::InitFrameTemporaries(FRDGBuilder
 						ESceneTextureSetupMode::SceneDepth | ESceneTextureSetupMode::GBuffers);
 					LumenRefParameters.Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 
-					FBlueNoise BlueNoise = GetBlueNoiseGlobalParameters();
-					LumenRefParameters.BlueNoise = CreateUniformBufferImmediate(BlueNoise, EUniformBufferUsage::UniformBuffer_SingleDraw);
 					LumenRefParameters.LumenRefFrameIndex = LumenRef::GetStateFrameIndex(View.ViewState);
-					LumenRefParameters.LumenRefDirectLighting = CVarLumenRefDirectLighting.GetValueOnRenderThread() ? 1 : 0;
-					LumenRefParameters.LumenRefIndirectLighting = CVarLumenRefIndirectLighting.GetValueOnRenderThread() ? 1 : 0;
 					LumenRefParameters.LumenRefScreenTraces = LumenRef::UseScreenTraces() ? 1 : 0;
 					LumenRefParameters.LumenRefMaxBounces = FMath::Clamp(CVarLumenRefMaxBounces.GetValueOnRenderThread(), 0, 16);
 					LumenRefParameters.LumenRefMaxTraceDistance = CVarLumenRefMaxTraceDistance.GetValueOnRenderThread();
@@ -541,7 +626,7 @@ void FDeferredShadingSceneRenderer::RenderLumenRef(
 	const TSharedPtr<FLumenRefFrameTemporaries>& LumenRefFrameTemporaries,
 	ERDGPassFlags ComputePassFlags)
 {
-	if (!LumenRef::IsEnabled(View))
+	if (!LumenRef::IsEnabled(*View.Family))
 	{
 		return;
 	}
@@ -554,6 +639,39 @@ void FDeferredShadingSceneRenderer::RenderLumenRef(
 	#if RHI_RAYTRACING
 	{
 		LumenRefWorldCache::InitFrameTemporaries(GraphBuilder, View, ViewContext, ComputePassFlags);
+
+		if (LumenRef::IsEnabledForDirectLighting(*View.Family))
+		{
+			FLumenRefDirectLighting::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenRefDirectLighting::FParameters>();
+
+			LumenRef::SetRayTracingParameters(GraphBuilder, View, PassParameters->RayTracingParameters);
+			PassParameters->LumenRefParameters = ViewContext.LumenRefParameters;
+			PassParameters->RWSceneColor = GraphBuilder.CreateUAV(SceneTextures.Color.Target);
+
+			// Screen tracing
+			const float RelativeDepthThickness = CVarLumenRefScreenTraceRelativeDepthThreshold.GetValueOnRenderThread() * View.ViewMatrices.GetPerProjectionDepthThicknessScale();
+			PassParameters->ScreenTraceMaxIterations = CVarLumenRefScreenTracesMaxIterations.GetValueOnRenderThread();
+			PassParameters->ScreenTraceRelativeDepthThickness = RelativeDepthThickness;
+			PassParameters->ScreenTracePullbackBias = FMath::Max(CVarLumenRefScreenTracesPullbackBias.GetValueOnRenderThread(), 0.0f);
+			PassParameters->ScreenTraceMaxTraceDistance = CVarLumenRefScreenTracesMaxDistance.GetValueOnRenderThread();
+			PassParameters->HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::ClosestHZB);
+
+			FLumenRefDirectLighting::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FLumenRefDirectLighting::FDebugMode>(LumenRef::IsDebugEnabled());
+			PermutationVector = FLumenRefDirectLighting::RemapPermutation(PermutationVector);
+
+			const FIntPoint DispatchResolution = View.ViewRect.Size();
+
+			FLumenRefDirectLightingRGS::AddLumenRefRayTracingDispatch(
+				GraphBuilder,
+				RDG_EVENT_NAME("DirectLighting"),
+				View,
+				PermutationVector,
+				PassParameters,
+				DispatchResolution,
+				/*bUseMinimalPayload*/ true,
+				ComputePassFlags);
+		}
 
 		FRDGTextureRef PathRadiance = GraphBuilder.CreateTexture(
 			FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_FloatR11G11B10, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),

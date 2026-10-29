@@ -906,6 +906,7 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 
 			for (const FViewInfo& View : Views)
 			{
+				LumenRef::PrepareHardwareRayTracingLumenMaterial(View, LumenHardwareRayTracingRayGenShaders);
 				LumenRefWorldCache::PrepareHardwareRayTracingLumenMaterial(View, LumenHardwareRayTracingRayGenShaders);
 			}
 		}
@@ -1175,7 +1176,7 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 		if (Lumen::AnyLumenHardwareInlineRayTracingPassEnabled(Scene, View)
 			|| MegaLights::UseInlineHardwareRayTracing(ViewFamily)
 			|| RayTracingDebug::UseInlineHardwareRayTracing(ViewFamily)
-			|| LumenRef::IsEnabled(View))
+			|| LumenRef::IsEnabled(ViewFamily))
 		{
 			bAnyInlineHardwareRayTracingPassEnabled = true;
 		}
@@ -1433,7 +1434,7 @@ void FDeferredShadingSceneRenderer::CommitFinalPipelineState()
 				|| bLumenNeedsClosestHZB 
 				|| bHasFirstPersonSelfShadow 
 				|| MegaLights::IsUsingClosestHZB(ViewFamily)
-				|| LumenRef::IsUsingClosestHZB(View));
+				|| LumenRef::IsUsingClosestHZB(ViewFamily));
 		}
 	}
 
@@ -4513,7 +4514,7 @@ static bool AnyRayTracingPassEnabled(const FScene* Scene, const FViewInfo& View,
 		|| ShouldRenderPluginRayTracingGlobalIllumination(View)
         || Lumen::AnyLumenHardwareRayTracingPassEnabled(Scene, View)
 		|| MegaLights::UseHardwareRayTracing(*View.Family)
-		|| LumenRef::IsEnabled(View);
+		|| LumenRef::IsEnabled(*View.Family);
 }
 
 static bool ShouldRenderRayTracingEffectInternal(bool bEffectEnabled, ERayTracingPipelineCompatibilityFlags CompatibilityFlags, EShaderPlatform ShaderPlatform)

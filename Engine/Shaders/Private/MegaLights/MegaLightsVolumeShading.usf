@@ -372,7 +372,7 @@ void VolumeShadeLightSamplesCS(
 				float4 FallbackAmbient = 0;
 				float4 FallbackDirectional = 0;
 
-				for (uint DirectionalLightIndex = ForwardLightStruct.DirectionalMegaLightsSupportedStartIndex; DirectionalLightIndex < ForwardLightStruct.NumDirectionalLights; ++DirectionalLightIndex)
+				for (uint DirectionalLightIndex = ForwardLightStruct.DirectionalStochasticLightingSupportedStartIndex; DirectionalLightIndex < ForwardLightStruct.NumDirectionalLights; ++DirectionalLightIndex)
 				{
 					uint LightIndex = ForwardLightStruct.DirectionalLightIndices[DirectionalLightIndex];
 					FForwardLightData ForwardLightData = GetForwardLightData(LightIndex, 0);

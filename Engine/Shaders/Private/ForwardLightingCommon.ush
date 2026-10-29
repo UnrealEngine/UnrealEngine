@@ -163,7 +163,7 @@ FDeferredLightingSplit GetForwardDirectLightingSplit(
 
 	BRANCH
 	if (DirectionalLightData.HasDirectionalLight
-		&& (!bExcludeMegaLights || !DirectionalLightData.bHandledByMegaLights)
+		&& (!bExcludeMegaLights || !DirectionalLightData.bStochasticLighting)
 #if MATERIALBLENDING_ANY_TRANSLUCENT
 		&& DirectionalLightData.bAffectsTranslucentLighting
 #endif
