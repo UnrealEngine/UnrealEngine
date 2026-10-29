@@ -27,6 +27,8 @@
 #include "SystemTextures.h"
 #include "TranslucentRendering.h"
 
+#include <atomic>
+
 DECLARE_GPU_STAT(AVBOIT);
 
 static TAutoConsoleVariable<int32> CVarAVBOITSupport(
@@ -119,6 +121,17 @@ static TAutoConsoleVariable<int32> CVarAVBOITSamplePointZ(
 	TEXT(" 1: point. No own-slice contribution, but the weight steps at slice boundaries."),
 	ECVF_RenderThreadSafe
 );
+
+#if AVBOIT_SPLAT_COVERAGE
+static TAutoConsoleVariable<int32> CVarAVBOITSplatCoverage(
+	TEXT("r.AVBOIT.SplatCoverage"),
+	1,
+	TEXT("Weight the extinction splat by the covered froxel fraction (requires AVBOIT_SPLAT_COVERAGE).\n")
+	TEXT(" 0: binary froxel coverage\n")
+	TEXT(" 1: coverage weighted (default)"),
+	ECVF_RenderThreadSafe
+);
+#endif
 
 static TAutoConsoleVariable<int32> CVarAVBOITEarlyOut(
 	TEXT("r.AVBOIT.EarlyOut"),
@@ -297,10 +310,15 @@ static float VirtualSliceFromDepth(float SceneDepth, const FVector4f& DepthCurve
 	return FMath::Clamp(Slice, 0.0f, float(SliceCount) - 0.001f);
 }
 
+// CalculateGridZParams' distribution scale is slices per octave, tuned for ~128 slices; at thousands of virtual slices
+// it degenerates (exp2(2048 / 32) = 2^64). Shape the curve at the reference count and subdivide it uniformly.
+static constexpr int32 DepthCurveReferenceSliceCount = 128;
+
 static FVector4f MakeDepthCurve(float NearPlane, float FarPlane, int32 SliceCount)
 {
-	const FVector ZParams = CalculateGridZParams(NearPlane, FarPlane, CVarAVBOITDepthDistributionScale.GetValueOnRenderThread(), SliceCount);
-	return FVector4f(float(ZParams.X), float(ZParams.Y), float(ZParams.Z), FarPlane);
+	const FVector ZParams = CalculateGridZParams(NearPlane, FarPlane, CVarAVBOITDepthDistributionScale.GetValueOnRenderThread(), DepthCurveReferenceSliceCount);
+	const double SliceScale = double(SliceCount) / double(DepthCurveReferenceSliceCount);
+	return FVector4f(float(ZParams.X), float(ZParams.Y), float(ZParams.Z * SliceScale), FarPlane);
 }
 
 // GPU occupancy voxelization (r.AVBOIT.GPUOccupancy).
@@ -388,6 +406,24 @@ static bool HasAnyDynamicExtinctionMesh(const FViewInfo& View, SceneData::FPrimi
 	return false;
 }
 
+DEFINE_LOG_CATEGORY_STATIC(LogAVBOIT, Log, All);
+
+// r.AVBOIT.DumpGather arms a request; the render thread claims it for its current frame, so every view in that frame dumps.
+static constexpr uint32 DumpGatherPending = MAX_uint32;
+static std::atomic<uint32> GAVBOITDumpGatherFrame{ 0 };
+
+static FAutoConsoleCommand CmdAVBOITDumpGather(
+	TEXT("r.AVBOIT.DumpGather"),
+	TEXT("Log every translucent primitive the AVBOIT occupancy gather considers in the next rendered frame, with its depth range or skip reason."),
+	FConsoleCommandDelegate::CreateLambda([]() { GAVBOITDumpGatherFrame.store(DumpGatherPending); }));
+
+static bool ShouldDumpGather()
+{
+	uint32 Expected = DumpGatherPending;
+	GAVBOITDumpGatherFrame.compare_exchange_strong(Expected, GFrameNumberRenderThread);
+	return GAVBOITDumpGatherFrame.load() == GFrameNumberRenderThread;
+}
+
 void InitViewResources(FRDGBuilder& GraphBuilder, const FScene* Scene, FViewInfo& View, const Nanite::FRasterResults* NaniteRasterResults)
 {
 	View.AVBOIT = FAVBOITViewResources();
@@ -417,6 +453,27 @@ void InitViewResources(FRDGBuilder& GraphBuilder, const FScene* Scene, FViewInfo
 		&& NaniteRasterResults->TranslucencyContext.TranslucencyBins.Num() > 0;
 	const bool bNonNaniteEnabled = IsNonNaniteTranslucencyEnabled() && HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::AVBOITExtinction]);
 
+	const bool bDumpGather = ShouldDumpGather();
+	if (bDumpGather)
+	{
+		UE_LOGF(LogAVBOIT, Log, "AVBOIT gather: view rect %ls, origin %ls, near %.1f, max distance %.1f, Nanite path %d, non-Nanite path %d, GPU occupancy %d",
+			*View.ViewRect.ToString(), *ViewOrigin.ToString(), NearPlane, MaxDistance, bNaniteEnabled, bNonNaniteEnabled, bGPUOccupancyRequested);
+	}
+
+	// Only primitives with translucency relevance are logged.
+	auto DumpPrimitive = [&](SceneData::FPrimitiveId ScenePrimitiveId, const TCHAR* Result, float MinZ = 0.0f, float MaxZ = 0.0f)
+	{
+		const FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene->GetPrimitiveSceneInfo(ScenePrimitiveId);
+		const FPrimitiveSceneProxy* Proxy = PrimitiveSceneInfo ? PrimitiveSceneInfo->Proxy : nullptr;
+		const float Radius = Proxy ? float(Proxy->GetBounds().SphereRadius) : 0.0f;
+		UE_LOGF(LogAVBOIT, Log, "  [%d] %ls (%ls)%ls radius %.0f: %ls depth %.0f .. %.0f",
+			int32(ScenePrimitiveId.Index),
+			Proxy ? *Proxy->GetOwnerName().ToString() : TEXT("?"),
+			Proxy ? *Proxy->GetResourceName().ToString() : TEXT("?"),
+			Proxy && Proxy->IsNaniteMesh() ? TEXT(" Nanite") : TEXT(""),
+			Radius, Result, MinZ, MaxZ);
+	};
+
 	TArray<FVector2f, SceneRenderingAllocator> DepthRanges;
 	TArray<uint32, SceneRenderingAllocator> PrimitiveIDs;
 	float FarthestZ = 0.0f;
@@ -430,8 +487,17 @@ void InitViewResources(FRDGBuilder& GraphBuilder, const FScene* Scene, FViewInfo
 		// non-additive blend mode) cannot apply here because one primitive can
 		// mix materials, so those primitives stay conservatively occupied.
 		// Purely dynamic primitives are the exception, see HasAnyDynamicExtinctionMesh.
-		if (!Relevance.HasTranslucency() || !Relevance.bDrawRelevance || !Relevance.bRenderInMainPass || Relevance.bEditorPrimitiveRelevance)
+		if (!Relevance.HasTranslucency())
 		{
+			continue;
+		}
+		if (!Relevance.bDrawRelevance || !Relevance.bRenderInMainPass || Relevance.bEditorPrimitiveRelevance)
+		{
+			if (bDumpGather)
+			{
+				DumpPrimitive(ScenePrimitiveId, !Relevance.bDrawRelevance ? TEXT("skipped (not drawn / hidden)")
+					: !Relevance.bRenderInMainPass ? TEXT("skipped (not in main pass)") : TEXT("skipped (editor primitive)"));
+			}
 			continue;
 		}
 
@@ -447,11 +513,19 @@ void InitViewResources(FRDGBuilder& GraphBuilder, const FScene* Scene, FViewInfo
 		const bool bIsNanite = PrimitiveSceneInfo->Proxy->IsNaniteMesh();
 		if (!(bIsNanite ? (bNaniteEnabled || bNonNaniteEnabled) : bNonNaniteEnabled))
 		{
+			if (bDumpGather)
+			{
+				DumpPrimitive(ScenePrimitiveId, TEXT("skipped (no splat path)"));
+			}
 			continue;
 		}
 
 		if (!bIsNanite && Relevance.bDynamicRelevance && !Relevance.bStaticRelevance && !HasAnyDynamicExtinctionMesh(View, ScenePrimitiveId))
 		{
+			if (bDumpGather)
+			{
+				DumpPrimitive(ScenePrimitiveId, TEXT("skipped (no dynamic extinction mesh)"));
+			}
 			continue;
 		}
 
@@ -462,15 +536,28 @@ void InitViewResources(FRDGBuilder& GraphBuilder, const FScene* Scene, FViewInfo
 		const float MaxZ = FMath::Min(CenterZ + Radius, MaxDistance);
 		if (MaxZ <= NearPlane)
 		{
+			if (bDumpGather)
+			{
+				DumpPrimitive(ScenePrimitiveId, TEXT("skipped (behind near plane)"));
+			}
 			continue;
 		}
 
+		if (bDumpGather)
+		{
+			DumpPrimitive(ScenePrimitiveId, TEXT("KEPT"), MinZ, MaxZ);
+		}
 		DepthRanges.Emplace(MinZ, MaxZ);
 		if (bGPUOccupancyRequested)
 		{
 			PrimitiveIDs.Add(uint32(ScenePrimitiveId.Index));
 		}
 		FarthestZ = FMath::Max(FarthestZ, MaxZ);
+	}
+
+	if (bDumpGather)
+	{
+		UE_LOGF(LogAVBOIT, Log, "AVBOIT gather: %d kept, farthest %.0f", DepthRanges.Num(), FarthestZ);
 	}
 
 	if (DepthRanges.IsEmpty())
@@ -503,6 +590,12 @@ void InitViewResources(FRDGBuilder& GraphBuilder, const FScene* Scene, FViewInfo
 	{
 		Resources.Flags |= EAVBOITFlags::SamplePointZ;
 	}
+#if AVBOIT_SPLAT_COVERAGE
+	if (CVarAVBOITSplatCoverage.GetValueOnRenderThread() != 0)
+	{
+		Resources.Flags |= EAVBOITFlags::SplatCoverage;
+	}
+#endif
 
 	const int32 PhysicalSliceCount = Resources.PhysicalSliceCount;
 	int32 VirtualSliceCount = bAdaptive
@@ -650,6 +743,15 @@ void InitViewResources(FRDGBuilder& GraphBuilder, const FScene* Scene, FViewInfo
 		else
 		{
 			WarpData[VirtualSlice] = FMath::Min(PrefixSum, uint32(PhysicalSliceCount));
+		}
+	}
+
+	// Non-adaptive shaders map slices 1:1, so the early-out needs the identity inverse.
+	if (!bAdaptive)
+	{
+		for (int32 PhysicalSlice = 0; PhysicalSlice < PhysicalSliceCount; ++PhysicalSlice)
+		{
+			PhysicalToVirtualData[PhysicalSlice] = uint32(PhysicalSlice);
 		}
 	}
 
@@ -1084,9 +1186,20 @@ static void AddResolvePassInternal(
 	check(Resources.HasAccumulationTargets());
 
 	FAVBOITResolvePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FAVBOITResolvePS::FParameters>();
-	PassParameters->AccumColor = Resources.AccumColor;
-	PassParameters->AccumNorm = Resources.AccumNorm;
-	PassParameters->AccumExtinction = Resources.AccumExtinction;
+	if (IsPixelOverlayVisualizeActive())
+	{
+		// Resolve to color 0, T = 1 so the later translucency composite cannot cover the visualizer overlay.
+		const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
+		PassParameters->AccumColor = SystemTextures.Black;
+		PassParameters->AccumNorm = SystemTextures.Black;
+		PassParameters->AccumExtinction = SystemTextures.Black;
+	}
+	else
+	{
+		PassParameters->AccumColor = Resources.AccumColor;
+		PassParameters->AccumNorm = Resources.AccumNorm;
+		PassParameters->AccumExtinction = Resources.AccumExtinction;
+	}
 	// With no background the shader uses a constant (0,0,0,1) via FHasBackgroundDim; the dummy is bound only to
 	// satisfy RDG (a full-res Load of it reads back 0 and would wipe the opaque background).
 	const bool bHasBackground = BackgroundTexture != nullptr;

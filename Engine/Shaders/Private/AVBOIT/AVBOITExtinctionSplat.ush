@@ -231,6 +231,7 @@ void AVBOITSplatRGBExtinction(uint2 GridCoord, float PhysicalSlice, uint3 Extinc
 // Evaluate the material's per-channel transmittance and splat extinction into the froxel volume.
 //   GridCoord  : froxel column (grid-space pixel); clamped to the grid here.
 //   SceneDepth : view-space linear depth of the fragment (perspective w).
+//   Coverage   : (AVBOIT_SPLAT_COVERAGE) covered froxel fraction. Scales extinction, so shared edges sum to the full amount.
 // Mirrors the transmittance derivation in AVBOITExtinctionPass.usf::MainPS.
 //   - Modulate: the emissive color is the filter.
 //   - Thin translucent: coverage-weighted transmittance color.
@@ -240,7 +241,11 @@ void AVBOITSplatMaterialExtinction(
 	in FMaterialPixelParameters MaterialParameters,
 	in FPixelMaterialInputs PixelMaterialInputs,
 	uint2 GridCoord,
-	float SceneDepth)
+	float SceneDepth
+#if AVBOIT_SPLAT_COVERAGE
+	, float Coverage
+#endif
+	)
 {
 	const float Opacity = saturate(GetMaterialOpacity(PixelMaterialInputs));
 
@@ -267,6 +272,11 @@ void AVBOITSplatMaterialExtinction(
 		TransmittanceMul = lerp(1.0f.xxx, Transmittance, SurfaceCoverage);
 		bChromatic = true;
 	}
+#endif
+
+#if AVBOIT_SPLAT_COVERAGE
+	// T^Coverage == exp(-Coverage * extinction).
+	TransmittanceMul = pow(max(TransmittanceMul, AVBOIT_MIN_TRANSMITTANCE), saturate(Coverage));
 #endif
 
 	const bool bUseRGBVolume = bChromatic && ((AVBOITFlags & AVBOIT_FLAG_RGB) != 0);

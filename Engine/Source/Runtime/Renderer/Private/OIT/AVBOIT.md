@@ -22,7 +22,9 @@ with a camera-aligned froxel volume:
    virtual resolution and encodes its halving level as shift bits in each LUT entry
    (`AVBOITDefinitions.h`), so no CPU readback is needed. Empty depth ranges cost neither
    memory nor integration time, and effective slice density adapts to where transparent
-   content actually is.
+   content actually is. The curve is shaped at a 128-slice reference and subdivided
+   uniformly for any slice count (`MakeDepthCurve`): `CalculateGridZParams` treats the
+   distribution scale as slices per octave and degenerates at thousands of virtual slices.
 2. **Extinction splat prepass** - all translucent draws render at reduced resolution
    (`r.AVBOIT.PixelSize`, default 1/8th) with a slim material shader that evaluates opacity
    only and splats extinction (-log(1-a)) into the froxel volume with `InterlockedAdd`:
@@ -36,6 +38,11 @@ with a camera-aligned froxel volume:
    - wave merge (`r.AVBOIT.WaveMergeSplat`, SM6): lanes targeting the same froxel word sum
      their contributions and issue a single atomic, cutting contention under stacked
      particle overdraw; the merged add is bit-identical to per-fragment atomics.
+   - coverage: a froxel receives a triangle's full extinction when the triangle covers its
+     center. The optional `AVBOIT_SPLAT_COVERAGE` compile define (`AVBOITDefinitions.h`, off by
+     default) scales extinction by the covered fraction instead - 4x MSAA `SV_Coverage` on the
+     hardware paths, conservative rasterization with analytic edge coverage in the Nanite
+     software rasterizer - toggled at runtime with `r.AVBOIT.SplatCoverage`.
 3. **Integration** - a compute pass walks each froxel column front to back, merging scalar +
    RGB extinction, and writes a 3D **transmittance integral LUT** (RGBA8: rgb = per-channel
    transmittance). Each entry is the integral to the *near side* of its slice, excluding that
@@ -44,12 +51,15 @@ with a camera-aligned froxel volume:
 4. **Zero-transmittance early-out** - a compute pass conservatively reduces the
    zero-transmittance slice per 16x16 screen tile and emits one quad per tile; the quads are
    drawn (depth-write) into scene depth right before translucency (after everything else has
-   sampled depth), so HiZ kills every translucent pixel behind fully opaque smoke.
+   sampled depth), so HiZ kills every translucent pixel behind fully opaque smoke. Tiles whose
+   zero slice is the last slice group are skipped: it also holds every depth clamped past the
+   far plane, so it has no real far boundary.
 5. **Translucent base pass** - translucent draws render in *any* order at full resolution.
    Each pixel samples the LUT at its depth and outputs to three additive MRTs. The paper
    biases the sample -2 slices to clear the surface's own splat, which also skips the occluders
    a slice or two in front; here the LUT already excludes the sampled slice, so no bias is
-   needed and no real occluder is skipped:
+   needed and no real occluder is skipped. The weight is floored at the LUT's 1/255 step so a
+   pixel whose layers all read 0 still normalizes in the resolve:
    - MRT0: C_i * w_i (premultiplied color, weighted by sampled transmittance w_i = T(z_i))
    - MRT1: a_i * w_i (normalization denominator)
    - MRT2: -log(1 - a_i) (full-resolution accumulated extinction, RGB for colored glass)
@@ -71,7 +81,7 @@ Opaque + Nanite base pass, decals, SSAO
   v
 AVBOIT::InitViewResources             (occupancy -> warp LUT: GPU voxelize CS pair, or CPU
                                        bounds when r.AVBOIT.GPUOccupancy=0; async: volume clears)
-AVBOIT extinction splat prepass       (low res; EMeshPass::AVBOITExtinction + Nanite bin replay)
+AVBOIT extinction splat prepass       (low res; EMeshPass::AVBOITExtinction + Nanite SW/HW splat)
 AVBOIT integration CS                 (async: froxels -> 3D transmittance LUT + zero-trans slice)
   |
   v
@@ -116,9 +126,18 @@ Both paths share the froxel volume, the LUT, the base-pass MRT layout and the re
   The splat must derive the same transmittance the base pass writes, or the volume attenuates
   something the shading never agreed to - thin translucent shares `ThinTranslucentTransmittance.ush`
   with the base pass for exactly that reason.
-- **Nanite splats**: `Nanite::RenderTranslucencyExtinction` replays the translucency raster
-  bins (built by the main Nanite cull/raster pass) at the reduced viewport with the same slim
-  PS compiled against `FNaniteTranslucencyFactory` (vertex-shader cluster path).
+- **Nanite splats** (`r.AVBOIT.NaniteSWExtinction`):
+  - 0: `Nanite::RenderTranslucencyExtinction` replays the main cull's translucency raster bins at
+    the reduced viewport with the same slim PS compiled against `FNaniteTranslucencyFactory`
+    (vertex-shader cluster path).
+  - 2 (default, hybrid): a dedicated cull at froxel-grid resolution
+    (`RenderTranslucencyExtinctionSW`). Small clusters splat in the software rasterizer
+    (`EXTINCTION_SPLAT` permutation); large ones are hardware-replayed from that cull's own bins.
+    The replay rebinds the factory's raster metadata (`ExtinctionPass.NaniteTranslucency`) from
+    the cull it replays - the main cull's group metadata does not match the grid cull's bins.
+  - 1: the same cull with the size heuristic dropped, so every cluster splats in software except
+    those needing near/far plane clipping, which stay on the hardware replay like the standard
+    raster (the software rasterizer cannot clip).
 - **Sampling/accumulation**: Nanite translucency renders through the standard translucent
   base pass PS with `FNaniteTranslucencyFactory`, and the LUT lives in
   `FTranslucentBasePassUniformParameters` - so a single `TBasePassPS` permutation
@@ -181,10 +200,13 @@ pure-AVBOIT path unchanged.
 | `r.AVBOIT.AsyncCompute` | 1 | Volume clears + integration on the async queue (overlaps deferred lighting) |
 | `r.AVBOIT.WaveMergeSplat` | 1 | Wave-merge same-word splat contributions before the atomic (SM6 wave ops) |
 | `r.AVBOIT.GPUOccupancy` | 1 | Occupancy + warp LUT built on GPU from per-instance GPUScene bounds; 0 = CPU primitive bounds (A/B) |
+| `r.AVBOIT.NaniteSWExtinction` | 2 | Nanite extinction splat: 0 = main-pass bin replay, 1 = grid-resolution cull, software except clipping clusters, 2 = hybrid (see above). `.ShowStats` prints the cull's SW/HW cluster counts |
+| `r.AVBOIT.SplatCoverage` | 1 | Coverage-weighted splat on/off; only exists when `AVBOIT_SPLAT_COVERAGE` is compiled in |
 | `r.AVBOIT.EarlyOutThreshold` | 0.004 | Transmittance considered "zero" |
 | `r.AVBOIT.HighPrecisionLUT` | 0 | FP16 transmittance LUT instead of RGBA8 (banding comparisons) |
 | `r.AVBOIT.Visualize` | 0 | Debug overlays (see below). `.Slice` selects the viewed slice; `.ProbeX` / `.ProbeY` pin the curve/readout pixel (-1 = follow the mouse) |
 | `r.AVBOIT.DebugWeightOutput` | 0 | Accumulation term output, as the mean over the layers at each pixel: 1 weight, 2 EventAdd, 3 EventMul, 4 slice heat |
+| `r.AVBOIT.DumpGather` | command | Logs (`LogAVBOIT`) every translucent primitive the occupancy gather considers in the next frame, with its depth range or skip reason |
 
 ## Debug visualization (`r.AVBOIT.Visualize`)
 
@@ -205,7 +227,10 @@ pure-AVBOIT path unchanged.
 10. Extinction raster mode: software splat vs hardware replay per froxel column.
 
 All overlays composite onto scene color after translucency (before post processing, so they
-tonemap like the frame); they are unavailable in Test/Shipping.
+tonemap like the frame); they are unavailable in Test/Shipping. Translucency rendered to a
+separate target (after DOF, downsampled) is composited later in post processing, so while a
+per-pixel overlay (2-4, 7-10) is active the AVBOIT resolve outputs nothing (color 0, T = 1) and
+cannot cover it. The HUD and graphs (1, 5, 6) draw through ShaderPrint and are unaffected.
 
 `AccumNorm` should equal `1 - T` per channel: the weighted sum telescopes,
 `sum_i (1 - a_i) * W_i = sum_i (P_{i-1} - P_i) = 1 - T`, whenever the sampled weights match
@@ -238,7 +263,15 @@ visible inside the lit color term, the material self-composites.
   no fog and collapses to luminance when the RGB volume is off.
 - Occupancy is derived from bounds (instances on the GPU path, primitives on the CPU path)
   rather than a conservative rasterization of the actual geometry, so a large diagonal
-  instance still marks its whole depth range.
+  instance still marks its whole depth range. A camera inside large translucent bounds
+  (enclosing walls, volumes) saturates occupancy and leaves the plain 128-slice log curve with
+  no adaptive gain; marking from visible Nanite cluster bounds would restore it.
+- Translucency beyond `r.AVBOIT.MaxDistance` (or drawn outside its bounds) clamps into the last
+  slice group, which therefore gets no early-out.
+- Weights are sampled at froxel resolution (`r.AVBOIT.PixelSize`), so colour mixing at
+  silhouettes between overlapping layers steps at froxel size. `AVBOIT_SPLAT_COVERAGE` only
+  softens it (dense layers stay near-binary since T^coverage changes mostly at low coverage);
+  smaller pixel sizes or an exact full-resolution front layer are the real fixes.
 - The paper's per-word carry-over guard bits (10-bit fields for 8-bit values) are used for
   the RGB volume; the scalar volume accepts rare inter-word carry (saturation makes it
   benign past the overflow slice).

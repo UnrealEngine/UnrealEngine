@@ -33,7 +33,7 @@ static TAutoConsoleVariable<int32> CVarAVBOITNaniteSWExtinction(
 	2,
 	TEXT("AVBOIT: how Nanite translucent extinction is splatted into the froxel volume.\n")
 	TEXT(" 0: Replay the main-pass translucent raster bins through the hardware rasterizer (RenderTranslucencyExtinction).\n")
-	TEXT(" 1: Dedicated cull at froxel-grid resolution, every translucent cluster splats via software (compute).\n")
+	TEXT(" 1: Dedicated cull at froxel-grid resolution, every translucent cluster splats via software (compute) except near/far plane crossers.\n")
 	TEXT(" 2: Dedicated grid-resolution cull, hybrid - small clusters splat via software, large clusters are HW-replayed from the grid bins."),
 	ECVF_RenderThreadSafe
 );
@@ -688,7 +688,15 @@ void RenderTranslucencyExtinction(
 
 	FNaniteExtinctionPassParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteExtinctionPassParameters>();
 	PassParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
-	PassParameters->ExtinctionPass = ExtinctionPassUniformBuffer;
+
+	// The factory's raster metadata (ExtinctionPass.NaniteTranslucency) comes from the main cull; rebind it from the cull
+	// being replayed, or the hybrid grid cull's groups read the wrong HWCount and draw nothing.
+	{
+		FAVBOITExtinctionPassUniformParameters* ReplayExtinctionParameters = GraphBuilder.AllocParameters<FAVBOITExtinctionPassUniformParameters>();
+		*ReplayExtinctionParameters = *ExtinctionPassUniformBuffer->GetParameters().GetContents();
+		SetTranslucencyParameters(GraphBuilder, SceneRenderer.Scene, View, &RasterResults, ReplayExtinctionParameters->NaniteTranslucency);
+		PassParameters->ExtinctionPass = GraphBuilder.CreateUniformBuffer(ReplayExtinctionParameters);
+	}
 
 	// Shared with the front layer replay: indirect args in the vertex shader layout plus the raster and shading
 	// uniform buffers the factory's cluster fetch needs.
@@ -721,8 +729,9 @@ void RenderTranslucencyExtinction(
 	}
 
 	// UAV-only pass; a small dummy target keeps viewport/raster state well defined.
+	// Same sample count as the mesh splat pass.
 	FRDGTextureRef DummyTarget = GraphBuilder.CreateTexture(
-		FRDGTextureDesc::Create2D(GridSizeXY, PF_R8, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource),
+		FRDGTextureDesc::Create2D(GridSizeXY, PF_R8, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource, 1, AVBOIT_SPLAT_MSAA_SAMPLES),
 		TEXT("AVBOIT.NaniteExtinctionDummyTarget"));
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(DummyTarget, ERenderTargetLoadAction::ENoAction);
 
@@ -743,10 +752,13 @@ void RenderTranslucencyExtinction(
 			GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GEmptyVertexDeclaration.VertexDeclarationRHI;
 			GraphicsPSOInit.BlendState = TStaticBlendState<CW_NONE>::GetRHI();
 			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
-			GraphicsPSOInit.RasterizerState = GetStaticRasterizerState<true>(FM_Solid, CM_CW);
 
 			for (const FNaniteTranslucencyBin& TranslucencyBin : Context.TranslucencyBins)
 			{
+				// Same cull mode as the base pass replay: two-sided bins splat back faces too.
+				const bool bCullModeNone = TranslucencyBin.RasterPipeline.bIsTwoSided;
+				GraphicsPSOInit.RasterizerState = GetStaticRasterizerState<true>(FM_Solid, bCullModeNone ? CM_None : CM_CW);
+
 				FNaniteTranslucencyPassData* PassData = TranslucencyBin.RasterPipeline.TranslucencyPassData.Get();
 				if (PassData == nullptr || !PassData->AVBOITExtinctionVertexShader.IsValid() || !PassData->AVBOITExtinctionPixelShader.IsValid())
 				{
@@ -917,9 +929,7 @@ void RenderTranslucencyExtinctionSW(
 	// Bind the froxel-volume extinction uniform buffer so the EXTINCTION_SPLAT SW permutation resolves its atomics.
 	RasterContext.ExtinctionPassUniformBuffer = ExtinctionPassUniformBuffer;
 
-	// r.AVBOIT.NaniteSWExtinction: 1 = force every translucent cluster onto the SW splat; 2 = hybrid (SW for small
-	// clusters, HW replay of the grid bins for large ones). Only these two values reach here (UseNaniteSWExtinction
-	// gates the caller), so anything other than 2 is the force-SW mode.
+	// r.AVBOIT.NaniteSWExtinction: 1 = force SW (except clusters needing clipping), 2 = hybrid. Only 1 and 2 reach here.
 	const bool bHybridExtinction = CVarAVBOITNaniteSWExtinction.GetValueOnRenderThread() == 2;
 	const bool bShowStats = CVarAVBOITNaniteSWExtinctionShowStats.GetValueOnRenderThread() != 0;
 
@@ -949,20 +959,11 @@ void RenderTranslucencyExtinctionSW(
 		ExtinctionResults.VisibilityQuery,
 		*NaniteViews);
 
-	// Both the hybrid replay and the on-screen stats read this cull's own bins/group meta.
-	if (bHybridExtinction || bShowStats)
-	{
-		NaniteRenderer->ExtractResults(ExtinctionResults);
-	}
+	// Both the HW replay and the on-screen stats read this cull's own bins/group meta.
+	NaniteRenderer->ExtractResults(ExtinctionResults);
 
-	if (bHybridExtinction)
-	{
-		// Large (HW-classified) translucent clusters carry no visbuffer output and were not splatted by the SW
-		// dispatch above. Replay them into the froxel volume from this cull's own grid-resolution bins/args - the
-		// same HW extinction path as the main-pass replay, but far cheaper here because the grid LODs are coarse.
-		// A no-op if the size heuristic sent everything to SW (TranslucencyBins empty -> early return in the replay).
-		RenderTranslucencyExtinction(GraphBuilder, SceneRenderer, View, ExtinctionPassUniformBuffer, ExtinctionResults);
-	}
+	// Replay this cull's HW clusters (large ones in hybrid, near/far plane crossers in force-SW) from its grid bins.
+	RenderTranslucencyExtinction(GraphBuilder, SceneRenderer, View, ExtinctionPassUniformBuffer, ExtinctionResults);
 
 	if (bShowStats)
 	{

@@ -69,6 +69,9 @@ EARLYDEPTHSTENCIL
 void MainPS(
 	FVertexFactoryInterpolantsVSToPS Interpolants,
 	in INPUT_POSITION_QUALIFIERS float4 SvPosition : SV_Position
+#if AVBOIT_SPLAT_COVERAGE
+	, in uint SvCoverage : SV_Coverage
+#endif
 	OPTIONAL_IsFrontFace)
 {
 	ResolvedView = ResolveView();
@@ -85,7 +88,18 @@ void MainPS(
 
 	// SvPosition.w is the view-space depth of the pixel (perspective); SvPosition.xy is the grid coordinate
 	// (viewport is the froxel grid). The Nanite SW raster path feeds the same inputs to the same splat.
+#if AVBOIT_SPLAT_COVERAGE
+	// Fraction of the MSAA splat target's samples the triangle covers.
+	float Coverage = float(countbits(SvCoverage & ((1u << AVBOIT_SPLAT_MSAA_SAMPLES) - 1u))) / float(AVBOIT_SPLAT_MSAA_SAMPLES);
+	if (!(AVBOITFlags & AVBOIT_FLAG_SPLAT_COVERAGE))
+	{
+		// r.AVBOIT.SplatCoverage 0: binary, approximating the center sample test.
+		Coverage = Coverage >= 0.5f ? 1.0f : 0.0f;
+	}
+	AVBOITSplatMaterialExtinction(MaterialParameters, PixelMaterialInputs, uint2(SvPosition.xy), SvPosition.w, Coverage);
+#else
 	AVBOITSplatMaterialExtinction(MaterialParameters, PixelMaterialInputs, uint2(SvPosition.xy), SvPosition.w);
+#endif
 }
 
 #endif // MainPS

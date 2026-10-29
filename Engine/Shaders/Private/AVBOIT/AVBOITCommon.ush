@@ -138,9 +138,13 @@ float3 AVBOITSampleTransmittance(float4 SvPosition, float SceneDepth)
 	// then steps at cell boundaries. Linear keeps the occluders sharing the cell. XY stays filtered either way.
 	const float SampleSlice = (AVBOITFlags & AVBOIT_FLAG_SAMPLE_POINT_Z) ? floor(BiasedSlice) : BiasedSlice;
 
-	const float3 UVW = float3(AVBOITGridUVFromSVPosition(SvPosition), (SampleSlice + 0.5f) / float(AVBOITGridSize.z));
+	const float2 GridUV = AVBOITGridUVFromSVPosition(SvPosition);
+	const float W = (SampleSlice + 0.5f) / float(AVBOITGridSize.z);
 
-	return Texture3DSampleLevel(AVBOITTransmittanceLUT, View.SharedBilinearClampedSampler, UVW, 0).rgb;
+	const float3 Transmittance = Texture3DSampleLevel(AVBOITTransmittanceLUT, View.SharedBilinearClampedSampler, float3(GridUV, W), 0).rgb;
+
+	// Floor at the 8-bit LUT's smallest step: if every layer of a pixel read 0, the resolve could not normalize (black).
+	return max(Transmittance, AVBOIT_MIN_TRANSMITTANCE);
 }
 
 #endif // !AVBOIT_PARAMETERS_LOOSE
