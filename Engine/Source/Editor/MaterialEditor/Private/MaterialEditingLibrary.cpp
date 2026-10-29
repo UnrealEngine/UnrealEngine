@@ -2397,6 +2397,14 @@ FMaterialStatistics UMaterialEditingLibrary::GetStatistics(class UMaterialInterf
 		}
 		Resource->FinishCompilation();
 
+		// A failed compile leaves no shader map, so every count below would read as zero (and samplers as -1).
+		const TArray<FString>& CompileErrors = Resource->GetCompileErrors();
+		if (!CompileErrors.IsEmpty())
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Material '%s' failed to compile:\n%s"), *Material->GetPathName(), *FString::Join(CompileErrors, TEXT("\n"))));
+			return Result;
+		}
+
 		TArray<FMaterialStatsUtils::FShaderInstructionsInfo> InstructionInfos;
 		FMaterialStatsUtils::GetRepresentativeInstructionCounts(InstructionInfos, Resource);
 		for (const FMaterialStatsUtils::FShaderInstructionsInfo& Info : InstructionInfos)

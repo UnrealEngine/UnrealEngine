@@ -718,7 +718,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static UE_API TArray<FDebugShaderInfo> ListShaders(UMaterialInterface* Material);
 	
-	/** Returns statistics about the given material */
+	/**
+	 * Returns statistics about the given material, as last compiled. Does not recompile: call RecompileMaterial after graph edits.
+	 * Raises a script error listing the compile errors, and returns zeroed statistics, if the material failed to compile.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static UE_API FMaterialStatistics GetStatistics(UMaterialInterface* Material);
 
