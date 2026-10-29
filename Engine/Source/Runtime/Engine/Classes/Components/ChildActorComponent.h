@@ -188,7 +188,6 @@ public:
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 	ENGINE_API virtual void BeginDestroy() override;
 	ENGINE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
-	ENGINE_API virtual void PostRepNotifies() override;
 	static ENGINE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 	//~ End Object Interface.
 
@@ -212,6 +211,10 @@ public:
 
 	DECLARE_EVENT_OneParam(UChildActorComponent, FOnChildActorCreated, AActor*);
 	FOnChildActorCreated& OnChildActorCreated() { return OnChildActorCreatedDelegate; }
+
+	/** Raised on clients when the replicated ChildActor reference is applied, including late resolution of an initially unmapped reference. */
+	DECLARE_EVENT_OneParam(UChildActorComponent, FOnChildActorReplicated, AActor*);
+	FOnChildActorReplicated& OnChildActorReplicated() { return OnChildActorReplicatedDelegate; }
 
 	AActor* GetChildActor() const { return ChildActor; }
 	AActor* GetChildActorTemplate() const { return ChildActorTemplate; }
@@ -253,6 +256,7 @@ private:
 	ENGINE_API void OnChildActorDestroyed(AActor* Actor);
 
 	FOnChildActorCreated OnChildActorCreatedDelegate;
+	FOnChildActorReplicated OnChildActorReplicatedDelegate;
 };
 
 struct FActorParentComponentSetter

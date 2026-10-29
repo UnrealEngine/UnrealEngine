@@ -335,24 +335,6 @@ void FActorParentComponentSetter::Set(AActor* ChildActor, UChildActorComponent* 
 	ChildActor->ParentComponent = ParentComponent;
 }
 
-void UChildActorComponent::PostRepNotifies()
-{
-	Super::PostRepNotifies();
-
-	if (ChildActor)
-	{
-		FActorParentComponentSetter::Set(ChildActor, this);
-
-		ChildActorClass = ChildActor->GetClass();
-		ChildActorName = ChildActor->GetFName();
-	}
-	else
-	{
-		ChildActorClass = nullptr;
-		ChildActorName = NAME_None;
-	}
-}
-
 void UChildActorComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 {
 	Super::OnComponentDestroyed(bDestroyingHierarchy);
@@ -708,6 +690,21 @@ bool UChildActorComponent::IsLevelBeingRemoved() const
 void UChildActorComponent::OnRep_ChildActor()
 {
 	RegisterChildActorDestroyedDelegate();
+
+	if (ChildActor)
+	{
+		FActorParentComponentSetter::Set(ChildActor, this);
+
+		ChildActorClass = ChildActor->GetClass();
+		ChildActorName = ChildActor->GetFName();
+	}
+	else
+	{
+		ChildActorClass = nullptr;
+		ChildActorName = NAME_None;
+	}
+
+	OnChildActorReplicatedDelegate.Broadcast(ChildActor);
 }
 
 void UChildActorComponent::RegisterChildActorDestroyedDelegate()
