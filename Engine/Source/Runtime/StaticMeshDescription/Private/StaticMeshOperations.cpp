@@ -543,7 +543,17 @@ void FStaticMeshOperations::ConvertHardEdgesToSmoothGroup(const FMeshDescription
 			uint32 AvoidSmoothGroup = 0;
 			uint32 NeighborSmoothGroup = 0;
 			const uint32 LastSmoothGroupValue = (LastPolygonID == INDEX_NONE) ? 0 : PolygonSmoothGroup[LastPolygonID];
-			SourceMeshDescription.GetPolygonPerimeterEdges(CurrentPolygonID, PolygonEdges);
+			// Only adjacency is needed here, so gather the edges from the polygon's triangles rather than rebuilding its ordered
+			// perimeter, which asserts on polygons whose triangles do not form a simple disk (e.g. a perimeter that folds back on itself).
+			// Internal edges only connect back to this polygon and are skipped below.
+			PolygonEdges.Reset();
+			for (const FTriangleID TriangleID : SourceMeshDescription.GetPolygonTriangles(CurrentPolygonID))
+			{
+				for (const FEdgeID TriangleEdgeID : SourceMeshDescription.GetTriangleEdges(TriangleID))
+				{
+					PolygonEdges.AddUnique(TriangleEdgeID);
+				}
+			}
 			for (const FEdgeID& EdgeID : PolygonEdges)
 			{
 				bool bIsHardEdge = EdgeHardnesses[EdgeID];
