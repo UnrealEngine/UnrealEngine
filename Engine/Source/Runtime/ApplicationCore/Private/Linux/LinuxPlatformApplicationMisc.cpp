@@ -11,6 +11,7 @@
 #include "Unix/UnixFeedbackContext.h"
 #include "Linux/LinuxApplication.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/ScopeLock.h"
 #include "HAL/PlatformTime.h"
 
@@ -31,6 +32,9 @@ static FAutoConsoleVariableRef CVarWindowDestroyBackstopSeconds(
 	TEXT("Time to wait before destroying a window that was never released by the RHI."),
 	ECVF_RenderThreadSafe
 );
+
+static void DestroyWindowsReleasedByRHI();
+static FDelegateHandle GPreExitDestroyWindowsHandle;
 
 namespace
 {
@@ -458,6 +462,9 @@ bool FLinuxPlatformApplicationMisc::InitSDL()
 
 		GInitializedSDL = true;
 
+		// No frames pump during exit, so destroy already-closed windows here instead of leaving them on screen until TearDown.
+		GPreExitDestroyWindowsHandle = FCoreDelegates::OnPreExit.AddStatic(&DestroyWindowsReleasedByRHI);
+
 		// needs to come after GInitializedSDL, otherwise it will recurse here
 		if (!UE_BUILD_SHIPPING)
 		{
@@ -558,6 +565,41 @@ struct FDeferredHideWindow
 };
 static TArray<FDeferredHideWindow> GWindowsPendingHide;
 
+// Destroy windows whose RHI surface refs have all been released (the explicit sync point), or whose backstop timeout has elapsed.
+static void DestroyWindowsReleasedByRHI()
+{
+	TArray<SDL_Window*> DestroyedWindows;
+	{
+		FScopeLock Lock(&GRHIWindowRegistryCS);
+		const double Now = FPlatformTime::Seconds();
+		for (auto It = GRHIWindowRegistry.CreateIterator(); It; ++It)
+		{
+			FRHIWindowRegistryEntry& Entry = It.Value();
+			if (!Entry.bDestroyRequested)
+			{
+				continue;
+			}
+
+			const bool bRefsClear = (Entry.RefCount <= 0);
+			const bool bTimedOut = (Now - Entry.DestroyRequestedTime) >= GWindowDestroyBackstopSeconds;
+			if (bRefsClear || bTimedOut)
+			{
+				UE_CLOGF(bTimedOut && !bRefsClear, LogLinuxWindow, Warning,
+					"SDL_DestroyWindow(%p) firing on BACKSTOP timeout with %d RHI ref(s) still held -- possible leaked surface.",
+					Entry.Window, Entry.RefCount);
+				UE_LOGF(LogLinuxWindow, Verbose, "SDL_DestroyWindow(%p) (refs=%d, requested)", Entry.Window, Entry.RefCount);
+				DestroyedWindows.Add(Entry.Window);
+				It.RemoveCurrent();
+			}
+		}
+	}
+	// Destroy windows outside of the lock
+	for (SDL_Window* SDLWindow : DestroyedWindows)
+	{
+		SDL_DestroyWindow(SDLWindow);
+	}
+}
+
 void FLinuxPlatformApplicationMisc::TearDown()
 {
 	FGenericPlatformApplicationMisc::TearDown();
@@ -565,6 +607,9 @@ void FLinuxPlatformApplicationMisc::TearDown()
 	if (GInitializedSDL)
 	{
 		UE_LOGF(LogInit, Log, "Tearing down SDL.");
+
+		FCoreDelegates::OnPreExit.Remove(GPreExitDestroyWindowsHandle);
+		GPreExitDestroyWindowsHandle.Reset();
 
 		// SDL_DestroyWindow handles role + buffer teardown directly; pending hides are redundant.
 		GWindowsPendingHide.Empty();
@@ -774,42 +819,8 @@ void FLinuxPlatformApplicationMisc::PumpMessages( bool bFromMainLoop )
 			}
 		}
 
-		// Destroy windows whose RHI surface refs have all been released (the explicit sync point),
-		// or whose backstop timeout has elapsed. Edge-triggered on the refcount/flag, NOT a
-		// per-call decrement -- PumpMessages(true) is not reliably once-per-frame, which is exactly
-		// why the old fixed-frame countdown was unsound.
-		{
-			TArray<SDL_Window*> DestroyedWindows;
-			{
-				FScopeLock Lock(&GRHIWindowRegistryCS);
-				const double Now = FPlatformTime::Seconds();
-				for (auto It = GRHIWindowRegistry.CreateIterator(); It; ++It)
-				{
-					FRHIWindowRegistryEntry& Entry = It.Value();
-					if (!Entry.bDestroyRequested)
-					{
-						continue;
-					}
+		DestroyWindowsReleasedByRHI();
 
-					const bool bRefsClear = (Entry.RefCount <= 0);
-					const bool bTimedOut = (Now - Entry.DestroyRequestedTime) >= GWindowDestroyBackstopSeconds;
-					if (bRefsClear || bTimedOut)
-					{
-						UE_CLOGF(bTimedOut && !bRefsClear, LogLinuxWindow, Warning,
-							"SDL_DestroyWindow(%p) firing on BACKSTOP timeout with %d RHI ref(s) still held -- possible leaked surface.",
-							Entry.Window, Entry.RefCount);
-						UE_LOGF(LogLinuxWindow, Verbose, "SDL_DestroyWindow(%p) (refs=%d, requested)", Entry.Window, Entry.RefCount);
-						DestroyedWindows.Add(Entry.Window);
-						It.RemoveCurrent();
-					}
-				}
-			}
-			// Destroy windows outside of the lock
-			for (SDL_Window* SDLWindow : DestroyedWindows)
-			{
-				SDL_DestroyWindow(SDLWindow);
-			}
-		}
 		if (LinuxApplication)
 		{
 			LinuxApplication->SaveWindowPropertiesForEventLoop();
