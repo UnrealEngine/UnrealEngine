@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Cadence/CadenceStateCacheSubsystem.h"
+#include "Cadence/CadenceReports.h"
 
 #include "CadenceLog.h"
 #include "Cadence/CadenceSubsystem.h"
@@ -13,6 +14,8 @@
 #include "Math/UnrealMathUtility.h"
 #include "Algo/Sort.h"
 #include "DrawDebugHelpers.h"
+#include "Misc/Optional.h"
+#include "Misc/ScopeExit.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CadenceStateCacheSubsystem)
 
@@ -751,6 +754,27 @@ bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeState(const UObject* Ob
 		|| (LinearVelocity != nullptr && EnumHasAnyFlags(ComparedFields, ECadenceStateFields::LinearVelocity) && LinVelErr > CVarCadenceStateLinVelThreshold.GetValueOnGameThread())
 		|| (AngularVelocity != nullptr && EnumHasAnyFlags(ComparedFields, ECadenceStateFields::AngularVelocity) && AngVelErrDeg > CVarCadenceStateAngVelThreshold.GetValueOnGameThread());
 
+	/** Broadcast once this function is done with Reg and TrackedObject, so a listener may change the registry. */
+	TOptional<FCadenceCorrectionReport> Report;
+	if (UE::Cadence::Reports::IsEnabled())
+	{
+		Report.Emplace();
+		Report->World = GetWorld();
+		Report->Object = Object;
+		Report->LocalFrame = LocalFrame;
+		Report->ServerFrame = ServerFrame;
+		Report->PosErrCm = PosErr;
+		Report->RotErrDeg = RotErrDeg;
+		Report->bAboveThreshold = bDiverged;
+	}
+	ON_SCOPE_EXIT
+	{
+		if (Report.IsSet())
+		{
+			UE::Cadence::Reports::BroadcastCorrection(*Report);
+		}
+	};
+
 	if (CVarCadenceStateForceMispredict.GetValueOnGameThread() != 0)
 	{
 		bDiverged = true;
@@ -1029,6 +1053,25 @@ bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeOpaqueState(const UObje
 	}
 
 	const bool bMatches = Reg->Source->OpaqueStatesMatch_GameThread(Slot->State.Opaque, Bytes);
+	/** Broadcast once this function is done with Reg and Slot, so a listener may change the registry. */
+	TOptional<FCadenceCorrectionReport> Report;
+	if (UE::Cadence::Reports::IsEnabled())
+	{
+		Report.Emplace();
+		Report->World = GetWorld();
+		Report->Object = Object;
+		Report->LocalFrame = LocalFrame;
+		Report->bOpaque = true;
+		Report->bOpaqueMatched = bMatches;
+		Report->bAboveThreshold = !bMatches;
+	}
+	ON_SCOPE_EXIT
+	{
+		if (Report.IsSet())
+		{
+			UE::Cadence::Reports::BroadcastCorrection(*Report);
+		}
+	};
 	Slot->State.Opaque = TArray<uint8>(Bytes.GetData(), Bytes.Num());
 	Slot->bOpaqueAuthoritative = true;
 

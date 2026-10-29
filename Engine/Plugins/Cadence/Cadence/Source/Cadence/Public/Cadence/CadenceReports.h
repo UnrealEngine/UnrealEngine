@@ -1,0 +1,54 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "CoreTypes.h"
+#include "Delegates/Delegate.h"
+
+class UObject;
+class UWorld;
+
+/** One authoritative state a client compared with its prediction (cadence.Debug.Reports). */
+struct FCadenceCorrectionReport
+{
+	const UWorld* World = nullptr;
+	const UObject* Object = nullptr;
+	uint64 LocalFrame = 0;
+	int32 ServerFrame = 0;
+	/** Distance between the predicted and the server's position at that frame; 0 for opaque state. */
+	double PosErrCm = 0.0;
+	/** Angle between the predicted and the server's rotation at that frame; 0 for opaque state. */
+	double RotErrDeg = 0.0;
+	/** Opaque state (Verse <predicts> vars): only whether it matched is known. */
+	bool bOpaque = false;
+	bool bOpaqueMatched = false;
+	/** Past the state cache's thresholds (or, for opaque state, not matching), before ResimAlways or ForceMispredict force a resim anyway. */
+	bool bAboveThreshold = false;
+};
+
+/** One game-thread resim a client ran (cadence.Debug.Reports). */
+struct FCadenceResimReport
+{
+	const UWorld* World = nullptr;
+	uint64 RewindFrame = 0;
+	uint64 HeadFrame = 0;
+	/** Recorded frames replayed to get back to the head; 0 when the correction landed on the live slot. */
+	int32 ReplayedFrames = 0;
+	int32 NumTargets = 0;
+	/** Wall-clock time the rewind, partial step and replay took. */
+	double CpuSeconds = 0.0;
+};
+
+/** Reports of what Cadence corrected and replayed, for measuring how predictions hold up (cadence.Debug.Reports, default 0 = no reports). */
+namespace UE::Cadence::Reports
+{
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnCorrection, const FCadenceCorrectionReport&);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnResim, const FCadenceResimReport&);
+
+	CADENCE_API bool IsEnabled();
+	CADENCE_API FOnCorrection& OnCorrection();
+	CADENCE_API FOnResim& OnResim();
+
+	/** Broadcasts when IsEnabled(). */
+	CADENCE_API void BroadcastCorrection(const FCadenceCorrectionReport& Report);
+	CADENCE_API void BroadcastResim(const FCadenceResimReport& Report);
+}

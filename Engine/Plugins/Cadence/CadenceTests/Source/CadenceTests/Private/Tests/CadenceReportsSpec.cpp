@@ -1,0 +1,382 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "CadenceTestWorlds.h"
+
+#include "Cadence/CadenceReports.h"
+#include "Cadence/CadenceStateCacheSubsystem.h"
+#include "Cadence/CadenceSubsystem.h"
+#include "Components/SceneComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "Misc/AutomationTest.h"
+
+#if WITH_EDITOR
+#if WITH_AUTOMATION_WORKER
+
+namespace UE::Cadence::Tests::Private::ReportsSpec
+{
+	/** A tracked source with one byte of opaque state, standing in for state a source caches beyond its transform (Verse <predicts> vars). */
+	class FOpaqueSource : public ICadenceStateSource
+	{
+	public:
+		explicit FOpaqueSource(AActor* InActor)
+			: Actor(InActor)
+		{
+		}
+
+		uint8 Value = 3;
+
+		virtual bool ReadState_GameThread(FCadenceBodyState& OutState) const override
+		{
+			if (!Actor.IsValid())
+			{
+				return false;
+			}
+			OutState.X = Actor->GetActorLocation();
+			OutState.R = Actor->GetActorQuat();
+			return true;
+		}
+		virtual bool RestoreState_GameThread(const FCadenceBodyState& State) override
+		{
+			return Actor.IsValid() && Actor->SetActorLocationAndRotation(State.X, State.R);
+		}
+		virtual bool IsValid_GameThread() const override
+		{
+			return Actor.IsValid();
+		}
+		virtual void SaveOpaqueState_GameThread(TArray<uint8>& OutBytes) const override
+		{
+			OutBytes = { Value };
+		}
+		virtual void LoadOpaqueState_GameThread(TConstArrayView<uint8> Bytes) override
+		{
+			Value = Bytes.Num() > 0 ? Bytes[0] : 0;
+		}
+
+	private:
+		TWeakObjectPtr<AActor> Actor;
+	};
+
+	static AActor* SpawnTrackableActor(UWorld& World, const FVector& Location)
+	{
+		AActor* Actor = World.SpawnActor<AActor>();
+		if (Actor == nullptr)
+		{
+			return nullptr;
+		}
+		USceneComponent* Root = NewObject<USceneComponent>(Actor, TEXT("Root"));
+		Actor->SetRootComponent(Root);
+		Root->RegisterComponent();
+		Actor->SetActorLocation(Location);
+		return Actor;
+	}
+}
+
+/** cadence.Debug.Reports: what a client reports when it compares server state with its prediction, and when it resimulates. */
+BEGIN_DEFINE_SPEC(FCadenceReportsSpec, "Cadence.Tests.Reports", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	UE::Cadence::Tests::FFixture Fixture;
+	TArray<FCadenceCorrectionReport> Corrections;
+	TArray<FCadenceResimReport> Resims;
+	FDelegateHandle CorrectionHandle;
+	FDelegateHandle ResimHandle;
+	UCadenceStateCacheSubsystem* StateCache = nullptr;
+
+	/** Sets the cvar, makes the worlds, waits for Cadence on both sides and listens; false (with an error) if it can't. */
+	bool SetUpReports(int32 ReportsCVar);
+
+	/** A recent client frame whose slot has a server stamp, and the server frame that maps onto it; false if none. */
+	bool FindStampedFrame(int32 FramesBack, uint64& OutLocalFrame, int32& OutServerFrame) const;
+END_DEFINE_SPEC(FCadenceReportsSpec)
+
+bool FCadenceReportsSpec::SetUpReports(int32 ReportsCVar)
+{
+	Fixture.CVars.SetInt(TEXT("cadence.Debug.Reports"), ReportsCVar);
+	if (!Fixture.SetUp(*this, UE::Cadence::Tests::FFixtureOptions()))
+	{
+		return false;
+	}
+	const bool bEngaged = Fixture.TickUntil([this]()
+	{
+		return UCadenceSubsystem::GetActiveFor(Fixture.ServerContext.World) != nullptr && UCadenceSubsystem::GetActiveFor(Fixture.ClientContext.World) != nullptr;
+	}, 300);
+	StateCache = UCadenceStateCacheSubsystem::GetActiveFor(Fixture.ClientContext.World);
+	if (!bEngaged || StateCache == nullptr)
+	{
+		AddError(TEXT("Cadence didn't engage on the client within 300 ticks"));
+		return false;
+	}
+	CorrectionHandle = UE::Cadence::Reports::OnCorrection().AddLambda([this](const FCadenceCorrectionReport& Report) { Corrections.Add(Report); });
+	ResimHandle = UE::Cadence::Reports::OnResim().AddLambda([this](const FCadenceResimReport& Report) { Resims.Add(Report); });
+	return true;
+}
+
+bool FCadenceReportsSpec::FindStampedFrame(int32 FramesBack, uint64& OutLocalFrame, int32& OutServerFrame) const
+{
+	const UWorld* ClientWorld = Fixture.ClientContext.World;
+	const uint64 Current = UCadenceSubsystem::GetCadenceFrameNumber(ClientWorld);
+	const double StepSeconds = UCadenceSubsystem::GetPhysicsStepSeconds(ClientWorld);
+	for (int32 Back = FramesBack; Back < FramesBack + 8 && static_cast<uint64>(Back) < Current; ++Back)
+	{
+		const uint64 Frame = Current - Back;
+		const FCadenceFrameMeta* Meta = StateCache->FindFrameMeta(Frame);
+		if (Meta == nullptr || Meta->ServerStamp == INDEX_NONE || StepSeconds <= 0.0)
+		{
+			continue;
+		}
+		const int32 ServerFrame = static_cast<int32>(UCadenceSubsystem::EncodeStamp(Meta->ServerStamp, Meta->CarrySeconds / StepSeconds));
+		uint64 Mapped = 0;
+		if (StateCache->MapServerFrameToLocal(ServerFrame, Mapped))
+		{
+			OutLocalFrame = Mapped;
+			OutServerFrame = ServerFrame;
+			return true;
+		}
+	}
+	return false;
+}
+
+void FCadenceReportsSpec::Define()
+{
+	using namespace UE::Cadence::Tests::Private::ReportsSpec;
+
+	AfterEach([this]()
+	{
+		UE::Cadence::Reports::OnCorrection().Remove(CorrectionHandle);
+		UE::Cadence::Reports::OnResim().Remove(ResimHandle);
+		Corrections.Reset();
+		Resims.Reset();
+		StateCache = nullptr;
+		Fixture.TearDown();
+	});
+
+	It("reports a client's position and rotation error against the server's state, and the resim it queued", [this]()
+	{
+		if (!SetUpReports(1))
+		{
+			return;
+		}
+		UWorld* ClientWorld = Fixture.ClientContext.World;
+		const FVector Location(100.0, 0.0, 50.0);
+		AActor* Actor = SpawnTrackableActor(*ClientWorld, Location);
+		if (Actor == nullptr || StateCache->RegisterActorSource(Actor) == INDEX_NONE)
+		{
+			AddError(TEXT("Couldn't track an actor on the client"));
+			return;
+		}
+		Fixture.Tick(10);
+
+		uint64 LocalFrame = 0;
+		int32 ServerFrame = 0;
+		if (!FindStampedFrame(2, LocalFrame, ServerFrame))
+		{
+			AddError(TEXT("No recent client frame with a server stamp"));
+			return;
+		}
+		const FQuat ServerRotation(FVector::UpVector, UE_DOUBLE_HALF_PI);
+		StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame, Location + FVector(200.0, 0.0, 0.0), ServerRotation, nullptr, nullptr, nullptr);
+
+		if (Corrections.Num() != 1)
+		{
+			AddError(FString::Printf(TEXT("Expected one correction report, got %d"), Corrections.Num()));
+			return;
+		}
+		const FCadenceCorrectionReport& Correction = Corrections[0];
+		TestTrue(TEXT("The client world"), Correction.World == ClientWorld);
+		TestTrue(TEXT("The tracked actor"), Correction.Object == Actor);
+		TestEqual(TEXT("The local frame the server frame maps to"), Correction.LocalFrame, LocalFrame);
+		TestEqual(TEXT("The server frame"), Correction.ServerFrame, ServerFrame);
+		TestEqual(TEXT("200 cm of position error"), Correction.PosErrCm, 200.0, 0.01);
+		TestEqual(TEXT("90 degrees of rotation error"), Correction.RotErrDeg, 90.0, 0.01);
+		TestFalse(TEXT("Not opaque state"), Correction.bOpaque);
+		TestTrue(TEXT("Above the state cache's thresholds"), Correction.bAboveThreshold);
+
+		Fixture.Tick(3);
+		const FCadenceResimReport* Resim = Resims.FindByPredicate([ClientWorld](const FCadenceResimReport& Report) { return Report.World == ClientWorld; });
+		if (Resim == nullptr)
+		{
+			AddError(TEXT("No resim report from the client"));
+			return;
+		}
+		TestEqual(TEXT("The resim rewinds to the corrected frame"), Resim->RewindFrame, LocalFrame);
+		TestTrue(TEXT("The head is at or past the rewind frame"), Resim->HeadFrame + 1 >= Resim->RewindFrame);
+		TestEqual(TEXT("Replays every recorded frame from the rewind frame to the head"), static_cast<uint64>(Resim->ReplayedFrames), Resim->HeadFrame + 1 - Resim->RewindFrame);
+		TestTrue(TEXT("At least the corrected actor is a target"), Resim->NumTargets >= 1);
+		TestTrue(TEXT("Measured some CPU time, under a second"), Resim->CpuSeconds > 0.0 && Resim->CpuSeconds < 1.0);
+		AddInfo(FString::Printf(TEXT("Resim over %d frame(s) took %.9f s"), Resim->ReplayedFrames, Resim->CpuSeconds));
+	});
+
+	It("reports a state within the thresholds as not above them", [this]()
+	{
+		if (!SetUpReports(1))
+		{
+			return;
+		}
+		const FVector Location(0.0, 100.0, 50.0);
+		AActor* Actor = SpawnTrackableActor(*Fixture.ClientContext.World, Location);
+		if (Actor == nullptr || StateCache->RegisterActorSource(Actor) == INDEX_NONE)
+		{
+			AddError(TEXT("Couldn't track an actor on the client"));
+			return;
+		}
+		Fixture.Tick(10);
+		uint64 LocalFrame = 0;
+		int32 ServerFrame = 0;
+		if (!FindStampedFrame(2, LocalFrame, ServerFrame))
+		{
+			AddError(TEXT("No recent client frame with a server stamp"));
+			return;
+		}
+		StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame, Location + FVector(0.001, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr);
+		if (Corrections.Num() != 1)
+		{
+			AddError(FString::Printf(TEXT("Expected one correction report, got %d"), Corrections.Num()));
+			return;
+		}
+		TestEqual(TEXT("A thousandth of a centimetre"), Corrections[0].PosErrCm, 0.001, 0.0001);
+		TestFalse(TEXT("Not above the thresholds"), Corrections[0].bAboveThreshold);
+	});
+
+	It("reports whether opaque state matched", [this]()
+	{
+		if (!SetUpReports(1))
+		{
+			return;
+		}
+		UWorld* ClientWorld = Fixture.ClientContext.World;
+		AActor* Actor = SpawnTrackableActor(*ClientWorld, FVector(0.0, 0.0, 50.0));
+		if (Actor == nullptr || StateCache->RegisterSource(MakeShared<FOpaqueSource>(Actor), Actor) == INDEX_NONE)
+		{
+			AddError(TEXT("Couldn't track an opaque source on the client"));
+			return;
+		}
+		Fixture.Tick(10);
+		const uint64 Current = UCadenceSubsystem::GetCadenceFrameNumber(ClientWorld);
+		TArray<uint8> Cached;
+		if (Current < 3 || !StateCache->ReadOpaqueState(Actor, Current - 2, Cached) || !StateCache->ReadOpaqueState(Actor, Current - 3, Cached))
+		{
+			AddError(TEXT("No cached opaque state"));
+			return;
+		}
+
+		const uint8 Matching[] = { 3 };
+		const uint8 Different[] = { 7 };
+		StateCache->TryConsumeAuthoritativeOpaqueState(Actor, Current - 2, Matching);
+		StateCache->TryConsumeAuthoritativeOpaqueState(Actor, Current - 3, Different);
+		if (Corrections.Num() != 2)
+		{
+			AddError(FString::Printf(TEXT("Expected two correction reports, got %d"), Corrections.Num()));
+			return;
+		}
+		TestTrue(TEXT("Matching: the client world and the actor"), Corrections[0].World == ClientWorld && Corrections[0].Object == Actor);
+		TestEqual(TEXT("Matching: the local frame"), Corrections[0].LocalFrame, Current - 2);
+		TestTrue(TEXT("Matching: opaque"), Corrections[0].bOpaque);
+		TestTrue(TEXT("Matching: matched"), Corrections[0].bOpaqueMatched);
+		TestFalse(TEXT("Matching: not above the thresholds"), Corrections[0].bAboveThreshold);
+		TestTrue(TEXT("Different: opaque"), Corrections[1].bOpaque);
+		TestFalse(TEXT("Different: not matched"), Corrections[1].bOpaqueMatched);
+		TestTrue(TEXT("Different: above the thresholds"), Corrections[1].bAboveThreshold);
+	});
+
+	It("reports a correction once the server's state is stored, so a listener may untrack the source", [this]()
+	{
+		if (!SetUpReports(1))
+		{
+			return;
+		}
+		const FVector Location(-100.0, 0.0, 50.0);
+		AActor* Actor = SpawnTrackableActor(*Fixture.ClientContext.World, Location);
+		const int32 SourceId = Actor ? StateCache->RegisterActorSource(Actor) : INDEX_NONE;
+		if (SourceId == INDEX_NONE)
+		{
+			AddError(TEXT("Couldn't track an actor on the client"));
+			return;
+		}
+		Fixture.Tick(10);
+		uint64 LocalFrame = 0;
+		int32 ServerFrame = 0;
+		if (!FindStampedFrame(2, LocalFrame, ServerFrame))
+		{
+			AddError(TEXT("No recent client frame with a server stamp"));
+			return;
+		}
+		bool bStoredWhenReported = false;
+		const FDelegateHandle Handle = UE::Cadence::Reports::OnCorrection().AddLambda([this, SourceId, &bStoredWhenReported](const FCadenceCorrectionReport& Report)
+		{
+			TArray<UObject*> Authoritative;
+			StateCache->GetAuthoritativeObjectsAtFrame(Report.LocalFrame, Authoritative);
+			bStoredWhenReported = Authoritative.Contains(Report.Object);
+			StateCache->UnregisterSource(SourceId);
+		});
+		StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame, Location + FVector(200.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr);
+		UE::Cadence::Reports::OnCorrection().Remove(Handle);
+		TestTrue(TEXT("The server's state was in the slot when the correction was reported"), bStoredWhenReported);
+		TestFalse(TEXT("The listener untracked the source"), StateCache->IsTracked(Actor));
+		Fixture.Tick(3);
+	});
+
+	It("reports an opaque correction once the server's state is stored, so a listener may untrack the source", [this]()
+	{
+		if (!SetUpReports(1))
+		{
+			return;
+		}
+		UWorld* ClientWorld = Fixture.ClientContext.World;
+		AActor* Actor = SpawnTrackableActor(*ClientWorld, FVector(0.0, -100.0, 50.0));
+		const int32 SourceId = Actor ? StateCache->RegisterSource(MakeShared<FOpaqueSource>(Actor), Actor) : INDEX_NONE;
+		if (SourceId == INDEX_NONE)
+		{
+			AddError(TEXT("Couldn't track an opaque source on the client"));
+			return;
+		}
+		Fixture.Tick(10);
+		const uint64 Frame = UCadenceSubsystem::GetCadenceFrameNumber(ClientWorld) - 2;
+		TArray<uint8> Cached;
+		if (!StateCache->ReadOpaqueState(Actor, Frame, Cached))
+		{
+			AddError(TEXT("No cached opaque state"));
+			return;
+		}
+		TArray<uint8> StoredWhenReported;
+		const FDelegateHandle Handle = UE::Cadence::Reports::OnCorrection().AddLambda([this, SourceId, &StoredWhenReported](const FCadenceCorrectionReport& Report)
+		{
+			StateCache->ReadOpaqueState(Report.Object, Report.LocalFrame, StoredWhenReported);
+			StateCache->UnregisterSource(SourceId);
+		});
+		const uint8 Different[] = { 7 };
+		StateCache->TryConsumeAuthoritativeOpaqueState(Actor, Frame, Different);
+		UE::Cadence::Reports::OnCorrection().Remove(Handle);
+		TestTrue(TEXT("The server's opaque state was in the slot when the correction was reported"), StoredWhenReported.Num() == 1 && StoredWhenReported[0] == 7);
+		TestFalse(TEXT("The listener untracked the source"), StateCache->IsTracked(Actor));
+		Fixture.Tick(3);
+	});
+
+	It("reports nothing while the reports cvar is off", [this]()
+	{
+		if (!SetUpReports(0))
+		{
+			return;
+		}
+		const FVector Location(100.0, 100.0, 50.0);
+		AActor* Actor = SpawnTrackableActor(*Fixture.ClientContext.World, Location);
+		if (Actor == nullptr || StateCache->RegisterActorSource(Actor) == INDEX_NONE)
+		{
+			AddError(TEXT("Couldn't track an actor on the client"));
+			return;
+		}
+		Fixture.Tick(10);
+		uint64 LocalFrame = 0;
+		int32 ServerFrame = 0;
+		if (!FindStampedFrame(2, LocalFrame, ServerFrame))
+		{
+			AddError(TEXT("No recent client frame with a server stamp"));
+			return;
+		}
+		StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame, Location + FVector(200.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr);
+		Fixture.Tick(3);
+		TestEqual(TEXT("No correction reports"), Corrections.Num(), 0);
+		TestEqual(TEXT("No resim reports"), Resims.Num(), 0);
+	});
+}
+
+#endif // WITH_AUTOMATION_WORKER
+#endif // WITH_EDITOR

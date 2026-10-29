@@ -6,6 +6,7 @@
 #include "Algo/Sort.h"
 #include "Cadence/CadenceAccumulator.h"
 #include "Cadence/CadenceClientManager.h"
+#include "Cadence/CadenceReports.h"
 #include "Cadence/CadenceInputSubsystem.h"
 #include "Cadence/CadenceStateCacheSubsystem.h"
 #include "Cadence/CadencePawnTrackingProvider.h"
@@ -2956,9 +2957,26 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 		return;
 	}
 
+	const uint64 ResimStartCycles = UE::Cadence::Reports::IsEnabled() ? FPlatformTime::Cycles64() : 0;
+	auto ReportResim = [World, RewindFrame, LiveHeadFrame, NumTargets = Targets.Num(), ResimStartCycles](int32 ReplayedFrames)
+	{
+		if (UE::Cadence::Reports::IsEnabled())
+		{
+			FCadenceResimReport Report;
+			Report.World = World;
+			Report.RewindFrame = RewindFrame;
+			Report.HeadFrame = LiveHeadFrame;
+			Report.ReplayedFrames = ReplayedFrames;
+			Report.NumTargets = NumTargets;
+			Report.CpuSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - ResimStartCycles);
+			UE::Cadence::Reports::BroadcastResim(Report);
+		}
+	};
+
 	/** Slot Head+1 is the live state, so restoring it applies the correction with nothing to replay. */
 	if (RewindFrame == NextFrame)
 	{
+		ON_SCOPE_EXIT{ ReportResim(0); };
 		FCadenceReplayScope HeadScope(*World, StateCache);
 		TArray<UObject*> Restored;
 		TArray<UObject*> Skipped;
@@ -3001,6 +3019,7 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 
 	ReplayGameThreadToHead(ReplayContext, RewindFrame);
 	EndGameThreadReplay(ReplayContext);
+	ReportResim(static_cast<int32>(NextFrame - RewindFrame));
 
 	++DriverStats.GameThreadResims;
 	++DriverStats.TotalGameThreadResims;
