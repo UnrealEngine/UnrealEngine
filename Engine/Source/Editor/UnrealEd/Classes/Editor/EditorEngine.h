@@ -1001,13 +1001,12 @@ protected:
 	UNREALED_API virtual void ProcessToggleFreezeCommand(UWorld* InWorld) override;
 	UNREALED_API virtual void ProcessToggleFreezeStreamingCommand(UWorld* InWorld) override;
 	UNREALED_API virtual void HandleBrowseToDefaultMapFailure(FWorldContext& Context, const FString& TextURL, const FString& Error) override;
+	UNREALED_API virtual bool NetworkRemapPath(UNetConnection* Connection, FString& Str, bool bReading = true) override;
+	UNREALED_API virtual bool NetworkRemapPath(UPendingNetGame* PendingNetGame, FString& Str, bool bReading = true) override;
 private:
 	UNREALED_API virtual void RemapGamepadControllerIdForPIE(class UGameViewportClient* GameViewport, int32 &ControllerId) override;
 	UNREALED_API virtual TSharedPtr<SViewport> GetGameViewportWidget() const override;
 	UNREALED_API virtual void TriggerStreamingDataRebuild() override;
-
-	UNREALED_API virtual bool NetworkRemapPath(UNetConnection* Connection, FString& Str, bool bReading = true) override;
-	UNREALED_API virtual bool NetworkRemapPath(UPendingNetGame* PendingNetGame, FString& Str, bool bReading = true) override;
 
 	UNREALED_API virtual bool AreEditorAnalyticsEnabled() const override;
 	UNREALED_API virtual void CreateStartupAnalyticsAttributes(TArray<FAnalyticsEventAttribute>& StartSessionAttributes) const override;
