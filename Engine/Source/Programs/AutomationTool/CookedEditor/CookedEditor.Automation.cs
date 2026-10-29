@@ -884,14 +884,9 @@ public class MakeCookedEditor : BuildCommand
 
 	protected void StageIniPathArray(ProjectParams Params, DeploymentContext SC, string IniKey, DirectoryReference BaseDirectory, ModifyStageContext Context)
 	{
-		HashSet<string> Entries = new HashSet<string>();
-
-		// read the ini for all platforms, and merge together to remove duplicates
-		foreach (UnrealTargetPlatform Platform in UnrealTargetPlatform.GetValidPlatforms())
-		{
-			ConfigHelper PlatformHelper = new ConfigHelper(Platform, ProjectFile, bIsCookedCooker);
-			Entries.UnionWith(ConfigHelper.GetArray(IniKey));
-		}
+		// read the staged platform's ini (not the host's), so platform-specific entries apply when staging on another host
+		ConfigHelper PlatformHelper = new ConfigHelper(SC.StageTargetPlatform.PlatformType, ProjectFile, bIsCookedCooker);
+		HashSet<string> Entries = new HashSet<string>(PlatformHelper.GetArray(IniKey));
 
 		foreach (string Entry in Entries)
 		{
