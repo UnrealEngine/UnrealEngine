@@ -8,6 +8,7 @@
 #include "NaniteDefinitions.h"
 #include "NaniteEncodeShared.h"
 #include "Nanite/NaniteFixupChunk.h"
+#include "Algo/AnyOf.h"
 
 
 namespace Nanite
@@ -224,6 +225,29 @@ void CalculatePageDependenciesAndFixups(
 			check(!GroupFixup.PageDependencyRangeKey.HasStreamingPages());
 
 			check(GroupFixup.ParentFixups.Num() == 0);
+		}
+	}
+
+	// Root pages are never in reconsider lists, so the runtime relies on the last page of a group spanning root and streaming pages to depend on a root page. 
+	// Ray tracing installs the root pages of a resource together, so this guarantees the group's root pages are installed before its last page.
+	for (uint32 PageIndex = Resources.NumRootPages; PageIndex < NumPages; PageIndex++)
+	{
+		for (const FGroupFixup& GroupFixup : PageFixups[PageIndex].GroupFixups)
+		{
+			bool bHasRootPages = false;
+			Resources.ForEachPage(GroupFixup.PageDependencyRangeKey, [&Resources, &bHasRootPages](uint32 GroupPageIndex)
+				{
+					bHasRootPages |= Resources.IsRootPage(GroupPageIndex);
+				});
+
+			if (bHasRootPages)
+			{
+				const bool bDependsOnRootPage = Algo::AnyOf(PageDependencies[PageIndex], [&Resources](uint16 DependencyPageIndex)
+					{
+						return Resources.IsRootPage(DependencyPageIndex);
+					});
+				checkf(bDependsOnRootPage, TEXT("Page %u owns the fixup of group %u which spans root pages, but doesn't depend on any root page."), PageIndex, GroupFixup.GroupIndex);
+			}
 		}
 	}
 #endif
