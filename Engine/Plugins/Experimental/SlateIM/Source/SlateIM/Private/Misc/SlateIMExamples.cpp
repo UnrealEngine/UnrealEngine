@@ -1658,18 +1658,17 @@ void FSlateIMTestWidget::DrawTabs()
 	SlateIM::Spacer(FVector2D(1.f, 20.f));
 	{
 		SlateIM::Text(TEXT("Dynamic Tabs"));
+		SlateIM::Text(TEXT("Dock a tab elsewhere or pull it out of the window, then show or hide another tab: it stays where you put it."));
 		SlateIM::BeginHorizontalStack();
-		if (SlateIM::Button(TEXT("Add Tab")))
+		for (int32 i = 0; i < UE_ARRAY_COUNT(bDynamicTabsShown); i++)
 		{
-			SlateIM::ActivateTab(*FString::Printf(TEXT("DynamicTab%d"), DynamicTabCount));
-			++DynamicTabCount;
-		}
-		if (SlateIM::Button(TEXT("Remove Tab")))
-		{
-			DynamicTabCount = FMath::Max(0, DynamicTabCount - 1);
+			if (SlateIM::CheckBox(FString::Printf(TEXT("Tab %d"), i + 1), bDynamicTabsShown[i]) && bDynamicTabsShown[i])
+			{
+				SlateIM::ActivateTab(*FString::Printf(TEXT("DynamicTab%d"), i));
+			}
 		}
 		SlateIM::EndHorizontalStack();
-		
+
 		SlateIM::HAlign(HAlign_Fill);
 		SlateIM::VAlign(VAlign_Fill);
 		SlateIM::Fill();
@@ -1677,8 +1676,13 @@ void FSlateIMTestWidget::DrawTabs()
 		{
 			SlateIM::BeginTabStack();
 			{
-				for (int32 i = 0; i < DynamicTabCount; i++)
+				for (int32 i = 0; i < UE_ARRAY_COUNT(bDynamicTabsShown); i++)
 				{
+					if (!bDynamicTabsShown[i])
+					{
+						continue;
+					}
+
 					if (SlateIM::BeginTab(*FString::Printf(TEXT("DynamicTab%d"), i), {.TabTitle = FText::Format(INVTEXT("Tab {0}"), FText::AsNumber(i + 1))}))
 					{
 						SlateIM::Text(FString::Printf(TEXT("Tab %d Content"), i + 1));

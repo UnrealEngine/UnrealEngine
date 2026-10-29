@@ -51,7 +51,18 @@ public:
 	UE_API TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args);
 	UE_API TSharedPtr<SDockTab> ReuseTab(const FTabId& TabId) const;
 
+	/** Tab of this group with this id, wherever it is in the group's children */
+	UE_API TSharedPtr<SImTab> FindTab(const FName& TabId) const;
+
 private:
+	/** Closes the tab, removes it from the declared layout and releases it */
+	void RemoveTab(const FName& TabId);
+
+	/** Inserts the tab in the live layout next to a live tab of its declared stack, or of the group. Returns false if there is no live tab. */
+	bool InsertTabInLiveLayout(const FName& TabId);
+
+	bool IsTabLive(const FName& TabId) const;
+
 	struct FImTab
 	{
 		FName TabId = NAME_None;
@@ -66,9 +77,21 @@ private:
 	TSharedPtr<FTabManager::FLayout> TabLayout;
 	TArray<FImTabLayoutNode> WorkingLayoutNodeStack;
 	TArray<FImTab> Tabs;
+
+	/** Tabs of the group by id, to reuse a tab when its position changes */
+	TMap<FName, TSharedPtr<SImTab>> TabsById;
+
+	/** Tab ids of the last update, to find the tabs added and removed */
+	TArray<FName> PreviousTabIds;
+
 	FName TabGroupId = NAME_None;
 	float CurrentSizeCoefficient = 1.f;
+
+	/** Whether the structure of the declared layout (splitters, stacks) changed since the last restore */
 	bool bIsLayoutUpToDate = false;
+
+	/** Whether the declared layout was restored once: tabs are then added to and removed from the live layout, which the user may have changed */
+	bool bHasRestoredLayout = false;
 };
 
 #undef UE_API

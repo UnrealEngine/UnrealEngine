@@ -33,7 +33,45 @@ public:
 	{
 		return ForegroundTabId.TabType == TabId;
 	}
+
+	void RemoveTab(const FName& TabId)
+	{
+		Tabs.RemoveAll([TabId](const FTabManager::FTab& Tab)
+		{
+			return Tab.TabId.TabType == TabId;
+		});
+
+		if (ForegroundTabId.TabType == TabId)
+		{
+			ForegroundTabId = Tabs.IsEmpty() ? FTabId(NAME_None) : Tabs[0].TabId;
+		}
+	}
 };
+
+namespace UE::SlateIM::Private
+{
+	/** Calls Visitor on the stacks of a layout created by SImTabGroup, until it returns true */
+	bool VisitTabStacks(const TSharedRef<FTabManager::FLayoutNode>& Node, TFunctionRef<bool(FSlateImTabStack&)> Visitor)
+	{
+		if (const TSharedPtr<FTabManager::FStack> Stack = Node->AsStack())
+		{
+			return Visitor(*StaticCastSharedPtr<FSlateImTabStack>(Stack));
+		}
+
+		if (const TSharedPtr<FTabManager::FSplitter> Splitter = Node->AsSplitter())
+		{
+			for (const TSharedRef<FTabManager::FLayoutNode>& ChildNode : Splitter->GetChildNodes())
+			{
+				if (VisitTabStacks(ChildNode, Visitor))
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+}
 
 class FSlateImTabSplitter : public FTabManager::FSplitter
 {
@@ -180,6 +218,47 @@ void SImTabGroup::BeginTabGroupUpdates()
 
 void SImTabGroup::FinalizeTabGroup()
 {
+	// Find the tabs added and removed since the last update (a change of order doesn't matter)
+	bool bTabsChanged = Tabs.Num() != PreviousTabIds.Num();
+	for (int32 Index = 0; !bTabsChanged && Index < Tabs.Num(); ++Index)
+	{
+		bTabsChanged = Tabs[Index].TabId != PreviousTabIds[Index];
+	}
+
+	if (bTabsChanged)
+	{
+		TArray<FName> CurrentTabIds;
+		CurrentTabIds.Reserve(Tabs.Num());
+		for (const FImTab& Tab : Tabs)
+		{
+			CurrentTabIds.Add(Tab.TabId);
+		}
+
+		for (const FName& TabId : PreviousTabIds)
+		{
+			if (!CurrentTabIds.Contains(TabId))
+			{
+				RemoveTab(TabId);
+			}
+		}
+
+		// Once the layout was restored, the user may have moved tabs: insert the new ones in the live layout instead of restoring the
+		// declared layout, unless it is restored anyway
+		if (bHasRestoredLayout && bIsLayoutUpToDate)
+		{
+			for (const FName& TabId : CurrentTabIds)
+			{
+				if (!PreviousTabIds.Contains(TabId) && !InsertTabInLiveLayout(TabId))
+				{
+					bIsLayoutUpToDate = false;
+					break;
+				}
+			}
+		}
+
+		PreviousTabIds = MoveTemp(CurrentTabIds);
+	}
+
 	if (!bIsLayoutUpToDate)
 	{
 		check(TabLayout.IsValid());
@@ -197,7 +276,112 @@ void SImTabGroup::FinalizeTabGroup()
 		[
 			TabManager->RestoreFrom(TabLayout.ToSharedRef(), TabWindow).ToSharedRef()
 		];
+		bHasRestoredLayout = true;
 	}
+}
+
+void SImTabGroup::RemoveTab(const FName& TabId)
+{
+	TSharedPtr<SImTab> TabWidget;
+	if (TabsById.RemoveAndCopyValue(TabId, TabWidget) && TabWidget.IsValid() && TabWidget->GetParent().IsValid())
+	{
+		// also closes its window if it was the last tab of a window the user pulled it into
+		TabWidget->ForceCloseTab();
+	}
+
+	check(TabManager.IsValid());
+	TabManager->UnregisterTabSpawner(TabId);
+
+	// a later restore of the declared layout must not show it
+	for (const TSharedRef<FTabManager::FArea>& Area : TabLayout->GetAreas())
+	{
+		UE::SlateIM::Private::VisitTabStacks(Area, [TabId](FSlateImTabStack& Stack)
+		{
+			Stack.RemoveTab(TabId);
+			return false;
+		});
+	}
+}
+
+bool SImTabGroup::IsTabLive(const FName& TabId) const
+{
+	const TSharedPtr<SImTab> TabWidget = TabsById.FindRef(TabId);
+	return TabWidget.IsValid() && TabWidget->GetParent().IsValid();
+}
+
+bool SImTabGroup::InsertTabInLiveLayout(const FName& TabId)
+{
+	const TSharedPtr<SImTab> TabWidget = TabsById.FindRef(TabId);
+	if (!TabWidget.IsValid())
+	{
+		return false;
+	}
+
+	if (TabWidget->GetParent().IsValid())
+	{
+		return true;
+	}
+
+	// Next to a live tab of its declared stack, wherever the user moved that tab
+	FName PlaceholderId = NAME_None;
+	for (const TSharedRef<FTabManager::FArea>& Area : TabLayout->GetAreas())
+	{
+		const bool bFoundStack = UE::SlateIM::Private::VisitTabStacks(Area, [this, TabId, &PlaceholderId](FSlateImTabStack& Stack)
+		{
+			if (!Stack.DoesContainTab(TabId))
+			{
+				return false;
+			}
+
+			for (const FTabManager::FTab& Tab : Stack.GetTabs())
+			{
+				if (Tab.TabId.TabType != TabId && IsTabLive(Tab.TabId.TabType))
+				{
+					PlaceholderId = Tab.TabId.TabType;
+					break;
+				}
+			}
+			return true;
+		});
+
+		if (bFoundStack)
+		{
+			break;
+		}
+	}
+
+	// Else next to any live tab of the group
+	if (PlaceholderId.IsNone())
+	{
+		for (const FImTab& Tab : Tabs)
+		{
+			if (Tab.TabId != TabId && IsTabLive(Tab.TabId))
+			{
+				PlaceholderId = Tab.TabId;
+				break;
+			}
+		}
+	}
+
+	if (PlaceholderId.IsNone())
+	{
+		return false;
+	}
+
+	// the tab manager only sets these on the tabs it spawns: same label as FTabManager::GetTabLabelBasedOnSpawner
+	TabWidget->SetLabel(TabWidget->TabTitle.IsEmpty() ? FText::FromName(TabId) : TabWidget->TabTitle);
+	if (TabWidget->TabIcon.IsSet())
+	{
+		TabWidget->SetTabIcon(TabWidget->TabIcon.GetIcon());
+	}
+
+	TabManager->InsertNewDocumentTab(PlaceholderId, TabId, FTabManager::FLiveTabSearch(), TabWidget.ToSharedRef());
+	return true;
+}
+
+TSharedPtr<SImTab> SImTabGroup::FindTab(const FName& TabId) const
+{
+	return TabsById.FindRef(TabId);
 }
 
 int32 SImTabGroup::GetNumChildren()
@@ -229,30 +413,21 @@ void SImTabGroup::UpdateChild(FSlateIMChild Child, int32 Index, const FSlateIMSl
 		return;
 	}
 
+	// Adding a tab to the declared layout doesn't require to restore it: FinalizeTabGroup inserts the new tabs in the live layout
 	if (!Stack->DoesContainTab(TabWidget->TabId))
 	{
 		Stack->AddTab(TabWidget->TabId, ETabState::OpenedTab);
 		Stack->SetForegroundTabIfUnset(TabWidget->TabId);
-		bIsLayoutUpToDate = false;
 	}
 
 	if (!Tabs.IsValidIndex(Index))
 	{
 		Tabs.SetNum(Index + 1);
-		bIsLayoutUpToDate = false;
 	}
 
-	if (Tabs[Index].TabId != TabWidget->TabId)
-	{
-		Tabs[Index].TabId = TabWidget->TabId;
-		bIsLayoutUpToDate = false;
-	}
-			
-	if (Tabs[Index].TabWidget != TabWidget)
-	{
-		Tabs[Index].TabWidget = TabWidget;
-		bIsLayoutUpToDate = false;
-	}
+	Tabs[Index].TabId = TabWidget->TabId;
+	Tabs[Index].TabWidget = TabWidget;
+	TabsById.Add(TabWidget->TabId, TabWidget);
 
 	check(TabManager.IsValid());
 	if (!TabManager->HasTabSpawner(TabWidget->TabId))
@@ -261,19 +436,12 @@ void SImTabGroup::UpdateChild(FSlateIMChild Child, int32 Index, const FSlateIMSl
 		Spawner.SetReuseTabMethod(FOnFindTabToReuse::CreateSP(this, &SImTabGroup::ReuseTab));
 		Spawner.SetDisplayName(TabWidget->TabTitle);
 		Spawner.SetIcon(TabWidget->TabIcon);
-		bIsLayoutUpToDate = false;
 	}
 }
 
 void SImTabGroup::RemoveUnusedChildren(int32 LastUsedChildIndex)
 {
-	check(TabManager.IsValid());
-	for (int32 ChildIndex = LastUsedChildIndex + 1; ChildIndex < Tabs.Num(); ++ChildIndex)
-	{
-		TabManager->UnregisterTabSpawner(Tabs[ChildIndex].TabId);
-		bIsLayoutUpToDate = false;
-	}
-
+	// The removed tabs are closed and released by FinalizeTabGroup, a tab can also have moved to another index
 	Tabs.SetNum(LastUsedChildIndex + 1);
 }
 
@@ -435,15 +603,5 @@ TSharedRef<SDockTab> SImTabGroup::SpawnTab(const FSpawnTabArgs& Args)
 
 TSharedPtr<SDockTab> SImTabGroup::ReuseTab(const FTabId& TabId) const
 {
-	const FImTab* TabPtr = Tabs.FindByPredicate([TabId](const FImTab& Tab)
-	{
-		return Tab.TabId == TabId.TabType;
-	});
-
-	if (TabPtr != nullptr && TabPtr->TabWidget.IsValid())
-	{
-		return TabPtr->TabWidget.ToSharedRef();
-	}
-
-	return nullptr;
+	return TabsById.FindRef(TabId.TabType);
 }

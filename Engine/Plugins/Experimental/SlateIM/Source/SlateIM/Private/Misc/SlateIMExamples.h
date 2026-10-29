@@ -74,7 +74,7 @@ private:
 	TArray<FString> ComboBoxItems = { TEXT("Option 1"), TEXT("Option 2"), TEXT("Option 3"), TEXT("Option 4") };
 	bool bRefreshComboItems = false;
 	bool bIsButtonEnabled = true;
-	int32 DynamicTabCount = 3;
+	bool bDynamicTabsShown[5] = { true, true, true, false, false };
 	FSlateIMStringFilter FruitFilter;
 	TOptional<TArray<FString>> FilteredFruitList;
 	int32 SelectedKitchenInstrument = INDEX_NONE;

@@ -108,16 +108,21 @@ namespace SlateIM
 
 			if (!ContainerWidget || ContainerWidget->TabId != TabId)
 			{
-				ContainerWidget = SNew(SImTab)
-					.CanEverClose(false);
-				ContainerWidget->TabId = TabId;
-				ContainerWidget->SetOnTabDrawerOpened(FSimpleDelegate::CreateSP(ContainerWidget.Get(), &SImTab::OnDrawerOpened));
-				ContainerWidget->SetOnTabDrawerClosed(FSimpleDelegate::CreateSP(ContainerWidget.Get(), &SImTab::OnDrawerClosed));
-				Scope.UpdateWidget(ContainerWidget);
+				// Reuse the tab created for this id when the tabs before it changed: it keeps its content and its place in the user's layout
+				ContainerWidget = TabGroup->FindTab(TabId);
+				if (!ContainerWidget)
+				{
+					ContainerWidget = SNew(SImTab)
+						.CanEverClose(false);
+					ContainerWidget->TabId = TabId;
+					ContainerWidget->SetOnTabDrawerOpened(FSimpleDelegate::CreateSP(ContainerWidget.Get(), &SImTab::OnDrawerOpened));
+					ContainerWidget->SetOnTabDrawerClosed(FSimpleDelegate::CreateSP(ContainerWidget.Get(), &SImTab::OnDrawerClosed));
 
-				// Params.TabIcon and Params.TabTitle are not updated after construction, this could be supported in the future but is not currently part of the Tab Manager API
-				ContainerWidget->TabIcon = Params.TabIcon;
-				ContainerWidget->TabTitle = Params.TabTitle;
+					// Params.TabIcon and Params.TabTitle are not updated after construction, this could be supported in the future but is not currently part of the Tab Manager API
+					ContainerWidget->TabIcon = Params.TabIcon;
+					ContainerWidget->TabTitle = Params.TabTitle;
+				}
+				Scope.UpdateWidget(ContainerWidget);
 			}
 
 			if (!FSlateIMManager::Get().GetMutableCurrentRoot().Tabs.Contains(TabId))
