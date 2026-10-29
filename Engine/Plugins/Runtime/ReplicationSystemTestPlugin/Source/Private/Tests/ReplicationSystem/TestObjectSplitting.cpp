@@ -140,6 +140,35 @@ UE_NET_TEST_FIXTURE(FSplitObjectTestFixture, SplitHugeObjectOnCreation)
 	UE_NET_ASSERT_NE(ClientObject, nullptr);
 }
 
+UE_NET_TEST_FIXTURE(FSplitObjectTestFixture, SplitHugeObjectCarriesServerFrameStamp)
+{
+	constexpr int32 ServerFrame = 1234;
+
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	UObjectReplicationBridge::FRootObjectReplicationParams Params;
+	Params.bReplicateServerFrameStamp = true;
+	UTestReplicatedIrisObject::FComponents Components;
+	Components.DynamicStateComponentCount = 1;
+	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(Params, &Components);
+	SetObjectPayloadByteCount(ServerObject, HugeObjectPayloadByteCount);
+	Server->ReplicationSystem->SetServerFrameStamp(ServerObject->NetRefHandle, ServerFrame);
+
+	const UTestReplicatedIrisObject* ClientObject = nullptr;
+	for (uint32 RetryIt = 0; RetryIt != HugeObjectMaxNetTickCountToArrive && ClientObject == nullptr; ++RetryIt)
+	{
+		Server->NetUpdate();
+		Server->SendAndDeliverTo(Client, DeliverPacket);
+		Server->PostSendUpdate();
+		ClientObject = Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle));
+	}
+	UE_NET_ASSERT_NE(ClientObject, nullptr);
+
+	const UTestReplicatedIrisDynamicStatePropertyComponent* ClientComponent = ClientObject->DynamicStateComponents[0].Get();
+	UE_NET_ASSERT_GT(ClientComponent->CallCounts.IntArrayRepNotifyCounter, 0U);
+	UE_NET_ASSERT_EQ(ClientComponent->ServerFrameStampWhenIntArrayRepNotify, ServerFrame);
+}
+
 // Test that huge object state can be replicated after an object has been created.
 UE_NET_TEST_FIXTURE(FSplitObjectTestFixture, SplitHugeObjectAfterCreation)
 {

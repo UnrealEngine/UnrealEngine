@@ -4,6 +4,7 @@
 
 #include "HAL/Platform.h"
 
+#include "Iris/ReplicationSystem/InternalNetRefIndexManager.h"
 #include "Iris/ReplicationSystem/ReplicationBridge.h"
 #include "Iris/ReplicationSystem/ReplicationSystemTypes.h"
 #include "Iris/ReplicationSystem/NetObjectFactory.h"
@@ -84,7 +85,43 @@ struct FStaticDestructionInfo
 	UE::Net::FInternalNetRefIndex InternalReplicationIndex;
 };
 
-/** 
+/** Outcome of UObjectReplicationBridge::StartReplicatingNetObject */
+struct FStartReplicatingNetObjectResult
+{
+	/** The handle the instance now replicates with. Invalid if replication could not start. */
+	FNetRefHandle RefHandle;
+
+	/** The internal index of RefHandle. */
+	FInternalNetRefIndex InternalIndex = InvalidInternalNetRefIndex;
+
+	/** The handle of the reused net object. Only set when bReusedNetObject is true. */
+	FNetRefHandle PreviousRefHandle;
+
+	/** The internal index of the reused net object. Only set when bReusedNetObject is true. */
+	FInternalNetRefIndex PreviousInternalIndex = InvalidInternalNetRefIndex;
+
+	/** The instance was pending stop replication, synchronous or async, when the call was made. */
+	bool bWasPendingStopReplication = false;
+
+	/** The instance kept the net object it was already replicating with, so remote connections may already know about it. Set when a pending async stop replication was cancelled too. */
+	bool bReusedNetObject = false;
+
+	/** The instance was given a new handle because a new handle was forced. */
+	bool bReassignedRefHandle = false;
+
+	bool IsValid() const
+	{
+		return RefHandle.IsValid();
+	}
+
+	/** True if a new net object was created, so remote connections will receive new creation info. */
+	bool IsNewNetObject() const
+	{
+		return IsValid() && !bReusedNetObject;
+	}
+};
+
+/**
  * Delegates that are triggered as part of root object and sub-object lifecycles in the replication bridge.
  *
  * These delegates are currently used to enable a proxy server to start and stop replicating objects in the frontend
@@ -545,8 +582,8 @@ private:
 
 	FNetRefHandle InternalStartReplicatingRootObject(UObject* Instance, const FRootObjectReplicationParams& Params, UE::Net::FNetObjectFactoryId NetFactoryId);
 
-	/** Does all that is necessary to replicate any given UObject. Returns the object's handle if successful  */
-	UE::Net::FNetRefHandle StartReplicatingNetObject(UObject* Instance, UE::Net::EReplicationFragmentTraits Traits, UE::Net::FNetObjectFactoryId NetFactoryId, bool bForceNewHandle);
+	/** Does all that is necessary to replicate any given UObject. The result holds the object's handle if successful and how it was obtained. */
+	UE::Net::Private::FStartReplicatingNetObjectResult StartReplicatingNetObject(UObject* Instance, UE::Net::EReplicationFragmentTraits Traits, UE::Net::FNetObjectFactoryId NetFactoryId, bool bForceNewHandle);
 
 	/** Retrieves the prioritizer to set for the given class. If bRequireForceEnabled the config needs to have bForceEnableOnAllInstances set in order for this method to return the configured prioritizer. Returns an invalid handle if no prioritizer should be set. */
 	UE::Net::FNetObjectPrioritizerHandle GetPrioritizer(const UClass* Class, bool bRequireForceEnabled);

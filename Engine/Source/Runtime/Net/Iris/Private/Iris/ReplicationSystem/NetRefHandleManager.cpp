@@ -576,6 +576,11 @@ void FNetRefHandleManager::InternalDestroyNetObject(FInternalNetRefIndex Interna
 		CachedCreationHeaders.Remove(InternalIndex);
 	}
 
+	if (Data.bHasServerFrameStamp)
+	{
+		ServerFrameStamps.Remove(InternalIndex);
+	}
+
 	UE_NET_TRACE_NETHANDLE_DESTROYED(Data.RefHandle);
 
 	Data.Reset();
@@ -1443,6 +1448,24 @@ void FNetRefHandleManager::ClearCachedCreationInfo(FInternalNetRefIndex Internal
 		ObjectData.bHasCachedCreationInfo = 0U;
 		CachedCreationHeaders.Remove(InternalIndex);
 	}
+}
+
+void FNetRefHandleManager::SetServerFrameStamp(FInternalNetRefIndex InternalIndex, int32 ServerFrameStamp)
+{
+	if (ServerFrameStamp == INDEX_NONE)
+	{
+		ServerFrameStamps.Remove(InternalIndex);
+	}
+	else
+	{
+		ServerFrameStamps.Add(InternalIndex, ServerFrameStamp);
+	}
+}
+
+int32 FNetRefHandleManager::GetServerFrameStamp(FInternalNetRefIndex InternalIndex) const
+{
+	const int32* ServerFrameStamp = ServerFrameStamps.Find(InternalIndex);
+	return ServerFrameStamp ? *ServerFrameStamp : INDEX_NONE;
 }
 
 const FNetObjectCreationHeader* FNetRefHandleManager::GetCachedCreationInfo(FInternalNetRefIndex InternalIndex) const

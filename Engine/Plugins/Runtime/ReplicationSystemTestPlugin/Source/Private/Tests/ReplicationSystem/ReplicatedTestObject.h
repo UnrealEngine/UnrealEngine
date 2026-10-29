@@ -177,12 +177,15 @@ public:
 	};
 	FCallCounts CallCounts = {};
 
+	/** UE::Net::FNetContext::GetReceivedServerFrameStamp() seen by the last OnRep_IntArray. */
+	int32 ServerFrameStampWhenIntArrayRepNotify = INDEX_NONE;
+
 	// Network data only for test
 	TArray<UE::Net::FReplicationFragment*> ReplicationFragments;
 
 private:
 	UFUNCTION()
-	void OnRep_IntArray() { ++CallCounts.IntArrayRepNotifyCounter; }
+	void OnRep_IntArray();
 
 	UFUNCTION()
 	void OnRep_IntStaticArray() { ++CallCounts.IntStaticArrayRepNotifyCounter; }

@@ -378,6 +378,15 @@ public:
 	 */
 	IRISCORE_API void SetStaticPriority(FNetRefHandle Handle, float Priority);
 
+	/** Sets the server frame stamp of a root object that was started with FRootObjectReplicationParams::bReplicateServerFrameStamp. */
+	IRISCORE_API void SetServerFrameStamp(FNetRefHandle RootHandle, int32 ServerFrame);
+
+	/** True if the root object was started with FRootObjectReplicationParams::bReplicateServerFrameStamp. */
+	IRISCORE_API bool IsReplicatingServerFrameStamp(FNetRefHandle RootHandle) const;
+
+	/** The server frame stamp of a root object. INDEX_NONE when never set or when the object does not replicate a server frame stamp. */
+	IRISCORE_API int32 GetServerFrameStamp(FNetRefHandle RootHandle) const;
+
 	/**
 	 * Sets a prioritizer for a replicated object which will be used until the next call to SetPrioritizer or SetStaticPriority.
 	 * An object which never gets a call to either SetPrioritizer or SetStaticPriority will have a priority of 1.0.

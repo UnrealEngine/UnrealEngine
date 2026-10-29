@@ -13,7 +13,7 @@ class UReplicationSystem;
  * on the same node, so tests can assert the relative order of NetInit, PostNetReceive, RepNotifies, RPCs and
  * PostInitSubObjects across a root object and its subobjects. Works as a root object or as a subobject.
  *
- * Replicates the inherited members only: IntA has no RepNotify, IntDWithOnRep has one.
+ * Replicates the inherited members, IntA without RepNotify and IntDWithOnRep with one, plus ObjectRef with a RepNotify.
  */
 UCLASS()
 class UTestReplicatedObjectWithCallbackOrder : public UTestReplicatedIrisObject
@@ -48,6 +48,22 @@ public:
 	UFUNCTION(Reliable, Client)
 	void ClientRPC_Record();
 
+	/** Records like ClientRPC_Record. The reference lets a test hold the RPC back until Object resolves. */
+	UFUNCTION(Reliable, Client)
+	void ClientRPC_RecordWithObject(UObject* Object);
+
+	UPROPERTY(Transient)
+	TObjectPtr<UObject> ObjectWhenClientRPC = nullptr;
+
+	UPROPERTY(Transient, ReplicatedUsing=OnRep_ObjectRef)
+	TObjectPtr<UObject> ObjectRef = nullptr;
+
+	/** State of the last OnRep_ObjectRef call */
+	int32 ObjectRefRepNotifyCount = 0;
+	UPROPERTY(Transient)
+	TObjectPtr<UObject> ObjectRefWhenRepNotify = nullptr;
+	int32 ServerFrameStampWhenObjectRefRepNotify = INDEX_NONE;
+
 	/** Order stamps from the shared counter. Only comparable within a single replication update. */
 	int32 NetInitOrder = INDEX_NONE;
 	int32 PostNetReceiveOrder = INDEX_NONE;
@@ -68,6 +84,13 @@ public:
 	bool bRepNotifyCalledWhenNetInit = false;
 	bool bClientRPCCalledWhenNetInit = false;
 
+	/** UE::Net::FNetContext::GetReceivedServerFrameStamp() seen by the last call of each callback. */
+	int32 ServerFrameStampWhenNetInit = INDEX_NONE;
+	int32 ServerFrameStampWhenPostNetReceive = INDEX_NONE;
+	int32 ServerFrameStampWhenRepNotify = INDEX_NONE;
+	int32 ServerFrameStampWhenClientRPC = INDEX_NONE;
+
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void PostNetReceive() override;
 	virtual void OnNetInit() override;
 	virtual void OnPostInitSubObjects() override;
@@ -75,6 +98,9 @@ public:
 protected:
 
 	virtual void OnRep_IntD() override;
+
+	UFUNCTION()
+	void OnRep_ObjectRef();
 
 private:
 

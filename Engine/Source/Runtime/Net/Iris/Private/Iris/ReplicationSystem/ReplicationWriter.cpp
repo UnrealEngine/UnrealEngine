@@ -2582,6 +2582,17 @@ void FReplicationWriter::SerializeObjectStateDelta(FNetSerializationContext& Con
 	}
 }
 
+void FReplicationWriter::WriteServerFrameStamp(FNetSerializationContext& Context, FInternalNetRefIndex RootInternalIndex) const
+{
+	FNetBitStreamWriter& Writer = *Context.GetBitStreamWriter();
+	UE_NET_TRACE_SCOPE(ServerFrameStamp, Writer, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
+	const int32 ServerFrameStamp = NetRefHandleManager->GetServerFrameStamp(RootInternalIndex);
+	if (Writer.WriteBool(ServerFrameStamp != INDEX_NONE))
+	{
+		WritePackedUint32(&Writer, static_cast<uint32>(ServerFrameStamp));
+	}
+}
+
 FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObjects(FNetSerializationContext& Context, uint32 InternalIndex, FWriteObjectTraits WriteObjectTraits, FBatchInfo& OutBatchInfo)
 {
 	FNetBitStreamWriter& Writer = *Context.GetBitStreamWriter();
@@ -2783,6 +2794,9 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 	// Check if we must defer tearoff until after flush
 	const bool bSentTearOff = Info.TearOff && (GetFlushStatus(InternalIndex, Info, uint32(Info.FlushFlags | EFlushFlags::FlushFlags_FlushTornOffSubObjects)) == EFlushFlags::FlushFlags_None);
 
+	// A root that sends no data of its own will ask the first subobject to send the stamp
+	const bool bWriteServerFrameStamp = bWriteBatchHeader && ObjectData.bHasServerFrameStamp && !bIsObjectIndexForAttachment;
+
 	Context.SetIsInitState(bIsInitialState);
 
 	if (bHasState | bWriteAttachments | bSentTearOff | Info.SubObjectPendingDestroy)
@@ -2802,8 +2816,15 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 		{
 			// We send the Index of the handle to the remote end
 			// $IRIS: $TODO: consider sending the internal index instead to save bits and only send handle when we create the object, https://jira.it.epicgames.com/browse/UE-127373
-			UE_NET_TRACE_SCOPE(SubObjectHandle, Writer, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
-			WriteNetRefHandleId(Context, NetRefHandle);
+			{
+				UE_NET_TRACE_SCOPE(SubObjectHandle, Writer, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
+				WriteNetRefHandleId(Context, NetRefHandle);
+			}
+
+			if (OutBatchInfo.bWriteServerFrameStampInNextSubObject)
+			{
+				WriteServerFrameStamp(Context, OutBatchInfo.ParentInternalIndex);
+			}
 		}
 
 		// Store position of destroy header bits
@@ -2900,6 +2921,11 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 						Writer.WriteBits(CreatedBaselineIndex, FDeltaCompressionBaselineManager::BaselineIndexBitCount);
 					}
 
+					if (bWriteBatchHeader)
+					{
+						Writer.WriteBool(ObjectData.bHasServerFrameStamp);
+					}
+
 					const bool bIsDestructionInfo = (Info.IsDestructionInfo == 1U);					
 					FReplicationBridgeSerializationContext BridgeContext(Context, Parameters.ConnectionId, bIsDestructionInfo);
 
@@ -2955,6 +2981,11 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 			}
 
 			WriteSentinel(&Writer, TEXT("HasStateEnd"));
+		}
+
+		if (bWriteServerFrameStamp)
+		{
+			WriteServerFrameStamp(Context, InternalIndex);
 		}
 
 		{
@@ -3125,6 +3156,11 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 	if (Info.HasDirtySubObjects && !Info.IsSubObject)
 	{
 		bool bHasDirtySubObjects = false;
+
+		{
+			const FBatchObjectInfo& ParentBatchEntry = OutBatchInfo.ObjectInfos[ParentBatchEntryIndex];
+			OutBatchInfo.bWriteServerFrameStampInNextSubObject = bWriteServerFrameStamp && !(ParentBatchEntry.bSentState || ParentBatchEntry.bSentAttachments || bSentTearOff);
+		}
 		
 		FReplicationConditionals::FSubObjectsToReplicateArray SubObjectsToReplicate;
 		ReplicationConditionals->GetSubObjectsToReplicate(Parameters.ConnectionId, InternalIndex, SubObjectsToReplicate);
@@ -3161,9 +3197,17 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 			}
 
 			const int BatchObjectInfoCount = OutBatchInfo.ObjectInfos.Num();
+			const uint32 SubObjectWritePos = Writer.GetPosBits();
 			EWriteObjectStatus SubObjectWriteStatus = WriteObjectAndSubObjects(Context, SubObjectInternalIndex, WriteObjectTraits, OutBatchInfo);
+
+			// If the subobject wrote data, we sent the stamp and other subobjects should not send it too
+			if (Writer.GetPosBits() != SubObjectWritePos)
+			{
+				OutBatchInfo.bWriteServerFrameStampInNextSubObject = false;
+			}
 			if (!IsWriteObjectSuccess(SubObjectWriteStatus))
 			{
+				OutBatchInfo.bWriteServerFrameStampInNextSubObject = false;
 				// SubObject will rollback on fail (and report its own waste) but we as we will rollback successfully written subobjects it is better to at least report it with the owner.
 				UE_NET_IRIS_STATS_ADD_BITS_WRITTEN_FOR_OBJECT_AS_WASTE(Context.GetNetStatsContext(), Writer.GetPosBits() - ObjectRollbackScope.GetStartPos(), Write, InternalIndex);
 				return SubObjectWriteStatus;
@@ -3177,6 +3221,7 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 			}
 		}
 
+		OutBatchInfo.bWriteServerFrameStampInNextSubObject = false;
 		SubObjectsWrittenBits = Writer.GetPosBits() - SubObjectStartPos;
 
 		// Update parent batch info

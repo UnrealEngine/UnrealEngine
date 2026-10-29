@@ -759,24 +759,35 @@ bool UObjectReplicationBridge::IsReplicatingTransactionally() const
 	return GetReplicationSystem()->IsReplicatingTransactionally();
 }
 
-UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingNetObject(UObject* Instance, UE::Net::EReplicationFragmentTraits Traits, UE::Net::FNetObjectFactoryId NetFactoryId, bool bForceNewHandle)
+UE::Net::Private::FStartReplicatingNetObjectResult UObjectReplicationBridge::StartReplicatingNetObject(UObject* Instance, UE::Net::EReplicationFragmentTraits Traits, UE::Net::FNetObjectFactoryId NetFactoryId, bool bForceNewHandle)
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
+
+	FStartReplicatingNetObjectResult Result;
 
 	FNetRefHandle AllocatedRefHandle = ObjectReferenceCache->CreateObjectReferenceHandle(Instance, ReplicationSystem);
 
 	// If we failed to assign a handle
 	if (!AllocatedRefHandle.IsValid())
 	{
-		return FNetRefHandle::GetInvalid();
+		return FStartReplicatingNetObjectResult();
 	}
 
 	// The instance is already replicating, just return the handle
-	if (IsReplicatedHandle(AllocatedRefHandle) && RestartOrStopObjectPendingAsyncStopReplication(AllocatedRefHandle, bForceNewHandle))
+	if (IsReplicatedHandle(AllocatedRefHandle))
 	{
-		ensureMsgf(bForceNewHandle == false, TEXT("bForceNewHandle was requested for %s but it is already replicating. The object must stop replicating first or use async stop replication."), *PrintObjectFromNetRefHandle(AllocatedRefHandle));
-		return AllocatedRefHandle;
+		Result.bWasPendingStopReplication = IsPendingStopReplication(AllocatedRefHandle);
+		if (RestartOrStopObjectPendingAsyncStopReplication(AllocatedRefHandle, bForceNewHandle))
+		{
+			ensureMsgf(bForceNewHandle == false, TEXT("bForceNewHandle was requested for %s but it is already replicating. The object must stop replicating first or use async stop replication."), *PrintObjectFromNetRefHandle(AllocatedRefHandle));
+			Result.RefHandle = AllocatedRefHandle;
+			Result.InternalIndex = NetRefHandleManager->GetInternalIndex(AllocatedRefHandle);
+			Result.PreviousRefHandle = Result.RefHandle;
+			Result.PreviousInternalIndex = Result.InternalIndex;
+			Result.bReusedNetObject = true;
+			return Result;
+		}
 	}
 
 	if (bRemoveDestructionInfoIfRestartingReplication)
@@ -789,13 +800,16 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingNetObject(UObje
 	//		We could even do it for objects that can change protocols.
 	if (bForceNewHandle)
 	{
+		const FNetRefHandle CachedRefHandle = AllocatedRefHandle;
 		AllocatedRefHandle = ObjectReferenceCache->ReassignObjectRefHandle(Instance, ReplicationSystem);
 
 		if (!AllocatedRefHandle.IsValid())
 		{
 			ensureMsgf(AllocatedRefHandle.IsValid(), TEXT("Reassignment for %s failed to return a valid handle"), *GetNameSafe(Instance));
-			return FNetRefHandle::GetInvalid();
+			return FStartReplicatingNetObjectResult();
 		}
+
+		Result.bReassignedRefHandle = AllocatedRefHandle != CachedRefHandle;
 	}
 
 	IRIS_PROFILER_SCOPE(StartReplicatingNetObject);
@@ -863,7 +877,7 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingNetObject(UObje
 		if (!bIsValidProtocol)
 		{
 			UE_LOG_OBJECTREPLICATIONBRIDGE(Error, "StartReplicatingNetObject Found invalid protocol ProtocolId:0x%x for Object named %ls", ReplicationProtocol->ProtocolIdentifier, *Instance->GetName());
-			return FNetRefHandle::GetInvalid();
+			return FStartReplicatingNetObjectResult();
 		}
 	}
 #endif
@@ -871,7 +885,7 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingNetObject(UObje
 	if (!ReplicationProtocol)
 	{
 		UE_LOGF(LogIris, Error, "StartReplicatingNetObject - Failed to create protocol for %ls", ToCStr(Instance->GetPathName()));
-		return FNetRefHandle::GetInvalid();
+		return FStartReplicatingNetObjectResult();
 	}
 
 	IRIS_PROFILER_PROTOCOL_NAME(ReplicationProtocol->DebugName->Name);
@@ -893,7 +907,7 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingNetObject(UObje
 	if (!RefHandle.IsValid())
 	{
 		UE_LOG_OBJECTREPLICATIONBRIDGE(Warning, "StartReplicatingNetObject Failed to create NetRefHandle with ProtocolId:0x%x for Object named %ls", (ReplicationProtocol != nullptr ? ReplicationProtocol->ProtocolIdentifier : FReplicationProtocolIdentifier(0)), *Instance->GetName());
-		return FNetRefHandle::GetInvalid();
+		return FStartReplicatingNetObjectResult();
 	}
 
 	UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, "StartReplicatingNetObject Created %ls [handle:%s|stable:%s] with ProtocolId:0x%x for Object named %ls", 
@@ -931,7 +945,9 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingNetObject(UObje
 	// Release instance protocol from the UniquePtr as it is now successfully bound to the handle
 	(void)InstanceProtocol.Release();
 
-	return RefHandle;
+	Result.RefHandle = RefHandle;
+	Result.InternalIndex = InternalReplicationIndex;
+	return Result;
 }
 
 UE::Net::FNetRefHandle UObjectReplicationBridge::InternalStartReplicatingRootObject(UObject* Instance, const FRootObjectReplicationParams& Params, UE::Net::FNetObjectFactoryId NetFactoryId)
@@ -957,15 +973,27 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::InternalStartReplicatingRootObj
 	Traits |= Params.bNeedsPreUpdate ? EReplicationFragmentTraits::NeedsPreSendUpdate : EReplicationFragmentTraits::None;
 
 	// Register the object
-	FNetRefHandle RefHandle = StartReplicatingNetObject(Instance, Traits, NetFactoryId, Params.bForceNewHandle);
+	const FStartReplicatingNetObjectResult StartResult = StartReplicatingNetObject(Instance, Traits, NetFactoryId, Params.bForceNewHandle);
 
-	if (!RefHandle.IsValid())
+	if (!StartResult.IsValid())
 	{
 		return FNetRefHandle::GetInvalid();;
 	}
 	
 	// Now configure the RootObject
-	const FInternalNetRefIndex ObjectIndex = NetRefHandleManager->GetInternalIndex(RefHandle);
+	const FNetRefHandle RefHandle = StartResult.RefHandle;
+	const FInternalNetRefIndex ObjectIndex = StartResult.InternalIndex;
+
+	if (StartResult.IsNewNetObject())
+	{
+		// Set if the object wants frame stamps to be sent along his data bunches
+		FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectIndex);
+		ObjectData.bHasServerFrameStamp = Params.bReplicateServerFrameStamp ? 1U : 0U;
+	}
+	else
+	{
+		ensureMsgf(NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectIndex).bHasServerFrameStamp == Params.bReplicateServerFrameStamp, TEXT("StartReplicatingRootObject: %s is already replicating with bReplicateServerFrameStamp=%u, the new handle was started with a different setting."), *PrintObjectFromNetRefHandle(RefHandle), unsigned(!Params.bReplicateServerFrameStamp));
+	}
 
 	// Set poll frame period
 	float PollFrequency = Params.PollFrequency;
@@ -1145,7 +1173,8 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingSubObject(UObje
 	}
 
 	const EReplicationFragmentTraits Traits = EReplicationFragmentTraits::CanReplicate;
-	SubObjectRefHandle = StartReplicatingNetObject(Instance, Traits, NetFactoryId, Params.bForceNewHandle);
+	const FStartReplicatingNetObjectResult StartResult = StartReplicatingNetObject(Instance, Traits, NetFactoryId, Params.bForceNewHandle);
+	SubObjectRefHandle = StartResult.RefHandle;
 
 	if (!SubObjectRefHandle.IsValid())
 	{

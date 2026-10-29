@@ -1421,6 +1421,53 @@ void UReplicationSystem::SetStaticPriority(FNetRefHandle Handle, float Priority)
 	return Impl->ReplicationSystemInternal.GetPrioritization().SetStaticPriority(ObjectInternalIndex, Priority);
 }
 
+void UReplicationSystem::SetServerFrameStamp(FNetRefHandle RootHandle, int32 ServerFrame)
+{
+	using namespace UE::Net::Private;
+
+	FNetRefHandleManager& NetRefHandleManager = Impl->ReplicationSystemInternal.GetNetRefHandleManager();
+	const UE::Net::FInternalNetRefIndex ObjectInternalIndex = NetRefHandleManager.GetInternalIndex(RootHandle);
+	if (ObjectInternalIndex == UE::Net::InvalidInternalNetRefIndex)
+	{
+		return;
+	}
+
+	if (!ensureMsgf(NetRefHandleManager.GetReplicatedObjectDataNoCheck(ObjectInternalIndex).bHasServerFrameStamp, TEXT("SetServerFrameStamp: %s is not a root object replicating with bReplicateServerFrameStamp."), *NetRefHandleManager.PrintObjectFromIndex(ObjectInternalIndex)))
+	{
+		return;
+	}
+
+	if (!ensureMsgf(ServerFrame >= INDEX_NONE, TEXT("SetServerFrameStamp: frame %d for %s is negative and not INDEX_NONE."), ServerFrame, *NetRefHandleManager.PrintObjectFromIndex(ObjectInternalIndex)))
+	{
+		return;
+	}
+
+	NetRefHandleManager.SetServerFrameStamp(ObjectInternalIndex, ServerFrame);
+}
+
+bool UReplicationSystem::IsReplicatingServerFrameStamp(FNetRefHandle RootHandle) const
+{
+	using namespace UE::Net::Private;
+
+	const FNetRefHandleManager& NetRefHandleManager = Impl->ReplicationSystemInternal.GetNetRefHandleManager();
+	const UE::Net::FInternalNetRefIndex ObjectInternalIndex = NetRefHandleManager.GetInternalIndex(RootHandle);
+	return ObjectInternalIndex != UE::Net::InvalidInternalNetRefIndex && NetRefHandleManager.GetReplicatedObjectDataNoCheck(ObjectInternalIndex).bHasServerFrameStamp;
+}
+
+int32 UReplicationSystem::GetServerFrameStamp(FNetRefHandle RootHandle) const
+{
+	using namespace UE::Net::Private;
+
+	const FNetRefHandleManager& NetRefHandleManager = Impl->ReplicationSystemInternal.GetNetRefHandleManager();
+	const UE::Net::FInternalNetRefIndex ObjectInternalIndex = NetRefHandleManager.GetInternalIndex(RootHandle);
+	if (ObjectInternalIndex == UE::Net::InvalidInternalNetRefIndex || !NetRefHandleManager.GetReplicatedObjectDataNoCheck(ObjectInternalIndex).bHasServerFrameStamp)
+	{
+		return INDEX_NONE;
+	}
+
+	return NetRefHandleManager.GetServerFrameStamp(ObjectInternalIndex);
+}
+
 bool UReplicationSystem::SetPrioritizer(FNetRefHandle Handle, UE::Net::FNetObjectPrioritizerHandle Prioritizer)
 {
 	using namespace UE::Net;

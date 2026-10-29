@@ -194,6 +194,13 @@ private:
 	// Read object or subobject
 	void ReadObjectInBatch(FNetSerializationContext& Context, FNetRefHandle BatchHandle, bool bIsSubObject);
 
+	bool IsReplicatingServerFrameStamp(FNetRefHandle RootHandle) const;
+
+	// Track the stamp of the latest state received for an object while it has unresolved references, for the callbacks of its late apply.
+	void UpdateUnresolvedStateServerFrameStamp(const FReplicatedObjectInfo& ReplicationInfo, int32 ServerFrameStamp);
+	int32 GetUnresolvedStateServerFrameStamp(FInternalNetRefIndex InternalIndex) const;
+	int32 ReadServerFrameStamp(FNetSerializationContext& Context) const;
+
 	uint32 ReadObjectsInBatch(FNetSerializationContext& Context, FNetRefHandle InCompleteHandle, bool bHasBatchOwnerData, uint32 BatchEndBitPosition);
 	uint32 ReadObjectsInBatchWithoutSizes(FNetSerializationContext& Context, FNetRefHandle InCompleteHandle, bool bHasBatchOwnerData, uint32 BatchEndBitPosition);
 	uint32 ReadObjectsInBatchWithSizes(FNetSerializationContext& Context, FNetRefHandle InCompleteHandle, bool bHasBatchOwnerData, uint32 BatchEndBitPosition);
@@ -322,9 +329,18 @@ private:
 	// Temporary data valid during receive
 	FObjectsToDispatchArray* ObjectsToDispatchArray;
 
+	// Scratch frame stamp of the root object batch being read
+	int32 BatchServerFrameStamp = INDEX_NONE;
+
+	// Set while the first subobject of a stamped root without state still has to read the stamp
+	bool bShouldReadSubObjectServerFrameStamp = false;
+
 	// We need to keep some data around for objects with pending dependencies
 	// For now just use array and brute force the updates
 	TArray<uint32> ObjectsWithAttachmentPendingResolve;
+
+	// Server frame stamp of the latest state received for objects with unresolved references. Only stamped roots and their subobjects have an entry.
+	TMap<FInternalNetRefIndex, int32> UnresolvedStateServerFrameStamps;
 
 	// Track all objects waiting for this handle to be resolvable
 	TMultiMap<FNetRefHandle, FInternalNetRefIndex /*OwnerInternalIndex*/> UnresolvedHandleToDependents;

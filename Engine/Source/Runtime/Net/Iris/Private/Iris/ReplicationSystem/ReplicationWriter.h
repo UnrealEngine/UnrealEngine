@@ -364,6 +364,8 @@ private:
 		TArray<FBatchObjectInfo, TInlineAllocator<16>> ObjectInfos;
 		uint32 ParentInternalIndex;
 		EBatchInfoType Type;
+		/** Set while writing the subobjects of a stamped root that sent no data of its own. */
+		bool bWriteServerFrameStampInNextSubObject = false;
 	};
 
 	struct FObjectRecord
@@ -548,6 +550,9 @@ private:
 	uint32 WriteObjectsAndSubObjectsPendingDestroy(FNetSerializationContext& Context);
 	// Used when net.Iris.DestroyRootAndSubObjectsIndividually is false. Will only send destroy for root objects and subobjects will be gathered on the client side and destroyed. This guarantees atomic object hierarchy destroys.
 	uint32 WriteRootObjectsPendingDestroy(FNetSerializationContext& Context);
+
+	// Write the server frame stamp of a root object replicating with bHasServerFrameStamp
+	void WriteServerFrameStamp(FNetSerializationContext& Context, FInternalNetRefIndex RootInternalIndex) const;
 
 	// Write object and SubObjects
 	EWriteObjectStatus WriteObjectAndSubObjects(FNetSerializationContext& Context, uint32 InternalIndex, FWriteObjectTraits WriteObjectTraits, FBatchInfo& OutBatchInfo);

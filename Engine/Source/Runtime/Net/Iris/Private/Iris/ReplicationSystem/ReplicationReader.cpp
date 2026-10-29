@@ -39,6 +39,7 @@
 #include "Misc/ScopeExit.h"
 
 #include "Net/Core/Misc/NetCVars.h"
+#include "Net/Core/Misc/NetContext.h"
 #include "Net/Core/Trace/NetDebugName.h"
 #include "Net/Core/Trace/NetTrace.h"
 
@@ -245,6 +246,9 @@ struct FReplicationReader::FDispatchObjectInfo
 
 	/** The reason we received about why this object is no longer replicated */
 	EInternalDetachReason InternalDetachReason = EInternalDetachReason::Normal;
+
+	/** The server frame stamp of the root object's batch, INDEX_NONE when it has none */
+	int32 ServerFrameStamp = INDEX_NONE;
 };
 
 //------------------------------------------------------------------------
@@ -978,8 +982,43 @@ uint32 FReplicationReader::ReadObjectsInBatchWithSizes(FNetSerializationContext&
 #endif
 }
 
+bool FReplicationReader::IsReplicatingServerFrameStamp(FNetRefHandle RootHandle) const
+{
+	const FInternalNetRefIndex RootInternalIndex = NetRefHandleManager->GetInternalIndex(RootHandle);
+	return RootInternalIndex != InvalidInternalNetRefIndex && NetRefHandleManager->GetReplicatedObjectDataNoCheck(RootInternalIndex).bHasServerFrameStamp;
+}
+
+void FReplicationReader::UpdateUnresolvedStateServerFrameStamp(const FReplicatedObjectInfo& ReplicationInfo, int32 ServerFrameStamp)
+{
+	if ((ReplicationInfo.bHasUnresolvedReferences || ReplicationInfo.bHasUnresolvedInitialReferences) && ServerFrameStamp != INDEX_NONE)
+	{
+		UnresolvedStateServerFrameStamps.Add(ReplicationInfo.InternalIndex, ServerFrameStamp);
+	}
+	else
+	{
+		UnresolvedStateServerFrameStamps.Remove(ReplicationInfo.InternalIndex);
+	}
+}
+
+int32 FReplicationReader::GetUnresolvedStateServerFrameStamp(FInternalNetRefIndex InternalIndex) const
+{
+	const int32* ServerFrameStamp = UnresolvedStateServerFrameStamps.Find(InternalIndex);
+	return ServerFrameStamp ? *ServerFrameStamp : INDEX_NONE;
+}
+
+int32 FReplicationReader::ReadServerFrameStamp(FNetSerializationContext& Context) const
+{
+	FNetBitStreamReader& Reader = *Context.GetBitStreamReader();
+	UE_NET_TRACE_SCOPE(ServerFrameStamp, Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
+	return Reader.ReadBool() ? static_cast<int32>(ReadPackedUint32(&Reader)) : INDEX_NONE;
+}
+
 uint32 FReplicationReader::ReadObjectsInBatch(FNetSerializationContext& Context, FNetRefHandle IncompleteHandle, bool bHasBatchOwnerData, uint32 BatchEndBitPosition)
 {
+	// When the root didn't send any state, the first subobject will need to read it
+	BatchServerFrameStamp = INDEX_NONE;
+	bShouldReadSubObjectServerFrameStamp = !bHasBatchOwnerData && IsReplicatingServerFrameStamp(IncompleteHandle);
+
 #if UE_NET_REPLICATIONDATASTREAM_DEBUG
 	if (EnumHasAnyFlags(StreamDebugFeatures, EReplicationDataStreamDebugFeatures::BatchSizePerObject))
 	{
@@ -1333,6 +1372,11 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 	FNetBitStreamReader& Reader = *Context.GetBitStreamReader();
 
 	const FNetRefHandle IncompleteHandle = !bIsSubObject ? BatchHandle : ReadNetRefHandleId(Context, Reader);
+	if (bShouldReadSubObjectServerFrameStamp)
+	{
+		BatchServerFrameStamp = ReadServerFrameStamp(Context);
+		bShouldReadSubObjectServerFrameStamp = false;
+	}
 	
 	// Read replicated destroy header if necessary. We don't know the internal index yet so can't do the more appropriate check IsObjectIndexForOOBAttachment.
 	const bool bReadReplicatedDestroyHeader = IncompleteHandle.IsValid();
@@ -1431,7 +1475,9 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 				goto ErrorHandling;
 			}
 		}
-		
+
+		const bool bHasServerFrameStamp = !bIsSubObject && Reader.ReadBool();
+
 		// We got a read error
 		if (Reader.IsOverflown() || !IncompleteHandle.IsValid())
 		{
@@ -1468,6 +1514,7 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 		bShouldCallSubObjectCreatedFromReplication = EnumHasAnyFlags(CreateResult.Flags, EReplicationBridgeCreateNetRefHandleResultFlags::ShouldCallSubObjectCreatedFromReplication);
 		ObjectData.bAlwaysNetInitSubObjectsBeforeRoot = EnumHasAnyFlags(CreateResult.Flags, EReplicationBridgeCreateNetRefHandleResultFlags::AlwaysNetInitSubObjectsBeforeRoot);
 		ObjectData.bDisableMarkAsGarbage = EnumHasAnyFlags(CreateResult.Flags, EReplicationBridgeCreateNetRefHandleResultFlags::PreventMarkAsGarbage);
+		ObjectData.bHasServerFrameStamp = bHasServerFrameStamp;
 
 		// Subobjects always inherit the NetInit ordering flag from the root object
 		if (bIsSubObject && RootObjectInternalIndex != InvalidInternalNetRefIndex)
@@ -1649,6 +1696,11 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 			}
 		}
 
+		if (!bIsSubObject && ObjectData.bHasServerFrameStamp)
+		{
+			BatchServerFrameStamp = ReadServerFrameStamp(Context);
+		}
+
 		const bool bHasAttachments = Reader.ReadBool();
 		ENetObjectAttachmentType AttachmentType = ENetObjectAttachmentType::Normal;
 		if (bHasAttachments)
@@ -1693,6 +1745,7 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 			Info.bIsInitialState = bIsInitialState;
 			Info.bHasState = bHasState;
 			Info.bHasAttachments = bHasAttachments;
+			Info.ServerFrameStamp = BatchServerFrameStamp;
 
 			ObjectsToDispatchArray->CommitPendingDispatchObjectInfo();
 		}
@@ -1974,6 +2027,8 @@ void FReplicationReader::CleanupReferenceTracking(FReplicatedObjectInfo* ObjectI
 
 	// Remove from attachment resolve
 	ObjectsWithAttachmentPendingResolve.Remove(ObjectIndex);
+
+	UnresolvedStateServerFrameStamps.Remove(ObjectIndex);
 }
 
 void FReplicationReader::BuildUnresolvedChangeMaskAndUpdateObjectReferenceTracking(const FResolveAndCollectUnresolvedAndResolvedReferenceCollector& Collector, FNetBitArrayView CollectorChangeMask, FReplicatedObjectInfo* ReplicationInfo, FNetBitArrayView& OutUnresolvedChangeMask, FResolvedNetRefHandlesArray& OutNewResolvedRefHandles)
@@ -2091,6 +2146,8 @@ void FReplicationReader::ResolveAndDispatchUnresolvedReferencesForObject(FNetSer
 			// Apply resolved references, this is a blunt tool as we currently push out full dirty properties rather than only the resolved references
 			if (ResolvedChangeMask.IsAnyBitSet() || bHasResolvedInitReferences)
 			{
+				FScopedNetContextServerFrameStamp ServerFrameStampScope(GetUnresolvedStateServerFrameStamp(InternalIndex));
+
 				if (bObjectHasAttachments && bExecuteReliableRPCsBeforeApplyState && !bHasResolvedInitReferences)
 				{
 					AttachmentDispatchedFlags = ENetObjectAttachmentDispatchFlags::Reliable;
@@ -2141,6 +2198,11 @@ void FReplicationReader::ResolveAndDispatchUnresolvedReferencesForObject(FNetSer
 			// handle this properly by accumulating changemask for later instantiation
 			UE_LOGF(LogIris, Verbose, "Cannot dispatch state data for not instantiated %ls", *ObjectData.RefHandle.ToString());
 		}
+
+		if (!ReplicationInfo->bHasUnresolvedReferences && !ReplicationInfo->bHasUnresolvedInitialReferences)
+		{
+			UnresolvedStateServerFrameStamps.Remove(InternalIndex);
+		}
 	}
 
 	// Dispatch attachment and enqueue for later resolving
@@ -2182,10 +2244,14 @@ void FReplicationReader::DispatchStateData(FNetSerializationContext& Context)
 	FPostDispatchObjectInfo* PostDispatchObjectInfos = new (TempLinearAllocator) FPostDispatchObjectInfo[ObjectsToDispatchArray->Num()];
 	uint32 NumObjectsPendingPostDistpatch = 0U;
 
+	int32 LastDispatchedRootServerFrameStamp = INDEX_NONE;
+
 	// Function to finalize callbacks for a root object and it's sub-objects when it's data has all been processed.
-	auto FlushDataForRootObjectBatch = [PostDispatchObjectInfos, &NumObjectsPendingPostDistpatch, this, &Context](FInternalNetRefIndex RootInternalIndex)
+	auto FlushDataForRootObjectBatch = [PostDispatchObjectInfos, &NumObjectsPendingPostDistpatch, &LastDispatchedRootServerFrameStamp, this, &Context](FInternalNetRefIndex RootInternalIndex)
 	{
 		UE_LOGF(LogIris, VeryVerbose, "FlushDataForRootObjectBatch: %ls", *NetRefHandleManager->PrintObjectFromIndex(RootInternalIndex));
+
+		FScopedNetContextServerFrameStamp ServerFrameStampScope(LastDispatchedRootServerFrameStamp);
 
 		// Dispatch replicated subobject destroy here to behave as close as possible to subobject replication in ActorChannel.
 		// Added to solve issues with assumptions made by blueprint logic when replacing a component with another of the same type
@@ -2330,6 +2396,7 @@ void FReplicationReader::DispatchStateData(FNetSerializationContext& Context)
 		{
 			FlushDataForRootObjectBatch(LastDispatchedRootInternalIndex);
 		}
+		LastDispatchedRootServerFrameStamp = Info.ServerFrameStamp;
 		LastDispatchedRootInternalIndex = RootInternalIndex;
 
 		// When running with transactional RPC queuing, partition OOB attachments per owner object and enqueue each owner
@@ -2339,6 +2406,8 @@ void FReplicationReader::DispatchStateData(FNetSerializationContext& Context)
 			EnqueueOOBAttachmentBatchesByOwner(Context);
 			continue;
 		}
+
+		FScopedNetContextServerFrameStamp ServerFrameStampScope(Info.ServerFrameStamp);
 
 		// This must be done after FlushDataForRootObjectBatch as ReplicatedObjects could be modified
 		FReplicatedObjectInfo* ReplicationInfo = GetReplicatedObjectInfo(Info.InternalIndex);
@@ -2448,6 +2517,8 @@ void FReplicationReader::DispatchStateData(FNetSerializationContext& Context)
 					}
 				}
 			}
+
+			UpdateUnresolvedStateServerFrameStamp(*ReplicationInfo, Info.ServerFrameStamp);
 
 			// Apply state data
 			if (ObjectData.InstanceProtocol)

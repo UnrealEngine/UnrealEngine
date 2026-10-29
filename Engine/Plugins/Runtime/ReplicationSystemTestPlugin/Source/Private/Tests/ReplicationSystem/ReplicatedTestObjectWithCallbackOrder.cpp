@@ -5,6 +5,9 @@
 
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 
+#include "Net/Core/Misc/NetContext.h"
+#include "Net/UnrealNetwork.h"
+
 void UTestReplicatedObjectWithCallbackOrder::InitAsServerObject(UReplicationSystem* InReplicationSystem, UTestReplicatedObjectWithCallbackOrder* InRootObject)
 {
 	bIsServerObject = true;
@@ -31,6 +34,15 @@ void UTestReplicatedObjectWithCallbackOrder::ResetRecordedCallbacks()
 	bPostNetReceiveCalledWhenNetInit = false;
 	bRepNotifyCalledWhenNetInit = false;
 	bClientRPCCalledWhenNetInit = false;
+
+	ServerFrameStampWhenNetInit = INDEX_NONE;
+	ServerFrameStampWhenPostNetReceive = INDEX_NONE;
+	ServerFrameStampWhenRepNotify = INDEX_NONE;
+	ServerFrameStampWhenClientRPC = INDEX_NONE;
+	ObjectWhenClientRPC = nullptr;
+	ObjectRefRepNotifyCount = 0;
+	ObjectRefWhenRepNotify = nullptr;
+	ServerFrameStampWhenObjectRefRepNotify = INDEX_NONE;
 }
 
 int32 UTestReplicatedObjectWithCallbackOrder::GetFunctionCallspace(UFunction* Function, FFrame* Stack)
@@ -54,12 +66,22 @@ int32 UTestReplicatedObjectWithCallbackOrder::TakeNextCallbackOrder()
 	return INDEX_NONE;
 }
 
+void UTestReplicatedObjectWithCallbackOrder::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+	FDoRepLifetimeParams Params;
+	Params.bIsPushBased = false;
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, ObjectRef, Params);
+}
+
 void UTestReplicatedObjectWithCallbackOrder::PostNetReceive()
 {
 	Super::PostNetReceive();
 
 	PostNetReceiveOrder = TakeNextCallbackOrder();
 	++PostNetReceiveCount;
+	ServerFrameStampWhenPostNetReceive = UE::Net::FNetContext::GetReceivedServerFrameStamp();
 }
 
 void UTestReplicatedObjectWithCallbackOrder::OnRep_IntD()
@@ -68,12 +90,21 @@ void UTestReplicatedObjectWithCallbackOrder::OnRep_IntD()
 
 	RepNotifyOrder = TakeNextCallbackOrder();
 	++RepNotifyCount;
+	ServerFrameStampWhenRepNotify = UE::Net::FNetContext::GetReceivedServerFrameStamp();
+}
+
+void UTestReplicatedObjectWithCallbackOrder::OnRep_ObjectRef()
+{
+	++ObjectRefRepNotifyCount;
+	ObjectRefWhenRepNotify = ObjectRef;
+	ServerFrameStampWhenObjectRefRepNotify = UE::Net::FNetContext::GetReceivedServerFrameStamp();
 }
 
 void UTestReplicatedObjectWithCallbackOrder::OnNetInit()
 {
 	NetInitOrder = TakeNextCallbackOrder();
 	++NetInitCount;
+	ServerFrameStampWhenNetInit = UE::Net::FNetContext::GetReceivedServerFrameStamp();
 
 	IntAWhenNetInit = IntA;
 	IntDWhenNetInit = IntDWithOnRep;
@@ -92,4 +123,11 @@ void UTestReplicatedObjectWithCallbackOrder::ClientRPC_Record_Implementation()
 {
 	ClientRPCOrder = TakeNextCallbackOrder();
 	++ClientRPCCount;
+	ServerFrameStampWhenClientRPC = UE::Net::FNetContext::GetReceivedServerFrameStamp();
+}
+
+void UTestReplicatedObjectWithCallbackOrder::ClientRPC_RecordWithObject_Implementation(UObject* Object)
+{
+	ObjectWhenClientRPC = Object;
+	ClientRPC_Record_Implementation();
 }

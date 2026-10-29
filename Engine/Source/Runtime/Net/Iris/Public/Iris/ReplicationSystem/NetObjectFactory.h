@@ -128,6 +128,13 @@ struct FRootObjectReplicationParams
 	bool bForceNewHandle = false;
 
 	/**
+	* When true every batch of the object carries the server frame stamp set via UReplicationSystem::SetServerFrameStamp.
+	* User callbacks (OnReps, RPCs, NetReceive) can read the frame stamp via UE::Net::FNetContext::GetReceivedServerFrameStamp().
+	* Fixed for the lifetime of the replicated object.
+	*/
+	bool bReplicateServerFrameStamp = false;
+
+	/**
 	* The name of the dynamic filter to use for this object (instead of asking the class config).
 	* Can be none so that no dynamic filter is assigned to the object.
 	* Only used when bUseExplicitDynamicFilter is true.

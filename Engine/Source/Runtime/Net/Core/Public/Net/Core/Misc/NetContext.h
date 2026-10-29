@@ -8,6 +8,7 @@
 namespace UE::Net::Private
 {
 	class FNetRPC;
+	class FReplicationReader;
 }
 class FObjectReplicator;
 
@@ -25,14 +26,23 @@ public:
 	*/
 	static bool IsInsideNetRPC() { return bIsInRPCStack; }
 
+	/**
+	* Server frame stamp of the received root object batch whose callbacks (OnReps, PostNetReceive, RPCs, NetInit) are executing.
+	* The stamp covers the root object and all its subobjects.
+	* INDEX_NONE outside those callbacks, or when the root object does not replicate a server frame stamp.
+	*/
+	static int32 GetReceivedServerFrameStamp() { return ReceivedServerFrameStamp; }
+
 private:
 
 	friend class FScopedNetContextRPC;
+	friend class FScopedNetContextServerFrameStamp;
 
 	FNetContext() = delete;
 	~FNetContext() = delete;
 
 	static NETCORE_API bool bIsInRPCStack;
+	static NETCORE_API int32 ReceivedServerFrameStamp;
 };
 
 
@@ -47,6 +57,19 @@ private:
 	
 	NETCORE_API FScopedNetContextRPC();
 	NETCORE_API ~FScopedNetContextRPC();
+};
+
+/** Exposes a received server frame stamp through FNetContext for the lifetime of the scope */
+class FScopedNetContextServerFrameStamp
+{
+private:
+
+	friend UE::Net::Private::FReplicationReader;
+
+	NETCORE_API explicit FScopedNetContextServerFrameStamp(int32 ServerFrameStamp);
+	NETCORE_API ~FScopedNetContextServerFrameStamp();
+
+	int32 PreviousServerFrameStamp;
 };
 
 } // end namespace UE::Net

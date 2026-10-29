@@ -21,6 +21,7 @@
 #include "Templates/SharedPointer.h"
 #include "Containers/Map.h"
 #include "UObject/StrongObjectPtr.h"
+#include "Net/Core/Misc/NetContext.h"
 #include "Net/Core/PushModel/PushModel.h"
 #include "Net/UnrealNetwork.h"
 #include "Iris/Serialization/NetBitStreamUtil.h"
@@ -193,6 +194,12 @@ void UTestReplicatedIrisDynamicStatePropertyComponent::GetLifetimeReplicatedProp
 {
 	DOREPLIFETIME(UTestReplicatedIrisDynamicStatePropertyComponent, IntArray);
 	DOREPLIFETIME(UTestReplicatedIrisDynamicStatePropertyComponent, IntStaticArray);
+}
+
+void UTestReplicatedIrisDynamicStatePropertyComponent::OnRep_IntArray()
+{
+	++CallCounts.IntArrayRepNotifyCounter;
+	ServerFrameStampWhenIntArrayRepNotify = UE::Net::FNetContext::GetReceivedServerFrameStamp();
 }
 
 //////////////////////////////////////////////////////////////////////////

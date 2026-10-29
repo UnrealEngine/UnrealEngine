@@ -130,6 +130,9 @@ public:
 		/** When true this prevents this object and any of its subobjects from being marked garbage by the factory when they are detached from replication */
 		uint32 bDisableMarkAsGarbage : 1U = 0;
 
+		/** RootObjects only: When set every batch of the object carries its server frame stamp */
+		uint32 bHasServerFrameStamp : 1U = 0;
+
 		/** The factory responsible for instantiating this object */
 		FNetObjectFactoryId NetFactoryId = InvalidNetObjectFactoryId;
 
@@ -467,6 +470,12 @@ public:
 	/** Clear cached creation info  */
 	void ClearCachedCreationInfo(FInternalNetRefIndex InternalIndex);
 
+	/** Store the server frame stamp of a root object with bHasServerFrameStamp set */
+	void SetServerFrameStamp(FInternalNetRefIndex InternalIndex, int32 ServerFrameStamp);
+
+	/** Server frame stamp of a root object with bHasServerFrameStamp set, INDEX_NONE when never set */
+	int32 GetServerFrameStamp(FInternalNetRefIndex InternalIndex) const;
+
 	/** Get internal indices if more than one internal indices are replicating the same NetRefHandle during flush. */
 	TConstArrayView<FInternalNetRefIndex> GetInternalIndicesReplicatingNetRefHandle(FNetRefHandle NetRefHandle) const;
 
@@ -663,6 +672,9 @@ private:
 
 	// When we flush objects, we might need to defer sending creation info.
 	TMap<FInternalNetRefIndex, TUniquePtr<const UE::Net::FNetObjectCreationHeader>> CachedCreationHeaders;
+
+	// Only root objects with bHasServerFrameStamp have an entry.
+	TMap<FInternalNetRefIndex, int32> ServerFrameStamps;
 
 #if UE_SUPPORT_PARALLEL_IRIS
 	// Protects parallel access to NextHandleId and RefHandleToInternalIndex when allocating NetRefHandles
