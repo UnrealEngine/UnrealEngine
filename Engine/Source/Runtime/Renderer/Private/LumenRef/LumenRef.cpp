@@ -664,7 +664,7 @@ TSharedPtr<FLumenRefFrameTemporaries> LumenRef::InitFrameTemporaries(FRDGBuilder
 					LumenRefParameters.RandomSequenceSpaceFillingCurve = GSystemTextures.GetSpaceFillingCurveTexture(GraphBuilder);
 					LumenRefParameters.LumenRefFrameIndex = LumenRef::GetStateFrameIndex(View.ViewState);
 					LumenRefParameters.LumenRefScreenTraces = LumenRef::UseScreenTraces() ? 1 : 0;
-					LumenRefParameters.LumenRefMaxBounces = FMath::Clamp(CVarLumenRefMaxBounces.GetValueOnRenderThread(), 0, 16);
+					LumenRefParameters.LumenRefMaxBounces = FMath::Clamp(CVarLumenRefMaxBounces.GetValueOnRenderThread(), 0, 32);
 					LumenRefParameters.LumenRefMaxTraceDistance = CVarLumenRefMaxTraceDistance.GetValueOnRenderThread();
 					LumenRefParameters.MaxRayIntensity = CVarLumenRefMaxRayIntensity.GetValueOnRenderThread();
 					LumenRefParameters.MaxLocalLightCandidateSamples = FMath::Max(CVarLumenRefMaxLocalLightCandidateSamples.GetValueOnRenderThread(), 0);

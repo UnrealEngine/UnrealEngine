@@ -116,9 +116,8 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 			PathState.Material = Material;
 			PathState.PathRoughness = Material.Roughness;
 
-			// #LUMEN_REF_TODO: Luminance(PathThroughput) > 0.01 also end with a world cache lookup?
 			uint BounceIndex = 0;
-			while (BounceIndex < LumenRefMaxBounces && Luminance(PathThroughput) > 0.01)
+			while (BounceIndex < LumenRefMaxBounces)
 			{
 				FMaterialSample MaterialSample = SampleMaterial(RandSequence, PathState.Material.GBuffer, PathState.ViewDirection, DebugContext);
 
@@ -237,15 +236,19 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 					uint ClipmapIndex = GetWorldCacheClipmapIndex(RayHitTranslatedWorldPosition);
 					float CellSize = GetWorldCacheCellSize(ClipmapIndex);
 
-					// Sample world cache on the last bounce
-					bTerminatePathAndSampleWorldCache = BounceIndex + 1 >= LumenRefMaxBounces;
-
-					// Otherwise only use world cache if ray footprint is larger than cell size and we traveled outside of the original cell
-					const float RayFootprint = EstimateRayFootprint(RayHitT, PathState.PathRoughness);
-					if (RayHitT > CellSize * sqrt(3.0)
-						&& RayFootprint > CellSize)
+					const bool bWorldCacheEnabled = WorldCacheMaxEntries > 0;
+					if (bWorldCacheEnabled)
 					{
-						bTerminatePathAndSampleWorldCache = true;
+						// Sample world cache on the last bounce
+						bTerminatePathAndSampleWorldCache = BounceIndex + 1 >= LumenRefMaxBounces;
+
+						// Otherwise only use world cache if ray footprint is larger than cell size and we traveled outside of the original cell
+						const float RayFootprint = EstimateRayFootprint(RayHitT, PathState.PathRoughness);
+						if (RayHitT > CellSize * sqrt(3.0)
+							&& RayFootprint > CellSize)
+						{
+							bTerminatePathAndSampleWorldCache = true;
+						}
 					}
 
 					if (bTerminatePathAndSampleWorldCache)
@@ -330,6 +333,19 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 				else
 				{
 					break;
+				}
+
+				// Stochastically terminate paths based on their throughput (Russian roulette)
+				// sqrt is used here to reduce noise on the first bounce
+				{
+					float ContinuationProbability = saturate(sqrt(Luminance(PathThroughput)));
+
+					if (RandSequence.Get1D() >= ContinuationProbability)
+					{
+						break;
+					}
+
+					PathThroughput *= 1.0 / ContinuationProbability;
 				}
 
 				++BounceIndex;
