@@ -1005,9 +1005,13 @@ class Localize : BuildCommand
 			var POFilesToRevert = new List<string>();
 
 			var CurrentPOFileHashes = GetPOFileHashes(LocalizationBatches, UEProjectRoot);
+
+			// Resolved in one batched fstat rather than the previous one-per-file
+			var POFilesInDepot = P4.FilesExistInDepot(CurrentPOFileHashes.Keys);
+
 			foreach (var CurrentPOFileHashPair in CurrentPOFileHashes)
 			{
-				if (P4.FileExistsInDepot(CurrentPOFileHashPair.Key))
+				if (POFilesInDepot[CurrentPOFileHashPair.Key])
 				{
 					byte[] InitialPOFileHash;
 					if (InitalPOFileHashes.TryGetValue(CurrentPOFileHashPair.Key, out InitialPOFileHash) && InitialPOFileHash.SequenceEqual(CurrentPOFileHashPair.Value))
