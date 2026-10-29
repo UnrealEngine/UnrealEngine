@@ -48,6 +48,13 @@ namespace UE::FXRenderingUtils
 	RENDERER_API bool CanMaterialRenderBeforeFXPostOpaque(const FSceneViewFamily& ViewFamily, const FPrimitiveSceneProxy& SceneProxy, const FMaterial& Material);
 
 	RENDERER_API const FGlobalDistanceFieldParameterData* GetGlobalDistanceFieldParameterData(TConstStridedView<FSceneView> Views);
+
+	/**
+	 * Re-points ParameterData's resources at the current global distance field of the view state ViewKey came from, for callers simulating outside a scene render.
+	 * Clipmap transforms are left untouched, so ViewKey must be the view that produced them or the resources will not match.
+	 */
+	RENDERER_API bool RefreshGlobalDistanceFieldResources(FSceneInterface* Scene, uint32 ViewKey, FGlobalDistanceFieldParameterData& InOutParameterData);
+
 	RENDERER_API FRDGTextureRef GetSceneVelocityTexture(const FSceneView& View);
 
 	RENDERER_API TRDGUniformBufferRef<FSceneTextureUniformParameters> GetOrCreateSceneTextureUniformBuffer(

@@ -296,16 +296,12 @@ private:
 	};
 	FCachedViewInitOptions CachedViewInitOptions;
 
-	// Cached info for distance fields
+	// Cached info for distance fields, resources are recovered per pass as the pool can release them between renders
 	struct FCachedDistanceFieldData
 	{
 		bool								bCacheValid = false;
 		bool								bValidForPass = false;
-		FRHITexture*						PageAtlasTexture = nullptr;
-		FRHITexture*						CoverageAtlasTexture = nullptr;
-		FRDGPooledBuffer*					PageObjectGridBuffer = nullptr;
-		FRHITexture*						PageTableTexture = nullptr;
-		FRHITexture*						MipTexture = nullptr;
+		uint32								ViewKey = 0;
 		FGlobalDistanceFieldParameterData	GDFParameterData;
 	};
 	FCachedDistanceFieldData			CachedGDFData;
