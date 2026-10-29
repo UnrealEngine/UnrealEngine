@@ -265,7 +265,8 @@ bool FTransferVertexColorAttribute::TransferColorsToMesh(FDynamicMesh3& InOutTar
  
 		// because the inpaint algorithm can extract data from regions outside the target vertex subset, a temporary attribute is used to modify the values.
 		// NOTE: make sure to copy the values of the vertex subset into the complete TargetColors attribute before exciting the function. (see CopySubsetColorsIfNeeded)
-		FDynamicMeshColorOverlay SubsetTargetColors;
+		// The copy must be parented to the target mesh: Copy() takes the element arrays only, and GetVertexElements walks the parent mesh topology.
+		FDynamicMeshColorOverlay SubsetTargetColors(&InOutTargetMesh);
 		if (bUseSubset)
 		{
 			SubsetTargetColors.Copy(*TargetColors);
@@ -321,26 +322,27 @@ bool FTransferVertexColorAttribute::TransferColorsToMesh(FDynamicMesh3& InOutTar
 			return false;
 		}
  
+		// Count the matches over the whole mesh: the fixed constraints below are built from every
+		// matched vertex, including matches outside the target subset.
 		int32 NumMatched = 0;
-		if (!bUseSubset)
+		for (bool Flag : MatchedVertices)
 		{
-			for (bool Flag : MatchedVertices)
+			if (Flag)
 			{
-				if (Flag) 
-				{ 
-					NumMatched++;
-				}
+				NumMatched++;
 			}
 		}
-		else
+
+		int32 NumMatchedInSubset = NumMatched;
+		if (bUseSubset)
 		{
-			NumMatched = (int32)Algo::CountIf(TargetVerticesSubset, [this](int32 VertexID)
+			NumMatchedInSubset = (int32)Algo::CountIf(TargetVerticesSubset, [this](int32 VertexID)
 			{
 				return MatchedVertices.IsValidIndex(VertexID) && MatchedVertices[VertexID];
 			});
 		}
- 
-		// If no vertices matched, we have nothing to inpaint.
+
+		// If no vertices matched, we have nothing to constrain the inpainting with.
 		if (NumMatched == 0)
 		{
 			return false;
@@ -369,7 +371,7 @@ bool FTransferVertexColorAttribute::TransferColorsToMesh(FDynamicMesh3& InOutTar
 		};
 		
 		// If all vertices were matched then nothing else to do
-		if (NumMatched == NumVerticesToTransfer)
+		if (NumMatchedInSubset == NumVerticesToTransfer)
 		{
 			// copy colors from the subset attribute if using subset
 			CopySubsetColorsIfNeeded();
@@ -722,7 +724,7 @@ int32 FTransferVertexColorAttribute::TransferUsingClosestPoint(FDynamicMesh3& In
 
 	TArray<FTaskContext> TaskContexts;
 
-	MatchedVertices.Init(false, NumVerticesToTransfer);
+	MatchedVertices.Init(false, InOutTargetMesh.MaxVertexID());
 
 	ParallelForWithTaskContext(TaskContexts, NumVerticesToTransfer, [this, &InOutTargetMesh, &TargetColors, &InTargetMeshNormals, bUseSubset](FTaskContext& Context, int32 InVertexID)
 	{
