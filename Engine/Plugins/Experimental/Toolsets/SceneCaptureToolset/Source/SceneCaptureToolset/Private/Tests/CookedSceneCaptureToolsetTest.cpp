@@ -135,7 +135,7 @@ void FCookedSceneCaptureToolsetSpec::Define()
 		Options.Width = 320;
 		Options.Height = 240;
 		int32 CapturedCount = 0;
-		for (const FSceneCaptureMode& Mode : USceneCaptureToolset::ListModes())
+		for (const FSceneCaptureMode& Mode : USceneCaptureToolset::ListModes(true))
 		{
 			const FSceneCaptureModeDetails Details = USceneCaptureToolset::DescribeMode(Mode.Name);
 			TestFalse(Mode.Name + TEXT("_Description"), Details.Description.IsEmpty());

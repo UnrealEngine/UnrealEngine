@@ -1673,7 +1673,7 @@ FSceneCaptureResult USceneCaptureToolset::CaptureGameViewport(UWorld* World, int
 	return Result;
 }
 
-TArray<FSceneCaptureMode> USceneCaptureToolset::ListModes()
+TArray<FSceneCaptureMode> USceneCaptureToolset::ListModes(bool bIncludeUnavailable)
 {
 	TArray<FSceneCaptureMode> Result;
 
@@ -1718,6 +1718,11 @@ TArray<FSceneCaptureMode> USceneCaptureToolset::ListModes()
 	} Lister{ Result, ClaimedByStaticRow };
 	BufVisData.IterateOverAvailableMaterials(Lister);
 
+	if (!bIncludeUnavailable)
+	{
+		Result.RemoveAll([](const FSceneCaptureMode& Mode) { return !Mode.bAvailable; });
+	}
+
 	return Result;
 }
 
@@ -1731,7 +1736,7 @@ FSceneCaptureModeDetails USceneCaptureToolset::DescribeMode(const FString& Mode)
 	}
 	else
 	{
-		const TArray<FSceneCaptureMode> Modes = ListModes();
+		const TArray<FSceneCaptureMode> Modes = ListModes(true);
 		const FSceneCaptureMode* Found = Modes.FindByPredicate([&Mode](const FSceneCaptureMode& Candidate)
 		{
 			return Candidate.Name.Equals(Mode, ESearchCase::CaseSensitive);

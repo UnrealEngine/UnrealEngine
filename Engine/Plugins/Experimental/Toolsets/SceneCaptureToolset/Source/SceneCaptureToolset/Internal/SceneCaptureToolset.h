@@ -227,10 +227,7 @@ struct FSceneCaptureCameraInfo
 	FIntPoint SourceDimensions = FIntPoint::ZeroValue;
 };
 
-/**
- * Mode returned by ListModes, including unavailable modes.
- * Pass Name to Capture when bAvailable is true.
- */
+/** Mode returned by ListModes and DescribeMode. Pass Name to Capture when bAvailable is true. */
 USTRUCT()
 struct FSceneCaptureMode
 {
@@ -438,7 +435,7 @@ class USceneCaptureToolset : public UToolsetDefinition
 public:
 	/**
 	 * Renders offscreen from the given world and camera using the specified mode.
-	 * Use ListModes for names and build/session availability; DescribeMode supplies interpretation
+	 * Use ListModes for names available in this build and session; DescribeMode supplies interpretation
 	 * and sub-modes. Unknown or unavailable modes raise a script error. Mode names are case-sensitive.
 	 *
 	 * Availability does not validate scene content or every pass prerequisite.
@@ -481,13 +478,14 @@ public:
 	static SCENECAPTURETOOLSET_API FSceneCaptureResult CaptureGameViewport(UWorld* World = nullptr, int32 MaxResolution = 1024);
 
 	/**
-	 * Lists canonical mode names, including currently unavailable modes. Aliases are not listed separately.
-	 * bAvailable reflects capture-path, build, session and project prerequisites, not scene content.
+	 * Lists canonical names of modes that can capture in this build and session. Aliases are not listed separately.
+	 * Availability reflects capture-path, build, session and project prerequisites, not scene content.
 	 * Buffer-visualization targets incompatible with the capture output format are omitted.
-	 * @return One entry per mode; check bAvailable before capturing.
+	 * @param bIncludeUnavailable  Also list modes this build or session cannot capture, with bAvailable false and UnavailableReason set.
+	 * @return One entry per mode.
 	 */
 	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "SceneCaptureToolset")
-	static SCENECAPTURETOOLSET_API TArray<FSceneCaptureMode> ListModes();
+	static SCENECAPTURETOOLSET_API TArray<FSceneCaptureMode> ListModes(bool bIncludeUnavailable = false);
 
 	/**
 	 * Describes a mode's purpose, interpretation, limits, registered sub-modes and default.

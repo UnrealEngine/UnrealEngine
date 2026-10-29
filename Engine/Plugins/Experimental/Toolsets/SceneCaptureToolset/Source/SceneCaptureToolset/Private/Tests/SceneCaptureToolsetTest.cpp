@@ -368,9 +368,19 @@ void FSceneCaptureToolsetSpec::Define()
 			TestNotNull(TEXT("Result_PerCallWarnings"), FSceneCaptureResult::StaticStruct()->FindPropertyByName("Warnings"));
 		});
 
-		It(TEXT("ExplainsEveryListedMode"), [this]()
+		It(TEXT("ListsOnlyAvailableModes"), [this]()
 		{
-			for (const FSceneCaptureMode& Mode : USceneCaptureToolset::ListModes())
+			const TArray<FSceneCaptureMode> Listed = USceneCaptureToolset::ListModes();
+			for (const FSceneCaptureMode& Mode : USceneCaptureToolset::ListModes(true))
+			{
+				const bool bListed = Listed.ContainsByPredicate([&Mode](const FSceneCaptureMode& Candidate) { return Candidate.Name == Mode.Name; });
+				TestEqual(Mode.Name + TEXT("_ListedIffAvailable"), bListed, Mode.bAvailable);
+			}
+		});
+
+		It(TEXT("ExplainsEveryMode"), [this]()
+		{
+			for (const FSceneCaptureMode& Mode : USceneCaptureToolset::ListModes(true))
 			{
 				TestEqual(Mode.Name + TEXT("_AvailabilityReason"), Mode.UnavailableReason.IsEmpty(), Mode.bAvailable);
 				const FSceneCaptureModeDetails Details = USceneCaptureToolset::DescribeMode(Mode.Name);
@@ -1465,7 +1475,7 @@ void FSceneCaptureToolsetSpec::Define()
 			TEXT("Specular"),
 		};
 
-		TArray<FSceneCaptureMode> ViewmodesList = USceneCaptureToolset::ListModes();
+		TArray<FSceneCaptureMode> ViewmodesList = USceneCaptureToolset::ListModes(true);
 
 		for (const TCHAR* ModeName : PromotedModes)
 		{
@@ -1538,16 +1548,8 @@ void FSceneCaptureToolsetSpec::Define()
 				Result = USceneCaptureToolset::Capture(World, Cam, Mode.Name, FSceneCaptureOptions{});
 			});
 
-			if (Mode.bAvailable)
-			{
-				TestTrue(FString::Printf(TEXT("'%s' no script error (bAvailable)"), *Mode.Name), Handler.GetException().IsEmpty());
-				TestFalse(FString::Printf(TEXT("'%s' data non-empty (bAvailable)"), *Mode.Name), Result.Image.Data.IsEmpty());
-			}
-			else
-			{
-				TestFalse(FString::Printf(TEXT("'%s' script error raised (unavailable)"), *Mode.Name), Handler.GetException().IsEmpty());
-				TestTrue(FString::Printf(TEXT("'%s' data empty (unavailable)"), *Mode.Name), Result.Image.Data.IsEmpty());
-			}
+			TestTrue(FString::Printf(TEXT("'%s' no script error"), *Mode.Name), Handler.GetException().IsEmpty());
+			TestFalse(FString::Printf(TEXT("'%s' data non-empty"), *Mode.Name), Result.Image.Data.IsEmpty());
 		}
 	});
 
@@ -1950,7 +1952,7 @@ void FSceneCaptureToolsetSpec::Define()
 
 	It(TEXT("AvailabilityHonestForBuildConfig"), [this]()
 	{
-		TArray<FSceneCaptureMode> Modes = USceneCaptureToolset::ListModes();
+		TArray<FSceneCaptureMode> Modes = USceneCaptureToolset::ListModes(true);
 
 		FEngineShowFlags Flags(ESFIM_Game);
 		Flags.SetVisualizeLightCulling(true);
@@ -1997,7 +1999,7 @@ void FSceneCaptureToolsetSpec::Define()
 					break;
 				}
 			}
-			TestTrue(FString::Printf(TEXT("'%s' present in ListModes"), Gate.Name), bFound);
+			TestTrue(FString::Printf(TEXT("'%s' is a known mode"), Gate.Name), bFound);
 		}
 
 		// Nanite visualization must be unavailable when the renderer would skip it.
@@ -2195,7 +2197,7 @@ void FSceneCaptureToolsetSpec::Define()
 			return;
 		}
 
-		TArray<FSceneCaptureMode> AllModes = USceneCaptureToolset::ListModes();
+		TArray<FSceneCaptureMode> AllModes = USceneCaptureToolset::ListModes(true);
 		for (const FSceneCaptureMode& Mode : AllModes)
 		{
 			if (Mode.bAvailable)
