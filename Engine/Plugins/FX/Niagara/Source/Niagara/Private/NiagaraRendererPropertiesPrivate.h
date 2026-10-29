@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "CoreTypes.h"
+
 #if WITH_EDITORONLY_DATA
 
 class UMaterialInstanceConstant;
