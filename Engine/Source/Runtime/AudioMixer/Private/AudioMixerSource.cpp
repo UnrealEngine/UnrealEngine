@@ -1030,7 +1030,6 @@ namespace Audio
 		BufferInitArgs.bIsPreviewSound = bActiveSoundIsPreviewSound;
 		BufferInitArgs.StartTime = InWaveInstance->StartTime;
 		BufferInitArgs.bForceSyncDecode = ShouldForceSyncDecode(*AudioDevice);
-		BufferInitArgs.bBlockForChunkLoads = ShouldBlockForChunkLoads(*AudioDevice);
 		BufferInitArgs.RenderMode = AudioDevice->GetRenderMode();
 
 		MixerSourceBuffer = FMixerSourceBuffer::Create(BufferInitArgs, MoveTemp(DefaultParameters));

@@ -46,9 +46,6 @@ namespace Audio
 		// regardless of the value of au.ForceSyncAudioDecodes. (used by time synth)
 		bool bForceSyncDecode;
 
-		// Wait for stream-cache chunks this decode needs instead of decoding silence on a miss.
-		bool bBlockForChunkLoads;
-
 #if AUDIO_CPUPROFILERTRACE_ENABLED
 		// Name of the sound wave being decoded, used to name the per-asset render trace scope.
 		// Only carried when the audio render trace is compiled in.
@@ -65,7 +62,6 @@ namespace Audio
 			, bLoopingMode(false)
 			, bSkipFirstBuffer(false)
 			, bForceSyncDecode(false)
-			, bBlockForChunkLoads(false)
 		{}
 	};
 
@@ -150,10 +146,6 @@ namespace Audio
 	// Whether sources on this device parse headers and decode synchronously, so that a sound wave starts on the
 	// block it was played in. True for Deterministic devices unless au.Deterministic.SyncDecode is 0.
 	bool ShouldForceSyncDecode(const FAudioDevice& InAudioDevice);
-
-	// Whether sources on this device wait for stream-cache chunk loads, so that a streamed wave doesn't render silence
-	// while a chunk loads. True for Deterministic devices unless au.Deterministic.BlockForChunkLoads is 0.
-	bool ShouldBlockForChunkLoads(const FAudioDevice& InAudioDevice);
 
 #if ENABLE_AUDIO_DEBUG
 	struct FScopeDecodeTimer
