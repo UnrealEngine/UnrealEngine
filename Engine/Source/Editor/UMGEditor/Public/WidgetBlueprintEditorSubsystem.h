@@ -351,10 +351,16 @@ public:
 	static UE_API bool IsParentChildCycleFree(UWidgetBlueprint* WidgetBlueprint, UWidget* ChildWidget, UWidget* ParentWidget);
 
 	/**
-	 * Renames a widget. Returns updated widget info, or an empty info (with a script error) when the name is rejected.
+	 * Renames a widget and updates the references to it. Returns updated widget info, or an empty info (with a script error) when the name is rejected.
+	 * References updated by the rename: widget animation bindings, property bindings, MVVM view bindings, Blueprint variable getters/setters, bound widget events
+	 * and other variable references in this blueprint's graphs and in loaded dependent blueprints, the desired focus widget, navigation rules and UI Component targets.
+	 * Not updated: references by name from C++ code, scripts or unloaded assets. Renaming a widget away from a parent class BindWidget property name drops that binding.
+	 * Rejected when the name is empty, too long, already used by another widget or object, or conflicts with an existing variable or function.
+	 * A name matching a parent class BindWidget property is accepted only if the widget is of that property's type, and then binds the widget to it.
+	 * Variables in child blueprints that collide with the new name are renamed. The blueprint is marked as structurally modified but is not compiled.
 	 * @param WidgetBlueprint The widget blueprint to modify.
-	 * @param Widget The widget to rename.
-	 * @param NewDisplayName The new display name.
+	 * @param Widget The widget to rename. Must be in WidgetBlueprint's tree.
+	 * @param NewDisplayName The new display label. The widget's object and variable name is this string with invalid characters removed; read it from the returned WidgetName.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
 	UE_API FUMGWidgetInfo RenameWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, const FString& NewDisplayName);
