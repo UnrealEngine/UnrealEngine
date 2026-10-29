@@ -128,6 +128,7 @@
 
 // needed for the RemotePropagator
 #include "AudioDevice.h"
+#include "AudioDeviceManager.h"
 #include "SurfaceIterators.h"
 #include "ScopedTransaction.h"
 
@@ -418,6 +419,14 @@ static FAutoConsoleVariable GInvalidateHitProxiesEachSIEFrameCVar(
 	TEXT("r.Editor.Viewport.InvalidateEachSIEFrame"),
 	1,
 	TEXT("Invalidate the viewport on each frame when SIE is running. Disabling this cvar (setting to 0) may improve performance, but impact the ability to click on objects that are moving in the viewport."));
+
+static bool bDeterministicEditorRealtimeAudioCVar = true;
+static FAutoConsoleVariableRef CVarDeterministicEditorRealtimeAudio(
+	TEXT("au.Deterministic.EditorRealtimeAudio"),
+	bDeterministicEditorRealtimeAudioCVar,
+	TEXT("When true and the main audio device is Deterministic (-DeterministicAudio), sounds in the editor world start outside PIE, as if Real Time Audio (LevelEditorMiscSettings.bEnableRealTimeAudio) were on.\n")
+	TEXT("When false, the Real Time Audio setting decides, as with other render modes."),
+	ECVF_Default);
 
 /**
 * A mapping of all startup packages to whether or not we have warned the user about editing them
@@ -1939,6 +1948,12 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 
 	// False while the level editor is muted, unless the audio focus viewport forces audio on (Sequencer or media plate playback)
 	bool bIsLevelEditorAudioEnabled = GetDefault<ULevelEditorMiscSettings>()->bEnableRealTimeAudio;
+
+	// Headless scripts and offline renders under -DeterministicAudio have no viewport to turn Real Time Audio on from.
+	if (bDeterministicEditorRealtimeAudioCVar && AudioDeviceManager && AudioDeviceManager->GetDefaultRenderMode() == Audio::EDeviceRenderMode::Deterministic)
+	{
+		bIsLevelEditorAudioEnabled = true;
+	}
 
 	// By default we tick the editor world.  
 	// When in PIE if we are in immersive we do not tick the editor world unless there is a visible editor viewport.

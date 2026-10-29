@@ -15,6 +15,7 @@
 #include "Interfaces/MetasoundOutputFormatInterfaces.h"
 #include "Memory/SharedBuffer.h"
 #include "MetasoundBuilderSubsystem.h"
+#include "MetasoundEngineNodesNames.h"
 #include "MetasoundSource.h"
 #include "Misc/App.h"
 #include "Misc/ScopeExit.h"
@@ -34,6 +35,12 @@ namespace AudioDeterministicRenderTest
 	// The non-realtime renderer runs at 48 kHz, so a tone at that rate needs no sample rate conversion.
 	constexpr int32 ToneSampleRate = 48000;
 	constexpr int32 ToneSeconds = 2;
+
+	// Uncompressed, so the default 256 KB stream chunks split it into several, and a play from LongToneStartSeconds
+	// seeks to a chunk that nothing has requested yet.
+	constexpr int32 LongToneSeconds = 12;
+	constexpr float LongToneStartSeconds = 10.0f;
+	constexpr uint32 LongToneMinNumChunks = 4;
 
 	struct FRender
 	{
@@ -65,7 +72,7 @@ namespace AudioDeterministicRenderTest
 		}
 	}
 
-	bool RenderOnFreshDevice(FAutomationTestBase& Test, const FString& InName, USoundBase& InSound, FRender& OutRender)
+	bool RenderOnFreshDevice(FAutomationTestBase& Test, const FString& InName, USoundBase& InSound, float InStartSeconds, FRender& OutRender)
 	{
 		FAudioDeviceParams Params;
 		Params.Scope = EAudioDeviceScope::Unique;
@@ -115,7 +122,7 @@ namespace AudioDeterministicRenderTest
 		Component->bAllowSpatialization = false;
 		Component->AudioDeviceID = Device.GetDeviceID();
 		Component->SetSound(&InSound);
-		Component->Play();
+		Component->Play(InStartSeconds);
 
 		RenderBlocks(*MixerDevice, NonRealtimePlatform, BlocksAfterPlay, BlockSeconds);
 
@@ -133,7 +140,7 @@ namespace AudioDeterministicRenderTest
 		return Test.TestEqual(FString::Printf(TEXT("%s: recorded one block per render call"), *InName), RecordedNumFrames, ExpectedNumFrames);
 	}
 
-	void TestRendersRepeatably(FAutomationTestBase& Test, USoundBase& InSound)
+	void TestRendersRepeatably(FAutomationTestBase& Test, USoundBase& InSound, float InStartSeconds = 0.0f)
 	{
 		constexpr int32 NumRenders = 2;
 		FRender Renders[NumRenders];
@@ -141,7 +148,7 @@ namespace AudioDeterministicRenderTest
 		{
 			const FString Name = FString::Printf(TEXT("Render %d"), RenderIndex + 1);
 			FRender& Render = Renders[RenderIndex];
-			if (!RenderOnFreshDevice(Test, Name, InSound, Render))
+			if (!RenderOnFreshDevice(Test, Name, InSound, InStartSeconds, Render))
 			{
 				return;
 			}
@@ -173,32 +180,52 @@ namespace AudioDeterministicRenderTest
 		Test.TestEqual(TEXT("The renders are bit-identical (first differing frame; -1 means none)"), FirstDifferentFrame, INDEX_NONE);
 	}
 
-	// Not one-shot, so it plays for the whole render.
-	UMetaSoundSource* CreateSineMetaSound(FAutomationTestBase& Test)
+	struct FMonoSourceBuilder
 	{
+		UMetaSoundSourceBuilder* Builder = nullptr;
 		FMetaSoundBuilderNodeOutputHandle OnPlayOutput;
+		FMetaSoundBuilderNodeInputHandle AudioOutInput;
+	};
+
+	// Not one-shot, so the MetaSound plays for the whole render.
+	bool CreateMonoSourceBuilder(FAutomationTestBase& Test, FName InBuilderName, FMonoSourceBuilder& OutSource)
+	{
 		FMetaSoundBuilderNodeInputHandle OnFinishedInput;
 		TArray<FMetaSoundBuilderNodeInputHandle> AudioOutNodeInputs;
 		EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 		constexpr bool bIsOneShot = false;
-		UMetaSoundSourceBuilder* Builder = UMetaSoundBuilderSubsystem::GetChecked().CreateSourceBuilder(
-			"Deterministic Render Test",
-			OnPlayOutput,
+		OutSource.Builder = UMetaSoundBuilderSubsystem::GetChecked().CreateSourceBuilder(
+			InBuilderName,
+			OutSource.OnPlayOutput,
 			OnFinishedInput,
 			AudioOutNodeInputs,
 			Result,
 			EMetaSoundOutputAudioFormat::Mono,
 			bIsOneShot);
-		if (!Builder)
+		if (!OutSource.Builder)
 		{
 			Test.AddError(TEXT("Failed to create a MetaSound source builder"));
-			return nullptr;
+			return false;
 		}
 
 		if (!Test.TestTrue(TEXT("Created a mono MetaSound source builder"), Result == EMetaSoundBuilderResult::Succeeded && AudioOutNodeInputs.Num() == 1))
 		{
+			return false;
+		}
+
+		OutSource.AudioOutInput = AudioOutNodeInputs[0];
+		return true;
+	}
+
+	UMetaSoundSource* CreateSineMetaSound(FAutomationTestBase& Test)
+	{
+		FMonoSourceBuilder Source;
+		if (!CreateMonoSourceBuilder(Test, "Deterministic Render Test", Source))
+		{
 			return nullptr;
 		}
+		UMetaSoundSourceBuilder* Builder = Source.Builder;
+		EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 
 		const FMetaSoundNodeHandle Oscillator = Builder->AddNodeByClassName({ "UE", "Sine", "Audio" }, Result);
 		if (!Test.TestTrue(TEXT("Added a sine oscillator"), Result == EMetaSoundBuilderResult::Succeeded))
@@ -212,7 +239,7 @@ namespace AudioDeterministicRenderTest
 			return nullptr;
 		}
 
-		Builder->ConnectNodes(OscillatorAudio, AudioOutNodeInputs[0], Result);
+		Builder->ConnectNodes(OscillatorAudio, Source.AudioOutInput, Result);
 		if (!Test.TestTrue(TEXT("Connected the oscillator to the MetaSound's output"), Result == EMetaSoundBuilderResult::Succeeded))
 		{
 			return nullptr;
@@ -221,10 +248,66 @@ namespace AudioDeterministicRenderTest
 		return Cast<UMetaSoundSource>(Builder->BuildNewMetaSound("DeterministicRenderTestSine").GetObject());
 	}
 
-	// A cosine, so the first sample is already non-zero.
-	USoundWave* CreateToneWave(ESoundWaveLoadingBehavior InLoadingBehavior)
+	// A wave player decodes inside the MetaSound's own render, not in the source's decode task.
+	UMetaSoundSource* CreateWavePlayerMetaSound(FAutomationTestBase& Test, USoundWave& InWave, float InStartSeconds)
 	{
-		constexpr int32 NumFrames = ToneSampleRate * ToneSeconds;
+		FMonoSourceBuilder Source;
+		if (!CreateMonoSourceBuilder(Test, "Deterministic Render Test Wave Player", Source))
+		{
+			return nullptr;
+		}
+		UMetaSoundSourceBuilder* Builder = Source.Builder;
+		EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
+
+		const FMetaSoundNodeHandle Player = Builder->AddNodeByClassName({ Metasound::EngineNodes::Namespace, "Wave Player", Metasound::EngineNodes::MonoVariant }, Result);
+		if (!Test.TestTrue(TEXT("Added a mono wave player"), Result == EMetaSoundBuilderResult::Succeeded))
+		{
+			return nullptr;
+		}
+
+		Builder->SetNodeInputDefault(Player, "Wave Asset", static_cast<UObject*>(&InWave), Result);
+		if (!Test.TestTrue(TEXT("Set the wave player's wave"), Result == EMetaSoundBuilderResult::Succeeded))
+		{
+			return nullptr;
+		}
+
+		Builder->SetNodeInputDefault(Player, "Start Time", InStartSeconds, Result);
+		if (!Test.TestTrue(TEXT("Set the wave player's start time"), Result == EMetaSoundBuilderResult::Succeeded))
+		{
+			return nullptr;
+		}
+
+		const FMetaSoundBuilderNodeInputHandle PlayInput = Builder->FindNodeInputByName(Player, "Play", Result);
+		if (!Test.TestTrue(TEXT("Found the wave player's play input"), Result == EMetaSoundBuilderResult::Succeeded))
+		{
+			return nullptr;
+		}
+
+		Builder->ConnectNodes(Source.OnPlayOutput, PlayInput, Result);
+		if (!Test.TestTrue(TEXT("Connected the MetaSound's On Play to the wave player"), Result == EMetaSoundBuilderResult::Succeeded))
+		{
+			return nullptr;
+		}
+
+		const FMetaSoundBuilderNodeOutputHandle PlayerAudio = Builder->FindNodeOutputByName(Player, "Out Mono", Result);
+		if (!Test.TestTrue(TEXT("Found the wave player's audio output"), Result == EMetaSoundBuilderResult::Succeeded))
+		{
+			return nullptr;
+		}
+
+		Builder->ConnectNodes(PlayerAudio, Source.AudioOutInput, Result);
+		if (!Test.TestTrue(TEXT("Connected the wave player to the MetaSound's output"), Result == EMetaSoundBuilderResult::Succeeded))
+		{
+			return nullptr;
+		}
+
+		return Cast<UMetaSoundSource>(Builder->BuildNewMetaSound("DeterministicRenderTestWavePlayer").GetObject());
+	}
+
+	// A cosine, so the first sample is already non-zero.
+	USoundWave* CreateToneWave(ESoundWaveLoadingBehavior InLoadingBehavior, int32 InSeconds = ToneSeconds, bool bInUncompressed = false)
+	{
+		const int32 NumFrames = ToneSampleRate * InSeconds;
 		TArray<int16> Samples;
 		Samples.SetNumUninitialized(NumFrames);
 		for (int32 FrameIndex = 0; FrameIndex < NumFrames; ++FrameIndex)
@@ -242,7 +325,11 @@ namespace AudioDeterministicRenderTest
 		Wave->SetSampleRate(ToneSampleRate);
 		Wave->NumChannels = 1;
 		Wave->TotalSamples = NumFrames;
-		Wave->Duration = ToneSeconds;
+		Wave->Duration = InSeconds;
+		if (bInUncompressed)
+		{
+			Wave->SetSoundAssetCompressionType(ESoundAssetCompressionType::PCM);
+		}
 		Wave->InvalidateCompressedData();
 
 		// Leaves the wave as a loaded asset would be: platform data built, nothing of it in the stream cache yet.
@@ -323,6 +410,74 @@ bool FAudioDeterministicRenderStreamedSoundWaveTest::RunTest(const FString& Para
 	}
 
 	TestRendersRepeatably(*this, *Wave);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioDeterministicRenderStreamedSoundWaveFromStartTimeTest,
+	"Audio.Mixer.DeterministicRender.StreamedSoundWaveFromStartTime",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAudioDeterministicRenderStreamedSoundWaveFromStartTimeTest::RunTest(const FString& Parameters)
+{
+	using namespace AudioDeterministicRenderTest;
+
+	if (!IsAudioEnabled(*this))
+	{
+		return true;
+	}
+
+	constexpr bool bUncompressed = true;
+	TStrongObjectPtr<USoundWave> Wave(CreateToneWave(ESoundWaveLoadingBehavior::LoadOnDemand, LongToneSeconds, bUncompressed));
+	if (!TestTrue(TEXT("The wave streams (au.editor.ForceAudioNonStreaming=1 prevents it)"), Wave->IsStreaming()))
+	{
+		return false;
+	}
+	if (!TestTrue(TEXT("The wave can seek while streaming"), Wave->IsSeekable()))
+	{
+		return false;
+	}
+	if (!TestTrue(FString::Printf(TEXT("The wave has at least %u chunks (it has %u)"), LongToneMinNumChunks, Wave->GetNumChunks()), Wave->GetNumChunks() >= LongToneMinNumChunks))
+	{
+		return false;
+	}
+
+	TestRendersRepeatably(*this, *Wave, LongToneStartSeconds);
+	return true;
+}
+
+// Played from the start, the wave's first chunk is already resident by the time the wave player asks for it, so only a
+// seek reliably misses the cache here.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioDeterministicRenderMetaSoundWavePlayerFromStartTimeTest,
+	"Audio.Mixer.DeterministicRender.MetaSoundWavePlayerFromStartTime",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAudioDeterministicRenderMetaSoundWavePlayerFromStartTimeTest::RunTest(const FString& Parameters)
+{
+	using namespace AudioDeterministicRenderTest;
+
+	if (!IsAudioEnabled(*this))
+	{
+		return true;
+	}
+
+	constexpr bool bUncompressed = true;
+	TStrongObjectPtr<USoundWave> Wave(CreateToneWave(ESoundWaveLoadingBehavior::LoadOnDemand, LongToneSeconds, bUncompressed));
+	if (!TestTrue(TEXT("The wave streams (au.editor.ForceAudioNonStreaming=1 prevents it)"), Wave->IsStreaming()))
+	{
+		return false;
+	}
+	if (!TestTrue(FString::Printf(TEXT("The wave has at least %u chunks (it has %u)"), LongToneMinNumChunks, Wave->GetNumChunks()), Wave->GetNumChunks() >= LongToneMinNumChunks))
+	{
+		return false;
+	}
+
+	TStrongObjectPtr<UMetaSoundSource> MetaSound(CreateWavePlayerMetaSound(*this, *Wave, LongToneStartSeconds));
+	if (!TestNotNull(TEXT("Built a wave player MetaSound source"), MetaSound.Get()))
+	{
+		return false;
+	}
+
+	TestRendersRepeatably(*this, *MetaSound);
 	return true;
 }
 
