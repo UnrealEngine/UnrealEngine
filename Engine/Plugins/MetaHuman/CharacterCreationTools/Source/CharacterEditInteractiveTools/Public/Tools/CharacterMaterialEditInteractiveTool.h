@@ -18,6 +18,8 @@
 
 #include "CharacterMaterialEditInteractiveTool.generated.h"
 
+#define UE_API CHARACTEREDITINTERACTIVETOOLS_API
+
 class UCharacterMaterialEditTool;
 class UCharacterMaterialEditConfig;
 
@@ -27,8 +29,8 @@ class UCharacterMaterialEditConfig;
  * shows. The tool is buildable only once the host has published that tool to the context object store's
  * registry.
  */
-UCLASS()
-class CHARACTEREDITINTERACTIVETOOLS_API UCharacterMaterialEditInteractiveToolBuilder : public UInteractiveToolBuilder
+UCLASS(MinimalAPI)
+class UCharacterMaterialEditInteractiveToolBuilder : public UInteractiveToolBuilder
 {
 	GENERATED_BODY()
 
@@ -40,8 +42,8 @@ public:
 	FText DisplayName;
 
 	//~Begin UInteractiveToolBuilder interface
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 	//~End UInteractiveToolBuilder interface
 };
 
@@ -60,7 +62,7 @@ class UCharacterMaterialEditInteractiveToolProperties : public UInteractiveToolP
 
 public:
 	/** The working edit-state, edited live by the mode panel's details view (picker hidden, fields inlined). */
-	UPROPERTY(EditAnywhere, Category = "State", meta = (HideStructType, ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (HideStructType, ShowOnlyInnerProperties))
 	FInstancedStruct State;
 
 	/**
@@ -100,10 +102,10 @@ class UCharacterMaterialEditInteractiveTool : public UCharacterEditInteractiveTo
 
 public:
 	//~Begin UInteractiveTool interface
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
 	/** Routed from the property set's OnModified: previews every edit and commits finished (non-interactive) ones. */
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 	//~End UInteractiveTool interface
 
 	/** Display name shown for this tool in the mode panel. Set by the builder before Setup. */
@@ -138,3 +140,5 @@ private:
 	 */
 	bool bApplyingPanelEdit = false;
 };
+
+#undef UE_API
