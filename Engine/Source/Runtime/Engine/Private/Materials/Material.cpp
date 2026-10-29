@@ -4737,6 +4737,32 @@ static void MoveExpressionInput(InputType& Src, InputType& OutDst)
 	}
 }
 
+#if WITH_EDITOR
+// Expressions whose class can't be found load as null and get silently removed, so report them.
+void UE::MaterialInterface::Private::LogDroppedMaterialExpressions(const UObject* Owner, int32 NumDropped)
+{
+	// The linker only warns about missing classes for public exports, so recover the class names from its export map.
+	TArray<FString> ClassNames;
+	if (const FLinkerLoad* Linker = Owner->GetLinker())
+	{
+		for (const FObjectExport& Export : Linker->ExportMap)
+		{
+			// bExportLoadFailed also covers other failures (outer, template, ...), so require an unresolved class import.
+			const bool bClassMissing = Export.ClassIndex.IsImport() && !Linker->Imp(Export.ClassIndex).XObject;
+			if (Export.bExportLoadFailed && bClassMissing && Export.OuterIndex.IsExport() && Linker->Exp(Export.OuterIndex).Object == Owner)
+			{
+				ClassNames.AddUnique(Linker->GetClassName(Export.ThisIndex).ToString());
+			}
+		}
+	}
+
+	UE_LOGF(LogMaterial, Warning, "%ls dropped %d expression(s) on load because their class could not be found%ls. "
+		"Any connections through them are lost and the material may fail to compile. Recreate the missing nodes and resave the asset.",
+		*Owner->GetFullName(), NumDropped,
+		ClassNames.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" (%s)"), *FString::Join(ClassNames, TEXT(", "))));
+}
+#endif // WITH_EDITOR
+
 void UMaterial::PostLoad()
 {
 	LLM_SCOPE(ELLMTag::Materials);
@@ -4931,12 +4957,17 @@ void UMaterial::PostLoad()
 
 #if WITH_EDITOR
 	// Clean up any removed material expression classes. If running in editor, also release resources and mutate DDC key.
-	if (EditorOnly->ExpressionCollection.Expressions.Remove(nullptr) != 0 && GIsEditor)
+	if (const int32 NumDropped = EditorOnly->ExpressionCollection.Expressions.Remove(nullptr))
 	{
-		// Force this material to recompile because its expressions have changed
-		// We're not providing a deterministic transformation guid because there could be many different ways expression
-		// could change. Each conversion code removing such expression would need its own guid.
-		ReleaseResourcesAndMutateDDCKey();
+		UE::MaterialInterface::Private::LogDroppedMaterialExpressions(this, NumDropped);
+
+		if (GIsEditor)
+		{
+			// Force this material to recompile because its expressions have changed
+			// We're not providing a deterministic transformation guid because there could be many different ways expression
+			// could change. Each conversion code removing such expression would need its own guid.
+			ReleaseResourcesAndMutateDDCKey();
+		}
 	}
 #endif // WITH_EDITOR
 

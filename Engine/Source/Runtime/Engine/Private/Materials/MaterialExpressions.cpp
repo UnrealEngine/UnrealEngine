@@ -14585,6 +14585,7 @@ void UMaterialFunction::PostLoad()
 	{
 		// Go over all expressions in the collection and invalidate the material if a null expression is found. Then
 		// remove the null expression from the array.
+		int32 NumDropped = 0;
 		for (int i = 0; i < EditorOnly->ExpressionCollection.Expressions.Num();)
 		{
 			UMaterialExpression* Expression = EditorOnly->ExpressionCollection.Expressions[i].Get();
@@ -14598,10 +14599,13 @@ void UMaterialFunction::PostLoad()
 			bAllExpressionsLoadedCorrectly = false;
 
 			EditorOnly->ExpressionCollection.Expressions.RemoveAt(i);
+			++NumDropped;
 		}
 
 		if (!bAllExpressionsLoadedCorrectly)
 		{
+			UE::MaterialInterface::Private::LogDroppedMaterialExpressions(this, NumDropped);
+
 			// Dirty this function by deterministically changing its StateId.
 			static constexpr FGuid NotAllExpressionsLoadedCorrectlyToken(TEXT("6B9D300E-ED9D-4E4A-A141-05DE059B5704"));
 			StateId.A ^= NotAllExpressionsLoadedCorrectlyToken.A;
