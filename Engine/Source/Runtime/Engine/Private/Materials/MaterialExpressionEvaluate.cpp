@@ -1165,6 +1165,13 @@ private:
 			FValueRef Value = Em.Input(&EvalExpr->Inputs[Index].Input);
 			EE_CHECK();
 
+			// This node has no legacy counterpart to mirror, so a connected input with no value is an error in every profile.
+			if (!Value)
+			{
+				Errorf(TEXT("Missing '%.*s' input value."), IdentName.Len(), IdentName.GetData());
+				return {};
+			}
+
 			// Apply type cast if the input has a declared type.
 			EMaterialExpressionEvaluateType DeclaredType = EvalExpr->Inputs[Index].Type;
 			if (DeclaredType != EMaterialExpressionEvaluateType::Unknown)
@@ -1362,6 +1369,13 @@ private:
 
 					Expr.Value = Em.Input(&EvalExpr->Inputs[Index].Input);
 					EE_CHECK();
+
+					// See TryParseInput.
+					if (!Expr.Value)
+					{
+						Errorf(TEXT("Missing 'in[%d]' input value."), Index);
+						return {};
+					}
 
 					// Cast to the declared type if known.
 					EMaterialExpressionEvaluateType DeclaredType = EvalExpr->Inputs[Index].Type;

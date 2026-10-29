@@ -78,6 +78,18 @@ MIR::FValueRef CheckInputIsConnected(MIR::FEmitter& Em, FExpressionInput& Input,
 	return {};
 }
 
+MIR::FValueRef CompileWithDefaultFloat(MIR::FEmitter& Em, const FExpressionInput* Input, float Default)
+{
+	MIR::FValueRef Value = Em.TryInput(Input);
+	return Value ? Value : Value.To(Em.ConstantFloat(Default));
+}
+
+MIR::FValueRef CompileWithDefaultBool(MIR::FEmitter& Em, const FExpressionInput* Input, bool Default)
+{
+	MIR::FValueRef Value = Em.TryInput(Input);
+	return Value ? Value : Value.To(Em.ConstantBool(Default));
+}
+
 MIR::FValueRef EmitViewportUV(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("ViewportUV"));

@@ -12,6 +12,7 @@
 #include "Materials/MaterialExpressionShadingModel.h"
 #include "Materials/MIR/MIREmitter.h"
 #include "Materials/MIR/MIRTypes.h"
+#include "Materials/MaterialToMIR.h"
 
 #if WITH_EDITOR
 #include "Editor/IEditorMaterialGraphProvider.h"
@@ -564,6 +565,17 @@ void UMaterialExpressionLandscapeLayerBlend::Build(MIR::FEmitter& Em)
 		const MIR::FValueRef TerrainLayerWeightRef = UE::Landscape::Private::BuildStaticTerrainLayerWeight(Em, Layer.LayerName, DefaultWeightRef, bTextureArrayEnabled);
 		UE_MIR_CHECK(Em, TerrainLayerWeightRef);	// Null is a legitimate "no weightmap" result; only poison flows out.
 
+		// Compatibility profile: legacy only compiles the input of a weighted layer, where a connected input with no
+		// value (INDEX_NONE) leaves the node with no value.
+		if (!LayerInputRef)
+		{
+			if (TerrainLayerWeightRef.IsValid())
+			{
+				return;
+			}
+			continue;
+		}
+
 		// Deal with input types.
 		if (CommonType.IsVoid())
 		{
@@ -601,7 +613,7 @@ void UMaterialExpressionLandscapeLayerBlend::Build(MIR::FEmitter& Em)
 				bNeedsRenormalizeInLegacyBehavior = true;
 
 				// Height input
-				const MIR::FValueRef HeightRef = Em.InputDefaultFloat(&Layer.HeightInput, Layer.ConstHeightInput);
+				const MIR::FValueRef HeightRef = MaterialToMIR::CompileWithDefaultFloat(Em, &Layer.HeightInput, Layer.ConstHeightInput);
 				FinalLayerWeightRef = Em.Clamp(
 					Em.Add(Em.Lerp(Em.ConstantFloat(-1.0f), Em.ConstantFloat(1.0f), TerrainLayerWeightRef), HeightRef),
 					Em.ConstantFloat(0.0001f), Em.ConstantFloat(1.0f));
@@ -639,7 +651,10 @@ void UMaterialExpressionLandscapeLayerBlend::Build(MIR::FEmitter& Em)
 		// for backwards-compatibily, return a valid default even when there's no input, even if it doesn't make much sense
 		if (CommonType.IsVoid())
 		{
-			DefaultValueRef = Em.ConstantZero(MIR::EScalarKind::Float);
+			// Every layer input may have been skipped for having no value, so take the type from the graph like legacy.
+			DefaultValueRef = IsResultMaterialAttributes(0, {})
+				? Em.Aggregate(MaterialAttributesAggregate::Get())
+				: Em.ConstantZero(MIR::EScalarKind::Float);
 		}
 		else if (CommonType.IsAnyFloat())
 		{

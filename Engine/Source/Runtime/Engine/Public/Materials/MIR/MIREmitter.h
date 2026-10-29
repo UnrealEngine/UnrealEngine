@@ -473,11 +473,15 @@ public:
 	UE_API FValueRef TrySubstrateInput(const FExpressionInput* Input, int32 ChildOperatorIndex);
 
 	// Retrieves the value flowing into given input, in the current variant like TryInput.
-	// If the value is missing, it returns the error value (see Error).
+	// If the value is missing, it returns the error value (see Error). In the compatibility profile only a disconnected
+	// input is an error: a connected input with no value gives null, like the legacy translator propagating INDEX_NONE.
 	[[nodiscard]] UE_API FValueRef Input(const FExpressionInput* Input);
 
 	// Input reading variant InVariant of the producer instead of the current one, see TryInput.
 	[[nodiscard]] UE_API FValueRef Input(const FExpressionInput* Input, uint64 InVariant);
+
+	// Returns whether the input leads to an expression, tracing through reroutes.
+	[[nodiscard]] UE_API bool IsInputConnected(const FExpressionInput* Input) const;
 
 	// Returns the variant the current expression is being built for, as chosen by the consumer that requested it (see
 	// TryInput). Zero is the default build. The meaning of other values is up to the expressions producing and consuming
@@ -491,7 +495,8 @@ public:
 
 	// If the input has no value flowing in (e.g., because the input is disconnected),
 	// these DefaultXXX() functions will emit a constant value, bind it to the input, and
-	// return it.
+	// return it. In the compatibility profile the default is only used if the input is disconnected: a connected input
+	// with no value gives null, like legacy "X.Expression ? X.Compile() : Default".
 	[[nodiscard]] UE_API FValueRef InputDefaultBool(const FExpressionInput* Input, bool Default);
 	[[nodiscard]] UE_API FValueRef InputDefaultInt(const FExpressionInput* Input, TInteger Default);
 	[[nodiscard]] UE_API FValueRef InputDefaultInt2(const FExpressionInput* Input, UE::Math::TIntVector2<TInteger> Default);
@@ -504,6 +509,19 @@ public:
 
 	// Try read the value flowing into given Input, and if not present use Default instead.
 	[[nodiscard]] UE_API FValueRef InputDefault(const FExpressionInput* Input, FValueRef Default);
+
+	// InputDefault with a default only built when used, for defaults that read other inputs or may report errors.
+	template <typename TMakeDefault>
+	[[nodiscard]] FValueRef InputDefault(const FExpressionInput* Input, TMakeDefault&& MakeDefault)
+		requires std::is_invocable_r_v<FValueRef, TMakeDefault&>
+	{
+		FValueRef Value = TryInput(Input);
+		if (Value || (IsCompatibilityProfile() && IsInputConnected(Input)))
+		{
+			return Value;
+		}
+		return MakeDefault();
+	}
 
 	// Retrieves the value from the given input of given type kind.
 	// If the value is missing or its type does not have the given kind, it returns the error value (see Error).

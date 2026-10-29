@@ -63,6 +63,15 @@ void UMaterialExpressionMaterialXAppend4Vector::Build(MIR::FEmitter& Em)
 	MIR::FValueRef BValue = Em.Input(&B);
 	MIR::FValueRef CValue = Em.Input(&C);
 	MIR::FValueRef DValue = Em.Input(&D);
+	UE_MIR_CHECK(Em, AValue, BValue, CValue, DValue);
+
+	// Vector reads a null C or D as absent (and requires C when D is set), but like legacy AppendVector an input
+	// with no value gives no value.
+	if (!AValue || !BValue || !CValue || !DValue)
+	{
+		return;
+	}
+
 	Em.Output(0, Em.Vector(AValue, BValue, CValue, DValue));
 }
 

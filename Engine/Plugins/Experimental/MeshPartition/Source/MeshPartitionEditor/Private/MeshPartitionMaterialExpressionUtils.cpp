@@ -402,6 +402,14 @@ void UMaterialExpressionMeshPartitionChannelSampleIndex::Build(MIR::FEmitter& Em
 {
 	MIR::FValueRef const TextureValue = Em.CheckIsTexture(Em.Input(&ChannelTextureInput));
 	MIR::FValueRef const ChannelIndexValue = Em.CastToInt(Em.InputDefaultInt(&ChannelIndex, ConstChannelIndex), 1);
+	UE_MIR_CHECK(Em, TextureValue, ChannelIndexValue);
+
+	// Like legacy CompileFetchChannel, a channel index with no value fetches nothing and gives 0.
+	if (!ChannelIndexValue)
+	{
+		Em.Output(0, Em.ConstantFloat(0.0f));
+		return;
+	}
 
 	Em.Output(0, MaterialExpression::BuildFetchChannel(Em, TextureValue, ChannelIndexValue));
 }

@@ -626,6 +626,12 @@ void UMaterialExpressionFunctionInput::Build(MIR::FEmitter& Em)
 			// Fetch non-erroring; an unconnected input falls through to the Preview pin and then a type-appropriate default below (object types still error there).                                             
 			OutputValue = Em.TrySubgraphInput(InputIndex, InputVariant);
 			UE_MIR_CHECK(Em, OutputValue);
+
+			// Compatibility profile: like legacy, a connected caller pin with no value gives no value, not the preview.
+			if (!OutputValue && Em.IsCompatibilityProfile() && Em.IsInputConnected(Call->GetInput(InputIndex)))
+			{
+				return;
+			}
 		}
 		else if (!Em.IsCompatibilityProfile())
 		{
@@ -642,6 +648,12 @@ void UMaterialExpressionFunctionInput::Build(MIR::FEmitter& Em)
 	if (!OutputValue)
 	{
 		OutputValue = Em.TryInput(&Preview, InputVariant);
+
+		// Compatibility profile: like legacy, a connected Preview pin with no value gives no value, not the preview value.
+		if (!OutputValue && Em.IsCompatibilityProfile() && Em.IsInputConnected(&Preview))
+		{
+			return;
+		}
 	}
 
 	// If a Value is available (either from the call or the preview input) cast it to our type.
@@ -708,7 +720,16 @@ void UMaterialExpressionFunctionInput::Build(MIR::FEmitter& Em)
 				break;
 
 			case FunctionInput_MaterialAttributes:
-				OutputValue = Em.Aggregate(MaterialAttributesAggregate::Get());
+			{
+				// Like legacy, the preview value goes to EmissiveColor and the other attributes take their defaults.
+				const MIR::FAttributeAssignment EmissiveColorAssignment = { *FMaterialAttributeDefinitionMap::GetAttributeName(MP_EmissiveColor), Em.ConstantFloat3({ PreviewValue.X, PreviewValue.Y, PreviewValue.Z }) };
+				OutputValue = Em.Aggregate(MaterialAttributesAggregate::Get(), {}, MakeArrayView(&EmissiveColorAssignment, 1));
+				break;
+			}
+
+			case FunctionInput_Substrate:
+				// Legacy also sets the slab emissive to the preview value, which the default slab does not carry.
+				OutputValue = Em.SubstrateDefaultSlab();
 				break;
 
 			case FunctionInput_Texture2D:
@@ -716,7 +737,6 @@ void UMaterialExpressionFunctionInput::Build(MIR::FEmitter& Em)
 			case FunctionInput_Texture2DArray:
 			case FunctionInput_VolumeTexture:
 			case FunctionInput_TextureExternal:
-			case FunctionInput_Substrate:
 				UE_MIR_ERROR(Em, TEXT("Function input of object type requires preview input to be provided."));
 				break;
 
@@ -746,6 +766,10 @@ static MIR::EPrecisionFlags GetPrecisionFlags(EMaterialExpressionPrecision Preci
 void UMaterialExpressionFunctionOutput::Build(MIR::FEmitter& Em)
 {
 	MIR::FValueRef Value = Em.Input(&A);
+	if (!Value)
+	{
+		return;
+	}
 
 	// Precision markup for a function's output is authored on the MaterialFunctionCall node in the parent material.
 	// Pull the precision flags markup from there, and add a precision cast if present, so precision changes will only
@@ -1001,7 +1025,7 @@ void UMaterialExpressionStaticComponentMaskParameter::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionStaticSwitch::Build(MIR::FEmitter& Em)
 {
-	const FValueRef ConditionValue = Em.CheckIsBoolean(Em.InputDefaultBool(&Value, DefaultValue));
+	const FValueRef ConditionValue = Em.CheckIsBoolean(MaterialToMIR::CompileWithDefaultBool(Em, &Value, DefaultValue));
 	UE_MIR_CHECK(Em, ConditionValue);
 
 	// Common static permutation case takes a StaticBool or a StaticBoolParameter with Dynamic=false.
@@ -1125,6 +1149,20 @@ FExpressionInput* UMaterialExpressionStaticSwitch::GetEffectiveInputMIR(MIR::FEm
 	return EffectiveInput;
 }
 
+// Like the legacy DynamicBranch, an arm with no value falls back to the other one.
+static FValueRef EmitDynamicBranchCompat(MIR::FEmitter& Em, FValueRef Condition, FValueRef AValue, FValueRef BValue)
+{
+	if (!AValue)
+	{
+		return BValue;
+	}
+	if (!BValue)
+	{
+		return AValue;
+	}
+	return Em.Branch(Condition, AValue, BValue);
+}
+
 void UMaterialExpressionStaticSwitchParameter::Build(MIR::FEmitter& Em)
 {
 	if (Em.IsCompatibilityProfile())
@@ -1141,6 +1179,10 @@ void UMaterialExpressionStaticSwitchParameter::Build(MIR::FEmitter& Em)
 		bool bCondition;
 		UE_MIR_CHECK(Em, Em.ToConstantBool(Condition, bCondition));
 		Result = Em.Input(bCondition ? &A : &B);
+	}
+	else if (Em.IsCompatibilityProfile())
+	{
+		Result = EmitDynamicBranchCompat(Em, Condition, Em.TryInput(&A), Em.TryInput(&B));
 	}
 	else
 	{
@@ -1173,7 +1215,8 @@ void UMaterialExpressionDataDrivenShaderPlatformInfoSwitch::Build(MIR::FEmitter&
 		UE_MIR_ERROR(Em, TEXT("%s"), *Error);
 	}
 
-	Em.Output(0, Em.Input(EffectiveInput));
+	// Compatibility profile: legacy compiles the effective input without checking it is connected.
+	Em.Output(0, Em.IsCompatibilityProfile() ? Em.TryInput(EffectiveInput) : Em.Input(EffectiveInput));
 }
 
 void UMaterialExpressionDistanceFieldsRenderingSwitch::Build(MIR::FEmitter& Em)
@@ -1192,10 +1235,12 @@ void UMaterialExpressionDistanceFieldsRenderingSwitch::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionFeatureLevelSwitch::Build(MIR::FEmitter& Em)
 {
-	FValueRef Result = Em.TryInput(&Inputs[GetFeatureLevelToCompile(Em.GetShaderPlatform(), Em.GetFeatureLevel())]);
+	FExpressionInput* FeatureInput = &Inputs[GetFeatureLevelToCompile(Em.GetShaderPlatform(), Em.GetFeatureLevel())];
+	FValueRef Result = Em.TryInput(FeatureInput);
 	UE_MIR_CHECK(Em, Result);
 
-	if (!Result)
+	// Compatibility profile: like legacy, a connected input is selected even when it has no value.
+	if (!Result && !(Em.IsCompatibilityProfile() && Em.IsInputConnected(FeatureInput)))
 	{
 		Result = Em.Input(&Default);
 	}
@@ -1233,8 +1278,11 @@ void UMaterialExpressionQualitySwitch::Build(MIR::FEmitter& Em)
 	{
 		check(QualityLevelToCompile < UE_ARRAY_COUNT(Inputs));
 
-		FValueRef Result = Em.TryInput(&Inputs[QualityLevelToCompile]);
-		if (!Result)
+		FExpressionInput* QualityInput = &Inputs[QualityLevelToCompile];
+		FValueRef Result = Em.TryInput(QualityInput);
+
+		// Compatibility profile: like legacy, a connected input is selected even when it has no value.
+		if (!Result && !(Em.IsCompatibilityProfile() && Em.IsInputConnected(QualityInput)))
 		{
 			// Compatibility profile passes through invalid inputs, rather than erroring, with the exception of the error
 			// at the top of this function, where nothing is connected to Default.
@@ -1270,7 +1318,9 @@ void UMaterialExpressionRequiredSamplersSwitch::Build(MIR::FEmitter& Em)
 	const EShaderPlatform ShaderPlatform = Em.GetShaderPlatform();
 	const bool bCheck = RequiredSamplers <= FDataDrivenShaderPlatformInfo::GetMaxSamplers(ShaderPlatform);
 
-	Em.Output(0, Em.Input(bCheck ? &InputTrue : &InputFalse));
+	// Compatibility profile: legacy compiles the selected input without checking it is connected.
+	FExpressionInput* SelectedInput = bCheck ? &InputTrue : &InputFalse;
+	Em.Output(0, Em.IsCompatibilityProfile() ? Em.TryInput(SelectedInput) : Em.Input(SelectedInput));
 }
 
 void UMaterialExpressionShaderStageSwitch::Build(MIR::FEmitter& Em)
@@ -1279,11 +1329,24 @@ void UMaterialExpressionShaderStageSwitch::Build(MIR::FEmitter& Em)
 	FValueRef VertexValue = Em.Input(&VertexShader);
 	UE_MIR_CHECK(Em, PixelValue, VertexValue);
 
-	MIR::FType CommonType;
-	UE_MIR_CHECK(Em, Em.GetCommonType(PixelValue->Type, VertexValue->Type, CommonType));
+	// Compatibility profile: legacy compiles only the current stage's input, so a stage with no value only affects
+	// that stage. StageSwitch turns a null stage into an error reported only if that stage uses it.
+	if (!PixelValue && !VertexValue)
+	{
+		return;
+	}
 
-	PixelValue = Em.Cast(PixelValue, CommonType);
-	VertexValue = Em.Cast(VertexValue, CommonType);
+	MIR::FType CommonType;
+	if (PixelValue && VertexValue)
+	{
+		UE_MIR_CHECK(Em, Em.GetCommonType(PixelValue->Type, VertexValue->Type, CommonType));
+		PixelValue = Em.Cast(PixelValue, CommonType);
+		VertexValue = Em.Cast(VertexValue, CommonType);
+	}
+	else
+	{
+		CommonType = PixelValue ? PixelValue->Type : VertexValue->Type;
+	}
 
 	static_assert(MIR::EStage::NumStages == 3);
 	TStaticArray<FValueRef, MIR::EStage::NumStages> ValuePerStage;
@@ -1291,13 +1354,16 @@ void UMaterialExpressionShaderStageSwitch::Build(MIR::FEmitter& Em)
 	ValuePerStage[MIR::EStage::Stage_Pixel] = PixelValue;
 	ValuePerStage[MIR::EStage::Stage_Compute] = PixelValue;
 
-	Em.Output(0, Em.StageSwitch(VertexValue->Type, ValuePerStage));
+	Em.Output(0, Em.StageSwitch(CommonType, ValuePerStage));
 }
 
 void UMaterialExpressionShadingPathSwitch::Build(MIR::FEmitter& Em)
 {
-	FValueRef Result = Em.TryInput(&Inputs[GetShadingPathToCompile(Em.GetShaderPlatform(), Em.GetFeatureLevel(), Em.GetQualityLevel())]);
-	if (!Result)
+	FExpressionInput* ShadingPathInput = &Inputs[GetShadingPathToCompile(Em.GetShaderPlatform(), Em.GetFeatureLevel(), Em.GetQualityLevel())];
+	FValueRef Result = Em.TryInput(ShadingPathInput);
+
+	// Compatibility profile: like legacy, a connected input is selected even when it has no value.
+	if (!Result && !(Em.IsCompatibilityProfile() && Em.IsInputConnected(ShadingPathInput)))
 	{
 		Result = Em.Input(&Default);
 	}
@@ -1326,11 +1392,31 @@ void UMaterialExpressionVirtualTextureFeatureSwitch::Build(MIR::FEmitter& Em)
 	Em.Output(0, Em.Input(UseVirtualTexturing(Em.GetShaderPlatform()) ? &Yes : &No));
 }
 
-static void EmitExternalCodeConditionalReplace(MIR::FEmitter& Em, FName ExternalCodeIdentifier, FExpressionInput& Default, FExpressionInput& Replace)
+// Compatibility profile: what a conditional replace gives when one of its inputs has no value, following the legacy compiler op.
+enum class EConditionalReplaceNullInput
+{
+	NoValue,	// No value, like the legacy GenericSwitch.
+	UseDefault,	// Default when Replace has no value, otherwise no value.
+	UseOther,	// The input that has a value, if any.
+};
+
+static void EmitExternalCodeConditionalReplace(MIR::FEmitter& Em, FName ExternalCodeIdentifier, FExpressionInput& Default, FExpressionInput& Replace,
+	EConditionalReplaceNullInput NullInput = EConditionalReplaceNullInput::NoValue)
 {
 	FValueRef DefaultValue = Em.Input(&Default);
 	FValueRef ReplaceValue = Em.Input(&Replace);
 	UE_MIR_CHECK(Em, DefaultValue, ReplaceValue);
+
+	if (!DefaultValue || !ReplaceValue)
+	{
+		const bool bUseDefault = DefaultValue && NullInput != EConditionalReplaceNullInput::NoValue;
+		const bool bUseReplace = ReplaceValue && NullInput == EConditionalReplaceNullInput::UseOther;
+		if (bUseDefault || bUseReplace)
+		{
+			Em.Output(0, bUseDefault ? DefaultValue : ReplaceValue);
+		}
+		return;
+	}
 
 	MIR::FType CommonType;
 	UE_MIR_CHECK(Em, Em.GetCommonType(DefaultValue->Type, ReplaceValue->Type, CommonType));
@@ -1348,6 +1434,16 @@ static void EmitFalseConditionalReplace(MIR::FEmitter& Em, FExpressionInput& Def
 	FValueRef ReplaceValue = Em.Input(&Replace);
 	UE_MIR_CHECK(Em, DefaultValue, ReplaceValue);
 
+	// Compatibility profile: legacy only compiles Default here, so Replace having no value does not matter.
+	if (!DefaultValue || !ReplaceValue)
+	{
+		if (DefaultValue)
+		{
+			Em.Output(0, DefaultValue);
+		}
+		return;
+	}
+
 	MIR::FType CommonType;
 	UE_MIR_CHECK(Em, Em.GetCommonType(DefaultValue->Type, ReplaceValue->Type, CommonType));
 
@@ -1359,7 +1455,7 @@ static void EmitFalseConditionalReplace(MIR::FEmitter& Em, FExpressionInput& Def
 void UMaterialExpressionLightmassReplace::Build(MIR::FEmitter& Em)
 {
 	// @massimo.tristano Missing check whether this is a "lightmass compiler" and optimize out to Lightmass
-	EmitExternalCodeConditionalReplace(Em, FName("LightmassReplace"), Realtime, Lightmass);
+	EmitExternalCodeConditionalReplace(Em, FName("LightmassReplace"), Realtime, Lightmass, EConditionalReplaceNullInput::UseOther);
 }
 
 void UMaterialExpressionMeshPaintTextureReplace::Build(MIR::FEmitter& Em)
@@ -1376,7 +1472,9 @@ void UMaterialExpressionMeshPaintTextureReplace::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionNaniteReplace::Build(MIR::FEmitter& Em)
 {
-	EmitExternalCodeConditionalReplace(Em, FName("NaniteReplace"), Default, Nanite);
+	// Legacy ignores the Nanite input on platforms without Nanite support.
+	const bool bSupportsNanite = FDataDrivenShaderPlatformInfo::GetSupportsNanite(Em.GetShaderPlatform());
+	EmitExternalCodeConditionalReplace(Em, FName("NaniteReplace"), Default, Nanite, bSupportsNanite ? EConditionalReplaceNullInput::NoValue : EConditionalReplaceNullInput::UseDefault);
 }
 
 void UMaterialExpressionReflectionCapturePassSwitch::Build(MIR::FEmitter& Em)
@@ -1393,7 +1491,8 @@ void UMaterialExpressionRuntimeVirtualTextureReplace::Build(MIR::FEmitter& Em)
 {
 	if (UseVirtualTexturing(Em.GetShaderPlatform()))
 	{
-		EmitExternalCodeConditionalReplace(Em, FName("RuntimeVirtualTextureReplace"), Default, VirtualTextureOutput);
+		// Legacy compiles only one of the inputs depending on the pass; Default is the one outside runtime virtual texture output.
+		EmitExternalCodeConditionalReplace(Em, FName("RuntimeVirtualTextureReplace"), Default, VirtualTextureOutput, EConditionalReplaceNullInput::UseDefault);
 	}
 	else
 	{
@@ -1406,6 +1505,12 @@ void UMaterialExpressionAppendVector::Build(MIR::FEmitter& Em)
 {
 	FValueRef AVal = Em.CheckIsScalarOrVector(Em.Input(&A));
 	FValueRef BVal = Em.CheckIsScalarOrVector(Em.TryInput(&B));
+
+	// Compatibility profile: like legacy, a connected input with no value gives no value.
+	if (!AVal || (!BVal && Em.IsCompatibilityProfile() && Em.IsInputConnected(&B)))
+	{
+		return;
+	}
 
 	// AppendVector promotes all non-LWC inputs to float.
 	MIR::EScalarKind ResultKind = (AVal->Type.IsDouble() || (BVal && BVal->Type.IsDouble())) ? MIR::EScalarKind::Double : MIR::EScalarKind::Float;
@@ -1444,6 +1549,10 @@ void UMaterialExpressionLength::Build(MIR::FEmitter& Em)
 void UMaterialExpressionNormalize::Build(MIR::FEmitter& Em)
 {
 	FValueRef InputValue = Em.Input(&VectorInput);
+	if (!InputValue)
+	{
+		return;
+	}
 	if (InputValue->Type.IsScalar())
 	{
 		Em.Output(0, Em.ConstantOne(MIR::EScalarKind::Float));
@@ -1637,7 +1746,9 @@ void UMaterialExpressionDesaturation::Build(MIR::FEmitter& Em)
 	FValueRef ColorValue = Em.CastToFloat(Em.Input(&Input), 3);
 	FValueRef GreyOrLerpValue = Em.Dot(ColorValue, Em.ConstantFloat3(FVector3f(LuminanceFactors))); // todo: check
 	FValueRef FractionValue = Em.TryInput(&Fraction);
-	if (FractionValue)
+
+	// Compatibility profile: like legacy, a connected Fraction with no value gives no value.
+	if (FractionValue || (Em.IsCompatibilityProfile() && Em.IsInputConnected(&Fraction)))
 	{
 		GreyOrLerpValue = Em.Lerp(ColorValue, GreyOrLerpValue, FractionValue);
 	}
@@ -1750,6 +1861,12 @@ void UMaterialExpressionIfThenElse::Build(MIR::FEmitter& Em)
 
 	UE_MIR_CHECK(Em, ConditionValue); // Make sure the condition value is valid
 
+	// Compatibility profile: a connected input with no value gives no value, like legacy INDEX_NONE.
+	if (!ConditionValue)
+	{
+		return;
+	}
+
 	// If condition boolean is constant, select which input is active and simply
 	// bypass its value to our output.
 	if (MIR::FConstant* Constant = ConditionValue->As<MIR::FConstant>())
@@ -1766,6 +1883,10 @@ void UMaterialExpressionIfThenElse::Build(MIR::FEmitter& Em)
 
 	// Make sure both true and false inputs are defined
 	UE_MIR_CHECK(Em, ThenValue, ElseValue);
+	if (!ThenValue || !ElseValue)
+	{
+		return;
+	}
 
 	MIR::FType CommonType;
 	UE_MIR_CHECK(Em, Em.GetCommonType(ThenValue->Type, ElseValue->Type, CommonType));
@@ -1782,11 +1903,11 @@ void UMaterialExpressionIfThenElse::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionIf::Build(MIR::FEmitter& Em)
 {
-	FValueRef AValue = Em.InputDefaultFloat(&A, 0.f);
-	FValueRef BValue = Em.InputDefaultFloat(&B, ConstB);
-	FValueRef AGreaterThanBValue = Em.InputDefaultFloat(&AGreaterThanB, 0.f);
+	FValueRef AValue = MaterialToMIR::CompileWithDefaultFloat(Em, &A, 0.f);
+	FValueRef BValue = MaterialToMIR::CompileWithDefaultFloat(Em, &B, ConstB);
+	FValueRef AGreaterThanBValue = MaterialToMIR::CompileWithDefaultFloat(Em, &AGreaterThanB, 0.f);
 	FValueRef AEqualsBValue = Em.TryInput(&AEqualsB);
-	FValueRef ALessThanBValue = Em.InputDefaultFloat(&ALessThanB, 0.f);
+	FValueRef ALessThanBValue = MaterialToMIR::CompileWithDefaultFloat(Em, &ALessThanB, 0.f);
 
 	// Compatibility profile: the legacy translator accepts bool A and B, which HLSL promotes to 0/1 in the comparisons below.
 	if (Em.IsCompatibilityProfile())
@@ -2450,6 +2571,12 @@ struct FTextureStreamingMarkup
 
 static FValueRef BuildTextureSample(MIR::FEmitter& Em, UMaterialExpressionTextureSample* Expr, FValueRef Texture, EMaterialValueType TextureType, FValueRef TexCoords, bool bAutomaticViewMipBias)
 {
+	// Compatibility profile: no texture or coordinates value gives no value, like legacy INDEX_NONE.
+	if (!Texture || !TexCoords)
+	{
+		return {};
+	}
+
 	const MIR::EPrecisionFlags PrecisionFlags = GetPrecisionFlags(Expr->Precision);
 
 	MIR::FTextureSampleAttributes Attrs{ PrecisionFlags, Expr->SamplerSource };
@@ -2494,6 +2621,8 @@ static FValueRef BuildTextureSample(MIR::FEmitter& Em, UMaterialExpressionTextur
 		if (Expr->MipValueMode == TMVM_MipLevel || Expr->MipValueMode == TMVM_MipBias)
 		{
 			MipValue = Em.InputDefaultInt(&Expr->MipValue, Expr->ConstMipValue);
+			// Compatibility profile: legacy samples with a zero mip value when a connected MipValue has no value.
+			MipValue = MipValue ? MipValue : Em.ConstantInt(0);
 			// Legacy translator coerces the MipValue input to MCT_Float1 so do the same in compatibility profile.
 			MipValue = Em.IsCompatibilityProfile() ? Em.CastToScalar(MipValue) : Em.CheckIsScalar(MipValue);
 		}
@@ -2517,6 +2646,10 @@ static FValueRef BuildTextureSample(MIR::FEmitter& Em, UMaterialExpressionTextur
 				// Match column count to TexCoords then demote any LWC to float.
 				FValueRef TexCoordsDdx = Em.CastToFloatKind(Em.Cast(Em.Input(&Expr->CoordinatesDX), TexCoords->Type));
 				FValueRef TexCoordsDdy = Em.CastToFloatKind(Em.Cast(Em.Input(&Expr->CoordinatesDY), TexCoords->Type));
+				if (!TexCoordsDdx || !TexCoordsDdy)
+				{
+					return {};
+				}
 				TextureRead = MaterialToMIR::EmitTextureSampleGrad(Em, Texture, TexCoords, TexCoordsDdx, TexCoordsDdy, bAutomaticViewMipBias, Attrs);
 				break;
 			}
@@ -2527,11 +2660,18 @@ static FValueRef BuildTextureSample(MIR::FEmitter& Em, UMaterialExpressionTextur
 	return TextureReadWithMarkup;
 }
 
-static FValueRef BuildTextureValue(MIR::FEmitter& Em, UMaterialExpressionTextureSample* Expr)
+// bLegacyIgnoresTextureObject: the legacy expression only uses the Texture property, so an empty TextureObject pin falls back to it.
+static FValueRef BuildTextureValue(MIR::FEmitter& Em, UMaterialExpressionTextureSample* Expr, bool bLegacyIgnoresTextureObject = false)
 {
 	FValueRef TextureValue = Em.TryInput(&Expr->TextureObject);
 	if (!TextureValue)
 	{
+		// Compatibility profile: a connected input with no value gives no value, like legacy INDEX_NONE.
+		if (!bLegacyIgnoresTextureObject && Em.IsCompatibilityProfile() && Em.IsInputConnected(&Expr->TextureObject))
+		{
+			return TextureValue;
+		}
+
 		if (!Expr->Texture)
 		{
 			return Em.Error(TEXT("No texture specified for this expression."));
@@ -2553,9 +2693,14 @@ static void BuildTextureSampleExpression(MIR::FEmitter& Em, UMaterialExpressionT
 			TexCoords = MaterialToMIR::EmitPotentiallyManipulatedTexCoord(Em, TexCoords);
 		}
 	}
-	else
+	else if (!Em.IsCompatibilityProfile() || !Em.IsInputConnected(&Expr->Coordinates))
 	{
 		TexCoords = MaterialToMIR::EmitTexCoord(Em, Expr->ConstCoordinate);
+	}
+	else
+	{
+		// Compatibility profile: a connected input with no value gives no value, like legacy INDEX_NONE.
+		return;
 	}
 
 	// Named parameter nodes ignore the pin and use the property (legacy parity); base nodes read the pin.
@@ -2567,7 +2712,7 @@ static void BuildTextureSampleExpression(MIR::FEmitter& Em, UMaterialExpressionT
 	}
 	else
 	{
-		UE_MIR_CHECK(Em, Em.ToConstantBool(Em.InputDefaultBool(&Expr->AutomaticViewMipBiasValue, Expr->AutomaticViewMipBias), bAutomaticViewMipBias));
+		UE_MIR_CHECK(Em, Em.ToConstantBool(MaterialToMIR::CompileWithDefaultBool(Em, &Expr->AutomaticViewMipBiasValue, Expr->AutomaticViewMipBias), bAutomaticViewMipBias));
 	}
 
 	FValueRef TextureRead = BuildTextureSample(Em, Expr, Texture, TextureType, TexCoords, bAutomaticViewMipBias);
@@ -2590,6 +2735,12 @@ void UMaterialExpressionTextureSample::Build(MIR::FEmitter& Em)
 	FValueRef TextureValue = Em.TryInput(&TextureObject);
 	if (!TextureValue)
 	{
+		// Compatibility profile: a connected input with no value gives no value, like legacy INDEX_NONE.
+		if (Em.IsCompatibilityProfile() && Em.IsInputConnected(&TextureObject))
+		{
+			return;
+		}
+
 		if (!Texture)
 		{
 			UE_MIR_ERROR(Em, TEXT("No texture specified for this expression."));
@@ -2653,6 +2804,10 @@ void UMaterialExpressionParticleSubUV::Build(MIR::FEmitter& Em)
 {
 	FValueRef TextureValue = BuildTextureValue(Em, this);
 	UE_MIR_CHECK(Em, TextureValue);
+	if (!TextureValue)
+	{
+		return;
+	}
 
 	EmitParticleSubUV(Em, this, TextureValue, bBlend, {});
 }
@@ -2692,14 +2847,14 @@ void UMaterialExpressionAntialiasedTextureMask::Build(MIR::FEmitter& Em)
 		UE_MIR_ERROR(Em, TEXT("%s"), *ErrorMessage);
 	}
 
-	FValueRef TexCoords = Em.TryInput(&Coordinates);
+	FValueRef TexCoords = Em.InputDefault(&Coordinates, [&Em, this] { return MaterialToMIR::EmitTexCoord(Em, ConstCoordinate); });
+
+	FValueRef TextureValue = BuildTextureValue(Em, this, /*bLegacyIgnoresTextureObject=*/ true);
+	UE_MIR_CHECK(Em, TextureValue);
 	if (!TexCoords)
 	{
-		TexCoords = MaterialToMIR::EmitTexCoord(Em, ConstCoordinate);
+		return;
 	}
-
-	FValueRef TextureValue = BuildTextureValue(Em, this);
-	UE_MIR_CHECK(Em, TextureValue);
 	FValueRef Sample1 = BuildTextureSample(Em, this, TextureValue, MCT_Texture2D, TexCoords, /*bAutomaticViewMipBias=*/ false);
 
 	FValueRef ThresholdConst = Em.ConstantFloat(Threshold);
@@ -2816,17 +2971,8 @@ static MIR::FType MIRTypeForCollectionMember(ETextureCollectionMemberType Member
 
 void UMaterialExpressionTextureObjectFromCollection::Build(MIR::FEmitter& Em)
 {
-	FValueRef CollectionValue = Em.TryInput(&TextureCollection);
-	if (!CollectionValue)
-	{
-		CollectionValue = MaterialToMIR::EmitTextureCollection(Em, NAME_None, TextureCollectionObject);
-	}
-
-	FValueRef IndexValue = Em.TryInput(&CollectionIndex);
-	if (!IndexValue)
-	{
-		IndexValue = Em.ConstantInt(ConstCollectionIndex);
-	}
+	FValueRef CollectionValue = Em.InputDefault(&TextureCollection, [&Em, this] { return MaterialToMIR::EmitTextureCollection(Em, NAME_None, TextureCollectionObject); });
+	FValueRef IndexValue = Em.InputDefaultInt(&CollectionIndex, ConstCollectionIndex);
 
 	Em.Output(0, MaterialToMIR::EmitTextureFromCollection(Em, CollectionValue, IndexValue, MIRTypeForCollectionMember(TextureType)));
 }
@@ -2869,6 +3015,10 @@ void UMaterialExpressionTextureProperty::Build(MIR::FEmitter& Em)
 {
 	MIR::FValueRef TextureValue = Em.Input(&TextureObject);
 	UE_MIR_CHECK(Em, TextureValue);
+	if (!TextureValue)
+	{
+		return;
+	}
 
 	const bool bTexelSizeInUVSpace = Property == TMTM_TexelSize;
 	const EPreshader2Opcode PreshaderOpcode = bTexelSizeInUVSpace ? EPreshader2Opcode::TexelSize : EPreshader2Opcode::TextureSize;
@@ -3235,13 +3385,16 @@ void UMaterialExpressionRuntimeVirtualTextureSample::Build(MIR::FEmitter& Em)
 	}
 
 	MIR::FValueRef CoordinateValue = Em.TryInput(&Coordinates);
-	if (!CoordinateValue)
+
+	// Compatibility profile: connected coordinates with no value leave the sample without a value, like legacy INDEX_NONE.
+	if (!CoordinateValue && !(Em.IsCompatibilityProfile() && Em.IsInputConnected(&Coordinates)))
 	{
 		MIR::FValueRef WorldPositionValue;
-		if (WorldPosition.GetTracedInput().Expression != nullptr)
+		const bool bWorldPositionConnected = WorldPosition.GetTracedInput().Expression != nullptr;
+		if (bWorldPositionConnected)
 		{
 			WorldPositionValue = Em.Input(&WorldPosition);
-			if (WorldPositionOriginType == EPositionOrigin::CameraRelative)
+			if (WorldPositionValue && WorldPositionOriginType == EPositionOrigin::CameraRelative)
 			{
 				// Promote camera relative world position to LWC for calculating texture coordinates.
 				// This can all be done in single precision if we can guarantee that world is small enough. 
@@ -3254,7 +3407,9 @@ void UMaterialExpressionRuntimeVirtualTextureSample::Build(MIR::FEmitter& Em)
 			WorldPositionValue = MaterialToMIR::EmitWorldPosition(Em, UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(EPositionOrigin::Absolute));
 		}
 
-		if (ensure(WorldPositionValue))
+		// Compatibility profile: a connected WorldPosition with no value leaves the sample without a value, like legacy INDEX_NONE.
+		const bool bWorldPositionHasNoValue = bWorldPositionConnected && !WorldPositionValue;
+		if (!bWorldPositionHasNoValue && ensure(WorldPositionValue))
 		{
 			const MIR::FValueRef O = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform0];
 			const MIR::FValueRef U = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1];
@@ -3302,6 +3457,12 @@ void UMaterialExpressionRuntimeVirtualTextureSample::Build(MIR::FEmitter& Em)
 			MIR::FValueRef VDdy = Em.Dot(Ddy, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2]);
 			MipValue1Value = Em.CastToFloatKind(Em.Vector2(UDdy, VDdy));
 		}
+	}
+
+	// Compatibility profile: legacy samples with a zero mip value when a connected MipValue has no value.
+	if ((TextureMipLevelMode == TMVM_MipLevel || TextureMipLevelMode == TMVM_MipBias) && !MipValue0Value)
+	{
+		MipValue0Value = Em.ConstantFloat(0.0f);
 	}
 
 	// We can support disabling feedback for MipLevel mode.
@@ -3398,29 +3559,41 @@ void UMaterialExpressionRuntimeVirtualTextureOutput::Build(MIR::FEmitter& Em)
 	FValueRef DisplacementValue	= Em.TryInput(&Displacement);
 	FValueRef Mask4Value		= Em.TryInput(&Mask4);
 
+	// Compatibility profile: like legacy, a connected pin writes its attribute even with no value, which then leaves its
+	// output slot unset (legacy INDEX_NONE) instead of taking the default.
+	const bool bCompatibility = Em.IsCompatibilityProfile();
+	auto IsWritten = [bCompatibility](const FExpressionInput& Input, FValueRef Value)
+	{
+		return bCompatibility ? Input.IsConnected() : Value.Value != nullptr;
+	};
+	auto DefaultUnlessWritten = [&IsWritten](const FExpressionInput& Input, FValueRef Value, FValueRef Default)
+	{
+		return IsWritten(Input, Value) ? FValueRef{} : Default;
+	};
+
 	// Generate output mask (Note opacity does not have a type bit)
 	uint8 AttributeMask = 0;
-	if (BaseColorValue)    AttributeMask |= 1 << (uint8)ERuntimeVirtualTextureAttributeType::BaseColor;
-	if (SpecularValue)     AttributeMask |= 1 << (uint8)ERuntimeVirtualTextureAttributeType::Specular;
-	if (RoughnessValue)    AttributeMask |= 1 << (uint8)ERuntimeVirtualTextureAttributeType::Roughness;
-	if (NormalValue)       AttributeMask |= 1 << (uint8)ERuntimeVirtualTextureAttributeType::Normal;
-	if (WorldHeightValue)  AttributeMask |= 1 << (uint8)ERuntimeVirtualTextureAttributeType::WorldHeight;
-	if (MaskValue)         AttributeMask |= 1 << (uint8)ERuntimeVirtualTextureAttributeType::Mask;
-	if (DisplacementValue) AttributeMask |= 1 << (uint8)ERuntimeVirtualTextureAttributeType::Displacement;
-	if (Mask4Value)        AttributeMask |= 1 << (uint8)ERuntimeVirtualTextureAttributeType::Mask4;
+	if (IsWritten(BaseColor, BaseColorValue))       AttributeMask |= 1 << (uint8)ERuntimeVirtualTextureAttributeType::BaseColor;
+	if (IsWritten(Specular, SpecularValue))         AttributeMask |= 1 << (uint8)ERuntimeVirtualTextureAttributeType::Specular;
+	if (IsWritten(Roughness, RoughnessValue))       AttributeMask |= 1 << (uint8)ERuntimeVirtualTextureAttributeType::Roughness;
+	if (IsWritten(Normal, NormalValue))             AttributeMask |= 1 << (uint8)ERuntimeVirtualTextureAttributeType::Normal;
+	if (IsWritten(WorldHeight, WorldHeightValue))   AttributeMask |= 1 << (uint8)ERuntimeVirtualTextureAttributeType::WorldHeight;
+	if (IsWritten(Mask, MaskValue))                 AttributeMask |= 1 << (uint8)ERuntimeVirtualTextureAttributeType::Mask;
+	if (IsWritten(Displacement, DisplacementValue)) AttributeMask |= 1 << (uint8)ERuntimeVirtualTextureAttributeType::Displacement;
+	if (IsWritten(Mask4, Mask4Value))               AttributeMask |= 1 << (uint8)ERuntimeVirtualTextureAttributeType::Mask4;
 
 	// Generate output value array to match VirtualTextureMaterial.usf GetVirtualTextureOutputX order
 	FValueRef OutputValues[] =
 	{
-		BaseColorValue		? Em.CastToFloat(BaseColorValue, 3)		: Em.ConstantFloat3({0.f, 0.f, 0.f}),		// 0: BaseColor
-		SpecularValue		? Em.CastToFloat(SpecularValue, 1)		: Em.ConstantFloat(0.5f),					// 1: Specular
-		RoughnessValue		? Em.CastToFloat(RoughnessValue, 1)		: Em.ConstantFloat(0.5f),					// 2: Roughness
-		NormalValue			? Em.CastToFloat(NormalValue, 3)		: Em.ConstantFloat3({0.f, 0.f, 1.f}),		// 3: Normal
-		WorldHeightValue	? Em.CastToFloat(WorldHeightValue, 1)	: Em.ConstantFloat(0.f),					// 4: WorldHeight
-		OpacityValue		? Em.CastToFloat(OpacityValue, 1)		: Em.ConstantFloat(1.f),					// 5: Opacity
-		MaskValue			? Em.CastToFloat(MaskValue, 1)			: Em.ConstantFloat(1.f),					// 6: Mask
-		DisplacementValue	? Em.CastToFloat(DisplacementValue, 1)	: Em.ConstantFloat(0.f),					// 7: Displacement
-		Mask4Value			? Em.CastToFloat(Mask4Value, 4)			: Em.ConstantFloat4(FLinearColor(0.f, 0.f, 0.f, 0.f)),	// 8: Mask4
+		BaseColorValue		? Em.CastToFloat(BaseColorValue, 3)		: DefaultUnlessWritten(BaseColor, BaseColorValue, Em.ConstantFloat3({0.f, 0.f, 0.f})),		// 0: BaseColor
+		SpecularValue		? Em.CastToFloat(SpecularValue, 1)		: DefaultUnlessWritten(Specular, SpecularValue, Em.ConstantFloat(0.5f)),					// 1: Specular
+		RoughnessValue		? Em.CastToFloat(RoughnessValue, 1)		: DefaultUnlessWritten(Roughness, RoughnessValue, Em.ConstantFloat(0.5f)),					// 2: Roughness
+		NormalValue			? Em.CastToFloat(NormalValue, 3)		: DefaultUnlessWritten(Normal, NormalValue, Em.ConstantFloat3({0.f, 0.f, 1.f})),			// 3: Normal
+		WorldHeightValue	? Em.CastToFloat(WorldHeightValue, 1)	: DefaultUnlessWritten(WorldHeight, WorldHeightValue, Em.ConstantFloat(0.f)),				// 4: WorldHeight
+		OpacityValue		? Em.CastToFloat(OpacityValue, 1)		: DefaultUnlessWritten(Opacity, OpacityValue, Em.ConstantFloat(1.f)),						// 5: Opacity
+		MaskValue			? Em.CastToFloat(MaskValue, 1)			: DefaultUnlessWritten(Mask, MaskValue, Em.ConstantFloat(1.f)),							// 6: Mask
+		DisplacementValue	? Em.CastToFloat(DisplacementValue, 1)	: DefaultUnlessWritten(Displacement, DisplacementValue, Em.ConstantFloat(0.f)),				// 7: Displacement
+		Mask4Value			? Em.CastToFloat(Mask4Value, 4)			: DefaultUnlessWritten(Mask4, Mask4Value, Em.ConstantFloat4(FLinearColor(0.f, 0.f, 0.f, 0.f))),	// 8: Mask4
 	};
 
 	Em.SetCustomOutputs(
@@ -3735,16 +3908,15 @@ static FValueRef EmitSparseVolumeTextureReadExtern(MIR::FEmitter& Em, FValueRef 
 
 static void BuildSparseVolumeTextureSampleExpression(MIR::FEmitter& Em, UMaterialExpressionSparseVolumeTextureSample* Expr, FValueRef SVTValue)
 {
-	FValueRef UVW = Em.TryInput(&Expr->Coordinates);
-	if (!UVW)
+	FValueRef UVW = Em.InputDefault(&Expr->Coordinates, [&Em]
 	{
 		// Default to UVW normalized in local bounds.
 		const FValueRef WorldPos = MaterialToMIR::EmitWorldPosition(Em, UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(EPositionOrigin::Absolute));
 		const FValueRef LocalPos = EmitTransformVector(Em, WorldPos, MCB_World, MCB_Local, /*bIsPositionTransform=*/true, {}, {});
 		const FValueRef BoundsMin = MaterialToMIR::EmitObjectLocalBoundsMin(Em);
 		const FValueRef BoundsMax = MaterialToMIR::EmitObjectLocalBoundsMax(Em);
-		UVW = Em.Saturate(Em.Divide(Em.Subtract(LocalPos, BoundsMin), Em.Subtract(BoundsMax, BoundsMin)));
-	}
+		return Em.Saturate(Em.Divide(Em.Subtract(LocalPos, BoundsMin), Em.Subtract(BoundsMax, BoundsMin)));
+	});
 
 	FValueRef MipValueRef;
 	if (Expr->MipValueMode == TMVM_MipLevel || Expr->MipValueMode == TMVM_MipBias)
@@ -3752,6 +3924,12 @@ static void BuildSparseVolumeTextureSampleExpression(MIR::FEmitter& Em, UMateria
 		MipValueRef = Em.InputDefaultInt(&Expr->MipValue, Expr->ConstMipValue);
 		// Legacy translator coerces the MipValue input to MCT_Float1 so do the same in compatibility profile.
 		MipValueRef = Em.IsCompatibilityProfile() ? Em.CastToScalar(MipValueRef) : Em.CheckIsScalar(MipValueRef);
+	}
+
+	// Compatibility profile: a connected input with no value gives no value, like legacy INDEX_NONE.
+	if (!UVW || ((Expr->MipValueMode == TMVM_MipLevel || Expr->MipValueMode == TMVM_MipBias) && !MipValueRef))
+	{
+		return;
 	}
 
 	// For Derivative mode the explicit DDX/DDY inputs are evaluated once and shared across both attribute channels.
@@ -3762,6 +3940,10 @@ static void BuildSparseVolumeTextureSampleExpression(MIR::FEmitter& Em, UMateria
 		// Match column count to UVW then demote any LWC to float.
 		ExplicitDdx = Em.CastToFloatKind(Em.Cast(Em.Input(&Expr->CoordinatesDX), UVW->Type));
 		ExplicitDdy = Em.CastToFloatKind(Em.Cast(Em.Input(&Expr->CoordinatesDY), UVW->Type));
+		if (!ExplicitDdx || !ExplicitDdy)
+		{
+			return;
+		}
 	}
 
 	static constexpr int32 NumSVTAttributeSets = 2;
@@ -3786,6 +3968,12 @@ void UMaterialExpressionSparseVolumeTextureSample::Build(MIR::FEmitter& Em)
 	FValueRef SVTValue = Em.TryInput(&TextureObject);
 	if (!SVTValue)
 	{
+		// Compatibility profile: a connected input with no value gives no value, like legacy INDEX_NONE.
+		if (Em.IsCompatibilityProfile() && Em.IsInputConnected(&TextureObject))
+		{
+			return;
+		}
+
 		if (!SparseVolumeTexture)
 		{
 			UE_MIR_ERROR(Em, TEXT("No SparseVolumeTexture specified."));
@@ -3803,6 +3991,12 @@ void UMaterialExpressionSparseVolumeTextureSampleParameter::Build(MIR::FEmitter&
 	FValueRef SVTValue = Em.TryInput(&TextureObject);
 	if (!SVTValue)
 	{
+		// Compatibility profile: a connected input with no value gives no value, like legacy INDEX_NONE.
+		if (Em.IsCompatibilityProfile() && Em.IsInputConnected(&TextureObject))
+		{
+			return;
+		}
+
 		if (!SparseVolumeTexture)
 		{
 			UE_MIR_ERROR(Em, TEXT("No SparseVolumeTexture specified."));
@@ -4365,13 +4559,8 @@ void UMaterialExpressionMaterialCache::Build(MIR::FEmitter& Em)
 	}
 	else
 	{
-		UVValue = Em.TryInput(&UV);
+		UVValue = Em.InputDefault(&UV, [&Em] { return MaterialToMIR::EmitTexCoord(Em, 0); });
 		UE_MIR_CHECK(Em, RetainWriteError(UVValue));
-
-		if (!UVValue)
-		{
-			UVValue = MaterialToMIR::EmitTexCoord(Em, 0);
-		}
 	}
 
 	// The mip pins are subject to the same deferral constraint, so they are read here too. A write node has no mip
@@ -4396,6 +4585,12 @@ void UMaterialExpressionMaterialCache::Build(MIR::FEmitter& Em)
 		}
 		case TMVM_Derivative:
 		{
+			// Compatibility profile: a connected UV with no value leaves the samples without a value, see below.
+			if (!UVValue)
+			{
+				break;
+			}
+
 			// Match column count to the UV then demote any LWC to float.
 			UVDdx = Em.CastToFloatKind(Em.Cast(Em.Input(&CoordinatesDX), UVValue->Type));
 			UVDdy = Em.CastToFloatKind(Em.Cast(Em.Input(&CoordinatesDY), UVValue->Type));
@@ -4455,6 +4650,11 @@ void UMaterialExpressionMaterialCache::Build(MIR::FEmitter& Em)
 				// Match legacy ForceCast to the attribute's value type. All cache attributes are float scalars/vectors.
 				Value = Em.CastToFloat(Value, NumComponents);
 			}
+			else if (Em.IsCompatibilityProfile() && Em.IsInputConnected(&Attribute.Input))
+			{
+				// Like legacy, a connected attribute with no value fails the write rather than taking the default.
+				UE_MIR_CHECK(Em, RetainWriteError(Em.Errorf(TEXT("Failed to compile attribute '%s'"), *Attribute.Decoration)));
+			}
 			else
 			{
 				// Unbound inputs are supported, albeit a waste. Defaults match DefaultMaterialCacheABuffer_<N> so the
@@ -4498,6 +4698,14 @@ void UMaterialExpressionMaterialCache::Build(MIR::FEmitter& Em)
 		}
 
 		UE_MIR_CHECK(Em, MaterialToMIR::VirtualTexture::RecordMaterialCacheOutput(Em, StackIndex, ABuffer, Tag ? *Tag->GetName() : TEXT("Unknown")));
+	}
+
+	// Compatibility profile: like legacy, a connected UV, mip or derivative input with no value gives the samples no value.
+	const bool bMipValueMissing = (SampleMipValueMode == TMVM_MipLevel || SampleMipValueMode == TMVM_MipBias) && !MipValueRef;
+	const bool bDerivativeMissing = SampleMipValueMode == TMVM_Derivative && (!UVDdx || !UVDdy);
+	if (!UVValue || bMipValueMissing || bDerivativeMissing)
+	{
+		return;
 	}
 
 	// Sample path (ports the legacy non-top-custom-output branch): provide each output pin by decoding its slice of the
@@ -4611,11 +4819,26 @@ void UMaterialExpressionRecordTextureStreamingInfo::Build(MIR::FEmitter& Em)
 {
 	// Reuse the FStoreTexCoordScaleExtern used by BuildTextureSample().
 	FValueRef TextureValue = Em.Input(&TextureObject);
+
+	// Compatibility profile: a connected input with no value gives no value, like legacy INDEX_NONE.
+	if (!TextureValue)
+	{
+		return;
+	}
+
 	if (!MaterialToMIR::VirtualTexture::IsType(TextureValue->Type))
 	{
 		TextureValue = Em.CheckIsTexture(TextureValue);
 	}
 	const FValueRef CoordinatesValue = Em.CastToFloat(Em.Input(&Coordinates), 2);
+
+	// Compatibility profile: like legacy, connected coordinates with no value only skip the markup.
+	if (!CoordinatesValue)
+	{
+		Em.Output(0, TextureValue);
+		return;
+	}
+
 	const FValueRef StoreScaleValue = Em.Extern<FTextureStreamingMarkup::FStoreTexCoordScaleExtern>({}, CoordinatesValue, TextureValue);
 
 	// Emit a side-effect node to forward the texture object while keeping StoreScaleValue live.
@@ -4984,6 +5207,12 @@ static void BuildTransformVector(
 	FValueRef InputValue = Em.CheckIsPrimitive(Em.Input(Input));
 	UE_MIR_CHECK(Em, InputValue);
 
+	// Compatibility profile: a connected input with no value gives no value, like legacy INDEX_NONE.
+	if (!InputValue)
+	{
+		return;
+	}
+
 	FValueRef OutputValue = EmitTransformVector(Em, InputValue, TransformSourceBasis, TransformDestBasis, bIsPositionTransform, PeriodicWorldTileSizeValue, FirstPersonInterpolationAlphaValue);
 
 	if (TransformDestBasis == MCB_World && bIsPositionTransform)
@@ -5132,6 +5361,12 @@ void UMaterialExpressionClip::Build(MIR::FEmitter& Em)
 
 	FValueRef ValueValue = Em.CheckIsScalarOrVector(Em.CastToFloatKind(Em.Input(&Value)));
 	UE_MIR_CHECK(Em, ValueValue);
+
+	// Compatibility profile: a connected input with no value gives no value, like legacy INDEX_NONE.
+	if (!ValueValue)
+	{
+		return;
+	}
 
 	const int32 NumComponents = ValueValue->Type.AsPrimitive()->NumComponents();
 	FValueRef ThresholdValue = Em.CastToFloat(Em.InputDefaultFloat(&Threshold, ConstThreshold), NumComponents);
@@ -5345,6 +5580,12 @@ void UMaterialExpressionConvert::Build(MIR::FEmitter& Em)
 				// Read the input's value (or read float zero if disconnected).
 				InputValues[InputIndex] = Em.InputDefaultFloat4(&ConvertInput.ExpressionInput, ConvertInput.DefaultValue);
 
+				// Compatibility profile: like legacy, a connected input with no value leaves the component at its output default.
+				if (!InputValues[InputIndex])
+				{
+					continue;
+				}
+
 				// Expect type to be primitive.
 				TOptional<MIR::FPrimitive> InputPrimitiveType = InputValues[InputIndex]->Type.AsPrimitive();
 				if (!InputPrimitiveType)
@@ -5456,7 +5697,7 @@ uint32 GetMaterialExpressionOperatorArity(EMaterialExpressionOperatorKind Operat
 
 void UMaterialExpressionOperator::Build(MIR::FEmitter& Em)
 {
-	FValueRef AValue = Em.InputDefaultFloat(&DynamicInputs[0].ExpressionInput, DynamicInputs[0].ConstValue);
+	FValueRef AValue = MaterialToMIR::CompileWithDefaultFloat(Em, &DynamicInputs[0].ExpressionInput, DynamicInputs[0].ConstValue);
 	if (bAllowAddPin)
 	{
 		MIR::EOperator OpMIR = MaterialExpressionOperatorToMIR(Operator);
@@ -5465,7 +5706,7 @@ void UMaterialExpressionOperator::Build(MIR::FEmitter& Em)
 		FValueRef Value = AValue;
 		for (int32 i = 1; i < DynamicInputs.Num(); i++)
 		{
-			FValueRef CurValue = Em.InputDefaultFloat(&DynamicInputs[i].ExpressionInput, DynamicInputs[i].ConstValue);
+			FValueRef CurValue = MaterialToMIR::CompileWithDefaultFloat(Em, &DynamicInputs[i].ExpressionInput, DynamicInputs[i].ConstValue);
 			Value = Em.Operator(OpMIR, Value, CurValue);
 		}
 
@@ -5476,8 +5717,8 @@ void UMaterialExpressionOperator::Build(MIR::FEmitter& Em)
 		MIR::EOperator OpMIR = MaterialExpressionOperatorToMIR(Operator);
 		int32 OperatorArity = MIR::GetOperatorArity(OpMIR);
 
-		FValueRef BValue = OperatorArity >= 2 ? Em.InputDefaultFloat(&DynamicInputs[1].ExpressionInput, DynamicInputs[1].ConstValue) : FValueRef{};
-		FValueRef CValue = OperatorArity >= 3 ? Em.InputDefaultFloat(&DynamicInputs[2].ExpressionInput, DynamicInputs[2].ConstValue) : FValueRef{};
+		FValueRef BValue = OperatorArity >= 2 ? MaterialToMIR::CompileWithDefaultFloat(Em, &DynamicInputs[1].ExpressionInput, DynamicInputs[1].ConstValue) : FValueRef{};
+		FValueRef CValue = OperatorArity >= 3 ? MaterialToMIR::CompileWithDefaultFloat(Em, &DynamicInputs[2].ExpressionInput, DynamicInputs[2].ConstValue) : FValueRef{};
 
 		Em.Output(0, Em.Operator(OpMIR, AValue, BValue, CValue));
 	}
@@ -5498,7 +5739,7 @@ void UMaterialExpressionTruncateLWC::Build(MIR::FEmitter& Em)
 	FValueRef InputValue = Em.Input(&Input);
 	int32 LWCTruncateMode = UE::MaterialTranslatorUtils::GetLWCTruncateMode();
 
-	if (LWCTruncateMode == 1 || LWCTruncateMode == 2)
+	if (InputValue && (LWCTruncateMode == 1 || LWCTruncateMode == 2))
 	{
 		TOptional<MIR::FPrimitive> Primitive = InputValue->Type.AsPrimitive();
 		if (Primitive && Primitive->ScalarKind == MIR::EScalarKind::Double)
@@ -5855,6 +6096,17 @@ void UMaterialExpressionGetMaterialAttributes::Build(MIR::FEmitter& Em)
 	}
 }
 
+// Compatibility profile: whether a SetMaterialAttributes attribute pin connected to an expression with no value gives the
+// attribute default instead of the base's attribute, like legacy compiling the pin to INDEX_NONE for that attribute.
+// Custom output attributes are left to the base, there is no default to assign them.
+static bool IsConnectedPinWithoutValueDefaulted(MIR::FEmitter& Em, const FExpressionInput& Pin, const FGuid& AttributeID)
+{
+	return Em.IsCompatibilityProfile()
+		&& Em.IsInputConnected(&Pin)
+		&& !FMaterialAttributeDefinitionMap::GetCustomAttribute(AttributeID)
+		&& GetMaterialAttributeIndex(AttributeID) != INDEX_NONE;
+}
+
 void UMaterialExpressionSetMaterialAttributes::Build(MIR::FEmitter& Em)
 {
 	UE_MIR_CHECK(Em, CheckMaterialAttributesExpression(Em, AttributeSetTypes));
@@ -5871,7 +6123,8 @@ void UMaterialExpressionSetMaterialAttributes::Build(MIR::FEmitter& Em)
 			// Extracted like in the pin loop below, which skips a pin whose aggregate slot is unassigned.
 			FValueRef SlicePinValue = Em.TryInput(&Inputs[SlicePinIndex + 1], 0);
 			UE_MIR_CHECK(Em);
-			bSlicePinHasValue = static_cast<bool>(ExtractAttributeIfMaterialAttributes(Em, SlicePinValue, FMaterialAttributeDefinitionMap::GetAttributeName(AttributeSetTypes[SlicePinIndex])));
+			bSlicePinHasValue = static_cast<bool>(ExtractAttributeIfMaterialAttributes(Em, SlicePinValue, FMaterialAttributeDefinitionMap::GetAttributeName(AttributeSetTypes[SlicePinIndex])))
+				|| (!SlicePinValue && IsConnectedPinWithoutValueDefaulted(Em, Inputs[SlicePinIndex + 1], AttributeSetTypes[SlicePinIndex]));
 		}
 	}
 
@@ -5913,7 +6166,13 @@ void UMaterialExpressionSetMaterialAttributes::Build(MIR::FEmitter& Em)
 		}
 
 		// Attribute pins hold whole values, whatever attribute this expression is built for.
-		if (FValueRef Value = Em.TryInput(&Inputs[i + 1], 0))
+		FValueRef Value = Em.TryInput(&Inputs[i + 1], 0);
+		if (!Value && IsConnectedPinWithoutValueDefaulted(Em, Inputs[i + 1], AttributeSetTypes[i]))
+		{
+			const int32 SlotIndex = GetMaterialAttributeIndex(AttributeSetTypes[i]);
+			Assignments[NumAssignments++] = { *FMaterialAttributeDefinitionMap::GetAttributeName(AttributeSetTypes[i]), Em.ConstantAttributeDefault(MaterialAttributesAggregate::Get()->Attributes[SlotIndex]) };
+		}
+		else if (Value)
 		{
 			FGuid const& AttributeID = AttributeSetTypes[i];
 			FString const& AttributeName = FMaterialAttributeDefinitionMap::GetAttributeName(AttributeID);
@@ -6237,7 +6496,7 @@ void UMaterialExpressionBlend::Build(MIR::FEmitter& Em)
 	}
 
 	// Read the alpha value (defaulting it to 0.0f)
-	FValueRef AlphaValue = Em.CastToFloat(Em.InputDefaultFloat(&Alpha, 0.0f), 1);
+	FValueRef AlphaValue = Em.CastToFloat(MaterialToMIR::CompileWithDefaultFloat(Em, &Alpha, 0.0f), 1);
 
 	// Make sure all previous operations went well.
 	UE_MIR_CHECK(Em, AValue, BValue, AlphaValue);
@@ -6298,6 +6557,12 @@ void UMaterialExpressionCollectionTransform::Build(MIR::FEmitter& Em)
 	FValueRef Value = Em.CheckIsPrimitive(Em.Input(&Input));
 
 	UE_MIR_CHECK(Em, Value);
+
+	// Compatibility profile: a connected input with no value gives no value.
+	if (!Value)
+	{
+		return;
+	}
 
 	if (!Value->Type.IsAnyFloat() || Value->Type.GetPrimitive().NumRows != 1 || Value->Type.GetPrimitive().NumColumns < 3)
 	{
@@ -6455,14 +6720,20 @@ void UMaterialExpressionDeriveNormalZ::Build(MIR::FEmitter& Em)
 	
 void UMaterialExpressionDistanceFieldApproxAO::Build(MIR::FEmitter& Em)
 {
-	FValueRef PositionValue = MaterialToMIR::EmitWorldPositionOrDefault(Em, Em.TryInput(&Position), WorldPositionOriginType);
+	FValueRef PositionInputValue = Em.TryInput(&Position);
 
-	FValueRef NormalValue = Em.TryInput(&Normal);
-	if (!NormalValue)
+	// Compatibility profile: a connected position with no value gives no value, like legacy INDEX_NONE.
+	if (!PositionInputValue && Em.IsCompatibilityProfile() && Em.IsInputConnected(&Position))
 	{
-		static FName NAME_VertexNormal("VertexNormal");
-		NormalValue = MaterialToMIR::EmitVertexNormal(Em);
+		return;
 	}
+
+	FValueRef PositionValue = MaterialToMIR::EmitWorldPositionOrDefault(Em, PositionInputValue, WorldPositionOriginType);
+
+	FValueRef NormalValue = Em.InputDefault(&Normal, [&Em]
+	{
+		return MaterialToMIR::EmitVertexNormal(Em);
+	});
 
 	FValueRef BaseDistanceValue = Em.InputDefaultFloat(&BaseDistance, BaseDistanceDefault);
 
@@ -6567,7 +6838,15 @@ static void EmitDistanceFieldExpression(MIR::FEmitter& Em, FExpressionInput& Pos
 		}
 	};
 
-	FValueRef PositionValue = MaterialToMIR::EmitWorldPositionOrDefault(Em, Em.TryInput(&Position), WorldPositionOriginType);
+	FValueRef PositionInputValue = Em.TryInput(&Position);
+
+	// Compatibility profile: a connected position with no value gives no value, like legacy INDEX_NONE.
+	if (!PositionInputValue && Em.IsCompatibilityProfile() && Em.IsInputConnected(&Position))
+	{
+		return;
+	}
+
+	FValueRef PositionValue = MaterialToMIR::EmitWorldPositionOrDefault(Em, PositionInputValue, WorldPositionOriginType);
 	FValueRef Extern = Em.Extern<FDistanceFieldHelper>({ Type, FunctionName }, PositionValue);
 	Em.Output(0, Extern);
 }
@@ -6584,9 +6863,17 @@ void UMaterialExpressionDistanceToNearestSurface::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionFresnel::Build(MIR::FEmitter& Em)
 {
+	FValueRef NormalValue = Em.TryInput(&Normal);	// null when unconnected -> pixel normal
+
+	// Compatibility profile: a connected normal with no value gives no value, like legacy INDEX_NONE.
+	if (!NormalValue && Em.IsCompatibilityProfile() && Em.IsInputConnected(&Normal))
+	{
+		return;
+	}
+
 	Em.Output(0, MaterialToMIR::EmitFresnel(
 		Em,
-		Em.TryInput(&Normal),                                             // null when unconnected -> pixel normal
+		NormalValue,
 		Em.InputDefaultFloat(&ExponentIn, Exponent),
 		Em.InputDefaultFloat(&BaseReflectFractionIn, BaseReflectFraction)));
 }
@@ -6594,6 +6881,12 @@ void UMaterialExpressionFresnel::Build(MIR::FEmitter& Em)
 void UMaterialExpressionReflectionVectorWS::Build(MIR::FEmitter& Em)
 {
 	FValueRef NormalValue = Em.TryInput(&CustomWorldNormal);
+
+	// Compatibility profile: a connected normal with no value gives no value, like legacy INDEX_NONE.
+	if (!NormalValue && Em.IsCompatibilityProfile() && Em.IsInputConnected(&CustomWorldNormal))
+	{
+		return;
+	}
 
 	if (NormalValue)
 	{
@@ -6726,17 +7019,24 @@ void UMaterialExpressionRotateAboutAxis::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionRotator::Build(MIR::FEmitter& Em)
 {
-	FValueRef TimeValue = Em.TryInput(&Time);
+	// Compatibility profile: a connected input with no value gives no value, like legacy INDEX_NONE.
+	FValueRef TimeValue = Em.InputDefault(&Time, [&Em]
+	{
+		return MaterialToMIR::EmitGameTime(Em);
+	});
 	if (!TimeValue)
 	{
-		TimeValue = MaterialToMIR::EmitGameTime(Em);
+		return;
 	}
 	TimeValue = Em.Multiply(TimeValue, Em.ConstantFloat(Speed));
 
-	FValueRef BaseCoordinate = Em.TryInput(&Coordinate);
+	FValueRef BaseCoordinate = Em.InputDefault(&Coordinate, [&Em, this]
+	{
+		return MaterialToMIR::EmitTexCoord(Em, ConstCoordinate);
+	});
 	if (!BaseCoordinate)
 	{
-		BaseCoordinate = MaterialToMIR::EmitTexCoord(Em, ConstCoordinate);
+		return;
 	}
 	BaseCoordinate = Em.Subtract(BaseCoordinate, Em.ConstantFloat2({ CenterX, CenterY }));
 
@@ -6940,6 +7240,12 @@ void UMaterialExpressionCustom::Build(MIR::FEmitter& Em)
 		InputArgs[FuncDesc.NumInputOnlyParams] = MaterialToMIR::EmitCustomHLSLTextureInput(Em, Em.Input(&Input.Input));
 		UE_MIR_CHECK(Em, InputArgs[FuncDesc.NumInputOnlyParams]);
 
+		// Compatibility profile: like legacy, a connected input with no value gives the node no value.
+		if (!InputArgs[FuncDesc.NumInputOnlyParams])
+		{
+			return;
+		}
+
 		// Is this argument an unused scene texture sample?
 		if (SceneTextureInfo.IsValidIndex(i) && SceneTextureInfo[i] == -1)
 		{
@@ -7075,12 +7381,11 @@ void UMaterialExpressionBumpOffset::Build(MIR::FEmitter& Em)
 {
 	FValueRef HeightRatioArg = Em.Cast(Em.InputDefaultFloat(&HeightRatioInput, HeightRatio), MIR::FType::MakeFloatScalar());
 
-	FValueRef TexCoordArg = Em.TryInput(&Coordinate);
-	if (!TexCoordArg)
+	FValueRef TexCoordArg = Em.InputDefault(&Coordinate, [&Em, this]
 	{
-		TexCoordArg = MaterialToMIR::EmitTexCoord(Em, ConstCoordinate);
-	}
-	
+		return MaterialToMIR::EmitTexCoord(Em, ConstCoordinate);
+	});
+
 	Em.Output(0,
 		Em.Add(
 			Em.Multiply(
@@ -7163,7 +7468,15 @@ void UMaterialExpressionDynamicParameter::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionNoise::Build(MIR::FEmitter& Em)
 {
-	FValueRef PositionInput = MaterialToMIR::EmitWorldPositionOrDefault(Em, Em.TryInput(&Position), WorldPositionOriginType);
+	FValueRef PositionInputValue = Em.TryInput(&Position);
+
+	// Compatibility profile: a connected position with no value gives no value, like legacy INDEX_NONE.
+	if (!PositionInputValue && Em.IsCompatibilityProfile() && Em.IsInputConnected(&Position))
+	{
+		return;
+	}
+
+	FValueRef PositionInput = MaterialToMIR::EmitWorldPositionOrDefault(Em, PositionInputValue, WorldPositionOriginType);
 
 	if (WorldPositionOriginType == EPositionOrigin::CameraRelative)
 	{
@@ -7205,7 +7518,15 @@ void UMaterialExpressionNoise::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionVectorNoise::Build(MIR::FEmitter& Em)
 {
-	FValueRef PositionInput = MaterialToMIR::EmitWorldPositionOrDefault(Em, Em.TryInput(&Position), WorldPositionOriginType);
+	FValueRef PositionInputValue = Em.TryInput(&Position);
+
+	// Compatibility profile: a connected position with no value gives no value, like legacy INDEX_NONE.
+	if (!PositionInputValue && Em.IsCompatibilityProfile() && Em.IsInputConnected(&Position))
+	{
+		return;
+	}
+
+	FValueRef PositionInput = MaterialToMIR::EmitWorldPositionOrDefault(Em, PositionInputValue, WorldPositionOriginType);
 
 	if (WorldPositionOriginType == EPositionOrigin::CameraRelative)
 	{
@@ -7246,8 +7567,9 @@ void UMaterialExpressionPanner::Build(MIR::FEmitter& Em)
 	{
 		TimeArg = Em.Cast(TimeArg, MIR::FType::MakeFloatScalar());
 	}
-	else
+	else if (!Em.IsCompatibilityProfile() || !Em.IsInputConnected(&Time))
 	{
+		// A connected time with no value keeps no value in the compatibility profile, like legacy INDEX_NONE.
 		TimeArg = MaterialToMIR::EmitGameTime(Em);
 	}
 
@@ -7264,11 +7586,10 @@ void UMaterialExpressionPanner::Build(MIR::FEmitter& Em)
 		SpeedVectorArg = Em.Frac(SpeedVectorArg);
 	}
 
-	FValueRef TexCoordArg = Em.TryInput(&Coordinate);
-	if (!TexCoordArg)
+	FValueRef TexCoordArg = Em.InputDefault(&Coordinate, [&Em, this]
 	{
-		TexCoordArg = MaterialToMIR::EmitTexCoord(Em, 0);
-	}
+		return MaterialToMIR::EmitTexCoord(Em, (int32)ConstCoordinate);
+	});
 
 	Em.Output(0, Em.Add(SpeedVectorArg, TexCoordArg));
 }
@@ -7405,6 +7726,13 @@ void UMaterialExpressionSwitch::Build(MIR::FEmitter& Em)
 	// Only the "x" component of the switch value is used.
 	FValueRef CompiledSwitchValue = Em.InputDefaultFloat(&SwitchValue, ConstSwitchValue);
 	UE_MIR_CHECK(Em, CompiledSwitchValue);
+
+	// Compatibility profile: like legacy, a connected input with no value gives the switch no value.
+	if (!CompiledDefault || !CompiledSwitchValue)
+	{
+		return;
+	}
+
 	if (CompiledSwitchValue->Type.IsVector())
 	{
 		CompiledSwitchValue = Em.Subscript(CompiledSwitchValue, 0);
@@ -7418,6 +7746,10 @@ void UMaterialExpressionSwitch::Build(MIR::FEmitter& Em)
 	{
 		CompiledInputs[i] = Em.Input(&Inputs[i].Input);
 		UE_MIR_CHECK(Em, CompiledInputs[i]);	// Make sure inputs are connected.
+		if (!CompiledInputs[i])
+		{
+			return;
+		}
 	}
 
 	// Compatibility profile: the legacy translator compiles the switch once per material attribute, so when mixed with
@@ -7607,19 +7939,27 @@ void UMaterialExpressionSingleLayerWaterMaterialOutput::Build(MIR::FEmitter& Em)
 	FValueRef AbsorptionCoefficientsValue = Em.TryInput(&AbsorptionCoefficients);
 	FValueRef PhaseGValue = Em.TryInput(&PhaseG);
 
-	if (!ScatteringCoefficientsValue && !AbsorptionCoefficientsValue && !PhaseGValue && !Substrate::IsSubstrateEnabled())
+	// Compatibility profile: like legacy, the defaults only replace disconnected inputs (a connected input with no value
+	// gets no getter), and the error tests connectivity.
+	const bool bCompatibility = Em.IsCompatibilityProfile();
+	bool bHasScatteringCoefficients = bCompatibility ? Em.IsInputConnected(&ScatteringCoefficients) : (bool)ScatteringCoefficientsValue;
+	const bool bHasAbsorptionCoefficients = bCompatibility ? Em.IsInputConnected(&AbsorptionCoefficients) : (bool)AbsorptionCoefficientsValue;
+	const bool bHasPhaseG = bCompatibility ? Em.IsInputConnected(&PhaseG) : (bool)PhaseGValue;
+
+	if (!bHasScatteringCoefficients && !bHasAbsorptionCoefficients && !bHasPhaseG && !Substrate::IsSubstrateEnabled())
 	{
 		// This node has no output pins to forward the error through: flow it out of the first
 		// custom output slot instead, so it reports when the custom output is analyzed.
 		ScatteringCoefficientsValue = Em.Error(TEXTVIEW("No inputs to Single Layer Water Material."));
+		bHasScatteringCoefficients = true;
 	}
 
 	// Generates function names GetSingleLayerWaterMaterialOutput{index} used in BasePixelShader.usf.
 	FValueRef OutputValues[] = 
 	{
-		ScatteringCoefficientsValue ? Em.CastToFloat(ScatteringCoefficientsValue, 3) : Em.ConstantFloat3({ 0.f, 0.f, 0.f }),
-		AbsorptionCoefficientsValue ? Em.CastToFloat(AbsorptionCoefficientsValue, 3) : Em.ConstantFloat3({ 0.f, 0.f, 0.f }),
-		PhaseGValue ? Em.CastToFloat(PhaseGValue, 1) : Em.ConstantFloat(0.f),
+		bHasScatteringCoefficients ? Em.CastToFloat(ScatteringCoefficientsValue, 3) : Em.ConstantFloat3({ 0.f, 0.f, 0.f }),
+		bHasAbsorptionCoefficients ? Em.CastToFloat(AbsorptionCoefficientsValue, 3) : Em.ConstantFloat3({ 0.f, 0.f, 0.f }),
+		bHasPhaseG ? Em.CastToFloat(PhaseGValue, 1) : Em.ConstantFloat(0.f),
 		Em.CastToFloat(Em.InputDefaultFloat(&ColorScaleBehindWater, 1.f), 1),
 	};
 	Em.SetCustomOutputs(TEXTVIEW("SingleLayerWaterMaterialOutput"), OutputValues, MIR::EMaterialOutputFrequency::PerPixel);
@@ -7655,7 +7995,7 @@ void UMaterialExpressionVolumetricAdvancedMaterialOutput::Build(MIR::FEmitter& E
 		Em.CastToFloat(Em.InputDefaultFloat(&MultiScatteringContribution, ConstMultiScatteringContribution), 1),
 		Em.CastToFloat(Em.InputDefaultFloat(&MultiScatteringOcclusion, ConstMultiScatteringOcclusion), 1),
 		Em.CastToFloat(Em.InputDefaultFloat(&MultiScatteringEccentricity, ConstMultiScatteringEccentricity), 1),
-		Em.CastToFloat(Em.InputDefaultFloat4(&ConservativeDensity, FVector4f{ 1.0f, 1.0f, 1.0f, 1.0f }), 4),
+		Em.CastToFloat(Em.InputDefaultFloat4(&ConservativeDensity, FVector4f{ 1.0f, 1.0f, 1.0f, 0.0f }), 4),
 	};
 
 	// ConservativeDensity (index 6) is read in the cloud ray march loop, so its getter must be inline rather than reading a cached field.
@@ -7691,7 +8031,9 @@ void UMaterialExpressionDecalMipmapLevel::Build(MIR::FEmitter& Em)
 void UMaterialExpressionDepthOfFieldFunction::Build(MIR::FEmitter& Em)
 {
 	FValueRef DepthValue = Em.CastToFloat(Em.TryInput(&Depth), 1);
-	if (!DepthValue)
+
+	// Compatibility profile: like legacy, only a disconnected depth uses the pixel depth.
+	if (!DepthValue && !(Em.IsCompatibilityProfile() && Em.IsInputConnected(&Depth)))
 	{
 		DepthValue = MaterialToMIR::EmitPixelDepth(Em);
 	}
@@ -7861,7 +8203,9 @@ void UMaterialExpressionPathTracingBufferTexture::Build(MIR::FEmitter& Em)
 void UMaterialExpressionPostVolumeUserFlagTest::Build(MIR::FEmitter& Em)
 {
 	FValueRef BitIndexValue = Em.TryInput(&BitIndex); 
-	if (!BitIndexValue)
+
+	// Compatibility profile: like legacy, only a disconnected bit index uses the constant.
+	if (!BitIndexValue && !(Em.IsCompatibilityProfile() && Em.IsInputConnected(&BitIndex)))
 	{
 		if (ConstBitIndex < 0)
 		{
@@ -7887,6 +8231,11 @@ static void EmitRayOrPathTracingQualitySwitch(MIR::FEmitter& Em, const TCHAR* Co
 {
 	if (!NormalValue && !TracedValue)
 	{
+		// Compatibility profile: like legacy, inputs with no value give no value.
+		if (Em.IsCompatibilityProfile())
+		{
+			return;
+		}
 		UE_MIR_ERROR(Em, TEXT("Neither Normal nor PathTraced inputs are provided."));
 	}
 
@@ -7946,18 +8295,20 @@ void UMaterialExpressionPathTracingRayTypeSwitch::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionBindlessSwitch::Build(MIR::FEmitter& Em)
 {
+	// Compatibility profile: legacy compiles the selected input unchecked, so a missing value just propagates.
+	const bool bCompatibility = Em.IsCompatibilityProfile();
 	FValueRef OutputValue;
 	switch (FShaderPlatformConfig::GetBindlessConfiguration(Em.GetShaderPlatform()))
 	{
 		case ERHIBindlessConfiguration::Disabled:
-			OutputValue = Em.Input(&Default);
+			OutputValue = bCompatibility ? Em.TryInput(&Default) : Em.Input(&Default);
 			break;
 		case ERHIBindlessConfiguration::Minimal: 
 		case ERHIBindlessConfiguration::All:
-			OutputValue = Em.Input(&Bindless);
+			OutputValue = bCompatibility ? Em.TryInput(&Bindless) : Em.Input(&Bindless);
 			break;
 		case ERHIBindlessConfiguration::RayTracing:
-			OutputValue = Em.Input(&Bindless); // @massimo.tristano todo
+			OutputValue = bCompatibility ? Em.TryInput(&Bindless) : Em.Input(&Bindless); // @massimo.tristano todo
 			break;
 	}
 	Em.Output(0, OutputValue);
@@ -7965,11 +8316,10 @@ void UMaterialExpressionBindlessSwitch::Build(MIR::FEmitter& Em)
 
 static FValueRef EmitProcessPhysicsField(MIR::FEmitter& Em, FExpressionInput* PositionInput, EPositionOrigin PositionOriginType, EFieldOutputType OutputType, const int32 TargetIndex, const bool bSampleField)
 {
-	FValueRef PositionValue = Em.TryInput(PositionInput);
-	if (!PositionValue)
+	FValueRef PositionValue = Em.InputDefault(PositionInput, [&Em, PositionOriginType]
 	{
-		PositionValue = MaterialToMIR::EmitWorldPosition(Em, UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(PositionOriginType));
-	}
+		return MaterialToMIR::EmitWorldPosition(Em, UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(PositionOriginType));
+	});
 
 	if (Em.GetFeatureLevel() == ERHIFeatureLevel::ES3_1)
 	{
@@ -7987,6 +8337,12 @@ static FValueRef EmitProcessPhysicsField(MIR::FEmitter& Em, FExpressionInput* Po
 	if (FValueRef ErrorValue = Em.CheckFeatureLevelIsAtLeast(ERHIFeatureLevel::SM5))
 	{
 		return ErrorValue;
+	}
+
+	// Compatibility profile: a connected position with no value gives no value, like legacy INDEX_NONE.
+	if (!PositionValue)
+	{
+		return {};
 	}
 
 	if (PositionOriginType == EPositionOrigin::CameraRelative)
@@ -8085,7 +8441,9 @@ void UMaterialExpressionSpeedTree::Build(MIR::FEmitter& Em)
 	FValueRef WindValue = Em.CastToInt(Em.InputDefaultInt(&WindInput, WindType), 1);
 	FValueRef LODValue = Em.CastToInt(Em.InputDefaultInt(&LODInput, LODType), 1);
 	FValueRef ExtraBendValue = Em.CastToVector(Em.TryInput(&ExtraBendWS), 3);
-	FValueRef UseExtraBendValue = Em.ConstantBool(ExtraBendValue);
+
+	// Compatibility profile: like legacy, connectivity enables the extra bend, and a connected input with no value bends by zero.
+	FValueRef UseExtraBendValue = Em.ConstantBool(Em.IsCompatibilityProfile() ? Em.IsInputConnected(&ExtraBendWS) : (bool)ExtraBendValue);
 	FValueRef BillboardThresholdValue = Em.ConstantFloat(BillboardThreshold);
 
 	if (!ExtraBendValue)
@@ -8136,6 +8494,10 @@ void UMaterialExpressionSRGBColorToWorkingColorSpace::Build(MIR::FEmitter& Em)
 	FValueRef ResultValue = ColorValue;
 
 	UE_MIR_CHECK(Em, ColorValue);
+	if (!ColorValue)
+	{
+		return;
+	}
 
 	if (!UE::Color::FColorSpace::GetWorking().IsSRGB())
 	{
@@ -8185,7 +8547,9 @@ void UMaterialExpressionNeuralNetworkInput::Build(MIR::FEmitter& Em)
 	bool bUseTextureAsInput = NeuralIndexType == ENeuralIndexType::NIT_TextureIndex;
 
 	FValueRef CoordinatesValue = Em.TryInput(&Coordinates);
-	if (CoordinatesValue)
+
+	// Compatibility profile: like legacy, only a disconnected input uses the viewport UV.
+	if (Em.IsCompatibilityProfile() ? Em.IsInputConnected(&Coordinates) : (bool)CoordinatesValue)
 	{
 		if (bUseTextureAsInput)
 		{
@@ -8523,6 +8887,11 @@ static FValueRef CompileWithDefaultDirectionWS(MIR::FEmitter& Em, FExpressionInp
 	{
 		FValueRef DirectionArg = Em.TryInput(&DirectionInput);
 		DirectionArg = SelectRootPinMaterialAttribute(Em, DirectionArg, DirectionInput);
+		if (!DirectionArg && Em.IsCompatibilityProfile())
+		{
+			// Like legacy, a connected input with no value gives the world space default, which needs no basis transform.
+			return EmitDefaultDirection();
+		}
 		if (!DirectionArg)
 		{
 			// Nothing is plug in from the linked input, so specify world space normal the BSDF node expects.
@@ -8847,7 +9216,7 @@ MIR::FValueRef UMaterialExpressionSubstrateShadingModels::BuildCommon(MIR::FEmit
 	FValueRef BasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
 
 	FValueRef EmissiveColorArg = CompileWithDefaultFloat3(Em, EmissiveColor, 0.0f, 0.0f, 0.0f, EditorOnlyData ? &EditorOnlyData->EmissiveColor : nullptr);
-	FValueRef BaseColorArg = CompileWithDefaultFloat3(Em, BaseColor, 0.18f, 0.18f, 0.18f, EditorOnlyData ? &EditorOnlyData->BaseColor : nullptr);
+	FValueRef BaseColorArg = CompileWithDefaultFloat3(Em, BaseColor, 0.0f, 0.0f, 0.0f, EditorOnlyData ? &EditorOnlyData->BaseColor : nullptr);
 	FValueRef SpecularArg = CompileWithDefaultFloat1(Em, Specular, 0.5f, EditorOnlyData ? &EditorOnlyData->Specular : nullptr);
 	FValueRef MetallicArg = CompileWithDefaultFloat1(Em, Metallic, 0.0f, EditorOnlyData ? &EditorOnlyData->Metallic : nullptr);
 	FValueRef RoughnessArg = CompileWithDefaultFloat1(Em, Roughness, 0.5f, EditorOnlyData ? &EditorOnlyData->Roughness : nullptr);
@@ -8855,12 +9224,13 @@ MIR::FValueRef UMaterialExpressionSubstrateShadingModels::BuildCommon(MIR::FEmit
 	FValueRef SubSurfaceColorArg = CompileWithDefaultValue(Em, SubSurfaceColor, Em.SubsurfaceColorDefault(), EditorOnlyData ? &EditorOnlyData->SubsurfaceColor : nullptr);
 	FValueRef ClearCoatArg = CompileWithDefaultFloat1(Em, ClearCoat, 1.0f, EditorOnlyData ? &EditorOnlyData->ClearCoat : nullptr);
 	FValueRef ClearCoatRoughnessArg = CompileWithDefaultFloat1(Em, ClearCoatRoughness, 0.1f, EditorOnlyData ? &EditorOnlyData->ClearCoatRoughness : nullptr);
-	FValueRef ThinTranslucentTransmittanceColorArg = CompileWithDefaultFloat3(Em, TransmittanceColor, 1.0f, 1.0f, 1.0f);
+	FValueRef ThinTranslucentTransmittanceColorArg = CompileWithDefaultFloat3(Em, TransmittanceColor, 0.5f, 0.5f, 0.5f);
 	FValueRef WaterScatteringCoefficientsArg = CompileWithDefaultFloat3(Em, WaterScatteringCoefficients, 0.0f, 0.0f, 0.0f);
 	FValueRef WaterAbsorptionCoefficientsArg = CompileWithDefaultFloat3(Em, WaterAbsorptionCoefficients, 0.0f, 0.0f, 0.0f);
 	FValueRef WaterPhaseGArg = CompileWithDefaultFloat1(Em, WaterPhaseG, 0.0f);
 	FValueRef ColorScaleBehindWaterArg = CompileWithDefaultFloat3(Em, ColorScaleBehindWater, 1.0f, 1.0f, 1.0f);
-	FValueRef CustomTangentArg = CompileWithDefaultTangentWS(Em, CustomTangent);
+	// Like legacy, a custom tangent is not converted between tangent and world space, and defaults to the normal.
+	FValueRef CustomTangentArg = CustomTangent.IsConnected() ? CompileWithDefaultNormalWS(Em, CustomTangent, false) : NormalArg;
 	FValueRef ThinTranslucentSurfaceCoverageArg = CompileWithDefaultFloat1(Em, ThinTranslucentSurfaceCoverage, 1.0f);
 
 
@@ -8977,7 +9347,16 @@ void UMaterialExpressionSubstrateShadingModels::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionSubstrateConvertMaterialAttributes::Build(MIR::FEmitter& Em)
 {
-	FValueRef AttrValue = Em.CheckIsAggregate(Em.Input(&MaterialAttributes), MaterialAttributesAggregate::Get());
+	FValueRef AttrValue = Em.Input(&MaterialAttributes);
+
+	// Compatibility profile: legacy reads each attribute with CompileWithDefault, so a connected input with no value
+	// gives the default attributes.
+	if (!AttrValue && Em.IsCompatibilityProfile())
+	{
+		AttrValue = Em.Aggregate(MaterialAttributesAggregate::Get());
+	}
+
+	AttrValue = Em.CheckIsAggregate(AttrValue, MaterialAttributesAggregate::Get());
 	UE_MIR_CHECK(Em, AttrValue);
 
 	BuildCommon(Em, Material.Get(), AttrValue, ShadingModelOverride,
@@ -9073,8 +9452,8 @@ MIR::FValueRef UMaterialExpressionSubstrateConvertMaterialAttributes::BuildCommo
 	FValueRef ColorScaleBehindWaterArg       = CompileWithDefaultFloat3(Em, ColorScaleBehindWater, 1.0f, 1.0f, 1.0f);
 
 	// Transmittance/thin-translucent: these come from custom attribute GUIDs not present in the
-	// standard aggregate property map, so fall back to the same defaults as the legacy translator.
-	FValueRef TransmittanceColorArg          = Em.ConstantFloat3(FVector3f(1.0f, 1.0f, 1.0f));
+	// standard aggregate property map, so use the defaults legacy uses when they are not connected.
+	FValueRef TransmittanceColorArg          = Em.ConstantFloat3(FVector3f(0.5f, 0.5f, 0.5f));
 	FValueRef ThinTranslucentSurfaceCoverageArg = Em.ConstantFloat(1.0f);
 
 	MIR::FSubstrateShadingModelsDesc SubstrateShadingModelsDesc = {
@@ -9188,7 +9567,7 @@ void UMaterialExpressionSubstrateEyeBSDF::Build(MIR::FEmitter& Em)
 
 	FSubstrateOperator& SubstrateOperator = Em.GetSubstrateOperator();
 
-	FValueRef DiffuseColorArg		= CompileWithDefaultFloat3(Em, DiffuseColor,	0.18f, 0.18f, 0.18f);
+	FValueRef DiffuseColorArg		= CompileWithDefaultFloat3(Em, DiffuseColor,	0.0f, 0.0f, 0.0f);
 	FValueRef RoughnessArg			= CompileWithDefaultFloat1(Em, Roughness,		0.5f);
 	FValueRef EmissiveColorArg		= CompileWithDefaultFloat3(Em, EmissiveColor,	0.0f, 0.0f, 0.0f);
 	FValueRef IrisMaskArg			= CompileWithDefaultFloat1(Em, IrisMask,		0.0f);
@@ -9198,7 +9577,8 @@ void UMaterialExpressionSubstrateEyeBSDF::Build(MIR::FEmitter& Em)
 
 	FValueRef SubsurfaceProfileArg	= Em.ConstantFloat(0.0f);	// SUBSTRATE_TODO when profile is supported with NMT
 
-	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, CorneaNormal);
+	// Like legacy, the cornea normal defaults to the vertex tangent.
+	FValueRef NormalArg = CompileWithDefaultTangentWS(Em, CorneaNormal);
 	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &NormalArg, nullptr);
 	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
 	FValueRef SharedLocalBasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
@@ -9228,13 +9608,14 @@ void UMaterialExpressionSubstrateHairBSDF::Build(MIR::FEmitter& Em)
 	FSubstrateOperator& SubstrateOperator = Em.GetSubstrateOperator();
 
 	FValueRef EmissiveColorArg	= CompileWithDefaultFloat3(Em, EmissiveColor,	0.0f, 0.0f, 0.0f);
-	FValueRef BaseColorArg		= CompileWithDefaultFloat3(Em, BaseColor,		0.18f, 0.18f, 0.18f);
+	FValueRef BaseColorArg		= CompileWithDefaultFloat3(Em, BaseColor,		0.0f, 0.0f, 0.0f);
 	FValueRef RoughnessArg		= CompileWithDefaultFloat1(Em, Roughness,		0.5f);
 	FValueRef SpecularArg		= CompileWithDefaultFloat1(Em, Specular,		0.5f);
 	FValueRef ScatterArg		= CompileWithDefaultFloat1(Em, Scatter,			0.0f);
 	FValueRef BacklitArg		= CompileWithDefaultFloat1(Em, Backlit,			1.0f);
 
-	FValueRef TangentArg		= CompileWithDefaultTangentWS(Em, Tangent);
+	// Hair tangent is specified on the normal pin, so like legacy it defaults to the world space normal.
+	FValueRef TangentArg		= CompileWithDefaultNormalWS(Em, Tangent);
 	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &TangentArg, nullptr);
 	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
 	FValueRef SharedLocalBasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
@@ -9601,6 +9982,13 @@ void UMaterialExpressionSubstrateConvertToDecal::Build(MIR::FEmitter& Em)
 	FSubstrateOperator* Operator = SubstrateTranslatorData->SubstrateCompilationGetOperatorFromIndex(SubstrateOperator.LeftIndex);
 	SubstrateOperator.BSDFRegisteredSharedLocalBasis = Operator->BSDFRegisteredSharedLocalBasis;
 
+	// Compatibility profile: legacy propagates a decal material with no value, and reads Coverage only when connected
+	// without defaulting it when it has no value.
+	if (Em.IsCompatibilityProfile() && (!DecalMaterialArg || (Em.IsInputConnected(&Coverage) && !Em.TryInput(&Coverage))))
+	{
+		return;
+	}
+
 	// Now emit the WEight operator acting as conversion to decal with coverage.
 	if (!DecalMaterialArg.IsValid())
 	{
@@ -9764,6 +10152,11 @@ void UMaterialExpressionSubstrateHorizontalMixing::Build(MIR::FEmitter& Em)
 	}
 	else
 	{
+		// Compatibility profile: like legacy, an input with no value gives no value.
+		if (Em.IsCompatibilityProfile() && (!ForegroundArg || !BackgroundArg))
+		{
+			return;
+		}
 		if (!ForegroundArg.IsValid() || !BackgroundArg.IsValid() || !HorizontalMixArg.IsValid())
 		{
 			UE_MIR_ERROR(Em, TEXT("Invalid Horizontal operator Foreground, Background or Mix input."));
@@ -9898,6 +10291,11 @@ void UMaterialExpressionSubstrateVerticalLayering::Build(MIR::FEmitter& Em)
 	}
 	else
 	{
+		// Compatibility profile: like legacy, an input with no value gives no value.
+		if (Em.IsCompatibilityProfile() && (!TopArg || !BaseArg))
+		{
+			return;
+		}
 		if (!TopArg.IsValid() || !BaseArg.IsValid())
 		{
 			UE_MIR_ERROR(Em, TEXT("Invalid Vertical operator Top, Base or Thickness input."));
@@ -9926,6 +10324,14 @@ void UMaterialExpressionSubstrateWeight::Build(MIR::FEmitter& Em)
 	FValueRef AInputArg = Em.TrySubstrateInput(&A, SubstrateOperator.LeftIndex);
 	FValueRef WeightArg = CompileWithDefaultFloat1(Em, Weight, 1.0f);
 	UE_MIR_CHECK(Em);
+
+	// Compatibility profile: without parameter blending, legacy propagates an A with no value, and reads Weight only when
+	// connected without defaulting it when it has no value.
+	if (Em.IsCompatibilityProfile() && !SubstrateOperator.bUseParameterBlending
+		&& (!AInputArg || (Em.IsInputConnected(&Weight) && !Em.TryInput(&Weight))))
+	{
+		return;
+	}
 
 	if (!AInputArg.IsValid())
 	{
@@ -10104,6 +10510,11 @@ void UMaterialExpressionSubstrateAdd::Build(MIR::FEmitter& Em)
 	}
 	else
 	{
+		// Compatibility profile: like legacy, an input with no value gives no value.
+		if (Em.IsCompatibilityProfile() && (!AArg || !BArg))
+		{
+			return;
+		}
 		if (!AArg.IsValid() || !BArg.IsValid())
 		{
 			UE_MIR_ERROR(Em, TEXT("Invalid Horizontal operator A, B or Mix input."));
@@ -10141,6 +10552,12 @@ void UMaterialExpressionSubstrateSelect::Build(MIR::FEmitter& Em)
 
 	if (SubstrateOperator.bUseParameterBlending)
 	{
+		// Compatibility profile: unlike the other operators, legacy Select propagates an input with no value even with
+		// parameter blending.
+		if (Em.IsCompatibilityProfile() && (!AArg || !BArg))
+		{
+			return;
+		}
 		if (!AArg.IsValid())
 		{
 			UE_MIR_ERROR(Em, TEXT("A input graphs could not be evaluated for parameter blending."));
@@ -10353,7 +10770,7 @@ void UMaterialExpressionSubstrateSelectToonProfile::Build(MIR::FEmitter& Em)
 	FValueRef BArg = Em.TryInput(&B);
 
 	// if SelectValue is not pluggedin, need to be 0. Otherwise it must be a float value.
-	FValueRef SelectValueArg = SelectValue.GetTracedInput().Expression ? Em.TryInput(&SelectValue) : Em.ConstantFloat(0.0f);
+	FValueRef SelectValueArg = CompileWithDefaultFloat1(Em, SelectValue, 0.0f);
 	FValueRef ThresholdArg = Em.ConstantFloat(Threshold);
 
 	FValueRef SelectedToonProfileValueArg = Em.Select(Em.LessThanOrEquals(SelectValueArg, ThresholdArg), AArg, BArg);

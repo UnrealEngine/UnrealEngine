@@ -33,7 +33,7 @@
 // Bump this GUID when changing anything that affects what we serialize into MIR DDC entries
 //
 // When MIR is no longer experimental, promote this to FDevSystemGuids::MaterialIRTranslationDDCVersion for branch-overridable versioning.
-static constexpr FGuid GMaterialIRTranslationDDCVersion(0x63BE6A1F, 0x65404AAE, 0xB46900F7, 0xBD0FD973);
+static constexpr FGuid GMaterialIRTranslationDDCVersion(0xF4BB3949, 0x14914712, 0xA645EC00, 0xB82E7DCF);
 
 static UE::DerivedData::FCacheBucket const GMaterialIRTranslationDDCBucket = UE::DerivedData::FCacheBucket(TEXT("MaterialIRTranslation"));
 static UE::DerivedData::FValueId const GMaterialIRCompilationOutputId      = UE::DerivedData::FValueId::FromName("FMaterialIR_CompilationOutput");

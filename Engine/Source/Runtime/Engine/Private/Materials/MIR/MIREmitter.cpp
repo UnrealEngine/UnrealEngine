@@ -745,71 +745,82 @@ FValueRef FEmitter::Input(const FExpressionInput* InInput)
 FValueRef FEmitter::Input(const FExpressionInput* InInput, uint64 InVariant)
 {
 	FValueRef Value = TryInput(InInput, InVariant);
-	if (!Value)
+	if (!Value && !(IsCompatibilityProfile() && IsInputConnected(InInput)))
 	{
 		return Value.To(Errorf(TEXT("Missing '%s' input value."), *SlowFindInputName(Expression, InInput).ToString()));
 	}
 	return Value;
 }
 
+bool FEmitter::IsInputConnected(const FExpressionInput* InInput) const
+{
+	return InInput && InInput->GetTracedInput().Expression;
+}
+
+// Compatibility profile: like legacy, only a disconnected input takes the default.
+static bool UseInputDefault(const FEmitter& Em, const FExpressionInput* Input, FValueRef Value)
+{
+	return !Value && !(Em.IsCompatibilityProfile() && Em.IsInputConnected(Input));
+}
+
 FValueRef FEmitter::InputDefaultBool(const FExpressionInput* Input, bool Default)
 {
 	FValueRef Value = TryInput(Input);
-	return Value ? Value : Value.To(ConstantBool(Default));
+	return UseInputDefault(*this, Input, Value) ? Value.To(ConstantBool(Default)) : Value;
 }
 
 FValueRef FEmitter::InputDefaultInt(const FExpressionInput* Input, TInteger Default)
 {
 	FValueRef Value = TryInput(Input);
-	return Value ? Value : Value.To(ConstantInt(Default));
+	return UseInputDefault(*this, Input, Value) ? Value.To(ConstantInt(Default)) : Value;
 }
 
 FValueRef FEmitter::InputDefaultInt2(const FExpressionInput* Input, UE::Math::TIntVector2<TInteger> Default)
 {
 	FValueRef Value = TryInput(Input);
-	return Value ? Value : Value.To(ConstantInt2(Default));
+	return UseInputDefault(*this, Input, Value) ? Value.To(ConstantInt2(Default)) : Value;
 }
 
 FValueRef FEmitter::InputDefaultInt3(const FExpressionInput* Input, UE::Math::TIntVector3<TInteger> Default)
 {
 	FValueRef Value = TryInput(Input);
-	return Value ? Value : Value.To(ConstantInt3(Default));
+	return UseInputDefault(*this, Input, Value) ? Value.To(ConstantInt3(Default)) : Value;
 }
 
 FValueRef FEmitter::InputDefaultInt4(const FExpressionInput* Input, UE::Math::TIntVector4<TInteger> Default)
 {
 	FValueRef Value = TryInput(Input);
-	return Value ? Value : Value.To(ConstantInt4(Default));
+	return UseInputDefault(*this, Input, Value) ? Value.To(ConstantInt4(Default)) : Value;
 }
 
 FValueRef FEmitter::InputDefaultFloat(const FExpressionInput* Input, TFloat Default)
 {
 	FValueRef Value = TryInput(Input);
-	return Value ? Value : Value.To(ConstantFloat(Default));
+	return UseInputDefault(*this, Input, Value) ? Value.To(ConstantFloat(Default)) : Value;
 }
 
 FValueRef FEmitter::InputDefaultFloat2(const FExpressionInput* Input, UE::Math::TVector2<TFloat> Default)
 {
 	FValueRef Value = TryInput(Input);
-	return Value ? Value : Value.To(ConstantFloat2(Default));
+	return UseInputDefault(*this, Input, Value) ? Value.To(ConstantFloat2(Default)) : Value;
 }
 
 FValueRef FEmitter::InputDefaultFloat3(const FExpressionInput* Input, UE::Math::TVector<TFloat> Default)
 {
 	FValueRef Value = TryInput(Input);
-	return Value ? Value : Value.To(ConstantFloat3(Default));
+	return UseInputDefault(*this, Input, Value) ? Value.To(ConstantFloat3(Default)) : Value;
 }
 
 FValueRef FEmitter::InputDefaultFloat4(const FExpressionInput* Input, UE::Math::TVector4<TFloat> Default)
 {
 	FValueRef Value = TryInput(Input);
-	return Value ? Value : Value.To(ConstantFloat4(Default));
+	return UseInputDefault(*this, Input, Value) ? Value.To(ConstantFloat4(Default)) : Value;
 }
 
 FValueRef FEmitter::InputDefault(const FExpressionInput* Input, FValueRef Default)
 {
 	FValueRef Value = TryInput(Input);
-	return Value ? Value : Default;
+	return UseInputDefault(*this, Input, Value) ? Default : Value;
 }
 
 FValueRef FEmitter::CheckTypeIsKind(FValueRef Value, ETypeKind Kind)

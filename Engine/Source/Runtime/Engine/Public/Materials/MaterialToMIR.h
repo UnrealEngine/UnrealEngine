@@ -104,6 +104,12 @@ UE_API EShaderFrequencyMask StageToShaderFrequencyMask(MIR::EStage Stage);
 // Returns null on success, otherwise the error value for the caller to flow (see UE_MIR_CHECK).
 [[nodiscard]] MIR::FValueRef CheckInputIsConnected(MIR::FEmitter& Em, FExpressionInput& Input, const TCHAR* InputName);
 
+// Read the input like the legacy CompileWithDefaultFloat1/Bool: Default is used whenever the input has no value,
+// even if connected (unlike FEmitter::InputDefaultXXX, which only use it for a disconnected input in the
+// compatibility profile).
+[[nodiscard]] UE_API MIR::FValueRef CompileWithDefaultFloat(MIR::FEmitter& Em, const FExpressionInput* Input, float Default);
+[[nodiscard]] UE_API MIR::FValueRef CompileWithDefaultBool(MIR::FEmitter& Em, const FExpressionInput* Input, bool Default);
+
 // Emits the viewport UV (float2), normalized to [0,1] across the current view rect.
 UE_API MIR::FValueRef EmitViewportUV(MIR::FEmitter& Em);
 

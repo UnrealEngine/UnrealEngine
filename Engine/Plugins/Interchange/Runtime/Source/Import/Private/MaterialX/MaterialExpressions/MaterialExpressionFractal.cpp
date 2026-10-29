@@ -178,6 +178,12 @@ void UMaterialExpressionMaterialXFractal::Build(MIR::FEmitter& Em)
 	}
 	UE_MIR_CHECK(Em, PositionValue);
 
+	// Compatibility profile: a connected input with no value gives no value.
+	if (!PositionValue)
+	{
+		return;
+	}
+
 	// Pick the 2D HLSL variant only for a genuine float2 input (so the decorrelation offsets stay planar).
 	// Any other dimensionality is coerced to a float3 via the standard primitive cast.
 	// Scalars broadcast, float3 passes through, float4 truncates.
@@ -196,6 +202,12 @@ void UMaterialExpressionMaterialXFractal::Build(MIR::FEmitter& Em)
 	MIR::FValueRef DiminishValue = Em.InputDefaultFloat(&Diminish, ConstDiminish);
 	MIR::FValueRef AmplitudeValue = Em.InputDefaultFloat(&Amplitude, ConstAmplitude);
 	UE_MIR_CHECK(Em, OctavesValue, LacunarityValue, DiminishValue);
+
+	// Compatibility profile: a connected input with no value gives no value, like legacy INDEX_NONE.
+	if (!OctavesValue || !LacunarityValue || !DiminishValue)
+	{
+		return;
+	}
 
 	// Emit one HLSL function per output pin (1/2/3/4 channels). 
 	static const TCHAR* const FunctionNames[4] = {
