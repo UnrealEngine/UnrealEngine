@@ -1503,8 +1503,23 @@ void UVerseReplicatedInputDataComponent::Server_ProcessPendingInputActionBinding
 			SubscribedEvents |= (ETriggerEvent::Started | ETriggerEvent::Ongoing | ETriggerEvent::Triggered | ETriggerEvent::Canceled | ETriggerEvent::Completed);
 		}
 
+		// Nothing listens to this action any more, so its replicated binding goes and the client unbinds it.
 		if (SubscribedEvents == ETriggerEvent::None)
 		{
+			InputActionBindingData.SetTriggerEventsForAction(Action, ETriggerEvent::None);
+
+			// The unbound owner can no longer report the release of an input it holds, so the server ends it on the other
+			// clients, as a reset does.
+			if (bForwardReleases)
+			{
+				FServerForwardedInput* Forwarded = ServerForwardedInputs.Find(Action);
+				if (Forwarded && Forwarded->bHeld && Forwarded->TriggerEvent != ETriggerEvent::Completed && Forwarded->TriggerEvent != ETriggerEvent::Canceled)
+				{
+					const UWorld* World = GetWorld();
+					Server_ForwardRelease(Action, *Forwarded, World ? World->GetTimeSeconds() : 0.0);
+					UpdateTickInterval();
+				}
+			}
 			continue;
 		}
 
