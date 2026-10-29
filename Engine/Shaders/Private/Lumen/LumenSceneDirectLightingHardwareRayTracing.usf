@@ -124,23 +124,11 @@ FLightSampleTrace GetLightSampleTrace(float3 TranslatedWorldPosition, uint Local
 	if (LocalLightIndex != MAX_LOCAL_LIGHT_INDEX)
 	{
 		const FDeferredLightData LightData = GetLumenLightData(LocalLightIndex, ViewIndex).DeferredLightData;
-		const FLightShaderParameters LightParameters = ConvertToLightShaderParameters(LightData);
 
-		float3 Unused;
-		float Unused2;
+		FShadowRay ShadowRay = SampleAreaLightDirection(LightData, TranslatedWorldPosition, LightSampleRandom);
 
-		bool bValid = GenerateShadowRay(
-			LightParameters,
-			LightData.bSpotLight,
-			LightData.bRectLight,
-			!LightData.bRadialLight,
-			TranslatedWorldPosition,
-			float3(0, 0, 0),
-			LightSampleRandom,
-			Unused,
-			LightSampleTrace.Direction,
-			Unused2,
-			LightSampleTrace.Distance);
+		LightSampleTrace.Direction = ShadowRay.Direction;
+		LightSampleTrace.Distance = ShadowRay.Distance;
 	}
 
 	return LightSampleTrace;
