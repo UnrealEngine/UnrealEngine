@@ -21,6 +21,13 @@ namespace UnrealBuildTool.Rules
 					"InputCore"
 				}
 			);
+
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"NetCore"
+				}
+			);
 		}
 	}
 }

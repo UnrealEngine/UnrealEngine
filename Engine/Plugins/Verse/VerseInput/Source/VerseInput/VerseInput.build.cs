@@ -16,6 +16,7 @@ public class VerseInput : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"CadenceInput",
 				"Core",
 				"EntitySimulation",
 				"Verse",

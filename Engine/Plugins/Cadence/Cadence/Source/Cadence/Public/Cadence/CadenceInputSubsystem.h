@@ -16,6 +16,7 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "Cadence/CadenceNetInput.h"
 #include "CadenceInputActionInstance.h"
+#include "CadenceInputReplicationComponent.h"
 #include "InputAction.h"
 #include "CadenceInputSubsystem.generated.h"
 
@@ -147,7 +148,7 @@ struct FCadenceApplyContext
 
 /** Per-world frame-indexed Enhanced Input buffer and NETWORK half of Cadence input: per-source (PlayerId, not per-pawn) per-UInputAction ring of PROCESSED result keyed by Cadence frame; division of labour with CadenceInput plugin (records/replays locally); this owns everything crossing machine boundary (C->S send, S->C land+apply+fan-out); PlayerId (int32) not FUniqueNetIdRepl (server-assigned, replicated, no online subsystem, unique per PIE client); three feed directions (local capture, C->S ingest, S->C ingest); GC-safe entries safe across mapping-context swaps. */
 UCLASS(MinimalAPI)
-class UCadenceInputSubsystem : public UWorldSubsystem
+class UCadenceInputSubsystem : public UWorldSubsystem, public ICadenceInputScheduler
 {
 	GENERATED_BODY()
 
@@ -157,6 +158,14 @@ public:
 	CADENCE_API virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 	CADENCE_API virtual void Deinitialize() override;
 	//~ End interface
+
+	//~ Begin ICadenceInputScheduler interface
+	/** Client, while Cadence runs and cadence.Input.ScheduleForwardedInput is on: stores another player's forwarded input in its ring at the input's server frame, for the sim-proxy apply to raise, and checks it against the forward pass's prediction for that frame. */
+	CADENCE_API virtual bool ScheduleRemoteInput(const APlayerState& Source, const UInputAction& InputAction, const FVerseReplicatedInputEntry& Input) override;
+	//~ End ICadenceInputScheduler interface
+
+	/** cadence.Input.ScheduleForwardedInput: whether other players' input reaches Cadence through the UCadenceInputReplicationComponent forward instead of the Cadence fan-out. */
+	static CADENCE_API bool SchedulesForwardedInput();
 
 	static CADENCE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
@@ -276,6 +285,9 @@ private:
 
 		/** Server applied slots only: the previous frame's level carried into this one before any raise landed; the frame's first raise replaces it. */
 		bool bCarriedLevel = false;
+
+		/** Input slots: the local frame, in the ring's domain, when the frame's first entry arrived (Max = unknown). A held level's staleness counts from it when it is later than Frame. */
+		uint64 ArrivedAt = TNumericLimits<uint64>::Max();
 	};
 
 	/** Per action: a ring indexed by (Frame % Slots.Num()); sized so a resim re-read never evicts a live frame. */
@@ -291,6 +303,12 @@ private:
 
 		/** Server: edges that arrived after their frame was applied, fired with the next applied frame. */
 		ETriggerEvent PendingLateEdges = ETriggerEvent::None;
+
+		/** Client: forwarded events that arrived after the forward pass ran their frame, that it did not predict, and that no resim replays. The next forward sim-proxy apply raises them once. */
+		TOptional<FCadenceInputEntry> PendingLateInput;
+
+		/** Client: the first frame that a resim queued since the last sim-proxy apply replays (Max = none). The replay raises forwarded input at or after it, so that input is not carried late. */
+		uint64 ReplayedFromFrame = TNumericLimits<uint64>::Max();
 	};
 
 	/** Per source: UInputAction -> its ring. */
@@ -303,6 +321,9 @@ private:
 
 		/** Client, remote sources: the server's newest processed frame for this source (Max = unknown); server-frame domain, as the ring. */
 		uint64 NewestProcessedServerFrame = TNumericLimits<uint64>::Max();
+
+		/** Client, remote sources: the ring frame of the last forward sim-proxy apply (Max = none), so that a stale release the forward pass skipped over still fires once. */
+		uint64 LastForwardRingFrame = TNumericLimits<uint64>::Max();
 
 		/** Set once source's player seen in AGameStateBase::PlayerArray: prune condition is present-then-absent not absent (input can arrive before APlayerState replicates, absence alone discards joining player's first frames); see PruneDepartedSourceBuffers. */
 		bool bSeenConnected = false;
@@ -324,9 +345,18 @@ private:
 	/** The local controller whose PlayerState carries SourcePlayerId, or nullptr. */
 	APlayerController* FindLocalController(int32 SourcePlayerId) const;
 
-	/** THE input-selection policy (forward apply AND resim replay): 1. the REAL entry for the frame; 2. unless Extrapolation is None, the LEVEL of the newest real entry at or before (value + Triggered/Ongoing; idle when that frame ended the action; never edges), idle past an Unbounded source's heartbeat; 3. else false (idle); OutSourceFrame shows staleness. */
+	/** THE input-selection policy (forward apply AND resim replay): 1. the REAL entry for the frame; 2. unless Extrapolation is None, the LEVEL of the newest real entry at or before (value + Triggered/Ongoing; idle when that frame ended the action; never edges), idle past an Unbounded source's heartbeat; 3. else false (idle); OutSourceFrame shows staleness. With Unbounded and cadence.Input.SimProxyDecay.Model 1, the held level stays unscaled for HoldMs after it arrived, then decays, then ends with one Completed at verse.input.simproxy.ReleaseSeconds and is idle after. A later end edge fires nothing. */
 	bool ResolveInputForFrame(int32 SourcePlayerId, uint64 LocalFrame, const UInputAction* Action,
 		ECadenceInputExtrapolation Extrapolation, FCadenceInputEntry& OutEntry, uint64& OutSourceFrame, bool bDecayHeld = false, float* OutDecayScale = nullptr) const;
+
+	/** cadence.Input.SimProxyDecay.Model 1: how many frames the level held from HeldFrame has gone without news at RingFrame. It counts from the arrival when that is later than HeldFrame. */
+	uint64 GetHeldStaleFrames(int32 SourcePlayerId, uint64 RingFrame, uint64 HeldFrame, const UInputAction* Action) const;
+
+	/** cadence.Input.SimProxyDecay.Model 1: whether RingFrame resolves to a held level that staleness already ended (its synthesized Completed fired at or before RingFrame). */
+	bool IsStaleReleased(int32 SourcePlayerId, uint64 RingFrame, const UInputAction* Action) const;
+
+	/** cadence.Input.SimProxyDecay.Model 1: whether the end events in Mask, at RingFrame, end a level that staleness already ended, so they fire nothing. */
+	bool IsSwallowedEnd(int32 SourcePlayerId, uint64 RingFrame, ETriggerEvent Mask, const UInputAction* Action) const;
 
 	/** The local frame that stamped ServerFrame: the driver's mapping hook, else the tick offset; false while neither knows or the frame precedes the stream. */
 	bool MapServerToLocalFrame(uint64 ServerFrame, uint64& OutLocalFrame) const;
@@ -404,7 +434,7 @@ private:
 	/** Server: resolve and record what SourcePlayerId applies at ServerFrame for every action in its ring. */
 	void ResolveServerAppliedInput(int32 SourcePlayerId, uint64 ServerFrame);
 
-	/** Server: the applied entry for (SourcePlayerId, Action) at ServerFrame, or nullptr. */
+	/** The applied entry for (SourcePlayerId, Action) at ServerFrame, or nullptr. On the server it is what the server applied. On a client it is the forward pass's prediction. */
 	const FCadenceInputEntry* FindAppliedEntry(int32 SourcePlayerId, uint64 ServerFrame, const UInputAction* Action) const;
 
 	/** Server: send every source's recent applied input (windows with activity) and every source's newest processed frame to all connections. */

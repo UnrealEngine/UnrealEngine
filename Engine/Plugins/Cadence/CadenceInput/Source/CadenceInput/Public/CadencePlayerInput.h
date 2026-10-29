@@ -121,6 +121,12 @@ public:
 	/** Returns the Cadence simulation frame that receives new records. */
 	UE_API uint64 GetCurrentCadenceFrame() const;
 
+	/** The resimulation driver sets this while it runs and clears it when it stops. Clearing it drops the record. With CadenceInput.RecordOnlyWhileActive, nothing is recorded while it is clear. */
+	UE_API void SetRecordingActive(bool bActive);
+
+	/** True when the input stack records its frames (CadenceInput.EnableRecording, and the driver is running or CadenceInput.RecordOnlyWhileActive is off). */
+	UE_API bool IsRecordingEnabled() const;
+
 	/** Broadcast before a recorded dispatch executes any delegate, so a listener can snapshot what they are about to change. */
 	static UE_API FCadenceInputDispatchDelegate& OnBeginInputDispatch();
 
@@ -218,6 +224,9 @@ private:
 
 	/** True during a resimulation pass. The class does not record then, so a replay cannot add records. */
 	bool bIsResimulating = false;
+
+	/** True while a resimulation driver runs (SetRecordingActive). */
+	bool bRecordingActive = false;
 };
 
 #undef UE_API

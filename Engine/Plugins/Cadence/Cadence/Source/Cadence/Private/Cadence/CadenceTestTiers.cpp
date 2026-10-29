@@ -43,8 +43,7 @@ namespace UE::Cadence::Private
 		{ TEXT("VerseInput.RaiseInputsOnServerFrame"),         { TEXT("1"), TEXT("1"),  TEXT("1"), TEXT("1"), TEXT("1"), TEXT("1") },  true },
 		/** Off everywhere: player_input lives on the PlayerState, so every client resolves every player's input_events, which observers need to predict other players' Verse input. */
 		{ TEXT("VerseInput.InputEventsOwnerRelevancy"),        { TEXT("0"), TEXT("0"),  TEXT("0"), TEXT("0"), TEXT("0"), TEXT("0") },  true, true },
-		/** Off while Cadence runs: its frame-stamped fan-out carries a player's Verse input to the other clients; CadenceSceneGraph forces this too. */
-		{ TEXT("verse.input.simproxy.Forward"),                { TEXT("1"), TEXT("1"),  TEXT("0"), TEXT("0"), TEXT("0"), TEXT("0") },  true },
+		/** verse.input.simproxy.Forward follows cadence.Enable and cadence.Input.ScheduleForwardedInput in CadenceSceneGraph. */
 	};
 
 	static void ApplyHasDynamicsTier(int32 Tier)

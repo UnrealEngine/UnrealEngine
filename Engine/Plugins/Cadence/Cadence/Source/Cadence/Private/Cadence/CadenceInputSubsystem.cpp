@@ -58,6 +58,9 @@ namespace
 	/** Events that describe a held state and may be held forward. */
 	const ETriggerEvent LevelEvents = ETriggerEvent::Triggered | ETriggerEvent::Ongoing;
 
+	/** Events that end an activation. */
+	const ETriggerEvent EndEvents = ETriggerEvent::Completed | ETriggerEvent::Canceled;
+
 	/** Events that happen once, on their exact frame. */
 	const ETriggerEvent EdgeEvents = ETriggerEvent::Started | ETriggerEvent::Completed | ETriggerEvent::Canceled;
 
@@ -207,6 +210,16 @@ namespace
 		TEXT("frame. 0 disables the fan-out and the heartbeat (C->S + server-apply still run)."),
 		ECVF_Default);
 
+	TAutoConsoleVariable<int32> CVarCadenceInputScheduleForwardedInput(
+		TEXT("cadence.Input.ScheduleForwardedInput"),
+		1,
+		TEXT("1 = other players' Verse input reaches a client through the UCadenceInputReplicationComponent forward, with Cadence on or off.\n")
+		TEXT("Cadence raises it at its server frame and in resims. The server does not record Verse raises into the Cadence fan-out,\n")
+		TEXT("and clients ignore the fan-out heartbeat.\n")
+		TEXT("0 = the Cadence fan-out carries it while Cadence runs.\n")
+		TEXT("Set it on the server and the clients."),
+		ECVF_Default);
+
 	TAutoConsoleVariable<int32> CVarCadenceInputReconcileAutonomous(
 		TEXT("cadence.Input.ReconcileAutonomous"),
 		1,
@@ -316,6 +329,56 @@ namespace
 		TEXT("cadence.Input.SimProxyDecay.StartScale"), 1.0f, TEXT("Scale of a held input at age 0."), ECVF_Default);
 	TAutoConsoleVariable<float> CVarCadenceInputSimProxyDecayEndScale(
 		TEXT("cadence.Input.SimProxyDecay.EndScale"), 0.0f, TEXT("Scale of a held input at DurationMs and beyond."), ECVF_Default);
+	TAutoConsoleVariable<int32> CVarCadenceInputSimProxyDecayModel(
+		TEXT("cadence.Input.SimProxyDecay.Model"),
+		1,
+		TEXT("Client: how a remote player's held level is shaped past its newest input.\n")
+		TEXT("0 = as Enable describes (resim only, variable frame).\n")
+		TEXT("1 = the same in the forward pass and in resims: unscaled for HoldMs after it arrived, then scaled from StartScale to EndScale\n")
+		TEXT("over DurationMs (axes only). One Completed fires at verse.input.simproxy.ReleaseSeconds, and the owner's own release then fires nothing.\n")
+		TEXT("1 applies only while cadence.Input.ScheduleForwardedInput is on. Otherwise it behaves as 0.\n")
+		TEXT("With cadence.Input.ScheduleForwardedInput on, 1 is also the only thing that ends a held input whose release and its repeats were all lost:\n")
+		TEXT("under 0 that input stays held until the next forward for it. Set both to 0 together to roll back to the Cadence fan-out."),
+		ECVF_Default);
+	TAutoConsoleVariable<float> CVarCadenceInputSimProxyDecayHoldMs(
+		TEXT("cadence.Input.SimProxyDecay.HoldMs"), 250.0f, TEXT("Model 1: how many milliseconds after its arrival a held level stays unscaled. Never less than two verse.input.simproxy.HeartbeatSeconds."), ECVF_Default);
+
+	/** The SimProxyDecay.Model 1 thresholds in whole physics steps, so that the forward pass and every resim cut at the same step. */
+	struct FHeldLevelSteps
+	{
+		double StepSeconds = 1.0 / 30.0;
+		uint64 Hold = 0;
+		uint64 Release = TNumericLimits<uint64>::Max();
+	};
+
+	static FHeldLevelSteps GetHeldLevelSteps(const UWorld* World)
+	{
+		/** Use the simulated proxy CVars, so that a scheduled input holds and ends at the same time as on the VerseInput proxy path. */
+		/** Found again while missing, so a lookup made before CadenceInput registered them does not stick. */
+		static const IConsoleVariable* HeartbeatSeconds = nullptr;
+		static const IConsoleVariable* ReleaseSeconds = nullptr;
+		if (HeartbeatSeconds == nullptr)
+		{
+			HeartbeatSeconds = IConsoleManager::Get().FindConsoleVariable(TEXT("verse.input.simproxy.HeartbeatSeconds"));
+		}
+		if (ReleaseSeconds == nullptr)
+		{
+			ReleaseSeconds = IConsoleManager::Get().FindConsoleVariable(TEXT("verse.input.simproxy.ReleaseSeconds"));
+		}
+
+		FHeldLevelSteps Steps;
+		const double PhysicsStepSeconds = UCadenceSubsystem::GetPhysicsStepSeconds(World);
+		Steps.StepSeconds = PhysicsStepSeconds > 0.0 ? PhysicsStepSeconds : Steps.StepSeconds;
+		const double HoldSeconds = FMath::Max3(0.0, CVarCadenceInputSimProxyDecayHoldMs.GetValueOnGameThread() / 1000.0, 2.0 * (HeartbeatSeconds ? HeartbeatSeconds->GetFloat() : 0.0f));
+		/** Subtract a small number, so that a step of exactly 1/30 s and the nearest float to it give the same count. */
+		Steps.Hold = static_cast<uint64>(FMath::CeilToDouble(HoldSeconds / Steps.StepSeconds - UE_DOUBLE_KINDA_SMALL_NUMBER));
+		const double Release = ReleaseSeconds ? ReleaseSeconds->GetFloat() : 0.0f;
+		if (Release > 0.0)
+		{
+			Steps.Release = FMath::Max<uint64>(1, static_cast<uint64>(FMath::CeilToDouble(Release / Steps.StepSeconds - UE_DOUBLE_KINDA_SMALL_NUMBER)));
+		}
+		return Steps;
+	}
 
 	/** Redundant window size shared by C->S and S->C paths to prevent disagreement. */
 	static int32 GetCadenceReplicationWindow()
@@ -430,6 +493,8 @@ void UCadenceInputSubsystem::IngestReplicatedClientInput(UWorld* World, int32 So
 void UCadenceInputSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+
+	UCadenceInputReplicationComponent::SetInputScheduler(GetWorld(), this);
 }
 
 bool UCadenceInputSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
@@ -440,6 +505,8 @@ bool UCadenceInputSubsystem::DoesSupportWorldType(const EWorldType::Type WorldTy
 
 void UCadenceInputSubsystem::Deinitialize()
 {
+	UCadenceInputReplicationComponent::SetInputScheduler(GetWorld(), nullptr);
+
 	SourceBuffers.Reset();
 	ApplyContexts.Reset();
 	WireStamps.Reset();
@@ -516,6 +583,13 @@ void UCadenceInputSubsystem::IngestEntry(int32 SourcePlayerId, uint64 Frame, con
 
 	FActionRing& Ring = *RingPtr;
 	FFrameEntry& Slot = Ring.Slots[Frame % Ring.Slots.Num()];
+	/** Only the frame's first entry sets ArrivedAt, because a repeat or a later event of the frame is no newer news. Only SimProxyDecay.Model 1 on a client reads it. */
+	if (Slot.Frame != Frame)
+	{
+		const UWorld* World = GetWorld();
+		const bool bReadsArrivedAt = World && World->GetNetMode() == NM_Client && SchedulesForwardedInput() && CVarCadenceInputSimProxyDecayModel.GetValueOnGameThread() == 1;
+		Slot.ArrivedAt = bReadsArrivedAt ? ToRingFrame(SourcePlayerId, UCadenceSubsystem::GetCadenceFrameNumber(World)) : TNumericLimits<uint64>::Max();
+	}
 	Slot.Frame = Frame;
 	Slot.Entry = Entry;
 
@@ -648,11 +722,18 @@ bool UCadenceInputSubsystem::ResolveInputForFrame(int32 SourcePlayerId, uint64 L
 	}
 	const uint64 RingFrame = ToRingFrame(SourcePlayerId, LocalFrame);
 
+	const bool bShapeHeld = Extrapolation == ECadenceInputExtrapolation::Unbounded && SchedulesForwardedInput() && CVarCadenceInputSimProxyDecayModel.GetValueOnGameThread() == 1;
+
 	/** Authoritative: the real input for this frame always wins, edges included. */
 	if (const FCadenceInputEntry* Exact = ReadEntry(SourcePlayerId, RingFrame, Action))
 	{
 		OutEntry = *Exact;
 		OutSourceFrame = RingFrame;
+		/** Drop the end of a level that staleness already ended, so that Verse sees one end, as on the VerseInput proxy path. */
+		if (bShapeHeld && IsSwallowedEnd(SourcePlayerId, RingFrame, OutEntry.TriggerEventMask, Action))
+		{
+			OutEntry.TriggerEventMask &= ~EndEvents;
+		}
 		return true;
 	}
 
@@ -698,8 +779,43 @@ bool UCadenceInputSubsystem::ResolveInputForFrame(int32 SourcePlayerId, uint64 L
 	OutEntry = MakeHeldEntry(*Held);
 	OutSourceFrame = HeldFrame;
 
+	/** SimProxyDecay.Model 1: a pure function of the ring, so that a resim fires what the forward pass fired from the same entries. */
+	if (bShapeHeld && RingFrame > HeldFrame && EnumHasAnyFlags(OutEntry.TriggerEventMask, LevelEvents))
+	{
+		const FHeldLevelSteps Steps = GetHeldLevelSteps(GetWorld());
+		const uint64 StaleSteps = GetHeldStaleFrames(SourcePlayerId, RingFrame, HeldFrame, Action);
+		const EInputActionValueType ValueType = OutEntry.Value.GetValueType();
+		if (StaleSteps >= Steps.Release)
+		{
+			/** The level is stale, so it ends once, on the first frame resolved past the limit, as the VerseInput proxy releases a stale input.
+			 *  A resim (bDecayHeld) steps every frame. The forward pass can skip frames, so it compares with the frame it ran last. */
+			const FSourceBuffer* SourceBuffer = SourceBuffers.Find(SourcePlayerId);
+			const uint64 LastForward = SourceBuffer ? SourceBuffer->LastForwardRingFrame : TNumericLimits<uint64>::Max();
+			const uint64 Previous = !bDecayHeld && LastForward < RingFrame ? LastForward : RingFrame - 1;
+			if (Previous > HeldFrame && IsStaleReleased(SourcePlayerId, Previous, Action))
+			{
+				return false;
+			}
+			OutEntry.Value = FInputActionValue(ValueType, FVector::ZeroVector);
+			OutEntry.TriggerEventMask = ETriggerEvent::Completed;
+			return true;
+		}
+		if (StaleSteps > Steps.Hold && ValueType != EInputActionValueType::Boolean)
+		{
+			const double DurationSeconds = FMath::Max(static_cast<double>(CVarCadenceInputSimProxyDecayDurationMs.GetValueOnGameThread()), 1.0) / 1000.0;
+			const float Alpha = static_cast<float>(FMath::Clamp(static_cast<double>(StaleSteps - Steps.Hold) * Steps.StepSeconds / DurationSeconds, 0.0, 1.0));
+			const float Scale = FMath::Lerp(CVarCadenceInputSimProxyDecayStartScale.GetValueOnGameThread(), CVarCadenceInputSimProxyDecayEndScale.GetValueOnGameThread(), Alpha);
+			OutEntry.Value = FInputActionValue(ValueType, OutEntry.Value.Get<FVector>() * Scale);
+			if (OutDecayScale != nullptr)
+			{
+				*OutDecayScale = Scale;
+			}
+		}
+		return true;
+	}
+
 	/** A resim step past the newest real input holds a level that is as old as the steps between them; an axis fades with that age, a button holds. Variable frame only: the fixed model keeps its replay a reproduction of the forward pass. */
-	if (bDecayHeld && Extrapolation == ECadenceInputExtrapolation::Unbounded && RingFrame > HeldFrame && UCadenceSubsystem::IsVariableFrame(GetWorld())
+	if (!bShapeHeld && bDecayHeld && Extrapolation == ECadenceInputExtrapolation::Unbounded && RingFrame > HeldFrame && UCadenceSubsystem::IsVariableFrame(GetWorld())
 		&& CVarCadenceInputSimProxyDecayEnable.GetValueOnGameThread() != 0 && OutEntry.Value.GetValueType() != EInputActionValueType::Boolean)
 	{
 		double StepSeconds = UCadenceSubsystem::GetPhysicsStepSeconds(GetWorld());
@@ -718,6 +834,40 @@ bool UCadenceInputSubsystem::ResolveInputForFrame(int32 SourcePlayerId, uint64 L
 		}
 	}
 	return true;
+}
+
+uint64 UCadenceInputSubsystem::GetHeldStaleFrames(int32 SourcePlayerId, uint64 RingFrame, uint64 HeldFrame, const UInputAction* Action) const
+{
+	/** The observer runs ahead of the server by its tick offset plus the latency, so an entry arrives some frames after its own. Those frames are not staleness. */
+	uint64 Since = HeldFrame;
+	const FActionRing* Ring = FindRing(SourcePlayerId, Action);
+	if (Ring != nullptr && !Ring->Slots.IsEmpty())
+	{
+		const FFrameEntry& Slot = Ring->Slots[HeldFrame % Ring->Slots.Num()];
+		if (Slot.Frame == HeldFrame && Slot.ArrivedAt != TNumericLimits<uint64>::Max())
+		{
+			Since = FMath::Max(Since, Slot.ArrivedAt);
+		}
+	}
+	return RingFrame > Since ? RingFrame - Since : 0;
+}
+
+bool UCadenceInputSubsystem::IsStaleReleased(int32 SourcePlayerId, uint64 RingFrame, const UInputAction* Action) const
+{
+	if (!SchedulesForwardedInput() || CVarCadenceInputSimProxyDecayModel.GetValueOnGameThread() != 1)
+	{
+		return false;
+	}
+	uint64 HeldFrame = RingFrame;
+	const FCadenceInputEntry* Held = ReadNewestEntryAtOrBefore(SourcePlayerId, RingFrame, Action, HeldFrame);
+	return Held != nullptr && HeldFrame < RingFrame && EnumHasAnyFlags(MakeHeldEntry(*Held).TriggerEventMask, LevelEvents)
+		&& GetHeldStaleFrames(SourcePlayerId, RingFrame, HeldFrame, Action) >= GetHeldLevelSteps(GetWorld()).Release;
+}
+
+bool UCadenceInputSubsystem::IsSwallowedEnd(int32 SourcePlayerId, uint64 RingFrame, ETriggerEvent Mask, const UInputAction* Action) const
+{
+	/** A Started makes it a new activation, whose end is its own. */
+	return EnumHasAnyFlags(Mask, EndEvents) && !EnumHasAnyFlags(Mask, ETriggerEvent::Started) && RingFrame > 0 && IsStaleReleased(SourcePlayerId, RingFrame - 1, Action);
 }
 
 const FCadenceInputEntry* UCadenceInputSubsystem::ReadEntry(int32 SourcePlayerId, uint64 Frame, const UInputAction* Action) const
@@ -1385,6 +1535,11 @@ void UCadenceInputSubsystem::FireSimProxyInputForFrame(uint64 ClientFrame)
 		{
 			FireRemoteInputToListeners(*LivePS, SourcePlayerId, ClientFrame, /*bRecordApplied*/ true, TEXT("[simproxy]"), bLog);
 		}
+
+		if (FSourceBuffer* SourceBuffer = SourceBuffers.Find(SourcePlayerId))
+		{
+			SourceBuffer->LastForwardRingFrame = ToRingFrame(SourcePlayerId, ClientFrame);
+		}
 	}
 }
 
@@ -1461,7 +1616,7 @@ void UCadenceInputSubsystem::ApplyRemoteInputToComponent(int32 SourcePlayerId, u
 		uint64 AppliedFrame = RingFrame;
 		FCadenceInputEntry Entry;
 		float DecayScale = 1.0f;
-		/** Only a replay decays a held level: the forward pass holds it whole, and what it recorded is compared undecayed against the real input. */
+		/** SimProxyDecay.Model 0: only a replay decays a held level, so the forward pass records it undecayed. Model 1: both decay it, and the record holds the decayed value. */
 		const bool bResolved = ResolveInputForFrame(SourcePlayerId, LocalFrame, Action, ECadenceInputExtrapolation::Unbounded, Entry, AppliedFrame, /*bDecayHeld*/ !bRecordApplied, &DecayScale);
 		if (!bResolved)
 		{
@@ -1512,12 +1667,12 @@ void UCadenceInputSubsystem::FireRemoteInputToListeners(const APlayerState& Sour
 	const TWeakObjectPtr<const APlayerState> WeakPS(&SourcePS);
 	for (const UInputAction* Action : Actions)
 	{
-		/** The sink path's policy: the real entry, else the newest level held forward, decayed only in a replay. */
+		/** The same policy as the sink path: the real entry, else the newest level held forward, with the same decay. */
 		const uint64 RingFrame = ToRingFrame(SourcePlayerId, LocalFrame);
 		uint64 AppliedFrame = RingFrame;
 		FCadenceInputEntry Entry;
 		float DecayScale = 1.0f;
-		const bool bResolved = ResolveInputForFrame(SourcePlayerId, LocalFrame, Action, ECadenceInputExtrapolation::Unbounded, Entry, AppliedFrame, /*bDecayHeld*/ !bRecordApplied, &DecayScale);
+		bool bResolved = ResolveInputForFrame(SourcePlayerId, LocalFrame, Action, ECadenceInputExtrapolation::Unbounded, Entry, AppliedFrame, /*bDecayHeld*/ !bRecordApplied, &DecayScale);
 		if (!bResolved)
 		{
 			Entry = MakeIdleEntry(Action);
@@ -1534,7 +1689,23 @@ void UCadenceInputSubsystem::FireRemoteInputToListeners(const APlayerState& Sour
 				FFrameEntry& Applied = Ring->AppliedSlots[RingFrame % CadenceInputRingCapacity];
 				Applied.Frame = RingFrame;
 				Applied.Entry = Entry;
+				Ring->ReplayedFromFrame = TNumericLimits<uint64>::Max();
+
+				/** Fire late forwarded events once, merged into this frame's entry. The applied slot above keeps only this frame's prediction. */
+				if (Ring->PendingLateInput.IsSet())
+				{
+					FCadenceInputEntry Late = Ring->PendingLateInput.GetValue();
+					Ring->PendingLateInput.Reset();
+					MergeInputEntry(Late, Entry);
+					Entry = Late;
+					bResolved = true;
+				}
 			}
+		}
+		else if (FActionRing* Ring = FindOrAddRing(SourcePlayerId, Action))
+		{
+			/** This resim replays the frames it was queued for, so clear the mark now. Under the variable frame the next forward apply can be a physics step away, and input that arrives after this resim must be carried again. */
+			Ring->ReplayedFromFrame = TNumericLimits<uint64>::Max();
 		}
 
 		if (!bResolved)
@@ -1683,6 +1854,110 @@ void UCadenceInputSubsystem::GatherInputReceivers(const APlayerState* PS, FCaden
 	}
 }
 
+bool UCadenceInputSubsystem::SchedulesForwardedInput()
+{
+	return CVarCadenceInputScheduleForwardedInput.GetValueOnGameThread() != 0;
+}
+
+bool UCadenceInputSubsystem::ScheduleRemoteInput(const APlayerState& Source, const UInputAction& InputAction, const FVerseReplicatedInputEntry& Input)
+{
+	check(IsInGameThread());
+	const UWorld* World = GetWorld();
+	if (!SchedulesForwardedInput() || !IsInputEnabled() || Input.ServerFrame == INDEX_NONE || !IsInputSourcePlayer(&Source) || UCadenceSubsystem::GetActiveFor(World) == nullptr)
+	{
+		return false;
+	}
+
+	/** The server forwards what a client sent without checking the event, and every forward carries exactly one, so anything else is not scheduled: as a mask it would fire several events and queue a resim on every frame. */
+	const uint8 TriggerEventBits = static_cast<uint8>(Input.TriggerEvent);
+	if (TriggerEventBits == 0 || !FMath::IsPowerOfTwo(TriggerEventBits) || Input.TriggerEvent > ETriggerEvent::Completed)
+	{
+		return false;
+	}
+
+	const int32 SourcePlayerId = Source.GetPlayerId();
+	const uint64 ServerFrame = static_cast<uint64>(Input.ServerFrame);
+	const EVerseForwardedInputFlags Flags = static_cast<EVerseForwardedInputFlags>(Input.ForwardFlags);
+	FActionRing* Ring = FindOrAddRing(SourcePlayerId, &InputAction);
+	if (Ring == nullptr)
+	{
+		return false;
+	}
+
+	/** A release that the server made up only ends the held input. The server's Verse raised nothing for it, so a proxy raises nothing either. */
+	FCadenceInputEntry Arrived = MakeIdleEntry(&InputAction);
+	if (!EnumHasAnyFlags(Flags, EVerseForwardedInputFlags::SilentRelease))
+	{
+		Arrived.Value = FInputActionValue(InputAction.ValueType, Input.InputValue);
+		Arrived.TriggerEventMask = Input.TriggerEvent;
+		Arrived.ElapsedProcessedTime = Input.ElapsedTime;
+		Arrived.ElapsedTriggeredTime = Input.ElapsedTime;
+	}
+
+	/** The server forwards each event of a frame on its own, so fold them into the frame's entry as a same-tick tap does. A repeat folds into itself. */
+	FCadenceInputEntry Entry = Arrived;
+	ETriggerEvent AlreadyArrived = ETriggerEvent::None;
+	if (const FCadenceInputEntry* Existing = ReadEntry(SourcePlayerId, ServerFrame, &InputAction))
+	{
+		AlreadyArrived = Existing->TriggerEventMask;
+		Entry = *Existing;
+		MergeInputEntry(Entry, Arrived);
+	}
+
+	/** Read the prediction before the check, because the check forgets it on a mispredict. */
+	const FCadenceInputEntry* Predicted = FindAppliedEntry(SourcePlayerId, ServerFrame, &InputAction);
+	const ETriggerEvent Fired = Predicted ? Predicted->TriggerEventMask : ETriggerEvent::None;
+
+	/** ResolveInputForFrame fires nothing for the end of a level that staleness already ended, so that end is not a mispredict and is not carried. */
+	FCadenceInputEntry Checked = Entry;
+	if (IsSwallowedEnd(SourcePlayerId, ServerFrame, Entry.TriggerEventMask, &InputAction))
+	{
+		Checked.TriggerEventMask &= ~EndEvents;
+	}
+	CheckRemoteInputMispredict(SourcePlayerId, ServerFrame, &InputAction, Checked);
+	IngestEntry(SourcePlayerId, ServerFrame, &InputAction, Entry);
+
+	/** The forward pass is usually past this frame already. Carry what it did not fire there, and raise it once with the next forward frame, as VerseInput raises a forward when it arrives.
+	 *  A resim queued from this frame or an earlier one replays the whole entry instead, with the events already carried, so drop the carry. */
+	ETriggerEvent Missed = Checked.TriggerEventMask & Arrived.TriggerEventMask & ~(AlreadyArrived | Fired);
+	const uint64 CurrentFrame = ToRingFrame(SourcePlayerId, UCadenceSubsystem::GetCadenceFrameNumber(World));
+
+	/** A later frame already ended this activation: carrying its Started or level now would begin it again after its end. */
+	for (uint64 Frame = ServerFrame + 1; Frame <= CurrentFrame && Frame - ServerFrame < CadenceInputRingCapacity && EnumHasAnyFlags(Missed, ETriggerEvent::Started | LevelEvents); ++Frame)
+	{
+		const FCadenceInputEntry* Later = ReadEntry(SourcePlayerId, Frame, &InputAction);
+		if (Later != nullptr && EnumHasAnyFlags(Later->TriggerEventMask, EndEvents))
+		{
+			Missed &= ~(ETriggerEvent::Started | LevelEvents);
+		}
+	}
+
+	if (ServerFrame >= Ring->ReplayedFromFrame)
+	{
+		Ring->PendingLateInput.Reset();
+	}
+	else if (Missed != ETriggerEvent::None && ServerFrame <= CurrentFrame)
+	{
+		FCadenceInputEntry Late = Arrived;
+		Late.TriggerEventMask = Missed;
+		if (Ring->PendingLateInput.IsSet())
+		{
+			MergeInputEntry(Ring->PendingLateInput.GetValue(), Late);
+		}
+		else
+		{
+			Ring->PendingLateInput = Late;
+		}
+	}
+
+	/** A level that the owner does not stream, such as the Triggered of a Pressed trigger, happens once. An idle next frame stops the hold until the server forwards more. */
+	if (EnumHasAnyFlags(Arrived.TriggerEventMask, LevelEvents) && !EnumHasAnyFlags(Flags, EVerseForwardedInputFlags::Streaming) && ReadEntry(SourcePlayerId, ServerFrame + 1, &InputAction) == nullptr)
+	{
+		IngestEntry(SourcePlayerId, ServerFrame + 1, &InputAction, MakeIdleEntry(&InputAction));
+	}
+	return true;
+}
+
 void UCadenceInputSubsystem::OnClientReceivedInput(int32 SourcePlayerId, uint64 ServerFrame, const UInputAction* Action, const FCadenceInputEntry& Entry)
 {
 	check(IsInGameThread());
@@ -1706,7 +1981,8 @@ void UCadenceInputSubsystem::OnClientReceivedInput(int32 SourcePlayerId, uint64 
 void UCadenceInputSubsystem::OnClientReceivedHeartbeat(int32 SourcePlayerId, uint64 NewestProcessedServerFrame)
 {
 	check(IsInGameThread());
-	if (!UE::Cadence::IsAssignedPlayerId(SourcePlayerId) || IsLocalSourcePlayerId(SourcePlayerId))
+	/** With cadence.Input.ScheduleForwardedInput the forward sends only changes, so a frame without an entry holds the previous level and does not go idle. */
+	if (!UE::Cadence::IsAssignedPlayerId(SourcePlayerId) || IsLocalSourcePlayerId(SourcePlayerId) || SchedulesForwardedInput())
 	{
 		return;
 	}
@@ -1904,6 +2180,10 @@ void UCadenceInputSubsystem::CheckRemoteInputMispredict(int32 SourcePlayerId, ui
 
 	/** Slot F is the state frame F starts from, before its input was applied, so the replay of F applies the real input. */
 	const int32 NumQueued = StateCache->QueueResimForDriver(Source->Get(), LocalFrame);
+	if (NumQueued > 0)
+	{
+		Ring->ReplayedFromFrame = FMath::Min(Ring->ReplayedFromFrame, ServerFrame);
+	}
 	if (CVarCadenceDebugLogResimInput.GetValueOnGameThread() != 0)
 	{
 		UE_CADENCE_LOG(Log, "[resim] input MISPREDICT %ls pid=%d sf=%llu lf=%llu predicted=(%ls|%ls) real=(%ls|%ls) -> %d object(s) queued",

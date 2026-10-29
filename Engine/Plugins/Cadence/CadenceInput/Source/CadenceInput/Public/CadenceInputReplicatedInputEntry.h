@@ -6,7 +6,7 @@
 #include "Misc/EnumClassFlags.h"
 #include "UObject/StructOpsTypeTraits.h"
 
-#include "VerseInputReplicatedInputEntry.generated.h"
+#include "CadenceInputReplicatedInputEntry.generated.h"
 
 class UInputAction;
 class UPackageMap;

@@ -18,6 +18,12 @@ namespace UE::CadenceInput
 		TEXT("1 = UCadencePlayerInput records each executed enhanced input action event delegate per Cadence frame. ")
 		TEXT("0 = stop the recording. The class keeps the existing buffer, and a resimulation can still replay it."));
 
+	static bool bRecordOnlyWhileActive = true;
+	static FAutoConsoleVariableRef CVarRecordOnlyWhileActive(TEXT("CadenceInput.RecordOnlyWhileActive"),
+		bRecordOnlyWhileActive,
+		TEXT("1 = UCadencePlayerInput records only while a resimulation driver (Cadence) has set it active, so a game whose player input class ")
+		TEXT("derives from it pays nothing while Cadence does not run. 0 = record whenever CadenceInput.EnableRecording is on."));
+
 	static int32 MaxRecordedFrames = UCadencePlayerInput::DefaultMaxRecordedFrames;
 	static FAutoConsoleVariableRef CVarMaxRecordedFrames(TEXT("CadenceInput.MaxRecordedFrames"),
 		MaxRecordedFrames,
@@ -27,9 +33,10 @@ namespace UE::CadenceInput
 
 void UCadencePlayerInput::ProcessInputStack(const TArray<UInputComponent*>& InputComponentStack, const float DeltaTime, const bool bGamePaused)
 {
-	/** Not while paused: a paused world simulates no frame, so its input would be appended to the last simulated one and replayed with it. */
-	const bool bShouldRecord = !bIsResimulating && !bGamePaused && UE::CadenceInput::bEnableRecording;
-	const uint64 CadenceFrame = GetCurrentCadenceFrame();
+	/** Not while paused: a paused world simulates no frame, so its input would be appended to the last simulated one and replayed with it.
+	 *  Game thread only: a physics-thread input mirror runs this on the physics thread, and the frame key and dispatch listeners are game-thread state. */
+	const bool bShouldRecord = IsInGameThread() && !bIsResimulating && !bGamePaused && IsRecordingEnabled();
+	const uint64 CadenceFrame = bShouldRecord ? GetCurrentCadenceFrame() : 0;
 	if (bShouldRecord)
 	{
 		BeginFrameRecord(CadenceFrame);
@@ -79,6 +86,21 @@ uint64 UCadencePlayerInput::GetCurrentCadenceFrame() const
 
 	/** The world's own simulation frame, which a fixed-tick driver rewinds and re-advances during a resimulation; with no driver installed it is the engine frame, so the buffer degrades to one record per input tick. */
 	return UE::WorldTickDriver::GetSimulationFrame(World);
+}
+
+void UCadencePlayerInput::SetRecordingActive(bool bActive)
+{
+	/** A record kept from an earlier run would replay into a timeline it does not belong to. */
+	if (bRecordingActive && !bActive)
+	{
+		ResetRecordedFrames();
+	}
+	bRecordingActive = bActive;
+}
+
+bool UCadencePlayerInput::IsRecordingEnabled() const
+{
+	return UE::CadenceInput::bEnableRecording && (bRecordingActive || !UE::CadenceInput::bRecordOnlyWhileActive);
 }
 
 void UCadencePlayerInput::BeginResimulation()

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "VerseInputReplicatedInputEntry.h"
+#include "CadenceInputReplicatedInputEntry.h"
 
 #include "Engine/NetSerialization.h"
 
@@ -17,7 +17,7 @@ bool FVerseReplicatedInputEntry::NetSerialize(FArchive& Ar, class UPackageMap* M
 	Ar.SerializeIntPacked(ElapsedMilliseconds);
 	if (Ar.IsLoading())
 	{
-		ElapsedTime = ElapsedMilliseconds * 0.001f;
+		ElapsedTime = static_cast<float>(ElapsedMilliseconds) * 0.001f;
 	}
 
 	Ar << TriggerEvent;

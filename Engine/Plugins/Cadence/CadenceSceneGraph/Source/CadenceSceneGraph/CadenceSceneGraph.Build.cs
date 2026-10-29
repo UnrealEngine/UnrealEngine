@@ -16,6 +16,7 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"EnhancedInput",
 					"Cadence",
+					"CadenceInput",
 					"Component",
 					"Entity",
 					"EntitySimulation",

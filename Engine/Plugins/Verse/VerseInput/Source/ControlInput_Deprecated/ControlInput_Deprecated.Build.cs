@@ -19,6 +19,7 @@ public class ControlInput_Deprecated : ModuleRules
 				"Core",
 				"EntitySimulation",
 				"VerseNative",
+				"CadenceInput",
 				"VerseInput"
 			}
 		);

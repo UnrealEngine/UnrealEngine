@@ -30,10 +30,17 @@ namespace UE::CadenceSceneGraph
 		TEXT("SceneGraph.Transform.StampReplicatedServerFrame"),
 	};
 
-	/** Verse-side features Cadence replaces while it runs: VerseInput's own forwarding of a player's input to the other clients, which Cadence's frame-stamped fan-out carries instead; released, not inverted, when Cadence stops. */
+	/** Verse-side features that Cadence replaces while it runs with cadence.Input.ScheduleForwardedInput 0. The frame-stamped Cadence fan-out carries a player's input to the other clients instead of the VerseInput forward. Released, not inverted, when Cadence stops. */
 	static const TCHAR* const VerseIntegrationCVarNamesOffWhileRunning[] =
 	{
 		TEXT("verse.input.simproxy.Forward"),
+	};
+
+	/** The CVars that decide the sync. A change to either one syncs again. */
+	static const TCHAR* const VerseIntegrationSyncTriggers[] =
+	{
+		TEXT("cadence.Enable"),
+		TEXT("cadence.Input.ScheduleForwardedInput"),
 	};
 
 	static void SyncVerseIntegrationCVars()
@@ -41,6 +48,7 @@ namespace UE::CadenceSceneGraph
 		IConsoleManager& ConsoleManager = IConsoleManager::Get();
 		const IConsoleVariable* CadenceEnable = ConsoleManager.FindConsoleVariable(TEXT("cadence.Enable"));
 		const bool bEnable = CadenceEnable != nullptr && CadenceEnable->GetInt() != 0;
+		const bool bReplaceWhileRunning = bEnable && !UCadenceInputSubsystem::SchedulesForwardedInput();
 		for (const TCHAR* Name : VerseIntegrationCVarNames)
 		{
 			if (IConsoleVariable* CVar = ConsoleManager.FindConsoleVariable(Name))
@@ -52,7 +60,7 @@ namespace UE::CadenceSceneGraph
 		{
 			if (IConsoleVariable* CVar = ConsoleManager.FindConsoleVariable(Name))
 			{
-				if (bEnable)
+				if (bReplaceWhileRunning)
 				{
 					CVar->Set(false, ECVF_SetByCode);
 				}
@@ -65,34 +73,39 @@ namespace UE::CadenceSceneGraph
 	}
 
 	static int32 VerseIntegrationCVarSyncWorlds = 0;
-	static FDelegateHandle VerseIntegrationCVarSyncHandle;
+	static FDelegateHandle VerseIntegrationCVarSyncHandles[UE_ARRAY_COUNT(VerseIntegrationSyncTriggers)];
 
 	/** Every world syncs at init, before its Verse simulation subscribes to input, since a Verse module may register its CVar after this plugin loads. */
 	static void InstallVerseIntegrationCVarSync()
 	{
 		++VerseIntegrationCVarSyncWorlds;
-		if (!VerseIntegrationCVarSyncHandle.IsValid())
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(VerseIntegrationSyncTriggers); ++Index)
 		{
-			if (IConsoleVariable* CadenceEnable = IConsoleManager::Get().FindConsoleVariable(TEXT("cadence.Enable")))
+			IConsoleVariable* Trigger = IConsoleManager::Get().FindConsoleVariable(VerseIntegrationSyncTriggers[Index]);
+			if (Trigger && !VerseIntegrationCVarSyncHandles[Index].IsValid())
 			{
-				VerseIntegrationCVarSyncHandle = CadenceEnable->OnChangedDelegate().AddLambda([](IConsoleVariable*) { SyncVerseIntegrationCVars(); });
+				VerseIntegrationCVarSyncHandles[Index] = Trigger->OnChangedDelegate().AddLambda([](IConsoleVariable*) { SyncVerseIntegrationCVars(); });
 			}
 		}
 		SyncVerseIntegrationCVars();
 	}
 
-	/** The last world to go removes the hook, so a later cadence.Enable change cannot call into an unloaded module. */
+	/** The last world to go removes the hooks, so a later change cannot call into an unloaded module. */
 	static void UninstallVerseIntegrationCVarSync()
 	{
-		if (--VerseIntegrationCVarSyncWorlds > 0 || !VerseIntegrationCVarSyncHandle.IsValid())
+		if (--VerseIntegrationCVarSyncWorlds > 0)
 		{
 			return;
 		}
-		if (IConsoleVariable* CadenceEnable = IConsoleManager::Get().FindConsoleVariable(TEXT("cadence.Enable")))
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(VerseIntegrationSyncTriggers); ++Index)
 		{
-			CadenceEnable->OnChangedDelegate().Remove(VerseIntegrationCVarSyncHandle);
+			IConsoleVariable* Trigger = IConsoleManager::Get().FindConsoleVariable(VerseIntegrationSyncTriggers[Index]);
+			if (Trigger && VerseIntegrationCVarSyncHandles[Index].IsValid())
+			{
+				Trigger->OnChangedDelegate().Remove(VerseIntegrationCVarSyncHandles[Index]);
+			}
+			VerseIntegrationCVarSyncHandles[Index].Reset();
 		}
-		VerseIntegrationCVarSyncHandle.Reset();
 	}
 }
 
@@ -164,7 +177,8 @@ void UCadenceSceneGraphSubsystem::RecordServerVerseInput(UVerseReplicatedInputDa
 {
 	UCadenceInputSubsystem* Input = InputSubsystem.Get();
 	const APlayerController* SourcePC = Component.GetOwningPlayerController();
-	if (Input == nullptr || SourcePC == nullptr || Component.GetWorld() != GetWorld())
+	/** With cadence.Input.ScheduleForwardedInput the component's own forward carries the input to the other clients, so Cadence's fan-out must not carry it too. */
+	if (Input == nullptr || SourcePC == nullptr || Component.GetWorld() != GetWorld() || UCadenceInputSubsystem::SchedulesForwardedInput())
 	{
 		return;
 	}

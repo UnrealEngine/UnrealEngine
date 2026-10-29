@@ -29,6 +29,10 @@
 	],
 	"Plugins": [
 		{
+			"Name": "CadenceInput",
+			"Enabled": true
+		},
+		{
 			"Name": "Solaris",
 			"Enabled": true
 		},

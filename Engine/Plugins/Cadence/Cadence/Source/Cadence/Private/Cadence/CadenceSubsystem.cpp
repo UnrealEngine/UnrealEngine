@@ -1459,6 +1459,7 @@ void UCadenceSubsystem::EnsureInputRecordersConfigured(UWorld* World)
 			continue;
 		}
 
+		Recorder->SetRecordingActive(true);
 		Recorder->TrimRecordedFramesBefore(OldestReplayable);
 	}
 }
@@ -3942,6 +3943,19 @@ void UCadenceSubsystem::Disengage()
 	/** Before bRunning is cleared, so the scene still resolves while the world is intact. */
 	ReleaseMovementHandler(World);
 	ClearLocalInputReplicationClaims(World);
+
+	/** Make the recorders drop this engagement's frames and record nothing until the next engagement. */
+	if (World != nullptr)
+	{
+		for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+		{
+			const APlayerController* PC = It->Get();
+			if (UCadencePlayerInput* Recorder = PC ? Cast<UCadencePlayerInput>(PC->PlayerInput) : nullptr)
+			{
+				Recorder->SetRecordingActive(false);
+			}
+		}
+	}
 
 	/** The input ring's frame mapping belonged to this engagement's model; unbound, the input subsystem falls back to the tick offset. */
 	if (UCadenceInputSubsystem* InputBuffer = World ? World->GetSubsystem<UCadenceInputSubsystem>() : nullptr)
