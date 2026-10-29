@@ -1041,6 +1041,11 @@ namespace UnrealBuildTool
 
 			if (compileEnvironment.CreateDebugInfo)
 			{
+				if (Options.HasFlag(ClangToolChainOptions.CompressDebugFile))
+				{
+					arguments.Add("-gz=zlib");
+				}
+
 				if (compileEnvironment.DebugNoInlineLineTables)
 				{
 					arguments.Add("-gno-inline-line-tables");

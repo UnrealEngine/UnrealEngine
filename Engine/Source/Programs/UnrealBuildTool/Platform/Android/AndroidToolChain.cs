@@ -119,6 +119,10 @@ namespace UnrealBuildTool
 		{
 			Options = toolchainOptions;
 			ProjectFile = inProjectFile;
+			if (CompressDebugSymbols())
+			{
+				Options |= ClangToolChainOptions.CompressDebugFile;
+			}
 			lock (CtorLock)
 			{
 				StaticInit(Logger);
@@ -579,11 +583,6 @@ namespace UnrealBuildTool
 				arguments.Add("-g2");
 				arguments.Add("-gdwarf-4");
 
-				if (CompressDebugSymbols())
-				{
-					arguments.Add("-gz");
-				}
-
 				if (compileEnvironment.DebugLineTablesOnly)
 				{
 					arguments.Add("-gline-tables-only");
@@ -715,6 +714,16 @@ namespace UnrealBuildTool
 			}
 		}
 
+		protected override void GetLinkArguments_Debugging(LinkEnvironment linkEnvironment, List<string> arguments)
+		{
+			base.GetLinkArguments_Debugging(linkEnvironment, arguments);
+
+			if (!linkEnvironment.CreateDebugInfo)
+			{
+				arguments.Add("-Wl,--strip-debug");
+			}
+		}
+
 		protected virtual string GetLinkArguments(LinkEnvironment linkEnvironment, UnrealArch architecture, IActionGraphBuilder graph)
 		{
 			string result = String.Join(' ', AdditionalPaths(linkEnvironment.RootPaths));
@@ -728,15 +737,6 @@ namespace UnrealBuildTool
 			if (!DisableFunctionDataSections())
 			{
 				result += " -Wl,--gc-sections"; // Enable garbage collection of unused input sections. works best with -ffunction-sections, -fdata-sections
-			}
-
-			if (!linkEnvironment.CreateDebugInfo)
-			{
-				result += " -Wl,--strip-debug";
-			}
-			else if (CompressDebugSymbols())
-			{
-				result += " -gz";
 			}
 
 			if (architecture == UnrealArch.X64)
@@ -779,8 +779,6 @@ namespace UnrealBuildTool
 			{
 				Logger.LogInformation("Linker version script already passed through linker environment additional arguments.");
 			}
-
-			result += " -Wl,--build-id=sha1";               // add build-id to make debugging easier
 
 			// verbose output from the linker
 			// Result += " -v";

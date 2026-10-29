@@ -266,6 +266,17 @@ namespace UnrealBuildTool
 			}
 		}
 
+		protected override void GetLinkArguments_Debugging(LinkEnvironment linkEnvironment, List<string> arguments)
+		{
+			base.GetLinkArguments_Debugging(linkEnvironment, arguments);
+
+			if (linkEnvironment.Configuration == CppConfiguration.Debug)
+			{
+				// Apple's Clang is not supposed to run the de-duplication pass when linking in debug configs. Xcode adds this flag automatically, we need it as well, otherwise linking would take very long
+				arguments.Add("-Wl,-no_deduplicate");
+			}
+		}
+
 		protected override void GetLinkArguments_Global(LinkEnvironment linkEnvironment, List<string> arguments)
 		{
 			base.GetLinkArguments_Global(linkEnvironment, arguments);
@@ -273,12 +284,6 @@ namespace UnrealBuildTool
 			if (linkEnvironment.IsBuildingDLL)
 			{
 				arguments.Add("-dynamiclib");
-			}
-
-			if (linkEnvironment.Configuration == CppConfiguration.Debug)
-			{
-				// Apple's Clang is not supposed to run the de-duplication pass when linking in debug configs. Xcode adds this flag automatically, we need it as well, otherwise linking would take very long
-				arguments.Add("-Wl,-no_deduplicate");
 			}
 
 			// Needed to make sure install_name_tool will be able to update paths in Mach-O headers

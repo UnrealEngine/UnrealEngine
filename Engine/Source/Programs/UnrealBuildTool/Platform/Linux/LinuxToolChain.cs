@@ -497,11 +497,6 @@ namespace UnrealBuildTool
 			// always select the driver g++ in-case we are using a different binary for clang, such as clang/clang-cl
 			arguments.Add("--driver-mode=g++");
 
-			if (Options.HasFlag(ClangToolChainOptions.CompressDebugFile))
-			{
-				arguments.Add("-gz=zlib");
-			}
-
 			if (ShouldUseLibcxx())
 			{
 				arguments.Add("-nostdinc++");
@@ -750,6 +745,17 @@ namespace UnrealBuildTool
 			}
 		}
 
+		protected override void GetLinkArguments_Debugging(LinkEnvironment linkEnvironment, List<string> arguments)
+		{
+			base.GetLinkArguments_Debugging(linkEnvironment, arguments);
+
+			if (linkEnvironment.CreateDebugInfo && GdbIndexSection)
+			{
+				// Generate .gdb_index section. On a powerful PC, this cuts symbol loading time (breaking at main) from 45 seconds to 17 seconds (with gdb v8.3.1).
+				arguments.Add("-Wl,--gdb-index");
+			}
+		}
+
 		protected override void GetLinkArguments_Global(LinkEnvironment linkEnvironment, List<string> arguments)
 		{
 			base.GetLinkArguments_Global(linkEnvironment, arguments);
@@ -757,11 +763,6 @@ namespace UnrealBuildTool
 			// always select the driver g++ in-case we are using a different binary for clang, such as clang/clang-cl
 			arguments.Add("--driver-mode=g++");
 			arguments.Add((BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64) ? "-fuse-ld=lld.exe" : "-fuse-ld=lld");
-
-			if (Options.HasFlag(ClangToolChainOptions.CompressDebugFile))
-			{
-				arguments.Add("-gz=zlib");
-			}
 
 			// debugging symbols
 			// Applying to all configurations @FIXME: temporary hack for FN to enable callstack in Shipping builds (proper resolution: UEPLAT-205)
@@ -775,13 +776,6 @@ namespace UnrealBuildTool
 			{
 				// ignore unresolved symbols in shared libs
 				arguments.Add("-Wl,--unresolved-symbols=ignore-in-shared-libs");
-			}
-
-			if (linkEnvironment.CreateDebugInfo && GdbIndexSection)
-			{
-				// Generate .gdb_index section. On my machine, this cuts symbol loading time (breaking at main) from 45
-				// seconds to 17 seconds (with gdb v8.3.1).
-				arguments.Add("-Wl,--gdb-index");
 			}
 
 			if (linkEnvironment.CodeCoverage)
@@ -826,9 +820,6 @@ namespace UnrealBuildTool
 
 			// Additionally speeds up editor startup by 1-2s
 			arguments.Add("-Wl,--hash-style=gnu");
-
-			// This apparently can help LLDB speed up symbol lookups
-			arguments.Add("-Wl,--build-id");
 
 			// Shared libraries too: exported symbols and init/fini arrays are roots, so anything reachable from another module is kept
 			arguments.Add("-Wl,--gc-sections");

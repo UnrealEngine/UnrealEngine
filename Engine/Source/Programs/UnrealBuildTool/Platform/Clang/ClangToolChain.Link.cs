@@ -118,6 +118,21 @@ namespace UnrealBuildTool
 			}
 		}
 
+		/// <summary>
+		/// Link arguments for debug settings
+		/// </summary>
+		/// <param name="linkEnvironment">The link environment</param>
+		/// <param name="arguments">Arguments to append to</param>
+		protected virtual void GetLinkArguments_Debugging(LinkEnvironment linkEnvironment, List<string> arguments)
+		{
+			arguments.Add("-Wl,--build-id=sha1");
+
+			if (linkEnvironment.CreateDebugInfo && Options.HasFlag(ClangToolChainOptions.CompressDebugFile))
+			{
+				arguments.Add("-gz=zlib");
+			}
+		}
+
 		protected virtual void GetLinkArguments_WarningsAndErrors(LinkEnvironment linkEnvironment, List<string> arguments)
 		{
 			// always use absolute paths for errors, this can help IDEs go to the error properly
@@ -159,6 +174,8 @@ namespace UnrealBuildTool
 			GetLinkArguments_Optimizations(linkEnvironment, arguments);
 
 			GetLinkArguments_Sanitizers(linkEnvironment, arguments);
+
+			GetLinkArguments_Debugging(linkEnvironment, arguments);
 
 			GetLinkArguments_WarningsAndErrors(linkEnvironment, arguments);
 		}

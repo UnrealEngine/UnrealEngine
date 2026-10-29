@@ -956,6 +956,13 @@ namespace UnrealBuildTool
 			}
 		}
 
+		protected override void GetLinkArguments_Debugging(LinkEnvironment linkEnvironment, List<string> arguments)
+		{
+			base.GetLinkArguments_Debugging(linkEnvironment, arguments);
+
+			arguments.Remove("-Wl,--build-id=sha1"); // unsupported, Apple ld writes LC_UUID instead
+		}
+
 		protected override void GetLinkArguments_Global(LinkEnvironment linkEnvironment, List<string> arguments)
 		{
 			base.GetLinkArguments_Global(linkEnvironment, arguments);
