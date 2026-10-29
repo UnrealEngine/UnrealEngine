@@ -22,6 +22,7 @@ namespace HordeServer.Devices
 	/// </summary>
 	public class DeviceCollection : IDeviceCollection
 	{
+		const int DuplicateKeyErrorCode = 11000;
 
 		/// <summary>
 		/// Document representing a reservation of devices
@@ -596,17 +597,6 @@ namespace HordeServer.Devices
 			if (newName != null)
 			{
 				updates.Add(updateBuilder.Set(x => x.Name, newName));
-				if (log && current!.Name != newName)
-				{
-					if (user?.Name == null)
-					{
-						logger.LogInformation("Renamed to {DeviceName}", newName);
-					}
-					else
-					{
-						logger.LogInformation("Renamed to {DeviceName} by {UserName}", newName, user.Name);
-					}					
-				}				
 			}
 
 			if (newEnabled != null)
@@ -751,7 +741,27 @@ namespace HordeServer.Devices
 
 			if (updates.Count > 0)
 			{
-				await _devices.FindOneAndUpdateAsync<DeviceDocument>(x => x.Id == deviceId, updateBuilder.Combine(updates));
+				try
+				{
+					await _devices.FindOneAndUpdateAsync<DeviceDocument>(x => x.Id == deviceId, updateBuilder.Combine(updates));
+				}
+				catch (MongoCommandException ex) when (ex.Code == DuplicateKeyErrorCode && newName != null)
+				{
+					// Name is the only unique field updated by this write; the device id is unchanged.
+					throw new DeviceNameConflictException(newName, ex);
+				}
+
+				if (newName != null && log && current!.Name != newName)
+				{
+					if (user?.Name == null)
+					{
+						logger.LogInformation("Renamed to {DeviceName}", newName);
+					}
+					else
+					{
+						logger.LogInformation("Renamed to {DeviceName} by {UserName}", newName, user.Name);
+					}
+				}
 			}
 
 			if (newProblem.HasValue && newProblem.Value)
@@ -1477,6 +1487,17 @@ namespace HordeServer.Devices
 		IAuditLogChannel<DeviceId> GetDeviceLogger(DeviceId deviceId)
 		{
 			return _auditLog[deviceId];
+		}
+	}
+
+	/// <summary>
+	/// Exception thrown when a device name is already in use.
+	/// </summary>
+	public sealed class DeviceNameConflictException : Exception
+	{
+		internal DeviceNameConflictException(string name, Exception innerException)
+			: base($"A device named '{name}' already exists", innerException)
+		{
 		}
 	}
 }

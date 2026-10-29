@@ -9,6 +9,7 @@ using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Projects;
 using EpicGames.Horde.Streams;
+using HordeServer.Auditing;
 using HordeServer.Devices;
 using HordeServer.Jobs;
 using HordeServer.Users;
@@ -693,6 +694,44 @@ namespace HordeServer.Tests.Devices
 			Assert.AreEqual("ue5-main", telemetry[0].Telemetry[0].StreamId);
 			Assert.AreEqual("abcd", telemetry[0].Telemetry[0].StepId);
 			Assert.AreEqual("Test job", telemetry[0].Telemetry[0].JobName);
+		}
+
+		[TestMethod]
+		public async Task UpdateDeviceNameAsync()
+		{
+			await SetupDevicesAsync();
+
+			DeviceId deviceId = new DeviceId("testdevice1_platform1_testdevicepool1");
+			IDevice? original = await DeviceService.GetDeviceAsync(deviceId);
+			Assert.IsNotNull(original);
+			const string ExistingName = "TestDevice3_Platform1_testdevicepool1";
+			IAuditLogChannel<DeviceId> auditLog = DeviceService.GetDeviceLogger(deviceId);
+
+			ActionResult result = await DeviceController.UpdateDeviceAsync(deviceId.ToString(), new UpdateDeviceRequest { Name = $" {ExistingName} ", Address = "10.0.0.2" });
+			Assert.IsInstanceOfType<ConflictObjectResult>(result);
+			Assert.AreEqual($"A device named '{ExistingName}' already exists", ((ConflictObjectResult)result).Value);
+			IDevice? device = await DeviceService.GetDeviceAsync(deviceId);
+			Assert.IsNotNull(device);
+			Assert.AreEqual(original.Name, device.Name);
+			Assert.AreEqual(original.Address, device.Address);
+			await auditLog.FlushAsync();
+			List<IAuditLogMessage> messages = await auditLog.FindAsync().ToListAsync();
+			Assert.IsFalse(messages.Any(x => x.Data.Contains("Renamed to", StringComparison.Ordinal)));
+
+			result = await DeviceController.UpdateDeviceAsync(deviceId.ToString(), new UpdateDeviceRequest { Name = original.Name });
+			Assert.IsInstanceOfType<OkResult>(result);
+			await auditLog.FlushAsync();
+			messages = await auditLog.FindAsync().ToListAsync();
+			Assert.IsFalse(messages.Any(x => x.Data.Contains("Renamed to", StringComparison.Ordinal)));
+
+			result = await DeviceController.UpdateDeviceAsync(deviceId.ToString(), new UpdateDeviceRequest { Name = " RenamedDevice " });
+			Assert.IsInstanceOfType<OkResult>(result);
+			device = await DeviceService.GetDeviceAsync(deviceId);
+			Assert.IsNotNull(device);
+			Assert.AreEqual("RenamedDevice", device.Name);
+			await auditLog.FlushAsync();
+			messages = await auditLog.FindAsync().ToListAsync();
+			Assert.AreEqual(1, messages.Count(x => x.Data.Contains("Renamed to", StringComparison.Ordinal)));
 		}
 
 		[TestMethod]
