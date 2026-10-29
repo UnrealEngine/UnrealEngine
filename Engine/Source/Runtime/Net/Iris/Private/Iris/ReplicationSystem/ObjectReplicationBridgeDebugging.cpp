@@ -32,6 +32,7 @@
 #include "Net/Core/NetHandle/NetHandleManager.h"
 #include "Net/Core/Trace/NetDebugName.h"
 
+#include "Misc/PackageName.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/ClassTree.h"
 #include "UObject/CoreNet.h"
@@ -575,9 +576,13 @@ void UObjectReplicationBridge::PrintDynamicFilterClassConfig(uint32 ArgTraits)
 				{
 					ClassesWithConfig.Add(Class);
 				}
+				else if (const FString PackageName = FPackageName::ObjectPathToPackageName(ClassName); !FindPackage(nullptr, *PackageName) && FPackageName::DoesPackageExist(PackageName))
+				{
+					UE_LOGF(LogIrisFilterConfig, Display, "\tCan't find class %ls. Its package %ls exists but isn't loaded, so the class and its subclasses were not checked.", ToCStr(ClassName), *PackageName);
+				}
 				else
 				{
-					UE_LOGF(LogIrisFilterConfig, Warning, "\tCan't find class %ls. Check spelling.", ToCStr(ClassName));
+					UE_LOGF(LogIrisFilterConfig, Warning, "\tCan't find class %ls.", ToCStr(ClassName));
 				}
 			}
 
@@ -647,6 +652,12 @@ void UObjectReplicationBridge::PrintDynamicFilterClassConfig(uint32 ArgTraits)
 							{
 								for (UClass* SuperClass = ChildClass->GetSuperClass(); SuperClass; SuperClass = SuperClass->GetSuperClass())
 								{
+									// GetDynamicFilter caches the classes it resolves in ClassesWithDynamicFilter, so only explicitly configured classes count here.
+									if (!ClassesWithConfig.Contains(SuperClass))
+									{
+										continue;
+									}
+
 									const FName SuperClassPath = GetConfigClassPathName(SuperClass);
 									if (const FClassFilterInfo* SuperClassFilterInfo = ClassesWithDynamicFilter.Find(SuperClassPath))
 									{
