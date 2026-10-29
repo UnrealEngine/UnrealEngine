@@ -152,7 +152,17 @@ void UObjectBase::ResetStatID()
 	Item->StatID = TStatId();
 #endif
 #if ENABLE_STATNAMEDEVENTS_UOBJECT
-	Item->StatIDStringStorage = nullptr;
+	// A destroyed object keeps its string until it is freed
+	if (!(GetFlags() & RF_BeginDestroyed))
+	{
+		UE_AUTORTFM_OPEN
+		{
+			if (PROFILER_CHAR* StatIDString = (PROFILER_CHAR*)FPlatformAtomics::InterlockedExchangePtr((void**)&Item->StatIDStringStorage, nullptr))
+			{
+				GUObjectArray.RetireRenamedStatIDString(InternalIndex, StatIDString);
+			}
+		};
+	}
 #endif
 }
 #endif
