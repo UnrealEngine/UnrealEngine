@@ -2376,6 +2376,7 @@ bool ARecastNavMesh::GetPolysInTile(FNavTileRef TileRef, TArray<FNavPoly>& Polys
 	return false;
 }
 
+// Deprecated
 bool ARecastNavMesh::GetNavLinksInTile(const int32 TileIndex, TArray<FNavPoly>& Polys, const bool bIncludeLinksFromNeighborTiles) const
 {
 	if (RecastNavMeshImpl == nullptr || RecastNavMeshImpl->DetourNavMesh == nullptr
@@ -2384,91 +2385,86 @@ bool ARecastNavMesh::GetNavLinksInTile(const int32 TileIndex, TArray<FNavPoly>& 
 		return false;
 	}
 
+	// The tile ref includes the tile salt, the tile is found back by GetNavLinksInTile.
 	const dtNavMesh* DetourNavMesh = RecastNavMeshImpl->DetourNavMesh;
+	return GetNavLinksInTile(FNavTileRef(DetourNavMesh->getTileRef(DetourNavMesh->getTile(TileIndex))), Polys, bIncludeLinksFromNeighborTiles);
+}
+
+bool ARecastNavMesh::GetNavLinksInTile(FNavTileRef TileRef, TArray<FNavPoly>& Polys, const bool bIncludeLinksFromNeighborTiles) const
+{
+	if (RecastNavMeshImpl == nullptr || RecastNavMeshImpl->DetourNavMesh == nullptr || !TileRef.IsValid())
+	{
+		return false;
+	}
+
+	const dtNavMesh* DetourNavMesh = RecastNavMeshImpl->DetourNavMesh;
+	const dtMeshTile* Tile = DetourNavMesh->getTileByRef(static_cast<dtTileRef>(TileRef));
+	if (Tile == nullptr || Tile->header == nullptr)
+	{
+		return false;
+	}
+
 	const int32 InitialLinkCount = Polys.Num();
 
-	const dtMeshTile* Tile = DetourNavMesh->getTile(TileIndex);
-	if (Tile && Tile->header)
+	// The center of a link poly is the average of its vertices: 2 for a point link, 4 for a segment link part.
+	// Vertices are offsets from the tile bmin, they are averaged before being converted to world space.
+	auto AddLinkPoly = [&Polys](const dtMeshTile& LinkTile, const dtPoly& LinkPoly, const dtPolyRef LinkPolyRef)
 	{
-		const int32 LinkCount = Tile->header->offMeshConCount;
-
-		if (LinkCount > 0)
+		dtTileVert CenterOffset = { 0.f, 0.f, 0.f };
+		for (int32 VertIndex = 0; VertIndex < LinkPoly.vertCount; ++VertIndex)
 		{
-			const int32 BaseIdx = Polys.Num();
-			Polys.AddZeroed(LinkCount);
-
-			const dtPoly* Poly = Tile->polys;
-			for (int32 LinkIndex = 0; LinkIndex < LinkCount; ++LinkIndex, ++Poly)
-			{
-				FNavPoly& OutPoly = Polys[BaseIdx + LinkIndex];
-				const int32 PolyIndex = Tile->header->offMeshBase + LinkIndex;
-				OutPoly.Ref = DetourNavMesh->encodePolyId(Tile->salt, TileIndex, PolyIndex);
-				FVector::FReal VertexA[3];
-				FVector::FReal VertexB[3];
-				Tile->verts[Poly->verts[0]].toWorld(Tile->header->bmin, VertexA);
-				Tile->verts[Poly->verts[1]].toWorld(Tile->header->bmin, VertexB);
-				OutPoly.Center = (Recast2UnrealPoint(VertexA) + Recast2UnrealPoint(VertexB)) / 2;
-			}
+			const dtTileVert& Vertex = LinkTile.verts[LinkPoly.verts[VertIndex]];
+			CenterOffset.x += Vertex.x;
+			CenterOffset.y += Vertex.y;
+			CenterOffset.z += Vertex.z;
 		}
+		CenterOffset.x /= LinkPoly.vertCount;
+		CenterOffset.y /= LinkPoly.vertCount;
+		CenterOffset.z /= LinkPoly.vertCount;
 
-		if (bIncludeLinksFromNeighborTiles)
+		FVector::FReal Center[3];
+		CenterOffset.toWorld(LinkTile.header->bmin, Center);
+		Polys.Add({ LinkPolyRef, Recast2UnrealPoint(Center) });
+	};
+
+	// Links stored in the tile: the point links, then the segment link parts. Unused segment link parts have no vertices.
+	const dtPolyRef BaseRef = DetourNavMesh->getPolyRefBase(Tile);
+	for (int32 PolyIndex = Tile->header->offMeshBase; PolyIndex < Tile->header->polyCount; ++PolyIndex)
+	{
+		const dtPoly& Poly = Tile->polys[PolyIndex];
+		if (Poly.vertCount > 0)
 		{
-			TArray<const dtMeshTile*> NeighborTiles;
-			NeighborTiles.Reserve(32);
-			for (int32 SideIndex = 0; SideIndex < 8; ++SideIndex)
+			AddLinkPoly(*Tile, Poly, BaseRef | (dtPolyRef)PolyIndex);
+		}
+	}
+
+	if (bIncludeLinksFromNeighborTiles)
+	{
+		// Links stored in other tiles (other layers of the same tile column or neighbor tiles) and connected to the ground polys of the tile.
+		TSet<dtPolyRef> NeighborLinkRefs;
+		for (int32 PolyIndex = 0; PolyIndex < Tile->header->offMeshBase; ++PolyIndex)
+		{
+			for (unsigned int LinkIndex = Tile->polys[PolyIndex].firstLink; LinkIndex != DT_NULL_LINK; LinkIndex = DetourNavMesh->getLink(Tile, LinkIndex).next)
 			{
-				const int32 StartIndex = NeighborTiles.Num();
-				const int32 NeighborCount = DetourNavMesh->getNeighbourTilesCountAt(Tile->header->x, Tile->header->y, SideIndex);
-				if (NeighborCount > 0)
+				const dtPolyRef LinkedRef = DetourNavMesh->getLink(Tile, LinkIndex).ref;
+				const dtMeshTile* LinkedTile = nullptr;
+				const dtPoly* LinkedPoly = nullptr;
+				DetourNavMesh->getTileAndPolyByRefUnsafe(LinkedRef, &LinkedTile, &LinkedPoly);
+
+				if (LinkedTile != Tile && LinkedPoly->getType() != DT_POLYTYPE_GROUND)
 				{
-					const unsigned char oppositeSide = (unsigned char)dtOppositeTile(SideIndex);
-
-					NeighborTiles.AddZeroed(NeighborCount);
-					int32 NeighborX = Tile->header->x;
-					int32 NeighborY = Tile->header->y;
-
-					if (DetourNavMesh->getNeighbourCoords(Tile->header->x, Tile->header->y, SideIndex, NeighborX, NeighborY))
+					bool bAlreadyAdded = false;
+					NeighborLinkRefs.Add(LinkedRef, &bAlreadyAdded);
+					if (!bAlreadyAdded)
 					{
-						DetourNavMesh->getTilesAt(NeighborX, NeighborY, NeighborTiles.GetData() + StartIndex, NeighborCount);
+						AddLinkPoly(*LinkedTile, *LinkedPoly, LinkedRef);
 					}
-
-					for (const dtMeshTile* NeighborTile : NeighborTiles)
-					{
-						if (NeighborTile && NeighborTile->header && NeighborTile->offMeshCons)
-						{
-							const dtTileRef NeighborTileId = DetourNavMesh->getTileRef(NeighborTile);
-
-							for (int32 LinkIndex = 0; LinkIndex < NeighborTile->header->offMeshConCount; ++LinkIndex)
-							{
-								dtOffMeshConnection* targetCon = &NeighborTile->offMeshCons[LinkIndex];
-								if (targetCon->side != oppositeSide)
-								{
-									continue;
-								}
-
-								const unsigned char biDirFlag = targetCon->getBiDirectional() ? DT_LINK_FLAG_OFFMESH_CON_BIDIR : 0;
-
-								const dtPoly* targetPoly = &NeighborTile->polys[targetCon->poly];
-								// Skip off-mesh connections which start location could not be connected at all.
-								if (targetPoly->firstLink == DT_NULL_LINK)
-								{
-									continue;
-								}
-
-								FNavPoly& OutPoly = Polys[Polys.AddZeroed()];
-								OutPoly.Ref = NeighborTileId | targetCon->poly;
-								OutPoly.Center = (Recast2UnrealPoint(&targetCon->pos[0]) + Recast2UnrealPoint(&targetCon->pos[3])) / 2;
-							}
-						}
-					}
-
-					NeighborTiles.Reset();
 				}
 			}
 		}
 	}
 
-	return (Polys.Num() - InitialLinkCount > 0);
+	return Polys.Num() > InitialLinkCount;
 }
 
 int32 ARecastNavMesh::GetNavMeshTilesCount() const

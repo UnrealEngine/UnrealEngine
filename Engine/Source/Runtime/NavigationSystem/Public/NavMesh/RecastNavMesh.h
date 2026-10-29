@@ -1839,8 +1839,13 @@ public:
 	/** Get all exterior nav mesh edges from tile */
 	NAVIGATIONSYSTEM_API bool GetEdgesInTile(FNavTileRef TileRef, TArray<FNavigationWallEdge>& OutEdges) const;
 
-	/** Get all polys from tile */
+	UE_DEPRECATED(6.0, "Use the version of this function that takes a FNavTileRef instead.")
 	NAVIGATIONSYSTEM_API bool GetNavLinksInTile(const int32 TileIndex, TArray<FNavPoly>& Polys, const bool bIncludeLinksFromNeighborTiles) const;
+
+	/** Get the link polys of a tile: the point links and segment link parts stored in the tile and, if bIncludeLinksFromNeighborTiles is set,
+	 *  the ones stored in other tiles (other layers of the same tile column or neighbor tiles) and connected to the ground polys of the tile.
+	 *  The center of a link poly is the average of its vertices. Returns true if link polys were added to Polys. */
+	NAVIGATIONSYSTEM_API bool GetNavLinksInTile(FNavTileRef TileRef, TArray<FNavPoly>& Polys, const bool bIncludeLinksFromNeighborTiles) const;
 
 	/** Projects point on navmesh, returning all hits along vertical line defined by min-max Z params */
 	NAVIGATIONSYSTEM_API bool ProjectPointMulti(const FVector& Point, TArray<FNavLocation>& OutLocations, const FVector& Extent,
