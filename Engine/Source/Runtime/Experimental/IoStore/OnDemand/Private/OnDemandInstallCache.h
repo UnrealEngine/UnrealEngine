@@ -77,6 +77,21 @@ public:
 	/** The disk quota in effect, or unset if the CAS is not configured. */
 	virtual TOptional<uint64>					GetDiskQuota(EOnDemandInstallCasType CasType) const = 0;
 	/**
+	 * Drop the chunks that are neither in a container mounted with one of MountIds nor referenced, compacting the blocks
+	 * that held them oldest first. Blocks keep their order of eviction. A block is only rewritten once at least the CAS's
+	 * PruneMinStaleRatio of it is dropped, or to merge it into a small block written just before it, otherwise it is kept
+	 * whole until it is evicted. Records the running build version, which clears the pending prune. Pending chunks are
+	 * flushed to the CAS first, which can purge like any flush. After that, fails without dropping anything if MountIds is
+	 * empty, or any of them has no container or a pending mount request. A container mounted while the prune runs isn't
+	 * kept.
+	 * @param MountIds			MountIds of the containers whose chunks are kept.
+	 * @param OutPrunedSize		Bytes freed.
+	 * @param OutRewrittenSize	Bytes of kept chunks moved to new blocks.
+	 */
+	virtual FResult								Prune(EOnDemandInstallCasType CasType, TConstArrayView<FString> MountIds, uint64& OutPrunedSize, uint64& OutRewrittenSize) = 0;
+	/** Whether the CAS has not been pruned for the running build version. False if the CAS is not configured. */
+	virtual bool								IsPrunePending(EOnDemandInstallCasType CasType) const = 0;
+	/**
 	 * Estimate what downloading DownloadSizeByCasType would do to each cache, while InFlightSizeByCasType is being
 	 * downloaded for other requests. Both are indexed by EOnDemandInstallCasType. Content that must be kept, such as the
 	 * cached part of the content being estimated, must be referenced when this is called.
@@ -107,6 +122,10 @@ struct FOnDemandInstallCasConfig
 	// smaller values will lead to a smaller addressable timespan. Set to 0 to disable
 	// iochunk timestamp tracking.
 	uint32	ChunkCreationTimeUnitSeconds = 0;
+	// Prune only rewrites a block once at least this fraction of it is no longer needed, or to merge it into a small block
+	// written just before it. Unneeded chunks in other blocks stay until the block is evicted. 0 rewrites every block with
+	// anything unneeded.
+	float	PruneMinStaleRatio = 0.25f;
 };
 
 struct FOnDemandInstallCacheConfig

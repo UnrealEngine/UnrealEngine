@@ -750,6 +750,11 @@ public:
 	TArray<FIoChunkId>					DebugFindStreamingChunkIds(int32 NumToFind);
 #endif //!UE_BUILD_SHIPPING
 	void								GetReferencedContent(TArray<FSharedOnDemandContainer>& OutContainers, TArray<TBitArray<>>& OutChunkEntryIndices);
+	/**
+	 * The containers mounted with one of MountIds, including those still waiting on an encryption key or host group. Fails
+	 * if a mount request for one of them is still pending, as its containers aren't known yet.
+	 */
+	FIoStatus							GetContainersWithMountIds(TConstArrayView<FString> MountIds, TArray<FSharedOnDemandContainer>& OutContainers);
 	virtual bool						GatherOnScreenStatLines(TArray<FIaxStatLine>& OutLines, const FIaxStatLineOptions& Options) const override;
 
 	// IOnDemandIoStore interface
@@ -763,6 +768,8 @@ public:
 	virtual void						Purge(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted) override;
 	virtual void						Defrag(FOnDemandDefragArgs&& Args, FOnDemandDefragCompleted&& OnCompleted) override;
 	virtual void						Resize(FOnDemandResizeArgs&& Args, FOnDemandResizeCompleted&& OnCompleted) override;
+	virtual void						Prune(FOnDemandPruneArgs&& Args, FOnDemandPruneCompleted&& OnCompleted) override;
+	virtual bool						IsInstallCachePrunePending(EOnDemandInstallCasType CasType) const override;
 	virtual void						DryRunInstall(FOnDemandInstallArgs&& Args, FOnDemandDryRunCompleted&& OnCompleted) override;
 	virtual void						Verify(FOnDemandVerifyCacheCompleted&& OnCompleted) override;	
 	virtual FIoStatus					Unmount(FStringView MountId) override;

@@ -292,6 +292,53 @@ static void ResetInstallCacheSize(const TArray<FString>& Args)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+static void PruneInstallCache(const TArray<FString>& Args)
+{
+	// Pruning drops everything else, so name the CAS and the content to keep rather than default to either
+	FOnDemandPruneArgs PruneArgs;
+	EOnDemandInstallCasType CasType = EOnDemandInstallCasType::None;
+	if (Args.Num() > 0)
+	{
+		LexFromString(CasType, Args[0]);
+	}
+
+	if (CasType == EOnDemandInstallCasType::None || Args.Num() < 2)
+	{
+		UE_LOGF(LogIoStoreOnDemand, Error, "Usage: iostore.PruneInstallCache <CasType> <MountId> [MountId...]");
+		return;
+	}
+
+	PruneArgs.CasType = CasType;
+	for (int32 Index = 1; Index < Args.Num(); ++Index)
+	{
+		PruneArgs.MountIds.Add(Args[Index].TrimQuotes());
+	}
+
+	UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore();
+	if (IoStore == nullptr)
+	{
+		UE_LOGF(LogIoStoreOnDemand, Error, "Prune install cache failed, reason 'I/O store on-demand module not initialized'");
+		return;
+	}
+
+	UE_LOGF(LogIoStoreOnDemand, Display, "Pruning on demand install cache %ls, PrunePending=%ls",
+		LexToString(CasType), IoStore->IsInstallCachePrunePending(CasType) ? TEXT("True") : TEXT("False"));
+	IoStore->Prune(MoveTemp(PruneArgs), [CasType](const FOnDemandPruneResult& Result)
+	{
+		if (Result.IsOk())
+		{
+			UE_LOGF(LogIoStoreOnDemand, Display, "Pruned %.2lf MiB from on demand install cache %ls, rewrote %.2lf MiB",
+				double(Result.PrunedSize) / 1024.0 / 1024.0, LexToString(CasType), double(Result.RewrittenSize) / 1024.0 / 1024.0);
+		}
+		else
+		{
+			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to prune on demand install cache %ls after freeing %.2lf MiB: %ls",
+				LexToString(CasType), double(Result.PrunedSize) / 1024.0 / 1024.0, *LexToString(Result.Error.GetValue()));
+		}
+	});
+}
+
+////////////////////////////////////////////////////////////////////////////////
 static void PrintCacheUsage(const TArray<FString>& InArgs)
 {
 	if (UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore())
@@ -312,6 +359,17 @@ static void PrintCacheUsage(const TArray<FString>& InArgs)
 
 		TUtf8StringBuilder<256> Sb;
 		Sb << UTF8TEXTVIEW("InstallCache: ") << CacheUsage.InstallCache;
+		UE_LOGF(LogIoStoreOnDemand, Display, "%s", Sb.ToString());
+
+		Sb.Reset();
+		Sb << UTF8TEXTVIEW("PrunePending:");
+		for (const FOnDemandInstallCacheUsage::FCasUsage& CasUsage : CacheUsage.InstallCache.CasUsage)
+		{
+			if (CasUsage.IsValid())
+			{
+				Sb.Appendf(" %ls=%s", LexToString(CasUsage.CasType), IoStore->IsInstallCachePrunePending(CasUsage.CasType) ? "True" : "False");
+			}
+		}
 		UE_LOGF(LogIoStoreOnDemand, Display, "%s", Sb.ToString());
 
 		Sb.Reset();
@@ -707,6 +765,12 @@ static FAutoConsoleCommand ResetCacheSizeCommand(
 	TEXT("iostore.ResetInstallCacheSize"),
 	TEXT("[CasType] - Return an On Demand Install Cache to its configured disk quota (MinDiskQuota in iostore.CacheUsage) and persist it"),
 	FConsoleCommandWithArgsDelegate::CreateStatic(ResetInstallCacheSize),
+	ECVF_Cheat);
+
+static FAutoConsoleCommand PruneCacheCommand(
+	TEXT("iostore.PruneInstallCache"),
+	TEXT("<CasType> <MountId> [MountId...] - Drop every chunk of an On Demand Install Cache that is neither in a container mounted with one of the MountIds nor referenced, and compact what is left in order. Every MountId must be mounted, or waiting on an encryption key or host group to finish mounting. Clears PrunePending in iostore.CacheUsage"),
+	FConsoleCommandWithArgsDelegate::CreateStatic(PruneInstallCache),
 	ECVF_Cheat);
 
 static FAutoConsoleCommand PrintCacheUsageCommand(

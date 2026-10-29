@@ -207,6 +207,12 @@ UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 19, InstallPressureRejectedError
 UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 20, InstallCacheNotInitializedError,
 	"Install cache not initialized.");
 
+UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 21, InstallCachePruneError_OverQuota,
+	"{CasType} CAS - Failed to prune the install cache, cache size is greater than its maximum size of {MaxCacheSize}. {State}",
+	(UE::IoStore::EOnDemandInstallCasType, CasType, UE::IoStore::EOnDemandInstallCasType::None),
+	(int64, MaxCacheSize),
+	(UE::IoStore::OnDemand::FInstallCacheErrorState, State));
+
 // Pushable form of FInstallCacheErrorState. Use this when the cache layer
 // wants to annotate an error that originated at a lower level (e.g. a
 // MakeCasError result bubbling up from a defrag read) rather than mint a new

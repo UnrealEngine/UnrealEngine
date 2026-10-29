@@ -575,6 +575,34 @@ TIoStatusOr<FOnDemandInstallCacheConfig> TryParseInstallCacheConfig(const TCHAR*
 		{
 			OutConfig.ChunkCreationTimeUnitSeconds = ChunkCreationTimeUnitSeconds;
 		}
+
+		const TOptional<float> PruneMinStaleRatio = [ConfigPrefix, CommandLine]() -> TOptional<float>
+		{
+			const FString Param = FString::Printf(TEXT("-Iad.%s.PruneMinStaleRatio="), ConfigPrefix);
+			const FString ConfigKey = FString::Printf(TEXT("%s.PruneMinStaleRatio"), ConfigPrefix);
+
+			if (float Ratio = 0.0f; FParse::Value(CommandLine, *Param, Ratio))
+			{
+				return Ratio;
+			}
+			else if (GConfig->GetFloat(TEXT("OnDemandInstall"), *ConfigKey, Ratio, GEngineIni))
+			{
+				return Ratio;
+			}
+			return TOptional<float>();
+		}();
+
+		if (PruneMinStaleRatio.IsSet())
+		{
+			if (FMath::IsFinite(PruneMinStaleRatio.GetValue()))
+			{
+				OutConfig.PruneMinStaleRatio = FMath::Clamp(PruneMinStaleRatio.GetValue(), 0.0f, 1.0f);
+			}
+			else
+			{
+				UE_LOGF(LogIoStoreOnDemand, Error, "Ignoring %ls.PruneMinStaleRatio %f, which isn't a number between 0 and 1", ConfigPrefix, PruneMinStaleRatio.GetValue());
+			}
+		}
 	};
 
 	// Always make the general CAS

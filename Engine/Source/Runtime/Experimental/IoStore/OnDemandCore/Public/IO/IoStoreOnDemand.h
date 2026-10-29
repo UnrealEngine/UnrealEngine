@@ -528,6 +528,51 @@ struct FOnDemandResizeResult
 /** Resize completion callback */
 using FOnDemandResizeCompleted = TUniqueFunction<void(FOnDemandResizeResult)>;
 
+/** Options for controlling the behavior of the prune request. */
+enum class EOnDemandPruneOptions : uint8
+{
+	/** No additional options. */
+	None = 0,
+	/** Trigger callback on game thread. */
+	CallbackOnGameThread = 1 << 0,
+};
+ENUM_CLASS_FLAGS(EOnDemandPruneOptions)
+
+/** Arguments for pruning an install cache. */
+struct FOnDemandPruneArgs
+{
+	/** Cas to prune. MMap can't be pruned. */
+	EOnDemandInstallCasType CasType = EOnDemandInstallCasType::General;
+	/** Prune options. */
+	EOnDemandPruneOptions Options = EOnDemandPruneOptions::None;
+	/**
+	 * MountIds of the containers whose chunks are kept, including containers still waiting on an encryption key or host
+	 * group. Every one must have a container and no pending mount request, or nothing is pruned. Don't mount containers
+	 * with these MountIds while the prune runs, as their chunks are not kept. Chunks of any other container are dropped
+	 * unless referenced. Chunks are matched by hash whichever cache their container installs to, so list every container
+	 * whose chunks may be in the pruned cache.
+	 */
+	TArray<FString> MountIds;
+};
+
+/** Holds information about a prune request */
+struct FOnDemandPruneResult
+{
+	/** Returns True if the request succeeded. */
+	bool IsOk() const { return Error.IsSet() == false; }
+	/** Duration in seconds. */
+	double DurationInSeconds = 0.0;
+	/** Bytes freed. */
+	uint64 PrunedSize = 0;
+	/** Bytes of kept chunks that were moved to new blocks. */
+	uint64 RewrittenSize = 0;
+	/** Error information about the request. */
+	TOptional<UE::UnifiedError::FError> Error;
+};
+
+/** Prune completion callback */
+using FOnDemandPruneCompleted = TUniqueFunction<void(FOnDemandPruneResult)>;
+
 /** Options for controlling the behavior of the install size request. */
 enum class EOnDemandGetInstallSizeOptions : uint8
 {
@@ -902,6 +947,22 @@ public:
 	 * @param	OnComplete	Completion callback.
 	 */
 	virtual void Resize(FOnDemandResizeArgs&& Args, FOnDemandResizeCompleted&& OnCompleted) = 0;
+	/**
+	 * Drop every chunk of an install cache that is not in a container mounted with one of FOnDemandPruneArgs::MountIds,
+	 * unless it is referenced, and compact the blocks that held them. Blocks keep their order of eviction. A block that
+	 * only holds a few such chunks, less than the cache's PruneMinStaleRatio, is kept whole until it is evicted, unless it
+	 * fits in a small block written just before it. Fails without pruning if MountIds is empty, or any of them has no
+	 * container or a pending mount request. A cache is pending a prune until it has been pruned for the running build, see
+	 * IsInstallCachePrunePending. The MMap cache can't be pruned.
+	 * @param	Args		The prune arguments.
+	 * @param	OnComplete	Completion callback.
+	 */
+	virtual void Prune(FOnDemandPruneArgs&& Args, FOnDemandPruneCompleted&& OnCompleted) = 0;
+	/**
+	 * Whether an install cache has not been pruned for the running build version yet. A cache that is empty when the
+	 * build starts counts as pruned. False if the cache is not configured, and for the MMap cache, which can't be pruned.
+	 */
+	virtual bool IsInstallCachePrunePending(EOnDemandInstallCasType CasType) const = 0;
 	/**
 	 * Verify the install cache.
 	 * @param	OnComplete	Completion callback.

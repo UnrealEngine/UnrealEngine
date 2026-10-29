@@ -1304,9 +1304,9 @@ void FOnDemandContentInstaller::EnqueueDryRunRequest(FOnDemandInstallArgs&& Args
 	// ExecuteDryRunRequest counts identical chunks once regardless, the options just say what a dry run does
 	Args.Options |= EOnDemandInstallOptions::DoNotDownload | EOnDemandInstallOptions::CountIdenticalChunksOnce;
 
-	// RequestSortPredicate orders installs by priority but installs against purges and resizes by sequence number, which
-	// isn't transitive, so a dry run that outranks a queued install can surface ahead of a purge or resize queued before
-	// it. At the lowest priority the dry run sorts after every install and after every earlier purge or resize, so it
+	// RequestSortPredicate orders installs by priority but installs against other requests (purges, resizes, prunes) by
+	// sequence number, which isn't transitive, so a dry run that outranks a queued install can surface ahead of a purge
+	// queued before it. At the lowest priority the dry run sorts after every install and after every earlier request, so it
 	// always runs after the requests submitted before it. Installs queued with it are dequeued in the same pass.
 	Args.Priority = MIN_int32;
 	new(Request) FRequest(MoveTemp(Args), MoveTemp(OnCompleted));
@@ -1359,6 +1359,11 @@ void FOnDemandContentInstaller::EnqueueVerifyRequest(FOnDemandVerifyCacheComplet
 void FOnDemandContentInstaller::EnqueueResizeRequest(FOnDemandResizeArgs&& Args, FOnDemandResizeCompleted&& OnCompleted)
 {
 	EnqueueRequest<FOnDemandResizeResult>(TEXT("Resize"), MoveTemp(OnCompleted), MoveTemp(Args));
+}
+
+void FOnDemandContentInstaller::EnqueuePruneRequest(FOnDemandPruneArgs&& Args, FOnDemandPruneCompleted&& OnCompleted)
+{
+	EnqueueRequest<FOnDemandPruneResult>(TEXT("Prune"), MoveTemp(OnCompleted), MoveTemp(Args));
 }
 
 void FOnDemandContentInstaller::ReleaseContent(FOnDemandInternalContentHandle& ContentHandle)
@@ -1666,6 +1671,11 @@ void FOnDemandContentInstaller::ExecuteRequest(FRequest& Request)
 		void operator()(FRequest::FResize&)
 		{
 			Installer.ExecuteResizeRequest(Request);
+		}
+
+		void operator()(FRequest::FPrune&)
+		{
+			Installer.ExecutePruneRequest(Request);
 		}
 
 		FOnDemandContentInstaller&	Installer;
@@ -2011,7 +2021,7 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 	bool bExecuteRequest = false;
 	{
 		TUniqueLock Lock(Mutex);
-		// An install may run alongside the installs already running even while a purge or resize waits in the queue. A dry
+		// An install may run alongside the installs already running even while a purge, resize or prune waits in the queue. A dry
 		// run must see the result of every request submitted before it, so it queues behind them instead.
 		const bool bMustQueue = InstallRequest.IsDryRun() && RequestQueue.IsEmpty() == false;
 		if (bMustQueue == false && CanExecuteRequest(Request))
@@ -2374,6 +2384,24 @@ void FOnDemandContentInstaller::ExecuteResizeRequest(FRequest& Request)
 	}
 
 	CompleteResizeRequest(Request);
+}
+
+void FOnDemandContentInstaller::ExecutePruneRequest(FRequest& Request)
+{
+	check(Request.IsPrune());
+	check(bShuttingDown || (RunningRequests.Num() == 1 && RunningRequests.Contains(&Request)));
+
+	FRequest::FPrune& PruneRequest			= Request.AsPrune();
+	const EOnDemandInstallCasType CasType	= PruneRequest.Args.CasType;
+
+	UE_LOGF(LogIoStoreOnDemand, Log, "Executing prune request, CasType=%ls, MountIds='%ls'", LexToString(CasType), *FString::Join(PruneRequest.Args.MountIds, TEXT("', '")));
+
+	if (Request.IsCancelled() == false)
+	{
+		Request.Result = IoStore.GetInstallCacheForWrite()->Prune(CasType, PruneRequest.Args.MountIds, PruneRequest.PrunedSize, PruneRequest.RewrittenSize);
+	}
+
+	CompletePruneRequest(Request);
 }
 
 EOnDemandInstallCasType FOnDemandContentInstaller::GetCasType(const FOnDemandChunkInfoList& ContainerChunks, int32 EntryIndex) const
@@ -3264,6 +3292,53 @@ void FOnDemandContentInstaller::CompleteResizeRequest(FRequest& Request)
 	else
 	{
 		OnCompleted(MoveTemp(ResizeResult));
+	}
+}
+
+void FOnDemandContentInstaller::CompletePruneRequest(FRequest& Request)
+{
+	check(bShuttingDown || (RunningRequests.Num() == 1 && RunningRequests.Contains(&Request)));
+
+	const double DurationInSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - Request.StartTimeCycles);
+
+	UE_LOGF(LogIoStoreOnDemand, Log, "Prune request completed, Result='%ls', Duration=%d ms",
+		*Request.GetErrorString(), Private::SecondsToMillicseconds(DurationInSeconds));
+
+	FRequest::FPrune& PruneRequest = Request.AsPrune();
+
+	FOnDemandPruneResult PruneResult;
+	PruneResult.DurationInSeconds	= DurationInSeconds;
+	PruneResult.PrunedSize			= PruneRequest.PrunedSize;
+	PruneResult.RewrittenSize		= PruneRequest.RewrittenSize;
+	PruneResult.Error				= Request.ConsumeError();
+
+	const bool bCallbackOnGameThread		= EnumHasAnyFlags(PruneRequest.Args.Options, EOnDemandPruneOptions::CallbackOnGameThread);
+	FOnDemandPruneCompleted OnCompleted		= MoveTemp(PruneRequest.OnCompleted);
+	{
+		TUniqueLock Lock(Mutex);
+		RunningRequests.RemoveSingleSwap(&Request);
+	}
+	DestroyRequest(Request);
+
+	TryExecuteNextRequest();
+
+	if (!OnCompleted)
+	{
+		return;
+	}
+
+	if (bCallbackOnGameThread)
+	{
+		ExecuteOnGameThread(
+			UE_SOURCE_LOCATION,
+			[OnCompleted = MoveTemp(OnCompleted), PruneResult = MoveTemp(PruneResult)]() mutable
+			{
+				OnCompleted(MoveTemp(PruneResult));
+			});
+	}
+	else
+	{
+		OnCompleted(MoveTemp(PruneResult));
 	}
 }
 

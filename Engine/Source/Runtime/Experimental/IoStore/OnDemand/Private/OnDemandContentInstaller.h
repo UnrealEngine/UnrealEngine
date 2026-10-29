@@ -208,7 +208,19 @@ class FOnDemandContentInstaller
 			uint64						NewDiskQuota = 0;
 		};
 
-		using FRequestVariant = TVariant<FEmptyVariantState, FInstall, FPurge, FDefrag, FVerify, FResize>;
+		struct FPrune
+		{
+			FPrune(FOnDemandPruneArgs&& InArgs, FOnDemandPruneCompleted&& InOnCompleted)
+				: Args(MoveTemp(InArgs))
+				, OnCompleted(MoveTemp(InOnCompleted)) { }
+
+			FOnDemandPruneArgs			Args;
+			FOnDemandPruneCompleted		OnCompleted;
+			uint64						PrunedSize = 0;
+			uint64						RewrittenSize = 0;
+		};
+
+		using FRequestVariant = TVariant<FEmptyVariantState, FInstall, FPurge, FDefrag, FVerify, FResize, FPrune>;
 
 		FRequest(FOnDemandInstallArgs&& Args, FOnDemandInstallCompleted&& OnCompleted, FOnDemandInstallProgressed&& OnProgress)
 		{
@@ -240,6 +252,11 @@ class FOnDemandContentInstaller
 			Variant.Emplace<FResize>(MoveTemp(Args), MoveTemp(OnCompleted));
 		}
 
+		FRequest(FOnDemandPruneArgs&& Args, FOnDemandPruneCompleted&& OnCompleted)
+		{
+			Variant.Emplace<FPrune>(MoveTemp(Args), MoveTemp(OnCompleted));
+		}
+
 		bool				IsCancelled() const			{ return bCancelled.load(std::memory_order_relaxed); }
 		bool				TryCancel()
 		{ 
@@ -254,17 +271,20 @@ class FOnDemandContentInstaller
 		bool				IsDefrag() const			{ return Variant.IsType<FDefrag>(); }
 		bool				IsVerify() const			{ return Variant.IsType<FVerify>(); }
 		bool				IsResize() const			{ return Variant.IsType<FResize>(); }
+		bool				IsPrune() const				{ return Variant.IsType<FPrune>(); }
 		FInstall&			AsInstall()			{ return Variant.Get<FInstall>(); }
 		FPurge&				AsPurge()			{ return Variant.Get<FPurge>(); }
 		FDefrag&			AsDefrag()			{ return Variant.Get<FDefrag>(); }
 		FVerify&			AsVerify()			{ return Variant.Get<FVerify>(); }
 		FResize&			AsResize()			{ return Variant.Get<FResize>(); }
+		FPrune&				AsPrune()			{ return Variant.Get<FPrune>(); }
 
 		const FInstall&		AsInstall() const { return Variant.Get<FInstall>(); }
 		const FPurge&		AsPurge() const { return Variant.Get<FPurge>(); }
 		const FDefrag&		AsDefrag() const { return Variant.Get<FDefrag>(); }
 		const FVerify&		AsVerify() const { return Variant.Get<FVerify>(); }
 		const FResize&		AsResize() const { return Variant.Get<FResize>(); }
+		const FPrune&		AsPrune() const { return Variant.Get<FPrune>(); }
 
 		TOptional<UE::UnifiedError::FError> ConsumeError();
 
@@ -318,6 +338,7 @@ public:
 	void							EnqueueDefragRequest(FOnDemandDefragArgs&& Args, FOnDemandDefragCompleted&& OnCompleted);
 	void							EnqueueVerifyRequest(FOnDemandVerifyCacheCompleted&& OnCompleted);
 	void							EnqueueResizeRequest(FOnDemandResizeArgs&& Args, FOnDemandResizeCompleted&& OnCompleted);
+	void							EnqueuePruneRequest(FOnDemandPruneArgs&& Args, FOnDemandPruneCompleted&& OnCompleted);
 	void							ReleaseContent(FOnDemandInternalContentHandle& ContentHandle);
 	void							CancelInstallRequest(FSharedInternalInstallRequest InstallRequest);
 	void							UpdateInstallRequestPriority(FSharedInternalInstallRequest InstallRequest, int32 NewPriority);
@@ -342,6 +363,7 @@ private:
 	void							ExecuteDefragRequest(FRequest& Request);
 	void							ExecuteVerifyRequest(FRequest& Request);
 	void							ExecuteResizeRequest(FRequest& Request);
+	void							ExecutePruneRequest(FRequest& Request);
 	void							ProcessDownloadedChunk(
 										const FOnDemandChunkHash& Hash,
 										uint32 RequestId, 
@@ -362,6 +384,7 @@ private:
 	void							CompleteDefragRequest(FRequest& Request);
 	void							CompleteVerifyRequest(FRequest& Request);
 	void							CompleteResizeRequest(FRequest& Request);
+	void							CompletePruneRequest(FRequest& Request);
 	void							Shutdown();
 	void							OnParentPreFork();
 	void							UpdateInstallerPressure();

@@ -9,6 +9,7 @@
 
 #include "Algo/Accumulate.h"
 #include "Algo/Find.h"
+#include "Algo/Sort.h"
 #include "Algo/Transform.h"
 #include "Async/Mutex.h"
 #include "Async/MappedFileHandle.h"
@@ -23,6 +24,7 @@
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
+#include "Hash/CityHash.h"
 #include "IO/IoContainerHeader.h"
 #include "IO/IoChunkId.h"
 #include "IO/IoChunkEncoding.h"
@@ -30,6 +32,7 @@
 #include "IO/PlatformIoDispatcher.h"
 #include "Logging/StructuredLog.h"
 #include "IO/OnDemandError.h"
+#include "Misc/App.h"
 #include "Misc/DateTime.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
@@ -79,6 +82,29 @@
 
 namespace UE::IoStore
 {
+/*
+ * Freeing space in a CAS
+ *
+ * Chunks are appended to the current block until it is full, and blocks are evicted oldest first by creation time.
+ * Space is freed in three ways:
+ *
+ * - Purge (PurgeInternal) deletes whole blocks without referenced chunks, oldest first. Nothing is written.
+ *
+ * - Defrag (Defrag) frees the unreferenced part of blocks that also hold referenced chunks, for example when purging alone
+ *   can't free enough. It moves the referenced chunks into the current block and deletes the blocks they came from. The
+ *   moved chunks join the newest ones, so they are evicted after blocks that were newer than theirs. Eager defrag
+ *   (EagerDefrag) does the same with the chunks an install uses from the oldest blocks, so they outlive the blocks around
+ *   them.
+ *
+ * - Compaction (Compact, used by Prune) drops the chunks that are no longer needed, those of containers that are not
+ *   kept, and keeps the order of eviction. It walks the blocks oldest first and rewrites the kept chunks into a block of
+ *   its own (CompactionBlock), never the current block, dated by the blocks they came from. Data never moves past a block
+ *   it keeps. Blocks with nothing kept are deleted, and a block is only rewritten once enough of it is dropped
+ *   (PruneMinStaleRatio).
+ *
+ * So defrag keeps referenced chunks and makes them young, while compaction keeps every chunk still in use where it was.
+ */
+
 ///////////////////////////////////////////////////////////////////////////////
 namespace CVars
 {
@@ -186,6 +212,32 @@ namespace CVars
 		static const bool Value = CVar_PlatformIoEnabled.GetValueOnAnyThread();
 		return IsPlatformIoDispatcherEnabled() && Value;
 	}
+
+	static TAutoConsoleVariable<FString> CVar_InstallCacheBuildVersion(
+		TEXT("iostore.InstallCacheBuildVersion"),
+		FString(),
+		TEXT("Build version a CAS is pruned for, FApp::GetBuildVersion() if empty. A prune is pending in each CAS until it has been pruned for this version. Read once when the install cache starts, so set it in an ini or on the command line."),
+		ECVF_ReadOnly
+	);
+}
+
+///////////////////////////////////////////////////////////////////////////////
+/** Hash of the running build's version, never 0, which stands for a CAS that has never recorded one. */
+static uint64 GetInstallCacheBuildVersion()
+{
+	static const uint64 BuildVersion = []() -> uint64
+	{
+		FString Version = CVars::CVar_InstallCacheBuildVersion.GetValueOnAnyThread();
+		if (Version.IsEmpty())
+		{
+			Version = FApp::GetBuildVersion();
+		}
+
+		const FTCHARToUTF8 Utf8Version(*Version);
+		const uint64 Hash = CityHash64(Utf8Version.Get(), Utf8Version.Length());
+		return Hash != 0 ? Hash : 1;
+	}();
+	return BuildVersion;
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -409,6 +461,8 @@ struct FCasJournal
 		AddGfpSharedCacheType,
 		// Entries may set a CAS's disk quota. Older builds must reject the journal rather than keep the configured quota.
 		AddDiskQuota,
+		// Entries may record the build a CAS was last pruned for. Older builds must reject the journal rather than drop it.
+		AddBuildVersion,
 
 		LatestPlusOne,
 		Latest = LatestPlusOne - 1
@@ -458,6 +512,7 @@ struct FCasJournal
 			CriticalError,
 			BlockModification,
 			DiskQuota,
+			BuildVersion,
 			// New values must be added at the end
 		};
 
@@ -513,12 +568,24 @@ struct FCasJournal
 		};
 		static_assert(sizeof(FDiskQuota) == 24);
 
+		/** The build the CAS was last pruned for, a hash of the build version. A prune is pending while it differs from the running build's. */
+		struct FBuildVersion
+		{
+			EType					Type = EType::BuildVersion;
+			EOnDemandInstallCasType	CasType = EOnDemandInstallCasType::General;
+			uint8					Pad[6] = { 0 };
+			uint64					BuildVersion = 0;
+			uint8					Pad1[8] = { 0 };
+		};
+		static_assert(sizeof(FBuildVersion) == 24);
+
 		union
 		{
 			FChunkLocation	ChunkLocation;
 			FBlockOperation	BlockOperation;
 			FCriticalError	CriticalError;
 			FDiskQuota		DiskQuota;
+			FBuildVersion	BuildVersion;
 		};
 
 		EType			Type() const { return *reinterpret_cast<const EType*>(this); }
@@ -540,6 +607,7 @@ struct FCasJournal
 		void			BlockDeleted(FCasBlockId BlockId, int64 UtcTicks);
 		void			CriticalError(FCasJournal::EErrorCode ErrorCode);
 		void			DiskQuota(uint64 InDiskQuota);
+		void			BuildVersion(uint64 InBuildVersion);
 
 		int32			EntryCount() const { return IntCastChecked<int32>(EntryData.Num() / FEntry::Size()); }
 
@@ -998,6 +1066,16 @@ void FCasJournal::FTransaction::DiskQuota(uint64 InDiskQuota)
 	});
 }
 
+void FCasJournal::FTransaction::BuildVersion(uint64 InBuildVersion)
+{
+	AddEntry(FEntry::FBuildVersion
+	{
+		.Type = FEntry::EType::BuildVersion,
+		.CasType = CasType,
+		.BuildVersion = InBuildVersion
+	});
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 struct FCasSnapshot
 {
@@ -1018,6 +1096,8 @@ struct FCasSnapshot
 		AddGfpSharedCacheType,
 		// CAS states may hold a disk quota set at runtime. Older builds must reject the snapshot rather than keep the configured quota.
 		AddDiskQuota,
+		// CAS states may hold the build they were last pruned for
+		AddBuildVersion,
 
 		LatestPlusOne,
 		Latest = LatestPlusOne - 1
@@ -1114,6 +1194,11 @@ struct FCasSnapshot
 				Ar << InCasState.DiskQuota;
 			}
 
+			if (Ar.CustomVer(FCasSnapshot::CustomVersionGuid) >= static_cast<int32>(EVersion::AddBuildVersion))
+			{
+				Ar << InCasState.BuildVersion;
+			}
+
 			return Ar;
 		}
 
@@ -1124,6 +1209,8 @@ struct FCasSnapshot
 		EOnDemandInstallCasType				CasType{ EOnDemandInstallCasType::None };
 		/** Disk quota set at runtime, 0 if the configured DiskQuota applies. */
 		uint64								DiskQuota = 0;
+		/** Build version hash the CAS was last pruned for, 0 if never recorded. */
+		uint64								BuildVersion = 0;
 	};
 
 	static TResult<FCasSnapshot>		FromJournal(const FString& JournalFile, FCasSnapshot&& BaseSnapshot);
@@ -1239,6 +1326,7 @@ struct FCas
 									TConstArrayView<FCasMetadata> ChunkMetadata,
 									TFunctionRef<void(const FCasAddr&, const FCasLocation&, FCasMetadata)> OutAddrs);
 	int64						GetBlockCreationUtcTicks(FCasBlockId BlockId) const;
+	uint64						GetBlockSize(FCasBlockId BlockId) const;
 	uint64						GetBlockInfo(FCasBlockInfoMap& OutBlockInfo) const;
 	uint64						GetTotalBlockSize() const;
 	FBlockFileSizes				FindAllBlockFiles() const;
@@ -1332,12 +1420,18 @@ TResult<FCasSnapshot> FCasSnapshot::FromJournal(const FString& JournalFile, FCas
 	TOptional<TMap<FCasBlockId, FBlock>>	BlockMapByType[EOnDemandInstallCasType::Count];
 	TOptional<FCasBlockId>					CurrentBlockIdByType[EOnDemandInstallCasType::Count];
 	TOptional<uint64>						DiskQuotaByType[EOnDemandInstallCasType::Count];
+	TOptional<uint64>						BuildVersionByType[EOnDemandInstallCasType::Count];
 
 	for (FCasState& BaseState : BaseSnapshot.CasState)
 	{
 		if (BaseState.DiskQuota > 0)
 		{
 			DiskQuotaByType[BaseState.CasType] = BaseState.DiskQuota;
+		}
+
+		if (BaseState.BuildVersion != 0)
+		{
+			BuildVersionByType[BaseState.CasType] = BaseState.BuildVersion;
 		}
 
 		FCas::FLookup&				CasLookup = CasLookupByType[BaseState.CasType].Emplace();
@@ -1368,7 +1462,7 @@ TResult<FCasSnapshot> FCasSnapshot::FromJournal(const FString& JournalFile, FCas
 
 	FResult ReplayResult = FCasJournal::Replay(
 		JournalFile,
-		[&JournalFile, &CasLookupByType, &CasMetadataLookupByType, &BlockMapByType, &CurrentBlockIdByType, &DiskQuotaByType](const FCasJournal::FEntry& JournalEntry) -> FResult
+		[&JournalFile, &CasLookupByType, &CasMetadataLookupByType, &BlockMapByType, &CurrentBlockIdByType, &DiskQuotaByType, &BuildVersionByType](const FCasJournal::FEntry& JournalEntry) -> FResult
 		{
 			EOnDemandInstallCasType		CasType = JournalEntry.CasType();
 			if (CasType >= EOnDemandInstallCasType::Count)
@@ -1444,6 +1538,11 @@ TResult<FCasSnapshot> FCasSnapshot::FromJournal(const FString& JournalFile, FCas
 				DiskQuotaByType[CasType] = JournalEntry.DiskQuota.DiskQuota;
 				break;
 			}
+			case FCasJournal::FEntry::EType::BuildVersion:
+			{
+				BuildVersionByType[CasType] = JournalEntry.BuildVersion.BuildVersion;
+				break;
+			}
 			};
 
 			return MakeValue();
@@ -1481,6 +1580,11 @@ TResult<FCasSnapshot> FCasSnapshot::FromJournal(const FString& JournalFile, FCas
 		if (DiskQuotaByType[CasType].IsSet())
 		{
 			Snapshot.FindOrAddCasState(CasType).DiskQuota = DiskQuotaByType[CasType].GetValue();
+		}
+
+		if (BuildVersionByType[CasType].IsSet())
+		{
+			Snapshot.FindOrAddCasState(CasType).BuildVersion = BuildVersionByType[CasType].GetValue();
 		}
 	}
 
@@ -2417,6 +2521,14 @@ int64 FCas::GetBlockCreationUtcTicks(FCasBlockId BlockId) const
 	return BlockState.CreationUtcTicks;
 }
 
+uint64 FCas::GetBlockSize(FCasBlockId BlockId) const
+{
+	TUniqueLock Lock(Mutex);
+
+	const FCasBlockState* BlockState = BlockIds.Find(BlockId);
+	return BlockState ? uint64(BlockState->Size) : 0;
+}
+
 uint64 FCas::GetBlockInfo(FCasBlockInfoMap& OutBlockInfo) const
 {
 	uint64 TotalSize = 0;
@@ -2798,6 +2910,11 @@ FResult FCas::ApplyJournalEntry(const FCasJournal::FEntry& JournalEntry)
 		// Applied by FOnDemandInstallCache, the CAS does not enforce its quota
 		break;
 	}
+	case FCasJournal::FEntry::EType::BuildVersion:
+	{
+		// Tracked by FOnDemandInstallCache
+		break;
+	}
 	};
 
 	return MakeValue();
@@ -2817,6 +2934,10 @@ public:
 class FOnDemandInstallCache final
 	: public IOnDemandInstallCache 
 {
+#if WITH_IOSTORE_ONDEMAND_TESTS
+	friend struct FOnDemandInstallCacheTestAccess;
+#endif
+
 	using FSharedBackendContextRef	= TSharedRef<const FIoDispatcherBackendContext>;
 	using FSharedBackendContext		= TSharedPtr<const FIoDispatcherBackendContext>;
 
@@ -2947,6 +3068,14 @@ private:
 			TotalSize = 0;
 		}
 
+		/** Creation time of the next block a flush creates for these chunks */
+		int64 TakeNewBlockUtcTicks() const
+		{
+			// Each block gets a later time than the one before, so blocks created by one flush keep their order
+			LastNewBlockUtcTicks = NewBlockUtcTicks > 0 ? NewBlockUtcTicks++ : FDateTime::UtcNow().GetTicks();
+			return LastNewBlockUtcTicks;
+		}
+
 		void Dequeue(int32 Num)
 		{
 			check(Chunks.Num() == ChunkAddrs.Num());
@@ -2987,6 +3116,13 @@ private:
 		TArray<int64>			CreationUtcTicks;
 		uint64					TotalSize = 0;
 		uint64					MaxSize = 0;
+		// Creation time given to the next block created to hold these chunks, now if 0. Compaction dates the blocks it
+		// writes by the blocks their chunks came from, so they keep their place in the eviction order.
+		mutable int64			NewBlockUtcTicks = 0;
+		// Creation time of the last block created to hold these chunks, 0 if none
+		mutable int64			LastNewBlockUtcTicks = 0;
+		// Flush to FCacheState::CompactionBlock, which is never journaled as current, instead of the current block
+		bool					bCompactionOutput = false;
 		mutable FSharedMutex	SharedMutex;
 		bool					bChunkCreationTimeEnabled = false;
 	};
@@ -2998,12 +3134,19 @@ private:
 		FCas						Cas;
 		FPendingChunks				PendingChunks;
 		std::atomic<FCasBlockId>	CurrentBlock{ FCasBlockId::Invalid };
+		// The block compaction is appending to, if any. Not the current block, but written to like it.
+		std::atomic<FCasBlockId>	CompactionBlock{ FCasBlockId::Invalid };
 		FSharedMutex				PurgeDefragMutex;
 		// Use GetDiskQuota and StoreDiskQuota
 		std::atomic<uint64>			DiskQuota{ 0 };
 		// Configured DiskQuota. The starting quota, the smallest that can be set at runtime, and the quota after a reset.
 		uint64						MinDiskQuota{ 0 };
+		// Hash of the build version the CAS was last pruned for, 0 if it never recorded one. Written on startup, reset
+		// or prune, and only compared, so relaxed accesses are enough.
+		std::atomic<uint64>			BuildVersion{ 0 };
 		uint32						EagerDefragBlockCount{ 0 };
+		// See FOnDemandInstallCasConfig::PruneMinStaleRatio
+		float						PruneMinStaleRatio{ 0.0f };
 		FString						StorageCategory;
 #if UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
 		FMutex						CurrentBlockWriteMutex;
@@ -3016,9 +3159,12 @@ private:
 		// The disk quota less one MaxBlockSize kept free for defrag
 		uint64						GetMaxCacheSize() const { return GetMaxCacheSize(GetDiskQuota()); }
 		uint64						GetMaxCacheSize(uint64 InDiskQuota) const { return InDiskQuota - Cas.GetMaxBlockSize(); }
+		// The MMap CAS can't be pruned, so it never has a prune pending
+		bool						IsPrunePending() const { return Cas.GetType() != EOnDemandInstallCasType::MMap && BuildVersion.load(std::memory_order_relaxed) != GetInstallCacheBuildVersion(); }
+		bool						IsBlockBeingWritten(FCasBlockId BlockId) const { return BlockId == CurrentBlock.load() || BlockId == CompactionBlock.load(); }
 	};
 
-	/** A chunk that defrag moves out of a block */
+	/** A chunk that defrag or compaction moves out of a block */
 	struct FDefragBlockReferencedChunk
 	{
 		FOnDemandChunkHash	Hash;
@@ -3027,7 +3173,7 @@ private:
 		uint32				DiskSize = 0;
 	};
 
-	/** A block that defrag rewrites, with the chunks that are moved out of it before it is deleted */
+	/** A block that defrag or compaction rewrites, with the chunks that are moved out of it before it is deleted */
 	struct FDefragBlock
 	{
 		FCasBlockId BlockId;
@@ -3043,6 +3189,15 @@ private:
 			, EvictionSize(ensure(InBlockInfo.RefSize <= InBlockInfo.UsedSize) ? InBlockInfo.UsedSize - InBlockInfo.RefSize : 0)
 		{ }
 	};
+
+	/** The chunks a compaction keeps, by the block they are in */
+	struct FLiveBlock
+	{
+		uint64 LiveSize = 0;
+		TArray<FDefragBlockReferencedChunk> Chunks;
+		TArray<FCasMetadata> ChunkMetadata;
+	};
+	using FLiveBlockMap = TMap<FCasBlockId, FLiveBlock>;
 
 	/** What writing one dedicated CAS block cost. Populated even when the write fails part way through. */
 	struct FDedicatedBlockWrite
@@ -3092,6 +3247,8 @@ public:
 	virtual FResult								DefragAll(EOnDemandInstallCasType CasType, const uint64* BytesToFree = nullptr) override;
 	virtual FResult								SetDiskQuota(EOnDemandInstallCasType CasType, TOptional<uint64> DiskQuota, uint64& OutOldDiskQuota, uint64& OutNewDiskQuota) override;
 	virtual TOptional<uint64>					GetDiskQuota(EOnDemandInstallCasType CasType) const override;
+	virtual FResult								Prune(EOnDemandInstallCasType CasType, TConstArrayView<FString> MountIds, uint64& OutPrunedSize, uint64& OutRewrittenSize) override;
+	virtual bool								IsPrunePending(EOnDemandInstallCasType CasType) const override;
 	virtual TStaticArray<FOnDemandInstallCacheEstimate, EOnDemandInstallCasType::Count> EstimateInstall(
 													const TStaticArray<uint64, EOnDemandInstallCasType::Count>& DownloadSizeByCasType,
 													const TStaticArray<uint64, EOnDemandInstallCasType::Count>& InFlightSizeByCasType) override;
@@ -3128,7 +3285,29 @@ private:
 													FDefragBlock& DefragBlock,
 													FPendingChunks& DefragPendingChunks,
 													uint64 TotalCachedBytes,
-													uint64 RequestedBytes);
+													uint64 RequestedBytes,
+													bool bFromDefrag = true);
+	void										CollectLiveChunks(
+													const FCacheState& CacheState,
+													const TArray<FSharedOnDemandContainer>& Containers,
+													const TArray<TBitArray<>>& IsChunkEntryKept,
+													FLiveBlockMap& OutLiveBlocks) const;
+	FResult										Compact(
+													FCacheState& CacheState,
+													FLiveBlockMap& LiveBlocks,
+													double MinStaleRatio,
+													uint64& OutFreedBytes,
+													uint64& OutRewrittenBytes);
+	FResult										FlushPendingChunksForPrune(FCacheState& CacheState);
+	FResult										PruneContainers(
+													FCacheState& CacheState,
+													TArray<FSharedOnDemandContainer>&& Containers,
+													TArray<TBitArray<>>&& IsChunkEntryKept,
+													TConstArrayView<FSharedOnDemandContainer> ListedContainers,
+													TConstArrayView<FString> MountIds,
+													uint64& OutPrunedSize,
+													uint64& OutRewrittenSize);
+	FResult										CommitBuildVersion(FCacheState& CacheState);
 	bool										Resolve(FIoRequestImpl* Request);
 	bool										ResolveFromCas(FCacheState& CacheState, FIoRequestImpl* Request);
 	void										CompleteRequest(FIoRequestImpl* Request, EIoErrorCode Status);
@@ -3218,6 +3397,7 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 		FPathViews::Append(CasDirectory, CacheDirectory, CasConfig.CasSubdirectory);
 
 		CacheState.EagerDefragBlockCount = CasConfig.EagerDefragBlockCount;
+		CacheState.PruneMinStaleRatio = CasConfig.PruneMinStaleRatio;
 		const int32 CVarEagerDefragBlockCount = CVarEagerDefragBlockCountByType[CasConfig.Type];
 
 		const uint64 MaxBlockCount = (CasConfig.DiskQuota - CacheState.Cas.GetMaxBlockSize()) / CasConfig.MaxBlockSize;
@@ -3321,6 +3501,7 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 					{
 						ApplyDiskQuota(CacheState, SnapshotCasState->DiskQuota);
 					}
+					CacheState.BuildVersion.store(SnapshotCasState->BuildVersion, std::memory_order_relaxed);
 					CacheState.Cas.LoadSnapshot(MoveTemp(*SnapshotCasState));
 				}
 			}
@@ -3384,6 +3565,11 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 				ApplyDiskQuota(*CacheState, JournalEntry.DiskQuota.DiskQuota);
 				break;
 			}
+			case FCasJournal::FEntry::EType::BuildVersion:
+			{
+				CacheState->BuildVersion.store(JournalEntry.BuildVersion.BuildVersion, std::memory_order_relaxed);
+				break;
+			}
 			};
 
 			return Result;
@@ -3441,6 +3627,17 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 		for (FCacheState& CacheState : CacheStates)
 		{
 			CacheState.Cas.Compact();
+
+			// An empty CAS holds nothing to prune
+			if (CacheState.IsPrunePending() && CacheState.Cas.GetTotalBlockSize() == 0)
+			{
+				if (FResult Result = CommitBuildVersion(CacheState); Result.HasError())
+				{
+					UE_LOGFMT(LogIoStoreOnDemand, Warning, "Failed to record the build version of empty install cache CAS {CasType}, error: {Error}",
+						LexToString(CacheState.Cas.GetType()), Result.GetError());
+				}
+			}
+			UE_CLOGF(CacheState.IsPrunePending(), LogIoStoreOnDemand, Log, "Install cache CAS %ls has not been pruned for this build", LexToString(CacheState.Cas.GetType()));
 			UE_LOGF(LogIoStoreOnDemand, Log, "Install cache CAS %ls DiskQuota=%.2lf MiB, MaxCacheSize=%.2lf MiB without defragmentation space",
 				LexToString(CacheState.Cas.GetType()), ToMiB(CacheState.GetDiskQuota()), ToMiB(CacheState.GetMaxCacheSize()));
 		}
@@ -3918,7 +4115,7 @@ bool FOnDemandInstallCache::ResolveFromCas(FCacheState& CacheState, FIoRequestIm
 	TRACE_IOSTORE_BACKEND_REQUEST_STARTED(Request, this);
 
 #if UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
-	const bool bIsLocationInCurrentBlock = CasLoc.BlockId == CacheState.CurrentBlock;
+	const bool bIsLocationInCurrentBlock = CacheState.IsBlockBeingWritten(CasLoc.BlockId);
 	if (bIsLocationInCurrentBlock)
 	{
 		// The current block may have open writes which may cause async reads to fail
@@ -3984,7 +4181,7 @@ bool FOnDemandInstallCache::ResolveFromCas(FCacheState& CacheState, FIoRequestIm
 
 	if (CVars::IsPlatformIoEnabled())
 	{
-		const bool bAllowWrite					= CasLoc.BlockId == CacheState.CurrentBlock;
+		const bool bAllowWrite					= CacheState.IsBlockBeingWritten(CasLoc.BlockId);
 		TResult<FIoFileHandle> FileOpenResult	= CacheState.Cas.BeginRead(CasLoc.BlockId, bAllowWrite);
 
 		if (FileOpenResult.HasError())
@@ -5438,8 +5635,10 @@ FResult FOnDemandInstallCache::Reset()
 		}
 
 		CacheState.CurrentBlock = FCasBlockId::Invalid;
-		// The persisted quota was deleted with the journal and snapshot
+		// The persisted quota and build version were deleted with the journal and snapshot. The constructor records the
+		// build version again once the cache is open, as the CAS is empty.
 		ApplyDiskQuota(CacheState, CacheState.MinDiskQuota);
+		CacheState.BuildVersion.store(0, std::memory_order_relaxed);
 	}
 	UpdateStorageCategoryQuotas();
 
@@ -5792,15 +5991,16 @@ FResult FOnDemandInstallCache::PurgeInternal(
 }
 
 /**
- * Move the chunks listed in DefragBlock into the current block, flushing them with DefragPendingChunks, and then delete
- * the block. TotalCachedBytes and RequestedBytes are for the error state.
+ * Move the chunks listed in DefragBlock to DefragPendingChunks' output block, which is created with
+ * DefragPendingChunks.NewBlockUtcTicks if needed, and then delete the block. bFromDefrag is for stats.
  */
 FResult FOnDemandInstallCache::RewriteDefragBlock(
 	FCacheState& CacheState,
 	FDefragBlock& DefragBlock,
 	FPendingChunks& DefragPendingChunks,
 	const uint64 TotalCachedBytes,
-	const uint64 RequestedBytes)
+	const uint64 RequestedBytes,
+	const bool bFromDefrag)
 {
 	using namespace UE::IoStore::OnDemand;
 
@@ -5957,14 +6157,12 @@ FResult FOnDemandInstallCache::RewriteDefragBlock(
 		return Result;
 	}
 
-	constexpr bool bFromDefragTrue = true;
 	FOnDemandInstallCacheStats::OnBlockDeleted(
-		CacheState.Cas.GetType(), DefragBlock.CreationTime, RemovedChunkCreationTicks, DefragBlock.EvictionSize, bFromDefragTrue);
+		CacheState.Cas.GetType(), DefragBlock.CreationTime, RemovedChunkCreationTicks, DefragBlock.EvictionSize, bFromDefrag);
 
 	Transaction.BlockDeleted(DefragBlock.BlockId, FDateTime::UtcNow().GetTicks());
 
 	return FCasJournal::Commit(MoveTemp(Transaction));
-
 }
 
 FResult FOnDemandInstallCache::Defrag(
@@ -6279,6 +6477,459 @@ FResult FOnDemandInstallCache::Defrag(
 	return Result;
 }
 
+void FOnDemandInstallCache::CollectLiveChunks(
+	const FCacheState& CacheState,
+	const TArray<FSharedOnDemandContainer>& Containers,
+	const TArray<TBitArray<>>& IsChunkEntryKept,
+	FLiveBlockMap& OutLiveBlocks) const
+{
+	check(Containers.Num() == IsChunkEntryKept.Num());
+
+	// The same chunk can be in several containers but is only stored once
+	TSet<FCasAddr> VisitedChunks;
+	for (int32 Index = 0; const FSharedOnDemandContainer& Container : Containers)
+	{
+		const TBitArray<>& IsKept = IsChunkEntryKept[Index++];
+		for (int32 EntryIndex = 0; const FOnDemandChunkEntry& Entry : Container->ChunkEntries)
+		{
+			const FIoChunkId& ChunkId = Container->ChunkIds[EntryIndex];
+			if (IsKept[EntryIndex++] == false)
+			{
+				continue;
+			}
+
+			FCasMetadata ChunkMetadata;
+			const FCasLocation Loc = CacheState.Cas.FindChunk(Entry.Hash, ChunkMetadata);
+			if (Loc.IsValid() == false)
+			{
+				continue;
+			}
+
+			bool bAlreadyVisited = false;
+			VisitedChunks.Add(Entry.Hash, &bAlreadyVisited);
+			if (bAlreadyVisited)
+			{
+				continue;
+			}
+
+			FLiveBlock& LiveBlock = OutLiveBlocks.FindOrAdd(Loc.BlockId);
+			LiveBlock.Chunks.Add(FDefragBlockReferencedChunk
+			{
+				.Hash = Entry.Hash,
+				.ChunkId = ChunkId, // May not be unique, just keep the first found for debugging purposes
+				.BlockOffset = Loc.BlockOffset,
+				.DiskSize = Entry.GetDiskSize(),
+			});
+			if (CacheState.Cas.IsChunkCreationTimeEnabled())
+			{
+				LiveBlock.ChunkMetadata.Add(ChunkMetadata);
+			}
+			LiveBlock.LiveSize += Entry.GetDiskSize();
+		}
+	}
+}
+
+/** What order-preserving compaction does with a block */
+enum class ECompactStep : uint8
+{
+	// Nothing in the block is kept
+	Delete,
+	// The kept chunks are appended to the open output block and the block is deleted
+	Rewrite,
+	// The block is left as it is, which seals the open output block
+	Keep,
+};
+
+struct FCompactBlock
+{
+	FCasBlockId	BlockId;
+	uint64		FileSize = 0;
+	// Bytes of chunks that are kept
+	uint64		LiveSize = 0;
+	// Whether a fully kept block may be merged into a small output block. Not the current block, which later installs append to.
+	bool		bCanMerge = true;
+};
+
+/**
+ * Decide what compaction does with each block, walking Blocks from oldest to newest. Data only ever moves into a block
+ * that is no older than the blocks it came from, and never past a block that is kept, so blocks keep their order of
+ * eviction.
+ *
+ * A block with nothing kept is deleted. A block with at least MinStaleRatio of its bytes not kept is rewritten into the
+ * open output block. Any other block is kept, which seals the output block, unless the output block is below
+ * MinBlockSize and the block fits in it whole. Rewriting it then saves leaving a small block behind.
+ *
+ * Step does the work and sets OutOutputSize to the bytes in the open output block afterwards, 0 if none is open. A block
+ * rollover can leave it below the bytes rewritten so far, and Keep seals the output block.
+ *
+ * @param MinStaleRatio	Fraction of a block that must not be kept for it to be rewritten. 0 rewrites any block with bytes not kept.
+ * @param OutFreedBytes	Bytes freed, the size of deleted blocks less the bytes rewritten from them.
+ */
+static FResult CompactBlocksInOrder(
+	TConstArrayView<FCompactBlock> Blocks,
+	uint64 MinBlockSize,
+	uint64 MaxBlockSize,
+	double MinStaleRatio,
+	TFunctionRef<FResult(const FCompactBlock& Block, ECompactStep Step, uint64& OutOutputSize)> Step,
+	uint64& OutFreedBytes)
+{
+	OutFreedBytes = 0;
+
+	uint64 OutputSize = 0;
+	for (const FCompactBlock& Block : Blocks)
+	{
+		const uint64 LiveSize	= FMath::Min(Block.LiveSize, Block.FileSize);
+		const uint64 StaleSize	= Block.FileSize - LiveSize;
+		ECompactStep BlockStep	= ECompactStep::Keep;
+		if (LiveSize == 0)
+		{
+			BlockStep = ECompactStep::Delete;
+		}
+		else if (StaleSize > 0 && double(StaleSize) >= MinStaleRatio * double(Block.FileSize))
+		{
+			BlockStep = ECompactStep::Rewrite;
+		}
+		else if (Block.bCanMerge && OutputSize > 0 && OutputSize < MinBlockSize && OutputSize + Block.FileSize <= MaxBlockSize)
+		{
+			BlockStep = ECompactStep::Rewrite;
+		}
+
+		if (FResult Result = Step(Block, BlockStep, OutputSize); Result.HasError())
+		{
+			return Result;
+		}
+
+		if (BlockStep != ECompactStep::Keep)
+		{
+			OutFreedBytes += Block.FileSize - LiveSize;
+		}
+	}
+
+	return MakeValue();
+}
+
+/**
+ * Compact a non-MMap CAS, keeping the chunks in LiveBlocks and dropping everything else. Rewritten chunks go to blocks
+ * of their own, dated no earlier than the blocks they came from and later than every block walked before them, so every
+ * block keeps its place in the eviction order. Those blocks are never made current, so the journal's current block only
+ * changes if compaction deletes it, and a later flush then starts a new one.
+ */
+FResult FOnDemandInstallCache::Compact(
+	FCacheState& CacheState,
+	FLiveBlockMap& LiveBlocks,
+	double MinStaleRatio,
+	uint64& OutFreedBytes,
+	uint64& OutRewrittenBytes)
+{
+	using namespace UE::IoStore::OnDemand;
+
+	// MMap CAS blocks can't be rewritten while mapped. Defrag waits for them with SetPendingDefrag, compaction does not.
+	check(CacheState.Cas.GetType() != EOnDemandInstallCasType::MMap);
+
+	OutFreedBytes		= 0;
+	OutRewrittenBytes	= 0;
+
+	FCasBlockInfoMap	BlockInfo;
+	const uint64		TotalCachedBytes = CacheState.Cas.GetBlockInfo(BlockInfo);
+
+	TArray<FCompactBlock> Blocks;
+	Blocks.Reserve(BlockInfo.Num());
+	for (const TPair<FCasBlockId, FCasBlockInfo>& Kv : BlockInfo)
+	{
+		const FLiveBlock* LiveBlock = LiveBlocks.Find(Kv.Key);
+		const uint64 LiveSize = LiveBlock ? LiveBlock->LiveSize : 0;
+		ensureMsgf(LiveSize <= Kv.Value.FileSize, TEXT("CAS %s block %u holds %" UINT64_FMT " kept bytes but is %" UINT64_FMT " bytes"),
+			LexToString(CacheState.Cas.GetType()), Kv.Key.Id, LiveSize, Kv.Value.FileSize);
+		Blocks.Add(FCompactBlock
+		{ 
+			.BlockId = Kv.Key,
+			.FileSize = Kv.Value.FileSize,
+			.LiveSize = LiveSize,
+			.bCanMerge = Kv.Key != CacheState.CurrentBlock.load()
+		});
+	}
+
+	// Oldest first. The current block holds the newest chunks, so it is walked last whatever its creation time.
+	const FCasBlockId CurrentBlock = CacheState.CurrentBlock;
+	Algo::Sort(Blocks, [&BlockInfo, CurrentBlock](const FCompactBlock& LHS, const FCompactBlock& RHS)
+	{
+		if ((LHS.BlockId == CurrentBlock) != (RHS.BlockId == CurrentBlock))
+		{
+			return RHS.BlockId == CurrentBlock;
+		}
+		const int64 LHSTime = BlockInfo.FindChecked(LHS.BlockId).CreationTime;
+		const int64 RHSTime = BlockInfo.FindChecked(RHS.BlockId).CreationTime;
+		return LHSTime != RHSTime ? LHSTime < RHSTime : LHS.BlockId.Id < RHS.BlockId.Id;
+	});
+
+	FPendingChunks DefragPendingChunks;
+	DefragPendingChunks.Configure(CacheState.PendingChunks.MaxSize, CacheState.Cas.IsChunkCreationTimeEnabled());
+	DefragPendingChunks.bCompactionOutput = true;
+	check(CacheState.CompactionBlock.load().IsValid() == false);
+
+	auto SealOutputBlock = [&CacheState]()
+	{
+		if (const FCasBlockId OutputBlock = CacheState.CompactionBlock; OutputBlock.IsValid())
+		{
+			CacheState.Cas.EndWrite(OutputBlock);
+			CacheState.CompactionBlock = FCasBlockId::Invalid;
+		}
+	};
+
+	// The newest creation time walked or given to a block so far
+	int64 NewestCreationTime = 0;
+	bool bChanged = false;
+
+	auto Step = [this, &CacheState, &BlockInfo, &LiveBlocks, &DefragPendingChunks, &SealOutputBlock, &NewestCreationTime, &bChanged,
+		&OutRewrittenBytes, TotalCachedBytes](const FCompactBlock& Block, ECompactStep BlockStep, uint64& OutOutputSize) -> FResult
+	{
+		const FCasBlockInfo& Info = BlockInfo.FindChecked(Block.BlockId);
+
+		if (BlockStep == ECompactStep::Keep)
+		{
+			SealOutputBlock();
+			NewestCreationTime = FMath::Max(NewestCreationTime, Info.CreationTime);
+			OutOutputSize = 0;
+			return MakeValue();
+		}
+
+		FDefragBlock DefragBlock(Block.BlockId, Info);
+		DefragBlock.EvictionSize = Block.FileSize - FMath::Min(Block.LiveSize, Block.FileSize);
+
+		if (BlockStep == ECompactStep::Rewrite)
+		{
+			// The kept chunks are written before the block is deleted, which the block kept free for defrag covers
+			if (const uint64 TotalBlockSize = CacheState.Cas.GetTotalBlockSize(); TotalBlockSize > CacheState.GetMaxCacheSize())
+			{
+				FInstallCacheErrorState State = MakeInstallCacheErrorState(CacheState, TotalBlockSize, TotalCachedBytes);
+				return MakeError(InstallCachePruneError_OverQuota(CacheState.Cas.GetType(), CacheState.GetMaxCacheSize(), MoveTemp(State)));
+			}
+
+			FLiveBlock& LiveBlock = LiveBlocks.FindChecked(Block.BlockId);
+			DefragBlock.ReferencedChunks = MoveTemp(LiveBlock.Chunks);
+			DefragBlock.ReferencedChunkMetadata = MoveTemp(LiveBlock.ChunkMetadata);
+
+			// A block created for these chunks is no older than the block they come from, and newer than every block
+			// walked before it, even one created in the same tick. It can tie with, or be dated one tick after, a later
+			// block from that tick.
+			DefragPendingChunks.NewBlockUtcTicks = FMath::Max(Info.CreationTime, NewestCreationTime + 1);
+		}
+
+		bChanged = true;
+		// A block deleted whole is evicted, one whose chunks are moved is defragmented
+		const bool bFromDefrag = BlockStep == ECompactStep::Rewrite;
+		FResult Result = RewriteDefragBlock(CacheState, DefragBlock, DefragPendingChunks, TotalCachedBytes, TotalCachedBytes, bFromDefrag);
+
+		if (CacheState.Cas.ContainsBlock(Block.BlockId) == false)
+		{
+			// The journal clears its current block with the BlockDeleted entry, so a later flush starts a new block
+			FCasBlockId MaybeCurrentBlock = Block.BlockId;
+			CacheState.CurrentBlock.compare_exchange_strong(MaybeCurrentBlock, FCasBlockId::Invalid);
+		}
+
+		if (BlockStep == ECompactStep::Rewrite)
+		{
+			// Newest of the blocks walked so far and the last block created for their chunks
+			NewestCreationTime	= FMath::Max3(NewestCreationTime, Info.CreationTime, DefragPendingChunks.LastNewBlockUtcTicks);
+			OutRewrittenBytes	+= Result.HasValue() ? Block.LiveSize : 0;
+		}
+
+		// 0 if no output block is open
+		OutOutputSize = CacheState.Cas.GetBlockSize(CacheState.CompactionBlock);
+		return Result;
+	};
+
+	FResult Result = CompactBlocksInOrder(
+		Blocks, CacheState.Cas.GetMinBlockSize(), CacheState.Cas.GetMaxBlockSize(), MinStaleRatio, Step, OutFreedBytes);
+	SealOutputBlock();
+
+	if (Result.HasError())
+	{
+		// The block that failed may or may not have been deleted, so go by what is left
+		const uint64 TotalBlockSize = CacheState.Cas.GetTotalBlockSize();
+		OutFreedBytes = TotalCachedBytes > TotalBlockSize ? TotalCachedBytes - TotalBlockSize : 0;
+	}
+
+	UE_CLOGF(bChanged, LogIoStoreOnDemand, Display, "Compacted CAS %ls, freed %.2lf MiB of %.2lf MiB, rewrote %.2lf MiB",
+		LexToString(CacheState.Cas.GetType()), ToMiB(OutFreedBytes), ToMiB(TotalCachedBytes), ToMiB(OutRewrittenBytes));
+
+	return Result;
+}
+
+FResult FOnDemandInstallCache::CommitBuildVersion(FCacheState& CacheState)
+{
+	const uint64 BuildVersion = GetInstallCacheBuildVersion();
+
+	FCasJournal::FTransaction Transaction = FCasJournal::Begin(CacheState.Cas.GetType(), GetJournalFilename());
+	Transaction.BuildVersion(BuildVersion);
+	if (FResult Result = FCasJournal::Commit(MoveTemp(Transaction)); Result.HasError())
+	{
+		return Result;
+	}
+
+	CacheState.BuildVersion.store(BuildVersion, std::memory_order_relaxed);
+	return MakeValue();
+}
+
+FResult FOnDemandInstallCache::Prune(EOnDemandInstallCasType CasType, TConstArrayView<FString> MountIds, uint64& OutPrunedSize, uint64& OutRewrittenSize)
+{
+	using namespace UE::IoStore::OnDemand;
+
+	OutPrunedSize		= 0;
+	OutRewrittenSize	= 0;
+
+	FCacheState* CacheState = GetCacheState(CasType);
+	if (CacheState == nullptr)
+	{
+		return MakeCasError<void>(
+			CasType, ECasErrorCode::None, EIoErrorCode::InvalidParameter, FString::Printf(TEXT("CAS %s is not configured"), LexToString(CasType)));
+	}
+
+	if (CasType == EOnDemandInstallCasType::MMap)
+	{
+		return MakeCasError<void>(
+			CasType, ECasErrorCode::None, EIoErrorCode::InvalidParameter, FString::Printf(TEXT("CAS %s can't be pruned"), LexToString(CasType)));
+	}
+
+	if (FResult Result = FlushPendingChunksForPrune(*CacheState); Result.HasError())
+	{
+		return Result;
+	}
+
+	TUniqueLock Lock(CacheState->PurgeDefragMutex);
+
+	TArray<FSharedOnDemandContainer>	Containers;
+	TArray<TBitArray<>>					ReferencedChunkEntries;
+	IoStore.GetReferencedContent(Containers, ReferencedChunkEntries);
+
+	// A container still being mounted with one of the MountIds would have its chunks dropped
+	TArray<FSharedOnDemandContainer> ListedContainers;
+	if (FIoStatus Status = IoStore.GetContainersWithMountIds(MountIds, ListedContainers); Status.IsOk() == false)
+	{
+		return MakeCasError<void>(
+			CasType, ECasErrorCode::None, Status.GetErrorCode(), FString::Printf(TEXT("Not pruning CAS %s, %s"), LexToString(CasType), *Status.ToString()));
+	}
+
+	return PruneContainers(*CacheState, MoveTemp(Containers), MoveTemp(ReferencedChunkEntries), ListedContainers, MountIds, OutPrunedSize, OutRewrittenSize);
+}
+
+/**
+ * Chunks still in the pending buffer have no CAS location, so compaction can't drop them. Flush them before pruning.
+ * Call it before taking PurgeDefragMutex, as flushing to a full cache purges.
+ */
+FResult FOnDemandInstallCache::FlushPendingChunksForPrune(FCacheState& CacheState)
+{
+	bool bHasPendingChunks = false;
+	{
+		TSharedLock PendingLock(CacheState.PendingChunks.SharedMutex);
+		bHasPendingChunks = CacheState.PendingChunks.IsEmpty() == false;
+	}
+	return bHasPendingChunks ? FlushCas(CacheState) : MakeValue();
+}
+
+/**
+ * Prune, keeping the chunk entries set in IsChunkEntryKept and every chunk entry of ListedContainers.
+ * @param Containers		The containers GetReferencedContent returned.
+ * @param IsChunkEntryKept	For each of Containers, the referenced chunk entries GetReferencedContent returned.
+ * @param ListedContainers	The containers GetContainersWithMountIds returned for MountIds.
+ * Fails without changing anything if MountIds is empty or names a MountId without a container.
+ */
+FResult FOnDemandInstallCache::PruneContainers(
+	FCacheState& CacheState,
+	TArray<FSharedOnDemandContainer>&& Containers,
+	TArray<TBitArray<>>&& IsChunkEntryKept,
+	TConstArrayView<FSharedOnDemandContainer> ListedContainers,
+	TConstArrayView<FString> MountIds,
+	uint64& OutPrunedSize,
+	uint64& OutRewrittenSize)
+{
+	using namespace UE::IoStore::OnDemand;
+
+	check(Containers.Num() == IsChunkEntryKept.Num());
+
+	OutPrunedSize		= 0;
+	OutRewrittenSize	= 0;
+
+	const EOnDemandInstallCasType CasType = CacheState.Cas.GetType();
+	if (MountIds.IsEmpty())
+	{
+		return MakeCasError<void>(
+			CasType, ECasErrorCode::None, EIoErrorCode::InvalidParameter,
+			FString::Printf(TEXT("Pruning CAS %s needs the MountIds of the containers to keep"), LexToString(CasType)));
+	}
+
+	// Keep every chunk of the listed containers, including those still waiting on an encryption key or host group, whose
+	// chunk entries are known already. Every other container keeps its referenced chunks.
+	TBitArray<> IsMountIdMounted(false, MountIds.Num());
+	for (const FSharedOnDemandContainer& Container : ListedContainers)
+	{
+		// Mark every MountId the container matches, as MountIds may repeat one in a different case
+		bool bListed = false;
+		for (int32 MountIdIndex = 0; MountIdIndex < MountIds.Num(); ++MountIdIndex)
+		{
+			if (MountIds[MountIdIndex] == Container->MountId)
+			{
+				IsMountIdMounted[MountIdIndex] = true;
+				bListed = true;
+			}
+		}
+		ensureMsgf(bListed, TEXT("Container '%s' has MountId '%s', which isn't one of the MountIds to keep"), *Container->Name(), *Container->MountId);
+
+		int32 Index = Containers.Find(Container);
+		if (Index == INDEX_NONE)
+		{
+			Index = Containers.Add(Container);
+			IsChunkEntryKept.AddDefaulted();
+		}
+		IsChunkEntryKept[Index].Init(true, Container->ChunkEntries.Num());
+	}
+
+	// The chunks of a MountId that isn't mounted would be dropped, so refuse rather than guess
+	int32 MissingMountIdCount = 0;
+	TStringBuilder<512> MissingMountIds;
+	for (int32 MountIdIndex = 0; MountIdIndex < MountIds.Num(); ++MountIdIndex)
+	{
+		if (IsMountIdMounted[MountIdIndex] == false)
+		{
+			MissingMountIds << (MissingMountIdCount++ > 0 ? TEXT(", ") : TEXT("")) << TEXT("'") << MountIds[MountIdIndex] << TEXT("'");
+		}
+	}
+	if (MissingMountIdCount > 0)
+	{
+		return MakeCasError<void>(
+			CasType, ECasErrorCode::None, EIoErrorCode::NotFound,
+			FString::Printf(TEXT("Not pruning CAS %s, no container is mounted with MountId %s"), LexToString(CasType), MissingMountIds.ToString()));
+	}
+
+	FLiveBlockMap LiveBlocks;
+	CollectLiveChunks(CacheState, Containers, IsChunkEntryKept, LiveBlocks);
+
+	const uint64 TotalCachedBytes	= CacheState.Cas.GetTotalBlockSize();
+	const uint64 LiveBytes			= Algo::TransformAccumulate(LiveBlocks, [](const TPair<FCasBlockId, FLiveBlock>& Kv) { return Kv.Value.LiveSize; }, uint64(0));
+	UE_LOGF(LogIoStoreOnDemand, Display, "Pruning install cache %ls, CacheSize=%.2lf MiB, KeptSize=%.2lf MiB, MountIds=%d, ListedContainers=%d, MinStaleRatio=%.2f",
+		LexToString(CasType), ToMiB(TotalCachedBytes), ToMiB(LiveBytes), MountIds.Num(), ListedContainers.Num(), CacheState.PruneMinStaleRatio);
+
+	// InitialVerify purges the cache below its MaxCacheSize at startup and flushes never go over it, so the block kept
+	// free for defrag is there for compaction
+	FResult Result = Compact(CacheState, LiveBlocks, CacheState.PruneMinStaleRatio, OutPrunedSize, OutRewrittenSize);
+	if (Result.HasValue())
+	{
+		Result = CommitBuildVersion(CacheState);
+	}
+
+	UE_LOGF(LogIoStoreOnDemand, Display, "Pruned %.2lf MiB from install cache %ls, rewrote %.2lf MiB, CacheSize=%.2lf MiB, Result='%ls'",
+		ToMiB(OutPrunedSize), LexToString(CasType), ToMiB(OutRewrittenSize), ToMiB(CacheState.Cas.GetTotalBlockSize()),
+		Result.HasError() ? *LexToString(Result.GetError()) : TEXT("Ok"));
+
+	return Result;
+}
+
+bool FOnDemandInstallCache::IsPrunePending(EOnDemandInstallCasType CasType) const
+{
+	const FCacheState* CacheState = GetCacheState(CasType);
+	return CacheState != nullptr && CacheState->IsPrunePending();
+}
+
 FOnDemandInstallCacheUsage FOnDemandInstallCache::GetCacheUsage()
 {
 	// If this is called from a thread other than the OnDemandIoStore tick thread
@@ -6439,7 +7090,7 @@ FResult FOnDemandInstallCache::WriteDedicatedCasBlock(
 	FCasJournal::FTransaction Transaction = FCasJournal::Begin(CacheState.Cas.GetType(), GetJournalFilename());
 	Transaction.EntryData.Reserve(2 * uint32(FCasJournal::FEntry::Size()) + uint32(FCasJournal::FFooter::Size()));
 
-	const int64 Now = FDateTime::UtcNow().GetTicks();
+	const int64 Now = Chunks.TakeNewBlockUtcTicks();
 	const FCasBlockId DedicatedBlockId = CacheState.Cas.CreateBlock(Now);
 	if (DedicatedBlockId.IsValid() == false)
 	{
@@ -6558,8 +7209,10 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 	TArray<int64> Offsets;
 	TArray<FCasMetadata> ChunkMetadata;
 
-	// This should be the only thread writing to CurrentBlock
-	FCasBlockId CurrentBlockId = CacheState.CurrentBlock;
+	// This should be the only thread writing to CurrentBlock. Compaction appends to a block of its own instead, so the
+	// journal's current block never changes while it runs.
+	std::atomic<FCasBlockId>& TargetBlock = Chunks.bCompactionOutput ? CacheState.CompactionBlock : CacheState.CurrentBlock;
+	FCasBlockId CurrentBlockId = TargetBlock;
 
 	// Track remaining bytes for demand reporting across governor cycles
 	uint64 RemainingBytes = Chunks.TotalSize;
@@ -6615,6 +7268,14 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 				return Result;
 			}
 
+			// The dedicated block is newer than the compaction output block, so later chunks start a new one after it
+			if (Chunks.bCompactionOutput && CurrentBlockId.IsValid())
+			{
+				CacheState.Cas.EndWrite(CurrentBlockId);
+				CurrentBlockId = FCasBlockId::Invalid;
+				TargetBlock = FCasBlockId::Invalid;
+			}
+
 			RemainingBytes -= ChunkSize;
 			++ChunkIdx;
 
@@ -6634,11 +7295,12 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 
 		if (CurrentBlockId.IsValid() == false)
 		{
-			const int64 Now = FDateTime::UtcNow().GetTicks();
+			const int64 Now = Chunks.TakeNewBlockUtcTicks();
 			CurrentBlockId = CacheState.Cas.CreateBlock(Now);
 			ensure(CurrentBlockId.IsValid());
-			CacheState.CurrentBlock = CurrentBlockId;
-			Transaction.BlockCreated(CurrentBlockId, Now);
+			TargetBlock = CurrentBlockId;
+			Transaction.BlockCreated(CurrentBlockId, Now,
+				Chunks.bCompactionOutput ? FCasJournal::FEntry::EBlockFlags::None : FCasJournal::FEntry::EBlockFlags::CurrentBlock);
 		}
 
 #if UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
@@ -7697,6 +8359,47 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 		CHECK(SharedState->DiskQuota == (3ull << 30));
 	}
 
+	SECTION("BuildVersionRoundtrip")
+	{
+		FScopedTemporaryDirectory _(TestBaseDir);
+		const FString JournalFile = TestBaseDir / TEXT("test.jrn");
+		const FString SnapshotFile = TestBaseDir / TEXT("test.snp");
+
+		REQUIRE(FCasJournal::Create(JournalFile).HasValue());
+		{
+			FCasJournal::FTransaction Tx = FCasJournal::Begin(EOnDemandInstallCasType::GfpSharedCache, JournalFile);
+			Tx.BlockCreated(FCasBlockId(1), FDateTime::UtcNow().GetTicks());
+			Tx.BuildVersion(7);
+			Tx.BuildVersion(8);
+			REQUIRE(FCasJournal::Commit(MoveTemp(Tx)).HasValue());
+		}
+		{
+			FCasJournal::FTransaction Tx = FCasJournal::Begin(EOnDemandInstallCasType::General, JournalFile);
+			Tx.BlockCreated(FCasBlockId(1), FDateTime::UtcNow().GetTicks());
+			REQUIRE(FCasJournal::Commit(MoveTemp(Tx)).HasValue());
+		}
+
+		TResult<FCasSnapshot> FromJournalResult = FCasSnapshot::FromJournal(JournalFile, FCasSnapshot());
+		REQUIRE(FromJournalResult.HasValue());
+		REQUIRE(FCasSnapshot::Save(FromJournalResult.GetValue(), SnapshotFile).HasValue());
+		FCasSnapshot Snapshot = FCasSnapshot::Load(SnapshotFile).StealValue();
+
+		const FCasSnapshot::FCasState* SharedState = Algo::FindBy(Snapshot.CasState, EOnDemandInstallCasType::GfpSharedCache, &FCasSnapshot::FCasState::CasType);
+		const FCasSnapshot::FCasState* GeneralState = Algo::FindBy(Snapshot.CasState, EOnDemandInstallCasType::General, &FCasSnapshot::FCasState::CasType);
+		REQUIRE(SharedState != nullptr);
+		REQUIRE(GeneralState != nullptr);
+		CHECK(SharedState->BuildVersion == 8);
+		CHECK(GeneralState->BuildVersion == 0);
+
+		// A journal without a build version keeps the one from the base snapshot
+		REQUIRE(FCasJournal::Create(JournalFile).HasValue());
+		FromJournalResult = FCasSnapshot::FromJournal(JournalFile, MoveTemp(Snapshot));
+		REQUIRE(FromJournalResult.HasValue());
+		SharedState = Algo::FindBy(FromJournalResult.GetValue().CasState, EOnDemandInstallCasType::GfpSharedCache, &FCasSnapshot::FCasState::CasType);
+		REQUIRE(SharedState != nullptr);
+		CHECK(SharedState->BuildVersion == 8);
+	}
+
 	SECTION("CreateFromJournalWithMetadata")
 	{
 		// Arrange — write chunks to two blocks where every other chunk has valid metadata,
@@ -8167,6 +8870,168 @@ TEST_CASE("IoStore::OnDemand::InstallCache::ErrorHandling", "[IoStoreOnDemand][I
 }
 
 
+/** Reaches into a cache for tests that need more than the IOnDemandInstallCache interface */
+struct FOnDemandInstallCacheTestAccess
+{
+	static FOnDemandInstallCache::FCacheState& GetCacheState(IOnDemandInstallCache& Cache, EOnDemandInstallCasType CasType)
+	{
+		FOnDemandInstallCache::FCacheState* CacheState = static_cast<FOnDemandInstallCache&>(Cache).GetCacheState(CasType);
+		check(CacheState);
+		return *CacheState;
+	}
+
+	/** Compact as a prune would if the chunks in Kept were the only ones in mounted containers */
+	static FResult Compact(IOnDemandInstallCache& Cache, EOnDemandInstallCasType CasType, TConstArrayView<FCasAddr> Kept, uint64& OutFreedBytes, uint64& OutRewrittenBytes)
+	{
+		FOnDemandInstallCache::FCacheState& CacheState = GetCacheState(Cache, CasType);
+
+		FOnDemandInstallCache::FLiveBlockMap LiveBlocks;
+		for (const FCasAddr& ChunkAddr : Kept)
+		{
+			FCasMetadata ChunkMetadata;
+			const FCasLocation Loc = CacheState.Cas.FindChunk(ChunkAddr, ChunkMetadata);
+			check(Loc.IsValid());
+
+			const uint32 DiskSize = IntCastChecked<uint32>(ReadChunk(Cache, CasType, ChunkAddr).GetSize());
+			FOnDemandInstallCache::FLiveBlock& LiveBlock = LiveBlocks.FindOrAdd(Loc.BlockId);
+			LiveBlock.Chunks.Add({ .Hash = ChunkAddr, .BlockOffset = Loc.BlockOffset, .DiskSize = DiskSize });
+			if (CacheState.Cas.IsChunkCreationTimeEnabled())
+			{
+				LiveBlock.ChunkMetadata.Add(ChunkMetadata);
+			}
+			LiveBlock.LiveSize += DiskSize;
+		}
+
+		TUniqueLock Lock(CacheState.PurgeDefragMutex);
+		const double MinStaleRatio = 0.0;
+		return static_cast<FOnDemandInstallCache&>(Cache).Compact(CacheState, LiveBlocks, MinStaleRatio, OutFreedBytes, OutRewrittenBytes);
+	}
+
+	static FCasLocation FindChunk(IOnDemandInstallCache& Cache, EOnDemandInstallCasType CasType, const FCasAddr& ChunkAddr)
+	{
+		return GetCacheState(Cache, CasType).Cas.FindChunk(ChunkAddr);
+	}
+
+	static int64 GetBlockCreationTime(IOnDemandInstallCache& Cache, EOnDemandInstallCasType CasType, FCasBlockId BlockId)
+	{
+		return GetCacheState(Cache, CasType).Cas.GetBlockCreationUtcTicks(BlockId);
+	}
+
+	static FCasBlockId GetCurrentBlock(IOnDemandInstallCache& Cache, EOnDemandInstallCasType CasType)
+	{
+		return GetCacheState(Cache, CasType).CurrentBlock;
+	}
+
+	/** The chunk's bytes, up to the next chunk in its block. Tests write chunks of one size, so that is the chunk. */
+	static FIoBuffer ReadChunk(IOnDemandInstallCache& Cache, EOnDemandInstallCasType CasType, const FCasAddr& ChunkAddr, uint64 ChunkSize = 0)
+	{
+		FCas& Cas = GetCacheState(Cache, CasType).Cas;
+		const FCasLocation Loc = Cas.FindChunk(ChunkAddr);
+		check(Loc.IsValid());
+
+		if (ChunkSize == 0)
+		{
+			ChunkSize = TestChunkSize;
+		}
+
+		FIoBuffer Buffer(ChunkSize);
+		TResult<FSharedFileHandle> FileHandle = Cas.OpenRead(Loc.BlockId);
+		check(FileHandle.HasValue());
+		verify(FileHandle.GetValue()->Seek(Loc.BlockOffset));
+		verify(FileHandle.GetValue()->Read(Buffer.GetData(), Buffer.GetSize()));
+		return Buffer;
+	}
+
+	enum class EContainerState
+	{
+		Mounted,
+		// Waiting on an encryption key to finish mounting
+		Pending,
+		// Unmounted but still in use
+		Unmounted,
+	};
+
+	/** A container in the I/O store, holding the arrays the container views */
+	struct FTestContainer
+	{
+		TArray<FOnDemandChunkEntry>	ChunkEntries;
+		TArray<FIoChunkId>			ChunkIds;
+		FSharedOnDemandContainer	Container = MakeShared<FOnDemandContainer>();
+		TBitArray<>					Referenced;
+		EContainerState				State = EContainerState::Mounted;
+	};
+
+	static TSharedRef<FTestContainer> MakeContainer(const FString& MountId, TConstArrayView<FCasAddr> ChunkAddrs, uint32 ChunkSize, EContainerState State = EContainerState::Mounted)
+	{
+		TSharedRef<FTestContainer> TestContainer = MakeShared<FTestContainer>();
+		for (const FCasAddr& ChunkAddr : ChunkAddrs)
+		{
+			FOnDemandChunkEntry& Entry = TestContainer->ChunkEntries.AddDefaulted_GetRef();
+			Entry.Hash			= ChunkAddr;
+			Entry.EncodedSize	= ChunkSize;
+		}
+		TestContainer->ChunkIds.SetNum(ChunkAddrs.Num());
+		TestContainer->Referenced.Init(false, ChunkAddrs.Num());
+		TestContainer->State = State;
+
+		FOnDemandContainer& Container = *TestContainer->Container;
+		Container.MountId		= MountId;
+		Container.Flags			= EOnDemandContainerFlags::InstallOnDemand;
+		if (State == EContainerState::Mounted)
+		{
+			Container.Flags |= EOnDemandContainerFlags::Mounted;
+		}
+		else if (State == EContainerState::Pending)
+		{
+			Container.Flags |= EOnDemandContainerFlags::Encrypted | EOnDemandContainerFlags::PendingEncryptionKey;
+		}
+		Container.ChunkEntries	= TestContainer->ChunkEntries;
+		Container.ChunkIds		= TestContainer->ChunkIds;
+		return TestContainer;
+	}
+
+	/** Prune as if TestContainers were the containers in the I/O store, the way FOnDemandInstallCache::Prune gathers them */
+	static FResult Prune(
+		IOnDemandInstallCache& Cache,
+		EOnDemandInstallCasType CasType,
+		TConstArrayView<TSharedRef<FTestContainer>> TestContainers,
+		TConstArrayView<FString> MountIds,
+		uint64& OutPrunedSize,
+		uint64& OutRewrittenSize)
+	{
+		// GetReferencedContent: mounted containers and unmounted ones still in use, with their referenced chunks
+		TArray<FSharedOnDemandContainer>	Containers;
+		TArray<TBitArray<>>					ReferencedChunkEntries;
+		// GetContainersWithMountIds: containers mounted or still mounting with one of the MountIds
+		TArray<FSharedOnDemandContainer>	ListedContainers;
+		for (const TSharedRef<FTestContainer>& TestContainer : TestContainers)
+		{
+			if (TestContainer->State != EContainerState::Pending)
+			{
+				Containers.Add(TestContainer->Container);
+				ReferencedChunkEntries.Add(TestContainer->Referenced);
+			}
+			if (TestContainer->State != EContainerState::Unmounted && MountIds.Contains(TestContainer->Container->MountId))
+			{
+				ListedContainers.Add(TestContainer->Container);
+			}
+		}
+
+		FOnDemandInstallCache& InstallCache = static_cast<FOnDemandInstallCache&>(Cache);
+		FOnDemandInstallCache::FCacheState& CacheState = GetCacheState(Cache, CasType);
+		if (FResult Result = InstallCache.FlushPendingChunksForPrune(CacheState); Result.HasError())
+		{
+			return Result;
+		}
+
+		TUniqueLock Lock(CacheState.PurgeDefragMutex);
+		return InstallCache.PruneContainers(
+			CacheState, MoveTemp(Containers), MoveTemp(ReferencedChunkEntries), ListedContainers, MountIds, OutPrunedSize, OutRewrittenSize);
+	}
+
+	static constexpr uint64 TestChunkSize = 256 << 10;
+};
+
 TEST_CASE("IoStore::OnDemand::InstallCache::DiskQuota", "[IoStoreOnDemand][InstallCache]")
 {
 	// Never throttles, so chunks are written as soon as the pending buffer fills
@@ -8410,6 +9275,583 @@ TEST_CASE("IoStore::OnDemand::InstallCache::DiskQuota", "[IoStoreOnDemand][Insta
 
 		FScopedInstallCache Cache = OpenCache();
 		CHECK(GetUsage(*Cache).DiskQuota == ConfiguredDiskQuota);
+	}
+
+	// Pretends the cache was last pruned for another build
+	auto RecordOtherBuildVersion = [&CacheDir]()
+	{
+		FCasJournal::FTransaction Transaction = FCasJournal::Begin(CasType, CacheDir / TEXT("cas.jrn"));
+		Transaction.BuildVersion(GetInstallCacheBuildVersion() + 1);
+		REQUIRE(FCasJournal::Commit(MoveTemp(Transaction)).HasValue());
+	};
+
+	SECTION("EmptyCacheIsNotPendingAPrune")
+	{
+		{
+			FScopedInstallCache Cache = OpenCache();
+			CHECK_FALSE(Cache->IsPrunePending(CasType));
+		}
+
+		// An empty cache has nothing to prune, whatever build it was pruned for
+		RecordOtherBuildVersion();
+		FScopedInstallCache Cache = OpenCache();
+		CHECK_FALSE(Cache->IsPrunePending(CasType));
+	}
+
+	// A mounted container holding none of the cached chunks, so a prune keeps nothing
+	using FAccess = FOnDemandInstallCacheTestAccess;
+	const FString MountId = TEXT("Base");
+	const TSharedRef<FAccess::FTestContainer> EmptyContainer = FAccess::MakeContainer(MountId, {}, 0);
+
+	SECTION("PruneNeedsMountedMountIds")
+	{
+		{
+			FScopedInstallCache Cache = OpenCache();
+			PutChunks(*Cache, 6);
+		}
+
+		RecordOtherBuildVersion();
+		FScopedInstallCache Cache = OpenCache();
+		const uint64 TotalSize = GetUsage(*Cache).TotalSize;
+		REQUIRE(TotalSize > 0);
+
+		// Nothing is pruned without MountIds, or with one that isn't mounted, and the prune stays pending
+		uint64 PrunedSize = 0, RewrittenSize = 0;
+		CHECK(Cache->Prune(CasType, {}, PrunedSize, RewrittenSize).HasError());
+		CHECK(Cache->Prune(CasType, { FString(TEXT("NotMounted")) }, PrunedSize, RewrittenSize).HasError());
+		// No container has an empty MountId, alone or listed with one that is mounted
+		CHECK(Cache->Prune(CasType, { FString() }, PrunedSize, RewrittenSize).HasError());
+		CHECK(FAccess::Prune(*Cache, CasType, { EmptyContainer }, { MountId, FString() }, PrunedSize, RewrittenSize).HasError());
+		const TSharedRef<FAccess::FTestContainer> UnmountedContainer = FAccess::MakeContainer(TEXT("Unmounted"), {}, 0, FAccess::EContainerState::Unmounted);
+		CHECK(FAccess::Prune(*Cache, CasType, { EmptyContainer, UnmountedContainer }, { MountId, FString(TEXT("Unmounted")) }, PrunedSize, RewrittenSize).HasError());
+		CHECK(PrunedSize == 0);
+		CHECK(GetUsage(*Cache).TotalSize == TotalSize);
+		CHECK(Cache->IsPrunePending(CasType));
+	}
+
+	SECTION("PruneDropsChunksOfUnlistedContainers")
+	{
+		{
+			FScopedInstallCache Cache = OpenCache();
+			PutChunks(*Cache, 6);
+		}
+
+		RecordOtherBuildVersion();
+		FScopedInstallCache Cache = OpenCache();
+		const uint64 TotalSize = GetUsage(*Cache).TotalSize;
+		REQUIRE(TotalSize > 0);
+		CHECK(Cache->IsPrunePending(CasType));
+
+		uint64 PrunedSize = 0, RewrittenSize = 0;
+		REQUIRE(FAccess::Prune(*Cache, CasType, { EmptyContainer }, { MountId }, PrunedSize, RewrittenSize).HasValue());
+		CHECK(PrunedSize == TotalSize);
+		CHECK(RewrittenSize == 0);
+		CHECK(GetUsage(*Cache).TotalSize == 0);
+		CHECK_FALSE(Cache->IsPrunePending(CasType));
+
+		// The cache keeps working with no current block
+		PutChunks(*Cache, 4, 100);
+		CHECK(GetUsage(*Cache).TotalSize > 0);
+	}
+
+	SECTION("PruneDropsPendingChunks")
+	{
+		FScopedInstallCache Cache = OpenCache();
+		// Smaller than the pending buffer, so it isn't written to a block yet
+		PutChunks(*Cache, 1);
+		REQUIRE(GetUsage(*Cache).TotalSize == 0);
+
+		uint64 PrunedSize = 0, RewrittenSize = 0;
+		REQUIRE(FAccess::Prune(*Cache, CasType, { EmptyContainer }, { MountId }, PrunedSize, RewrittenSize).HasValue());
+		CHECK(PrunedSize == ChunkSize);
+		CHECK(GetUsage(*Cache).TotalSize == 0);
+
+		// Nothing is left to flush later
+		Cache->Shutdown();
+		Cache.Cache.Reset();
+		FScopedInstallCache Reopened = OpenCache();
+		CHECK(GetUsage(*Reopened).TotalSize == 0);
+	}
+
+	SECTION("PruneIsRecordedAcrossRestarts")
+	{
+		{
+			FScopedInstallCache Cache = OpenCache();
+			PutChunks(*Cache, 4);
+		}
+		RecordOtherBuildVersion();
+		{
+			FScopedInstallCache Cache = OpenCache();
+			REQUIRE(Cache->IsPrunePending(CasType));
+			uint64 PrunedSize = 0, RewrittenSize = 0;
+			REQUIRE(FAccess::Prune(*Cache, CasType, { EmptyContainer }, { MountId }, PrunedSize, RewrittenSize).HasValue());
+			PutChunks(*Cache, 4, 100);
+		}
+
+		// Through the journal, then through the snapshot the first restart folds it into
+		Config.JournalMaxSize = 1;
+		for (int32 Restart = 0; Restart < 3; ++Restart)
+		{
+			FScopedInstallCache Cache = OpenCache();
+			CHECK(GetUsage(*Cache).TotalSize > 0);
+			CHECK_FALSE(Cache->IsPrunePending(CasType));
+		}
+	}
+
+	SECTION("PrunePendingAcrossRestarts")
+	{
+		{
+			FScopedInstallCache Cache = OpenCache();
+			PutChunks(*Cache, 4);
+		}
+		RecordOtherBuildVersion();
+
+		Config.JournalMaxSize = 1;
+		for (int32 Restart = 0; Restart < 2; ++Restart)
+		{
+			FScopedInstallCache Cache = OpenCache();
+			CHECK(GetUsage(*Cache).TotalSize > 0);
+			CHECK(Cache->IsPrunePending(CasType));
+		}
+	}
+
+	SECTION("PruneRejectsAnUnconfiguredCas")
+	{
+		FScopedInstallCache Cache = OpenCache();
+		uint64 PrunedSize = 0, RewrittenSize = 0;
+		CHECK(Cache->Prune(EOnDemandInstallCasType::GfpSharedCache, { MountId }, PrunedSize, RewrittenSize).HasError());
+		CHECK_FALSE(Cache->IsPrunePending(EOnDemandInstallCasType::GfpSharedCache));
+	}
+}
+
+TEST_CASE("IoStore::OnDemand::InstallCache::Compact", "[IoStoreOnDemand][InstallCache]")
+{
+	class FUnthrottledDiskCacheGovernor final
+		: public IDiskCacheGovernor
+	{
+	public:
+		virtual void	ConfigureStreamingCache(const FConfig& Config) override { }
+		virtual int32	TryBeginWriteToStreamingCache(uint32 DemandPercent, uint32 MinAllowanceBytes, uint32 MaxAllowanceBytes) override { return MAX_int32; }
+		virtual int32	EndWriteToStreamingCache(uint32 UnusedAllowance, uint32 PostFlushDemand, uint32 FlushJournalBytes) override { return 0; }
+		virtual void	OnInstallCacheFlushed(uint64 ByteCount, uint32 OpCount) override { }
+		virtual int32	TryBeginWriteToInstallCache(uint32 DemandPercent, uint32 MinAllowanceBytes, uint32 MaxAllowanceBytes) override { return MAX_int32; }
+		virtual int32	EndWriteToInstallCache(uint32 UnusedAllowance, uint32 PostFlushDemand, uint32 FlushJournalBytes) override { return 0; }
+	};
+
+	using FAccess = FOnDemandInstallCacheTestAccess;
+
+	constexpr EOnDemandInstallCasType CasType	= EOnDemandInstallCasType::General;
+	constexpr uint64 MaxBlockSize				= 1ull << 20;
+	constexpr uint64 ChunkSize					= FAccess::TestChunkSize;
+	constexpr uint32 ChunksPerBlock				= uint32(MaxBlockSize / ChunkSize);
+	constexpr uint32 BlockCount					= 4;
+	constexpr uint32 ChunkCount					= ChunksPerBlock * BlockCount;
+
+	const FString TestBaseDir	= TEXT("TestTmpDir");
+	const FString CacheDir		= TestBaseDir / TEXT("InstallCache");
+	FScopedTemporaryDirectory _(TestBaseDir);
+
+	TSharedRef<FOnDemandIoStore>	IoStore = MakeShared<FOnDemandIoStore>();
+	FUnthrottledDiskCacheGovernor	Governor;
+
+	FOnDemandInstallCacheConfig Config;
+	Config.MemoryQuota = MaxBlockSize;
+	FOnDemandInstallCasConfig& CasConfig = Config.CasConfig.AddDefaulted_GetRef();
+	CasConfig.Type				= CasType;
+	CasConfig.CasSubdirectory	= TEXT("cas");
+	CasConfig.DiskQuota			= 2 * (BlockCount + 1) * MaxBlockSize;
+	CasConfig.MinBlockSize		= 0;
+	CasConfig.MaxBlockSize		= MaxBlockSize;
+	CasConfig.PruneMinStaleRatio	= 0.0f;
+
+	struct FScopedInstallCache
+	{
+		TSharedPtr<IOnDemandInstallCache> Cache;
+
+		explicit FScopedInstallCache(TSharedPtr<IOnDemandInstallCache> InCache) : Cache(MoveTemp(InCache)) { }
+		FScopedInstallCache(FScopedInstallCache&&) = default;
+		FScopedInstallCache(const FScopedInstallCache&) = delete;
+
+		~FScopedInstallCache()
+		{
+			if (Cache.IsValid())
+			{
+				Cache->Shutdown();
+			}
+		}
+
+		IOnDemandInstallCache* operator->() const	{ return Cache.Get(); }
+		IOnDemandInstallCache& operator*() const	{ return *Cache; }
+	};
+
+	auto OpenCache = [&IoStore, &Config, &CacheDir, &Governor]()
+	{
+		FScopedInstallCache ScopedCache(MakeOnDemandInstallCache(*IoStore, Config, CacheDir, Governor));
+		REQUIRE(ScopedCache.Cache.IsValid());
+		return ScopedCache;
+	};
+
+	auto MakeChunk = [](uint32 Idx)
+	{
+		FIoBuffer Chunk(ChunkSize);
+		FMemory::Memset(Chunk.GetData(), uint8(Idx + 1), ChunkSize);
+		return Chunk;
+	};
+
+	// Chunks are addressed by their hash, which compaction checks when it moves them
+	TArray<FCasAddr> ChunkAddrs;
+	for (uint32 Idx = 0; Idx < ChunkCount; ++Idx)
+	{
+		ChunkAddrs.Add(FOnDemandChunkHash::HashBuffer(MakeChunk(Idx).GetView()));
+	}
+
+	// Fills BlockCount blocks in order, the last one the current block. Restarting flushes the pending chunks. Waiting
+	// between chunks gives every block its own creation time, which the clock may otherwise only tell apart by ms.
+	{
+		FScopedInstallCache Cache = OpenCache();
+		for (uint32 Idx = 0; Idx < ChunkCount; ++Idx)
+		{
+			REQUIRE(Cache->PutChunk(CasType, MakeChunk(Idx), ChunkAddrs[Idx]).HasValue());
+			FPlatformProcess::Sleep(0.002f);
+		}
+	}
+
+	auto CheckKeptChunks = [&ChunkAddrs, &MakeChunk](IOnDemandInstallCache& Cache, TConstArrayView<uint32> Kept)
+	{
+		int64 PreviousCreationTime = 0;
+		for (uint32 Idx = 0; Idx < ChunkCount; ++Idx)
+		{
+			const FCasLocation Loc = FAccess::FindChunk(Cache, CasType, ChunkAddrs[Idx]);
+			if (Kept.Contains(Idx) == false)
+			{
+				CHECK_FALSE(Loc.IsValid());
+				continue;
+			}
+
+			REQUIRE(Loc.IsValid());
+			const FIoBuffer Chunk = FAccess::ReadChunk(Cache, CasType, ChunkAddrs[Idx]);
+			CHECK(Chunk.GetView().EqualBytes(MakeChunk(Idx).GetView()));
+
+			// Older chunks are never in a younger block than newer ones
+			const int64 CreationTime = FAccess::GetBlockCreationTime(Cache, CasType, Loc.BlockId);
+			CHECK(CreationTime >= PreviousCreationTime);
+			PreviousCreationTime = CreationTime;
+		}
+	};
+
+	SECTION("RewrittenChunksKeepTheirOrder")
+	{
+		// Half of block 0, one chunk of block 1, all of block 2 and one chunk of the current block 3
+		const uint32 Kept[] = { 0, 1, 5, 8, 9, 10, 11, 13 };
+		TArray<FCasAddr> KeptAddrs;
+		for (uint32 Idx : Kept)
+		{
+			KeptAddrs.Add(ChunkAddrs[Idx]);
+		}
+
+		FCasBlockId FullBlock;
+		int64 FirstBlockCreationTime = 0;
+		{
+			FScopedInstallCache Cache = OpenCache();
+			FullBlock = FAccess::FindChunk(*Cache, CasType, ChunkAddrs[8]).BlockId;
+			FirstBlockCreationTime = FAccess::GetBlockCreationTime(*Cache, CasType, FAccess::FindChunk(*Cache, CasType, ChunkAddrs[0]).BlockId);
+			const uint64 TotalSize = Cache->GetCacheUsage().CasUsage[CasType].TotalSize;
+			REQUIRE(TotalSize == ChunkCount * ChunkSize);
+
+			uint64 FreedBytes = 0, RewrittenBytes = 0;
+			REQUIRE(FAccess::Compact(*Cache, CasType, KeptAddrs, FreedBytes, RewrittenBytes).HasValue());
+			CHECK(FreedBytes == (ChunkCount - UE_ARRAY_COUNT(Kept)) * ChunkSize);
+			// The full block is left as it is
+			CHECK(RewrittenBytes == 4 * ChunkSize);
+			CHECK(Cache->GetCacheUsage().CasUsage[CasType].TotalSize == UE_ARRAY_COUNT(Kept) * ChunkSize);
+
+			CHECK(FAccess::FindChunk(*Cache, CasType, ChunkAddrs[8]).BlockId == FullBlock);
+			// The chunks from block 0 and 1 share a block dated by block 0
+			const FCasBlockId FirstOutput = FAccess::FindChunk(*Cache, CasType, ChunkAddrs[0]).BlockId;
+			CHECK(FAccess::FindChunk(*Cache, CasType, ChunkAddrs[5]).BlockId == FirstOutput);
+			CHECK(FAccess::GetBlockCreationTime(*Cache, CasType, FirstOutput) == FirstBlockCreationTime);
+			// The chunk from the current block is in a block of its own behind the full block. The current block was
+			// rewritten, so the next flush starts a new one.
+			const FCasBlockId LastOutput = FAccess::FindChunk(*Cache, CasType, ChunkAddrs[13]).BlockId;
+			CHECK(LastOutput != FirstOutput);
+			CHECK(LastOutput != FullBlock);
+			CHECK(FAccess::GetBlockCreationTime(*Cache, CasType, LastOutput) > FAccess::GetBlockCreationTime(*Cache, CasType, FullBlock));
+			CHECK_FALSE(FAccess::GetCurrentBlock(*Cache, CasType).IsValid());
+			CheckKeptChunks(*Cache, Kept);
+		}
+
+		// The journal agrees, and new chunks go to a new block after everything kept
+		{
+			FScopedInstallCache Cache = OpenCache();
+			CHECK_FALSE(FAccess::GetCurrentBlock(*Cache, CasType).IsValid());
+			CheckKeptChunks(*Cache, Kept);
+			REQUIRE(Cache->PutChunk(CasType, MakeChunk(2), ChunkAddrs[2]).HasValue());
+		}
+
+		FScopedInstallCache Cache = OpenCache();
+		const FCasBlockId NewBlock = FAccess::FindChunk(*Cache, CasType, ChunkAddrs[2]).BlockId;
+		CHECK(FAccess::GetCurrentBlock(*Cache, CasType) == NewBlock);
+		CHECK(FAccess::GetBlockCreationTime(*Cache, CasType, NewBlock) > FAccess::GetBlockCreationTime(*Cache, CasType, FAccess::FindChunk(*Cache, CasType, ChunkAddrs[13]).BlockId));
+	}
+
+	SECTION("KeptCurrentBlockStaysCurrent")
+	{
+		// One chunk of block 0 and all of the current block 3
+		const uint32 Kept[] = { 2, 12, 13, 14, 15 };
+		TArray<FCasAddr> KeptAddrs;
+		for (uint32 Idx : Kept)
+		{
+			KeptAddrs.Add(ChunkAddrs[Idx]);
+		}
+
+		FCasBlockId CurrentBlock;
+		{
+			FScopedInstallCache Cache = OpenCache();
+			CurrentBlock = FAccess::GetCurrentBlock(*Cache, CasType);
+			REQUIRE(CurrentBlock == FAccess::FindChunk(*Cache, CasType, ChunkAddrs[12]).BlockId);
+
+			uint64 FreedBytes = 0, RewrittenBytes = 0;
+			REQUIRE(FAccess::Compact(*Cache, CasType, KeptAddrs, FreedBytes, RewrittenBytes).HasValue());
+			CHECK(RewrittenBytes == ChunkSize);
+			CHECK(FAccess::GetCurrentBlock(*Cache, CasType) == CurrentBlock);
+			CheckKeptChunks(*Cache, Kept);
+		}
+
+		// Compaction never journals its own blocks as current
+		{
+			FScopedInstallCache Cache = OpenCache();
+			CHECK(FAccess::GetCurrentBlock(*Cache, CasType) == CurrentBlock);
+			CheckKeptChunks(*Cache, Kept);
+		}
+
+		// And through the snapshot
+		Config.JournalMaxSize = 1;
+		for (int32 Restart = 0; Restart < 2; ++Restart)
+		{
+			FScopedInstallCache Cache = OpenCache();
+			CHECK(FAccess::GetCurrentBlock(*Cache, CasType) == CurrentBlock);
+		}
+	}
+
+	SECTION("PruneKeepsListedContainersAndPinnedChunks")
+	{
+		auto Addrs = [&ChunkAddrs](TConstArrayView<uint32> Indices)
+		{
+			TArray<FCasAddr> Result;
+			for (uint32 Idx : Indices)
+			{
+				Result.Add(ChunkAddrs[Idx]);
+			}
+			return Result;
+		};
+
+		// Chunks 2 and 3 are only in a container that isn't listed, and chunk 2 is pinned
+		const TSharedRef<FAccess::FTestContainer> Base		= FAccess::MakeContainer(TEXT("Base"), Addrs({ 0, 1, 5, 8, 9, 10, 11 }), ChunkSize);
+		const TSharedRef<FAccess::FTestContainer> Extra		= FAccess::MakeContainer(TEXT("Extra"), Addrs({ 13, 0 }), ChunkSize);
+		const TSharedRef<FAccess::FTestContainer> Unlisted	= FAccess::MakeContainer(TEXT("Unlisted"), Addrs({ 2, 3 }), ChunkSize);
+		Unlisted->Referenced[0] = true;
+		const TArray<TSharedRef<FAccess::FTestContainer>> Containers = { Base, Extra, Unlisted };
+		const TArray<FString> MountIds = { TEXT("Base"), TEXT("Extra") };
+		const uint32 Kept[] = { 0, 1, 2, 5, 8, 9, 10, 11, 13 };
+
+		{
+			FScopedInstallCache Cache = OpenCache();
+			uint64 PrunedSize = 0, RewrittenSize = 0;
+			REQUIRE(FAccess::Prune(*Cache, CasType, Containers, MountIds, PrunedSize, RewrittenSize).HasValue());
+			CHECK(PrunedSize == (ChunkCount - UE_ARRAY_COUNT(Kept)) * ChunkSize);
+			CHECK_FALSE(Cache->IsPrunePending(CasType));
+			CheckKeptChunks(*Cache, Kept);
+		}
+
+		FScopedInstallCache Cache = OpenCache();
+		CheckKeptChunks(*Cache, Kept);
+		CHECK_FALSE(Cache->IsPrunePending(CasType));
+	}
+
+	SECTION("PruneLeavesBlocksBelowTheStaleRatio")
+	{
+		CasConfig.PruneMinStaleRatio = 0.5f;
+
+		// Block 0 is a quarter stale and is kept whole, block 1 three quarters stale and rewritten, blocks 2 and 3 are deleted
+		TArray<FCasAddr> KeptAddrs = { ChunkAddrs[0], ChunkAddrs[1], ChunkAddrs[2], ChunkAddrs[5] };
+		const TSharedRef<FAccess::FTestContainer> Base = FAccess::MakeContainer(TEXT("Base"), KeptAddrs, ChunkSize);
+
+		FScopedInstallCache Cache = OpenCache();
+		const FCasBlockId FirstBlock = FAccess::FindChunk(*Cache, CasType, ChunkAddrs[0]).BlockId;
+		uint64 PrunedSize = 0, RewrittenSize = 0;
+		REQUIRE(FAccess::Prune(*Cache, CasType, { Base }, { FString(TEXT("Base")) }, PrunedSize, RewrittenSize).HasValue());
+		CHECK(PrunedSize == 11 * ChunkSize);
+		CHECK(RewrittenSize == ChunkSize);
+		CHECK_FALSE(Cache->IsPrunePending(CasType));
+
+		// The stale chunk in the kept block stays until the block is evicted
+		CHECK(FAccess::FindChunk(*Cache, CasType, ChunkAddrs[0]).BlockId == FirstBlock);
+		CHECK(FAccess::FindChunk(*Cache, CasType, ChunkAddrs[3]).BlockId == FirstBlock);
+		CheckKeptChunks(*Cache, MakeArrayView<const uint32>({ 0u, 1u, 2u, 3u, 5u }));
+	}
+
+	SECTION("PruneKeepsPendingContainersOfListedMountIds")
+	{
+		auto Addrs = [&ChunkAddrs](TConstArrayView<uint32> Indices)
+		{
+			TArray<FCasAddr> Result;
+			for (uint32 Idx : Indices)
+			{
+				Result.Add(ChunkAddrs[Idx]);
+			}
+			return Result;
+		};
+
+		// Base has one container mounted and one waiting on its encryption key, listed twice in different case
+		const TSharedRef<FAccess::FTestContainer> Mounted	= FAccess::MakeContainer(TEXT("Base"), Addrs({ 0, 1 }), ChunkSize);
+		const TSharedRef<FAccess::FTestContainer> Pending	= FAccess::MakeContainer(TEXT("Base"), Addrs({ 4, 5, 6 }), ChunkSize, FAccess::EContainerState::Pending);
+		const TArray<TSharedRef<FAccess::FTestContainer>> Containers = { Mounted, Pending };
+		const uint32 Kept[] = { 0, 1, 4, 5, 6 };
+
+		FScopedInstallCache Cache = OpenCache();
+		uint64 PrunedSize = 0, RewrittenSize = 0;
+		REQUIRE(FAccess::Prune(*Cache, CasType, Containers, { FString(TEXT("Base")), FString(TEXT("base")) }, PrunedSize, RewrittenSize).HasValue());
+		CHECK(PrunedSize == (ChunkCount - UE_ARRAY_COUNT(Kept)) * ChunkSize);
+		CheckKeptChunks(*Cache, Kept);
+
+		// A MountId with only a pending container counts as mounted
+		const TSharedRef<FAccess::FTestContainer> OnlyPending = FAccess::MakeContainer(TEXT("Later"), Addrs({ 0 }), ChunkSize, FAccess::EContainerState::Pending);
+		CHECK(FAccess::Prune(*Cache, CasType, { OnlyPending }, { FString(TEXT("Later")) }, PrunedSize, RewrittenSize).HasValue());
+		CheckKeptChunks(*Cache, MakeArrayView<const uint32>({ 0u }));
+	}
+
+	SECTION("NothingToDropChangesNothing")
+	{
+		FScopedInstallCache Cache = OpenCache();
+		const FCasBlockId CurrentBlock = FAccess::GetCurrentBlock(*Cache, CasType);
+
+		uint64 FreedBytes = 0, RewrittenBytes = 0;
+		REQUIRE(FAccess::Compact(*Cache, CasType, ChunkAddrs, FreedBytes, RewrittenBytes).HasValue());
+		CHECK(FreedBytes == 0);
+		CHECK(RewrittenBytes == 0);
+		CHECK(FAccess::GetCurrentBlock(*Cache, CasType) == CurrentBlock);
+	}
+}
+
+TEST_CASE("IoStore::OnDemand::InstallCache::CompactBlocksInOrder", "[IoStoreOnDemand][InstallCache]")
+{
+	constexpr uint64 MinBlockSize = 50;
+	constexpr uint64 MaxBlockSize = 100;
+
+	struct FWalk
+	{
+		TArray<ECompactStep> Steps;
+		uint64 FreedBytes = 0;
+	};
+
+	// Rewritten bytes fill the open output block, a new one once it is full
+	auto Walk = [](TConstArrayView<FCompactBlock> Blocks, double MinStaleRatio = 0.0) -> FWalk
+	{
+		FWalk Result;
+		uint64 OutputSize = 0;
+		FResult WalkResult = CompactBlocksInOrder(Blocks, MinBlockSize, MaxBlockSize, MinStaleRatio,
+			[&Result, &OutputSize](const FCompactBlock& Block, ECompactStep Step, uint64& OutOutputSize) -> FResult
+			{
+				Result.Steps.Add(Step);
+				if (Step == ECompactStep::Rewrite)
+				{
+					OutputSize += Block.LiveSize;
+					if (OutputSize > MaxBlockSize)
+					{
+						OutputSize -= MaxBlockSize;
+					}
+				}
+				else if (Step == ECompactStep::Keep)
+				{
+					OutputSize = 0;
+				}
+				OutOutputSize = OutputSize;
+				return MakeValue();
+			},
+			Result.FreedBytes);
+		CHECK(WalkResult.HasValue());
+		return Result;
+	};
+
+	auto MakeBlock = [](uint32 Id, uint64 FileSize, uint64 LiveSize)
+	{
+		return FCompactBlock{ .BlockId = FCasBlockId(Id), .FileSize = FileSize, .LiveSize = LiveSize };
+	};
+
+	SECTION("StaleBlocksAreRewrittenAndDeleted")
+	{
+		const FCompactBlock Blocks[] = { MakeBlock(1, 100, 30), MakeBlock(2, 100, 0), MakeBlock(3, 100, 40) };
+		const FWalk Result = Walk(Blocks);
+		CHECK(Result.Steps == TArray<ECompactStep>{ ECompactStep::Rewrite, ECompactStep::Delete, ECompactStep::Rewrite });
+		CHECK(Result.FreedBytes == 230);
+	}
+
+	SECTION("LiveBlockSealsTheOutputSoNothingMovesPastIt")
+	{
+		// The output holds 30 bytes, too few to keep, but the live block does not fit with them
+		const FCompactBlock Blocks[] = { MakeBlock(1, 100, 30), MakeBlock(2, 100, 100), MakeBlock(3, 100, 40) };
+		const FWalk Result = Walk(Blocks);
+		CHECK(Result.Steps == TArray<ECompactStep>{ ECompactStep::Rewrite, ECompactStep::Keep, ECompactStep::Rewrite });
+		CHECK(Result.FreedBytes == 130);
+	}
+
+	SECTION("LiveBlockThatFitsIsMergedIntoASmallOutput")
+	{
+		const FCompactBlock Blocks[] = { MakeBlock(1, 100, 30), MakeBlock(2, 60, 60), MakeBlock(3, 20, 20) };
+		const FWalk Result = Walk(Blocks);
+		// 30 + 60 reaches MinBlockSize, so the next live block is kept
+		CHECK(Result.Steps == TArray<ECompactStep>{ ECompactStep::Rewrite, ECompactStep::Rewrite, ECompactStep::Keep });
+		CHECK(Result.FreedBytes == 70);
+	}
+
+	SECTION("BlocksBelowTheStaleRatioAreKept")
+	{
+		// 10% and 30% stale with a 25% threshold, then a fully stale block
+		const FCompactBlock Blocks[] = { MakeBlock(1, 100, 90), MakeBlock(2, 100, 70), MakeBlock(3, 100, 0) };
+		const FWalk Result = Walk(Blocks, /*MinStaleRatio*/ 0.25);
+		CHECK(Result.Steps == TArray<ECompactStep>{ ECompactStep::Keep, ECompactStep::Rewrite, ECompactStep::Delete });
+		CHECK(Result.FreedBytes == 130);
+	}
+
+	SECTION("TheCurrentBlockIsNeverMerged")
+	{
+		FCompactBlock Current = MakeBlock(2, 60, 60);
+		Current.bCanMerge = false;
+		const FCompactBlock Blocks[] = { MakeBlock(1, 100, 30), Current };
+		const FWalk Result = Walk(Blocks);
+		CHECK(Result.Steps == TArray<ECompactStep>{ ECompactStep::Rewrite, ECompactStep::Keep });
+	}
+
+	SECTION("LiveBlocksWithoutAnOutputAreKept")
+	{
+		const FCompactBlock Blocks[] = { MakeBlock(1, 10, 10), MakeBlock(2, 100, 100), MakeBlock(3, 10, 0) };
+		const FWalk Result = Walk(Blocks);
+		CHECK(Result.Steps == TArray<ECompactStep>{ ECompactStep::Keep, ECompactStep::Keep, ECompactStep::Delete });
+		CHECK(Result.FreedBytes == 10);
+	}
+
+	SECTION("DeletingABlockLeavesTheOutputOpen")
+	{
+		const FCompactBlock Blocks[] = { MakeBlock(1, 100, 30), MakeBlock(2, 100, 0), MakeBlock(3, 20, 20) };
+		const FWalk Result = Walk(Blocks);
+		CHECK(Result.Steps == TArray<ECompactStep>{ ECompactStep::Rewrite, ECompactStep::Delete, ECompactStep::Rewrite });
+	}
+
+	SECTION("StepErrorStopsTheWalk")
+	{
+		const FCompactBlock Blocks[] = { MakeBlock(1, 100, 0), MakeBlock(2, 100, 0) };
+		uint64 FreedBytes = 0;
+		int32 StepCount = 0;
+		FResult Result = CompactBlocksInOrder(Blocks, MinBlockSize, MaxBlockSize, 0.0,
+			[&StepCount](const FCompactBlock&, ECompactStep, uint64&) -> FResult
+			{
+				++StepCount;
+				return MakeCasError<void>(EOnDemandInstallCasType::General, UE::IoStore::OnDemand::ECasErrorCode::DeleteBlockFailed, EIoErrorCode::DeleteError, TEXT("Test"));
+			},
+			FreedBytes);
+		CHECK(Result.HasError());
+		CHECK(StepCount == 1);
+		CHECK(FreedBytes == 0);
 	}
 }
 

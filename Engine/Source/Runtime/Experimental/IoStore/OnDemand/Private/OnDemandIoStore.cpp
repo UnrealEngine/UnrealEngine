@@ -5,6 +5,7 @@
 #include "Algo/Accumulate.h"
 #include "AnalyticsEventAttribute.h"
 #include "Algo/AnyOf.h"
+#include "Algo/Find.h"
 #include "Algo/RemoveIf.h"
 #include "Algo/Transform.h"
 #include "Algo/IsSorted.h"
@@ -277,8 +278,8 @@ static void LogMounted(FSharedOnDemandContainer Container)
 
 	TStringBuilder<128> Sb;
 	Sb << Container->Flags;
-	UE_LOGF(LogIoStoreOnDemand, Log, "Mounting container '%ls', Entries=%d, Flags='%ls', InstallCas='%ls', HostGroup='%ls', TocSize=%.2lf KiB, Storage='%ls'",
-		*Container->Name(), Container->ChunkEntries.Num(), Sb.ToString(), LexToString(Container->InstallCasType), *Container->HostGroupName.ToString(),
+	UE_LOGF(LogIoStoreOnDemand, Log, "Mounting container '%ls', MountId='%ls', Entries=%d, Flags='%ls', InstallCas='%ls', HostGroup='%ls', TocSize=%.2lf KiB, Storage='%ls'",
+		*Container->Name(), *Container->MountId, Container->ChunkEntries.Num(), Sb.ToString(), LexToString(Container->InstallCasType), *Container->HostGroupName.ToString(),
 		double(Container->Storage.GetView().GetSize()) / 1024.0,
 		Container->Storage.StorageType() == FOnDemandTocStorageType::MemoryMapped ? TEXT("MemoryMapped") : TEXT("Memory"));
 }
@@ -835,6 +836,36 @@ void FOnDemandIoStore::Resize(FOnDemandResizeArgs&& Args, FOnDemandResizeComplet
 	}
 
 	Installer->EnqueueResizeRequest(MoveTemp(Args), MoveTemp(OnCompleted));
+}
+
+void FOnDemandIoStore::Prune(FOnDemandPruneArgs&& Args, FOnDemandPruneCompleted&& OnCompleted)
+{
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
+	if (!Installer.IsValid())
+	{
+		UE_LOGF(LogIoStoreOnDemand, Warning, "FOnDemandIoStore::Prune called before Installer was initialized; ignoring.");
+		if (OnCompleted)
+		{
+			FOnDemandPruneResult Result;
+			Result.Error = OnDemand::InstallCacheNotInitializedError();
+			OnCompleted(MoveTemp(Result));
+		}
+		return;
+	}
+
+	if (IsInstallCacheEnabled() == false)
+	{
+		CompleteDisabledOnGameThread<FOnDemandPruneResult>(MoveTemp(OnCompleted));
+		return;
+	}
+
+	Installer->EnqueuePruneRequest(MoveTemp(Args), MoveTemp(OnCompleted));
+}
+
+bool FOnDemandIoStore::IsInstallCachePrunePending(EOnDemandInstallCasType CasType) const
+{
+	const FSharedInstallCache& Cache = GetInstallCacheForWrite();
+	return Cache.IsValid() && Cache->IsPrunePending(CasType);
 }
 
 void FOnDemandIoStore::DryRunInstall(FOnDemandInstallArgs&& Args, FOnDemandDryRunCompleted&& OnCompleted)
@@ -1642,6 +1673,13 @@ bool FOnDemandIoStore::Tick()
 
 void FOnDemandIoStore::EnqueueMountRequest(FOnDemandMountArgs&& Args, FOnDemandMountCompleted&& OnCompleted)
 {
+	// Settle the mount ID before the request is visible, so checks for pending requests by MountId see the ID it mounts
+	// with and never read it while it changes
+	if (Args.MountId.IsEmpty())
+	{
+		Args.MountId = Args.FilePath;
+	}
+
 	FSharedMountRequest MountRequest = MakeShared<FMountRequest>();
 	MountRequest->Args = MoveTemp(Args);
 	MountRequest->OnCompleted = MoveTemp(OnCompleted);
@@ -2528,6 +2566,31 @@ void FOnDemandIoStore::GetReferencedContent(TArray<FSharedOnDemandContainer>& Ou
 	{
 		OutChunkEntryIndices.Add(Container->GetReferencedChunkEntries());
 	}
+}
+
+FIoStatus FOnDemandIoStore::GetContainersWithMountIds(TConstArrayView<FString> MountIds, TArray<FSharedOnDemandContainer>& OutContainers)
+{
+	{
+		UE::TUniqueLock Lock(RequestMutex);
+		if (const FSharedMountRequest* Request = Algo::FindByPredicate(MountRequests,
+			[MountIds](const FSharedMountRequest& Request) { return MountIds.Contains(Request->Args.MountId); }))
+		{
+			return FIoStatusBuilder(EIoErrorCode::InvalidParameter) << TEXT("Mount requests pending for MountId '") << (*Request)->Args.MountId << TEXT("'");
+		}
+	}
+
+	// A mounted container is in Containers until it is unmounted, including one still waiting on an encryption key or
+	// host group to finish mounting
+	TSharedLock Lock(ContainerMutex);
+	for (const FSharedOnDemandContainer& Container : Containers)
+	{
+		if (MountIds.Contains(Container->MountId))
+		{
+			OutContainers.Add(Container);
+		}
+	}
+
+	return FIoStatus::Ok;
 }
 
 void FOnDemandIoStore::CancelInstallRequest(FSharedInternalInstallRequest InstallRequest)
