@@ -23,7 +23,6 @@
 #include "Lumen/Lumen.h"
 #include "Lumen/LumenMeshCards.h"
 #include "Lumen/LumenSceneData.h"
-#include "Lumen/LumenSceneGPUDrivenUpdate.h"
 #include "Lumen/LumenSparseSpanArray.h"
 #include "Lumen/LumenSurfaceCacheFeedback.h"
 #include "Lumen/LumenUniqueList.h"
@@ -1115,7 +1114,6 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 							LumenSceneData->RemoveMeshCards(PrimitiveGroupIndex, /*bUpdateCullingInfo*/ false);
 							LumenSceneData->RemovePrimitiveGroupCullingInfo(PrimitiveGroup);
 							LumenSceneData->PrimitiveGroups.RemoveAt(PrimitiveGroupIndex);
-							LumenSceneData->UpdatePrimitiveGroupGPUBufferEntry(PrimitiveGroupIndex);
 						}
 					}
 				}
@@ -1148,8 +1146,6 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 				}
 				LumenSceneData->UpdatePrimitiveGroupCullingInfo(PrimitiveGroup, WorldSpaceBoundingBox);
 			}
-
-			LumenSceneData->UpdatePrimitiveGroupGPUBufferEntry(PrimitiveGroupIndex);
 		}
 	}
 
@@ -1247,7 +1243,6 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 					{
 						PrimitiveGroupIndex = LumenSceneData->PrimitiveGroups.AddDefaulted();
 						ScenePrimitiveInfo->LumenPrimitiveGroupIndices.Add(PrimitiveGroupIndex);
-						LumenSceneData->UpdatePrimitiveGroupGPUBufferEntry(PrimitiveGroupIndex);
 
 						FLumenPrimitiveGroup& PrimitiveGroup = LumenSceneData->PrimitiveGroups[PrimitiveGroupIndex];
 						PrimitiveGroup.RayTracingGroupMapElementId = RayTracingGroupMapElementId;
@@ -1307,7 +1302,6 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 							{
 								const int32 PrimitiveGroupIndex = LumenSceneData->PrimitiveGroups.AddDefaulted();
 								ScenePrimitiveInfo->LumenPrimitiveGroupIndices.Add(PrimitiveGroupIndex);
-								LumenSceneData->UpdatePrimitiveGroupGPUBufferEntry(PrimitiveGroupIndex);
 
 								FLumenPrimitiveGroup& PrimitiveGroup = LumenSceneData->PrimitiveGroups[PrimitiveGroupIndex];
 								PrimitiveGroup.PrimitiveInstanceIndex = -1;
@@ -1357,7 +1351,6 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 							{
 								const int32 PrimitiveGroupIndex = LumenSceneData->PrimitiveGroups.AddDefaulted();
 								ScenePrimitiveInfo->LumenPrimitiveGroupIndices[PrimitiveGroupOffset + InstanceIndex] = PrimitiveGroupIndex;
-								LumenSceneData->UpdatePrimitiveGroupGPUBufferEntry(PrimitiveGroupIndex);
 
 								FLumenPrimitiveGroup& PrimitiveGroup = LumenSceneData->PrimitiveGroups[PrimitiveGroupIndex];
 								PrimitiveGroup.PrimitiveInstanceIndex = InstanceIndex;
@@ -1387,7 +1380,6 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 					{
 						const int32 PrimitiveGroupIndex = LumenSceneData->PrimitiveGroups.AddDefaulted();
 						ScenePrimitiveInfo->LumenPrimitiveGroupIndices.Add(PrimitiveGroupIndex);
-						LumenSceneData->UpdatePrimitiveGroupGPUBufferEntry(PrimitiveGroupIndex);
 
 						FLumenPrimitiveGroup& PrimitiveGroup = LumenSceneData->PrimitiveGroups[PrimitiveGroupIndex];
 						PrimitiveGroup.PrimitiveInstanceIndex = 0;
@@ -1475,8 +1467,6 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 
 							LumenSceneData->UpdateMeshCards(LocalToWorld, PrimitiveGroup.MeshCardsIndex, CardRepresentationData->MeshCardsBuildData);
 							LumenSceneData->UpdatePrimitiveGroupCullingInfo(PrimitiveGroup, WorldSpaceBoundingBox);
-
-							LumenSceneData->UpdatePrimitiveGroupGPUBufferEntry(PrimitiveGroupIndex);
 						}
 					}
 				}

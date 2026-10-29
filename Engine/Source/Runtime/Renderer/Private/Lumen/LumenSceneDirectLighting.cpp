@@ -21,7 +21,6 @@
 #include "Logging/LogMacros.h"
 #include "Lumen/Lumen.h"
 #include "Lumen/LumenSceneData.h"
-#include "Lumen/LumenSceneGPUDrivenUpdate.h"
 #include "Lumen/LumenSceneLighting.h"
 #include "Lumen/LumenSparseSpanArray.h"
 #include "MaterialDomain.h"
