@@ -1049,6 +1049,13 @@ class UGameplayStatics : public UBlueprintFunctionLibrary
 	UFUNCTION(BlueprintPure, Category = "Collision", meta = (NativeMakeFunc, AdvancedDisplay="2", Normal="0,0,1", ImpactNormal="0,0,1"))
 	static ENGINE_API FHitResult MakeHitResult(bool bBlockingHit, bool bInitialOverlap, float Time, float Distance, FVector Location, FVector ImpactPoint, FVector Normal, FVector ImpactNormal, class UPhysicalMaterial* PhysMat, class AActor* HitActor, class UPrimitiveComponent* HitComponent, FName HitBoneName, FName BoneName, int32 HitItem, int32 ElementIndex, int32 FaceIndex, FVector TraceStart, FVector TraceEnd);
 
+	/**
+	 * Returns the object that owns the physics object a hit result hit, e.g. the owner of a body that has no Actor or PrimitiveComponent.
+	 * Null if the hit carries no owner (e.g. a hit built with Make Hit Result).
+	 */
+	UFUNCTION(BlueprintPure, Category = "Collision")
+	static ENGINE_API UObject* GetHitResultPhysicsObjectOwner(const struct FHitResult& Hit);
+
 
 	/** Returns the EPhysicalSurface type of the given Hit. 
 	 * To edit surface type for your project, use ProjectSettings/Physics/PhysicalSurface section

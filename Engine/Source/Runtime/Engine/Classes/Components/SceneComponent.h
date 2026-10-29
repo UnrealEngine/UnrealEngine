@@ -15,6 +15,7 @@ class AActor;
 class APhysicsVolume;
 class USceneComponent;
 class FScopedMovementUpdate;
+class IPhysicsBodyInstanceOwner;
 struct FHitResult;
 struct FLevelCollection;
 
@@ -1283,6 +1284,9 @@ public:
 
 	/** Compares the CollisionObjectType of each component against the Response of the other, to see what kind of response we should generate */
 	ENGINE_API ECollisionResponse GetCollisionResponseToComponent(USceneComponent* OtherComponent) const;
+
+	/** Same as GetCollisionResponseToComponent, for a physics body owner that may have no component (e.g. a physics object owned by a non-actor). */
+	ENGINE_API ECollisionResponse GetCollisionResponseToBodyOwner(const IPhysicsBodyInstanceOwner& OtherBodyOwner) const;
 
 	/** Set how often this component is allowed to move during runtime. Causes a component re-register if the component is already registered */
 	UFUNCTION(BlueprintCallable, Category="Transformation")

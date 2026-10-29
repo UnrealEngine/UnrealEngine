@@ -1266,6 +1266,11 @@ FHitResult UGameplayStatics::MakeHitResult(bool bBlockingHit, bool bInitialOverl
 	return Hit;
 }
 
+UObject* UGameplayStatics::GetHitResultPhysicsObjectOwner(const FHitResult& Hit)
+{
+	return Hit.PhysicsObjectOwner.Get();
+}
+
 EPhysicalSurface UGameplayStatics::GetSurfaceType(const struct FHitResult& Hit)
 {
 	UPhysicalMaterial* const HitPhysMat = Hit.PhysMaterial.Get();
