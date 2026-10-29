@@ -2,6 +2,7 @@
 
 #include "MegaLights.h"
 #include "MegaLightsInternal.h"
+#include "MegaLights/MegaLightsViewFamilyConfig.h"
 #include "PixelShaderUtils.h"
 #include "BasePassRendering.h"
 #include "VolumetricFogShared.h"
@@ -684,12 +685,13 @@ namespace MegaLights
 		return IsPCPlatform(InPlatform) && bHasEditorOnlyData;
 	}
 
-	uint32 GetReferenceShadingPassCount(EShaderPlatform InPlatform)
+	uint32 GetReferenceShadingPassCount(EShaderPlatform InPlatform, int32 ReferenceShadingPassCountOverride)
 	{
-		return ShouldCompileShadersForReferenceMode(InPlatform, WITH_EDITORONLY_DATA) ? (uint32)FMath::Clamp<int32>(CVarMegaLightsReferenceShadingPassCount.GetValueOnAnyThread(), 1, 10*1024) : 1u;
+		const int32 RequestedCount = ReferenceShadingPassCountOverride >= 0 ? ReferenceShadingPassCountOverride : CVarMegaLightsReferenceShadingPassCount.GetValueOnAnyThread();
+		return ShouldCompileShadersForReferenceMode(InPlatform, WITH_EDITORONLY_DATA) ? (uint32)FMath::Clamp<int32>(RequestedCount, 1, 10*1024) : 1u;
 	}
 
-	uint32 GetStateFrameIndex(FSceneViewState* ViewState, EShaderPlatform InPlatform)
+	uint32 GetStateFrameIndex(FSceneViewState* ViewState, EShaderPlatform InPlatform, int32 ReferenceShadingPassCountOverride)
 	{
 		uint32 StateFrameIndex = ViewState ? ViewState->GetFrameIndex() : 0;
 
@@ -709,12 +711,12 @@ namespace MegaLights
 		}
 
 		//In case we accumulate we account for this in the state frame index to get the same property out of the BlueNoise.
-		StateFrameIndex *= GetReferenceShadingPassCount(InPlatform);
+		StateFrameIndex *= GetReferenceShadingPassCount(InPlatform, ReferenceShadingPassCountOverride);
 
 		return StateFrameIndex;
 	}
 
-	FIntPoint GetDownsampleFactorXY(EMegaLightsInput InputType, EShaderPlatform ShaderPlatform)
+	FIntPoint GetDownsampleFactorXY(EMegaLightsInput InputType, EShaderPlatform ShaderPlatform, int32 ReferenceShadingPassCountOverride)
 	{
 		uint32 DownsampleMode = 0;
 
@@ -744,7 +746,7 @@ namespace MegaLights
 			case 2: DownsampleFactorXY = FIntPoint(2, 2); break;
 		}
 
-		const bool bReferenceMode = GetReferenceShadingPassCount(ShaderPlatform) > 1u;
+		const bool bReferenceMode = GetReferenceShadingPassCount(ShaderPlatform, ReferenceShadingPassCountOverride) > 1u;
 		if (bReferenceMode)
 		{
 			DownsampleFactorXY = FIntPoint(1, 1);
@@ -753,19 +755,22 @@ namespace MegaLights
 		return DownsampleFactorXY;
 	}
 
-	FIntPoint GetDownsampleFactorXY(StochasticLighting::EMaterialSource MaterialSource, EShaderPlatform ShaderPlatform)
+	FIntPoint GetDownsampleFactorXY(StochasticLighting::EMaterialSource MaterialSource, EShaderPlatform ShaderPlatform, const FSceneViewFamily& ViewFamily)
 	{
+		const FMegaLightsViewFamilyConfig* MegaLightsViewFamilyConfig = ViewFamily.GetExtentionData<FMegaLightsViewFamilyConfig>();
+		const int32 ReferenceShadingPassCountOverride = MegaLightsViewFamilyConfig ? MegaLightsViewFamilyConfig->ReferenceNumShadingPassOverride : -1;
+
 		if (MaterialSource == StochasticLighting::EMaterialSource::GBuffer)
 		{
-			return GetDownsampleFactorXY(EMegaLightsInput::GBuffer, ShaderPlatform);
+			return GetDownsampleFactorXY(EMegaLightsInput::GBuffer, ShaderPlatform, ReferenceShadingPassCountOverride);
 		}
 		else if (MaterialSource == StochasticLighting::EMaterialSource::HairStrands)
 		{
-			return GetDownsampleFactorXY(EMegaLightsInput::HairStrands, ShaderPlatform);
+			return GetDownsampleFactorXY(EMegaLightsInput::HairStrands, ShaderPlatform, ReferenceShadingPassCountOverride);
 		}
 		else if (MaterialSource == StochasticLighting::EMaterialSource::FrontLayerGBuffer)
 		{
-			return GetDownsampleFactorXY(EMegaLightsInput::FrontLayerTranslucency, ShaderPlatform);
+			return GetDownsampleFactorXY(EMegaLightsInput::FrontLayerTranslucency, ShaderPlatform, ReferenceShadingPassCountOverride);
 		}
 		else
 		{
@@ -855,9 +860,8 @@ namespace MegaLights
 		return GetDebugMode() == DesiredMode;
 	}
 
-	bool IsDebugEnabledForShadingPass(int32 ShadingPassIndex, EShaderPlatform InPlatform)
+	bool IsDebugEnabledForShadingPass(int32 ShadingPassIndex, int32 ReferenceShadingPassCount)
 	{
-		int32 NumPass = GetReferenceShadingPassCount(InPlatform);
 		int32 DebuggedPassIndex = CVarMegaLightsReferenceDebuggedPassIndex.GetValueOnRenderThread();
 		if (DebuggedPassIndex >= 0)
 		{
@@ -865,7 +869,7 @@ namespace MegaLights
 		}
 		else
 		{
-			return ShadingPassIndex == NumPass + DebuggedPassIndex;
+			return ShadingPassIndex == ReferenceShadingPassCount + DebuggedPassIndex;
 		}
 	}
 
@@ -1064,12 +1068,12 @@ namespace MegaLights
 
 namespace MegaLightsVolume
 {
-	uint32 GetDownsampleFactor(EShaderPlatform ShaderPlatform)
+	uint32 GetDownsampleFactor(EShaderPlatform ShaderPlatform, int32 ReferenceShadingPassCountOverride)
 	{
 		const uint32 DownsampleMode = FMath::Clamp(CVarMegaLightsVolumeDownsampleMode.GetValueOnAnyThread(), 0, 2);
 		uint32 DownsampleFactor = DownsampleMode == 2 ? 2 : 1;
 
-		const bool bReferenceMode = MegaLights::GetReferenceShadingPassCount(ShaderPlatform) > 1u;
+		const bool bReferenceMode = MegaLights::GetReferenceShadingPassCount(ShaderPlatform, ReferenceShadingPassCountOverride) > 1u;
 		if (bReferenceMode)
 		{
 			DownsampleFactor = 1;
@@ -1086,16 +1090,16 @@ namespace MegaLightsVolume
 
 namespace MegaLightsTranslucencyVolume
 {
-	uint32 GetDownsampleFactor(EShaderPlatform ShaderPlatform, bool bUnifiedVolume)
+	uint32 GetDownsampleFactor(EShaderPlatform ShaderPlatform, bool bUnifiedVolume, int32 ReferenceShadingPassCountOverride)
 	{
 		if (bUnifiedVolume)
 		{
-			return MegaLightsVolume::GetDownsampleFactor(ShaderPlatform);
+			return MegaLightsVolume::GetDownsampleFactor(ShaderPlatform, ReferenceShadingPassCountOverride);
 		}
 
 		uint32 DownsampleFactor = FMath::Clamp(CVarMegaLightsTranslucencyVolumeDownsampleFactor.GetValueOnAnyThread(), 1, 2);
-		
-		const bool bReferenceMode = MegaLights::GetReferenceShadingPassCount(ShaderPlatform) > 1u;
+
+		const bool bReferenceMode = MegaLights::GetReferenceShadingPassCount(ShaderPlatform, ReferenceShadingPassCountOverride) > 1u;
 		if (bReferenceMode)
 		{
 			DownsampleFactor = 1;
@@ -1423,11 +1427,16 @@ void FMegaLightsViewContext::SetupStageOne(
 		unimplemented();
 	}
 
-	NumSamplesPerPixel2d = MegaLights::GetNumSamplesPerPixel2d(InputType);
+	const FMegaLightsViewFamilyConfig* MegaLightsViewFamilyConfig = ViewFamily.GetExtentionData<FMegaLightsViewFamilyConfig>();
+	const int32 NumSamplesPerPixelOverride = MegaLightsViewFamilyConfig ? MegaLightsViewFamilyConfig->NumSamplesPerPixelOverride : -1;
+	NumSamplesPerPixel2d = (NumSamplesPerPixelOverride >= 0 && InputType == EMegaLightsInput::GBuffer)
+		? MegaLights::GetNumSamplesPerPixel2d(NumSamplesPerPixelOverride)
+		: MegaLights::GetNumSamplesPerPixel2d(InputType);
 	NumSamplesPerVoxel3d = MegaLightsVolume::GetNumSamplesPerVoxel3d();
 	NumSamplesPerTranslucencyVoxel3d = MegaLightsTranslucencyVolume::GetNumSamplesPerVoxel3d(bUnifiedVolume);
 
-	DownsampleFactor = MegaLights::GetDownsampleFactorXY(InputType, View.GetShaderPlatform());
+	const int32 ReferenceShadingPassCountOverride = MegaLightsViewFamilyConfig ? MegaLightsViewFamilyConfig->ReferenceNumShadingPassOverride : -1;
+	DownsampleFactor = MegaLights::GetDownsampleFactorXY(InputType, View.GetShaderPlatform(), ReferenceShadingPassCountOverride);
 		const FIntPoint DownsampledViewSize = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), DownsampleFactor);
 		const FIntPoint SampleViewSize = DownsampledViewSize * NumSamplesPerPixel2d;
 		const FIntPoint DownsampledBufferSize = FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, DownsampleFactor);
@@ -1479,7 +1488,7 @@ void FMegaLightsViewContext::SetupStageOne(
 		VolumeParameters.MaxDistance = VolumetricFogParamaters.MaxDistance;
 	}
 
-	VolumeDownsampleFactor = MegaLightsVolume::GetDownsampleFactor(View.GetShaderPlatform());
+	VolumeDownsampleFactor = MegaLightsVolume::GetDownsampleFactor(View.GetShaderPlatform(), ReferenceShadingPassCountOverride);
 	VolumeViewSize = VolumeParameters.ViewGridSizeInt;
 	VolumeBufferSize = VolumeParameters.ResourceGridSizeInt;
 		const FIntVector VolumeDownsampledBufferSize = FIntVector::DivideAndRoundUp(VolumeParameters.ResourceGridSizeInt, VolumeDownsampleFactor);
@@ -1502,7 +1511,7 @@ void FMegaLightsViewContext::SetupStageOne(
 	VolumeVisibleLightHashBufferSize = VolumeVisibleLightHashSizeInTiles.X * VolumeVisibleLightHashSizeInTiles.Y * VolumeVisibleLightHashSizeInTiles.Z * MegaLights::VisibleLightHashSize;
 	VolumeHiddenLightHashBufferSize = VolumeVisibleLightHashSizeInTiles.X * VolumeVisibleLightHashSizeInTiles.Y * VolumeVisibleLightHashSizeInTiles.Z * MegaLights::HiddenLightHashSize;
 
-	TranslucencyVolumeDownsampleFactor = MegaLightsTranslucencyVolume::GetDownsampleFactor(View.GetShaderPlatform(), bUnifiedVolume);
+	TranslucencyVolumeDownsampleFactor = MegaLightsTranslucencyVolume::GetDownsampleFactor(View.GetShaderPlatform(), bUnifiedVolume, ReferenceShadingPassCountOverride);
 	TranslucencyVolumeBufferSize = FIntVector(GetTranslucencyLightingVolumeDim());
 	TranslucencyVolumeDownsampledBufferSize = bUnifiedVolume ? VolumeDownsampledBufferSize : FIntVector::DivideAndRoundUp(TranslucencyVolumeBufferSize, TranslucencyVolumeDownsampleFactor);
 		const FIntVector TranslucencyVolumeDownsampledViewSize = bUnifiedVolume ? VolumeDownsampledViewSize : TranslucencyVolumeDownsampledBufferSize;
@@ -1527,7 +1536,10 @@ void FMegaLightsViewContext::SetupStageOne(
 		TranslucencyVolumeVisibleLightHashSizeInTiles.Z *
 		MegaLights::HiddenLightHashSize;
 
-	bGuideByHistory = CVarMegaLightsGuideByHistory.GetValueOnRenderThread();
+	const int32 GuideByHistoryOverride = MegaLightsViewFamilyConfig ? MegaLightsViewFamilyConfig->GuideByHistoryOverride : -1;
+	bGuideByHistory = GuideByHistoryOverride >= 0
+		? (GuideByHistoryOverride != 0)
+		: CVarMegaLightsGuideByHistory.GetValueOnRenderThread();
 	bVolumeGuideByHistory = CVarMegaLightsVolumeGuideByHistory.GetValueOnRenderThread() != 0;
 	bTranslucencyVolumeGuideByHistory = CVarMegaLightsTranslucencyVolumeGuideByHistory.GetValueOnRenderThread() != 0;
 	bSubPixelShading = CVarMegaLightsHairStrandsSubPixelShading.GetValueOnRenderThread() > 0;
@@ -1667,7 +1679,7 @@ void FMegaLightsViewContext::SetupStageOne(
 		MegaLightsParameters.NumSamplesPerPixel = NumSamplesPerPixel2d;
 		MegaLightsParameters.NumSamplesPerPixelDivideShift.X = FMath::FloorLog2(NumSamplesPerPixel2d.X);
 		MegaLightsParameters.NumSamplesPerPixelDivideShift.Y = FMath::FloorLog2(NumSamplesPerPixel2d.Y);
-		MegaLightsParameters.MegaLightsStateFrameIndex = MegaLights::GetStateFrameIndex(View.ViewState, View.GetShaderPlatform());
+		MegaLightsParameters.MegaLightsStateFrameIndex = MegaLights::GetStateFrameIndex(View.ViewState, View.GetShaderPlatform(), ReferenceShadingPassCountOverride);
 		MegaLightsParameters.StochasticLightingStateFrameIndex = StochasticLighting::GetStateFrameIndex(View.ViewState);
 		MegaLightsParameters.DownsampledSceneDepth = DownsampledSceneDepth;
 		MegaLightsParameters.DownsampledSceneWorldNormal = DownsampledSceneWorldNormal;
@@ -1808,7 +1820,7 @@ void FMegaLightsViewContext::SetupStageOne(
 	// Build available tile types
 	ShadingTileTypes = MegaLights::GetShadingTileTypes(InputType, View.GetShaderPlatform());
 
-	ReferenceShadingPassCount = MegaLights::GetReferenceShadingPassCount(View.GetShaderPlatform());
+	ReferenceShadingPassCount = MegaLights::GetReferenceShadingPassCount(View.GetShaderPlatform(), ReferenceShadingPassCountOverride);
 	bReferenceMode = ReferenceShadingPassCount > 1;
 	FirstPassStateFrameIndex = MegaLightsParameters.MegaLightsStateFrameIndex;
 	AccumulatedRGBLightingDataFormat = bReferenceMode ? PF_A32B32G32R32F : PF_FloatRGB;
@@ -2060,7 +2072,7 @@ void FMegaLightsViewContext::RayTrace(
 	uint32 ShadingPassIndex,
 	ERDGPassFlags ComputePassFlags)
 {
-	const bool bDebugPass = (bDebug || MegaLights::IsVisualizeRaysEnabled()) && MegaLights::IsDebugEnabledForShadingPass(ShadingPassIndex, View.GetShaderPlatform());
+	const bool bDebugPass = (bDebug || MegaLights::IsVisualizeRaysEnabled()) && MegaLights::IsDebugEnabledForShadingPass(ShadingPassIndex, ReferenceShadingPassCount);
 	const bool bTraceVolumeRays = !bVolumeRaysTraced || ShadingPassIndex > 0;
 
 	MegaLights::FVolumeLightSampleParameters VolumeLightSampleParameters;

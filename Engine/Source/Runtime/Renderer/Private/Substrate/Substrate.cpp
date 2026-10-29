@@ -114,11 +114,6 @@ void FSubstrateViewData::Reset()
 	bUsesAnisotropy = OldUsesAnistropy;
 }
 
-namespace MegaLights
-{
-	uint32 GetStateFrameIndex(FSceneViewState*, EShaderPlatform InPlatform);
-}
-
 namespace Substrate
 {
 
@@ -1592,7 +1587,7 @@ static void AddSubstrateInternalSampleMaterialPass(FRDGBuilder& GraphBuilder, co
 	PassParameters->TopLayerTexture = SubstrateSceneData.TopLayerTexture;
 	PassParameters->MaterialTextureArray = SubstrateSceneData.MaterialTextureArraySRV;
 	PassParameters->RWMaterialData = Out;
-	PassParameters->MegaLightsStateFrameIndex = MegaLights::GetStateFrameIndex(View.ViewState, View.GetShaderPlatform());
+	PassParameters->MegaLightsStateFrameIndex = MegaLights::GetStateFrameIndex(View.ViewState, View.GetShaderPlatform(), 1);
 	PassParameters->BlueNoise = BlueNoiseUniformBuffer;
 	ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintUniformBuffer);
 

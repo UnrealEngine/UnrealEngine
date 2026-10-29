@@ -146,11 +146,13 @@ class FGenerateLightSamplesCS : public FGlobalShader
 
 		// precache all tile types
 		EMegaLightsInput InputType = EMegaLightsInput(PermutationVector.Get<FInputType>());
-		int NumSamplesPerPixel1d = PermutationVector.Get<FNumSamplesPerPixel1d>();
+		int32 NumSamplesPerPixel1d = PermutationVector.Get<FNumSamplesPerPixel1d>();
 		const FIntPoint NumSamplesPerPixel2d = MegaLights::GetNumSamplesPerPixel2d(InputType);
 		if (NumSamplesPerPixel1d != (NumSamplesPerPixel2d.X * NumSamplesPerPixel2d.Y))
 		{
-			return EShaderPermutationPrecacheRequest::NotUsed;
+			return InputType == EMegaLightsInput::GBuffer
+				? EShaderPermutationPrecacheRequest::NotPrecached
+				: EShaderPermutationPrecacheRequest::NotUsed;
 		}
 
 		if (PermutationVector.Get<FDebugMode>())
@@ -334,7 +336,7 @@ void FMegaLightsViewContext::GenerateSamples(
 {
 	RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, bReferenceMode, "Pass%d", ShadingPassIndex);
 
-	const bool bDebugPass = bDebug && MegaLights::IsDebugEnabledForShadingPass(ShadingPassIndex, View.GetShaderPlatform());
+	const bool bDebugPass = bDebug && MegaLights::IsDebugEnabledForShadingPass(ShadingPassIndex, ReferenceShadingPassCount);
 	MegaLightsParameters.MegaLightsStateFrameIndex = FirstPassStateFrameIndex + ShadingPassIndex;
 
 	if (ShadingPassIndex > 0)

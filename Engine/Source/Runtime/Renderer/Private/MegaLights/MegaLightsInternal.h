@@ -280,13 +280,13 @@ namespace MegaLights
 	EMegaLightsDebugMode GetDebugMode();
 	bool IsDebugEnabled(EMegaLightsInput InputType);
 	bool IsDebugEnabled(EMegaLightsDebugMode DebugMode);
-	bool IsDebugEnabledForShadingPass(int32 ShadingPassIndex, EShaderPlatform InPlatform);
+	bool IsDebugEnabledForShadingPass(int32 ShadingPassIndex, int32 ReferenceShadingPassCount);
 	int32 GetDebugTileClassificationMode();
 	int32 GetVisualizeMode(const FViewInfo& View);
 	EMegaLightsDebugTarget GetVisualizeLightComplexityTarget(const FViewInfo& View);
 	bool ShouldShowLightSamplingCostHeatmap(const FViewInfo& View, EMegaLightsInput InputType);
 
-	FIntPoint GetDownsampleFactorXY(EMegaLightsInput InputType, EShaderPlatform ShaderPlatform);
+	FIntPoint GetDownsampleFactorXY(EMegaLightsInput InputType, EShaderPlatform ShaderPlatform, int32 ReferenceShadingPassCountOverride);
 	FIntPoint GetNumSamplesPerPixel2d(EMegaLightsInput InputType);
 	FIntPoint GetNumSamplesPerPixel2d(int32 NumSamplesPerPixel1d);
 	FIntVector GetNumSamplesPerVoxel3d(int32 NumSamplesPerVoxel1d);
@@ -350,13 +350,13 @@ namespace MegaLights
 
 namespace MegaLightsVolume
 {
-	uint32 GetDownsampleFactor(EShaderPlatform ShaderPlatform);
+	uint32 GetDownsampleFactor(EShaderPlatform ShaderPlatform, int32 ReferenceShadingPassCountOverride);
 	FIntVector GetNumSamplesPerVoxel3d();
 };
 
 namespace MegaLightsTranslucencyVolume
 {
-	uint32 GetDownsampleFactor(EShaderPlatform ShaderPlatform, bool bUnifiedVolume);
+	uint32 GetDownsampleFactor(EShaderPlatform ShaderPlatform, bool bUnifiedVolume, int32 ReferenceShadingPassCountOverride);
 	FIntVector GetNumSamplesPerVoxel3d(bool bUnifiedVolume);
 };
 

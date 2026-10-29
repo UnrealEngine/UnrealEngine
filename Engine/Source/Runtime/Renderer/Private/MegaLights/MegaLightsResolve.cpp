@@ -193,18 +193,22 @@ class FShadeLightSamplesCS : public FGlobalShader
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 
 		EMegaLightsInput InputType = EMegaLightsInput(PermutationVector.Get<FInputType>());
-		int NumSamplesPerPixel1d = PermutationVector.Get<FNumSamplesPerPixel1d>();
-		const FIntPoint NumSamplesPerPixel2d = MegaLights::GetNumSamplesPerPixel2d(InputType);
-		if (NumSamplesPerPixel1d != (NumSamplesPerPixel2d.X * NumSamplesPerPixel2d.Y))
+		const FIntPoint DownsampleFactor(PermutationVector.Get<FDownsampleFactorX>(), PermutationVector.Get<FDownsampleFactorY>());
+		const FIntPoint ExpectedDownsampleFactor = PermutationVector.Get<FReferenceMode>()
+			? FIntPoint(1, 1)
+			: MegaLights::GetDownsampleFactorXY(InputType, Parameters.Platform, 1);
+		if (DownsampleFactor != ExpectedDownsampleFactor)
 		{
 			return EShaderPermutationPrecacheRequest::NotUsed;
 		}
 
-		const FIntPoint DownsampleFactor(PermutationVector.Get<FDownsampleFactorX>(), PermutationVector.Get<FDownsampleFactorY>());
-		const FIntPoint CurrentDownsampleFactor = MegaLights::GetDownsampleFactorXY(InputType, Parameters.Platform);
-		if (DownsampleFactor != CurrentDownsampleFactor)
+		int32 NumSamplesPerPixel1d = PermutationVector.Get<FNumSamplesPerPixel1d>();
+		const FIntPoint NumSamplesPerPixel2d = MegaLights::GetNumSamplesPerPixel2d(InputType);
+		if (NumSamplesPerPixel1d != (NumSamplesPerPixel2d.X * NumSamplesPerPixel2d.Y))
 		{
-			return EShaderPermutationPrecacheRequest::NotUsed;
+			return InputType == EMegaLightsInput::GBuffer
+				? EShaderPermutationPrecacheRequest::NotPrecached
+				: EShaderPermutationPrecacheRequest::NotUsed;
 		}
 
 		if (PermutationVector.Get<FDebugMode>())
@@ -400,14 +404,16 @@ class FVolumeShadeLightSamplesCS : public FGlobalShader
 		const bool bUnifiedVolume = PermutationVector.Get<FResampleVolume>();
 
 		const int32 DownsampleFactor = PermutationVector.Get<FDownsampleFactor>();
-		const int32 CurrentDownsampleFactor = bTranslucencyLightingVolume ?
-			MegaLightsTranslucencyVolume::GetDownsampleFactor(Parameters.Platform, bUnifiedVolume) :
-			MegaLightsVolume::GetDownsampleFactor(Parameters.Platform);
-		if (DownsampleFactor != CurrentDownsampleFactor)
+		const int32 ExpectedDownsampleFactor = PermutationVector.Get<FReferenceMode>()
+			? 1
+			: (bTranslucencyLightingVolume ?
+				MegaLightsTranslucencyVolume::GetDownsampleFactor(Parameters.Platform, bUnifiedVolume, 1) :
+				MegaLightsVolume::GetDownsampleFactor(Parameters.Platform, 1));
+		if (DownsampleFactor != ExpectedDownsampleFactor)
 		{
 			return EShaderPermutationPrecacheRequest::NotUsed;
 		}
-		
+
 		const int32 NumSamplesPerVoxel1D = PermutationVector.Get<FNumSamplesPerVoxel1d>();
 		const FIntVector CurrentNumSamplesPerVoxel = bTranslucencyLightingVolume ?
 			MegaLightsTranslucencyVolume::GetNumSamplesPerVoxel3d(bUnifiedVolume) :
@@ -961,7 +967,7 @@ void FMegaLightsViewContext::Resolve(
 	uint32 ShadingPassIndex,
 	ERDGPassFlags ComputePassFlags)
 {
-	const bool bDebugPass = bDebug && MegaLights::IsDebugEnabledForShadingPass(ShadingPassIndex, View.GetShaderPlatform());
+	const bool bDebugPass = bDebug && MegaLights::IsDebugEnabledForShadingPass(ShadingPassIndex, ReferenceShadingPassCount);
 	const bool bResolveVolumeLighting = MegaLightsVolume != nullptr && (!bVolumeLightingResolved || ShadingPassIndex > 0);
 
 	// Compute transmittance estimate for hair sample
