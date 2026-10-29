@@ -379,6 +379,9 @@ public:
 
 	~FAssetViewItemCollection()
 	{
+		// The async filter tasks capture a raw pointer to this collection, so drain the chain before members are destroyed
+		AbortTextFiltering();
+
 		IPluginManager::Get().OnPluginEdited().RemoveAll(this);
 	}
 
@@ -1088,7 +1091,9 @@ bool FAssetViewItemCollection::PerformPriorityFiltering(FAssetViewFrontendFilter
 		if (!bAllItemsPassedTextFilter)
 		{
 			check(CompiledTextFilter.IsValid());
-			// TODO: Is it possible we get a very large update from the backend for items which have already been filtered? So should we launch tasks to do this? 
+			// PassesFilter mutates the filter's scratch state while async tasks may concurrently copy it in CloneForThreading, so filter with a clone here too
+			FCompiledAssetTextFilter LocalTextFilter = CompiledTextFilter->CloneForThreading();
+			// TODO: Is it possible we get a very large update from the backend for items which have already been filtered? So should we launch tasks to do this?
 			for (int32 Index : ItemsPendingPriorityFilter)
 			{
 				if (FilterState[Index].Removed)
@@ -1097,8 +1102,8 @@ bool FAssetViewItemCollection::PerformPriorityFiltering(FAssetViewFrontendFilter
 				}
 
 				bool bPassed = bCompiledTextFilterRequiresVersePaths ?
-					CompiledTextFilter->PassesFilter(Items[Index]->GetItem(), Items[Index]->GetVersePathTextForTextFiltering().ToString()) :
-					CompiledTextFilter->PassesFilter(Items[Index]->GetItem());
+					LocalTextFilter.PassesFilter(Items[Index]->GetItem(), Items[Index]->GetVersePathTextForTextFiltering().ToString()) :
+					LocalTextFilter.PassesFilter(Items[Index]->GetItem());
 				FilterState[Index].PassedTextFilter = bPassed;
 			}
 		}
