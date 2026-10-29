@@ -14,6 +14,7 @@
 #include "Logging/LogVerbosity.h"
 #include "Misc/PackageName.h"
 #include "Nodes/PVBaseSettings.h"
+#include "Nodes/PVExportSettings.h"
 #include "PCGCommon.h"
 #include "PCGDefaultExecutionSource.h"
 #include "PCGGraph.h"
@@ -22,6 +23,8 @@
 #include "PCGSettings.h"
 #include "ProceduralVegetation.h"
 #include "ProceduralVegetationFactory.h"
+#include "RHIShaderPlatform.h"
+#include "RenderUtils.h"
 #include "ScopedTransaction.h"
 #include "Subsystems/IPCGBaseSubsystem.h"
 #include "Subsystems/PCGEngineSubsystem.h"
@@ -819,6 +822,60 @@ FPVEExecutionState UProceduralVegetationEditorSubsystem::GetExecutionState(UObje
 		State.bIsOutOfDate = Execution->bIsOutOfDate;
 	}
 	return State;
+}
+
+TArray<FPVEExportNodeSettings> UProceduralVegetationEditorSubsystem::GetExportSettings(UObject* GraphOrAsset, const FString& ExportNode) const
+{
+	using namespace UE::ProceduralVegetationEditor::SubsystemPrivate;
+
+	TArray<FPVEExportNodeSettings> ExportNodes;
+	FString Error;
+	const UProceduralVegetationGraph* Graph = ResolveExecutableGraph(TEXT("GetExportSettings"), GraphOrAsset, Error);
+	if (!Graph)
+	{
+		UKismetSystemLibrary::RaiseScriptError(Error);
+		return ExportNodes;
+	}
+
+	// Like the editor's Export: only the main graph's nodes, with the settings set on the node.
+	TArray<FString> ExportNodeNames;
+	for (const UPCGNode* Node : Graph->GetNodes())
+	{
+		const UPVExportSettings* Settings = Node ? Cast<UPVExportSettings>(Node->GetSettings()) : nullptr;
+		if (!Settings)
+		{
+			continue;
+		}
+
+		FString NodeName = Node->GetName();
+		// Node names are object names, which don't depend on case.
+		if (ExportNode.IsEmpty() || NodeName.Equals(ExportNode, ESearchCase::IgnoreCase))
+		{
+			FPVEExportNodeSettings& Entry = ExportNodes.AddDefaulted_GetRef();
+			Entry.NodeName = NodeName;
+			Entry.Settings = Settings->ExportSettings;
+		}
+		ExportNodeNames.Add(MoveTemp(NodeName));
+	}
+
+	if (!ExportNode.IsEmpty() && ExportNodes.IsEmpty())
+	{
+		const FString ExportNodeList = ExportNodeNames.IsEmpty()
+			? FString(TEXT("It has no Export nodes."))
+			: FString::Printf(TEXT("Its Export nodes: %s."), *FString::Join(ExportNodeNames, TEXT(", ")));
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("GetExportSettings: '%s' has no Export node named '%s'. %s"), *Graph->GetPathName(), *ExportNode, *ExportNodeList));
+	}
+	return ExportNodes;
+}
+
+FPVEExportSupport UProceduralVegetationEditorSubsystem::GetExportSupport() const
+{
+	// The same checks ExportVegetationAsMesh uses to decide whether Nanite and Nanite foliage are kept.
+	FPVEExportSupport Support;
+	Support.bNaniteSupported = DoesPlatformSupportNanite(GMaxRHIShaderPlatform);
+	Support.bNaniteFoliageSupported = Support.bNaniteSupported && NaniteAssembliesSupported();
+	return Support;
 }
 
 void UProceduralVegetationEditorSubsystem::OnPCGSourceGenerationDone(IPCGBaseSubsystem* PCGSubsystem, IPCGGraphExecutionSource* ExecutionSource, EPCGGenerationStatus Status)

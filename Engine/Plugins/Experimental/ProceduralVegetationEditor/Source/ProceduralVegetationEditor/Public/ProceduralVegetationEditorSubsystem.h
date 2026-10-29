@@ -218,7 +218,26 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", PythonCallable), Category = "PVE")
 	PROCEDURALVEGETATIONEDITOR_API FPVEExecutionState GetExecutionState(UObject* GraphOrAsset) const;
-	
+
+	/**
+	 * Returns the Export nodes of a PVE graph with their settings, in graph order: all of them, or the one named.
+	 * The graph is only read. Raises an error if GraphOrAsset isn't a PVE asset or PVE graph or is an embedded
+	 * subgraph, or if ExportNode doesn't name an Export node of the graph (the message lists its Export nodes).
+	 *
+	 * @param GraphOrAsset	A PVE asset or the graph inside one.
+	 * @param ExportNode	Optional name of one Export node, as returned by AddNode. Empty returns every Export node.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", PythonCallable), Category = "PVE")
+	PROCEDURALVEGETATIONEDITOR_API TArray<FPVEExportNodeSettings> GetExportSettings(UObject* GraphOrAsset, const FString& ExportNode = TEXT("")) const;
+
+	/**
+	 * Returns whether exports in this project can use Nanite and Nanite foliage. An export that asks for one that isn't
+	 * available is written the way the editor's Export writes it: without Nanite, or with the foliage merged into the
+	 * mesh. Both depend on project settings the editor reads at startup, so restart the editor after changing them.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", PythonCallable), Category = "PVE")
+	PROCEDURALVEGETATIONEDITOR_API FPVEExportSupport GetExportSupport() const;
+
 private:
 	void OnPCGSourceGenerationDone(IPCGBaseSubsystem* PCGSubsystem, IPCGGraphExecutionSource* ExecutionSource, EPCGGenerationStatus Status);
 	void OnExecutedGraphChanged(UPCGGraphInterface* Graph, EPCGChangeType ChangeType);

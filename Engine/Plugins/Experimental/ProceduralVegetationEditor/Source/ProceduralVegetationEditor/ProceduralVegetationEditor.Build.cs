@@ -15,6 +15,7 @@ public class ProceduralVegetationEditor : ModuleRules
 			{
 				"AsyncFunctionResult",
 				"EditorSubsystem",
+				"ProceduralVegetation",
 				"ToolsetCore"
 			}
 		);
@@ -50,7 +51,6 @@ public class ProceduralVegetationEditor : ModuleRules
 				"PCG",
 				"PCGEditor",
 				"PackagesDialog",
-				"ProceduralVegetation",
 				"Projects",
 				"PropertyEditor",
 				"RHI",

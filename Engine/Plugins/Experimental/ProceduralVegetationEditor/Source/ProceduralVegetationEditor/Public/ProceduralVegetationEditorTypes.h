@@ -5,6 +5,7 @@
 #include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "Params/PVExportParams.h"
 #include "UObject/ObjectPtr.h"
 
 #include "ProceduralVegetationEditorTypes.generated.h"
@@ -206,4 +207,37 @@ public:
 	{
 		return MaybeBroadcastSuccessfulCompletion(MoveTemp(InValue), Value);
 	}
+};
+
+/** One Export node and its settings, returned by UProceduralVegetationEditorSubsystem::GetExportSettings. */
+USTRUCT(meta = (PythonType))
+struct FPVEExportNodeSettings
+{
+	GENERATED_BODY()
+
+	/** The Export node's name in the graph. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString NodeName;
+
+	/** The settings set on the node. Values fed through the node's override pins aren't included. WindSettings is the shared wind asset, not a copy. In Python, read and change its fields with get_editor_property and set_editor_property. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FPVExportParams Settings;
+};
+
+/** Which Nanite features exports can use in this project, returned by UProceduralVegetationEditorSubsystem::GetExportSupport. */
+USTRUCT(meta = (PythonType))
+struct FPVEExportSupport
+{
+	GENERATED_BODY()
+
+	/** True when the project's default RHI supports Nanite. Otherwise exports that ask for Nanite are written without it. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bNaniteSupported = false;
+
+	/**
+	 * True when Nanite is supported and Nanite Foliage is enabled in Project Settings. Otherwise exports that ask for
+	 * Nanite foliage merge the foliage into the mesh.
+	 */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bNaniteFoliageSupported = false;
 };
