@@ -124,6 +124,7 @@ namespace
 		case EDelayedRegisterRunPhase::PreObjectSystemReady: return TEXT("PreObjectSystemReady");
 		case EDelayedRegisterRunPhase::ObjectSystemReady: return TEXT("ObjectSystemReady");
 		case EDelayedRegisterRunPhase::DeviceProfileManagerReady: return TEXT("DeviceProfileManagerReady");
+		case EDelayedRegisterRunPhase::PostEngineInit: return TEXT("PostEngineInit");
 		case EDelayedRegisterRunPhase::EndOfEngineInit: return TEXT("EndOfEngineInit");
 		case EDelayedRegisterRunPhase::LiveCodingReload: return TEXT("LiveCodingReload");
 
@@ -189,12 +190,18 @@ void FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelaye
 	}
 
 
+	// Marked before the phase's own functions run, so a function registered by one of them is called right away: a
+	// broadcast doesn't call bindings added during it, and the Clear below would drop them
+	if (bIsRunOncePhase)
+	{
+		GPhasesAlreadyRun.Add(RunPhase);
+	}
+
 	// run all the delayed functions!
 	GetDelayedAutoRegisterDelegate(RunPhase).Broadcast(RunPhase);
 
 	if (bIsRunOncePhase)
 	{
 		GetDelayedAutoRegisterDelegate(RunPhase).Clear();
-		GPhasesAlreadyRun.Add(RunPhase);
 	}
 }

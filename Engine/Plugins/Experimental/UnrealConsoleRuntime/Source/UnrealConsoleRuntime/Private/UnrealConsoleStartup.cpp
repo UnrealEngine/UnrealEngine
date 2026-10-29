@@ -810,6 +810,7 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	LOG_TIME("rendering settings");
 
 	FCoreDelegates::GetOnPostEngineInit().Broadcast();
+	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::PostEngineInit);
 	LOG_TIME("post-init");
 
 	double PrevTimeMs = 0.0;

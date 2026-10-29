@@ -17,8 +17,9 @@ enum class EDelayedRegisterRunPhase : uint8
 	PreRHIInit,
 	ShaderTypesReady,
 	PreObjectSystemReady,
+	DeviceProfileManagerReady, // Runs on the first UDeviceProfileManager::Get, which the UObject pass makes
 	ObjectSystemReady,
-	DeviceProfileManagerReady,
+	PostEngineInit, // After UEngine::Init, right after FCoreDelegates::OnPostEngineInit is broadcast
 	EndOfEngineInit,
 
 	NumRunOncePhases, // Phases before this are run once

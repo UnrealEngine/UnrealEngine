@@ -80,6 +80,7 @@
 #include "Misc/EngineVersion.h"
 
 #include "Misc/CoreDelegates.h"
+#include "Misc/DelayedAutoRegister.h"
 #include "Modules/ModuleManager.h"
 #include "Runtime/Launch/Resources/Version.h"
 #include "Modules/BuildVersion.h"
@@ -4341,6 +4342,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				FCoreDelegates::OnPostEngineInit.Broadcast();
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				FCoreDelegates::GetOnPostEngineInit().Broadcast();
+				FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::PostEngineInit);
 			}
 
 			// Load all the post-engine init modules
@@ -5115,6 +5117,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FCoreDelegates::OnPostEngineInit.Broadcast();
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		FCoreDelegates::GetOnPostEngineInit().Broadcast();
+		FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::PostEngineInit);
 	}
 
 	SlowTask.EnterProgressFrame(30);
