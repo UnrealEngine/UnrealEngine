@@ -180,7 +180,7 @@ void Main(
 	{
 		float4 AmbientLightingVector = GetAmbientLightingVectorFromTranslucentLightingVolume(InnerVolumeUVs, OuterVolumeUVs, FinalLerpFactor);
 		float3 DirectionalLightingVector = GetDirectionalLightingVectorFromTranslucentLightingVolume(InnerVolumeUVs, OuterVolumeUVs, FinalLerpFactor);
-		FTwoBandSHVectorRGB TranslucentLighting = ReconstructSHCoefficients(AmbientLightingVector, DirectionalLightingVector);
+		FTwoBandSHVectorRGB TranslucentLighting = DecodeTranslucencyVolumeSH(AmbientLightingVector.rgb, DirectionalLightingVector);
 
 		Output.BasePassInterpolants.VertexDiffuseLighting = GetVolumeLightingDirectional(AmbientLightingVector, DirectionalLightingVector, VertexParameters.TangentToWorld[2], GetMaterialTranslucencyDirectionalLightingIntensity()).rgb;
 	}

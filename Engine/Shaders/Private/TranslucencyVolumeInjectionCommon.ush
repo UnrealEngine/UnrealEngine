@@ -8,6 +8,7 @@
 
 #include "Common.ush"
 #include "SHCommon.ush"
+#include "TranslucencyVolumeEncoding.ush"
 
 float3 GetTranslatedWorldPositionForLighting(float3 TranslatedWorldPosition, float3 NormalizedLightVector, uint VolumeCascadeIndex)
 {
@@ -51,14 +52,11 @@ void AccumulateSHLighting(
 	inout float4 OutColor0,
 	inout float4 OutColor1)
 {
-	FTwoBandSHVectorRGB SHLighting = MulSH(SHBasisFunction(NormalizedLightVector), Lighting);
+	float3 Ambient;
+	float3 Directional;
+	EncodeTranslucencyVolumeSH(MulSH(SHBasisFunction(NormalizedLightVector), Lighting), Ambient, Directional);
 
 	// Directional light contribution in w
-	OutColor0 += float4(SHLighting.R.V.x, SHLighting.G.V.x, SHLighting.B.V.x, DirectionalLightContribution);
-
-	float3 LuminanceWeights = LuminanceFactors();
-	float3 Coefficient0 = float3(SHLighting.R.V.y, SHLighting.G.V.y, SHLighting.B.V.y);
-	float3 Coefficient1 = float3(SHLighting.R.V.z, SHLighting.G.V.z, SHLighting.B.V.z);
-	float3 Coefficient2 = float3(SHLighting.R.V.w, SHLighting.G.V.w, SHLighting.B.V.w);
-	OutColor1 += float4(dot(Coefficient0, LuminanceWeights), dot(Coefficient1, LuminanceWeights), dot(Coefficient2, LuminanceWeights), 0);
+	OutColor0 += float4(Ambient, DirectionalLightContribution);
+	OutColor1 += float4(Directional, 0);
 }
