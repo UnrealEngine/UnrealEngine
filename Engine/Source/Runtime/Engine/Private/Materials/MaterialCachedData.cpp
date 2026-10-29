@@ -971,14 +971,7 @@ void FMaterialCachedExpressionData::Validate(const UMaterialInterface& Material)
 					// Keep the array small during the loop since we don't care about errors.
 					Errors.Reset();
 
-					if (!ValidatedPath.IsEmpty())
-					{
-						ValidatedPath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*ValidatedPath);
-						if (FPaths::FileExists(ValidatedPath))
-						{
-							bValidExpressionIncludePath = true;
-						}
-					}
+					bValidExpressionIncludePath = !ValidatedPath.IsEmpty() && FPaths::FileExists(ValidatedPath);
 				}
 
 				if (!bValidExpressionIncludePath)
