@@ -187,8 +187,8 @@ bool LumenDiffuseIndirect::IsAllowed()
 
 bool LumenDiffuseIndirect::UseAsyncCompute(const FViewFamilyInfo& ViewFamily, EDiffuseIndirectMethod DiffuseIndirectMethod)
 {
-	// Disable async if hit-lighting is used and RHI doesn't support async DispatchRays
-	if (!GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch && Lumen::UseHardwareRayTracing(ViewFamily))
+	// Disable async if hit-lighting is used and RHI doesn't support async indirect DispatchRays
+	if (!GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatchIndirect && Lumen::UseHardwareRayTracing(ViewFamily))
 	{
 		check(ViewFamily.Views.Num() > 0 && ViewFamily.Views[0]->bIsViewInfo);
 		const FViewInfo& View = *(const FViewInfo*)ViewFamily.Views[0];

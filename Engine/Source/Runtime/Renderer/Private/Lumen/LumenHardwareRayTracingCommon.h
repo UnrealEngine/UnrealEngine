@@ -270,8 +270,8 @@ static void AddStochasticLightingRayTraceDispatchIndirectPass(
 	ERDGPassFlags ComputePassFlags
 	)
 {
-	checkf(!EnumHasAnyFlags(ComputePassFlags, ERDGPassFlags::AsyncCompute) || GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch,
-		TEXT("RHI doesn't support ray trace dispatch on the async compute pipe"));
+	checkf(!EnumHasAnyFlags(ComputePassFlags, ERDGPassFlags::AsyncCompute) || GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatchIndirect,
+		TEXT("RHI doesn't support indirect ray trace dispatch on the async compute pipe"));
 
 	ClearUnusedGraphResources(RayGenerationShader, Parameters, { IndirectArgsBuffer });
 	
