@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Assembly/CharacterAssemblyConfig.h"
+#include "Tools/Assembly/CharacterAssemblyConfig.h"
 
 #include "MetaHumanCollectionPipeline.h"
 
