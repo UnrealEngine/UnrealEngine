@@ -6,6 +6,7 @@
 #include "Widgets/Pickers/TedsPickerDelegates.h"
 
 #include "CoreTypes.h"
+#include "Input/Reply.h"
 #include "Internationalization/Text.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
@@ -17,6 +18,8 @@
 class FMenuBuilder;
 class UStruct;
 enum class EThumbnailSize : uint8;
+struct FGeometry;
+struct FPointerEvent;
 struct FVirtualPathColumn_Experimental;
 
 namespace UE::Editor::DataStorage
@@ -73,6 +76,8 @@ namespace UE::Editor::AssetData
 		SLATE_END_ARGS()
 
 		TEDSASSETDATA_API void Construct(const FArguments& InArgs);
+
+		TEDSASSETDATA_API virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
 	private:
 		TSharedRef<SWidget> MakeTableViewer(const TSharedPtr<DataStorage::QueryStack::IRowNode>& InViewerRowsNode);

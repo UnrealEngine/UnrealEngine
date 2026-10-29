@@ -33,6 +33,8 @@
 #include "Framework/Commands/UIAction.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Views/ITypedTableView.h"
+#include "Input/Events.h"
+#include "Math/UnrealMathUtility.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateColor.h"
 #include "Styling/SlateTypes.h"
@@ -296,6 +298,9 @@ namespace UE::Editor::AssetData
 			Storage->AddColumn(ViewerRow, FSizeValueColumn_Experimental{ .SizeValue = TedsAssetDataHelper::ThumbnailSizeToBoxSize(CurrentThumbnailSize, ETableViewMode::List) });
 			Storage->AddColumn(ViewerRow, FWidgetPaddingColumn_Experimental{ .Padding = TedsAssetDataHelper::ThumbnailSizeToPadding(CurrentThumbnailSize) });
 			Storage->AddColumn(ViewerRow, FThumbnailEditModeColumn_Experimental{ .IsEditModeToggled = false });
+
+			// Trigger a List Refresh on the table viewer because sizes have changed.
+			TableViewer->RequestListRefresh();
 		}
 	}
 
@@ -325,7 +330,33 @@ namespace UE::Editor::AssetData
 			{
 				PaddingColumn->Padding = TedsAssetDataHelper::ThumbnailSizeToPadding(NewSize);
 			}
+
+			// Trigger a List Refresh on the table viewer because sizes have changed.
+			TableViewer->RequestListRefresh();
 		}
+	}
+
+	// Ctrl+wheel adjusts thumbnail size without scrolling the list.
+	FReply SVerseTypePickerContext::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+	{
+		if (MouseEvent.IsControlDown() && TableViewer)
+		{
+			if (MouseEvent.GetWheelDelta() == 0.0f)
+			{
+				return FReply::Handled();
+			}
+
+			const int32 Delta = MouseEvent.GetWheelDelta() > 0 ? 1 : -1;
+			const EThumbnailSize DesiredThumbnailSize = static_cast<EThumbnailSize>(
+				FMath::Clamp<int32>(static_cast<int32>(CurrentThumbnailSize) + Delta, static_cast<int32>(EThumbnailSize::Tiny), static_cast<int32>(EThumbnailSize::MAX) - 1));
+			if (DesiredThumbnailSize != CurrentThumbnailSize)
+			{
+				SetThumbnailSize(DesiredThumbnailSize);
+			}
+			// Consume the event even at the ends so the list never scrolls while Ctrl is held.
+			return FReply::Handled();
+		}
+		return FReply::Unhandled();
 	}
 
 	bool SVerseTypePickerContext::IsThumbnailSizeChecked(EThumbnailSize Size) const
