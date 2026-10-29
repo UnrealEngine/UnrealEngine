@@ -71,7 +71,7 @@ void AddDebugViewPostProcessingPasses(
 	FVirtualShadowMapArray* VirtualShadowMapArray,
 	FInstanceCullingManager& InstanceCullingManager);
 
-void AddVisualizeCalibrationMaterialPostProcessingPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FPostProcessingInputs& Inputs, const UMaterialInterface* InMaterialInterface);
+void AddVisualizeCalibrationMaterialPostProcessingPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FPostProcessingInputs& Inputs, const FMaterialRenderProxy* InMaterialProxy);
 
 void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRendererBase& SceneRenderer, FScene* Scene, const FViewInfo& View, int32 ViewIndex, FSceneUniformBuffer &SceneUniformBuffer, const FMobilePostProcessingInputs& Inputs, FInstanceCullingManager& InstanceCullingManager);
 

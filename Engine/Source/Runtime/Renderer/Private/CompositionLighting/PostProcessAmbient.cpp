@@ -1,23 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AmbientCubemapParameters.h"
-#include "Engine/Texture.h"
 #include "GlobalRenderResources.h"
 #include "TextureResource.h"
 
-void SetupAmbientCubemapParameters(const FFinalPostProcessSettings::FCubemapEntry& Entry, FAmbientCubemapParameters* OutParameters)
+void SetupAmbientCubemapParameters(const FFinalPostProcessSettings::FCubemapEntry& Entry, const FTexture* AmbientCubemapResource, FAmbientCubemapParameters* OutParameters)
 {
 	// Fetch the cubemap texture if valid.
 	const FTexture* AmbientCubemapTexture = nullptr;
-	if (Entry.AmbientCubemap)
+	if (AmbientCubemapResource && AmbientCubemapResource->TextureRHI.IsValid() && AmbientCubemapResource->SamplerStateRHI.IsValid())
 	{
-		if (const FTextureResource* Resource = Entry.AmbientCubemap->GetResource())
-		{
-			if (Resource->TextureRHI.IsValid() && Resource->SamplerStateRHI.IsValid())
-			{
-				AmbientCubemapTexture = Resource;
-			}
-		}
+		AmbientCubemapTexture = AmbientCubemapResource;
 	}
 
 	// Otherwise fallback to a default black texture.

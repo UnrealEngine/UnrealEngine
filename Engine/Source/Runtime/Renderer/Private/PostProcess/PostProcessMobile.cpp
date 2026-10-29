@@ -1413,9 +1413,9 @@ FScreenPassTexture AddMobileSunMergePass(FRDGBuilder& GraphBuilder, const FViewI
 
 	FRDGTextureRef BloomDirtMaskTexture = GSystemTextures.GetBlackDummy(GraphBuilder);
 
-	if (Settings.BloomDirtMask && Settings.BloomDirtMask->GetResource() && Settings.BloomDirtMask->GetResource()->TextureRHI)
+	if (const FTexture* BloomDirtMask = View.GetPostProcessRenderInputs().BloomDirtMask; BloomDirtMask && BloomDirtMask->TextureRHI)
 	{
-		BloomDirtMaskTexture = RegisterExternalTexture(GraphBuilder, Settings.BloomDirtMask->GetResource()->TextureRHI, TEXT("BloomDirtMask"));
+		BloomDirtMaskTexture = RegisterExternalTexture(GraphBuilder, BloomDirtMask->TextureRHI, TEXT("BloomDirtMask"));
 	}
 
 	FMobileSunMergePS::FParameters* PSShaderParameters = GraphBuilder.AllocParameters<FMobileSunMergePS::FParameters>();

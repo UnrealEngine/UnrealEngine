@@ -1719,10 +1719,11 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 					SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
 
 					uint32 Count = View.FinalPostProcessSettings.ContributingCubemaps.Num();
-					for (const FFinalPostProcessSettings::FCubemapEntry& CubemapEntry : View.FinalPostProcessSettings.ContributingCubemaps)
+					for (int32 CubemapIndex = 0; CubemapIndex < View.FinalPostProcessSettings.ContributingCubemaps.Num(); ++CubemapIndex)
 					{
+						const FFinalPostProcessSettings::FCubemapEntry& CubemapEntry = View.FinalPostProcessSettings.ContributingCubemaps[CubemapIndex];
 						FAmbientCubemapCompositePS::FParameters ShaderParameters = PassParameters->PS;
-						SetupAmbientCubemapParameters(CubemapEntry, &ShaderParameters.AmbientCubemap);
+						SetupAmbientCubemapParameters(CubemapEntry, View.GetPostProcessRenderInputs().AmbientCubemaps[CubemapIndex], &ShaderParameters.AmbientCubemap);
 						SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), ShaderParameters);
 					
 						if (bSubstrateEnabled)

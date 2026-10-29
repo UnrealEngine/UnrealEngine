@@ -177,6 +177,7 @@ class FGPUSceneWriteDelegate;
 struct FDeferredDecalUpdateParams;
 class FReflectionCaptureData;
 class ISceneRenderBuilder;
+class FViewFamilyRenderInputs;
 class FInstanceCullingManager;
 struct FPrimitiveUniformShaderParametersBuilder;
 struct FExponentialHeightFogDynamicState;
@@ -879,7 +880,7 @@ public:
 	virtual void UpdatePlanarReflectionTransform(UPlanarReflectionComponent* Component) override;
 	virtual void UpdateSceneCaptureContents(class USceneCaptureComponent2D* CaptureComponent, ISceneRenderBuilder& SceneRenderBuilder) override;
 	virtual void UpdateSceneCaptureContents(class USceneCaptureComponentCube* CaptureComponent, ISceneRenderBuilder& SceneRenderBuilder) override;
-	virtual void UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureComponent, FSceneRenderer& MainSceneRenderer, ISceneRenderBuilder& SceneRenderBuilder) override;
+	virtual void UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureComponent, const FViewFamilyRenderInputs& MainRenderInputs, ISceneRenderBuilder& SceneRenderBuilder) override;
 	virtual void AllocateReflectionCaptures(const TArray<UReflectionCaptureComponent*>& NewBakedCaptures, const TCHAR* CaptureReason, bool bVerifyOnlyCapturing, bool bCapturingForMobile, bool bInsideTick) override;
 	virtual void ResetReflectionCaptures(bool bOnlyIfOOM) override;
 	virtual bool HasRuntimeReflectionCaptures() const override;

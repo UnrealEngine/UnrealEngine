@@ -14,7 +14,6 @@
 #include "SceneRendering.h"
 #include "UnrealEngine.h"
 #include "PathTracing.h"
-#include "Materials/Material.h"
 #include "Internationalization/Internationalization.h"
 #include "RHIGPUReadback.h"
 #include "RHISurfaceDataConversion.h"
@@ -143,20 +142,10 @@ bool IsVisualizeGBufferEnabled(const FViewInfo& View)
 		|| IsVisualizeGBufferDumpToPipeEnabled(View);
 }
 
-UMaterial* GetActiveBufferVisualizationMaterial(const FViewInfo& View)
+const FPostProcessMaterialRenderInput* GetActiveBufferVisualizationMaterial(const FViewInfo& View)
 {
-	if (View.Family->EngineShowFlags.VisualizeBuffer && GetBufferVisualizationData().IsInitialized())
-	{
-		UMaterialInterface* VisMaterial = GetBufferVisualizationData().GetMaterial(View.CurrentBufferVisualizationMode);
-		UMaterial* Material = VisMaterial ? VisMaterial->GetMaterial() : nullptr;
-
-		if (Material && Material->IsPostProcessMaterial())
-		{
-			return Material;
-		}
-	}
-
-	return nullptr;
+	const FPostProcessMaterialRenderInput& Material = View.GetPostProcessRenderInputs().BufferVisualizationMaterial;
+	return Material.IsSet() ? &Material : nullptr;
 }
 
 bool IsVisualizeGBufferOverviewEnabled(const FViewInfo& View)
@@ -395,12 +384,12 @@ void AddVisualizeBufferMaterialPass(
 {
 	FPostProcessMaterialInputs VisualizeBufferPPMInputs = PostProcessMaterialInputs;
 
-	if (UMaterial* VisMaterial = GetActiveBufferVisualizationMaterial(View))
+	if (const FPostProcessMaterialRenderInput* VisMaterial = GetActiveBufferVisualizationMaterial(View))
 	{
-		if (VisMaterial->BlendableLocation == Location || Location == EBlendableLocation::BL_MAX)
+		if (VisMaterial->Location == Location || Location == EBlendableLocation::BL_MAX)
 		{
 			VisualizeBufferPPMInputs.bAllowSceneColorInputAsOutput = false;
-			Context.Buffer = AddPostProcessMaterialPass(GraphBuilder, View, VisualizeBufferPPMInputs, VisMaterial);
+			Context.Buffer = AddPostProcessMaterialPass(GraphBuilder, View, VisualizeBufferPPMInputs, VisMaterial->MaterialProxy);
 		}
 	}
 
@@ -410,15 +399,15 @@ void AddVisualizeBufferMaterialPass(
 	{
 		const FFinalPostProcessSettings& PostProcessSettings = View.FinalPostProcessSettings;
 		
-		int NumMaterials = PostProcessSettings.BufferVisualizationOverviewMaterials.Num();
+		const TArray<FBufferVisualizationOverviewRenderInput>& OverviewMaterials = View.GetPostProcessRenderInputs().BufferVisualizationOverviewMaterials;
+		int NumMaterials = OverviewMaterials.Num();
 		for (int Index = 0; Index < NumMaterials; ++Index)
 		{
-			UMaterialInterface* VisMaterialInterface = PostProcessSettings.BufferVisualizationOverviewMaterials[Index];
-			UMaterial* VisMaterial = VisMaterialInterface ? VisMaterialInterface->GetMaterial() : nullptr;
+			const FPostProcessMaterialRenderInput& VisMaterial = OverviewMaterials[Index].Material;
 
-			if (VisMaterial && (VisMaterial->BlendableLocation == Location || Location == EBlendableLocation::BL_MAX))
+			if (VisMaterial.IsSet() && (OverviewMaterials[Index].PassLocation == Location || Location == EBlendableLocation::BL_MAX))
 			{
-				const TSharedPtr<FImagePixelPipe, ESPMode::ThreadSafe>* OutputPipe = PostProcessSettings.BufferVisualizationPipes.Find(VisMaterialInterface->GetFName());
+				const TSharedPtr<FImagePixelPipe, ESPMode::ThreadSafe>* OutputPipe = PostProcessSettings.BufferVisualizationPipes.Find(VisMaterial.Name);
 				const bool bIsValidOutputPipe = OutputPipe && OutputPipe->IsValid();
 
 				if (bIsValidOutputPipe && OutputPipe->Get()->bIsExpecting32BitPixelData)
@@ -434,24 +423,23 @@ void AddVisualizeBufferMaterialPass(
 				VisualizeBufferPPMInputs.bAllowSceneColorInputAsOutput = false;
 
 				Context.OverviewBuffers.SetNum(NumMaterials);
-				if (!VisMaterial->IsPostProcessMaterial())
+				if (!VisMaterial.bIsPostProcessMaterial)
 				{
-					FString NameString = VisMaterial->GetName();
+					FString NameString = VisMaterial.Name.ToString();
 					UE_LOGF(LogRenderer, Warning, "Material '%ls' is not a postprocess material and cannot be used as such.", *NameString);
 				}
 				else
 				{
-					Context.OverviewBuffers[Index] = AddPostProcessMaterialPass(GraphBuilder, View, VisualizeBufferPPMInputs, VisMaterialInterface);
+					Context.OverviewBuffers[Index] = AddPostProcessMaterialPass(GraphBuilder, View, VisualizeBufferPPMInputs, VisMaterial.MaterialProxy);
 				}
 			}
 		}
 	}
 }
 
-static bool RunsBeforeTonemapping(UMaterialInterface* MaterialInterface)
+static bool RunsBeforeTonemapping(const FPostProcessMaterialRenderInput& Material)
 {
-	UMaterial* BaseMaterial = MaterialInterface->GetMaterial();
-	EBlendableLocation BlendableLocation = MaterialInterface->GetBlendableLocation(BaseMaterial);
+	EBlendableLocation BlendableLocation = Material.Location;
 
 	bool bMaterialRunsBeforeTonemapping = false;
 	switch (BlendableLocation)
@@ -502,7 +490,7 @@ FScreenPassTexture AddVisualizeGBufferPass(
 
 			FScreenPassTextureViewport OutputViewport(Output);
 
-			bool bMaterialRunsBeforeTonemapping = RunsBeforeTonemapping(GetActiveBufferVisualizationMaterial(View));
+			bool bMaterialRunsBeforeTonemapping = RunsBeforeTonemapping(*GetActiveBufferVisualizationMaterial(View));
 
 			FRHISamplerState* BilinearClampSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 
@@ -534,24 +522,25 @@ FScreenPassTexture AddVisualizeGBufferPass(
 
 		const FString& BaseFilename = PostProcessSettings.BufferVisualizationDumpBaseFilename;
 
-		int NumMaterials = PostProcessSettings.BufferVisualizationOverviewMaterials.Num();
+		const TArray<FBufferVisualizationOverviewRenderInput>& OverviewMaterials = View.GetPostProcessRenderInputs().BufferVisualizationOverviewMaterials;
+		int NumMaterials = OverviewMaterials.Num();
 		for (int Index = 0; Index < NumMaterials; ++Index)
 		{
-			UMaterialInterface* MaterialInterface = PostProcessSettings.BufferVisualizationOverviewMaterials[Index];
+			const FPostProcessMaterialRenderInput& Material = OverviewMaterials[Index].Material;
 			FScreenPassTexture Output = Context.OverviewBuffers[Index];
 
-			if (!MaterialInterface || !Output.IsValid())
+			if (!Material.IsSet() || !Output.IsValid())
 			{
 				// Add an empty tile to keep the location of each static on the grid.
 				Tiles.Emplace();
 				continue;
 			}
 
-			const FString MaterialName = MaterialInterface->GetName();
+			const FString MaterialName = Material.Name.ToString();
 
 			RDG_EVENT_SCOPE(GraphBuilder, "%s", *MaterialName);
 
-			const TSharedPtr<FImagePixelPipe, ESPMode::ThreadSafe>* OutputPipe = PostProcessSettings.BufferVisualizationPipes.Find(MaterialInterface->GetFName());
+			const TSharedPtr<FImagePixelPipe, ESPMode::ThreadSafe>* OutputPipe = PostProcessSettings.BufferVisualizationPipes.Find(Material.Name);
 			const bool bIsValidOutputPipe = OutputPipe && OutputPipe->IsValid();
 
 			if (bIsValidOutputPipe)
@@ -592,13 +581,13 @@ FScreenPassTexture AddVisualizeGBufferPass(
 				DownsampleInputs.Name = TEXT("MaterialQuarterSize");
 				DownsampleInputs.SceneColor = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, HalfSize);
 
-				bool bMaterialRunsBeforeTonemapping = RunsBeforeTonemapping(MaterialInterface);
+				bool bMaterialRunsBeforeTonemapping = RunsBeforeTonemapping(Material);
 				const bool bIsMobilePlatform = IsMobilePlatform(View.GetShaderPlatform());
 
 				FVisualizeBufferTile Tile;
 				Tile.Input = AddDownsamplePass(GraphBuilder, View, DownsampleInputs);
 
-				const FName MaterialFName = MaterialInterface->GetFName();
+				const FName MaterialFName = Material.Name;
 				if (!bIsMobilePlatform || GetBufferVisualizationData().GetMaterialEnableOnMobile(MaterialFName))
 				{
 					Tile.Label = GetBufferVisualizationData().GetMaterialDisplayName(MaterialFName).ToString();

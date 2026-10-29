@@ -42,6 +42,7 @@
 #include "Substrate/Substrate.h"
 #include "SceneRenderBuilder.h"
 #include "SceneViewState.h"
+#include "ViewFamilyRenderInputs.h"
 
 void SetupPlanarReflectionUniformParameters(const class FSceneView& View, const FPlanarReflectionSceneProxy* ReflectionSceneProxy, FPlanarReflectionUniformParameters& OutParameters)
 {
@@ -275,7 +276,7 @@ void PrefilterPlanarReflection(
 
 struct FUpdatePlanarReflectionContentsInputs
 {
-	FSceneRenderer* ParentSceneRenderer;
+	const FViewFamilyRenderInputs* ParentRenderInputs;
 	FPlanarReflectionSceneProxy* SceneProxy;
 	FPlanarReflectionRenderTarget* RenderTarget;
 	FPlane MirrorPlane;
@@ -289,13 +290,15 @@ static bool UpdatePlanarReflectionContents_RenderThread(
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RenderPlanarReflection);
 
+	FSceneRenderer* ParentSceneRenderer = Inputs.ParentRenderInputs->Renderer;
+
 	{
 		FBox PlanarReflectionBounds = Inputs.SceneProxy->WorldBounds;
 		bool bIsInAnyFrustum = false;
 
-		for (int32 ViewIndex = 0; ViewIndex < Inputs.ParentSceneRenderer->Views.Num(); ++ViewIndex)
+		for (int32 ViewIndex = 0; ViewIndex < ParentSceneRenderer->Views.Num(); ++ViewIndex)
 		{
-			FViewInfo& View = Inputs.ParentSceneRenderer->Views[ViewIndex];
+			FViewInfo& View = ParentSceneRenderer->Views[ViewIndex];
 			if (Inputs.MirrorPlane.PlaneDot(View.ViewMatrices.GetViewOrigin()) > 0)
 			{
 				if (View.ViewFrustum.IntersectBox(PlanarReflectionBounds.GetCenter(), PlanarReflectionBounds.GetExtent()))
@@ -313,7 +316,7 @@ static bool UpdatePlanarReflectionContents_RenderThread(
 
 		bool bIsVisibleInAnyView = true;
 
-		for (const FViewInfo& View : Inputs.ParentSceneRenderer->Views)
+		for (const FViewInfo& View : ParentSceneRenderer->Views)
 		{
 			FSceneViewState* ViewState = View.ViewState;
 
@@ -373,9 +376,9 @@ static bool UpdatePlanarReflectionContents_RenderThread(
 	const ERHIFeatureLevel::Type FeatureLevel = SceneRenderer->FeatureLevel;
 
 	// Make sure we render to the same set of GPUs as the main scene renderer.
-	if (Inputs.ParentSceneRenderer->ViewFamily.RenderTarget != nullptr)
+	if (ParentSceneRenderer->ViewFamily.RenderTarget != nullptr)
 	{
-		Inputs.RenderTarget->SetActiveGPUMask(Inputs.ParentSceneRenderer->ViewFamily.RenderTarget->GetGPUMask(GraphBuilder.RHICmdList));
+		Inputs.RenderTarget->SetActiveGPUMask(ParentSceneRenderer->ViewFamily.RenderTarget->GetGPUMask(GraphBuilder.RHICmdList));
 	}
 	else
 	{
@@ -412,7 +415,7 @@ static bool UpdatePlanarReflectionContents_RenderThread(
 	for (FViewInfo& View : SceneRenderer->Views)
 	{
 		RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
-		if (Inputs.ParentSceneRenderer->Scene->GetShadingPath() == EShadingPath::Deferred)
+		if (ParentSceneRenderer->Scene->GetShadingPath() == EShadingPath::Deferred)
 		{
 			PrefilterPlanarReflection<true>(GraphBuilder, View, SceneTextureParameters, Inputs.SceneProxy, SceneTextures.Color.Resolve, ReflectionOutputTexture);
 		}
@@ -449,12 +452,12 @@ extern void SetupSceneViewExtensionsForSceneCapture(
 
 } // namespace UE::Renderer::SceneCapture::Private
 
-void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureComponent, FSceneRenderer& ParentSceneRenderer, ISceneRenderBuilder& SceneRenderBuilder)
+void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureComponent, const FViewFamilyRenderInputs& ParentRenderInputs, ISceneRenderBuilder& SceneRenderBuilder)
 {
 	using namespace UE::Renderer::SceneCapture::Private;
 	check(CaptureComponent);
 
-	FIntPoint DesiredBufferSize = FSceneRenderer::GetDesiredInternalBufferSize(ParentSceneRenderer.ViewFamily);
+	FIntPoint DesiredBufferSize = FSceneRenderer::GetDesiredInternalBufferSize(ParentRenderInputs.ViewFamily);
 	FVector2D DesiredPlanarReflectionTextureSizeFloat = FVector2D(DesiredBufferSize.X, DesiredBufferSize.Y) * FMath::Clamp(CaptureComponent->ScreenPercentage / 100.f, 0.25f, 1.f);
 	FIntPoint DesiredPlanarReflectionTextureSize;
 	DesiredPlanarReflectionTextureSize.X = FMath::Clamp(FMath::CeilToInt32(DesiredPlanarReflectionTextureSizeFloat.X), 1, static_cast<int32>(DesiredBufferSize.X));
@@ -490,9 +493,9 @@ void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureC
 
 	TArray<FSceneCaptureViewInfo, FConcurrentLinearArrayAllocator> SceneCaptureViewInfo;
 
-	for (int32 ViewIndex = 0; ViewIndex < ParentSceneRenderer.Views.Num() && ViewIndex < GMaxPlanarReflectionViews; ++ViewIndex)
+	for (int32 ViewIndex = 0; ViewIndex < ParentRenderInputs.Views.Num() && ViewIndex < GMaxPlanarReflectionViews; ++ViewIndex)
 	{
-		const FViewInfo& View = ParentSceneRenderer.Views[ViewIndex];
+		const FSceneView& View = *ParentRenderInputs.Views[ViewIndex].View;
 		FSceneCaptureViewInfo NewView;
 
 		FVector2D ViewRectMin = FVector2D(View.UnscaledViewRect.Min.X, View.UnscaledViewRect.Min.Y);
@@ -512,7 +515,7 @@ void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureC
 		const FMatrix ViewRotationMatrix = ViewMatrix.RemoveTranslation();
 
 		FMatrix ProjectionMatrix;
-		if (!View.IsPerspectiveProjection() || (CaptureComponent->ExtraFOV == 0.f && ParentSceneRenderer.Views.Num() > 1))
+		if (!View.IsPerspectiveProjection() || (CaptureComponent->ExtraFOV == 0.f && ParentRenderInputs.Views.Num() > 1))
 		{
 			// Prefer exact (potentially uneven) stereo projection matrices when no extra FOV is requested
 			ProjectionMatrix = View.ViewMatrices.GetViewToClip();
@@ -538,9 +541,9 @@ void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureC
 	FPostProcessSettings PostProcessSettings;
 
 	bool bIsMobileMultiViewEnabled = false;
-	if (ParentSceneRenderer.ViewFamily.Views.Num() > 0)
+	if (ParentRenderInputs.ViewFamily.Views.Num() > 0)
 	{
-		bIsMobileMultiViewEnabled = ParentSceneRenderer.ViewFamily.Views[0]->Aspects.IsMobileMultiViewEnabled();
+		bIsMobileMultiViewEnabled = ParentRenderInputs.ViewFamily.Views[0]->Aspects.IsMobileMultiViewEnabled();
 	}
 
 	FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(
@@ -574,9 +577,9 @@ void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureC
 		/*CubemapFaceOffset =*/ 0);
 
 	// Fork main renderer's screen percentage interface to have exactly same settings.
-	ViewFamily.EngineShowFlags.ScreenPercentage = ParentSceneRenderer.ViewFamily.EngineShowFlags.ScreenPercentage;
+	ViewFamily.EngineShowFlags.ScreenPercentage = ParentRenderInputs.ViewFamily.EngineShowFlags.ScreenPercentage;
 	ViewFamily.SetScreenPercentageInterface(FSceneRenderer::ForkScreenPercentageInterface(
-		ParentSceneRenderer.ViewFamily.GetScreenPercentageInterface(), ViewFamily));
+		ParentRenderInputs.ViewFamily.GetScreenPercentageInterface(), ViewFamily));
 
 	for (FSceneView* View : Views)
 	{
@@ -587,7 +590,7 @@ void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureC
 		View->bRenderSceneTwoSided = CaptureComponent->bRenderSceneTwoSided;
 	}
 
-	const bool bIsStereo = IStereoRendering::IsStereoEyeView(ParentSceneRenderer.Views[0]);
+	const bool bIsStereo = IStereoRendering::IsStereoEyeView(*ParentRenderInputs.Views[0].View);
 
 	// Call SetupViewFamily & SetupView on scene view extensions before renderer creation
 	SetupSceneViewExtensionsForSceneCapture(ViewFamily, Views);
@@ -628,15 +631,15 @@ void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureC
 
 	const FUpdatePlanarReflectionContentsInputs UpdateInputs
 	{
-		  .ParentSceneRenderer = &ParentSceneRenderer
+		  .ParentRenderInputs = &ParentRenderInputs
 		, .SceneProxy = CaptureComponent->SceneProxy
 		, .RenderTarget = CaptureComponent->RenderTarget
 		, .MirrorPlane = MirrorPlane
 	};
 
-	FSceneRenderer* SceneRenderer = SceneRenderBuilder.CreateSceneRenderer(&ViewFamily);
+	FViewFamilyRenderInputs* RenderInputs = SceneRenderBuilder.CreateRenderInputs(&ViewFamily);
 
-	SceneRenderBuilder.AddRenderer(SceneRenderer,
+	SceneRenderBuilder.AddRenderer(RenderInputs,
 		[
 			  UpdateInputs
 			, SceneCaptureViewInfo = MoveTemp(SceneCaptureViewInfo)

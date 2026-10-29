@@ -3013,9 +3013,9 @@ void CaptureSceneIntoScratchCubemap(
 			Extension->SetupView(ViewFamily, *View);
 		}
 
-		FSceneRenderer* SceneRenderer = SceneRenderBuilder.CreateSceneRenderer(&ViewFamily);
+		FViewFamilyRenderInputs* RenderInputs = SceneRenderBuilder.CreateRenderInputs(&ViewFamily);
 
-		SceneRenderBuilder.AddRenderer(SceneRenderer,
+		SceneRenderBuilder.AddRenderer(RenderInputs,
 			[
 				  &ReflectionCubemapTexture
 				, CubeFace

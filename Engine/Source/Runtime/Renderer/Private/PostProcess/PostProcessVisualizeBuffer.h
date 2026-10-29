@@ -5,13 +5,13 @@
 #include "OverridePassSequence.h"
 #include "Engine/BlendableInterface.h"
 
-class UMaterial;
+struct FPostProcessMaterialRenderInput;
 
 // True if any of the buffer visualization systems are enabled
 bool IsVisualizeGBufferEnabled(const FViewInfo& View);
 
 // Returns the buffer visualization material used to render in this view, if any is enabled.
-UMaterial* GetActiveBufferVisualizationMaterial(const FViewInfo& View);
+const FPostProcessMaterialRenderInput* GetActiveBufferVisualizationMaterial(const FViewInfo& View);
 
 // Returns whether the gbuffer overview visualization pass needs to render on screen.
 bool IsVisualizeGBufferOverviewEnabled(const FViewInfo& View);

@@ -902,9 +902,9 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 	CommonParameters.VignetteParams2 = PostProcessSettings.VignetteSoftness;
 	CommonParameters.VignetteTexture = GSystemTextures.GetWhiteDummy(GraphBuilder);
 	CommonParameters.VignetteTextureSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
-	if (PostProcessSettings.VignetteType == EVignetteType::Texture && PostProcessSettings.VignetteTexture)
+	if (PostProcessSettings.VignetteType == EVignetteType::Texture)
 	{
-		FTextureResource* VignetteTextureResource = PostProcessSettings.VignetteTexture->GetResource();
+		const FTexture* VignetteTextureResource = View.GetPostProcessRenderInputs().VignetteTexture;
 
 		if (VignetteTextureResource && VignetteTextureResource->TextureRHI)
 		{
@@ -992,18 +992,17 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 			CommonParameters.SceneColorApplyParamaters = GraphBuilder.CreateSRV(ApplyParametersBuffer);
 		}
 
-		// TODO: PostProcessSettings.BloomDirtMask->GetResource() is not thread safe
+		const FTexture* BloomDirtMask = View.GetPostProcessRenderInputs().BloomDirtMask;
 		bUseBloomDirtMask = 
 			bUseBloom 
-			&& PostProcessSettings.BloomDirtMask 
-			&& PostProcessSettings.BloomDirtMask->GetResource() 
-			&& PostProcessSettings.BloomDirtMask->GetResource()->TextureRHI
+			&& BloomDirtMask
+			&& BloomDirtMask->TextureRHI
 			&& PostProcessSettings.BloomDirtMaskIntensity > 0 
 			&& PostProcessSettings.BloomIntensity > 0.0;
 		if (bUseBloomDirtMask)
 		{
 			CommonParameters.BloomDirtMaskTint = PostProcessSettings.BloomDirtMaskTint * PostProcessSettings.BloomDirtMaskIntensity / PostProcessSettings.BloomIntensity;
-			FRDGTextureRef BloomDirtMaskRDG = RegisterExternalTexture(GraphBuilder, PostProcessSettings.BloomDirtMask->GetResource()->TextureRHI, TEXT("BloomDirtMask"));
+			FRDGTextureRef BloomDirtMaskRDG = RegisterExternalTexture(GraphBuilder, BloomDirtMask->TextureRHI, TEXT("BloomDirtMask"));
 			CommonParameters.BloomDirtMaskTexture = BloomDirtMaskRDG;
 			CommonParameters.BloomDirtMaskSampler = BilinearClampSampler;
 		}

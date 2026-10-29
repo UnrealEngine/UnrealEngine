@@ -196,9 +196,9 @@ FScreenPassTexture AddVisualizeHDRPass(FRDGBuilder& GraphBuilder, const FViewInf
 			{
 				// We need the Log2(0.18) to convert from average luminance to saturation luminance
 				AverageSceneLuminanceEV100 = LuminanceToEV100(LuminanceMax, AverageSceneLuminance) + FMath::Log2(1.0f / 0.18f);
-				if (View.FinalPostProcessSettings.AutoExposureBiasCurve)
+				if (View.GetPostProcessRenderInputs().AutoExposureBiasCurve.IsSet())
 				{
-					CurveExposureBias = View.FinalPostProcessSettings.AutoExposureBiasCurve->GetFloatValue(AverageSceneLuminanceEV100);
+					CurveExposureBias = View.GetPostProcessRenderInputs().AutoExposureBiasCurve->Eval(AverageSceneLuminanceEV100);
 				}
 			}
 

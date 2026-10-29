@@ -6,7 +6,7 @@
 
 class FViewInfo;
 class FMaterial;
-class UMaterialInterface;
+struct FPostProcessMaterialRenderInput;
 
 /** Constants of the Outline Lerp node that wrote the outline this frame. */
 struct FOutlineMaterialConstants
@@ -22,7 +22,7 @@ struct FOutlineInputs
 {
 	FScreenPassTexture SideOutput;
 	FOutlineMaterialConstants Constants;
-	const UMaterialInterface* MaterialInterface = nullptr;
+	const FMaterialRenderProxy* MaterialProxy = nullptr;
 
 	bool IsValid() const { return SideOutput.IsValid(); }
 };
@@ -56,7 +56,7 @@ bool IsTSROutlineEnabled(const FViewInfo& View);
 bool HasOutlineMaterialNode(const FMaterial& Material);
 
 /** First post process material of the chains that uses the Outline Lerp node, or nullptr; its node constants in OutConstants. */
-const UMaterialInterface* FindOutlineMaterial(const FViewInfo& View, bool bManualStencilTest, TArrayView<const UMaterialInterface* const> BeforeDOF, TArrayView<const UMaterialInterface* const> AfterDOF, FOutlineMaterialConstants& OutConstants, bool& bOutStencilTest);
+const FPostProcessMaterialRenderInput* FindOutlineMaterial(const FViewInfo& View, bool bManualStencilTest, TArrayView<const FPostProcessMaterialRenderInput* const> BeforeDOF, TArrayView<const FPostProcessMaterialRenderInput* const> AfterDOF, FOutlineMaterialConstants& OutConstants, bool& bOutStencilTest);
 
 /** Side output the Outline Lerp node writes for TSR. */
 FRDGTextureRef CreateOutlineSideOutput(FRDGBuilder& GraphBuilder, FIntPoint Extent, bool bClear);
