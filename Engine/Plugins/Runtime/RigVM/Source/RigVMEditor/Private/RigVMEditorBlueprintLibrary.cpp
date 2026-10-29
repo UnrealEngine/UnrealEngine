@@ -2,6 +2,9 @@
 
 #include "RigVMEditorBlueprintLibrary.h"
 #include "RigVMDeveloperModule.h"
+#include "RigVMEditorAsset.h"
+#include "RigVMPythonUtils.h"
+#include "RigVMPythonUtilsInternal.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Misc/ScopedSlowTask.h"
 #include "UObject/UObjectIterator.h"
@@ -12,6 +15,8 @@
 #include "RenderingThread.h"
 #include "Misc/FileHelper.h"
 #include "HAL/IConsoleManager.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "RigVMCore/RigVMScriptErrors.h"
 #include "Editor/RigVMMinimalEnvironment.h"
 #include "Widgets/SRigVMGraphNode.h"
 
@@ -367,6 +372,49 @@ TArray<FAssetData> URigVMEditorBlueprintLibrary::GetAssetsWithFilter(
 	}
 
 	return AssetDataList;
+}
+
+TArray<FString> URigVMEditorBlueprintLibrary::GeneratePythonCommandsFromAsset(UObject* InAsset, const FString& InNewPackagePath)
+{
+	IRigVMEditorAssetInterface* EditorAsset = Cast<IRigVMEditorAssetInterface>(InAsset);
+	if (!EditorAsset)
+	{
+		const FString ErrorMessage = InAsset ?
+			FString::Printf(TEXT("GeneratePythonCommandsFromAsset: '%s' does not implement IRigVMEditorAssetInterface."), *InAsset->GetPathName()) :
+			FString(TEXT("GeneratePythonCommandsFromAsset: the asset is null."));
+		UE::RigVM::RaiseScriptErrorOrEnsure(ErrorMessage);
+
+		return TArray<FString>();
+	}
+
+	static constexpr TCHAR AutoVMRecompileVariableName[] = TEXT("auto_vm_recompile");
+	const TCHAR* AssetVariableName = RigVMPythonUtils::ScriptVariableNames::Asset;
+	const UClass* AssetClass = InAsset->GetClass();
+	const FString SetAutoVMRecompilePythonName = UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(AssetClass, IRigVMEditorAssetInterface, SetAutoVMRecompile);
+
+	constexpr bool bCreateAsset = true;
+	TArray<FString> Commands = EditorAsset->GeneratePythonContextCommands(InNewPackagePath, bCreateAsset);
+
+	// Refuse an asset type without context commands, so the script never uses the asset variable without defining it
+	if (Commands.IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("GeneratePythonCommandsFromAsset: '%s' does not support Python script generation."), *InAsset->GetPathName()));
+		return TArray<FString>();
+	}
+
+	// Turn auto recompile off around the asset's commands, so the VM compiles once after the last command
+	Commands.Add(FString::Printf(TEXT("%s = %s.%s()"),
+		AutoVMRecompileVariableName,
+		AssetVariableName,
+		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(AssetClass, IRigVMEditorAssetInterface, GetAutoVMRecompile)));
+	Commands.Add(FString::Printf(TEXT("%s.%s(False)"), AssetVariableName, *SetAutoVMRecompilePythonName));
+	Commands.Append(EditorAsset->GeneratePythonCommands());
+	Commands.Add(FString::Printf(TEXT("%s.%s()"),
+		AssetVariableName,
+		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(AssetClass, IRigVMEditorAssetInterface, RecompileVMIfRequired)));
+	Commands.Add(FString::Printf(TEXT("%s.%s(%s)"), AssetVariableName, *SetAutoVMRecompilePythonName, AutoVMRecompileVariableName));
+
+	return Commands;
 }
 
 FAutoConsoleCommand FCmdRigVMJsonRenderNodeToPNG

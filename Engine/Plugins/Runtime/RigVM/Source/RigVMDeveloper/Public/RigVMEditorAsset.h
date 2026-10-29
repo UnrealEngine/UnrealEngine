@@ -808,6 +808,7 @@ protected:
 	friend class FControlRigBaseEditor;
 	friend class URigVMBlueprint;
 	friend class SRigVMPythonLogDetails;
+	friend class URigVMEditorBlueprintLibrary;
 };
 
 UCLASS(MinimalAPI, BlueprintType)

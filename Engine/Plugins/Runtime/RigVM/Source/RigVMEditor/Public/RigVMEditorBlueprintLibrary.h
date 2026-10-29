@@ -134,6 +134,9 @@ public:
 		FRigVMAssetDataFilter InAssetDataFilter);
 
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
+	static UE_API TArray<FString> GeneratePythonCommandsFromAsset(UObject* InAsset, const FString& InNewPackagePath);
+
+	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
 	static UE_API bool RenderRigVMSubjectToPNG(UObject* InUnitOrDispatchStructOrLibraryNode, const FString& OutFileName);
 
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
