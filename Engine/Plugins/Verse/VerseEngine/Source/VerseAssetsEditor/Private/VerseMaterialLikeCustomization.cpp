@@ -5,40 +5,7 @@
 #include "Assets/AssetTypes.h"
 #include "UObject/Class.h"
 #include "UObject/UnrealType.h"
-#include "UObject/UObjectHash.h"
 #include "VerseAssetEditorUtils.h"
-
-namespace VerseMaterialLikeCustomizationsPrivate
-{
-	/**
-	* Collects the verse::asset classes that satisfy RequiredInterface.
-	*/
-	static void GetImplementedVerseAssetClasses(
-		const UClass* RequiredInterface,
-		const UClass* VerseAssetUClass,
-		TArray<TObjectKey<UClass>>& OutBaseClasses,
-		TArray<UClass*>& OutAllClasses)
-	{
-		TArray<UClass*> CandidateClasses;
-		GetDerivedClasses(VerseAssetUClass, CandidateClasses);
-
-		for (UClass* CandidateClass : CandidateClasses)
-		{
-			if (!CandidateClass->ImplementsInterface(RequiredInterface))
-			{
-				continue;
-			}
-
-			OutAllClasses.Add(CandidateClass);
-
-			const UClass* SuperClass = CandidateClass->GetSuperClass();
-			if (!SuperClass || !SuperClass->ImplementsInterface(RequiredInterface))
-			{
-				OutBaseClasses.Add(CandidateClass);
-			}
-		}
-	}
-} // namespace VerseMaterialLikeCustomizationsPrivate
 
 TSharedRef<IPropertyTypeCustomization> FVerseMaterialLikeCustomization::MakeInstance()
 {
@@ -76,7 +43,7 @@ void FVerseMaterialLikeCustomization::GetSupportedVerseAssetClasses(
 	{
 		if (const UClass* RequiredInterface = OwnerProperty->GetClassMetaData(NAME_ObjectMustImplement))
 		{
-			VerseMaterialLikeCustomizationsPrivate::GetImplementedVerseAssetClasses(RequiredInterface, VerseAssetUClass, OutBaseClasses, OutAllClasses);
+			UE::VerseAssetsEditor::GetVerseAssetClassesImplementing(RequiredInterface, OutBaseClasses, OutAllClasses);
 			if (!OutBaseClasses.IsEmpty())
 			{
 				return;

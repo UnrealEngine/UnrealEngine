@@ -128,6 +128,33 @@ namespace UE::VerseAssetsEditor
 		}
 	}
 
+	void GetVerseAssetClassesImplementing(const UClass* Interface, TArray<TObjectKey<UClass>>& OutBaseClasses, TArray<UClass*>& OutAllClasses)
+	{
+		if (Interface == nullptr)
+		{
+			return;
+		}
+
+		TArray<UClass*> CandidateClasses;
+		GetDerivedClasses(verse::asset::StaticClass(), CandidateClasses);
+
+		for (UClass* CandidateClass : CandidateClasses)
+		{
+			if (!CandidateClass->ImplementsInterface(Interface))
+			{
+				continue;
+			}
+
+			OutAllClasses.Add(CandidateClass);
+
+			const UClass* SuperClass = CandidateClass->GetSuperClass();
+			if (!SuperClass || !SuperClass->ImplementsInterface(Interface))
+			{
+				OutBaseClasses.Add(CandidateClass);
+			}
+		}
+	}
+
 	TMap<FString, TObjectKey<UClass>> MakeAssetPathToVerseClassMap(TConstArrayView<UClass*> VerseAssetClasses)
 	{
 		// TODO: Replace with a verse side util that takes an asset path and returns a verse type if possible
@@ -396,8 +423,20 @@ namespace UE::VerseAssetsEditor
 		}
 
 		/**
+		 * The interface an interface-typed object property is declared as.  Its property class is UObject, so the
+		 * interface is only recorded as metadata on the declared property.  Null for any other object property.
+		 */
+		static const UClass* GetDeclaredInterface(const FObjectProperty& ObjectProperty)
+		{
+			static const FName NAME_ObjectMustImplement("ObjectMustImplement");
+			return ObjectProperty.PropertyClass == UObject::StaticClass()
+				? ObjectProperty.GetOwnerProperty()->GetClassMetaData(NAME_ObjectMustImplement)
+				: nullptr;
+		}
+
+		/**
 		 * The object property holding a Verse asset wrapper, looking through an optional (?asset) declaration to the
-		 * object property inside where applicable.  Null if Property doesn't hold a verse::asset.
+		 * object property inside where applicable.  Null if Property holds neither a verse::asset nor an interface.
 		 */
 		static const FObjectProperty* GetVerseAssetObjectProperty(const FProperty* Property)
 		{
@@ -407,7 +446,11 @@ namespace UE::VerseAssetsEditor
 			}
 
 			const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property);
-			return (ObjectProperty && ObjectProperty->PropertyClass && ObjectProperty->PropertyClass->IsChildOf<verse::asset>())
+			if (ObjectProperty == nullptr || ObjectProperty->PropertyClass == nullptr)
+			{
+				return nullptr;
+			}
+			return ObjectProperty->PropertyClass->IsChildOf<verse::asset>() || GetDeclaredInterface(*ObjectProperty)
 				? ObjectProperty
 				: nullptr;
 		}
@@ -490,11 +533,26 @@ namespace UE::VerseAssetsEditor
 				continue;
 			}
 
-			// Same base class rule as FVerseAssetCustomization for a property declared as a Verse asset type.
+			// Same base class rules as FVerseAssetCustomization and FVerseMaterialLikeCustomization.
+			TArray<TObjectKey<UClass>> BaseClasses;
+			if (const UClass* Interface = Private::GetDeclaredInterface(*ObjectProperty))
+			{
+				TArray<UClass*> ImplementingClasses;
+				GetVerseAssetClassesImplementing(Interface, BaseClasses, ImplementingClasses);
+				if (BaseClasses.IsEmpty())
+				{
+					continue;
+				}
+			}
+			else
+			{
+				BaseClasses.Add(GetVerseAssetBaseClass(ObjectProperty->PropertyClass));
+			}
+
 			OutSlot.Owner = Owner;
 			OutSlot.Property = Property;
 			OutSlot.ObjectProperty = ObjectProperty;
-			OutSlot.BaseClasses.Add(GetVerseAssetBaseClass(ObjectProperty->PropertyClass));
+			OutSlot.BaseClasses = MoveTemp(BaseClasses);
 			return true;
 		}
 
@@ -532,7 +590,15 @@ namespace UE::VerseAssetsEditor
 		}
 
 		const FObjectProperty* ObjectProperty = Private::GetVerseAssetObjectProperty(Property);
-		return ObjectProperty && ObjectProperty->PropertyClass->IsChildOf<verse::material>();
+		if (ObjectProperty == nullptr)
+		{
+			return false;
+		}
+
+		const UClass* Interface = Private::GetDeclaredInterface(*ObjectProperty);
+		return Interface
+			? verse::material::StaticClass()->ImplementsInterface(Interface)
+			: ObjectProperty->PropertyClass->IsChildOf<verse::material>();
 	}
 
 	bool HasEnabledParams(const verse::asset* Wrapper)

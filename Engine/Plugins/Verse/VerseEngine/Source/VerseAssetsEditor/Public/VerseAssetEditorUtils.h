@@ -36,6 +36,11 @@ namespace UE::VerseAssetsEditor
 	VERSEASSETSEDITOR_API void ExpandVerseAssetBaseClasses(TConstArrayView<TObjectKey<UClass>> BaseClasses, TArray<UClass*>& OutAllClasses);
 
 	/**
+	 * Collects the Verse asset classes implementing Interface, the classes a property typed as that interface accepts.
+	 */
+	VERSEASSETSEDITOR_API void GetVerseAssetClassesImplementing(const UClass* Interface, TArray<TObjectKey<UClass>>& OutBaseClasses, TArray<UClass*>& OutAllClasses);
+
+	/**
 	 * Builds a lookup from each asset's path to its Verse wrapper class.
 	 * Skips classes that do not specify an asset path.
 	 */
@@ -134,7 +139,7 @@ namespace UE::VerseAssetsEditor
 	 * pre/post property change notifications (which is also what records prefab instance overrides), and chooses wrapper
 	 * classes by the same rules as the asset picker and the Enable Parameters / Reset Parameters buttons.
 	 *
-	 * Only properties declared as a Verse asset type are supported, not interface-typed ones.
+	 * Supports properties declared as a Verse asset type or as a Verse interface that Verse asset classes implement.
 	 */
 	struct FVerseAssetSlot
 	{
@@ -163,7 +168,8 @@ namespace UE::VerseAssetsEditor
 
 	/**
 	 * Whether the details panel inlines the reflected parameters of the Verse asset held by Property, per the
-	 * Verse.UI.ShowVerseAssetParamsInline cvar:  0 never, 1 for properties declared as a material, 2 for every asset type.
+	 * Verse.UI.ShowVerseAssetParamsInline cvar:  0 never, 1 for properties declared as a material or as an interface
+	 * materials implement, 2 for every asset type.
 	 * An optional property is judged by the asset property it holds.
 	 */
 	VERSEASSETSEDITOR_API bool ShouldShowVerseAssetParamsInline(const FProperty* Property);

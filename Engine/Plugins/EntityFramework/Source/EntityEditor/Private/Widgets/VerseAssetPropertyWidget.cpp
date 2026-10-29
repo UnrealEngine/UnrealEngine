@@ -706,14 +706,25 @@ namespace UE::Editor::DataStorage::Private
 		const FTypedElementClassTypeInfoColumn* ClassColumn = DataStorage->GetColumn<FTypedElementClassTypeInfoColumn>(VerseAssetRow);
 		UClass* ReflectedClass = ClassColumn ? const_cast<UClass*>(ClassColumn->TypeInfo.Get()) : nullptr;
 
-		// An interface-typed property can only hold the asset's reflected class.
-		UClass* BaseClass = GetBaseClass();
-		if (!BaseClass || BaseClass->HasAnyClassFlags(CLASS_Interface) || !BaseClass->IsChildOf<verse::asset>())
+		TArray<TObjectKey<UClass>> BaseClasses;
+		if (UClass* BaseClass = GetBaseClass())
+		{
+			if (BaseClass->HasAnyClassFlags(CLASS_Interface))
+			{
+				TArray<UClass*> ImplementingClasses;
+				UE::VerseAssetsEditor::GetVerseAssetClassesImplementing(BaseClass, BaseClasses, ImplementingClasses);
+			}
+			else if (BaseClass->IsChildOf<verse::asset>())
+			{
+				BaseClasses.Add(BaseClass);
+			}
+		}
+
+		// A property no Verse asset base class satisfies can only hold the asset's reflected class.
+		if (BaseClasses.IsEmpty())
 		{
 			return ReflectedClass;
 		}
-
-		const TArray<TObjectKey<UClass>> BaseClasses = { BaseClass };
 		return UE::VerseAssetsEditor::ChooseWrapperClassForAssignment(GetUniformValueClass(), BaseClasses, AssetData, bOutCopyMatchingParams);
 	}
 
