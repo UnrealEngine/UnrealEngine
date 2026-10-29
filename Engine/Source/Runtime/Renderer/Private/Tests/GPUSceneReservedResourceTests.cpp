@@ -199,7 +199,10 @@ static void ReadGPUSceneData(FScene* Scene, const FAllocation& Allocation, TArra
 			FRHIGPUBufferReadback PayloadReadback(TEXT("GPUSceneReservedResourceTest.PayloadReadback"));
 
 			FRDGBuffer* InstanceBuffer = GraphBuilder.RegisterExternalBuffer(GPUScene.InstanceSceneDataBuffer);
-			FRDGBuffer* PackedInstances = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FVector4f), NumInstanceFloat4s), TEXT("GPUSceneReservedResourceTest.PackedInstances"));
+			// AddEnqueueCopyPass copies from the packed buffers, so they must be created with SourceCopy.
+			FRDGBufferDesc PackedInstancesDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FVector4f), NumInstanceFloat4s);
+			PackedInstancesDesc.Usage |= EBufferUsageFlags::SourceCopy;
+			FRDGBuffer* PackedInstances = GraphBuilder.CreateBuffer(PackedInstancesDesc, TEXT("GPUSceneReservedResourceTest.PackedInstances"));
 			ForEachInstanceDataRun(Allocation, GetInstanceDataTileSizeLog2(GPUScene),
 				[&GraphBuilder, InstanceBuffer, PackedInstances](uint32 BufferOffset, uint32 PackedOffset, uint32 Count)
 				{
@@ -209,7 +212,9 @@ static void ReadGPUSceneData(FScene* Scene, const FAllocation& Allocation, TArra
 
 			if (Allocation.NumPayloadFloat4s > 0)
 			{
-				FRDGBuffer* PackedPayload = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FVector4f), Allocation.NumPayloadFloat4s), TEXT("GPUSceneReservedResourceTest.PackedPayload"));
+				FRDGBufferDesc PackedPayloadDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FVector4f), Allocation.NumPayloadFloat4s);
+				PackedPayloadDesc.Usage |= EBufferUsageFlags::SourceCopy;
+				FRDGBuffer* PackedPayload = GraphBuilder.CreateBuffer(PackedPayloadDesc, TEXT("GPUSceneReservedResourceTest.PackedPayload"));
 				MemcpyResource(GraphBuilder, PackedPayload, GraphBuilder.RegisterExternalBuffer(GPUScene.InstancePayloadDataBuffer),
 					FMemcpyResourceParams{ Allocation.NumPayloadFloat4s, Allocation.PayloadOffset, 0 });
 				AddEnqueueCopyPass(GraphBuilder, &PayloadReadback, PackedPayload, Allocation.NumPayloadFloat4s * sizeof(FVector4f));
