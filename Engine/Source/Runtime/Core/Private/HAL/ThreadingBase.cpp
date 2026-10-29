@@ -27,6 +27,10 @@
 #include "Mac/CocoaThread.h"
 #endif
 
+#if PLATFORM_LINUX
+#include <pthread.h>
+#endif
+
 #include <atomic>
 
 #ifndef IS_RUNNING_GAMETHREAD_ON_EXTERNAL_THREAD
@@ -488,6 +492,13 @@ void FThreadManager::OnThreadListModified()
 	bIsThreadListDirty = true;
 }
 
+#if PLATFORM_LINUX
+namespace UE::Core::Private
+{
+	static void RegisterTlsAutoCleanupDrain();
+}
+#endif
+
 void FThreadManager::AddThread(uint32 ThreadId, FRunnableThread* Thread)
 {
 	// Convert the thread's priority into an ordered value that is suitable
@@ -516,6 +527,11 @@ void FThreadManager::AddThread(uint32 ThreadId, FRunnableThread* Thread)
 
 	// Note that this must be called from thread being registered.
 	UE::Trace::ThreadRegister(*(Thread->GetThreadName()), Thread->GetThreadID(), SortHint);
+
+#if PLATFORM_LINUX
+	// After TraceLog registers its thread_local context, so this thread's FTlsAutoCleanup instances are destroyed before it
+	UE::Core::Private::RegisterTlsAutoCleanupDrain();
+#endif
 
 	const bool bIsSingleThreadEnvironment = FPlatformProcess::SupportsMultithreading() == false;
 
@@ -1626,22 +1642,115 @@ FTlsAutoCleanup* FThreadSingletonInitializer::Inject(FTlsAutoCleanup* Instance, 
 	return ThreadSingleton;
 }
 
-void FTlsAutoCleanup::Register()
+namespace UE::Core::Private
 {
+#if !PLATFORM_LINUX
+	// Trivially destructible, so it can still be read once the container below is gone (static destructors run after the main thread's TLS destructors)
+	static thread_local bool bTlsAutoCleanupInstancesDestroyed = false;
+#endif
+
 	// Destruction of TLS values need to occur in the reverse order of initialization, as thread_local does.
-	struct FTlsContainer : public TArray<TUniquePtr<FTlsAutoCleanup>>
+	struct FTlsAutoCleanupContainer : public TArray<TUniquePtr<FTlsAutoCleanup>>
 	{
-		~FTlsContainer()
+		~FTlsAutoCleanupContainer()
 		{
-			for (int32 Index = Num() - 1; Index >= 0; Index--)
+			// Popping keeps this safe when a destroyed instance registers another one during thread exit
+			while (Num() > 0)
 			{
-				(*this)[Index].Reset();
+				Pop(EAllowShrinking::No).Reset();
+			}
+#if !PLATFORM_LINUX
+			bTlsAutoCleanupInstancesDestroyed = true;
+#endif
+		}
+	};
+
+#if PLATFORM_LINUX
+	// Registering a thread_local destructor takes the dynamic loader lock, which can deadlock against a concurrent dlopen(); a pthread key destructor never does, and runs on every thread exit after its thread_local destructors
+	static pthread_key_t GetTlsAutoCleanupKey();
+
+	static void DestroyTlsAutoCleanupInstances(void* Instances)
+	{
+		// Keep the list reachable while it is destroyed, so instances registered by destructors are destroyed too
+		pthread_setspecific(GetTlsAutoCleanupKey(), Instances);
+		delete static_cast<FTlsAutoCleanupContainer*>(Instances);
+		pthread_setspecific(GetTlsAutoCleanupKey(), nullptr);
+	}
+
+	static pthread_key_t CreateTlsAutoCleanupKey()
+	{
+		pthread_key_t Key;
+		verify(pthread_key_create(&Key, &DestroyTlsAutoCleanupInstances) == 0);
+		return Key;
+	}
+
+	static pthread_key_t GetTlsAutoCleanupKey()
+	{
+		static const pthread_key_t Key = CreateTlsAutoCleanupKey();
+		return Key;
+	}
+
+	static FTlsAutoCleanupContainer* GetTlsAutoCleanupInstances()
+	{
+		const pthread_key_t Key = GetTlsAutoCleanupKey();
+		FTlsAutoCleanupContainer* Instances = static_cast<FTlsAutoCleanupContainer*>(pthread_getspecific(Key));
+		if (Instances == nullptr)
+		{
+			Instances = new FTlsAutoCleanupContainer();
+			pthread_setspecific(Key, Instances);
+		}
+		return Instances;
+	}
+
+	// Destroys the list with the thread's other thread_locals: exit() never runs pthread key destructors, and on engine threads this keeps cleanup ahead of TraceLog's thread_local context
+	struct FTlsAutoCleanupDrain
+	{
+		~FTlsAutoCleanupDrain()
+		{
+			if (void* Instances = pthread_getspecific(GetTlsAutoCleanupKey()))
+			{
+				DestroyTlsAutoCleanupInstances(Instances);
 			}
 		}
 	};
 
-	static thread_local FTlsContainer TlsInstances;
-	TlsInstances.Add(TUniquePtr<FTlsAutoCleanup>(this));
+	// Only call where the thread holds no lock, as this registers a thread_local destructor
+	static void RegisterTlsAutoCleanupDrain()
+	{
+		static thread_local FTlsAutoCleanupDrain Drain;
+	}
+
+	// Static initialization runs before the engine starts any other thread, so this registers the main thread's drain without risk of deadlock
+	struct FMainThreadTlsAutoCleanupDrainRegistration
+	{
+		FMainThreadTlsAutoCleanupDrainRegistration()
+		{
+			RegisterTlsAutoCleanupDrain();
+		}
+	};
+
+	static FMainThreadTlsAutoCleanupDrainRegistration GMainThreadTlsAutoCleanupDrainRegistration;
+#else
+	static FTlsAutoCleanupContainer* GetTlsAutoCleanupInstances()
+	{
+		// Too late to clean up: this thread's list was already destroyed during thread exit
+		if (bTlsAutoCleanupInstancesDestroyed)
+		{
+			return nullptr;
+		}
+		static thread_local FTlsAutoCleanupContainer TlsInstances;
+		return &TlsInstances;
+	}
+#endif // PLATFORM_LINUX
+}
+
+void FTlsAutoCleanup::Register()
+{
+	// Null only off Linux, once this thread's list was destroyed during thread exit: leak the instance rather than add it to a destroyed list
+	if (UE::Core::Private::FTlsAutoCleanupContainer* Instances = UE::Core::Private::GetTlsAutoCleanupInstances())
+	{
+		Instances->Add(TUniquePtr<FTlsAutoCleanup>(this));
+	}
 }
 
 //-------------------------------------------------------------------------------
