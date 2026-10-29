@@ -1186,9 +1186,11 @@ bool FStorageServerPlatformFile::ShouldBeUsed(IPlatformFile* Inner, const TCHAR*
 					{
 						if (FString RemoteHostNameStr = RemoteHostName->AsString(); !RemoteHostNameStr.IsEmpty())
 						{
-#if PLATFORM_IOS
+							// The Bonjour name is only reachable from an Apple device tethered to that Mac, so
+							// everywhere else it is dropped rather than handed on as a resolvable host address.
 							if (RemoteHostNameStr.StartsWith("macserver://"))
 							{
+#if PLATFORM_IOS
 								FString MacHostName = RemoteHostNameStr.RightChop(12);
 								if (!MacHostName.IsEmpty())
 								{
@@ -1199,10 +1201,9 @@ bool FStorageServerPlatformFile::ShouldBeUsed(IPlatformFile* Inner, const TCHAR*
 									// Some macs drop the ".local", so try that as well, but as a last resort
 									HostAddrs.Add(MacHostName);
 								}
+#endif
 							}
-							else
-#endif 
-							if (RemoteHostNameStr.StartsWith("hostname://"))
+							else if (RemoteHostNameStr.StartsWith("hostname://"))
 							{
 								HostNames.Add(RemoteHostNameStr);
 							}
