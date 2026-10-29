@@ -1108,6 +1108,13 @@ public:
 #endif // WITH_EDITORONLY_DATA
 	}
 
+	void SetLightingGuid(const FGuid& InLightingGuid)
+	{
+#if WITH_EDITORONLY_DATA
+		LightingGuid = InLightingGuid;
+#endif // WITH_EDITORONLY_DATA
+	}
+
 	/**
 	 *	Returns all the Guids related to this material. For material instances, this includes the parent hierarchy.
 	 *  Used for versioning as parent changes don't update the child instance Guids.

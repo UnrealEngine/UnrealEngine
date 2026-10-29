@@ -6,6 +6,7 @@
 #include "NiagaraConstants.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraParameterBinding.h"
+#include "NiagaraRendererPropertiesPrivate.h"
 #include "NiagaraScript.h"
 #include "NiagaraScriptSourceBase.h"
 #include "NiagaraSettings.h"
@@ -16,13 +17,16 @@
 #include "Stateless/Modules/NiagaraStatelessModule_DynamicMaterialParameters.h"
 
 #include "Algo/Copy.h"
+#include "Hash/xxhash.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "MaterialDomain.h"
+#include "Misc/StringBuilder.h"
 #include "SceneInterface.h"
 #include "SceneUtils.h"
+#include "StaticParameterSet.h"
 #include "Styling/SlateIconFinder.h"
 
 #if WITH_EDITORONLY_DATA
@@ -110,6 +114,22 @@ static TOptional<bool> TryResolveStaticVariableBool(const UNiagaraEmitter* Niaga
 	}
 
 	return StaticValue;
+}
+
+void SetDeterministicMICIds(UMaterialInstanceConstant& MIC, const FStaticParameterSet& StaticParameters)
+{
+	FXxHash64Builder Hasher;
+	for (const FStaticSwitchParameter& StaticSwitch : StaticParameters.StaticSwitchParameters)
+	{
+		StaticSwitch.UpdateHash(Hasher);
+	}
+	const uint64 Seed = Hasher.Finalize().Hash;
+
+	TStringBuilder<512> Key;
+	MIC.GetPathName(nullptr, Key);
+	Key << TEXT('|') << GetPathNameSafe(MIC.Parent);
+	MIC.SetLightingGuid(FGuid::NewDeterministicGuid(Key.ToView(), Seed));
+	MIC.ParameterStateId = FGuid::NewDeterministicGuid(Key.ToView(), Seed + 1);
 }
 
 #endif
@@ -725,6 +745,7 @@ void UNiagaraRendererProperties::UpdateMaterialParametersMIC(const FNiagaraRende
 
 			MIC->UpdateStaticPermutation(MaterialParameterSet, OptionalMaterialUpdateContext ? OptionalMaterialUpdateContext : &DefaultMaterialUpdateContext);
 			MIC->PostEditChange();
+			NiagaraRendererPropertiesPrivate::SetDeterministicMICIds(*MIC, MaterialParameterSet);
 
 			InOutMICs.SetNum(i + 1);
 			InOutMICs[i] = MIC;
