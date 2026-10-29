@@ -226,6 +226,48 @@ namespace PCGRuntimeGenSchedulerHelpers
 
 	static FStatsOverlay Stats;
 #endif // PCG_RGS_ONSCREENDEBUGMESSAGES
+
+#if WITH_EDITOR
+	using FBoundGraphMap = TMap<FDelegateHandle, TWeakObjectPtr<UPCGGraph>>;
+
+	// Graph each parameter changed delegate was bound on, since the component may reference a different graph by the time we unbind.
+	// Keyed per scheduler since each world (e.g. editor and PIE) owns its own scheduler.
+	static TMap<const FPCGRuntimeGenScheduler*, FBoundGraphMap> GraphParamChangedBoundGraphs;
+
+	static const TWeakObjectPtr<UPCGGraph>* FindGraphParamChangedBoundGraph(const FPCGRuntimeGenScheduler* InScheduler, FDelegateHandle InHandle)
+	{
+		const FBoundGraphMap* BoundGraphs = GraphParamChangedBoundGraphs.Find(InScheduler);
+		return BoundGraphs ? BoundGraphs->Find(InHandle) : nullptr;
+	}
+
+	static void RemoveGraphParamChangedDelegate(const FPCGRuntimeGenScheduler* InScheduler, FDelegateHandle InHandle)
+	{
+		TWeakObjectPtr<UPCGGraph> WeakGraph;
+		FBoundGraphMap* BoundGraphs = GraphParamChangedBoundGraphs.Find(InScheduler);
+		if (BoundGraphs && BoundGraphs->RemoveAndCopyValue(InHandle, WeakGraph))
+		{
+			if (UPCGGraph* Graph = WeakGraph.Get())
+			{
+				Graph->OnGraphParametersChangedDelegate.Remove(InHandle);
+			}
+		}
+	}
+
+	static void RemoveAllGraphParamChangedDelegates(const FPCGRuntimeGenScheduler* InScheduler)
+	{
+		FBoundGraphMap BoundGraphs;
+		if (GraphParamChangedBoundGraphs.RemoveAndCopyValue(InScheduler, BoundGraphs))
+		{
+			for (const auto& [Handle, WeakGraph] : BoundGraphs)
+			{
+				if (UPCGGraph* Graph = WeakGraph.Get())
+				{
+					Graph->OnGraphParametersChangedDelegate.Remove(Handle);
+				}
+			}
+		}
+	}
+#endif // WITH_EDITOR
 }
 
 FPCGGridDescriptor FPCGRuntimeGenScheduler::FGridGenerationKey::GetGridDescriptor() const
@@ -329,6 +371,10 @@ FPCGRuntimeGenScheduler::FPCGRuntimeGenScheduler(UWorld* InWorld, FPCGTrackingMa
 
 FPCGRuntimeGenScheduler::~FPCGRuntimeGenScheduler()
 {
+#if WITH_EDITOR
+	PCGRuntimeGenSchedulerHelpers::RemoveAllGraphParamChangedDelegates(this);
+#endif
+
 #if WITH_EDITOR || !UE_BUILD_SHIPPING
 	if (CVarRefreshSink)
 	{
@@ -2650,27 +2696,34 @@ UPCGRuntimeGenExecutionSource* FPCGRuntimeGenScheduler::GetOriginalRuntimeGenExe
 #if WITH_EDITOR
 void FPCGRuntimeGenScheduler::RegisterGraphParameterChangedEvent(const UPCGComponent* InOriginalComponent)
 {
-	if (UPCGGraph* Graph = InOriginalComponent ? InOriginalComponent->GetGraph() : nullptr)
+	UPCGGraph* Graph = InOriginalComponent ? InOriginalComponent->GetGraph() : nullptr;
+	if (const FDelegateHandle* Handle = GraphParamChangedEventHandles.Find(InOriginalComponent))
 	{
-		FDelegateHandle* FoundDelegateHandle = GraphParamChangedEventHandles.Find(InOriginalComponent);
-
-		if (!FoundDelegateHandle)
+		const TWeakObjectPtr<UPCGGraph>* BoundGraph = PCGRuntimeGenSchedulerHelpers::FindGraphParamChangedBoundGraph(this, *Handle);
+		if (Graph && BoundGraph && BoundGraph->Get() == Graph)
 		{
-			GraphParamChangedEventHandles.Add(InOriginalComponent, Graph->OnGraphParametersChangedDelegate.AddRaw(this, &FPCGRuntimeGenScheduler::OnGraphParametersChanged));
+			return;
 		}
+
+		UnregisterGraphParameterChangedEvent(InOriginalComponent);
+	}
+
+	if (Graph)
+	{
+		const FDelegateHandle Handle = Graph->OnGraphParametersChangedDelegate.AddRaw(this, &FPCGRuntimeGenScheduler::OnGraphParametersChanged);
+		GraphParamChangedEventHandles.Add(InOriginalComponent, Handle);
+		PCGRuntimeGenSchedulerHelpers::GraphParamChangedBoundGraphs.FindOrAdd(this).Add(Handle, Graph);
 	}
 }
 
 void FPCGRuntimeGenScheduler::UnregisterGraphParameterChangedEvent(const UPCGComponent* InOriginalComponent)
 {
-	FDelegateHandle DelegateHandle;
+	FDelegateHandle Handle;
 
-	if (GraphParamChangedEventHandles.RemoveAndCopyValue(InOriginalComponent, DelegateHandle))
+	if (GraphParamChangedEventHandles.RemoveAndCopyValue(InOriginalComponent, Handle))
 	{
-		if (UPCGGraph* Graph = InOriginalComponent ? InOriginalComponent->GetGraph() : nullptr)
-		{
-			Graph->OnGraphParametersChangedDelegate.Remove(DelegateHandle);
-		}
+		// The component may already reference a different graph, or no graph at all, so unbind from the graph we bound on.
+		PCGRuntimeGenSchedulerHelpers::RemoveGraphParamChangedDelegate(this, Handle);
 	}
 }
 
