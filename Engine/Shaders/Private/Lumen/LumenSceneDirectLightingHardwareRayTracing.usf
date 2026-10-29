@@ -2,17 +2,9 @@
 
 #include "/Engine/Shared/RayTracingTypes.h"
 #include "../Common.ush"
-#include "../MonteCarlo.ush"
-#include "../MortonCode.ush"
 #include "../SceneTextureParameters.ush"
-#if USE_STOCHASTIC
-#include "../BlueNoise.ush"
-#include "LumenSceneDirectLightingStochastic.ush"
-#include "../MegaLights/MegaLightsRayTracing.ush"
-#endif
 #include "LumenCardCommon.ush"
 #include "LumenTracingCommon.ush"
-#include "LumenReflectionCommon.ush"
 
 #ifndef LUMEN_HARDWARE_RAYTRACING
 #define LUMEN_HARDWARE_RAYTRACING 0
@@ -91,142 +83,12 @@ bool IsRayOccluded(FRayTracedLightingResult RayResult)
 
 StructuredBuffer<uint> ShadowTraces;
 
-// Only used by the stochastic lighting
-StructuredBuffer<uint> CompactedLightSampleData;
-StructuredBuffer<uint> CompactedLightSampleAllocator;
-Texture2D<float4> LumenSceneData;
-RWTexture2DArray<uint> RWLightSamples;
-
-FLumenLight GetLumenLightData(uint LightIndex, uint ViewIndex)
-{
-	const FDFVector3 PreViewTranslation = GetPreViewTranslation(ViewIndex);
-	return LoadLumenLight(LightIndex, DFHackToFloat(PreViewTranslation), GetViewExposure(ViewIndex));
-}
-
-/**
-* Compute shadow ray direction and distance for a given reservoir.
-*/
-#if USE_STOCHASTIC 
-FLightSampleTrace GetLightSampleTrace(float3 TranslatedWorldPosition, uint LocalLightIndex, uint2 SampleCoord, uint ViewIndex)
-{
-	const float2 LightSampleRandom = BlueNoiseVec2(SampleCoord, MegaLightsStateFrameIndex);
-
-	FLightSampleTrace LightSampleTrace;
-	LightSampleTrace.Direction = 0.0f;
-	LightSampleTrace.Distance = 0.0f;
-
-	if (LocalLightIndex != MAX_LOCAL_LIGHT_INDEX)
-	{
-		const FDeferredLightData LightData = GetLumenLightData(LocalLightIndex, ViewIndex).DeferredLightData;
-
-		FShadowRay ShadowRay = SampleAreaLightDirection(LightData, TranslatedWorldPosition, LightSampleRandom);
-
-		LightSampleTrace.Direction = ShadowRay.Direction;
-		LightSampleTrace.Distance = ShadowRay.Distance;
-	}
-
-	return LightSampleTrace;
-}
-#endif
-
 LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenSceneDirectLightingHardwareRayTracing)
 {
 	const uint ThreadIndex = DispatchThreadIndex.x;
 	const uint GroupIndex = DispatchThreadIndex.y;
 	const uint ShadowTraceIndex = GroupIndex * 64 + ThreadIndex;
 
-	#if USE_STOCHASTIC 
-	if (ShadowTraceIndex < CompactedLightSampleAllocator[0])
-	{
-		const FLumenSampleCoord SampleCoord = UnpackLumenSampleCoord(CompactedLightSampleData[ShadowTraceIndex]);
-		const FLumenSampleSceneData SceneData = UnpackLumenSampleSceneData(LumenSceneData[SampleCoord.Coord]);
-		FLightSample LightSample = UnpackLightSample(RWLightSamples[uint3(SampleCoord.Coord, SampleCoord.LayerIndex)]);
-		const FLumenLight LumenLight = GetLumenLightData(LightSample.LocalLightIndex, SceneData.ViewIndex);
-
-		// Trace visibility ray
-		{
-			float3 L = LumenLight.DeferredLightData.Direction;
-			float3 ToLight = L;
-			float NearFieldTMax = MaxTraceDistance;
-			float FarFieldTMax = FarFieldMaxTraceDistance;
-
-			if (LumenLight.Type != LIGHT_TYPE_DIRECTIONAL)
-			{
-				ToLight = LumenLight.DeferredLightData.TranslatedWorldPosition - SceneData.TranslatedWorldPosition;
-				float LengthToLight = max(length(ToLight) - HardwareRayTracingEndBias, 0.0f);
-				NearFieldTMax = min(NearFieldTMax, LengthToLight);
-				FarFieldTMax = min(FarFieldTMax, LengthToLight);
-				L = normalize(ToLight);
-			}
-
-			FRayDesc Ray;
-			const float2 RandSample = 0.5;
-
-			float ReceiverBias = 0.0f;
-			#if !ENABLE_HEIGHTFIELD_PROJECTION_BIAS
-			if (SceneData.bHeightfield)
-			{
-				ReceiverBias = CalculateDistanceBasedHeightfieldBias(HeightfieldShadowReceiverBias, SceneData.TranslatedWorldPosition, PrimaryView.TranslatedWorldCameraOrigin);
-			}
-			#endif
-
-			Ray.Origin = GetCardWorldPositionForShadowing(SceneData.TranslatedWorldPosition, L, SceneData.WorldNormal, HardwareRayTracingShadowRayBias + ReceiverBias);
-			Ray.Direction = L;
-			Ray.TMin = 0;
-			Ray.TMax = NearFieldTMax;
-
-			FRayCone RayCone = (FRayCone)0;
-
-			FRayTracedLightingContext Context = CreateRayTracedLightingContext(
-				RayCone,
-				0, //TODO - CoordInCardTile,
-				0, //TODO - CoordInCardTile.x, // dummy coordinate
-				/*CullingMode*/ FORCE_TWO_SIDED ? RAY_FLAG_NONE : RAY_FLAG_CULL_FRONT_FACING_TRIANGLES,
-				MaxTraversalIterations,
-				MeshSectionVisibilityTest != 0);
-
-			// Shadows don't need closest hit distance
-			Context.bAcceptFirstHitAndEndSearch = true;
-
-			#if LUMEN_HARDWARE_INLINE_RAYTRACING
-			{
-				Context.HitGroupData = HitGroupData;
-				Context.RayTracingSceneMetadata = RayTracingSceneMetadata;
-				Context.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
-			}
-			#endif
-
-			bool bRayOccluded = false;
-
-			#if ENABLE_FAR_FIELD_TRACING
-			{
-				FRayDesc FarFieldRay = Ray;
-				FarFieldRay.TMin = max(FarFieldRay.TMin, FarFieldBias);
-				FarFieldRay.TMax = FarFieldTMax;
-						
-				FRayTracedLightingResult RayResult = TraceSurfaceCacheFarFieldRay(FarFieldTLAS, FarFieldRay, Context);
-				bRayOccluded = IsRayOccluded(RayResult);
-			}
-			#endif
-
-			if (!bRayOccluded)
-			{
-				Context.InstanceMask = RAY_TRACING_MASK_OPAQUE_SHADOW;
-				Context.bIsShadowRay = true;
-
-				FRayTracedLightingResult RayResult = TraceSurfaceCacheRay(TLAS, Ray, Context);
-				bRayOccluded = IsRayOccluded(RayResult);
-			}
-
-			if (bRayOccluded)
-			{
-				LightSample.bCompleted = true;
-				LightSample.bVisible = false;
-				RWLightSamples[uint3(SampleCoord.Coord, SampleCoord.LayerIndex)] = PackLightSample(LightSample);
-			}
-		}
-	}
-	#else
 	if (ShadowTraceIndex < ShadowTraceAllocator[0])
 	{
 		FShadowTrace ShadowTrace = UnpackShadowTrace(ShadowTraces[ShadowTraceIndex]);
@@ -397,7 +259,6 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenSceneDirectLightingHardwareRayTracing)
 			}
 		}
 	}
-	#endif
 }
 
 #endif // LUMEN_HARDWARE_RAYTRACING

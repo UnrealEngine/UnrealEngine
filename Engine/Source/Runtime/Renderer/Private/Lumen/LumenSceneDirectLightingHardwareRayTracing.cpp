@@ -148,8 +148,7 @@ class FLumenDirectLightingHardwareRayTracing : public FLumenHardwareRayTracingSh
 	class FForceTwoSided : SHADER_PERMUTATION_BOOL("FORCE_TWO_SIDED");
 	class FEnableFarFieldTracing : SHADER_PERMUTATION_BOOL("ENABLE_FAR_FIELD_TRACING");
 	class FEnableHeightfieldProjectionBias : SHADER_PERMUTATION_BOOL("ENABLE_HEIGHTFIELD_PROJECTION_BIAS");
-	class FStochastic : SHADER_PERMUTATION_BOOL("USE_STOCHASTIC");
-	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain, FForceTwoSided, FEnableFarFieldTracing, FEnableHeightfieldProjectionBias, FStochastic>;
+	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain, FForceTwoSided, FEnableFarFieldTracing, FEnableHeightfieldProjectionBias>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenHardwareRayTracingShaderBase::FSharedParameters, SharedParameters)
@@ -173,16 +172,6 @@ class FLumenDirectLightingHardwareRayTracing : public FLumenHardwareRayTracingSh
 
 		// Output
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWShadowMaskTiles)
-
-		// Stochastic lighting
-		SHADER_PARAMETER_ARRAY(FMatrix44f, FrustumTranslatedWorldToClip, [LUMEN_MAX_VIEWS])
-		SHADER_PARAMETER_ARRAY(FVector4f, PreViewTranslationHigh, [LUMEN_MAX_VIEWS])
-		SHADER_PARAMETER_ARRAY(FVector4f, PreViewTranslationLow, [LUMEN_MAX_VIEWS])
-		SHADER_PARAMETER_SCALAR_ARRAY(float, ViewExposure, [LUMEN_MAX_VIEWS])
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<uint>, RWLightSamples)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CompactedLightSampleData)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CompactedLightSampleAllocator)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, LumenSceneData)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
@@ -285,7 +274,6 @@ void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingDirectLighting
 			PermutationVector.Set<FLumenDirectLightingHardwareRayTracingRGS::FForceTwoSided>(LumenSceneDirectLighting::IsForceTwoSided());
 			PermutationVector.Set<FLumenDirectLightingHardwareRayTracingRGS::FEnableFarFieldTracing>(LumenSceneDirectLighting::UseFarField(*View.Family));
 			PermutationVector.Set<FLumenDirectLightingHardwareRayTracingRGS::FEnableHeightfieldProjectionBias>(CVarLumenSceneDirectLightingHardwareRayTracingHeightfieldProjectionBias.GetValueOnRenderThread() != 0);
-			PermutationVector.Set<FLumenDirectLightingHardwareRayTracingRGS::FStochastic>(LumenSceneDirectLighting::UseStochasticLighting(*View.Family));
 			PermutationVector = FLumenDirectLightingHardwareRayTracingRGS::RemapPermutation(PermutationVector);
 			TShaderRef<FLumenDirectLightingHardwareRayTracingRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenDirectLightingHardwareRayTracingRGS>(PermutationVector);
 			OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
@@ -364,7 +352,6 @@ void TraceLumenHardwareRayTracedDirectLightingShadows(
 	const FViewInfo& View,
 	int32 ViewIndex,
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
-	const FLumenDirectLightingStochasticData& StochasticData,
 	const LumenSceneDirectLighting::FLightDataParameters& LumenLightData,
 	FRDGBufferRef ShadowTraceAllocator,
 	FRDGBufferRef ShadowTraces,
@@ -376,7 +363,6 @@ void TraceLumenHardwareRayTracedDirectLightingShadows(
 #if RHI_RAYTRACING
 	const bool bInlineRayTracing = Lumen::UseHardwareInlineRayTracing(*View.Family);
 	const bool bUseMinimalPayload = true;
-	const bool bStochastic = StochasticData.IsValid();
 
 	if (CVarLumenSceneDirectLightingHardwareRayTracingAsyncCompute.GetValueOnAnyThread() == 0)
 	{
@@ -388,7 +374,7 @@ void TraceLumenHardwareRayTracedDirectLightingShadows(
 	{
 		FLumenDirectLightingHardwareRayTracingIndirectArgsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenDirectLightingHardwareRayTracingIndirectArgsCS::FParameters>();
 		{
-			PassParameters->ShadowTraceAllocator = GraphBuilder.CreateSRV(bStochastic ? StochasticData.CompactedLightSampleAllocator : ShadowTraceAllocator);
+			PassParameters->ShadowTraceAllocator = GraphBuilder.CreateSRV(ShadowTraceAllocator);
 			PassParameters->RWHardwareRayTracingIndirectArgs = GraphBuilder.CreateUAV(HardwareRayTracingIndirectArgsBuffer, PF_R32_UINT);
 			PassParameters->OutputThreadGroupSize = bInlineRayTracing ? FLumenDirectLightingHardwareRayTracingCS::GetThreadGroupSize(View.GetShaderPlatform()) : FLumenDirectLightingHardwareRayTracingRGS::GetThreadGroupSize();
 		}
@@ -429,32 +415,10 @@ void TraceLumenHardwareRayTracedDirectLightingShadows(
 	PassParameters->ShadowTraceAllocator = ShadowTraceAllocator ? GraphBuilder.CreateSRV(ShadowTraceAllocator) : DummySRV;
 	PassParameters->ShadowTraces = ShadowTraces ? GraphBuilder.CreateSRV(ShadowTraces) : DummySRV;
 
-	if (bStochastic)
-	{
-		check(StochasticData.LightSamples);
-
-		const int32 NumViewOrigins = FrameTemporaries.ViewOrigins.Num();
-		for (int32 OriginIndex = 0; OriginIndex < NumViewOrigins; ++OriginIndex)
-		{
-			const FLumenViewOrigin& ViewOrigin = FrameTemporaries.ViewOrigins[OriginIndex];
-
-			PassParameters->FrustumTranslatedWorldToClip[OriginIndex] = ViewOrigin.FrustumTranslatedWorldToClip;
-			PassParameters->PreViewTranslationHigh[OriginIndex] = ViewOrigin.PreViewTranslationDF.High;
-			PassParameters->PreViewTranslationLow[OriginIndex] = ViewOrigin.PreViewTranslationDF.Low;
-			GET_SCALAR_ARRAY_ELEMENT(PassParameters->ViewExposure, OriginIndex) = ViewOrigin.LastEyeAdaptationExposure;
-		}
-
-		PassParameters->CompactedLightSampleData = GraphBuilder.CreateSRV(StochasticData.CompactedLightSampleData);
-		PassParameters->CompactedLightSampleAllocator = GraphBuilder.CreateSRV(StochasticData.CompactedLightSampleAllocator);
-		PassParameters->RWLightSamples = GraphBuilder.CreateUAV(StochasticData.LightSamples);
-		PassParameters->LumenSceneData = StochasticData.SceneDataTexture;
-	}
-
 	FLumenDirectLightingHardwareRayTracingRGS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FLumenDirectLightingHardwareRayTracingRGS::FForceTwoSided>(LumenSceneDirectLighting::IsForceTwoSided());
 	PermutationVector.Set<FLumenDirectLightingHardwareRayTracingRGS::FEnableFarFieldTracing>(LumenSceneDirectLighting::UseFarField(*View.Family));
 	PermutationVector.Set<FLumenDirectLightingHardwareRayTracingRGS::FEnableHeightfieldProjectionBias>(CVarLumenSceneDirectLightingHardwareRayTracingHeightfieldProjectionBias.GetValueOnRenderThread() != 0);
-	PermutationVector.Set<FLumenDirectLightingHardwareRayTracingRGS::FStochastic>(bStochastic);
 	PermutationVector = FLumenDirectLightingHardwareRayTracingRGS::RemapPermutation(PermutationVector);
 
 	if (bInlineRayTracing)
