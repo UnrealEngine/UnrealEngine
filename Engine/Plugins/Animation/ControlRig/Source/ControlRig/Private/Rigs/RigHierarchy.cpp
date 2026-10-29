@@ -1101,7 +1101,7 @@ void URigHierarchy::CopyHierarchy(const URigHierarchy* InHierarchy)
 void URigHierarchy::CopyHierarchy(const URigHierarchy* InHierarchy, bool bFullCopy)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(URigHierarchy::CopyHierarchy);
-	if (!IsValid(InHierarchy))
+	if (!InHierarchy)
 	{
 		UE::RigVM::RaiseScriptErrorOrEnsure(TEXT("Cannot copy the hierarchy. InHierarchy is invalid."));
 		return;
@@ -1446,7 +1446,7 @@ void URigHierarchy::PostConstruction()
 
 void URigHierarchy::CopyPose(URigHierarchy* InHierarchy, bool bCurrent, bool bInitial, bool bWeights, bool bMatchPoseInGlobalIfNeeded)
 {
-	if (!IsValid(InHierarchy))
+	if (!InHierarchy)
 	{
 		UE::RigVM::RaiseScriptErrorOrEnsure(TEXT("Cannot copy the pose. InHierarchy is invalid."));
 		return;
