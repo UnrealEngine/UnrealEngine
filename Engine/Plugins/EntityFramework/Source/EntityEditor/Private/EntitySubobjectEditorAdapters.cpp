@@ -802,7 +802,12 @@ void FEntitySubobjectDataSubsystemAdapter::DuplicateSubobjects(const FSubobjectD
 FString FEntitySubobjectDataAdapter::GetDisplayString(const FSubobjectData& Data, bool bShowNativeComponentNames) const
 {
 	const FSubobjectDataSubsystemContextData_TedsRow* RowData = Data.GetContextData().GetPtr<FSubobjectDataSubsystemContextData_TedsRow>();
-	UE::Editor::DataStorage::RowHandle Row = RowData ?  RowData->GetRow() : UE::Editor::DataStorage::InvalidRowHandle;
+	if (!RowData)
+	{
+		return TEXT("<Error>");
+	}
+
+	UE::Editor::DataStorage::RowHandle Row = RowData->GetRow();
 	if (Row != UE::Editor::DataStorage::InvalidRowHandle)
 	{
 		using namespace UE::Editor::DataStorage;
