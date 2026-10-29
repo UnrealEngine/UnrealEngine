@@ -133,6 +133,8 @@ enum class EMegaLightsDebugTarget : uint32
 };
 ENUM_CLASS_FLAGS(EMegaLightsDebugTarget)
 
+struct FScreenMessageWriter;
+
 // Internal functions, don't use outside of the MegaLights
 namespace MegaLights
 {
@@ -198,6 +200,8 @@ namespace MegaLights
 	END_SHADER_PARAMETER_STRUCT()
 
 	void SetRayTracingParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRayTracingParameters& PassParameters);
+
+	void WriteHardwareRayTracingWarnings(const FSceneViewFamily& ViewFamily, FScreenMessageWriter& Writer);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FCompactedTraceParameters, )
 		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs | ERHIAccess::SRVCompute)

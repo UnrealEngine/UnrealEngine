@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
+#include "CanvasTypes.h"
 #include "Containers/ArrayView.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DecalRenderingShared.h"
@@ -354,7 +355,7 @@ namespace MegaLights
 	{
 #if RHI_RAYTRACING
 		{
-			// Update MegaLights::WriteWarnings(...) when conditions below are changed
+			// Update WriteHardwareRayTracingWarnings(...) when conditions below are changed
 			if (IsRayTracingEnabled()
 				&& CVarMegaLightsHardwareRayTracing.GetValueOnRenderThread() != 0
 				&& (GRHISupportsRayTracingShaders || (GRHISupportsInlineRayTracing && CVarMegaLightsHardwareRayTracingInline.GetValueOnRenderThread() != 0))
@@ -366,6 +367,46 @@ namespace MegaLights
 #endif
 
 		return false;
+	}
+
+	void WriteHardwareRayTracingWarnings(const FSceneViewFamily& ViewFamily, FScreenMessageWriter& Writer)
+	{
+#if RHI_RAYTRACING
+		// Report only the first failing condition, as later ones are often a consequence of earlier ones
+		if (!IsRayTracingAllowed())
+		{
+			static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToHWRTNotAllowed", "- Hardware Ray Tracing is not allowed. Check log for more info.");
+			Writer.DrawLine(Message);
+		}
+		else if (!IsRayTracingEnabled())
+		{
+			static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToHWRTDisabled", "- Enable 'r.RayTracing.Enable'.");
+			Writer.DrawLine(Message);
+		}
+		else if (CVarMegaLightsHardwareRayTracing.GetValueOnRenderThread() == 0)
+		{
+			static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToCvar", "- Enable 'r.MegaLights.HardwareRayTracing'.");
+			Writer.DrawLine(Message);
+		}
+		else if (!GRHISupportsRayTracingShaders && GRHISupportsInlineRayTracing && CVarMegaLightsHardwareRayTracingInline.GetValueOnRenderThread() == 0)
+		{
+			static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToPlatformSettings", "- Enable Full Ray Tracing in platform settings or 'r.MegaLights.HardwareRayTracing.Inline'.");
+			Writer.DrawLine(Message);
+		}
+		else if (!GRHISupportsRayTracingShaders && !GRHISupportsInlineRayTracing)
+		{
+			static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToRHI", "- RHI supports neither Full nor Inline Ray Tracing.");
+			Writer.DrawLine(Message);
+		}
+		else if (!ViewFamily.Views[0]->IsRayTracingAllowedForView())
+		{
+			static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToView", "- Ray Tracing not allowed on the View.");
+			Writer.DrawLine(Message);
+		}
+#else
+		static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToBuild", "- Unreal Engine was built without Hardware Ray Tracing support.");
+		Writer.DrawLine(Message);
+#endif
 	}
 
 	bool UseHardwareRayTracing(const FSceneViewFamily& ViewFamily)

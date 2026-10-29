@@ -110,8 +110,7 @@ namespace MegaLights
 	float GetMinSampleWeightEstimate();
 	uint32 GetStateFrameIndex(FSceneViewState* ViewState, EShaderPlatform InPlatform, int32 ReferenceShadingPassCountOverride);
 
-	bool HasWarning(const FViewInfo& View);
-	void WriteWarnings(const FViewInfo& View, FScreenMessageWriter& Writer);
+	bool WriteWarnings(const FViewInfo& View, FScreenMessageWriter* Writer);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FTileClassifyParameters, )
 		SHADER_PARAMETER(float, MegaLightsHistoryDistanceThreshold)
