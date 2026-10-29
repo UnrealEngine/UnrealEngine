@@ -37,6 +37,7 @@ using System.IO.Enumeration;
 [Help("WorkspaceRevision", "Optional revision control revision that the whole workspace is synced to (eg, a Perforce changelist number). Only pass it when it's known for sure. On a build machine, it defaults to the synced changelist. The localization steps that record a gather revision next to their manifest record this one; without it, they clear the one they recorded.")]
 [Help("TemplateLocalizationConfigFiles", "An optional list of paths to localization config files to be used as templates for Auto localization config file generation. If the paths provided are relative, they should be relative to UEProjectDirectory. Else the path should be absolute. All paths should be separated by a ;.")]
 [Help("SkipCI", "Optional flag that adds #skipci to the description of the submitted Perforce changelist, so that it does not trigger CI builds on its own.")]
+[Help("EditorExe", "Optional editor executable to run the commandlets with, as an absolute path or a file name in Engine/Binaries/<Platform>. Defaults to the Development build of the project's editor target.")]
 class Localize : BuildCommand
 {
 	private class LocalizationBatch
@@ -900,30 +901,12 @@ class Localize : BuildCommand
 		}
 	}
 
-	private string GetEditorExePath()
+	private static string GetEditorExePath(string AbsoluteUEProjectPath)
 	{
-		var EditorExe = HostPlatform.Current.GetUnrealExePath("UnrealEditor-Cmd.exe");
-		Logger.LogInformation($"Looking for editor executable: {EditorExe}");
-		if (!File.Exists(EditorExe))
-		{
-			// Try using the debug executable instead
-			// (which is supposed to have a different name depending on the platform)
-			var CurrentOS = RuntimePlatform.Current;
-			if (CurrentOS == RuntimePlatform.Type.Mac)
-			{
-				EditorExe = "UnrealEditor-Mac-Debug-Cmd";
-			}
-			else if (CurrentOS == RuntimePlatform.Type.Linux)
-			{
-				EditorExe = "UnrealEditor-Linux-Debug-Cmd";
-			}
-			else
-			{
-				EditorExe = "UnrealEditor-Win64-Debug-Cmd.exe";
-			}
-			Logger.LogInformation($"Editor executable not found, now looking for: {EditorExe}");
-			EditorExe = HostPlatform.Current.GetUnrealExePath(EditorExe);
-		}
+		// An empty project path means that we're gathering for the Engine
+		FileReference ProjectFile = String.IsNullOrEmpty(AbsoluteUEProjectPath) ? null : new FileReference(AbsoluteUEProjectPath);
+		string EditorExe = ProjectUtils.GetEditorForProject(ProjectFile).FullName;
+		Logger.LogInformation("Using editor executable: {EditorExe}", EditorExe);
 		return EditorExe;
 	}
 
@@ -940,7 +923,9 @@ class Localize : BuildCommand
 	private void StartGatherCommands(List<LocalizationTask> LocalizationTasks)
 	{
 		IGatherTextCommandletLauncherStrategy.Args Args = new();
-		Args.AbsoluteEditorExePath = GetEditorExePath();
+		Args.UEProjectName = UEProjectName;
+		Args.AbsoluteUEProjectDirectoryPath = CombinePaths(UEProjectRoot, UEProjectDirectory);
+		Args.AbsoluteEditorExePath = GetEditorExePath(Args.GetAbsoluteUEProjectPath());
 
 		// Set the common basic editor arguments
 		Args.EditorArgs = BuildEditorArguments();
@@ -948,8 +933,6 @@ class Localize : BuildCommand
 		// Set the common process run options
 		Args.CommandletRunOptions = GetCommandletRunOptions();
 
-		Args.UEProjectName = UEProjectName;
-		Args.AbsoluteUEProjectDirectoryPath = CombinePaths(UEProjectRoot, UEProjectDirectory);
 		Args.LocalizationStepNames = LocalizationStepNames;
 
 		IGatherTextCommandletLauncherStrategy Launcher;

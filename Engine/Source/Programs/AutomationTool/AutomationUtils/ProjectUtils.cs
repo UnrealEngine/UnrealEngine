@@ -12,6 +12,7 @@ using System.Reflection;
 using UnrealBuildBase;
 using System.Runtime.Serialization;
 using System.Collections;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 using static AutomationTool.CommandUtils;
@@ -626,21 +627,17 @@ namespace AutomationTool
 		public static FileSystemReference GetProjectTarget(FileReference ProjectFile, UnrealBuildTool.TargetType TargetType, UnrealBuildTool.UnrealTargetPlatform TargetPlatform, UnrealBuildTool.UnrealTargetConfiguration TargetConfiguration = UnrealBuildTool.UnrealTargetConfiguration.Development, bool Cmd = false)
 		{
 			ProjectProperties Properties = ProjectUtils.GetProjectProperties(ProjectFile);
-			List<SingleTargetProperties> Targets = Properties.Targets.Where(x => x.Rules.Type == TargetType).ToList();
-			string TargetName = null;
-			switch (Targets.Count)
+			string TargetName = GetTargetNameByType(Properties, TargetType, TargetPlatform);
+			if (TargetName == null)
 			{
-				case 0:
-					return null;
-				case 1:
-					TargetName = Targets.First().TargetName;
-					break;
-				default:
-					Properties.EngineConfigs[TargetPlatform].GetString("/Script/BuildSettings.BuildSettings", "DefaultEditorTarget", out TargetName);
-					break;
+				return null;
 			}
 
 			FileReference TargetReceiptFileName = UnrealBuildTool.TargetReceipt.GetDefaultPath(ProjectFile.Directory, TargetName, TargetPlatform, TargetConfiguration, null);
+			if (!FileReference.Exists(TargetReceiptFileName))
+			{
+				throw new AutomationException($"No build receipt for {TargetName} {TargetPlatform} {TargetConfiguration} at {TargetReceiptFileName}. Build that target first.");
+			}
 			UnrealBuildTool.TargetReceipt TargetReceipt = UnrealBuildTool.TargetReceipt.Read(TargetReceiptFileName);
 
 			if (Cmd)
@@ -657,13 +654,33 @@ namespace AutomationTool
 			return TargetReceipt.Launch;
 		}
 
-		// Helper function to get the editor executable to run for cooking, etc the given project
+		/// <summary>
+		/// Gets the editor executable to run for cooking, commandlets and so on: the running command's -EditorExe or -UnrealExe argument if given,
+		/// otherwise the Development build of the project's editor target, falling back to the engine's editor.
+		/// </summary>
+		/// <param name="ProjectFile">Project the editor will run, or null for the engine</param>
 		public static FileSystemReference GetEditorForProject(FileReference ProjectFile)
 		{
+			BuildCommand RunningCommand = CommandUtils.ServiceScope?.ServiceProvider.GetService<BuildCommandContainer>()?.CurrentCommand;
+			string EditorExeArgument = GetEditorExeArgument(RunningCommand);
+			if (!String.IsNullOrEmpty(EditorExeArgument))
+			{
+				FileReference EditorExeFromArgument = new FileReference(HostPlatform.Current.GetUnrealExePath(EditorExeArgument));
+				Logger.LogInformation("Using editor executable {EditorExe} from the command line", EditorExeFromArgument);
+				return EditorExeFromArgument;
+			}
+
 			FileSystemReference EditorExe = null;
 			if (ProjectFile != null)
 			{
-				EditorExe = ProjectUtils.GetProjectTarget(ProjectFile, UnrealBuildTool.TargetType.Editor, BuildHostPlatform.Current.Platform, UnrealTargetConfiguration.Development, true);
+				try
+				{
+					EditorExe = ProjectUtils.GetProjectTarget(ProjectFile, UnrealBuildTool.TargetType.Editor, BuildHostPlatform.Current.Platform, UnrealTargetConfiguration.Development, true);
+				}
+				catch (AutomationException Ex)
+				{
+					throw new AutomationException(Ex, "{0} Alternatively, pass -EditorExe=<path> to choose the editor executable.", Ex.Message);
+				}
 			}
 
 			// if we haven't gotten an editor yet, use the engine shared binary
@@ -673,6 +690,43 @@ namespace AutomationTool
 			}
 
 			return EditorExe;
+		}
+
+		/// <summary>
+		/// Gets the editor executable given in a command's arguments, if any.
+		/// </summary>
+		/// <param name="Command">Command whose arguments to read, or null</param>
+		internal static string GetEditorExeArgument(BuildCommand Command)
+		{
+			if (Command == null)
+			{
+				return null;
+			}
+
+			// -EditorExe is preferred over -UnrealExe because it's more descriptive
+			return Command.ParseParamValue("EditorExe") ?? Command.ParseParamValue("UnrealExe");
+		}
+
+		/// <summary>
+		/// Picks the project's target of the given type the same way as UBT's RulesAssembly.GetTargetNameByType: the only candidate,
+		/// otherwise the one named by the Default{Type}Target setting. Targets with bExplicitTargetForType are never candidates.
+		/// </summary>
+		/// <returns>The target name, or null if the project has no target of that type</returns>
+		private static string GetTargetNameByType(ProjectProperties Properties, UnrealBuildTool.TargetType TargetType, UnrealTargetPlatform TargetPlatform)
+		{
+			List<string> TargetNames = Properties.Targets.Where(x => x.Rules.Type == TargetType && !x.Rules.bExplicitTargetForType).Select(x => x.TargetName).ToList();
+			if (TargetNames.Count <= 1)
+			{
+				return TargetNames.FirstOrDefault();
+			}
+
+			string KeyName = $"Default{TargetType}Target";
+			if (Properties.EngineConfigs[TargetPlatform].GetString("/Script/BuildSettings.BuildSettings", KeyName, out string DefaultTargetName) && TargetNames.Contains(DefaultTargetName))
+			{
+				return DefaultTargetName;
+			}
+
+			throw new AutomationException($"Found multiple targets with TargetType={TargetType}: {String.Join(", ", TargetNames)}. Specify a default with a {KeyName} entry in the [/Script/BuildSettings.BuildSettings] section of the project's DefaultEngine.ini.");
 		}
 	}
 
