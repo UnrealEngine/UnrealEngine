@@ -137,11 +137,23 @@ enum class EMediaTextureSampleFormat
 
 	/** 4:4:4 RGB, 10-bit per component, big-endian 2:10:10:10, SMPTE video levels (r210). */
 	RGB10_BE,
+
+	/** Single-channel 16-bit float scalar data (e.g. depth), passed through without color processing. Maps to PF_R16F. */
+	FloatR16,
+
+	/** Single-channel 32-bit float scalar data (e.g. depth), passed through without color processing. Maps to PF_R32_FLOAT. */
+	FloatR32,
 };
 
 namespace MediaTextureSampleFormat
 {
 	 MEDIA_API const TCHAR* EnumToString(const EMediaTextureSampleFormat InSampleFormat);
+
+	 /** Scalar data formats are linear, independent of color metadata inherited from a video sample base. */
+	 static inline bool IsScalarFloatFormat(EMediaTextureSampleFormat InSampleFormat)
+	 {
+		 return InSampleFormat == EMediaTextureSampleFormat::FloatR16 || InSampleFormat == EMediaTextureSampleFormat::FloatR32;
+	 }
 
 	 static inline bool IsBlockCompressedFormat(EMediaTextureSampleFormat InSampleFormat)
 	 {

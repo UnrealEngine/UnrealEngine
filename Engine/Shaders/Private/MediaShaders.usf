@@ -211,6 +211,15 @@ void RGBConvertPS(
 					  dot(RGBConvertUB.CSTransform[3], Color));
 }
 
+// Scalar data must not pass through color transforms, normalization, or tone mapping.
+void ScalarConvertPS(
+	float4 InPosition : SV_POSITION,
+	float2 InUV : TEXCOORD0,
+	out float OutDepth : SV_Target0)
+{
+	OutDepth = ScalarConvertUB.Texture.SampleLevel(ScalarConvertUB.Sampler, InUV * ScalarConvertUB.UVScale, 0).r;
+}
+
 static const float4 kYCoCgOffsets = float4(-0.50196078431373, -0.50196078431373, 0, 0);
 
 // shader to convert an YCoCg texture (usually in DXT5 format - note: no alpha present; it is part of the encoding)

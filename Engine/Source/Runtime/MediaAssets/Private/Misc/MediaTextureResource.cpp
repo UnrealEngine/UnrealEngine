@@ -16,6 +16,7 @@
 #include "MediaSampleSource.h"
 #include "MediaShaders.h"
 #include "PipelineStateCache.h"
+#include "PixelFormat.h"
 #include "RenderCaptureInterface.h"
 #include "RenderGraphUtils.h"
 #include "Shader.h"
@@ -256,6 +257,12 @@ namespace MediaTextureResourceHelpers
 		case EMediaTextureSampleFormat::FloatRGBA:
 			return PF_FloatRGBA;
 
+		case EMediaTextureSampleFormat::FloatR16:
+			return PF_R16F;
+
+		case EMediaTextureSampleFormat::FloatR32:
+			return PF_R32_FLOAT;
+
 		case EMediaTextureSampleFormat::CharBGR10A2:
 			return PF_A2B10G10R10;
 
@@ -339,6 +346,12 @@ namespace MediaTextureResourceHelpers
 
 		case EMediaTextureSampleFormat::FloatRGB:
 			return PF_FloatRGB;
+
+		case EMediaTextureSampleFormat::FloatR16:
+			return PF_R16F;
+
+		case EMediaTextureSampleFormat::FloatR32:
+			return PF_R32_FLOAT;
 
 		case EMediaTextureSampleFormat::P010:
 		case EMediaTextureSampleFormat::YUVv216:
@@ -430,7 +443,7 @@ namespace MediaTextureResourceHelpers
 
 	bool RequiresSrgbTexture(const TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& Sample)
 	{
-		return Sample->IsOutputSrgb();
+		return !MediaTextureSampleFormat::IsScalarFloatFormat(Sample->GetFormat()) && Sample->IsOutputSrgb();
 	}
 
 	bool RequiresUAVTexture(const TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& Sample, uint8 NumMips)
@@ -722,7 +735,9 @@ void FMediaTextureResource::Render(const FRenderParams& Params)
 					ProtectedTarget.SafeRelease();
 				}
 
-				if (IMediaTextureSampleColorConverter* Converter = Sample->GetMediaTextureSampleColorConverter())
+				// Scalar data carries no color, so a sample-supplied color pipeline (e.g. OCIO) must not transform it.
+				const bool bIsScalarSample = MediaTextureSampleFormat::IsScalarFloatFormat(Sample->GetFormat());
+				if (IMediaTextureSampleColorConverter* Converter = bIsScalarSample ? nullptr : Sample->GetMediaTextureSampleColorConverter())
 				{
 					FTextureRHIRef TextureRef = ProtectedTarget ? ProtectedTarget : IntermediateTarget ? IntermediateTarget : RenderTargetTextureRHI;
 
@@ -795,7 +810,9 @@ void FMediaTextureResource::Render(const FRenderParams& Params)
 
 					FRDGBuilder GraphBuilder(RHICmdList);
 					FRDGTextureRef MipOutputTexture = GraphBuilder.RegisterExternalTexture(MipGenerationCache);
-					FGenerateMips::Execute(GraphBuilder, GetShaderPlatform(), MipOutputTexture, FGenerateMipsParams{ SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp });
+					// Some RHIs cannot filter certain formats (e.g. PF_R32_FLOAT on Metal before Apple GPU family 9).
+					const ESamplerFilter MipFilter = UE::PixelFormat::HasCapabilities(OutputTarget->GetFormat(), EPixelFormatCapabilities::TextureFilterable) ? SF_Bilinear : SF_Point;
+					FGenerateMips::Execute(GraphBuilder, GetShaderPlatform(), MipOutputTexture, FGenerateMipsParams{ MipFilter, AM_Clamp, AM_Clamp, AM_Clamp });
 					GraphBuilder.Execute();
 				}
 
@@ -1039,6 +1056,8 @@ bool FMediaTextureResource::RequiresConversion(const FTextureRHIRef& SampleTextu
 	return ((Format != PF_B8G8R8A8) &&
 		(Format != PF_R8G8B8A8) &&
 		(Format != PF_FloatRGB) &&
+		(Format != PF_R16F) &&
+		(Format != PF_R32_FLOAT) &&
 		(Format != PF_A16B16G16R16) &&
 		(Format != PF_FloatRGBA));
 }
@@ -1073,6 +1092,13 @@ bool FMediaTextureResource::RequiresConversion(const TSharedPtr<IMediaTextureSam
 	if (Sample->GetDim() != Sample->GetOutputDim())
 	{
 		return true;
+	}
+
+	// Scalar samples are numeric data. Metadata inherited from a color sample must not cause an EOTF,
+	// gamut transform, HDR normalization, or tone map to change their values.
+	if (MediaTextureSampleFormat::IsScalarFloatFormat(Sample->GetFormat()))
+	{
+		return false;
 	}
 
 	// Any reason color conversion must run?
@@ -1271,6 +1297,18 @@ void FMediaTextureResource::GetColorSpaceConversionMatrixForSample(const TShared
 			EMediaTextureSampleFormat SampleFormat = Sample->GetFormat();
 			switch (SampleFormat)
 			{
+				case EMediaTextureSampleFormat::FloatR16:
+				case EMediaTextureSampleFormat::FloatR32:
+				{
+					// Cropping/mip setup still needs a draw, but never use the RGB conversion path.
+					// Point sampling avoids inventing interpolated depths at discontinuities.
+					TShaderMapRef<FScalarConvertPS> ConvertShader(ShaderMap);
+					GraphicsPSOInit.BoundShaderState.PixelShaderRHI = ConvertShader.GetPixelShader();
+					SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+					SetShaderParametersLegacyPS(RHICmdList, ConvertShader, InputTexture, OutputDim);
+				}
+				break;
+
 				// Planar 8-bit YCbCr 420
 				case EMediaTextureSampleFormat::CharNV12:
 				case EMediaTextureSampleFormat::CharNV21:	// swapped CbCr (vs. NV12)
