@@ -46,6 +46,7 @@
 #include "SolarisLoadCompilerModule.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateColor.h"
+#include "Styling/StyleDefaults.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "TedsAssetDataColumns.h"
 #include "TedsAssetDataHelper.h"
@@ -160,6 +161,9 @@ namespace UE::Editor::DataStorage::Private
 		FAssetData GetAssetData(RowHandle AssetRow) const;
 		RowHandle GetCurrentAssetRow() const;
 		FAssetData GetCurrentAssetData() const;
+		// Opens the current asset in its editor.
+		void OpenCurrentAssetEditor() const;
+		static void OpenAssetEditor(const FAssetData& AssetData);
 
 		bool CanEdit() const;
 		// Whether the property accepts no value at all.
@@ -242,6 +246,7 @@ namespace UE::Editor::DataStorage::Private
 		TSharedRef<SWidget> ConstructThumbnailWidget(RowHandle AssetRow);
 		TSharedRef<SWidget> MakeEmptyThumbnail() const;
 		void ReleaseThumbnailRow();
+		FReply OnThumbnailDoubleClick(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent);
 
 		TSharedRef<SWidget> ConstructButtonStrip();
 		bool CanBrowse() const;
@@ -493,6 +498,20 @@ namespace UE::Editor::DataStorage::Private
 	FAssetData SVerseAssetPropertyWidgetBase::GetCurrentAssetData() const
 	{
 		return GetAssetData(GetCurrentAssetRow());
+	}
+
+	void SVerseAssetPropertyWidgetBase::OpenCurrentAssetEditor() const
+	{
+		OpenAssetEditor(GetCurrentAssetData());
+	}
+
+	void SVerseAssetPropertyWidgetBase::OpenAssetEditor(const FAssetData& AssetData)
+	{
+		UAssetEditorSubsystem* AssetEditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+		if (AssetData.IsValid() && AssetEditorSubsystem)
+		{
+			AssetEditorSubsystem->OpenEditorForAsset(AssetData.GetAsset());
+		}
 	}
 
 	bool SVerseAssetPropertyWidgetBase::CanEdit() const
@@ -843,13 +862,9 @@ namespace UE::Editor::DataStorage::Private
 	void SVerseAssetPicker::OnOpenAssetEditor()
 	{
 		const FAssetData AssetData = GetCurrentAssetData();
-		UAssetEditorSubsystem* AssetEditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
-		if (AssetData.IsValid() && AssetEditorSubsystem)
-		{
-			const TSharedRef<SWidget> KeepAlive = AsShared();
-			FSlateApplication::Get().DismissMenuByWidget(KeepAlive);
-			AssetEditorSubsystem->OpenEditorForAsset(AssetData.GetAsset());
-		}
+		const TSharedRef<SWidget> KeepAlive = AsShared();
+		FSlateApplication::Get().DismissMenuByWidget(KeepAlive);
+		OpenAssetEditor(AssetData);
 	}
 
 	void SVerseAssetPicker::OnMenuCopy()
@@ -913,7 +928,13 @@ namespace UE::Editor::DataStorage::Private
 			.VAlign(VAlign_Center)
 			.Padding(0.0f, 3.0f, 5.0f, 0.0f)
 			[
-				SAssignNew(ThumbnailBox, SBox)
+				SNew(SBorder)
+				.Padding(0.0f)
+				.BorderImage(FStyleDefaults::GetNoBrush())
+				.OnMouseDoubleClick(this, &SVerseAssetPropertyWidget::OnThumbnailDoubleClick)
+				[
+					SAssignNew(ThumbnailBox, SBox)
+				]
 			]
 			+ SHorizontalBox::Slot()
 			.VAlign(VAlign_Center)
@@ -1093,6 +1114,12 @@ namespace UE::Editor::DataStorage::Private
 		ThumbnailWidgetRow = InvalidRowHandle;
 	}
 
+	FReply SVerseAssetPropertyWidget::OnThumbnailDoubleClick(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+	{
+		OpenCurrentAssetEditor();
+		return FReply::Handled();
+	}
+
 	TSharedRef<SWidget> SVerseAssetPropertyWidget::ConstructButtonStrip()
 	{
 		return SNew(SHorizontalBox)
@@ -1167,10 +1194,7 @@ namespace UE::Editor::DataStorage::Private
 		}
 		if (FSlateApplication::Get().GetModifierKeys().IsAltDown())
 		{
-			if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
-			{
-				AssetEditorSubsystem->OpenEditorForAsset(AssetData.GetAsset());
-			}
+			OpenCurrentAssetEditor();
 		}
 		else
 		{
