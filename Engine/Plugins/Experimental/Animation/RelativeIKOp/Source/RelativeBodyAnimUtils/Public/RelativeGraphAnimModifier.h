@@ -26,6 +26,22 @@ struct FPropPropPairs
 	int32 PropBIdx = INDEX_NONE;
 };
 
+USTRUCT(MinimalAPI, BlueprintType)
+struct FNodeNodePairs
+{
+	GENERATED_BODY()
+	// Node A
+	UPROPERTY(EditAnywhere, Category = "Node", meta=(ReinitializeOnEdit))
+	FName NodeA = FName("None");
+	// Node B
+	UPROPERTY(EditAnywhere, Category = "Node", meta=(ReinitializeOnEdit))
+	FName NodeB = FName("None");
+	
+	// Bake specified edge if possible, or delet edge baking 
+	UPROPERTY(EditAnywhere, Category = "Node", meta=(ReinitializeOnEdit))
+	bool bBaking = true;
+};
+
 /**
  * Animation modifier for baking relative body (+ optional props) relationships directly into the unified graph-data anim notify (URelativeGraphBakeAnimNotify)
  */
@@ -78,9 +94,8 @@ public:
 	TArray<FPropsInfo> PropsData;
 	
 	// Prop Prop Edge Info
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings", meta = (ReinitializeOnEdit))
 	TArray<FPropPropPairs> PropPropEdges;
-	
 	
 	// Bake tracking body-floor interactions
 	UPROPERTY(EditAnywhere, Category = "Settings")
@@ -104,6 +119,10 @@ public:
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	bool bBakeOldGraphNotify = false;
+	
+	// Node-Node Edge Info
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings", meta = (ReinitializeOnEdit), AdvancedDisplay)
+	TArray<FNodeNodePairs> NodeNodeEdges;
 
 protected:
 	UPROPERTY(VisibleAnywhere, AdvancedDisplay, meta = (Category = "Settings"))

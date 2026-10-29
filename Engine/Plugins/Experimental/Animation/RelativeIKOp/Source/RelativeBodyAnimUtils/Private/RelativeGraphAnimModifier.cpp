@@ -74,6 +74,7 @@ void URelativeGraphAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 		EffectorBodyNames,
 		PropsData,
 		PropPropEdges,
+		NodeNodeEdges,
 		BodyFloorPelvisAnchors,
 		bPropsFloorInfoBaking,
 		bBodyFloorBaking,

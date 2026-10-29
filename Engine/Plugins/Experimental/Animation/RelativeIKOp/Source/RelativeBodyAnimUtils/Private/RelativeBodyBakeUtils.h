@@ -28,6 +28,7 @@ class URelativePropsBakeAnimNotify;
 class URelativeGraphBakeAnimNotify;
 struct FPropsInfo;
 struct FPropPropPairs;
+struct FNodeNodePairs;
 
 // Contact query result. Both points are in world space.
 struct FContactResult
@@ -128,7 +129,9 @@ struct FBakeSampleData
 
 struct FRelativeBodyBakeUtils
 {
-	// Emit body nodes/edge plus per-prop nodes and prop-body edges. OutNodeGlueToPropWhenContact,
+	// Emit body nodes/edge plus per-prop nodes and prop-body edges. NodeNodeEdges gives explicit
+	// per-pair edge control by node name, resolved after all body/prop nodes exist: bBaking true
+	// adds the edge if missing, bBaking false removes it if present. OutNodeGlueToPropWhenContact,
 	// if non-null, is sized/filled parallel to OutBakeData.AttributeGraph.Nodes: true for prop nodes
 	// whose FPropsInfo::GlueToPropWhenContact is set (see ApplyGlueToPropWhenContact).
 	static void BuildBakeData(
@@ -140,6 +143,7 @@ struct FRelativeBodyBakeUtils
 		const TArray<FName>& ContactBodyNames,
 		const TArray<FPropsInfo>& PropsData,
 		const TArray<FPropPropPairs>& PropPropEdges,
+		const TArray<FNodeNodePairs>& NodeNodeEdges,
 		const TArray<FName>& BodyFloorPelvisAnchors,
 		bool bBakePropFloor,
 		bool bBakeTrackingFloor,

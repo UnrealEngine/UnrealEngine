@@ -108,6 +108,38 @@ int32 AddBakeEdge(
 	return EdgeIdx;
 }
 
+// Find the edge whose two EdgeNodes slots reference {NodeA, NodeB} in either order, or INDEX_NONE.
+int32 FindEdgeIdxForNodePair(const FBakeData& BakeData, int32 NodeA, int32 NodeB)
+{
+	const FRelativeBodyGraphData& Graph = BakeData.AttributeGraph;
+	const int32 NumEdges = Graph.Edges.Num();
+	for (int32 EdgeIdx = 0; EdgeIdx < NumEdges; ++EdgeIdx)
+	{
+		const int32 EdgeNodeA = Graph.EdgeNodes[2*EdgeIdx+0].NodeIndex;
+		const int32 EdgeNodeB = Graph.EdgeNodes[2*EdgeIdx+1].NodeIndex;
+		if ((EdgeNodeA == NodeA && EdgeNodeB == NodeB) || (EdgeNodeA == NodeB && EdgeNodeB == NodeA))
+		{
+			return EdgeIdx;
+		}
+	}
+	return INDEX_NONE;
+}
+
+// Remove edge EdgeIdx and its two EdgeNodes slots, keeping BodyEdgeCount in sync with the
+// [0, BodyEdgeCount) = body-body invariant other code relies on (ProcessSampleEdges, WriteBodyNotify,
+// etc). Removing shifts every later EdgeIdx down by one -- callers must not cache edge indices
+// across a call to this.
+void RemoveBakeEdge(FBakeData& BakeData, int32 EdgeIdx)
+{
+	FRelativeBodyGraphData& Graph = BakeData.AttributeGraph;
+	Graph.Edges.RemoveAt(EdgeIdx);
+	Graph.EdgeNodes.RemoveAt(2*EdgeIdx, 2);
+	if (EdgeIdx < BakeData.BodyEdgeCount)
+	{
+		--BakeData.BodyEdgeCount;
+	}
+}
+
 // Populate a FBakeNodeMeshSource from a mesh description. IncludeVerts limits which mesh
 // verts are emitted; an empty array means "all verts" (sparse-mesh safe via FVertexID iteration).
 // Tris are remapped to local indices and filtered to those whose three verts were all emitted.
@@ -796,6 +828,7 @@ void FRelativeBodyBakeUtils::BuildBakeData(
 	const TArray<FName>& ContactBodyNames,
 	const TArray<FPropsInfo>& Props,
 	const TArray<FPropPropPairs>& PropPropEdges,
+	const TArray<FNodeNodePairs>& NodeNodeEdges,
 	const TArray<FName>& BodyFloorPelvisAnchors,
 	bool bBakePropFloor,
 	bool bBakeTrackingFloor,
@@ -882,7 +915,57 @@ void FRelativeBodyBakeUtils::BuildBakeData(
 			continue;
 		}
 
-		AddBakeEdge(OutBakeData, GraphNodeA, GraphNodeB, ERelativeBodyNodeConstraintType::Full);
+		// Skip if this pair already has an edge: duplicate/reversed PropPropEdges entries would
+		// otherwise add a second edge that NodeNodeEdges' single-match removal can't fully undo.
+		if (FindEdgeIdxForNodePair(OutBakeData, GraphNodeA, GraphNodeB) == INDEX_NONE)
+		{
+			AddBakeEdge(OutBakeData, GraphNodeA, GraphNodeB, ERelativeBodyNodeConstraintType::Full);
+		}
+	}
+
+	// Explicit per-pair edge control by node name (body or prop; resolved now that all of them
+	// exist). bBaking true adds the edge if it's missing; bBaking false removes it if present.
+	for (const FNodeNodePairs& NodePair : NodeNodeEdges)
+	{
+		const int32 NodeAIdx = FindNodeIdxForBone(OutBakeData, NodePair.NodeA);
+		const int32 NodeBIdx = FindNodeIdxForBone(OutBakeData, NodePair.NodeB);
+		if (NodeAIdx == INDEX_NONE || NodeBIdx == INDEX_NONE)
+		{
+			FMessageLog(RelativeBodyBakeLogName).Warning(FText::Format(LOCTEXT("BakeUtils.NodeNodeEdgeNodeNotFound", "NodeNodeEdges: node '{0}' or '{1}' not found in graph, skipping edge."), FText::FromName(NodePair.NodeA), FText::FromName(NodePair.NodeB)));
+			continue;
+		}
+		if (NodeAIdx == NodeBIdx)
+		{
+			FMessageLog(RelativeBodyBakeLogName).Warning(FText::Format(LOCTEXT("BakeUtils.NodeNodeEdgeSelfEdge", "NodeNodeEdges: NodeA and NodeB both resolve to '{0}', skipping edge."), FText::FromName(NodePair.NodeA)));
+			continue;
+		}
+
+		if (NodePair.bBaking)
+		{
+			if (FindEdgeIdxForNodePair(OutBakeData, NodeAIdx, NodeBIdx) == INDEX_NONE)
+			{
+				// AppendPropToBakeData always adds prop-body edges as (prop, body) -- slot 0 is the
+				// prop, slot 1 the body -- and ApplyGlueToPropWhenContact hardcodes that assumption.
+				// Reorder here so a user-specified body-first NodeA/NodeB can't violate it.
+				const bool bNodeAIsProp = OutBakeData.AttributeGraph.Nodes[NodeAIdx].bAttachBone;
+				const bool bNodeBIsProp = OutBakeData.AttributeGraph.Nodes[NodeBIdx].bAttachBone;
+				const bool bNeedsSwap = !bNodeAIsProp && bNodeBIsProp;
+				const int32 FirstNodeIdx = bNeedsSwap ? NodeBIdx : NodeAIdx;
+				const int32 SecondNodeIdx = bNeedsSwap ? NodeAIdx : NodeBIdx;
+				AddBakeEdge(OutBakeData, FirstNodeIdx, SecondNodeIdx, ERelativeBodyNodeConstraintType::Full);
+			}
+		}
+		else
+		{
+			// Remove every matching edge, not just the first: duplicate edges between this pair
+			// (e.g. from a reversed/repeated PropPropEdges entry) must all be cleared so the pair
+			// is actually disabled rather than leaving a stray duplicate baked and sampled.
+			int32 ExistingEdgeIdx;
+			while ((ExistingEdgeIdx = FindEdgeIdxForNodePair(OutBakeData, NodeAIdx, NodeBIdx)) != INDEX_NONE)
+			{
+				RemoveBakeEdge(OutBakeData, ExistingEdgeIdx);
+			}
+		}
 	}
 
 	// Add floor node/edges if any requests
