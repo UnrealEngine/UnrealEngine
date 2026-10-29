@@ -416,7 +416,10 @@ TArray<FNetRefHandle> FindNetRefHandlesFromArg(UReplicationSystem* RepSystem, co
 			StringId.TrimStartAndEndInline();
 			const int64 HandleId = FCString::Atoi64(*StringId);
 			const FNetRefHandle Handle = FNetRefHandleManager::MakeNetRefHandle(HandleId, RepSystem->GetId());
-			NetRefHandles.Emplace(Handle);
+			if (NetRefHandleManager.GetInternalIndex(Handle) != InvalidInternalNetRefIndex)
+			{
+				NetRefHandles.Emplace(Handle);
+			}
 		}
 	}
 
@@ -744,7 +747,7 @@ FAutoConsoleCommand ObjectBridgePrintReplicatedObjects(
 	TEXT("Net.Iris.PrintReplicatedObjects"), 
 	TEXT("Prints all objects registered for replication, regardless of filtering or relevancy.")
 	TEXT(" OptionalParams: RepSystemId=X WithSubObjects (adds each root object's subobjects) SortByClass|SortByNetRefHandle")
-	TEXT(" FindByName=<name substring> FindByClass=<class path substring, includes super classes> FindById=<NetRefHandle ids> (only root objects that match or own a matching subobject)"),
+	TEXT(" FindByName=<name substring> FindByClass=<class path substring, includes super classes> FindById=<NetRefHandle ids> (only root objects that match any of them or own a matching subobject)"),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray< FString >& Args)
 {
 	using namespace UE::Net::Private::ObjectBridgeDebugging;
@@ -809,7 +812,7 @@ FAutoConsoleCommand ObjectBridgePrintRelevantObjects(
 	TEXT("Net.Iris.PrintRelevantObjects"), 
 	TEXT("Prints the objects relevant to at least one connection.")
 	TEXT(" OptionalParams: RepSystemId=X WithSubObjects (adds each root object's subobjects) SortByClass|SortByNetRefHandle")
-	TEXT(" FindByName=<name substring> FindByClass=<class path substring, includes super classes> FindById=<NetRefHandle ids> (only root objects that match or own a matching subobject)"),
+	TEXT(" FindByName=<name substring> FindByClass=<class path substring, includes super classes> FindById=<NetRefHandle ids> (only root objects that match any of them or own a matching subobject)"),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray< FString >& Args)
 {
 	using namespace UE::Net::Private::ObjectBridgeDebugging;
@@ -862,7 +865,7 @@ FAutoConsoleCommand ObjectBridgePrintAlwaysRelevantObjects(
 	TEXT("Net.Iris.PrintAlwaysRelevantObjects"),
 	TEXT("Prints the objects that bypass filtering: those with no owner filter, dynamic filter or filter group, plus those assigned an AlwaysRelevantNetObjectFilter.")
 	TEXT(" OptionalParams: RepSystemId=X WithSubObjects (adds each root object's subobjects) SortByClass|SortByNetRefHandle")
-	TEXT(" FindByName=<name substring> FindByClass=<class path substring, includes super classes> FindById=<NetRefHandle ids> (only root objects that match or own a matching subobject)"),
+	TEXT(" FindByName=<name substring> FindByClass=<class path substring, includes super classes> FindById=<NetRefHandle ids> (only root objects that match any of them or own a matching subobject)"),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray< FString >& Args)
 {
 	using namespace UE::Net::Private::ObjectBridgeDebugging;
@@ -937,7 +940,7 @@ FAutoConsoleCommand ObjectBridgePrintRelevantObjectsToConnection(
 TEXT("Net.Iris.PrintRelevantObjectsToConnection"),
 TEXT("Prints the objects relevant to each connection, and the connection's view positions.")
 TEXT(" OptionalParams: RepSystemId=X ConnectionId=<id list> (default: all) WithFilter (adds each object's filter status) WithSubObjects (adds each root object's subobjects) SortByClass|SortByNetRefHandle")
-TEXT(" FindByName=<name substring> FindByClass=<class path substring, includes super classes> FindById=<NetRefHandle ids> (only root objects that match or own a matching subobject)"),
+TEXT(" FindByName=<name substring> FindByClass=<class path substring, includes super classes> FindById=<NetRefHandle ids> (only root objects that match any of them or own a matching subobject)"),
 FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray< FString >& Args)
 {
 	using namespace UE::Net;
@@ -1559,7 +1562,7 @@ void UObjectReplicationBridge::PrintPushBasedStatuses() const
 FAutoConsoleCommand ObjectBridgePrintNetInfoOfObject(
 	TEXT("Net.Iris.PrintNetInfoOfObject"),
 	TEXT("Prints replication state, filter status and per-connection relevancy for objects matching a search param; prints nothing without one.")
-	TEXT(" SearchParams: FindByName=<name substring> FindByClass=<class path substring, includes super classes> FindById=<NetRefHandle ids, e.g. 2010>")
+	TEXT(" SearchParams: FindByName=<name substring> FindByClass=<class path substring, includes super classes> FindById=<NetRefHandle ids, e.g. 2010>; prints objects matching any of them")
 	TEXT(" OptionalParams: RepSystemId=X ConnectionId=<ids> (default: all)"),
 FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray< FString >& Args)
 {
@@ -1581,7 +1584,11 @@ FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray< FString >& Args)
 		return;
 	}
 
-	const TArray<FNetRefHandle> NetHandles = FindNetRefHandlesFromArg(RepSystem, Args);
+	TArray<FNetRefHandle> NetHandles;
+	if (!FindObjectsToPrintFromArgs(RepSystem, Args, NetHandles))
+	{
+		return;
+	}
 
 	UObjectReplicationBridge::EPrintDebugInfoTraits PrintTraits = UObjectReplicationBridge::EPrintDebugInfoTraits::Default;
 	ObjectBridge->PrintDebugInfoForNetRefHandlesAndConnections(NetHandles, Args, PrintTraits);
