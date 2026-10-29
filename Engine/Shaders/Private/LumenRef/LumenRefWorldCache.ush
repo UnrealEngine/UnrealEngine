@@ -23,6 +23,10 @@
 #define WORLD_CACHE_HEADER_MARKED		0x1
 #define WORLD_CACHE_HEADER_VALID_DATA	0x2
 
+#define WORLD_CACHE_DEBUG_MODE_SPAWN_RAY		0
+#define WORLD_CACHE_DEBUG_MODE_DIRECT_RAYS		1
+#define WORLD_CACHE_DEBUG_MODE_INDIRECT_RAYS	2
+
 #define WORLD_CACHE_KEY_NUM_CLIPMAP_BITS	5
 #define WORLD_CACHE_KEY_MIN_CLIPMAP			8
 #define WORLD_CACHE_KEY_MAX_CLIPMAP			31 // 2^5
@@ -327,8 +331,6 @@ FWorldCacheSample InitWorldCacheSample()
 
 uint MarkWorldCache(float3 RayOrigin, float3 TranslatedWorldPosition, float3 WorldNormal, float3 Jitter)
 {
-	uint MarkedEntryIndex = WORLD_CACHE_MAX_ENTRY_INDEX;
-
 	if (WorldCacheMaxEntries > 0)
 	{
 		const uint HashTableKey = GetHashTableKey(TranslatedWorldPosition, WorldNormal, Jitter);
@@ -337,8 +339,19 @@ uint MarkWorldCache(float3 RayOrigin, float3 TranslatedWorldPosition, float3 Wor
 		uint PrevHashTableKey = 0;
 		for (uint LinearProbingStep = 0; LinearProbingStep < WORLD_CACHE_MAX_LINEAR_PROBING_STEPS; ++LinearProbingStep)
 		{
-			// #LUMEN_REF_TODO: Add tombstones in order to not skip searching after an element got deleted
-			InterlockedCompareExchange(RWLumenRefWorldCacheHashTable[HashTableIndex], 0, HashTableKey, PrevHashTableKey);
+#if DEBUG_MODE
+			if (bLumenRefWorldCacheMark == 0)
+			{
+				// #LUMEN_REF_TODO: Add tombstones in order to not skip searching after an element got deleted
+				PrevHashTableKey = RWLumenRefWorldCacheHashTable[HashTableIndex];
+			}
+			else
+#endif
+			{
+				// #LUMEN_REF_TODO: Add tombstones in order to not skip searching after an element got deleted
+				InterlockedCompareExchange(RWLumenRefWorldCacheHashTable[HashTableIndex], 0, HashTableKey, PrevHashTableKey);
+			}
+
 			if (PrevHashTableKey == WORLD_CACHE_INVALID_HASH_KEY || PrevHashTableKey == HashTableKey)
 			{
 				break;
@@ -350,37 +363,41 @@ uint MarkWorldCache(float3 RayOrigin, float3 TranslatedWorldPosition, float3 Wor
 			}
 		}
 
+#if DEBUG_MODE
+		if (bLumenRefWorldCacheMark == 0)
+		{
+			return PrevHashTableKey == HashTableKey ? HashTableIndex : WORLD_CACHE_MAX_ENTRY_INDEX;
+		}
+#endif
+
 		if (PrevHashTableKey == WORLD_CACHE_INVALID_HASH_KEY || PrevHashTableKey == HashTableKey)
 		{
-			if (bLumenRefWorldCacheMark != 0)
+			uint PrevHeader = 0;
+			InterlockedOr(RWLumenRefWorldCacheHeader[HashTableIndex], WORLD_CACHE_HEADER_MARKED, PrevHeader);
+
+			if ((PrevHeader & WORLD_CACHE_HEADER_MARKED) == 0)
 			{
-				uint PrevHeader = 0;
-				InterlockedOr(RWLumenRefWorldCacheHeader[HashTableIndex], WORLD_CACHE_HEADER_MARKED, PrevHeader);
+				FWorldCacheEntry WorldCacheEntry;
+				WorldCacheEntry.TranslatedWorldPosition = TranslatedWorldPosition;
+				WorldCacheEntry.WorldNormal = WorldNormal;
+				RWLumenRefWorldCacheData[HashTableIndex] = PackWorldCacheEntry(WorldCacheEntry);
 
-				if ((PrevHeader & WORLD_CACHE_HEADER_MARKED) == 0)
+				#if DEBUG_MODE
+				if (WorldCacheDebugMaxEntries > 0)
 				{
-					FWorldCacheEntry WorldCacheEntry;
-					WorldCacheEntry.TranslatedWorldPosition = TranslatedWorldPosition;
-					WorldCacheEntry.WorldNormal = WorldNormal;
-					RWLumenRefWorldCacheData[HashTableIndex] = PackWorldCacheEntry(WorldCacheEntry);
-
-					#if DEBUG_MODE
-					if (WorldCacheDebugMaxEntries > 0)
-					{
-						FWorldCacheDebugData DebugData;
-						DebugData.bValid = true;
-						DebugData.RayTranslatedWorldOrigin = RayOrigin;
-						RWLumenRefWorldCacheDebugData[HashTableIndex] = PackWorldCacheDebugData(DebugData);
-					}
-					#endif
+					FWorldCacheDebugData DebugData;
+					DebugData.bValid = true;
+					DebugData.RayTranslatedWorldOrigin = RayOrigin;
+					RWLumenRefWorldCacheDebugData[HashTableIndex] = PackWorldCacheDebugData(DebugData);
 				}
+				#endif
 			}
 
-			MarkedEntryIndex = HashTableIndex;
+			return HashTableIndex;
 		}
 	}
 
-	return MarkedEntryIndex;
+	return WORLD_CACHE_MAX_ENTRY_INDEX;
 }
 
 float3 SampleWorldCacheLighting(uint HashTableIndex)

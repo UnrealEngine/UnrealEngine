@@ -10,7 +10,6 @@
 #include "../RayTracing/RayTracingDeferredShadingCommon.ush"
 #include "../Lumen/LumenHardwareRayTracingPayloadCommon.ush"
 #include "../Lumen/LumenHardwareRayTracingCommon.ush"
-#include "../Lumen/LumenPosition.ush"
 #include "../Lumen/LumenMaterial.ush"
 #define HZB_TRACE_INCLUDE_FULL_RES_DEPTH 1
 #define HZB_TRACE_USE_BILINEAR_SAMPLED_DEPTH 1
@@ -376,6 +375,9 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 		#if DEBUG_MODE
 		if (DebugContext.bIsActive)
 		{
+			Print(DebugContext, TEXT("WorldCacheEntry    : "));
+			Print(DebugContext, PathWorldCacheEntryIndex, FontValue, 8, 3);
+			Newline(DebugContext);
 			Print(DebugContext, TEXT("Radiance           : "));
 			Print(DebugContext, PathRadiance, FontValue, 8, 3);
 			Newline(DebugContext);

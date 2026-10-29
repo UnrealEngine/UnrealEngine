@@ -23,6 +23,7 @@ StructuredBuffer<uint> WorldCacheCompactedEntryCount;
 RWStructuredBuffer<uint> RWWorldCacheSelectedEntry;
 
 float LumenRefMaxTraceDistance;
+uint WorldCacheDebugMode;
 int DebugMode;
 
 LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefWorldCacheVisualize)
@@ -118,10 +119,13 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefWorldCacheVisualize)
 				AddAABBTWS(DebugContext, WorldCacheSample.CellMinTranslatedWorldPosition, WorldCacheSample.CellMinTranslatedWorldPosition + WorldCacheSample.CellSize, ColorGreen);
 
 				// Visualize ray which marked this entry
-				FWorldCacheDebugData EntryDebugData = UnpackWorldCacheDebugData(LumenRefWorldCacheDebugData[WorldCacheSample.HashTableIndex]);
-				if (EntryDebugData.bValid)
+				if (WorldCacheDebugMode == WORLD_CACHE_DEBUG_MODE_SPAWN_RAY)
 				{
-					AddLineTWS(DebugContext, EntryDebugData.RayTranslatedWorldOrigin, WorldCacheSample.TranslatedWorldPosition, ColorOrange);
+					FWorldCacheDebugData EntryDebugData = UnpackWorldCacheDebugData(LumenRefWorldCacheDebugData[WorldCacheSample.HashTableIndex]);
+					if (EntryDebugData.bValid)
+					{
+						AddLineTWS(DebugContext, EntryDebugData.RayTranslatedWorldOrigin, WorldCacheSample.TranslatedWorldPosition, ColorOrange);
+					}
 				}
 			}
 

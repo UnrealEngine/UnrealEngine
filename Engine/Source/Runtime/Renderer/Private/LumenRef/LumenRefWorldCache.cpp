@@ -61,6 +61,16 @@ static TAutoConsoleVariable<bool> CVarLumenRefWorldCacheIndirectLighting(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarLumenRefWorldCacheDebugMode(
+	TEXT("r.LumenRef.WorldCache.DebugMode"),
+	0,
+	TEXT("Which rays to visualize for the selected world cache entry.\n")
+	TEXT("0 - Visualize ray which spawned the selected cell\n")
+	TEXT("1 - Visualize direct lighting rays\n")
+	TEXT("2 - Visualize indirect lighting rays"),
+	ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<float> CVarLumenRefWorldCacheMaxFramesAccumulated(
 	TEXT("r.LumenRef.WorldCache.MaxFramesAccumulated"),
 	12.0f,
@@ -163,6 +173,7 @@ class FLumenRefWorldCacheLighting : public FLumenHardwareRayTracingShaderBase
 		SHADER_PARAMETER(float, MaxFramesAccumulated)
 		SHADER_PARAMETER(uint32, bWorldCacheDirectLighting)
 		SHADER_PARAMETER(uint32, bWorldCacheIndirectLighting)
+		SHADER_PARAMETER(uint32, WorldCacheDebugMode)
 		RDG_BUFFER_ACCESS(HardwareRayTracingIndirectArgs, ERHIAccess::IndirectArgs)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -297,6 +308,7 @@ class FLumenRefWorldCacheVisualize : public FLumenHardwareRayTracingShaderBase
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint4>, LumenRefWorldCacheDebugData)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, WorldCacheCompactedEntryCount)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWWorldCacheSelectedEntry)
+		SHADER_PARAMETER(uint32, WorldCacheDebugMode)
 	END_SHADER_PARAMETER_STRUCT()
 
 	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain>;
@@ -626,6 +638,7 @@ void LumenRefWorldCache::Update(
 
 		PassParameters->WorldCacheCompactedEntryCount = GraphBuilder.CreateSRV(WorldCacheCompactedEntryCount);
 		PassParameters->RWWorldCacheSelectedEntry = GraphBuilder.CreateUAV(WorldCacheSelectedEntry);
+		PassParameters->WorldCacheDebugMode = CVarLumenRefWorldCacheDebugMode.GetValueOnRenderThread();
 
 		FLumenRefWorldCacheVisualize::FPermutationDomain PermutationVector;
 		PermutationVector = FLumenRefWorldCacheVisualize::RemapPermutation(PermutationVector);
@@ -721,6 +734,7 @@ void LumenRefWorldCache::Update(
 		PassParameters->MaxFramesAccumulated = FMath::Max(CVarLumenRefWorldCacheMaxFramesAccumulated.GetValueOnRenderThread(), 1.0f);
 		PassParameters->bWorldCacheDirectLighting = CVarLumenRefWorldCacheDirectLighting.GetValueOnRenderThread() ? 1 : 0;
 		PassParameters->bWorldCacheIndirectLighting = CVarLumenRefWorldCacheIndirectLighting.GetValueOnRenderThread() ? 1 : 0;
+		PassParameters->WorldCacheDebugMode = CVarLumenRefWorldCacheDebugMode.GetValueOnRenderThread();
 		PassParameters->HardwareRayTracingIndirectArgs = WorldCacheCompactedEntryIndirectArgs;
 
 		FLumenRefWorldCacheLighting::FPermutationDomain PermutationVector;
