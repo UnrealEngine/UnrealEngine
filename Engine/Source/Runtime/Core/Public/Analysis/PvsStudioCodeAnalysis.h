@@ -67,6 +67,7 @@
 
 	// Exclude all generated protobuf files
 	//V_EXCLUDE_PATH *.pb.cc
+	//V_EXCLUDE_PATH *.pb.h
 
 	// Disabling because incorrectly flagging all TStaticArrays
 	// V557: Array overrun is possible
