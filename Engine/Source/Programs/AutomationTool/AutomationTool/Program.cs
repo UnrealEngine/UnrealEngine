@@ -549,6 +549,23 @@ namespace AutomationToolDriver
 				.Build();
 			Tracer Tracer = TracerProvider.GetTracer("AutomationTool");
 
+			// Help without a command describes AutomationTool itself, so it needs neither the platforms nor the script modules
+			if (AutomationToolCommandLine.CommandsToExecute.Count == 0 && AutomationToolCommandLine.IsSetGlobal("-Help"))
+			{
+				Automation.DisplayHelp(AutomationToolCommandLine.GlobalParameters);
+				return ExitCode.Success;
+			}
+
+			GlobalCommandLine.Initialize(AutomationToolCommandLine);
+			Automation.InitializeIsBuildMachine();
+
+			// Before the script modules are built, so that one that references a platform SDK's assemblies is built against the
+			// SDK this run uses: setting up AutoSDK, or a project's own SDK version, sets the variables that locate it
+			if (!Automation.InitializePlatforms())
+			{
+				return ExitCode.Error_Unknown;
+			}
+
 			Logger.LogInformation("Initializing script modules...");
 			Stopwatch Timer = Stopwatch.StartNew();
 			string ScriptsForProject = (string)AutomationToolCommandLine.GetValueUnchecked("-ScriptsForProject");
@@ -568,7 +585,6 @@ namespace AutomationToolDriver
 				bool bOnlyClean = AutomationToolCommandLine.CommandsToExecute.Count == 0 &&
 					!AutomationToolCommandLine.IsSetGlobal("-CompileOnly") &&
 					!AutomationToolCommandLine.IsSetGlobal("-List") &&
-					!AutomationToolCommandLine.IsSetGlobal("-Help") &&
 					!AutomationToolCommandLine.IsSetGlobal("-CheckScriptModuleConflicts");
 				if (bNoCompile && !bOnlyClean)
 				{

@@ -68,6 +68,49 @@ namespace AutomationTool
 		}
 
 		/// <summary>
+		/// Sets <see cref="IsBuildMachine"/> from -BuildMachine or the IsBuildMachine environment variable, and sets the variable
+		/// to match. Must run before the platforms are set up, since UBT reads the variable the first time it is asked, which can
+		/// be while setting them up.
+		/// </summary>
+		public static void InitializeIsBuildMachine()
+		{
+			IsBuildMachine = GlobalCommandLine.BuildMachine;
+			if (!IsBuildMachine)
+			{
+				int Value;
+				if (int.TryParse(Environment.GetEnvironmentVariable("IsBuildMachine"), out Value) && Value != 0)
+				{
+					IsBuildMachine = true;
+				}
+			}
+
+			Logger.LogDebug("IsBuildMachine={IsBuildMachine}", IsBuildMachine);
+			Environment.SetEnvironmentVariable("IsBuildMachine", IsBuildMachine ? "1" : "0");
+		}
+
+		/// <summary>
+		/// Sets up the platforms and their SDKs. Must run before the script modules are built, since setting up an SDK can set
+		/// the environment variables that they are built with.
+		/// </summary>
+		/// <returns>Whether the platforms were set up</returns>
+		public static bool InitializePlatforms()
+		{
+			// Disable AutoSDKs if specified on the command line
+			if (GlobalCommandLine.NoAutoSDK)
+			{
+				PlatformExports.PreventAutoSDKSwitching();
+			}
+
+			// Initialize UBT
+			if (!UnrealBuildTool.PlatformExports.Initialize(Environment.GetCommandLineArgs(), Log.Logger))
+			{
+				Logger.LogInformation("Failed to initialize UBT");
+				return false;
+			}
+			return true;
+		}
+
+		/// <summary>
 		/// Main method, called from AutomationTool's Program.cs once the script modules are built.
 		/// </summary>
 		/// <param name="AutomationToolCommandLine">Command line</param>
@@ -75,8 +118,6 @@ namespace AutomationTool
 		/// <param name="Tracer">Tracer for the run, owned by the caller so that the work before this is traced too</param>
 		public static async Task<ExitCode> ProcessAsync(ParsedCommandLine AutomationToolCommandLine, HashSet<FileReference> ScriptModuleAssemblies, Tracer Tracer)
 		{
-			GlobalCommandLine.Initialize(AutomationToolCommandLine);
-
 			// Hook up exit callbacks
 			AppDomain Domain = AppDomain.CurrentDomain;
 			Domain.ProcessExit += Domain_ProcessExit;
@@ -85,19 +126,6 @@ namespace AutomationTool
 
 			try
 			{
-				IsBuildMachine = GlobalCommandLine.BuildMachine;
-				if (!IsBuildMachine)
-				{
-					int Value;
-					if (int.TryParse(Environment.GetEnvironmentVariable("IsBuildMachine"), out Value) && Value != 0)
-					{
-						IsBuildMachine = true;
-					}
-				}
-
-				Logger.LogDebug("IsBuildMachine={IsBuildMachine}", IsBuildMachine);
-				Environment.SetEnvironmentVariable("IsBuildMachine", IsBuildMachine ? "1" : "0");
-
 				// Register all the log event matchers
 				Log.EventParser.AddMatchers(LogMatcherCollections.AutomationUtilsMatchers);
 				Log.EventParser.AddMatchers(LogMatcherCollections.UBTMatchers);
@@ -109,33 +137,12 @@ namespace AutomationTool
 				ShouldKillProcesses = !GlobalCommandLine.NoKill;
 				Logger.LogDebug("ShouldKillProcesses={ShouldKillProcesses}", ShouldKillProcesses);
 
-				if (AutomationToolCommandLine.CommandsToExecute.Count == 0)
+				if (AutomationToolCommandLine.CommandsToExecute.Count == 0 && GlobalCommandLine.CompileOnly)
 				{
-					if (GlobalCommandLine.Help)
-					{
-						DisplayHelp(AutomationToolCommandLine.GlobalParameters);
-						return ExitCode.Success;
-					}
-					if (GlobalCommandLine.CompileOnly)
-					{
-						return ExitCode.Success;
-					}
-				}
-
-				// Disable AutoSDKs if specified on the command line
-				if (GlobalCommandLine.NoAutoSDK)
-				{
-					PlatformExports.PreventAutoSDKSwitching();
+					return ExitCode.Success;
 				}
 
 				InitializeCommandEnvironmentAndLogFile();
-
-				// Initialize UBT
-				if (!UnrealBuildTool.PlatformExports.Initialize(Environment.GetCommandLineArgs(), Log.Logger))
-				{
-					Logger.LogInformation("Failed to initialize UBT");
-					return ExitCode.Error_Unknown;
-				}
 
 				// Compile scripts.
 				using (Tracer.StartActiveSpan("ScriptLoad"))
@@ -366,7 +373,7 @@ namespace AutomationTool
 		/// <summary>
 		/// Display AutomationTool help.
 		/// </summary>
-		private static void DisplayHelp(Dictionary<string, string> ParamDict)
+		public static void DisplayHelp(Dictionary<string, string> ParamDict)
 		{
 			HelpUtils.PrintHelp("Automation Help:",
 @"Executes scripted commands
