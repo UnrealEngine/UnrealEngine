@@ -45,7 +45,7 @@ struct FThreadBuffer
 
 ////////////////////////////////////////////////////////////////////////////////
 #define T_ALIGN alignas(PLATFORM_CACHE_LINE_SIZE)
-static FWriteBuffer						GNullWriteBuffer	= { {}, static_cast<uint16>(~0u), 0, 0, 0, 0, nullptr, nullptr, nullptr, nullptr, (uint8*)&GNullWriteBuffer };
+static FWriteBuffer						GNullWriteBuffer	= { {}, static_cast<uint16>(~0u), 0, 0, 0, nullptr, nullptr, nullptr, nullptr, (uint8*)&GNullWriteBuffer };
 thread_local FTlsState					GTlsState = {&GNullWriteBuffer, nullptr};
 static FWriteBuffer* __restrict			GActiveThreadList;	// = nullptr;
 T_ALIGN static FWriteBuffer* volatile	GNewThreadList;		// = nullptr;
@@ -126,10 +126,9 @@ static FWriteBuffer* Writer_NextBufferInternal(FWriteBuffer* CurrentBuffer)
 	if (CurrentBuffer == &GNullWriteBuffer)
 	{
 		NextBuffer->ThreadId = uint16(Writer_GetThreadId());
-		NextBuffer->PrevTimestamp = TimeGetTimestamp();
 
 		UE_TRACE_MINIMAL_LOG($Trace, ThreadTiming, TraceLogChannel)
-			<< ThreadTiming.BaseTimestamp(NextBuffer->PrevTimestamp - GStartCycle);
+			<< ThreadTiming.BaseTimestamp(TimeGetTimestamp() - GStartCycle);
 
 		// Add this next buffer to the active list.
 		for (;; PlatformYield())
@@ -151,7 +150,6 @@ static FWriteBuffer* Writer_NextBufferInternal(FWriteBuffer* CurrentBuffer)
 	#endif
 
 		NextBuffer->ThreadId = CurrentBuffer->ThreadId;
-		NextBuffer->PrevTimestamp = CurrentBuffer->PrevTimestamp;
 		AtomicStoreRelease(&(CurrentBuffer->NextBuffer), NextBuffer);
 
 		// Retire current buffer.

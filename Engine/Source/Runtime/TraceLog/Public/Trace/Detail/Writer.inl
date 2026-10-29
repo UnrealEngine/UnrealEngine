@@ -23,7 +23,6 @@ struct FWriteBuffer
 
 	uint8						Overflow[6];
 	uint16						CursorMaskInv;
-	uint64						PrevTimestamp;
 	uint16						Size;
 	uint16						ThreadId;
 	int32 volatile				EtxOffset; // Shared access (producer and consumer)
@@ -79,14 +78,6 @@ inline FWriteBuffer* Writer_GetBuffer()
 	return GTlsState.WriteBuffer;
 }
 #endif // IS_MONOLITHIC
-
-////////////////////////////////////////////////////////////////////////////////
-inline uint64 Writer_GetTimestamp(FWriteBuffer* Buffer)
-{
-	uint64 Ret = TimeGetTimestamp() - Buffer->PrevTimestamp;
-	Buffer->PrevTimestamp += Ret;
-	return Ret;
-}
 
 } // namespace Private
 } // namespace Trace
