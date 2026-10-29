@@ -203,10 +203,16 @@ private:
 	 * The result triangle ID is set to InvalidID when no match satisfies the configured constraints.
 	 *
 	 * @param InPoint   Query point in world space.
-	 * @param InNormal  Query normal used for the normal-angle filter. Pass FVector3f::Zero() to skip normal filtering.
+	 * @param InNormal  Query normal used for the normal-angle filter. Ignored when NormalThreshold < 0.
+	 * @param GetSourceNormal  Returns the source normal to compare InNormal against, for the matched sample. It must be the same kind of
+	 *                         normal as InNormal: SourceInterpolatedVertexNormal for a vertex normal, SourceFaceNormal for a face normal.
 	 * @return FClosestSample with the enclosing triangle ID and barycentric coordinates, or InvalidID if no match.
 	 */
-	FClosestSample GetClosestSample(const FVector3d& InPoint, const FVector3f& InNormal = FVector3f::Zero()) const;
+	FClosestSample GetClosestSample(const FVector3d& InPoint, const FVector3f& InNormal, TFunctionRef<FVector3f(const FClosestSample&)> GetSourceNormal) const;
+
+	FVector3f SourceInterpolatedVertexNormal(const FClosestSample& Sample) const;
+
+	FVector3f SourceFaceNormal(const FClosestSample& Sample) const;
 	
     /** @return if true, abort the computation. */
 	bool Cancelled();

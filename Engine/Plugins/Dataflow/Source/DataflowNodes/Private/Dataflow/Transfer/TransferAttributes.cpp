@@ -187,7 +187,7 @@ bool FTransferAttributes::TransferAttributesToMesh(FDynamicMesh3& InOutTargetMes
 	return true;
 }
 
-FClosestSample FTransferAttributes::GetClosestSample(const FVector3d& InPoint, const FVector3f& InNormal) const
+FClosestSample FTransferAttributes::GetClosestSample(const FVector3d& InPoint, const FVector3f& InNormal, TFunctionRef<FVector3f(const FClosestSample&)> GetSourceNormal) const
 {	
 	using namespace Transfer::Private;
 
@@ -212,20 +212,9 @@ FClosestSample FTransferAttributes::GetClosestSample(const FVector3d& InPoint, c
 		bool bPassedNormalsCheck = true;
 		if (NormalThreshold >= 0)
 		{
-			FVector3f Normal0 = FVector3f::UnitY(), Normal1 = FVector3f::UnitY(), Normal2 = FVector3f::UnitY();
-			const bool bHasSourceNormals = SourceMesh->HasVertexNormals();
-			if (ensure(bHasSourceNormals || InternalSourceMeshNormals.IsValid()))
-			{
-				const FIndex3i TriVertices = SourceMesh->GetTriangle(Sample.TriID);
-				Normal0 = bHasSourceNormals ? SourceMesh->GetVertexNormal(TriVertices[0]) : ToVector3f(InternalSourceMeshNormals->GetNormals()[TriVertices[0]]);
-				Normal1 = bHasSourceNormals ? SourceMesh->GetVertexNormal(TriVertices[1]) : ToVector3f(InternalSourceMeshNormals->GetNormals()[TriVertices[1]]);
-				Normal2 = bHasSourceNormals ? SourceMesh->GetVertexNormal(TriVertices[2]) : ToVector3f(InternalSourceMeshNormals->GetNormals()[TriVertices[2]]);
-			}
-
-			const FVector3f BaryF = ToVector3f(Sample.Bary);
-			const FVector3f MatchedNormal = Normalized(BaryF[0] * Normal0 + BaryF[1] * Normal1 + BaryF[2] * Normal2);
+			const FVector3f MatchedNormal = GetSourceNormal(Sample);
 			const FVector3f InNormalNormalized = Normalized(InNormal);
-			const double NormalAngle = static_cast<double>(FMathf::ACos(InNormalNormalized.Dot(MatchedNormal)));
+			const double NormalAngle = static_cast<double>(FMathf::ACos(FMath::Clamp(InNormalNormalized.Dot(MatchedNormal), -1.0f, 1.0f)));
 			bPassedNormalsCheck = NormalAngle <= NormalThreshold;
 
 			if (!bPassedNormalsCheck && LayeredMeshSupport)
@@ -242,6 +231,31 @@ FClosestSample FTransferAttributes::GetClosestSample(const FVector3d& InPoint, c
 	}
 	
 	return Sample;
+}
+
+FVector3f FTransferAttributes::SourceInterpolatedVertexNormal(const FClosestSample& Sample) const
+{
+	using namespace Transfer::Private;
+
+	FVector3f Normal0 = FVector3f::UnitY(), Normal1 = FVector3f::UnitY(), Normal2 = FVector3f::UnitY();
+	const bool bHasSourceNormals = SourceMesh->HasVertexNormals();
+	if (ensure(bHasSourceNormals || InternalSourceMeshNormals.IsValid()))
+	{
+		const FIndex3i TriVertices = SourceMesh->GetTriangle(Sample.TriID);
+		Normal0 = bHasSourceNormals ? SourceMesh->GetVertexNormal(TriVertices[0]) : ToVector3f(InternalSourceMeshNormals->GetNormals()[TriVertices[0]]);
+		Normal1 = bHasSourceNormals ? SourceMesh->GetVertexNormal(TriVertices[1]) : ToVector3f(InternalSourceMeshNormals->GetNormals()[TriVertices[1]]);
+		Normal2 = bHasSourceNormals ? SourceMesh->GetVertexNormal(TriVertices[2]) : ToVector3f(InternalSourceMeshNormals->GetNormals()[TriVertices[2]]);
+	}
+
+	const FVector3f BaryF = ToVector3f(Sample.Bary);
+	return Normalized(BaryF[0] * Normal0 + BaryF[1] * Normal1 + BaryF[2] * Normal2);
+}
+
+FVector3f FTransferAttributes::SourceFaceNormal(const FClosestSample& Sample) const
+{
+	using namespace Transfer::Private;
+
+	return ToVector3f(SourceMesh->GetTriNormal(Sample.TriID));
 }
 
 bool FTransferAttributes::FindClosestPointOnSourceSurface(const FVector3d& InPoint, const FTransformSRT3d& InToWorld, int32& NearTriID, FVector3d& Bary) const
@@ -416,7 +430,10 @@ int32 FTransferAttributes::TransferVerticesUsingClosestPoint(FDynamicMesh3& InOu
 			const FVector3d Point = InOutTargetMesh.GetVertexRef(VertexID);
 			const FVector3f Normal = GetNormal(VertexID);
 			
-			const FClosestSample Sample = GetClosestSample(Point, Normal);
+			const FClosestSample Sample = GetClosestSample(Point, Normal, [this](const FClosestSample& MatchedSample)
+			{
+				return SourceInterpolatedVertexNormal(MatchedSample);
+			});
 			if (Sample.TriID != IndexConstants::InvalidID)
 			{
 				FClosestTransfer ClosestTransfer(*SourceMesh, VertexID, Sample);
@@ -480,7 +497,10 @@ int32 FTransferAttributes::TransferTrianglesUsingClosestPoint(FDynamicMesh3& InO
 			FVector3d Centroid;
 			InOutTargetMesh.GetTriInfo(TriangleID, Normal, Area, Centroid);
 			
-			const FClosestSample Sample = GetClosestSample(Centroid, ToVector3f(Normal));
+			const FClosestSample Sample = GetClosestSample(Centroid, ToVector3f(Normal), [this](const FClosestSample& MatchedSample)
+			{
+				return SourceFaceNormal(MatchedSample);
+			});
 			if (Sample.TriID != IndexConstants::InvalidID)
 			{
 				FClosestTransfer ClosestTransfer(*SourceMesh, TriangleID, Sample);
