@@ -190,7 +190,10 @@ void FReplayHelper::StartRecording(UNetConnection* Connection)
 	Params.bRecord = true;
 	Params.ReplayVersion = FNetworkVersion::GetReplayVersion();
 
-	FNetworkReplayDelegates::OnReplayRecordingStartAttempt.Broadcast(World.Get());
+	if (!DemoURL.HasOption(TEXT("SkipReplayRecordingDelegates")))
+	{
+		FNetworkReplayDelegates::OnReplayRecordingStartAttempt.Broadcast(World.Get());
+	}
 
 	ReplayStreamer->StartStreaming(Params, FStartStreamingCallback::CreateRaw(this, &FReplayHelper::OnStartRecordingComplete));
 
@@ -201,7 +204,10 @@ void FReplayHelper::StartRecording(UNetConnection* Connection)
 
 void FReplayHelper::StopReplay()
 {
-	FNetworkReplayDelegates::OnReplayRecordingComplete.Broadcast(World.Get());
+	if (!DemoURL.HasOption(TEXT("SkipReplayRecordingDelegates")))
+	{
+		FNetworkReplayDelegates::OnReplayRecordingComplete.Broadcast(World.Get());
+	}
 
 	if (ReplayStreamer.IsValid())
 	{
