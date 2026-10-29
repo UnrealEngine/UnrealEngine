@@ -218,6 +218,7 @@ void FClient::Detach()
 	}
 	// After `IsAttached` becomes false, so that a context claimed meanwhile ends up unmarked either way.
 	FContext::DetachedDebugger();
+	BroadcastDebuggerDetached();
 	{
 		UE::TUniqueLock Lock{ClientSocketCriticalSection};
 		ClientSocket = nullptr;
@@ -411,6 +412,7 @@ bool FClient::Configure(FIOContext Context, ISocket& Socket)
 	State = EState::Continue;
 	FContext::AttachedDebugger();
 	StopConditionVariable.NotifyAll();
+	BroadcastDebuggerAttached();
 	return true;
 }
 

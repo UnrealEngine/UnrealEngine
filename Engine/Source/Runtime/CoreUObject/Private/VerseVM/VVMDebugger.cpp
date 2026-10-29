@@ -3,6 +3,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "VerseVM/VVMDebugger.h"
+#include "Async/Async.h"
 #include "VerseVM/Inline/VVMContextImplInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMFalse.h"
@@ -21,6 +22,42 @@ void Verse::SetDebugger(FDebugger* Arg)
 {
 	StoreStoreFence();
 	GDebugger = Arg;
+}
+
+static FSimpleMulticastDelegate& DebuggerAttachedDelegate()
+{
+	static FSimpleMulticastDelegate Delegate;
+	return Delegate;
+}
+
+static FSimpleMulticastDelegate& DebuggerDetachedDelegate()
+{
+	static FSimpleMulticastDelegate Delegate;
+	return Delegate;
+}
+
+TMulticastDelegateRegistration<void()>& Verse::OnDebuggerAttached()
+{
+	return DebuggerAttachedDelegate();
+}
+
+TMulticastDelegateRegistration<void()>& Verse::OnDebuggerDetached()
+{
+	return DebuggerDetachedDelegate();
+}
+
+void Verse::BroadcastDebuggerAttached()
+{
+	AsyncTask(ENamedThreads::GameThread, [] {
+		DebuggerAttachedDelegate().Broadcast();
+	});
+}
+
+void Verse::BroadcastDebuggerDetached()
+{
+	AsyncTask(ENamedThreads::GameThread, [] {
+		DebuggerDetachedDelegate().Broadcast();
+	});
 }
 
 namespace Verse

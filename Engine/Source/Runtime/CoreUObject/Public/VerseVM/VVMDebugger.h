@@ -5,6 +5,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "AutoRTFM/Defines.h"
+#include "Delegates/Delegate.h"
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMLocation.h"
 #include "VerseVM/VVMUniqueString.h"
@@ -27,6 +28,16 @@ struct AUTORTFM_DISABLE FDebugger
 COREUOBJECT_API FDebugger* GetDebugger();
 
 COREUOBJECT_API void SetDebugger(FDebugger*);
+
+COREUOBJECT_API TMulticastDelegateRegistration<void()>& OnDebuggerAttached();
+
+COREUOBJECT_API TMulticastDelegateRegistration<void()>& OnDebuggerDetached();
+
+// Broadcasts `OnDebuggerAttached` on the game thread.
+COREUOBJECT_API void BroadcastDebuggerAttached();
+
+// Broadcasts `OnDebuggerDetached` on the game thread.
+COREUOBJECT_API void BroadcastDebuggerDetached();
 
 namespace Debugger
 {
