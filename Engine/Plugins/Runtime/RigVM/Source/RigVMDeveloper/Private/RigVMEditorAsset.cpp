@@ -5835,6 +5835,11 @@ FCompilerResultsLog URigVMEditorAsset::CompileBlueprint()
 
 void URigVMEditorAsset::PostSerialize(FArchive& Ar)
 {
+	// A transaction records a new object while it is briefly marked garbage, and the client's weak outer then resolves to null.
+	if (!IsValidChecked(this))
+	{
+		return;
+	}
 	if (FRigVMClient* Client = GetRigVMClient())
 	{
 		Client->SetGetFunctionHostObjectPathDelegate(Client->GetFunctionLibrary());
