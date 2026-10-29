@@ -11,6 +11,7 @@
 #include "LumenScreenProbeTracingCommon.ush"
 #include "LumenFloatQuantization.ush"
 #include "LumenVisualizeTraces.ush"
+#include "LumenMaterial.ush"
 
 #define IS_SSGI_SHADER 0
 #include "../SHCommon.ush"
@@ -40,7 +41,6 @@ void ClearTracesCS(
 #endif
 
 float MaxTraceDistance;
-
 float MaxHierarchicalScreenTraceIterations;
 float RelativeDepthThickness;
 float HistoryDepthTestRelativeThickness;
@@ -51,6 +51,7 @@ uint SkipHairHits;
 uint SkipUnlitHits;
 uint bSupportsHairScreenTraces;
 float BiasForTracesFromHairPixels;
+
 #ifdef ScreenProbeTraceScreenTexturesCS
 
 [numthreads(PROBE_THREADGROUP_SIZE_2D, PROBE_THREADGROUP_SIZE_2D, 1)]

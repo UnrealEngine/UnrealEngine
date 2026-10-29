@@ -4,7 +4,6 @@
 
 #include "../Common.ush"
 #include "../HZBTracing.ush"
-#include "LumenMaterial.ush"
 #include "../FastMath.ush"
 #include "../SceneTextureParameters.ush"
 #include "LumenPosition.ush"
