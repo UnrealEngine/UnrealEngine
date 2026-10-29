@@ -30,6 +30,8 @@ namespace UnrealBuildTool.Rules
 						"UAFUncookedOnly",
 						"UAFEditor",
 						"PythonScriptPlugin",
+						"RenderCore",
+						"RHI",
 						"RigVMDeveloper",
 						"Slate",
 						"UAFAnimGraph",

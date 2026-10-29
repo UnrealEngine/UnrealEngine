@@ -17,9 +17,14 @@ public class UAFMirroringTests : TestModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			// Any private dependencies to link against
 			new string[] {
+				"Core",
+				"CoreUObject",
+				"Engine",
+				"UAF",
+				"UAFAnimGraph",
 				"UAFMirroring",
 				"UAFAnimNode",
-			}			
+			}
 		);
 	}
 }

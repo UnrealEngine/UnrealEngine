@@ -121,23 +121,49 @@ void FAnimNextEvaluationMirroringTask::EnsureCache(const UE::UAF::FEvaluationVM&
 			if (!bAreMirrorMapsValid)
 			{
 				// We only care about the mesh bones (LOD0).
+				// The bone container only accepts skeleton bones, so leave out the LOD bones that the skeleton does not have.
+				const USkeleton* Skeleton = InReferencePose.SkeletalMesh->GetSkeleton();
+				const int32 NumSkeletonBones = Skeleton->GetReferenceSkeleton().GetNum();
+
 				TArray<FBoneIndexType> RequiredBoneIndexArray;
-				RequiredBoneIndexArray.AddUninitialized(NumBonesForLOD0);
-			
-				for (int32 BoneIndex = 0; BoneIndex < RequiredBoneIndexArray.Num(); ++BoneIndex)
+				TArray<FBoneIndexType> RequiredBoneIndexToLODBoneIndexMap;
+				RequiredBoneIndexArray.Reserve(NumBonesForLOD0);
+				RequiredBoneIndexToLODBoneIndexMap.Reserve(NumBonesForLOD0);
+
+				for (int32 LODBoneIndex = 0; LODBoneIndex < NumBonesForLOD0; ++LODBoneIndex)
 				{
-					RequiredBoneIndexArray[BoneIndex] = InReferencePose.GetSkeletonBoneIndexFromLODBoneIndex(BoneIndex);
+					const FBoneIndexType SkeletonBoneIndex = InReferencePose.GetSkeletonBoneIndexFromLODBoneIndex(static_cast<FBoneIndexType>(LODBoneIndex));
+					if (SkeletonBoneIndex < NumSkeletonBones)
+					{
+						RequiredBoneIndexArray.Add(SkeletonBoneIndex);
+						RequiredBoneIndexToLODBoneIndexMap.Add(static_cast<FBoneIndexType>(LODBoneIndex));
+					}
 				}
 
 				// Compute mirror map for compact pose.
-			
+
 				FBoneContainer BoneContainer;
-				const USkeleton* Skeleton = InReferencePose.SkeletalMesh->GetSkeleton();
 				BoneContainer.InitializeTo(RequiredBoneIndexArray, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *Skeleton);
-			
+
 				TCustomBoneIndexArray<FSkeletonPoseBoneIndex, FSkeletonPoseBoneIndex> MirrorBoneIndexes;
 				Setup.MirrorDataTable->FillMirrorBoneIndexes(BoneContainer.GetSkeletonAsset(), MirrorBoneIndexes);
-				Setup.MirrorDataTable->FillCompactPoseMirrorBones(BoneContainer, MirrorBoneIndexes, Cache.CompactPoseBoneIndexToMirroredCompactPoseBoneIndexMap);
+
+				TCustomBoneIndexArray<FCompactPoseBoneIndex, FCompactPoseBoneIndex> RequiredBoneMirrorMap;
+				Setup.MirrorDataTable->FillCompactPoseMirrorBones(BoneContainer, MirrorBoneIndexes, RequiredBoneMirrorMap);
+
+				// The compact pose of the bone container only holds the required bones.
+				// Convert the mirror map back to all the LOD bones.
+				Cache.CompactPoseBoneIndexToMirroredCompactPoseBoneIndexMap.Init(FCompactPoseBoneIndex(INDEX_NONE), NumBonesForLOD0);
+
+				for (int32 RequiredBoneIndex = 0; RequiredBoneIndex < RequiredBoneMirrorMap.Num(); ++RequiredBoneIndex)
+				{
+					const FCompactPoseBoneIndex MirroredRequiredBoneIndex = RequiredBoneMirrorMap[FCompactPoseBoneIndex(RequiredBoneIndex)];
+					if (MirroredRequiredBoneIndex.IsValid())
+					{
+						const FCompactPoseBoneIndex LODBoneIndex(RequiredBoneIndexToLODBoneIndexMap[RequiredBoneIndex]);
+						Cache.CompactPoseBoneIndexToMirroredCompactPoseBoneIndexMap[LODBoneIndex] = FCompactPoseBoneIndex(RequiredBoneIndexToLODBoneIndexMap[MirroredRequiredBoneIndex.GetInt()]);
+					}
+				}
 			}
 		}
 	}
