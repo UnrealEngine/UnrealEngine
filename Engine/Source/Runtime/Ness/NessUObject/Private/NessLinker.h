@@ -5,6 +5,7 @@
 #include "NessBindBatch.h"
 #include "NessSpecify.h"
 #include "Containers/Set.h"
+#include "Misc/EnumClassFlags.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/ObjectHandle.h"
 #include "UObject/ObjectPtr.h"
@@ -28,6 +29,19 @@ struct FStructLoadView;
 } // namespace Ness
 namespace Ness::UE
 {
+
+////////////////////////////////////////////////////////////////////////////////
+
+// What the save decided the load should do with an export, a payload kind and optionally the Incomplete flag.
+// Stored per export in the packet's object map section.
+enum class EObjectPayloadType : uint8
+{
+	None		= 0,		// nothing saved, the legacy stream carries the whole export
+	Properties	= 1 << 0,	// the export's property block
+	Full		= 1 << 1,	// the whole object, loaded through the object override (meta types for now)
+	Incomplete	= 1 << 7,	// flag, the payload reaches unsupported structs, the load skips it and the legacy stream carries the whole export
+};
+ENUM_CLASS_FLAGS(EObjectPayloadType);
 
 ////////////////////////////////////////////////////////////////////////////////
 

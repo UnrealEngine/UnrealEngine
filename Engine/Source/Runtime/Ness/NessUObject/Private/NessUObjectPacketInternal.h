@@ -16,6 +16,35 @@ namespace Ness::UE
 class FUObjectPacket;
 
 ////////////////////////////////////////////////////////////////////////////////
+
+inline consteval uint32 MakeMagic(const char (&Value)[4])
+{
+	return uint32(Value[0]) | (Value[1] << 8) | (Value[2] << 16);
+}
+
+struct FMagics
+{
+	enum { MagicSize = 3 };
+
+	// Section magics.
+	static constexpr uint32 Names		= MakeMagic("nam"); // Stable names
+	static constexpr uint32 Schemas		= MakeMagic("sch"); // Schemas
+	static constexpr uint32 Values		= MakeMagic("obj"); // Objects
+	static constexpr uint32 ObjectMap	= MakeMagic("map"); // Object map
+	static constexpr uint32 Defaults	= MakeMagic("def"); // Default instances
+	static constexpr uint32 PropBags	= MakeMagic("bag"); // Property bags
+	enum { MagicNum = 6 };
+
+	// Mechanical magics.
+	static constexpr uint32 SliceMarker	= MakeMagic("mrk"); // Per-object slice marker
+	static constexpr uint32 End			= MakeMagic("end"); // Packet terminal
+	static constexpr uint32 Footer		= MakeMagic("nss"); // ToC footer magic
+
+	FMagics() = delete;
+};
+
+////////////////////////////////////////////////////////////////////////////////
+
 class FUObjectPacketToc
 {
 public:

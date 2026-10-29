@@ -8,7 +8,7 @@
 
 #include "NessLinker.h"
 #include "NessBindUECore.h"
-#include "NessUObjectLoadSave.h"
+#include "NessUObjectLoad.h"
 #include "NessUObjectPacketInternal.h"
 
 class FArchive;

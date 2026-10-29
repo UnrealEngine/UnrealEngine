@@ -12,9 +12,10 @@
 #include "NessUObjectBindings.h"
 #include "NessUObjectDiffInternal.h"
 #include "NessUObjectHooks.h"
-#include "NessUObjectLoadSave.h"
+#include "NessUObjectLoad.h"
 #include "NessUObjectPacketInternal.h"
 #include "NessUObjectRuntime.h"
+#include "NessUObjectSave.h"
 #include "NessUObjectStatsInternal.h"
 
 #include "Algo/Find.h"
@@ -440,13 +441,6 @@ private:
 	FLoadBatchPtr				Plans;
 	TArray<FStructView>			Objects;
 	int32						LoadIdx = 0;
-	
-	template<typename T>
-	static TConstArrayView<T> GrabNumAndArray(/* in-out */ FByteReader& It)
-	{
-		uint32 Num = It.Grab<uint32>();
-		return MakeArrayView(reinterpret_cast<const T*>(It.GrabBytes(Num * sizeof(T))), Num);
-	}
 };
 
 
@@ -936,13 +930,6 @@ private:
 	TUniquePtr<FBatchIds>		BatchIds;
 	ESchemaFormat				Format;
 	EMarkupFormat				MarkupFormat;
-	
-	template<typename T>
-	static TConstArrayView<T> GrabNumAndArray(/* in-out */ FByteReader& It)
-	{
-		uint32 Num = It.Grab<uint32>();
-		return MakeArrayView(reinterpret_cast<const T*>(It.GrabBytes(Num * sizeof(T))), Num);
-	}
 };
 
 ////////////////////////////////////////////////////////////////////////////////

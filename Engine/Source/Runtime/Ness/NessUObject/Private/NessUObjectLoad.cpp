@@ -1,12 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "NessUObjectLoad.h"
+
 #include "NessBind.h"
 #include "NessLinker.h"
 #include "NessMount.h"
 #include "NessPropertyBindingFactories.h"
 #include "NessRestoreOverridableInternal.h"
 #include "NessUObjectBindings.h"
-#include "NessUObjectLoadSave.h"
 #include "NessUObjectMetaBindingsInternal.h"
 #include "NessUObjectPacketInternal.h"
 #include "NessUObjectRuntime.h"
@@ -27,13 +28,6 @@ namespace Ness::UE
 {
 
 ////////////////////////////////////////////////////////////////////////////////
-template<typename T>
-static TConstArrayView<T> GrabNumAndArray(/* in-out */ FByteReader& It)
-{
-	uint32 Num = It.Grab<uint32>();
-	return MakeArrayView(reinterpret_cast<const T*>(It.GrabBytes(Num * sizeof(T))), Num);
-}
-
 static bool IsChildOf(FBindId Base, FStructSchemaHandle SchemaHandle, TConstArrayView<FStructId> LoadStructIds, /* in-out */ TMap<FBindId, bool>& Cache)
 {
 	check(LoadStructIds.IsValidIndex(SchemaHandle.Id.Idx));

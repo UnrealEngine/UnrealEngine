@@ -1,11 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "NessUObjectSave.h"
+
 #include "NessBuildSchema.h"
 #include "NessDeclareMember.h"
 #include "NessLinker.h"
 #include "NessUObjectBindings.h"
 #include "NessUObjectDynamicIdsInternal.h"
-#include "NessUObjectLoadSave.h"
 #include "NessUObjectMetaBindingsInternal.h"
 #include "NessUObjectPacketInternal.h"
 #include "NessUObjectRuntime.h"
@@ -24,13 +25,6 @@ namespace Ness::UE
 {
 
 FBuiltStruct* SaveStructOverrides(const FOverriddenPropertySet&, FBaseline, FBindId, const FSaveContext&);
-
-template<typename ArrayType>
-static void WriteNumAndArray(TArray64<uint8>& Out, const ArrayType& Items)
-{
-	WriteInt(Out, IntCastChecked<uint32>(Items.Num()));
-	WriteArray(Out, Items);
-}
 
 struct FBatchSaver::FSavedObject
 {
