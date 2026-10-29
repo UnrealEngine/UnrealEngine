@@ -2155,6 +2155,7 @@ bool IsRayTracingInstanceDebugDataEnabled(const FViewInfo& View)
 	return Mode == RAY_TRACING_DEBUG_VIZ_DYNAMIC_INSTANCES
 		|| Mode == RAY_TRACING_DEBUG_VIZ_PROXY_TYPE
 		|| Mode == RAY_TRACING_DEBUG_VIZ_RAY_TRACING_GROUP
+		|| Mode == RAY_TRACING_DEBUG_VIZ_NANITE_ASSEMBLIES
 		|| Mode == RAY_TRACING_DEBUG_VIZ_PICKER;
 #else
 	return false;

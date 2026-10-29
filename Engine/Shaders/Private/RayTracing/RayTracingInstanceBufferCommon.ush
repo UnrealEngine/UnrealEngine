@@ -257,7 +257,7 @@ bool AllocateRayTracingAppendInstanceOutputSlot(inout FRayTracingInstanceDescrip
 	return true;
 }
 
-void WriteRayTracingInstance(FRayTracingInstanceDescriptor InputDesc, float3x4 LocalToTranslatedWorld, uint2 BlasAddress, bool bCulled, bool bGPUScene)
+void WriteRayTracingInstance(FRayTracingInstanceDescriptor InputDesc, float3x4 LocalToTranslatedWorld, uint2 BlasAddress, bool bCulled, bool bGPUScene, uint NaniteAssemblyTransformIndex)
 {
 	RWPlatformInstanceDescriptors[InputDesc.OutputDescriptorIndex] = BuildPlatformRayTracingInstanceDesc(
 		InputDesc.InstanceMaskAndFlags & 0xFF,
@@ -277,9 +277,15 @@ void WriteRayTracingInstance(FRayTracingInstanceDescriptor InputDesc, float3x4 L
 		FRayTracingInstanceExtraData ExtraData;
 		ExtraData.SceneInstanceIndex = InputDesc.SceneInstanceIndex;
 		ExtraData.GPUSceneInstanceId = bGPUScene ? InputDesc.GPUSceneInstanceOrTransformIndex : -1;
+		ExtraData.NaniteAssemblyTransformIndex = NaniteAssemblyTransformIndex;
 		RWInstanceExtraData[InputDesc.OutputDescriptorIndex] = ExtraData;
 	}
 #endif // OUTPUT_INSTANCE_EXTRA_DATA
+}
+
+void WriteRayTracingInstance(FRayTracingInstanceDescriptor InputDesc, float3x4 LocalToTranslatedWorld, uint2 BlasAddress, bool bCulled, bool bGPUScene)
+{
+	WriteRayTracingInstance(InputDesc, LocalToTranslatedWorld, BlasAddress, bCulled, bGPUScene, RAY_TRACING_INSTANCE_NANITE_ASSEMBLY_NONE);
 }
 
 float3x4 MakeRayTracingInstanceTransform(float4x4 LocalToTranslatedWorld4x4)
