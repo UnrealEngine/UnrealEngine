@@ -57,6 +57,27 @@ namespace GLTF
 			return true;
 		}
 
+		// Whether Size bytes fit in ExtraData from Offset on. AllocateExtraData sizes ExtraData in a pass of its own, so every
+		// write into it checks here rather than trusting that both passes arrived at the same sizes.
+		bool HasExtraDataCapacity(const TArray64<uint8>& ExtraData, const uint8* Offset, uint64 Size)
+		{
+			// Writing nothing always fits, even when nothing was reserved and Offset is null.
+			if (Size == 0)
+			{
+				return true;
+			}
+
+			const uint8* End = ExtraData.GetData() + ExtraData.Num();
+			return Offset && Offset <= End && Size <= static_cast<uint64>(End - Offset);
+		}
+
+		// Buffers sit back to back in ExtraData, and accessor offsets are only aligned relative to their own buffer (glTF 2.0, 3.6.3.5).
+		// Padding each buffer to the largest component size keeps the next buffer's accessors aligned.
+		uint64 PaddedBufferSize(uint64 Size)
+		{
+			return Align(Size, 4);
+		}
+
 		FAccessor& AccessorAtIndex(TArray<FAccessor>& Accessors, int32 Index)
 		{
 			if (Accessors.IsValidIndex(Index))
@@ -175,6 +196,16 @@ namespace GLTF
 		Asset->Buffers.Emplace(ByteLength);
 		FBuffer& Buffer = Asset->Buffers.Last();
 
+		// byteLength is required and at least 1 (glTF 2.0 buffer schema); GetUnsignedInt64 reads a missing one as 0.
+		if (ByteLength == 0)
+		{
+			Messages.Emplace(EMessageSeverity::Error, FText::Format(LOCTEXT("BufferByteLengthMissing", "Buffer[{0}] has no byteLength, or a byteLength of 0."), Asset->Buffers.Num() - 1));
+			return;
+		}
+
+		// The resource may be longer than byteLength; only its first byteLength bytes are referenced (glTF 2.0, 3.6.1.1).
+		// StoredSize is what the buffer takes up in ExtraBinData, matching what AllocateExtraData reserved for it.
+		uint64 StoredSize = 0;
 		bool bUpdateOffset = false;
 		if (Object.HasTypedField<EJson::String>(TEXT("uri")))
 		{
@@ -183,13 +214,18 @@ namespace GLTF
 			FString URI = Object.GetStringField(TEXT("uri"));
 			if (URI.StartsWith(TEXT("data:")))
 			{
+				// A data URI is decoded whole, so it takes up its full decoded size.
 				FString MimeType;
 				FString EncodedData;
-				if (ParseDataURIHeader(URI, MimeType, EncodedData)
-					&& (MimeType == TEXT("application/octet-stream") || MimeType == TEXT("application/gltf-buffer"))
-					&& FBase64::GetDecodedDataSize(EncodedData) == ByteLength
+				const bool bParsed = ParseDataURIHeader(URI, MimeType, EncodedData)
+					&& (MimeType == TEXT("application/octet-stream") || MimeType == TEXT("application/gltf-buffer"));
+				const uint32 DataSize = bParsed ? FBase64::GetDecodedDataSize(EncodedData) : 0;
+				if (bParsed
+					&& DataSize >= ByteLength
+					&& HasExtraDataCapacity(Asset->ExtraBinData, CurrentBufferOffset, PaddedBufferSize(DataSize))
 					&& FBase64::Decode(*EncodedData, EncodedData.Len(), CurrentBufferOffset))
 				{
+					StoredSize    = PaddedBufferSize(DataSize);
 					bUpdateOffset = true;
 				}
 				else
@@ -202,21 +238,27 @@ namespace GLTF
 				URI = FGenericPlatformHttp::UrlDecode(URI);
 
 				// Load buffer from external file.
+				const FText ResourceType = LOCTEXT("BufferResourceType", "buffer");
 				FString FullPath;
-				if (ResolveExternalResourcePath(Path, URI, LOCTEXT("BufferResourceType", "buffer"), Messages, FullPath))
+				if (ResolveExternalResourcePath(Path, URI, ResourceType, Messages, FullPath))
 				{
 					FArchive* Reader = IFileManager::Get().CreateFileReader(*FullPath);
 					if (Reader)
 					{
 						const int64 FileSize = Reader->TotalSize();
-						if (ByteLength == FileSize)
+						if (FileSize < 0 || static_cast<uint64>(FileSize) < ByteLength)
 						{
-							Reader->Serialize(CurrentBufferOffset, ByteLength);
-							bUpdateOffset = true;
+							Messages.Emplace(EMessageSeverity::Error, LOCTEXT("BufferFileTooSmall", "Buffer file is smaller than the buffer's byteLength."));
+						}
+						else if (!HasExtraDataCapacity(Asset->ExtraBinData, CurrentBufferOffset, PaddedBufferSize(ByteLength)))
+						{
+							Messages.Emplace(EMessageSeverity::Error, FText::Format(LOCTEXT("ResourceFileChangedSize", "The {0} file '{1}' changed size during import."), ResourceType, FText::FromString(FullPath)));
 						}
 						else
 						{
-							Messages.Emplace(EMessageSeverity::Error, LOCTEXT("NonMatchingBufferFileSize", "Buffer file size does not match."));
+							Reader->Serialize(CurrentBufferOffset, ByteLength);
+							StoredSize    = PaddedBufferSize(ByteLength);
+							bUpdateOffset = true;
 						}
 
 						Reader->Close();
@@ -250,7 +292,7 @@ namespace GLTF
 		if (bUpdateOffset)
 		{
 			Buffer.Data = CurrentBufferOffset;
-			CurrentBufferOffset += ByteLength;
+			CurrentBufferOffset += StoredSize;
 		}
 
 		ExtensionsHandler->SetupBufferExtensions(Object, Buffer);
@@ -261,11 +303,33 @@ namespace GLTF
 		const uint32 BufferIdx = GetUnsignedInt(Object, TEXT("buffer"), BufferCount);
 		if (BufferIdx < BufferCount)  // must be true
 		{
-			const uint64 ByteOffset = GetUnsignedInt64(Object, TEXT("byteOffset"), 0);
-			const uint64 ByteLength = GetUnsignedInt64(Object, TEXT("byteLength"), 0);
-			const uint32 ByteStride = GetUnsignedInt(Object, TEXT("byteStride"), 0);
-			Asset->BufferViews.Emplace(Asset->Buffers[BufferIdx], ByteOffset, ByteLength, ByteStride);
+			const FBuffer& Buffer     = Asset->Buffers[BufferIdx];
+			const uint64   ByteOffset = GetUnsignedInt64(Object, TEXT("byteOffset"), 0);
+			uint64         ByteLength = GetUnsignedInt64(Object, TEXT("byteLength"), 0);
+			const uint32   ByteStride = GetUnsignedInt(Object, TEXT("byteStride"), 0);
+
+			// The view must fit in its buffer (glTF 2.0, 3.6.2.1). Accessors are only checked against the view, so a view running
+			// past its buffer would let them read past the buffer's data.
+			const uint64 BufferBytesFromOffset = ByteOffset <= Buffer.ByteLength ? Buffer.ByteLength - ByteOffset : 0;
+			if (ByteLength > BufferBytesFromOffset)
+			{
+				Messages.Emplace(EMessageSeverity::Warning, FText::Format(LOCTEXT("BufferViewExceedsBuffer",
+					"BufferView[{0}] extends past the end of Buffer[{1}] and is clamped to it."),
+					Asset->BufferViews.Num(),
+					BufferIdx));
+				ByteLength = BufferBytesFromOffset;
+			}
+
+			Asset->BufferViews.Emplace(Buffer, ByteOffset, ByteLength, ByteStride);
 			ExtensionsHandler->SetupBufferViewExtensions(Object, Asset->BufferViews.Last());
+		}
+		else
+		{
+			// The error stops the import once the bufferViews are set up; until then the placeholder keeps the later views at their indices.
+			Messages.Emplace(EMessageSeverity::Error, FText::Format(LOCTEXT("BufferViewBufferMissing",
+				"BufferView[{0}] has no buffer, or a buffer that doesn't exist."),
+				Asset->BufferViews.Num()));
+			Asset->BufferViews.AddDefaulted();
 		}
 	}
 
@@ -784,6 +848,7 @@ namespace GLTF
 				const uint32 ImageSize = bParsed ? FBase64::GetDecodedDataSize(EncodedData) : 0;
 				if (ImageSize > 0
 					&& Image.Format != FImage::EFormat::Unknown
+					&& HasExtraDataCapacity(Asset->ExtraBinData, CurrentBufferOffset, ImageSize)
 					&& FBase64::Decode(*EncodedData, EncodedData.Len(), CurrentBufferOffset))
 				{
 					Image.DataByteLength = ImageSize;
@@ -799,8 +864,9 @@ namespace GLTF
 				Image.URI = FGenericPlatformHttp::UrlDecode(Image.URI);
 				Image.Format = ImageFormatFromFilename(Image.URI);
 
+				const FText ResourceType = LOCTEXT("ImageResourceType", "image");
 				FString FullPath;
-				if (ResolveExternalResourcePath(Path, Image.URI, LOCTEXT("ImageResourceType", "image"), Messages, FullPath))
+				if (ResolveExternalResourcePath(Path, Image.URI, ResourceType, Messages, FullPath))
 				{
 					Image.FilePath = FullPath;
 
@@ -810,12 +876,18 @@ namespace GLTF
 						if (Reader)
 						{
 							const int64 FileSize = Reader->TotalSize();
-							Reader->Serialize(CurrentBufferOffset, FileSize);
+							if (FileSize >= 0 && HasExtraDataCapacity(Asset->ExtraBinData, CurrentBufferOffset, FileSize))
+							{
+								Reader->Serialize(CurrentBufferOffset, FileSize);
+								Image.DataByteLength = FileSize;
+								bUpdateOffset        = true;
+							}
+							else
+							{
+								Messages.Emplace(EMessageSeverity::Error, FText::Format(LOCTEXT("ResourceFileChangedSize", "The {0} file '{1}' changed size during import."), ResourceType, FText::FromString(FullPath)));
+							}
 							Reader->Close();
 							delete Reader;
-
-							Image.DataByteLength = FileSize;
-							bUpdateOffset        = true;
 						}
 						else
 						{
@@ -1171,10 +1243,12 @@ namespace GLTF
 					if (ParseDataURIHeader(URI, MimeType, EncodedData)
 						&& (MimeType == TEXT("application/octet-stream") || MimeType == TEXT("application/gltf-buffer")))
 					{
+						// Decoded whole, so the full decoded size is reserved even if only its first byteLength bytes are referenced.
+						// SetupBuffer rejects a byteLength of 0, so nothing is reserved for one.
 						const uint32 DataSize = FBase64::GetDecodedDataSize(EncodedData);
-						if (DataSize > 0 && DataSize == ByteLength)
+						if (ByteLength > 0 && DataSize >= ByteLength)
 						{
-							ExtraBufferSize += DataSize;
+							ExtraBufferSize += PaddedBufferSize(DataSize);
 						}
 					}
 				}
@@ -1187,9 +1261,9 @@ namespace GLTF
 						continue;
 					}
 					const int64   FileSize = FPlatformFileManager::Get().GetPlatformFile().FileSize(*FullPath);
-					if (FileSize > 0 && ByteLength == (uint64)FileSize)
+					if (FileSize > 0 && ByteLength <= (uint64)FileSize)
 					{
-						ExtraBufferSize += ByteLength;
+						ExtraBufferSize += PaddedBufferSize(ByteLength);
 					}
 				}
 			}
