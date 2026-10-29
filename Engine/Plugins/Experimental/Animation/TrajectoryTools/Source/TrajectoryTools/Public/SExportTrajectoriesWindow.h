@@ -94,6 +94,9 @@ struct FPreviewData
 	{
 		bool bShouldDrawScrubber = false;
 		double ScrubTime = 0;
+
+		/** Persisted zoom/pan window for the timeline. Empty means "show the full trajectory". */
+		TRange<double> ViewRange = TRange<double>::Empty();
 	} Timeline;
 };
 

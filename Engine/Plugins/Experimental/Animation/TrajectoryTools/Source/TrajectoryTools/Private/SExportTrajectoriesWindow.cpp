@@ -498,33 +498,28 @@ public:
 			[
 				SAssignNew(Timeline, SSimpleTimeSlider)
 				.IsEnabled_Lambda([this](){ return !PreviewData->OutputTrajectory.Samples.IsEmpty(); })
+				// RMB is owned by the parent STrajectoryTimeline (pan + context menu); keep it off the slider.
+				.AllowPan(false)
 				.DesiredSize({100,24})
 				.ClampRangeHighlightSize(0.15f)
 				.ClampRangeHighlightColor(FLinearColor::Red.CopyWithNewOpacity(0.5f))
 				.ScrubPosition_Lambda([this](){ return PreviewData->Timeline.ScrubTime; })
 				.ViewRange_Lambda([this]()
 				{
-					TRange<double> OutputRange(0, 0);
-
-					if (!PreviewData->OutputTrajectory.Samples.IsEmpty())
-					{
-						OutputRange.SetLowerBoundValue(PreviewData->OutputTrajectory.Samples[0].Time);
-						OutputRange.SetUpperBoundValue(PreviewData->OutputTrajectory.Samples.Last().Time);
-					}
-					
-					return OutputRange;
+					return GetEffectiveViewRange();
 				})
 				.ClampRange_Lambda([this]()
 				{
-					TRange<double> OutputRange(0, 0);
-
-					if (!PreviewData->OutputTrajectory.Samples.IsEmpty())
+					const TRange<double> FullRange = GetFullSampleRange(PreviewData);
+					return FullRange.IsEmpty() ? TRange<double>(0.0, 0.0) : FullRange;
+				})
+				.OnViewRangeChanged_Lambda([this](TRange<double> NewViewRange)
+				{
+					const TRange<double> FullRange = GetFullSampleRange(PreviewData);
+					if (!FullRange.IsEmpty())
 					{
-						OutputRange.SetLowerBoundValue(PreviewData->OutputTrajectory.Samples[0].Time);
-						OutputRange.SetUpperBoundValue(PreviewData->OutputTrajectory.Samples.Last().Time);
+						PreviewData->Timeline.ViewRange = ClampViewRange(NewViewRange, FullRange);
 					}
-					
-					return OutputRange;
 				})
 				.OnEndScrubberMovement_Lambda([this]()
 				{
@@ -575,25 +570,112 @@ public:
 
 	virtual FReply OnPreviewMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& InMouseEvent) override
 	{
-		const FVector2f SummonLocation = InMouseEvent.GetScreenSpacePosition();
-		const bool bIsRightMouseButtonDown = InMouseEvent.GetEffectingButton() == EKeys::RightMouseButton;
-		const bool bContextMenuOpeningBound = OnContextMenuOpening.IsBound();
-		
-		if (bIsRightMouseButtonDown)
+		// Own the right mouse button on this parent widget. The child SSimpleTimeSlider (AllowPan is disabled
+		// on it) would otherwise capture RMB itself, and a captured mouse-up routes only to the captor
+		// (FToLeafmostPolicy), so a single right-click would never reach this widget to open the menu.
+		if (InMouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
 		{
-			if (bContextMenuOpeningBound)
+			DistanceDragged = 0.f;
+			bRmbPanning = false;
+			return FReply::Handled().CaptureMouse(AsShared());
+		}
+
+		return FReply::Unhandled();
+	}
+
+	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& InMouseEvent) override
+	{
+		if (!HasMouseCapture() || !InMouseEvent.IsMouseButtonDown(EKeys::RightMouseButton))
+		{
+			return FReply::Unhandled();
+		}
+
+		if (!bRmbPanning)
+		{
+			DistanceDragged += FMath::Abs(InMouseEvent.GetCursorDelta().X);
+			if (DistanceDragged > FSlateApplication::Get().GetDragTriggerDistance())
 			{
-				// Get the context menu content. If NULL, don't open a menu.
-				const TSharedPtr<SWidget> MenuContent = OnContextMenuOpening.Execute();
-
-				if (MenuContent.IsValid())
-				{
-					const FWidgetPath WidgetPath = InMouseEvent.GetEventPath() != nullptr ? *InMouseEvent.GetEventPath() : FWidgetPath();
-					FSlateApplication::Get().PushMenu(AsShared(), WidgetPath, MenuContent.ToSharedRef(), SummonLocation, FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
-				}
+				bRmbPanning = true;
 			}
+		}
 
-			// Note that we intentionally not handle the event so that the SSimpleTimeSlider is still able to handle its OnPreviewMouseButtonDown().
+		if (bRmbPanning)
+		{
+			const TRange<double> FullRange = GetFullSampleRange(PreviewData);
+			const TRange<double> CurrentRange = GetEffectiveViewRange();
+			const SSimpleTimeSlider::FScrubRangeToScreen RangeToScreen(CurrentRange, MyGeometry.GetLocalSize());
+			if (RangeToScreen.PixelsPerInput > 0.f && MyGeometry.Scale > 0.f)
+			{
+				// Cursor delta is in screen pixels, PixelsPerInput is in local units: convert so pan tracks the cursor under DPI/UI scaling.
+				const double LocalDeltaX = InMouseEvent.GetCursorDelta().X / MyGeometry.Scale;
+				const double InputDeltaX = LocalDeltaX / RangeToScreen.PixelsPerInput;
+				const TRange<double> PannedRange(CurrentRange.GetLowerBoundValue() - InputDeltaX, CurrentRange.GetUpperBoundValue() - InputDeltaX);
+				PreviewData->Timeline.ViewRange = ClampViewRange(PannedRange, FullRange);
+			}
+		}
+
+		return FReply::Handled();
+	}
+
+	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& InMouseEvent) override
+	{
+		if (InMouseEvent.GetEffectingButton() != EKeys::RightMouseButton || !HasMouseCapture())
+		{
+			return FReply::Unhandled();
+		}
+
+		// A plain right-click (no drag past the threshold) opens the context menu; a right-drag just panned.
+		if (!bRmbPanning && OnContextMenuOpening.IsBound())
+		{
+			const TSharedPtr<SWidget> MenuContent = OnContextMenuOpening.Execute();
+			if (MenuContent.IsValid())
+			{
+				const FWidgetPath WidgetPath = InMouseEvent.GetEventPath() != nullptr ? *InMouseEvent.GetEventPath() : FWidgetPath();
+				FSlateApplication::Get().PushMenu(AsShared(), WidgetPath, MenuContent.ToSharedRef(), InMouseEvent.GetScreenSpacePosition(), FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+			}
+		}
+
+		bRmbPanning = false;
+		DistanceDragged = 0.f;
+		return FReply::Handled().ReleaseMouseCapture();
+	}
+
+	virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& InMouseEvent) override
+	{
+		const TRange<double> FullRange = GetFullSampleRange(PreviewData);
+		if (FullRange.IsEmpty())
+		{
+			return FReply::Unhandled();
+		}
+
+		// Cursor-anchored zoom, mirroring SSimpleTimeSlider's own math but without requiring Ctrl.
+		const TRange<double> CurrentRange = GetEffectiveViewRange();
+		const double ViewSize = CurrentRange.Size<double>();
+
+		const float LocalSizeX = MyGeometry.GetLocalSize().X;
+		const float MouseFractionX = LocalSizeX > 0.f ? MyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()).X / LocalSizeX : 0.5f;
+
+		const double ZoomDelta = -0.1 * InMouseEvent.GetWheelDelta();
+		const double OutputChange = ViewSize * ZoomDelta;
+
+		const double NewMin = CurrentRange.GetLowerBoundValue() - (OutputChange * MouseFractionX);
+		const double NewMax = CurrentRange.GetUpperBoundValue() + (OutputChange * (1.0 - MouseFractionX));
+
+		if (NewMin < NewMax)
+		{
+			PreviewData->Timeline.ViewRange = ClampViewRange(TRange<double>(NewMin, NewMax), FullRange);
+		}
+
+		return FReply::Handled();
+	}
+
+	virtual FReply OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& InMouseEvent) override
+	{
+		if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+		{
+			// Reset the zoom/pan back to the whole recording.
+			PreviewData->Timeline.ViewRange = GetFullSampleRange(PreviewData);
+			return FReply::Handled();
 		}
 
 		return FReply::Unhandled();
@@ -601,21 +683,28 @@ public:
 
 	static void PaintBoneSection(const FGeometry& AllottedGeometry, const FSlateFontInfo& InFont, FSlateWindowElementList& OutDrawElements, int32 InLayerId, const SSimpleTimeSlider::FScrubRangeToScreen& InRangeToScreen, uint32 InBoneCount, float InStartTime, float InEndTime, int InSectionId)
 	{
-		float LeftSection = InRangeToScreen.InputToLocalX(InStartTime);
-		float RightSection = InRangeToScreen.InputToLocalX(InEndTime);
-		
-		float SectionSize = RightSection - LeftSection;
-		float SectionHorizontalPosition = LeftSection;
+		// Clamp the section to the visible width so zoomed-in sections don't bleed past the timeline edges
+		// (and over the viewport above it). Cull sections that fall entirely outside the view.
+		const float WidgetWidth = AllottedGeometry.GetLocalSize().X;
+		const float LeftSection = FMath::Clamp(InRangeToScreen.InputToLocalX(InStartTime), 0.f, WidgetWidth);
+		const float RightSection = FMath::Clamp(InRangeToScreen.InputToLocalX(InEndTime), 0.f, WidgetWidth);
 
-		FString SectionString = FString::Format(TEXT("Bone Count: {0}"), { InBoneCount });
+		const float SectionSize = RightSection - LeftSection;
+		if (SectionSize <= 0.f)
+		{
+			return;
+		}
+
+		const float SectionHorizontalPosition = LeftSection;
+
+		const FString SectionString = FString::Format(TEXT("Bone Count: {0}"), { InBoneCount });
 		TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 		const FVector2D TextSize = FontMeasureService->Measure(SectionString, InFont);
-		FVector2f TextOffset = FVector2f(SectionSize * 0.5f - TextSize.X * 0.5f);
-		FLinearColor BackgroundColor = (FLinearColor::MakeRandomSeededColor(1999 + InSectionId) * 0.3f).ToFColorSRGB().WithAlpha(255);
-		float Height = AllottedGeometry.GetLocalSize().Y * 0.5f;
-		
-		FPaintGeometry RangeGeometry;
-		RangeGeometry = AllottedGeometry.ToPaintGeometry(FVector2f(SectionSize, Height), FSlateLayoutTransform(FVector2f(SectionHorizontalPosition, -AllottedGeometry.GetLocalSize().Y + Height)));
+		const FLinearColor BackgroundColor = (FLinearColor::MakeRandomSeededColor(1999 + InSectionId) * 0.3f).ToFColorSRGB().WithAlpha(255);
+		const float Height = AllottedGeometry.GetLocalSize().Y * 0.5f;
+		const float VerticalPosition = -AllottedGeometry.GetLocalSize().Y + Height;
+
+		FPaintGeometry RangeGeometry = AllottedGeometry.ToPaintGeometry(FVector2f(SectionSize, Height), FSlateLayoutTransform(FVector2f(SectionHorizontalPosition, VerticalPosition)));
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
 			InLayerId + 1,
@@ -625,22 +714,119 @@ public:
 			BackgroundColor
 			);
 
-		RangeGeometry = AllottedGeometry.ToPaintGeometry(FVector2f(SectionSize, Height), FSlateLayoutTransform(FVector2f(SectionHorizontalPosition + TextOffset.X, -AllottedGeometry.GetLocalSize().Y + Height)));
-		FSlateDrawElement::MakeText(
-			OutDrawElements,
-			InLayerId + 2,
-			RangeGeometry,
-			SectionString,
-			InFont,
-			ESlateDrawEffect::None,
-			FLinearColor::White
-		);
+		// Only draw the label if it fits within the clamped (visible) section, centered within it.
+		if (TextSize.X <= SectionSize)
+		{
+			const float TextOffsetX = SectionSize * 0.5f - static_cast<float>(TextSize.X) * 0.5f;
+			RangeGeometry = AllottedGeometry.ToPaintGeometry(FVector2f(SectionSize, Height), FSlateLayoutTransform(FVector2f(SectionHorizontalPosition + TextOffsetX, VerticalPosition)));
+			FSlateDrawElement::MakeText(
+				OutDrawElements,
+				InLayerId + 2,
+				RangeGeometry,
+				SectionString,
+				InFont,
+				ESlateDrawEffect::None,
+				FLinearColor::White
+			);
+		}
 	}
 	
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override
 	{
 		// Draw normal widget.
 		LayerId = SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+
+		// Dim the timeline outside the chosen export [Min, Max] range so the selected window stands out.
+		if (IsValid(PreviewData->Details) && !PreviewData->OutputTrajectory.Samples.IsEmpty())
+		{
+			const TRange<double> ExportViewRange = Timeline->GetTimeRange();
+			if (ExportViewRange.Size<double>() > 0.0)
+			{
+				const SSimpleTimeSlider::FScrubRangeToScreen RangeToScreen(ExportViewRange, AllottedGeometry.GetLocalSize());
+				const float WidgetWidth = AllottedGeometry.GetLocalSize().X;
+				const float WidgetHeight = AllottedGeometry.GetLocalSize().Y;
+
+				const FFloatInterval& ExportRange = PreviewData->Details->ExportSettings.Range;
+				const float MinX = FMath::Clamp(RangeToScreen.InputToLocalX(ExportRange.Min), 0.f, WidgetWidth);
+				const float MaxX = FMath::Clamp(RangeToScreen.InputToLocalX(ExportRange.Max), 0.f, WidgetWidth);
+
+				const FLinearColor DimColor(0.f, 0.f, 0.f, 0.5f);
+				const FSlateBrush* WhiteBrush = FAppStyle::GetBrush("WhiteBrush");
+
+				// Region before Min.
+				if (MinX > 0.f)
+				{
+					FSlateDrawElement::MakeBox(
+						OutDrawElements,
+						LayerId + 1,
+						AllottedGeometry.ToPaintGeometry(FVector2f(MinX, WidgetHeight), FSlateLayoutTransform(FVector2f(0.f, 0.f))),
+						WhiteBrush,
+						ESlateDrawEffect::None,
+						DimColor
+					);
+				}
+
+				// Region after Max.
+				if (MaxX < WidgetWidth)
+				{
+					FSlateDrawElement::MakeBox(
+						OutDrawElements,
+						LayerId + 1,
+						AllottedGeometry.ToPaintGeometry(FVector2f(WidgetWidth - MaxX, WidgetHeight), FSlateLayoutTransform(FVector2f(MaxX, 0.f))),
+						WhiteBrush,
+						ESlateDrawEffect::None,
+						DimColor
+					);
+				}
+			}
+		}
+
+		// Draw a "key" marker at the forced-origin frame so it's clear where the origin was set.
+		if (IsValid(PreviewData->Details) && PreviewData->Details->ExportSettings.bShouldForceOrigin && !PreviewData->OutputTrajectory.Samples.IsEmpty())
+		{
+			const TRange<double> OriginViewRange = Timeline->GetTimeRange();
+			if (OriginViewRange.Size<double>() > 0.0)
+			{
+				const SSimpleTimeSlider::FScrubRangeToScreen RangeToScreen(OriginViewRange, AllottedGeometry.GetLocalSize());
+				const float WidgetWidth = AllottedGeometry.GetLocalSize().X;
+				const float WidgetHeight = AllottedGeometry.GetLocalSize().Y;
+				const float OriginX = RangeToScreen.InputToLocalX(PreviewData->Details->ExportSettings.OriginTime);
+
+				// Only draw when the origin is within the visible view.
+				if (OriginX >= 0.f && OriginX <= WidgetWidth)
+				{
+					const FSlateBrush* WhiteBrush = FAppStyle::GetBrush("WhiteBrush");
+					const FLinearColor LineColor(0.85f, 0.85f, 0.85f, 0.45f);
+					const FLinearColor KeyColor(0.9f, 0.9f, 0.9f, 1.0f);
+
+					// Thin vertical line through the full timeline height.
+					const float LineWidth = 1.f;
+					FSlateDrawElement::MakeBox(
+						OutDrawElements,
+						LayerId + 3,
+						AllottedGeometry.ToPaintGeometry(FVector2f(LineWidth, WidgetHeight), FSlateLayoutTransform(FVector2f(OriginX - LineWidth * 0.5f, 0.f))),
+						WhiteBrush,
+						ESlateDrawEffect::None,
+						LineColor
+					);
+
+					// Filled diamond "key" centered on the line (a small square rotated 45 degrees).
+					const float KeySquareSize = 7.f;
+					const float KeyCenterY = WidgetHeight * 0.5f;
+					FSlateDrawElement::MakeRotatedBox(
+						OutDrawElements,
+						LayerId + 4,
+						AllottedGeometry.ToPaintGeometry(FVector2f(KeySquareSize, KeySquareSize), FSlateLayoutTransform(FVector2f(OriginX - KeySquareSize * 0.5f, KeyCenterY - KeySquareSize * 0.5f))),
+						WhiteBrush,
+						ESlateDrawEffect::None,
+						static_cast<float>(PI / 4.0),
+						FVector2f(KeySquareSize * 0.5f, KeySquareSize * 0.5f),
+						FSlateDrawElement::RelativeToElement,
+						KeyColor
+					);
+				}
+			}
+		}
 
 		// Draw bone count splits.
 		if (PreviewData->SourceIndex != INDEX_NONE)
@@ -690,6 +876,72 @@ public:
 
 private:
 
+	/** Full time span of the previewed trajectory, or an empty range when there are no samples. */
+	static TRange<double> GetFullSampleRange(const TSharedPtr<FPreviewData>& InPreviewData)
+	{
+		if (!InPreviewData.IsValid() || InPreviewData->OutputTrajectory.Samples.IsEmpty())
+		{
+			return TRange<double>::Empty();
+		}
+
+		return TRange<double>(InPreviewData->OutputTrajectory.Samples[0].Time, InPreviewData->OutputTrajectory.Samples.Last().Time);
+	}
+
+	/** Clamp a candidate view range to the data bounds, preserving its width when a pan runs off an edge. */
+	static TRange<double> ClampViewRange(const TRange<double>& InViewRange, const TRange<double>& InFullRange)
+	{
+		if (InFullRange.IsEmpty())
+		{
+			return InFullRange;
+		}
+
+		const double FullMin = InFullRange.GetLowerBoundValue();
+		const double FullMax = InFullRange.GetUpperBoundValue();
+		const double FullSize = FullMax - FullMin;
+
+		// A degenerate request, or one at least as wide as the data, snaps back to the full range.
+		const double Width = InViewRange.Size<double>();
+		if (Width <= 0.0 || Width >= FullSize)
+		{
+			return InFullRange;
+		}
+
+		// Shift the fixed-width window back inside the data instead of truncating a single edge.
+		double NewMin = InViewRange.GetLowerBoundValue();
+		double NewMax = NewMin + Width;
+		if (NewMin < FullMin)
+		{
+			NewMin = FullMin;
+			NewMax = FullMin + Width;
+		}
+		else if (NewMax > FullMax)
+		{
+			NewMax = FullMax;
+			NewMin = FullMax - Width;
+		}
+
+		return TRange<double>(NewMin, NewMax);
+	}
+
+	/** Current view range to display: the persisted window, or the full range if unset/out of date. */
+	TRange<double> GetEffectiveViewRange() const
+	{
+		const TRange<double> FullRange = GetFullSampleRange(PreviewData);
+		if (FullRange.IsEmpty())
+		{
+			// Disabled/no-data state: hand the slider a valid degenerate range, never an empty (boundless) one.
+			return TRange<double>(0.0, 0.0);
+		}
+
+		const TRange<double>& StoredRange = PreviewData->Timeline.ViewRange;
+		if (StoredRange.IsEmpty() || StoredRange.IsDegenerate())
+		{
+			return FullRange;
+		}
+
+		return ClampViewRange(StoredRange, FullRange);
+	}
+
 	/** Used to draw the trajectory */
 	TSharedPtr<FPreviewData> PreviewData;
 
@@ -701,6 +953,12 @@ private:
 
 	/** Delegate to invoke when the scrub position was changed. */
 	SSimpleTimeSlider::FOnScrubPositionChanged OnScrubPositionChanged;
+
+	/** Accumulated horizontal drag distance while the right mouse button is held, to tell a click from a pan. */
+	float DistanceDragged = 0.f;
+
+	/** True once a right-mouse drag has passed the drag threshold and is panning the view. */
+	bool bRmbPanning = false;
 };
 
 void SExportTrajectoriesWindow::Construct(const FArguments& InArgs)
@@ -1030,6 +1288,9 @@ void SExportTrajectoriesWindow::UpdateViewportAfterTrajectorySelection()
 
 		ExportDetails->NumberOfKeyFrames = PreviewData->OutputTrajectory.Samples.Num();
 		ExportDetails->PlayLength = ExportDetails->ExportSettings.Range.Size();
+
+		// Reset the timeline zoom to show the whole trajectory.
+		PreviewData->Timeline.ViewRange = TRange<double>(ExportDetails->ExportSettings.Range.Min, ExportDetails->ExportSettings.Range.Max);
 	}
 
 	// Update asset info
@@ -1105,6 +1366,12 @@ void SExportTrajectoriesWindow::OnFinishedChangingExportSettingsSelectionPropert
     	
     	// Trigger gameplay trajectory recompute.
     	FTrajectoryToolsLibrary::TransformTrajectoryToMatchFrameRate(Trajectories[SelectedTrajectoryIndex], ExportDetails->ExportSettings.FrameRate, PreviewData->OutputTrajectory);
+
+    	// Sample times changed, so reset the timeline zoom to the new full range.
+    	if (!PreviewData->OutputTrajectory.Samples.IsEmpty())
+    	{
+    		PreviewData->Timeline.ViewRange = TRange<double>(PreviewData->OutputTrajectory.Samples[0].Time, PreviewData->OutputTrajectory.Samples.Last().Time);
+    	}
     }
 
     const bool ChangedExportRange = PropertyChangedEvent.Property->GetName() == "Min" || PropertyChangedEvent.Property->GetName() == "Max";
