@@ -32,6 +32,7 @@
 #include "UObject/VerseValueProperty.h"
 #include "Verse/VersePathRegistry.h"
 #include "VerseVM/VBPVMFunctionProperty.h"
+#include "VerseVM/VVMClass.h"
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMFunction.h"
 #include "VerseVM/VVMGlobalProgram.h"
@@ -41,6 +42,7 @@
 #include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMProcedure.h"
 #include "VerseVM/VVMProgram.h"
+#include "VerseVM/VVMUniqueString.h"
 #include "VerseVM/VVMVerseClass.h"
 #include "VerseVM/VVMVerseFunction.h"
 
@@ -448,6 +450,153 @@ AUTORTFM_DISABLE TOptional<FVerseFunctionRef> EncodeLegacyFunctionRecord(Verse::
 		ModuleClass->GetDefaultObject(),
 		UVerseFunction::GetUFunctionFName(*Function));
 }
+
+namespace InheritedMethodUFunctionTests
+{
+// Classes and interfaces from InheritedMethodUFunctions.native.verse.
+const FUtf8StringView InterfaceName = UTF8TEXTVIEW("inherited_method_interface");
+const FUtf8StringView BaseName = UTF8TEXTVIEW("inherited_method_base");
+const FUtf8StringView ChildName = UTF8TEXTVIEW("inherited_method_child");
+const FUtf8StringView GrandchildName = UTF8TEXTVIEW("inherited_method_grandchild");
+const FUtf8StringView IntroducedInterfaceName = UTF8TEXTVIEW("inherited_method_introduced_interface");
+const FUtf8StringView IntroducingChildName = UTF8TEXTVIEW("inherited_method_introducing_child");
+const FUtf8StringView DerivedInterfaceName = UTF8TEXTVIEW("inherited_method_derived_interface");
+const FUtf8StringView DerivedInterfaceClassName = UTF8TEXTVIEW("inherited_method_derived_interface_class");
+
+// A method as seen from Class, and the class or interface whose UFunction it resolves to. An empty Definer means
+// no UFunction exists for the method: it is abstract or takes parameters.
+struct FMethodResolution
+{
+	FUtf8StringView Class;
+	FUtf8StringView Method;
+	FUtf8StringView Definer;
+};
+
+const FMethodResolution MethodResolutions[] = {
+	{InterfaceName, UTF8TEXTVIEW("InterfaceMethod"), InterfaceName},
+	{InterfaceName, UTF8TEXTVIEW("OverriddenInterfaceMethod"), InterfaceName},
+	{InterfaceName, UTF8TEXTVIEW("AbstractInterfaceMethod"), {}},
+
+	{BaseName, UTF8TEXTVIEW("InterfaceMethod"), InterfaceName},
+	{BaseName, UTF8TEXTVIEW("OverriddenInterfaceMethod"), BaseName},
+	{BaseName, UTF8TEXTVIEW("AbstractInterfaceMethod"), BaseName},
+	{BaseName, UTF8TEXTVIEW("BaseMethod"), BaseName},
+	{BaseName, UTF8TEXTVIEW("OverriddenMethod"), BaseName},
+	{BaseName, UTF8TEXTVIEW("GrandchildOverriddenMethod"), BaseName},
+	{BaseName, UTF8TEXTVIEW("ParamMethod"), {}},
+
+	{ChildName, UTF8TEXTVIEW("InterfaceMethod"), InterfaceName},
+	{ChildName, UTF8TEXTVIEW("OverriddenInterfaceMethod"), BaseName},
+	{ChildName, UTF8TEXTVIEW("AbstractInterfaceMethod"), ChildName},
+	{ChildName, UTF8TEXTVIEW("BaseMethod"), BaseName},
+	{ChildName, UTF8TEXTVIEW("OverriddenMethod"), ChildName},
+	{ChildName, UTF8TEXTVIEW("GrandchildOverriddenMethod"), BaseName},
+	{ChildName, UTF8TEXTVIEW("ParamMethod"), {}},
+
+	{GrandchildName, UTF8TEXTVIEW("InterfaceMethod"), InterfaceName},
+	{GrandchildName, UTF8TEXTVIEW("OverriddenInterfaceMethod"), BaseName},
+	{GrandchildName, UTF8TEXTVIEW("AbstractInterfaceMethod"), ChildName},
+	{GrandchildName, UTF8TEXTVIEW("BaseMethod"), BaseName},
+	{GrandchildName, UTF8TEXTVIEW("OverriddenMethod"), ChildName},
+	{GrandchildName, UTF8TEXTVIEW("GrandchildOverriddenMethod"), GrandchildName},
+
+	{IntroducedInterfaceName, UTF8TEXTVIEW("IntroducedMethod"), IntroducedInterfaceName},
+	{IntroducedInterfaceName, UTF8TEXTVIEW("IntroducedAbstractMethod"), {}},
+
+	{IntroducingChildName, UTF8TEXTVIEW("IntroducedMethod"), IntroducedInterfaceName},
+	{IntroducingChildName, UTF8TEXTVIEW("IntroducedAbstractMethod"), IntroducingChildName},
+	{IntroducingChildName, UTF8TEXTVIEW("InterfaceMethod"), InterfaceName},
+	{IntroducingChildName, UTF8TEXTVIEW("AbstractInterfaceMethod"), BaseName},
+	{IntroducingChildName, UTF8TEXTVIEW("BaseMethod"), BaseName},
+
+	{DerivedInterfaceName, UTF8TEXTVIEW("DerivedInterfaceMethod"), DerivedInterfaceName},
+	{DerivedInterfaceName, UTF8TEXTVIEW("InterfaceMethod"), InterfaceName},
+	{DerivedInterfaceName, UTF8TEXTVIEW("AbstractInterfaceMethod"), {}},
+
+	{DerivedInterfaceClassName, UTF8TEXTVIEW("DerivedInterfaceMethod"), DerivedInterfaceName},
+	{DerivedInterfaceClassName, UTF8TEXTVIEW("InterfaceMethod"), InterfaceName},
+	{DerivedInterfaceClassName, UTF8TEXTVIEW("OverriddenInterfaceMethod"), InterfaceName},
+	{DerivedInterfaceClassName, UTF8TEXTVIEW("AbstractInterfaceMethod"), DerivedInterfaceClassName},
+};
+
+// A method seen from Class, overridden by Overrider, whose UFunction should shadow the one declared by Overridden.
+struct FMethodOverride
+{
+	FUtf8StringView Class;
+	FUtf8StringView Method;
+	FUtf8StringView Overrider;
+	FUtf8StringView Overridden;
+};
+
+const FMethodOverride MethodOverrides[] = {
+	{BaseName, UTF8TEXTVIEW("OverriddenInterfaceMethod"), BaseName, InterfaceName},
+	{ChildName, UTF8TEXTVIEW("OverriddenMethod"), ChildName, BaseName},
+	{ChildName, UTF8TEXTVIEW("AbstractInterfaceMethod"), ChildName, BaseName},
+	{GrandchildName, UTF8TEXTVIEW("OverriddenMethod"), ChildName, BaseName},
+	{GrandchildName, UTF8TEXTVIEW("AbstractInterfaceMethod"), ChildName, BaseName},
+	{GrandchildName, UTF8TEXTVIEW("GrandchildOverriddenMethod"), GrandchildName, BaseName},
+};
+
+UClass* FindVerseClass(const FUtf8StringView VerseName)
+{
+	const FString PathSuffix = TEXT("/") + FString(VerseName);
+	for (TObjectIterator<UVerseClass> ClassIt; ClassIt; ++ClassIt)
+	{
+		if (ClassIt->Class.Get() == nullptr)
+		{
+			continue;
+		}
+		const UE::Core::FVersePath VersePath = ClassIt->GetVersePath();
+		if (VersePath.IsValid() && VersePath.ToString().EndsWith(PathSuffix, ESearchCase::CaseSensitive))
+		{
+			return *ClassIt;
+		}
+	}
+	return nullptr;
+}
+
+// Matches MethodName as a whole segment of a procedure name, e.g. "(/Path/class:)MethodName".
+bool IsProcedureForMethod(const FUtf8StringView ProcedureName, const FUtf8StringView MethodName)
+{
+	for (int32 Index = ProcedureName.Find(MethodName); Index != INDEX_NONE; Index = ProcedureName.Find(MethodName, Index + 1))
+	{
+		const int32 End = Index + MethodName.Len();
+		const bool bStartsSegment = Index == 0 || ProcedureName[Index - 1] == ')';
+		const bool bEndsSegment = End == ProcedureName.Len() || ProcedureName[End] == '(';
+		if (bStartsSegment && bEndsSegment)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+// Finds the UVerseFunction declared on Class itself, excluding supers and interfaces, that calls MethodName.
+UVerseFunction* FindOwnFunction(const UClass* Class, const FUtf8StringView MethodName)
+{
+	for (TFieldIterator<UVerseFunction> FunctionIt(Class, EFieldIterationFlags::None); FunctionIt; ++FunctionIt)
+	{
+		const Verse::VFunction* const Callee = FunctionIt->Callee.Get();
+		if (Callee == nullptr)
+		{
+			continue;
+		}
+		if (const Verse::VProcedure* const Procedure = Callee->Procedure.Get().DynamicCast<Verse::VProcedure>())
+		{
+			if (IsProcedureForMethod(Procedure->Name->AsStringView(), MethodName))
+			{
+				return *FunctionIt;
+			}
+		}
+	}
+	return nullptr;
+}
+
+FString DescribeMethod(const FUtf8StringView Class, const FUtf8StringView Method)
+{
+	return FString::Printf(TEXT("%s.%s"), *FString(Class), *FString(Method));
+}
+} // namespace InheritedMethodUFunctionTests
 #endif // WITH_VERSE_VM
 
 verse::function_type GetFunctionTestLibFunction()
@@ -637,6 +786,93 @@ void FExecutionResultTestFixture::Define()
 		});
 #endif // WITH_VERSE_VM
 	});
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	Describe("VClass UFunction creation for inherited methods", [this]() {
+		const auto FindTestClass = [this](const FUtf8StringView VerseName) {
+			UClass* const Class = InheritedMethodUFunctionTests::FindVerseClass(VerseName);
+			TestNotNull(FString::Printf(TEXT("%s has a UClass"), *FString(VerseName)), Class);
+			return Class;
+		};
+
+		const auto FindTestFunction = [this, FindTestClass](const FUtf8StringView ClassName, const FUtf8StringView Method) -> UVerseFunction* {
+			const UClass* const Class = FindTestClass(ClassName);
+			if (Class == nullptr)
+			{
+				return nullptr;
+			}
+			UVerseFunction* const Function = InheritedMethodUFunctionTests::FindOwnFunction(Class, Method);
+			TestNotNull(InheritedMethodUFunctionTests::DescribeMethod(ClassName, Method) + TEXT(" has its own UFunction"), Function);
+			return Function;
+		};
+
+		It("should create a UFunction only on the class or interface that defines the method", [this, FindTestClass]() {
+			using namespace InheritedMethodUFunctionTests;
+
+			for (const FMethodResolution& Resolution : MethodResolutions)
+			{
+				const UClass* const Class = FindTestClass(Resolution.Class);
+				if (Class == nullptr)
+				{
+					continue;
+				}
+
+				const FString What = DescribeMethod(Resolution.Class, Resolution.Method);
+				const UVerseFunction* const Function = FindOwnFunction(Class, Resolution.Method);
+				if (Resolution.Definer.Equals(Resolution.Class, ESearchCase::CaseSensitive))
+				{
+					TestNotNull(What + TEXT(" has its own UFunction"), Function);
+				}
+				else
+				{
+					TestNull(What + TEXT(" has no UFunction of its own"), Function);
+				}
+			}
+		});
+
+		It("should resolve an inherited method to the UFunction of the class or interface that defines it", [this, FindTestClass, FindTestFunction]() {
+			using namespace InheritedMethodUFunctionTests;
+
+			for (const FMethodResolution& Resolution : MethodResolutions)
+			{
+				if (Resolution.Definer.IsEmpty() || Resolution.Definer.Equals(Resolution.Class, ESearchCase::CaseSensitive))
+				{
+					continue;
+				}
+
+				const UClass* const Class = FindTestClass(Resolution.Class);
+				const UVerseFunction* const DefinerFunction = FindTestFunction(Resolution.Definer, Resolution.Method);
+				if (Class == nullptr || DefinerFunction == nullptr)
+				{
+					continue;
+				}
+
+				TestTrue(FString::Printf(TEXT("%s resolves to %s"), *DescribeMethod(Resolution.Class, Resolution.Method), *FString(Resolution.Definer)),
+					Class->FindFunctionByName(DefinerFunction->GetFName()) == DefinerFunction);
+			}
+		});
+
+		It("should resolve the name of an overridden method's UFunction to the override", [this, FindTestClass, FindTestFunction]() {
+			using namespace InheritedMethodUFunctionTests;
+
+			for (const FMethodOverride& Override : MethodOverrides)
+			{
+				const UClass* const Class = FindTestClass(Override.Class);
+				const UVerseFunction* const OverriderFunction = FindTestFunction(Override.Overrider, Override.Method);
+				const UVerseFunction* const OverriddenFunction = FindTestFunction(Override.Overridden, Override.Method);
+				if (Class == nullptr || OverriderFunction == nullptr || OverriddenFunction == nullptr)
+				{
+					continue;
+				}
+
+				TestTrue(FString::Printf(TEXT("%s calls a different method than %s"), *DescribeMethod(Override.Overrider, Override.Method), *DescribeMethod(Override.Overridden, Override.Method)),
+					OverriderFunction->Callee.Get() != OverriddenFunction->Callee.Get());
+				TestTrue(FString::Printf(TEXT("%s resolves the name of %s to %s"), *FString(Override.Class), *DescribeMethod(Override.Overridden, Override.Method), *FString(Override.Overrider)),
+					Class->FindFunctionByName(OverriddenFunction->GetFName()) == OverriderFunction);
+			}
+		});
+	});
+#endif // WITH_VERSE_VM
 
 	Describe("Instantiating script objects in native code", [this]() {
 		It("should initialize said object with the expected member value", [this]() {

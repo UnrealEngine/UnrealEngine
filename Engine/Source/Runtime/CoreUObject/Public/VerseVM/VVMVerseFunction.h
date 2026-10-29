@@ -122,6 +122,7 @@ public:
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	COREUOBJECT_API static FName GetUFunctionFName(Verse::VFunction& Callee);
 
+	UPROPERTY()
 	Verse::TWriteBarrier<Verse::VFunction> Callee;
 #endif
 

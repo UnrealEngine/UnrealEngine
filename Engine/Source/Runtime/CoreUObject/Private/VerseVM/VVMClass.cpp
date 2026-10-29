@@ -735,7 +735,11 @@ VShape* VClass::CreateShapeForUStruct(
 					EntryValue = FunctionsByName.FindOrAdd(Entry.Name->AsStringView(), EntryValue);
 				}
 
-				CreateFunction(Entry);
+				// Inherited methods resolve through the UFunction of the super class or interface that defines them.
+				if (&Class == this)
+				{
+					CreateFunction(Entry);
+				}
 				ShapeFields.Add({Context, *Entry.Name}, VShape::VEntry::Constant(Context, EntryValue));
 			}
 			else if (Entry.Value.Get().IsCellOfType<VAccessor>())
