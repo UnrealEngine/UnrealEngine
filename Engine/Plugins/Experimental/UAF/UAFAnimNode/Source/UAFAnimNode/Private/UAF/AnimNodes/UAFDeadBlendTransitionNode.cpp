@@ -79,7 +79,7 @@ namespace UE::UAF
 
 		if (UpdateStage == 0)
 		{
-			PrevDeltaTime = Context.GetDeltaTime();
+			PrevDeltaTime = GetTransitionDeltaTime(Context);
 
 			// Store and then re-load Source and Target poses into "Prev" buffers and set blend weight
 			PoseRecordOps.Get<0>().SetPoseSnapshot(&PrevTarget);
@@ -92,7 +92,7 @@ namespace UE::UAF
 		}
 		else if (UpdateStage == 1)
 		{
-			CurrDeltaTime = Context.GetDeltaTime();
+			CurrDeltaTime = GetTransitionDeltaTime(Context);
 
 			// Store and then re-load Source and Target poses into "Curr" buffers and set blend weight
 			PoseRecordOps.Get<0>().SetPoseSnapshot(&CurrTarget);

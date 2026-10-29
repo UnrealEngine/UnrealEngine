@@ -84,6 +84,11 @@ namespace UE::UAF
 		UE_API float GetSourceWeight() const;
 		UE_API float GetTargetWeight() const;
 
+		// Returns how far the transition advances this update
+		// A negative play rate plays the source and target backwards, but the transition always moves towards its
+		// target or it would never complete. A play rate of zero freezes it along with its source and target.
+		static float GetTransitionDeltaTime(const FUAFAnimGraphUpdateContext& Context);
+
 		// Sets the pose we transition away from, an invalid pointer clears it
 		UE_API void SetSource(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& NewSource);
 
@@ -165,6 +170,11 @@ namespace UE::UAF
 	inline bool FUAFTimedTransitionNode::IsComplete() const
 	{
 		return TimeRemaining <= 0.0f;
+	}
+
+	inline float FUAFTimedTransitionNode::GetTransitionDeltaTime(const FUAFAnimGraphUpdateContext& Context)
+	{
+		return FMath::Abs(Context.GetDeltaTime());
 	}
 }
 

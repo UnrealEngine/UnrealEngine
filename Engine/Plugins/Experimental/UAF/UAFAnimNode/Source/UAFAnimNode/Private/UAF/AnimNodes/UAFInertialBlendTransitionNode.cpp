@@ -64,13 +64,13 @@ namespace UE::UAF
 
 		if (UpdateStage == 0)
 		{
-			PrevDeltaTime = Context.GetDeltaTime();
+			PrevDeltaTime = GetTransitionDeltaTime(Context);
 
 			UpdateStage++;
 		}
 		else if (UpdateStage == 1)
 		{
-			CurrDeltaTime = Context.GetDeltaTime();
+			CurrDeltaTime = GetTransitionDeltaTime(Context);
 
 			// Set the Duration and time elapsed accouting for the missed frame
 			const float InertializationDuration = FMath::Max(Duration - PrevDeltaTime, 0.0f);

@@ -9,6 +9,8 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodeCore/UAFBlendOutModifierNode.h"
+#include "UAF/AnimNodes/UAFDeadBlendTransitionNode.h"
+#include "UAF/AnimNodes/UAFInertialBlendTransitionNode.h"
 #include "UAF/AnimNodes/UAFSimpleTransitionNode.h"
 #include "UAF/AnimNodes/UAFTimedTransitionNode.h"
 #include "UAF/AnimNodes/Montage/UAFMontageBlendTransitionNode.h"
@@ -700,6 +702,175 @@ TEST_CASE("UpdateGraph.CompletedTransitionHasNoSource", "[UAF][UAFAnimNode][unit
 		Source = nullptr;
 		Target = nullptr;
 		Transition = nullptr;
+	}
+}
+
+namespace UE::UAF::UpdateGraphTests
+{
+	// Updates the graph as if an ancestor scaled its play rate
+	static void UpdateGraphAtPlayRate(FUAFAnimNode& Root, FUAFAnimNodeReferenceCollector& GCReferences, float DeltaTime, float PlayRate)
+	{
+		FUAFAnimGraphUpdateContext Context(nullptr, nullptr, GCReferences, DeltaTime);
+		Context.PushPlayRate(PlayRate);
+		UpdateGraph(Context, Root);
+		Context.PopPlayRate();
+	}
+
+	// Child index of the target in a timed transition
+	static constexpr int32 TransitionTargetChildIndex = 1;
+}
+
+// A negative play rate plays the source and target backwards, but the transition still has to move
+// forward or it never completes.
+TEST_CASE("UpdateGraph.TimedTransitionCompletesWithNegativePlayRate", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::UpdateGraphTests;
+
+	FUAFAnimNodeReferenceCollector GCReferences;
+
+	FNodeTrace Trace;
+	FUAFAnimNodePtr Transition;
+	FUAFAnimNodePtr Source;
+	FUAFAnimNodePtr Target;
+
+	constexpr float Duration = 0.1f;
+	constexpr float DeltaTime = 0.06f;
+
+	{
+		FUAFAnimGraphUpdateContext Context(nullptr, nullptr, GCReferences, 0.0f);
+
+		Source = MakeAnimNode<FTestNode>(Context, 1, Trace);
+		Target = MakeAnimNode<FTestNode>(Context, 2, Trace);
+
+		Transition = MakeAnimNode<FUAFSimpleTransitionNode>(
+			Context, Source, Target, Duration, EAlphaBlendOption::Linear, EUAFTimedTransitionPhaseSync::None);
+	}
+
+	IUAFTransitionNode* TransitionNode = Cast<IUAFTransitionNode>(Transition.GetReference());
+	REQUIRE(TransitionNode != nullptr);
+
+	UpdateGraphAtPlayRate(*Transition, GCReferences, DeltaTime, -1.0f);
+
+	CHECK_FALSE(TransitionNode->IsComplete());
+	CHECK(FMath::IsNearlyEqual(Transition->GetChildBlendWeight(TransitionTargetChildIndex), DeltaTime / Duration, UE_KINDA_SMALL_NUMBER));
+
+	UpdateGraphAtPlayRate(*Transition, GCReferences, DeltaTime, -1.0f);
+
+	CHECK(TransitionNode->IsComplete());
+	CHECK_EQUAL(TransitionNode->GetTarget(), Target);
+
+	// Graph destruction
+	{
+		FUAFAnimGraphUpdateContext Context(nullptr, nullptr, GCReferences, 0.0f);
+		Source = nullptr;
+		Target = nullptr;
+		Transition = nullptr;
+	}
+}
+
+// A play rate of zero freezes the transition along with its source and target. It resumes where it left
+// off once time flows again.
+TEST_CASE("UpdateGraph.TimedTransitionFreezesWithZeroPlayRate", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::UpdateGraphTests;
+
+	FUAFAnimNodeReferenceCollector GCReferences;
+
+	FNodeTrace Trace;
+	FUAFAnimNodePtr Transition;
+	FUAFAnimNodePtr Source;
+	FUAFAnimNodePtr Target;
+
+	constexpr float Duration = 0.1f;
+	constexpr float DeltaTime = 0.06f;
+
+	{
+		FUAFAnimGraphUpdateContext Context(nullptr, nullptr, GCReferences, 0.0f);
+
+		Source = MakeAnimNode<FTestNode>(Context, 1, Trace);
+		Target = MakeAnimNode<FTestNode>(Context, 2, Trace);
+
+		Transition = MakeAnimNode<FUAFSimpleTransitionNode>(
+			Context, Source, Target, Duration, EAlphaBlendOption::Linear, EUAFTimedTransitionPhaseSync::None);
+	}
+
+	IUAFTransitionNode* TransitionNode = Cast<IUAFTransitionNode>(Transition.GetReference());
+	REQUIRE(TransitionNode != nullptr);
+
+	for (int32 UpdateIndex = 0; UpdateIndex < 3; ++UpdateIndex)
+	{
+		UpdateGraphAtPlayRate(*Transition, GCReferences, DeltaTime, 0.0f);
+
+		CHECK_FALSE(TransitionNode->IsComplete());
+		CHECK_EQUAL(Transition->GetChildBlendWeight(TransitionTargetChildIndex), 0.0f);
+	}
+
+	UpdateGraphAtPlayRate(*Transition, GCReferences, DeltaTime, 1.0f);
+
+	CHECK_FALSE(TransitionNode->IsComplete());
+	CHECK(FMath::IsNearlyEqual(Transition->GetChildBlendWeight(TransitionTargetChildIndex), DeltaTime / Duration, UE_KINDA_SMALL_NUMBER));
+
+	UpdateGraphAtPlayRate(*Transition, GCReferences, DeltaTime, 1.0f);
+
+	CHECK(TransitionNode->IsComplete());
+
+	// Graph destruction
+	{
+		FUAFAnimGraphUpdateContext Context(nullptr, nullptr, GCReferences, 0.0f);
+		Source = nullptr;
+		Target = nullptr;
+		Transition = nullptr;
+	}
+}
+
+// The dead blend and inertial transitions estimate pose velocities from the time between the poses they
+// record. A backwards pose still moves forward in time, so that delta must stay positive or the velocities
+// point the wrong way.
+TEST_CASE("UpdateGraph.PoseRecordingTransitionsUsePositiveDeltaTimeWithNegativePlayRate", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::UpdateGraphTests;
+
+	FUAFAnimNodeReferenceCollector GCReferences;
+
+	FNodeTrace Trace;
+	FUAFAnimNodePtr DeadBlend;
+	FUAFAnimNodePtr Inertial;
+
+	constexpr float Duration = 1.0f;
+	constexpr float DeltaTime = 0.033f;
+
+	{
+		FUAFAnimGraphUpdateContext Context(nullptr, nullptr, GCReferences, 0.0f);
+
+		DeadBlend = MakeAnimNode<FUAFDeadBlendTransitionNode>(
+			Context, MakeAnimNode<FTestNode>(Context, 1, Trace), MakeAnimNode<FTestNode>(Context, 2, Trace), Duration, EAlphaBlendOption::Linear);
+		Inertial = MakeAnimNode<FUAFInertialBlendTransitionNode>(
+			Context, MakeAnimNode<FTestNode>(Context, 3, Trace), MakeAnimNode<FTestNode>(Context, 4, Trace), Duration);
+	}
+
+	// The first update records the previous pose, the second records the current pose
+	for (int32 UpdateIndex = 0; UpdateIndex < 2; ++UpdateIndex)
+	{
+		UpdateGraphAtPlayRate(*DeadBlend, GCReferences, DeltaTime, -1.0f);
+		UpdateGraphAtPlayRate(*Inertial, GCReferences, DeltaTime, -1.0f);
+	}
+
+	const FUAFDeadBlendTransitionNode* DeadBlendNode = static_cast<const FUAFDeadBlendTransitionNode*>(DeadBlend.GetReference());
+	CHECK_EQUAL(DeadBlendNode->PrevDeltaTime, DeltaTime);
+	CHECK_EQUAL(DeadBlendNode->CurrDeltaTime, DeltaTime);
+
+	const FUAFInertialBlendTransitionNode* InertialNode = static_cast<const FUAFInertialBlendTransitionNode*>(Inertial.GetReference());
+	CHECK_EQUAL(InertialNode->PrevDeltaTime, DeltaTime);
+	CHECK_EQUAL(InertialNode->CurrDeltaTime, DeltaTime);
+
+	// Graph destruction
+	{
+		FUAFAnimGraphUpdateContext Context(nullptr, nullptr, GCReferences, 0.0f);
+		DeadBlend = nullptr;
+		Inertial = nullptr;
 	}
 }
 
