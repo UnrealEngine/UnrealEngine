@@ -525,8 +525,8 @@ public:
 	/** Get the best wrapped type for the given delegate signature */
 	PyTypeObject* GetWrappedDelegateType(const UFunction* InDelegateSignature) const;
 
-	/** Generate stub Python code for our wrapped types */
-	void GenerateStubCodeForWrappedTypes(const EPyOnlineDocsFilterFlags InDocGenFlags = EPyOnlineDocsFilterFlags::IncludeNone) const;
+	/** Generate stub Python code for our wrapped types. Returns false if the stub file could not be written. */
+	bool GenerateStubCodeForWrappedTypes(const EPyOnlineDocsFilterFlags InDocGenFlags = EPyOnlineDocsFilterFlags::IncludeNone) const;
 
 	void Shutdown();
 

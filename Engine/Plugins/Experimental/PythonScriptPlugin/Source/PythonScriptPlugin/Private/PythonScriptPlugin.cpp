@@ -1639,23 +1639,6 @@ bool FPythonScriptPlugin::InitializePython()
 		// Initialize the "core" module
 		PyCore::InitializeModule();
 
-		// Add generate_stub_file() to the "core" module, before importing it below, so the hoist
-		// into "unreal" picks it up immediately rather than depending on some later, incidental
-		// OnModuleDirtied() re-hoist. Lives here (rather than in PyCore.cpp) since it's a thin
-		// wrapper around RequestStubCodeGeneration(), which stays private to this class.
-		{
-			static PyMethodDef PythonScriptPluginMethods[] = {
-				{ "generate_stub_file", PyCFunctionCast(&FPythonScriptPlugin::GenerateStubFile), METH_NOARGS, "generate_stub_file() -> None -- request an on-demand (re)write of the unreal.py API stub to <Project>/Intermediate/PythonStub; returns immediately, before the write happens - poll for the file rather than assuming it exists" },
-				{ nullptr, nullptr, 0, nullptr }
-			};
-
-			PyGenUtil::FNativePythonModule NativePythonModule;
-			NativePythonModule.PyModule = PyImport_AddModule("_unreal_core");
-			NativePythonModule.PyModuleMethods = PythonScriptPluginMethods;
-			PyModule_AddFunctions(NativePythonModule.PyModule, PythonScriptPluginMethods);
-			FPyWrapperTypeRegistry::Get().RegisterNativePythonModule(MoveTemp(NativePythonModule));
-		}
-
 		// Import the "core" module
 		ImportUnrealModule(TEXT("core"));
 
@@ -1955,6 +1938,7 @@ void FPythonScriptPlugin::ShutdownPython()
 	bHasTicked = false;
 	bIsEnabled = false;
 	bForceNextStubCodeGeneration = false;
+	bIsStubFileCurrent = false;
 }
 
 void FPythonScriptPlugin::RequestStubCodeGeneration(bool bForce)
@@ -1964,6 +1948,10 @@ void FPythonScriptPlugin::RequestStubCodeGeneration(bool bForce)
 	{
 		return;
 	}
+
+	// Every request means the API may have changed since the last write. Outside developer mode the
+	// non-forced requests are skipped, which correctly leaves the stub marked out of date.
+	bIsStubFileCurrent = false;
 
 	// Sticky: if any request since the last flush wanted to bypass the developer-mode gate,
 	// honor that when the ticker finally fires, even if it was rescheduled by a later,
@@ -2008,7 +1996,7 @@ void FPythonScriptPlugin::GenerateStubCode()
 	if ((IsDeveloperModeEnabled() || bForce) && GIsEditor && !IsRunningCommandlet())
 	{
 		// Generate stub code if developer mode is enabled, or an on-demand caller forced it
-		FPyWrapperTypeRegistry::Get().GenerateStubCodeForWrappedTypes();
+		bIsStubFileCurrent = FPyWrapperTypeRegistry::Get().GenerateStubCodeForWrappedTypes();
 	}
 }
 
@@ -2026,16 +2014,6 @@ void FPythonScriptPlugin::GetStartupScriptPaths(TArray<FString>& OutPaths) const
 	{
 		return ScriptOwnedPaths.Contains(Path) && !FindContentModuleForPythonPath(Path);
 	});
-}
-
-PyObject* FPythonScriptPlugin::GenerateStubFile(PyObject* InSelf)
-{
-	// Route through the same deferred/debounced path used for automatic requests (module load/unload,
-	// editor startup), so this never walks the type registry while a module's wrapped types are
-	// mid-load or mid-orphan. Forced, since an explicit on-demand call should not require developer mode.
-	FPythonScriptPlugin::Get()->RequestStubCodeGeneration(/*bForce*/true);
-
-	Py_RETURN_NONE;
 }
 
 PyObject* FPythonScriptPlugin::OnPythonGarbageCollection(PyObject* InSelf, PyObject* InArgs)

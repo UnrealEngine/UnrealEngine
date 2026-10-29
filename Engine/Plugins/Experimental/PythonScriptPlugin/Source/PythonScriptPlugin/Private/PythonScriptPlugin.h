@@ -17,6 +17,7 @@
 #include "Templates/RefCounting.h"
 #include "HAL/IConsoleManager.h"
 #include "Framework/Commands/InputChord.h"
+#include <atomic>
 #if WITH_EDITOR
 #include "Kismet2/EnumEditorUtils.h"
 #include "Kismet2/StructureEditorUtils.h"
@@ -235,6 +236,21 @@ public:
 	PyObject* GetDefaultLocalDict()  { return PyDefaultLocalDict.Get();  }
 	PyObject* GetConsoleGlobalDict() { return PyConsoleGlobalDict.Get(); }
 	PyObject* GetConsoleLocalDict()  { return PyConsoleLocalDict.Get();  }
+
+	/**
+	 * Request a (re)write of the unreal.py API stub after a short debounce. Without bForce the
+	 * request only writes the stub while developer mode is enabled.
+	 */
+	void RequestStubCodeGeneration(bool bForce = false);
+
+	/**
+	 * True if the stub was written this session and no module has loaded or unloaded since. Blueprint
+	 * types in the stub are a snapshot from that write, as they are with developer mode enabled.
+	 */
+	bool IsStubFileCurrent() const
+	{
+		return bIsStubFileCurrent;
+	}
 #endif	// WITH_PYTHON
 
 protected:
@@ -254,13 +270,7 @@ private:
 
 	void ShutdownPython();
 
-	void RequestStubCodeGeneration(bool bForce = false);
-
 	void GenerateStubCode();
-
-	/** unreal.generate_stub_file() -- request stub generation on demand, bypassing the developer-mode
-	    gate but still going through the same deferred/debounced path as automatic requests. */
-	static PyObject* GenerateStubFile(PyObject* InSelf);
 
 	/** unreal.__getattr__ (PEP 562): only reached for names the module doesn't have */
 	static PyObject* UnrealModuleGetAttr(PyObject* InSelf, PyObject* InName);
@@ -494,6 +504,8 @@ private:
 	FTSTicker::FDelegateHandle TickOnceHandle;
 	FTSTicker::FDelegateHandle ModuleDelayedHandle;
 	bool bForceNextStubCodeGeneration = false;
+	/** A stub left on disk by a previous session (possibly a different build) never counts as current. Atomic since Python may query it off the game thread. */
+	std::atomic<bool> bIsStubFileCurrent = false;
 	TArray<FString> DeferredCommands;
 
 #if WITH_EDITOR

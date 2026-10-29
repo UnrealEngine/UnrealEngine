@@ -2126,6 +2126,20 @@ PyObject* CollectGarbage(PyObject* InSelf)
 	Py_RETURN_NONE;
 }
 
+PyObject* GenerateStubFile(PyObject* InSelf)
+{
+	// Goes through the same debounced path as automatic requests, so the type registry is never walked
+	// while a module's wrapped types are mid-load or mid-orphan. Forced, so it does not need developer mode.
+	FPythonScriptPlugin::Get()->RequestStubCodeGeneration(/*bForce*/true);
+
+	Py_RETURN_NONE;
+}
+
+PyObject* IsStubFileCurrent(PyObject* InSelf)
+{
+	return PyConversion::Pythonize(FPythonScriptPlugin::Get()->IsStubFileCurrent());
+}
+
 PyObject* GetTypeFromClass(PyObject* InSelf, PyObject* InArgs)
 {
 	PyObject* PyObj = nullptr;
@@ -2586,6 +2600,8 @@ PyMethodDef PyCoreMethods[] = {
 	{ "generate_enum", PyCFunctionCast(&GenerateEnum), METH_VARARGS, "generate_enum(enum_type: type, meta: Mapping[str, object] = None) -> None -- generate an Unreal enum for the given Python type, optionally applying enum meta-data" },
 	{ "flush_generated_type_reinstancing", PyCFunctionCast(&FlushGeneratedTypeReinstancing), METH_NOARGS, "flush_generated_type_reinstancing() -> None -- flush any pending reinstancing requests for Python generated types" },
 	{ "collect_garbage", PyCFunctionCast(&CollectGarbage), METH_NOARGS, "collect_garbage() -> None -- run Unreal garbage collection" },
+	{ "generate_stub_file", PyCFunctionCast(&GenerateStubFile), METH_NOARGS, "generate_stub_file() -> None -- request an on-demand (re)write of the unreal.py API stub to <Project>/Intermediate/PythonStub; returns immediately, before the write happens - poll is_stub_file_current() rather than assuming it is done" },
+	{ "is_stub_file_current", PyCFunctionCast(&IsStubFileCurrent), METH_NOARGS, "is_stub_file_current() -> bool -- True if the unreal.py API stub was written during this editor session and no module has loaded or unloaded since; a stub left by an earlier session (possibly an older build) is not current. Blueprint types in the stub are a snapshot from the last write" },
 	{ "get_type_from_class", PyCFunctionCast(&GetTypeFromClass), METH_VARARGS, "get_type_from_class(class_: Class) -> type -- get the best matching Python type for the given Unreal class" },
 	{ "get_type_from_struct", PyCFunctionCast(&GetTypeFromStruct), METH_VARARGS, "get_type_from_struct(struct: Struct) -> type -- get the best matching Python type for the given Unreal struct" },
 	{ "get_type_from_enum", PyCFunctionCast(&GetTypeFromEnum), METH_VARARGS, "get_type_from_enum(enum: Enum) -> type -- get the best matching Python type for the given Unreal enum" },

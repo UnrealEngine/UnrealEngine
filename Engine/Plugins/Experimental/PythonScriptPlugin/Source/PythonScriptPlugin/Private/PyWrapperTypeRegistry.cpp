@@ -3519,7 +3519,7 @@ void FPyWrapperTypeRegistry::GatherWrappedTypesForPropertyReferences(const FProp
 	}
 }
 
-void FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocsFilterFlags InDocGenFlags) const
+bool FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocsFilterFlags InDocGenFlags) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes)
 
@@ -3865,14 +3865,23 @@ void FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocs
 	}
 
 	const FString PythonSourceFilename = FPaths::ConvertRelativePathToFull(FPaths::ProjectIntermediateDir()) / TEXT("PythonStub") / TEXT("unreal.py");
-	PythonScript.SaveFile(*PythonSourceFilename);
-	UE_LOGF(LogPython, Display, "  ...generated: %ls", *PythonSourceFilename);
+	const bool bSaved = PythonScript.SaveFile(*PythonSourceFilename);
+	if (bSaved)
+	{
+		UE_LOGF(LogPython, Display, "  ...generated: %ls", *PythonSourceFilename);
+	}
+	else
+	{
+		UE_LOGF(LogPython, Warning, "  ...failed to write: %ls", *PythonSourceFilename);
+	}
 
 	if (OnlineDocsWriter.IsValid())
 	{
 		// Generate Sphinx files used to generate static HTML for Python API docs.
 		OnlineDocsWriter->GenerateFiles(PythonSourceFilename);
 	}
+
+	return bSaved;
 }
 
 void FPyWrapperTypeRegistry::Shutdown()
