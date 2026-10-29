@@ -24,9 +24,54 @@ static TAutoConsoleVariable<int32> CVarGeometrySelectionManager_FullSelectionHov
 	TEXT("Use full selection hover highlights instead of simplified highlights")
 );
 
+static TAutoConsoleVariable<int32> CVarGeometrySelectionManager_VertexModeWireframe(
+	TEXT("modeling.Selection.VertexModeWireframe"),
+	1,
+	TEXT("Edges drawn with the selectable vertices in vertex selection mode. 0 = none, 1 = polygroup topology only, 2 = triangle and polygroup topology")
+);
+
 
 
 using namespace UE::Geometry;
+
+namespace GeometrySelectionManagerLocals
+{
+	void ClearSets(UPreviewGeometry* PreviewGeometry, const TArrayView<FString>& SetIdentifiers)
+	{
+		if (PreviewGeometry == nullptr)
+		{
+			return;
+		}
+		if (UPointSetComponent* PointSet = PreviewGeometry->FindPointSet(SetIdentifiers[0]))
+		{
+			PointSet->Clear();
+		}
+		if (ULineSetComponent* LineSet = PreviewGeometry->FindLineSet(SetIdentifiers[1]))
+		{
+			LineSet->Clear();
+		}
+		if (UTriangleSetComponent* TriangleSet = PreviewGeometry->FindTriangleSet(SetIdentifiers[2]))
+		{
+			TriangleSet->Clear();
+		}
+	}
+
+	void ResetElementCaches(TArray<FGeometrySelectionElements>& ElementCaches, int32 NumTargets)
+	{
+		if (ElementCaches.Num() == NumTargets)
+		{
+			for (FGeometrySelectionElements& Elements : ElementCaches)
+			{
+				Elements.Reset();
+			}
+		}
+		else
+		{
+			ElementCaches.Reset();
+			ElementCaches.SetNum(NumTargets);
+		}
+	}
+}
 
 
 #define LOCTEXT_NAMESPACE "UGeometrySelectionManager"
@@ -1741,17 +1786,13 @@ void UGeometrySelectionManager::RevertChange(IGeometrySelectionChange* Change)
 
 void UGeometrySelectionManager::OnTargetGeometryModified(IGeometrySelector* Selector)
 {
-	CachedSelectableRenderElements.Reset();
-	CachedSelectionRenderElements.Reset();
-	CachedSoftSelectionRenderElements.Reset();
-	
-	CachedSelectableRenderElements.SetNum(ActiveTargetReferences.Num());
-	CachedSelectionRenderElements.SetNum(ActiveTargetReferences.Num());
-	CachedSoftSelectionRenderElements.SetNum(ActiveTargetReferences.Num());
+	GeometrySelectionManagerLocals::ResetElementCaches(CachedSelectableRenderElements, ActiveTargetReferences.Num());
+	GeometrySelectionManagerLocals::ResetElementCaches(CachedSelectionRenderElements, ActiveTargetReferences.Num());
+	GeometrySelectionManagerLocals::ResetElementCaches(CachedSoftSelectionRenderElements, ActiveTargetReferences.Num());
 
-	RemoveSets(UnselectedParams.Identifiers);
-	RemoveSets(SelectedParams.Identifiers);
-	RemoveSets(SoftSelectedParams.Identifiers);
+	GeometrySelectionManagerLocals::ClearSets(PreviewGeometry, UnselectedParams.Identifiers);
+	GeometrySelectionManagerLocals::ClearSets(PreviewGeometry, SelectedParams.Identifiers);
+	GeometrySelectionManagerLocals::ClearSets(PreviewGeometry, SoftSelectedParams.Identifiers);
 	
 	MarkRenderCachesDirty();
 	ClearActivePreview();
@@ -1903,6 +1944,20 @@ void UGeometrySelectionManager::RebuildSelectableRenderCache()
 		// Get full selection, according to the type and topo of AllElementSelection
 		Target->Selector->InitializeSelectionFromPredicate(AllElementSelection, [](FGeoSelectionID) -> bool { return true; }, IGeometrySelector::EInitializeSelectionMode::All, &Target->Selection);
 		Target->Selector->AccumulateSelectionElements(AllElementSelection, AllElements, true, EEnumerateSelectionMapping::FacesToEdges);
+
+		if (AllElementSelection.ElementType == EGeometryElementType::Vertex)
+		{
+			const int32 VertexModeWireframe = CVarGeometrySelectionManager_VertexModeWireframe.GetValueOnGameThread();
+			const bool bIsPolygroup = AllElementSelection.TopologyType == EGeometryTopologyType::Polygroup;
+			if ((bIsPolygroup && VertexModeWireframe >= 1) || (!bIsPolygroup && VertexModeWireframe >= 2))
+			{
+				FGeometrySelection WireframeSelection;
+				WireframeSelection.ElementType = bIsPolygroup ? EGeometryElementType::Edge : EGeometryElementType::Face;
+				WireframeSelection.TopologyType = AllElementSelection.TopologyType;
+				Target->Selector->InitializeSelectionFromPredicate(WireframeSelection, [](FGeoSelectionID) -> bool { return true; }, IGeometrySelector::EInitializeSelectionMode::All, &Target->Selection);
+				Target->Selector->AccumulateSelectionElements(WireframeSelection, AllElements, true, EEnumerateSelectionMapping::FacesToEdges);
+			}
+		}
 		
 		CreateOrUpdateAllSets(AllElements, UnselectedParams);
 	}

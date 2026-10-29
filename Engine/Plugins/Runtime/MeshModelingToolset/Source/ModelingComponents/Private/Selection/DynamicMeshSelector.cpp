@@ -941,7 +941,7 @@ void FBaseDynamicMeshSelector::AccumulateSelectionElements(const FGeometrySelect
 void FBaseDynamicMeshSelector::AccumulateSelectionElements(const FGeometrySelection& Selection, FGeometrySelectionElements& Elements, bool bTransformToWorld, const EEnumerateSelectionMapping Flags)
 {
 	const FTransform UseWorldTransform = GetLocalToWorldTransform();
-	const FTransform* ApplyTransform = (bTransformToWorld) ? &UseWorldTransform : nullptr;
+	const FTransform* ApplyTransform = (bTransformToWorld && !UseWorldTransform.Equals(FTransform::Identity, 0.0)) ? &UseWorldTransform : nullptr;
 
 	ToolSelectionUtil::AccumulateSelectionElements(
 		Elements,

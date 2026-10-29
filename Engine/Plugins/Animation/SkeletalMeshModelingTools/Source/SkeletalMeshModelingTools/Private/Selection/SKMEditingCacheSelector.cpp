@@ -633,7 +633,7 @@ void FSkeletalMeshEditingCacheSelector::AccumulateSelectionElements(
 	FGeometrySelection PreviewSelection = RemapSelectionToPreviewMesh(Selection, ActiveSubmeshMapping, FBaseDynamicMeshSelector::GetGroupTopology(), ERemapSelectionMode::SelectionOnly);
 
 	const FTransform UseWorldTransform = GetLocalToWorldTransform();
-	const FTransform* ApplyTransform = bTransformToWorld ? &UseWorldTransform : nullptr;
+	const FTransform* ApplyTransform = (bTransformToWorld && !UseWorldTransform.Equals(FTransform::Identity, 0.0)) ? &UseWorldTransform : nullptr;
 
 	ToolSelectionUtil::AccumulateSelectionElements(
 		Elements,
