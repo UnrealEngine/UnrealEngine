@@ -1943,6 +1943,26 @@ bool FStaticMeshSceneProxy::HasRayTracingRepresentation() const
 	return bHasRayTracingRepresentation;
 }
 
+ERayTracingPrimitiveFlags FStaticMeshSceneProxy::GetRayTracingPrimitiveFlags()
+{
+	ERayTracingPrimitiveFlags ResultFlags = FPrimitiveSceneProxy::GetRayTracingPrimitiveFlags();
+
+	if (EnumHasAnyFlags(ResultFlags, ERayTracingPrimitiveFlags::UnsupportedProxyType | ERayTracingPrimitiveFlags::Exclude))
+	{
+		return ResultFlags;
+	}
+
+	if (!EnumHasAnyFlags(ResultFlags, ERayTracingPrimitiveFlags::Dynamic)
+		&& RenderData != nullptr
+		&& RenderData->RayTracingProxy != nullptr
+		&& RenderData->RayTracingProxy->bUsingRenderingLODs)
+	{
+		ResultFlags |= ERayTracingPrimitiveFlags::ComputeLOD;
+	}
+
+	return ResultFlags;
+}
+
 TArray<FRayTracingGeometry*> FStaticMeshSceneProxy::GetStaticRayTracingGeometries() const
 {
 	if (bSupportRayTracing)

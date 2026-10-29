@@ -1504,8 +1504,6 @@ namespace RayTracing
 					FLODMask LODToRender = ComputeLODForMeshes(SceneInfo->StaticMeshRelevances, View, Bounds.BoxSphereBounds.Origin, Bounds.BoxSphereBounds.SphereRadius, ForcedLODLevel, MeshScreenSizeSquared, CurFirstLODIdx, LODScale, true);
 
 					LODIndex = LODToRender.GetRayTracedLOD();
-
-					// TODO: Handle !RayTracingProxy->bUsingRenderingLODs
 				}
 
 				if (EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::CacheInstances))

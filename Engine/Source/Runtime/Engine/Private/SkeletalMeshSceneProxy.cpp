@@ -1205,6 +1205,25 @@ bool FSkeletalMeshSceneProxy::HasRayTracingRepresentation() const
 	return bHasRayTracingRepresentation;
 }
 
+ERayTracingPrimitiveFlags FSkeletalMeshSceneProxy::GetRayTracingPrimitiveFlags()
+{
+	ERayTracingPrimitiveFlags ResultFlags = FPrimitiveSceneProxy::GetRayTracingPrimitiveFlags();
+
+	if (EnumHasAnyFlags(ResultFlags, ERayTracingPrimitiveFlags::UnsupportedProxyType | ERayTracingPrimitiveFlags::Exclude))
+	{
+		return ResultFlags;
+	}
+
+	if (!EnumHasAnyFlags(ResultFlags, ERayTracingPrimitiveFlags::Dynamic))
+	{
+		// Ray tracing instances are gathered over the same MinLODLevel..NumLODs range as DrawStaticElements(), 
+		// so the rendering LOD chain maps one to one onto the ray tracing LODs and screen size selection is valid.
+		ResultFlags |= ERayTracingPrimitiveFlags::ComputeLOD;
+	}
+
+	return ResultFlags;
+}
+
 RayTracing::FGeometryGroupHandle FSkeletalMeshSceneProxy::GetRayTracingGeometryGroupHandle() const
 {
 	check(IsInRenderingThread() || IsInParallelRenderingThread());
