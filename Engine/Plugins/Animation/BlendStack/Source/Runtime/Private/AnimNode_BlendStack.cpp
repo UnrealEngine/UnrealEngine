@@ -1201,6 +1201,11 @@ void FAnimNode_BlendStack_Standalone::InternalBlendTo(const FAnimationUpdateCont
 					AdditiveAnimationType = AAT_MAX;
 					for (const FBlendSample& BlendSample : BlendSpace->GetBlendSamples())
 					{
+						if (!BlendSample.Animation)
+						{
+							continue;
+						}
+
 						if (AdditiveAnimationType == AAT_MAX)
 						{
 							AdditiveAnimationType = BlendSample.Animation->GetAdditiveAnimType();
