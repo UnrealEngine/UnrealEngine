@@ -2,10 +2,16 @@
 
 #pragma once
 
+#ifndef INPUT_TYPE
+	#define INPUT_TYPE 0 // INPUT_TYPE_GBUFFER
+#endif
+
 #include "../RayTracing/RayTracingLightSampling.ush"
 #include "../ReflectionEnvironmentShared.ush"
 #include "../LightGridCommon.ush"
 #include "LumenRefRayTracing.ush"
+#include "../MegaLights/MegaLightsMaterial.ush"
+#include "../MegaLights/MegaLightsShading.ush"
 
 float3 SampleSky(float3 Direction)
 {
@@ -73,11 +79,21 @@ float2 RayHitRayBias;
 float2 GBufferRayBias;
 float LightEndBias;
 
+#if !COMPUTESHADER
+FMegaLightsMaterial GetMegaLightsMaterialFromPayload(in FPackedMaterialClosestHitPayload Payload)
+{
+	// #LUMEN_REF_TODO: support Substrate-Adaptive
+	const FGBufferData GBuffer = GetGBufferDataFromPayload(Payload);
+	return LoadMaterialFromGBufferData(GBuffer, ConvertToDeviceZ(GBuffer.Depth));
+}
+#endif // !COMPUTESHADER
+
 FDeferredLightingSplit LumenRefGetSplitLighting(
 	float3 TranslatedWorldPosition,
 	float3 CameraVector,
-	FGBufferData GBufferData,
-	FDeferredLightData LightData)
+	FMegaLightsMaterial Material,
+	FDeferredLightData LightData,
+	uint ForwardLightIndex)
 {
 	float AmbientOcclusion = 1.0;
 	float4 LightAttenuation = 1.0;
@@ -85,11 +101,12 @@ FDeferredLightingSplit LumenRefGetSplitLighting(
 	uint2 ScreenCoord = 0;
 	float SurfaceShadow = 1.0;
 
-	FDeferredLightingSplit SplitLighting = GetDynamicLightingSplit(
+	FDeferredLightingSplit SplitLighting = GetMegaLightsSplitLighting(
 		TranslatedWorldPosition,
 		CameraVector,
-		GBufferData,
+		Material,
 		AmbientOcclusion,
+		ForwardLightIndex,
 		LightData,
 		LightAttenuation,
 		Dither,
@@ -116,7 +133,7 @@ float3 SampleDirectLighting(
 	float3 ViewDirection,
 	float3 TranslatedWorldPosition,
 	float3 GeometryWorldNormal,
-	FGBufferData GBufferData,
+	FMegaLightsMaterial Material,
 	inout FRandomSequence RandSequence)
 {
 	float3 CameraVector = -ViewDirection;
@@ -135,7 +152,7 @@ float3 SampleDirectLighting(
 		const uint LightIndex = CullData.GetForwardLightIndex(GridLightIndex);
 		const FDeferredLightData LightData = GetRayTracedLightData(LightIndex, /*bApplyIndirectLightScale*/ !bGBufferRay);
 
-		FDeferredLightingSplit SplitLighting = LumenRefGetSplitLighting(TranslatedWorldPosition, CameraVector, GBufferData, LightData);
+		FDeferredLightingSplit SplitLighting = LumenRefGetSplitLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
 		AddLightSample(LightSampler, LightIndex, /*SampleWeight*/ SplitLighting.LightingLuminance);
 	}
 
@@ -145,7 +162,7 @@ float3 SampleDirectLighting(
 		const uint LightIndex = ForwardLightStruct.DirectionalLightIndices[DirectionalLightIndex];
 		const FDeferredLightData LightData = GetRayTracedDirectionalLightData(LightIndex, /*bApplyIndirectLightScale*/ !bGBufferRay);
 
-		FDeferredLightingSplit SplitLighting = LumenRefGetSplitLighting(TranslatedWorldPosition, CameraVector, GBufferData, LightData);
+		FDeferredLightingSplit SplitLighting = LumenRefGetSplitLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
 		AddLightSample(LightSampler, LightIndex, /*SampleWeight*/ SplitLighting.LightingLuminance);
 	}
 
@@ -199,7 +216,7 @@ float3 SampleDirectLighting(
 
 		if (!bRayHit)
 		{
-			FDeferredLightingSplit SplitLighting = LumenRefGetSplitLighting(TranslatedWorldPosition, CameraVector, GBufferData, LightData);
+			FDeferredLightingSplit SplitLighting = LumenRefGetSplitLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightSampler.LightIndex);
 			DirectLighting += (SplitLighting.DiffuseLighting.xyz + SplitLighting.SpecularLighting.xyz) * (LightSampler.WeightSum / LightSampler.LightWeight);
 		}
 	}

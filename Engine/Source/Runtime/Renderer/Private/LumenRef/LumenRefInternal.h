@@ -9,6 +9,7 @@
 #include "SceneUniformBuffer.h"
 #include "Lumen/LumenHardwareRayTracingCommon.h"
 #include "LumenRefViewState.h"
+#include "VolumetricCloudRendering.h"
 
 BEGIN_SHADER_PARAMETER_STRUCT(FLumenRefParameters, )
 	SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
@@ -17,6 +18,13 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenRefParameters, )
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FReflectionUniformParameters, ReflectionStruct)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(LightFunctionAtlas::FLightFunctionAtlasGlobalParameters, LightFunctionAtlas)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FLightCloudTransmittanceParameters, CloudShadow)
+	SHADER_PARAMETER(int32, bCloudShadowEnabled)
+	SHADER_PARAMETER(int32, bDirectionalLightPerPixelTransmittanceEnabled)
+	SHADER_PARAMETER(int32, SelectedForwardDirectionalLightIndex)
 	SHADER_PARAMETER(uint32, LumenRefScreenTraces)
 	SHADER_PARAMETER(uint32, LumenRefFrameIndex)
 	SHADER_PARAMETER(uint32, LumenRefMaxBounces)
@@ -36,9 +44,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenRefRayTracingParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<Lumen::FHitGroupRootConstants>, HitGroupData)
 	SHADER_PARAMETER_STRUCT_REF(FLumenHardwareRayTracingUniformBufferParameters, LumenHardwareRayTracingUniformBuffer)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FNaniteRayTracingUniformParameters, NaniteRayTracing)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FReflectionUniformParameters, ReflectionStruct)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(LightFunctionAtlas::FLightFunctionAtlasGlobalParameters, LightFunctionAtlas)
 	SHADER_PARAMETER(FVector2f, GBufferRayBias)
 	SHADER_PARAMETER(FVector2f, RayHitRayBias)
 	SHADER_PARAMETER(float, LightEndBias)

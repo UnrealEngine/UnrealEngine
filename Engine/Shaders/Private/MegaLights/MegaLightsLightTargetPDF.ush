@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MegaLights.ush"
 #include "MegaLightsShading.ush"
 
 float MinSampleWeight;

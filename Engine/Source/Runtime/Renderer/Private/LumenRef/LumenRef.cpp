@@ -651,6 +651,28 @@ TSharedPtr<FLumenRefFrameTemporaries> LumenRef::InitFrameTemporaries(FRDGBuilder
 					LumenRefParameters.LumenRefCachedLightingPreExposure = EyeAdaptation::GetCachedLightingPreExposure();
 					LumenRefParameters.LumenRefOneOverCachedLightingPreExposure = 1.0f / LumenRefParameters.LumenRefCachedLightingPreExposure;
 
+					LumenRefParameters.ReflectionStruct = CreateReflectionUniformBuffer(GraphBuilder, View);
+					LumenRefParameters.ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
+					LumenRefParameters.LightFunctionAtlas = LightFunctionAtlas::BindGlobalParameters(GraphBuilder, View);
+
+					if (View.ForwardLightingResources.SelectedForwardDirectionalLightProxy
+						&& View.ForwardLightingResources.SelectedForwardDirectionalLightIndex >= 0
+						&& View.ForwardLightingResources.ForwardLightUniformParameters
+						&& View.ForwardLightingResources.ForwardLightUniformParameters->DirectionalLightStochasticLighting != 0)
+					{
+						const FScene* Scene = (FScene*)View.Family->Scene;
+						const FLightSceneInfo* LightSceneInfo = View.ForwardLightingResources.SelectedForwardDirectionalLightProxy->GetLightSceneInfo();
+						LumenRefParameters.bCloudShadowEnabled = SetupLightCloudTransmittanceParameters(GraphBuilder, Scene, View, LightSceneInfo, LumenRefParameters.CloudShadow);
+						LumenRefParameters.SelectedForwardDirectionalLightIndex = View.ForwardLightingResources.SelectedForwardDirectionalLightIndex;
+						LumenRefParameters.bDirectionalLightPerPixelTransmittanceEnabled = View.ForwardLightingResources.SelectedForwardDirectionalLightProxy->GetPerPixelTransmittanceEnabled() ? 1 : 0;
+					}
+					else
+					{
+						LumenRefParameters.bCloudShadowEnabled = SetupLightCloudTransmittanceParameters(GraphBuilder, nullptr, View, nullptr, LumenRefParameters.CloudShadow);
+						LumenRefParameters.SelectedForwardDirectionalLightIndex = INDEX_NONE;
+						LumenRefParameters.bDirectionalLightPerPixelTransmittanceEnabled = 0;
+					}
+
 					if (LumenRef::IsDebugEnabled())
 					{
 						ShaderPrint::SetEnabled(true);
@@ -688,9 +710,6 @@ void LumenRef::SetRayTracingParameters(FRDGBuilder& GraphBuilder, const FViewInf
 	RayTracingParameters.RayTracingSceneMetadata = View.InlineRayTracingBindingDataBuffer ? GraphBuilder.CreateSRV(View.InlineRayTracingBindingDataBuffer) : nullptr;
 	RayTracingParameters.NaniteRayTracing = Nanite::GetRayTracingUniformBuffer(GraphBuilder);
 	RayTracingParameters.RWInstanceHitCountBuffer = View.GetRayTracingInstanceHitCountUAV(GraphBuilder);
-	RayTracingParameters.ReflectionStruct = CreateReflectionUniformBuffer(GraphBuilder, View);
-	RayTracingParameters.ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
-	RayTracingParameters.LightFunctionAtlas = LightFunctionAtlas::BindGlobalParameters(GraphBuilder, View);
 	RayTracingParameters.GBufferRayBias.X = CVarLumenRefGBufferRayBias.GetValueOnRenderThread();
 	RayTracingParameters.GBufferRayBias.Y = CVarLumenRefGBufferRayNormalBias.GetValueOnRenderThread();
 	RayTracingParameters.RayHitRayBias.X = CVarLumenRefRayHitRayBias.GetValueOnRenderThread();

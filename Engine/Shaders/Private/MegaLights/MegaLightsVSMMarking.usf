@@ -6,6 +6,7 @@
 #include "MegaLights.ush"
 #include "MegaLightsRayTracing.ush"
 #include "../VirtualShadowMaps/VirtualShadowMapPageMarking.ush"
+#include "../Lumen/LumenPosition.ush"
 
 RWTexture2D<uint> RWLightSamples;
 RWTexture2D<uint> RWLightSampleRays;

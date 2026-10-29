@@ -1,5 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT == 0
+	#define SUBSTRATE_LOAD_FROM_MATERIALCONTAINER 0
+#endif
+
+#define ALLOW_SSS_MATERIAL_OVERRIDE 0
+#define SUBSTRATE_SSS_MATERIAL_OVERRIDE 0
+
 #include "/Engine/Shared/RayTracingTypes.h"
 #include "../Common.ush"
 #include "LumenRef.ush"
@@ -9,7 +16,6 @@
 #include "../RayTracing/RayTracingDeferredShadingCommon.ush"
 #include "../Lumen/LumenHardwareRayTracingPayloadCommon.ush"
 #include "../Lumen/LumenHardwareRayTracingCommon.ush"
-#include "../Lumen/LumenMaterial.ush"
 #define HZB_TRACE_INCLUDE_FULL_RES_DEPTH 1
 #define HZB_TRACE_USE_BILINEAR_SAMPLED_DEPTH 1
 #include "../Lumen/LumenScreenTracing.ush"
@@ -24,7 +30,7 @@ struct FPathState
 	float3 TranslatedWorldPosition;
 	float3 ViewDirection;
 	float3 GeometryNormal;
-	FGBufferData GBufferData;
+	FMegaLightsMaterial Material;
 
 	// Accumulated roughness over multiple bounces
 	float PathRoughness;	
@@ -68,7 +74,8 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 
 	if (all(ScreenCoord >= View.ViewRectMinAndSize.xy) && all(ScreenCoord < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
 	{
-		const FLumenMaterialData Material = ReadMaterialData(ScreenCoord);
+		const float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
+		const FMegaLightsMaterial Material = LoadMaterial(ScreenUV, ScreenCoord);
 
 		FDebugContext DebugContext = InitDebugContext(ScreenCoord, float2(0.05, 0.05));
 
@@ -93,8 +100,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 
 		if (Material.DeviceZ != 0.0 && Material.IsValid())
 		{
-			float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
-			float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Material.SceneDepth);
+			float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Material.Depth);
 
 			const uint LinearScreenCoord = ScreenCoord.y * (uint)View.ViewRectMinAndSize.z + ScreenCoord.x;
 			FRandomSequence RandSequence = RandomSequenceCreate(LinearScreenCoord, LumenRefFrameIndex);
@@ -102,15 +108,15 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 			FPathState PathState;
 			PathState.TranslatedWorldPosition = TranslatedWorldPosition;
 			PathState.ViewDirection = -GetCameraVectorFromTranslatedWorldPosition(TranslatedWorldPosition);
-			PathState.GeometryNormal = Material.GBufferData.WorldNormal;
-			PathState.GBufferData = Material.GBufferData;
-			PathState.PathRoughness = Material.GBufferData.Roughness;
+			PathState.GeometryNormal = Material.WorldNormal;
+			PathState.Material = Material;
+			PathState.PathRoughness = Material.Roughness;
 
 			// #LUMEN_REF_TODO: Luminance(PathThroughput) > 0.01 also end with a world cache lookup?
 			uint BounceIndex = 0;
 			while (BounceIndex < LumenRefMaxBounces && Luminance(PathThroughput) > 0.01)
 			{
-				FMaterialSample MaterialSample = SampleMaterial(RandSequence, PathState.GBufferData, PathState.ViewDirection, DebugContext);
+				FMaterialSample MaterialSample = SampleMaterial(RandSequence, PathState.Material.GBuffer, PathState.ViewDirection, DebugContext);
 
 				FRayDesc Ray;
 				Ray.Origin = PathState.TranslatedWorldPosition;
@@ -123,7 +129,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 				bool bTerminatePathAndSampleWorldCache = false;
 				float RayHitT = LumenRefMaxTraceDistance;
 				float3 RayHitGeometryWorldNormal = float3(0, 0, 0);
-				FGBufferData RayHitGBufferData = (FGBufferData)0;
+				FMegaLightsMaterial RayHitMaterial = (FMegaLightsMaterial)0;
 
 				// Trace an optional screen space ray in order to fix potential mismatches between GBuffer and BVH
 				if (LumenRefScreenTraces != 0 && BounceIndex == 0 && !MaterialSample.bBackface)
@@ -240,7 +246,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 					{
 						// Compute material at hit point and shade it
 						InvokeHitObject(TLAS, RayResult, Payload);
-						RayHitGBufferData = GetGBufferDataFromPayload(Payload);
+						RayHitMaterial = GetMegaLightsMaterialFromPayload(Payload);
 
 						// Emissive
 						RayRadiance = Payload.GetRadiance();
@@ -255,7 +261,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 							-Ray.Direction,
 							RayHitTranslatedWorldPosition,
 							RayHitGeometryWorldNormal,
-							RayHitGBufferData,
+							RayHitMaterial,
 							RandSequence);
 					}
 				}
@@ -304,11 +310,12 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 					PathState.TranslatedWorldPosition = Ray.Origin + Ray.Direction * RayHitT;
 					PathState.ViewDirection = -Ray.Direction;
 					PathState.GeometryNormal = RayHitGeometryWorldNormal;
-					PathState.GBufferData = RayHitGBufferData;
+					PathState.Material = RayHitMaterial;
 
 					// Accumulate roughness in order to speedup path termination
-					PathState.PathRoughness = saturate(PathState.PathRoughness + PathState.GBufferData.Roughness);
-					PathState.GBufferData.Roughness = PathState.PathRoughness;
+					PathState.PathRoughness = saturate(PathState.PathRoughness + PathState.Material.Roughness);
+					PathState.Material.Roughness = PathState.PathRoughness;
+					PathState.Material.GBuffer.Roughness = PathState.PathRoughness;
 				}
 				else
 				{

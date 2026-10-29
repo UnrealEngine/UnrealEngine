@@ -8,6 +8,7 @@
 #include "../VirtualShadowMaps/VirtualShadowMapProjectionSpot.ush"
 #include "../VirtualShadowMaps/VirtualShadowMapProjectionDirectional.ush"
 #include "../VirtualShadowMaps/VirtualShadowMapScreenRayTrace.ush"
+#include "../Lumen/LumenPosition.ush"
 #include "MegaLights.ush"
 #include "MegaLightsRayTracing.ush"
 

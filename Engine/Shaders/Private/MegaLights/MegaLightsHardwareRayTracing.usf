@@ -6,10 +6,12 @@
 #include "../IntersectionUtils.ush"
 #include "../RayTracing/RayTracingCommon.ush"
 #include "../SceneTexturesCommon.ush"
+#include "../ScreenSpaceShadowRayCast.ush"
 #include "MegaLights.ush"
 #include "MegaLightsRayTracing.ush"
 #include "../Lumen/LumenHardwareRayTracingPayloadCommon.ush"
 #include "../Lumen/LumenHardwareRayTracingCommon.ush"
+#include "../Lumen/LumenPosition.ush"
 #if HAIR_VOXEL_TRACES
 	#include "../HairStrands/HairStrandsRaytracing.ush"
 #endif

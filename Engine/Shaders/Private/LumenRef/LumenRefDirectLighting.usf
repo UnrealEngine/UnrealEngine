@@ -1,5 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT == 0
+	#define SUBSTRATE_LOAD_FROM_MATERIALCONTAINER 0
+#endif
+
 #include "/Engine/Shared/RayTracingTypes.h"
 #include "../Common.ush"
 #include "LumenRef.ush"
@@ -10,7 +14,6 @@
 #include "../PathTracing/Utilities/PathTracingRandomSequence.ush"
 #include "../Lumen/LumenHardwareRayTracingPayloadCommon.ush"
 #include "../Lumen/LumenHardwareRayTracingCommon.ush"
-#include "../Lumen/LumenMaterial.ush"
 #define HZB_TRACE_INCLUDE_FULL_RES_DEPTH 1
 #define HZB_TRACE_USE_BILINEAR_SAMPLED_DEPTH 1
 #include "../Lumen/LumenScreenTracing.ush"
@@ -45,7 +48,8 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
 
 	if (all(ScreenCoord >= View.ViewRectMinAndSize.xy) && all(ScreenCoord < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
 	{
-		const FLumenMaterialData Material = ReadMaterialData(ScreenCoord);
+		const float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
+		const FMegaLightsMaterial Material = LoadMaterial(ScreenUV, ScreenCoord);
 
 		FDebugContext DebugContext = InitDebugContext(ScreenCoord, float2(0.05, 0.5));
 
@@ -66,15 +70,14 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
 
 		if (Material.DeviceZ != 0.0 && Material.IsValid())
 		{
-			float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
-			float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Material.SceneDepth);
+			float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Material.Depth);
 			float3 CameraVector = GetCameraVectorFromTranslatedWorldPosition(TranslatedWorldPosition);
 
 			const uint LinearScreenCoord = ScreenCoord.y * (uint)View.ViewRectMinAndSize.z + ScreenCoord.x;
 			FRandomSequence RandSequence = RandomSequenceCreate(LinearScreenCoord, LumenRefFrameIndex);
 
 			// Pick one light proportionally to its unshadowed contribution to this pixel
-			const uint GridIndex = ComputeLightGridCellIndex(ScreenCoord - (uint2)View.ViewRectMinAndSize.xy, Material.SceneDepth, /*EyeIndex*/ 0);
+			const uint GridIndex = ComputeLightGridCellIndex(ScreenCoord - (uint2)View.ViewRectMinAndSize.xy, Material.Depth, /*EyeIndex*/ 0);
 			const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(GridIndex);
 			const uint NumLightsInGridCell = min(CulledLightsGridHeader.NumLights, GetMaxLightsPerCell());
 
@@ -86,7 +89,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
 				const uint LightIndex = GetCulledLightDataGrid(CulledLightsGridHeader.DataStartIndex + GridLightIndex);
 				const FDeferredLightData LightData = GetRayTracedLightData(LightIndex, /*bApplyIndirectLightScale*/ false);
 
-				FDeferredLightingSplit SplitLighting = LumenRefGetSplitLighting(TranslatedWorldPosition, CameraVector, Material.GBufferData, LightData);
+				FDeferredLightingSplit SplitLighting = LumenRefGetSplitLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
 				AddLightSample(LightSampler, LightIndex, SplitLighting.LightingLuminance);
 			}
 
@@ -96,7 +99,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
 				const uint LightIndex = ForwardLightStruct.DirectionalLightIndices[DirectionalLightIndex];
 				const FDeferredLightData LightData = GetRayTracedDirectionalLightData(LightIndex, /*bApplyIndirectLightScale*/ false);
 
-				FDeferredLightingSplit SplitLighting = LumenRefGetSplitLighting(TranslatedWorldPosition, CameraVector, Material.GBufferData, LightData);
+				FDeferredLightingSplit SplitLighting = LumenRefGetSplitLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
 				AddLightSample(LightSampler, LightIndex, SplitLighting.LightingLuminance);
 			}
 
@@ -179,7 +182,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
 					Ray.TMin = clamp(ScreenRayT - ScreenTracePullbackBias, Ray.TMin, Ray.TMax);
 				}
 
-				ApplyRayBias(Ray, Material.GBufferData.WorldNormal, GBufferRayBias);
+				ApplyRayBias(Ray, Material.WorldNormal, GBufferRayBias);
 
 				if (LightData.bCastShadows && !bRayHit)
 				{
@@ -221,7 +224,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
 
 				if (!bRayHit)
 				{
-					FDeferredLightingSplit SplitLighting = LumenRefGetSplitLighting(TranslatedWorldPosition, CameraVector, Material.GBufferData, LightData);
+					FDeferredLightingSplit SplitLighting = LumenRefGetSplitLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightSampler.LightIndex);
 					DiffuseLighting = SplitLighting.DiffuseLighting.xyz * (LightSampler.WeightSum / LightSampler.LightWeight);
 					SpecularLighting = SplitLighting.SpecularLighting.xyz * (LightSampler.WeightSum / LightSampler.LightWeight);
 				}
@@ -241,7 +244,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
 
 		// Composite diffuse and specular into scene color
 		FLightAccumulator LightAccumulator = (FLightAccumulator)0;
-		LightAccumulator_AddSplit(LightAccumulator, DiffuseLighting, SpecularLighting, /*ScatterableLight*/ DiffuseLighting, /*CommonMultiplier*/ 1.0, Material.bNeedsSeparateLightAccumulation);
+		LightAccumulator_AddSplit(LightAccumulator, DiffuseLighting, SpecularLighting, /*ScatterableLight*/ DiffuseLighting, /*CommonMultiplier*/ 1.0, Material.bNeedsSeparateSubsurfaceLightAccumulation);
 		float4 AccumulatedSceneColor = LightAccumulator_GetResult(LightAccumulator);
 
 		#if DEBUG_MODE

@@ -1,5 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT == 0
+	#define SUBSTRATE_LOAD_FROM_MATERIALCONTAINER 0
+#endif
+
 #include "/Engine/Shared/RayTracingTypes.h"
 #include "../Common.ush"
 #include "../SceneTextureParameters.ush"
@@ -104,7 +108,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefVisualizeHardwareRayTracing)
 					// Emissive
 					OutputColor = Payload.GetRadiance();
 
-					FGBufferData HitGBufferData = GetGBufferDataFromPayload(Payload);
+					const FMegaLightsMaterial HitMaterial = GetMegaLightsMaterialFromPayload(Payload);
 
 					OutputColor += SampleDirectLighting(
 						TLAS,
@@ -115,7 +119,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefVisualizeHardwareRayTracing)
 						-Ray.Direction,
 						HitTranslatedWorldPosition,
 						HitGeometryWorldNormal,
-						HitGBufferData,
+						HitMaterial,
 						RandSequence);
 
 					OutputColor = VisualizeTonemap(OutputColor * View.PreExposure);
