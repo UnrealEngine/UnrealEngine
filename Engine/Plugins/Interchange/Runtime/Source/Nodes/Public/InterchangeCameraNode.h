@@ -42,6 +42,19 @@ public:
 		IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(NearClipPlane, float);
 	}
 
+	/** Far clipping plane distance in centimeters. Not used by the CineCamera actor, which has no far clipping plane. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Camera")
+	bool GetCustomFarClipPlane(float& AttributeValue) const
+	{
+		IMPLEMENT_NODE_ATTRIBUTE_GETTER(FarClipPlane, float);
+	}
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Camera")
+	bool SetCustomFarClipPlane(const float& AttributeValue)
+	{
+		IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(FarClipPlane, float);
+	}
+
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Camera")
 	bool GetCustomAutoExposureMethod(EInterchangeAutoExposureMethod& AttributeValue) const
 	{
@@ -90,6 +103,7 @@ public:
 		IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(ExposureISO, float);
 	}
 
+	/** Shutter speed in 1/seconds, as the post process settings take it: 60 means the shutter stays open 1/60 of a second. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Camera")
 	bool GetCustomExposureShutterSpeed(float& AttributeValue) const
 	{
@@ -106,6 +120,7 @@ public:
 	{
 		return UE::Interchange::ValueHash::FromGetters(*this, FGuid(),
 			&UInterchangeBaseCameraNode::GetCustomNearClipPlane,
+			&UInterchangeBaseCameraNode::GetCustomFarClipPlane,
 			&UInterchangeBaseCameraNode::GetCustomAutoExposureMethod,
 			&UInterchangeBaseCameraNode::GetCustomExposureCompensation,
 			&UInterchangeBaseCameraNode::GetCustomExposureFstop,
@@ -115,6 +130,7 @@ public:
 
 private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(NearClipPlane);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(FarClipPlane);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(AutoExposureMethod);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(ExposureCompensation);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(ExposureFstop);
@@ -315,17 +331,6 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Camera")
-	bool GetCustomFarClipPlane(float& AttributeValue) const
-	{
-		IMPLEMENT_NODE_ATTRIBUTE_GETTER(FarClipPlane, float);
-	}
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Camera")
-	bool SetCustomFarClipPlane(const float& AttributeValue)
-	{
-		IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(FarClipPlane, float);
-	}
-
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Camera")
 	bool GetCustomAspectRatio(float& AttributeValue) const
 	{
 		IMPLEMENT_NODE_ATTRIBUTE_GETTER(AspectRatio, float);
@@ -354,7 +359,6 @@ public:
 		return UE::Interchange::ValueHash::FromGetters(*this, Super::ComputeValueHash(),
 			&UInterchangeStandardCameraNode::GetCustomProjectionMode,
 			&UInterchangeStandardCameraNode::GetCustomWidth,
-			&UInterchangeStandardCameraNode::GetCustomFarClipPlane,
 			&UInterchangeStandardCameraNode::GetCustomAspectRatio,
 			&UInterchangeStandardCameraNode::GetCustomFieldOfView);
 	}
@@ -362,7 +366,6 @@ public:
 private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(ProjectionMode);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(Width);
-	IMPLEMENT_NODE_ATTRIBUTE_KEY(FarClipPlane);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(AspectRatio);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(FieldOfView);
 };

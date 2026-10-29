@@ -83,7 +83,9 @@ namespace UE::GeomCameraSchemaHandler::Private
 			if (FVector2f ClippingRange; UsdUtils::GetAuthoredAttributeValue<FVector2f>(Prim, ClippingRangeToken, ClippingRange))
 			{
 				ClippingRange.X = UsdToUnreal::ConvertDistance(StageInfo, ClippingRange.X);
+				ClippingRange.Y = UsdToUnreal::ConvertDistance(StageInfo, ClippingRange.Y);
 				PhysicalCamera->SetCustomNearClipPlane(ClippingRange.X);
+				PhysicalCamera->SetCustomFarClipPlane(ClippingRange.Y);
 			}
 
 			if (float Fstop; UsdUtils::GetAuthoredAttributeValue<float>(Prim, FstopToken, Fstop))
