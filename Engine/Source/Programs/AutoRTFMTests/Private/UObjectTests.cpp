@@ -1637,6 +1637,51 @@ TEST_CASE("UObject.ObjectWithSubObject")
 	});
 }
 
+#if ENABLE_STATNAMEDEVENTS_UOBJECT && !STATS
+// Reconstructing an object in a transaction keeps the named event string of the old object if the transaction aborts.
+// On commit the reconstructed object gets its own string and the old string is kept until the index is freed again.
+TEST_CASE("UObject.ReconstructedObjectStatID")
+{
+	UMyAutoRTFMTestObject* const Outer = NewObject<UMyAutoRTFMTestObject>();
+	UMyAutoRTFMTestObject* const Object = NewObject<UMyAutoRTFMTestObject>(Outer, TEXT("ReconstructedStatIDObject"));
+	const TStatId OldStatID = Object->GetStatID(true);
+	REQUIRE(OldStatID.IsValidStat());
+	const FString OldStatName(OldStatID.GetName());
+	const int32 NumRenamedObjects = GUObjectArray.GetNumRenamedObjectsWithStatIDStrings();
+
+	SECTION("Commit")
+	{
+		UMyAutoRTFMTestObject* ReconstructedObject = nullptr;
+		AutoRTFM::Testing::Commit([&]
+		{
+			ReconstructedObject = NewObject<UMyAutoRTFMTestObject>(Outer, TEXT("ReconstructedStatIDObject"));
+		});
+
+		REQUIRE(ReconstructedObject == Object);
+		REQUIRE(GUObjectArray.GetNumRenamedObjectsWithStatIDStrings() == NumRenamedObjects + 1);
+		REQUIRE(FString(OldStatID.GetName()) == OldStatName);
+
+		const TStatId NewStatID = ReconstructedObject->GetStatID(true);
+		REQUIRE(NewStatID.IsValidStat());
+		REQUIRE(!(NewStatID == OldStatID));
+		REQUIRE(FString(NewStatID.GetName()) == OldStatName);
+	}
+
+	SECTION("Abort")
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			NewObject<UMyAutoRTFMTestObject>(Outer, TEXT("ReconstructedStatIDObject"));
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(Object->GetStatID(true) == OldStatID);
+		REQUIRE(GUObjectArray.GetNumRenamedObjectsWithStatIDStrings() == NumRenamedObjects);
+		REQUIRE(FString(OldStatID.GetName()) == OldStatName);
+	}
+}
+#endif
+
 // UpdateSuffixForNextNewObject() performs its update in the open, because both
 // the critical section it takes and the annotation container it stores the
 // suffix in are hazards in closed code. It therefore has to restore the suffix

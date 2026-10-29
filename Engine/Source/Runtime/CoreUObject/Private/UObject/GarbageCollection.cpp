@@ -5802,6 +5802,9 @@ AUTORTFM_DISABLE void PreCollectGarbageImpl(EObjectFlags KeepFlags)
 			TRACE_CPUPROFILER_EVENT_SCOPE(BroadcastPreGarbageCollect);
 			FCoreUObjectDelegates::GetPreGarbageCollectDelegate().Broadcast();
 		}
+#if ENABLE_STATNAMEDEVENTS_UOBJECT
+		GUObjectArray.DeleteStatIDStringsOfFreedObjects();
+#endif
 		// User code in PreGarbageCollect could have triggered new loading... need to flush that too.
 		if (GFlushStreamingOnGC && IsAsyncLoading())
 		{

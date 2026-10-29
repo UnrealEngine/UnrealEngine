@@ -1275,6 +1275,14 @@ public:
 	 */
 	COREUOBJECT_API void ShutdownUObjectArray();
 
+#if ENABLE_STATNAMEDEVENTS_UOBJECT
+	/** Keeps a named event string replaced by a rename until its object is freed, as render thread data may still use the string */
+	COREUOBJECT_API void RetireRenamedStatIDString(int32 ObjectIndex, PROFILER_CHAR* String);
+
+	/** Deletes the named event strings of objects freed before the previous call. Called when garbage collection starts. */
+	COREUOBJECT_API void DeleteStatIDStringsOfFreedObjects();
+#endif
+
 	/**
 	* Given a UObject index return the serial number. If it doesn't have a serial number, give it one. Threadsafe.
 	* @param Index - UObject Index
@@ -1542,8 +1550,23 @@ public:
 		UE::TScopeLock CreateListenersLock(UObjectCreateListenersCritical);
 		UE::TScopeLock DeleteListenersLock(UObjectDeleteListenersCritical);
 #endif
-        return ObjObjects.GetAllocatedSize() + ObjAvailableList.GetAllocatedSize() + UObjectCreateListeners.GetAllocatedSize() + UObjectDeleteListeners.GetAllocatedSize();
+        return ObjObjects.GetAllocatedSize() + ObjAvailableList.GetAllocatedSize() + UObjectCreateListeners.GetAllocatedSize() + UObjectDeleteListeners.GetAllocatedSize()
+#if ENABLE_STATNAMEDEVENTS_UOBJECT
+			+ GetStatIDStringListsAllocatedSize()
+#endif
+			;
     }
+
+#if ENABLE_STATNAMEDEVENTS_UOBJECT
+	/** Returns the memory allocated by the lists of named event strings of renamed and freed objects, without the strings */
+	COREUOBJECT_API SIZE_T GetStatIDStringListsAllocatedSize() const;
+
+	/** Returns the number of renamed live objects that keep the named event strings of their old names */
+	COREUOBJECT_API int32 GetNumRenamedObjectsWithStatIDStrings() const;
+
+	/** Returns the number of named event strings of freed objects that are not deleted yet. The strings of a renamed object count as one. */
+	COREUOBJECT_API int32 GetNumStatIDStringsPendingDelete() const;
+#endif
 
 	SIZE_T GetDeleteListenersAllocatedSize(int32* OutNumListeners = nullptr) const
 	{

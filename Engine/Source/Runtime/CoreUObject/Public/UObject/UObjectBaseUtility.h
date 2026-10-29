@@ -801,7 +801,18 @@ public:
 		GUObjectArray.IndexToObject(InternalIndex)->StatID = TStatId();
 #endif
 #if ENABLE_STATNAMEDEVENTS_UOBJECT
-		GUObjectArray.IndexToObject(InternalIndex)->StatIDStringStorage = nullptr;
+		// A destroyed object keeps its string until it is freed
+		if (!HasAnyFlags(RF_BeginDestroyed))
+		{
+			UE_AUTORTFM_OPEN
+			{
+				FUObjectItem* ObjectItem = GUObjectArray.IndexToObject(InternalIndex);
+				if (PROFILER_CHAR* StatIDString = (PROFILER_CHAR*)FPlatformAtomics::InterlockedExchangePtr((void**)&ObjectItem->StatIDStringStorage, nullptr))
+				{
+					GUObjectArray.RetireRenamedStatIDString(InternalIndex, StatIDString);
+				}
+			};
+		}
 #endif
 	}
 #endif

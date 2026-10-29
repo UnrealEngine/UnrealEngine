@@ -26,6 +26,132 @@ LLM_DEFINE_TAG(UObject_UObjectArray);
 
 FUObjectClusterContainer GUObjectClusters;
 
+#if ENABLE_STATNAMEDEVENTS_UOBJECT
+namespace UE::CoreUObject::Private
+{
+	/**
+	 * Named event strings are handed out as TStatId and scene proxies and other render thread data keep them,
+	 * so a string replaced by a rename lives until its object is freed and strings of freed objects are deleted when
+	 * the second garbage collection after the free starts.
+	 */
+	struct FStatIDStrings
+	{
+		FCriticalSection Critical;
+		/** Strings replaced by renames, keyed by the index of their object and chained through their links */
+		TMap<int32, PROFILER_CHAR*> RenamedObjectStrings;
+		std::atomic<int32> NumRenamedObjects = 0;
+		/** Strings of objects freed since the last garbage collection started */
+		TArray<PROFILER_CHAR*> FreedObjectStrings;
+		/** Strings of objects freed before the last garbage collection started */
+		TArray<PROFILER_CHAR*> StringsToDelete;
+	};
+
+	static FStatIDStrings& GetStatIDStrings()
+	{
+		static FStatIDStrings Strings;
+		return Strings;
+	}
+
+	static int32 GetStatIDStringLinkOffset(int32 NumChars)
+	{
+		return Align(NumChars * (int32)sizeof(PROFILER_CHAR), (int32)alignof(PROFILER_CHAR*));
+	}
+
+	static PROFILER_CHAR*& GetStatIDStringLink(PROFILER_CHAR* String)
+	{
+		const int32 NumChars = TCString<PROFILER_CHAR>::Strlen(String) + 1;
+		return *reinterpret_cast<PROFILER_CHAR**>(reinterpret_cast<uint8*>(String) + GetStatIDStringLinkOffset(NumChars));
+	}
+
+	static void DeleteStatIDStrings(PROFILER_CHAR* String)
+	{
+		while (String)
+		{
+			PROFILER_CHAR* NextString = GetStatIDStringLink(String);
+			delete[] String;
+			String = NextString;
+		}
+	}
+
+	/** Queues the strings of a freed object for deletion */
+	static void ReleaseStatIDStrings(int32 ObjectIndex, PROFILER_CHAR* String)
+	{
+		FStatIDStrings& Strings = GetStatIDStrings();
+		if (!String && Strings.NumRenamedObjects.load(std::memory_order_relaxed) == 0)
+		{
+			return;
+		}
+
+		FScopeLock Lock(&Strings.Critical);
+		PROFILER_CHAR* RenamedStrings = nullptr;
+		if (Strings.RenamedObjectStrings.RemoveAndCopyValue(ObjectIndex, RenamedStrings))
+		{
+			Strings.NumRenamedObjects.fetch_sub(1, std::memory_order_relaxed);
+			Strings.FreedObjectStrings.Add(RenamedStrings);
+		}
+		if (String)
+		{
+			Strings.FreedObjectStrings.Add(String);
+		}
+	}
+}
+
+void FUObjectArray::RetireRenamedStatIDString(int32 ObjectIndex, PROFILER_CHAR* String)
+{
+	using namespace UE::CoreUObject::Private;
+	FStatIDStrings& Strings = GetStatIDStrings();
+	FScopeLock Lock(&Strings.Critical);
+	PROFILER_CHAR** ExistingStrings = Strings.RenamedObjectStrings.Find(ObjectIndex);
+	if (ExistingStrings)
+	{
+		GetStatIDStringLink(String) = *ExistingStrings;
+		*ExistingStrings = String;
+	}
+	else
+	{
+		Strings.RenamedObjectStrings.Add(ObjectIndex, String);
+		Strings.NumRenamedObjects.fetch_add(1, std::memory_order_relaxed);
+	}
+}
+
+void FUObjectArray::DeleteStatIDStringsOfFreedObjects()
+{
+	using namespace UE::CoreUObject::Private;
+	FStatIDStrings& Strings = GetStatIDStrings();
+	TArray<PROFILER_CHAR*> StringsToDelete;
+	{
+		FScopeLock Lock(&Strings.Critical);
+		StringsToDelete = MoveTemp(Strings.StringsToDelete);
+		Strings.StringsToDelete = MoveTemp(Strings.FreedObjectStrings);
+	}
+	for (PROFILER_CHAR* String : StringsToDelete)
+	{
+		DeleteStatIDStrings(String);
+	}
+}
+
+SIZE_T FUObjectArray::GetStatIDStringListsAllocatedSize() const
+{
+	using namespace UE::CoreUObject::Private;
+	FStatIDStrings& Strings = GetStatIDStrings();
+	FScopeLock Lock(&Strings.Critical);
+	return Strings.RenamedObjectStrings.GetAllocatedSize() + Strings.FreedObjectStrings.GetAllocatedSize() + Strings.StringsToDelete.GetAllocatedSize();
+}
+
+int32 FUObjectArray::GetNumRenamedObjectsWithStatIDStrings() const
+{
+	return UE::CoreUObject::Private::GetStatIDStrings().NumRenamedObjects.load(std::memory_order_relaxed);
+}
+
+int32 FUObjectArray::GetNumStatIDStringsPendingDelete() const
+{
+	using namespace UE::CoreUObject::Private;
+	FStatIDStrings& Strings = GetStatIDStrings();
+	FScopeLock Lock(&Strings.Critical);
+	return Strings.FreedObjectStrings.Num() + Strings.StringsToDelete.Num();
+}
+#endif
+
 #if STATS || ENABLE_STATNAMEDEVENTS_UOBJECT
 void FUObjectItem::CreateStatID() const
 {
@@ -77,8 +203,11 @@ void FUObjectItem::CreateStatID() const
 	const auto& ConversionData = StringCast<PROFILER_CHAR>(*LongName);
 	const int32 NumStorageChars = (ConversionData.Length() + 1);	//length doesn't include null terminator
 
-	PROFILER_CHAR* const StoragePtr = new PROFILER_CHAR[NumStorageChars];
+	// The string is followed by the link that chains the strings of a renamed object, see FUObjectArray::RetireRenamedStatIDString
+	const int32 LinkOffset = UE::CoreUObject::Private::GetStatIDStringLinkOffset(NumStorageChars);
+	PROFILER_CHAR* const StoragePtr = new PROFILER_CHAR[(LinkOffset + sizeof(PROFILER_CHAR*)) / sizeof(PROFILER_CHAR)];
 	FMemory::Memcpy(StoragePtr, ConversionData.Get(), NumStorageChars * sizeof(PROFILER_CHAR));
+	*reinterpret_cast<PROFILER_CHAR**>(reinterpret_cast<uint8*>(StoragePtr) + LinkOffset) = nullptr;
 
 	bool bExchanged = AutoRTFM::Open([&]
 	{ 
@@ -445,6 +574,29 @@ void FUObjectArray::FreeUObjectIndex(UObjectBase* Object)
 	ObjectItem->SetObject(nullptr);
 	ObjectItem->ClusterRootIndex = 0;
 	ObjectItem->SerialNumber = 0;
+#if ENABLE_STATNAMEDEVENTS_UOBJECT
+	if (!AutoRTFM::IsTransactional())
+	{
+		PROFILER_CHAR* StatIDString = ObjectItem->StatIDStringStorage;
+		ObjectItem->StatIDStringStorage = nullptr;
+		UE::CoreUObject::Private::ReleaseStatIDStrings(Index, StatIDString);
+	}
+	else
+	{
+		// An object reconstructed in a transaction keeps the string if the transaction aborts, as aborting restores the old object.
+		// On commit the reconstructed object gets a string with its own name, and the old string lives until the index is freed again as the transaction may have handed it out.
+		// Retiring the string earlier would keep a string that aborting frees.
+		AutoRTFM::OnCommit<AutoRTFM::EOpenBehavior::SameAsClosed>([this, ObjectItem, Index]
+		{
+			PROFILER_CHAR* StatIDString = ObjectItem->StatIDStringStorage;
+			ObjectItem->StatIDStringStorage = nullptr;
+			if (StatIDString)
+			{
+				RetireRenamedStatIDString(Index, StatIDString);
+			}
+		});
+	}
+#endif
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	// The id lives on the object; clear it before the slot is recycled. Set the member directly to avoid localizing an invalid id.
 	Object->RemoteIdPrivate = FRemoteObjectId();

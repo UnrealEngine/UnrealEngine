@@ -952,7 +952,7 @@ public:
 			{
 				delete[] Chunk.Items;
 				Chunk.Items = nullptr;
-				const uint32 ChunkMemory = NumAnnotationsPerChunk * sizeof(TAnnotationChunk);
+				const uint32 ChunkMemory = NumAnnotationsPerChunk * sizeof(TAnnotation);
 				check(CurrentAllocatedMemory >= ChunkMemory);
 				CurrentAllocatedMemory -= ChunkMemory;
 			}
