@@ -477,7 +477,7 @@ bool FLinuxPlatformApplicationMisc::IsUsingWayland()
 	// If we haven't initialized SDL yet, then we can't say if we are using Wayland
 	if (!GInitializedSDL)
 	{
-		UE_LOGF(LogInit, Warning, "Querying IsUsingWayland before SDL is initialized");
+		UE_CLOGF(FApp::CanEverRender(), LogInit, Warning, "Querying IsUsingWayland before SDL is initialized");
 		return false;
 	}
 
