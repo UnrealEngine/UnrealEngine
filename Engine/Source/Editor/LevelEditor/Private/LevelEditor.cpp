@@ -1625,8 +1625,8 @@ void FLevelEditorModule::BindGlobalLevelEditorCommands()
 
 	ActionList.MapAction(
 		Commands.SelectAllActorsOfSameClass,
-		FExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::OnSelectAllActorsOfClass, false ),
-		FCanExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::CanSelectAllActorsOfClass )
+		FExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::OnSelectAllElementsOfClass ),
+		FCanExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::CanSelectAllElementsOfClass )
 		);
 
 	ActionList.MapAction(

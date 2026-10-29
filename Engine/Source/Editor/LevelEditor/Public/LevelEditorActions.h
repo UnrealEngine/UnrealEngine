@@ -1170,6 +1170,12 @@ public:
 	/** Called to see if all selected actors are the same class */
 	static UE_API bool CanSelectAllActorsOfClass();
 
+	/** Called when selecting all elements of the same class as the currently selected elements */
+	static UE_API void OnSelectAllElementsOfClass();
+
+	/** Called to see if any elements are selected */
+	static UE_API bool CanSelectAllElementsOfClass();
+
 	/** Called when selecting the actor that owns the currently selected component(s) */
 	static UE_API void OnSelectComponentOwnerActor();
 

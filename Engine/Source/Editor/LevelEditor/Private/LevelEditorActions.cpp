@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LevelEditorActions.h"
+#include "ActorEditorUtils.h"
 #include "ActorPickerMode.h"
 #include "Algo/Unique.h"
 #include "SceneView.h"
@@ -10,14 +11,18 @@
 #include "DataStorage/Features.h"
 #include "DataStorage/Handles.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "Elements/Columns/TypedElementHandleColumn.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Framework/TypedElementRegistry.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Engine/SkeletalMesh.h"
 #include "HAL/PlatformFileManager.h"
 #include "Misc/MessageDialog.h"
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/App.h"
 #include "Modules/ModuleManager.h"
@@ -298,6 +303,113 @@ namespace LevelEditorActionsHelpers
 			Flow = EFlowControl::Break;
 		});
 		return bSuccess && bToReturn;
+	}
+
+	enum class ESelectAllOfClassBehavior : int32
+	{
+		Legacy = 0,
+		ExcludeActorComponents = 1,
+		All = 2,
+	};
+
+	// Previously we ignored actor components, so we keep that as the default option for now.
+	int32 SelectAllOfClassBehaviorValue = static_cast<int32>(ESelectAllOfClassBehavior::ExcludeActorComponents);
+	FAutoConsoleVariableRef CVarSelectAllOfClassBehavior(
+		TEXT("LevelEditor.SelectAllOfClassBehavior"),
+		SelectAllOfClassBehaviorValue,
+		TEXT("Controls \"Select All of Same Class\". 0: Legacy (only actors), 1: All excluding actor components, 2: All."));
+
+	void GetSelectedElementClasses(TArray<UClass*>& OutClasses)
+	{
+		const UTypedElementSelectionSet* SelectionSet = GEditor->GetSelectedActors()->GetElementSelectionSet();
+		if (!SelectionSet)
+		{
+			return;
+		}
+
+		SelectionSet->ForEachSelectedElement<ITypedElementObjectInterface>(
+			[&OutClasses](const TTypedElement<ITypedElementObjectInterface>& ObjectElement)
+			{
+				if (UClass* ObjectClass = ObjectElement.GetObjectClass())
+				{
+					OutClasses.AddUnique(ObjectClass);
+				}
+				return true;
+			});
+	}
+
+	// Selects every object in WorldIn of exactly the given classes
+	void SelectAllElementsOfClasses(UWorld* WorldIn, TConstArrayView<UClass*> Classes, bool bIgnoreActorComponents)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		const ICompatibilityProvider* CompatibilityProvider = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+		UTypedElementSelectionSet* SelectionSet = GEditor->GetSelectedActors()->GetElementSelectionSet();
+		if (!DataStorage || !CompatibilityProvider || !SelectionSet)
+		{
+			return;
+		}
+
+		TArray<FTypedElementHandle> HandlesToSelect;
+		TArray<UObject*> Candidates;
+		for (UClass* Class : Classes)
+		{
+			if (bIgnoreActorComponents && Class->IsChildOf<UActorComponent>())
+			{
+				continue;
+			}
+
+			const bool bIsActorClass = Class->IsChildOf<AActor>();
+
+			// We start with GetObjectsOfClass because it already has a list of objects that exactly match class.
+			Candidates.Reset();
+			GetObjectsOfClass(Class, Candidates, /*bIncludeDerivedClasses*/ false, RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage);
+			
+			for (const UObject* Candidate : Candidates)
+			{
+				if (Candidate->GetWorld() != WorldIn)
+				{
+					continue;
+				}
+
+				// A bit of custom handling for actors to match SelectAllActorsWithClass for things that CanSelectElement doesn't check
+				if (bIsActorClass)
+				{
+					if (const AActor* CandidateActor = Cast<AActor>(Candidate))
+					{
+						if (FActorEditorUtils::IsABuilderBrush(CandidateActor) || CandidateActor->GetRootSelectionParent())
+						{
+							continue;
+						}
+					}
+				}
+
+				// We use TEDS to go from UObjects to the FTypedElementHandle, and to check visibility
+				const RowHandle Row = CompatibilityProvider->FindRowWithCompatibleObject(Candidate);
+				if (!DataStorage->IsRowAvailable(Row))
+				{
+					continue;
+				}
+
+				const FVisibleInEditorColumn* VisibilityColumn = DataStorage->GetColumn<FVisibleInEditorColumn>(Row);
+				const Compatibility::FTypedElementColumn* HandleColumn = DataStorage->GetColumn<Compatibility::FTypedElementColumn>(Row);
+				if (HandleColumn && HandleColumn->Handle && (!VisibilityColumn || VisibilityColumn->bIsVisibleInEditor))
+				{
+					HandlesToSelect.Add(HandleColumn->Handle);
+				}
+			}
+		}
+
+		// Perform the actual selection
+		if (!HandlesToSelect.IsEmpty())
+		{
+			SelectionSet->Modify();
+			SelectionSet->SelectElements(HandlesToSelect, FTypedElementSelectionOptions()
+				.SetAllowHidden(false)
+				.SetWarnIfLocked(true)
+				.SetAllowSubRootSelection(false));
+		}
 	}
 }
 
@@ -2447,6 +2559,44 @@ void FLevelEditorActionCallbacks::OnSelectAllActorsOfClass( bool bArchetype )
 bool FLevelEditorActionCallbacks::CanSelectAllActorsOfClass()
 {
 	return GEditor->GetSelectedActorCount() > 0;
+}
+
+void FLevelEditorActionCallbacks::OnSelectAllElementsOfClass()
+{
+	using namespace LevelEditorActionsHelpers;
+
+	if (SelectAllOfClassBehaviorValue == static_cast<int32>(ESelectAllOfClassBehavior::Legacy))
+	{
+		OnSelectAllActorsOfClass(/*bArchetype*/ false);
+		return;
+	}
+
+	TArray<UClass*> SelectedClasses;
+	GetSelectedElementClasses(SelectedClasses);
+	if (SelectedClasses.IsEmpty())
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("SelectAllElementsOfClass", "Select Of Class"));
+
+	const bool bIgnoreActorComponents = (SelectAllOfClassBehaviorValue == static_cast<int32>(ESelectAllOfClassBehavior::ExcludeActorComponents));
+	SelectAllElementsOfClasses(GetWorld(), SelectedClasses, bIgnoreActorComponents);
+}
+
+bool FLevelEditorActionCallbacks::CanSelectAllElementsOfClass()
+{
+	using namespace LevelEditorActionsHelpers;
+
+	if (SelectAllOfClassBehaviorValue == static_cast<int32>(ESelectAllOfClassBehavior::Legacy))
+	{
+		return CanSelectAllActorsOfClass();
+	}
+
+	// This isn't quite perfect because we do additional filtering on top of this, but good enough 
+	//  without constantly doing a more complicated check.
+	const UTypedElementSelectionSet* SelectionSet = GEditor->GetSelectedActors()->GetElementSelectionSet();
+	return SelectionSet && SelectionSet->HasSelectedElements(UTypedElementObjectInterface::StaticClass());
 }
 
 void FLevelEditorActionCallbacks::OnSelectComponentOwnerActor()
@@ -4745,7 +4895,7 @@ void FLevelEditorCommands::RegisterCommands()
 
 	UI_COMMAND( SelectImmediateChildren, "Select Immediate Children", "Selects immediate children of the current selection", EUserInterfaceActionType::Button, FInputChord( EModifierKey::Alt|EModifierKey::Control, EKeys::D) );
 	UI_COMMAND( SelectAllDescendants, "Select All Descendants", "Selects all descendants of the current selection", EUserInterfaceActionType::Button, FInputChord( EModifierKey::Shift|EModifierKey::Control, EKeys::D) );
-	UI_COMMAND( SelectAllActorsOfSameClass, "Select All Actors of Same Class", "Selects all the actors that have the same class", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Shift|EModifierKey::Control, EKeys::A) );
+	UI_COMMAND( SelectAllActorsOfSameClass, "Select All Items of Same Class", "Selects all the items that have the same class", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Shift|EModifierKey::Control, EKeys::A) );
 	UI_COMMAND( SelectAllActorsOfSameClassWithArchetype, "Select All Actors with Same Archetype", "Selects all the actors of the same class that have the same archetype", EUserInterfaceActionType::Button, FInputChord() );
 	UI_COMMAND( SelectComponentOwnerActor, "Select Component Owner", "Select the actor that owns the currently selected component(s)", EUserInterfaceActionType::Button, FInputChord() );
 	UI_COMMAND( SelectRelevantLights, "Select Relevant Lights", "Select all lights relevant to the current selection", EUserInterfaceActionType::Button, FInputChord() ); 
