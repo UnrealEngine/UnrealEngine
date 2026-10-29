@@ -37,6 +37,9 @@ public:
 	FRDGBufferRef DrawCardPageIndicesIndirectArgs;
 	FRDGBufferRef DispatchCardPageIndicesIndirectArgs;
 
+	FRDGBufferRef CardTileAllocator;
+	FRDGBufferRef DispatchCardTilesIndirectArgs;
+
 	FIntPoint UpdateAtlasSize;
 	uint32 MaxUpdateTiles;
 	uint32 UpdateFactor;
@@ -186,15 +189,6 @@ namespace Lumen
 		const FLightSceneInfo* LightSceneInfo,
 		TUniformBufferBinding<FDeferredLightUniformStruct>& UniformBuffer);
 
-	void CombineLumenSceneLighting(
-		FScene* Scene,
-		const FViewInfo& View,
-		FRDGBuilder& GraphBuilder,
-		const FLumenSceneFrameTemporaries& FrameTemporaries,
-		const FLumenCardUpdateContext& CardUpdateContext,
-		const FLumenCardTileUpdateContext& CardTileUpdateContext,
-		ERDGPassFlags ComputePassFlags);
-
 	void BuildCardUpdateContext(
 		FRDGBuilder& GraphBuilder,
 		const FLumenSceneData& LumenSceneData,
@@ -250,7 +244,6 @@ void TraceLumenHardwareRayTracedDirectLightingShadows(
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	const FLumenDirectLightingStochasticData& StochasticData,
 	const LumenSceneDirectLighting::FLightDataParameters& LumenLightData,
-	FRDGBufferRef ShadowTraceIndirectArgs,
 	FRDGBufferRef ShadowTraceAllocator,
 	FRDGBufferRef ShadowTraces,
 	FRDGBufferRef LightTileAllocator,

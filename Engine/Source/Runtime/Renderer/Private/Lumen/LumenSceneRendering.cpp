@@ -2152,6 +2152,7 @@ void FLumenSceneData::FillFrameTemporaries(FRDGBuilder& GraphBuilder, FLumenScen
 	FillBuffer(FrameTemporaries.SceneInstanceIndexToMeshCardsIndexBufferSRV, SceneInstanceIndexToMeshCardsIndexBuffer);
 	FillBuffer(FrameTemporaries.PageTableBufferSRV, PageTableBuffer);
 	FillBuffer(FrameTemporaries.CardPageBufferSRV, CardPageBuffer);
+	FillBuffer(FrameTemporaries.CardPageUpdateDataBufferSRV, CardPageUpdateDataBuffer);
 
 	const auto FillTexture = [&](FRDGTexture*& OutTexture, const TRefCountPtr<IPooledRenderTarget>& InTexture)
 	{
@@ -2427,7 +2428,6 @@ void UpdateLumenCardSceneUniformBuffer(
 	UniformParameters->NumHeightfields = LumenSceneData.Heightfields.Num();
 	UniformParameters->PhysicalAtlasSize = LumenSceneData.GetPhysicalAtlasSize();
 	UniformParameters->InvPhysicalAtlasSize = FVector2f(1.0f) / UniformParameters->PhysicalAtlasSize;
-	UniformParameters->IndirectLightingAtlasDownsampleFactor = LumenRadiosity::GetAtlasDownsampleFactor();
 
 	FRDGBufferSRVRef DefaultSRV = nullptr;
 	auto GetDefaultSRV = [&GraphBuilder, &DefaultSRV]()
@@ -2447,6 +2447,7 @@ void UpdateLumenCardSceneUniformBuffer(
 		UniformParameters->SceneInstanceIndexToMeshCardsIndexBuffer = FrameTemporaries.SceneInstanceIndexToMeshCardsIndexBufferSRV;
 		UniformParameters->PageTableBuffer = FrameTemporaries.PageTableBufferSRV;
 		UniformParameters->CardPageData = FrameTemporaries.CardPageBufferSRV;
+		UniformParameters->CardPageUpdateData = FrameTemporaries.CardPageUpdateDataBufferSRV;
 	}
 	else
 	{
@@ -2454,6 +2455,7 @@ void UpdateLumenCardSceneUniformBuffer(
 		UniformParameters->MeshCardsData = GetDefaultSRV();
 		UniformParameters->HeightfieldData = GetDefaultSRV();
 		UniformParameters->CardPageData = GetDefaultSRV();
+		UniformParameters->CardPageUpdateData = GetDefaultSRV();
 		UniformParameters->PageTableBuffer = UniformParameters->SceneInstanceIndexToMeshCardsIndexBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, sizeof(FVector4f)));
 	}
 
