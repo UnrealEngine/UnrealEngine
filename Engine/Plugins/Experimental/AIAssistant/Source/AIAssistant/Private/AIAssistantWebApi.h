@@ -360,10 +360,11 @@ namespace UE::AIAssistant
 		IWebJavaScriptDelegateBinder& WebJavaScriptDelegateBinder;
 		TStrongObjectPtr<UAIAssistantWebJavaScriptResultDelegate> WebJavaScriptResultDelegate;
 
-	protected:
-		// Fully qualified name of the global object that implements the web API.
+	public:
+		// Global receiver name shared with the agent process host's event dispatch.
 		static AIASSISTANT_API const FString WebApiObjectName;
 
+	protected:
 		// JavaScript function that determines whether the web API is available.
 		static AIASSISTANT_API const FString WebApiAvailableFunction;
 
