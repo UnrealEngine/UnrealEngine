@@ -2143,7 +2143,8 @@ bool FMegaLightsViewContext::IsAsyncComputeAllowed() const
 bool FMegaLightsViewContext::VolumeUseAsyncCompute() const
 {
 	return IsAsyncComputeAllowed()
-		&& CVarMegaLightsAsyncComputeVolume.GetValueOnRenderThread() != 0;
+		&& CVarMegaLightsAsyncComputeVolume.GetValueOnRenderThread() != 0
+		&& MegaLights::CanTraceOnAsyncCompute(ViewFamily, /*bIsVolumePass*/ true);
 }
 
 bool FMegaLightsViewContext::GenerateSamplesUseAsyncCompute() const
@@ -2258,6 +2259,24 @@ bool MegaLights::GenerateSamplesUseAsyncCompute(const TSharedPtr<FMegaLightsFram
 	}
 
 	return bView0UseAsyncCompute;
+}
+
+bool MegaLights::ShouldFrontLayerTranslucencyUseAsyncCompute(const FSceneViewFamily& ViewFamily)
+{
+	if (!MegaLights::IsEnabled(ViewFamily))
+	{
+		return true;
+	}
+
+	const FMegaLightsViewFamilyConfig* MegaLightsViewFamilyConfig = ViewFamily.GetExtentionData<FMegaLightsViewFamilyConfig>();
+	const int32 ReferenceShadingPassCountOverride = MegaLightsViewFamilyConfig ? MegaLightsViewFamilyConfig->ReferenceNumShadingPassOverride : -1;
+
+	// Must run on graphics pipe if:
+	// - running reference shading loop (running on the async path hangs the GPU at high pass count);
+	// - raygen shaders will be used but RHI doesn't support dispatch rays on async.
+	// Tile classification runs on the same pipe since MegaLights consumes its outputs immediately, so running it on async would only add a fork/join.
+	return MegaLights::GetReferenceShadingPassCount(ViewFamily.GetShaderPlatform(), ReferenceShadingPassCountOverride) <= 1
+		&& MegaLights::CanTraceOnAsyncCompute(ViewFamily, /*bIsVolumePass*/ false);
 }
 
 TSharedPtr<FMegaLightsFrameTemporaries> FDeferredShadingSceneRenderer::CreateMegaLightsFrameTemporaries(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures)
