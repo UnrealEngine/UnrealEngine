@@ -20,6 +20,35 @@ COMPILER_ALLOW_CS_DERIVATIVES
 
 Buffer<uint> PageIndirections;
 
+/** Compiler bug workaround */
+void PatchResolvedView(FNaniteView NaniteView)
+{
+	ResolvedView.SVPositionToTranslatedWorld	= NaniteView.SVPositionToTranslatedWorld;
+	ResolvedView.ViewToTranslatedWorld			= NaniteView.ViewToTranslatedWorld;
+	ResolvedView.ViewOriginHigh					= NaniteView.ViewOriginHigh;
+	ResolvedView.TranslatedWorldToView			= NaniteView.TranslatedWorldToView;
+	ResolvedView.TranslatedWorldToClip			= NaniteView.TranslatedWorldToClip;
+	ResolvedView.ViewToClip						= NaniteView.ViewToClip;
+	ResolvedView.ClipToWorld					= NaniteView.ClipToWorld;
+	ResolvedView.PrevTranslatedWorldToView		= NaniteView.PrevTranslatedWorldToView;
+	ResolvedView.PrevTranslatedWorldToClip		= NaniteView.PrevTranslatedWorldToClip;
+	ResolvedView.PrevViewToClip					= NaniteView.PrevViewToClip;
+	ResolvedView.PrevClipToWorld				= NaniteView.PrevClipToWorld;
+	ResolvedView.ViewSizeAndInvSize				= NaniteView.ViewSizeAndInvSize;
+	ResolvedView.ViewRectMin.xy					= NaniteView.ViewRect.xy - 0.5f;
+	ResolvedView.PreViewTranslation				= NaniteView.PreViewTranslation;
+	ResolvedView.PrevPreViewTranslation			= NaniteView.PrevPreViewTranslation;
+	ResolvedView.WorldCameraOrigin				= NaniteView.WorldCameraOrigin;
+	ResolvedView.ViewForward					= NaniteView.ViewForward;
+	ResolvedView.NearPlane						= NaniteView.NearPlane;
+	ResolvedView.StateFrameIndex				= NaniteView.FrameIndex;
+
+	// Tile offsets
+	ResolvedView.TileOffset.PreViewTranslation		= DFToTileOffset(ResolvedView.PreViewTranslation);
+	ResolvedView.TileOffset.PrevPreViewTranslation	= DFToTileOffset(ResolvedView.PrevPreViewTranslation);
+	ResolvedView.TileOffset.WorldCameraOrigin		= DFToTileOffset(ResolvedView.WorldCameraOrigin);
+}
+
 FMaterialCacheABufferTag ShadeAttributes(in FPackedNaniteView PackedView, uint2 VisBufferPixelPos, uint ViewIndex, float3 FacetNormal, out float4 OutPositionAndScale)
 {
 	OutPositionAndScale = (float4)0;
@@ -31,7 +60,7 @@ FMaterialCacheABufferTag ShadeAttributes(in FPackedNaniteView PackedView, uint2 
 	Interpolants.ViewIndex = ViewIndex;
 	
 	FNaniteView NaniteView = UnpackNaniteView(PackedView);
-	PatchViewState(NaniteView, ResolvedView);
+	PatchResolvedView(NaniteView);
 
 	float4 SvPosition = float4(VisBufferPixelPos + 0.5f.xx, 0.0f, 1.0f);
 
