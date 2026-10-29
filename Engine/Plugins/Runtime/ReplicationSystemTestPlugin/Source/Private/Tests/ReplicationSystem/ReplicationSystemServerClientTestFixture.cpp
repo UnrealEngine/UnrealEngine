@@ -154,6 +154,7 @@ void FReplicationSystemTestNode::Setup(bool bIsServer, const TCHAR* Name, const 
 		Params.MaxReplicatedObjectCount = ParamsOverride->MaxReplicatedObjectCount > 0 ? ParamsOverride->MaxReplicatedObjectCount : Params.MaxReplicatedObjectCount;
 		Params.InitialNetObjectListCount = ParamsOverride->InitialNetObjectListCount > 0 ? ParamsOverride->InitialNetObjectListCount : Params.InitialNetObjectListCount;
 		Params.NetObjectListGrowCount = ParamsOverride->NetObjectListGrowCount > 0 ? ParamsOverride->NetObjectListGrowCount : Params.NetObjectListGrowCount;
+		Params.MaxDeltaCompressedObjectCount = ParamsOverride->MaxDeltaCompressedObjectCount > 0 ? ParamsOverride->MaxDeltaCompressedObjectCount : Params.MaxDeltaCompressedObjectCount;
 		Params.bUseRemoteObjectReferences = ParamsOverride->bUseRemoteObjectReferences;
 		Params.bAllowParallelTasks = ParamsOverride->bAllowParallelTasks;
 		Params.bDisableSpatialFilters = ParamsOverride->bDisableSpatialFilters;

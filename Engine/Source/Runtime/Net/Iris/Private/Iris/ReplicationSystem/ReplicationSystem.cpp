@@ -402,6 +402,7 @@ public:
 		ReplicationSystemInternal.GetFiltering().OnInternalNetRefIndicesFreed(FreedIndices);
 		ReplicationSystemInternal.GetConditionals().OnInternalNetRefIndicesFreed(FreedIndices);
 		ReplicationSystemInternal.GetObjectReferenceCache().OnInternalNetRefIndicesFreed(FreedIndices);
+		ReplicationSystemInternal.GetDeltaCompressionBaselineManager().OnInternalNetRefIndicesFreed(FreedIndices);
 	}
 
 	void StartPreSendUpdate()

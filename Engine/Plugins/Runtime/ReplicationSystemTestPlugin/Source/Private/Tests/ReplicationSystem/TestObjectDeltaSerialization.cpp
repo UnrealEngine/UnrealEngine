@@ -3,9 +3,12 @@
 #include "NetworkAutomationTest.h"
 #include "NetworkAutomationTestMacros.h"
 #include "UObject/CoreNetTypes.h"
+#include "Iris/ReplicationSystem/NetRefHandleManager.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
+#include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
 #include "Iris/ReplicationSystem/ReplicationSystemTypes.h"
 #include "Iris/ReplicationSystem/Conditionals/ReplicationCondition.h"
+#include "Iris/ReplicationSystem/DeltaCompression/DeltaCompressionBaselineManager.h"
 #include "Tests/ReplicationSystem/ReplicatedTestObject.h"
 #include "Tests/ReplicationSystem/ReplicationSystemServerClientTestFixture.h"
 
@@ -20,6 +23,17 @@ protected:
 
 	void AllowNewBaselineCreation();
 	void DisallowNewBaselineCreation();
+
+	/** Whether the server holds a delta compression baseline for the object. */
+	bool ServerHasBaselineForObject(uint32 ConnectionId, FNetRefHandle Handle);
+
+	FInternalNetRefIndex GetServerInternalIndex(FNetRefHandle Handle);
+
+	/**
+	 * Destroys the client and then the object, so that the object's internal index is freed during updates without connections.
+	 * Client must be the only client. Returns the freed index.
+	 */
+	FInternalNetRefIndex FreeInternalIndexWithoutConnections(FReplicationSystemTestClient* Client, UReplicatedTestObject* Object);
 
 private:
 	IConsoleVariable* CvarIrisDeltaCompression = nullptr;
@@ -722,10 +736,149 @@ UE_NET_TEST_FIXTURE(FTestObjectDeltaSerialization, LostChangesDuringPendingDestr
 	UE_NET_ASSERT_EQ(ClientObject->DynamicStateComponents[0]->IntArray[0], ServerObject->DynamicStateComponents[0]->IntArray[0]);
 }
 
+UE_NET_TEST_FIXTURE(FTestObjectDeltaSerialization, BaselineIsCreatedForObjectInScopeBeforeFirstConnection)
+{
+	// Spawn the object before there is anything to replicate to, like an object placed in a level on a listen server.
+	UTestReplicatedIrisObject* ServerObject = Server->CreateObject({ .PropertyComponentCount = 1 });
+	Server->ReplicationSystem->SetDeltaCompressionStatus(ServerObject->NetRefHandle, ENetObjectDeltaCompressionStatus::Allow);
+
+	// Bring the object into scope while there are no connections, which only performs a minimal update.
+	Server->UpdateAndSend({});
+
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	UE_NET_ASSERT_FALSE(ServerHasBaselineForObject(Client->ConnectionIdOnServer, ServerObject->NetRefHandle));
+
+	AllowNewBaselineCreation();
+
+	// Send and deliver packet
+	Server->UpdateAndSend({ Client });
+
+	UE_NET_ASSERT_TRUE(ServerHasBaselineForObject(Client->ConnectionIdOnServer, ServerObject->NetRefHandle));
+}
+
+UE_NET_TEST_FIXTURE(FTestObjectDeltaSerialization, BaselineIsCreatedForObjectInScopeAfterFirstConnection)
+{
+	// Add client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn object on server
+	UTestReplicatedIrisObject* ServerObject = Server->CreateObject();
+	Server->ReplicationSystem->SetDeltaCompressionStatus(ServerObject->NetRefHandle, ENetObjectDeltaCompressionStatus::Allow);
+
+	UE_NET_ASSERT_FALSE(ServerHasBaselineForObject(Client->ConnectionIdOnServer, ServerObject->NetRefHandle));
+
+	AllowNewBaselineCreation();
+
+	// Send and deliver packet
+	Server->UpdateAndSend({ Client });
+
+	UE_NET_ASSERT_TRUE(ServerHasBaselineForObject(Client->ConnectionIdOnServer, ServerObject->NetRefHandle));
+}
+
+UE_NET_TEST_FIXTURE(FTestObjectDeltaSerialization, BaselineIsCreatedForObjectReusingInternalIndexOfObjectWithoutDeltaCompression)
+{
+	// For an object that does not use delta compression the only state the baseline manager keeps is that its index was in scope.
+	FReplicationSystemTestClient* FirstClient = CreateClient();
+	UTestReplicatedIrisObject* FirstObject = Server->CreateObject();
+	Server->UpdateAndSend({ FirstClient });
+
+	const FInternalNetRefIndex FreedInternalIndex = FreeInternalIndexWithoutConnections(FirstClient, FirstObject);
+
+	// We want the just freed index to be re-used in order for this test to be meaningful as a bug fix verifier.
+	UTestReplicatedIrisObject* SecondObject = Server->CreateObject();
+	UE_NET_ASSERT_EQ(GetServerInternalIndex(SecondObject->NetRefHandle), FreedInternalIndex);
+	Server->ReplicationSystem->SetDeltaCompressionStatus(SecondObject->NetRefHandle, ENetObjectDeltaCompressionStatus::Allow);
+
+	// The new object is in scope for a while before anyone connects as well.
+	Server->UpdateAndSend({});
+
+	FReplicationSystemTestClient* SecondClient = CreateClient();
+
+	UE_NET_ASSERT_FALSE(ServerHasBaselineForObject(SecondClient->ConnectionIdOnServer, SecondObject->NetRefHandle));
+
+	AllowNewBaselineCreation();
+
+	// Send and deliver packet
+	Server->UpdateAndSend({ SecondClient });
+
+	UE_NET_ASSERT_TRUE(ServerHasBaselineForObject(SecondClient->ConnectionIdOnServer, SecondObject->NetRefHandle));
+}
+
+UE_NET_TEST_FIXTURE(FTestObjectDeltaSerialization, DeltaCompressionIsNotInheritedFromPreviousObjectWithSameInternalIndex)
+{
+	FReplicationSystemTestClient* FirstClient = CreateClient();
+	UTestReplicatedIrisObject* FirstObject = Server->CreateObject();
+	Server->ReplicationSystem->SetDeltaCompressionStatus(FirstObject->NetRefHandle, ENetObjectDeltaCompressionStatus::Allow);
+
+	AllowNewBaselineCreation();
+	Server->UpdateAndSend({ FirstClient });
+
+	UE_NET_ASSERT_TRUE(ServerHasBaselineForObject(FirstClient->ConnectionIdOnServer, FirstObject->NetRefHandle));
+
+	const FInternalNetRefIndex FreedInternalIndex = FreeInternalIndexWithoutConnections(FirstClient, FirstObject);
+
+	// The second object never asks for delta compression.
+	UTestReplicatedIrisObject* SecondObject = Server->CreateObject();
+	UE_NET_ASSERT_EQ(GetServerInternalIndex(SecondObject->NetRefHandle), FreedInternalIndex);
+
+	FReplicationSystemTestClient* SecondClient = CreateClient();
+
+	// Send and deliver packet
+	Server->UpdateAndSend({ SecondClient });
+
+	UE_NET_ASSERT_FALSE(ServerHasBaselineForObject(SecondClient->ConnectionIdOnServer, SecondObject->NetRefHandle));
+}
+
+class FTestObjectDeltaSerializationWithSingleDeltaCompressedObject : public FTestObjectDeltaSerialization
+{
+protected:
+	virtual void SetUp() override
+	{
+		// With room for a single object, any delta compression state that outlives its object blocks delta compression for all others.
+		ServerParamsOverride.MaxDeltaCompressedObjectCount = 1;
+
+		FTestObjectDeltaSerialization::SetUp();
+	}
+};
+
+UE_NET_TEST_FIXTURE(FTestObjectDeltaSerializationWithSingleDeltaCompressedObject, DeltaCompressionStateIsReleasedWhenInternalIndexIsFreed)
+{
+	FReplicationSystemTestClient* FirstClient = CreateClient();
+	UTestReplicatedIrisObject* FirstObject = Server->CreateObject();
+	Server->ReplicationSystem->SetDeltaCompressionStatus(FirstObject->NetRefHandle, ENetObjectDeltaCompressionStatus::Allow);
+
+	AllowNewBaselineCreation();
+	Server->UpdateAndSend({ FirstClient });
+
+	UE_NET_ASSERT_TRUE(ServerHasBaselineForObject(FirstClient->ConnectionIdOnServer, FirstObject->NetRefHandle));
+
+	const FInternalNetRefIndex FreedInternalIndex = FreeInternalIndexWithoutConnections(FirstClient, FirstObject);
+
+	// Hold on to the freed index with an object that can't use delta compression, so the next object gets a new index.
+	// The status is set explicitly because whether it is reset along with the index is covered by another test.
+	UTestReplicatedIrisObject* SecondObject = Server->CreateObject();
+	UE_NET_ASSERT_EQ(GetServerInternalIndex(SecondObject->NetRefHandle), FreedInternalIndex);
+	Server->ReplicationSystem->SetDeltaCompressionStatus(SecondObject->NetRefHandle, ENetObjectDeltaCompressionStatus::Disallow);
+
+	FReplicationSystemTestClient* SecondClient = CreateClient();
+	UTestReplicatedIrisObject* ThirdObject = Server->CreateObject();
+	Server->ReplicationSystem->SetDeltaCompressionStatus(ThirdObject->NetRefHandle, ENetObjectDeltaCompressionStatus::Allow);
+
+	// Send and deliver packet
+	Server->UpdateAndSend({ SecondClient });
+
+	UE_NET_ASSERT_TRUE(ServerHasBaselineForObject(SecondClient->ConnectionIdOnServer, ThirdObject->NetRefHandle));
+}
+
 
 // FTestObjectDeltaSerialization implementation
 void FTestObjectDeltaSerialization::SetUp()
 {
+	// Some of these tests replicate before the first connection exists and rely on that only performing a minimal
+	// update, so pin the behavior rather than inheriting whatever the default happens to be.
+	ServerParamsOverride.bAllowMinimalUpdateIfNoConnections = true;
+
 	CvarIrisDeltaCompression = IConsoleManager::Get().FindConsoleVariable(TEXT("net.Iris.EnableDeltaCompression"));
 	check(CvarIrisDeltaCompression != nullptr && CvarIrisDeltaCompression->IsVariableBool());
 	bDeltaCompressionEnable = CvarIrisDeltaCompression->GetBool();
@@ -755,6 +908,43 @@ void FTestObjectDeltaSerialization::DisallowNewBaselineCreation()
 {
 	constexpr int32 ArbitraryLargeFrameCount = 1000000;
 	CvarIrisFramesBetweenBaselines->Set(ArbitraryLargeFrameCount, ECVF_SetByCode);
+}
+
+bool FTestObjectDeltaSerialization::ServerHasBaselineForObject(uint32 ConnectionId, FNetRefHandle Handle)
+{
+	const FInternalNetRefIndex InternalIndex = GetServerInternalIndex(Handle);
+	if (InternalIndex == InvalidInternalNetRefIndex)
+	{
+		return false;
+	}
+
+	const FDeltaCompressionBaselineManager& BaselineManager = Server->GetReplicationSystem()->GetReplicationSystemInternal()->GetDeltaCompressionBaselineManager();
+	for (uint32 BaselineIndex = 0; BaselineIndex != FDeltaCompressionBaselineManager::MaxBaselineCount; ++BaselineIndex)
+	{
+		if (BaselineManager.GetBaseline(ConnectionId, InternalIndex, BaselineIndex).IsValid())
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+FInternalNetRefIndex FTestObjectDeltaSerialization::GetServerInternalIndex(FNetRefHandle Handle)
+{
+	return Server->GetReplicationSystem()->GetReplicationSystemInternal()->GetNetRefHandleManager().GetInternalIndex(Handle);
+}
+
+FInternalNetRefIndex FTestObjectDeltaSerialization::FreeInternalIndexWithoutConnections(FReplicationSystemTestClient* Client, UReplicatedTestObject* Object)
+{
+	const FInternalNetRefIndex InternalIndex = GetServerInternalIndex(Object->NetRefHandle);
+
+	DestroyClient(Client);
+	Server->UpdateAndSend({});
+	Server->DestroyObject(Object);
+	Server->UpdateAndSend({});
+
+	return InternalIndex;
 }
 
 }

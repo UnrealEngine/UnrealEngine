@@ -71,6 +71,7 @@ void FDeltaCompressionBaselineManager::Init(FDeltaCompressionBaselineManagerInit
 	MaxDeltaCompressedObjectCount = FPlatformMath::Min(InitParams.MaxNetObjectCount, InitParams.MaxDeltaCompressedObjectCount);
 
 	DeltaCompressionEnabledObjects.Init(InitParams.MaxInternalNetRefIndex);
+	ObjectsInScopeAtLastUpdate.Init(InitParams.MaxInternalNetRefIndex);
 
 	// PerObjectInfo initialization
 	{
@@ -106,7 +107,21 @@ void FDeltaCompressionBaselineManager::Deinit()
 void FDeltaCompressionBaselineManager::OnMaxInternalNetRefIndexIncreased(FInternalNetRefIndex NewMaxInternalIndex)
 {
 	DeltaCompressionEnabledObjects.SetNumBits(NewMaxInternalIndex);
+	ObjectsInScopeAtLastUpdate.SetNumBits(NewMaxInternalIndex);
 	ObjectIndexToObjectInfoIndex.SetNumZeroed(NewMaxInternalIndex);
+}
+
+void FDeltaCompressionBaselineManager::OnInternalNetRefIndicesFreed(const TConstArrayView<FInternalNetRefIndex>& FreedIndices)
+{
+	for (const FInternalNetRefIndex ObjectIndex : FreedIndices)
+	{
+		// An index is only freed once no ReplicationWriter references the object and a writer releases the baselines it holds as it stops replicating an object
+		UE_NET_DC_BASELINE_CHECK(ObjectIndexToObjectInfoIndex[ObjectIndex] == InvalidObjectInfoIndex || BaselineCounts[ObjectIndexToObjectInfoIndex[ObjectIndex]] == 0);
+		FreePerObjectInfoForObject(ObjectIndex);
+
+		DeltaCompressionEnabledObjects.ClearBit(ObjectIndex);
+		ObjectsInScopeAtLastUpdate.ClearBit(ObjectIndex);
+	}
 }
 
 void FDeltaCompressionBaselineManager::PreSendUpdate(FDeltaCompressionBaselineManagerPreSendUpdateParams& UpdateParams)
@@ -164,19 +179,20 @@ void FDeltaCompressionBaselineManager::UpdateScope()
 	constexpr SIZE_T BitsPerWord = sizeof(WordType)*8U;
 
 	const FNetBitArrayView ObjectsInScope = NetRefHandleManager->GetCurrentFrameScopableInternalIndices();
-	const FNetBitArrayView PrevObjectsInScope = NetRefHandleManager->GetPrevFrameScopableInternalIndices();
 
 	const WordType* ObjectsInScopeStorage = ObjectsInScope.GetData();
-	const WordType* PrevObjectsInScopeStorage = PrevObjectsInScope.GetData();
+	WordType* ObjectsInScopeAtLastUpdateStorage = ObjectsInScopeAtLastUpdate.GetData();
 	WordType* DeltaCompressionEnabledObjectsStorage = DeltaCompressionEnabledObjects.GetData();
 	for (uint32 WordEndIt = ObjectsInScope.GetNumWords(), WordIt = 0; WordIt != WordEndIt; ++WordIt)
 	{
 		const WordType ObjectsInScopeWord = ObjectsInScopeStorage[WordIt];
-		const WordType PrevObjectsInScopeWord = PrevObjectsInScopeStorage[WordIt];
+		const WordType ObjectsInScopeAtLastUpdateWord = ObjectsInScopeAtLastUpdateStorage[WordIt];
 		const WordType DeltaCompressionEnabledObjectsWord = DeltaCompressionEnabledObjectsStorage[WordIt];
 
+		ObjectsInScopeAtLastUpdateStorage[WordIt] = ObjectsInScopeWord;
+
 		// We're only interested in processing delta compressed objects.
-		const WordType ModifiedObjectsWord = (ObjectsInScopeWord ^ PrevObjectsInScopeWord) & DeltaCompressionEnabledObjectsWord;
+		const WordType ModifiedObjectsWord = (ObjectsInScopeWord ^ ObjectsInScopeAtLastUpdateWord) & DeltaCompressionEnabledObjectsWord;
 
 		// If we have DC enabled objects a same frame add+remove could cause bits to be set for non-existing objects.
 		// So we enter the update loop if there are either modified objects or DC enabled objects.
@@ -191,7 +207,7 @@ void FDeltaCompressionBaselineManager::UpdateScope()
 		const WordType BitOffset = WordIt*BitsPerWord;
 
 		// Process removed objects
-		for (WordType RemovedObjects = PrevObjectsInScopeWord & ModifiedObjectsWord; RemovedObjects; )
+		for (WordType RemovedObjects = ObjectsInScopeAtLastUpdateWord & ModifiedObjectsWord; RemovedObjects; )
 		{
 			const WordType LeastSignificantBit = GetLeastSignificantBit(RemovedObjects);
 			RemovedObjects ^= LeastSignificantBit;

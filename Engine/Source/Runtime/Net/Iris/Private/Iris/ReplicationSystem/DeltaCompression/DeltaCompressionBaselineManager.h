@@ -70,6 +70,9 @@ public:
 	/** Called when the maximum InternalNetRefIndex increased and we need to realloc our lists */
 	void OnMaxInternalNetRefIndexIncreased(FInternalNetRefIndex NewMaxInternalIndex);
 
+	/** Called when internal indices have been freed and may be reused. */
+	void OnInternalNetRefIndicesFreed(const TConstArrayView<FInternalNetRefIndex>& FreedIndices);
+
 	void PreSendUpdate(FDeltaCompressionBaselineManagerPreSendUpdateParams& UpdateParams);
 	void PostSendUpdate(FDeltaCompressionBaselineManagerPostSendUpdateParams& UpdateParams);
 
@@ -236,6 +239,8 @@ private:
 	FDeltaCompressionBaselineStorage BaselineStorage;
 
 	FNetBitArray DeltaCompressionEnabledObjects;
+	// The scope as of the last UpdateScope call.
+	FNetBitArray ObjectsInScopeAtLastUpdate;
 	FNetBitArray UsedPerObjectInfos;
 	TArray<ObjectInfoIndexType> ObjectIndexToObjectInfoIndex;
 	TArray<uint8, TAlignedHeapAllocator<alignof(FPerObjectInfo)>> ObjectInfoStorage;

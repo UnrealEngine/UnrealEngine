@@ -100,6 +100,7 @@ public:
 		uint32 MaxReplicatedObjectCount = 0;
 		uint32 InitialNetObjectListCount = 0;
 		uint32 NetObjectListGrowCount = 0;
+		uint32 MaxDeltaCompressedObjectCount = 0;
 		bool bUseRemoteObjectReferences = false;
 		bool bAllowParallelTasks = false;
 		bool bDisableSpatialFilters = false;
