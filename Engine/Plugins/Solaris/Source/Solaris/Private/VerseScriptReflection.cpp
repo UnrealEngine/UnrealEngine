@@ -255,12 +255,21 @@ namespace Private
 	static const TCHAR* ReflectionTypesVersePath = TEXT("/UnrealEngine.com/Reflection");
 	static const TCHAR* UmbrellaPackageName = TEXT("Script/Reflection"); // Stateless binding: depends on every module package, see AddStatelessPackages.
 
-	/** Words that cannot be used as Verse identifiers (parser keywords plus the compiler's reserved symbols). */
-	static const TSet<FString>& GetReservedWords()
+	/** Verse names are case-sensitive; FString's default key functions are not. */
+	struct FCaseSensitiveStringKeyFuncs : BaseKeyFuncs<FString, FString>
 	{
-		static TSet<FString> Reserved = []
+		static FORCEINLINE const FString& GetSetKey(const FString& Element) { return Element; }
+		static FORCEINLINE bool Matches(const FString& A, const FString& B) { return A.Equals(B, ESearchCase::CaseSensitive); }
+		static FORCEINLINE uint32 GetKeyHash(const FString& Key) { return FCrc::StrCrc32(*Key); }
+	};
+	using FCaseSensitiveStringSet = TSet<FString, FCaseSensitiveStringKeyFuncs>;
+
+	/** Words that cannot be used as Verse identifiers (parser keywords plus the compiler's reserved symbols), in the one spelling Verse reserves: `set` and `type` are reserved, `Set` and `Type` are identifiers. */
+	static const FCaseSensitiveStringSet& GetReservedWords()
+	{
+		static FCaseSensitiveStringSet Reserved = []
 		{
-			TSet<FString> Result;
+			FCaseSensitiveStringSet Result;
 			for (const uLang::CUTF8String& Symbol : uLang::GetReservedSymbols(Verse::Version::Maximum, VerseFN::UploadedAtFNVersion::Latest))
 			{
 				Result.Add(UTF8_TO_TCHAR(Symbol.AsCString()));
@@ -794,7 +803,7 @@ namespace Private
 			{
 				return false;
 			}
-			TSet<FString> Names;
+			FCaseSensitiveStringSet Names;
 			for (int32 Index : Enumerators)
 			{
 				const int64 Value = Enum->GetValueByIndex(Index);
@@ -1676,7 +1685,7 @@ namespace Private
 		{
 			const FString EntryName = Enum.GetAuthoredNameStringByIndex(Index);
 			const int64 Value = Enum.GetValueByIndex(Index);
-			const bool bDuplicate = Enumerators.ContainsByPredicate([&EntryName](const TPair<FString, int64>& Known) { return Known.Key == EntryName; });
+			const bool bDuplicate = Enumerators.ContainsByPredicate([&EntryName](const TPair<FString, int64>& Known) { return Known.Key.Equals(EntryName, ESearchCase::CaseSensitive); });
 			if (!IsValidIdentifier(EntryName) || bDuplicate || Value < 0 || Value > MAX_uint8)
 			{
 				UE_LOGF(LogVerseScriptReflection, Warning, "Not declaring %ls: its entry `%ls` (value %lld) cannot be a Verse enumerator.", *Enum.GetPathName(), *EntryName, Value);
@@ -1799,7 +1808,7 @@ namespace Private
 			return *Known;
 		}
 		bool bResult = false;
-		TSet<FString> MemberNames;
+		FCaseSensitiveStringSet MemberNames;
 		for (TFieldIterator<FProperty> PropertyIt(Struct, EFieldIterationFlags::IncludeSuper); PropertyIt; ++PropertyIt)
 		{
 			bResult = true;
