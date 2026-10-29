@@ -10,11 +10,8 @@
 class SGridPanel;
 class SVerticalBox;
 
-namespace UE::WidgetFinder
-{
-	struct FQuerySyntaxCategory;
-	struct FQuerySyntaxTerm;
-}
+struct FWidgetFinderQuerySyntaxCategoryInfo;
+struct FWidgetFinderQuerySyntaxTermInfo;
 
 namespace UE::WidgetFinder::Private::Widgets
 {
@@ -22,9 +19,9 @@ namespace UE::WidgetFinder::Private::Widgets
 	 * Read-only reference for the query grammar: every registered term by category, under a filter box.
 	 * Opened from the panel's options menu.
 	 *
-	 * Rendered from FWidgetFinderModule::GetQuerySyntax, the same catalog the agent toolset serves as JSON,
-	 * so it cannot drift from what the parser accepts and terms other modules register appear with no change
-	 * here. Reads only the static registry, so it populates whether or not the service runs.
+	 * Rendered from Query::BuildQuerySyntax, the same catalog the GetQuerySyntax tool serves.
+	 * It cannot drift from the parser, and terms other modules register appear with no change here.
+	 * Reads only the static registry, so it populates whether or not the service runs.
 	 */
 	class SDocumentation : public SCompoundWidget
 	{
@@ -50,16 +47,16 @@ namespace UE::WidgetFinder::Private::Widgets
 		void HandleFilterTextChanged(const FText& NewText);
 
 		/** One category's expandable section, or null when the filter leaves it with no terms. */
-		TSharedPtr<SWidget> BuildCategorySection(const FQuerySyntaxCategory& Category) const;
+		TSharedPtr<SWidget> BuildCategorySection(const FWidgetFinderQuerySyntaxCategoryInfo& Category) const;
 
 		/** The Term, Aliases and Description headings and their rule, above a category's terms. */
 		void AddColumnHeadings(const TSharedRef<SGridPanel>& Grid, int32& InOutRow) const;
 
 		/** Add one term's row, advancing InOutRow past it. */
-		void AddTermRow(const TSharedRef<SGridPanel>& Grid, int32& InOutRow, const FQuerySyntaxTerm& Term) const;
+		void AddTermRow(const TSharedRef<SGridPanel>& Grid, int32& InOutRow, const FWidgetFinderQuerySyntaxTermInfo& Term) const;
 
 		/** Does the term match the filter on its name, aliases, signature or description? */
-		bool PassesFilter(const FQuerySyntaxTerm& Term) const;
+		bool PassesFilter(const FWidgetFinderQuerySyntaxTermInfo& Term) const;
 
 		/** Current filter text, matched case-insensitively. Empty shows the whole grammar. */
 		FString Filter;

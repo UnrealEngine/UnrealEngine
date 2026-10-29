@@ -7,19 +7,19 @@
 	"Category": "Editor",
 	"CreatedBy": "Epic Games, Inc.",
 	"EnabledByDefault": false,
-	"CanContainContent": false,
+	"CanContainContent": true,
 	"IsBetaVersion": false,
 	"IsExperimentalVersion": true,
 	"Installed": false,
 	"Modules": [
 		{
 			"Name": "WidgetFinderCore",
-			"Type": "DeveloperTool",
+			"Type": "Runtime",
 			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "WidgetFinderSQLite",
-			"Type": "DeveloperTool",
+			"Type": "Runtime",
 			"LoadingPhase": "Default"
 		},
 		{
@@ -29,19 +29,13 @@
 		},
 		{
 			"Name": "WidgetFinder",
-			"Type": "DeveloperTool",
+			"Type": "Runtime",
 			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "WidgetFinderEditor",
 			"Type": "Editor",
 			"LoadingPhase": "Default",
-			"TargetAllowList": [ "Editor" ]
-		},
-		{
-			"Name": "WidgetFinderToolset",
-			"Type": "Editor",
-			"LoadingPhase": "PostEngineInit",
 			"TargetAllowList": [ "Editor" ]
 		}
 	],
@@ -57,8 +51,7 @@
 		},
 		{
 			"Name": "ToolsetRegistry",
-			"Enabled": true,
-			"TargetAllowList": [ "Editor" ]
+			"Enabled": true
 		},
 		{
 			"Name": "WidgetHelper",

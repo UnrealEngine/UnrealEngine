@@ -13,6 +13,8 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/ValueOrError.h"
 
+struct FWidgetFinderQuerySyntaxResponse;
+
 namespace UE::WidgetFinder
 {
 	struct FRecord;
@@ -111,4 +113,10 @@ namespace UE::WidgetFinder::Private::Query
 
 	/** The registered-term catalog, grouped by category, for developer and agent discovery. */
 	const FQueryTermCatalog& GetRegisteredTerms();
+
+	/**
+	 * The catalog flattened for discovery, in category enum order.
+	 * Reads only the static registry, so it works whether or not the service runs.
+	 */
+	void BuildQuerySyntax(FWidgetFinderQuerySyntaxResponse& OutSyntax);
 }

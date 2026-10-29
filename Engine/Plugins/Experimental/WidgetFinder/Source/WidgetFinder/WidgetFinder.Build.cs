@@ -10,20 +10,25 @@ public class WidgetFinder : ModuleRules
 
 		PublicDependencyModuleNames.AddRange(new[]
 		{
+			"AsyncFunctionResult",
 			"Core",
 			"CoreUObject",
+			"Engine",
+			"ToolsetCore",
 			"WidgetFinderCore",
 		});
 
-		// Slate-only by design, so this module also runs under -game and in a packaged Development build.
-		// Editor-only surfacing and traits live in WidgetFinderEditor, which depends on this module, never the
-		// other way round.
+		// Editor-only surfacing and traits live in WidgetFinderEditor, which depends on this module, not the reverse.
 		PrivateDependencyModuleNames.AddRange(new[]
 		{
 			"ApplicationCore",
 			"InputCore",
+			"Json",
+			"JsonUtilities",
 			"Slate",
 			"SlateCore",
+			"ToolsetRegistry",
+			"WidgetHelper",
 		});
 	}
 }

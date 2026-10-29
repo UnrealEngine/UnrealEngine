@@ -9,9 +9,10 @@
 #include "Types/ISlateMetaData.h"
 #include "UObject/Class.h"
 #include "UObject/ReflectedTypeAccessors.h"
-#include "WFModule.h"
+#include "Query/WFQuery.h"
 #include "WFQueryTermTypes.h"
 #include "WFTags.h"
+#include "WFTypes.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SExpandableArea.h"
@@ -81,8 +82,8 @@ namespace UE::WidgetFinder::Private::Widgets
 
 		// The legend above the sections. RebuildSections re-reads the catalog for the term rows themselves,
 		// since the filter re-runs it.
-		FQuerySyntaxOutput Syntax;
-		FWidgetFinderModule::Get().GetQuerySyntax(Syntax);
+		FWidgetFinderQuerySyntaxResponse Syntax;
+		Query::BuildQuerySyntax(Syntax);
 
 		ChildSlot
 		[
@@ -188,11 +189,11 @@ namespace UE::WidgetFinder::Private::Widgets
 		SectionsBox->ClearChildren();
 
 		// Re-read, not cached: at this size, flattening the catalog per keystroke costs nothing.
-		FQuerySyntaxOutput Syntax;
-		FWidgetFinderModule::Get().GetQuerySyntax(Syntax);
+		FWidgetFinderQuerySyntaxResponse Syntax;
+		Query::BuildQuerySyntax(Syntax);
 
 		int32 SectionCount = 0;
-		for (const FQuerySyntaxCategory& Category : Syntax.Categories)
+		for (const FWidgetFinderQuerySyntaxCategoryInfo& Category : Syntax.Categories)
 		{
 			const TSharedPtr<SWidget> Section = BuildCategorySection(Category);
 			if (Section.IsValid())
@@ -227,7 +228,7 @@ namespace UE::WidgetFinder::Private::Widgets
 		RebuildSections();
 	}
 
-	TSharedPtr<SWidget> SDocumentation::BuildCategorySection(const FQuerySyntaxCategory& Category) const
+	TSharedPtr<SWidget> SDocumentation::BuildCategorySection(const FWidgetFinderQuerySyntaxCategoryInfo& Category) const
 	{
 		const TSharedRef<SGridPanel> Grid = SNew(SGridPanel)
 			.FillColumn(0, Documentation::TermColumnFill)
@@ -238,7 +239,7 @@ namespace UE::WidgetFinder::Private::Widgets
 		AddColumnHeadings(Grid, Row);
 
 		const int32 FirstTermRow = Row;
-		for (const FQuerySyntaxTerm& Term : Category.Terms)
+		for (const FWidgetFinderQuerySyntaxTermInfo& Term : Category.Terms)
 		{
 			if (PassesFilter(Term))
 			{
@@ -305,7 +306,7 @@ namespace UE::WidgetFinder::Private::Widgets
 		++InOutRow;
 	}
 
-	void SDocumentation::AddTermRow(const TSharedRef<SGridPanel>& Grid, int32& InOutRow, const FQuerySyntaxTerm& Term) const
+	void SDocumentation::AddTermRow(const TSharedRef<SGridPanel>& Grid, int32& InOutRow, const FWidgetFinderQuerySyntaxTermInfo& Term) const
 	{
 		Grid->AddSlot(0, InOutRow)
 			.Padding(0.0f, 4.0f, 16.0f, 4.0f)
@@ -333,7 +334,7 @@ namespace UE::WidgetFinder::Private::Widgets
 		++InOutRow;
 	}
 
-	bool SDocumentation::PassesFilter(const FQuerySyntaxTerm& Term) const
+	bool SDocumentation::PassesFilter(const FWidgetFinderQuerySyntaxTermInfo& Term) const
 	{
 		if (Filter.IsEmpty())
 		{
