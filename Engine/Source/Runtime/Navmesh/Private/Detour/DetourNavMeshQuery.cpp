@@ -641,6 +641,20 @@ dtStatus dtNavMeshQuery::findRandomPointInPoly(dtPolyRef ref, float(*frand)(), d
 			tile->verts[poly->verts[j]].toWorld(tile->header->bmin, &verts[j*3]); //@UE
 		}
 
+		//@UE BEGIN
+#if WITH_NAVMESH_SEGMENT_LINKS
+		// dtRandomPointInConvexPoly expects the winding of the ground polys, the winding of a segment link part depends on the orientation of its segments.
+		if (poly->getType() == DT_POLYTYPE_OFFMESH_SEGMENT
+			&& dtTriArea2D(&verts[0], &verts[3], &verts[6]) + dtTriArea2D(&verts[0], &verts[6], &verts[9]) < 0)
+		{
+			for (int k = 0; k < 3; ++k)
+			{
+				dtSwap(verts[3 + k], verts[9 + k]);
+			}
+		}
+#endif // WITH_NAVMESH_SEGMENT_LINKS
+		//@UE END
+
 		const dtReal s = frand();
 		const dtReal t = frand();
 
@@ -864,15 +878,18 @@ void dtNavMeshQuery::closestPointOnPolyInTile(const dtMeshTile* tile, const dtPo
 	}
 	else
 	{
+		//@UE BEGIN
+		// Segment link parts are stored in contour order (A0, A1, B1, B0), use the same triangles as getPolyHeight.
 		dtReal h;
-		if (dtClosestHeightPointTriangle(closest, &verts[0], &verts[6], &verts[3], h))
+		if (dtClosestHeightPointTriangle(closest, &verts[0], &verts[9], &verts[3], h))
 		{
 			closest[1] = h;
 		}
-		else if (dtClosestHeightPointTriangle(closest, &verts[3], &verts[6], &verts[9], h))
+		else if (dtClosestHeightPointTriangle(closest, &verts[3], &verts[9], &verts[6], h))
 		{
 			closest[1] = h;
 		}
+		//@UE END
 	}
 }
 
@@ -1090,18 +1107,19 @@ dtStatus dtNavMeshQuery::getPolyHeight(dtPolyRef ref, const dtReal* pos, dtReal*
 #if WITH_NAVMESH_SEGMENT_LINKS
 	else if (poly->getType() == DT_POLYTYPE_OFFMESH_SEGMENT)
 	{
+		// The vertices are stored in contour order: A0, A1, B1, B0.
 		dtReal sv0[3], sv1[3], sv2[3], sv3[3]; //@UE
 		tile->verts[poly->verts[0]].toWorld(tile->header->bmin, sv0); //@UE
 		tile->verts[poly->verts[1]].toWorld(tile->header->bmin, sv1); //@UE
 		tile->verts[poly->verts[2]].toWorld(tile->header->bmin, sv2); //@UE
 		tile->verts[poly->verts[3]].toWorld(tile->header->bmin, sv3); //@UE
 		dtReal h;
-		if (dtClosestHeightPointTriangle(pos, sv0, sv2, sv1, h)) //@UE
+		if (dtClosestHeightPointTriangle(pos, sv0, sv3, sv1, h)) //@UE
 		{
 			if (height) *height = h;
 			return DT_SUCCESS;
 		}
-		else if (dtClosestHeightPointTriangle(pos, sv1, sv2, sv3, h)) //@UE
+		else if (dtClosestHeightPointTriangle(pos, sv1, sv3, sv2, h)) //@UE
 		{
 			if (height) *height = h;
 			return DT_SUCCESS;
@@ -3383,9 +3401,11 @@ dtStatus dtNavMeshQuery::getPortalPoints(dtPolyRef from, const dtPoly* fromPoly,
 
 			if (testLink.ref == to)
 			{
-				const int v = testLink.edge * 2;
-				fromTile->verts[fromPoly->verts[v+0]].toWorld(fromTile->header->bmin, left); //@UE
-				fromTile->verts[fromPoly->verts[v+1]].toWorld(fromTile->header->bmin, right); //@UE
+				// The vertices are stored in contour order (A0, A1, B1, B0): edge 0 is A0-A1, edge 1 is B0-B1.
+				const int vLeft = testLink.edge == 0 ? 0 : 3;
+				const int vRight = testLink.edge == 0 ? 1 : 2;
+				fromTile->verts[fromPoly->verts[vLeft]].toWorld(fromTile->header->bmin, left); //@UE
+				fromTile->verts[fromPoly->verts[vRight]].toWorld(fromTile->header->bmin, right); //@UE
 				return DT_SUCCESS;
 			}
 		}
@@ -3425,9 +3445,11 @@ dtStatus dtNavMeshQuery::getPortalPoints(dtPolyRef from, const dtPoly* fromPoly,
 
 			if (testLink.ref == from)
 			{
-				const int v = testLink.edge * 2;
-				toTile->verts[toPoly->verts[v+0]].toWorld(toTile->header->bmin, left); //@UE
-				toTile->verts[toPoly->verts[v+1]].toWorld(toTile->header->bmin, right); //@UE
+				// The vertices are stored in contour order (A0, A1, B1, B0): edge 0 is A0-A1, edge 1 is B0-B1.
+				const int vLeft = testLink.edge == 0 ? 0 : 3;
+				const int vRight = testLink.edge == 0 ? 1 : 2;
+				toTile->verts[toPoly->verts[vLeft]].toWorld(toTile->header->bmin, left); //@UE
+				toTile->verts[toPoly->verts[vRight]].toWorld(toTile->header->bmin, right); //@UE
 				return DT_SUCCESS;
 			}
 		}

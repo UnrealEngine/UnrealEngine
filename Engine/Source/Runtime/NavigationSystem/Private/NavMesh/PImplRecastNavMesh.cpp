@@ -2421,16 +2421,6 @@ bool FPImplRecastNavMesh::GetPolyVerts(NavNodeRef PolyID, TArray<FVector>& OutVe
 				OutVerts.Add( Recast2UnrVector(V) );
 			}
 
-#if WITH_NAVMESH_SEGMENT_LINKS
-			// Segment polys store each segment edge from left to right.
-			// Therefore, swap the edge stored at indices 2 and 3 to ensure the poly verts
-			// are in proper clockwise order for drawing to avoid twisted segment link polys.
-			if (Poly->getType() == DT_POLYTYPE_OFFMESH_SEGMENT)
-			{
-				OutVerts.SwapMemory(2, 3);
-			}
-#endif // WITH_NAVMESH_SEGMENT_LINKS
-
 			return true;
 		}
 	}
@@ -3462,11 +3452,12 @@ int32 FPImplRecastNavMesh::GetTilesDebugGeometry(const FRecastNavMeshGenerator* 
 				dtPoly const* const LinkPoly = &Tile.polys[polyBase + j];
 
 				FRecastDebugGeometry::FOffMeshSegment Link;
+				// The part vertices are stored in contour order: left start, left end, right end, right start.
 				FVector::FReal vLS[3], vLE[3], vRS[3], vRE[3];
 				Tile.verts[LinkPoly->verts[0]].toWorld(Tile.header->bmin, vLS);
 				Tile.verts[LinkPoly->verts[1]].toWorld(Tile.header->bmin, vLE);
-				Tile.verts[LinkPoly->verts[2]].toWorld(Tile.header->bmin, vRS);
-				Tile.verts[LinkPoly->verts[3]].toWorld(Tile.header->bmin, vRE);
+				Tile.verts[LinkPoly->verts[2]].toWorld(Tile.header->bmin, vRE);
+				Tile.verts[LinkPoly->verts[3]].toWorld(Tile.header->bmin, vRS);
 				Link.LeftStart = Recast2UnrealPoint(vLS);
 				Link.LeftEnd = Recast2UnrealPoint(vLE);
 				Link.RightStart = Recast2UnrealPoint(vRS);

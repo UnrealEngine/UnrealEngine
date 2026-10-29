@@ -854,8 +854,11 @@ static void createSegmentPolys(dtNavMesh* nav, dtMeshTile* tile, dtOffMeshSegmen
 		poly->vertCount = 4;
 		poly->verts[0] = vertBase + it->vA0;
 		poly->verts[1] = vertBase + it->vA1;
-		poly->verts[2] = vertBase + it->vB0;
-		poly->verts[3] = vertBase + it->vB1;
+		//@UE BEGIN
+		// Store the vertices in contour order (A0, A1, B1, B0) so that the part is a simple quad for the polygon queries.
+		poly->verts[2] = vertBase + it->vB1;
+		poly->verts[3] = vertBase + it->vB0;
+		//@UE END
 		poly->firstLink = DT_NULL_LINK;
 
 		// add links
@@ -1691,15 +1694,18 @@ void dtNavMesh::closestPointOnPolyInTile(const dtMeshTile* tile, unsigned int ip
 	}
 	else
 	{
+		//@UE BEGIN
+		// Segment link parts are stored in contour order (A0, A1, B1, B0), use the same triangles as getPolyHeight.
 		dtReal h;
-		if (dtClosestHeightPointTriangle(closest, &verts[0], &verts[6], &verts[3], h))
+		if (dtClosestHeightPointTriangle(closest, &verts[0], &verts[9], &verts[3], h))
 		{
 			closest[1] = h;
 		}
-		else if (dtClosestHeightPointTriangle(closest, &verts[3], &verts[6], &verts[9], h))
+		else if (dtClosestHeightPointTriangle(closest, &verts[3], &verts[9], &verts[6], h))
 		{
 			closest[1] = h;
 		}
+		//@UE END
 	}
 }
 

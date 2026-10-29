@@ -262,8 +262,8 @@ static void drawMeshTile(duDebugDraw* dd, const dtNavMesh& mesh, const dtNavMesh
 				dtReal vA0[3], vA1[3], vB0[3], vB1[3]; //@UE
 				tile->verts[p->verts[0]].toWorld(tile->header->bmin, vA0); //@UE
 				tile->verts[p->verts[1]].toWorld(tile->header->bmin, vA1); //@UE
-				tile->verts[p->verts[2]].toWorld(tile->header->bmin, vB0); //@UE
-				tile->verts[p->verts[3]].toWorld(tile->header->bmin, vB1); //@UE
+				tile->verts[p->verts[2]].toWorld(tile->header->bmin, vB1); //@UE
+				tile->verts[p->verts[3]].toWorld(tile->header->bmin, vB0); //@UE
 
 				unsigned int col = duDarkenCol(duIntToCol(p->getArea(), 220));
 				duAppendArc(dd, vA0[0], vA0[1], vA0[2], vB0[0], vB0[1], vB0[2], 0.25f, 0.0f, 0.0f, col);
@@ -288,8 +288,8 @@ static void drawMeshTile(duDebugDraw* dd, const dtNavMesh& mesh, const dtNavMesh
 			dtReal vA0[3], vA1[3], vB0[3], vB1[3]; //@UE
 			tile->verts[p->verts[0]].toWorld(tile->header->bmin, vA0); //@UE
 			tile->verts[p->verts[1]].toWorld(tile->header->bmin, vA1); //@UE
-			tile->verts[p->verts[2]].toWorld(tile->header->bmin, vB0); //@UE
-			tile->verts[p->verts[3]].toWorld(tile->header->bmin, vB1); //@UE
+			tile->verts[p->verts[2]].toWorld(tile->header->bmin, vB1); //@UE
+			tile->verts[p->verts[3]].toWorld(tile->header->bmin, vB0); //@UE
 			duAppendArcSegment(dd, vA0[0], vA0[1], vA0[2], vA1[0], vA1[1], vA1[2], vB0[0], vB0[1], vB0[2], vB1[0], vB1[1], vB1[2], 0.25f, col);
 		}
 		dd->end();
@@ -549,8 +549,8 @@ void duDebugDrawNavMeshPoly(duDebugDraw* dd, const dtNavMesh& mesh, dtPolyRef re
 		dtReal vA0[3], vA1[3], vB0[3], vB1[3];
 		tile->verts[poly->verts[0]].toWorld(tile->header->bmin, vA0);
 		tile->verts[poly->verts[1]].toWorld(tile->header->bmin, vA1);
-		tile->verts[poly->verts[2]].toWorld(tile->header->bmin, vB0);
-		tile->verts[poly->verts[3]].toWorld(tile->header->bmin, vB1);
+		tile->verts[poly->verts[2]].toWorld(tile->header->bmin, vB1);
+		tile->verts[poly->verts[3]].toWorld(tile->header->bmin, vB0);
 		duAppendArcSegment(dd, vA0[0], vA0[1], vA0[2], vA1[0], vA1[1], vA1[2], vB0[0], vB0[1], vB0[2], vB1[0], vB1[1], vB1[2], 0.25f, c);
 		dd->end();
 	}
