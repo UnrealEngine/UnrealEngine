@@ -1136,6 +1136,30 @@ export const getTestUniqueMetaIdentifiers = (testMeta: Map<string, [TestNameRef,
     }));
 }
 
+// what sets same-name tests apart, from the metadata each one ran under
+export class SameNameMetaMask {
+    private readonly byName: Map<string, [TestNameRef, MetadataRef[]][]> = new Map();
+    private keys?: Map<string, string[]>;
+
+    // the metadata list may fill in after the call
+    add(test: TestNameRef, metaRefs: MetadataRef[]) {
+        (this.byName.get(test.name) ?? this.byName.set(test.name, []).get(test.name)!).push([test, metaRefs]);
+        this.keys = undefined;
+    }
+
+    // keys whose values differ among same-name tests, undefined for a unique name
+    keysOf(test: TestNameRef): string[] | undefined {
+        this.keys ??= getTestUniqueMetaIdentifiers(this.byName);
+        return this.keys.get(test.name);
+    }
+
+    // joined values of those keys, undefined when there are none
+    describe(test: TestNameRef, meta?: MetadataRef): string | undefined {
+        const values = meta?.getCommonValues(this.keysOf(test));
+        return values?.length ? values.join(" / ") : undefined;
+    }
+}
+
 export const StreamSelector: React.FC<{ streams: string[], onClick: (stream: string) => void, selected?: string, disabled?: boolean }> = memo(({ streams, onClick, selected, disabled }) => {
     const menuProps: IContextualMenuProps = getStreamOptions(streams, onClick, selected);
     return <DefaultButton

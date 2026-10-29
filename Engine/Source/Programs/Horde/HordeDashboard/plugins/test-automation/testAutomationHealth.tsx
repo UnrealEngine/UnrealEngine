@@ -5,7 +5,7 @@ import { MetadataRef, TestDataHandler, TestMetaStatus, TestNameRef, TestSessionR
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { observer } from "mobx-react-lite";
 import { TestOutcome } from "./api";
-import { DomainNameColors, EditableTextField, getTestUniqueMetaIdentifiers, StreamSelector, tagColors, UserPickerModal, styles, getStatusColors, TestHealthDetailsType, testHealthDetailsIcons } from "./testAutomationCommon";
+import { DomainNameColors, EditableTextField, SameNameMetaMask, StreamSelector, tagColors, UserPickerModal, styles, getStatusColors, TestHealthDetailsType, testHealthDetailsIcons } from "./testAutomationCommon";
 import { TestHistoryGraphWidget, getRestoredCompareStream } from "./testAutomationSummary";
 import { StoreKey, userStorage } from "./testAutomationUserStorage";
 import { projectStore } from "horde/backend/ProjectStore";
@@ -463,8 +463,7 @@ const getTestHealthItems = (handler: TestDataHandler, stream?: string, test?: Te
     
     // collect data and reorganize it for computation
     const testHealths: TestHealthItem[] = [];
-    const testMeta: Map<string, [TestNameRef, MetadataRef[]][]> = new Map();
-    let testMetaKeys: Map<string, string[]> | undefined;
+    const metaMask = new SameNameMetaMask();
 
     filteredTests.forEach((test) => {
         const status = testStatus!.tests.get(test);
@@ -483,8 +482,7 @@ const getTestHealthItems = (handler: TestDataHandler, stream?: string, test?: Te
 
         const metaRefs: MetadataRef[] = [];
         const metaHealths: TestMetaHealth[] = [];
-        const testRefMeta: [TestNameRef, MetadataRef[]][] = testMeta.get(test.name) ?? testMeta.set(test.name, []).get(test.name)!;
-        testRefMeta.push([test, metaRefs]);
+        metaMask.add(test, metaRefs);
 
         filteredMetadata.forEach(meta => {
             const metaStatus = status.sessions.get(meta);
@@ -583,7 +581,7 @@ const getTestHealthItems = (handler: TestDataHandler, stream?: string, test?: Te
         testHealthItem.healthExplain = healthExplain;
         testHealthItem.metaHealths = metaHealths;
         testHealthItem.cadence = cadenceValue;
-        testHealthItem.setLazyDisplayMeta(() => status.sessions.keys().find((meta) => !!meta)?.getCommonValues(testMetaKeys?.get(test.name))?.join(" / "));
+        testHealthItem.setLazyDisplayMeta(() => metaMask.describe(test, status.sessions.keys().find((meta) => !!meta)));
         testHealthItem.timings = timings;
         testHealthItem.errorFingerprints = latestErrorFingerprints;
         testHealthItem.linkRecipeIds(recipeIds);
@@ -591,8 +589,6 @@ const getTestHealthItems = (handler: TestDataHandler, stream?: string, test?: Te
 
         testHealths.push(testHealthItem);
     });
-
-    testMetaKeys = getTestUniqueMetaIdentifiers(testMeta);
 
     return testHealths;
 }

@@ -43,6 +43,16 @@ class TestPhaseStatusV2 extends TestPhaseStatus {
 
 }
 
+const describeStatusError = (reason: unknown, messages: Record<string, string>): string => {
+    const text = String(reason ?? "");
+    return Object.prototype.hasOwnProperty.call(messages, text) ? messages[text] : (text || "Request failed.");
+};
+
+const describeAuditError = (reason: unknown) => describeStatusError(reason, {
+    "Forbidden": "You are not allowed to edit this test.",
+    "Not Found": "Test not found.",
+});
+
 class TestAuditRecordsV2 extends TestAuditRecords {
 
     async post(entry: TestAudit): Promise<boolean> {
@@ -69,9 +79,11 @@ class TestAuditRecordsV2 extends TestAuditRecords {
 
         } catch(reason) {
             console.debug(`Failed to post audit: ${reason}`);
+            this.lastError = describeAuditError(reason);
             return false;
         }
-        
+
+        this.lastError = undefined;
         return true;
     }
 
@@ -231,16 +243,12 @@ class TestIssueProxyV2 extends TestIssueProxy {
 }
 
 // bare status texts, a server message passes through as is
-const describeTeamError = (reason: unknown): string => {
-    switch (String(reason ?? "")) {
-        case "Conflict": return "Name or alias already used by another team.";
-        case "Forbidden": return "Only owners and admins can change this team.";
-        case "Bad Request": return "Rejected by the server, check the name, owners and color.";
-        case "Not Found": return "Team not found, it may have been unregistered.";
-        case "": return "Request failed.";
-        default: return String(reason);
-    }
-};
+const describeTeamError = (reason: unknown) => describeStatusError(reason, {
+    "Conflict": "Name or alias already used by another team.",
+    "Forbidden": "Only owners and admins can change this team.",
+    "Bad Request": "Rejected by the server, check the name, owners and color.",
+    "Not Found": "Team not found, it may have been unregistered.",
+});
 
 class TestTeamProxyV2 extends TestTeamProxy {
     get version() { return version }

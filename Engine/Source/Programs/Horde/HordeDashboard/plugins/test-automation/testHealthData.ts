@@ -249,12 +249,7 @@ export class TestHealthItem {
 
     private getOrStartTransaction(): TestAudit {
         if (!this.transientCopy) {
-            const auditRecord = this.handler.testAudits.get(this.nameRef);
-            let latestClone = auditRecord?.getLatest()?.clone();
-            if (!latestClone) {
-                latestClone = new TestAudit(this.nameRef.id, "", new Date(Date.now()), true);
-            }
-            this.transientCopy = latestClone;
+            this.transientCopy = this.handler.startAuditFrom(this.nameRef);
         }
         return this.transientCopy;
     }

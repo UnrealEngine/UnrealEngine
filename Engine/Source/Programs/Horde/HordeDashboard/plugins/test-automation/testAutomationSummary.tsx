@@ -9,7 +9,7 @@ import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { getShortNiceTime } from "horde/base/utilities/timeUtils";
 import { getHordeStyling } from "horde/styles/Styles";
 import { projectStore } from 'horde/backend/ProjectStore';
-import { SessionStatusBar, SessionValues, StatusBar, StatusBarStack, MultiOptionChooser, getTestSessionStatusColor, getStatusColors, statusTexts, getTestUniqueMetaIdentifiers, StreamSelector, styles, TestViewType, testViewIcons } from "./testAutomationCommon";
+import { SessionStatusBar, SessionValues, StatusBar, StatusBarStack, MultiOptionChooser, getTestSessionStatusColor, getStatusColors, statusTexts, SameNameMetaMask, StreamSelector, styles, TestViewType, testViewIcons } from "./testAutomationCommon";
 import { TestHistoryGraph } from "./testHistoryGraph";
 import { StoreKey, userStorage } from "./testAutomationUserStorage";
 import { issueStyles } from "./testAutomationIssueContext";
@@ -274,7 +274,7 @@ const SUMMARY_ROW_INFO_WIDTH = 292;
 const SUMMARY_BAR_WIDTH = 240;
 const SUMMARY_BAR_HEIGHT = 10;
 
-const TestSummaryRow: React.FC<{ test: TestNameRef, sessions: [MetadataRef, TestSessionResult][], metaKeyMask: string[] | undefined, handler: TestDataHandler, onDetailsClick: SessionCallback, onHistoryClick: HistorySessionCallback }> = observer(({ test, sessions, metaKeyMask, handler, onDetailsClick, onHistoryClick }) => {
+const TestSummaryRow: React.FC<{ test: TestNameRef, sessions: [MetadataRef, TestSessionResult][], maskMetaString: string | undefined, handler: TestDataHandler, onDetailsClick: SessionCallback, onHistoryClick: HistorySessionCallback }> = observer(({ test, sessions, maskMetaString, handler, onDetailsClick, onHistoryClick }) => {
     const [expanded, setExpanded] = useState(userStorage.getItem(StoreKey.SummaryExpandedCards, () => new Map<string, boolean>()).get(test.id) ?? false);
 
     const expandCard = useCallback((bExpand) => {
@@ -316,7 +316,6 @@ const TestSummaryRow: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Test
  
     const commonKeys = MetadataRef.identifyCommonKeys(sessions.map(([meta,]) => meta));
     const commonMetaString  = sessions.map(([meta,]) => meta).find(() => true)?.getCommonValues(commonKeys)?.join(" / ");
-    const maskMetaString  = sessions.map(([meta,]) => meta).find(() => true)?.getCommonValues(metaKeyMask)?.join(" / ");
  
     const failingMetas: { name: string, meta: MetadataRef, session: TestSessionResult }[] = [];
     const outOfSyncMetas: { name: string, session: TestSessionResult, daysBehind: number }[] = [];
@@ -551,10 +550,10 @@ const MissingTestRow: React.FC<{ test: TestNameRef }> = ({ test }) => {
         </Stack>
 }
 
-const filterSessionsWithMetaMask = (testStatus: TestStatus, filteredTests: TestNameRef[], selectedTags: TestTagRef[] | undefined, handler: TestDataHandler): [[TestNameRef, [MetadataRef, TestSessionStatus][]][], [TestNameRef, [MetadataRef, TestSessionStatus][]][], Map<string, string[]>] => {
+const filterSessionsWithMetaMask = (testStatus: TestStatus, filteredTests: TestNameRef[], selectedTags: TestTagRef[] | undefined, handler: TestDataHandler): [[TestNameRef, [MetadataRef, TestSessionStatus][]][], [TestNameRef, [MetadataRef, TestSessionStatus][]][], SameNameMetaMask] => {
     const filteredMetadata = handler.filteredMetadata;
 
-    const testMeta: Map<string, [TestNameRef, MetadataRef[]][]> = new Map();
+    const metaMask = new SameNameMetaMask();
 
     const failing: [TestNameRef, [MetadataRef, TestSessionStatus][]][] = [];
     const passing: [TestNameRef, [MetadataRef, TestSessionStatus][]][] = [];
@@ -566,8 +565,7 @@ const filterSessionsWithMetaMask = (testStatus: TestStatus, filteredTests: TestN
         let totalFailureCount = 0;
 
         const metaRefs: MetadataRef[] = [];
-        const testRefMeta: [TestNameRef, MetadataRef[]][] = testMeta.get(test.name) ?? testMeta.set(test.name, []).get(test.name)!;
-        testRefMeta.push([test, metaRefs]);
+        metaMask.add(test, metaRefs);
 
         const metaResults: [MetadataRef, TestSessionStatus][] = [];
 
@@ -600,11 +598,9 @@ const filterSessionsWithMetaMask = (testStatus: TestStatus, filteredTests: TestN
         }
     });
 
-    const testMetaKeys = getTestUniqueMetaIdentifiers(testMeta);
-
     failing.sort(([testA, ], [testB, ]) => testFailureCount.get(testB)! - testFailureCount.get(testA)!);
 
-    return [failing, passing, testMetaKeys];
+    return [failing, passing, metaMask];
 }
 
 export const TestSummary: React.FC<{ handler: TestDataHandler }> = ({ handler }) => {
@@ -645,9 +641,9 @@ export const TestSummary: React.FC<{ handler: TestDataHandler }> = ({ handler })
 
     const selectedTags = handler.selectedTags;
 
-    const [failingTestSessions, passingTestSessions, testMetaKeys] = testStatus && filteredTests.length
+    const [failingTestSessions, passingTestSessions, metaMask] = testStatus && filteredTests.length
         ? filterSessionsWithMetaMask(testStatus, filteredTests, selectedTags, handler)
-        : [[], [], new Map<string, string[]>()] as ReturnType<typeof filterSessionsWithMetaMask>;
+        : [[], [], new SameNameMetaMask()] as ReturnType<typeof filterSessionsWithMetaMask>;
 
     const testSummaryTemplate =([test, sessions]) => {
 
@@ -659,7 +655,7 @@ export const TestSummary: React.FC<{ handler: TestDataHandler }> = ({ handler })
         return <TestSummaryRow key={`test_summary_${test.id}`}
                     test={test}
                     sessions={sessions.map(([meta, status]) => [meta, status.getLastSession()] as [MetadataRef, TestSessionResult])}
-                    metaKeyMask={testMetaKeys.get(test.name)} handler={handler}
+                    maskMetaString={metaMask.describe(test, sessions[0]?.[0])} handler={handler}
                     onHistoryClick={(test: TestNameRef, onClick: SessionCallback) => {
                         setHistoryState({test: test, onClick: onClick});
                         handler.setSearchParam('history', test.id);

@@ -850,6 +850,8 @@ export abstract class TestAuditRecords {
 
     test: TestNameRef;
     history: TestAudit[];
+    // server message of the last failed post
+    lastError?: string;
 }
 
 export class TestMetaStatus {
@@ -2409,6 +2411,55 @@ export class TestDataHandler {
         }
     }
 
+    /// current stream's tests, empty without a stream
+    get currentStreamTests(): TestNameRef[] {
+        return (this.filterState.stream ? this.testStreams.get(this.filterState.stream)?.tests : undefined) ?? [];
+    }
+
+    /// clone of the latest audit, or a default one with the schedule enabled
+    startAuditFrom(test: TestNameRef): TestAudit {
+        return this.testAudits.get(test)?.getLatest()?.clone() ?? new TestAudit(test.id, "", new Date(Date.now()), true);
+    }
+
+    /// one audit per test from the server's latest, sequential, failures do not abort the rest
+    async postAudits(tests: TestNameRef[], mutate: (audit: TestAudit, test: TestNameRef) => void, onProgress?: (test: TestNameRef, ok: boolean, reason?: string) => void): Promise<void> {
+        // a failed fetch must not post a blank default
+        const fresh: Map<TestNameRef, TestAuditRecords> = new Map();
+        try {
+            for (const fetcherVersion of TestDataVersionRegistrar.manifest) {
+                await fetcherVersion.fetchTestAudit(tests, fresh);
+            }
+        } catch (reason) {
+            console.debug(`Failed to fetch audits: ${reason}`);
+            tests.forEach(test => onProgress?.(test, false, "Failed to load the audit, nothing posted."));
+            return;
+        }
+        fresh.forEach((records, test) => this.testAudits.set(test, records));
+
+        let posted = 0;
+        for (const test of tests) {
+            const records = fresh.get(test);
+            if (!records) {
+                onProgress?.(test, false, "Audits are not supported for this test's version.");
+                continue;
+            }
+            const copy = this.startAuditFrom(test);
+            mutate(copy, test);
+            if (!await records.post(copy)) {
+                onProgress?.(test, false, records.lastError ?? "Request failed.");
+                continue;
+            }
+            // mirror the server until the refetch
+            if (copy.team !== undefined) test.team = copy.team;
+            if (copy.harness !== undefined) test.harness = copy.harness;
+            if (copy.profile !== undefined) test.profile = copy.profile;
+            onProgress?.(test, true);
+            posted++;
+        }
+
+        if (posted) await this.refetchCurrentStreamTests();
+    }
+
     async refetchCurrentStreamTests() {
         const streamRef = this.filterState.stream ? this.testStreams.get(this.filterState.stream) : undefined;
         if (!streamRef) {
@@ -2420,6 +2471,8 @@ export class TestDataHandler {
                 await fetcherVersion.refetchStreamTests(streamRef);
             } catch (reason) {
                 console.debug(`Failed to refetch tests from version ${fetcherVersion.version}: ${reason}`);
+                // the refs may have been patched locally
+                streamRef.refreshTestMeta();
             }
         }
         this.setFilterUpdated();

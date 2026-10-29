@@ -547,7 +547,7 @@ const TestAutomationSidebarLeft: React.FC = observer(() => {
                     confirmText="Register" cancelText="Cancel"
                     onConfirm={() => { registerLoose(teamDialog.registerText!); }} onCancel={() => setTeamDialog({})} />
             }
-            {!!teamDialog.item && <TestTeamDetailsModal item={teamDialog.item} onDismiss={() => setTeamDialog({})} onRegistered={(team) => selectTeamText(team.name)} />}
+            {!!teamDialog.item && <TestTeamDetailsModal item={teamDialog.item} handler={handler} onDismiss={() => setTeamDialog({})} onRegistered={(team) => selectTeamText(team.name)} />}
             <Pivot styles={{ root: { height: 32 }, link: { height: 32, lineHeight: 32 }, linkIsSelected: { height: 32, lineHeight: 32 } }} selectedKey={view} onLinkClick={(item) => {handler.setSearchParam("view", item?.props?.itemKey ?? TestViewType.Summary)}}>
                 <PivotItem headerText="Latest Status" itemKey={TestViewType.Summary} itemIcon={testViewIcons.get(TestViewType.Summary)} />
                 <PivotItem headerText="Health" itemKey={TestViewType.Health} itemIcon={testViewIcons.get(TestViewType.Health)} />
