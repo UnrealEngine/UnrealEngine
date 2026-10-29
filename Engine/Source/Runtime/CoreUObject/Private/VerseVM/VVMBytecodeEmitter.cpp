@@ -8,7 +8,6 @@
 #include "VerseVM/VVMBytecodeAnalysis.h"
 #include "VerseVM/VVMBytecodePrinting.h"
 #include "VerseVM/VVMCVars.h"
-#include "VerseVM/VVMDebugger.h"
 #include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMProcedure.h"
 #include "VerseVM/VVMValue.h"
@@ -81,14 +80,6 @@ Verse::VProcedure& Verse::FOpEmitter::MakeProcedure(FAllocationContext Context)
 	for (auto I = Procedure.GetOpLocationsBegin(), J = OpLocations.GetData(), Last = J + OpLocations.Num(); J != Last; ++I, ++J)
 	{
 		new (I) FOpLocation(*J);
-	}
-
-	if (FDebugger* Debugger = GetDebugger())
-	{
-		for (auto I = Procedure.GetOpLocationsBegin(), Last = Procedure.GetOpLocationsEnd(); I != Last; ++I)
-		{
-			Debugger->AddLocation(Context, *FilePath, I->Location);
-		}
 	}
 
 	for (auto I = Procedure.GetRegisterNamesBegin(), J = RegisterNames.GetData(), Last = J + RegisterNames.Num(); J != Last; ++I, ++J)

@@ -149,7 +149,7 @@ TSharedRef<FJsonObject> SocketDebugger::ToJsonObject(const FBreakpoint& Breakpoi
 {
 	TSharedRef<FJsonObject> Result = ::MakeShared<FJsonObject>();
 	Result->SetNumberField(TEXT("id"), Breakpoint.Id);
-	Result->SetBoolField(TEXT("verified"), Breakpoint.Verified);
+	Result->SetBoolField(TEXT("verified"), true);
 	Result->SetNumberField(TEXT("line"), Breakpoint.Location.Line);
 	return Result;
 }

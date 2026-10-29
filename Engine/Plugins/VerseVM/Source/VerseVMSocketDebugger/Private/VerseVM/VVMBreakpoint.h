@@ -16,7 +16,6 @@ struct FBreakpoint
 {
 	uint32 Id;
 	FLocation Location;
-	bool Verified = false;
 
 	template <typename TVisitor>
 	friend void Visit(TVisitor&, FBreakpoint&) {}

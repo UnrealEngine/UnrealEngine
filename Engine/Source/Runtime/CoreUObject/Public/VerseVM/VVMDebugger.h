@@ -21,7 +21,6 @@ struct AUTORTFM_DISABLE FDebugger
 {
 	virtual ~FDebugger() = default;
 	virtual void Notify(FRunningContext, const FOp&, VFrame&, VTask&) = 0;
-	virtual void AddLocation(FAllocationContext, VUniqueString& FilePath, const FLocation&) = 0;
 	virtual bool IsAttached() = 0;
 };
 

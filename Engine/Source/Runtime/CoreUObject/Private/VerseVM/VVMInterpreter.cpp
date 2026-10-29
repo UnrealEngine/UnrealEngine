@@ -2629,16 +2629,27 @@ class AUTORTFM_DISABLE FInterpreter
 					Arguments.Num(), NamedArguments,
 					[&](uint32 Arg) { return GetOperand(Arguments[Arg]); },
 					[&](uint32 NamedArg) { return GetOperand(NamedArgumentValues[NamedArg]); });
-				FInterpreter Interpreter(
-					Context,
-					FExecutionState(Procedure->GetOpsBegin(), &NewFrame),
-					IncomingEffectToken,
+				return Context.PushNativeFrame(
 					FailureContext(),
 					Task,
-					CurrentBatchedRefs);
-				FOpResult::EKind Result = Interpreter.Execute();
-				IncomingEffectToken = Interpreter.EffectToken.Get(Context);
-				return Result;
+					CurrentBatchedRefs,
+					IncomingEffectToken,
+					/*Callee*/ nullptr,
+					State.PC,
+					State.Frame,
+					[&] {
+						FInterpreter Interpreter(
+							Context,
+							FExecutionState(Procedure->GetOpsBegin(), &NewFrame),
+							IncomingEffectToken,
+							FailureContext(),
+							Task,
+							CurrentBatchedRefs);
+						FOpResult::EKind Result = Interpreter.Execute();
+						// Becomes `IncomingEffectToken` once the native frame is popped.
+						Context.NativeFrame()->EffectToken = Interpreter.EffectToken.Get(Context);
+						return Result;
+					});
 			}
 		}
 		else if (VNativeProcedure* NativeProcedure = Function.Procedure.Get().DynamicCast<VNativeProcedure>())

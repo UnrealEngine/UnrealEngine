@@ -25,8 +25,6 @@
 
 namespace Verse::SocketDebugger
 {
-using FLocations = TMap<TWriteBarrier<VUniqueString>, TSet<FLocation>>;
-
 using FHitBreakpoint = uint32;
 
 struct FThread
@@ -69,8 +67,6 @@ struct FClient final : FRunnable
 	}
 
 	uint32 Run() override;
-
-	void AddLocation(FAllocationContext, VUniqueString& FilePath, const FLocation&);
 
 	bool SendStoppedEvent(FAccessContext, const FOp&, VFrame&, VTask&, uint32 HitBreakpointId);
 
@@ -124,15 +120,11 @@ private:
 	// Forgets the debug adapter, resuming the interpreter if it is stopped.
 	void Detach();
 
-	bool SendBreakpointChangedEvent(const FBreakpoint& Breakpoint);
-
 	bool SendResponse(const FString& Type, uint32 Seq, uint32 RequestSeq, TSharedPtr<FJsonObject> Body = nullptr);
 
 	bool SendErrorResponse(const FString& Type, uint32 Seq, uint32 RequestSeq, const FString& Message);
 
 	bool SetBreakpointsResponse(FRunningContext, uint32 Seq, uint32 RequestSeq, const FJsonObject& Request);
-
-	void VerifyLocations(const TWriteBarrier<VUniqueString>& SourcePath, TArray<FBreakpoint>& SourcePathBreakpoints);
 
 	bool ContinueResponse(uint32 Seq, uint32 RequestSeq, EState NewState, const FString& NewStateName);
 
@@ -213,11 +205,9 @@ private:
 	UE::FMutex& StopMutex;
 	UE::FConditionVariable& StopConditionVariable;
 
-	// Also guards `Locations`.
 	FCriticalSection BreakpointsCriticalSection;
 	uint64 NumBreakpoints{0};
 	FBreakpoints Breakpoints;
-	FLocations Locations;
 
 	std::atomic<EState> State;
 
@@ -239,7 +229,6 @@ inline void Visit(TVisitor& Visitor, FClient& Value)
 	{
 		UE::TUniqueLock Lock{Value.BreakpointsCriticalSection};
 		Visitor.Visit(Value.Breakpoints, TEXT("Breakpoints"));
-		Visitor.Visit(Value.Locations, TEXT("Locations"));
 	}
 	{
 		UE::TUniqueLock Lock{Value.VariablesReferencesCriticalSection};

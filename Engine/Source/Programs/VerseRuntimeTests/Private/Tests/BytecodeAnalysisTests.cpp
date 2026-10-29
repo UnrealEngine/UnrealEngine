@@ -30,6 +30,13 @@ auto TurnOnRegAlloc()
 		static_cast<int32>(Verse::BytecodeRegisterAllocation::AllocateRegisters)};
 }
 
+auto TurnOnSetLiveRanges()
+{
+	return TGuardConsoleVariable{
+		Verse::CVarBytecodeRegisterAllocation.AsVariable(),
+		static_cast<int32>(Verse::BytecodeRegisterAllocation::SetLiveRanges)};
+}
+
 void FVerseVMBytecodeAnalysisTestFixture::Define()
 {
 	using namespace Verse;
@@ -244,6 +251,7 @@ void FVerseVMBytecodeAnalysisTestFixture::Define()
 
 		It("rewrites Reset to ResetNonTrailed if a reaching resumption is not in the live range", [&] {
 			FRunningContext::Create([&](FRunningContext Context) {
+				auto TurnOnSetLiveRangesGuard = TurnOnSetLiveRanges();
 				FEmptyLocationOpEmitter Emitter(Context, 1, 0);
 
 				FRegisterIndex Arg = Emitter.Argument(0);
@@ -287,6 +295,7 @@ void FVerseVMBytecodeAnalysisTestFixture::Define()
 
 		It("considers subsequent Yields to kill the resumption point", [&] {
 			FRunningContext::Create([&](FRunningContext Context) {
+				auto TurnOnSetLiveRangesGuard = TurnOnSetLiveRanges();
 				FEmptyLocationOpEmitter Emitter(Context, 2, 0);
 
 				FRegisterIndex Arg0 = Emitter.Argument(0);

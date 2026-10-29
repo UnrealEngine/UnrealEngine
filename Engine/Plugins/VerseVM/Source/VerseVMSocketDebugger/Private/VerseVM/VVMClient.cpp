@@ -225,28 +225,6 @@ void FClient::Detach()
 	ClearVariablesReferences();
 }
 
-void FClient::AddLocation(FAllocationContext Context, VUniqueString& FilePath, const FLocation& Location)
-{
-	TWriteBarrier<VUniqueString> Key{Context, &GetSourcePath(Context, FilePath)};
-	const FUtf8StringView RelativeSourcePath = Key->AsStringView();
-	UE::TUniqueLock Lock{BreakpointsCriticalSection};
-	Locations.FindOrAdd(Key).Emplace(Location);
-	for (TPair<TWriteBarrier<VUniqueString>, FSourcePathBreakpoints>& Pair : Breakpoints)
-	{
-		if (EndsWithRelativePath(Pair.Key->AsStringView(), RelativeSourcePath))
-		{
-			for (FBreakpoint& Breakpoint : Pair.Value)
-			{
-				if (!Breakpoint.Verified && Breakpoint.Location == Location)
-				{
-					Breakpoint.Verified = true;
-					SendBreakpointChangedEvent(Breakpoint);
-				}
-			}
-		}
-	}
-}
-
 bool FClient::SendStoppedEvent(FAccessContext Context, const FOp& PC, VFrame& Frame, VTask& Task, uint32 HitBreakpointId)
 {
 	ClearVariablesReferences();
@@ -436,14 +414,6 @@ bool FClient::Configure(FIOContext Context, ISocket& Socket)
 	return true;
 }
 
-bool FClient::SendBreakpointChangedEvent(const FBreakpoint& Breakpoint)
-{
-	TSharedRef<FJsonObject> Object = ::MakeShared<FJsonObject>();
-	Object->SetStringField(TEXT("type"), "breakpointChanged");
-	Object->SetObjectField(TEXT("body"), ToJsonObject(Breakpoint));
-	return SendJsonObject(Object);
-}
-
 bool FClient::SendResponse(const FString& Type, uint32 Seq, uint32 RequestSeq, TSharedPtr<FJsonObject> Body)
 {
 	TSharedRef<FJsonObject> Response = ::MakeShared<FJsonObject>();
@@ -491,34 +461,11 @@ bool FClient::SetBreakpointsResponse(FRunningContext Context, uint32 Seq, uint32
 		Breakpoint.Id = NumBreakpoints++;
 	}
 
-	VerifyLocations(Entry->Key, Entry->Value);
-
 	TSharedRef<FJsonObject> Body = ToJsonObject(Entry->Value);
 
 	Breakpoints.FindOrAdd(Entry->Key) = ::MoveTemp(Entry->Value);
 
 	return SendResponse(TEXT("setBreakpoints"), Seq, RequestSeq, Body);
-}
-
-void FClient::VerifyLocations(const TWriteBarrier<VUniqueString>& SourcePath, TArray<FBreakpoint>& SourcePathBreakpoints)
-{
-	// `Locations` is keyed by the compiled (package-relative) source path, while the client set these
-	// breakpoints by absolute path -- reconcile with the same path-suffix match as breakpoint hits.
-	// Called while holding `BreakpointsCriticalSection`, which guards `Locations` too.
-	const FUtf8StringView ClientPath = SourcePath->AsStringView();
-	for (const TPair<TWriteBarrier<VUniqueString>, TSet<FLocation>>& Pair : Locations)
-	{
-		if (EndsWithRelativePath(ClientPath, Pair.Key->AsStringView()))
-		{
-			for (FBreakpoint& Breakpoint : SourcePathBreakpoints)
-			{
-				if (Pair.Value.Contains(Breakpoint.Location))
-				{
-					Breakpoint.Verified = true;
-				}
-			}
-		}
-	}
 }
 
 bool FClient::ContinueResponse(uint32 Seq, uint32 RequestSeq, EState NewState, const FString& NewStateName)

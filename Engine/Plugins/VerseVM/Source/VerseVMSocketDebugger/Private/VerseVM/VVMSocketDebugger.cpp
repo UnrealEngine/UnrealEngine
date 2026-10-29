@@ -23,6 +23,7 @@
 #include "Sockets.h"
 
 #include "VerseVM/Inline/VVMCellInline.h"
+#include "VerseVM/Inline/VVMContextImplInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/VVMBytecode.h"
 #include "VerseVM/VVMCell.h"
@@ -108,11 +109,6 @@ struct AUTORTFM_DISABLE VSocketDebugger final : VCell
 		}
 	}
 
-	void AddLocation(FAllocationContext Context, VUniqueString& FilePath, const FLocation& Location)
-	{
-		Client.AddLocation(Context, FilePath, Location);
-	}
-
 	void Destroy()
 	{
 		// `Close` the `Client` before waiting for the thread to die.  If the
@@ -141,12 +137,13 @@ private:
 		{
 			return;
 		}
-		if (!UpdatePrevLocation(Context, Frame, *FilePath, *Location))
+		if (!SetPrevLocation(Context, Frame, *Location))
 		{
 			return;
 		}
 		if (TOptional<FHitBreakpoint> HitBreakpoint = Client.FindBreakpoint(*FilePath, *Location))
 		{
+			SetPrevStoppedLocation(Context, Frame, *Location);
 			Stop(Context, PC, Frame, Task, *HitBreakpoint);
 		}
 	}
@@ -164,6 +161,8 @@ private:
 		{
 			return;
 		}
+		SetPrevLocation(Context, Frame, *Location);
+		SetPrevStoppedLocation(Context, Frame, *Location);
 		Stop(Context, PC, Frame, Task, "pause");
 	}
 
@@ -180,18 +179,19 @@ private:
 		{
 			return;
 		}
-		if (!UpdatePrevLocation(Context, Frame, *FilePath, *Location))
+		if (!SetPrevLocation(Context, Frame, *Location))
 		{
 			return;
 		}
 		if (TOptional<FHitBreakpoint> HitBreakpoint = Client.FindBreakpoint(*FilePath, *Location))
 		{
+			SetPrevStoppedLocation(Context, Frame, *Location);
 			Stop(Context, PC, Frame, Task, *HitBreakpoint);
 		}
-		else if (!LastStoppedFrame || !IsProperAncestorOf(*LastStoppedFrame, Frame))
+		else if (
+			!PrevStoppedFrame || (PrevStoppedFrame.Get() == &Frame && PrevStoppedLocation != *Location) || (PrevStoppedFrame.Get() != &Frame && !IsCallerOf(Context, *PrevStoppedFrame, PC, Frame, Task)))
 		{
-			// `LastStoppedFrame` should only be `nullptr` if a "next" command
-			// is received while not in a paused state.
+			SetPrevStoppedLocation(Context, Frame, *Location);
 			Stop(Context, PC, Frame, Task, "next");
 		}
 	}
@@ -209,10 +209,11 @@ private:
 		{
 			return;
 		}
-		if (!UpdatePrevLocation(Context, Frame, *FilePath, *Location))
+		if (!SetPrevLocation(Context, Frame, *Location))
 		{
 			return;
 		}
+		SetPrevStoppedLocation(Context, Frame, *Location);
 		Stop(Context, PC, Frame, Task, "stepIn");
 	}
 
@@ -229,18 +230,19 @@ private:
 		{
 			return;
 		}
-		if (!UpdatePrevLocation(Context, Frame, *FilePath, *Location))
+		if (!SetPrevLocation(Context, Frame, *Location))
 		{
 			return;
 		}
 		if (TOptional<FHitBreakpoint> HitBreakpoint = Client.FindBreakpoint(*FilePath, *Location))
 		{
+			SetPrevStoppedLocation(Context, Frame, *Location);
 			Stop(Context, PC, Frame, Task, *HitBreakpoint);
 		}
-		else if (!LastStoppedFrame || !IsAncestorOf(*LastStoppedFrame, Frame))
+		else if (
+			!PrevStoppedFrame || (PrevStoppedFrame.Get() != &Frame && !IsCallerOf(Context, *PrevStoppedFrame, PC, Frame, Task)))
 		{
-			// `LastStoppedFrame` should only be `nullptr` if a "stepOut"
-			// command is received while not in a paused state.
+			SetPrevStoppedLocation(Context, Frame, *Location);
 			Stop(Context, PC, Frame, Task, "stepOut");
 		}
 	}
@@ -248,7 +250,6 @@ private:
 	template <typename TReason>
 	void Stop(FRunningContext Context, const FOp& PC, VFrame& Frame, VTask& Task, TReason&& Reason)
 	{
-		LastStoppedFrame.Set(Context, &Frame);
 		UE::TUniqueLock Lock{StopMutex};
 		// The debug adapter may have been detached since deciding to stop, in which case nothing would resume.
 		if (!Client.IsAttached())
@@ -259,42 +260,36 @@ private:
 		Wait(StopConditionVariable, StopMutex);
 	}
 
-	bool IsAncestorOf(const VFrame& Left, const VFrame& Right)
+	bool IsCallerOf(FRunningContext Context, const VFrame& Caller, const FOp& PC, VFrame& Frame, VTask& Task)
 	{
-		return IsAncestorOf(Left, &Right);
+		bool bCaller = false;
+		Context.NativeFrame()->WalkCallstackFrames(
+			&PC,
+			&Frame,
+			&Task,
+			[&](const FOp*, VFrame* I) {
+				bCaller = I != &Frame && I == &Caller;
+				return bCaller;
+			},
+			[](const FNativeFrame*) { return false; });
+		return bCaller;
 	}
 
-	bool IsAncestorOf(const VFrame& Left, const VFrame* I)
+	bool SetPrevLocation(FAccessContext Context, VFrame& Frame, const FLocation& Location)
 	{
-		for (; I; I = I->CallerFrame.Get())
-		{
-			if (I == &Left)
-			{
-				return true;
-			}
-		}
-		return false;
-	}
-
-	bool IsProperAncestorOf(const VFrame& Left, const VFrame& Right)
-	{
-		if (&Left == &Right)
-		{
-			return false;
-		}
-		return IsAncestorOf(Left, Right.CallerFrame.Get());
-	}
-
-	bool UpdatePrevLocation(FAccessContext Context, VFrame& Frame, VUniqueString& FilePath, const FLocation& Location)
-	{
-		if (PrevFrame && PrevFrame.Get() == &Frame && PrevFilePath.Get() == &FilePath && PrevLocation == Location)
+		if (PrevFrame && PrevFrame.Get() == &Frame && PrevLocation == Location)
 		{
 			return false;
 		}
 		PrevFrame.Set(Context, Frame);
-		PrevFilePath.Set(Context, FilePath);
 		PrevLocation = Location;
 		return true;
+	}
+
+	void SetPrevStoppedLocation(FAccessContext Context, VFrame& Frame, const FLocation& Location)
+	{
+		PrevStoppedFrame.Set(Context, Frame);
+		PrevStoppedLocation = Location;
 	}
 
 	// Mutex and condition variable used to halt execution when necessary.
@@ -305,14 +300,11 @@ private:
 
 	TUniquePtr<FRunnableThread> Thread;
 
-	// Interpreter state at the previous `Notify` call.
 	TWriteBarrier<VFrame> PrevFrame;
-	TWriteBarrier<VUniqueString> PrevFilePath;
 	FLocation PrevLocation{0};
 
-	// The frame the interpreter last stopped in.  Only accessed from the
-	// interpreter thread.
-	TWriteBarrier<VFrame> LastStoppedFrame;
+	TWriteBarrier<VFrame> PrevStoppedFrame;
+	FLocation PrevStoppedLocation{0};
 
 	struct FDebugger : Verse::FDebugger
 	{
@@ -324,11 +316,6 @@ private:
 		void Notify(FRunningContext Context, const FOp& PC, VFrame& Frame, VTask& Task) override
 		{
 			Outer->Notify(Context, PC, Frame, Task);
-		}
-
-		void AddLocation(FAllocationContext Context, VUniqueString& FilePath, const FLocation& Location)
-		{
-			Outer->AddLocation(Context, FilePath, Location);
 		}
 
 		bool IsAttached() override
@@ -350,7 +337,7 @@ void VSocketDebugger::VisitReferencesImpl(TVisitor& Visitor)
 {
 	Visitor.Visit(Client, TEXT("Client"));
 	Visitor.Visit(PrevFrame, TEXT("PrevFrame"));
-	Visitor.Visit(PrevFilePath, TEXT("PrevFilePath"));
+	Visitor.Visit(PrevStoppedFrame, TEXT("PrevStoppedFrame"));
 }
 
 TGlobalHeapPtr<VSocketDebugger> Debugger;

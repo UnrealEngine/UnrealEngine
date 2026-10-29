@@ -27,7 +27,7 @@ TAutoConsoleVariable<bool> CVarDumpBytecodeAsCFG(TEXT("verse.DumpBytecodeAsCFG")
 TAutoConsoleVariable<int32> CVarHeapMinimumTrigger(TEXT("verse.HeapMinimumTrigger"), 100 * 1024 * 1024, TEXT("Minimum trigger used by FHeap"), ECVF_Default);
 TAutoConsoleVariable<int32> CVarBytecodeRegisterAllocation(
 	TEXT("verse.BytecodeRegisterAllocation"),
-	static_cast<int32>(BytecodeRegisterAllocation::SetLiveRanges),
+	static_cast<int32>(BytecodeRegisterAllocation::Off),
 	TEXT("When 2, run register allocation over bytecode.  When 1, still set register live ranges based on liveness.  Otherwise, set live ranges to entire procedure.\n"),
 	ECVF_Default);
 TAutoConsoleVariable<float> CVarUObjectProbability(TEXT("verse.UObjectProbablity"), 0.0f, TEXT("Probability (0.0..1.0) that we substitute VObjects with UObjects upon creation (for testing only)."), ECVF_Default);
