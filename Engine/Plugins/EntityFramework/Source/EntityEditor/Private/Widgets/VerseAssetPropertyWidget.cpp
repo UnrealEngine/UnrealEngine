@@ -41,6 +41,7 @@
 #include "PropertyEditorClipboard.h"
 #include "PropertyEditorUtils.h"
 #include "PropertyHandle.h"
+#include "SAssetDropTarget.h"
 #include "SceneGraphEditorUtil.h"
 #include "ScopedTransaction.h"
 #include "SolarisLoadCompilerModule.h"
@@ -137,6 +138,14 @@ namespace UE::Editor::DataStorage::Private
 			MultipleValues
 		};
 
+		enum class EVerseAssetMatch : uint8
+		{
+			Accepted,
+			// The property accepts the asset, but the editing scope has no access to it.
+			NotAccessible,
+			NotAccepted
+		};
+
 		void CommonConstruct(ICoreProvider* InDataStorage, RowHandle InTargetRow, RowHandle InWidgetRow);
 
 		// Reads the property handle from its widget row.
@@ -164,6 +173,8 @@ namespace UE::Editor::DataStorage::Private
 		// Opens the current asset in its editor.
 		void OpenCurrentAssetEditor() const;
 		static void OpenAssetEditor(const FAssetData& AssetData);
+		// The Verse asset row this property accepts for the asset at AssetPath under the picker's access rules; OutMatch tells why none is.
+		RowHandle ResolveVerseAssetRow(const FSoftObjectPath& AssetPath, EVerseAssetMatch* OutMatch = nullptr) const;
 
 		bool CanEdit() const;
 		// Whether the property accepts no value at all.
@@ -254,10 +265,12 @@ namespace UE::Editor::DataStorage::Private
 		const FSlateBrush* GetBrowseIcon() const;
 		void OnBrowse();
 		// The Verse asset row of the first Content Browser selection if this property accepts it.
-		RowHandle FindSelectedVerseAssetRow(bool bCheckAccess) const;
+		RowHandle FindSelectedVerseAssetRow(EVerseAssetMatch* OutMatch = nullptr) const;
 		bool CanUseSelected() const;
 		FText GetUseSelectedToolTip() const;
 		void OnUseSelected();
+		bool OnAssetDraggedOver(TArrayView<FAssetData> InAssets, FText& OutReason) const;
+		void OnAssetDropped(const FDragDropEvent& DragDropEvent, TArrayView<FAssetData> InAssets);
 
 		// Recomputes the parameters button from the edited objects' wrappers.
 		void RefreshParamsState();
@@ -514,6 +527,30 @@ namespace UE::Editor::DataStorage::Private
 		}
 	}
 
+	RowHandle SVerseAssetPropertyWidgetBase::ResolveVerseAssetRow(const FSoftObjectPath& AssetPath, EVerseAssetMatch* OutMatch) const
+	{
+		if (OutMatch)
+		{
+			*OutMatch = EVerseAssetMatch::NotAccepted;
+		}
+		const UClass* BaseClass = GetBaseClass();
+		const RowHandle AssetRow = BaseClass ? DataStorage->LookupMappedRow(UE::Editor::AssetData::MappingDomain, FMapKeyView(AssetPath)) : InvalidRowHandle;
+		if (!DataStorage->IsRowAvailable(AssetRow))
+		{
+			return InvalidRowHandle;
+		}
+		const RowHandle VerseAssetRow = UE::Editor::AssetData::VerseAssetSelection::ResolveForAsset(*DataStorage, BaseClass, AssetRow,
+			MakeVerseAssetAccessFilter(*DataStorage, GetScopeRow(), GetScopeQueryRow()));
+		if (OutMatch)
+		{
+			// Resolving without the access rules only tells an inaccessible asset apart, it never picks one.
+			*OutMatch = VerseAssetRow != InvalidRowHandle ? EVerseAssetMatch::Accepted
+				: UE::Editor::AssetData::VerseAssetSelection::ResolveForAsset(*DataStorage, BaseClass, AssetRow) != InvalidRowHandle ? EVerseAssetMatch::NotAccessible
+				: EVerseAssetMatch::NotAccepted;
+		}
+		return VerseAssetRow;
+	}
+
 	bool SVerseAssetPropertyWidgetBase::CanEdit() const
 	{
 		const TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle();
@@ -709,13 +746,7 @@ namespace UE::Editor::DataStorage::Private
 			return false;
 		}
 
-		const RowHandle AssetRow = DataStorage->LookupMappedRow(UE::Editor::AssetData::MappingDomain, FMapKey(FSoftObjectPath(ObjectPath)));
-		if (!DataStorage->IsRowAvailable(AssetRow))
-		{
-			return false;
-		}
-		OutVerseAssetRow = UE::Editor::AssetData::VerseAssetSelection::ResolveForAsset(*DataStorage, GetBaseClass(), AssetRow,
-			MakeVerseAssetAccessFilter(*DataStorage, GetScopeRow(), GetScopeQueryRow()));
+		OutVerseAssetRow = ResolveVerseAssetRow(FSoftObjectPath(ObjectPath));
 		return OutVerseAssetRow != InvalidRowHandle;
 	}
 
@@ -977,7 +1008,12 @@ namespace UE::Editor::DataStorage::Private
 			SNew(SBox)
 			.MinDesiredWidth(300.0f)
 			[
-				Content
+				SNew(SAssetDropTarget)
+				.OnAreAssetsAcceptableForDropWithReason(this, &SVerseAssetPropertyWidget::OnAssetDraggedOver)
+				.OnAssetsDropped(this, &SVerseAssetPropertyWidget::OnAssetDropped)
+				[
+					Content
+				]
 			]
 		];
 
@@ -1202,10 +1238,13 @@ namespace UE::Editor::DataStorage::Private
 		}
 	}
 
-	RowHandle SVerseAssetPropertyWidget::FindSelectedVerseAssetRow(bool bCheckAccess) const
+	RowHandle SVerseAssetPropertyWidget::FindSelectedVerseAssetRow(EVerseAssetMatch* OutMatch) const
 	{
-		const UClass* BaseClass = GetBaseClass();
-		if (!GEditor || !BaseClass)
+		if (OutMatch)
+		{
+			*OutMatch = EVerseAssetMatch::NotAccepted;
+		}
+		if (!GEditor || !GetBaseClass())
 		{
 			return InvalidRowHandle;
 		}
@@ -1217,38 +1256,60 @@ namespace UE::Editor::DataStorage::Private
 		}
 
 		// Only the first selection is considered.
-		const FSoftObjectPath AssetPath = SelectedAssets[0].GetSoftObjectPath();
-		const RowHandle AssetRow = DataStorage->LookupMappedRow(UE::Editor::AssetData::MappingDomain, FMapKeyView(AssetPath));
-		if (!DataStorage->IsRowAvailable(AssetRow))
-		{
-			return InvalidRowHandle;
-		}
-		const TFunction<bool(RowHandle)> AccessFilter = bCheckAccess ? MakeVerseAssetAccessFilter(*DataStorage, GetScopeRow(), GetScopeQueryRow()) : TFunction<bool(RowHandle)>();
-		return UE::Editor::AssetData::VerseAssetSelection::ResolveForAsset(*DataStorage, BaseClass, AssetRow, AccessFilter);
+		return ResolveVerseAssetRow(SelectedAssets[0].GetSoftObjectPath(), OutMatch);
 	}
 
 	bool SVerseAssetPropertyWidget::CanUseSelected() const
 	{
-		return CanEdit() && FindSelectedVerseAssetRow(/*bCheckAccess=*/true) != InvalidRowHandle;
+		return CanEdit() && FindSelectedVerseAssetRow() != InvalidRowHandle;
 	}
 
 	FText SVerseAssetPropertyWidget::GetUseSelectedToolTip() const
 	{
-		if (FindSelectedVerseAssetRow(/*bCheckAccess=*/true) != InvalidRowHandle)
+		EVerseAssetMatch Match = EVerseAssetMatch::NotAccepted;
+		FindSelectedVerseAssetRow(&Match);
+		switch (Match)
 		{
+		case EVerseAssetMatch::Accepted:
 			return LOCTEXT("UseSelectedToolTip", "Use the asset selected in the Content Browser.");
-		}
-		if (FindSelectedVerseAssetRow(/*bCheckAccess=*/false) != InvalidRowHandle)
-		{
+		case EVerseAssetMatch::NotAccessible:
 			return LOCTEXT("UseSelectedNoAccessToolTip", "The asset selected in the Content Browser is not accessible.");
+		default:
+			return LOCTEXT("UseSelectedNoMatchToolTip", "Select an asset in the Content Browser that this property accepts.");
 		}
-		return LOCTEXT("UseSelectedNoMatchToolTip", "Select an asset in the Content Browser that this property accepts.");
 	}
 
 	void SVerseAssetPropertyWidget::OnUseSelected()
 	{
 		// An invalid row would clear the value.
-		const RowHandle VerseAssetRow = FindSelectedVerseAssetRow(/*bCheckAccess=*/true);
+		const RowHandle VerseAssetRow = FindSelectedVerseAssetRow();
+		if (VerseAssetRow != InvalidRowHandle)
+		{
+			WriteValue(VerseAssetRow);
+		}
+	}
+
+	bool SVerseAssetPropertyWidget::OnAssetDraggedOver(TArrayView<FAssetData> InAssets, FText& OutReason) const
+	{
+		if (!CanEdit() || InAssets.Num() != 1)
+		{
+			return false;
+		}
+		EVerseAssetMatch Match = EVerseAssetMatch::NotAccepted;
+		if (ResolveVerseAssetRow(InAssets[0].GetSoftObjectPath(), &Match) != InvalidRowHandle)
+		{
+			return true;
+		}
+		OutReason = Match == EVerseAssetMatch::NotAccessible
+			? LOCTEXT("DropNoAccess", "This asset is not accessible.")
+			: LOCTEXT("DropNoMatch", "This property does not accept this asset.");
+		return false;
+	}
+
+	void SVerseAssetPropertyWidget::OnAssetDropped(const FDragDropEvent& /*DragDropEvent*/, TArrayView<FAssetData> InAssets)
+	{
+		// An invalid row would clear the value.
+		const RowHandle VerseAssetRow = CanEdit() && InAssets.Num() == 1 ? ResolveVerseAssetRow(InAssets[0].GetSoftObjectPath()) : InvalidRowHandle;
 		if (VerseAssetRow != InvalidRowHandle)
 		{
 			WriteValue(VerseAssetRow);
