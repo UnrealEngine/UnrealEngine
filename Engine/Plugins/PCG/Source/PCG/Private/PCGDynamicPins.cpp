@@ -84,6 +84,23 @@ EPCGChangeType FPCGDynamicPinContainer::RenamePin(const int32 Index, FName NewLa
 	return EPCGChangeType::Node | EPCGChangeType::Settings;
 }
 
+EPCGChangeType FPCGDynamicPinContainer::SetPinType(const int32 Index, const FPCGDataTypeIdentifier& NewType)
+{
+	if (!ensure(PinProperties.IsValidIndex(Index)))
+	{
+		return EPCGChangeType::None;
+	}
+
+	if (PinProperties[Index].AllowedTypes.IsIdentical(NewType))
+	{
+		return EPCGChangeType::None;
+	}
+
+	PinProperties[Index].AllowedTypes = NewType;
+
+	return EPCGChangeType::Node | EPCGChangeType::Edge | EPCGChangeType::Settings;
+}
+
 FName FPCGDynamicPinContainer::MakeUniqueLabel(FName BaseName, int32 ExcludeIndex) const
 {
 	auto LabelExists = [this, ExcludeIndex](const FName Label)

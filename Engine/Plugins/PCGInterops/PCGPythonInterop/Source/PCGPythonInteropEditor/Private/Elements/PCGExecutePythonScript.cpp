@@ -4,61 +4,262 @@
 
 #include "PCGContext.h"
 #include "PCGParamData.h"
-#include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
-#include "Utils/PCGLogErrors.h"
-
-#include "PCGEditorCommon.h"
 #include "PCGPythonInteropEditorModule.h"
-#include "PCGGraph.h"
+#include "Data/PCGBasePointData.h"
+#include "Data/PCGSpatialData.h"
+#include "Data/PCGSplineData.h"
+#include "Data/PCGSurfaceData.h"
+#include "Data/PCGVolumeData.h"
+#include "Helpers/PCGPythonCodeGenerator.h"
+#include "Helpers/PCGPythonHelpers.h"
+#include "Metadata/PCGMetadataAttributeTraits.h"
+#include "Utils/PCGLogErrors.h"
+#include "Metadata/Accessors/IPCGAttributeAccessor.h"
+#include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
 #include "IPythonScriptPlugin.h"
-#include "HAL/FileManager.h"
-#include "Misc/Paths.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGExecutePythonScript)
 
 #define LOCTEXT_NAMESPACE "PCGExecutePythonScriptElement"
 
-namespace PCGExecutePythonScript::Constants
-{
-	static const FName ScriptSourceInputPinLabel = "Source";
-	static const FText ScriptSourceInputPinTooltip = LOCTEXT("ScriptSourcePinTooltip", "The script may be passed in as an FString attribute input.");
-	static constexpr TCHAR ExpectedFileExtension[] = TEXT("py");
-}
-
 const FString UPCGExecutePythonScriptSettings::DefaultInlineScript = LOCTEXT("InlineScriptDefault", "print(\"Hello PCG World!\")").ToString();
 
-#if WITH_EDITOR
-bool UPCGExecutePythonScriptSettings::CanEditChange(const FProperty* InProperty) const
+UPCGExecutePythonScriptSettings::UPCGExecutePythonScriptSettings()
 {
-	using namespace PCGExecutePythonScript::Constants;
+	InlineScript = DefaultInlineScript;
+}
 
-	if (!InProperty || !Super::CanEditChange(InProperty))
+namespace PCGExecutePythonScript::Helpers
+{
+	/** Reads the first value of the data as ValueType and formats it as a Python literal. Returns false for a type the script cannot carry. */
+	template <typename ValueType>
+	static bool ReadLiteral(const UPCGData* InData, const FPCGAttributePropertyInputSelector& Selector, const EPCGAttributeAccessorFlags Flags, FString& OutLiteral)
 	{
-		return false;
+		ValueType Value{};
+		if (!PCGAttributeAccessorHelpers::ExtractParamValue<ValueType>(InData, Selector, Value, nullptr, Flags, /*bQuiet=*/true))
+		{
+			return false;
+		}
+
+		if constexpr (std::is_same_v<ValueType, FName>)
+		{
+			OutLiteral = FPCGPythonCodeGenerator::MakeLiteral(Value.ToString());
+		}
+		else if constexpr (std::is_same_v<ValueType, bool>)
+		{
+			OutLiteral = FPCGPythonCodeGenerator::MakeLiteral(Value);
+		}
+		else if constexpr (std::is_floating_point_v<ValueType>)
+		{
+			OutLiteral = FPCGPythonCodeGenerator::MakeLiteral(static_cast<double>(Value));
+		}
+		else if constexpr (std::is_integral_v<ValueType>)
+		{
+			OutLiteral = FPCGPythonCodeGenerator::MakeLiteral(static_cast<int64>(Value));
+		}
+		else if constexpr (requires { FPCGPythonCodeGenerator::MakeLiteral(Value); })
+		{
+			OutLiteral = FPCGPythonCodeGenerator::MakeLiteral(Value);
+		}
+		else
+		{
+			return false;
+		}
+
+		return true;
 	}
 
-	if (ScriptInputMethod == EPCGPythonScriptInputMethod::Input
-		&& InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGExecutePythonScriptSettings, ScriptSource))
+	/** Returns the value type an attribute set pin declares. */
+	static EPCGMetadataTypes GetDeclaredValueType(const FPCGDataTypeIdentifier& PinType)
 	{
-		if (const UPCGNode* Node = Cast<UPCGNode>(GetOuter()))
+		const EPCGMetadataTypes ValueType = static_cast<EPCGMetadataTypes>(PinType.CustomSubtype);
+		return (FPCGDataTypeInfoParam::HasValidSubtype(PinType) && FPCGPythonCodeGenerator::IsSupportedMetadataType(ValueType)) ? ValueType : EPCGMetadataTypes::Unknown;
+	}
+
+	/** Formats the first value of the data's latest attribute as a Python literal, converted to ExpectedType unless it is Unknown. Returns false if it cannot be read. */
+	static bool ExtractFirstValueLiteral(const UPCGData* InData, const EPCGMetadataTypes ExpectedType, FString& OutLiteral, int32& OutEntryCount)
+	{
+		if (!InData)
 		{
-			return Node->GetInputPin(ScriptSourceInputPinLabel)->IsConnected() || !IsPinDefaultValueActivated(ScriptSourceInputPinLabel);
+			return false;
+		}
+
+		const FPCGAttributePropertyInputSelector Selector = FPCGAttributePropertyInputSelector().CopyAndFixLast(InData);
+
+		const TUniquePtr<const IPCGAttributeAccessor> Accessor = PCGAttributeAccessorHelpers::CreateConstAccessor(InData, Selector);
+		const TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(InData, Selector);
+		if (!Accessor || !Keys || Keys->GetNum() < 1)
+		{
+			return false;
+		}
+
+		OutEntryCount = Keys->GetNum();
+
+		const bool bConvert = (ExpectedType != EPCGMetadataTypes::Unknown);
+		const EPCGMetadataTypes ReadType = bConvert ? ExpectedType : static_cast<EPCGMetadataTypes>(Accessor->GetUnderlyingType());
+		constexpr EPCGAttributeAccessorFlags ConvertFlags = EPCGAttributeAccessorFlags::AllowBroadcast | EPCGAttributeAccessorFlags::AllowConstructible;
+		const EPCGAttributeAccessorFlags Flags = bConvert ? ConvertFlags : EPCGAttributeAccessorFlags::StrictType;
+
+		return PCGMetadataAttribute::CallbackWithRightType(static_cast<uint16>(ReadType), [InData, &Selector, Flags, &OutLiteral](auto TypeTag) -> bool
+		{
+			return ReadLiteral<decltype(TypeTag)>(InData, Selector, Flags, OutLiteral);
+		});
+	}
+
+	/** Logs that the value of an input pin could not be read, so the script receives None. */
+	static void LogUnreadableInput(FPCGContext* InContext, const FName PinLabel, const EPCGMetadataTypes DeclaredType)
+	{
+		const FText Message = (DeclaredType == EPCGMetadataTypes::Unknown)
+			? FText::Format(
+				LOCTEXT("UnreadableUntypedInput", "Could not read a value from input pin '{0}'. It will be None in Python."),
+				FText::FromName(PinLabel))
+			: FText::Format(
+				LOCTEXT("UnreadableScalarInput", "Could not read a {1} value from input pin '{0}'. It will be None in Python."),
+				FText::FromName(PinLabel),
+				PCG::Private::GetTypeNameText(static_cast<uint16>(DeclaredType)));
+		PCGLog::LogWarningOnGraph(Message, InContext);
+	}
+
+	/** Returns the descriptor of one dynamic input pin. Logs a warning for anything the script cannot receive, which then arrives as None. */
+	static FPCGPythonCodeGenerator::FInputPin ResolveInputPin(FPCGContext* InContext, const UPCGExecutePythonScriptSettings* InSettings, const FPCGPinProperties& PinProperties)
+	{
+		FPCGPythonCodeGenerator::FInputPin InputPin;
+		InputPin.Label = PinProperties.Label;
+
+		const EPCGMetadataTypes DeclaredType = GetDeclaredValueType(PinProperties.AllowedTypes);
+		int32 EntryCount = 0;
+
+		const TArray<FPCGTaggedData> PinData = InContext->InputData.GetInputsByPin(PinProperties.Label);
+		if (PinData.IsEmpty() || !PinData[0].Data)
+		{
+			// An unconnected pin falls back to the inline constant the user set on it.
+			if (InSettings->IsPinDefaultValueActivated(PinProperties.Label))
+			{
+				// A pin that cannot hold a constant has no data here, and None is the expected value for it.
+				const UPCGParamData* ConstantData = InSettings->CreateDynamicPinDefaultValueParamData(InContext, PinProperties.Label);
+				if (ConstantData && !ExtractFirstValueLiteral(ConstantData, DeclaredType, InputPin.PythonLiteral, EntryCount))
+				{
+					LogUnreadableInput(InContext, PinProperties.Label, DeclaredType);
+				}
+			}
+
+			return InputPin;
+		}
+
+		const UPCGData* Data = PinData[0].Data;
+
+		// Param data carries a value, so it becomes a Python value. Any other data crosses as an object.
+		if (!Data->IsA<UPCGParamData>())
+		{
+			// The script gets its own copy, because data that came from upstream is shared and cached.
+			if (const UPCGData* DataCopy = Data->DuplicateData(InContext))
+			{
+				InputPin.ObjectPath = DataCopy->GetPathName();
+			}
+			else
+			{
+				const FText Message = FText::Format(
+					LOCTEXT("UncopyableInput", "Could not copy the data on input pin '{0}'. It will be None in Python."),
+					FText::FromName(PinProperties.Label));
+				PCGLog::LogWarningOnGraph(Message, InContext);
+			}
+
+			return InputPin;
+		}
+
+		if (!ExtractFirstValueLiteral(Data, DeclaredType, InputPin.PythonLiteral, EntryCount))
+		{
+			// Without entries the data has nothing to read, which is a different problem than a value of the wrong type.
+			if (EntryCount == 0)
+			{
+				const FText Message = FText::Format(
+					LOCTEXT("EmptyScalarInput", "Input pin '{0}' has no entries. It will be None in Python."),
+					FText::FromName(PinProperties.Label));
+				PCGLog::LogWarningOnGraph(Message, InContext);
+			}
+			else
+			{
+				LogUnreadableInput(InContext, PinProperties.Label, DeclaredType);
+			}
+
+			return InputPin;
+		}
+
+		if (EntryCount > 1)
+		{
+			const FText Message = FText::Format(
+				LOCTEXT("ExtraScalarEntries", "Input pin '{0}' has {1} entries. Python receives the first one."),
+				FText::FromName(PinProperties.Label),
+				FText::AsNumber(EntryCount));
+			PCGLog::LogWarningOnGraph(Message, InContext);
+		}
+
+		return InputPin;
+	}
+
+	/** Builds the code generator input descriptor for every dynamic input pin, in declaration order. */
+	static TArray<FPCGPythonCodeGenerator::FInputPin> GatherInputPins(FPCGContext* InContext, const UPCGExecutePythonScriptSettings* InSettings)
+	{
+		TArray<FPCGPythonCodeGenerator::FInputPin> InputPins;
+		InputPins.Reserve(InSettings->InputDynamicPins.Num());
+
+		for (const FPCGPinProperties& PinProperties : InSettings->InputDynamicPins.PinProperties)
+		{
+			InputPins.Add(ResolveInputPin(InContext, InSettings, PinProperties));
+		}
+
+		return InputPins;
+	}
+
+	/** Builds the code generator output descriptor for every dynamic output pin, in declaration order. */
+	static TArray<FPCGPythonCodeGenerator::FOutputPin> GatherOutputPins(const UPCGExecutePythonScriptSettings* InSettings)
+	{
+		TArray<FPCGPythonCodeGenerator::FOutputPin> OutputPins;
+		OutputPins.Reserve(InSettings->OutputDynamicPins.Num());
+
+		for (const FPCGPinProperties& PinProperties : InSettings->OutputDynamicPins.PinProperties)
+		{
+			OutputPins.Add({PinProperties.Label, PinProperties.AllowedTypes});
+		}
+
+		return OutputPins;
+	}
+
+	/** Reports pins in either direction whose labels collapse to the same Python name. */
+	static void WarnOnIdentifierCollisions(FPCGContext* InContext, const UPCGExecutePythonScriptSettings* InSettings)
+	{
+		TMap<FString, FName> SeenIdentifiers;
+		SeenIdentifiers.Reserve(InSettings->OutputDynamicPins.Num() + InSettings->InputDynamicPins.Num());
+
+		// Outputs come first so that a collision names the output pin as the one already holding the name.
+		for (const FPCGDynamicPinContainer* Container : {&InSettings->OutputDynamicPins, &InSettings->InputDynamicPins})
+		{
+			for (const FPCGPinProperties& PinProperties : Container->PinProperties)
+			{
+				FString Identifier = FPCGPythonCodeGenerator::ToPythonIdentifier(PinProperties.Label.ToString());
+				if (const FName* Existing = SeenIdentifiers.Find(Identifier))
+				{
+					// An input and an output with the same label share one variable on purpose.
+					if (*Existing == PinProperties.Label)
+					{
+						continue;
+					}
+
+					const FText Message = FText::Format(
+						LOCTEXT("IdentifierCollision", "Pins '{0}' and '{1}' both become the Python name '{2}'. Only one of them is usable."),
+						FText::FromName(*Existing),
+						FText::FromName(PinProperties.Label),
+						FText::FromString(Identifier));
+					PCGLog::LogWarningOnGraph(Message, InContext);
+					continue;
+				}
+
+				SeenIdentifiers.Add(MoveTemp(Identifier), PinProperties.Label);
+			}
 		}
 	}
-
-	return true;
-}
-
-EPCGChangeType UPCGExecutePythonScriptSettings::GetChangeTypeForProperty(const FName& InPropertyName) const
-{
-	EPCGChangeType ChangeType = Super::GetChangeTypeForProperty(InPropertyName);
-
-	if (InPropertyName == GET_MEMBER_NAME_CHECKED(UPCGExecutePythonScriptSettings, ScriptPath))
-	{
-		ChangeType |= EPCGChangeType::Settings | EPCGChangeType::Structural | EPCGChangeType::Cosmetic;
-	}
-
-	return ChangeType;
-}
+} // namespace PCGExecutePythonScript::Helpers
 
 FName UPCGExecutePythonScriptSettings::GetDefaultNodeName() const
 {
@@ -72,286 +273,130 @@ FText UPCGExecutePythonScriptSettings::GetDefaultNodeTitle() const
 
 FText UPCGExecutePythonScriptSettings::GetNodeTooltipText() const
 {
-	return LOCTEXT("NodeTooltip", "Execute a Python script from an inline or connected input, or directly from a .py file.");
+	return LOCTEXT("NodeTooltip",
+		"Execute a Python script where every pin is a Python variable.\n"
+		"- Each input pin name holds a copy of the connected data, or a value when the pin carries an attribute set.\n"
+		"- Each output pin name starts as None. Assign it in the script to emit that value.\n"
+		"- A pin with a value type always gives the script that type and only accepts that type back.\n"
+		"- A list assigned to an output pin becomes one entry per item.\n"
+		"- An unconnected input pin falls back to its inline constant.\n"
+		"- Add pins with the [+] buttons on the node. Rename a pin to rename its variable. Change a pin type from its context menu.");
 }
 
-EPCGSettingsType UPCGExecutePythonScriptSettings::GetType() const
+FPCGPinProperties UPCGExecutePythonScriptSettings::CreateDefaultDynamicPin(const EPCGPinDirection Direction) const
 {
-	return EPCGSettingsType::Generic;
-}
+	FPCGPinProperties PinProperties = Super::CreateDefaultDynamicPin(Direction);
 
-FString UPCGExecutePythonScriptSettings::GetAdditionalTitleInformation() const
-{
-	switch (ScriptInputMethod)
+	// An input pin is a single Python variable, so it takes one data from one connection. It starts typed like its inline constant.
+	if (Direction == EPCGPinDirection::Input)
 	{
-		case EPCGPythonScriptInputMethod::Input:
-			return LOCTEXT("InputTitleInformation", "Source Input").ToString();
-		case EPCGPythonScriptInputMethod::File:
-		{
-			return FText::Format(
-				LOCTEXT("FileTitleInformation", "Source File: {0}"),
-				FText::FromString(FPaths::GetCleanFilename(ScriptPath.FilePath))).ToString();
-		}
+		PinProperties.AllowedTypes = MakeAttributeSetPinType(GetDynamicPinInitialDefaultValueType());
+		PinProperties.bAllowMultipleData = false;
+		PinProperties.SetAllowMultipleConnections(false);
 	}
-
-	return {};
-}
-
-TArray<FPCGPinProperties> UPCGExecutePythonScriptSettings::InputPinProperties() const
-{
-	if (ScriptInputMethod == EPCGPythonScriptInputMethod::Input)
-	{
-		TArray<FPCGPinProperties> PinProperties;
-		FPCGPinProperties& ScriptSourcePin = PinProperties.Emplace_GetRef(PCGExecutePythonScript::Constants::ScriptSourceInputPinLabel, EPCGDataType::Param);
-#if WITH_EDITOR
-		ScriptSourcePin.Tooltip = PCGExecutePythonScript::Constants::ScriptSourceInputPinTooltip;
-#endif // WITH_EDITOR
-		return PinProperties;
-	}
-	else
-	{
-		return {};
-	}
-}
-
-TArray<FPCGPinProperties> UPCGExecutePythonScriptSettings::OutputPinProperties() const
-{
-	TArray<FPCGPinProperties> PinProperties;
-	FPCGPinProperties& DepPin = PinProperties.Emplace_GetRef(PCGPinConstants::DefaultExecutionDependencyLabel, EPCGDataType::Any);
-#if WITH_EDITOR
-	DepPin.Tooltip = PCGPinConstants::Tooltips::ExecutionDependencyTooltip;
-#endif // WITH_EDITOR
-	DepPin.Usage = EPCGPinUsage::DependencyOnly;
 
 	return PinProperties;
 }
 
-#endif // WITH_EDITOR
+TArray<FPCGDataTypeIdentifier> UPCGExecutePythonScriptSettings::GetSelectableDynamicPinTypes(const EPCGPinDirection Direction) const
+{
+	// An attribute set without a value type takes the type of whatever crosses it.
+	TArray<FPCGDataTypeIdentifier> PinTypes = {FPCGDataTypeIdentifier(EPCGDataType::Any), FPCGDataTypeIdentifier(FPCGDataTypeInfoParam::AsId())};
+
+	for (uint8 TypeIndex = 0; TypeIndex < static_cast<uint8>(EPCGMetadataTypes::Count); ++TypeIndex)
+	{
+		const EPCGMetadataTypes ValueType = static_cast<EPCGMetadataTypes>(TypeIndex);
+		if (FPCGPythonCodeGenerator::IsSupportedMetadataType(ValueType))
+		{
+			PinTypes.Add(MakeAttributeSetPinType(ValueType));
+		}
+	}
+
+	PinTypes.Add(FPCGDataTypeIdentifier(FPCGDataTypeInfoPoint::AsId()));
+	PinTypes.Add(FPCGDataTypeIdentifier(FPCGDataTypeInfoSpline::AsId()));
+	PinTypes.Add(FPCGDataTypeIdentifier(FPCGDataTypeInfoSurface::AsId()));
+	PinTypes.Add(FPCGDataTypeIdentifier(FPCGDataTypeInfoVolume::AsId()));
+	PinTypes.Add(FPCGDataTypeIdentifier(FPCGDataTypeInfoSpatial::AsId()));
+
+	return PinTypes;
+}
+
+bool UPCGExecutePythonScriptSettings::IsDynamicPinDefaultValueTypeValid(const EPCGMetadataTypes DataType) const
+{
+	return FPCGPythonCodeGenerator::IsSupportedMetadataType(DataType);
+}
 
 FPCGElementPtr UPCGExecutePythonScriptSettings::CreateElement() const
 {
 	return MakeShared<FPCGExecutePythonScriptElement>();
 }
 
-#if WITH_EDITOR
-bool UPCGExecutePythonScriptSettings::DefaultValuesAreEnabled() const
+TArray<FPCGPinProperties> UPCGExecutePythonScriptSettings::GetStaticPinProperties(const EPCGPinDirection Direction) const
 {
-	return ScriptInputMethod == EPCGPythonScriptInputMethod::Input;
-}
+	TArray<FPCGPinProperties> StaticPins;
 
-bool UPCGExecutePythonScriptSettings::IsPinDefaultValueEnabled(const FName PinLabel) const
-{
-	return PinLabel == PCGExecutePythonScript::Constants::ScriptSourceInputPinLabel;
-}
-
-bool UPCGExecutePythonScriptSettings::IsPinDefaultValueActivated(const FName PinLabel) const
-{
-	return PinLabel == PCGExecutePythonScript::Constants::ScriptSourceInputPinLabel && bIsDefaultValueActivated;
-}
-
-EPCGMetadataTypes UPCGExecutePythonScriptSettings::GetPinDefaultValueType(const FName PinLabel) const
-{
-	return EPCGMetadataTypes::String;
-}
-
-bool UPCGExecutePythonScriptSettings::IsPinDefaultValueMetadataTypeValid(const FName PinLabel, const EPCGMetadataTypes DataType) const
-{
-	return DataType == EPCGMetadataTypes::String;
-}
-
-bool UPCGExecutePythonScriptSettings::CreateInitialDefaultValueAttribute(const FName PinLabel, UPCGMetadata* OutMetadata) const
-{
-	check(PinLabel == PCGExecutePythonScript::Constants::ScriptSourceInputPinLabel);
-	return OutMetadata && OutMetadata->CreateAttribute<FString>(NAME_None, DefaultInlineScript, /*bAllowsInterpolation=*/false, /*bOverrideParent=*/false);
-}
-
-bool UPCGExecutePythonScriptSettings::IsInputPinRequiredByExecution(const UPCGPin* InPin) const
-{
-	// The pin maintains 'required' status unless the default value is both enabled and activated.
-	return InPin && (InPin->IsConnected() || !IsPinDefaultValueEnabled(InPin->Properties.Label) || !IsPinDefaultValueActivated(InPin->Properties.Label));
-}
-
-void UPCGExecutePythonScriptSettings::ResetDefaultValues()
-{
-	ResetDefaultValue(PCGExecutePythonScript::Constants::ScriptSourceInputPinLabel);
-}
-
-void UPCGExecutePythonScriptSettings::ResetDefaultValue(const FName PinLabel)
-{
-	check(PinLabel == PCGExecutePythonScript::Constants::ScriptSourceInputPinLabel);
-	SetPinDefaultValue(PinLabel, DefaultInlineScript);
-}
-
-void UPCGExecutePythonScriptSettings::SetPinDefaultValue(const FName PinLabel, const FString& DefaultValue, const bool bCreateIfNeeded)
-{
-	check(PinLabel == PCGExecutePythonScript::Constants::ScriptSourceInputPinLabel);
-	Modify();
-	InlineScript = DefaultValue;
-	OnSettingsChangedDelegate.Broadcast(this, EPCGChangeType::Node | EPCGChangeType::Edge);
-}
-
-void UPCGExecutePythonScriptSettings::SetPinDefaultValueIsActivated(const FName PinLabel, const bool bIsActivated, const bool bDirtySettings)
-{
-	check(PinLabel == PCGExecutePythonScript::Constants::ScriptSourceInputPinLabel);
-
-	if (bIsDefaultValueActivated != bIsActivated)
+	if (Direction == EPCGPinDirection::Input)
 	{
-		if (bDirtySettings)
+		if (ScriptInputMethod == EPCGPythonScriptInputMethod::Input)
 		{
-			Modify();
-		}
-
-		bIsDefaultValueActivated = bIsActivated;
-
-		if (bDirtySettings)
-		{
-			OnSettingsChangedDelegate.Broadcast(this, EPCGChangeType::Node | EPCGChangeType::Edge);
+			FPCGPinProperties& ScriptSourcePin = StaticPins.Emplace_GetRef(ScriptSourcePinLabel, EPCGDataType::Param);
+			ScriptSourcePin.Tooltip = LOCTEXT("ScriptSourcePinTooltip", "The script may be passed in as an FString attribute input.");
 		}
 	}
-}
+	else
+	{
+		FPCGPinProperties& DependencyPin = StaticPins.Emplace_GetRef(PCGPinConstants::DefaultExecutionDependencyLabel, EPCGDataType::Any);
+		DependencyPin.Tooltip = PCGPinConstants::Tooltips::ExecutionDependencyTooltip;
+		DependencyPin.Usage = EPCGPinUsage::DependencyOnly;
+	}
 
-FString UPCGExecutePythonScriptSettings::GetPinDefaultValueAsString(const FName PinLabel) const
-{
-	check(PinLabel == PCGExecutePythonScript::Constants::ScriptSourceInputPinLabel);
-	return InlineScript;
-}
-
-FString UPCGExecutePythonScriptSettings::GetPinInitialDefaultValueString(const FName PinLabel) const
-{
-	check(PinLabel == PCGExecutePythonScript::Constants::ScriptSourceInputPinLabel);
-	return DefaultInlineScript;
-}
-
-EPCGSettingDefaultValueExtraFlags UPCGExecutePythonScriptSettings::GetDefaultValueExtraFlags(const FName PinLabel) const
-{
-	check(PinLabel == PCGExecutePythonScript::Constants::ScriptSourceInputPinLabel);
-	return EPCGSettingDefaultValueExtraFlags::WideText | EPCGSettingDefaultValueExtraFlags::MultiLineText;
-}
-#endif // WITH_EDITOR
-
-EPCGMetadataTypes UPCGExecutePythonScriptSettings::GetPinInitialDefaultValueType(const FName PinLabel) const
-{
-	check(PinLabel == PCGExecutePythonScript::Constants::ScriptSourceInputPinLabel);
-	return EPCGMetadataTypes::String;
+	return StaticPins;
 }
 
 bool FPCGExecutePythonScriptElement::ExecuteInternal(FPCGContext* InContext) const
 {
-	using namespace PCGExecutePythonScript::Constants;
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGExecutePythonScriptElement::Execute);
 	check(InContext);
 
-#ifdef WITH_EDITOR
+	using namespace PCGExecutePythonScript::Helpers;
+
 	const UPCGExecutePythonScriptSettings* Settings = InContext->GetInputSettings<UPCGExecutePythonScriptSettings>();
 	check(Settings);
 
-	const IPythonScriptPlugin* PythonModule = IPythonScriptPlugin::Get();
-	if (!PythonModule || !PythonModule->IsPythonAvailable())
+	IPythonScriptPlugin* PythonPlugin = PCG::Python::Helpers::GetAvailablePythonPlugin(InContext);
+	if (!PythonPlugin)
 	{
-		PCGLog::LogErrorOnGraph(LOCTEXT("PythonNotAvailable", "Python script can not be run. Python Interpreter is not available."), InContext);
-		// @todo_pcg: Could try to load or delay execution until its available. Would need max wait time user setting.
 		return true;
 	}
 
-	FPythonCommandEx PythonSource
+	FString UserScript;
+	if (!Settings->ResolveScript(InContext, UserScript) || UserScript.IsEmpty())
 	{
-		.Flags = EPythonCommandFlags::None,
-	};
-
-	TStringBuilder<0> CommandBuilder;
-
-	if (Settings->ScriptInputMethod == EPCGPythonScriptInputMethod::Input)
-	{
-		if (InContext->InputData.GetInputCountByPin(ScriptSourceInputPinLabel) > 0)
-		{
-			TArray<FPCGTaggedData> InputData = InContext->InputData.GetInputsByPin(ScriptSourceInputPinLabel);
-			for (const FPCGTaggedData& Input : InputData)
-			{
-				FPCGAttributePropertyInputSelector Selector = Settings->ScriptSource.CopyAndFixLast(Input.Data);
-				const TUniquePtr<const IPCGAttributeAccessor> Accessor = PCGAttributeAccessorHelpers::CreateConstAccessor(Input.Data, Selector);
-				const TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(Input.Data, Selector);
-				TArray<FString> Values;
-				Values.SetNum(Keys->GetNum());
-				Accessor->GetRange(MakeArrayView(Values), 0, *Keys);
-				for (const FString& Value : Values)
-				{
-					CommandBuilder += Value;
-					CommandBuilder += LINE_TERMINATOR;
-				}
-			}
-		}
-		else if (Settings->IsPinDefaultValueActivated(ScriptSourceInputPinLabel))
-		{
-			CommandBuilder = Settings->GetPinDefaultValueAsString(ScriptSourceInputPinLabel);
-		}
-		else // No work to do
-		{
-			return true;
-		}
-
-		PythonSource.ExecutionMode = EPythonCommandExecutionMode::ExecuteStatement;
-	}
-	else // ScriptInputMethod == EPCGPythonScriptInputMethod::File
-	{
-		if (Settings->ScriptPath.FilePath.IsEmpty())
-		{
-			return true;
-		}
-
-		if (const FString Extension = FPaths::GetExtension(Settings->ScriptPath.FilePath); !Extension.Equals(ExpectedFileExtension))
-		{
-			const FString DisplayExtension = Extension.IsEmpty() ? LOCTEXT("NoExtension", "None").ToString() : FString::Printf(TEXT(".%s"), *Extension);
-			PCGLog::InputOutput::LogInvalidFileType(DisplayExtension, ExpectedFileExtension, InContext);
-			return true;
-		}
-
-		if (!IFileManager::Get().FileExists(*Settings->ScriptPath.FilePath))
-		{
-			PCGLog::InputOutput::LogFileNotFound(Settings->ScriptPath.FilePath, InContext);
-			return true;
-		}
-
-		CommandBuilder = Settings->ScriptPath.FilePath;
+		return true;
 	}
 
-	PythonSource.Command = CommandBuilder;
+	WarnOnIdentifierCollisions(InContext, Settings);
 
-	if (!IPythonScriptPlugin::Get()->ExecPythonCommandEx(PythonSource))
+	const TArray<FPCGPythonCodeGenerator::FInputPin> InputPins = GatherInputPins(InContext, Settings);
+	const TArray<FPCGPythonCodeGenerator::FOutputPin> OutputPins = GatherOutputPins(Settings);
+	const FString ScriptFilePath = (Settings->ScriptInputMethod == EPCGPythonScriptInputMethod::File) ? Settings->ScriptPath.FilePath : FString();
+
+	FPCGPythonCodeGenerator CodeGenerator(*PythonPlugin);
+	const FPCGPythonCodeGenerator::FExecutionResult Result = CodeGenerator.Execute(InContext, UserScript, ScriptFilePath, InputPins, OutputPins, Settings->bLogGeneratedScript);
+
+	for (const FPCGPythonCodeGenerator::FWarning& Warning : Result.Warnings)
 	{
-		PCGLog::LogErrorOnGraph(LOCTEXT("PythonScriptHadErrors", "Errors running Python script. See log."));
-		for (const FPythonLogOutputEntry& LogOutputEntry : PythonSource.LogOutput)
-		{
-			switch (LogOutputEntry.Type)
-			{
-				case EPythonLogOutputType::Info:
-					UE_LOGF(LogPCGPython, Log, "Python [Log]: [%ls]", *LogOutputEntry.Output);
-					break;
-				case EPythonLogOutputType::Warning:
-					UE_LOGF(LogPCGPython, Warning, "Python [Warning]: [%ls]", *LogOutputEntry.Output);
-					break;
-				case EPythonLogOutputType::Error:
-					UE_LOGF(LogPCGPython, Error, "Python [Error]: [%ls]", *LogOutputEntry.Output);
-					break;
-			}
-		}
+		PCGLog::LogWarningOnGraph(FText::FromString(Warning.Message), InContext);
 	}
 
-	// Notify the user that a script was run.
-	check(InContext->Node);
-	check(InContext->Node->GetGraph());
-
-	if (!Settings->bMuteEditorToast)
+	const bool bSucceeded = (Result.Status == FPCGPythonCodeGenerator::EExecutionStatus::Success);
+	if (!bSucceeded)
 	{
-		FPCGEditorCommon::Helpers::DispatchEditorToast(
-			LOCTEXT("PythonScriptExecutionToast", "[PCG] Python"),
-			FText::Format(INVTEXT("{0}: {1}"),
-				FText::FromString(InContext->Node->GetGraph()->GetName()),
-				InContext->Node->GetNodeTitle(EPCGNodeTitleType::ListView)));
+		PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("PythonExecutionFailed", "Python: {0}"), FText::FromString(Result.ErrorSummary)), InContext);
+		UE_LOGF(LogPCGPython, Error, "Python traceback:\n%ls", *Result.FullTraceback);
 	}
 
-#else // WITH_EDITOR
-	PCGLog::LogErrorOnGraph(LOCTEXT("NodeIsEditorOnly", "The Execute Python Script node is currently Editor-only and should not be used at runtime."), InContext);
-#endif // WITH_EDITOR
+	PCG::Python::Helpers::DispatchExecutionToast(InContext, Settings->bMuteEditorToast, bSucceeded);
 
 	return true;
 }

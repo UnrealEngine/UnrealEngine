@@ -61,6 +61,12 @@ struct FPCGDynamicPinContainer
 	 */
 	PCG_API EPCGChangeType RenamePin(int32 Index, FName NewLabel, UPCGNode* Node, EPCGPinDirection Direction);
 
+	/**
+	 * Sets the type of the dynamic pin at the given index. The node picks the change up in UpdatePins, which also breaks edges the new type cannot accept.
+	 * Returns the change type flags for the caller to broadcast.
+	 */
+	PCG_API EPCGChangeType SetPinType(int32 Index, const FPCGDataTypeIdentifier& NewType);
+
 private:
 	/** Returns the unique label, with potentially an appended numeric suffix. */
 	FName MakeUniqueLabel(FName BaseName, int32 ExcludeIndex = INDEX_NONE) const;
@@ -115,5 +121,17 @@ public:
 
 	/** Called after a dynamic pin has been renamed. */
 	virtual void OnPinRenamed(FName OldLabel, FName NewLabel, EPCGPinDirection Direction) {}
+
+	/** Called after a dynamic pin has been removed, so data keyed by its label can be discarded. */
+	virtual void OnPinRemoved(FName RemovedLabel, EPCGPinDirection Direction) {}
+
+	/** Returns true if the label belongs to a pin the node needs for itself, so no dynamic pin in either direction may take it. */
+	virtual bool IsDynamicPinLabelReserved(FName Label) const { return false; }
+
+	/** Returns the types the user can pick for a dynamic pin in the given direction. An empty array means the pin type is fixed. */
+	virtual TArray<FPCGDataTypeIdentifier> GetSelectableDynamicPinTypes(EPCGPinDirection Direction) const { return {}; }
+
+	/** Called after the type of a dynamic pin has changed, so data keyed to that type can follow it. */
+	virtual void OnPinTypeChanged(FName Label, const FPCGDataTypeIdentifier& NewType, EPCGPinDirection Direction) {}
 #endif // WITH_EDITOR
 };

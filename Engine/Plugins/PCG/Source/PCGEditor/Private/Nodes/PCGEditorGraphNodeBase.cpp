@@ -9,6 +9,7 @@
 #include "PCGGraphExecutionInspection.h"
 #include "PCGGraphExecutionStateInterface.h"
 #include "PCGNodeFiltering.h"
+#include "PCGParamData.h"
 #include "PCGPin.h"
 #include "PCGSettingsWithDynamicInputs.h"
 #include "PCGSubsystem.h"
@@ -359,9 +360,10 @@ void UPCGEditorGraphNodeBase::GetNodeContextMenuActions(UToolMenu* Menu, class U
 		const EPCGPinDirection PinDirection = bIsInputPin ? EPCGPinDirection::Input : EPCGPinDirection::Output;
 		const bool bDynamicPinSubMenu = CanUserAddRemoveDynamicPins(PinDirection);
 		const bool bCanRenameDynamicPin = CanUserRenameDynamicPin(const_cast<UEdGraphPin*>(Context->Pin));
-		const bool bDefaultValueSubMenu = !Context->Pin->HasAnyConnections() && IsSettingsDefaultValuesEnabled();
+		const TArray<FPCGDataTypeIdentifier> SelectablePinTypes = GetSelectableDynamicPinTypes(Context->Pin);
+		const bool bDefaultValueSubMenu = !Context->Pin->HasAnyConnections() && IsSettingsDefaultValuesEnabled() && (SelectablePinTypes.IsEmpty() || IsPinDefaultValueEnabled(Context->Pin->PinName));
 
-		if (bDynamicPinSubMenu || bCanRenameDynamicPin || bDefaultValueSubMenu)
+		if (bDynamicPinSubMenu || bCanRenameDynamicPin || bDefaultValueSubMenu || !SelectablePinTypes.IsEmpty())
 		{
 			FToolMenuSection& Section = Menu->AddSection("EdGraphSchemaPinActions", LOCTEXT("PinActionsMenuHeader", "Pin Actions"));
 
@@ -399,44 +401,18 @@ void UPCGEditorGraphNodeBase::GetNodeContextMenuActions(UToolMenu* Menu, class U
 					})));
 			}
 
-			// Default value inline constants
+			// Value types the inline constant conversion offers, so the pin type entries do not list them twice.
+			TSet<int32> InlineConstantTypes;
+
 			if (bDefaultValueSubMenu)
 			{
-				const FName PinLabel = Context->Pin->PinName;
-				const bool bIsActive = IsPinDefaultValueActivated(PinLabel);
+				AddInlineConstantMenuEntries(Section, Context->Pin, InlineConstantTypes);
+			}
 
-				Section.AddMenuEntry(TEXT("ActivateInlineConstantPin"),
-					bIsActive
-						? LOCTEXT("DeactivateInlineConstantPin", "Deactivate Inline Constant")
-						: LOCTEXT("ActivateInlineConstantPin", "Activate Inline Constant"),
-					FText(),
-					FSlateIcon(),
-					FUIAction(
-							FExecuteAction::CreateLambda([this, PinLabel, bIsActive] { OnUserSetPinDefaultValueActivated(PinLabel, !bIsActive); }),
-							FCanExecuteAction::CreateLambda([this, Pin = Context->Pin] { return IsPinDefaultValueEnabled(Pin->PinName) && !Pin->HasAnyConnections(); })));
+			AddDynamicPinTypeMenuEntries(Section, Context->Pin, SelectablePinTypes, InlineConstantTypes);
 
-				const UEnum* EnumPtr = StaticEnum<EPCGMetadataTypes>();
-				for (int32 I = 0; I < EnumPtr->NumEnums() - 1; ++I)
-				{
-					if (!EnumPtr->GetMetaData(TEXT("Hidden"), I).IsEmpty())
-					{
-						continue;
-					}
-
-					EPCGMetadataTypes DataType = static_cast<EPCGMetadataTypes>(EnumPtr->GetValueByIndex(I));
-					if (bIsActive && CanConvertToDefaultValueMetadataType(PinLabel, DataType))
-					{
-						const FName EntryName = FName(FString(TEXT("ConvertPinType")) + EnumPtr->GetAuthoredNameStringByIndex(I));
-						Section.AddMenuEntry(EntryName,
-							FText::Format(ConvertToFormat, EnumPtr->GetDisplayNameTextByIndex(I)),
-							LOCTEXT("ConvertPinTypeTooltip", "Convert this pin's inline constant to a different type."),
-							FSlateIcon(),
-							FUIAction(
-									FExecuteAction::CreateLambda([this, PinLabel, DataType] { ConvertPinDefaultValueMetadataType(PinLabel, DataType); }),
-									FCanExecuteAction::CreateLambda([this, Pin = Context->Pin] { return IsPinDefaultValueEnabled(Pin->PinName) && !Pin->HasAnyConnections(); })));
-					}
-				}
-
+			if (bDefaultValueSubMenu)
+			{
 				Section.AddMenuEntry(
 					TEXT("ResetInlineConstantPin"),
 					LOCTEXT("ResetInlineConstantPinLabel", "Reset Inline Constant Value"),
@@ -1089,6 +1065,103 @@ EPCGChangeType UPCGEditorGraphNodeBase::UpdateOverrideVisualization(const IPCGGr
 	}
 
 	return ChangeType;
+}
+
+void UPCGEditorGraphNodeBase::AddInlineConstantMenuEntries(FToolMenuSection& Section, const UEdGraphPin* Pin, TSet<int32>& OutOfferedTypes) const
+{
+	using namespace PCGEditorGraphNodeBase::Constants;
+
+	const FName PinLabel = Pin->PinName;
+	const bool bIsActive = IsPinDefaultValueActivated(PinLabel);
+
+	Section.AddMenuEntry(
+		TEXT("ActivateInlineConstantPin"),
+		bIsActive
+			? LOCTEXT("DeactivateInlineConstantPin", "Deactivate Inline Constant")
+			: LOCTEXT("ActivateInlineConstantPin", "Activate Inline Constant"),
+		FText(),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda([this, PinLabel, bIsActive] { OnUserSetPinDefaultValueActivated(PinLabel, !bIsActive); }),
+			FCanExecuteAction::CreateLambda([this, Pin] { return IsPinDefaultValueEnabled(Pin->PinName) && !Pin->HasAnyConnections(); })));
+
+	const UEnum* EnumPtr = StaticEnum<EPCGMetadataTypes>();
+	for (int32 I = 0; I < EnumPtr->NumEnums() - 1; ++I)
+	{
+		if (!EnumPtr->GetMetaData(TEXT("Hidden"), I).IsEmpty())
+		{
+			continue;
+		}
+
+		EPCGMetadataTypes DataType = static_cast<EPCGMetadataTypes>(EnumPtr->GetValueByIndex(I));
+		if (bIsActive && CanConvertToDefaultValueMetadataType(PinLabel, DataType))
+		{
+			OutOfferedTypes.Add(static_cast<int32>(DataType));
+			const FName EntryName = FName(FString(TEXT("ConvertPinType")) + EnumPtr->GetAuthoredNameStringByIndex(I));
+			Section.AddMenuEntry(
+				EntryName,
+				FText::Format(ConvertToFormat, EnumPtr->GetDisplayNameTextByIndex(I)),
+				LOCTEXT("ConvertPinTypeTooltip", "Convert this pin's inline constant to a different type."),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateLambda([this, PinLabel, DataType] { ConvertPinDefaultValueMetadataType(PinLabel, DataType); }),
+					FCanExecuteAction::CreateLambda([this, Pin] { return IsPinDefaultValueEnabled(Pin->PinName) && !Pin->HasAnyConnections(); })));
+		}
+	}
+}
+
+void UPCGEditorGraphNodeBase::AddDynamicPinTypeMenuEntries(
+	FToolMenuSection& Section,
+	const UEdGraphPin* Pin,
+	const TArray<FPCGDataTypeIdentifier>& SelectablePinTypes,
+	const TSet<int32>& InlineConstantTypes) const
+{
+	using namespace PCGEditorGraphNodeBase::Constants;
+
+	if (SelectablePinTypes.IsEmpty())
+	{
+		return;
+	}
+
+	const FName PinLabel = Pin->PinName;
+	const EEdGraphPinDirection PinDirection = Pin->Direction;
+	const bool bIsInputPin = PinDirection == EGPD_Input;
+	const UPCGPin* PCGPin = bIsInputPin ? PCGNode->GetInputPin(PinLabel) : PCGNode->GetOutputPin(PinLabel);
+	const FPCGDataTypeIdentifier CurrentPinType = PCGPin ? PCGPin->Properties.AllowedTypes : FPCGDataTypeIdentifier();
+
+	for (int32 TypeIndex = 0; TypeIndex < SelectablePinTypes.Num(); ++TypeIndex)
+	{
+		const FPCGDataTypeIdentifier& PinType = SelectablePinTypes[TypeIndex];
+		const bool bHasValueType = FPCGDataTypeInfoParam::HasValidSubtype(PinType);
+		if (PinType.IsIdentical(CurrentPinType) || (bHasValueType && InlineConstantTypes.Contains(PinType.CustomSubtype)))
+		{
+			continue;
+		}
+
+		// An attribute set without a value type has no subtype name, and its subtype text reads as Any.
+		const bool bIsUntypedAttributeSet = PinType.IsSameType(FPCGDataTypeInfoParam::AsId()) && !bHasValueType;
+		const FText TypeName = bIsUntypedAttributeSet ? PinType.ToDisplayText() : PinType.GetSubtypeTooltip();
+
+		Section.AddMenuEntry(
+			FName(FString::Printf(TEXT("ConvertDynamicPinType%d"), TypeIndex)),
+			FText::Format(ConvertToFormat, TypeName),
+			LOCTEXT("ConvertDynamicPinTypeTooltip", "Convert this pin to a different type."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda([this, PinLabel, PinDirection, PinType]
+				{
+					UEdGraphPin* LivePin = FindPin(PinLabel, PinDirection);
+					if (UPCGEditorGraphNodeBase* Node = LivePin ? Cast<UPCGEditorGraphNodeBase>(LivePin->GetOwningNode()) : nullptr)
+					{
+						Node->OnUserChangeDynamicPinType(LivePin, PinType);
+					}
+				}),
+				FCanExecuteAction::CreateLambda([this, PinLabel, PinDirection]
+				{
+					const UEdGraphPin* LivePin = FindPin(PinLabel, PinDirection);
+					return LivePin && !LivePin->HasAnyConnections();
+				})));
+	}
 }
 
 bool UPCGEditorGraphNodeBase::CanUserAddRemoveDynamicPins(EPCGPinDirection Direction) const
@@ -1770,6 +1843,7 @@ void UPCGEditorGraphNodeBase::OnUserRemoveDynamicPin(UEdGraphPin* InRemovedPin, 
 				const FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, TransactionDesc, Settings);
 				Settings->Modify();
 				const EPCGChangeType ChangeType = Container->RemovePin(Index, PCGNode, Direction);
+				Interface->OnPinRemoved(InRemovedPin->PinName, Direction);
 				Settings->OnSettingsChangedDelegate.Broadcast(Settings, ChangeType);
 			}
 		}
@@ -1808,28 +1882,94 @@ void UPCGEditorGraphNodeBase::OnUserRenameDynamicPin(UEdGraphPin* InPin, FName N
 {
 	check(PCGNode && InPin);
 
-	if (IPCGDynamicPinsProvider* Interface = GetDynamicPinsInterface())
+	IPCGDynamicPinsProvider* Interface = GetDynamicPinsInterface();
+	if (!Interface)
 	{
-		const EPCGPinDirection Direction = (InPin->Direction == EGPD_Input) ? EPCGPinDirection::Input : EPCGPinDirection::Output;
-
-		if (FPCGDynamicPinContainer* Container = Interface->GetMutableDynamicPinContainer(Direction))
-		{
-			const FName PreviousName = InPin->PinName;
-			const int32 Index = Container->FindPinIndex(PreviousName);
-			if (Index != INDEX_NONE)
-			{
-				UPCGSettings* Settings = PCGNode->GetSettings();
-				const FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, LOCTEXT("PCGEditorUserRenameDynamicPin", "Rename Pin"), Settings);
-				Settings->Modify();
-				const EPCGChangeType ChangeType = Container->RenamePin(Index, NewLabel, PCGNode, Direction);
-				if (ChangeType != EPCGChangeType::None)
-				{
-					Interface->OnPinRenamed(PreviousName, NewLabel, Direction);
-					Settings->OnSettingsChangedDelegate.Broadcast(Settings, ChangeType);
-				}
-			}
-		}
+		return;
 	}
+
+	const EPCGPinDirection Direction = (InPin->Direction == EGPD_Input) ? EPCGPinDirection::Input : EPCGPinDirection::Output;
+	FPCGDynamicPinContainer* Container = Interface->GetMutableDynamicPinContainer(Direction);
+
+	const FName PreviousName = InPin->PinName;
+	const int32 Index = Container ? Container->FindPinIndex(PreviousName) : INDEX_NONE;
+	if (Index == INDEX_NONE || Interface->IsDynamicPinLabelReserved(NewLabel))
+	{
+		return;
+	}
+
+	UPCGSettings* Settings = PCGNode->GetSettings();
+	const FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, LOCTEXT("PCGEditorUserRenameDynamicPin", "Rename Pin"), Settings);
+	Settings->Modify();
+
+	const EPCGChangeType ChangeType = Container->RenamePin(Index, NewLabel, PCGNode, Direction);
+	if (ChangeType == EPCGChangeType::None)
+	{
+		return;
+	}
+
+	// RenamePin makes the label unique, so the hook gets the label the pin ended up with.
+	Interface->OnPinRenamed(PreviousName, Container->PinProperties[Index].Label, Direction);
+	Settings->OnSettingsChangedDelegate.Broadcast(Settings, ChangeType);
+}
+
+bool UPCGEditorGraphNodeBase::IsDynamicPinLabelReserved(const FName Label) const
+{
+	const IPCGDynamicPinsProvider* Interface = GetDynamicPinsInterface();
+	return Interface && Interface->IsDynamicPinLabelReserved(Label);
+}
+
+TArray<FPCGDataTypeIdentifier> UPCGEditorGraphNodeBase::GetSelectableDynamicPinTypes(const UEdGraphPin* InPin) const
+{
+	const IPCGDynamicPinsProvider* Interface = GetDynamicPinsInterface();
+	if (!PCGNode || !InPin || !Interface)
+	{
+		return {};
+	}
+
+	const EPCGPinDirection Direction = (InPin->Direction == EGPD_Input) ? EPCGPinDirection::Input : EPCGPinDirection::Output;
+
+	const FPCGDynamicPinContainer* Container = Interface->GetDynamicPinContainer(Direction);
+	if (!Container || !Container->ContainsPin(InPin->PinName))
+	{
+		return {};
+	}
+
+	return Interface->GetSelectableDynamicPinTypes(Direction);
+}
+
+void UPCGEditorGraphNodeBase::OnUserChangeDynamicPinType(UEdGraphPin* InPin, const FPCGDataTypeIdentifier& NewType)
+{
+	check(PCGNode && InPin);
+
+	IPCGDynamicPinsProvider* Interface = GetDynamicPinsInterface();
+	if (!Interface)
+	{
+		return;
+	}
+
+	const EPCGPinDirection Direction = (InPin->Direction == EGPD_Input) ? EPCGPinDirection::Input : EPCGPinDirection::Output;
+	FPCGDynamicPinContainer* Container = Interface->GetMutableDynamicPinContainer(Direction);
+
+	const FName Label = InPin->PinName;
+	const int32 Index = Container ? Container->FindPinIndex(Label) : INDEX_NONE;
+	if (Index == INDEX_NONE)
+	{
+		return;
+	}
+
+	UPCGSettings* Settings = PCGNode->GetSettings();
+	const FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, LOCTEXT("PCGEditorUserChangeDynamicPinType", "Change Pin Type"), Settings);
+	Settings->Modify();
+
+	const EPCGChangeType ChangeType = Container->SetPinType(Index, NewType);
+	if (ChangeType == EPCGChangeType::None)
+	{
+		return;
+	}
+
+	Interface->OnPinTypeChanged(Label, NewType, Direction);
+	Settings->OnSettingsChangedDelegate.Broadcast(Settings, ChangeType);
 }
 
 void UPCGEditorGraphNodeBase::OnConvertNode(const FPCGPreconfiguredInfo& ConversionInfo)

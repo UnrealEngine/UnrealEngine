@@ -93,7 +93,10 @@ void SPCGEditorGraphNodePin::Construct(const FArguments& InArgs, UEdGraphPin* In
 
 	TSharedRef<SWidget> LabelWidget = SNullWidget::NullWidget;
 
-	if (InArgs._IsRenameable)
+	// Renameability is derived here rather than passed in.
+	const UPCGEditorGraphNodeBase* OwningEditorNode = Cast<UPCGEditorGraphNodeBase>(InPin->GetOwningNode());
+
+	if (OwningEditorNode && OwningEditorNode->CanUserRenameDynamicPin(InPin))
 	{
 		SAssignNew(InlineEditableLabel, SInlineEditableTextBlock)
 			.Text(GetPinLabel())
@@ -195,7 +198,7 @@ void SPCGEditorGraphNodePin::Construct(const FArguments& InArgs, UEdGraphPin* In
 
 			if (!DoesWidgetHandleSettingEditingEnabled())
 			{
-				ValueBox->SetEnabled(IsEditingEnabled());
+				ValueBox->SetEnabled(TAttribute<bool>(this, &SGraphPin::IsEditingEnabled));
 			}
 		}
 
@@ -294,11 +297,8 @@ void SPCGEditorGraphNodePin::GetPCGNodeAndPin(const UPCGNode*& OutNode, const UP
 
 		OutNode = EditorNode ? EditorNode->GetPCGNode() : nullptr;
 
-		OutPin = OutNode ? OutNode->GetInputPin(GraphPin->GetFName()) : nullptr;
-		if (!OutPin)
-		{
-			OutPin = OutNode ? OutNode->GetOutputPin(GraphPin->GetFName()) : nullptr;
-		}
+		const bool bIsInputPin = GraphPin->Direction == EGPD_Input;
+		OutPin = OutNode ? (bIsInputPin ? OutNode->GetInputPin(GraphPin->GetFName()) : OutNode->GetOutputPin(GraphPin->GetFName())) : nullptr;
 	}
 	else
 	{
@@ -468,6 +468,16 @@ bool SPCGEditorGraphNodePin::OnVerifyPinLabelChanged(const FText& InText, FText&
 	if (!FName::IsValidXName(NewName, INVALID_OBJECTNAME_CHARACTERS, &OutErrorMessage))
 	{
 		return false;
+	}
+
+	// Reject labels the node needs for its own pins
+	if (const UPCGEditorGraphNodeBase* EditorNode = GetPinObj() ? Cast<UPCGEditorGraphNodeBase>(GetPinObj()->GetOwningNode()) : nullptr)
+	{
+		if (EditorNode->IsDynamicPinLabelReserved(FName(*NewName)))
+		{
+			OutErrorMessage = NSLOCTEXT("PCGGraphEditor", "ReservedPinName", "This pin name is reserved.");
+			return false;
+		}
 	}
 
 	// Reject duplicates among sibling pins in the same direction

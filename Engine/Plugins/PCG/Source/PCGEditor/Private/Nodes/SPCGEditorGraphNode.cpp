@@ -448,10 +448,9 @@ TSharedPtr<SGraphPin> SPCGEditorGraphNode::CreatePinWidget(UEdGraphPin* InPin) c
 	const UPCGNode* PCGNode = PCGEditorGraphNode ? PCGEditorGraphNode->GetPCGNode() : nullptr;
 	UPCGSettings* NodeSettings = PCGNode ? PCGNode->GetSettings() : nullptr;
 
-	const bool bIsRenameable = PCGEditorGraphNode && PCGEditorGraphNode->CanUserRenameDynamicPin(InPin);
-
-	// Renameable dynamic pins always use the base pin widget so that the inline rename label is available.
-	if (!bIsRenameable && InPin && NodeSettings && NodeSettings->Implements<UPCGSettingsDefaultValueProvider>())
+	// A renameable pin can still carry a value editor. SPCGEditorGraphNodePin derives renameability itself,
+	// so every widget below inherits the inline rename label.
+	if (InPin && NodeSettings && NodeSettings->Implements<UPCGSettingsDefaultValueProvider>())
 	{
 		const IPCGSettingsDefaultValueProvider* DefaultValueInterface = CastChecked<IPCGSettingsDefaultValueProvider>(NodeSettings);
 		const bool bDefaultIsEnabled = DefaultValueInterface->DefaultValuesAreEnabled();
@@ -523,8 +522,7 @@ TSharedPtr<SGraphPin> SPCGEditorGraphNode::CreatePinWidget(UEdGraphPin* InPin) c
 		}
 	}
 
-	return SNew(SPCGEditorGraphNodePin, InPin)
-		.IsRenameable(bIsRenameable);
+	return SNew(SPCGEditorGraphNodePin, InPin);
 }
 
 EVisibility SPCGEditorGraphNode::IsAddPinButtonVisible() const

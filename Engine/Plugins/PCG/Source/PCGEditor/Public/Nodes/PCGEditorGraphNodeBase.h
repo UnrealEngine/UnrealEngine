@@ -15,8 +15,10 @@
 enum class EPCGChangeType : uint32;
 enum class EPCGMetadataTypes : uint8;
 
+struct FPCGDataTypeIdentifier;
 struct FPCGPreconfiguredInfo;
 struct FPCGStack;
+struct FToolMenuSection;
 
 class IPCGDynamicPinsProvider;
 class IPCGSettingsDefaultValueProvider;
@@ -71,6 +73,13 @@ public:
 	// @todo_pcg: Supports the dynamic pin providers only, not the soon to be deprecated PCGSettingsWithDynamicInputs.
 	bool CanUserRenameDynamicPin(UEdGraphPin* InPin) const;
 	void OnUserRenameDynamicPin(UEdGraphPin* InPin, FName NewLabel);
+
+	/** Returns true if the node needs the label for a pin of its own, so a dynamic pin may not take it. */
+	bool IsDynamicPinLabelReserved(FName Label) const;
+
+	/** Returns the types the user can pick for the dynamic pin, or an empty array if the pin is not a dynamic pin or its type is fixed. */
+	TArray<FPCGDataTypeIdentifier> GetSelectableDynamicPinTypes(const UEdGraphPin* InPin) const;
+	void OnUserChangeDynamicPinType(UEdGraphPin* InPin, const FPCGDataTypeIdentifier& NewType);
 
 	// @todo_pcg: To be removed with deprecated PCGSettingsWithDynamicInputs
 	void OnUserAddDynamicInputPin();
@@ -192,6 +201,16 @@ public:
 
 protected:
 	static FEdGraphPinType GetPinType(const UPCGPin* InPin);
+
+	/** Adds the inline constant entries of the pin context menu. Records the value types its Convert entries offer. */
+	void AddInlineConstantMenuEntries(FToolMenuSection& Section, const UEdGraphPin* Pin, TSet<int32>& OutOfferedTypes) const;
+
+	/** Adds a Convert entry for each selectable pin type that the inline constant entries and the current type do not already cover. */
+	void AddDynamicPinTypeMenuEntries(
+		FToolMenuSection& Section,
+		const UEdGraphPin* Pin,
+		const TArray<FPCGDataTypeIdentifier>& SelectablePinTypes,
+		const TSet<int32>& InlineConstantTypes) const;
 
 	/** Create PCG-side edges from editor pins/edges. */
 	void RebuildEdgesFromPins();

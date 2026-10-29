@@ -23,6 +23,7 @@ namespace UnrealBuildTool.Rules
 					new string[]
 					{
 						"AssetDefinition",
+						"Json",
 						"PCGEditor",
 						"UnrealEd",
 						"PythonScriptPlugin",

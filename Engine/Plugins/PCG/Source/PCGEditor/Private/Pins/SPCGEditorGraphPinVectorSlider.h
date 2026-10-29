@@ -50,7 +50,7 @@ public:
 	void Construct(const FArguments& InArgs, UEdGraphPin* InPin, TDelegate<void()>&& OnModify)
 	{
 		OnModifyDelegate = std::move(OnModify);
-		SGraphPin::Construct(SGraphPin::FArguments(), InPin);
+		SPCGEditorGraphNodePin::Construct(SPCGEditorGraphNodePin::FArguments(), InPin);
 	}
 
 protected:

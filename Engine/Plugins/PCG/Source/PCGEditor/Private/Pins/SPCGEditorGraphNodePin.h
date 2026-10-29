@@ -17,14 +17,12 @@ public:
 		, _SideToSideMargin(5.0f)
 		, _UsePinColorForText(false)
 		, _ShowLabel(true)
-		, _IsRenameable(false)
 	{}
 
 	SLATE_ARGUMENT(FName, PinLabelStyle)
 	SLATE_ARGUMENT(float, SideToSideMargin)
 	SLATE_ARGUMENT(bool, UsePinColorForText)
 	SLATE_ARGUMENT(bool, ShowLabel)
-	SLATE_ARGUMENT(bool, IsRenameable)
 
 	SLATE_END_ARGS()
 
