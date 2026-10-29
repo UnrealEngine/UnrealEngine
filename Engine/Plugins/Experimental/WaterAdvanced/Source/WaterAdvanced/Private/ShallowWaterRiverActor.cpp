@@ -252,6 +252,11 @@ void UShallowWaterRiverComponent::PostLoad()
 {
 	Super::PostLoad();
 
+	// Match the header's ClampMin. That only constrains Details panel edits, and rivers saved before it existed can
+	// still hold values Rebuild() rejects, leaving the live sim unable to start.
+	SimSpeed = FMath::Max(SimSpeed, 0.01f);
+	NumSteps = FMath::Max(NumSteps, 1);
+
 	// Push our heightfield setting onto the baked sim, where the water bodies read it from. This component is the
 	// authority; the copy on BakedSim is only a cache the Water module can see. Doing it here, in every build and
 	// before component registration, means a river never needs re-saving or re-baking for its water bodies to get

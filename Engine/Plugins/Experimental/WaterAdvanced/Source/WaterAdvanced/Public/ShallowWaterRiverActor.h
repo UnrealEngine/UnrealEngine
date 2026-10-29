@@ -71,10 +71,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Simulation", meta = (DisplayName = "Source Width"))
 	float SourceSize;
 
-	UPROPERTY(EditAnywhere, Category = "Simulation", meta = (DisplayName = "Speed"))
+	UPROPERTY(EditAnywhere, Category = "Simulation", meta = (DisplayName = "Speed", ClampMin = "0.01"))
 	float SimSpeed = 10.f;
 
-	UPROPERTY(EditAnywhere, Category = "Simulation", meta = (DisplayName = "Num Substeps"))
+	UPROPERTY(EditAnywhere, Category = "Simulation", meta = (DisplayName = "Num Substeps", ClampMin = "1"))
 	int NumSteps = 10;
 
 	UPROPERTY(EditAnywhere, Category = "Simulation", meta = (DisplayName = "Match Spline"))
