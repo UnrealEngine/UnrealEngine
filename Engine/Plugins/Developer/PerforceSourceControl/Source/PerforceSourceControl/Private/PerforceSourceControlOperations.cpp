@@ -14,6 +14,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformFileManager.h"
 #include "ISourceControlModule.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/Paths.h"
@@ -2706,8 +2707,19 @@ bool FPerforceCopyWorker::Execute(FPerforceSourceControlCommand& InCommand)
 				ResolveParameters.Add(TEXT("-at")); // 'accept theirs' to allow branch over deleted files
 				break;
 			}
-			ResolveParameters.Add(MoveTemp(DestinationPath));
+			ResolveParameters.Add(DestinationPath);
 			InCommand.bCommandSuccessful = Connection.RunCommand(TEXT("resolve"), ResolveParameters, Records, InCommand.ResultInfo, FOnIsCancelled::CreateRaw(&InCommand, &FPerforceSourceControlCommand::IsCanceled), InCommand.bConnectionDropped);
+		}
+
+		// The destination is opened for add at this point, so it must be writable for the caller to save it.
+		// Workspaces served by a commit server (rather than an edge server) get the resolved file written as read-only.
+		if (InCommand.bCommandSuccessful)
+		{
+			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+			if (PlatformFile.FileExists(*DestinationPath) && PlatformFile.IsReadOnly(*DestinationPath))
+			{
+				PlatformFile.SetReadOnly(*DestinationPath, false);
+			}
 		}
 	}
 	return InCommand.bCommandSuccessful;
