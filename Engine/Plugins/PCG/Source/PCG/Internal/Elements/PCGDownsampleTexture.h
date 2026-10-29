@@ -55,9 +55,11 @@ protected:
 	UPROPERTY(EditAnywhere, Category = Settings)
 	EPCGTextureDownsampleMode Mode = EPCGTextureDownsampleMode::Average;
 
+	/** Pad with zero texels to a square, preserving source texel positions and expanding the world bounds toward positive local X/Y. */
 	UPROPERTY(EditAnywhere, Category = Settings, AdvancedDisplay)
 	bool bPadResolutionToSquare = false;
 
+	/** Pad each dimension with zero texels to a power of two, preserving source texel positions and preventing odd mip dimensions from dropping edge texels. */
 	UPROPERTY(EditAnywhere, Category = Settings, AdvancedDisplay)
 	bool bPadResolutionToNextPowerOfTwo = false;
 };

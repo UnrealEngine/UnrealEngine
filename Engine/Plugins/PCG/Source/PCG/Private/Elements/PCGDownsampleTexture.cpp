@@ -134,7 +134,8 @@ bool FPCGDownsampleTextureElement::ExecuteInternal(FPCGContext* InContext) const
 			OutputInfo.ArraySize = InputTexture2D->GetArraySize();
 			OutputInfo.bIsArray = InputTexture2D->IsA<UPCGTexture2DArrayData>();
 
-			FIntPoint Resolution = InputTexture2D->GetResolution();
+			const FIntPoint InputResolution = InputTexture2D->GetResolution();
+			FIntPoint Resolution = InputResolution;
 
 			if (Settings->PadResolutionToNextPowerOfTwo())
 			{
@@ -148,6 +149,15 @@ bool FPCGDownsampleTextureElement::ExecuteInternal(FPCGContext* InContext) const
 				Resolution.X = Resolution.Y = MaxDim;
 			}
 
+			if (Resolution != InputResolution)
+			{
+				// Mip zero is copied at (0, 0), so preserve its minimum corner and world-space texel size as the bounds expand.
+				const FVector ResolutionScale(double(Resolution.X) / InputResolution.X, double(Resolution.Y) / InputResolution.Y, 1.0);
+				const FVector PaddedOrigin = OutputInfo.Transform.TransformPosition(ResolutionScale - FVector::OneVector);
+				OutputInfo.Transform.SetTranslation(PaddedOrigin);
+				OutputInfo.Transform.SetScale3D(OutputInfo.Transform.GetScale3D() * ResolutionScale);
+			}
+
 			// RenderTargetable lets the mip pass render into each mip. Arrays also need TargetArraySlicesIndependently so individual slices can be bound as render targets.
 			FRDGTextureDesc OutputTextureDesc;
 			if (OutputInfo.bIsArray)
@@ -155,7 +165,7 @@ bool FPCGDownsampleTextureElement::ExecuteInternal(FPCGContext* InContext) const
 				OutputTextureDesc = FRDGTextureDesc::Create2DArray(
 					Resolution,
 					OutputFormat,
-					FClearValueBinding(),
+					FClearValueBinding::Transparent,
 					ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV | ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::TargetArraySlicesIndependently,
 					InputTexture2D->GetArraySize()
 				);
@@ -165,7 +175,7 @@ bool FPCGDownsampleTextureElement::ExecuteInternal(FPCGContext* InContext) const
 				OutputTextureDesc = FRDGTextureDesc::Create2D(
 					Resolution,
 					OutputFormat,
-					FClearValueBinding(),
+					FClearValueBinding::Transparent,
 					ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV | ETextureCreateFlags::RenderTargetable
 				);
 			}
@@ -258,13 +268,21 @@ bool FPCGDownsampleTextureElement::ExecuteInternal(FPCGContext* InContext) const
 					FRDGTextureRef InputTexture = GraphBuilder.RegisterExternalTexture(InputPooled);
 					FRDGTextureRef OutputTexture = GraphBuilder.CreateTexture(Dispatch.OutputDesc, TEXT("PCGDownsampledTexture"));
 
+					if (InputTexture->Desc.Extent != OutputTexture->Desc.Extent)
+					{
+						// Clear every slice so added texels cannot introduce arbitrary values into the mip chain.
+						FRDGTextureClearInfo ClearInfo;
+						ClearInfo.NumSlices = Dispatch.OutputDesc.ArraySize;
+						AddClearRenderTargetPass(GraphBuilder, OutputTexture, ClearInfo);
+					}
+
 					// Populate mip 0
 					if (InputTexture->Desc.Format != OutputTexture->Desc.Format)
 					{
 						const FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 						FRDGDrawTextureInfo DrawInfo;
-						DrawInfo.Size = OutputTexture->Desc.Extent;
+						DrawInfo.Size = InputTexture->Desc.Extent;
 						DrawInfo.NumMips = 1;
 						DrawInfo.SourceSliceIndex = static_cast<uint32>(Dispatch.SourceSliceIndex);
 						DrawInfo.DestSliceIndex = 0;
@@ -283,6 +301,7 @@ bool FPCGDownsampleTextureElement::ExecuteInternal(FPCGContext* InContext) const
 					else
 					{
 						FRHICopyTextureInfo CopyInfo;
+						CopyInfo.Size = FIntVector(InputTexture->Desc.Extent.X, InputTexture->Desc.Extent.Y, 1);
 						CopyInfo.SourceMipIndex = 0;
 						CopyInfo.DestMipIndex = 0;
 						CopyInfo.NumMips = 1;

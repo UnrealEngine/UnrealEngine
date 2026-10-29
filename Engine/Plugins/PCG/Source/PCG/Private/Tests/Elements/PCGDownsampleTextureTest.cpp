@@ -21,6 +21,7 @@
 #include "HAL/PlatformProcess.h"
 #include "Misc/AutomationTest.h"
 #include "RenderingThread.h"
+#include "UObject/UnrealType.h"
 
 namespace PCGDownsampleTextureTestHelpers
 {
@@ -388,6 +389,228 @@ bool FPCGDownsampleExportedTextureArrayTest::RunTest(const FString& Parameters)
 	}
 
 	return ValidateTextureArrayOutput(this, OutNodeData[0], Size, NumSlices);
+}
+
+IMPLEMENT_CUSTOM_COMPLEX_AUTOMATION_TEST(
+	FPCGDownsampleTexturePaddingTest,
+	FPCGTestBaseClass,
+	"Plugins.PCG.DownsampleTexture.Padding",
+	PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+void FPCGDownsampleTexturePaddingTest::GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const
+{
+	for (int32 Case = 0; Case < 16; ++Case)
+	{
+		OutBeautifiedNames.Add(FString::Printf(TEXT("%s.%s.%s"),
+			(Case & 1) ? TEXT("Array") : TEXT("Single"),
+			(Case & 2) ? TEXT("FormatConversion") : TEXT("ExportedR8"),
+			(Case & 12) == 12 ? TEXT("Both") : (Case & 8) ? TEXT("Square") : (Case & 4) ? TEXT("PowerOfTwo") : TEXT("Unpadded")));
+		OutTestCommands.Add(FString::FromInt(Case));
+	}
+}
+
+bool FPCGDownsampleTexturePaddingTest::RunTest(const FString& Parameters)
+{
+	using namespace PCGDownsampleTextureTestHelpers;
+
+	const int32 Case = FCString::Atoi(*Parameters);
+	const bool bArray = (Case & 1) != 0;
+	const bool bConvertFormat = (Case & 2) != 0;
+	const bool bPowerOfTwo = (Case & 4) != 0;
+	const bool bSquare = (Case & 8) != 0;
+	const int32 NumSlices = bArray ? 2 : 1;
+	const FIntPoint InputResolution(8, 12);
+	const FIntPoint ExpectedResolution = bSquare ? (bPowerOfTwo ? FIntPoint(16, 16) : FIntPoint(12, 12))
+		: bPowerOfTwo ? FIntPoint(8, 16) : InputResolution;
+	const FTransform SourceTransform(FRotator(17.0, 31.0, -9.0), FVector(-119360.0, 24384.0, 512.0), FVector(384.0, 640.0, 100.0));
+
+	FPCGGPUGraphTestRunner Runner;
+	UPCGNode* SourceNode = nullptr;
+	if (bConvertFormat)
+	{
+		// Compressed input must be converted for the mip render passes; exercise both draw-copy paths.
+		UTexture2D* Texture = bArray ? nullptr : UTexture2D::CreateTransient(InputResolution.X, InputResolution.Y, PF_DXT1);
+		UTexture2DArray* TextureArray = bArray ? UTexture2DArray::CreateTransient(InputResolution.X, InputResolution.Y, NumSlices, PF_DXT1) : nullptr;
+		if ((!bArray && Texture == nullptr) || (bArray && TextureArray == nullptr))
+		{
+			AddError(TEXT("Could not create the source texture."));
+			return false;
+		}
+
+		FTexturePlatformData* PlatformData = bArray ? TextureArray->GetPlatformData() : Texture->GetPlatformData();
+		if (PlatformData == nullptr || PlatformData->Mips.IsEmpty())
+		{
+			AddError(TEXT("Source texture has no mip data."));
+			return false;
+		}
+
+		uint16* MipData = static_cast<uint16*>(PlatformData->Mips[0].BulkData.Lock(LOCK_READ_WRITE));
+		if (MipData == nullptr)
+		{
+			PlatformData->Mips[0].BulkData.Unlock();
+			AddError(TEXT("Could not lock the source mip."));
+			return false;
+		}
+
+		// Six BC1 blocks per slice, each with two RGB565 endpoints and 32 bits of indices. Only the last block of slice zero is white.
+		constexpr int32 BlocksPerSlice = 6;
+		constexpr int32 WordsPerBlock = 4;
+		FMemory::Memzero(MipData, BlocksPerSlice * WordsPerBlock * NumSlices * sizeof(uint16));
+		MipData[(BlocksPerSlice - 1) * WordsPerBlock] = MAX_uint16;
+		PlatformData->Mips[0].BulkData.Unlock();
+
+		if (bArray)
+		{
+			TextureArray->SRGB = false;
+			TextureArray->UpdateResource();
+			UPCGGetTexture2DArrayDataSettings* SourceSettings = nullptr;
+			SourceNode = Runner.Graph->AddNodeOfType<UPCGGetTexture2DArrayDataSettings>(SourceSettings);
+			SourceSettings->Texture = TextureArray;
+			SourceSettings->bSynchronousLoad = true;
+		}
+		else
+		{
+			Texture->SRGB = false;
+			Texture->UpdateResource();
+			UPCGTextureSamplerSettings* SourceSettings = nullptr;
+			SourceNode = Runner.Graph->AddNodeOfType<UPCGTextureSamplerSettings>(SourceSettings);
+			SourceSettings->SetTexture(Texture);
+			SourceSettings->bSynchronousLoad = true;
+			SourceSettings->bUseAbsoluteTransform = true;
+			SourceSettings->Transform = SourceTransform;
+		}
+
+		FlushRenderingCommands();
+	}
+	else
+	{
+		UPCGCustomHLSLSettings* SourceSettings = nullptr;
+		SourceNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(SourceSettings);
+		SourceSettings->SetKernelType(bArray ? EPCGKernelType::TextureArrayGenerator : EPCGKernelType::TextureGenerator);
+		SourceSettings->NumElementsX = InputResolution.X;
+		SourceSettings->NumElementsY = InputResolution.Y;
+		SourceSettings->NumElementsZ = NumSlices;
+		SourceSettings->TextureFormat = EPCGRenderTargetFormat::R8;
+		SourceSettings->bOverrideTextureTransform = true;
+		SourceSettings->TextureTransform = SourceTransform;
+		SourceSettings->SetSourceText(bArray
+			? TEXT("Out_Store(0, ElementIndex, (ElementIndex.x == 7 && ElementIndex.y == 11 && ElementIndex.z == 0) ? 1.0 : 0.0);")
+			: TEXT("Out_Store(0, ElementIndex, (ElementIndex.x == 7 && ElementIndex.y == 11) ? 1.0 : 0.0);"));
+	}
+
+	UPCGDownsampleTextureSettings* DownsampleSettings = nullptr;
+	UPCGNode* DownsampleNode = Runner.Graph->AddNodeOfType<UPCGDownsampleTextureSettings>(DownsampleSettings);
+	FBoolProperty* SquareProperty = FindFProperty<FBoolProperty>(DownsampleSettings->GetClass(), TEXT("bPadResolutionToSquare"));
+	FBoolProperty* PowerOfTwoProperty = FindFProperty<FBoolProperty>(DownsampleSettings->GetClass(), TEXT("bPadResolutionToNextPowerOfTwo"));
+	FEnumProperty* ModeProperty = FindFProperty<FEnumProperty>(DownsampleSettings->GetClass(), TEXT("Mode"));
+	if (SquareProperty == nullptr || PowerOfTwoProperty == nullptr || ModeProperty == nullptr)
+	{
+		AddError(TEXT("Could not find downsample settings properties."));
+		return false;
+	}
+
+	SquareProperty->SetPropertyValue_InContainer(DownsampleSettings, bSquare);
+	PowerOfTwoProperty->SetPropertyValue_InContainer(DownsampleSettings, bPowerOfTwo);
+	ModeProperty->GetUnderlyingProperty()->SetIntPropertyValue(ModeProperty->ContainerPtrToValuePtr<void>(DownsampleSettings), int64(EPCGTextureDownsampleMode::Max));
+
+	UPCGGatherSettings* GatherSettings = nullptr;
+	UPCGNode* GatherInput = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
+	UPCGNode* GatherOutput = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
+	UPCGNode* GatherProbe = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
+	UPCGCustomHLSLSettings* ProbeSettings = nullptr;
+	UPCGNode* ProbeNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(ProbeSettings);
+	ProbeSettings->SetKernelType(EPCGKernelType::PointGenerator);
+	ProbeSettings->NumElements = NumSlices;
+	ProbeSettings->InputPins.Add(FPCGPinProperties(TEXT("Tex"), bArray ? FPCGDataTypeInfoTexture2DArray::AsId() : FPCGDataTypeInfoTexture2DSingleBase::AsId()));
+	ProbeSettings->SetSourceText(bArray
+		? TEXT("Out_SetColor(0, ElementIndex, Tex_Load(0, uint3(0, 0, ElementIndex), Tex_GetNumMips(0) - 1));")
+		: TEXT("Out_SetColor(0, ElementIndex, Tex_Load(0, uint2(0, 0), Tex_GetNumMips(0) - 1));"));
+
+	Runner.Graph->AddEdge(SourceNode, PCGPinConstants::DefaultOutputLabel, GatherInput, PCGPinConstants::DefaultInputLabel);
+	Runner.Graph->AddEdge(GatherInput, PCGPinConstants::DefaultOutputLabel, DownsampleNode, PCGPinConstants::DefaultInputLabel);
+	Runner.Graph->AddEdge(DownsampleNode, PCGPinConstants::DefaultOutputLabel, GatherOutput, PCGPinConstants::DefaultInputLabel);
+	Runner.Graph->AddEdge(DownsampleNode, PCGPinConstants::DefaultOutputLabel, ProbeNode, TEXT("Tex"));
+	Runner.Graph->AddEdge(ProbeNode, PCGPinConstants::DefaultOutputLabel, GatherProbe, PCGPinConstants::DefaultInputLabel);
+
+	TArray<FPCGDataCollection> OutNodeData;
+	if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherInput, GatherOutput, GatherProbe } }, OutNodeData))
+	{
+		return false;
+	}
+
+	if (!TestEqual(TEXT("All requested node outputs collected"), OutNodeData.Num(), 3))
+	{
+		return false;
+	}
+
+	for (const FPCGDataCollection& Data : OutNodeData)
+	{
+		if (!TestEqual(TEXT("One data item per output"), Data.TaggedData.Num(), 1))
+		{
+			return false;
+		}
+	}
+
+	const UPCGTexture2DBaseData* Input = Cast<UPCGTexture2DBaseData>(OutNodeData[0].TaggedData[0].Data);
+	const UPCGTexture2DBaseData* Output = Cast<UPCGTexture2DBaseData>(OutNodeData[1].TaggedData[0].Data);
+	const UPCGBasePointData* Probe = Cast<UPCGBasePointData>(OutNodeData[2].TaggedData[0].Data);
+	TestNotNull(TEXT("Input texture"), Input);
+	TestNotNull(TEXT("Output texture"), Output);
+	TestNotNull(TEXT("Mip probe points"), Probe);
+	if (Input == nullptr || Output == nullptr || Probe == nullptr)
+	{
+		return false;
+	}
+
+	if (bConvertFormat && !TestTrue(TEXT("Compressed input exercised format conversion"), Input->GetFormat() != Output->GetFormat()))
+	{
+		return false;
+	}
+
+	if (!TestEqual(TEXT("Padded resolution"), Output->GetResolution(), ExpectedResolution)
+		|| !TestEqual(TEXT("Array size"), int32(Output->GetArraySize()), NumSlices)
+		|| !TestEqual(TEXT("One mip probe per slice"), Probe->GetNumPoints(), NumSlices)
+		|| !TestTrue(TEXT("Texture readback completed"), WaitForReadback(Output)))
+	{
+		return false;
+	}
+
+	const TArray<FLinearColor>& Colors = Output->GetColorData();
+	if (!TestEqual(TEXT("Readback texel count"), Colors.Num(), ExpectedResolution.X * ExpectedResolution.Y * NumSlices))
+	{
+		return false;
+	}
+
+	bool bPassed = true;
+	const FConstPCGPointValueRanges ProbeRanges(Probe);
+	for (int32 Slice = 0; Slice < NumSlices; ++Slice)
+	{
+		bPassed &= TestNearlyEqual(TEXT("Last mip retains edge coverage only with power-of-two padding"),
+			double(ProbeRanges.ColorRange[Slice].X), bPowerOfTwo && Slice == 0 ? 1.0 : 0.0, 0.001);
+		for (int32 Y = 0; Y < ExpectedResolution.Y; ++Y)
+		{
+			for (int32 X = 0; X < ExpectedResolution.X; ++X)
+			{
+				const int32 Index = (Slice * ExpectedResolution.Y + Y) * ExpectedResolution.X + X;
+				const bool bSourceCoverage = bConvertFormat ? (X >= 4 && X < 8 && Y >= 8 && Y < 12) : (X == 7 && Y == 11);
+				bPassed &= TestNearlyEqual(TEXT("Source texel retained and padding zeroed"), double(Colors[Index].R),
+					Slice == 0 && bSourceCoverage ? 1.0 : 0.0, 0.001);
+			}
+		}
+	}
+
+	for (int32 Y = 0; Y < InputResolution.Y; ++Y)
+	{
+		for (int32 X = 0; X < InputResolution.X; ++X)
+		{
+			const FVector InputLocal(2.0 * (X + 0.5) / InputResolution.X - 1.0, 2.0 * (Y + 0.5) / InputResolution.Y - 1.0, 0.0);
+			const FVector OutputLocal(2.0 * (X + 0.5) / ExpectedResolution.X - 1.0, 2.0 * (Y + 0.5) / ExpectedResolution.Y - 1.0, 0.0);
+			bPassed &= TestTrue(TEXT("Original texel keeps its world position"),
+				Input->GetTransform().TransformPosition(InputLocal).Equals(Output->GetTransform().TransformPosition(OutputLocal), 0.0001));
+		}
+	}
+
+	return bPassed;
 }
 
 #endif // WITH_EDITOR
