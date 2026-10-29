@@ -84,6 +84,12 @@ public:
 
 	UAssetImportData* GetAssetImportData() { return AssetImportData; }
 
+	// Number of LOD levels in the runtime data
+	UE_API int32 GetNumLODLevels() const;
+
+	// Creates a transient copy for preview
+	UE_API UGaussianSplat* CreatePreview(int32 InMinLOD) const;
+
 #if WITH_DEV_AUTOMATION_TESTS
 	/** Exposes the source-data cache key without exporting the private key builder. */
 	UE_API FString BuildDerivedDataKeyForAutomationTest() const;

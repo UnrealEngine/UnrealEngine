@@ -4,12 +4,20 @@
 
 #include "Engine/World.h"
 #include "Toolkit/GaussianSplatEditorToolkit.h"
+#include "ViewModels/GaussianSplatEditorPreviewSettings.h"
 #include "ViewModels/GaussianSplatEditorViewModel.h"
+#include "GaussianSplat.h"
 #include "GaussianSplatComponent.h"
 
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "AdvancedPreviewScene.h"
+#include "Styling/AppStyle.h"
 #include "ToolMenus.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/SOverlay.h"
+#include "Widgets/Text/STextBlock.h"
+
+#define LOCTEXT_NAMESPACE "SGaussianSplatEditorViewport"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -167,6 +175,26 @@ TSharedPtr<SWidget> SGaussianSplatEditorViewport::BuildViewportToolbar()
 	return UToolMenus::Get()->GenerateWidget(ViewportToolbarName, ViewportToolbarContext);
 }
 
+void SGaussianSplatEditorViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Overlay)
+{
+	SEditorViewport::PopulateViewportOverlays(Overlay);
+
+	Overlay->AddSlot()
+	.VAlign(VAlign_Top)
+	.HAlign(HAlign_Left)
+	.Padding(6.0f)
+	[
+		SNew(SBorder)
+		.Visibility_Lambda([this]() { return ViewModel->GetPreviewSettings()->bShowStats ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+		.BorderImage(FAppStyle::Get().GetBrush("FloatingBorder"))
+		.Padding(4.0f)
+		[
+			SNew(STextBlock)
+			.Text(this, &SGaussianSplatEditorViewport::GetStatsText)
+		]
+	];
+}
+
 void SGaussianSplatEditorViewport::OnFocusViewportToSelection()
 {
 	FocusOnAsset();
@@ -186,3 +214,40 @@ void SGaussianSplatEditorViewport::FocusOnAsset()
 		ViewportClient->FocusViewportOnBox(Bounds, true);
 	}
 }
+
+FText SGaussianSplatEditorViewport::GetStatsText() const
+{
+	FNumberFormattingOptions MiBOptions;
+	MiBOptions.MinimumFractionalDigits = 2;
+	MiBOptions.MaximumFractionalDigits = 2;
+	auto AsMiB = [&MiBOptions](uint64 Bytes) { return FText::AsNumber(double(Bytes) / (1024.0 * 1024.0), &MiBOptions); };
+
+	FTextBuilder Text;
+	Text.AppendLine(FText::Format(LOCTEXT("StatsSplats", "Splats: {0}"), FText::AsNumber(ViewModel->GetNumberOfSplats())));
+	Text.AppendLine(FText::Format(LOCTEXT("StatsSHDegree", "SH Degree: {0}"), FText::AsNumber(ViewModel->GetSHDegree())));
+
+	const FBox3f Bounds = ViewModel->GetBounds();
+	if (Bounds.IsValid)
+	{
+		const FVector3f Size = Bounds.GetSize();
+		Text.AppendLine(FText::Format(LOCTEXT("StatsDimensions", "Dimensions: {0} x {1} x {2}"), FMath::CeilToInt(Size.X), FMath::CeilToInt(Size.Y), FMath::CeilToInt(Size.Z)));
+	}
+
+	Text.AppendLine(FText::Format(LOCTEXT("StatsRawMemory", "Raw Memory: {0} MiB"), AsMiB(ViewModel->GetAssetRawMemoryUsage())));
+
+	if (const UGaussianSplat* Rendered = ViewModel->GetRenderedAsset())
+	{
+		const FGaussianSplatFormat* RuntimeFormat = Rendered->GetRuntimeData<FGaussianSplatFormat>();
+		Text.AppendLine(FText::Format(LOCTEXT("StatsRuntimeSplats", "Runtime Splats (all LODs): {0}"), FText::AsNumber(RuntimeFormat ? RuntimeFormat->GetNumSplats() : 0)));
+		Text.AppendLine(FText::Format(LOCTEXT("StatsRuntimeMemory", "Runtime Memory: {0} MiB"), AsMiB(Rendered->GetRuntimeMemoryUsage())));
+	}
+
+	if (const int32 PreviewMinLOD = ViewModel->GetPreviewMinLOD(); PreviewMinLOD > 0)
+	{
+		Text.AppendLine(FText::Format(LOCTEXT("StatsPreviewMinLOD", "Previewing Min LOD {0} (not saved)"), PreviewMinLOD));
+	}
+
+	return Text.ToText();
+}
+
+#undef LOCTEXT_NAMESPACE

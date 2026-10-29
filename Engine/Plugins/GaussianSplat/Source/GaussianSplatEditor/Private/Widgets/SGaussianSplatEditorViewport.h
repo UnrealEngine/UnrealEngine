@@ -20,6 +20,7 @@ public:
 protected:
 	virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
 	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
+	virtual void PopulateViewportOverlays(TSharedRef<SOverlay> Overlay) override;
 	virtual void OnFocusViewportToSelection() override;
 	// END: SEditorViewport interface
 
@@ -30,6 +31,7 @@ private:
 
 	bool IsObjectSized() const;
 	void FocusOnAsset();
+	FText GetStatsText() const;
 
 	TSharedPtr<FAdvancedPreviewScene>						AdvancedPreviewScene;
 	TSharedPtr<class FGaussianSplatEditorViewportClient>	ViewportClient;

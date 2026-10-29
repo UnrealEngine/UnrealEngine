@@ -3,10 +3,20 @@
 #include "ViewModels/GaussianSplatEditorViewModel.h"
 
 #include "Toolkit/GaussianSplatEditorToolkit.h"
+#include "ViewModels/GaussianSplatEditorPreviewSettings.h"
 #include "GaussianSplat.h"
 #include "GaussianSplatComponent.h"
 
 #define LOCTEXT_NAMESPACE "GaussianSplatEditorViewModel"
+
+FGaussianSplatEditorViewModel::~FGaussianSplatEditorViewModel()
+{
+	UGaussianSplat::GetOnDataChanged().Remove(OnDataChangedHandle);
+	if (PreviewSettings)
+	{
+		PreviewSettings->OnChanged.Unbind();
+	}
+}
 
 void FGaussianSplatEditorViewModel::Initialize(FGaussianSplatEditorToolkit* EditorToolkit, UGaussianSplat* Asset)
 {
@@ -14,6 +24,9 @@ void FGaussianSplatEditorViewModel::Initialize(FGaussianSplatEditorToolkit* Edit
 	WeakAsset = Asset;
 
 	SetupPreviewComponent();
+	PreviewSettings = NewObject<UGaussianSplatEditorPreviewSettings>(GetTransientPackage(), NAME_None, RF_Transient);
+	PreviewSettings->OnChanged.BindRaw(this, &FGaussianSplatEditorViewModel::OnPreviewSettingsChanged);
+	OnDataChangedHandle = UGaussianSplat::GetOnDataChanged().AddRaw(this, &FGaussianSplatEditorViewModel::OnSplatDataChanged);
 }
 
 void FGaussianSplatEditorViewModel::SetupPreviewComponent()
@@ -28,22 +41,49 @@ void FGaussianSplatEditorViewModel::SetupPreviewComponent()
 	GaussianSplatComponent->Asset = Asset;
 }
 
-FText FGaussianSplatEditorViewModel::GetAssetName() const
+void FGaussianSplatEditorViewModel::UpdatePreviewAsset(bool bAssetChanged)
 {
 	UGaussianSplat* Asset = WeakAsset.Get();
-	return Asset ? FText::FromName(Asset->GetFName()) : FText();
+	if (Asset == nullptr || GaussianSplatComponent == nullptr)
+	{
+		return;
+	}
+
+	PreviewSettings->MinLOD = FMath::Clamp(PreviewSettings->MinLOD, 0, FMath::Max(Asset->GetNumLODLevels() - 1, 0));
+	if (!bAssetChanged && PreviewSettings->MinLOD == PreviewMinLOD)
+	{
+		return;
+	}
+
+	PreviewMinLOD = PreviewSettings->MinLOD;
+	PreviewAsset = (PreviewMinLOD > 0) ? Asset->CreatePreview(PreviewMinLOD) : nullptr;
+	GaussianSplatComponent->Asset = PreviewAsset ? PreviewAsset.Get() : Asset;
+	GaussianSplatComponent->ReregisterComponent();
+}
+
+void FGaussianSplatEditorViewModel::OnSplatDataChanged(UGaussianSplat* ChangedAsset)
+{
+	if (ChangedAsset == WeakAsset.Get() && PreviewAsset)
+	{
+		UpdatePreviewAsset(true);
+	}
+}
+
+void FGaussianSplatEditorViewModel::OnPreviewSettingsChanged(const FPropertyChangedEvent& PropertyChangedEvent)
+{
+	SetPreviewRotation(PreviewSettings->Rotation);
+
+	// Disables preview update when actively modifying values
+	if (PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
+	{
+		UpdatePreviewAsset(false);
+	}
 }
 
 uint64 FGaussianSplatEditorViewModel::GetAssetRawMemoryUsage() const
 {
 	UGaussianSplat* Asset = WeakAsset.Get();
 	return Asset ? Asset->GetRawMemoryUsage() : 0;
-}
-
-uint64 FGaussianSplatEditorViewModel::GetAssetRuntimeMemoryUsage() const
-{
-	UGaussianSplat* Asset = WeakAsset.Get();
-	return Asset ? Asset->GetRuntimeMemoryUsage() : 0;
 }
 
 int32 FGaussianSplatEditorViewModel::GetNumberOfSplats() const
@@ -64,37 +104,12 @@ FBox3f FGaussianSplatEditorViewModel::GetBounds() const
 	return Asset ? Asset->GetBounds() : FBox3f(ForceInit);
 }
 
-bool FGaussianSplatEditorViewModel::IsUseQuantizedFormat() const
-{
-	UGaussianSplat* Asset = WeakAsset.Get();
-	return Asset ? Asset->GetUseQuantizedFormat() : false;
-}
-
-void FGaussianSplatEditorViewModel::SetUseQuantizedFormat(bool bValue)
-{
-	UGaussianSplat* Asset = WeakAsset.Get();
-	if (Asset)
-	{
-		Asset->SetUseQuantizedFormat(bValue);
-	}
-}
-
-FRotator FGaussianSplatEditorViewModel::GetPreviewRotation() const
-{
-	return GaussianSplatComponent ? GaussianSplatComponent->GetRelativeRotation() : FRotator::ZeroRotator;
-}
-
 void FGaussianSplatEditorViewModel::SetPreviewRotation(const FRotator& Rotation)
 {
 	if (GaussianSplatComponent)
 	{
 		GaussianSplatComponent->SetRelativeRotation(Rotation);
 	}
-}
-
-void FGaussianSplatEditorViewModel::ResetPreviewRotation()
-{
-	SetPreviewRotation(FRotator::ZeroRotator);
 }
 
 FBox FGaussianSplatEditorViewModel::GetPreviewBounds() const
@@ -110,6 +125,8 @@ FBox FGaussianSplatEditorViewModel::GetPreviewBounds() const
 void FGaussianSplatEditorViewModel::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedObject(GaussianSplatComponent);
+	Collector.AddReferencedObject(PreviewSettings);
+	Collector.AddReferencedObject(PreviewAsset);
 }
 
 FString FGaussianSplatEditorViewModel::GetReferencerName() const

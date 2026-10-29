@@ -15,6 +15,7 @@
 #include "ProfilingDebugging/ResourceSize.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
+#include "UObject/Package.h"
 
 #if WITH_EDITORONLY_DATA
 #include "DerivedDataCacheInterface.h"
@@ -355,6 +356,33 @@ UGaussianSplat::FOnDataChanged& UGaussianSplat::GetOnDataChanged()
 {
 	static FOnDataChanged OnDataChanged;
 	return OnDataChanged;
+}
+
+int32 UGaussianSplat::GetNumLODLevels() const
+{
+	// Clusters are sorted by level, finest first
+	const FGaussianSplatFormat* RuntimeFormat = RuntimeDataStruct.GetPtr<FGaussianSplatFormat>();
+	return (RuntimeFormat && !RuntimeFormat->Clusters.IsEmpty()) ? int32(RuntimeFormat->Clusters.Last().Level) + 1 : 0;
+}
+
+UGaussianSplat* UGaussianSplat::CreatePreview(int32 InMinLOD) const
+{
+	UGaussianSplat* Preview = NewObject<UGaussianSplat>(GetTransientPackage(), NAME_None, RF_Transient);
+	Preview->Bounds = Bounds;
+	Preview->NumSplats = NumSplats;
+	Preview->SHDegree = SHDegree;
+	Preview->SHCoordinateSpace = SHCoordinateSpace;
+
+	if (RuntimeDataStruct.IsValid())
+	{
+		// Matches the cook-time truncation in Serialize
+		FSharedStruct Truncated = FSharedStruct::Make(RuntimeDataStruct.GetScriptStruct(), RuntimeDataStruct.GetMemory());
+		Truncated.Get<FGaussianSplatFormat>().Truncate(GetSHDimension(), InMinLOD);
+
+		// A second copy resizes so the reported runtime memory matches the target platform
+		Preview->RuntimeDataStruct = FSharedStruct::Make(Truncated.GetScriptStruct(), Truncated.GetMemory());
+	}
+	return Preview;
 }
 
 UScriptStruct* UGaussianSplat::GetRuntimeFormatStruct() const
