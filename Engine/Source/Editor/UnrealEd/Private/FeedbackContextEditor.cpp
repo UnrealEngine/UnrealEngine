@@ -476,13 +476,6 @@ void FFeedbackContextEditor::StartSlowTask( const FText& Task, bool bShowCancelB
 
 		// reset the cancellation flag
 		HasTaskBeenCancelled = false;
-		if (GIsRunningUnattendedScript)
-		{
-			UE_LOGF(LogSlate, Log, "Slow task dialog suppressed because an unattended script is running");
-			GSlowTaskOccurred = GIsSlowTask;
-			FPlatformSplash::SetSplashText(SplashTextType::StartupProgress, Task);
-			return;
-		}
 
 		// If there is a pie window and it is active attempt to parent any slow task dialogs to it to prevent the game window from falling behind due to a slowtask window opening.
 		TSharedPtr<SWindow> ParentWindow;
