@@ -82,7 +82,6 @@ UBinkMediaPlayer::UBinkMediaPlayer( const FObjectInitializer& ObjectInitializer 
 	, CurrentLayerDepth()
     , bnk()
     , bink_textures()
-    , paused()
     , reached_end()
 {
 }
@@ -118,7 +117,7 @@ float UBinkMediaPlayer::GetRate() const
 	{
 		BINKHLINFO info = {};
 		BinkHLGetInfo(bnk, &info);
-		return info.PlaybackState == 0 && !paused ? 1 : 0;
+		return info.PlaybackState == 0 ? 1 : 0;
 	}
 	return 0; 
 }
@@ -155,7 +154,7 @@ bool UBinkMediaPlayer::IsPaused() const
 	{
 		BINKHLINFO info = {};
 		BinkHLGetInfo(bnk, &info);
-		return info.PlaybackState == 1 || paused;
+		return info.PlaybackState == 1;
 	}
 	return false;
 }
@@ -166,7 +165,7 @@ bool UBinkMediaPlayer::IsPlaying() const
 	{
 		BINKHLINFO info = {};
 		BinkHLGetInfo(bnk, &info);
-		return info.PlaybackState == 0 && !paused;
+		return info.PlaybackState == 0;
 	}
 	return false;
 }
@@ -218,10 +217,9 @@ bool UBinkMediaPlayer::SetRate( float Rate )
 	{
 		BINKHLINFO info = {};
 		BinkHLGetInfo(bnk, &info);
-		if ((info.PlaybackState == 1 || paused) && Rate == 1) 
+		if (info.PlaybackState == 1 && Rate == 1) 
 		{
 			BinkHLPause(bnk, 0);
-			paused      = false;
 			reached_end = false;
 			return true;
 		} 
@@ -230,14 +228,12 @@ bool UBinkMediaPlayer::SetRate( float Rate )
 			// Rewind to start after reaching end
 			BinkHLGoto(bnk, 1, 4);
 			BinkHLPause(bnk, 0);
-			paused      = false;
 			reached_end = false;
 			return true;
 		} 
 		else if (info.PlaybackState == 0 && Rate == 0) 
 		{
 			BinkHLPause(bnk, 1);
-			paused = true;
 			OnPlaybackSuspended.Broadcast();
 			return true;
 		}
@@ -376,7 +372,6 @@ bool UBinkMediaPlayer::Open(const FString& Url)
 	// Listed so a player with DuplicateIfLoaded can share this movie; the listing changes nothing for this player.
 	BinkRegisterFilenameToBinkHandle(FPaths::GetCleanFilename(Url), bnk, bink_textures);
 
-	paused      = false;
 	reached_end = false;
 	CurrentHasSubtitles = 0;
 
@@ -538,7 +533,6 @@ bool UBinkMediaPlayer::OpenDuplicate(const FString& FileName)
 
 	bIsDuplicate = true;
 	bPrimingFirstFrame = false;
-	paused = false;
 	reached_end = false;
 	CurrentHasSubtitles = 0;
 
@@ -570,6 +564,12 @@ void UBinkMediaPlayer::Tick(float DeltaTime)
 		{
 			SetRate(0);
 		}
+	}
+
+	// Players sharing one movie each fire the end event once per time it ends, whichever player restarted it.
+	if (IsPlaying() || IsGotoing())
+	{
+		reached_end = false;
 	}
 
 	// Fire the reached-end event once when playback stops at the end

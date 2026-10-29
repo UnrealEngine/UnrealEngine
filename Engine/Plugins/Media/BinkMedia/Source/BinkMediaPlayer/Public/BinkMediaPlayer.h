@@ -432,7 +432,7 @@ public:
 	UPROPERTY(BlueprintAssignable, Category="Media|BinkMediaPlayer")
 	FOnBinkMediaPlayerMediaReachedEnd OnMediaReachedEnd;
 
-	/** A delegate that is invoked when media playback has been suspended. */
+	/** A delegate that is invoked when media playback has been suspended; only the player whose call paused the movie fires it. */
 	UPROPERTY(BlueprintAssignable, Category = "Media|BinkMediaPlayer", meta = (HideInDetailPanel))
 	FOnBinkMediaPlayerMediaEvent OnPlaybackSuspended;
 
@@ -554,7 +554,7 @@ public:
 
 	struct BINK *bnk;              // HBINK handle (struct BINK* as defined in binktiny.h)
 	FBinkTextures *bink_textures; // render-thread GPU texture state (lazily created)
-	bool paused;
+	// True once this player fired OnMediaReachedEnd for the current end of the movie; cleared when the movie plays again.
 	bool reached_end;
 
 	// True from an open with PrimeFirstFrame until Bink decodes the first frame or playback is changed.
