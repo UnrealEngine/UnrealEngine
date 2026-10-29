@@ -41,13 +41,6 @@ static TAutoConsoleVariable<int32> CVarLumenSampleHeightFogOnGI(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<float> CVarLumenMinDistanceForFoggingSky(
-	TEXT("r.Lumen.HeightFog.MinDistanceForFoggingSky"),
-	100000.0f,
-	TEXT("Provides a minimum distance for fogging ray misses (sky) so that MaxTraceDistance is orthogonal from fog amount"),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
 void GetLumenCardTracingParameters(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View, 
@@ -74,7 +67,6 @@ void GetLumenCardTracingParameters(
 
 	TracingParameters.SampleHeightFog = CVarLumenSampleHeightFog.GetValueOnRenderThread() > 0 ? 1u : 0u;
 	TracingParameters.SampleHeightFogOnGI = CVarLumenSampleHeightFog.GetValueOnRenderThread() > 0 && CVarLumenSampleHeightFogOnGI.GetValueOnRenderThread() > 0 ? 1u : 0u;
-	TracingParameters.MinDistanceForFoggingSky = CVarLumenMinDistanceForFoggingSky.GetValueOnRenderThread();
 	TracingParameters.FogUniformParameters = CreateFogUniformBuffer(GraphBuilder, View);
 
 	const FScene* Scene = ((const FScene*)View.Family->Scene);

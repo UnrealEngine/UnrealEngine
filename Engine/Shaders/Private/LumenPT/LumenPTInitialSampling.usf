@@ -284,6 +284,14 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenPTInitialSampling)
 				}
 
 				PathThroughput *= MaterialSample.Weight;
+
+				if (SampleHeightFog != 0)
+				{
+					const float4 HeightFogInscatteringAndTransmittance = GetFogOnRay(Ray.Origin, Ray.Direction, RayHitT, bRayHit);
+					PathRadiance += PathThroughput * HeightFogInscatteringAndTransmittance.rgb * View.PreExposure;
+					PathThroughput *= HeightFogInscatteringAndTransmittance.a;
+				}
+
 				PathRadiance += PathThroughput * RayRadiance;
 
 				#if DEBUG_MODE

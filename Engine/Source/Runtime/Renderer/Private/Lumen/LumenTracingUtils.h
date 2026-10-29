@@ -52,7 +52,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenCardTracingParameters, )
 
 	SHADER_PARAMETER(uint32, SampleHeightFog)
 	SHADER_PARAMETER(uint32, SampleHeightFogOnGI)
-	SHADER_PARAMETER(float, MinDistanceForFoggingSky)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FFogUniformParameters, FogUniformParameters)
 
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWCardPageLastUsedBuffer)

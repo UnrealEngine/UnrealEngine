@@ -7,6 +7,7 @@
 #include "SceneTextureParameters.h"
 #include "Substrate/Substrate.h"
 #include "SceneUniformBuffer.h"
+#include "FogRendering.h"
 #include "Lumen/LumenHardwareRayTracingCommon.h"
 #include "LumenPTViewState.h"
 #include "VolumetricCloudRendering.h"
@@ -35,6 +36,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenPTParameters, )
 	SHADER_PARAMETER(float, LumenPTCachedLightingPreExposure)
 	SHADER_PARAMETER(float, LumenPTOneOverCachedLightingPreExposure)
 	SHADER_PARAMETER(FVector3f, LumenPTLightingQuantizationError)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FFogUniformParameters, FogUniformParameters)
+	SHADER_PARAMETER(uint32, SampleHeightFog)
 	SHADER_PARAMETER(int32, DebugMode)
 	SHADER_PARAMETER(FIntPoint, DebugCursorPosition)
 END_SHADER_PARAMETER_STRUCT()

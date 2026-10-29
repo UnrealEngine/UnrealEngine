@@ -84,6 +84,13 @@ static TAutoConsoleVariable<float> CVarLumenPTMaxRayIntensity(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<bool> CVarLumenPTHeightFog(
+	TEXT("r.LumenPT.HeightFog"),
+	true,
+	TEXT("Whether to apply height fog."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<float> CVarLumenPTGBufferRayBias(
 	TEXT("r.LumenPT.GBufferRayBias"),
 	0.5f,
@@ -674,6 +681,9 @@ TSharedPtr<FLumenPTFrameTemporaries> LumenPT::InitFrameTemporaries(FRDGBuilder& 
 					LumenPTParameters.LumenPTCachedLightingPreExposure = EyeAdaptation::GetCachedLightingPreExposure();
 					LumenPTParameters.LumenPTOneOverCachedLightingPreExposure = 1.0f / LumenPTParameters.LumenPTCachedLightingPreExposure;
 					LumenPTParameters.LumenPTLightingQuantizationError = ComputePixelFormatQuantizationError(LumenPT::GetLightingDataFormat());
+
+					LumenPTParameters.FogUniformParameters = CreateFogUniformBuffer(GraphBuilder, View);
+					LumenPTParameters.SampleHeightFog = CVarLumenPTHeightFog.GetValueOnRenderThread() ? 1u : 0u;
 
 					LumenPTParameters.ReflectionStruct = CreateReflectionUniformBuffer(GraphBuilder, View);
 					LumenPTParameters.ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;

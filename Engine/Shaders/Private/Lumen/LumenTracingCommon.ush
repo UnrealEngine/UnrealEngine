@@ -82,7 +82,6 @@ float SkylightLeakingRoughness;
 float InvFullSkylightLeakingDistance;
 uint SampleHeightFog;
 uint SampleHeightFogOnGI;
-float MinDistanceForFoggingSky;
 
 float CalculateSkylightLeakingDistanceFactor(float HitDistance)
 {
@@ -127,17 +126,29 @@ float3 ClampMaxRayIntensity(float3 Radiance, float MaxRayIntensity)
 	return Radiance;
 }
 
-float3 GetFogOnLuminance(in float3 SurfaceLuminance, in float3 RayOrigin, in float3 RayDir, in float HitPosDistance, bool bIsHit)
+/*
+ * Computes height fog integrated along the traced ray
+ * Returns: inscattering (rgb) and transmittance (a)
+ */
+float4 GetFogOnRay(in float3 RayOrigin, in float3 RayDir, in float HitPosDistance, bool bIsHit)
 {
 	const float ExcludeDistance = 0.0f;
 
-	// Apply a minimum distance for fogging misses so that MaxTraceDistance is orthogonal from fog amount
-	float FoggingDistance = bIsHit ? HitPosDistance : max(MinDistanceForFoggingSky, HitPosDistance);
-	// We override the fog integration origin to match the traced ray.
+	// On ray miss we can't depend on HitPosDistance as it can be limited by MaxTraceDistance
+	// Instead we fog at 1e13f, which matches default rasterized sky height fog (1 / r.SceneDepthFudgeFactor)
+	float FoggingDistance = bIsHit ? HitPosDistance : 1e13f;
+
+	// Override the fog integration origin in order to match the traced ray
 	bool bOverrideOrigin = true;
-	float4 HeightFogInscatteringAndTransmittance = GetExponentialHeightFog(0, ExcludeDistance, 0, GetPrimaryView(), bOverrideOrigin, RayOrigin, RayDir, FoggingDistance);
+	return GetExponentialHeightFog(0, ExcludeDistance, 0, GetPrimaryView(), bOverrideOrigin, RayOrigin, RayDir, FoggingDistance);
+}
 
-	HeightFogInscatteringAndTransmittance.rgb *= View.PreExposure;
+/*
+ * Applies height fog to luminance in View.PreExposure space
+ */
+float3 GetFogOnLuminance(in float3 SurfaceLuminance, in float3 RayOrigin, in float3 RayDir, in float HitPosDistance, bool bIsHit)
+{
+	float4 HeightFogInscatteringAndTransmittance = GetFogOnRay(RayOrigin, RayDir, HitPosDistance, bIsHit);
 
-	return SurfaceLuminance * HeightFogInscatteringAndTransmittance.a + HeightFogInscatteringAndTransmittance.rgb;
+	return SurfaceLuminance * HeightFogInscatteringAndTransmittance.a + HeightFogInscatteringAndTransmittance.rgb * View.PreExposure;
 }
