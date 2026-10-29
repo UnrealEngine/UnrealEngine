@@ -836,6 +836,13 @@ FBrick DecodeBrick(FCluster Cluster, uint BrickIndex)
 	return Brick;
 }
 
+// Inverse of the CLAS ClusterId packing in StreamOutClusterCS (NaniteClusterRayTracing.usf).
+void UnpackRayTracingClusterID(uint ClusterID, out uint OutPageIndex, out uint OutClusterIndex)
+{
+	OutPageIndex = ClusterID & NANITE_MAX_GPU_PAGES_MASK;
+	OutClusterIndex = (ClusterID >> NANITE_MAX_GPU_PAGES_BITS) & NANITE_MAX_CLUSTERS_PER_PAGE_MASK;
+}
+
 struct FShadingMask
 {
 	bool bIsNanitePixel;
