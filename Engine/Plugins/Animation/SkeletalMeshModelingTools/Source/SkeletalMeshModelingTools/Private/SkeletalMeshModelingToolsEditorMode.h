@@ -7,6 +7,7 @@
 #include "GizmoEdModeInterface.h"
 #include "ModelingSelectionInteraction.h"
 #include "MorphTargetManagerDataSource.h"
+#include "Selection/GeometrySelectionManager.h"
 #include "SkeletalMeshModelingModeToolExtensions.h"
 #include "SkeletalMeshNotifier.h"
 #include "ToolContextInterfaces.h"
@@ -353,6 +354,9 @@ private:
 	bool ShowFullMesh();
 
 	FString LastActivatedToolName;
+	FString PreviousActivatedToolName;
+
+	UGeometrySelectionManager::EMeshTopologyMode LastActiveGeometrySelectionTopologyMode = UGeometrySelectionManager::EMeshTopologyMode::Triangle;
 
 	TMap<FString, TSharedPtr<FUICommandInfo>> ToolIdentifierToCommand;
 
