@@ -346,7 +346,7 @@ void FPlayFabPartyManager::UpdatePlayFabPartyStatus()
 	{
 		if (!bIsNetworkReady || bIsAppSuspending)
 		{
-			ShutdownPlayFabParty();
+			ShutdownPlayFabParty(bIsAppSuspending);
 		}
 	}
 	else
