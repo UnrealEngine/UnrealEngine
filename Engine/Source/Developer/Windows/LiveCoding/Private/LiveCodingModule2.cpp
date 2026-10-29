@@ -60,8 +60,6 @@ namespace
 	// The generation active at the moment Agent->ScheduleReload() was called for this request.
 	TAtomic<int32> GScheduledReloadGeneration = -1;
 
-	// Covers a first compile after activation, which includes UBT pre-build regen, not just patch install.
-	constexpr double CompileRequestTimeoutSeconds = 300.0;
 	constexpr DWORD BrokerStartupTimeoutMs = 15000;
 	constexpr DWORD ListenerShutdownTimeoutMs = 20000;
 	constexpr uint32 LiveCodingActivateMessage = WM_APP + 0x31a;
@@ -87,7 +85,7 @@ namespace
 	{
 		ELiveCodingCompileResult Result;
 		{
-			// A timed-out request can still receive Live++'s end hook later. Only the first
+			// A request failed by FailCompileRequest can still receive Live++'s end hook later. Only the first
 			// completion owns the result so a late callback cannot overwrite the failure.
 			FScopeLock Lock(&GCompileStateCriticalSection);
 			if (!GCompileActive.Load())
@@ -526,6 +524,30 @@ static bool ShouldEnableLiveCodingModule(void*, const wchar_t* ModulePath)
 		!NormalizedPath.StartsWith(ProjectRootDir, ESearchCase::IgnoreCase))
 	{
 		return false;
+	}
+
+	// The broker keeps the full PDB data of every enabled module in memory, and test modules are rarely live-edited.
+	static const bool bEnableTestModules = FParse::Param(FCommandLine::Get(), TEXT("LiveCodingTestModules"));
+	if (!bEnableTestModules)
+	{
+		// File names are "<Target>-<Module>[-<Platform>-<Configuration>].dll".
+		TArray<FString> NameParts;
+		FPaths::GetBaseFilename(NormalizedPath).ParseIntoArray(NameParts, TEXT("-"));
+		if (NameParts.Num() > 1)
+		{
+			const FString& BareModuleName = NameParts[1];
+			static const TCHAR* TestModuleSuffixes[] =
+			{
+				TEXT("Test"), TEXT("Tests"), TEXT("TestSuite"),
+			};
+			for (const TCHAR* Suffix : TestModuleSuffixes)
+			{
+				if (BareModuleName.EndsWith(Suffix, ESearchCase::CaseSensitive))
+				{
+					return false;
+				}
+			}
+		}
 	}
 
 	return true;
@@ -1013,11 +1035,6 @@ bool FLiveCodingModule::Activate(bool bRequestReload, bool bShowBroker)
 
 	if (bRequestReload)
 	{
-		CompileRequestDeadline = FPlatformTime::Seconds() + CompileRequestTimeoutSeconds;
-	}
-
-	if (bRequestReload)
-	{
 		bPendingReloadRequest = true;
 	}
 	if (bShowBroker)
@@ -1092,7 +1109,6 @@ void FLiveCodingModule::FailCompileRequest(const TCHAR* Reason)
 
 	UE_LOGF(LogLiveCoding, Error, "%ls", Reason);
 	HotReloadRequested = false;
-	CompileRequestDeadline = 0.0;
 	GCompileFailed = true;
 	FinishCompileRequest();
 }
@@ -1101,18 +1117,6 @@ void FLiveCodingModule::Tick()
 {
 	check(IsInGameThread());
 	ProcessBrokerActivationResults();
-
-	if (CompileRequestDeadline > 0.0)
-	{
-		if (!GCompileActive.Load())
-		{
-			CompileRequestDeadline = 0.0;
-		}
-		else if (FPlatformTime::Seconds() >= CompileRequestDeadline)
-		{
-			FailCompileRequest(TEXT("Timed out waiting for Live Coding to finish the compile request."));
-		}
-	}
 
 	if (LastSeenBrokerPid == 0)
 	{

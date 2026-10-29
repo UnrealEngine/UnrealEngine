@@ -71,7 +71,6 @@ private:
 	bool bEnabledByDefault = true;
 	bool bEnabledForSession = false;
 	bool bEnableRequested = false;
-	double CompileRequestDeadline = 0.0;
 
 	TAtomic<bool> bPendingBrokerActivation = false;
 	TAtomic<bool> bPendingReloadRequest = false;
