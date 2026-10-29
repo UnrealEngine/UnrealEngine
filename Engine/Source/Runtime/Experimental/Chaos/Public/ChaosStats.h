@@ -3,6 +3,7 @@
 #pragma once
 
 #include "HAL/IConsoleManager.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Stats/Stats.h"
 
 DECLARE_STATS_GROUP(TEXT("Chaos"), STATGROUP_Chaos, STATCAT_Advanced);
@@ -106,6 +107,29 @@ DECLARE_FLOAT_COUNTER_STAT_EXTERN(TEXT("Physics Thread Time Actual (ms)"), STAT_
 DECLARE_FLOAT_COUNTER_STAT_EXTERN(TEXT("Physics Thread Time Effective (ms)"), STAT_PhysicsThreadTimeEff, STATGROUP_ChaosThread, CHAOS_API);
 DECLARE_FLOAT_COUNTER_STAT_EXTERN(TEXT("Physics Thread FPS Actual"), STAT_PhysicsThreadFps, STATGROUP_ChaosThread, CHAOS_API);
 DECLARE_FLOAT_COUNTER_STAT_EXTERN(TEXT("Physics Thread FPS Effective"), STAT_PhysicsThreadFpsEff, STATGROUP_ChaosThread, CHAOS_API);
+
+// Constraint group solver stats, shared by the island group manager and the scene-wide constraint solve
+DECLARE_CYCLE_STAT_EXTERN(TEXT("FPBDRigidsEvolutionGBF::ParallelSolve"), STAT_SolveConstraints, STATGROUP_ChaosConstraintSolver, CHAOS_API);
+DECLARE_CYCLE_STAT_EXTERN(TEXT("FPBDRigidsEvolutionGBF::Gather"), STAT_Evolution_Gather, STATGROUP_ChaosConstraintSolver, CHAOS_API);
+DECLARE_CYCLE_STAT_EXTERN(TEXT("FPBDRigidsEvolutionGBF::Scatter"), STAT_Evolution_Scatter, STATGROUP_ChaosConstraintSolver, CHAOS_API);
+DECLARE_CYCLE_STAT_EXTERN(TEXT("FPBDRigidsEvolutionGBF::ApplyConstraints"), STAT_Evolution_ApplyConstraints, STATGROUP_ChaosConstraintSolver, CHAOS_API);
+DECLARE_CYCLE_STAT_EXTERN(TEXT("FPBDRigidsEvolutionGBF::ApplyConstraints::Phase1"), STAT_Evolution_ApplyConstraintsPhase1, STATGROUP_ChaosConstraintSolver, CHAOS_API);
+DECLARE_CYCLE_STAT_EXTERN(TEXT("FPBDRigidsEvolutionGBF::ApplyConstraints::Phase2"), STAT_Evolution_ApplyConstraintsPhase2, STATGROUP_ChaosConstraintSolver, CHAOS_API);
+DECLARE_CYCLE_STAT_EXTERN(TEXT("FPBDRigidsEvolutionGBF::ApplyConstraints::Phase3"), STAT_Evolution_ApplyConstraintsPhase3, STATGROUP_ChaosConstraintSolver, CHAOS_API);
+DECLARE_CYCLE_STAT_EXTERN(TEXT("FPBDRigidsEvolutionGBF::Gather::Prepare"), STAT_Evolution_Gather_Prepare, STATGROUP_ChaosConstraintDetails, CHAOS_API);
+DECLARE_CYCLE_STAT_EXTERN(TEXT("FPBDRigidsEvolutionGBF::Gather::Bodies"), STAT_Evolution_Gather_Bodies, STATGROUP_ChaosConstraintDetails, CHAOS_API);
+DECLARE_CYCLE_STAT_EXTERN(TEXT("FPBDRigidsEvolutionGBF::Gather::Constraints"), STAT_Evolution_Gather_Constraints, STATGROUP_ChaosConstraintDetails, CHAOS_API);
+DECLARE_CYCLE_STAT_EXTERN(TEXT("FPBDRigidsEvolutionGBF::Scatter::Bodies"), STAT_Evolution_Scatter_Bodies, STATGROUP_ChaosConstraintDetails, CHAOS_API);
+DECLARE_CYCLE_STAT_EXTERN(TEXT("FPBDRigidsEvolutionGBF::Scatter::Constraints"), STAT_Evolution_Scatter_Constraints, STATGROUP_ChaosConstraintDetails, CHAOS_API);
+
+// Trace-only scope with the stat description as the Insights timer name, for the tasks of the parallel solve. The stat
+// values of these phases come from the phase time stamps, so a scoped counter here would count them twice. Builds without
+// stats may not declare the stat struct at all, so they use the stat id.
+#if STATS
+#define CHAOS_TRACE_STAT_SCOPE(Stat) TRACE_CPUPROFILER_EVENT_SCOPE_STR(FStat_##Stat::GetDescription())
+#else
+#define CHAOS_TRACE_STAT_SCOPE(Stat) TRACE_CPUPROFILER_EVENT_SCOPE_STR(#Stat)
+#endif
 
 // Interface / scene stats
 DECLARE_CYCLE_STAT_EXTERN(TEXT("[Scene] - StartFrame"), STAT_Scene_StartFrame, STATGROUP_ChaosEngine, CHAOS_API);

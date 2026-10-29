@@ -31,7 +31,11 @@ namespace Chaos
 
 			for (FCharacterGroundConstraintHandle* Constraint : ConstraintContainer.GetConstraints())
 			{
-				AddConstraint(Constraint);
+				// Same condition as the constraint graph version FCharacterGroundConstraintContainer::AddConstraintsToGraph
+				if (ConstraintContainer.CanEvaluate(Constraint))
+				{
+					AddConstraint(Constraint);
+				}
 			}
 		}
 
@@ -99,6 +103,11 @@ namespace Chaos
 					Solvers[SolverConstraintIndex].SetBodies(CharacterSolverBody);
 				}
 			}
+
+			// Reset() allocated a solver for every constraint it was told about, but AddConstraints may have skipped some (CanEvaluate, sleeping constraints).
+			// Trim the Solvers count to the added constraints here (Solvers.Num() may be reduced, Solvers.Max() will remain the same),
+			// after the last AddConstraints call and before the gather, which runs in parallel tasks.
+			Solvers.SetNum(SolvedConstraints.Num(), EAllowShrinking::No);
 		}
 
 		void FCharacterGroundConstraintContainerSolver::GatherInput(const FReal Dt)
@@ -108,13 +117,8 @@ namespace Chaos
 
 		void FCharacterGroundConstraintContainerSolver::GatherInput(const FReal Dt, const int32 BeginIndex, const int32 EndIndex)
 		{
-			// We may have conservatively allocated the solver arrays. If so, reduce their size now
-			const int32 NumConstraints = GetNumConstraints();
-			check(Solvers.Num() >= NumConstraints);
-			if (Solvers.Num() > NumConstraints)
-			{
-				Solvers.SetNum(GetNumConstraints());
-			}
+			// NOTE: may be called in parallel. The solver array was sized in AddBodies and must not change here
+			check(Solvers.Num() == GetNumConstraints());
 
 			for (int32 SolverConstraintIndex = BeginIndex; SolverConstraintIndex < EndIndex; ++SolverConstraintIndex)
 			{

@@ -383,6 +383,16 @@ public:
 
 		GetIslandManager().AddConstraintContainer(InContainer);
 		IslandGroupManager.AddConstraintContainer(InContainer, Priority);
+		SceneConstraintSolver.SetConstraintSolver(ContainerId, InContainer.CreateGroupSolver(Priority));
+	}
+
+	/**
+	* Get the default iteration settings of the constraint solve. An island may run more iterations, depending on the
+	* settings of the dynamic bodies in that island.
+	*/
+	const Private::FIterationSettings& GetIterationSettings() const
+	{
+		return IterationSettings;
 	}
 
 	/**
@@ -390,7 +400,7 @@ public:
 	*/
 	void SetNumPositionIterations(int32 InNumIterations)
 	{
-		IslandGroupManager.SetNumPositionIterations(InNumIterations);
+		IterationSettings.SetNumPositionIterations(InNumIterations);
 	}
 
 	/**
@@ -398,7 +408,7 @@ public:
 	*/
 	int32 GetNumPositionIterations() const
 	{
-		return IslandGroupManager.GetIterationSettings().GetNumPositionIterations();
+		return IterationSettings.GetNumPositionIterations();
 	}
 
 	/**
@@ -406,7 +416,7 @@ public:
 	*/
 	void SetNumVelocityIterations(int32 InNumIterations)
 	{
-		IslandGroupManager.SetNumVelocityIterations(InNumIterations);
+		IterationSettings.SetNumVelocityIterations(InNumIterations);
 	}
 
 	/**
@@ -414,7 +424,7 @@ public:
 	*/
 	int32 GetNumVelocityIterations() const
 	{
-		return IslandGroupManager.GetIterationSettings().GetNumVelocityIterations();
+		return IterationSettings.GetNumVelocityIterations();
 	}
 
 	/**
@@ -422,7 +432,7 @@ public:
 	*/
 	void SetNumProjectionIterations(int32 InNumIterations)
 	{
-		IslandGroupManager.SetNumProjectionIterations(InNumIterations);
+		IterationSettings.SetNumProjectionIterations(InNumIterations);
 	}
 
 	/**
@@ -430,7 +440,7 @@ public:
 	*/
 	int32 GetNumProjectionIterations() const
 	{
-		return IslandGroupManager.GetIterationSettings().GetNumProjectionIterations();
+		return IterationSettings.GetNumProjectionIterations();
 	}
 
 	/**
@@ -988,6 +998,12 @@ protected:
 	TArray<FPBDConstraintContainer*> ConstraintContainers;
 	Private::FPBDIslandManager IslandManager;
 	Private::FPBDIslandGroupManager IslandGroupManager;
+	Private::FIterationSettings IterationSettings;
+
+	// Solves every constraint in one group when the island manager is disabled (p.Chaos.Solver.DisableIslandManager).
+	// Holds a group solver per container so that the batched gather/scatter task pipeline of the island groups can run on it.
+	Private::FPBDSceneConstraintGroupSolver SceneConstraintSolver;
+
 	TArrayCollectionArray<TSerializablePtr<FChaosPhysicsMaterial>> PhysicsMaterials;
 	TArrayCollectionArray<TUniquePtr<FChaosPhysicsMaterial>> PerParticlePhysicsMaterials;
 	TArrayCollectionArray<bool> Collided;

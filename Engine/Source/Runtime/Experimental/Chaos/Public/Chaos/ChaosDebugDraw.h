@@ -12,7 +12,7 @@ namespace Chaos
 	namespace Private
 	{
 		class FCollisionConstraintAllocator;
-		class FPBDIslandGroupManager;
+		class FPBDConstraintGroupSolver;
 	}
 
 	class FAccelerationStructureHandle;
@@ -228,7 +228,7 @@ namespace Chaos
 		CHAOS_API void DrawShape(const FRigidTransform3& ShapeTransform, const FImplicitObject* Implicit, const FPerShapeData* Shape, const FColor& Color, const float Duration, const FChaosDebugDrawSettings* Settings = nullptr);
 		CHAOS_API void DrawSimulationSpace(const FTransform& SpaceTransform, const FSimulationSpace& SimSpace, const FChaosDebugDrawSettings* Settings = nullptr);
 		CHAOS_API void DrawConstraintGraph(const FRigidTransform3& ShapeTransform, const Private::FPBDIslandManager& Graph, const FChaosDebugDrawSettings* Settings = nullptr);
-		UE_INTERNAL CHAOS_API void DrawConstraintColors(const FRigidTransform3& SpaceTransform, const Private::FPBDIslandGroupManager& IslandGroupManager, const int32 ContainerId, const int32 ColorFilter, const FChaosDebugDrawSettings* Settings = nullptr);
+		UE_INTERNAL CHAOS_API void DrawConstraintColors(const FRigidTransform3& SpaceTransform, TConstArrayView<const Private::FPBDConstraintGroupSolver*> Groups, const int32 ContainerId, const int32 ColorFilter, const FChaosDebugDrawSettings* Settings = nullptr);
 		CHAOS_API void DrawConnectionGraph(const FRigidClustering& Clustering, const FChaosDebugDrawSettings* Settings = nullptr);
 		CHAOS_API void DrawCollidingShapes(const FRigidTransform3& SpaceTransform, const FPBDCollisionConstraints& Collisions, FRealSingle ColorScale, const FRealSingle Duration = 0.f, const FChaosDebugDrawSettings* Settings = nullptr);
 		CHAOS_API void DrawCollidingShapes(const FRigidTransform3& SpaceTransform, const FPBDCollisionConstraint& Collision, FRealSingle ColorScale, const FRealSingle Duration = 0.f, const FChaosDebugDrawSettings* Settings = nullptr);

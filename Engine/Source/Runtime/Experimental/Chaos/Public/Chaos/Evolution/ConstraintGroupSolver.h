@@ -268,6 +268,8 @@ namespace Chaos
 		class FPBDSceneConstraintGroupSolver : public FPBDConstraintGroupSolver
 		{
 		public:
+			FPBDSceneConstraintGroupSolver() = default;
+
 			FPBDSceneConstraintGroupSolver(const FIterationSettings& InIterations)
 			{
 				Iterations = InIterations;

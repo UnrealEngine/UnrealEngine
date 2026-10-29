@@ -136,7 +136,8 @@ namespace Chaos
 			// @todo(chaos): we could eliminate the index array if we're solving all constraints in the scene (RBAN)
 			for (int32 ContainerConstraintIndex = 0; ContainerConstraintIndex < ConstraintContainer.GetNumConstraints(); ++ContainerConstraintIndex)
 			{
-				if (ConstraintContainer.IsConstraintEnabled(ContainerConstraintIndex))
+				// Same selection as the constraint graph. AddConstraint also rejects self-referencing constraints.
+				if (ConstraintContainer.ShouldBeInGraph(ContainerConstraintIndex))
 				{
 					AddConstraint(ContainerConstraintIndex);
 				}

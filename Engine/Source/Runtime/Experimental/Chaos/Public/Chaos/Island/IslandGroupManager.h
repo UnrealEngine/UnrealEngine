@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Chaos/Evolution/ConstraintGroupSolverTasks.h"
 #include "Chaos/Island/IslandGroup.h"
 #include "Containers/ArrayView.h"
 #include "ProfilingDebugging/CsvProfilerConfig.h"
@@ -50,25 +51,7 @@ namespace Chaos
 			 * Get the specified group
 			*/
 			inline FPBDIslandConstraintGroupSolver* GetGroup(const int32 GroupIndex) { return IslandGroups[GroupIndex].Get(); }
-
-			/**
-			 * Returns the max number of serial constraint batches for the given ContainerId across all active island groups.
-			 * Returns 0 if partitioning is disabled or no group has batches for the given container.
-			*/
-			UE_INTERNAL int32 GetMaxSerialConstraintBatches(const int32 ContainerId) const;
-
-			/**
-			 * Returns the constraint batch start indices of the given ContainerId in the given active island group (see FSolverPartitionManager::GetConstraintsBatchIndices).
-			 * Returns an empty view if the group is not active or has no partitions for the container.
-			*/
-			UE_INTERNAL TConstArrayView<TArray<int32>> GetConstraintsBatchIndices(const int32 GroupIndex, const int32 ContainerId) const;
-
-			/**
-			 * Returns the particles constrained by all constraints of the given ContainerId in the given active island group, 2 per constraint, in constraint order.
-			 * OutParticles may reference the same particle more than once since a particle can be connected to several constraints.
-			 * Returns an empty array if the group is not active or has no constraints of the container.
-			*/
-			UE_INTERNAL void GetAllConstrainedParticles(const int32 GroupIndex, const int32 ContainerId, TArray<const FGeometryParticleHandle*>& OutParticles) const;
+			inline const FPBDIslandConstraintGroupSolver* GetGroup(const int32 GroupIndex) const { return IslandGroups[GroupIndex].Get(); }
 
 			/**
 			 * Pull all the active islands from the IslandManager and assign to groups.
@@ -80,8 +63,11 @@ namespace Chaos
 			 * Set the default number of iterations to perform in the Solve step (can be increased on a per-island basis by any dynamic body).
 			*/
 			CHAOS_API void SetIterationSettings(const FIterationSettings& InIterations);
+			UE_DEPRECATED(6.0, "The default iterations are set by FPBDRigidsEvolutionBase. Use FPBDRigidsEvolutionBase::SetNumPositionIterations instead.")
 			void SetNumPositionIterations(const int32 InNumIterations) { Iterations.SetNumPositionIterations(InNumIterations); }
+			UE_DEPRECATED(6.0, "The default iterations are set by FPBDRigidsEvolutionBase. Use FPBDRigidsEvolutionBase::SetNumVelocityIterations instead.")
 			void SetNumVelocityIterations(const int32 InNumIterations) { Iterations.SetNumVelocityIterations(InNumIterations); }
+			UE_DEPRECATED(6.0, "The default iterations are set by FPBDRigidsEvolutionBase. Use FPBDRigidsEvolutionBase::SetNumProjectionIterations instead.")
 			void SetNumProjectionIterations(const int32 InNumIterations) { Iterations.SetNumProjectionIterations(InNumIterations); }
 
 			FIterationSettings GetIslandGroupIterations(const int32 GroupIndex) const { return IslandGroups[GroupIndex]->GetIterationSettings(); }
@@ -126,23 +112,6 @@ namespace Chaos
 
 			CHAOS_API void BuildGatherBatches(TArray<FIslandGroupRange>& BodyRanges, TArray<FIslandGroupRange>& ConstraintRanges);
 
-			CHAOS_API void SolveGroupConstraintsSerial(const int32 GroupIndex, const FReal Dt);
-			CHAOS_API void SolveGroupConstraintsParallelCalledFromTask(const int32 GroupIndex, const FReal Dt);
-			CHAOS_API void SolveGroupConstraintsParallelNotCalledFromTask(const int32 GroupIndex, const FReal Dt);
-
-			CHAOS_API void SolveGroupConstraintsCalledFromTask(const int32 GroupIndex, const FReal Dt);
-			CHAOS_API void SolveGroupConstraintsNotCalledFromTask(const int32 GroupIndex, const FReal Dt);
-
-			template<typename Lambda>
-			TArray<UE::Tasks::FTask> DispatchBatchedTasks(
-				Lambda BatchedTask,
-				const int32 NumTasks,
-				const int32 NumItemsPerTask,
-				const int32 NumItems,
-				const FReal Dt,
-				const TArray<UE::Tasks::FTask>& Prereqs
-			);
-
 			FPBDIslandManager& IslandManager;
 			TArray<TUniquePtr<FPBDIslandConstraintGroupSolver>> IslandGroups;
 			int32 NumActiveGroups;
@@ -151,73 +120,8 @@ namespace Chaos
 			int32 TargetNumConstraintsPerTask;
 			FIterationSettings Iterations;
 
-			// The time stamps of one island group in the task path, in the order the phases run.
-			enum class EPhaseTime : uint8
-			{
-				GatherPrepareStart,
-				GatherPrepareEnd,
-				GatherBodiesEnd,
-				GatherConstraintsEnd,
-				SolveEnd,
-				ScatterConstraintsEnd,
-				ScatterBodiesEnd,
-				Count
-			};
-
-#if STATS || CSV_PROFILER_STATS
-			// Time stamps of one island group in the task path, in cycles. A phase with several tasks stores the end of
-			// its last task with an atomic max. Read after the wait in SolveParallelTasks.
-			struct FGroupTimings
-			{
-				int64 operator[](const EPhaseTime Phase) const
-				{
-					return Cycles[uint8(Phase)];
-				}
-
-				int64& operator[](const EPhaseTime Phase)
-				{
-					return Cycles[uint8(Phase)];
-				}
-
-				int64 Cycles[uint8(EPhaseTime::Count)] = {};
-			};
-			TArray<FGroupTimings> GroupTimings;
-
-			// True while a stats or CSV consumer of the phase stats is active. Set once per step in BeginPhaseTimings.
-			bool bRecordPhaseTimings = false;
-
-			// Decides once per step whether a stats or CSV consumer of the phase stats is active, and sizes GroupTimings.
-			void BeginPhaseTimings();
-
-			bool IsRecordingPhaseTimings() const
-			{
-				return bRecordPhaseTimings;
-			}
-
-			// Stores the current time as the latest time stamp of the phase, when the step records phase timings.
-			// The tasks of a phase finish in any order and on any thread.
-			void RecordPhaseTime(const int32 GroupIndex, const EPhaseTime Phase);
-
-			// Records the Gather, ApplyConstraints, and Scatter stats of the task path from GroupTimings, after all group tasks have finished.
-			void RecordPhaseStats();
-#else
-			void BeginPhaseTimings()
-			{
-			}
-
-			bool IsRecordingPhaseTimings() const
-			{
-				return false;
-			}
-
-			void RecordPhaseTime(const int32 GroupIndex, const EPhaseTime Phase)
-			{
-			}
-
-			void RecordPhaseStats()
-			{
-			}
-#endif
+			// The phase time stamps and stats of the task path. Read after the wait in SolveParallelTasks.
+			FConstraintGroupSolvePhaseTimings PhaseTimings;
 		};
 
 	}	// namespace Private

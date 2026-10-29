@@ -76,7 +76,7 @@ namespace Chaos
 		virtual int32 GetNumConstraints() const = 0;
 
 		/**
-		 * RBAN API.
+		 * Scene API (RBAN, and the scene-wide solve of FPBDRigidsEvolutionGBF without the constraint graph).
 		 * Add all (active) constraints to the solver.
 		 */
 		virtual void AddConstraints() = 0;

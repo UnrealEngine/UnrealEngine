@@ -293,12 +293,18 @@ namespace Chaos
 		{
 			Reset(ConstraintContainer.NumConstraints());
 
+			if (!ConstraintContainer.GetCollisionsEnabled())
+			{
+				return;
+			}
+
 			for (FPBDCollisionConstraintHandle* ConstraintHandle : ConstraintContainer.GetConstraintHandles())
 			{
-				check(ConstraintHandle != nullptr);
-				FPBDCollisionConstraint& Constraint = ConstraintHandle->GetContact();
-
-				AddConstraint(Constraint);
+				// Same filter as the constraint graph: removed slots are null, and disabled and probe constraints are not solved
+				if ((ConstraintHandle != nullptr) && ConstraintHandle->IsEnabled() && !ConstraintHandle->IsProbe())
+				{
+					AddConstraint(ConstraintHandle->GetContact());
+				}
 			}
 		}
 

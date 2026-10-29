@@ -5,6 +5,7 @@
 #include "Chaos/Character/CharacterGroundConstraintContainer.h"
 #include "Chaos/Collision/SpatialAccelerationBroadPhase.h"
 #include "Chaos/Collision/SpatialAccelerationCollisionDetector.h"
+#include "Chaos/Evolution/ConstraintGroupSolver.h"
 #include "Chaos/Evolution/SolverBodyContainer.h"
 #include "Chaos/PBDCollisionConstraints.h"
 #include "Chaos/PBDRigidClustering.h"
@@ -301,6 +302,24 @@ namespace Chaos
 		UE_DEPRECATED(5.4, "Use Integrate(Dt)")
 		void Integrate(const TParticleView& InParticles, FReal Dt) { Integrate(Dt); }
 
+		/**
+		 * The number of constraint groups that the last step solved: the active island groups, or one group for the
+		 * scene-wide solve when p.Chaos.Solver.DisableIslandManager is set (zero without constraints).
+		 */
+		UE_INTERNAL CHAOS_API int32 GetNumActiveConstraintGroups() const;
+
+		/**
+		 * One of the constraint groups that the last step solved, for stats and debug draw. GroupIndex must be less than
+		 * GetNumActiveConstraintGroups().
+		 */
+		UE_INTERNAL CHAOS_API const Private::FPBDConstraintGroupSolver* GetActiveConstraintGroup(const int32 GroupIndex) const;
+
+		/**
+		 * The max number of serial constraint batches for the given ContainerId across the constraint groups that the last
+		 * step solved. Returns 0 if partitioning is disabled or no group has batches for the given container.
+		 */
+		UE_INTERNAL CHAOS_API int32 GetMaxSerialConstraintBatches(const int32 ContainerId) const;
+
 		// Internal used only
 		UE_INTERNAL virtual void WaitIntegrationComplete() override;
 
@@ -363,6 +382,17 @@ namespace Chaos
 #if CHAOS_EVOLUTION_COLLISION_TESTMODE
 		void TestModeResetCollisions();
 #endif
+
+	private:
+		// The scene-wide constraint solve that replaces the constraint graph and island manager when p.Chaos.Solver.DisableIslandManager is set
+		bool IsIslandManagerDisabled() const;
+		void OnIslandManagerDisabled();
+
+		// Build the constraint groups and solve them (if Dt > 0): the island groups, or the scene-wide solve when the island manager is disabled
+		void SolveConstraints(const FReal Dt);
+
+		// Whether the previous step ran without the island manager, to detect the transition
+		bool bWasIslandManagerDisabled;
 
 #if CHAOS_DEBUG_DRAW
 	public:

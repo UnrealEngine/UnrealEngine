@@ -143,11 +143,12 @@ namespace ChaosTest
 
 		TArray<FCharacterGroundConstraintHandle*> Constraints;
 
+		// The kinematic particle is the ground: the character of a constraint must have mass (see FCharacterGroundConstraintContainer::CanEvaluate)
 		Particles[0]->SetObjectStateLowLevel(EObjectStateType::Kinematic);
 
-		Constraints.Add(Container.AddConstraint(Settings[0], Data[0], Particles[0], Particles[1]));
-		Constraints.Add(Container.AddConstraint(Settings[0], Data[0], Particles[0], Particles[2]));
-		Constraints.Add(Container.AddConstraint(Settings[0], Data[0], Particles[0], Particles[3]));
+		Constraints.Add(Container.AddConstraint(Settings[0], Data[0], Particles[1], Particles[0]));
+		Constraints.Add(Container.AddConstraint(Settings[0], Data[0], Particles[2], Particles[0]));
+		Constraints.Add(Container.AddConstraint(Settings[0], Data[0], Particles[3], Particles[0]));
 		Constraints.Add(Container.AddConstraint(Settings[0], Data[0], Particles[1], Particles[4]));
 		Constraints.Add(Container.AddConstraint(Settings[0], Data[0], Particles[2], Particles[4]));
 		Constraints.Add(Container.AddConstraint(Settings[0], Data[0], Particles[2], Particles[5]));
@@ -193,11 +194,12 @@ namespace ChaosTest
 
 		TArray<FCharacterGroundConstraintHandle*> Constraints;
 
+		// The kinematic particle is the ground: the character of a constraint must have mass (see FCharacterGroundConstraintContainer::CanEvaluate)
 		Particles[0]->SetObjectStateLowLevel(EObjectStateType::Kinematic);
 
-		Constraints.Add(Container.AddConstraint(Settings[0], Data[0], Particles[0], Particles[1]));
-		Constraints.Add(Container.AddConstraint(Settings[0], Data[0], Particles[0], Particles[2]));
-		Constraints.Add(Container.AddConstraint(Settings[0], Data[0], Particles[0], Particles[3]));
+		Constraints.Add(Container.AddConstraint(Settings[0], Data[0], Particles[1], Particles[0]));
+		Constraints.Add(Container.AddConstraint(Settings[0], Data[0], Particles[2], Particles[0]));
+		Constraints.Add(Container.AddConstraint(Settings[0], Data[0], Particles[3], Particles[0]));
 		Constraints.Add(Container.AddConstraint(Settings[0], Data[0], Particles[1], Particles[2]));
 		Constraints.Add(Container.AddConstraint(Settings[0], Data[0], Particles[2], Particles[3]));
 		Constraints.Add(Container.AddConstraint(Settings[0], Data[0], Particles[1], Particles[4]));
@@ -249,12 +251,13 @@ namespace ChaosTest
 
 		TArray<FCharacterGroundConstraintHandle*> Constraints;
 
+		// The kinematic particle is the ground: the character of a constraint must have mass (see FCharacterGroundConstraintContainer::CanEvaluate)
 		Particles[0]->SetObjectStateLowLevel(EObjectStateType::Kinematic);
 
 		// Constraints with the ground
-		Constraints.Add(Container.AddConstraint(Settings[0], Data[0], Particles[0], Particles[1]));
-		Constraints.Add(Container.AddConstraint(Settings[0], Data[0], Particles[0], Particles[2]));
-		Constraints.Add(Container.AddConstraint(Settings[0], Data[0], Particles[0], Particles[3]));
+		Constraints.Add(Container.AddConstraint(Settings[0], Data[0], Particles[1], Particles[0]));
+		Constraints.Add(Container.AddConstraint(Settings[0], Data[0], Particles[2], Particles[0]));
+		Constraints.Add(Container.AddConstraint(Settings[0], Data[0], Particles[3], Particles[0]));
 		// Horizontal constraints
 		Constraints.Add(Container.AddConstraint(Settings[0], Data[0], Particles[1], Particles[2]));
 		Constraints.Add(Container.AddConstraint(Settings[0], Data[0], Particles[2], Particles[3]));

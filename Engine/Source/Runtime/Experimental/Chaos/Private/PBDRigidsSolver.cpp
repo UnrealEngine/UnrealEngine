@@ -3112,7 +3112,7 @@ TRACE_COUNTER_SET(ChaosTraceCounter_##Name, Value)
 
 		// Constraint counts
 		CHAOS_COUNTER_STAT(NumIslands, GetEvolution()->GetIslandManager().GetNumIslands());
-		CHAOS_COUNTER_STAT(NumIslandGroups, GetEvolution()->GetIslandGroupManager().GetNumActiveGroups());
+		CHAOS_COUNTER_STAT(NumIslandGroups, GetEvolution()->GetNumActiveConstraintGroups());
 		CHAOS_COUNTER_STAT(NumContacts, NumCollisionConstraints());
 		CHAOS_COUNTER_STAT(NumJoints, NumJointConstraints());
 		CHAOS_COUNTER_STAT(NumCharacterGroundConstraints, GetEvolution()->GetCharacterGroundConstraints().GetNumConstraints());
@@ -3139,12 +3139,12 @@ TRACE_COUNTER_SET(ChaosTraceCounter_##Name, Value)
 			const int32 SuspensionContainerId = GetEvolution()->GetSuspensionConstraints().GetContainerId();
 			const int32 CharacterGroundContainerId = GetEvolution()->GetCharacterGroundConstraints().GetContainerId();
 
-			const Private::FPBDIslandGroupManager& IslandGroupManager = GetEvolution()->GetIslandGroupManager();
-			CHAOS_COUNTER_STAT(NumCollisionColors, IslandGroupManager.GetMaxSerialConstraintBatches(CollisionContainerId));
-			CHAOS_COUNTER_STAT(NumLinearJointColors, IslandGroupManager.GetMaxSerialConstraintBatches(LinearJointContainerId));
-			CHAOS_COUNTER_STAT(NumNonLinearJointColors, IslandGroupManager.GetMaxSerialConstraintBatches(NonLinearJointContainerId));
-			CHAOS_COUNTER_STAT(NumSuspensionConstraintColors, IslandGroupManager.GetMaxSerialConstraintBatches(SuspensionContainerId));
-			CHAOS_COUNTER_STAT(NumCharacterGroundConstraintColors, IslandGroupManager.GetMaxSerialConstraintBatches(CharacterGroundContainerId));
+			const FPBDRigidsEvolution& Evolution = *GetEvolution();
+			CHAOS_COUNTER_STAT(NumCollisionColors, Evolution.GetMaxSerialConstraintBatches(CollisionContainerId));
+			CHAOS_COUNTER_STAT(NumLinearJointColors, Evolution.GetMaxSerialConstraintBatches(LinearJointContainerId));
+			CHAOS_COUNTER_STAT(NumNonLinearJointColors, Evolution.GetMaxSerialConstraintBatches(NonLinearJointContainerId));
+			CHAOS_COUNTER_STAT(NumSuspensionConstraintColors, Evolution.GetMaxSerialConstraintBatches(SuspensionContainerId));
+			CHAOS_COUNTER_STAT(NumCharacterGroundConstraintColors, Evolution.GetMaxSerialConstraintBatches(CharacterGroundContainerId));
 		}
 		else
 		{
@@ -3343,24 +3343,29 @@ TRACE_COUNTER_SET(ChaosTraceCounter_##Name, Value)
 #if CHAOS_DEBUG_DRAW
 		QUICK_SCOPE_CYCLE_COUNTER(SolverDebugDraw);
 
-		// The island group solvers cache the constraints of this step. The draw runs here, before the disable update
+		// The constraint group solvers cache the constraints of this step. The draw runs here, before the disable update
 		// and clustering free constraints and particles that the group solvers still point to.
 		if (ChaosSolverDebugDrawConstraintColor != -1)
 		{
-			const Private::FPBDIslandGroupManager& IslandGroupManager = GetEvolution()->GetIslandGroupManager();
+			TArray<const Private::FPBDConstraintGroupSolver*> ConstraintGroups;
+			ConstraintGroups.Reserve(GetEvolution()->GetNumActiveConstraintGroups());
+			for (int32 GroupIndex = 0; GroupIndex < GetEvolution()->GetNumActiveConstraintGroups(); ++GroupIndex)
+			{
+				ConstraintGroups.Add(GetEvolution()->GetActiveConstraintGroup(GroupIndex));
+			}
 			const int32 ColorFilter = ChaosSolverDebugDrawConstraintColorFilter;
 
 			if (ChaosSolverDebugDrawConstraintColor == -2)
 			{
-				DebugDraw::DrawConstraintColors(FRigidTransform3(), IslandGroupManager, GetEvolution()->GetCollisionConstraints().GetContainerId(), ColorFilter, &ChaosSolverDebugDebugDrawSettings);
-				DebugDraw::DrawConstraintColors(FRigidTransform3(), IslandGroupManager, GetEvolution()->GetJointCombinedConstraints().LinearConstraints.GetContainerId(), ColorFilter, &ChaosSolverDebugDebugDrawSettings);
-				DebugDraw::DrawConstraintColors(FRigidTransform3(), IslandGroupManager, GetEvolution()->GetJointCombinedConstraints().NonLinearConstraints.GetContainerId(), ColorFilter, &ChaosSolverDebugDebugDrawSettings);
-				DebugDraw::DrawConstraintColors(FRigidTransform3(), IslandGroupManager, GetEvolution()->GetSuspensionConstraints().GetContainerId(), ColorFilter, &ChaosSolverDebugDebugDrawSettings);
-				DebugDraw::DrawConstraintColors(FRigidTransform3(), IslandGroupManager, GetEvolution()->GetCharacterGroundConstraints().GetContainerId(), ColorFilter, &ChaosSolverDebugDebugDrawSettings);
+				DebugDraw::DrawConstraintColors(FRigidTransform3(), ConstraintGroups, GetEvolution()->GetCollisionConstraints().GetContainerId(), ColorFilter, &ChaosSolverDebugDebugDrawSettings);
+				DebugDraw::DrawConstraintColors(FRigidTransform3(), ConstraintGroups, GetEvolution()->GetJointCombinedConstraints().LinearConstraints.GetContainerId(), ColorFilter, &ChaosSolverDebugDebugDrawSettings);
+				DebugDraw::DrawConstraintColors(FRigidTransform3(), ConstraintGroups, GetEvolution()->GetJointCombinedConstraints().NonLinearConstraints.GetContainerId(), ColorFilter, &ChaosSolverDebugDebugDrawSettings);
+				DebugDraw::DrawConstraintColors(FRigidTransform3(), ConstraintGroups, GetEvolution()->GetSuspensionConstraints().GetContainerId(), ColorFilter, &ChaosSolverDebugDebugDrawSettings);
+				DebugDraw::DrawConstraintColors(FRigidTransform3(), ConstraintGroups, GetEvolution()->GetCharacterGroundConstraints().GetContainerId(), ColorFilter, &ChaosSolverDebugDebugDrawSettings);
 			}
 			else if (ChaosSolverDebugDrawConstraintColor >= 0)
 			{
-				DebugDraw::DrawConstraintColors(FRigidTransform3(), IslandGroupManager, ChaosSolverDebugDrawConstraintColor, ColorFilter, &ChaosSolverDebugDebugDrawSettings);
+				DebugDraw::DrawConstraintColors(FRigidTransform3(), ConstraintGroups, ChaosSolverDebugDrawConstraintColor, ColorFilter, &ChaosSolverDebugDebugDrawSettings);
 			}
 		}
 #endif

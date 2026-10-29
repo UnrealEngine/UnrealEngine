@@ -268,9 +268,9 @@ namespace Chaos
 		CHAOS_API void SetConstraintEnabled(int32 ConstraintIndex, bool bEnabled);
 		bool IsConstraintEnabled(int32 ConstraintIndex) const { check(ConstraintIndex < NumConstraints()); return Constraints[ConstraintIndex]->IsEnabled(); }
 
-	private:
-		CHAOS_API bool CanEvaluate(const FCharacterGroundConstraintHandle* Constraint) const;
+		UE_INTERNAL bool CanEvaluate(const FCharacterGroundConstraintHandle* Constraint) const;
 
+	private:
 		TObjectPool<FCharacterGroundConstraintHandle> ConstraintPool;
 		TArray<FCharacterGroundConstraintHandle*> Constraints;
 	};

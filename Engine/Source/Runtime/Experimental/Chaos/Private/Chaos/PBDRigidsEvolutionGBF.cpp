@@ -2,6 +2,7 @@
 #include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/Collision/SimSweep.h"
 #include "Chaos/Defines.h"
+#include "Chaos/Evolution/ConstraintGroupSolverTasks.h"
 #include "Chaos/Evolution/SolverBodyContainer.h"
 #include "Chaos/Framework/HashMappedArray.h"
 #include "Chaos/Framework/Parallel.h"
@@ -89,6 +90,16 @@ namespace Chaos
 		bool DoTransferJointConstraintCollisions = true;
 		FAutoConsoleVariableRef CVarDoTransferJointConstraintCollisions(TEXT("p.Chaos.Solver.Joint.TransferCollisions"), DoTransferJointConstraintCollisions, TEXT("Allows joints to apply collisions to the parent from the child when the Joints TransferCollisionScale is not 0 [def:true]"));
 
+		bool bChaosSolverDisableIslandManager = false;
+		FAutoConsoleVariableRef CVarChaosSolverDisableIslandManager(TEXT("p.Chaos.Solver.DisableIslandManager"), bChaosSolverDisableIslandManager,
+			TEXT("Skip the constraint graph and the island manager and solve every constraint in one scene-wide group.\n")
+			TEXT("Limitations: no sleeping or disabling (every sleeping particle and constraint is woken when the cvar is enabled; an explicit sleep request persists until an explicit wake);\n")
+			TEXT("no shock propagation; per-particle solver iteration overrides are ignored (the evolution defaults are used);\n")
+			TEXT("a resimulation solves every constraint, while the island path skips islands without a desynced or FullResim particle (no difference when every dynamic particle is FullResim, e.g. without bubble resim);\n")
+			TEXT("all \"p.Chaos.Solver.ConstraintGroups.<CVarName>\" are used even if the island manager is disabled (p.Chaos.Solver.DisableIslandManager 1);\n")
+			TEXT("the SIMD collision solver (p.Chaos.Solver.Collision.SolverType 1) falls back to the Gauss-Seidel solver; solver stats and the constraint color debug draw report one group, constraint graph and island debug draw are empty.\n")
+			TEXT("Can be toggled at runtime; the constraint graph is rebuilt from the current constraints when the cvar is disabled again. [def:false]"));
+		 
 		int32 TransferCollisionsLimit = INT_MAX;
 		FAutoConsoleVariableRef CVarTransferCollisionsMultiply(TEXT("p.Chaos.Solver.Joint.TransferCollisionsLimit"), TransferCollisionsLimit, TEXT("Maximum number of constraints that are allowed to transfer to the parent. Lowering this will improve performance but reduce accuracy. [def:INT_MAX]"));
 
@@ -525,8 +536,167 @@ void FPBDRigidsEvolutionGBF::UpdateCollisionSolverType()
 			IslandGroupManager.RemoveConstraintContainer(CollisionConstraints);
 			CollisionConstraints.SetSolverType(CollisionSolverType);
 			IslandGroupManager.AddConstraintContainer(CollisionConstraints, ChaosSolverCollisionPriority);
+
+			// The scene-wide solve runs the batched gather/scatter task pipeline of the island groups, which needs the ranged
+			// solver API that only the group solvers implement. The SIMD collision solver is the exception: it packs the
+			// constraints of each island into a SIMD lane and cannot take a whole container, so the Gauss-Seidel scene solver
+			// stands in for it (this also covers the A/B testing solver, which wraps a SIMD solver).
+			if (CollisionSolverType == Private::ECollisionSolverType::GaussSeidelSimd)
+			{
+				SceneConstraintSolver.SetConstraintSolver(CollisionConstraints.GetContainerId(), CollisionConstraints.CreateSceneSolver(ChaosSolverCollisionPriority));
+			}
+			else
+			{
+				SceneConstraintSolver.SetConstraintSolver(CollisionConstraints.GetContainerId(), CollisionConstraints.CreateGroupSolver(ChaosSolverCollisionPriority));
+			}
 		}
 	}
+}
+
+bool FPBDRigidsEvolutionGBF::IsIslandManagerDisabled() const
+{
+	return CVars::bChaosSolverDisableIslandManager;
+}
+
+void FPBDRigidsEvolutionGBF::OnIslandManagerDisabled()
+{
+	// Only the island manager wakes particles on contact, so every sleeping particle is woken now (same steps as FPBDIslandManager::WakeUpParticles)
+	TArray<FGeometryParticleHandle*> ParticlesToWake;
+	for (FTransientPBDRigidParticleHandle& Rigid : Particles.GetNonDisabledDynamicView())
+	{
+		if (Rigid.IsSleeping())
+		{
+			ParticlesToWake.Add(Rigid.Handle());
+		}
+	}
+	if (!ParticlesToWake.IsEmpty())
+	{
+		Particles.ActivateParticles(ParticlesToWake);
+		for (FGeometryParticleHandle* Particle : ParticlesToWake)
+		{
+			if (FPBDRigidParticleHandle* Rigid = Particle->CastToRigidParticle())
+			{
+				Rigid->SetSleepCounter(0);
+			}
+			for (const TUniquePtr<FPerShapeData>& Shape : Particle->ShapesArray())
+			{
+				Shape->UpdateLeafWorldTransform(Particle);
+			}
+		}
+	}
+
+	// Some constraints of the sleeping islands keep their own sleep state (e.g., collision midphases, null constraints) and only the island manager clears it.
+	// The solvers skip sleeping constraints, sleeping midphases are never pruned, and a rebuilt graph rejects a sleeping constraint as a new edge.
+	// Awake islands are visited too: with partial island sleep they can hold sleeping constraints, also after the island switched back to full island sleep.
+	// We traverse all constraints via islands to make sure we will not miss any custom constraints which can store their own sleep state.
+	const int32 NumIslands = GetIslandManager().GetNumIslands();
+	const int32 NumGraphContainers = GetIslandManager().GetNumConstraintContainers();
+	for (int32 IslandIndex = 0; IslandIndex < NumIslands; ++IslandIndex)
+	{
+		Private::FPBDIsland* Island = GetIslandManager().GetIsland(IslandIndex);
+		for (int32 ContainerId = 0; ContainerId < NumGraphContainers; ++ContainerId)
+		{
+			for (Private::FPBDIslandConstraint* Edge : Island->GetConstraints(ContainerId))
+			{
+				if (Edge->GetConstraint()->IsSleeping())
+				{
+					Edge->GetConstraint()->SetIsSleeping(false);
+				}
+			}
+		}
+	}
+
+	// Must run before PruneExpiredItems in this step: pruned midphases free constraints that the graph edges still reference
+	GetIslandManager().Reset();
+}
+
+void FPBDRigidsEvolutionGBF::SolveConstraints(const FReal Dt)
+{
+	// bWasIslandManagerDisabled already holds the setting of this step (see AdvanceOneTimeStepImpl).
+	// The groups are built (or the scene-wide solver reset) in every step, also without a solve, so stats and debug draw never read stale constraints.
+	if (!bWasIslandManagerDisabled)
+	{
+		{
+			SCOPE_CYCLE_COUNTER(STAT_Evolution_BuildGroups);
+			CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver_BuildGroups);
+
+			IslandGroupManager.SetIterationSettings(GetIterationSettings());
+
+			// Assign all islands to a set of groups. Each group is solved in parallel with the others.
+			// If we are resimulating, only build island groups for islands that require to be simulated based of particles sync state and resim type
+			IslandGroupManager.BuildGroups(bIsResim);
+		}
+
+		if (Dt > 0)
+		{
+			SCOPE_CYCLE_COUNTER(STAT_Evolution_ParallelSolve);
+			CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver_PerIslandSolve);
+
+			IslandGroupManager.Solve(Dt);
+		}
+	}
+	else
+	{
+		SceneConstraintSolver.SetIterationSettings(GetIterationSettings());
+		SceneConstraintSolver.Reset();
+
+		if (Dt <= 0 || NumConstraints() == 0)
+		{
+			return;
+		}
+
+		SCOPE_CYCLE_COUNTER(STAT_Evolution_ParallelSolve);
+		CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver_PerIslandSolve);
+		SCOPE_CYCLE_COUNTER(STAT_SolveConstraints);
+
+		const int32 NumSolveGroups = Private::FConstraintGroupSolveParallelism::ComputeNumSolveGroups(Private::FConstraintGroupSolveParallelism::ComputeNumWorkerThreads());
+		if (Private::FConstraintGroupSolveParallelism::UseTaskSolve(NumSolveGroups))
+		{
+			// The batched gather/solve/scatter task pipeline of FPBDIslandGroupManager::SolveParallelTasks, for one group that
+			// holds the whole scene. The task count targets are sized as for the island groups so that gather and scatter run
+			// as wide as the worker count. The body count is an estimate (the solver bodies are only known after
+			// AddConstraintsAndBodies) and only affects the batch sizes.
+			const Private::FConstraintGroupSolveTaskTargets TaskTargets = Private::FConstraintGroupSolveParallelism::ComputeTaskTargets(
+				Particles.GetActiveParticlesView().Num(), NumConstraints(), NumSolveGroups);
+
+			Private::SolveConstraintGroupWithTasks(SceneConstraintSolver, Dt, TaskTargets);
+		}
+		else
+		{
+			// Same serial path and stats as FPBDIslandGroupManager::SolveSerial
+			Private::SolveConstraintGroupSerial(SceneConstraintSolver, Dt);
+		}
+	}
+}
+
+int32 FPBDRigidsEvolutionGBF::GetNumActiveConstraintGroups() const
+{
+	if (bWasIslandManagerDisabled)
+	{
+		return (SceneConstraintSolver.GetNumSolverConstraints() > 0) ? 1 : 0;
+	}
+	return IslandGroupManager.GetNumActiveGroups();
+}
+
+const Private::FPBDConstraintGroupSolver* FPBDRigidsEvolutionGBF::GetActiveConstraintGroup(const int32 GroupIndex) const
+{
+	check((GroupIndex >= 0) && (GroupIndex < GetNumActiveConstraintGroups()));
+	if (bWasIslandManagerDisabled)
+	{
+		return &SceneConstraintSolver;
+	}
+	return IslandGroupManager.GetGroup(GroupIndex);
+}
+
+int32 FPBDRigidsEvolutionGBF::GetMaxSerialConstraintBatches(const int32 ContainerId) const
+{
+	int32 MaxBatches = 0;
+	const int32 NumGroups = GetNumActiveConstraintGroups();
+	for (int32 GroupIndex = 0; GroupIndex < NumGroups; ++GroupIndex)
+	{
+		MaxBatches = FMath::Max(MaxBatches, GetActiveConstraintGroup(GroupIndex)->GetNumSerialConstraintBatches(ContainerId));
+	}
+	return MaxBatches;
 }
 
 void FPBDRigidsEvolutionGBF::AdvanceOneTimeStepImpl(const FReal Dt, const FSubStepInfo& SubStepInfo)
@@ -558,6 +728,15 @@ void FPBDRigidsEvolutionGBF::AdvanceOneTimeStepImpl(const FReal Dt, const FSubSt
 
 	// Update the collision solver type (used to support runtime comparisons of solver types for debugging/testing)
 	UpdateCollisionSolverType();
+
+	// Read the cvar once so a change during the step cannot split it between the two paths. The transition runs
+	// before Integrate so the woken particles move and collide in this step.
+	const bool bIsIslandManagerDisabled = IsIslandManagerDisabled();
+	if (bIsIslandManagerDisabled && !bWasIslandManagerDisabled)
+	{
+		OnIslandManagerDisabled();
+	}
+	bWasIslandManagerDisabled = bIsIslandManagerDisabled;
 
 #if CHAOS_EVOLUTION_COLLISION_TESTMODE
 	{
@@ -694,18 +873,23 @@ void FPBDRigidsEvolutionGBF::AdvanceOneTimeStepImpl(const FReal Dt, const FSubSt
 		CollisionConstraints.ApplyCollisionModifier(*CollisionModifiers, Dt);
 	}
 
+	if (!bIsIslandManagerDisabled)
 	{
-		SCOPE_CYCLE_COUNTER(STAT_Evolution_CreateConstraintGraph);
-		CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver_CreateConstraintGraph);
-		CreateConstraintGraph();
+		{
+			SCOPE_CYCLE_COUNTER(STAT_Evolution_CreateConstraintGraph);
+			CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver_CreateConstraintGraph);
+			CreateConstraintGraph();
+		}
+		{
+			SCOPE_CYCLE_COUNTER(STAT_Evolution_CreateIslands);
+			CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver_CreateIslands);
+			CreateIslands();
+		}
 	}
 	{
-		SCOPE_CYCLE_COUNTER(STAT_Evolution_CreateIslands);
-		CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver_CreateIslands);
-		CreateIslands();
-	}
-	{
-		// Once the graph is built (constraints are removed/added) we can destroy any collision that are not required
+		// Destroy the midphases that collision detection did not use this tick. With the island manager this must follow the
+		// graph update, which removes the expired collisions from the graph. Without it the graph is empty and no midphase
+		// sleeps, so only the use in this tick decides.
 		SCOPE_CYCLE_COUNTER(STAT_Evolution_PruneCollisions);
 		CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver_PruneCollisions);
 		CollisionConstraints.GetConstraintAllocator().PruneExpiredItems();
@@ -731,30 +915,10 @@ void FPBDRigidsEvolutionGBF::AdvanceOneTimeStepImpl(const FReal Dt, const FSubSt
 		CVD_TRACE_PARTICLES_SOA(Particles, &Clustering);
 	}
 
-	// Assign all islands to a set of groups. Each group is solved in parallel with the others.
-	{
-		SCOPE_CYCLE_COUNTER(STAT_Evolution_BuildGroups);
-		CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver_BuildGroups);
+	SolveConstraints(Dt);
 
-		// If we are resimulating, only build island groups for islands that require to be simulated based of particles sync state and resim type
-		IslandGroupManager.BuildGroups(bIsResim);
-	}
-
-
-	TArray<bool> SleepedIslands;
-	SleepedIslands.SetNum(GetIslandManager().GetNumIslands());
-	TArray<TArray<FPBDRigidParticleHandle*>> DisabledParticles;
-	DisabledParticles.SetNum(GetIslandManager().GetNumIslands());
 	if(Dt > 0)
 	{
-		// Solve all the constraints
-		{
-			SCOPE_CYCLE_COUNTER(STAT_Evolution_ParallelSolve);
-			CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver_PerIslandSolve);
-
-			IslandGroupManager.Solve(Dt);
-		}
-
 		// Post-solve CCD fixup to prevent the constraint solve from pushing CCD objects our of the world
 		{
 			SCOPE_CYCLE_COUNTER(STAT_Evolution_CCDCorrection);
@@ -796,13 +960,14 @@ void FPBDRigidsEvolutionGBF::AdvanceOneTimeStepImpl(const FReal Dt, const FSubSt
 		}
 	}
 
+	if (!bIsIslandManagerDisabled)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_Evolution_DeactivateSleep);
 		CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver_DeactivateSleep);
 
 		// Put any stationary islands to sleep (based on material settings)
 		GetIslandManager().UpdateSleep(Dt);
-		
+
 		// Disable stationary particles (based on material settings)
 		GetIslandManager().UpdateDisable([this](FPBDRigidParticleHandle* Rigid) { DisableParticle(Rigid); });
 	}
@@ -820,6 +985,7 @@ void FPBDRigidsEvolutionGBF::AdvanceOneTimeStepImpl(const FReal Dt, const FSubSt
 		ParticleUpdatePosition(Particles.GetDirtyParticlesView(), Dt);
 	}
 
+	if (!bIsIslandManagerDisabled)
 	{
 		CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver_IslandEndTick);
 		QUICK_SCOPE_CYCLE_COUNTER(Chaos_IslandsEndTick);
@@ -1396,6 +1562,7 @@ FPBDRigidsEvolutionGBF::FPBDRigidsEvolutionGBF(
 	, CCDManager()
 	, bIsDeterministic(false)
 	, InertiaConditioningEpoch(-1)
+	, bWasIslandManagerDisabled(false)
 {
 	SetNumPositionIterations(DefaultNumPositionIterations);
 	SetNumVelocityIterations(DefaultNumVelocityIterations);
@@ -1427,6 +1594,10 @@ FPBDRigidsEvolutionGBF::FPBDRigidsEvolutionGBF(
 	{
 		GravityForces.Apply(HandleIn, Dt);
 	});
+
+	// AddConstraintContainer creates the group solvers of the scene-wide solve, which the SIMD collision solver does not
+	// implement. Only UpdateCollisionSolverType changes the solver type, and it replaces the scene-wide collision solver.
+	check(CollisionConstraints.GetSolverType() != Private::ECollisionSolverType::GaussSeidelSimd);
 
 	AddConstraintContainer(SuspensionConstraints, ChaosSolverSuspensionPriority);
 	AddConstraintContainer(CollisionConstraints, ChaosSolverCollisionPriority);

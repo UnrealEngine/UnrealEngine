@@ -142,8 +142,29 @@ namespace Chaos
 
 		virtual void AddConstraints() override final
 		{
-			// This solver container is for use with the constraint graph. It will not call this function.
-			ensure(false);
+			// Scene-wide solve without the constraint graph (FPBDRigidsEvolutionGBF::SolveConstraints). Adds the constraints the
+			// island manager would put in the graph: enabled, awake, not self-referencing, and with at least one dynamic or sleeping
+			// particle (see FPBDIslandManager::AddContainerConstraints and FPBDIslandManager::CreateGraphEdge)
+			Reset(ConstraintContainer.GetNumConstraints());
+
+			for (FConstraintHandle* ConstraintHandle : ConstraintContainer.GetConstraintHandles())
+			{
+				if ((ConstraintHandle == nullptr) || !ConstraintHandle->IsEnabled() || ConstraintHandle->IsSleeping())
+				{
+					continue;
+				}
+
+				// A particle may be null (e.g., a position constraint attaches one particle to a world-space target)
+				const FParticlePair ConstrainedParticles = ConstraintHandle->GetConstrainedParticles();
+				const bool bIsSelfReferencing = (ConstrainedParticles[0] == ConstrainedParticles[1]);
+				const bool bIsDynamic0 = (ConstrainedParticles[0] != nullptr) && FConstGenericParticleHandle(ConstrainedParticles[0])->IsDynamic();
+				const bool bIsDynamic1 = (ConstrainedParticles[1] != nullptr) && FConstGenericParticleHandle(ConstrainedParticles[1])->IsDynamic();
+				if (!bIsSelfReferencing && (bIsDynamic0 || bIsDynamic1))
+				{
+					// We only ever hold handles from our container (asserts in non-shipping)
+					ConstraintIndices.Add(ConstraintHandle->AsUnsafe<FIndexedConstraintHandle>()->GetConstraintIndex());
+				}
+			}
 		}
 
 		virtual void AddConstraints(const TArrayView<Private::FPBDIslandConstraint*>& IslandConstraints) override final

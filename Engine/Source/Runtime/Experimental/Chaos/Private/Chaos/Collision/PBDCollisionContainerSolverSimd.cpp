@@ -342,8 +342,10 @@ namespace Chaos
 
 		void FPBDCollisionContainerSolverSimd::AddConstraints()
 		{
-			// Not supported with RBAN (requires islands)
-			check(false);
+			// Not supported without islands: each SIMD lane holds the constraints of one island so that no body is shared between
+			// lanes. RBAN and the scene-wide solve of FPBDRigidsEvolutionGBF use the Gauss-Seidel solver instead
+			// (see FPBDCollisionConstraints::CreateSceneSolver and FPBDRigidsEvolutionGBF::UpdateCollisionSolverType).
+			checkf(false, TEXT("The SIMD collision solver requires islands. Use the Gauss-Seidel solver for a scene-wide solve."));
 		}
 
 		void FPBDCollisionContainerSolverSimd::AddConstraints(const TArrayView<Private::FPBDIslandConstraint*>& IslandConstraints)

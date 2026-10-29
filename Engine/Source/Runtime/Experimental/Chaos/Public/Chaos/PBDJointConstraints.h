@@ -444,6 +444,9 @@ namespace Private
 
 		void SetUseLinearSolver(const bool bUseLinearSolverIn) { bUseLinearSolver = bUseLinearSolverIn; }
 
+		// Whether the constraint belongs in the constraint graph: enabled, two valid particles that are not disabled, and at least one dynamic particle
+		UE_INTERNAL CHAOS_API bool ShouldBeInGraph(const int32 ConstraintIndex) const;
+
 	private:
 		friend class FPBDJointConstraintHandle;
 
@@ -454,8 +457,6 @@ namespace Private
 		
 		CHAOS_API void ColorConstraints();
 		CHAOS_API void SortConstraints();
-
-		CHAOS_API bool ShouldBeInGraph(const int32 ConstraintIndex) const;
 
 		CHAOS_API void ApplyPlasticityLimits(const int32 ConstraintIndex, const FSolverBody& SolverBody0, const FSolverBody& SolverBody1);
 

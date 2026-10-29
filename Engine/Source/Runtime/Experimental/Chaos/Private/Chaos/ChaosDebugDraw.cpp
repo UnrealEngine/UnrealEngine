@@ -17,7 +17,8 @@
 #include "Chaos/ImplicitObjectScaled.h"
 #include "Chaos/ImplicitObjectTransformed.h"
 #include "Chaos/ImplicitObjectUnion.h"
-#include "Chaos/Island/IslandGroupManager.h"
+#include "Chaos/Evolution/ConstraintGroupSolver.h"
+#include "Chaos/Island/IslandManager.h"
 #include "Chaos/Levelset.h"
 #include "Chaos/Particle/ParticleUtilities.h"
 #include "Chaos/ParticleHandle.h"
@@ -2590,7 +2591,7 @@ namespace Chaos
 			}
 		}
 
-		void DrawConstraintColorsImpl(const FRigidTransform3& SpaceTransform, const Private::FPBDIslandGroupManager& IslandGroupManager, const int32 ContainerId, const int32 ColorFilter, const FChaosDebugDrawSettings& Settings)
+		void DrawConstraintColorsImpl(const FRigidTransform3& SpaceTransform, TConstArrayView<const Private::FPBDConstraintGroupSolver*> Groups, const int32 ContainerId, const int32 ColorFilter, const FChaosDebugDrawSettings& Settings)
 		{
 			const FRealSingle SphereRadius = Settings.DrawScale * 20.0f;
 			const uint8 DrawPriority = uint8(Settings.DrawPriority);
@@ -2598,9 +2599,10 @@ namespace Chaos
 			const float LifeTime = -1.0f;
 
 			TArray<const FGeometryParticleHandle*> Particles;
-			for (int32 GroupIndex = 0; GroupIndex < IslandGroupManager.GetNumActiveGroups(); ++GroupIndex)
+			for (const Private::FPBDConstraintGroupSolver* Group : Groups)
 			{
-				const TConstArrayView<TArray<int32>> BatchStartIndices = IslandGroupManager.GetConstraintsBatchIndices(GroupIndex, ContainerId);
+				check(Group);
+				const TConstArrayView<TArray<int32>> BatchStartIndices = Group->GetConstraintsBatchIndices(ContainerId);
 				const int32 NumColors = BatchStartIndices.Num();
 				if (NumColors == 0)
 				{
@@ -2608,7 +2610,7 @@ namespace Chaos
 				}
 
 				// 2 particles per constraint, in the color-sorted constraint order.
-				IslandGroupManager.GetAllConstrainedParticles(GroupIndex, ContainerId, Particles);
+				Group->GetAllConstrainedParticles(ContainerId, Particles);
 				const int32 NumConstraints = Particles.Num() / 2;
 				if (NumConstraints == 0)
 				{
@@ -2658,11 +2660,11 @@ namespace Chaos
 			}
 		}
 
-		void DrawConstraintColors(const FRigidTransform3& SpaceTransform, const Private::FPBDIslandGroupManager& IslandGroupManager, const int32 ContainerId, const int32 ColorFilter, const FChaosDebugDrawSettings* Settings)
+		void DrawConstraintColors(const FRigidTransform3& SpaceTransform, TConstArrayView<const Private::FPBDConstraintGroupSolver*> Groups, const int32 ContainerId, const int32 ColorFilter, const FChaosDebugDrawSettings* Settings)
 		{
 			if (FDebugDrawQueue::IsDebugDrawingEnabled())
 			{
-				DrawConstraintColorsImpl(SpaceTransform, IslandGroupManager, ContainerId, ColorFilter, GetChaosDebugDrawSettings(Settings));
+				DrawConstraintColorsImpl(SpaceTransform, Groups, ContainerId, ColorFilter, GetChaosDebugDrawSettings(Settings));
 			}
 		}
 
