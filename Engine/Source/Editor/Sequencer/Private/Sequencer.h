@@ -889,6 +889,7 @@ public:
 	virtual void SetLocalTimeDirectly(FFrameTime NewTime, bool bEvaluate = true) override;
 	virtual FFrameTime GetLastEvaluatedLocalTime() const override;
 	virtual void SetGlobalTime(FFrameTime Time, bool bEvaluate = true) override;
+	virtual void EvaluateGlobalTime(FFrameTime NewTime, EMovieScenePlayerStatus::Type InStatus, bool bHasJumped) override;
 	virtual void PlayTo(FMovieSceneSequencePlaybackParams PlaybackParams) override;
 	virtual void SnapSequencerTime(FFrameTime& InOutScrubTime) override;
 	virtual void RestorePlaybackSpeed() override;
@@ -1801,6 +1802,12 @@ private:
 
 	/** When true, sequence will be forcefully evaluated on the next tick */
 	bool bNeedsEvaluate;
+
+	/** Incremented by SetPlaybackStatus, so EvaluateGlobalTime can tell whether its evaluation changed the status */
+	uint32 PlaybackStatusChangeCount = 0;
+
+	/** Global time EvaluateGlobalTime last moved to, so its next continuous sweep can exclude it again after Tick resets the play position */
+	TOptional<FFrameTime> LastEvaluateGlobalTime;
 
 	bool bIsDraggingPlaybackRange = false;
 	bool bPlaybackRangeChangedDuringDrag = false;

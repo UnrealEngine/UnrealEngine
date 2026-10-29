@@ -1109,6 +1109,42 @@ void FSequencer::Tick(float InDeltaTime)
 	using namespace UE::MovieScene;
 	using namespace UE::Sequencer;
 
+	TSharedPtr<FSharedViewModelData> SharedModelData = ViewModel->GetRootModel()->GetSharedData();
+	if (SharedModelData)
+	{
+		SharedModelData->ReportLatentHierarchicalOperations();
+	}
+
+	// This must run even while suspended: the implicit defer scope belongs to the change handler every Sequencer shares,
+	// and only Sequencer ticks close it. Left open, every signed object in the editor would defer its change broadcasts.
+	{
+		FViewModelHierarchyOperation Operation(GetViewModel()->GetRootSequenceModel()->GetSharedData());
+		UMovieSceneSignedObject::ResetImplicitScopedModifyDefer();
+	}
+
+	// The rest of the tick is skipped, not just evaluation: playback would otherwise keep advancing unevaluated, and tree
+	// refreshes cycle the playback status through Stopped, which pushes Sequencer state onto every level viewport.
+	if (IsEvaluationSuspended())
+	{
+		bWasEvaluationSuspended = true;
+		return;
+	}
+
+	if (bWasEvaluationSuspended)
+	{
+		bWasEvaluationSuspended = false;
+
+		// Whatever drove the world while this Sequencer was held may have left its objects in a different state
+		bNeedsEvaluate = true;
+
+		// Wall-clock time controllers kept counting while suspended and would jump playback over the whole suspension,
+		// firing every key in between. Re-anchor them so playback continues from where it was held.
+		if (PlaybackState == EMovieScenePlayerStatus::Playing)
+		{
+			TimeController->Reset(GetGlobalTime());
+		}
+	}
+
 	static bool bEnableRefCountCheck = true;
 
 	if (!FSlateApplication::Get().AnyMenusVisible())
@@ -1120,17 +1156,6 @@ void FSequencer::Tick(float InDeltaTime)
 		}
 	}
 
-	TSharedPtr<FSharedViewModelData> SharedModelData = ViewModel->GetRootModel()->GetSharedData();
-	if (SharedModelData)
-	{
-		SharedModelData->ReportLatentHierarchicalOperations();
-	}
-
-	{
-		FViewModelHierarchyOperation Operation(GetViewModel()->GetRootSequenceModel()->GetSharedData());
-		UMovieSceneSignedObject::ResetImplicitScopedModifyDefer();
-	}
-	
 	if (bNeedsInvalidateCachedData)
 	{
 		InvalidateCachedData();
@@ -3876,6 +3901,45 @@ void FSequencer::SetGlobalTime(FFrameTime NewTime, bool bEvaluate)
 	CancelAutoScrub();
 }
 
+void FSequencer::EvaluateGlobalTime(FFrameTime NewTime, EMovieScenePlayerStatus::Type InStatus, bool bHasJumped)
+{
+	using namespace UE::MovieScene;
+	using namespace UE::Sequencer;
+
+	// Cancelling sets Stopped; do it before capturing the status to restore so it cannot overwrite one kept from the evaluation
+	CancelAutoScrub();
+
+	NewTime = ConvertFrameTime(NewTime, GetRootTickResolution(), PlayPosition.GetInputRate());
+	if (PlayPosition.GetEvaluationType() == EMovieSceneEvaluationType::FrameLocked)
+	{
+		NewTime = NewTime.FloorToFrame();
+	}
+
+	RootToWarpedLocalTransform.TransformTime(PlayPosition.GetCurrentPosition(), FTransformTimeParams().HarvestBreadcrumbs(CurrentTimeBreadcrumbs).IgnoreClamps());
+
+	// Tick resets the play position of a Sequencer that is not playing, which would make this sweep include the previously
+	// evaluated time again and fire its keys twice. Restore the exclusive start when nothing else has moved the time since.
+	if (!bHasJumped && !PlayPosition.GetLastPlayEvalPostition().IsSet() && LastEvaluateGlobalTime == PlayPosition.GetCurrentPosition())
+	{
+		PlayPosition.PlayTo(PlayPosition.GetCurrentPosition());
+	}
+
+	const FMovieSceneEvaluationRange EvalRange = bHasJumped ? PlayPosition.JumpTo(NewTime) : PlayPosition.PlayTo(NewTime);
+	LastEvaluateGlobalTime = PlayPosition.GetCurrentPosition();
+
+	// EvaluateInternal reads the status from PlaybackState. Swapping it directly skips SetPlaybackStatus's side effects.
+	const EMovieScenePlayerStatus::Type PreviousStatus = PlaybackState;
+	const uint32 PreviousStatusChangeCount = PlaybackStatusChangeCount;
+	PlaybackState = InStatus;
+	EvaluateInternal(EvalRange, bHasJumped);
+
+	// Keep a status set during evaluation, such as by an event that pauses, stops, or plays, along with its side effects
+	if (PlaybackStatusChangeCount == PreviousStatusChangeCount)
+	{
+		PlaybackState = PreviousStatus;
+	}
+}
+
 void FSequencer::PlayTo(FMovieSceneSequencePlaybackParams PlaybackParams)
 {
 	FFrameTime PlayToTime = GetLocalTime().Time;
@@ -3967,6 +4031,13 @@ void FSequencer::ForceEvaluate()
 
 void FSequencer::EvaluateInternal(FMovieSceneEvaluationRange InRange, bool bHasJumped)
 {
+	if (IsEvaluationSuspended())
+	{
+		// Time changes made while suspended are only applied once the first tick after resuming evaluates them
+		bNeedsEvaluate = true;
+		return;
+	}
+
 	using namespace UE::MovieScene;
 
 	// Ensure breadcrumbs are up to date
@@ -4857,6 +4928,7 @@ EMovieScenePlayerStatus::Type FSequencer::GetPlaybackStatus() const
 void FSequencer::SetPlaybackStatus(EMovieScenePlayerStatus::Type InPlaybackStatus)
 {
 	PlaybackState = InPlaybackStatus;
+	++PlaybackStatusChangeCount;
 	PauseOnFrame.Reset();
 
 	// Inform the renderer when Sequencer is in a 'paused' state for the sake of inter-frame effects
