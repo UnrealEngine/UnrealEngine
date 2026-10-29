@@ -666,7 +666,7 @@ void OutputCell(FCellWriter CellWriter, uint NumPrimitives, uint CulledLightData
 		const uint IndexInCellH8 = (PackedData1 >> 24) & 0xFF;
 		const uint IndexInCell = (IndexInCellH8 << 8) | IndexInCellL8;
 
-		if (UE_EVAL(APPLY_INDIRECTION))
+		if (bApplyIndirection)
 		{
 			PrimitiveIndex = IndirectionIndices[PrimitiveIndex];
 		}
