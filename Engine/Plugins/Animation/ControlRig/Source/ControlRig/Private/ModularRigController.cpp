@@ -13,6 +13,7 @@
 #include "Misc/DefaultValueHelper.h"
 #include "Rigs/RigHierarchyController.h"
 #include "RigVMFunctions/Math/RigVMMathLibrary.h"
+#include "RigVMCore/RigVMScriptErrors.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ModularRigController)
 
@@ -382,7 +383,7 @@ bool UModularRigController::ConnectConnectorToElements(FRigElementKey InConnecto
 	const FRigElementKeyRedirector::FKeyArray TargetKeys(InTargetKeys);
 	if(TargetKeys.IsEmpty())
 	{
-		UE_LOGF(LogControlRig, Error, "Could not connect %ls: Target Keys array is empty.", *InConnectorKey.ToString());
+		UE::RigVM::RaiseScriptErrorOrLog(FString::Printf(TEXT("Could not connect %s: Target Keys array is empty."), *InConnectorKey.ToString()), LogControlRig);
 		return false;
 	}
 	
@@ -404,7 +405,7 @@ bool UModularRigController::ConnectConnectorToElements(FRigElementKey InConnecto
 	if (bCheckValidConnection && !CanConnectConnectorToElements(InConnectorKey, InTargetKeys, ErrorMessage))
 	{
 		FString TargetKeyString = GenerateTargetKeyString();
-		UE_LOGF(LogControlRig, Error, "Could not connect %ls to %ls: %ls", *InConnectorKey.ToString(), *TargetKeyString, *ErrorMessage.ToString());
+		UE::RigVM::RaiseScriptErrorOrLog(FString::Printf(TEXT("Could not connect %s to %s: %s"), *InConnectorKey.ToString(), *TargetKeyString, *ErrorMessage.ToString()), LogControlRig);
 		return false;
 	}
 	

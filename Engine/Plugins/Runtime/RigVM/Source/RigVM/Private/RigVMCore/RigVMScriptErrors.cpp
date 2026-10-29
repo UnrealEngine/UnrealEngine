@@ -2,6 +2,7 @@
 
 #include "RigVMCore/RigVMScriptErrors.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
 #include "UObject/Stack.h"
 
@@ -16,6 +17,18 @@ namespace UE::RigVM
 		else
 		{
 			ensureMsgf(false, TEXT("%s"), *InMessage);
+		}
+	}
+
+	void RaiseScriptErrorOrLog(const FString& InMessage, const FScriptErrorLogCategory& InLogCategory)
+	{
+		if (FFrame::GetThreadLocalTopStackFrame())
+		{
+			UKismetSystemLibrary::RaiseScriptError(InMessage);
+		}
+		else
+		{
+			UE_LOGF_REF(InLogCategory, Error, "%ls", *InMessage);
 		}
 	}
 }
