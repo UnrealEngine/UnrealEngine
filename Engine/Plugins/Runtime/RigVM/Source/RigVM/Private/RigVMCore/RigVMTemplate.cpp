@@ -328,6 +328,14 @@ FRigVMTemplateArgument::EArrayType FRigVMTemplateArgument::GetArrayType_NoLock(c
 	
 	TArray<TRigVMTypeIndex> Types; GetAllTypes_NoLock(Types, InRegistry);
 
+	// INDEX_NONE indicates a deleted permutation. A type removed from the registry keeps its index in the
+	// category lists (permutation indices are positional) but its type info is reset, so it no longer
+	// maps back to its own index - and would otherwise read as a single value.
+	Types.RemoveAll([&InRegistry](const TRigVMTypeIndex InTypeIndex)
+	{
+		return InTypeIndex == INDEX_NONE || InRegistry->GetTypeIndex_NoLock(InRegistry->GetType_NoLock(InTypeIndex)) != InTypeIndex;
+	});
+
 	const int32 NumTypes = Types.Num();
 	if (NumTypes > 0)
 	{
@@ -342,12 +350,6 @@ FRigVMTemplateArgument::EArrayType FRigVMTemplateArgument::GetArrayType_NoLock(c
 		for(int32 PermutationIndex=1; PermutationIndex<NumTypes;PermutationIndex++)
 		{
 			const TRigVMTypeIndex TypeIndex = Types[PermutationIndex];
-			// INDEX_NONE indicates deleted permutation
-			if (TypeIndex == INDEX_NONE)
-			{
-				continue;
-			}
-			
 			const EArrayType OtherArrayType = InRegistry->IsArrayType_NoLock(TypeIndex) ? EArrayType_ArrayValue : EArrayType_SingleValue;
 			if(OtherArrayType != ArrayType)
 			{
