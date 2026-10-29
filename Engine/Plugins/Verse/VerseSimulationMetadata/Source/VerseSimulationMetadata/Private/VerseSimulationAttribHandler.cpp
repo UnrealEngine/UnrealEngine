@@ -64,6 +64,7 @@ static const FName Attribute_HideInEditor(TEXT("hide_in_editor"));
 static const FName Attribute_ExperimentalAlwaysOverridden(TEXT("experimental_always_overridden"));
 static const FName Attribute_AllowSelfReference(TEXT("allow_self_reference")); // Temporary attribute until all self referencing code is supported in the engine
 static const FName Attribute_Transient(TEXT("transient"));
+static const FName Attribute_ValidatorIgnoreAccessSpecifiers(TEXT("validator_ignore_access_specifiers"));
 static const FName Attribute_Field(TEXT("field_attribute")); // Temporary attribute until verse fields are implemented
 static const FName Field_FieldName("FieldName");
 static const FName Field_Access("Access");
@@ -1426,6 +1427,7 @@ void FVerseSimulationAttribHandler::RegisterHandlerForAttributes()
 	IVerseCustomAttributeHandler::AttributeHandlers.Add(Attribute_AllowSelfReference, this);
 	IVerseCustomAttributeHandler::AttributeHandlers.Add(Attribute_Units, this);
 	IVerseCustomAttributeHandler::AttributeHandlers.Add(Attribute_Transient, this);
+	IVerseCustomAttributeHandler::AttributeHandlers.Add(Attribute_ValidatorIgnoreAccessSpecifiers, this);
 	IVerseCustomAttributeHandler::AttributeHandlers.Add(Attribute_Field, this);
 }
 
@@ -1824,6 +1826,31 @@ bool FVerseSimulationAttribHandler::ProcessAttribute(const CAttributeValue& Payl
 				return false;
 			}
 			UeProperty->SetPropertyFlags(CPF_Transient);
+			return true;
+		}
+		else if (TypePayload.TypeName == Attribute_ValidatorIgnoreAccessSpecifiers)
+		{
+			// Recorded as property metadata for the Verse property validator; nothing else reads it. The checks keep the attribute
+			// on engine-owned storage that no editor UI exposes; an editable field opts out with EditorIgnoreAccessSpecifiers instead.
+			if (!Definition.bHasNativeRepresentation)
+			{
+				OutErrorMessages.Add(TEXT("validator ignore access specifiers attribute is only supported on verse native field of a verse native class"));
+				return false;
+			}
+			const TOptional<EVerseAccessLevel> AccessLevel = Definition.AccessSpecifier.GetAccess();
+			if (!AccessLevel.IsSet() || (AccessLevel.GetValue() != EVerseAccessLevel::EpicInternal && AccessLevel.GetValue() != EVerseAccessLevel::Private))
+			{
+				OutErrorMessages.Add(TEXT("validator ignore access specifiers attribute is only supported on epic_internal or private fields"));
+				return false;
+			}
+			if (UeProperty->HasAnyPropertyFlags(CPF_Edit))
+			{
+				OutErrorMessages.Add(TEXT("validator ignore access specifiers attribute is not supported on editable fields, use @editable{EditorIgnoreAccessSpecifiers := true} instead"));
+				return false;
+			}
+#if WITH_EDITOR
+			UeProperty->SetMetaData(VerseSimulationMetadataNames::MetaData::ValidatorIgnoreAccessSpecifiersName, TEXT("true"));
+#endif
 			return true;
 		}
 		OutErrorMessages.Add(FString::Printf(TEXT("Unhandled custom property attribute: %s"), *TypePayload.FullTypeName));

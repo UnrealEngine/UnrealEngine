@@ -3,3 +3,4 @@
 #include "VerseSimulationMetadataNames.h"
 
 extern const FName VerseSimulationMetadataNames::MetaData::EditableEpicOnlyName(TEXT("EditableEpicOnly"));
+extern const FName VerseSimulationMetadataNames::MetaData::ValidatorIgnoreAccessSpecifiersName(TEXT("ValidatorIgnoreAccessSpecifiers"));
