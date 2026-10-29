@@ -33,7 +33,6 @@
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
-#include "Misc/ScopeExit.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Subsystems/EngineSubsystem.h"
 #include "Templates/Casts.h"
@@ -73,26 +72,18 @@ UFunction* GetRaiseScriptErrorFunction()
 	return CachedFunction;
 }
 
-struct FScriptExceptionCapture
-{
-	bool bCaught = false;
-	FString Message;
-	// FBlueprintCoreDelegates::GetScriptExceptionClaimDepth() when this capture started; only a
-	// claim already active then owns it, so a nested call's own capture (and any claim it takes)
-	// is unaffected.
-	int32 ClaimDepthAtInstall = 0;
-};
-
-// The innermost currently-active InvokeFunctionCall's capture, or null between calls. Game
-// thread only (InvokeFunctionCall already enforces this), so a plain pointer needs no locking.
-// Only one live at a time by construction, so a nested call's broadcast is never mistaken for
+// Game thread only (FScriptExceptionScope enforces this), so a plain pointer needs no locking.
+// Only the innermost scope is ever consulted, so a nested call's broadcast is never mistaken for
 // an outer, already-returned-from call's.
-FScriptExceptionCapture* GCurrentScriptExceptionCapture = nullptr;
+FScriptExceptionScope* GActiveScriptExceptionScope = nullptr;
 
 void HandleScriptException(const UObject* ActiveObject, const FFrame& StackFrame, const FBlueprintExceptionInfo& Info)
 {
-	if (!GCurrentScriptExceptionCapture ||
-		FBlueprintCoreDelegates::GetScriptExceptionClaimDepth() > GCurrentScriptExceptionCapture->ClaimDepthAtInstall)
+	// A Bind scope shadows any outer capture: its Python execution is independent of the outer call
+	FScriptExceptionScope* Scope = GActiveScriptExceptionScope;
+	if (!Scope ||
+		Scope->Mode != FScriptExceptionScope::EMode::Capture ||
+		FBlueprintCoreDelegates::GetScriptExceptionClaimDepth() > Scope->ClaimDepthAtInstall)
 	{
 		return;
 	}
@@ -105,23 +96,45 @@ void HandleScriptException(const UObject* ActiveObject, const FFrame& StackFrame
 	}
 
 	const FText& Description = Info.GetDescription();
-	GCurrentScriptExceptionCapture->Message = Description.IsEmpty() ? FString(TypeName) : Description.ToString();
-	GCurrentScriptExceptionCapture->bCaught = true;
+	Scope->Message = Description.IsEmpty() ? FString(TypeName) : Description.ToString();
+	Scope->bCaught = true;
 }
 
-FDelegateHandle GScriptExceptionHandlerHandle;
-
-#if WITH_EDITORONLY_DATA
-// Editor builds already have OnScriptException permanently bound, so this adds no new
-// global side effect there. Installed once: avoids a per-call delegate registration.
-void EnsureScriptExceptionHandlerInstalled()
+FScriptExceptionScope::FScriptExceptionScope(EMode InMode)
+	: Mode(InMode)
 {
-	if (!GScriptExceptionHandlerHandle.IsValid())
+	// OnScriptException is only broadcast on the game thread, and isn't safe to bind from elsewhere
+	if (!ensure(IsInGameThread()))
 	{
-		GScriptExceptionHandlerHandle = FBlueprintCoreDelegates::OnScriptException.AddStatic(&HandleScriptException);
+		return;
+	}
+
+	Outer = GActiveScriptExceptionScope;
+	if (!Outer)
+	{
+		OnScriptExceptionHandle = FBlueprintCoreDelegates::OnScriptException.AddStatic(&HandleScriptException);
+	}
+	if (Mode == EMode::Capture)
+	{
+		ClaimDepthAtInstall = FBlueprintCoreDelegates::GetScriptExceptionClaimDepth();
+	}
+	GActiveScriptExceptionScope = this;
+}
+
+FScriptExceptionScope::~FScriptExceptionScope()
+{
+	if (!IsInGameThread())
+	{
+		return;
+	}
+
+	check(GActiveScriptExceptionScope == this);
+	GActiveScriptExceptionScope = Outer;
+	if (OnScriptExceptionHandle.IsValid())
+	{
+		FBlueprintCoreDelegates::OnScriptException.Remove(OnScriptExceptionHandle);
 	}
 }
-#endif
 
 // Table pointers of one type, kept to restore them if the rebase fails
 struct FPyTypeTables
@@ -994,31 +1007,13 @@ bool InvokeFunctionCall(UObject* InObj, const UFunction* InFunc, void* InBasePar
 	// Separate from FScriptExceptionHandler above: this is what RaiseScriptError and native VM
 	// exceptions broadcast on. Recorded here, raised only after ProcessEvent returns, since
 	// raising immediately can corrupt a nested, excluded RaiseScriptError call still in flight.
-	UE::Python::Private::FScriptExceptionCapture ScriptExceptionCapture;
-	UE::Python::Private::FScriptExceptionCapture* PreviousScriptExceptionCapture = UE::Python::Private::GCurrentScriptExceptionCapture;
-	FDelegateHandle LocalScriptExceptionDelegateHandle;
+	// A call to RaiseScriptError itself gets no scope, so any outer capture stays active. Binds
+	// the handler for just this call when no coarser scope (tick, exec) is already live.
+	TOptional<UE::Python::Private::FScriptExceptionScope> ScriptExceptionScope;
 	if (InFunc != UE::Python::Private::GetRaiseScriptErrorFunction())
 	{
-		ScriptExceptionCapture.ClaimDepthAtInstall = FBlueprintCoreDelegates::GetScriptExceptionClaimDepth();
-		UE::Python::Private::GCurrentScriptExceptionCapture = &ScriptExceptionCapture;
-#if WITH_EDITORONLY_DATA
-		UE::Python::Private::EnsureScriptExceptionHandlerInstalled();
-#else
-		// Outside the editor, other engine behavior keys off OnScriptException.IsBound(),
-		// so bind only per-call rather than leaving this bound permanently.
-		LocalScriptExceptionDelegateHandle = FBlueprintCoreDelegates::OnScriptException.AddStatic(&UE::Python::Private::HandleScriptException);
-#endif
+		ScriptExceptionScope.Emplace(UE::Python::Private::FScriptExceptionScope::EMode::Capture);
 	}
-	ON_SCOPE_EXIT
-	{
-		UE::Python::Private::GCurrentScriptExceptionCapture = PreviousScriptExceptionCapture;
-#if !WITH_EDITORONLY_DATA
-		if (LocalScriptExceptionDelegateHandle.IsValid())
-		{
-			FBlueprintCoreDelegates::OnScriptException.Remove(LocalScriptExceptionDelegateHandle);
-		}
-#endif
-	};
 
 	FEditorScriptExecutionGuard ScriptGuard;
 	Py_BEGIN_ALLOW_THREADS
@@ -1027,23 +1022,14 @@ bool InvokeFunctionCall(UObject* InObj, const UFunction* InFunc, void* InBasePar
 
 	// bThrewException may already be set by the FScopedScriptExceptionHandler lambda above (a
 	// different, non-overlapping exception channel); don't clobber whichever fired first.
-	if (ScriptExceptionCapture.bCaught && !bThrewException)
+	if (ScriptExceptionScope.IsSet() && ScriptExceptionScope->bCaught && !bThrewException)
 	{
 		FPyScopedGIL GIL;
-		SetPythonError(PyExc_RuntimeError, InErrorCtxt, *ScriptExceptionCapture.Message);
+		SetPythonError(PyExc_RuntimeError, InErrorCtxt, *ScriptExceptionScope->Message);
 		bThrewException = true;
 	}
 
 	return !bThrewException;
-}
-
-void ShutdownScriptExceptionCapture()
-{
-	if (UE::Python::Private::GScriptExceptionHandlerHandle.IsValid())
-	{
-		FBlueprintCoreDelegates::OnScriptException.Remove(UE::Python::Private::GScriptExceptionHandlerHandle);
-		UE::Python::Private::GScriptExceptionHandlerHandle.Reset();
-	}
 }
 
 bool InspectFunctionArgs(PyObject* InFunc, TArray<FString>& OutArgNames, TArray<FPyObjectPtr>* OutArgDefaults)

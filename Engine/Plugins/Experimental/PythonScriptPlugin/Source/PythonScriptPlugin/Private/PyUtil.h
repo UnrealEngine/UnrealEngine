@@ -39,6 +39,51 @@ namespace UE::Python::Private
  */
 extern bool GIsRunningUserScript;
 
+/**
+ * Keeps the FBlueprintCoreDelegates::OnScriptException handler bound while Python is executing.
+ * The outermost live scope binds the handler and unbinds it on destruction, so nothing stays bound
+ * between Python executions (a persistent handler would be reached from AutoRTFM transactions, which
+ * this uninstrumented module can't support). Bind scopes wrap coarse entry points (tick, exec) and
+ * only keep the handler bound; Capture scopes wrap a single function call and record its exception.
+ * Game thread only.
+ */
+struct FScriptExceptionScope
+{
+	enum class EMode
+	{
+		Bind,
+		Capture,
+	};
+
+	explicit FScriptExceptionScope(EMode InMode);
+	~FScriptExceptionScope();
+
+	FScriptExceptionScope(const FScriptExceptionScope&) = delete;
+	FScriptExceptionScope& operator=(const FScriptExceptionScope&) = delete;
+
+	EMode Mode;
+
+	/** The scope that was active when this one started, restored on destruction */
+	FScriptExceptionScope* Outer = nullptr;
+
+	/** Valid only on the scope that bound the handler (the outermost) */
+	FDelegateHandle OnScriptExceptionHandle;
+
+	/** Capture mode only: whether an exception was recorded, and its message */
+	bool bCaught = false;
+	FString Message;
+
+	/**
+	 * Capture mode only: FBlueprintCoreDelegates::GetScriptExceptionClaimDepth() when this scope
+	 * started; only a claim already active then owns it, so a nested call's own capture (and any
+	 * claim it takes) is unaffected.
+	 */
+	int32 ClaimDepthAtInstall = 0;
+};
+
+/** The innermost live FScriptExceptionScope, or null when Python isn't executing (and the handler is unbound) */
+extern FScriptExceptionScope* GActiveScriptExceptionScope;
+
 }
 
 namespace PyUtil
@@ -465,9 +510,6 @@ namespace PyUtil
 
 	/** Invoke a function call. Returns false if a Python exception was raised */
 	bool InvokeFunctionCall(UObject* InObj, const UFunction* InFunc, void* InBaseParamsAddr, const TCHAR* InErrorCtxt);
-
-	/** Removes InvokeFunctionCall's persistent OnScriptException handler. */
-	void ShutdownScriptExceptionCapture();
 
 	/** Given a Python function, get the names of the arguments along with their default values */
 	bool InspectFunctionArgs(PyObject* InFunc, TArray<FString>& OutArgNames, TArray<FPyObjectPtr>* OutArgDefaults = nullptr);

@@ -852,6 +852,9 @@ bool FPythonScriptPlugin::ExecPythonCommandEx(FPythonCommandEx& InOutPythonComma
 		return false;
 	}
 
+	// Keep the script exception handler bound for the whole command, rather than per function call
+	UE::Python::Private::FScriptExceptionScope ScriptExceptionScope(UE::Python::Private::FScriptExceptionScope::EMode::Bind);
+
 	if (InOutPythonCommand.ExecutionMode == EPythonCommandExecutionMode::ExecuteFile)
 	{
 		// The EPythonCommandExecutionMode::ExecuteFile name is misleading as it is used to run literal code or a .py file. Detect
@@ -1937,7 +1940,6 @@ void FPythonScriptPlugin::ShutdownPython()
 
 	ShutdownPyWrapperBase();
 	ShutdownPyWrappers();
-	PyUtil::ShutdownScriptExceptionCapture();
 	FPyReferenceCollector::Get().Shutdown();
 	FPyReferenceCollector::Get().PurgeUnrealGeneratedTypes();
 
@@ -2245,6 +2247,9 @@ void FPythonScriptPlugin::RunStartupScripts()
 void FPythonScriptPlugin::Tick(const float InDeltaTime)
 {
 	bHasTicked = true;
+
+	// Keep the script exception handler bound for the whole tick, rather than per function call
+	UE::Python::Private::FScriptExceptionScope ScriptExceptionScope(UE::Python::Private::FScriptExceptionScope::EMode::Bind);
 
 	RunStartupScripts();
 	if (bPendingContentModulePermissionReconciliation)
