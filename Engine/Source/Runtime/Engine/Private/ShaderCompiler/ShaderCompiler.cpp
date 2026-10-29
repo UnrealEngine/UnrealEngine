@@ -2200,6 +2200,13 @@ void FShaderCompilingManager::ProcessCompiledShaderMaps(
 
 		if (CompileResults.bSkipResultProcessing)
 		{
+			{
+				FScopeLock Lock(&CompileQueueSection);
+				for (FShaderCommonCompileJobPtr& Job : FinishedJobs)
+				{
+					ReleaseJob(Job);
+				}
+			}
 			ShaderMapResultIter.RemoveCurrent();
 			continue;
 		}

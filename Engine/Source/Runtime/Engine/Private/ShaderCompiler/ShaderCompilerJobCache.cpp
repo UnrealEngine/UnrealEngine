@@ -1673,8 +1673,10 @@ void FShaderJobCache::ProcessCanceledJob(FShaderCommonCompileJob* CanceledJob)
 	{
 		FWriteScopeLock JobLocker(JobLock);
 		FShaderJobData& JobData = GetShaderJobData(CanceledJob->JobCacheRef);
-		check(JobData.JobInFlight == CanceledJob);
-		PromoteDuplicateJob(JobData, CanceledJob->Id);
+		if (JobData.JobInFlight == CanceledJob)
+		{
+			PromoteDuplicateJob(JobData, CanceledJob->Id);
+		}
 		CanceledJob->JobCacheRef.Clear();
 	}
 
