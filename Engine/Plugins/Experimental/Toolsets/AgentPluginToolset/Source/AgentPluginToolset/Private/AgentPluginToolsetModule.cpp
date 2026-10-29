@@ -3,6 +3,7 @@
 #include "AgentPluginToolset.h"
 #include "AgentPluginToolsetAsync.h"
 #include "AgentPluginToolsetLog.h"
+#include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 
@@ -16,14 +17,21 @@ namespace UE::AgentPluginToolset::Private
 		virtual void StartupModule() override
 		{
 			InitializeTrackedAsyncWork();
+			// Module shutdown runs after exit-time UObject purge; discovery must drain before it.
+			OnPreExitHandle = FCoreDelegates::OnPreExit.AddStatic(&ShutdownTrackedAsyncWork);
 			UToolsetRegistry::RegisterToolsetClass(UAgentPluginToolset::StaticClass());
 		}
 
 		virtual void ShutdownModule() override
 		{
+			FCoreDelegates::OnPreExit.Remove(OnPreExitHandle);
+			OnPreExitHandle.Reset();
 			UToolsetRegistry::UnregisterToolsetClass(UAgentPluginToolset::StaticClass());
 			ShutdownTrackedAsyncWork();
 		}
+
+	private:
+		FDelegateHandle OnPreExitHandle;
 	};
 }
 

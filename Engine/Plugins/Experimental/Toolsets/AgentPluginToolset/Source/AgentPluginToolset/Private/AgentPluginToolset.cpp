@@ -146,13 +146,14 @@ UToolCallAsyncResultAgentPluginCapabilityList* UAgentPluginToolset::ListCapabili
 		return MakeErrorResult<UToolCallAsyncResultAgentPluginCapabilityList>(TEXT("Capability discovery is shutting down."));
 	}
 	UToolCallAsyncResultAgentPluginCapabilityList* Result = NewObject<UToolCallAsyncResultAgentPluginCapabilityList>();
-	TSharedRef<TStrongObjectPtr<UToolCallAsyncResultAgentPluginCapabilityList>, ESPMode::ThreadSafe> StrongResult = MakeShared<TStrongObjectPtr<UToolCallAsyncResultAgentPluginCapabilityList>, ESPMode::ThreadSafe>(Result);
+	// Move the final strong result reference to the game-thread completion before the worker releases its tracker.
+	TSharedPtr<TStrongObjectPtr<UToolCallAsyncResultAgentPluginCapabilityList>, ESPMode::ThreadSafe> StrongResult = MakeShared<TStrongObjectPtr<UToolCallAsyncResultAgentPluginCapabilityList>, ESPMode::ThreadSafe>(Result);
 	UE::AgentPluginToolset::Private::ScheduleCapabilityDiscoveryTimeout(TrackedWork.ToSharedRef(), *Result);
-	Async(EAsyncExecution::ThreadPool, [Settings = MoveTemp(Settings), StrongResult, TrackedWork = MoveTemp(TrackedWork)]()
+	Async(EAsyncExecution::ThreadPool, [Settings = MoveTemp(Settings), StrongResult = MoveTemp(StrongResult), TrackedWork = MoveTemp(TrackedWork)]() mutable
 	{
 		if (StrongResult->Get()->IsCanceled() || TrackedWork->IsCancellationRequested())
 		{
-			AsyncTask(ENamedThreads::GameThread, [StrongResult, TrackedWork]()
+			AsyncTask(ENamedThreads::GameThread, [StrongResult = MoveTemp(StrongResult), TrackedWork]()
 			{
 				if (!StrongResult->Get()->bIsComplete)
 				{
@@ -162,7 +163,7 @@ UToolCallAsyncResultAgentPluginCapabilityList* UAgentPluginToolset::ListCapabili
 			return;
 		}
 		FAgentPluginCapabilityListResult Listing = UE::AgentPluginToolset::Private::BuildCapabilityListing(Settings, [StrongResult, TrackedWork]() { return StrongResult->Get()->IsCanceled() || TrackedWork->IsCancellationRequested(); });
-		AsyncTask(ENamedThreads::GameThread, [StrongResult, TrackedWork, Listing = MoveTemp(Listing)]() mutable
+		AsyncTask(ENamedThreads::GameThread, [StrongResult = MoveTemp(StrongResult), TrackedWork, Listing = MoveTemp(Listing)]() mutable
 		{
 			if (StrongResult->Get()->bIsComplete)
 			{
@@ -193,7 +194,8 @@ UToolCallAsyncResultAgentPluginCapabilityDetails* UAgentPluginToolset::GetCapabi
 		return Result;
 	}
 	UE::AgentCapability::FDiscoverySettings Settings = UE::AgentPluginToolset::Private::CaptureDiscoverySettings();
-	TSharedRef<TStrongObjectPtr<UToolCallAsyncResultAgentPluginCapabilityDetails>, ESPMode::ThreadSafe> StrongResult = MakeShared<TStrongObjectPtr<UToolCallAsyncResultAgentPluginCapabilityDetails>, ESPMode::ThreadSafe>(Result);
+	// Move the final strong result reference to the game-thread completion before the worker releases its tracker.
+	TSharedPtr<TStrongObjectPtr<UToolCallAsyncResultAgentPluginCapabilityDetails>, ESPMode::ThreadSafe> StrongResult = MakeShared<TStrongObjectPtr<UToolCallAsyncResultAgentPluginCapabilityDetails>, ESPMode::ThreadSafe>(Result);
 	TSharedPtr<UE::AgentPluginToolset::Private::FTrackedAsyncWork, ESPMode::ThreadSafe> TrackedWork = UE::AgentPluginToolset::Private::BeginTrackedAsyncWork();
 	if (!TrackedWork.IsValid())
 	{
@@ -201,11 +203,11 @@ UToolCallAsyncResultAgentPluginCapabilityDetails* UAgentPluginToolset::GetCapabi
 		return Result;
 	}
 	UE::AgentPluginToolset::Private::ScheduleCapabilityDiscoveryTimeout(TrackedWork.ToSharedRef(), *Result);
-	Async(EAsyncExecution::ThreadPool, [CapabilityIds, Settings = MoveTemp(Settings), StrongResult, TrackedWork = MoveTemp(TrackedWork)]()
+	Async(EAsyncExecution::ThreadPool, [CapabilityIds, Settings = MoveTemp(Settings), StrongResult = MoveTemp(StrongResult), TrackedWork = MoveTemp(TrackedWork)]() mutable
 	{
 		if (StrongResult->Get()->IsCanceled() || TrackedWork->IsCancellationRequested())
 		{
-			AsyncTask(ENamedThreads::GameThread, [StrongResult, TrackedWork]()
+			AsyncTask(ENamedThreads::GameThread, [StrongResult = MoveTemp(StrongResult), TrackedWork]()
 			{
 				if (!StrongResult->Get()->bIsComplete)
 				{
@@ -215,7 +217,7 @@ UToolCallAsyncResultAgentPluginCapabilityDetails* UAgentPluginToolset::GetCapabi
 			return;
 		}
 		FAgentPluginCapabilityDetailsResult Capabilities = UE::AgentPluginToolset::Private::BuildCapabilityDetails(Settings, CapabilityIds, [StrongResult, TrackedWork]() { return StrongResult->Get()->IsCanceled() || TrackedWork->IsCancellationRequested(); });
-		AsyncTask(ENamedThreads::GameThread, [StrongResult, TrackedWork, Capabilities = MoveTemp(Capabilities)]() mutable
+		AsyncTask(ENamedThreads::GameThread, [StrongResult = MoveTemp(StrongResult), TrackedWork, Capabilities = MoveTemp(Capabilities)]() mutable
 		{
 			if (StrongResult->Get()->bIsComplete)
 			{
