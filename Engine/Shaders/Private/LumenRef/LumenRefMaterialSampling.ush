@@ -117,7 +117,7 @@ FMaterialSample SampleSpecularLobe(float3 ViewDirection, float2 E, float3 WorldN
 	{
 		float s = 1.0 + length(TangentV.xy);
 		float s2 = s * s;
-		k = (s2 - a2 * s2) / (s2 + a2 * NoV * NoV); // Eq. 5
+		k = (s2 - a2 * s2) / (s2 + a2 * NoV * NoV);
 	}
 #endif
 
@@ -161,7 +161,7 @@ FMaterialSample SampleSpecularLobeAniso(float3 ViewDirection, float2 E, float3 W
 		float a = saturate(min(Alpha.x, Alpha.y));
 		float s = 1.0 + length(TangentV.xy);
 		float a2 = a * a, s2 = s * s;
-		k = (s2 - a2 * s2) / (s2 + a2 * NoV * NoV); // Eq. 5
+		k = (s2 - a2 * s2) / (s2 + a2 * NoV * NoV);
 	}
 #endif
 

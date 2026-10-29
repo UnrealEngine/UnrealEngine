@@ -288,6 +288,7 @@ float3 UnpackWorldCacheLighting(uint PackedLighting)
 struct FWorldCacheSample
 {
 	bool bValid;
+	bool bCollision;
 	float3 Lighting;
 
 	uint HashTableIndex;
@@ -310,6 +311,7 @@ FWorldCacheSample InitWorldCacheSample()
 	FWorldCacheSample WorldCacheSample;
 
 	WorldCacheSample.bValid = false;
+	WorldCacheSample.bCollision = false;
 	WorldCacheSample.Lighting = 0.0;
 
 	WorldCacheSample.HashTableIndex = 0;
@@ -336,24 +338,14 @@ uint MarkWorldCache(float3 RayOrigin, float3 TranslatedWorldPosition, float3 Wor
 		const uint HashTableKey = GetHashTableKey(TranslatedWorldPosition, WorldNormal, Jitter);
 		uint HashTableIndex = GetHashTableIndex(HashTableKey);
 	
-		uint PrevHashTableKey = 0;
+		// Try to find existing key in cache
+		// Need to check all entries as some could be deleted out of order
+		bool bKeyFound = false;
 		for (uint LinearProbingStep = 0; LinearProbingStep < WORLD_CACHE_MAX_LINEAR_PROBING_STEPS; ++LinearProbingStep)
 		{
-#if DEBUG_MODE
-			if (bLumenRefWorldCacheMark == 0)
+			if (RWLumenRefWorldCacheHashTable[HashTableIndex] == HashTableKey)
 			{
-				// #LUMEN_REF_TODO: Add tombstones in order to not skip searching after an element got deleted
-				PrevHashTableKey = RWLumenRefWorldCacheHashTable[HashTableIndex];
-			}
-			else
-#endif
-			{
-				// #LUMEN_REF_TODO: Add tombstones in order to not skip searching after an element got deleted
-				InterlockedCompareExchange(RWLumenRefWorldCacheHashTable[HashTableIndex], 0, HashTableKey, PrevHashTableKey);
-			}
-
-			if (PrevHashTableKey == WORLD_CACHE_INVALID_HASH_KEY || PrevHashTableKey == HashTableKey)
-			{
+				bKeyFound = true;
 				break;
 			}
 			else
@@ -363,14 +355,30 @@ uint MarkWorldCache(float3 RayOrigin, float3 TranslatedWorldPosition, float3 Wor
 			}
 		}
 
-#if DEBUG_MODE
-		if (bLumenRefWorldCacheMark == 0)
+		// Insert if key wasn't found
+		if (!bKeyFound && bLumenRefWorldCacheMark != 0)
 		{
-			return PrevHashTableKey == HashTableKey ? HashTableIndex : WORLD_CACHE_MAX_ENTRY_INDEX;
-		}
-#endif
+			HashTableIndex = GetHashTableIndex(HashTableKey);
 
-		if (PrevHashTableKey == WORLD_CACHE_INVALID_HASH_KEY || PrevHashTableKey == HashTableKey)
+			for (uint LinearProbingStep = 0; LinearProbingStep < WORLD_CACHE_MAX_LINEAR_PROBING_STEPS; ++LinearProbingStep)
+			{
+				uint PrevHashTableKey = WORLD_CACHE_INVALID_HASH_KEY;
+				InterlockedCompareExchange(RWLumenRefWorldCacheHashTable[HashTableIndex], 0, HashTableKey, PrevHashTableKey);
+
+				if (PrevHashTableKey == WORLD_CACHE_INVALID_HASH_KEY || PrevHashTableKey == HashTableKey)
+				{
+					bKeyFound = true;
+					break;
+				}
+				else
+				{
+					++HashTableIndex;
+					HashTableIndex = HashTableIndex < WorldCacheMaxEntries ? HashTableIndex : 0;
+				}
+			}
+		}
+
+		if (bKeyFound)
 		{
 			uint PrevHeader = 0;
 			InterlockedOr(RWLumenRefWorldCacheHeader[HashTableIndex], WORLD_CACHE_HEADER_MARKED, PrevHeader);
@@ -425,26 +433,36 @@ FWorldCacheSample SampleWorldCache(float3 TranslatedWorldPosition, float3 WorldN
 		const uint HashTableKey = GetHashTableKey(TranslatedWorldPosition, WorldNormal, Jitter);
 		uint HashTableIndex = GetHashTableIndex(HashTableKey);
 
-		uint PrevHashTableKey = 0;
+		// Try to find existing key in cache
+		// Need to check all entries as some could be deleted out of order
+		bool bKeyFound = false;
+		bool bKeyCollision = true;
 		for (uint LinearProbingStep = 0; LinearProbingStep < WORLD_CACHE_MAX_LINEAR_PROBING_STEPS; ++LinearProbingStep)
 		{
-			// #LUMEN_REF_TODO: Add tombstones in order to not skip searching after an element got deleted
-			PrevHashTableKey = LumenRefWorldCacheHashTable[HashTableIndex];
-			if (PrevHashTableKey == WORLD_CACHE_INVALID_HASH_KEY || PrevHashTableKey == HashTableKey)
+			const uint KeyLookup = LumenRefWorldCacheHashTable[HashTableIndex];
+			if (KeyLookup == HashTableKey)
 			{
+				bKeyFound = true;
+				bKeyCollision = false;
 				break;
 			}
 			else
 			{
+				if (KeyLookup == WORLD_CACHE_INVALID_HASH_KEY)
+				{
+					bKeyCollision = false;
+				}
+
 				++HashTableIndex;
 				HashTableIndex = HashTableIndex < WorldCacheMaxEntries ? HashTableIndex : 0;
 			}
 		}
 
 		WorldCacheSample.HashTableIndex = HashTableIndex;
-		WorldCacheSample.HashTableKey = PrevHashTableKey;
+		WorldCacheSample.HashTableKey = HashTableKey;
+		WorldCacheSample.bCollision = bKeyCollision;
 
-		if (PrevHashTableKey == HashTableKey)
+		if (bKeyFound)
 		{
 		#if WORLD_CACHE_RW_HEADER
 			FWorldCacheHeader Header = UnpackWorldCacheHeader(RWLumenRefWorldCacheHeader[HashTableIndex]);
