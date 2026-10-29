@@ -717,6 +717,41 @@ void FSceneCaptureToolsetSpec::Define()
 			TestEqual(TEXT("MatchingOrthographic_ListedOnce"), USceneCaptureToolset::ListViews(TestWorld->GetWorld()).Num(), 1);
 		});
 
+		It(TEXT("ListsPlayerViewFirst"), [this]()
+		{
+			if (!TestPlayerCameraManager)
+			{
+				return;
+			}
+			ACameraActor* PlayerCameraActor = TestWorld->GetWorld()->SpawnActor<ACameraActor>(FVector(500.0, 0.0, 0.0), FRotator::ZeroRotator);
+			if (!TestNotNull(TEXT("PlayerFirst_CameraCreated"), PlayerCameraActor))
+			{
+				return;
+			}
+			FMinimalViewInfo CameraView;
+			PlayerCameraActor->CalcCamera(0.0f, CameraView);
+			TestPlayerCameraManager->SetCameraCachePOV(CameraView);
+
+			const TArray<FSceneCaptureCameraInfo> Views = USceneCaptureToolset::ListViews(TestWorld->GetWorld());
+			if (!TestEqual(TEXT("PlayerFirst_TwoViews"), Views.Num(), 2))
+			{
+				return;
+			}
+			TestTrue(TEXT("PlayerFirst_MatchedActorFirst"), Views[0].SourceActor.Get() == PlayerCameraActor);
+			TestTrue(TEXT("PlayerFirst_MatchedActorIsPlayerView"), Views[0].Source == ESceneCaptureViewSource::PlayerCamera);
+			TestTrue(TEXT("PlayerFirst_OtherActorAfter"), Views[1].SourceActor.Get() == TestCameraActor);
+			TestTrue(TEXT("PlayerFirst_OtherActorIsActorCamera"), Views[1].Source == ESceneCaptureViewSource::ActorCamera);
+
+			FMinimalViewInfo PlayerOnlyView = CameraView;
+			PlayerOnlyView.Location = FVector(0.0, 900.0, 0.0);
+			TestPlayerCameraManager->SetCameraCachePOV(PlayerOnlyView);
+			const TArray<FSceneCaptureCameraInfo> PlayerOnlyViews = USceneCaptureToolset::ListViews(TestWorld->GetWorld());
+			if (TestEqual(TEXT("PlayerFirst_ThreeViews"), PlayerOnlyViews.Num(), 3))
+			{
+				TestTrue(TEXT("PlayerFirst_PlayerCameraFirst"), PlayerOnlyViews[0].Source == ESceneCaptureViewSource::PlayerCamera);
+			}
+		});
+
 		It(TEXT("PreservesOrthographicPlayerCamera"), [this]()
 		{
 			if (!TestPlayerCameraManager)

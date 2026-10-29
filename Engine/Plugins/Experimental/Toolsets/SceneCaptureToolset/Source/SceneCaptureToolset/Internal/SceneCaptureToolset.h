@@ -188,8 +188,8 @@ struct FSceneCaptureCamera
 UENUM()
 enum class ESceneCaptureViewSource : uint8
 {
-	ActorCamera,
 	PlayerCamera,
+	ActorCamera,
 	EditorViewport,
 };
 
@@ -507,7 +507,8 @@ public:
 	/**
 	 * Snapshots actors with active camera components and player camera managers in the given world.
 	 * Preserves custom perspective near planes and explicitly configured orthographic clip planes.
-	 * Omits player views whose transform, active lens and clipping match a previously listed view.
+	 * A player view whose transform, active lens and clipping match a listed view marks that entry as a player view instead of adding one.
+	 * Lists player views first, then the remaining actor cameras.
 	 * Returns empty when no views exist; an invalid world raises a script error.
 	 * @param World  A world from ListWorlds.
 	 * @return One entry per capturable view; Camera is ready to pass to Capture.

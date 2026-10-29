@@ -1193,13 +1193,14 @@ TArray<FSceneCaptureCameraInfo> USceneCaptureToolset::ListViews(UWorld* World)
 		const FSceneCaptureCamera PlayerView = MakeCaptureView(ReadPlayerView(*PC));
 
 		// The player view may already be listed through its camera actor.
-		const bool bAlreadyListed = Result.ContainsByPredicate([&PlayerView](const FSceneCaptureCameraInfo& Existing)
+		FSceneCaptureCameraInfo* ListedView = Result.FindByPredicate([&PlayerView](const FSceneCaptureCameraInfo& Existing)
 		{
 			return AreCaptureViewsEquivalent(Existing.Camera, PlayerView);
 		});
 
-		if (bAlreadyListed)
+		if (ListedView)
 		{
+			ListedView->Source = ESceneCaptureViewSource::PlayerCamera;
 			continue;
 		}
 
@@ -1211,6 +1212,7 @@ TArray<FSceneCaptureCameraInfo> USceneCaptureToolset::ListViews(UWorld* World)
 		View.Camera                  = PlayerView;
 	}
 
+	Result.StableSort([](const FSceneCaptureCameraInfo& Left, const FSceneCaptureCameraInfo& Right) { return Left.Source < Right.Source; });
 	return Result;
 }
 
