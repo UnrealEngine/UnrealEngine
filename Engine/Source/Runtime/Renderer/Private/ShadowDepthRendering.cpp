@@ -1254,8 +1254,11 @@ void FProjectedShadowInfo::RenderDepth(
 				X = CSMDepthReuse->X;
 				Y = CSMDepthReuse->Y;
 
+				// A captured atlas is anchored to the capture pose, shifting its depth range with camera motion would cut shadows from nearby pixels.
+				const bool bReprojectSplits = !CSMExt.IsShadowDepthFrozen(GetLightSceneInfo().Id);
+
 				// Reproject the frozen cascade depth range into the current view to keep shadow coverage world-space-anchored to the frozen frustum
-				if (DependentView != nullptr && !CSMDepthReuse->FrozenViewForward.IsNearlyZero())
+				if (bReprojectSplits && DependentView != nullptr && !CSMDepthReuse->FrozenViewForward.IsNearlyZero())
 				{
 					const FVector CurOrigin   = FVector(DependentView->ViewMatrices.GetViewOrigin());
 					const float   DepthOffset = FVector::DotProduct(CurOrigin - CSMDepthReuse->FrozenViewOrigin, CSMDepthReuse->FrozenViewForward);

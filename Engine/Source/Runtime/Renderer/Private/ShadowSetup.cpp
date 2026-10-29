@@ -4023,9 +4023,10 @@ float FProjectedShadowInfo::GetSplitFarForCurrentView(const FScene* Scene, const
 		const FCSMDepthReuse* CSMDepthReuse = CSMExt.GetCSMDepthReuse(GetLightSceneInfo().Id, GetCSMShadowDepthReuseIndex());
 		if (CSMDepthReuse != nullptr)
 		{
-			if (CSMDepthReuse->FrozenViewForward.IsNearlyZero())
+			const bool bReprojectSplits = !CSMExt.IsShadowDepthFrozen(GetLightSceneInfo().Id);
+			if (!bReprojectSplits || CSMDepthReuse->FrozenViewForward.IsNearlyZero())
 			{
-				// No frozen view basis to reproject against - use the frozen value as-is rather than the live one.
+				// Nothing to reproject against, or a captured cascade that must not follow the camera - use the frozen value as-is rather than the live one.
 				return CSMDepthReuse->FrozenSplitFar;
 			}
 			const FVector CurOrigin = FVector(View.ViewMatrices.GetViewOrigin());
