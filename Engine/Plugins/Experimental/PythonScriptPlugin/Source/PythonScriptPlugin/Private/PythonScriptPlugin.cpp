@@ -976,6 +976,13 @@ FOnPythonResolveMissingUnrealName& FPythonScriptPlugin::OnResolveMissingUnrealNa
 	return OnResolveMissingUnrealNameDelegate;
 }
 
+void FPythonScriptPlugin::ReportUnresolvedMakeBreakFunctions()
+{
+#if WITH_PYTHON
+	FPyWrapperTypeRegistry::Get().ReportUnresolvedMakeBreakFuncs();
+#endif	// WITH_PYTHON
+}
+
 FOnPythonContentModuleEvent& FPythonScriptPlugin::OnPythonContentModuleLoaded()
 {
 	return OnPythonContentModuleLoadedDelegate;
@@ -1115,6 +1122,7 @@ void FPythonScriptPlugin::StartupModule()
 	LLM_SCOPE_BYNAME(TEXT("PythonScriptPlugin"));
 
 	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FPythonScriptPlugin::OnPostEngineInit);
+	IPluginManager::Get().OnLoadingPhaseComplete().AddRaw(this, &FPythonScriptPlugin::OnLoadingPhaseComplete);
 #endif	// WITH_PYTHON
 }
 
@@ -1226,6 +1234,7 @@ void FPythonScriptPlugin::ShutdownModule()
 #endif
 
 #if WITH_PYTHON
+	IPluginManager::Get().OnLoadingPhaseComplete().RemoveAll(this);
 	ShutdownPython();
 #endif	// WITH_PYTHON
 }
@@ -2535,6 +2544,15 @@ bool FPythonScriptPlugin::RunFile(
 void FPythonScriptPlugin::OnModuleDirtied(FName InModuleName)
 {
 	ImportUnrealModule(*InModuleName.ToString());
+}
+
+void FPythonScriptPlugin::OnLoadingPhaseComplete(ELoadingPhase::Type InLoadingPhase, bool bInPhaseSuccessful)
+{
+	// The last phase boot loads: a make/break function whose module loads by then was resolved as it loaded
+	if (InLoadingPhase == ELoadingPhase::PostEngineInit)
+	{
+		ReportUnresolvedMakeBreakFunctions();
+	}
 }
 
 void FPythonScriptPlugin::OnModulesChanged(FName InModuleName, EModuleChangeReason InModuleChangeReason)

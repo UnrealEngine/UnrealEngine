@@ -45,7 +45,6 @@
 #include "UObject/StructOnScope.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "UObject/NameTypes.h"
-#include "Misc/CoreDelegates.h"
 #include "Async/UniqueLock.h"
 #include "Async/ParallelFor.h"
 #include "Tasks/Task.h"
@@ -952,18 +951,6 @@ FString FPyWrapperTypeReinstancer::GetReferencerName() const
 FPyWrapperTypeRegistry::FPyWrapperTypeRegistry()
 	: bCanRegisterInlineStructFactories(true)
 {
-	// When everything is loaded, warn the user if there are still unresolved Make/Break functions.
-	FCoreDelegates::GetOnPostEngineInit().AddLambda([this]()
-	{
-		UnresolvedMakeFuncs.ForEach([](const TPair<FString, TSharedPtr<FPyWrapperStructMetaData>>& UnresolvedMakePair)
-		{
-			REPORT_PYTHON_GENERATION_ISSUE(Error, "Struct '%ls' is marked as '%ls' but the function '%ls' could not be found.", *UnresolvedMakePair.Value->Struct->GetPathName(), *PyGenUtil::HasNativeMakeMetaDataKey.ToString(), *UnresolvedMakePair.Key);
-		});
-		UnresolvedBreakFuncs.ForEach([](const TPair<FString, TSharedPtr<FPyWrapperStructMetaData>>& UnresolvedBreakPair)
-		{
-			REPORT_PYTHON_GENERATION_ISSUE(Error, "Struct '%ls' is marked as '%ls' but the function '%ls' could not be found.", *UnresolvedBreakPair.Value->Struct->GetPathName(), *PyGenUtil::HasNativeBreakMetaDataKey.ToString(), *UnresolvedBreakPair.Key);
-		});
-	});
 }
 
 FPyWrapperTypeRegistry& FPyWrapperTypeRegistry::Get()
@@ -1242,6 +1229,28 @@ void FPyWrapperTypeRegistry::GenerateWrappedTypesForModule(const FName ModuleNam
 	NotifyModulesDirtied(DirtyModules);
 
 	UE_LOGF(LogPython, Verbose, "Took %f seconds to generate and initialize Python wrapped types for '%ls'.", GenerateDuration, *ModuleName.ToString());
+}
+
+void FPyWrapperTypeRegistry::ReportUnresolvedMakeBreakFuncs()
+{
+	UnresolvedMakeFuncs.ForEach([this](const TPair<FString, TSharedPtr<FPyWrapperStructMetaData>>& UnresolvedMakePair)
+	{
+		bool bAlreadyReported = false;
+		ReportedUnresolvedMakeFuncs.Add(UnresolvedMakePair.Key, &bAlreadyReported);
+		if (!bAlreadyReported)
+		{
+			REPORT_PYTHON_GENERATION_ISSUE(Error, "Struct '%ls' is marked as '%ls' but the function '%ls' could not be found.", *UnresolvedMakePair.Value->Struct->GetPathName(), *PyGenUtil::HasNativeMakeMetaDataKey.ToString(), *UnresolvedMakePair.Key);
+		}
+	});
+	UnresolvedBreakFuncs.ForEach([this](const TPair<FString, TSharedPtr<FPyWrapperStructMetaData>>& UnresolvedBreakPair)
+	{
+		bool bAlreadyReported = false;
+		ReportedUnresolvedBreakFuncs.Add(UnresolvedBreakPair.Key, &bAlreadyReported);
+		if (!bAlreadyReported)
+		{
+			REPORT_PYTHON_GENERATION_ISSUE(Error, "Struct '%ls' is marked as '%ls' but the function '%ls' could not be found.", *UnresolvedBreakPair.Value->Struct->GetPathName(), *PyGenUtil::HasNativeBreakMetaDataKey.ToString(), *UnresolvedBreakPair.Key);
+		}
+	});
 }
 
 void FPyWrapperTypeRegistry::OrphanWrappedTypesForModule(const FName ModuleName)
@@ -3896,6 +3905,8 @@ void FPyWrapperTypeRegistry::Shutdown()
 	GeneratedWrappedTypesForModule.Empty();
 	UnresolvedMakeFuncs.Empty();
 	UnresolvedBreakFuncs.Empty();
+	ReportedUnresolvedMakeFuncs.Empty();
+	ReportedUnresolvedBreakFuncs.Empty();
 	OrphanedWrappedTypes.Empty();
 	NativePythonModules.Empty();
 	OnModuleDirtiedDelegate.Clear();

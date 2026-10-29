@@ -99,6 +99,14 @@ public:
 	virtual FOnPythonResolveMissingUnrealName& OnResolveMissingUnrealName() = 0;
 
 	/**
+	 * Log an error for each native function that a struct names as its make/break ('HasNativeMake'/'HasNativeBreak'
+	 * meta-data) and that still hasn't been found, typically because its module isn't loaded; once per function. Python
+	 * does this once the PostEngineInit loading phase completes; a host that starts modules later can call it once they
+	 * are up. Game thread only.
+	 */
+	virtual void ReportUnresolvedMakeBreakFunctions() = 0;
+
+	/**
 	 * Wrapper around OnPythonConfigured that will either register the callback, or call it immediately if IsPythonConfigured is already true.
 	 */
 	void RegisterOnPythonConfigured(FSimpleDelegate&& Callback)

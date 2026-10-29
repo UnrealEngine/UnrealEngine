@@ -14,6 +14,7 @@
 #include "Hash/Fnv.h"
 #include "Misc/CoreMisc.h"
 #include "Misc/MountPoint.h"
+#include "ModuleDescriptor.h"
 #include "Templates/RefCounting.h"
 #include "HAL/IConsoleManager.h"
 #include "Framework/Commands/InputChord.h"
@@ -143,6 +144,7 @@ public:
 	virtual FSimpleMulticastDelegate& OnPythonInitialized() override;
 	virtual FSimpleMulticastDelegate& OnPythonShutdown() override;
 	virtual FOnPythonResolveMissingUnrealName& OnResolveMissingUnrealName() override;
+	virtual void ReportUnresolvedMakeBreakFunctions() override;
 	virtual FOnPythonContentModuleEvent& OnPythonContentModuleLoaded() override;
 	virtual FDelegateHandle RegisterOnPythonContentModuleLoaded(FOnPythonContentModuleEvent::FDelegate&& Callback) override;
 	virtual FOnPythonContentModuleEvent& OnPythonContentModuleUnloading() override;
@@ -283,6 +285,8 @@ private:
 	void OnModuleDirtied(FName InModuleName);
 
 	void OnModulesChanged(FName InModuleName, EModuleChangeReason InModuleChangeReason);
+
+	void OnLoadingPhaseComplete(ELoadingPhase::Type InLoadingPhase, bool bInPhaseSuccessful);
 
 	void OnPluginUnmounted(IPlugin& Plugin);
 

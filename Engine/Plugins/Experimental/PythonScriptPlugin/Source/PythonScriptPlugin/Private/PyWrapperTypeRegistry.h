@@ -418,6 +418,9 @@ public:
 	/** Generate a wrapped type for all available Unreal types in the given Unreal module */
 	void GenerateWrappedTypesForModule(const FName ModuleName);
 
+	/** Log an error for each native make/break function that still hasn't been found, once per function */
+	void ReportUnresolvedMakeBreakFuncs();
+
 	/** Orphan the wrapped types associated with the given Unreal module (when the module is unloaded/reloaded) */
 	void OrphanWrappedTypesForModule(const FName ModuleName);
 
@@ -590,6 +593,10 @@ private:
 
 	/** Map break func name to the meta data of the struct to break. Used when meta 'HasNativeBreak' references a function not loaded yet. */
 	TStripedMap<StripeCount, FString, TSharedPtr<FPyWrapperStructMetaData>> UnresolvedBreakFuncs;
+
+	/** Unresolved make/break func names already reported by ReportUnresolvedMakeBreakFuncs */
+	TSet<FString> ReportedUnresolvedMakeFuncs;
+	TSet<FString> ReportedUnresolvedBreakFuncs;
 
 	/** Array of generated Python type data that has been orphaned (due to its owner module being unloaded/reloaded) */
 	TArray<TSharedPtr<PyGenUtil::FGeneratedWrappedType>> OrphanedWrappedTypes;
