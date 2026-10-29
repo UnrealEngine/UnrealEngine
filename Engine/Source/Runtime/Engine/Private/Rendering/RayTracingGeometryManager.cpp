@@ -1831,6 +1831,8 @@ void FRayTracingGeometryManager::ForceBuildIfPending(FRHIComputeCommandList& InC
 
 	TArray<FRayTracingGeometryBuildParams, SceneRenderingAllocator> BuildParams;
 	BuildParams.Reserve(InGeometries.Num());
+	TArray<uint64, SceneRenderingAllocator> BuildScratchSizes;
+	BuildScratchSizes.Reserve(InGeometries.Num());
 	TArray<FRayTracingGeometry*, SceneRenderingAllocator> ReleaseBuffers;
 	ReleaseBuffers.Reserve(InGeometries.Num());
 
@@ -1839,17 +1841,15 @@ void FRayTracingGeometryManager::ForceBuildIfPending(FRHIComputeCommandList& InC
 		if (Geometry->HasPendingBuildRequest())
 		{
 			const uint32 RequestIndex = GetHandleIndex(Geometry->RayTracingBuildRequestIndex);
-			SetupBuildParams(GetBuildRequest(Geometry->RayTracingBuildRequestIndex), BuildParams, ReleaseBuffers);
+			SetupBuildParams(GetBuildRequest(Geometry->RayTracingBuildRequestIndex), BuildParams, BuildScratchSizes, ReleaseBuffers);
 			RemoveBuildRequestAt(RequestIndex);
 		}
 	}
 
 	if (BuildParams.Num())
 	{
-		InCmdList.BuildAccelerationStructures(BuildParams);
+		RayTracing::BuildAccelerationStructures(InCmdList, BuildParams, BuildScratchSizes);
 	}
-
-	BuildParams.Reset();
 
 	for (FRayTracingGeometry* Geometry : ReleaseBuffers)
 	{
@@ -1873,6 +1873,8 @@ void FRayTracingGeometryManager::ProcessBuildRequests(FRHIComputeCommandList& In
 
 	TArray<FRayTracingGeometryBuildParams, SceneRenderingAllocator> BuildParams;
 	BuildParams.Reserve(GeometryBuildRequests.Num());
+	TArray<uint64, SceneRenderingAllocator> BuildScratchSizes;
+	BuildScratchSizes.Reserve(GeometryBuildRequests.Num());
 	TArray<FRayTracingGeometry*, SceneRenderingAllocator> ReleaseBuffers;
 	ReleaseBuffers.Reserve(GeometryBuildRequests.Num());
 
@@ -1882,7 +1884,7 @@ void FRayTracingGeometryManager::ProcessBuildRequests(FRHIComputeCommandList& In
 
 		for (const FBuildRequest& Request : GeometryBuildRequests)
 		{
-			SetupBuildParams(Request, BuildParams, ReleaseBuffers);
+			SetupBuildParams(Request, BuildParams, BuildScratchSizes, ReleaseBuffers);
 			BumpBuildRequestVersion(GetHandleIndex(Request.RequestHandle));
 		}
 
@@ -1917,7 +1919,7 @@ void FRayTracingGeometryManager::ProcessBuildRequests(FRHIComputeCommandList& In
 			if (bAddBuildRequest || Request.BuildPriority >= 1.0f) // always build immediate requests
 			{
 				const uint32 RequestIndex = GetHandleIndex(Request.RequestHandle);
-				SetupBuildParams(Request, BuildParams, ReleaseBuffers);
+				SetupBuildParams(Request, BuildParams, BuildScratchSizes, ReleaseBuffers);
 				RemoveBuildRequestAt(RequestIndex);
 
 				// Requested enough?
@@ -1939,7 +1941,7 @@ void FRayTracingGeometryManager::ProcessBuildRequests(FRHIComputeCommandList& In
 	// kick actual build request to RHI command list
 	if (BuildParams.Num())
 	{
-		InCmdList.BuildAccelerationStructures(BuildParams);
+		RayTracing::BuildAccelerationStructures(InCmdList, BuildParams, BuildScratchSizes);
 	}
 
 	for (FRayTracingGeometry* Geometry : ReleaseBuffers)
@@ -1951,7 +1953,11 @@ void FRayTracingGeometryManager::ProcessBuildRequests(FRHIComputeCommandList& In
 	}
 }
 
-void FRayTracingGeometryManager::SetupBuildParams(const FBuildRequest& InBuildRequest, TArray<FRayTracingGeometryBuildParams, SceneRenderingAllocator>& OutBuildParams, TArray<FRayTracingGeometry*, SceneRenderingAllocator>& OutReleaseBuffers)
+void FRayTracingGeometryManager::SetupBuildParams(
+	const FBuildRequest& InBuildRequest,
+	TArray<FRayTracingGeometryBuildParams, SceneRenderingAllocator>& OutBuildParams,
+	TArray<uint64, SceneRenderingAllocator>& OutBuildScratchSizes,
+	TArray<FRayTracingGeometry*, SceneRenderingAllocator>& OutReleaseBuffers)
 {
 	FRHIRayTracingGeometry* RayTracingGeometryRHI = InBuildRequest.Owner->GetRHI();
 	const FRayTracingGeometryInitializer& GeometryInitializer = InBuildRequest.Owner->GetInitializer();
@@ -1966,8 +1972,8 @@ void FRayTracingGeometryManager::SetupBuildParams(const FBuildRequest& InBuildRe
 
 	const uint64 MaxScratchBufferSize = 2147483647u;
 	const uint64 RequiredScratchBufferSize = InBuildRequest.BuildMode == EAccelerationStructureBuildMode::Build
-		? RayTracingGeometryRHI->GetSizeInfo().BuildScratchSize
-		: RayTracingGeometryRHI->GetSizeInfo().UpdateScratchSize;
+		? InBuildRequest.Owner->GetSizeInfo().BuildScratchSize
+		: InBuildRequest.Owner->GetSizeInfo().UpdateScratchSize;
 
 	if (RequiredScratchBufferSize > MaxScratchBufferSize)
 	{
@@ -1977,10 +1983,14 @@ void FRayTracingGeometryManager::SetupBuildParams(const FBuildRequest& InBuildRe
 		return;
 	}
 
-	FRayTracingGeometryBuildParams BuildParam;
-	BuildParam.Geometry = RayTracingGeometryRHI;
-	BuildParam.BuildMode = InBuildRequest.BuildMode;
-	OutBuildParams.Add(BuildParam);
+	{
+		FRayTracingGeometryBuildParams BuildParam;
+		BuildParam.Geometry = RayTracingGeometryRHI;
+		BuildParam.BuildMode = InBuildRequest.BuildMode;
+		OutBuildParams.Add(BuildParam);
+	}
+
+	OutBuildScratchSizes.Add(RequiredScratchBufferSize);
 
 	if (!InBuildRequest.Owner->GroupHandle.IsNull())
 	{

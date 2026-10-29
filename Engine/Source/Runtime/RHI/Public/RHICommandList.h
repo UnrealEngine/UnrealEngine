@@ -3478,7 +3478,10 @@ public:
 		}
 	}
 
+	UE_DEPRECATED(6.0, "Use BuildAccelerationStructures and provide the scratch buffer.")
 	RHI_API void BuildAccelerationStructure(FRHIRayTracingGeometry* Geometry);
+
+	UE_DEPRECATED(6.0, "Must provide the scratch buffer from higher level.")
 	RHI_API void BuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params);
 
 	inline void BuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params, const FRHIBufferRange& ScratchBufferRange)

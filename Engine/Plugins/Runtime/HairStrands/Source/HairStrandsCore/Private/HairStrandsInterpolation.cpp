@@ -33,6 +33,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "GroomVisualizationData.h"
+#include "RayTracingGeometry.h"
 
 static float GHairRaytracingRadiusScale = 0;
 static FAutoConsoleVariableRef CVarHairRaytracingRadiusScale(TEXT("r.HairStrands.RaytracingRadiusScale"), GHairRaytracingRadiusScale, TEXT("Override the per instance scale factor for raytracing hair strands geometry (0: disabled, >0:enabled)"));
@@ -1462,7 +1463,11 @@ static void UpdateHairAccelerationStructure(FRHICommandList& RHICmdList, FRayTra
 	Params.Geometry = RayTracingGeometry->GetRHI();
 	Params.Segments = RayTracingGeometry->GetInitializer().Segments;
 
-	RHICmdList.BuildAccelerationStructures(MakeArrayView(&Params, 1));
+	const uint64 ScratchSize = InMode == EAccelerationStructureBuildMode::Update
+		? RayTracingGeometry->GetSizeInfo().UpdateScratchSize
+		: RayTracingGeometry->GetSizeInfo().BuildScratchSize;
+
+	RayTracing::BuildAccelerationStructures(RHICmdList, MakeConstArrayView(&Params, 1), MakeConstArrayView(&ScratchSize, 1));
 }
 
 static void BuildHairAccelerationStructure_Strands(
