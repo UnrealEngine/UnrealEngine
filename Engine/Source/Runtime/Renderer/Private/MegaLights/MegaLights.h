@@ -56,11 +56,9 @@ namespace MegaLights
 	bool IsEnabledInProject(EShaderPlatform ShaderPlatform);
 
 	bool IsUsingClosestHZB(const FSceneViewFamily& ViewFamily);
-	bool IsUsingGlobalSDF(const FSceneViewFamily& ViewFamily);
 	bool IsUsingLightFunctions(const FSceneViewFamily& ViewFamily);
 	bool IsUsingLightingChannels();
 
-	bool IsSoftwareRayTracingSupported(const FSceneViewFamily& ViewFamily);
 	bool IsHardwareRayTracingSupported(const FSceneViewFamily& ViewFamily);
 
 	EStochasticLightingMode GetStochasticLightingMode(const FSceneViewFamily& ViewFamily, uint8 LightType, bool bLightAllowsMegaLights, TEnumAsByte<EMegaLightsShadowMethod::Type> ShadowMethod);
