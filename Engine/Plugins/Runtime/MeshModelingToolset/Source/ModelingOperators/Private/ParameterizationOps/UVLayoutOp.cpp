@@ -109,19 +109,24 @@ void FUVLayoutOp::CalculateResult(FProgressCancel* Progress)
 
 			// TODO: There is a second connected components call inside the packer that might be unnessessary. Could be a future optimization.
 			FDynamicMeshUVPacker Packer(UseUVLayer, MoveTemp(TileTids) );
-			Packer.TextureResolution = TileResolution;					
-			ExecutePacker(Packer);
+			Packer.TextureResolution = TileResolution;
+			const bool bTilePacked = ExecutePacker(Packer);
 			if (Progress && Progress->Cancelled())
 			{
 				return;
 			}
 
-			for (int32 Element : ElementsToMove)
+			// A failed tile keeps its original UVs, which already carry the tile offset;
+			// shifting it would move it into a neighboring tile.
+			if (bTilePacked)
 			{
-				FVector2f UV = UVLayoutOpLocals::InternalUVToExternalUV(UseUVLayer->GetElement(Element));
-				UV = UV + FVector2f(TileIndex);
-				UseUVLayer->SetElement(Element, UVLayoutOpLocals::ExternalUVToInternalUV(UV));
-			}			
+				for (int32 Element : ElementsToMove)
+				{
+					FVector2f UV = UVLayoutOpLocals::InternalUVToExternalUV(UseUVLayer->GetElement(Element));
+					UV = UV + FVector2f(TileIndex);
+					UseUVLayer->SetElement(Element, UVLayoutOpLocals::ExternalUVToInternalUV(UV));
+				}
+			}
 		}
 	}
 	else
@@ -162,8 +167,8 @@ void FUVLayoutOp::CalculateResult(FProgressCancel* Progress)
 
 }
 
-void FUVLayoutOp::ExecutePacker(FDynamicMeshUVPacker& Packer)
-{	
+bool FUVLayoutOp::ExecutePacker(FDynamicMeshUVPacker& Packer)
+{
 	Packer.GutterSize = this->GutterSize;
 	Packer.bAllowFlips = this->bAllowFlips;
 	Packer.bPreserveScale = this->bPreserveScale;
@@ -173,16 +178,16 @@ void FUVLayoutOp::ExecutePacker(FDynamicMeshUVPacker& Packer)
 	{
 		if (Packer.StandardPack() == false)
 		{
-			// failed... what to do?
-			return;
+			ResultInfo.AddWarning(FGeometryWarning(0, NSLOCTEXT("UVLayoutOp", "RepackFailed", "Failed to pack UV islands")));
+			return false;
 		}
 	}
 	else if (UVLayoutMode == EUVLayoutOpLayoutModes::StackInUnitRect)
 	{
 		if (Packer.StackPack() == false)
 		{
-			// failed... what to do?
-			return;
+			ResultInfo.AddWarning(FGeometryWarning(0, NSLOCTEXT("UVLayoutOp", "StackFailed", "Failed to stack UV islands")));
+			return false;
 		}
 	}
 	else if (UVLayoutMode == EUVLayoutOpLayoutModes::Normalize)
@@ -190,10 +195,11 @@ void FUVLayoutOp::ExecutePacker(FDynamicMeshUVPacker& Packer)
 		Packer.bScaleIslandsByWorldSpaceTexelRatio = true;
 		if (Packer.StandardPack() == false)
 		{
-			// failed... what to do?
-			return;
+			ResultInfo.AddWarning(FGeometryWarning(0, NSLOCTEXT("UVLayoutOp", "NormalizeFailed", "Failed to normalize UV islands")));
+			return false;
 		}
 	}
+	return true;
 }
 
 TUniquePtr<FDynamicMeshOperator> UUVLayoutOperatorFactory::MakeNewOperator()

@@ -23,6 +23,10 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	bool bOptimizeIslandRotation = true;
+
+	/** Thickness of the gutter/border between packed UV islands, in texels at TargetImageWidth */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (ClampMin = "0"))
+	float GutterSize = 1.0f;
 };
 
 UENUM(BlueprintType)
@@ -50,6 +54,13 @@ public:
 	/** Expected resolution of the output textures; this controls spacing left between UV islands to avoid interpolation artifacts */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	int TextureResolution = 1024;
+
+	/** 
+	 * Thickness of the gutter/border between packed UV islands, in texels at TextureResolution; unused by the Transform layout type. 
+	 * For the Stack layout type, the stacked islands are scaled down by twice this amount but stay anchored at the origin, so the border lands on the max edges of the unit square only 
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (ClampMin = "0"))
+	float GutterSize = 1.0f;
 
 	/** Uniform scale applied to UVs after packing */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
@@ -577,17 +588,21 @@ public:
 
 	/**
 	* Packs the existing UV islands in the specified UV Channel into standard UV space based on the Repack Options.
+	* On packing failure a warning is appended and island positions are unchanged, but any island
+	* reorientation from bOptimizeIslandRotation has already been applied.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod, HidePin = "Debug"))
-	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
-	RepackMeshUVs( 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	RepackMeshUVs(
 		UDynamicMesh* TargetMesh, 
 		UPARAM(DisplayName = "UV Channel") int UVSetIndex,
 		FGeometryScriptRepackUVsOptions RepackOptions,
 		UGeometryScriptDebug* Debug = nullptr );
 
 	/**
-	* Packs the existing UV islands in the specified UV Channel into standard UV space based on the Repack Options.
+	* Applies the Layout Type operation (Transform/Stack/Repack/Normalize) to the UV islands in the
+	* specified UV Channel, based on the Layout Options. On packing failure a warning is appended
+	* and the islands keep their input layout.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta = (ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*

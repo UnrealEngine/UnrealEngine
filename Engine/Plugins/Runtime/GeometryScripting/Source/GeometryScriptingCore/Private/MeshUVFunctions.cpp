@@ -960,7 +960,10 @@ UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::RepackMeshUVs(
 			});
 		}
 
-		UVEditor.QuickPack(FMath::Max(16, RepackOptions.TargetImageWidth));
+		if (!UVEditor.QuickPack(FMath::Max(16, RepackOptions.TargetImageWidth), FMath::Max(0.0f, RepackOptions.GutterSize)))
+		{
+			UE::Geometry::AppendWarning(Debug, EGeometryScriptErrorType::OperationFailed, LOCTEXT("RepackMeshUVs_PackFailed", "RepackMeshUVs: packing failed; island positions are unchanged but islands may have been reoriented"));
+		}
 	});
 	if (bHasUVSet == false)
 	{
@@ -1017,6 +1020,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::LayoutMeshUVs(
 			Selection.ConvertToMeshIndexArray(*SourceMesh, TriangleSelection, EGeometryScriptIndexType::Triangle);
 
 			Op.TextureResolution = LayoutOptions.TextureResolution;
+			Op.GutterSize = FMath::Max(0.0f, LayoutOptions.GutterSize);
 			Op.bPreserveScale = LayoutOptions.bPreserveScale;
 			Op.bPreserveRotation = LayoutOptions.bPreserveRotation;
 			Op.bAllowFlips = LayoutOptions.bAllowFlips;
@@ -1039,6 +1043,11 @@ UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::LayoutMeshUVs(
 			Op.CalculateResult(nullptr);
 			if (Op.GetResultInfo().Result == EGeometryResultType::Success)
 			{
+				// the op reports packing failure as a non-fatal warning and keeps the input layout
+				if (Op.GetResultInfo().Warnings.Num() > 0)
+				{
+					UE::Geometry::AppendWarning(Debug, EGeometryScriptErrorType::OperationFailed, LOCTEXT("LayoutMeshUVs_PackFailed", "LayoutMeshUVs: packing failed"));
+				}
 				TUniquePtr<FDynamicMesh3> ResultMesh = Op.ExtractResult();
 				EditMesh = MoveTemp(*ResultMesh);
 			}
@@ -1104,13 +1113,18 @@ UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::AutoGeneratePatchBuilderMe
 		{
 			UVGenerator.bAutoAlignPatches = Options.PackingOptions.bOptimizeIslandRotation;
 			UVGenerator.PackingTextureResolution = FMath::Clamp(Options.PackingOptions.TargetImageWidth, 16, 4096);
-			UVGenerator.PackingGutterWidth = 1.0;
+			UVGenerator.PackingGutterWidth = FMath::Max(0.0f, Options.PackingOptions.GutterSize);
 		}
 		FGeometryResult Result = UVGenerator.AutoComputeUVs(*UVEditor.GetMesh(), *UVEditor.GetOverlay(), nullptr);
 
 		if (Result.HasFailed())
 		{
 			UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::OperationFailed, LOCTEXT("AutoGeneratePatchBuilderMeshUVs_Failed", "AutoGeneratePatchBuilderMeshUVs: UV Generation Failed"));
+		}
+		// the generator reports island solve and packing failures as non-fatal warnings
+		else if (Result.Warnings.Num() > 0)
+		{
+			UE::Geometry::AppendWarning(Debug, EGeometryScriptErrorType::OperationFailed, LOCTEXT("AutoGeneratePatchBuilderMeshUVs_Warnings", "AutoGeneratePatchBuilderMeshUVs: some UV islands failed to solve or pack"));
 		}
 
 	});

@@ -59,7 +59,9 @@ public:
 	UE_API virtual void CalculateResult(FProgressCancel* Progress) override;
 
 protected:
-	UE_API void ExecutePacker(FDynamicMeshUVPacker& Packer);
+	// Runs the packer for the current layout mode. Returns false if packing failed,
+	// recording a warning in ResultInfo; modes that do not pack return true.
+	UE_API bool ExecutePacker(FDynamicMeshUVPacker& Packer);
 };
 
 } // end namespace UE::Geometry

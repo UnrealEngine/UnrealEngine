@@ -40,7 +40,10 @@ public:
 	/** Resolution of the target texture. This is used to convert pixel gutter/border thickness to UV space */
 	int32 TextureResolution = 512;
 
-	/** Thickness of gutter/border in pixel dimensions. Not supported by all packing methods  */
+	/** 
+	 * Thickness of gutter/border in pixel dimensions. 
+	 * In StandardPack, inter-island clearance lands between 1x and 2x this value depending on pixel quantization. Values are clamped to at least half a texel and to a feasible fraction of TextureResolution 
+	 */
 	float GutterSize = 1.0;
 
 	/** If true, original island scale is maintained during any packing process. */
@@ -56,9 +59,9 @@ public:
 	bool bScaleIslandsByWorldSpaceTexelRatio = false;
 
 	/**
-	 * Standard UE UV layout, similar to that used for Lightmap UVs. 
+	 * Standard UE UV layout, similar to that used for Lightmap UVs.
 	 * All UV islands are packed into standard positive-unit-square.
-	 * Only supports single-pixel border size.
+	 * Island border thickness is controlled by GutterSize.
 	 */
 	GEOMETRYCORE_API bool StandardPack(IUVMeshView* Mesh, int NumIslands, TFunctionRef<void(int, TArray<int32>&)> CopyIsland);
 

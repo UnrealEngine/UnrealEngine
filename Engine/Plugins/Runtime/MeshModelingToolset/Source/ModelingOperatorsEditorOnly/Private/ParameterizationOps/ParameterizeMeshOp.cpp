@@ -251,7 +251,7 @@ void FParameterizeMeshOp::LayoutToUDIMByPolygroup(FDynamicMesh3& InOutMesh, UE::
 		TilePos.X = FlatGroupID % 10;
 		TilePos.Y = FlatGroupID / 10;
 
-		ensure(UVEditor.UDIMPack(Width, Gutter, TilePos, TidsPerTile.Find(Tiles[FlatGroupID])));
+		ensure(UVEditor.UDIMPack(Width, StandardPackGutter, TilePos, TidsPerTile.Find(Tiles[FlatGroupID])));
 	}
 }
 
@@ -415,7 +415,7 @@ bool FParameterizeMeshOp::ComputeUVs_PatchBuilder(FDynamicMesh3& InOutMesh, FPro
 	UVGenerator.bAutoAlignPatches = true;
 	UVGenerator.bAutoPack = bEnablePacking;
 	UVGenerator.PackingTextureResolution = FMath::Clamp(this->Width, 16, 4096);
-	UVGenerator.PackingGutterWidth = this->Gutter;
+	UVGenerator.PackingGutterWidth = this->StandardPackGutter;
 
 
 	FDynamicMeshUVEditor UVEditor(&InOutMesh, UVLayer, true);

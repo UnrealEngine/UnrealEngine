@@ -844,7 +844,7 @@ static TSharedPtr<FApproximationMeshData> GenerateApproximationMesh(
 		RepackUVLayer->SplitBowties();
 		FDynamicMeshUVPacker Packer(RepackUVLayer);
 		Packer.TextureResolution = Options.TextureImageSize / 4;		// maybe too conservative? We don't have gutter control currently.
-		Packer.GutterSize = 1.0;		// not clear this works
+		Packer.GutterSize = 1.0;
 		Packer.bAllowFlips = false;
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(ApproximateActorsImpl_Generate_PackUVs);

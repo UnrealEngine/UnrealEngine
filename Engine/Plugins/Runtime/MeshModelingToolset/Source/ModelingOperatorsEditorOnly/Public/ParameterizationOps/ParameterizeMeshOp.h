@@ -70,7 +70,11 @@ public:
 	bool bEnablePacking = true;
 	int32 Height = 512;
 	int32 Width = 512;
+	// Texel gutter for the UVAtlas backend, applied inside UVAtlas itself
 	float Gutter = 2.5f;
+	// Texel gutter for the StandardPack-backed layouts: PatchBuilder packing and the
+	// UDIM-per-polygroup layout (either backend). Defaults to the packer's historical 1 texel.
+	float StandardPackGutter = 1.0f;
 
 	EParamOpBackend Method = EParamOpBackend::UVAtlas;
 

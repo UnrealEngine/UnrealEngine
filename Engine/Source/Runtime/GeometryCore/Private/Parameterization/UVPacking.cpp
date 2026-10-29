@@ -79,6 +79,17 @@ public:
 	// packing target texture resolution, used to calculate gutter/border size
 	uint32 TextureResolution = 512;
 
+	// thickness of the gutter/border around each chart, in texels; charts are rasterized with
+	// this much dilation, so inter-chart clearance lands between 1x and 2x this value
+	float GutterSize = 1.0f;
+
+	// chart rasterization dilation in 28.4 fixed point, derived from GutterSize in FindBestPacking
+	int32 DilateFixedPoint = 16;
+
+	// largest chart extent including ScaleToWorld, computed in FindBestPacking; used to reject
+	// scales where fixed-point quantization would collapse charts to empty rasters
+	double MaxChartExtent = 0.0;
+
 	// if true, disallows any change to island rotations while packing. Implicitly disables bAllowFlips, if set.
 	bool bPreserveRotation = false;
 
@@ -166,11 +177,52 @@ bool FStandardChartPacker::FindBestPacking(TArray<FUVIsland>& Charts)
 		ThreadContexts.SetNum(MultithreadAheadWorkCount);
 	}
 
+	{
+		// Limit the gutter dilation to a sane 256 texels
+		const int32 MaxDilate = 16 * 256;
+
+		// Set the floor to half a pixel so that tiny triangles cover pixels they touch
+		const int32 MinDilate = 8;
+
+		const int32 RequestedDilate = FMath::RoundToInt(16.0f * GutterSize);
+		DilateFixedPoint = FMath::Clamp(RequestedDilate, MinDilate, MaxDilate);
+
+		if (DilateFixedPoint < RequestedDilate)
+		{
+			UE_LOGF(LogGeometry, Warning,
+				"FStandardChartPacker: GutterSize %f exceeds the maximum of %d texels; using %f texels.",
+				GutterSize, MaxDilate / 16, (float)DilateFixedPoint / 16.0f);
+		}
+	}
+
+	// The gutter dilation is a fixed texel footprint that does not shrink with chart scale, so
+	// a layout can be infeasible at any scale. Once the largest chart is below the 28.4
+	// fixed-point step, its vertices quantize together and the raster can come out empty, which
+	// PackCharts would accept and commit overlapping. The scale-floor checks against
+	// MaxChartExtent (below, and in PackCharts) fail cleanly before that point; sub-texel
+	// charts above the fixed-point step still rasterize conservatively and are left to pack.
+	// ScaleToWorld multiplies into each chart's packed scale (see ScaleCharts), so it is part of the effective extent
+	MaxChartExtent = 0.0;
+	for (const FUVIsland& Chart : Charts)
+	{
+		const FVector2d ChartSize = Chart.MaxUV - Chart.MinUV;
+		MaxChartExtent = FMathd::Max(MaxChartExtent,
+			FMathd::Max(FMathd::Abs(ChartSize.X), FMathd::Abs(ChartSize.Y)) * Chart.ScaleToWorld);
+	}
+
 	// Linear search for first fit
 	double LastEfficiency = 0.0f;
 	{
 		while (!bAbort)
 		{
+			if (UVScalePass * MaxChartExtent < 1.0 / 16.0)
+			{
+				UE_LOGF(LogGeometry, Warning,
+					"FStandardChartPacker: charts cannot fit at any scale (%d charts, resolution %d, gutter %f); packing failed.",
+					Charts.Num(), TextureResolution, GutterSize);
+				return false;
+			}
+
 			// Launch forward work in other threads
 			for (int32 Index = 0; Index <ThreadContexts.Num(); ++Index)
 			{
@@ -408,7 +460,15 @@ void FStandardChartPacker::ScaleCharts( TArray<FUVIsland>& Charts, double UVScal
 bool FStandardChartPacker::PackCharts(TArray<FUVIsland>& Charts, double UVScale, double& OutEfficiency, TAtomic<bool>& bAbort)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(StandardChartPacker_PackCharts);
-	
+
+	// Below the 28.4 fixed-point step the largest chart's vertices quantize together and rasters
+	// come out empty, which the empty-raster path would accept and commit overlapping. Reject
+	// the scale instead; this also covers the speculative lower-scale searches.
+	if (UVScale * MaxChartExtent < 1.0 / 16.0)
+	{
+		return false;
+	}
+
 	ScaleCharts(Charts, UVScale);
 
 	FUVSpaceAllocator BestChartRaster(FUVSpaceAllocator::EMode::UsedSegments, TextureResolution, TextureResolution);
@@ -468,12 +528,15 @@ bool FStandardChartPacker::PackCharts(TArray<FUVIsland>& Charts, double UVScale,
 				FVector2d ChartSize = Chart.MaxUV - Chart.MinUV;
 				ChartSize = Chart.UVRotation * Chart.UVPackingScale * ChartSize;
 
-				// Only need half pixel dilate for rects
+				// Only need half pixel dilate for rects; budget grows with the gutter dilation
+				// (2 * GutterSize - 1 == the historical +1 at the default 1-texel gutter, which
+				// is also the floor: sub-texel gutters still rasterize with conservative dilation)
+				const float DilateBudget = FMath::Max(1.0f, 2.0f * GutterSize - 1.0f);
 				FUVSpaceAllocator::FRect	Rect;
 				Rect.X = 0;
 				Rect.Y = 0;
-				Rect.W = FMath::CeilToInt( (float)FMathd::Abs(ChartSize.X) + 1.0f);
-				Rect.H = FMath::CeilToInt( (float)FMathd::Abs(ChartSize.Y) + 1.0f);
+				Rect.W = FMath::CeilToInt( (float)FMathd::Abs(ChartSize.X) + DilateBudget);
+				Rect.H = FMath::CeilToInt( (float)FMathd::Abs(ChartSize.Y) + DilateBudget);
 
 				// Just in case lack of precision pushes it over
 				Rect.W = FMath::Min(TextureResolution, Rect.W);
@@ -505,11 +568,14 @@ bool FStandardChartPacker::PackCharts(TArray<FUVIsland>& Charts, double UVScale,
 					// just flip the previous iteration's raster instead.
 					// Technically we can rasterize in all cases and then flip, but it would
 					// probably be more expensive?
-					if (Orientation % 4 == 1)
+					// The flipped raster only matches the re-oriented geometry at the default
+					// 1-texel dilation; a custom gutter displaces it, so re-rasterize instead.
+					const bool bCanFlipRaster = FMath::IsNearlyEqual(GutterSize, 1.0f);
+					if (bCanFlipRaster && Orientation % 4 == 1)
 					{
 						ChartRaster.FlipX(Rect);
 					}
-					else if (Orientation % 4 == 3)
+					else if (bCanFlipRaster && Orientation % 4 == 3)
 					{
 						ChartRaster.FlipY(Rect);
 					}
@@ -531,6 +597,17 @@ bool FStandardChartPacker::PackCharts(TArray<FUVIsland>& Charts, double UVScale,
 					// charts are going to overlap
 					if (RasterRect.H == 0 && RasterRect.W == 0)
 					{
+						// Accept an empty raster only for charts that can never rasterize: zero or
+						// near-zero UV area relative to their own extent (collinear islands). A
+						// proportioned chart that rasterized empty has collapsed in fixed point at
+						// this scale, and committing it would overlap other charts at the origin.
+						// The ratio is scale-independent, so a real chart is rejected at every scale.
+						const FVector2d ChartUVExtent = Chart.MaxUV - Chart.MinUV;
+						const double ChartMaxDim = FMathd::Max(FMathd::Abs(ChartUVExtent.X), FMathd::Abs(ChartUVExtent.Y));
+						if (Chart.UVArea > 1.e-4 * ChartMaxDim * ChartMaxDim)
+						{
+							return false;
+						}
 						Rect.X = 0;
 						Rect.Y = 0;
 						bFound = true;
@@ -714,11 +791,11 @@ void FStandardChartPacker::OrientChart(FUVIsland& Chart, int32 Orientation)
 
 
 
-// Max of 2048x2048 due to precision
+// Edge math is int64: coordinates are 28.4 fixed point, so edge terms reach (16 * extent)^2
+// and would overflow int32 for charts wider than 2048 texels.
 // Dilate in 28.4 fixed point. Half pixel dilation is conservative rasterization.
 // Dilation same as Minkowski sum of triangle and square.
-template<int32 Dilate>
-void InternalRasterizeTriangle(FUVSpaceAllocator& Shader, const FVector2f Points[3], int32 ScissorWidth, int32 ScissorHeight)
+void InternalRasterizeTriangle(FUVSpaceAllocator& Shader, const FVector2f Points[3], int32 ScissorWidth, int32 ScissorHeight, int32 Dilate)
 {
 	const FVector2f HalfPixel(0.5f, 0.5f);
 	FVector2f p0 = Points[0] - HalfPixel;
@@ -754,18 +831,18 @@ void InternalRasterizeTriangle(FUVSpaceAllocator& Shader, const FVector2f Points
 	MaxY = FMath::Clamp(MaxY, 0, ScissorHeight);
 
 	// Deltas
-	const int32 DX01 = X0 - X1;
-	const int32 DX12 = X1 - X2;
-	const int32 DX20 = X2 - X0;
+	const int64 DX01 = X0 - X1;
+	const int64 DX12 = X1 - X2;
+	const int64 DX20 = X2 - X0;
 
-	const int32 DY01 = Y0 - Y1;
-	const int32 DY12 = Y1 - Y2;
-	const int32 DY20 = Y2 - Y0;
+	const int64 DY01 = Y0 - Y1;
+	const int64 DY12 = Y1 - Y2;
+	const int64 DY20 = Y2 - Y0;
 
 	// Half-edge constants
-	int32 C0 = DY01 * X0 - DX01 * Y0;
-	int32 C1 = DY12 * X1 - DX12 * Y1;
-	int32 C2 = DY20 * X2 - DX20 * Y2;
+	int64 C0 = DY01 * X0 - DX01 * Y0;
+	int64 C1 = DY12 * X1 - DX12 * Y1;
+	int64 C2 = DY20 * X2 - DX20 * Y2;
 
 	// Correct for fill convention
 	C0 += (DY01 <0 || (DY01 == 0 && DX01> 0)) ? 0 : -1;
@@ -773,16 +850,16 @@ void InternalRasterizeTriangle(FUVSpaceAllocator& Shader, const FVector2f Points
 	C2 += (DY20 <0 || (DY20 == 0 && DX20> 0)) ? 0 : -1;
 
 	// Dilate edges
-	C0 += (abs(DX01) + abs(DY01)) * Dilate;
-	C1 += (abs(DX12) + abs(DY12)) * Dilate;
-	C2 += (abs(DX20) + abs(DY20)) * Dilate;
+	C0 += (FMath::Abs(DX01) + FMath::Abs(DY01)) * Dilate;
+	C1 += (FMath::Abs(DX12) + FMath::Abs(DY12)) * Dilate;
+	C2 += (FMath::Abs(DX20) + FMath::Abs(DY20)) * Dilate;
 
 	for (int32 y = MinY; y <MaxY; y++)
 	{
 		for (int32 x = MinX; x <MaxX; x++)
 		{
 			// same as Edge1>= 0 && Edge2>= 0 && Edge3>= 0
-			int32 IsInside;
+			int64 IsInside;
 			IsInside = C0 + (DX01 * y - DY01 * x) * 16;
 			IsInside |= C1 + (DX12 * y - DY12 * x) * 16;
 			IsInside |= C2 + (DX20 * y - DY20 * x) * 16;
@@ -805,6 +882,8 @@ void FStandardChartPacker::RasterizeChart(const FUVIsland& Chart, uint32 RectW, 
 	// Unfortunately, with pixel packing a full 1 pixel dilation is required unless chart edges exactly
 	// align with pixel centers.
 
+	const int32 Dilate = DilateFixedPoint;
+
 	OutChartRaster.Clear();
 
 	for (int32 tid : Chart.Triangles)
@@ -822,7 +901,7 @@ void FStandardChartPacker::RasterizeChart(const FUVIsland& Chart, uint32 RectW, 
 			Points[k] = (FVector2f)((Chart.UVRotation * Chart.UVPackingScale * UV) + Chart.GetPackingBias());
 		}
 
-		InternalRasterizeTriangle<16>(OutChartRaster, Points, RectW, RectH);
+		InternalRasterizeTriangle(OutChartRaster, Points, RectW, RectH, Dilate);
 	}
 
 	OutChartRaster.CreateUsedSegments();
@@ -853,6 +932,19 @@ bool FUVPacker::StandardPack(IUVMeshView* Mesh, int NumIslands, TFunctionRef<voi
 			this->TextureResolution, MaxTextureResolution, ClampedResolution);
 	}
 	Packer.TextureResolution = ClampedResolution;
+
+	// A gutter large relative to the resolution cannot fit any charts; past that point the scale
+	// search collapses charts to degenerate rasters and commits them overlapping. Keep the gutter
+	// within a feasible fraction of the atlas (and above the conservative-rasterization floor).
+	const float MaxGutter = FMath::Min(256.0f, FMath::Max(0.5f, (float)ClampedResolution / 8.0f));
+	const float ClampedGutter = FMath::Clamp(this->GutterSize, 0.5f, MaxGutter);
+	if (this->GutterSize > MaxGutter)
+	{
+		UE_LOGF(LogGeometry, Warning,
+			"FUVPacker::StandardPack: GutterSize %f too large for TextureResolution %d; clamping to %f.",
+			this->GutterSize, ClampedResolution, MaxGutter);
+	}
+	Packer.GutterSize = ClampedGutter;
 	Packer.bPreserveRotation = this->bPreserveRotation;
 	Packer.bAllowFlips = this->bAllowFlips;
 
@@ -949,7 +1041,16 @@ bool FUVPacker::StackPack(IUVMeshView* Mesh, int NumIslands, TFunctionRef<void(i
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UVPacker_StackPack);
 	
+	// A gutter of a quarter of the atlas per side still leaves half the space for islands; clamp
+	// so an oversized gutter degrades instead of collapsing TargetWidth to zero or negative
 	double GutterWidth = (double)GutterSize / (double)TextureResolution;
+	if (GutterWidth > 0.25)
+	{
+		UE_LOGF(LogGeometry, Warning,
+			"FUVPacker::StackPack: GutterSize %f too large for TextureResolution %d; clamping.",
+			GutterSize, TextureResolution);
+		GutterWidth = 0.25;
+	}
 
 	int32 NumCharts = NumIslands;
 
