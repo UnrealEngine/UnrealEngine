@@ -142,6 +142,11 @@ namespace EpicGames.UBA
 		void GetProcessWeightThatCanRunRemotelyNow(out double totalWeight, out double crossArchitecture, out double crossPlatform, out double crossArchAndPlatform);
 
 		/// <summary>
+		/// Weight of remote-capable processes not finished: ready, pending and running on helpers
+		/// </summary>
+		void GetProcessWeightRemainingRemotely(out double totalWeight, out double crossArchitecture, out double crossPlatform, out double crossArchAndPlatform);
+
+		/// <summary>
 		/// Set callback for when process has finished
 		/// </summary>
 		void SetProcessFinishedCallback(Func<IProcessFinishedInfo, ProcessFinishedResponse> processFinished);

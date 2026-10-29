@@ -161,6 +161,11 @@ namespace EpicGames.UBA
 		public abstract bool DisableRemoteExecutionOnAgent(string agentName);
 
 		/// <summary>
+		/// Whether the named helper is connected to this host
+		/// </summary>
+		public abstract bool IsAgentConnected(string agentName);
+
+		/// <summary>
 		/// Set max number of processes that can be executed remotely.
 		/// Setting this can let the backend disconnect remote workers earlier
 		/// </summary>
