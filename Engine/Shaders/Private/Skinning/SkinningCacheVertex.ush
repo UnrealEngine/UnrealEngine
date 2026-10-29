@@ -12,7 +12,14 @@ struct FSkinningCacheVertex
 	half4 TangentZ;
 };
 
-FSkinningCacheVertex LoadSkinningCacheVertex(ByteAddressBuffer VertexBuffer, uint State, uint VertexFactoryFlags, uint VertexIndex)
+struct FSkinningCachePackedVertex
+{
+	float3 Position;
+	float3 PreviousPosition;
+	uint4 TangentWords;
+};
+
+FSkinningCachePackedVertex LoadSkinningCachePackedVertex(ByteAddressBuffer VertexBuffer, uint State, uint VertexFactoryFlags, uint VertexIndex)
 {
 	const uint NumPoseBytes = UnpackSkinningCacheNumPoseBytes(VertexFactoryFlags);
 	const bool bHasHighPrecisionTangents = HasSkinningCacheHighPrecisionTangents(VertexFactoryFlags);
@@ -22,9 +29,26 @@ FSkinningCacheVertex LoadSkinningCacheVertex(ByteAddressBuffer VertexBuffer, uin
 	const uint PreviousPoseAddress = EntryAddress + (1u - CurrentPoseHalf) * NumPoseBytes;
 	const uint TangentAddress = GetSkinningCacheTangentAddress(PoseAddress, NumPoseBytes, bHasHighPrecisionTangents, VertexIndex);
 
-	FSkinningCacheVertex Vertex;
+	FSkinningCachePackedVertex Vertex;
 	Vertex.Position = asfloat(VertexBuffer.Load3(GetSkinningCachePositionAddress(PoseAddress, VertexIndex)));
 	Vertex.PreviousPosition = asfloat(VertexBuffer.Load3(GetSkinningCachePositionAddress(PreviousPoseAddress, VertexIndex)));
-	LoadSkinningCacheTangents(VertexBuffer, TangentAddress, bHasHighPrecisionTangents, Vertex.TangentX, Vertex.TangentZ);
+	Vertex.TangentWords = LoadSkinningCacheTangentWords(VertexBuffer, TangentAddress, bHasHighPrecisionTangents);
 	return Vertex;
+}
+
+FSkinningCacheVertex UnpackSkinningCacheVertex(FSkinningCachePackedVertex PackedVertex, uint VertexFactoryFlags)
+{
+	const bool bHasHighPrecisionTangents = HasSkinningCacheHighPrecisionTangents(VertexFactoryFlags);
+
+	FSkinningCacheVertex Vertex;
+	Vertex.Position = PackedVertex.Position;
+	Vertex.PreviousPosition = PackedVertex.PreviousPosition;
+	UnpackSkinningCacheTangents(PackedVertex.TangentWords, bHasHighPrecisionTangents, Vertex.TangentX, Vertex.TangentZ);
+	return Vertex;
+}
+
+FSkinningCacheVertex LoadSkinningCacheVertex(ByteAddressBuffer VertexBuffer, uint State, uint VertexFactoryFlags, uint VertexIndex)
+{
+	const FSkinningCachePackedVertex PackedVertex = LoadSkinningCachePackedVertex(VertexBuffer, State, VertexFactoryFlags, VertexIndex);
+	return UnpackSkinningCacheVertex(PackedVertex, VertexFactoryFlags);
 }

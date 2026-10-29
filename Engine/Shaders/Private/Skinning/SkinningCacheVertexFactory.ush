@@ -26,7 +26,7 @@ uint LoadSkinningCacheInstanceState(uint InstanceId)
 
 struct FSkinningCacheInput
 {
-	FSkinningCacheVertex Vertex;
+	FSkinningCachePackedVertex Vertex;
 	bool bCached;
 };
 
@@ -59,7 +59,7 @@ FSkinningCacheInput LoadSkinningCacheInput(FVertexFactoryIntermediatesCommon Int
 	if (SkinningCache.bCached)
 	{
 		const uint VertexIndex = LocalVF.VertexFetch_Parameters[VF_VertexOffset] + VertexId;
-		SkinningCache.Vertex = LoadSkinningCacheVertex(Scene.Skinning.SkinningCacheVertexBuffer, State, LocalVF.Flags, VertexIndex);
+		SkinningCache.Vertex = LoadSkinningCachePackedVertex(Scene.Skinning.SkinningCacheVertexBuffer, State, LocalVF.Flags, VertexIndex);
 	}
 
 	return SkinningCache;
@@ -82,13 +82,15 @@ float4 GetSkinningCachePosition(FSkinningCacheInput SkinningCache)
 
 float3 GetSkinningCacheNormal(FSkinningCacheInput SkinningCache)
 {
-	return SkinningCache.Vertex.TangentZ.xyz;
+	half3 TangentX;
+	half4 TangentZ;
+	UnpackSkinningCacheTangents(SkinningCache.Vertex.TangentWords, HasSkinningCacheHighPrecisionTangents(LocalVF.Flags), TangentX, TangentZ);
+	return TangentZ.xyz;
 }
 
 void GetSkinningCacheTangents(FSkinningCacheInput SkinningCache, out half3 TangentX, out half4 TangentZ)
 {
-	TangentX = SkinningCache.Vertex.TangentX;
-	TangentZ = SkinningCache.Vertex.TangentZ;
+	UnpackSkinningCacheTangents(SkinningCache.Vertex.TangentWords, HasSkinningCacheHighPrecisionTangents(LocalVF.Flags), TangentX, TangentZ);
 }
 
 float3 GetSkinningCachePreviousPosition(FSkinningCacheInput SkinningCache, bool bWorldIsPaused)
