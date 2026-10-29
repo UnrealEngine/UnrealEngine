@@ -2368,6 +2368,17 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// The .classes.json file the UHT ClassManifest exporter writes for a module, or null when the module has no
+		/// reflected types.
+		/// </summary>
+		static FileReference? GetClassesJson(UEBuildModuleCPP module)
+		{
+			return module.HasUObjects && module.GeneratedCodeDirectoryUHT != null
+				? FileReference.Combine(module.GeneratedCodeDirectoryUHT, $"{module.Name}{UhtModuleClasses.FileExtension}")
+				: null;
+		}
+
+		/// <summary>
 		/// Per .uclasses manifest, map each of its modules to the .classes.json file the UHT
 		/// ClassManifest exporter writes for it, or to null when the module has no reflected
 		/// types. The WriteMetadata action aggregates these AFTER the build, since the per-module
@@ -2382,9 +2393,13 @@ namespace UnrealBuildTool
 		/// directories belong to the installed build, so the exporter writes nothing for them and
 		/// this build has no answer for them, and HasUObjects cannot tell a module that declares
 		/// nothing from one whose headers were never shipped.
+		///
+		/// The manifest beside a monolithic executable comes from <see cref="PrepareMonolithicClassManifestInputs"/>.
 		/// </remarks>
 		Dictionary<FileReference, Dictionary<string, FileReference?>> PrepareClassManifestInputs(Dictionary<FileReference, ModuleManifest> fileNameToModuleManifest)
 		{
+			Dictionary<FileReference, Dictionary<string, FileReference?>> fileNameToClassManifestInputs = [];
+
 			Dictionary<string, UEBuildModuleCPP> nameToModule = [];
 			foreach (UEBuildBinary binary in Binaries)
 			{
@@ -2394,7 +2409,6 @@ namespace UnrealBuildTool
 				}
 			}
 
-			Dictionary<FileReference, Dictionary<string, FileReference?>> fileNameToClassManifestInputs = [];
 			foreach ((FileReference modulesFile, ModuleManifest manifest) in fileNameToModuleManifest)
 			{
 				FileReference classManifestFile = modulesFile.ChangeExtension(NativeClassManifest.FileExtension);
@@ -2413,9 +2427,7 @@ namespace UnrealBuildTool
 					{
 						continue;
 					}
-					moduleToClassesJson[moduleName] = module.HasUObjects && module.GeneratedCodeDirectoryUHT != null
-						? FileReference.Combine(module.GeneratedCodeDirectoryUHT, module.Name + UhtModuleClasses.FileExtension)
-						: null;
+					moduleToClassesJson[moduleName] = GetClassesJson(module);
 				}
 
 				if (moduleToClassesJson.Count > 0)
@@ -2424,6 +2436,120 @@ namespace UnrealBuildTool
 				}
 			}
 			return fileNameToClassManifestInputs;
+		}
+
+		/// <summary>
+		/// For a monolithic target that opts in with <see cref="TargetRules.bSupportDelayedCompiledInTypes"/>, the inputs of
+		/// the native-class manifest (.uclasses) beside each executable.
+		/// </summary>
+		/// <remarks>
+		/// Lists every module linked into the executable except precompiled ones, whose output directories belong to the
+		/// installed build. As for a directory's .uclasses, a module whose .classes.json can't be read is left out of the
+		/// manifest, which then has no answer for it.
+		/// </remarks>
+		Dictionary<FileReference, Dictionary<string, FileReference?>> PrepareMonolithicClassManifestInputs()
+		{
+			Dictionary<FileReference, Dictionary<string, FileReference?>> fileNameToClassManifestInputs = [];
+			if (!CompileMonolithic || !Rules.bSupportDelayedCompiledInTypes)
+			{
+				return fileNameToClassManifestInputs;
+			}
+
+			foreach (UEBuildBinary binary in Binaries.Where(x => x.Type == UEBuildBinaryType.Executable))
+			{
+				// An executable with an output per architecture has no single path to sit beside, and the program reads
+				// the manifest from beside the executable that is running
+				if (binary.OutputFilePaths.Count != 1)
+				{
+					continue;
+				}
+
+				// Named after the executable that is linked: with bBuildConsoleAppOnly that is only the console app
+				FileReference executableFile = binary.BuildConsoleAppOnly ? UEBuildBinary.GetAdditionalConsoleAppPath(binary.OutputFilePath) : binary.OutputFilePath;
+
+				// An installed output would leave the whole WriteMetadata action out (CreateWriteMetadataAction), receipt
+				// included, so an installed manifest isn't listed
+				FileReference classManifestFile = executableFile.ChangeExtension(NativeClassManifest.FileExtension);
+				if (Unreal.IsFileInstalled(classManifestFile))
+				{
+					continue;
+				}
+
+				Dictionary<string, FileReference?> moduleToClassesJson = [];
+				foreach (UEBuildModuleCPP module in binary.Modules.OfType<UEBuildModuleCPP>().Where(x => !x.Rules.bUsePrecompiled))
+				{
+					moduleToClassesJson[module.Name] = GetClassesJson(module);
+				}
+				if (moduleToClassesJson.Count > 0)
+				{
+					fileNameToClassManifestInputs.Add(classManifestFile, moduleToClassesJson);
+				}
+			}
+			return fileNameToClassManifestInputs;
+		}
+
+		/// <summary>
+		/// For a monolithic target that opts in with <see cref="TargetRules.bSupportDelayedCompiledInTypes"/>, compiles the
+		/// direct link dependencies of every module linked into a binary into that binary's Projects module, for
+		/// FCompiledInModuleDependencies (Core's Modules/CompiledInModuleDependencies.h). Projects is built per target
+		/// (ModuleRules.bCompileAsProjectModuleForSharedMonolithic), so the shared engine modules are unaffected.
+		/// </summary>
+		/// <remarks>
+		/// Lists public and private dependencies only: a module that is only on an include path can't call into the other's
+		/// types, and a dynamically loaded module is loaded by name like any other. A binary without Projects, or with a
+		/// precompiled one, gets no table, and the program then registers every type at startup.
+		/// </remarks>
+		void AddCompiledInModuleDependencies()
+		{
+			if (!CompileMonolithic || !Rules.bSupportDelayedCompiledInTypes)
+			{
+				return;
+			}
+
+			foreach (UEBuildBinary binary in Binaries)
+			{
+				UEBuildModuleCPP? projectsModule = binary.Modules.OfType<UEBuildModuleCPP>().FirstOrDefault(x => x.Name == "Projects");
+				if (projectsModule == null || projectsModule.Rules.bUsePrecompiled)
+				{
+					continue;
+				}
+
+				List<string> content =
+				[
+					"// Generated by UnrealBuildTool (UEBuildTarget.cs) for a target that sets bSupportDelayedCompiledInTypes",
+					"#include \"Modules/CompiledInModuleDependencies.h\"",
+					"",
+					"namespace UE::Projects::Private",
+					"{",
+				];
+				List<string> entries = [];
+				foreach (UEBuildModuleCPP module in binary.Modules.OfType<UEBuildModuleCPP>().OrderBy(x => x.Name, StringComparer.Ordinal))
+				{
+					List<string> dependencyNames = [.. module.GetDependencies(withIncludePathModules: false, withDynamicallyLoadedModules: false)
+						.OfType<UEBuildModuleCPP>()
+						.Select(x => x.Name)
+						.Order(StringComparer.Ordinal)];
+					if (dependencyNames.Count > 0)
+					{
+						content.Add($"\tstatic constexpr const TCHAR* GDependenciesOf{module.Name}[] = {{ {String.Join(", ", dependencyNames.Select(x => $"TEXT(\"{x}\")"))} }};");
+						entries.Add($"\t\t{{ TEXT(\"{module.Name}\"), GDependenciesOf{module.Name} }},");
+					}
+					else
+					{
+						entries.Add($"\t\t{{ TEXT(\"{module.Name}\"), {{}} }},");
+					}
+				}
+				content.Add("");
+				content.Add("\tstatic constexpr FCompiledInModuleDependencies GCompiledInModuleDependencies[] =");
+				content.Add("\t{");
+				content.AddRange(entries);
+				content.Add("\t};");
+				content.Add("");
+				content.Add("\tstatic const FCompiledInModuleDependencies::FRegistrar GCompiledInModuleDependenciesRegistrar(GCompiledInModuleDependencies);");
+				content.Add("}");
+
+				projectsModule.Rules.FilesToGenerate["CompiledInModuleDependencies.gen.cpp"] = content;
+			}
 		}
 
 		/// <summary>
@@ -3295,6 +3421,8 @@ namespace UnrealBuildTool
 			// Cache module dependencies for StableTopologicalSort
 			UEBuildModule.CacheDependenciesForStableTopologicalSort(_modules.Values);
 
+			AddCompiledInModuleDependencies();
+
 			// Build the target's binaries.
 			DirectoryReference exeDir = GetExecutableDir();
 			using (UbtTracer.StartActiveSpan("UEBuildBinary.Build()"))
@@ -3470,6 +3598,9 @@ namespace UnrealBuildTool
 				Dictionary<FileReference, Dictionary<string, FileReference?>> fileNameToClassManifestInputs = PrepareClassManifestInputs(fileNameToModuleManifest);
 				buildProducts.AddRange(fileNameToClassManifestInputs.Select(x => new KeyValuePair<FileReference, BuildProductType>(x.Key, BuildProductType.RequiredResource)));
 
+				Dictionary<FileReference, Dictionary<string, FileReference?>> fileNameToExecutableClassManifestInputs = PrepareMonolithicClassManifestInputs();
+				buildProducts.AddRange(fileNameToExecutableClassManifestInputs.Select(x => new KeyValuePair<FileReference, BuildProductType>(x.Key, BuildProductType.RequiredResource)));
+
 				// Prepare load order manifests (if needed), and add them to the list of build products.
 				Dictionary<FileReference, LoadOrderManifest> fileNameToLoadOrderManifest = PrepareLoadOrderManifests(logger);
 				buildProducts.AddRange(fileNameToLoadOrderManifest.Select(x => new KeyValuePair<FileReference, BuildProductType>(x.Key, BuildProductType.RequiredResource)));
@@ -3480,7 +3611,7 @@ namespace UnrealBuildTool
 				// Create an action which to generate the module receipts
 				if (versionFile == null)
 				{
-					WriteMetadataTargetInfo targetInfo = new(ProjectFile, null, null, ReceiptFileName, receipt, fileNameToModuleManifest, fileNameToLoadOrderManifest, Rules.bMergeModules, fileNameToClassManifestInputs, Rules.bReplaceModuleManifests);
+					WriteMetadataTargetInfo targetInfo = new(ProjectFile, null, null, ReceiptFileName, receipt, fileNameToModuleManifest, fileNameToLoadOrderManifest, Rules.bMergeModules, fileNameToClassManifestInputs, Rules.bReplaceModuleManifests, fileNameToExecutableClassManifestInputs);
 					FileReference targetInfoFile = FileReference.Combine(ProjectIntermediateDirectory, "TargetMetadata.json");
 
 					// Make a copy of this since OutputItems might be added byh post build actions
@@ -3540,14 +3671,14 @@ namespace UnrealBuildTool
 
 					writeMetadataTasks.Add(Task.Run(() =>
 					{
-					WriteMetadataTargetInfo engineInfo = new(null, versionFile, receipt.Version, null, null, engineFileToManifest, null, Rules.bMergeModules, engineFileToClassManifestInputs, Rules.bReplaceModuleManifests);
+					WriteMetadataTargetInfo engineInfo = new(null, versionFile, receipt.Version, null, null, engineFileToManifest, null, Rules.bMergeModules, engineFileToClassManifestInputs, Rules.bReplaceModuleManifests, []);
 						FileReference engineInfoFile = FileReference.Combine(ProjectIntermediateDirectory, "EngineMetadata.json");
 						string engineInfoName = TargetName.Equals(versionFile.GetFileNameWithoutExtension(), StringComparison.Ordinal) ? versionFile.GetFileName() : $"{versionFile.GetFileName()} ({TargetName})";
 						CreateWriteMetadataAction(makefileBuilder, engineInfoName, engineInfoFile, engineInfo, enginePrereqItems);
 					}));
 					writeMetadataTasks.Add(Task.Run(() =>
 					{
-					WriteMetadataTargetInfo targetInfo = new(ProjectFile, versionFile, null, ReceiptFileName, receipt, targetFileToManifest, fileNameToLoadOrderManifest, Rules.bMergeModules, targetFileToClassManifestInputs, Rules.bReplaceModuleManifests);
+					WriteMetadataTargetInfo targetInfo = new(ProjectFile, versionFile, null, ReceiptFileName, receipt, targetFileToManifest, fileNameToLoadOrderManifest, Rules.bMergeModules, targetFileToClassManifestInputs, Rules.bReplaceModuleManifests, []);
 						FileReference targetInfoFile = FileReference.Combine(ProjectIntermediateDirectory, "TargetMetadata.json");
 						CreateWriteMetadataAction(makefileBuilder, ReceiptFileName.GetFileName(), targetInfoFile, targetInfo, targetPrereqItems);
 					}));
@@ -4209,7 +4340,7 @@ namespace UnrealBuildTool
 
 		void CreateWriteMetadataAction(TargetMakefileBuilder makefileBuilder, string statusDescription, FileReference infoFile, WriteMetadataTargetInfo info, IEnumerable<FileItem> prerequisiteItems)
 		{
-			List<FileReference> producedItems = [.. info.FileToManifest.Keys, .. info.FileToLoadOrderManifest.Keys, .. info.FileToClassManifestInputs.Keys];
+			List<FileReference> producedItems = [.. info.FileToManifest.Keys, .. info.FileToLoadOrderManifest.Keys, .. info.FileToClassManifestInputs.Keys, .. info.FileToExecutableClassManifestInputs.Keys];
 
 			if (info.Version != null && info.VersionFile != null)
 			{

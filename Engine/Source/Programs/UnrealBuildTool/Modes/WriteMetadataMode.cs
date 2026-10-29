@@ -24,8 +24,9 @@ namespace UnrealBuildTool
 	/// <param name="MergeModules">If this target uses merged modules. When true module manifests will not be merged with on disk version when buildids match</param>
 	/// <param name="FileToClassManifestInputs">Per .uclasses manifest file, the map of module name to the path of that module's UHT-written .classes.json, or null when the module has no reflected types. The files do not exist yet when this is called.</param>
 	/// <param name="ReplaceModuleManifests">If the module manifests and the class manifests beside them must list only the modules of this build. When true neither is merged with the on disk version when buildids match</param>
+	/// <param name="FileToExecutableClassManifestInputs">Per .uclasses manifest beside a monolithic executable, the same map as FileToClassManifestInputs. Written with an empty build id and never merged with the on disk version: nothing else writes these files</param>
 	[Serializable]
-	record WriteMetadataTargetInfo(FileReference? ProjectFile, FileReference? VersionFile, BuildVersion? Version, FileReference? ReceiptFile, TargetReceipt? Receipt, Dictionary<FileReference, ModuleManifest> FileToManifest, Dictionary<FileReference, LoadOrderManifest>? FileToLoadOrderManifest, bool MergeModules, Dictionary<FileReference, Dictionary<string, FileReference?>> FileToClassManifestInputs, bool ReplaceModuleManifests)
+	record WriteMetadataTargetInfo(FileReference? ProjectFile, FileReference? VersionFile, BuildVersion? Version, FileReference? ReceiptFile, TargetReceipt? Receipt, Dictionary<FileReference, ModuleManifest> FileToManifest, Dictionary<FileReference, LoadOrderManifest>? FileToLoadOrderManifest, bool MergeModules, Dictionary<FileReference, Dictionary<string, FileReference?>> FileToClassManifestInputs, bool ReplaceModuleManifests, Dictionary<FileReference, Dictionary<string, FileReference?>> FileToExecutableClassManifestInputs)
 	{
 		/// <summary>
 		/// Map of load order manifest filenames to their locations on disk (generally, at most one load order manifest is expected).
@@ -45,7 +46,7 @@ namespace UnrealBuildTool
 		/// Version number for output files. This is not used directly, but can be appended to command-line invocations of the tool to ensure that actions to generate metadata are updated if the output format changes. 
 		/// The action graph is regenerated whenever UBT is rebuilt, so this should always match.
 		/// </summary>
-		public const int CurrentVersionNumber = 3;
+		public const int CurrentVersionNumber = 4;
 
 		/// <summary>
 		/// Serializer options for serializing <see cref="WriteMetadataTargetInfo"/> instances.
@@ -157,6 +158,16 @@ namespace UnrealBuildTool
 
 			await WriteClassManifestsAsync(targetInfo, buildId, noManifestChanges, logger);
 
+			// The manifest beside a monolithic executable lists the modules linked into it, precompiled ones aside. Nothing
+			// else writes it and there is no sibling .modules to check a build id against, so it is neither merged nor
+			// given a build id. It belongs to this one target and changes whenever its module set or types do, so the
+			// no-manifest-changes check, which catches targets sharing a .modules file, doesn't apply to it.
+			foreach ((FileReference classManifestFile, Dictionary<string, FileReference?> moduleToClassesJson) in targetInfo.FileToExecutableClassManifestInputs)
+			{
+				NativeClassManifest classManifest = NativeClassManifestJsonSerialization.Aggregate(String.Empty, moduleToClassesJson, logger);
+				await WriteIfChangedAsync(classManifestFile, NativeClassManifestJsonSerialization.ToJsonString(classManifest), noManifestChanges: false, logger);
+			}
+
 			// Write load order manifests out.
 			foreach (KeyValuePair<FileReference, LoadOrderManifest> pair in targetInfo.FileToLoadOrderManifest)
 			{
@@ -200,7 +211,9 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <remarks>
 		/// Carries the same BuildId, recycling and no-manifest-changes discipline as the module
-		/// manifests, and consumers validate the BuildId against the sibling .modules file.
+		/// manifests, and consumers validate the BuildId against the sibling .modules file. The
+		/// manifest beside a monolithic executable has no sibling .modules; it is written separately,
+		/// with an empty BuildId and without recycling.
 		///
 		/// Each file is compared before being written, so a run that changes nothing leaves the
 		/// bytes alone and only touches the timestamp.

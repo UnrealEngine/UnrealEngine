@@ -14,6 +14,10 @@ namespace UnrealBuildTool.Manifests;
 /// same BuildId. Runtime demand-load tooling reads it to answer "which unloaded module defines
 /// this class?" without loading modules or parsing binaries.
 ///
+/// A monolithic target that opts in (TargetRules.bSupportDelayedCompiledInTypes) instead gets
+/// one beside its executable, listing the modules linked into it except precompiled ones. That
+/// one has no sibling .modules, an empty BuildId, and is never merged with a previous version.
+///
 /// A module listed here is authoritative even when its lists are empty; a module absent from
 /// every manifest is unknown, which is the case for modules UnrealHeaderTool never ran over
 /// locally. Consumers must keep the two apart: empty means "defines nothing", missing means
@@ -34,7 +38,7 @@ class NativeClassManifest
 	/// <summary>
 	/// The build id, matching the .modules manifest written by the same WriteMetadata action.
 	/// Consumers validate this against the sibling .modules BuildId and ignore the file on
-	/// mismatch.
+	/// mismatch. Empty for the manifest beside a monolithic executable, which has no sibling.
 	/// </summary>
 	public string BuildId { get; set; } = String.Empty;
 

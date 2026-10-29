@@ -16,7 +16,8 @@ namespace EpicGames.UHT.Exporters.ClassManifest;
 /// <remarks>
 /// UnrealBuildTool aggregates these per binaries directory into a BuildId-stamped .uclasses
 /// manifest, a sibling of the .modules manifest, so runtime demand-load tooling can answer "which
-/// unloaded module defines this class?" without loading modules or parsing binaries.
+/// unloaded module defines this class?" without loading modules or parsing binaries. A monolithic
+/// target that opts in gets one manifest beside its executable instead, with an empty BuildId.
 ///
 /// Emission is a pure projection of what the headers already declare: no policy, no timestamps,
 /// deterministic bytes. Targets that share a module's intermediate directory therefore produce

@@ -15,6 +15,10 @@ public class UnrealConsoleTarget : TargetRules
 	public UnrealConsoleTarget(TargetInfo Target) : base(Target)
 	{
 		LinkType = TargetLinkType.Monolithic;
+		// The standalone boot registers a module's reflected types only when the module, or one linking against it, loads
+		// (SetDelayCompiledInTypesOfUnloadedModules). It gets which modules link against which from the lists compiled into
+		// each module (FCompiledInModuleDependencies), and the Python resolver finds the module behind a type in <exe>.uclasses.
+		bSupportDelayedCompiledInTypes = true;
 
 		if (bBuildAsEditorTarget)
 		{
@@ -33,7 +37,7 @@ public class UnrealConsoleTarget : TargetRules
 		BuildEnvironment = TargetBuildEnvironment.Unique;
 
 		// When built against an external -project=, write the executable next to its receipt under the
-		// project's Binaries (e.g. <Lyra>/Binaries/Win64/UnrealConsole.exe). UBT only auto-redirects the
+		// project's Binaries (e.g. <Project>/Binaries/Win64/UnrealConsole.exe). UBT only auto-redirects the
 		// exe to the project dir for Type==Program targets (UEBuildTarget.bIsUniqueBuildProgramWithExternalProject);
 		// as an Editor target the exe otherwise defaults to Engine/Binaries even though the receipt goes to
 		// the project. An absolute OutputFile overrides that. With no -project, OutputFile stays null and the

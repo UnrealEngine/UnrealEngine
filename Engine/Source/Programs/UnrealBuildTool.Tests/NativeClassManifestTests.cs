@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Collections.Generic;
+using System.Text.Json;
 using EpicGames.Core;
 using EpicGames.UHT.Serialization;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -75,6 +76,31 @@ public class NativeClassManifestTests
 		Assert.AreEqual(
 			NativeClassManifestJsonSerialization.ToJsonString(ascending),
 			NativeClassManifestJsonSerialization.ToJsonString(descending));
+	}
+
+	// The manifest beside a monolithic executable is streamed by depth rather than parsed into an object
+	// (NativeClassIndex.cpp in UnrealConsoleRuntime): "Modules" directly under the root, one object per module holding
+	// the type-name arrays, and ScriptNames as an object of strings. A change to this layout needs a matching change there.
+	[TestMethod]
+	public void JsonLayoutMatchesTheStreamingReader()
+	{
+		NativeClassManifest manifest = new();
+		UhtModuleClasses engine = MakeClasses("Actor");
+		engine.Structs.Add("Vector");
+		engine.Enums.Add("EWorldType");
+		engine.Delegates.Add("Actor:ActorBeginOverlapSignature__DelegateSignature");
+		engine.ScriptNames["SystemLibrary"] = "KismetSystemLibrary";
+		manifest.Modules.Add("Engine", engine);
+
+		using JsonDocument document = JsonDocument.Parse(NativeClassManifestJsonSerialization.ToJsonString(manifest));
+		JsonElement root = document.RootElement;
+		Assert.AreEqual("", root.GetProperty("BuildId").GetString());
+		JsonElement module = root.GetProperty("Modules").GetProperty("Engine");
+		Assert.AreEqual("Actor", module.GetProperty("Classes")[0].GetString());
+		Assert.AreEqual("Vector", module.GetProperty("Structs")[0].GetString());
+		Assert.AreEqual("EWorldType", module.GetProperty("Enums")[0].GetString());
+		Assert.AreEqual("Actor:ActorBeginOverlapSignature__DelegateSignature", module.GetProperty("Delegates")[0].GetString());
+		Assert.AreEqual("KismetSystemLibrary", module.GetProperty("ScriptNames").GetProperty("SystemLibrary").GetString());
 	}
 
 	[TestMethod]

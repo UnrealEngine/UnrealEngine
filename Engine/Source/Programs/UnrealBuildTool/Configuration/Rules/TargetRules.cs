@@ -880,6 +880,20 @@ namespace UnrealBuildTool
 		public bool bReplaceModuleManifests { get; set; }
 
 		/// <summary>
+		/// For a monolithic target, emit what a program needs to delay registering a module's compiled-in types until the
+		/// module loads (SetDelayCompiledInTypesOfUnloadedModules): the Projects module of each binary gets a table of the
+		/// modules every linked module links against compiled into it (FCompiledInModuleDependencies), and a native-class
+		/// manifest (.uclasses) beside the executable lists the types of every module linked into it except precompiled ones.
+		/// Off by default: the manifest is staged with the executable, and nothing else uses either.
+		/// A program looks for the manifest beside the executable that is running, and it is named after the executable that
+		/// is linked (the console app with bBuildConsoleAppOnly): the -Cmd companion of bBuildAdditionalConsoleApp (on by
+		/// default for Editor targets) finds none, and a bShouldCompileAsDLL target, or an executable with an output per
+		/// architecture, gets none at all. A program without the manifest can't find delayed types by name, so it shouldn't
+		/// delay them.
+		/// </summary>
+		public bool bSupportDelayedCompiledInTypes { get; set; }
+
+		/// <summary>
 		/// Set this to reference a VSTest run settings file from generated projects.
 		/// </summary>
 		public FileReference? VSTestRunSettingsFile { get; set; }
