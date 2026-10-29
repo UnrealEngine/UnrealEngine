@@ -57,8 +57,8 @@ void ApplyDepthConstraintsToOffset(uint3 GridCoordinate, inout float3 LocalFrame
 
 float3 ComputeTranslucencyGIVolumeUV(float3 WorldPosition, float4x4 WorldToClip, out float3 ScreenUV)
 {
-	const float4 NDCPosition = mul(float4(WorldPosition, 1), WorldToClip);
-	ScreenUV = ComputeFroxelGridUVFromNDC(TranslucencyGIGridSize, TranslucencyGIGridZParams, NDCPosition);
+	const float4 ClipPos = mul(float4(WorldPosition, 1), WorldToClip);
+	ScreenUV = ComputeFroxelGridUVFromClipPos(TranslucencyGIGridSize, TranslucencyGIGridZParams, ClipPos);
 
 	// Apply dynamic resolution scaling to the UV coordinates
 	const float2 ResourceUV = min(ScreenUV.xy * TranslucencyGIScreenToResourceUV, TranslucencyGIScreenToResourceMaxUV);

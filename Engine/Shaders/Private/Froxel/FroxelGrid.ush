@@ -14,16 +14,16 @@ float3 ComputeFroxelGridCellTranslatedWorldPosition(uint2 ViewGridSize, float3 G
 	return CellPosition.xyz / CellPosition.w;
 }
 
-float3 ComputeFroxelGridCoordFromNDC(uint2 ViewGridSize, float3 GridZParams, float4 NDCPosition)
+float3 ComputeFroxelGridCoordFromClipPos(uint2 ViewGridSize, float3 GridZParams, float4 ClipPos)
 {
-	const float2 VolumeUV = (NDCPosition.xy / NDCPosition.w) * float2(0.5f, -0.5f) + 0.5f;
-	const float ZSlice = ComputeZSliceFromDepth(GridZParams, NDCPosition.w);
+	const float2 VolumeUV = (ClipPos.xy / ClipPos.w) * float2(0.5f, -0.5f) + 0.5f;
+	const float ZSlice = ComputeZSliceFromDepth(GridZParams, ClipPos.w);
 	return float3(VolumeUV * ViewGridSize, ZSlice);
 }
 
-float3 ComputeFroxelGridUVFromNDC(uint3 ViewGridSize, float3 GridZParams, float4 NDCPosition)
+float3 ComputeFroxelGridUVFromClipPos(uint3 ViewGridSize, float3 GridZParams, float4 ClipPos)
 {
-	return ComputeFroxelGridCoordFromNDC(ViewGridSize.xy, GridZParams, NDCPosition) / float3(ViewGridSize);
+	return ComputeFroxelGridCoordFromClipPos(ViewGridSize.xy, GridZParams, ClipPos) / float3(ViewGridSize);
 }
 
 uint ComputeFroxelGridCellIndex(uint3 ViewGridSize, uint3 GridCoordinate)

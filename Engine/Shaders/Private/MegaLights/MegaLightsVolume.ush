@@ -93,7 +93,7 @@ float3 ComputeCellTranslatedWorldPosition(uint3 GridCoordinate, float3 CellOffse
 float3 ComputeTranslatedWorldPointCellCoord(float3 TranslatedWorldPosition)
 {
 	const float4 ClipPos = mul(float4(TranslatedWorldPosition, 1), UnjitteredTranslatedWorldToClip);
-	return ComputeFroxelGridCoordFromNDC(VolumeViewSize.xy, MegaLightsVolumeZParams, ClipPos);
+	return ComputeFroxelGridCoordFromClipPos(VolumeViewSize.xy, MegaLightsVolumeZParams, ClipPos);
 }
 
 bool IsVolumeCellVisible(uint3 GridCoordinate, float FootprintMargin)

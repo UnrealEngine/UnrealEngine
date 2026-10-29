@@ -224,8 +224,8 @@ void VolumeGenerateLightSamplesCS(
 #if REPROJECT_HISTORY_FOR_GUIDING
 			if (bGuideByHistory)
 			{
-				const float4 NDCPosition = mul(float4(TranslatedWorldPosition, 1), UnjitteredPrevTranslatedWorldToClip);
-				const float3 HistoryUV = ComputeFroxelGridUVFromNDC(VolumeViewSize, MegaLightsVolumeZParams, NDCPosition);
+				const float4 ClipPos = mul(float4(TranslatedWorldPosition, 1), UnjitteredPrevTranslatedWorldToClip);
+				const float3 HistoryUV = ComputeFroxelGridUVFromClipPos(VolumeViewSize, MegaLightsVolumeZParams, ClipPos);
 				bHasValidHistory = all(HistoryUV >= 0.0f) && all(HistoryUV <= 1.0f);
 				PrevVolumeCoord = floor(saturate(HistoryUV) * VolumeViewSize);
 			}

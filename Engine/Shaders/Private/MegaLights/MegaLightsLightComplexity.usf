@@ -441,8 +441,8 @@ void MegaLightsSortLightsForDisplayCS(
 
 		#if !TRANSLUCENCY_LIGHTING_VOLUME
 		{
-			const float4 NDCPosition = mul(float4(TranslatedWorldPosition, 1), UnjitteredPrevTranslatedWorldToClip);
-			const float3 HistoryUV = ComputeFroxelGridUVFromNDC(VolumeViewSize, MegaLightsVolumeZParams, NDCPosition);
+			const float4 ClipPos = mul(float4(TranslatedWorldPosition, 1), UnjitteredPrevTranslatedWorldToClip);
+			const float3 HistoryUV = ComputeFroxelGridUVFromClipPos(VolumeViewSize, MegaLightsVolumeZParams, ClipPos);
 			PrevVolumeCoord = floor(saturate(HistoryUV) * VolumeViewSize);
 		}
 		#endif
