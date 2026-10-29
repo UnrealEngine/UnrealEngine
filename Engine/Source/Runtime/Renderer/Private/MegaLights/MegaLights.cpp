@@ -1765,7 +1765,6 @@ void FMegaLightsViewContext::SetupStageOne(
 		MegaLightsVolumeParameters.DownsampledVolumeViewSize = VolumeDownsampledViewSize;
 		MegaLightsVolumeParameters.VolumeViewSize = VolumeViewSize;
 		MegaLightsVolumeParameters.VolumeSampleViewSize = VolumeSampleViewSize;
-		MegaLightsVolumeParameters.VolumeInvBufferSize = FVector3f(1.0f / VolumeBufferSize.X, 1.0f / VolumeBufferSize.Y, 1.0f / VolumeBufferSize.Z);
 		MegaLightsVolumeParameters.MegaLightsVolumeZParams = VolumeParameters.GridZParams;
 		MegaLightsVolumeParameters.MegaLightsVolumePixelSize = VolumeParameters.FogGridToPixelXY.X;
 		MegaLightsVolumeParameters.VolumePhaseG = Scene->ExponentialFogs.Num() > 0 ? Scene->ExponentialFogs[0].VolumetricFogScatteringDistribution : 0.0f;
@@ -1778,7 +1777,6 @@ void FMegaLightsViewContext::SetupStageOne(
 		MegaLightsVolumeParameters.TranslucencyVolumeInvResolution = 0.0f;
 		MegaLightsVolumeParameters.IsUnifiedVolume = bUnifiedVolume ? 1 : 0;
 		MegaLightsVolumeParameters.ResampleVolumeViewSize = VolumeViewSize;
-		MegaLightsVolumeParameters.ResampleVolumeInvBufferSize = FVector3f(1.0f / VolumeBufferSize.X, 1.0f / VolumeBufferSize.Y, 1.0f / VolumeBufferSize.Z);;
 		MegaLightsVolumeParameters.ResampleVolumeZParams = VolumeParameters.GridZParams;
 	}
 
@@ -1792,7 +1790,6 @@ void FMegaLightsViewContext::SetupStageOne(
 		MegaLightsTranslucencyVolumeParameters.DownsampledVolumeViewSize = TranslucencyVolumeDownsampledViewSize;
 		MegaLightsTranslucencyVolumeParameters.VolumeViewSize = TranslucencyVolumeBufferSize;
 		MegaLightsTranslucencyVolumeParameters.VolumeSampleViewSize = TranslucencyVolumeSampleBufferSize;
-		MegaLightsTranslucencyVolumeParameters.VolumeInvBufferSize = FVector3f(1.0f / VolumeBufferSize.X, 1.0f / VolumeBufferSize.Y, 1.0f / VolumeBufferSize.Z);
 		MegaLightsTranslucencyVolumeParameters.MegaLightsVolumeZParams = FVector3f::ZeroVector;
 		MegaLightsTranslucencyVolumeParameters.MegaLightsVolumePixelSize = 0;
 		MegaLightsTranslucencyVolumeParameters.VolumePhaseG = 0.0f;
@@ -1805,7 +1802,6 @@ void FMegaLightsViewContext::SetupStageOne(
 		MegaLightsTranslucencyVolumeParameters.TranslucencyVolumeInvResolution = 1.0f / GetTranslucencyLightingVolumeDim();
 		MegaLightsTranslucencyVolumeParameters.IsUnifiedVolume = bUnifiedVolume ? 1 : 0;
 		MegaLightsTranslucencyVolumeParameters.ResampleVolumeViewSize = VolumeViewSize;
-		MegaLightsTranslucencyVolumeParameters.ResampleVolumeInvBufferSize = FVector3f(1.0f / VolumeBufferSize.X, 1.0f / VolumeBufferSize.Y, 1.0f / VolumeBufferSize.Z);;
 		MegaLightsTranslucencyVolumeParameters.ResampleVolumeZParams = VolumeParameters.GridZParams;
 	}
 

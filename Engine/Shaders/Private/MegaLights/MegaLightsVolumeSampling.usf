@@ -199,7 +199,7 @@ void VolumeGenerateLightSamplesCS(
 #if !TRANSLUCENCY_LIGHTING_VOLUME
 		// #ml_todo: FroxelFootprintMargin should be calculated based on DownsampleFactor
 		const float FroxelFootprintMargin = 3.0f; // Sampling is done at half res, so we need a 3 froxel margin to cover all neighbors during the shading pass
-		if (IsFroxelVisible(VolumeCoord, FroxelFootprintMargin))
+		if (IsVolumeCellVisible(VolumeCoord, FroxelFootprintMargin))
 #endif // !TRANSLUCENCY_LIGHTING_VOLUME
 		{
 			float SceneDepth;
@@ -224,10 +224,8 @@ void VolumeGenerateLightSamplesCS(
 #if REPROJECT_HISTORY_FOR_GUIDING
 			if (bGuideByHistory)
 			{
-				float4 NDCPosition = mul(float4(TranslatedWorldPosition, 1), UnjitteredPrevTranslatedWorldToClip);
-				NDCPosition.xy /= NDCPosition.w;
-
-				float3 HistoryUV = float3(NDCPosition.xy * float2(.5f, -.5f) + .5f, ComputeMegaLightsNormalizedZSliceFromDepth(NDCPosition.w));
+				const float4 NDCPosition = mul(float4(TranslatedWorldPosition, 1), UnjitteredPrevTranslatedWorldToClip);
+				const float3 HistoryUV = ComputeFroxelGridUVFromNDC(VolumeViewSize, MegaLightsVolumeZParams, NDCPosition);
 				bHasValidHistory = all(HistoryUV >= 0.0f) && all(HistoryUV <= 1.0f);
 				PrevVolumeCoord = floor(saturate(HistoryUV) * VolumeViewSize);
 			}

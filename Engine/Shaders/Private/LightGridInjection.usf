@@ -13,7 +13,7 @@
 #include "GPUMessaging.ush"
 
 // used by USE_HZB_CULL
-#include "Nanite/NaniteHZBCull.ush"
+#include "Froxel/FroxelGridCull.ush"
 
 
 #include "/Engine/Shared/LightGridDefinitions.h"
@@ -117,31 +117,9 @@ float ComputeCellNearViewDepthFromZSlice(uint ZSlice, uint ZSliceScale)
 // used by USE_HZB_CULL
 FScreenRect ComputeCellCullRect(uint3 GridCoordinate, float MinTileZ, float MaxTileZ, float MarginPixels)
 {
-	const float2 TileSize = (1u << LightGridPixelSizeShift);
-	const float2 TileMin = (GridCoordinate.xy + 0) * TileSize - MarginPixels;
-	const float2 TileMax = (GridCoordinate.xy + 1) * TileSize + MarginPixels;
-
-	// Compute extent of tiles in clip-space. Note that the last tile may extend a bit outside of view if view size is not evenly divisible tile size.
-	const float2 UnitPlaneScale = float2(2.0f, -2.0f) * View.ViewSizeAndInvSize.zw;
-	const float2 UnitPlaneBias = float2(-1.0f, 1.0f);
-
-	float2 UnitPlaneTileMin = TileMin * UnitPlaneScale + UnitPlaneBias;
-	float2 UnitPlaneTileMax = TileMax * UnitPlaneScale + UnitPlaneBias;
-
-	float MinTileDeviceZ = ConvertToDeviceZ(MinTileZ);
-	float MaxTileDeviceZ = ConvertToDeviceZ(MaxTileZ);
-
-	float3 CullRectMin;
-	CullRectMin.x = min(UnitPlaneTileMin.x, UnitPlaneTileMax.x);
-	CullRectMin.y = min(UnitPlaneTileMin.y, UnitPlaneTileMax.y);
-	CullRectMin.z = min(MinTileDeviceZ, MaxTileDeviceZ);
-
-	float3 CullRectMax;
-	CullRectMax.x = max(UnitPlaneTileMin.x, UnitPlaneTileMax.x);
-	CullRectMax.y = max(UnitPlaneTileMin.y, UnitPlaneTileMax.y);
-	CullRectMax.z = max(MinTileDeviceZ, MaxTileDeviceZ);
-
-	return GetScreenRect(int4(0, 0, HZBViewSize), CullRectMin, CullRectMax, 4);
+	const uint GridPixelSize = 1u << LightGridPixelSizeShift;
+	const float MarginCells = MarginPixels / (float)GridPixelSize;
+	return ComputeFroxelGridCullRect(GridPixelSize, GridCoordinate, MinTileZ, MaxTileZ, MarginCells);
 }
 
 struct FCellBounds
@@ -918,7 +896,7 @@ void LightGridInjectionCS(
 
 	if (all(GridCoordinate < (uint3)CulledGridSize))
 	{
-		const uint GridIndex = (GridCoordinate.z * CulledGridSize.y + GridCoordinate.y) * CulledGridSize.x + GridCoordinate.x + ViewGridCellOffset;
+		const uint GridIndex = ComputeFroxelGridCellIndex(CulledGridSize, GridCoordinate) + ViewGridCellOffset;
 
 // Disable to pass all lights through for debugging, will hit limits quickly though
 #define CULL_LIGHTS 1
@@ -971,7 +949,7 @@ void LightGridInjectionCS(
 		if (UE_EVAL(USE_PARENT_LIGHT_GRID))
 		{
 			const uint3 ParentGridCoordinate = GridCoordinate / ParentGridSizeFactor;
-			ParentGridIndex = (ParentGridCoordinate.z * ParentGridSize.y + ParentGridCoordinate.y) * ParentGridSize.x + ParentGridCoordinate.x;
+			ParentGridIndex = ComputeFroxelGridCellIndex(ParentGridSize, ParentGridCoordinate);
 		}
 		else
 		{

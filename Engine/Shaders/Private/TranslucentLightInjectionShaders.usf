@@ -340,15 +340,11 @@ void InjectBatchMainCS(
 	uint GroupIndex : SV_GroupIndex)
 {
 #if INDIRECT_VOXEL_DISPATCH
-	const uint VoxelIndex = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, THREADGROUP_SIZE_X);
-
-	if (VoxelIndex >= VoxelAllocator[0])
+	uint3 VolumeCoord;
+	if (!LoadTranslucencyVolumeMarkedVoxelCoord(VoxelAllocator, VoxelData, GroupId, GroupIndex, THREADGROUP_SIZE_X, VolumeCoord))
 	{
 		return;
 	}
-
-	const uint PackedVolumeCoord = VoxelData[VoxelIndex];
-	const uint3 VolumeCoord = uint3(PackedVolumeCoord & 0x3FF, (PackedVolumeCoord >> 10) & 0x3FF, (PackedVolumeCoord >> 20) & 0x3FF);
 #else
 	const uint3 VolumeCoord = DispatchThreadId.xyz;
 
