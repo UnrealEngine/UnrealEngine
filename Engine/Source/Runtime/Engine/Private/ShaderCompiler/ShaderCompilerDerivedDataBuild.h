@@ -14,6 +14,7 @@ namespace UE
 /**
  * Compiles each shader job with one Compile<Format>Shader or Compile<Format>ShaderPipeline derived data build,
  * executed remotely by a build worker. Jobs that cannot be built remotely are compiled in-process on this thread.
+ * Builds of jobs from canceled shader maps are canceled.
  */
 class FShaderCompileDerivedDataBuildThreadRunnable final : public FShaderCompileThreadRunnableBase
 {
@@ -30,10 +31,14 @@ public:
 
 	int32 CompilingLoop() final;
 
+	void OnShaderMapsCanceled(TConstArrayView<int32> ShaderMapIds) final;
+
 	void ForEachPendingJob(const FShaderCompileJobCallback& PendingJobCallback) const final;
 
 private:
 	const TCHAR* GetThreadName() const final;
+
+	void CancelBuilds();
 
 	struct FState;
 	TPimplPtr<FState> State;

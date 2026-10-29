@@ -16,6 +16,7 @@
 #include "DerivedDataBuildInputs.h"
 #include "DerivedDataBuildOutput.h"
 #include "DerivedDataBuildSession.h"
+#include "DerivedDataRequest.h"
 #include "DerivedDataRequestOwner.h"
 #include "DerivedDataValue.h"
 #include "DerivedDataValueId.h"
@@ -39,16 +40,18 @@ struct FShaderCompileDerivedDataBuildThreadRunnable::FState
 	{
 		FShaderCommonCompileJobPtr Job;
 		bool bBuilt = false;
+		bool bCanceled = false;
 	};
 
 	mutable FMutex Mutex;
-	TSet<FShaderCommonCompileJobPtr> InFlightJobs;
 	TArray<FFinishedJob> FinishedJobs;
+	TArray<int32> CanceledShaderMapIds;
 	TSet<FString> LoggedReasons;
 
 	int32 NumInFlight = 0;
 	int64 NumBuilt = 0;
 	int64 NumCompiledLocally = 0;
+	int64 NumCanceled = 0;
 	int64 NumReported = 0;
 
 	/** Logs the first occurrence of each reason for compiling in-process. Returns true if logged. */
@@ -64,9 +67,10 @@ struct FShaderCompileDerivedDataBuildThreadRunnable::FState
 		return !bAlreadyLogged;
 	}
 
-	// The owner is last to cancel its builds before destroying the session or the state used by their callbacks.
 	DerivedData::FOptionalBuildSession Session;
-	DerivedData::FRequestOwner Owner{DerivedData::EPriority::Normal};
+
+	/** Owners of in-flight builds. Accessed with Mutex locked, and only the compiling thread removes entries. */
+	TMap<FShaderCommonCompileJobPtr, DerivedData::FRequestOwner> InFlightJobs;
 };
 
 } // UE
@@ -374,16 +378,24 @@ int32 FShaderCompileDerivedDataBuildThreadRunnable::CompilingLoop()
 			continue;
 		}
 
+		IRequestOwner* Owner;
 		{
 			TUniqueLock Lock(State->Mutex);
-			State->InFlightJobs.Add(Job);
+			Owner = &ImplicitConv<IRequestOwner&>(State->InFlightJobs.Emplace(Job, FRequestOwner(EPriority::Normal)));
 		}
 		++State->NumInFlight;
 
 		FState* LocalState = State.Get();
-		State->Session.Get().Build(Action.Get(), Inputs, EBuildPolicy::BuildRemote, State->Owner,
+		State->Session.Get().Build(Action.Get(), Inputs, EBuildPolicy::BuildRemote, *Owner,
 			[LocalState, Job](FBuildCompleteParams&& Params)
 			{
+				if (Params.Status == EStatus::Canceled)
+				{
+					TUniqueLock Lock(LocalState->Mutex);
+					LocalState->FinishedJobs.Add({.Job = Job, .bCanceled = true});
+					return;
+				}
+
 				bool bBuilt = false;
 				if (Params.Status == EStatus::Ok)
 				{
@@ -406,24 +418,30 @@ int32 FShaderCompileDerivedDataBuildThreadRunnable::CompilingLoop()
 				}
 
 				TUniqueLock Lock(LocalState->Mutex);
-				LocalState->FinishedJobs.Add({Job, bBuilt});
+				LocalState->FinishedJobs.Add({.Job = Job, .bBuilt = bBuilt});
 			});
 	}
 
+	CancelBuilds();
+
 	TArray<FState::FFinishedJob> FinishedJobs;
+	TArray<FRequestOwner> FinishedOwners;
 	{
 		TUniqueLock Lock(State->Mutex);
 		FinishedJobs = MoveTemp(State->FinishedJobs);
+		FinishedOwners.Reserve(FinishedJobs.Num());
 		for (const FState::FFinishedJob& FinishedJob : FinishedJobs)
 		{
-			State->InFlightJobs.Remove(FinishedJob.Job);
+			FinishedOwners.Emplace(State->InFlightJobs.FindAndRemoveChecked(FinishedJob.Job));
 		}
 	}
+	// A request can still be ending after its callback, and destroying its owner waits for it. Destroy them without the lock.
+	FinishedOwners.Empty();
 	State->NumInFlight -= FinishedJobs.Num();
 
 	for (const FState::FFinishedJob& FinishedJob : FinishedJobs)
 	{
-		if (!FinishedJob.bBuilt)
+		if (!FinishedJob.bBuilt && !FinishedJob.bCanceled)
 		{
 			LocalJobs.Add(FinishedJob.Job);
 		}
@@ -449,6 +467,11 @@ int32 FShaderCompileDerivedDataBuildThreadRunnable::CompilingLoop()
 				++State->NumBuilt;
 				Manager->ProcessFinishedJob(FinishedJob.Job, EShaderCompileJobStatus::Completed);
 			}
+			else if (FinishedJob.bCanceled)
+			{
+				++State->NumCanceled;
+				Manager->AllJobs.ProcessCanceledJob(FinishedJob.Job);
+			}
 		}
 		for (const FShaderCommonCompileJobPtr& Job : LocalJobs)
 		{
@@ -457,12 +480,12 @@ int32 FShaderCompileDerivedDataBuildThreadRunnable::CompilingLoop()
 		}
 	}
 
-	const int64 NumCompleted = State->NumBuilt + State->NumCompiledLocally;
+	const int64 NumCompleted = State->NumBuilt + State->NumCompiledLocally + State->NumCanceled;
 	if (NumCompleted > State->NumReported && (NumCompleted - State->NumReported >= 1000 || State->NumInFlight == 0))
 	{
 		State->NumReported = NumCompleted;
-		UE_LOGF(LogShaderCompilers, Display, "Derived data build shader jobs: %" INT64_FMT " built by a worker, %" INT64_FMT " compiled in-process, %d in flight",
-			State->NumBuilt, State->NumCompiledLocally, State->NumInFlight);
+		UE_LOGF(LogShaderCompilers, Display, "Derived Data Build Shader Jobs: %" INT64_FMT " built by a worker, %" INT64_FMT " compiled in-process, %" INT64_FMT " canceled, %d in flight",
+			State->NumBuilt, State->NumCompiledLocally, State->NumCanceled, State->NumInFlight);
 	}
 
 	if (PendingJobs.IsEmpty() && FinishedJobs.IsEmpty())
@@ -473,12 +496,45 @@ int32 FShaderCompileDerivedDataBuildThreadRunnable::CompilingLoop()
 	return Manager->AllJobs.GetNumOutstandingJobs() > 0;
 }
 
+void FShaderCompileDerivedDataBuildThreadRunnable::CancelBuilds()
+{
+	TArray<DerivedData::IRequest*> OwnersToCancel;
+	{
+		TUniqueLock Lock(State->Mutex);
+		if (State->CanceledShaderMapIds.IsEmpty())
+		{
+			return;
+		}
+		for (TPair<FShaderCommonCompileJobPtr, DerivedData::FRequestOwner>& InFlightJob : State->InFlightJobs)
+		{
+			if (State->CanceledShaderMapIds.Contains(int32(InFlightJob.Key->Id)))
+			{
+				OwnersToCancel.Add(InFlightJob.Value);
+			}
+		}
+		State->CanceledShaderMapIds.Reset();
+	}
+
+	// Cancel waits for the completion callback, which locks the mutex.
+	// The owners stay alive because only this thread removes them.
+	for (DerivedData::IRequest* Owner : OwnersToCancel)
+	{
+		Owner->Cancel();
+	}
+}
+
+void FShaderCompileDerivedDataBuildThreadRunnable::OnShaderMapsCanceled(TConstArrayView<int32> ShaderMapIds)
+{
+	TUniqueLock Lock(State->Mutex);
+	State->CanceledShaderMapIds.Append(ShaderMapIds);
+}
+
 void FShaderCompileDerivedDataBuildThreadRunnable::ForEachPendingJob(const FShaderCompileJobCallback& PendingJobCallback) const
 {
 	TUniqueLock Lock(State->Mutex);
-	for (const FShaderCommonCompileJobPtr& Job : State->InFlightJobs)
+	for (const TPair<FShaderCommonCompileJobPtr, DerivedData::FRequestOwner>& InFlightJob : State->InFlightJobs)
 	{
-		if (!PendingJobCallback(Job.GetReference()))
+		if (!PendingJobCallback(InFlightJob.Key.GetReference()))
 		{
 			return;
 		}

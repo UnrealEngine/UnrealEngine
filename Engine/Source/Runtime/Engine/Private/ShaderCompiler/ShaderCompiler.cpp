@@ -2834,6 +2834,7 @@ void FShaderCompilingManager::CancelCompilation(const TCHAR* MaterialName, const
 	FScopeLock Lock(&CompileQueueSection);
 
 	int32 TotalNumJobsRemoved = 0;
+	TArray<int32, TInlineAllocator<16>> CanceledShaderMapIds;
 	for (int32 IdIndex = 0; IdIndex < ShaderMapIdsToCancel.Num(); ++IdIndex)
 	{
 		int32 MapIdx = ShaderMapIdsToCancel[IdIndex];
@@ -2849,6 +2850,7 @@ void FShaderCompilingManager::CancelCompilation(const TCHAR* MaterialName, const
 
 			// The shader map job result should be skipped since it is out of date.
 			ShaderMapJob->bSkipResultProcessing = true;
+			CanceledShaderMapIds.Add(MapIdx);
 		
 			if (PrevNumPendingJobs == NumJobsRemoved && ShaderMapJob->FinishedJobs.Num() == 0)
 			{
@@ -2860,6 +2862,14 @@ void FShaderCompilingManager::CancelCompilation(const TCHAR* MaterialName, const
 		// Don't continue finalizing once compilation has been canceled
 		// the CompilingId has been removed from ShaderMapsBeingCompiled, which will cause crash when attempting to do any further processing
 		const int32 NumPendingRemoved = PendingFinalizeShaderMaps.Remove(MapIdx);
+	}
+
+	if (!CanceledShaderMapIds.IsEmpty())
+	{
+		for (const TUniquePtr<FShaderCompileThreadRunnableBase>& Thread : Threads)
+		{
+			Thread->OnShaderMapsCanceled(CanceledShaderMapIds);
+		}
 	}
 
 	if (TotalNumJobsRemoved > 0)

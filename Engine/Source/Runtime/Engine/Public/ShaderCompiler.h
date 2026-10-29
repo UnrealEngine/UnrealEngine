@@ -102,6 +102,12 @@ public:
 	 */
 	void ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob, EShaderCompileJobStatus Status);
 
+	/**
+	 * Called instead of ProcessFinishedJob for a job that a compile thread took from the pending jobs and abandoned without
+	 * output because its shader map compilation was canceled. Can be called from multiple threads.
+	 */
+	void ProcessCanceledJob(FShaderCommonCompileJob* CanceledJob);
+
 	/** Adds the job to cache. */
 	void AddToCacheAndProcessPending(FShaderCommonCompileJob* FinishedJob);
 
@@ -243,6 +249,12 @@ public:
 
 	/** Events from the manager */
 	virtual void OnMachineResourcesChanged() {}
+
+	/**
+	 * Called with CompileQueueSection locked when compilation of shader maps is canceled. Their jobs that were already
+	 * taken by this thread may be abandoned and finished with FShaderCompileJobCollection::ProcessCanceledJob.
+	 */
+	virtual void OnShaderMapsCanceled(TConstArrayView<int32> ShaderMapIds) {}
 
 	/**
 	 * Invokes the specified callback on each pending job this shader compile thread is processing.

@@ -660,6 +660,9 @@ public:
 	/** This is an entry point for all jobs that have finished the compilation (whether real or cached). Can be called from multiple threads. */
 	void ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob, EShaderCompileJobStatus Status, EShaderCompileJobCompletionMethod Method = EShaderCompileJobCompletionMethod::Unset);
 
+	/** Finishes a job that a compile thread took but abandoned because its shader map compilation was canceled. Can be called from multiple threads. */
+	void ProcessCanceledJob(FShaderCommonCompileJob* CanceledJob);
+
 	/** Adds the job to cache. */
 	void AddToCacheAndProcessPending(FShaderCommonCompileJob* FinishedJob);
 
@@ -710,6 +713,12 @@ private:
 	 * write-locked.
 	 */
 	static bool TryMarkJobCancelled(FShaderCommonCompileJob& Job);
+
+	/**
+	 * Replaces the in-flight job of the entry with the first duplicate job whose ID is not ExcludedId, and queues it to be
+	 * compiled, or clears the in-flight job if there is no such duplicate. Requires JobLock to be write-locked.
+	 */
+	void PromoteDuplicateJob(FShaderJobData& JobData, uint32 ExcludedId);
 
 	/** Looks for or adds an entry for the given hash in the cache.  Returns cached output if it exists, or may initialize DDC request if one has been issued. */
 	FShaderCacheLoadContext FindOrAdd(const FShaderCompilerInputHash& Hash, FShaderCommonCompileJob* Job, const bool bCheckDDC);
@@ -1136,6 +1145,11 @@ void FShaderCompileJobCollection::ProcessFinishedJob(FShaderCommonCompileJob* Fi
 	JobsCache->ProcessFinishedJob(FinishedJob, Status);
 }
 
+void FShaderCompileJobCollection::ProcessCanceledJob(FShaderCommonCompileJob* CanceledJob)
+{
+	JobsCache->ProcessCanceledJob(CanceledJob);
+}
+
 void FShaderCompileJobCollection::AddToCacheAndProcessPending(FShaderCommonCompileJob* FinishedJob)
 {
 	JobsCache->AddToCacheAndProcessPending(FinishedJob);
@@ -1257,36 +1271,7 @@ int32 FShaderJobCache::RemoveAllPendingJobsWithId(uint32 InId)
 
 						// If we are removing an in-flight job, we need to promote a duplicate to be the new in-flight job, if present.
 						// Make sure the duplicate we choose doesn't have the same ID as what we're removing.
-						FShaderCommonCompileJob* DuplicateJob;
-						for (DuplicateJob = JobData.DuplicateJobsWaitList; DuplicateJob; DuplicateJob = DuplicateJob->NextLink)
-						{
-							if (DuplicateJob->Id != InId)
-							{
-								break;
-							}
-						}
-
-						if (DuplicateJob)
-						{
-							// Advance head if we are unlinking the head, then remove
-							if (JobData.DuplicateJobsWaitList == DuplicateJob)
-							{
-								JobData.DuplicateJobsWaitList = DuplicateJob->NextLink;
-							}
-							Unlink(*DuplicateJob);
-							RemoveDuplicateJob(DuplicateJob);
-
-							// Unset the execution method on the previously "duplicate" job; this will now be set by whatever executor picks up the job.
-							DuplicateJob->JobStatusPtr->SetCompletionMethod(EShaderCompileJobCompletionMethod::Unset);
-
-							// Add it as pending at the appropriate priority
-							GShaderCompilerStats->RegisterNewPendingJob(*DuplicateJob);
-
-							LinkJobWithPriority(*DuplicateJob);
-						}
-
-						// DuplicateJob will be nullptr if there was no duplicate to promote
-						JobData.JobInFlight = DuplicateJob;
+						PromoteDuplicateJob(JobData, InId);
 					}
 
 					check((int32)Job.PendingPriority == PriorityIndex);
@@ -1368,6 +1353,40 @@ void FShaderJobCache::OnSubmitJobComplete()
 	{
 		AllSubmitJobsCompleteEvent->Trigger();
 	}
+}
+
+void FShaderJobCache::PromoteDuplicateJob(FShaderJobData& JobData, uint32 ExcludedId)
+{
+	FShaderCommonCompileJob* DuplicateJob;
+	for (DuplicateJob = JobData.DuplicateJobsWaitList; DuplicateJob; DuplicateJob = DuplicateJob->NextLink)
+	{
+		if (DuplicateJob->Id != ExcludedId)
+		{
+			break;
+		}
+	}
+
+	if (DuplicateJob)
+	{
+		// Advance head if we are unlinking the head, then remove
+		if (JobData.DuplicateJobsWaitList == DuplicateJob)
+		{
+			JobData.DuplicateJobsWaitList = DuplicateJob->NextLink;
+		}
+		Unlink(*DuplicateJob);
+		RemoveDuplicateJob(DuplicateJob);
+
+		// Unset the execution method on the previously "duplicate" job; this will now be set by whatever executor picks up the job.
+		DuplicateJob->JobStatusPtr->SetCompletionMethod(EShaderCompileJobCompletionMethod::Unset);
+
+		// Add it as pending at the appropriate priority
+		GShaderCompilerStats->RegisterNewPendingJob(*DuplicateJob);
+
+		LinkJobWithPriority(*DuplicateJob);
+	}
+
+	// DuplicateJob will be nullptr if there was no duplicate to promote
+	JobData.JobInFlight = DuplicateJob;
 }
 
 bool FShaderJobCache::TryMarkJobCancelled(FShaderCommonCompileJob& Job)
@@ -1639,6 +1658,35 @@ void FShaderJobCache::ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob, E
 
 		const int32 NumPendingJobsForSM = ShaderMapResults.NumPendingJobs.Decrement();
 		checkf(NumPendingJobsForSM >= 0, TEXT("Problem tracking pending jobs for a SM (%d), number of pending jobs (%d) is negative!"), FinishedJob->Id, NumPendingJobsForSM);
+	}
+
+	InternalSubtractNumOutstandingJobs(1);
+}
+
+void FShaderJobCache::ProcessCanceledJob(FShaderCommonCompileJob* CanceledJob)
+{
+	CanceledJob->UpdateStatus(EShaderCompileJobStatus::Cancelled);
+
+	// Jobs from other shader maps may be waiting on this one as duplicates and must not receive its empty output.
+	// Duplicates from the canceled shader map were removed when it was canceled.
+	if (CanceledJob->JobCacheRef.Block)
+	{
+		FWriteScopeLock JobLocker(JobLock);
+		FShaderJobData& JobData = GetShaderJobData(CanceledJob->JobCacheRef);
+		check(JobData.JobInFlight == CanceledJob);
+		PromoteDuplicateJob(JobData, CanceledJob->Id);
+		CanceledJob->JobCacheRef.Clear();
+	}
+
+	{
+		// The shader map is still waiting on this job, because cancellation only accounts for jobs that are not yet taken.
+		FScopeLock Lock(&CompileQueueSection);
+		FShaderMapCompileResults& ShaderMapResults = *(CanceledJob->PendingShaderMap);
+		ShaderMapResults.FinishedJobs.Add(CanceledJob);
+		ShaderMapResults.bAllJobsSucceeded = false;
+
+		const int32 NumPendingJobsForSM = ShaderMapResults.NumPendingJobs.Decrement();
+		checkf(NumPendingJobsForSM >= 0, TEXT("Problem tracking pending jobs for a SM (%d), number of pending jobs (%d) is negative!"), CanceledJob->Id, NumPendingJobsForSM);
 	}
 
 	InternalSubtractNumOutstandingJobs(1);
