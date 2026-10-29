@@ -56,31 +56,36 @@ public:
 
 private:
 
-	void InitStatic(ERayTracingShaderBindingLayerMask InAllocatedLayers, uint32 InBaseRecordIndex, uint32 InRecordsPerLayer, uint32 InNumRecords, const FRHIRayTracingGeometry* InGeometry, const FRayTracingCachedMeshCommandFlags& InFlags)
+	void InitStatic(ERayTracingShaderBindingLayerMask InAllocatedLayers, uint32 InBaseRecordIndex, uint32 InNumRecords, uint32 InNumSegments, uint32 InNumRecordsPerSegment, const FRHIRayTracingGeometry* InGeometry, const FRayTracingCachedMeshCommandFlags& InFlags)
 	{
 		check(InAllocatedLayers != ERayTracingShaderBindingLayerMask::None);
+		check(InNumRecords == InNumSegments * InNumRecordsPerSegment * FMath::CountBits((uint32)InAllocatedLayers));
 		AllocatedLayers = InAllocatedLayers;
 		BaseRecordIndex = InBaseRecordIndex;
-		RecordsPerLayer = InRecordsPerLayer;
 		NumRecords = InNumRecords;
+		NumSegments = InNumSegments;
+		NumRecordsPerSegment = InNumRecordsPerSegment;
 		Geometry = InGeometry;
 		Flags = InFlags;
 	}
 
-	void InitDynamic(ERayTracingShaderBindingLayerMask InAllocatedLayers, uint32 InBaseRecordIndex, uint32 InRecordsPerLayer, uint32 InNumRecords)
+	void InitDynamic(ERayTracingShaderBindingLayerMask InAllocatedLayers, uint32 InBaseRecordIndex, uint32 InNumRecords, uint32 InNumSegments, uint32 InNumRecordsPerSegment)
 	{
 		check(InAllocatedLayers != ERayTracingShaderBindingLayerMask::None);
+		check(InNumRecords == InNumSegments * InNumRecordsPerSegment * FMath::CountBits((uint32)InAllocatedLayers));
 		AllocatedLayers = InAllocatedLayers;
 		BaseRecordIndex = InBaseRecordIndex;
-		RecordsPerLayer = InRecordsPerLayer;
 		NumRecords = InNumRecords;
+		NumSegments = InNumSegments;
+		NumRecordsPerSegment = InNumRecordsPerSegment;
 	}
 
 	friend class FRayTracingShaderBindingTable;
 
 	uint32 BaseRecordIndex = 0;
-	uint32 RecordsPerLayer = 0;
 	uint32 NumRecords = 0;
+	uint32 NumSegments = 0;
+	uint32 NumRecordsPerSegment = 0;
 	ERayTracingShaderBindingLayerMask AllocatedLayers;
 
 	// Store the original geometry and flags in the allocation object so it can be used to build the lookup key again used for deduplication

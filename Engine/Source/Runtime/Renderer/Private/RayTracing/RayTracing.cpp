@@ -1572,10 +1572,22 @@ namespace RayTracing
 						}
 #endif
 
-						const int32 NumBindings = RTInstanceData.CachedShaderBindingDataBase.Num() + RTInstanceData.CachedShaderBindingDataDecal.Num();
+						Context.NumCachedStaticVisibleShaderBindings += RTInstanceData.CachedShaderBindingDataBase.Num();
+						Context.NumCachedStaticVisibleShaderBindings += RTInstanceData.CachedShaderBindingDataDecal.Num();
 
-						Context.NumCachedStaticVisibleShaderBindings += NumBindings;
-						checkSlow(NumBindings <= RTInstanceData.SBTAllocation->GetSegmentCount());
+#if DO_GUARD_SLOW
+						if (RTInstanceData.CachedShaderBindingDataBase.Num() > 0)
+						{
+							checkSlow(RTInstanceData.SBTAllocation->HasLayer(ERayTracingShaderBindingLayer::Base));
+							checkSlow(RTInstanceData.CachedShaderBindingDataBase.Num() <= RTInstanceData.SBTAllocation->GetSegmentCount());
+						}
+
+						if (RTInstanceData.CachedShaderBindingDataDecal.Num() > 0)
+						{
+							checkSlow(RTInstanceData.SBTAllocation->HasLayer(ERayTracingShaderBindingLayer::Decals));
+							checkSlow(RTInstanceData.CachedShaderBindingDataDecal.Num() <= RTInstanceData.SBTAllocation->GetSegmentCount());
+						}
+#endif // DO_GUARD_SLOW
 					}
 				}
 				// - DirtyCachedRayTracingPrimitives are only processed after StaticPrimitiveIndices is filled

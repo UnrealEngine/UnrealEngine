@@ -82,16 +82,16 @@ uint32 FRayTracingSBTAllocation::GetRecordIndex(ERayTracingShaderBindingLayer La
 	// and count the set bits to know the offset
 	uint32 LayerMask = (1 << (uint32)Layer) - 1;
 	LayerMask = (uint32)AllocatedLayers & LayerMask;
-	uint32 RecordTypeBaseOffset = FMath::CountBits(LayerMask) * RecordsPerLayer;
+	uint32 RecordTypeBaseOffset = FMath::CountBits(LayerMask) * NumSegments * NumRecordsPerSegment;
 
 	// Cast SegmentIndex to uint64 so the check still works when SegmentIndex == UINT32_MAX
-	check(RecordTypeBaseOffset + uint64(SegmentIndex) * RAY_TRACING_NUM_SHADER_SLOTS + RAY_TRACING_NUM_SHADER_SLOTS <= NumRecords);
-	return BaseRecordIndex + RecordTypeBaseOffset + SegmentIndex * RAY_TRACING_NUM_SHADER_SLOTS;
+	check(RecordTypeBaseOffset + uint64(SegmentIndex) * NumRecordsPerSegment + NumRecordsPerSegment <= NumRecords);
+	return BaseRecordIndex + RecordTypeBaseOffset + SegmentIndex * NumRecordsPerSegment;
 }
 
 int32 FRayTracingSBTAllocation::GetSegmentCount() const
 {
-	return NumRecords / RAY_TRACING_NUM_SHADER_SLOTS;
+	return NumSegments;
 }
 
 int32 FRayTracingSBTAllocation::GetUniqueId() const
@@ -437,12 +437,13 @@ FRayTracingSBTAllocation* FRayTracingShaderBindingTable::AllocateStaticRangeInte
 	uint32 BaseIndex = StaticRangeAllocator.Allocate(RecordCount);
 			
 	FRayTracingSBTAllocation* Allocation = new FRayTracingSBTAllocation();
-	Allocation->InitStatic(AllocatedLayers, BaseIndex, RecordsPerLayer, RecordCount, Geometry, Flags);
+	Allocation->InitStatic(AllocatedLayers, BaseIndex, RecordCount, SegmentCount, NumShaderSlotsPerGeometrySegment, Geometry, Flags);
 
 	MarkDirty(Allocation);
 	MarkSet(Allocation, true);
 
 	AllocatedStaticSegmentCount += SegmentCount * LayersCount;
+	TotalStaticAllocationCount++;
 	
 	return Allocation;
 }
@@ -491,7 +492,7 @@ FRayTracingSBTAllocation* FRayTracingShaderBindingTable::AllocateStaticRange(uin
 		TotalStaticAllocationCount++;
 	}
 	check(Allocation.Allocation->AllocatedLayers == AllocatedLayers);
-	check(Allocation.Allocation->GetSegmentCount() == FMath::CountBits((uint32)AllocatedLayers) * SegmentCount);
+	check(Allocation.Allocation->GetSegmentCount() == SegmentCount);
 	
 	Allocation.RefCount++;
 	return Allocation.Allocation;
@@ -508,32 +509,35 @@ void FRayTracingShaderBindingTable::FreeStaticRange(FRayTracingSBTAllocation* Al
 
 	TotalStaticAllocationCount--;
 
+	bool bFreeAllocation = false;
+
 	if (Allocation->bDeduplicate)
 	{
 		FAllocationKey Key;
 		Key.Geometry = Allocation->Geometry;
 		Key.Flags = Allocation->Flags;
-		Key.SegmentCount = Allocation->RecordsPerLayer / NumShaderSlotsPerGeometrySegment;
+		Key.SegmentCount = Allocation->NumSegments;
 
 		FRefCountedAllocation* RefAllocation = TrackedAllocationMap.Find(Key);
 		check(RefAllocation);
+		check(RefAllocation->Allocation == Allocation);
 		RefAllocation->RefCount--;
 
 		if (RefAllocation->RefCount == 0)
 		{
-			AllocatedStaticSegmentCount -= (RefAllocation->Allocation->NumRecords / NumShaderSlotsPerGeometrySegment);
-
-			// Already mark unused but only defer the free on the free range allocator until the clear op is actually processed
-			// so the free can happen free threaded while the static allocations are still locked
-			MarkSet(RefAllocation->Allocation, false);
-			PendingStaticAllocationsToFree.Add(RefAllocation->Allocation);
-
 			TrackedAllocationMap.Remove(Key);
+			bFreeAllocation = true;
 		}
 	}
 	else
 	{
-		AllocatedStaticSegmentCount -= (Allocation->NumRecords / NumShaderSlotsPerGeometrySegment);
+		bFreeAllocation = true;
+	}
+
+	if (bFreeAllocation)
+	{
+		const uint32 LayersCount = FMath::CountBits((uint32)Allocation->AllocatedLayers);
+		AllocatedStaticSegmentCount -= (Allocation->NumSegments * LayersCount);
 
 		// Already mark unused but only defer the free on the free range allocator until the clear op is actually processed
 		// so the free can happen free threaded while the static allocations are still locked
@@ -565,7 +569,7 @@ FRayTracingSBTAllocation* FRayTracingShaderBindingTable::AllocateDynamicRange(ER
 	uint32 RecordsPerLayer = SegmentCount * NumShaderSlotsPerGeometrySegment;
 	uint32 RecordCount = RecordsPerLayer * LayersCount;
 	CurrentDynamicRangeOffset += RecordCount;
-	Allocation->InitDynamic(AllocatedLayers, BaseIndex, RecordsPerLayer, RecordCount);
+	Allocation->InitDynamic(AllocatedLayers, BaseIndex, RecordCount, SegmentCount, NumShaderSlotsPerGeometrySegment);
 
 	// Don't need to call MarkDirty(Allocation) here since it will be batched with other allocations using StartDynamicRangeOffsetToMarkDirty
 
