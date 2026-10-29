@@ -11,7 +11,7 @@
 #include "PyOnlineDocsWriter.h"
 #include "Misc/EnumClassFlags.h"
 #include "UObject/GCObject.h"
-#include "UObject/WeakObjectPtr.h"
+#include "UObject/ObjectKey.h"
 #include "Containers/StripedMap.h"
 #include "Templates/Function.h"
 
@@ -23,6 +23,7 @@ struct FPyWrapperObject;
 struct FPyWrapperStruct;
 struct FPyWrapperDelegate;
 struct FPyWrapperMulticastDelegate;
+struct FPyWrapperSparseMulticastDelegate;
 struct FPyWrapperName;
 struct FPyWrapperText;
 struct FPyWrapperArray;
@@ -224,6 +225,29 @@ public:
 	FPyWrapperDelegate* CreateInstance(const UFunction* InDelegateSignature, FScriptDelegate* InUnrealInstance, const FPyWrapperOwnerContext& InOwnerContext, const EPyConversionMethod InConversionMethod);
 };
 
+/** Sparse keys include the owner's serial number so a destroyed object's address can be reused safely. */
+struct FPyWrapperSparseMulticastDelegateKey
+{
+	FPyWrapperSparseMulticastDelegateKey(void* InAddress, FObjectKey InOwner = FObjectKey())
+		: Address(InAddress)
+		, Owner(InOwner)
+	{
+	}
+
+	bool operator==(const FPyWrapperSparseMulticastDelegateKey& Other) const
+	{
+		return Address == Other.Address && Owner == Other.Owner;
+	}
+
+	friend uint32 GetTypeHash(const FPyWrapperSparseMulticastDelegateKey& Key)
+	{
+		return HashCombine(GetTypeHash(Key.Address), GetTypeHash(Key.Owner));
+	}
+
+	void* Address;
+	FObjectKey Owner;
+};
+
 /** Factory for wrapped multicast delegate instances */
 class FPyWrapperMulticastDelegateFactory : public TPyWrapperTypeFactory<FMulticastScriptDelegate*, FPyWrapperMulticastDelegate>
 {
@@ -236,6 +260,20 @@ public:
 
 	/** Find the wrapped Python instance associated with the given Unreal instance, or create one if needed (returns new reference) */
 	FPyWrapperMulticastDelegate* CreateInstance(const UFunction* InDelegateSignature, FMulticastScriptDelegate* InUnrealInstance, const FPyWrapperOwnerContext& InOwnerContext, const EPyConversionMethod InConversionMethod);
+};
+
+/** Sparse references have a separate cache; standalone snapshots are not cached. */
+class FPyWrapperSparseMulticastDelegateFactory : public TPyWrapperTypeFactory<FPyWrapperSparseMulticastDelegateKey, FPyWrapperSparseMulticastDelegate>
+{
+public:
+	static FPyWrapperSparseMulticastDelegateFactory& Get();
+
+	/** Wrap a sparse property by stable owner identity, even when storage is absent. */
+	FPyWrapperSparseMulticastDelegate* CreateInstance(
+		const FMulticastSparseDelegateProperty* InProperty,
+		void* InUnrealInstance,
+		const FPyWrapperOwnerContext& InOwnerContext,
+		EPyConversionMethod InConversionMethod);
 };
 
 /** Factory for wrapped FName instances */

@@ -43,6 +43,8 @@
 #include "UObject/EnumProperty.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/StructOnScope.h"
+#include "UObject/ObjectKey.h"
+#include "UObject/SparseDelegate.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "UObject/NameTypes.h"
 #include "Async/UniqueLock.h"
@@ -676,6 +678,29 @@ FPyWrapperMulticastDelegate* FPyWrapperMulticastDelegateFactory::CreateInstance(
 	}, InConversionMethod == EPyConversionMethod::Copy || InConversionMethod == EPyConversionMethod::Steal);
 }
 
+
+FPyWrapperSparseMulticastDelegateFactory& FPyWrapperSparseMulticastDelegateFactory::Get()
+{
+	static FPyWrapperSparseMulticastDelegateFactory Instance;
+	return Instance;
+}
+
+FPyWrapperSparseMulticastDelegate* FPyWrapperSparseMulticastDelegateFactory::CreateInstance(
+	const FMulticastSparseDelegateProperty* InProperty,
+	void* InUnrealInstance,
+	const FPyWrapperOwnerContext& InOwnerContext,
+	const EPyConversionMethod InConversionMethod)
+{
+	PyTypeObject* PyType = FPyWrapperTypeRegistry::Get().GetWrappedDelegateType(InProperty->SignatureFunction);
+	const USparseDelegateFunction* Signature = CastChecked<USparseDelegateFunction>(InProperty->SignatureFunction);
+	const FObjectKey Owner = FSparseDelegateStorage::ResolveSparseOwner(
+		*static_cast<FSparseDelegate*>(InUnrealInstance), Signature->OwningClassName, Signature->DelegateName);
+	return CreateInstanceInternal(FPyWrapperSparseMulticastDelegateKey(InUnrealInstance, Owner), PyType,
+		[InProperty, InUnrealInstance, &InOwnerContext, InConversionMethod](FPyWrapperSparseMulticastDelegate* InSelf)
+		{
+			return FPyWrapperSparseMulticastDelegate::Init(InSelf, InOwnerContext, InProperty, InUnrealInstance, InConversionMethod);
+		}, InConversionMethod != EPyConversionMethod::Reference);
+}
 
 FPyWrapperNameFactory& FPyWrapperNameFactory::Get()
 {
@@ -3350,8 +3375,9 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedDelegateType(const UFunctio
 
 	if (PyGenUtil::IsMulticastDelegate(InDelegateSignature))
 	{
-		GeneratedWrappedType->PyType.tp_basicsize = sizeof(FPyWrapperMulticastDelegate);
-		GeneratedWrappedType->PyType.tp_base = &PyWrapperMulticastDelegateType;
+		const bool bSparseDelegate = InDelegateSignature->IsA<USparseDelegateFunction>();
+		GeneratedWrappedType->PyType.tp_basicsize = bSparseDelegate ? sizeof(FPyWrapperSparseMulticastDelegate) : sizeof(FPyWrapperMulticastDelegate);
+		GeneratedWrappedType->PyType.tp_base = bSparseDelegate ? &PyWrapperSparseMulticastDelegateType : &PyWrapperInlineMulticastDelegateType;
 
 		TSharedRef<FPyWrapperMulticastDelegateMetaData> DelegateMetaData = MakeShared<FPyWrapperMulticastDelegateMetaData>();
 		DelegateMetaData->DelegateSignature.SetFunction(InDelegateSignature);
@@ -3446,7 +3472,11 @@ PyTypeObject* FPyWrapperTypeRegistry::GetWrappedDelegateType(const UFunction* In
 		return DelegatePyType;
 	}
 
-	return PyGenUtil::IsMulticastDelegate(InDelegateSignature) ? &PyWrapperMulticastDelegateType : &PyWrapperDelegateType;
+	if (InDelegateSignature->IsA<USparseDelegateFunction>())
+	{
+		return &PyWrapperSparseMulticastDelegateType;
+	}
+	return PyGenUtil::IsMulticastDelegate(InDelegateSignature) ? &PyWrapperInlineMulticastDelegateType : &PyWrapperDelegateType;
 }
 
 void FPyWrapperTypeRegistry::GatherWrappedTypesForPropertyReferences(const FProperty* InProp, FGeneratedWrappedTypeReferences& OutGeneratedWrappedTypeReferences) const
@@ -4771,6 +4801,7 @@ void ShutdownPyWrappers()
 	FPyWrapperStructFactory::Get().Shutdown();
 	FPyWrapperDelegateFactory::Get().Shutdown();
 	FPyWrapperMulticastDelegateFactory::Get().Shutdown();
+	FPyWrapperSparseMulticastDelegateFactory::Get().Shutdown();
 	FPyWrapperNameFactory::Get().Shutdown();
 	FPyWrapperTextFactory::Get().Shutdown();
 	FPyWrapperArrayFactory::Get().Shutdown();

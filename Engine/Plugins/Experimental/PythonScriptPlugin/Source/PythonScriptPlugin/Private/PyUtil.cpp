@@ -1361,8 +1361,8 @@ static FPyWrapperOwnerContext* GetWrappedValueOwnerContext(PyObject* InPyObj, bo
 	}
 	if (PyObject_TypeCheck(InPyObj, &PyWrapperMulticastDelegateType))
 	{
-		FPyWrapperMulticastDelegate* PyDelegate = (FPyWrapperMulticastDelegate*)InPyObj;
-		bOutIsCopy = PyDelegate->DelegateInstance == &PyDelegate->InternalDelegateInstance;
+		FPyWrapperMulticastDelegateBase* PyDelegate = reinterpret_cast<FPyWrapperMulticastDelegateBase*>(InPyObj);
+		bOutIsCopy = FPyWrapperMulticastDelegateBase::IsOwned(PyDelegate);
 		return &PyDelegate->OwnerContext;
 	}
 

@@ -1200,16 +1200,19 @@ FPyConversionResult NativizeProperty_Direct(PyObject* PyObj, const FProperty* Pr
 	{
 		FPyConversionResult Result = FPyConversionResult::Failure();
 		PyTypeObject* PyDelegateType = FPyWrapperTypeRegistry::Get().GetWrappedDelegateType(CastProp->SignatureFunction);
-		FPyWrapperMulticastDelegatePtr PyDelegate = FPyWrapperMulticastDelegatePtr::StealReference(FPyWrapperMulticastDelegate::CastPyObject(PyObj, PyDelegateType, &Result));
+		FPyWrapperMulticastDelegateBasePtr PyDelegate = FPyWrapperMulticastDelegateBasePtr::StealReference(FPyWrapperMulticastDelegateBase::CastPyObject(PyObj, PyDelegateType, &Result));
 		if (PyDelegate)
 		{
-			EmitPropertyChangeNotifications(InChangeNotify, CastProp->Identical(ValueAddr, PyDelegate->DelegateInstance, PPF_None), [&]()
+			const FMulticastScriptDelegate Delegate = FPyWrapperMulticastDelegateBase::GetDelegate(PyDelegate);
+			// Identical expects two property values, so an ordinary invocation list cannot stand in for sparse storage.
+			const bool bIdentical = !CastField<FMulticastSparseDelegateProperty>(CastProp) && CastProp->Identical(ValueAddr, &Delegate, PPF_None);
+			EmitPropertyChangeNotifications(InChangeNotify, bIdentical, [CastProp, ValueAddr, &Delegate, &InArchetypeInstValueAddrs]()
 			{
 				for (void* ArchInstValueAddr : InArchetypeInstValueAddrs)
 				{
-					CastProp->SetMulticastDelegate(ArchInstValueAddr, *PyDelegate->DelegateInstance);
+					CastProp->SetMulticastDelegate(ArchInstValueAddr, Delegate);
 				}
-				CastProp->SetMulticastDelegate(ValueAddr, *PyDelegate->DelegateInstance);
+				CastProp->SetMulticastDelegate(ValueAddr, Delegate);
 			});
 		}
 		PYCONVERSION_PROPERTY_RETURN(Result);
@@ -1427,20 +1430,18 @@ FPyConversionResult PythonizeProperty_Direct(const FProperty* Prop, const void* 
 		return FPyConversionResult::Success();
 	}
 
+	if (const FMulticastSparseDelegateProperty* CastProp = CastField<FMulticastSparseDelegateProperty>(Prop))
+	{
+		OutPyObj = reinterpret_cast<PyObject*>(FPyWrapperSparseMulticastDelegateFactory::Get().CreateInstance(CastProp, const_cast<void*>(ValueAddr), OwnerContext, ConversionMethod));
+		return OutPyObj ? FPyConversionResult::Success() : FPyConversionResult::Failure();
+	}
+
 	if (const FMulticastDelegateProperty* CastProp = CastField<FMulticastDelegateProperty>(Prop))
 	{
 		const FMulticastScriptDelegate* Value = CastProp->GetMulticastDelegate(ValueAddr);
 		OutPyObj = (PyObject*)FPyWrapperMulticastDelegateFactory::Get().CreateInstance(CastProp->SignatureFunction, (FMulticastScriptDelegate*)Value, OwnerContext, ConversionMethod);
 		return FPyConversionResult::Success();
 	}
-
-	// TODO: We're just not handling sparse delegates at this time
-	/*if (const FMulticastSparseDelegateProperty* CastProp = CastField<FMulticastSparseDelegateProperty>(Prop))
-	{
-		const FMulticastScriptDelegate* Value = CastProp->GetMulticastDelegate(ValueAddr);
-		OutPyObj = (PyObject*)FPyWrapperMulticastDelegateFactory::Get().CreateInstance(CastProp->SignatureFunction, (FMulticastScriptDelegate*)Value, OwnerContext, ConversionMethod);
-		return FPyConversionResult::Success();
-	}*/
 
 	if (const FArrayProperty* CastProp = CastField<FArrayProperty>(Prop))
 	{
