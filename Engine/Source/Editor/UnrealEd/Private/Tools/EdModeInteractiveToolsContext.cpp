@@ -1322,13 +1322,14 @@ bool UModeManagerInteractiveToolsContext::CapturedMouseMove(FEditorViewportClien
 	CurrentMouseState.Mouse.Position2D = FVector2D(InMouseX, InMouseY);
 	CurrentMouseState.Mouse.WorldRay = GetRayFromMousePos(InViewportClient, InViewport, InMouseX, InMouseY, bHasActiveMouseCapture && bClampMouseToBoundsWhenCaptured);
 
+	FVector2D OldUnboundedPosition = CurrentMouseState.Mouse.UnboundedPosition2D;
+
 	// Unbound cursor
 	{
 		FIntPoint UnboundedMousePos;
 		InViewport->GetUnboundedMousePos(UnboundedMousePos);
 		const FVector2D UnboundedPosition = UnboundedMousePos;
 
-		CurrentMouseState.Mouse.UnboundedMouseDelta2D = UnboundedPosition - CurrentMouseState.Mouse.UnboundedPosition2D;
 		CurrentMouseState.Mouse.UnboundedPosition2D = UnboundedPosition;
 		CurrentMouseState.Mouse.UnboundedWorldRay = GetRayFromMousePos(InViewportClient, InViewport, UnboundedPosition.X, UnboundedPosition.Y, false);
 	}
@@ -1347,7 +1348,10 @@ bool UModeManagerInteractiveToolsContext::CapturedMouseMove(FEditorViewportClien
 			ModifierKeys.IsShiftDown(), ModifierKeys.IsAltDown(),
 			ModifierKeys.IsControlDown(), ModifierKeys.IsCommandDown());
 
+		// Deltas are only set on the posted state so that non-move events (e.g. mouse wheel) copied
+		// from CurrentMouseState don't carry a stale delta and replay the last drag movement
 		InputState.Mouse.Delta2D = CurrentMouseState.Mouse.Position2D - OldPosition;
+		InputState.Mouse.UnboundedMouseDelta2D = CurrentMouseState.Mouse.UnboundedPosition2D - OldUnboundedPosition;
 		InputRouter->PostInputEvent(InputState);
 		return true;
 	}
