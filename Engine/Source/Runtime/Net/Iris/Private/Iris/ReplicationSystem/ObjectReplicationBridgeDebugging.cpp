@@ -423,6 +423,50 @@ TArray<FNetRefHandle> FindNetRefHandlesFromArg(UReplicationSystem* RepSystem, co
 	return NetRefHandles;
 }
 
+/**
+ * Fills OutObjectsToPrint from the FindBy* console arguments; it stays empty when there are none.
+ * Returns false when FindBy* arguments were given but matched no replicated object.
+ */
+bool FindObjectsToPrintFromArgs(UReplicationSystem* RepSystem, const TArray<FString>& Args, TArray<FNetRefHandle>& OutObjectsToPrint)
+{
+	const bool bHasFindByArg = Args.ContainsByPredicate([](const FString& Str) { return Str.Contains(TEXT("FindByClass=")) || Str.Contains(TEXT("FindByName=")) || Str.Contains(TEXT("FindById=")); });
+	if (!bHasFindByArg)
+	{
+		return true;
+	}
+
+	OutObjectsToPrint = FindNetRefHandlesFromArg(RepSystem, Args);
+	if (OutObjectsToPrint.IsEmpty())
+	{
+		UE_LOGF(LogIris, Display, "No replicated objects match the FindBy* params.");
+		return false;
+	}
+
+	return true;
+}
+
+/** Keeps the root objects that are in ObjectsToKeep or own a subobject in it. Keeps all of them when ObjectsToKeep is empty. */
+void FilterRootObjectArray(TArray<FRootObjectData>& RootObjects, TConstArrayView<FNetRefHandle> ObjectsToKeep, const FNetRefHandleManager* NetRefHandleManager)
+{
+	if (ObjectsToKeep.IsEmpty())
+	{
+		return;
+	}
+
+	TSet<FInternalNetRefIndex> RootIndicesToKeep;
+	for (const FNetRefHandle Handle : ObjectsToKeep)
+	{
+		const FInternalNetRefIndex ObjectIndex = NetRefHandleManager->GetInternalIndex(Handle);
+		if (ObjectIndex != InvalidInternalNetRefIndex)
+		{
+			const FInternalNetRefIndex RootIndex = NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectIndex).SubObjectRootIndex;
+			RootIndicesToKeep.Add(RootIndex != InvalidInternalNetRefIndex ? RootIndex : ObjectIndex);
+		}
+	}
+
+	RootObjects.RemoveAll([&RootIndicesToKeep](const FRootObjectData& RootObject) { return !RootIndicesToKeep.Contains(RootObject.ObjectIndex); });
+}
+
 } // end namespace UE::Net::Private::ObjectBridgeDebugging
 
 // --------------------------------------------------------------------------------------------------------------------------------------------
@@ -698,8 +742,9 @@ void UObjectReplicationBridge::PrintDynamicFilterClassConfig(uint32 ArgTraits)
 //-----------------------------------------------
 FAutoConsoleCommand ObjectBridgePrintReplicatedObjects(
 	TEXT("Net.Iris.PrintReplicatedObjects"), 
-	TEXT("Prints all objects registered for replication, regardless of filtering or relevancy. Takes no FindBy* params; see Net.Iris.PrintNetInfoOfObject.")
-	TEXT(" OptionalParams: RepSystemId=X WithSubObjects (adds each root object's subobjects) SortByClass|SortByNetRefHandle"),
+	TEXT("Prints all objects registered for replication, regardless of filtering or relevancy.")
+	TEXT(" OptionalParams: RepSystemId=X WithSubObjects (adds each root object's subobjects) SortByClass|SortByNetRefHandle")
+	TEXT(" FindByName=<name substring> FindByClass=<class path substring, includes super classes> FindById=<NetRefHandle ids> (only root objects that match or own a matching subobject)"),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray< FString >& Args)
 {
 	using namespace UE::Net::Private::ObjectBridgeDebugging;
@@ -709,13 +754,17 @@ FAutoConsoleCommand ObjectBridgePrintReplicatedObjects(
 	{
 		if (UObjectReplicationBridge* ObjectBridge = RepSystem->GetReplicationBridge())
 		{
-			EPrintTraits ArgTraits = FindPrintTraitsFromArgs(Args);
-			ObjectBridge->PrintReplicatedObjects((uint32)ArgTraits);
+			TArray<UE::Net::FNetRefHandle> ObjectsToPrint;
+			if (FindObjectsToPrintFromArgs(RepSystem, Args, ObjectsToPrint))
+			{
+				EPrintTraits ArgTraits = FindPrintTraitsFromArgs(Args);
+				ObjectBridge->PrintReplicatedObjects((uint32)ArgTraits, ObjectsToPrint);
+			}
 		}
 	}
 }));
 
-void UObjectReplicationBridge::PrintReplicatedObjects(uint32 ArgTraits) const
+void UObjectReplicationBridge::PrintReplicatedObjects(uint32 ArgTraits, TConstArrayView<FNetRefHandle> ObjectsToPrint) const
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
@@ -735,6 +784,7 @@ void UObjectReplicationBridge::PrintReplicatedObjects(uint32 ArgTraits) const
 	TArray<FRootObjectData> RootObjectArray;
 	{
 		FillRootObjectArrayFromBitArray(RootObjectArray, RootObjectsView, NetRefHandleManager);
+		FilterRootObjectArray(RootObjectArray, ObjectsToPrint, NetRefHandleManager);
 		SortViaTrait(RootObjectArray, (EPrintTraits)ArgTraits, EPrintTraits::Default);
 	}
 
@@ -758,7 +808,8 @@ void UObjectReplicationBridge::PrintReplicatedObjects(uint32 ArgTraits) const
 FAutoConsoleCommand ObjectBridgePrintRelevantObjects(
 	TEXT("Net.Iris.PrintRelevantObjects"), 
 	TEXT("Prints the objects relevant to at least one connection.")
-	TEXT(" OptionalParams: RepSystemId=X WithSubObjects (adds each root object's subobjects) SortByClass|SortByNetRefHandle"),
+	TEXT(" OptionalParams: RepSystemId=X WithSubObjects (adds each root object's subobjects) SortByClass|SortByNetRefHandle")
+	TEXT(" FindByName=<name substring> FindByClass=<class path substring, includes super classes> FindById=<NetRefHandle ids> (only root objects that match or own a matching subobject)"),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray< FString >& Args)
 {
 	using namespace UE::Net::Private::ObjectBridgeDebugging;
@@ -767,13 +818,17 @@ FAutoConsoleCommand ObjectBridgePrintRelevantObjects(
 	{
 		if (UObjectReplicationBridge* ObjectBridge = RepSystem->GetReplicationBridge())
 		{
-			EPrintTraits ArgTraits = FindPrintTraitsFromArgs(Args);
-			ObjectBridge->PrintRelevantObjects((uint32)ArgTraits);
+			TArray<UE::Net::FNetRefHandle> ObjectsToPrint;
+			if (FindObjectsToPrintFromArgs(RepSystem, Args, ObjectsToPrint))
+			{
+				EPrintTraits ArgTraits = FindPrintTraitsFromArgs(Args);
+				ObjectBridge->PrintRelevantObjects((uint32)ArgTraits, ObjectsToPrint);
+			}
 		}
 	}
 }));
 
-void UObjectReplicationBridge::PrintRelevantObjects(uint32 ArgTraits) const
+void UObjectReplicationBridge::PrintRelevantObjects(uint32 ArgTraits, TConstArrayView<FNetRefHandle> ObjectsToPrint) const
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
@@ -790,6 +845,7 @@ void UObjectReplicationBridge::PrintRelevantObjects(uint32 ArgTraits) const
 	TArray<FRootObjectData> RootObjectArray;
 	{
 		FillRootObjectArrayFromBitArray(RootObjectArray, RootObjectsView, NetRefHandleManager);
+		FilterRootObjectArray(RootObjectArray, ObjectsToPrint, NetRefHandleManager);
 		SortViaTrait(RootObjectArray, (EPrintTraits)ArgTraits, EPrintTraits::Default);
 	}
 
@@ -805,7 +861,8 @@ void UObjectReplicationBridge::PrintRelevantObjects(uint32 ArgTraits) const
 FAutoConsoleCommand ObjectBridgePrintAlwaysRelevantObjects(
 	TEXT("Net.Iris.PrintAlwaysRelevantObjects"),
 	TEXT("Prints the objects that bypass filtering: those with no owner filter, dynamic filter or filter group, plus those assigned an AlwaysRelevantNetObjectFilter.")
-	TEXT(" OptionalParams: RepSystemId=X WithSubObjects (adds each root object's subobjects) SortByClass|SortByNetRefHandle"),
+	TEXT(" OptionalParams: RepSystemId=X WithSubObjects (adds each root object's subobjects) SortByClass|SortByNetRefHandle")
+	TEXT(" FindByName=<name substring> FindByClass=<class path substring, includes super classes> FindById=<NetRefHandle ids> (only root objects that match or own a matching subobject)"),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray< FString >& Args)
 {
 	using namespace UE::Net::Private::ObjectBridgeDebugging;
@@ -814,13 +871,17 @@ FAutoConsoleCommand ObjectBridgePrintAlwaysRelevantObjects(
 	{
 		if (UObjectReplicationBridge* ObjectBridge = RepSystem->GetReplicationBridge())
 		{
-			EPrintTraits ArgTraits = FindPrintTraitsFromArgs(Args);
-			ObjectBridge->PrintAlwaysRelevantObjects((uint32)ArgTraits);
+			TArray<UE::Net::FNetRefHandle> ObjectsToPrint;
+			if (FindObjectsToPrintFromArgs(RepSystem, Args, ObjectsToPrint))
+			{
+				EPrintTraits ArgTraits = FindPrintTraitsFromArgs(Args);
+				ObjectBridge->PrintAlwaysRelevantObjects((uint32)ArgTraits, ObjectsToPrint);
+			}
 		}
 	}
 }));
 
-void UObjectReplicationBridge::PrintAlwaysRelevantObjects(uint32 ArgTraits) const
+void UObjectReplicationBridge::PrintAlwaysRelevantObjects(uint32 ArgTraits, TConstArrayView<FNetRefHandle> ObjectsToPrint) const
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
@@ -859,6 +920,7 @@ void UObjectReplicationBridge::PrintAlwaysRelevantObjects(uint32 ArgTraits) cons
 	TArray<FRootObjectData> AlwaysRelevantObjects;
 	{
 		FillRootObjectArrayFromBitArray(AlwaysRelevantObjects, MakeNetBitArrayView(AlwaysRelevantList), NetRefHandleManager);
+		FilterRootObjectArray(AlwaysRelevantObjects, ObjectsToPrint, NetRefHandleManager);
 		SortViaTrait(AlwaysRelevantObjects, (EPrintTraits)ArgTraits, EPrintTraits::SortByClass);
 	}
 
@@ -874,7 +936,8 @@ void UObjectReplicationBridge::PrintAlwaysRelevantObjects(uint32 ArgTraits) cons
 FAutoConsoleCommand ObjectBridgePrintRelevantObjectsToConnection(
 TEXT("Net.Iris.PrintRelevantObjectsToConnection"),
 TEXT("Prints the objects relevant to each connection, and the connection's view positions.")
-TEXT(" OptionalParams: RepSystemId=X ConnectionId=<id list> (default: all) WithFilter (adds each object's filter status) WithSubObjects (adds each root object's subobjects) SortByClass|SortByNetRefHandle"),
+TEXT(" OptionalParams: RepSystemId=X ConnectionId=<id list> (default: all) WithFilter (adds each object's filter status) WithSubObjects (adds each root object's subobjects) SortByClass|SortByNetRefHandle")
+TEXT(" FindByName=<name substring> FindByClass=<class path substring, includes super classes> FindById=<NetRefHandle ids> (only root objects that match or own a matching subobject)"),
 FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray< FString >& Args)
 {
 	using namespace UE::Net;
@@ -898,6 +961,12 @@ void UObjectReplicationBridge::PrintRelevantObjectsForConnections(const TArray<F
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
 	using namespace UE::Net::Private::ObjectBridgeDebugging;
+
+	TArray<FNetRefHandle> ObjectsToPrint;
+	if (!FindObjectsToPrintFromArgs(GetReplicationSystem(), Args, ObjectsToPrint))
+	{
+		return;
+	}
 
 	FReplicationSystemInternal* ReplicationSystemInternal = GetReplicationSystem()->GetReplicationSystemInternal();
 
@@ -955,6 +1024,7 @@ void UObjectReplicationBridge::PrintRelevantObjectsForConnections(const TArray<F
 		TArray<FRootObjectData> RelevantObjects;
 		{
 			FillRootObjectArrayFromBitArray(RelevantObjects, MakeNetBitArrayView(RootObjects), NetRefHandleManager);
+			FilterRootObjectArray(RelevantObjects, ObjectsToPrint, NetRefHandleManager);
 			SortViaTrait(RelevantObjects, ArgTraits, EPrintTraits::SortByClass);
 		}
 

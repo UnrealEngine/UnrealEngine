@@ -400,9 +400,10 @@ public:
 
 	// Debug functions that are triggered via console commands declared in ObjectReplicationBridgeDebugging.cpp
 	void PrintDynamicFilterClassConfig(uint32 ArgTraits);
-	void PrintReplicatedObjects(uint32 ArgTraits) const;
-	void PrintAlwaysRelevantObjects(uint32 ArgTraits) const;
-	void PrintRelevantObjects(uint32 ArgTraits) const;
+	// A non-empty ObjectsToPrint limits the output to root objects in it or owning a subobject in it.
+	void PrintReplicatedObjects(uint32 ArgTraits, TConstArrayView<FNetRefHandle> ObjectsToPrint = {}) const;
+	void PrintAlwaysRelevantObjects(uint32 ArgTraits, TConstArrayView<FNetRefHandle> ObjectsToPrint = {}) const;
+	void PrintRelevantObjects(uint32 ArgTraits, TConstArrayView<FNetRefHandle> ObjectsToPrint = {}) const;
 	void PrintRelevantObjectsForConnections(const TArray<FString>& Args) const;
 	void PrintNetCullDistances(const TArray<FString>& Args) const;
 	void PrintPushBasedStatuses() const;
