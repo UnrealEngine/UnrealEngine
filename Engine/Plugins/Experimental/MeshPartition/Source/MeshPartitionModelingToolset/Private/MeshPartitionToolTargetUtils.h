@@ -5,6 +5,7 @@
 #include "BoxTypes.h"
 #include "Containers/Map.h"
 #include "DynamicMesh/DynamicMesh3.h"
+#include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 class AActor;
@@ -14,6 +15,7 @@ namespace UE::MeshPartition
 class APreviewSection;
 class UEditableModifierBase;
 class UMeshProviderModifier;
+struct FEditWeightChannelInfo;
 
 /** The two mutually exclusive kinds of selection a multi-object tool target factory can claim. */
 enum class EMultiTargetSelectionKind : uint8
@@ -71,5 +73,17 @@ void RestoreHiddenBaseSections(TArray<TWeakObjectPtr<UMeshProviderModifier>>& In
 
 /** Removes InOutHandle from the Show Editing Region Only settings delegate, tolerating engine shutdown. */
 void UnbindShowEditingRegionOnlyChanged(FDelegateHandle& InOutHandle);
+
+UE::Geometry::FDynamicMeshWeightAttribute* FindWeightLayerByName(UE::Geometry::FDynamicMeshAttributeSet& InAttributes, FName InChannelName);
+const UE::Geometry::FDynamicMeshWeightAttribute* FindWeightLayerByName(const UE::Geometry::FDynamicMeshAttributeSet& InAttributes, FName InChannelName);
+
+/** @return Whether tools should edit the channel's built values. False for internal and disabled channels, and near-zero blend weights. */
+bool IsChannelComposable(const FEditWeightChannelInfo& InChannelInfo);
+
+/**
+ * @param InProjectionScale Projection scale at the vertex, from UEditableModifierBase::PrepareForEdit.
+ * @return The channel value the builder produces at a vertex, before bClampRange.
+ */
+float ComposeChannelValue(const FEditWeightChannelInfo& InChannelInfo, float InPreviousValue, float InStoredValue, float InProjectionScale);
 
 } // namespace UE::MeshPartition

@@ -288,4 +288,47 @@ void UnbindShowEditingRegionOnlyChanged(FDelegateHandle& InOutHandle)
 	InOutHandle.Reset();
 }
 
+Geometry::FDynamicMeshWeightAttribute* FindWeightLayerByName(Geometry::FDynamicMeshAttributeSet& InAttributes, FName InChannelName)
+{
+	for (int32 WeightIndex = 0; WeightIndex < InAttributes.NumWeightLayers(); ++WeightIndex)
+	{
+		if (InAttributes.GetWeightLayer(WeightIndex)->GetName() == InChannelName)
+		{
+			return InAttributes.GetWeightLayer(WeightIndex);
+		}
+	}
+
+	return nullptr;
+}
+
+const Geometry::FDynamicMeshWeightAttribute* FindWeightLayerByName(const Geometry::FDynamicMeshAttributeSet& InAttributes, FName InChannelName)
+{
+	for (int32 WeightIndex = 0; WeightIndex < InAttributes.NumWeightLayers(); ++WeightIndex)
+	{
+		if (InAttributes.GetWeightLayer(WeightIndex)->GetName() == InChannelName)
+		{
+			return InAttributes.GetWeightLayer(WeightIndex);
+		}
+	}
+
+	return nullptr;
+}
+
+bool IsChannelComposable(const FEditWeightChannelInfo& InChannelInfo)
+{
+	return !InChannelInfo.bInternalChannel
+		&& (InChannelInfo.Method != EEditWeightChannelMethod::Disabled)
+		&& (FMath::Abs(InChannelInfo.BlendWeight) > KINDA_SMALL_NUMBER);
+}
+
+float ComposeChannelValue(const FEditWeightChannelInfo& InChannelInfo, float InPreviousValue, float InStoredValue, float InProjectionScale)
+{
+	const float BlendWeight = InProjectionScale * InChannelInfo.BlendWeight;
+
+	// Matches the builder: scaling a Set channel down lerps towards what is already there.
+	return (InChannelInfo.Method == EEditWeightChannelMethod::Add)
+		   ? InPreviousValue + InStoredValue * BlendWeight
+		   : FMath::Lerp(InPreviousValue, InStoredValue, BlendWeight);
+}
+
 } // namespace UE::MeshPartition

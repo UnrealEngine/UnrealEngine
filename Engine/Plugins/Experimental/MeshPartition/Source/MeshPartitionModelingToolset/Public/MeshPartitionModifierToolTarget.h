@@ -16,6 +16,7 @@
 #include "MeshPartitionChannelPreview.h"
 #include "MeshPartitionEditRegionHighlight.h"
 #include "MeshPartitionSavedPreviewSectionsVisibility.h"
+#include "Modifiers/MeshPartitionEditableModifierBase.h" // FEditWeightChannelInfo
 #include "OrientedBoxTypes.h"
 
 #include "MeshPartitionModifierToolTarget.generated.h"
@@ -150,8 +151,20 @@ protected:
 private:
 	UE_API void RecordChannelsFromEarlierModifiers(const Geometry::FDynamicMesh3& InBuiltMesh);
 
+	// Attaches the built values of the modifier's composable channels to the edit mesh. Call before PrepareForEdit.
+	UE_API void AttachBuiltChannelValues(const MeshPartition::UEditableModifierBase& InModifier, Geometry::FDynamicMesh3& InOutEditMesh);
+
+	// Sets the edit mesh's weight channels to their built values. Stores the values commit needs in the attached attribute.
+	UE_API void ComposeEditChannels(TConstArrayView<float> InVertexProjectionScales, Geometry::FDynamicMesh3& InOutEditMesh);
+
+	// Converts a committed mesh's weight channels from built values back to stored values. Removes the attached attributes.
+	UE_API void RestoreStoredChannelValues(Geometry::FDynamicMesh3& InOutCommitMesh) const;
+
 private:
 	TArray<FName> ChannelsFromEarlierModifiers;
+
+	// Channels shown as built values on the edit mesh.
+	TArray<MeshPartition::FEditWeightChannelInfo> ComposedChannels;
 };
 
 // -------------------------------------------------------------------------------------------------------------------------

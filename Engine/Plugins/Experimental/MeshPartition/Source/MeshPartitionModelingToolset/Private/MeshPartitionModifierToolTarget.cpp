@@ -3,7 +3,11 @@
 
 #include "MeshPartitionModifierToolTarget.h"
 
+#include "Algo/Count.h"
+#include "Async/ParallelFor.h"
+#include "DynamicMesh/DynamicVertexAttribute.h"
 #include "DynamicMeshEditor.h"
+#include "MeshPartitionModelingToolsetModule.h" // LogMegaMeshModelingToolset
 #include "MeshPartitionChannelCollection.h"
 #include "MeshPartitionComponent.h"
 #include "MeshPartitionDefinition.h"
@@ -28,6 +32,22 @@ using namespace UE::Geometry;
 
 namespace UE::MeshPartition
 {
+namespace MeshPartitionModifierToolTargetLocals
+{
+	// Vertex attribute holding (the value to store if unedited, the unclamped built value)
+	using FComposedChannelAttribute = TDynamicMeshVertexAttribute<float, 2>;
+
+	FName GetComposedChannelAttributeName(FName InChannelName)
+	{
+		return FName(*FString::Printf(TEXT("MeshPartitionComposedChannel.%s"), *InChannelName.ToString()));
+	}
+
+	float GetShownChannelValue(const FEditWeightChannelInfo& InChannelInfo, float InComposedValue)
+	{
+		return InChannelInfo.bClampRange ? FMath::Clamp(InComposedValue, 0.f, 1.f) : InComposedValue;
+	}
+}
+
 void UModifierToolTarget::Initialize(MeshPartition::UModifierComponent* ModifierComponent)
 {
 	TargetModifier = ModifierComponent;
@@ -389,9 +409,16 @@ FDynamicMesh3 UEditableModifierToolTarget::GetDynamicMesh()
 
 		RecordChannelsFromEarlierModifiers(Mesh);
 
+		ComposedChannels.Reset();
+
 		if (MeshPartition::UEditableModifierBase* EditableModifier = Cast<MeshPartition::UEditableModifierBase>(TargetModifier))
 		{
-			EditableModifier->PrepareForEdit(Mesh);
+			AttachBuiltChannelValues(*EditableModifier, Mesh);
+
+			TArray<float> VertexProjectionScales;
+			EditableModifier->PrepareForEdit(Mesh, VertexProjectionScales);
+
+			ComposeEditChannels(VertexProjectionScales, Mesh);
 		}
 
 		ChannelPreview.InvalidateCachedTopology();
@@ -420,6 +447,184 @@ void UEditableModifierToolTarget::RecordChannelsFromEarlierModifiers(const FDyna
 	}
 }
 
+void UEditableModifierToolTarget::AttachBuiltChannelValues(const MeshPartition::UEditableModifierBase& InModifier, FDynamicMesh3& InOutEditMesh)
+{
+	using namespace MeshPartitionModifierToolTargetLocals;
+
+	if (!InOutEditMesh.HasAttributes())
+	{
+		return;
+	}
+
+	TArray<MeshPartition::FEditWeightChannelInfo> Channels;
+	InModifier.GetEditWeightChannels(Channels);
+
+	for (const MeshPartition::FEditWeightChannelInfo& ChannelInfo : Channels)
+	{
+		// Skip channels the modifier has more than one entry for. The builder applies all of them, and composing handles only one.
+		const bool bListedTwice = Algo::CountIf(Channels, [&ChannelInfo](const MeshPartition::FEditWeightChannelInfo& InOtherInfo)
+		{
+			return InOtherInfo.ChannelName == ChannelInfo.ChannelName;
+		}) > 1;
+
+		if (!IsChannelComposable(ChannelInfo) || bListedTwice)
+		{
+			continue;
+		}
+
+		const FDynamicMeshWeightAttribute* BuiltWeight = FindWeightLayerByName(*InOutEditMesh.Attributes(), ChannelInfo.ChannelName);
+		FComposedChannelAttribute* ComposedAttribute = new FComposedChannelAttribute(&InOutEditMesh);
+
+		InOutEditMesh.Attributes()->AttachAttribute(GetComposedChannelAttributeName(ChannelInfo.ChannelName), ComposedAttribute);
+		ComposedChannels.Add(ChannelInfo);
+
+		if (BuiltWeight == nullptr)
+		{
+			continue;
+		}
+
+		ParallelFor(InOutEditMesh.MaxVertexID(), [&InOutEditMesh, BuiltWeight, ComposedAttribute](int32 VertexID)
+		{
+			if (!InOutEditMesh.IsVertex(VertexID))
+			{
+				return;
+			}
+
+			float ComposedAttributeValue[2] = { 0.f, 0.f };
+
+			BuiltWeight->GetValue(VertexID, &ComposedAttributeValue[1]);
+			ComposedAttribute->SetValue(VertexID, ComposedAttributeValue);
+		});
+	}
+}
+
+void UEditableModifierToolTarget::ComposeEditChannels(TConstArrayView<float> InVertexProjectionScales, FDynamicMesh3& InOutEditMesh)
+{
+	using namespace MeshPartitionModifierToolTargetLocals;
+
+	if (!InOutEditMesh.HasAttributes())
+	{
+		return;
+	}
+
+	FDynamicMeshAttributeSet* Attributes = InOutEditMesh.Attributes();
+
+	for (int32 ChannelIndex = 0; ChannelIndex < ComposedChannels.Num(); ++ChannelIndex)
+	{
+		const MeshPartition::FEditWeightChannelInfo& ChannelInfo = ComposedChannels[ChannelIndex];
+		const FName AttributeName = GetComposedChannelAttributeName(ChannelInfo.ChannelName);
+		FComposedChannelAttribute* ComposedAttribute = static_cast<FComposedChannelAttribute*>(Attributes->GetAttachedAttribute(AttributeName));
+		FDynamicMeshWeightAttribute* EditWeight = FindWeightLayerByName(*Attributes, ChannelInfo.ChannelName);
+
+		if ((EditWeight == nullptr) || (ComposedAttribute == nullptr))
+		{
+			Attributes->RemoveAttribute(AttributeName);
+			ComposedChannels.RemoveAt(ChannelIndex);
+			--ChannelIndex;
+			continue;
+		}
+
+		const bool bSetMethod = (ChannelInfo.Method == MeshPartition::EEditWeightChannelMethod::Set);
+
+		ParallelFor(InOutEditMesh.MaxVertexID(), [&InOutEditMesh, &ChannelInfo, InVertexProjectionScales, EditWeight, bSetMethod, ComposedAttribute](int32 VertexID)
+		{
+			if (!InOutEditMesh.IsVertex(VertexID))
+			{
+				return;
+			}
+
+			float ComposedAttributeValue[2];
+
+			ComposedAttribute->GetValue(VertexID, ComposedAttributeValue);
+
+			const float ProjectionScale = InVertexProjectionScales.IsValidIndex(VertexID) ? InVertexProjectionScales[VertexID] : 1.f;
+			const float BuiltValue = ComposedAttributeValue[1];
+			float StoredValue = 0.f;
+			float ComposedValue = BuiltValue;
+
+			EditWeight->GetValue(VertexID, &StoredValue);
+
+			if (ProjectionScale > 0.f)
+			{
+				// PrepareForEdit wrote the stored value times the projection scale.
+				ComposedValue = ComposeChannelValue(ChannelInfo, BuiltValue, StoredValue / ProjectionScale, ProjectionScale);
+			}
+
+			// The committed mesh's vertices project onto themselves with a projection scale of 1. Rebase values of Set channels
+			//  where the scale is below 1, so they still build the composed value. Values of Add channels already do.
+			if (bSetMethod && (ProjectionScale < 1.f))
+			{
+				StoredValue = BuiltValue + (ComposedValue - BuiltValue) / ChannelInfo.BlendWeight;
+			}
+
+			ComposedAttributeValue[0] = StoredValue;
+			ComposedAttributeValue[1] = ComposedValue;
+			ComposedAttribute->SetValue(VertexID, ComposedAttributeValue);
+			EditWeight->SetScalarValue(VertexID, GetShownChannelValue(ChannelInfo, ComposedValue));
+		});
+	}
+}
+
+void UEditableModifierToolTarget::RestoreStoredChannelValues(FDynamicMesh3& InOutCommitMesh) const
+{
+	using namespace MeshPartitionModifierToolTargetLocals;
+
+	if (!InOutCommitMesh.HasAttributes())
+	{
+		return;
+	}
+
+	FDynamicMeshAttributeSet* Attributes = InOutCommitMesh.Attributes();
+
+	for (const MeshPartition::FEditWeightChannelInfo& ChannelInfo : ComposedChannels)
+	{
+		const FName AttributeName = GetComposedChannelAttributeName(ChannelInfo.ChannelName);
+		const FComposedChannelAttribute* ComposedAttribute = static_cast<const FComposedChannelAttribute*>(Attributes->GetAttachedAttribute(AttributeName));
+		FDynamicMeshWeightAttribute* CommitWeight = FindWeightLayerByName(*Attributes, ChannelInfo.ChannelName);
+
+		if (CommitWeight && !ComposedAttribute)
+		{
+			UE_LOGF(LogMegaMeshModelingToolset, Warning,
+					"Weight channel '%ls' lost its composed values during the edit, so it is stored as shown.",
+					*ChannelInfo.ChannelName.ToString());
+		}
+
+		if (CommitWeight && ComposedAttribute)
+		{
+			ParallelFor(InOutCommitMesh.MaxVertexID(), [&InOutCommitMesh, &ChannelInfo, CommitWeight, ComposedAttribute](int32 VertexID)
+			{
+				if (!InOutCommitMesh.IsVertex(VertexID))
+				{
+					return;
+				}
+
+				float ComposedAttributeValue[2];
+				float CommittedValue = 0.f;
+
+				ComposedAttribute->GetValue(VertexID, ComposedAttributeValue);
+				CommitWeight->GetValue(VertexID, &CommittedValue);
+
+				float StoredValue = ComposedAttributeValue[0];
+				const float ComposedValue = ComposedAttributeValue[1];
+				const float ShownValue = GetShownChannelValue(ChannelInfo, ComposedValue);
+
+				// Skip values the tool didn't change, including ones the paint tool only clamped to [0, 1].
+				// The paint tool clamps every vertex under the brush, even at zero falloff. Painting exactly 0 or 1 over an out-of-range
+				//  value looks the same and is also skipped. That loss is accepted, so strokes don't flatten out-of-range values they pass over.
+				if ((CommittedValue != ShownValue) && (CommittedValue != FMath::Clamp(ShownValue, 0.f, 1.f)))
+				{
+					// Measure edits from the unclamped value.
+					StoredValue += (CommittedValue - ComposedValue) / ChannelInfo.BlendWeight;
+				}
+
+				CommitWeight->SetScalarValue(VertexID, StoredValue);
+			});
+		}
+
+		Attributes->RemoveAttribute(AttributeName);
+	}
+}
+
 void UEditableModifierToolTarget::CommitDynamicMesh(const FDynamicMesh3& CommitMesh, const FDynamicMeshCommitInfo& InCommitInfo)
 {
 	if (MeshPartition::UEditableModifierBase* EditableModifier = Cast<MeshPartition::UEditableModifierBase>(TargetModifier))
@@ -428,10 +633,24 @@ void UEditableModifierToolTarget::CommitDynamicMesh(const FDynamicMesh3& CommitM
 		//  Modify() below happens before that, and a Modify() with no transaction open is a silent no-op.
 		FScopedTransaction Transaction(NSLOCTEXT("MeshPartition", "ModifierToolTarget_CommitEditableModifier", "Edit Mesh Partition Modifier"));
 
-		// Claim the attribute channels the committed mesh has data in; ApplyEditWithMesh discards unregistered ones.
-		EditableModifier->RegisterChannelsPresentInMesh(CommitMesh, ChannelsFromEarlierModifiers);
+		auto ApplyEdit = [this, EditableModifier](const FDynamicMesh3& InMesh)
+		{
+			// Register the channels the mesh has data in. ApplyEditWithMesh drops unregistered channels.
+			EditableModifier->RegisterChannelsPresentInMesh(InMesh, ChannelsFromEarlierModifiers);
 
-		EditableModifier->ApplyEditWithMesh(CommitMesh);
+			EditableModifier->ApplyEditWithMesh(InMesh);
+		};
+
+		if (ComposedChannels.IsEmpty())
+		{
+			ApplyEdit(CommitMesh);
+		}
+		else
+		{
+			FDynamicMesh3 StoredMesh(CommitMesh);
+			RestoreStoredChannelValues(StoredMesh);
+			ApplyEdit(StoredMesh);
+		}
 	}
 }
 

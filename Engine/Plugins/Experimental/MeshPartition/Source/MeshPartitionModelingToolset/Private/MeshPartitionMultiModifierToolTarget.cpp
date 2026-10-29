@@ -651,32 +651,6 @@ namespace MeshPartitionMultiModifierToolTargetLocals
 		return true;
 	}
 
-	Geometry::FDynamicMeshWeightAttribute* FindWeightLayerByName(Geometry::FDynamicMeshAttributeSet& InAttributes, FName InChannelName)
-	{
-		for (int32 WeightIndex = 0; WeightIndex < InAttributes.NumWeightLayers(); ++WeightIndex)
-		{
-			if (InAttributes.GetWeightLayer(WeightIndex)->GetName() == InChannelName)
-			{
-				return InAttributes.GetWeightLayer(WeightIndex);
-			}
-		}
-
-		return nullptr;
-	}
-
-	const Geometry::FDynamicMeshWeightAttribute* FindWeightLayerByName(const Geometry::FDynamicMeshAttributeSet& InAttributes, FName InChannelName)
-	{
-		for (int32 WeightIndex = 0; WeightIndex < InAttributes.NumWeightLayers(); ++WeightIndex)
-		{
-			if (InAttributes.GetWeightLayer(WeightIndex)->GetName() == InChannelName)
-			{
-				return InAttributes.GetWeightLayer(WeightIndex);
-			}
-		}
-
-		return nullptr;
-	}
-
 	// Never returns null: appends a new layer when InChannelName isn't found.
 	Geometry::FDynamicMeshWeightAttribute* FindOrAddWeightLayerByName(Geometry::FDynamicMeshAttributeSet& InOutAttributes, FName InChannelName)
 	{
@@ -704,13 +678,6 @@ namespace MeshPartitionMultiModifierToolTargetLocals
 	int32 GetChannelWriterRank(const bool bInStrongWriter)
 	{
 		return bInStrongWriter ? 1 : 0;
-	}
-
-	bool IsChannelComposable(const MeshPartition::FEditWeightChannelInfo& InChannelInfo)
-	{
-		return !InChannelInfo.bInternalChannel
-			&& (InChannelInfo.Method != MeshPartition::EEditWeightChannelMethod::Disabled)
-			&& (FMath::Abs(InChannelInfo.BlendWeight) > KINDA_SMALL_NUMBER);
 	}
 
 	void RecordChannelValues(const Geometry::FDynamicMesh3& InMesh, const Geometry::FDynamicMeshWeightAttribute& InWeight, TArray<float>& OutValues)
@@ -1000,10 +967,6 @@ void UMultiModifierToolTarget::ComposeModifierChannels(int32										InLayoutIn
 			}
 
 			const float RegionValue = (*RegionValues)[VertexID] / ProjectionScale;
-			const float BlendWeight = ProjectionScale * ChannelInfo.BlendWeight;
-			float ComposedValue = 0.f;
-
-			ComposedWeight->GetValue(VertexID, &ComposedValue);
 
 			if (bAddMethod)
 			{
@@ -1013,8 +976,6 @@ void UMultiModifierToolTarget::ComposeModifierChannels(int32										InLayoutIn
 				{
 					return;
 				}
-
-				ComposedValue += RegionValue * BlendWeight;
 			}
 			else
 			{
@@ -1025,13 +986,18 @@ void UMultiModifierToolTarget::ComposeModifierChannels(int32										InLayoutIn
 					return;
 				}
 
-				// Matches the builder: scaling a Set channel down lerps towards what is already there.
-				ComposedValue = FMath::Lerp(ComposedValue, RegionValue, BlendWeight);
 				(*bSetComposition)[VertexID] = true;
 			}
 
+			float PreviousValue = 0.f;
+
+			ComposedWeight->GetValue(VertexID, &PreviousValue);
+
+			const float ComposedValue = ComposeChannelValue(ChannelInfo, PreviousValue, RegionValue, ProjectionScale);
+
 			ComposedWeight->SetScalarValue(VertexID, ChannelInfo.bClampRange ? FMath::Clamp(ComposedValue, 0.f, 1.f) : ComposedValue);
 
+			const float BlendWeight = ProjectionScale * ChannelInfo.BlendWeight;
 			const float WriterAuthority = FMath::Abs(BlendWeight);
 			const int32 WriterRank = GetChannelWriterRank(WriterAuthority >= MinChannelWriterAuthority);
 
