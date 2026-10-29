@@ -32,6 +32,7 @@ public class VerseInput : ModuleRules
 			{
 				"ApplicationCore",
 				"CommonInput",
+				"CommonUI",
 				"CoreUObject",
 				"DeveloperSettings",
 				"Engine",
