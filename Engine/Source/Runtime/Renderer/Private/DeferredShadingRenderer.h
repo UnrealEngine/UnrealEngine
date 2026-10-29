@@ -718,6 +718,11 @@ private:
 		const TSharedPtr<FLumenRefFrameTemporaries>& LumenRefFrameTemporaries,
 		ERDGPassFlags ComputePassFlags);
 
+	void RenderLumenRefDirectLighting(
+		FRDGBuilder& GraphBuilder,
+		const FSceneTextures& SceneTextures,
+		const TSharedPtr<FLumenRefFrameTemporaries>& LumenRefFrameTemporaries);
+
 	FSSDSignalTextures RenderLumenScreenProbeGather(
 		FRDGBuilder& GraphBuilder,
 		const FSceneTextures& SceneTextures,
