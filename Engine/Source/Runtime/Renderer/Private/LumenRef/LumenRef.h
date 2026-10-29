@@ -11,6 +11,7 @@ class FRHIRayTracingShader;
 class FLumenRefFrameTemporaries;
 class FRDGBuilder;
 struct FSceneTextures;
+struct FScreenMessageWriter;
 enum EShaderPlatform : uint16;
 
 namespace LumenRef
@@ -24,6 +25,8 @@ namespace LumenRef
 	bool UseAsyncCompute(const FViewFamilyInfo& ViewFamily);
 	bool IsUsingRayTracingLightingGrid(const FViewInfo& View);
 	bool IsUsingClosestHZB(const FSceneViewFamily& ViewFamily);
+
+	bool WriteWarnings(const FSceneViewFamily& ViewFamily, FScreenMessageWriter* Writer);
 
 	void PrepareHardwareRayTracing(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
 	void PrepareHardwareRayTracingLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);

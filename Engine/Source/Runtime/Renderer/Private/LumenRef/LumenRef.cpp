@@ -3,6 +3,8 @@
 #include "LumenRef.h"
 #include "LumenRefInternal.h"
 #include "LumenRefWorldCache.h"
+#include "LumenRefVisualize.h"
+#include "CanvasTypes.h"
 #include "DeferredShadingRenderer.h"
 #include "BasePassRendering.h"
 #include "SceneTextures.h"
@@ -205,6 +207,7 @@ namespace LumenRef
 
 	bool ShouldCompileShaders(EShaderPlatform ShaderPlatform)
 	{
+		// Update LumenRef::WriteWarnings() when changing conditions here
 		return CVarLumenRefSupported.GetValueOnAnyThread()
 			&& IsFeatureLevelSupported(ShaderPlatform, ERHIFeatureLevel::SM6)
 			&& RHISupportsWaveOperations(ShaderPlatform)
@@ -214,6 +217,7 @@ namespace LumenRef
 
 	bool IsEnabledInProject(EShaderPlatform ShaderPlatform)
 	{
+		// Update LumenRef::WriteWarnings() when changing conditions here
 		return ShouldCompileShaders(ShaderPlatform)
 			&& CVarLumenRefAllowed.GetValueOnRenderThread()
 			&& IsRayTracingEnabled()
@@ -303,6 +307,86 @@ namespace LumenRef
 	{
 		const int32 DebugMode = CVarLumenRefDebug.GetValueOnRenderThread();
 		return DebugMode >= 1 && DebugMode <= 3;
+	}
+
+	bool WriteWarnings(const FSceneViewFamily& ViewFamily, FScreenMessageWriter* Writer)
+	{
+		const bool bVisualizeButDisabled = GetVisualizeMode() > 0 && !IsEnabled(ViewFamily);
+
+		if (bVisualizeButDisabled && Writer)
+		{
+			static const FText MainMessage = NSLOCTEXT("Renderer", "LumenRefCantVisualize", "LumenRef visualization is enabled but cannot render, because LumenRef is disabled.");
+			Writer->DrawLine(MainMessage);
+
+			const EShaderPlatform ShaderPlatform = ViewFamily.GetShaderPlatform();
+
+			if (!CVarLumenRefSupported.GetValueOnAnyThread())
+			{
+				static const FText Message = NSLOCTEXT("Renderer", "LumenRefCantVisualizeDueToSupported", "- Enable 'r.LumenRef.Supported' in a project config file (read-only console variable).");
+				Writer->DrawLine(Message);
+			}
+
+			if (!IsFeatureLevelSupported(ShaderPlatform, ERHIFeatureLevel::SM6))
+			{
+				static const FText Message = NSLOCTEXT("Renderer", "LumenRefCantVisualizeDueToSM6", "- Shader platform doesn't support Shader Model 6.");
+				Writer->DrawLine(Message);
+			}
+
+			if (!RHISupportsWaveOperations(ShaderPlatform))
+			{
+				static const FText Message = NSLOCTEXT("Renderer", "LumenRefCantVisualizeDueToWaveOps", "- Shader platform doesn't support wave operations.");
+				Writer->DrawLine(Message);
+			}
+
+			if (!RHISupportsRayTracing(ShaderPlatform))
+			{
+				static const FText Message = NSLOCTEXT("Renderer", "LumenRefCantVisualizeDueToPlatformRayTracing", "- Shader platform doesn't support ray tracing.");
+				Writer->DrawLine(Message);
+			}
+
+			if (!FDataDrivenShaderPlatformInfo::GetSupportsShaderExecutionReordering(ShaderPlatform))
+			{
+				static const FText Message = NSLOCTEXT("Renderer", "LumenRefCantVisualizeDueToPlatformSER", "- Shader platform doesn't support Shader Execution Reordering.");
+				Writer->DrawLine(Message);
+			}
+
+			if (!CVarLumenRefAllowed.GetValueOnRenderThread())
+			{
+				static const FText Message = NSLOCTEXT("Renderer", "LumenRefCantVisualizeDueToAllowed", "- Enable 'r.LumenRef.Allowed'.");
+				Writer->DrawLine(Message);
+			}
+
+			if (!IsRayTracingAllowed())
+			{
+				static const FText Message = NSLOCTEXT("Renderer", "LumenRefCantVisualizeDueToHWRTNotAllowed", "- Hardware Ray Tracing is not allowed. Check log for more info.");
+				Writer->DrawLine(Message);
+			}
+			else if (!IsRayTracingEnabled())
+			{
+				static const FText Message = NSLOCTEXT("Renderer", "LumenRefCantVisualizeDueToHWRTDisabled", "- Enable 'r.RayTracing.Enable'.");
+				Writer->DrawLine(Message);
+			}
+
+			if (!GRHIGlobals.RayTracing.SupportsShaders)
+			{
+				static const FText Message = NSLOCTEXT("Renderer", "LumenRefCantVisualizeDueToRayTracingShaders", "- Current RHI doesn't support ray tracing shaders. Enable Full Ray Tracing in platform settings.");
+				Writer->DrawLine(Message);
+			}
+
+			if (!GRHIGlobals.SupportsShaderExecutionReordering)
+			{
+				static const FText Message = NSLOCTEXT("Renderer", "LumenRefCantVisualizeDueToSER", "- Current RHI doesn't support Shader Execution Reordering.");
+				Writer->DrawLine(Message);
+			}
+
+			if (!ViewFamily.Views[0]->IsRayTracingAllowedForView())
+			{
+				static const FText Message = NSLOCTEXT("Renderer", "LumenRefCantVisualizeDueToView", "- Ray Tracing not allowed on the View.");
+				Writer->DrawLine(Message);
+			}
+		}
+
+		return bVisualizeButDisabled;
 	}
 }
 
