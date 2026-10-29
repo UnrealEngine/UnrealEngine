@@ -110,9 +110,15 @@ void AppendColumn(FStringBuilderBase& Line, FStringView Label, FStringView Value
 
 void DumpBundles(const FMountInspectorSnapshot& Snapshot)
 {
-	if (!Snapshot.IsBundleManagerAvailable())
+	if (Snapshot.BundleOwnership == EMountInspectorBundleOwnership::NoBundleManager)
 	{
-		UE_LOGF(LogMountInspector, Display, "No install bundle manager");
+		UE_LOGF(LogMountInspector, Display, "Install bundles: not in use, there is no install bundle manager");
+		return;
+	}
+
+	if (Snapshot.BundleOwnership == EMountInspectorBundleOwnership::NoBundles)
+	{
+		UE_LOGF(LogMountInspector, Display, "Install bundles: not in use, the install bundle manager has no bundles");
 		return;
 	}
 
@@ -187,6 +193,8 @@ void DumpSnapshot(const TArray<FString>& Args)
 
 	DumpBundles(Snapshot);
 
+	const bool bBundlesInUse = Snapshot.AreBundlesInUse();
+
 	TArray<FContainerDumpLine> Lines;
 	int32 NameWidth = 0;
 	int32 FileStateWidths[static_cast<uint8>(EMountInspectorFileType::Num)] = {};
@@ -236,14 +244,24 @@ void DumpSnapshot(const TArray<FString>& Args)
 			AppendColumn(Text, Label, Line.FileStates[FileTypeIndex], FileStateWidths[FileTypeIndex]);
 		}
 		AppendColumn(Text, TEXTVIEW("order="), Line.Order, OrderWidth);
-		AppendColumn(Text, TEXTVIEW("bundles="), Line.OwningBundles, OwningBundlesWidth);
-		AppendColumn(Text, TEXTVIEW("warnings="), Line.BundleWarnings, BundleWarningsWidth);
+		if (bBundlesInUse)
+		{
+			AppendColumn(Text, TEXTVIEW("bundles="), Line.OwningBundles, OwningBundlesWidth);
+			AppendColumn(Text, TEXTVIEW("warnings="), Line.BundleWarnings, BundleWarningsWidth);
+		}
 		Text << TEXT("dir=") << Line.Container->Directory;
 		UE_LOGF(LogMountInspector, Display, "%ls", *Text);
 		LogSubsetExcludedFiles(*Line.Container);
 	}
 
-	UE_LOGF(LogMountInspector, Display, "MountInspector listed %d of %d containers. %d of all containers have bundle warnings", Lines.Num(), Snapshot.Containers.Num(), NumWithBundleWarnings);
+	if (bBundlesInUse)
+	{
+		UE_LOGF(LogMountInspector, Display, "MountInspector listed %d of %d containers. %d of all containers have bundle warnings", Lines.Num(), Snapshot.Containers.Num(), NumWithBundleWarnings);
+	}
+	else
+	{
+		UE_LOGF(LogMountInspector, Display, "MountInspector listed %d of %d containers", Lines.Num(), Snapshot.Containers.Num());
+	}
 }
 
 static IConsoleObject* GDumpCommand = nullptr;

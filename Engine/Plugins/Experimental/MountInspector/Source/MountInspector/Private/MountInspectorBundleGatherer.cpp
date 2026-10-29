@@ -124,6 +124,7 @@ FMountInspectorBundleGatherer::~FMountInspectorBundleGatherer()
 void FMountInspectorBundleGatherer::Gather()
 {
 	Bundles.Reset();
+	bNoBundles = false;
 
 	TSharedPtr<IInstallBundleManager> BundleManager = IInstallBundleManager::GetPlatformInstallBundleManager();
 	bBundleManagerAvailable = BundleManager.IsValid() && !BundleManager->IsNullInterface();
@@ -169,10 +170,15 @@ void FMountInspectorBundleGatherer::Gather()
 		};
 
 		TArray<FName> KnownBundleNames;
+		bool bAllStateQueriesSucceeded = true;
 		for (const TPair<EInstallBundleInstallState, EMountInspectorBundleState>& StateMapping : StateMappings)
 		{
 			TArray<FName> BundleNames;
-			if (BundleManager->GetAllBundlesWithState(StateMapping.Key, BundleNames) == EInstallBundleResult::OK)
+			if (BundleManager->GetAllBundlesWithState(StateMapping.Key, BundleNames) != EInstallBundleResult::OK)
+			{
+				bAllStateQueriesSucceeded = false;
+			}
+			else
 			{
 				for (FName BundleName : BundleNames)
 				{
@@ -207,6 +213,10 @@ void FMountInspectorBundleGatherer::Gather()
 				Bundle.Progress = Progress->Install_Percent;
 			}
 		}
+
+		// The rules are loaded by now, so an empty list means the config has no bundles and the manager reports none. A failed
+		// query proves nothing, so the bundle UI stays and shows the empty state instead.
+		bNoBundles = Bundles.IsEmpty() && bAllStateQueriesSucceeded;
 	}
 
 	Bundles.Sort([](const FMountInspectorBundle& A, const FMountInspectorBundle& B)
@@ -227,6 +237,12 @@ void FMountInspectorBundleGatherer::ApplyToSnapshot(FMountInspectorSnapshot& Sna
 	if (!bBundleManagerAvailable)
 	{
 		Snapshot.BundleOwnership = EMountInspectorBundleOwnership::NoBundleManager;
+		return;
+	}
+
+	if (bNoBundles)
+	{
+		Snapshot.BundleOwnership = EMountInspectorBundleOwnership::NoBundles;
 		return;
 	}
 

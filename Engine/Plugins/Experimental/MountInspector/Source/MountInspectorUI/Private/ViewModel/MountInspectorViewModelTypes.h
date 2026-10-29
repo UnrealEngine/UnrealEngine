@@ -48,7 +48,7 @@ enum class EMountInspectorStateFilter : uint8
 	Missing,
 	/** At least one file is pending or failed to mount. */
 	Problems,
-	/** At least one file has no owning bundle. Matches nothing without a bundle manager, or while files are still being matched to bundles. */
+	/** At least one file has no owning bundle. Matches nothing while files are still being matched to bundles. The bundle filters are last and only available while install bundles are in use. */
 	NoBundle,
 	/** The install bundle config gives the container at least one EMountInspectorBundleWarnings. */
 	BundleWarnings,
@@ -62,6 +62,9 @@ namespace UE::MountInspector::Private
 
 /** At least one file is pending or failed to mount. */
 bool HasProblem(const FMountInspectorContainer& Container);
+
+/** False for the bundle filters when the game doesn't use install bundles. */
+bool IsStateFilterAvailable(const FMountInspectorSnapshot& Snapshot, EMountInspectorStateFilter StateFilter);
 
 /** Snapshot is the one that holds Container. It decides whether bundle ownership is known yet. */
 bool PassesStateFilter(const FMountInspectorSnapshot& Snapshot, const FMountInspectorContainer& Container, EMountInspectorStateFilter StateFilter);

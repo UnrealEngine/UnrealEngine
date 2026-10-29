@@ -4,11 +4,14 @@
 
 #if UE_WITH_IODISPATCHER_DEBUG_INFO
 
+#include "Algo/Compare.h"
+#include "Containers/ContainerAllocationPolicies.h"
 #include "Misc/StringBuilder.h"
 #include "MountInspectorTypes.h"
 #include "SlateIM.h"
 #include "Styling/SlateColor.h"
 #include "ViewModel/MountInspectorViewModel.h"
+#include "ViewModel/MountInspectorViewModelTypes.h"
 #include "Widgets/SWidget.h"
 
 namespace UE::MountInspector::Private
@@ -215,10 +218,6 @@ static void DescribeBundle(const FMountInspectorBundle& Bundle, FStringBuilderBa
 FMountInspectorSlateIMRenderer::FMountInspectorSlateIMRenderer()
 	: BackgroundBrush(FLinearColor(0.02f, 0.02f, 0.02f, 1.0f))
 {
-	for (uint8 FilterIndex = 0; FilterIndex < static_cast<uint8>(EMountInspectorStateFilter::Num); ++FilterIndex)
-	{
-		StateFilterItems.Add(LexToString(static_cast<EMountInspectorStateFilter>(FilterIndex)));
-	}
 }
 
 TSharedPtr<SWidget> FMountInspectorSlateIMRenderer::CreateRootWidget(const TSharedRef<FMountInspectorViewModel>& InViewModel)
@@ -328,10 +327,32 @@ void FMountInspectorSlateIMRenderer::DrawToolbar()
 		ActiveView.SetFilterText(FilterText);
 	}
 
-	int32 StateFilterIndex = static_cast<int32>(ActiveView.GetStateFilter());
-	if (SlateIM::ComboBox(StateFilterItems, StateFilterIndex))
+	TArray<EMountInspectorStateFilter, TInlineAllocator<static_cast<uint8>(EMountInspectorStateFilter::Num)>> AvailableStateFilters;
+	for (uint8 FilterIndex = 0; FilterIndex < static_cast<uint8>(EMountInspectorStateFilter::Num); ++FilterIndex)
 	{
-		ActiveView.SetStateFilter(static_cast<EMountInspectorStateFilter>(StateFilterIndex));
+		const EMountInspectorStateFilter Filter = static_cast<EMountInspectorStateFilter>(FilterIndex);
+		if (UE::MountInspector::Private::IsStateFilterAvailable(ViewModel->GetSnapshot(), Filter))
+		{
+			AvailableStateFilters.Add(Filter);
+		}
+	}
+
+	// SlateIM keeps the combo box items it was first given unless told to refresh them.
+	const bool bStateFiltersChanged = !Algo::Compare(StateFilters, AvailableStateFilters);
+	if (bStateFiltersChanged)
+	{
+		StateFilters = AvailableStateFilters;
+		StateFilterItems.Reset(StateFilters.Num());
+		for (const EMountInspectorStateFilter Filter : StateFilters)
+		{
+			StateFilterItems.Add(LexToString(Filter));
+		}
+	}
+
+	int32 StateFilterIndex = StateFilters.IndexOfByKey(ActiveView.GetStateFilter());
+	if (SlateIM::ComboBox(StateFilterItems, StateFilterIndex, {.bForceRefresh = bStateFiltersChanged}) && StateFilters.IsValidIndex(StateFilterIndex))
+	{
+		ActiveView.SetStateFilter(StateFilters[StateFilterIndex]);
 	}
 
 	if (SlateIM::Button(TEXTVIEW("Refresh")))
@@ -380,12 +401,12 @@ void FMountInspectorSlateIMRenderer::DrawToolbar()
 	else
 	{
 		const FMountInspectorContainersViewModel& ContainersView = ViewModel->GetContainersView();
-		const bool bBundleManagerAvailable = ViewModel->GetSnapshot().IsBundleManagerAvailable();
+		const bool bBundlesInUse = ViewModel->GetSnapshot().AreBundlesInUse();
 
 		const FMountInspectorContainersSummary& Summary = ContainersView.GetSummary();
 		TStringBuilder<128> SummaryText;
 		SummaryText.Appendf(TEXT("%d of %d containers - %d mounted - %d problems"), Summary.NumShown, Summary.NumContainers, Summary.NumMounted, Summary.NumProblems);
-		if (bBundleManagerAvailable)
+		if (bBundlesInUse)
 		{
 			SummaryText.Appendf(TEXT(" - %d bundle warnings"), Summary.NumBundleWarnings);
 		}
@@ -420,8 +441,8 @@ void FMountInspectorSlateIMRenderer::DrawContainerTable()
 	SlateIM::InitialTableColumnWidth(UE::MountInspector::Private::OrderColumnWidth);
 	SlateIM::AddTableColumn("Order", {.Label = TEXTVIEW("Order")});
 
-	// Changes the column set at most once, when a bundle manager appears or goes away.
-	const bool bShowBundles = Snapshot.IsBundleManagerAvailable();
+	// Changes the column set when the bundle manager appears, goes away, or turns out to have no bundles.
+	const bool bShowBundles = Snapshot.AreBundlesInUse();
 	if (bShowBundles)
 	{
 		SlateIM::InitialTableColumnWidth(UE::MountInspector::Private::BundleColumnWidth);
@@ -745,6 +766,7 @@ void FMountInspectorSlateIMRenderer::DrawDetails()
 	const FMountInspectorContainer* Container = bBundlesTab ? ViewModel->GetBundlesView().GetSelectedContainer() : ViewModel->GetContainersView().GetSelectedContainer();
 	const FMountInspectorBundle* Bundle = bBundlesTab ? ViewModel->GetBundlesView().GetSelectedBundle() : nullptr;
 	const bool bUnbundledGroup = bBundlesTab && ViewModel->GetBundlesView().IsUnbundledGroupSelected();
+	const bool bBundlesInUse = ViewModel->GetSnapshot().AreBundlesInUse();
 
 	TStringBuilder<512> Line;
 	if (Container != nullptr)
@@ -785,8 +807,9 @@ void FMountInspectorSlateIMRenderer::DrawDetails()
 			{
 				UE::MountInspector::Private::DescribeFile(*Container, static_cast<EMountInspectorFileType>(LineIndex), Line);
 			}
-			else
+			else if (bBundlesInUse)
 			{
+				// Companions are only kept for the bundle checks.
 				UE::MountInspector::Private::DescribeCompanionFiles(*Container, Line);
 			}
 		}
@@ -806,7 +829,9 @@ void FMountInspectorSlateIMRenderer::DrawDetails()
 
 	SlateIM::AutoSize();
 	SlateIM::HAlign(HAlign_Fill);
-	SlateIM::Text(TEXTVIEW("F5 / Y: refresh    F2 / X: state filter    Ctrl+Tab / RB, LB: tab    Left / Right: collapse, expand    Ctrl+Enter / R3: show in Containers    View: options    Up / Down: select    Esc / B: close"));
+	SlateIM::Text(bBundlesInUse
+		? TEXTVIEW("F5 / Y: refresh    F2 / X: state filter    Ctrl+Tab / RB, LB: tab    Left / Right: collapse, expand    Ctrl+Enter / R3: show in Containers    View: options    Up / Down: select    Esc / B: close")
+		: TEXTVIEW("F5 / Y: refresh    F2 / X: state filter    View: options    Up / Down: select    Esc / B: close"));
 }
 
 #endif // UE_WITH_IODISPATCHER_DEBUG_INFO

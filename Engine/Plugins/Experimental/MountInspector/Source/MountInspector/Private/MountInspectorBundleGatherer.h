@@ -75,6 +75,8 @@ private:
 
 	TArray<FMountInspectorBundle> Bundles;
 	bool bBundleManagerAvailable = false;
+	/** The bundle manager finished initializing with no FileRegex rules and no bundles. */
+	bool bNoBundles = false;
 
 	/** Sorted by Order, as in the config, because the first match owns the file. Shared with the ownership task, and never changed once loaded. */
 	TSharedPtr<const TArray<FBundleRule>> Rules;

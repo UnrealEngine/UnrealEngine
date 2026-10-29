@@ -205,7 +205,7 @@ bool FMountInspectorViewModel::IsTabAvailable(EMountInspectorTab Tab) const
 	case EMountInspectorTab::Containers:
 		return true;
 	case EMountInspectorTab::Bundles:
-		return Model.GetSnapshot().IsBundleManagerAvailable();
+		return Model.GetSnapshot().AreBundlesInUse();
 	default:
 		return false;
 	}
@@ -308,7 +308,7 @@ void FMountInspectorViewModel::RebuildViews()
 	LastSnapshotVersion = Model.GetSnapshotVersion();
 	bViewsUseFullPaths = GetOptionValue(EMountInspectorOption::FullPaths);
 
-	// The bundle manager can go away, or a refresh can find it null.
+	// The bundle manager can go away, or a refresh can find it null or with no bundles.
 	if (!IsTabAvailable(ActiveTab))
 	{
 		ActiveTab = EMountInspectorTab::Containers;

@@ -13,6 +13,7 @@
 
 class FMountInspectorViewModel;
 class SWidget;
+enum class EMountInspectorStateFilter : uint8;
 
 class FMountInspectorSlateIMRenderer
 {
@@ -41,6 +42,8 @@ private:
 	TSharedPtr<FMountInspectorViewModel> ViewModel;
 	TSharedPtr<SWidget> RootWidget;
 	FSlateColorBrush BackgroundBrush;
+	/** The state filters the combo box lists, and their names. Rebuilt when the available filters change. */
+	TArray<EMountInspectorStateFilter> StateFilters;
 	TArray<FString> StateFilterItems;
 };
 

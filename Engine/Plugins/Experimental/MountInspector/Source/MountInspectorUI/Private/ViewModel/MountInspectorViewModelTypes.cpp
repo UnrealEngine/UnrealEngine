@@ -35,6 +35,18 @@ bool HasProblem(const FMountInspectorContainer& Container)
 	return HasFileInState(Container, &IsProblemState);
 }
 
+bool IsStateFilterAvailable(const FMountInspectorSnapshot& Snapshot, EMountInspectorStateFilter StateFilter)
+{
+	switch (StateFilter)
+	{
+	case EMountInspectorStateFilter::NoBundle:
+	case EMountInspectorStateFilter::BundleWarnings:
+		return Snapshot.AreBundlesInUse();
+	default:
+		return true;
+	}
+}
+
 bool PassesStateFilter(const FMountInspectorSnapshot& Snapshot, const FMountInspectorContainer& Container, EMountInspectorStateFilter StateFilter)
 {
 	switch (StateFilter)

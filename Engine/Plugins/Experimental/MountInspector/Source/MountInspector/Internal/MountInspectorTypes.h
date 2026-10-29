@@ -167,8 +167,10 @@ struct FMountInspectorBundle
 /** How far the snapshot got with matching files to their install bundles. */
 enum class EMountInspectorBundleOwnership : uint8
 {
-	/** No bundle manager, or it is the null interface. */
+	/** No bundle manager, or it is the null interface. The game doesn't use install bundles. */
 	NoBundleManager = 0,
+	/** The bundle manager finished initializing and has no bundles. The game doesn't use install bundles. */
+	NoBundles,
 	/**  Waiting on the bundle manager to finish initializing. */
 	WaitingForRules,
 	/** Files are being matched in the background task */
@@ -182,7 +184,7 @@ struct FMountInspectorSnapshot
 	/** Sorted by name, then directory. */
 	TArray<FMountInspectorContainer> Containers;
 	TArray<FMountInspectorProviderInfo> Providers;
-	/** Sorted by name. Empty when there is no bundle manager, or when it is the null interface. */
+	/** Sorted by name. Empty when the game doesn't use install bundles. */
 	TArray<FMountInspectorBundle> Bundles;
 	/** Tracks where in the snapshot we are. */
 	EMountInspectorBundleOwnership BundleOwnership = EMountInspectorBundleOwnership::NoBundleManager;
@@ -191,9 +193,10 @@ struct FMountInspectorSnapshot
 	/** FPlatformTime::Seconds() when the snapshot was built. */
 	double TimeStamp = 0.0;
 
-	bool IsBundleManagerAvailable() const
+	/** False when the game doesn't use install bundles, so tools hide everything bundle related. True while the bundle manager is still initializing. */
+	bool AreBundlesInUse() const
 	{
-		return BundleOwnership != EMountInspectorBundleOwnership::NoBundleManager;
+		return BundleOwnership != EMountInspectorBundleOwnership::NoBundleManager && BundleOwnership != EMountInspectorBundleOwnership::NoBundles;
 	}
 };
 

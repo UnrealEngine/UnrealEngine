@@ -23,6 +23,13 @@ FMountInspectorListViewModel::FMountInspectorListViewModel(const FMountInspector
 void FMountInspectorListViewModel::Rebuild(bool bInFullPaths)
 {
 	bFullPaths = bInFullPaths;
+
+	// A refresh can find that the game doesn't use install bundles, which takes the bundle filters away.
+	if (!UE::MountInspector::Private::IsStateFilterAvailable(GetSnapshot(), StateFilter))
+	{
+		StateFilter = EMountInspectorStateFilter::All;
+	}
+
 	SelectedRow = INDEX_NONE;
 	RebuildRows();
 }
@@ -94,8 +101,19 @@ bool FMountInspectorListViewModel::HandleListAction(EMountInspectorAction Action
 		return MoveSelection(UE::MountInspector::Private::PageRowCount);
 
 	case EMountInspectorAction::CycleStateFilter:
-		SetStateFilter(static_cast<EMountInspectorStateFilter>((static_cast<uint8>(StateFilter) + 1) % static_cast<uint8>(EMountInspectorStateFilter::Num)));
+	{
+		// Ends at All at the latest, which is always available.
+		constexpr uint8 NumStateFilters = static_cast<uint8>(EMountInspectorStateFilter::Num);
+		uint8 FilterIndex = static_cast<uint8>(StateFilter);
+		do
+		{
+			FilterIndex = (FilterIndex + 1) % NumStateFilters;
+		}
+		while (!UE::MountInspector::Private::IsStateFilterAvailable(GetSnapshot(), static_cast<EMountInspectorStateFilter>(FilterIndex)));
+
+		SetStateFilter(static_cast<EMountInspectorStateFilter>(FilterIndex));
 		return true;
+	}
 
 	default:
 		return false;
