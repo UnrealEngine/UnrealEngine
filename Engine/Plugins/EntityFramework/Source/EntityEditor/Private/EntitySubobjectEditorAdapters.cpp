@@ -1111,7 +1111,7 @@ FText FEntitySubobjectDataAdapter::GetToolTipText(const FSubobjectData& Data) co
 {
 	const FSubobjectDataSubsystemContextData_TedsRow* RowData = Data.GetContextData().GetPtr<FSubobjectDataSubsystemContextData_TedsRow>();
 	UE::Editor::DataStorage::RowHandle Row = RowData ? RowData->GetRow() : UE::Editor::DataStorage::InvalidRowHandle;
-	if (Row != UE::Editor::DataStorage::InvalidRowHandle)
+	if (RowData && Row != UE::Editor::DataStorage::InvalidRowHandle)
 	{
 		using namespace UE::Editor::DataStorage;
 
