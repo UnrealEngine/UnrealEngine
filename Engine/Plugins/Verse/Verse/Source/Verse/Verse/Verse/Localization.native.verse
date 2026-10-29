@@ -10,8 +10,11 @@ locale<public><native> := struct<epic_internal> {}
 @cpp_name("verse::message")
 @ignore_constructor_access_specifier
 message<public><native> := class<epic_internal>:
+    @validator_ignore_access_specifiers
     Key<epic_internal><native> : string = "" # should be 'path', see SOL-3214
+    @validator_ignore_access_specifiers
     DefaultText<epic_internal><native> : string = ""
+    @validator_ignore_access_specifiers
     Substitutions<epic_internal><native> : [string]localizable_value = map{}
 
 @doc("Makes a `string` by localizing `Message` based on the current `locale`.")

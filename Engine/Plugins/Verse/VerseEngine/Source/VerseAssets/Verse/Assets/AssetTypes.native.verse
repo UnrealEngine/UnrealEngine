@@ -100,10 +100,13 @@ image_dimensions<native><epic_internal> := interface<computes>:
 
 texture_base<native><epic_internal> := class<computes><epic_internal>(asset) {}
 texture<native><public> := class<computes><final><epic_internal>(texture_base, material_like, image_dimensions):
+    @validator_ignore_access_specifiers
     Height<native><override>:float = 0.0
+    @validator_ignore_access_specifiers
     Width<native><override>:float = 0.0
 
 input_action<native><public>(t:type) := class<epic_internal><allocates><unique><computes>(asset):
+    @validator_ignore_access_specifiers
     Path<native><epic_internal>:string = ""
     RequiredByCompiler<epic_internal>:?t = false
 
