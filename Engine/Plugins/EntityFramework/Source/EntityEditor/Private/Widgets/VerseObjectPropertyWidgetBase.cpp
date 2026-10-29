@@ -320,6 +320,12 @@ FText SVerseObjectCellBase::GetPropertyValueName() const
 		const UObject* Object = Result == FPropertyAccess::Success ? GetDisplayedObject(Value) : nullptr;
 		if (Object)
 		{
+			// A class default object (e.g. the root of the prefab being edited) is named after the asset that generates its class, as the outliner does
+			if (Object->HasAnyFlags(RF_ClassDefaultObject))
+			{
+				const UClass* Class = Object->GetClass();
+				Object = Class->ClassGeneratedBy ? Class->ClassGeneratedBy.Get() : Class;
+			}
 			return FText::AsCultureInvariant(::Verse::Names::UEPropToVerseName(Object->GetFName()));
 		}
 		else if (Result == FPropertyAccess::MultipleValues)
