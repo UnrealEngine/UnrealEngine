@@ -843,6 +843,102 @@ void UnpackRayTracingClusterID(uint ClusterID, out uint OutPageIndex, out uint O
 	OutClusterIndex = (ClusterID >> NANITE_MAX_GPU_PAGES_BITS) & NANITE_MAX_CLUSTERS_PER_PAGE_MASK;
 }
 
+// CLAS only hold triangles, so use three axis-aligned quads crossing at the voxel centroid as a placeholder in ray tracing.
+// Vertex 4 * Axis + Corner belongs to the quad facing Axis.
+#define NANITE_VOXEL_BILLBOARD_NUM_VERTS    12
+#define NANITE_VOXEL_BILLBOARD_NUM_TRIS     6
+
+struct FVoxelBillboard
+{
+	float3 Center;
+	float3 QuadScales;		// Per axis, the factor the quad facing that axis is shrunk by
+};
+
+// Per axis, the factor the quad facing that axis is shrunk by so its area matches the share of the face the voxels are expected to block.
+// Treats the voxels as randomly distributed within the bounds, which keeps the estimate O(1).
+float3 GetVoxelBillboardQuadScales(FCluster Cluster, float CoverageScale)
+{
+	// A voxel cluster has one vertex per voxel, placed at the voxel center, so the bounds stop half a voxel short of the voxel faces.
+	const float3 NumVoxelsPerAxis = 2.0f * Cluster.BoxBoundsExtent / Cluster.LODError + 1.0f;
+	const float Occupancy = saturate(float(Cluster.NumVerts) / (NumVoxelsPerAxis.x * NumVoxelsPerAxis.y * NumVoxelsPerAxis.z));
+
+	// Probability that a column of voxels along the axis holds at least one voxel.
+	const float3 Coverage = 1.0f - exp2(NumVoxelsPerAxis * log2(max(1.0f - Occupancy, 1e-6f)));
+
+	return sqrt(saturate(Coverage * CoverageScale));
+}
+
+// Exact mean of the voxel centers in cluster space.
+float3 GetVoxelCentroid(FCluster Cluster)
+{
+	float3 VoxelPositionSum = 0.0f;
+	float NumVoxels = 0.0f;
+
+	for (uint BrickIndex = 0; BrickIndex < Cluster.BrickDataNum; ++BrickIndex)
+	{
+		const FBrick Brick = DecodeBrick(Cluster, BrickIndex);
+		const uint2 BrickBits = reversebits(Brick.ReverseBrickBits.yx);
+
+		// Masking the occupancy bits with the voxel indices that have a given coordinate bit set counts how many voxels contribute that bit.
+		// VoxelIndex = X + 4 * Y + 16 * Z, with voxels 0..31 in BrickBits.x and 32..63 in BrickBits.y.
+		const uint2 SumX = countbits(BrickBits & 0xAAAAAAAAu) + 2u * countbits(BrickBits & 0xCCCCCCCCu);
+		const uint2 SumY = countbits(BrickBits & 0xF0F0F0F0u) + 2u * countbits(BrickBits & 0xFF00FF00u);
+		const uint2 SumZ = countbits(BrickBits & 0xFFFF0000u) + uint2(0u, 2u * countbits(BrickBits.y));
+		const uint BrickNumVoxels = countbits(BrickBits.x) + countbits(BrickBits.y);
+
+		VoxelPositionSum += float3(SumX.x + SumX.y, SumY.x + SumY.y, SumZ.x + SumZ.y) + float3(Brick.StartPos) * BrickNumVoxels;
+		NumVoxels += BrickNumVoxels;
+	}
+
+	return (VoxelPositionSum / max(NumVoxels, 1.0f) + 0.5f) * Cluster.LODError;
+}
+
+// Billboard sized and placed to approximate the occlusion of the voxels. Only needed where the billboard geometry is built.
+FVoxelBillboard GetVoxelBillboard(FCluster Cluster, float CoverageScale)
+{
+	FVoxelBillboard Billboard;
+	Billboard.Center = GetVoxelCentroid(Cluster);
+	Billboard.QuadScales = GetVoxelBillboardQuadScales(Cluster, CoverageScale);
+	return Billboard;
+}
+
+// Same orientation as the built billboard at a fraction of the cost. Enough wherever only the orientation of a billboard triangle matters.
+FVoxelBillboard GetUnshrunkVoxelBillboard(FCluster Cluster)
+{
+	FVoxelBillboard Billboard;
+	Billboard.Center = Cluster.BoxBoundsCenter;
+	Billboard.QuadScales = 1.0f;
+	return Billboard;
+}
+
+float3 DecodeVoxelBillboardPosition(FCluster Cluster, FVoxelBillboard Billboard, uint VertIndex)
+{
+	const uint Axis = VertIndex >> 2;
+	const uint Corner = VertIndex & 3u;
+
+	// Corners wind (-,-) (+,-) (+,+) (-,+) in the plane spanned by the two other axes.
+	const float U = (Corner == 1u || Corner == 2u) ? 1.0f : -1.0f;
+	const float V = (Corner >= 2u) ? 1.0f : -1.0f;
+
+	const float3 AxisU = (Axis == 0u) ? float3(0, 1, 0) : ((Axis == 1u) ? float3(0, 0, 1) : float3(1, 0, 0));
+	const float3 AxisV = (Axis == 0u) ? float3(0, 0, 1) : ((Axis == 1u) ? float3(1, 0, 0) : float3(0, 1, 0));
+	const float3 InPlaneMask = AxisU + AxisV;
+
+	const float3 PaddedExtent = Cluster.BoxBoundsExtent + 0.5f * Cluster.LODError;
+	const float3 HalfExtent = PaddedExtent * Billboard.QuadScales[Axis] * InPlaneMask;
+
+	// Slide the quad within its plane so it stays inside the bounds. Clamping the corners instead would shrink it below its coverage.
+	const float3 QuadCenter = clamp(Billboard.Center, Cluster.BoxBoundsCenter - PaddedExtent + HalfExtent, Cluster.BoxBoundsCenter + PaddedExtent - HalfExtent);
+
+	return QuadCenter + (AxisU * U + AxisV * V) * HalfExtent;
+}
+
+uint3 DecodeVoxelBillboardTriangleIndices(uint TriIndex)
+{
+	const uint BaseVertIndex = (TriIndex >> 1) * 4u;
+	return BaseVertIndex + (((TriIndex & 1u) != 0u) ? uint3(0, 2, 3) : uint3(0, 1, 2));
+}
+
 struct FShadingMask
 {
 	bool bIsNanitePixel;

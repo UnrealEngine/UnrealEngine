@@ -21,15 +21,28 @@ void GetNaniteTriangleEdges(
 {
 	const FCluster Cluster = GetCluster(PageIndex, ClusterIndex);
 
-	const uint3 TriIndices = DecodeTriangleIndices(Cluster, TriIndex);
-
 	// TODO: Nanite-Assemblies: These need to be transformed by assembly transform (encode the index in PackedTriangleData?)
-	float3 PointLocalNoWPO[3] =
+	float3 PointLocalNoWPO[3];
+
+	BRANCH
+	if (Cluster.bVoxel)
 	{
-		DecodePosition(TriIndices.x, Cluster),
-		DecodePosition(TriIndices.y, Cluster),
-		DecodePosition(TriIndices.z, Cluster)
-	};
+		// Voxel clusters are traced as billboards (see StreamOutClusterCS). Callers only need the edge directions, which the unshrunk billboard shares.
+		const FVoxelBillboard Billboard = GetUnshrunkVoxelBillboard(Cluster);
+		const uint3 TriIndices = DecodeVoxelBillboardTriangleIndices(TriIndex);
+
+		PointLocalNoWPO[0] = DecodeVoxelBillboardPosition(Cluster, Billboard, TriIndices.x);
+		PointLocalNoWPO[1] = DecodeVoxelBillboardPosition(Cluster, Billboard, TriIndices.y);
+		PointLocalNoWPO[2] = DecodeVoxelBillboardPosition(Cluster, Billboard, TriIndices.z);
+	}
+	else
+	{
+		const uint3 TriIndices = DecodeTriangleIndices(Cluster, TriIndex);
+
+		PointLocalNoWPO[0] = DecodePosition(TriIndices.x, Cluster);
+		PointLocalNoWPO[1] = DecodePosition(TriIndices.y, Cluster);
+		PointLocalNoWPO[2] = DecodePosition(TriIndices.z, Cluster);
+	}
 
 	if (IsValidHierarchyAssemblyTransformIndex(HierarchyAssemblyTransformIndex))
 	{
