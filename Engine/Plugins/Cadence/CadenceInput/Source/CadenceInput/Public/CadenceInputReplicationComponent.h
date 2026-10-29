@@ -246,7 +246,7 @@ protected:
 	uint64 ServerForwardSendIndex = 0;
 
 	// Server: turns a forwarded input into a release the next heartbeats repeat, and queues the first Completed.
-	void Server_ForwardRelease(const UInputAction* InputAction, FServerForwardedInput& Forwarded, double Now);
+	UE_API void Server_ForwardRelease(const UInputAction* InputAction, FServerForwardedInput& Forwarded, double Now);
 
 	// Server: the inputs raised this frame that the next MulticastSimulatedProxyInputs carries.
 	UPROPERTY(Transient)
