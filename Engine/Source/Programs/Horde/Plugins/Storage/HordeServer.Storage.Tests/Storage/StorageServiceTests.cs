@@ -2,9 +2,17 @@
 
 using EpicGames.Core;
 using EpicGames.Horde.Storage;
+using HordeServer.Server;
 using HordeServer.Storage;
+using HordeServer.Utilities;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
+using MongoDB.Driver;
+using MongoDB.Driver.Core.Clusters;
+using MongoDB.Driver.Core.Connections;
+using MongoDB.Driver.Core.Servers;
+using Moq;
+using OpenTelemetry.Trace;
 
 namespace HordeServer.Tests.Storage;
 using BlobInfo = StorageService.BlobInfo;
@@ -84,6 +92,95 @@ public class StorageServiceTests : ServerTestSetup
 		Assert.IsFalse(importInfo2.Shadow);
 	}
 	
+	[TestMethod]
+	[DataRow(11000, "Duplicate key", 1)]
+	[DataRow(11000, "Duplicate key", 2)]
+	[DataRow(11001, "Duplicate key", 1)]
+	[DataRow(0, "E11000 duplicate key error collection: Storage.Blobs index: ns_1_blob_1.", 1)]
+	public async Task AddBlobAsync_RetriesDuplicateKeyAsync(int code, string message, int failures)
+	{
+		BlobLocator target = new("retry-target");
+		BlobLocator dependency = new("retry-dependency");
+		BlobInfo parent = await Service.AddBlobAsync(_namespaceId, new BlobLocator("retry-parent"), [target]);
+		BlobInfo import = await Service.AddBlobAsync(_namespaceId, dependency, []);
+		BlobInfo? shadow = await Service.FindBlobAsync(_namespaceId, target);
+		Assert.IsNotNull(shadow);
+		Assert.IsTrue(shadow.Shadow);
+
+		TestBlobCollection collection = new(Service.BlobCollection, Tracer, CreateCommandException(code, message), failures);
+		await using StorageService service = CreateServiceWithBlobs(collection);
+		List<StorageService.AliasInfo> aliases = [new StorageService.AliasInfo("retry-alias", "fragment", new byte[] { 1, 2 }, 2)];
+		BlobInfo result = await service.AddBlobAsync(_namespaceId, target, [dependency, dependency], aliases);
+
+		Assert.AreEqual(failures + 1, collection.Attempts);
+		Assert.AreEqual(shadow.Id, result.Id);
+		Assert.AreEqual(parent.Imports![0], result.Id);
+		Assert.IsFalse(result.Shadow);
+		CollectionAssert.AreEqual(new[] { import.Id }, result.Imports);
+		Assert.AreEqual("retry-alias", result.Aliases![0].Name);
+		Assert.AreEqual(2, result.Aliases[0].Rank);
+		CollectionAssert.AreEqual(new byte[] { 1, 2 }, result.Aliases[0].Data);
+	}
+
+	[TestMethod]
+	[DataRow(11000, 3)]
+	[DataRow(13, 1)]
+	public async Task AddBlobAsync_PropagatesCommandFailureAsync(int code, int expectedAttempts)
+	{
+		MongoCommandException failure = CreateCommandException(code, "Injected command failure");
+		TestBlobCollection collection = new(Service.BlobCollection, Tracer, failure, Int32.MaxValue);
+		await using StorageService service = CreateServiceWithBlobs(collection);
+
+		MongoCommandException result = await Assert.ThrowsExactlyAsync<MongoCommandException>(() => service.AddBlobAsync(_namespaceId, new BlobLocator("failed-upsert"), []));
+
+		Assert.AreSame(failure, result);
+		Assert.AreEqual(expectedAttempts, collection.Attempts);
+	}
+
+	[TestMethod]
+	public async Task AddBlobAsync_CancellationStopsRetryAsync()
+	{
+		using CancellationTokenSource cancellation = new();
+		TestBlobCollection collection = new(Service.BlobCollection, Tracer, CreateCommandException(11000, "Duplicate key"), 1, cancellation.Cancel);
+		await using StorageService service = CreateServiceWithBlobs(collection);
+
+		await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => service.AddBlobAsync(_namespaceId, new BlobLocator("cancelled-upsert"), [], cancellationToken: cancellation.Token));
+
+		Assert.AreEqual(1, collection.Attempts);
+	}
+
+	StorageService CreateServiceWithBlobs(IMongoCollection<BlobInfo> blobs)
+	{
+		Mock<IMongoService> mongo = new();
+		mongo.Setup(x => x.GetCollection<BlobInfo>("Storage.Blobs", It.IsAny<IEnumerable<MongoIndex<BlobInfo>>>())).Returns(blobs);
+		mongo.Setup(x => x.GetCollection<StorageService.RefInfo>("Storage.Refs", It.IsAny<IEnumerable<MongoIndex<StorageService.RefInfo>>>())).Returns(Service.RefCollection);
+		return ActivatorUtilities.CreateInstance<StorageService>(ServiceProvider, mongo.Object);
+	}
+
+	static MongoCommandException CreateCommandException(int code, string message)
+	{
+		ConnectionId connectionId = new(new ServerId(new ClusterId(), new System.Net.DnsEndPoint("localhost", 27017)));
+		return new MongoCommandException(connectionId, message, new BsonDocument("findAndModify", "Storage.Blobs"), new BsonDocument("code", code));
+	}
+
+	sealed class TestBlobCollection(IMongoCollection<BlobInfo> inner, Tracer tracer, MongoCommandException failure, int failures, Action? beforeFailure = null)
+		: MongoTracingCollection<BlobInfo>(inner, Task.CompletedTask, tracer), IMongoCollection<BlobInfo>
+	{
+		public int Attempts { get; private set; }
+
+		Task<TProjection> IMongoCollection<BlobInfo>.FindOneAndUpdateAsync<TProjection>(FilterDefinition<BlobInfo> filter, UpdateDefinition<BlobInfo> update,
+			FindOneAndUpdateOptions<BlobInfo, TProjection> options, CancellationToken cancellationToken)
+		{
+			Attempts++;
+			if (Attempts <= failures)
+			{
+				beforeFailure?.Invoke();
+				throw failure;
+			}
+			return base.FindOneAndUpdateAsync(filter, update, options, cancellationToken);
+		}
+	}
+
 	[TestMethod]
 	public async Task AddBlobAsync_DuplicateKey_RaceConditionAsync()
 	{

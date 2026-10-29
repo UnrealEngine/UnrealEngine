@@ -507,6 +507,7 @@ namespace HordeServer.Storage
 
 		GcCounters GetOrAddCounters(NamespaceId ns) => _gcCounters.GetOrAdd(ns, _ => new GcCounters());
 
+		readonly Counter<long> _blobUpsertRetries;
 		readonly IMongoCollection<BlobInfo> _blobCollection;
 		readonly IMongoCollection<RefInfo> _refCollection;
 		readonly IMongoCollection<BlobInfo> _primaryBlobCollection;
@@ -571,6 +572,7 @@ namespace HordeServer.Storage
 			_logger = logger;
 
 			_gcMetrics = new GcMetrics(meter, clock);
+			_blobUpsertRetries = meter.CreateCounter<long>("horde.storage.blob.upsert.retries", description: "Blob upserts retried after a duplicate-key race.");
 
 			List<MongoIndex<BlobInfo>> blobIndexes = new List<MongoIndex<BlobInfo>>();
 			blobIndexes.Add(keys => keys.Ascending(x => x.Imports));
@@ -789,7 +791,23 @@ namespace HordeServer.Storage
 			}
 
 			FindOneAndUpdateOptions<BlobInfo, BlobInfo> options = new() { IsUpsert = true, ReturnDocument = ReturnDocument.After };
-			BlobInfo blobInfo = await _blobCollection.FindOneAndUpdateAsync(insertFilter, insertUpdate, options, cancellationToken);
+			BlobInfo blobInfo;
+			for (int attempt = 0; ; attempt++)
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				try
+				{
+					blobInfo = await _blobCollection.FindOneAndUpdateAsync(insertFilter, insertUpdate, options, cancellationToken);
+					break;
+				}
+				catch (MongoCommandException ex) when (attempt < 2 && ex.IsDuplicateKeyError())
+				{
+					// A concurrent upsert or shadow insert won the unique (namespace, path) key.
+					// The document now exists, so retry the same update to preserve its id and merge imports.
+					_blobUpsertRetries.Add(1, new KeyValuePair<string, object?>("namespace", namespaceId.ToString()));
+					_logger.LogDebug(ex, "Duplicate key upserting blob {Path} in {NamespaceId}; retrying", locator, namespaceId);
+				}
+			}
 			_logger.LogDebug("Created blob {BlobId} at {Path} ({NumImports} imports)", blobInfo.Id, blobInfo.Path, imports.Count);
 			return blobInfo;
 		}

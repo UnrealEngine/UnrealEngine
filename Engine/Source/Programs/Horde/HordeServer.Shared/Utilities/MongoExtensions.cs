@@ -15,6 +15,14 @@ namespace HordeServer.Utilities
 	public static class MongoExtensions
 	{
 		/// <summary>
+		/// Whether an exception reports a duplicate key, including errors that only identify it in the message.
+		/// </summary>
+		public static bool IsDuplicateKeyError(this Exception exception)
+		{
+			return (exception as MongoCommandException)?.Code is 11000 or 11001 || exception.Message.Contains("E11000", StringComparison.Ordinal);
+		}
+
+		/// <summary>
 		/// Maps a constructor for a type into a classmap
 		/// </summary>
 		public static void MapConstructor<T>(this BsonClassMap classMap, Expression<Func<T>> generator, params string[] argumentNames)

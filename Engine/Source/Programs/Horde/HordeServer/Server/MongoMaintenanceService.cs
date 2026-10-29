@@ -1038,7 +1038,7 @@ namespace HordeServer.Server
 					string result = await CreateIndexWithProgressAsync(collection, registration.CollectionName, createIndex, model, description, timer, cancellationToken);
 					await ReportIndexCreatedAsync(registration.CollectionName, result, description, timer.Elapsed, cancellationToken);
 				}
-				catch (Exception ex) when (IsDuplicateKeyError(ex) && _mongoService.Settings.MongoIndexAutoResolveDuplicates)
+				catch (Exception ex) when (ex.IsDuplicateKeyError() && _mongoService.Settings.MongoIndexAutoResolveDuplicates)
 				{
 					// The build hit documents that conflict on the unique key. Quarantine all but the newest
 					// duplicate of each key and retry the build once; a race with a concurrent writer falls
@@ -1421,14 +1421,9 @@ namespace HordeServer.Server
 			return quarantinedCount;
 		}
 
-		static bool IsDuplicateKeyError(Exception ex)
-		{
-			return (ex as MongoCommandException)?.Code == 11000 || ex.Message.Contains("E11000", StringComparison.Ordinal);
-		}
-
 		static string DescribeError(Exception ex)
 		{
-			if (IsDuplicateKeyError(ex))
+			if (ex.IsDuplicateKeyError())
 			{
 				return $"unique index build failed on duplicate documents which must be removed manually ({ex.Message})";
 			}
