@@ -822,8 +822,9 @@ public:
 		}
 
 		// Read default instances stored on the side, keyed by object index
+		if (FMemoryView Stream = Packet.GetDefaultInstanceStream(); !Stream.IsEmpty())
 		{
-			FByteReader It(Packet.GetDefaultInstanceStream());
+			FByteReader It(Stream);
 			while (uint64 NumBytes = It.GrabVarIntU())
 			{
 				FByteReader InstanceIt(It.GrabSlice(NumBytes));
@@ -834,8 +835,9 @@ public:
 		}
 
 		// Read property bags stored on the side
+		if (FMemoryView Stream = Packet.GetPropertyBagStream(); !Stream.IsEmpty())
 		{
-			FByteReader It(Packet.GetPropertyBagStream());
+			FByteReader It(Stream);
 			while (uint64 NumBytes = It.GrabVarIntU())
 			{
 				FByteReader BagIt(It.GrabSlice(NumBytes));
