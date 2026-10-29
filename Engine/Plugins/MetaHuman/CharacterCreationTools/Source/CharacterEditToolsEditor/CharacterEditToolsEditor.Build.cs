@@ -44,6 +44,7 @@ public class CharacterEditToolsEditor : ModuleRules
 			"StructUtilsEditor",
 			"BlueprintGraph",
 			"KismetWidgets",
+			"MessageLog",
 		});
 	}
 }

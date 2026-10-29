@@ -6,6 +6,7 @@
 // Core
 #include "Algo/AnyOf.h"
 #include "Algo/Find.h"
+#include "Logging/MessageLog.h"
 #include "Modules/ModuleManager.h"
 
 // AssetRegistry
@@ -37,11 +38,15 @@
 #include "ScopedTransaction.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 
+// OutputLog
+#include "OutputLogModule.h"
+
 // MetaHumanCharacterPalette
 #include "MetaHumanPaletteItemKey.h"
 #include "MetaHumanWardrobeItem.h"
 
 // CharacterEditTools
+#include "CharacterCreationMessageLog.h"
 #include "CharacterEditToolsLog.h"
 #include "Wardrobe/CharacterWardrobeTool.h"
 
@@ -178,6 +183,7 @@ SCharacterWardrobeToolWidget::~SCharacterWardrobeToolWidget()
 void SCharacterWardrobeToolWidget::Construct(const FArguments& InArgs, UCharacterWardrobeTool* InWardrobeTool)
 {
 	WardrobeToolWeak = InWardrobeTool;
+	OnPrepareWardrobeItem = InArgs._OnPrepareWardrobeItem;
 	ThumbnailPool = MakeShared<FAssetThumbnailPool>(UE::CharacterEditPipelineTools::Private::WardrobeThumbnailPoolSize);
 
 	BuildItemFilters();
@@ -391,7 +397,7 @@ void SCharacterWardrobeToolWidget::OnItemActivated(TSharedPtr<FCharacterWardrobe
 		}
 
 		FMetaHumanPaletteItemKey NewKey;
-		if (Tool->AddWardrobeItem(InItem->PaletteItem.SlotName, WardrobeItem, NewKey))
+		if (AddWardrobeItemToSlot(WardrobeItem, InItem->PaletteItem.SlotName, NewKey))
 		{
 			Tool->SetWorn(InItem->PaletteItem.SlotName, NewKey, true);
 		}
@@ -453,11 +459,7 @@ void SCharacterWardrobeToolWidget::OnTogglePrepared(TSharedPtr<FCharacterWardrob
 		if (WardrobeItem)
 		{
 			FMetaHumanPaletteItemKey NewKey;
-			if (!Tool->AddWardrobeItem(InItem->PaletteItem.SlotName, WardrobeItem, NewKey))
-			{
-				UE_LOGF(LogCharacterEditTools, Warning, "SCharacterWardrobeToolWidget: Failed to prepare '%ls' for slot '%ls'",
-					*InItem->GetDisplayName().ToString(), *InItem->PaletteItem.SlotName.ToString());
-			}
+			AddWardrobeItemToSlot(WardrobeItem, InItem->PaletteItem.SlotName, NewKey);
 		}
 	}
 	else
@@ -837,14 +839,8 @@ void SCharacterWardrobeToolWidget::OnAddAssetSelected(const FAssetData& InAssetD
 
 bool SCharacterWardrobeToolWidget::AddWardrobeAssetToSlot(const FAssetData& InAssetData, FName InSlotName)
 {
-	UCharacterWardrobeTool* Tool = WardrobeToolWeak.Get();
-	if (!Tool)
-	{
-		return false;
-	}
-
 	// Only Wardrobe Items are offered for now, so add the asset as a Wardrobe Item (not a raw principal
-	// asset). AddWardrobeItem commits and broadcasts OnChanged, which requests a refresh of this view.
+	// asset).
 	UMetaHumanWardrobeItem* WardrobeItem = Cast<UMetaHumanWardrobeItem>(InAssetData.GetAsset());
 	if (!WardrobeItem)
 	{
@@ -852,12 +848,48 @@ bool SCharacterWardrobeToolWidget::AddWardrobeAssetToSlot(const FAssetData& InAs
 	}
 
 	FMetaHumanPaletteItemKey NewKey;
-	if (!Tool->AddWardrobeItem(InSlotName, WardrobeItem, NewKey))
+	return AddWardrobeItemToSlot(WardrobeItem, InSlotName, NewKey);
+}
+
+bool SCharacterWardrobeToolWidget::AddWardrobeItemToSlot(UMetaHumanWardrobeItem* InWardrobeItem, FName InSlotName, FMetaHumanPaletteItemKey& OutKey)
+{
+	OutKey.Reset();
+
+	UCharacterWardrobeTool* Tool = WardrobeToolWeak.Get();
+	if (!Tool || !InWardrobeItem)
 	{
-		// TODO: Surface this failure to the editor Message Log so the user sees why the item wasn't added,
-		// instead of only logging to the output log.
-		UE_LOGF(LogCharacterEditTools, Warning, "SCharacterWardrobeToolWidget: AddWardrobeItem failed for '%ls' in slot '%ls'",
-			*WardrobeItem->GetName(), *InSlotName.ToString());
+		return false;
+	}
+
+	FText FailureReason;
+	if (OnPrepareWardrobeItem.IsBound() && !OnPrepareWardrobeItem.Execute(InSlotName, InWardrobeItem, FailureReason))
+	{
+		FMessageLog CharacterCreationLog(UE::CharacterEditTools::CharacterCreationMessageLogName);
+		CharacterCreationLog.Warning(FailureReason);
+		CharacterCreationLog.Notify(LOCTEXT("AddWardrobeItemFailed", "Couldn't add Wardrobe Item"));
+		return false;
+	}
+
+	// AddWardrobeItem commits and broadcasts OnChanged, which requests a refresh of this view.
+	if (!Tool->AddWardrobeItem(InSlotName, InWardrobeItem, OutKey))
+	{
+		// The specific reason is only logged by the palette, so link straight to it.
+		FMessageLog CharacterCreationLog(UE::CharacterEditTools::CharacterCreationMessageLogName);
+		CharacterCreationLog.Warning(FText::Format(
+			LOCTEXT("WardrobeItemAddFailed", "Couldn't add Wardrobe Item '{0}' to slot '{1}'. The item may have no principal asset, belong to another Collection, or not be supported by this slot. See the Output Log for the exact reason."),
+			FText::FromString(InWardrobeItem->GetName()),
+			FText::FromName(InSlotName)))
+			->AddToken(FActionToken::Create(
+				LOCTEXT("OpenOutputLog", "Open Output Log"),
+				LOCTEXT("OpenOutputLogTooltip", "Opens the Output Log, which has the exact reason the item couldn't be added."),
+				FOnActionTokenExecuted::CreateLambda([]()
+				{
+					if (FOutputLogModule* OutputLogModule = FOutputLogModule::TryGet())
+					{
+						OutputLogModule->FocusOutputLogAndScrollToEnd();
+					}
+				})));
+		CharacterCreationLog.Notify(LOCTEXT("AddWardrobeItemFailed", "Couldn't add Wardrobe Item"));
 		return false;
 	}
 

@@ -6,7 +6,9 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
+#include "Delegates/Delegate.h"
 #include "Delegates/IDelegateInstance.h"
+#include "Misc/NotNull.h"
 #include "Internationalization/Text.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
@@ -31,8 +33,16 @@ class SVerticalBox;
 class SWidget;
 class FMenuBuilder;
 class UCharacterWardrobeTool;
+class UMetaHumanWardrobeItem;
 struct FAssetData;
 struct FCharacterWardrobeSectionItem;
+struct FMetaHumanPaletteItemKey;
+
+/**
+ * Lets the host fix up a Wardrobe Item in place before it's added to a slot (e.g. switch it to a pipeline the
+ * host's build supports). Returns false, with a user-facing reason, if the item can't be used in the slot.
+ */
+DECLARE_DELEGATE_RetVal_ThreeParams(bool, FOnPrepareCharacterWardrobeItem, FName /*SlotName*/, TNotNull<UMetaHumanWardrobeItem*> /*WardrobeItem*/, FText& /*OutFailureReason*/);
 
 /**
  * A single toggleable item filter shown in the view-options cog menu (e.g. "Worn"). Filters are registered
@@ -73,6 +83,9 @@ public:
 
 	SLATE_BEGIN_ARGS(SCharacterWardrobeToolWidget)
 		{}
+
+		/** Called on every Wardrobe Item the user adds, before it's handed to the tool. */
+		SLATE_EVENT(FOnPrepareCharacterWardrobeItem, OnPrepareWardrobeItem)
 
 	SLATE_END_ARGS()
 
@@ -132,6 +145,12 @@ private:
 	/** Adds a single asset as a Wardrobe Item to the slot (shared by the add menu and drag-and-drop). */
 	bool AddWardrobeAssetToSlot(const FAssetData& InAssetData, FName InSlotName);
 
+	/**
+	 * Adds a Wardrobe Item to the slot. Every add goes through here (drops, the add menu and catalog items) so
+	 * the host's OnPrepareWardrobeItem always runs first; failures are reported to the Character Creation Message Log.
+	 */
+	bool AddWardrobeItemToSlot(UMetaHumanWardrobeItem* InWardrobeItem, FName InSlotName, FMetaHumanPaletteItemKey& OutKey);
+
 	/** Drop-target query: true if at least one dragged asset can be added to the slot. */
 	bool AreAssetsAcceptableForSlot(FName InSlotName, TArrayView<FAssetData> InAssets) const;
 
@@ -178,6 +197,9 @@ private:
 
 	/** The host-owned wardrobe model this view edits. Weak: the interactive tool owns its lifetime. */
 	TWeakObjectPtr<UCharacterWardrobeTool> WardrobeToolWeak;
+
+	/** Host hook run on added Wardrobe Items before they reach the tool. Optional. */
+	FOnPrepareCharacterWardrobeItem OnPrepareWardrobeItem;
 
 	/** Handle for the tool's OnChanged binding, removed on destruction. */
 	FDelegateHandle OnChangedHandle;

@@ -34,6 +34,7 @@ public class CharacterEditInteractiveTools : ModuleRules
 			"EditorWidgets",
 			"StructUtilsEditor",
 			"DataHierarchyEditor",
+			"OutputLog",
 		});
 	}
 }

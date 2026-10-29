@@ -23,6 +23,7 @@ class UCharacterMaterialEditConfig;
 class UCharacterWardrobeItemState;
 class UCharacterWardrobeToolConfig;
 class UMetaHumanCollection;
+class UMetaHumanCollectionEditorPipeline;
 class UMetaHumanInstance;
 class UMetaHumanItemPipeline;
 class UMetaHumanWardrobeItem;
@@ -74,6 +75,9 @@ public:
 
 	/** The default-items catalog passed to Initialize, or null. */
 	UE_API const UCharacterWardrobeToolConfig* GetConfig() const;
+
+	/** The edited Collection's editor pipeline, or null if it has none. */
+	UE_API const UMetaHumanCollectionEditorPipeline* GetEditorPipeline() const;
 
 	/** Add a pre-authored Wardrobe Item to a slot. Returns false (and leaves OutKey null) on failure. */
 	[[nodiscard]] UE_API bool AddWardrobeItem(FName SlotName, UMetaHumanWardrobeItem* WardrobeItem, FMetaHumanPaletteItemKey& OutKey);

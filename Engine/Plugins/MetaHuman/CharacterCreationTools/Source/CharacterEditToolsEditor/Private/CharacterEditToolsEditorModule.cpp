@@ -5,6 +5,10 @@
 #include "ICharacterEditToolsEditorModule.h"
 #include "UObject/UObjectBase.h"
 
+// MessageLog
+#include "MessageLogInitializationOptions.h"
+#include "MessageLogModule.h"
+
 // PropertyEditor
 #include "PropertyEditorModule.h"
 
@@ -12,6 +16,7 @@
 #include "Modules/ModuleManager.h"
 
 // CharacterEditToolsEditor
+#include "CharacterCreationMessageLog.h"
 #include "Style/CharacterEditToolsEditorStyle.h"
 #include "MaterialEdit/CharacterMaterialEditPropertyBagSchema.h"
 #include "MaterialEdit/Customization/CharacterMaterialEditConfigCustomization.h"
@@ -43,6 +48,7 @@ public:
 	{
 		SetEditorModule(this);
 		FCharacterEditToolsEditorStyle::Register();
+		RegisterMessageLog();
 
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		PropertyModule.RegisterCustomPropertyTypeLayout(
@@ -82,6 +88,7 @@ public:
 	{
 		SetEditorModule(nullptr);
 		FCharacterEditToolsEditorStyle::Unregister();
+		UnregisterMessageLog();
 
 		// StaticStruct() is unsafe once the UObject system has torn down, which can happen before module
 		// shutdown; skip the unregister in that case (the customizations go away with the system anyway).
@@ -98,6 +105,29 @@ public:
 				PropertyModule->UnregisterCustomPropertyTypeLayout(FCharacterMaterialTextureSelection::StaticStruct()->GetFName());
 				PropertyModule->UnregisterCustomPropertyTypeLayout(FCharacterEditViewportProfile::StaticStruct()->GetFName());
 			}
+		}
+	}
+
+private:
+	/** Registers the "Character Creation" Message Log listing shared by all Character Creation tools and hosts. */
+	static void RegisterMessageLog()
+	{
+		FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
+
+		FMessageLogInitializationOptions MessageLogOptions;
+		MessageLogOptions.bShowFilters = true;
+
+		MessageLogModule.RegisterLogListing(
+			UE::CharacterEditTools::CharacterCreationMessageLogName,
+			NSLOCTEXT("CharacterEditToolsEditorModule", "CharacterCreationMessageLog", "Character Creation"),
+			MessageLogOptions);
+	}
+
+	static void UnregisterMessageLog()
+	{
+		if (FMessageLogModule* MessageLogModule = FModuleManager::GetModulePtr<FMessageLogModule>("MessageLog"))
+		{
+			MessageLogModule->UnregisterLogListing(UE::CharacterEditTools::CharacterCreationMessageLogName);
 		}
 	}
 };

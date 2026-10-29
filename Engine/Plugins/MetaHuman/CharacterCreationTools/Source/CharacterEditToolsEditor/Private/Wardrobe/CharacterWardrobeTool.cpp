@@ -124,6 +124,11 @@ const UCharacterWardrobeToolConfig* UCharacterWardrobeTool::GetConfig() const
 	return Config;
 }
 
+const UMetaHumanCollectionEditorPipeline* UCharacterWardrobeTool::GetEditorPipeline() const
+{
+	return Collection ? Collection->GetEditorPipeline() : nullptr;
+}
+
 TArray<FMetaHumanCharacterPaletteItem> UCharacterWardrobeTool::GetDefaultItemsForSlot(FName SlotName) const
 {
 	TArray<FMetaHumanCharacterPaletteItem> DefaultItems;
