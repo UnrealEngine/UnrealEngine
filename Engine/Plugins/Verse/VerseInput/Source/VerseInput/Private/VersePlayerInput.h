@@ -6,6 +6,7 @@
 #include "Cancelable.h"
 #include "InterfaceInstance.h"
 #include "Listenable.h"
+#include "SpatialMath/Vector3.h"
 #include "UObject/ObjectKey.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "VerseEvent.h"
