@@ -796,12 +796,13 @@ void FDeferredShadingSceneRenderer::RenderLumenRef(
 				ComputePassFlags);
 		}
 
+		const EPixelFormat LightingDataFormat = LumenRef::GetLightingDataFormat();
 		FRDGTextureRef PathRadiance = GraphBuilder.CreateTexture(
-			FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_FloatR11G11B10, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, LightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 			TEXT("LumenRef.PathRadiance"));
 
 		FRDGTextureRef PathThroughput = GraphBuilder.CreateTexture(
-			FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_FloatR11G11B10, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, LightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 			TEXT("LumenRef.PathThroughput"));
 
 		FRDGTextureRef PathWorldCacheEntryIndexAndFlags = GraphBuilder.CreateTexture(
