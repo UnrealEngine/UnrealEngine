@@ -19,6 +19,7 @@ icon_component<public><native> := class<final_super>(component, has_icon):
     @display_name("Icon")
     @replicated("")
     var IconPrivate<private><native>:texture = texture {}
+    @validator_ignore_access_specifiers
     var<private> HasChangedFields<epic_internal><native>:logic = false
 
     # Internal access by native code.

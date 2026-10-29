@@ -21,6 +21,7 @@ stackable_component<public><native> := class<abstract><final_super>(component):
     var<private> MaxStackSize<public><native>:?int = option{1}
     OnRep_MaxStackSize<private><native>():void
 
+    @validator_ignore_access_specifiers
     var<private> HasChangedFields<epic_internal><native>:logic = false
 
     @doc("Sets the stack size of this component. If the provided stack size is invalid, e.g. negative or exceeding MaxStackSize, stack size will not change.")

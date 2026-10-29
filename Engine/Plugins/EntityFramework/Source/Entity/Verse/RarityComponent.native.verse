@@ -23,6 +23,7 @@ rarity_component<public><native> := class<final_super>(component):
     @editable{EditorIgnoreAccessSpecifiers := true}
     @display_name("Rarity")
     var RarityPrivate<private><native>:rarity = rarity{}
+    @validator_ignore_access_specifiers
     var<private> HasChangedFields<epic_internal><native>:logic = false
     
     @replicated("RepNotify")

@@ -54,6 +54,7 @@ particle_system_component<native><public> := class<final_super><epic_internal>(c
     AutoPlayInEditor<private><native>:logic = true
     # End Playable implementation
 
+    @validator_ignore_access_specifiers
     ParticleSystem<epic_internal><native>:particle_system = particle_system{}
 
     # Need a replicated property to indicate to the client whether this is a standalone component or wrapping actor based functionality

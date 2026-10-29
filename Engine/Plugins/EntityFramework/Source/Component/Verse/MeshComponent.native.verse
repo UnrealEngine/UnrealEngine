@@ -42,6 +42,7 @@ mesh_component<native><public> := class<epic_internal><final_super>(component, e
     OnEndSimulationInternal<native><override>():void
 
     @doc("The `mesh` to be rendered by this `mesh_component`.")
+    @validator_ignore_access_specifiers
     Mesh<epic_internal><native>:mesh = mesh{}
 
     @doc("Get an array of the materials assigned to this mesh's slots.")
