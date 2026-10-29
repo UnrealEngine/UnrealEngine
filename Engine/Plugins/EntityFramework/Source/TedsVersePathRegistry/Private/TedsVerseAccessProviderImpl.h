@@ -49,7 +49,7 @@ private:
 		RowHandle TargetRow,
 		EAccessVerb Verb) const;
 
-	// Branch 1: entity/component field rows (carry FTedsEntityFieldTag or FTedsComponentFieldTag).
+	// Branch 1: entity/component field rows (IsFieldRow).
 	// Three-phase access model -- runs the per-field check, the declared-type check, and the
 	// value-type check (in that order) and combines the results. See CheckField impl for the
 	// merge rule.
@@ -69,42 +69,6 @@ private:
 		RowHandle ScopeVersePathRow,
 		RowHandle FieldRow,
 		EAccessVerb Verb) const;
-
-	/**
-	 * Original field declaration. At most one of Row and Object is set.
-	 * A registered Row is authoritative even when its access column is absent. Object and
-	 * ObjectSpecifier describe an unregistered declaration's serialized Read policy.
-	 */
-	struct FFieldAccessSource
-	{
-		/** Registered field row where the field was declared. */
-		RowHandle Row = UE::Editor::DataStorage::InvalidRowHandle;
-
-		/** Unregistered declaration object whose serialized Read policy is in ObjectSpecifier. */
-		const UObject* Object = nullptr;
-
-		/** Serialized Read policy for Object; unset when the declaration authored none. */
-		FVerseAccessSpecifier ObjectSpecifier;
-	};
-
-	/**
-	 * Stops at the first value that IsFieldDeclaredHere identifies as added, independently of its policy.
-	 * Only inherited values follow their archetypes. Unregistered declarations retain their serialized Read
-	 * specifier. An explicit column without a value remains supported for empty fields.
-	 * Returns an empty source if no declaration can be resolved within VersePathMaxAncestorDepth.
-	 */
-	FFieldAccessSource FindFieldAccessSource(
-		ICoreProvider& Storage,
-		RowHandle FieldRow,
-		EAccessVerb Verb) const;
-
-	// Does Row have the Field-row access column belonging to Verb?
-	static bool HasFieldAccessColumnForVerb(const ICoreProvider& Storage, RowHandle Row, EAccessVerb Verb);
-
-	// The level a resolved source supplies for Verb, or unset when Source names nothing. Shared by
-	// CheckFieldAccess and GetFieldAccessLevel so both read a source identically.
-	static TOptional<EVerseAccessLevel> ReadLevelFromSource(
-		ICoreProvider& Storage, const FFieldAccessSource& Source, EAccessVerb Verb);
 
 	// Phase 2: access to the field's declared type. Contractually binary: Full or Hidden, NEVER
 	// Partial, and it never sets VisibleTypeRow or VisibleClass. NOT IMPLEMENTED; stub returns Full.

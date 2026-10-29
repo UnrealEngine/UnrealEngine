@@ -32,6 +32,7 @@
 #include "LevelEntity.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
+#include "Misc/ITransactionObjectAnnotation.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Misc/StringOutputDevice.h"
@@ -52,8 +53,6 @@
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "VerseFields/VerseFieldsAPI.h"
-#include "VerseFields/VerseFieldsColumns.h"
-#include "VerseFields/VerseFieldsRelations.h"
 #include "VerseVM/VVMVerseAccessSpecifier.h"
 #include "VerseVM/VVMVerseSubobjectBase.h"
 
@@ -143,8 +142,6 @@ namespace FVerseAccessProviderTests
 
 		RelationTypeHandle ChildOfRelation = InvalidRelationTypeHandle;
 		RelationTypeHandle SubClassRelation = InvalidRelationTypeHandle;
-		RelationTypeHandle FieldOfRelation = InvalidRelationTypeHandle;
-		RelationTypeHandle FieldValueOfRelation = InvalidRelationTypeHandle;
 		RelationTypeHandle TypeInheritsFromRelation = InvalidRelationTypeHandle;
 
 		TArray<RowHandle> RowsToRemove;
@@ -689,44 +686,85 @@ namespace FVerseAccessProviderTests
 			}
 		}
 
+		// Stages a component Field row when the value is a component, as production registration does.
 		RowHandle AddFieldRow(RowHandle OwnerRow, RowHandle ValueRow = InvalidRowHandle)
 		{
-			const RowHandle FieldRow = AddTrackedRow(UE::EntityEditor::VerseFields::FieldTableName);
+			const FTypedElementUObjectColumn* ValueColumn = ValueRow != InvalidRowHandle
+				? Storage->GetColumn<FTypedElementUObjectColumn>(ValueRow)
+				: nullptr;
+			const bool bComponentField = ValueColumn != nullptr && Cast<verse::component>(ValueColumn->Object.Get()) != nullptr;
+			return StageFieldRow(OwnerRow, ValueRow, bComponentField);
+		}
+
+		RowHandle AddComponentFieldRowWithoutValue(RowHandle OwnerRow)
+		{
+			bool bComponentField = true;
+			return StageFieldRow(OwnerRow, InvalidRowHandle, bComponentField);
+		}
+
+		RowHandle StageFieldRow(RowHandle OwnerRow, RowHandle ValueRow, bool bComponentField)
+		{
+			const FName ValueName("SyntheticFieldValue");
+			const RowHandle FieldRow = bComponentField
+				? UE::EntityEditor::VerseFields::AddComponentFieldRowForTesting(*Storage, OwnerRow, ValueRow, ValueName)
+				: UE::EntityEditor::VerseFields::AddEntityFieldRowForTesting(*Storage, OwnerRow, ValueRow, ValueName);
 			if (FieldRow == InvalidRowHandle)
 			{
+				AddError(TEXT("Failed to stage a Verse field row; expected the field table, both field relations and any owner or value row to be available."));
 				return InvalidRowHandle;
 			}
-			Storage->AddColumn<FTedsEntityFieldTag>(FieldRow);
-			if (FObjectValueMementoColumn* Memento = Storage->GetColumn<FObjectValueMementoColumn>(FieldRow))
-			{
-				Memento->ObjectValueMemento = FName("SyntheticFieldValue");
-			}
-			else
-			{
-				Storage->AddColumn(FieldRow, FObjectValueMementoColumn{ .ObjectValueMemento = FName("SyntheticFieldValue") });
-			}
-			if (OwnerRow != InvalidRowHandle)
-			{
-				Storage->CreateRelation(FieldOfRelation, FieldRow, OwnerRow);
-			}
-			if (ValueRow != InvalidRowHandle)
-			{
-				Storage->CreateRelation(FieldValueOfRelation, ValueRow, FieldRow);
-			}
+			RowsToRemove.Add(FieldRow);
 			TestFalse(TEXT("Field has no Verse name segment."), Storage->HasColumns<FVersePathNameSegmentColumn>(FieldRow));
 			TestEqual(TEXT("Field has no Verse path parent."), Storage->GetRelationObject(ChildOfRelation, FieldRow), InvalidRowHandle);
 			return FieldRow;
 		}
 
-		void SetFieldReadAccess(RowHandle FieldRow, EVerseAccessLevel Access)
+		using EFieldVerb = UE::EntityEditor::VerseFields::EVerseFieldAccessVerb;
+
+		TValueOrError<void, UE::UnifiedError::FError> TrySetFieldAccess(RowHandle FieldRow, EFieldVerb Verb, EVerseAccessLevel Access)
 		{
-			Storage->AddColumn(FieldRow, FVerseReadAccessColumn{ .ReadAccess = Access });
+			return UE::EntityEditor::VerseFields::SetFieldAccess(*Storage, FieldRow, Verb, Access);
 		}
 
-		void MarkComponentField(RowHandle FieldRow)
+		TOptional<EVerseAccessLevel> FindAuthoredAccess(RowHandle FieldRow, EFieldVerb Verb)
 		{
-			Storage->RemoveColumn<FTedsEntityFieldTag>(FieldRow);
-			Storage->AddColumn<FTedsComponentFieldTag>(FieldRow);
+			return UE::EntityEditor::VerseFields::FindAuthoredFieldAccessForTesting(*Storage, FieldRow, Verb);
+		}
+
+		TValueOrError<void, UE::UnifiedError::FError> TryClearAuthoredAccess(RowHandle FieldRow, EFieldVerb Verb)
+		{
+			return UE::EntityEditor::VerseFields::SetAuthoredFieldAccessForTesting(*Storage, FieldRow, Verb, TOptional<EVerseAccessLevel>{});
+		}
+
+		void SetFieldReadAccess(RowHandle FieldRow, EVerseAccessLevel Access)
+		{
+			const TValueOrError<void, UE::UnifiedError::FError> Result = UE::EntityEditor::VerseFields::SetAuthoredFieldAccessForTesting(
+				*Storage, FieldRow, UE::EntityEditor::VerseFields::EVerseFieldAccessVerb::Read, Access);
+			if (Result.HasError())
+			{
+				AddError(Result.GetError().GetErrorMessage().ToString());
+			}
+		}
+
+		bool HasAuthoredFieldReadAccess(RowHandle FieldRow)
+		{
+			return UE::EntityEditor::VerseFields::FindAuthoredFieldAccessForTesting(
+				*Storage, FieldRow, UE::EntityEditor::VerseFields::EVerseFieldAccessVerb::Read).IsSet();
+		}
+
+		// Invalid for a non-field row too; tests that care about the error call the API directly.
+		RowHandle GetFieldOwnerRow(RowHandle FieldRow)
+		{
+			const TValueOrError<FTedsRowHandle, UE::UnifiedError::FError> Result =
+				UE::EntityEditor::VerseFields::GetFieldOwnerRow(*Storage, FieldRow);
+			return Result.HasValue() ? RowHandle(Result.GetValue()) : InvalidRowHandle;
+		}
+
+		RowHandle GetFieldValueRow(RowHandle FieldRow)
+		{
+			const TValueOrError<FTedsRowHandle, UE::UnifiedError::FError> Result =
+				UE::EntityEditor::VerseFields::GetFieldValueRow(*Storage, FieldRow);
+			return Result.HasValue() ? RowHandle(Result.GetValue()) : InvalidRowHandle;
 		}
 
 		void ExpectRead(const TCHAR* Label, RowHandle ScopeRow, RowHandle TargetRow, EAccessResult Expected)
@@ -1033,21 +1071,26 @@ namespace FVerseAccessProviderTests
 
 			ChildOfRelation = Storage->FindRelationType(VersePathChildOfRelationName);
 			SubClassRelation = Storage->FindRelationType(VersePathSubClassRelationName);
-			FieldOfRelation = Storage->FindRelationType(UE::EntityEditor::VerseFields::VerseFieldOfRelationName);
-			FieldValueOfRelation = Storage->FindRelationType(UE::EntityEditor::VerseFields::VerseFieldValueOfRelationName);
 			TypeInheritsFromRelation = Storage->FindRelationType(TypeInfo::TypeInheritsFromRelationName);
+
+			// Staging a row fails unless the field table and both field relations are registered.
+			const RowHandle ProbeRow = UE::EntityEditor::VerseFields::AddEntityFieldRowForTesting(
+				*Storage, InvalidRowHandle, InvalidRowHandle, FName("ReadinessProbe"));
+			const bool bFieldRowsAvailable = ProbeRow != InvalidRowHandle;
+			if (bFieldRowsAvailable)
+			{
+				Storage->RemoveRow(ProbeRow);
+			}
 
 			TestTrue(TEXT("Expected VersePathChildOf relation."), ChildOfRelation != InvalidRelationTypeHandle);
 			TestTrue(TEXT("Expected VersePathSubClass relation."), SubClassRelation != InvalidRelationTypeHandle);
-			TestTrue(TEXT("Expected VerseFieldOf relation."), FieldOfRelation != InvalidRelationTypeHandle);
-			TestTrue(TEXT("Expected VerseFieldValueOf relation."), FieldValueOfRelation != InvalidRelationTypeHandle);
+			TestTrue(TEXT("Expected the Verse field table and both field relations."), bFieldRowsAvailable);
 			TestTrue(TEXT("Expected TypeInheritsFrom relation."), TypeInheritsFromRelation != InvalidRelationTypeHandle);
 
 			const bool bRequiredHandlesReady =
 				ChildOfRelation != InvalidRelationTypeHandle
 				&& SubClassRelation != InvalidRelationTypeHandle
-				&& FieldOfRelation != InvalidRelationTypeHandle
-				&& FieldValueOfRelation != InvalidRelationTypeHandle
+				&& bFieldRowsAvailable
 				&& TypeInheritsFromRelation != InvalidRelationTypeHandle;
 			if (!bRequiredHandlesReady)
 			{
@@ -1285,8 +1328,7 @@ namespace FVerseAccessProviderTests
 			}
 
 			const RowHandle BaseOwnerRow = AddCdoObjectRow(Base);
-			const RowHandle FieldRow = AddFieldRow(BaseOwnerRow);
-			MarkComponentField(FieldRow);
+			const RowHandle FieldRow = AddComponentFieldRowWithoutValue(BaseOwnerRow);
 			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Internal);
 
 			ExpectRead(TEXT("Component field without value allows declaring module"), Base.VerseRow, FieldRow, EAccessResult::Full);
@@ -1382,7 +1424,7 @@ namespace FVerseAccessProviderTests
 			const RowHandle FieldRow = AddFieldWithValue(NestedOwnerRow, *NestedOwner, ValueType, FName("NestedOwnedField"));
 			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Private);
 
-			TestEqual(TEXT("Field retains its direct declaring owner."), Storage->GetRelationObject(FieldOfRelation, FieldRow), NestedOwnerRow);
+			TestEqual(TEXT("Field retains its direct declaring owner."), GetFieldOwnerRow(FieldRow), NestedOwnerRow);
 			ExpectRead(TEXT("Declaring class reads a private field on its nested object"), Base.VerseRow, FieldRow, EAccessResult::Full);
 			ExpectRead(TEXT("Nested object's class is not the declaring class"), NestedOwnerType.VerseRow, FieldRow, EAccessResult::Hidden);
 			ExpectRead(TEXT("Subclass does not declare an inherited private field"), Derived.VerseRow, FieldRow, EAccessResult::Hidden);
@@ -1516,14 +1558,13 @@ namespace FVerseAccessProviderTests
 					}
 					if (bComponentField)
 					{
-						MarkComponentField(FieldRow);
 						TestNotNull(TEXT("Expected an actual component value."), Cast<verse::transform_component>(DeclaredValue));
 					}
 					SetWasAdded(*DeclaredValue, true);
 					SetOwningAccess(*DeclaredValue, EVerseAccessLevel::Private);
 					SetFieldReadAccess(FieldRow, EVerseAccessLevel::Private);
 
-					TestEqual(TEXT("Nested field's declaring owner is its direct owner."), Storage->GetRelationObject(FieldOfRelation, FieldRow), OwnerRow);
+					TestEqual(TEXT("Nested field's declaring owner is its direct owner."), GetFieldOwnerRow(FieldRow), OwnerRow);
 					ExpectRead(TEXT("Declaring class reads private local declaration"), Base.VerseRow, FieldRow, EAccessResult::Full);
 					ExpectRead(TEXT("Nested object's class is not the declaring class"), Unrelated.VerseRow, FieldRow, EAccessResult::Hidden);
 					ExpectRead(TEXT("Subclass does not declare a private declaration"), Derived.VerseRow, FieldRow, EAccessResult::Hidden);
@@ -1577,13 +1618,11 @@ namespace FVerseAccessProviderTests
 					const RowHandle InheritedFieldRow = AddFieldRow(PlacedOwnerRow, AddObjectRow(*InheritedValue));
 					if (bComponentField)
 					{
-						MarkComponentField(OriginalFieldRow);
-						MarkComponentField(InheritedFieldRow);
 						TestNotNull(TEXT("Expected an inherited component value."), Cast<verse::transform_component>(InheritedValue));
 					}
 					ExpectRead(TEXT("Original prefab reads its inherited private declaration"), Unrelated.VerseRow, InheritedFieldRow, EAccessResult::Full);
 					ExpectRead(TEXT("Containing prefab does not declare the original private field"), Base.VerseRow, InheritedFieldRow, EAccessResult::Hidden);
-					const RowHandle OriginalOwnerRow = Storage->GetRelationObject(FieldOfRelation, OriginalFieldRow);
+					const RowHandle OriginalOwnerRow = GetFieldOwnerRow(OriginalFieldRow);
 					AddFieldRow(AddCdoObjectRow(Base), OriginalOwnerRow);
 					ExpectRead(TEXT("Enclosing field ownership does not change the original declaring class"), Unrelated.VerseRow, InheritedFieldRow, EAccessResult::Full);
 					ExpectRead(TEXT("Enclosing field owner cannot read the original private declaration"), Base.VerseRow, InheritedFieldRow, EAccessResult::Hidden);
@@ -1597,10 +1636,6 @@ namespace FVerseAccessProviderTests
 					SetOwningAccess(*ExtensionValue, EVerseAccessLevel::Private);
 					const RowHandle ExtensionFieldRow = AddFieldRow(PlacedOwnerRow, AddMappedObjectRow(*ExtensionValue));
 					SetFieldReadAccess(ExtensionFieldRow, EVerseAccessLevel::Private);
-					if (bComponentField)
-					{
-						MarkComponentField(ExtensionFieldRow);
-					}
 					ExpectRead(TEXT("Containing prefab declares the local extension"), Base.VerseRow, ExtensionFieldRow, EAccessResult::Full);
 					ExpectRead(TEXT("Object class does not declare another prefab's extension"), Unrelated.VerseRow, ExtensionFieldRow, EAccessResult::Hidden);
 
@@ -1617,10 +1652,6 @@ namespace FVerseAccessProviderTests
 					CacheArchetype(*DerivedExtension, *ExtensionValue);
 					SetWasAdded(*DerivedExtension, false);
 					const RowHandle DerivedFieldRow = AddFieldRow(AddObjectRow(*DerivedOwner), AddObjectRow(*DerivedExtension));
-					if (bComponentField)
-					{
-						MarkComponentField(DerivedFieldRow);
-					}
 					ExpectRead(TEXT("Inherited extension retains its original declaring class"), Base.VerseRow, DerivedFieldRow, EAccessResult::Full);
 					ExpectRead(TEXT("Derived prefab does not declare the inherited extension"), Derived.VerseRow, DerivedFieldRow, EAccessResult::Hidden);
 					ExpectRead(TEXT("Shared object type does not grant inherited extension access"), Unrelated.VerseRow, DerivedFieldRow, EAccessResult::Hidden);
@@ -1787,7 +1818,7 @@ namespace FVerseAccessProviderTests
 			CacheArchetype(*MirrorValue, *OriginalValue);
 			SetWasAdded(*MirrorValue, false);
 			const RowHandle MirrorFieldRow = AddFieldRow(AddCdoObjectRow(Derived), AddMappedObjectRow(*MirrorValue));
-			TestFalse(TEXT("Inherited mirror has no authored access column."), Storage->HasColumns<FVerseReadAccessColumn>(MirrorFieldRow));
+			TestFalse(TEXT("Inherited mirror has no authored access column."), HasAuthoredFieldReadAccess(MirrorFieldRow));
 			const RowHandle InstanceFieldRow = AddInheritedFieldInstance(Unrelated, Derived, ValueType, FName("RegisteredMirror"));
 
 			const TOptional<EVerseAccessLevel> Level = Provider->GetFieldAccessLevel(*Storage, InstanceFieldRow, EVerseAccessVerb::Read);
@@ -1796,6 +1827,422 @@ namespace FVerseAccessProviderTests
 			ExpectRead(TEXT("Registered mirror's object class is not the declaring class"), Derived.VerseRow, InstanceFieldRow, EAccessResult::Hidden);
 		});
 
+
+		It("AuthorsAccessOnDeclaringFieldRow", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			UObject* BaseCDO = GetClassDefaultObject(Base);
+			const RowHandle BaseOwnerRow = AddCdoObjectRow(Base);
+			const RowHandle FieldRow = AddFieldWithValue(BaseOwnerRow, *BaseCDO, ValueType, FName("AuthoredPrivate"));
+
+			const TValueOrError<void, UE::UnifiedError::FError> SetResult =
+				TrySetFieldAccess(FieldRow, EFieldVerb::Read, EVerseAccessLevel::Private);
+			TestTrue(TEXT("A declaring field row accepts an authored level."), SetResult.HasValue());
+
+			const TOptional<EVerseAccessLevel> Authored = FindAuthoredAccess(FieldRow, EFieldVerb::Read);
+			TestTrue(TEXT("The authored level reads back."), Authored.IsSet() && Authored.GetValue() == EVerseAccessLevel::Private);
+
+			const TOptional<EVerseAccessLevel> Effective = Provider->GetFieldAccessLevel(*Storage, FieldRow, EVerseAccessVerb::Read);
+			TestTrue(TEXT("The provider resolves the authored level."), Effective.IsSet() && Effective.GetValue() == EVerseAccessLevel::Private);
+			ExpectRead(TEXT("Authored Private allows the declaring class"), Base.VerseRow, FieldRow, EAccessResult::Full);
+			ExpectRead(TEXT("Authored Private denies a subclass"), Derived.VerseRow, FieldRow, EAccessResult::Hidden);
+		});
+
+		It("RefusesToAuthorAccessOnInheritedFieldRow", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			AddRegisteredDeclarationField(Base, ValueType, EVerseAccessLevel::Internal, FName("GuardedInherited"));
+			const RowHandle InstanceFieldRow = AddInheritedFieldInstance(Derived, Base, ValueType, FName("GuardedInherited"));
+			TestFalse(TEXT("The instance row is not a declaration."), UE::EntityEditor::VerseFields::IsFieldDeclaredHere(*Storage, InstanceFieldRow));
+
+			const TValueOrError<void, UE::UnifiedError::FError> SetResult =
+				TrySetFieldAccess(InstanceFieldRow, EFieldVerb::Read, EVerseAccessLevel::Private);
+			TestTrue(TEXT("An inherited field row refuses an authored level as FieldNotDeclaredHere."),
+				SetResult.HasError() && SetResult.GetError() == UE::EntityEditor::VerseFields::FieldNotDeclaredHere);
+			TestFalse(TEXT("Nothing was written to the inherited row."), HasAuthoredFieldReadAccess(InstanceFieldRow));
+			ExpectRead(TEXT("The declaring module still reads the inherited field"), Base.VerseRow, InstanceFieldRow, EAccessResult::Full);
+			ExpectRead(TEXT("The instance module still cannot read it"), Derived.VerseRow, InstanceFieldRow, EAccessResult::Hidden);
+		});
+
+		It("RefusesToAuthorAccessOnRowsThatCannotDeclare", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			const RowHandle BaseOwnerRow = AddCdoObjectRow(Base);
+			const RowHandle ValuelessFieldRow = AddFieldRow(BaseOwnerRow);
+
+			const TValueOrError<void, UE::UnifiedError::FError> ValuelessResult =
+				TrySetFieldAccess(ValuelessFieldRow, EFieldVerb::Read, EVerseAccessLevel::Private);
+			TestTrue(TEXT("A field with no value cannot declare, so it refuses as FieldNotDeclaredHere."),
+				ValuelessResult.HasError() && ValuelessResult.GetError() == UE::EntityEditor::VerseFields::FieldNotDeclaredHere);
+			TestFalse(TEXT("Nothing was written to the valueless row."), HasAuthoredFieldReadAccess(ValuelessFieldRow));
+
+			const TValueOrError<void, UE::UnifiedError::FError> NotAFieldResult =
+				TrySetFieldAccess(BaseOwnerRow, EFieldVerb::Read, EVerseAccessLevel::Private);
+			TestTrue(TEXT("A row that is not a Field row refuses as NotAFieldRow."),
+				NotAFieldResult.HasError() && NotAFieldResult.GetError() == UE::EntityEditor::VerseFields::NotAFieldRow);
+		});
+
+		It("RestoresTheFieldStateFromTheTransactionAnnotation", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			UBaseVerseSubobject* DeclaredValue = nullptr;
+			const RowHandle FieldRow =
+				AddRegisteredDeclarationField(Base, ValueType, EVerseAccessLevel::Internal, FName("UndoneAccess"), &DeclaredValue);
+			if (!TestNotNull(TEXT("The declared value exists."), DeclaredValue))
+			{
+				return;
+			}
+
+			const TSharedPtr<ITransactionObjectAnnotation> Annotation = UE::EntityEditor::VerseFields::MakeFieldTransactionAnnotation(DeclaredValue);
+			if (!TestTrue(TEXT("An annotation is made for the value."), Annotation.IsValid()))
+			{
+				return;
+			}
+
+			TestTrue(TEXT("Setting succeeds."), TrySetFieldAccess(FieldRow, EFieldVerb::Read, EVerseAccessLevel::Private).HasValue());
+			TestTrue(TEXT("Construct set."), TrySetFieldAccess(FieldRow, EFieldVerb::Construct, EVerseAccessLevel::Private).HasValue());
+			TestTrue(TEXT("Marking var succeeds."), UE::EntityEditor::VerseFields::SetFieldVar(*Storage, FieldRow, /*bIsVar=*/ true).HasValue());
+
+			UE::EntityEditor::VerseFields::RestoreFieldTransactionAnnotation(*DeclaredValue, *Annotation);
+			const TOptional<EVerseAccessLevel> Read = FindAuthoredAccess(FieldRow, EFieldVerb::Read);
+			TestTrue(TEXT("Read is back to the captured level."), Read.IsSet() && Read.GetValue() == EVerseAccessLevel::Internal);
+			TestFalse(TEXT("Construct is back to unset."), FindAuthoredAccess(FieldRow, EFieldVerb::Construct).IsSet());
+			TestFalse(TEXT("The var tag is back to the captured state."), UE::EntityEditor::VerseFields::IsFieldVar(*Storage, FieldRow));
+
+			// The default-instance annotation captures nothing, so restoring it changes nothing.
+			const TSharedPtr<ITransactionObjectAnnotation> DefaultAnnotation = UE::EntityEditor::VerseFields::MakeFieldTransactionAnnotation(nullptr);
+			TestTrue(TEXT("Setting succeeds."), TrySetFieldAccess(FieldRow, EFieldVerb::Read, EVerseAccessLevel::Private).HasValue());
+			UE::EntityEditor::VerseFields::RestoreFieldTransactionAnnotation(*DeclaredValue, *DefaultAnnotation);
+			const TOptional<EVerseAccessLevel> Unchanged = FindAuthoredAccess(FieldRow, EFieldVerb::Read);
+			TestTrue(TEXT("The default-instance annotation leaves Read alone."),
+				Unchanged.IsSet() && Unchanged.GetValue() == EVerseAccessLevel::Private);
+		});
+
+		It("ResolvesFieldAccessFromTheDeclaration", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			AddRegisteredDeclarationField(Base, ValueType, EVerseAccessLevel::Internal, FName("ResolvedInherited"));
+			const RowHandle InstanceFieldRow = AddInheritedFieldInstance(Derived, Base, ValueType, FName("ResolvedInherited"));
+			const TValueOrError<EVerseAccessLevel, UE::UnifiedError::FError> Inherited =
+				UE::EntityEditor::VerseFields::GetFieldAccess(*Storage, InstanceFieldRow, EFieldVerb::Read);
+			TestTrue(TEXT("An inherited field reads its declaration's level."),
+				Inherited.HasValue() && Inherited.GetValue() == EVerseAccessLevel::Internal);
+
+			UObject* BaseCDO = GetClassDefaultObject(Base);
+			const RowHandle BaseOwnerRow = AddCdoObjectRow(Base);
+			const RowHandle FieldRow = AddFieldWithValue(BaseOwnerRow, *BaseCDO, ValueType, FName("ResolvedDefault"));
+			const TValueOrError<EVerseAccessLevel, UE::UnifiedError::FError> Default =
+				UE::EntityEditor::VerseFields::GetFieldAccess(*Storage, FieldRow, EFieldVerb::Read);
+			TestTrue(TEXT("A declaration that authors nothing is Public."), Default.HasValue() && Default.GetValue() == EVerseAccessLevel::Public);
+
+			const TValueOrError<EVerseAccessLevel, UE::UnifiedError::FError> LetWrite =
+				UE::EntityEditor::VerseFields::GetFieldAccess(*Storage, FieldRow, EFieldVerb::Write);
+			TestTrue(TEXT("Write on a let-bound field is FieldNotVar."),
+				LetWrite.HasError() && LetWrite.GetError() == UE::EntityEditor::VerseFields::FieldNotVar);
+
+			const TValueOrError<EVerseAccessLevel, UE::UnifiedError::FError> NotAField =
+				UE::EntityEditor::VerseFields::GetFieldAccess(*Storage, BaseOwnerRow, EFieldVerb::Read);
+			TestTrue(TEXT("A non-field row is NotAFieldRow."),
+				NotAField.HasError() && NotAField.GetError() == UE::EntityEditor::VerseFields::NotAFieldRow);
+		});
+
+		It("ClearsAuthoredAccess", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			UObject* BaseCDO = GetClassDefaultObject(Base);
+			const RowHandle BaseOwnerRow = AddCdoObjectRow(Base);
+			const RowHandle FieldRow = AddFieldWithValue(BaseOwnerRow, *BaseCDO, ValueType, FName("ClearedAccess"));
+			TestTrue(TEXT("Setting succeeds."), TrySetFieldAccess(FieldRow, EFieldVerb::Read, EVerseAccessLevel::Private).HasValue());
+			TestTrue(TEXT("The level is present."), HasAuthoredFieldReadAccess(FieldRow));
+
+			TestTrue(TEXT("Clearing succeeds."), TryClearAuthoredAccess(FieldRow, EFieldVerb::Read).HasValue());
+			TestFalse(TEXT("The level is gone."), HasAuthoredFieldReadAccess(FieldRow));
+			TestFalse(TEXT("The level reads as absent."), FindAuthoredAccess(FieldRow, EFieldVerb::Read).IsSet());
+			TestTrue(TEXT("Clearing again is harmless."), TryClearAuthoredAccess(FieldRow, EFieldVerb::Read).HasValue());
+
+			AddRegisteredDeclarationField(Base, ValueType, EVerseAccessLevel::Internal, FName("ClearedInherited"));
+			const RowHandle InstanceFieldRow = AddInheritedFieldInstance(Derived, Base, ValueType, FName("ClearedInherited"));
+			TestTrue(TEXT("Clearing an inherited row is allowed."), TryClearAuthoredAccess(InstanceFieldRow, EFieldVerb::Read).HasValue());
+		});
+
+		It("KeepsAuthoredAccessPerVerbIndependent", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			UObject* BaseCDO = GetClassDefaultObject(Base);
+			const RowHandle BaseOwnerRow = AddCdoObjectRow(Base);
+			const RowHandle FieldRow = AddFieldWithValue(BaseOwnerRow, *BaseCDO, ValueType, FName("PerVerbAccess"));
+			TestTrue(TEXT("Marking var succeeds."), UE::EntityEditor::VerseFields::SetFieldVar(*Storage, FieldRow, /*bIsVar=*/ true).HasValue());
+			TestTrue(TEXT("Read set."), TrySetFieldAccess(FieldRow, EFieldVerb::Read, EVerseAccessLevel::Private).HasValue());
+			TestTrue(TEXT("Write set."), TrySetFieldAccess(FieldRow, EFieldVerb::Write, EVerseAccessLevel::Internal).HasValue());
+			TestTrue(TEXT("Construct set."), TrySetFieldAccess(FieldRow, EFieldVerb::Construct, EVerseAccessLevel::Public).HasValue());
+
+			const TOptional<EVerseAccessLevel> Read = FindAuthoredAccess(FieldRow, EFieldVerb::Read);
+			const TOptional<EVerseAccessLevel> Write = FindAuthoredAccess(FieldRow, EFieldVerb::Write);
+			const TOptional<EVerseAccessLevel> Construct = FindAuthoredAccess(FieldRow, EFieldVerb::Construct);
+			TestTrue(TEXT("Read keeps its own level."), Read.IsSet() && Read.GetValue() == EVerseAccessLevel::Private);
+			TestTrue(TEXT("Write keeps its own level."), Write.IsSet() && Write.GetValue() == EVerseAccessLevel::Internal);
+			TestTrue(TEXT("Construct keeps its own level."), Construct.IsSet() && Construct.GetValue() == EVerseAccessLevel::Public);
+
+			TestTrue(TEXT("Clearing Write succeeds."), TryClearAuthoredAccess(FieldRow, EFieldVerb::Write).HasValue());
+			TestFalse(TEXT("Write is gone."), FindAuthoredAccess(FieldRow, EFieldVerb::Write).IsSet());
+			TestTrue(TEXT("Read is untouched."), FindAuthoredAccess(FieldRow, EFieldVerb::Read).IsSet());
+		});
+
+		It("GatesWriteAccessOnTheVarTag", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			UObject* BaseCDO = GetClassDefaultObject(Base);
+			const RowHandle BaseOwnerRow = AddCdoObjectRow(Base);
+			const RowHandle FieldRow = AddFieldWithValue(BaseOwnerRow, *BaseCDO, ValueType, FName("VarGatedAccess"));
+			TestFalse(TEXT("The field starts let-bound."), UE::EntityEditor::VerseFields::IsFieldVar(*Storage, FieldRow));
+			const TValueOrError<void, UE::UnifiedError::FError> LetWriteResult =
+				TrySetFieldAccess(FieldRow, EFieldVerb::Write, EVerseAccessLevel::Internal);
+			TestTrue(TEXT("Setting Write on a let-bound field is FieldNotVar."),
+				LetWriteResult.HasError() && LetWriteResult.GetError() == UE::EntityEditor::VerseFields::FieldNotVar);
+			TestFalse(TEXT("Write resolves to nothing on a let-bound field."),
+				Provider->GetFieldAccessLevel(*Storage, FieldRow, EVerseAccessVerb::Write).IsSet());
+
+			TestTrue(TEXT("Marking var succeeds."), UE::EntityEditor::VerseFields::SetFieldVar(*Storage, FieldRow, /*bIsVar=*/ true).HasValue());
+			TestTrue(TEXT("The field is now var."), UE::EntityEditor::VerseFields::IsFieldVar(*Storage, FieldRow));
+			TestTrue(TEXT("Write set."), TrySetFieldAccess(FieldRow, EFieldVerb::Write, EVerseAccessLevel::Internal).HasValue());
+			const TOptional<EVerseAccessLevel> WriteLevel = Provider->GetFieldAccessLevel(*Storage, FieldRow, EVerseAccessVerb::Write);
+			TestTrue(TEXT("Write now resolves to the authored level."), WriteLevel.IsSet() && WriteLevel.GetValue() == EVerseAccessLevel::Internal);
+
+			TestTrue(TEXT("Marking let-bound succeeds."), UE::EntityEditor::VerseFields::SetFieldVar(*Storage, FieldRow, /*bIsVar=*/ false).HasValue());
+			TestFalse(TEXT("The var tag is gone."), UE::EntityEditor::VerseFields::IsFieldVar(*Storage, FieldRow));
+			TestFalse(TEXT("Write resolves to nothing once let-bound again."),
+				Provider->GetFieldAccessLevel(*Storage, FieldRow, EVerseAccessVerb::Write).IsSet());
+
+			TestFalse(TEXT("The field starts overridable."), UE::EntityEditor::VerseFields::IsFieldFinal(*Storage, FieldRow));
+			TestTrue(TEXT("Marking final succeeds."), UE::EntityEditor::VerseFields::SetFieldFinal(*Storage, FieldRow, /*bIsFinal=*/ true).HasValue());
+			TestTrue(TEXT("The field is now final."), UE::EntityEditor::VerseFields::IsFieldFinal(*Storage, FieldRow));
+			TestTrue(TEXT("Marking overridable succeeds."), UE::EntityEditor::VerseFields::SetFieldFinal(*Storage, FieldRow, /*bIsFinal=*/ false).HasValue());
+			TestFalse(TEXT("The final tag is gone."), UE::EntityEditor::VerseFields::IsFieldFinal(*Storage, FieldRow));
+
+			const TValueOrError<void, UE::UnifiedError::FError> VarResult =
+				UE::EntityEditor::VerseFields::SetFieldVar(*Storage, BaseOwnerRow, /*bIsVar=*/ true);
+			TestTrue(TEXT("A non-field row cannot be marked var."),
+				VarResult.HasError() && VarResult.GetError() == UE::EntityEditor::VerseFields::NotAFieldRow);
+			const TValueOrError<void, UE::UnifiedError::FError> FinalResult =
+				UE::EntityEditor::VerseFields::SetFieldFinal(*Storage, BaseOwnerRow, /*bIsFinal=*/ true);
+			TestTrue(TEXT("A non-field row cannot be marked final."),
+				FinalResult.HasError() && FinalResult.GetError() == UE::EntityEditor::VerseFields::NotAFieldRow);
+		});
+
+		It("ReportsFieldOwnerAndValueRows", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			UObject* BaseCDO = GetClassDefaultObject(Base);
+			const RowHandle BaseOwnerRow = AddCdoObjectRow(Base);
+			const RowHandle FieldRow = AddFieldWithValue(BaseOwnerRow, *BaseCDO, ValueType, FName("OwnedValue"));
+
+			TestEqual(TEXT("The owner is the entity row the field was added to."), GetFieldOwnerRow(FieldRow), BaseOwnerRow);
+			TestTrue(TEXT("The value is an assigned row."), Storage->IsRowAssigned(GetFieldValueRow(FieldRow)));
+
+			const RowHandle ValuelessFieldRow = AddFieldRow(InvalidRowHandle);
+			TestEqual(TEXT("A field with no value finds none."), GetFieldValueRow(ValuelessFieldRow), InvalidRowHandle);
+			TestEqual(TEXT("A field with no owner finds none."), GetFieldOwnerRow(ValuelessFieldRow), InvalidRowHandle);
+			const TValueOrError<FTedsRowHandle, UE::UnifiedError::FError> NotAFieldOwner =
+				UE::EntityEditor::VerseFields::GetFieldOwnerRow(*Storage, BaseOwnerRow);
+			TestTrue(TEXT("A non-field row's owner is NotAFieldRow."),
+				NotAFieldOwner.HasError() && NotAFieldOwner.GetError() == UE::EntityEditor::VerseFields::NotAFieldRow);
+			const TValueOrError<FTedsRowHandle, UE::UnifiedError::FError> NotAFieldValue =
+				UE::EntityEditor::VerseFields::GetFieldValueRow(*Storage, BaseOwnerRow);
+			TestTrue(TEXT("A non-field row's value is NotAFieldRow."),
+				NotAFieldValue.HasError() && NotAFieldValue.GetError() == UE::EntityEditor::VerseFields::NotAFieldRow);
+
+			const RowHandle ComponentFieldRow = AddComponentFieldRowWithoutValue(BaseOwnerRow);
+			TestTrue(TEXT("An entity field is a field row."), UE::EntityEditor::VerseFields::IsFieldRow(*Storage, ValuelessFieldRow));
+			TestTrue(TEXT("A component field is a field row."), UE::EntityEditor::VerseFields::IsFieldRow(*Storage, ComponentFieldRow));
+			TestFalse(TEXT("An owner row is not a field row."), UE::EntityEditor::VerseFields::IsFieldRow(*Storage, BaseOwnerRow));
+		});
+
+		It("SwapsTheValueNameAndReturnsThePreviousOne", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			const RowHandle FieldRow = AddFieldRow(InvalidRowHandle);
+
+			const TValueOrError<FName, UE::UnifiedError::FError> Previous =
+				UE::EntityEditor::VerseFields::SetFieldValueName(*Storage, FieldRow, FName("RenamedValue"));
+			TestTrue(TEXT("Setting returns the staged value name."), Previous.HasValue() && Previous.GetValue() == FName("SyntheticFieldValue"));
+
+			const TValueOrError<FName, UE::UnifiedError::FError> RolledBack =
+				UE::EntityEditor::VerseFields::SetFieldValueName(*Storage, FieldRow, FName("SyntheticFieldValue"));
+			TestTrue(TEXT("Setting again returns the renamed value name."), RolledBack.HasValue() && RolledBack.GetValue() == FName("RenamedValue"));
+
+			const TValueOrError<FName, UE::UnifiedError::FError> NotAField =
+				UE::EntityEditor::VerseFields::SetFieldValueName(*Storage, InvalidRowHandle, FName("Unused"));
+			TestTrue(TEXT("A non-field row has no value name to set."),
+				NotAField.HasError() && NotAField.GetError() == UE::EntityEditor::VerseFields::NotAFieldRow);
+		});
+
+		It("RemovesEveryFieldRowOwnedByAnEntityRow", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			const RowHandle BaseOwnerRow = AddCdoObjectRow(Base);
+			const RowHandle OtherOwnerRow = AddCdoObjectRow(Derived);
+			const RowHandle FirstFieldRow = AddFieldRow(BaseOwnerRow);
+			const RowHandle SecondFieldRow = AddFieldRow(BaseOwnerRow);
+			const RowHandle OtherFieldRow = AddFieldRow(OtherOwnerRow);
+
+			TestEqual(TEXT("Both owned fields were removed."), UE::EntityEditor::VerseFields::RemoveFieldRowsOwnedBy(*Storage, BaseOwnerRow), 2);
+			TestFalse(TEXT("The first owned field is gone."), Storage->IsRowAvailable(FirstFieldRow));
+			TestFalse(TEXT("The second owned field is gone."), Storage->IsRowAvailable(SecondFieldRow));
+			TestTrue(TEXT("A field owned by another entity survives."), Storage->IsRowAvailable(OtherFieldRow));
+			TestEqual(TEXT("An unassigned owner removes nothing."), UE::EntityEditor::VerseFields::RemoveFieldRowsOwnedBy(*Storage, InvalidRowHandle), 0);
+		});
+
+		It("RejectsUnassignedRowsWhenStagingAFieldRow", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			const RowHandle StaleRow = AddFieldRow(InvalidRowHandle);
+			Storage->RemoveRow(StaleRow);
+			TestFalse(TEXT("The staged row is now stale."), Storage->IsRowAssigned(StaleRow));
+
+			const RowHandle StaleOwner = UE::EntityEditor::VerseFields::AddEntityFieldRowForTesting(
+				*Storage, StaleRow, InvalidRowHandle, FName("StaleOwner"));
+			TestEqual(TEXT("A stale owner is refused."), StaleOwner, InvalidRowHandle);
+
+			const RowHandle StaleValue = UE::EntityEditor::VerseFields::AddEntityFieldRowForTesting(
+				*Storage, InvalidRowHandle, StaleRow, FName("StaleValue"));
+			TestEqual(TEXT("A stale value is refused."), StaleValue, InvalidRowHandle);
+
+			// Anything created despite the refusal would otherwise outlive the test.
+			if (StaleOwner != InvalidRowHandle)
+			{
+				RowsToRemove.Add(StaleOwner);
+			}
+			if (StaleValue != InvalidRowHandle)
+			{
+				RowsToRemove.Add(StaleValue);
+			}
+		});
 
 		It("DeniesFieldWhenDeclaringClassCannotReadAnyValueType", [this]()
 		{
@@ -2074,7 +2521,7 @@ namespace FVerseAccessProviderTests
 			const RowHandle PrefabRootRow = AddCdoObjectRow(Base);
 			const RowHandle FieldRow = AddFieldWithValue(PrefabRootRow, *BaseCDO, ValueType, FName("EditInPlacePrivate"));
 			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Private);
-			const RowHandle ValueRow = Storage->GetRelationSubject(FieldValueOfRelation, FieldRow);
+			const RowHandle ValueRow = GetFieldValueRow(FieldRow);
 			if (!TestTrue(TEXT("The private field has a value row."), Storage->IsRowAvailable(ValueRow)))
 			{
 				return;
@@ -2216,7 +2663,7 @@ namespace FVerseAccessProviderTests
 				{
 					const RowHandle FieldRow = Field.Key;
 					TestFalse(TEXT("Placed prefab field is inherited."), UE::EntityEditor::VerseFields::IsFieldDeclaredHere(*Storage, FieldRow));
-					TestFalse(TEXT("Inherited field has no local access column."), Storage->HasColumns<FVerseReadAccessColumn>(FieldRow));
+					TestFalse(TEXT("Inherited field has no local access column."), HasAuthoredFieldReadAccess(FieldRow));
 					const TOptional<EVerseAccessLevel> Access = Provider->GetFieldAccessLevel(*Storage, FieldRow, EVerseAccessVerb::Read);
 					TestTrue(TEXT("Original prefab policy is resolved."), Access.IsSet() && Access.GetValue() == AccessCase.Access);
 					ExpectRead(TEXT("Level module observes original prefab permission"), ModuleARow, FieldRow, AccessCase.ModuleAResult);

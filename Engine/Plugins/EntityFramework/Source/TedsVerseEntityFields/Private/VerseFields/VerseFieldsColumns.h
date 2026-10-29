@@ -44,7 +44,7 @@ struct FVerseIsFinalTag : public FEditorDataStorageTag
 
 /**
  * Transient column placed on a Field row when its entity/component was being reinstanced but the
- * new row was not yet assigned. Stores the available (reserved) new row handle so the EntitySyncQuery cleanup
+ * new row was not yet assigned. Stores the available (reserved) new row handle so the UVerseEntityFieldsFactory cleanup
  * processor can retire the Field row if the new entity is never assigned (deleted before adoption).
  * Removed by ClaimPendingFieldRow when the Field row is adopted, and by the cleanup processor when
  * the Field row is retired.
@@ -59,19 +59,19 @@ struct FVerseFieldPendingReinstancingColumn : public FEditorDataStorageColumn
 };
 
 /** Holds the value object's FName for reinstancing re-association. Present on every Field row. */
-USTRUCT(meta = (DisplayName = "Verse field value object memento"))
-struct FObjectValueMementoColumn : public FEditorDataStorageColumn
+USTRUCT(meta = (DisplayName = "Verse field value object name"))
+struct FObjectValueNameColumn : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 
 	UPROPERTY()
-	FName ObjectValueMemento;
+	FName ObjectValueName;
 };
 
 // The access columns below are added per row, not by the FieldTable archetype, because their PRESENCE
 // marks the row that declares the field - a Field row exists for every subobject, including inherited
 // ones. Absence means only "nothing authored here", so readers walk up the archetype chain, falling
-// back to Public only if it yields nothing (see FindFieldAccessSource). Paying for that walk on read is
+// back to Public only if it yields nothing (see FindFieldDeclaration). Paying for that walk on read is
 // what makes editing a declaration take effect everywhere with no propagation step.
 //
 // Only FVerseReadAccessColumn is seeded today; write and constructor have no serialized source yet.

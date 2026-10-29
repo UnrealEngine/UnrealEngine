@@ -39,12 +39,12 @@
 #include "UObject/PropertyBagRepository.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseFields/VerseFieldsAPI.h"
-#include "VerseFields/VerseFieldsColumns.h"
-#include "VerseFields/VerseFieldsRelations.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EntitySyncQueries)
 
 #define LOCTEXT_NAMESPACE "EditorDataStorage"
+
+DEFINE_LOG_CATEGORY_STATIC(LogEntitySyncQueries, Log, All);
 
 namespace EntitySyncQueriesLocals
 {
@@ -489,7 +489,6 @@ void UEntitySyncQueries::RegisterQueries(UE::Editor::DataStorage::ICoreProvider&
 	SetupQueries_SyncLevel(DataStorage);
 	SetupQueries_SyncWorldColumn(DataStorage);
 	SetupQueries_SyncComponentHierarchy(DataStorage);
-	SetupQueries_CleanupStalePendingVerseFields(DataStorage);
 }
 
 void UEntitySyncQueries::RegisterRegistrationFilters(UE::Editor::DataStorage::ICompatibilityProvider& DataStorageCompatibility) const
@@ -624,7 +623,7 @@ void UEntitySyncQueries::SetupQueries_SyncNameLabel(UE::Editor::DataStorage::ICo
 	{
 		void operator()()
 		{
-			// Before renaming, update the FObjectValueMementoColumn on the Field row that owns this
+			// Before renaming, update the value memento on the Field row that owns this
 			// entity (the VerseFieldValueOf Object).  Downstream, we want field adoption to work against
 			// the new entity.  This is a side-effect of actually allowing users to rename entity objects which
 			// is not technically allowed by verse - only fields can be named.
@@ -632,18 +631,8 @@ void UEntitySyncQueries::SetupQueries_SyncNameLabel(UE::Editor::DataStorage::ICo
 			RowHandle FieldRow = InvalidRowHandle;
 			if (DataStorage && UE::EntityEditor::VerseFields::IsEnabled())
 			{
-				// VerseFieldValueOf schema: Subject = value holder (entity), Object = Field row.
 				// Walk from this entity's TEDS row to find its unique Field row.
-				const RelationTypeHandle FieldValueOf = DataStorage->FindRelationType(
-					UE::EntityEditor::VerseFields::VerseFieldValueOfRelationName);
-				if (FieldValueOf != InvalidRelationTypeHandle)
-				{
-					DataStorage->ForEachRelationObject(FieldValueOf, Row,
-						[&FieldRow](RowHandle FR)
-						{
-							FieldRow = FR; // unique: one Field row per entity
-						});
-				}
+				FieldRow = UE::EntityEditor::VerseFields::FindFieldRowForValue(*DataStorage, Row);
 
 				if (!ensureMsgf(FieldRow != InvalidRowHandle,
 					TEXT("FRenameEntityCommand: entity %s has no VerseFieldValueOf Field row; memento not updated"),
@@ -652,10 +641,20 @@ void UEntitySyncQueries::SetupQueries_SyncNameLabel(UE::Editor::DataStorage::ICo
 					// Concerning case: entity has no owning Field row (feature on but row absent).
 					// Fall through to RenameEntity without rewriting memento.
 				}
-				else if (FObjectValueMementoColumn* Memento = DataStorage->GetColumn<FObjectValueMementoColumn>(FieldRow))
+				else
 				{
-					SavedMemento = Memento->ObjectValueMemento;
-					Memento->ObjectValueMemento = FName(*NewLabel); // NewLabel already mangled if needed
+					// NewLabel already mangled if needed
+					const TValueOrError<FName, UE::UnifiedError::FError> PreviousName =
+						UE::EntityEditor::VerseFields::SetFieldValueName(*DataStorage, FieldRow, FName(*NewLabel));
+					if (PreviousName.HasValue())
+					{
+						SavedMemento = PreviousName.GetValue();
+					}
+					else
+					{
+						UE_LOGF(LogEntitySyncQueries, Warning, "FRenameEntityCommand: could not update the field's value name: %ls",
+							*PreviousName.GetError().GetErrorMessage().ToString());
+					}
 				}
 			}
 
@@ -665,9 +664,12 @@ void UEntitySyncQueries::SetupQueries_SyncNameLabel(UE::Editor::DataStorage::ICo
 				{
 					if (FieldRow != InvalidRowHandle && !SavedMemento.IsNone())
 					{
-						if (FObjectValueMementoColumn* Memento = DataStorage->GetColumn<FObjectValueMementoColumn>(FieldRow))
+						const TValueOrError<FName, UE::UnifiedError::FError> RevertedName =
+							UE::EntityEditor::VerseFields::SetFieldValueName(*DataStorage, FieldRow, SavedMemento);
+						if (RevertedName.HasError())
 						{
-							Memento->ObjectValueMemento = SavedMemento;
+							UE_LOGF(LogEntitySyncQueries, Warning, "FRenameEntityCommand: could not restore the field's value name: %ls",
+								*RevertedName.GetError().GetErrorMessage().ToString());
 						}
 					}
 
@@ -1566,38 +1568,6 @@ void UEntitySyncQueries::SetupQueries_SyncComponentHierarchy(UE::Editor::DataSto
 	.Where()
 		.All<FTypedElementSyncFromWorldTag, FEntityComponentTag>()
 	.Compile());
-}
-
-void UEntitySyncQueries::SetupQueries_CleanupStalePendingVerseFields(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
-{
-	using namespace UE::Editor::DataStorage::Queries;
-
-	if (!UE::EntityEditor::VerseFields::IsEnabled())
-	{
-		return;
-	}
-
-	DataStorage.RegisterQuery(
-		Select(
-			TEXT("Destroy stale pending reinstancing Field rows"),
-			FProcessor(EQueryTickPhase::FrameEnd, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncDataStorageToExternal))
-				.SetExecutionMode(EExecutionMode::GameThread),
-			[](IQueryContext& Context, RowHandle FieldRow, const FVerseFieldPendingReinstancingColumn& Pending)
-			{
-				if (Context.IsRowAvailable(RowHandle(Pending.NewRow)))
-				{
-					return;
-				}
-
-				const RowHandle NewRow = RowHandle(Pending.NewRow);
-				if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
-				{
-					Storage->RemoveRowMapping(UE::EntityEditor::VerseFields::VerseFieldPendingDomain, FMapKeyView(NewRow.AsNumber()));
-				}
-				Context.RemoveRow(FieldRow);
-			})
-		.Where()
-		.Compile());
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -2,7 +2,10 @@
 
 #include "VerseFields/VerseFieldsFactory.h"
 
+#include "DataStorage/MapKey.h"
+#include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "VerseFields/VerseFieldsAPI.h"
 #include "VerseFields/VerseFieldsColumns.h"
 #include "VerseFields/VerseFieldsInternal.h"
 #include "VerseFields/VerseFieldsRelations.h"
@@ -15,7 +18,7 @@ void UVerseEntityFieldsFactory::RegisterTables(UE::Editor::DataStorage::ICorePro
 	FieldTable = DataStorage.RegisterTable(
 		{
 			FTedsDynamicFieldTag::StaticStruct(),
-			FObjectValueMementoColumn::StaticStruct() // For reinstancing workflow before verse::entity holds data
+			FObjectValueNameColumn::StaticStruct() // For reinstancing workflow before verse::entity holds data
 		},
 		FieldTableName);
 }
@@ -52,6 +55,35 @@ void UVerseEntityFieldsFactory::RegisterHierarchies(UE::Editor::DataStorage::ICo
 	}
 }
 
-void UVerseEntityFieldsFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& /*DataStorage*/)
+void UVerseEntityFieldsFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::EntityEditor::VerseFields;
+
+	if (!IsEnabled())
+	{
+		return;
+	}
+
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Destroy stale pending reinstancing Field rows"),
+			FProcessor(EQueryTickPhase::FrameEnd, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncDataStorageToExternal))
+				.SetExecutionMode(EExecutionMode::GameThread),
+			[&DataStorage](IQueryContext& Context, RowHandle FieldRow, const FVerseFieldPendingReinstancingColumn& Pending)
+			{
+				const RowHandle NewRow = RowHandle(Pending.NewRow);
+				if (Context.IsRowAvailable(NewRow))
+				{
+					return;
+				}
+
+				Context.PushCommand([NewRow, &DataStorage]()
+				{
+					DataStorage.RemoveRowMapping(VerseFieldPendingDomain, FMapKeyView(NewRow.AsNumber()));
+				});
+				Context.RemoveRow(FieldRow);
+			})
+		.Compile());
 }

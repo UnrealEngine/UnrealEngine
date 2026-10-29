@@ -85,7 +85,6 @@
 #endif
 
 #if WITH_EDITOR
-#include "VerseFieldAccessAnnotation.h"
 #include "VerseFields/VerseFieldsAPI.h"
 #endif
 
@@ -3845,16 +3844,16 @@ TSharedPtr<ITransactionObjectAnnotation> entity::FactoryTransactionAnnotation(co
 	}
 	if (InCreationMode == ETransactionAnnotationCreationMode::DefaultInstance)
 	{
-		return MakeShared<FVerseFieldAccessAnnotation>();
+		return UE::EntityEditor::VerseFields::MakeFieldTransactionAnnotation(nullptr);
 	}
-	return MakeShared<FVerseFieldAccessAnnotation>(*this);
+	return UE::EntityEditor::VerseFields::MakeFieldTransactionAnnotation(this);
 }
 
 void entity::PostEditUndo(TSharedPtr<ITransactionObjectAnnotation> TransactionAnnotation)
 {
 	if (UE::EntityEditor::VerseFields::IsEnabled() && TransactionAnnotation.IsValid())
 	{
-		static_cast<const FVerseFieldAccessAnnotation*>(TransactionAnnotation.Get())->Restore(*this);
+		UE::EntityEditor::VerseFields::RestoreFieldTransactionAnnotation(*this, *TransactionAnnotation);
 	}
 
 	PostEditUndo();

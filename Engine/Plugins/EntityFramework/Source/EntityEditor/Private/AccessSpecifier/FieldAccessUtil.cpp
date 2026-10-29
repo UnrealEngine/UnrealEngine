@@ -12,7 +12,6 @@
 #include "UObject/Class.h"
 #include "UObject/Object.h"
 #include "VerseFields/VerseFieldsAPI.h"
-#include "VerseFields/VerseFieldsColumns.h"
 #include "VerseVM/VVMVerseSubobjectBase.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogFieldAccessUtil, Log, All);
@@ -74,16 +73,6 @@ namespace UE::EntityEditor::AccessSpecifier
 				: EVerseAccessVerb::Write;
 			return Provider->GetFieldAccessLevel(Storage, Row, ProviderVerb).Get(EVerseAccessLevel::Public);
 		}
-
-		// Upserts a single-member column carrying NewValue. AddColumn overwrites an existing column,
-		// so no get-or-create branch is needed.
-		template <typename ColumnType, typename ValueType>
-		void SetColumnValue(ICoreProvider& Storage, RowHandle Row, ValueType ColumnType::* Member, ValueType NewValue)
-		{
-			ColumnType NewColumn{};
-			NewColumn.*Member = NewValue;
-			Storage.AddColumn(Row, MoveTemp(NewColumn));
-		}
 	}
 
 	TOptional<EVerseAccessLevel> ComputeCommonAccess(
@@ -117,7 +106,7 @@ namespace UE::EntityEditor::AccessSpecifier
 		}
 		for (const FFieldAccessTarget& Target : Targets)
 		{
-			if (!Storage.HasColumns<FVerseIsVarTag>(Target.FieldRow))
+			if (!IsFieldVar(Storage, Target.FieldRow))
 			{
 				return false;
 			}
@@ -200,9 +189,8 @@ namespace UE::EntityEditor::AccessSpecifier
 				continue;
 			}
 
-			// A column on an inherited row would make it claim the declaration site, so
-			// FindFieldAccessSource would stop walking there. The greyed-out combo is an affordance;
-			// this is the enforcement.
+			// Checked before Modify() so a refused row doesn't dirty the transaction; SetFieldAccess refuses it too.
+			// The greyed-out combo is an affordance; this is the enforcement.
 			if (!IsFieldDeclaredHere(Storage, Target.FieldRow))
 			{
 				UE_LOGF(LogFieldAccessUtil, Warning,
@@ -215,17 +203,22 @@ namespace UE::EntityEditor::AccessSpecifier
 			// captures the Field row's pre-edit state) into the open transaction.
 			Object->Modify();
 
+			const EVerseFieldAccessVerb FieldVerb = Verb == EFieldAccessVerb::Read
+				? EVerseFieldAccessVerb::Read
+				: EVerseFieldAccessVerb::Write;
+			const TValueOrError<void, UE::UnifiedError::FError> SetResult = SetFieldAccess(Storage, Target.FieldRow, FieldVerb, NewValue);
+			// The declaration was checked above, so a failure here is unexpected. Skip the subobject so it can't disagree with the row.
+			if (!ensureMsgf(SetResult.HasValue(), TEXT("ApplyAccess: %s"), *SetResult.GetError().GetErrorMessage().ToString()))
+			{
+				continue;
+			}
+
 			if (Verb == EFieldAccessVerb::Read)
 			{
-				Private::SetColumnValue(Storage, Target.FieldRow, &FVerseReadAccessColumn::ReadAccess, NewValue);
 				if (UBaseVerseSubobject* Subobject = Cast<UBaseVerseSubobject>(Object))
 				{
 					UE::SceneGraphAPI::EditOwningFieldAccessSpecifier(Subobject, FVerseAccessSpecifier(NewValue));
 				}
-			}
-			else
-			{
-				Private::SetColumnValue(Storage, Target.FieldRow, &FVerseWriteAccessColumn::WriteAccess, NewValue);
 			}
 		}
 	}

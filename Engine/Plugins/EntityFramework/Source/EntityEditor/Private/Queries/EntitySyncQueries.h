@@ -41,7 +41,6 @@ private:
 
 	void PostEditorDataStorageUpdate();
 	void RefreshUserFacingOverrides();
-	void SetupQueries_CleanupStalePendingVerseFields(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
 
 	/* Rows synced this update; their FUserFacingOverrideColumn is rebuilt after the update. Not a dirty tag: Mass flushes
 	 * column adds before removes, so a parent's own removal would eat a tag its child set in the same pass. */

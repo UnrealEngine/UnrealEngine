@@ -63,7 +63,7 @@ namespace UE::Editor::DataStorage
 		Full /** Visible as the value's actual type. */
 	};
 
-	/** Which access verb a query is about. Write additionally requires FVerseIsVarTag on the Field row. */
+	/** Which access verb a query is about. Write additionally requires the Field row to be var (IsFieldVar). */
 	enum class EVerseAccessVerb : uint8
 	{
 		Read,
@@ -96,7 +96,7 @@ namespace UE::Editor::DataStorage
 
 	/**
 	 * Tri-state composed access queries dispatching on target row tag columns.
-	 * Accepts Field rows (FTedsEntityFieldTag/FTedsComponentFieldTag), Type rows (FTypeInfoTag),
+	 * Accepts Field rows (IsFieldRow), Type rows (FTypeInfoTag),
 	 * or VPR-mirrored rows (FVersePathReadAccessColumn etc.). ScopeVersePathRow must be a
 	 * VersePathMappingDomain row (a module or class row, not an editing scope row); obtain it via
 	 * UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow. The enclosing module and class are
@@ -159,8 +159,8 @@ namespace UE::Editor::DataStorage
 	/**
 	 * The VersePathMappingDomain VersePath row of the class that declares the field behind FieldRow. Takes one
 	 * VerseFieldOf hop to the field's owner and resolves that owner via ResolveObjectDeclaringClassVersePathRow.
-	 * Returns InvalidRowHandle when FieldRow is not an entity or component Field row (FTedsEntityFieldTag /
-	 * FTedsComponentFieldTag), the owner cannot be resolved, or the owner has no declaring class (level-owned fields).
+	 * Returns InvalidRowHandle when FieldRow is not an entity or component Field row (see
+	 * IsFieldRow), the owner cannot be resolved, or the owner has no declaring class (level-owned fields).
 	 */
 	UE_INTERNAL UE_API RowHandle ResolveFieldDeclaringClassVersePathRow(ICoreProvider& Storage, RowHandle FieldRow);
 

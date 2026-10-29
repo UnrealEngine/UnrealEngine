@@ -10,8 +10,7 @@
 #include "Misc/Char.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
-#include "VerseFields/VerseFieldsColumns.h"
-#include "VerseFields/VerseFieldsRelations.h"
+#include "VerseFields/VerseFieldsAPI.h"
 
 namespace UE::Editor::DataStorage
 {
@@ -161,22 +160,11 @@ namespace UE::Editor::DataStorage
 
 	RowHandle ResolveFieldDeclaringClassVersePathRow(ICoreProvider& Storage, RowHandle FieldRow)
 	{
-		if (!Storage.IsRowAssigned(FieldRow) ||
-			(!Storage.HasColumns<FTedsEntityFieldTag>(FieldRow) && !Storage.HasColumns<FTedsComponentFieldTag>(FieldRow)))
-		{
-			return InvalidRowHandle;
-		}
-
-		const RelationTypeHandle FieldOfRelation =
-			Storage.FindRelationType(UE::EntityEditor::VerseFields::VerseFieldOfRelationName);
-		if (FieldOfRelation == InvalidRelationTypeHandle)
-		{
-			return InvalidRowHandle;
-		}
-
-		// Get the field row's owning object
-		const RowHandle OwnerRow = Storage.GetRelationObject(FieldOfRelation, FieldRow);
-		if (!Storage.IsRowAssigned(OwnerRow))
+		// Get the field row's owning object. Also rejects rows that are not entity or component Field rows.
+		const TValueOrError<FTedsRowHandle, UE::UnifiedError::FError> OwnerRowResult =
+			UE::EntityEditor::VerseFields::GetFieldOwnerRow(Storage, FieldRow);
+		const RowHandle OwnerRow = OwnerRowResult.HasValue() ? RowHandle(OwnerRowResult.GetValue()) : InvalidRowHandle;
+		if (OwnerRow == InvalidRowHandle)
 		{
 			return InvalidRowHandle;
 		}

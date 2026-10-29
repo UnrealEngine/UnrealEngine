@@ -24,7 +24,7 @@
 #include "UObject/SoftObjectPtr.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
-#include "VerseFields/VerseFieldsRelations.h"
+#include "VerseFields/VerseFieldsAPI.h"
 
 namespace UE::Editor::DataStorage::VerseModuleInstances::Tests
 {
@@ -158,7 +158,7 @@ namespace UE::Editor::DataStorage::VerseModuleInstances::Tests
 				Table = Storage.RegisterTable({ FTypedElementLabelColumn::StaticStruct() }, TableName);
 			}
 			Relation = Storage.FindRelationType(AssetData::VerseTypeAssetRelationName);
-			ValueRelation = Storage.FindRelationType(UE::EntityEditor::VerseFields::VerseFieldValueOfRelationName);
+			ValueRelation = UE::EntityEditor::VerseFields::FindFieldValueOfRelationType(Storage);
 
 			const TStrongObjectPtr<UStaticMesh> NonAsset(NewObject<UStaticMesh>());
 			const RowHandle NonAssetRow = AddRow();
@@ -269,7 +269,7 @@ namespace UE::Editor::DataStorage::VerseModuleInstances::Tests
 		}
 		if (!TestNotNull(TEXT("The module-instance factory is registered"), Storage->FindFactory<UTedsVerseModuleInstanceFactory>())
 			|| !TestTrue(TEXT("The shared asset relation is registered"), Storage->IsValidRelationType(Storage->FindRelationType(AssetData::VerseTypeAssetRelationName)))
-			|| !TestTrue(TEXT("The value relation is registered"), Storage->IsValidRelationType(Storage->FindRelationType(UE::EntityEditor::VerseFields::VerseFieldValueOfRelationName))))
+			|| !TestTrue(TEXT("The value relation is registered"), UE::EntityEditor::VerseFields::FindFieldValueOfRelationType(*Storage) != InvalidRelationTypeHandle))
 		{
 			return false;
 		}

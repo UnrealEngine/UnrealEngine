@@ -22,6 +22,14 @@
 #include "VerseFields/VerseFieldsRelations.h"
 #include "VerseVM/VVMVerseSubobjectBase.h"
 
+UE_DEFINE_ERROR_MODULE(UE::EntityEditor::VerseFields);
+UE_DEFINE_ERROR(UE::EntityEditor::VerseFields, NotAFieldRow);
+UE_DEFINE_ERROR(UE::EntityEditor::VerseFields, FieldNotDeclaredHere);
+UE_DEFINE_ERROR(UE::EntityEditor::VerseFields, NoValueName);
+UE_DEFINE_ERROR(UE::EntityEditor::VerseFields, FieldNotVar);
+
+DEFINE_LOG_CATEGORY_STATIC(LogVerseFieldsAPI, Log, All);
+
 namespace UE::EntityEditor::VerseFields::Private
 {
 	using namespace UE::Editor::DataStorage;
@@ -31,6 +39,73 @@ namespace UE::EntityEditor::VerseFields::Private
 		RowHandle OldRow;
 		UObject*  NewObj;
 	};
+
+	TOptional<EVerseAccessLevel> FindAuthoredFieldAccess(const ICoreProvider& Storage, RowHandle FieldRow, EVerseFieldAccessVerb Verb)
+	{
+		switch (Verb)
+		{
+		case EVerseFieldAccessVerb::Read:
+			if (const FVerseReadAccessColumn* Column = Storage.GetColumn<FVerseReadAccessColumn>(FieldRow))
+			{
+				return Column->ReadAccess;
+			}
+			break;
+
+		case EVerseFieldAccessVerb::Write:
+			if (const FVerseWriteAccessColumn* Column = Storage.GetColumn<FVerseWriteAccessColumn>(FieldRow))
+			{
+				return Column->WriteAccess;
+			}
+			break;
+
+		case EVerseFieldAccessVerb::Construct:
+			if (const FVerseConstructorAccessColumn* Column = Storage.GetColumn<FVerseConstructorAccessColumn>(FieldRow))
+			{
+				return Column->ConstructorAccess;
+			}
+			break;
+		}
+		return TOptional<EVerseAccessLevel>{};
+	}
+
+	void WriteAuthoredFieldAccess(ICoreProvider& Storage, RowHandle FieldRow, EVerseFieldAccessVerb Verb, const TOptional<EVerseAccessLevel>& Access)
+	{
+		switch (Verb)
+		{
+		case EVerseFieldAccessVerb::Read:
+			if (Access.IsSet())
+			{
+				Storage.AddColumn(FieldRow, FVerseReadAccessColumn{ .ReadAccess = Access.GetValue() });
+			}
+			else
+			{
+				Storage.RemoveColumns<FVerseReadAccessColumn>(FieldRow);
+			}
+			break;
+
+		case EVerseFieldAccessVerb::Write:
+			if (Access.IsSet())
+			{
+				Storage.AddColumn(FieldRow, FVerseWriteAccessColumn{ .WriteAccess = Access.GetValue() });
+			}
+			else
+			{
+				Storage.RemoveColumns<FVerseWriteAccessColumn>(FieldRow);
+			}
+			break;
+
+		case EVerseFieldAccessVerb::Construct:
+			if (Access.IsSet())
+			{
+				Storage.AddColumn(FieldRow, FVerseConstructorAccessColumn{ .ConstructorAccess = Access.GetValue() });
+			}
+			else
+			{
+				Storage.RemoveColumns<FVerseConstructorAccessColumn>(FieldRow);
+			}
+			break;
+		}
+	}
 
 	RowHandle TryAdoptExistingField(ICoreProvider& Storage, RowHandle ParentRow, FName MementoFName)
 	{
@@ -51,8 +126,8 @@ namespace UE::EntityEditor::VerseFields::Private
 		Storage.ForEachRelationSubject(VerseFieldOfHandle, ParentRow,
 			[&Storage, &MementoFName, &Oldest, &MatchCount](RowHandle FieldRow)
 			{
-				const FObjectValueMementoColumn* Memento = Storage.GetColumn<FObjectValueMementoColumn>(FieldRow);
-				if (!Memento || Memento->ObjectValueMemento != MementoFName)
+				const FObjectValueNameColumn* Memento = Storage.GetColumn<FObjectValueNameColumn>(FieldRow);
+				if (!Memento || Memento->ObjectValueName != MementoFName)
 				{
 					return;
 				}
@@ -191,7 +266,7 @@ namespace UE::EntityEditor::VerseFields::Private
 		const RowHandle FieldRow = Storage.AddRow(FieldTable);
 
 		Storage.AddColumn(FieldRow, RoleTag);
-		Storage.AddColumn(FieldRow, FObjectValueMementoColumn{ .ObjectValueMemento = ChildFName });
+		Storage.AddColumn(FieldRow, FObjectValueNameColumn{ .ObjectValueName = ChildFName });
 
 		// An access specifier belongs to a Verse field's declaration, and only the object that added the
 		// entity/component declares it. Field rows exist per subobject, including inherited ones, so the
@@ -318,7 +393,7 @@ namespace UE::EntityEditor::VerseFields
 		return InvalidRowHandle;
 	}
 
-	RowHandle FindFieldRowForValue(ICoreProvider& Storage, RowHandle ValueRow)
+	RowHandle FindFieldRowForValue(const ICoreProvider& Storage, RowHandle ValueRow)
 	{
 		if (!IsEnabled() || !Storage.IsRowAssigned(ValueRow))
 		{
@@ -380,6 +455,175 @@ namespace UE::EntityEditor::VerseFields
 		const FTypedElementUObjectColumn* ObjectColumn = Storage.GetColumn<FTypedElementUObjectColumn>(ValueRow);
 		const UObject* ValueObject = ObjectColumn != nullptr ? ObjectColumn->Object.Get() : nullptr;
 		return ValueObject != nullptr && IsFieldDeclaredHere(*ValueObject);
+	}
+
+	bool IsFieldRow(const ICoreProvider& Storage, RowHandle Row)
+	{
+		return Storage.IsRowAssigned(Row)
+			&& (Storage.HasColumns<FTedsEntityFieldTag>(Row) || Storage.HasColumns<FTedsComponentFieldTag>(Row));
+	}
+
+	bool IsFieldVar(const ICoreProvider& Storage, RowHandle FieldRow)
+	{
+		return Storage.HasColumns<FVerseIsVarTag>(FieldRow);
+	}
+
+	bool IsFieldFinal(const ICoreProvider& Storage, RowHandle FieldRow)
+	{
+		return Storage.HasColumns<FVerseIsFinalTag>(FieldRow);
+	}
+
+	TValueOrError<void, UE::UnifiedError::FError> SetFieldVar(ICoreProvider& Storage, RowHandle FieldRow, bool bIsVar)
+	{
+		if (!IsFieldRow(Storage, FieldRow))
+		{
+			return MakeError(NotAFieldRow(FieldRow.AsNumber()));
+		}
+
+		if (bIsVar)
+		{
+			Storage.AddColumn<FVerseIsVarTag>(FieldRow);
+		}
+		else
+		{
+			Storage.RemoveColumns<FVerseIsVarTag>(FieldRow);
+		}
+		return MakeValue();
+	}
+
+	TValueOrError<void, UE::UnifiedError::FError> SetFieldFinal(ICoreProvider& Storage, RowHandle FieldRow, bool bIsFinal)
+	{
+		if (!IsFieldRow(Storage, FieldRow))
+		{
+			return MakeError(NotAFieldRow(FieldRow.AsNumber()));
+		}
+
+		if (bIsFinal)
+		{
+			Storage.AddColumn<FVerseIsFinalTag>(FieldRow);
+		}
+		else
+		{
+			Storage.RemoveColumns<FVerseIsFinalTag>(FieldRow);
+		}
+		return MakeValue();
+	}
+
+	TValueOrError<EVerseAccessLevel, UE::UnifiedError::FError> GetFieldAccess(const ICoreProvider& Storage, RowHandle FieldRow, EVerseFieldAccessVerb Verb)
+	{
+		if (!IsFieldRow(Storage, FieldRow))
+		{
+			return MakeError(NotAFieldRow(FieldRow.AsNumber()));
+		}
+
+		// Checked first so a let-bound field costs no archetype walk.
+		if (Verb == EVerseFieldAccessVerb::Write && !IsFieldVar(Storage, FieldRow))
+		{
+			return MakeError(FieldNotVar(FieldRow.AsNumber()));
+		}
+
+		return MakeValue(FindFieldDeclaration(Storage, FieldRow, Verb).AuthoredAccess.Get(EVerseAccessLevel::Public));
+	}
+
+	TValueOrError<void, UE::UnifiedError::FError> SetFieldAccess(
+		ICoreProvider& Storage, RowHandle FieldRow, EVerseFieldAccessVerb Verb, EVerseAccessLevel NewAccess)
+	{
+		if (!IsFieldRow(Storage, FieldRow))
+		{
+			return MakeError(NotAFieldRow(FieldRow.AsNumber()));
+		}
+
+		if (Verb == EVerseFieldAccessVerb::Write && !IsFieldVar(Storage, FieldRow))
+		{
+			return MakeError(FieldNotVar(FieldRow.AsNumber()));
+		}
+
+		if (!IsFieldDeclaredHere(Storage, FieldRow))
+		{
+			return MakeError(FieldNotDeclaredHere(FieldRow.AsNumber()));
+		}
+
+		Private::WriteAuthoredFieldAccess(Storage, FieldRow, Verb, NewAccess);
+		return MakeValue();
+	}
+
+	TValueOrError<FTedsRowHandle, UE::UnifiedError::FError> GetFieldOwnerRow(const ICoreProvider& Storage, RowHandle FieldRow)
+	{
+		if (!IsFieldRow(Storage, FieldRow))
+		{
+			return MakeError(NotAFieldRow(FieldRow.AsNumber()));
+		}
+
+		const RelationTypeHandle VerseFieldOfHandle = Storage.FindRelationType(VerseFieldOfRelationName);
+		if (VerseFieldOfHandle == InvalidRelationTypeHandle)
+		{
+			return MakeValue(FTedsRowHandle{});
+		}
+
+		const RowHandle OwnerRow = Storage.GetRelationObject(VerseFieldOfHandle, FieldRow);
+		return MakeValue(Storage.IsRowAssigned(OwnerRow) ? OwnerRow : InvalidRowHandle);
+	}
+
+	TValueOrError<FTedsRowHandle, UE::UnifiedError::FError> GetFieldValueRow(const ICoreProvider& Storage, RowHandle FieldRow)
+	{
+		if (!IsFieldRow(Storage, FieldRow))
+		{
+			return MakeError(NotAFieldRow(FieldRow.AsNumber()));
+		}
+
+		const RelationTypeHandle VerseFieldValueOfHandle = Storage.FindRelationType(VerseFieldValueOfRelationName);
+		if (VerseFieldValueOfHandle == InvalidRelationTypeHandle)
+		{
+			return MakeValue(FTedsRowHandle{});
+		}
+
+		const RowHandle ValueRow = Storage.GetRelationSubject(VerseFieldValueOfHandle, FieldRow);
+		return MakeValue(Storage.IsRowAssigned(ValueRow) ? ValueRow : InvalidRowHandle);
+	}
+
+	TValueOrError<FName, UE::UnifiedError::FError> SetFieldValueName(ICoreProvider& Storage, RowHandle FieldRow, FName NewName)
+	{
+		if (!IsFieldRow(Storage, FieldRow))
+		{
+			return MakeError(NotAFieldRow(FieldRow.AsNumber()));
+		}
+
+		FObjectValueNameColumn* ValueNameColumn = Storage.GetColumn<FObjectValueNameColumn>(FieldRow);
+		if (ValueNameColumn == nullptr)
+		{
+			return MakeError(NoValueName(FieldRow.AsNumber()));
+		}
+
+		const FName PreviousName = ValueNameColumn->ObjectValueName;
+		ValueNameColumn->ObjectValueName = NewName;
+		return MakeValue(PreviousName);
+	}
+
+	int32 RemoveFieldRowsOwnedBy(ICoreProvider& Storage, RowHandle OwnerRow)
+	{
+		if (!Storage.IsRowAssigned(OwnerRow))
+		{
+			return 0;
+		}
+
+		const RelationTypeHandle VerseFieldOfHandle = Storage.FindRelationType(VerseFieldOfRelationName);
+		if (VerseFieldOfHandle == InvalidRelationTypeHandle)
+		{
+			return 0;
+		}
+
+		// Collect first so the relation isn't mutated while it is being iterated.
+		TArray<RowHandle, TInlineAllocator<8>> FieldRows;
+		Storage.ForEachRelationSubject(VerseFieldOfHandle, OwnerRow,
+			[&FieldRows](RowHandle FieldRow)
+			{
+				FieldRows.Add(FieldRow);
+			});
+		for (const RowHandle FieldRow : FieldRows)
+		{
+			Storage.RemoveRow(FieldRow);
+		}
+		return FieldRows.Num();
 	}
 
 	void OnObjectsReinstancedForVerseRows(const TMap<UObject*, UObject*>& OldToNewMap)
@@ -566,4 +810,152 @@ namespace UE::EntityEditor::VerseFields
 			// Field row is NOT removed; VerseFieldOf parent link is NOT touched.
 		}
 	}
+
+	RelationTypeHandle FindFieldValueOfRelationType(const ICoreProvider& Storage)
+	{
+		return Storage.FindRelationType(VerseFieldValueOfRelationName);
+	}
+
+	FFieldDeclaration FindFieldDeclaration(const ICoreProvider& Storage, RowHandle FieldRow, EVerseFieldAccessVerb Verb)
+	{
+		const TValueOrError<FTedsRowHandle, UE::UnifiedError::FError> ValueRowResult = GetFieldValueRow(Storage, FieldRow);
+		if (ValueRowResult.HasError())
+		{
+			return FFieldDeclaration{};
+		}
+
+		const RowHandle ValueRow = RowHandle(ValueRowResult.GetValue());
+		const FTypedElementUObjectColumn* ObjectColumn = ValueRow != InvalidRowHandle
+			? Storage.GetColumn<FTypedElementUObjectColumn>(ValueRow)
+			: nullptr;
+		const UObject* DeclaringObject = ObjectColumn != nullptr ? ObjectColumn->Object.Get() : nullptr;
+		if (DeclaringObject == nullptr)
+		{
+			// Empty fields can still have an explicit policy.
+			const TOptional<EVerseAccessLevel> Authored = Private::FindAuthoredFieldAccess(Storage, FieldRow, Verb);
+			return Authored.IsSet()
+				? FFieldDeclaration{ .Row = FieldRow, .AuthoredAccess = Authored }
+				: FFieldDeclaration{};
+		}
+
+		// The first object up the archetype chain that declares the field is the only authority: its
+		// registered row's column wins, an unregistered declaration supplies only its serialized Read
+		// specifier, and nothing above the declaration is consulted.
+		RowHandle DeclaringFieldRow = FieldRow;
+		const ICompatibilityProvider* Compatibility = nullptr;
+		for (int32 Depth = 0; !IsFieldDeclaredHere(*DeclaringObject); ++Depth)
+		{
+			if (Depth == VerseFieldMaxArchetypeDepth)
+			{
+				UE_LOGF(LogVerseFieldsAPI, Warning,
+					"FindFieldDeclaration: archetype chain from Field row %" UINT64_FMT " exceeded %d links; treating the field as undeclared.",
+					FieldRow.AsNumber(), VerseFieldMaxArchetypeDepth);
+				return FFieldDeclaration{};
+			}
+
+			if (Compatibility == nullptr)
+			{
+				Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+				if (Compatibility == nullptr)
+				{
+					return FFieldDeclaration{};
+				}
+			}
+
+			const UObject* Archetype = DeclaringObject->GetArchetype();
+			if (Archetype == nullptr || Archetype == DeclaringObject)
+			{
+				return FFieldDeclaration{};
+			}
+
+			const RowHandle ArchetypeValueRow = Compatibility->FindRowWithCompatibleObject(Archetype);
+			DeclaringObject = Archetype;
+			DeclaringFieldRow = ArchetypeValueRow != InvalidRowHandle
+				? FindFieldRowForValue(Storage, ArchetypeValueRow)
+				: InvalidRowHandle;
+		}
+
+		if (DeclaringFieldRow != InvalidRowHandle)
+		{
+			return FFieldDeclaration{
+				.Row = DeclaringFieldRow,
+				.AuthoredAccess = Private::FindAuthoredFieldAccess(Storage, DeclaringFieldRow, Verb) };
+		}
+		if (Verb != EVerseFieldAccessVerb::Read)
+		{
+			return FFieldDeclaration{};
+		}
+
+		FFieldDeclaration Declaration{ .Object = DeclaringObject };
+		if (const UBaseVerseSubobject* Subobject = Cast<UBaseVerseSubobject>(DeclaringObject))
+		{
+			Declaration.AuthoredAccess = UE::AccessSpecifier::GetOwningFieldAccessSpecifier(Subobject).GetAccess();
+		}
+		return Declaration;
+	}
+
+#if WITH_AUTOMATION_WORKER
+	namespace Private
+	{
+		RowHandle AddFieldRowForTesting(
+			ICoreProvider& Storage, const UScriptStruct* KindTag, RowHandle OwnerRow, RowHandle ValueRow, FName ValueName)
+		{
+			const TableHandle FieldTable = Storage.FindTable(FieldTableName);
+			const RelationTypeHandle VerseFieldOfHandle = Storage.FindRelationType(VerseFieldOfRelationName);
+			const RelationTypeHandle VerseFieldValueOfHandle = Storage.FindRelationType(VerseFieldValueOfRelationName);
+			if (FieldTable == InvalidTableHandle || VerseFieldOfHandle == InvalidRelationTypeHandle || VerseFieldValueOfHandle == InvalidRelationTypeHandle)
+			{
+				return InvalidRowHandle;
+			}
+
+			// Checked up front so a bad handle can't leave a half-built Field row behind.
+			if ((OwnerRow != InvalidRowHandle && !Storage.IsRowAssigned(OwnerRow))
+				|| (ValueRow != InvalidRowHandle && !Storage.IsRowAssigned(ValueRow)))
+			{
+				return InvalidRowHandle;
+			}
+
+			const RowHandle FieldRow = Storage.AddRow(FieldTable);
+			Storage.AddColumn(FieldRow, KindTag);
+			Storage.AddColumn(FieldRow, FObjectValueNameColumn{ .ObjectValueName = ValueName });
+
+			if (OwnerRow != InvalidRowHandle)
+			{
+				Storage.CreateRelation(VerseFieldOfHandle, FieldRow, OwnerRow);
+			}
+			if (ValueRow != InvalidRowHandle)
+			{
+				Storage.CreateRelation(VerseFieldValueOfHandle, ValueRow, FieldRow);
+			}
+			return FieldRow;
+		}
+	}
+
+	TOptional<EVerseAccessLevel> FindAuthoredFieldAccessForTesting(const ICoreProvider& Storage, RowHandle FieldRow, EVerseFieldAccessVerb Verb)
+	{
+		return Private::FindAuthoredFieldAccess(Storage, FieldRow, Verb);
+	}
+
+	TValueOrError<void, UE::UnifiedError::FError> SetAuthoredFieldAccessForTesting(
+		ICoreProvider& Storage, RowHandle FieldRow, EVerseFieldAccessVerb Verb, TOptional<EVerseAccessLevel> Access)
+	{
+		if (!IsFieldRow(Storage, FieldRow))
+		{
+			return MakeError(NotAFieldRow(FieldRow.AsNumber()));
+		}
+
+		Private::WriteAuthoredFieldAccess(Storage, FieldRow, Verb, Access);
+		return MakeValue();
+	}
+
+	RowHandle AddEntityFieldRowForTesting(ICoreProvider& Storage, RowHandle OwnerRow, RowHandle ValueRow, FName ValueName)
+	{
+		return Private::AddFieldRowForTesting(Storage, FTedsEntityFieldTag::StaticStruct(), OwnerRow, ValueRow, ValueName);
+	}
+
+	RowHandle AddComponentFieldRowForTesting(ICoreProvider& Storage, RowHandle OwnerRow, RowHandle ValueRow, FName ValueName)
+	{
+		return Private::AddFieldRowForTesting(Storage, FTedsComponentFieldTag::StaticStruct(), OwnerRow, ValueRow, ValueName);
+	}
+#endif // WITH_AUTOMATION_WORKER
 }

@@ -21,10 +21,7 @@
 #include "UObject/Object.h"
 #include "Verse/VersePathRegistry.h"
 #include "VerseFields/VerseFieldsAPI.h"
-#include "VerseFields/VerseFieldsColumns.h"
-#include "VerseFields/VerseFieldsRelations.h"
 #include "VerseVM/VVMVerseAccessSpecifier.h"
-#include "VerseVM/VVMVerseSubobjectBase.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTedsVerseAccess, Log, All);
 
@@ -113,6 +110,19 @@ namespace
 		case EAccessResult::Hidden: return TEXT("Hidden");
 		}
 		return TEXT("?");
+	}
+
+	UE::EntityEditor::VerseFields::EVerseFieldAccessVerb ToFieldAccessVerb(UE::Editor::DataStorage::EVerseAccessVerb Verb)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		switch (Verb)
+		{
+		case EVerseAccessVerb::Read: return UE::EntityEditor::VerseFields::EVerseFieldAccessVerb::Read;
+		case EVerseAccessVerb::Write: return UE::EntityEditor::VerseFields::EVerseFieldAccessVerb::Write;
+		case EVerseAccessVerb::Construct: return UE::EntityEditor::VerseFields::EVerseFieldAccessVerb::Construct;
+		}
+		return UE::EntityEditor::VerseFields::EVerseFieldAccessVerb::Read;
 	}
 
 	// Walk up via GetRelationObject(VersePathChildOf); returns the first row for which Predicate is true.
@@ -511,63 +521,6 @@ UE::Editor::DataStorage::FVerseAccessResult UTedsVersePathRegistryFactory::FAcce
 	return Combine(Phase2Declared, Phase3Value);
 }
 
-bool UTedsVersePathRegistryFactory::FAccessProviderImpl::HasFieldAccessColumnForVerb(
-	const ICoreProvider& Storage,
-	RowHandle Row,
-	EAccessVerb Verb)
-{
-	switch (Verb)
-	{
-	case EAccessVerb::Read: return Storage.HasColumns<FVerseReadAccessColumn>(Row);
-	case EAccessVerb::Write: return Storage.HasColumns<FVerseWriteAccessColumn>(Row);
-	case EAccessVerb::Construct: return Storage.HasColumns<FVerseConstructorAccessColumn>(Row);
-	}
-	return false;
-}
-
-TOptional<EVerseAccessLevel> UTedsVersePathRegistryFactory::FAccessProviderImpl::ReadLevelFromSource(
-	ICoreProvider& Storage,
-	const FFieldAccessSource& Source,
-	EAccessVerb Verb)
-{
-	using namespace UE::Editor::DataStorage;
-
-	if (Source.Row != InvalidRowHandle)
-	{
-		switch (Verb)
-		{
-		case EAccessVerb::Read:
-			if (const FVerseReadAccessColumn* Column = Storage.GetColumn<FVerseReadAccessColumn>(Source.Row))
-			{
-				return Column->ReadAccess;
-			}
-			break;
-
-		case EAccessVerb::Write:
-			if (const FVerseWriteAccessColumn* Column = Storage.GetColumn<FVerseWriteAccessColumn>(Source.Row))
-			{
-				return Column->WriteAccess;
-			}
-			break;
-
-		case EAccessVerb::Construct:
-			if (const FVerseConstructorAccessColumn* Column = Storage.GetColumn<FVerseConstructorAccessColumn>(Source.Row))
-			{
-				return Column->ConstructorAccess;
-			}
-			break;
-		}
-		return TOptional<EVerseAccessLevel>{};
-	}
-
-	// FindFieldAccessSource only sets Object for an unregistered Read declaration.
-	if (Source.Object != nullptr)
-	{
-		return Source.ObjectSpecifier.GetAccess();
-	}
-	return TOptional<EVerseAccessLevel>{};
-}
-
 TOptional<EVerseAccessLevel> UTedsVersePathRegistryFactory::FAccessProviderImpl::GetFieldAccessLevel(
 	ICoreProvider& Storage,
 	RowHandle FieldRow,
@@ -580,90 +533,11 @@ TOptional<EVerseAccessLevel> UTedsVersePathRegistryFactory::FAccessProviderImpl:
 		return TOptional<EVerseAccessLevel>{};
 	}
 	// Write is meaningless on a let-bound field; same gate CheckFieldAccess applies before resolving.
-	if (Verb == EAccessVerb::Write && !Storage.HasColumns<FVerseIsVarTag>(FieldRow))
+	if (Verb == EAccessVerb::Write && !UE::EntityEditor::VerseFields::IsFieldVar(Storage, FieldRow))
 	{
 		return TOptional<EVerseAccessLevel>{};
 	}
-	return ReadLevelFromSource(Storage, FindFieldAccessSource(Storage, FieldRow, Verb), Verb);
-}
-
-UTedsVersePathRegistryFactory::FAccessProviderImpl::FFieldAccessSource
-UTedsVersePathRegistryFactory::FAccessProviderImpl::FindFieldAccessSource(
-	ICoreProvider& Storage,
-	RowHandle FieldRow,
-	EAccessVerb Verb) const
-{
-	using namespace UE::Editor::DataStorage;
-
-	const RelationTypeHandle ValueRelation =
-		Storage.FindRelationType(UE::EntityEditor::VerseFields::VerseFieldValueOfRelationName);
-	const RowHandle ValueRow = ValueRelation != InvalidRelationTypeHandle
-		? Storage.GetRelationSubject(ValueRelation, FieldRow)
-		: InvalidRowHandle;
-	const FTypedElementUObjectColumn* ObjectColumn = Storage.IsRowAssigned(ValueRow)
-		? Storage.GetColumn<FTypedElementUObjectColumn>(ValueRow)
-		: nullptr;
-	const UObject* DeclaringObject = ObjectColumn != nullptr ? ObjectColumn->Object.Get() : nullptr;
-	if (DeclaringObject == nullptr)
-	{
-		// Empty fields can still have an explicit policy.
-		return HasFieldAccessColumnForVerb(Storage, FieldRow, Verb)
-			? FFieldAccessSource{ .Row = FieldRow }
-			: FFieldAccessSource{};
-	}
-
-	// The first object up the archetype chain that declares the field is the only authority: its
-	// registered row's column wins, an unregistered declaration supplies only its serialized Read
-	// specifier, and nothing above the declaration is consulted.
-	RowHandle DeclaringFieldRow = FieldRow;
-	const ICompatibilityProvider* Compatibility = nullptr;
-	for (int32 Depth = 0; !UE::EntityEditor::VerseFields::IsFieldDeclaredHere(*DeclaringObject); ++Depth)
-	{
-		if (Depth == VersePathMaxAncestorDepth)
-		{
-			UE_LOGF(LogTedsVerseAccess, Warning,
-				"FindFieldAccessSource: archetype chain from Field row %" UINT64_FMT " exceeded %d links; treating the field as undeclared.",
-				FieldRow.AsNumber(), VersePathMaxAncestorDepth);
-			return FFieldAccessSource{};
-		}
-
-		if (Compatibility == nullptr)
-		{
-			Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
-			if (Compatibility == nullptr)
-			{
-				return FFieldAccessSource{};
-			}
-		}
-
-		const UObject* Archetype = DeclaringObject->GetArchetype();
-		if (Archetype == nullptr || Archetype == DeclaringObject)
-		{
-			return FFieldAccessSource{};
-		}
-
-		const RowHandle ArchetypeValueRow = Compatibility->FindRowWithCompatibleObject(Archetype);
-		DeclaringObject = Archetype;
-		DeclaringFieldRow = ArchetypeValueRow != InvalidRowHandle
-			? UE::EntityEditor::VerseFields::FindFieldRowForValue(Storage, ArchetypeValueRow)
-			: InvalidRowHandle;
-	}
-
-	if (DeclaringFieldRow != InvalidRowHandle)
-	{
-		return FFieldAccessSource{ .Row = DeclaringFieldRow };
-	}
-	if (Verb != EAccessVerb::Read)
-	{
-		return FFieldAccessSource{};
-	}
-
-	FFieldAccessSource Source{ .Object = DeclaringObject };
-	if (const UBaseVerseSubobject* Subobject = Cast<UBaseVerseSubobject>(DeclaringObject))
-	{
-		Source.ObjectSpecifier = UE::AccessSpecifier::GetOwningFieldAccessSpecifier(Subobject);
-	}
-	return Source;
+	return UE::EntityEditor::VerseFields::FindFieldDeclaration(Storage, FieldRow, ToFieldAccessVerb(Verb)).AuthoredAccess;
 }
 
 UE::Editor::DataStorage::EAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckFieldAccess(
@@ -677,7 +551,7 @@ UE::Editor::DataStorage::EAccessResult UTedsVersePathRegistryFactory::FAccessPro
 	// Non-var fields are not writable at all. Var-ness describes the field being asked about, so it
 	// is read off FieldRow rather than off whatever row supplies the level, and it is checked first
 	// so a let-bound field costs no archetype resolution.
-	if (Verb == EAccessVerb::Write && !Storage.HasColumns<FVerseIsVarTag>(FieldRow))
+	if (Verb == EAccessVerb::Write && !UE::EntityEditor::VerseFields::IsFieldVar(Storage, FieldRow))
 	{
 		return EAccessResult::Hidden;
 	}
@@ -688,17 +562,17 @@ UE::Editor::DataStorage::EAccessResult UTedsVersePathRegistryFactory::FAccessPro
 		return EAccessResult::Hidden;
 	}
 
-	const FFieldAccessSource Source = FindFieldAccessSource(Storage, FieldRow, Verb);
-	const EVerseAccessLevel FieldVerseAccessLevel =
-		ReadLevelFromSource(Storage, Source, Verb).Get(EVerseAccessLevel::Public);
+	const UE::EntityEditor::VerseFields::FFieldDeclaration Source =
+		UE::EntityEditor::VerseFields::FindFieldDeclaration(Storage, FieldRow, ToFieldAccessVerb(Verb));
+	const EVerseAccessLevel FieldVerseAccessLevel = Source.AuthoredAccess.Get(EVerseAccessLevel::Public);
 
 	const UObject* DeclaringObject = Source.Object;
 	if (Source.Row != InvalidRowHandle)
 	{
-		const RelationTypeHandle FieldOf = Storage.FindRelationType(UE::EntityEditor::VerseFields::VerseFieldOfRelationName);
-		const RowHandle OwnerRow = FieldOf != InvalidRelationTypeHandle
-			? Storage.GetRelationObject(FieldOf, Source.Row) : InvalidRowHandle;
-		const FTypedElementUObjectColumn* OwnerColumn = Storage.IsRowAssigned(OwnerRow)
+		const TValueOrError<FTedsRowHandle, UE::UnifiedError::FError> OwnerRowResult =
+			UE::EntityEditor::VerseFields::GetFieldOwnerRow(Storage, Source.Row);
+		const RowHandle OwnerRow = OwnerRowResult.HasValue() ? RowHandle(OwnerRowResult.GetValue()) : InvalidRowHandle;
+		const FTypedElementUObjectColumn* OwnerColumn = OwnerRow != InvalidRowHandle
 			? Storage.GetColumn<FTypedElementUObjectColumn>(OwnerRow) : nullptr;
 		DeclaringObject = OwnerColumn != nullptr ? OwnerColumn->Object.Get() : nullptr;
 	}
@@ -817,9 +691,8 @@ UE::Editor::DataStorage::FVerseAccessResult UTedsVersePathRegistryFactory::FAcce
 {
 	using namespace UE::Editor::DataStorage;
 
-	// VerseFieldValueOf direction: Value=Subject, Field=Object. Handle checked as in
-	// FindFieldAccessSource; the factory that registers it may not have run.
-	const RelationTypeHandle ValueRelation = Storage.FindRelationType(UE::EntityEditor::VerseFields::VerseFieldValueOfRelationName);
+	// VerseFieldValueOf direction: Value=Subject, Field=Object. The relation may be unregistered if its factory has not run.
+	const RelationTypeHandle ValueRelation = UE::EntityEditor::VerseFields::FindFieldValueOfRelationType(Storage);
 	if (ValueRelation == InvalidRelationTypeHandle)
 	{
 		// No relation, so no value to gate against on this phase.
@@ -1103,8 +976,7 @@ UE::Editor::DataStorage::FVerseAccessResult UTedsVersePathRegistryFactory::FAcce
 	}
 	
 	// Branch 1: entity/component field rows.
-	if (Storage.HasColumns<FTedsEntityFieldTag>(TargetRow) ||
-		Storage.HasColumns<FTedsComponentFieldTag>(TargetRow))
+	if (UE::EntityEditor::VerseFields::IsFieldRow(Storage, TargetRow))
 	{
 		if (bLog)
 		{

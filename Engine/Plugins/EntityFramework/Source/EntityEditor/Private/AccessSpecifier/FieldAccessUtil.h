@@ -21,8 +21,8 @@ namespace UE::EntityEditor::AccessSpecifier
 	/** Which Field-row access column an operation targets. */
 	enum class EFieldAccessVerb : uint8
 	{
-		Read,  // FVerseReadAccessColumn; edits mirror UBaseVerseSubobject::VerseAccessibility
-		Write, // FVerseWriteAccessColumn; TEDS only (no serialized home yet)
+		Read,  // Authored read access; edits mirror UBaseVerseSubobject::VerseAccessibility
+		Write, // Authored write access; TEDS only (no serialized home yet)
 	};
 
 	/** One selected value object paired with its owning Field row. */
@@ -54,7 +54,7 @@ namespace UE::EntityEditor::AccessSpecifier
 		TConstArrayView<FFieldAccessTarget> Targets,
 		EFieldAccessVerb Verb);
 
-	/** True when every target's Field row carries FVerseIsVarTag (write access only applies to var fields). */
+	/** True when every target's Field row is var (IsFieldVar; write access only applies to var fields). */
 	bool AllTargetsAreVar(
 		UE::Editor::DataStorage::ICoreProvider& Storage,
 		TConstArrayView<FFieldAccessTarget> Targets);

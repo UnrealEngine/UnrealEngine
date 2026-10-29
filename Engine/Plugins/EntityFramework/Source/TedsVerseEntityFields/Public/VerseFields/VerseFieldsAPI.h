@@ -2,10 +2,18 @@
 
 #pragma once
 
-
+#include "Containers/Map.h"
 #include "DataStorage/CommonTypes.h"
 #include "DataStorage/Handles.h"
+#include "Experimental/UnifiedError/UnifiedError.h"
+#include "Misc/Build.h"
+#include "Misc/Optional.h"
+#include "Templates/SharedPointer.h"
+#include "Templates/ValueOrError.h"
+#include "UObject/NameTypes.h"
+#include "VerseVM/VVMVerseAccessSpecifier.h"
 
+class ITransactionObjectAnnotation;
 class UClass;
 class UObject;
 
@@ -17,9 +25,25 @@ namespace UE::Editor::DataStorage
 	struct IQueryContext;
 }
 
+// Errors returned by the Verse field functions below.
+UE_DECLARE_ERROR_MODULE(UE_API, UE::EntityEditor::VerseFields);
+UE_DECLARE_ERROR(UE_API, UE::EntityEditor::VerseFields, 1, NotAFieldRow, "Row {Row} is not an assigned Verse field row.", (uint64, Row, 0));
+UE_DECLARE_ERROR(UE_API, UE::EntityEditor::VerseFields, 2, FieldNotDeclaredHere,
+	"Field row {Row} doesn't declare its Verse field, so an access level can't be authored on it.", (uint64, Row, 0));
+UE_DECLARE_ERROR(UE_API, UE::EntityEditor::VerseFields, 3, NoValueName, "Field row {Row} has no value name.", (uint64, Row, 0));
+UE_DECLARE_ERROR(UE_API, UE::EntityEditor::VerseFields, 4, FieldNotVar, "Field row {Row} is let-bound, so it has no write access.", (uint64, Row, 0));
+
 namespace UE::EntityEditor::VerseFields
 {
 	using UE::Editor::DataStorage::RowHandle;
+
+	/** Which access specifier of a Verse field is being addressed. */
+	enum class EVerseFieldAccessVerb : uint8
+	{
+		Read,
+		Write,
+		Construct,
+	};
 
 	/**
 	 * Returns true when the teds.VerseEntityFields.Enable CVar is non-zero. External callers
@@ -34,7 +58,7 @@ namespace UE::EntityEditor::VerseFields
 	 * Returns the Field row on success
 	 * InvalidRowHandle when the CVar is disabled or when ParentEntityRow / EntityRow is unassigned.
 	 */
-	UE_API RowHandle FindOrCreateEntityFieldRow(
+	UE_INTERNAL UE_API RowHandle FindOrCreateEntityFieldRow(
 		UE::Editor::DataStorage::ICoreProvider& DataStorage,
 		RowHandle ParentEntityRow,
 		RowHandle EntityRow,
@@ -45,7 +69,7 @@ namespace UE::EntityEditor::VerseFields
 	 * Processor-callback overload: called from within an IQueryContext.
 	 * Cross-row work is dispatched via IQueryContext::PushCommand.
 	 */
-	UE_API RowHandle FindOrCreateEntityFieldRow(
+	UE_INTERNAL UE_API RowHandle FindOrCreateEntityFieldRow(
 		UE::Editor::DataStorage::IQueryContext& Context,
 		RowHandle ParentEntityRow,
 		RowHandle EntityRow,
@@ -53,7 +77,7 @@ namespace UE::EntityEditor::VerseFields
 		FName EntityFName);
 
 	/** Find or create a Field row representing a verse component. */
-	UE_API RowHandle FindOrCreateComponentFieldRow(
+	UE_INTERNAL UE_API RowHandle FindOrCreateComponentFieldRow(
 		UE::Editor::DataStorage::ICoreProvider& DataStorage,
 		RowHandle ParentEntityRow,
 		RowHandle ComponentRow,
@@ -61,7 +85,7 @@ namespace UE::EntityEditor::VerseFields
 		FName ComponentFName);
 
 	/** Processor-callback overload. */
-	UE_API RowHandle FindOrCreateComponentFieldRow(
+	UE_INTERNAL UE_API RowHandle FindOrCreateComponentFieldRow(
 		UE::Editor::DataStorage::IQueryContext& Context,
 		RowHandle ParentEntityRow,
 		RowHandle ComponentRow,
@@ -75,7 +99,7 @@ namespace UE::EntityEditor::VerseFields
 	 * the CVar is disabled, ValueRow is unassigned, or no Field row is linked.
 	 */
 	UE_API RowHandle FindFieldRowForValue(
-		UE::Editor::DataStorage::ICoreProvider& Storage,
+		const UE::Editor::DataStorage::ICoreProvider& Storage,
 		RowHandle ValueRow);
 
 	/**
@@ -101,6 +125,79 @@ namespace UE::EntityEditor::VerseFields
 		UE::Editor::DataStorage::ICoreProvider& Storage,
 		RowHandle FieldRow);
 
+	/** True when Row is a Field row for a verse entity sub-entity or a verse component. */
+	UE_INTERNAL UE_API bool IsFieldRow(
+		const UE::Editor::DataStorage::ICoreProvider& Storage,
+		RowHandle Row);
+
+	/** True when the field is var-bound (mutable). False for let-bound fields. Only Field rows carry the var tag, so any other row is also false. */
+	UE_INTERNAL UE_API bool IsFieldVar(
+		const UE::Editor::DataStorage::ICoreProvider& Storage,
+		RowHandle FieldRow);
+
+	/** True when the field's binding is final. False for overridable fields. Only Field rows carry the final tag, so any other row is also false. */
+	UE_INTERNAL UE_API bool IsFieldFinal(
+		const UE::Editor::DataStorage::ICoreProvider& Storage,
+		RowHandle FieldRow);
+
+	/** Marks the field var-bound or let-bound. Returns an error when FieldRow is not an assigned Field row. */
+	UE_INTERNAL UE_API TValueOrError<void, UE::UnifiedError::FError> SetFieldVar(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		RowHandle FieldRow,
+		bool bIsVar);
+
+	/** Marks the field final or overridable. Returns an error when FieldRow is not an assigned Field row. */
+	UE_INTERNAL UE_API TValueOrError<void, UE::UnifiedError::FError> SetFieldFinal(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		RowHandle FieldRow,
+		bool bIsFinal);
+
+	/**
+	 * The field's access level for Verb, taken from where the field is declared, and Public when nothing authors one. Returns an error when
+	 * FieldRow is not a Field row, or FieldNotVar for Write on a let-bound field.
+	 */
+	UE_INTERNAL UE_API TValueOrError<EVerseAccessLevel, UE::UnifiedError::FError> GetFieldAccess(
+		const UE::Editor::DataStorage::ICoreProvider& Storage,
+		RowHandle FieldRow,
+		EVerseFieldAccessVerb Verb);
+
+	/**
+	 * Sets the field's access level (public, private, ...) for Verb. Returns an error when FieldRow is not a Field row, for Write on a
+	 * let-bound field, or when it doesn't declare its Verse field, such as an inherited field, since only the declaration can set it.
+	 */
+	UE_INTERNAL UE_API TValueOrError<void, UE::UnifiedError::FError> SetFieldAccess(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		RowHandle FieldRow,
+		EVerseFieldAccessVerb Verb,
+		EVerseAccessLevel NewAccess);
+
+	/** The entity row that owns FieldRow (the VerseFieldOf object), invalid when it has none. Returns an error when FieldRow is not a Field row. */
+	UE_INTERNAL UE_API TValueOrError<FTedsRowHandle, UE::UnifiedError::FError> GetFieldOwnerRow(
+		const UE::Editor::DataStorage::ICoreProvider& Storage,
+		RowHandle FieldRow);
+
+	/**
+	 * The row holding FieldRow's value object (the VerseFieldValueOf subject), invalid when it has none. Returns an error when FieldRow is
+	 * not a Field row.
+	 */
+	UE_INTERNAL UE_API TValueOrError<FTedsRowHandle, UE::UnifiedError::FError> GetFieldValueRow(
+		const UE::Editor::DataStorage::ICoreProvider& Storage,
+		RowHandle FieldRow);
+
+	/**
+	 * Replaces the name the value object had when FieldRow adopted it, used to re-match the field after
+	 * reinstancing. Returns the previous name so the caller can roll back.
+	 */
+	UE_INTERNAL UE_API TValueOrError<FName, UE::UnifiedError::FError> SetFieldValueName(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		RowHandle FieldRow,
+		FName NewName);
+
+	/** Removes every Field row owned by OwnerRow. Returns how many were removed, 0 when OwnerRow is unassigned. */
+	UE_INTERNAL UE_API int32 RemoveFieldRowsOwnedBy(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		RowHandle OwnerRow);
+
 	/**
 	 * Dispatched once per reinstancing pass from verse::entity::OnObjectsReInstantiated.
 	 * Transfers entity-side relations from old rows onto new rows. No-op when CVar disabled.
@@ -118,12 +215,74 @@ namespace UE::EntityEditor::VerseFields
 		RowHandle ValueRow);
 
 	/**
-	 * The row-mapping domain used to track Field rows that are pending reinstancing adoption.
-	 * Populated by AddPendingFieldRow; consumed by ClaimPendingFieldRow and the ESQ cleanup
-	 * processor. Key = reserved/new RowHandle; Value = Field RowHandle.
+	 * The VerseFieldValueOf relation type (Subject = value row, Object = Field row). Module-level Verse instances also use it to link their value
+	 * straight to a VersePath declaration row, which is not a Field row. For those links, for caching the handle for query callbacks, or for
+	 * reading a link whose value row is unassigned; prefer the functions above otherwise. InvalidRelationTypeHandle when it is not registered.
 	 */
-	UE_API extern const FName VerseFieldPendingDomain;
+	UE_INTERNAL UE_API UE::Editor::DataStorage::RelationTypeHandle FindFieldValueOfRelationType(
+		const UE::Editor::DataStorage::ICoreProvider& Storage);
 
+	/** Where a field's access is declared: the first object up the value's archetype chain that declares the field. */
+	struct FFieldDeclaration
+	{
+		/** The declaring Field row, when the declaration is registered in TEDS. */
+		RowHandle Row = UE::Editor::DataStorage::InvalidRowHandle;
+
+		/** The declaring object, when the declaration isn't registered. Only found for Read. */
+		const UObject* Object = nullptr;
+
+		/** The access level the declaration authors for the verb, or unset when it authors none. */
+		TOptional<EVerseAccessLevel> AuthoredAccess;
+	};
+
+	/**
+	 * Finds where FieldRow's access for Verb is declared. Empty when no declaration is found. For the access provider, which checks the
+	 * declaring scope as well as the level; use GetFieldAccess otherwise.
+	 */
+	UE_INTERNAL UE_API FFieldDeclaration FindFieldDeclaration(
+		const UE::Editor::DataStorage::ICoreProvider& Storage,
+		RowHandle FieldRow,
+		EVerseFieldAccessVerb Verb);
+
+#if WITH_EDITOR
+	/**
+	 * Undo support for the Field row of a verse::entity or verse::component, whose state lives in TEDS where transactions don't record it.
+	 * Return this from FactoryTransactionAnnotation, with a null ValueObject for the default instance, and pass it back from PostEditUndo.
+	 */
+	UE_INTERNAL UE_API TSharedPtr<ITransactionObjectAnnotation> MakeFieldTransactionAnnotation(const UObject* ValueObject);
+
+	/** Puts ValueObject's Field row back to the state Annotation captured. Annotation must come from MakeFieldTransactionAnnotation. */
+	UE_INTERNAL UE_API void RestoreFieldTransactionAnnotation(const UObject& ValueObject, const ITransactionObjectAnnotation& Annotation);
+#endif // WITH_EDITOR
+
+#if WITH_AUTOMATION_WORKER
+	/** The access level authored on this exact row, without looking up the declaration, for tests. Unset when it has none. */
+	UE_INTERNAL UE_API TOptional<EVerseAccessLevel> FindAuthoredFieldAccessForTesting(
+		const UE::Editor::DataStorage::ICoreProvider& Storage,
+		RowHandle FieldRow,
+		EVerseFieldAccessVerb Verb);
+
+	/** Authors Access on this exact Field row without the declaration check, for tests; unset removes it. Errors when not a Field row. */
+	UE_INTERNAL UE_API TValueOrError<void, UE::UnifiedError::FError> SetAuthoredFieldAccessForTesting(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		RowHandle FieldRow,
+		EVerseFieldAccessVerb Verb,
+		TOptional<EVerseAccessLevel> Access);
+
+	/** Stages a bare entity Field row for tests. Owner and value may be invalid; returns InvalidRowHandle if a given row is unassigned. */
+	UE_INTERNAL UE_API RowHandle AddEntityFieldRowForTesting(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		RowHandle OwnerRow,
+		RowHandle ValueRow,
+		FName ValueName);
+
+	/** Stages a bare component Field row for tests. Same rules as AddEntityFieldRowForTesting. */
+	UE_INTERNAL UE_API RowHandle AddComponentFieldRowForTesting(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		RowHandle OwnerRow,
+		RowHandle ValueRow,
+		FName ValueName);
+#endif // WITH_AUTOMATION_WORKER
 }
 
 #undef UE_API

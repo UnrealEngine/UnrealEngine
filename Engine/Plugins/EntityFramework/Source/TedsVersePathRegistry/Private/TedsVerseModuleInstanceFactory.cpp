@@ -27,7 +27,7 @@
 #include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/UObjectIterator.h"
-#include "VerseFields/VerseFieldsRelations.h"
+#include "VerseFields/VerseFieldsAPI.h"
 #include "VersePathRowUtils.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMVerseClass.h"
@@ -227,7 +227,7 @@ void UTedsVerseModuleInstanceFactory::PostRegister(ICoreProvider& InDataStorage)
 	// Every factory has finished registering by the time PostRegister runs, so the relation registered by
 	// UVerseEntityFieldsFactory::RegisterHierarchies is resolvable now. Resolving it during RegisterQueries would
 	// depend on factory ordering.
-	ValueOfRelation = InDataStorage.FindRelationType(UE::EntityEditor::VerseFields::VerseFieldValueOfRelationName);
+	ValueOfRelation = UE::EntityEditor::VerseFields::FindFieldValueOfRelationType(InDataStorage);
 
 	if (UTedsVersePathRegistryFactory* RegistryFactory = InDataStorage.FindFactory<UTedsVersePathRegistryFactory>())
 	{

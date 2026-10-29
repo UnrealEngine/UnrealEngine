@@ -15,7 +15,6 @@
 #include "Factories/TedsEditorHierarchyFactory.h"
 #include "IVerseAccessSpecifierProvider.h"
 #include "VerseFields/VerseFieldsAPI.h"
-#include "VerseFields/VerseFieldsRelations.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Editor/UnrealEdEngine.h"

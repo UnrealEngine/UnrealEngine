@@ -61,7 +61,6 @@
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "VerseFields/VerseFieldsAPI.h"
-#include "VerseFields/VerseFieldsRelations.h"
 #include "SimulationEntity.h"
 #include "Elements/Columns/TypedElementPackageColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
@@ -633,31 +632,11 @@ FEntityPrefabToolkit::~FEntityPrefabToolkit()
 			{
 				UWorld* PreviewWorld = AdvancedPreviewScene->GetWorld();
 
-				// Look up the VerseFieldOf relation handle once.
-				// Field row = Subject, parent entity row = Object.
-				const RelationTypeHandle VerseFieldOfHandle =
-					Storage->FindRelationType(UE::EntityEditor::VerseFields::VerseFieldOfRelationName);
-
 				// Helper: destroy all Field rows owned by a given entity row, then
 				// remove the entity's own compat row.
-				auto DestroyFieldsAndRemoveEntity = [&](RowHandle EntityRow, auto* EntityActor)
+				auto DestroyFieldsAndRemoveEntity = [Storage, Compat](RowHandle EntityRow, auto* EntityActor)
 				{
-					if (VerseFieldOfHandle != InvalidRelationTypeHandle
-						&& Storage->IsRowAssigned(EntityRow))
-					{
-						// Collect Field rows first to avoid mutating the relation
-						// while iterating it.
-						TArray<RowHandle, TInlineAllocator<8>> FieldRows;
-						Storage->ForEachRelationSubject(VerseFieldOfHandle, EntityRow,
-							[&FieldRows](RowHandle FieldRow)
-							{
-								FieldRows.Add(FieldRow);
-							});
-						for (RowHandle FieldRow : FieldRows) //-V1078
-						{
-							Storage->RemoveRow(FieldRow);
-						}
-					}
+					UE::EntityEditor::VerseFields::RemoveFieldRowsOwnedBy(*Storage, EntityRow);
 					Compat->RemoveCompatibleObjectExplicit(EntityActor);
 				};
 

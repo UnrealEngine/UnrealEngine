@@ -3,6 +3,9 @@
 #pragma once
 
 #include "DataStorage/Handles.h"
+#include "Misc/Optional.h"
+#include "UObject/NameTypes.h"
+#include "VerseFields/VerseFieldsAPI.h"
 
 namespace UE::Editor::DataStorage
 {
@@ -13,8 +16,15 @@ namespace UE::EntityEditor::VerseFields
 {
 	using UE::Editor::DataStorage::RowHandle;
 
-	/** String literal used to construct VerseFieldPendingDomain. Module-internal use only. */
+	/** String literal used to construct VerseFieldPendingDomain. */
 	inline constexpr const TCHAR* VerseFieldPendingDomainStr = TEXT("VerseFieldPending");
+
+	/**
+	 * The row-mapping domain used to track Field rows that are pending reinstancing adoption.
+	 * Populated by AddPendingFieldRow; consumed by ClaimPendingFieldRow and the cleanup processor.
+	 * Key = reserved/new RowHandle; Value = Field RowHandle.
+	 */
+	extern const FName VerseFieldPendingDomain;
 
 	/**
 	 * Registers FieldRow in the pending-reinstancing map keyed by NewRow, and severs the
@@ -37,4 +47,23 @@ namespace UE::EntityEditor::VerseFields
 	RowHandle ClaimPendingFieldRow(
 		UE::Editor::DataStorage::ICoreProvider& Storage,
 		RowHandle NewRow);
+
+	/** Max archetype links followed to find a field's declaration. Guards against cycles. */
+	inline constexpr int32 VerseFieldMaxArchetypeDepth = 64;
+}
+
+namespace UE::EntityEditor::VerseFields::Private
+{
+	/** The access level authored on this exact row, without looking up the declaration. Unset when it has none. */
+	TOptional<EVerseAccessLevel> FindAuthoredFieldAccess(
+		const UE::Editor::DataStorage::ICoreProvider& Storage,
+		RowHandle FieldRow,
+		EVerseFieldAccessVerb Verb);
+
+	/** Authors Access on this exact row without the declaration check; unset removes it. FieldRow must be a Field row. */
+	void WriteAuthoredFieldAccess(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		RowHandle FieldRow,
+		EVerseFieldAccessVerb Verb,
+		const TOptional<EVerseAccessLevel>& Access);
 }

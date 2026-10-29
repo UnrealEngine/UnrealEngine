@@ -34,6 +34,7 @@ private:
 	{
 		TOptional<EVerseAccessLevel> ReadAccess;
 		TOptional<EVerseAccessLevel> WriteAccess;
+		TOptional<EVerseAccessLevel> ConstructAccess;
 		bool bHadVarTag = false;
 		bool bHadFinalTag = false;
 		bool bValid = false;
