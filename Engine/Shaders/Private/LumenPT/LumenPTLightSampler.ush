@@ -4,8 +4,7 @@
 
 #include "../Common.ush"
 #include "../RayTracing/RayTracingCommon.ush"
-
-#define MIN_SAMPLE_WEIGHT 0.0001
+#include "../LightCulling.ush"
 
 void ApplyRayBias(inout FRayDesc Ray, float3 GeometryNormal, float2 RayBias)
 {
@@ -82,11 +81,15 @@ FLightSampler InitLightSampler(float Random)
 }
 
 // Weighted reservoir sampling
-void AddLightSample(inout FLightSampler LightSampler, uint LightIndex, float InvCandidateProbability, float4 Lighting)
+void AddLightSample(inout FLightSampler LightSampler, uint LightIndex, float InvCandidateProbability, float4 Lighting, float MinSampleWeight)
 {
-	float SampleWeight = Luminance(Lighting.xyz);
+	Lighting *= SmoothFalloffMask(Luminance(Lighting.xyz), MinSampleWeight);
 
-	if (SampleWeight > MIN_SAMPLE_WEIGHT)
+	// Perceptual weighting reduces noise in areas with very strong hidden lights
+	float SampleWeight = log2(Luminance(Lighting.xyz) + 1.0);
+
+	// Prevent weights from being flushed to 0 when stored as Float16
+	if (SampleWeight > 0.0001)
 	{
 		const float ReservoirWeight = SampleWeight * InvCandidateProbability;
 		float Tau = LightSampler.WeightSum / (LightSampler.WeightSum + ReservoirWeight);

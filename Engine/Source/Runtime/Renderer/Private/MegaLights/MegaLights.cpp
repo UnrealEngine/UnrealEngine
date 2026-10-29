@@ -68,23 +68,6 @@ static TAutoConsoleVariable<int32> CVarMegaLightsNumSamplesPerPixel(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<float> CVarMegaLightsMinSampleWeight(
-	TEXT("r.MegaLights.MinSampleWeight"),
-	0.001f,
-	TEXT("Determines minimal sample influence on final pixels. Used to skip samples which would have minimal impact to the final image even if light is fully visible."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
-static TAutoConsoleVariable<float> CVarMegaLightsLightAttenuationFalloff(
-	TEXT("r.MegaLights.LightAttenuationFalloff"),
-	0.18f,
-	TEXT("Average base color luminance used for early light culling. Culling is based on potential light energy contribution estimated using light color, falloff and set base color luminance. ")
-	TEXT("Lower values will make light sampling pass faster, but can cause some lights to be cutoff too early (especially specular on smooth surfaces).\n")
-	TEXT("1 is conservative (assumes fully white diffuse and light perpendicular to the surface).\n")
-	TEXT("0 will disable any early culling."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
 static TAutoConsoleVariable<bool> CVarMegaLightsGuideByHistory(
 	TEXT("r.MegaLights.GuideByHistory"),
 	true,
@@ -1034,19 +1017,6 @@ namespace MegaLights
 		OutParameters.MegaLightsHistoryDistanceThreshold = MegaLights::GetTemporalHistoryDistanceThreshold();
 		OutParameters.EnableTexturedRectLights = CVarMegaLightsTexturedRectLights.GetValueOnRenderThread();
 	}
-
-	float GetMinSampleWeightEstimate()
-	{
-		float MinSampleWeightEstimate = 0.0f;
-
-		float LightAttenuationFalloff = CVarMegaLightsLightAttenuationFalloff.GetValueOnRenderThread();
-		if (LightAttenuationFalloff > 0.0f)
-		{
-			MinSampleWeightEstimate = CVarMegaLightsMinSampleWeight.GetValueOnRenderThread() / LightAttenuationFalloff;
-		}
-
-		return MinSampleWeightEstimate;
-	}
 };
 
 namespace MegaLightsVolume
@@ -1667,8 +1637,6 @@ void FMegaLightsViewContext::SetupStageOne(
 		MegaLightsParameters.DownsampledSceneDepth = DownsampledSceneDepth;
 		MegaLightsParameters.DownsampledSceneWorldNormal = DownsampledSceneWorldNormal;
 		MegaLightsParameters.DownsampledBufferInvSize = FVector2f(1.0f) / DownsampledBufferSize;
-		MegaLightsParameters.MinSampleWeight = FMath::Max(CVarMegaLightsMinSampleWeight.GetValueOnRenderThread(), 0.0f);
-		MegaLightsParameters.MinSampleWeightEstimate = MegaLights::GetMinSampleWeightEstimate();
 		MegaLightsParameters.TileDataStride = TileDataStride;
 		MegaLightsParameters.DownsampledTileDataStride = DownsampledTileDataStride;
 		MegaLightsParameters.DebugLightId = InvalidDebugLightId;

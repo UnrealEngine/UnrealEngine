@@ -105,8 +105,11 @@ float3 SampleDirectLighting(
 		const uint LightIndex = CullData.GetForwardLightIndex(LocalLightIterator.GetIndex());
 		const FDeferredLightData LightData = GetRayTracedLightData(LightIndex, /*bApplyIndirectLightScale*/ !bGBufferRay);
 
-		const float4 SceneLighting = LumenPTGetSceneLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
-		AddLightSample(LightSampler, LightIndex, LocalLightIterator.GetInvProbability(), SceneLighting);
+		if (PassesLightGridEnergyCull(LightData, TranslatedWorldPosition, ForwardLightStruct.LightCullingMinSampleWeightEstimate))
+		{
+			const float4 SceneLighting = LumenPTGetSceneLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
+			AddLightSample(LightSampler, LightIndex, LocalLightIterator.GetInvProbability(), SceneLighting, ForwardLightStruct.LightCullingMinSampleWeight);
+		}
 
 		LocalLightIterator.Next();
 	}
@@ -118,7 +121,7 @@ float3 SampleDirectLighting(
 		const FDeferredLightData LightData = GetRayTracedDirectionalLightData(LightIndex, /*bApplyIndirectLightScale*/ !bGBufferRay);
 
 		const float4 SceneLighting = LumenPTGetSceneLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
-		AddLightSample(LightSampler, LightIndex, /*InvCandidateProbability*/ 1.0, SceneLighting);
+		AddLightSample(LightSampler, LightIndex, /*InvCandidateProbability*/ 1.0, SceneLighting, ForwardLightStruct.LightCullingMinSampleWeight);
 	}
 
 	float3 DirectLighting = 0.0;

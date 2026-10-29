@@ -244,6 +244,66 @@ FAutoConsoleVariableRef CVarLightCullingMaxDistanceOverride(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<float> CVarLightCullingMinSampleWeight(
+	TEXT("r.LightCulling.MinSampleWeight"),
+	0.001f,
+	TEXT("Determines minimal light sample influence on final pixels. Used by stochastic light sampling to cull and fade out lights which would have minimal impact to the final image even if light is fully visible."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarLightCullingLightAttenuationFalloff(
+	TEXT("r.LightCulling.LightAttenuationFalloff"),
+	0.18f,
+	TEXT("Average base color luminance used for early light culling in the light grids. Culling is based on potential light energy contribution estimated using light color, falloff and set base color luminance. ")
+	TEXT("Lower values will make light sampling passes faster, but can cause some lights to be cutoff too early (especially specular on smooth surfaces).\n")
+	TEXT("1 is conservative (assumes fully white diffuse and light perpendicular to the surface).\n")
+	TEXT("0 will disable any early culling."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static FAutoConsoleVariableDeprecated CVarMegaLightsMinSampleWeightDeprecated(
+	TEXT("r.MegaLights.MinSampleWeight"),
+	TEXT("r.LightCulling.MinSampleWeight"),
+	TEXT("6.0")
+);
+
+static FAutoConsoleVariableDeprecated CVarMegaLightsLightAttenuationFalloffDeprecated(
+	TEXT("r.MegaLights.LightAttenuationFalloff"),
+	TEXT("r.LightCulling.LightAttenuationFalloff"),
+	TEXT("6.0")
+);
+
+namespace LightCulling
+{
+	float GetMinSampleWeight()
+	{
+		return FMath::Max(CVarLightCullingMinSampleWeight.GetValueOnRenderThread(), 0.0f);
+	}
+
+	// Average base color luminance assumed for early light culling. 1 is conservative (fully white diffuse), 0 disables culling.
+	static float GetLightAttenuationFalloff()
+	{
+		return FMath::Clamp(CVarLightCullingLightAttenuationFalloff.GetValueOnRenderThread(), 0.0f, 1.0f);
+	}
+
+	// Min sample weight expressed in outgoing radiance of a surface with the assumed base color. 0 disables culling.
+	static float GetMinSampleWeightRadiance()
+	{
+		const float LightAttenuationFalloff = GetLightAttenuationFalloff();
+		return LightAttenuationFalloff > 0.0f ? GetMinSampleWeight() / LightAttenuationFalloff : 0.0f;
+	}
+
+	float GetMinSampleWeightIrradiance()
+	{
+		return GetMinSampleWeightRadiance() * UE_PI;
+	}
+
+	float GetMinSampleWeightEstimate(float PreExposure)
+	{
+		return PreExposure > 0.0f ? GetMinSampleWeightRadiance() / PreExposure : 0.0f;
+	}
+}
+
 // Experimental version of FLightGridInjectionCS that uses specialization constants
 static TAutoConsoleVariable<int32> CVarLightGridInjectionUseSpecializationConstants(
 	TEXT("r.LightGridInjection.UseSpecializationConstants"),
@@ -710,8 +770,10 @@ public:
 		SHADER_PARAMETER(uint32, WorldLightGridResolution)
 		SHADER_PARAMETER(uint32, WorldLightGridMaxCount)
 		SHADER_PARAMETER(uint32, WorldLightGridNumClipmaps)
+		SHADER_PARAMETER(float, MinSampleWeightEstimate)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, ForwardLightBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<int>, LightIndices)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float2>, LightWeightEstimates)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<uint>, RWLightGrid)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWLightGridData)
 	END_SHADER_PARAMETER_STRUCT()
@@ -787,14 +849,37 @@ static FWorldLightGridResources CreateWorldLightGridResources(
 	return Resources;
 }
 
+// C++ version of ComputeLightPower() in LightCulling.ush
+static FVector2f GetLightWeightEstimate(const FLightRenderParameters& LightParameters, bool bIsRectLight, float IndirectLightingScale)
+{
+	float LightPower = LightParameters.Color.GetLuminance();
+	LightPower *= FMath::Max(LightParameters.DiffuseScale, LightParameters.SpecularScale);
+	LightPower *= FMath::Max(IndirectLightingScale, 1.0f);
+
+	if (bIsRectLight)
+	{
+		LightPower *= 2.0f * LightParameters.SourceRadius * 2.0f * LightParameters.SourceLength;
+	}
+	
+	return FVector2f(LightPower, LightParameters.FalloffExponent);
+}
+
+static FVector2f GetLightWeightEstimate(const FSimpleLightEntry& SimpleLight, const FLinearColor& SimpleLightColor)
+{
+	return FVector2f(SimpleLightColor.GetLuminance() * FMath::Max(SimpleLight.DiffuseScale, SimpleLight.SpecularScale), SimpleLight.Exponent);
+}
+
 // Culls lights to a set of world space clipmaps of 3d grids centered around the camera
 void AddWorldLightGridPass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	TConstArrayView<int32> LightIndices,
+	TConstArrayView<FVector2f> LightWeightEstimates,
 	uint32 NumIndexableLights,
 	FForwardLightUniformParameters& ForwardLightUniformParameters)
 {
+	check(LightWeightEstimates.Num() == LightIndices.Num());
+
 	// The injection shader culls whole thread group sized blocks of cells at once, keep the resolution a multiple of the group size
 	const uint32 Resolution = Align(FMath::Clamp(CVarWorldLightGridResolution.GetValueOnRenderThread(), 1, 64), FWorldLightGridInjectionCS::ThreadGroupSize);
 	const uint32 MaxCount = FMath::Clamp<uint32>(CVarWorldLightGridMaxCount.GetValueOnRenderThread(), 1, 256);
@@ -807,6 +892,7 @@ void AddWorldLightGridPass(
 	const uint32 NumLights = LightIndices.Num();
 
 	const FWorldLightGridResources Resources = CreateWorldLightGridResources(GraphBuilder, LightIndices, NumIndexableLights, Resolution, NumSlices, MaxCount);
+	FRDGBufferRef LightWeightEstimatesBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("WorldLightGridLightWeightEstimates"), LightWeightEstimates);
 
 	FWorldLightGridInjectionCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FWorldLightGridInjectionCS::FParameters>();
 	PassParameters->NumLights = NumLights;
@@ -814,8 +900,10 @@ void AddWorldLightGridPass(
 	PassParameters->WorldLightGridResolution = Resolution;
 	PassParameters->WorldLightGridMaxCount = MaxCount;
 	PassParameters->WorldLightGridNumClipmaps = NumClipmaps;
+	PassParameters->MinSampleWeightEstimate = LightCulling::GetMinSampleWeightEstimate(View.PreExposure);
 	PassParameters->ForwardLightBuffer = ForwardLightUniformParameters.ForwardLightBuffer;
 	PassParameters->LightIndices = Resources.LightIndicesSRV;
+	PassParameters->LightWeightEstimates = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(LightWeightEstimatesBuffer));
 	PassParameters->RWLightGrid = GraphBuilder.CreateUAV(Resources.LightGridTexture);
 	PassParameters->RWLightGridData = GraphBuilder.CreateUAV(Resources.LightGridData, Resources.LightGridDataFormat);
 
@@ -1222,7 +1310,7 @@ FLightGrid LightGridInjection(
 	PassParameters->LightGridCullMarginZParams = LightGridCullMarginZParams;
 	PassParameters->LightGridCullMaxZ = LightGridCullMaxZ;
 	PassParameters->StochasticLightingSupportedStartIndex = StochasticLightingSupportedStartIndex;
-	PassParameters->MinSampleWeightEstimate = MegaLights::GetMinSampleWeightEstimate();
+	PassParameters->MinSampleWeightEstimate = LightCulling::GetMinSampleWeightEstimate(View.PreExposure);
 	PassParameters->ViewCulledDataOffset = AssociatedPrimaryView ? MaxNumCells * GMaxCulledLightsPerCell : 0;
 	PassParameters->ViewGridCellOffset = AssociatedPrimaryView ? MaxNumCells : 0;
 
@@ -1449,6 +1537,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 
 		TArray<int32, SceneRenderingAllocator> IndirectionIndices;
 		TArray<int32, SceneRenderingAllocator> WorldLightGridLightIndices;
+		TArray<FVector2f, SceneRenderingAllocator> WorldLightGridLightWeightEstimates;
 
 		TArray<uint8, SceneRenderingAllocator> LightNames;
 		const bool bNeedsLightNames = MegaLights::IsUsingLightNames(View);
@@ -1582,17 +1671,14 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 					ViewSpaceDirAndPreprocAngleData.AddZeroed();
 					ViewSpaceRectPlanesData.AddZeroed(NUM_PLANES_PER_RECT_LIGHT);
 
+					const FVector2f WeightEstimate = GetLightWeightEstimate(SimpleLight, SimpleLightColor);
+					ViewSpaceWeightEstimateData.Add(FVector4f(WeightEstimate.X, WeightEstimate.Y, 0.0f, 0.0f));
+
 					if (bBuildWorldLightGrid)
 					{
 						WorldLightGridLightIndices.Add(IndexInBuffer);
+						WorldLightGridLightWeightEstimates.Add(WeightEstimate);
 					}
-
-					FVector4f WeightEstimateData;
-					WeightEstimateData.X = SimpleLightColor.GetLuminance() * FMath::Max(SimpleLight.DiffuseScale, SimpleLight.SpecularScale);
-					WeightEstimateData.Y = SimpleLight.Exponent;
-					WeightEstimateData.Z = 0.0f;
-					WeightEstimateData.W = 0.0f;
-					ViewSpaceWeightEstimateData.Add(WeightEstimateData);
 
 					IndirectionIndices.Add(IndexInBuffer);
 
@@ -1636,10 +1722,14 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 						LightParameters.FalloffExponent = 0;
 					}
 
+					const bool bIsRectLight = !bRenderRectLightsAsSpotLights && LightProxy->IsRectLight();
+
 					// When rendering reflection captures, the direct lighting of the light is actually the indirect specular from the main view
+					float IndirectLightingScale = LightProxy->GetIndirectLightingScale();
 					if (View.bIsReflectionCapture)
 					{
-						LightParameters.Color *= LightProxy->GetIndirectLightingScale();
+						LightParameters.Color *= IndirectLightingScale;
+						IndirectLightingScale = 1.0f;
 					}
 
 					uint32 LightSceneInfoExtraDataPacked = LightSceneInfo->PackExtraData(
@@ -1689,11 +1779,6 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 							{
 								IndirectionIndices.Add(IndexInBuffer);
 							}
-
-							if (bBuildWorldLightGrid)
-							{
-								WorldLightGridLightIndices.Add(IndexInBuffer);
-							}
 						}
 						else
 						{
@@ -1728,7 +1813,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 							LightParameters,
 							LightSceneInfoExtraDataPacked,
 							LightSceneInfo->Id.GetIndex(),
-							LightProxy->GetIndirectLightingScale(),
+							IndirectLightingScale,
 							VirtualShadowMapId,
 							PrevForwardLightIndex,
 							VolumetricScatteringIntensity,
@@ -1747,6 +1832,12 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 
 							FMemory::Memcpy(Dest, *LightName, CharsToCopy);
 							Dest[CharsToCopy] = 0;
+						}
+
+						if (bBuildWorldLightGrid && SortedLightInfo.SortKey.Fields.LightType != LightType_Directional)
+						{
+							WorldLightGridLightIndices.Add(IndexInBuffer);
+							WorldLightGridLightWeightEstimates.Add(GetLightWeightEstimate(LightParameters, bIsRectLight, IndirectLightingScale));
 						}
 					}
 
@@ -1774,7 +1865,6 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 						FVector4f ViewSpacePosAndRadius(LightViewPosition, 1.0f / LightParameters.InvRadius);
 						ViewSpacePosAndRadiusData.Add(ViewSpacePosAndRadius);
 
-						const bool bIsRectLight = !bRenderRectLightsAsSpotLights && LightProxy->IsRectLight();
 						const bool bUseTightRectLightCulling = bIsRectLight && LightParameters.RectLightBarnLength > 0.5f && LightParameters.RectLightBarnCosAngle > FMath::Cos(FMath::DegreesToRadians(GetRectLightBarnDoorMaxAngle()));
 
 						// Pack flags in the LSB of PreProcAngle
@@ -1802,16 +1892,8 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 							ViewSpaceRectPlanesData.AddZeroed(NUM_PLANES_PER_RECT_LIGHT);
 						}
 
-						FVector4f WeightEstimateData;
-						WeightEstimateData.X = LightParameters.Color.GetLuminance() * FMath::Max(LightParameters.DiffuseScale, LightParameters.SpecularScale);
-						if (bIsRectLight)
-						{
-							WeightEstimateData.X *= 2.0f * LightParameters.SourceRadius * 2.0f * LightParameters.SourceLength;
-						}
-						WeightEstimateData.Y = LightProxy->IsInverseSquared() ? 0.0f : LightParameters.FalloffExponent;
-						WeightEstimateData.Z = 0.0f;
-						WeightEstimateData.W = 0.0f;
-						ViewSpaceWeightEstimateData.Add(WeightEstimateData);
+						const FVector2f WeightEstimate = GetLightWeightEstimate(LightParameters, bIsRectLight, /*IndirectLightingScale*/ 1.0f);
+						ViewSpaceWeightEstimateData.Add(FVector4f(WeightEstimate.X, WeightEstimate.Y, 0.0f, 0.0f));
 
 						if (bVisualizeLightShape)
 						{
@@ -2029,6 +2111,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 					if (bBuildWorldLightGrid)
 					{
 						WorldLightGridLightIndices.Add(IndexInBuffer);
+						WorldLightGridLightWeightEstimates.Add(GetLightWeightEstimate(SimpleLight, SimpleLightColor));
 					}
 
 					if (bVisualizeLightShape)
@@ -2114,6 +2197,9 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 		float FarPlane = FMath::Min(FMath::Max(FurthestLight, View.FurthestReflectionCaptureDistance), LightCullingMaxDistance);
 		FVector ZParams = GetLightGridZParams(View.NearClippingDistance, FarPlane + 10.f);
 		ForwardLightUniformParameters->LightGridZParams = (FVector3f)ZParams;
+		ForwardLightUniformParameters->LightCullingMinSampleWeight = LightCulling::GetMinSampleWeight();
+		ForwardLightUniformParameters->LightCullingMinSampleWeightEstimate = LightCulling::GetMinSampleWeightEstimate(View.PreExposure);
+		ForwardLightUniformParameters->LightCullingMinSampleWeightIrradiance = LightCulling::GetMinSampleWeightIrradiance();
 
 		const uint64 NumIndexableLights = !bLightGridUses16BitBuffers ? (1llu << (sizeof(FLightIndexType32) * 8llu)) : (1llu << (sizeof(FLightIndexType) * 8llu));
 
@@ -2184,7 +2270,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 			}
 			else
 			{
-				AddWorldLightGridPass(GraphBuilder, View, WorldLightGridLightIndices, NumLightsFinal, *ForwardLightUniformParameters);
+				AddWorldLightGridPass(GraphBuilder, View, WorldLightGridLightIndices, WorldLightGridLightWeightEstimates, NumLightsFinal, *ForwardLightUniformParameters);
 			}
 		}
 

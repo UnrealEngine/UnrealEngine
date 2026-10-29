@@ -10,6 +10,13 @@ namespace WorldLightGrid
 	bool ShouldCompileShaders(EShaderPlatform ShaderPlatform);
 }
 
+namespace LightCulling
+{
+	float GetMinSampleWeight();
+	float GetMinSampleWeightIrradiance();
+	float GetMinSampleWeightEstimate(float PreExposure);
+}
+
 class FLightGridSceneExtension : public ISceneExtension
 {
 	DECLARE_SCENE_EXTENSION(RENDERER_API, FLightGridSceneExtension);

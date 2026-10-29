@@ -50,7 +50,6 @@
 #include "MegaLightsLightTargetPDF.ush"
 #include "MegaLightsRayTracing.ush"
 #include "MegaLightsSampling.ush"
-#include "MegaLightsEstimateLight.ush"
 #include "MegaLightsVisibility.ush"
 #include "../LightFunctionAtlas/LightFunctionAtlasCommon.usf"
 #include "../StochasticLighting/StochasticLightingCommon.ush"
@@ -64,7 +63,6 @@ ADAPTIVE_LICM
 
 uint2 DownsampledViewMin;
 uint2 DownsampledViewSize;
-float MinSampleWeightEstimate;
 uint2 NumSamplesPerPixel;
 int UseIESProfiles;
 int UseLightFunctionAtlas;
@@ -176,7 +174,7 @@ void SampleLight(
 
 			// Only mark light as visible if it wasn't sampled last frame due to falling below min weight.
 			// Otherwise, the light could be shadowed and we don't want to send more samples to hidden lights
-			bWasVisibleInLastFrame = PrevWeightEstimate < MinSampleWeight;
+			bWasVisibleInLastFrame = PrevWeightEstimate < ForwardLightStruct.LightCullingMinSampleWeight;
 		}
 	}
 
@@ -225,8 +223,7 @@ void SampleLocalLight(
 	const FLocalLightData LocalLightData = GetLocalLightData(LocalLightIndex, 0);
 	FDeferredLightData LightData = ConvertToDeferredLight(LocalLightData);
 
-	float LightWeightEstimate = EstimateLocalLight(LightData, TranslatedWorldPosition);
-	if (LightWeightEstimate >= MinSampleWeightEstimate)
+	if (PassesLightGridEnergyCull(LightData, TranslatedWorldPosition, ForwardLightStruct.LightCullingMinSampleWeightEstimate))
 	{
 		SampleLight(
 			ScreenCoord, 

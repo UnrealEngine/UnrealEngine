@@ -148,9 +148,12 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenPTDirectLighting)
 				const uint LightIndex = GetCulledLightDataGrid(CulledLightsGridHeader.DataStartIndex + LocalLightIterator.GetIndex());
 				const FDeferredLightData LightData = GetRayTracedLightData(LightIndex, /*bApplyIndirectLightScale*/ false);
 
-				const float4 SceneLighting = LumenPTGetSceneLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
-				AddLightSample(LightSampler, LightIndex, LocalLightIterator.GetInvProbability(), SceneLighting);
-				PrintLightSample(DebugContext, LightIndex, LightData, SceneLighting);
+				if (PassesLightGridEnergyCull(LightData, TranslatedWorldPosition, ForwardLightStruct.LightCullingMinSampleWeightEstimate))
+				{
+					const float4 SceneLighting = LumenPTGetSceneLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
+					AddLightSample(LightSampler, LightIndex, LocalLightIterator.GetInvProbability(), SceneLighting, ForwardLightStruct.LightCullingMinSampleWeight);
+					PrintLightSample(DebugContext, LightIndex, LightData, SceneLighting);
+				}
 
 				LocalLightIterator.Next();
 			}
@@ -162,7 +165,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenPTDirectLighting)
 				const FDeferredLightData LightData = GetRayTracedDirectionalLightData(LightIndex, /*bApplyIndirectLightScale*/ false);
 
 				const float4 SceneLighting = LumenPTGetSceneLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
-				AddLightSample(LightSampler, LightIndex, /*InvCandidateProbability*/ 1.0, SceneLighting);
+				AddLightSample(LightSampler, LightIndex, /*InvCandidateProbability*/ 1.0, SceneLighting, ForwardLightStruct.LightCullingMinSampleWeight);
 				PrintLightSample(DebugContext, LightIndex, LightData, SceneLighting);
 			}
 

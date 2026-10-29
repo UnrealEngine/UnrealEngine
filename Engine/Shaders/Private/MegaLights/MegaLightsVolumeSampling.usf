@@ -7,14 +7,12 @@
 #include "MegaLightsVolumeShading.ush"
 #include "MegaLightsRayTracing.ush"
 #include "MegaLightsSampling.ush"
-#include "MegaLightsEstimateLight.ush"
 #include "MegaLightsVisibility.ush"
 
 uint DebugVisualizeTraces;
 float3 VolumeFrameJitterOffset;
 uint3 NumSamplesPerVoxel;
 float VolumeMinSampleWeight;
-float MinSampleWeightEstimate;
 uint3 DownsampledVolumeViewSize;
 float VolumeInverseSquaredLightDistanceBiasScale;
 uint DebugVisualizeLight;
@@ -133,8 +131,7 @@ void SampleLocalLight(
 
 	const FDeferredLightData LightData = ConvertToDeferredLight(LocalLightData);
 
-	float LightWeightEstimate = EstimateLocalLight(LightData, TranslatedWorldPosition);
-	if (LightWeightEstimate >= MinSampleWeightEstimate)
+	if (PassesLightGridEnergyCull(LightData, TranslatedWorldPosition, ForwardLightStruct.LightCullingMinSampleWeightEstimate))
 	{
 		const float VolumetricScatteringIntensity = UnpackVolumetricScatteringIntensity(LocalLightData);
 
