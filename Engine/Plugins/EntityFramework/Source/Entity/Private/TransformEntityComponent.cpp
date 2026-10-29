@@ -11,6 +11,7 @@
 #include "MassCommonFragments.h"
 #include "EntityMassHelper.h"
 #include "Mass/EntityView.h"
+#include "Net/Core/Misc/NetContext.h"
 #include "Net/Core/PushModel/PushModel.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
@@ -565,47 +566,34 @@ void transform_component::SetLocalTransform(FVTransform const& NewLocalTransform
 	SetLocalFTransform(VerseSpatialMath::GetFTransform(NewLocalTransform));
 }
 
-namespace TransformEntityComponentCVars
-{
-	static bool bStampReplicatedServerFrame = false;
-	static FAutoConsoleVariableRef CVarStampReplicatedServerFrame(
-		TEXT("SceneGraph.Transform.StampReplicatedServerFrame"),
-		bStampReplicatedServerFrame,
-		TEXT("Stamp every server LocalTransform write with the replicated movement handler frame, and let the handler claim received transforms on clients. Off unless a world tick driver that predicts entities needs it."));
-}
-
 void transform_component::StampReplicatedServerFrame()
 {
-	if (!TransformEntityComponentCVars::bStampReplicatedServerFrame)
+	if (!UE::Net::EntityReplicationUtil::IsReplicatedServerFrameStampEnabled())
 	{
 		return;
 	}
 
 	UWorld* World = GetWorld();
-	if (!UE::Net::EntityReplicationUtil::IsInReplicatedWorld(World) || UE::Net::EntityReplicationUtil::IsClientWorld(World))
+	const entity* OwningEntity = GetEntity();
+	if (OwningEntity == nullptr || !UE::Net::EntityReplicationUtil::IsInReplicatedWorld(World) || UE::Net::EntityReplicationUtil::IsClientWorld(World))
 	{
 		return;
 	}
 
 	/** An unstamped write clears the frame: leaving the previous one would pair this transform with a frame it does not belong to. */
 	const IReplicatedMovementHandler* Handler = World->GetReplicatedMovementHandler();
-	const int32 ServerFrame = Handler ? Handler->GetReplicatedServerFrame(this) : INDEX_NONE;
-	const int64 StampedFrame = (ServerFrame != INDEX_NONE) ? ServerFrame : 0;
-	if (ReplicatedServerFrameInternal.Get() != StampedFrame)
-	{
-		ReplicatedServerFrameInternal.Set(StampedFrame, this);
-		UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &ReplicatedServerFrameInternal);
-	}
+	const int32 ServerFrame = Handler ? Handler->GetCurrentReplicatedServerFrame() : INDEX_NONE;
+	UE::Net::EntityReplicationUtil::SetReplicatedServerFrameStamp(OwningEntity, ServerFrame);
 }
 
 bool transform_component::TryConsumeReplicatedTransform()
 {
-	if (!TransformEntityComponentCVars::bStampReplicatedServerFrame)
+	if (!UE::Net::EntityReplicationUtil::IsReplicatedServerFrameStampEnabled())
 	{
 		return false;
 	}
 
-	const int64 ServerFrame = ReplicatedServerFrameInternal.Get();
+	const int32 ServerFrame = UE::Net::FNetContext::GetReceivedServerFrameStamp();
 	UWorld* World = GetWorld();
 	/** Replay playback carries another session's frames, so it never reaches the handler. */
 	IReplicatedMovementHandler* Handler = (World && !World->IsPlayingReplay()) ? World->GetReplicatedMovementHandler() : nullptr;
@@ -615,7 +603,7 @@ bool transform_component::TryConsumeReplicatedTransform()
 	}
 
 	const FTransform Received = VerseSpatialMath::GetFTransform(LocalTransformInternal.Get());
-	if (!Handler->TryConsumeReplicatedMovement(this, static_cast<int32>(ServerFrame), Received.GetLocation(), Received.GetRotation(), nullptr, nullptr, nullptr, nullptr))
+	if (!Handler->TryConsumeReplicatedMovement(this, ServerFrame, Received.GetLocation(), Received.GetRotation(), nullptr, nullptr, nullptr, nullptr))
 	{
 		return false;
 	}

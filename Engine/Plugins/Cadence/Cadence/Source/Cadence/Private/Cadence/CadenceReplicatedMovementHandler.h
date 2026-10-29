@@ -28,13 +28,24 @@ public:
 
 		/** Tracked objects only, cheap otherwise (one map lookup + IsRunning bool for every replicated object per frame). */
 		UCadenceStateCacheSubsystem* StateCache = ResolvedWorld->GetSubsystem<UCadenceStateCacheSubsystem>();
-		if (StateCache == nullptr || !StateCache->IsTracked(Replicated) || !UCadenceSubsystem::IsRunning(ResolvedWorld))
+		if (StateCache == nullptr || !StateCache->IsTracked(Replicated))
+		{
+			return INDEX_NONE;
+		}
+
+		return GetCurrentReplicatedServerFrame();
+	}
+
+	virtual int32 GetCurrentReplicatedServerFrame() const override
+	{
+		UWorld* ResolvedWorld = World.Get();
+		if (ResolvedWorld == nullptr || !UCadenceSubsystem::IsRunning(ResolvedWorld))
 		{
 			return INDEX_NONE;
 		}
 
 		const UCadenceSubsystem* Cadence = ResolvedWorld->GetSubsystem<UCadenceSubsystem>();
-		return Cadence ? Cadence->GetReplicatedStateFrame(Replicated) : INDEX_NONE;
+		return Cadence ? Cadence->GetReplicatedStateFrame(nullptr) : INDEX_NONE;
 	}
 
 	virtual bool TryConsumeReplicatedMovement(UObject* Replicated, int32 ServerFrame, const FVector& Location, const FQuat& Rotation,

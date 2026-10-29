@@ -22,6 +22,12 @@ public:
 		return INDEX_NONE;
 	}
 
+	/** Simulation frame the world's current state is written at, whether or not the handler owns the object being stamped, or INDEX_NONE when there is none. */
+	virtual int32 GetCurrentReplicatedServerFrame() const
+	{
+		return INDEX_NONE;
+	}
+
 	/** Claim replicated object's received movement, return true to keep the local state (handler takes reconciliation responsibility); ServerFrame <= 0 means unstamped; pointers are null when the channel does not carry that field; angular velocity is radians/s, so convert FRepMovement::AngularVelocity (degrees/s). */
 	virtual bool TryConsumeReplicatedMovement(UObject* Replicated, int32 ServerFrame, const FVector& Location, const FQuat& Rotation,
 		const FVector* LinearVelocity, const FVector* AngularVelocity, const bool* bSleeping, const bool* bSimulatingPhysics)

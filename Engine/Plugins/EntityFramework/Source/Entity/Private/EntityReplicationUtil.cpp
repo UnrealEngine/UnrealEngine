@@ -55,6 +55,13 @@ static FAutoConsoleVariableRef CVarMakeVerseComponentPropertiesPushModel(
 	TEXT("If true, components that call MakeLifetimePropertiesPushBased register their replicated properties, and those of their generated subclasses, push-based. Read when replication descriptors are built."),
 	ECVF_Default);
 
+static bool bStampReplicatedServerFrame = false;
+static FAutoConsoleVariableRef CVarStampReplicatedServerFrame(
+	TEXT("SceneGraph.Transform.StampReplicatedServerFrame"),
+	bStampReplicatedServerFrame,
+	TEXT("Entities that start replicating replicate an Iris server frame stamp, set by every server LocalTransform write from the replicated movement handler frame, and let the handler claim received transforms on clients. Off unless a world tick driver that predicts entities needs it."),
+	ECVF_Default);
+
 // VNI classes are imported through UHT without CLASS_Native.
 static bool IsNativeClass(const UClass& Class)
 {
@@ -406,6 +413,15 @@ bool StartReplicatingEntity(verse::entity* Entity, verse::replication_component*
 		}
 	});
 
+	// Transform writes made before the entity replicated had no stamp to update.
+	if (bWasAdded && IsReplicatedServerFrameStampEnabled())
+	{
+		if (verse::transform_component* TransformComponent = Entity->GetComponentByType<verse::transform_component>())
+		{
+			TransformComponent->StampReplicatedServerFrame();
+		}
+	}
+
 	return bWasAdded;
 }
 
@@ -716,6 +732,31 @@ void SetObjectNeedsWorldLocationUpdate(const verse::entity* Entity, bool bNeedsU
 		if (RefHandle.IsValid())
 		{
 			Bridge->SetObjectNeedsWorldLocationUpdate(RefHandle, bNeedsUpdating);
+		}
+	});
+}
+
+bool IsReplicatedServerFrameStampEnabled()
+{
+	return Private::bStampReplicatedServerFrame;
+}
+
+void SetReplicatedServerFrameStamp(const verse::entity* Entity, int32 ServerFrame)
+{
+	using namespace UE::Net;
+
+	FReplicationSystemUtil::ForEachServerSystemAndBridge(Entity->GetWorld(), [Entity, ServerFrame](UReplicationSystem* ReplicationSystem, UEngineReplicationBridge* Bridge)
+	{
+		const FNetRefHandle RefHandle = Bridge->GetReplicatedRefHandle(Entity);
+		if (!RefHandle.IsValid())
+		{
+			return;
+		}
+
+		// Entities that started replicating before the stamp was enabled don't carry one.
+		if (ReplicationSystem->IsReplicatingServerFrameStamp(RefHandle) && ReplicationSystem->GetServerFrameStamp(RefHandle) != ServerFrame)
+		{
+			ReplicationSystem->SetServerFrameStamp(RefHandle, ServerFrame);
 		}
 	});
 }

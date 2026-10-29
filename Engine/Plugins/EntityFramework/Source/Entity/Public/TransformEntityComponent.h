@@ -146,15 +146,15 @@ public:
 	/** Re-enable the replication of the LocalTransform if it was previously disabled. */
 	ENTITY_API void EnableTransformReplication();
 
+	/** Server: set the owning entity's Iris server frame stamp to the movement handler frame of the current LocalTransform. Called on every LocalTransform write and when the entity starts replicating. */
+	void StampReplicatedServerFrame();
+
 private:
 	/** Global transform of this entity (i.e., absolute) */
 	TPtr<FVTransform> GlobalTransformInternal;
 
 	/** Local transform of this entity (i.e., relative) */
 	TPtr<FVTransform> LocalTransformInternal;
-
-	/** Simulation frame of the server's last LocalTransform write, stamped by the world's movement handler; 0 when unstamped. */
-	TPtr<int64> ReplicatedServerFrameInternal;
 
 	/** Optional Origin of this entity, otherwise it should be relative to its parent */
 	TPtr<TOptional<TInterfaceInstance<origin>>> OriginInternal;
@@ -213,9 +213,6 @@ private:
 
 	ENTITY_API void OnRep_LocalTransformInternal();
 	ENTITY_API void OnRep_OriginProxyInternal();
-
-	/** Server: record and replicate the current frame number, used when transform is updated for replication. */
-	void StampReplicatedServerFrame();
 
 	/** Client: let the world's movement handler (if present) claim the received LocalTransform. Hands over the component's local space, which the handler's source for this object also reads. Returns true when the handler consumed it. */
 	bool TryConsumeReplicatedTransform();

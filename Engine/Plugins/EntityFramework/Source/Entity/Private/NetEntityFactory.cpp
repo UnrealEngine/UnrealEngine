@@ -634,6 +634,7 @@ void UNetEntityFactory::FillRootObjectReplicationParams(const UE::Net::FRootObje
 	OutParams.bUseClassConfigDynamicFilter = false;
 	OutParams.bUseExplicitDynamicFilter = true;
 	OutParams.bForceNewHandle = bForceNewHandle;
+	OutParams.bReplicateServerFrameStamp = UE::Net::EntityReplicationUtil::IsReplicatedServerFrameStampEnabled();
 	OutParams.ExplicitDynamicFilterName = DynamicFilter;
 	OutParams.StaticPriority = bIsAlwaysRelevant ? 1.0f : 0.0f;
 	// TODO: Per instance poll frequency
