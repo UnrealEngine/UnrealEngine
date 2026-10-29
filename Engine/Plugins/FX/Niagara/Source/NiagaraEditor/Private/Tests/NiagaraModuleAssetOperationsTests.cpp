@@ -345,18 +345,18 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 			}
 			int32 EnableRefreshes = 0;
 			int32 RemovalNotifications = 0;
-			int32 CurveRefreshes = 0;
+			bool bCurveSelectionRefreshed = false;
 			const FDelegateHandle EnableHandle = Item->OnRequestFullRefreshDeferred().AddLambda([&EnableRefreshes]() { ++EnableRefreshes; });
 			const FDelegateHandle RemoveHandle = Item->OnModifiedGroupItems().AddLambda([&RemovalNotifications]() { ++RemovalNotifications; });
 			UNiagaraCurveSelectionViewModel* Curves = Model->GetCurveSelectionViewModel();
-			const FDelegateHandle CurveHandle = Curves->OnRefreshed().AddLambda([&CurveRefreshes]() { ++CurveRefreshes; });
+			const FDelegateHandle CurveHandle = Curves->OnRefreshed().AddLambda([&bCurveSelectionRefreshed]() { bCurveSelectionRefreshed = true; });
 			Item->SetIsEnabled(false);
 			TestEqual(TEXT("Enabled cache respects read only policy"), Item->GetIsEnabled(), bReadOnly);
 			TestEqual(TEXT("Enable refresh respects read only policy"), EnableRefreshes, bReadOnly ? 0 : 1);
 			TestEqual(TEXT("Enable transaction respects read only policy"), Transactions->GetQueueLength(), bReadOnly ? 0 : 1);
 			FText Message;
 			TestEqual(TEXT("Delete UI eligibility respects read only policy"), Item->TestCanDeleteWithMessage(Message), !bReadOnly);
-			CurveRefreshes = 0;
+			bCurveSelectionRefreshed = false;
 			{
 				const FScopedTransaction Outer(Item->GetDeleteTransactionText());
 				Item->Delete();
@@ -366,7 +366,7 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 			Curves->OnRefreshed().Remove(CurveHandle);
 			TestEqual(TEXT("Deletion respects read only policy"), Graph->Nodes.Contains(Module), bReadOnly);
 			TestEqual(TEXT("Removal broadcasts once when allowed"), RemovalNotifications, bReadOnly ? 0 : 1);
-			TestEqual(TEXT("Removed curve notification refreshes curve selection"), CurveRefreshes > 0, !bReadOnly);
+			TestEqual(TEXT("Removed curve notification refreshes curve selection"), bCurveSelectionRefreshed, !bReadOnly);
 			if (!bReadOnly)
 			{
 				TestEqual(TEXT("Delete joins its enclosing transaction"), Transactions->GetQueueLength(), 2);
