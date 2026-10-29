@@ -5,10 +5,17 @@
 #include "TextureGraphEngine.h"
 #include "Device/DeviceManager.h"
 #include "Device/Device.h"
+#include "HAL/IConsoleManager.h"
 
 #include <thread>
 
 DECLARE_CYCLE_STAT(TEXT("Scheduler_Update"), STAT_Scheduler_Update, STATGROUP_TextureGraphEngine);
+
+static TAutoConsoleVariable<bool> CVarSkipSchedulerShutdownDelay(
+	TEXT("TextureGraph.SkipSchedulerShutdownDelay"),
+	true,
+	TEXT("Skip the 1 second wait when the TextureGraph scheduler is destroyed during shutdown. Set to false to restore the old wait.")
+	);
 
 const double Scheduler::IdleTimeInterval = 500.0;
 const double Scheduler::IdleBusyTimeInterval = 1000.0;
@@ -47,8 +54,10 @@ Scheduler::~Scheduler()
 	bIsRunning = false;
 	StopServices();
 
-	/// Add a bit of a delay to allow proper clean-up
-	std::this_thread::sleep_for(std::chrono::milliseconds((int)IdleBatchTimeLimit * 2));
+	if (!CVarSkipSchedulerShutdownDelay.GetValueOnGameThread())
+	{
+		std::this_thread::sleep_for(std::chrono::milliseconds((int)IdleBatchTimeLimit * 2));
+	}
 
 	Stop();
 }
