@@ -3952,12 +3952,15 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitReflectedInvocation(
 	TArray<const uLang::CExpressionBase*, TInlineAllocator<8>> Arguments;
 	FlattenArguments(Expr->GetArgument().Get(), Arguments);
 
-	auto EmitCall = [this, &CalleeIdentifier, UEFunction](FProperty* ContextTemp, TFunctionRef<EEmitResult()> EmitArguments) -> EEmitResult
+	// A super call names the nearest ancestor's implementation (FindSuperCallTarget); the declaration still describes the parameters.
+	const bool bSuperCall = CalleeIdentifier._bSuperQualified;
+	UFunction* CallTarget = bSuperCall ? FindSuperCallTarget(UEFunction) : UEFunction;
+	auto EmitCall = [this, &CalleeIdentifier, UEFunction, CallTarget, bSuperCall](FProperty* ContextTemp, TFunctionRef<EEmitResult()> EmitArguments) -> EEmitResult
 	{
-		return EmitReflectedCall(UEFunction, ContextTemp, [this, &CalleeIdentifier, UEFunction](FContextEmitter& ContextEmitter)
+		return EmitReflectedCall(CallTarget, ContextTemp, [this, &CalleeIdentifier, UEFunction](FContextEmitter& ContextEmitter)
 		{
 			return EmitFunctionContext(ContextEmitter, CalleeIdentifier.Context().Get(), &CalleeIdentifier._Function, UEFunction);
-		}, EmitArguments);
+		}, EmitArguments, bSuperCall);
 	};
 	return EmitReflectedInvocationImpl(Expr, Expr->GetResultType(*Program), Expr->GetResolvedCalleeType()->GetEffects()[uLang::EEffect::decides], UEFunction, Arguments, CalleeIdentifier.Context().Get(), EmitCall, ResultDestination);
 }
@@ -4394,17 +4397,31 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitReflectedPropertyLValue(const uL
 	return EEmitResult::HasNoReturn;
 }
 
-void FCodeGenerator::EmitFunctionOpcode(UFunction* Function)
+UFunction* FCodeGenerator::FindSuperCallTarget(UFunction* DeclaredFunction)
+{
+	// The nearest ancestor's implementation, found by name from the generated class's super class, as
+	// UEdGraphSchema_K2::GetCallableParentFunction does. The declaration's own UFunction belongs to the class that
+	// introduced the name (IsInheritedMemberName) and would skip a Blueprint ancestor's override.
+	const FSolarisScopeBindingData* ClassBinding = Definition ? ClassDatabase.FindBindingDataForScope(&Definition->_EnclosingScope) : nullptr;
+	const UClass* GeneratedClass = ClassBinding ? Cast<UClass>(ClassBinding->UEObject) : nullptr;
+	const UClass* SuperClass = GeneratedClass ? GeneratedClass->GetSuperClass() : nullptr;
+	UFunction* Target = SuperClass ? SuperClass->FindFunctionByName(DeclaredFunction->GetFName()) : nullptr;
+	return Target ? Target : DeclaredFunction;
+}
+
+void FCodeGenerator::EmitFunctionOpcode(UFunction* Function, bool bSuperCall)
 {
 	// Blueprint's rule: anything not final dispatches by name. Events, so that Verse or Blueprint overrides in subclasses
 	// are honored; Blueprint-defined functions, so that a recompiled class is found by name rather than through a pointer
 	// into the class it replaced. A static UFunction (function library) is called on its class default object.
+	// A super call is the exception (Blueprint's bIsParentContext): by name, Self's own override would be found again, so
+	// the ancestor's UFunction is named itself.
 	if (Function->HasAnyFunctionFlags(FUNC_Static))
 	{
 		ScriptWriter << EX_CallMath;
 		ScriptWriter << Function;
 	}
-	else if (!Function->HasAnyFunctionFlags(FUNC_Final))
+	else if (!bSuperCall && !Function->HasAnyFunctionFlags(FUNC_Final))
 	{
 		ScriptWriter << EX_VirtualFunction;
 		ScriptWriter << Function->GetFName();
@@ -4416,7 +4433,7 @@ void FCodeGenerator::EmitFunctionOpcode(UFunction* Function)
 	}
 }
 
-FCodeGenerator::EEmitResult FCodeGenerator::EmitReflectedCall(UFunction* Function, FProperty* ContextTemp, TFunctionRef<EEmitResult(FContextEmitter&)> StartContext, TFunctionRef<EEmitResult()> EmitArguments)
+FCodeGenerator::EEmitResult FCodeGenerator::EmitReflectedCall(UFunction* Function, FProperty* ContextTemp, TFunctionRef<EEmitResult(FContextEmitter&)> StartContext, TFunctionRef<EEmitResult()> EmitArguments, bool bSuperCall)
 {
 	// The call itself, for EmitReflectedInvocationImpl: the object (none for a static function), the opcode, the arguments.
 	FContextEmitter ContextEmitter(*this);
@@ -4431,7 +4448,7 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitReflectedCall(UFunction* Functio
 			return EEmitResult::HasError;
 		}
 	}
-	EmitFunctionOpcode(Function);
+	EmitFunctionOpcode(Function, bSuperCall);
 	if (EmitArguments() == EEmitResult::HasError)
 	{
 		return EEmitResult::HasError;
@@ -4461,7 +4478,7 @@ FCodeGenerator::EEmitResult FCodeGenerator::StartMemberContext(FContextEmitter& 
 
 FCodeGenerator::EEmitResult FCodeGenerator::EmitReflectedMemberCall(UFunction* Function, const uLang::CExpressionBase* ContextExpr, FProperty* ContextTemp, TFunctionRef<EEmitResult()> EmitArguments)
 {
-	return EmitReflectedCall(Function, ContextTemp, [this, ContextExpr](FContextEmitter& ContextEmitter) { return StartMemberContext(ContextEmitter, ContextExpr, nullptr); }, EmitArguments);
+	return EmitReflectedCall(Function, ContextTemp, [this, ContextExpr](FContextEmitter& ContextEmitter) { return StartMemberContext(ContextEmitter, ContextExpr, nullptr); }, EmitArguments, /*bSuperCall*/ false);
 }
 
 FCodeGenerator::EEmitResult FCodeGenerator::EmitReflectedGetterRead(const uLang::CExprIdentifierData* Expr, const FProperty* Property, UFunction* Getter, FProperty* ResultDestination)

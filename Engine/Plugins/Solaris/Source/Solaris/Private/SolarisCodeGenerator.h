@@ -1238,9 +1238,11 @@ private:
 	/** The address of a reflected property on the receiver, for the opcodes that read it through MostRecentPropertyAddress. */
 	EEmitResult EmitReflectedPropertyLValue(const uLang::CExpressionBase* ContextExpr, FProperty* ContextTemp, FProperty* Property);
 
-	// The call of a reflected UFunction, and the call on the object of a member access.
-	void EmitFunctionOpcode(UFunction* Function);
-	EEmitResult EmitReflectedCall(UFunction* Function, FProperty* ContextTemp, TFunctionRef<EEmitResult(FContextEmitter&)> StartContext, TFunctionRef<EEmitResult()> EmitArguments);
+	// The call of a reflected UFunction, and the call on the object of a member access. A super call names the nearest
+	// ancestor's UFunction itself, as Blueprint's parent-call node does.
+	UFunction* FindSuperCallTarget(UFunction* DeclaredFunction);
+	void EmitFunctionOpcode(UFunction* Function, bool bSuperCall);
+	EEmitResult EmitReflectedCall(UFunction* Function, FProperty* ContextTemp, TFunctionRef<EEmitResult(FContextEmitter&)> StartContext, TFunctionRef<EEmitResult()> EmitArguments, bool bSuperCall);
 	EEmitResult StartMemberContext(FContextEmitter& ContextEmitter, const uLang::CExpressionBase* ContextExpr, FProperty* ContextTemp);
 	EEmitResult EmitReflectedMemberCall(UFunction* Function, const uLang::CExpressionBase* ContextExpr, FProperty* ContextTemp, TFunctionRef<EEmitResult()> EmitArguments);
 
